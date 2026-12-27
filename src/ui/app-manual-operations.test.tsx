@@ -413,6 +413,12 @@ describe('マニュアルの操作の章を、書いてあるとおりに実行�
     expect(focused()).not.toContain('新規作成');
     await r.key('F10 キー', 'F10');
     expect(document.activeElement).toBe(home);
+    await r.key('F10 キー', 'F10');
+    await r.key('下矢印キー', 'ArrowDown');
+    await r.key('Esc キー', 'Escape');
+    expect(focused()).toBe('ファイル');
+    await r.key('Esc キー', 'Escape');
+    expect(document.activeElement).toBe(home);
 
     r.other('Tab キーを押すと');
     const list2 = screen.getByTestId('ledger-scroller');

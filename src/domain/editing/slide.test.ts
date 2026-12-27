@@ -12,8 +12,14 @@ import {
   type ParentContainment,
 } from './slide';
 import { coord } from './fixtures';
-import { isPointStrictlyInside, pointInPolygon, POINT_LOCATION } from '../geometry/predicates';
+import { pointInCells, pointInPolygon, POINT_LOCATION } from '../geometry/predicates';
+import { toCellCoordinates } from '../geometry/quantize';
 import type { GeoPolygon } from '../geometry/types';
+import type { WorldCoordinate } from '../coordinate';
+
+/** 目盛りの整数で、面の内側（境界を除く）にあるか。度の値で見ると、斜めの辺にちょうど載った点も内側と読むことがある。 */
+const strictlyInsideInCells = (p: WorldCoordinate, polygon: GeoPolygon): boolean =>
+  pointInCells(toCellCoordinates([p])[0]!, polygon.map(toCellCoordinates)) === POINT_LOCATION.Inside;
 
 // A unit square terminal occupying lon [0,4] × lat [0,4].
 const SQUARE: GeoPolygon = [[coord(0, 0), coord(4, 0), coord(4, 4), coord(0, 4)]];
@@ -101,7 +107,7 @@ describe('constrainSlide — 尖り飛び越し through a convex VERTEX (受け�
     // Must NOT emerge on the far side at lon 5: the tip contact stops/slides it.
     expect(r.position.lon).toBeLessThan(5);
     // And it must not be left strictly inside the diamond.
-    expect(isPointStrictlyInside(r.position, DIAMOND)).toBe(false);
+    expect(strictlyInsideInCells(r.position, DIAMOND)).toBe(false);
   });
 
   it('target-inside: a sweep toward an interior point through a tip is constrained', () => {
@@ -112,7 +118,7 @@ describe('constrainSlide — 尖り飛び越し through a convex VERTEX (受け�
       candidates: [DIAMOND_CAND],
     });
     expect(r.collided).toBe(true);
-    expect(isPointStrictlyInside(r.position, DIAMOND)).toBe(false);
+    expect(strictlyInsideInCells(r.position, DIAMOND)).toBe(false);
   });
 
   // Regression for the FRESH-CROSSING tangential-slide leak: on an OBLIQUE edge the
@@ -126,9 +132,9 @@ describe('constrainSlide — 尖り飛び越し through a convex VERTEX (受け�
     { start: coord(4.8237, -0.0648), target: coord(-1.407, 6.2188) },
   ])('oblique entry never leaves the vertex strictly inside (start=$start)', ({ start, target }) => {
     // Precondition shared by every frame: the start is outside the candidate.
-    expect(isPointStrictlyInside(start, DIAMOND)).toBe(false);
+    expect(strictlyInsideInCells(start, DIAMOND)).toBe(false);
     const r = constrainSlide({ start, target, edges: DIAMOND_EDGES, candidates: [DIAMOND_CAND] });
-    expect(isPointStrictlyInside(r.position, DIAMOND)).toBe(false);
+    expect(strictlyInsideInCells(r.position, DIAMOND)).toBe(false);
   });
 
   it('property: a randomized oblique move from outside is never left strictly inside', () => {
@@ -145,7 +151,7 @@ describe('constrainSlide — 尖り飛び越し through a convex VERTEX (受け�
         }),
         ({ sx, sy, tx, ty }) => {
           const start = coord(sx, sy);
-          fc.pre(!isPointStrictlyInside(start, DIAMOND));
+          fc.pre(!strictlyInsideInCells(start, DIAMOND));
           const target = coord(tx, ty);
           const r = constrainSlide({
             start,
@@ -154,7 +160,7 @@ describe('constrainSlide — 尖り飛び越し through a convex VERTEX (受け�
             candidates: [DIAMOND_CAND],
           });
           // The committed final position must never be strictly inside (FR-28 / FR-89).
-          expect(isPointStrictlyInside(r.position, DIAMOND)).toBe(false);
+          expect(strictlyInsideInCells(r.position, DIAMOND)).toBe(false);
         },
       ),
       { numRuns: 5000 },
@@ -261,7 +267,7 @@ describe('constrainSlide — 穴/飛び地頂点は親外周を横切らない (
       candidates: [],
       containment: PARENT_CONTAINMENT,
     });
-    expect(isPointStrictlyInside(r.position, PARENT_POLY)).toBe(true);
+    expect(strictlyInsideInCells(r.position, PARENT_POLY)).toBe(true);
   });
 
   it('tangential slide along the parent boundary when pushed straight out', () => {
@@ -293,7 +299,7 @@ describe('constrainSlide — 穴/飛び地頂点は親外周を横切らない (
         ({ sx, sy, tx, ty }) => {
           const start = coord(sx, sy);
           // Frame precondition: the previous accepted position is inside the parent.
-          fc.pre(isPointStrictlyInside(start, PARENT_POLY));
+          fc.pre(strictlyInsideInCells(start, PARENT_POLY));
           const r = constrainSlide({
             start,
             target: coord(tx, ty),
@@ -343,7 +349,7 @@ describe('constrainSlide — containment must not seat the vertex inside another
       candidates: [OTHER_CAND],
       containment: PARENT_CONTAINMENT,
     });
-    expect(isPointStrictlyInside(r.position, OTHER_POLY)).toBe(false);
+    expect(strictlyInsideInCells(r.position, OTHER_POLY)).toBe(false);
     expect(pointInPolygonOutside(r.position)).toBe(false);
   });
 
@@ -360,8 +366,8 @@ describe('constrainSlide — containment must not seat the vertex inside another
           const start = coord(sx, sy);
           // Frame precondition: the previous accepted position is inside the parent and
           // OUTSIDE every other terminal (a legal vertex position).
-          fc.pre(isPointStrictlyInside(start, PARENT_POLY));
-          fc.pre(!isPointStrictlyInside(start, OTHER_POLY));
+          fc.pre(strictlyInsideInCells(start, PARENT_POLY));
+          fc.pre(!strictlyInsideInCells(start, OTHER_POLY));
           const r = constrainSlide({
             start,
             target: coord(tx, ty),
@@ -372,7 +378,7 @@ describe('constrainSlide — containment must not seat the vertex inside another
           // BOTH invariants must hold on the committed position: inside the parent AND
           // outside the other terminal (受け入れ基準6 第4項 + 末端地物同士が重ならない).
           expect(pointInPolygonOutside(r.position)).toBe(false);
-          expect(isPointStrictlyInside(r.position, OTHER_POLY)).toBe(false);
+          expect(strictlyInsideInCells(r.position, OTHER_POLY)).toBe(false);
         },
       ),
       { numRuns: 20000 },
@@ -416,7 +422,7 @@ describe('constrainSlide — containment FINAL fallback commits a position safe 
       containment: PARENT_CONTAINMENT,
     });
     expect(pointInPolygonOutside(r.position)).toBe(false);
-    expect(isPointStrictlyInside(r.position, OTHER_POLY)).toBe(false);
+    expect(strictlyInsideInCells(r.position, OTHER_POLY)).toBe(false);
   });
 
   it('property: with targets reaching far outside the parent, the commit is NEVER outside the parent NOR inside the other terminal', () => {
@@ -435,8 +441,8 @@ describe('constrainSlide — containment FINAL fallback commits a position safe 
           const start = coord(sx, sy);
           // Frame precondition: the previous accepted position is inside the parent and
           // outside the other terminal (a legal vertex) — safe on BOTH invariants.
-          fc.pre(isPointStrictlyInside(start, PARENT_POLY));
-          fc.pre(!isPointStrictlyInside(start, OTHER_POLY));
+          fc.pre(strictlyInsideInCells(start, PARENT_POLY));
+          fc.pre(!strictlyInsideInCells(start, OTHER_POLY));
           const r = constrainSlide({
             start,
             target: coord(tx, ty),
@@ -449,7 +455,7 @@ describe('constrainSlide — containment FINAL fallback commits a position safe 
           // point even when the inside-candidate fallback's source (preContainmentPos)
           // is itself outside the parent.
           expect(pointInPolygonOutside(r.position)).toBe(false);
-          expect(isPointStrictlyInside(r.position, OTHER_POLY)).toBe(false);
+          expect(strictlyInsideInCells(r.position, OTHER_POLY)).toBe(false);
         },
       ),
       { numRuns: 30000 },
@@ -525,8 +531,8 @@ describe('constrainSlide — a fallback that pins the vertex at start reports NO
         }),
         ({ sx, sy, tx, ty }) => {
           const start = coord(sx, sy);
-          fc.pre(isPointStrictlyInside(start, PARENT_POLY));
-          fc.pre(!isPointStrictlyInside(start, STRADDLE_OTHER_POLY));
+          fc.pre(strictlyInsideInCells(start, PARENT_POLY));
+          fc.pre(!strictlyInsideInCells(start, STRADDLE_OTHER_POLY));
           const r = constrainSlide({
             start,
             target: coord(tx, ty),
@@ -574,16 +580,16 @@ describe('constrainSlide — multi-candidate (受け入れ基準6 / FR-28)', () 
         }),
         ({ sx, sy, tx, ty }) => {
           const start = coord(sx, sy);
-          fc.pre(!isPointStrictlyInside(start, SQUARE));
-          fc.pre(!isPointStrictlyInside(start, SQUARE_B));
+          fc.pre(!strictlyInsideInCells(start, SQUARE));
+          fc.pre(!strictlyInsideInCells(start, SQUARE_B));
           const r = constrainSlide({
             start,
             target: coord(tx, ty),
             edges: [...SQUARE_EDGES, ...SQUARE_B_EDGES],
             candidates: [SQUARE_CAND, SQUARE_B_CAND],
           });
-          expect(isPointStrictlyInside(r.position, SQUARE)).toBe(false);
-          expect(isPointStrictlyInside(r.position, SQUARE_B)).toBe(false);
+          expect(strictlyInsideInCells(r.position, SQUARE)).toBe(false);
+          expect(strictlyInsideInCells(r.position, SQUARE_B)).toBe(false);
         },
       ),
       { numRuns: 20000 },
@@ -632,7 +638,7 @@ describe('constrainSlide — short boundary edges still constrain (EPS² unit re
     expect(r.collided).toBe(true);
     expect(r.boundaries.length).toBeGreaterThan(0);
     // And the committed position is never left strictly inside the small terminal.
-    expect(isPointStrictlyInside(r.position, TINY_SQUARE)).toBe(false);
+    expect(strictlyInsideInCells(r.position, TINY_SQUARE)).toBe(false);
   });
 
   it('a diagonal move into a short edge keeps a NON-ZERO tangential slide', () => {
@@ -647,7 +653,7 @@ describe('constrainSlide — short boundary edges still constrain (EPS² unit re
       candidates: [TINY_SQUARE_CAND],
     });
     expect(r.collided).toBe(true);
-    expect(isPointStrictlyInside(r.position, TINY_SQUARE)).toBe(false);
+    expect(strictlyInsideInCells(r.position, TINY_SQUARE)).toBe(false);
     // Tangential motion (up the short left edge) was preserved, not collapsed to zero.
     expect(r.position.lat).toBeGreaterThan(TINY * 0.25);
   });
@@ -758,7 +764,7 @@ function legStaysOutside(a: { lon: number; lat: number }, b: { lon: number; lat:
   for (let i = 0; i <= 64; i += 1) {
     const k = i / 64;
     const p = { lon: a.lon + (b.lon - a.lon) * k, lat: a.lat + (b.lat - a.lat) * k };
-    if (polygons.some((poly) => isPointStrictlyInside(p, poly))) return false;
+    if (polygons.some((poly) => strictlyInsideInCells(p, poly))) return false;
   }
   return true;
 }
@@ -847,7 +853,7 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
     fc.assert(
       fc.property(onPerimeter, anyTarget, (start, target) => {
         const r = constrainSlide({ start, target, edges: SQUARE_EDGES, candidates: [SQUARE_CAND] });
-        expect(isPointStrictlyInside(r.position, SQUARE)).toBe(false);
+        expect(strictlyInsideInCells(r.position, SQUARE)).toBe(false);
         expect(legStaysOutside(start, r.position, [SQUARE])).toBe(true);
       }),
       { numRuns: 300, seed: 163 },
@@ -872,7 +878,7 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
     expect(r.collided).toBe(true);
     expect(['v:0', 'v:2']).toContain(r.boundaries[0]?.edgeKey);
     expect(r.position).not.toEqual({ lon: 2e-7, lat: 0 });
-    expect(isPointStrictlyInside(r.position, tri)).toBe(false);
+    expect(strictlyInsideInCells(r.position, tri)).toBe(false);
   });
 
   it('目的地から格子 1 つ手前にある頂点を通る入口も、目的地でのふれあいとして外さない（鏡像）', () => {
@@ -913,7 +919,7 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
       candidates: [{ featureId: 'C', polygon: poly }],
     });
     expect(r.position).toEqual({ lon: 0, lat: 0 });
-    expect(isPointStrictlyInside(r.position, poly)).toBe(false);
+    expect(strictlyInsideInCells(r.position, poly)).toBe(false);
   });
 
   it('2 周目の始点が角から格子の半分以内に来る短い引き: 角を外して辺に沿って面の内側を先の頂点まで進まない（GPT の審査の候補 2）', () => {
@@ -939,7 +945,7 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
     });
     expect(r.position).toEqual({ lon: 315 * h, lat: h });
     for (let k = 0; k <= 315; k += 1) {
-      expect(isPointStrictlyInside(coord(k * h, (k / 315) * h), poly)).toBe(false);
+      expect(strictlyInsideInCells(coord(k * h, (k / 315) * h), poly)).toBe(false);
     }
   });
 });
@@ -964,7 +970,7 @@ describe('constrainSlide — ほぼ平行な辺に沿って滑る引き（交点
     expect(Number.isFinite(r.position.lon)).toBe(true);
     expect(Number.isFinite(r.position.lat)).toBe(true);
     expect(r.collided).toBe(true);
-    expect(isPointStrictlyInside(r.position, poly)).toBe(false);
+    expect(strictlyInsideInCells(r.position, poly)).toBe(false);
     // 始点へ戻るのではなく、辺 (2,1.3)→(0,4) に沿って、目的地をその辺へ下ろした点まで進む。
     expect(r.boundaries.map((b) => b.edgeKey)).toContain('0:3');
     expect(r.position).toEqual({ lon: 0.3349852, lat: 3.54777 });
@@ -992,7 +998,7 @@ describe('constrainSlide — 斜めの辺に沿って滑る（FR-28 / FR-89、B8
     const stopped = cases.filter(({ u, v, w, z }) => {
       const target = coord(1.6 + w * 2, 9.5 + z * 1.5);
       const r = constrainSlide({ start: coord(-1 - u, 9 + v * 2.5), target, edges, candidates: [{ featureId: 'T', polygon: [V] }] });
-      expect(isPointStrictlyInside(r.position, [V])).toBe(false);
+      expect(strictlyInsideInCells(r.position, [V])).toBe(false);
       return gap(r.position, along(target)) > 3e-7;
     });
     expect(stopped).toEqual([]);
@@ -1082,5 +1088,47 @@ describe('長くて細い斜めの面を突き抜けない（B870）', () => {
     }
     expect(through).toEqual([]);
     expect(slid).toBe(tried * 3);
+  });
+});
+
+describe('斜めの辺にちょうど載った点から引く（B938・B872）', () => {
+  type Cell = readonly [number, number];
+  const at = ([x, y]: Cell): WorldCoordinate => ({ lon: x / 1e7, lat: y / 1e7 });
+  const cellOf = (p: WorldCoordinate): Cell => [Math.round(p.lon * 1e7), Math.round(p.lat * 1e7)];
+  const wallsOf = (id: string, ring: readonly Cell[]): BoundaryEdge[] =>
+    ring.map((a, i) => ({ featureId: id, edgeKey: `${id}:${String(i)}`, a: at(a), b: at(ring[(i + 1) % ring.length]!) }));
+  const obstacles = (ring: readonly Cell[]) => {
+    const [x, y] = ring[0]!, far = 9e7;
+    const box: Cell[] = [[x - far, y - far], [x + far, y - far], [x + far, y + far], [x - far, y + far]];
+    const hole = { featureId: 'P', polygon: [box.map(at), ring.map(at)], edges: [...wallsOf('O', box), ...wallsOf('A', ring)] };
+    return [
+      ['隣の面', { edges: wallsOf('A', ring), candidates: [{ featureId: 'A', polygon: [ring.map(at)] }] }],
+      ['親の穴', { edges: [], candidates: [], containment: hole }],
+    ] as const;
+  };
+  /** 1 つの頂点と、一緒に動く頂点の、それぞれの行き先。 */
+  const ends = (from: Cell, to: Cell, around: ReturnType<typeof obstacles>[number][1]): readonly Cell[] => {
+    const set = constrainSetSlide({
+      start: coord(0, 0), primaryFrom: coord(0, 0), target: at([to[0] - from[0], to[1] - from[1]]), edges: [], candidates: [],
+      companions: [{ vertexId: 'v', from: at(from), ...around }],
+    });
+    return [
+      cellOf(constrainSlide({ start: at(from), target: at(to), ...around }).position),
+      cellOf({ lon: at(from).lon + set.delta.dLon, lat: at(from).lat + set.delta.dLat }),
+    ];
+  };
+
+  // 輪・始点・面の中を通る先・面から離れる先。始点はどれも、輪の斜めの辺にちょうど載る。
+  it.each<readonly [readonly Cell[], Cell, Cell, Cell]>([
+    [[[58871489, 113246721], [64871489, 131246721], [52871489, 131246721]], [56871489, 119246721], [62871489, 125246721], [50871489, 115246721]],
+    [[[13304545, 195730346], [43304545, 180730346], [43304545, 185730346]], [31304545, 189730346], [22304545, 186730346], [33304545, 197730346]],
+    [[[200000000, 800000000], [199999972, 800000035], [200000007, 799999986]], [200000005, 799999990], [199999992, 800000007], [200000030, 799999990]],
+  ])('%j の %j から', (ring, from, across, away) => {
+    for (const [name, around] of obstacles(ring)) {
+      const crossed = ends(from, across, around);
+      for (const end of crossed) expect([name, end]).not.toEqual([name, across]);
+      expect([name, crossed[1]]).toEqual([name, from]);
+      expect([name, ...ends(from, away, around)]).toEqual([name, away, away]);
+    }
   });
 });
