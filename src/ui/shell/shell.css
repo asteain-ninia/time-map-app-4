@@ -141,7 +141,36 @@ html {
 
 /* 暗い帯の上では、青い輪は帯との比が 2.2 しかないので明るい字の色にする。 */
 .app-shell__lock-button:focus-visible,
+/* 文字の入力欄と選択欄は、輪を枠線に重ねる。欄は器の端に接することが多く、外へ出すと器の
+ * `overflow: hidden` に切られて、輪が右と下にしか出ない。 */
+:where(select, textarea, input:not([type='range'], [type='checkbox'], [type='radio'], [type='color'])):focus-visible {
+  outline-offset: -1px;
+}
+
+/* 器いっぱいに置いたボタンと、器の幅いっぱいのメニューの行は、同じ理由で輪を内側に引く。 */
+.ledger button:focus-visible,
+.rail__controls button:focus-visible,
+.sidebar__panel-title:focus-visible,
 .menubar__item:focus-visible,
+.context-menu__item:focus-visible {
+  outline-offset: -2px;
+}
+
+/* 青い地の内側では青い輪が見えないので、白い輪を青い地で縁取る。 */
+.ledger__name[aria-pressed='true']:focus-visible,
+.ledger__mode[aria-pressed='true']:focus-visible,
+.rail__controls button[aria-pressed='true']:focus-visible {
+  outline-color: var(--c-surface);
+  outline-offset: -4px;
+}
+
+/* 一覧の行の名前は低い（18px）ので、字に重ならないように細く引く。 */
+.ledger__name[aria-pressed='true']:focus-visible {
+  outline-width: 1px;
+  outline-offset: -2px;
+}
+
+.menubar__menu > button:focus-visible,
 .longitude-shift :focus-visible,
 .statusbar__action:focus-visible {
   outline-color: var(--c-chrome-text);
@@ -149,6 +178,11 @@ html {
 
 /* 「押されている」の青はこの 1 色（N-24。もう 1 色の `#1565c0` は消した）。 */
 :where(button[aria-pressed='true']) {
+/* メニューの見出しは帯の高さいっぱいなので、外へ出すと上下が切れる。 */
+.menubar__menu > button:focus-visible {
+  outline-offset: -2px;
+}
+
   color: #fff;
   background: var(--c-accent);
   border-color: var(--c-accent);
