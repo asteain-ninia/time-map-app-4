@@ -26,7 +26,7 @@ paths:
 ### 5.52 作業ディレクトリのドライブ文字の大小で、テストの実行環境（jsdom / node）が静かに外れる
 - 正しい道: `vitest.config.ts` の `test.dir` がドライブ文字を大文字に揃える。vitest は `environmentMatchGlobs` の glob のドライブ文字を必ず大文字にするが、集めたファイルのパスは cwd の綴りのまま保持するので、起点を揃えると小文字の cwd でも一致する。環境割り当てを持つ設定（`environmentMatchGlobs`・`poolMatchGlobs`・`include`）は、有効になっているかを示す観測値を先に確認してから中身を疑う。
 - 誤った道の兆候: `document is not defined` が大量に出る（`.test.tsx` が node で実行される。76 本中 62 本が失敗した）。締めくくりの行が `environment 0ms` になる（有効であれば数百 ms）。`--environment jsdom` で 1 本だけ通して済ませる（症状を隠すだけで全件の実行には効果が無い）。`root` を大文字にする（読み込み済みの vitest 本体が別物として読まれ、全部の検査が「Vitest failed to find the current suite」で失敗する）。
-- 確かめ方: `src/test-support/vitest-environment.test.tsx` が、`.test.tsx` で `document` が無いと原因を表示して失敗する。小文字の cwd の再現は `spawnSync('npx vitest run', { cwd: 'e:\\…', shell: true })` で行う（シェルの `cd` は大文字へ直るので再現にならない）。`src/test-support/vitest-include.test.ts` は include の取りこぼしを検査する。
+- 確かめ方: `src/test-support/vitest-environment.test.tsx` が、`.test.tsx` で `document` が無いと原因を表示して失敗する。小文字の cwd の再現は `spawnSync('npx vitest run', { cwd: 'e:\\…', shell: true })` で行う（シェルの `cd` は大文字へ直るので再現にならない）。
 
 ### 5.54 E2E で入力欄のフォーカスを外すために、選択を変える場所を押さない
 - 正しい道: 大域ショートカット（Ctrl+Z / Ctrl+K 等）を送る前は、押しても何も起きない場所（状態行の表示やパネルの見出し）を押してフォーカスを外す。送る直前と直後に `app-active-feature` を読んで同じであることを確認する。
@@ -74,10 +74,10 @@ paths:
 - 誤った道の兆候: 部品が `window.__E2E__` へ直接プロパティを追加する。地図がマウントし直されると気づかれないまま消え、テストからは「口が無い」と「値が 0」が区別できない。
 - 確かめ方: 観測を追加した部品と差し替える部品の両方が載った状態で口を呼ぶ。`e2e/inc6-rail.spec.ts`（`getAnchorLaneStats` を読む検査）。
 
-### 5.80 テストの対象は明示の一覧で決まる ―― ファイルを新しいディレクトリへ移すと、検査が黙って走らなくなる
-- 正しい道: 明示列挙の設定（`vitest.config.ts` の `include`）があるときは、ファイルを移す変更で一覧も更新し、新しいディレクトリだけを名指しして実行し件数が 0 でないことを確認する。同じ穴: Playwright の `testMatch`、lint の対象、`tsconfig.*.json` の `include`。
+### 5.80 テストの対象を一覧で決めると、ファイルを新しいディレクトリへ移したとき、検査が黙って走らなくなる
+- 正しい道: 検査の対象は、置き場を並べずに 1 つの glob で拾う（`vitest.config.ts` の `include` は `src/**/*.test.ts` と `src/**/*.test.tsx`）。並べるしかない設定（Playwright の `testMatch`、lint の対象、`tsconfig.*.json` の `include`）では、ファイルを移す変更で一覧も更新し、新しいディレクトリだけを名指しして実行し件数が 0 でないことを確認する。
 - 誤った道の兆候: 新しい置き場へ移して型検査も lint も `npm run test` も成功する（件数は増減するので減ったことに気づけない）。単体で名指しすると `No test files found` が出る。
-- 確かめ方: `src/test-support/vitest-include.test.ts`（`src` の全テストがどれかの `include` に一致するかを確認する）。`npx vitest run <新しいディレクトリ>`。E2E の `main` は `testIgnore` 方式なので新しい置き場も実行されるが、`explore` / `tour` の `testMatch` と tsconfig は未検査である。
+- 確かめ方: `npx vitest run <新しいディレクトリ>`。E2E の `main` は `testIgnore` 方式なので新しい置き場も実行されるが、`explore` / `tour` の `testMatch` と tsconfig は未検査である。
 
 ### 5.83 検査の「余裕」は、名指しできるものを名指ししてから残す
 - 正しい道: 覆ってよい部品を数ではなく顔ぶれ（集合）で書く。「いま開いている板」（何点覆ってもよい）と「常設の部品」（数える）を分ける。上限の数は後退を検出するために残してよいが、いま何が起きているかを特定する検査を併設する。
