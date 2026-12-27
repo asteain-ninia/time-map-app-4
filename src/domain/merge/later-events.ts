@@ -14,6 +14,7 @@
 // - 戻り: 時間的飛び地の後に、主体が元の地物としてまた存在する最初の年。確定は、戻る年の下位領域が一緒に合体した地物だけなら
 //   主体を戻さないので、それも除く。
 
+import { CARRY_ACROSS_ABSENCE, type AbsenceCrossing, type CarryAcrossAbsence } from '../affiliation/parent-carry';
 import {
   insideAny,
   intersectIntervals,
@@ -36,8 +37,8 @@ import { compare, isWithin } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import { planMergeLater, type MergeTargetFate } from './later-anchors';
-import { previewMergeDirectDomain, type DirectDomainChange, type MergeDirectDomainPlan } from './result-direct-domain';
-import { mergeResultEndAt } from './result-period';
+import { directDomainTargetRuns, previewMergeDirectDomain, type DirectDomainChange, type MergeDirectDomainPlan } from './result-direct-domain';
+import { mergeRunAbsences } from './result-period';
 
 /** 合体した年より新しい 1 つの時点に起きること。 */
 export interface MergeLaterEvent {
@@ -107,7 +108,9 @@ function createResultReader(
     for (let parentId = queue.pop(); parentId !== undefined; parentId = queue.pop()) {
       for (const { childId, span } of index.pointingAt.get(parentId) ?? []) {
         if (walked.has(childId) || !justBefore(span.interval, t)) continue;
-        if ((memberIn.get(childId) ?? []).some((iv) => justBefore(iv, t))) continue;
+        // 下位領域として続く末端地物の終わりは、その地物の分として言う（別の主体の下へ移った後も）。
+        const member = memberIn.get(childId);
+        if (member !== undefined && (!endingIds.has(childId) || member.some((iv) => justBefore(iv, t)))) continue;
         walked.add(childId);
         if (ending && span.directDomainOf === targetId) ownLand = true;
         else if (span.kind === FEATURE_KIND.Aggregate) queue.push(childId);
@@ -162,6 +165,43 @@ function createOccupiedReader(
   return occupied;
 }
 
+/** 形だけ無い期間を挟んで再び存在する主体 1 つ。 */
+export interface MergeAbsenceCrossing extends AbsenceCrossing {
+  readonly featureId: FeatureId;
+}
+
+/**
+ * `at` に `targetIds` を合体（結合）するとき、記録が続いたまま形だけ無い期間を挟んで再び存在する主体と、その期間（主体の並び・
+ * 古い順）。空でなければ、結合のダイアログが、再び存在する年から先も結果地物に含めるかを選ばせる（B389・B558）。
+ * 元の地物として残しても、その年の下位領域が一緒に合体した地物だけで存在しない期間は、選択で変わる姿が無いので入れない。
+ */
+export function planMergeAbsenceCrossings(
+  histories: readonly FeatureHistory[],
+  targetIds: readonly FeatureId[],
+  endingIds: readonly FeatureId[],
+  at: TimePoint,
+  calendar: Calendar,
+): readonly MergeAbsenceCrossing[] {
+  const targets = [...new Set(targetIds)];
+  const ending = new Set<FeatureId>(endingIds);
+  const { carryPlans } = planMergeLater(histories, targets, endingIds, undefined, at, calendar);
+  const found = targets.flatMap((featureId): MergeAbsenceCrossing[] =>
+    (ending.has(featureId)
+      ? mergeRunAbsences(histories, featureId, at, calendar)
+      : (carryPlans.find((plan) => plan.targetId === featureId)?.absenceCrossings ?? [])
+    ).map((crossing) => ({ featureId, ...crossing })),
+  );
+  if (found.length === 0) return found;
+  const index = existenceIndexOf(histories, calendar);
+  const stopped = planMergeLater(histories, targets, endingIds, undefined, at, calendar, CARRY_ACROSS_ABSENCE.Stop);
+  const occupied = createOccupiedReader(index, stopped.leaving, ending, false);
+  return found.flatMap((crossing) => {
+    const again = existenceIntervals(index, crossing.featureId).filter((iv) => compare(iv.start, crossing.reappearsAt, calendar) === 0);
+    const [back] = intersectIntervals(occupied(crossing.featureId), again, calendar);
+    return back === undefined ? [] : [{ ...crossing, reappearsAt: back.start }];
+  });
+}
+
 /**
  * 集約地物を含む `targetIds` を `at` に合体（結合）するとき、より新しい年に起きること（先頭の決まり）。`endingIds` は、結合で
  * 消える主体（`mergeEndingTargets`）。結果地物の直轄領の形を作れない年があれば、その断りを返す。
@@ -172,14 +212,16 @@ export function planMergeLaterEvents(
   endingIds: readonly FeatureId[],
   at: TimePoint,
   calendar: Calendar,
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): MergeLaterEvents {
-  const directDomain = previewMergeDirectDomain(histories, endingIds, at, calendar);
+  const targets = [...new Set(targetIds)];
+  const later = planMergeLater(histories, targets, endingIds, undefined, at, calendar, carryAcrossAbsence);
+  const chosen = directDomainTargetRuns(histories, later.carryPlans, at, calendar);
+  const directDomain = previewMergeDirectDomain(histories, endingIds, chosen, at, calendar, carryAcrossAbsence);
   if (directDomain.kind === 'refused') return directDomain;
 
   const index = existenceIndexOf(histories, calendar);
-  const targets = [...new Set(targetIds)];
   const ending = new Set<FeatureId>(endingIds);
-  const later = planMergeLater(histories, targets, endingIds, undefined, at, calendar);
   const reader = createResultReader(index, later.leaving, ending);
 
   const existsAt = (id: FeatureId, t: TimePoint): boolean => insideAny(t, existenceIntervals(index, id), calendar);
@@ -199,12 +241,13 @@ export function planMergeLaterEvents(
     occupiedOutside(featureId).flatMap(({ end: t }) =>
       t !== null && compare(t, at, calendar) > 0 && reader.inResultBefore(featureId, t) ? [t] : [],
     );
-  let end = mergeResultEndAt(histories, targets, at, calendar);
-  const lastEnds = stays.map(({ ends }) => ends.at(-1) ?? null);
-  if (lastEnds.every((t) => t !== null)) {
-    const last = lastEnds.reduce((a, b) => (compare(a, b, calendar) >= 0 ? a : b));
-    if (end === null || compare(last, end, calendar) < 0) end = last;
-  }
+  // 主体ごとの最後の終わりのうち、最も遅いもの。記録に書かれた終わり（`result-period.ts` の `mergeResultEndAt`）では数えない。
+  // 下位領域として続く末端地物は、形を失った年で記録の続きが切れても、再び存在する年からまた結果地物の下に居ることがある。
+  const lastEnds = stays.flatMap(({ ends }) => ends.slice(-1));
+  const end = lastEnds.reduce<TimePoint | null>(
+    (a, b) => (a === null || b === null ? null : compare(a, b, calendar) >= 0 ? a : b),
+    lastEnds[0] ?? null,
+  );
 
   const events: { at: TimePoint; changed: readonly DirectDomainChange[]; ended: FeatureId[] }[] = [];
   const eventAt = (t: TimePoint) => {
@@ -220,14 +263,15 @@ export function planMergeLaterEvents(
       if (t === null || existsAt(featureId, t)) continue;
       const { ownLand, children } = reader.landsBefore(featureId, t);
       const landChanges = directDomain.steps.some((step) => compare(step.at, t, calendar) === 0);
-      if ((ownLand && landChanges) || children.some((id) => !reader.inResultAt(id, t))) eventAt(t).ended.push(featureId);
+      if ((ownLand && landChanges) || children.some((id) => !existsAt(id, t) || !reader.inResultAt(id, t))) eventAt(t).ended.push(featureId);
     }
   }
 
   const returns = targets.flatMap((featureId) => {
     const stints = occupiedOutside(featureId);
     if (!ending.has(featureId)) {
-      // 下位領域として続く末端地物は、結果地物の中で終わった後の、外で現れる最初の年。結果地物の下に戻る年は言わない（B558）。
+      // 下位領域として続く末端地物は、結果地物の中で終わった後の、外で現れる最初の年。結果地物の下に戻る年は、
+      // 所属の選択（{@link planMergeAbsenceCrossings}）が言うので入れない。
       const [firstEnd] = endsBelow(featureId);
       if (firstEnd === undefined) return [];
       const back = stints.find((iv) => compare(iv.start, firstEnd, calendar) >= 0 && !reader.inResultAt(featureId, iv.start));

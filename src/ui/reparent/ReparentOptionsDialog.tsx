@@ -53,11 +53,13 @@ import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import { defaultDirectDomainName } from '../../domain/promotion/direct-domain';
 
+import { AbsenceCrossingChoice } from './AbsenceCrossingChoice';
 import {
   DirectDomainNameField,
   directDomainNameOverrideOf,
   useDirectDomainName,
 } from './DirectDomainNameField';
+import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { formatThisTime } from '../timeline/time-display';
 
 import type { ReparentEmptiedNotice } from './carry-notice';
@@ -208,6 +210,15 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
 
   const [choice, setChoice] = useState<ReparentChoice>(initialChoice);
   const [existingParentId, setExistingParentId] = useState<FeatureId | null>(initialParentId);
+  // 地図で上位領域を選択して開いたときは一覧を閉じておき、［一覧から選択］を押したときだけ開く（B592）。
+  const [listOpen, setListOpen] = useState(initialParentId === null);
+  // 押したボタンは一覧と入れ替わって消えるので、開いたときだけ絞り込みの欄へフォーカスを移す。
+  const listFilterRef = useRef<HTMLInputElement>(null);
+  const listWasOpenRef = useRef(listOpen);
+  useEffect(() => {
+    if (listOpen && !listWasOpenRef.current) listFilterRef.current?.focus();
+    listWasOpenRef.current = listOpen;
+  }, [listOpen]);
   const carried = props.carried ?? null;
   const created = carried?.decision.kind === PARENT_DECISION.Create ? carried.decision : null;
   const placedUnder = created === null ? undefined : gainingParentId(created);
@@ -260,6 +271,10 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     },
     [candidateFeatures, absentIds, recordedNameOf],
   );
+
+  /** 一覧を閉じている間に出す、選択中の上位領域（オプションバーの対象欄と同じ書き方）。 */
+  const pickedFeature = features.find((f) => f.id === existingParentId);
+  const pickedText = pickedFeature === undefined ? (nameOf(existingParentId) ?? '') : describeOptionBarTarget(pickedFeature);
 
   const onDestinationChange = props.onDestinationChange;
   const destinationLabel =
@@ -706,7 +721,17 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
               />
               {REPARENT_STRINGS.parentExisting}
             </label>
-            {choice === REPARENT_CHOICE.Existing && (
+            {choice === REPARENT_CHOICE.Existing && !listOpen && existingParentId !== null && (
+              <div className="reparent-options-dialog__picked" data-testid="reparent-parent-picked">
+                <span className="reparent-options-dialog__picked-name" title={pickedText}>
+                  {REPARENT_STRINGS.parentPickedOnMap(pickedText)}
+                </span>
+                <button type="button" data-testid="reparent-parent-open-list" onClick={() => setListOpen(true)}>
+                  {REPARENT_STRINGS.parentOpenList}
+                </button>
+              </div>
+            )}
+            {choice === REPARENT_CHOICE.Existing && listOpen && (
               <ParentTreePicker
                 features={candidateFeatures}
                 absentIds={absentIds}
@@ -716,6 +741,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
                 onChange={setExistingParentId}
                 testIdPrefix="reparent-parent-existing-pick"
                 label={REPARENT_STRINGS.parentExistingPickLabel}
+                filterRef={listFilterRef}
               />
             )}
 
@@ -827,37 +853,22 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
           )}
 
           {absenceCrossingLines.length > 0 && (
-            <fieldset
-              className="reparent-options-dialog__section"
-              data-testid="reparent-absence-crossing"
-            >
-              <legend>{REPARENT_STRINGS.absenceCrossingHeading}</legend>
-              {absenceCrossingLines.map((line, i) => (
-                <p key={`${String(i)}-${line}`} className="reparent-options-dialog__note">
-                  {line}
-                </p>
-              ))}
-              <label className="reparent-options-dialog__choice">
-                <input
-                  type="radio"
-                  name="reparent-absence-crossing"
-                  data-testid="reparent-absence-stop"
-                  checked={carryAcrossAbsence === CARRY_ACROSS_ABSENCE.Stop}
-                  onChange={() => setCarryAcrossAbsence(CARRY_ACROSS_ABSENCE.Stop)}
-                />
-                {REPARENT_STRINGS.absenceCrossingStop}
-              </label>
-              <label className="reparent-options-dialog__choice">
-                <input
-                  type="radio"
-                  name="reparent-absence-crossing"
-                  data-testid="reparent-absence-carry"
-                  checked={carryAcrossAbsence === CARRY_ACROSS_ABSENCE.Carry}
-                  onChange={() => setCarryAcrossAbsence(CARRY_ACROSS_ABSENCE.Carry)}
-                />
-                {REPARENT_STRINGS.absenceCrossingCarry}
-              </label>
-            </fieldset>
+            <AbsenceCrossingChoice
+              lines={absenceCrossingLines}
+              value={carryAcrossAbsence}
+              onChange={setCarryAcrossAbsence}
+              text={{
+                heading: REPARENT_STRINGS.absenceCrossingHeading,
+                stop: REPARENT_STRINGS.absenceCrossingStop,
+                carry: REPARENT_STRINGS.absenceCrossingCarry,
+              }}
+              classNames={{
+                section: 'reparent-options-dialog__section',
+                note: 'reparent-options-dialog__note',
+                choice: 'reparent-options-dialog__choice',
+              }}
+              testIdPrefix="reparent"
+            />
           )}
         </div>
 

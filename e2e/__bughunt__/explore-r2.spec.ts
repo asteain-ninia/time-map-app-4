@@ -30,6 +30,7 @@ import {
   enterEditMode,
   returnToViewModeRecording,
   commitSquareFaceRecording,
+  armToolUnselected,
 } from '../helpers';
 import { placeSquareScene } from './scene-layout';
 import { createExploration } from './explore-probes';
@@ -335,7 +336,7 @@ test.describe('BUGHUNT R2 — deeper user-like exploration of the live composite
       await enterEditMode(page);
       const knifeBtn = page.getByTestId('tool-edit.knife');
       if (await knifeBtn.isVisible()) {
-        await knifeBtn.click();
+        await armToolUnselected(page, 'edit.knife');
         const knifeLayer = page.getByTestId('knife-input-layer');
         if (await knifeLayer.isVisible().catch(() => false)) {
           await page.mouse.click(splitScene.cx, splitScene.cy); // select target

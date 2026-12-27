@@ -1,48 +1,21 @@
-// Vertex WELDING — reusing an EXISTING VertexId for a rebuilt boundary coordinate
-// that lands on an existing vertex (HB3-10).
+// 作り直した境界の座標が既存の頂点に重なるとき、その VertexId を使い回す（HB3-10）。
 //
-// WHY THIS MODULE EXISTS
-// ----------------------
-// Several operations rebuild a feature's boundary from a `GeoMultiPolygon` that a
-// U06 boolean op produced (knife split, merge, drill, and — the reason this module
-// was extracted — the conflict-resolution `difference` write-back). The naive
-// rebuild mints a FRESH vertex for every output coordinate. That is wrong wherever
-// the rebuilt boundary runs along ANOTHER feature's existing boundary: the two
-// features then carry two coincident-but-unlinked vertices, so the shared edge is
-// not shared at all (no FR-30 琥珀 marker, no FR-31 連動移動 — dragging one side
-// tears the boundary open and re-opens the very overlap the operation removed).
+// 分割・結合・穴あけ・競合の解決は、U06 の集合演算の結果 `GeoMultiPolygon` から境界を作り直す。全部の座標に新しい頂点を
+// 作ると、ほかの地物の境界に沿う所で、同じ位置に別々の頂点が並ぶ。共有は同じ `VertexId` を使うことでだけ表すので
+// （技術方針 R6）、辺が共有にならず、片方を動かすと隙間や重なりができる（FR-30 / FR-31）。だから既存の ID と、その頂点の
+// 座標をそのまま使う。
 //
-// Sharing in this domain is expressed ONLY by referencing the same `VertexId`
-// (技術方針 R6; `shared-vertex.ts` derives "is shared" from the reference count —
-// it is never stored). So "weld" here means exactly: cite the existing VertexId and
-// carry that vertex's OWN body along, instead of minting a new id.
+// 同じ点かどうかは `samePointKey`（geo/seam.ts）で決める。経度を代表値へ折り返し、U06 の格子に丸めて比べる（教訓5.30）。
+// 許容値を別に設けない。
+//   - 丸めるのは、保存された頂点が格子の上に無いことがあるため。集合演算の結果は必ず格子の上にあり、そのまま比べると
+//     一致しない（HB4-2）。
+//   - 折り返すのは、連続した経度で計算した結果が、−170° の頂点に対して 190° になることがあるため。
 //
-// THE COORDINATE-IDENTITY RULE (no new epsilon — 単一真実源 / 教訓5.30)
-// -------------------------------------------------------------------
-// Two coordinates are "the same point" iff they land on the SAME U06 quantization
-// grid node after the longitude is folded to its representative branch
-// (`samePointKey` in geo/seam.ts, the same rule as `samePointAcrossSeam`). There is deliberately NO separate
-// tolerance constant: `QUANTIZE_SCALE` (geometry/quantize.ts) is the ONE tolerance
-// of the system, and every boolean-op output is already snapped onto it.
-//   - The QUANTIZE half is load-bearing because a STORED vertex may sit OFF the grid
-//     (nothing re-snaps stored coordinates), while a boolean-op output is always ON
-//     it — comparing raw-vs-quantized would then never match (the HB4-2 failure
-//     mode: a ~5e-8° difference that no exact comparison can see).
-//   - The NORMALIZE half is load-bearing across the ±360° seam: a boolean op run in
-//     a continuous frame can emit lon 190° for a vertex stored as −170°.
+// 入力は変更しない。`weldRingVertices` だけが、呼び出し側の ID の発行器を呼ぶ。
 //
-// PURITY: every function is pure with respect to its inputs (nothing is mutated).
-// `weldRingVertices` calls the caller's id-minting port, which is the caller's own
-// effect, exactly as the split/drill/merge builders already do.
-//
-// KNOWN ASSUMPTION (候補は verticesAt の合成ストア由来): the weld candidates a caller
-// feeds {@link buildWeldIndex} come from the effective-time vertex store (the UI's
-// `live-lookup.verticesAt`), whose cross-history last-write-wins concat is correct for
-// a divergence-free project. In a corrupted project that ALREADY carries a
-// `VertexCoordinateDivergence` (two histories citing one id with different bodies), a
-// candidate could carry another history's body — the region `persistence/consistency.ts`
-// `checkConsistency` detects. This module trusts its inputs and does not re-validate
-// them (単一真実源: one consistency authority, not a second copy here).
+// {@link buildWeldIndex} に渡す候補は、その年の頂点の表（`live-lookup.verticesAt`）から取る。2 つの歴史が同じ ID に違う座標を
+// 持つ壊れたプロジェクトでは、別の歴史の座標が入ることがある。それを見つけるのは `persistence/consistency.ts` の
+// `checkConsistency` で、ここでは調べない。
 
 import type { WorldCoordinate } from './coordinate';
 import { samePointKey, storedCoordinate } from './geo/seam';
@@ -51,15 +24,10 @@ import type { VertexId } from './ids';
 import { createVertex, type Vertex } from './vertex';
 
 /**
- * The canonical coordinate-identity key ({@link samePointKey}): representative longitude,
- * snapped to the U06 quantization grid. Two coordinates weld together iff their keys are equal.
+ * 座標が同じ点かを決める鍵（{@link samePointKey}）。鍵が等しい座標は、同じ頂点にする。
  *
- * Signed zero cannot leak into the key: `createCoordinate` normalizes `-0` to `+0`, so `"-0,1"` is unreachable.
- *
- * Throws a `RangeError` on a non-finite coordinate — the same fail-loud stance
- * `normalizeCoordinate` / `quantizeCoordinate` already take (病的入力の落とし穴);
- * a NaN must never silently collapse onto the 0,0 grid node and weld two unrelated
- * boundaries together.
+ * `createCoordinate` が `-0` を `+0` に直すので、`"-0,1"` は出ない。有限でない座標には `RangeError` を投げる。NaN を
+ * 0,0 とみなして、無関係な境界をつなげないためである。
  */
 export function vertexCoordKey(coord: WorldCoordinate): string {
   return samePointKey(coord);
@@ -90,11 +58,7 @@ export function ringRevisitsCoordinate(mp: GeoMultiPolygon): boolean {
   return false;
 }
 
-/**
- * A lookup from coordinate key to the EXISTING vertex a rebuilt boundary should
- * cite at that position. Build it with {@link buildWeldIndex}; query it with
- * {@link resolveWeld} or (the usual entry point) {@link weldRingVertices}.
- */
+/** 座標の鍵から既存の頂点を引く表。{@link buildWeldIndex} で作り、ふつうは {@link weldRingVertices} から使う。 */
 export interface WeldIndex {
   readonly byKey: ReadonlyMap<string, Vertex>;
 }
@@ -103,15 +67,11 @@ export interface WeldIndex {
 export const EMPTY_WELD_INDEX: WeldIndex = { byKey: new Map<string, Vertex>() };
 
 /**
- * Build a weld index from ordered candidate GROUPS: an earlier group wins a key
- * contest against a later one, and within a group the first vertex wins. The group
- * order IS the precedence, which is how a caller expresses e.g.「優先地物の頂点を
- * 先に当てる」 — pass `[priorityVertices, adjustVertices]`.
+ * 候補の頂点の組から、{@link WeldIndex} を作る。同じ鍵なら、前の組、組の中では前の頂点を優先する。優先地物の頂点を先に
+ * 使うなら `[priorityVertices, adjustVertices]` と渡す。
  *
- * Callers MUST keep the candidate set narrow (the operation's own participants).
- * Feeding every feature in the project would manufacture sharing between a rebuilt
- * boundary and an unrelated neighbour that merely happens to touch it — a silent,
- * unrequested linkage the user never asked for.
+ * 候補は、その操作に関わる地物だけにする。全部の地物を渡すと、たまたま触れているだけの隣と、頼まれていない共有が
+ * できる。
  */
 export function buildWeldIndex(groups: readonly (readonly Vertex[])[]): WeldIndex {
   const byKey = new Map<string, Vertex>();
@@ -131,29 +91,15 @@ export function resolveWeld(index: WeldIndex, coord: WorldCoordinate): Vertex | 
 }
 
 /**
- * Materialise ONE rebuilt ring's vertices: for each coordinate, either the existing
- * vertex it welds to (carrying that vertex's OWN body verbatim) or a freshly minted
- * one at the quantized coordinate.
+ * 作り直したリング 1 つの頂点を作る。各座標に、重なる既存の頂点か、格子に丸めた座標の新しい頂点を当てる。入力と同じ数、
+ * 同じ順で返す（教訓5.1）。
  *
- * Returns one {@link Vertex} per input coordinate, in input order — never fewer, so
- * the caller's ring shape is preserved exactly (片落とし禁止, 教訓5.1).
+ * 既存の頂点の座標は、丸め直さずにそのまま返す（HB4-2 / 教訓 5.31）。丸めると、元の持ち主の形がずれ、同じ ID が 2 つの
+ * 座標を持つことになる。呼び出し側は、返された頂点をリングと一緒に保存する。保存しないと `pruneVertexStore` が ID を
+ * 落とし、地物の形を解決できなくなる。
  *
- * THE BODY IS CARRIED VERBATIM, NOT RE-SNAPPED (教訓 HB4-2 / 5.31): the welded
- * vertex's stored coordinate is returned unchanged so (a) the feature that already
- * owns it does not have its geometry nudged by up to half a grid cell, and (b) the
- * two snapshots that now cite the id hold a byte-identical body, which makes a
- * `VertexCoordinateDivergence` (persistence/consistency.ts) impossible by
- * construction rather than merely unlikely. The caller MUST store the returned
- * bodies alongside the ring, or the reference dangles (a snapshot store is pruned to
- * what it can resolve — `feature.ts pruneVertexStore` DROPS an id with no body, and
- * `resolve-shape.ts` then makes the whole feature unresolvable).
- *
- * PARTICIPATION GUARD (FR-32): a single ring may never cite the same VertexId twice.
- * A ring that pinches back onto a coordinate it already welded therefore mints a
- * fresh vertex for the second visit instead of welding again — which also keeps the
- * zero-length-edge invariant (`shared-vertex.ts isZeroLengthVertexEdge`) intact.
- * The guard is per-ring by design: two DIFFERENT rings (an outer and a hole, a
- * territory and an enclave) legitimately share a vertex.
+ * 1 つのリングが同じ VertexId を 2 度使うことはできない（FR-32）。同じ座標へ 2 度目に来たら、新しい頂点を作る。別々の
+ * リング（外周と穴、領土と飛び地）は、同じ頂点を使ってよい。
  */
 export function weldRingVertices(
   coords: readonly WorldCoordinate[],
@@ -169,20 +115,8 @@ export function weldRingVertices(
       out.push(existing);
       continue;
     }
-    // Mint at the REPRESENTATIVE branch: the caller's boolean op may run in an
-    // ALIGNED continuous frame (seam-crossing operands anchored onto one common
-    // branch, R3), so an output coordinate can be lon 190° — but every STORED leaf
-    // vertex is representative (resolveLeafShape re-aligns on read; merge/proposal
-    // stores the same fold). The trailing seam re-fold (+180 → −180, matching
-    // vertexCoordKey's convention) is an EXACT branch swap, deliberately NOT a
-    // third `normalizeCoordinate` call: the wrap arithmetic can nudge a grid-
-    // snapped longitude off the quantization grid by float error (Sol review #6 —
-    // e.g. 12.3456789 → 12.345678899999939), breaking the「minted vertices are on
-    // the grid / non-seam is byte-unchanged」contract. Only an exact +180 (the one
-    // non-representative value quantize can round UP to) is re-folded, by literal
-    // substitution — no arithmetic, no drift.
-    // The fold → quantize → exact +180 swap above is `storedCoordinate` (geo/seam.ts), the ONE
-    // definition every vertex-minting path shares (B148, 開発ガイド §5.44).
+    // 新しい頂点は、保存する形（代表の経度・格子の上）に直して作る。集合演算を連続した経度で行うと、190° のような値が
+    // 出る。直し方は、頂点を作る全部の経路が `storedCoordinate`（geo/seam.ts）を使う（B148、開発ガイド §5.44）。
     out.push(createVertex(mintVertexId(), storedCoordinate(coord)));
   }
   return out;

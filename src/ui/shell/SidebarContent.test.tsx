@@ -219,10 +219,7 @@ describe('SidebarContent — HB-3 wiring', () => {
     expect(screen.getByTestId('ledger-row-f-a')).toHaveAttribute('data-hidden', 'false');
   });
 
-  // 旧 BUG#9（検索の結果が時刻の変更で古びない）の後継（増分 4 の手直し F4）。
-  // 検索モーダルは無くなったが、「**年を動かしたら一覧の母集団も動く**」ことは
-  // 一覧側で固定しておく必要がある ―― 一覧は毎回組み直すので古びない、という説明は
-  // 検査が 1 本も無ければただの主張である。
+  // 「**年を動かしたら一覧の母集団も動く**」ことを一覧側で固定する。
   it('年を動かすと、その年に居ない地物の行は一覧から消える（母集団は毎回組み直す）', () => {
     const a = squareLeaf('f-a', '織田領', 0, 0);
     const root = withLeaf(emptyProject(), a, 1000);

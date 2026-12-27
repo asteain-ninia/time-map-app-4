@@ -39,8 +39,8 @@ import { circlingCoast, isReadableRing, oneTurnRings, type CirclingRing } from '
 
 import { draftOutline, type DraftOutline } from './draft-outline';
 import { worldShapeOutline } from './feature-layer';
+import { markerPrimitives, placedEdgePrimitives, toWorldPoint, type DraftShapeStyle } from './draft-primitives';
 import type { DrawPrimitive } from './map-renderer';
-import type { WorldPoint } from './vtransform';
 
 // --- 仮表示の視覚スタイル（色とサイズを 1 か所で定義） ----------------------
 //
@@ -48,21 +48,15 @@ import type { WorldPoint } from './vtransform';
 // ズームしても U17 がサイズを一定に保つ。仮表示のスタイルは確定済みの地物と意図的に区別する（FR-78
 // 仮スタイル）。クロージング線には半透明のストロークを使う（仕様 §クロージング線半透明）。
 
-export interface AddStyle {
+export interface AddStyle extends DraftShapeStyle {
   /**
    * 仮表示の辺のストローク色。置いた辺とカーソル追従の辺に使い、確定済みと区別できる強調色にする。
    */
   readonly edgeStroke: string;
   /** 仮表示の頂点マーカーの塗りつぶし色。 */
   readonly markerFill: string;
-  /** カーソル追従の仮表示マーカーの塗りつぶし色。現在のホバー位置に示す。 */
-  readonly previewMarkerFill: string;
   /** 面情報の半透明クロージング線のストローク色（仕様 §クロージング線半透明）。 */
   readonly closingStroke: string;
-  readonly edgeWidthPx: number;
-  readonly previewWidthPx: number;
-  readonly closingWidthPx: number;
-  readonly markerRadiusPx: number;
   /**
    * N-15: 作成中の面の半透明の塗りつぶし色。線だけでは閉じたときの形が読み取りにくいため、
    * 確定前から面として見えるようにする。
@@ -107,10 +101,6 @@ export const DEFAULT_ADD_STYLE: AddStyle = {
   longEdgeWidthPx: 3,
 };
 
-function toWorldPoint(c: WorldCoordinate): WorldPoint {
-  return { lon: c.lon, lat: c.lat };
-}
-
 /**
  * カーソルの場所。極に吸着する予告が出ているときは、その極の点と読む。ほかの吸着先は琥珀の輪だけで示し、線は
  * カーソルの位置まで描く。
@@ -120,35 +110,6 @@ export function draftCursor(preview: WorldCoordinate | null, snapped: WorldCoord
 }
 
 // --- 部位ごとの生成関数 -----------------------------------------------------
-
-/** 置いた全頂点の仮表示マーカーを生成する。 */
-function markerPrimitives(
-  { corners }: DraftOutline,
-  style: AddStyle,
-): DrawPrimitive[] {
-  return corners.map((corner) => ({
-    kind: 'point',
-    at: toWorldPoint(corner),
-    radiusPx: style.markerRadiusPx,
-    fill: style.markerFill,
-  }));
-}
-
-/** 置いた頂点を順に結ぶポリラインを生成する（2 頂点以上）。 */
-function placedEdgePrimitives(
-  { placed }: DraftOutline,
-  style: AddStyle,
-): DrawPrimitive[] {
-  if (placed.length < 2) return [];
-  return [
-    {
-      kind: 'line',
-      points: placed.map(toWorldPoint),
-      widthPx: style.edgeWidthPx,
-      stroke: style.edgeStroke,
-    },
-  ];
-}
 
 /** 作図中の形が世界を一周する輪郭なら、その輪。一周しないか、まだ描けない並びなら null。 */
 function drawableCircling(session: AddSession): CirclingRing | null {
@@ -337,10 +298,14 @@ export function snapRingPrimitive(at: WorldCoordinate, style: SnapRingStyle): Dr
  * サイズはすべて画面固定（FR-17）であり、座標変換と日付変更線をまたぐ複製は U17 が行う（FR-07）。
  */
 export function buildAddPrimitives(
-  session: AddSession | null,
+  drawn: AddSession | null,
   style: AddStyle = DEFAULT_ADD_STYLE,
 ): DrawPrimitive[] {
-  if (session === null) return [];
+  if (drawn === null) return [];
+  // カーソルの点を置くと、その前に足される角（B665）も、置いた点と同じに描く。
+  const session = drawn.previewCorner === null
+    ? drawn
+    : { ...drawn, vertices: [...drawn.vertices, drawn.previewCorner], returnedToFirst: false, previewCorner: null };
   const circling = drawableCircling(session);
   const outline = draftOutline(
     session.vertices.map((v) => v.coordinate),
@@ -353,13 +318,13 @@ export function buildAddPrimitives(
     // 線だけでは形が読み取りにくいためである。
     ...draftFillPrimitives(session, outline, style),
     ...(circling === null
-      ? [...placedEdgePrimitives(outline, style), ...closingPrimitives(session, outline, style)]
+      ? [...placedEdgePrimitives(outline, style, style.edgeStroke), ...closingPrimitives(session, outline, style)]
       : [circlingCoastPrimitive(circling, style)]),
     ...previewPrimitives(session, outline, style),
     // N-51: 半周以上を渡る辺は上から赤で描き直して目立たせる。この状態の辺があると確定も止まる。
     // 一周する輪郭の半周以上の辺は、確定のときに点を足して割るので描かない。
     ...(circling === null ? longEdgePrimitives(session, outline, style) : []),
-    ...markerPrimitives(outline, style),
+    ...markerPrimitives(outline, style, style.markerFill),
     // 吸着の予告は最前面に描き、置かれる場所を隠さないようにする。
     ...snapRingPrimitives(session, circling !== null, style),
   ];

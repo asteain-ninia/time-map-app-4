@@ -7,13 +7,16 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { DIRECT_DOMAIN_INPUT } from '../domain/affiliation/direct-domain-inputs';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
-import { createLeafFeature, FEATURE_KIND, type Feature } from '../domain/feature';
+import { CAL } from '../domain/persistence/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
+import { timePointYear } from '../domain/time/time-point';
 import { DEFAULT_APP_PREFS } from '../shell/ipc/contract';
 
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { directDomainInputLines } from './property/direct-domain-inputs-impact';
 import { PROPERTY_STRINGS } from './property/messages';
 import type { SessionStore } from './state/store';
 
@@ -96,38 +99,15 @@ describe('B911: 歴史の錨の一覧の中では、Delete で地物の削除を
   });
 });
 
-/** 国 P は 900 年に 1 枚の面、1000 年から州 s と直轄領 d を持つ。d は 1100 年に名前が変わる。 */
-function renamedDirectDomain(): DomainProject {
-  const face = leafTile('P', 0, 0, 20, 10);
-  const state = leafTile('s', 0, 0, 10, 10, 'P');
-  const rest = leafTile('d', 10, 0, 10, 10, undefined, [state]);
-  if (rest.feature.kind !== FEATURE_KIND.Leaf) throw new Error('末端地物でない');
-  const { id, attributes, color, shape } = rest.feature;
-  const domain: Feature = createLeafFeature(id, attributes, color, shape, {
-    parentId: fid('P'), directDomain: true, directDomainNamedByUser: true,
-  });
-  return {
-    ...buildEmptyProject(),
-    histories: [
-      history('P', [
-        { year: 900, features: [withName(face.feature, '国')], vertices: face.vertices },
-        { year: 1000, features: [withName(aggregate('P'), '国')], vertices: [] },
-      ]),
-      history('s', [{ year: 1000, features: [withName(state.feature, '州')], vertices: state.vertices }]),
-      history('d', [
-        { year: 1000, features: [withName(domain, '御料地')], vertices: rest.vertices },
-        { year: 1100, features: [withName(domain, '王領')], vertices: rest.vertices },
-      ]),
-    ],
-  };
-}
-
 describe('B912: 直轄領の名前が年によって違うとき、どの年の名前も言う', () => {
-  it('「この年で終了する」で直轄領がどの年にも存在しなくなるとき', async () => {
-    const app = await mount(renamedDirectDomain(), 'P', 950);
-    await app.click('end-here');
-    const items = screen.getByTestId('end-here-impact-direct-domain-inputs').querySelectorAll('li');
-    expect(Array.from(items, (e) => e.textContent)).toEqual([
+  it('直轄領がどの年にも存在しなくなるとき', () => {
+    const { feature } = leafTile('d', 10, 0, 10, 10, 'P');
+    const names = [
+      { feature: withName(feature, '御料地'), intervals: [{ start: timePointYear(1000), end: timePointYear(1100) }] },
+      { feature: withName(feature, '王領'), intervals: [{ start: timePointYear(1100), end: null }] },
+    ];
+    const lost = { directDomain: feature, ownerId: fid('P'), intervals: null, names, inputs: [DIRECT_DOMAIN_INPUT.Name] };
+    expect(directDomainInputLines(renamedArea(), [lost], CAL)).toEqual([
       '直轄領「御料地」（1000年から1100年まで）・「王領」（1100年以降）はどの年にも存在しなくなるため、設定した名前も削除されます',
     ]);
   });
@@ -135,10 +115,10 @@ describe('B912: 直轄領の名前が年によって違うとき、どの年の�
 
 describe('B914: 歴史の錨の削除の断りは、保存の断りと頭の言葉で見分けられる', () => {
   it('削除の断りは「存続期間を変更できません」と言わない', async () => {
-    // 国 P は 900 年と 1200 年からが州を持つ集約地物、1000 年から 1200 年までが州の無い面。面の歴史の錨を削除すると、
-    // 900 年の集約地物の記録が州の無い年まで続くので断られる。
+    // 国 P は 900 年と 1200 年からが州を持つ集約地物、1000 年から 1200 年までが州の無い面。面の形は州の形より
+    // 小さく直してあるので、面の歴史の錨の削除は断られる（B259）。
     const s = leafTile('s', 0, 0, 20, 10, 'P');
-    const face = leafTile('P', 0, 0, 20, 10);
+    const face = leafTile('P', 0, 0, 18, 10);
     const app = await mount({
       ...buildEmptyProject(),
       histories: [
@@ -156,20 +136,23 @@ describe('B914: 歴史の錨の削除の断りは、保存の断りと頭の言�
     await app.click('anchor-interval-delete-anchor-P-1');
     if (app.has('anchor-delete-impact-confirm')) await app.click('anchor-delete-impact-confirm');
     const said = app.text('save-message');
-    expect(said).toContain(PROPERTY_STRINGS.intervalAggregateWithoutChildren('1000年', 'その年'));
+    expect(said).toContain(PROPERTY_STRINGS.intervalExtendedShapeDiffers('1000年'));
     expect(said).toMatch(/^歴史の錨を削除できません: /);
   });
 });
 
 describe('B915: 一覧で名前を直している間は、最初の案内を出さない', () => {
-  it('F2 で欄が開いたら、文字を打つ前から出さず、やめるとまた出す', async () => {
+  it('欄が開いている間に選択が外れても出さず、欄を閉じるとまた出す', async () => {
     const app = await mount(renamedArea(), 'a', 1000, true);
     await app.click('sidebar-tab-list');
-    expect(app.has('first-run-guide')).toBe(true);
     await app.key('F2');
     const input = document.querySelector<HTMLInputElement>('[data-testid^="ledger-edit-name"], [data-testid^="ledger-name-input"]')
       ?? (document.activeElement as HTMLInputElement);
     expect(input.tagName).toBe('INPUT');
+    // 地物を選んでいる間は、それだけで案内を出さない（B599）。ここでは欄だけが理由になる形を作る。
+    act(() => app.store.getState().setActiveFeature(null));
+    await app.flush();
+    expect(input.isConnected).toBe(true);
     expect(app.has('first-run-guide')).toBe(false);
     act(() => { fireEvent.keyDown(input, { key: 'Escape' }); });
     await app.flush();

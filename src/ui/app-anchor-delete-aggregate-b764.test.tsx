@@ -69,7 +69,7 @@ describe('歴史の錨の削除の確認で、集約地物の状態の言い方�
     const app = await opened(1200);
     await app.click('anchor-interval-delete-anchor-L-2');
     expect(lines()).toEqual([
-      '1200年から始まる、この地物の状態の記録が 1 件削除されます',
+      '1200年から始まる、この地物の状態の記録が 1 件削除されます（名前の変更: 途中の国 → 新国／種別の変更: 県 → 国／上位領域の変更: 連合 → なし）',
       'この年からも下位領域を持つ集約地物のままで、名前・種別・上位領域は 1 つ古い記録の内容になります（土地の外形は下位領域から決まります）',
     ]);
     await app.click('anchor-delete-impact-confirm');

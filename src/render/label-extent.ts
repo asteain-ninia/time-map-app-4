@@ -7,6 +7,8 @@
 
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
+import { splitGlyphs } from './name-lines';
+
 /** ラベル幅の上限（CSS px）。これより長い名前は、描画時に文字幅を縮小してこの幅に収める。 */
 export const MAX_LABEL_WIDTH_PX = 240;
 
@@ -49,7 +51,7 @@ const HALF_WIDTH_RATIO = 0.6;
  */
 function labelWidthEstimatePx(text: string, fontPx: number): number {
   let width = 0;
-  for (const ch of text) width += ch.codePointAt(0)! < 0x2000 ? fontPx * HALF_WIDTH_RATIO : fontPx;
+  for (const ch of splitGlyphs(text)) width += ch.codePointAt(0)! < 0x2000 ? fontPx * HALF_WIDTH_RATIO : fontPx;
   return Math.min(MAX_LABEL_WIDTH_PX, width);
 }
 

@@ -33,6 +33,8 @@ import {
   listedFeatureCount,
   returnToViewModeRecording,
   commitSquareFaceRecording,
+  armToolUnselected,
+  TOOLS_TAKING_SELECTION,
 } from '../helpers';
 import { assertClickable, maxFeasibleHalf, placeSquareScene } from './scene-layout';
 import { createExploration, showSidebarTab } from './explore-probes';
@@ -73,7 +75,10 @@ async function armEditTool(page: Page, toolId: string): Promise<boolean> {
     record('edit-tool-disabled', `tool-${toolId} is disabled (dead tool?)`);
     return false;
   }
-  if ((await tool.getAttribute('aria-pressed')) !== 'true') await tool.click();
+  if ((await tool.getAttribute('aria-pressed')) !== 'true') {
+    if (TOOLS_TAKING_SELECTION.includes(toolId)) await armToolUnselected(page, toolId);
+    else await tool.click();
+  }
   await expect(tool).toHaveAttribute('aria-pressed', 'true');
   const activeTool = ((await page.getByTestId('app-active-tool').textContent()) ?? '').trim();
   if (activeTool !== toolId) {

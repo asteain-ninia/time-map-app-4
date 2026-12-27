@@ -27,6 +27,7 @@ import {
   setEnd,
   deleteAnchor,
   effectiveEnd,
+  hasGapAfter,
   type AnchorSeries,
   type SeriesResult,
   normalizeSeries,
@@ -135,6 +136,20 @@ function intervalIntentChangesNothing(root: DomainRoot, intent: AnchorIntervalEd
 }
 
 /**
+ * 終わりを変えても、次の歴史の錨まで途切れずに続くままになる編集なら、その次の歴史の錨の始まり（B571）。
+ * 終わりの記録が無い書き方と、次の歴史の錨の始まりを終わりに書く書き方は、存在する期間が同じである。
+ * どちらかへ書き替えるだけの手を、取り消しの 1 手として積まない（教訓 5.24）。違えば undefined。
+ */
+function nextStartOfUnchangedPeriod(root: DomainRoot, intent: AnchorIntervalEditIntent): TimePoint | undefined {
+  if (intent.op !== ANCHOR_INTERVAL_OP.SetEnd) return undefined;
+  const entries = root.histories.find((h) => h.featureId === intent.featureId)?.series.entries ?? [];
+  const i = entries.findIndex((e) => e.anchor.id === intent.anchorId);
+  const next = entries[i + 1];
+  if (i < 0 || next === undefined || hasGapAfter(entries, i, calendar)) return undefined;
+  return intent.newEnd === null || compareTime(intent.newEnd, next.start, calendar) === 0 ? next.start : undefined;
+}
+
+/**
  * Run the U09 op named by `intent` against `series`, returning the new series or the
  * U09 rejection reason verbatim (so the UI surfaces the domain's own testable reason —
  * 教訓 5.26 — rather than a generic failure). The anchor id is the routing key; an
@@ -152,7 +167,6 @@ function runIntervalOp(
     case ANCHOR_INTERVAL_OP.SetEnd:
       return setEnd(series, anchorId, intent.newEnd, calendar);
     case ANCHOR_INTERVAL_OP.EndHere:
-      // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目）。
       return endHereAt(root.histories, series, intent.featureId, anchorId, intent.at, calendar);
     case ANCHOR_INTERVAL_OP.Delete:
     default:
@@ -245,6 +259,8 @@ function editIntervalState(
     }
   | { readonly ok: false; readonly reason: IntervalRejectReason } {
   if (intervalIntentChangesNothing(root, intent)) return { ok: false, reason: { code: 'noChange' } };
+  const nextStart = nextStartOfUnchangedPeriod(root, intent);
+  if (nextStart !== undefined) return { ok: false, reason: { code: 'endLeavesPeriodUnchanged', nextStart } };
   if (intent.op === ANCHOR_INTERVAL_OP.EndHere) {
     const series = root.histories.find((h) => h.featureId === intent.featureId)?.series;
     if (series !== undefined) {

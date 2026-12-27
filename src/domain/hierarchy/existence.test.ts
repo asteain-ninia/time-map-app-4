@@ -4,9 +4,9 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { measureSynchronous, averageSynchronousCost } from '../../test-support/synchronous-timing';
 
-import { resolveAt, type AnchorSeries } from '../anchor-series';
+import { resolveAt, type AnchorSeries, setEnd } from '../anchor-series';
 import { aggregatesGoneBetween, editFeatureInterval } from '../affiliation/interval-edit';
-import { endRunAt, type TimeInterval } from '../affiliation/series-intervals';
+import { type TimeInterval } from '../affiliation/series-intervals';
 import { settleVacatedAggregates } from '../affiliation/vacated-aggregates';
 import { createColorInfo, createBasicAttributes } from '../attributes';
 import { aggregate, anchorOf, fid, leafTile, randomHistories } from '../deletion/fixtures';
@@ -241,7 +241,7 @@ function endHereAt(histories: readonly FeatureHistory[], id: string, year: numbe
   const r = resolveAt(own.series, y(year), calendar);
   if (r.kind !== 'present') throw new Error('absent');
   const anchorId = r.entry.anchor.id;
-  const done = editFeatureInterval(histories, fid(id), (s: AnchorSeries) => endRunAt(s, fid(id), anchorId, y(year), calendar), calendar);
+  const done = editFeatureInterval(histories, fid(id), (s: AnchorSeries) => setEnd(s, anchorId, y(year), calendar), calendar);
   if (!done.ok) throw new Error(`rejected ${JSON.stringify(done.reason)}`);
   return done.histories;
 }
@@ -252,7 +252,7 @@ function endOnly(histories: readonly FeatureHistory[], id: string, year: number)
     if (h.featureId !== fid(id)) return h;
     const r = resolveAt(h.series, y(year), calendar);
     if (r.kind !== 'present') throw new Error('absent');
-    const cut = endRunAt(h.series, fid(id), r.entry.anchor.id, y(year), calendar);
+    const cut = setEnd(h.series, r.entry.anchor.id, y(year), calendar);
     if (!cut.ok) throw new Error('rejected');
     return { featureId: h.featureId, series: cut.series };
   });

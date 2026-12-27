@@ -6,6 +6,7 @@
 // 教訓 5.26 / 5.29）。ここは文にするだけ。純粋。
 
 import type { Feature } from '../../domain/feature';
+import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import type { FeatureId } from '../../domain/ids';
 import { planMergeParentChanges } from '../../domain/merge/moved-records';
 import { mergeEndingTargets } from '../../domain/merge/proposal';
@@ -20,6 +21,7 @@ import { actualLook, formatChanges } from '../reparent/record-deltas';
  * 下に置くときの予告の文（無ければ空）。1. 下位領域を全て失って `at` の年から存在しなくなる上位領域、2. どの年にも
  * 存在しなくなる上位領域と、記録が残るか、3. 後の年に存在しなくなる・再び存在する年（確定の年に存在しなくなるものが無くても、後の年にだけ存在しなくなる上位領域が
  * あれば言う。B242）、4. 国などの記録を削除する年（B259）。`features` は結ぶの提案に渡すのと同じ、`at` の年の地物（`live-lookup.ts` の `featuresAt`）。
+ * `carryAcrossAbsence` は、存在しない期間の後の扱いの選択（選択を出していなければ渡さない）。
  */
 export function mergeEmptiedNotice(
   histories: readonly FeatureHistory[],
@@ -28,10 +30,16 @@ export function mergeEmptiedNotice(
   gainingParentId: FeatureId | undefined,
   at: TimePoint,
   calendar: Calendar,
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): readonly string[] {
   if (targetIds.length === 0) return [];
   const endingIds = mergeEndingTargets(features, targetIds);
-  const { emptied, removed } = planMergeParentChanges(histories, { targetIds, endingIds, gainingId: gainingParentId }, at, calendar);
+  const { emptied, removed } = planMergeParentChanges(
+    histories,
+    { targetIds, endingIds, gainingId: gainingParentId, ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }) },
+    at,
+    calendar,
+  );
   return [
     ...emptiedNoticeLines(histories, emptied, features, at, calendar),
     ...(removed.length === 0

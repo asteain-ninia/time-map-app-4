@@ -1,14 +1,7 @@
-// UI layer — live domain-lookup helpers over the committed DomainProject root.
+// UI 層: 確定済みの DomainProject から、その年の地物・頂点と、押した点の下の末端地物を引く。
 //
-// WHY THIS FILE EXISTS (single truth source, 教訓 5.29):
-// Several composition-root seams need "the features / vertices effective at the
-// current time" and "which leaf is under this world point" computed against the
-// LIVE domain root: the U13 consistency binding (spatial detection /
-// resolution write-back) and the U26 knife domain-lookup ports
-// (resolveFeature / resolveStore / featureAtPoint). Computing those in two
-// places would create a二重真実源 that could drift (e.g. the binding resolves a
-// feature the hit-test cannot find). This module owns the rule ONCE; both seams
-// import it. It is pure (no React, no store) — callers pass the root + time.
+// 整合の検査（U13）、ナイフ（U26）、当たり判定などが、ここを使う。別々に計算すると、片方で見つかる地物がもう片方で
+// 見つからなくなる（教訓 5.29）。React とストアには依存しない。
 
 import type { Feature, LeafFeature } from '../domain/feature';
 import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
@@ -47,50 +40,16 @@ import type { TargetShape } from '../render/reaffiliation-batch';
 /** The active calendar (gregorian — matches the rest of the composite). */
 const calendar: Calendar = getCalendar('gregorian');
 
-// --- (root, time) resolution memo (第13波 Fix A — HIGH perf) -----------------
+// --- (root, time) ごとの覚え ---
 //
-// WHY (教訓 5.29 单一真实源 = 单一 COMPUTATION): this module IS the single
-// resolution source for「その時刻に効いている地物 / 頂点」— the renderer, the
-// hit-test, the U13 binding, the knife/merge/reparent ports, AND (through the
-// injected existence port) the U22 time-change re-validation all funnel here.
+// 年を 1 回動かすと、選択の確かめが、選んだ頂点と地物の数だけ `featuresAt`・`verticesAt` を呼ぶ。毎回組み立てると、5,000 件の
+// 規模で 1 回 270ms ほどかかり、再生の 100ms に収まらない。(root, time) で覚え、組み立てを 1 回にする。
 //
-// A single time-change tick (`setCurrentTime`) re-validates the selection by
-// calling the existence port ONCE per selected vertex plus once per selected
-// feature — K calls — and every one funnels through `featuresAt` / `verticesAt`.
-// Un-memoized, each of those K calls re-`resolveAt`-ed EVERY history and rebuilt
-// an O(V_total) `VertexStore` Map only to answer a single `.has()`, then threw it
-// away: `setCurrentTime` cost O(K·V_total) per tick and froze scrub / playback at
-// the NFR-5.2 scale (≈5000 features → V_total≈6500; K=300 measured ≈272ms/tick,
-// past the 100ms playback budget).
+//   - `root` は参照で比べる。編集のたびに新しい root になるので、古い結果は返らない。
+//   - `time` は値で比べる（`completeEquals`）。同じ年月日なら、別の `TimePoint` でも同じ結果になる。
 //
-// The fix keys the resolution by (root IDENTITY, time VALUE) — the SAME keying
-// `slide-snap-neighbours`'s per-drag memo already uses. The K repeat calls of one
-// tick collapse into ONE build (O(K + V_total)), and every consumer at that
-// (root, time) generation shares the SAME `Feature[]` / `VertexStore` instance.
-//
-// CORRECTNESS — never stale:
-//   • `root` is the committed `DomainProject` reference. U16 swaps a NEW root
-//     object on ANY edit (immutable value objects + structural sharing), so a
-//     reference change invalidates the memo and the next call rebuilds against
-//     the edited domain.
-//   • `time` is compared by VALUE (`complete` + `completeEquals`): the same
-//     resolved year/month/day resolves the same snapshot via `resolveAt`, and a
-//     fresh-but-value-equal `TimePoint` (setCurrentTime allocates one each tick)
-//     still HITS. A granularity/date change is a value change and rebuilds.
-// So a HIT is only ever served when `resolveAt` would have produced the identical
-// result — a pure-function memo, not a second truth source.
-//
-// READ-ONLY SHARING: the shared results are treated as read-only by every caller
-// (verified by grep — all iterate / `.some` / `.find` / `.filter` / `.map` / build
-// a NEW Map / call the pure `getVertex`/`hasVertex` lookups; none mutate). The
-// `VertexStore` is itself immutable (every write helper returns a new store), and
-// `Feature`s are immutable value objects. Sharing one instance is therefore safe.
-//
-// A tiny bounded LRU (capacity 2, mirroring `display-resolution-cache`): the live
-// store holds ONE current (root, time) generation queried by every consumer, with
-// at most an occasional interleave (a test / a transient second time). Stale
-// generations are never re-queried (the store swaps forward), so a larger cache
-// would only retain memory.
+// 返した結果は呼び出し側で共有するので、書き換えない。覚えるのは 2 件まで。ふつうは現在の 1 件しか引かれず、増やしても
+// メモリを使うだけである。
 const LOOKUP_CACHE_CAPACITY = 2;
 
 interface LookupEntry<T> {
@@ -99,12 +58,7 @@ interface LookupEntry<T> {
   readonly value: T;
 }
 
-/**
- * A bounded (root-identity, time-value) LRU over a pure resolver. On a HIT the
- * SAME instance is returned (so a tick's K repeat calls share one build); on a
- * MISS the resolver runs and the result is memoized. Not stale: a root reference
- * swap or a time value change misses and rebuilds (see the module note above).
- */
+/** 参照で比べる root と、値で比べる time ごとに、`resolve` の結果を覚える。使われていないものから捨てる。 */
 function createLookupMemo<T>(
   resolve: (root: DomainProject, time: TimePoint) => T,
 ): {
@@ -165,45 +119,16 @@ export function liveExistenceIndex(root: DomainProject, forCalendar: Calendar = 
   return made;
 }
 
-// ===========================================================================
-// BROAD-PHASE SPATIAL INDEX for `leafAtPoint` (S3d — 個別 leaf 照会の高速化)
-// ===========================================================================
+// --- `leafAtPoint` の索引 ---
 //
-// WHY (実測: 実データ full で leafAtPoint ≈21ms/呼び出し、99,314 頂点): the knife /
-// drill / ring-edit `featureAtPoint` ports all call `leafAtPoint`
-// on every target-selection click AND (tool hover追従) on pointer-move. Un-indexed it
-// is O(全頂点) per call: it `resolveLeafShape`s EVERY leaf (allocating all 99,314 ring
-// coordinates) and ray-casts point-in-polygon over EVERY resolved ring, three times
-// (the canonical click plus its ±360° replicas). A single click is within budget; a
-// hover stream at 60fps is not.
+// 分割・穴あけ・リング編集の道具は、押したときとカーソルを動かすたびに `leafAtPoint` を呼ぶ。索引が無いと、実データ
+// （99,314 頂点）で 1 回 21ms ほどかかり、カーソルに追いつかない。末端地物の外接矩形を RBush（U10 `SpatialIndex`）に入れ、
+// 近くのものだけを `pointInPolygon` で調べる。外すのは、調べても当たらないものだけなので、結果は全部を調べたときと同じ。
 //
-// The fix mirrors the pointer hit-test's broad phase (S3c, live-hit-test.ts): an RBush
-// (U10 `SpatialIndex`) over each leaf's WORLD-space bbox lets a query test only the
-// handful of leaves whose bbox is near the click, then run the EXACT same
-// `pointInPolygon` test on the SAME pre-resolved shape — so the returned FeatureId is
-// byte-identical to the full scan (the index only skips leaves the exact test would
-// have rejected anyway).
+// 索引は `featuresAt`・`verticesAt` と同じ (root, time) で覚え、最初に使うときに作る。当たり判定の `HitIndex` は、集約や
+// 省略をした後の描く形を入れたもので、これとは別に要る。こちらは表示の設定によらず、末端地物そのものを探す（HB3-16）。
 //
-// LIFECYCLE (task: live-lookup 既存の (root,time) メモ化と同じ世代キーに相乗り): the
-// index is a pure function of `(root identity, time value)` — the SAME key the
-// `featuresAt` / `verticesAt` memos already use — so it rides on the identical
-// `createLookupMemo` (a root-swap = any committed edit, or a time change, misses and
-// rebuilds; a repeat call at the same generation HITS). It is built LAZILY on the first
-// `leafAtPoint` of a generation and each build reuses the memoized `featuresAt` /
-// `verticesAt` results, so `resolveLeafShape` is run ONCE per generation (not once per
-// leaf per pointer event). This is a DIFFERENT set from the S3c `HitIndex`, which
-// indexes the DISPLAY-resolved (集約/実形状/省略) draw set keyed by `DisplayResolution`;
-// `leafAtPoint` scans the RAW leaf bodies regardless of display-control (HB3-16), so it
-// needs its own leaf-body index. The shared PARTS — the bbox computation
-// (`multiPolygonBBox`) and the RBush wrapper (`SpatialIndex`) — are the SAME domain-layer
-// single source both indexes use (no HitIndex 二重実装), so the only leaf-specific piece
-// is the fixed ±360° probe enumeration below (which the raw scan already fixed at three
-// turns — `leafAtPoint` has no camera, unlike the S3c wrap enumeration).
-//
-// WRAP 単一真実源: candidate enumeration probes the index at the SAME three ±360° replica
-// longitudes the exact test does (canonical + one turn each side). A probe that lands
-// inside a leaf polygon is within that polygon's bbox ⊆ the leaf's bbox, so no reachable
-// leaf is ever dropped (描画 ⊇ ヒット); the exact test then decides.
+// 探す点は、判定と同じ 3 つの周回（元の経度と ±360°）にする。
 
 /**
  * 当たり判定に掛ける末端 1 つ: id と形。形は {@link resolveAlignedLeafShape} で解いたもので、世界を一周する輪郭を持つ面
@@ -215,11 +140,8 @@ type LeafBody = { readonly featureId: FeatureId } & (
 );
 
 /**
- * One indexed leaf body: its id, PRE-RESOLVED shape (the `resolveLeafShape` output the
- * exact test runs `pointInPolygon` on — computed ONCE at build, not per query), and its
- * position in the filtered-leaf scan order. Candidates are iterated in `order` so a
- * containment TIE resolves to the SAME leaf the full scan's later-wins keeps (最前面
- * タイブレーク — a later leaf drawn on top wins).
+ * 索引に入れる末端地物 1 件。形は作るときに 1 回だけ解決する。`order` は走査の順で、重なる所では後のもの（上に描いた
+ * もの）を選ぶために使う。
  */
 type IndexedLeaf = LeafBody & { readonly order: number };
 
@@ -228,26 +150,16 @@ interface LeafHitIndex {
   readonly index: SpatialIndex<IndexedLeaf>;
 }
 
-/**
- * Tiny relative/absolute widening of the leaf broad-phase query box so a probe that the
- * EXACT `pointInPolygon` accepts is never pruned by float rounding in the bbox↔predicate
- * round-trip. It only over-includes; the exact test still decides the hit.
- */
+/** 索引を探す矩形を広げる幅。`pointInPolygon` が当たりとする点を、丸めの誤差で漏らさないようにする。 */
 const LEAF_BROAD_PHASE_EPS = 1e-9;
 
 /**
- * 生の頂点から解いた末端の形を、**リングごとに連続経度へ戻した**もの（増分 3 の手直し A2）。
+ * 末端の形を解決し、リングごとに連続した経度に直す。
  *
- * `resolveLeafShape` は保存されている代表値をそのまま返すので、日付変更線をまたぐ地物は
- * 経度が折り返された姿（例 `[179.6, 180.2, -179.9]`）で出てくる。この列をそのまま
- * `pointInPolygon` に掛けると、**リングの中に 360 度の飛びがある別の多角形**を判定して
- * しまい、画面に見えている形と当たり判定が食い違う（バグ狩り #1: 継ぎ目で吸着して作った面が
- * ナイフ・FR-29・所属変更で「別の場所にある」ことになる）。
- *
- * 描画側（`resolve-display-shapes` の `unwrapShape`）は既に `alignMultiPolygon` で連続へ
- * 戻している。**当たり判定と、道具の対象の強調（`leafShapeAt`）もこの 1 本を通す**ことで、
- * 描く・掴む・断るの 3 つが 1 つの形について同じ答えを出す（教訓 5.29 / 5.30）。
- * 継ぎ目をまたがない地物では閉じた展開も寄せも恒等なので、従来と 1 ビットも変わらない。
+ * `resolveLeafShape` は保存された経度をそのまま返すので、日付変更線をまたぐ地物は `[179.6, 180.2, -179.9]` のように飛ぶ。
+ * そのまま `pointInPolygon` に渡すと、見えている形と違う多角形を調べてしまう。描画（`resolve-display-shapes` の
+ * `unwrapShape`）と同じ `alignMultiPolygon` で直し、当たり判定と、道具の対象の強調（`leafShapeAt`）の両方で使う
+ * （教訓 5.29 / 5.30）。
  */
 function resolveAlignedLeafShape(
   shape: LeafFeature['shape'],
@@ -309,29 +221,21 @@ function buildLeafHitIndex(root: DomainProject, time: TimePoint): LeafHitIndex {
 
 const leafIndexMemo = createLookupMemo(buildLeafHitIndex);
 
-/**
- * TEST-ONLY toggle: force `leafAtPoint` to bypass the broad-phase index and run the full
- * linear scan, so a property test can assert the indexed and un-indexed paths return
- * byte-identical results for the SAME inputs (索引ありなしで返り値一致). Never toggled in
- * production. Reset via `setLeafIndexEnabledForTest(true)`.
- */
+/** テスト用: 索引を使わず全部を調べる。索引の有無で結果が同じことを確かめる。本番では切り替えない。 */
 let leafIndexEnabled = true;
 export function setLeafIndexEnabledForTest(enabled: boolean): void {
   leafIndexEnabled = enabled;
 }
 
 /**
- * 末端の形の **どこに** 押した点があるか。索引の道と全走査の道、{@link leafAtPoint} と
- * {@link leavesAtPointIncludingBoundary} が掛ける判定はこの 1 本である（教訓 5.30 単一判定）。
+ * 押した点が、末端の形のどこにあるか。索引を使うときも使わないときも、{@link leafAtPoint} と
+ * {@link leavesAtPointIncludingBoundary} がこれで決める（教訓 5.30）。
  *
- * ±360 度の `probes` のどれかが、どれかの破片の真に内側にあれば `'inside'`（穴の中や穴の縁は
- * 内側でない。`pointInPolygon` が穴を見る）。内側が無く、境界の上（リングの頂点や辺にちょうど
- * 乗っている）があれば `'boundary'`。どちらも無ければ null。
+ * `probes` のどれかが内側にあれば `'inside'`（穴の中と穴の縁は内側でない）。内側に無く、リングの頂点か辺の上にあれば
+ * `'boundary'`。どちらでもなければ null。
  *
- * **境界を分けて返す理由**（増分 3 の手直し B1）: FR-29 の入れ子の見分けは「打った頂点が全部、
- * 同じ末端の内側**または境界の上**なら入れ子」である（所有者裁定待ちの規則。設計 S3-2 の穴を
- * 塞いだ形）。親の角へ吸着した頂点は必ず境界の上に載るので、境界を「内側でない」とだけ扱うと
- * **吸着した瞬間に入れ子と認めてもらえなくなる**（打つ順で結果が変わる欠陥）。
+ * 境界を分けるのは、入れ子（FR-29）を「打った頂点が全部、同じ末端の内側か境界の上」で見分けるためである。親の角へ
+ * 吸着した頂点は境界の上にあるので、内側でないとだけ答えると、吸着したときに入れ子と認められない。
  */
 function leafBodyLocation(
   body: LeafBody,
@@ -354,11 +258,7 @@ function leafBodyLocation(
 }
 
 /**
- * The leaf candidates whose bbox contains one of the ±360° `probes` — a
- * conservative SUPERSET of the leaves the full scan would test-and-hit, returned in
- * scan (`order`) order so the later-wins tie-break is byte-identical. A probe with a
- * non-finite longitude/latitude contributes no box (its `pointInPolygon` is never
- * Inside either, so the full scan finds nothing there — consistent).
+ * 外接矩形に `probes` のどれかが入る末端地物を、走査の順（`order`）で返す。有限でない点は飛ばす。
  */
 function leafCandidates(hitIndex: LeafHitIndex, probes: readonly WorldCoordinate[]): IndexedLeaf[] {
   const eps = LEAF_BROAD_PHASE_EPS;
@@ -384,10 +284,8 @@ function leafCandidates(hitIndex: LeafHitIndex, probes: readonly WorldCoordinate
  * 押した点の近くの末端を、描く順（後のものほど上）に並べる。{@link leafAtPoint} と
  * {@link leavesAtPointIncludingBoundary} はこの並びに {@link leafBodyLocation} を掛ける。
  *
- * 索引の道（本番）は、`probes` のどれかが外接矩形に入る末端だけを返す（当たりうる末端の上位集合を、
- * 全走査と同じ順で）。索引を切った道（{@link setLeafIndexEnabledForTest} のテストだけ）は、その年の末端の
- * 全部を同じ規則で解いて返す。外した末端はどれも外接矩形に探る点が無く、判定が当たらないものなので、
- * 2 つの道の答えは 1 ビットも違わない（索引ありなしで返り値一致。性質テストが見る）。
+ * 本番は索引を使い、`probes` のどれかが外接矩形に入る末端だけを返す。索引を切ると（{@link setLeafIndexEnabledForTest} の
+ * テストだけ）、その年の末端を全部返す。どちらでも結果が同じことを、性質テストが見る。
  */
 function leavesNear(
   root: DomainProject,
@@ -409,9 +307,7 @@ function leavesNear(
  * その年に存在する地物（`hierarchy/existence.ts` の `existingSliceAt`。効いている歴史の錨に載っている地物のうち、
  * その年に存在するものを系列の順に並べる。同じ id の重複は除かない）。
  *
- * Memoized by (root identity, time value): a repeated call at the same generation
- * returns the SAME array instance (see the module note — collapses a tick's K
- * existence-port calls into one build; never stale). The result is READ-ONLY.
+ * 同じ (root, time) には同じ配列を返す。書き換えない。
  */
 export function featuresAt(root: DomainProject, time: TimePoint): readonly Feature[] {
   return sliceAt(root, time).features;
@@ -423,11 +319,7 @@ export function sliceAt(root: DomainProject, time: TimePoint): Slice {
 }
 
 /**
- * その年の頂点の表（存在する地物の歴史の錨の頂点を、系列の順に重ねて後勝ち）。
- *
- * Memoized by (root identity, time value): a repeated call at the same generation
- * returns the SAME `VertexStore` instance (see the module note). The store is
- * immutable, so sharing it is safe; the result is READ-ONLY.
+ * その年の頂点の表（存在する地物の歴史の錨の頂点を、系列の順に重ねて後勝ち）。同じ (root, time) には同じ表を返す。
  */
 export function verticesAt(root: DomainProject, time: TimePoint): VertexStore {
   return verticesMemo.lookup(root, time);
@@ -456,12 +348,7 @@ export function recordedFeaturesAt(root: DomainProject, time: TimePoint): readon
   return recordedMemo.lookup(root, time).features;
 }
 
-/**
- * Drop the (root, time) resolution memos. The memo keys on input IDENTITY / VALUE,
- * so a stale entry can never be served while the live store holds a new root — this
- * exists ONLY for test isolation (a test that asserts build-vs-hit reference
- * behaviour must start from a clean slate).
- */
+/** テスト用: (root, time) の覚えを捨てる。 */
 export function clearLiveLookupCache(): void {
   recordedMemo.clear();
   sliceMemo.clear();
@@ -491,16 +378,10 @@ export function featureExistsAt(root: DomainProject, time: TimePoint, featureId:
 }
 
 /**
- * Hit-test a world point against the LEAF features effective at `time`, returning
- * the id of the topmost leaf whose resolved shape contains the point, else null
- * (the knife `featureAtPoint` port). Only leaf features are split targets
- * (FR-44 / 教訓 5.25), so aggregates / points / lines are skipped here — the
- * geometry path never sees a non-leaf. The domain `pointInPolygon` predicate is
- * the single containment rule (穴透過 honoured); a point on a hole edge or inside
- * a hole is NOT a hit. 世界を一周する輪郭を持つ面（FR-07）も同じように当たる。
+ * `time` に効いている末端地物のうち、点を含む一番上のものの ID を返す。無ければ null。
  *
- * Iteration order: later histories win on overlap (drawn-on-top wins), matching
- * the paint order; a tie is rare because terminal overlaps are conflicts.
+ * 分割できるのは末端地物だけなので（FR-44 / 教訓 5.25）、集約地物・点情報・線情報は飛ばす。穴の中と穴の縁は当たらない。
+ * 世界を一周する輪郭を持つ面（FR-07）も同じように当たる。重なる所では、後の歴史（上に描いたもの）を選ぶ。
  */
 export function leafAtPoint(
   root: DomainProject,
@@ -545,20 +426,12 @@ export function leavesAtPointIncludingBoundary(
 }
 
 /**
- * 押した点から、当たり判定で探る 3 点（正準の周回へ折り返した点と、その ±360 度）を作る。
+ * 押した点から、当たり判定で調べる 3 点（正準の周回へ折り返した点と、その ±360 度）を作る。
  *
- * The renderer draws each polygon at its canonical longitude AND at ±360°
- * replicas (a polygon spanning the antimeridian, e.g. 179..181, is shown wrapped
- * as a −179.5 replica). The hit-test must agree with what the user sees, so we
- * probe the click point in each ±360° longitude frame as well as the canonical
- * one. Testing the POINT at ±360 (rather than re-wrapping every polygon) covers
- * every replica with the same containment rule (穴透過 honoured). 単一真実源.
+ * 地物は元の経度と ±360° の複製に描かれるので（179..181 の面は −179.5 にも見える）、点のほうをずらして調べる。
  *
- * **押した点を正準の周回へ折り返してから探る**（増分 3 の手直し A4。反証 #3）。
- * 地図を東西へ 2 周以上パンすると `screenToWorld` が返す経度は 540 や −900 になる。
- * 探るのは ±1 周ぶんだけなので、そのままでは **2 周目から先で照会が黙って外れる**
- * （画面には地物が見えているのに FR-29 が断らなくなり、ナイフも対象を見つけられない）。
- * 折り返しは丸ごとの回転数を引くだけなので、1 周以内では 1 ビットも変わらない。
+ * 先に正準の周回へ折り返す。地図を東西へ 2 周以上動かすと、経度は 540 や −900 になり、±1 周だけでは、見えている地物に
+ * 当たらない。
  */
 function probesAround(point: WorldCoordinate): WorldCoordinate[] {
   const folded = foldToCanonicalTurn(point);
@@ -570,9 +443,8 @@ function probesAround(point: WorldCoordinate): WorldCoordinate[] {
 }
 
 /**
- * 押した点を **正準の周回**（[-180, 180) を中心とする 1 周ぶん）へ折り返す（A4）。
- * 丸ごとの回転数だけを引くので、緯度は触らず、経度も 1 周以内なら値が変わらない。
- * 有限でない値はそのまま返す（下流の `pointInPolygon` はどのみち当たらない）。
+ * 押した点を正準の周回（[-180, 180) を中心とする 1 周ぶん）へ折り返す。回転数だけを引くので、1 周以内なら値は変わらない。
+ * 有限でない値はそのまま返す。
  */
 export function foldToCanonicalTurn(point: WorldCoordinate): WorldCoordinate {
   if (!Number.isFinite(point.lon)) return point;
@@ -582,22 +454,11 @@ export function foldToCanonicalTurn(point: WorldCoordinate): WorldCoordinate {
 }
 
 /**
- * The resolved multipolygon shape of the leaf `featureId` at `time`, for the tools'
- * target emphasis (through {@link leafTargetShapeAt}), or undefined when it is absent / not a leaf.
+ * `time` の末端地物 `featureId` の形を、道具の対象の強調のために返す（{@link leafTargetShapeAt} から使う）。居ないか、末端で
+ * なければ undefined。
  *
- * SEAM CONTINUITY (bughunt #12 Fix B — 単一真実源, 技術方針 R3): `resolveLeafShape`
- * returns RAW stored representatives, so a leaf straddling the antimeridian comes back
- * with FOLDED longitudes (e.g. a ring [170, -170, -170, 170]). The renderer's
- * `primitiveLonSpan` then measures a naive ~340° span for that emphasis `shape`
- * primitive and tiles it as a near-full-width (~358°) band across the whole map — a
- * drift from the CONFIRMED area, whose display path (resolve-display-shapes'
- * `unwrapShape`) already funnels each polygon piece through `alignMultiPolygon` to make
- * every ring a CONTINUOUS run. We pass the resolved shape through the SAME per-piece
- * alignment here so all three tools' target emphasis is a continuous short-way run that
- * matches the committed geometry exactly (same align source) — the per-piece rule is
- * {@link resolveAlignedLeafShape}, the SAME function the hit-test resolves with. A non-seam
- * (single-branch) leaf is unchanged: the closed unwrap is the identity and the anchor
- * adds 0 turns, so the common case is byte-for-byte as before.
+ * 当たり判定と同じ {@link resolveAlignedLeafShape} で、連続した経度に直す（技術方針 R3）。直さないと、日付変更線をまたぐ
+ * 地物の強調が、地図のほぼ全幅の帯として描かれる。
  */
 export function leafShapeAt(
   root: DomainProject,

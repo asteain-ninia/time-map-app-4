@@ -25,9 +25,9 @@ import { MSG_MERGE_OPERATION_NAME } from '../merge/messages';
 import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
 import type { MergeProposal } from '../merge/proposal';
 import { MergeLaterShapeError } from '../merge/later-shape-refusal';
-import { planMergeDirectDomain, type MergeDirectDomainPlan } from '../merge/result-direct-domain';
+import { directDomainTargetRuns, planMergeDirectDomain, type MergeDirectDomainPlan } from '../merge/result-direct-domain';
 import { planMergeResultSeries, shapeKey, type MergeSeriesPlan, type MergeSeriesRemap } from '../merge/result-series';
-import type { MergeTargetFate } from '../merge/later-anchors';
+import { mergeAggregateResultEndAt, type MergeLaterPlan, type MergeTargetFate } from '../merge/later-anchors';
 import { dropParentsVacatedByMerge, moveMergeRecords } from '../merge/moved-records';
 import {
   cutDirectDomainsOf,
@@ -142,6 +142,7 @@ function planResultSeries(
       const mint = deterministicMint(root, proposed);
       return { nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) };
     },
+    carryAcrossAbsence: snapshot.carryAcrossAbsence,
   });
   return plan.kind === 'ok' ? plan : refuseLaterShape(root, plan, anchorTime, calendar);
 }
@@ -154,6 +155,7 @@ function planResultDirectDomain(
   root: DomainProject,
   snapshot: MergeProposal,
   result: Feature,
+  later: MergeLaterPlan,
   anchorTime: TimePoint,
   calendar: Calendar,
 ): Extract<MergeDirectDomainPlan, { readonly kind: 'ok' }> | undefined {
@@ -163,12 +165,14 @@ function planResultDirectDomain(
   const plan = planMergeDirectDomain({
     histories: root.histories,
     endingIds: snapshot.deletedIds,
+    directDomainTargets: directDomainTargetRuns(root.histories, later.carryPlans, anchorTime, calendar),
     propertySourceId: snapshot.propertySourceId,
     result,
     at: anchorTime,
     calendar,
     ids: () => ({ nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) }),
     nextFeatureId: () => asFeatureId(mint('f')),
+    carryAcrossAbsence: snapshot.carryAcrossAbsence,
   });
   return plan?.kind === 'refused' ? refuseLaterShape(root, plan, anchorTime, calendar) : plan;
 }
@@ -313,7 +317,13 @@ export function applyMergeProposal(
   // 下位領域と続く結ぶ対象の、確定の年の記録（ここで結合した年に割った錨）は、手順 2 が提案の姿で書き直す。
   const moved = moveMergeRecords(
     current.histories,
-    { targetIds: snapshot.targetIds, endingIds: snapshot.deletedIds, gainingId, resultId: snapshot.resultFeatureId },
+    {
+      targetIds: snapshot.targetIds,
+      endingIds: snapshot.deletedIds,
+      gainingId,
+      resultId: snapshot.resultFeatureId,
+      carryAcrossAbsence: snapshot.carryAcrossAbsence,
+    },
     anchorTime,
     calendar,
   );
@@ -345,9 +355,9 @@ export function applyMergeProposal(
 
   // 3. Created features (result feature + any new上位領域): a fresh history each, starting
   // at the anchor time (replacing defensively if the id exists).
-  // **末端地物の結果地物は、結合の主体のうち最も遅い終わりで終わる**（B77。`merge/result-period.ts`。確定の前の記録で、
-  // 確定の年から途切れずに居続ける期間の終わりを数える）。集約地物の結果地物と新しく作る上位領域には終わりを書かない。
-  // 下位領域の居ない年に存在しないことは、読む側が決める。
+  // **結果地物は、結合の主体のうち最も遅い終わりで終わる**（B77。末端地物は `merge/result-period.ts`、集約地物は
+  // `merge/later-anchors.ts` の `mergeAggregateResultEndAt`。確定の前の記録で、確定の年から途切れずに居続ける期間の終わりを
+  // 数える）。新しく作る上位領域には終わりを書かない。下位領域の居ない年に存在しないことは、読む側が決める。
   // **末端地物の結果地物は、主体のより新しい年の形の変化と終わりを引き継ぐ**（`merge/result-series.ts`）。その時点に続いて
   // いる主体の形を合わせた形で、歴史の錨を作る。計画は確定の前の記録から作る（主体の後の年の錨は手順 1 で切ってある）。
   // **集約地物の結果地物の直轄領は 1 つ**（所有者の答え 2026-12-24。`merge/result-direct-domain.ts`）。主体が末端地物へ戻って
@@ -368,7 +378,11 @@ export function applyMergeProposal(
     // union-boundary / aggregate-child vertices it genuinely cites (単一真実源 剪定).
     const vertexStore = pruneVertexStore(createVertexStore(mergeVertices), [created]);
     const anchor = anchorFor([created], vertexStore, createdId, anchorTime);
-    let series = singleAnchorSeries(anchor, anchorTime, null);
+    const end =
+      createdId === snapshot.resultFeatureId && created.kind === FEATURE_KIND.Aggregate
+        ? mergeAggregateResultEndAt(root.histories, snapshot.targetIds, later, anchorTime, calendar, snapshot.carryAcrossAbsence)
+        : null;
+    let series = singleAnchorSeries(anchor, anchorTime, end);
     if (createdId === snapshot.resultFeatureId && created.kind === FEATURE_KIND.Leaf) {
       const plan = planResultSeries(root, snapshot, created, mergeVertices, anchorTime, calendar);
       series = resultSeriesOf(created, plan, mergeVertices, anchorTime);
@@ -381,7 +395,7 @@ export function applyMergeProposal(
         ? histories.map((h, i) => (i === existing ? newHistory : h))
         : [...histories, newHistory];
     if (createdId === snapshot.resultFeatureId && created.kind === FEATURE_KIND.Aggregate) {
-      const plan = planResultDirectDomain(root, snapshot, created, anchorTime, calendar);
+      const plan = planResultDirectDomain(root, snapshot, created, later, anchorTime, calendar);
       if (plan !== undefined) {
         histories = writeResultDirectDomain(histories, plan, createdId, anchorTime, calendar);
         laterRemaps = plan.remaps;

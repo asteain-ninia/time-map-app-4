@@ -104,8 +104,14 @@ async function roundtrip(app:AppBench,before:ReturnType<typeof record>,label:str
   expect(app.text('statusbar-result')).toContain(label);
   expect(checkConsistency(root(app),getCalendar('gregorian')).inconsistencies).toEqual([]);
 }
+/** 選択している地物をツールの対象にせず（B590）、地図で対象を押すところから始める。 */
+async function pickUnselected(app:AppBench,tool:'edit.knife'|'edit.reparent') {
+  if(app.text('app-active-tool')===tool) return;
+  act(()=>app.store.getState().setActiveFeature(null)); await app.flush();
+  await app.click(`tool-${tool}`);
+}
 async function split(app:AppBench,x:number,y:number,reach:number,name:string) {
-  await edit(app); if(app.text('app-active-tool')!=='edit.knife') await app.click('tool-edit.knife');
+  await edit(app); await pickUnselected(app,'edit.knife');
   await app.tap('knife-input-layer',x,y);
   await app.tap('knife-input-layer',x,y-reach);
   await app.tap('knife-input-layer',x,y+reach);
@@ -192,7 +198,7 @@ it('vertex drag miss creates no history; undo after miss is previous add, actual
   await roundtrip(app,beforeMove,COMMAND_LABEL_TEXT.vertexMove);
 });
 async function chooseReparent(app:AppBench,child:readonly [number,number],parent:readonly [number,number]) {
-  await edit(app); if(app.text('app-active-tool')!=='edit.reparent') await app.click('tool-edit.reparent');
+  await edit(app); await pickUnselected(app,'edit.reparent');
   await app.tap('reparent-input-layer',...child);
   await app.tap('reparent-input-layer',...parent);
   await clickEnabled(app,'reparent-confirm');
@@ -296,6 +302,7 @@ it('reparent to an already aggregate receiver preserves count if source direct d
   expect(n).toBe(6);
   // 受け手の直轄領から、集約地物 Q を板で明示的に選ぶ。
   await chooseReparent(app,[-60,0],[80,0]);
+  await app.click('reparent-parent-open-list');
   if(!app.has('reparent-parent-existing-pick-item-'+q))throw Error('receiver missing');
   await app.click('reparent-parent-existing-pick-item-'+q);
   await clickEnabled(app,'reparent-options-confirm');

@@ -162,9 +162,10 @@ function directionOf(point: WorldCoordinate, box: BBox): PieceDirection {
 /**
  * 分けた片ごとに番号・方角・札の位置を決める。並びは `pieces` のまま（番号＝添字＋1）。
  * 札は各片の **いちばん大きい多角形** の内側に置く（飛び地付きの片でも本体に出す）。
+ * 方角は `within`（省略すると片の全部）の範囲の中心から見る。
  */
-export function summarizePieces(pieces: readonly GeoMultiPolygon[]): PieceSummary[] {
-  const box = multiPolygonBBox(pieces.flat());
+export function summarizePieces(pieces: readonly GeoMultiPolygon[], within: GeoMultiPolygon = pieces.flat()): PieceSummary[] {
+  const box = multiPolygonBBox(within);
   return pieces.map((mp, i) => {
     const centroid = centroidOf(mp) ?? createCoordinate(0, 0);
     let largest: GeoPolygon | undefined;

@@ -169,6 +169,16 @@ export const PRE_SAVE_STRINGS = {
   cancel: 'キャンセル',
 } as const;
 
+/** 修復の板を通して読み込んだ結果の件数。 */
+export interface RepairSummary {
+  /** 修復した不整合の行の数。 */
+  readonly repaired: number;
+  /** 捨てた記録の数。 */
+  readonly discarded: number;
+  /** 「そのまま残す」を選んだ数（同じ地物・同じ組は年が違っても 1 つ）。 */
+  readonly kept: number;
+}
+
 /** The load-time consistency auto-repair UI (FR-106). */
 export const REPAIR_STRINGS = {
   title: '読み込みデータの不整合',
@@ -198,26 +208,24 @@ export const REPAIR_STRINGS = {
   abortedUnresolved:
     '不整合を解消できなかったため、読み込みを中止しました。データは変更されていません。',
   /**
-   * 「そのまま残す」を選んで読み込んだ（2026-10-04、B39 の再検証 3-1 と戻しの再検証のガード）。
-   * 記録は何も変えていない。次に開くときにもう一度聞くことと、子を持つ面の整え方を言う
-   * （所属の道具は、存在期間の違う親子では断るので、整え方としては言わない）。
-   * `discarded` が 1 以上なら、捨てた記録の件数も同じ 1 文に入れる（状態行は置き換えなので、
-   * 2 回に分けると先の知らせが消える）。
+   * 修復の板を通して読み込んだ結果。状態行に 1 回で出す（状態行は置き換えなので、分けると先の知らせが消える）。
+   * - 修復した不整合の件数（B470）。全部を「そのまま残す」にしたら言わない。
+   * - 捨てた記録の件数（黙って捨てない）。捨てるのは次の 2 つの修復で、同じ年に地物自身の年表の記録と食い違っていた、
+   *   ほかの所の記録。孤立した歴史の行の「各地物に自分の年表を作って残す」では孤立した歴史の中の記録、置き場の行の
+   *   「下位領域ごとの歴史の錨へ移す」（B58）では上位領域の歴史の錨の中の記録。
+   * - 「そのまま残す」を選んだ件数。記録は何も変えていないので、次に開くときにもう一度聞くことと、子を持つ面の
+   *   整え方を言う（所属の道具は、存在期間の違う親子では断るので、整え方としては言わない）。
    */
-  kept: (count: number, discarded = 0): string =>
-    `修復して読み込みました。${
+  loaded: ({ repaired, discarded, kept }: RepairSummary): string =>
+    [
+      repaired > 0 ? `不整合 ${String(repaired)} 件を修復して読み込みました。` : '読み込みました。',
       discarded > 0
         ? `同じ年に別の記録があった古い記録 ${String(discarded)} 件は、地物自身の歴史の錨の記録を残して破棄しました。`
-        : ''
-    }変更せずに残した記録 ${String(count)} 件は、次回開くときに再度確認します（下位領域を持つ面は「直轄領を生成」を選ぶと修復できます）。`,
-  /**
-   * 修復で捨てた記録の件数。状態行に出す（黙って捨てない）。捨てるのは次の 2 つの修復で、同じ年に地物自身の
-   * 年表の記録と食い違っていた、ほかの所の記録。
-   * - 孤立した歴史の行の「各地物に自分の年表を作って残す」: 孤立した歴史の中の記録。
-   * - 置き場の行の「下位領域ごとの歴史の錨へ移す」（B58）: 上位領域の歴史の錨の中の記録。
-   */
-  discarded: (count: number): string =>
-    `修復して読み込みました。同じ年に別の記録があった古い記録 ${String(count)} 件は、地物自身の歴史の錨の記録を残して破棄しました。`,
+        : '',
+      kept > 0
+        ? `変更せずに残した記録 ${String(kept)} 件は、次回開くときに再度確認します（下位領域を持つ面は「直轄領を生成」を選ぶと修復できます）。`
+        : '',
+    ].join(''),
   /**
    * 開くときに、上位領域の歴史の錨の中に書かれていた下位領域の記録を、下位領域ごとの歴史の錨へ移した件数（B58。
    * 計画 §2 の案 C。修復のダイアログを出さずに当てて 1 回言う）。名前は並べず件数で言う。状態行に収まるよう短くした。
@@ -231,6 +239,9 @@ export const REPAIR_STRINGS = {
   baseMapUnusable: 'ファイルに保存されているベースマップを読み込めないため、アプリに同梱の地図を表示しています。',
   brokenTerritoryRings: (count: number): string =>
     `${INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing} ${String(count)} 件をそのまま残しました。`,
+  /** B420: 長さ 0 の辺を持つ線情報。開いた後に件数だけ知らせる。 */
+  lineZeroLengthEdges: (count: number): string =>
+    `${INCONSISTENCY_LABEL_TEXT.lineZeroLengthEdge} ${String(count)} 件をそのまま残しました。`,
   /** B660: 世界を一周する領土リングを持つ形の呼び方（「「南極大陸」の1900年の形」）。名前が空なら「名前のない地物」。 */
   worldCirclingRingShape: (featureName: string, atLabel: string): string =>
     `${FEATURE_NAME_TEXT.quoted(featureName)}の${atLabel}の形`,
@@ -384,6 +395,7 @@ export const INCONSISTENCY_LABEL_TEXT = {
   unsharedSeam: '共有頂点でつながっていない境界',
   brokenTerritoryRing: '壊れた領土リング',
   worldCirclingRing: '世界を一周する領土リング',
+  lineZeroLengthEdge: '隣り合う頂点が同じ位置にある線情報',
 } as const;
 
 /** 画面に出す言葉（教訓 5.19）。設計書 §F の G-10 の文に合わせる。 */

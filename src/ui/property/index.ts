@@ -1,8 +1,8 @@
 // Property-panel UI — public barrel.
 //
 // U31 owns the "地物を削除" button + confirmation dialog (FR-85). U32 owns the
-// property panel itself (FR-83 / FR-97), the anchor list + 時間バー切替 (FR-84 /
-// FR-60), the draggable・複数同時 modal detail panels (FR-99), and the
+// property panel itself (FR-83 / FR-97), the anchor list (FR-84 / FR-60),
+// the draggable・複数同時 modal detail panels (FR-99), and the
 // plain-text 作業メモ section (FR-98). Both share this
 // directory; this barrel re-exports both units' public surface.
 
@@ -142,6 +142,7 @@ export {
   buildChangeStartIntent,
   buildSetEndIntent,
   buildEndHereIntent,
+  END_HERE_DISABLE_REASON,
   buildDeleteAnchorIntent,
   endHereTargetOf,
   anchorDeleteRefusalMessage,

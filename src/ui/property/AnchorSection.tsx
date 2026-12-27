@@ -1,16 +1,7 @@
 // UI layer (U32 / property panel): the anchor section (FR-84).
 //
-// **素性欄の「時間バー表示」の切替を外した**（増分 2 の手直し E1 / バグ狩り #8 /
-// 裁定 §N-8 の推奨 (A)）。条文 FR-60（could）は 2 種類の切替を求めているが、実物は
-//   - 錨が 2 本以上あると全部のバーが「継続中」として右端まで伸びて重なる、
-//   - 幅 480px 固定なので幅 280px の欄からはみ出す、
-//   - 目盛りに月日が出る（実データの錨はすべて年だけ）、
-// という状態で、読めるものになっていなかった。時間バーは **下の時刻レール（増分 6）**
-// が担い、素性欄はリスト（表）だけにする。同じものが 2 か所にあると「どちらが正か」で
-// 迷う、という §N-8 の理由もそのまま当てはまる。
-//
-// 増分 6 のレールは部品を流用せず作り直し、`timebar.ts` の計算だけを使っている。素性欄の
-// 時間バーの部品は使われないまま残っていたので、2026-11-01 に取り除いた。
+// 歴史の錨の一覧はリスト表示だけとする（FR-60）。
+// 地物の存在期間の確認は、画面下の時間軸が担う。
 
 import { useEffect, useRef } from 'react';
 
@@ -49,15 +40,18 @@ export interface AnchorSectionProps {
   /** 上位領域の表示名を根から引く落とし先（バグ狩り #5）。 */
   readonly resolveParentName?: (featureId: FeatureId) => string | null;
   /**
-   * 「この錨の開始年の欄を開いて焦点を置いて」の合図（時刻レールの右クリック。項目 6）。
-   * 番号が変わるたびに節を開き、下の錨表へそのまま渡す。
+   * 「この錨の開始年（終了年）の欄を開いて焦点を置いて」の合図（時刻レールの右クリックと、終了年の文の横の
+   * ［存続期間を編集］）。番号が変わるたびに節を開き、下の錨表へそのまま渡す。
    */
-  readonly openStartEditor?: StartEditorSignal | null;
+  readonly openIntervalEditor?: IntervalEditorSignal | null;
+  /** 合図のとおりに欄を開いた。合図を出した側は、ここで合図を消す。 */
+  readonly onIntervalEditorOpened?: () => void;
 }
 
-/** 開始年の欄を開く合図（`n` は押されるたびに増える）。 */
-export interface StartEditorSignal {
+/** 存続期間の欄を開く合図。`field` は焦点を置く欄、`n` は押されるたびに増える。 */
+export interface IntervalEditorSignal {
   readonly anchorId: AnchorId;
+  readonly field: 'start' | 'end';
   readonly n: number;
 }
 
@@ -73,7 +67,7 @@ export function AnchorSection(props: AnchorSectionProps): JSX.Element {
 
   // 合図が来たら節を開く（初期は畳んである）。
   const detailsRef = useRef<HTMLDetailsElement | null>(null);
-  const signalN = props.openStartEditor?.n ?? 0;
+  const signalN = props.openIntervalEditor?.n ?? 0;
   useEffect(() => {
     if (signalN === 0) return;
     if (detailsRef.current !== null) detailsRef.current.open = true;
@@ -100,7 +94,8 @@ export function AnchorSection(props: AnchorSectionProps): JSX.Element {
           : {})}
         {...(props.onModalChange ? { onModalChange: props.onModalChange } : {})}
         {...(props.resolveParentName ? { resolveParentName: props.resolveParentName } : {})}
-        {...(props.openStartEditor ? { openStartEditor: props.openStartEditor } : {})}
+        {...(props.openIntervalEditor ? { openIntervalEditor: props.openIntervalEditor } : {})}
+        {...(props.onIntervalEditorOpened ? { onIntervalEditorOpened: props.onIntervalEditorOpened } : {})}
       />
     </details>
   );

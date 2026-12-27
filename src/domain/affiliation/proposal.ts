@@ -31,7 +31,7 @@ import {
   type Feature,
 } from '../feature';
 import { standingInSlice } from '../hierarchy/existence';
-import { buildForest, directChildIds, hasChildren } from '../hierarchy/forest';
+import { buildForest, descendantIds, directChildIds, hasChildren } from '../hierarchy/forest';
 import { resolveFeatureArea, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
 import { HIERARCHY_VIOLATION, validateHierarchy } from '../hierarchy/validate';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -52,8 +52,8 @@ import {
 import { attemptDirectDomain, type DirectDomainRefusal } from './direct-domain-attempt';
 import type { CarryAcrossAbsence } from './parent-carry';
 import {
+  msgAffiliationUnionRejected,
   MSG_AFFILIATION_HIERARCHY,
-  MSG_AFFILIATION_UNION_REJECTED,
   MSG_AFFILIATION_INTERNAL,
   MSG_AFFILIATION_OPERATION_NAME,
   MSG_AFFILIATION_TARGET_KIND,
@@ -61,6 +61,7 @@ import {
   affiliationRejectMessage,
   msgAffiliationAlreadyTop,
   msgAffiliationAlreadyUnder,
+  msgAffiliationNoLand,
 } from './messages';
 import { MOVED_TARGET_DROP, planMovedTargets, type MovedTargetDrop } from './moved-targets';
 
@@ -117,6 +118,8 @@ export interface AffiliationRejected {
     | AffiliationRejectKind
     /** 選んだ地物が、どれもすでに行き先の直下に居る。 */
     | 'already-there'
+    /** 移した後の行き先が、面情報の下位領域を 1 つも持たない（点情報・線情報だけになる）。 */
+    | 'no-land'
     | 'hierarchy'
     | 'internal'
     | DirectDomainRefusal['reason'];
@@ -341,6 +344,8 @@ export interface BuildProposalOptions {
    * 与えるため) なので、名前は 1 つで足りる。
    */
   readonly directDomainNameOverride?: string;
+  /** 行き先の下が点情報・線情報だけになるときの断りの文。省略時は所属変更ツールの文（錨編集は次にできることが違う）。 */
+  readonly noLandMessage?: typeof msgAffiliationNoLand;
   /** 形だけ無い期間を越える引き継ぎの選択（B389）。板の選択を確定まで運ぶ口。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
@@ -428,6 +433,14 @@ export function buildAffiliationProposalForTargets(
     movedIds.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
   );
 
+  const landless = rejectLandlessParent(
+    reparented,
+    movedIds,
+    realized.parentId,
+    options.noLandMessage ?? msgAffiliationNoLand,
+  );
+  if (landless !== undefined) return landless;
+
   // 張り替えで下位領域を全て失った集約地物は、ここでは消さない（問 2 の段 Q2-8）。記録は変わらず、その年に
   // 存在しないことは読む側が決める。どの年にも存在しなくなった記録は、確定が最後に落とす
   // （`vacated-aggregates.ts` の `dropVacatedAggregates`）。
@@ -470,12 +483,19 @@ export function buildAffiliationProposalForTargets(
   });
   if (!validation.ok) {
     const forest = buildForest(inSlice);
-    const unionRejected = validation.violations.every(({ kind, featureIds }) => {
-      if (kind !== HIERARCHY_VIOLATION.ShapeUnresolved || validationStore === undefined) return false;
+    // 和を作れなかった地物。違反の地物の、下の上位領域のことがある（入れ子の上も、下が作れなければ作れない）。
+    const rejectedUnions = validation.violations.map(({ kind, featureIds }) => {
+      if (kind !== HIERARCHY_VIOLATION.ShapeUnresolved || validationStore === undefined) return undefined;
       const area = resolveFeatureArea(forest, validationStore, featureIds[0]!);
-      return area.status === 'failed' && area.reason.kind === SHAPE_RESOLUTION_FAILURE.UnionRejected;
+      return area.status === 'failed' && area.reason.kind === SHAPE_RESOLUTION_FAILURE.UnionRejected
+        ? forest.byId.get(area.reason.featureId)
+        : undefined;
     });
-    return reject('hierarchy', unionRejected ? MSG_AFFILIATION_UNION_REJECTED : MSG_AFFILIATION_HIERARCHY, validation.violations);
+    const broken = rejectedUnions[0];
+    const message = broken !== undefined && !rejectedUnions.includes(undefined)
+      ? msgAffiliationUnionRejected(featureDisplayName(broken))
+      : MSG_AFFILIATION_HIERARCHY;
+    return reject('hierarchy', message, validation.violations);
   }
 
   // 通知対象 (存続側): 張り替えた対象 + 下位領域を得て集約地物になった末端。新規生成 (直轄領・集約) は createdIds 側で通知する。
@@ -497,6 +517,30 @@ export function buildAffiliationProposalForTargets(
       : { carryAcrossAbsence: options.carryAcrossAbsence }),
   };
   return { status: 'proposal', proposal };
+}
+
+/**
+ * 移した後の行き先が、面情報を 1 つも下に持たない集約地物なら断る（B577）。集約地物の形は下位領域の和なので（FR-35）、
+ * 点情報・線情報だけを下位領域に持つ集約地物は形を持たず、地図に表示できない。行き先が末端地物なら、その土地が
+ * 直轄領になるので断らない。
+ */
+function rejectLandlessParent(
+  reparented: readonly Feature[],
+  movedIds: readonly FeatureId[],
+  parentId: FeatureId | undefined,
+  message: typeof msgAffiliationNoLand,
+): AffiliationRejected | undefined {
+  if (parentId === undefined) return undefined;
+  const forest = buildForest(reparented);
+  const parent = forest.byId.get(parentId);
+  if (parent?.kind !== FEATURE_KIND.Aggregate) return undefined;
+  const below = descendantIds(forest, parentId).map((id) => forest.byId.get(id));
+  if (below.some((f) => f?.kind === FEATURE_KIND.Leaf)) return undefined;
+  const names = movedIds.flatMap((id) => {
+    const moved = forest.byId.get(id);
+    return moved === undefined ? [] : [featureDisplayName(moved)];
+  });
+  return reject('no-land', message(names, featureDisplayName(parent)), { targetIds: movedIds, parentId });
 }
 
 // --- FR-37 直轄領自動生成 (教訓 5.7 / 5.29 単一真実源) -------------------------

@@ -13,7 +13,7 @@ import {
   leafAtPoint,
   leafTargetShapeAt,
 } from './live-lookup';
-import { drawnAreaAt, type DrawnAreaAtPointInput } from './map/live-hit-test';
+import { drawnAreaAt, liveHitTestAt, type DrawnAreaAtPointInput } from './map/live-hit-test';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import type {
   FeatureAtPoint,
@@ -34,8 +34,11 @@ import {
   type IdReservation,
 } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../domain/ids';
+import type { WorldCoordinate } from '../domain/coordinate';
+import { HIT_KIND } from '../domain/selection/index';
+import { worldToScreen } from '../render/vtransform';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
-import type { EditProposal } from '../domain/consistency/index';
+import { PROCESS_STATUS, REJECTION_KIND, type EditProposal } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/index';
 import { compare } from '../domain/time/normalized';
 import { isWholeWorldOutline, type Ring } from '../domain/ring';
@@ -51,12 +54,19 @@ import type { AddIdPorts } from '../domain/add/index';
 import type { StartAddProcess, StartAddProcessWithProgress } from './add/useAddTool';
 import type { ApplyResolutionsWithProgress } from './conflict/useConflictResolution';
 import type { VertexStore } from '../domain/vertex';
-import type { Feature } from '../domain/feature';
+import type { Feature, LeafFeature } from '../domain/feature';
 import type { FeatureId } from '../domain/ids';
 import type {
   StartSplitProcess,
 } from './knife/index';
-import type { SplitEditProposal } from '../domain/knife/index';
+import {
+  assembleSplitProposal,
+  createInheritanceChoiceAt,
+  cutsBreakNeighbour,
+  toEditProposal as toSplitEditProposal,
+  type SplitEditProposal,
+  type SplitResult,
+} from '../domain/knife/index';
 import { createMergeVertexReuseCheck, createVertexReuseCheck, type VertexReuseCheck } from '../domain/vertex-reuse';
 import type {
   ResolveCurrent as RingResolveCurrent,
@@ -232,6 +242,11 @@ export interface KnifeBootstrap<S> {
   readonly featureAtPoint: FeatureAtPoint;
   /** Resolve a target id → its leaf shape at the current time (W3-A 対象面強調). */
   readonly resolveLeafShape: ResolveLeafShape;
+  /**
+   * 切り口が隣の輪郭を壊し、確定の検査が断る分割の、断りの文（ほかは null）。隣が壊れると分かったときだけ、仮の番号と
+   * 名前で確定の手続きを 1 度通して決める。重なりの解決へ進めるなら断らない。
+   */
+  readonly cutRefusal: (target: LeafFeature, result: SplitResult, inheritIndex: number) => string | null;
   readonly startProcess: StartSplitProcess<S>;
   /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgressFor: (
@@ -318,6 +333,15 @@ export function createKnifeBootstrap(
     nextRingId: ids.nextRingId,
   });
   const startProcess = live.startProcess;
+  const cutRefusal = (target: LeafFeature, result: SplitResult, inheritIndex: number): string | null => {
+    const store = resolveStore();
+    if (!cutsBreakNeighbour(featuresAt(getRoot(), getTime()), store, target.id, result.edgeCuts)) return null;
+    const { attributes, color } = target;
+    const trial = startProcess(toSplitEditProposal(assembleSplitProposal({
+      target, store: store.byId, result, choice: createInheritanceChoiceAt(inheritIndex), nonInherited: { attributes, color }, ids, reusable: reusableVertex(),
+    }), getTime()));
+    return trial.status === PROCESS_STATUS.Rejected && trial.kind === REJECTION_KIND.ConstraintViolation ? trial.message : null;
+  };
   const applyResolutionsWithProgressFor = (
     proposal: EditProposal<SplitEditProposal>,
   ): ApplyResolutionsWithProgress<DomainRoot> => live.applyResolutionsWithProgressFor(proposal);
@@ -329,6 +353,7 @@ export function createKnifeBootstrap(
     resolveStore,
     featureAtPoint,
     resolveLeafShape,
+    cutRefusal,
     startProcess,
     applyResolutionsWithProgressFor,
   };
@@ -406,9 +431,9 @@ export function createRingEditBootstrap(
   // 追加か削除かは **確定した形そのもの**から決める（環の数が増えたか減ったか）。
   // 道具の局面（`subMode`）を確定の入口まで運ぶ道を新設するより、結果から見るほうが
   // 経路が 1 本で済む（教訓 5.6: 経路ではなく結果状態で判定する）。
-  // 追加の断りは、追加ツール・分割と同じ「この形を確定しませんでした（「○○」の△年の形）…」にする（B671）。
+  // 断りは、追加ツール・分割と同じ「この形を確定しませんでした（「○○」の△年の形）…」にする（B671）。
   const liveAdd = createLiveShapeEditBinding(access, UI_COMMAND_LABEL.RingAdd, true);
-  const liveDelete = createLiveShapeEditBinding(access, UI_COMMAND_LABEL.RingDelete);
+  const liveDelete = createLiveShapeEditBinding(access, UI_COMMAND_LABEL.RingDelete, true);
   /** その地物がいま持っている環（引けなければ空）。 */
   const ringsNow = (root: DomainRoot, featureId: FeatureId): readonly Ring[] => {
     const f = featureByIdAt(root, getTime(), featureId);
@@ -637,7 +662,10 @@ export interface ReparentBootstrap<S> {
   readonly resolveStore: ResolveVertexStore;
   /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
   readonly resolveReservedIds: ReparentResolveReservedIds;
+  /** 行き先: 押した所に描かれている面情報。 */
   readonly featureAtPoint: FeatureAtPoint;
+  /** 移す地物: 押した所に描かれている、いちばん手前の地物（点情報・線情報を含む）。 */
+  readonly targetAtPoint: FeatureAtPoint;
   /** 対象・行き先の、いまの年の面の形（集約地物なら、その下の末端地物それぞれの形。HB3-15(c)）。 */
   readonly resolveShapes: ResolveShapes;
   readonly startProcess: StartAffiliationProcess<S>;
@@ -676,10 +704,32 @@ export function createReparentBootstrap(
   // 対象も行き先も、いま描かれている面情報を選ぶ（要件定義書の原則 11）。選択の道具と同じ `drawnAreaAt` の 1 本で、
   // 深さ 0 なら国、深さを開けば州や直轄領になる。同じ国の州 2 つを対象と行き先に分けるのは、深さを開いて押したとき。
   // 深さ 0 で同じ国を 2 回押しても対象は外れず、同じ地物だと知らせる（`useReparentTool` の `pick`）。点情報と線情報は
-  // 所属変更の対象にならないので、その下に描かれている面情報が答えになる。
+  // 上位領域になれないので、行き先は、その下に描かれている面情報が答えになる。
   // 地図の強調（resolveShapes）は選んだ地物の id から形を作るので、選んだ後に深さや年を変えても同じ地物を指す。
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null =>
     drawnAreaAt({ root: getRoot(), time: getTime(), ...getDrawnView() }, point);
+  // 移す地物は点情報・線情報でもよい。面情報より手前に描かれているので、選択ツールと同じ当たり判定で先に見る。
+  // どちらも無い所で返る面情報は、`featureAtPoint` と同じ（同じ `topDrawnArea` で決まる）。
+  const targetAtPoint: FeatureAtPoint = (point): FeatureId | null => {
+    const { wrap, displayControl, filter, activeFeature } = getDrawnView();
+    if (wrap === undefined) return featureAtPoint(point);
+    const toScreen = (world: WorldCoordinate) => worldToScreen(world, wrap.camera, wrap.viewport);
+    const hit = liveHitTestAt(
+      {
+        root: getRoot(),
+        time: getTime(),
+        ...(displayControl === undefined ? {} : { displayControl }),
+        ...(filter === undefined ? {} : { filter }),
+        ...(activeFeature === undefined ? {} : { activeFeature }),
+        toScreen,
+        wrap,
+        point: toScreen(point),
+        handlesDrawn: false,
+      },
+      point,
+    );
+    return hit.kind === HIT_KIND.FeatureBody ? hit.featureId : null;
+  };
   const resolveShapes: ResolveShapes = (featureId) => featureShapesAt(getRoot(), getTime(), featureId);
 
   // U44 — the LIVE U13 binding for reparent. The proposal is ALREADY a U13
@@ -701,6 +751,7 @@ export function createReparentBootstrap(
     resolveStore,
     resolveReservedIds,
     featureAtPoint,
+    targetAtPoint,
     resolveShapes,
     startProcess,
     applyResolutionsWithProgressFor,

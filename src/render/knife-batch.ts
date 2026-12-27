@@ -80,6 +80,9 @@ export interface KnifeStyle {
   readonly inheritFill: string;
   readonly pieceStroke: string;
   readonly pieceStrokeWidthPx: number;
+  /** 引き継ぎ先を選ぶ画面で行き先を選んでいる島の輪郭。 */
+  readonly shownIslandStroke: string;
+  readonly shownIslandStrokeWidthPx: number;
   /** 番号札の文字サイズ（画面座標で固定）。板の下見と同じ番号を地図上にも表示する。 */
   readonly tagFontPx: number;
   readonly tagFill: string;
@@ -110,6 +113,8 @@ export const DEFAULT_KNIFE_STYLE: KnifeStyle = {
   inheritFill: 'rgba(255, 193, 7, 0.55)',
   pieceStroke: '#263238',
   pieceStrokeWidthPx: 1.5,
+  shownIslandStroke: '#d50000',
+  shownIslandStrokeWidthPx: 4,
   tagFontPx: 18,
   tagFill: '#102027',
   tagHalo: '#ffffff',
@@ -242,6 +247,10 @@ function fixedCirclePrimitive(
   };
 }
 
+/** 片や島を地図に描く形。 */
+const drawnShape = (side: SplitSide): TargetShape =>
+  side.world === undefined ? confirmedArea(side) : { world: side.world, range: oneTurnRings(side.world) };
+
 /**
  * 分割の下見（V10 / N-09）。継承先の選択中および属性入力中、地図上に片ごとに異なる色で分割結果を
  * 描き、各片に番号札を配置する。穴は `shape` の偶奇規則でそのまま穴として描画される（FR-21）。
@@ -254,8 +263,7 @@ function piecePreviewPrimitives(
 ): DrawPrimitive[] {
   const out: DrawPrimitive[] = [];
   let other = 0;
-  const areas = pieces.map(confirmedArea);
-  pieces.forEach(({ world }, i) => {
+  pieces.forEach((piece, i) => {
     let fill = style.inheritFill;
     if (i !== inheritIndex) {
       fill =
@@ -263,11 +271,10 @@ function piecePreviewPrimitives(
         style.inheritFill;
       other += 1;
     }
-    const shape = world === undefined ? areas[i]! : { world, range: oneTurnRings(world) };
-    const drawn = targetShapePrimitive(shape, { fill, stroke: style.pieceStroke, strokeWidthPx: style.pieceStrokeWidthPx });
+    const drawn = targetShapePrimitive(drawnShape(piece), { fill, stroke: style.pieceStroke, strokeWidthPx: style.pieceStrokeWidthPx });
     if (drawn !== undefined) out.push(drawn);
   });
-  for (const s of summarizePieces(areas)) {
+  for (const s of summarizePieces(pieces.map(confirmedArea))) {
     out.push({
       kind: 'label',
       at: toWorldPoint(s.labelPoint),
@@ -339,6 +346,16 @@ export function buildKnifePrimitives(
         ? state.selectedIndex
         : state.inheritIndex;
     out.push(...piecePreviewPrimitives(pieces, inherit, style));
+    const shown =
+      state.phase === KNIFE_PHASE.ChoosingInheritor && state.shownIsland !== null
+        ? state.result.outlines?.islands[state.shownIsland]
+        : undefined;
+    const outline = shown === undefined ? undefined : targetShapePrimitive(drawnShape(shown.whole), {
+      fill: 'transparent',
+      stroke: style.shownIslandStroke,
+      strokeWidthPx: style.shownIslandStrokeWidthPx,
+    });
+    if (outline !== undefined) out.push(outline);
     return out;
   }
 

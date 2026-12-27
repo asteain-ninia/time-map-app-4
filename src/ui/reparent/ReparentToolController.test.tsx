@@ -249,6 +249,7 @@ function mountReparent(
         anchorTime={() => store.getState().currentTime}
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
+        targetAtPoint={featureAtPoint}
         resolveShapes={resolveShapes}
         drawSink={drawSink}
         optionBar={optionBar}
@@ -805,6 +806,7 @@ describe('ReparentToolController bughunt-review: Ctrl+Z does NOT leak through th
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
               featureAtPoint={featureAtPoint}
+              targetAtPoint={featureAtPoint}
               onDrawingChange={setReparentDrawing}
             />
           }

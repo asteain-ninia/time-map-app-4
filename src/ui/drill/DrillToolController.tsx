@@ -65,7 +65,7 @@ import {
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwitchGuard';
 import type { DraftLostHandler } from '../shell/useDraftTimeGate';
-import { useTargetStillThere } from '../shell/useTargetStillThere';
+import { useReleaseGoneTarget } from '../shell/useReleaseGoneTarget';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useToolBarChrome, useToolBarTarget } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
@@ -321,36 +321,16 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     onDraftHeldChange: props.onDraftHeldChange,
   });
 
-  // **掴んでいる面がいまの年に居なくなった・隠れて描かれなくなったら手放す**（B112・B134）。残しておくと、
-  // 見えない面に点を打ち、確定を押すと素性入力まで進んでしまう（実機で確認）。
-  // 板のあいだは待つ（［続ける］で選択が戻り、また描かれる）。見張りの後ろに置くので、捨てた知らせが先に出る。
-  const onTargetGone = props.onTargetGone;
-  const drillTargetPresent = useTargetStillThere(store, drill.targetId, resolveFeature);
-  const releaseDrillTarget = drill.releaseTarget;
-  // 道具を降りるコミットでは見ない（読み込みで対象が消えても、手放したとは言わない）。
-  const drillWatchesTarget =
-    drillGuard.armed && drill.flow !== DRILL_FLOW.Idle && drill.flow !== DRILL_FLOW.ConflictPaused;
-  const drillTargetId = drill.targetId;
-  const drillIsBoardOpen = drillGuard.isBoardOpen;
-  const drillBoard = drillGuard.pending;
-  useEffect(() => {
-    if (!drillWatchesTarget || drillTargetPresent || drillTargetId === null || drillIsBoardOpen()) return;
-    releaseDrillTarget();
-    // **選択は外さない**（B26。2026-11-03 の所有者の裁定）。年を動かして面がその年に存在しなく
-    // なっても、道具が掴んで選択へ上げた面は選んだままにし、存在しないことは素性欄が言う。
-    // 昇格の控えだけを捨てる（構える前の選択へは戻さない）。分けるの見張りも選択を触らない。
-    forgetOwnPromotion();
-    onTargetGone?.(drillTargetId);
-  }, [
-    drillWatchesTarget,
-    drillTargetPresent,
-    drillTargetId,
-    drillIsBoardOpen,
-    drillBoard,
-    releaseDrillTarget,
+  useReleaseGoneTarget({
+    store,
+    targetId: drill.targetId,
+    resolveFeature,
+    guard: drillGuard,
+    watching: drill.flow !== DRILL_FLOW.Idle && drill.flow !== DRILL_FLOW.ConflictPaused,
+    releaseTarget: drill.releaseTarget,
     forgetOwnPromotion,
-    onTargetGone,
-  ]);
+    onTargetGone: props.onTargetGone,
+  });
 
   // --- Feed the provisional drill primitives to the render sink on every draft change
   // (FR-45). An empty region yields [] so the overlay vanishes on reset (教訓 5.2).

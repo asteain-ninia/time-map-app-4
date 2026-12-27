@@ -44,6 +44,8 @@ for (const mode of ['one-point', 'no-drawing', 'unheld-knife', 'unheld-select'] 
         if (mode !== 'unheld-select') {
           await page.getByTestId('tool-edit.knife').click();
           await expect(page.getByTestId('knife-input-layer')).toBeVisible();
+          // 選択していた面が対象になるので、対象だけを外す（選択は残る。B590）。
+          await page.getByTestId('knife-clear').click();
         }
         await expect(page.getByTestId('knife-confirm-cut')).toHaveCount(0);
       } else if (mode !== 'no-drawing') {

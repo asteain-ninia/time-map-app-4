@@ -1,4 +1,4 @@
-// 存続期間の編集で歴史の錨の効く期間が延びたとき、延びた期間の角を、隣の面情報と同じ頂点にする（B673）。
+// 存続期間の編集で延びた期間（B673）と錨編集で形を写す期間（B841）で、隣と同じ位置の角を探す。
 //
 // 共有頂点は「同じ頂点 id を 2 つの地物が引くこと」である（技術方針 §6.14）。頂点の id は年で変わることがある。
 // 分割・穴あけは、後の年の歴史の錨に出てくる頂点を使い回さず新しい id にし（`vertex-reuse.ts`）、付け替えは、
@@ -30,17 +30,17 @@ import { renameVertexAtSamePoint } from './shape-neutral-vertex';
 import { isAreaFeature } from './vertex-remap-snap';
 
 /** 歴史の錨の効く期間のうち、編集で新しく効くようになった部分。 */
-interface GrownSlice {
-  /** 編集の後の履歴の番号と、歴史の錨。 */
-  readonly h: number;
+interface CornerSlice {
+  readonly featureId: FeatureId;
   readonly entry: AnchorEntry;
   readonly start: TimePoint;
   readonly end: TimePoint | null;
   /**
    * 延びた向き。`older` は開始を古い年へ動かした分（この歴史の錨の id は、この期間の隣の id より新しい）。
-   * `newer` は終了を新しい年へ延ばした分（この歴史の錨の id のほうが古い）。
+   * `newer` は終了を新しい年へ延ばした分（この歴史の錨の id のほうが古い）。`copy` は錨編集で形を写す期間
+   * （`entry` は写し元。{@link copiedCornerTargets}）。
    */
-  readonly side: 'older' | 'newer';
+  readonly side: 'older' | 'newer' | 'copy';
 }
 
 /** 付け替え 1 組: `from` を、`at` の年に同じ座標にある `to` へ。 */
@@ -61,10 +61,10 @@ function grownSlices(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
   calendar: Calendar,
-): readonly GrownSlice[] {
+): readonly CornerSlice[] {
   const wasOf = new Map<FeatureId, FeatureHistory>(before.map((h) => [h.featureId, h]));
-  const out: GrownSlice[] = [];
-  after.forEach((now, h) => {
+  const out: CornerSlice[] = [];
+  after.forEach((now) => {
     const was = wasOf.get(now.featureId);
     if (was === undefined || was === now) return;
     const old = new Map<AnchorId, { readonly start: TimePoint; readonly end: TimePoint | null }>(
@@ -76,10 +76,10 @@ function grownSlices(
       const end = effectiveEnd(now.series.entries, i, calendar);
       if (compareTime(entry.start, held.start, calendar) < 0) {
         const until = end === null ? held.start : earlier(end, held.start, calendar);
-        out.push({ h, entry, start: entry.start, end: until, side: 'older' });
+        out.push({ featureId: now.featureId, entry, start: entry.start, end: until, side: 'older' });
       }
       if (held.end !== null && (end === null || compareTime(held.end, end, calendar) < 0)) {
-        out.push({ h, entry, start: later(entry.start, held.end, calendar), end, side: 'newer' });
+        out.push({ featureId: now.featureId, entry, start: later(entry.start, held.end, calendar), end, side: 'newer' });
       }
     });
   });
@@ -107,10 +107,9 @@ function cornersOf(entry: AnchorEntry): Map<string, Map<VertexId, Vertex>> {
 }
 
 /**
- * 延びた期間 `slice` に、延びた歴史の錨の角と同じ座標で、ほかの履歴の面情報が違う id で引く角の組。同じ座標で同じ id を
- * 1 つでも引いている面情報（もう共有している）は組にしない。
+ * 指定期間に隣と同じ座標にある角の組。錨編集では、すでに共有している角を別の番号に替えないよう、同じ番号も集める。
  */
-function pairsIn(slice: GrownSlice, after: readonly FeatureHistory[], calendar: Calendar): CornerPair[] {
+function pairsIn(slice: CornerSlice, after: readonly FeatureHistory[], calendar: Calendar): CornerPair[] {
   const own = cornersOf(slice.entry);
   if (own.size === 0) return [];
   // 緯度の目盛りで先に絞る（鍵を作るのは、同じ緯度の目盛りの近くにある頂点だけ）。
@@ -122,8 +121,8 @@ function pairsIn(slice: GrownSlice, after: readonly FeatureHistory[], calendar: 
     }
   }
   const pairs: CornerPair[] = [];
-  after.forEach((history, h) => {
-    if (h === slice.h) return;
+  after.forEach((history) => {
+    if (history.featureId === slice.featureId) return;
     const entries = history.series.entries;
     entries.forEach((entry, e) => {
       const end = effectiveEnd(entries, e, calendar);
@@ -152,7 +151,7 @@ function pairsIn(slice: GrownSlice, after: readonly FeatureHistory[], calendar: 
         }
         for (const [key, theirs] of cited) {
           const ours = own.get(key)!;
-          if ([...theirs].some((id) => ours.has(id))) continue;
+          if (slice.side !== 'copy' && [...theirs].some((id) => ours.has(id))) continue;
           for (const their of theirs) {
             for (const [our, body] of ours) {
               pairs.push(
@@ -171,7 +170,12 @@ function pairsIn(slice: GrownSlice, after: readonly FeatureHistory[], calendar: 
 
 /** 頂点 id ごとに、編集の前の記録で面情報がその頂点を引いていた期間と、その座標の鍵。 */
 interface Life {
-  readonly spans: { readonly start: TimePoint; readonly end: TimePoint | null }[];
+  readonly spans: {
+    readonly featureId: FeatureId;
+    readonly start: TimePoint;
+    readonly end: TimePoint | null;
+    readonly key: string;
+  }[];
   readonly keys: Set<string>;
 }
 
@@ -191,8 +195,9 @@ function livesOf(before: readonly FeatureHistory[], ids: ReadonlySet<VertexId>, 
       for (const id of held) {
         if (!cited.has(id)) continue;
         const life = out.get(id)!;
-        life.spans.push({ start: entry.start, end: effectiveEnd(entries, e, calendar) });
-        life.keys.add(samePointKey(vertices.byId.get(id)!.coordinate));
+        const key = samePointKey(vertices.byId.get(id)!.coordinate);
+        life.spans.push({ featureId: history.featureId, start: entry.start, end: effectiveEnd(entries, e, calendar), key });
+        life.keys.add(key);
       }
     });
   }
@@ -237,6 +242,82 @@ function weldable(pairs: readonly CornerPair[], before: readonly FeatureHistory[
     if (coexists || list.some((id) => lives.get(id)!.keys.size > 1)) refused.add(root);
   }
   return pairs.filter((p) => !refused.has(rootOf(p.from)));
+}
+
+/** 2 つの面情報が、位置 `key` の角を別々の頂点で引いている年があるか。頂点の番号が年で替わっていても分かる。 */
+function drawnApart(
+  a: FeatureHistory,
+  b: FeatureHistory,
+  key: string,
+  cornersAt: (entry: AnchorEntry) => ReadonlyMap<string, ReadonlyMap<VertexId, Vertex>>,
+  calendar: Calendar,
+): boolean {
+  const spansOf = ({ series: { entries } }: FeatureHistory) =>
+    entries.flatMap((entry, i) => {
+      const ids = cornersAt(entry).get(key);
+      return ids === undefined ? [] : [{ ids, start: entry.start, end: effectiveEnd(entries, i, calendar) }];
+    });
+  const theirs = spansOf(b);
+  return spansOf(a).some((p) =>
+    theirs.some((q) => intervalsOverlap(p.start, p.end, q.start, q.end, calendar) && ![...p.ids.keys()].some((id) => q.ids.has(id))),
+  );
+}
+
+/**
+ * 錨編集で、`source` の形を地物 `featureId` の `start` から `end` までに写すとき、隣の面情報と同じ頂点にする角（写し元の
+ * 頂点 id → 隣の頂点）。付け替えるのは写す形だけで、写し元と隣の歴史の錨には書かない。
+ *
+ * 写し元の頂点は、ほかの年では別の位置にあってよい（形を直した年には、同じ id の頂点が動いている）。次の角は返さない。
+ * - 期間のどこかで、隣がもう写し元の頂点を引いている角と、隣の頂点が 2 つ以上ある角。1 つを選ぶと、ほかとの共有が切れる。
+ * - 写し元が、隣の頂点を別の位置で引いている角。1 つの輪が同じ頂点を 2 度引く（FR-32）。
+ * - 期間の途中で隣の頂点が動く角・呼び名が替わる角。写した形も動かすかは決まっていない。
+ * - 今の記録で、同じ年に同じ位置で別々に引かれている角。共有を解除した角（FR-33）を 1 つに戻さない。頂点の番号は年で
+ *   替わるので、写し元と隣の番号の組だけでなく、この地物とその隣が、その位置で別々の頂点を引く年があるかでも見る
+ *   （{@link drawnApart}）。
+ */
+export function copiedCornerTargets(
+  histories: readonly FeatureHistory[],
+  marks: readonly SnapMark[],
+  featureId: FeatureId,
+  source: AnchorEntry,
+  start: TimePoint,
+  end: TimePoint | null,
+  calendar: Calendar,
+): ReadonlyMap<VertexId, Vertex> {
+  // 1 つの位置に写し元の頂点が 2 つある（輪どうしが触れる）と 2 組になるので、位置ごとに 1 組だけのものを残す。
+  const byPlace = new Map<string, CornerPair | null>();
+  for (const pair of pairsIn({ featureId, entry: source, start, end, side: 'copy' }, histories, calendar)) {
+    const key = samePointKey(pair.to.coordinate);
+    const held = byPlace.get(key);
+    if (held === undefined) byPlace.set(key, pair);
+    else if (held !== null && (held.from !== pair.from || held.to.id !== pair.to.id)) byPlace.set(key, null);
+  }
+  const pairs = [...byPlace].filter((e): e is [string, CornerPair] => e[1] !== null && e[1].from !== e[1].to.id);
+  if (pairs.length === 0) return new Map();
+  const lives = livesOf(histories, new Set(pairs.flatMap(([, p]) => [p.from, p.to.id])), calendar);
+  const besideCopy = (id: VertexId): Life['spans'] =>
+    lives.get(id)!.spans.filter((s) => s.featureId !== featureId && intervalsOverlap(start, end, s.start, s.end, calendar));
+  const renamed = new Set(
+    marks
+      .filter((m) => compareTime(m.at, start, calendar) > 0 && (end === null || compareTime(m.at, end, calendar) < 0))
+      .map((m) => m.from),
+  );
+  const historyOf = new Map(histories.map((h) => [h.featureId, h]));
+  const own = historyOf.get(featureId);
+  const known = new Map<AnchorEntry, ReturnType<typeof cornersOf>>();
+  const cornersAt = (entry: AnchorEntry): ReturnType<typeof cornersOf> => {
+    let corners = known.get(entry);
+    if (corners === undefined) known.set(entry, (corners = cornersOf(entry)));
+    return corners;
+  };
+  const shareable = pairs.filter(([key, { from, to }]) => {
+    if (source.anchor.snapshot.vertices.byId.has(to.id) || besideCopy(from).length > 0 || renamed.has(to.id) || besideCopy(to.id).some((s) => s.key !== key)) return false;
+    const here = (id: VertexId): Life['spans'] => lives.get(id)!.spans.filter((s) => s.key === key);
+    if (here(from).some((a) => here(to.id).some((b) => intervalsOverlap(a.start, a.end, b.start, b.end, calendar)))) return false;
+    const neighbours = new Set(besideCopy(to.id).map((s) => s.featureId));
+    return own === undefined || ![...neighbours].some((id) => drawnApart(own, historyOf.get(id)!, key, cornersAt, calendar));
+  });
+  return new Map(shareable.map(([, { from, to }]) => [from, to]));
 }
 
 /**

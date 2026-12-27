@@ -43,8 +43,9 @@ export function mergeParentAbsenceNotice(
   targetIds: readonly FeatureId[],
   calendar: Calendar,
   index: ExistenceIndex = existenceIndexOf(histories, calendar),
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): string | null {
-  const window = mergeResultWindow(histories, targetIds, at, calendar, index);
+  const window = mergeResultWindow(histories, targetIds, at, calendar, index, carryAcrossAbsence);
   return absenceText(parentName, parentAbsenceWithin(index, parentId, window));
 }
 

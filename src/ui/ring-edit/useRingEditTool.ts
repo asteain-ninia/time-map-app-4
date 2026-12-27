@@ -32,7 +32,7 @@ import {
 } from '../../domain/consistency/index';
 import type { LeafFeature } from '../../domain/feature';
 import { FEATURE_KIND, referencedVertexIds } from '../../domain/feature';
-import type { FeatureId, RingId, VertexId } from '../../domain/ids';
+import type { FeatureId, VertexId } from '../../domain/ids';
 import { RING_KIND, type Ring, type RingKind, type Shape } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
@@ -57,6 +57,7 @@ import {
   outerCoastlines,
   flipRingSide,
   placeFirstVertex,
+  parentDepthOf,
   placeVertex,
   readRingCircling,
   resetDraft,
@@ -68,6 +69,7 @@ import {
   startDraft,
   undoVertex,
   updatePreview,
+  vertexReuse,
   RING_ADD_MODE,
   RING_REJECT,
   UNDO_RESULT,
@@ -167,8 +169,11 @@ export interface UseRingEditToolOptions<S> {
     | ((raw: WorldCoordinate, tool: AddToolKind, exclude?: ReadonlySet<VertexId>) => AddProximityCandidate | null)
     | undefined;
   readonly startProcess: StartRingEditProcess<S>;
-  /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
-  readonly onCommitted: (result: ProcessResult<S>, snapshot: FeatureSnapshot) => void;
+  /**
+   * Commit handler (教訓 5.11): host swaps state + re-resolves selection. `endsJoined` は、左右の端まで描いた輪を一周の輪郭に
+   * 書き直したか（B665）。
+   */
+  readonly onCommitted: (result: ProcessResult<S>, snapshot: FeatureSnapshot, endsJoined: boolean) => void;
   /**
    * Conflict handler (FR-62): host opens the conflict-resolution flow. `resume` は、重なりの解決を
    * やめたときに宿主が呼ぶ口（B491）。止まった印だけを下ろすので、打った点（または消す相手）は
@@ -180,6 +185,7 @@ export interface UseRingEditToolOptions<S> {
         proposal: EditProposal<FeatureSnapshot>,
         drawnShape: boolean,
         resume: () => void,
+        endsJoined: boolean,
       ) => void)
     | undefined;
   /**
@@ -309,23 +315,6 @@ export type UseRingEditTool = UseRingEditToolState & UseRingEditToolActions;
 // auto-mode.ts (単一の真実源 §4). It returns the DEEPEST ring (most parent-links)
 // whose polygon strictly contains the point, so a click in a hole punched into an
 // enclave picks that hole, not the outer territory.
-
-/** Parent-link depth of a ring (top-level = 0), for picking the deepest container. */
-function parentDepthOf(shape: Shape, ring: Ring): number {
-  const byId = new Map<RingId, Ring>(shape.rings.map((r) => [r.id, r]));
-  let depth = 0;
-  let current: Ring | undefined = ring;
-  const seen = new Set<RingId>();
-  while (current !== undefined) {
-    if (seen.has(current.id)) return depth; // defensive against a cycle
-    seen.add(current.id);
-    const parentId: RingId | undefined = current.parentRingId;
-    if (parentId === undefined) return depth;
-    current = byId.get(parentId);
-    depth += 1;
-  }
-  return depth;
-}
 
 /** The deepest ring whose polygon strictly contains `point`, or undefined for a miss. */
 function ringAtPoint(shape: Shape, store: VertexStore, point: WorldCoordinate): Ring | undefined {
@@ -496,7 +485,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   // --- Drive U24/U13 for an assembled snapshot (add + delete share this, 教訓 5.7) --
   const runConfirm = useCallback(
-    (snapshot: FeatureSnapshot, drawnShape: boolean) => {
+    (snapshot: FeatureSnapshot, drawnShape: boolean, endsJoined: boolean) => {
       const outcome = startProcess(snapshot, anchorTime(), current());
       if (outcome.kind === RELEASE_OUTCOME.Refused) {
         // **断られた理由を出す**（増分 3 の手直し 2 回目）。以前はここも `discard()` へ
@@ -517,7 +506,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       }
       switch (outcome.result.status) {
         case PROCESS_STATUS.Committed:
-          onCommitted(outcome.result, snapshot);
+          onCommitted(outcome.result, snapshot, endsJoined);
           discard();
           return;
         case PROCESS_STATUS.ConflictsPending:
@@ -527,7 +516,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           clearPreview();
           setMessage(null);
           setConflictPaused(true);
-          onConflicts?.(outcome.result, outcome.proposal, drawnShape, () => setConflictPaused(false));
+          onConflicts?.(outcome.result, outcome.proposal, drawnShape, () => setConflictPaused(false), endsJoined);
           return;
         case PROCESS_STATUS.Rejected:
           setMessage(outcome.result.message);
@@ -557,14 +546,15 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   // --- Add sub-mode: place a vertex / classify the first click (教訓 5.7) ----------
   const placeAddVertex = useCallback(
-    (leaf: LeafFeature, pressed: WorldCoordinate, placed: readonly (RingVertexShare | null)[], suppressSnap: boolean, poleReach: number) => {
+    (leaf: LeafFeature, pressed: WorldCoordinate, placed: RingAddDraft, suppressSnap: boolean, poleReach: number) => {
       // 配置する座標は、［面を追加］と同じ優先順の 1 本（`resolveSnap`）で決める: 近くの既存の頂点（FR-31）→
       // 地図の端と外の極 → グリッド（FR-78）→ クリックした座標。既存の頂点へ吸着した点は、確定するとその頂点を共有する（FR-30。B671）。
       // The hook's `gridSnap` is the state SOURCE (setGridSnap keeps the draft's copy in sync).
       const { point, near: proximity } = readOutlinePress(pressed, poleReach, (at) =>
-        snapCandidateAt(leaf, at, placed.length, suppressSnap));
+        snapCandidateAt(leaf, at, placed.vertices.length, suppressSnap));
       // 同じ輪が同じ頂点を 2 回引く形は作らない（FR-32。［面を追加］と同じ断り）。
-      if (proximity !== null && placed.some((share) => share?.vertexId === proximity.vertexId)) {
+      const reuse = proximity === null ? null : vertexReuse(placed, proximity.vertexId, proximity.coordinate);
+      if (reuse === 'same-turn') {
         setMessage(ADD_STRINGS.snapAlreadyUsed);
         return;
       }
@@ -575,7 +565,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         proximity,
       }).coordinate;
       const share: RingVertexShare | null =
-        proximity === null ? null : { vertexId: proximity.vertexId, bodyCoordinate: proximity.bodyCoordinate };
+        proximity === null || reuse !== null ? null : { vertexId: proximity.vertexId, bodyCoordinate: proximity.bodyCoordinate };
       setDraft((d) => {
         const base = d ?? startDraft(leaf.id, gridSnap);
         if (base.vertices.length === 0) {
@@ -641,7 +631,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     const pending = pendingDelete;
     if (pending === null) return;
     setPendingDelete(null);
-    runConfirm(pending.snapshot, false);
+    runConfirm(pending.snapshot, false, false);
   }, [pendingDelete, runConfirm]);
 
   /** 確認をやめた ―― 何も起きない（教訓 5.22 確定までドメインを壊さない）。 */
@@ -707,11 +697,15 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           discard();
           return;
         }
-        if (!suppressSnap && firstPointWithin(draft.vertices, point, reachDeg) !== null) {
+        const besideFirst = firstPointWithin(draft.vertices, point, reachDeg) !== null;
+        if (!suppressSnap && besideFirst) {
           setMessage(null);
+          setDraft((d) => (d === null ? d : { ...d, returnedToFirst: true }));
           return;
         }
-        placeAddVertex(leaf, point, draft.shares, suppressSnap, poleReach);
+        // 吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作で、右の端の角を描く操作ではない。
+        if (besideFirst) setDraft((d) => (d === null ? d : { ...d, returnedToFirst: false }));
+        placeAddVertex(leaf, point, draft, suppressSnap, poleReach);
         return;
       }
       // Delete sub-mode — the same two phases.
@@ -752,9 +746,9 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     (pressed: WorldCoordinate, suppressSnap = false, reachDeg = 0, poleReach = 0) => {
       // 止まっている間は置く点が無いので、下見を出さない。頂点を配置する局面でなければ、吸着先も引かない。
       if (conflictPaused || draft === null) return;
-      const first = suppressSnap ? null : firstPointWithin(draft.vertices, pressed, reachDeg);
-      if (first !== null) {
-        setDraft((d) => (d === null ? d : updatePreview(d, first)));
+      const first = firstPointWithin(draft.vertices, pressed, reachDeg);
+      if (first !== null && !suppressSnap) {
+        setDraft((d) => (d === null ? d : updatePreview(d, first, null, true)));
         return;
       }
       // 吸着の予告は、クリックしたときと同じ供給元・同じ条件で引く（予告と配置を食い違わせない）。
@@ -765,7 +759,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         proximity === null
           ? null
           : { coordinate: proximity.coordinate, featureId: proximity.featureId, vertexId: proximity.vertexId };
-      setDraft((d) => (d === null ? d : updatePreview(d, point, previewSnap)));
+      setDraft((d) => (d === null ? d : updatePreview(d, point, previewSnap, first !== null)));
     },
     [conflictPaused, draft, resolveTargetLeaf, snapCandidateAt],
   );
@@ -829,7 +823,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       setMessage(result.reason === RING_REJECT.HierarchyInvalid && draftBreak !== null ? draftBreak.refusal : rejectMessage(result.reason));
       return;
     }
-    runConfirm(snapshotForLeaf(result.feature, result.vertices, result.reusedVertices), true);
+    runConfirm(snapshotForLeaf(result.feature, result.vertices, result.reusedVertices), true, result.endsJoined);
   }, [draft, draftBreak, conflictPaused, resolveTargetLeaf, resolveStore, ids, runConfirm]);
 
   // --- Derived view -------------------------------------------------------

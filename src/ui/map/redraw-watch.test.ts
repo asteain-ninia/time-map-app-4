@@ -42,7 +42,7 @@ function baseState(): RedrawWatchInput {
       gridOpacity: 0.5,
       gridVisible: true,
     },
-    appSettings: { vertexMarkerCap: 2000 },
+    appSettings: { vertexMarkerCap: 2000, fitNamesToArea: true },
   };
 }
 
@@ -129,9 +129,15 @@ describe('redrawWatch (Canvas 再描画の watch 集合)', () => {
     }
   });
 
+  it('面情報の名前の描き方を切り替えたら、すぐに描き直す', () => {
+    const s = baseState();
+    const after: RedrawWatchInput = { ...s, appSettings: { ...s.appSettings, fitNamesToArea: false } };
+    expect(redrawWatchChanged(redrawWatch(s), redrawWatch(after))).toBe(true);
+  });
+
   it('FR-110 頂点マーカー表示上限の変更も即時反映される (editHandles が読む値)', () => {
     const s = baseState();
-    const after: RedrawWatchInput = { ...s, appSettings: { vertexMarkerCap: 0 } };
+    const after: RedrawWatchInput = { ...s, appSettings: { ...s.appSettings, vertexMarkerCap: 0 } };
     expect(redrawWatchChanged(redrawWatch(s), redrawWatch(after))).toBe(true);
   });
 

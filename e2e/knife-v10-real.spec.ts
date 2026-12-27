@@ -35,6 +35,7 @@ import {
   launchAppWithProject,
   leafReport,
   listedFeatureCount,
+  armToolUnselected,
 } from './helpers';
 
 const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
@@ -189,7 +190,7 @@ async function drawCut(
 
   await enterEditMode(page);
   const knifeTool = page.getByTestId('tool-edit.knife');
-  await knifeTool.click();
+  await armToolUnselected(page, 'edit.knife');
   await expect(knifeTool).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('knife-input-layer')).toBeVisible();
 

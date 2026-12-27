@@ -137,6 +137,8 @@ export type IntervalCommitHandlers = DraftFollowUp & {
 export interface AnchorDeleteDescription {
   readonly cascaded: readonly CascadedImpact[];
   readonly outcome: AnchorDeleteOutcome | null;
+  /** 削除する歴史の錨に利用者が書いた変化の文（`removed-anchor-changes.ts`）。無ければ省く。 */
+  readonly removedAnchorChanges?: string;
   /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色などの文（B380。`direct-domain-inputs-impact.ts`）。 */
   readonly directDomainLines?: readonly string[];
   /** 削除で最上位になる下位領域の文（B761。`promoted-children-impact.ts`）。 */
@@ -157,9 +159,9 @@ export const ANCHOR_INTERVAL_OP = {
   /** Remove this anchor entirely (U09 deleteAnchor; refused for the sole anchor). */
   Delete: 'delete',
   /**
-   * 「この年で終了する」（増分 7 の手直し 3 回目）: その年から先の、**途切れずに
-   * 続いている記録をまとめて**終わらせる（`domain/affiliation/series-intervals.ts` の `endRunAt`）。
-   * 存続期間の欄の「終わり」（`SetEnd`）は錨 1 本の終わりを打つ操作のまま。
+   * 「この年で終了する」: その年に効いている錨の終わりをその年にする。記録は `SetEnd` で同じ年を打つのと同じ
+   * （`domain/affiliation/dissolved-direct-domain.ts` の `endHereAt`。その錨の始まる年ちょうどと、解散の年の直轄領だけが違う）。確認の画面と
+   * 確定した後の文が違うので、別の操作として持つ。
    */
   EndHere: 'endHere',
 } as const;
@@ -245,6 +247,8 @@ export type IntervalRejectReason =
   | { readonly code: 'deleteChangesNothing'; readonly at: TimePoint }
   /** 開始の入力は変わったが、後始末をすると記録が元と同じになる（B370）。 */
   | { readonly code: 'startLeavesRecordsUnchanged' }
+  /** 終わりの入力は変わったが、`nextStart` に始まる次の歴史の錨まで途切れずに続くままなので、存在する期間は元と同じ（B571）。 */
+  | { readonly code: 'endLeavesPeriodUnchanged'; readonly nextStart: TimePoint }
   /** 新しい存続期間では、一緒に保存する名前などを書く年に地物が存在しない（B29）。 */
   | { readonly code: 'absentAtSaveTime'; readonly at: TimePoint }
   /** 名前などを書く年に効いている歴史の錨と、存続期間を直す歴史の錨（`anchorStart` に始まる）が別（B29）。 */
@@ -253,12 +257,9 @@ export type IntervalRejectReason =
   | { readonly code: 'startPassesSaveTime'; readonly at: TimePoint };
 
 /*
- * 詳細文書（いまの作業メモ）に専用の dispatch 口があった（DetailDocumentDispatch /
- * DetailDocumentEditIntent）。**増分 2 で無くした**（N-46 / 設計書 §C.6 の「保存の対象」）。
  * 作業メモは {@link PropertyEditValues.detailDocument} として、名前・種別ラベル・参照名・
- * 見た目と同じ 1 本の保存経路を通る。
- * こうすると「押さないと保存されない」場所が画面に 1 つになり、名前と文書を続けて直しても
- * **取り消しは 1 手**で済む（以前は別々の取り消し単位だった）。
+ * 見た目と同じ 1 本の保存経路を通る（N-46 / 設計書 §C.6 の「保存の対象」）。名前とメモを
+ * 続けて直しても、取り消しは 1 手で済む。
  */
 
 /**

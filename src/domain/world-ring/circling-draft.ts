@@ -7,7 +7,7 @@
 
 import type { WorldCoordinate } from '../coordinate';
 import { closingEdgeCirclesWorld, longEdgeSplitPoints, longEdgeStartIndexes, placedShortWay } from '../geo/long-edge';
-import { samePointAcrossSeam } from '../geo/seam';
+import { LONGITUDE_PERIOD, samePointAcrossSeam } from '../geo/seam';
 import { quantizeCoordinate } from '../geometry/quantize';
 import { POLE_SIDE, type PoleSide } from '../ring';
 import { isPole } from './pole-corner';
@@ -116,4 +116,24 @@ export function firstPointWithin(
   const first = placedShortWay(points.at(-1)!, points[0]!);
   const near = placedShortWay(first, at);
   return Math.hypot(near.lon - first.lon, near.lat - first.lat) <= reachDeg ? first : null;
+}
+
+/**
+ * 連続の経度で、同じ場所を同じ周で通るか。描いた形の右の端と左の端は、同じ場所を別の周で通る（B665）。同じ頂点に吸着しても
+ * 別の点なので、2 つ目は頂点を共有しない点として置く。
+ */
+export const onSameTurn = (a: WorldCoordinate, b: WorldCoordinate): boolean => Math.abs(a.lon - b.lon) < LONGITUDE_PERIOD / 2;
+
+/**
+ * 最初の点を押して一周した輪を閉じた後に、続けて `next` を置くときの、最初の点と同じ場所の角。地図の左右の端まで描く形では、
+ * 右の端の角が、左の端の最初の点と同じ場所になる（B665）。`next` が最後の点と最初の点の間なら、海岸線に点を足す操作なので null。
+ */
+export function cornerAtFirst(points: readonly WorldCoordinate[], next: WorldCoordinate): WorldCoordinate | null {
+  const [first, last] = [points[0], points.at(-1)];
+  if (first === undefined || last === undefined) return null;
+  const corner = placedShortWay(last, first);
+  const toFirst = corner.lon - last.lon;
+  const toNext = placedShortWay(last, next).lon - last.lon;
+  const between = toNext * toFirst > 0 && Math.abs(toNext) < Math.abs(toFirst);
+  return between && !isPole(next) ? null : corner;
 }

@@ -1,0 +1,92 @@
+// 地図の描画口と、土地の形に合わせた面情報の名前（FR-86 / FR-110）。
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { FakeContext2D } from '../../render/fake-canvas';
+import type { EvaluatedArea } from '../../render/feature-layer';
+
+import { hostPortsOptions } from './fixtures';
+import { createAddHostPorts, type FrameSummary } from './host-ports';
+
+const LAND: EvaluatedArea = {
+  kind: 'area',
+  id: 'a',
+  shape: [[[{ lon: -60, lat: -20 }, { lon: 60, lat: -20 }, { lon: 60, lat: 20 }, { lon: -60, lat: 20 }]]],
+  style: { fill: '#3366cc', stroke: '#123456', selectedColor: '#00e5ff' },
+  label: 'デーレ国',
+  selected: false,
+};
+
+let ctx: FakeContext2D;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  ctx = new FakeContext2D();
+  // 名前の絵の下地は作れない環境にして、地図のキャンバスに描いた字を見る。
+  let first = true;
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
+    const own = first ? ctx : null;
+    first = false;
+    return own as unknown as CanvasRenderingContext2D;
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockImplementation(
+    () => ({ x: 0, y: 0, left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, toJSON: () => ({}) }) as DOMRect,
+  );
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+function mount(setting: { fit: boolean; dragging: boolean }) {
+  const frames: FrameSummary[] = [];
+  const ports = createAddHostPorts(
+    document.createElement('div'),
+    hostPortsOptions({
+      committedFeatures: () => [LAND],
+      gridVisible: () => false,
+      fitNamesToArea: () => setting.fit,
+      editPreviewActive: () => setting.dragging,
+      onFrameComposed: (summary) => frames.push(summary),
+    }),
+  );
+  return { ports, labelCount: () => frames.at(-1)!.label };
+}
+const drawnText = (): string => ctx.fillTexts.map((t) => t.text).join('');
+
+describe('面情報の名前の切り替え', () => {
+  it('入れると、計算が終わってから 1 字ずつ描き、切ると 1 つの名前をまん中に描く', () => {
+    const setting = { fit: true, dragging: false };
+    const { ports, labelCount } = mount(setting);
+    expect(labelCount()).toBe(0);
+    vi.runAllTimers();
+    expect(labelCount()).toBe(1);
+    expect(ctx.fillTexts.slice(-4).map((t) => t.text)).toEqual(['デ', 'ー', 'レ', '国']);
+
+    setting.fit = false;
+    ports.redraw();
+    expect(labelCount()).toBe(1);
+    expect(ctx.fillTexts.at(-1)!.text).toBe('デーレ国');
+    ports.dispose();
+  });
+
+  it('頂点や面を引いているあいだは計算せず、離したあとに描く', () => {
+    const setting = { fit: true, dragging: true };
+    const { ports } = mount(setting);
+    vi.runAllTimers();
+    expect(drawnText()).not.toContain('デ');
+    setting.dragging = false;
+    ports.redraw();
+    vi.runAllTimers();
+    expect(drawnText()).toContain('デ');
+    ports.dispose();
+  });
+
+  it('地図を閉じたら、計算も描き直しも止める', () => {
+    const { ports } = mount({ fit: true, dragging: false });
+    ports.dispose();
+    const before = ctx.clearRects;
+    vi.runAllTimers();
+    expect(ctx.clearRects).toBe(before);
+  });
+});

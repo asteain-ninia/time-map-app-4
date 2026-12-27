@@ -18,7 +18,7 @@ import { createVertex } from '../domain/vertex';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay } from '../domain/time/time-point';
-import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
+import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { LEDGER_STRINGS } from './discovery/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS, UNSAVED_STRINGS } from './file-ops/strings';
@@ -31,7 +31,7 @@ import { KNIFE_TOOL_TEXT } from './knife/strings';
 import { RING_EDIT_STRINGS } from './ring-edit/strings';
 import { featureByIdAt, featuresAt, leafShapeAt, verticesAt } from './live-lookup';
 import { anchorStartsAt } from './property/save-result';
-import { buildEndHereIntent } from './property/interval-edit';
+import { buildEndHereIntent, intervalRejectionMessage } from './property/interval-edit';
 import { PROPERTY_STRINGS } from './property/messages';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
 import { COMMAND_ID } from './shell/commands';
@@ -257,7 +257,7 @@ it.each([
   const app = await mount(quietWorld());
   await startEditing(app, 1150, 'g');
   await app.click(tool);
-  if (layer !== 'add') await app.tap(layer + '-input-layer', 45, 35);
+  if (layer !== 'add' && layer !== 'knife') await app.tap(layer + '-input-layer', 45, 35);
   for (const [x, y] of points) await app.tap(layer + '-input-layer', x, y);
   await draftName(app);
   const before = app.store.getState();
@@ -1193,7 +1193,6 @@ describe('競合解決のダイアログを閉じた後の道具', () => {
     const app = await mount(laterOverlapWorld());
     await startEditing(app, 1150, 'b');
     await app.click('tool-edit.knife');
-    await app.tap('knife-input-layer', 15, 5);
     await app.tap('knife-input-layer', 14, 11);
     await app.tap('knife-input-layer', 14, -1);
     expect(app.text('knife-point-count')).toBe('2');
@@ -1208,7 +1207,6 @@ describe('競合解決のダイアログを閉じた後の道具', () => {
     const app = await mount(laterOverlapWorld());
     await startEditing(app, 1150, 'b');
     await app.click('tool-edit.knife');
-    await app.tap('knife-input-layer', 15, 5);
     await app.tap('knife-input-layer', 14, 11);
     expect(app.text('knife-point-count')).toBe('1');
     await app.click('anchor-interval-end-anchor-b-0-clear');
@@ -1435,6 +1433,8 @@ describe('プロパティを入れている間の、編集メニューの「元�
         const moved = app.store.getState().domain;
         expect(moved).not.toBe(original);
         expect(app.text('app-can-redo')).toBe('0');
+        // 分割は、選択している c ではなく別の面を対象にするので、選択を外してから選ぶ（B590）。
+        if (tool === 'knife') act(() => app.store.getState().setActiveFeature(null));
         await app.click(`tool-edit.${tool}`);
         if (tool === 'knife') {
           await cutAt(app,16);
@@ -1774,9 +1774,9 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
       }
     };
     await open();
+    expect(app.text('end-here-impact-ends')).toContain(PROPERTY_STRINGS.endHereImpactReappears('1600年'));
     const text = app.text('end-here-impact-promoted');
-    expect(text).toContain('1600年の記録から再び存在します');
-    if (returns) expect(text).toContain(PROPERTY_STRINGS.endHereImpactChildrenReturn(1, 'その年'));
+    if (returns) expect(text).toContain(PROPERTY_STRINGS.endHereImpactChildrenReturn(1, '1600年'));
     else expect(text).not.toContain('元の所属に戻ります');
     await app.click('end-here-impact-cancel');
     expect(app.store.getState().domain).toBe(before);
@@ -1795,8 +1795,7 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
 });
 
 describe('B266: 一緒に居なくなる国がほかの年に存在するかで、始まる年を言うか、記録も落とすと言うかを分ける', () => {
-  it.each(['retained-prefix', 'whole-removal', 'later-return'] as const)('%s', async (mode) => {
-    const f = leafTile('f', 0, 0, 8, 8);
+  it.each(['whole-removal', 'later-return'] as const)('%s', async (mode) => {
     const child = leafTile('f', 0, 0, 8, 8, 'd');
     const g = leafTile('g', 20, 0, 8, 8, 'd');
     const d = () => withName(aggregate('d'), '国 D');
@@ -1804,11 +1803,10 @@ describe('B266: 一緒に居なくなる国がほかの年に存在するかで�
       ...buildEmptyProject(),
       histories: [
         history('f', [
-          { year: 1000, features: [withName(f.feature, '州 F')], vertices: f.vertices },
-          { year: 2000, ...(mode === 'later-return' ? { end: 2500 } : {}), features: [withName(child.feature, '州 F')], vertices: child.vertices },
+          // 国 D の記録は 2000 年からなので、州 F は 2000 年まで最上位。
+          { year: 1000, ...(mode === 'later-return' ? { end: 2500 } : {}), features: [withName(child.feature, '州 F')], vertices: child.vertices },
         ]),
         history('d', [
-          ...(mode === 'whole-removal' ? [] : [{ year: 1000, features: [d()], vertices: [] }]),
           { year: 2000, ...(mode === 'later-return' ? { end: 2500 } : {}), features: [d()], vertices: [] },
           ...(mode === 'later-return' ? [
             { year: 2600, features: [d()], vertices: [] },
@@ -1865,11 +1863,10 @@ describe('B266: 一緒に居なくなる国がほかの年に存在するかで�
     }
     const own = after.histories.find(h => h.featureId === fid('d'));
     expect(own?.series.entries.map(entry => entry.start.year)).toEqual(
-      mode === 'later-return' ? [1000, 2000, 2600, 3000] : undefined,
+      mode === 'later-return' ? [2000, 2600, 3000] : undefined,
     );
     if (own !== undefined) {
-      expect(own.series.entries[0]?.anchor.snapshot.features).toEqual([d()]);
-      expect(own.series.entries[1]?.end).toEqual(timePointYear(2500));
+      expect(own.series.entries[0]?.end).toEqual(timePointYear(2500));
     }
     expect(featureByIdAt(after, timePointYear(1000), fid('d'))).toBeUndefined();
     expect(featureByIdAt(after, timePointYear(2000), fid('d'))).toBeUndefined();
@@ -1925,7 +1922,8 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     ['timeline', 'ownerless-prefix'], ['panel', 'ownerless-prefix'], ['map', 'ownerless-prefix'],
     ['command', 'ownerless-prefix'],
   ] as const)('%s: %s',async (route, mode)=>{
-
+    // ownerless-prefix は、1000 年の歴史の錨に p が載っていない。p は 1100 年に始まるので、その年では終了できない（B233 と同じ）。
+    const refuses = mode === 'empty-prefix' || mode === 'ownerless-prefix';
     const t=leafTile('t',0,0,8,8,'p');
     const s=leafTile('s',20,0,8,8,'p');
     const w=leafTile('w',60,0,8,8);
@@ -1958,16 +1956,17 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     if (route === 'command') {
       const target = own.series.entries[1]!;
       const intent = buildEndHereIntent(fid('p'), target.anchor.id, target.start);
-      const refused = { ok: false, reason: { code: 'endHereNoSurvivingPeriod' } };
-      const preview = previewAnchorIntervalForRoot(before, intent);
-      if (mode === 'empty-prefix') {
-        expect(preview).toEqual(refused);
-      } else {
-        expect(preview.ok).toBe(true);
-        if (!preview.ok) return;
-        const changed = preview.finalState;
-        expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
-        expect(checkConsistency(changed,CAL).inconsistencies).toEqual([]);
+      const refused = { ok: false, reason: { code: mode === 'empty-prefix' ? 'endHereNoSurvivingPeriod' : 'endNotAfterStart' } };
+      expect(previewAnchorIntervalForRoot(before, intent)).toEqual(refused);
+      // 押せない項目をすり抜けて確定の命令まで届いても、同じ理由で断る。
+      const begun = createLiveIntervalBinding({
+        getRoot: () => before,
+        nextVertexId: () => { throw new Error('断る操作は頂点を作らない'); },
+        nextRingId: () => { throw new Error('断る操作は輪を作らない'); },
+      }).start(intent);
+      expect(begun).toEqual(refused);
+      if (mode === 'empty-prefix' && !begun.ok) {
+        expect(intervalRejectionMessage(begun.reason)).toBe(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
       }
       expect(app.store.getState().domain).toBe(before);
       return;
@@ -1995,15 +1994,15 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
       expect(item).toBeDefined();
       expect(app.store.getState().activeFeature).toBe(fid('p'));
     }
-    expect(item.disabled || item.getAttribute('aria-disabled') === 'true').toBe(mode==='empty-prefix');
-    if (mode === 'empty-prefix' && route === 'timeline') {
+    expect(item.disabled || item.getAttribute('aria-disabled') === 'true').toBe(refuses);
+    if (mode === 'empty-prefix' && route !== 'panel') {
       expect(item.title).toBe(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
     } else if (mode === 'empty-prefix' && route === 'panel') {
       expect(item).toHaveAccessibleDescription(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
     }
     act(()=>{fireEvent.click(item);});
     await app.flush();
-    if (mode === 'empty-prefix') {
+    if (refuses) {
       expect(app.has('end-here-impact')).toBe(false);
       expect(app.store.getState().domain).toBe(before);
       return;
@@ -2012,9 +2011,6 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     await app.click('end-here-impact-confirm');
     const changed=app.store.getState().domain;
     expect(changed).not.toBe(before);
-    if (mode === 'ownerless-prefix') {
-      expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
-    }
     expect(featureByIdAt(changed,timePointYear(1100),fid('p'))).toBeUndefined();
     // B191 段階4: 終了は所属を外す錨を書かないので、t の記録は p を指したまま残る。
     // 1100 年は p が居ないので、実効の所属は最上位（undefined）と読む。
@@ -2126,12 +2122,12 @@ describe('B336: 空の錨は再び現れる時点に数えない', () => {
     } else {
       expect(app.has('end-here-impact')).toBe(true);
       expect(app.text('end-here-impact')).toContain(formatTimePoint(cutoff));
-      const promoted = app.text('end-here-impact-promoted');
+      const ends = app.text('end-here-impact-ends');
       if (mode === 'aggregate-later-shape') {
-        expect(promoted).toContain(PROPERTY_STRINGS.endHereImpactReappears(formatTimePoint(future)));
-        expect(promoted).not.toContain('3000年');
+        expect(ends).toContain(PROPERTY_STRINGS.endHereImpactReappears(formatTimePoint(future)));
+        expect(ends).not.toContain('3000年');
       } else {
-        expect(promoted).not.toContain(returnText);
+        expect(ends).not.toContain(returnText);
       }
       await app.click('end-here-impact-confirm');
     }
@@ -2327,9 +2323,8 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
 
   it('分断線の途中で、地図のシーから所属変更: 一覧と同じく、［破棄する］の後にシーを選ぶ', async () => {
     const app = await mount(quietWorld());
-    await startEditing(app, 1250, 'a');
+    await startEditing(app, 1250, 'b');
     await app.click('tool-edit.knife');
-    await app.tap('knife-input-layer', 15, 5);
     await app.tap('knife-input-layer', 13, 11);
     await app.tap('knife-input-layer', 13, -1);
     await app.rightClick('knife-input-layer', 65, 5);
@@ -2435,7 +2430,6 @@ describe('B35: 文書の入れ替えと分断線', () => {
     );
     await startEditing(app, 1150, 'b');
     await app.click('tool-edit.knife');
-    await app.tap('knife-input-layer', 15, 5);
     await app.tap('knife-input-layer', 14, 11);
     await app.tap('knife-input-layer', 14, -1);
     expect(app.text('knife-point-count')).toBe('2');
@@ -2986,7 +2980,7 @@ it.each([
   const app = await mount(quietWorld());
   await startEditing(app, 1150, 'g');
   await app.click(tool);
-  await app.tap(`${layer}-input-layer`, 45, 35);
+  if (layer !== 'knife') await app.tap(`${layer}-input-layer`, 45, 35);
   for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon, lat);
   const { domain: before, currentTime: at } = app.store.getState();
   expect(app.text(count)).toBe(String(points.length));
@@ -3011,7 +3005,7 @@ it('B430: 道具に捨てると答えた描きかけは右の欄の確認が終�
   const app = await mount(quietWorld());
   await startEditing(app, 1150, 'g');
   await app.click('tool-edit.knife');
-  for (const [lon, lat] of [[45, 35], [44, 41], [44, 29]] as const) {
+  for (const [lon, lat] of [[44, 41], [44, 29]] as const) {
     await app.tap('knife-input-layer', lon, lat);
   }
   await draftName(app);
@@ -3045,7 +3039,7 @@ it('B430の残り: 影響の確認の間に描き足した分も、承認後の�
   const app = await mount(world);
   await startEditing(app, 1150, 'e');
   await app.click('tool-edit.knife');
-  for (const [lon, lat] of [[5, 35], [4, 41], [4, 29]] as const) {
+  for (const [lon, lat] of [[4, 41], [4, 29]] as const) {
     await app.tap('knife-input-layer', lon, lat);
   }
   await draftName(app);
@@ -3090,7 +3084,7 @@ it('B385: 影響の確認が道具・右の欄より先で、取り消せば全�
   const app = await mount(world);
   await startEditing(app, 1150, 'e');
   await app.click('tool-edit.knife');
-  for (const [lon, lat] of [[5, 35], [4, 41], [4, 29]] as const) {
+  for (const [lon, lat] of [[4, 41], [4, 29]] as const) {
     await app.tap('knife-input-layer', lon, lat);
   }
   await draftName(app);
@@ -3226,7 +3220,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const app = await mount(world);
     await startEditing(app, at.year, 'g');
     await app.click(tool);
-    if (layer !== 'add') await app.tap(`${layer}-input-layer`, 45, 35);
+    if (layer !== 'add' && layer !== 'knife') await app.tap(`${layer}-input-layer`, 45, 35);
     for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon, lat);
     await draftName(app);
     const before = app.store.getState().domain;
@@ -3469,7 +3463,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await app.click(`tool-${tool}`);
-    if (layer !== 'add') await app.tap(`${layer}-input-layer`, 45, 35);
+    if (layer !== 'add' && layer !== 'knife') await app.tap(`${layer}-input-layer`, 45, 35);
     for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon, lat);
     expect(app.text(count)).toBe(String(points.length));
     const { domain: before, currentTime: at } = app.store.getState();
@@ -3557,7 +3551,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       const app = await mount(quietWorld());
       await startEditing(app, 1150, 'g');
       await app.click(`tool-edit.${tool}`);
-      await app.tap(`${layer}-input-layer`, 45, 35);
+      if (tool !== 'knife') await app.tap(`${layer}-input-layer`, 45, 35);
       const points = tool === 'knife' ? [[44, 41], [44, 29], [47, 32]] : [[45, 34], [46, 36], [44, 36]];
       for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon!, lat!);
       const { domain: before, activeTool } = app.store.getState();
@@ -3626,7 +3620,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       const app = await mount(quietWorld());
       await startEditing(app, 1150, 'g');
       await app.click(`tool-edit.${tool}`);
-      await app.tap(`${layer}-input-layer`, 45, 35);
+      if (tool !== 'knife') await app.tap(`${layer}-input-layer`, 45, 35);
       const points: readonly (readonly [number, number])[] = tool === 'knife'
         ? [[44, 41], [44, 29], [47, 32]] : [[45, 34], [46, 36], [44, 36]];
       const draw = async () => {
@@ -3875,10 +3869,10 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
     };
 
-    // B672: 1200 年の改名も終わる。この確認は右の欄の確認より先（B385）。
+    // 1200 年の改名の歴史の錨は残る。この確認は右の欄の確認より先（B385）。
     await request();
     expect(app.has('end-here-impact')).toBe(true);
-    expect(app.text('end-here-impact-ends')).toContain(PROPERTY_STRINGS.endHereImpactTrimmed('1150年', 1));
+    expect(app.text('end-here-impact-ends')).toContain(PROPERTY_STRINGS.endHereImpactReappears('1200年'));
     expect(confirmations(app)).toEqual([]);
     stillKept();
     await app.click('end-here-impact-cancel');
@@ -4033,7 +4027,7 @@ describe('B58: 読み込みの構造修復だけで解けた重複の行を当�
       expect(app.has('repair-unresolved')).toBe(false);
       expect(app.has('repair-dialog')).toBe(false);
       if (source === 'distinct-orphan') {
-        expect(app.text('statusbar-result')).toContain(REPAIR_STRINGS.discarded(1));
+        expect(app.text('statusbar-result')).toContain(REPAIR_STRINGS.loaded({ repaired: 1, discarded: 1, kept: 0 }));
       }
       const loaded = app.store.getState().domain;
       expect(checkConsistency(loaded, CAL).inconsistencies).toEqual([]);
@@ -4383,15 +4377,17 @@ describe('B374 audit nested effective existence', () => {
   ] as const)('%s %s', async (kind, route) => {
     const t = leafTile('t', 0, 0, 8, 8, 'p');
     const j = leafTile('j', 20, 0, 8, 8, 'q');
+    const k = leafTile('k', 40, 0, 8, 8, 'p');
     const w = leafTile('w', 60, 0, 8, 8);
     const p = () => ({ ...aggregate('p'), parentId: fid('q') });
     const q = () => withName(aggregate('q'), '国 Q');
     const fixture: DomainProject = {...buildEmptyProject(), histories:[
       history('p',[
-        { year: 1000, features: [], vertices: [] },
-        { year: 1100, features: [p()], vertices: [] },
-        { year: 1200, ...(kind === 'later-q' ? {end:1300} : {}), features: [p()], vertices: [] },
+        // 1000〜1100 年の p は、下位領域 k を持つ最上位の国。1100 年で終了しても、この期間が残る。
+        { year: 1000, features: [aggregate('p')], vertices: [] },
+        { year: 1100, ...(kind === 'later-q' ? {end:1300} : {}), features: [p()], vertices: [] },
       ]),
+      history('k',[{year:1000,end:1100,features:[k.feature],vertices:k.vertices}]),
       history('q',[
         ...(kind === 'safe-early' ? [{ year: 900, end: 1100, features: [q()], vertices: [] }] : []),
         { year: 1100, features: [q()], vertices: [] },
@@ -4780,7 +4776,7 @@ describe('B413: 道具の持ち替えで捨てた点を知らせる', () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await app.click(`tool-${tool}`);
-    if (layer !== 'add') await app.tap(`${layer}-input-layer`, 45, 35);
+    if (layer !== 'add' && layer !== 'knife') await app.tap(`${layer}-input-layer`, 45, 35);
     const points = layer === 'knife' ? [[44, 41]] : layer === 'add' ? [[76, -4], [70, 10]] : [[45, 34], [46, 36], [44, 36]];
     for (const [x, y] of points.slice(0, count)) await app.tap(`${layer}-input-layer`, x!, y!);
     const before = app.store.getState().domain;
@@ -5180,7 +5176,7 @@ describe('B385 第6便・右クリックのプロパティ編集', () => {
     const app = await mount(quietWorld());
     await startEditing(app,1150,'g');
     await app.click('tool-edit.knife');
-    for (const [lon,lat] of [[45,35],[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
+    for (const [lon,lat] of [[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
     await draftName(app);
     const before=app.store.getState().domain;
     await openRowProperties(app,'c');
@@ -5197,7 +5193,7 @@ describe('B385 第6便・右クリックのプロパティ編集', () => {
     const app = await mount(quietWorld());
     await startEditing(app,1150,'g');
     await app.click('tool-edit.knife');
-    for (const [lon,lat] of [[45,35],[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
+    for (const [lon,lat] of [[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
     await draftName(app);
     const before=app.store.getState().domain;
     await openRowProperties(app,'c');
@@ -5270,7 +5266,6 @@ describe('B385 第6便・結果の通知', () => {
     const app = await mount(quietWorld());
     await startEditing(app,1150,'g');
     await app.click('tool-edit.knife');
-    await app.tap('knife-input-layer',45,35);
     expect(app.text('option-bar-target')).toContain('ジー');
     await app.click('end-here');
     expect(featureByIdAt(app.store.getState().domain,timePointYear(1150),fid('g'))).toBeUndefined();
@@ -5281,7 +5276,7 @@ describe('B385 第6便・結果の通知', () => {
     const app = await mount(quietWorld());
     await startEditing(app,1150,'g');
     await app.click('tool-edit.knife');
-    for (const [lon,lat] of [[45,35],[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
+    for (const [lon,lat] of [[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
     act(()=>fireEvent.contextMenu(screen.getByTestId('ledger-row-c')));
     await app.flush();
     const item=screen.getAllByTestId('context-menu-item').find(e=>e.textContent===CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere)!;

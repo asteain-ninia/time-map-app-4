@@ -13,7 +13,7 @@
 // 測ると 0 になり、「1 行も出ない」状態が永久に緑になる。行の高さも窓の高さも定数で
 // 決め、CSS 側に同じ数を書く。
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type RefObject } from 'react';
 
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import { buildForest } from '../../domain/hierarchy/forest';
@@ -57,6 +57,8 @@ export interface ParentTreePickerProps {
   readonly testIdPrefix: string;
   /** 読み上げ名。 */
   readonly label: string;
+  /** 絞り込みの欄（出す側がフォーカスを移すとき）。 */
+  readonly filterRef?: RefObject<HTMLInputElement>;
 }
 
 /** 空の集合（同一性を保つ）。 */
@@ -129,6 +131,7 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
     <div className="parent-tree" data-testid={`${testIdPrefix}-tree`}>
       <input
         type="search"
+        ref={props.filterRef}
         className="parent-tree__filter"
         data-testid={`${testIdPrefix}-filter`}
         aria-label={REPARENT_STRINGS.parentExistingFilterLabel}

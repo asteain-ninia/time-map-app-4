@@ -11,10 +11,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, type AnchorEntry } from '../domain/anchor-series';
+import { lostDirectDomainInputs } from '../domain/affiliation/direct-domain-inputs';
 import { splitSeriesAt } from '../domain/affiliation/series-intervals';
-import { parentExisting } from '../domain/affiliation/decision';
+import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, withName } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
@@ -44,7 +45,7 @@ import {
 import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { featuresAt, leafAtPoint, verticesAt } from './live-lookup';
-import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
+import { buildChangeStartIntent, buildDeleteAnchorIntent, buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from './property/index';
 import { ANCHOR_INTERVAL_OP } from './property/contracts';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
@@ -96,9 +97,10 @@ function access(root: DomainRoot) {
   };
 }
 
-function reparent(root: DomainRoot, target: string, to: string, year: number): DomainRoot {
+function reparent(root: DomainRoot, target: string, to: string | ParentDecision, year: number): DomainRoot {
   const t = Y(year);
-  const built = buildAffiliationProposalForTargets(featuresAt(root, t), [fid(target)], parentExisting(fid(to)), {
+  const decision = typeof to === 'string' ? parentExisting(fid(to)) : to;
+  const built = buildAffiliationProposalForTargets(featuresAt(root, t), [fid(target)], decision, {
     idState: createIdGeneratorState(0, 0),
     now: () => 1,
     vertexStore: verticesAt(root, t),
@@ -842,7 +844,14 @@ describe('すぐ前と中身が同じになった歴史の錨を消す（所有�
 
   it('次の錨の始まりと同じ年の明示の終わりは存続期間の端でないので、中身が同じになった錨と一緒に消える', () => {
     const made = createAnchorHere(addPoly(country(), 'C', square(10, 10, 10), 1200, 'P'), 'P', 1250);
-    const root = commitInterval(made, { featureId: fid('P'), anchorId: anchorIdOf(made, 'P', 1200), op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: Y(1250) });
+    // 画面からは書けない（期間が変わらないので断る。B571）が、ほかの操作とファイルの記録には残りうる。
+    const root: DomainRoot = {
+      ...made,
+      histories: made.histories.map((h) => h.featureId !== fid('P') ? h : {
+        ...h,
+        series: { entries: h.series.entries.map((e) => e.anchor.id === anchorIdOf(made, 'P', 1200) ? { ...e, end: Y(1250) } : e) },
+      }),
+    };
     expect(anchorsOf(root, 'P')).toContainEqual([String(anchorIdOf(root, 'P', 1200)), 1200, 1250]);
     const after = startAt(root, 'C', 1200, 1300);
     expect(anchorYears(after, 'P')).toEqual([1000, 1300]);
@@ -1035,6 +1044,73 @@ describe('州で全域が埋まり直轄領が無い国で、ほかの州が残�
   });
 });
 
+describe('州で全域が埋まり直轄領が無い国で、ほかの州が残らない年へ土地を返す（B380）', () => {
+  const WEST: [number, number][] = [[0, 0], [20, 0], [20, 40], [0, 40]];
+  const EAST: [number, number][] = [[20, 0], [40, 0], [40, 40], [20, 40]];
+  /** 1100 年に、国の西半分に州 C、東半分に州 D を描いた国。西の隣に国 Q が居る。 */
+  const halves = (): DomainRoot => addSnapped(addSnapped(country(true), 'C', WEST, 1100, 'P'), 'D', EAST, 1100, 'P');
+  const endAt = (root: DomainRoot, id: string, from: number, at: number): DomainRoot =>
+    commitInterval(root, { op: ANCHOR_INTERVAL_OP.EndHere, featureId: fid(id), anchorId: anchorIdOf(root, id, from), at: Y(at) });
+
+  /** C の開始年を 1300 年へ動かす。1200〜1300 年の国は西半分だけの 1 枚の面になり、取り消し・元の年へ戻す編集で戻る。 */
+  function expectOnlyWestReturned(root: DomainRoot): DomainRoot {
+    const intent = buildChangeStartIntent(fid('C'), anchorIdOf(root, 'C', 1100), Y(1300));
+    const started = createLiveIntervalBinding(access(root)).start(intent);
+    if (!started.ok || started.result.status !== PROCESS_STATUS.Committed) throw new Error('確認なしで確定しなかった');
+    const { command, state } = started.result;
+    expect(command.undo(state).state).toBe(root);
+    const after = startAt(root, 'C', 1100, 1300);
+    expect(lookAt(after, 'P', 1250)).toEqual({ kind: FEATURE_KIND.Leaf, directDomains: [], children: [] });
+    expect(areaAt(after, 'P', 1250)).toBe(800);
+    expect(String(leafAtPoint(after, Y(1250), { lon: 10, lat: 20 }))).toBe('P');
+    // D が残る年は、国は集約地物のまま、西半分が直轄領になる。
+    expect(areaAt(after, directDomainOf(after, 'P', 1150), 1150)).toBe(800);
+    // 西の隣 Q と境の頂点を共有する。
+    const p = featuresAt(after, Y(1250)).find((f) => f.id === fid('P'));
+    const ids = p?.kind === FEATURE_KIND.Leaf ? p.shape.rings.flatMap((r) => r.vertexIds.map(String)) : [];
+    expect(ids).toEqual(expect.arrayContaining(['v-Q-1', 'v-Q-2']));
+    expect(complaints(after)).toEqual([]);
+    const back = startAt(after, 'C', 1300, 1100);
+    expect(contentOf(withoutRepeats(back))).toEqual(contentOf(withoutRepeats(root)));
+    expect(complaints(back)).toEqual([]);
+    return after;
+  }
+
+  it('先に終わったほかの州の土地は国へ返さず、空いたまま残す', () => {
+    const after = expectOnlyWestReturned(endAt(halves(), 'D', 1100, 1200));
+    expect(leafAtPoint(after, Y(1250), { lon: 30, lat: 20 })).toBeNull();
+  });
+
+  it('ほかの国へ移った州の土地は取らず、重なりの解決を出さない', () => {
+    // Q は 1 枚の面なので、1200 年に D を移すと D のほかに Q の直轄領ができる。
+    const after = expectOnlyWestReturned(reparent(halves(), 'D', 'Q', 1200));
+    expect(String(leafAtPoint(after, Y(1250), { lon: 30, lat: 20 }))).toBe('D');
+    expect(lookAt(after, 'Q', 1250).children).toEqual(['D']);
+  });
+
+  it('州が終わった後の土地に描いた別の国の土地は取らず、重なりの解決を出さない', () => {
+    const ended = endAt(halves(), 'D', 1100, 1200);
+    const n = leafTile('N', 20, 0, 20, 40);
+    const result = createLiveAddBinding(access(ended)).startProcess(
+      createEditProposal(fid('N'), Y(1200), { feature: n.feature, vertices: n.vertices, sharedCandidateIds: new Map<never, never>() }),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(`追加が確定しなかった: ${result.status}`);
+    const after = expectOnlyWestReturned(result.state);
+    expect(String(leafAtPoint(after, Y(1250), { lon: 30, lat: 20 }))).toBe('N');
+  });
+
+  it('居なくなった州の土地が国の元の土地に無ければ、国へは何も返さない', () => {
+    // 国の全域を D が占め、国の外の C も国に属する。D は 1200 年に終わる。
+    let root = addSnapped(country(), 'D', square(0, 0, 40), 1100, 'P');
+    root = addSnapped(root, 'C', [[40, 0], [60, 0], [60, 40], [40, 40]], 1100, 'P');
+    root = endAt(root, 'D', 1100, 1200);
+    const after = startAt(root, 'C', 1100, 1300);
+    expect(featuresAt(after, Y(1250)).map((f) => String(f.id))).toEqual([]);
+    expect(lookAt(after, 'P', 1350).children).toEqual(['C']);
+    expect(complaints(after)).toEqual([]);
+    expect(contentOf(withoutRepeats(startAt(after, 'C', 1300, 1100)))).toEqual(contentOf(withoutRepeats(root)));
+  });
+});
 describe('書き換えた地物の一覧', () => {
   /** 存続期間の編集のコマンドを、確定・取り消し・やり直しの順に当て、それぞれの結果が言う一覧を返す。 */
   function reportedBy(root: DomainRoot, intent: AnchorIntervalEditIntent) {
@@ -1217,4 +1293,124 @@ describe('B380 返った土地の新しい角の共有', () => {
     expect(complaints(earlier)).toEqual([]);
   });
 
+});
+
+// 所属を移した歴史の錨を削除すると、移した地物は一度も行き先の下に居なかったことになる。行き先は、移す前の 1 枚の面に戻る
+// （原則 3「途中の操作の痕跡を地図に残さない」。B259）。
+describe('B259: 所属を移した歴史の錨を削除すると、行き先は 1 枚の面に戻る', () => {
+  const removed = (root: DomainRoot, id: string, year: number): DomainRoot =>
+    commitInterval(root, buildDeleteAnchorIntent(fid(id), anchorIdOf(root, id, year)));
+
+  it('面を移した年の歴史の錨を削除すると、移す前と同じ記録に戻る', () => {
+    const start = tiles(['C', 'P', 'Q']);
+    const moved = reparent(start, 'C', 'P', 40);
+    expect(lookAt(moved, 'P', 40)).toMatchObject({ kind: 'aggregate', children: ['C'] });
+    const back = removed(moved, 'C', 40);
+    expect(contentOf(back)).toEqual(contentOf(start));
+    expect(complaints(back)).toEqual([]);
+  });
+
+  it('州を持つ国を移しても同じ', () => {
+    const start = reparent(tiles(['C', 'N', 'P', 'Q']), 'C', 'N', 10);
+    const back = removed(reparent(start, 'N', 'P', 40), 'N', 40);
+    expect(contentOf(back)).toEqual(contentOf(start));
+    expect(complaints(back)).toEqual([]);
+  });
+
+  it('行き先の下に新しい上位領域を作成して移しても同じ', () => {
+    const start = tiles(['C', 'P', 'Q']);
+    const moved = reparent(start, 'C', parentCreate({ name: '新しい国' }, parentExisting(fid('P'))), 40);
+    expect(lookAt(moved, 'P', 40).kind).toBe('aggregate');
+    const back = removed(moved, 'C', 40);
+    expect(contentOf(back)).toEqual(contentOf(start));
+    expect(complaints(back)).toEqual([]);
+  });
+
+  it('前に別の国の下に居た州でも同じ。元の国の記録は変わらない', () => {
+    const start = reparent(tiles(['C', 'N', 'P', 'Q']), 'C', 'N', 10);
+    const back = removed(reparent(start, 'C', 'P', 40), 'C', 40);
+    expect(contentOf(back)).toEqual(contentOf(start));
+  });
+
+  it('行き先にほかの州が残る年は、国のまま残る', () => {
+    const start = reparent(tiles(['C', 'P', 'Q']), 'Q', 'P', 60);
+    const back = removed(reparent(start, 'C', 'P', 40), 'C', 40);
+    expect(contentOf(back)).toEqual(contentOf(start));
+    expect([40, 60].map((year) => lookAt(back, 'P', year).kind)).toEqual(['leaf', 'aggregate']);
+  });
+
+  it('その間に直轄領の形を直していたら、直した年からの形を行き先の歴史の錨として残す', () => {
+    const moved = reparent(tiles(['C', 'P']), 'C', 'P', 40);
+    const dd = directDomainOf(moved, 'P', 60);
+    const corner = [...verticesAt(moved, Y(60)).byId.values()].find((v) => v.coordinate.lon === 20 && v.coordinate.lat === 10)!;
+    const reshaped = moveVertex(moved, dd, String(corner.id), { lon: 25, lat: 10 }, 60);
+    const back = removed(reshaped, 'C', 40);
+    expect(anchorYears(back, 'P')).toEqual([0, 60]);
+    expect([50, 60].map((year) => areaAt(back, 'P', year))).toEqual([100, 125]);
+    expect(lookAt(back, 'P', 60)).toEqual({ kind: 'leaf', directDomains: [], children: [] });
+    expect(complaints(back)).toEqual([]);
+  });
+
+  it('州を束ねるために作成した国を移した後、州をその国に入れた歴史の錨を削除すると、国は無くなり、行き先も 1 枚の面に戻る', () => {
+    const start = tiles(['C', 'P', 'Q']);
+    const grouped = reparent(start, 'C', parentCreate({ name: '新しい国' }, parentNone), 10);
+    const n = featuresAt(grouped, Y(10)).find((f) => f.attributes.name === '新しい国')!.id;
+    const back = removed(reparent(grouped, String(n), 'P', 40), 'C', 10);
+    expect(contentOf(back)).toEqual(contentOf(start));
+    expect(complaints(back)).toEqual([]);
+  });
+
+  // 元の国の土地が外へ移った年に国を 1 枚の面へ戻すと、その土地と重なる。
+  it.each([['最上位', parentNone], ['別の国の下', 'Q']] as const)('直轄領がより新しい年に%sへ移っているなら、その年からの行き先は存在しないまま', (_, to) => {
+    const start = tiles(['C', 'N', 'Q']);
+    const joined = reparent(start, 'N', 'C', 40);
+    const moved = reparent(joined, String(directDomainOf(joined, 'C', 60)), to, 60);
+    const back = removed(moved, 'N', 40);
+    expect([50, 60].map((year) => lookAt(back, 'C', year).kind)).toEqual(['leaf', undefined]);
+    expect(complaints(back)).toEqual([]);
+  });
+
+  it.each([40, 60])('国の中の国を移した年ちょうどで終了しても、直轄領が %i 年に移っていれば、行き先を 1 枚の面にしない', (year) => {
+    const nested = reparent(reparent(tiles(['P', 'N', 'C']), 'P', 'N', 30), 'N', 'C', 40);
+    const moved = reparent(nested, String(directDomainOf(nested, 'C', year)), 'N', year);
+    const ended = commitInterval(moved, buildEndHereIntent(fid('N'), anchorIdOf(moved, 'N', 40), Y(40)));
+    expect(lookAt(ended, 'C', 60).kind).toBeUndefined();
+    expect(complaints(ended)).toEqual([]);
+  });
+
+  it('その間の直轄領に付けた名前が無くなることは、確認の材料に入る', () => {
+    const moved = reparent(tiles(['C', 'P']), 'C', 'P', 40);
+    const dd = directDomainOf(moved, 'P', 40);
+    const named = {
+      ...moved,
+      histories: moved.histories.map((h) => (h.featureId !== dd ? h : {
+        featureId: dd,
+        series: { entries: h.series.entries.map((e) => createAnchorEntry(
+          createAnchor(e.anchor.id, createAnchorSnapshot(
+            e.anchor.snapshot.features.map((f) => (f.kind === FEATURE_KIND.Leaf
+              ? { ...f, directDomainNamedByUser: true as const, attributes: withName(f.attributes, '旧領') }
+              : f)),
+            e.anchor.snapshot.vertices,
+          )), e.start, e.end)) },
+      })),
+    };
+    const back = removed(named, 'C', 40);
+    expect(lostDirectDomainInputs(named.histories, back.histories, calendar).map((l) => [l.directDomain.attributes.name, l.inputs])).toEqual([['旧領', ['name']]]);
+  });
+
+  it('移した州がより新しい年に終了しているなら、行き先は直轄領だけを持つ国のまま', () => {
+    const joined = reparent(tiles(['C', 'P']), 'C', 'P', 40);
+    const moved = commitInterval(joined, buildSetEndIntent(fid('C'), anchorIdOf(joined, 'C', 40), Y(90)));
+    expect(lookAt(moved, 'P', 90)).toMatchObject({ kind: 'aggregate', children: [] });
+    const back = removed(moved, 'C', 40);
+    expect(anchorYears(back, 'P')).toEqual(anchorYears(moved, 'P'));
+  });
+
+  // 州がさらに別の国へ移った後の国をどう残すかは決まっていない（`docs/現状.md` の B259）。
+  it('移した州がより新しい年に別の国へ移っているなら、行き先は直轄領だけを持つ国のまま', () => {
+    const moved = reparent(reparent(tiles(['C', 'P', 'Q']), 'C', 'P', 40), 'C', 'Q', 90);
+    const back = removed(moved, 'C', 40);
+    expect([40, 90].map((year) => lookAt(back, 'P', year))).toEqual([40, 90].map((year) => ({ ...lookAt(moved, 'P', year), children: [] })));
+    expect(complaints(back)).toEqual([]);
+  });
 });

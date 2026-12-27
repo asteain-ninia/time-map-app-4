@@ -31,8 +31,6 @@ export interface PreSaveConfirmDialogProps {
 /** 板に並べる行の上限（それより多ければ「ほか n 件」で畳む）。 */
 const MAX_LINES = 6;
 
-const INITIAL_POSITION = { x: 420, y: 260 } as const;
-
 export function PreSaveConfirmDialog(props: PreSaveConfirmDialogProps): JSX.Element {
   const { lines, onDecide, zIndex, onModalChange } = props;
   useModalRegistration(onModalChange, true);
@@ -62,7 +60,7 @@ export function PreSaveConfirmDialog(props: PreSaveConfirmDialogProps): JSX.Elem
       <DraggablePanel
         id="pre-save-confirm"
         title={PRE_SAVE_STRINGS.title}
-        initialPosition={INITIAL_POSITION}
+        initialPosition="center"
         // 終了・入れ替えの確認に続いて出るので、同じ高さ（1200）で重なりの
         // 画面（1000）より上に出す。
         zIndex={zIndex ?? 1200}

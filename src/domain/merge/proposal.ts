@@ -34,6 +34,7 @@ import {
   newFeatureOptional,
   pruneVertexStore,
   withParentId,
+  isDirectDomainLeaf,
   type Feature,
   type LeafFeature,
   type NewFeatureProperties,
@@ -47,10 +48,11 @@ import { createEditProposal, type EditProposal } from '../consistency/index';
 import type { TimePoint } from '../time/time-point';
 import { PARENT_DECISION, type ParentDecision } from '../affiliation/decision';
 import { attemptDirectDomain, type DirectDomainRefusal } from '../affiliation/direct-domain-attempt';
+import type { CarryAcrossAbsence } from '../affiliation/parent-carry';
 import { affiliationRejectMessage } from '../affiliation/messages';
 import { mergeParentVerdict } from './candidates';
 import { PROPERTY_DECISION, type PropertyDecision } from './decision';
-import { uniteLeafShapes } from './leaf-union';
+import { uniteLeafShapes, type LeafUnion } from './leaf-union';
 import type { NeighbourBorders } from './neighbour-borders';
 import {
   MERGE_REJECT,
@@ -136,6 +138,11 @@ export interface MergeProposal {
   readonly directDomainNameOverride?: string;
   /** プロパティの引き継ぎ元に選んだ結合対象（新しく入力したなら無い）。結果地物の直轄領の手本を選ぶのに使う（`result-direct-domain.ts`）。 */
   readonly propertySourceId?: FeatureId;
+  /**
+   * 形だけ無い期間を挟んで再び存在する主体を、その年からも結果地物に含めるか（B389・B558。結合のダイアログの選択。
+   * `AffiliationProposal.carryAcrossAbsence` と同じ値。無ければ含める）。
+   */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 
 export interface MergeRejected {
@@ -281,6 +288,8 @@ export interface BuildMergeProposalInput {
   readonly neighbours?: NeighbourBorders;
   /** 置き場の直轄領の名前（{@link MergeProposal.directDomainNameOverride}）。空文字は「指定なし」。 */
   readonly directDomainNameOverride?: string;
+  /** 再び存在する主体の扱い（{@link MergeProposal.carryAcrossAbsence}）。 */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 
 /**
@@ -371,6 +380,8 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
           resultFeatureId,
           props,
           realizedParent,
+          input.reusable ?? REUSE_ALWAYS,
+          input.neighbours,
         );
   if (assembled.status !== MERGE_STATUS.Proposal) return assembled;
   const refusal = gainingParentId === undefined ? undefined : directDomainRefusalOf(assembled.proposal, gainingParentId);
@@ -384,6 +395,7 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
       ...assembled.proposal,
       ...(nameOverride === '' ? {} : { directDomainNameOverride: nameOverride }),
       ...(propertyDecision.kind === PROPERTY_DECISION.Inherit ? { propertySourceId: propertyDecision.sourceId } : {}),
+      ...(input.carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence: input.carryAcrossAbsence }),
     },
   };
 }
@@ -397,20 +409,55 @@ function directDomainRefusalOf(proposal: MergeProposal, parentId: FeatureId): Di
   const forest = buildForest(proposal.nextFeatures);
   const parent = forest.byId.get(parentId);
   if (parent?.kind !== 'leaf') return undefined;
-  let n = 0;
-  const trialId = (): string => `direct-domain-trial-${String((n += 1))}`;
-  const attempt = attemptDirectDomain(
-    parent,
-    forest,
-    proposal.nextVertices,
-    {
-      nextVertexId: () => asVertexId(trialId()),
-      nextRingId: () => asRingId(trialId()),
-      nextFeatureId: () => asFeatureId(trialId()),
-    },
-    MSG_MERGE_OPERATION_NAME,
-  );
+  const attempt = attemptDirectDomain(parent, forest, proposal.nextVertices, trialIds(), MSG_MERGE_OPERATION_NAME);
   return attempt.kind === 'refused' ? attempt : undefined;
+}
+
+/** 試しに作って捨てる形の番号。 */
+function trialIds(): ShapeToolIdPorts {
+  let n = 0;
+  const next = (): string => `direct-domain-trial-${String((n += 1))}`;
+  return {
+    nextVertexId: () => asVertexId(next()),
+    nextRingId: () => asRingId(next()),
+    nextFeatureId: () => asFeatureId(next()),
+  };
+}
+
+/**
+ * 結果地物（集約地物）の直轄領 1 つにまとめる、合体した年の直轄領（消える主体の直轄領と、主体に選んだ別の国の直轄領）を
+ * 試しに合わせ、作れなければ断りを返す。合わせた形は使わない: 後の年の記録も要るので、直轄領は確定が作る
+ * （`result-direct-domain.ts`）。より新しい年の断りも、提案は合体した年の地物しか持たないので、確定とダイアログの予告が出す。
+ */
+function ownLandRefusalOf(
+  forest: Forest,
+  continuing: ReadonlySet<FeatureId>,
+  vertices: VertexStore,
+  targetIds: readonly FeatureId[],
+  resultFeatureId: FeatureId,
+  reusable: VertexReuseCheck,
+  neighbours: NeighbourBorders | undefined,
+): MergeRejected | undefined {
+  const lands = [...continuing].map((id) => forest.byId.get(id)).filter((f): f is LeafFeature => f !== undefined && isDirectDomainLeaf(f));
+  if (lands.length < 2) return undefined;
+  const united = uniteLeafShapes(lands, vertices, trialIds(), reusable, neighbours);
+  return united.kind === 'ok' ? undefined : unionRejection(united.kind, targetIds, resultFeatureId);
+}
+
+/** 主体の形を合わせられない断り（末端地物どうしの合体と、結果地物の直轄領で同じ）。 */
+function unionRejection(
+  kind: Exclude<LeafUnion['kind'], 'ok'>,
+  targetIds: readonly FeatureId[],
+  resultFeatureId: FeatureId,
+): MergeRejected {
+  switch (kind) {
+    case 'long-edge':
+      return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
+    case 'hierarchy':
+      return reject('hierarchy', MSG_MERGE_INTERNAL, { resultFeatureId });
+    case 'union-rejected':
+      return reject('union-rejected', MSG_MERGE_UNION_REJECTED, { targetIds });
+  }
 }
 
 /** 結果地物 (および新規上位領域) の存在期間 = 対象群の包絡。 */
@@ -441,11 +488,7 @@ function assembleLeafOnly(
   const leaves = targetIds.map((id) => forest.byId.get(id)).filter((f): f is LeafFeature => f?.kind === 'leaf');
   if (leaves.length !== targetIds.length) return reject('union-rejected', MSG_MERGE_UNION_REJECTED, { targetIds });
   const united = uniteLeafShapes(leaves, vertices, ids, reusable, neighbours);
-  if (united.kind !== 'ok') {
-    if (united.kind === 'long-edge') return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
-    if (united.kind === 'hierarchy') return reject('hierarchy', MSG_MERGE_INTERNAL, { resultFeatureId });
-    return reject('union-rejected', MSG_MERGE_UNION_REJECTED, { targetIds });
-  }
+  if (united.kind !== 'ok') return unionRejection(united.kind, targetIds, resultFeatureId);
 
   // 結果末端地物の生成 (新規 ID; 形状=論理和; 飛び地は複数領土リングで表現)。
   const optional = newFeatureOptional(realizedParent.parentId, props.kindLabel);
@@ -497,6 +540,8 @@ function assembleAggregateResult(
   resultFeatureId: FeatureId,
   props: NewFeatureProperties,
   realizedParent: RealizedParent,
+  reusable: VertexReuseCheck,
+  neighbours: NeighbourBorders | undefined,
 ): MergeProposalResult {
   // 同一性を終了する側 = 対象のうち集約 (下位を結果集約へ移して消える)。
   // 同一性を継続する側 = (a) 各集約の直接下位領域、(b) 混在の末端対象。
@@ -514,6 +559,10 @@ function assembleAggregateResult(
     }
   }
 
+  const continuingSet = new Set<FeatureId>(continuingChildren);
+  const refusal = ownLandRefusalOf(forest, continuingSet, vertices, targetIds, resultFeatureId, reusable, neighbours);
+  if (refusal !== undefined) return refusal;
+
   // 結果集約地物の生成 (形状属性なし, FR-35)。
   const optional = newFeatureOptional(realizedParent.parentId, props.kindLabel);
   const resultAggregate = createAggregateFeature(
@@ -524,7 +573,6 @@ function assembleAggregateResult(
   );
 
   // 親子張り替え (教訓 5.21 参照掃除): 継続子の parentId を結果集約へ。元集約は除去。
-  const continuingSet = new Set<FeatureId>(continuingChildren);
   const reparented = features.map((f) =>
     continuingSet.has(f.id) ? withParentId(f, resultFeatureId) : f,
   );

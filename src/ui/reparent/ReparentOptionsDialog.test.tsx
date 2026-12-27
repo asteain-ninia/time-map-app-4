@@ -102,6 +102,55 @@ describe('ReparentOptionsDialog — 3 択（増分 7 の中身 1）', () => {
   });
 });
 
+describe('ReparentOptionsDialog — 地図で上位領域を選択してあれば、一覧を閉じておく（B592）', () => {
+  it('選択中の上位領域と［一覧から選択］だけを出し、そのまま確定できる', () => {
+    const { onConfirm } = mount({ initialParentId: asFeatureId('agg') });
+    expect(screen.queryByTestId('reparent-parent-existing-pick-tree')).not.toBeInTheDocument();
+    expect(screen.getByTestId('reparent-parent-picked')).toHaveTextContent(/選択中の上位領域: agg-agg（.+）/);
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(onConfirm.mock.calls[0]![0]).toEqual({ kind: PARENT_DECISION.Existing, parentId: 'agg' });
+  });
+
+  it('［一覧から選択］で一覧が開き、絞り込みの欄へフォーカスが移る。選び直した先で確定する', () => {
+    const { onConfirm } = mount({
+      initialParentId: asFeatureId('agg'), plan: { movedIds: [asFeatureId('a')], dropped: [] },
+    });
+    fireEvent.click(screen.getByTestId('reparent-parent-open-list'));
+    expect(screen.queryByTestId('reparent-parent-picked')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('reparent-parent-existing-pick-filter'));
+    expect(screen.getByTestId('reparent-parent-existing-pick-item-agg')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-lone'));
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(onConfirm.mock.calls[0]![0]).toEqual({ kind: PARENT_DECISION.Existing, parentId: 'lone' });
+  });
+
+  it('ほかの方法に切り替えて戻っても、一覧は閉じたまま', () => {
+    mount({ initialParentId: asFeatureId('agg') });
+    fireEvent.click(screen.getByTestId('reparent-parent-none'));
+    expect(screen.queryByTestId('reparent-parent-picked')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('reparent-parent-existing'));
+    expect(screen.getByTestId('reparent-parent-picked')).toBeInTheDocument();
+    expect(screen.queryByTestId('reparent-parent-existing-pick-tree')).not.toBeInTheDocument();
+  });
+
+  it('一覧を開いた後に、ほかの方法に切り替えて戻っても、絞り込みの欄へフォーカスは移らない', () => {
+    mount({ initialParentId: asFeatureId('agg') });
+    fireEvent.click(screen.getByTestId('reparent-parent-open-list'));
+    fireEvent.click(screen.getByTestId('reparent-parent-none'));
+    const existing = screen.getByTestId('reparent-parent-existing');
+    existing.focus();
+    fireEvent.click(existing);
+    expect(screen.getByTestId('reparent-parent-existing-pick-tree')).toBeInTheDocument();
+    expect(document.activeElement).toBe(existing);
+  });
+
+  it('地図で選択していなければ、一覧を開いて出す', () => {
+    mount();
+    expect(screen.getByTestId('reparent-parent-existing-pick-tree')).toBeInTheDocument();
+    expect(screen.queryByTestId('reparent-parent-picked')).not.toBeInTheDocument();
+  });
+});
+
 describe('ReparentOptionsDialog — 台帳と同じツリーから親を選ぶ（中身 2）', () => {
   it('候補は階層の木として出る（素のプルダウンではない）', () => {
     mount();
@@ -289,6 +338,7 @@ describe('ReparentOptionsDialog — 分け残し（直轄領）の名前（G-4 /
   it('親を別の形を持つ面に選び直すと、名前の欄は空（その面の既定名称）に戻り、前に打った名前を渡さない', () => {
     const h = mount({ initialParentId: asFeatureId('lone') });
     fireEvent.change(screen.getByTestId('reparent-direct-domain-name'), { target: { value: '本国' } });
+    fireEvent.click(screen.getByTestId('reparent-parent-open-list'));
     fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-expand-agg'));
     fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-b'));
     const input = screen.getByTestId('reparent-direct-domain-name');
@@ -772,6 +822,7 @@ describe('ReparentOptionsDialog — その年に居て名前の無い地物（B4
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
     expect(preview).toContain(REPARENT_STRINGS.previewInto(1, 'agg'));
     // 一覧の行も、空の名前ではなく id で出る。
+    fireEvent.click(screen.getByTestId('reparent-parent-open-list'));
     expect(screen.getByTestId('reparent-parent-existing-pick-item-agg').textContent).toContain('agg');
     expect(screen.getByTestId('reparent-parent-existing-pick-item-lone').textContent).toContain('lone');
   });

@@ -1,0 +1,150 @@
+// B665: 地図の左右の端まで描いた面は、一周の輪郭に書き直して記録し、そのことを知らせる。地図でのクリックから保存までを通す。
+//
+//   npx vitest run src/ui/app-add-joined-ends-b665.test.tsx
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { FEATURE_KIND } from '../domain/feature';
+import { projectsEqual, type DomainProject } from '../domain/persistence/index';
+import { getVertex } from '../domain/vertex';
+import { sameWorldLand, worldLandDeg2 } from '../domain/world-ring/world-land';
+import { ordinaryRing, type WorldArea } from '../domain/world-ring/world-ring';
+import { mountApp, type AppBench } from './fixtures-app-bench';
+import { Y, issues, preSave, project, reopen } from './fixtures-vanish-shape';
+import { box, face, landAt, oneYear, S, type Face, type LonLat } from './fixtures-world-circling';
+import { featuresAt, verticesAt } from './live-lookup';
+import { APP_STRINGS } from './shell/strings';
+
+const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
+vi.mock('./state/store', async (importActual) => {
+  const actual = await importActual<typeof import('./state/store')>();
+  return { ...actual, createSessionStore: (options: never) => {
+    const store: unknown = actual.createSessionStore(options);
+    harness.stores.push(store);
+    return store;
+  } };
+});
+vi.setConfig({ testTimeout: 30_000 });
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+/** 南極まで届く面と、極に届かない帯。どちらも、地図の左の端から右の端まで描く。 */
+const TO_POLE: LonLat[] = [[-180, -60], [-90, -70], [0, -58], [90, -68], [180, -60], [180, -90], [-180, -90]];
+const BAND: LonLat[] = [[-180, -50], [-90, -50], [0, -50], [90, -50], [180, -50], [180, -30], [90, -30], [0, -30], [-90, -30], [-180, -30]];
+const landOf = (points: readonly LonLat[]): WorldArea => [{ outer: ordinaryRing(points.map(([lon, lat]) => ({ lon, lat }))), holes: [] }];
+
+async function open(faces: readonly Face[] = []): Promise<AppBench> {
+  const app = await mountApp(() => harness.stores.at(-1) as never, project(faces.map(oneYear)));
+  await app.moveTo(1000);
+  await app.click('mode-view');
+  return app;
+}
+async function draw(app: AppBench, points: readonly LonLat[], name = '国 A'): Promise<void> {
+  await app.click('tool-add.area');
+  for (const [lon, lat] of points) await app.tap('add-input-layer', lon, lat);
+  await app.key('Enter', { code: 'Enter' });
+  act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: name } }); });
+  await app.click('add-save');
+}
+const root = (app: AppBench): DomainProject => app.store.getState().domain;
+const leafNamed = (app: AppBench, name: string) => {
+  const found = featuresAt(root(app), Y(1000)).find((f) => f.attributes.name === name);
+  if (found?.kind !== FEATURE_KIND.Leaf) throw new Error(`${name} が面で無い`);
+  return found;
+};
+/** 輪ごとの、種類・極の側・頂点の場所。 */
+const ringsOf = (app: AppBench, name = '国 A'): string[] => leafNamed(app, name).shape.rings.map((r) =>
+  `${r.kind} ${r.circlingSide ?? '普通'}: ${r.vertexIds.map((id) => getVertex(verticesAt(root(app), Y(1000)), id)!.coordinate).map(({ lon, lat }) => `${String(lon)},${String(lat)}`).sort().join(' ')}`);
+const said = (): string => document.body.textContent ?? '';
+function expectSound(app: AppBench): void {
+  expect(issues(root(app))).toEqual([]);
+  expect(preSave(reopen(root(app)))).toEqual([]);
+  expect(projectsEqual(reopen(root(app)), root(app))).toBe(true);
+}
+
+describe('地図の左右の端まで描いた面（B665）', () => {
+  it.each([
+    ['南極まで届く面', TO_POLE, ['territory south: -180,-60 -90,-70 0,-58 90,-68']],
+    ['極に届かない面', BAND, ['territory south: -180,-30 -90,-30 0,-30 90,-30', 'hole south: -180,-50 -90,-50 0,-50 90,-50']],
+  ])('%sは、海岸線だけの一周の輪郭になり、土地は変わらず、知らせが出る', async (_, points, rings) => {
+    const app = await open();
+    const before = root(app);
+    await draw(app, points);
+    expect(ringsOf(app)).toEqual(rings);
+    const id = String(leafNamed(app, '国 A').id);
+    expect(sameWorldLand(landAt(root(app), id)!, landOf(points))).toBe(true);
+    expect(said()).toContain(APP_STRINGS.addedEndsJoined);
+    expectSound(app);
+
+    const after = root(app);
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(projectsEqual(root(app), before)).toBe(true);
+    await app.key('y', { ctrlKey: true, code: 'KeyY' });
+    expect(projectsEqual(root(app), after)).toBe(true);
+  });
+
+  it.each([['南極まで届く面', TO_POLE, -80], ['極に届かない面', BAND, -40]] as const)('%sに、穴あけと下位領域の追加ができる', async (_, points, lat) => {
+    const app = await open();
+    await draw(app, points);
+    const whole = worldLandDeg2(landOf(points))!;
+    await app.click('tool-edit.drill');
+    for (const [lon, dy] of [[0, 0], [-30, -3], [30, -3], [30, 3], [-30, 3]] as const) await app.tap('drill-input-layer', lon, lat + dy);
+    await app.click('drill-confirm');
+    act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '穴の国' } }); });
+    await app.click('add-save');
+    expect(featuresAt(root(app), Y(1000))).toHaveLength(2);
+    expect(worldLandDeg2(landAt(root(app), String(leafNamed(app, '国 A').id))!)).toBeCloseTo(whole - 360, 6);
+    expectSound(app);
+
+    await draw(app, box(100, lat - 3, 130, lat + 3).at, '州');
+    expect(featuresAt(root(app), Y(1000)).find((f) => f.attributes.name === '国 A')?.kind).toBe(FEATURE_KIND.Aggregate);
+    expectSound(app);
+  });
+
+  it('東の端の角を隣の国の角に吸着して描くと、その頂点を共有した一周の輪郭になる', async () => {
+    const app = await open([face('N', box(170, -60, -180, -40))]);
+    await draw(app, TO_POLE);
+    expect(ringsOf(app)).toEqual(['territory south: -180,-60 -90,-70 0,-58 90,-68']);
+    expect(leafNamed(app, '国 A').shape.rings[0]!.vertexIds.map(String)).toContain('v-180/-60');
+    expect(said()).toContain(APP_STRINGS.addedEndsJoined);
+  });
+
+  it('両側の国と境を共有する帯は、右の端と左の端が同じ頂点に吸着しても、全部を共有した一周の輪郭になる', async () => {
+    const line = (lat: number): LonLat[] => [-180, -90, 0, 90].map((lon) => [lon, lat]);
+    const app = await open([
+      face('N', { at: line(-30), side: S }, [{ at: line(-50), side: S }]),
+      face('P', { at: line(-70), side: S }),
+    ]);
+    const all = (lat: number): LonLat[] => [...line(lat), [180, lat]];
+    await draw(app, [...all(-50), ...all(-70).reverse()]);
+    expect(leafNamed(app, '国 A').shape.rings.map((r) => r.vertexIds.map(String).sort()).sort()).toEqual(
+      [-50, -70].map((lat) => line(lat).map(([lon]) => `v${String(lon)}/${String(lat)}`).sort()));
+    expect(worldLandDeg2(landAt(root(app), String(leafNamed(app, '国 A').id))!)).toBeCloseTo(360 * 20, 6);
+    expectSound(app);
+  });
+
+  it('重なりを解決して確定したときも知らせる', async () => {
+    const app = await open([face('N', box(-60, -69, -30, -40))]);
+    await draw(app, TO_POLE);
+    expect(app.has('conflict-dialog')).toBe(true);
+    act(() => { fireEvent.click(document.querySelector('[data-testid="conflict-dialog"] [data-testid^="policy-"]')!); });
+    await app.flush();
+    await app.click('conflict-apply');
+    expect(app.has('conflict-dialog')).toBe(false);
+    expect(ringsOf(app)[0]).toContain('territory south');
+    expect(said()).toContain(APP_STRINGS.addedEndsJoined);
+    expectSound(app);
+  });
+
+  it.each([
+    ['右の端の手前で止めた面', TO_POLE.map(([lon, lat]): LonLat => [lon === 180 ? 165 : lon, lat])],
+    ['左右の端に 1 点だけで触れる面', [[-180, -40], [-90, -50], [0, -50], [90, -50], [180, -40], [90, -20], [0, -20], [-90, -20]] as LonLat[]],
+  ])('%sは、描いたままにする', async (_, points) => {
+    const app = await open();
+    await draw(app, points);
+    expect(leafNamed(app, '国 A').shape.rings.map((r) => r.circlingSide)).toEqual([undefined]);
+    expect(said()).not.toContain(APP_STRINGS.addedEndsJoined);
+  });
+});

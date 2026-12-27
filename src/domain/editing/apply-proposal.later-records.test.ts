@@ -20,7 +20,6 @@ import { parentCreate, parentExisting, parentNone, type ParentDecision } from '.
 import { planEmptiedParents } from '../affiliation/emptied-parents';
 import { aggregatesAbsentAfterMove } from '../affiliation/preview';
 import { editFeatureInterval } from '../affiliation/interval-edit';
-import { endRunAt } from '../affiliation/series-intervals';
 import {
   CARRY_DESTINATION,
   carryDestinationOfDecision,
@@ -138,7 +137,7 @@ function endHere(root: DomainProject, id: string, year: number): DomainProject {
   const result = editFeatureInterval(
     root.histories,
     fid(id),
-    (s: AnchorSeries) => endRunAt(s, fid(id), anchorId, y(year), calendar),
+    (s: AnchorSeries) => setEnd(s, anchorId, y(year), calendar),
     calendar,
   );
   if (!result.ok) throw new Error('end failed');

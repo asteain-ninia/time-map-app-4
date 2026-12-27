@@ -49,7 +49,6 @@ export interface BackupListDialogProps {
   readonly zIndex?: number;
 }
 
-const INITIAL_POSITION = { x: 320, y: 140 } as const;
 const NO_ENTRIES: readonly BackupEntry[] = [];
 
 /**
@@ -112,7 +111,7 @@ export function BackupListDialog(props: BackupListDialogProps): JSX.Element {
       <DraggablePanel
         id="backup-list"
         title={BACKUP_LIST_STRINGS.title}
-        initialPosition={INITIAL_POSITION}
+        initialPosition="center"
         zIndex={zIndex ?? 1000}
         onClose={cancel}
       >
