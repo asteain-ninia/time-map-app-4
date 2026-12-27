@@ -539,7 +539,7 @@ export function* placeName(shape: GeoMultiPolygon, name: string, minFontDeg = 0)
   if (main === undefined || name === '') return { kind: 'tooSmall', largestFontDeg: 0 };
 
   const joined = lands.filter((land) => land === main || meetsAtSeam(main, land));
-  const field = buildLandField(
+  const field = yield* buildLandField(
     joined.flatMap((land) => land.rings),
     joined.length > 1 ? SEAM_GAP_RATIO * spanOf(joined) : 0,
   );
@@ -551,7 +551,7 @@ export function* placeName(shape: GeoMultiPolygon, name: string, minFontDeg = 0)
   if (joinedArea < ARCHIPELAGO_RATIO * total) {
     const reach = ARCHIPELAGO_GAP_RATIO * spanOf(lands);
     const islands = nearbyIslands(lands, reach);
-    const sea = buildLandField(islands.flatMap((land) => land.rings), reach);
+    const sea = yield* buildLandField(islands.flatMap((land) => land.rings), reach);
     yield;
     if (sea !== null) {
       const largestFontDeg = Math.max(largestInLand, sea.max / GLYPH_CLEARANCE);

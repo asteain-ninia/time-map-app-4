@@ -246,6 +246,12 @@ describe('細長い土地と、穴のある土地', () => {
     expectOnLand(name, land);
   });
 
+  it.each([[60, 0.2], [60, 0.4], [85, 0.3], [30, 0.1], [20, 0.0017]])('ますより細い斜めの国でも、字を国の外へ出さない: 長さ %s 度・幅 %s 度', (length, width) => {
+    const land = [ring([[0, 0], [length, length], [length, length + width], [0, width]])];
+    const result = place([land], '燕');
+    if (result.kind === 'placed') expectOnLand(result.name, land);
+  });
+
   it.each([
     ['ほかの国が入る大きい穴', box(170, -26, 190, -14)],
     ['国のまん中を東西に走る、幅 1 度の穴', box(159, -20.5, 201, -19.5)],

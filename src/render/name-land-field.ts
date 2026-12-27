@@ -34,8 +34,8 @@ const GRID_CELLS = 64;
 const LONG_SIDE_CELLS = 256;
 /** 土地のいちばん太い所が、境からこのます数に満たない土地では、ますを細かくして塗り直す。 */
 const MIN_THICKNESS_CELLS = 2;
-/** 塗り直すときの、ます目の総数の上限。 */
-const MAX_TOTAL_CELLS = 65536;
+/** 塗り直すときの、ます目の総数の上限。正方形なら 1 辺が約 256 ます。 */
+const MAX_TOTAL_CELLS = 70000;
 
 /** 格子の大きさと位置（度）。 */
 type Grid = Pick<LandField, 'width' | 'height' | 'cell' | 'originX' | 'originY'>;
@@ -125,7 +125,7 @@ function squaredDistance(mask: Uint8Array, width: number, height: number, target
  * `gapDeg` より狭い海は埋めて、続いた土地として扱う。塗れる広さが無ければ null。
  * ますの大きさを土地の広がりだけで決めると、極を囲む幅 360 度の帯のような細長い土地が、ますの間に落ちて消える。
  */
-export function buildLandField(rings: readonly (readonly PlanePoint[])[], gapDeg = 0): LandField | null {
+export function* buildLandField(rings: readonly (readonly PlanePoint[])[], gapDeg = 0): Generator<void, LandField | null> {
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
@@ -157,9 +157,46 @@ export function buildLandField(rings: readonly (readonly PlanePoint[])[], gapDeg
   while (field.max < MIN_THICKNESS_CELLS * grid.cell) {
     grid = gridOf(grid.cell / 2);
     if (grid.width * grid.height > MAX_TOTAL_CELLS) break;
+    yield;
     field = paint(rings, grid, gapDeg);
   }
+  // 海を埋めた土地では、埋めた所にも境の線が残るので測り直せない。
+  if (gapDeg === 0 && field.max < MIN_THICKNESS_CELLS * field.cell) field = measureThinLand(rings, field);
   return field.max > 0 ? field : null;
+}
+
+/**
+ * 境の線までの距離を、ますの数でなく座標で測り直す。
+ * ますより細い土地は、ますの中心を通る所だけが塗られ、境まで半ますあるように見える。そのまま使うと、字が国の外へ出る。
+ */
+function measureThinLand(rings: readonly (readonly PlanePoint[])[], field: LandField): LandField {
+  const { width, height, cell, originX, originY } = field;
+  const distance = Float32Array.from(field.distance);
+  const reach = MIN_THICKNESS_CELLS + 1;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+      const p = ring[j]!;
+      const dx = ring[i]!.x - p.x;
+      const dy = ring[i]!.y - p.y;
+      const squared = dx * dx + dy * dy;
+      const steps = Math.max(1, Math.ceil(Math.sqrt(squared) / cell));
+      for (let k = 0; k <= steps; k += 1) {
+        const column = Math.floor((p.x + (dx * k) / steps - originX) / cell);
+        const row = Math.floor((p.y + (dy * k) / steps - originY) / cell);
+        for (let y = Math.max(0, row - reach); y <= Math.min(height - 1, row + reach); y += 1) {
+          for (let x = Math.max(0, column - reach); x <= Math.min(width - 1, column + reach); x += 1) {
+            const at = y * width + x;
+            if (distance[at] === 0) continue;
+            const fromX = originX + (x + 0.5) * cell - p.x;
+            const fromY = originY + (y + 0.5) * cell - p.y;
+            const along = squared === 0 ? 0 : Math.min(1, Math.max(0, (fromX * dx + fromY * dy) / squared));
+            distance[at] = Math.min(distance[at]!, Math.hypot(fromX - along * dx, fromY - along * dy));
+          }
+        }
+      }
+    }
+  }
+  return { ...field, distance, max: distance.reduce((max, d) => Math.max(max, d), 0) };
 }
 
 /** 決めた大きさのますで塗り、境からの距離を求める。 */
