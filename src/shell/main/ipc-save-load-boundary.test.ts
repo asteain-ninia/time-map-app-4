@@ -103,7 +103,7 @@ describe('背景地図画像の大きさの上限ちょうど', () => {
       },
     } as unknown as IpcDeps;
     const result = await handleOpenImage(deps);
-    expect(result?.length).toBe(MAX_BASE_MAP_IMAGE_BYTES);
+    expect(result.ok && result.bytes.length).toBe(MAX_BASE_MAP_IMAGE_BYTES);
   });
 });
 

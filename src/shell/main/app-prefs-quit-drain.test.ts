@@ -83,6 +83,7 @@ vi.mock('electron', () => {
     dialog: { showMessageBox: async () => ({ response: 0 }) },
     ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => h.handlers.set(channel, handler) },
     Menu: { buildFromTemplate: () => null, setApplicationMenu: () => {} },
+    screen: { getPrimaryDisplay: () => ({ scaleFactor: 1 }) },
     session: { defaultSession: { setSpellCheckerDictionaryDownloadURL: () => {} } },
   };
 });

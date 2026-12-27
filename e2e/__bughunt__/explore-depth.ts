@@ -1,10 +1,12 @@
 import { expect, type Page } from '@playwright/test';
-import { openDepthOptions } from '../helpers';
+import { openDepthOptions, settleRender } from '../helpers';
 
 /** B221: pick the intended drawn layer, then close the popover before a map click. */
 export async function setExplorationDepth(page: Page, depth: number): Promise<void> {
   // On a narrow window the affiliation tool folds the depth button into the option bar's overflow (≫) panel.
   const overflow = page.getByTestId('option-bar-overflow');
+  // Right after a tool switch the bar still shows the previous layout, so the button can look unfolded.
+  await settleRender(page);
   const folded = !(await page.getByTestId('option-depth-button').isVisible());
   if (folded) {
     await overflow.click();

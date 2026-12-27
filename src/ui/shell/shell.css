@@ -876,8 +876,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 /* **区画の下限を守れないほど窓が低いときは、右パネルの列そのものが縦にスクロールする。**
  *
- * `min-height: min-content` ＝ 中の 2 区画の下限の合計。窓が足りていれば `height: 100%`
- * のほうが大きいのでスクロール条は出ない（既定の 1280×800 でも 1600×1000 でも出ない）。
+ * 2 区画はそれぞれ自分の下限（`min-height`）を持つ。窓が足りていれば合計が `height: 100%` に
+ * 収まるのでスクロール条は出ない（既定の 1280×800 でも 1600×1000 でも出ない）。
+ * `min-height: min-content` は使わない。Chromium の版によっては、一覧の全部の行の高さや
+ * 仕切りで決めた高さが下限に入り、下の区画が画面の外へ出る。
  * 足りないとき（最小窓 800×600 では時刻レールが 201px を占め、右パネルの列は 155px しか
  * 残らない）は、区画を潰して「行が 1 行も見えない」状態を作るより、**上段を下限の高さで
  * 描き切って列をスクロールさせる**ほうが探せる。時刻レールが 112px に縮む増分 6 のあとは
@@ -886,7 +888,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  min-height: min-content;
+  min-height: 0;
   height: 100%;
 }
 
@@ -909,7 +911,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  * ＋ 行 28 ＝ 169（状態行は束があるときだけ出るので数に入れない）。ここが 60px
  * だったせいで、既定の 1280×800 では上段が 108px しか取れず、**行が 1 行も区画の中に
  * 入っていなかった**（中身は区画の 23px 下から始まっていた）。下限を割るときは列ごと
- * スクロールする（`.sidebar__sections` の `min-height: min-content`）。 */
+ * スクロールする。 */
 .sidebar__panel[data-testid='sidebar-panel-list'] {
   flex: 0 1 60%;
   min-height: 172px;
