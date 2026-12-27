@@ -2030,13 +2030,26 @@ function edgeUses(pieces: readonly WorldArea[]): ReadonlyMap<string, { readonly 
   return uses;
 }
 
+/** 目盛りの点 `p` が、辺 a→b の線の上の点を目盛りへ丸めたものか（線が、`p` を中心とする目盛り 1 つの升を通るか）。 */
+function roundedFromLine(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): boolean {
+  const from = (q: WorldCoordinate): readonly [bigint, bigint] => [BigInt(toCell(q.lon) - toCell(a.lon)), BigInt(toCell(q.lat) - toCell(a.lat))];
+  const size = (n: bigint): bigint => (n < 0n ? -n : n);
+  const [[px, py], [dx, dy]] = [from(p), from(b)];
+  return 2n * size(dx * py - dy * px) <= size(dx) + size(dy);
+}
+
 /**
  * 組み直した片 `pieces` の境が、元の面の輪郭に切り口の点（{@link computeCirclingEdgeCuts}）を入れたものと、辺 1 本ごとに同じか。
  * 同じなら、片どうしの間にも、切り口の点を受け取る隣の地物との間にも、隙間と重なりは無い。`target` は普通の輪だけの面。
+ *
+ * 辺の一部だけに接する隣は切り口の点を受け取らないので、境が丸めの幅だけずれる。普通の分割でも同じだけずれる。それより
+ * 大きくずらさないよう、丸めの幅より外れた切り口は断る。切り口が辺にちょうど乗ることは求めない。斜めの辺ではほぼ起きず、
+ * 組み直しの大半が断りになる。
  */
-function piecesKeepOutline(target: LeafFeature, store: VertexStore, pieces: readonly WorldArea[]): boolean {
+export function piecesKeepOutline(target: LeafFeature, store: VertexStore, pieces: readonly WorldArea[]): boolean {
   const cuts = computeCirclingEdgeCuts(target, store, pieces);
   const outline = new Set<string>();
+  let strayed = false;
   for (const { id, vertexIds } of target.shape.rings) {
     const corners = unwrapRing(vertexIds.map((vertexId) => quantizeCoordinate(getVertex(store, vertexId)!.coordinate)));
     corners.forEach((start, index) => {
@@ -2046,10 +2059,12 @@ function piecesKeepOutline(target: LeafFeature, store: VertexStore, pieces: read
         .filter(({ ringId, edgeStartIndex }) => ringId === id && edgeStartIndex === index)
         .map(({ coordinate }) => createCoordinate(anchorLonToRef(coordinate.lon, (start.lon + end.lon) / 2), coordinate.lat))
         .sort((p, q) => Math.hypot(p.lon - start.lon, p.lat - start.lat) - Math.hypot(q.lon - start.lon, q.lat - start.lat));
+      strayed ||= along.some((p) => !roundedFromLine(p, start, end));
       const chain = [start, ...along, end];
       chain.slice(1).forEach((to, i) => outline.add(edgeKeyOf(chain[i]!, to, toCell(to.lon) - toCell(chain[i]!.lon))));
     });
   }
+  if (strayed) return false;
   const uses = [...edgeUses(pieces)];
   const outer = uses.filter(([, { count }]) => count === 1).map(([key]) => key);
   return uses.every(([, { count }]) => count <= 2) && outer.length === outline.size && outer.every((key) => outline.has(key));
