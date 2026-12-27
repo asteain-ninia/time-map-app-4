@@ -16,7 +16,6 @@ export {
   childRefsInAnchor,
   isReferencedInAnyYear,
   judgeDeletion,
-  isDeletable,
 } from './eligibility';
 
 export {

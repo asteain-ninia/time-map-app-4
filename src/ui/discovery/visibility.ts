@@ -219,22 +219,3 @@ export function hiddenReasonOf(
   if (!passesDepth(state, meta)) return HIDDEN_REASON.Depth;
   return null;
 }
-
-/**
- * Resolve a whole batch and return only the VISIBLE features' resolutions, in
- * input order. This is the search母集合 / draw母集合 source (single judgement):
- * search.ts filters its candidates to ids appearing here.
- */
-export function resolveVisible(
-  state: FilterState,
-  features: readonly FeatureDisplayMeta[],
-  presentAtTime: (id: FeatureId) => boolean,
-): ResolvedFeatureDisplay[] {
-  const out: ResolvedFeatureDisplay[] = [];
-  for (const meta of features) {
-    const resolved = resolveFeatureDisplay(state, meta, presentAtTime(meta.id));
-    if (resolved.visible) out.push(resolved);
-  }
-  return out;
-}
-

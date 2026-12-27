@@ -8,7 +8,6 @@ export {
   type GeoMultiPolygon,
   EMPTY_MULTI_POLYGON,
   isMultiPolygonEmpty,
-  countRings,
 } from './types';
 
 export {
@@ -26,7 +25,6 @@ export {
   type PointLocation,
   pointInPolygon,
   locatePointInMultiPolygon,
-  isPointStrictlyInside,
   SEGMENT_RELATION,
   type SegmentRelation,
   type SegmentIntersection,

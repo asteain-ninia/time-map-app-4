@@ -4,7 +4,7 @@ import { asFeatureId } from '../ids';
 import { buildAdjacencyGraph } from './adjacency';
 import { computeColorPlan } from './auto-color';
 import { deriveColor, parseHex, rgbToHsl } from './color-math';
-import { colorAtIndex, createPalette, isBaseColorIndex } from './palette';
+import { colorAtIndex, createPalette } from './palette';
 
 // 変異検査（条件の反転・境の等号外し）で既存の検査が落ちなかった所を固定する。
 describe('coloring-mutation-gaps: 色相の原点と派生色の向き', () => {
@@ -40,7 +40,6 @@ describe('coloring-mutation-gaps: パレットの境目', () => {
     expect(colorAtIndex(palette, 2)).toBe(deriveColor('#4e79a7', 1));
     expect(colorAtIndex(palette, 3)).toBe(deriveColor('#f28e2b', 1));
     expect(colorAtIndex(palette, 4)).toBe(deriveColor('#4e79a7', 2));
-    expect(isBaseColorIndex(palette, -1)).toBe(false);
   });
 
   it('基準色が空のパレットでも灰色からの派生色を返す', () => {

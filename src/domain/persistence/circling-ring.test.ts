@@ -12,9 +12,7 @@ import {
   createHoleRing,
   createShape,
   createTerritoryRing,
-  withHoleRingParent,
   withRingVertexIds,
-  withTerritoryRingParent,
   type PoleSide,
   type Ring,
 } from '../ring';
@@ -165,7 +163,7 @@ describe('比べと組み直し', () => {
     const hole = createHoleRing(asRingId('h'), [asVertexId('a')], asRingId('t'), 'south');
     for (const ring of [
       withRingVertexIds(outer, []), withRingVertexIds(hole, []),
-      withTerritoryRingParent(outer, undefined), withHoleRingParent(hole, asRingId('x')),
+      createTerritoryRing(outer.id, outer.vertexIds, undefined, outer.circlingSide), createHoleRing(hole.id, hole.vertexIds, asRingId('x'), hole.circlingSide),
     ]) expect(ring.circlingSide).toBe('south');
     // 穴を消すと、中の飛び地も吸収される。外周を消すと、穴の中の飛び地が最上位へ上がる。
     const { feature } = record(...NESTED);

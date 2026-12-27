@@ -18,7 +18,6 @@ import {
   DIM_OPACITY_FACTOR,
   isEmphasizedByOtherAxis,
   resolveFeatureDisplay,
-  resolveVisible,
   type FeatureDisplayMeta,
 } from './visibility';
 
@@ -29,8 +28,6 @@ const C = asFeatureId('C');
 function meta(id: FeatureId, kind: FeatureDisplayMeta['kind'], depth: number | null): FeatureDisplayMeta {
   return { id, kind, depth };
 }
-
-const present = (): boolean => true;
 
 describe('resolveFeatureDisplay (受け入れ基準1, 単一の解決判定 教訓 5.29)', () => {
   it('visible at full opacity by default', () => {
@@ -84,16 +81,6 @@ describe('resolveFeatureDisplay (受け入れ基準1, 単一の解決判定 教�
   it('no dimming when no emphasis is active', () => {
     const r = resolveFeatureDisplay(DEFAULT_FILTER_STATE, meta(B, 'point', null), true);
     expect(r.opacity).toBe(1);
-  });
-});
-
-describe('resolveVisible (検索・描画母集合, 教訓 5.3)', () => {
-  const features = [meta(A, 'point', null), meta(B, 'leaf', 5), meta(C, 'line', null)];
-
-  it('returns only visible features in input order', () => {
-    const state: FilterState = setDepthThreshold(DEFAULT_FILTER_STATE, 1); // hides B (depth 5)
-    const visible = resolveVisible(state, features, present);
-    expect(visible.map((r) => r.featureId)).toEqual([A, C]);
   });
 });
 

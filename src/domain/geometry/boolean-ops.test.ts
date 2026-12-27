@@ -20,7 +20,6 @@ import {
 import { POINT_LOCATION, pointInPolygon } from './predicates';
 import { toCell } from './quantize';
 import {
-  countRings,
   EMPTY_MULTI_POLYGON,
   isMultiPolygonEmpty,
   type GeoMultiPolygon,
@@ -64,7 +63,7 @@ describe('boolean-ops: multiple pieces returned (acceptance criterion 1 / 教訓
     const result = ok(difference(outer, inner));
     // One polygon piece with an outer ring + one hole ring.
     expect(result).toHaveLength(1);
-    expect(countRings(result)).toBe(2);
+    expect(result.reduce((n, polygon) => n + polygon.length, 0)).toBe(2);
     expect(anyPieceContains(result, c(15, 15))).toBe(false); // inside the hole
     expect(anyPieceContains(result, c(2, 2))).toBe(true); // body
   });
@@ -265,7 +264,7 @@ describe('boolean-ops: 一直線の輪は出口で捨てる（B409）', () => {
   it('一部を引いた差は、穴の開いた実のある面だけを返す', () => {
     const result = ok(difference(land, multiPolygonFromRing(rect(11, 11, 1, 1))));
     expect(result).toHaveLength(1);
-    expect(countRings(result)).toBe(2);
+    expect(result.reduce((n, polygon) => n + polygon.length, 0)).toBe(2);
     expect(anyPieceContains(result, c(11.5, 11.5))).toBe(false);
     expect(anyPieceContains(result, c(14, 14))).toBe(true);
   });

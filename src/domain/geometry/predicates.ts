@@ -204,11 +204,6 @@ export function locatePointInMultiPolygon(point: WorldCoordinate, mp: GeoMultiPo
   return sawBoundary ? POINT_LOCATION.Boundary : POINT_LOCATION.Outside;
 }
 
-/** Convenience boolean: strictly interior (not on boundary). */
-export function isPointStrictlyInside(point: WorldCoordinate, polygon: GeoPolygon): boolean {
-  return pointInPolygon(point, polygon) === POINT_LOCATION.Inside;
-}
-
 // --- segment intersection ---------------------------------------------------
 
 export const SEGMENT_RELATION = {

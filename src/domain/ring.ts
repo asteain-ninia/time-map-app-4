@@ -140,22 +140,11 @@ export function withTerritoryRingVertexIds(
   return createTerritoryRing(ring.id, vertexIds, ring.parentRingId, ring.circlingSide);
 }
 
-export function withTerritoryRingParent(
-  ring: TerritoryRing,
-  parentRingId: RingId | undefined,
-): TerritoryRing {
-  return createTerritoryRing(ring.id, ring.vertexIds, parentRingId, ring.circlingSide);
-}
-
 export function withHoleRingVertexIds(
   ring: HoleRing,
   vertexIds: readonly VertexId[],
 ): HoleRing {
   return createHoleRing(ring.id, vertexIds, ring.parentRingId, ring.circlingSide);
-}
-
-export function withHoleRingParent(ring: HoleRing, parentRingId: RingId): HoleRing {
-  return createHoleRing(ring.id, ring.vertexIds, parentRingId, ring.circlingSide);
 }
 
 /** 輪の種類・id・親の輪・一周の側を保ち、頂点の並びだけを差し替える（種類を問わない口）。 */

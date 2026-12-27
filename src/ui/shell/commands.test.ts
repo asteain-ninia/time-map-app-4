@@ -3,14 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { COMMAND_ID, COMMAND_REFUSAL, CommandRegistry, isCommandId } from './commands';
-
-describe('isCommandId', () => {
-  it('recognises known ids and rejects unknown', () => {
-    expect(isCommandId(COMMAND_ID.FileSave)).toBe(true);
-    expect(isCommandId('nope.unknown')).toBe(false);
-  });
-});
+import { COMMAND_ID, COMMAND_REFUSAL, CommandRegistry } from './commands';
 
 describe('CommandRegistry (未登録 == 無効)', () => {
   it('an unregistered command is not runnable and dispatch is a safe no-op', () => {

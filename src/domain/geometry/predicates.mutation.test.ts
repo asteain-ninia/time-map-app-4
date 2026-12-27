@@ -4,7 +4,6 @@ import { createCoordinate } from '../coordinate';
 import {
   POINT_LOCATION,
   SEGMENT_RELATION,
-  isPointStrictlyInside,
   orientationSign,
   pointInPolygon,
   ringHasNoArea,
@@ -39,11 +38,11 @@ describe('predicates mutation gaps', () => {
     expect(pointInPolygon(c(10, 10), polygon)).toBe(POINT_LOCATION.Inside);
   });
 
-  it('isPointStrictlyInside is true only for the interior', () => {
+  it('pointInPolygon distinguishes interior, boundary and exterior', () => {
     const polygon: GeoPolygon = [ring([[0, 0], [10, 0], [10, 10], [0, 10]])];
-    expect(isPointStrictlyInside(c(5, 5), polygon)).toBe(true);
-    expect(isPointStrictlyInside(c(0, 5), polygon)).toBe(false);
-    expect(isPointStrictlyInside(c(15, 5), polygon)).toBe(false);
+    expect(pointInPolygon(c(5, 5), polygon)).toBe(POINT_LOCATION.Inside);
+    expect(pointInPolygon(c(0, 5), polygon)).toBe(POINT_LOCATION.Boundary);
+    expect(pointInPolygon(c(15, 5), polygon)).toBe(POINT_LOCATION.Outside);
   });
 
   it('subnormal coordinates keep their exact scale in the orientation sign', () => {
