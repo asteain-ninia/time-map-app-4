@@ -139,8 +139,8 @@ export function editDissolvedAt(
  * `newEnd` に解散の年の地物として居る直轄領で、その歴史の錨が、直轄領に戻る年（{@link DissolvedStay} の止まる年）をまたいで
  * 続くなら、止まる年の手前までを終わらせ、その後の直轄領は残す（B644）。ほかは {@link setEnd} と同じ。
  *
- * そうして残した直轄領の記録は、終了年を入力し直すときは、その歴史の錨の続きとして読む（{@link keptReturnOf}）。止まる年か、
- * それより新しい年を入力すると、その記録がその年で終わる。
+ * 何回入力し直しても、初めからその年を入力したのと同じ結果にする。先に、残した記録を全部この歴史の錨へつなぎ直し、
+ * 前の入力が書いた終了年も外して（{@link rejoinedKept}）、それから `newEnd` で終わらせる。
  */
 export function setEndKeepingReturn(
   histories: readonly FeatureHistory[],
@@ -150,22 +150,43 @@ export function setEndKeepingReturn(
   newEnd: TimePoint | null,
   calendar: Calendar,
 ): SeriesResult {
-  const kept = newEnd === null ? undefined : keptReturnOf(histories, series, featureId, anchorId, calendar);
-  if (newEnd !== null && kept !== undefined && compare(newEnd, kept.start, calendar) >= 0) {
-    const rejoined = setEnd(series, anchorId, null, calendar);
-    if (!rejoined.ok) return rejoined;
-    if (compare(newEnd, kept.start, calendar) > 0) {
-      // 上位領域がその後の年にまた解散して戻ることがあるので、残した記録も同じ決まりで終わらせる。
-      const joinedHistories = histories.map((h) => (h.featureId === featureId ? { featureId, series: rejoined.series } : h));
-      return setEndKeepingReturn(joinedHistories, rejoined.series, featureId, kept.anchor.id, newEnd, calendar);
-    }
-    const covered = effectiveEnd(series.entries, series.entries.indexOf(kept), calendar);
-    return { ok: true, series: cutSeries(rejoined.series, featureId, [{ start: newEnd, end: covered }], calendar) };
-  }
-  const ended = setEnd(series, anchorId, newEnd, calendar);
+  const joined = rejoinedKept(histories, series, featureId, anchorId, newEnd, calendar);
+  const ended = setEnd(joined, anchorId, newEnd ?? joined.entries.find((e) => e.anchor.id === anchorId)?.end ?? null, calendar);
   if (!ended.ok || newEnd === null) return ended;
-  const until = endedUntil(histories, series, featureId, anchorId, newEnd, calendar);
-  return until.stops ? { ok: true, series: cutSeries(series, featureId, [{ start: newEnd, end: until.end }], calendar) } : ended;
+  const joinedHistories = histories.map((h) => (h.featureId === featureId ? { featureId, series: joined } : h));
+  const until = endedUntil(joinedHistories, joined, featureId, anchorId, newEnd, calendar);
+  return until.stops ? { ok: true, series: cutSeries(joined, featureId, [{ start: newEnd, end: until.end }], calendar) } : ended;
+}
+
+/**
+ * 歴史の錨 `anchorId` に、終了年の入力が分けた続きの記録（{@link keptReturnOf}）を全部つなぎ直した系列。続きの記録には
+ * 同じ中身の写ししか無いので、つなぐと 1 本の歴史の錨になる。
+ *
+ * つないだ歴史の錨は、次の歴史の錨まで続く。続きの記録の最後に終了年があり、`newEnd` がそれより古い（か解除する）ときだけは、
+ * その年で終わる。その終了年は、利用者が続きの記録のほうに入力したものだからである。
+ */
+function rejoinedKept(
+  histories: readonly FeatureHistory[],
+  series: AnchorSeries,
+  featureId: FeatureId,
+  anchorId: AnchorId,
+  newEnd: TimePoint | null,
+  calendar: Calendar,
+): AnchorSeries {
+  const index = series.entries.findIndex((e) => e.anchor.id === anchorId);
+  if (index < 0) return series;
+  const withEnd = (entries: readonly AnchorEntry[], end: TimePoint | null): readonly AnchorEntry[] =>
+    entries.map((e, i) => (i === index ? createAnchorEntry(e.anchor, e.start, end) : e));
+  let entries = series.entries;
+  let keptEnd: TimePoint | null = null;
+  for (;;) {
+    const kept = keptReturnOf(histories, { entries }, featureId, anchorId, calendar);
+    if (kept === undefined) break;
+    keptEnd = kept.end;
+    entries = withEnd(entries.filter((e) => e !== kept), kept.end);
+  }
+  const stays = keptEnd !== null && (newEnd === null || compare(newEnd, keptEnd, calendar) < 0);
+  return { entries: withEnd(entries, stays ? keptEnd : null) };
 }
 
 /**
