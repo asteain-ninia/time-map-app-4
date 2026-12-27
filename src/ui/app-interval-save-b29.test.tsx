@@ -576,6 +576,23 @@ describe('B29: 途切れずに続く歴史の錨の開始を動かす', () => {
     await app.click(`${END}-clear`);
     expect(app.has('save-effect-interval')).toBe(false);
   });
+
+  it.each([
+    ['存続期間だけ', false],
+    ['名前と一緒', true],
+  ])('その終わりを%s［保存］すると、確認を出さずに次の歴史の錨の年を言って断り、記録も「元に戻す」も増えない（B571）', async (_case, withNewName) => {
+    const app = await editing(run(1500, ['A', 'B']), 1200);
+    const before = app.store.getState().domain;
+    await app.click(`${END}-clear`);
+    if (withNewName) typeName();
+    await app.click('save-button');
+    expect(document.body.textContent).toContain(PROPERTY_TEXT.intervalEndLeavesPeriodUnchanged('1500年'));
+    expect([app.has('anchor-unend-impact'), app.has('interval-save-impact')]).toEqual([false, false]);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('app-can-undo')).toBe('0');
+    // 入力は消えずに残る。
+    if (withNewName) expect(nameValue()).toBe(NEW_NAME);
+  });
 });
 
 describe('B29: 重なりの解決', () => {
