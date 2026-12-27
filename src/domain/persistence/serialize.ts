@@ -716,7 +716,7 @@ function vertexStoresEqual(a: VertexStore, b: VertexStore): boolean {
   return true;
 }
 
-function snapshotsEqual(
+export function snapshotsEqual(
   a: { features: readonly Feature[]; vertices: VertexStore },
   b: { features: readonly Feature[]; vertices: VertexStore },
 ): boolean {

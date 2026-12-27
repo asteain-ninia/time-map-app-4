@@ -1214,6 +1214,32 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
   const pictures = (r: DomainRoot) => YEARS.map((year) => picture(r, year));
   const cornersOf = (r: DomainRoot, id: string, year: number) => leafAt(r, id, year).shape.rings[0]!.vertexIds.map(String);
 
+  it('B1046: 国が戻ると、吸着先の面に追加した飛び地の角だけが直轄領と一緒に戻る', () => {
+    const land = (r: DomainRoot) => {
+      const target = leafAt(r, 'Z', 1500);
+      const island = createTerritoryRing(asRingId('island'), ['d2', 'k1', 'k2'].map(asVertexId));
+      const binding = createLiveShapeEditBinding(accessOf(r), UI_COMMAND_LABEL.RingAdd, true);
+      return committed(r, binding.startProcess(createEditProposal(F('Z'), Y(1500), {
+        feature: withLeafShape(target, createShape([...target.shape.rings, island])),
+        vertices: verts([['k1', 24, 5], ['k2', 26, 8]]),
+        reusedVertices: held(['d2']),
+      })));
+    };
+    const attach = snap('D', 1800, 'd2', 'z');
+    const first = attach(land(bare));
+    const last = land(reopen(attach(bare)));
+    const corners = (r: DomainRoot, year: number) => leafAt(r, 'Z', year).shape.rings.map((ring) => ring.vertexIds[0]);
+    expect(corners(first, 1900)).toEqual(['z', 'd2']);
+    expect(corners(last, 1799)).toEqual(['z', 'd2']);
+    expect(corners(last, 1800)).toEqual(['z', 'z']);
+    expect(corners(last, 1900)).toEqual(['z', 'd2']);
+    const records = (r: DomainRoot) => r.histories.find((h) => h.featureId === F('Z'))!.series.entries;
+    expect(records(last)).toEqual(records(first));
+    expect(last.snapMarks).toEqual(first.snapMarks);
+    expect(pictures(last)).toEqual(pictures(first));
+    quiet(last);
+  });
+
   it.each([
     ['吸着だけ', [snap('D', 1800, 'd2', 'z')]],
     ['吸着した後、同じ角を 1850 年に動かす', [snap('D', 1800, 'd2', 'z'), (r: DomainRoot) => edit(r, 'D', 1850, (f) => f, [['z', 21, 10]])]],
