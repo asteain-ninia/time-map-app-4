@@ -770,6 +770,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
 
   const [pendingUnsaved, setPendingUnsaved] = useState<PendingUnsaved | null>(null);
   const [pendingRepair, setPendingRepair] = useState<PendingRepair | null>(null);
+  // 修復の行は、修復を試しに当てて並べる（`buildRepairRows`）。この部品を描き直すたびに並べ直さない。
+  const repairContext = useMemo(
+    () => (pendingRepair === null ? undefined : { project: pendingRepair.project, calendar, tried: pendingRepair.tried }),
+    [pendingRepair, calendar],
+  );
   const [pendingBackupList, setPendingBackupList] = useState<PendingBackupList | null>(null);
   // 増分 8D の手直し: 一覧の地物数は板を出したあとで 1 行ずつ埋める（id → 数。読めなければ null）。
   // `backupListGenRef` は板の世代番号で、閉じた・元のファイルを選び直した板へ古い数を書かない。
@@ -1870,11 +1875,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           onModalChange={props.onPreSaveModalChange}
         />
       )}
-      {pendingRepair !== null && (
+      {pendingRepair !== null && repairContext !== undefined && (
         <RepairDialog
           report={pendingRepair.report}
           namer={pendingRepair.namer}
-          context={{ project: pendingRepair.project, calendar, tried: pendingRepair.tried }}
+          context={repairContext}
           onResolve={pendingRepair.resolve}
           unresolved={repairUnresolved}
         />

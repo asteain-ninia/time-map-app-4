@@ -53,7 +53,7 @@ import { withName } from '../src/domain/attributes';
 import { resolveAt } from '../src/domain/anchor-series';
 import { createEditProposal } from '../src/domain/consistency/types';
 import { applyEditProposal } from '../src/domain/editing/apply-proposal';
-import { findHistoryContaining } from '../src/domain/editing/anchor-write';
+import { findHistoryIn } from '../src/domain/editing/containing-history';
 import type { FeatureSnapshot } from '../src/domain/editing/edit-flow';
 import { FEATURE_KIND, withAttributes, type AggregateFeature, type Feature } from '../src/domain/feature';
 import { existenceIndexOf, recordedChildrenAt } from '../src/domain/hierarchy/existence';
@@ -71,6 +71,7 @@ import { getCalendar } from '../src/domain/time/calendar';
 import { normalize } from '../src/domain/time/normalized';
 import { timePointYear, type TimePoint } from '../src/domain/time/time-point';
 import { buildTmap, readTmap } from '../src/shell/io/tmap';
+import { alignOpenedProject } from '../src/ui/file-ops/align-opened-project';
 
 // --- 設定値 -----------------------------------------------------------------
 
@@ -442,7 +443,7 @@ function effectiveFeature(
   featureId: FeatureId,
   at: TimePoint,
 ): Feature | undefined {
-  const found = findHistoryContaining(project, featureId, at, calendar);
+  const found = findHistoryIn(project.histories, featureId);
   if (found === undefined) return undefined;
   const resolution = resolveAt(found.history.series, at, calendar);
   if (resolution.kind !== 'present') return undefined;
@@ -452,7 +453,7 @@ function effectiveFeature(
 /**
  * 「名前を変える」属性編集を 1 回。アプリと同じ経路
  * （createEditProposal で編集案を組み、applyEditProposal で当てる）を通す。
- * 子の編集が親の系列に書かれる `findHistoryContaining` の振る舞いもそのまま使う。
+ * 編集は地物自身の系列に書かれる（`findHistoryIn` が引く歴史）。
  */
 function renameOnce(
   project: DomainProject,
@@ -697,7 +698,7 @@ function main(): void {
   if (!extracted.ok) throw new Error(`readTmap に失敗: ${extracted.message}`);
   const parsed = parseManifest(extracted.contents.manifest);
   if (!isParsed(parsed)) throw new Error(`parseManifest に失敗: ${JSON.stringify(parsed)}`);
-  const baseProject = manifestToProject(parsed.manifest);
+  const baseProject = alignOpenedProject(manifestToProject(parsed.manifest), calendar).project;
   const assets: Assets = {
     baseMapImage: extracted.contents.baseMapImage,
   };

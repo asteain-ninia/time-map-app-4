@@ -24,7 +24,7 @@ import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingReplacedWhile
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type MoveTime, type SessionStore } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
-import { TOOL_ID, TOOL_KEY_COMMANDS, isAddTool, isSelectTool } from './shell/tools';
+import { TOOL_ID, TOOL_KEY_COMMANDS, isAddTool } from './shell/tools';
 import {
   APP_STRINGS,
   DRAFT_DISCARD_STRINGS,
@@ -68,7 +68,6 @@ import './file-ops/basemap-aspect.css';
 import './help-tools/help-tools.css';
 
 import { getCalendar } from '../domain/time/calendar';
-import { createGeoParams } from '../domain/geo/geo-params';
 import { ErrorBoundary } from './discovery/index';
 import { useDiagnosticLogger } from './discovery/useDiagnosticLogger';
 import { DisplayOptionsSlot } from './discovery/DisplayOptions';
@@ -116,9 +115,8 @@ import {
   SurveyMapBridge,
   SurveyMeasurementPanel,
   SurveyOptionBar,
-  SURVEY_STRINGS,
-  surveyLineMenuItems,
 } from './survey/index';
+import { useSurveyLineCommands } from './survey/useSurveyLineCommands';
 import './survey/survey.css';
 import { HelpToolsController } from './help-tools/index';
 import { buildMarkedHighlight } from '../render/reaffiliation-batch';
@@ -170,11 +168,9 @@ import { CursorPositionStore } from './shell/cursor-position';
 import { AppIdentity } from './shell/AppIdentity';
 import { StatusBarContent } from './shell/StatusBarContent';
 import {
-  STATUS_TONE,
   StatusMessageStore,
   moveTrailerKey,
   stageDraftDiscardMoveTrailer,
-  type StatusAction,
   type StatusMessage,
 } from './shell/status-message';
 import { RESULT_STRINGS } from './shell/command-result';
@@ -193,7 +189,7 @@ import {
   type FocusOwner,
 } from './shell/focus-owner';
 import { type DraftingTool, type ToolPointUndoChange } from './shell/tool-keys';
-import { ESCAPE_STEP, escapeHasWork, nextEscapeStep } from './shell/escape-ladder';
+import { useDeselectCommand } from './useDeselectCommand';
 import { SidebarFocusStore } from './shell/sidebar-focus';
 import {
   GridToggleControl,
@@ -242,7 +238,6 @@ import { createDetailValuesReader } from './property/derived-values';
 import { projectSettingsOfRoot } from './file-ops/ui-settings-bridge';
 import {
   HIT_KIND,
-  withoutVertexSet,
   type NextTargetPreference,
 } from '../domain/selection';
 import { EDIT_REFUSAL, vertexRenamesOfSnapshot, type AggregateMovePlan, type EditRefusalKind } from '../domain/editing/index';
@@ -852,30 +847,9 @@ export function App(): JSX.Element {
     [announceToolTargetGone],
   );
 
-  /**
-   * **直前に消した測量の線を戻す**（増分 8C の手直し / 反証 #2）。状態行の［戻す］と、
-   * 線を消した直後の Ctrl+Z（下の `runUndo`）の 2 つの入口が、この 1 本を通る。
-   * 覚えが無ければ何もしない（`false`）。
-   */
-  const restoreRemovedSurveyLine = useCallback((): boolean => {
-    if (!store.getState().surveyRestoreRemovedLine()) return false;
-    statusMessageStore.success(SURVEY_STRINGS.lineRestored);
-    return true;
-  }, [store, statusMessageStore]);
-  /**
-   * 状態行の［戻す］ボタン。**同じオブジェクトを使い回す** ―― 続けて 2 本消しても状態行の
-   * 文は同じで、ボタンは押した時点の覚え（最後に消した 1 本）を読む。覚えが捨てられたら
-   * 下の購読がボタンだけを外す（文は残す。教訓 5.12）。
-   */
-  const surveyRestoreActionRef = useRef<StatusAction | null>(null);
-  surveyRestoreActionRef.current ??= {
-    label: SURVEY_STRINGS.restoreLineAction,
-    run: () => {
-      restoreRemovedSurveyLineRef.current();
-    },
-  };
-  const restoreRemovedSurveyLineRef = useRef(restoreRemovedSurveyLine);
-  restoreRemovedSurveyLineRef.current = restoreRemovedSurveyLine;
+  // 測量の線の右クリックメニューの項目と、線の削除・直前に消した線を戻す操作。
+  const { restoreRemovedSurveyLine, surveyRestoreActionRef, surveyMenuItemsFor, removeSurveyLine } =
+    useSurveyLineCommands(store, statusMessageStore);
 
   // B405: 道具が戻す点を持っている間、編集メニューの「元に戻す」はその点を戻す。
   // 道具は Ctrl+Z が点へ届く局面だけ実行関数を登録する（`shell/tool-keys`）。
@@ -2374,115 +2348,8 @@ export function App(): JSX.Element {
     ],
   );
 
-  /**
-   * 右クリックが測量の線に当たったときの項目（増分 8C / 設計書 §E.1 V15）。距離は
-   * 読み取りと同じ `projectSettings` の 2 値から測る（教訓 5.29）。開いた瞬間に 1 度だけ呼ばれ、
-   * メニューが項目を凍結する。
-   */
-  const surveyMenuItemsFor = useCallback(
-    (lineIds: readonly number[]) => {
-      const s = store.getState();
-      return surveyLineMenuItems(
-        s.survey.lines,
-        lineIds,
-        createGeoParams(s.projectSettings.equatorLengthKm, s.projectSettings.flattening),
-      );
-    },
-    [store],
-  );
-  /**
-   * 「この線を消す」。もう無い id（メニューを開いてからクリアした等）なら何もしない。
-   * 消せたら状態行に「測量の線を消しました［戻す］」を出す（増分 8C の手直し / 反証 #2）。
-   */
-  const removeSurveyLine = useCallback(
-    (lineId: number): void => {
-      const before = store.getState().survey;
-      store.getState().surveyRemoveLine(lineId);
-      if (store.getState().survey === before) return;
-      const action = surveyRestoreActionRef.current;
-      statusMessageStore.set(SURVEY_STRINGS.lineRemoved, STATUS_TONE.Success, action ?? undefined);
-    },
-    [store, statusMessageStore],
-  );
-
-  // HB5-4 選択解除 — Escape / 編集メニュー「選択解除」clears the active-feature + vertex
-  // selection through the SINGLE U22 clear path (store.clearSelection → EMPTY_SELECTION;
-  // no re-implementation, 教訓 5.29). It routes through the SAME global shortcut
-  // dispatcher (useShortcuts) as the other 編集 commands, which STANDS DOWN whenever a
-  // modal or a tool-draft owns the keyboard (shortcutsSuspended). So a live draft-cancel /
-  // modal-close keeps Escape priority (task HB5-4): this handler is only reached when NO
-  // draft / modal is active. `canRun` gates on a live selection so the menu item / Escape
-  // are a no-op (and the menu item disables) when nothing is selected; permissions.ts
-  // already 表示専用モードでは一括無効化 (EditDeselect ∈ EDITING_COMMANDS).
-  useEffect(() => {
-    /**
-     * **Escape の階段の下 3 段**（設計書 §D.4 / `shell/escape-ladder.ts`。増分 5c）。
-     *
-     * 旧版は 1 回で `clearSelection()`（頂点と地物を同時に空）だった。頂点を 3 つ
-     * 選んだあと「地物だけ選んだ状態へ戻したい」ときに戻り道が無く、選び直しに
-     * なっていた。**1 段ずつ戻す**ことで「連打すれば必ず素の状態」と「1 つ前へ戻る」
-     * の両方が成り立つ。
-     *
-     * 上の段（板・ポップオーバー・入力欄・道具の下書き）は、それぞれの部品が捕捉段の
-     * Escape を持っていて下へ流さないので、ここへは来ない。
-     */
-    const ladderInput = (): {
-      hasVertexSelection: boolean;
-      hasActiveFeature: boolean;
-      hasNonSelectTool: boolean;
-    } => {
-      const s = store.getState();
-      return {
-        hasVertexSelection: s.selection.vertexIds.size > 0 && s.selection.vertexOwner !== null,
-        hasActiveFeature: s.selection.activeFeature !== null,
-        hasNonSelectTool: !isSelectTool(s.activeTool),
-      };
-    };
-    registry.register(COMMAND_ID.EditDeselect, {
-      run: () => {
-        const s = store.getState();
-        switch (nextEscapeStep(ladderInput())) {
-          case ESCAPE_STEP.ClearVertices:
-            s.restoreSelection(withoutVertexSet(s.selection));
-            return;
-          case ESCAPE_STEP.ClearFeature: {
-            const active = s.selection.activeFeature;
-            // B422: 道具の打ちかけを持ったまま選択を外すときは、右の欄の既存の確認を先に通す。
-            // ［元の場所に戻る］ではまだ何も動いていないので、選択・年月とも動かさない。
-            const drawingTool = isAddTool(s.activeTool) || s.activeTool === TOOL_ID.EditKnife ||
-              s.activeTool === TOOL_ID.EditRing || s.activeTool === TOOL_ID.EditDrill;
-            if (active !== null && drawingTool && toolDraftRef.current && propertyDraftStatus.get() === active) {
-              const proceed = (): boolean => {
-                const live = store.getState();
-                if (!deferredIntentStillCurrent(s, live,
-                  () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext))) return false;
-                live.clearSelection();
-                return true;
-              };
-              if (propertyDraftStatus.askBeforeDeselect(active, { proceed })) return;
-            }
-            s.clearSelection();
-            return;
-          }
-          case ESCAPE_STEP.ResetTool:
-            // 「選択」＝ 道具を外した状態。選択はもう空なので、ここで消えるものは無い。
-            s.setActiveTool(null);
-            // **印は Escape では外さない**（司令塔の決定 (6)）。道具を降りても一覧に印が
-            // 残っていることと、外し方を言う（黙って残さない。設計適合 指摘 1）。
-            if (s.ledger.marked.size > 0) {
-              statusMessageStore.notice(APP_STRINGS.marksStayAfterEscape(s.ledger.marked.size));
-            }
-            return;
-          case ESCAPE_STEP.None:
-            return;
-        }
-      },
-      canRun: () => escapeHasWork(ladderInput()),
-    });
-    return () => {
-      registry.unregister(COMMAND_ID.EditDeselect);
-    };
-  }, [registry, store, statusMessageStore, propertyDraftStatus, calendar]);
+  // Escape と編集メニューの［選択解除］。選んだものを 1 段ずつ外す。
+  useDeselectCommand({ registry, store, statusMessageStore, propertyDraftStatus, toolDraftRef });
 
   // Re-root the history on a store domain swap we did NOT author via a command. A
   // subscribe bridge (技術方針 2.5: React 外のストアを subscribe で監視) compares the live

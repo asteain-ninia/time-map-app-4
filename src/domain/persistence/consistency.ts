@@ -738,11 +738,8 @@ function detectOrphanHistories(histories: readonly FeatureHistory[]): Inconsiste
 // Each FeatureHistory is keyed by the stable id of the feature it OWNS, and that
 // ownership must be UNIQUE: a feature's series is the single source of its state
 // through time (教訓5.30). When two histories carry the same featureId — a corrupt
-// or hand-edited file, or a legacy export — an edit-time lookup (U44
-// findHistoryContaining) can no longer deterministically route an edit to the
-// intended timeline (an edit at a later period may resolve into an earlier duplicate;
-// Codex U44 true-positive). U44 was hardened to route by effective containment at the
-// edit time, but the duplicate state itself is still inconsistent and must be flagged
+// or hand-edited file, or a legacy export — an edit can no longer tell which
+// timeline it belongs to (`findHistoryIn` takes the first one), so it must be flagged
 // so a load / repair never silently keeps an ambiguous timeline. One inconsistency is
 // emitted per offending featureId, naming every history index sharing it.
 

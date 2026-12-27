@@ -28,7 +28,7 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { checkConsistency, NEVER_EXISTS_DETAIL, type Inconsistency } from './consistency';
-import { REPAIR_OPTION, repairOptionsFor, repairOptionsInContext } from './repair';
+import { LEAF_DEFAULT, REPAIR_OPTION, repairOptionsFor, repairOptionsInContext } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
 import { checkBeforeSave, PRE_SAVE_PROBLEM } from './pre-save';
 import type { DomainProject, FeatureHistory } from './serialize';
@@ -176,6 +176,6 @@ describe('読み込みの修復（B191-2）', () => {
     ]);
     const row = rowOf(root, NEVER_EXISTS_DETAIL.Aggregate);
     expect(row.featureIds).toEqual([asFeatureId('Q')]);
-    expect(repairOptionsInContext(row, root, calendar).options.map((o) => o.id)).toEqual([REPAIR_OPTION.KeepEmptyAggregate]);
+    expect(repairOptionsInContext(row, LEAF_DEFAULT.Materialize).options.map((o) => o.id)).toEqual([REPAIR_OPTION.KeepEmptyAggregate]);
   });
 });

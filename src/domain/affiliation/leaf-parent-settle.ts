@@ -35,7 +35,6 @@ import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import {
   featureDisplayName,
   isDirectDomainLeaf,
-  visibleFeatureName,
   FEATURE_KIND,
   pruneVertexStore,
   type LeafFeature,
@@ -44,7 +43,7 @@ import {
 import { idToString, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
-import { featureDisplayNameIn, featureRecordAtIn } from '../editing/containing-history';
+import { featureDisplayNameIn } from '../editing/containing-history';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -353,35 +352,27 @@ export function settleLeafParentsAfterIntervalEdit(
     const bad = intersectIntervals(within, twoDirectOnly.get(parentId) ?? [], calendar);
     if (bad.length === 0) continue;
     const at = bad[0]!.start;
-    const record = featureRecordAtIn(histories, parentId, at, calendar);
     return {
       ok: false,
       reason: {
         code: 'parentLeafWithChildren',
         at,
         parentId,
-        parentName:
-          (record === undefined ? null : visibleFeatureName(record)) ??
-          featureDisplayNameIn(histories, parentId, at, calendar) ??
-          idToString(parentId),
+        parentName: featureDisplayNameIn(histories, parentId, at, calendar) ?? idToString(parentId),
       },
     };
   }
   const left = newlyLeafWithChildren(was, histories, candidates, calendar);
   for (const [parentId, intervals] of left) {
     const at = intervals[0]!.start;
-    const record = featureRecordAtIn(histories, parentId, at, calendar);
     return {
       ok: false,
       reason: {
         code: 'parentLeafWithChildren',
         at,
         parentId,
-        // その年に居て名前が無ければ id、居なければ名前は記録から引く（B432・仮決定 74）。
-        parentName:
-          (record === undefined ? null : visibleFeatureName(record)) ??
-          featureDisplayNameIn(histories, parentId, at, calendar) ??
-          idToString(parentId),
+        // 名前が無ければ id で呼ぶ（B432・仮決定 74）。
+        parentName: featureDisplayNameIn(histories, parentId, at, calendar) ?? idToString(parentId),
       },
     };
   }

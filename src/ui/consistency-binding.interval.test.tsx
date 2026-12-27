@@ -119,12 +119,6 @@ const anchorOf = (owner: string, year: number) => asAnchorId(`a-${owner}-${Strin
 const loadIssues = (root: DomainRoot): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => i.kind);
 
-/** {@link loadIssues} のうち、置き場の検出（B58）を除いたもの。上位領域の歴史の錨の中に下位領域を書いた形を
- * 題にしたテスト（材料がその形）だけが使う。 */
-const loadIssuesBesidesPlacement = (root: DomainRoot): readonly string[] =>
-  checkConsistency(root, calendar)
-    .inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-    .map((i) => i.kind);
 /** 保存して開き直した形（保存の形式を往復させる）。 */
 function reopened(root: DomainRoot): DomainRoot {
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
@@ -780,17 +774,17 @@ describe('座標の食い違いの検出の残り（B131 の審査 3・5）', ()
   });
 
   it('集約地物の終わりを延ばして断るときは、延ばした集約地物の名前で言い、食い違う下位領域を添える', () => {
-    // P は 1000〜1400 年。錨の中に自分の系列を持たない C1・C2 が入る。M は C1 と p・q を共有し、1500 年に p を動かす。
+    // P は 1000〜1400 年。直轄領 C1 と下位領域 C2 が居る。P の終わりを延ばすと直轄領も続く。M は C1 と p・q を共有し、1500 年に p を動かす。
     const C1_IDS = ['c0', 'p', 'q', 'c3'];
     const C2_IDS = ['d0', 'd1', 'd2', 'd3'];
-    const root = project([
+    const root = project(eachInOwnSeries([
       history('P', [
         {
           year: 1000,
           end: 1400,
           features: [
             createAggregateFeature(asFeatureId('P'), createBasicAttributes('Pの名', 0, 9999), COLOR),
-            leaf('C1', C1_IDS, 'P'),
+            { ...leaf('C1', C1_IDS, 'P'), directDomain: true },
             leaf('C2', C2_IDS, 'P'),
           ],
           vertices: [...bodies('c', box(0, 10, 0, 10), C1_IDS), ...bodies('d', box(-20, -12, 0, 10), C2_IDS)],
@@ -800,13 +794,13 @@ describe('座標の食い違いの検出の残り（B131 の審査 3・5）', ()
         { year: 1000, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
         { year: 1500, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) },
       ]),
-    ]);
-    expect(loadIssuesBesidesPlacement(root)).toEqual([]);
+    ], calendar));
+    expect(loadIssues(root)).toEqual([]);
     const { result } = started(root, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), timePointYear(1700)));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     if (result.status !== PROCESS_STATUS.Rejected) return;
     expect(result.message).toBe(
-      CONSISTENCY_BINDING_TEXT.intervalVertexDivergenceOfPart('Pの名', 'C1の名', 'Mの名', '1500年'),
+      CONSISTENCY_BINDING_TEXT.intervalVertexDivergenceOfPart('Pの名', 'Pの名 直轄領', 'Mの名', '1500年'),
     );
   });
 });

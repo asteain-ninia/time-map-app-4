@@ -8,6 +8,7 @@ import { createAnchor } from '../anchor';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createEditProposal } from '../consistency/types';
+import { eachInOwnSeries } from '../deletion/fixtures';
 import { createAggregateFeature, createLeafFeature, referencedVertexIds, type Feature } from '../feature';
 import { asAnchorId, type VertexId } from '../ids';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
@@ -65,9 +66,10 @@ function history(
   };
 }
 
+/** `histories` は上位領域の錨へ下位領域を並べて書いてよい。下位領域ごとの歴史へ分けて組む。 */
 function project(histories: readonly FeatureHistory[]): DomainProject {
   return {
-    histories,
+    histories: eachInOwnSeries(histories, calendar),
     settings: {
       calendarId: 'gregorian',
       gridSpacingDeg: 10,
@@ -124,7 +126,7 @@ function anchorYears(root: DomainProject, owner: string): number[] {
     .series.entries.map((e) => e.start.year);
 }
 
-/** 国（集約）の錨に州 A が居候し、州 B は自分の系列、隣は州 B と頂点 s を共有する。 */
+/** 国（集約）の下に州 A・州 B が居て、どれも 1000 年と 1500 年に錨を持つ。隣は州 B と頂点 s を共有する。 */
 function nestedProject(): DomainProject {
   const country = createAggregateFeature(fid('国'), ATTRS, COLOR);
   const a = leaf('州A', '国', ['a0', 'a1', 'ab']);
@@ -147,11 +149,11 @@ function nestedProject(): DomainProject {
 }
 
 describe('集約地物を動かす確定', () => {
-  it('親の錨の下位領域も自分の系列の下位領域も動き、外と共有する頂点は動かない', () => {
+  it('下位領域が全部動き、外と共有する頂点は動かない', () => {
     const { after } = moveAggregate(nestedProject(), '国', 10, 5);
-    expect(coordinateIn(after, '国', 1000, 'a0')).toEqual(coord(10, 5));
+    expect(coordinateIn(after, '州A', 1000, 'a0')).toEqual(coord(10, 5));
     // 下位領域どうしの共有頂点は、引いている 2 つの系列の両方で動く。
-    expect(coordinateIn(after, '国', 1000, 'ab')).toEqual(coord(11, 6));
+    expect(coordinateIn(after, '州A', 1000, 'ab')).toEqual(coord(11, 6));
     expect(coordinateIn(after, '州B', 1000, 'ab')).toEqual(coord(11, 6));
     expect(coordinateIn(after, '州B', 1000, 'b1')).toEqual(coord(12, 5));
     // 外の面と共有している頂点は動かず、隣の系列は同じ値のまま。
@@ -164,14 +166,14 @@ describe('集約地物を動かす確定', () => {
   it('T に引いていない系列へ錨を増やさない: 押した年に錨があれば増えない', () => {
     const before = nestedProject();
     const { after } = moveAggregate(before, '国', 10, 5);
-    expect(anchorYears(after, '国')).toEqual(anchorYears(before, '国'));
+    for (const id of ['国', '州A']) expect(anchorYears(after, id)).toEqual(anchorYears(before, id));
     expect(anchorYears(after, '州B')).toEqual(anchorYears(before, '州B'));
     expect(after.histories.find((h) => h.featureId === fid('隣'))).toBe(
       before.histories.find((h) => h.featureId === fid('隣')),
     );
   });
 
-  it('下位領域が全部自分の系列を持つなら、集約地物の系列は 1 本も増えない', () => {
+  it('押した年に錨が無ければ下位領域にだけ錨ができ、集約地物の系列は変わらない', () => {
     const country = createAggregateFeature(fid('国'), ATTRS, COLOR);
     const before = project([
       history('国', [{ year: 900, features: [country], vertices: [] }]),
@@ -193,10 +195,10 @@ describe('集約地物を動かす確定', () => {
     expect(coordinateIn(after, '州', 1000, 'a')).toEqual(coord(1, 1));
   });
 
-  it('後の年の錨へ、自分の系列の下位領域のぶんも引き継ぎ、その数を数える', () => {
+  it('後の年の錨へ、下位領域のぶんを全部引き継ぎ、その数を数える', () => {
     const before = nestedProject();
     const { after, proposal } = moveAggregate(before, '国', 10, 5);
-    expect(coordinateIn(after, '国', 1500, 'a0')).toEqual(coord(10, 5));
+    expect(coordinateIn(after, '州A', 1500, 'a0')).toEqual(coord(10, 5));
     expect(coordinateIn(after, '州B', 1500, 'b1')).toEqual(coord(12, 5));
     expect(coordinateIn(after, '州B', 1500, 's')).toEqual(coord(2, 1));
     expect(reportVertexCarryForward(before, proposal, calendar)).toEqual({
@@ -223,8 +225,8 @@ describe('集約地物を動かす確定', () => {
       ]),
     ]);
     const { after } = moveAggregate(before, '国', 10, 5);
-    expect(coordinateIn(after, '国', 1500, 'a')).toEqual(coord(0, -3));
-    expect(coordinateIn(after, '国', 1500, 'b')).toEqual(coord(11, 5));
+    expect(coordinateIn(after, '州A', 1500, 'a')).toEqual(coord(0, -3));
+    expect(coordinateIn(after, '州A', 1500, 'b')).toEqual(coord(11, 5));
   });
 
   it('集約地物の錨にも隣の錨にも、引いていない頂点の体を置いていかない', () => {
@@ -371,11 +373,11 @@ describe('集約地物の移動と付け替え対応（頂点不変化を集約�
     );
   }
 
-  function refsIn(root: DomainProject, owner: string, year: number, feature: string) {
+  function refsIn(root: DomainProject, owner: string, year: number) {
     const h = root.histories.find((x) => x.featureId === fid(owner))!;
     const r = resolveAt(h.series, timePointYear(year), calendar);
     if (r.kind !== 'present') throw new Error('居ない');
-    return referencedVertexIds(r.entry.anchor.snapshot.features.find((f) => f.id === fid(feature))!);
+    return referencedVertexIds(r.entry.anchor.snapshot.features.find((f) => f.id === fid(owner))!);
   }
 
   it('動く頂点は新しい番号になり、下位領域どうしの共有相手も全部付け替わる。外と共有する頂点は番号を保つ', () => {
@@ -391,15 +393,15 @@ describe('集約地物の移動と付け替え対応（頂点不変化を集約�
       ]),
     );
     const after = applyEditProposal(before, renamed, calendar);
-    // 編集年: 親の錨に居る州 A も、自分の系列の州 B も、新しい番号を引く。
-    expect(refsIn(after, '国', 1000, '州A')).toEqual([vid('a0-moved'), vid('a1-moved'), vid('ab-moved')]);
-    expect(refsIn(after, '州B', 1000, '州B')).toEqual([vid('ab-moved'), vid('b1-moved'), vid('s')]);
-    expect(coordinateIn(after, '国', 1000, 'a0-moved')).toEqual(coord(10, 5));
-    expect(coordinateIn(after, '国', 1000, 'ab-moved')).toEqual(coord(11, 6));
+    // 編集年: 州 A も州 B も、新しい番号を引く。
+    expect(refsIn(after, '州A', 1000)).toEqual([vid('a0-moved'), vid('a1-moved'), vid('ab-moved')]);
+    expect(refsIn(after, '州B', 1000)).toEqual([vid('ab-moved'), vid('b1-moved'), vid('s')]);
+    expect(coordinateIn(after, '州A', 1000, 'a0-moved')).toEqual(coord(10, 5));
+    expect(coordinateIn(after, '州A', 1000, 'ab-moved')).toEqual(coord(11, 6));
     expect(coordinateIn(after, '州B', 1000, 'ab-moved')).toEqual(coord(11, 6));
     expect(coordinateIn(after, '州B', 1000, 'b1-moved')).toEqual(coord(12, 5));
     // 旧番号の体は編集年の写しに残らない。
-    expect(coordinateIn(after, '国', 1000, 'a0')).toBeUndefined();
+    expect(coordinateIn(after, '州A', 1000, 'a0')).toBeUndefined();
     expect(coordinateIn(after, '州B', 1000, 'ab')).toBeUndefined();
     // 外の面と共有して動かない頂点は旧番号・旧座標のまま、隣の系列は同じ値のまま。
     expect(coordinateIn(after, '州B', 1000, 's')).toEqual(coord(2, 1));
@@ -431,9 +433,9 @@ describe('集約地物の移動と付け替え対応（頂点不変化を集約�
       ]),
     );
     const after = applyEditProposal(before, renamed, calendar);
-    expect(refsIn(after, '国', 1500, '州A')).toEqual([vid('a0-moved'), vid('a1-moved'), vid('ab-moved')]);
-    expect(refsIn(after, '州B', 1500, '州B')).toEqual([vid('ab-moved'), vid('b1-moved'), vid('s')]);
-    expect(coordinateIn(after, '国', 1500, 'a0-moved')).toEqual(coord(10, 5));
+    expect(refsIn(after, '州A', 1500)).toEqual([vid('a0-moved'), vid('a1-moved'), vid('ab-moved')]);
+    expect(refsIn(after, '州B', 1500)).toEqual([vid('ab-moved'), vid('b1-moved'), vid('s')]);
+    expect(coordinateIn(after, '州A', 1500, 'a0-moved')).toEqual(coord(10, 5));
     expect(coordinateIn(after, '州B', 1500, 'b1-moved')).toEqual(coord(12, 5));
     expect(coordinateIn(after, '州B', 1500, 's')).toEqual(coord(2, 1));
     expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
@@ -468,11 +470,11 @@ describe('集約地物の移動と付け替え対応（頂点不変化を集約�
       ]),
     );
     const after = applyEditProposal(before, renamed, calendar);
-    expect(refsIn(after, '国', 1000, '州A')).toEqual([vid('a-moved'), vid('b-moved'), vid('c-moved')]);
+    expect(refsIn(after, '州A', 1000)).toEqual([vid('a-moved'), vid('b-moved'), vid('c-moved')]);
     // 1500 年に本当に動く a は旧番号・記録の座標のまま、b・c は付け替えが引き継がれる。
-    expect(refsIn(after, '国', 1500, '州A')).toEqual([vid('a'), vid('b-moved'), vid('c-moved')]);
-    expect(coordinateIn(after, '国', 1500, 'a')).toEqual(coord(0, -3));
-    expect(coordinateIn(after, '国', 1500, 'b-moved')).toEqual(coord(11, 5));
+    expect(refsIn(after, '州A', 1500)).toEqual([vid('a'), vid('b-moved'), vid('c-moved')]);
+    expect(coordinateIn(after, '州A', 1500, 'a')).toEqual(coord(0, -3));
+    expect(coordinateIn(after, '州A', 1500, 'b-moved')).toEqual(coord(11, 5));
     expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
   });
 
@@ -482,7 +484,7 @@ describe('集約地物の移動と付け替え対応（頂点不変化を集約�
     // n1 は隣の頂点で、編集年に別の点の体がある。
     const renamed = withRenames(proposal, new Map([['a0', 'n1']]));
     const after = applyEditProposal(before, renamed, calendar);
-    expect(coordinateIn(after, '国', 1000, 'a0')).toEqual(coord(10, 5));
+    expect(coordinateIn(after, '州A', 1000, 'a0')).toEqual(coord(10, 5));
     expect(coordinateIn(after, '隣', 1000, 'n1')).toEqual(coord(3, 0));
     expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
     expect(reportVertexCarryForward(before, renamed, calendar)).toEqual(

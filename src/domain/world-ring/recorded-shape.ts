@@ -10,7 +10,7 @@ import { ringSelfCrossingCount, ringZeroLengthEdgeCount } from '../geometry/pred
 import { quantizeRing } from '../geometry/quantize';
 import { ringCoordinates, type RingFlaws } from '../geometry/ring-flaws';
 import { leafShapePieces } from '../hierarchy/resolve-shape';
-import { RING_KIND, type Ring, type Shape } from '../ring';
+import { RING_KIND, shapeCirclesWorld, type Ring, type Shape } from '../ring';
 import type { VertexStore } from '../vertex';
 import {
   circlingCoast,
@@ -18,10 +18,12 @@ import {
   developedRing,
   isReadableRing,
   worldAreaKm2,
+  WORLD_RING_KIND,
   worldRingOf,
   type CirclingRing,
   type WorldArea,
   type WorldPiece,
+  type WorldRing,
 } from './world-ring';
 
 type VertexLookup = (vertexId: Ring['vertexIds'][number]) => WorldCoordinate | undefined;
@@ -71,7 +73,42 @@ export function resolveWorldArea(shape: Shape, store: VertexStore): WorldArea | 
     const [outer, ...holes] = rings;
     out.push({ outer: outer!, holes });
   }
-  return out;
+  return shapeCirclesWorld(shape) ? sharedArea(out) : out;
+}
+
+/** {@link sharedArea} が覚える面の数。1 回の確定で行き来する面（削る前と後、相手、その写し）が入る数にする。 */
+const SHARED_AREAS = 8;
+/** 最近読んだ、一周の輪を持つ面。新しい順。 */
+const recentAreas: WorldArea[] = [];
+
+/**
+ * 最近読んだ面と、輪の種類・並び・座標が全部同じなら、前の面を返す。重なりの検出・削り・確定前の検査は、同じ記録を
+ * それぞれ読み直す。面ごとの控え（展開・共通部分）を、その間で使い回せるようにする（B820）。
+ */
+function sharedArea(area: WorldArea): WorldArea {
+  const at = recentAreas.findIndex((known) => sameArea(known, area));
+  const shared = at < 0 ? area : recentAreas.splice(at, 1)[0]!;
+  recentAreas.unshift(shared);
+  recentAreas.length = Math.min(recentAreas.length, SHARED_AREAS);
+  return shared;
+}
+
+function sameArea(a: WorldArea, b: WorldArea): boolean {
+  return a.length === b.length && a.every((piece, i) => {
+    const other = b[i]!;
+    return sameRing(piece.outer, other.outer) &&
+      piece.holes.length === other.holes.length &&
+      piece.holes.every((hole, j) => sameRing(hole, other.holes[j]!));
+  });
+}
+
+function sameRing(a: WorldRing, b: WorldRing): boolean {
+  if (a.kind !== b.kind || a.points.length !== b.points.length) return false;
+  if (a.kind === WORLD_RING_KIND.Circling && b.kind === WORLD_RING_KIND.Circling && a.poleSide !== b.poleSide) return false;
+  return a.points.every((p, i) => {
+    const q = b.points[i]!;
+    return p === q || (Object.is(p.lon, q.lon) && Object.is(p.lat, q.lat));
+  });
 }
 
 /** 記録の輪 `ring` を、その頂点の座標 `points` で {@link circlingFlaws} に掛ける。一周の輪でなければ undefined。 */

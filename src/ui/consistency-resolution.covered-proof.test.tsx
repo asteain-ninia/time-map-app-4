@@ -9,9 +9,9 @@ vi.mock('../domain/world-ring/world-area-ops', async (original) => {
   const real = await original<typeof import('../domain/world-ring/world-area-ops')>();
   return {
     ...real,
-    combineWorldAreas: (...args: Parameters<typeof real.combineWorldAreas>) => {
+    combineWorldAreasSteps: (...args: Parameters<typeof real.combineWorldAreasSteps>) => {
       if (args[0] === 'difference') work.differences += 1;
-      return real.combineWorldAreas(...args);
+      return real.combineWorldAreasSteps(...args);
     },
   };
 });

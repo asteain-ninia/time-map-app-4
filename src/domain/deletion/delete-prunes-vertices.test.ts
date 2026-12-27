@@ -1,8 +1,7 @@
-// 地物を消したら、その地物しか引いていなかった頂点の体も錨の頂点表から消える（現状.md B40）。
+// 地物を消した後の錨の頂点表には、残る地物が引く頂点の体だけがある（B40）。
 //
-// 残すと保存データが太るだけでなく、消えた地物の古い写しが「同じ年に同じ頂点の座標が食い違う」と
+// 引かれていない体を残すと保存データが太るだけでなく、その古い写しが「同じ年に同じ頂点の座標が食い違う」と
 // 読み込みの検査に言われる（隣がその頂点を動かしても、誰も引いていない写しは動かないので）。
-// 削除以外の確定（分ける・結ぶ・穴あけ・所属変更）はもともと `pruneVertexStore` で揃えている。
 //
 //   npx vitest run src/domain/deletion/delete-prunes-vertices.test.ts
 
@@ -73,9 +72,8 @@ function historyOf(owner: string, features: readonly Feature[], vertices: readon
 }
 
 /**
- * 集約地物 F の錨に子 a・b が居候していて（実データの集約地物と同じ形）、外に自分の系列を持つ c が居る。
- *   - a と b は s を共有する。a と c は x を共有する。
- *   - a1 は a だけが引く。
+ * 集約地物 F の下に a・b、外に c が居る。a と b は s を、a と c は x を共有する。b の表には、b の引かない頂点 x と
+ * どこからも引かれない old の体が余っている（錨の表に余りがあるファイル）。
  */
 function world(): DomainProject {
   const a = leaf('a', 'F', ['s', 'x', 'a1']);
@@ -84,11 +82,9 @@ function world(): DomainProject {
   const f = createAggregateFeature(fid('F'), ATTRS, COLOR);
   return {
     histories: [
-      historyOf(
-        'F',
-        [f, a, b],
-        [body('s', 0, 0), body('x', 0, 10), body('a1', -10, 5), body('b1', 10, 0), body('b2', 10, -10)],
-      ),
+      historyOf('F', [f], []),
+      historyOf('a', [a], [body('s', 0, 0), body('x', 0, 10), body('a1', -10, 5)]),
+      historyOf('b', [b], [body('s', 0, 0), body('b1', 10, 0), body('b2', 10, -10), body('x', 0, 10), body('old', 40, 40)]),
       historyOf('c', [c], [body('x', 0, 10), body('c1', 10, 20), body('c2', 0, 20)]),
     ],
     settings: DEFAULT_SETTINGS,
@@ -109,15 +105,16 @@ function reopen(p: DomainProject): DomainProject {
   return manifestToProject(parsed.manifest);
 }
 
-describe('地物を消すと、誰も引かなくなった頂点の体も消える（B40）', () => {
-  it('消した地物だけが引いていた頂点は錨の表から消え、残る地物が引く頂点は残る', () => {
+describe('地物を消した後の錨の表に、引かれない頂点の体を残さない（B40）', () => {
+  it('消した地物の歴史は無くなり、残る地物の錨の表は、その地物が引く頂点だけになる', () => {
     const before = world();
-    expect(bodiesOf(before, 'F')).toEqual(['a1', 'b1', 'b2', 's', 'x']);
+    expect(bodiesOf(before, 'b')).toEqual(['b1', 'b2', 'old', 's', 'x']);
     const done = deleteFeatureFromHistories(before.histories, fid('a'), calendar);
     expect(done).not.toBeNull();
     const after: DomainProject = { ...before, histories: done!.histories };
-    // a1 と x は F の錨の誰も引かなくなった。s は b が引くので残る。
-    expect(bodiesOf(after, 'F')).toEqual(['b1', 'b2', 's']);
+    expect(after.histories.map((h) => h.featureId)).toEqual(['F', 'b', 'c'].map(fid));
+    // a と共有していた s は、b が引くので残る。
+    expect(bodiesOf(after, 'b')).toEqual(['b1', 'b2', 's']);
     // c の錨は c が引く頂点をそのまま持つ。
     expect(bodiesOf(after, 'c')).toEqual(['c1', 'c2', 'x']);
   });
@@ -138,13 +135,10 @@ describe('地物を消すと、誰も引かなくなった頂点の体も消え�
       calendar,
     );
 
-    // 材料は上位領域の歴史の錨に下位領域が書かれた形（この題の形）なので、置き場の検出（B58）は数えない。
-    const report = checkConsistency(reopen(moved), calendar);
-    expect(report.inconsistencies.filter((i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence)).toEqual([]);
-    expect(report.inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)).toEqual([]);
+    expect(checkConsistency(reopen(moved), calendar).inconsistencies).toEqual([]);
   });
 
-  it('修復の「読み込みから除外」でも、除外した地物だけが引いていた頂点は表に残らない', () => {
+  it('修復の「読み込みから除外」でも、除外した地物の歴史は無くなり、残る地物の錨は変わらない', () => {
     const before = world();
     const inc: Inconsistency = {
       kind: INCONSISTENCY.RingHierarchyInvalid,
@@ -152,7 +146,7 @@ describe('地物を消すと、誰も引かなくなった頂点の体も消え�
       featureNames: [],
     };
     const after = applyRepair(before, inc, REPAIR_OPTION.DropRingHierarchyFeature, calendar);
-    expect(bodiesOf(after, 'F')).toEqual(['b1', 'b2', 's']);
+    expect(after.histories.map((h) => h.featureId)).toEqual(['F', 'b', 'c'].map(fid));
     expect(bodiesOf(after, 'c')).toEqual(['c1', 'c2', 'x']);
   });
 });

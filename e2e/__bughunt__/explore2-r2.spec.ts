@@ -54,21 +54,22 @@ import {
   listedFeatureCount,
 } from '../helpers';
 import { assertClickable, fitHalf, placeSquareScene } from './scene-layout';
+import { createExploration, showSidebarTab } from './explore-probes';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
 mkdirSync(shotDir, { recursive: true });
 
-interface Anomaly {
-  readonly kind: string;
-  readonly detail: string;
-}
-
-const anomalies: Anomaly[] = [];
-function record(kind: string, detail: string): void {
-  anomalies.push({ kind, detail });
-  console.log(`BUGHUNT:${kind}: ${detail}`);
-}
+const {
+  anomalies,
+  record,
+  activeFeature,
+  attachListeners,
+  checkCamera,
+  checkAnchorOrdering,
+  clickMenuCommand,
+  diagFeatureCount,
+} = createExploration();
 
 let shotN = 0;
 async function shot(page: Page, label: string): Promise<void> {
@@ -79,127 +80,6 @@ async function shot(page: Page, label: string): Promise<void> {
     await page.screenshot({ path: file });
   } catch (e) {
     record('screenshot-fail', `${label}: ${String(e)}`);
-  }
-}
-
-function attachListeners(page: Page): void {
-  page.on('console', (msg) => {
-    const type = msg.type();
-    const text = msg.text();
-    if (text.startsWith('BUGHUNT')) return; // our own scraping lines
-    if (type === 'error') {
-      record('console.error', text);
-    } else if (type === 'warning') {
-      if (/Warning:|React|Each child|deprecated|act\(/i.test(text)) {
-        record('react.warning', text);
-      } else {
-        record('console.warning', text);
-      }
-    }
-  });
-  page.on('pageerror', (err) => record('pageerror', `${err.name}: ${err.message}`));
-  page.on('crash', () => record('page.crash', 'renderer crashed'));
-  void page.addInitScript(() => {
-    window.addEventListener('unhandledrejection', (ev) => {
-      console.error(`UNHANDLED_REJECTION: ${String((ev as PromiseRejectionEvent).reason)}`);
-    });
-  });
-}
-
-// --- camera hooks: NaN/Infinity gate -----------------------------------------
-async function checkCamera(page: Page, where: string): Promise<void> {
-  const layer = page.getByTestId('map-input-layer');
-  for (const a of ['data-pan-x', 'data-pan-y', 'data-zoom']) {
-    const raw = await layer.getAttribute(a).catch(() => null);
-    if (raw === null) continue;
-    const v = Number(raw);
-    if (!Number.isFinite(v)) record('coord-nonfinite', `${where}: ${a}=${raw}`);
-  }
-}
-
-async function activeFeature(page: Page): Promise<string> {
-  const t = ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
-  if (/NaN|undefined|null|Infinity/.test(t)) {
-    record('selection-malformed', `active-feature="${t}"`);
-  }
-  return t;
-}
-
-async function showSidebarTab(page: Page, key: 'events' | 'features' | 'properties'): Promise<void> {
-  // HB6: 地物一覧 / 錨一覧 are unified into the「一覧」tab (現在時刻 = 旧地物一覧 /
-  // 通史 = 旧錨一覧 のモードトグル). 'features' → 現在時刻, 'events' → 通史.
-  const tabKey = key === 'properties' ? 'properties' : 'list';
-  const tab = page.getByTestId(`sidebar-tab-${tabKey}`);
-  if (await tab.isVisible().catch(() => false)) {
-    await tab.click().catch(() => undefined);
-  }
-  if (key !== 'properties') {
-    const mode = page.getByTestId(key === 'features' ? 'list-mode-current' : 'list-mode-history');
-    if (await mode.isVisible().catch(() => false)) {
-      await mode.click().catch(() => undefined);
-    }
-  }
-}
-
-async function featureListCount(page: Page): Promise<number> {
-  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の真実源は
-  // `unified-list-count` の表示で、共通ヘルパ 1 本に寄せてある（helpers.listedFeatureCount）。
-  return listedFeatureCount(page);
-}
-
-async function clickMenuCommand(page: Page, menu: string, commandId: string): Promise<boolean> {
-  await returnToViewMode(page);
-  await page.getByTestId(`menu-${menu}`).click();
-  const items = page.getByTestId(`menu-items-${menu}`);
-  if (!(await items.isVisible().catch(() => false))) {
-    record('menu-not-open', `menu-${menu} did not open`);
-    return false;
-  }
-  const item = items.locator(`[data-command="${commandId}"]`);
-  if (!(await item.isVisible().catch(() => false))) {
-    record('menu-item-missing', `${commandId} not visible in menu-${menu}`);
-    return false;
-  }
-  if (!(await item.isEnabled().catch(() => false))) {
-    record('menu-item-disabled', `${commandId} is disabled (dead command?)`);
-    await page.getByTestId(`menu-${menu}`).click().catch(() => undefined);
-    return false;
-  }
-  await item.click();
-  return true;
-}
-
-async function diagFeatureCount(page: Page): Promise<number> {
-  if (!(await clickMenuCommand(page, 'help', 'help.diagnostics'))) return Number.NaN;
-  await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
-  const raw = ((await page.getByTestId('diagnostics-feature-count').textContent()) ?? '').trim();
-  if (/NaN|Infinity|undefined/.test(raw)) record('diag-count-malformed', `feature-count="${raw}"`);
-  await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
-  await page.keyboard.press('Escape').catch(() => undefined);
-  return Number(raw);
-}
-
-async function checkAnchorOrdering(page: Page, where: string): Promise<void> {
-  const rows = page.locator('[data-testid^="anchor-row-"]');
-  const n = await rows.count();
-  if (n === 0) return;
-  const starts: number[] = [];
-  for (let i = 0; i < n; i += 1) {
-    const txt = ((await rows.nth(i).textContent()) ?? '').trim();
-    if (/NaN|Infinity|undefined/.test(txt)) {
-      record('anchor-row-malformed', `${where}: anchor row ${i} text="${txt}"`);
-    }
-    const m = txt.match(/-?\d+/);
-    if (m) starts.push(Number(m[0]));
-  }
-  for (let i = 1; i < starts.length; i += 1) {
-    const prev = starts[i - 1];
-    const cur = starts[i];
-    if (prev === undefined || cur === undefined) continue;
-    if (cur < prev) {
-      record('anchor-order-violation', `${where}: anchor starts not ascending: ${prev} then ${cur}`);
-      break;
-    }
   }
 }
 
@@ -347,7 +227,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
 
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
-      const countBeforeSplit = await featureListCount(page);
+      const countBeforeSplit = await listedFeatureCount(page);
 
       if (await armKnife(page)) {
         await shot(page, 'knife-armed');
@@ -451,7 +331,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
         // The split should leave the count at countBeforeSplit + 1 (1 -> 2).
         await returnToViewMode(page);
         await showSidebarTab(page, 'features');
-        const countAfterSplit = await featureListCount(page);
+        const countAfterSplit = await listedFeatureCount(page);
         const diagAfterSplit = await diagFeatureCount(page);
         if (Number.isFinite(diagAfterSplit) && diagAfterSplit !== countAfterSplit) {
           record('view-count-mismatch-split', `feature-list=${countAfterSplit} diagnostics=${diagAfterSplit}`);
@@ -469,7 +349,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
-      const countBeforeChild = await featureListCount(page);
+      const countBeforeChild = await listedFeatureCount(page);
       // Add a small face offset away (avoid same-time overlap conflicts), choosing
       // the first real parent option (index 1 — index 0 is usually the なし/none row).
       const child = await commitFace(page, childCx, childCy, childHalf, { chooseParentIndex: 1, name: 'child-face' });
@@ -481,7 +361,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       await checkCamera(page, 'after-child-face');
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
-      const countAfterChild = await featureListCount(page);
+      const countAfterChild = await listedFeatureCount(page);
       const diagAfterChild = await diagFeatureCount(page);
       if (Number.isFinite(diagAfterChild) && diagAfterChild !== countAfterChild) {
         record('view-count-mismatch-child', `feature-list=${countAfterChild} diagnostics=${diagAfterChild}`);
@@ -579,7 +459,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
-      const countBeforeDel = await featureListCount(page);
+      const countBeforeDel = await listedFeatureCount(page);
       const flist = page.locator('[data-testid^="feature-list-item-"]');
       if ((await flist.count()) > 0) {
         await flist.first().click();
@@ -593,7 +473,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
         await page.waitForTimeout(150);
         await returnToViewMode(page);
         await showSidebarTab(page, 'features');
-        const countAfterDel = await featureListCount(page);
+        const countAfterDel = await listedFeatureCount(page);
         if (countBeforeDel > 0 && countAfterDel !== countBeforeDel - 1) {
           record('delete-count', `expected delete ${countBeforeDel}->${countBeforeDel - 1}, got ${countAfterDel}`);
         }
@@ -607,7 +487,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
         }
         await returnToViewMode(page);
         await showSidebarTab(page, 'features');
-        const countAfterUndo = await featureListCount(page);
+        const countAfterUndo = await listedFeatureCount(page);
         if (countBeforeDel > 0 && countAfterUndo !== countBeforeDel) {
           record('delete-undo-identity', `delete∘undo not identity: ${countBeforeDel} -> ${countAfterDel} -> ${countAfterUndo}`);
         }

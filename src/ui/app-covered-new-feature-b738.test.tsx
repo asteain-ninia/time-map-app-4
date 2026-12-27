@@ -147,8 +147,14 @@ describe('B738: 新しくできるはずの地物が、重なりの解決で全�
         .filter((input) => input.closest('label')?.textContent?.includes('ワイ') === true);
       act(() => { for (const input of kept) fireEvent.click(input); });
       await app.flush();
+      expect(screen.getByTestId('conflict-apply')).not.toBeDisabled();
       await app.click('conflict-apply');
-      await app.flush();
+      await waitFor(() => {
+        if (!app.has('conflict-dialog')) return;
+        expect(screen.getByTestId('conflict-apply')).toHaveAttribute('aria-busy', 'false');
+        expect(app.has('conflict-rejection'), app.text('conflict-rejection')).toBe(false);
+        expect(document.querySelector('[data-testid^="conflict-row-"][data-state="unresolved"]')).not.toBeNull();
+      });
     }
     await waitFor(() => expect(app.has('conflict-dialog')).toBe(false));
     expect(names(app)).toEqual(['q', 'y']);

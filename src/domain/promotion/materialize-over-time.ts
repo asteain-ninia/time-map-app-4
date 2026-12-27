@@ -156,8 +156,7 @@ export function lazyMint(project: HistoriesHolder, alsoAvoid?: ReadonlySet<strin
 }
 
 /**
- * その年の記録の断面の全部の地物と頂点（`hierarchy/existence.ts` の `recordedSliceAt`。同じ id の地物は先に見えた
- * ほう）。呼び手は全部、確定の途中の記録を読む書く側（直轄領の作り替え・後始末・延ばした期間の形）なので、存在の
+ * その年の記録の断面の全部の地物と頂点（`hierarchy/existence.ts` の `recordedSliceAt`）。呼び手は全部、確定の途中の記録を読む書く側（直轄領の作り替え・後始末・延ばした期間の形）なので、存在の
  * 読み取りを通さない（読み取った答えを記録へ書き戻さない。B191 の D8）。確定の途中には、所属変更で末端地物の下へ
  * 移した直轄領のように、読み取りでは存在しない記録がある。読み取りを通すと、その直轄領を下位領域に数えずに、
  * 行き先の作り替えが空振りして確定が投げた（問 2 の段 Q2-1 の前後の比べ）。
@@ -168,14 +167,7 @@ export function effectiveStateAt(
   calendar: Calendar,
 ): { readonly features: readonly Feature[]; readonly store: VertexStore } {
   const slice = recordedSliceAt(firstOwnerHistories(project.histories), atTime, calendar);
-  const features: Feature[] = [];
-  const seen = new Set<FeatureId>();
-  for (const f of slice.features) {
-    if (seen.has(f.id)) continue;
-    seen.add(f.id);
-    features.push(f);
-  }
-  return { features, store: sliceVertexStore(slice) };
+  return { features: slice.features, store: sliceVertexStore(slice) };
 }
 
 /**

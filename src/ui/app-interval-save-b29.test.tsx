@@ -1,7 +1,7 @@
 // B29: 右サイドバーの存続期間（始まり・終わり・終わりを外す）は、名前などと一緒に［保存］で確定する。
 // App を丸ごと描いて、保存・取り消し・捨てる前の確認・重なりの解決・歴史の錨の削除を画面と同じ配線で見る。
 
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -196,6 +196,7 @@ describe('B29: 名前などと存続期間を 1 回の［保存］で確定す�
         fireEvent.click(document.querySelector('[data-testid^="policy-"]')!);
       });
       await app.click('conflict-apply');
+      await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
     }
     const [own, neighbour] = app.store.getState().domain.histories;
     expect(own!.series.entries[0]!.start.year).toBe(1300);
@@ -235,6 +236,7 @@ describe('B29: 名前などと存続期間を 1 回の［保存］で確定す�
         fireEvent.click(document.querySelector('[data-testid^="policy-"]')!);
       });
       await app.click('conflict-apply');
+      await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
     }
     const colorAt = (year: number) => featureByIdAt(app.store.getState().domain, timePointYear(year), fid('b'))!.color;
     expect(colorAt(950).autoColorEnabled).toBe(true);
@@ -596,7 +598,7 @@ describe('B29: 重なりの解決', () => {
       fireEvent.click(document.querySelector('[data-testid^="policy-"]')!);
     });
     await app.click('conflict-apply');
-    expect(app.has('conflict-dialog')).toBe(false);
+    await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
     const after = app.store.getState().domain;
     const colorOf = (id: string): string | undefined => featureByIdAt(after, timePointYear(1000), fid(id))?.color.fillColor;
     expect(colorOf('b')).toBeDefined();
@@ -628,7 +630,7 @@ describe('B29: 重なりの解決', () => {
       fireEvent.click(document.querySelector('[data-testid^="policy-"]')!);
     });
     await app.click('conflict-apply');
-    expect(app.has('conflict-dialog')).toBe(false);
+    await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(app.text('statusbar-result')).toMatch(/^基本情報の変更を実行しました。この年に歴史の錨を作成しました。改名したビーとシーの重なりを解消しました/);
     expect(nameAt(app, 1350)).toBe(NEW_NAME);
@@ -753,7 +755,7 @@ describe('B29: 歴史の錨の削除は、確認の後に確定する', () => {
       fireEvent.click(document.querySelector('[data-testid^="policy-"]')!);
     });
     await app.click('conflict-apply');
-    expect(app.has('conflict-dialog')).toBe(false);
+    await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(nameValue()).toBe('ビー');
     expect(app.text('app-can-undo')).toBe('1');

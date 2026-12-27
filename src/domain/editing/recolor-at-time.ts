@@ -17,7 +17,7 @@ import { pruneVertexStore, withColor, type Feature } from '../feature';
 import { colorInfoEqual, type ColorInfo } from '../attributes';
 import type { FeatureHistory } from '../persistence/serialize';
 import { syncDirectDomainLooks } from '../promotion/direct-domain-follow';
-import { recordInSeriesAt, snapshotAtTimeContains } from './containing-history';
+import { recordInSeriesAt } from './containing-history';
 import { anchorFor, snapshotOrEmpty } from './anchor-write';
 
 /**
@@ -57,7 +57,7 @@ export interface FeatureColorWrite {
  * **結果が 1 件ずつと同じである理由**: 色だけの書き込みは、`anchorTime` に効いている錨が
  * 載せている地物の id の集まりを変えない（既にある錨は中身の色だけを替え、無ければ効いている
  * 錨の地物を写した錨を差し込む）。だから
- * 「どの系列に書くか」（持ち主の歴史のうち、その年に地物を載せている最初の 1 本）は、先の書き込みの
+ * 「どの系列に書くか」（その年に地物を載せている、持ち主の歴史）は、先の書き込みの
  * 前でも後でも同じ系列になる。探すのは元の系列の並びで 1 度だけ行い、同じ系列への書き込みは
  * 並びの順に重ねる（後の書き込みは先の書き込みが作った錨を書き替える ―― 1 件ずつと同じ）。
  *
@@ -183,24 +183,20 @@ export function colorWriteSpans(
 }
 
 /**
- * `featureId` を持ち主とする歴史のうち、`anchorTime` にその地物を載せている最初の歴史の位置を、系列の並びを 1 度だけ
- * 見て引けるようにする（純粋）。{@link findHistoryContainingIn} の段 1・段 2 と同じ答えで、見るのは持ち主の歴史だけ
- * （B58 の残りの (2)。ほかの地物の歴史の錨に載る記録へは書かない。B412）。段 3 の受け皿は持たない: 色だけの
- * 書き込みは既にある地物の色を替えるだけなので、その年に地物を載せている歴史が無ければ何も書かない。
+ * `featureId` の歴史の位置を、系列の並びを 1 度だけ見て引けるようにする（純粋）。色だけの書き込みは既にある地物の色を
+ * 替えるだけなので、`anchorTime` に地物が載っていなければ undefined。
  */
 function createHistoryLocator(
   histories: readonly FeatureHistory[],
   anchorTime: TimePoint,
   calendar: Calendar,
 ): (featureId: FeatureId) => number | undefined {
-  const owned = new Map<FeatureId, number[]>();
-  histories.forEach((h, i) => {
-    const list = owned.get(h.featureId);
-    if (list === undefined) owned.set(h.featureId, [i]);
-    else list.push(i);
-  });
-  return (featureId) =>
-    owned.get(featureId)?.find((i) => snapshotAtTimeContains(histories[i]!, featureId, anchorTime, calendar));
+  const owned = new Map(histories.map((h, i) => [h.featureId, i] as const));
+  return (featureId) => {
+    const i = owned.get(featureId);
+    if (i === undefined) return undefined;
+    return recordInSeriesAt(histories[i]!.series, featureId, anchorTime, calendar) === undefined ? undefined : i;
+  };
 }
 
 /** 1 つの系列の中で、`featureId` の色を `anchorTime` から書き替えた系列（純粋）。 */
