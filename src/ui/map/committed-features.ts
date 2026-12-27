@@ -50,7 +50,7 @@ import {
   type PresentationFor,
 } from '../../render/display-bridge';
 import { withOpacity } from '../../render/grid-layer';
-import { activeColor } from '../../render/feature-layer';
+import { activeColor, NAME_ROLE } from '../../render/feature-layer';
 import type {
   EvaluatedFeature,
   EvaluatedLine,
@@ -122,7 +122,7 @@ function buildAreas(
   areaFeaturesById: ReadonlyMap<FeatureId, Feature>,
   selectedId: FeatureId | null,
   filtered: FilteredDisplay | null,
-  alwaysDrawn: ReadonlySet<FeatureId>,
+  paintedWhenHidden: ReadonlySet<FeatureId>,
 ): EvaluatedFeature[] {
   const presentationFor: PresentationFor = (shape) => {
     const feature = areaFeaturesById.get(shape.featureId);
@@ -156,9 +156,10 @@ function buildAreas(
   // 同じである。
   const out: EvaluatedFeature[] = [];
   for (const shape of resolved.shapes) {
-    // 設計書 §D.6 の規則 1: 選択中の地物と親までの道筋は、表示条件に関わらず必ず描く。
-    // 「選んだのに地図に何も出ない」という状態を構造的に無くす。
-    if (!filtered.visibleIds.has(shape.featureId) && !alwaysDrawn.has(shape.featureId)) {
+    // 設計書 §D.6 の規則 1: 選択中の地物は、表示条件に関わらず必ず塗って描く。
+    // 「選んだのに地図に何も出ない」という状態を構造的に無くす。隠れている上位領域は、
+    // 枠線だけのものとして後で追加する（B332）。
+    if (!filtered.visibleIds.has(shape.featureId) && !paintedWhenHidden.has(shape.featureId)) {
       continue;
     }
     out.push(toEvaluatedArea(shape, presentationFor(shape)));
@@ -324,9 +325,9 @@ export function computeCommittedFeatures(
 
   // 選択したものは必ず地図に見える（設計書 §D.6 / C10）。
   // 選択中の地物と親までの道筋を集め、次の 3 つを行う。
-  // 1. 表示条件で除外されても描く。
-  // 2. `resolved.shapes` に入っていなければ、自身の形を別に解決して追加する。
-  //    深さで畳まれた選択は塗り、それ以外は枠線だけにする（B128）。
+  // 1. 選択中の地物は、表示条件で除外されても塗って描く。
+  // 2. 元の位置に塗って描かれていないものは追加する。
+  //    深さで畳まれた選択は塗り、それ以外は枠線だけにする（B128・B332）。
   // 3. 選択中の地物と追加したものを描画列の上へ重ねる。順序は根が下、選択中の地物が上である。
   // 何を追加するか、塗るか枠線だけかは、当たり判定と同じ `selectionPathFor`（決め方は
   // `missingAlwaysDrawnDecisions` の 1 つ）を使う。
@@ -337,7 +338,6 @@ export function computeCommittedFeatures(
   // 性能上の鉄則）。非 `null` のときは非表示地物を除外し、地物ごとの不透明度をスタイルに反映する。
   const filtered = resolveFilteredDisplay(resolution, filter);
   const path = selectionPathFor(resolution, selectedId, filtered === null ? null : filtered.visibleIds);
-  const alwaysDrawn = path.ids;
 
   // 面情報を U34 に通す（集約形状・深さ・フォーカスを適用する）。
   // 表示用の ID 索引には、世代ごとに 1 度だけ構築された選択状態非依存の `areaFeaturesById` を使う。
@@ -348,11 +348,11 @@ export function computeCommittedFeatures(
     areaFeaturesById,
     selectedId,
     filtered,
-    alwaysDrawn,
+    path.paintedWhenHidden,
   );
 
-  // 2. `resolved.shapes` に 1 本も入っていない道筋の地物は、自身の形を解決したものを追加する
-  //    （解き方はドメインの単一の `resolveDisplayShapes` であり、`selectionPathFor` が呼び出す）。
+  // 2. 元の位置に塗って描かれていない道筋の地物を追加する
+  //    （形の解き方はドメインの単一の `resolveDisplayShapes` であり、`selectionPathFor` が呼び出す）。
   //    深さで畳まれた選択（深さ 0 の表示における深さ 1 の州など）は塗る。
   //    上位領域と、深さで開いている選択中の集約地物は枠線だけにする。
   //    塗ると下位領域の上に和の形を塗り重ねて覆ってしまうためである（B128）。
@@ -387,8 +387,8 @@ export function computeCommittedFeatures(
     let filterOpacity = 1;
     if (filtered !== null) {
       const verdict = filtered.displayById.get(feature.id);
-      // 設計書 §D.6 の規則 1: 選択中のもの（と道筋）は表示条件に関わらず必ず描く。
-      if ((verdict === undefined || !verdict.visible) && !alwaysDrawn.has(feature.id)) {
+      // 設計書 §D.6 の規則 1: 選択中のものは表示条件に関わらず必ず描く。
+      if ((verdict === undefined || !verdict.visible) && !path.paintedWhenHidden.has(feature.id)) {
         continue;
       }
       filterOpacity = drawnOpacity(verdict);
@@ -458,6 +458,17 @@ export function computeCommittedFeatures(
       // 末端地物と集約地物の面情報は、上記の U34 の経路で処理する。
       default:
         break;
+    }
+  }
+
+  // 選んだ地物と上位領域の名前が重なるときに、どちらを残すかを描画側が見分けるための印（B327）。
+  if (path.ids.size > 1) {
+    for (const [i, f] of out.entries()) {
+      if (f.kind !== 'area' || !path.ids.has(f.id as unknown as FeatureId)) continue;
+      out[i] = {
+        ...f,
+        nameRole: f.id === (selectedId as string | null) ? NAME_ROLE.Selected : NAME_ROLE.Ancestor,
+      };
     }
   }
 

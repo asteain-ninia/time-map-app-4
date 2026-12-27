@@ -65,6 +65,13 @@ export default defineConfig({
     // transform math and the renderer contract against a fake 2D context / mock
     // renderer, so they too run in the same Node environment without jsdom
     // (技術方針 2.5; VTransform is renderer-independent, 技術方針 2.4 / NFR 5.8).
+    // 1 件の上限。既定の 5 秒では、App を丸ごと描く検査が GitHub Actions
+    // （4 vCPU に 8 並行）の負荷で超えることがある（実測: 手元 1.4 秒の検査が
+    // 5.6 秒）。時間切れは非同期の検査を止めないので、走り続けた検査が後片付けと
+    // 次の検査を壊し、1 件の時間切れが同じファイルの残り全部の失敗になる
+    // （B671 の 8 件）。上限は「止まった検査を切り上げる」ためのもので、
+    // 速さの判定ではないので、負荷でも超えない長さにする。
+    testTimeout: 30_000,
     include: [
       // テスト基盤そのものの検査（「検査が走っているか」を見る 1 本がここに居る）。
       'src/test-support/**/*.test.ts',
@@ -96,6 +103,8 @@ export default defineConfig({
       // preview build (U19 描画コマンド列の再利用). These import only pure `.ts`
       // (domain consistency/geometry + render feature-layer), so they run in node.
       'src/ui/conflict/**/*.test.ts',
+      // 結合の、画面を使わない検査（隣の境の確かめ）。
+      'src/ui/merge/**/*.test.ts',
       // U32 property-panel pure-logic tests: selection-display judgment (FR-83),
       // 時間バー time↔pixel mapping + label occupancy (FR-60), open-detail-panels
       // model (FR-99), edit-intent no-op guard (FR-97). These import only pure
