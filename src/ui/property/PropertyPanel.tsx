@@ -94,7 +94,7 @@ import { originText } from './origin-text';
 import { OriginRow } from './OriginRow';
 import { useModalChannels } from '../a11y/index';
 
-import { AnchorSection, type StartEditorSignal } from './AnchorSection';
+import { AnchorSection, type IntervalEditorSignal } from './AnchorSection';
 import type { AnchorStartEditStore } from './anchor-start-edit';
 import { BasicInfoForm } from './BasicInfoForm';
 import {
@@ -594,25 +594,27 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const anchorRowsRef = useRef(anchorRows);
   anchorRowsRef.current = anchorRows;
   // 合図は **どの地物に対するものか**も持つ（地物を替えたあとに古い合図で節が開かない）。
-  const [startEditorSignal, setStartEditorSignal] = useState<
-    (StartEditorSignal & { readonly featureId: FeatureId | null }) | null
+  const [intervalEditorSignal, setIntervalEditorSignal] = useState<
+    (IntervalEditorSignal & { readonly featureId: FeatureId | null }) | null
   >(null);
   const targetFeatureIdRef = useRef(targetFeatureId);
   targetFeatureIdRef.current = targetFeatureId;
+  const openIntervalEditor = useCallback((anchorId: AnchorId, field: IntervalEditorSignal['field']): void => {
+    setIntervalEditorSignal((prev) => ({
+      anchorId,
+      field,
+      n: (prev?.n ?? 0) + 1,
+      featureId: targetFeatureIdRef.current,
+    }));
+  }, []);
   useEffect(() => {
     if (anchorStartEdit === undefined) return;
     return anchorStartEdit.subscribe((anchorId) => {
       const row = anchorRowsRef.current.find((r) => r.entry.anchor.id === anchorId);
       if (row === undefined) return;
-      handleSelectAnchor(row.entry, () => {
-        setStartEditorSignal((prev) => ({
-          anchorId,
-          n: (prev?.n ?? 0) + 1,
-          featureId: targetFeatureIdRef.current,
-        }));
-      });
+      handleSelectAnchor(row.entry, () => openIntervalEditor(anchorId, 'start'));
     });
-  }, [anchorStartEdit, handleSelectAnchor]);
+  }, [anchorStartEdit, handleSelectAnchor, openIntervalEditor]);
 
   // --- 保存の行き先（設計書 §D.3 の表） -------------------------------------
   const editPlan: EditPlan = useMemo(() => {
@@ -1299,6 +1301,23 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     };
   }, [targetFeatureId, onEndHere, currentTime, existence, ownSeries, calendar, anchorLookup, domain]);
 
+  /**
+   * 「…で終了します。」の横の［存続期間を編集］（B591）。終了年を持つ歴史の錨の、終了年の欄を開く。その錨に印が
+   * 付いていなければ、一覧の行を選択したときと同じく印と表示中の年を移してから開く。下位領域が存在しなくなって
+   * 終わる年は、歴史の錨の終了年ではないので出さない。
+   */
+  const endingEntry = useMemo<AnchorEntry | null>(() => {
+    if (existence.kind !== 'present' || existence.endsAt === null || existence.endCause !== null) return null;
+    const endsAt = existence.endsAt;
+    return anchorRows.find((r) => r.entry.end !== null && compareNormalizedTime(r.entry.end, endsAt, calendar) === 0)?.entry ?? null;
+  }, [existence, anchorRows, calendar]);
+  const editEndYear = useCallback((): void => {
+    if (endingEntry === null) return;
+    const id = endingEntry.anchor.id;
+    if (id === effectiveAnchorId) openIntervalEditor(id, 'end');
+    else handleSelectAnchor(endingEntry, () => openIntervalEditor(id, 'end'));
+  }, [endingEntry, effectiveAnchorId, handleSelectAnchor, openIntervalEditor]);
+
   /** 影響の一覧を押した瞬間に解く（全錨の走査なので、開いている間は再計算しない）。 */
   const resolveDeleteImpactPort = props.resolveDeleteImpact;
   const resolveDeleteImpactRef = useCallback(
@@ -1418,9 +1437,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           : {})}
         onModalChange={propertyModals.channel('anchor-delete-impact')}
         resolveParentName={resolveParentName}
-        openStartEditor={
-          startEditorSignal !== null && startEditorSignal.featureId === targetFeatureId
-            ? startEditorSignal
+        openIntervalEditor={
+          intervalEditorSignal !== null && intervalEditorSignal.featureId === targetFeatureId
+            ? intervalEditorSignal
             : null
         }
       />
@@ -1633,6 +1652,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 originLines={originLines}
                 {...(parentActions === null ? {} : parentActions)}
                 {...(endHereAction === null ? {} : endHereAction)}
+                {...(endingEntry === null || ownSeries === null || anchorIntervalDispatch === undefined
+                  ? {} : { onEditEndYear: editEndYear, editEndYearDisabled: !intervalEditable })}
               />
 
               {anchorSection}
