@@ -84,7 +84,7 @@ import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-
 import { labelledMakeCommand } from './consistency-command';
 import { type SpatialDetectorFor, introducedOverlapsDetector } from './consistency-overlap-detector';
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
-import { FollowedLongEdges } from './followed-long-edges';
+import { FollowedRingChecks } from './followed-ring-checks';
 import { vertexDivergencesIntroduced } from './vertex-divergence-gate';
 import { rejectionOfThrow } from './rejection-of-throw';
 import { sameShapes } from './same-records';
@@ -286,8 +286,8 @@ function checkConstraints(resultState: DomainRoot): readonly unknown[] {
  * 重なりの検出・削りは、どれもそろった後の形を見る。そろえても読めない輪が残る確定と、そろえると編集の前と同じ形になる
  * 確定（極の点だけの移動・削除）は断る。
  *
- * 重なりの解決で削った面が、残した面の頂点のより新しい年の移動に追従して長い辺を持ち、削り直しても残る確定も断る
- * （{@link FollowedLongEdges}。B626）。
+ * 重なりの解決で削った面が、残した面の頂点のより新しい年の移動に追従して輪が壊れ、削り直しても残る確定も断る
+ * （{@link FollowedRingChecks}。B626・B991）。
  */
 export function bindPortsToProposal<Snapshot>(
   access: DomainRootAccess,
@@ -300,8 +300,8 @@ export function bindPortsToProposal<Snapshot>(
   keepsFrom?: TimePoint | null,
 ): ConsistencyPorts<DomainRoot, Snapshot> {
   const detectSpatial = detector(access, proposal, spatialCache);
-  const longEdges = new FollowedLongEdges(calendar);
-  const trim = applyResolutionAt(access, proposal.anchorTime, stopOf, longEdges);
+  const followedRings = new FollowedRingChecks(calendar);
+  const trim = applyResolutionAt(access, proposal.anchorTime, stopOf, followedRings);
   const aligned = (state: DomainRoot): DomainRoot => alignPoleCorners(access.getRoot(), state, calendar);
   const trimmed = (state: DomainRoot | undefined): DomainRoot | undefined => (state === undefined ? undefined : aligned(state));
   let cornersAligned = false;
@@ -323,7 +323,7 @@ export function bindPortsToProposal<Snapshot>(
       const root = access.getRoot();
       const violations = base.checkBeforeCommit?.(finalState, trialState) ?? [];
       if (violations.length > 0) return violations;
-      const followed = longEdges.violations(finalState);
+      const followed = followedRings.violations(finalState);
       if (followed.length > 0) return followed;
       const unaligned = unalignedPoleViolations(root, finalState);
       if (unaligned.length > 0 || !cornersAligned || !sameShapes(root, finalState)) return unaligned;

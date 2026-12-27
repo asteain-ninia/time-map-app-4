@@ -66,7 +66,7 @@ import { buildWeldIndex, vertexCoordKey, weldRingVertices, type WeldIndex } from
 import { liesMidEdge } from '../domain/knife/split-geometry';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
-import { FollowedLongEdges } from './followed-long-edges';
+import { FollowedRingChecks } from './followed-ring-checks';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 import { vertexNamesOver } from '../domain/snap-mark';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
@@ -303,13 +303,13 @@ const NOTHING_WITHHELD: ReadonlySet<VertexId> = new Set();
  * `rows` は同じ回に当てる全部の行（当てる順）。同じ地物を削る行が 2 つ以上あれば、残す側の地物を合わせて見て、
  * 合わせて全部覆われる年は一部ずつ削らずに存在を切る（B668。下の `resolveWith` の注記）。渡さなければ 1 行ずつ見る。
  *
- * `longEdges` は、削った面の追従で長い辺ができた輪の覚え（B626）。呼び手が、確定する形の違反を読む。
+ * `followedRings` は、削った面の追従で壊れた輪の覚え（B626・B991）。呼び手が、確定する形の違反を読む。
  */
 export function applyResolutionAt(
   access: DomainRootAccess,
   anchorTime: TimePoint,
   stopOf?: StopOf,
-  longEdges: FollowedLongEdges = new FollowedLongEdges(calendar),
+  followedRings: FollowedRingChecks = new FollowedRingChecks(calendar),
 ): ((state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => DomainRoot | undefined) & {
   readonly steps: (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => TrimSteps;
 } {
@@ -442,7 +442,7 @@ export function applyResolutionAt(
     // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
     const written: DomainRoot = { ...state, histories };
     const followed = followCitedVerticesAt(state, written, adjustId, time, calendar, later);
-    longEdges.record(written, followed, trimmed, time);
+    followedRings.record(written, followed, trimmed, time);
     const pairs = weldedCorners(adjust, vertices, trimmed, built.vertices, priority);
     // 後追いが後の年の錨を書いていなければ、戻した頂点は後の年に動かない（速さのため、まずこれだけを見る）。
     if (sliding !== undefined && followed !== written) {
@@ -514,14 +514,14 @@ export function applyResolutionAt(
         next = yield* trimAt(work, time, resolution, inside, withheld, sliding, stop, nextSlice);
       }
       if (next === undefined) return undefined;
-      // この削りに追従した、より新しい年の形に長い辺があれば、すぐにその年をこの解決に入る前の形へ戻す（B626）。長い辺は
+      // この削りに追従した、より新しい年の輪が壊れたら、すぐにその年をこの解決に入る前の形へ戻す（B626・B991）。長い辺は
       // 反対回りに読まれるので、残したまま進むと、その年の削りも、合わせて全部覆われるかの判定（B668）も、違う土地を読む。
       // 戻した年は、残した面と重なるなら、この後の年として削る。戻せない年は、確定の関門が断る。
       const restoredYears: TimePoint[] = [];
-      for (const at of longEdges.yearsOf(adjustId)) {
+      for (const at of followedRings.yearsOf(adjustId)) {
         const restored = sourceBeforeTrim(state, next, adjustId, at);
         if (restored === undefined) continue;
-        longEdges.forget(adjustId, at);
+        followedRings.forget(adjustId, at);
         restoredYears.push(at);
         next = restored;
       }
