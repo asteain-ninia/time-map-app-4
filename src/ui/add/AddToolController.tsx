@@ -42,6 +42,7 @@ import {
   PARENT_TOP_LEVEL,
   parentSelectableFor,
   parentSelection,
+  drawnVertices,
   readCircling,
   readPoleSpan,
   type AddProposal,
@@ -426,12 +427,13 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // `reArmActiveTool`）ので、ここで数えていると **適用した直後に
   // 「描きかけの頂点 4 個を捨てました」と嘘をつき**、状態行の「重なりを解消しました」を
   // 上書きしていた（実機の E2E で確認）。
+  const drawnCount = add.session === null ? 0 : drawnVertices(add.session).length;
   draftSizeRef.current =
     add.phase === ADD_PHASE.ConflictPaused
       ? 0
       : add.phase === ADD_PHASE.PropertyForm
         ? (add.draft?.vertices.length ?? 0)
-        : (add.session?.vertices.length ?? 0);
+        : drawnCount;
 
   // 道具を持ち替える前の道具（「このままにする」で戻す先）。`activeKind` は面／線／点の
   // 3 値しか持たないので、戻すには `ToolId` そのものが要る。
@@ -451,7 +453,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     DRAFT_DISCARD_STRINGS.held(
       add.session?.tool === ADD_TOOL_KIND.Point
         ? DRAFT_DISCARD_STRINGS.heldPoint
-        : DRAFT_DISCARD_STRINGS.heldShape(add.session?.vertices.length ?? 0),
+        : DRAFT_DISCARD_STRINGS.heldShape(drawnCount),
       propertiesDirtyRef.current,
       addDraft?.typedName() ?? '',
     );
@@ -1079,7 +1081,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
 
   // 道具名 / 対象 / 次の一手 / 確定。**押し込む側が持ち主である**のが規約なので、
   // 持っていないときは押し込まない。
-  const vertexCount = add.session?.vertices.length ?? 0;
+  const vertexCount = drawnCount;
   const previewSharedId = add.session?.previewSnap?.sharedCandidateId ?? null;
   const message = add.message;
   const messageIsRefusal = add.messageIsRefusal;
@@ -1539,7 +1541,7 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
         <DraftDiscardConfirm
           idPrefix="add-draft-discard"
           reason={pendingDiscard.reason}
-          vertexCount={add.session?.vertices.length ?? 0}
+          vertexCount={add.session === null ? 0 : drawnVertices(add.session).length}
           held={props.held}
           onKeep={props.onKeepDraft}
           onDiscard={props.onDiscardDraft}
@@ -1567,7 +1569,7 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
 
       {/* Hidden marker used by integration tests to read the live vertex count. */}
       <span data-testid="add-vertex-count" hidden>
-        {add.session?.vertices.length ?? 0}
+        {add.session === null ? 0 : drawnVertices(add.session).length}
       </span>
       {isLine && <span data-testid="add-is-line" hidden />}
     </div>

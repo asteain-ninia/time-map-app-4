@@ -124,38 +124,39 @@ export function firstPointWithin(
  */
 export const onSameTurn = (a: WorldCoordinate, b: WorldCoordinate): boolean => Math.abs(a.lon - b.lon) < LONGITUDE_PERIOD / 2;
 
-/** 最初の点を押して閉じた直後の 1 回の配置で、点の数が `from` から `to` になったこと。角も足すと、1 回で 2 つ増える。 */
-export interface PlacementAfterFirst {
-  readonly from: number;
-  readonly to: number;
+/** 最初の点を押して輪を閉じたこと。`at` は、押したときの点の数。`corner` は、続けて点を置いたときに角になる点。 */
+export interface FirstPress<P> {
+  readonly at: number;
+  readonly corner: P;
 }
 
-/**
- * 点が `count` 個ある作図から、最後の 1 回の配置を取り消した後の、点の数と、最初の点を押した直後の印。最初の点を押した直後の
- * 配置なら、足した角も一緒に戻し、押した直後の状態にする（B665）。点が無いときは呼ばない。
- */
-export function undonePlacement(count: number, afterFirst: readonly PlacementAfterFirst[]): {
-  readonly count: number;
-  readonly returnedToFirst: boolean;
-  readonly afterFirst: readonly PlacementAfterFirst[];
-} {
-  const last = afterFirst.at(-1);
-  return last?.to === count
-    ? { count: last.from, returnedToFirst: true, afterFirst: afterFirst.slice(0, -1) }
-    : { count: count - 1, returnedToFirst: false, afterFirst };
-}
+/** 最初の点を押したことを `presses` に足す。押せるのは、世界を一周した並びだけ（{@link firstPointWithin}）。 */
+export const pressedFirst = <P>(presses: readonly FirstPress<P>[], at: number, corner: P): readonly FirstPress<P>[] =>
+  [...pressesWithin(presses, at - 1), { at, corner }];
+
+/** 点を `count` 個に戻した後も残る、最初の点を押したこと。 */
+export const pressesWithin = <P>(presses: readonly FirstPress<P>[], count: number): readonly FirstPress<P>[] =>
+  presses.every(({ at }) => at <= count) ? presses : presses.filter(({ at }) => at <= count);
 
 /**
- * 最初の点を押して一周した輪を閉じた後に、続けて `next` を置くときの、最初の点と同じ場所の角。地図の左右の端まで描く形では、
- * 右の端の角が、左の端の最初の点と同じ場所になる（B665）。`next` が最後の点と最初の点の間なら、海岸線に点を足す操作なので null。
- * 最後の点がもう最初の点と同じ場所にあるときも null。
+ * 置いた点の並びに、最初の点を押した所の角を足した並び（B665。技術方針 §6.27）。地図の左右の端まで描く形では、右の端の角が、
+ * 左の端の最初の点と同じ場所になる。確定・仮の線・知らせは、どれもこの並びを読む。
+ *
+ * 押したことが角なのか、輪を閉じただけなのかは、置いた点の全部で決める。角なしの並びが世界を一周するなら、閉じただけで、後の
+ * 点は海岸線に足した点である。一周しないなら、折り返したか極に触れた形で、押した所は角である。何度も押したら、最後に押した
+ * ときだけを見る。押すたびに、それまでの並びは一周しているので、前に押した所は角でない。
  */
-export function cornerAtFirst(points: readonly WorldCoordinate[], next: WorldCoordinate): WorldCoordinate | null {
-  const [first, last] = [points[0], points.at(-1)];
-  if (first === undefined || last === undefined || samePointAcrossSeam(first, last)) return null;
-  const corner = placedShortWay(last, first);
-  const toFirst = corner.lon - last.lon;
-  const toNext = placedShortWay(last, next).lon - last.lon;
-  const between = toNext * toFirst > 0 && Math.abs(toNext) < Math.abs(toFirst);
-  return between && !isPole(next) ? null : corner;
+export function withFirstCorner<P extends Placed>(vertices: readonly P[], presses: readonly FirstPress<P>[]): readonly P[] {
+  const press = presses.at(-1);
+  if (press === undefined || press.at >= vertices.length) return vertices;
+  const points = vertices.map((v) => v.coordinate);
+  if (circlesAsDrawn(points)) return vertices;
+  // 隣の点がもう最初の点と同じ場所にあれば、その点が角である。
+  if ([press.at - 1, press.at].some((i) => samePointAcrossSeam(points[i]!, points[0]!))) return vertices;
+  let previous = points[press.at - 1]!;
+  const rest = [press.corner, ...vertices.slice(press.at)].map((v) => ({
+    ...v,
+    coordinate: (previous = placedShortWay(previous, v.coordinate)),
+  }));
+  return [...vertices.slice(0, press.at), ...rest];
 }

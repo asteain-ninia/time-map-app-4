@@ -59,6 +59,8 @@ import {
   placeFirstVertex,
   parentDepthOf,
   placeVertex,
+  forgetPress,
+  pressFirst,
   readRingCircling,
   resetDraft,
   ringDraftBreak,
@@ -700,11 +702,11 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         const besideFirst = firstPointWithin(draft.vertices, point, reachDeg) !== null;
         if (!suppressSnap && besideFirst) {
           setMessage(null);
-          setDraft((d) => (d === null ? d : { ...d, returnedToFirst: true }));
+          const near = snapCandidateAt(leaf, draft.vertices[0]!, draft.vertices.length, false);
+          setDraft((d) => (d === null ? d : pressFirst(d, near)));
           return;
         }
-        // 吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作で、右の端の角を描く操作ではない。
-        if (besideFirst) setDraft((d) => (d === null ? d : { ...d, returnedToFirst: false }));
+        if (besideFirst) setDraft((d) => (d === null ? d : forgetPress(d)));
         placeAddVertex(leaf, point, draft, suppressSnap, poleReach);
         return;
       }
@@ -737,6 +739,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       acquireTarget,
       resolveTargetLeaf,
       placeAddVertex,
+      snapCandidateAt,
       deleteRingAt,
       discard,
     ],
@@ -748,7 +751,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       if (conflictPaused || draft === null) return;
       const first = firstPointWithin(draft.vertices, pressed, reachDeg);
       if (first !== null && !suppressSnap) {
-        setDraft((d) => (d === null ? d : updatePreview(d, first, null, true)));
+        setDraft((d) => (d === null ? d : updatePreview(d, first)));
         return;
       }
       // 吸着の予告は、クリックしたときと同じ供給元・同じ条件で引く（予告と配置を食い違わせない）。
@@ -759,7 +762,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         proximity === null
           ? null
           : { coordinate: proximity.coordinate, featureId: proximity.featureId, vertexId: proximity.vertexId };
-      setDraft((d) => (d === null ? d : updatePreview(d, point, previewSnap, first !== null)));
+      setDraft((d) => (d === null ? d : updatePreview(d, point, previewSnap)));
     },
     [conflictPaused, draft, resolveTargetLeaf, snapCandidateAt],
   );
@@ -801,6 +804,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     drawnLeaf,
     drawnStore,
     drawing?.vertices,
+    drawing?.firstPresses,
     drawing?.mode,
     drawing?.circledByUser,
     drawing?.circlingSide,

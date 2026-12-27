@@ -29,6 +29,7 @@ import {
   placedVertex,
   placeVertex,
   readCircling,
+  drawnToward,
   writtenVertices,
   type AddSession,
 } from '../domain/add/index';
@@ -302,14 +303,13 @@ export function buildAddPrimitives(
   style: AddStyle = DEFAULT_ADD_STYLE,
 ): DrawPrimitive[] {
   if (drawn === null) return [];
-  // カーソルの点を置くと、その前に足される角（B665）も、置いた点と同じに描く。
-  const session = drawn.previewCorner === null
-    ? drawn
-    : { ...drawn, vertices: [...drawn.vertices, drawn.previewCorner], returnedToFirst: false, previewCorner: null };
+  const cursor = draftCursor(drawn.preview, drawn.previewSnap?.coordinate);
+  // 最初の点を押した所の角（B665）は、カーソルの点を置いた後の形で決める。
+  const session = drawnToward(drawn, cursor);
   const circling = drawableCircling(session);
   const outline = draftOutline(
     session.vertices.map((v) => v.coordinate),
-    draftCursor(session.preview, session.previewSnap?.coordinate),
+    cursor,
     isClosedTool(session.tool),
     (points) => writtenVertices({ ...session, vertices: points.map((p) => placedVertex(p)) }).map((v) => v.coordinate),
   );

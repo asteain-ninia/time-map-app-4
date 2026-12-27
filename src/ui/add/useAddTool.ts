@@ -38,7 +38,10 @@ import {
   circleWorld,
   clearPreview,
   confirmShape,
+  drawnVertices,
   firstPointWithin,
+  forgetPress,
+  pressFirst,
   flipLandSide,
   terminalAroundAll,
   placedVertex,
@@ -467,7 +470,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       if (!suppressSnap && besideFirst) {
         setMessage(null);
         setMessageSticky(false);
-        setSession((s) => (s === null ? s : { ...s, returnedToFirst: true }));
+        const near = resolveProximity?.(current.vertices[0]!.coordinate, current.tool) ?? null;
+        setSession((s) => (s === null ? s : pressFirst(s, near)));
         return;
       }
       const { resolved, proximity, touching, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
@@ -482,10 +486,11 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       setMessageSticky(false);
       setSession((s) => {
         if (s === null) return s;
-        const shared = alreadyShares(s, proximity?.vertexId ?? null) ? null : proximity;
+        // 吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作で、最初の点を押した後の点ではない。
+        const before = besideFirst ? forgetPress(s) : s;
+        const shared = alreadyShares(placeVertex(before, resolved.coordinate), proximity?.vertexId ?? null) ? null : proximity;
         return placeVertex(
-          // 吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作で、右の端の角を描く操作ではない。
-          besideFirst ? { ...s, returnedToFirst: false } : s,
+          before,
           resolved.coordinate,
           shared === null ? null : resolved.sharedCandidateId,
           shared?.vertexId ?? null,
@@ -494,7 +499,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         );
       });
     },
-    [resolvePlacement],
+    [resolvePlacement, resolveProximity],
   );
 
   const preview = useCallback(
@@ -505,7 +510,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const first = firstPointWithin(current, raw, reachDeg);
       if (first !== null && !suppressSnap) {
         setMessage((currentMessage) => (messageSticky ? currentMessage : null));
-        setSession((s) => (s === null ? s : updatePreview(s, first, null, true)));
+        setSession((s) => (s === null ? s : updatePreview(s, first)));
         return;
       }
       const { point, proximity, nestingIn, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
@@ -517,7 +522,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       setMessage((currentMessage) => (messageSticky ? currentMessage : hoverNotice));
       setHoverIsGuide(refusal === null);
       // 琥珀の輪と生のカーソル位置は別の表示（従来の表示契約）。
-      setSession((s) => (s === null ? s : updatePreview(s, point, previewSnap, first !== null)));
+      setSession((s) => (s === null ? s : updatePreview(s, point, previewSnap)));
     },
     [resolvePlacement, messageSticky],
   );
@@ -785,7 +790,7 @@ function toolCanShare(tool: AddToolKind): boolean {
 
 /** 作図中の形が、既存の頂点 `vertexId` をもう共有しているか。 */
 function alreadyShares(session: AddSession, vertexId: VertexId | null): boolean {
-  return vertexId !== null && session.vertices.some((v) => v.sharedVertexId === vertexId);
+  return vertexId !== null && drawnVertices(session).some((v) => v.sharedVertexId === vertexId);
 }
 
 /**
@@ -799,11 +804,12 @@ function alreadyShares(session: AddSession, vertexId: VertexId | null): boolean 
  * 面は、同じ頂点を地図の右の端と左の端で 1 度ずつ通れる（B665）。2 回目は、線と同じく共有しない頂点を置く。
  */
 function blocksSharedVertexReuse(session: AddSession, near: AddProximityCandidate | null): boolean {
-  if (near === null || !alreadyShares(session, near.vertexId)) return false;
+  if (near === null) return false;
   const { vertexId } = near;
   if (session.tool === ADD_TOOL_KIND.Face) {
-    const at = placeVertex(session, near.coordinate).vertices.at(-1)!.coordinate;
-    return session.vertices.some((v) => v.sharedVertexId === vertexId && onSameTurn(v.coordinate, at));
+    const points = drawnVertices(placeVertex(session, near.coordinate));
+    const at = points.at(-1)!.coordinate;
+    return points.some((v) => v.sharedVertexId === vertexId && onSameTurn(v.coordinate, at));
   }
   return session.vertices.at(-1)?.sharedVertexId === vertexId;
 }

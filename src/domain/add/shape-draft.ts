@@ -21,7 +21,7 @@ import { joinedOutline, type JoinedOutline } from '../world-ring/joined-ends';
 import { continuousCorners, POLE_CORNER_PROBLEM, POLE_LAT, poleCornerProblem } from '../world-ring/pole-corner';
 import { SAME_WIDTH } from '../world-ring/pole-span';
 
-import { readCircling, readPoleSpan } from './circling-draft';
+import { drawnVertices, readCircling, readPoleSpan } from './circling-draft';
 import {
   ADD_TOOL_KIND,
   minVerticesFor,
@@ -191,7 +191,8 @@ export function confirmShape(session: AddSession): ConfirmResult {
       : { status: CONFIRM_STATUS.Rejected, rejection: { kind } };
   }
   const required = minVerticesFor(session.tool);
-  const actual = session.vertices.length;
+  const placed = drawnVertices(session);
+  const actual = placed.length;
   if (actual < required) {
     return {
       status: CONFIRM_STATUS.Rejected,
@@ -220,7 +221,7 @@ export function confirmShape(session: AddSession): ConfirmResult {
   // 両方の極に触れる面は、土地の側を選んだ並びで確かめて記録する。
   const span = readPoleSpan(session);
   if (span === SAME_WIDTH) return { status: CONFIRM_STATUS.Rejected, rejection: { kind: SHAPE_REJECT.Unclosed } };
-  const vertices = span?.vertices ?? session.vertices;
+  const vertices = span?.vertices ?? placed;
   const drawn = vertices.map((v) => v.coordinate);
   // 極に触れる角は、確定した形と同じにそろえてから確かめる。
   const ring = isClosedTool(session.tool) ? continuousCorners(drawn) : drawn;

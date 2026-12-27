@@ -39,6 +39,10 @@ export {
 
 export {
   canCircleWorld,
+  drawnToward,
+  drawnVertices,
+  forgetPress,
+  pressFirst,
   readCircling,
   circleWorld,
   flipLandSide,

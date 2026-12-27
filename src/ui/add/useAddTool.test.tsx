@@ -828,8 +828,6 @@ describe('世界を一周する輪郭（B660）', () => {
     expect(result.current.session?.preview).toEqual(C(210, 62));
     act(() => result.current.placeAt(C(-149, 61), false, 2));
     expect(result.current.session?.vertices).toHaveLength(COAST.length);
-    act(() => result.current.preview(C(-149, 61), true, 2));
-    expect(result.current.session?.previewCorner).toBeNull();
     act(() => result.current.placeAt(C(-149, 61), true, 2));
     expect(result.current.session?.vertices).toHaveLength(COAST.length + 1);
   });

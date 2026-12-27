@@ -1,0 +1,111 @@
+// B665: 世界を一周した線の最初の点を押した後に、続けて点を置く形を乱数で作る。地図に描いた仮の塗りの範囲と、確定した土地を比べる。
+// 確定した形は、描いた範囲と同じ土地になるか、理由を出して断られるかのどちらかである。
+import { describe, expect, it } from 'vitest';
+
+import {
+  ADD_TOOL_KIND, confirmShape, CONFIRM_STATUS, drawnVertices, joinedFaceShape, longEdgeStartIndexes, placeVertex, pressFirst, readCircling, startSession, updatePreview,
+  type AddSession, type ShapeDraft,
+} from '../domain/add/index';
+import { createCoordinate } from '../domain/coordinate';
+import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
+import {
+  addDraftedRing, drawnRing, placeVertex as placeRingVertex, pressFirst as pressRingFirst, RING_COMMAND_STATUS, startDraft, type RingAddDraft,
+} from '../domain/ring-edit/index';
+import { createVertexStore } from '../domain/vertex';
+import { firstPointWithin } from '../domain/world-ring/circling-draft';
+import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
+import { sameWorldLand, worldAreaOfPlanar } from '../domain/world-ring/world-land';
+import { circlingRing, ordinaryRing, type WorldArea } from '../domain/world-ring/world-ring';
+import { buildAddPrimitives } from '../render/add-batch';
+import { box, face, type LonLat } from './fixtures-world-circling';
+
+const FIRST = 'first';
+type Step = LonLat | typeof FIRST;
+function randomOf(seed: number): (count: number) => number {
+  let state = seed;
+  return (count) => {
+    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
+    return Math.floor((state / 0x80000000) * count);
+  };
+}
+/** 一周する線を引いて最初の点を押し、折り返す・足す・極へ下ろす点を続ける。東西と上下の向きも混ぜる。 */
+function randomSteps(pick: (count: number) => number): Step[] {
+  const west = -180 + 10 * pick(4);
+  const steps: Step[] = [[west, -20 - 5 * pick(8)]];
+  for (const at of [-90, 0, 90]) steps.push([at + 10 * pick(4), -20 - 5 * pick(8)]);
+  steps.push(FIRST);
+  let lon = 40 + 10 * pick(18);
+  for (let n = 1 + pick(6); n > 0; n -= 1) {
+    steps.push(pick(8) === 0 ? FIRST : [lon, -40 - 5 * pick(10)]);
+    lon -= 10 * pick(16) - 20;
+  }
+  if (pick(3) === 0) steps.push([lon, -90]);
+  const [ew, ns] = [pick(2) * 2 - 1, pick(2) * 2 - 1];
+  return steps.map((step) => (step === FIRST ? step : [((step[0] * ew + 900) % 360) - 180, step[1] * ns]));
+}
+const at = ([lon, lat]: LonLat) => createCoordinate(lon, lat);
+/** 最初の点を押せる（世界を一周している）ときだけ押す。 */
+const canPress = (points: readonly ReturnType<typeof at>[]): boolean => firstPointWithin(points, points[0]!, 0) !== null;
+const drawFace = (steps: readonly Step[]): AddSession =>
+  steps.reduce<AddSession>((s, step) => {
+    if (step !== FIRST) return placeVertex(s, at(step));
+    return canPress(s.vertices.map((v) => v.coordinate)) ? pressFirst(s, null) : s;
+  }, startSession(ADD_TOOL_KIND.Face));
+const drawEnclave = (steps: readonly Step[]): RingAddDraft =>
+  steps.reduce<RingAddDraft>((d, step) => {
+    if (step !== FIRST) return placeRingVertex(d, at(step));
+    return canPress(d.vertices) ? pressRingFirst(d, null) : d;
+  }, startDraft(asFeatureId('A')));
+
+/** 地図に描いた仮の塗り。 */
+const fillOf = (session: AddSession) => buildAddPrimitives(session).find((p) => p.kind === 'polygon' || p.kind === 'shape');
+function drawnLand(session: AddSession): WorldArea {
+  const fill = fillOf(session);
+  if (fill?.kind === 'polygon') return [{ outer: ordinaryRing(fill.ring.map(({ lon, lat }) => createCoordinate(lon, lat))), holes: [] }];
+  if (fill?.kind === 'shape') return worldAreaOfPlanar(fill.pieces);
+  throw new Error('塗りが無い');
+}
+function confirmedLand(draft: ShapeDraft): WorldArea {
+  const joined = joinedFaceShape(draft);
+  if (joined !== undefined) return resolveWorldArea(joined.shape, joined.vertices)!;
+  if (draft.kind !== ADD_TOOL_KIND.Face) throw new Error('面で無い');
+  const points = draft.vertices.map((v) => v.coordinate);
+  return [{ outer: draft.circlingSide === undefined ? ordinaryRing(points) : circlingRing(points, draft.circlingSide), holes: [] }];
+}
+
+describe('最初の点を押した後に続けて描いた形', () => {
+  it('確定した土地は仮の塗りと同じで、飛び地も同じ土地になる。次の点の予告も、置いた後と同じ形である', () => {
+    const pick = randomOf(11);
+    const seen = { corner: 0, coast: 0 };
+    for (let i = 0; i < 1500; i += 1) {
+      const steps = randomSteps(pick);
+      const note = `${String(i)} ${JSON.stringify(steps)}`;
+      const session = drawFace(steps);
+      const last = steps.at(-1)!;
+      // ちょうど半周の辺は、どちら回りか決まらない。
+      if (last !== FIRST && longEdgeStartIndexes(drawnVertices(session).map((v) => v.coordinate), false).length === 0) {
+        expect(fillOf(updatePreview(drawFace(steps.slice(0, -1)), at(last))), note).toEqual(fillOf(session));
+      }
+
+      const { feature, vertices } = face('A', steps.some((s) => s !== FIRST && s[1] < 0) ? box(0, 5, 10, 10) : box(0, -10, 10, -5));
+      const store = createVertexStore(vertices);
+      let n = 0;
+      const enclave = drawEnclave(steps);
+      const ring = addDraftedRing(feature, { ...enclave, mode: 'enclave' }, store, {
+        nextRingId: () => asRingId(`r${String((n += 1))}`), nextVertexId: () => asVertexId(`n${String((n += 1))}`),
+      });
+      const confirmed = confirmShape(session);
+      if (confirmed.status !== CONFIRM_STATUS.Ok) continue;
+      if (ring.status !== RING_COMMAND_STATUS.Ok) throw new Error(`${note}: 飛び地だけが断られた ${ring.reason}`);
+      const land = drawnLand(session);
+      expect(sameWorldLand(confirmedLand(confirmed.draft), land), note).toBe(true);
+      const after = resolveWorldArea(ring.feature.shape, createVertexStore([...vertices, ...ring.vertices]))!;
+      expect(sameWorldLand(after, [...resolveWorldArea(feature.shape, store)!, ...land]), note).toBe(true);
+      if (readCircling(session) !== null) seen.coast += 1;
+      else if (drawnRing(enclave).length > enclave.vertices.length) seen.corner += 1;
+    }
+    // 角になる形と、海岸線に点を足した形の、どちらも十分に作れている。
+    expect(seen.corner).toBeGreaterThan(300);
+    expect(seen.coast).toBeGreaterThan(200);
+  });
+});
