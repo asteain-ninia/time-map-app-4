@@ -435,7 +435,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     (next: KnifeState) => {
       if (next.phase !== KNIFE_PHASE.ChoosingInheritor) return;
       setInheritChosenByUser(
-        next.islandPlaces.size > 0 || next.selectedIndex !== largestPieceIndex(next.result, resolveGeoParams()),
+        (next.result.islandPlaces?.size ?? 0) > 0 || next.selectedIndex !== largestPieceIndex(next.result, resolveGeoParams()),
       );
       setState(next);
     },

@@ -9,7 +9,7 @@ import type { LeafFeature } from '../../domain/feature';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { placedShortWay } from '../../domain/geo/long-edge';
 import { POINT_LOCATION } from '../../domain/geometry/predicates';
-import { arrangeIslands, INITIAL_PLACES, checkSplittable, executeSplit, pieceAreasKm2, SPLIT_CHECK_STATUS, SPLIT_REJECT } from '../../domain/knife/index';
+import { arrangeIslands, checkSplittable, executeSplit, pieceAreasKm2, SPLIT_CHECK_STATUS, SPLIT_REJECT } from '../../domain/knife/index';
 import { splitRefusalText } from '../../domain/knife/refusal-text';
 import { sameWorldLand } from '../../domain/world-ring/world-land';
 import { locateInWorldArea, worldAreaKm2 } from '../../domain/world-ring/world-ring';
@@ -186,7 +186,7 @@ describe('決まった種の乱数で作った面と、極の点を持つ分断�
       committed += 1;
       expectSound(root, before, 'A');
       const cut = executeSplit(featureByIdAt(before, Y(1000), F('A')) as LeafFeature, verticesAt(before, Y(1000)), lineOf(line, closed))!;
-      const result = arrangeIslands(cut, 0, INITIAL_PLACES);
+      const result = arrangeIslands(cut, 0);
       const lands = piecesAt(root, 'A').map((id) => worldAreaKm2(landAt(root, id)!, GEO));
       pieceAreasKm2(result, GEO).forEach((km2, k) => expect(km2 / lands[k]!, JSON.stringify(line)).toBeCloseTo(1, 6));
     }

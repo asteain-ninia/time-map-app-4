@@ -104,9 +104,12 @@ export function arrangedPieces(
 
 export function splitResultOf(outlines: SplitOutlines, inheritIndex: number, places: IslandPlaces): SplitResult {
   const { pieces, edgeCuts, cutsBeyondLine } = arrangedPieces(outlines, inheritIndex, places);
-  return { pieces, sideA: pieces[0], sideB: pieces[1], ...(cutsBeyondLine ? { cutsBeyondLine } : {}), edgeCuts, outlines };
+  return { pieces, sideA: pieces[0], sideB: pieces[1], ...(cutsBeyondLine ? { cutsBeyondLine } : {}), edgeCuts, outlines, islandPlaces: places };
 }
 
-/** 島を行き先へ入れて、片と切り口を組み直す。外周が 1 つの面の分割は、そのまま返す。 */
-export const arrangeIslands = (result: SplitResult, inheritIndex: number, places: IslandPlaces): SplitResult =>
+/**
+ * 島を行き先へ入れて、片と切り口を組み直す。`places` を省くと、いまの行き先のまま、引き継ぎ先だけを替える。外周が 1 つの
+ * 面の分割は、そのまま返す。
+ */
+export const arrangeIslands = (result: SplitResult, inheritIndex: number, places = result.islandPlaces ?? INITIAL_PLACES): SplitResult =>
   result.outlines === undefined ? result : splitResultOf(result.outlines, inheritIndex, places);

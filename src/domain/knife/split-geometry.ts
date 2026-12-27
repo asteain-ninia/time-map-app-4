@@ -81,7 +81,7 @@ import {
   type KnifeLineKind,
 } from './knife-line';
 import { circlingCut } from './circling-cut';
-import { arrangedPieces, cutSides, INITIAL_PLACES, splitResultOf, type SplitOutline, type SplitOutlines } from './islands';
+import { arrangedPieces, cutSides, INITIAL_PLACES, splitResultOf, type IslandPlaces, type SplitOutline, type SplitOutlines } from './islands';
 import { SPLIT_REJECT_TEXT } from './messages';
 import { ringHasOneCellWidth } from './closed-split-width';
 import { interiorPoint } from './piece-summary';
@@ -1718,6 +1718,8 @@ export interface SplitResult {
   readonly cutsBeyondLine?: boolean;
   /** {@link SplitCheckResult} の同じ欄に、切り口を付けたもの。島の行き先は `arrangeIslands` で変える。 */
   readonly outlines?: SplitOutlines;
+  /** 最初の行き先から変えた島。`outlines` があるときだけ持つ。 */
+  readonly islandPlaces?: IslandPlaces;
   /**
    * Every point where the split cut an existing target edge partway along it (FR-95):
    * the new piece vertices lying on an original edge (増分 8B の再手直し — read off the

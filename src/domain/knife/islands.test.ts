@@ -73,6 +73,19 @@ describe('島の行き先', () => {
     expect(moved.pieces![expected]!.area.some(([outer]) => outer!.length === 4 && outer![0]!.lon === 12)).toBe(true);
   });
 
+  it('切片で切る島と、湖の中から延ばして切る本土でも、線の同じ側どうしが同じ片になる', () => {
+    // 本土の湖の中から西へ出て、北を回って東の島を西から東へ、または逆にたどる線。
+    const line: readonly Point[] = [[5, 5], [-1, 5], [-1, 12], [13, 12], [13, 5], [19, 5]];
+    const rings = [MAIN, box(14, 18, 2, 8)];
+    for (const drawnLine of [line, [...line].reverse()]) {
+      const both = split(rings, drawnLine, box(4, 6, 4, 6));
+      expect(both.outlines!.islands).toHaveLength(1);
+      // 本土は西へ向かって切るので、線の左は南。島は東へ向かって切るので、線の左は北。
+      expect([at(both, [1, 1]), at(both, [1, 9])]).toEqual([at(both, [16, 7]), at(both, [16, 3])]);
+      expect(at(both, [1, 1])).not.toBe(at(both, [1, 9]));
+    }
+  });
+
   it('引き継ぎ先を替えると、割れない島も一緒に移る。既定の引き継ぎ先は島の行き先で変わらない', () => {
     const swapped = arrangeIslands(result, 1 - inherit, new Map());
     expect(at(swapped, [3, 23])).toBe(1 - inherit);
@@ -131,7 +144,7 @@ describe('島の行き先を選ぶ局面', () => {
 
   it('最初の行き先へ戻すと、変えた印が消える。分断線へ戻ると、切った形ごと捨てる', () => {
     const back = placeIsland(placeIsland(choosing(), 1, ISLAND_PLACE.New), 1, ISLAND_PLACE.Cut);
-    expect(back).toMatchObject({ islandPlaces: new Map() });
+    expect(resultOf(back).islandPlaces).toEqual(new Map());
     expect(cutsOf(resultOf(back))).toEqual(cutsOf(result));
     expect(Object.keys(backToDrawing(placeIsland(choosing(), 0, ISLAND_PLACE.New))).sort()).toEqual(['line', 'phase', 'targetId']);
   });

@@ -26,7 +26,7 @@ import {
   withoutLastPoint,
   type KnifeLine,
 } from './knife-line';
-import { arrangeIslands, INITIAL_PLACES, withIslandPlace, type IslandPlace, type IslandPlaces } from './islands';
+import { arrangeIslands, INITIAL_PLACES, withIslandPlace, type IslandPlace } from './islands';
 import type { SplitResult } from './split-geometry';
 import type { WorldCoordinate } from '../coordinate';
 
@@ -61,10 +61,8 @@ export interface ChoosingInheritorState {
   readonly phase: typeof KNIFE_PHASE.ChoosingInheritor;
   readonly targetId: FeatureId;
   readonly line: KnifeLine;
-  /** 切った形。島は `islandPlaces` の行き先へ入れてある。 */
+  /** 切った形。島は、いまの行き先（`result.islandPlaces`）と引き継ぎ先で片に入れてある。 */
   readonly result: SplitResult;
-  /** 最初の行き先から変えた島。行き先は引き継ぎ先からの相対なので、引き継ぎ先を選び直しても変わらない。 */
-  readonly islandPlaces: IslandPlaces;
   /** 図と地図で示している島（`result.outlines.islands` の番号）。 */
   readonly shownIsland: number | null;
   /**
@@ -207,8 +205,7 @@ export function confirmCut(
     phase: KNIFE_PHASE.ChoosingInheritor,
     targetId: state.targetId,
     line: state.line,
-    result: arrangeIslands(result, smallestIndex, INITIAL_PLACES),
-    islandPlaces: INITIAL_PLACES,
+    result: arrangeIslands(result, smallestIndex),
     shownIsland: null,
     selectedIndex: smallestIndex,
   };
@@ -222,15 +219,16 @@ export function confirmCut(
  */
 export function selectInheritor(state: KnifeState, index: number): KnifeState {
   if (state.phase !== KNIFE_PHASE.ChoosingInheritor) return state;
-  return { ...state, selectedIndex: index, result: arrangeIslands(state.result, index, state.islandPlaces) };
+  return { ...state, selectedIndex: index, result: arrangeIslands(state.result, index) };
 }
 
 /** 島の行き先を変え、片を組み直す。 */
 export function placeIsland(state: KnifeState, island: number, place: IslandPlace): KnifeState {
-  if (state.phase !== KNIFE_PHASE.ChoosingInheritor || state.result.outlines === undefined) return state;
-  const islandPlaces = withIslandPlace(state.result.outlines, state.islandPlaces, island, place);
-  if (islandPlaces === state.islandPlaces) return state;
-  return { ...state, islandPlaces, result: arrangeIslands(state.result, state.selectedIndex, islandPlaces) };
+  if (state.phase !== KNIFE_PHASE.ChoosingInheritor) return state;
+  const { outlines, islandPlaces = INITIAL_PLACES } = state.result;
+  if (outlines === undefined) return state;
+  const places = withIslandPlace(outlines, islandPlaces, island, place);
+  return places === islandPlaces ? state : { ...state, result: arrangeIslands(state.result, state.selectedIndex, places) };
 }
 
 /** 図と地図で示す島を選ぶ。null なら示さない。 */

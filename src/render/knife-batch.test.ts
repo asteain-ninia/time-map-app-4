@@ -4,7 +4,6 @@ import { createCoordinate } from '../domain/coordinate';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
   createClosedKnifeLine,
-  INITIAL_PLACES,
   KNIFE_PHASE,
   placeCutPoint,
   selectTarget,
@@ -241,7 +240,6 @@ describe('buildKnifePrimitives — 分割の下見（V10 / N-09: 片ごとの色
       targetId: asFeatureId('leaf'),
       line: createClosedKnifeLine([]),
       result,
-      islandPlaces: INITIAL_PLACES,
       shownIsland: null,
       selectedIndex: 1,
     };
@@ -308,7 +306,7 @@ it('引き継ぎ先を選ぶ間、示している飛び地の切る前の輪郭�
   };
   const state = (shownIsland: number | null): KnifeState => ({
     phase: KNIFE_PHASE.ChoosingInheritor, targetId: asFeatureId('leaf'), line: createClosedKnifeLine([]),
-    result, islandPlaces: INITIAL_PLACES, shownIsland, selectedIndex: 0,
+    result, shownIsland, selectedIndex: 0,
   });
   const drawn = (shownIsland: number | null) => buildKnifePrimitives({ state: state(shownIsland), targetShape: TARGET, zoom: 10 });
   expect(drawn(0).slice(0, -1)).toEqual(drawn(null));

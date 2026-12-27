@@ -62,6 +62,7 @@ import {
   MIN_POINTS_TO_CUT,
   confirmedArea,
   pieceAreasKm2,
+  INITIAL_PLACES,
   placeOf,
   placesFor,
   sideAreaKm2,
@@ -439,7 +440,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       return undefined;
     }
     return {
-      islands: islandRows.map((row, i) => ({ ...row, place: placeOf(outlines.islands[i]!, i, knifeState.islandPlaces) })),
+      islands: islandRows.map((row, i) => ({ ...row, place: placeOf(outlines.islands[i]!, i, knifeState.result.islandPlaces ?? INITIAL_PLACES) })),
       shownIsland: knifeState.shownIsland,
       onPlace: placeIsland,
       onShow: showIsland,

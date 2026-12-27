@@ -2,13 +2,13 @@
 // 隣のより新しい年の歴史の錨と上位領域が正しく続くことを見る。
 import { describe, expect, it } from 'vitest';
 
-import { type LeafFeature, referencedVertexIds } from '../../domain/feature';
+import { type Feature, type LeafFeature, referencedVertexIds } from '../../domain/feature';
 import { asRingId, asVertexId } from '../../domain/ids';
-import { type IslandPlace, ISLAND_PLACE } from '../../domain/knife/index';
+import { checkSplittable, createOpenKnifeLine, type IslandPlace, ISLAND_PLACE, SPLIT_REJECT } from '../../domain/knife/index';
 import { detectUnsharedSeamInconsistencies } from '../../domain/persistence/consistency';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import type { DomainRoot } from '../consistency-context';
-import { aggOf, calendar, F, hist, issues, leafOf, preSave, project, reopen, standingChildIdsAt, verts, Y } from '../fixtures-vanish-shape';
+import { aggOf, calendar, existsIn, F, hist, issues, leafOf, preSave, project, reopen, standingChildIdsAt, verts, Y } from '../fixtures-vanish-shape';
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { split } from './fixtures-split';
 
@@ -17,10 +17,12 @@ const MAIN = verts([['m0', 0, 0], ['m1', 10, 0], ['m2', 10, 10], ['m3', 0, 10]])
 const CUT = verts([['c0', 14, 3], ['c1', 18, 3], ['c2', 18, 9], ['c3', 14, 9]]);
 const KEPT = verts([['k0', 30, 2], ['k1', 33, 2], ['k2', 33, 9], ['k3', 30, 9]]);
 
-/** 本土と 2 つの島を持つ国（上位領域 P の下）と、それぞれの島の東の辺を共有する隣。隣は 1400 年に東の辺を動かす。 */
-function world(): DomainRoot {
+const CHILD = verts([['s0', -20, 0], ['s1', -15, 0], ['s2', -15, 10], ['s3', -20, 10]]);
+
+/** 本土と 2 つの島を持つ国（上位領域 P の下。`directDomain` なら、子を持つ P の直轄領。`renamed` なら 1400 年に名前だけ変える）と、それぞれの島の東の辺を共有する隣。隣は 1400 年に東の辺を動かす。 */
+function world({ directDomain = false, renamed = false } = {}): DomainRoot {
   const country: LeafFeature = {
-    ...leafOf('国', RINGS.本土, { parent: 'P' }),
+    ...leafOf('国', RINGS.本土, { parent: 'P', directDomain }),
     shape: createShape(Object.entries(RINGS).map(([id, ids]) => createTerritoryRing(asRingId(id), ids.map(asVertexId)))),
   };
   const neighbour = (id: string, [low, high]: readonly [string, string], shared: typeof CUT, east: number) =>
@@ -32,7 +34,11 @@ function world(): DomainRoot {
     })));
   return project([
     hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
-    hist('国', [{ year: 1000, features: [country], vertices: [...MAIN, ...CUT, ...KEPT] }]),
+    ...(directDomain ? [hist('子', [{ year: 1000, features: [leafOf('子', ['s0', 's1', 's2', 's3'], { parent: 'P' })], vertices: CHILD }])] : []),
+    hist('国', [
+      { year: 1000, ...(renamed ? { end: 1400 } : {}), features: [country], vertices: [...MAIN, ...CUT, ...KEPT] },
+      ...(renamed ? [{ year: 1400, features: [{ ...country, attributes: { ...country.attributes, name: '新しい名' } } as Feature], vertices: [...MAIN, ...CUT, ...KEPT] }] : []),
+    ]),
     neighbour('隣A', ['c1', 'c2'], CUT, 22),
     neighbour('隣B', ['k1', 'k2'], KEPT, 38),
   ]);
@@ -82,4 +88,24 @@ describe('飛び地のある国の分割の確定', () => {
       expect([latsAt(after, '国', 10), latsAt(after, 'NEW1', 10)]).toEqual([[0, 6], [6, 10]]);
     },
   );
+
+  it('子を持つ国は分割できない。その直轄領を分け、飛び地を新しい地物に入れると、新しい地物は国の下位領域になる', () => {
+    const before = world({ directDomain: true });
+    const line = createOpenKnifeLine(LINE.map(([lon, lat]) => ({ lon, lat })));
+    expect(checkSplittable(featureByIdAt(before, Y(1000), F('P'))!, verticesAt(before, Y(1000)), line)).toMatchObject({ reason: SPLIT_REJECT.NotTerminal });
+    const after = split(before, '国', LINE, { inherit: 1, places: new Map([[1, ISLAND_PLACE.New]]) });
+    expect([latsAt(after, '国', 33), latsAt(after, 'NEW1', 33)]).toEqual([[], [2, 9]]);
+    expect([leafAt(after, '国', 1000).directDomain, leafAt(after, 'NEW1', 1000).directDomain]).toEqual([true, undefined]);
+    expect(standingChildIdsAt(after, 'P', 1000)!.sort()).toEqual(['NEW1', '国', '子'].sort());
+    expect([issues(after), issues(reopen(after))]).toEqual([[], []]);
+  });
+
+  it('分ける国に名前だけ変えた後の歴史の錨があると、新しい地物に入れた飛び地も、その年から元の国に戻る', () => {
+    const after = split(world({ renamed: true }), '国', LINE, { inherit: 1, places: new Map([[1, ISLAND_PLACE.New]]) });
+    expect([latsAt(after, '国', 33), latsAt(after, 'NEW1', 33)]).toEqual([[], [2, 9]]);
+    expect(existsIn(after, 'NEW1')).toEqual(['1000-1400']);
+    expect(latsAt(after, '国', 33, 1400)).toEqual([2, 9]);
+    expect([issues(after), issues(reopen(after))]).toEqual([[], []]);
+    expect(detectUnsharedSeamInconsistencies(after.histories, calendar)).toEqual([]);
+  });
 });
