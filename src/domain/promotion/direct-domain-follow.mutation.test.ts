@@ -69,11 +69,62 @@ describe('syncDirectDomainLooks: 自動配色が付けた上位領域と違う�
     expect(looks(sync(after, before))).toEqual([[1100, 'P 直轄領', '#0000ff']]);
   });
 
-  it('開始年を、上位領域の色が違う年へ動かしたなら、その年の上位領域の色に揃える', () => {
+  it('開始年を、上位領域の色が違う年へ動かしたなら、その年だけ上位領域の色に揃え、前からあった年の色は残す', () => {
     const recolored = own('P', [[1000, parent('P', GREEN)], [1200, parent('P', RED)]]);
     const before = [recolored, own('d', [[1200, dd('P 直轄領', BLUE)]])];
     const after = [recolored, own('d', [[1100, dd('P 直轄領', BLUE)]])];
-    expect(looks(sync(after, before))[0]).toEqual([1100, 'P 直轄領', '#00ff00']);
+    expect(looks(sync(after, before))).toEqual([[1100, 'P 直轄領', '#00ff00'], [1200, 'P 直轄領', '#0000ff']]);
+  });
+
+  /** 自動配色の青い直轄領の記録 1 本（終了年は省ける）。 */
+  const blue = (year: number, end?: number) => own('d', [end === undefined ? [year, dd('P 直轄領', BLUE)] : [year, dd('P 直轄領', BLUE), end]]);
+  const B = '#0000ff';
+  const G = '#00ff00';
+  const R = '#ff0000';
+  // [形, 編集の前の P, 編集の前の直轄領, 編集の後の P, 編集の後の直轄領, 揃えた後の直轄領の年と色]
+  const P2 = own('P', [[1000, parent('P', GREEN)], [1200, parent('P')]]);
+  const cases: readonly (readonly [string, FeatureHistory, FeatureHistory, FeatureHistory, FeatureHistory, readonly (readonly [number, string])[]])[] = [
+    ['P の開始年をより新しい年へ', P, blue(1000), own('P', [[1200, parent('P')]]), blue(1000), [[1000, B]]],
+    ['P の開始年をより古い年へ', own('P', [[1200, parent('P')]]), blue(1000), P, blue(1000), [[1000, B]]],
+    ['P の開始年を、直轄領の記録の途中まで', own('P', [[1200, parent('P')]]), blue(1000), own('P', [[1100, parent('P')]]), blue(1000), [[1000, B]]],
+    ['P の色が変わる年をより新しい年へ', P2, own('d', [[1000, dd('P 直轄領', GREEN)], [1200, dd('P 直轄領', BLUE)]]),
+      own('P', [[1000, parent('P', GREEN)], [1300, parent('P')]]), own('d', [[1000, dd('P 直轄領', GREEN)], [1200, dd('P 直轄領', BLUE)]]),
+      [[1000, G], [1200, G], [1300, B]]],
+    ['P の色が変わる年をより古い年へ', P2, blue(1000), own('P', [[1000, parent('P', GREEN)], [1100, parent('P')]]), blue(1000), [[1000, B], [1100, R], [1200, B]]],
+    ['直轄領の開始年を、P の色が変わる年より新しい年へ', P2, blue(1000), P2, blue(1300), [[1300, B]]],
+    ['直轄領の開始年を、P の色が変わる年より古い年へ', P2, blue(1400), P2, blue(1100), [[1100, G], [1200, B]]],
+    ['直轄領の終了年を、P の色が変わる年より新しい年へ', P2, blue(1000, 1100), P2, blue(1000, 1500), [[1000, B], [1200, R]]],
+    ['P の 1 本目だけ色を変える', P2, blue(1000), own('P', [[1000, parent('P')], [1200, parent('P')]]), blue(1000), [[1000, R], [1200, B]]],
+    ['P の 2 本目を、1 本目と同じ色へ変える', P2, blue(1000), own('P', [[1000, parent('P', GREEN)], [1200, parent('P', GREEN)]]), blue(1000), [[1000, B], [1200, G]]],
+    ['P の 3 本目を、2 本目と同じ色へ変える', own('P', [[1000, parent('P')], [1200, parent('P', GREEN)], [1400, parent('P', color('#800080'))]]), blue(1000),
+      own('P', [[1000, parent('P')], [1200, parent('P', GREEN)], [1400, parent('P', GREEN)]]), blue(1000), [[1000, B], [1400, G]]],
+    ['P の色が変わる歴史の錨を消す', P2, blue(1000), own('P', [[1000, parent('P', GREEN)]]), blue(1000), [[1000, B], [1200, G]]],
+    ['直轄領の終了年を、別の直轄領の記録より古い年まで', P2, own('d', [[1000, dd('P 直轄領', BLUE), 1100], [1500, dd('P 直轄領', BLUE)]]),
+      P2, own('d', [[1000, dd('P 直轄領', BLUE), 1300], [1500, dd('P 直轄領', BLUE)]]), [[1000, B], [1200, R], [1500, B]]],
+    ['P が途切れている年に、編集の前だけ P の記録がある', own('P', [[1000, parent('P', GREEN), 1100], [1200, parent('P')], [1500, parent('P')]]), blue(1000),
+      own('P', [[1000, parent('P'), 1100], [1500, parent('P', GREEN)]]), blue(1000), [[1000, R], [1500, G]]],
+  ];
+  it.each(cases)('%s: 編集の前と上位領域の色が同じ年だけ残し、余計な年では割らない', (_name, p, d, pAfter, dAfter, want) => {
+    const out = sync([pAfter, dAfter], [p, d]);
+    expect(looks(out)).toEqual(want.map(([year, fill]) => [year, 'P 直轄領', fill]));
+    expect(out[1]!.series.entries.at(-1)!.end).toEqual(dAfter.series.entries.at(-1)!.end);
+  });
+
+  it('P の無い年の分を別の番号の歴史の錨に分けても、前からあった年の色を残す', () => {
+    const orphan: Feature = { ...styled(leafTile('d', 0, 0, 8, 8).feature, 'P 直轄領', BLUE), directDomain: true as const };
+    const after = withIds(own('d', [[900, orphan], [1000, dd('P 直轄領', BLUE)]]), ['anchor-d-0', '割れた分']);
+    expect(looks(sync([P, after], [P, blue(1400)]))).toEqual([[900, 'P 直轄領', B], [1000, 'P 直轄領', B]]);
+  });
+
+  it('記録を途中で割る年でも、改名は名前だけを揃える', () => {
+    const renamed = own('P', [[1000, parent('Q', GREEN)], [1200, parent('P')]]);
+    expect(looks(sync([renamed, blue(1000)], [P2, blue(1000)]))).toEqual([[1000, 'Q 直轄領', B], [1200, 'P 直轄領', B]]);
+  });
+
+  it('途中の年の直轄領の色の印は、書き換えない', () => {
+    const marked = own('d', [[1200, dd('P 直轄領', BLUE, COLORED)]]);
+    const moved = own('d', [[1100, dd('P 直轄領', BLUE, COLORED)]]);
+    expect(looks(sync([P2, moved], [P2, marked]))).toEqual([[1100, 'P 直轄領', B]]);
   });
 
   it('利用者が色を付けた印を外した記録と、色が変わった記録は、上位領域の色に揃える', () => {

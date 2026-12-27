@@ -16,6 +16,7 @@ import { insertVertexIntoAreaEdge, tryInsertAreaVerticesTogether } from '../doma
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
 import { cutSeries, splitSeriesAt, type TimeInterval } from '../domain/affiliation/series-intervals';
 import { planIntervalEmptiedParents } from '../domain/affiliation/emptied-parents';
+import { keepReleasedDirectDomains } from '../domain/affiliation/vacated-aggregates';
 import { cutEmptiedParents } from '../domain/editing/parent-settle';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
@@ -31,6 +32,7 @@ import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '.
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
 import { keepRingIds, priorRingsOf, type PriorRing } from '../domain/promotion/ring-identity';
+import { directDomainParentsIn } from '../domain/promotion/direct-domain-follow';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
 import { lazyMint } from '../domain/promotion/materialize-over-time';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
@@ -1178,6 +1180,13 @@ function cutAdjustExistence(
     i === index ? { featureId: adjustId, series } : h);
   histories = withoutOwnerlessHistory(histories, adjustId);
   histories = cutEmptiedParents(histories, plans, calendar);
+  // 上位領域の記録がここで切れると、上位領域が終わった後の年に最上位の地物として存在していた直轄領が、存在しないと読まれる。
+  // 確定の後始末（`settleVacatedAggregates`）はそれをふつうの面として書くので、ここで先に書く。後にすると、この後に
+  // その直轄領を削る行が何も削らず、書き戻された面が、残すと選んだ面と重なったまま確定する（B1041）。
+  const cutIds = new Set([adjustId, ...plans.map((plan) => plan.featureId)]);
+  if (histories.some((h) => directDomainParentsIn(h.series, h.featureId).some((id) => cutIds.has(id)))) {
+    histories = keepReleasedDirectDomains(state.histories, histories, calendar);
+  }
   // 上位領域がどの年からも消えたら、それを指す前の年の記録の所属を外す。外さないと、壊れた参照（dangling-parent）が残り、
   // 保存できない（B191）。
   histories = scrubReferencesToVanished(state.histories, histories, calendar);

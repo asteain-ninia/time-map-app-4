@@ -9,7 +9,7 @@ import { POLE_SIDE } from '../ring';
 import { timePointYearMonthDay } from '../time/time-point';
 import { createVertexStore } from '../vertex';
 
-import { canCircleWorld, circleWorld, flipLandSide, firstPointWithin, readCircling } from './circling-draft';
+import { besideFirst, canCircleWorld, circleWorld, drawnVertices, flipLandSide, firstPointWithin, pressFirst, readCircling } from './circling-draft';
 import { assembleAddProposal } from './proposal';
 import { ADD_TOOL_KIND, canConfirm, PARENT_UNSET, placeVertex, startSession, undoVertex, UNDO_RESULT, type AddSession } from './session';
 import { CONFIRM_STATUS, confirmShape, SHAPE_REJECT } from './shape-draft';
@@ -31,6 +31,16 @@ const rejectedKind = (session: AddSession) => {
 };
 
 describe('面の作図から一周の輪郭を決める', () => {
+  it('最初の点のすぐ横に置いた点を取り消すと、前に最初の点を押した所が角に戻る', () => {
+    const toPole = (s: AddSession) => placeVertex(placeVertex(s, C(180, -90)), C(-180, -90));
+    const pressed = placeVertex(pressFirst(face([[-180, -60], [-90, -70], [0, -58], [90, -68]]), null), C(170, -75));
+    const beside = placeVertex(besideFirst(pressed), C(180, -60.5));
+    const corners = (s: AddSession) => drawnVertices(toPole(s)).filter((v) => v.coordinate.lon === 180 && v.coordinate.lat === -60).length;
+    expect(corners(beside)).toBe(0);
+    const undone = undoVertex(beside);
+    expect(undone.kind === UNDO_RESULT.Removed && corners(undone.session)).toBe(1);
+  });
+
   it('3 点以上は、短いほうでつないで世界を一周すれば一周の輪郭になる', () => {
     expect(readCircling(face(coast))?.ring.poleSide).toBe(POLE_SIDE.North);
     expect(readCircling(face(coast.map(([lon, lat]) => [lon, -lat])))?.ring.poleSide).toBe(POLE_SIDE.South);
@@ -144,31 +154,69 @@ describe('最初の点に戻るクリック', () => {
 });
 
 describe('最初の点を押して閉じた後に、続けて点を置く（B665）', () => {
-  const closed = (points: readonly (readonly [number, number])[]) => ({ ...face(points), returnedToFirst: true });
-  const at = (session: AddSession) => session.vertices.map(({ coordinate }) => [coordinate.lon, coordinate.lat]);
+  const closed = (points: readonly (readonly [number, number])[]) => pressFirst(face(points), null);
+  const at = (session: AddSession) => drawnVertices(session).map(({ coordinate }) => [coordinate.lon, coordinate.lat]);
   const line = [[-180, -60], [-90, -70], [0, -58], [90, -68]] as const;
 
   it.each([
-    ['極', [180, -90]],
-    ['最初の点の真下', [180, -80]],
-    ['最初の点より先', [-150, -80]],
-  ] as const)('%sに置くと、押した最初の点が角になる', (_, next) => {
-    const s = placeVertex(closed(line), C(next[0], next[1]));
+    ['極', [[180, -90]]],
+    ['最初の点の真下から折り返す点', [[180, -80], [0, -80]]],
+    ['最初の点より先から折り返す点', [[-150, -80], [60, -80], [-60, -80]]],
+    ['最後の点と最初の点の間から折り返す点', [[140, -80], [0, -80]]],
+    ['最後の点の手前から折り返す点', [[60, -80], [-60, -80]]],
+  ] as const)('%sに置くと、押した最初の点が角になる', (_, more) => {
+    const s = more.reduce((acc, [lon, lat]) => placeVertex(acc, C(lon, lat)), closed(line));
     expect(at(s).slice(4, 5)).toEqual([[180, -60]]);
-    expect(s.vertices).toHaveLength(6);
-    expect(s.returnedToFirst).toBe(false);
+    expect(at(s)).toHaveLength(5 + more.length);
   });
 
-  it('最後の点と最初の点の間に置くと、海岸線に点を足すだけになる', () => {
-    expect(at(placeVertex(closed(line), C(140, -62)))).toEqual([...line.map((p) => [...p]), [140, -62]]);
+  it.each([['最後の点と最初の点の間', 140, 140], ['最後の点の真下', 90, 90], ['最後の点の手前', 60, 60], ['最初の点より先', -150, 210]])(
+    '%sに 1 点置いただけでは、海岸線に点を足した形である', (_, lon, placed) => {
+      expect(at(placeVertex(closed(line), C(lon, -75)))).toEqual([...line.map((p) => [...p]), [placed, -75]]);
+    });
+
+  it('もう一度押したら、後の点だけを角の後の点と数える。取り消すと、前に押した後の状態に戻る', () => {
+    const once = placeVertex(closed(line), C(140, -62));
+    const twice = placeVertex(pressFirst(once, null), C(180, -90));
+    expect(at(twice)).toEqual([...line.map((p) => [...p]), [140, -62], [180, -60], [180, -90]]);
+    const back = [1, 2].reduce((s) => {
+      const undone = undoVertex(s);
+      if (undone.kind !== 'removed') throw new Error('取り消していない');
+      return undone.session;
+    }, twice);
+    expect(back).toEqual(closed(line));
+  });
+
+  it('最初の点が吸着しておらず、そこに隣の頂点があれば、角がその頂点を使う', () => {
+    const near = { featureId: asFeatureId('N'), vertexId: asVertexId('n1'), bodyCoordinate: C(-180, -60) };
+    const corner = (s: AddSession) => drawnVertices(placeVertex(s, C(180, -90)))[4];
+    expect(corner(pressFirst(face(line), near))).toMatchObject({ coordinate: C(180, -60), sharedVertexId: 'n1', sharedVertexCoordinate: C(-180, -60) });
+    expect(corner(pressFirst(face(line), { ...near, bodyCoordinate: C(-179, -60) }))).toEqual({ coordinate: C(180, -60) });
+  });
+
+  it.each([['角を足した', [180, -90]], ['角を足さない', [140, -62]]] as const)('%s 1 回の配置は、1 回の取り消しで、置く前の状態に戻る', (_, next) => {
+    const before = closed(line);
+    const undone = undoVertex(placeVertex(before, C(next[0], next[1])));
+    if (undone.kind !== 'removed') throw new Error('取り消していない');
+    expect(undone.session).toEqual(before);
+    // 置き直すと、取り消しをはさまないときと同じ形になる。
+    expect(at(placeVertex(undone.session, C(180, -90)))).toEqual(at(placeVertex(before, C(180, -90))));
+    const twice = undoVertex(undone.session);
+    expect(twice.kind === 'removed' && at(twice.session)).toEqual(line.slice(0, 3).map((p) => [...p]));
+  });
+
+  it('最後の点がもう最初の点と同じ場所にあれば、角を足さない', () => {
+    expect(at(placeVertex(closed([...line, [180, -60]]), C(180, -90)))).toEqual([...line.map((p) => [...p]), [180, -60], [180, -90]]);
   });
 
   it('角は、最初の点が吸着した頂点を持たない。取り消すと、閉じた印も消える', () => {
     const start = placeVertex(startSession(ADD_TOOL_KIND.Face), C(-180, -60), asFeatureId('N'), asVertexId('n1'), null, C(-180, -60));
-    const s = placeVertex({ ...line.slice(1).reduce((acc, [lon, lat]) => placeVertex(acc, C(lon, lat)), start), returnedToFirst: true }, C(180, -90));
-    expect(s.vertices[4]).toEqual({ coordinate: C(180, -60) });
+    const near = { featureId: asFeatureId('N'), vertexId: asVertexId('n1'), bodyCoordinate: C(-180, -60) };
+    const s = placeVertex(pressFirst(line.slice(1).reduce((acc, [lon, lat]) => placeVertex(acc, C(lon, lat)), start), near), C(180, -90));
+    expect(drawnVertices(s)[4]).toEqual({ coordinate: C(180, -60) });
     const undone = undoVertex(closed(line));
-    expect(undone.kind === 'removed' && undone.session.returnedToFirst).toBe(false);
+    if (undone.kind !== 'removed') throw new Error('取り消していない');
+    expect(at(placeVertex(undone.session, C(180, -90)))).toHaveLength(4);
   });
 });
 

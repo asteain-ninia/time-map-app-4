@@ -5,6 +5,7 @@ import {
   circleWorld,
   flipLandSide,
   placeVertex,
+  pressFirst,
   startSession,
   updatePreview,
 } from '../domain/add/index';
@@ -249,7 +250,7 @@ describe('世界を一周する輪郭の仮表示（FR-07）', () => {
   });
 
   it('最初の点を押して閉じた後の仮の線は、置いた後の形と同じに、右の端の角を通る（B665）', () => {
-    const line = { ...faceOf([[-180, -60], [-90, -70], [0, -58], [90, -68]]), returnedToFirst: true };
+    const line = pressFirst(faceOf([[-180, -60], [-90, -70], [0, -58], [90, -68]]), null);
     const fill = (s: Parameters<typeof buildAddPrimitives>[0]) => buildAddPrimitives(s).filter((p) => p.kind === 'polygon');
     const pole = C(180, -90);
     expect(fill(updatePreview(line, pole))).toEqual(fill(placeVertex(line, pole)));
@@ -258,6 +259,21 @@ describe('世界を一周する輪郭の仮表示（FR-07）', () => {
     // 角を足さない所（最後の点と最初の点の間）では、最後の点から直に伸びる。
     const between = C(140, -62);
     expect(linesOf(buildAddPrimitives(updatePreview(line, between))).map((p) => p.points)).toContainEqual([C(90, -68), between]);
+  });
+
+  it('折り返して初めて角になる所も、仮の線と塗りは、置いた後の形と同じである。角の印は 1 つだけ（B665）', () => {
+    const line = placeVertex(pressFirst(faceOf([[-170, -50], [-60, -50], [60, -50]]), null), C(60, -30));
+    const next = C(-60, -30);
+    const [ahead, placed] = [buildAddPrimitives(updatePreview(line, next)), buildAddPrimitives(placeVertex(line, next))];
+    const fill = (prims: typeof ahead) => prims.filter((p) => p.kind === 'polygon');
+    expect(fill(ahead)).toHaveLength(1);
+    expect(fill(ahead)).toEqual(fill(placed));
+    const marks = (prims: typeof ahead) => prims.flatMap((p) => (p.kind === 'point' ? [p.at] : []));
+    const corners = [[-170, -50], [-60, -50], [60, -50], [190, -50], [60, -30], [-60, -30]].map(([lon, lat]) => C(lon!, lat!));
+    for (const prims of [ahead, placed]) {
+      expect(marks(prims)).toHaveLength(corners.length);
+      expect(marks(prims)).toEqual(expect.arrayContaining(corners));
+    }
   });
 
   it('ちょうど半周の辺を赤く描かない。極に点がある並びは今までの線で描く', () => {

@@ -36,11 +36,13 @@ import {
   ADD_TOOL_KIND,
   canCircleWorld,
   draftLookupCoordinates,
+  joinedFaceShape,
   minVerticesFor,
   chosenParentOf,
   PARENT_TOP_LEVEL,
   parentSelectableFor,
   parentSelection,
+  placedVertices,
   readCircling,
   readPoleSpan,
   type AddProposal,
@@ -85,6 +87,7 @@ import { poleReachDeg, snapReachDeg } from './snap-reach';
 import { SnapOptions } from './SnapOptions';
 import { ADD_STRINGS, snapPreviewText, type SaveNavigationKind } from './strings';
 import { addToolKindFor } from './tool-kind';
+import type { FacesContaining } from './snap-ports';
 import { ADD_PHASE, useAddTool, type AddCommittedInfo, type StartAddProcess, type StartAddProcessWithProgress } from './useAddTool';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 import { processProgressText } from '../shell/process-progress';
@@ -241,7 +244,7 @@ export interface AddToolControllerProps<S> {
    * **候補の一覧は絞らない** ―― 含んでいることは上位領域である条件ではないため。
    * 渡されなければ既定を決めない（利用者が選ぶ）。
    */
-  readonly facesContaining?: ((coordinates: readonly WorldCoordinate[]) => readonly FeatureId[]) | undefined;
+  readonly facesContaining?: FacesContaining | undefined;
   /** Nearest existing-vertex proximity resolver (FR-31; U10/U24). */
   readonly resolveProximity?: AddToolControllerOptionalPorts['resolveProximity'];
   /** FR-29: その座標が内側か境界の上にある末端地物の全部（U10。可否も文言もこの 1 本から作る）。 */
@@ -424,12 +427,13 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // `reArmActiveTool`）ので、ここで数えていると **適用した直後に
   // 「描きかけの頂点 4 個を捨てました」と嘘をつき**、状態行の「重なりを解消しました」を
   // 上書きしていた（実機の E2E で確認）。
+  const drawnCount = add.session === null ? 0 : placedVertices(add.session).length;
   draftSizeRef.current =
     add.phase === ADD_PHASE.ConflictPaused
       ? 0
       : add.phase === ADD_PHASE.PropertyForm
         ? (add.draft?.vertices.length ?? 0)
-        : (add.session?.vertices.length ?? 0);
+        : drawnCount;
 
   // 道具を持ち替える前の道具（「このままにする」で戻す先）。`activeKind` は面／線／点の
   // 3 値しか持たないので、戻すには `ToolId` そのものが要る。
@@ -449,7 +453,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     DRAFT_DISCARD_STRINGS.held(
       add.session?.tool === ADD_TOOL_KIND.Point
         ? DRAFT_DISCARD_STRINGS.heldPoint
-        : DRAFT_DISCARD_STRINGS.heldShape(add.session?.vertices.length ?? 0),
+        : DRAFT_DISCARD_STRINGS.heldShape(drawnCount),
       propertiesDirtyRef.current,
       addDraft?.typedName() ?? '',
     );
@@ -1077,7 +1081,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
 
   // 道具名 / 対象 / 次の一手 / 確定。**押し込む側が持ち主である**のが規約なので、
   // 持っていないときは押し込まない。
-  const vertexCount = add.session?.vertices.length ?? 0;
+  const vertexCount = drawnCount;
   const previewSharedId = add.session?.previewSnap?.sharedCandidateId ?? null;
   const message = add.message;
   const messageIsRefusal = add.messageIsRefusal;
@@ -1275,7 +1279,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // `facesContaining` は内側から外側の順。候補一覧に居る（＝その年に選べる）
     // いちばん内側のものを採る。
     // 吸着した点は保存されている座標で引く（地図を 1 周送って描いても、親の角が親の線の上に載る）。
-    return facesContaining(draftLookupCoordinates(draft)).find((id) => known.has(id)) ?? null;
+    return facesContaining(draftLookupCoordinates(draft), joinedFaceShape(draft)).find((id) => known.has(id)) ?? null;
   }, [parentCandidates, facesContaining, draft, sessionTool]);
 
   // **点を打つ局面へ戻る前に利用者が選んでいた上位領域**（B491）。もう一度確定して欄が開いたら、
@@ -1537,7 +1541,7 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
         <DraftDiscardConfirm
           idPrefix="add-draft-discard"
           reason={pendingDiscard.reason}
-          vertexCount={add.session?.vertices.length ?? 0}
+          vertexCount={add.session === null ? 0 : placedVertices(add.session).length}
           held={props.held}
           onKeep={props.onKeepDraft}
           onDiscard={props.onDiscardDraft}
@@ -1565,7 +1569,7 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
 
       {/* Hidden marker used by integration tests to read the live vertex count. */}
       <span data-testid="add-vertex-count" hidden>
-        {add.session?.vertices.length ?? 0}
+        {add.session === null ? 0 : placedVertices(add.session).length}
       </span>
       {isLine && <span data-testid="add-is-line" hidden />}
     </div>
