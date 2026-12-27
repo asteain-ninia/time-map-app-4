@@ -3144,6 +3144,7 @@ export function App(): JSX.Element {
               anchorTime={reparentAnchorTime}
               screenToWorld={screenToWorld}
               featureAtPoint={reparentBootstrap.featureAtPoint}
+              targetAtPoint={reparentBootstrap.targetAtPoint}
               resolveShapes={reparentBootstrap.resolveShapes}
               drawSink={reparentDrawSink}
               mapCameraInput={mapCameraInput}

@@ -70,6 +70,7 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
           anchorTime={() => store.getState().currentTime}
           screenToWorld={(lon, lat) => ({ lon, lat })}
           featureAtPoint={b.featureAtPoint}
+          targetAtPoint={b.targetAtPoint}
           resolveShapes={b.resolveShapes}
           drawSink={drawSink}
           optionBar={optionBar}
@@ -268,15 +269,34 @@ describe('描かれていないものは選ばれず、描かれているもの�
     expect(h.picked()).toEqual(['P', 'U']);
   });
 
-  it('点情報と線情報は対象にならず、その下に描かれている面情報が選ばれる', () => {
+  it('点情報・線情報の真上を押すと、それが対象になる。行き先は、その下に描かれている面情報から選ぶ', () => {
     const h = mount();
     h.click([5, 5]);
-    expect(h.picked()).toEqual(['A', '']);
+    expect(h.picked()).toEqual(['town', '']);
+    // 同じ点をもう一度押しても、下の国を行き先にしない。
+    h.click([5, 5]);
+    expect(h.picked()).toEqual(['town', '']);
+    expect(screen.getByTestId('reparent-message').textContent).toBe(REPARENT_STRINGS.samePickNotice);
+    h.click([25, 5]);
+    expect(h.picked()).toEqual(['town', 'A']);
+    h.click(AT.Z);
+    expect(h.picked()).toEqual(['town', 'U']);
+    h.openOptions();
+    expect(parentAt(h.confirm(), 'town')).toBe('U');
     cleanup();
     const deep = mount();
     deep.depth(1);
     deep.click([25, 5]);
-    expect(deep.picked()).toEqual(['Q', '']);
+    expect(deep.picked()).toEqual(['road', '']);
+    deep.click([5, 5]);
+    expect(deep.picked()).toEqual(['road', 'P']);
+  });
+
+  it('非表示の点情報は選ばれず、その下の面情報が選ばれる', () => {
+    const h = mount();
+    h.hide('town');
+    h.click([5, 5]);
+    expect(h.picked()).toEqual(['A', '']);
   });
 
   it.each([0, 360, 720, -720])('経度 180 度をまたぐ国は、地図を %d 度ずらしていても、線のどちら側でも選べる', (turn) => {
