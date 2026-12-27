@@ -370,7 +370,7 @@ export interface StoredFace {
 }
 
 /** `at` の年の面情報。 */
-function leavesAt(
+export function leavesAt(
   histories: readonly FeatureHistory[],
   at: TimePoint,
   calendar: Calendar,

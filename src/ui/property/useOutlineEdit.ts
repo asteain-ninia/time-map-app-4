@@ -84,8 +84,8 @@ export function useOutlineEdit(options: OutlineEditDeps): (featureId: FeatureId,
       nextRingId: () => asRingId(sharedMint('r')),
     };
     return {
-      [OUTLINE_EDIT.Convert]: createLiveShapeEditBinding(access, UI_COMMAND_LABEL.OutlineConvert, true),
-      [OUTLINE_EDIT.Flip]: createLiveShapeEditBinding(access, UI_COMMAND_LABEL.OutlineFlip, true),
+      [OUTLINE_EDIT.Convert]: createLiveShapeEditBinding(access, UI_COMMAND_LABEL.OutlineConvert, true, false),
+      [OUTLINE_EDIT.Flip]: createLiveShapeEditBinding(access, UI_COMMAND_LABEL.OutlineFlip, true, false),
     };
   }, [store, sharedMint]);
 

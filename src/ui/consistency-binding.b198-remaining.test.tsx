@@ -101,7 +101,8 @@ describe('B198 残り（ウ）・（エ）',()=>{
 
 it('（ウ）同じ面の離れた飛び地が前から触れている角や辺は新しく共有しない',()=>{
  const x=face('X',[['x0',20,5],['x1',25,15],['x2',30,15]],undefined,[['i0',20,17],['i1',24,17],['i2',24,19],['i3',20,19]]);
- const before=add(rootOf([square()]),x);
+ // 飛び地の角が K の辺の途中に乗り、共有していない記録から始める（面情報の追加で描けば、描いた年から共有する）。
+ const before=rootOf([square(),x]);
  const after=move(before,X,v('x1',15,15));
  expect(cited(after,K)).toContain(asVertexId('x0'));
  expect(cited(after,K)).not.toContain(asVertexId('i0'));
@@ -160,8 +161,8 @@ it('後の年の錨を削ってできた角も、優先した面の辺の途中�
 
 // 先読み審査の範囲4・止める指摘3（材料F）: 削った角を優先した面へ入れた結果、
 // その面を引く別の面との差分が計算できなくなり、確定できていた追加を断っていた。
-// 差分が計算できなくなる角の共有だけを見送り、T 字のまま残す。
-describe('B198 角の共有が差分を壊すときは、その角だけ見送る（範囲4・止める指摘3）',()=>{
+// 差分が計算できなくなる角は解決の途中では入れず、全部の重なりを解決した後に入れる（原則 9。B815）。
+describe('B198 角の共有が差分を壊すときは、その角を解決の後に入れる（範囲4・止める指摘3）',()=>{
  function addNewWins(root:DomainRoot,x:Face):DomainRoot{
   const binding=createLiveAddBinding(access(root));
   const proposal=createEditProposal(x.feature.id,T,{...x,sharedCandidateIds:new Map()});
@@ -178,7 +179,7 @@ describe('B198 角の共有が差分を壊すときは、その角だけ見送�
   if(next.status!==PROCESS_STATUS.Committed)throw Error(JSON.stringify(next));
   return next.state;
  }
- it('材料F: 3枚目の追加まで全部確定し、差分を壊す角は共有しない',()=>{
+ it('材料F: 3枚目の追加まで全部確定し、差分を壊す角も確定した記録では共有する',()=>{
   const s0=face('S0',[['s0a',39.6,8.8],['sh0',54.6,8.8],['sh1',52.7,27.9],['s0d',38.5,27.9]]);
   const s1=face('S1',[['sh0',54.6,8.8],['s1b',66.9,8.8],['s1c',65.1,27.9],['sh1',52.7,27.9]]);
   let root=rootOf([s0,s1]);
@@ -186,10 +187,11 @@ describe('B198 角の共有が差分を壊すときは、その角だけ見送�
   root=addNewWins(root,face('N2',[['n2a',37.3,9.5],['n2b',39.1,18.7],['n2c',40,22.4]]));
   root=addNewWins(root,face('N3',[['n3a',39.1,18.7],['n3b',64,26.4],['n3c',35.3,20.8]]));
   expect(checkConsistency(root,CAL).ok).toBe(true);
-  // 見送られた角 (39.234272, 18.7415219) は N2 が引き、N3 は引かない（T 字のまま）。
+  // 解決の途中で見送った角 (39.234272, 18.7415219) を、確定した記録では N2 も N3 も引く。
   const corner=findCorner(root,asFeatureId('N2'),39.234272,18.7415219);
   expect(corner).toBeDefined();
-  expect(cited(root,asFeatureId('N3'))).not.toContain(corner);
+  expect(cited(root,asFeatureId('N3'))).toContain(corner);
+  expect(detectUnsharedSeamInconsistencies(root.histories,CAL)).toEqual([]);
  });
  it('重なっている面の判定は角を入れる前の優先面で行う（止める指摘3）',()=>{
   // 角を入れた後の優先面で重なりを調べると、共通部分を計算できない組が

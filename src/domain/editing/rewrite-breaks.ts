@@ -518,12 +518,16 @@ function boxOf(store: VertexStore): Box | undefined {
   return memo.box;
 }
 
+const circlesWorld = (feature: Feature): boolean =>
+  feature.kind === FEATURE_KIND.Leaf && feature.shape.rings.some((ring) => ring.circlingSide !== undefined);
+
 /**
  * 履歴のどれかの錨の頂点表の外接矩形が `region` と重なるか、集約地物を載せるか。経度が半周を超えて広がる矩形
- * （継ぎ目をまたぐ辺・地物）と継ぎ目に触れる範囲は、経度では絞らない（緯度だけで見る）。`region` が無ければ全部を
+ * （継ぎ目をまたぐ辺・地物）と、継ぎ目に触れる範囲と、世界を一周する輪（1 点だけの輪もあり、頂点の経度は境の広がりを
+ * 表さない）は、経度では絞らない（緯度だけで見る）。`region` が無ければ全部を
  * 近いと読む。
  */
-function nearRegion(history: FeatureHistory, region: Box | undefined): boolean {
+export function nearRegion(history: FeatureHistory, region: Box | undefined): boolean {
   if (region === undefined) return true;
   const regionWraps = wraps(region);
   return history.series.entries.some((entry) => {
@@ -532,7 +536,7 @@ function nearRegion(history: FeatureHistory, region: Box | undefined): boolean {
     const box = boxOf(snap.vertices);
     if (box === undefined) return false;
     if (box.minLat > region.maxLat + NEAR_MARGIN || box.maxLat < region.minLat - NEAR_MARGIN) return false;
-    if (regionWraps || box.maxLon - box.minLon > 180) return true;
+    if (regionWraps || box.maxLon - box.minLon > 180 || snap.features.some(circlesWorld)) return true;
     return box.minLon <= region.maxLon + NEAR_MARGIN && box.maxLon >= region.minLon - NEAR_MARGIN;
   });
 }

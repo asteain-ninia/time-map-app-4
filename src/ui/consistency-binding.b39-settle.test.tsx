@@ -1346,13 +1346,9 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
       expect(idAtCoord(s, dd, 1000, lon, lat)).toBe(idAtCoord(s, C1, 1000, lon, lat));
       expect(idAtCoord(s, dd, 1600, lon, lat)).toBe(idAtCoord(s, C2, 1600, lon, lat));
     }
-    // 1500 年からの 1 行は別の形: 終わった C1 の元の角 (15,5)・(15,15) が直轄領に残り、元の形の C2 の辺の途中に乗る。
-    // 板を通さずに、C1 が終わった後の 1500 年に C2 を描いても同じ行が出る（板の削りとは関係が無い）。
-    expect(
-      detectUnsharedSeamInconsistencies(s.histories, calendar).map(
-        (i) => `${i.detail ?? ''}:${i.featureNames.join('|')}@${String(i.atTime?.year)}`,
-      ),
-    ).toEqual(['t-junction:C2国|P 直轄領@1500']);
+    // 終わった C1 の元の角 (15,5)・(15,15) は直轄領に残り、1500 年からは C2 の辺の途中に来る。C2 もその角を引く（原則 9）。
+    expect(detectUnsharedSeamInconsistencies(s.histories, calendar)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
   });
 
   it('対照: 上位領域の辺の途中に利用者が置いた頂点 (20,40) は、削りと関係が無いので直轄領に残る', () => {

@@ -30,21 +30,33 @@ export const LAT_MARGIN_DEG = 1e-6;
  *
  * 1〜2 点で世界を一周する輪の辺は、輪の進む向きにたどって見る。この辺へ点を入れると半周以上の辺が残ることがあるので、
  * 入れる側は割る点も足す（`editing/edge-way.ts` の `splitsAroundAdded`。技術方針 §6.27）。
+ *
+ * `among` を渡せば、その番号の辺（小さい順）だけを見る。`p` のそばの辺を全部含むこと。
  */
 export function midEdgeIndexOnRing(
   p: WorldCoordinate,
   ring: Ring,
   store: VertexStore,
   accepts: (index: number) => boolean = () => true,
+  among?: readonly number[],
 ): number {
-  const coords: (WorldCoordinate | undefined)[] = ring.vertexIds.map((id) => getVertex(store, id)?.coordinate);
-  if (coords.some((c) => c !== undefined && samePointAcrossSeam(c, p))) return -1;
-  const n = coords.length;
-  for (let i = 0; i < n; i += 1) {
-    const a = coords[i];
-    const b = coords[(i + 1) % n];
+  const n = ring.vertexIds.length;
+  const at = (i: number): WorldCoordinate | undefined => getVertex(store, ring.vertexIds[i % n]!)?.coordinate;
+  // 緯度の離れた頂点と辺は、経度を寄せて測る前に飛ばす。頂点の多い輪で、ほとんどがここで終わる。
+  const [south, north] = [p.lat - LAT_MARGIN_DEG, p.lat + LAT_MARGIN_DEG];
+  const near: number[] = [];
+  let first = n === 0 || among !== undefined ? undefined : at(0);
+  for (let k = 0; k < (among?.length ?? n); k += 1) {
+    const i = among === undefined ? k : among[k]!;
+    const a = among === undefined ? first : at(i);
+    const b = at(i + 1);
+    first = b;
+    for (const c of [a, b]) if (c !== undefined && c.lat >= south && c.lat <= north && samePointAcrossSeam(c, p)) return -1;
     if (a === undefined || b === undefined) continue;
-    if (liesMidWay(p, a, b, wayOfShortRingEdge(ring, i, store)) && accepts(i)) return i;
+    if (!(a.lat < south && b.lat < south) && !(a.lat > north && b.lat > north)) near.push(i);
+  }
+  for (const i of near) {
+    if (liesMidWay(p, at(i)!, at(i + 1)!, wayOfShortRingEdge(ring, i, store)) && accepts(i)) return i;
   }
   return -1;
 }
