@@ -37,6 +37,8 @@ export interface EditRigOptions {
   readonly zoom?: number;
   readonly centerLon?: number;
   readonly centerLat?: number;
+  /** 設定の吸着の距離（CSS px）。0 なら吸着しない。 */
+  readonly snapDistancePx?: number;
 }
 
 const ref = <T>(current: T): { current: T } => ({ current });
@@ -102,6 +104,9 @@ export function createEditRig(histories: readonly FeatureHistory[], options: Edi
     existence: createLiveExistenceResolver(() => (store === undefined ? project([]) : rootOf())),
     existenceForDomain: (domain: DomainRoot) => createLiveExistenceResolver(() => domain),
   });
+  if (options.snapDistancePx !== undefined) {
+    store.setState({ appSettings: { ...store.getState().appSettings, snapDistancePx: options.snapDistancePx } });
+  }
   const camera: Camera = {
     centerLon: options.centerLon ?? 0,
     centerLat: options.centerLat ?? 0,
