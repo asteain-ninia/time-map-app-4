@@ -24,7 +24,6 @@ import type { Calendar } from '../../domain/time/calendar';
 import type { ConsistencyReport, DomainProject } from '../../domain/persistence/index';
 import type { FeatureId } from '../../domain/ids';
 import { serialize } from '../../domain/persistence/index';
-import { withRetiredFeatureIds } from '../../domain/persistence/retired-ids';
 import {
   checkBeforeSave,
   isBlockingPreSaveProblem,
@@ -44,6 +43,7 @@ import type {
 } from '../../shell/ipc/contract';
 import type { ZoomRange } from '../../render/camera';
 
+import { keepFocusOnBackdropPress } from '../a11y/index';
 import type { SessionStore } from '../state/store';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { runBackgroundSteps } from '../shell/process-progress';
@@ -51,7 +51,6 @@ import { fileNameOf } from '../shell/status-format';
 import type { StatusMessageStore } from '../shell/status-message';
 import { registerE2eHarnessAction } from '../e2e/harness';
 
-import { fromSavedBundle, toSavedBundle } from '../discovery/bundle';
 import { describeCause } from '../discovery/errors';
 import { buildFileCommandPorts, cameraZoomRange, type FileOpsHost } from './bridge';
 import {
@@ -323,7 +322,7 @@ function liveApi(injected?: TimeMapApi): TimeMapApi | null {
 }
 
 /**
- * 保存が書く中身の入力（ドメイン・プロジェクト設定・作業のまとまり・背景地図のバイト。アプリ全体設定は
+ * 保存が書く中身の入力（ドメイン・プロジェクト設定・背景地図のバイト。アプリ全体設定は
  * ファイルに入らない＝1-3）。保存の直前に
  * `buildSaveRequest` がこれから manifest と資産を作る。どれも変わるたびに丸ごと差し替わるので、
  * 参照が全部同じなら書く中身も同じ。
@@ -331,7 +330,6 @@ function liveApi(injected?: TimeMapApi): TimeMapApi | null {
 interface WrittenSnapshot {
   readonly domain: DomainProject;
   readonly projectSettings: SessionStore<DomainProject>['projectSettings'];
-  readonly bundle: SessionStore<DomainProject>['ledger']['bundle'];
   readonly baseMapImage: Uint8Array;
 }
 
@@ -348,7 +346,6 @@ function currentSnapshot(
   return {
     domain: state.domain,
     projectSettings: state.projectSettings,
-    bundle: state.ledger.bundle,
     baseMapImage: assets.baseMapImage,
   };
 }
@@ -357,7 +354,6 @@ function sameWrittenSnapshot(a: WrittenSnapshot, b: WrittenSnapshot): boolean {
   return (
     a.domain === b.domain &&
     a.projectSettings === b.projectSettings &&
-    a.bundle === b.bundle &&
     a.baseMapImage === b.baseMapImage
   );
 }
@@ -403,8 +399,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
 
   // 最後にそのパスのファイルと同じだと分かっている中身（バグ狩り 2026-11-08-3 の 1-5 と、その GPT の審査）。
   // 上書き保存で書くのを省くのは、**いま保存すれば書く中身がこれと同じ**ときだけにする。未保存の印は
-  // 保存する中身の全部を見ていない（保存の途中の取り消し・束）ので、印だけを根拠に省かない。
-  // 中身は保存の入力の参照（ドメイン・2 つの設定・束・背景地図のバイト）で持つ。どれも変わるたびに
+  // 保存する中身の全部を見ていない（保存の途中の取り消し）ので、印だけを根拠に省かない。
+  // 中身は保存の入力の参照（ドメイン・プロジェクト設定・背景地図のバイト）で持つ。どれも変わるたびに
   // 丸ごと差し替わるので、参照が全部同じなら書く中身も同じ。参照が違えば中身が同じでも書く（安全側）。
   // 開いた（修復していない）・書けた、で入れ替え、新規・世代から戻した・修復して開いた、では捨てる。
   const lastWrittenRef = useRef<WrittenContent | null>(null);
@@ -506,7 +502,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
    * **書く中身が、いまの保存先へ最後に書けた（開いた）中身と同じなら**（バグ狩り 2026-11-08-3 の 1-5）、
    * いまの中身を保存済みの基準にして未保存の印を下ろし、真を返す（ファイルはいまの中身を持っている）。
    * 比べるのは未保存の印ではなく `lastWrittenRef`（印は保存する中身の全部を見ていない ―― GPT の審査）。
-   * 中身が同じでも印が立っていることがある（作業のまとまりを作って解いた）ので、ここで下ろす。
+   * 中身が同じでも印が立っていることがあるので、ここで下ろす。
    * 保存先が未確定（新規・世代から戻した）なら名前を付けて保存へ落ちるので、同じとは言わない。
    * Ctrl+S を押したとき（書いている保存が無いとき）と、列に並んだ上書き保存の番が来たとき（bridge の
    * performSave。B210 (1)）の 2 か所が呼ぶ。
@@ -875,14 +871,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // settings into the domain as `uiSettings` for THIS save so they persist; the
       // merge is a fresh object (the store domain reference is untouched, so the
       // lost-edit guard's identity comparison still holds).
-      // 作業のまとまりも同じ形で畳み込む（増分 4 の手直し D / 司令塔の決定 (1)）。
-      // セッション中はストアが真実源で、**保存の直前だけ**ファイルの形へ写す。
-      // 束が無ければ節そのものを書かない（既存のファイルと同じ形になる）。
-      const bundle = state.ledger.bundle;
       const domainToSave: DomainProject = {
         ...domain,
         uiSettings: toPersistedUiSettings(state.projectSettings),
-        ...(bundle === null ? {} : { bundles: [toSavedBundle(bundle)] }),
       };
       // BUG #6 fix: ship the RETAINED asset bytes (the base-map image captured on
       // the last successful load), NOT zero bytes. Without this the first
@@ -1068,21 +1059,12 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // domain alongside the OLD settings/range; the fused action derives the
         // timeline before mutating, so an invalid project rolls back fully and the
         // store stays on the previous project.
-        // 作業のまとまりはファイルの中身なので、セッション状態を捨てたあとに戻す
-        // （増分 4 の手直し D / 決定 (1)）。節が無い（古いファイル・新規）なら束は無い。
-        // 記録には節を残さない。残すと、束を終了しても次の保存が読み込んだときの節を書く。
-        const { bundles, ...records } = project;
-        const savedBundle = bundles?.[0];
-        const ledgerBundle = savedBundle === undefined ? null : fromSavedBundle(savedBundle);
         // 増分 8D の手直し: 世代から開いて **修復した** 中身は、元のファイルにも世代にも無い。
         // clean にすると、閉じたときに何も聞かれずに修復が失われるので、未保存で始める。
         const notOnDisk = pendingRestoredRef.current !== null && info?.repaired === true;
-        // 作業リストの番号のうち、もう無い地物の番号は、後から作る地物に付けない（B640）。
-        const members = ledgerBundle?.members.map((m) => m.featureId) ?? [];
-        store.getState().reflectLoadedProject(withRetiredFeatureIds(records, members), {
+        store.getState().reflectLoadedProject(project, {
           // アプリ全体設定は渡さない（読み込みで変えない。1-3）。
           projectSettings: projectSettingsOfRoot(project),
-          ledgerBundle,
           ...(notOnDisk ? { notOnDisk: true } : {}),
         });
         // 文書が差し替わった（B197）。前の文書のために頼まれていた保存は、もう書かない。
@@ -1842,6 +1824,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           className="file-ops-backdrop"
           data-testid="file-ops-backdrop"
           aria-hidden="true"
+          onPointerDown={keepFocusOnBackdropPress}
           // 終了・入れ替えの確認と、続く上書き・保存前の確認（板は 1200）が出て
           // いる間は、背後を覆う層も重なりの画面（1000）より上に敷く（1150）。
           // そうしないと確認の板の外で重なりの画面を操作できてしまう。修復・

@@ -30,6 +30,7 @@ import {
   type Resolution,
 } from '../../domain/consistency/index';
 
+import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { ConflictResolutionModal } from './ConflictResolutionModal';
 import type { ApplyResolutionsWithProgress } from './useConflictResolution';
 import type { ProgressRequest } from '../shell/process-progress';
@@ -611,6 +612,26 @@ describe('重なる UI の入力層 (受け入れ基準 9, 教訓 5.14)', () => 
     const dialog = screen.getByTestId('conflict-dialog');
     await userEvent.click(screen.getByTestId('conflict-backdrop'));
     expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
+  it('下の確認の画面にフォーカスが残っていても、外を押せば重なりの解決へ移り、Esc は下に届かない', async () => {
+    const [cancelBelow, cancelAbove] = [vi.fn(), vi.fn()];
+    render(
+      <ImpactConfirmDialog
+        testIdPrefix="below" title="題" groups={[]} confirmLabel="実行" cancelLabel="やめる"
+        onConfirm={() => {}} onCancel={cancelBelow}
+      />,
+    );
+    const below = screen.getByTestId('below');
+    renderModal([conflict('c1', FA, FB)], { onCancel: cancelAbove });
+    // 後から上に出ても、フォーカスは下の画面に残る。
+    expect(below.contains(document.activeElement)).toBe(true);
+
+    await userEvent.click(screen.getByTestId('conflict-backdrop'));
+    expect(document.activeElement).toBe(screen.getByTestId('conflict-dialog'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(cancelAbove).toHaveBeenCalledTimes(1);
+    expect(cancelBelow).not.toHaveBeenCalled();
   });
 
   it('モーダル内のコントロールへ入力が確実に届く (透明層に奪われない)', async () => {
