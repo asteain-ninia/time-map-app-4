@@ -91,8 +91,6 @@ export interface EditRig {
   /** 選んでいる頂点。 */
   readonly selected: ReadonlySet<VertexId>;
   readonly click: (at: At) => RigOutcome;
-  /** 記録を入れ替える（取り消し・やり直し・開き直し）。 */
-  readonly replaceRoot: (root: DomainRoot) => void;
   /** 頂点の削除（画面の［削除］と同じ `runEditDelete` と束ね）。 */
   readonly deleteVertices: (owner: string, at: TimePoint, ids: readonly string[]) => RigOutcome;
 }
@@ -223,9 +221,6 @@ export function createEditRig(histories: readonly FeatureHistory[], options: Edi
       dragged = transients.liveEditSession;
       dispatcher.pointerUp(pointer(to));
       return outcome;
-    },
-    replaceRoot(root) {
-      store.setState({ domain: root });
     },
     click(at) {
       outcome = 'none';

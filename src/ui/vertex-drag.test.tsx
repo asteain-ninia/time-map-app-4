@@ -8,6 +8,7 @@ import { createEditRig, shapesAt, type EditRig } from './fixtures-edit-rig';
 import { face, oneYear, type LonLat } from './fixtures-world-circling';
 import { Y, hist, issues, leafOf, reopen, verts } from './fixtures-vanish-shape';
 import { buildActiveFeatureHandlePrimitives } from './map/active-feature-handles';
+import { asFeatureId } from '../domain/ids';
 import { serialize } from '../domain/persistence/serialize';
 import { TOOL_ID } from './shell/tools';
 
@@ -64,6 +65,7 @@ describe('共有頂点を、隣の面が持つ別の頂点の所へ引く（B483
     ], { centerLon: 10, centerLat: 5, zoom: 20, snapDistancePx: 15 });
     rig.use(Y(1000), TOOL_ID.EditVertex, 'W');
     expect(rig.drag([10, 0], [13.7, 1])).toBe('committed');
+    expect(rig.dragged!.snap).toBeNull();
     const idsOf = (id: string): string[] => shapesAt(rig.root, Y(1000)).get(id)![0]!.map((v) => v.id);
     expect(new Set(idsOf('E')).size).toBe(3);
     expect(idsOf('E')).toContain('t');
@@ -113,7 +115,8 @@ describe('でたらめに頂点を引く', () => {
         const to = [from[0] + (random() - 0.5) * 6, from[1] + (random() - 0.5) * 6] as const;
         if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 0.4) continue;
         const before = rig.root, was = text(rig), old = JSON.stringify([...shapesAt(before, Y(1000))]);
-        rig.use(Y(year), TOOL_ID.EditVertex, random() < 0.3 ? null : id);
+        const active = random() < 0.3 ? null : id;
+        rig.use(Y(year), TOOL_ID.EditVertex, active);
         const outcome = rig.drag(from, to);
         const session = rig.dragged!;
         const where = `種 ${String(seed)} の ${String(n + 1)} 手目 ${String(session.target.featureId)}`;
@@ -123,7 +126,7 @@ describe('でたらめに頂点を引く', () => {
           continue;
         }
         committed += 1;
-        const seen = buildActiveFeatureHandlePrimitives(before, Y(year), null, DISPLAY, session)
+        const seen = buildActiveFeatureHandlePrimitives(before, Y(year), active === null ? null : asFeatureId(active), DISPLAY, session)
           .flatMap((p) => (p.kind === 'line' ? [cycle(p.points.slice(0, -1))] : []));
         expect(seen, where).toEqual([cycle(shapesAt(rig.root, Y(year)).get(String(session.target.featureId))![0]!)]);
         if (year > 1000) expect(JSON.stringify([...shapesAt(rig.root, Y(1000))]), where).toBe(old);
