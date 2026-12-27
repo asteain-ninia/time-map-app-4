@@ -54,11 +54,10 @@ jobs:
       - run: npx vitest run --shard=${{ matrix.shard }}/4
 
   e2e-windows:
-    # 実測2回 (4分割・workers=4 / 8分割・workers=2) とも失敗125〜126件・
-    # 最長約20分で、分割や並行数を変えても失敗数がほぼ変わらなかった。
-    # CPU の取り合いではなく、ランナーの画面まわりの環境差が主因とみて、
-    # PR ごとには回さず、手動起動 (workflow_dispatch) のときだけ回す。
-    if: github.event_name == 'workflow_dispatch'
+    # PR ごとに回す。画面を 1920x1080 へ広げると失敗は 125 件から 12 件に減り
+    # （2026-12-27 実測）、残りは見た目を比べる検査だけだった。その検査には
+    # `@visual` の印が付いていて、ここでは除いて回す（手元の PC で回す分）。
+    # 除いた件数は下の手順でログに出す。
     runs-on: windows-latest
     timeout-minutes: 90
     strategy:
@@ -73,10 +72,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx electron-vite build
-      # ランナーの画面が 1024x768 だと、1280x800 の窓が画面より大きくできず、
-      # 狭い窓用の並びになってボタンの一部が隠れるのではないか、という仮説の実測。
-      # E2E の前に画面を 1920x1080 へ広げる。失敗しても検査は止めず、
-      # 変更の前後の大きさと成否をログに残す（窓の実測は e2e/helpers.ts）。
+      # 画面が狭いと窓が狭い並びになり、ボタンの一部が隠れる。ランナーの画面は
+      # 1024x768 で窓（1280x800）より狭いので、E2E の前に 1920x1080 へ広げる。
+      # 失敗しても検査は止めず、変更の前後の大きさと成否をログに残す。
       - name: 画面を1920x1080へ広げる（失敗しても続行）
         shell: pwsh
         run: |
@@ -97,6 +95,12 @@ jobs:
             Write-Host "Set-DisplayResolution: 失敗 $($_.Exception.Message)"
           }
           Show-ScreenSize '画面の大きさ（変更後）:'
+      - name: 除く見た目の検査（@visual）の件数を出す
+        shell: pwsh
+        run: |
+          $listed = npx playwright test --project=main --grep "@visual" --list
+          $total = $listed | Select-String "^Total:"
+          Write-Host "見た目を比べる検査（@visual）を除いて回します。除く件数（全体）: $total"
       # ランナーは 4 vCPU なので、設定ファイルの workers: 6 (24コア機での実測値)
       # ではなく 2 に落として回す。
-      - run: npx playwright test --project=main --shard=${{ matrix.shard }}/8 --workers=2
+      - run: npx playwright test --project=main --grep-invert "@visual" --shard=${{ matrix.shard }}/8 --workers=2
