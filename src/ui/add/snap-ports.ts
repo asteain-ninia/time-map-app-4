@@ -25,13 +25,13 @@
 import type { DomainProject } from '../../domain/persistence/index';
 import { asFeatureId, type FeatureId, type VertexId } from '../../domain/ids';
 import { snapRadiusPx } from '../../domain/editing/index';
-import { ADD_TOOL_KIND, type AddToolKind } from '../../domain/add/index';
+import { ADD_TOOL_KIND, type AddToolKind, type joinedFaceShape } from '../../domain/add/index';
 import { FEATURE_KIND, visibleFeatureName, type Feature, type FeatureKind } from '../../domain/feature';
 import { ringHasNoArea } from '../../domain/geometry/index';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { HIT_KIND } from '../../domain/selection/index';
 import { detectTerminalOverlaps, type TerminalShape } from '../../domain/spatial/overlap';
-import { terminalShapeOf } from '../../domain/spatial/terminals';
+import { terminalShapeOf, type TerminalGeometry } from '../../domain/spatial/terminals';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getVertex } from '../../domain/vertex';
 import type { Camera, Viewport } from '../../render';
@@ -55,6 +55,12 @@ import type { LeafPointHit } from '../live-lookup';
 import type { AddProximityCandidate, AddTerminalHit } from './useAddTool';
 
 import { ADD_TEXT } from './strings';
+
+/** 描いた形を丸ごと含む面を引く口。`drawn` は、一周の輪郭に書き直した面の、記録される形（`joinedFaceShape`）。 */
+export type FacesContaining = (
+  coordinates: readonly WorldCoordinate[],
+  drawn?: ReturnType<typeof joinedFaceShape>,
+) => readonly FeatureId[];
 
 /** 供給元が 1 回の問い合わせで要る「いまの世界」。呼び出しのたびに読み直す（教訓 5.3）。 */
 export interface AddSnapContext {
@@ -123,11 +129,10 @@ export interface AddSnapPorts {
    * 後に描かれる国とその先祖を先に並べる。
    * **子を持っている面も数える**（末端でなくなっても、自分の形の中にあることは変わらない）。
    * ただし、描いた形の土地がその面の土地にまったく重ならないときは返さない（B743）。海岸の頂点だけを使って
-   * 湾を埋めた形は、全部の点が国の線の上にあるが、国の中にはない。
+   * 湾を埋めた形は、全部の点が国の線の上にあるが、国の中にはない。一周の輪郭に書き直した面（B665）は、点の並びだけでは
+   * 土地の側が決まらないので、記録される形 `drawn` の土地で調べる。
    */
-  readonly facesContaining: (
-    coordinates: readonly WorldCoordinate[],
-  ) => readonly FeatureId[];
+  readonly facesContaining: FacesContaining;
 }
 
 /**
@@ -272,9 +277,7 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     return out;
   };
 
-  const facesContaining = (
-    coordinates: readonly WorldCoordinate[],
-  ): readonly FeatureId[] => {
+  const facesContaining: FacesContaining = (coordinates, drawn) => {
     if (coordinates.length === 0) return [];
     const ctx = readContext();
     const features = featuresAt(ctx.root, ctx.time);
@@ -298,16 +301,17 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     const chains = first.map((chain) => chain.filter((id) => common.has(id))).filter((chain) => chain.length > 0);
     const isInnermost = (id: FeatureId): boolean => chains.every((chain) => chain.indexOf(id) <= 0);
     const containing = [...new Set(chains.filter((chain) => isInnermost(chain[0]!)).flat())];
-    if (containing.length === 0 || coordinates.length < 3 || ringHasNoArea(coordinates, unwrapRingClosed(coordinates))) {
-      return containing;
-    }
-    const overlapped = facesOverlapping(coordinates, containing, features, (id) => selfAndAncestors(id, parentOf));
+    if (containing.length === 0) return containing;
+    if (drawn === undefined && (coordinates.length < 3 || ringHasNoArea(coordinates, unwrapRingClosed(coordinates)))) return containing;
+    const land = drawn === undefined ? { shape: [[coordinates.map(foldToCanonicalTurn)]] } : terminalShapeOf(drawn.shape, drawn.vertices);
+    if (land === undefined) return [];
+    const overlapped = facesOverlapping(land, containing, features, (id) => selfAndAncestors(id, parentOf));
     return containing.filter((id) => overlapped.has(id));
   };
 
   /** `faces` のうち、自分か下位領域の土地が、描いた形の土地と重なるもの。線や角で接するだけの面は入れない。 */
   const facesOverlapping = (
-    coordinates: readonly WorldCoordinate[],
+    land: TerminalGeometry,
     faces: readonly FeatureId[],
     features: readonly Feature[],
     chainOf: (id: FeatureId) => readonly FeatureId[],
@@ -316,7 +320,7 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     const store = verticesAt(ctx.root, ctx.time);
     const drawnId = asFeatureId('drawn-shape');
     const wanted = new Set(faces);
-    const shapes: TerminalShape[] = [{ id: drawnId, shape: [[coordinates.map(foldToCanonicalTurn)]] }];
+    const shapes: TerminalShape[] = [{ id: drawnId, ...land }];
     for (const feature of features) {
       if (feature.kind !== FEATURE_KIND.Leaf || !chainOf(feature.id).some((id) => wanted.has(id))) continue;
       const geometry = terminalShapeOf(feature.shape, store);

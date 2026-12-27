@@ -1153,3 +1153,21 @@ describe('RingEditToolController — 描いている途中で制約の違反を�
     h.unmount();
   });
 });
+
+describe('グリッドに吸着しているときの仮の線（B665）', () => {
+  it('吸着した後の位置へ引く。そこに点を置いた形と同じになる', () => {
+    const h = mountRing();
+    let drawn: readonly DrawPrimitive[] = [];
+    h.drawSink.drawRingEdit = (prims) => { drawn = prims; };
+    act(() => h.store.getState().updateProjectSetting('gridSpacingDeg', 1));
+    activateRing(h.store);
+    selectTargetFace();
+    fireEvent.click(screen.getByTestId('ring-edit-gridsnap'));
+    clickInput(1, 1);
+    clickInput(3, 1);
+    fireEvent.pointerMove(screen.getByTestId('ring-edit-input-layer'), { clientX: 2.6, clientY: 3.4 });
+    expect(drawn.flatMap((p) => (p.kind === 'point' ? [p.at] : []))).toContainEqual({ lon: 3, lat: 3 });
+    expect(drawn.flatMap((p) => (p.kind === 'line' ? [p.points] : []))).toContainEqual([{ lon: 3, lat: 1 }, { lon: 3, lat: 3 }]);
+    h.unmount();
+  });
+});

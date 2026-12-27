@@ -15,6 +15,11 @@
 // （`dropCollinearVertex`）。歴史の錨は割らない。削りが途中の年で止まり、その後の年に削る面が元の形でまた引く形では、
 // その年まで効く錨には残る。残る錨が優先した面の辺と年が重なるなら、どの錨からも落とさず、優先した面にも同じ頂点を入れる。
 //
+// その年に存在しない直轄領（上位領域がまだ始まっていない年の記録など）からは落とさない（B1040）。同じ歴史の錨が後の年まで
+// 続くと、編集していない年の形から頂点が消えるため。そういう直轄領の記録は、普通の面の記録と同じく、頂点を残す側に数える。
+// 存在する直轄領だけから落とすと、2 つの直轄領がどちらも存在する年に、共有頂点が片側だけに残る。優先した面の辺と記録の年が
+// 重なれば、上と同じく優先した面に頂点を入れる（境の共有の検査 `detectUnsharedSeamInconsistencies` も記録の年で見る）。
+//
 // 削り直す案（削った後の面で直轄領の削りをやり直す）は採らない。削った後の面は、もう直轄領と重ならないので削りが
 // 何もしない。追加の前の状態から削り直すには、後始末を競合解決の後へ回す必要があり、重なりの検出が整えた後の状態を
 // 見る作り（B39）とぶつかる。逆の向きの 1 人目の元の角は、2 人目を足す前から直轄領が引いているので、削り直しでも残る。
@@ -25,6 +30,7 @@ import { wayOfShortRingEdge } from '../editing/edge-way';
 import { shareSplitVertices, shortRingFinish } from '../editing/shared-edge-insert';
 import { breaksCollinearRewrite, dropCollinearVertex, insertCollinearVertex, type CollinearEdge } from '../editing/shape-neutral-vertex';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
+import { existingSliceAt } from '../hierarchy/existence';
 import { asVertexId, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -67,6 +73,11 @@ export function dropReleasedDirectDomainVertices(
     }
   }
 
+  if (targets.size === 0) return after;
+
+  const existing = new Set(
+    [before, after].flatMap((project) => existingSliceAt(project.histories, time, calendar).features.map((f) => f.id)),
+  );
   let histories = after.histories;
   const mint = lazyMint(after);
   for (const id of [...targets.keys()].sort()) {
@@ -84,7 +95,7 @@ export function dropReleasedDirectDomainVertices(
     if (edge === undefined) continue;
 
     const ofOwners = (f: Feature): boolean => owners.has(f.id) && isDirectDomainLeaf(f);
-    const dropped = dropCollinearVertex(histories, id, time, calendar, ofOwners);
+    const dropped = dropCollinearVertex(histories, id, time, calendar, (f) => ofOwners(f) && existing.has(f.id));
     // 残ったかは、押した年だけでなく、優先した面がその辺を持つ全部の年で見る（上位領域が途中の年に歴史の錨を持つと、
     // 直轄領の錨が分かれていて、後ろの錨にだけ残ることがある。S4 の審査の §1.1）。
     if (!hangsOnPriority(dropped, id, ofOwners, priorityId, calendar)) {

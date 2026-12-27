@@ -21,9 +21,23 @@
 
 import type { WorldCoordinate } from '../coordinate';
 import { placedShortWay } from '../geo/long-edge';
+import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
 import type { PoleSide } from '../ring';
-import { canCircleDraft, cornerAtFirst, onSameTurn, oppositeSide, readCirclingDraft } from '../world-ring/circling-draft';
+import {
+  beforeNextPoint,
+  canCircleDraft,
+  oppositeSide,
+  placedBesideFirst,
+  pressedFirst,
+  pressesWithin,
+  readCirclingDraft,
+  withFirstCorner,
+  withoutClosingPoint,
+  vertexReuseOf,
+  type FirstPress,
+  type VertexReuse,
+} from '../world-ring/circling-draft';
 import type { CirclingRing } from '../world-ring/world-ring';
 import { RING_ADD_MODE, type RingAddMode } from './auto-mode';
 
@@ -37,14 +51,14 @@ export const MIN_RING_VERTICES = 3;
  *   - `mode`: null until the first click classifies it, then Hole / Enclave (FR-22),
  *   - `vertices`: placed vertices in click order (教訓 5.18 empty = []),
  *   - `shares`: `vertices` と同じ長さ・同じ順で、その点が吸着した既存の頂点（吸着していなければ null）,
- *   - `preview`: cursor-follow preview point, null until first hover,
+ *   - `preview`: cursor-follow preview point（吸着した後の、クリックすると点を置く位置）, null until first hover,
  *   - `previewSnap`: カーソルの位置で配置すると吸着する既存の頂点（無ければ null）,
  *   - `gridSnap`: the grid-snap on/off draft (FR-78),
  *   - `circledByUser`: 点が 1〜2 個の輪を、利用者が一周の輪郭と決めたか（FR-07）,
  *   - `circlingSide`: 一周の輪郭の内側が広がる極の側。決まっていなければ null で、近い極の側になる,
  *   - `containerSide`: 描く輪を入れる輪の {@link ContainerSide},
- *   - `returnedToFirst`: 世界を一周した輪で、最初の点を押して閉じた直後か。続けて点を置くと、押した所が角になる（B665）,
- *   - `previewCorner`: `preview` に点を置くと、その前に足される角（無ければ null）。
+ *   - `firstPresses`: 世界を一周した輪で、最初の点を押したこと（押した順）。押した所が角になるかは、{@link drawnRing} が
+ *     いまの `vertices` から決める（B665）。`vertices` には、置いた点だけを入れる。
  *
  * Created ONLY by {@link startDraft}; discarded ONLY by {@link resetDraft}.
  */
@@ -59,8 +73,13 @@ export interface RingAddDraft {
   readonly circledByUser: boolean;
   readonly circlingSide: PoleSide | null;
   readonly containerSide: ContainerSide;
-  readonly returnedToFirst: boolean;
-  readonly previewCorner: WorldCoordinate | null;
+  readonly firstPresses: readonly FirstPress<DrawnPoint>[];
+}
+
+/** 描いた輪の点 1 つと、それが吸着した既存の頂点（無ければ null）。 */
+export interface DrawnPoint {
+  readonly coordinate: WorldCoordinate;
+  readonly share: RingVertexShare | null;
 }
 
 /** 世界の全部を囲む外周の中。どちらの極の側へ広がる輪も入る。 */
@@ -115,8 +134,7 @@ export function startDraft(targetFeatureId: FeatureId, gridSnap = false): RingAd
     preview: null,
     previewSnap: null,
     gridSnap,
-    returnedToFirst: false,
-    previewCorner: null,
+    firstPresses: [],
     ...NOT_CIRCLING,
   };
 }
@@ -176,42 +194,63 @@ export function placeVertex(
       share,
     );
   }
-  const corner = cornerBefore(draft, coordinate);
-  const vertices = corner === null ? draft.vertices : [...draft.vertices, corner];
   return {
     ...draft,
-    vertices: [...vertices, placedShortWay(vertices.at(-1), coordinate)],
-    shares: [...draft.shares, ...(corner === null ? [] : [null]), share],
-    returnedToFirst: false,
-    previewCorner: null,
+    vertices: [...draft.vertices, placedShortWay(draft.vertices.at(-1), coordinate)],
+    shares: [...draft.shares, share],
   };
 }
 
-/** 最初の点を押して輪を閉じた直後に `next` を置くと、その前に足される角（{@link cornerAtFirst}）。 */
-const cornerBefore = ({ returnedToFirst, vertices }: RingAddDraft, next: WorldCoordinate): WorldCoordinate | null =>
-  returnedToFirst ? cornerAtFirst(vertices, next) : null;
+/** 置いた点の並び。最初の点を押した所が角になるなら、その角も入る（{@link withFirstCorner}）。 */
+export const placedRing = ({ vertices, shares, firstPresses }: RingAddDraft): readonly DrawnPoint[] =>
+  withFirstCorner(vertices.map((coordinate, i) => ({ coordinate, share: shares[i] ?? null })), firstPresses);
+
+/** 描いた輪の点の並び。置いた点の並びから、輪を閉じただけの最後の点を除く（{@link withoutClosingPoint}）。 */
+export const drawnRing = (draft: RingAddDraft): readonly DrawnPoint[] => withoutClosingPoint(placedRing(draft));
+
+/**
+ * `cursor` に次の点を置いた後の形から、その点を除いた下書き。角も置いた点に数える。仮の線を、置いた後と同じ形に描くために使う。
+ */
+export function drawnToward(draft: RingAddDraft, cursor: WorldCoordinate | null): RingAddDraft {
+  const points = cursor === null ? drawnRing(draft) : beforeNextPoint(placedRing(placeVertex(draft, cursor)));
+  return { ...draft, vertices: points.map((p) => p.coordinate), shares: points.map((p) => p.share), firstPresses: [] };
+}
+
+/**
+ * 最初の点を押す。`near` は、最初の点の場所にある既存の頂点。最初の点がまだ共有していなければ、角がその頂点を使う
+ * （1 つの輪は、同じ頂点を 2 回引かない。FR-32）。
+ */
+export function pressFirst(draft: RingAddDraft, near: RingVertexShare | null): RingAddDraft {
+  const coordinate = draft.vertices[0]!;
+  const free = near !== null && samePointAcrossSeam(near.bodyCoordinate, coordinate) &&
+    draft.shares.every((s) => s?.vertexId !== near.vertexId);
+  const corner = { coordinate, share: free ? { vertexId: near.vertexId, bodyCoordinate: near.bodyCoordinate } : null };
+  return { ...draft, firstPresses: pressedFirst(draft.firstPresses, draft.vertices.length, corner) };
+}
+
+/** 次の点を、吸着を切って最初の点のすぐ横に置く（{@link placedBesideFirst}）。 */
+export const besideFirst = (draft: RingAddDraft): RingAddDraft =>
+  ({ ...draft, firstPresses: placedBesideFirst(draft.firstPresses, draft.vertices.length) });
 
 /**
  * Update the cursor-follow preview point (the closing line is rendered from the
  * last placed vertex to this preview, and from the preview back to the first
  * vertex once ≥2 are placed). High-frequency; kept in the session store so the
  * Canvas subscribes and the React render path is not taken (技術方針 2.3 / 2.5).
- * `previewSnap` は、その位置で配置すると吸着する既存の頂点（無ければ null）。`besideFirst` は、最初の点の上か、そのすぐ横か。
- * そこに置いても、右の端の角は足さない。
+ * `previewSnap` は、その位置で配置すると吸着する既存の頂点（無ければ null）。
  */
 export function updatePreview(
   draft: RingAddDraft,
   coordinate: WorldCoordinate,
   previewSnap: RingPreviewSnap | null = null,
-  besideFirst = false,
 ): RingAddDraft {
-  return { ...draft, preview: coordinate, previewSnap, previewCorner: besideFirst ? null : cornerBefore(draft, coordinate) };
+  return { ...draft, preview: coordinate, previewSnap };
 }
 
 /** カーソルを追う点と吸着の予告をまとめて捨てる（配置した頂点は残す）。 */
 export function clearPreview(draft: RingAddDraft): RingAddDraft {
   if (draft.preview === null && draft.previewSnap === null) return draft;
-  return { ...draft, preview: null, previewSnap: null, previewCorner: null };
+  return { ...draft, preview: null, previewSnap: null };
 }
 
 /** Toggle the grid-snap draft on/off (FR-78). */
@@ -220,14 +259,11 @@ export function setGridSnap(draft: RingAddDraft, gridSnap: boolean): RingAddDraf
 }
 
 /**
- * 既存の頂点 `vertexId` に吸着する点を `coordinate` に置くとき、描いている輪がその頂点をもう使っているか。地図の右の端と
- * 左の端で 1 度ずつ通る形（B665）は `other-turn` で、共有しない点として置ける。`same-turn` は置けない。使っていなければ null。
+ * 既存の頂点 `vertexId` に吸着する点を `coordinate` に置くとき、描いている輪がその頂点をもう使っているか（{@link vertexReuseOf}）。
  */
-export function vertexReuse(draft: RingAddDraft, vertexId: VertexId, coordinate: WorldCoordinate): 'same-turn' | 'other-turn' | null {
-  const used = draft.vertices.filter((_, i) => draft.shares[i]?.vertexId === vertexId);
-  if (used.length === 0) return null;
-  const at = placeVertex(draft, coordinate).vertices.at(-1)!;
-  return used.some((v) => onSameTurn(v, at)) ? 'same-turn' : 'other-turn';
+export function vertexReuse(draft: RingAddDraft, vertexId: VertexId, coordinate: WorldCoordinate): VertexReuse | null {
+  const points = placedRing(placeVertex(draft, coordinate));
+  return vertexReuseOf(points.map((p) => p.coordinate), (i) => points[i]!.share?.vertexId === vertexId);
 }
 
 // --- Vertex undo (Ctrl+Z; FR-78) --------------------------------------------
@@ -249,7 +285,7 @@ export type UndoResult =
   | { readonly kind: typeof UNDO_RESULT.Cancelled };
 
 /**
- * Undo the last placed vertex (FR-78 頂点 1 つずつの取消). Decided by length, never
+ * Undo the last placement (FR-78 頂点 1 つずつの取消). Decided by length, never
  * a falsy check (教訓 5.18). When the removed vertex was the only one, the mode
  * reverts to `null` so the next first click re-classifies hole vs enclave — the
  * mode must never linger past a fully-cleared vertex list (教訓 5.2 趣旨).
@@ -260,7 +296,7 @@ export function undoVertex(draft: RingAddDraft): UndoResult {
   }
   const vertices = draft.vertices.slice(0, -1);
   const shares = draft.shares.slice(0, -1);
-  const kept = { ...draft, vertices, shares, returnedToFirst: false, previewCorner: null };
+  const kept = { ...draft, vertices, shares, firstPresses: pressesWithin(draft.firstPresses, vertices.length) };
   const next: RingAddDraft = vertices.length === 0 ? { ...kept, mode: null, ...NOT_CIRCLING } : kept;
   return { kind: UNDO_RESULT.Removed, draft: next };
 }
@@ -288,7 +324,7 @@ export interface RingCircling {
 export function readRingCircling(draft: RingAddDraft): RingCircling | null {
   const reading = readCirclingDraft(
     {
-      vertices: draft.vertices.map((coordinate, i) => ({ coordinate, share: draft.shares[i] ?? null })),
+      vertices: drawnRing(draft),
       circledByUser: draft.circledByUser,
       circlingSide: draft.containerSide === EITHER_SIDE ? draft.circlingSide : (draft.containerSide ?? draft.circlingSide),
     },

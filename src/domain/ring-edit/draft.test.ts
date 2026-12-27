@@ -8,8 +8,10 @@ import {
   UNDO_RESULT,
   canConfirm,
   clearPreview,
+  drawnRing,
   placeFirstVertex,
   placeVertex,
+  pressFirst,
   resetDraft,
   setGridSnap,
   startDraft,
@@ -54,6 +56,17 @@ describe('ring-add draft (FR-22 / FR-78)', () => {
     if (r2.kind !== UNDO_RESULT.Removed) throw new Error('unreachable');
     expect(r2.draft.vertices).toHaveLength(0);
     expect(r2.draft.mode).toBeNull(); // mode never lingers past an empty list (教訓 5.2)
+  });
+
+  it('最初の点を押した後の 1 回の配置は、足した角も一緒に、1 回の取り消しで戻る（B665）', () => {
+    const line = [[-90, 55], [0, 50], [90, 55]] as const;
+    const first = placeFirstVertex(startDraft(TARGET), coord(-180, 50), { mode: RING_ADD_MODE.Hole, containerSide: null });
+    const before = pressFirst(line.reduce((d, [lon, lat]) => placeVertex(d, coord(lon, lat)), first), null);
+    const share = { vertexId: vid('n'), bodyCoordinate: coord(-180, 90) };
+    const placed = placeVertex(before, coord(180, 90), share);
+    expect(drawnRing(placed).map((p) => p.share)).toEqual([null, null, null, null, null, share]);
+    const undone = undoVertex(placed);
+    expect(undone.kind === UNDO_RESULT.Removed && undone.draft).toEqual(before);
   });
 
   it('undo at zero vertices cancels the add (caller runs resetDraft)', () => {

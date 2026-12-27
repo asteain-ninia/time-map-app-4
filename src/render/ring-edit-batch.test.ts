@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../domain/coordinate';
 import { asFeatureId, asVertexId } from '../domain/ids';
-import { placeVertex, RING_ADD_MODE, updatePreview, type RingAddDraft } from '../domain/ring-edit/index';
+import { drawnRing, placeVertex, pressFirst, RING_ADD_MODE, updatePreview, type RingAddDraft } from '../domain/ring-edit/index';
 
 import { buildRingEditPrimitives, DEFAULT_RING_EDIT_STYLE } from './ring-edit-batch';
 
@@ -25,8 +25,7 @@ function draft(partial: Partial<RingAddDraft>): RingAddDraft {
     circledByUser: false,
     circlingSide: null,
     containerSide: null,
-    returnedToFirst: false,
-    previewCorner: null,
+    firstPresses: [],
     ...partial,
   };
 }
@@ -142,12 +141,12 @@ describe('buildRingEditPrimitives', () => {
 
   it('最初の点を押して閉じた後の仮の線は、置いた後と同じに、右の端の角を通る（B665）', () => {
     const at = ([lon, lat]: readonly [number, number]) => createCoordinate(lon, lat);
-    const line = draft({
-      vertices: ([[-180, 50], [-90, 55], [0, 50], [90, 55]] as const).map(at), shares: [null, null, null, null], returnedToFirst: true,
-    });
+    const line = pressFirst(draft({
+      vertices: ([[-180, 50], [-90, 55], [0, 50], [90, 55]] as const).map(at), shares: [null, null, null, null],
+    }), null);
     const paths = (d: RingAddDraft) => buildRingEditPrimitives(d).flatMap((p) => (p.kind === 'line' ? [p.points] : []));
     const pole = at([180, 90]);
-    expect(placeVertex(line, pole).vertices.slice(4)).toEqual([at([180, 50]), pole]);
+    expect(drawnRing(placeVertex(line, pole)).slice(4).map((p) => p.coordinate)).toEqual([at([180, 50]), pole]);
     expect(paths(updatePreview(line, pole))).toContainEqual([at([180, 50]), pole]);
     // 角を足さない所（最後の点と最初の点の間）では、最後の点から直に伸びる。
     expect(paths(updatePreview(line, at([140, 52])))).toContainEqual([at([90, 55]), at([140, 52])]);

@@ -20,7 +20,7 @@ import { createVertex, setVertices, type Vertex, type VertexStore } from '../ver
 import { isPole } from '../world-ring/pole-corner';
 import { RING_ADD_MODE } from './auto-mode';
 import { addRing, RING_COMMAND_STATUS, RING_REJECT, ringParentAt, type RingCommandResult, type RingIdPorts } from './commands';
-import { canConfirm, readRingCircling, type RingAddDraft } from './draft';
+import { canConfirm, drawnRing, readRingCircling, type RingAddDraft } from './draft';
 
 /** 下書きのとおりに穴・飛び地を足した形。確定と、描いている途中の検証が使う。 */
 export function addDraftedRing(
@@ -31,7 +31,8 @@ export function addDraftedRing(
 ): RingCommandResult {
   if (draft.mode === null) return { status: RING_COMMAND_STATUS.Rejected, reason: RING_REJECT.TooFewVertices };
   const circling = readRingCircling(draft);
-  const { vertices, shares } = circling ?? draft;
+  const drawn = drawnRing(draft);
+  const { vertices, shares } = circling ?? { vertices: drawn.map((p) => p.coordinate), shares: drawn.map((p) => p.share) };
   return addRing(feature, draft.mode, vertices, store, ids, shares, circling?.ring.poleSide);
 }
 
@@ -76,7 +77,7 @@ export function ringDraftBreak(feature: LeafFeature, draft: RingAddDraft, store:
   const closedBreaks = closed?.reason === RING_REJECT.HierarchyInvalid;
 
   const circling = readRingCircling(draft);
-  const points = circling?.vertices ?? draft.vertices;
+  const points = circling?.vertices ?? drawnRing(draft).map((p) => p.coordinate);
   const placed = points.slice(1).map((to, i): DraftEdge => [points[i]!, to]);
   const last = points.at(-1)!;
   const closing: readonly DraftEdge[] = closedBreaks && points.length > 2 ? [[last, placedShortWay(last, points[0]!)]] : [];

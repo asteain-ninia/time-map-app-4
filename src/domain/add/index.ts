@@ -39,6 +39,11 @@ export {
 
 export {
   canCircleWorld,
+  drawnToward,
+  drawnVertices,
+  placedVertices,
+  besideFirst,
+  pressFirst,
   readCircling,
   circleWorld,
   flipLandSide,
@@ -86,4 +91,5 @@ export {
   resolveParentId,
   type AssembleProposalInput,
   assembleAddProposal,
+  joinedFaceShape,
 } from './proposal';

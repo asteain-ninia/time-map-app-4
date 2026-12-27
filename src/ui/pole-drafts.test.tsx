@@ -246,18 +246,11 @@ describe('極に点がある輪郭の読み方', () => {
 });
 
 describe('カーソルを追う線', () => {
-  const lines = (at: readonly LonLat[], cursor: LonLat, snapped?: LonLat): unknown => {
-    const c = createCoordinate(...cursor);
-    const session = updatePreview(addSession(at), c, snapped === undefined ? null
-      : { coordinate: createCoordinate(...snapped), sharedCandidateId: asFeatureId('B') });
-    return buildAddPrimitives(session).flatMap((p) => (p.kind === 'line' ? [p.points.map(({ lon, lat }) => [lon, lat])] : [])).at(-1);
-  };
+  const lines = (at: readonly LonLat[], cursor: LonLat): unknown =>
+    buildAddPrimitives(updatePreview(addSession(at), createCoordinate(...cursor)))
+      .flatMap((p) => (p.kind === 'line' ? [p.points.map(({ lon, lat }) => [lon, lat])] : [])).at(-1);
   it('極へは最後の点の経線に沿い、極からはカーソルの点の経線に沿う', () => {
     expect(lines([[0, 60], [30, 60]], [50, 90])).toEqual([[30, 60], [30, 90]]);
     expect(lines([[0, 60], [30, 60], [50, 90]], [70, 60])).toEqual([[30, 90], [70, 90], [70, 60]]);
-  });
-  it('極の頂点へ吸着する予告が出ている間は、極まで引く', () => {
-    expect(lines([[0, 60], [30, 60]], [50, 88], [50, 90])).toEqual([[30, 60], [30, 90]]);
-    expect(lines([[0, 60], [30, 60]], [50, 78], [50, 80])).toEqual([[30, 60], [50, 78]]);
   });
 });
