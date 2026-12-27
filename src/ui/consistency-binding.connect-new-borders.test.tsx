@@ -10,10 +10,12 @@ import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/index';
 import { applyToEnd } from '../test-support/apply-to-end';
 
-import { createLiveAddBinding } from './consistency-binding';
+import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createEditRig, shapesAt } from './fixtures-edit-rig';
 import { F, Y, aggOf, calendar, hist, issues, leafOf, project, reopen, starts, verts, type EntrySpec } from './fixtures-vanish-shape';
+import { featuresAt } from './live-lookup';
+import { UI_COMMAND_LABEL } from './shell/command-result';
 import { TOOL_ID } from './shell/tools';
 
 type Pt = readonly [string, number, number];
@@ -267,6 +269,43 @@ describe('存在しない年の記録', () => {
     expect([150, 300].map((year) => ringOf(after, year).includes('t3'))).toEqual([true, true]);
     expect(ringOf(after, 200)).toEqual(ringOf(root, 200));
     expect(issues(after)).toEqual(issues(root));
+  });
+});
+
+describe('まだ存在しない隣の境に接する所へ、角を動かした後で、もう一度動かす', () => {
+  // D は 300 年から存在する。F の角を 250 年に D の西の辺の途中 (10,5) へ置き、260 年に離す。
+  const F0 = hist('F', [rec('F', 100, box('f', 0, 1, 5, 5))]);
+  const west: readonly Pt[] = [['d0', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['d3', 10, 10]];
+  const move = (root: DomainRoot, year: number, from: string, to: string, lon: number, lat: number): DomainRoot => {
+    let n = 0;
+    const result = createLiveShapeEditBinding({
+      getRoot: () => root, nextVertexId: () => asVertexId(`m-${String((n += 1))}`), nextRingId: () => asRingId(`m-${String((n += 1))}`),
+    }, UI_COMMAND_LABEL.VertexMove).startProcess(createEditProposal(F('F'), Y(year), {
+      feature: featuresAt(root, Y(year)).find((f) => f.id === F('F'))!, vertices: verts([[to, lon, lat]]),
+      movedVertexRenames: new Map([[asVertexId(from), asVertexId(to)]]),
+    }));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result));
+    return result.state;
+  };
+  const domain = [
+    hist('Q', [{ year: 300, features: [aggOf('Q')], vertices: [] }]),
+    hist('D', [{ year: 200, features: [leafOf('D', west.map(([v]) => v), { parent: 'Q', directDomain: true })], vertices: verts(west) }]),
+    hist('C', [{ year: 300, features: [leafOf('C', ['d1', 'c1', 'c2', 'd2'], { parent: 'Q' })], vertices: verts([['d1', 20, 0], ['c1', 30, 0], ['c2', 30, 10], ['d2', 20, 10]]) }]),
+  ];
+  it.each([
+    ['ふつうの面', [hist('D', [rec('D', 300, west)])]],
+    ['国の始まる 300 年から存在する直轄領', domain],
+  ] as const)('%s: 角を共有して描いておいたのと同じく、300 年からの隣も一緒に動く', (_name, neighbours) => {
+    const placed = move(project([F0, ...neighbours]), 250, 'f2', 'n1', 10, 5);
+    expect(at(placed, 'D', 300)).toEqual(['d0@10,0', 'd1@20,0', 'd2@20,10', 'd3@10,10', 'n1@10,5']);
+    const alone = move(project([F0]), 250, 'f2', 'n1', 10, 5);
+    const drawn = { ...alone, histories: [...alone.histories, hist('D', [rec('D', 300, [...west, ['n1', 10, 5]])])] };
+    const [after, control] = [placed, drawn].map((r) => move(r, 260, 'n1', 'n2', 7, 3)) as [DomainRoot, DomainRoot];
+    for (const year of [300, 3000]) {
+      expect(at(control, 'D', year), String(year)).toContain('n2@7,3');
+      for (const id of ['D', 'F']) expect(at(after, id, year), `${id} ${String(year)}`).toEqual(at(control, id, year));
+    }
+    sound(after);
   });
 });
 
