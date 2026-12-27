@@ -28,7 +28,7 @@ interface Renumbered { readonly from: TimePoint; readonly body: Vertex }
  *
  * 替えるのは、`before` からその頂点を持つ隣が居らず、同じ位置に別の番号の頂点が 1 つだけある年から。替える年で歴史の錨を
  * 分ける。次の頂点には替えない。
- * - `at` の年に、既に別の頂点としてその位置にあるもの（つなぐかどうかは、`join-placed-corners.ts` と重なりの解決が決める）。
+ * - `at` の年に、または今の頂点を持つ隣が居る年に、別の頂点として同じ位置にあるもの（番号が替わったのではなく、別々の頂点）。
  * - その後の年に別の位置へ動くもの（`docs/現状.md` の B974）。
  * - 同じ輪が既に引いているもの（FR-32）。
  */
@@ -43,13 +43,24 @@ export function followRenumbered(
   if (ids.size === 0) return after;
   const old = new Map(before.map((h) => [h.featureId, h] as const));
   const sites = after.map((history) => (old.get(history.featureId) === history ? [] : enteredIn(history, old.get(history.featureId), ids, at, calendar)));
-  const spotOf = new Map<VertexId, Vertex>();
-  for (const site of sites.flat()) for (const [id, body] of site.entered) spotOf.set(id, body);
-  if (spotOf.size === 0) return after;
-  const plans = renumberedOver(before, after, spotOf, at, calendar, exists);
+  const entered = new Map<string, Entered>();
+  for (const { start, entered: bodies } of sites.flat()) {
+    for (const body of bodies.values()) {
+      const known = entered.get(placeKey(body));
+      if (known === undefined || compare(start, known.since, calendar) < 0) entered.set(placeKey(body), { body, since: start });
+    }
+  }
+  if (entered.size === 0) return after;
+  const plans = renumberedOver(before, after, entered, at, calendar, exists);
   if (plans.size === 0) return after;
   return after.map((history, h) => sites[h]!.reduce((work, site) => rewritten(work, site, plans, calendar, exists), history));
 }
+
+/** 頂点と、その位置の鍵。同じ頂点が年によって別の位置にあるので、位置ごとに分けて調べる。 */
+const placeKey = ({ id, coordinate }: Vertex): string => `${id}|${samePointKey(coordinate)}`;
+
+/** この確定で面情報に入った頂点と、その位置に入った最初の年。 */
+interface Entered { readonly body: Vertex; readonly since: TimePoint }
 
 /** 歴史の錨 1 つの面情報 1 つに、この確定で入った頂点と、その体。 */
 interface Site {
@@ -89,22 +100,22 @@ function enteredIn(history: FeatureHistory, old: FeatureHistory | undefined, ids
   });
 }
 
-/** `spotOf` の頂点ごとの、番号が替わる年の並び（替わらない頂点は入らない）。 */
+/** `entered` の頂点と位置（{@link placeKey}）ごとの、番号が替わる年の並び（替わらないものは入らない）。 */
 function renumberedOver(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
-  spotOf: ReadonlyMap<VertexId, Vertex>,
+  entered: ReadonlyMap<string, Entered>,
   at: TimePoint,
   calendar: Calendar,
   exists: ExistsDuring,
-): ReadonlyMap<VertexId, readonly Renumbered[]> {
+): ReadonlyMap<string, readonly Renumbered[]> {
   const region = new BoxBuilder();
-  for (const body of spotOf.values()) region.add(body.coordinate);
+  for (const { body } of entered.values()) region.add(body.coordinate);
   const box = region.box();
-  const spots = new Set([...spotOf.values()].map((v) => samePointKey(v.coordinate)));
+  const spots = new Set([...entered.values()].map(({ body: v }) => samePointKey(v.coordinate)));
   // 位置の鍵は作るのに時間がかかるので、緯度で先にふるう。
   const latOf = (lat: number): number => Math.round(lat * 1e6);
-  const lats = new Set([...spotOf.values()].flatMap((v) => [-1, 0, 1].map((d) => latOf(v.coordinate.lat) + d)));
+  const lats = new Set([...entered.values()].flatMap(({ body: v }) => [-1, 0, 1].map((d) => latOf(v.coordinate.lat) + d)));
   const beside = new Map<string, Set<VertexId>>();
   for (const history of after) {
     if (!nearRegion(history, box)) continue;
@@ -117,13 +128,14 @@ function renumberedOver(
     }
   }
   const others = new Set([...beside.values()].filter((ids) => ids.size > 1).flatMap((ids) => [...ids]));
-  const out = new Map<VertexId, readonly Renumbered[]>();
+  const out = new Map<string, readonly Renumbered[]>();
   if (others.size === 0) return out;
   const placements = placementsOf(after, others, at, calendar, exists);
-  const kept = placementsOf(before, new Set([...others].filter((id) => spotOf.has(id))), at, calendar, exists);
+  const kept = placementsOf(before, new Set([...entered.values()].flatMap(({ body: { id } }) => (others.has(id) ? [id] : []))), at, calendar, exists);
   const until = (p: Placement, t: TimePoint): boolean => p.end === null || compare(t, p.end, calendar) < 0;
   const covers = (p: Placement, t: TimePoint): boolean => compare(p.start, t, calendar) <= 0 && until(p, t);
-  for (const [id, own] of spotOf) {
+  for (const [place, { body: own, since }] of entered) {
+    const { id } = own;
     const spot = samePointKey(own.coordinate);
     const here = (p: Placement): boolean => samePointKey(p.body.coordinate) === spot;
     // 替える前の頂点は、前からそれを持つ隣だけを数える。この確定で入れた面は、どれも一緒に替わる。
@@ -135,17 +147,18 @@ function renumberedOver(
     const apart = new Set(holders.filter((x) => x.id !== id && x.list.some((p) => covers(p, at))).map((x) => x.id));
     const steps: Renumbered[] = [];
     let now = own;
-    const times = sortUniqueTimes(holders.flatMap(({ list }) => list.flatMap((p) => [p.start, ...(p.end === null ? [] : [p.end])])), calendar);
+    const times = sortUniqueTimes([since, ...holders.flatMap(({ list }) => list.flatMap((p) => [p.start, ...(p.end === null ? [] : [p.end])]))], calendar);
     for (const t of times) {
-      if (compare(t, at, calendar) <= 0) continue;
+      if (compare(t, at, calendar) <= 0 || compare(t, since, calendar) < 0) continue;
       const held = holders.filter(({ list }) => list.some((p) => covers(p, t)));
+      if (held.some((x) => x.id === now.id)) for (const x of held) if (x.id !== now.id) apart.add(x.id);
       const next = held[0];
       if (next === undefined || held.length > 1 || next.id === now.id || apart.has(next.id)) continue;
       if (next.id !== id && !placements.get(next.id)!.every((p) => here(p) || !until(p, t))) continue;
       now = next.id === id ? own : next.list.find((p) => covers(p, t))!.body;
       steps.push({ from: t, body: now });
     }
-    if (steps.length > 0) out.set(id, steps);
+    if (steps.length > 0) out.set(place, steps);
   }
   return out;
 }
@@ -154,11 +167,14 @@ function renumberedOver(
 function rewritten(
   history: FeatureHistory,
   { start, end, face, entered }: Site,
-  plans: ReadonlyMap<VertexId, readonly Renumbered[]>,
+  plans: ReadonlyMap<string, readonly Renumbered[]>,
   calendar: Calendar,
   exists: ExistsDuring,
 ): FeatureHistory {
-  const mine = [...entered.keys()].flatMap((id) => (plans.has(id) ? [[id, plans.get(id)!] as const] : []));
+  const mine = [...entered].flatMap(([id, body]) => {
+    const steps = plans.get(placeKey(body));
+    return steps === undefined ? [] : [[id, steps] as const];
+  });
   if (mine.length === 0) return history;
   const before = (t: TimePoint, limit: TimePoint | null): boolean => limit === null || compare(t, limit, calendar) < 0;
   const changes = mine.flatMap(([, steps]) => steps.map((s) => s.from)).filter((t) => before(start, t) && before(t, end));

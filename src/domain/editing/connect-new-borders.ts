@@ -220,8 +220,8 @@ export function followHoldersByYear(
     const sharedAt = (i: number, ids: ReadonlySet<VertexId>, carried: (id: VertexId) => boolean): ReadonlyMap<VertexId, readonly Placement[]> => {
       const covers = (x: { readonly from: number; readonly to: number }): boolean => x.from <= i && i < x.to;
       const out = new Map<VertexId, readonly Placement[]>();
-      /** 位置ごとの、この年に隣が持つ頂点の数と、相手の居なくなった頂点。 */
-      const holding = new Map<string, number>();
+      /** 位置ごとの、この年に隣が持つ頂点と、相手の居なくなった頂点。 */
+      const holding = new Map<string, readonly VertexId[]>();
       const left: (readonly [VertexId, string])[] = [];
       for (const id of ids) {
         const here = heldAt.get(id)!.filter(covers).map(({ p }) => p);
@@ -236,11 +236,15 @@ export function followHoldersByYear(
           if (wasLooseAt(old, body, times[i]!, calendar)) continue;
         }
         out.set(id, list);
-        if (shared) holding.set(spotOf(list), (holding.get(spotOf(list)) ?? 0) + 1);
+        if (shared) holding.set(spotOf(list), [...(holding.get(spotOf(list)) ?? []), id]);
         else if (!cited.has(id)) left.push([id, spotOf(list)]);
       }
-      // 隣が同じ位置に別の番号の頂点を持つ年からは、そちらを持つ。
-      for (const [id, spot] of left) if (holding.get(spot) === 1) out.delete(id);
+      // 隣が同じ位置に別の番号の頂点を持つ年からは、そちらを持つ。2 つを隣が同じ年に持っていたなら、別々の頂点なので替えない。
+      const held = (id: VertexId) => heldAt.get(id)!.filter(({ p }) => p.faces.length > 0);
+      for (const [id, spot] of left) {
+        const others = holding.get(spot) ?? [];
+        if (others.length === 1 && !held(id).some((x) => held(others[0]!).some((y) => x.from < y.to && y.from < x.to))) out.delete(id);
+      }
       return out;
     };
     const withNeighbours = (shared: ReadonlyMap<VertexId, readonly Placement[]>, ids: ReadonlySet<VertexId>): AnchorSnapshot => {
