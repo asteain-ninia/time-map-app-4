@@ -51,7 +51,7 @@ import {
   type PresentationFor,
 } from '../../render/display-bridge';
 import { withOpacity } from '../../render/grid-layer';
-import { activeColor, NAME_ROLE } from '../../render/feature-layer';
+import { activeColor, SELECTION_ROLE } from '../../render/feature-layer';
 import type {
   EvaluatedFeature,
   EvaluatedLine,
@@ -462,19 +462,20 @@ export function computeCommittedFeatures(
     }
   }
 
-  // 選んだ地物と、その上位領域・下位領域の名前が重なるときに、どれを残すかを描画側が見分けるための印（B327）。
+  // 選んだ地物と、その上位領域・下位領域を、描画側が見分けるための印。名前が重なるときにどれを残すか（B327）と、
+  // 選んだ面の輪郭に敷く白い線に使う。
   const below = new Set(
     selectedId !== null && resolution.forest.byId.has(selectedId)
       ? descendantIds(resolution.forest, selectedId)
       : [],
   );
-  if (path.ids.size > 1 || below.size > 0) {
+  if (selectedId !== null) {
     for (const [i, f] of out.entries()) {
       if (f.kind !== 'area') continue;
       const id = f.id as unknown as FeatureId;
-      if (id === selectedId) out[i] = { ...f, nameRole: NAME_ROLE.Selected };
-      else if (path.ids.has(id)) out[i] = { ...f, nameRole: NAME_ROLE.Ancestor };
-      else if (below.has(id)) out[i] = { ...f, nameRole: NAME_ROLE.Descendant };
+      if (id === selectedId) out[i] = { ...f, selectionRole: SELECTION_ROLE.Selected };
+      else if (path.ids.has(id)) out[i] = { ...f, selectionRole: SELECTION_ROLE.Ancestor };
+      else if (below.has(id)) out[i] = { ...f, selectionRole: SELECTION_ROLE.Descendant };
     }
   }
 

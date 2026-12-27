@@ -158,14 +158,14 @@ export interface EvaluatedLine {
 /** 地物の名前。 */
 type NamePrimitive = LabelPrimitive | PlacedNamePrimitive;
 
-/** 名前が重なるときの役割。選んだ地物の名前を残し、その上位領域と下位領域の名前を出さない。 */
-export const NAME_ROLE = {
+/** 選んだ地物から見た役割。選んだ面の輪郭に白い線を敷くときと、重なる名前のどれを残すかを決めるときに使う。 */
+export const SELECTION_ROLE = {
   Selected: 'selected',
   Ancestor: 'ancestor',
   Descendant: 'descendant',
 } as const;
 
-export type NameRole = (typeof NAME_ROLE)[keyof typeof NAME_ROLE];
+export type SelectionRole = (typeof SELECTION_ROLE)[keyof typeof SELECTION_ROLE];
 
 /**
  * 選択した時間における評価済みの面情報（末端地物または集約地物、FR-20 / FR-35）。
@@ -185,10 +185,10 @@ export interface EvaluatedArea {
   readonly world?: WorldArea;
   readonly style: FeatureStyle;
   readonly label: string;
-  /** 選択の色で描くか。強調された地物でも真になるので、選んだ地物かどうかは {@link nameRole} で見る。 */
+  /** 選択の色で描くか。強調された地物でも真になるので、選んだ地物かどうかは {@link selectionRole} で見る。 */
   readonly selected: boolean;
   /** 選んだ地物と、その上位領域・下位領域にだけある。 */
-  readonly nameRole?: NameRole;
+  readonly selectionRole?: SelectionRole;
 }
 
 export type EvaluatedFeature = EvaluatedPoint | EvaluatedLine | EvaluatedArea;
@@ -863,14 +863,16 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
   const world = f.world === undefined ? undefined : worldParts(f.world, tol);
 
   const color = activeColor(f.style, f.selected);
+  // 強調された面にも付けると、どれを選んでいるのかが見分けられない。
+  const picked = f.selectionRole === SELECTION_ROLE.Selected;
   const shapePrim: PolygonShapePrimitive = {
     kind: 'shape',
     pieces,
     ...(world === undefined ? {} : { world: world.outline }),
     fill: color,
     stroke: f.style.stroke,
-    strokeWidthPx: opts.sizes.strokeWidthPx + (f.selected ? SELECTED_STROKE_EXTRA_PX : 0),
-    ...(f.selected ? { strokeHalo: SELECTED_STROKE_HALO } : {}),
+    strokeWidthPx: opts.sizes.strokeWidthPx + (picked ? SELECTED_STROKE_EXTRA_PX : 0),
+    ...(picked ? { strokeHalo: SELECTED_STROKE_HALO } : {}),
   };
   const out: DrawPrimitive[] = [shapePrim];
 
@@ -1044,24 +1046,24 @@ export function buildFeaturePrimitivesWithVisible(
   // 隠れないようにする。
   const primitives: DrawPrimitive[] = [];
   const labels: NamePrimitive[] = [];
-  const nameRoles = new Map<NamePrimitive, NameRole>();
+  const rolesOfNames = new Map<NamePrimitive, SelectionRole>();
 
   // 地物の本体描画要素を共有の出力配列へ直接追加し、ラベルは種別を問わず `labels` 配列へ回す。
   // ラベルは最後に出力するため、後続の塗りに隠れない。3 回の種別走査で振り分けを `emit` にまとめ、
   // 種別間で本体とラベルの分離が食い違わないようにする。
-  const emit = (prims: readonly DrawPrimitive[], role?: NameRole): void => {
+  const emit = (prims: readonly DrawPrimitive[], role?: SelectionRole): void => {
     for (const p of prims) {
       if (p.kind !== 'label' && p.kind !== 'placedName') {
         primitives.push(p);
         continue;
       }
       labels.push(p);
-      if (role !== undefined) nameRoles.set(p, role);
+      if (role !== undefined) rolesOfNames.set(p, role);
     }
   };
 
   for (const f of visible) {
-    if (f.kind === 'area') emit(buildAreaPrimitives(f, opts), f.nameRole);
+    if (f.kind === 'area') emit(buildAreaPrimitives(f, opts), f.selectionRole);
   }
   for (const f of visible) {
     if (f.kind === 'line') emit(buildLinePrimitives(f, opts));
@@ -1081,7 +1083,7 @@ export function buildFeaturePrimitivesWithVisible(
         assertNeverFeature(f);
     }
   }
-  for (const p of withoutCoveredNames(labels, nameRoles, opts.camera.zoom)) primitives.push(p);
+  for (const p of withoutCoveredNames(labels, rolesOfNames, opts.camera.zoom)) primitives.push(p);
 
   return {
     primitives,
@@ -1098,21 +1100,21 @@ export function buildFeaturePrimitivesWithVisible(
  */
 function withoutCoveredNames(
   labels: readonly NamePrimitive[],
-  roles: ReadonlyMap<NamePrimitive, NameRole>,
+  roles: ReadonlyMap<NamePrimitive, SelectionRole>,
   zoom: number,
 ): readonly NamePrimitive[] {
-  const selected = labels.filter((l) => roles.get(l) === NAME_ROLE.Selected);
+  const selected = labels.filter((l) => roles.get(l) === SELECTION_ROLE.Selected);
   const overlaps = (a: NamePrimitive, b: NamePrimitive): boolean =>
     a.kind === 'placedName'
       ? b.kind === 'placedName' && placedNamesOverlap(a, b, zoom)
       : b.kind === 'label' && centeredLabelsOverlap(a, b, zoom);
   const kept = labels.filter(
-    (l) => roles.get(l) !== NAME_ROLE.Descendant || !selected.some((s) => overlaps(s, l)),
+    (l) => roles.get(l) !== SELECTION_ROLE.Descendant || !selected.some((s) => overlaps(s, l)),
   );
-  const others = kept.filter((l) => roles.get(l) !== NAME_ROLE.Ancestor);
+  const others = kept.filter((l) => roles.get(l) !== SELECTION_ROLE.Ancestor);
   return kept.filter(
     (l) =>
-      roles.get(l) !== NAME_ROLE.Ancestor ||
+      roles.get(l) !== SELECTION_ROLE.Ancestor ||
       !(l.kind === 'placedName' ? others : selected).some((o) => overlaps(o, l)),
   );
 }

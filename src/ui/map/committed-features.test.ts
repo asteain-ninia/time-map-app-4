@@ -32,7 +32,7 @@ import type { FeatureHistory } from '../../domain/persistence/serialize';
 
 import type { DisplayControlInput } from '../../render/display-pipeline';
 import * as displayBridge from '../../render/display-bridge';
-import { NAME_ROLE } from '../../render/feature-layer';
+import { SELECTION_ROLE } from '../../render/feature-layer';
 import {
   DEFAULT_FILTER_STATE,
   FEATURE_KIND_AXIS,
@@ -488,32 +488,32 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
     if (ids.includes('fc')) expect(ids.indexOf('fc')).toBeLessThan(ids.indexOf('mali'));
   });
 
-  // B327: 名前の重なりを描画側で見分けるための印。
-  it('選んだ地物と、その上位領域・下位領域にだけ、名前の重なりで使う印が付く', () => {
+  // 名前の重なり（B327）と、選んだ面の輪郭の白い線に使う印。
+  it('選んだ地物と、その上位領域・下位領域にだけ印が付く', () => {
     const roles = (sel: FeatureId | null) =>
       Object.fromEntries(
         buildCommittedFeatures(nested(), timePointYear(0), sel, atDepth(2)).map((f) => [
           f.id,
-          f.kind === 'area' ? f.nameRole : null,
+          f.kind === 'area' ? f.selectionRole : null,
         ]),
       );
     expect(roles(asFeatureId('sen'))).toEqual({
-      sen: NAME_ROLE.Selected,
-      mali: NAME_ROLE.Ancestor,
-      fc: NAME_ROLE.Ancestor,
+      sen: SELECTION_ROLE.Selected,
+      mali: SELECTION_ROLE.Ancestor,
+      fc: SELECTION_ROLE.Ancestor,
       sud: undefined,
     });
     expect(roles(asFeatureId('mali'))).toEqual({
-      sen: NAME_ROLE.Descendant,
-      sud: NAME_ROLE.Descendant,
-      mali: NAME_ROLE.Selected,
-      fc: NAME_ROLE.Ancestor,
+      sen: SELECTION_ROLE.Descendant,
+      sud: SELECTION_ROLE.Descendant,
+      mali: SELECTION_ROLE.Selected,
+      fc: SELECTION_ROLE.Ancestor,
     });
     // いちばん上の地物を選んだときも付く。
     expect(roles(asFeatureId('fc'))).toEqual({
-      sen: NAME_ROLE.Descendant,
-      sud: NAME_ROLE.Descendant,
-      fc: NAME_ROLE.Selected,
+      sen: SELECTION_ROLE.Descendant,
+      sud: SELECTION_ROLE.Descendant,
+      fc: SELECTION_ROLE.Selected,
     });
     expect(roles(null)).toEqual({ sen: undefined, sud: undefined });
   });
