@@ -54,9 +54,10 @@ import { ringCoordinates, ringFlaws, ringOverlapsOwnWorldTurn } from '../geometr
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import {
   alignFaceToDrawing,
-  checkSplittable,
+  checkDirectSplit,
   computeCirclingEdgeCuts,
   computeEdgeCuts,
+  divideOnOneTurn,
   everyOuterRingHasMinVertices,
   SPLIT_CHECK_STATUS,
   SPLIT_REJECT,
@@ -321,11 +322,11 @@ const drawnArea = (points: readonly WorldCoordinate[]): WorldArea => [{ outer: o
 
 /**
  * 海岸線や穴の縁をまたぐ範囲で、土地の所だけをくり抜く。範囲を閉じた分断線として分割したときと同じ計算で、線の内側の土地を
- * 新しい地物、外側を残る面にする。片の作り方・頂点の戻し方・断る形は分割の 1 本（{@link checkSplittable}）が決める。離れた
+ * 新しい地物、外側を残る面にする。片の作り方・頂点の戻し方・断る形は分割の 1 本（{@link checkDirectSplit}）が決める。離れた
  * 所に何か所できても、1 つの新しい地物である。どちらかの側が座標の丸めだけの細い片なら、分かれていないと数える。
  *
  * 範囲の辺が海岸線に丸めの幅で接していると、分割の計算は形を作れない（B648）。そのときは、組み直して求める
- * {@link carveByLoop} で計算する。それでも作れなければ `failure` で断る。
+ * {@link carveByLoop} で計算し、それも作れなければ {@link divideOnOneTurn} で計算する。どれも作れなければ `failure` で断る。
  */
 function carveAcrossBoundary(
   leaf: LeafFeature,
@@ -337,12 +338,12 @@ function carveAcrossBoundary(
 ): DrillCheckResult {
   const land = worldAreaOfPlanar(rawTargetMp);
   const undivided = (): DrillCheckResult => rejection(undividedReason(land, drawnArea(regionPts)));
-  const split = checkSplittable(leaf, store, createClosedKnifeLine(regionPts));
+  const split = checkDirectSplit(leaf, store, createClosedKnifeLine(regionPts));
   if (split.status !== SPLIT_CHECK_STATUS.Splittable) {
     if (split.reason === SPLIT_REJECT.DoesNotPierce || split.reason === SPLIT_REJECT.TooThin) return undivided();
     const reason = REASON_OF_SPLIT[split.reason];
     return reason === undefined
-      ? carveByLoop(leaf, store, land, regionPts.map(quantizeCoordinate), failure)
+      ? carveRebuilt(leaf, store, land, regionPts.map(quantizeCoordinate), failure)
       : rejection(reason);
   }
   const [newRegion, holedOriginal] = [split.sideA.area, split.sideB.area];
@@ -353,6 +354,23 @@ function carveAcrossBoundary(
     newRegion,
     edgeCuts: computeEdgeCuts(leaf, store, [holedOriginal, newRegion], refLon),
   };
+}
+
+/** 断られたくり抜きを組み直す。`area` は普通の輪だけの土地。 */
+function carveRebuilt(
+  leaf: LeafFeature,
+  store: VertexStore,
+  area: WorldArea,
+  points: readonly WorldCoordinate[],
+  failure: DrillRejectKind,
+): DrillCheckResult {
+  const carved = carveByLoop(leaf, store, area, points, failure);
+  if (carved.status !== DRILL_CHECK_STATUS.NotDrillable || carved.reason !== failure) return carved;
+  const divided = [area, drawnArea(points)].every(isCalculable) ? divideOnOneTurn(leaf, store, points) : undefined;
+  if (divided === undefined) return carved;
+  return divided.some((side) => side.length === 0)
+    ? rejection(undividedReason(area, drawnArea(points)))
+    : carvedResult(leaf, store, area, points, divided);
 }
 
 /** 土地 `area` から範囲をくり抜く計算を、閉じた分断線での分割と同じ {@link divideByLoop} に任せる。計算できなければ `failure`。 */
@@ -369,9 +387,19 @@ function carveByLoop(
   if (!divided.ok) {
     return rejection(divided.reason === WORLD_SPLIT_FAILURE.NotDivided ? undividedReason(area, drawn) : failure);
   }
-  const [newRegion, holedOriginal] = divided.pieces as readonly [WorldArea, WorldArea];
+  return carvedResult(leaf, store, area, points, divided.pieces as readonly [WorldArea, WorldArea]);
+}
+
+/** くり抜いた所と残りから結果を作る。 */
+function carvedResult(
+  leaf: LeafFeature,
+  store: VertexStore,
+  area: WorldArea,
+  points: readonly WorldCoordinate[],
+  [newRegion, holedOriginal]: readonly [WorldArea, WorldArea],
+): DrillCheckResult {
   // 残りか、くり抜いた所が、座標の丸めだけの細い片なら、分かれていない。
-  if (worldLandWithinRoundingOf(area, drawn)) return rejection(DRILL_REJECT.WholeLand);
+  if (worldLandWithinRoundingOf(area, drawnArea(points))) return rejection(DRILL_REJECT.WholeLand);
   if (worldLandWithinRoundingOf(newRegion, [])) return rejection(DRILL_REJECT.NoLand);
   return {
     status: DRILL_CHECK_STATUS.DrillableCircling,

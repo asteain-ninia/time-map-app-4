@@ -3102,6 +3102,7 @@ export function App(): JSX.Element {
               startProcess={mergeBootstrap.startProcess}
               ids={mergeBootstrap.ids}
               reusableVertex={mergeBootstrap.reusableVertex}
+              neighbourBorders={mergeBootstrap.neighbourBorders}
               resolveFeatures={mergeBootstrap.resolveFeatures}
               resolveRecordedFeatures={mergeBootstrap.resolveRecordedFeatures}
               describeAbsent={describeAbsentTarget}

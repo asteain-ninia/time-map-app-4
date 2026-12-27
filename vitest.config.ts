@@ -103,6 +103,8 @@ export default defineConfig({
       // preview build (U19 描画コマンド列の再利用). These import only pure `.ts`
       // (domain consistency/geometry + render feature-layer), so they run in node.
       'src/ui/conflict/**/*.test.ts',
+      // 結合の、画面を使わない検査（隣の境の確かめ）。
+      'src/ui/merge/**/*.test.ts',
       // U32 property-panel pure-logic tests: selection-display judgment (FR-83),
       // 時間バー time↔pixel mapping + label occupancy (FR-60), open-detail-panels
       // model (FR-99), edit-intent no-op guard (FR-97). These import only pure
