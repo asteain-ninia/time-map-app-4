@@ -1,0 +1,252 @@
+// 面情報の名前の置き方（FR-17 / FR-86）。
+
+import { describe, expect, it } from 'vitest';
+
+import type { GeoMultiPolygon, GeoRing } from '../domain/geometry/types';
+
+import { NAME_LAYOUT, placeName, type NamePlacement, type PlacedName } from './name-placement';
+
+const ring = (points: readonly (readonly [number, number])[]): GeoRing => points.map(([lon, lat]) => ({ lon, lat }));
+const box = (west: number, south: number, east: number, north: number): GeoRing =>
+  ring([[west, south], [east, south], [east, north], [west, north]]);
+
+/** 中心線 `line` に沿った、半分の幅が `half` の土地。 */
+function band(line: (u: number) => readonly [number, number], half: number): GeoRing {
+  const near: [number, number][] = [];
+  const far: [number, number][] = [];
+  for (let i = 0; i <= 60; i += 1) {
+    const [x, y] = line(i / 60);
+    const [nx, ny] = line(i / 60 + 1e-3);
+    const length = Math.hypot(nx - x, ny - y);
+    near.push([x - ((ny - y) / length) * half, y + ((nx - x) / length) * half]);
+    far.unshift([x + ((ny - y) / length) * half, y - ((nx - x) / length) * half]);
+  }
+  return ring([...near, ...far]);
+}
+
+const circle = (lon: number, lat: number, radius: number): GeoRing =>
+  ring(Array.from({ length: 48 }, (_, i) => {
+    const angle = (i * Math.PI) / 24;
+    return [lon + radius * Math.cos(angle), lat + radius * Math.sin(angle)] as const;
+  }));
+
+function place(shape: GeoMultiPolygon, name: string, minFontDeg = 0): NamePlacement {
+  const steps = placeName(shape, name, minFontDeg);
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+  }
+}
+
+function placed(shape: GeoMultiPolygon, name: string): PlacedName {
+  const result = place(shape, name);
+  if (result.kind !== 'placed') throw new Error('名前を置けなかった');
+  return result.name;
+}
+
+const centers = (name: PlacedName): { lon: number; lat: number }[] =>
+  name.glyphs.map((g) => ({ lon: name.at.lon + g.x * name.fontDeg, lat: name.at.lat - g.y * name.fontDeg }));
+
+function inside(piece: readonly GeoRing[], lon: number, lat: number): boolean {
+  let odd = false;
+  for (const r of piece) {
+    for (let i = 0, j = r.length - 1; i < r.length; j = i, i += 1) {
+      const a = r[i]!;
+      const b = r[j]!;
+      if (a.lat > lat !== b.lat > lat && lon < a.lon + ((b.lon - a.lon) * (lat - a.lat)) / (b.lat - a.lat)) odd = !odd;
+    }
+  }
+  return odd;
+}
+
+/** 字の中心から上下左右へ字の 4 割の点が、どれも土地の中にある。 */
+function expectOnLand(name: PlacedName, piece: readonly GeoRing[]): void {
+  const reach = 0.4 * name.fontDeg;
+  for (const { lon, lat } of centers(name)) {
+    for (const [dx, dy] of [[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]] as const) {
+      expect(inside(piece, lon + dx, lat + dy)).toBe(true);
+    }
+  }
+}
+
+const angles = (name: PlacedName): number[] => name.glyphs.map((g) => (g.angle * 180) / Math.PI);
+const text = (name: PlacedName): string => name.glyphs.map((g) => g.text).join('');
+
+describe('土地の形ごとの置き方', () => {
+  it('横に広い四角い土地では、水平の 1 行で大きく書く', () => {
+    const land = [box(0, 0, 30, 10)];
+    const name = placed([land], 'デーレ国');
+    expect(name.layout).toBe(NAME_LAYOUT.Level);
+    expect(text(name)).toBe('デーレ国');
+    expect(name.fontDeg).toBeGreaterThan(6);
+    expect(name.at.lon).toBeCloseTo(15, 0);
+    expect(name.at.lat).toBeCloseTo(5, 0);
+    expectOnLand(name, land);
+  });
+
+  it('丸い土地では曲げない', () => {
+    const land = [circle(0, 0, 10)];
+    const name = placed([land], 'エテ国');
+    expect(name.layout).toBe(NAME_LAYOUT.Level);
+    expectOnLand(name, land);
+  });
+
+  it('丸い土地の 8 字以上の名前は、語の切れ目で折り返して水平に並べる', () => {
+    const land = [circle(0, 0, 10)];
+    const name = placed([land], 'ラヴィエンド・ウィル同君王国');
+    expect(name.layout).toBe(NAME_LAYOUT.Wrapped);
+    expect(new Set(angles(name))).toEqual(new Set([0]));
+    expect(new Set(name.glyphs.map((g) => g.y.toFixed(3))).size).toBeGreaterThanOrEqual(2);
+    expect(text(name)).toBe('ラヴィエンド・ウィル同君王国');
+    expectOnLand(name, land);
+  });
+
+  it('南北に長い土地では、字を立てたまま縦に書き、長音符を縦向きにする', () => {
+    const land = [box(0, 0, 6, 30)];
+    const name = placed([land], 'デーレ国');
+    expect(name.layout).toBe(NAME_LAYOUT.Vertical);
+    expect(new Set(name.glyphs.map((g) => g.x.toFixed(3))).size).toBe(1);
+    expect(name.glyphs.map((g) => g.mirrored)).toEqual([false, true, false, false]);
+    expect(angles(name)).toEqual([0, 90, 0, 0]);
+    expect(centers(name).map((c) => c.lat)).toEqual(centers(name).map((c) => c.lat).sort((a, b) => b - a));
+    expectOnLand(name, land);
+  });
+
+  it('細長くはない斜めの土地では、土地の向きに傾ける', () => {
+    const land = [band((u) => [17 * u, 10 * u], 6)];
+    const name = placed([land], 'デーレ国');
+    expect(name.layout).toBe(NAME_LAYOUT.Tilted);
+    for (const angle of angles(name)) expect(Math.abs(angle + 31)).toBeLessThanOrEqual(16);
+    expectOnLand(name, land);
+  });
+
+  it('三日月の土地では、弓なりに曲げる', () => {
+    const land = [band((u) => [16 * Math.cos(Math.PI * (0.9 - 0.8 * u)), 16 * Math.sin(Math.PI * (0.9 - 0.8 * u))], 3)];
+    const name = placed([land], '三日月王国');
+    expect(name.layout).toBe(NAME_LAYOUT.Curved);
+    const tilt = angles(name);
+    expect(tilt[0]!).toBeLessThan(-15);
+    expect(tilt.at(-1)!).toBeGreaterThan(15);
+    expectOnLand(name, land);
+  });
+
+  it('わずかに曲がった細長い土地でも、大きさが 1 割以内なら曲げる', () => {
+    const land = [band((u) => [44 * u, 4 * Math.sin(3 * u)], 1.6)];
+    const name = placed([land], '長江沿岸自由州');
+    expect(name.layout).toBe(NAME_LAYOUT.Curved);
+    expectOnLand(name, land);
+  });
+
+  it.each([
+    ['L 字', [ring([[0, 0], [30, 0], [30, 8], [8, 8], [8, 26], [0, 26]])]],
+    ['S 字', [band((u) => [40 * u, 9 * Math.sin(2 * Math.PI * u)], 3.4)]],
+    ['穴のある', [box(0, 0, 30, 24), box(8, 6, 22, 18)]],
+  ])('%s土地で、字が境にも穴にも掛からない', (_, land) => {
+    const name = placed([land], 'エル大公国');
+    expect(text(name)).toBe('エル大公国');
+    expectOnLand(name, land);
+  });
+
+  it('曲げた名前と傾けた名前は、平均の傾きが 60 度を超えない', () => {
+    for (const slope of [1, 2, 4, 8]) {
+      const land = [band((u) => [20 * u, 20 * slope * u], 4)];
+      const name = placed([land], 'デーレ共和国');
+      const tilt = angles(name).reduce((a, b) => a + b, 0) / name.glyphs.length;
+      if (name.layout !== NAME_LAYOUT.Vertical) expect(Math.abs(tilt)).toBeLessThanOrEqual(60.5);
+    }
+  });
+});
+
+describe('離れた土地と、世界の端', () => {
+  it('離れた土地がある地物の名前は、いちばん大きい土地に 1 つだけ置く', () => {
+    const main = [box(0, 0, 30, 20)];
+    const name = placed([[box(60, 0, 70, 8)], main], 'デーレ国');
+    expectOnLand(name, main);
+  });
+
+  it('小さい島の集まりでは、島の並びに沿って、1 つの島に収まる字より大きく書く', () => {
+    const islands = Array.from({ length: 7 }, (_, i) => [circle(5 * i, 6 * Math.sin((Math.PI * i) / 6), 2)]);
+    const whole = placed(islands, 'クシダ諸島国');
+    const single = placed([islands[0]!], 'クシダ諸島国');
+    expect(whole.layout).toBe(NAME_LAYOUT.Curved);
+    expect(whole.fontDeg).toBeGreaterThan(1.5 * single.fontDeg);
+    const reach = 0.35 * whole.fontDeg;
+    const touching = centers(whole).filter(({ lon, lat }) =>
+      [[0, 0], [reach, reach], [reach, -reach], [-reach, reach], [-reach, -reach]].some(([dx, dy]) =>
+        islands.some((piece) => inside(piece, lon + dx!, lat + dy!)),
+      ),
+    );
+    expect(touching.length).toBeGreaterThan(whole.glyphs.length / 2);
+  });
+
+  it('日付変更線で切った土地は、つないだ土地と同じように置く', () => {
+    const joined = placed([[box(165, 0, 195, 10)]], 'デーレ国');
+    const cut = placed([[box(165, 0, 180, 10)], [box(-180, 0, -165, 10)]], 'デーレ国');
+    expect(cut.layout).toBe(joined.layout);
+    expect(cut.fontDeg / joined.fontDeg).toBeGreaterThan(0.9);
+    const lon = ((cut.at.lon % 360) + 360) % 360;
+    expect(Math.abs(lon - 180)).toBeLessThan(2);
+  });
+
+  it('経度が何周ずれていても、同じ置き方で、その周に置く', () => {
+    const here = placed([[box(0, 0, 30, 10)]], 'デーレ国');
+    const far = placed([[box(720, 0, 750, 10)]], 'デーレ国');
+    expect(far.fontDeg).toBeCloseTo(here.fontDeg, 6);
+    expect(far.at.lon - here.at.lon).toBeCloseTo(720, 6);
+  });
+
+  it('世界の端まで届く横長の土地（極を囲む面・世界を一周する面の 1 周分）にも置ける', () => {
+    const land = [box(-180, -90, 180, -70)];
+    const name = placed([land], '南極連邦');
+    expect(name.layout).toBe(NAME_LAYOUT.Level);
+    expectOnLand(name, land);
+  });
+});
+
+describe('名前と大きさ', () => {
+  it('1 字・2 字の名前は曲げない', () => {
+    const land = [band((u) => [16 * Math.cos(Math.PI * (0.9 - 0.8 * u)), 16 * Math.sin(Math.PI * (0.9 - 0.8 * u))], 3)];
+    for (const label of ['燕', '燕国']) {
+      const name = placed([land], label);
+      expect(name.layout).not.toBe(NAME_LAYOUT.Curved);
+      expect(text(name)).toBe(label);
+      expectOnLand(name, land);
+    }
+  });
+
+  it('22 字の名前は 3 行までに折り返し、字を落とさない', () => {
+    const label = 'アルラーク及び東方諸侯領連合王国臨時摂政政府';
+    const name = placed([[box(0, 0, 30, 24)]], label);
+    expect(name.layout).toBe(NAME_LAYOUT.Wrapped);
+    expect(new Set(name.glyphs.map((g) => g.y.toFixed(3))).size).toBe(3);
+    expect(text(name)).toBe(label);
+  });
+
+  it('字の範囲は、置いた字の全部を含む', () => {
+    const { glyphs, extent } = placed([[circle(0, 0, 10)]], 'ラヴィエンド・ウィル同君王国');
+    for (const g of glyphs) {
+      expect(g.x - 0.5).toBeGreaterThanOrEqual(extent.left);
+      expect(g.x + 0.5).toBeLessThanOrEqual(extent.right);
+      expect(g.y - 0.5).toBeGreaterThanOrEqual(extent.top);
+      expect(g.y + 0.5).toBeLessThanOrEqual(extent.bottom);
+    }
+  });
+
+  it('どう置いても求めた大きさに届かない土地では、上限だけを返してすぐに終わる', () => {
+    const steps = placeName([[box(0, 0, 4, 4)]], 'デーレ国', 10);
+    let count = 0;
+    let step = steps.next();
+    for (; step.done !== true; step = steps.next()) count += 1;
+    expect(step.value.kind).toBe('tooSmall');
+    expect(step.value.largestFontDeg).toBeGreaterThan(2);
+    expect(step.value.largestFontDeg).toBeLessThan(10);
+    expect(count).toBeLessThan(5);
+  });
+
+  it('形の無い面、面積の無い面、空の名前でも落ちない', () => {
+    expect(place([], 'デーレ国').kind).toBe('tooSmall');
+    expect(place([[]], 'デーレ国').kind).toBe('tooSmall');
+    expect(place([[ring([[0, 0], [10, 0], [20, 0]])]], 'デーレ国').kind).toBe('tooSmall');
+    expect(place([[box(0, 0, 30, 10)]], '').kind).toBe('tooSmall');
+  });
+});
