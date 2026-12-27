@@ -56,6 +56,30 @@ describe('隣の境に載った頂点をつかみ直す（B871）', () => {
   });
 });
 
+describe('凹んだ角や壁に当たっても、動ける所まで滑る（B870）', () => {
+  /** 上に開いたコの字の面。内側の角は (2,2) と (12,2)。 */
+  const CUP: readonly LonLat[] = [[0, 0], [14, 0], [14, 10], [12, 10], [12, 2], [2, 2], [2, 10], [0, 10]];
+  /** `from` に自分だけの頂点を持つ三角の面 B。CUP の角と同じ位置でも、共有しない。 */
+  const own = (from: LonLat) => {
+    const ring = [['b0', ...from], ['b1', 9, 6], ['b2', 6, 9]] as const;
+    return hist('B', [{ year: 1000, features: [leafOf('B', ring.map(([id]) => id))], vertices: verts(ring) }]);
+  };
+  it.each<readonly [string, LonLat, LonLat, LonLat]>([
+    ['角から、下の辺に沿って', [2, 2], [6, 1.5], [6, 2]],
+    ['角から、左の辺に沿って', [2, 2], [1.5, 6], [2, 6]],
+    ['角から、向かいの壁まで', [2, 2], [13, 1.5], [12, 2]],
+    ['離れた所から、向かいの壁まで', [4, 4], [13, 1], [12, 2]],
+  ])('%s', (_, from, to, expected) => {
+    for (const steps of [1, 8]) {
+      const rig = createEditRig([oneYear(face('A', { at: CUP })), own(from)], { centerLon: 7, centerLat: 5, zoom: 40, snapDistancePx: 0 });
+      rig.use(Y(1000), TOOL_ID.EditVertex, 'B');
+      rig.drag(from, to, steps);
+      expect(rig.dragged!.preview.lon).toBeCloseTo(expected[0], 6);
+      expect(rig.dragged!.preview.lat).toBeCloseTo(expected[1], 6);
+    }
+  });
+});
+
 describe('始点と終点の間にある面を、頂点が飛び越えない（B939）', () => {
   const PLACES: readonly (readonly [string, (p: LonLat) => LonLat, number, number])[] = [
     ['中緯度', ([x, y]) => [x, y], 10, 10],

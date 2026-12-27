@@ -343,6 +343,19 @@ function besideEdge(
 }
 
 /**
+ * 辺 `edge` に沿って滑る目標。合法な点（{@link besideEdge}）が無ければ、合法かを見ない点を返す。滑った先が次の
+ * 壁の中になる形で、呼び手がそこへ向かう途中の最初の壁で切る。ここで諦めると、壁まで滑れるのに手前で留まる。
+ */
+function slideGoal(
+  p: WorldCoordinate,
+  edge: BoundaryEdge,
+  side: number,
+  legal: (q: WorldCoordinate) => boolean,
+): WorldCoordinate | undefined {
+  return besideEdge(p, edge, side, legal) ?? besideEdge(p, edge, side, () => true);
+}
+
+/**
  * 記録の丸めで、辺のほんの向こう側に読まれる点 `p` を、`p` にいちばん近い合法な目盛りの点へ戻す。どの側から来たか
  * 分かるのは、`rings` の辺のうち丸めの幅の中にあるものが 1 本だけのときなので、角や細い面では undefined。
  */
@@ -476,10 +489,31 @@ function slideAlongEdge(
   }
   // 始点が辺の直線の上なら、動きが向かう側の反対が、来た側。
   const side = orientationSign(edge.a, edge.b, from) || -orientationSign(edge.a, edge.b, add(from, motion));
-  const end = besideEdge(raw, edge, side, legal);
+  const end = slideGoal(raw, edge, side, legal);
   if (end === undefined) return undefined;
   const slid = reachNear(from, clipSlideLeg(from, end, edges, candidates), passage);
   return slid === undefined || len(sub(slid, pos)) < EPS ? undefined : slid;
+}
+
+/**
+ * 始点 `pos` が載っている辺に沿って滑らせた先と、その辺。角に載っていれば、載っている辺を全部試して、いちばん長く
+ * 滑れるものを採る。1 本だけ試すと、もう 1 本に沿って動けるのに、角に留まる。`edge` はいちばん近い辺。
+ */
+function slideFromContact(
+  pos: WorldCoordinate,
+  motion: WorldCoordinate,
+  edge: BoundaryEdge,
+  passage: Passage,
+  owner?: CandidateTerminal,
+): { readonly position: WorldCoordinate; readonly edge: BoundaryEdge } | undefined {
+  const touching = passage.edges.filter((e) => e !== edge && distanceToSegment(pos, e.a, e.b) <= ROUNDED_START_TOL);
+  let best: { position: WorldCoordinate; edge: BoundaryEdge } | undefined;
+  for (const e of [edge, ...touching]) {
+    const position = slideAlongEdge(pos, motion, e, passage, owner);
+    if (position === undefined) continue;
+    if (best === undefined || len(sub(position, pos)) > len(sub(best.position, pos)) + EPS) best = { position, edge: e };
+  }
+  return best;
 }
 
 export interface SlideInput {
@@ -591,11 +625,11 @@ function constrainWithinParent(
     const riding = nearestEdge(pos, edges);
     if (riding !== undefined && isSafe(pos) && distanceToSegment(pos, riding.a, riding.b) <= ROUNDED_START_TOL &&
       isOutsideContainment(add(pos, { lon: (motion.lon * (contact?.t ?? 1)) / 2, lat: (motion.lat * (contact?.t ?? 1)) / 2 }), containment)) {
-      const slid = slideAlongEdge(pos, motion, riding, passage);
+      const slid = slideFromContact(pos, motion, riding, passage);
       if (slid !== undefined) {
         collided = true;
-        boundaries.push(riding);
-        pos = slid;
+        boundaries.push(slid.edge);
+        pos = slid.position;
       }
       break;
     }
@@ -639,7 +673,7 @@ function constrainWithinParent(
     // Slide tangentially, again projected onto the edge line so the slid point sits
     // exactly on the boundary (not a hair outside from FP) before the inside test.
     const side = orientationSign(contact.edge.a, contact.edge.b, pos);
-    const newTarget = besideEdge(projectOntoEdge(add(contactPoint, tangent), contact.edge), contact.edge, side, isSafe);
+    const newTarget = slideGoal(projectOntoEdge(add(contactPoint, tangent), contact.edge), contact.edge, side, isSafe);
     if (newTarget === undefined) {
       // The tangential slide along an oblique parent edge re-exits past the shared
       // corner OR seats the vertex inside another terminal: hold at the contact point
@@ -810,11 +844,11 @@ export function constrainSlide(input: SlideInput): SlideResult {
       }
       if (edge === undefined) break; // no edge to slide along → cannot move safely.
       // 持ち主は始点がそのほんの内側なので、滑りの途中で横切るかを見ない。当たったと言うのは実際に滑ったときだけ。
-      const slid = slideAlongEdge(pos, motion, edge, passage, startInside);
+      const slid = slideFromContact(pos, motion, edge, passage, startInside);
       if (slid === undefined) break;
       collided = true;
-      boundaries.push(edge);
-      pos = slid;
+      boundaries.push(slid.edge);
+      pos = slid.position;
       break;
     }
 
@@ -839,8 +873,9 @@ export function constrainSlide(input: SlideInput): SlideResult {
       }
       // 入り込む動きは、滑れずに留まっても当たったと言う。
       collided = true;
-      boundaries.push(edge);
-      pos = slideAlongEdge(pos, motion, edge, passage) ?? pos;
+      const slid = slideFromContact(pos, motion, edge, passage);
+      boundaries.push(slid?.edge ?? edge);
+      pos = slid?.position ?? pos;
       break;
     }
     if (contact === undefined) {
@@ -866,7 +901,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
     // the inside test below — without this projection the leak put the committed vertex
     // strictly inside the diamond on oblique entry angles (U24 fuzz CEX).
     const side = orientationSign(contact.edge.a, contact.edge.b, pos);
-    const newTarget = besideEdge(projectOntoEdge(add(contactPoint, tangent), contact.edge), contact.edge, side, outside);
+    const newTarget = slideGoal(projectOntoEdge(add(contactPoint, tangent), contact.edge), contact.edge, side, outside);
     const reached = reachNear(pos, contactPoint, passage);
     if (reached === undefined) break; // 来た側に目盛りの点が無い（狭いすき間）。確かめた位置に留まる。
     pos = reached;
