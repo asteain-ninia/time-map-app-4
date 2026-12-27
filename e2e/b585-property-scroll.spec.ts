@@ -66,6 +66,18 @@ async function visibleParts(page: Page): Promise<{ readonly field: boolean; read
   });
 }
 
+/** その要素の文字を描くのに、実際に使われた書体。 */
+async function fontsOf(page: Page, selector: string): Promise<string> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('DOM.enable');
+  await cdp.send('CSS.enable');
+  const { root } = await cdp.send('DOM.getDocument');
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+  const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+  await cdp.detach();
+  return fonts.map((f) => `${f.familyName}（${String(f.glyphCount)} 字）`).join('・');
+}
+
 test('B585: 終了年を入力して案内が増えても、入力中の欄と［保存］が見え、スクロールする所は 1 つ', async () => {
   test.setTimeout(120_000);
   const { app, page } = await launchApp();
@@ -100,13 +112,16 @@ test('B585: 1920×1080 では、名前から存続期間の行までがスクロ
   try {
     await twoFacesAt1450(page);
     await page.setViewportSize({ width: 1920, height: 1080 });
-    const inView = (): Promise<boolean> =>
+    // 欄からはみ出した高さ（px）。書体で行の高さが変わるので、落ちたときに何 px 足りないかと書体が分かるようにする。
+    const hidden = (): Promise<number> =>
       page.evaluate(() => {
         const rect = (id: string): DOMRect => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
         const body = rect('property-panel-body');
-        return rect('basic-info').top >= body.top && rect('existence-row').bottom <= body.bottom + 1;
+        const over = Math.max(body.top - rect('basic-info').top, rect('existence-row').bottom - body.bottom - 1, 0);
+        return Math.round(over * 10) / 10;
       });
-    await expect.poll(inView).toBe(true);
+    console.log(`B585: 存続期間の値の書体は ${await fontsOf(page, '[data-testid="existence-value"]')}`);
+    await expect.poll(hidden, { message: '名前から存続期間の行までのうち、欄の外へ出た高さ（px）' }).toBe(0);
 
     expect((await page.getByTestId('ledger-scroller').boundingBox())!.height, '地物一覧に 9 行ほど残る').toBeGreaterThan(28 * 8);
 
