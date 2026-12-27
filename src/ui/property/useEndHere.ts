@@ -30,7 +30,7 @@ import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureByIdAt } from '../live-lookup';
 import type { HostAnchorIntervalDispatch } from './usePropertyEditing';
 import { formatTimePoint, monthDayLabel } from '../timeline/time-display';
-import { ANCHOR_CHANGE, ANCHOR_DIFF_STRINGS, changeSentence, changesBetween } from './anchor-diff';
+import { ANCHOR_CHANGE, ANCHOR_DIFF_STRINGS, changeSentence, changesBetween, featureInSnapshot } from './anchor-diff';
 import { directDomainInputLines } from './direct-domain-inputs-impact';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
@@ -234,9 +234,12 @@ export function useEndHere({
       const releasedDirectDomains = plan?.releasedDirectDomains ?? [];
       const reappearsAt = plan?.reappearsAt ?? null;
       const removed = plan?.removedAnchor ?? null;
+      // 末端地物と集約地物が入れ替わっただけなら言わない。下位領域の出入りに合わせてアプリが作る歴史の錨である。
+      const kindIn = (entry: AnchorEntry) => featureInSnapshot(entry.anchor.snapshot, featureId)?.kind;
       const removedChanges = removed === null
         ? []
-        : changesBetween(removed.previous, removed.entry, featureId).filter((c) => c.kind === ANCHOR_CHANGE.Name || c.kind === ANCHOR_CHANGE.Shape);
+        : changesBetween(removed.previous, removed.entry, featureId).filter((c) =>
+          c.kind === ANCHOR_CHANGE.Name || (c.kind === ANCHOR_CHANGE.Shape && kindIn(removed.previous) === kindIn(removed.entry)));
       if (reappearsAt === null && [promoted, releasedDirectDomains, cascaded, directDomainLines, laterChildren, removedChanges].every((group) => group.length === 0)) {
         return { name, view: null };
       }
