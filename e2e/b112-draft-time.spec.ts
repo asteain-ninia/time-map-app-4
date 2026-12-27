@@ -31,6 +31,7 @@ import {
   projectStats,
   requestYear,
   squareCorners,
+  targetSelectedFace,
 } from './helpers';
 import { createScratchDirs } from './scratch-dirs';
 
@@ -98,7 +99,7 @@ async function draftOnFace(
   await jumpToYear(page, 1500);
   const { faceId, cx, cy } = await commitOneFace(page);
   await page.getByTestId(`tool-${c.tool}`).click();
-  await page.mouse.click(cx, cy);
+  await targetSelectedFace(page, c.tool, cx, cy);
   await expect(page.getByTestId(c.root)).not.toHaveAttribute('data-flow', 'selecting-target');
   for (const [dx, dy] of points) await page.mouse.click(cx + dx, cy + dy);
   await expect(page.getByTestId(c.count)).toHaveText(String(points.length));
@@ -311,7 +312,7 @@ async function draftAt(
   await page.getByTestId('tool-edit.select').click();
   await jumpToYear(page, draftYear);
   await page.getByTestId(`tool-${c.tool}`).click();
-  await page.mouse.click(cx, cy);
+  await targetSelectedFace(page, c.tool, cx, cy);
   await expect(page.getByTestId(c.root)).not.toHaveAttribute('data-flow', 'selecting-target');
   for (const [dx, dy] of c.full) await page.mouse.click(cx + dx, cy + dy);
   await expect(page.getByTestId(c.count)).toHaveText(String(c.full.length));
@@ -450,7 +451,7 @@ for (const c of CASES) {
         const stats = await projectStats(page);
         await jumpToYear(page, 1650);
         await page.getByTestId(`tool-${c.tool}`).click();
-        await page.mouse.click(cx, cy);
+        await targetSelectedFace(page, c.tool, cx, cy);
         for (const [dx, dy] of c.full) await page.mouse.click(cx + dx, cy + dy);
         await expect(page.getByTestId(c.count)).toHaveText(String(c.full.length));
 
@@ -845,7 +846,7 @@ test.describe('B112 の指摘 — ファイルを開く: 点列を持たない�
       try {
         const { cx, cy, stats } = await savedFace(page);
         await page.getByTestId(`tool-${tool}`).click();
-        await page.mouse.click(cx, cy);
+        await targetSelectedFace(page, tool, cx, cy);
 
         expect(await loadProject(page, target)).toBe('loaded');
         await expectNoBoard(page);

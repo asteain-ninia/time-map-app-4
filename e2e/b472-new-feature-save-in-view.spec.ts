@@ -14,6 +14,7 @@ import {
   launchApp,
   placeVertices,
   squareCorners,
+  targetSelectedFace,
 } from './helpers';
 
 const SIZES = [
@@ -46,7 +47,7 @@ async function openForm(page: Page, tool: 'knife' | 'drill' | 'area'): Promise<v
   await drawFace(page, squareCorners(cx, cy, HALF));
   await enterEditMode(page);
   await page.getByTestId(`tool-edit.${tool}`).click();
-  await page.mouse.click(cx, cy);
+  await targetSelectedFace(page, `edit.${tool}`, cx, cy);
   if (tool === 'knife') {
     await page.mouse.click(cx - HALF - 30, cy + 10);
     await page.mouse.click(cx + HALF + 30, cy + 10);

@@ -132,7 +132,6 @@ test.describe('HB4-1 — 継承先モーダルの分断プレビュー(北半球
       // 跨ぐので 2 片になり、どちらの片も上下非対称に残る。
       const cutX = cx + 35;
       await armKnife(page);
-      await page.mouse.click(cx, bottom - 40);
       await page.mouse.click(cutX, top - 30);
       await page.mouse.click(cutX, bottom + 30);
       await expect(page.getByTestId('knife-cut-count')).toHaveText('2');

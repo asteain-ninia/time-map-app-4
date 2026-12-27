@@ -40,6 +40,7 @@ import {
   railView,
   worldToClient,
   type ScreenPoint,
+  armToolUnselected,
 } from './helpers';
 
 let app: ElectronApplication;
@@ -208,7 +209,6 @@ const SCREENS: readonly {
     open: async () => {
       const { cx, cy } = await commitOneFace(page);
       await click('tool-edit.knife');
-      await page.mouse.click(cx, cy);
       await page.mouse.click(cx - DEFAULT_FACE_HALF - 40, cy);
       await page.mouse.click(cx + DEFAULT_FACE_HALF + 40, cy);
       await click('knife-confirm-cut');
@@ -222,7 +222,7 @@ const SCREENS: readonly {
       await commitSquareFace(page, cx - 150, cy, 70);
       await commitSquareFace(page, cx + 150, cy, 70);
       await enterEditMode(page);
-      await click('tool-edit.merge');
+      await armToolUnselected(page, 'edit.merge');
       await page.mouse.click(cx - 150, cy);
       await page.mouse.click(cx + 150, cy);
       await click('merge-confirm');
@@ -231,10 +231,9 @@ const SCREENS: readonly {
   {
     name: '所属の変更［キャンセル］', press: 'reparent-options-cancel',
     open: async () => {
-      const { cx, cy } = await commitOneFace(page);
+      await commitOneFace(page);
       await enterEditMode(page);
       await click('tool-edit.reparent');
-      await page.mouse.click(cx, cy);
       await click('reparent-confirm-none');
     },
   },

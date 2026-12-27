@@ -29,6 +29,7 @@ import {
   placeVertices,
   projectStats,
   squareCorners,
+  armToolUnselected,
 } from './helpers';
 import { createScratchDirs } from './scratch-dirs';
 
@@ -265,7 +266,7 @@ test.describe('読み込みの間の編集', () => {
       const stats = await projectStats(page);
       await startHeldLoad(app, page);
 
-      await page.getByTestId('tool-edit.knife').click();
+      await armToolUnselected(page, 'edit.knife');
       await page.mouse.click(cx, cy);
       await expect(page.getByTestId('knife-tool')).toHaveAttribute('data-flow', 'drawing-cut');
       await page.mouse.click(cx - 200, cy);
@@ -341,7 +342,7 @@ test.describe('読み込みの間の編集', () => {
       const stats = await projectStats(page);
       await startHeldLoad(app, page);
 
-      await page.getByTestId('tool-edit.merge').click();
+      await armToolUnselected(page, 'edit.merge');
       await page.mouse.click(cx, cy);
       await page.mouse.click(x, cy);
       await expect(page.getByTestId('merge-target-count')).toHaveText('2');

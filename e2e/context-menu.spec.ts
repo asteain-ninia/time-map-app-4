@@ -106,8 +106,7 @@ test.describe('fr96 — 右クリックメニューの本結線（動的項目 +
 
       // --- 2. ナイフを arm してドラフトを開始（flow ≠ Idle ⇒ suspended）。 ---
       await page.getByTestId('tool-edit.knife').click();
-      // 対象面選択 → 分断線 1 点（確実に DrawingCut のドラフト中にする）。
-      await page.mouse.click(cx, cy);
+      // 選択している面が対象になる（B590）→ 分断線 1 点（確実に DrawingCut のドラフト中にする）。
       await page.mouse.click(cx - 50, cy);
       const selectedBefore = ((await page
         .getByTestId('app-active-feature')

@@ -20,6 +20,7 @@ import {
   liveCamera,
   returnToViewMode,
   squareCorners,
+  targetSelectedFace,
 } from './helpers';
 
 interface ToolCase {
@@ -91,7 +92,7 @@ async function draftBesideOther(
   const other = await faceBeside(page, OTHER_NAME, -320);
   const { faceId: target, cx, cy } = await commitOneFace(page);
   await page.getByTestId(`tool-${c.tool}`).click();
-  await page.mouse.click(cx, cy);
+  await targetSelectedFace(page, c.tool, cx, cy);
   await expect(page.getByTestId(c.root)).not.toHaveAttribute('data-flow', RELEASED);
   for (const [dx, dy] of points) await page.mouse.click(cx + dx, cy + dy);
   await expect(page.getByTestId(c.count)).toHaveText(String(points.length));
@@ -112,7 +113,7 @@ async function hiddenTargetBesideOther(
   await hideFaceAt(page, cx, cy);
   await expect(page.getByTestId('app-active-feature')).toHaveText(target);
   await page.getByTestId(`tool-${c.tool}`).click();
-  await page.mouse.click(cx, cy);
+  await targetSelectedFace(page, c.tool, cx, cy);
   await expect(page.getByTestId(c.root)).not.toHaveAttribute('data-flow', RELEASED);
   return { target, other, cx, cy };
 }
@@ -209,7 +210,7 @@ for (const c of CASES) {
         const before = await committedVertices(page, faceId);
 
         await page.getByTestId(`tool-${c.tool}`).click();
-        await page.mouse.click(cx, cy);
+        await targetSelectedFace(page, c.tool, cx, cy);
         await expect(page.getByTestId(c.root)).not.toHaveAttribute('data-flow', RELEASED);
         await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
         for (const [dx, dy] of c.full) await page.mouse.click(cx + dx, cy + dy);
@@ -294,7 +295,7 @@ for (const c of CASES) {
         await hideFaceAt(page, ox, oy);
         const { faceId: target, cx, cy } = await commitOneFace(page);
         await page.getByTestId(`tool-${c.tool}`).click();
-        await page.mouse.click(cx, cy);
+        await targetSelectedFace(page, c.tool, cx, cy);
         await expect(page.getByTestId('app-active-feature')).toHaveText(target);
         for (const [dx, dy] of c.full) await page.mouse.click(cx + dx, cy + dy);
         await expect(page.getByTestId(c.count)).toHaveText(String(c.full.length));

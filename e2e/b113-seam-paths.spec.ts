@@ -23,6 +23,7 @@ import {
   loadProject,
   worldToClient,
   type ScreenPoint,
+  armToolUnselected,
 } from './helpers';
 
 interface World {
@@ -264,7 +265,7 @@ test.describe('B113 の残り — 継ぎ目をまたぐ形の保存', () => {
       const neighbour = await faceAt(page, 190, 200, -10, 10, '隣');
       const neighbourArea = (await snapshotOf(page, [neighbour])).areas[neighbour]!;
 
-      await page.getByTestId('tool-edit.knife').click();
+      await armToolUnselected(page, 'edit.knife');
       const [tx, ty] = await client(page, { lon: 175, lat: 5 });
       await page.mouse.click(tx, ty);
       for (const p of [
@@ -310,7 +311,7 @@ test.describe('B113 の残り — 継ぎ目をまたぐ形の保存', () => {
       const sum = before.areas[a]! + before.areas[b]!;
 
       await enterEditMode(page);
-      await page.getByTestId('tool-edit.merge').click();
+      await armToolUnselected(page, 'edit.merge');
       const targetCount = page.getByTestId('merge-target-count');
       const [ax, ay] = await client(page, { lon: 175, lat: 0 });
       await page.mouse.click(ax, ay);

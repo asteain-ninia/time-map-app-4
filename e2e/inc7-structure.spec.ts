@@ -33,6 +33,7 @@ import {
   squareCorners,
   worldBandIn,
   type ScreenPoint,
+  armToolUnselected,
 } from './helpers';
 
 /** 面を 3 つ横に並べるときの半径（px）。地図セルの縦に収まる大きさにする。 */
@@ -87,13 +88,9 @@ async function selectInLedger(page: Page, featureId: string): Promise<void> {
   await expect(page.getByTestId('app-active-feature')).toHaveText(featureId);
 }
 
-/** 所属変更の道具を構える。 */
+/** 地物を選択していない状態から、所属変更のツールを選ぶ。 */
 async function armReparent(page: Page): Promise<void> {
-  await enterEditMode(page);
-  const tool = page.getByTestId('tool-edit.reparent');
-  if ((await tool.getAttribute('aria-pressed')) === 'true') await tool.click();
-  await tool.click();
-  await expect(tool).toHaveAttribute('aria-pressed', 'true');
+  await armToolUnselected(page, 'edit.reparent');
 }
 
 /** 地図に描かれた図形の本数（`window.__E2E__` の観測口）。 */

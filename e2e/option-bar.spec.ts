@@ -28,6 +28,7 @@ import {
   launchApp,
   resizeWindow,
   squareCorners,
+  armToolUnselected,
 } from './helpers';
 
 /** 地図セルの実寸。K-3 の検査対象はここ（帯そのものではない）。 */
@@ -143,7 +144,7 @@ test.describe('K-3 の機械検査 — 地図セルの矩形は選択・道具�
 
       // --- (3) 本物の案内・対象名・確定ボタンが同時に出る ----------------------
       const next = page.getByTestId('option-bar-next-step');
-      await page.getByTestId('tool-edit.reparent').click();
+      await armToolUnselected(page, 'edit.reparent');
       await expect(next).toHaveText(REPARENT_STRINGS.guidePickTarget);
       await expect(target).not.toContainText(name);
       const confirm = commit.getByTestId('reparent-confirm');
@@ -195,8 +196,7 @@ test.describe('B594 — 所属の案内は 1366px の幅で切れない', () => 
       await drawFace(page, squareCorners(left, y, DEFAULT_FACE_HALF), { name: '東の国' });
       await armAddAreaTool(page);
       await drawFace(page, squareCorners(right, y, DEFAULT_FACE_HALF), { name: '西の国' });
-      await enterEditMode(page);
-      await page.getByTestId('tool-edit.reparent').click();
+      await armToolUnselected(page, 'edit.reparent');
 
       const guide = page.getByTestId('option-bar-next-step').locator('.option-bar__next-text');
       const expectWhole = async (text: string) => {
@@ -248,7 +248,7 @@ test.describe('B593 — 分割と穴あけの確定の案内は 1366px の幅で
       await expect(page.getByTestId('add-property-form')).toBeVisible();
       await page.getByTestId('add-form-cancel').click();
 
-      await page.getByTestId('tool-edit.knife').click();
+      await armToolUnselected(page, 'edit.knife');
       await page.mouse.click(cx, cy);
       await page.mouse.click(cx - 60, cy + 60);
       await page.mouse.click(cx + 60, cy + 60);
