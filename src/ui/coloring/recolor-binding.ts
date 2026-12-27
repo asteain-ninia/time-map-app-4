@@ -222,8 +222,33 @@ export function maybeComposeAutoRecolor(
     palettes,
     domainRootColorPort(time, calendar, bornFeatures(known, postRoot), arrivedUntil(baseline, arrived, time, calendar)),
     undefined,
-    arrived,
+    new Set([...arrived, ...facesShowingRecordedAutoColor(baseline, previousFeatures, currentFeatures)]),
   );
+}
+
+/**
+ * 手動の色だった面のうち、この確定で、確定の前から歴史の錨に記録されている自動配色の色が効くようになったもの
+ * （錨編集で色を写した面・手動の色の歴史の錨の削除や開始年の移動で 1 つ古い歴史の錨が効くようになった面と、その色に揃う
+ * 直轄領）。
+ *
+ * 記録の色情報がそのまま使われているか（同じオブジェクトか）で見分ける。右サイドバーで自動配色を許可した面は、色情報を
+ * 新しく作るので入らない（FR-100 のとおり、すぐに配色し直す）。色の値で比べると、以前の歴史の錨と同じ色のまま許可した面が混ざる。
+ */
+function facesShowingRecordedAutoColor(
+  baseline: DomainRoot,
+  previous: readonly Feature[],
+  current: readonly Feature[],
+): ReadonlySet<FeatureId> {
+  const manual = new Set<FeatureId>();
+  for (const f of previous) if (!f.color.autoColorEnabled) manual.add(f.id);
+  const turned = current.filter((f) => f.color.autoColorEnabled && manual.has(f.id));
+  if (turned.length === 0) return new Set();
+  // 直轄領の色は上位領域の記録から写すので、ほかの地物の記録も見る。
+  const recorded = new Set<ColorInfo>();
+  for (const { series } of baseline.histories) {
+    for (const { anchor } of series.entries) for (const f of anchor.snapshot.features) recorded.add(f.color);
+  }
+  return new Set(turned.filter((f) => recorded.has(f.color)).map((f) => f.id));
 }
 
 /** この確定で `time` に居るようになった地物のうち、確定の前から（ほかの年に）記録のあるもの。`known` は確定の前に歴史のある地物。 */
