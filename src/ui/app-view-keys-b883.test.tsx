@@ -12,6 +12,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { VIEW_COMMAND_TEXT } from './map/strings';
+import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
 import { COMMAND_ID } from './shell/commands';
 import type { SessionStore } from './state/store';
 
@@ -206,4 +207,20 @@ describe('B883: 表示メニューからも同じ操作ができる', () => {
     await app.flush();
     expect([gridOf(app), depthOf(app), app.text('statusbar-result')]).not.toEqual(before);
   });
+});
+
+it('B965: Ctrl+K を押し続けても、歴史の錨を作成した結果の文が「すでにあります」で上書きされない', async () => {
+  const app = await mount(true);
+  select(app);
+  const anchors = (): number => app.store.getState().domain.histories[0]!.series.entries.length;
+  const before = anchors();
+  await app.key('k', { ctrlKey: true });
+  expect(anchors()).toBe(before + 1);
+  const done = app.text('statusbar-result');
+  await app.key('k', { ctrlKey: true, repeat: true });
+  expect(anchors()).toBe(before + 1);
+  expect(app.text('statusbar-result')).toBe(done);
+  // 離して押し直したら、今までどおり理由を言う。
+  await app.key('k', { ctrlKey: true });
+  expect(app.text('statusbar-result')).toContain(EDIT_PLAN_STRINGS.createAnchorHereDisabledReason('1200年'));
 });
