@@ -30,17 +30,20 @@ import {
 import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
-import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
+// 角の id を必ず作り直す条件を渡すので、画面と同じ判定を渡す `mergeOnScreen` は使わない（下の `mergeAt`）。
+// eslint-disable-next-line no-restricted-imports
+import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
+import { createVertexReuseCheck } from '../vertex-reuse';
 import { applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { createGeoParams } from '../geo/geo-params';
-import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -133,13 +136,14 @@ function splitAt(root: DomainProject, targetId: string, year: number, line: read
  */
 function mergeAt(root: DomainProject, targetIds: readonly string[], year: number) {
   const world = at(root, year);
-  const built = mergeOnScreen(root, timePointYear(year), {
+  const built = buildMergeProposal({
     features: world.features,
     vertices: createVertexStore(world.vertices),
     targetIds: targetIds.map((x) => asFeatureId(x)),
     parentDecision: parentNone,
     propertyDecision: propertyNew({ attributes: createBasicAttributes('結んだ国', 0, 3000), color: COLOR }),
     ids: makeIdPorts(),
+    reusable: createVertexReuseCheck(root.histories, timePointYear(year), CAL),
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built).slice(0, 200));
   return {

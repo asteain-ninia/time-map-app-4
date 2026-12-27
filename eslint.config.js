@@ -131,7 +131,7 @@ const screenProposals = {
         patterns: [
           ...persistenceBoundary.rules['no-restricted-imports'][1].patterns,
           {
-            group: ['knife', 'drill', 'merge'].flatMap((dir) => [`**/${dir}`, `**/${dir}/index`, `**/${dir}/proposal`]).concat('**/drill/drill'),
+            regex: '(^|/)((knife|drill|merge)(/index|/proposal)?|drill/drill)$',
             importNames: ['assembleSplitProposal', 'drillRegion', 'buildMergeProposal'],
             message: '検査では src/test-support/screen-proposals.ts の splitOnScreen・drillOnScreen・mergeOnScreen を使う（画面と同じ頂点の判定を渡す）。',
           },

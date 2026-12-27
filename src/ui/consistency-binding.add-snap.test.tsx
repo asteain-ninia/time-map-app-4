@@ -394,8 +394,8 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
   });
 });
 
-describe('分けるの新しい片が使い回した角が、後の年に動く（B154 の同じ穴）', () => {
-  it('隣と共有する角を隣が後の年に動かす: 片もその年から一緒に動き、開き直しても何も聞かれない', () => {
+describe('分けるの新しい片の角を共有する隣が、後の年に動く（B154 の同じ穴）', () => {
+  it('隣と共有する角を隣が先に後の年へ動かしてある: 片は動かず、動いた分の土地は元の地物に残り、開き直しても何も聞かれない', () => {
     // A は 0〜10 の四角（1000 年と 1500 年の錨）。右下の角 a1 を三角の隣 N と共有し、1500 年に N と一緒に動いた。
     const A = face('A', [['a0', 0, 0], ['a1', 10, 0], ['a2', 10, 10], ['a3', 0, 10]]);
     const Amoved = face('A', [['a0', 0, 0], ['a1', 12, -1], ['a2', 10, 10], ['a3', 0, 10]]);
@@ -412,7 +412,7 @@ describe('分けるの新しい片が使い回した角が、後の年に動く�
       ]),
     ]);
     expect(issuesAfterReload(root)).toEqual([]);
-    // 1000 年に経度 4 で縦に分け、東の片（a1・a2 を使い回す）を新しい地物にする。
+    // 1000 年に経度 4 で縦に分け、東の片を新しい地物にする。a1・a2 は 1500 年の記録も引くので、片は新しい頂点を引く。
     const store = createVertexStore(A.vertices);
     const split = splitOnScreen(root, timePointYear(1000), {
       target: A.feature,
@@ -440,10 +440,14 @@ describe('分けるの新しい片が使い回した角が、後の年に動く�
     );
     const after = result.state;
     const name = String(piece);
-    expect(citedAt(after, name, 1000)).toContain('a1@10,0');
-    // 1500 年からは隣と一緒に動いた座標で、同じ id を引き続ける。
-    expect(citedAt(after, name, 1500)).toContain('a1@12,-1');
-    expect(startsOf(after, name)).toEqual([1000, 1500]);
+    // 1000 年は、片と隣が同じ頂点を引く。
+    const corner = citedAt(after, name, 1000).find((x) => x.endsWith('@10,0'));
+    expect(corner).not.toBe('a1@10,0');
+    expect(citedAt(after, 'N', 1000)).toContain(corner);
+    // 1500 年に隣は動き、片は動かない。片と隣の間の土地は A が持つ。
+    expect(startsOf(after, name)).toEqual([1000]);
+    expect(citedAt(after, 'N', 1500)).toContain('a1@12,-1');
+    expect(citedAt(after, 'A', 1500)).toEqual(expect.arrayContaining(['a1@12,-1', corner]));
     expect(bodyAt(after, 1500, 'a1')).toEqual({ lon: 12, lat: -1 });
     expect(issuesAfterReload(after)).toEqual([]);
     expect(result.command.undo(after).state).toBe(root);

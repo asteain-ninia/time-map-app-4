@@ -804,9 +804,9 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     expectSettled(done, [1300, 1399, 1400, 1500]);
   });
 
-  it('分割: 新しくできた地物が使い回した頂点が、元の地物の終わりより後の年に動くと、新しくできた地物もその年から一緒に動く', () => {
-    // A（1500 年に終わる）の下の辺を、三角形 Z が共有する。Z は 1600 年にその辺の両端を下へ動かす。新しくできた
-    // 地物は 1600 年にも居るので、使い回した角は Z と一緒に動く（吸着と同じ。B154）。
+  it('分割: 元の地物の終わりより後の年に、隣が共有する角を先に動かしてあると、新しくできた地物は隣と一緒に動かない（B1003）', () => {
+    // A（1500 年に終わる）の下の辺を、三角形 Z が共有する。Z は 1600 年にその辺の両端を下へ動かす。1600 年の
+    // 記録も引く角なので、新しくできた地物は新しい頂点を引き、Z と一緒に動かない。分割してから Z を動かすと一緒に動く（B1003）。
     const a = leafTile('A', 0, 0, 10, 10);
     const [v0, v1] = a.vertices;
     if (v0 === undefined || v1 === undefined) throw new Error('tile');
@@ -833,19 +833,15 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     const done = split(root, 'A', 1300, 5);
     const piece = created(done);
     expect(spans(done.state, piece)).toEqual(['1300-']);
-    expect(ownStarts(done.state, piece)).toEqual([1300, 1600]);
-    // 1600 年の新しくできた地物は、Z と同じ頂点を、Z と同じ座標で引く。
-    const pieceAt1600 = featureAt(done.state, piece, 1600);
-    const zAt1600 = featureAt(done.state, 'Z', 1600);
-    if (pieceAt1600 === undefined || zAt1600 === undefined) throw new Error('1600 年に居ない');
-    const sharedIds = referencedVertexIds(pieceAt1600).filter((id) => referencedVertexIds(zAt1600).includes(id));
-    expect(sharedIds.length).toBeGreaterThan(0);
-    const store = verticesAt(done.state, Y(1600)).byId;
-    for (const id of sharedIds) {
-      if (id === v0.id) expect(store.get(id)?.coordinate).toEqual(createCoordinate(0, -1));
-      if (id === v1.id) expect(store.get(id)?.coordinate).toEqual(createCoordinate(10, -1));
-    }
-    expect(sharedIds.some((id) => id === v0.id || id === v1.id)).toBe(true);
+    expect(ownStarts(done.state, piece)).toEqual([1300]);
+    const sharedAt = (year: number) => {
+      const [p, q] = [featureAt(done.state, piece, year), featureAt(done.state, 'Z', year)];
+      if (p === undefined || q === undefined) throw new Error(`${String(year)} 年に居ない`);
+      return referencedVertexIds(p).filter((id) => referencedVertexIds(q).includes(id));
+    };
+    // 1300 年は、下の辺の角と切り口を Z と共有する。1600 年は、動いた Z の角を引かない。
+    expect(sharedAt(1300)).toHaveLength(2);
+    expect(sharedAt(1600)).toEqual([]);
     expectSettled(done, [1300, 1500, 1600]);
   });
 });
