@@ -9,6 +9,7 @@ import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { PROPERTY_STRINGS } from './property/messages';
 import type { SessionStore } from './state/store';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
@@ -135,5 +136,63 @@ describe('B591: 終了年の文の横の［存続期間を編集］', () => {
     const app = await mountAt(1300, 'land');
     expect(app.text('end-here-state')).toContain('1500年');
     expect(app.has('edit-end-year')).toBe(false);
+  });
+});
+
+/** いちばん新しい歴史の錨の印を右クリックして「この錨の開始年を変更」を押す。 */
+async function changeStartFromRail(app: AppBench): Promise<void> {
+  const { readRailObservation } = await import('./e2e/rail-observation');
+  const lane = screen.getByTestId('anchor-lane');
+  const x = readRailObservation()!.getAnchorMarkPositions().at(-1)!;
+  act(() => { fireEvent.contextMenu(lane, { clientX: lane.getBoundingClientRect().left + x }); });
+  await app.flush();
+  act(() => { document.querySelector<HTMLButtonElement>('[data-rail-item="changeAnchorStart"]')!.click(); });
+  await app.flush();
+}
+
+describe.each([
+  { way: '［存続期間を編集］', field: 'end', press: (app: AppBench) => app.click('edit-end-year') },
+  { way: '時間軸の右クリック', field: 'start', press: changeStartFromRail },
+])('$way の途中で、未確定変更の確認が出たとき', ({ field, press }) => {
+  const sectionOpen = (): boolean => screen.getByTestId<HTMLDetailsElement>('anchor-section').open;
+  const yearField = (): HTMLElement => screen.getByTestId(`anchor-interval-${field}-anchor-a-1-year`);
+
+  /** 1100 年で名前を変え、保存しないまま 1200 年の歴史の錨の存続期間を開こうとする。 */
+  async function pressWithUnsavedName(): Promise<AppBench> {
+    const app = await mountAt(1100, 'a');
+    const name = document.querySelector(`[data-testid="property-panel"] [aria-label="${PROPERTY_STRINGS.nameLabel}"]`)!;
+    act(() => { fireEvent.change(name, { target: { value: '改名エー' } }); });
+    await press(app);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().currentTime.year).toBe(1200);
+    return app;
+  }
+
+  it('［元の場所に戻る］を選ぶと、その後に押していないのに欄が開いたりフォーカスが移ったりしない', async () => {
+    const app = await pressWithUnsavedName();
+    expect(sectionOpen()).toBe(false);
+    await app.click('draft-discard-confirm-cancel');
+    expect(app.store.getState().currentTime.year).toBe(1100);
+    expect(sectionOpen()).toBe(false);
+    await app.click('save-button');
+    await app.moveTo(1300);
+    expect(sectionOpen()).toBe(false);
+    expect(document.activeElement).not.toBe(yearField());
+    act(() => { app.store.getState().setActiveFeature(fid('child')); });
+    await app.flush();
+    act(() => { app.store.getState().setActiveFeature(fid('a')); });
+    await app.flush();
+    expect(sectionOpen()).toBe(false);
+    // もう一度押せば開く。
+    await press(app);
+    expect(allOpenAround(yearField())).toBe(true);
+    expect(document.activeElement).toBe(yearField());
+  });
+
+  it('［破棄する］を選ぶと、押したとおりに欄が開く', async () => {
+    const app = await pressWithUnsavedName();
+    await app.click('draft-discard-confirm-confirm');
+    expect(app.store.getState().currentTime.year).toBe(1200);
+    expect(allOpenAround(yearField())).toBe(true);
   });
 });
