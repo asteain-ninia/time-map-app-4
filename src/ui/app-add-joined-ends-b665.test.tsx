@@ -131,8 +131,9 @@ describe('地図の左右の端まで描いた面（B665）', () => {
     await app.key('Enter', { code: 'Enter' });
     act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '国 A' } }); });
     await app.click('add-save');
-    expect(ringsOf(app)).toEqual(['territory south: -180,-30 -90,-30 0,-30 90,-30', 'hole south: -180,-50 -90,-50 0,-50 90,-50']);
-    expect(leafNamed(app, '国 A').shape.rings[0]!.vertexIds.map(String)).toContain('v-180/-30');
+    // 描いた面の辺の途中にある隣の角 (170,-30) も、共有頂点として入る。
+    expect(ringsOf(app)).toEqual(['territory south: -180,-30 -90,-30 0,-30 170,-30 90,-30', 'hole south: -180,-50 -90,-50 0,-50 90,-50']);
+    expect(leafNamed(app, '国 A').shape.rings[0]!.vertexIds.map(String)).toEqual(expect.arrayContaining(['v-180/-30', 'v170/-30']));
     expectSound(app);
   });
 
