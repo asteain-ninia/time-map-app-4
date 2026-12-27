@@ -500,6 +500,7 @@ class Segment {
     this.id = ++segmentId;
     // gimoza: 分けた辺が、もとは入力のどの辺だったか（countMeeting）。
     this.edge = this;
+    this.meetings = 0;
     this.leftSE = leftSE;
     leftSE.segment = this;
     leftSE.otherSE = rightSE;
@@ -1269,19 +1270,24 @@ class MultiPolyOut {
  *        it sometimes does.)
  */
 
+// gimoza: 吸収された辺を飛ばすループが終わらないときの例外（process()）。
+const BROKEN_ORDER = "Infinite loop when skipping consumed segments (sweep line order is broken).";
+
 // gimoza: 入力の同じ 2 本の辺が、端点でない所で交わってよい回数。
 // まっすぐな 2 本の辺は 1 度しか交わらない。ほぼ平行な 2 本では、分けた点の丸めの誤差で、すぐ先にまた交点が見つかる。
 // 答えの出る計算では 10 回に届かず、届かないまま繰り返す計算は、待ち行列の上限まで数秒かけて例外になる（B932）。
 // 回数は 2 本の辺ごとに数えるので、頂点の多い形でも増えない。
 const MAX_MEETINGS = 100;
 
-/* gimoza: getIntersection() が分ける点を返した 2 つの辺を数え、同じ 2 本が交わり続けていれば例外にする */
+/* gimoza: getIntersection() が分ける点を返した 2 つの辺を数え、同じ 2 本が交わり続けていれば例外にする。
+ * 相手ごとに数えるのは、1 本の辺の交わりが上限を超えてからにする。ふつうの形は、そこまで行かない。 */
 const countMeeting = (segA, segB) => {
-  const [first, second] = segA.edge.id < segB.edge.id ? [segA.edge, segB.edge] : [segB.edge, segA.edge];
-  if (first.meetings === undefined) first.meetings = new Map();
-  const count = (first.meetings.get(second) || 0) + 1;
+  const [edge, other] = segA.edge.id < segB.edge.id ? [segA.edge, segB.edge] : [segB.edge, segA.edge];
+  if (++edge.meetings <= MAX_MEETINGS) return;
+  if (edge.meetingsWith === undefined) edge.meetingsWith = new Map();
+  const count = (edge.meetingsWith.get(other) || 0) + 1;
   if (count > MAX_MEETINGS) throw new Error("Infinite loop when splitting the same two edges again and again.");
-  first.meetings.set(second, count);
+  edge.meetingsWith.set(other, count);
 };
 class SweepLine {
   constructor(queue) {
@@ -1311,13 +1317,10 @@ class SweepLine {
     // 辺の間を回って同じ辺へ戻り、下の 2 つのループが終わらない（B931）。ループの中では木が変わらないので、
     // 木の辺の数より多く進んだら、同じ辺へ戻っている。
     let hops = 0;
-    const hop = () => {
-      if (++hops > this.tree.size) throw new Error("Infinite loop when skipping consumed segments (sweep line order is broken).");
-    };
 
     // skip consumed segments still in tree
     while (prevSeg === undefined) {
-      hop();
+      if (++hops > this.tree.size) throw new Error(BROKEN_ORDER);
       prevNode = this.tree.prev(prevNode);
       if (prevNode === null) prevSeg = null;else if (prevNode.key.consumedBy === undefined) prevSeg = prevNode.key;
     }
@@ -1325,7 +1328,7 @@ class SweepLine {
     // skip consumed segments still in tree
     hops = 0;
     while (nextSeg === undefined) {
-      hop();
+      if (++hops > this.tree.size) throw new Error(BROKEN_ORDER);
       nextNode = this.tree.next(nextNode);
       if (nextNode === null) nextSeg = null;else if (nextNode.key.consumedBy === undefined) nextSeg = nextNode.key;
     }
