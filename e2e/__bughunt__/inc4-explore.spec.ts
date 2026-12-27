@@ -88,7 +88,8 @@ test.describe('増分 4 の探索 — 実データで仮名を 30 件連続で�
     try {
       await enterEditMode(page);
 
-      // 仮名の付いた地物だけに絞る。本名へ直した行は一覧から外れるので、いつも先頭の行を選べばよい。
+      // 仮名の付いた地物だけに絞る。本名へ直した行は条件から外れるので、いつも条件に
+      // 当たる先頭の行を選べばよい（選んでいる間だけ「外」の印を付けて残るので、その行は飛ばす）。
       await page.getByTestId('list-shape-flat').click();
       await page.getByTestId('unified-list-filter').fill(PROVISIONAL_NAME);
       const total = await listedFeatureCount(page);
@@ -105,14 +106,17 @@ test.describe('増分 4 の探索 — 実データで仮名を 30 件連続で�
       let previous = await camera(page);
 
       for (let i = 0; i < RENAME_COUNT; i += 1) {
-        const row = page.locator('[data-testid^="feature-list-item-"]').first();
+        const row = page
+          .locator('[data-testid^="feature-list-item-"]')
+          .filter({ hasNot: page.locator('[data-testid^="ledger-outside-filter-"]') })
+          .first();
         const id = ((await row.getAttribute('data-testid')) ?? '').replace('feature-list-item-', '');
         await row.click();
         await expect(page.getByTestId('app-active-feature')).toHaveText(id);
 
         await name.fill(`${NEW_NAME}${String(i).padStart(2, '0')}`);
         await name.press('Enter');
-        // 保存した地物が仮名の一覧から外れるのを待つ。
+        // 保存した地物が条件に当たる件数から外れるのを待つ。
         await expect.poll(async () => listedFeatureCount(page)).toBe(total - 1 - i);
 
         // ① カメラが「合わせた」以上に暴れていないか。倍率が桁で変わるのは異常。
