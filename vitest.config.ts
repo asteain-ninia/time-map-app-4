@@ -59,12 +59,6 @@ export default defineConfig({
         minForks: 1,
       },
     },
-    // Domain tests + the framework-free UI/session state store tests (U16) + the
-    // render-layer VTransform / contract tests (U17). The store is built on
-    // `zustand/vanilla` and needs no DOM; the render tests cover the PURE
-    // transform math and the renderer contract against a fake 2D context / mock
-    // renderer, so they too run in the same Node environment without jsdom
-    // (技術方針 2.5; VTransform is renderer-independent, 技術方針 2.4 / NFR 5.8).
     // 1 件の上限。既定の 5 秒では、App を丸ごと描く検査が GitHub Actions
     // （4 vCPU に 8 並行）の負荷で超えることがある（実測: 手元 1.4 秒の検査が
     // 5.6 秒）。時間切れは非同期の検査を止めないので、走り続けた検査が後片付けと
@@ -72,103 +66,9 @@ export default defineConfig({
     // （B671 の 8 件）。上限は「止まった検査を切り上げる」ためのもので、
     // 速さの判定ではないので、負荷でも超えない長さにする。
     testTimeout: 30_000,
-    include: [
-      // テスト基盤そのものの検査（「検査が走っているか」を見る 1 本がここに居る）。
-      'src/test-support/**/*.test.ts',
-      // 環境の割り当てが効いていることを見る番兵（`vitest-environment.test.tsx`）。
-      'src/test-support/**/*.test.tsx',
-      'src/domain/**/*.test.ts',
-      'src/ui/state/**/*.test.ts',
-      'src/render/**/*.test.ts',
-      // U21 timeline pure-logic tests: BC display, range<->slider mapping, step
-      // arithmetic, speed->days conversion, marker model. These import only pure
-      // `.ts` (never React/.tsx), so they run in node without a DOM.
-      'src/ui/timeline/**/*.test.ts',
-      // 時刻の共有ロジック（増分 6 で `src/ui/time/` へ出した）: 時間バーの
-      // time↔pixel 写像・錨レーンの 1 パス集計と当たり判定・レールの畳みの規則・
-      // 目盛りの位置。**ここを足し忘れると、移した瞬間にその検査が走らなくなる**
-      // （`timebar.test.ts` は増分 6 まで `src/ui/property/` に居たので拾われていた）。
-      'src/ui/time/**/*.test.ts',
-      // U20 shell pure-logic tests: mode/tool mapping, edit-permission gate,
-      // command registry, shortcut keymap/resolve/dispatch, drag reducer,
-      // z-order, resize throttle, menu↔keymap agreement, window-size contract.
-      // These import only pure `.ts` (never React/.tsx), so they run in node.
-      'src/ui/shell/**/*.test.ts',
-      // U37 survey mode pure-logic tests: render-batch builder + distance/string
-      // formatting. These import only pure `.ts` (domain survey + render primitive
-      // types), so they run in node without a DOM.
-      'src/ui/survey/**/*.test.ts',
-      // U35 conflict-resolution pure-logic tests: the resolution-draft model
-      // (全件指定済み判定・時間表示・drafts→Resolution 写像) and the minimap
-      // preview build (U19 描画コマンド列の再利用). These import only pure `.ts`
-      // (domain consistency/geometry + render feature-layer), so they run in node.
-      'src/ui/conflict/**/*.test.ts',
-      // 結合の、画面を使わない検査（隣の境の確かめ）。
-      'src/ui/merge/**/*.test.ts',
-      // U32 property-panel pure-logic tests: selection-display judgment (FR-83),
-      // 時間バー time↔pixel mapping + label occupancy (FR-60), open-detail-panels
-      // model (FR-99), edit-intent no-op guard (FR-97). These import only pure
-      // `.ts` (domain + time-display), so they run in node without a DOM. React
-      // component operation tests are `.test.tsx` (jsdom; covered by the .tsx glob below).
-      'src/ui/property/**/*.test.ts',
-      // U40 map-interaction pure-logic tests: the (mode × button × hit) dispatch
-      // decision + drag threshold, the pan camera-center math (over U17's
-      // VTransform), and the PointerDispatcher sequence/teardown/wheel wiring with
-      // faked ports. These import only pure `.ts` (domain selection + render
-      // transform), so they run in node without a DOM.
-      'src/ui/map/**/*.test.ts',
-      // U23 add-host pure-logic test: the host frame composition (composeFrame)
-      // that places COMMITTED features into the draw batch under the tool overlay
-      // (P0-A). Imports only pure `.ts` (render feature-layer + primitive types),
-      // so it runs in node without a DOM. The add-tool React operation tests are
-      // `.test.tsx` (jsdom; covered by the .tsx glob below).
-      'src/ui/add/**/*.test.ts',
-      // U15 shell IO + typed-IPC pure-logic tests: .gimoza ZIP build/read,
-      // atomic write (temp→fsync→rename) with an injected fs port, generation
-      // backup naming/selection, auto-save scheduler with a fake clock, the
-      // load Zod-boundary adapter, the save pipeline, and the両側 IPC contract
-      // (receiver handlers + preload exposure). These import only pure `.ts`
-      // (no Electron runtime), so they run in node without a DOM.
-      'src/shell/**/*.test.ts',
-      // U41 discovery pure-logic tests: filter axes / display-state resolution /
-      // search over the visible母集合 / sanitize入口 / validation / error→message
-      // conversion / diagnostic log / global error handlers. These import only
-      // pure `.ts` (domain ids + zod), so they run in node without a DOM. The
-      // ErrorBoundary component test is `.test.tsx` (jsdom; .tsx glob below).
-      'src/ui/discovery/**/*.test.ts',
-      // U38 settings pure-logic tests: validation (range/boundary), defaults
-      // factory, draft→commit diff (no-op guard). These import only pure `.ts`
-      // (U16 settings types + U18 grid predicate), so they run in node without a
-      // DOM. The dialog component/hook operation test is `.test.tsx` (jsdom; .tsx
-      // glob below).
-      'src/ui/settings/**/*.test.ts',
-      // U39 file-ops pure-logic tests: zoom-limit validation + ZoomRange supply
-      // (FR-10), the unsaved-changes guard branch logic (FR-107), the save-context
-      // / new-project initialisation (教訓 5.36 / FR-03), the load-flow classifier
-      // (FR-104/106), and the load-time auto-repair flow over U14 (FR-106). These
-      // import only pure `.ts` (domain persistence/basemap + U16 settings), so they
-      // run in node without a DOM.
-      'src/ui/file-ops/**/*.test.ts',
-      // E2E 専用の操作口の登録簿 (ui/e2e/harness.ts): preload のブリッジが無ければ window に
-      // 何も生えない (本番の露出ゼロ) ことと、登録・解除の対称性を固定する。純粋 .ts なので node。
-      'src/ui/e2e/**/*.test.ts',
-      // a11y shared-helper pure-logic tests: the tablist arrow-key traversal math
-      // (第5次バグハント MEDIUM / a11y). Imports only pure `.ts` (no React/DOM), so
-      // it runs in node. The focus-trap hook test is `.test.tsx` (jsdom; .tsx glob
-      // below).
-      'src/ui/a11y/**/*.test.ts',
-      // U33 auto-color recolor-binding pure-logic tests: the store/App-independent
-      // FeatureColorPort adapter + palette resolution + the maybeComposeAutoRecolor
-      // funnel wrapper (FR-100/101). These import only pure `.ts` (domain coloring /
-      // editing + live-lookup), so they run in node without a DOM.
-      'src/ui/coloring/**/*.test.ts',
-      // React component operation tests (jsdom; see environmentMatchGlobs):
-      // U20 shell layout / mode toggle / view-only disabling / drag / tooltip /
-      // overlay layering, etc.
-      'src/ui/**/*.test.tsx',
-      // マニュアルの見本の生成器（manual/tools）: 定義の検査・組み立て・形の検査。node で走る。
-      'manual/tools/**/*.test.ts',
-    ],
+    // `src` の検査は置き場によらず全部走らせる。ディレクトリを並べる形にすると、新しい置き場の検査が
+    // 知らせも無く走らなくなる（開発ガイド §5.80）。
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'manual/tools/**/*.test.ts'],
     // Pin the fast-check seed once for the whole suite so property tests are
     // reproducible (no flaky green/red across runs); see src/test-setup.ts.
     // `jest-dom` adds DOM matchers (toBeInTheDocument 等) for the .test.tsx files.
