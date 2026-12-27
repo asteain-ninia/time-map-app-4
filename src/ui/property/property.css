@@ -38,7 +38,8 @@
 .property-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  /* 欄は低いので、段の間は詰めて本文の行を稼ぐ（見出しと保存列は罫線で分かれている）。 */
+  gap: 6px;
   height: 100%;
   /* 素性欄の中身が窓幅を超えて広がらないようにする（増分 2 の手直し D1 /
    * バグ狩り #10 / 設計 A3）。実測では 182px の欄に 233px の中身が入っていて、
@@ -63,7 +64,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
 }
 
 .property-panel__main > * {
@@ -84,7 +85,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 4px 0 6px;
+  padding: 0 0 6px;
   background: var(--c-surface);
   border-bottom: 1px solid var(--c-border);
 }
@@ -200,6 +201,11 @@
   border-top: 1px solid var(--c-border);
 }
 
+/* 閲覧のみで中身が無いときは、罫線と余白だけを残さない。 */
+.property-panel__save-bar:empty {
+  display: none;
+}
+
 .property-panel__save-row {
   display: flex;
   align-items: center;
@@ -276,9 +282,18 @@
   line-height: 1.5;
 }
 
+/* ［詳細表示］は、下の「基本情報」の見出しと同じ行の右端に置く（1 行ぶん引き上げる。12px は本文の gap）。 */
 .property-panel__actions {
   display: flex;
-  justify-content: flex-end;
+  align-self: flex-end;
+  position: relative;
+  z-index: 1;
+  height: var(--control-h);
+  margin-bottom: calc(-12px - var(--control-h));
+}
+
+.basic-info > h3 {
+  line-height: var(--control-h);
 }
 
 .property-panel__actions button,
@@ -389,6 +404,12 @@
   margin: 0;
   font-size: 12px;
   color: var(--c-text-muted);
+}
+
+/* 文の終わりの 1〜2 字だけが次の行に落ちないようにする。 */
+.basic-info__notice {
+  text-wrap: balance;
+  line-break: strict;
 }
 
 /* --- スタイルセクション ----------------------------------------------------- */

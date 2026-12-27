@@ -31,6 +31,8 @@
   /* 暗い帯（上の段・状態行）の上で使う色。薄い字は帯との比 4.6、明るい青は 5.4。 */
   --c-chrome-muted: #9aa5b4;
   --c-accent-on-chrome: #8ab4e8;
+  /* 送り棒。罫線より 1 段濃くして、続きがあることを伝える（白との比 3.2）。 */
+  --c-scroll-thumb: #868f9d;
   /* 無効の色の組（文字・地・枠）。文字と地のコントラスト比は 5.1。 */
   --c-disabled-text: var(--c-text-muted);
   --c-disabled-bg: var(--c-panel);
@@ -75,10 +77,10 @@ body {
   font-size: 13px;
 }
 
-/* 送り棒は罫線と同じ灰色にする（既定の濃い灰は、細い罫線でまとめた画面の中で重い）。
+/* 送り棒は青みの灰色にする（既定の濃い灰は、細い罫線でまとめた画面の中で重い）。
  * **幅は変えない** ―― 細くすると中身の幅が変わり、欄の寸法の見積りがずれる。 */
 html {
-  scrollbar-color: var(--c-border-strong) transparent;
+  scrollbar-color: var(--c-scroll-thumb) transparent;
 }
 
 #app-shell {
@@ -139,8 +141,6 @@ html {
   outline-offset: 1px;
 }
 
-/* 暗い帯の上では、青い輪は帯との比が 2.2 しかないので明るい字の色にする。 */
-.app-shell__lock-button:focus-visible,
 /* 文字の入力欄と選択欄は、輪を枠線に重ねる。欄は器の端に接することが多く、外へ出すと器の
  * `overflow: hidden` に切られて、輪が右と下にしか出ない。 */
 :where(select, textarea, input:not([type='range'], [type='checkbox'], [type='radio'], [type='color'])):focus-visible {
@@ -1017,7 +1017,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: var(--font-size-body);
   font-weight: 600;
   text-align: left;
-  padding: 4px 10px 4px 12px;
+  padding: 4px 10px;
   background: transparent;
   border: 0;
   border-radius: 0;
@@ -1299,16 +1299,19 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: #fff;
 }
 
-/* 種別の枠は 56px まで。名前が長い行では名前を先に通し、種別の側から縮める
- * （右寄せなので、右端の本数と目の列はそろったまま）。 */
+/* 種別の枠は 56px まで。名前が長い行では名前を先に通し、種別の側から 2 字と「…」の幅まで縮める
+ * （右寄せなので、右端の本数と目の列はそろったまま）。縮む比を名前よりずっと大きくしないと、種別に
+ * 余りがあるうちに名前も 1px 未満だけ縮み、それだけで名前に「…」が出る。
+ * 左の余白は、選んだ行の青い地と種別を離すため。 */
 .ledger__kind {
-  flex: 0 100 auto;
+  flex: 0 10000 auto;
   max-width: 56px;
-  min-width: 24px;
+  min-width: 32px;
+  margin-left: 2px;
   font: inherit;
   font-size: 10px;
   text-align: right;
-  padding: 0 2px;
+  padding: 0 0 0 2px;
   background: transparent;
   border: 0;
   color: var(--c-text-muted);
@@ -2912,6 +2915,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
     width: 68px;
   }
 }
+    max-width: 68px;
 
 /* The central map area: the canvas mount sits behind, the input layer in front
  * (教訓 5.14). Front overlays sit above both via .app-shell__overlay. */
@@ -3021,10 +3025,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  * 入り切らないときは手順だけを巻き取る（題名と、閉じるボタンの列は残す）。 */
 .first-run-guide {
   position: absolute;
-  /* 上端は「地物一覧」の見出しの帯（28px）のすぐ下に固定する。下端で留めて中身の高さだけ上へ伸ばすと、
-   * 上端の位置が中身しだいになり、下の欄の文を字の途中で隠していた。板は欄いっぱいに広げる
+  /* 上端は一覧の絞り込み欄と切替の行のすぐ下（列の上端から 98px）に固定する。下端で留めて中身の高さだけ
+   * 上へ伸ばすと、上端の位置が中身しだいになり、下の欄の文を字の途中で隠していた。板は欄いっぱいに広げる
    * （左右は欄の内側いっぱい。すき間を空けると、下の見出しの青い印が板の左にのぞく）。 */
-  top: calc(var(--shell-appbar-h) + var(--shell-optionbar-h) + 32px);
+  top: calc(var(--shell-appbar-h) + var(--shell-optionbar-h) + 98px);
   right: 1px;
   bottom: calc(var(--shell-status-h) + var(--shell-timeline-h) + 12px);
   width: calc(var(--shell-sidebar-w) - 2px);
