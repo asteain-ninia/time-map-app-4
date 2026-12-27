@@ -21,6 +21,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -46,6 +47,7 @@ function root(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   const own = base.histories[0]!;
   const r = resolveAt(own.series, y(3400), calendar);

@@ -48,7 +48,7 @@ import { MOVED_TARGET_DROP, planMovedTargets } from './moved-targets';
 import { leafDescendantIds } from '../hierarchy/forest';
 import { serialize, type DomainProject } from '../persistence/serialize';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
-import { singleAnchorHistory, DEFAULT_SETTINGS, DEFAULT_BASEMAP } from '../persistence/fixtures';
+import { singleAnchorHistory, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, DEFAULT_BASEMAP } from '../persistence/fixtures';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 // --- fixtures ---------------------------------------------------------------
@@ -996,6 +996,7 @@ describe('所属変更の後の下位領域は、所属だけで決まる', () =
       histories: [singleAnchorHistory('snap', p.nextFeatures, createVertexStore([]))],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     // serialize → JSON → parseManifest (Zod 境界) で保存形を検証込みで取得。
     const json = JSON.parse(JSON.stringify(serialize(project)));

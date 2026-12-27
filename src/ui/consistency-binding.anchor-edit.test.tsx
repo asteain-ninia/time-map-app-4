@@ -19,6 +19,7 @@ import { createVertex, createVertexStore } from '../domain/vertex';
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import { createLiveAnchorEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(false, '#101010', '#202020', '#303030');
@@ -56,6 +57,7 @@ const rootOf = (...histories: DomainRoot['histories']): DomainRoot => ({
   histories,
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 function bindingFor(root: DomainRoot) {

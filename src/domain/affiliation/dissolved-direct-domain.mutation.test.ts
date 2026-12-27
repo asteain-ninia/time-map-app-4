@@ -17,6 +17,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 import { dissolvedStayAt, editDissolvedAt } from './dissolved-direct-domain';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -110,6 +111,7 @@ function editMaterial(options: { readonly tailEnd?: number; readonly withW?: boo
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
     ...(options.snapMarks === undefined ? {} : { snapMarks: options.snapMarks }),
   };
 }
@@ -204,6 +206,7 @@ describe('editDissolvedAt — 止まる年から先の戻し方', () => {
       histories: root.histories,
       settings: root.settings,
       baseMap: root.baseMap,
+      uiSettings: DEFAULT_UI_SETTINGS,
     }));
     expect(after.snapMarks).toBeUndefined();
   });

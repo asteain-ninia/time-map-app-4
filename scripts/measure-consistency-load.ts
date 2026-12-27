@@ -19,6 +19,7 @@ import { getCalendar } from '../src/domain/time/calendar';
 import { timePointYear } from '../src/domain/time/time-point';
 import { createVertex, createVertexStore } from '../src/domain/vertex';
 import { buildTmap, readTmap } from '../src/shell/io/tmap';
+import { DEFAULT_UI_SETTINGS } from '../src/domain/persistence/fixtures';
 
 const MODES = ['isolated','shared','rename','wavy','wavy-rename'] as const;
 type Mode = (typeof MODES)[number];
@@ -66,6 +67,7 @@ function synthetic(mode: Mode): DomainProject {
     histories,
     settings: { calendarId:'gregorian', gridSpacingDeg:10, snapDistancePx:50, autoColorDefault:true },
     baseMap: { source:PRESET_BASEMAP_ID, meta:FULL_WORLD_META },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

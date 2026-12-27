@@ -27,6 +27,7 @@ import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { createMergeVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveMergeBinding } from '../consistency-binding';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 export const calendar = getCalendar('gregorian');
 
@@ -91,6 +92,7 @@ export function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

@@ -73,6 +73,7 @@ import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const timePointYearOf = (t: TimePoint): number => t.year;
@@ -141,6 +142,7 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
     autoColorDefault: true,
   },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 function bindingOf(root: DomainRoot) {

@@ -11,6 +11,7 @@ import { createEditProposal, PROCESS_STATUS, REJECTION_KIND, type ProcessResult 
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, withAttributes, withLeafShape, type LeafFeature, type Feature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures-ui-settings';
 import { serialize, checkConsistency } from '../domain/persistence/index';
 import { addHole, deleteHoleRing, RING_COMMAND_STATUS, RING_DELETE_OUTCOME } from '../domain/ring-edit/commands';
 import { snapshotForLeaf } from '../domain/ring-edit/confirm';
@@ -43,6 +44,7 @@ const empty = (): DomainRoot => ({
   histories: [],
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 type Snapshot = ReturnType<typeof serialize>;
 // Serialize makes a copy; clone separately so the test would detect mutation of

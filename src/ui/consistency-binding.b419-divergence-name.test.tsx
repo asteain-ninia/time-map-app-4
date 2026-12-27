@@ -19,6 +19,7 @@ import { createLiveIntervalBinding } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { buildChangeStartIntent } from './property/index';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 type Corner = readonly [lon: number, lat: number];
@@ -66,6 +67,7 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   histories,
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 describe('食い違いの断りの文の呼び名（B419）', () => {

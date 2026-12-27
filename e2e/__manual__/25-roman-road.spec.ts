@@ -111,7 +111,7 @@ function expectPath(project: DomainProject, year: number, id: string, points: re
 
 /** 線の長さ（km。アプリの長さの欄と同じ関数・同じ設定の楕円体）。 */
 function lengthKm(project: DomainProject, year: number, id: string): number {
-  const settings = project.uiSettings?.project;
+  const settings = project.uiSettings.project;
   if (settings === undefined) throw new Error('設定が無い');
   return lineLengthKm(lineOf(project, year, id), createGeoParams(settings.equatorLengthKm, settings.flattening));
 }

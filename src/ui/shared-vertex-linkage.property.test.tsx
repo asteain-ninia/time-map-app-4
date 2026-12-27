@@ -42,6 +42,7 @@ import { createVertex, createVertexStore, getVertex, type VertexStore } from '..
 
 import { buildUnsharePlan, createIdGeneratorState } from './live-unshare';
 import { ringHierarchyViolationsIntroduced, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const SEED = 3004;
 const NUM_RUNS = 150;
@@ -86,6 +87,7 @@ function baseProject(): DomainProject {
     ],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

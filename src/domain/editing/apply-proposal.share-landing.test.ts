@@ -22,6 +22,7 @@ import { createVertex, getVertex, type Vertex } from '../vertex';
 import { applyEditProposal } from './apply-proposal';
 import { applyAddProposal } from './apply-add-proposal';
 import type { FeatureSnapshot } from './edit-flow';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -38,6 +39,7 @@ function emptyProject(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

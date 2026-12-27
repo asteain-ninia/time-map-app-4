@@ -32,6 +32,7 @@ import {
   tagRejectionOperation,
   violationKey,
 } from './ring-hierarchy-gate';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -93,6 +94,7 @@ function project(face: { feature: LeafFeature; vertices: Vertex[] }, anchor = 'a
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -781,6 +783,7 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
         histories: [history(faceA, aVertices), history(faceB, bVertices)],
         settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
         baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+        uiSettings: DEFAULT_UI_SETTINGS,
       };
     };
     // 乙は (10,0)(10.1,0.3)(10.3,0.9) で一直線になる。甲は四角形のまま。

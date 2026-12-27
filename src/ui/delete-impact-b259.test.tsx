@@ -6,7 +6,7 @@ import { resolveAt } from '../domain/anchor-series';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { existingSliceAt } from '../domain/hierarchy/existence';
 import { effectiveParentId } from '../domain/hierarchy/effective-parent';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject } from '../domain/persistence/serialize';
 import { timePointYear as Y } from '../domain/time/time-point';
 import { forecastDeleteForRoot } from './delete-forecast';
@@ -33,7 +33,7 @@ vi.mock('./state/store', async (importActual) => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const rootOf = (histories: DomainProject['histories']): DomainProject =>
-  ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP });
+  ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS });
 
 const liveEdits: FixtureEdits = {
   endAt: (root, id, at) => {

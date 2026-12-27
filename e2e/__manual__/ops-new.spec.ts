@@ -69,6 +69,6 @@ recordScenario('ops-new', {
     expect(report.inconsistencies, 'データ整合性チェックの食い違い').toEqual([]);
     const saved = readProjectFile(files.savedPath);
     expect(saved.histories, '地物').toHaveLength(0);
-    expect(saved.uiSettings?.project.projectName, 'プロジェクト名').toBe(PROJECT_NAME);
+    expect(saved.uiSettings.project.projectName, 'プロジェクト名').toBe(PROJECT_NAME);
   },
 });

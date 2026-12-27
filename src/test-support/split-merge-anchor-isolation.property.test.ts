@@ -14,6 +14,7 @@ import { assembleSplitProposal, createInheritanceChoice, INHERITANCE_SIDE, toEdi
 import { executeSplit } from '../domain/knife/split-geometry';
 import { buildMergeProposal, MERGE_STATUS, parentNone, propertyNew, toMergeEditProposal } from '../domain/merge/index';
 import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures-ui-settings';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult, type Resolution } from '../domain/consistency/index';
 import { getCalendar } from '../domain/time/calendar';
@@ -54,6 +55,7 @@ function rootOf(shared: boolean, shiftedFuture = false): Root {
     })),
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 function idsFor(root: Root, step: number): ShapeToolIdPorts & { getRoot: () => Root } {

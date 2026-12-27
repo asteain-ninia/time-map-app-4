@@ -405,9 +405,8 @@ export function App(): JSX.Element {
           return ids;
         },
         // 確定した根の uiSettings からプロジェクト設定を読み、店へ写し返させる（設定の板の［保存］が
-        // 取り消しの 1 手＝1-4、パレット＝FR-109 の追記）。根が uiSettings を持たなければ undefined
-        // （店の値のまま）。App が店のために DomainProject.uiSettings を読むのはここだけ。
-        // ui の節を持たない根は既定の設定（読み込みと同じ規則。projectSettingsOfRoot が唯一の決め所）。
+        // 取り消しの 1 手＝1-4、パレット＝FR-109 の追記）。App が店のために
+        // DomainProject.uiSettings を読むのはここだけ。
         readDomainProjectSettings: projectSettingsOfRoot,
       }),
     [],

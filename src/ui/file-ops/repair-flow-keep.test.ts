@@ -39,6 +39,7 @@ import {
   setRepairChoice,
 } from './repair-flow';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -79,6 +80,7 @@ describe('修復の板の「そのまま残す」', () => {
         autoColorDefault: true,
       },
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const rows = buildRepairRows(checkConsistency(project, CAL));
     expect(rows).toHaveLength(1);
@@ -164,6 +166,7 @@ function heavy3Project(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

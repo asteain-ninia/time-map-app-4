@@ -22,6 +22,7 @@ import {
   CAL,
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   singleAnchorHistory,
 } from '../persistence/fixtures';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
@@ -64,6 +65,7 @@ const project = (histories: FeatureHistory[]): DomainProject => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 const twoHistories = (): DomainProject =>

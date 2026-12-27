@@ -150,14 +150,12 @@ export interface DomainProject {
   readonly settings: ProjectSettings;
   readonly baseMap: BaseMapReference;
   /**
-   * The FULL UI session-settings surface (FR-109 / FR-110), when present. The U16
+   * The FULL UI project-settings surface (FR-109). The U16
    * store is the live truth for these; on save the file-ops bridge copies the
    * store slice in here so `serialize` persists it, and on load it hydrates the
-   * store from it. Optional: a project built without it (or loaded from a
-   * pre-`ui` manifest) simply has the store keep its defaults — the same as a new
-   * project. Carried as PLAIN data so the domain layer never imports UI types.
+   * store from it. Carried as PLAIN data so the domain layer never imports UI types.
    */
-  readonly uiSettings?: UiSettings;
+  readonly uiSettings: UiSettings;
   /**
    * 作業のまとまり（増分 4 の手直し D / 司令塔の決定 (1)）。**保存の直前に画面側が畳み込む**。セッション中の真実源はストアで、
    * 読み込みはこの節をストアへ移し、開いている記録には残さない。無ければ節そのものを書かない。
@@ -395,20 +393,14 @@ export function serialize(project: DomainProject): Manifest {
     histories: project.histories.map(serializeHistory),
     settings: serializeSettings(project.settings),
     baseMap: cloneBaseMap(project.baseMap),
+    ui: cloneUiSettings(project.uiSettings),
   };
-  // exactOptionalPropertyTypes: only attach `ui` when the project carries the
-  // full UI settings, so a project without them serializes to a pre-`ui` manifest
-  // (round-trips back to no uiSettings) rather than writing `ui: undefined`.
-  const withUi =
-    project.uiSettings === undefined
-      ? base
-      : { ...base, ui: cloneUiSettings(project.uiSettings) };
-  // 束の節も同じ規律（無ければ書かない ＝ 既存のファイルと同じ形になる）。値は
+  // 束の節は、無ければ書かない。値は
   // 平坦なデータなので、写しを作って manifest がストアの値を指さないようにする。
   const withBundles =
     project.bundles === undefined || project.bundles.length === 0
-      ? withUi
-      : { ...withUi, bundles: project.bundles.map(serializeBundle) };
+      ? base
+      : { ...base, bundles: project.bundles.map(serializeBundle) };
   const withMarks = project.snapMarks === undefined || project.snapMarks.length === 0
     ? withBundles
     : { ...withBundles, snapMarks: project.snapMarks.map(serializeSnapMark) };
@@ -613,18 +605,12 @@ export function deserialize(manifest: Manifest): DomainProject {
     histories: manifest.histories.map(deserializeHistory),
     settings: deserializeSettings(manifest.settings),
     baseMap: cloneBaseMap(manifest.baseMap),
+    uiSettings: cloneUiSettings(manifest.ui),
   };
-  // exactOptionalPropertyTypes: only attach uiSettings when the manifest carried
-  // a `ui` block, so a pre-`ui` manifest restores to a project WITHOUT uiSettings
-  // (the load path then leaves the store at its defaults).
-  const withUi =
-    manifest.ui === undefined
-      ? base
-      : { ...base, uiSettings: cloneUiSettings(manifest.ui) };
   const withBundles =
     manifest.bundles === undefined
-      ? withUi
-      : { ...withUi, bundles: manifest.bundles.map(serializeBundle) };
+      ? base
+      : { ...base, bundles: manifest.bundles.map(serializeBundle) };
   const withMarks = manifest.snapMarks === undefined
     ? withBundles
     : { ...withBundles, snapMarks: manifest.snapMarks.map(deserializeSnapMark) };
@@ -789,9 +775,8 @@ function settingsEqual(a: ProjectSettings, b: ProjectSettings): boolean {
   );
 }
 
-/** Structural equality of the full UI settings surface (present-or-absent aware). */
-function uiSettingsEqual(a: UiSettings | undefined, b: UiSettings | undefined): boolean {
-  if (a === undefined || b === undefined) return a === b;
+/** Structural equality of the full UI settings surface. */
+function uiSettingsEqual(a: UiSettings, b: UiSettings): boolean {
   const pa = a.project;
   const pb = b.project;
   if (

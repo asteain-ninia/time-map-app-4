@@ -17,7 +17,7 @@ import { EDIT_TOOL, beginDrag, updateDrag, type DragSession } from '../../domain
 import { confirmRelease, EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/edit-flow';
 import { hasLongEdge } from '../../domain/geo/long-edge';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -44,6 +44,7 @@ describe('目盛りの外の吸着先へ複数の頂点を引く（審査 1）',
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -103,6 +104,7 @@ describe('確定の前の長い辺の検査は、記録に入る体で見る（�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 

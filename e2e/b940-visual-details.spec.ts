@@ -31,7 +31,7 @@ async function openLongYears(page: Page): Promise<void> {
   writeFileSync(path, buildTmap({
     manifest: serialize({
       ...empty,
-      uiSettings: { project: { ...empty.uiSettings!.project, timelineMinYear: -12000, timelineMaxYear: 13000 } },
+      uiSettings: { project: { ...empty.uiSettings.project, timelineMinYear: -12000, timelineMaxYear: 13000 } },
       histories: [
         history('a', [
           { year: -12000, end: -11000, features: [a.feature], vertices: a.vertices },

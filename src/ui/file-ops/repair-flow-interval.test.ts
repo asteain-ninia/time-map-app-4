@@ -24,7 +24,7 @@ import {
   serialize,
   type DomainProject,
 } from '../../domain/persistence/index';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { getCalendar } from '../../domain/time/calendar';
@@ -39,7 +39,7 @@ const CAL = getCalendar('gregorian');
 const y = timePointYear;
 
 function project(histories: readonly FeatureHistory[]): DomainProject {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 /** 連邦 F（1200 年から）と、自分の系列を持つ州 a・b（1200 年から F の子）。 */

@@ -10,7 +10,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { detectRecordsOutsideOwnSeries, type DomainProject } from '../domain/persistence/index';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, lineFeature, pointFeature } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, lineFeature, pointFeature } from '../domain/persistence/fixtures';
 import { planEnding } from '../domain/affiliation/interval-edit';
 import { createCoordinate } from '../domain/coordinate';
 import { createVertex, type Vertex } from '../domain/vertex';
@@ -75,6 +75,7 @@ function lodgedFile(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -203,6 +204,7 @@ function laterChildFile(extra: boolean): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -270,6 +272,7 @@ function futureRecordsFile(kind: LeafKind, scenario: 'trim' | 'none' | 'gap' | '
     }],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

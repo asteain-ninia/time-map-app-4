@@ -15,7 +15,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { checkConsistency, INCONSISTENCY } from './consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { REPAIR_OPTION } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
 import type { DomainProject, FeatureHistory } from './serialize';
@@ -53,6 +53,7 @@ const projectOf = (histories: readonly FeatureHistory[]): DomainProject => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 function repaired(project: DomainProject): DomainProject {

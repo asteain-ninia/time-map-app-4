@@ -15,7 +15,7 @@ import {
   distinctAnchorTimes,
 } from './consistency';
 import { detectUnsharedSeams, detectUnsharedSeamSteps, UNSHARED_SEAM_DETAIL } from './consistency-seams';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { randomSeamHistories } from './fixtures-unshared-seams';
 
 const CAL = getCalendar('gregorian');
@@ -69,7 +69,7 @@ it('読み込みの検査の知らせの行も、区切りながら数えた行�
     const histories = randomSeamHistories(seed, seed % 20 === 0);
     const rows = detectUnsharedSeamInconsistencies(histories, CAL);
     expect(stepThrough(detectUnsharedSeamInconsistencySteps(histories, CAL)).value).toEqual(rows);
-    const project = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    const project = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     const report = checkConsistency(project, CAL);
     expect((report.notices ?? []).filter((r) => r.kind === INCONSISTENCY.UnsharedSeam)).toEqual(rows);
     expect(rows.length).toBeGreaterThan(0);

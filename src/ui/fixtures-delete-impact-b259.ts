@@ -6,7 +6,7 @@ import { editFeatureInterval } from '../domain/affiliation/interval-edit';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { Feature } from '../domain/feature';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject } from '../domain/persistence/serialize';
 import { timePointYear as Y } from '../domain/time/time-point';
 
@@ -14,7 +14,7 @@ const withName = (feature: Feature, name: string): Feature =>
   ({ ...feature, attributes: { ...feature.attributes, name } });
 
 const rootOf = (histories: DomainProject['histories']): DomainProject =>
-  ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP });
+  ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS });
 
 function endAt(root: DomainProject, id: string, at: number): DomainProject {
   const target = root.histories.find((h) => h.featureId === fid(id))!;

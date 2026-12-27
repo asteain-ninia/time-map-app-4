@@ -12,6 +12,7 @@ import { getCalendar } from '../src/domain/time/calendar';
 import { timePointYear } from '../src/domain/time/time-point';
 import { createVertex, createVertexStore } from '../src/domain/vertex';
 import { buildTmap } from '../src/shell/io/tmap';
+import { DEFAULT_UI_SETTINGS } from '../src/domain/persistence/fixtures';
 // B227 第109: 共有する曲境の角が多い材料。既存ファイルを上書きしない。
 const mode = process.argv.find(a => a.startsWith('--mode='))?.slice(7) ?? 'rough';
 if (!['wave', 'rough', 'rough-touch'].includes(mode)) throw Error('mode: wave / rough / rough-touch');
@@ -54,5 +55,5 @@ const histories = Array.from({ length: 861 }, (_, i) => {
   const anchor = createAnchor(asAnchorId(id + '-anchor'), createAnchorSnapshot([f], createVertexStore(vs)));
   return { featureId: id, series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], calendar) };
 });
-const project: DomainProject = { histories, settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true }, baseMap: { source: PRESET_BASEMAP_ID, meta: FULL_WORLD_META } };
+const project: DomainProject = { histories, settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true }, baseMap: { source: PRESET_BASEMAP_ID, meta: FULL_WORLD_META }, uiSettings: DEFAULT_UI_SETTINGS };
 writeFileSync(path, buildTmap({ manifest: serialize(project), baseMapImage: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=', 'base64') }), { flag: 'wx' });

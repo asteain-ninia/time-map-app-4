@@ -21,6 +21,7 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 import { insertCollinearVertex } from '../domain/editing/shape-neutral-vertex';
 import { breaksRingHierarchy } from '../domain/editing/edge-insert-guards';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const CAL=getCalendar('gregorian'), T=timePointYear(1000);
 const color=createColorInfo(true,'#111111','#222222','#333333');
@@ -38,7 +39,7 @@ function face(id:string, points:readonly Point[], hole?:readonly Point[], island
 type Face=ReturnType<typeof face>;
 function rootOf(faces:readonly Face[]):DomainRoot{
  const histories:FeatureHistory[]=faces.map(({feature,vertices})=>({featureId:feature.id,series:{entries:[createAnchorEntry(createAnchor(asAnchorId(`a-${String(feature.id)}`),createAnchorSnapshot([feature],createVertexStore(vertices))),T,null)]}}));
- return {histories,settings:{calendarId:'gregorian',gridSpacingDeg:10,snapDistancePx:50,autoColorDefault:true},baseMap:{source:'s',meta:{lonWest:-180,lonEast:180,latNorth:90,latSouth:-90}}};
+ return {histories,settings:{calendarId:'gregorian',gridSpacingDeg:10,snapDistancePx:50,autoColorDefault:true},baseMap:{source:'s',meta:{lonWest:-180,lonEast:180,latNorth:90,latSouth:-90}}, uiSettings: DEFAULT_UI_SETTINGS};
 }
 let n=0;
 function access(root:DomainRoot){return {getRoot:()=>root,nextVertexId:()=>asVertexId(`mint-${String(n++)}`),nextRingId:()=>asRingId(`ring-${String(n++)}`)};}

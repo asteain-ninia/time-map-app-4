@@ -507,7 +507,7 @@ const selectionRenameSchema = z.object({
  *
  * 測地の値（赤道長・扁平率）はここに **入れない**。置き場は `ui.project` の `equatorLengthKm`・
  * `flattening` の 1 か所だけで、面積・長さ・測る道具はその値で測る（範囲の検査も
- * `uiProjectSettingsSchema` がする）。`ui` の無いファイルは設定の既定で開く。
+ * `uiProjectSettingsSchema` がする）。
  *
  * 書き出しは `geo` を書かない。**読むときに `geo` があっても読み捨てる**（中身は見ないので、壊れた
  * 値でも開ける）。保存形式の後方互換は考えない決まりだが、所有者の実データを作る生成器
@@ -560,10 +560,8 @@ export const settingsSchema = z
 // structural typing (the UI bridge passes the live store slice directly and
 // hydrates it back). Keep these fields in lock-step with `ui/state/settings.ts`.
 //
-// BACK-COMPAT (FR-104 / .optional() discipline): the whole `ui` block is OPTIONAL
-// so a manifest written before it existed still parses; on such a load the store
-// keeps its defaults (the same as a brand-new project), which is the correct
-// "no stored UI settings" behaviour.
+// The `ui` block is REQUIRED: every project carries its settings (a new project
+// starts from the defaults) and every save writes them.
 
 const colorHexSchema = z.string();
 
@@ -760,9 +758,8 @@ const manifestV1Body = {
   histories: z.array(featureHistorySchema),
   settings: settingsSchema,
   baseMap: baseMapReferenceSchema,
-  // The FULL UI session-settings surface (FR-109 / FR-110). Optional for
-  // back-compat: a pre-`ui` manifest omits it and the store keeps its defaults.
-  ui: uiSettingsSchema.optional(),
+  // The FULL UI project-settings surface (FR-109).
+  ui: uiSettingsSchema,
   // 作業のまとまり（増分 4 の手直し D / 決定 (1)）。任意の節で、無ければ束が無いだけ。
   bundles: z.array(savedBundleSchema).optional(),
   // 吸着の書き置き（B213）。任意の節で、無ければ書き置きが無いだけ（吸着し直していない）。

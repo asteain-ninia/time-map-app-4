@@ -14,7 +14,7 @@ import {
 } from '../editing/apply-affiliation-proposal';
 import { createLeafFeature, FEATURE_KIND, type Feature } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { timePointYear } from '../time/time-point';
 import type { Vertex } from '../vertex';
@@ -41,6 +41,7 @@ function world(): DomainProject {
     histories: [own(aggregate('B'), []), own(a.feature, a.vertices), own(d, tile.vertices), own(l.feature, l.vertices)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

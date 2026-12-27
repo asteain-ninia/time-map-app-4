@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { createGeoParams } from '../../domain/geo/geo-params';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
@@ -28,6 +28,7 @@ function source(): DetailValuesSource {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     },
     currentTime: YEAR,
     projectSettings: { equatorLengthKm: 40_000, flattening: 0 },

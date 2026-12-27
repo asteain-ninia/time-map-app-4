@@ -6,7 +6,7 @@ import { createVertexStore } from '../vertex';
 import { checkConsistency, checkHierarchyOverTime, INCONSISTENCY, NEVER_EXISTS_DETAIL } from './consistency';
 import { applyRepairWithReport, REPAIR_OPTION } from './repair';
 import { checkBeforeSave, PRE_SAVE_PROBLEM } from './pre-save';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory, squareLeaf } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory, squareLeaf } from './fixtures';
 import type { DomainProject } from './serialize';
 
 const id = asFeatureId;
@@ -23,7 +23,7 @@ describe('B445: 孤立した歴史と本物の上位領域が同じ持ち主番�
       singleAnchorHistory('P',[guest.feature],createVertexStore(guest.vertices)),
       singleAnchorHistory('P',[parent],empty),
       singleAnchorHistory('C',[withParentId(child.feature,id('P'))],createVertexStore(child.vertices)),
-    ] };
+    ], uiSettings: DEFAULT_UI_SETTINGS };
     const rows=checkConsistency(raw,CAL).inconsistencies;
     expect(rows.filter(i=>i.kind===INCONSISTENCY.OrphanHistory)).toHaveLength(1);
     expect(rows.filter(i=>i.kind===INCONSISTENCY.DuplicateOwnerHistory)).toHaveLength(1);
@@ -46,7 +46,7 @@ describe('B445: 孤立した歴史と本物の上位領域が同じ持ち主番�
       singleAnchorHistory('P',[guest.feature],createVertexStore(guest.vertices)),
       singleAnchorHistory('P',[parent],empty),
       singleAnchorHistory('C',[direct],createVertexStore(child.vertices)),
-    ]};
+    ], uiSettings: DEFAULT_UI_SETTINGS};
     const report=checkConsistency(raw,CAL);
     expect(report.inconsistencies.some(i=>i.detail==='dangling-parent' || i.detail===NEVER_EXISTS_DETAIL.DirectDomain)).toBe(false);
     expect(checkBeforeSave(raw,CAL).some(p=>p.kind===PRE_SAVE_PROBLEM.NeverExists && p.featureId===id('C'))).toBe(false);
@@ -63,7 +63,7 @@ describe('B445: 孤立した歴史と本物の上位領域が同じ持ち主番�
       singleAnchorHistory('A',[a.feature],createVertexStore(a.vertices)),
       singleAnchorHistory('A',[a.feature,parent],createVertexStore(a.vertices)),
       singleAnchorHistory('C',[withParentId(child.feature,id('P'))],createVertexStore(child.vertices)),
-    ]};
+    ], uiSettings: DEFAULT_UI_SETTINGS};
     expect(dangling(raw).map(i=>i.featureIds)).toContainEqual([id('C')]);
   });
 
@@ -72,7 +72,7 @@ describe('B445: 孤立した歴史と本物の上位領域が同じ持ち主番�
       singleAnchorHistory('P',[guest.feature],createVertexStore(guest.vertices)),
       singleAnchorHistory('P',[parent,withParentId(child.feature,id('P'))],createVertexStore(child.vertices)),
       singleAnchorHistory('C',[withParentId(child.feature,id('P'))],createVertexStore(child.vertices)),
-    ]};
+    ], uiSettings: DEFAULT_UI_SETTINGS};
     expect(dangling(raw).map(i=>i.featureIds)).toContainEqual([id('C')]);
   });
 
@@ -82,7 +82,7 @@ describe('B445: 孤立した歴史と本物の上位領域が同じ持ち主番�
       singleAnchorHistory('P',[parent,withParentId(child.feature,id('P'))],createVertexStore(child.vertices)),
       singleAnchorHistory('P',[parent],empty),
       singleAnchorHistory('C',[withParentId(child.feature,id('P'))],createVertexStore(child.vertices)),
-    ]};
+    ], uiSettings: DEFAULT_UI_SETTINGS};
     expect(dangling(raw).map(i=>i.featureIds)).toContainEqual([id('C')]);
     expect(checkHierarchyOverTime(raw.histories,CAL).filter(i=>i.detail==='dangling-parent').map(i=>i.featureIds))
       .toContainEqual([id('C')]);
@@ -95,7 +95,7 @@ describe('B445: 孤立した歴史と本物の上位領域が同じ持ち主番�
     const raw:DomainProject={settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[
       singleAnchorHistory('P',[guest.feature],createVertexStore(guest.vertices)),
       singleAnchorHistory('C',[withParentId(child.feature,id('P'))],createVertexStore(child.vertices)),
-    ]};
+    ], uiSettings: DEFAULT_UI_SETTINGS};
     expect(dangling(raw).map(i=>i.featureIds)).toContainEqual([id('C')]);
   });
 });

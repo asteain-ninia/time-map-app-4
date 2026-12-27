@@ -1077,7 +1077,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(store.getState().currentTime).toEqual(timePointYear(800));
   });
 
-  it('reflectLoadedProject with no project slice derives the range from the kept settings (pre-`ui` manifest)', () => {
+  it('reflectLoadedProject with no project slice derives the range from the kept settings', () => {
     // Start from a project with a narrow range, then move current time inside it.
     const store = makeStore();
     store.getState().reflectLoadedProject({ tag: 'd0' }, {
@@ -1088,7 +1088,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       },
     });
     store.getState().setCurrentTime(timePointYear(80), TIME_CHANGE_SOURCE.Slider);
-    // A pre-`ui` manifest carries no settings: the kept settings still drive the
+    // Without a settings slice the kept settings still drive the
     // derived range, and the time starts at that range's beginning (B62).
     store.getState().reflectLoadedProject({ tag: 'd0' }, {});
     const s = store.getState();

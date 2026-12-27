@@ -39,6 +39,7 @@ import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 import { createAddSnapPorts, type AddSnapContext } from './snap-ports';
 import { ADD_STRINGS, ADD_TEXT } from './strings';
 import { ADD_PHASE, useAddTool } from './useAddTool';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -125,6 +126,7 @@ function project(...faces: { feature: Feature; vertices: readonly Vertex[] }[]):
     histories: faces.map(history),
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

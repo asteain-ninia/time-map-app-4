@@ -33,6 +33,7 @@ import { projectsEqual } from './serialize';
 import { checkConsistency, INCONSISTENCY, type Inconsistency } from './consistency';
 import { applyRepair, repairOptionsFor, REPAIR_OPTION } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
+import { DEFAULT_UI_SETTINGS } from './fixtures';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -47,6 +48,7 @@ function emptyProject(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

@@ -44,6 +44,7 @@ import {
   serialize,
   type DomainProject,
 } from '../persistence';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#1', '#2', '#3');
@@ -66,6 +67,7 @@ function projectWithCoord(lon: number, lat: number): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

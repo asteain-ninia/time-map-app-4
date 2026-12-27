@@ -16,7 +16,7 @@ import { createCoordinate } from '../coordinate';
 import { createLeafFeature, FEATURE_KIND } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { followsOverwrittenSnap, nameAfterMark, renameInSnapMarks, snapMarkApplies, type SnapMark, type TrackedName } from '../snap-mark';
@@ -64,7 +64,7 @@ const rings = (hs: readonly FeatureHistory[], id: string): string[] =>
   });
 
 const issues = (hs: readonly FeatureHistory[]): string[] =>
-  checkConsistency({ histories: hs, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP }, CAL).inconsistencies.map(
+  checkConsistency({ histories: hs, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS }, CAL).inconsistencies.map(
     (i) => `${i.kind}:${String(i.detail)}`,
   );
 const seams = (hs: readonly FeatureHistory[]): string[] =>

@@ -27,6 +27,7 @@ import { clearLiveLookupCache, featuresAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { maybeComposeAutoRecolor } from './recolor-binding';
 import { buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 // 変更するのは再配色の隣接入力を得る口だけ。対照でも同じ実 maybeComposeAutoRecolor が
 // 対象色・新生の面・後の錨・パレット・コマンドの結果の処理を担当する。
@@ -87,6 +88,7 @@ function initial():Root{
     })))),
     settings:{calendarId:'gregorian',gridSpacingDeg:10,snapDistancePx:50,autoColorDefault:true},
     baseMap:{source:'s',meta:{lonWest:-180,lonEast:180,latNorth:90,latSouth:-90}},
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 function idsFor(root:Root,step:string){

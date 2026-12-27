@@ -16,7 +16,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { INCONSISTENCY, checkConsistency, type DomainProject, type FeatureHistory } from './index';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, squareLeaf } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, squareLeaf } from './fixtures';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries } from '../anchor-series';
 import { asAnchorId, asFeatureId } from '../ids';
@@ -54,7 +54,7 @@ function squareHistory(featureId: string, steps: readonly Step[]): FeatureHistor
 }
 
 function project(histories: readonly FeatureHistory[]): DomainProject {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 /** ある年の断面で報告された、末端どうしの重なり。 */

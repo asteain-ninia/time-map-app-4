@@ -26,7 +26,7 @@ import {
   type Inconsistency,
 } from '../../domain/persistence/index';
 import { SHAPE_DETAIL_LEAF_WITH_CHILDREN } from '../../domain/persistence/consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -43,7 +43,7 @@ const CAL = getCalendar('gregorian');
 const y = timePointYear;
 
 function project(histories: readonly FeatureHistory[]): DomainProject {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 function reopen(p: DomainProject): DomainProject {

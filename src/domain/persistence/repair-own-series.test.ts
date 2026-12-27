@@ -20,7 +20,7 @@ import { timePointYear } from '../time/time-point';
 import type { Vertex } from '../vertex';
 
 import { checkConsistency, detectRecordsOutsideOwnSeries, INCONSISTENCY, type Inconsistency } from './consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { PERSISTENCE_MESSAGES } from './messages';
 import {
   applyRepairWithReport,
@@ -57,7 +57,7 @@ function nestedProject(): DomainProject {
   });
   const z = leafTile('Z', 0, 500, 10, 10);
   histories.push({ featureId: fid('Z'), series: { entries: [entry('Z-1000', 1000, [z.feature], z.vertices)] } });
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 describe('記録の置き場の検出（B58）', () => {
@@ -153,6 +153,7 @@ describe('記録の置き場の修復（B58）', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const inc = detectRecordsOutsideOwnSeries(project.histories)[0]!;
     const done = applyRepairWithReport(project, inc, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
@@ -212,6 +213,7 @@ function shadowedProject(orphan: boolean): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -262,6 +264,7 @@ function orphanCarrierProject(alsoInP: boolean): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -320,6 +323,7 @@ describe('開くときに確かめずに当てる修復（autoRepairOnLoad）', 
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const done = autoRepairOnLoad(project, CAL);
     expect(done.project).toBe(project);
@@ -356,6 +360,7 @@ describe('開くときに確かめずに当てる修復（autoRepairOnLoad）', 
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const done = autoRepairOnLoad(project, CAL);
     expect(done.project).not.toBe(project);

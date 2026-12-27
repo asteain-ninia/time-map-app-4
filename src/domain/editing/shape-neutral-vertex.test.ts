@@ -21,7 +21,7 @@ import { quantizeCoordinate } from '../geometry/quantize';
 import { buildForest } from '../hierarchy/forest';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies, INCONSISTENCY } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { detectTerminalOverlaps } from '../spatial/overlap';
@@ -790,7 +790,7 @@ it('B368 — 操作年に終わっていても、別の体の効く年に重な�
   const unblocked = insertCollinearVertex([eh,nh],SHARED,[M],Y(2000),CAL);
   expect(unblocked.leftover).toBe(LEFTOVER.None);
   expect(seamRows(unblocked.histories)).toEqual([]);
-  const invalid = checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[...unblocked.histories,gh]},CAL).inconsistencies;
+  const invalid = checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[...unblocked.histories,gh], uiSettings: DEFAULT_UI_SETTINGS},CAL).inconsistencies;
   expect(invalid).toContainEqual(expect.objectContaining({kind:INCONSISTENCY.VertexCoordinateDivergence,featureIds:[asFeatureId('E'),asFeatureId('G')],atTime:Y(0),detail:'vertex:m'}));
   // 500年で系列が区切られていれば、終了年と開始年が一致しても重なりではない。
   const bounded = hist('E',[{start:0,end:500,feature:E,vertices:E_V},{start:500,feature:E,vertices:E_V}]);
@@ -799,5 +799,5 @@ it('B368 — 操作年に終わっていても、別の体の効く年に重な�
   expect(ringOf(separated.histories,'E',0)).not.toContain('m');
   expect(ringOf(separated.histories,'E',1)).toContain('m');
   expect(seamRows(separated.histories)).toEqual([]);
-  expect(checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:separated.histories},CAL).inconsistencies).toEqual([]);
+  expect(checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:separated.histories, uiSettings: DEFAULT_UI_SETTINGS},CAL).inconsistencies).toEqual([]);
 });

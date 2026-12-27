@@ -30,7 +30,7 @@ import { projectsEqual, serialize, type DomainProject } from '../persistence/ser
 // serialized itself — the same use as persistence/round-trip.test.ts.
 // eslint-disable-next-line no-restricted-imports
 import { deserialize } from '../persistence/serialize';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../persistence/fixtures';
 
 import { AFFILIATION_REJECT, allowedParentCandidates, isLegalNewParent } from './candidates';
 import { parentExisting } from './decision';
@@ -154,6 +154,7 @@ describe('分け残し（直轄領）はデータの印で見分ける（所有�
       histories: [singleAnchorHistory(ddId, [dd], createVertexStore(vertices))],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(project))));
     expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);

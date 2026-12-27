@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../domain/deletion/fixtures';
 import { checkConsistency } from '../domain/persistence/consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import { asAnchorId } from '../domain/ids';
 import { effectiveParentId } from '../domain/hierarchy/effective-parent';
@@ -47,7 +47,8 @@ function project(): DomainRoot {
     histories: eachInOwnSeries(histories, calendar),
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
-  } as DomainRoot;
+    uiSettings: DEFAULT_UI_SETTINGS,
+  };
 }
 
 describe('集約地物を終わらせる — 自分の系列を持つ子も最上位になる（決定 (2)）', () => {

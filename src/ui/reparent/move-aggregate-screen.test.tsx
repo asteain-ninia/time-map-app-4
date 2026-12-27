@@ -32,6 +32,7 @@ import { reparentCarryNotice, reparentCycleNotice } from './carry-notice';
 import { REPARENT_CHOICE, ReparentOptionsDialog, type ReparentChoice } from './ReparentOptionsDialog';
 import { REPARENT_STRINGS } from './strings';
 import { useReparentTool } from './useReparentTool';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -65,6 +66,7 @@ const ROOT: DomainProject = {
   ],
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 };
 
 /** ダイアログを通さずに確定する（材料を作る）。 */

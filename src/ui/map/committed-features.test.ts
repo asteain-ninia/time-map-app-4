@@ -15,6 +15,7 @@ import {
   CAL,
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   pointFeature,
   squareLeaf,
   singleAnchorHistory,
@@ -77,6 +78,7 @@ function project(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -104,6 +106,7 @@ describe('buildCommittedFeatures', () => {
       histories: [singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0)],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     expect(buildCommittedFeatures(root, timePointYear(0), null, DISPLAY)[0]?.label).toBe('');
   });
@@ -151,6 +154,7 @@ describe('buildCommittedFeatures', () => {
       histories: [history],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
 
     const features = buildCommittedFeatures(root, timePointYear(0), null, DISPLAY);
@@ -182,6 +186,7 @@ describe('buildCommittedFeatures', () => {
       histories: [singleAnchorHistory('leaf-t', [translucent], createVertexStore(leaf.vertices), 0)],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const features = buildCommittedFeatures(root, timePointYear(0), null, DISPLAY);
     const area = features.find((f) => f.id === 'leaf-t');
@@ -212,6 +217,7 @@ describe('buildCommittedFeatures', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const features = buildCommittedFeatures(root, timePointYear(10), null, DISPLAY);
     const line = features.find((f) => f.id === 'seam-line');
@@ -243,6 +249,7 @@ describe('buildCommittedFeatures', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const features = buildCommittedFeatures(root, timePointYear(10), null, DISPLAY);
     // The 1-vertex line contributes NO drawable: not as a line, and not as anything.
@@ -266,6 +273,7 @@ describe('buildCommittedFeatures', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const features = buildCommittedFeatures(root, timePointYear(10), null, DISPLAY);
     const line = features.find((f) => f.id === 'two-line');
@@ -295,7 +303,7 @@ describe('buildCommittedFeatures', () => {
         featureId: asFeatureId('agg-1'),
         series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], CAL),
       };
-      return { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+      return { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     }
     const depth = (n: number): DisplayControlInput => ({
       globalDepth: n,
@@ -392,6 +400,7 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 

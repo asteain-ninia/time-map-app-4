@@ -5,7 +5,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { createLeafFeature, type Feature } from '../domain/feature';
 import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
 import { mountApp } from './fixtures-app-bench';
@@ -53,6 +53,7 @@ it.each(['mixed-year', 'mixed-day', 'ordinary-day'] as const)('B266 actual End H
       own('C', [[at(2500), c.feature, c.vertices]]),
     ],
     settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
   const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world);
@@ -106,6 +107,7 @@ it('B266: 集約地物が一緒に終わる 2 区間の間に、末端地物と�
       own('C', [[y(2500), c.feature, c.vertices]]),
     ],
     settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
   const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world);
@@ -172,6 +174,7 @@ it.each(['no-return', 'return-as-direct-domain', 'empty-record-in-gap'] as const
         ...(returns ? [own('G', [[y(5000), aggregate('G'), []]]), own('H', [[y(5000), h.feature, h.vertices]])] : []),
       ],
       settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
     const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world);

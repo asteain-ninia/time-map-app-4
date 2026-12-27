@@ -26,7 +26,7 @@ import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from
 import { executeSplit, largestPieceIndex, type SplitResult } from '../knife/split-geometry';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { checkConsistency } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import { checkBeforeSave } from '../persistence/pre-save';
 import { manifestToProject, serialize, type DomainProject, type FeatureHistory } from '../persistence/serialize';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
@@ -142,6 +142,7 @@ function twoFaces(form: WestForm): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

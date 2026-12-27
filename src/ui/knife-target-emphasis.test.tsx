@@ -72,6 +72,7 @@ import { POINT_LOCATION, pointInPolygon } from '../domain/geometry/index';
 import type { AddSnapshot } from '../domain/add/index';
 import type { DrawPrimitive } from '../render/map-renderer';
 import type { TargetShape } from '../render/reaffiliation-batch';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 // --- Fixtures ---------------------------------------------------------------
 
@@ -88,6 +89,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

@@ -19,7 +19,7 @@
 // until added to the other (教訓 5.36 境界を先に固定する).
 
 import type { DomainProject, UiSettings } from '../../domain/persistence/index';
-import { DEFAULT_PROJECT_SETTINGS, type ProjectSettings } from '../state/settings';
+import type { ProjectSettings } from '../state/settings';
 
 /**
  * Map the live store project settings into the persisted `UiSettings` shape (SAVE
@@ -37,7 +37,7 @@ export function toPersistedUiSettings(p: ProjectSettings): UiSettings {
       timelineMinYear: p.timelineMinYear,
       timelineMaxYear: p.timelineMaxYear,
       // FR-13: WRITE the grid-visibility flag ALWAYS (the store value is always
-      // present); the READ side requires it (WRITE⊆READ, no back-compat fill).
+      // present); the READ side requires it (WRITE⊆READ).
       gridVisible: p.gridVisible,
       gridSpacingDeg: p.gridSpacingDeg,
       gridColor: p.gridColor,
@@ -81,13 +81,7 @@ export function fromPersistedUiSettings(ui: UiSettings): ProjectSettings {
   };
 }
 
-/**
- * 根（記録）が表すプロジェクト設定。**ui の節を持たない根は既定の設定**（読み込みが店へ入れるのと
- * 同じ規則。ここが唯一の決め所）。店が命令の確定・取り消し・やり直しのたびに写し返すのもこれを
- * 通るので、ui の節を持たないプロジェクトで設定を変えて取り消すと、根は元の形（ui の節無し）へ
- * 戻り、店も既定へ戻る（GPT の審査。以前は取り消しの戻り先に ui の節を足していたので、保存した
- * 中身と一致せず未保存の印が残った）。
- */
+/** 根（記録）が表すプロジェクト設定。店が命令の確定・取り消し・やり直しのたびに写し返すのもこれを通る。 */
 export function projectSettingsOfRoot(root: Pick<DomainProject, 'uiSettings'>): ProjectSettings {
-  return root.uiSettings === undefined ? DEFAULT_PROJECT_SETTINGS : fromPersistedUiSettings(root.uiSettings);
+  return fromPersistedUiSettings(root.uiSettings);
 }

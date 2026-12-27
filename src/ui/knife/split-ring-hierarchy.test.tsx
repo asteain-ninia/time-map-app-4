@@ -12,7 +12,7 @@ import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import { checkConsistency, serialize } from '../../domain/persistence';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { validateCandidate } from '../../domain/ring-edit';
 import { RING_VIOLATION } from '../../domain/ring-hierarchy';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
@@ -51,7 +51,7 @@ function seedNeighbor(
   const [sw, nw] = [wv[swIndex], wv[nwIndex]];
   const outer = createTerritoryRing(WEST_OUTER, [sw!.id, lo!.id, hi!.id, nw!.id]);
   const holeRing = createHoleRing(WEST_HOLE, [...hole.store.byId.keys()], outer.id);
-  const empty: DomainRoot = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  const empty: DomainRoot = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
   const withEast = applyAddProposal(empty, {
     featureId: east.feature.id,
     anchorTime: BEGIN,

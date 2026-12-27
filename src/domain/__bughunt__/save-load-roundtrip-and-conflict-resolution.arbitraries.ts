@@ -78,6 +78,7 @@ import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { checkConsistency, INCONSISTENCY, type Inconsistency } from '../persistence/consistency';
 import { repairOptionsFor } from '../persistence/repair';
 import { repairAndRecheck } from '../persistence/fixtures-repair';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 export const CAL = getCalendar('gregorian');
 // Determinism: seed pinned to 26001 for THIS file (disjoint from the identity suite).
@@ -271,7 +272,7 @@ export function projectArb(): fc.Arbitrary<DomainProject> {
         const { features, vertices } = aggregateWithChildren(id, ox);
         return multiAnchorHistory(`${id}-agg`, id, features, vertices, spec.years);
       });
-      return { histories, settings: SETTINGS, baseMap: BASEMAP };
+      return { histories, settings: SETTINGS, baseMap: BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     });
 }
 
@@ -1028,7 +1029,7 @@ export function projectArb2(): fc.Arbitrary<DomainProject> {
         const { features, vertices } = aggregateWithChildren(id, ox);
         return multiAnchorHistory(`${id}-agg`, id, features, vertices, spec.years);
       });
-      return { histories, settings: SETTINGS, baseMap: BASEMAP };
+      return { histories, settings: SETTINGS, baseMap: BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     });
 }
 
@@ -1726,7 +1727,7 @@ export function projectArbMixed(): fc.Arbitrary<DomainProject> {
         const { features, vertices } = aggregateWithChildren(id, ox);
         return mixedGranularityHistory(`${id}-agg`, id, features, vertices, spec.anchors);
       });
-      return { histories, settings: SETTINGS, baseMap: BASEMAP };
+      return { histories, settings: SETTINGS, baseMap: BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     });
 }
 
@@ -2256,7 +2257,7 @@ export function projectArbBounded(): fc.Arbitrary<DomainProject> {
         const { features, vertices } = aggregateWithChildren(id, ox);
         return boundedGapHistory(`${id}-agg`, id, features, vertices, windows);
       });
-      return { histories, settings: SETTINGS, baseMap: BASEMAP };
+      return { histories, settings: SETTINGS, baseMap: BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     });
 }
 

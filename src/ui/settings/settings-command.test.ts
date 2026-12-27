@@ -16,15 +16,11 @@ import {
   type History,
 } from '../../domain/command/history';
 import type { Command } from '../../domain/command/index';
-import { projectsEqual, type DomainProject, type UiSettings } from '../../domain/persistence/index';
+import { projectsEqual, type DomainProject } from '../../domain/persistence/index';
 import { timePointYear } from '../../domain/time/time-point';
 
 import { maybeComposeAutoRecolor } from '../coloring/recolor-binding';
-import {
-  fromPersistedUiSettings,
-  projectSettingsOfRoot,
-  toPersistedUiSettings,
-} from '../file-ops/ui-settings-bridge';
+import { projectSettingsOfRoot, toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
 import { commandLabelJa } from '../shell/command-result';
 import { createSessionStore, type SessionStore } from '../state/store';
 import { DEFAULT_PROJECT_SETTINGS, type ProjectSettings } from '../state/settings';
@@ -53,13 +49,11 @@ function makeFunnel() {
   const store: StoreApi<SessionStore<DomainProject>> = createSessionStore<DomainProject>({
     initialDomain: root(),
     domainEquals: projectsEqual,
-    readDomainProjectSettings: (d) =>
-      d.uiSettings === undefined ? undefined : fromPersistedUiSettings(d.uiSettings),
+    readDomainProjectSettings: projectSettingsOfRoot,
     initial: { currentTime: T, projectSettings: DEFAULT_PROJECT_SETTINGS },
   });
   store.getState().markProjectSaved();
   let history: History<DomainProject> = createHistory(store.getState().domain);
-  const materialize = (): UiSettings => toPersistedUiSettings(store.getState().projectSettings);
   const labels: string[] = [];
 
   const commit = (command: Command<DomainProject> | null): boolean => {
@@ -76,7 +70,6 @@ function makeFunnel() {
       createProjectSettingsChangeCommand(
         store.getState().domain,
         { ...store.getState().projectSettings, ...patch },
-        materialize,
       ),
     );
   const undo = (): void => {
@@ -89,7 +82,7 @@ function makeFunnel() {
     history = step.history;
     store.getState().applyUndoRedoResult(step.history.state, step.result, undefined);
   };
-  return { store, commit, commitSettings, undo, redo, labels, materialize };
+  return { store, commit, commitSettings, undo, redo, labels };
 }
 
 describe('プロジェクト設定の変更は取り消しの 1 手（1-4）', () => {
@@ -144,18 +137,17 @@ describe('プロジェクト設定の変更は取り消しの 1 手（1-4）', (
     const command = createProjectSettingsChangeCommand(
       before,
       { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: 'ocean', customPalette: ['#112244', '#334466'] },
-      () => toPersistedUiSettings(DEFAULT_PROJECT_SETTINGS),
     );
     const next = command!.execute(before).state;
-    expect(next.uiSettings?.project.defaultPaletteTheme).toBe('ocean');
-    expect(next.uiSettings?.project.customPalette).toEqual(['#112244', '#334466']);
+    expect(next.uiSettings.project.defaultPaletteTheme).toBe('ocean');
+    expect(next.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
     // 記録・プロジェクトの設定・背景地図は同じ参照のまま。
     expect(next.histories).toBe(before.histories);
     expect(next.settings).toBe(before.settings);
     expect(next.baseMap).toBe(before.baseMap);
     // ui の節のパレット以外の項目も変わらない。
-    const { defaultPaletteTheme: _t, customPalette: _p, ...rest } = next.uiSettings!.project;
-    const { defaultPaletteTheme: _bt, customPalette: _bp, ...beforeRest } = before.uiSettings!.project;
+    const { defaultPaletteTheme: _t, customPalette: _p, ...rest } = next.uiSettings.project;
+    const { defaultPaletteTheme: _bt, customPalette: _bp, ...beforeRest } = before.uiSettings.project;
     void [_t, _p, _bt, _bp];
     expect(rest).toEqual(beforeRest);
   });
@@ -188,7 +180,6 @@ describe('背景地図の差し替えも取り消しの 1 手（4 回目の 1-4�
     const command = createProjectSettingsChangeCommand(
       f.store.getState().domain,
       f.store.getState().projectSettings,
-      f.materialize,
       NEXT_MAP,
     );
     expect(command).not.toBeNull();
@@ -212,58 +203,12 @@ describe('背景地図の差し替えも取り消しの 1 手（4 回目の 1-4�
       createProjectSettingsChangeCommand(
         f.store.getState().domain,
         { ...f.store.getState().projectSettings, projectName: '同時' },
-        f.materialize,
-        NEXT_MAP,
+          NEXT_MAP,
       ),
     );
     expect(f.labels).toEqual(['設定の変更']);
     f.undo();
     expect(f.store.getState().domain.baseMap).toBe(before);
     expect(f.store.getState().projectSettings.projectName).toBe('');
-  });
-});
-
-// GPT の審査（1-4）: ui の節を持たない有効なプロジェクトで名前だけ変えて取り消すと、取り消しの戻り先に
-// 新しい uiSettings を足していたので、保存した中身（uiSettings 無し）と一致せず未保存の印が残った。
-describe('ui の節を持たないプロジェクト（1-4）', () => {
-  it('名前を変えて取り消すと、元の形（uiSettings 無し）へ戻り、未保存の印が消える', () => {
-    const { uiSettings: _omit, ...noUi } = root();
-    void _omit;
-    const store: StoreApi<SessionStore<DomainProject>> = createSessionStore<DomainProject>({
-      initialDomain: noUi,
-      domainEquals: projectsEqual,
-      readDomainProjectSettings: projectSettingsOfRoot,
-      initial: { currentTime: T, projectSettings: DEFAULT_PROJECT_SETTINGS },
-    });
-    store.getState().markProjectSaved();
-    let history: History<DomainProject> = createHistory(store.getState().domain);
-    const command = createProjectSettingsChangeCommand(
-      store.getState().domain,
-      { ...DEFAULT_PROJECT_SETTINGS, projectName: '名前' },
-      () => toPersistedUiSettings(store.getState().projectSettings),
-    );
-    const step = historyExecute(history, command!);
-    history = step.history;
-    store.getState().applyCommandResult(step.history.state, step.result, undefined);
-    expect(store.getState().projectSettings.projectName).toBe('名前');
-    expect(store.getState().projectDirty).toBe(true);
-
-    const back = historyUndo(history);
-    store.getState().applyUndoRedoResult(back.history.state, back.result, undefined);
-    expect(back.history.state.uiSettings).toBeUndefined();
-    expect(store.getState().projectSettings.projectName).toBe('');
-    expect(store.getState().projectDirty).toBe(false);
-  });
-
-  it('いまの設定と同じパレットを選んでも命令を作らない（ui の節が無い根は、いまの設定と比べる）', () => {
-    const { uiSettings: _omit, ...noUi } = root();
-    void _omit;
-    expect(
-      createProjectSettingsChangeCommand(
-        noUi,
-        { ...DEFAULT_PROJECT_SETTINGS },
-        () => toPersistedUiSettings(DEFAULT_PROJECT_SETTINGS),
-      ),
-    ).toBeNull();
   });
 });

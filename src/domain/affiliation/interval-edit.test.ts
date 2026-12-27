@@ -48,6 +48,7 @@ import {
   subtractIntervals,
 } from './series-intervals';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -1389,6 +1390,7 @@ it('B518: 集約地物の先頭の歴史の錨の開始年を動かしても、�
       histories: h,
       settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
       baseMap: { source: 'fixture', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const next = applyAffiliationProposal(project, toAffiliationEditProposal(proposal.proposal, at), calendar).histories;
     expect(relevant(next)).toEqual([]);

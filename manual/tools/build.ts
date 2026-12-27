@@ -437,7 +437,6 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
 
   const base = buildEmptyProject();
   const ui = base.uiSettings;
-  if (ui === undefined) throw new SampleBuildError('新規作成の土台に画面の設定が無い');
   const project: DomainProject = {
     ...base,
     histories,

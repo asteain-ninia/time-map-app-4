@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { checkBeforeSave, isBlockingPreSaveProblem, preSaveConfirmLines } from '../../domain/persistence/pre-save';
 import {
   checkConsistency,
@@ -28,7 +28,7 @@ import {
 } from './synthetic-project';
 
 const calendar = getCalendar('gregorian');
-const base: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+const base: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 
 function seriesOf(project: DomainProject, id: string) {
   return project.histories.find((h) => String(h.featureId) === id)?.series;

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -45,6 +45,7 @@ function subRegionWithOwnSeries(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

@@ -13,7 +13,7 @@
 // `maybeComposeAutoRecolor` がパレットの移り変わりを見て、塗り直しを同じ 1 手に入れる（以前の
 // パレットの命令と同じ）。
 //
-// 純粋で店に依存しない: 根・新しい設定・`materialize`（根が uiSettings を持たないときだけ使う）を受け取る。
+// 純粋で店に依存しない: 根と新しい設定を受け取る。
 
 import {
   EMPTY_COMMAND_RESULT,
@@ -21,7 +21,7 @@ import {
   defineCommandKind,
   type Command,
 } from '../../domain/command/index';
-import type { BaseMapReference, DomainProject, UiSettings } from '../../domain/persistence/index';
+import type { BaseMapReference, DomainProject } from '../../domain/persistence/index';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { fromPersistedUiSettings, toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
 import { isPaletteSettingKey, type ProjectSettings } from '../state/settings';
@@ -46,21 +46,16 @@ const SETTINGS_COMMIT_KIND = defineCommandKind('project-settings-change');
  *
  * @param root        変更を当てる根（取り消しの戻り先）。
  * @param next        変更後のプロジェクト設定の全体（設定の板の検査済みの下書き）。
- * @param materialize 根が uiSettings を持たないときにだけ使う、いまの設定の全体
- *                    （合成ルートは `toPersistedUiSettings(店のプロジェクト設定)` を渡す）。
  *
  * 操作名は、変わったのがパレットの 2 項目だけなら「配色の変更」、ほかの鍵を含めば「設定の変更」。
- * 取り消しの戻り先は元の根そのもの（uiSettings の有無まで）。uiSettings の無い根は、店の写し返し
- * （`projectSettingsOfRoot`）が既定の設定として読む。
+ * 取り消しの戻り先は元の根そのもの。
  */
 export function createProjectSettingsChangeCommand(
   root: DomainRoot,
   next: ProjectSettings,
-  materialize: () => UiSettings,
   baseMap?: BaseMapReference,
 ): Command<DomainRoot> | null {
-  const base: UiSettings = root.uiSettings ?? materialize();
-  const changed = changedProjectKeys(fromPersistedUiSettings(base), next);
+  const changed = changedProjectKeys(fromPersistedUiSettings(root.uiSettings), next);
   // 背景地図の差し替え（バグ狩り 2026-11-08-4 の 1-4）。設定の鍵が変わらなくても命令を作る。命令が
   // 持つのは背景地図の参照（source と meta）だけで、画像のバイトは持たない（教訓 5.20。バイトは
   // `BasemapStaging` の対応表が参照ごとに 1 つ持つ）。
@@ -74,11 +69,9 @@ export function createProjectSettingsChangeCommand(
         : UI_COMMAND_LABEL.Settings;
   const finalState: DomainRoot = {
     ...root,
-    ...(changed.length === 0 ? {} : { uiSettings: { ...base, ...toPersistedUiSettings(next) } }),
+    ...(changed.length === 0 ? {} : { uiSettings: toPersistedUiSettings(next) }),
     ...(baseMap !== undefined ? { baseMap } : {}),
   };
-  // 取り消しの戻り先は元の根そのもの（ui の節の有無まで）。節を足すと、保存した中身（節無し）と
-  // 一致せず未保存の印が残る（GPT の審査）。節の無い根の設定は既定として店へ写し返される
-  // （`projectSettingsOfRoot`）。設定の変更は地物の形に触らないので、結果は空（選択の直しは何もしない）。
+  // 取り消しの戻り先は元の根そのもの。設定の変更は地物の形に触らないので、結果は空（選択の直しは何もしない）。
   return createStateSwapCommand(SETTINGS_COMMIT_KIND, label, root, finalState, EMPTY_COMMAND_RESULT);
 }

@@ -25,7 +25,7 @@ import {
   type Inconsistency,
 } from './consistency';
 import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { createAnchor, createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt, type AnchorEntry } from '../anchor-series';
@@ -250,7 +250,7 @@ function buildWorld(world: World): DomainProject {
     const h = historyOf(`c${String(i)}${String(j)}`, perYear);
     if (h !== undefined) histories.push(h);
   });
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 const stepArb: fc.Arbitrary<CellStep> = fc.record({
@@ -453,6 +453,7 @@ describe('読み込みの検査 — 区切りの文字を含む地物 id でも�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const report = checkConsistency(project, CAL);
     const pairsAt = (year: number) =>

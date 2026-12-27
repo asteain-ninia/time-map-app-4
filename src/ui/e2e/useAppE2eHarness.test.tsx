@@ -4,7 +4,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { timePointYear } from '../../domain/time/time-point';
 import { E2E_HARNESS_BRIDGE_KEY } from '../../shell/ipc/e2e-harness';
 import type { DomainRoot } from '../consistency-context';
@@ -21,7 +21,7 @@ describe('合成データの投入口は状態行を消してから反映する�
   it('投入口 4 つとも、前の文を残さない', () => {
     (globalThis as Record<string, unknown>)[E2E_HARNESS_BRIDGE_KEY] = { harness: true };
     const store = createSessionStore<DomainRoot>({
-      initialDomain: { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP },
+      initialDomain: { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS },
       initial: { currentTime: timePointYear(1000) },
     });
     const statusMessages = new StatusMessageStore();

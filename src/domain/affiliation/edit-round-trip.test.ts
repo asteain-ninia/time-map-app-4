@@ -12,7 +12,7 @@ import { existenceIndexOf, recordedChildrenAt, recordedSliceAt, sliceVertexStore
 import { createIdGeneratorState } from '../id-generator';
 import type { FeatureId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { timePointYear } from '../time/time-point';
 
@@ -26,6 +26,7 @@ const projectOf = (histories: readonly FeatureHistory[]): DomainProject => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 function anchorAt(histories: readonly FeatureHistory[], id: FeatureId, year: number) {

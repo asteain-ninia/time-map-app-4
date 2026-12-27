@@ -1046,15 +1046,14 @@ export interface CreateSessionStoreOptions<S> {
    */
   readonly liveFeatureIds?: () => ReadonlySet<FeatureId>;
   /**
-   * 不透明な根の保存される UI 設定から、プロジェクト設定の全体を読む（根が uiSettings を持たなければ
-   * `undefined`）。命令が根へ書いたプロジェクト設定の変更（設定の板の［保存］＝バグ狩り 2026-11-08-3 の
+   * 不透明な根の保存される UI 設定から、プロジェクト設定の全体を読む。命令が根へ書いたプロジェクト設定の変更（設定の板の［保存］＝バグ狩り 2026-11-08-3 の
    * 1-4、パレット＝FR-109 の追記）を、店のプロジェクト設定へ写し返すために注入する（店は `S` の中を
    * 自分で見ない。{@link domainEquals} と同じ形）。applyCommandResult / applyUndoRedoResult の両方で
    * 当てるので、確定・取り消し・やり直しが対称になる（教訓 5.23）。時間軸の範囲が変われば範囲と
    * 表示年も導き直す。値が同じなら何もしない（普通の編集では割り当ても通知も増えない）。
-   * `undefined` を返す根（uiSettings の無い根）では店の値のまま。省けば写し返しはしない。
+   * 省けば写し返しはしない。
    */
-  readonly readDomainProjectSettings?: (domain: S) => ProjectSettings | undefined;
+  readonly readDomainProjectSettings?: (domain: S) => ProjectSettings;
   /**
    * Calendar used ONLY to clamp `currentTime` into the timeline range on a
    * LOAD / NEW hydrate (the store does not resolve time itself). Defaults to the
@@ -1251,12 +1250,10 @@ export function createSessionStore<S>(
 
     // 命令が根へ書いたプロジェクト設定（設定の板の［保存］1-4・パレット FR-109 の追記）を店へ写し返す。
     // 設定の板の下書き・保存の上書き（toPersistedUiSettings）・時間軸が、記録と同じ設定を読む
-    // （二重真実源の解消）。変わっていなければ同じ参照を返す（注入が無い・根に uiSettings が無い・
-    // 値が同じ）ので、普通の編集・取り消し・やり直しでは割り当ても通知も増えない。
+    // （二重真実源の解消）。変わっていなければ同じ参照を返す（注入が無い・値が同じ）ので、普通の編集・取り消し・やり直しでは割り当ても通知も増えない。
     const mirrorProjectSettingsFromDomain = (current: ProjectSettings, nextDomain: S): ProjectSettings => {
       if (readDomainProjectSettings === undefined) return current;
       const fromDomain = readDomainProjectSettings(nextDomain);
-      if (fromDomain === undefined) return current; // no uiSettings — settings stay store-owned
       return isProjectNoOp(current, fromDomain) ? current : fromDomain;
     };
     // 写し返しで時間軸の範囲が変わったら、範囲と表示年を導き直す（`setProjectTimelineRangeYears` と

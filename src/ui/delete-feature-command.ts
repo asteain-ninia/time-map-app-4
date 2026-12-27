@@ -34,11 +34,8 @@ export function createDeleteFeatureCommandForRoot(
   if (planned === null) return null;
   const histories = planned.histories;
 
-  // SPREAD to preserve ALL of root's fields — including the optional
-  // DomainProject.uiSettings (FR-109/110). A `{ histories, settings, baseMap }` literal
-  // silently DROPS uiSettings, so a 全錨削除 on a loaded project carrying a persisted
-  // palette would lose it — paletteFromRoot then falls back to DEFAULT and the delete's
-  // own auto-recolor (and every later one) paints with the wrong palette (Codex F1).
+  // SPREAD to preserve ALL of root's fields, including the optional ones
+  // (snapMarks, origins …), which a field-by-field literal would silently drop.
   const finalState: DomainRoot = pruneSelectionRenames({ ...root, histories });
 
   // 全部の年の削除は、対象と、どの年にも存在しなくなって記録ごと落とした集約地物を選択から外すため、削除が返す

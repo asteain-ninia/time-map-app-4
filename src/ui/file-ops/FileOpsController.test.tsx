@@ -890,7 +890,7 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
     const loadedWithUi: DomainProject = {
       ...loaded,
       uiSettings: {
-        project: { ...loaded.uiSettings!.project, zoomMax: 12 },
+        project: { ...loaded.uiSettings.project, zoomMax: 12 },
       },
     };
     const api = makeApi({
@@ -908,13 +908,10 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
     await waitFor(() => expect(store.getState().projectSettings.zoomMax).toBe(12));
   });
 
-  it('loading a pre-`ui` (old-format) project resets settings to DEFAULTS, not the previous project (持ち越し防止)', async () => {
-    // Regression (bughunt): an old-format .gimoza carries NO uiSettings. The domain
-    // swap does not touch the settings slices, and an empty `{}` hydrate keeps the
-    // CURRENT settings — so a previous project's edited zoom/grid/timeline settings
-    // used to leak into the freshly-loaded old-format project. The load path must
-    // hydrate the EXPLICIT defaults for a pre-`ui` manifest so nothing carries over
-    // (now via the atomic reflectLoadedProject).
+  it('loading a project replaces EVERY setting, not only the ones that differ from the defaults (持ち越し防止)', async () => {
+    // Regression (bughunt): a previous project's edited zoom / grid / timeline settings
+    // must not leak into the freshly-loaded project (now via the atomic
+    // reflectLoadedProject).
     const store = makeStore();
     const registry = new CommandRegistry();
     // The user edits several settings in the CURRENT project. Mark saved so Open
@@ -930,17 +927,11 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
     expect(store.getState().projectSettings.zoomMax).toBe(9999);
     expect(store.getState().appSettings.renderFps).toBe(15);
 
-    // Build an OLD-FORMAT manifest: a project WITHOUT uiSettings serializes to a
-    // pre-`ui` manifest (no `ui` block) that deserializes back to no uiSettings.
-    const { uiSettings: _omit, ...oldFormatProject } = buildEmptyProject();
-    void _omit;
-    const oldManifest = serialize(oldFormatProject);
-    expect(oldManifest.ui).toBeUndefined();
     const api = makeApi({
       load: vi.fn(async () => ({
         ok: true as const,
-        path: '/tmp/old.gimoza',
-        manifest: oldManifest,
+        path: '/tmp/defaults.gimoza',
+        manifest: serialize(buildEmptyProject()),
         baseMapImage: new Uint8Array(),
       })),
     });
@@ -948,7 +939,7 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
 
     await act(async () => registry.dispatch(COMMAND_ID.FileOpen));
     // Every edited setting reverts to its default — the previous project's values
-    // do NOT linger across the old-format load.
+    // do NOT linger across the load.
     await waitFor(() => expect(store.getState().projectSettings.zoomMax).toBe(DEFAULT_PROJECT_SETTINGS.zoomMax));
     const s = store.getState();
     expect(s.projectSettings.gridSpacingDeg).toBe(DEFAULT_PROJECT_SETTINGS.gridSpacingDeg);
@@ -2232,6 +2223,7 @@ import { asAnchorId, asFeatureId, asVertexId } from '../../domain/ids';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
 import type { FeatureHistory } from '../../domain/persistence/index';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 /** A LoadResponse whose manifest deserializes to a missing-vertex inconsistency. */
 function brokenLoad(): LoadResponse {
@@ -2261,6 +2253,7 @@ function brokenLoad(): LoadResponse {
       source: '@preset/equirectangular-world',
       meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
     },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   const manifest: Manifest = serialize(project);
   return { ok: true, path: '/tmp/broken.gimoza', manifest, baseMapImage: new Uint8Array() };

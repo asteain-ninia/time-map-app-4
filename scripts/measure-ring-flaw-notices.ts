@@ -16,6 +16,7 @@ import { createShape, createTerritoryRing } from '../src/domain/ring';
 import { getCalendar } from '../src/domain/time/calendar';
 import { timePointYear } from '../src/domain/time/time-point';
 import { createVertex, createVertexStore } from '../src/domain/vertex';
+import { DEFAULT_UI_SETTINGS } from '../src/domain/persistence/fixtures';
 
 const CAL = getCalendar('gregorian');
 const STYLE = createColorInfo(true, '#102030', '#405060', '#708090');
@@ -50,6 +51,7 @@ function build(count: number, anchors: number, segments: number): DomainProject 
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: PRESET_BASEMAP_ID, meta: FULL_WORLD_META },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

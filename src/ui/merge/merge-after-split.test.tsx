@@ -36,6 +36,7 @@ import { asFeatureId, type FeatureId } from '../../domain/ids';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 function emptyProject(): DomainRoot {
   return {
@@ -47,6 +48,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

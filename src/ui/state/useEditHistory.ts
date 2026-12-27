@@ -34,7 +34,6 @@ import { RESULT_STRINGS, commandLabelJa } from '../shell/command-result';
 import { type ProcessResult, PROCESS_STATUS } from '../../domain/consistency/index';
 import type { ProjectSettings } from './settings';
 import { createProjectSettingsChangeCommand, type PreparedProjectSettingsChange } from '../settings/settings-command';
-import { toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
 import { createSessionStore } from './store';
 import type { DomainRoot } from '../consistency-context';
 import type { BasemapStaging } from '../file-ops/basemap-staging';
@@ -227,7 +226,7 @@ export function useEditHistory({
       const calendar = getCalendar(before.domain.settings.calendarId);
       const nextBaseMap = staged === null ? undefined : { source: staged.source, meta: staged.meta };
       const command = createProjectSettingsChangeCommand(
-        before.domain, next, () => toPersistedUiSettings(before.projectSettings), nextBaseMap,
+        before.domain, next, nextBaseMap,
       );
       if (command === null) return null;
       const prepared = maybeComposeAutoRecolor(command, before.domain, before.currentTime);

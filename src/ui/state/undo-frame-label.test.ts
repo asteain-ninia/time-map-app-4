@@ -26,6 +26,7 @@ import { featureByIdAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { COMMAND_LABEL_TEXT } from '../shell/command-result-strings';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './undo-frame-label';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 function command(label: string): Command<number> {
   const outcome = { state: 0, result: createCommandResult({}) };
@@ -129,6 +130,7 @@ describe('対象の名前を引く', () => {
         autoColorDefault: true,
       },
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 

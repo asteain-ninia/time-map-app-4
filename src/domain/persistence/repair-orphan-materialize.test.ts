@@ -23,7 +23,7 @@ import { createVertex } from '../vertex';
 import { asVertexId } from '../ids';
 
 import { checkConsistency, INCONSISTENCY, type Inconsistency } from './consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { resolveAt } from '../anchor-series';
 import { withAttributes, type Feature } from '../feature';
 import { createBasicAttributes } from '../attributes';
@@ -59,7 +59,7 @@ function orphanProject(): DomainProject {
       },
     },
   ];
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 function orphanInc(project: DomainProject): Inconsistency {
@@ -148,6 +148,7 @@ describe('食い違う頂点を揃える修復 — 使われている版を正�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const inc = checkConsistency(project, CAL).inconsistencies.find(
       (i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence,
@@ -195,7 +196,7 @@ function duplicateWithOrphanProject(): DomainProject {
       },
     },
   ];
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 /** その地物がどこかの歴史の錨に居るか。 */
@@ -279,6 +280,7 @@ function partlyOwnedProject(renamedOwn = false): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -342,7 +344,7 @@ describe('孤立した歴史の修復 — 一部の年だけ自分の年表を�
             },
           });
         });
-        const project: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+        const project: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
         const inc = orphanInc(project);
         const applied = applyRepairWithReport(project, inc, REPAIR_OPTION.MaterializeOrphanHistory, CAL);
         const sample = [...years, ...years.map((y) => y + 5), 1300];

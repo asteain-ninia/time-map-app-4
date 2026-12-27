@@ -63,6 +63,7 @@ import {
   squareLeaf,
   structCmdArb,
 } from './save-load-roundtrip-and-conflict-resolution.arbitraries';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 describe('bug hunt #3 / mixed-granularity round-trip (seed 36002)', () => {
   it('generated mixed-granularity base satisfies every load invariant (incl. month/day starts)', () => {
@@ -483,6 +484,7 @@ describe('bug hunt #3 / FR-106(a) cross-history missing-vertex masking (seed 360
       ],
       settings: SETTINGS,
       baseMap: BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
 
     const report = checkConsistency(project, CAL);

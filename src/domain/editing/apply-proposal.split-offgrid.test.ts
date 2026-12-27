@@ -30,7 +30,7 @@ import {
   toEditProposal,
 } from '../knife/proposal';
 import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/index';
 import { RING_KIND, createShape, createTerritoryRing, withTerritoryRingVertexIds } from '../ring';
 import { detectTerminalOverlaps } from '../spatial/overlap';
@@ -89,6 +89,7 @@ function split(corners: readonly WorldCoordinate[] = CORNERS): { root: DomainPro
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   // 探索と同じ切り口（書き出した状態の切り口の 2 点 (-9.5626465, 29.8130194)・(-10.4226374, -14.9065097) を
   // 通る、少し斜めの線）。切り口の辺の中点が目盛りのちょうど半分の位置に来る。

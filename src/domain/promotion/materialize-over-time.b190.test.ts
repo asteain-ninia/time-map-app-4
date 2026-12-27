@@ -32,6 +32,7 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { effectiveStateAt, materializeDirectDomainOverTime } from './materialize-over-time';
 import { netLonLatArea } from './subtract-across-seam';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -92,6 +93,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

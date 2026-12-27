@@ -20,6 +20,7 @@ import { createVertex, createVertexStore, type Vertex } from '../../domain/verte
 import { createCoordinate } from '../../domain/coordinate';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { AddSnapshot } from '../../domain/add/index';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -33,6 +34,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

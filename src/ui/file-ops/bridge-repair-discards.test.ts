@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes } from '../../domain/attributes';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { withAttributes } from '../../domain/feature';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { serialize, type DomainProject } from '../../domain/persistence/index';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
@@ -55,7 +55,7 @@ function brokenProject(): DomainProject {
       },
     },
   ];
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 function okLoad(project: DomainProject, path: string) {

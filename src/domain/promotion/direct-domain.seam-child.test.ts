@@ -31,6 +31,7 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import { buildDirectDomainForLeaf } from './promote';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const CAL = getCalendar('gregorian');
@@ -301,6 +302,7 @@ describe('B108 読み込みの修復', () => {
         autoColorDefault: true,
       },
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 

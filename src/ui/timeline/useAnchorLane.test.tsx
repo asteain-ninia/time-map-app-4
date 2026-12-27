@@ -13,7 +13,7 @@ import { createEditProposal } from '../../domain/consistency/types';
 import { aggregate, anchorOf, leafTile } from '../../domain/deletion/fixtures';
 import { applyEditProposal } from '../../domain/editing/apply-proposal';
 import { asFeatureId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
@@ -75,7 +75,7 @@ function project(): DomainProject {
       series: { entries: [{ anchor: anchorOf('anchor-e', [e.feature], e.vertices), start: timePointYear(1200), end: null }] },
     },
   ];
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 function renderLane(root: DomainProject, year: number) {

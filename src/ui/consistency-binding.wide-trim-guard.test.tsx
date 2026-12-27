@@ -16,6 +16,7 @@ import { createVertex } from '../domain/vertex';
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 vi.mock('../domain/geo/long-edge', async (importOriginal) => {
   const real = await importOriginal<typeof import('../domain/geo/long-edge')>();
@@ -58,6 +59,7 @@ describe('打ち直しが効かないとき', () => {
         autoColorDefault: true,
       },
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     let n = 0;
     const binding = createLiveAddBinding({

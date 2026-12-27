@@ -17,6 +17,7 @@ import { FEATURE_KIND, createAggregateFeature, createLeafFeature, referencedVert
 import { asAnchorId, asFeatureId, asRingId, asVertexId, idToString } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -77,6 +78,7 @@ const project = (histories: readonly FeatureHistory[], snapMarks?: readonly Snap
   histories,
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
   ...(snapMarks === undefined ? {} : { snapMarks }),
 });
 const loadIssues = (root: DomainRoot): readonly string[] =>

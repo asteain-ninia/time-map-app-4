@@ -42,6 +42,7 @@ import { useReparentTool } from './useReparentTool';
 import { presentPreviewTrial } from './preview-decision';
 import { affiliationRecordPresentation } from './record-preview';
 import { affiliationRecordPreview } from './fixtures-record-preview';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -109,6 +110,7 @@ function root(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

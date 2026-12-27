@@ -28,6 +28,7 @@ import { createVertex, getVertex, type Vertex } from '../vertex';
 import { applyEditProposal } from './apply-proposal';
 import { applyAddProposal } from './apply-add-proposal';
 import type { FeatureSnapshot } from './edit-flow';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -42,6 +43,7 @@ function emptyProject(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -238,7 +240,7 @@ describe('B213 の約束の範囲: 吸着と吸着し直しを年の順に行う
     const s1 = add(world(), 1000, L);
     const snapped = snapAt(s1, 'A', 2000, 'd', 'e');
     const withoutMarks = moveAt(
-      { histories: snapped.histories, settings: snapped.settings, baseMap: snapped.baseMap },
+      { histories: snapped.histories, settings: snapped.settings, baseMap: snapped.baseMap, uiSettings: DEFAULT_UI_SETTINGS },
       'E',
       3000,
       [v('e', 15, 12)],
@@ -339,7 +341,7 @@ describe('B213 の約束の範囲（面情報どうし）: 吸着と吸着し直
     const snapped = snapAt(add(faceWorld(), 1000, FB), 'A', 2000, 'd', 'e');
     const withMarks = moveAt(snapped, 'E', 3000, [v('e', 12, 11)]);
     const withoutMarks = moveAt(
-      { histories: snapped.histories, settings: snapped.settings, baseMap: snapped.baseMap },
+      { histories: snapped.histories, settings: snapped.settings, baseMap: snapped.baseMap, uiSettings: DEFAULT_UI_SETTINGS },
       'E',
       3000,
       [v('e', 12, 11)],

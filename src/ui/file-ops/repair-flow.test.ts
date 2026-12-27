@@ -21,6 +21,7 @@ import {
 import {
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   singleAnchorHistory,
   squareLeaf,
 } from '../../domain/persistence/fixtures';
@@ -68,6 +69,7 @@ function projectWithMissingVertex(): DomainProject {
       source: '@preset/equirectangular-world',
       meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
     },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -163,6 +165,7 @@ describe('applyChosenRepairs — a repair that manufactures a NEW inconsistency 
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 

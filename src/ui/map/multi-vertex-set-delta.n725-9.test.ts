@@ -45,6 +45,7 @@ import { SpatialIndex } from '../../domain/spatial/rtree';
 import {
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   singleAnchorHistory,
 } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -119,6 +120,7 @@ function companionObstacleProject(): DomainProject {
     histories: [singleAnchorHistory('leaf-a', [a, obs], createVertexStore(vs), 0)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -178,6 +180,7 @@ function holedNearEdgeProject(): DomainProject {
     histories: [singleAnchorHistory('holed', [feature], createVertexStore(vs), 0)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -347,6 +350,7 @@ describe('必須2 whole-turn ドラッグでも随伴の掃過箱が実掃過距
       histories: [singleAnchorHistory('wt', [wt, wobs], createVertexStore(vs), 0)],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -652,6 +656,7 @@ describe('集合デルタのフレーム毎コスト', () => {
         histories: [singleAnchorHistory('bulk', features, createVertexStore(vertices), 0)],
         settings: DEFAULT_SETTINGS,
         baseMap: DEFAULT_BASEMAP,
+        uiSettings: DEFAULT_UI_SETTINGS,
       },
       companions,
     };
@@ -815,6 +820,7 @@ describe('集合デルタのフレーム毎コスト', () => {
       histories: [singleAnchorHistory('spread', features, createVertexStore(vertices), 0)],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const query = createNeighboursQuery({
       getRoot: () => root,

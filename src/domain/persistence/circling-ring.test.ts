@@ -23,7 +23,7 @@ import { sameRecordedShape } from '../shape-record';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { isParsed, parseManifest } from './boundary';
 import { checkConsistency, detectTerritoryRingNotices } from './consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { deserialize, projectsEqual, serialize, type DomainProject } from './serialize';
 
 type Points = readonly (readonly [number, number])[];
@@ -58,6 +58,7 @@ const projectOf = (...specs: Spec[]): DomainProject => {
     histories: [history('A', [{ year: 0, features: [feature], vertices }])],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 };
 const box = (west: number, south: number, east: number, north: number): Points =>

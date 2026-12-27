@@ -14,10 +14,10 @@ import { EMPTY_COMMAND_RESULT } from '../../domain/command/index';
 import { createSessionStore } from './store';
 import { DEFAULT_PROJECT_SETTINGS, type PaletteSelection } from './settings';
 
-/** An opaque test domain that carries an optional palette (like uiSettings.project). */
+/** An opaque test domain that carries a palette (like uiSettings.project). */
 interface TestDomain {
   readonly tag: string;
-  readonly palette?: PaletteSelection;
+  readonly palette: PaletteSelection;
 }
 
 const P0: PaletteSelection = { defaultPaletteTheme: 'default', customPalette: [] };
@@ -26,15 +26,16 @@ const P1: PaletteSelection = { defaultPaletteTheme: 'ocean', customPalette: ['#1
 /** 店に入れた非パレットの値（グリッド 30 度）。根はパレットだけを持ち、残りはこれと同じとして読む。 */
 const SEEDED = { ...DEFAULT_PROJECT_SETTINGS, gridSpacingDeg: 30 };
 
-/** A store whose readDomainProjectSettings reads the domain's optional palette (App's shape). */
+/** A store whose readDomainProjectSettings reads the domain's palette (App's shape). */
 function makeStore(initialDomain: TestDomain) {
   return createSessionStore<TestDomain>({
     initialDomain,
     domainEquals: (a, b) => a === b,
-    readDomainProjectSettings: (d) =>
-      d.palette === undefined
-        ? undefined
-        : { ...SEEDED, defaultPaletteTheme: d.palette.defaultPaletteTheme, customPalette: [...d.palette.customPalette] },
+    readDomainProjectSettings: (d) => ({
+      ...SEEDED,
+      defaultPaletteTheme: d.palette.defaultPaletteTheme,
+      customPalette: [...d.palette.customPalette],
+    }),
     // Seed projectSettings with a non-default grid so a clobber of a NON-palette field
     // is observable, and palette P0.
     initial: {
@@ -68,13 +69,6 @@ describe('applyCommandResult — mirrors a committed palette into projectSetting
     // A structural edit that carries the SAME palette must not allocate a new settings obj.
     store.getState().applyCommandResult({ tag: 'd1', palette: P0 }, EMPTY_COMMAND_RESULT, undefined);
     expect(store.getState().projectSettings).toBe(before);
-  });
-
-  it('leaves the palette store-owned when the domain carries no palette (no uiSettings)', () => {
-    const store = makeStore({ tag: 'd0', palette: P0 });
-    const before = store.getState().projectSettings;
-    store.getState().applyCommandResult({ tag: 'd1' }, EMPTY_COMMAND_RESULT, undefined); // no palette
-    expect(store.getState().projectSettings).toBe(before); // untouched — never reset
   });
 });
 

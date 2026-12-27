@@ -8,7 +8,7 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, CAL } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, CAL } from '../../domain/persistence/fixtures';
 import { INCONSISTENCY, REPAIR_OPTION, checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -65,6 +65,7 @@ function fixture(manyDates: boolean) {
     histories: [...background, ...groups.flatMap(({ a, b, c }) => [a, b, c])],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   return { project, after: [...background, ...groups.flatMap(({ a, c }) => [a, c])] };
 }

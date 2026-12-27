@@ -14,6 +14,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import {
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   pointFeature,
   squareLeaf,
   singleAnchorHistory,
@@ -64,6 +65,7 @@ function leafProject() {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   return { root, leaf };
 }
@@ -356,6 +358,7 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const session = updateDrag(
       beginDrag(
@@ -427,6 +430,7 @@ function sharedCornerProject(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -1341,6 +1345,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const prims = buildActiveFeatureHandlePrimitives(
       root,
@@ -1475,6 +1480,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレ�
     const root: DomainProject = {
       histories: [singleAnchorHistory('leaf-a', [a, b], createVertexStore([aBl, aTl, svBot, svTop, bBr, bTr]), 0)],
       settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const session = updateDrag(
       beginDrag({
