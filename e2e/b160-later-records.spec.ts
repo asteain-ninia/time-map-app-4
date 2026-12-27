@@ -19,6 +19,7 @@ import {
   launchApp,
   leaveViewMode,
   loadProject,
+  projectStats,
   type LoadProjectOutcome,
 } from './helpers';
 
@@ -228,8 +229,9 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       await jumpToYear(page, 3500);
       await selectRow(page, PERESSA);
       await page.getByTestId('sidebar-tab-properties').click();
+      const anchorCount = (await projectStats(page)).anchorCount;
       await clickClearOfStickyBars(page.getByTestId('create-anchor-here'));
-      await page.waitForTimeout(500);
+      await expect.poll(async () => (await projectStats(page)).anchorCount).toBeGreaterThan(anchorCount);
       await jumpToYear(page, 3200);
       await reparentMarked(page, [PERESSA], { kind: 'existing', id: DERE.id, name: DERE.name });
       expect(await parentAt(page, PERESSA, 3500)).toBe(DERE.name);
@@ -285,14 +287,15 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       expect(await parentAt(page, GAMI, 3400)).toBe(RAV.name);
 
       await page.getByTestId('statusbar').click();
+      await expect(page.getByTestId('app-can-redo')).toHaveText('0');
       await page.keyboard.press('Control+z');
-      await page.waitForTimeout(800);
+      await expect(page.getByTestId('app-can-redo')).toHaveText('1');
       expect(await parentAt(page, GAMI, 3400)).toBe('最上位');
       expect(await parentAt(page, GAMI, 3200)).toBe(NOR.name);
 
       await page.getByTestId('statusbar').click();
       await page.keyboard.press('Control+y');
-      await page.waitForTimeout(800);
+      await expect(page.getByTestId('app-can-redo')).toHaveText('0');
       expect(await parentAt(page, GAMI, 3400)).toBe(RAV.name);
       await saveWithoutPreSave(page);
       expect(await reopenWithoutBoards(page, copy)).toBe('loaded');

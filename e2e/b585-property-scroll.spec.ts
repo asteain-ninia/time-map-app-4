@@ -159,7 +159,6 @@ test('B593: 下までスクロールしていても、別の地物を選ぶと�
             if (/auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight;
           }
         });
-        await page.waitForTimeout(100);
         expect(Math.max(...(await scrollTops(page)))).toBeGreaterThan(0);
       }).toPass({ timeout: 10_000 });
       await page.getByTestId(`feature-list-item-${to}`).click();
