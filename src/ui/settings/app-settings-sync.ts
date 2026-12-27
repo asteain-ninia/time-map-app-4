@@ -136,7 +136,7 @@ export function startAppSettingsSync<S>(
       return;
     }
     const { result } = outcome;
-    onDisk = appSettingsFromPrefs(result.prefs);
+    if (result.prefs !== null) onDisk = appSettingsFromPrefs(result.prefs);
     if (result.ok) return;
     restore(keys, patch);
     onWriteFailed(result.message);

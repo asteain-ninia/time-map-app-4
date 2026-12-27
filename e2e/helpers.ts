@@ -179,36 +179,8 @@ async function startElectron(options: LaunchOptions, childEnv: Record<string, st
   });
   const page = await app.firstWindow();
   await waitForShell(page);
-  await logWindowSizeOnce(page);
   settleBeforeInput(page);
   return { app, page };
-}
-
-/**
- * 窓と画面の大きさを、ワーカープロセスごとに最初の起動で1回だけ記録に出す。
- * GitHub Actions の Windows ランナーで E2E が大量に失敗したとき、画面が
- * 1024x768 で窓（1280x800）がその大きさに収まっていないのではないか、という
- * 仮説を確かめるため（#549）。記録に失敗しても検査は止めない。
- */
-let windowSizeLogged = false;
-async function logWindowSizeOnce(page: Page): Promise<void> {
-  if (windowSizeLogged) return;
-  windowSizeLogged = true;
-  try {
-    const size = await page.evaluate(() => ({
-      innerWidth: window.innerWidth,
-      innerHeight: window.innerHeight,
-      screenWidth: window.screen.width,
-      screenHeight: window.screen.height,
-      devicePixelRatio: window.devicePixelRatio,
-    }));
-    console.log(
-      `[e2e] 窓 innerWidth=${size.innerWidth} innerHeight=${size.innerHeight} ` +
-        `画面 screen=${size.screenWidth}x${size.screenHeight} devicePixelRatio=${size.devicePixelRatio}`,
-    );
-  } catch {
-    // 記録できなくても検査には影響させない。
-  }
 }
 
 /** 前の操作の描き直しが済むのを待つ。画面が閉じる途中などで待てなくても、そのまま先へ進む。 */

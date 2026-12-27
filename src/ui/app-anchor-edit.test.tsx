@@ -1,8 +1,11 @@
 // 「ほかの錨から項目を写す」（錨編集）を、画面の入口（右サイドバー・時間軸の右クリック・コマンド）から確定・元に戻す・
 // 保存して開き直す所まで確かめる。書き換えの中身の決まりは `consistency-binding.anchor-edit.test.tsx` が見る。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createColorInfo } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
+import { withColor } from '../domain/feature';
 import { serialize, type DomainProject } from '../domain/persistence';
 import { timePointYear } from '../domain/time/time-point';
 import { getVertex } from '../domain/vertex';
@@ -118,11 +121,31 @@ describe('ほかの錨から項目を写す', () => {
     expect(all(app)).toEqual(['甲 20', '乙 20', '丙 10']);
   });
 
+  it('自動配色の色を手動の色の歴史の錨へ写すと、隣と違う色ならその色のままになる', async () => {
+    const paint = (auto: boolean, fill: string) => createColorInfo(auto, fill, fill, '#333333');
+    const a = leafTile('a', 0, 0, 20, 20);
+    const app = await start({
+      ...buildEmptyProject(),
+      histories: [history('a', [
+        { year: 1000, features: [withColor(a.feature, paint(true, '#59a14f'))], vertices: a.vertices },
+        { year: 1300, features: [withColor(a.feature, paint(false, '#cc0000'))], vertices: a.vertices },
+      ])],
+    });
+    await app.click(OPEN);
+    await app.click('anchor-edit-color-older');
+    await app.click('anchor-edit-confirm');
+    const color = featureByIdAt(app.store.getState().domain, timePointYear(1300), fid('a'))!.color;
+    expect([color.autoColorEnabled, color.fillColor]).toEqual([true, '#59a14f']);
+  });
+
   it('名前を 1 つ新しい錨から写す。［キャンセル］では何も変わらない', async () => {
     const app = await start(world());
     const before = app.store.getState().domain;
     await app.click(OPEN);
     await app.click('anchor-edit-name-newer');
+    // 画面の外を押しても、フォーカスは画面の中に残る（Esc と Tab が届く）。
+    await userEvent.click(screen.getByTestId('anchor-edit-backdrop'));
+    expect(screen.getByTestId('anchor-edit').contains(document.activeElement)).toBe(true);
     await app.click('anchor-edit-cancel');
     expect(app.store.getState().domain).toBe(before);
     await app.click(OPEN);

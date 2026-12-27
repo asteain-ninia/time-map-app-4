@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useKeepFocusInModal, useModalKeydown } from '../a11y/index';
+import { keepFocusOnBackdropPress, useKeepFocusInModal, useModalKeydown } from '../a11y/index';
 import type { FeatureId } from '../../domain/ids';
 import type {
   Conflict,
@@ -167,7 +167,10 @@ export function ConflictResolutionModal<S>(
         className="conflict-backdrop"
         data-testid="conflict-backdrop"
         aria-hidden="true"
-        onPointerDownCapture={(e) => e.stopPropagation()}
+        onPointerDownCapture={(e) => {
+          e.stopPropagation();
+          keepFocusOnBackdropPress(e);
+        }}
         onClickCapture={(e) => e.stopPropagation()}
       />
 
