@@ -18,7 +18,7 @@
 //          下位領域の頂点が乗るときも同じ。
 //       c. 頂点の隣が、下位領域が国の辺の途中に触れる点である（国の角を外したときと、増減する土地が違う）。
 //          見分け方は {@link isTouchPointOn}。
-//       d. 直轄領に残っている穴が外周の外へ出る・飛び地どうしが重なるなど、輪の入れ子が新しく崩れる。
+//       d. 直轄領の輪が新しく自分と交わる。または、残っている穴が外周の外へ出る・飛び地どうしが重なるなど、輪の入れ子が新しく崩れる。
 //   - 次の錨では、その頂点を外さず、そこから先の錨も見ない（その頂点はその錨から先に残る）。直轄領が 2・3 と、上の
 //     a〜d で止まるときは、直轄領だけが止まり、国自身の錨へは引き継ぐ。国が 1 枚の面に戻った年より先の直轄領は、その面の形から
 //     作った記録なので、また引き継ぐ。
@@ -60,6 +60,7 @@ import { effectiveEnd, withEntrySnapshot, type AnchorEntry } from '../anchor-ser
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
 import { alignMultiPolygon, samePointAcrossSeam, samePointKey } from '../geo/seam';
+import { grownFlaw, NO_FLAWS, ringCoordinates, ringFlaws, type RingFlaws } from '../geometry/ring-flaws';
 import { locatePointInMultiPolygon, POINT_LOCATION, ringIsCollinear } from '../geometry/predicates';
 import type { FeatureId, RingId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
@@ -73,6 +74,7 @@ import { insideOfRing } from '../promotion/ring-identity';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, getVertex, type VertexStore } from '../vertex';
+import { circlingRingFlaws } from '../world-ring/recorded-shape';
 import { citationsDropped } from './anchor-write';
 import { deleteVertex, deleteVertices, deleteWholeRing } from './edit-ops';
 import { newTJunctionWithin } from './rewrite-breaks';
@@ -554,16 +556,25 @@ function breaksSubdomains(
   });
 }
 
-/** 錨 `before` を `after` にすると、地物 `featureId` の輪の入れ子が新しく崩れるか（このモジュールの頭の d）。 */
+/** 錨 `before` を `after` にすると、地物 `featureId` の輪が新しく自分と交わるか、輪の入れ子が新しく崩れるか（このモジュールの頭の d）。 */
 function breaksRings(before: AnchorEntry, after: AnchorEntry, featureId: FeatureId): boolean {
-  const flawsOf = ({ anchor: { snapshot } }: AnchorEntry) => {
+  const areaOf = ({ anchor: { snapshot } }: AnchorEntry) => {
     const feature = snapshot.features.find((f) => f.id === featureId);
-    return feature?.kind === FEATURE_KIND.Leaf ? validateRingHierarchy(feature.shape, snapshot.vertices).violations : [];
+    return feature?.kind === FEATURE_KIND.Leaf ? { shape: feature.shape, store: snapshot.vertices } : undefined;
   };
-  const flaws = flawsOf(after);
-  if (flaws.length === 0) return false;
-  const had = new Set(flawsOf(before).map((v) => JSON.stringify(v)));
-  return flaws.some((v) => !had.has(JSON.stringify(v)));
+  const [was, now] = [areaOf(before), areaOf(after)];
+  if (was === undefined || now === undefined) return false;
+  const flawsOf = (ring: Ring | undefined, store: VertexStore): RingFlaws => {
+    const points = ring === undefined ? undefined : ringCoordinates(ring.vertexIds, store);
+    return points === undefined ? NO_FLAWS : (circlingRingFlaws(ring!, points) ?? ringFlaws(points));
+  };
+  const oldRings = new Map(was.shape.rings.map((r) => [r.id, r]));
+  if (now.shape.rings.some((r) => oldRings.get(r.id) !== r &&
+    grownFlaw(flawsOf(r, now.store), flawsOf(oldRings.get(r.id), was.store)) !== undefined)) return true;
+  const { violations } = validateRingHierarchy(now.shape, now.store);
+  if (violations.length === 0) return false;
+  const had = new Set(validateRingHierarchy(was.shape, was.store).violations.map((v) => JSON.stringify(v)));
+  return violations.some((v) => !had.has(JSON.stringify(v)));
 }
 
 const cornerKey = (id: VertexId, p: WorldCoordinate): string => JSON.stringify([id, samePointKey(p)]);
@@ -661,7 +672,7 @@ export function carryVertexDeleteIntoLaterAnchors(
     const all = removeFromEntry(entry, owner, open, stop, guard, origin);
     if (all === undefined) continue;
     const next = withEntry(current, h, e, all.entry);
-    // 国自身の錨で輪の入れ子が崩れるときは、確定の手続きが断る。
+    // 国自身の錨で輪が壊れるときは、確定の手続きが断る。
     const isBroken = (after: readonly FeatureHistory[]): boolean =>
       createsTJunction(current, after) ||
       (isDirectDomain && breaksRings(current[h]!.series.entries[e]!, after[h]!.series.entries[e]!, owner));
@@ -669,7 +680,7 @@ export function carryVertexDeleteIntoLaterAnchors(
       current = next;
       continue;
     }
-    // まとめて外すと、新しい T 字ができるか、輪の入れ子が崩れる。材料ごとに外し直し、そうなる頂点だけを、この錨で止める
+    // まとめて外すと、新しい T 字ができるか、直轄領の輪が壊れる。材料ごとに外し直し、そうなる頂点だけを、この錨で止める
     // （輪を丸ごと外しても、頂点の無い辺は残らないので T 字はできない）。
     for (const carry of all.removed) {
       const one = removeFromEntry(current[h]!.series.entries[e]!, owner, [carry], stop, guard, origin);

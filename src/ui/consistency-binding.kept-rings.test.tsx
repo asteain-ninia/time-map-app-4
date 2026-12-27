@@ -596,6 +596,14 @@ describe('国の角を下位領域と共有する直轄領（B683）', () => {
     expectSound(done);
   });
 
+  it('外すと直轄領の外周が自分と交わる国の角は、直轄領に残り、削除は断らない', () => {
+    const s = new Session().add('Y', 1300, [[10, 20], [0, 20], [0, 5]], 'A').remove(1100, HOLE);
+    const before = s.rings(1300);
+    s.remove(1100, ['m1']);
+    expect(s.rings(1100)).toContain('territory 0,0 0,40 40,40');
+    expect(s.rings(1300)).toEqual(before);
+    expectSound(s);
+  });
   it('飛び地の角を 1 つずつ削除してなくしても、国が 1 枚の面へ戻った年の記録からは無くなる', () => {
     const s = backToSheet(new Session().add('Y', 1300, [[52.5, 0], [55, 2.5], [55, 10]], 'A'));
     s.remove(1150, ['e2']).remove(1150, ['e1']);
