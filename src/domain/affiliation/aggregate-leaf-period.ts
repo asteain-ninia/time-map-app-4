@@ -55,7 +55,7 @@ import { insideAny, intersectIntervals, splitSeriesAt, type TimeInterval } from 
 export const LEAF_PERIOD_SOURCE = {
   /** 区間の終わりの年（下位領域ができた最初の年）の形。開始年を前へ動かした期間。 */
   Following: 'following',
-  /** 区間の始まりの直前の年（下位領域が居た最後の姿）の形。終わりを外す・後ろへ延ばした期間（途中の空も）。 */
+  /** 区間の始まりの直前の年（下位領域が居た最後の姿）の形。終わりを後ろへ延ばした期間（途中の空も）。 */
   Preceding: 'preceding',
 } as const;
 export type LeafPeriodSource = (typeof LEAF_PERIOD_SOURCE)[keyof typeof LEAF_PERIOD_SOURCE];

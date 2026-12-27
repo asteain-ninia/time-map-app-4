@@ -584,7 +584,7 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
     expect(askedWithX(ended, intent, 1600, null)).toEqual([[true, 1600]]);
   });
 
-  it('連合の終了年が、連合が最後に存在した年より新しい年に書いてある形: 終了年を消しても、より新しい年へ変更しても、最後に存在した年から先の重なりを確認する', () => {
+  it('連合の終了年が、連合が最後に存在した年より新しい年に書いてある形: より新しい年へ変更すると、最後に存在した年から先の重なりを確認する。終了年を消すと、何も現れないので重なりを聞かない', () => {
     // 連合 U に終了年 1700 を書いてから、州 A を 1500 年で終わらせる。1500〜1700 年は、連合の記録はあるが存在しない。
     const written = live(lone(), buildSetEndIntent(fid('U'), lastOf(lone(), 'U').anchor.id, Y(1700))).state;
     const ended = live(written, buildEndHereIntent(fid('A'), written.histories.find((h) => h.featureId === fid('A'))!.series.entries[0]!.anchor.id, Y(1500))).state;
@@ -592,8 +592,10 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
     const anchorId = ended.histories.find((h) => h.featureId === fid('U'))!.series.entries.find((e) => e.end?.year === 1700)!.anchor.id;
 
     // X が居るのは 1550〜1650 年だけ（元の終了年 1700 年より前）。
-    expect(askedWithX(ended, buildSetEndIntent(fid('U'), anchorId, null), 1550, 1650)).toEqual([[true, 1550]]);
     expect(askedWithX(ended, buildSetEndIntent(fid('U'), anchorId, Y(1800)), 1550, 1650)).toEqual([[true, 1550]]);
+    const cleared = live(ended, buildSetEndIntent(fid('U'), anchorId, null));
+    expectSound(ended, cleared, [1499, 1500, 1699, 1700]);
+    expect([1499, 1500, 1800].map((year) => byId(cleared.state, year).get('U')?.kind)).toEqual(['aggregate', undefined, undefined]);
   });
 });
 

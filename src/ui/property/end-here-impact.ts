@@ -204,7 +204,7 @@ export function goneByResolutionLines(
 
 /**
  * 存続期間の編集で、編集した集約地物の延ばした期間のうち下位領域の居ない区間を末端地物にした文（区間ごとに 1 文。
- * 年の古い順。B74）。開始年を前へ動かした期間は下位領域ができた最初の年の形、終わりを外す・後ろへ延ばした期間は
+ * 年の古い順。B74）。開始年を前へ動かした期間は下位領域ができた最初の年の形、終わりを後ろへ延ばした期間は
  * 直前の形を写したと言い、形をどの年で直せるかまで言う。無ければ空文字。
  */
 export function intervalLeafPeriodsStatus(leafPeriods: readonly LeafPeriod[], calendar: Calendar): string {
@@ -212,13 +212,10 @@ export function intervalLeafPeriodsStatus(leafPeriods: readonly LeafPeriod[], ca
     .sort((a, b) => compare(a.interval.start, b.interval.start, calendar))
     .map((p) => {
       const from = formatTimePoint(p.interval.start);
-      // 開始の側の区間は、形を取った年（下位領域ができた最初の年）で終わる（`aggregate-leaf-period.ts`）。
-      if (p.source === LEAF_PERIOD_SOURCE.Following) {
-        return PROPERTY_STRINGS.intervalLeafPeriodFollowing(from, formatTimePoint(p.interval.end ?? p.shapeAt));
-      }
-      return p.interval.end === null
-        ? PROPERTY_STRINGS.intervalLeafPeriodPrecedingOpen(from)
-        : PROPERTY_STRINGS.intervalLeafPeriodPreceding(from, formatTimePoint(p.interval.end));
+      // 末端地物にする区間には、どちらの側でも終わりの年がある（終了年を消した編集では作らない）。
+      const to = formatTimePoint(p.interval.end ?? p.shapeAt);
+      if (p.source === LEAF_PERIOD_SOURCE.Following) return PROPERTY_STRINGS.intervalLeafPeriodFollowing(from, to);
+      return PROPERTY_STRINGS.intervalLeafPeriodPreceding(from, to);
     })
     .join('');
 }

@@ -135,3 +135,38 @@ describe('集約地物の歴史の錨に終了年を書いて途切れを作る'
     expect(recordsOf(after, 'P')).toEqual(['1000→ 集約', '1200→1250 leaf', '1300→ 集約']);
   });
 });
+
+// 終了年を消すのは終了の取り消しで、終了なしで継続させる操作ではない（要件定義書の原則 6。B259）。下位領域の居ない年は、
+// 終了年を書く前と同じく存在しないまま残る。年を書き入れて延ばしたときだけ、その年まで末端地物として続く。
+describe('B259: 国の終了年を消しても、下位領域の居ない年を 1 枚の面にして続けない', () => {
+  /** 終了年なしの国 P（1000 年から）と、その下の州（id・始まりの年・終わりの年）。 */
+  const country = (end: number | undefined, states: readonly (readonly [string, number, number | undefined])[]): readonly FeatureHistory[] => [
+    ...states.map(([id, year, until], i) => history(id, [{ year, ...(until === undefined ? {} : { end: until }), ...leaf(id, i * 20, 'P') }])),
+    history('P', [{ year: 1000, ...(end === undefined ? {} : { end }), ...agg('P') }]),
+  ];
+
+  it('州が 1500 年に終わった国の終了年 1800 を消すと、国は 1500 年より後に存在しない', () => {
+    const after = writeEnd(country(1800, [['c', 1000, 1500]]), 'P', 1000, null);
+    expect(recordsOf(after, 'P')).toEqual(['1000→ 集約']);
+    expect(existsIn(after, 'P')).toEqual(['1000-1500']);
+    // 後で州の終了年も消せば、国も一緒に続く。
+    expect(existsIn(writeEnd(after, 'c', 1000, null), 'P')).toEqual(['1000-']);
+  });
+
+  it.each([
+    ['州が 1500 年に終わった国', [['c', 1000, 1500]] as const, 1300],
+    ['途中の年だけ州の居ない国', [['c', 1000, 1200], ['d', 1500, undefined]] as const, 1100],
+    ['途中の年だけ州の居ない国（終了が州の居ない年）', [['c', 1000, 1200], ['d', 1500, undefined]] as const, 1300],
+    ['州の居る期間が 2 つに離れ、どちらも終わる国', [['c', 1000, 1200], ['d', 1000, 1400], ['e', 1500, 1700]] as const, 1450],
+  ])('%s: 終了年を書いて消すと、書く前の記録に戻る', (_, states, at) => {
+    const start = country(undefined, states);
+    const back = writeEnd(writeEnd(start, 'P', 1000, at), 'P', 1000, null);
+    expect(back).toEqual(start);
+  });
+
+  it('年を書き入れて延ばしたときは、その年まで末端地物として続く', () => {
+    const after = writeEnd(country(1800, [['c', 1000, 1500]]), 'P', 1000, 1900);
+    expect(recordsOf(after, 'P').at(-1)).toBe('1500→1900 leaf');
+    expect(existsIn(after, 'P')).toEqual(['1000-1900']);
+  });
+});

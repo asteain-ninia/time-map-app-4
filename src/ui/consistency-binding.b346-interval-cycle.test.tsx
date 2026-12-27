@@ -251,13 +251,18 @@ describe('B346: 終わりを外す・後ろへ延ばすで、戻した下位領�
     expectRefusedAsParentBelowSelf(tryInterval(root, buildSetEndIntent(fid('F'), lastEndedAnchorIdOf(root, 'F'), Y(3000))), 2500, 'A');
   });
 
-  it('B が 2500 年から独立していて輪にならない記録では、F の終わりを外せない理由として、元の下位領域 B がまだ居ることを言う', () => {
+  it('B が 2500 年から独立していて輪にならない記録では、F の終わりを延ばせない理由として、元の下位領域 B がまだ居ることを言う', () => {
     const moved = reparentAt(reparentAt(reparentAt(flat(), 2500, 'A', 'B'), 1000, 'F', 'A'), 1200, 'B', 'F');
     const kept = commitInterval(moved, buildEndHereIntent(fid('F'), anchorIdOf(moved, 'F', 1200), Y(2000)));
     // 残った 2500 年の F の歴史の錨も削除し、F が 2000 年で終わったきりの記録にする。
     const root = commitInterval(kept, buildDeleteAnchorIntent(fid('F'), anchorIdOf(kept, 'F', 2500)));
-    const tried = tryInterval(root, buildSetEndIntent(fid('F'), lastEndedAnchorIdOf(root, 'F'), null));
+    const tried = tryInterval(root, buildSetEndIntent(fid('F'), lastEndedAnchorIdOf(root, 'F'), Y(3000)));
     expect(tried.outcome === 'refused' ? tried.reason : tried.outcome).toEqual({ code: 'leafPeriodFormerChildrenPresent', featureIds: ['B'] });
+    // 終了年を消すだけなら、B の居ない 2500 年からの F は存在しないので、輪にも重なりにもならず確定する（B435）。
+    const cleared = tryInterval(root, buildSetEndIntent(fid('F'), lastEndedAnchorIdOf(root, 'F'), null));
+    expect(cleared.outcome).toBe('committed');
+    expect(cyclesOf(cleared.root)).toEqual([]);
+    expect([2400, 2600].map((year) => featuresAt(cleared.root, Y(year)).some((f) => f.id === fid('F')))).toEqual([true, false]);
   });
 
   it('F の終わりを 2400 年へ延ばすのは、A が B の下へ入る 2500 年より前までなので確定する', () => {

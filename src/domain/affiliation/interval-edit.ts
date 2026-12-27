@@ -259,11 +259,14 @@ function aggregateIntervalsOf(series: AnchorSeries, featureId: FeatureId, calend
  * （地物が黙って消える）。
  *
  * 編集の前に下位領域を一度も持たない集約地物は対象にしない（`emptyAggregateIntervals` と同じく、そもそも直す元の形が無い）。
+ *
+ * 終了年を消して広がった年 `reopened` は数えない。終了を取り消しただけで、その年に末端地物として居たことは無い。
  */
 function aggregateWidenedWithoutChildren(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
   featureId: FeatureId,
+  reopened: readonly TimeInterval[],
   calendar: Calendar,
 ): readonly TimeInterval[] {
   const ownBefore = before.find((h) => h.featureId === featureId);
@@ -272,7 +275,7 @@ function aggregateWidenedWithoutChildren(
   if (childPresenceSplit(existenceIndexOf(before, calendar), featureId).withChildren.length === 0) return [];
   const widened = subtractIntervals(
     aggregateIntervalsOf(ownAfter.series, featureId, calendar),
-    aggregateIntervalsOf(ownBefore.series, featureId, calendar),
+    mergeIntervals([...aggregateIntervalsOf(ownBefore.series, featureId, calendar), ...reopened], calendar),
     calendar,
   );
   if (widened.length === 0) return [];
@@ -575,13 +578,13 @@ export type FeatureIntervalEditResult =
       readonly restored: readonly RestoredChild[];
       /**
        * 編集した集約地物の、延ばした期間のうち下位領域の居ない区間を末端地物にしたもの（B74。古い順）。開始年を前へ
-       * 動かした期間は区間の終わりの年の形（`source` が `following`）、終わりを外す・後ろへ延ばした期間は下位領域を
-       * 戻した後に残る区間を直前の年の形（`preceding`）で写す。空の記録が指していて作り替えで集約地物＋直轄領に
+       * 動かした期間は区間の終わりの年の形（`source` が `following`）、終わりを後ろへ延ばした期間は下位領域を
+       * 戻した後に残る区間を直前の年の形（`preceding`）で写す（終わりを消した期間は写さない）。空の記録が指していて作り替えで集約地物＋直轄領に
        * 戻った分は含まない（処理後の記録で末端地物のままの区間だけ。B428）。画面の知らせに使う。
        */
       readonly leafPeriods: readonly LeafPeriod[];
       /**
-       * 編集した集約地物が、延ばした期間のうち下位領域の居ない区間に形を持つようにした区間（古い順）。`leafPeriods` と違い、
+       * 編集した集約地物が、延ばした期間（終わりを消した分は除く）のうち下位領域の居ない区間に形を持つようにした区間（古い順）。`leafPeriods` と違い、
        * 作り替えで集約地物＋直轄領に戻った分も入る（どちらの記録でも、その年から編集した地物の土地が地図に現れる）。
        * 確定の手続きは、この区間の始まりから重なりを見て、自動配色を合わせる。知らせの区間（`leafPeriods`）で数えると、
        * 連合＞国＞州で州が終わった後の連合の終了年を書いたときに、直轄領を持って続く年の重なりを見ない。
@@ -601,6 +604,8 @@ interface EndEdit {
   readonly end: TimePoint | null;
   /** 編集の前に、終了年が書かれていたか。 */
   readonly hadWrittenEnd: boolean;
+  /** 書かれていた終了年を消したか。 */
+  readonly cleared: boolean;
 }
 
 /**
@@ -621,7 +626,7 @@ function endEditsOf(was: AnchorSeries, now: AnchorSeries, featureId: FeatureId, 
         ? old.entry.end === entry.end
         : compare(old.entry.end, entry.end, calendar) === 0;
       if (same) return;
-      out.push({ start: entry.start, previousEnd: old.end, end: effectiveEnd(now.entries, i, calendar), hadWrittenEnd: old.entry.end !== null });
+      out.push({ start: entry.start, previousEnd: old.end, end: effectiveEnd(now.entries, i, calendar), hadWrittenEnd: old.entry.end !== null, cleared: entry.end === null });
     });
   }
   // 延ばした錨を元の終わりで割って後ろ側の所属だけを書き換えた形（復活裁定 4）も、終わりを延ばした編集として数える。
@@ -635,7 +640,7 @@ function endEditsOf(was: AnchorSeries, now: AnchorSeries, featureId: FeatureId, 
       const head = now.entries.find((e) => e.anchor.id === old.anchor.id);
       if (head === undefined || compare(head.start, old.start, calendar) !== 0) return;
       if (!isSplitContinuation(old, entry, featureId)) return;
-      out.push({ start: old.start, previousEnd: old.end, end: effectiveEnd(now.entries, i, calendar), hadWrittenEnd: true });
+      out.push({ start: old.start, previousEnd: old.end, end: effectiveEnd(now.entries, i, calendar), hadWrittenEnd: true, cleared: entry.end === null });
     });
   }
   return out;
@@ -650,6 +655,8 @@ function endEditsOf(was: AnchorSeries, now: AnchorSeries, featureId: FeatureId, 
  * - 最後に存在した年から編集した歴史の錨までのあいだの歴史の錨（下位領域が出入りした年にできたものなど）も、記録が
  *   続いている限り入れる。
  * - 途中の年だけ下位領域の居ない区間（その後にまた存在する）は入らない。
+ * - 終了年を消した編集は数えない。消すのは終了を取り消すことで、終了なしで継続させる操作ではない（要件定義書の原則 6。
+ *   所有者の答え 2026-12-11・2026-12-27「終了年を解除すると、元の記録に戻る」）。下位領域の居ない年は存在しないまま残る。
  */
 function yearsPastLastExistence(
   before: readonly FeatureHistory[],
@@ -661,7 +668,8 @@ function yearsPastLastExistence(
   if (own === undefined || edits.length === 0) return [];
   const existed = existenceIntervals(existenceIndexOf(before, calendar), featureId);
   const covered = presenceOf(own.series, calendar);
-  return edits.flatMap(({ start, previousEnd, end }): TimeInterval[] => {
+  return edits.flatMap(({ start, previousEnd, end, cleared }): TimeInterval[] => {
+    if (cleared) return [];
     const run = covered.find((iv) => insideAny(start, [iv], calendar));
     if (run === undefined) return [];
     const last = intersectIntervals(existed, [run], calendar).at(-1);
@@ -950,7 +958,9 @@ export function editFeatureInterval(
   // 増えないので上の段を通らず、下位領域の無い集約地物が残る。下位領域の無い年は末端地物のまま、という所有者の答えに
   // 合わせ、編集を断って最初の年を言う（`aggregateWidenedWithoutChildren`）。
   if (isAggregate) {
-    const bare = aggregateWidenedWithoutChildren(histories, base, featureId, calendar);
+    const bare = aggregateWidenedWithoutChildren(
+      histories, base, featureId, endEdits.filter((e) => e.cleared).map(({ start, end }) => ({ start, end })), calendar,
+    );
     if (bare[0] !== undefined) return { ok: false, reason: { code: 'aggregateWithoutChildren', from: bare[0].start } };
   }
   // どの年にも存在しなくなった集約地物と直轄領は、残った空の記録も落とし（B374。所有者の裁定 2026-12-24）、ほかの年の記録が

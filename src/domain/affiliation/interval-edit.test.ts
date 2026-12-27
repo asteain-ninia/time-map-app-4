@@ -717,7 +717,7 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
 
     const bEnded = endAt(aEnded.histories, 'b', 1700);
     if (!bEnded.ok) throw new Error('rejected');
-    const both = setEndAt(bEnded.histories, 'agg', 1000, null);
+    const both = setEndAt(bEnded.histories, 'agg', 1000, 3000);
     if (!both.ok) throw new Error('rejected');
     expect(childIdsAt(both.histories, 'agg', 1600)).toEqual(['a', 'b']);
     // 1700 年からは下位領域が 1 件も居ないので、直前の年（1500 年からの姿）の和の形の末端地物として続く（B74。
@@ -737,10 +737,10 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
         : h,
     );
     expect(parentAt(gone, 'a', 1500)).toBeUndefined();
-    const result = setEndAt(gone, 'agg', 1000, null);
+    const result = setEndAt(gone, 'agg', 1000, 3500);
     if (!result.ok) throw new Error(JSON.stringify(result.reason));
     expect(result.restored).toEqual([]);
-    expect(result.leafPeriods.map((p) => `${String(p.interval.start.year)}-${String(p.interval.end?.year ?? '')}@${String(p.shapeAt.year)}`)).toEqual(['1500-@1000']);
+    expect(result.leafPeriods.map((p) => `${String(p.interval.start.year)}-${String(p.interval.end?.year ?? '')}@${String(p.shapeAt.year)}`)).toEqual(['1500-3500@1000']);
     expect(parentAt(result.histories, 'agg', 3000)).toBeNull();
     expect(allIssues(result.histories)).toEqual([]);
   });
@@ -805,7 +805,7 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
   });
 
   it('延ばした期間の途中の空は末端地物にする。形の元の子が別の上位領域の下に居れば断る（途中の空。GPT の審査 1・B74）', () => {
-    // P は 1000〜1500 年に子 A（1500 年から別の上位領域 Q へ）、2000 年から子 B。P の最初の錨の終わりを外す。
+    // P は 1000〜1500 年に子 A（1500 年から別の上位領域 Q へ）、2000 年から子 B。P の最初の錨の終わりを 2000 年へ延ばす。
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
     const q = leafTile('qq', 50, 0, 10, 10);
@@ -825,8 +825,11 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     expect(allIssues(histories)).toEqual([]);
     // 1500〜2000 年は下位領域が居ないので直前の年（A が居た年）の形の末端地物にするが、A はその期間に Q の下に居る
     // ので、写すと重なる。終わりの側でも質問 b と同じく断る（進め役の決定。終わりの側の文で言う）。
-    const result = setEndAt(histories, 'P', 1000, null);
+    const result = setEndAt(histories, 'P', 1000, 2000);
     expect(result.ok ? 'ok' : result.reason?.code).toBe('leafPeriodFormerChildrenPresent');
+    // 終了年を消すだけなら末端地物の期間を作らないので、断らない（B435）。
+    const cleared = setEndAt(histories, 'P', 1000, null);
+    expect(cleared.ok ? cleared.leafPeriods : cleared.reason).toEqual([]);
   });
 
   // --- B184: 終わらせたあとで利用者が所属変更で「最上位へ」にした下位領域は戻さない（所有者の答え 2026-11-08「よくある」） ---
@@ -866,7 +869,7 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
 
   it('B184: 延ばした期間の子が全部「利用者が最上位にした」なら、戻せる子が居ない。末端地物にすると写す形がその子と重なるので断る（B74）', () => {
     const marked = chosenTopFrom(chosenTopFrom(endedNested(), 'a', 1500), 'b', 1500);
-    const result = setEndAt(marked, 'agg', 1000, null);
+    const result = setEndAt(marked, 'agg', 1000, 3000);
     expect(result.ok ? 'ok' : result.reason?.code).toBe('leafPeriodFormerChildrenPresent');
   });
 

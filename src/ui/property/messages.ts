@@ -405,12 +405,9 @@ export const PROPERTY_STRINGS = {
    */
   intervalLeafPeriodFollowing: (from: string, to: string): string =>
     `${from}から${to}までは、${to}の下位領域を合わせた形をコピーした末端地物にしました。形は${from}に移動すると編集できます。`,
-  /** 同じく、終わりを外す・後ろへ延ばした期間（直前の年の形を写す。`source` が `preceding`）。区間に終わりがある。 */
+  /** 同じく、終わりを後ろへ延ばした期間（直前の年の形を写す。`source` が `preceding`）。 */
   intervalLeafPeriodPreceding: (from: string, to: string): string =>
     `${from}から${to}までは、${from}直前の下位領域を合わせた形をコピーした末端地物にしました。形は${from}に移動すると編集できます。`,
-  /** 同じく、区間に終わりが無い（ずっと先まで末端地物として続く）。 */
-  intervalLeafPeriodPrecedingOpen: (from: string): string =>
-    `${from}以降は、${from}直前の下位領域を合わせた形をコピーした末端地物として継続します。形は${from}に移動すると編集できます。`,
   /**
    * 存続期間を直せない理由（`interval-edit.ts` の `intervalRejectionMessage`。前に `intervalEditFailedPrefix` が付く）:
    * 集約地物の歴史の錨が、同じ地物が末端地物として居た年などへ広がり、そこに下位領域が居ない。
@@ -783,7 +780,7 @@ export const PROPERTY_TEXT = {
   intervalLeafPeriodChildrenPresent:
     '延長した期間には下位領域が無いため、隣接する年の下位領域を合わせた形の末端地物として扱いますが、その期間にはこの上位領域の下位領域がすでに地物として存在し、形が重なります。その地物をこの上位領域の下位領域にする年で、所属変更をやり直してください。',
   /**
-   * 終わりを外す・後ろへ延ばした期間に、写す形の元になる元の下位領域が、ほかの上位領域の下や最上位としてまだ居る
+   * 終わりを後ろへ延ばした期間に、写す形の元になる元の下位領域が、ほかの上位領域の下や最上位としてまだ居る
    * （B74。始まりの側と同じく断る。進め役の決定 2026-12-11）。
    */
   intervalLeafPeriodFormerChildrenPresent:
