@@ -101,6 +101,12 @@ async function addUnderB(app: AppBench): Promise<void> {
     fireEvent.change(screen.getByTestId('add-parent'), { target: { value: 'B' } });
   });
   await app.click('add-save');
+  // 保存は進行表示を出すため1コマ遅らせて走る（useDeferredCommit）。
+  // 検査台の flush（マイクロタスクと setTimeout 0）だけでは、負荷が高いときに
+  // 保存がまだ走っておらず、記録が B・C の2件のまま判定に進むことがある
+  // （GitHub Actions の単体で実際に起きた）。新しい州と B国の直轄領が
+  // できるまで待つ。
+  await waitFor(() => expect(ids(app)).toHaveLength(4));
 }
 
 /** C州を B国の下へ移す。B国の元の土地は、新しい直轄領になる。 */
