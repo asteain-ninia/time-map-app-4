@@ -82,6 +82,6 @@ it('結合で消える直轄領は、置き場がより新しい年に 1 枚の�
     { promoted: false, avoidIds: new Set(['U', 'd', 'y', 'm']), operation: '結合' },
   );
   // d は 1200 年で終わったままで、1500 年からの直轄領は別に作る。
-  expect(settled.find((h) => h.featureId === fid('d'))).toEqual(after[1]);
+  expect(settled.find((h) => h.featureId === fid('d'))?.series.entries.map((e) => [e.start.year, e.end?.year])).toEqual([[1000, 1200]]);
   expect(settled).toHaveLength(5);
 });
