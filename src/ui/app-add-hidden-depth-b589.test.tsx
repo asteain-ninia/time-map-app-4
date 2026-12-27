@@ -81,3 +81,15 @@ for(const mode of ['conflict-new','conflict-gone','nested'] as const)it('B589 '+
  if(mode==='nested'){expect(app.text('statusbar-result')).toContain(text.replace('深さ」を 1','深さ」を 2'));}
  else {expect(app.text('statusbar-result')).toContain(text);expect(app.text('statusbar-result')).toContain('重なりを解消しました');}
 });
+
+it('B589 深さ 1 でさらに下の階層へ描いたときも、必要な深さを知らせる', async () => {
+  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, nestedWorld());
+  await app.moveTo(1150);
+  await app.click('mode-view');
+  act(() => app.store.getState().setGlobalDepth(1));
+  await app.flush();
+  const added = await draw(app, 'C', [[-25, -10], [-12, -10], [-12, 0], [-25, 0]]);
+  const s = app.store.getState();
+  expect(computeCommittedFeatures(s.domain, s.currentTime, null, s.displayControl, s.filter).some((f) => f.id === added!.id)).toBe(false);
+  expect(app.text('statusbar-result')).toContain(text.replace('深さ」を 1', '深さ」を 2'));
+});

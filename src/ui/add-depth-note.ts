@@ -18,13 +18,12 @@ export function addDepthNote(
   control: DisplayControlInput,
   filter: FilterState,
 ): string | null {
-  if (control.globalDepth !== 0) return null;
   const current = resolveDisplayFor(root, time, control);
   const feature = current.areaFeaturesById.get(id);
   if (feature?.kind !== FEATURE_KIND.Leaf || feature.parentId === undefined) return null;
   if (current.resolved.shapes.some((shape) => shape.featureId === id)) return null;
   const depth = derivedDepths(current.forest).get(id);
-  if (depth === undefined || isDepthUndefined(depth) || depth <= 0) return null;
+  if (depth === undefined || isDepthUndefined(depth) || depth <= control.globalDepth) return null;
   const expanded = resolveDisplayFor(root, time, { ...control, globalDepth: depth });
   if (!expanded.resolved.shapes.some((shape) => shape.featureId === id)) return null;
   const filtered = resolveFilteredDisplay(expanded, filter);
