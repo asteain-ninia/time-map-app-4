@@ -216,7 +216,7 @@ export interface SidebarContentDeps<S> {
    */
   readonly filterFocus?: LedgerFilterFocusStore;
   /**
-   * 一覧への指図（Alt+↑ / Alt+↓ / F2）の口（増分 4 の手直し B8）。
+   * 一覧への指図（F2）の口（増分 4 の手直し B8）。
    * 合成ルートが `CommandRegistry` に繋ぐ。
    */
   readonly ledgerCommands?: LedgerCommandStore;

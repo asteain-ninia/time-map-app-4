@@ -587,7 +587,7 @@ export function App(): JSX.Element {
   ledgerFilterFocusStoreRef.current ??= new LedgerFilterFocusStore();
   const ledgerFilterFocusStore = ledgerFilterFocusStoreRef.current;
 
-  // 一覧への指図（Alt+↑ / Alt+↓ / F2）の口（増分 4 の手直し B8）。メニューと
+  // 一覧への指図（F2）の口（増分 4 の手直し B8）。メニューと
   // ショートカット一覧に載る 1 本を、一覧の中身へ届ける細い口である。
   const ledgerCommandStoreRef = useRef<LedgerCommandStore | null>(null);
   ledgerCommandStoreRef.current ??= new LedgerCommandStore();
@@ -2735,7 +2735,7 @@ export function App(): JSX.Element {
         statusMessages: statusMessageStore,
         // 増分 4 / E-6: Ctrl+F（「地物を検索」）の行き先。
         filterFocus: ledgerFilterFocusStore,
-        // 増分 4 の手直し B8: Alt+↑ / Alt+↓ / F2 の行き先。
+        // 増分 4 の手直し B8: F2 の行き先。
         ledgerCommands: ledgerCommandStore,
         // 増分 7（設計書 §I.3 / 増分 5 からの送り）: 一覧の行の右クリック。
         onRowContextMenu: openLedgerRowMenu,
