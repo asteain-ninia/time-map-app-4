@@ -26,11 +26,38 @@
 //   • The helper never shrinks a requested scene silently: the caller states the
 //     half/pierce it needs; only the CENTRE is solved.
 
+import type { Locator } from '@playwright/test';
+import { DEFAULT_SNAP_TOLERANCE_PX } from '../../src/ui/state/session';
+
 export interface SceneBox {
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  /** 生きたカメラが箱の起動時と異なる場合の実測値。 */
+  readonly camera?: { readonly zoom: number; readonly centerLon: number; readonly centerLat: number };
+}
+
+/** 実測の箱と観測フックを同じ DOM 読み取りで取る。 */
+export async function readSceneBox(layer: Locator): Promise<SceneBox> {
+  return layer.evaluate((el) => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    const zoom = Number(el.getAttribute('data-zoom'));
+    const centerLon = Number(el.getAttribute('data-pan-x'));
+    const centerLat = Number(el.getAttribute('data-pan-y'));
+    if (width <= 0 || height <= 0 || zoom <= 0 ||
+        ![x, y, width, height, zoom, centerLon, centerLat].every(Number.isFinite) ||
+        !el.hasAttribute('data-pan-x') || !el.hasAttribute('data-pan-y')) {
+      throw new Error('scene-layout: invalid live camera or box');
+    }
+    return { x, y, width, height, camera: { zoom, centerLon, centerLat } };
+  });
+}
+
+function verticalMargin(b: SceneBox): number {
+  // #513 以降、地図内でも極から吸着の距離以内なら極になる。
+  // 起動時の既定の吸着距離を越え、整数クリックの丸めぶんも残す。
+  return b.camera === undefined ? SCENE_MARGIN : Math.max(SCENE_MARGIN, DEFAULT_SNAP_TOLERANCE_PX + 2);
 }
 
 /** Clearance kept between any click point and a box edge / chrome band (px). */
@@ -85,19 +112,16 @@ export function topChromeBand(b: SceneBox): Band {
  * セルの左右端が回り込み領域になった。以前は幅いっぱいが世界だったので問題にならず、
  * 右端レーンに置いていた図形が増分 1 で左端の図形と衝突するようになった。
  *
- * ⚠️ **前提: カメラが起動直後のまま（世界全体が収まる視点）であること。** この式は
- * ズーム 1 段ぶんの倍率も、パンの原点も見ていない。パンやズームをしたあと、あるいは
- * 「全体表示」(Ctrl+Home) を押したあとの帯はこれとは違う（全体表示は起動直後より
- * 引きになる＝BH1-15）。**カメラを動かす spec でこの関数を使ってはいけない。**
- * 動かした状態で図形を置く必要が出たら、`data-zoom` / `data-pan-x` / `data-pan-y` から
- * 実際の変換を読んで解くこと（属性は `map-input-layer` に付いている）。
+ * ⚠️ カメラの実測値を持たない箱は、従来どおり起動直後の全体表示を仮定する。
+ * 起動後にカメラや箱が変わった場面では readSceneBox で実測の変換を渡す。
+ * Ctrl+Home は起動時とは倍率が異なる（BH1-15）。
  */
 export function worldBand(b: SceneBox): Band {
-  const perDeg = Math.min(b.width / 360, b.height / 180);
+  const perDeg = b.camera?.zoom ?? Math.min(b.width / 360, b.height / 180);
   const halfW = (perDeg * 360) / 2;
   const halfH = (perDeg * 180) / 2;
-  const xc = b.x + b.width / 2;
-  const yc = b.y + b.height / 2;
+  const xc = b.x + b.width / 2 - (b.camera?.centerLon ?? 0) * perDeg;
+  const yc = b.y + b.height / 2 + (b.camera?.centerLat ?? 0) * perDeg;
   return { left: xc - halfW, right: xc + halfW, top: yc - halfH, bottom: yc + halfH };
 }
 
@@ -186,8 +210,8 @@ export function placeSquareScene(b: SceneBox, spec: SquareSceneSpec): PlacedSqua
   // Base vertical band: the farthest click (pierce or corner) stays inside margins
   // （縦も世界の帯の内側に留める。今の箱では世界の高さ＝セルの高さなので実質は素通しだが、
   //  セルが横長に戻れば極の外側が見えるようになるので、式のほうで先に塞いでおく）。
-  let cyMin = Math.max(b.y + m, world.top + m) + reach;
-  let cyMax = Math.min(b.y + b.height - m, world.bottom - m) - reach;
+  let cyMin = Math.max(b.y + m, world.top + verticalMargin(b)) + reach;
+  let cyMax = Math.min(b.y + b.height - m, world.bottom - verticalMargin(b)) - reach;
 
   // Bottom strip: corners must clear it unless the whole x-lane misses the strip.
   const laneClearOfBottom = cx + half < bottom.left - m || cx - half > bottom.right + m;
@@ -260,11 +284,16 @@ export function maxFeasibleHalf(
   const world = worldBand(b);
   const upper = Math.max(
     opts.avoidTopChrome ? Math.max(b.y + m, topBottom + m) : b.y + m,
-    world.top + m,
+    world.top + verticalMargin(b),
   );
-  const lower = Math.min(bottomTop - m, world.bottom - m);
+  const lower = Math.min(bottomTop - m, world.bottom - verticalMargin(b));
   // reach = half + extra が上下に収まる最大の half。
-  return Math.floor((lower - upper) / 2) - extra;
+  const half = Math.floor((lower - upper) / 2) - extra;
+  // 生きたカメラでは、整数へ丸めても余白に収まる中心を残す。
+  if (b.camera !== undefined && Math.ceil(upper + half + extra) > Math.floor(lower - half - extra)) {
+    return half - 1;
+  }
+  return half;
 }
 
 /**
@@ -338,4 +367,27 @@ export function scaleSiblingSquares(
     throw new Error(`scene-layout: sibling squares do not fit: parent=${parentHalf}, half=${half}, offset=${offset}`);
   }
   return { half, offset };
+}
+
+/** 固定間隔の格子。大きさ・列数・行数は一切縮めない。 */
+export function placeSquareGrid(
+  b: SceneBox,
+  opts: {
+    readonly half: number; readonly step: number; readonly cols: number; readonly rows: number;
+    readonly name: string; readonly preferredOrigin?: { readonly x: number; readonly y: number };
+  },
+): { x: number; y: number } {
+  const { half, step, cols, rows, name } = opts;
+  const band = worldBand(b);
+  const minX = Math.ceil(Math.max(b.x, band.left) + SCENE_MARGIN + half);
+  const minY = Math.ceil(Math.max(b.y + SCENE_MARGIN, band.top + verticalMargin(b)) + half);
+  const maxX = Math.floor(Math.min(b.x + b.width, band.right) - SCENE_MARGIN - half - (cols - 1) * step);
+  const maxY = Math.floor(Math.min(b.y + b.height - SCENE_MARGIN, band.bottom - verticalMargin(b)) - half - (rows - 1) * step);
+  if (minX > maxX || minY > maxY) {
+    throw new Error(`scene-layout: "${name}" grid does not fit at fixed size (${JSON.stringify(b)})`);
+  }
+  return {
+    x: clamp(Math.round(opts.preferredOrigin?.x ?? minX + 2), minX, maxX),
+    y: clamp(Math.round(opts.preferredOrigin?.y ?? minY + 4), minY, maxY),
+  };
 }
