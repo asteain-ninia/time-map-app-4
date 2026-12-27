@@ -1296,13 +1296,11 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     quiet(last);
   });
 
-  // 分割する年より新しい年の記録が元の角を引いていると、片の角は新しい番号になり、吸着に付いて行かない（B995）。
-  // 直轄領でも、ふつうの面でも同じ。
   it.each([
     ['国の終わった後に残った直轄領', () => bare],
     ['ふつうの面', () => project(bare.histories.filter((h) => h.featureId !== F('P')).map((h) =>
       h.featureId === F('D') ? hist('D', [{ year: 1000, ...state('D') }]) : h.featureId === F('H') ? hist('H', [{ year: 0, ...state('H') }]) : h))],
-  ] as const)('%s: 1800 年に吸着した後、1200 年に分割すると、片の角は、1750 年からの面を後から足したときだけ吸着に付いて行く', (_name, make) => {
+  ] as const)('%s: 1800 年に吸着した後、1200 年に分割すると、1750 年からの面をいつ足しても片の角が吸着に付いて行く（B995）', (_name, make) => {
     const steps = [snap('D', 1800, 'd2', 'z'), cutD(1200)] as const;
     const run = (r: DomainRoot, list: readonly ((root: DomainRoot) => DomainRoot)[]) => list.reduce((root, step) => step(root), r);
     const [first, last] = [run(make(), [addAtCorners, ...steps]), run(make(), [...steps, addAtCorners])];
@@ -1313,13 +1311,13 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     };
     for (const r of [first, last]) {
       expect(cornersAt(r, 'Kの名')).toContain('22,10');
+      expect(cornersAt(r, '片')).toContain('22,10');
+      const piece = featuresAt(r, Y(1850)).find((f) => f.attributes.name === '片')!;
+      expect(cornersOf(r, String(piece.id), 1850)).toContain('z');
+      expect(leafAt(r, 'D', 1850).shape.rings).toHaveLength(1);
       quiet(r);
     }
-    expect(cornersAt(first, '片')).toContain('20,10');
-    expect(cornersAt(last, '片')).toContain('22,10');
-    // 付いて行かなかった分の土地は、元の地物に残る。
-    expect(leafAt(first, 'D', 1850).shape.rings).toHaveLength(2);
-    expect(leafAt(last, 'D', 1850).shape.rings).toHaveLength(1);
+    expect(outlines(last)).toEqual(outlines(first));
   });
 
   it.each([
@@ -1448,6 +1446,95 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
       }
       return committed(r, result);
     };
+  const ordinary = project([
+    hist('D', [{ year: 1000, ...state('D') }]),
+    bare.histories.find((h) => h.featureId === F('Z'))!,
+  ]);
+  for (const [label, carve] of [
+    ['分割', cutD(1200)],
+    ['穴あけ', (r: DomainRoot) => drill(r, 'D', 1200, [[17, 8], [20, 10], [17, 10]], '片')],
+  ] as const) {
+    it.each(['吸着', '移動して同年に吸着', '吸着して同年に移動'])(`${label}と面の追加の順を替えても、片は吸着先の角を共有する（%s、B995）`, (order) => {
+      const run = (r: DomainRoot) => {
+        const before = order === '移動して同年に吸着' ? drag('D', 1800, [21, 10])(r, '新しい番号') : r;
+        const corner = cornersOf(before, 'D', 1800)[2]!;
+        const snapped = snap('D', 1800, corner, 'z')(before);
+        const moved = order === '吸着して同年に移動' ? drag('D', 1800, [21, 10], [22, 10])(snapped, '新しい番号') : snapped;
+        return carve(moved);
+      };
+      const first = run(addAtCorners(ordinary));
+      const last = addAtCorners(run(ordinary));
+      expect(outlines(first)).toEqual(outlines(last));
+      if (order === '吸着') {
+        const divided = carve(ordinary);
+        const snapLater = snapPiece(1800)(addAtCorners(divided));
+        const addLater = addAtCorners(snapPiece(1800)(divided));
+        for (const r of [snapLater, addLater]) {
+          expect(outlines(r)).toEqual(outlines(first));
+          quiet(r);
+        }
+      }
+      for (const r of [first, last]) {
+        const piece = featuresAt(r, Y(1800)).find((f) => f.attributes.name === '片')!;
+        const target = cornersOf(r, 'Z', 1800)[0]!;
+        for (const id of ['K', String(piece.id)]) expect(cornersOf(r, id, 1800)).toContain(target);
+        quiet(r);
+      }
+    });
+
+    it(`${label}と隣の角を別の年に二度動かす操作の順を替え、開き直しても片の角は隣と一緒に動く（B1003）`, () => {
+      const root = project([
+        hist('D', [{ year: 1000, end: 1500, ...state('D') }]),
+        hist('W', [{ year: 1000, ...state('W') }]),
+      ]);
+      const move = (r: DomainRoot) => drag('W', 1800, [21, 10])(r, '新しい番号');
+      const again = (r: DomainRoot) => drag('W', 1850, [19, 11], [21, 10])(r, '新しい番号');
+      const first = again(reopen(move(carve(root))));
+      const between = again(carve(reopen(move(root))));
+      const last = carve(reopen(again(move(root))));
+      for (const r of [first, between, last]) {
+        expect(outlines(r)).toEqual(outlines(first));
+        const piece = featuresAt(r, Y(1800)).find((f) => f.attributes.name === '片')!;
+        for (const year of [1750, 1800, 1850]) {
+          const ids = cornersOf(r, 'W', year);
+          expect(cornersOf(r, String(piece.id), year)).toContain(ids[3]);
+        }
+        quiet(r);
+      }
+    });
+
+    it.each([
+      [1500, 21, 10], [1500, 19, 11], [undefined, 21, 10], [undefined, 21, 11],
+    ] as const)(`${label}と隣の角の移動の順を替えても片は同じ角を共有する（終了年 %s、移動先 %i, %i、B1003）`, (end, lon, lat) => {
+      const root = project([
+        hist('D', [{ year: 1000, ...(end === undefined ? {} : { end }), ...state('D') }]),
+        hist('W', [{ year: 1000, ...state('W') }]),
+      ]);
+      const move = (r: DomainRoot) => drag('W', 1800, [lon, lat])(r, '新しい番号');
+      const moved = move(root);
+      const last = carve(moved);
+      const first = move(carve(root));
+      // 斜めに動かした元の面が続く場合、重なりを引いた残りは元の面の記録に従う（FR-44・45）。
+      if (end !== undefined || lat === 10) expect(outlines(last)).toEqual(outlines(first));
+      for (const r of [first, last]) {
+        const piece = featuresAt(r, Y(1800)).find((f) => f.attributes.name === '片')!;
+        const store = verticesAt(r, Y(1800));
+        const corner = leafAt(r, 'W', 1800).shape.rings[0]!.vertexIds.find((id) => {
+          const point = getVertex(store, id)!.coordinate;
+          return point.lon === lon && point.lat === lat;
+        });
+        expect(corner).toBeDefined();
+        expect(cornersOf(r, String(piece.id), 1800)).toContain(corner);
+        quiet(r);
+      }
+      // 同じ場所の頂点の付け替えはあっても、隣の錨とその座標は変わらない。
+      const neighbour = (r: DomainRoot) => r.histories.find((h) => h.featureId === F('W'))!.series.entries.map(
+        ({ start, end, anchor }) => [start, end, anchor.id, [...anchor.snapshot.vertices.byId.values()].map((v) => v.coordinate).sort((a, b) => a.lon - b.lon || a.lat - b.lat)],
+      );
+      expect(neighbour(last)).toEqual(neighbour(moved));
+    });
+  }
+
   /** その年の地物の土地（穴なしの面だけ）。 */
   const landOf = (r: DomainRoot, year: number, pick: (f: LeafFeature) => boolean): GeoMultiPolygon[] => {
     const store = verticesAt(r, Y(year));
