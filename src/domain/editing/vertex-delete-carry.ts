@@ -12,7 +12,7 @@
 //     `shared-vertex-delete.ts` が隣からも外す）。
 //   - その錨の地物が頂点を引いていなければ、飛ばして次の錨へ進む（動いたわけではない）。
 //   - 下位領域は書き換えないので、直轄領からは、外しても国の中に誰の土地でもない所や重なる所ができないときだけ外す。次の
-//     どれかなら外さない（見るのは、その錨の効く年の全部の、同じ国の下位領域）。
+//     どれかなら外さない（見るのは、その錨の効く年の全部の、同じ国の下にあるすべての階層の面情報）。
 //       a. 下位領域が、外す頂点（なくなった輪なら、その輪の頂点のどれか）と同じ点に頂点を持つ。番号は違ってもよい。
 //       b. 外して増減する土地（頂点とその両隣の三角形か、なくなった輪の中）に、下位領域の土地が重なる。頂点を外した後の辺の途中に、
 //          下位領域の頂点が乗るときも同じ。
@@ -346,7 +346,7 @@ interface SubdomainLand {
   readonly lands: readonly (Land | undefined)[];
 }
 
-/** 直轄領 `ownerId` の錨 `entries[e]` の効くどこかの年にある、国 `parentId` の下位領域。 */
+/** 直轄領 `ownerId` の錨 `entries[e]` の効くどこかの年にある、国 `parentId` の下のすべての階層の面情報。 */
 function subdomainsDuring(
   histories: readonly FeatureHistory[],
   parentId: FeatureId,
@@ -356,21 +356,25 @@ function subdomainsDuring(
   calendar: Calendar,
 ): SubdomainLand {
   const [start, end] = [entries[e]!.start, effectiveEnd(entries, e, calendar)];
+  const inForce = histories.flatMap(({ series }) => series.entries.filter((entry, i) => {
+    const until = effectiveEnd(series.entries, i, calendar);
+    return (end === null || compare(entry.start, end, calendar) < 0) && (until === null || compare(until, start, calendar) > 0);
+  }).map((entry) => entry.anchor.snapshot));
+  // 下位領域が集約地物なら、その土地はさらに下の面が持つ。
+  const uppers = new Set<FeatureId>([parentId]);
+  const isBelow = (f: Feature): boolean => f.parentId !== undefined && uppers.has(f.parentId);
+  for (let size = 0; size < uppers.size; ) {
+    size = uppers.size;
+    for (const f of inForce.flatMap((snapshot) => snapshot.features)) if (isBelow(f)) uppers.add(f.id);
+  }
   const points = new Map<string, WorldCoordinate>();
   const lands: (Land | undefined)[] = [];
-  for (const { series } of histories) {
-    series.entries.forEach((entry, i) => {
-      const { features, vertices } = entry.anchor.snapshot;
-      const areas = features.filter((f) => f.kind === FEATURE_KIND.Leaf && f.parentId === parentId && f.id !== ownerId);
-      if (areas.length === 0) return;
-      const until = effectiveEnd(series.entries, i, calendar);
-      if (end !== null && compare(entry.start, end, calendar) >= 0) return;
-      if (until !== null && compare(until, start, calendar) <= 0) return;
-      for (const area of areas) {
-        for (const point of coordinatesOf(referencedVertexIds(area), vertices)) points.set(samePointKey(point), point);
-        if (area.kind === FEATURE_KIND.Leaf) lands.push(landOfShape(area.shape, vertices));
-      }
-    });
+  for (const { features, vertices } of inForce) {
+    for (const f of features) {
+      if (f.kind !== FEATURE_KIND.Leaf || f.id === ownerId || !isBelow(f)) continue;
+      for (const point of coordinatesOf(referencedVertexIds(f), vertices)) points.set(samePointKey(point), point);
+      lands.push(landOfShape(f.shape, vertices));
+    }
   }
   return { points, lands };
 }
