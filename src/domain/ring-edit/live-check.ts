@@ -47,21 +47,31 @@ export interface RingDraftBreak {
   readonly edges: readonly DraftEdge[];
 }
 
-/** 保存しない id。{@link validateGeometry} と試しの確定の中だけで使う。 */
+/** 保存しない id の頭。{@link validateGeometry} と試しの確定の中だけで使う。 */
 const TRIAL_ID = 'ring-live-check';
 
-function trialIds(): RingIdPorts {
+/** 読み込んだファイルの id は何でもありうるので、`feature` と `store` にある id は飛ばす。 */
+function trialIds(feature: LeafFeature, store: VertexStore): RingIdPorts {
   let n = 0;
+  const next = (): string => `${TRIAL_ID}-${String((n += 1))}`;
   return {
-    nextRingId: () => asRingId(`${TRIAL_ID}-${String((n += 1))}`),
-    nextVertexId: () => asVertexId(`${TRIAL_ID}-${String((n += 1))}`),
+    nextRingId: () => {
+      let id = asRingId(next());
+      while (feature.shape.rings.some((ring) => ring.id === id)) id = asRingId(next());
+      return id;
+    },
+    nextVertexId: () => {
+      let id = asVertexId(next());
+      while (store.byId.has(id)) id = asVertexId(next());
+      return id;
+    },
   };
 }
 
 /** 描いている途中の輪が FR-25 の制約に反しているなら、その中身。反していないか、まだ決まらなければ null。 */
 export function ringDraftBreak(feature: LeafFeature, draft: RingAddDraft, store: VertexStore): RingDraftBreak | null {
   if (draft.mode === null || draft.vertices.length === 0) return null;
-  const closed = canConfirm(draft) ? addDraftedRing(feature, draft, store, trialIds()) : null;
+  const closed = canConfirm(draft) ? addDraftedRing(feature, draft, store, trialIds(feature, store)) : null;
   if (closed?.status === RING_COMMAND_STATUS.Ok) return null;
   const closedBreaks = closed?.reason === RING_REJECT.HierarchyInvalid;
 
@@ -108,7 +118,7 @@ function violationsOf(
 ): readonly (RingViolationKind | null)[] {
   const parent = ringParentAt(feature.shape, hole ? RING_ADD_MODE.Hole : RING_ADD_MODE.Enclave, store, first);
   if (hole && parent === undefined) return paths.map(() => null);
-  const ids = trialIds();
+  const ids = trialIds(feature, store);
   const vertices: Vertex[] = [];
   const rings = paths.map(({ points, circlingSide }): Ring | null => {
     if (points.length === 0) return null;

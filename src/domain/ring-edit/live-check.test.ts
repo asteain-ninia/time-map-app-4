@@ -74,6 +74,19 @@ describe('ringDraftBreak', () => {
     });
   });
 
+  it('面の頂点と輪の id が試し用の id と同じ名前でも、収まる穴に知らせを出さない', () => {
+    const taken = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `ring-live-check-${String(n)}`);
+    for (const from of [0, 1, 2, 3, 4]) {
+      const ids = taken.slice(from, from + 4);
+      const face: Face = {
+        feature: leaf('F', [territory(ids[0]!, ids)]),
+        vertices: store([ids[0]!, 0, 0], [ids[1]!, 20, 0], [ids[2]!, 20, 20], [ids[3]!, 0, 20]),
+      };
+      const points = [[2, 2], [8, 2], [8, 8], [2, 8]] as const;
+      for (const n of [1, 2, 3, 4]) expect(breakOf(face, points.slice(0, n))).toBeNull();
+    }
+  });
+
   it('線がどれも反していなくても、ほかの穴を囲む形は知らせる', () => {
     const face: Face = {
       feature: leaf('F', [territory('T', idsOf('t')), hole('H', idsOf('h'), 'T')]),
