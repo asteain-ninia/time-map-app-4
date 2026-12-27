@@ -62,6 +62,7 @@ import { launchApp, returnToViewMode, listedFeatureCount, tryCommitSquareFace } 
 import { SCENE_MARGIN, placeSquareScene, fitHalf } from './scene-layout';
 import { createExploration, showSidebarTab, confirmMergeOptions } from './explore-probes';
 
+import { commitExplorationFace } from './explore-add-flow';
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
 mkdirSync(shotDir, { recursive: true });
@@ -159,9 +160,10 @@ test.describe('BUGHUNT R3-2 â€” deep-nest reparent / nested vertex-edit / splitÃ
       const ncy = nest.cy;
       let half = nestHalf;
       let level = 0;
+      let previousNestId = '';
       for (; level < DEPTH; level += 1) {
-        const res = await tryCommitSquareFace(page, record, ncx, ncy, half, {
-          chooseLastParent: level > 0,
+        const res = await commitExplorationFace(page, record, ncx, ncy, half, {
+          parentId: previousNestId,
           name: `nest-L${level}`,
         });
         if (res === 'conflict') {
@@ -173,12 +175,10 @@ test.describe('BUGHUNT R3-2 â€” deep-nest reparent / nested vertex-edit / splitÃ
           record('nest-rejected', `level ${level} (half=${half}) rejected â€” nesting chain stopped`);
           break;
         }
-        await activeFeature(page);
+        previousNestId = await activeFeature(page);
         await checkCamera(page, `nest-L${level}`);
         const list = await checkParity(page, `nest-L${level}`);
-        if (list !== countBeforeNest + level + 1) {
-          record('nest-count', `after level ${level} expected ${countBeforeNest + level + 1} features, got ${list}`);
-        }
+        expect(list, 'nest-count including direct domains').toBe(countBeforeNest + 2 * level + 1);
         half = Math.round(half * 0.7);
       }
       await shot(page, 'deep-nest');
@@ -328,9 +328,7 @@ test.describe('BUGHUNT R3-2 â€” deep-nest reparent / nested vertex-edit / splitÃ
         else record('knife-split', `cut ${s + 1} outcome=${r}`);
         await checkCamera(page, `after-split-${s + 1}`);
         const afterCut = await checkParity(page, `after-split-${s + 1}`);
-        if (r === 'split' && afterCut !== countBeforeSplit + splitsDone) {
-          record('knife-split-count', `after ${splitsDone} splits expected ${countBeforeSplit + splitsDone}, got ${afterCut}`);
-        }
+        expect(afterCut, 'knife-split-count (only committed splits)').toBe(countBeforeSplit + splitsDone);
         await clearStuckModals(page, `after-split-${s + 1}`);
       }
       record('splits-done', `completed ${splitsDone}/${cutXs.length} consecutive splits`);

@@ -240,9 +240,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
         const list = await checkParity(page, `nest-L${level}`);
         // 厳密な入れ子なら最初の面の後、各段で子と分け残しの直轄領が1件ずつ増える。
         const expectedNestCount = countBeforeNest + 2 * level + 1;
-        if (list !== expectedNestCount) {
-          record('nest-count', `after level ${level} expected ${expectedNestCount} features, got ${list}`);
-        }
+        expect(list, 'nest-count including direct domains').toBe(expectedNestCount);
         half = Math.round(half * 0.74);
       }
       await shot(page, 'deep-nest');
@@ -469,9 +467,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
         else record('knife-split', `cut ${s + 1} outcome=${r}`);
         await checkCamera(page, `after-split-${s + 1}`);
         const afterCut = await checkParity(page, `after-split-${s + 1}`);
-        if (r === 'split' && afterCut !== countBeforeSplit + splitsDone) {
-          record('knife-split-count', `after ${splitsDone} splits expected ${countBeforeSplit + splitsDone}, got ${afterCut}`);
-        }
+        expect(afterCut, 'knife-split-count (only committed splits)').toBe(countBeforeSplit + splitsDone);
         await clearStuckModals(page, `after-split-${s + 1}`);
       }
       record('splits-done', `completed ${splitsDone}/${cutXs.length} consecutive splits`);
