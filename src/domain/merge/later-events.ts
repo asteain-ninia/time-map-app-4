@@ -37,7 +37,7 @@ import { compare, isWithin } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import { planMergeLater, type MergeTargetFate } from './later-anchors';
-import { previewMergeDirectDomain, type DirectDomainChange, type MergeDirectDomainPlan } from './result-direct-domain';
+import { directDomainTargetRuns, previewMergeDirectDomain, type DirectDomainChange, type MergeDirectDomainPlan } from './result-direct-domain';
 import { mergeRunAbsences } from './result-period';
 
 /** 合体した年より新しい 1 つの時点に起きること。 */
@@ -214,13 +214,14 @@ export function planMergeLaterEvents(
   calendar: Calendar,
   carryAcrossAbsence?: CarryAcrossAbsence,
 ): MergeLaterEvents {
-  const directDomain = previewMergeDirectDomain(histories, endingIds, at, calendar, carryAcrossAbsence);
+  const targets = [...new Set(targetIds)];
+  const later = planMergeLater(histories, targets, endingIds, undefined, at, calendar, carryAcrossAbsence);
+  const chosen = directDomainTargetRuns(histories, later.carryPlans, at, calendar);
+  const directDomain = previewMergeDirectDomain(histories, endingIds, chosen, at, calendar, carryAcrossAbsence);
   if (directDomain.kind === 'refused') return directDomain;
 
   const index = existenceIndexOf(histories, calendar);
-  const targets = [...new Set(targetIds)];
   const ending = new Set<FeatureId>(endingIds);
-  const later = planMergeLater(histories, targets, endingIds, undefined, at, calendar, carryAcrossAbsence);
   const reader = createResultReader(index, later.leaving, ending);
 
   const existsAt = (id: FeatureId, t: TimePoint): boolean => insideAny(t, existenceIntervals(index, id), calendar);

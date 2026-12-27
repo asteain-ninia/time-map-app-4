@@ -9,7 +9,7 @@ import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature, LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { PROPERTY_DECISION } from '../../domain/merge/decision';
+import { PROPERTY_DECISION, propertyInherit } from '../../domain/merge/decision';
 import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import {
   PARSE_OUTCOME,
@@ -34,13 +34,14 @@ export const Y = timePointYear;
 export type Histories = DomainProject['histories'];
 export const project = (histories: Histories): DomainProject => ({ ...buildEmptyProject(), histories });
 
-/** `at` に `targetIds` を結合し、結果地物 R を `decision` の下に置いて確定した記録。 */
+/** `at` に `targetIds` を結合し、結果地物 R を `decision` の下に置いて確定した記録。`propertySource` はプロパティの引き継ぎ元（無ければ新しく入力）。 */
 export function commitMerge(
   root: DomainProject,
   targetIds: readonly string[],
   carryAcrossAbsence?: CarryAcrossAbsence,
   decision: ParentDecision = parentNone,
   at = Y(1000),
+  propertySource?: string,
 ): DomainProject {
   let minted = 0;
   const next = (prefix: string): string => `${prefix}-${String((minted += 1))}`;
@@ -56,7 +57,7 @@ export function commitMerge(
     vertices: verticesAt(root, at),
     targetIds: targetIds.map(fid),
     parentDecision: decision,
-    propertyDecision: {
+    propertyDecision: propertySource !== undefined ? propertyInherit(fid(propertySource)) : {
       kind: PROPERTY_DECISION.New,
       properties: { attributes: createBasicAttributes('R', 0, 1), color: createColorInfo(true, '#102030', '#405060', '#708090') },
     },

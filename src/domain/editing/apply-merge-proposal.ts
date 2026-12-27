@@ -25,9 +25,9 @@ import { MSG_MERGE_OPERATION_NAME } from '../merge/messages';
 import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
 import type { MergeProposal } from '../merge/proposal';
 import { MergeLaterShapeError } from '../merge/later-shape-refusal';
-import { planMergeDirectDomain, type MergeDirectDomainPlan } from '../merge/result-direct-domain';
+import { directDomainTargetRuns, planMergeDirectDomain, type MergeDirectDomainPlan } from '../merge/result-direct-domain';
 import { planMergeResultSeries, shapeKey, type MergeSeriesPlan, type MergeSeriesRemap } from '../merge/result-series';
-import { mergeAggregateResultEndAt, type MergeTargetFate } from '../merge/later-anchors';
+import { mergeAggregateResultEndAt, type MergeLaterPlan, type MergeTargetFate } from '../merge/later-anchors';
 import { dropParentsVacatedByMerge, moveMergeRecords } from '../merge/moved-records';
 import {
   cutDirectDomainsOf,
@@ -155,6 +155,7 @@ function planResultDirectDomain(
   root: DomainProject,
   snapshot: MergeProposal,
   result: Feature,
+  later: MergeLaterPlan,
   anchorTime: TimePoint,
   calendar: Calendar,
 ): Extract<MergeDirectDomainPlan, { readonly kind: 'ok' }> | undefined {
@@ -164,6 +165,7 @@ function planResultDirectDomain(
   const plan = planMergeDirectDomain({
     histories: root.histories,
     endingIds: snapshot.deletedIds,
+    directDomainTargets: directDomainTargetRuns(root.histories, later.carryPlans, anchorTime, calendar),
     propertySourceId: snapshot.propertySourceId,
     result,
     at: anchorTime,
@@ -393,7 +395,7 @@ export function applyMergeProposal(
         ? histories.map((h, i) => (i === existing ? newHistory : h))
         : [...histories, newHistory];
     if (createdId === snapshot.resultFeatureId && created.kind === FEATURE_KIND.Aggregate) {
-      const plan = planResultDirectDomain(root, snapshot, created, anchorTime, calendar);
+      const plan = planResultDirectDomain(root, snapshot, created, later, anchorTime, calendar);
       if (plan !== undefined) {
         histories = writeResultDirectDomain(histories, plan, createdId, anchorTime, calendar);
         laterRemaps = plan.remaps;

@@ -531,10 +531,7 @@ function violationsOf(seed: number, carry?: CarryAcrossAbsence, absences = false
       if (deleted.has(parent ?? '') && inGone(parent, year)) {
         if (isDirectDomainLeaf(was)) {
           if (now !== undefined && parentOf(now) === parent) out.push(`${String(year)} 年に、消える地物 ${String(parent)} の直轄領 ${id} が残った`);
-          // 主体に選んだ直轄領は、印を持ったまま結果地物の下に残る。扱いを決めていない（B254 の残り）ので数えない。
-          const heirs = [...post.values()].filter(
-            (f) => isDirectDomainLeaf(f) && parentOf(f) === resultId && !targets.has(String(f.id)),
-          ).length;
+          const heirs = [...post.values()].filter((f) => isDirectDomainLeaf(f) && parentOf(f) === resultId).length;
           if (atMerge.get(parent ?? '')?.kind === FEATURE_KIND.Aggregate && heirs !== 1) {
             out.push(`${String(year)} 年に、結果地物の直轄領が ${String(heirs)} 件（${id} の土地が入るはず）`);
           }
@@ -625,7 +622,7 @@ describe('合体（結合）: 消える地物を上位領域に指す記録は�
     expect(noticed.cut).toBe(cut + 1);
   });
 
-  it('主体に選んだ直轄領（種 117055。B254 の残り）は、結果地物の直轄領の数に入れない', () => {
+  it('主体に選んだ別の国の直轄領も、結果地物の 1 つの直轄領にまとまる（種 117055。B254）', () => {
     expect(violationsOf(117055)).toEqual([]);
   });
 
