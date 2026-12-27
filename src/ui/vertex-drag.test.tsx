@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 
 import { createEditRig, shapesAt, type EditRig } from './fixtures-edit-rig';
 import { face, oneYear, type LonLat } from './fixtures-world-circling';
-import { Y } from './fixtures-vanish-shape';
+import { Y, hist, issues, leafOf, reopen, verts } from './fixtures-vanish-shape';
+import { buildActiveFeatureHandlePrimitives } from './map/active-feature-handles';
+import { serialize } from '../domain/persistence/serialize';
 import { TOOL_ID } from './shell/tools';
 
 /** 東の辺が斜めの面 A と、その東の辺に頂点が 1 つ載っている三角の面 B。共有する頂点は無い。 */
@@ -50,5 +52,88 @@ describe('隣の境に載った頂点をつかみ直す（B871）', () => {
     rig.use(Y(1000), TOOL_ID.EditVertex, 'A');
     expect(rig.drag([-px(HANDLE_PX), 5], [2, 5])).toBe('committed');
     expect(has(rig, 'A', [2, 5])).toBe(true);
+  });
+});
+
+describe('共有頂点を、隣の面が持つ別の頂点の所へ引く（B483）', () => {
+  it('同じ輪に同じ頂点を 2 度並べず、吸着しないで確定する', () => {
+    // s は 2 つの面が共有する。t は東の面だけが持つ。
+    const rig = createEditRig([
+      hist('W', [{ year: 1000, features: [leafOf('W', ['a', 's', 'b'])], vertices: verts([['a', 0, 0], ['s', 10, 0], ['b', 5, 10]]) }]),
+      hist('E', [{ year: 1000, features: [leafOf('E', ['s', 't', 'c'])], vertices: verts([['s', 10, 0], ['t', 14, 1], ['c', 14, 10]]) }]),
+    ], { centerLon: 10, centerLat: 5, zoom: 20, snapDistancePx: 15 });
+    rig.use(Y(1000), TOOL_ID.EditVertex, 'W');
+    expect(rig.drag([10, 0], [13.7, 1])).toBe('committed');
+    const idsOf = (id: string): string[] => shapesAt(rig.root, Y(1000)).get(id)![0]!.map((v) => v.id);
+    expect(new Set(idsOf('E')).size).toBe(3);
+    expect(idsOf('E')).toContain('t');
+    expect(idsOf('W')).not.toContain('t');
+    expect(idsOf('W').filter((v) => idsOf('E').includes(v))).toHaveLength(1);
+  });
+});
+
+/** 種から 0 以上 1 未満の数を順に出す。 */
+function randomOf(seed: number): () => number {
+  let s = (seed * 7919 + 13) >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), s | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe('でたらめに頂点を引く', () => {
+  const DISPLAY = { globalDepth: 0, focus: { originId: null, depth: 0, emphasize: false } } as const;
+  const text = (rig: EditRig): string => JSON.stringify(serialize(rig.root));
+  const cycle = (points: readonly { readonly lon: number; readonly lat: number }[]): string => {
+    const keys = points.map((p) => `${String(p.lon)},${String(p.lat)}`);
+    return keys.map((_, i) => [...keys.slice(i), ...keys.slice(0, i)].join(' ')).sort()[0]!;
+  };
+
+  it('見えていた形で確定し、古い年は変わらず、取り消しで戻り、押した所で固まらない', () => {
+    let committed = 0, stuck = 0;
+    for (let seed = 0; seed < 60; seed += 1) {
+      const random = randomOf(seed);
+      const at = (i: number, j: number) =>
+        [`g${String(i)}${String(j)}`, i * 4 + random() * 1.6, j * 4 + random() * 1.6] as const;
+      const grid = [0, 1, 2, 3].map((i) => [0, 1, 2, 3].map((j) => at(i, j)));
+      const faces = [0, 1, 2].flatMap((i) => [0, 1, 2].filter(() => random() < 0.75).map((j) => {
+        const ring = [grid[i]![j]!, grid[i + 1]![j]!, grid[i + 1]![j + 1]!, grid[i]![j + 1]!];
+        return hist(`F${String(i)}${String(j)}`, [{ year: 1000, features: [leafOf(`F${String(i)}${String(j)}`, ring.map(([id]) => id))], vertices: verts(ring) }]);
+      }));
+      const rig = createEditRig(faces, { centerLon: 6, centerLat: 6, zoom: 30, snapDistancePx: seed % 2 === 0 ? 0 : 15 });
+      for (let n = 0; n < 5; n += 1) {
+        const year = random() < 0.5 ? 1000 : 1100;
+        const shapes = [...shapesAt(rig.root, Y(year))];
+        const [id, rings] = shapes[Math.floor(random() * shapes.length)]!;
+        const v = rings[0]![Math.floor(random() * rings[0]!.length)]!;
+        // 頂点の印から数 px ずれた所を押す。
+        const from = [v.lon + (random() - 0.5) * 0.2, v.lat + (random() - 0.5) * 0.2] as const;
+        const to = [from[0] + (random() - 0.5) * 6, from[1] + (random() - 0.5) * 6] as const;
+        if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 0.4) continue;
+        const before = rig.root, was = text(rig), old = JSON.stringify([...shapesAt(before, Y(1000))]);
+        rig.use(Y(year), TOOL_ID.EditVertex, random() < 0.3 ? null : id);
+        const outcome = rig.drag(from, to);
+        const session = rig.dragged!;
+        const where = `種 ${String(seed)} の ${String(n + 1)} 手目 ${String(session.target.featureId)}`;
+        if (session.preview.lon === session.start.lon && session.preview.lat === session.start.lat) stuck += 1;
+        if (outcome !== 'committed') {
+          expect(rig.root, where).toBe(before);
+          continue;
+        }
+        committed += 1;
+        const seen = buildActiveFeatureHandlePrimitives(before, Y(year), null, DISPLAY, session)
+          .flatMap((p) => (p.kind === 'line' ? [cycle(p.points.slice(0, -1))] : []));
+        expect(seen, where).toEqual([cycle(shapesAt(rig.root, Y(year)).get(String(session.target.featureId))![0]!)]);
+        if (year > 1000) expect(JSON.stringify([...shapesAt(rig.root, Y(1000))]), where).toBe(old);
+        expect(issues(rig.root), where).toEqual([]);
+        expect(JSON.stringify(serialize(reopen(rig.root))), where).toBe(text(rig));
+        const command = rig.commands[rig.commands.length - 1]!;
+        expect(JSON.stringify(serialize(command.undo(rig.root).state)), where).toBe(was);
+      }
+    }
+    expect(stuck).toBe(0);
+    expect(committed).toBeGreaterThan(100);
   });
 });
