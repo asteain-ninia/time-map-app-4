@@ -38,9 +38,8 @@
 //   - ほかの下位領域が残る年は、P は集約地物のまま、直轄領が返した土地の分だけ広がる。下位領域が全域を覆っていて直轄領が
 //     無い年は、返した土地が直轄領になる（P がほかの年に持つ直轄領があれば、その記録を足す。直轄領は 1 つに保つ。B380）。
 //   - 編集の前から直轄領だけを持つ集約地物だった年には触らない。
-//   - 編集の前に P が存在しなかった年（P の記録が終わった後の年・途切れている年）には触らない。その年の X は最上位と
-//     読まれていて P の下に居なかった。P が解散していた年は、P の直轄領だった面も、ふつうの最上位の地物として存在している
-//     （B656）。
+//   - 編集の前に P が解散していた年（P の集約地物の記録が終わった後の年）には触らない。その年の X は最上位と読まれていて
+//     P の下に居なかった。P の直轄領だった面も、ふつうの最上位の地物として存在している（B656）。
 //   - 割った片がすぐ前と同じ中身になっても、ここではまとめない。存続期間の編集の最後の段
 //     （`affiliation/absorb-repeated-anchors.ts`）が、編集の全体の前後を見てまとめる。
 //
@@ -92,6 +91,7 @@ import { withAncestors } from '../affiliation/vacated-aggregates';
 import {
   aggregateRecordIntervals,
   directDomainReading,
+  dissolvedIntervalsOf,
   existenceIndexOf,
   existenceIntervals,
   recordedChildrenAt,
@@ -524,10 +524,10 @@ function planSpan(
 ): SpanPlan | undefined {
   const { calendar } = existence;
   const t = span.start;
-  // 編集の前に上位領域が存在しなかった年（記録が終わった後の年・途切れている年）には触らない。その年の下位領域は最上位と
-  // 読まれていて、上位領域の下に居なかった。解散していた年は、直轄領だった面も、ふつうの最上位の地物として存在している
-  // （`hierarchy/existence.ts` の決まり 3 の (c)）。触ると、その面の記録を落とし、居なかった上位領域の記録を差し込む（B656）。
-  if (!insideAny(t, existenceIntervals(existedBefore, parentId), calendar)) return undefined;
+  // 編集の前に上位領域が解散していた年（集約地物の記録が終わった後の年）には触らない。その年の下位領域は最上位と読まれて
+  // いて、上位領域の下に居なかった。直轄領だった面も、ふつうの最上位の地物として存在している（`hierarchy/existence.ts` の
+  // 決まり 3 の (c)）。触ると、その面の記録を落とし、終わらせた上位領域の記録を差し込む（B656）。
+  if (insideAny(t, dissolvedIntervalsOf(existedBefore, parentId), calendar)) return undefined;
   const now = kidsAt(after, parentId, t, existence);
   // 編集の前から直轄領だけを持つ集約地物だった年には触らない。
   if (kidsAt(before, parentId, t, existedBefore)?.others.length === 0) return undefined;
@@ -567,8 +567,8 @@ function planSpan(
     // この編集が触っていない集約地物の記録が上位領域を指して残る年も、1 枚の面に戻さない（その記録を切らない）。
     if (untouchedAggregatePointsAt(after, parentId, t, existedBefore, existence)) return undefined;
     // 上位領域の記録が無い年に、上位領域を指す直轄領の記録だけが残るなら、その土地を 1 枚の面に合わせ、記録は落とす
-    // （残すと、後で上位領域をその年へ延ばしたときに、直轄領だけを持つ集約地物になって州の所が空く）。その年に
-    // 上位領域を指す下位領域が残る年は触らない（作り替え Q2-12a の側の仕事）。
+    // （残すと、後で上位領域をその年へ延ばしたときに、直轄領だけを持つ集約地物になって州の所が空く）。その年に上位領域を指す下位領域が残る年は
+    // 触らない（作り替え Q2-12a の側の仕事）。
     const pointing = now === undefined ? pointingAt(after, parentId, t, existence) : undefined;
     if (pointing !== undefined && (pointing.others.length > 0 || pointing.directDomains.length > 1)) return undefined;
     if (pointing?.directDomains.length === 1) {

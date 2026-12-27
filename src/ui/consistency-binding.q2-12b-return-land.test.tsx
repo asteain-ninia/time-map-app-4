@@ -20,6 +20,7 @@ import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index'
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
+import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, withLeafShape, type Feature } from '../domain/feature';
 import { alignMultiPolygon, storedCoordinate } from '../domain/geo/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
@@ -1111,77 +1112,43 @@ describe('州で全域が埋まり直轄領が無い国で、ほかの州が残�
     expect(contentOf(withoutRepeats(startAt(after, 'C', 1300, 1100)))).toEqual(contentOf(withoutRepeats(root)));
   });
 });
-describe('編集の前に国が存在しなかった年へは、土地を返さない（B380）', () => {
-  it('国の途切れている年に残る州の開始年を後ろへ動かしても、その年に国も直轄領も現れない。戻すと元の記録に戻る', () => {
-    let root = addSnapped(country(), 'C', [[0, 0], [20, 0], [20, 40], [0, 40]], 1100, 'P');
-    root = commitInterval(root, { op: ANCHOR_INTERVAL_OP.EndHere, featureId: fid('P'), anchorId: anchorIdOf(root, 'P', 1000), at: Y(1050) });
-    root = startAt(root, 'P', 1100, 1300);
-    const screen = (r: DomainRoot, year: number): string[] => featuresAt(r, Y(year)).map((f) => `${String(f.id)} ${f.kind}`).sort();
-    // 国は 1050〜1300 年に存在しない。州だけが最上位の面として居る。
-    expect(screen(root, 1150)).toEqual(['C leaf']);
-    expect(screen(root, 1250)).toEqual(['C leaf']);
-    const after = startAt(root, 'C', 1100, 1200);
-    expect(screen(after, 1150)).toEqual([]);
-    expect(screen(after, 1250)).toEqual(['C leaf']);
-    for (const year of [1025, 1075, 1350]) expect(screen(after, year)).toEqual(screen(root, year));
-    expect(complaints(after)).toEqual([]);
-    expect(contentOf(withoutRepeats(startAt(after, 'C', 1200, 1100)))).toEqual(contentOf(withoutRepeats(root)));
-  });
-});
-describe('国が居ない年に州の開始年を動かした後、国をその年へ戻す（B380）', () => {
+describe('州が居なくなった跡の穴は、国の存続期間を動かして戻しても残る（B152・B380）', () => {
+  const erase = (root: DomainRoot, id: string): DomainRoot => {
+    const out = deleteFeatureFromHistories(root.histories, fid(id), calendar);
+    if (out === null) throw new Error('削除できなかった');
+    return { ...root, histories: out.histories };
+  };
   const west = [[0, 0], [20, 0], [20, 40], [0, 40]] as const;
-  /** 国 P（40×40）の、`year` 年からの西半分の州 C。 */
-  const withC = (year: number): DomainRoot => addSnapped(country(), 'C', west, year, 'P');
-  const endP = (r: DomainRoot, year: number, at: number): DomainRoot =>
-    commitInterval(r, { op: ANCHOR_INTERVAL_OP.EndHere, featureId: fid('P'), anchorId: anchorIdOf(r, 'P', year), at: Y(at) });
-  const setEndP = (r: DomainRoot, year: number, at: number | null): DomainRoot =>
-    commitInterval(r, buildSetEndIntent(fid('P'), anchorIdOf(r, 'P', year), at === null ? null : Y(at)));
-  /** `year` 年の画面の、地物ごとの種類・所属・面積。 */
-  const screen = (r: DomainRoot, year: number): string[] =>
-    featuresAt(r, Y(year)).map((f) => [String(f.id), String(f.parentId ?? '-'), f.kind === FEATURE_KIND.Leaf ? areaAt(r, f.id, year).toFixed(3) : f.kind].join(' ')).sort();
-  const WHOLE = 'P - 1600.000';
+  const southEast = [[20, 0], [40, 0], [40, 20], [20, 20]] as const;
 
-  it('国の開始年を戻すと、州の居ない年は全域の 1 枚の面になる（2 回に分けて戻しても同じ）', () => {
-    const away = startAt(startAt(withC(1000), 'P', 1000, 1650), 'C', 1000, 1500);
-    for (const back of [startAt(away, 'P', 1650, 1000), startAt(startAt(away, 'P', 1650, 1200), 'P', 1200, 1000)]) {
-      for (const year of [1000, 1250, 1499]) expect(screen(back, year)).toEqual([WHOLE]);
-      expect(screen(back, 1500)).toEqual(screen(withC(1000), 1500));
-      expect(complaints(back)).toEqual([]);
+  it('州を全部の年から削除した跡: 国を途切れさせてから終了年を消す', () => {
+    const drawn = addSnapped(addSnapped(country(), 'C', west, 1100, 'P'), 'E', southEast, 1400, 'P');
+    const root = erase(drawn, 'C');
+    const ended = commitInterval(root, { op: ANCHOR_INTERVAL_OP.EndHere, featureId: fid('P'), anchorId: anchorIdOf(root, 'P', 1000), at: Y(1050) });
+    const away = startAt(ended, 'P', 1100, 1450);
+    const back = commitInterval(away, buildSetEndIntent(fid('P'), anchorIdOf(away, 'P', 1000), null));
+    expect(areaAt(back, 'P', 1075)).toBeCloseTo(1600, 6);
+    for (const year of [1100, 1399]) {
+      expect(lookAt(back, 'P', year).kind).toBe(FEATURE_KIND.Aggregate);
+      expect(areaAt(back, directDomainOf(back, 'P', year), year)).toBeCloseTo(800, 6);
     }
   });
-  it('連合の下の国でも同じ', () => {
-    const root = reparent(withC(1000), 'P', parentCreate({ name: 'U' }, parentNone), 1000);
-    const back = startAt(startAt(startAt(root, 'P', 1000, 1650), 'C', 1000, 1500), 'P', 1650, 1000);
-    expect(areaAt(back, 'P', 1250)).toBeCloseTo(1600, 6);
-    expect(lookAt(back, 'P', 1250).directDomains).toEqual([]);
-    expect(complaints(back)).toEqual([]);
+  it('州を全部の年から削除した跡: 年ごとに直した直轄領の形も、国の開始年を動かして戻すと元のまま', () => {
+    const drawn = addSnapped(addSnapped(country(), 'C', west, 1000, 'P'), 'E', southEast, 1500, 'P');
+    const erased = erase(drawn, 'C');
+    const dd = directDomainOf(erased, 'P', 1000);
+    const corner = [...verticesAt(erased, Y(1000)).byId.values()].find((v) => v.coordinate.lon === 40 && v.coordinate.lat === 40)!;
+    const wide = moveVertex(erased, dd, String(corner.id), { lon: 60, lat: 40 }, 1000);
+    const root = moveVertex(wide, dd, String(corner.id), { lon: 40, lat: 40 }, 1300);
+    expect(areaAt(root, dd, 1100)).toBeCloseTo(1200, 6);
+    expect(areaAt(root, dd, 1350)).toBeCloseTo(800, 6);
+    const back = startAt(startAt(root, 'P', 1000, 1500), 'P', 1500, 1000);
+    expect(contentOf(withoutRepeats(back))).toEqual(contentOf(withoutRepeats(root)));
   });
-  it('州を先に元の年へ戻してから国を戻すと、元の記録に戻る', () => {
-    const root = withC(1000);
-    const away = startAt(startAt(root, 'P', 1000, 1650), 'C', 1000, 1500);
-    expect(contentOf(startAt(startAt(away, 'C', 1500, 1000), 'P', 1650, 1000))).toEqual(contentOf(root));
-  });
-  it('途切れている年の州を動かした後に、国の終了年を消す・延ばす・後の開始年を戻すと、途切れさせなかったのと同じになる', () => {
-    const root = withC(1100);
-    const away = startAt(startAt(endP(root, 1000, 1050), 'P', 1100, 1300), 'C', 1100, 1200);
-    const straight = startAt(root, 'C', 1100, 1200);
-    for (const back of [setEndP(away, 1000, null), setEndP(away, 1000, 1300), startAt(away, 'P', 1300, 1050)]) {
-      for (const year of [1000, 1075, 1150, 1250, 1400]) expect(screen(back, year)).toEqual(screen(straight, year));
-      expect(complaints(back)).toEqual([]);
-    }
-  });
-  it('州が終わった後の年の空いた所は、国の開始年を動かして戻しても残る', () => {
-    const root = withC(1000);
-    const ended = commitInterval(root, { op: ANCHOR_INTERVAL_OP.EndHere, featureId: fid('C'), anchorId: anchorIdOf(root, 'C', 1000), at: Y(1200) });
-    expect(contentOf(startAt(startAt(ended, 'P', 1000, 1650), 'P', 1650, 1000))).toEqual(contentOf(ended));
-  });
-  it('国の古い歴史の錨を削除してから州を動かし、国の開始年を戻しても、全域の 1 枚の面になる', () => {
-    const root = withC(1000);
-    const split = { ...root, histories: root.histories.map((h) => (h.featureId === fid('P') ? { ...h, series: splitSeriesAt(h.series, h.featureId, Y(1650), calendar) } : h)) };
-    const later = commitInterval(split, buildDeleteAnchorIntent(fid('P'), anchorIdOf(split, 'P', 1000)));
-    const back = startAt(startAt(later, 'C', 1000, 1500), 'P', 1650, 1000);
-    for (const year of [1000, 1499]) expect(screen(back, year)).toEqual([WHOLE]);
-    expect(complaints(back)).toEqual([]);
+  it('途中の年で終わった州の跡: 国の開始年を後ろへ動かして戻すと元のまま', () => {
+    const drawn = addSnapped(country(), 'C', west, 1000, 'P');
+    const root = commitInterval(drawn, { op: ANCHOR_INTERVAL_OP.EndHere, featureId: fid('C'), anchorId: anchorIdOf(drawn, 'C', 1000), at: Y(1200) });
+    expect(contentOf(startAt(startAt(root, 'P', 1000, 1650), 'P', 1650, 1000))).toEqual(contentOf(root));
   });
 });
 describe('書き換えた地物の一覧', () => {

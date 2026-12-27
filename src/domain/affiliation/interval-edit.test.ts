@@ -1455,7 +1455,7 @@ it.each([false, true])('B388: 土地を返すとき持ち主のいなくなっ�
   expect(reportOf(result.histories).inconsistencies).toEqual([]);
 });
 
-it('B380: 開始年を前へ動かして新しく居る年に直轄領の記録だけがあれば、直轄領だけの国にせず 1 枚の面にする', () => {
+it('B388 review: gained aggregate interval retains only the direct domain', () => {
   const d = leafTile('D', 0, 0, 20, 10, 'B');
   const a = leafTile('A', 20, 0, 10, 10, 'B', [d]);
   if (d.feature.kind !== 'leaf') throw new Error('leaf');
@@ -1470,10 +1470,7 @@ it('B380: 開始年を前へ動かして新しく居る年に直轄領の記録�
   const anchor = anchorStartingAt(h, 'B', 1500);
   const result = editFeatureInterval(h, fid('B'), (s) => changeStart(s, anchor, y(1000), calendar), calendar);
   if (!result.ok) throw new Error(JSON.stringify(result.reason));
-  expect([1000, 1500].map((year) => childIdsAt(result.histories, 'B', year))).toEqual([undefined, ['A', 'D']]);
-  const first = result.histories.find((x) => x.featureId === fid('B'))?.series.entries[0];
-  expect([first?.start.year, first?.anchor.snapshot.features[0]?.kind]).toEqual([1000, 'leaf']);
-  expect(anchorSpansOf(result.histories, 'D').map((span) => span.split('..')[0])).toEqual(['1500']);
+  expect([1000, 1500].map((year) => childIdsAt(result.histories, 'B', year))).toEqual([['D'], ['A', 'D']]);
   expect(reportOf(result.histories).inconsistencies).toEqual([]);
 });
 
