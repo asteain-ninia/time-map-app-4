@@ -31,6 +31,7 @@ import {
   withReferenceName,
   type Feature,
 } from '../../domain/feature';
+import { carriedAttributesOf } from '../../domain/editing/carry-forward';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import type { PropertyEditIntent, PropertyEditValues } from './contracts';
@@ -100,22 +101,7 @@ export function rebasePropertyValues(
  * (教訓 5.24).
  */
 export function valuesFromFeature(feature: Feature): PropertyEditValues {
-  return {
-    name: feature.attributes.name,
-    // 種別ラベル・参照名・作業メモは「無い」を空文字で表す（ドメイン側では absent）。
-    // 唯一の空の形にしておかないと、no-op 判定が undefined と '' で食い違う
-    // （教訓 5.18: 空文字も値である）。
-    kindLabel: feature.kindLabel ?? '',
-    referenceName: feature.referenceName ?? '',
-    detailDocument: feature.detailDocument ?? '',
-    autoColorEnabled: feature.color.autoColorEnabled,
-    fillColor: feature.color.fillColor,
-    fillOpacity: feature.color.fillOpacity,
-    selectedColor: feature.color.selectedColor,
-    selectedOpacity: feature.color.selectedOpacity,
-    borderColor: feature.color.borderColor,
-    paletteTheme: feature.color.paletteTheme,
-  };
+  return carriedAttributesOf(feature);
 }
 
 /**

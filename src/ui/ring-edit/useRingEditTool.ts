@@ -32,7 +32,7 @@ import {
 } from '../../domain/consistency/index';
 import type { LeafFeature } from '../../domain/feature';
 import { FEATURE_KIND, referencedVertexIds } from '../../domain/feature';
-import type { FeatureId, RingId, VertexId } from '../../domain/ids';
+import type { FeatureId, VertexId } from '../../domain/ids';
 import { RING_KIND, type Ring, type RingKind, type Shape } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
@@ -57,6 +57,7 @@ import {
   outerCoastlines,
   flipRingSide,
   placeFirstVertex,
+  parentDepthOf,
   placeVertex,
   readRingCircling,
   resetDraft,
@@ -309,23 +310,6 @@ export type UseRingEditTool = UseRingEditToolState & UseRingEditToolActions;
 // auto-mode.ts (単一の真実源 §4). It returns the DEEPEST ring (most parent-links)
 // whose polygon strictly contains the point, so a click in a hole punched into an
 // enclave picks that hole, not the outer territory.
-
-/** Parent-link depth of a ring (top-level = 0), for picking the deepest container. */
-function parentDepthOf(shape: Shape, ring: Ring): number {
-  const byId = new Map<RingId, Ring>(shape.rings.map((r) => [r.id, r]));
-  let depth = 0;
-  let current: Ring | undefined = ring;
-  const seen = new Set<RingId>();
-  while (current !== undefined) {
-    if (seen.has(current.id)) return depth; // defensive against a cycle
-    seen.add(current.id);
-    const parentId: RingId | undefined = current.parentRingId;
-    if (parentId === undefined) return depth;
-    current = byId.get(parentId);
-    depth += 1;
-  }
-  return depth;
-}
 
 /** The deepest ring whose polygon strictly contains `point`, or undefined for a miss. */
 function ringAtPoint(shape: Shape, store: VertexStore, point: WorldCoordinate): Ring | undefined {

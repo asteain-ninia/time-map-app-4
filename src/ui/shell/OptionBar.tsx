@@ -37,6 +37,7 @@ import {
 } from 'react';
 
 import { isImeComposingKey } from '../ime-composition';
+import { anchoredPanelPosition, keepSamePosition, type PanelPosition } from './anchored-panel';
 import { OPTION_BAR_STRINGS } from './strings';
 import type { OptionBarSlot, OptionBarState, OptionBarStore } from './option-bar';
 
@@ -58,11 +59,6 @@ const FIT_TOLERANCE = 0.5;
  * 6 回繰り返したところで上限に達し、「表示 ▾」が「≫」に残ったまま戻らなくなる。
  */
 const MEASURE_STEP_LIMIT = 12;
-
-/** 画面の端からの余白（`OptionPopover` と同じ値）。 */
-const VIEWPORT_MARGIN = 8;
-/** アンカーとパネルのすき間（`OptionPopover` と同じ値）。 */
-const ANCHOR_GAP = 4;
 
 /**
  * **設定欄に配れる幅**（増分 5 の手直し D3 の直し ＋ 2 回目の手直し）。
@@ -311,7 +307,7 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
   // **共通の器そのものは使えない** ―― `OptionPopover` はアンカーの文字のうしろに「▾」を
   // 必ず付けるので、「≫」が「≫ ▾」になってしまう。
   const [overflowOpen, setOverflowOpen] = useState(false);
-  const [panelPos, setPanelPos] = useState<{ left: number; top: number } | null>(null);
+  const [panelPos, setPanelPos] = useState<PanelPosition | null>(null);
   const panelId = useId();
 
   const closeOverflow = useCallback(() => {
@@ -346,18 +342,8 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
     const anchor = overflowButtonRef.current;
     const panel = panelRef.current;
     if (anchor === null || panel === null) return;
-    const a = anchor.getBoundingClientRect();
-    const p = panel.getBoundingClientRect();
-    const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - p.width - VIEWPORT_MARGIN);
-    const left = Math.min(Math.max(a.left, VIEWPORT_MARGIN), maxLeft);
-    const below = a.bottom + ANCHOR_GAP;
-    const top =
-      below + p.height + VIEWPORT_MARGIN <= window.innerHeight
-        ? below
-        : Math.max(VIEWPORT_MARGIN, a.top - p.height - ANCHOR_GAP);
-    setPanelPos((prev) =>
-      prev !== null && prev.left === left && prev.top === top ? prev : { left, top },
-    );
+    const next = anchoredPanelPosition(anchor, panel);
+    setPanelPos((prev) => keepSamePosition(prev, next));
   }, [overflowOpen, overflowSlots.length]);
 
   // 閉じる契機: 外を押す／Escape。**背面を覆う板は置かない**（K-2）。
