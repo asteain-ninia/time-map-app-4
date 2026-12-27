@@ -194,8 +194,7 @@ describe('頂点の削除は、より新しい年の歴史の錨にも効く（B
       await app.flush();
     }
     await app.click('conflict-apply');
-    await app.flush();
-    expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false);
+    await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
 
     expect(shapeAt(app, 1100)).toBe('エー 0,0 10,0 10,10 0,10');
     expect(shapeAt(app, 1300)).toBe('後の名 0,0 10,0 10,10 0,10');
@@ -241,8 +240,7 @@ describe('頂点の削除は、より新しい年の歴史の錨にも効く（B
       await app.flush();
     }
     await app.click('conflict-apply');
-    await app.flush();
-    expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false);
+    await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
     const holeAt = (year: number): number => {
       const f = featureByIdAt(app.store.getState().domain, timePointYear(year), fid('a'));
       return f?.kind === 'leaf' ? new Set(f.shape.rings[1]?.vertexIds).size : -1;

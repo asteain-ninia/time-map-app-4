@@ -1,6 +1,6 @@
 // B519: 重なりを解決した結果が元の記録と同じになる［適用］は、記録も元に戻すの 1 回も増やさず、変わらなかったと言って
 // 確定を押す前へ戻る。右サイドバーの存続期間・追加・輪郭（穴・飛び地）・頂点の削除で見る（どの操作の［適用］も同じ口を通る）。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import { createCoordinate } from '../domain/coordinate';
@@ -194,8 +194,7 @@ async function resolve(app: AppBench, keep: 'edited' | 'other'): Promise<void> {
     await app.flush();
   }
   await app.click('conflict-apply');
-  await app.flush();
-  expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false);
+  await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
 }
 /** 編集した地物が行の先に出るか。追加だけは、新しい面が後に出る。 */
 const editedFirst = (row: Element): boolean =>
