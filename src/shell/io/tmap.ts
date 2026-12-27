@@ -23,7 +23,7 @@
 import { promisify } from 'node:util';
 import { crc32, deflateRaw, deflateRawSync } from 'node:zlib';
 
-import { strFromU8, strToU8, unzipSync } from 'fflate';
+import { strToU8, unzipSync } from 'fflate';
 
 import { BASEMAP_ENTRY, MANIFEST_ENTRY } from './entry-paths';
 import { SHELL_IO_STRINGS } from './strings';
@@ -208,6 +208,46 @@ export async function buildTmapAsync(
 }
 
 /**
+ * unzipSync は CRC を照合しない。圧縮を解いても JSON として読める破損もあるので、
+ * 使う項目だけ、展開した内容を末尾の一覧と照合する。項目の直前の CRC は空のことがある。
+ */
+function matchesZipChecksums(bytes: Uint8Array, manifest: Uint8Array, image?: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // 末尾のレコードには最大 65535 バイトのコメントが続く。
+  const last = bytes.length - END_RECORD_BYTES;
+  let end = last;
+  while (end >= 0 && last - end <= 0xffff) {
+    if (view.getUint32(end, true) === 0x06054b50 && view.getUint16(end + 20, true) === last - end) break;
+    end--;
+  }
+  if (end < 0 || last - end > 0xffff) return false;
+
+  const count = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  let manifestCrc: number | undefined;
+  let imageCrc: number | undefined;
+  const decoder = new TextDecoder();
+  for (let i = 0; i < count; i++) {
+    if (at + CENTRAL_HEADER_BYTES > end || view.getUint32(at, true) !== 0x02014b50) return false;
+    const nameStart = at + CENTRAL_HEADER_BYTES;
+    const nameEnd = nameStart + view.getUint16(at + 28, true);
+    const next = nameEnd + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+    if (next > end) return false;
+    const name = decoder.decode(bytes.subarray(nameStart, nameEnd));
+    if (name === MANIFEST_ENTRY) manifestCrc = view.getUint32(at + 16, true);
+    if (name === BASEMAP_ENTRY) imageCrc = view.getUint32(at + 16, true);
+    at = next;
+  }
+  return manifestCrc === crc32(manifest) && (image === undefined || imageCrc === crc32(image));
+}
+
+/** 不正な UTF-8 を置換文字に変えると、名前や地物の番号が変わったまま読み込まれる。 */
+function decodeManifest(bytes: Uint8Array): unknown {
+  const json = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  return JSON.parse(json);
+}
+
+/**
  * `.gimoza` のバイト列からマニフェストとベースマップ画像を取り出す（FR-103）。
  * 想定される失敗では例外を投げない。ZIP の破損、必須エントリの欠落、不正なマニフェスト JSON
  * はいずれも `ok: false` を持つ判別可能な結果として返す。
@@ -307,9 +347,13 @@ export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapRe
     };
   }
 
+  if (!matchesZipChecksums(bytes, manifestBytes, baseMapImage)) {
+    return { ok: false, reason: 'corrupt', message: SHELL_IO_STRINGS.notReadableContainer };
+  }
+
   let manifest: unknown;
   try {
-    manifest = JSON.parse(strFromU8(manifestBytes));
+    manifest = decodeManifest(manifestBytes);
   } catch {
     // 部品の英語の例外文は画面へ出さない（B495）。
     return { ok: false, reason: 'corrupt', message: SHELL_IO_STRINGS.unreadableContents };
@@ -344,9 +388,10 @@ export function countFeaturesInTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}):
     return null;
   }
   if (manifestBytes === undefined || manifestBytes.length > maxEntry) return null;
+  if (!matchesZipChecksums(bytes, manifestBytes)) return null;
   let manifest: unknown;
   try {
-    manifest = JSON.parse(strFromU8(manifestBytes));
+    manifest = decodeManifest(manifestBytes);
   } catch {
     return null;
   }
