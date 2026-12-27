@@ -10,7 +10,7 @@ import type { PlacedName } from './name-placement';
 
 const NAME_FONT = '"Yu Mincho", "BIZ UDPMincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif';
 
-/** 1 コマで絵を描き直す時間の枠（ms）。 */
+/** 1 コマで絵を描き直す時間の枠（ms）。面や背景地図を描く時間は含めない。 */
 const REDRAW_BUDGET_MS = 4;
 /** これより大きい絵は持たず、地図に直接描く（画素数）。 */
 const MAX_SPRITE_PIXELS = 3_000_000;
@@ -65,7 +65,8 @@ export class NameSprites {
   private pixels = 0;
   private zoom = 0;
   private settled = true;
-  private deadline = 0;
+  /** このコマで絵を描き直してよい時刻の終わり。最初に描き直すときに決めるので、どのコマでも 1 つは進む。 */
+  private deadline: number | null = null;
   private unfinished = false;
 
   constructor(
@@ -77,7 +78,7 @@ export class NameSprites {
   beginFrame(zoom: number): void {
     this.settled = zoom === this.zoom;
     this.zoom = zoom;
-    this.deadline = this.now() + REDRAW_BUDGET_MS;
+    this.deadline = null;
     this.unfinished = false;
   }
 
@@ -121,6 +122,7 @@ export class NameSprites {
     const width = Math.ceil(((right - left) * p.fontPx + 2 * margin) * dpr);
     const height = Math.ceil(((bottom - top) * p.fontPx + 2 * margin) * dpr);
     if (width * height > MAX_SPRITE_PIXELS) return 'direct';
+    this.deadline ??= this.now() + REDRAW_BUDGET_MS;
     if (this.now() >= this.deadline) {
       this.unfinished = true;
       return old ?? null;

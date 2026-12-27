@@ -36,8 +36,9 @@ function sprites(clock = { time: 0, step: 0 }) {
     },
     () => (clock.time += clock.step),
   );
-  const frame = (p: readonly PlacedNamePrimitive[], zoom: number): boolean => {
+  const frame = (p: readonly PlacedNamePrimitive[], zoom: number, paintMap = (): void => {}): boolean => {
     names.beginFrame(zoom);
+    paintMap();
     for (const one of p) names.draw(target.ctx as unknown as CanvasRenderingContext2D, one, 100, 50, 1);
     return names.needsAnotherFrame;
   };
@@ -74,6 +75,16 @@ describe('NameSprites', () => {
     let frames = 1;
     while (s.frame(many, 10)) frames += 1;
     expect(frames).toBeGreaterThan(1);
+    expect(s.painted()).toBe(6);
+  });
+
+  it('面や背景地図を描くのに時間がかかっても、名前を描き進める', () => {
+    const clock = { time: 0, step: 0 };
+    const s = sprites(clock);
+    const many = [1, 2, 3].map(() => drawn(20, { ...NAME }));
+    s.frame(many, 10, () => {
+      clock.time += 100;
+    });
     expect(s.painted()).toBe(6);
   });
 
