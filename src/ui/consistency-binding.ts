@@ -917,13 +917,7 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
         const own = before.histories.find((h) => h.featureId === proposal.featureId)?.series.entries ?? [];
         const spots = own.flatMap(({ anchor }) => [...anchor.snapshot.vertices.byId.values()]);
         const candidates = [...vertexIdsAtSpots(finalState.histories, proposal.featureId, spots)];
-        const shared = shareVerticesOnBorders(before, finalState, candidates, proposal.anchorTime, proposal.featureId);
-        // 写した形の新しい境には、隣が前から持つ頂点を入れる。
-        const exists = existsDuring(shared.histories, calendar);
-        const followed = followHoldersByYear(before.histories, shared.histories, proposal.featureId, proposal.anchorTime, calendar, exists);
-        const entered = new Set(newlyCited(shared.histories, followed).keys());
-        const histories = followRenumbered(before.histories, followed, entered, proposal.anchorTime, calendar, exists);
-        return histories === shared.histories ? shared : { ...shared, histories };
+        return shareVerticesOnBorders(before, finalState, candidates, proposal.anchorTime, proposal.featureId);
       },
     }),
   });

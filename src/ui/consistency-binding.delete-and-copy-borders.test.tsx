@@ -1,4 +1,5 @@
-// 頂点の削除と錨編集でできた境にも、隣が前から持つ頂点を入れる（要件定義書 §4.7 の原則 9。B973 と同じ決まり）。
+// 頂点の削除と錨編集でできた境にも、隣が前から持つ頂点を入れる（要件定義書 §4.7 の原則 9。B973 と同じ決まり）。錨編集で、写した
+// 期間の途中の年から隣が持つ頂点は入れない（`docs/現状.md` の B841 の残り）。
 //
 //   npx vitest run src/ui/consistency-binding.delete-and-copy-borders.test.tsx
 
@@ -87,12 +88,5 @@ describe('錨編集で写した形の境', () => {
     for (const year of [1000, 1250, 1600]) expect(at(after, 'A', year)).toEqual(at(root, 'A', year));
     expect(at(after, 'N', 1300)).toEqual(at(root, 'N', 1300));
     expect(issues(after)).toEqual([]);
-  });
-
-  it('隣がより新しい年から持つ頂点は、その年から入る', () => {
-    const after = copy(project([hist('A', A), hist('N', [rec('N', 1200, west()), rec('N', 1450, west(M))])]), 1300);
-    expect(at(after, 'A', 1300)).not.toContain('m@10,5');
-    expect(at(after, 'A', 1450)).toContain('m@10,5');
-    expect(starts(after, 'A')).toEqual(['1000', '1300', '1450', '1600']);
   });
 });
