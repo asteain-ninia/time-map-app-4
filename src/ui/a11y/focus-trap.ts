@@ -97,6 +97,15 @@ function takeReturnHint(): HTMLElement | null {
   return h.el;
 }
 
+/**
+ * フォーカスがどの部品にも無いか。押せなくなった部品に残っているときも、無いと答える。ブラウザは、押せなくなった
+ * 部品からフォーカスを外すのを後回しにするので、描き直した直後の `document.activeElement` はまだその部品を指す。
+ */
+export function isFocusLost(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || active.matches(':disabled');
+}
+
 /** 地図の区画。開いた所が残っていない・元から無いときの、Tab の起点。 */
 const MAP_AREA_SELECTOR = '.map-area';
 
@@ -147,11 +156,10 @@ function useRestoreFocus(
       if (requireUnmounted && mountedRef.current) return;
       const chain = returnsToOpener ? openerChainRef.current : [];
       openerChainRef.current = [];
-      const holdsFocus = (): boolean => document.activeElement !== null && document.activeElement !== document.body;
-      if (holdsFocus()) return;
+      if (!isFocusLost()) return;
       const opener = chain[0];
       if (opener?.isConnected === true) opener.focus();
-      if (!holdsFocus()) placeTabStart(chain);
+      if (isFocusLost()) placeTabStart(chain);
     });
   }, [returnsToOpener]);
   // 毎回の描き直しのあとで、根が現れた／消えた瞬間を見る（常に載っている板にも効く）。
@@ -242,7 +250,8 @@ export function useModalKeydown(
  * 板の中の部品が押されて消える（使い方の［閉じる］、［使い方を表示］、断られた後の
  * ［選び直す］）と、ブラウザは焦点を `body` へ落とす。Esc は板の根の `onKeyDown`
  * （`useModalKeydown`）が受けるので、根の外に焦点があると打鍵が届かず、Esc で板を
- * やめられなくなる。描き直しのたびに「焦点が板の中か」を見て、外なら根へ戻す。
+ * やめられなくなる。描き直しのたびに「焦点が板の中か」を見て、外なら根へ戻す。計算の間だけ押せなくなる
+ * ［適用］のように、フォーカスのある部品が押せなくなったときも同じ（{@link isFocusLost}）。
  *
  * 根（`tabIndex={-1}`）へ戻すだけで、中の別の部品へは移さない（`useModalKeydown` が、
  * 根に焦点があるときの最初の Tab を輪の先頭へ引き込む）。
@@ -266,7 +275,10 @@ export function useKeepFocusInModal(rootRef: RefObject<HTMLElement>): void {
       const root = rootRef.current;
       if (root === null) return;
       const active = document.activeElement;
-      if (root.contains(active)) return;
+      if (root.contains(active)) {
+        if (isFocusLost()) root.focus();
+        return;
+      }
       if (active instanceof HTMLElement && active.closest('[aria-modal="true"]') !== null) return;
       root.focus();
     };

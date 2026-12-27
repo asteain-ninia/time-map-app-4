@@ -22,7 +22,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import { DEFAULT_PALETTE_THEME } from '../../domain/coloring/palette';
 import { GRID_SPACINGS_DEG, coerceGridSpacing } from '../../domain/basemap/grid';
-import { useModalKeydown, nextTabForArrow } from '../a11y/index';
+import { isFocusLost, useModalKeydown, nextTabForArrow } from '../a11y/index';
 import { PROPERTY_STRINGS } from '../property/messages';
 import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
@@ -289,7 +289,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   // 届かない）。確認で変更を選ぶと、止めたまま確認だけが消えるので、そのときも入れる。上に別の確認が出ていて
   // 焦点を持っていれば、奪わない。
   useEffect(() => {
-    if (document.activeElement === document.body) dialogRef.current?.focus();
+    if (isFocusLost()) dialogRef.current?.focus();
   }, [locked, backup.pendingShrink]);
 
   return (
