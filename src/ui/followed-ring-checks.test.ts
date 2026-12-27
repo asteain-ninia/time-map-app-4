@@ -33,6 +33,20 @@ it('幅が一周を超えても東西の端の緯度が離れていれば追従�
   expect(checks.yearsOf(F('A'))).toEqual([Y(3000)]);
 });
 
+it('その年に自分で輪の向きを変えてあり、追従では動いていなければ、裏返ったと数えない', () => {
+  const at = (year: number, order: string[], lon: number) => ({
+    year, features: [leafOf('X', order)], vertices: shapeTo(lon),
+  });
+  const reversed = [...IDS].reverse();
+  const before = project([hist('X', [first, at(2000, reversed, 70)])]);
+  const checks = new FollowedRingChecks(calendar);
+  checks.record(before, project([hist('X', [first, at(2000, reversed, 71)])]), X, Y(1000));
+  expect(checks.yearsOf(F('X'))).toEqual([]);
+  // その年の形が追従で裏返れば数える。
+  checks.record(before, project([hist('X', [first, at(2000, reversed, -85)])]), X, Y(1000));
+  expect(checks.yearsOf(F('X'))).toEqual([Y(2000)]);
+});
+
 it('追従した辺が 180 度以上の年だけを覚え、その辺が残る形を断る', () => {
   const edges = new FollowedRingChecks(calendar);
   edges.record(written, followedTo(99), X, Y(1000));

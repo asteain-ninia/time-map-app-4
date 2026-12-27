@@ -14,6 +14,7 @@ import { LONGITUDE_PERIOD, ringLonExtentCenter, samePointAcrossSeam, unwrapRingC
 import { toCellCoordinates } from '../domain/geometry/quantize';
 import { firstRingFlaw, ringCoordinates, type RingFlawDetail } from '../domain/geometry/ring-flaws';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
+import { resolveAt } from '../domain/anchor-series';
 import { findHistoryIn } from '../domain/editing/containing-history';
 import type { DomainProject } from '../domain/persistence/index';
 import type { Calendar } from '../domain/time/calendar';
@@ -83,20 +84,24 @@ export class FollowedRingChecks {
   /** `time` の年に削った形 `trimmed` を書いた根 `written` と、その頂点の追従まで終えた根 `followed` を比べる。 */
   record(written: DomainProject, followed: DomainProject, trimmed: LeafFeature, time: TimePoint): void {
     if (written === followed) return;
-    const base = findHistoryIn(written.histories, trimmed.id)?.history.series.entries ?? [];
-    const own = base.find((entry) => compareTime(entry.start, time, this.calendar) === 0);
-    if (own === undefined) return;
+    const base = findHistoryIn(written.histories, trimmed.id)?.history.series ?? { entries: [] };
     for (const entry of findHistoryIn(followed.histories, trimmed.id)?.history.series.entries ?? []) {
-      if (compareTime(entry.start, time, this.calendar) <= 0 || base.includes(entry)) continue;
+      if (compareTime(entry.start, time, this.calendar) <= 0 || base.entries.includes(entry)) continue;
       this.forget(trimmed.id, entry.start);
       const feature = entry.anchor.snapshot.features.find((f) => f.id === trimmed.id);
-      if (feature?.kind !== 'leaf') continue;
+      // 比べる相手は、同じ年の、追従する前に有効だった形。`time` の年の形と比べると、その年に自分で輪の向きを変えてある記録を、
+      // 追従で裏返ったと読み違える。
+      const prior = resolveAt(base, entry.start, this.calendar);
+      if (feature?.kind !== 'leaf' || prior.kind !== 'present') continue;
+      const { features, vertices } = prior.entry.anchor.snapshot;
+      const was = features.find((f) => f.id === trimmed.id);
+      if (was?.kind !== 'leaf') continue;
       for (const ring of feature.shape.rings) {
-        const prior = trimmed.shape.rings.find((r) => r.id === ring.id);
-        // 追従は並びを変えずに番号と座標だけを替える。並びの長さが違う輪は、その年の自分の記録の形。
+        const from = was.shape.rings.find((r) => r.id === ring.id);
+        // 追従は並びを変えずに番号と座標だけを替える。
         // 世界を一周する輪は、経度の範囲が決まらないので見ない。
-        if (prior === undefined || prior.vertexIds.length !== ring.vertexIds.length || ring.circlingSide !== undefined) continue;
-        const before = ringCoordinates(prior.vertexIds, own.anchor.snapshot.vertices);
+        if (from === undefined || from.vertexIds.length !== ring.vertexIds.length || ring.circlingSide !== undefined) continue;
+        const before = ringCoordinates(from.vertexIds, vertices);
         const after = ringCoordinates(ring.vertexIds, entry.anchor.snapshot.vertices);
         if (before === undefined || after === undefined) continue;
         const problem = problemAfterMove(ring.id, before, after);

@@ -396,6 +396,7 @@ export const RAW_RESOLVE_AT_FILES = {
   'src/ui/consistency-resolution.ts': 'B198: 切り口を後の年で引き直す前に、解決前の記録で同じ錨が効くことを確かめる（別の錨の形を戻さない）。削りを止める年に、直轄領の記録が続いているかを見る。地物の存在と座標は断面で読む',
   'src/ui/consistency-interval-binding.ts': '存続期間の編集の前後の記録どうしを比べる（新しく効くようになった区間）',
   'src/ui/vertex-divergence-gate.ts': '確定の前後の記録どうしを比べる（共有頂点の座標の食い違い）',
+  'src/ui/followed-ring-checks.ts': '削った面が残した面の頂点に追従する前と後の、同じ年の記録どうしを比べる（輪が壊れたか）',
   'src/ui/consistency-overlap-detector.ts':
     '確定の前後の記録どうしを比べる（後の年の切れ目で、錨の変わる履歴の地物の形と所属が前の切れ目と同じか）',
   'src/ui/file-ops/FileOpsController.tsx': '保存の前の確認の文に出す名前を、その年の記録から引く（記録の食い違いを言う文）',
