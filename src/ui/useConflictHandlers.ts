@@ -572,9 +572,10 @@ export function useConflictHandlers({
       const preference = renames === undefined ? conflictState?.preference : { ...conflictState?.preference, vertexRenames: renames };
       const topBefore = historyRef.current.undoStack.at(-1);
       let addNote: string | null = null;
+      let addDepthNote: string | null = null;
       let gone: string;
       if (addedId !== undefined) {
-        ({ parentNote: addNote, gone } = recordAddCommit(result, addedId, preference, conflictAt));
+        ({ parentNote: addNote, depthNote: addDepthNote, gone } = recordAddCommit(result, addedId, preference, conflictAt));
       } else {
         gone = recordCommit(result, preference, conflictAt, {
           recolored: conflictState?.recolored,
@@ -626,6 +627,7 @@ export function useConflictHandlers({
           featureByIdAt(result.state, conflictAt, conflictState.endsJoinedIn) !== undefined) {
         statusMessageStoreRef.current?.noticeAfter(APP_STRINGS.addedEndsJoined);
       }
+      if (addDepthNote !== null) statusMessageStoreRef.current?.noticeAfter(addDepthNote);
       announceUnperformedRequest(conflictState);
       // 直接の確定（`onReparentCommitted`）と同じく、移した先の上位領域の行を地物一覧で開く（B589）。
       if (result.status === PROCESS_STATUS.Committed && conflictState?.movedIds !== undefined) {
