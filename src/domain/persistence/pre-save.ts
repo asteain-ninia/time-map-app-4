@@ -74,7 +74,7 @@ export interface PreSaveProblem {
   readonly atTime?: TimePoint;
   /**
    * 下位領域を持つ末端地物のときだけ: 直轄領を作れない形で、次に開くときの既定の修復が「そのまま残す」になるか
-   * （読み込みの修復と同じ判定。`repair.ts` の `leafWithChildrenCannotSettle`）。
+   * （`repair.ts` の `leafWithChildrenCannotSettle`。ほかの問題の修復が先に当たって作れるようになることまでは見ない）。
    */
   readonly keptByDefault?: boolean;
 }

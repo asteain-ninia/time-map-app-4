@@ -53,7 +53,7 @@ import {
   validateRingHierarchy,
   type RingValidationResult,
 } from '../ring-hierarchy';
-import { getVertex, setVertex, type Vertex, type VertexStore } from '../vertex';
+import { getVertex, setVertices, type Vertex, type VertexStore } from '../vertex';
 import { CIRCLING_PROBLEM, circlingProblem } from '../world-ring/circling-draft';
 import { continuousCorners, POLE_CORNER_PROBLEM, poleCornerProblem } from '../world-ring/pole-corner';
 import { circlingRing } from '../world-ring/world-ring';
@@ -179,7 +179,7 @@ function commitIfValid(
   store: VertexStore,
   ring: MintedRing,
 ): RingCommandResult {
-  const vertices = withVertices(store, ring.vertices);
+  const vertices = setVertices(store, ring.vertices);
   const shape = canonicalWholeWorld(drawn, (id) => getVertex(vertices, id)?.coordinate);
   const validation = validateCandidate(shape, vertices);
   if (!validation.valid) return reject(RING_REJECT.HierarchyInvalid, validation);
@@ -283,12 +283,17 @@ function parentDepthOf(shape: Shape, ring: Ring): number {
   return depth;
 }
 
+/** 1 点目が `point` の輪の親になる輪。どの穴の中でもない飛び地なら undefined。 */
+export function ringParentAt(shape: Shape, mode: RingAddMode, store: VertexStore, point: WorldCoordinate): Ring | undefined {
+  return mode === RING_ADD_MODE.Hole
+    ? enclosingTerritoryFor(shape, store, point)
+    : enclosingHoleFor(shape, store, point);
+}
+
 /** 1 点目 `point` から描く輪が、穴か飛び地かと、その輪を入れる一周の輪郭の側。 */
 export function ringPlacementAt(shape: Shape, store: VertexStore, point: WorldCoordinate): RingPlacement {
   const mode = classifyFirstClick(shape, store, point);
-  const container = mode === RING_ADD_MODE.Hole
-    ? enclosingTerritoryFor(shape, store, point)
-    : enclosingHoleFor(shape, store, point);
+  const container = ringParentAt(shape, mode, store, point);
   if (container !== undefined && isWholeWorldOutline(container)) return { mode, containerSide: EITHER_SIDE };
   return { mode, containerSide: container?.circlingSide ?? null };
 }
@@ -328,7 +333,7 @@ export function addHole(
 ): RingCommandResult {
   const problem = drawnRingProblem(vertices, circlingSide);
   if (problem !== null) return reject(problem);
-  const parent = enclosingTerritoryFor(feature.shape, store, vertices[0]!);
+  const parent = ringParentAt(feature.shape, RING_ADD_MODE.Hole, store, vertices[0]!);
   if (parent === undefined) return reject(RING_REJECT.NoEnclosingTerritory);
 
   const built = mintRingVertices(vertices, ids, shares, store);
@@ -367,7 +372,7 @@ export function addEnclave(
 ): RingCommandResult {
   const problem = drawnRingProblem(vertices, circlingSide);
   if (problem !== null) return reject(problem);
-  const parentHole = enclosingHoleFor(feature.shape, store, vertices[0]!);
+  const parentHole = ringParentAt(feature.shape, RING_ADD_MODE.Enclave, store, vertices[0]!);
   const built = mintRingVertices(vertices, ids, shares, store);
   const enclaveRing = createTerritoryRing(ids.nextRingId(), built.vertexIds, parentHole?.id, circlingSide);
   const shape = createShape([...feature.shape.rings, enclaveRing]);
@@ -570,13 +575,6 @@ function mintRingVertices(
     vertexIds.push(vertex.id);
   });
   return { vertices, reusedVertices, vertexIds };
-}
-
-/** A vertex store with the given bodies set (immutable copy). */
-function withVertices(store: VertexStore, vertices: readonly Vertex[]): VertexStore {
-  let next = store;
-  for (const v of vertices) next = setVertex(next, v);
-  return next;
 }
 
 export { classifyFirstClick };

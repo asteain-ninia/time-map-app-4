@@ -16,7 +16,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { timePointYear } from '../../domain/time/time-point';
+import { getCalendar } from '../../domain/time/calendar';
+import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 import { BLOCKED, pressHistoryKey, typeInto } from '../../test-support/text-typing';
 import { COMMAND_ID, CommandRegistry } from '../shell/commands';
 import { buildDefaultKeymap } from '../shell/default-keymap';
@@ -24,7 +25,9 @@ import { moveTrailerKey, StatusMessageStore } from '../shell/status-message';
 import { useShortcuts } from '../shell/useShortcuts';
 import { EDIT_MODE } from '../state/session';
 import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
+import { viewFromTimePoints } from '../time/timebar';
 
+import { RailTicks } from './RailTicks';
 import { Timeline } from './Timeline';
 import { RAIL_STRINGS } from './rail-strings';
 import { YMD_ERROR_TEXT } from './strings';
@@ -585,6 +588,24 @@ describe('U-8 / HB-13 — ±1 の送りと再生の文字と読み上げ名は�
     expect(ticks.querySelector('[data-testid="timeline-ticks-unit"]')?.textContent).toContain(
       '年',
     );
+  });
+
+  it('B913: 日まで拡大して目盛りが日付になったら、単位も「日」と言う', () => {
+    const calendar = getCalendar('gregorian');
+    render(
+      <RailTicks
+        view={viewFromTimePoints(timePointYearMonthDay(1200, 12, 30), timePointYearMonthDay(1200, 12, 31), 1000, calendar)}
+        calendar={calendar}
+        fraction={0}
+        currentTimeLabel="1200年12月30日"
+        playheadOutside={false}
+        onDragStart={() => {}}
+        onFraction={() => {}}
+        onArrowStep={() => {}}
+      />,
+    );
+    expect(screen.getAllByTestId('timeline-tick-label').map((e) => e.textContent)).toEqual(['1200年12月30日', '1200年12月31日']);
+    expect(screen.getByTestId('timeline-ticks-unit').textContent).toBe('単位: 日');
   });
 });
 

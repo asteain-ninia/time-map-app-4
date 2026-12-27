@@ -24,7 +24,7 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { checkConsistency, NEVER_EXISTS_DETAIL } from './consistency';
 import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize } from './index';
-import { autoRepairOnLoad, REPAIR_OPTION, repairOptionsInContext } from './repair';
+import { autoRepairOnLoad, LEAF_DEFAULT, leafWithChildrenCannotSettle, REPAIR_OPTION, repairOptionsInContext } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
 import { checkBeforeSave, isBlockingPreSaveProblem, preSaveConfirmLines, PRE_SAVE_PROBLEM } from './pre-save';
 import type { DomainProject, FeatureHistory } from './serialize';
@@ -187,7 +187,7 @@ describe('どの年にも存在しない記録は、年を持たない 1 行で�
     const root = project([history('Q', [[1000, null, aggregate('Q'), []]])]);
     expect(issues(root)).toEqual([`shape-preservation:${NEVER_EXISTS_DETAIL.Aggregate}@:Q`]);
     const row = checkConsistency(root, calendar).inconsistencies[0]!;
-    const ctx = repairOptionsInContext(row, root, calendar);
+    const ctx = repairOptionsInContext(row, LEAF_DEFAULT.Materialize);
     expect(ctx.options.map((o) => o.id)).toEqual([REPAIR_OPTION.KeepEmptyAggregate]);
     expect(ctx.note).toBeUndefined();
 
@@ -209,7 +209,7 @@ describe('どの年にも存在しない記録は、年を持たない 1 行で�
     ]);
     expect(issues(root)).toEqual([`tree-topology:${NEVER_EXISTS_DETAIL.DirectDomain}@:D`]);
     const row = checkConsistency(root, calendar).inconsistencies[0]!;
-    expect(repairOptionsInContext(row, root, calendar).options.map((o) => o.id)).toEqual([
+    expect(repairOptionsInContext(row, LEAF_DEFAULT.Materialize).options.map((o) => o.id)).toEqual([
       REPAIR_OPTION.KeepDirectDomainWithoutParent,
       REPAIR_OPTION.DropTopologyFeature,
     ]);
@@ -231,7 +231,7 @@ describe('どの年にも存在しない記録は、年を持たない 1 行で�
     const root = project([history('D', [[1000, null, d.feature, d.vertices]])]);
     expect(issues(root)).toEqual(['tree-topology:dangling-parent@1000:D']);
     const row = checkConsistency(root, calendar).inconsistencies[0]!;
-    expect(repairOptionsInContext(row, root, calendar).options.map((o) => o.id)).toEqual([
+    expect(repairOptionsInContext(row, LEAF_DEFAULT.Materialize).options.map((o) => o.id)).toEqual([
       REPAIR_OPTION.DetachToTopLevel,
       REPAIR_OPTION.DropTopologyFeature,
     ]);
@@ -311,7 +311,7 @@ describe('保存の前の確認は、下位領域を持つ末端地物も聞く�
     const c = area('C', [[6.8372093, 0.0697676], [9.8372093, 3.0697676], [8.6472094, 3.5797677], [5.6472094, 0.5797677]], { parentId: asFeatureId('P') });
     const root = project([history('P', [[1100, null, p.feature, p.vertices]]), history('C', [[1100, null, c.feature, c.vertices]])]);
     const inc = checkConsistency(root, calendar).inconsistencies.find((i) => i.detail === 'leaf-with-children')!;
-    expect(repairOptionsInContext(inc, root, calendar).options[0]?.id).toBe(REPAIR_OPTION.KeepLeafWithChildren);
+    expect(leafWithChildrenCannotSettle(root, inc, calendar)).toBe(true);
     expect(preSaveConfirmLines(checkBeforeSave(root, calendar), () => '王国', (at) => `${String(at.year)}年`)).toEqual([
       '「王国」は、1100年に単独の面のまま下位領域を持っています → 次回開くときに、修復方法を確認します（直轄領を自動生成できない形のため、既定ではそのまま残します）',
     ]);

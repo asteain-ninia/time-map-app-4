@@ -151,6 +151,24 @@ describe('readTmap size caps (Codex MED)', () => {
   });
 });
 
+describe('読み込む ZIP の項目の名前', () => {
+  const manifest = new TextEncoder().encode('{"version":"tmap/1"}');
+
+  it('フォルダの外を指す名前・絶対パス・__proto__ の項目があっても、決まった 2 つだけを取り出す', () => {
+    const zipped = zipSync({
+      '../../evil.txt': new Uint8Array([1]),
+      'C:/Windows/evil.txt': new Uint8Array([2]),
+      'xxprotoxx': new Uint8Array([3]),
+      [MANIFEST_ENTRY]: manifest,
+      [BASEMAP_ENTRY]: new Uint8Array([9]),
+    });
+    // zipSync は `__proto__` という名前を書けないので、同じ長さの名前を後から書き替える。
+    const patched = Buffer.from(Buffer.from(zipped).toString('latin1').replaceAll('xxprotoxx', '__proto__'), 'latin1');
+    const res = readTmap(new Uint8Array(patched));
+    expect(res).toEqual({ ok: true, contents: { manifest: { version: 'tmap/1' }, baseMapImage: new Uint8Array([9]) } });
+  });
+});
+
 // GPT-5.6 Sol レビュー #2 — 展開後「合計」サイズ上限(個別には通る複数エントリの合算 OOM 封鎖)。
 describe('readTmap total-size cap (Sol review #2)', () => {
   it('rejects when the SUMMED expanded size exceeds the total cap', () => {

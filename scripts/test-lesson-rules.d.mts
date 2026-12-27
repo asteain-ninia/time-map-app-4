@@ -10,6 +10,7 @@ export declare function ringNestingRestrictedSyntax(): readonly { selector: stri
 export declare const RING_RELATION_OWNER_FILE: string;
 export declare function ringRelationRestrictedSyntax(): readonly { selector: string; message: string }[];
 export declare function reactWheelRestrictedSyntax(): readonly { selector: string; message: string }[];
+export declare function loadingStyleRestrictedSyntax(): readonly { selector: string; message: string }[];
 export declare const POINT_CONTAINMENT_PREDICATES: readonly string[];
 export declare const FIRST_VERTEX_PROBE_NOTE: string;
 export declare const RAW_PARENT_ID_READ_FILES: Readonly<Record<string, string>>;

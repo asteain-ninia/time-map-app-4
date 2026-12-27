@@ -267,6 +267,26 @@ const world = (bFrom: When, bEnd?: When, laterSame = true): Session =>
   new Session([history(laterSame ? [[1000, A], [1300, A_LATER]] : [[1000, A]]), history([[bFrom, B]], bEnd)]);
 
 describe('B673: 存続期間を延ばした期間の角を、隣の面情報と同じ頂点にする', () => {
+  it.each([1600, null])('B840: 終了年を %s に変え、隣が二度入れ替わっても、どの年も境の両端を共有する', (end) => {
+    const own = ['g10_0', 'g10_10'];
+    const s = new Session([
+      history([[1000, A]], 1200),
+      history([[1000, B]], 1200),
+      history([[1200, box('c', 10, 20, 0, 10, 'シー', own)]], 1400),
+      history([[1400, box('d', 10, 20, 0, 10, 'ディー', own)]]),
+    ]);
+    expect(s.seams()).toEqual([]);
+    s.end('a', 1000, end);
+    for (const [year, id] of [[1000, 'b'], [1200, 'c'], [1400, 'd']] as const) {
+      for (const lat of [0, 10]) {
+        expect(s.idAt(year, 'a', 10, lat)).toBe(s.idAt(year, id, 10, lat));
+      }
+    }
+    expect(s.spans('a')).toHaveLength(1);
+    expect(s.seams()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
   it('開始年を、分割した年より古い年へ動かす: 延ばした期間の角を共有し、逆の順で操作した記録と同じになる', () => {
     const s = world(1200);
     s.split(1200, 'a', CUT);

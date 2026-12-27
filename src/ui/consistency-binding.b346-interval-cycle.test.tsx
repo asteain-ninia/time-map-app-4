@@ -178,7 +178,9 @@ describe('B346: 歴史の錨の削除・開始年の移動で、地物が互い�
     const tried = tryInterval(root, buildDeleteAnchorIntent(fid('F'), anchorIdOf(root, 'F', 2500)));
     expectRefusedAsParentBelowSelf(tried, 2500, 'B');
     if (tried.outcome !== 'refused') return;
-    expect(anchorDeleteRefusalMessage(tried.reason)).toBe(intervalRejectionMessage(tried.reason));
+    expect(anchorDeleteRefusalMessage(tried.reason)).toBe(
+      intervalRejectionMessage(tried.reason, PROPERTY_STRINGS.anchorDeleteFailedPrefix),
+    );
   });
 
   it('F の 2500 年の歴史の錨の開始年を 3000 年へ動かすと、2500 年から 3000 年まで同じ形になるので断る', () => {

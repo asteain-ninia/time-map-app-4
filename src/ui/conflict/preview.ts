@@ -41,8 +41,8 @@ import {
   buildFeaturePrimitives,
   ringCentroid,
   shapeRect,
-  type WorldRect,
 } from '../../render/feature-layer';
+import type { WorldRect } from '../../render/visible-extent';
 
 // --- shapes input (the U13/host adapter, 教訓 5.33) -------------------------
 //

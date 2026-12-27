@@ -22,6 +22,7 @@ import {
   RING_ADD_MODE,
   canConfirm,
   readRingCircling,
+  type DraftEdge,
   type RingAddDraft,
   type RingAddMode,
 } from '../domain/ring-edit/index';
@@ -164,6 +165,16 @@ function closingPrimitives(draft: RingAddDraft, { closing }: DraftOutline, style
   ];
 }
 
+/** 穴・飛び地の制約（FR-25）に反している線。面の追加の、保存できない長い線と同じ赤で描く。 */
+function breakPrimitives(edges: readonly DraftEdge[]): DrawPrimitive[] {
+  return edges.map((edge) => ({
+    kind: 'line',
+    points: edge.map(toWorldPoint),
+    widthPx: DEFAULT_ADD_STYLE.longEdgeWidthPx,
+    stroke: DEFAULT_ADD_STYLE.longEdgeStroke,
+  }));
+}
+
 /** 作成中の輪が世界を一周する輪郭なら、その輪。一周しないか、まだ描けない並びなら null。 */
 function drawableCircling(draft: RingAddDraft): CirclingRing | null {
   const ring = readRingCircling(draft)?.ring;
@@ -202,6 +213,7 @@ function snapRingPrimitives(draft: RingAddDraft, circled: boolean, style: RingEd
  * 順序は配置済みの辺、半透明のクロージング線、カーソル追従のプレビュー用の辺とマーカー、
  * 配置済み頂点のマーカー、吸着の予告（琥珀の輪。吸着先の既存の頂点があるときだけ）である。作成中の形が `null`（リング追加が進行中でない状態）のときは、
  * falsy な値で処理を飛ばさず、有効な空のフレームとして `[]` を返す（教訓 5.18）。
+ * `broken` は穴・飛び地の制約に反している線（`ringDraftBreak`）で、辺の上に赤で重ねる。
  * 世界を一周する輪郭（FR-07）では、置いた辺とクロージング線の代わりに 1 周の破線を描く。
  * サイズはすべて画面座標で固定する（FR-17）。座標変換と日付変更線をまたぐ複製は U17 が行う
  * （FR-07）。
@@ -209,6 +221,7 @@ function snapRingPrimitives(draft: RingAddDraft, circled: boolean, style: RingEd
 export function buildRingEditPrimitives(
   draft: RingAddDraft | null,
   style: RingEditStyle = DEFAULT_RING_EDIT_STYLE,
+  broken: readonly DraftEdge[] = [],
 ): DrawPrimitive[] {
   if (draft === null) return [];
   const circling = drawableCircling(draft);
@@ -217,6 +230,7 @@ export function buildRingEditPrimitives(
     ...(circling === null
       ? [...placedEdgePrimitives(draft, outline, style), ...closingPrimitives(draft, outline, style)]
       : circlingPrimitives(circling, draft, style)),
+    ...breakPrimitives(broken),
     ...previewPrimitives(draft, outline, style),
     ...markerPrimitives(draft, outline, style),
     // 吸着の予告は最前面に描き、配置される場所を隠さないようにする（地物の追加と同じ）。

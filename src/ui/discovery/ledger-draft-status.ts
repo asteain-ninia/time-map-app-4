@@ -20,12 +20,35 @@
 // 無いと、差し替え後の文脈変化の判定が「年・鍵・道具が変わったので捨てました」と
 // 言い、自分で捨てると答えた直後なのに理由が合わなかった。同じ id の地物が新しい
 // 文書にも居る形では文脈変化の判定が発火せず、旧文書の打ちかけが残る形も防ぐ。
+//
+// その場編集の欄が開いているか（まだ何も打っていないときも含む）は `get` で聞ける。最初の案内が、欄の開いている間は
+// 出ないために使う（B915）。
 
 export class LedgerDraftStatusStore {
+  private open = false;
+  private readonly openListeners = new Set<() => void>();
   private replacementDraft: object | null = null;
   private holds = 0;
   private readonly releaseListeners = new Set<() => void>();
   private readonly discardListeners = new Set<() => void>();
+
+  /** その場編集の欄が開いていれば真、開いていなければ null。 */
+  readonly get = (): true | null => (this.open ? true : null);
+
+  /** 欄が開いたとき・閉じたときに呼ぶ。返した関数で外す。 */
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.openListeners.add(listener);
+    return () => {
+      this.openListeners.delete(listener);
+    };
+  };
+
+  /** 欄が開いているかを一覧が知らせる。 */
+  setOpen(open: boolean): void {
+    if (this.open === open) return;
+    this.open = open;
+    for (const listener of this.openListeners) listener();
+  }
 
   /** 文書を入れ替える前に比べる同一性。入力値自体は呼び出し側に渡さない。 */
   readReplacementDraft(): object | null {

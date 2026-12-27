@@ -8,6 +8,7 @@ import {
   type IntervalCommitHandlers,
   type ImmediateIntervalIntent,
   type IntervalBoundaryIntent,
+  type IntervalRejectReason,
   type PropertySaveStep,
   cascadedImpactLines,
   cascadedImpactsFrom,
@@ -587,6 +588,23 @@ function rootBeforeStep(
   return k === 0 ? { ok: true, root } : rootAfterSteps(root, steps.slice(0, k));
 }
 
+/** `steps` の中に、存続期間の操作 `op` があるか。 */
+const hasOp = (steps: readonly (ImmediateIntervalIntent | PropertySaveStep)[], op: ImmediateIntervalIntent['op']): boolean =>
+  steps.some((s) => 'op' in s && s.op === op);
+
+/** 確定の手続きの断り `message` に、歴史の錨の削除と［保存］のどちらの断りかを付ける（B914）。 */
+function refusalText(steps: readonly (ImmediateIntervalIntent | PropertySaveStep)[], message: string): string {
+  if (hasOp(steps, ANCHOR_INTERVAL_OP.EndHere)) return message;
+  return `${hasOp(steps, ANCHOR_INTERVAL_OP.Delete) ? PROPERTY_STRINGS.anchorDeleteFailedPrefix : PROPERTY_STRINGS.saveFailedPrefix}${message}`;
+}
+
+/** 記録を変えられない理由の文。歴史の錨の削除なら、頭を削除の断りにする（B914）。 */
+function refusalReasonText(steps: readonly (ImmediateIntervalIntent | PropertySaveStep)[], reason: IntervalRejectReason): string {
+  return hasOp(steps, ANCHOR_INTERVAL_OP.Delete)
+    ? intervalRejectionMessage(reason, PROPERTY_STRINGS.anchorDeleteFailedPrefix)
+    : intervalRejectionMessage(reason);
+}
+
 /** `run` を走らせる。例外は断りの文に変えて受け口へ渡し、`undefined` を返す。 */
 function refusingOnThrow<T>(onRefused: IntervalCommitHandlers['onRefused'], run: () => T): T | undefined {
   try {
@@ -652,23 +670,24 @@ export function useAnchorIntervalDispatch({
       steps: readonly (ImmediateIntervalIntent | PropertySaveStep)[],
       handlers: HostIntervalCommitHandlers,
       edited?: ReturnType<typeof editRecordSteps>,
-    ): boolean => refusingOnThrow(handlers.onRefused, () => {
+    ): boolean => refusingOnThrow((message) => handlers.onRefused(refusalText(steps, message)), () => {
       const { onCommitted, draftSettled, onRecorded, onRefused } = handlers;
       const root = store.getState().domain;
       const [{ featureId }] = steps as [(typeof steps)[number]];
       // 手続きの断り: 読み込みの間（B120）と、共有頂点の座標の食い違い（B131）。状態行でも言う。
       const refuse = (message: string): void => {
-        statusMessageStore.failure(message);
-        onRefused(message);
+        const text = refusalText(steps, message);
+        statusMessageStore.failure(text);
+        onRefused(text);
       };
       const prepared = intervalBinding.prepare(steps, edited);
       if (!prepared.ok) {
         const { reason, alone } = prepared;
-        if (alone === undefined) onRefused(intervalRejectionMessage(reason));
+        if (alone === undefined) onRefused(refusalReasonText(steps, reason));
         else startEditProcess(intervalBinding, alone, (result) => {
           if (result === undefined) return;
           if (result.status === PROCESS_STATUS.Rejected) refuse(result.message);
-          else onRefused(intervalRejectionMessage(reason));
+          else onRefused(refusalReasonText(steps, reason));
         });
         return false;
       }
@@ -773,7 +792,7 @@ export function useAnchorIntervalDispatch({
           result.command, { featureId }, recolorAt, undoLabelAt, recolored ? result.command : undefined,
         );
         if (!recorded) {
-          onRefused(APP_STRINGS.editRefusedDuringLoad);
+          onRefused(refusalText(steps, APP_STRINGS.editRefusedDuringLoad));
           return false;
         }
         const live = store.getState().domain;
@@ -790,7 +809,7 @@ export function useAnchorIntervalDispatch({
       };
       let recorded = false;
       startEditProcess(intervalBinding, proposal, (result) => {
-        if (result !== undefined) recorded = refusingOnThrow(onRefused, () => settle(result)) === true;
+        if (result !== undefined) recorded = refusingOnThrow((message) => onRefused(refusalText(steps, message)), () => settle(result)) === true;
       });
       return recorded;
     }) === true,
@@ -830,7 +849,7 @@ export function useAnchorIntervalDispatch({
         }
         return commitSteps([intent], handlers);
       },
-      dispatchPropertySave: (steps, handlers) => refusingOnThrow(handlers.onRefused, () => {
+      dispatchPropertySave: (steps, handlers) => refusingOnThrow((message) => handlers.onRefused(refusalText(steps, message)), () => {
         const before = store.getState();
         // 名前などと一緒には保存できない形は、確認に答えても変わらないので、聞く前に断る。断りの文は確定が選ぶ
         // （存続期間だけでも断られるなら、その理由を言う）。下のループは途中の操作までしか当てないので、選べない。
