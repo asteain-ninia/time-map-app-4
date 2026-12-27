@@ -93,35 +93,6 @@ export function childrenOf(shape: Shape, ringId: RingId): readonly Ring[] {
   return shape.rings.filter((r) => parentIdOf(r) === ringId);
 }
 
-/** Top-level rings of a shape (no parent). Empty is a legal value (教訓5.18). */
-export function topLevelRings(shape: Shape): readonly Ring[] {
-  return shape.rings.filter((r) => parentIdOf(r) === undefined);
-}
-
-/**
- * Hierarchy depth of a ring, derived purely from parent links: an outermost
- * territory is 0, and each step inward (+1). Returns undefined when the parent
- * chain is broken (a dangling parent reference) or cyclic — callers treat that
- * as a structural defect rather than a depth. Never stored on the ring.
- */
-export function ringDepth(shape: Shape, ringId: RingId): number | undefined {
-  const byId = indexById(shape);
-  let current = byId.get(ringId);
-  if (current === undefined) return undefined;
-  let depth = 0;
-  const seen = new Set<RingId>();
-  while (true) {
-    if (seen.has(current.id)) return undefined; // cycle
-    seen.add(current.id);
-    const parentId = parentIdOf(current);
-    if (parentId === undefined) return depth;
-    const parent = byId.get(parentId);
-    if (parent === undefined) return undefined; // dangling parent
-    current = parent;
-    depth += 1;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Structured validation result (shared by real-time + pre-commit; 教訓5.26)
 // ---------------------------------------------------------------------------

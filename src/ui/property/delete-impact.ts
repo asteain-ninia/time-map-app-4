@@ -145,7 +145,7 @@ export function buildDeleteImpactView(input: {
   // 消せなくする側は方針 (い) の振る舞いである。
   //
   // **器は止められる形のまま残してある**（`blockedReason`）。裁定が (い) へ転んだら、
-  // ここで `deleteRejectMessage(...)` を返すだけで実行ボタンが灰色になって理由が
+  // ここで断りの文を返すだけで実行ボタンが灰色になって理由が
   // 脇に出る ―― 画面は作り直さない（§A.3 の「方針中立の UI 契約」）。
   const caution: readonly string[] =
     impact.verdict.kind === DELETE_VERDICT.Rejected

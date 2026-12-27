@@ -19,7 +19,6 @@ import type { PolygonShapePrimitive } from '../../render/map-renderer';
 import {
   PREVIEW_COLORS,
   buildConflictPreview,
-  conflictBounds,
   fitCameraToRect,
   remainingArea,
   type ConflictShapes,
@@ -112,17 +111,6 @@ describe('fitCameraToRect', () => {
   });
 });
 
-describe('conflictBounds', () => {
-  it('unions the two shapes and the overlap', () => {
-    const r = conflictBounds(SHAPES, OVERLAP);
-    expect(r).toEqual({ minLon: 0, minLat: 0, maxLon: 15, maxLat: 10 });
-  });
-  it('empty inputs fall back to a finite window', () => {
-    const r = conflictBounds({ aFeatureId: FA, aShape: [], bFeatureId: FB, bShape: [] }, []);
-    expect(Number.isFinite(r.minLon)).toBe(true);
-  });
-});
-
 describe('remainingArea (差分の見える化, 教訓 5.1)', () => {
   it('subtracts the priority shape from the adjusted one', () => {
     const remaining = remainingArea(SQUARE_B, SQUARE_WITH_HOLE);
@@ -157,6 +145,16 @@ describe('buildConflictPreview (受け入れ基準 3)', () => {
     expect(fills).toContain(PREVIEW_COLORS.remaining);
     expect(fills).toContain(PREVIEW_COLORS.overlap);
     expect(fills).not.toContain(PREVIEW_COLORS.neutral);
+  });
+
+  it('形がどれも空でも、カメラは有限の値になる', () => {
+    const { camera } = buildConflictPreview(
+      { ...CONFLICT, overlap: [] },
+      { aFeatureId: FA, aShape: [], bFeatureId: FB, bShape: [] },
+      { viewport: VIEWPORT, priorityFeatureId: undefined },
+    );
+    expect(camera).toMatchObject({ centerLon: 0, centerLat: 0 });
+    expect(camera.zoom).toBeCloseTo(200 / 1.3);
   });
 
   it('same inputs ⇒ same primitives (pure, 教訓 5.41)', () => {

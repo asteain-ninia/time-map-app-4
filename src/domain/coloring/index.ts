@@ -49,7 +49,6 @@ export {
   type ColorPlan,
   type PeriodNeighbor,
   computeColorPlan,
-  computeColorPlanFor,
 } from './auto-color';
 
 export {

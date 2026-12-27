@@ -95,7 +95,6 @@ export const PROPERTY_STRINGS = {
   fillColorLabel: '塗り色',
   selectedColorLabel: '選択時色',
   borderColorLabel: '境界色',
-  saveButton: '保存',
   /**
    * 「閲覧のみ」のあいだ、保存の列の代わりに出す断り書き。
    *
