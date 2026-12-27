@@ -5,7 +5,10 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../../domain/coordinate';
+import type { LeafFeature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
+import { asRingId, asVertexId } from '../../domain/ids';
+import { createShape, createTerritoryRing } from '../../domain/ring';
 import { F, Y, hist, leafOf, project, verts } from '../fixtures-vanish-shape';
 import type { LonLat } from '../fixtures-world-circling';
 import { createKnifeBootstrap, createSharedIdMint } from '../tool-bootstraps';
@@ -19,8 +22,8 @@ const land = (id: string, corners: Corners) => hist(id, [{
   vertices: verts(Object.entries(corners).map(([v, [lon, lat]]) => [v, lon, lat])),
 }]);
 
-/** 道具で `T` に閉じた線を引いて［分断線を確定］を押す。 */
-function confirmCut(root: ReturnType<typeof project>, line: readonly LonLat[]) {
+/** 道具で `T` に線を引いて［分断線を確定］を押す。 */
+function confirmCut(root: ReturnType<typeof project>, line: readonly LonLat[], { closed = true } = {}) {
   const { ids, reusableVertex, cutRefusal, resolveFeature, resolveStore, startProcess } =
     createKnifeBootstrap(() => root, () => Y(1000), createSharedIdMint(() => root), () => true);
   const { result } = renderHook(() => useKnifeTool({
@@ -32,7 +35,7 @@ function confirmCut(root: ReturnType<typeof project>, line: readonly LonLat[]) {
   act(() => { result.current.start(); });
   act(() => { result.current.selectTarget(F('T')); });
   for (const [lon, lat] of line) act(() => { result.current.placeCutPoint(createCoordinate(lon, lat)); });
-  act(() => { result.current.clickInsideCircle(createCoordinate(line[0]![0], line[0]![1]), true); });
+  if (closed) act(() => { result.current.clickInsideCircle(createCoordinate(line[0]![0], line[0]![1]), true); });
   act(() => { result.current.confirmCut(); });
   return result.current;
 }
@@ -71,5 +74,55 @@ describe('切り口が隣の輪郭を壊す分割', () => {
       [[94.7743222, 42.4329339], [95.893055, 42.6445866], [95.2382557, 43.5986707], [95.0821145, 43.5584023]];
     expect(trySplit(root, 'T', line, { closed: true }).status).toBe('conflicts-pending');
     expect(confirmCut(root, line)).toMatchObject({ flow: KNIFE_FLOW.ChoosingInheritor, message: null });
+  });
+});
+
+describe('飛び地のある国の分断線の確定（B69）', () => {
+  const MAIN: Corners = { m0: [-4, -4], m1: [4, -4], m2: [4, 4], m3: [-4, 4] };
+  const b1: LonLat = [21.3378934, -2.7492956];
+  const b2: LonLat = [22.9966594, 0.607139];
+  const ISLAND: Corners = { b0: [18.4980291, -2.6632064], b1, b2, b3: [19.8081534, 3.0515209], b4: [17.1858715, 1.1955192] };
+  const country: LeafFeature = {
+    ...leafOf('T', Object.keys(MAIN)),
+    shape: createShape([MAIN, ISLAND].map((corners, i) =>
+      createTerritoryRing(asRingId(`r${String(i)}`), Object.keys(corners).map(asVertexId)))),
+  };
+  const T = hist('T', [{
+    year: 1000,
+    features: [country],
+    vertices: verts(Object.entries({ ...MAIN, ...ISLAND }).map(([v, [lon, lat]]) => [v, lon, lat])),
+  }]);
+  const open = (points: readonly LonLat[], root = project([T])) => confirmCut(root, points, { closed: false });
+
+  it.each<[string, readonly LonLat[], string]>([
+    ['本土は分けられても、飛び地の中で折り返して同じ道を戻る', [[-6, 0], [20, 0], [10, 0]], '片側に面が残りません'],
+    ['本土は分けられても、飛び地の中で終わる', [[-6, 0], [20, 0]], '2 つに分割されていません'],
+    ['飛び地は分けられても、本土の中で終わる', [[25, 0], [0, 0]], '2 つに分割されていません'],
+    ['どの土地も通り抜けない', [[-6, 6], [10, 6], [10, -6]], '2 つに分割されていません'],
+  ])('%s線は、線を確定した所で断り、線を残す', (_, line, reason) => {
+    const { flow, message, state } = open(line);
+    expect(flow).toBe(KNIFE_FLOW.DrawingCut);
+    expect(message).toContain(reason);
+    expect(state).toMatchObject({ line: { points: { length: line.length } } });
+  });
+
+  it.each<[string, readonly LonLat[]]>([
+    ['本土だけ', [[-6, 0], [10, 0]]],
+    ['飛び地だけ', [[10, 0], [25, 0]]],
+    ['両方', [[-6, 0], [25, 0]]],
+  ])('%sを通り抜ける線は、引き継ぎ先を選ぶ画面へ進む', (_, line) => {
+    expect(open(line)).toMatchObject({ flow: KNIFE_FLOW.ChoosingInheritor, message: null });
+  });
+
+  it('飛び地の切り口だけが隣の輪郭を壊すときも、線を確定した所で断る', () => {
+    const root = project([T, land('C', { b1, b2, c: [22.7090955, -1.3388479] })]);
+    const line: readonly LonLat[] =
+      [[24.5909123, -0.6150517], [22.9966595, 0.6071388], [19.8081536, 3.0515208], [18.2139003, 4.273712], [1, 8], [1, -8]];
+    const { flow, message, state } = open(line, root);
+    expect(flow).toBe(KNIFE_FLOW.DrawingCut);
+    expect(message).toContain('輪郭が自分自身と交わる');
+    expect(trySplit(root, 'T', line)).toMatchObject({ status: 'rejected', message });
+    expect(state).toMatchObject({ line: { points: { length: line.length } } });
+    expect(open(line)).toMatchObject({ flow: KNIFE_FLOW.ChoosingInheritor, message: null });
   });
 });

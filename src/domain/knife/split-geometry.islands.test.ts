@@ -114,4 +114,22 @@ describe('線が通らない島は割れない（B69）', () => {
     expect(split([WEST, EAST], [[-1, 1], [10, 1]]).reason).toBe(SPLIT_REJECT.DoesNotPierce);
     expect(split([WEST, EAST], [[5, 1], [7, 1]]).reason).toBe(SPLIT_REJECT.DoesNotPierce);
   });
+
+  it.each<[string, readonly Point[], string]>([
+    ['同じ道を戻る', [[-1, 5], [23, 5], [18, 5]], SPLIT_REJECT.ChordEmptiesSide],
+    ['土地の中で終わる', [[-1, 5], [23, 5]], SPLIT_REJECT.DoesNotPierce],
+    ['土地の中で自分と交わる', [[-1, 5], [24, 5], [24, 8], [22, 8], [22, -1]], SPLIT_REJECT.SelfIntersectingCut],
+  ])('1 つの土地は分けられても、別の土地で%s線は、分割の全体を断る', (_, line, reason) => {
+    const lands = [box(0, 10, 0, 10), box(20, 26, 0, 10)];
+    for (const rings of [lands, [...lands].reverse()]) {
+      expect(split(rings, line).reason).toBe(reason);
+      expect(split(rings, [...line].reverse()).reason).toBe(reason);
+    }
+  });
+
+  it('別の土地の同じ辺から出入りする折り返しは、その間の土地を分ける', () => {
+    const { areas } = split([box(0, 10, 0, 10), box(20, 26, 0, 10)], [[-1, 5], [23, 5], [18, 7]]);
+    expect(at(areas, [21, 5.3])).not.toBe(at(areas, [25, 5]));
+    expect(at(areas, [21, 1])).toBe(at(areas, [21, 9]));
+  });
 });

@@ -4,13 +4,14 @@ import { describe, expect, it } from 'vitest';
 
 import { type LeafFeature, referencedVertexIds } from '../../domain/feature';
 import { asRingId, asVertexId } from '../../domain/ids';
+import { checkDirectSplit } from '../../domain/knife/split-geometry';
 import { checkSplittable, createOpenKnifeLine, type IslandPlace, ISLAND_PLACE, SPLIT_REJECT } from '../../domain/knife/index';
 import { detectUnsharedSeamInconsistencies } from '../../domain/persistence/consistency';
-import { createShape, createTerritoryRing } from '../../domain/ring';
+import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
 import type { DomainRoot } from '../consistency-context';
 import { aggOf, calendar, existsIn, F, hist, issues, leafOf, preSave, project, reopen, standingChildIdsAt, verts, Y } from '../fixtures-vanish-shape';
 import { featureByIdAt, verticesAt } from '../live-lookup';
-import { split } from './fixtures-split';
+import { lineOf, split } from './fixtures-split';
 
 const RINGS = { 本土: ['m0', 'm1', 'm2', 'm3'], 切る島: ['c0', 'c1', 'c2', 'c3'], 残る島: ['k0', 'k1', 'k2', 'k3'] };
 const MAIN = verts([['m0', 0, 0], ['m1', 10, 0], ['m2', 10, 10], ['m3', 0, 10]]);
@@ -65,6 +66,46 @@ const divide = (...places: readonly (readonly [number, IslandPlace])[]): DomainR
 };
 
 describe('飛び地のある国の分割の確定', () => {
+  it('針のような形で断られ、組み直して求めた分割でも、飛び地の行き先を選べる（B935）', () => {
+    const lands: Readonly<Record<string, readonly (readonly [number, number])[]>> = {
+      本土: [[4.173819, 2.7530411], [-2.364722, 4.4054614], [-3.5298856, -3.5411732], [2.0186018, -4.5744122]],
+      切る島: [[19.9210224, 4.1224253], [15.8964932, 0.4023179], [19.1225648, -4.0287387], [24.110212, -0.3267799]],
+      残る島: [[-17.2224838, -1.1337564], [-19.1232823, 2.8690357], [-22.9052439, 0.7480361], [-20.8272516, -2.8836877]],
+      湖: [[-0.6573065, 1.0039662], [-1.1204576, -0.4296216], [0.1288613, -1.1930611], [1.1201801, -0.4303446], [0.8008235, 0.89369]],
+    };
+    const line = [[3.0279026, -6.8616181], [2.0186016, -4.5744121], [-0.6573066, 1.003966], [0.0753634, 0.1219758], [20.3513504, 8], [20.9887853, -8]] as const;
+    const idsOf = (name: string) => lands[name]!.map((_, i) => `${name}${String(i)}`);
+    const country: LeafFeature = {
+      ...leafOf('国', idsOf('本土')),
+      shape: createShape(Object.keys(lands).map((name) => {
+        const ids = idsOf(name).map(asVertexId);
+        return name === '湖' ? createHoleRing(asRingId(name), ids, asRingId('本土')) : createTerritoryRing(asRingId(name), ids);
+      })),
+    };
+    const vertices = verts(Object.entries(lands).flatMap(([name, points]) =>
+      points.map(([lon, lat], i) => [`${name}${String(i)}`, lon, lat] as const)));
+    const root = project([hist('国', [{ year: 1000, features: [country], vertices }])]);
+    const [target, store] = [leafAt(root, '国', 1000), verticesAt(root, Y(1000))];
+    expect(checkDirectSplit(target, store, lineOf(line))).toMatchObject({ reason: SPLIT_REJECT.InvalidShape });
+    expect(checkSplittable(target, store, lineOf(line))).toMatchObject({ outlines: { islands: { length: 2 } } });
+
+    const islandRings = (after: DomainRoot, id: string, west: number, east: number): number => {
+      const { byId } = verticesAt(after, Y(1000));
+      return leafAt(after, id, 1000).shape.rings.filter(({ vertexIds }) =>
+        vertexIds.every((v) => { const { lon } = byId.get(v)!.coordinate; return lon > west && lon < east; })).length;
+    };
+    for (const [places, cut, kept] of [
+      [[], [1, 1], [1, 0]],
+      [[[0, ISLAND_PLACE.Keep], [1, ISLAND_PLACE.New]], [1, 0], [0, 1]],
+      [[[0, ISLAND_PLACE.New]], [0, 1], [1, 0]],
+    ] as const) {
+      const after = split(root, '国', line, { places: new Map<number, IslandPlace>(places) });
+      expect([issues(after), issues(reopen(after)), preSave(after)]).toEqual([[], [], []]);
+      expect(['国', 'NEW1'].map((id) => islandRings(after, id, 10, 30))).toEqual(cut);
+      expect(['国', 'NEW1'].map((id) => islandRings(after, id, -30, -10))).toEqual(kept);
+    }
+  });
+
   it('最初の行き先: 線が通る島だけが割れ、切り口は隣のどの年の歴史の錨にも入る', () => {
     const after = divide();
     expect([latsAt(after, '国', 18), latsAt(after, 'NEW1', 18)]).toEqual([[3, 6], [6, 9]]);
