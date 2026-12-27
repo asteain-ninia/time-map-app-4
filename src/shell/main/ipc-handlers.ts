@@ -930,7 +930,7 @@ export async function handleWriteAppPrefs(
  * 設定を書き込めなかったときの応答。画面には日本語の理由だけを返し、元のエラーの文は診断ログに残す
  * （保存の {@link saveWriteFailed} と同じ形）。応答を遅らせないため、ログの書き込みは待たない。
  */
-function prefsWriteFailed(deps: IpcDeps, prefs: AppPrefs, error: unknown): AppPrefsWriteResult {
+function prefsWriteFailed(deps: IpcDeps, prefs: AppPrefs | null, error: unknown): AppPrefsWriteResult {
   void handleAppendLog(deps, {
     level: 'error',
     message: SHELL_MAIN_STRINGS.logPrefsWriteFailed,

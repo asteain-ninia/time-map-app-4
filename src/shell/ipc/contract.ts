@@ -473,8 +473,8 @@ export type AppPrefsWriteResult =
   | { readonly ok: true; readonly prefs: AppPrefs }
   | {
       readonly ok: false;
-      /** 現在ディスクに保存され、有効になっている値。 */
-      readonly prefs: AppPrefs;
+      /** 現在ディスクに保存され、有効になっている値。設定ファイルを読めず、分からなければ null。 */
+      readonly prefs: AppPrefs | null;
       /** 画面に出す理由（日本語）。 */
       readonly message: string;
     };

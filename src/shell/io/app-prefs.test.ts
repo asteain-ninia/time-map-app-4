@@ -44,9 +44,10 @@ function memoryFs(
     files,
     readFile: async (path) => {
       const text = files.get(path);
-      if (text === undefined) throw new Error(`ENOENT: ${path}`);
+      if (text === undefined) throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
       return text;
     },
+    wait: async () => {},
     atomic: {
       open: async (path) => {
         files.set(path, ''); // 'w' で開く ＝ 中身を空にする（本物の writeFile と同じ）
@@ -231,6 +232,63 @@ describe('読み書き（失敗を例外にしない）', () => {
       userDataDir: DIR,
     };
     await expect(readAppPrefs(env)).resolves.toEqual(DEFAULT_APP_PREFS);
+  });
+});
+
+// B963: 「読めない」を「ファイルが無い」と同じに扱うと、変えた 1 項目に既定値を重ねて書き、ほかの項目が消える。
+describe('設定ファイルが読めないときは、既定値で上書きしない（B963）', () => {
+  const STORED = JSON.stringify({ ...DEFAULT_APP_PREFS, backupGenerations: 50, snapDistancePx: 12 });
+
+  /** 始めの `failures` 回だけ `code` で読めない fs。書き込みはできる。 */
+  function lockedFs(code: string, failures: number): ReturnType<typeof memoryFs> & { readonly waits: number[] } {
+    const fs = memoryFs({ [PATH]: STORED });
+    const waits: number[] = [];
+    let left = failures;
+    return {
+      ...fs,
+      waits,
+      wait: async (ms) => { waits.push(ms); },
+      readFile: async (path) => {
+        if (left > 0) {
+          left -= 1;
+          throw Object.assign(new Error(`${code}: ${path}`), { code });
+        }
+        return fs.readFile(path);
+      },
+    };
+  }
+
+  it.each(['EBUSY', 'EPERM', 'EACCES'])('%s で読めないままなら、書かずに失敗を返す', async (code) => {
+    const fs = lockedFs(code, Number.POSITIVE_INFINITY);
+    const result = await writeAppPrefs({ fs, userDataDir: DIR }, { autoSaveIntervalMinutes: 30 });
+    expect(fs.files.get(PATH)).toBe(STORED);
+    expect(result).toMatchObject({ ok: false, prefs: null, error: { code } });
+  });
+
+  it('少し置いて読めたら、ほかの項目を残して書く', async () => {
+    const fs = lockedFs('EBUSY', 1);
+    const result = await writeAppPrefs({ fs, userDataDir: DIR }, { autoSaveIntervalMinutes: 30 });
+    expect(result.ok).toBe(true);
+    expect(fs.waits).toHaveLength(1);
+    expect(parseAppPrefs(fs.files.get(PATH)!)).toMatchObject({
+      autoSaveIntervalMinutes: 30, backupGenerations: 50, snapDistancePx: 12,
+    });
+  });
+
+  it('読むだけのときも、少し置いて読み直す', async () => {
+    const fs = lockedFs('EBUSY', 1);
+    await expect(readAppPrefs({ fs, userDataDir: DIR })).resolves.toMatchObject({ backupGenerations: 50 });
+  });
+
+  it('ファイルが無い・壊れているときは、待たずに既定値へ重ねて書く', async () => {
+    for (const files of [{}, { [PATH]: '{"backupGen' }]) {
+      const waits: number[] = [];
+      const fs = { ...memoryFs(files), wait: async (ms: number) => { waits.push(ms); } };
+      await expect(writeAppPrefs({ fs, userDataDir: DIR }, { snapDistancePx: 12 })).resolves.toEqual({
+        ok: true, prefs: { ...DEFAULT_APP_PREFS, snapDistancePx: 12 },
+      });
+      expect(waits).toEqual([]);
+    }
   });
 });
 
