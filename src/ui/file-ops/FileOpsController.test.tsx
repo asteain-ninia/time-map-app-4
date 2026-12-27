@@ -47,6 +47,7 @@ import {
   type BackupEntry,
   type BackupListing,
   type LoadResponse,
+  type OpenImageResponse,
   type SaveRequest,
   type SaveResponse,
   type TimeMapApi,
@@ -129,6 +130,7 @@ function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
     }),
     load: vi.fn(async (): Promise<LoadResponse> => ({ ok: false, reason: 'cancelled' })),
     loadDropped: vi.fn(async (): Promise<LoadResponse> => ({ ok: false, reason: 'cancelled' })),
+    pathForDroppedFile: (file) => (file as { path?: string }).path ?? '',
     onAutoSaveTick: vi.fn(() => () => {}),
     // 決定 (2): アプリ側の設定（初回ガイドの覚え書き）。ここでは使わないスタブ。
     readAppPrefs: vi.fn(async () => DEFAULT_APP_PREFS),
@@ -148,7 +150,7 @@ function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
     // 繋ぐ）。契約の全面を満たすためのスタブ。
     onCloseRequest: vi.fn(() => () => {}),
     appendLog: vi.fn(async () => {}),
-    openImage: vi.fn(async (): Promise<Uint8Array | null> => null),
+    openImage: vi.fn(async (): Promise<OpenImageResponse> => ({ ok: false, reason: 'cancelled' })),
     // UC1 round-2: the renderer commits a loaded file's token at the reflect commit point.
     commitLoadedPath: vi.fn(async (token: string) => {
       if (staged === null || staged.token !== token) return false;
@@ -165,6 +167,11 @@ function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
     loadDropped: vi.fn(async (p: string) => stageFrom(await loadDropped(p))),
     openBackup: vi.fn(async (id: string) => stageFrom(await openBackup(id))),
   };
+}
+
+/** 画像を選んだときの主プロセスの答え。 */
+function picked(bytes: Uint8Array): OpenImageResponse {
+  return { ok: true, bytes };
 }
 
 /** A minimal valid PNG header (sig + IHDR 4096×2048) that passes the image guard. */
@@ -1910,7 +1917,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     const png = validPng();
     let savedReq: SaveRequest | null = null;
     const api = makeApi({
-      openImage: vi.fn(async () => png),
+      openImage: vi.fn(async () => picked(png)),
       save: vi.fn(async (req: SaveRequest) => { savedReq = req; return { ok: true as const, path: '/tmp/p.gimoza' }; }),
       saveAs: vi.fn(async (req: SaveRequest) => { savedReq = req; return { ok: true as const, path: '/tmp/p.gimoza' }; }),
     });
@@ -1969,7 +1976,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     const png = validPng();
     const saved: SaveRequest[] = [];
     const save = vi.fn(async (req: SaveRequest) => { saved.push(req); return { ok: true as const, path: '/tmp/p.gimoza' }; });
-    const api = makeApi({ openImage: vi.fn(async () => png), save, saveAs: save });
+    const api = makeApi({ openImage: vi.fn(async () => picked(png)), save, saveAs: save });
     let run: (() => Promise<void>) | null = null;
     const registerBasemapReplace: BasemapReplaceHook = (r) => { run = r; return () => {}; };
     const onBaseMapImageChange = vi.fn();
@@ -2016,7 +2023,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     }> {
       const store = makeStore();
       const registry = new CommandRegistry();
-      const api = makeApi({ openImage: vi.fn(async () => validPng()), ...apiOverrides });
+      const api = makeApi({ openImage: vi.fn(async () => picked(validPng())), ...apiOverrides });
       let run: (() => Promise<void>) | null = null;
       const registerBasemapReplace: BasemapReplaceHook = (r) => { run = r; return () => {}; };
       let handlers: FileDropHandlers | null = null;
@@ -2068,7 +2075,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     // final reflect leaves domain(B) but display/save bytes(R) (資産とドメインの取り違え).
     const store = makeStore();
     const registry = new CommandRegistry();
-    const openImage = vi.fn(async () => validPng());
+    const openImage = vi.fn(async () => picked(validPng()));
     const api = makeApi({ load: vi.fn(async () => brokenLoad()), openImage });
     let run: (() => Promise<void>) | null = null;
     const registerBasemapReplace: BasemapReplaceHook = (r) => { run = r; return () => {}; };
@@ -2096,8 +2103,8 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     // a load flow that races the in-flight replace.
     const store = makeStore();
     const registry = new CommandRegistry();
-    let resolveImage!: (b: Uint8Array | null) => void;
-    const openImage = vi.fn(() => new Promise<Uint8Array | null>((res) => { resolveImage = res; }));
+    let resolveImage!: (r: OpenImageResponse) => void;
+    const openImage = vi.fn(() => new Promise<OpenImageResponse>((res) => { resolveImage = res; }));
     const load = vi.fn(async () => okLoad());
     const api = makeApi({ openImage, load });
     let run: (() => Promise<void>) | null = null;
@@ -2117,7 +2124,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     expect(load).not.toHaveBeenCalled();
 
     // Finish the replace so the mutex releases (clean teardown).
-    await act(async () => { resolveImage(validPng()); await runPromise; });
+    await act(async () => { resolveImage(picked(validPng())); await runPromise; });
     expect(store.getState().domain.baseMap.source).toBe(PRESET_BASEMAP_ID);
   });
 
@@ -2127,10 +2134,10 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
       statusMessages: StatusMessageStore;
       openImage: ReturnType<typeof vi.fn>;
       run: () => Promise<void>;
-      resolveImage: (b: Uint8Array | null) => void;
+      resolveImage: (r: OpenImageResponse) => void;
     } {
-      let resolveImage!: (b: Uint8Array | null) => void;
-      const openImage = vi.fn(() => new Promise<Uint8Array | null>((res) => { resolveImage = res; }));
+      let resolveImage!: (r: OpenImageResponse) => void;
+      const openImage = vi.fn(() => new Promise<OpenImageResponse>((res) => { resolveImage = res; }));
       const staging = new BasemapStaging();
       const statusMessages = new StatusMessageStore();
       let run!: () => Promise<void>;
@@ -2139,7 +2146,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
         <FileOpsController store={makeStore()} registry={new CommandRegistry()} api={makeApi({ openImage })} calendar={CAL}
           registerBasemapReplace={registerBasemapReplace} basemapStaging={staging} statusMessages={statusMessages} />,
       );
-      return { staging, statusMessages, openImage, run: () => run(), resolveImage: (b) => resolveImage(b) };
+      return { staging, statusMessages, openImage, run: () => run(), resolveImage: (r) => resolveImage(r) };
     }
 
     it('続けて 2 回押しても、1 回目で選んだ画像が置かれる', async () => {
@@ -2148,7 +2155,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
       await act(async () => {
         const first = run();
         const second = run();
-        resolveImage(png);
+        resolveImage(picked(png));
         await Promise.all([first, second]);
       });
       expect(openImage).toHaveBeenCalledTimes(1);
@@ -2161,7 +2168,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
       await act(async () => {
         const picking = run();
         staging.discard();
-        resolveImage(validPng());
+        resolveImage(picked(validPng()));
         await picking;
       });
       expect(staging.has()).toBe(false);
@@ -2169,10 +2176,10 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     });
   });
 
-  it('cancel (openImage → null) leaves the project unchanged (no dirty, no display push)', async () => {
+  it('cancel leaves the project unchanged (no dirty, no display push)', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
-    const api = makeApi({ openImage: vi.fn(async () => null) });
+    const api = makeApi({ openImage: vi.fn(async () => ({ ok: false as const, reason: 'cancelled' as const })) });
     let run: (() => Promise<void>) | null = null;
     const registerBasemapReplace: BasemapReplaceHook = (r) => { run = r; return () => {}; };
     const onBaseMapImageChange = vi.fn();
@@ -2192,7 +2199,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
   it('an unreadable image is rejected: notify + no change (適用前に拒否, honest)', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
-    const api = makeApi({ openImage: vi.fn(async () => new Uint8Array([1, 2, 3, 4])) });
+    const api = makeApi({ openImage: vi.fn(async () => picked(new Uint8Array([1, 2, 3, 4]))) });
     let run: (() => Promise<void>) | null = null;
     const registerBasemapReplace: BasemapReplaceHook = (r) => { run = r; return () => {}; };
     const onBaseMapImageChange = vi.fn();

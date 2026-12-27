@@ -51,7 +51,7 @@ async function mount(api: Partial<TimeMapApi>): Promise<AppBench> {
 }
 
 /** 設定の画面で［差し替え］を押した App。`openImage` は画像の選択の代わり。 */
-async function replaceBasemap(openImage: () => Promise<Uint8Array | null>): Promise<AppBench> {
+async function replaceBasemap(openImage: TimeMapApi['openImage']): Promise<AppBench> {
   const app = await mount({ openImage });
   await app.click('mode-view');
   await app.click('menu-tools');
@@ -76,7 +76,7 @@ async function askClose(app: AppBench): Promise<boolean | undefined> {
 
 describe('B473: 窓を閉じる操作を断ったら理由を出す', () => {
   it('背景地図の縦横比の画面: 閉じずに理由を出し、画面はそのまま。［キャンセル］の後は閉じられる', async () => {
-    const app = await replaceBasemap(async () => png3to2());
+    const app = await replaceBasemap(async () => ({ ok: true, bytes: png3to2() }));
     expect(app.has('basemap-aspect-dialog')).toBe(true);
 
     expect(await askClose(app)).toBe(false);

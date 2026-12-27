@@ -45,6 +45,7 @@ import {
   type FailedFile,
   type IpcChannel,
   type LoadResponse,
+  type OpenImageResponse,
   type SaveRequest,
   type SaveResponse,
 } from '../ipc/contract';
@@ -93,7 +94,7 @@ export interface ReadFilePort {
    * ファイルの内容を読まずにバイト数を取得する（`stat`）。
    * FR-04 では、選ばれた画像を読み込む前にベースマップの容量上限を検査するために使う。
    * 数 GB のファイルを読み込んで IPC 経由で構造化複製したあと、レンダラー（`handleOpenImage`）で
-   * 拒否する事態を防ぐためである。拒否や例外はハンドラ側で捕捉し、失敗時はそのまま `null` を返す。
+   * 拒否する事態を防ぐためである。拒否や例外はハンドラ側で捕捉する。
    */
   statSize: (path: string) => Promise<number>;
   /**
@@ -817,8 +818,8 @@ export function handleCommitLoadedPath(
 
 /**
  * FR-04 のベースマップ差し替え処理である。画像選択ダイアログを開き、選ばれたファイルを読み込んで
- * 生のバイト列を返す。ダイアログがキャンセルされた場合や、いずれかの処理が失敗した場合は例外を
- * 送出せず `null` を返す。この場合、レンダラーは何もしない。
+ * 生のバイト列を返す。返せないときは例外を送出せず、理由を返す。レンダラーは、キャンセル以外の理由を
+ * 利用者に知らせる（B929）。
  * バイト列の検証（PNG または JPEG のヘッダー確認と画像サイズの上限確認）は採用前にレンダラーが
  * 行うため、ここでは形式を確認しない。メインプロセスはダイアログ表示と `fs` 読み込みの境界だけを
  * 担当する（FR-02）。
@@ -827,30 +828,25 @@ export function handleCommitLoadedPath(
  * {@link MAX_BASE_MAP_IMAGE_BYTES} を超えていれば拒否する。
  * 数 GB のファイルをメインプロセスで読み込み、IPC 経由で構造化複製してからレンダラー側の検査で
  * 拒否することを防ぐためである。上限はレンダラー側の検査と共通の単一の真実源である（教訓 5.29）。
- * 読み込み後にも同じ上限で実際のバイト長を再確認する（TOCTOU 対策）。
- * `stat` と読み込みの間に別プロセスが書き込んでファイルが大きくなる可能性があるためである。
- * 読み込み後に上限を超えていた場合は、超過したバイト列を IPC で返さず `null` を返す。
  *
- * F5（`null` を返す契約）: ダイアログ表示、`stat`、読み込みのすべてを 1 つの `try` ブロックに
- * 入れる。これにより、読み込み失敗だけでなくダイアログや `stat` の失敗も `null` で返す。
- * 以前はダイアログの `await` が `try` の外にあったため、ダイアログの失敗が IPC 境界を越えて伝播し、
- * 他の失敗と同様に何もしない動作にならなかった。
+ * F5: ダイアログ表示、`stat`、読み込みのすべてを 1 つの `try` ブロックに入れる。ダイアログの失敗も
+ * IPC 境界を越えて伝播させない。
  */
-export async function handleOpenImage(deps: IpcDeps): Promise<Uint8Array | null> {
+export async function handleOpenImage(deps: IpcDeps): Promise<OpenImageResponse> {
   try {
     const path = await deps.dialog.showOpenImageDialog();
-    if (path === undefined) return null;
+    if (path === undefined) return { ok: false, reason: 'cancelled' };
     // 読み込みと IPC 転送の前に、`stat` でバイト数の上限を確認する（F3）。
     const sizeBytes = await deps.readFile.statSize(path);
-    if (sizeBytes > MAX_BASE_MAP_IMAGE_BYTES) return null;
+    if (sizeBytes > MAX_BASE_MAP_IMAGE_BYTES) return { ok: false, reason: 'too-large' };
     const bytes = await deps.readFile.readFile(path);
     // 実際の読み込み長を再確認する（F3、TOCTOU 対策）。`stat` と読み込みの間にファイルが大きくなる
     // 可能性があり、`stat` を通過しても上限を超えることがあるためである。
-    // レンダラー側の検査で拒否される上限超過のバイト列を IPC で返してはならない。
-    if (bytes.length > MAX_BASE_MAP_IMAGE_BYTES) return null;
-    return bytes;
+    // 上限を超えたバイト列を IPC で返してはならない。
+    if (bytes.length > MAX_BASE_MAP_IMAGE_BYTES) return { ok: false, reason: 'too-large' };
+    return { ok: true, bytes };
   } catch {
-    return null;
+    return { ok: false, reason: 'read-failed' };
   }
 }
 
@@ -997,7 +993,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       ? handleCommitLoadedPath(deps, token, event.sender.id)
       : false) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.OpenImage, ((event: IpcSenderEvent) =>
-    trusted(event) ? handleOpenImage(deps) : null) as (...args: never[]) => unknown);
+    trusted(event)
+      ? handleOpenImage(deps)
+      : ({ ok: false, reason: 'cancelled' } satisfies OpenImageResponse)) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.AppendLog, ((event: IpcSenderEvent, record: DiagnosticLogRecord) =>
     trusted(event) ? handleAppendLog(deps, record) : undefined) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.ReadAppPrefs, ((event: IpcSenderEvent) =>

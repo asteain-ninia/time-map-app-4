@@ -1692,8 +1692,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 取ってから付ける（続けて 2 回押したとき、捨てられる 2 回目が 1 回目の印を無効にしない。B611）。
         const ticket = staging.begin();
         return runBasemapReplace({
-          // main opens the image dialog + reads the file; renderer gets bytes | null.
-          pickImageBytes: () => api.openImage(),
+          // main opens the image dialog + reads the file; renderer gets the bytes or the reason.
+          pickImage: () => api.openImage(),
           getBaseMap: () => store.getState().domain.baseMap,
           applyReplacement: ({ source, meta, bytes }) =>
             // バグ狩り 2026-11-08-4 の 1-4: 選んだ画像は **ここでは何も書き換えず、置くだけ**にする。
@@ -1734,7 +1734,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
 
   // --- D&D load entry: SAME flow as the menu load (教訓 5.6) -----------------
   // dragover MUST preventDefault so the bound element is a valid drop target; drop
-  // extracts the dropped absolute path (Electron sets File.path) and joins the
+  // extracts the dropped absolute path (preload の pathForDroppedFile) and joins the
   // common load flow. These are the handlers the host binds onto a pointer-active
   // layer (FR-105) — the overlay container is pointer-events:none and can never be
   // the real drop target in a browser hit-test (教訓 5.14).
@@ -1746,8 +1746,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       e.preventDefault();
       if (ports === null) return;
       const file = e.dataTransfer.files[0];
-      const droppedPath = (file as (File & { path?: string }) | undefined)?.path;
-      if (droppedPath === undefined || droppedPath === '') return;
+      if (api === null || file === undefined) return;
+      const droppedPath = api.pathForDroppedFile(file);
+      if (droppedPath === '') return;
       // 保存前の確認も、ほかのダイアログも、閉じた後に開く操作として予約しない（B210 / B416）。
       if (blockingDialogOpen || preSaveWaitingRef.current) {
         statusMessagesRef.current?.failure(FILE_DROP_STRINGS.blockedByDialog);
@@ -1757,7 +1758,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // dropped, never interleaved with a repair / unsaved dialog already in progress.
       void runExclusive(() => dropLoadCommand(ports, droppedPath));
     },
-    [ports, runExclusive],
+    [api, ports, runExclusive],
   );
 
   // --- register the D&D handlers with the host (FR-105) ---------------------
@@ -1780,7 +1781,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // 経路は D&D と同一: `dropLoadCommand` を同じ相互排他ラッチの中で走らせるので、未保存
   // ガード（FR-107）→ 読込 → 修復判定（FR-106）→ reflect → 保存先の昇格（commitLoadedPath）
   // まで、メニューの「開く」と同じ流れを通る（教訓 5.6 同一フロー）。ここは path の出どころが
-  // File.path ではなく引数だという違いしかない。
+  // ドロップしたファイルではなく引数だという違いしかない。
   // 戻り値はテストが完了を待つための印: 'loaded'（ドメインが差し替わった）/ 'not-loaded'
   // （拒否・修復中止・失敗で現状維持）/ 'busy'（別の file 操作が進行中で落とされた）。
   useEffect(() => {
