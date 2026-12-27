@@ -66,12 +66,12 @@ async function paintedColor(page: Page, featureId: string): Promise<string> {
   }, featureId);
 }
 
-/** 窓の (x, y) の画素の色（画面に合成された後の色）。 */
-async function pixelAt(page: Page, x: number, y: number): Promise<readonly number[]> {
+/** 窓の各点の画素の色（画面に合成された後の色）。 */
+async function pixelsAt(page: Page, points: readonly (readonly [number, number])[]): Promise<number[][]> {
   const dpr = await page.evaluate(() => window.devicePixelRatio);
   const png = await page.screenshot();
-  const { pixels } = await samplePng(page, png, [[Math.round(x * dpr), Math.round(y * dpr)]]);
-  return pixels[0]!.slice(0, 3);
+  const { pixels } = await samplePng(page, png, points.map(([x, y]) => [Math.round(x * dpr), Math.round(y * dpr)]));
+  return pixels.map((p) => p.slice(0, 3));
 }
 
 function hexToRgb(hex: string): readonly number[] {
@@ -80,14 +80,20 @@ function hexToRgb(hex: string): readonly number[] {
   return [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)];
 }
 
-/** 下位領域の面の中で、名札（中心）にも縁の印にも掛からない点が、選択の色で塗られているか。 */
+/**
+ * 下位領域の面が、選択の色で塗られているか。4 つの辺のまん中のすぐ内側を読む。名前は面いっぱいに大きく出るが、
+ * 横・縦・斜めのどれに置かれても、掛かるのは多くて 2 か所なので、2 か所が選択の色ならよい。上位領域の面に
+ * 隠れていれば、4 か所とも選択の色にならない。
+ */
 async function expectSelectedPainted(page: Page, h: Hierarchy): Promise<void> {
   const expected = hexToRgb(await paintedColor(page, h.childId));
-  const probe = { x: h.cx, y: h.cy + HALF * 0.5 };
+  const d = HALF * 0.8;
+  const probes = [[h.cx, h.cy - d], [h.cx + d, h.cy], [h.cx, h.cy + d], [h.cx - d, h.cy]] as const;
   await expect
     .poll(async () => {
-      const got = await pixelAt(page, probe.x, probe.y);
-      return got.every((c, i) => Math.abs(c - expected[i]!) <= 24) ? 'selected' : got.join(',');
+      const got = await pixelsAt(page, probes);
+      const selected = got.filter((p) => p.every((c, i) => Math.abs(c - expected[i]!) <= 24));
+      return selected.length >= 2 ? 'selected' : got.join(' / ');
     })
     .toBe('selected');
 }
