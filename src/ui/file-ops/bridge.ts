@@ -31,7 +31,7 @@ import {
   type SaveOutcome,
 } from './file-commands';
 import type { RepairChoices, TriedRepair } from './repair-flow';
-import { OVERWRITE_STRINGS } from './strings';
+import { OVERWRITE_STRINGS, type RepairSummary } from './strings';
 import type { UnsavedGuardPorts } from './unsaved-guard';
 import { zoomRangeOf, type ZoomRangeValue } from './zoom-limit';
 import type { ProjectSettings as UiProjectSettings } from '../state/settings';
@@ -126,14 +126,10 @@ export interface FileOpsHost {
   /** Show a Japanese rejection / failure notice (FR-115). */
   readonly notify: (message: string) => void;
   /**
-   * 修復で捨てた記録があれば、反映のあとで件数を知らせる（増分 7 の手直し 2 回目。「中身のある記録を
-   * 黙って捨てない」）。**ここで型に載せて `buildFileCommandPorts` で写す** ―― 本体（増分 7）では
-   * 宿主（`FileOpsController`）にだけあって、この型と写しに無かったので、知らせが一度も出ていなかった
-   * （統合ブランチの継ぎ目の検証 2-1）。省略可（知らせる先を持たない試験の宿主）。
+   * 修復の板を通して読み込んだ結果（修復した件数・捨てた記録の件数・そのまま残した件数）を、反映のあとで
+   * 知らせる。省略可（知らせる先を持たない試験の宿主）。`buildFileCommandPorts` で写さないと届かない。
    */
-  readonly reportRepairDiscards?: (count: number) => void;
-  /** 「そのまま残す」で読み込んだ地物の数を、反映のあとで知らせる（2026-10-04）。省略可。 */
-  readonly reportRepairKept?: (count: number, discarded: number) => void;
+  readonly reportRepairOutcome?: (summary: RepairSummary) => void;
   /** 開くときに下位領域の記録を下位領域ごとの歴史の錨へ移した件数を、反映のあとで知らせる（B58）。省略可。 */
   readonly reportOwnSeriesMoved?: (count: number) => void;
   /** B324: 開いた記録の共有頂点でつながっていない境界の件数。 */
@@ -341,10 +337,7 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     promptRepair: host.promptRepair,
     reflectProject: host.reflectProject,
     notify: host.notify,
-    ...(host.reportRepairDiscards === undefined
-      ? {}
-      : { reportRepairDiscards: host.reportRepairDiscards }),
-    ...(host.reportRepairKept === undefined ? {} : { reportRepairKept: host.reportRepairKept }),
+    ...(host.reportRepairOutcome === undefined ? {} : { reportRepairOutcome: host.reportRepairOutcome }),
     ...(host.reportOwnSeriesMoved === undefined ? {} : { reportOwnSeriesMoved: host.reportOwnSeriesMoved }),
     ...(host.reportUnsharedSeams === undefined ? {} : { reportUnsharedSeams: host.reportUnsharedSeams }),
     ...(host.reportBrokenTerritoryRings === undefined ? {} : { reportBrokenTerritoryRings: host.reportBrokenTerritoryRings }),

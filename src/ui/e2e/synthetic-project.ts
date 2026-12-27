@@ -21,11 +21,20 @@ import {
   createPointFeature,
   type Feature,
 } from '../../domain/feature';
+import { deriveSelectedColor } from '../../domain/coloring/color-math';
+import { DEFAULT_BASE_COLORS } from '../../domain/coloring/palette';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../../domain/ids';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/index';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
+
+/**
+ * 件数や錨の多い合成データの地物の色。アプリで描いた面と同じく、パレットの色にする。パレットに無い色だと、1 件消しただけで残りの全部が
+ * 塗り直されて錨が増え、アプリで作った記録とは違う動きになる（B178）。
+ */
+const SYNTHETIC_FILL = DEFAULT_BASE_COLORS[0]!;
+const SYNTHETIC_COLOR = createColorInfo(true, SYNTHETIC_FILL, deriveSelectedColor(SYNTHETIC_FILL), '#0d47a1');
 
 /** 合成データの 1 件あたりの四角の一辺（度）。小さくして描画を軽くする。 */
 const SIDE_DEG = 0.05;
@@ -38,7 +47,7 @@ const SIDE_DEG = 0.05;
  * 合成データを載せたあとの画面が「別のアプリ」になってしまう。
  */
 export function buildSyntheticProject(base: DomainProject, count: number): DomainProject {
-  const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
+  const color = SYNTHETIC_COLOR;
   const histories: FeatureHistory[] = [];
   for (let i = 0; i < count; i += 1) {
     const key = String(i).padStart(4, '0');
@@ -102,7 +111,7 @@ export function buildSyntheticAnchorProject(
 ): DomainProject {
   const asChild = options?.asAggregateChild ?? true;
   const withinOneYear = options?.withinOneYear ?? 0;
-  const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
+  const color = SYNTHETIC_COLOR;
   const childId = asFeatureId('syn-anchor-child');
   const parentId = asFeatureId('syn-anchor-parent');
   const entries = [];

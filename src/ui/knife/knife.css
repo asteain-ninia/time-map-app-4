@@ -108,6 +108,13 @@
   background: #fff8e1;
   font-size: 13px;
 }
+/* 確定を断った理由。画面を巻き取っても見えるよう、ボタンと同じ下端の帯に置く。 */
+.knife-dialog__refusal {
+  flex: 1 1 100%;
+  margin: 0;
+  color: #a33;
+  font-size: 13px;
+}
 .knife-preview__tag {
   font-weight: 700;
   pointer-events: none;
@@ -140,6 +147,37 @@
   border-color: #ffc107;
   background: #fff8e1;
   font-weight: 600;
+}
+/* 飛び地ごとの行き先。数が多いときは、確定のボタンが画面の外へ出ないよう、一覧の中だけを送る。 */
+.knife-islands__title {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+.knife-islands__list {
+  max-height: min(240px, 25vh);
+  margin: 0 0 16px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.knife-islands__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-left: 3px solid transparent;
+}
+.knife-islands__row--shown {
+  border-left-color: #d50000;
+}
+.knife-islands__name {
+  flex: 1 1 100%;
+  font-size: 13px;
+}
+.knife-islands__row .knife-choice {
+  flex: 1 1 120px;
+  padding: 6px;
 }
 .knife-dialog__confirm {
   background: var(--c-accent);

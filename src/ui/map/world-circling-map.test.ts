@@ -12,6 +12,7 @@ import { HIT_KIND } from '../../domain/selection';
 import { createVertexStore } from '../../domain/vertex';
 import { DEFAULT_LABEL_THRESHOLDS, DEFAULT_SCREEN_SIZES, buildFeaturePrimitives } from '../../render/feature-layer';
 import { rendererPair } from '../../render/ledger-canvas';
+import { placeName } from '../../render/name-placement';
 import { screenToWorld, worldToScreen, type Camera, type Viewport } from '../../render';
 import type { DomainRoot } from '../consistency-context';
 import { aggOf, F, hist, leafOf, project, verts, Y } from '../fixtures-vanish-shape';
@@ -95,6 +96,18 @@ describe('一周の輪を持つ面をクリックする', () => {
     };
     expect([press(60, 70), press(0, 60), press(60, 80), press(60, 40)])
       .toEqual([`${HIT_KIND.FeatureBody} A`, `${HIT_KIND.Vertex} A`, HIT_KIND.Empty, HIT_KIND.Empty]);
+  });
+});
+
+describe('一周の輪を持つ面の名前', () => {
+  it.each([['north', 89.35], ['south', -89.35]] as const)('極のすぐ近くを一周する狭い国にも、読める大きさで名前を置く（%s）', (side, lat) => {
+    const points: Points = [['n0', -120, lat], ['n1', 0, lat], ['n2', 120, lat]];
+    const [feature] = buildCommittedFeatures(project([one(circling('A', points, side), points)]), T, null, DEFAULT_DISPLAY_CONTROL);
+    if (feature?.kind !== 'area') throw new Error('面が無い');
+    const steps = placeName(feature.shape, '燕', 11 / 50);
+    let step = steps.next();
+    while (step.done !== true) step = steps.next();
+    expect(step.value.kind).toBe('placed');
   });
 });
 

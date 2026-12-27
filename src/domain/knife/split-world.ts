@@ -2,14 +2,15 @@
 //
 // 片の数え方は普通の面（`split-geometry.ts`）と同じにそろえる。外周が 1 つの面は、一周の海岸線を分断線で切ってから、普通の
 // 穴を差し引く。穴の形で土地が離れても、同じ側の土地は 1 つの片である。外周が 2 つ以上の面と閉じた分断線は、2 つの側に
-// 分ける。線を延ばして切ることはしない（延ばすと極まで届き、描いていない所で土地を割る）。
+// 分ける。線を延ばして切ることはしない（延ばすと極まで届き、描いていない所で土地を割る）。線が通らない外周の土地は、割らずに
+// そのまま返す（行き先は `islands.ts` が決める）。
 //
 // 純粋。線と線の交点・片のたどり直しは `world-ring/world-area-ops.ts` の 1 本に任せる。
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { anchorLonToRef, LONGITUDE_PERIOD, wholeTurnsOver } from '../geo/seam';
 import { BOOLEAN_OP, isOk, settledIntersection } from '../geometry/boolean-ops';
-import { locatePointInMultiPolygon, POINT_LOCATION, SEGMENT_RELATION, segmentsIntersect } from '../geometry/predicates';
+import { POINT_LOCATION, SEGMENT_RELATION, segmentsIntersect } from '../geometry/predicates';
 import { quantizeCoordinate } from '../geometry/quantize';
 import type { GeoMultiPolygon } from '../geometry/types';
 import { areasMatchWithinRounding } from '../promotion/subtract-across-seam';
@@ -39,8 +40,19 @@ export const WORLD_SPLIT_FAILURE = {
 type WorldSplitFailure = (typeof WORLD_SPLIT_FAILURE)[keyof typeof WORLD_SPLIT_FAILURE];
 
 export type WorldSplit =
-  | { readonly ok: true; readonly pieces: readonly WorldArea[] }
+  | {
+      readonly ok: true;
+      readonly pieces: readonly WorldArea[];
+      /** 外周が 2 つ以上の面を開いた線で分けたときの、外周ごとの土地。`pieces` は線が切った所だけになる。 */
+      readonly outlines?: readonly WorldOutline[];
+    }
   | { readonly ok: false; readonly reason: WorldSplitFailure };
+
+/** 外周 1 つ分の土地と、線が通ったときの、線の左側と右側。 */
+interface WorldOutline {
+  readonly whole: WorldPiece;
+  readonly halves?: readonly [WorldArea, WorldArea];
+}
 
 const failed = (reason: WorldSplitFailure): WorldSplit => ({ ok: false, reason });
 
@@ -151,33 +163,24 @@ function leftOfLine(pieces: readonly WorldArea[], points: readonly WorldCoordina
   return sides.every(({ size }) => size === 1) ? sides.map((side) => side.has(true)) : undefined;
 }
 
-/**
- * 外周が 2 つ以上の面を、開いた線の左右の 2 つの側に分ける。線が切らない片は、片の中の点が線を延ばしたどちら側に
- * あるか（`isLeft`）で分ける。
- */
-function divideManyPieces(
-  area: WorldArea,
-  points: readonly WorldCoordinate[],
-  isLeft: (p: WorldCoordinate) => boolean,
-): WorldSplit {
-  const left: WorldPiece[] = [];
-  const right: WorldPiece[] = [];
-  const whole: WorldPiece[] = [];
-  for (const piece of area) {
-    const divided = divideOnePiece(piece, points);
+/** 外周が 2 つ以上の面を、外周ごとに、開いた線の左側と右側に分ける。 */
+function divideManyPieces(area: WorldArea, points: readonly WorldCoordinate[]): WorldSplit {
+  const outlines: WorldOutline[] = [];
+  for (const whole of area) {
+    const divided = divideOnePiece(whole, points);
     if (!divided.ok && divided.reason !== WORLD_SPLIT_FAILURE.NotDivided) return divided;
     if (!divided.ok) {
-      whole.push(piece);
+      outlines.push({ whole });
       continue;
     }
-    const sides = leftOfLine(divided.pieces, points);
-    if (sides === undefined) return failed(WORLD_SPLIT_FAILURE.Calculation);
-    divided.pieces.forEach((part, i) => (sides[i]! ? left : right).push(...part));
+    const left = leftOfLine(divided.pieces, points);
+    if (left === undefined) return failed(WORLD_SPLIT_FAILURE.Calculation);
+    // `leftOfLine` は線の両側の片に左と右を同時に付けるので、左右のどちらも空にならない。
+    outlines.push({ whole, halves: [divided.pieces.filter((_, i) => left[i]).flat(), divided.pieces.filter((_, i) => !left[i]).flat()] });
   }
-  // 切れた外周が 1 つでもあれば、`leftOfLine` は線の両側の片に左と右を同時に付けるので、左右のどちらも空にならない。
-  if (left.length === 0) return failed(WORLD_SPLIT_FAILURE.NotDivided);
-  for (const piece of whole) (isLeft(pointWithin(piece)) ? left : right).push(piece);
-  return { ok: true, pieces: [left, right] };
+  const halves = outlines.flatMap((outline) => (outline.halves === undefined ? [] : [outline.halves]));
+  if (halves.length === 0) return failed(WORLD_SPLIT_FAILURE.NotDivided);
+  return { ok: true, pieces: [halves.flatMap(([left]) => left), halves.flatMap(([, right]) => right)], outlines };
 }
 
 /**
@@ -214,13 +217,13 @@ export function divideByCirclingLine(area: WorldArea, north: CirclingRing): Worl
   return pieces.some((piece) => piece.length === 0) ? failed(WORLD_SPLIT_FAILURE.NotDivided) : { ok: true, pieces };
 }
 
-/** 面 `area` を分断線で分ける。`isLeft` は、点が開いた線を延ばした左側にあるか。 */
-export function divideCirclingFace(area: WorldArea, cut: WorldCut, isLeft: (p: WorldCoordinate) => boolean): WorldSplit {
+/** 面 `area` を分断線で分ける。 */
+export function divideCirclingFace(area: WorldArea, cut: WorldCut): WorldSplit {
   const { points, closed } = cut;
   if (closed) return divideByLoop(area, points);
   if (passesPoleTwice(points, area) || crossesItselfInside(points, area)) return failed(WORLD_SPLIT_FAILURE.SelfCrossing);
   const endsOutside = isOutside(points[0]!, area) && isOutside(points[points.length - 1]!, area);
-  if (area.length > 1) return endsOutside ? divideManyPieces(area, points, isLeft) : failed(WORLD_SPLIT_FAILURE.NotDivided);
+  if (area.length > 1) return endsOutside ? divideManyPieces(area, points) : failed(WORLD_SPLIT_FAILURE.NotDivided);
   const divided = divideOnePiece(area[0]!, points);
   // 1 か所だけを切る線は、両端が面の外に要る。両側に一周の海岸線がある土地を 2 か所で切ると、どちらの片も一周しない。
   const onceCut = divided.ok && divided.pieces.length === 2 && divided.pieces.some((piece) => piece.some(isCircling));
@@ -237,7 +240,3 @@ export function flatOneTurn(area: WorldArea, center: number): GeoMultiPolygon {
   const flat = settledIntersection(operandArea(area, west, east), turn);
   return isOk(flat) ? flat.result : oneTurnRings(area);
 }
-
-/** 点が、線を延ばした刃 `blade` の中にあるか。経度は線の真ん中 `center` に近い周で読む。 */
-export const insideBlade = (p: WorldCoordinate, blade: GeoMultiPolygon, center: number): boolean =>
-  locatePointInMultiPolygon(createCoordinate(anchorLonToRef(p.lon, center), p.lat), blade) === POINT_LOCATION.Inside;

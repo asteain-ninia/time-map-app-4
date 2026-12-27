@@ -40,6 +40,7 @@ import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 import { YearMonthDayInput } from '../timeline/YearMonthDayInput';
 
 import { diffSentence, featureInSnapshot, type AnchorRow } from './anchor-diff';
+import type { IntervalEditorSignal } from './AnchorSection';
 import type { AnchorDeleteDescription, AnchorIntervalEditIntent, ImmediateIntervalIntent } from './contracts';
 import { ANCHOR_EDIT_STRINGS } from './anchor-edit-strings';
 import { directDomainInputsGroup } from './direct-domain-inputs-impact';
@@ -158,8 +159,8 @@ export interface AnchorListProps {
    * ときだけ根から引き直す。
    */
   readonly resolveParentName?: (featureId: FeatureId) => string | null;
-  /** 開始年の欄を開いて焦点を置く合図（時刻レールの右クリック。`AnchorSection` の注記）。 */
-  readonly openStartEditor?: { readonly anchorId: AnchorId; readonly n: number } | null;
+  /** 開始年か終了年の欄を開いて焦点を置く合図（`AnchorSection` の注記）。 */
+  readonly openIntervalEditor?: IntervalEditorSignal | null;
 }
 
 export function AnchorList(props: AnchorListProps): JSX.Element {
@@ -483,10 +484,8 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
             ? { describeAnchorDelete: props.describeAnchorDelete }
             : {})}
           {...(props.onModalChange ? { onModalChange: props.onModalChange } : {})}
-          openStartSignal={
-            props.openStartEditor?.anchorId === selectedEntry.anchor.id
-              ? props.openStartEditor.n
-              : 0
+          openSignal={
+            props.openIntervalEditor?.anchorId === selectedEntry.anchor.id ? props.openIntervalEditor : null
           }
         />
       )}
@@ -641,20 +640,21 @@ function AnchorIntervalEditor(props: {
     deletedStart: TimePoint,
   ) => AnchorDeleteDescription;
   readonly onModalChange?: (open: boolean) => void;
-  /** 0 でなければ、変わるたびに欄を開いて開始の欄へ焦点を置く（時刻レールの右クリック）。 */
-  readonly openStartSignal?: number;
+  /** 番号が変わるたびに欄を開いて、名指しされた欄へ焦点を置く。 */
+  readonly openSignal: IntervalEditorSignal | null;
 }): JSX.Element {
   const { entry, editing, soleAnchor, onModalChange } = props;
   const { featureId, draft, reading, onDraftChange, onDeleteRefusal } = editing;
   const anchorId = entry.anchor.id;
 
-  // 「この錨の開始年を変える」（設計書 §I.3 の時刻レールの右クリック）。欄を開いて、
-  // 開始の最初の入力へ焦点を置く ―― 開始年を変える操作そのものは、この欄が持っている
-  // ものだけを使う（新しい操作を作らない）。
+  // 時刻レールの右クリック「この錨の開始年を変える」（設計書 §I.3）と、終了年の文の横の［存続期間を編集］。
+  // 欄を開いて、その年の入力欄へ焦点を置く ―― 年を変える操作そのものは、この欄が持っているものだけを使う
+  // （新しい操作を作らない）。
   const intervalRef = useRef<HTMLDetailsElement | null>(null);
-  const openStartSignal = props.openStartSignal ?? 0;
+  const signalN = props.openSignal?.n ?? 0;
+  const signalField = props.openSignal?.field ?? 'start';
   useEffect(() => {
-    if (openStartSignal === 0) return;
+    if (signalN === 0) return;
     const details = intervalRef.current;
     if (details === null) return;
     // **外側の節（「歴史の錨」）も開く**。子の effect は親より先に走るので、外側の節を
@@ -662,13 +662,18 @@ function AnchorIntervalEditor(props: {
     // いて入力が焦点を受け取れない（畳んだ <details> の中身は焦点を持てない）。
     openWithAncestors(details);
     // 錨 id は CSS の選択子に使えない文字を含みうるので、属性の値で突き合わせる。
-    const wanted = `anchor-interval-start-${String(anchorId)}-year`;
-    const field = [...details.querySelectorAll<HTMLInputElement>('input')].find(
-      (el) => el.getAttribute('data-testid') === wanted,
-    );
-    field?.focus();
-    field?.select();
-  }, [openStartSignal, anchorId]);
+    const head = `anchor-interval-${signalField}-${String(anchorId)}`;
+    const byTestId = (id: string): HTMLElement | undefined =>
+      [...details.querySelectorAll<HTMLElement>('input, button')].find((el) => el.getAttribute('data-testid') === id);
+    const field = byTestId(`${head}-year`);
+    if (field instanceof HTMLInputElement && !field.disabled) {
+      field.focus();
+      field.select();
+      return;
+    }
+    // 保存の前に［継続中にする］を押してあると、年の欄は入力できない。入力できるようにするボタンへ焦点を置く。
+    byTestId(`${head}-specify`)?.focus();
+  }, [signalN, signalField, anchorId]);
 
   // 未確定の入力があるまま欄が作り直された（別の年へ動いてから、入力していた所へ戻った）ときは、開いて見せる。
   const changedAtMount = useRef(reading.changed).current;

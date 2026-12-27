@@ -4,7 +4,7 @@
 // 右サイドバーの保存は、直した値を、同じ値の続くより新しい錨へも引き継ぐ（`carry-forward.ts`）。錨編集は引き継がない。
 // 1 つ古い錨の値を写したときに引き継ぐと、触っていないより新しい錨の値まで変わる。
 //
-// - 形: 写し元の輪と頂点の番号・位置を、そのまま入れる。写した年より新しい年に、同じ頂点を引く隣の面情報が動くなら、
+// - 形: 写し元の輪と位置を入れ、隣と接する角は隣の頂点を使う。写した年より新しい年に、同じ頂点を引く隣の面情報が動くなら、
 //   その年から一緒に動く（吸着した頂点と同じ決まり。選んだ錨の期間の途中なら、その年で錨が割れる）。
 // - 上位領域: 所属変更の確定と同じ道を通す。引き継ぎだけを、選んだ錨の期間で止める。
 // - 写した後に隣の錨と中身が同じになっても、錨は消さない（B580 の決定）。
@@ -16,6 +16,7 @@ import { createAnchorEntry, effectiveEnd, withUniqueAnchorId, type AnchorEntry, 
 import { featuresWithDestination } from '../affiliation/candidates';
 import { parentExisting, parentNone } from '../affiliation/decision';
 import { editDissolvedAt } from '../affiliation/dissolved-direct-domain';
+import { msgAnchorEditNoLand } from '../affiliation/messages';
 import { AFFILIATION_STATUS, buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import type { EditProposal } from '../consistency/types';
 import {
@@ -57,6 +58,8 @@ import {
 import { withHistories } from './anchor-write';
 import { withNeighbourVerticesOnSnappedEdges } from './apply-add-proposal';
 import { applyAffiliationProposal, toAffiliationEditProposal, toAffiliationSnapshot } from './apply-affiliation-proposal';
+import { copiedCornerTargets } from './extended-span-corners';
+import { repointThroughRemap } from './vertex-repoint';
 import { followReusedVertices } from './vertex-track-follow';
 
 /** 錨編集の提案の中身。値は確定のときに記録から引く。提案の `anchorTime` は選んだ錨の開始。 */
@@ -67,7 +70,7 @@ export interface AnchorEditSnapshot {
   readonly mintTime: number;
 }
 
-/** 上位領域を写せないとき（その年に存在しない・下位領域の下に入る）に投げる断り。`message` は画面に出す文。 */
+/** 上位領域を写せないとき（その年に存在しない・下位領域の下に入る・面情報の下位領域が無い）に投げる断り。`message` は画面に出す文。 */
 export class AnchorEditParentRefusedError extends Error {
   constructor(message: string) {
     super(message);
@@ -142,17 +145,19 @@ function writeOwnItems(
   }
   let bodies: readonly Vertex[] = [];
   const shapeSource = chosenSource(table, choices, ANCHOR_EDIT_ITEM.Shape);
-  const others = root.histories.filter((h) => h.featureId !== featureId);
+  const end = effectiveEnd(before.entries, index, calendar);
   if (shapeSource !== undefined) {
+    const corners = copiedCornerTargets(root.histories, root.snapMarks ?? [], featureId, shapeSource.entry, at, end, calendar);
+    feature = repointThroughRemap(feature, new Map([...corners].map(([from, to]) => [from, to.id])));
     const cited = referencedVertexIds(shapeSource.feature)
-      .map((id) => getVertex(shapeSource.entry.anchor.snapshot.vertices, id))
+      .map((id) => corners.get(id) ?? getVertex(shapeSource.entry.anchor.snapshot.vertices, id))
       .filter((v): v is Vertex => v !== undefined);
+    const others = root.histories.filter((h) => h.featureId !== featureId);
     ({ feature, vertices: bodies } = withNeighbourVerticesOnSnappedEdges(feature, cited, others, at, calendar));
   }
   const written = createAnchor(entry.anchor.id, snapshotWith(entry, feature, bodies));
 
   // 選んだ錨の期間だけを切り出して、隣の頂点の動きに付いて行かせる。
-  const end = effectiveEnd(before.entries, index, calendar);
   const citedBefore = new Set(referencedVertexIds(own));
   const joined = new Map<VertexId, WorldCoordinate>(
     bodies.filter((v) => !citedBefore.has(v.id)).map((v) => [v.id, v.coordinate]),
@@ -201,6 +206,7 @@ function writeParent(
       now: () => mintTime,
       reservedIds: collectRawIds(root),
       vertexStore: sliceVertexStore(existing),
+      noLandMessage: msgAnchorEditNoLand,
     },
   );
   if (built.status === AFFILIATION_STATUS.Rejected) throw new AnchorEditParentRefusedError(built.message);

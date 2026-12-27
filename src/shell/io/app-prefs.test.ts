@@ -303,6 +303,7 @@ describe('アプリ全体設定（1-3）', () => {
       vertexMarkerCap: 2000,
       undoStackSize: 100,
       showConflictGuide: true,
+      fitNamesToArea: true,
     });
   });
 
@@ -313,6 +314,7 @@ describe('アプリ全体設定（1-3）', () => {
       vertexMarkerCap: 3000,
       undoStackSize: 7,
       showConflictGuide: false,
+      fitNamesToArea: false,
     });
     expect(parseAppPrefs(text)).toEqual({
       ...DEFAULT_APP_PREFS,
@@ -321,6 +323,7 @@ describe('アプリ全体設定（1-3）', () => {
       vertexMarkerCap: 3000,
       undoStackSize: 7,
       showConflictGuide: false,
+      fitNamesToArea: false,
     });
   });
 
@@ -331,6 +334,7 @@ describe('アプリ全体設定（1-3）', () => {
       vertexMarkerCap: 1.5,
       undoStackSize: 0,
       showConflictGuide: 'no',
+      fitNamesToArea: 'no',
     });
     expect(parseAppPrefs(broken)).toEqual(DEFAULT_APP_PREFS);
     const current = { ...DEFAULT_APP_PREFS, snapDistancePx: 12, renderFps: 30, vertexMarkerCap: 3000, undoStackSize: 7 };

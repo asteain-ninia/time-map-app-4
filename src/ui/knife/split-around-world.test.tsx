@@ -6,12 +6,13 @@ import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../../domain/coordinate';
 import { createGeoParams } from '../../domain/geo/geo-params';
+import { POINT_LOCATION } from '../../domain/geometry/index';
 import { placedShortWay } from '../../domain/geo/long-edge';
-import { checkSplittable, executeSplit, KNIFE_PHASE, pieceAreasKm2, SPLIT_CHECK_STATUS, SPLIT_REJECT } from '../../domain/knife/index';
+import { checkSplittable, executeSplit, ISLAND_PLACE, KNIFE_PHASE, pieceAreasKm2, placesFor, SPLIT_CHECK_STATUS, SPLIT_REJECT } from '../../domain/knife/index';
 import { CIRCLING_SPLIT_TEXT, SPLIT_REJECT_TEXT } from '../../domain/knife/messages';
 import { splitRefusalText } from '../../domain/knife/refusal-text';
 import { sameWorldLand } from '../../domain/world-ring/world-land';
-import { circlingRing, worldAreaKm2 } from '../../domain/world-ring/world-ring';
+import { circlingRing, locateInWorldArea, worldAreaKm2 } from '../../domain/world-ring/world-ring';
 import { buildKnifePrimitives } from '../../render/knife-batch';
 
 import type { DomainRoot } from '../consistency-context';
@@ -108,6 +109,61 @@ describe('分けられない線', () => {
   it('始点の 1 周先まで続く開いた線では、最初の点の円をクリックして閉じるように言う', () => {
     const text = refusal(face('A', circle(20, N)), [[0, 50], [120, 50], [240, 50], [360, 50]], false)[1];
     expect(text).toContain('最初の点の円をクリック');
+  });
+});
+
+describe('一周する土地と飛び地を通る、開いた分断線', () => {
+  const country = face('A', circle(20, N), [], [box(0, -30, 30, 0)]);
+  const POLAR: readonly LonLat[] = [[-60, 10], [-60, 60], [60, 60], [60, 10], [60, -15]];
+
+  it('両方を通り抜ければ分けられる', () => {
+    expect(checkOf(project([oneYear(country)]), [...POLAR, [-20, -15]], false).status).toBe(SPLIT_CHECK_STATUS.Splittable);
+  });
+
+  it.each<[string, readonly LonLat[]]>([
+    ['飛び地の中で同じ道を折り返す', [...POLAR, [15, -15], [60, -15]]],
+    ['飛び地は通り抜けるが、一周する土地の中で同じ道を折り返す', [[-20, -15], [60, -15], [60, 10], [60, 60], [60, 10]]],
+  ])('%s線は、分割の全体を断る', (_, line) => {
+    expect(refusal(country, line, false)).toEqual([SPLIT_REJECT.DoesNotPierce, SPLIT_REJECT_TEXT.doesNotPierce]);
+  });
+});
+
+describe('一周する土地を含む面の、いつも切る土地', () => {
+  /** いつも切る土地のうち先頭の、西の端の経度と南の端の緯度。 */
+  const mainOf = (outer: RingSpec, islands: readonly RingSpec[], line: readonly LonLat[]): LonLat => {
+    const check = checkOf(project([oneYear(face('A', outer, [], islands))]), line, false);
+    if (check.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(check.reason);
+    const { points } = check.outlines!.fixed[0]!.whole.world![0]!.outer;
+    return [Math.min(...points.map(({ lon }) => lon)), Math.min(...points.map(({ lat }) => lat))];
+  };
+  it('同じ大きさなら、輪の並び順によらず、西にあるほう、それも同じなら南にあるほうを切る（B69）', () => {
+    // 北極を囲む土地と南極を囲む土地。線は両方を切る。
+    const both: readonly LonLat[] = [[0, 50], [0, 70], [60, 70], [60, 0], [60, -70], [0, -70], [0, -50]];
+    const [north, south] = [circle(60, N), circle(-60, S)];
+    expect([mainOf(north, [south], both)[1], mainOf(south, [north], both)[1]]).toEqual([-60, -60]);
+    // 一周する土地の南に並ぶ、同じ大きさの 2 つの島。線は島だけを切る。
+    const [west, east] = [box(-60, -10, -40, 10), box(20, -10, 40, 10)];
+    const across: readonly LonLat[] = [[-70, 2], [50, 2]];
+    expect([mainOf(circle(60, N), [west, east], across), mainOf(circle(60, N), [east, west], across)]).toEqual([[-60, -10], [-60, -10]]);
+  });
+
+  it('一周する土地を 2 つとも切る線でも、いつも切るのは 1 つで、もう 1 つは割らずにどちらの地物にも入れられる（B978）', () => {
+    const country = face('A', circle(50, N), [], [circle(-60, S)]);
+    const line: readonly LonLat[] = [[0, 40], [0, 70], [60, 70], [60, 0], [60, -70], [0, -70], [0, -50]];
+    const root = project([oneYear(country)]);
+    const check = checkOf(root, line, false);
+    if (check.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(check.reason);
+    const { fixed, islands } = check.outlines!;
+    expect([fixed.length, islands.length]).toEqual([1, 1]);
+    expect(placesFor(islands[0]!)).toEqual([ISLAND_PLACE.Cut, ISLAND_PLACE.Keep, ISLAND_PLACE.New]);
+    for (const [place, owner] of [[ISLAND_PLACE.Keep, 'A'], [ISLAND_PLACE.New, 'NEW1']] as const) {
+      const after = split(root, 'A', line, { places: new Map([[0, place]]) });
+      expectSound(after, root, 'A');
+      const ownersOf = (at: LonLat): string[] => ['A', 'NEW1'].filter((id) =>
+        locateInWorldArea(createCoordinate(at[0], at[1]), landAt(after, id)!) === POINT_LOCATION.Inside);
+      expect([ownersOf([30, -65]), ownersOf([120, -80])]).toEqual([[owner], [owner]]);
+      expect([ownersOf([30, 60]), ownersOf([120, 80])].flat().sort()).toEqual(['A', 'NEW1']);
+    }
   });
 });
 

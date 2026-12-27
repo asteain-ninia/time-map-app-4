@@ -379,6 +379,42 @@ export async function enterEditMode(page: Page): Promise<void> {
   await expect(page.getByTestId('app-mode')).toHaveText('edit');
 }
 
+/** 地物を選択していない状態にする（ツールは［✦ 選択］になる）。 */
+export async function clearSelection(page: Page): Promise<void> {
+  await enterEditMode(page);
+  const select = page.getByTestId('tool-edit.select');
+  if ((await select.getAttribute('aria-pressed')) !== 'true') await select.click();
+  await expect(select).toHaveAttribute('aria-pressed', 'true');
+  const active = page.getByTestId('app-active-feature');
+  if ((await active.textContent()) !== '') {
+    await page.getByTestId('menu-edit').click();
+    await page.getByTestId('menu-items-edit').locator('[data-command="edit.deselect"]').click();
+  }
+  await expect(active).toHaveText('');
+}
+
+/** 選択している国を、選んだ時に最初の対象にするツール（B590）。 */
+export const TOOLS_TAKING_SELECTION: readonly string[] = ['edit.knife', 'edit.reparent', 'edit.merge'];
+
+/**
+ * 地物を選択していない状態から編集のツールを選ぶ。面を確定した直後はその面が選択されたままなので、
+ * **地図をクリックして対象を選ぶ検査**は、これで始める。
+ */
+export async function armToolUnselected(page: Page, tool: string): Promise<void> {
+  await clearSelection(page);
+  const button = page.getByTestId(`tool-${tool}`);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+}
+
+/**
+ * 選択してある面を、選んだばかりのツールの対象にする。分割・所属・結合はツールを選んだ時に対象になっているので
+ * 何もしない。穴・飛び地と穴あけは、面の中 (`x`, `y`) をクリックする。
+ */
+export async function targetSelectedFace(page: Page, tool: string, x: number, y: number): Promise<void> {
+  if (!TOOLS_TAKING_SELECTION.includes(tool)) await page.mouse.click(x, y);
+}
+
 /**
  * **「頂点」の道具を構える**（B114。「選択」では頂点に当たらない）。鍵が閉じていれば開ける。
  * 持ち替えても地物の選択は残るので、地物を選んだ後でも前でも呼べる。

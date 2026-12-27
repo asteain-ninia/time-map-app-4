@@ -415,7 +415,8 @@ describe('この編集が触っていない集約地物の記録が連合を指�
     expect(recordsOf(after, 'Q')).toEqual(['1000→1150 集約', '1300→ 集約']);
     expect(screenAt(after, 1100)).toEqual({});
     expect(screenAt(after, 1175)).toEqual({ U: 'leaf^-' });
-    expect(areaAt(after, 'U', 1175)).toBe(320);
+    // 横 20〜40 は、州 a が居た年から空いていた所なので、空いたまま残る。
+    expect(areaAt(after, 'U', 1175)).toBe(160);
     // 1 枚の面に戻した年だけ、この編集で存在しなくなった国 P の記録を切る。
     expect(recordsOf(after, 'P')).toEqual(['1000→1150 集約', '1200→ 集約']);
     expect(complaints(after)).toEqual([]);

@@ -31,7 +31,7 @@ import { REPLACED_BASEMAP_SOURCE } from '../../src/ui/file-ops/basemap-replace';
 import { buildEmptyProject } from '../../src/ui/file-ops/save-context';
 import { LONGITUDE_SHIFT_TEXT } from '../../src/ui/map/strings';
 import { OUTLINE_STRINGS } from '../../src/ui/property/outline-strings';
-import { enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from '../helpers';
+import { enterEditMode, jumpToYear, launchApp, loadProject, worldToClient, armToolUnselected } from '../helpers';
 import { makeScenarioWorkDir, MANUAL_STILL_DIR } from './recorder';
 import { setListHeight } from './sample';
 
@@ -244,7 +244,7 @@ scene('世界の全部を 1 つの国にする', [], async (page) => {
     await page.getByTestId('add-complete').click();
     await saveNew(page, name);
   }
-  await page.getByTestId('tool-edit.merge').click();
+  await armToolUnselected(page, 'edit.merge');
   await clickAt(page, [40, 50]);
   await clickAt(page, [40, -50]);
   await page.getByTestId('merge-confirm').click();

@@ -278,6 +278,8 @@ describe('勧められるまま押して記録が消えない（ガード）', (
     expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
     if (result.outcome !== REPAIR_OUTCOME.Applied) return;
     expect(result.project).toBe(project);
+    // 記録を変えていないので、修復した件数には数えない（B470）。
+    expect(result.repairedRows).toBe(0);
   });
 });
 

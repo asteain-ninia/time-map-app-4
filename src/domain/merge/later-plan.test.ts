@@ -15,7 +15,7 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, type Vertex } from '../vertex';
 
 import { fid, makeIdPorts } from './fixtures';
-import { isLaterDirectDomainOf, planMergeLater } from './later-anchors';
+import { movesWithParent, planMergeLater } from './later-anchors';
 import { planMergeLaterEvents } from './later-events';
 import { planMergeDirectDomain, previewMergeDirectDomain } from './result-direct-domain';
 
@@ -233,18 +233,21 @@ describe('planMergeLaterEvents: 主体の終わりと結果地物の終わり', 
   });
 });
 
-describe('isLaterDirectDomainOf / planMergeLater', () => {
-  it('合体した年より後にできた直轄領だけを数える', () => {
+describe('movesWithParent / planMergeLater', () => {
+  it('合体した年より新しい年にできた直轄領も、普通の州として戻った記録は移す', () => {
+    const domain = rect('X', 0, 0, 10, 10, { parent: 'A', direct: true });
+    const province = rect('X', 0, 0, 10, 10, { parent: 'A' });
+    const original = rect('Z', 40, 0, 50, 10, { parent: 'A', direct: true });
     const histories = [
       hist('A', [[0, aggRec('A')]]),
-      hist('X', [[0, rect('X', 0, 0, 10, 10)], [200, rect('X', 0, 0, 10, 10, { parent: 'A', direct: true })]]),
-      hist('Y', [[0, rect('Y', 20, 0, 30, 10, { parent: 'A' })]]),
-      hist('Z', [[0, rect('Z', 40, 0, 50, 10, { parent: 'A', direct: true })]]),
+      hist('X', [[200, domain], [300, rect('X', 0, 0, 10, 10)], [400, province]]),
+      hist('Z', [[0, original], [200, null]]),
     ];
-    expect(isLaterDirectDomainOf(histories, fid('X'), fid('A'), y(100), CAL)).toBe(true);
-    expect(isLaterDirectDomainOf(histories, fid('Y'), fid('A'), y(100), CAL)).toBe(false);
-    expect(isLaterDirectDomainOf(histories, fid('Z'), fid('A'), y(100), CAL)).toBe(false);
-    expect(isLaterDirectDomainOf(histories, fid('W'), fid('A'), y(100), CAL)).toBe(false);
+    const moves = movesWithParent(histories, y(100), CAL);
+    expect(moves(domain.feature)).toBe(false);
+    expect(moves(province.feature)).toBe(true);
+    expect(moves(original.feature)).toBe(true);
+    expect(moves(rect('W', 0, 0, 10, 10, { parent: 'A', direct: true }).feature)).toBe(false);
   });
 
   it('後の年にできた直轄領は結果地物の下へ移さず、ふつうの州は移す', () => {
@@ -266,6 +269,7 @@ function directPlan(
   return planMergeDirectDomain({
     histories,
     endingIds: ending.map(fid),
+    directDomainTargets: [],
     propertySourceId: propertySourceId === undefined ? undefined : fid(propertySourceId),
     result: aggregate('R'),
     at: y(100),
@@ -376,7 +380,7 @@ describe('planMergeDirectDomain', () => {
       hist('Sa', [[0, rect('Sa', 0, 10, 10, 20, { parent: 'A' })]]),
       hist('Sb', [[0, rect('Sb', 10, 10, 20, 20, { parent: 'B' })]]),
     ];
-    const preview = previewMergeDirectDomain(histories, [fid('A'), fid('B')], y(100), CAL);
+    const preview = previewMergeDirectDomain(histories, [fid('A'), fid('B')], [], y(100), CAL);
     if (preview.kind !== 'ok') throw new Error('expected ok');
     expect(preview.steps.map((s) => ({ at: s.at.year, changed: s.changed.map((c) => String(c.featureId)) })))
       .toEqual([{ at: 300, changed: ['A', 'B'] }]);
@@ -584,7 +588,7 @@ describe('planMergeDirectDomain: 番号と輪', () => {
       hist('Sa', [[0, rect('Sa', 0, 10, 10, 20, { parent: 'A' })]]),
       hist('Sb', [[0, rect('Sb', 20, 10, 30, 20, { parent: 'B' })]]),
     ];
-    const preview = previewMergeDirectDomain(histories, [fid('A'), fid('B')], y(100), CAL);
+    const preview = previewMergeDirectDomain(histories, [fid('A'), fid('B')], [], y(100), CAL);
     if (preview.kind !== 'ok') throw new Error('expected ok');
     expect(preview.steps.map((s) => ({ at: s.at.year, changed: s.changed.map((c) => String(c.featureId)) })))
       .toEqual([{ at: 300, changed: [] }]);

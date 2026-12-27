@@ -16,7 +16,6 @@
 // 作成中の形が `null` のときは有効な空のフレームとして `[]` を返す（教訓 5.18）。
 // これにより、消去処理を書かなくてもリセット経路すべてでオーバーレイが自動的に消える。
 
-import type { WorldCoordinate } from '../domain/coordinate';
 import { samePointAcrossSeam } from '../domain/geo/seam';
 import {
   RING_ADD_MODE,
@@ -36,9 +35,16 @@ import {
   snapRingPrimitive,
   type SnapRingStyle,
 } from './add-batch';
-import { draftOutline, type DraftOutline } from './draft-outline';
+import { draftOutline } from './draft-outline';
+import {
+  closingPrimitives,
+  markerPrimitives,
+  placedEdgePrimitives,
+  previewPrimitives,
+  toWorldPoint,
+  type DraftShapeStyle,
+} from './draft-primitives';
 import type { DrawPrimitive } from './map-renderer';
-import type { WorldPoint } from './vtransform';
 
 // --- 仮表示の見た目（リング編集の色とサイズはここだけで定義する） ---
 //
@@ -47,17 +53,11 @@ import type { WorldPoint } from './vtransform';
 // 別してある（FR-78 仮スタイル）。また、穴と飛び地の作成中の形を見分けられるよう、
 // モードごとに強調色を変える。クロージング線は半透明にする（仕様 §クロージング線半透明）。
 
-export interface RingEditStyle extends SnapRingStyle {
+export interface RingEditStyle extends SnapRingStyle, DraftShapeStyle {
   /** 穴モードの強調色。辺と配置済みマーカーに使う。 */
   readonly holeStroke: string;
   /** 飛び地モードの強調色。辺と配置済みマーカーに使う。 */
   readonly enclaveStroke: string;
-  /** カーソルに追従するプレビュー用マーカーの塗り色。現在のホバー位置を示す。 */
-  readonly previewMarkerFill: string;
-  readonly edgeWidthPx: number;
-  readonly previewWidthPx: number;
-  readonly closingWidthPx: number;
-  readonly markerRadiusPx: number;
 }
 
 /** リング編集の仮表示に使う既定のスタイル。プロジェクトのテーマなどで上書きできる。 */
@@ -75,10 +75,6 @@ export const DEFAULT_RING_EDIT_STYLE: RingEditStyle = {
   snapRingWidthPx: DEFAULT_ADD_STYLE.snapRingWidthPx,
 };
 
-function toWorldPoint(c: WorldCoordinate): WorldPoint {
-  return { lon: c.lon, lat: c.lat };
-}
-
 /**
  * 作成中の形のモードに応じた強調色を返す。最初のクリック前はモードが null で未確定のため、
  * 代わりの値として飛び地モードの強調色を使い、最初の頂点も描画されるようにする。
@@ -86,83 +82,6 @@ function toWorldPoint(c: WorldCoordinate): WorldPoint {
  */
 function accentStroke(mode: RingAddMode | null, style: RingEditStyle): string {
   return mode === RING_ADD_MODE.Hole ? style.holeStroke : style.enclaveStroke;
-}
-
-/**
- * クロージング線に使う半透明の強調色を作る（仕様 §クロージング線半透明）。
- * 穴と飛び地のどちらでもクロージング線が辺の色とそろうよう、導出処理をここにまとめている。
- */
-function translucent(stroke: string): string {
-  return `${stroke}66`; // 8 ビット 16 進の不透明度で約 0.4 にし、半開きのリングを区別する。
-}
-
-// --- 部品ごとの描画要素生成（add-batch.ts と同じ構成） ----------------------
-
-/** 配置済みの全頂点のマーカーを生成する。仮表示スタイルとモードごとの強調色を使う。 */
-function markerPrimitives(draft: RingAddDraft, { corners }: DraftOutline, style: RingEditStyle): DrawPrimitive[] {
-  const fill = accentStroke(draft.mode, style);
-  return corners.map((c) => ({
-    kind: 'point',
-    at: toWorldPoint(c),
-    radiusPx: style.markerRadiusPx,
-    fill,
-  }));
-}
-
-/** 配置済みの頂点を順に結ぶ折れ線を生成する。頂点が 2 点以上のときに描画する。 */
-function placedEdgePrimitives(draft: RingAddDraft, { placed }: DraftOutline, style: RingEditStyle): DrawPrimitive[] {
-  if (placed.length < 2) return [];
-  return [
-    {
-      kind: 'line',
-      points: placed.map(toWorldPoint),
-      widthPx: style.edgeWidthPx,
-      stroke: accentStroke(draft.mode, style),
-    },
-  ];
-}
-
-/**
- * 最後に配置した頂点から現在のプレビュー点への追従辺と、プレビュー用マーカーを生成する。
- * 辺は配置済み頂点が 1 点以上あり、かつプレビュー点があるときだけ描画する（教訓 5.18: 配置済みだが
- * ホバー前の状態では辺を描画しない）。
- */
-function previewPrimitives(draft: RingAddDraft, { cursor }: DraftOutline, style: RingEditStyle): DrawPrimitive[] {
-  const at = cursor.at(-1);
-  if (at === undefined) return [];
-  const out: DrawPrimitive[] = [];
-  if (cursor.length > 1) {
-    out.push({
-      kind: 'line',
-      points: cursor.map(toWorldPoint),
-      widthPx: style.previewWidthPx,
-      stroke: accentStroke(draft.mode, style),
-    });
-  }
-  out.push({
-    kind: 'point',
-    at: toWorldPoint(at),
-    radiusPx: style.markerRadiusPx,
-    fill: style.previewMarkerFill,
-  });
-  return out;
-}
-
-/**
- * 最後に配置した頂点から最初の頂点へ戻る半透明のクロージング線を生成する（仕様 §クロージング線
- * 半透明）。{@link canConfirm} により頂点が 3 点以上でリングを閉じられるときだけ描画し、
- * 1〜2 点でつぶれたループを描画しないようにする（教訓 5.18）。
- */
-function closingPrimitives(draft: RingAddDraft, { closing }: DraftOutline, style: RingEditStyle): DrawPrimitive[] {
-  if (!canConfirm(draft) || closing.length < 2) return [];
-  return [
-    {
-      kind: 'line',
-      points: closing.map(toWorldPoint),
-      widthPx: style.closingWidthPx,
-      stroke: translucent(accentStroke(draft.mode, style)),
-    },
-  ];
 }
 
 /** 穴・飛び地の制約（FR-25）に反している線。面の追加の、保存できない長い線と同じ赤で描く。 */
@@ -228,15 +147,19 @@ export function buildRingEditPrimitives(
   const draft = drawn.previewCorner === null
     ? drawn
     : { ...drawn, vertices: [...drawn.vertices, drawn.previewCorner], shares: [...drawn.shares, null], returnedToFirst: false, previewCorner: null };
+  const accent = accentStroke(draft.mode, style);
   const circling = drawableCircling(draft);
   const outline = draftOutline(draft.vertices, draftCursor(draft.preview, draft.previewSnap?.coordinate));
   return [
     ...(circling === null
-      ? [...placedEdgePrimitives(draft, outline, style), ...closingPrimitives(draft, outline, style)]
+      ? [
+          ...placedEdgePrimitives(outline, style, accent),
+          ...closingPrimitives(outline, canConfirm(draft), style, accent),
+        ]
       : circlingPrimitives(circling, draft, style)),
     ...breakPrimitives(broken),
-    ...previewPrimitives(draft, outline, style),
-    ...markerPrimitives(draft, outline, style),
+    ...previewPrimitives(outline, style, accent),
+    ...markerPrimitives(outline, style, accent),
     // 吸着の予告は最前面に描き、配置される場所を隠さないようにする（地物の追加と同じ）。
     ...snapRingPrimitives(draft, circling !== null, style),
   ];

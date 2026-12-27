@@ -274,7 +274,7 @@ function directHolesOf(shape: Shape, ringId: RingId): readonly Ring[] {
 }
 
 /** Parent-link depth of a ring (top-level = 0). Used to pick the deepest container. */
-function parentDepthOf(shape: Shape, ring: Ring): number {
+export function parentDepthOf(shape: Shape, ring: Ring): number {
   const byId = new Map<RingId, Ring>(shape.rings.map((r) => [r.id, r]));
   let depth = 0;
   let current: Ring | undefined = ring;

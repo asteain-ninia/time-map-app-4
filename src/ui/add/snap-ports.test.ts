@@ -35,9 +35,9 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { ADD_TOOL_KIND, type AddSnapshot } from '../../domain/add/index';
 import type { Camera, Viewport } from '../../render';
-import { DEFAULT_FILTER_STATE } from '../discovery/index';
+import { DEFAULT_FILTER_STATE, setIndividualHidden } from '../discovery/index';
 import type { DomainRoot } from '../consistency-context';
-import { aggOf, F, hist, project, Y } from '../fixtures-vanish-shape';
+import { aggOf, F, hist, leafOf, project, verts, Y } from '../fixtures-vanish-shape';
 import { box, circle, face, N, oneYear } from '../fixtures-world-circling';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 
@@ -270,6 +270,74 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
       readCamera: () => null,
     });
     expect(ports.resolveProximity({ lon: 4, lat: 4 }, ADD_TOOL_KIND.Face)).toBeNull();
+  });
+});
+
+describe('createAddSnapPorts — 1 つの面として表示している国の下位領域の頂点（B678）', () => {
+  // 国 N の下に、州 A（0〜4 度）と直轄領 B（4〜8 度）。どちらも国の土地として 1 つの面にまとまる。
+  const root = project([
+    hist('N', [{ year: 0, features: [aggOf('N')], vertices: [] }]),
+    hist('A', [
+      {
+        year: 0,
+        features: [leafOf('A', ['a0', 'b0', 'b3', 'a3'], { parent: 'N' })],
+        vertices: verts([['a0', 0, 0], ['b0', 4, 0], ['b3', 4, 4], ['a3', 0, 4]]),
+      },
+    ]),
+    hist('B', [
+      {
+        year: 0,
+        features: [leafOf('B', ['b0', 'c0', 'c3', 'b3'], { parent: 'N', directDomain: true })],
+        vertices: verts([['b0', 4, 0], ['c0', 8, 0], ['c3', 8, 4], ['b3', 4, 4]]),
+      },
+    ]),
+  ]);
+  const camera: Camera = { centerLon: 4, centerLat: 2, zoom: 10 };
+  const portsWith = (context: Partial<AddSnapContext>) =>
+    createAddSnapPorts({
+      readContext: () => ({
+        root,
+        time,
+        displayControl: DEFAULT_DISPLAY_CONTROL,
+        filter: DEFAULT_FILTER_STATE,
+        snap: { enabled: true, vertex: true, tolerancePx: 12 },
+        ...context,
+      }),
+      readCamera: () => ({ camera, viewport: { widthCss: 200, heightCss: 200, devicePixelRatio: 1 } }),
+    });
+
+  it('表示の深さが 0 でも、下位領域と直轄領の頂点へ吸着する。相手は下位領域を表示しているときと同じ', () => {
+    const shallow = portsWith({});
+    const deep = portsWith({ displayControl: { ...DEFAULT_DISPLAY_CONTROL, globalDepth: 1 } });
+    for (const [at, vertexId, owner] of [
+      [{ lon: 0.5, lat: 4 }, 'a3', 'A'],
+      [{ lon: 7.5, lat: 4 }, 'c3', 'B'],
+      [{ lon: 4, lat: 0.5 }, 'b0', 'A'],
+    ] as const) {
+      const hit = shallow.resolveProximity(at, ADD_TOOL_KIND.Face);
+      expect(hit?.vertexId).toBe(asVertexId(vertexId));
+      expect(hit?.featureId).toBe(F(owner));
+      expect(hit).toEqual(deep.resolveProximity(at, ADD_TOOL_KIND.Face));
+    }
+  });
+
+  it('線を描いているときは、下位領域の頂点へ吸着しない（FR-30）', () => {
+    expect(portsWith({}).resolveProximity({ lon: 0.5, lat: 4 }, ADD_TOOL_KIND.Line)).toBeNull();
+  });
+
+  it('候補から外した頂点へは吸着しない', () => {
+    expect(
+      portsWith({}).resolveProximity({ lon: 0.5, lat: 4 }, ADD_TOOL_KIND.Face, new Set([asVertexId('a3')])),
+    ).toBeNull();
+  });
+
+  it('国か下位領域を非表示にしているときは、その下位領域の頂点へ吸着しない', () => {
+    const hiding = (id: string) =>
+      portsWith({ filter: setIndividualHidden(DEFAULT_FILTER_STATE, F(id), true) });
+    expect(hiding('N').resolveProximity({ lon: 0.5, lat: 4 }, ADD_TOOL_KIND.Face)).toBeNull();
+    expect(hiding('A').resolveProximity({ lon: 0.5, lat: 4 }, ADD_TOOL_KIND.Face)).toBeNull();
+    // A と B が共有する頂点は、見えている B の頂点として吸着する。
+    expect(hiding('A').resolveProximity({ lon: 4, lat: 3.5 }, ADD_TOOL_KIND.Face)?.featureId).toBe(F('B'));
   });
 });
 

@@ -48,7 +48,7 @@ import {
   type RepairChoices,
   type TriedRepair,
 } from './repair-flow';
-import { REPAIR_STRINGS } from './strings';
+import { REPAIR_STRINGS, type RepairSummary } from './strings';
 
 /**
  * 保存の結末（設計書 §H.5 / 増分 1 の手直し A5）。
@@ -192,16 +192,8 @@ export interface FileCommandPorts {
   readonly reflectProject: (project: DomainProject, path: string, info?: ReflectInfo) => void;
   /** Show a Japanese rejection / failure notice (FR-115). */
   readonly notify: (message: string) => void;
-  /**
-   * 修復で捨てた記録があれば、反映のあとで件数を知らせる（増分 7 の手直し 2 回目。
-   * 「中身のある記録を黙って捨てない」）。省略可（知らせる先を持たない試験の宿主）。
-   */
-  readonly reportRepairDiscards?: (count: number) => void;
-  /**
-   * 修復の板で「そのまま残す」を選んで、子を持つ末端のまま読み込んだ地物の数を知らせる
-   * （2026-10-04、B39 の再検証 3-1）。記録は変えていないので、利用者が後で整えられるよう言う。
-   */
-  readonly reportRepairKept?: (count: number, discarded: number) => void;
+  /** 修復の板を通して読み込んだら、反映のあとで結果を知らせる。省略可（知らせる先を持たない試験の宿主）。 */
+  readonly reportRepairOutcome?: (summary: RepairSummary) => void;
   /**
    * 開くときに、上位領域の歴史の錨の中に書かれていた下位領域の記録を下位領域ごとの歴史の錨へ移したら、反映の
    * あとで件数を知らせる（B58）。修復の知らせ（捨てた・残した）があれば、その後ろへ続ける。省略可。
@@ -351,7 +343,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
   if (applied.outcome === REPAIR_OUTCOME.Applied) {
     if (!authorized()) return;
     ports.reflectProject(applied.project, transport.ok ? transport.path : '', { repaired: true });
-    reportOutcome(ports, applied.discardedRecords, applied.kept);
+    reportOutcome(ports, applied.repairedRows, applied.discardedRecords, applied.kept);
     reportOwnSeries();
     reportNoticesOf(applied.project);
     return;
@@ -384,7 +376,12 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
     if (retried.outcome === REPAIR_OUTCOME.Applied) {
       if (!authorized()) return;
       ports.reflectProject(retried.project, transport.ok ? transport.path : '', { repaired: true });
-      reportOutcome(ports, applied.discardedRecords + retried.discardedRecords, retried.kept);
+      reportOutcome(
+        ports,
+        applied.repairedRows + retried.repairedRows,
+        applied.discardedRecords + retried.discardedRecords,
+        retried.kept,
+      );
       reportOwnSeries();
       reportNoticesOf(retried.project);
       return;
@@ -551,17 +548,15 @@ export function keptFeatureCount(kept: readonly Inconsistency[]): number {
 }
 
 /**
- * 修復して読み込んだあとの知らせ。「そのまま残した」ものがあれば、捨てた記録の件数も一緒に
- * 1 文で言う（状態行は置き換えなので、2 回に分けると先の知らせが消える）。
+ * 修復して読み込んだあとの知らせ。修復した件数・捨てた記録の件数・そのまま残した件数を 1 回で渡す
+ * （状態行は置き換えなので、分けると先の知らせが消える）。どれも 0 なら知らせない。
  */
 function reportOutcome(
   ports: FileCommandPorts,
+  repaired: number,
   discarded: number,
-  kept: readonly Inconsistency[] | undefined,
+  kept: readonly Inconsistency[] = [],
 ): void {
-  if (kept !== undefined && kept.length > 0 && ports.reportRepairKept !== undefined) {
-    ports.reportRepairKept(keptFeatureCount(kept), discarded);
-    return;
-  }
-  if (discarded > 0) ports.reportRepairDiscards?.(discarded);
+  if (repaired === 0 && discarded === 0 && kept.length === 0) return;
+  ports.reportRepairOutcome?.({ repaired, discarded, kept: keptFeatureCount(kept) });
 }

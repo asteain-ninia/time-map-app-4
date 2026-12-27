@@ -60,7 +60,7 @@ import {
 } from '../shell/DraftDiscardConfirm';
 import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwitchGuard';
 import type { DraftLostHandler } from '../shell/useDraftTimeGate';
-import { useTargetStillThere } from '../shell/useTargetStillThere';
+import { useReleaseGoneTarget } from '../shell/useReleaseGoneTarget';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useToolBarChrome, useToolBarTarget } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
@@ -317,38 +317,16 @@ export function RingEditToolController<S>(
     onDraftHeldChange: props.onDraftHeldChange,
   });
 
-  // **掴んでいる面がいまの年に居なくなった・隠れて描かれなくなったら手放す**（B112・B134）。残しておくと、
-  // 見えない面に点を打ち、確定を押しても何も記録されず、状態行にも何も出ない（実機で確認）。
-  // 板のあいだは待つ（［続ける］で選択が戻り、また描かれる）。見張りの後ろに置くので、捨てた知らせが先に出る。
-  const onTargetGone = props.onTargetGone;
-  const ringTargetPresent = useTargetStillThere(store, ring.targetId, resolveFeature);
-  const releaseRingTarget = ring.releaseTarget;
-  // 道具を降りるコミットでは見ない（読み込みで対象が消えても、手放したとは言わない）。
-  const ringWatchesTarget =
-    ringGuard.armed &&
-    ring.flow !== RING_EDIT_FLOW.Idle &&
-    ring.flow !== RING_EDIT_FLOW.ConflictPaused;
-  const ringTargetId = ring.targetId;
-  const ringIsBoardOpen = ringGuard.isBoardOpen;
-  const ringBoard = ringGuard.pending;
-  useEffect(() => {
-    if (!ringWatchesTarget || ringTargetPresent || ringTargetId === null || ringIsBoardOpen()) return;
-    releaseRingTarget();
-    // **選択は外さない**（B26。2026-11-03 の所有者の裁定）。年を動かして面がその年に存在しなく
-    // なっても、道具が掴んで選択へ上げた面は選んだままにし、存在しないことは素性欄が言う。
-    // 昇格の控えだけを捨てる（構える前の選択へは戻さない）。分けるの見張りも選択を触らない。
-    forgetOwnPromotion();
-    onTargetGone?.(ringTargetId);
-  }, [
-    ringWatchesTarget,
-    ringTargetPresent,
-    ringTargetId,
-    ringIsBoardOpen,
-    ringBoard,
-    releaseRingTarget,
+  useReleaseGoneTarget({
+    store,
+    targetId: ring.targetId,
+    resolveFeature,
+    guard: ringGuard,
+    watching: ring.flow !== RING_EDIT_FLOW.Idle && ring.flow !== RING_EDIT_FLOW.ConflictPaused,
+    releaseTarget: ring.releaseTarget,
     forgetOwnPromotion,
-    onTargetGone,
-  ]);
+    onTargetGone: props.onTargetGone,
+  });
 
   // --- Feed the provisional ring-edit primitives to the render sink on every draft
   // change (FR-22). An idle draft yields [] so the overlay vanishes on reset (教訓 5.2).
@@ -487,6 +465,7 @@ export function RingEditToolController<S>(
   const ringAdding = ring.subMode === RING_EDIT_SUBMODE.Add;
   const toggleSubMode = ring.toggleSubMode;
   const onDraftDiscarded = props.onDraftDiscarded;
+  const ringIsBoardOpen = ringGuard.isBoardOpen;
   const onToggleSubMode = useCallback(() => {
     if (ringIsBoardOpen()) return;
     if (ringAdding && ring.canConfirm) {

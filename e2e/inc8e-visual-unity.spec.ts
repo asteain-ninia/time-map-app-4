@@ -25,6 +25,7 @@ import {
   readControlMetricsAllDisabled,
   returnToViewMode,
   type ScreenPoint,
+  armToolUnselected,
 } from './helpers';
 
 const WINDOWS = [
@@ -427,7 +428,7 @@ test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', { tag: '@visu
         const { leftX, rightX, y } = await twoFaces(page);
 
         // 結ぶ: 確定は名前を入れるまで無効
-        await page.getByTestId('tool-edit.merge').click();
+        await armToolUnselected(page, 'edit.merge');
         await page.mouse.click(leftX, y);
         await page.mouse.click(rightX, y);
         await page.getByTestId('merge-confirm').click();
@@ -440,7 +441,7 @@ test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', { tag: '@visu
         await page.keyboard.press('Escape');
 
         // 所属: 候補の行は 28px の高さいっぱいを押せる
-        await page.getByTestId('tool-edit.reparent').click();
+        await armToolUnselected(page, 'edit.reparent');
         await page.mouse.click(leftX, y);
         await page.getByTestId('reparent-confirm').click();
         await expect(page.getByTestId('reparent-options-dialog')).toBeVisible();
@@ -460,7 +461,7 @@ test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', { tag: '@visu
         await page.keyboard.press('Escape');
 
         // 分ける: 線を引いて確定すると、継承先を選ぶ板が出る
-        await page.getByTestId('tool-edit.knife').click();
+        await armToolUnselected(page, 'edit.knife');
         await page.mouse.click(leftX, y);
         await page.mouse.click(leftX - 70, y);
         await page.mouse.click(leftX + 70, y);

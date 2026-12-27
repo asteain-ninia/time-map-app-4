@@ -21,6 +21,7 @@
 //   どの年も隣と同じ番号を引く。より新しい時点に初めて重なる角は、その時点の和が付け替えを出す（{@link MergeSeriesRemap}）。
 //   確定は、それをその時点から隣にも当てる。
 
+import type { CarryAcrossAbsence } from '../affiliation/parent-carry';
 import { insideAny, type TimeInterval } from '../affiliation/series-intervals';
 import { recordInSeriesAt } from '../editing/containing-history';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
@@ -103,6 +104,8 @@ export interface MergeSeriesInput {
   readonly first: MergeSeriesLand & { readonly remap: VertexRemap };
   /** 新しい頂点・輪の番号の口（要るときに 1 回だけ作る）。 */
   readonly ids: () => PieceIdPorts;
+  /** 形だけ無い期間を越えて再び現れる主体も、結果地物へ入れるか（結合のダイアログの選択）。 */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence | undefined;
 }
 
 /** 末端地物 1 件の、ある時点の記録（頂点の体つき）。 */
@@ -495,10 +498,11 @@ function seriesTiming(
   targetIds: readonly FeatureId[],
   at: TimePoint,
   calendar: Calendar,
+  carryAcrossAbsence: CarryAcrossAbsence | undefined,
 ) {
-  const end = mergeResultEndAt(histories, targetIds, at, calendar);
+  const end = mergeResultEndAt(histories, targetIds, at, calendar, carryAcrossAbsence);
   const runs = [...new Set(targetIds)].flatMap((featureId) => {
-    const run = mergeRunAt(histories, featureId, at, calendar);
+    const run = mergeRunAt(histories, featureId, at, calendar, carryAcrossAbsence);
     return run === undefined ? [] : [{ featureId, run }];
   });
   // 結果地物の終わりは形を作る時点ではないが、予告に出るので候補からはまだ外さない。
@@ -508,7 +512,7 @@ function seriesTiming(
 
 /** 末端地物どうしを `at` に合体した結果地物の、より新しい年の計画（先頭の決まり）。 */
 export function planMergeResultSeries(input: MergeSeriesInput): MergeSeriesPlan {
-  return planWithTiming(input, seriesTiming(input.histories, input.targetIds, input.at, input.calendar));
+  return planWithTiming(input, seriesTiming(input.histories, input.targetIds, input.at, input.calendar, input.carryAcrossAbsence));
 }
 
 function planWithTiming(input: MergeSeriesInput, timing: ReturnType<typeof seriesTiming>): MergeSeriesPlan {
@@ -548,9 +552,9 @@ export function previewMergeResultSeries(
   targetIds: readonly FeatureId[],
   at: TimePoint,
   calendar: Calendar,
-  options: { readonly omitEmptyNotice?: boolean } = {},
+  options: { readonly omitEmptyNotice?: boolean; readonly carryAcrossAbsence?: CarryAcrossAbsence | undefined } = {},
 ): MergeSeriesPlan | undefined {
-  const timing = seriesTiming(histories, targetIds, at, calendar);
+  const timing = seriesTiming(histories, targetIds, at, calendar, options.carryAcrossAbsence);
   if (options.omitEmptyNotice === true && timing.candidates.length === 0 && timing.end === null) return undefined;
   const landOf = createLandReader(histories, calendar, true);
   const leaves = targetIds.flatMap((id) => landOf(id, at).leaves);

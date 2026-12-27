@@ -36,6 +36,7 @@ import {
   type Feature,
 } from '../../domain/feature';
 import type { ColorInfo } from '../../domain/attributes';
+import { descendantIds } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -461,14 +462,19 @@ export function computeCommittedFeatures(
     }
   }
 
-  // 選んだ地物と上位領域の名前が重なるときに、どちらを残すかを描画側が見分けるための印（B327）。
-  if (path.ids.size > 1) {
+  // 選んだ地物と、その上位領域・下位領域の名前が重なるときに、どれを残すかを描画側が見分けるための印（B327）。
+  const below = new Set(
+    selectedId !== null && resolution.forest.byId.has(selectedId)
+      ? descendantIds(resolution.forest, selectedId)
+      : [],
+  );
+  if (path.ids.size > 1 || below.size > 0) {
     for (const [i, f] of out.entries()) {
-      if (f.kind !== 'area' || !path.ids.has(f.id as unknown as FeatureId)) continue;
-      out[i] = {
-        ...f,
-        nameRole: f.id === (selectedId as string | null) ? NAME_ROLE.Selected : NAME_ROLE.Ancestor,
-      };
+      if (f.kind !== 'area') continue;
+      const id = f.id as unknown as FeatureId;
+      if (id === selectedId) out[i] = { ...f, nameRole: NAME_ROLE.Selected };
+      else if (path.ids.has(id)) out[i] = { ...f, nameRole: NAME_ROLE.Ancestor };
+      else if (below.has(id)) out[i] = { ...f, nameRole: NAME_ROLE.Descendant };
     }
   }
 

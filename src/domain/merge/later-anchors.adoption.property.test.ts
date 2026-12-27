@@ -26,6 +26,8 @@
 //   7. 画面が読む地物でも比べる。合体した年より前の年は、存在する地物とその姿が変わらない。合体した年からは、結ぶ対象と
 //      集約地物のほかの地物が、存在しなくなったり、新しく現れたりしない（消える地物の直轄領と結果地物の直轄領、
 //      1 枚の面だった置き場が集約地物に変わってできた直轄領は除く）。
+//   8. 存在しない期間の後に再び存在する主体を元の地物として残す選択（B389）でも、1〜7 が成り立つ。結合のダイアログが選択を
+//      出すのは、選択で存在する地物かその上位領域が変わるときだけ。
 //
 //   npx vitest run src/domain/merge/later-anchors.adoption.property.test.ts
 
@@ -35,8 +37,9 @@ import { describe, expect, it } from 'vitest';
 import { changeStart, createAnchorEntry, deleteAnchor, resolveAt, setEnd, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
+import { CARRY_ACROSS_ABSENCE, type CarryAcrossAbsence } from '../affiliation/parent-carry';
 import { editFeatureInterval } from '../affiliation/interval-edit';
-import { endRunAt, insideAny, type TimeInterval } from '../affiliation/series-intervals';
+import { cutSeries, endRunAt, insideAny, type TimeInterval } from '../affiliation/series-intervals';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createBasicAttributes } from '../attributes';
 import { createEditProposal } from '../consistency/index';
@@ -61,7 +64,7 @@ import type { Vertex } from '../vertex';
 
 import { propertyInherit } from './decision';
 import { plannedLaterEvents, recordedLaterEvents, type RecordedLaterEvents } from './fixtures-later-events';
-import { planMergeLaterEvents } from './later-events';
+import { planMergeAbsenceCrossings, planMergeLaterEvents } from './later-events';
 import { MergeParentCycleError } from './parent-cycle-refusal';
 import { planMergeLater, planMergeTargetFates } from './later-anchors';
 import { NOWHERE_RECORD } from '../affiliation/emptied-parents';
@@ -133,6 +136,38 @@ function buildWorld(r: () => number): DomainProject {
   }
   if (uKids.length > 0) histories.push(ownHistory(aggregate('U'), [], renameAt()));
   return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+}
+
+/**
+ * 国ごとに、下位領域が 1 つも居ない期間を作った世界。その期間の州は、終わる・後から始まる・両方のどれかにする。両方のときの
+ * 途切れは、終了年で書くか、中身の無い歴史の錨で書く。国の記録は続いたままなので、国はその期間だけ存在しない。
+ */
+function withAbsences(root: DomainProject, r: () => number): DomainProject {
+  const gaps = new Map<string, readonly [number, number]>();
+  const gapOf = (owner: string): readonly [number, number] => {
+    let gap = gaps.get(owner);
+    if (gap === undefined) {
+      const from = pick(r, [125, 150, 200] as const)!;
+      gaps.set(owner, (gap = [from, from + pick(r, [25, 50, 100] as const)!]));
+    }
+    return gap;
+  };
+  const histories = root.histories.map((history): FeatureHistory => {
+    const id = history.featureId;
+    const self = history.series.entries[0]?.anchor.snapshot.features[0];
+    if (self?.kind !== FEATURE_KIND.Leaf) return history;
+    const owner = parentOf(self);
+    if (owner === null && r() < 0.5) return history;
+    const [from, back] = gapOf(owner ?? String(id));
+    const side = int(r, 3);
+    const cut: TimeInterval = { start: y(side === 1 ? 0 : from), end: side === 0 ? null : y(back) };
+    const series = cutSeries(history.series, id, [cut], CAL);
+    if (side !== 2 || r() < 0.4) return { featureId: id, series };
+    const empty = createAnchorEntry(anchorOf(`${String(id)}@empty`, [], []), y(from), null);
+    const entries = [...series.entries, empty].sort((a, b) => a.start.year - b.start.year);
+    return { featureId: id, series: { entries } };
+  });
+  return { ...root, histories };
 }
 
 // --- 操作 --------------------------------------------------------------------
@@ -240,7 +275,7 @@ interface MergePlan {
 }
 
 /** 合体を選ぶ（集約地物どうし・混在・隣り合う末端地物どうし。提案が断られたら null）。合体する年は前の年に寄せる。 */
-function planMerge(root: DomainProject, r: () => number, ids: Minter): MergePlan | null {
+function planMerge(root: DomainProject, r: () => number, ids: Minter, carryAcrossAbsence?: CarryAcrossAbsence): MergePlan | null {
   const year = r() < 0.75 ? YEARS[int(r, 3)]! : YEARS[int(r, YEARS.length)]!;
   const { features, store } = stateAt(root, year);
   const leaves = leavesOf(features);
@@ -283,6 +318,7 @@ function planMerge(root: DomainProject, r: () => number, ids: Minter): MergePlan
     parentDecision,
     propertyDecision: propertyInherit(first.id),
     ids,
+    ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
   });
   return built.status === MERGE_STATUS.Proposal ? { year, proposal: built.proposal } : null;
 }
@@ -420,16 +456,20 @@ function countNoticed({ events, end, returns }: RecordedLaterEvents): void {
 const everAggregate = (root: DomainProject, id: FeatureId): boolean =>
   root.histories.some((h) => h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.id === id && f.kind === FEATURE_KIND.Aggregate)));
 
-/** 種から 1 例を作って合体し、決まりから外れた所を返す（例が作れない・合体の前の記録が検査を通らない・確定が断るなら null）。 */
-function violationsOf(seed: number): readonly string[] | null {
+/**
+ * 種から 1 例を作って合体し、決まりから外れた所を返す（例が作れない・合体の前の記録が検査を通らない・確定が断るなら null）。
+ * `carry` は、存在しない期間の後に再び存在する主体の扱いの選択、`absences` は、その期間のある世界を使うか。
+ */
+function violationsOf(seed: number, carry?: CarryAcrossAbsence, absences = false): readonly string[] | null {
   const r = rng(seed);
   let before = buildWorld(r);
+  if (absences) before = withAbsences(before, r);
   const ids = idMinter();
   const steps = 2 + int(r, 7);
   for (let i = 0; i < steps; i += 1) before = applyPreOp(before, r, ids) ?? before;
   let plan: MergePlan | null;
   try {
-    plan = planMerge(before, r, ids);
+    plan = planMerge(before, r, ids, carry);
   } catch {
     plan = null;
   }
@@ -454,7 +494,7 @@ function violationsOf(seed: number): readonly string[] | null {
   const resultId = String(plan.proposal.resultFeatureId);
   const resultKind = plan.proposal.nextFeatures.find((f) => String(f.id) === resultId)?.kind;
   const goneOf = new Map<string, TimeInterval>(
-    planMergeTargetFates(before.histories, plan.proposal.deletedIds, y(at), CAL).map((f) => [String(f.featureId), f.gone]),
+    planMergeTargetFates(before.histories, plan.proposal.deletedIds, y(at), CAL, carry).map((f) => [String(f.featureId), f.gone]),
   );
   const inGone = (parent: string | null, year: number): boolean => {
     const gone = parent === null ? undefined : goneOf.get(parent);
@@ -475,6 +515,8 @@ function violationsOf(seed: number): readonly string[] | null {
     const post = sliceAt(after, year);
     const preStanding = standingAt(before, year);
     const postStanding = standingAt(after, year);
+    const ownDomains = [...postStanding.values()].filter((f) => isDirectDomainLeaf(f) && parentOf(f) === resultId);
+    if (ownDomains.length > 1) out.push(`${String(year)} 年に、結果地物の直轄領が ${String(ownDomains.length)} 件（1 件以下のはず。原則 7）`);
     out.push(...standingChanges(preStanding, postStanding, year < at, (f) =>
       targets.has(String(f.id)) || created.has(String(f.id)) || (isDirectDomainLeaf(f) && [...targets, resultId].includes(parentOf(f) ?? '')),
     ).map((change) => `${String(year)} 年に${change}`));
@@ -491,10 +533,7 @@ function violationsOf(seed: number): readonly string[] | null {
       if (deleted.has(parent ?? '') && inGone(parent, year)) {
         if (isDirectDomainLeaf(was)) {
           if (now !== undefined && parentOf(now) === parent) out.push(`${String(year)} 年に、消える地物 ${String(parent)} の直轄領 ${id} が残った`);
-          // 主体に選んだ直轄領は、印を持ったまま結果地物の下に残る。扱いを決めていない（B254 の残り）ので数えない。
-          const heirs = [...post.values()].filter(
-            (f) => isDirectDomainLeaf(f) && parentOf(f) === resultId && !targets.has(String(f.id)),
-          ).length;
+          const heirs = [...post.values()].filter((f) => isDirectDomainLeaf(f) && parentOf(f) === resultId).length;
           if (atMerge.get(parent ?? '')?.kind === FEATURE_KIND.Aggregate && heirs !== 1) {
             out.push(`${String(year)} 年に、結果地物の直轄領が ${String(heirs)} 件（${id} の土地が入るはず）`);
           }
@@ -520,7 +559,7 @@ function violationsOf(seed: number): readonly string[] | null {
   const gainingParent = plan.proposal.nextFeatures.find((f) => String(f.id) === resultId)?.parentId;
   const { emptied: said, removed } = planMergeParentChanges(
     before.histories,
-    { targetIds: plan.proposal.targetIds, endingIds: plan.proposal.deletedIds, gainingId: gainingParent },
+    { targetIds: plan.proposal.targetIds, endingIds: plan.proposal.deletedIds, gainingId: gainingParent, carryAcrossAbsence: carry },
     y(at),
     CAL,
   );
@@ -555,14 +594,14 @@ function violationsOf(seed: number): readonly string[] | null {
   if (saidLines !== lostLines) out.push(`存在しなくなる上位領域の予告 ${saidLines} が、確定した記録 ${lostLines} と違う`);
   if (resultKind === FEATURE_KIND.Aggregate) {
     const { targetIds, deletedIds } = plan.proposal;
-    const planned = planMergeLaterEvents(before.histories, targetIds, deletedIds, y(at), CAL);
-    const recorded = recordedLaterEvents(before.histories, after.histories, at, targetIds.map(String), deletedIds.map(String), resultId, CAL);
+    const planned = planMergeLaterEvents(before.histories, targetIds, deletedIds, y(at), CAL, carry);
+    const recorded = recordedLaterEvents(before.histories, after.histories, at, targetIds.map(String), deletedIds.map(String), resultId, CAL, carry === CARRY_ACROSS_ABSENCE.Stop);
     countNoticed(recorded);
     const told = planned.kind === 'ok' ? JSON.stringify(plannedLaterEvents(planned)) : planned.kind;
     // 予告は、ダイアログで選ぶ上位領域を見ない。選んだ上位領域のせいで、続く末端地物の居る区間が変わる形（現状.md の
     // 「B559 の残り」。種 1131934）だけは比べない。
     const leaving = (gainingId: FeatureId | undefined): string =>
-      JSON.stringify([...planMergeLater(before.histories, targetIds, deletedIds, gainingId, y(at), CAL).leaving]);
+      JSON.stringify([...planMergeLater(before.histories, targetIds, deletedIds, gainingId, y(at), CAL, carry).leaving]);
     const gainingId = plan.proposal.nextFeatures.find((f) => String(f.id) === resultId)?.parentId;
     if (leaving(gainingId) !== leaving(undefined)) return [...out, ...hierarchyIssues(after).map((issue) => `検査: ${issue}`)];
     if (told !== JSON.stringify(recorded)) out.push(`予告 ${told} が、確定した記録 ${JSON.stringify(recorded)} と違う`);
@@ -585,7 +624,7 @@ describe('合体（結合）: 消える地物を上位領域に指す記録は�
     expect(noticed.cut).toBe(cut + 1);
   });
 
-  it('主体に選んだ直轄領（種 117055。B254 の残り）は、結果地物の直轄領の数に入れない', () => {
+  it('主体に選んだ別の国の直轄領も、結果地物の 1 つの直轄領にまとまる（種 117055。B254）', () => {
     expect(violationsOf(117055)).toEqual([]);
   });
 
@@ -618,5 +657,82 @@ describe('合体（結合）: 消える地物を上位領域に指す記録は�
     // 直轄領の形の変化と主体の戻りは、この世界では少ない（`ui/merge/merge-result-direct-domain.property.test.tsx` が見る）。
     for (const count of [noticed.ended, noticed.nothing, noticed.emptied, noticed.removed, noticed.later]) expect(count).toBeGreaterThan(20);
     expect(noticed.end).toBeGreaterThan(0);
+  });
+});
+
+describe('合体（結合）: 存在しない期間の後に再び存在する主体を、元の地物として残す（B389・B558）', () => {
+  /** 2 つの選択で合体した記録と、ダイアログが選択を出すか（例が作れない・どちらかの確定が断るなら null）。 */
+  function bothChoices(seed: number) {
+    const commit = (carry: CarryAcrossAbsence) => {
+      const r = rng(seed);
+      let before = withAbsences(buildWorld(r), r);
+      const ids = idMinter();
+      const steps = 2 + int(r, 7);
+      for (let i = 0; i < steps; i += 1) before = applyPreOp(before, r, ids) ?? before;
+      if (checkConsistency(before, CAL).inconsistencies.length > 0) return null;
+      const plan = planMerge(before, r, ids, carry);
+      if (plan === null) return null;
+      const { targetIds, deletedIds } = plan.proposal;
+      return {
+        after: applyMergeProposal(before, toMergeEditProposal(plan.proposal, y(plan.year)), CAL),
+        asks: planMergeAbsenceCrossings(before.histories, targetIds, deletedIds, y(plan.year), CAL).length > 0,
+      };
+    };
+    try {
+      const stop = commit(CARRY_ACROSS_ABSENCE.Stop);
+      const carry = commit(CARRY_ACROSS_ABSENCE.Carry);
+      return stop === null || carry === null ? null : { stop: stop.after, carry: carry.after, asks: stop.asks };
+    } catch (error) {
+      if (error instanceof MergeParentCycleError || error instanceof AffiliationDirectDomainError) return null;
+      throw error;
+    }
+  }
+  const standingLines = (root: DomainProject, years: readonly number[]): readonly string[] =>
+    years.map((year) => {
+      const standing = standingAt(root, year);
+      const parentIn = (f: Feature): string => (standing.has(parentOf(f) ?? '') ? parentOf(f)! : '-');
+      return `${String(year)}: ${[...standing].map(([id, f]) => `${id}^${parentIn(f)}`).sort().join(' ')}`;
+    });
+
+  // 1505846: 国 R と末端地物 t1 を 50 年に合体する。R は 150 年で終わり、t1 は 125 年に形を失って 225 年に再び存在する。
+  it('下位領域として続く末端地物が形を失って再び存在するなら、結果地物は終わらない（種 1505846）', () => {
+    expect(violationsOf(1505846, CARRY_ACROSS_ABSENCE.Carry, true)).toEqual([]);
+  });
+
+  // 608672: 国 M の州が 100 年に集約地物へ変わり、下位領域が無いので存在しなくなる（国 R は続く）。
+  // 47220: 続く末端地物 t1 が、100 年から国 R の下へ移り、150 年に終わる。R の分としては言わない。
+  it.each([608672, 47220])('主体の終わりの予告が、確定した記録と同じ主体を言う（種 %i）', (seed) => {
+    for (const carry of [CARRY_ACROSS_ABSENCE.Stop, CARRY_ACROSS_ABSENCE.Carry]) expect(violationsOf(seed, carry, true)).toEqual([]);
+  });
+
+  it.each([CARRY_ACROSS_ABSENCE.Stop, CARRY_ACROSS_ABSENCE.Carry])('でたらめな操作の列の後の合体で、決まりから外れる所が無い（%s）', (carry) => {
+    let checked = 0;
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 2_000_000 }), (seed) => {
+        const violations = violationsOf(seed, carry, true);
+        if (violations === null) return;
+        checked += 1;
+        expect(violations).toEqual([]);
+      }),
+      { numRuns: 1000 },
+    );
+    expect(checked).toBeGreaterThan(200);
+  });
+
+  it('選択を出すのは、2 つの選択で存在する地物かその上位領域が変わるときだけ', () => {
+    const seen = { asks: 0, same: 0 };
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 2_000_000 }), (seed) => {
+        const both = bothChoices(seed);
+        if (both === null) return;
+        const years = boundaryYears(both.stop, both.carry);
+        const differs = JSON.stringify(standingLines(both.stop, years)) !== JSON.stringify(standingLines(both.carry, years));
+        expect(both.asks, `種 ${String(seed)}`).toBe(differs);
+        seen[both.asks ? 'asks' : 'same'] += 1;
+      }),
+      { numRuns: 1000 },
+    );
+    expect(seen.asks).toBeGreaterThan(5);
+    expect(seen.same).toBeGreaterThan(200);
   });
 });

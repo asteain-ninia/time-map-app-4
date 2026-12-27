@@ -61,6 +61,7 @@ export {
   deleteTerritoryRing,
   deleteOuterSea,
   outerCoastlines,
+  parentDepthOf,
 } from './commands';
 
 export { type DraftEdge, type RingDraftBreak, addDraftedRing, ringDraftBreak } from './live-check';

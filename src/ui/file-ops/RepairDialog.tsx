@@ -81,8 +81,6 @@ export interface RepairDialogProps {
   readonly context?: RepairRowContext | undefined;
 }
 
-const INITIAL_POSITION = { x: 280, y: 120 } as const;
-
 /** Render one inconsistency's 作中時刻 / 時間範囲, when time-scoped (FR-106 一覧項目). */
 function timeScopeOf(inc: Inconsistency, halfOpen = false): string | null {
   if (inc.atTime !== undefined) {
@@ -177,7 +175,7 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
       <DraggablePanel
         id="repair-dialog"
         title={REPAIR_STRINGS.title}
-        initialPosition={INITIAL_POSITION}
+        initialPosition="center"
         zIndex={zIndex ?? 1000}
         onClose={() => onResolve(null)}
       >

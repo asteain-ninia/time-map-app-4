@@ -200,26 +200,16 @@ describe('B69 の残り — 延長で切る経路を通る形は、延ばした�
       [[c(20, 4), c(25, 4), c(25, 6), c(20, 6)]],
     ]);
 
-  it('飛び地のある面で、本土だけを横切る線の延長が島を割ると cutsBeyondLine が立つ', () => {
+  it('飛び地のある面で、本土だけを横切る線は、線を延ばした先の島を割らず、立たない', () => {
     const { feature, store } = exclave();
-    const res = checkSplittable(feature, store, createOpenKnifeLine([c(-1, 5), c(11, 5)]));
-    expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
-    if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
-    expect(res.cutsBeyondLine).toBe(true);
-    // 実際に島が 2 つに割れている（印が嘘をついていない）。
-    const pieces = piecesOf(res);
-    expect(pieceAt(pieces, c(22, 5.5))).not.toBe(pieceAt(pieces, c(22, 4.5)));
-    expect(executeSplit(feature, store, createOpenKnifeLine([c(-1, 5), c(11, 5)]))?.cutsBeyondLine).toBe(
-      true,
-    );
-  });
-
-  it('延長が島に届かない線では立たない', () => {
-    const { feature, store } = exclave();
-    const res = checkSplittable(feature, store, createOpenKnifeLine([c(-1, 8), c(11, 8)]));
+    const line = createOpenKnifeLine([c(-1, 5), c(11, 5)]);
+    const res = checkSplittable(feature, store, line);
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
     expect(res.cutsBeyondLine).toBeUndefined();
+    const pieces = piecesOf(res);
+    expect(pieceAt(pieces, c(22, 5.5))).toBe(pieceAt(pieces, c(22, 4.5)));
+    expect(executeSplit(feature, store, line)?.cutsBeyondLine).toBeUndefined();
   });
 
   it('線の端が穴の中にある線は、延長で穴の向こう側まで切るので立つ', () => {

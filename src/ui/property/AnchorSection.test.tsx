@@ -21,7 +21,7 @@ import { AnchorSection } from './AnchorSection';
 const cal = getCalendar('gregorian');
 // 増分 2 で錨の一覧に足した 2 つ。行に添える「その年に何が変わったか」を作る相手と、
 // 既定でどのあたりの錨を出すかを決める現在時刻である（どちらも一覧側の検査で見るので、
-// ここでは view の切替が壊れない最小の値を渡す）。
+// ここでは最小の値を渡す）。
 const fid = asFeatureId('F');
 const now = timePointYear(1000);
 
@@ -35,10 +35,8 @@ function series(): AnchorSeries {
   };
 }
 
-// 増分 2 の手直し E1 — 素性欄の「時間バー表示」の切替を外した（バグ狩り #8 /
-// 裁定 §N-8 の推奨 (A)）。時間バーは下の時刻レール（増分 6）が担う。
-describe('AnchorSection — 錨表だけを出す（E1）', () => {
-  it('リストを出し、時間バーの切替は出さない', () => {
+describe('AnchorSection — 錨表を出す', () => {
+  it('リストを出す', () => {
     render(
       <AnchorSection
         rows={anchorRowsOf(series().entries)}
@@ -50,9 +48,6 @@ describe('AnchorSection — 錨表だけを出す（E1）', () => {
       />,
     );
     expect(screen.getByTestId('anchor-list')).toBeInTheDocument();
-    expect(screen.queryByTestId('anchor-mode-timebar')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('anchor-mode-list')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('anchor-timebar')).not.toBeInTheDocument();
   });
 
   it('行を押すと編集対象の選択へ流れる（受け入れ基準 7）', () => {
