@@ -223,6 +223,23 @@ describe('名前の色', () => {
     expect(nameColors('#888888', '#cc3333').fill).toBe('hsl(0, 0%, 20%)');
     expect(nameColors('white', 'black').fill).toBe('hsl(0, 0%, 20%)');
   });
+
+  it('とても暗い面では、明るい字と暗い縁取りに入れ替える', () => {
+    expect(nameColors('#101040', '#000000')).toEqual({ fill: 'hsl(240, 60%, 93%)', halo: 'hsl(240, 45%, 20%)' });
+    // 境は相対輝度 0.1 で、灰色では 89 と 90 の間にある。
+    expect(nameColors('#595959', '#000000').fill).toBe('hsl(0, 0%, 93%)');
+    expect(nameColors('#5a5a5a', '#000000').fill).toBe('hsl(0, 0%, 20%)');
+  });
+
+  it('暗い色でも、下絵が透けるほど薄く塗った面では入れ替えない', () => {
+    // 新しい地物の既定の不透明度 0.7 では入れ替える。
+    expect(nameColors('rgba(16, 16, 64, 0.7)', '#000000').fill).toBe('hsl(240, 60%, 93%)');
+    expect(nameColors('rgba(0, 100, 0, 0.7)', '#000000').fill).toBe('hsl(120, 60%, 93%)');
+    expect(nameColors('rgba(16, 16, 64, 0.5)', '#000000').fill).toBe('hsl(240, 45%, 20%)');
+    // 表示の不透明度を 0.3 にした面と、強調でほかより薄くなった面（0.7 の 0.25 倍）。
+    expect(nameColors('rgba(16, 16, 64, 0.3)', '#000000').fill).toBe('hsl(240, 45%, 20%)');
+    expect(nameColors('rgba(0, 0, 0, 0.175)', '#000000').fill).toBe('hsl(0, 0%, 20%)');
+  });
 });
 
 describe('placedNamesOverlap', () => {
