@@ -62,7 +62,7 @@ const parentAt = (root: DomainProject, id: string, year: number) => {
 const project = (histories: DomainProject['histories']): DomainProject => ({ ...buildEmptyProject(), histories });
 const moved = (vertices: readonly Vertex[]): readonly Vertex[] =>
   vertices.map((v, i) => i === vertices.length - 1 ? createVertex(v.id, createCoordinate(v.coordinate.lon, v.coordinate.lat + 4)) : v);
-const direct = (feature: Feature): Feature => ({ ...feature, directDomain: true }) as Feature;
+const direct = (feature: Feature): Feature => (feature.kind === 'leaf' ? { ...feature, directDomain: true } : feature);
 
 /** 1000 年からの面 A。1200 年に改名し、1400 年に頂点を動かす。 */
 function face(): DomainProject {

@@ -11,10 +11,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, type AnchorEntry } from '../domain/anchor-series';
+import { lostDirectDomainInputs } from '../domain/affiliation/direct-domain-inputs';
 import { splitSeriesAt } from '../domain/affiliation/series-intervals';
-import { parentCreate, parentExisting, type ParentDecision } from '../domain/affiliation/decision';
+import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, withName } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
@@ -44,7 +45,7 @@ import {
 import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { featuresAt, leafAtPoint, verticesAt } from './live-lookup';
-import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
+import { buildChangeStartIntent, buildDeleteAnchorIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from './property/index';
 import { ANCHOR_INTERVAL_OP } from './property/contracts';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
@@ -1174,6 +1175,43 @@ describe('B259: 所属を移した歴史の錨を削除すると、行き先は 
     expect([50, 60].map((year) => areaAt(back, 'P', year))).toEqual([100, 125]);
     expect(lookAt(back, 'P', 60)).toEqual({ kind: 'leaf', directDomains: [], children: [] });
     expect(complaints(back)).toEqual([]);
+  });
+
+  it('州を束ねるために作成した国を移した後、州をその国に入れた歴史の錨を削除すると、国は無くなり、行き先も 1 枚の面に戻る', () => {
+    const start = tiles(['C', 'P', 'Q']);
+    const grouped = reparent(start, 'C', parentCreate({ name: '新しい国' }, parentNone), 10);
+    const n = featuresAt(grouped, Y(10)).find((f) => f.attributes.name === '新しい国')!.id;
+    const back = removed(reparent(grouped, String(n), 'P', 40), 'C', 10);
+    expect(contentOf(back)).toEqual(contentOf(start));
+    expect(complaints(back)).toEqual([]);
+  });
+
+  it('その間の直轄領に付けた名前が無くなることは、確認の材料に入る', () => {
+    const moved = reparent(tiles(['C', 'P']), 'C', 'P', 40);
+    const dd = directDomainOf(moved, 'P', 40);
+    const named = {
+      ...moved,
+      histories: moved.histories.map((h) => (h.featureId !== dd ? h : {
+        featureId: dd,
+        series: { entries: h.series.entries.map((e) => createAnchorEntry(
+          createAnchor(e.anchor.id, createAnchorSnapshot(
+            e.anchor.snapshot.features.map((f) => (f.kind === FEATURE_KIND.Leaf
+              ? { ...f, directDomainNamedByUser: true as const, attributes: withName(f.attributes, '旧領') }
+              : f)),
+            e.anchor.snapshot.vertices,
+          )), e.start, e.end)) },
+      })),
+    };
+    const back = removed(named, 'C', 40);
+    expect(lostDirectDomainInputs(named.histories, back.histories, calendar).map((l) => [l.directDomain.attributes.name, l.inputs])).toEqual([['旧領', ['name']]]);
+  });
+
+  it('移した州がより新しい年に終了しているなら、行き先は直轄領だけを持つ国のまま', () => {
+    const joined = reparent(tiles(['C', 'P']), 'C', 'P', 40);
+    const moved = commitInterval(joined, buildSetEndIntent(fid('C'), anchorIdOf(joined, 'C', 40), Y(90)));
+    expect(lookAt(moved, 'P', 90)).toMatchObject({ kind: 'aggregate', children: [] });
+    const back = removed(moved, 'C', 40);
+    expect(anchorYears(back, 'P')).toEqual(anchorYears(moved, 'P'));
   });
 
   // 州がさらに別の国へ移った後の国をどう残すかは決まっていない（`docs/現状.md` の B259）。

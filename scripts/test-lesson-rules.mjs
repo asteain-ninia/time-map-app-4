@@ -246,8 +246,6 @@ export const RAW_PARENT_ID_READ_FILES = {
   'src/ui/property/derived-values.ts':
     '右サイドバーと詳細パネルの上位領域の欄。名前はその年の地物で引き直し（featureAt）、居なければ最上位と出す',
   'src/ui/property/anchor-diff.ts': '錨と錨の差分。記録どうしの比較なので生の値が正しい',
-  'src/ui/property/useEndHere.ts':
-    '「この年で終了する」の断りの親の名前はその年で引き直す（featureByIdAt。居なければ記録の持ち主へ落ちる）。後の記録の所属（laterAffiliations）は、その記録の年で名前を引く',
   'src/ui/merge/MergeOptionsDialog.tsx':
     '地物の記録ではなく、ダイアログで選んだまとめ方（MergeCarriedChoice）の値。その年の候補に居なければ既定へ戻す',
   'src/ui/reparent/useReparentTool.ts':

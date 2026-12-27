@@ -169,4 +169,21 @@ describe('B259: 国の終了年を消しても、下位領域の居ない年を 
     expect(recordsOf(after, 'P').at(-1)).toBe('1500→1900 leaf');
     expect(existsIn(after, 'P')).toEqual(['1000-1900']);
   });
+
+  it('B435: 2000 年から最上位になる州が居る国を 1500 年で終わらせて終了年を消すと、元の記録に戻る', () => {
+    const top = leafTile('T', 20, 0, 8, 8);
+    const start: readonly FeatureHistory[] = [
+      history('U', [{ year: 1000, end: 2000, ...leaf('U', 0, 'P') }]),
+      history('T', [{ year: 1700, ...leaf('T', 20, 'P') }, { year: 2000, features: [top.feature], vertices: top.vertices }]),
+      history('P', [{ year: 1000, ...agg('P') }]),
+    ];
+    expect(writeEnd(writeEnd(start, 'P', 1000, 1500), 'P', 1000, null)).toEqual(start);
+  });
+
+  // 延ばす前へ戻す操作は決まっていない（`docs/現状.md` の B259）。
+  it('年を書いて延ばした期間の終了年を消すと、末端地物が終了年なしで続く', () => {
+    const extended = writeEnd(country(undefined, [['c', 1000, 1500]]), 'P', 1000, 1800);
+    expect(recordsOf(extended, 'P').at(-1)).toBe('1500→1800 leaf');
+    expect(recordsOf(writeEnd(extended, 'P', 1500, null), 'P').at(-1)).toBe('1500→ leaf');
+  });
 });
