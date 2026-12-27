@@ -273,6 +273,12 @@ export default tseslint.config(
     },
   },
   {
+    // 計算ライブラリの写し。元のコードと見比べられるように、書き方の規則だけを外す。
+    files: ['src/domain/geometry/polygon-clipping/*.js'],
+    languageOptions: { globals: { process: 'readonly' } },
+    rules: { '@typescript-eslint/no-this-alias': 'off', '@typescript-eslint/no-unused-vars': 'off' },
+  },
+  {
     // マニュアルのサイトの中で、読者のブラウザが読むスクリプト。
     files: ['manual/site/**/*.js'],
     languageOptions: {

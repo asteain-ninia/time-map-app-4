@@ -1,6 +1,7 @@
 // U06 の集合演算ラッパーであり、`polygon-clipping` に対する唯一の窓口である（spec §目的 / 注意点
 // 「ラッパが唯一の窓口」）。上位のモジュールはここにある union / difference / intersection を必ず
-// 使い、`polygon-clipping` を直接インポートしてはならない。
+// 使い、`polygon-clipping` を直接インポートしてはならない。ライブラリは手を入れた写しを使う
+// （./polygon-clipping/polygon-clipping.js。理由は docs/技術方針.md §2.8）。
 // `polygon-clipping` をインポートするモジュールはこのコードベース内でここだけであり、
 // レイヤー方向のリントと上位のテストでこの制約を維持する。
 //
@@ -15,22 +16,13 @@
 // 空の結果（差で消滅した場合や、重なりのない共通部分など）は正常な空のマルチポリゴンであり、
 // 拒否ではない（教訓 5.18）。
 
-// `polygon-clipping` の ESM ビルドはデフォルトエクスポートのみを持ち、`.union` / `.difference` /
-// `.intersection` / `.xor` を備えたオブジェクトを返す。名前付きエクスポートはない。
-// 名前で取り込む（`import { union } ...`）か、名前空間インポートで参照する（`import * as pc` として
-// `pc.union` と呼ぶ）と、実行時に `undefined` になり、Rollup/Vite の "X is not exported" 警告も
-// 出る。実行時に解決できるのはデフォルトインポートのみである。
-// 現在の esModuleInterop 設定の下で TypeScript はこの合成されたデフォルトをモジュール名前空間
-// （正しいシグネチャを持つ { union, difference, intersection, xor }）として型付けするため、
-// 追加の型定義やキャストは不要である。
-import polygonClipping from 'polygon-clipping';
-
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import {
   checkMultiPolygonInvariants,
   type InvariantViolation,
 } from './invariants';
+import polygonClipping from './polygon-clipping/polygon-clipping.js';
 import {
   locatePointInMultiPolygon,
   POINT_LOCATION,

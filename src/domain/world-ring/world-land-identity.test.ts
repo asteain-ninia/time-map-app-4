@@ -1,7 +1,7 @@
-import polygonClipping from 'polygon-clipping';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import polygonClipping from '../geometry/polygon-clipping/polygon-clipping.js';
 import { asRingId, asVertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, type Vertex } from '../vertex';
