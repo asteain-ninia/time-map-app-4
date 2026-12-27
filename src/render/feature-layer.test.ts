@@ -30,6 +30,7 @@ import {
   simplifyRing,
   viewportWorldRect,
   LOD_LEVEL,
+  NAME_ROLE,
 } from './feature-layer';
 import type {
   LabelPrimitive,
@@ -306,6 +307,50 @@ describe('B595: 面・線・点の名前は、同じ文字の色と縁取りで�
       expect(kept(at(side * 65, name))).toBe(0);
       expect(kept(at(side * 52, ''))).toBe(0);
     }
+  });
+});
+
+describe('B327: 選んだ地物の名前と重なる上位領域の名前は出さない', () => {
+  const area = (id: string, over: Partial<EvaluatedArea>): EvaluatedArea => ({
+    kind: 'area', id, shape: [[squareRing(0, 0, 20)]], style: STYLE, label: id, selected: false, ...over,
+  });
+  const names = (fs: EvaluatedFeature[], over: Partial<BuildOptions> = {}): string[] =>
+    labels(buildFeaturePrimitives(fs, opts(over))).map((l) => l.text);
+  const state = area('州', { selected: true, nameRole: NAME_ROLE.Selected });
+
+  it('同じ位置に重なる上位領域の名前は消え、選んだ地物の名前が残る（描く順によらない）', () => {
+    const nation = area('国', { nameRole: NAME_ROLE.Ancestor });
+    expect(names([nation, state])).toEqual(['州']);
+    expect(names([state, nation])).toEqual(['州']);
+  });
+
+  it('重なる片の名前だけを消し、離れた飛び地の名前は残す', () => {
+    const nation = area('国', { shape: [[squareRing(0, 0, 20)], [squareRing(28, 0, 10)]], nameRole: NAME_ROLE.Ancestor });
+    const drawn = labels(buildFeaturePrimitives([nation, state], opts()));
+    expect(drawn.map((l) => [l.text, l.at.lon])).toEqual([['国', 28], ['州', 0]]);
+  });
+
+  it('離れていれば両方出す。拡大して離れたときも両方出す', () => {
+    // 中心どうしは 2 度ずれている。名前は 12px の高さ・1 字ずつ。
+    const nation = area('国', { shape: [[squareRing(2, 0, 20)]], nameRole: NAME_ROLE.Ancestor });
+    expect(names([nation, state], { camera: { ...CAM, zoom: 4 } })).toEqual(['州']);
+    expect(names([nation, state], { camera: { ...CAM, zoom: 10 } })).toEqual(['国', '州']);
+  });
+
+  it('世界 1 周ぶんずれて記録された同じ場所の名前も、重なりとみなす', () => {
+    const nation = area('国', { shape: [[squareRing(360, 0, 20)]], nameRole: NAME_ROLE.Ancestor });
+    expect(names([nation, state])).toEqual(['州']);
+  });
+
+  it('選んだ地物の名前が出ていなければ、上位領域の名前は残す', () => {
+    const nation = area('国', { nameRole: NAME_ROLE.Ancestor });
+    const small = area('州', { shape: [[squareRing(0, 0, 0.5)]], selected: true, nameRole: NAME_ROLE.Selected });
+    expect(names([nation, small])).toEqual(['国']);
+    expect(names([nation, { ...state, label: '' }])).toEqual(['国']);
+  });
+
+  it('道筋に無い地物の名前は、重なっても消さない', () => {
+    expect(names([area('隣', { selected: true }), state])).toEqual(['隣', '州']);
   });
 });
 

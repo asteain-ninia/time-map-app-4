@@ -1979,6 +1979,27 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
     expect(failures).toEqual([]);
   });
 
+  // B332: 非表示にした上位領域は枠線だけで示すので、押しても選ばれない。
+  it.each([true, false])('深さ 0・非表示にした国の州を選んでいる: 州は選べ、国の中のほかの場所は空（索引 %s）', (indexed) => {
+    const { root, agg, a } = twoLevel();
+    const at = (point: { lon: number; lat: number }, activeFeature: FeatureId, filter = DEFAULT_FILTER_STATE) =>
+      liveHitTestAt(
+        { root, time, displayControl: depth(0), filter, activeFeature, toScreen, point: toScreen(point) },
+        point,
+      );
+    const hidden = setIndividualHidden(DEFAULT_FILTER_STATE, agg, true);
+    setHitIndexEnabledForTest(indexed);
+    try {
+      expect(at(IN_B, a, hidden).kind).toBe(HIT_KIND.Empty);
+      expect(at(IN_A, a, hidden)).toMatchObject({ kind: HIT_KIND.FeatureBody, featureId: a });
+      // 非表示にしていない国と、非表示にしていても選んでいる国そのものは、押せば選ばれる。
+      expect(at(IN_B, a)).toMatchObject({ kind: HIT_KIND.FeatureBody, featureId: agg });
+      expect(at(IN_B, agg, hidden)).toMatchObject({ kind: HIT_KIND.FeatureBody, featureId: agg });
+    } finally {
+      setHitIndexEnabledForTest(true);
+    }
+  });
+
   // 審査の低 1: 集約地物の下位領域が全部表示条件で隠れていると、選んだ集約地物は「開いている」の
   // ではなく描かれる下位領域が無いので、自分の形で塗って描き、押せば当たる。
   it('下位領域が全部表示条件で隠れている集約地物を選ぶと、塗って描き、押せば当たる', () => {
