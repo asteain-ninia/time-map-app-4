@@ -40,6 +40,12 @@ const root = project([hist('A', [{
 }])]);
 
 describe('描いている途中の知らせと、本物の確定の手続き', () => {
+  it('対象の面と頂点の表は、引き直しても同じ値を返す。知らせの覚えが、ポインターの動きで無効にならない', () => {
+    const { resolveFeature, resolveStore } = createRingEditBootstrap(() => root, () => Y(1000), (prefix) => prefix, () => true);
+    expect(resolveFeature(F('A'))).toBe(resolveFeature(F('A')));
+    expect(resolveStore()).toBe(resolveStore());
+  });
+
   it('知らせの無い形は、確定できるか、FR-25 の制約とは別の理由で断られる', () => {
     let minted = 0;
     const bootstrap = createRingEditBootstrap(() => root, () => Y(1000), (prefix) => `${prefix}-new-${String((minted += 1))}`, () => true);

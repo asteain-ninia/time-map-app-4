@@ -401,9 +401,8 @@ function containmentIn(
 }
 
 /**
- * Test / benchmark observability for {@link validateGeometry}. Production never
- * sets these — the geometry checks run identically with or without them; they only
- * let a test prove the bbox early-reject is SOUND (mirrors overlap.ts exposing an
+ * {@link validateGeometry} の選択肢。`exhaustive` と `overlapKernelCounter` は、検査と計測だけが使う。
+ * They let a test prove the bbox early-reject is SOUND (mirrors overlap.ts exposing an
  * exhaustive naive reference + a predicate counter for its narrowing tests).
  */
 export interface RingGeometryOptions {

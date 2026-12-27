@@ -1079,11 +1079,11 @@ describe('RingEditToolController — 描いている途中で制約の違反を�
 
   it('置いた線が制約に反すると、2 点でも、どの制約に反したかを断りとして出す。戻すと消える', () => {
     const h = drawing([[1, 1], [30, 1]]);
-    expect(bar(h)).toEqual({ text: breaks.holeLeavesOuter, refusal: true });
+    expect(bar(h)).toEqual({ text: breaks['hole-leaves-outer'], refusal: true });
     fireEvent.click(screen.getByTestId('ring-edit-undo'));
     expect(bar(h)).toEqual({ text: RING_EDIT_STRINGS.guideDrawRingMore(2), refusal: false });
     clickInput(7, 7);
-    expect(bar(h)).toEqual({ text: breaks.holesOverlap, refusal: true });
+    expect(bar(h)).toEqual({ text: breaks['holes-cross'], refusal: true });
     // 点の配置は止めない。
     clickInput(1, 3);
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('3');
@@ -1092,18 +1092,18 @@ describe('RingEditToolController — 描いている途中で制約の違反を�
 
   it('飛び地が外周と重なるときと、穴の中の飛び地が穴からはみ出すときも、それぞれの文を出す', () => {
     const outside = drawing([[30, 1], [10, 1]]);
-    expect(bar(outside).text).toBe(breaks.enclaveOverlapsOuter);
+    expect(bar(outside).text).toBe(breaks['enclaves-cross']);
     outside.unmount();
     const inHole = drawing([[7, 7], [17, 7]]);
-    expect(bar(inHole).text).toBe(breaks.enclaveLeavesHole);
+    expect(bar(inHole).text).toBe(breaks['enclave-leaves-hole']);
     inHole.unmount();
   });
 
   it('閉じる線だけが制約に反するときは、「このまま閉じると」と言う。点を追加して解消すれば消える', () => {
     const h = drawing([[1, 1], [19, 1], [19, 19]]);
-    expect(bar(h)).toEqual({ text: breaksOnClosing.holesOverlap, refusal: true });
+    expect(bar(h)).toEqual({ text: breaksOnClosing['holes-cross'], refusal: true });
     clickInput(18, 19);
-    expect(bar(h).text).toBe(breaksOnClosing.holesOverlap);
+    expect(bar(h).text).toBe(breaksOnClosing['holes-cross']);
     clickInput(18, 2);
     expect(bar(h)).toEqual({ text: RING_EDIT_STRINGS.guideDrawRingReady, refusal: false });
     h.unmount();
@@ -1117,12 +1117,13 @@ describe('RingEditToolController — 描いている途中で制約の違反を�
     h.unmount();
   });
 
-  it('知らせが出たまま確定を押すと、同じ文で断り、何も記録しない', () => {
+  it('知らせが出たまま確定を押すと、理由と次にできることを言って断り、何も記録しない', () => {
     const h = drawing([[1, 1], [30, 1], [2, 3]]);
     fireEvent.click(screen.getByTestId('ring-edit-confirm'));
     expect(h.startProcess).not.toHaveBeenCalled();
-    expect(screen.getByTestId('ring-edit-message').textContent).toBe(breaks.holeLeavesOuter);
-    expect(bar(h)).toEqual({ text: breaks.holeLeavesOuter, refusal: true });
+    const refused = '穴が外周からはみ出すため、確定できません。［1 つ戻す］を押し、頂点を配置し直してください。';
+    expect(screen.getByTestId('ring-edit-message').textContent).toBe(refused);
+    expect(bar(h)).toEqual({ text: refused, refusal: true });
     h.unmount();
   });
 

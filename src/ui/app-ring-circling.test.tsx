@@ -79,6 +79,12 @@ async function expectUndoable(app: AppBench, start: DomainProject): Promise<void
   expect(saved(domainOf(app))).toBe(after);
 }
 
+const refusalOf = {
+  'hole-leaves-outer': RING_EDIT_STRINGS.breakReasons['hole-leaves-outer'] + RING_EDIT_STRINGS.breakRemedy,
+  'holes-cross': RING_EDIT_STRINGS.breakReasons['holes-cross'] + RING_EDIT_STRINGS.breakRemedy,
+  'enclaves-cross': RING_EDIT_STRINGS.breakReasons['enclaves-cross'] + RING_EDIT_STRINGS.breakRemedy,
+};
+
 describe('一周の国に穴・飛び地を追加する', () => {
   it('国をクリックして選び、一周する線を描くと、一周の穴になる', async () => {
     const app = await open(capRoot(false));
@@ -124,14 +130,14 @@ describe('一周の国に穴・飛び地を追加する', () => {
     await app.click('ring-edit-flip-circling-side');
     expect(app.text('ring-edit-guide')).toContain('北極側が土地');
     await app.click('ring-edit-confirm');
-    expect(app.text('ring-edit-message')).toBe(RING_EDIT_STRINGS.breaks.enclaveOverlapsOuter);
+    expect(app.text('ring-edit-message')).toBe(refusalOf['enclaves-cross']);
     await app.click('ring-edit-flip-circling-side');
     await app.click('ring-edit-confirm');
     expect(ringsAt(domainOf(app))).toHaveLength(4);
     expectClean(domainOf(app));
   });
 
-  it('外周からはみ出す一周の穴と、ほかの穴と重なる穴は、普通の穴と同じ文で断る', async () => {
+  it('外周からはみ出す一周の穴と、ほかの穴と重なる穴は、普通の穴と同じ言い方で断る', async () => {
     const app = await open(capRoot(true));
     const start = domainOf(app);
     const confirmed = async (points: readonly Point[]): Promise<string> => {
@@ -143,10 +149,10 @@ describe('一周の国に穴・飛び地を追加する', () => {
       return message;
     };
     // 普通の穴: 南の外周の外まで描く。
-    expect(await confirmed([[10, 50], [10, 40], [20, 40], [15, 0]])).toBe(RING_EDIT_STRINGS.breaks.holeLeavesOuter);
+    expect(await confirmed([[10, 50], [10, 40], [20, 40], [15, 0]])).toBe(refusalOf['hole-leaves-outer']);
     // 一周の穴: 途中で外周の外へ出る形と、北緯 70 度の一周の穴を含む形。
-    expect(await confirmed([[10, 50], [-120, 50], [0, 10], [120, 50]])).toBe(RING_EDIT_STRINGS.breaks.holeLeavesOuter);
-    expect(await confirmed([[10, 50], [-120, 50], [0, 55], [120, 50]])).toBe(RING_EDIT_STRINGS.breaks.holesOverlap);
+    expect(await confirmed([[10, 50], [-120, 50], [0, 10], [120, 50]])).toBe(refusalOf['hole-leaves-outer']);
+    expect(await confirmed([[10, 50], [-120, 50], [0, 55], [120, 50]])).toBe(refusalOf['holes-cross']);
     expect(domainOf(app)).toBe(start);
   });
 

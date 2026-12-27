@@ -101,6 +101,21 @@ describe('ringDraftBreak', () => {
   });
 });
 
+describe('一周の国の外周が北へ張り出す所（e2e の world-circling-guidance と同じ形）', () => {
+  const country: Face = {
+    feature: leaf('F', [createTerritoryRing(rid('T'), ['a', 'b', 'c'].map(vid), undefined, POLE_SIDE.North)]),
+    vertices: store(['a', -120, 20], ['b', 0, 30], ['c', 120, 20]),
+  };
+  it('南へ出る線は 2 点で知らせ、東西の端をつなぐ閉じる線だけが出る形は区別する', () => {
+    expect(breakOf(country, [[20, 60]])).toBeNull();
+    expect(breakOf(country, [[20, 60], [20, -20]])).toMatchObject({ kind: RING_VIOLATION.HoleCrossesParent, closingOnly: false });
+    expect(breakOf(country, [[-60, 27], [0, 60]])).toBeNull();
+    expect(breakOf(country, [[-60, 27], [0, 60], [60, 27]])).toMatchObject({
+      kind: RING_VIOLATION.HoleCrossesParent, closingOnly: true, edges: [[{ lon: 60, lat: 27 }, { lon: -60, lat: 27 }]],
+    });
+  });
+});
+
 describe('描いている途中の知らせと確定（乱数）', () => {
   const faces: readonly { readonly name: string; readonly face: Face; readonly point: fc.Arbitrary<Point> }[] = [
     ...[0, 175].map((x0) => ({
@@ -154,6 +169,11 @@ describe('描いている途中の知らせと確定（乱数）', () => {
         const found = readRingCircling(draw(face, points)) === null ? breakOf(face, points) : null;
         if (found === null || found.closingOnly) return;
         settled += 1;
+        // 2 点なら、［一周の輪郭にする］を押しても確定できない。
+        if (points.length === 2) {
+          const circled = addDraftedRing(face.feature, circleRing(draw(face, points)), face.vertices, idPorts('n'));
+          expect(circled.status).toBe(RING_COMMAND_STATUS.Rejected);
+        }
         for (let n = 1; n <= more.length; n += 1) {
           const draft = draw(face, [...points, ...more.slice(0, n)]);
           if (!canConfirm(draft)) continue;
