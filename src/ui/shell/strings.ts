@@ -303,8 +303,6 @@ export const MENU_ITEM_LABELS = {
   // 増分 4 の手直し F3: 行き先が「一覧の絞り込み欄」になったので、名前も実態に合わせる。
   'tools.search': '一覧で絞り込む',
   'tools.jump': '検索して移動',
-  'list.bundlePrev': '作業リストの前の地物へ',
-  'list.bundleNext': '作業リストの次の地物へ',
   'list.rename': '一覧で名前を変更',
   'help.about': 'バージョン情報',
   'help.shortcuts': 'ショートカット一覧',
@@ -695,10 +693,6 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
   // `TOOLTIPS[id] ?? it.label` なので、無い項目はラベルがそのまま吹き出しになり、
   // 「説明が無い」ことに気づけない（見た目は破綻しない）。増分 2〜4 で足した 6 件。
   'tools.jump': '地物名・年・コマンドを 1 つの入力欄から検索して移動します',
-  'list.bundlePrev':
-    '作業リストの中で、1 つ前の地物を選択します（編集済みのものはスキップします）',
-  'list.bundleNext':
-    '作業リストの中で、次の地物を選択します（編集済みのものはスキップします）',
   'list.rename': '選択中の地物の名前を、地物一覧の行内で変更します',
   'tools.select': '選択ツールに切り替えます（地図をクリックして地物を選択します）',
   'tools.vertex': '頂点ツールに切り替えます（頂点や辺を選択して移動します。頂点の追加・削除もできます）',

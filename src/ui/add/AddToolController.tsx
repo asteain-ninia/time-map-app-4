@@ -804,7 +804,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     },
     onOtherKey: (e) => {
       // ここから下は **作図中だけ**の打鍵である（素性入力の局面では Enter は素性欄の
-      // 「保存して次へ」、Ctrl+Z は大域の取り消しであって、道具のものではない）。
+      // 保存、Ctrl+Z は大域の取り消しであって、道具のものではない）。
       if (add.phase !== ADD_PHASE.Drawing) return;
       // **Enter で確定**（設計書 §I.2 の「作図中」の表 / 「次の一手」欄の案内文）。
       // 案内している打鍵が実際に効かないのは、現状分析 C1 と同じ「文言だけがあって実体が

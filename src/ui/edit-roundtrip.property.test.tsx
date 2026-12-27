@@ -130,7 +130,7 @@ function bench(initial: DomainRoot) {
     },
     show: (root: DomainRoot): void => {
       act(() => {
-        store.getState().reflectLoadedProject(root, { projectSettings: projectSettingsOfRoot(root), ledgerBundle: null });
+        store.getState().reflectLoadedProject(root, { projectSettings: projectSettingsOfRoot(root) });
         store.setState({ mode: EDIT_MODE.Edit });
       });
       // App は、命令によらずに書類が入れ替わったのを見て履歴を作り直す。

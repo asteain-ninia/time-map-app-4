@@ -19,7 +19,7 @@
 //
 // 「打ちかけの下書きをいつ捨てるか」（教訓 5.2 / 5.12 / N-04）もパネル側の責任になった。
 
-import { useId, useMemo, type Ref } from 'react';
+import { useId, useMemo } from 'react';
 
 import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
 import type { Feature } from '../../domain/feature';
@@ -87,23 +87,15 @@ export interface BasicInfoFormProps {
    */
   readonly lengthKm?: number;
   /**
-   * 名前の入力欄への参照（増分 4）。作業のまとまりの送りが「次の未処理を選び、
-   * **名前欄に焦点を入れる**」を成り立たせるために、親が焦点を入れられるようにする。
-   * **DOM を名前で探さない**（結合点 #3 の反省。`property/name-focus.ts` の注記）。
+   * 名前欄・種別欄で Enter を押したとき（増分 4 / 設計書 §I.2）。保存する。
    */
-  readonly nameInputRef?: Ref<HTMLInputElement>;
-  /**
-   * 名前欄・種別欄で Enter を押したとき（増分 4 / 設計書 §I.2）。
-   * `advance` は「保存して**次へ**」か「保存だけ」か（Ctrl+Enter は次へ進まない）。
-   */
-  readonly onSubmit?: (advance: boolean) => void;
+  readonly onSubmit?: () => void;
   /**
    * この欄がいま **打ちかけを抱えていない**か（2026-09-06、2 回目の手直し）。
    *
    * 真のとき、名前欄・種別欄は `data-pristine="true"` と名乗る。大域の鍵盤の門番
-   * （`focus-guard`）はこの名乗りを見て、**取り消し（Ctrl+Z / Ctrl+Y）と束の送り
-   * （Alt+↑ / Alt+↓）だけ**を通す。素性欄の Enter は「保存して次へ」で焦点が次の
-   * 地物の名前欄に残るので、これが無いと **送った直後に取り消せない**。
+   * （`focus-guard`）はこの名乗りを見て、**取り消し（Ctrl+Z / Ctrl+Y）だけ**を通す。
+   * Enter で保存したあとも焦点は欄に残るので、これが無いと **保存した直後に取り消せない**。
    */
   readonly pristine?: boolean;
   /** 値を変えると、名前・種別・参照名に打った文字の Ctrl+Z の履歴を捨てる（`shell/text-history.ts`）。 */
@@ -222,7 +214,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
   const endHereReasonId = useId();
   const imeHandlers = ime.handlers;
   /**
-   * 名前欄・種別欄・参照名欄の Enter（設計書 §I.2）。**Ctrl+Enter は保存だけして次へ進まない。**
+   * 名前欄・種別欄・参照名欄の Enter（設計書 §I.2）。保存する。
    * `onSubmit` が渡っていないとき（テスト・組み込み前）は既定のまま素通しする。
    */
   const onFieldKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
@@ -240,7 +232,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
     }
     if (e.key !== 'Enter' || onSubmit === undefined) return;
     e.preventDefault();
-    onSubmit(!e.ctrlKey);
+    onSubmit();
   };
   /**
    * 親欄の 3 ボタンを押せるか（増分 7 の中身 3b）。**3 つとも配線されているときだけ**
@@ -281,7 +273,6 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           aria-label={PROPERTY_STRINGS.nameLabel}
           value={draft.name}
           disabled={!editable}
-          {...(props.nameInputRef !== undefined ? { ref: props.nameInputRef } : {})}
           data-pristine={props.pristine === true ? 'true' : 'false'}
           onChange={(e) => onChange({ name: e.target.value })}
           {...imeHandlers}
@@ -362,7 +353,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
 
       {/*
         FR-98 — 参照名（本アプリの外にある資料を指す名前 1 件）。種別と同じ 1 行の欄で、
-        Enter の「保存して次へ」も同じ。本アプリは名前を持つだけで、資料を開きも辿りもしない。
+        Enter の保存も同じ。本アプリは名前を持つだけで、資料を開きも辿りもしない。
         空欄＝付いていない。
       */}
       <label className="basic-info__field">

@@ -248,10 +248,8 @@ describe('第125: 地図と一覧の右クリック', () => {
     expect(selected(app)).toBe('d');
     expect(record(app)).toEqual(before);
   });
-  it('作業リスト中に印を付けた2地物だけに、別の地物から一括種別を行い1回で戻す', async()=>{
+  it('印を付けた2地物だけに、別の地物から一括種別を行い1回で戻す', async()=>{
     const app=await setup();
-    act(()=>fireEvent.change(screen.getByTestId('bundle-expression'),{target:{value:'.*'}}));
-    await app.flush(); await app.click('bundle-make');
     await app.click('ledger-mark-a'); await app.click('ledger-mark-l');
     const before=record(app);
     await rowMenu(app,'b'); await choose(app,K.BulkKindLabel);
