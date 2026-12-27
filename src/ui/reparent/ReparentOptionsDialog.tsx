@@ -58,6 +58,7 @@ import {
   directDomainNameOverrideOf,
   useDirectDomainName,
 } from './DirectDomainNameField';
+import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { formatThisTime } from '../timeline/time-display';
 
 import type { ReparentEmptiedNotice } from './carry-notice';
@@ -208,6 +209,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
 
   const [choice, setChoice] = useState<ReparentChoice>(initialChoice);
   const [existingParentId, setExistingParentId] = useState<FeatureId | null>(initialParentId);
+  // 地図で上位領域を選択して開いたときは一覧を閉じておき、［一覧から選択］を押したときだけ開く（B592）。
+  const [listOpen, setListOpen] = useState(initialParentId === null);
   const carried = props.carried ?? null;
   const created = carried?.decision.kind === PARENT_DECISION.Create ? carried.decision : null;
   const placedUnder = created === null ? undefined : gainingParentId(created);
@@ -260,6 +263,10 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     },
     [candidateFeatures, absentIds, recordedNameOf],
   );
+
+  /** 一覧を閉じている間に出す、選択中の上位領域（オプションバーの対象欄と同じ書き方）。 */
+  const pickedFeature = features.find((f) => f.id === existingParentId);
+  const pickedText = pickedFeature === undefined ? (nameOf(existingParentId) ?? '') : describeOptionBarTarget(pickedFeature);
 
   const onDestinationChange = props.onDestinationChange;
   const destinationLabel =
@@ -709,7 +716,17 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
               />
               {REPARENT_STRINGS.parentExisting}
             </label>
-            {choice === REPARENT_CHOICE.Existing && (
+            {choice === REPARENT_CHOICE.Existing && !listOpen && existingParentId !== null && (
+              <div className="reparent-options-dialog__picked" data-testid="reparent-parent-picked">
+                <span className="reparent-options-dialog__picked-name" title={pickedText}>
+                  {REPARENT_STRINGS.parentPickedOnMap(pickedText)}
+                </span>
+                <button type="button" data-testid="reparent-parent-open-list" onClick={() => setListOpen(true)}>
+                  {REPARENT_STRINGS.parentOpenList}
+                </button>
+              </div>
+            )}
+            {choice === REPARENT_CHOICE.Existing && listOpen && (
               <ParentTreePicker
                 features={candidateFeatures}
                 absentIds={absentIds}
@@ -719,6 +736,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
                 onChange={setExistingParentId}
                 testIdPrefix="reparent-parent-existing-pick"
                 label={REPARENT_STRINGS.parentExistingPickLabel}
+                focusFilter={initialParentId !== null}
               />
             )}
 
