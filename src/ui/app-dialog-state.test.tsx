@@ -1594,6 +1594,9 @@ describe('B405: 年の入力欄にフォーカスがあるときの Ctrl+K', () 
     act(() => screen.getByTestId('rail-year').querySelector('input')!.focus());
     await app.key('k', { ctrlKey: true, code: 'KeyK' });
     expect(app.store.getState().domain === before).toBe(drafting);
+    // 確認の画面で止まったのではなく、作成中の点も残っている。
+    expect(document.querySelector('[aria-modal="true"]')).toBeNull();
+    if (drafting) expect(app.text('add-vertex-count')).toBe('1');
   });
 });
 
