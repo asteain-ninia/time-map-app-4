@@ -26,7 +26,7 @@ import type { WorldArea } from '../domain/world-ring/world-ring';
 
 import { worldShapeOutline } from './feature-layer';
 import type { DrawPrimitive, PolygonShapePrimitive } from './map-renderer';
-import type { WorldPoint } from './vtransform';
+import { toWorldPoint, type WorldPoint } from './vtransform';
 
 // --- Style（強調色とサイズを 1 か所で定義する。FR-17 画面座標で固定） ---
 
@@ -96,10 +96,6 @@ export interface CirclingTargetShape {
 
 /** 強調する面 1 つの形。 */
 export type TargetShape = GeoMultiPolygon | CirclingTargetShape;
-
-function toWorldPoint(c: { readonly lon: number; readonly lat: number }): WorldPoint {
-  return { lon: c.lon, lat: c.lat };
-}
 
 /**
  * 1 件分の強調用描画要素を作成する（分割の対象の強調と、片の下見も使う）。解決済みのマルチポリゴン形状を指定スタイルの塗りと太い外周線で

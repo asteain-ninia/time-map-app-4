@@ -42,7 +42,7 @@ import { oneTurnRings } from '../domain/world-ring/world-ring';
 
 import type { DrawPrimitive } from './map-renderer';
 import { targetShapePrimitive, type TargetShape } from './reaffiliation-batch';
-import type { WorldPoint } from './vtransform';
+import { toWorldPoint, type WorldPoint } from './vtransform';
 
 // --- スタイル ---
 // 分割ツールの色とサイズをここだけで定義する。サイズは FR-17 に従い画面座標で固定する。
@@ -127,10 +127,6 @@ const WORLD_OVERLAY_RING: readonly WorldPoint[] = [
   { lon: 180, lat: 90 },
   { lon: -180, lat: 90 },
 ];
-
-function toWorldPoint(c: WorldCoordinate): WorldPoint {
-  return { lon: c.lon, lat: c.lat };
-}
 
 // --- 部品ごとの生成関数 -----------------------------------------------------
 

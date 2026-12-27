@@ -39,7 +39,8 @@ import { circlingCoast, isReadableRing, oneTurnRings, type CirclingRing } from '
 
 import { draftOutline, type DraftOutline } from './draft-outline';
 import { worldShapeOutline } from './feature-layer';
-import { markerPrimitives, placedEdgePrimitives, toWorldPoint, type DraftShapeStyle } from './draft-primitives';
+import { markerPrimitives, placedEdgePrimitives, type DraftShapeStyle } from './draft-primitives';
+import { toWorldPoint } from './vtransform';
 import type { DrawPrimitive } from './map-renderer';
 
 // --- 仮表示の視覚スタイル（色とサイズを 1 か所で定義） ----------------------
