@@ -540,11 +540,10 @@ function constrainWithinParent(
     const motion = sub(target, pos);
     if (len(motion) < EPS) break;
 
-    // For the intersection of several parents, a contained endpoint is not proof
-    // that the path stayed in every parent (a concave parent can be crossed twice).
-    // Only read stationary edges on a leg whose start is contained in the preview
-    // regions; preserve the existing single-parent pass and moving-ring fallback.
-    const checkPath = containment.additional !== undefined && isSafe(pos);
+    // A contained endpoint is not proof that the path stayed in the parent (a concave
+    // parent can be crossed twice). Only read stationary edges on a leg whose start is
+    // contained in the preview regions; preserve the moving-ring fallback.
+    const checkPath = isSafe(pos);
     const crossing = checkPath ? firstContact(pos, target, edges) : undefined;
     // 途中の交差が無くても、親の境から境へ、親の外（穴の中を含む）だけを通ることがある。中点で見る。
     const throughOutside = checkPath && crossing === undefined &&
@@ -915,7 +914,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
     // [containment-result, preContainmentPos, start] that satisfies BOTH invariants;
     // `start` is the previous accepted frame and is safe on both by precondition.
     if (!satisfiesBoth(pos)) {
-      const directWithin = containment.additional === undefined || !satisfiesBoth(start) ||
+      const directWithin = !satisfiesBoth(start) ||
         firstContact(start, preContainmentPos, containmentEdges(containment)) === undefined;
       pos = directWithin && satisfiesBoth(preContainmentPos) ? preContainmentPos : start;
     }

@@ -56,6 +56,18 @@ describe('隣の境に載った頂点をつかみ直す（B871）', () => {
   });
 });
 
+describe('凹んだ外周の切れ込みへ、穴の頂点を引く（B870）', () => {
+  it.each([['幅のある切れ込み', 1], ['目盛り 2 個ぶんの切れ込み', 0.0000002]])('%s: 向こう側へ抜けず、手前の縁に沿って滑る', (_, width) => {
+    const outer: readonly LonLat[] = [[0, 0], [20, 0], [20, 20], [10 + width, 20], [10 + width, 4], [10, 4], [10, 20], [0, 20]];
+    for (const steps of [1, 8]) {
+      const rig = createEditRig([oneYear(face('A', { at: outer }, [{ at: [[2, 8], [6, 8], [6, 12], [2, 12]] }]))], { centerLon: 10, centerLat: 10, zoom: 20, snapDistancePx: 0 });
+      rig.use(Y(1000), TOOL_ID.EditVertex, 'A');
+      expect(rig.drag([6, 12], [15, 14], steps)).toBe('committed');
+      expect(has(rig, 'A', [10, 14])).toBe(true);
+    }
+  });
+});
+
 describe('目盛り 1〜2 個ぶんの細い斜めの面へ、頂点を引く（B870）', () => {
   it.each([
     ['幅が約 1.5 目盛り', [[-1, 4], [1, -4], [1, -3.9999994], [-1, 4.0000006]], [[-0.0018229, 0.0113458], [-0.0068229, 0.0713458], [0.0031771, 0.0313458]], [-0.010566, 0.0338307], 4],

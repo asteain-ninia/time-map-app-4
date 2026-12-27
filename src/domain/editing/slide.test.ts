@@ -1057,8 +1057,9 @@ describe('長くて細い斜めの面を突き抜けない（B870）', () => {
       const other = { edges: walls('A', strip), candidates: [{ featureId: 'A', polygon: [strip] }] };
       const hole = {
         edges: [], candidates: [],
-        containment: { featureId: 'P', polygon: [box, strip], edges: [...walls('O', box), ...walls('A', strip)], additional: [] },
+        containment: { featureId: 'P', polygon: [box, strip], edges: [...walls('O', box), ...walls('A', strip)] },
       };
+      const parents = { ...hole, containment: { ...hole.containment, additional: [] } };
       const shifted = (to: Cell): Cell => {
         const r = constrainSetSlide({
           start: coord(0, 0), primaryFrom: coord(0, 0), target: at([to[0] - start[0], to[1] - start[1]]), edges: [], candidates: [],
@@ -1067,7 +1068,7 @@ describe('長くて細い斜めの面を突き抜けない（B870）', () => {
         return cellOf({ lon: at(start).lon + r.delta.dLon, lat: at(start).lat + r.delta.dLat });
       };
       const beyond = (p: Cell): boolean => cross(farA, farB, p) * inward >= 0n;
-      for (const [name, blocked] of [['他の面', other], ['親の穴', hole]] as const) {
+      for (const [name, blocked] of [['他の面', other], ['親の穴', hole], ['親が複数', parents]] as const) {
         let from = start;
         for (let i = 1; i <= 8; i += 1) {
           const to: Cell = [Math.round(start[0] + ((target[0] - start[0]) * i) / 8), Math.round(start[1] + ((target[1] - start[1]) * i) / 8)];
@@ -1080,6 +1081,6 @@ describe('長くて細い斜めの面を突き抜けない（B870）', () => {
       if (beyond(shifted(target))) through.push(`一緒に動く頂点 ${String(tried)}`);
     }
     expect(through).toEqual([]);
-    expect(slid).toBe(tried * 2);
+    expect(slid).toBe(tried * 3);
   });
 });
