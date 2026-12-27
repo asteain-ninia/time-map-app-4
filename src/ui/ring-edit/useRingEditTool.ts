@@ -68,6 +68,7 @@ import {
   startDraft,
   undoVertex,
   updatePreview,
+  vertexReuse,
   RING_ADD_MODE,
   RING_REJECT,
   UNDO_RESULT,
@@ -561,14 +562,15 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   // --- Add sub-mode: place a vertex / classify the first click (教訓 5.7) ----------
   const placeAddVertex = useCallback(
-    (leaf: LeafFeature, pressed: WorldCoordinate, placed: readonly (RingVertexShare | null)[], suppressSnap: boolean, poleReach: number) => {
+    (leaf: LeafFeature, pressed: WorldCoordinate, placed: RingAddDraft, suppressSnap: boolean, poleReach: number) => {
       // 配置する座標は、［面を追加］と同じ優先順の 1 本（`resolveSnap`）で決める: 近くの既存の頂点（FR-31）→
       // 地図の端と外の極 → グリッド（FR-78）→ クリックした座標。既存の頂点へ吸着した点は、確定するとその頂点を共有する（FR-30。B671）。
       // The hook's `gridSnap` is the state SOURCE (setGridSnap keeps the draft's copy in sync).
       const { point, near: proximity } = readOutlinePress(pressed, poleReach, (at) =>
-        snapCandidateAt(leaf, at, placed.length, suppressSnap));
+        snapCandidateAt(leaf, at, placed.vertices.length, suppressSnap));
       // 同じ輪が同じ頂点を 2 回引く形は作らない（FR-32。［面を追加］と同じ断り）。
-      if (proximity !== null && placed.some((share) => share?.vertexId === proximity.vertexId)) {
+      const reuse = proximity === null ? null : vertexReuse(placed, proximity.vertexId, proximity.coordinate);
+      if (reuse === 'same-turn') {
         setMessage(ADD_STRINGS.snapAlreadyUsed);
         return;
       }
@@ -579,7 +581,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         proximity,
       }).coordinate;
       const share: RingVertexShare | null =
-        proximity === null ? null : { vertexId: proximity.vertexId, bodyCoordinate: proximity.bodyCoordinate };
+        proximity === null || reuse !== null ? null : { vertexId: proximity.vertexId, bodyCoordinate: proximity.bodyCoordinate };
       setDraft((d) => {
         const base = d ?? startDraft(leaf.id, gridSnap);
         if (base.vertices.length === 0) {
@@ -719,7 +721,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         }
         // 吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作で、右の端の角を描く操作ではない。
         if (besideFirst) setDraft((d) => (d === null ? d : { ...d, returnedToFirst: false }));
-        placeAddVertex(leaf, point, draft.shares, suppressSnap, poleReach);
+        placeAddVertex(leaf, point, draft, suppressSnap, poleReach);
         return;
       }
       // Delete sub-mode — the same two phases.

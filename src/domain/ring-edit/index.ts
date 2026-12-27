@@ -29,6 +29,7 @@ export {
   placeFirstVertex,
   placeVertex,
   updatePreview,
+  vertexReuse,
   clearPreview,
   setGridSnap,
   UNDO_RESULT,

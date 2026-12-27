@@ -42,7 +42,7 @@ import type { EditProposal, ProcessResult } from '../../domain/consistency/index
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { FeatureSnapshot } from '../../domain/editing/index';
-import { canFlipRingSide, readRingCircling, type RingIdPorts } from '../../domain/ring-edit/index';
+import { canFlipRingSide, readRingCircling, vertexReuse, type RingIdPorts } from '../../domain/ring-edit/index';
 import { canCircleDraft } from '../../domain/world-ring/circling-draft';
 import { coerceGridSpacing } from '../../domain/basemap/grid';
 
@@ -614,7 +614,8 @@ export function RingEditToolController<S>(
   const featureNameOf = props.featureNameOf;
   const previewSnap = ring.draft?.previewSnap ?? null;
   const previewSnapUsed =
-    previewSnap !== null && (ring.draft?.shares.some((share) => share?.vertexId === previewSnap.vertexId) ?? false);
+    ring.draft !== null && previewSnap !== null &&
+    vertexReuse(ring.draft, previewSnap.vertexId, previewSnap.coordinate) === 'same-turn';
   const snapHint =
     previewSnap === null
       ? null

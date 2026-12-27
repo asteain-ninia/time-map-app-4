@@ -7,7 +7,7 @@
 
 import type { WorldCoordinate } from '../coordinate';
 import { closingEdgeCirclesWorld, longEdgeSplitPoints, longEdgeStartIndexes, placedShortWay } from '../geo/long-edge';
-import { samePointAcrossSeam } from '../geo/seam';
+import { LONGITUDE_PERIOD, samePointAcrossSeam } from '../geo/seam';
 import { quantizeCoordinate } from '../geometry/quantize';
 import { POLE_SIDE, type PoleSide } from '../ring';
 import { isPole } from './pole-corner';
@@ -117,6 +117,12 @@ export function firstPointWithin(
   const near = placedShortWay(first, at);
   return Math.hypot(near.lon - first.lon, near.lat - first.lat) <= reachDeg ? first : null;
 }
+
+/**
+ * 連続の経度で、同じ場所を同じ周で通るか。描いた形の右の端と左の端は、同じ場所を別の周で通る（B665）。同じ頂点に吸着しても
+ * 別の点なので、2 つ目は頂点を共有しない点として置く。
+ */
+export const onSameTurn = (a: WorldCoordinate, b: WorldCoordinate): boolean => Math.abs(a.lon - b.lon) < LONGITUDE_PERIOD / 2;
 
 /**
  * 最初の点を押して一周した輪を閉じた後に、続けて `next` を置くときの、最初の点と同じ場所の角。地図の左右の端まで描く形では、

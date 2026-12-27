@@ -65,7 +65,7 @@ import {
 } from '../../domain/add/index';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { isWorldLatitude } from '../../domain/geo/latitude';
-import { circlingProblem } from '../../domain/world-ring/circling-draft';
+import { circlingProblem, onSameTurn } from '../../domain/world-ring/circling-draft';
 import { readOutlinePress } from '../../domain/world-ring/pole-press';
 import type { GridSpacingDeg } from '../../domain/basemap/grid';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
@@ -441,7 +441,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         ? readOutlinePress(raw, poleReach, nearest)
         : { point: raw, near: nearest(raw) };
       const resolved = resolveSnap({ raw: point, gridSnap: current.gridSnap, gridSpacing, proximity });
-      if (blocksSharedVertexReuse(current, proximity?.vertexId ?? null)) {
+      if (blocksSharedVertexReuse(current, proximity)) {
         return { point, resolved, proximity, touching: [], nestingIn: undefined, refusal: ADD_STRINGS.snapAlreadyUsed };
       }
       if (!isWorldLatitude(resolved.coordinate.lat)) {
@@ -480,19 +480,19 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       setMessage(null);
       // 形が変わったので、以前の確定を断った文は次の場所の予告を遮らない。
       setMessageSticky(false);
-      setSession((s) =>
-        s === null
-          ? s
-          : placeVertex(
-              // 吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作で、右の端の角を描く操作ではない。
-              besideFirst ? { ...s, returnedToFirst: false } : s,
-              resolved.coordinate,
-              resolved.sharedCandidateId,
-              proximity?.vertexId ?? null,
-              touching.map((hit) => hit.featureId),
-              proximity?.bodyCoordinate ?? null,
-            ),
-      );
+      setSession((s) => {
+        if (s === null) return s;
+        const shared = alreadyShares(s, proximity?.vertexId ?? null) ? null : proximity;
+        return placeVertex(
+          // 吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作で、右の端の角を描く操作ではない。
+          besideFirst ? { ...s, returnedToFirst: false } : s,
+          resolved.coordinate,
+          shared === null ? null : resolved.sharedCandidateId,
+          shared?.vertexId ?? null,
+          touching.map((hit) => hit.featureId),
+          shared?.bodyCoordinate ?? null,
+        );
+      });
     },
     [resolvePlacement],
   );
@@ -783,16 +783,26 @@ function toolCanShare(tool: AddToolKind): boolean {
   return tool !== ADD_TOOL_KIND.Point;
 }
 
+/** 作図中の形が、既存の頂点 `vertexId` をもう共有しているか。 */
+function alreadyShares(session: AddSession, vertexId: VertexId | null): boolean {
+  return vertexId !== null && session.vertices.some((v) => v.sharedVertexId === vertexId);
+}
+
 /**
  * 面・線の作図で同じ共有頂点を再び使うことを断る判定。押す前の予告と
  * 置くときの両方から使う。吸着していない点の形の妥当性は別の検査が見る。
  *
  * 線だけは2点以上を置いた後に始点へ戻って閉じられる。途中の頂点への
  * 出戻りや、始点を1点だけ置いてもう一度押す操作は許さない（増分3 D6）。
+ *
+ * 面は、同じ頂点を地図の右の端と左の端で 1 度ずつ通れる（B665）。2 回目は同じ位置に共有しない頂点を置く（`placeAt`）。
  */
-function blocksSharedVertexReuse(session: AddSession, vertexId: VertexId | null): boolean {
-  if (vertexId === null || !session.vertices.some((v) => v.sharedVertexId === vertexId)) {
-    return false;
+function blocksSharedVertexReuse(session: AddSession, near: AddProximityCandidate | null): boolean {
+  if (near === null || !alreadyShares(session, near.vertexId)) return false;
+  const { vertexId } = near;
+  if (session.tool === ADD_TOOL_KIND.Face) {
+    const at = placeVertex(session, near.coordinate).vertices.at(-1)!.coordinate;
+    return session.vertices.some((v) => v.sharedVertexId === vertexId && onSameTurn(v.coordinate, at));
   }
   return !(session.tool === ADD_TOOL_KIND.Line &&
     session.vertices.length >= 2 &&

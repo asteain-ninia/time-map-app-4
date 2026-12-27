@@ -11,7 +11,7 @@ import { sameWorldLand, worldLandDeg2 } from '../domain/world-ring/world-land';
 import { ordinaryRing, type WorldArea } from '../domain/world-ring/world-ring';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { Y, issues, preSave, project, reopen } from './fixtures-vanish-shape';
-import { box, face, landAt, oneYear, type Face, type LonLat } from './fixtures-world-circling';
+import { box, face, landAt, oneYear, S, type Face, type LonLat } from './fixtures-world-circling';
 import { featuresAt, verticesAt } from './live-lookup';
 import { APP_STRINGS } from './shell/strings';
 
@@ -109,6 +109,20 @@ describe('地図の左右の端まで描いた面（B665）', () => {
     expect(ringsOf(app)).toEqual(['territory south: -180,-60 -90,-70 0,-58 90,-68']);
     expect(leafNamed(app, '国 A').shape.rings[0]!.vertexIds.map(String)).toContain('v-180/-60');
     expect(said()).toContain(APP_STRINGS.addedEndsJoined);
+  });
+
+  it('両側の国と境を共有する帯は、右の端と左の端が同じ頂点に吸着しても、全部を共有した一周の輪郭になる', async () => {
+    const line = (lat: number): LonLat[] => [-180, -90, 0, 90].map((lon) => [lon, lat]);
+    const app = await open([
+      face('N', { at: line(-30), side: S }, [{ at: line(-50), side: S }]),
+      face('P', { at: line(-70), side: S }),
+    ]);
+    const all = (lat: number): LonLat[] => [...line(lat), [180, lat]];
+    await draw(app, [...all(-50), ...all(-70).reverse()]);
+    expect(leafNamed(app, '国 A').shape.rings.map((r) => r.vertexIds.map(String).sort()).sort()).toEqual(
+      [-50, -70].map((lat) => line(lat).map(([lon]) => `v${String(lon)}/${String(lat)}`).sort()));
+    expect(worldLandDeg2(landAt(root(app), String(leafNamed(app, '国 A').id))!)).toBeCloseTo(360 * 20, 6);
+    expectSound(app);
   });
 
   it('重なりを解決して確定したときも知らせる', async () => {

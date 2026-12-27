@@ -23,7 +23,7 @@ import type { WorldCoordinate } from '../coordinate';
 import { placedShortWay } from '../geo/long-edge';
 import type { FeatureId, VertexId } from '../ids';
 import type { PoleSide } from '../ring';
-import { canCircleDraft, cornerAtFirst, oppositeSide, readCirclingDraft } from '../world-ring/circling-draft';
+import { canCircleDraft, cornerAtFirst, onSameTurn, oppositeSide, readCirclingDraft } from '../world-ring/circling-draft';
 import type { CirclingRing } from '../world-ring/world-ring';
 import { RING_ADD_MODE, type RingAddMode } from './auto-mode';
 
@@ -217,6 +217,17 @@ export function clearPreview(draft: RingAddDraft): RingAddDraft {
 /** Toggle the grid-snap draft on/off (FR-78). */
 export function setGridSnap(draft: RingAddDraft, gridSnap: boolean): RingAddDraft {
   return { ...draft, gridSnap };
+}
+
+/**
+ * 既存の頂点 `vertexId` に吸着する点を `coordinate` に置くとき、描いている輪がその頂点をもう使っているか。地図の右の端と
+ * 左の端で 1 度ずつ通る形（B665）は `other-turn` で、共有しない点として置ける。`same-turn` は置けない。使っていなければ null。
+ */
+export function vertexReuse(draft: RingAddDraft, vertexId: VertexId, coordinate: WorldCoordinate): 'same-turn' | 'other-turn' | null {
+  const used = draft.vertices.filter((_, i) => draft.shares[i]?.vertexId === vertexId);
+  if (used.length === 0) return null;
+  const at = placeVertex(draft, coordinate).vertices.at(-1)!;
+  return used.some((v) => onSameTurn(v, at)) ? 'same-turn' : 'other-turn';
 }
 
 // --- Vertex undo (Ctrl+Z; FR-78) --------------------------------------------
