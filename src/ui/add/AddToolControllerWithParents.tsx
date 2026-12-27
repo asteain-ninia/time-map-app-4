@@ -54,9 +54,9 @@ export function AddToolControllerWithParents(
     return buildParentCandidates(present, (id) => presentIds.has(id), absent);
   }, [domain, currentTime]);
 
-  // C1 の配線（増分 3）: 吸着と FR-29 の関門の供給元。**ここが「実装コードに 1 つも
-  // 無い」と現状分析が書いた口である。** 中身は既にある当たり判定 2 本を呼ぶだけで、
-  // 新しい判定は書かない（`ui/add/snap-ports.ts`。作り方は `useAddSnapPorts`）。
+  // C1 の接続（増分 3）: 吸着と FR-29 のチェックの供給元。**ここが「実装コードに 1 つも無い」と
+  // 現状分析が指摘した箇所である。** 中身は既存の当たり判定 2 本を呼ぶだけで、新しい判定は書かない
+  // （`ui/add/snap-ports.ts`。作り方は `useAddSnapPorts`）。
   const snapPorts = useAddSnapPorts(props.store, props.readCamera);
 
   return (

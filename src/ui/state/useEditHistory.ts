@@ -434,8 +434,8 @@ export function useUndoRedoCommands({
     askBeforeDraftOwnerVanishes,
   ]);
 
-  // 増分 8C の手直し（反証 #2）: 消した測量の線の覚えが変わったら、元に戻すの可否（メニュー・
-  // 状態行の取り消し枠）を描き直し、覚えが捨てられたら状態行の［戻す］ボタンだけを外す。
+  // 増分 8C の手直し（反証 #2）: 消した測量の線の記録が変わったら、元に戻すの可否（メニュー・
+  // 状態行の取り消し表示）を描き直し、記録が破棄されたら状態行の［戻す］ボタンだけを外す。
   useEffect(() => {
     return store.subscribe((s, prev) => {
       if (s.survey.removed === prev.survey.removed) return;

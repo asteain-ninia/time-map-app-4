@@ -119,8 +119,8 @@ export interface CloseGuardHubState {
 }
 
 /**
- * 全ウィンドウの終了ガードをまとめる。IPC の受け口（`ipcMain.handle`）はアプリ全体で 1 回しか登録できないので、応答を
- * requestId で正しいガードへ配る。
+ * 全ウィンドウの終了ガードをまとめる。IPC のハンドラー（`ipcMain.handle`）はアプリ全体で 1 回しか登録できないため、
+ * 応答を requestId で適切なガードへ振り分ける。
  */
 export interface CloseGuardHub {
   /** ウィンドウ 1 枚にガードを結び付ける（createWindow から呼ぶ）。 */
@@ -138,7 +138,7 @@ export interface CloseGuardHub {
   /** `app.on('before-quit')` 用。この close がアプリ終了由来であることを記録する。 */
   readonly noteQuitRequested: () => void;
   /**
-   * 現在の状態を読み取るだけの口。E2E の起動再利用時に、前の検査が残した状態を調べるために使う
+   * 現在の状態を読み取るだけの関数。E2E の起動再利用時に、前の検査が残した状態を調べるために使う
    * （`src/shell/main/e2e-main-probe.ts`）。状態は変更しない。
    */
   readonly inspect: () => CloseGuardHubState;
@@ -304,9 +304,9 @@ export function createCloseGuardHub(env: CloseGuardEnv): CloseGuardHub {
         try {
           quit = (await ports.confirmUnresponsiveClose()) === true;
         } catch {
-          // ダイアログ表示自体が失敗または棄却された場合は、安全側として閉じない。
-          // 本当に破棄されていれば、render-process-gone または did-start-loading の購読が照会を
-          // 終わらせる。
+          // ダイアログ表示自体が失敗または棄却された場合は、安全側として閉じない。本当に
+          // 破棄されていれば、render-process-gone または did-start-loading の購読処理が照会を
+          // 終了する。
           quit = false;
         }
         onUnresponsiveDecision(dialogRequestId, quit);

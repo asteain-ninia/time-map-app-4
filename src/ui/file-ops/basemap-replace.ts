@@ -145,14 +145,14 @@ export interface BasemapReplacePorts {
    */
   readonly decodeProbe?: (bytes: Uint8Array, mimeType: string) => Promise<boolean>;
   /**
-   * 2:1 でない画像のときに **利用者に聞く** 口（増分 8E / G-10。設計書 §F の「この画像は
-   * 3:2 です。2:1 に補正しますか／このまま使いますか」）。渡されなければ聞かずにそのまま
-   * 使う（これまでどおり。単体試験の既定）。
+   * 2:1 でない画像のときに **利用者に確認する** コールバック（増分 8E / G-10。設計書 §F の「この
+   * 画像は3:2 です。2:1 に補正しますか／このまま使いますか」）。渡されなければ確認せずにそのまま
+   * 使う（従来どおり。単体テストの既定）。
    */
   readonly confirmAspect?: (question: BasemapAspectQuestion) => Promise<BasemapAspectChoice>;
   /**
-   * 「補正する」と答えられたときに、画像に余白を足して 2:1 にする口。null を返したら
-   * 補正できなかったとして差し替えを中止する。生きた画面では `padImageToTarget` を渡す。
+   * 「補正する」と回答されたときに、画像に余白を追加して 2:1 にする関数。null を返した場合は
+   * 補正できなかったとして差し替えを中止する。実際の画面では `padImageToTarget` を渡す。
    */
   readonly correctImage?: (
     bytes: Uint8Array,
@@ -247,9 +247,9 @@ export async function runBasemapReplace(
     };
   }
 
-  // 増分 8E（G-10）: **縦横比を見る**。地図は 2:1 で描くので、2:1 でない画像はそのまま
-  // 使うと引き伸ばされて歪む。聞く口があれば利用者に聞き、答えに従う（判定は
-  // `decideBasemapReplacement` の 1 本。比率と許し幅をここへ写さない）。
+  // 増分 8E（G-10）: **縦横比を見る**。地図は 2:1 で描くので、2:1 でない画像はそのまま使うと引き
+  // 伸ばされて歪む。確認用のコールバックがあれば利用者に確認し、その回答に従う（判定は
+  // `decideBasemapReplacement` に集約する。比率と許容範囲をここへ重複して書かない）。
   let adopted = bytes;
   let aspect: BasemapAspectHandling = 'unchecked';
   const question = basemapAspectQuestion(check);
@@ -303,8 +303,9 @@ export async function runBasemapReplace(
 }
 
 /**
- * 差し替えの結末を状態行へ出す文（増分 8E / G-10。何が起きたか）。画像の選択を閉じただけ
- * のとき・画像として読めなかったとき（こちらは従来どおり知らせの口で出す）は null。
+ * 差し替えの結果を状態行に表示する文言（増分 8E / G-10。何が起きたかを示す）。画像の選択を
+ * 閉じただけのときと、画像として読み込めなかったとき（こちらは従来どおり通知用の経路で表示する）は
+ * null を返す。
  */
 export function basemapReplaceResultText(
   outcome: BasemapReplaceOutcome,

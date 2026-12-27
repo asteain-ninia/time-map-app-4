@@ -125,10 +125,10 @@ export interface FileCommandPorts {
   /** 名前を付けて保存: main opens the dialog; resolves the OUTCOME. */
   readonly saveAs: () => Promise<SaveOutcome>;
   /**
-   * 自動保存の 1 回ぶん（FR-108）。**手動の保存と別の口にしてある**のは、成功しても
-   * 状態行の「直前の結果」を書き替えないためである（設計書 §H.5「自分から消えない」/
-   * 教訓 5.12: 利用者が次の判断に使う文言を、利用者が起こしていない操作で上書きしない）。
-   * 保存の直列化・宛先の決定・lost-edit ガードは手動と同一の経路を通る（教訓 5.6）。
+   * 自動保存の 1 回分（FR-108）。**手動の保存と別のメソッドにしてある**のは、成功しても状態行の
+   * 「直前の結果」を書き替えないためである（設計書 §H.5「自分から消えない」/教訓 5.12: 利用者が
+   * 次の判断に使う文言を、利用者が起こしていない操作で上書きしない）。保存の直列化・宛先の決定・
+   * lost-edit ガードは手動と同一の経路を通る（教訓 5.6）。
    */
   readonly autoSave: () => Promise<SaveOutcome>;
   /**
@@ -141,8 +141,9 @@ export interface FileCommandPorts {
   /** D&D load: hand the dropped path to main. Resolves the transport result. */
   readonly loadDropped: (droppedPath: string) => Promise<LoadTransport>;
   /**
-   * 世代の一覧（増分 8D）。主プロセスがパスを伏せて id だけを返す。どのファイルの世代を
-   * 見ればよいか決められなければ `basis: 'none'`（増分 8D の手直し。「無い」とは言わない）。
+   * 世代の一覧を取得する（増分 8D）。メインプロセスがパスを伏せて id だけを返す。どのファイルの
+   * 世代を参照すればよいか決められなければ `basis: 'none'` を返す（増分 8D の手直し。「無い」とは
+   * 扱わない）。
    */
   readonly listBackups: () => Promise<BackupListing>;
   /** 一覧の id で世代を開く（増分 8D）。保存先は確定しない。 */
@@ -211,10 +212,10 @@ export interface FileCommandPorts {
   /** B420: 開いた記録の、隣り合う頂点が同じ位置にある線情報の件数を知らせる。数えるのは反映の直後。 */
   readonly reportLineZeroLengthEdges?: (count: number) => void;
   /**
-   * 反映した記録を数える時間のかかる計算を、画面に出した後で区切りながら進め、終わったら結果を渡す（B324）。
-   * 反映の直後に呼ぶ。別のプロジェクトに替わったら（開く・新規作成）途中で止め、結果を渡さない。編集・元に戻すでは
-   * 止めず、渡した計算（開いた時点の記録）を最後まで進める。省略すると、その場で最後まで進める（予約の口を持たない
-   * 試験の宿主）。
+   * 反映した記録を数える時間のかかる計算を、画面に表示した後で区切りながら進め、終わったら結果を渡す（B324）。
+   * 反映の直後に呼ぶ。別のプロジェクトに切り替わったら（開く・新規作成）途中で止め、結果を渡さない。編集・元に
+   * 戻すでは止めず、渡した計算（開いた時点の記録）を最後まで進める。省略すると、その場で最後まで進める（予約機能を
+   * 持たないテスト用ホスト向け）。
    */
   readonly runAfterReflect?: <T extends object>(steps: Generator<void, T, void>, onFinished: (result: T) => void) => void;
 }
@@ -278,18 +279,19 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
   // （`repaired: true`。開いた直後は未保存の印を付けず、次の上書き保存で揃えた形を書く）。
   const { project, rewritten, moved } = alignOpenedProject(ports.toProject(pre.parse), ports.calendar);
   /**
-   * 揃えた件数を言う（反映のあと、修復の知らせの後ろ）。揃えなかった形は、検査が置き場の行を修復のダイアログに
-   * 出して揃えるので、反映する中身にほかの地物の歴史の錨の中の記録は残らない。
+   * 揃えた件数を通知する（反映後、修復の通知の後ろ）。揃えなかった形は、検査処理が置き場の行を修復ダイアログに
+   * 表示して揃えるので、反映するデータにほかの地物の歴史の錨の中の記録は残らない。
    */
   const reportOwnSeries = (): void => {
     if (moved > 0) ports.reportOwnSeriesMoved?.(moved);
   };
   const report = ports.checkConsistency(project, ports.calendar);
   /**
-   * 記録を変えない知らせ（B323・B324・B420・B660）を、反映した記録 `opened` で数えて言う。反映の直後に、どの経路（そのまま
-   * 開く・修復して開く・修復をやり直して開く）もここ 1 か所を呼ぶ。選んだ修復で件数が変わることがあるので、修復の前の
-   * 検査の報告からは数えない。輪の傷はすぐ数えられるので、その場で言う。共有頂点でつながっていない境は時間がかかるので、
-   * 画面に出した後へ回す（開くのを待たせない）。知らせは状態行の後ろへ続けるので、互いを消さない。
+   * データを変更しない通知（B323・B324・B420・B660）を、反映後のデータ `opened` で数えて表示する。反映の直後に、どの
+   * 経路（そのまま開く・修復して開く・修復をやり直して開く）でもここ 1 か所を呼ぶ。選んだ修復によって件数が
+   * 変わることがあるため、修復前の検査報告からは数えない。輪の傷はすぐ数えられるのでその場で表示する。
+   * 共有頂点でつながっていない境界は時間がかかるため、画面に表示した後へ回す（開く処理を待たせない）。通知は状態行の
+   * 末尾に追記するため、互いに上書きされない。
    */
   const reportNoticesOf = (opened: DomainProject): void => {
     if (ports.reportBrokenTerritoryRings !== undefined || ports.reportWorldCirclingRings !== undefined) {
@@ -404,8 +406,8 @@ async function authorizeReplacement(
   const drawing = before?.drawing != null;
   const property = before?.propertyDraft != null;
   const ledger = before?.ledgerDraft != null;
-  // 設定の画面の値は終了のときだけ数える（B447）。書類の入れ替えでは、アプリ全体設定と
-  // 「保存とバックアップ」の値は残り、プロジェクト設定の値は捨てたと知らせる（B215）。
+  // 設定画面の値は終了時のみ確認対象に含める（B447）。ファイルの切り替え時は、アプリ全体設定と
+  // 「保存とバックアップ」の値は残り、プロジェクト設定の値は破棄されたと通知する（B215）。
   const settings = purpose === GUARD_PURPOSE.Quit && before?.settingsDraft != null;
   const pausedChange = before?.pausedChange != null;
   const calculatingEdit = before?.calculatingEdit != null;

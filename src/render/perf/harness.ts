@@ -107,9 +107,8 @@ export function runPerfHarness(options: Partial<HarnessOptions> = {}): PerfRepor
   // これにより CI や回帰監視の利用側は、実際に実行した規模を読み取れる。
   const scale: PerfRecord['scale'] = scene.scale;
 
-  // FPS: ズームとパンの区間で、各フレームが合成データの描画バッチ全体を構築および描画する際の
-  // フレーム時間を採取する。これがコストの代理指標になる。
-  // 本番経路と同じく clip と lod は有効にする。
+  // FPS: ズームとパンの区間で、合成データの描画バッチ全体を構築・描画する各フレームのフレーム時間を
+  // 測定する。これがコストの代理指標になる。本番の処理経路と同じく clip と lod は有効にする。
   const frameTimes = o.sampler.sampleFrameTimes(() => {
     measureFrame(features, o.camera, o.viewport, { clip: true, lod: true }, 1);
   }, o.fpsFrames);

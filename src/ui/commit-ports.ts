@@ -26,9 +26,9 @@ export interface RecordCommitOptions {
 }
 
 /**
- * 確定の手続きの結果を 1 手として記録し、画面下の結果で言う。確定で上位領域がどの年にも存在しなくなったら、その文
- * （`goneAggregatesStatus`）を結果の後ろに続け、同じ文を返す（無ければ空文字）。結果の文を自分の文で上書きする
- * 呼び手は、返った文を後ろに続ける。
+ * 確定の手続きの結果を 1 手として記録し、画面下の結果欄に表示する。確定で上位領域がどの年にも存在しなくなったら、
+ * その文（`goneAggregatesStatus`）を結果の後ろに続け、同じ文を返す（無ければ空文字）。結果の文を自分の文で
+ * 上書きする呼び出し側は、返った文を後ろに続ける。
  */
 export type RecordCommit = (
   result: ProcessResult<DomainRoot>,

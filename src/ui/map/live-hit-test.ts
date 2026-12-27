@@ -166,12 +166,12 @@ export interface LiveHitTestInput {
   /** 頂点・点情報・線情報の当たり判定に使う半径（画面座標 px）である。既定値は 8 である。 */
   readonly radiusPx?: number;
   /**
-   * 現在アクティブな地物（FR-87）である。未選択の場合は null または undefined とする。
-   * 選択可能な辺中点ハンドル（頂点追加、U24 の `EDIT_TOOL.EdgeAdd`）を公開するのはこの
-   * 地物だけである。描画されているどの地物でも選択できる頂点や本体とは異なり、
-   * 辺ハンドルは選択時のみの操作対象である。この値が指定されているときだけ、
-   * 頂点判定と本体判定の間（手順 1.5）で辺中点を調べる。これにより、辺中点をクリックすると背面の
-   * 地物本体ではなく {@link HIT_KIND.Edge} のヒットが返る。
+   * 現在アクティブな地物（FR-87）である。未選択の場合は null または undefined とする。選択できる
+   * 辺中点ハンドル（頂点追加、U24 の `EDIT_TOOL.EdgeAdd`）があるのはこの地物だけである。
+   * 描画されているどの地物でも選択できる頂点や本体とは異なり、辺ハンドルは選択時のみの
+   * 操作対象である。この値が指定されているときだけ、頂点判定と本体判定の間（手順 1.5）で辺中点を
+   * 調べる。これにより、辺中点をクリックすると背面の地物本体ではなく {@link HIT_KIND.Edge} の結果が
+   * 返る。
    */
   readonly activeFeature?: FeatureId | null;
   /**
@@ -1208,8 +1208,8 @@ export function liveHitTestAt(
   // コストなし）。
   const filtered = resolveFilteredDisplay(resolution, input.filter ?? DEFAULT_FILTER_STATE);
   const visibleIds = filtered === null ? null : filtered.visibleIds;
-  // 頂点の段の持ち主。共有頂点の最初の持ち主が隠れていても、見えている別の地物が引いていれば
-  // その地物の頂点として当たる（B42）。隠れている地物しか引いていない頂点は `undefined`。
+  // 頂点の段の持ち主。共有頂点の最初の持ち主が隠れていても、見えている別の地物が使っていればその
+  // 地物の頂点として当たる（B42）。隠れている地物しか使っていない頂点は `undefined`。
   const includeOmitted = input.includeOmittedVertices === true;
   const drawnOwners = (includeOmitted ? vertexOwnersWithOmitted : vertexOwnersUnderFilter)(
     resolution,
@@ -1267,15 +1267,14 @@ export function liveHitTestAt(
   //    和集合として扱っても問題ない。
   let bestVertex: { featureId: FeatureId; vertexId: VertexId } | null = null;
   let bestDistSq = radiusSq;
-  // 粗い絞り込みを行う。外接矩形がカーソルから画面座標のピクセル半径以内にある、
-  // 掴める頂点だけを検査する（真の当たりを含む上位集合を `owners` の反復順で得る）。
-  // `null` はこのフレームで索引を適用できないことを表し、下の全走査を従来どおり実行する。
-  // スキップされた頂点はすべての描画済み複製が半径より遠くにあり、届かないことが
-  // 保証されているため、選ばれる頂点は `owners` 全体の走査と一致する（索引ありなしで結果不変）。
-  // `probeHandles` が偽なら候補を空の配列にする。`null` は「索引が使えないため全走査する」という
-  // 意味なので渡してはいけない。空配列であれば下の走査は実行されず、`bestVertex` は `null` のまま
-  // 地物本体の判定へ進む。
-  // 足す頂点が無く、絞り込みも無ければ、表は `owners` そのものなので、同じ索引を使う。
+  // 粗い絞り込みを行う。外接矩形がカーソルから画面座標のピクセル半径以内にある、掴める頂点だけを
+  // 検査する（真の当たりを含む上位集合を `owners` の反復順で得る）。`null` はこのフレームで索引を
+  // 適用できないことを表し、下の全走査を従来どおり実行する。スキップされた頂点はすべての描画済み
+  // 複製が半径より遠くにあり、届かないことが保証されているため、選ばれる頂点は `owners` 全体の
+  // 走査と一致する（索引ありなしで結果不変）。`probeHandles` が偽なら候補を空の配列にする。`null`
+  // は「索引が使えないため全走査する」という意味なので渡してはいけない。空配列であれば下の走査は
+  // 実行されず、`bestVertex` は `null` のまま地物本体の判定へ進む。追加する頂点が無く、絞り込みも
+  // 無ければ、対象の表は `owners` そのものなので、同じ索引を使う。
   const vertexIndex =
     includeOmitted && drawnOwners !== resolution.owners ? getOmittedVertexIndex(drawnOwners, vertices) : hitIndex;
   const vertexCands = probeHandles ? vertexCandidates(vertexIndex, worldPoint, wrap) : [];
@@ -1431,8 +1430,8 @@ export function liveHitTestAt(
         runs.push(run.map((c, i) => ({ lon: unwrappedLons[i]!, lat: c.lat })));
         runStart = runEnd;
       }
-      // 周回の単一真実源（bughunt）: レンダラーは、連続した経度の範囲が表示領域に重なる ±360° の
-      // 周回ごとに線の描画要素全体を描画する。日付変更線をまたぐ線は元の位置が画面外でも複製が
+      // 周回の判定元の統一（bughunt）: レンダラーは、連続した経度の範囲が表示領域に重なる ±360°
+      // の周回ごとに線の描画要素全体を描画する。日付変更線をまたぐ線は元の位置が画面外でも複製が
       // 表示されるため、本体の当たり判定でも描画されたすべての複製を検査する必要がある。
       // レンダラーの `primitiveLonSpan` が `wrapTurnsForLonSpan` に渡すのと同じ経度範囲から周回を
       // 求め、投影前に各区間の経度にそれぞれの周回分を加算する。

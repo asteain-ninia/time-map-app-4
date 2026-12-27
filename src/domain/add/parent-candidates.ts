@@ -77,8 +77,8 @@ export function parentCandidates(
     if (!existsAt(feature.id)) continue;
     out.push({ featureId: feature.id, displayName: featureDisplayName(feature) });
   }
-  // その年に存在しない集約地物も、所属変更・合体と同じく行き先に出す（B362。
-  // 所有者の答え 2026-12-11）。存在する候補の後ろに並べ、印を付けて画面が添え書きする。
+  // その年に存在しない集約地物も、所属変更・合体と同じく移動先の候補に出す（B362。所有者の答え
+  // 2026-12-11）。存在する候補の後ろに並べ、印を付けて画面に添え書きを表示する。
   const present = new Set(out.map((c) => c.featureId));
   for (const feature of absentFeatures) {
     if (feature.kind !== FEATURE_KIND.Aggregate || present.has(feature.id)) continue;

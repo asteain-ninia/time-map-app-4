@@ -240,15 +240,15 @@ export interface PropertyPanelProps<S> {
    */
   readonly onModalChange?: (open: boolean) => void;
   /**
-   * 「この錨の開始年の欄を開いて焦点を置いて」の要求の口（時刻レールの右クリック。
-   * 増分 7 の手直し 項目 6）。
+   * 「この錨の開始年の欄を開いて焦点を置いて」という要求の受け口（時刻レールの右クリック。増分 7 の
+   * 手直し 項目 6）。
    */
   readonly anchorStartEdit?: AnchorStartEditStore;
   /** 年を移る口（B541）。省略すると店の `setCurrentTime` を直接呼ぶ。 */
   readonly onMoveTime?: MoveTime;
   /**
-   * 「いま打ちかけを抱えている地物」を外へ知らせる口（増分 4 の手直し B11）。
-   * 一覧のその場編集がこれを見て、打ちかけを黙って上書きしないようにする。
+   * 「いま打ちかけを抱えている地物」を外部へ通知する窓口（増分 4 の手直し B11）。一覧のその
+   * 場編集がこれを参照し、編集中の内容をそのまま上書きしないようにする。
    */
   readonly draftStatus?: PropertyDraftStatusStore;
   /** 状態行。歴史の錨の行から年を動かせなかった理由を出す。 */

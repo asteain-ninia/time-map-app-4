@@ -234,9 +234,8 @@ export function buildDisplayDecisions(input: DisplayDecisionInput): DisplayDecis
   const { forest, globalThreshold } = input;
   const focus = input.focus ?? NO_FOCUS;
 
-  // 起点がフォレスト内の存在する地物に対応する場合だけフォーカスを有効にする。
-  // 古い起点の場合は空の領域になり、全体しきい値だけを使う代わりの処理になる（受け入れ基準 3、
-  // 教訓 5.5）。
+  // 起点がフォレスト内に存在する地物に対応する場合だけフォーカスを有効にする。古い起点の場合は空の
+  // 領域になり、全体しきい値だけを使う代わりの処理になる（受け入れ基準 3、教訓 5.5）。
   const region =
     focus.originId !== null
       ? verticalRegion(forest, focus.originId)

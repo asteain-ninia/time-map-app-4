@@ -208,9 +208,8 @@ export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByToo
    */
   readonly buildSnapshot: (session: DragSession) => FeatureSnapshot;
   /**
-   * 確定時の検査（A5）が読む、移動前のリング（連続した経度）。
-   * 未指定の場合、検査は 1 回の移動量だけで粗く判定する（増分 3 の手直し 2 回目。
-   * `buildMovingRings` が作る）。
+   * 確定時の検査（A5）が参照する、移動前のリング（連続した経度）。未指定の場合、1 回の移動量だけを
+   * 使った粗い判定になる（増分 3 の手直し 2 回目。`buildMovingRings` が作る）。
    */
   readonly movingRings?: ((session: DragSession) => readonly MovingRing[]) | undefined;
   /**
@@ -302,12 +301,12 @@ function startRelease<S>(
 }
 
 /**
- * U24 の純粋なドラッグセッション関数を裏に持つ {@link EditSessionPort} を生成する。
- * 頂点への当たりでは頂点移動セッションを開始する（FR-88）。
- * アクティブ地物の本体への当たりでは、{@link EditSessionAdapterDeps.featureMoveAllowed} が
- * 許可したときに限り地物全体の移動セッションを開始する（受け入れ基準2、FR-88）。
- * それ以外の当たりは U22 の通常の選択のみとなり、`begin` は false を返して確定処理は不要になる。
- * 現在有効な 1 件のセッションを一時状態としてここで保持し、すべての終了経路で破棄する（教訓 5.2）。
+ * U24 の純粋なドラッグセッション関数を内部で使う {@link EditSessionPort} を生成する。頂点に当たった
+ * 場合は頂点移動セッションを開始する（FR-88）。アクティブ地物の本体に当たった場合は、
+ * {@link EditSessionAdapterDeps.featureMoveAllowed} が許可したときに限り地物全体の移動セッションを
+ * 開始する（受け入れ基準2、FR-88）。それ以外に当たった場合は U22 の通常の選択のみとなり、`begin` は
+ * false を返して確定処理は不要になる。現在有効な 1 件のセッションを一時状態としてここで保持し、
+ * 終了するすべての経路で破棄する（教訓 5.2）。
  */
 export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditSessionPort {
   // 進行中の単一セッション（null は待機中）。受け入れ基準9 に従い、begin で設定し release と cancel
@@ -355,8 +354,8 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
   function targetFromHit(hit: HitResult): DragTarget | null {
     if (hit.kind === HIT_KIND.Vertex) {
       const ringId = deps.ringIdForVertex?.(hit);
-      // FR-80: 現在の選択に含まれる頂点を押した場合、選択中の頂点全体を 1 つの剛体、
-      // かつ 1 回の編集操作としてドラッグする。随伴頂点は U22 の選択（描画済みの確定済み頂点のみを
+      // FR-80: 現在の選択に含まれる頂点を押した場合、選択中の頂点全体を 1 つの剛体、かつ 1 回の
+      // 編集操作としてドラッグする。一緒に動く頂点は U22 の選択（描画済みの確定済み頂点のみを
       // 保持する）から得た確定済み ID であり、これは HB4-2 の「moves with this drag」障害物
       // フィルタが要求する条件に合致する。
       const selection = deps.vertexSelection?.();
@@ -378,7 +377,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       };
     }
     if (hit.kind === HIT_KIND.FeatureBody) {
-      // アクティブ地物の本体への当たりは地物全体の移動になる（受け入れ基準2、FR-88）。
+      // アクティブ地物の本体に当たった場合は地物全体の移動になる（受け入れ基準2、FR-88）。
       // アクティブ地物でない場合や移動が許可されていない場合に U22 の通常の選択として扱うため、
       // ホスト側の判定で制御する。
       if (deps.featureMoveAllowed?.(hit) === true) {

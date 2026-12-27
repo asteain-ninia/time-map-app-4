@@ -365,11 +365,11 @@ export interface EditDeletePorts<S> {
   /** The UNCHANGED U31 全錨 feature delete (no vertex selected). */
   readonly deleteFeatureAllAnchors: (featureId: FeatureId) => void;
   /**
-   * 頂点の削除が確定の前に断られたとき、その理由を利用者へ知らせる口（増分 8E の手直し。
-   * 設計適合 S2-1・反証 2-1）。穴・飛び地の関門（`ring-hierarchy-gate`）が削除を断っても、
-   * 以前は結果を黙って捨てていたので、確認で［消す］を押したのに何も起きず理由も出なかった。
-   * 渡される結果には「頂点の削除だった」印が付いている（文の動詞を「消すと」にするため）。
-   * 渡されない宿主（単体試験の一部）では知らせない。
+   * 頂点の削除が確定前に拒否されたとき、その理由を利用者へ通知するコールバック（増分 8E の手直し。
+   * 設計適合 S2-1・反証 2-1）。穴・飛び地の検証（`ring-hierarchy-gate`）で削除が拒否されても、
+   * 以前は結果を黙って破棄していたため、確認で［消す］を押したのに何も起きず理由も
+   * 表示されなかった。渡される結果には「頂点の削除だった」印が付いている（文の動詞を「消すと」
+   * にするため）。渡されないホスト（単体テストの一部）では通知しない。
    */
   readonly onRejected?: (rejected: RejectedResult) => void;
   /**

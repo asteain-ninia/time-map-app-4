@@ -154,8 +154,9 @@ export type TimeChangeSource =
   (typeof TIME_CHANGE_SOURCE)[keyof typeof TIME_CHANGE_SOURCE];
 
 /**
- * 利用者の操作で年を移る口（B541）。形は {@link SessionStore.setCurrentTime} と同じ。合成ルートが渡す実体は時刻レールの
- * 1 本（`Timeline` の `moveTimeRef`）で、移ったことを状態行へ言う。渡されていない部品は店の `setCurrentTime` を直接呼ぶ。
+ * 利用者の操作で年を移動するための関数型（B541）。シグネチャは {@link SessionStore.setCurrentTime} と同じ。合成
+ * ルートが渡す実体は時刻レールの 1 本（`Timeline` の `moveTimeRef`）で、移動したことを状態行に表示する。
+ * 渡されていないコンポーネントはストアの `setCurrentTime` を直接呼ぶ。
  */
 export type MoveTime = (time: TimePoint, source: TimeChangeSource, andThen?: () => void) => void;
 
@@ -561,8 +562,8 @@ export interface SessionStoreActions<S> {
    */
   surveyRemoveLine(lineId: number): void;
   /**
-   * 直前に消した線を元の位置へ戻す（増分 8C の手直し。状態行の［戻す］と、消した直後の
-   * Ctrl+Z）。覚えが無ければ何もしない。戻したら `true`。
+   * 直前に消した線を元の位置へ戻す（増分 8C の手直し。状態行の［戻す］と、消した直後の Ctrl+Z）。
+   * 記録が無ければ何もしない。戻したら `true`。
    */
   surveyRestoreRemovedLine(): boolean;
 
@@ -687,9 +688,9 @@ export interface SessionStoreActions<S> {
     settings: {
       readonly projectSettings?: ProjectSettings;
       /**
-       * 反映する中身が **どのファイルにも無い**（増分 8D の手直し: 世代から開いて修復した）。
-       * 真なら clean の基準点を作らず、未保存（dirty）で始める ―― 閉じるときに確認が出る。
-       * 取り消し・やり直しで元の形へ戻しても clean にはならない（基準点が無いので）。
+       * 反映する内容が **どのファイルにも無い**（増分 8D の手直し: 世代から開いて修復した）。真なら
+       * clean の基準点を作らず、未保存（dirty）で始める。閉じるときに確認が出る。取り消し・やり
+       * 直しで元の状態へ戻しても clean にはならない（基準点が無いので）。
        */
       readonly notOnDisk?: boolean;
     },
@@ -1229,10 +1230,10 @@ export function createSessionStore<S>(
       savedProjectSettings !== null &&
       isProjectNoOp(savedProjectSettings, projectOverride ?? get().projectSettings);
 
-    // 命令が根へ書いたプロジェクト設定（設定の板の［保存］1-4・パレット FR-109 の追記）を店へ写し返す。
-    // 設定の板の下書き・保存の上書き（toPersistedUiSettings）・時間軸が、記録と同じ設定を読む
-    // （二重真実源の解消）。変わっていなければ同じ参照を返す（注入が無い・根に uiSettings が無い・
-    // 値が同じ）ので、普通の編集・取り消し・やり直しでは割り当ても通知も増えない。
+    // 命令がルートへ書いたプロジェクト設定（設定パネルの［保存］1-4・パレット FR-109 の追記）をストアへ
+    // 反映し直す。設定パネルの下書き・保存の上書き（toPersistedUiSettings）・時間軸が、記録と同じ設定を
+    // 読む（二重管理の解消）。変わっていなければ同じ参照を返す（注入が無い・ルートに uiSettings が
+    // 無い・値が同じ）ので、普通の編集・取り消し・やり直しでは割り当ても通知も増えない。
     const mirrorProjectSettingsFromDomain = (current: ProjectSettings, nextDomain: S): ProjectSettings => {
       if (readDomainProjectSettings === undefined) return current;
       const fromDomain = readDomainProjectSettings(nextDomain);
@@ -2334,8 +2335,8 @@ export function createSessionStore<S>(
       // range/time all land in ONE set().
       const effectiveProject =
         settings.projectSettings ?? get().projectSettings;
-      // 増分 8D の手直し: 中身がどのファイルにも無い（世代から開いて修復した）なら、clean の
-      // 基準点を作らない（savedDomain = null は「一度も保存していない」＝決して clean にならない）。
+      // 増分 8D の手直し: 内容がどのファイルにも無い（世代から開いて修復した）なら、clean の基準点を
+      // 作らない（savedDomain = null は「一度も保存していない」＝決して clean にならない）。
       const notOnDisk = settings.notOnDisk === true;
       // The selection is cleared to EMPTY in this same set(), so derive the range against
       // EMPTY_SELECTION (the post-reset selection) — the exact result of clearing the

@@ -70,9 +70,9 @@ import { useCarriedWithTargets } from '../shell/useCarriedWithTargets';
 // --- Layer-crossing ports (the contracts; 教訓 5.33 / 5.34) ------------------
 
 /**
- * プロジェクトの **全部の年** にある id（地物・頂点・輪）を引く口。`resolveFeatures` は確定の年の切り口
- * なので、別の年にだけ居る地物の id は分からない。新しく作る上位領域の id がそれとぶつかると、確定が
- * その地物の記録を置き換えていた（B209）。
+ * プロジェクトの **全部の年** に存在する id（地物・頂点・輪）を取得する関数。`resolveFeatures` は
+ * 確定する年のデータのみを返すため、別の年にだけ存在する地物の id は分からない。新しく作る上位領域の id
+ * がそれと重複すると、確定処理でその地物の記録が置き換えられていた（B209）。
  */
 export type ResolveReservedIds = () => IdReservation;
 
@@ -94,9 +94,9 @@ export interface UseReparentToolOptions<S> {
   readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   readonly anchorTime: ResolveAnchorTime;
   /**
-   * `resolveFeatures` / `resolveRecordedFeatures` の答えが変わりうるときに変わる値（いま見ている時刻と確定済みの記録）。
-   * 口は関数なので同一性では変化が伝わらない。対象を選んだまま年を動かす・取り消すと、対象と行き先をその年の記録で
-   * 取り直すためにこれを依存に入れる（合体の `useMergeTool` と同じ。B235）。
+   * `resolveFeatures` / `resolveRecordedFeatures` の戻り値が変わりうるときに変わる値（いま見ている時刻と確定済みの
+   * 記録）。どちらも関数なので同一性では変化が伝わらない。対象を選んだまま年を動かす、または取り消すと、対象と行き
+   * 先をその年の記録で取り直すため、これを依存配列に入れる（合体の `useMergeTool` と同じ。B235）。
    */
   readonly liveRevision?: unknown;
   /** Live-lookup of the vertices at the anchor time → enables the shape-gap check (基準 5). */
@@ -104,7 +104,7 @@ export interface UseReparentToolOptions<S> {
   /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
   readonly resolveReservedIds: ResolveReservedIds;
   readonly startProcess: StartAffiliationProcess<S>;
-  /** 根が同じ参照で時刻が同じ粒度・年月日のときだけ、試しの命令を押された後に使うための読み取り口。 */
+  /** ルートが同じ参照で、時刻が同じ粒度・年月日のときだけ、試行コマンド実行後に使うための読み取り関数。 */
   readonly readPreviewRoot?: (() => S) | undefined;
   /** 確定を局面ごと断るなら真を返す（読み込みの間。理由は呼ばれた側が状態行へ出す）。 */
   readonly refuseCommit?: () => boolean;

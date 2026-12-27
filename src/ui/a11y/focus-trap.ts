@@ -65,8 +65,8 @@ function takeReturnHint(): HTMLElement | null {
 }
 
 /**
- * フォーカスがどの部品にも無いか。押せなくなった部品に残っているときも、無いと答える。ブラウザは、押せなくなった
- * 部品からフォーカスを外すのを後回しにするので、描き直した直後の `document.activeElement` はまだその部品を指す。
+ * フォーカスがどの要素にもないかを返す。無効化された要素に残っているときも、ないと返す。ブラウザは無効化された
+ * 要素からフォーカスを外すのを後回しにするため、再描画した直後の `document.activeElement` はまだその要素を指す。
  */
 export function isFocusLost(): boolean {
   const active = document.activeElement;

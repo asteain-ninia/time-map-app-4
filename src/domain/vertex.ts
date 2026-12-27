@@ -28,8 +28,9 @@ export function verticesEqual(a: Vertex, b: Vertex): boolean {
 }
 
 /**
- * 引いた頂点の体が同じか（どちらも無いのも同じ）。**値で比べる**: 編集を続けている記録では動いていない頂点は同じ物だが、
- * 開き直した記録では歴史の錨ごとに別の物になる。同じ物なら値を見ない。
+ * 取得した頂点の本体が同じか判定する（どちらも無い場合も同じとみなす）。**値で比べる**: 編集を続けている記録では
+ * 動いていない頂点は同じオブジェクトだが、開き直した記録では歴史の錨ごとに別のオブジェクトになる。同一の
+ * オブジェクトなら値を比較しない。
  */
 export function sameVertexBody(a: Vertex | undefined, b: Vertex | undefined): boolean {
   return a === b || (a !== undefined && b !== undefined && verticesEqual(a, b));

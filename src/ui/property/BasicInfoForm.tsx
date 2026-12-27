@@ -486,10 +486,10 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
         paletteThemes={paletteThemes}
         sectionEnabled={editable}
         onChange={(raw) => {
-          // 増分 8E（G-15 / FR-100）: 自動配色を OFF にした瞬間は、いま塗られている色を
-          // 手動色として残す（規則は auto-color-off.ts の 1 か所）。
-          // 往復しても打ち込んだ手動色を失わないよう、「この下書きで 1 度 OFF にしたか」は
-          // 素性欄が下書きと一緒に覚えている（増分 8E の再手直し）。
+          // 増分 8E（G-15 / FR-100）: 自動配色を OFF にした瞬間は、いま塗られている色を手動色として
+          // 残す（規則は auto-color-off.ts の 1 か所）。往復しても入力した手動色を失わないよう、
+          // 「この下書きで 1 度 OFF にしたか」は素性欄が下書きと一緒に保持している（増分 8E の
+          // 再手直し）。
           const next = styleOnAutoColorToggle(
             feature,
             styleValuesFromDraft(draft),

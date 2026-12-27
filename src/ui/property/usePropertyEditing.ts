@@ -115,8 +115,9 @@ export type HostIntervalCommitHandlers = IntervalCommitHandlers & {
 };
 
 /**
- * 合成ルートが持つ存続期間の編集の口（B131）。戻り値は、呼んだ実行の中で記録まで済んだか。断り・計算の途中・
- * 重なりの解決や確認で止まったときは偽で、結果は受け口へ届く。
+ * 合成ルートが持つ存続期間編集用のインターフェース（B131）。戻り値は、呼び出しの中で記録まで
+ * 完了したかどうかを表す。拒否・計算の途中・重なりの解決や確認で中断したときは偽になり、結果はコールバックへ
+ * 渡される。
  */
 export interface HostAnchorIntervalDispatch extends AnchorIntervalEditDispatch {
   dispatchAnchorInterval(intent: ImmediateIntervalIntent, handlers: HostIntervalCommitHandlers): boolean;

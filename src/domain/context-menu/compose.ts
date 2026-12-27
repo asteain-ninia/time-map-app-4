@@ -440,11 +440,10 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
   if (input.canEdit) {
     switch (target.kind) {
       case MENU_TARGET_KIND.Feature: {
-        // 「この年で終了する」（設計書 §A.3 の削除の入口 A）。**削除より上**に
-        // 置く ―― 「消す」と言われる操作の実体はたいてい終了であり、既定の入口は
-        // こちらである（注記と実装が逆になっていた＝Fable #10）。
-        // 下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、どの地物にも出し、存続期間の初めなどは無効にする。押したときの
-        // 可否は App 側の 1 か所が決める。
+        // 「この年で終了する」（設計書 §A.3 の削除の入口 A）。**削除より上**に置く。利用者が「消す」と言う操作の
+        // 実体はたいてい終了であり、既定の入口はこちらである（注記と実装が逆になっていた＝Fable #10）。下位領域も
+        // 自分の歴史の錨を持つ（開くときに揃える。B58）ため、どの地物にも表示し、存続期間の初めなどは無効にする。
+        // 押したときの可否は App 側の 1 か所で判定する。
         items.push(input.endHereRefusal != null
           ? disabledItem(MENU_ITEM_KIND.EndHere, input.endHereRefusal)
           : enabledItem(MENU_ITEM_KIND.EndHere));

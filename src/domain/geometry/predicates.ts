@@ -191,8 +191,8 @@ function locateInPolygon(point: WorldCoordinate, polygon: GeoPolygon, bySign: bo
 }
 
 /**
- * 点を、多角形の集まりの全体に対して分類する。どれか 1 つの多角形の内側なら内側、内側が無くてどれかの縁の上なら縁、
- * どちらも無ければ外。「内側か」は `=== Inside`、「完全に外か（縁にも乗らない）」は `=== Outside` で聞く。
+ * 点を、多角形の集まり全体に対して分類する。どれか 1 つの多角形の内側なら内側、内側が無くてどれかの縁の上なら縁、
+ * どちらも無ければ外。「内側か」は `=== Inside`、「完全に外か（縁にも乗らない）」は `=== Outside` で判定する。
  */
 export function locatePointInMultiPolygon(point: WorldCoordinate, mp: GeoMultiPolygon): PointLocation {
   let sawBoundary = false;
@@ -456,8 +456,9 @@ interface SweepEdge {
 }
 
 /**
- * Build the ring's defined edges with their AABBs, sorted along the sweep axis. 掃く向きは、辺の重なりの少ないほうの軸
- * （辺の長さの和 ÷ 全体の幅が小さいほう）。縦にまっすぐな長い境は、経度で掃くと全部の辺の組が重なる。
+ * Build the ring's defined edges with their AABBs, sorted along the sweep axis. 走査する向きは、辺の重なりの
+ * 少ないほうの軸（辺の長さの和 ÷ 全体の幅が小さいほう）。縦にまっすぐな長い境界は、経度方向に走査するとすべての辺の
+ * 組が重なる。
  */
 function sortedRingEdges(ring: GeoRing): SweepEdge[] {
   const n = ring.length;

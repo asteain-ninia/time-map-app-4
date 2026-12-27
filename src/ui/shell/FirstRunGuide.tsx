@@ -60,8 +60,8 @@ export function FirstRunGuide<S>(props: FirstRunGuideProps<S>): JSX.Element | nu
   const show = useStore(store, (s) => s.appSettings.showFirstRunGuide);
   // 今回だけ閉じる（設定は書かない）。**設定が真に戻れば次の起動でまた出る。**
   const [closed, setClosed] = useState(false);
-  // アプリ側の設定を読み終えたか。読み終わるまで出さないので「一瞬出てから消える」ちらつきが
-  // 起きない。口が無ければ（jsdom の単体テスト）読み終えた扱いにする。
+  // アプリ側の設定を読み終えたか。読み終わるまで表示しないので「一瞬出てから消える」ちらつきが
+  // 起きない。API が無ければ（jsdom の単体テスト）読み終えた扱いにする。
   const hydrated = useStore(store, (s) => s.appSettingsHydrated);
   const prefsRead = api === null || hydrated;
   const subscribeInputs = useCallback((listener: () => void) => {

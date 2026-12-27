@@ -1,6 +1,6 @@
-// 鍵盤の持ち主を決める hook 2 つ。開いている板・浮いた部品・描きかけの道具の状態を持つ（useKeyboardHolders）と、
-// それらといま文字を打っている欄から、鍵盤の持ち主・大域のショートカットを止めるか・止めている間に通すコマンドを
-// 導く（useKeyboardOwnership）。組み立て（App.tsx）が呼ぶ。
+// キーボード入力の所有権を決める hook 2 つ。開いているパネル・フローティング要素・描画途中のツールの状態を持つ
+// （useKeyboardHolders）と、それらと現在入力中の欄から、キーボード入力の所有者・グローバルショートカットを
+// 無効化するか・無効化中に通すコマンドを導く（useKeyboardOwnership）。App.tsx から呼び出す。
 
 import { COMMAND_ID, type CommandId } from './commands';
 import {
@@ -32,11 +32,11 @@ import type { StatusMessageStore } from './status-message';
 import type { ConflictPending } from '../useConflictHandlers';
 
 /**
- * 道具が鍵盤を持っている間でも通すコマンド（増分 3）。**保存だけ**である。
- * 作図中の下書きはプロジェクトの一部ではないので、保存しても失われるものは無い。
- * 取り消し（Ctrl+Z）と Escape はここに入れない ―― 作図中はその 2 つを **道具自身が
- * 自分のリスナーで受けている**（頂点 1 つ戻す / 下書きを捨てる）ので、大域の側でも
- * 走らせると 1 回の打鍵で 2 つ起きる（bughunt3 H2 の二重 undo）。
+ * 道具がキーボードを占有している間でも通すコマンド（増分 3）。**保存だけ**である。作図中の下書きは
+ * プロジェクトの一部ではないので、保存しても失われるものは無い。取り消し（Ctrl+Z）と Escape
+ * はここに入れない。作図中はその 2 つを **道具自身が自分のリスナーで処理している**（頂点を 1 つ戻す
+ * / 下書きを捨てる）ので、グローバル側でも実行すると 1 回のキー操作で 2 つ起きる（bughunt3 H2 の
+ * 二重 undo）。
  */
 const SAVE_WHILE_TOOL_OWNS_KEYBOARD: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.FileSave,
@@ -331,7 +331,7 @@ export function useKeyboardOwnership({
     conflictState !== null ||
     helpModalOpen ||
     fileModalOpen ||
-    // 道具が出した本物のモーダル（結合の選択板・継承先の板・新地物の素性入力・
+    // 道具が表示した本物のモーダル（結合の選択ダイアログ・継承先のダイアログ・新地物の素性入力・
     // 追加の「捨てますか」）。増分 5 の手直し A4。
     openToolModals.size > 0;
   const modalOwnsKeyboard = blockingDialogOpen || contextMenuOpen || menuBarOpen || railMenuOpen ||

@@ -63,8 +63,8 @@ export interface StatusMessage {
   readonly tone: StatusTone;
   /**
    * 文の後ろに並べるボタン 1 個（省略可。増分 8C の手直し: 「測量の線を消しました［戻す］」）。
-   * ボタンが意味を失ったら押し込んだ側が {@link StatusMessageStore.dropAction} で外す ――
-   * 文は残す（教訓 5.12: 結果の文は無関係な操作で消さない）。
+   * ボタンが意味を失ったら設定した側が {@link StatusMessageStore.dropAction} で外す ―― 文は残す
+   * （教訓 5.12: 結果の文は無関係な操作で消さない）。
    */
   readonly action?: StatusAction | undefined;
 }
@@ -86,11 +86,11 @@ export class StatusMessageStore {
   private message: StatusMessage | null = null;
   private readonly listeners = new Set<StatusMessageListener>();
   /**
-   * 時刻の移動の知らせ（「○○年へ移動しました。」）の **後ろに続ける文**（増分 7 の手直し 2 回目 /
-   * 設計適合 指摘 3・バグ狩り 2-4）。移動の知らせは時刻レールが描画のあとで出すので、移動と
-   * 同時に起きたこと（居なくなった印を外した・その年に錨を作った）を先に出すと、すぐ
-   * 上書きされて読めなかった。ここへ控えておき、移動の知らせが 1 つの文にまとめて出す。
-   * 鍵はその時刻（別の時刻への知らせには付けない）。
+   * 時刻の移動通知（「○○年へ移動しました。」）の **後ろに続ける文**（増分 7 の手直し 2 回目 /
+   * 設計適合 指摘 3・バグ狩り 2-4）。移動通知は時刻レールが描画後に表示するため、移動と同時に
+   * 起きたこと（居なくなった印を外した・その年に錨を作った）を先に出すと、すぐ上書きされて
+   * 読めなかった。ここに保持しておき、移動通知と 1 つの文にまとめて表示する。キーはその時刻（別の
+   * 時刻への通知には付けない）。
    */
   private trailers: { readonly key: string; readonly text: string; readonly stillTrue: () => boolean }[] = [];
 

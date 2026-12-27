@@ -153,9 +153,9 @@ export function unwrapClosedLonSequence(lons: readonly number[]): number[] {
 export const CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD = 2 ** 31;
 
 /**
- * 全部の開始位置に {@link unwrapLonSequence} を掛け、幅が最小の結果（同じ幅なら最初のもの）を元の順へ戻す。O(n²)。
- * {@link CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD} を超える経度に使う。単体テストで、速い経路と比べる基準にもなる。入力は変更
- * しない。
+ * すべての開始位置に {@link unwrapLonSequence} を適用し、幅が最小の結果（同じ幅なら最初のもの）を元の順に戻す。O(n
+ * ²)。{@link CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD} を超える経度に使う。単体テストで、高速な処理と比べる
+ * 基準にもなる。入力は変更しない。
  */
 function closedUnwrapExhaustiveSearch(lons: readonly number[]): number[] {
   const n = lons.length;

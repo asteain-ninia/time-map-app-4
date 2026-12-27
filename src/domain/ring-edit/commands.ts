@@ -138,8 +138,9 @@ export type RingCommandResult =
       /** Vertex bodies created or moved by this command (id → new body). */
       readonly vertices: readonly Vertex[];
       /**
-       * 足した輪が引く、既にある頂点（配置のときに吸着した頂点。id も体も吸着先のまま）。{@link vertices} には入らない。
-       * 確定はこの体を対象の地物の記録にだけ入れ、ほかの地物の記録は書き換えない（`FeatureSnapshot.reusedVertices`）。
+       * 追加した輪が参照する、既存の頂点（配置時に吸着した頂点。ID もデータ本体も吸着先のまま）。{@link vertices}
+       * には入らない。確定時には、このデータ本体を対象の地物の記録にだけ追加し、ほかの地物の記録は書き換えない
+       * （`FeatureSnapshot.reusedVertices`）。
        */
       readonly reusedVertices: readonly Vertex[];
       /** 左右の端まで描いた輪を、一周の輪郭に書き直したか（B665）。 */
@@ -373,9 +374,9 @@ export function addEnclave(
 }
 
 /**
- * 描いた輪を、穴か飛び地（`mode`。1 点目で決まる）として足す。{@link addHole} と {@link addEnclave} の本体で、確定と、描いて
- * いる途中の検証も通る。親は 1 点目の場所で決める（{@link ringParentAt}）。左右の端まで描いた輪は一周の輪郭に書き直し、帯の形
- * なら内側の輪も足して、そこに収まる既存の輪を付け替える（B665）。
+ * 描いた輪を、穴か飛び地（`mode`。1 点目で決まる）として追加する。{@link addHole} と {@link addEnclave} の
+ * 本体であり、確定時と描画中の検証でもここを通る。親は 1 点目の場所で決める（{@link ringParentAt}）。左右の端まで
+ * 描いた輪は一周の輪郭に書き直し、帯の形なら内側の輪も追加して、そこに収まる既存の輪を付け替える（B665）。
  */
 export function addRing(
   feature: LeafFeature,

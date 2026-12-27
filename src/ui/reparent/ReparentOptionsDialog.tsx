@@ -135,8 +135,9 @@ export interface ReparentOptionsDialogProps {
     carryAcrossAbsence?: CarryAcrossAbsence,
   ) => string | null;
   /**
-   * 移す地物の後の記録への引き継ぎの予告の文（B160。無ければ空）。年の計算は確定と同じ
-   * （ホストが根から作って渡す。板は根を持たない）。`features` は確定と同じ、その年の地物（`decisionFeatures`）。
+   * 移動する地物の、より新しい年の記録への引き継ぎを予告する文（B160。無ければ空）。年の計算は確定処理と同じ
+   * （ホストがルートから作って渡す。ダイアログはルートを持たない）。`features` は確定処理と同じ、その年の地物
+   * （`decisionFeatures`）。
    */
   readonly carryNotice?: (
     destination: CarryDestination,
@@ -172,8 +173,8 @@ export interface ReparentOptionsDialogProps {
     carryAcrossAbsence?: CarryAcrossAbsence,
   ) => string | null;
   /**
-   * 行き先 `ownerId` がほかの年に持っていて、確定が使い回す直轄領の名前（B219。無ければ undefined）。選び方は
-   * 確定と同じ（ホストが根から作って渡す。板は根を持たない）。
+   * 行き先 `ownerId` がほかの年に持っていて、確定処理で再利用する直轄領の名前（B219。無ければ undefined）。
+   * 選び方は確定処理と同じ（ホストがルートから作って渡す。ダイアログはルートを持たない）。
    */
   readonly reusedDirectDomainName?: (
     ownerId: FeatureId,
@@ -181,8 +182,8 @@ export interface ReparentOptionsDialogProps {
   ) => string | undefined;
   readonly reusedDirectDomainNames?: (ownerId: FeatureId, targetIds: readonly FeatureId[]) => ReadonlySet<string>;
   /**
-   * その年の候補に居ない地物の名前を記録から引く（B432。予告が空の名前へ落ちないため。
-   * ホストが根から作って渡す。板は根を持たない）。
+   * その年の候補にいない地物の名前を記録から取得する（B432。予告で名前が
+   * 空にならないようにするため。ホストがルートから作って渡す。ダイアログはルートを持たない）。
    */
   readonly recordedNameOf?: (featureId: FeatureId) => string | undefined;
 }
@@ -492,11 +493,11 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     return emptiedNotice(JSON.parse(carryDestinationKey) as CarryDestination, movedIds, decisionFeatures, carryAcrossAbsence);
   }, [emptiedNotice, carryDestinationKey, cycleLine, movedIds, decisionFeatures, carryAcrossAbsence]);
   /**
-   * この操作で **下位領域を全て失って、その年から存在しなくなる集約地物**（FR-35。反証 2-4）。
-   * 解体（3 択の「最上位へ」）はこれが主経路なので、予告に出ないと「集約地物が黙って
-   * 消えた」に見える。その年の存在の前後の差で、その年の地物と対象集合だけで決まるので板の中で数える。下位領域を失った
-   * 集約地物の上位領域も、それで下位領域が居なくなれば含める。後の年の分と再び現れる年は `carry-notice.ts`（B229）。
-   * どの年にも存在しなくなるものと後の年から始まるものは、`emptiedNotice` の文が言う。
+   * この操作で **下位領域を全て失って、その年から存在しなくなる集約地物**（FR-35。反証 2-4）。解体（3 択の
+   * 「最上位へ」）はこれが主経路なので、予告に出ないと「集約地物が黙って消えた」ように見える。その年に存在する地物の
+   * 前後差であり、その年の地物と対象集合だけで決まるため、ダイアログ内で数える。下位領域を失った集約地物の
+   * 上位領域も、それによって下位領域がなくなれば含める。より新しい年の分と再び現れる年は `carry-notice.ts`（B229）で
+   * 扱う。どの年にも存在しなくなるものと、より新しい年から始まるものは、`emptiedNotice` の文で表示する。
    */
   const autoRemoved = useMemo<readonly string[]>(
     () =>
@@ -603,8 +604,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
             : REPARENT_STRINGS.affiliationRemainderNone(ownerName, thisTime),
       );
     }
-    // 行き先（新しく作る枝なら、その置き場）がその年に存在しない集約地物なら、確定でその年から存在することを言う。
-    // 試しが済めば、上の存在しない集約地物や後の年の変化も含めて、記録の差から言う。
+    // 行き先（新しく作る枝なら、その配置先）がその年に存在しない集約地物なら、確定時にその年から存在することを
+    // 表示する。試行が済めば、上位の存在しない集約地物や、より新しい年の変化も含めて、記録の差をもとに表示する。
     if (outcome !== null) lines.push(...outcome.lines);
     else if (gainingId !== undefined && absentIds.has(gainingId)) {
       lines.push(REPARENT_STRINGS.previewAbsentDestination(nameOf(gainingId) ?? '', thisTime));

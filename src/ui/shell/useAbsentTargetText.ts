@@ -20,9 +20,9 @@ export type DescribeAbsent<S> = (
 ) => { readonly name: string | null } | null;
 
 /**
- * `featureId` が **いまの年に存在しなければ**「（この年には存在しません）」の文を返す。存在する・
- * 渡されていない・口が無いときは null。道具が掴んだ対象が引けなくなったときも、掴んだ対象を手放した
- * あとも選んだままの地物（`activeFeature`）で言う。
+ * `featureId` が **現在の年に存在しなければ**「（この年には存在しません）」の文を返す。存在する・
+ * 渡されていない・取得先が無いときは null。ツールが保持していた対象を参照できなくなったときも、
+ * 対象を手放した後も、選択中の地物（`activeFeature`）をもとに判定・表示する。
  */
 export function useAbsentTargetText<S>(
   store: StoreApi<SessionStore<S>>,

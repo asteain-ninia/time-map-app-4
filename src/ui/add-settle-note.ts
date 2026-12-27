@@ -35,9 +35,9 @@ export function addParentNotSettledNote(
 }
 
 /**
- * 重なりの板を通った確定の状態行の文。`resolved` は「◯◯の重なりを解消しました（年）」（無ければ null）、
- * `addNote` は {@link addParentNotSettledNote} の結果。両方あれば句点で区切ってつなぐ。解消の文が無くても
- * 「整えられなかった」は言う。どちらも無ければ null（状態行は変えない）。
+ * 重なりの板を通った確定の、状態行に表示する文。`resolved` は「◯◯の重なりを解消しました（年）」
+ * （無ければ null）、`addNote` は {@link addParentNotSettledNote} の結果。両方あれば句点で区切ってつなぐ。
+ * 解消の文が無くても「整えられなかった」は含める。どちらも無ければ null（状態行は変えない）。
  */
 export function addCommitStatusText(resolved: string | null, addNote: string | null): string | null {
   if (addNote === null) return resolved;

@@ -260,8 +260,8 @@ export function useShortcuts(options: UseShortcutsOptions): void {
         return;
       }
 
-      // 増分 8C の手直し: 地図に焦点があるときだけ効く打鍵と、押しっぱなしで繰り返さない打鍵
-      // （`map-focus-scope.ts`）。地図の外では何もせず、打鍵も飲み込まない。
+      // 増分 8C の手直し: 地図にフォーカスがあるときだけ効くキー操作と、押しっぱなしで繰り返さない
+      // キー操作（`map-focus-scope.ts`）。地図の外では何もせず、キー操作も消費しない。
       const scopedId = keymap.resolve(chord);
       if (scopedId !== undefined) {
         if (MAP_FOCUS_ONLY_COMMANDS.has(scopedId) && !focusIsOnMap(e.target)) return;

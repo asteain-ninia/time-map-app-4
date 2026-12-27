@@ -272,10 +272,10 @@ function collectLeafVertexRefs(
 }
 
 /**
- * `geometrySourceId` の U08 解決が依存する全入力を参照でスナップショット取得する。
- * 対象は、取得元の地物、その全子孫（和集合の対象）、およびそれらが参照する全頂点である。
- * 取得元の地物自体が forest に存在しない場合（古い丸め先）は undefined を返す。
- * 呼び出し側は再解決へ進み、そこで MissingChild の失敗として返す。
+ * `geometrySourceId` の U08 解決が依存する全入力を参照のままスナップショットとして取得する。
+ * 対象は、取得元の地物、その全子孫（和集合の対象）、およびそれらが参照する全頂点である。取得元の
+ * 地物自体が forest に存在しない場合（古い丸め先）は undefined を返す。呼び出し側は再解決へ進み、
+ * そこで MissingChild の失敗として返す。
  */
 function snapshotInputs(
   forest: Forest,

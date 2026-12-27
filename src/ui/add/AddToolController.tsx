@@ -230,10 +230,10 @@ export interface AddToolControllerProps<S> {
   /** いま Ctrl+Z で戻す相手の実行関数を宿主へ報せる口（B405。編集メニューの行き先）。 */
   readonly onToolPointUndoChange?: ToolPointUndoChange | undefined;
   /**
-   * 一覧から地物を選んだあと、**下書きを片付けてから**視点をその地物へ合わせる口
-   * （増分 3 の手直し 2 回目 / D1。設計書 §D.2）。作図中は視点を飛ばさない（バグ狩り #7）
-   * が、**下書きを捨てたなら合わせてよい** ―― 捨てたあとに視点だけ動かないのは、
-   * 「行を押したのに何も起きない」に見える。
+   * 一覧から地物を選んだあと、**下書きを片付けてから**視点をその地物へ合わせるコールバック（増分 3
+   * の手直し 2 回目 / D1。設計書 §D.2）。作図中は視点を移動させない（バグ狩り #7）が、**下書きを
+   * 捨てたなら合わせてよい**。捨てたあとに視点だけ動かないと、「行を押したのに何も起きない」ように
+   * 見えるため。
    */
   readonly onFocusSelection?: (() => void) | undefined;
   /** Face parent candidates at the current time (FR-77); host-resolved (U10/U08). */
@@ -257,8 +257,8 @@ export interface AddToolControllerProps<S> {
    */
   readonly featureNameOf?: ((featureId: FeatureId) => string | null) | undefined;
   /**
-   * 保存を遅らせる口（進行表示のため。B39 の直し）。検査は同期の実装を差し込む
-   * （`useDeferredCommit` の注記）。省略時は 1 コマ描いてから走る。
+   * 保存を遅延させるための差し込み口（進行表示のため。B39 の修正）。テストでは同期実行する実装を
+   * 差し込む（`useDeferredCommit` の注記）。省略時は 1 フレーム描画してから実行する。
    */
   readonly commitScheduler?: CommitScheduler | undefined;
   /**
@@ -268,15 +268,15 @@ export interface AddToolControllerProps<S> {
    */
   readonly optionBar?: OptionBarStore | undefined;
   /**
-   * 「吸着 ▾」の開閉を報せる口（増分 5 の手直し A4 / GPT #4）。**開いているあいだは
-   * 鍵盤の持ち主が `popover` になる**ので、板の背後で Ctrl+Z・Delete・道具の単キー・
-   * 保存が走らない。渡さないと従来どおり報せない（＝背後へ抜ける）ので、合成ルートは
-   * 必ず渡すこと。
+   * 「吸着 ▾」の開閉を通知するコールバック（増分 5 の手直し A4 / GPT #4）。**開いているあいだは
+   * キーボード入力の受け手が `popover` になる**ため、ポップオーバーの背後で Ctrl+Z・Delete・道具の
+   * 単キー・保存が実行されない。渡さないと従来どおり通知されない（操作が背後へ抜ける）ため、合成
+   * ルートは必ず渡すこと。
    */
   readonly onSnapPopoverOpenChange?: ((open: boolean) => void) | undefined;
   /**
-   * 形を確定したあとの素性入力を **右パネルの素性欄**へ渡す口（N-15 / 設計書 §C.2 の 27）。
-   * 地図の真ん中に浮くフォームをやめるための細い橋である。
+   * 形を確定したあとの素性入力を **右パネルの素性欄**へ渡すための仕組み（N-15 / 設計書 §C.2 の
+   * 27）。地図の中央に浮かぶフォームを廃止するための最小限の連携。
    */
   readonly addDraft?: AddDraftStore | undefined;
   /** Provisional draw style override (e.g. project theme). */
@@ -352,19 +352,20 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       const unperformed = heldRequestKind(pendingRef.current);
       prevActiveRef.current = featureId;
       hostOnCommitted(result, featureId, committed);
-      // 保存が先に完了すると、待っていた「捨てる」確認は局面の後始末で消える。
-      // 古い移動を自動実行して保存した直後の選択を変えず、実行しなかったことを報せる。
-      // 持ち替えと年の移動だけでなく、鍵や測量など、板が預かっていた操作ならどれでも言う（B489）。
+      // 保存が先に完了すると、待っていた「捨てる」確認は後処理で消える。古い移動を自動実行して
+      // 保存直後の選択を変えてしまうことはせず、実行しなかったことを通知する。持ち替えと年の
+      // 移動だけでなく、鍵や測量など、板が保持していた操作ならどれでも通知する（B489）。
       if (result.status === PROCESS_STATUS.Committed && unperformed !== null) {
         onPendingNavigationLost?.(unperformed);
       }
     },
     [hostOnCommitted, onPendingNavigationLost],
   );
-  // 保存が重なりで止まっても同じ（B489）。板が預かっていた操作は行わない。言うのは重なりの画面が
-  // 閉じた後なので（その前に言うと、解消・取りやめの文に上書きされる）、宿主へ一緒に渡す。
-  // 重なりの解決をやめたら、道具を構え直す（描いた点を全部捨てる）代わりに、点を打つ局面へ戻る口も
-  // 一緒に渡す（B491）。フックより先に作る受け口なので、戻る関数は控えから読む。
+  // 保存が重なりで止まっても同じ（B489）。ダイアログが保持していた操作は行わない。メッセージを
+  // 表示するのは重なり解消画面が閉じた後なので（その前に表示すると、解消・取りやめの文に
+  // 上書きされる）、呼び出し元へ一緒に渡す。重なりの解決をやめたら、道具を初期化する（描いた
+  // 点をすべて破棄する）代わりに、点の入力状態へ戻る関数も一緒に渡す（B491）。フックより先に
+  // 作成する ref なので、戻る関数は ref 経由で参照する。
   const resumeDrawingRef = useRef<() => void>(() => undefined);
   const hostOnConflicts = props.onConflicts;
   const onConflicts = useCallback<NonNullable<typeof hostOnConflicts>>(
@@ -417,8 +418,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     mode === EDIT_MODE.Add ? addToolKindFor(activeTool) : null;
   const prevKindRef = useRef<AddToolKind | null>(null);
 
-  // 打ちかけの量（頂点の数）を写しで持つ。捨てる瞬間に「何を捨てたか」を言うために要る
-  // ―― 捨てたあとでは数えられない（教訓 5.18: 0 も真の値なので長さで見る）。
+  // 入力途中の量（頂点の数）を控えとして保持する。捨てる瞬間に「何を捨てたか」を表示するために
+  // 必要で、捨てたあとでは数えられない（教訓 5.18: 0 も真の値なので長さで見る）。
   const draftSizeRef = useRef(0);
   // **重なりで止まっている間（ConflictPaused）は 0 と数える**（増分 8E / V13 ⑦）。この頂点は
   // もう「描きかけ」ではない ―― 保存を押して確定の手続きに渡したものである。重なり解決で
@@ -440,7 +441,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const prevToolRef = useRef<ToolId | null>(activeTool);
   // 形を確定した後か（素性を入れている局面と、その保存が断られた局面）。捨てると、描いた形と打った内容を失う。
   const shapeConfirmed = add.phase === ADD_PHASE.PropertyForm || add.phase === ADD_PHASE.Rejected;
-  // 素性欄の打ちかけ（年の移動・読み込みで捨てたものを言うときに読む）。局面を離れたら忘れる。
+  // 素性欄の入力途中の内容（年の移動・読み込みで捨てたものを表示するときに参照する）。この状態から
+  // 離れたらリセットする。
   const propertiesDirtyRef = useRef(false);
   const onPropertiesDirtyChange = useCallback((dirty: boolean) => {
     propertiesDirtyRef.current = dirty;
@@ -550,8 +552,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     if (activeKind === null) prevActiveRef.current = activeFeature;
     const lost = draftSizeRef.current;
     if (shapeConfirmedRef.current) {
-      // 素性を入れている局面は聞かずに捨てる向きのまま、頂点の数ではなく
-      // 描いた形と打った内容で言う（B406）。アプリ自身の構え直しでは言わない。
+      // 素性を入力している間は確認せずに捨てる方針のまま、頂点の数ではなく描いた形と入力した内容で
+      // 表示する（B406）。アプリ自身の構え直しでは表示しない。
       const what = describeDraftRef.current();
       if (what !== '' && shouldAnnounceUnconfirmedDrawingExit(previousTool, store.getState(), 1)) {
         onDraftLost?.(what, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
@@ -666,8 +668,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   useEffect(() => {
     const prev = prevActiveRef.current;
     if (prev === activeFeature) return;
-    // 年の見張りと**同じ理由**で、板が出ている間は基準を進めない（3 回目の手直し）。
-    // 進めると「続ける」で選択を戻したときに板が開き直り、選択が往復する。
+    // 年の監視と**同じ理由**で、板が出ている間は基準を進めない（3 回目の修正）。進めると「続ける」
+    // で選択を戻したときに板が開き直り、選択が往復する。
     if (pendingRef.current !== null) return;
     // 描きかけがある間に選択を外しただけでは基準を進めない（B424）。進めると、同じ地物を
     // 選び直したときに「別の地物を選んだ」と読んで聞く・捨てる。追加の道具は掴んでいる
@@ -980,8 +982,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     (ctrlKey) => {
       const last = lastPointerRef.current;
       if (last === null || last.ctrlKey === ctrlKey || pendingRef.current !== null) return;
-      // 同じフレームに先のpointermoveがあっても、キーの現在値が最後の値になる。
-      // キー自体は横取りしない。配置は引き続きクリック自身のctrlKeyで判断。
+      // 同じフレームに先に発生した pointermove があっても、キーの現在値が最終値になる。キー自体は
+      // 横取りしない。配置は引き続きクリック自身の ctrlKey で判断する。
       schedulePreview({ ...last, ctrlKey });
     },
     onMapPointerLeave,
@@ -1438,8 +1440,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
 interface AddToolChromeProps {
   readonly add: ReturnType<typeof useAddTool>;
   /**
-   * 道具を構えているが、まだ 1 点も打っていない（増分 3 の手直し D3）。この間も地図の
-   * 入力を受ける必要がある ―― 最初のクリックで作図が始まるので。
+   * 道具を選択しているが、まだ 1 点も打っていない（増分 3 の手直し D3）。最初のクリックで作図が
+   * 始まるため、この間も地図の入力を受け付ける必要がある。
    */
   readonly armed: boolean;
   /** 捨ててよいかを聞いている最中の理由（聞いていなければ null。D1）。 */

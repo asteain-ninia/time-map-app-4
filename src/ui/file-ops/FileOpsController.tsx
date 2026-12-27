@@ -196,9 +196,9 @@ export interface FileOpsControllerProps {
    */
   readonly onModalOpenChange?: (open: boolean) => void;
   /**
-   * 「バックアップから開く」の世代の一覧が出ている間、鍵盤の持ち主を名乗る口（増分 8D）。
-   * 板の部品が自分で `useModalRegistration` に渡す（司令塔の決定 (13)）。App は
-   * `toolModalChange('backup-list')` を配線する。
+   * 「バックアップから開く」の世代一覧を表示している間、キーボード入力の制御権を持っていることを
+   * 通知するコールバック（増分 8D）。モーダルコンポーネント自身が `useModalRegistration` に渡す
+   * （司令塔の決定 (13)）。App は `toolModalChange('backup-list')` を渡す。
    */
   readonly onBackupListModalChange?: (open: boolean) => void;
   /**
@@ -240,15 +240,15 @@ export interface FileOpsControllerProps {
    */
   readonly registerBasemapReplace?: BasemapReplaceHook;
   /**
-   * 選んだ背景地図を設定の［保存］まで置いておく場所と、背景地図の参照ごとの画像のバイトの対応表
-   * （バグ狩り 2026-11-08-4 の 1-4）。App が持ち、設定の確定（命令）と共有する。無ければ内部の
-   * 1 つを使う（単体試験）。
+   * 選択した背景地図を設定の［保存］まで保持する場所と、背景地図の参照ごとの画像バイト列の対応表
+   * （バグ狩り 2026-11-08-4 の 1-4）。App が保持し、設定の確定コマンドと共有する。省略時は
+   * 内部のものを使う（単体テスト用）。
    */
   readonly basemapStaging?: BasemapStaging;
   /**
-   * 保存の素性（いまの保存先と、最後に保存できた時刻）をホストへ上げる（設計書 §H.6 / V12）。
-   * ここが唯一「どのファイルへ保存するのか」を知っている場所なのに、これまで外へ出す口が
-   * 無かったため、ウィンドウタイトルにも状態行にもファイル名が出せなかった。
+   * 保存状態の情報（現在の保存先と、最後に保存できた時刻）をホストへ通知する（設計書 §H.6 /
+   * V12）。ここが唯一「どのファイルへ保存するのか」を知っている場所なのに、これまで外部へ通知する
+   * 仕組みが無かったため、ウィンドウタイトルにも状態行にもファイル名を表示できなかった。
    * `onModalOpenChange` と同じ「上へ通知する」形にしてある。
    */
   readonly onSaveStatusChange?: (status: SaveStatus) => void;
@@ -568,9 +568,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // 上書き保存が、主プロセスの指したままの前のファイルへ新しい中身を書かないようにする。
   const loadCommitRef = useRef<Promise<void>>(Promise.resolve());
 
-  // 増分 8D — 「世代から開いた」印の預かり。トークンと同じ捕捉点で預かり、同じ捨て場所で
-  // 捨てる。reflectProject はこれを見て **保存先を確定させない**保存文脈を作る。捨て損ねると、
-  // 世代を開いて修復で中止したあとに普通のファイルを開いたとき「世代から復旧」と出てしまう。
+  // 増分 8D — 「世代から開いた」印の一時保持。トークンと同じタイミングで保持し、同じタイミングで
+  // 破棄する。reflectProject はこれを見て **保存先を確定させない**保存コンテキストを作る。破棄し
+  // 忘れると、世代を開いて修復で中止したあとに普通のファイルを開いたとき「世代から復旧」と
+  // 表示されてしまう。
   const pendingRestoredRef = useRef<RestoredFrom | null>(null);
 
   // S7 出界図 結線 — the latest onBaseMapImageChange callback, held in a ref so the
@@ -599,9 +600,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         statusMessagesRef.current?.noticeAfterKeepingAction(REPAIR_STRINGS.baseMapUnusable);
       });
     });
-    // 根の背景地図の参照が変わったら（差し替えの確定・取り消し・やり直し）、その参照に結んだバイトへ
-    // 保存用・表示用を合わせる。結んでいない参照（読み込み・新規）は何もしない（そちらは読み込みの
-    // 流れが自分で合わせる）。
+    // ルートの背景地図の参照が変わったら（差し替えの確定・取り消し・やり直し）、その参照に結び付けた
+    // バイトデータへ保存用・表示用を合わせる。結び付けていない参照（読み込み・新規）は何もしない
+    // （そちらは読み込み処理の側で合わせる）。
     let lastRef = store.getState().domain.baseMap;
     return store.subscribe((s) => {
       const ref = s.domain.baseMap;
@@ -780,8 +781,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     [pendingRepair, calendar],
   );
   const [pendingBackupList, setPendingBackupList] = useState<PendingBackupList | null>(null);
-  // 増分 8D の手直し: 一覧の地物数は板を出したあとで 1 行ずつ埋める（id → 数。読めなければ null）。
-  // `backupListGenRef` は板の世代番号で、閉じた・元のファイルを選び直した板へ古い数を書かない。
+  // 増分 8D の手直し: 一覧の地物数は、一覧画面を表示したあとで 1 行ずつ埋める（id → 地物数。
+  // 読めなければ null）。`backupListGenRef` は一覧画面の世代番号で、閉じた画面や元のファイルを選び
+  // 直した画面に古い地物数を書き込まないようにするためのもの。
   const [backupFeatureCounts, setBackupFeatureCounts] = useState<ReadonlyMap<string, number | null>>(
     () => new Map(),
   );
@@ -897,11 +899,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       adoptUnchangedContent,
       documentGeneration: () => documentGenRef.current,
       loadCommitSettled: () => loadCommitRef.current,
-      // 保存の直前の整合検査（司令塔の決定 (3)。増分 7 の手直し 2 回目で年を見るように
-      // 直した）。ストアの生の企画を見て、「開き直すと地物が失われる形」が混ざっていれば
-      // 理由の文を返して保存を止める。**年をまたぐ食い違いだけなら止めずに板で聞く**
-      // （利用者を行き止まりにしない）。自動保存は聞く相手が居ないので、年をまたぐ
-      // 食い違いはそのまま書く（この検査が入る前と同じ振る舞い。開くと修復を聞かれる）。
+      // 保存直前の整合性チェック（司令塔の決定 (3)。増分 7 の手直し 2 回目で年を見るように
+      // 直した）。ストアの生のデータを確認し、「開き直すと地物が失われる形」が混ざっていれば理由の
+      // メッセージを返して保存を止める。**年をまたぐ食い違いだけなら止めずに板で聞く**（利用者を
+      // 行き止まりにしない）。自動保存は利用者に確認できないため、年をまたぐ食い違いはそのまま
+      // 保存する（この検査が入る前と同じ振る舞い。開いたときに修復するか確認される）。
       preSaveGate: async (origin) => {
         const domain = store.getState().domain;
         const problems = checkBeforeSave(domain, calendar);
@@ -1079,9 +1081,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 直前の結果もここで消える（設計書 §H.5 の消える条件③「プロジェクトを開き直したとき」）。
         // 時間の経過や無関係な操作では消さない（教訓 5.12 / K-7）。
         statusMessagesRef.current?.clear();
-        // 増分 8D: 世代から開いたなら **保存先を確定させない**（設計書 §E.1 の V14 の規則 ①②・
-        // §J.4 の #9 の ④）。`path` は世代そのもののパスなので、保存先にすると次の Ctrl+S が
-        // 世代を上書きする。主プロセスの側も同じ規則で保存先を未確定へ戻す。
+        // 増分 8D: 世代から開いた場合は **保存先を確定させない**（設計書 §E.1 の V14 の規則 ①②・
+        // §J.4 の #9 の ④）。`path` は世代そのもののパスなので、保存先にすると次の Ctrl+S で
+        // 世代が上書きされる。メインプロセス側も同じ規則で保存先を未確定へ戻す。
         const restoredFrom = pendingRestoredRef.current;
         pendingRestoredRef.current = null;
         const metadata = { name: project.baseMap.source, description: '' };
@@ -1188,10 +1190,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reportUnsharedSeams: (count: number) => {
         statusMessagesRef.current?.noticeAfterKeepingAction(REPAIR_STRINGS.unsharedSeams(count));
       },
-      // B324: 開いた記録を数える計算は、画面に出した後で、区切りごとに画面へ譲りながら進める。反映の直後に
-      // 呼ばれるので、文書の番号はいま開いた文書のもの。番号が進んだら（別のファイルを開いた・新規作成した）
-      // 次の区切りで止め、結果を渡さない。編集・元に戻す・保存では番号が進まないので、開いた時点の記録を最後まで
-      // 数える。計算が投げた例外は握りつぶさず、想定外のエラーの受け口（`discovery/global-handlers.ts`）へ流す。
+      // B324: 開いた記録を数える計算は、画面に出した後で、区切りごとに UI へ制御を返しながら進める。反映の直後に
+      // 呼ばれるので、文書の番号は現在開いている文書のもの。番号が進んだら（別のファイルを開いた・新規作成した）
+      // 次の区切りで中断し、結果を渡さない。編集・元に戻す・保存では番号が進まないので、開いた時点の記録を
+      // 最後まで数える。計算で発生した例外は握りつぶさず、想定外のエラーのハンドラー
+      // （`discovery/global-handlers.ts`）へ渡す。
       runAfterReflect: (steps, onFinished) => {
         const opened = documentGenRef.current;
         runBackgroundSteps(steps, {
@@ -1218,9 +1221,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           ),
         );
       },
-      // A3: 未保存警告の「保存して続行」も上書き確認を通す。実体は下の runGuardedSave
-      // （ports から作るので参照の輪を ref で切る）。ここへ来る時点で既に破壊的置換の
-      // ラッチを握っているので、確認はラッチを取り直さない。
+      // A3: 未保存警告の「保存して続行」も上書き確認を通す。実体は下の runGuardedSave（ports から
+      // 作成するため循環参照を ref で避ける）。ここへ到達した時点で既に破壊的置換のラッチを
+      // 取得しているため、確認処理ではラッチを再取得しない。
       saveWithOverwriteConfirm: () =>
         saveWithOverwriteConfirmRef.current?.() ?? Promise.resolve({ kind: SAVE_OUTCOME.Busy }),
       calendar,
@@ -1299,9 +1302,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   }, []);
 
   /**
-   * 一覧の地物数を 1 行ずつ数えて埋める（増分 8D の手直し）。一覧そのものは中身を読まずに
-   * 先に出ているので、ここで新しい順に 1 つずつ主プロセスへ頼む。板が閉じた・一覧が差し替わった
-   * （世代番号が進んだ）ら止める。
+   * 一覧の地物数を 1 行ずつ数えて埋める（増分 8D の手直し）。一覧そのものは中身を読まずに先に
+   * 表示されているため、ここで新しい順に 1 つずつメインプロセスへ依頼する。一覧画面が閉じた場合や
+   * 一覧が差し替わった（世代番号が進んだ）場合は処理を止める。
    */
   const fillBackupFeatureCounts = useCallback(
     async (listing: BackupListing, gen: number): Promise<void> => {
@@ -1343,8 +1346,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   );
 
   /**
-   * 基準が無いときの［元のファイルを選択…］（増分 8D の手直し）。主プロセスの「開く」ダイアログで
-   * 元のファイルを選ばせ、その隣の世代で板を差し替える（保存先は変えない）。やめたらそのまま。
+   * 基準が無いときの［元のファイルを選択…］（増分 8D の手直し）。メインプロセスの「開く」
+   * ダイアログで元のファイルを選択させ、その隣の世代で一覧を差し替える（保存先は変えない）。
+   * キャンセルされたらそのままにする。
    */
   const pickBackupSource = useCallback(async (): Promise<void> => {
     if (api === null) return;
@@ -1442,8 +1446,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     [promptOverwrite, publishSaveStatus, reportSaveOutcome, runExclusive],
   );
 
-  // A3: 未保存警告の「保存して続行」が呼ぶ実体をここで差し込む。レンダーごとに最新へ
-  // 入れ替えるだけ（呼ばれるのは常に非同期の実行時なので、最新であることが正しい）。
+  // A3: 未保存警告の「保存して続行」が呼ぶ実体をここで設定する。レンダーごとに最新の関数へ入れ
+  // 替える（呼ばれるのは常に非同期の実行時なので、常に最新の値で正しい）。
   saveWithOverwriteConfirmRef.current =
     ports === null ? null : () => runGuardedSave(ports, { takeLatch: false });
 
@@ -1478,10 +1482,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       lastWrittenRef.current = null;
       statusMessagesRef.current?.clear();
       applyContext(buildNewProjectContext());
-      // 増分 8D の手直し: 主プロセスにも「新規にした」と伝える（保存先・世代から戻した元の
-      // ファイル・一覧の基準を捨てる）。これが無いと、新規の名前を付けて保存の既定に前の
-      // ファイルの名前が出て、一覧と世代の数も前のファイルのものになっていた。待たない ――
-      // 次の保存はこのあとに送られるので、主プロセスは先にこれを受け取る（commitLoadedPath と同じ）。
+      // 増分 8D の手直し: メインプロセスにも「新規にした」と伝える（保存先・世代から戻した元の
+      // ファイル・一覧の基準を破棄する）。これが無いと、新規の名前を付けて保存の既定値に前の
+      // ファイルの名前が表示され、一覧と世代の数も前のファイルのものになっていた。完了は待たない。
+      // 次の保存はこのあとに送られるため、メインプロセスは先にこの通知を受け取る（commitLoadedPath と
+      // 同じ）。
       if (api !== null) void api.forgetSaveTarget().catch(() => undefined);
       // B180: 設定で選んで置いてある背景地図の画像も、前のプロジェクトのものなので捨てる（読み込みと同じ）。
       staging.discard();
@@ -1499,17 +1504,18 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // (教訓 5.2 全経路で破棄, the display half of resetLoadedAssets).
       onBaseMapImageChangeRef.current?.(new Uint8Array());
     };
-    // 破壊的置換フロー(開く/新規)はラッチ経由で相互排他 (5th bughunt #1/#2): モーダル中断中に
-    // 発火した2つ目は DROP。保存/名前を付けて保存は bridge の saveChain がキュー直列化するので
-    // ラッチを掛けない(掛けると保存Bをドロップし lost-edit guard の interleave 挙動を壊す)。
+    // 破壊的置換フロー（開く/新規）はラッチで相互排他にする（5th bughunt #1/#2）。モーダル中断中に
+    // 発火した 2 つ目は DROP する。保存/名前を付けて保存は bridge の saveChain がキューで
+    // 直列化するためラッチを掛けない（掛けると保存 B をドロップし、lost-edit guard の interleave
+    // 挙動を壊す）。
     registry.register(COMMAND_ID.FileNew, {
       run: () => void runExclusive(() => newProjectCommand(ports, initialiseNewProject)),
     });
     registry.register(COMMAND_ID.FileOpen, {
       run: () => void runExclusive(() => openCommand(ports)),
     });
-    // 増分 8D: バックアップから開く。一覧 → 行を選ぶ → 未保存の確認 → 開く を **1 つの
-    // ラッチの中で**走らせる（開く・新規・D&D・自動保存のティックと交わらない）。
+    // 増分 8D: バックアップから開く。一覧 → 行を選ぶ → 未保存の確認 → 開く を **1 つのラッチの
+    // 中で**実行する（開く・新規・D&D・自動保存のティックと競合しない）。
     registry.register(COMMAND_ID.FileOpenBackup, {
       run: () => void runExclusive(() => openBackupCommand(ports, promptBackupList)),
     });
@@ -1593,10 +1599,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // A4-b: 変更が無いなら書かない。dirty でなくても毎ティック書いていたので、
       // 何も編集していない日でもファイルの更新時刻とバックアップ世代が動いていた。
       if (!store.getState().projectDirty) return;
-      // A4-c: 自動保存は「直前の結果」を書き替えない別の口を通る（bridge の autoSave）。
-      // B201: 書けなかったことは「最終保存」の枠へ出す（結果を捨てると、ディスクがいっぱい・他のアプリが
-      // 握っている・保存を止める食い違いがある、のどれでも何も出ず、手で保存するまで気づけなかった）。
-      // 書けたときは onSaved が消す。やめた（文書が変わった・保存の画面を閉じた）ときは何も言わない。
+      // A4-c: 自動保存は「直前の結果」を書き替えない別の経路を通る（bridge の autoSave）。B201:
+      // 保存できなかったことは「最終保存」の枠へ表示する（結果を捨てると、ディスクがいっぱい・他の
+      // アプリが使用中・保存を止める不整合がある、のどれでも何も出ず、手動で保存するまで
+      // 気づけなかった）。保存できたときは onSaved が消去する。中断した（文書が変わった・保存の画面を
+      // 閉じた）ときは何も表示しない。
       const noteFailure = (detail: string): void => {
         autoSaveFailureRef.current = detail;
         publishSaveStatus();
@@ -1686,10 +1693,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           pickImage: () => api.openImage(),
           getBaseMap: () => store.getState().domain.baseMap,
           applyReplacement: ({ source, meta, bytes }) =>
-            // バグ狩り 2026-11-08-4 の 1-4: 選んだ画像は **ここでは何も書き換えず、置くだけ**にする。
-            // 設定の板の［保存］が、設定の変更と同じ 1 つの命令に入れて確定する（取り消しで戻る）。
-            // ［キャンセル］は置いたものを捨てる。確定のあとの保存用・表示用のバイトは、下の購読が
-            // 根の背景地図の参照から引いて合わせる（取り消し・やり直しでも同じ）。
+            // バグ狩り 2026-11-08-4 の 1-4: 選んだ画像は **ここでは何も書き換えず、一時保持するだけ**
+            // にする。設定画面の［保存］で、設定の変更と同じ 1 つの命令に入れて確定する（取り消しで
+            // 戻る）。［キャンセル］は一時保持したものを破棄する。確定後の保存用・表示用の
+            // バイトデータは、下の購読処理がルートの背景地図の参照から取得して合わせる（取り
+            // 消し・やり直しでも同じ）。
             staging.stage({ source, meta, bytes }, ticket),
           // FR-115: a rejected image surfaces its日本語 reason on the existing alert sink.
           notify: (message: string) => {

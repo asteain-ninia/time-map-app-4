@@ -93,8 +93,8 @@ export function basemapAspectQuestion(dims: {
 export { BASEMAP_ASPECT_STRINGS };
 
 /**
- * 補正したとき、絵が地図の中で縮んで見える向き（増分 8E の手直し）。横が足りない画像
- * （2:1 より縦長）は横に余白を足すので横方向に、縦が足りない画像は縦方向に縮んで見える。
+ * 補正したとき、画像が地図の中で縮んで見える向き（増分 8E の手直し）。横が足りない画像（2:1 より
+ * 縦長）は横に余白を足すので横方向に、縦が足りない画像は縦方向に縮んで見える。
  */
 export function correctShiftAxis(question: BasemapAspectQuestion): string {
   const corrected = question.corrected;
@@ -105,9 +105,9 @@ export function correctShiftAxis(question: BasemapAspectQuestion): string {
 }
 
 /**
- * 画像に余白を足して `target` の寸法（2:1）にし、PNG のバイト列で返す。画像は中央に置き、
- * 足した余白は透明にする（画像そのものは縮めない＝`correctedDimensions` の規則）。
- * 描画の器が無い環境（単体試験の node）や読めない画像では null。
+ * 画像に余白を足して `target` の寸法（2:1）にし、PNG のバイト列で返す。画像は中央に置き、足した
+ * 余白は透明にする（画像そのものは縮めない＝`correctedDimensions` の規則）。描画機能が無い環境
+ * （単体テストの Node 環境）や読み込めない画像では null を返す。
  */
 export async function padImageToTarget(
   bytes: Uint8Array,
@@ -139,9 +139,9 @@ export async function padImageToTarget(
 }
 
 /**
- * 板と差し替えの手続きをつなぐ極小の置き場。手続き（`runBasemapReplace`）が `ask` で
- * 問いを置いて答えを待ち、板（`BasemapAspectDialog`）が `answer` で答える。React の外に
- * 置くのは、手続きが React の外（ファイル操作の排他の中）で走るからである。
+ * ダイアログと差し替え処理をつなぐ最小限の状態保持クラス。差し替え処理（`runBasemapReplace`）が
+ * `ask` で確認を要求して応答を待ち、ダイアログ（`BasemapAspectDialog`）が `answer` で応答する。
+ * React の外に置くのは、差し替え処理が React の外（ファイル操作の排他制御の中）で実行されるため。
  */
 export class BasemapAspectPromptStore {
   private pending: {

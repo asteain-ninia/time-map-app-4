@@ -144,8 +144,9 @@ interface PausedConflict {
    */
   readonly clearVertexOwner?: FeatureId;
   /**
-   * 止まっていたのが **面・線・点の追加** なら、その新しい地物の id。板を通った確定でも、
-   * 直接の確定と同じ入口（上位領域を整えられなかったら言う）を通すために使う。ほかの道具では無い。
+   * 止まっていたのが **面・線・点の追加** なら、その新しい地物の id。ダイアログを通った確定でも、
+   * 直接の確定と同じ処理（上位領域を整えられなかったら通知する）を通すために使う。ほかの道具では
+   * 無い。
    */
   readonly addedFeatureId?: FeatureId;
   /** 止まっている追加が、左右の端がつながる形を一周の輪郭に書き直したものなら、その地物。確定したら、直接の確定と同じく知らせる（B665）。 */
@@ -536,10 +537,10 @@ export function useConflictHandlers({
 
   /** 何も記録せずに画面を閉じ、止まっていた操作を確定を押す前へ戻す。`why` は、やめたのか、変わらなかったのか。 */
   const closeWithoutRecording = useCallback((why: 'cancelled' | 'unchanged') => {
-    // 増分 8E: やめたことを状態行に言う（止まっていた頂点を追加の道具が「捨てました」と
-    // 言わなくなったので、その代わり。`AddToolController` の draftSizeRef の注記）。
-    // 止まっていた道具が 1 つ前の段へ戻れるなら、構え直さずに戻す（B491）。構え直すと描いたものが
-    // 全部消える。戻った後は普通の描きかけなので、何が残っているかを文で言う。
+    // 増分 8E: 中止したことを状態行に表示する（中断していた頂点を追加ツールが「捨てました」と
+    // 表示しなくなった代わり。`AddToolController` の draftSizeRef の注記）。中断していたツールが 1
+    // つ前の段階へ戻れるなら、最初からやり直さずに戻す（B491）。やり直すと描いたものが全部消える。
+    // 戻った後は通常の作成中の状態になるため、何が残っているかを文章で表示する。
     const resume = conflictState?.resumeTool;
     statusMessageStoreRef.current?.notice((resume?.text ?? RESOLVED_STRINGS)[why]);
     announceUnperformedRequest(conflictState);
@@ -560,7 +561,8 @@ export function useConflictHandlers({
       // fr100: recolor at the PAUSED proposal's anchor time (stashed on the conflict
       // state) — the fallback current time covers only a legacy-shaped state.
       const conflictAt = conflictState?.anchorTime ?? store.getState().currentTime;
-      // 止まっていたのが **追加** なら、直接の確定と同じ入口を通す（上位領域を整えられなかったら言う）。
+      // 止まっていたのが **追加** なら、直接の確定と同じ処理を通す（上位領域を整えられなかったら
+      // 通知する）。
       const addedId = conflictState?.addedFeatureId;
       // 共有解除の吸着の抑えも新しい番号へ付け替える（直接の確定と同じ順で、記録の前に）。
       const movedRenames = conflictState?.movedVertexRenames;

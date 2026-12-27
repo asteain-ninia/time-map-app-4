@@ -387,8 +387,8 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       const feature = featureByIdAt(s.domain, s.currentTime, featureId);
       return feature === undefined ? [] : featureVertexIds(feature);
     },
-    // 地物全体の移動は、「地物移動」ツールで、選んでいる地物を引いたときだけ始める（FR-88 / HB3-8）。
-    // 頂点の編集中に、地物全体が動くのを防ぐ。
+    // 地物全体の移動は、「地物移動」ツールで、選択中の地物をドラッグしたときだけ開始する（FR-88 /
+    // HB3-8）。頂点の編集中に、地物全体が動くのを防ぐ。
     featureMoveAllowed: (hit) =>
       store.getState().activeTool === TOOL_ID.EditMove &&
       store.getState().selection.activeFeature === hit.featureId,

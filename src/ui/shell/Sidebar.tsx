@@ -122,7 +122,8 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     const body = bodyRefs.current[section as SidebarSection];
     if (body == null) return;
     body.scrollTop = 0;
-    // 中身が自分でスクロールする器を持つ区画では、外側だけ戻しても先頭が見えない。どの器かは中身が印で伝える（B657）。
+    // 中身が独自にスクロールするコンテナを持つ区画では、外側だけ戻しても先頭が見えない。どのコンテナかは中身側が
+    // 属性で示す（B657）。
     for (const inner of body.querySelectorAll<HTMLElement>(`[${REVEAL_SCROLLER_ATTRIBUTE}]`)) inner.scrollTop = 0;
   }, []);
 

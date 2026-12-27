@@ -139,9 +139,9 @@ const COMMAND_LABEL_JA: Readonly<Record<string, string>> = {
   [UI_COMMAND_LABEL.CreateAnchor]: COMMAND_LABEL_TEXT.createAnchor,
   [UI_COMMAND_LABEL.DeleteAnchor]: COMMAND_LABEL_TEXT.deleteAnchor,
   [UI_COMMAND_LABEL.AnchorEdit]: COMMAND_LABEL_TEXT.anchorEdit,
-  // 輪郭の道具（増分 5 の手直し E3）。**「リング」は内部語**なので、§H.1 の第一表記
-  // 「穴・飛び地」で言う。追加と削除を分けるのは、状態行が「何をしたか」を言う場所で
-  // あって「どの道具を使ったか」を言う場所ではないからである。
+  // 輪郭の道具（増分 5 の手直し E3）。**「リング」は内部語**なので、§H.1 の第一表記「穴・飛び地」
+  // と表記する。追加と削除を分けるのは、状態行が「何をしたか」を表示する場所であって、「どの道具を
+  // 使ったか」を表示する場所ではないからである。
   [UI_COMMAND_LABEL.RingAdd]: COMMAND_LABEL_TEXT.ringAdd,
   [UI_COMMAND_LABEL.RingDelete]: COMMAND_LABEL_TEXT.ringDelete,
   [UI_COMMAND_LABEL.BulkKindLabel]: COMMAND_LABEL_TEXT.bulkKindLabel,

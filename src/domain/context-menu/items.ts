@@ -23,8 +23,8 @@ export const MENU_ITEM_KIND = {
   EditProperties: 'editProperties',
   /**
    * 共通: この年に歴史の錨を作成 → `edit.createAnchorHere`（FR-57 / 設計書 §D.3・§I.3）。
-   * いま見ている年に、姿を変えずに歴史の錨を 1 本足す。素性欄の保存ボタンは値が同じなら
-   * 何もしないので、右クリックにもこの専用の入口を置く（実装計画 増分 2 の中身 3）。
+   * 現在表示している年に、姿を変えずに歴史の錨を 1 つ追加する。素性欄の保存ボタンは値が同じなら
+   * 何もしないので、右クリックメニューにもこの専用の項目を置く（実装計画 増分 2 の中身 3）。
    */
   CreateAnchorHere: 'createAnchorHere',
   /** 共有頂点: 共有解除 → U11. */
@@ -98,8 +98,8 @@ export const ITEM_FLOW: Readonly<Record<MenuItemKind, FlowKind>> = {
 
 /** Japanese user-facing label per item kind (FR-115). */
 export const MENU_ITEM_LABEL: Readonly<Record<MenuItemKind, string>> = {
-  // 素性欄のボタン（「この地物をすべての年から削除」）と **同じことを言う**（用語の統一）。
-  // 右クリックの「削除」だけが何をどこまで消すのか言っていなかった。
+  // 素性欄のボタン（「この地物をすべての年から削除」）と **同じ表現にする**（用語の統一）。右
+  // クリックの「削除」だけが何をどこまで消すのかを示していなかった。
   [MENU_ITEM_KIND.Delete]: CONTEXT_MENU_ITEM_MESSAGES.delete,
   [MENU_ITEM_KIND.DeleteVertex]: CONTEXT_MENU_ITEM_MESSAGES.deleteVertex,
   [MENU_ITEM_KIND.EditProperties]: CONTEXT_MENU_ITEM_MESSAGES.editProperties,

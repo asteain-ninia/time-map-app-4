@@ -176,15 +176,15 @@ export interface AddTerminalHit {
   readonly featureId: FeatureId;
   readonly name: string | null;
   /**
-   * 断り文に出す **その面の呼び方**（増分 3 の手直し B3）。上位領域と種別ラベルが引ければ
-   * 「デーレ共和国の州『ガロアミド州』」の形になる。引けなければ「『◯◯』」だけ。
-   * 名前がまったく引けなければ null。
+   * 拒否メッセージに出す **その面の呼び方**（増分 3 の手直し B3）。上位領域と種別ラベルが
+   * 取得できれば「デーレ共和国の州『ガロアミド州』」の形になる。取得できなければ「『◯◯』」だけ。
+   * 名前がまったく取得できなければ null。
    */
   readonly where?: string | null;
   /**
-   * 内側ではなく **境界（線）の上**に載っているか（増分 3 の手直し B1）。
-   * 境界の上は FR-29 では断らない（隣どうしが角を共有するのは正しい使い方）が、
-   * 入れ子の見分けでは「その面の側」に数える。
+   * 内側ではなく **境界（線）の上**に載っているか（増分 3 の手直し B1）。境界の上は FR-29 では
+   * 拒否しない（隣どうしが角を共有するのは正しい使い方）が、入れ子の判定では「その面の側」に
+   * 数える。
    */
   readonly onBoundary?: boolean;
 }
@@ -433,8 +433,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     [session, saveRun],
   );
 
-  // 同じカーソル位置・設定なら、予告と配置は同じ吸着・関門を通る。
-  // 共有頂点の体は保存された周回で判定する（snap-trace-border / 教訓 5.45）。
+  // 同じカーソル位置・設定なら、予告と配置は同じ吸着・判定を通る。共有頂点の体は保存された周回で
+  // 判定する（snap-trace-border / 教訓 5.45）。
   const resolvePlacement = useCallback(
     (current: AddSession, raw: WorldCoordinate, suppressSnap: boolean, poleReach: number) => {
       const nearest = (at: WorldCoordinate) => suppressSnap || !toolCanShare(current.tool)

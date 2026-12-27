@@ -61,7 +61,10 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
     () => statusMessageStore.refusalKeepingAction(PROCESS_PROGRESS_STRINGS.busyEdit),
     [statusMessageStore],
   );
-  /** 計算の間に前提が変わって捨てたことを言う。変えた側の結果の文がこのあとに出るなら、その後ろへ続ける。 */
+  /**
+   * 計算中に前提が変わって結果を破棄したことを表示する。変更側の結果メッセージがこのあとに出るなら、その
+   * 後ろへ続ける。
+   */
   const sayStale = useCallback((): void => {
     const before = statusMessageStore.get();
     queueMicrotask(() => {
@@ -118,13 +121,15 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
     startRef.current = start;
     return () => {
       startRef.current = null;
-      // 部品が外れた後は結果を受け取れない。計算を止め、窓に付けた受け口を外して、引きを元へ戻す。
+      // コンポーネントがアンマウントされた後は結果を受け取れない。計算を止め、ウィンドウに付けた
+      // 受け口を外して、引きを元へ戻す。
       run.cancel();
       running.current?.end(undefined);
     };
   }, [startRef, start, run]);
 
-  // 根の入れ替え・読み込みの始まり・年・鍵と道具の変化は、次の区切りを待たずに計算を捨てて言う。
+  // 根の入れ替え・読み込みの始まり・年・鍵と道具の変化は、次の区切りを待たずに計算結果を破棄して
+  // 通知する。
   useEffect(
     () =>
       store.subscribe((state) => {

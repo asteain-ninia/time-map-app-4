@@ -320,10 +320,10 @@ function createWindow(): void {
       ...(isHeadlessRun(HEADLESS_FLAGS)
         ? { offscreen: { deviceScaleFactor: screen.getPrimaryDisplay().scaleFactor } }
         : {}),
-      // E2E 専用の投入口フラグ（src/shell/ipc/e2e-harness.ts）。
-      // E2E_TEST=1 のときだけプリロードの process.argv にフラグを追加し、プリロードはそれを参照して
-      // E2E ブリッジ（timeMapE2E）を公開する。本番では空配列となり、何も追加せず何も公開しない。
-      // フラグの内容は両側のテストで固定済みである。
+      // E2E 専用のフラグ（src/shell/ipc/e2e-harness.ts）。E2E_TEST=1 のときだけプリロードの
+      // process.argv にフラグを追加し、プリロードはそれを参照して E2E ブリッジ（timeMapE2E）を
+      // 公開する。本番では空配列となり、何も追加せず何も公開しない。フラグの内容は両側のテストで
+      // 固定済みである。
       additionalArguments: [...e2eHarnessAdditionalArguments(E2E_TEST)],
     },
   });
@@ -651,8 +651,8 @@ function wireIpc(): void {
     maxGenerations = config.maxGenerations;
   };
 
-  // E2E_TEST=1 のときだけ、本体のモジュール変数を読む口をメインプロセス内に設ける（起動の使い回しの
-  // 監視。e2e/shared-launch.ts）。プリロードにもレンダラーにも公開しない。
+  // E2E_TEST=1 のときだけ、本体のモジュール変数を参照する関数をメインプロセス内に設ける（起動の使い
+  // 回しの監視。e2e/shared-launch.ts）。プリロードにもレンダラーにも公開しない。
   if (E2E_TEST) {
     installE2eMainProbe(globalThis, {
       read: () => ({

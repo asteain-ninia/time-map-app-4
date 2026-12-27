@@ -272,11 +272,10 @@ export function createMountObservation(
         [...store.getState().selection.vertexIds].map(String),
       /**
        * 増分 6 の中身 8: 時刻レールを観測する 3 つの関数。実体はレールが
-       * `ui/e2e/rail-observation.ts` のレジストリへ登録し、ここでは読むだけにする。
-       * これは `__E2E__` への書き込み先をレジストリ 1 つに保つためである（`ui/e2e/harness.ts` を
-       * 参照）。レールがまだマウントされていない間も関数自体は公開する。
-       * 関数の有無でテストが分岐すると、「観測できないのか、値が 0 なのか」を
-       * 区別できなくなるためである。
+       * `ui/e2e/rail-observation.ts` のレジストリへ登録し、ここでは参照するだけにする。これは
+       * `__E2E__` への書き込み先をレジストリ 1 つに保つためである（`ui/e2e/harness.ts` を参照）。
+       * レールがまだマウントされていない間も関数自体は公開する。関数の有無でテストが分岐すると、
+       * 「観測できないのか、値が 0 なのか」を区別できなくなるためである。
        */
       getAnchorLaneStats: (): AnchorLaneStats =>
         readRailObservation()?.getAnchorLaneStats() ?? ABSENT_LANE_STATS,

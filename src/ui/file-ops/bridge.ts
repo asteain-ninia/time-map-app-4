@@ -143,11 +143,11 @@ export interface FileOpsHost {
   /** B324: 反映した記録の時間のかかる計算を、画面に出した後で進める口（`FileCommandPorts.runAfterReflect`）。 */
   readonly runAfterReflect?: FileCommandPorts['runAfterReflect'];
   /**
-   * 未保存警告の「保存して続行」から呼ばれる保存（A3）。**上書き確認を通す**ので
-   * `save` とは別の口にしてある: これまでこの枝だけが確認を素通りして、読み込み元の
-   * ファイルを黙って上書きしていた（開く / 新規 / D&D / × / Alt+F4 / OS シャットダウンの
-   * 6 経路すべてがこの枝を通る）。確認ダイアログとセッションの「確認済み」集合を持って
-   * いるのはコントローラなので、ここでは口だけを定義して実体を注入してもらう。
+   * 未保存警告の「保存して続行」から呼ばれる保存処理（A3）。**上書き確認を通す**ため、`save` とは
+   * 別の関数にしてある。これまでこの経路だけが確認を素通りして、読み込み元のファイルを黙って
+   * 上書きしていた（開く / 新規 / D&D / × / Alt+F4 / OS シャットダウンの 6 経路すべてがこの経路を
+   * 通る）。確認ダイアログとセッションの「確認済み」一覧はコントローラが保持しているため、ここでは
+   * インターフェースだけを定義し、実装は外部から渡す。
    */
   readonly saveWithOverwriteConfirm: () => Promise<SaveOutcome>;
   /** The active calendar for consistency checks. */
@@ -320,12 +320,13 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     autoSave: () => runSave('save', 'auto'),
     load: () => loadVia(() => host.api.load()),
     loadDropped: (droppedPath: string) => loadVia(() => host.api.loadDropped(droppedPath)),
-    // 増分 8D: 世代の一覧と、一覧の id で開く口。開いた結果は普通の読み込みと同じ
-    // 変換（loadTransportFrom）を通り、同じ completeLoad へ合流する（教訓 5.6）。
+    // 増分 8D: 世代の一覧を取得する処理と、一覧の id を指定して開く処理。開いた結果は通常の読み
+    // 込みと同じ変換（loadTransportFrom）を経て、同じ completeLoad へ合流する（教訓 5.6）。
     listBackups: () => host.api.listBackups(),
     openBackup: (id: string) => loadVia(() => host.api.openBackup(id)),
-    // 増分 8D の手直し: 1 回の終わりを主プロセスへ（一覧の世代を間引きの対象に戻す）。
-    // 待たない ―― 次の保存はこのあとに送られるので、主プロセスは先にこれを受け取る。
+    // 増分 8D の手直し: 1 回の処理の終了をメインプロセスへ通知する（一覧の世代を間引きの対象に
+    // 戻す）。完了は待たない。次の保存はこのあとに送られるため、メインプロセスは先にこれを受け
+    // 取る。
     endBackupChoice: () => {
       void host.api.endBackupChoice().catch(() => undefined);
     },

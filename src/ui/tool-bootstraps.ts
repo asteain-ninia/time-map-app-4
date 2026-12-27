@@ -1,5 +1,6 @@
-// 作図の道具（追加・分割・輪郭・穴あけ・結合・所属変更）を組み立てる準備と、プロジェクト全体で 1 つの id の採番器。
-// React の状態を持たない工場の関数だけを置く。組み立て（App.tsx）が呼び、根と年は呼ぶたびに読む関数で受け取る。
+// 作図ツール（追加・分割・輪郭・穴あけ・結合・所属変更）を組み立てる準備と、プロジェクト全体で 1 つの id の採番器。
+// React の状態を持たないファクトリ関数だけを置く。App.tsx から呼ばれ、根と年は呼び出しのたびに取得する関数として
+// 受け取る。
 
 import { resolveGoverningSeries } from './time/governing-series';
 import { featureSnapshotNear } from './property/existence-status';

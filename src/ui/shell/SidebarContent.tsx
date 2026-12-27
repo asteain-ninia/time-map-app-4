@@ -146,8 +146,8 @@ export interface SidebarContentDeps<S> {
   /** FR-85: delete the given feature (the property-panel「地物を削除」button's confirm). */
   readonly onDeleteFeature?: (featureId: FeatureId) => void;
   /**
-   * 「この年に歴史の錨を作成」（Ctrl+K, 増分 2 の中身 3）の素性欄側の入口。
-   * 合成ルートが同じコマンド 1 本へ繋ぐ（教訓 5.30）。
+   * 「この年に歴史の錨を作成」（Ctrl+K, 増分 2 の中身 3）の素性欄側のコールバック。合成ルートが同じ
+   * コマンド 1 本へ繋ぐ（教訓 5.30）。
    */
   readonly onCreateAnchorHere?: (featureId: FeatureId) => void;
   /** 歴史の錨にほかの錨の項目を写す確認の画面を開く口。 */
@@ -155,9 +155,9 @@ export interface SidebarContentDeps<S> {
   /** 面の輪郭を変える口（［反対側にする］［一周の輪郭に変換］）。 */
   readonly onEditOutline?: (featureId: FeatureId, edit: OutlineEdit) => void;
   /**
-   * 増分 7（設計書 §A.3 / §C.6 / G-3）。素性欄から所属変更へ入る 3 つの口、
-   * 「この年で終了する」（削除の入口 A）、その断りの理由、
-   * そして「すべての年から削除」の前に見せる影響の一覧。合成ルートが繋ぐ。
+   * 増分 7（設計書 §A.3 / §C.6 / G-3）。素性欄から所属変更へ入る 3 つの入口、「この年で終了する」
+   * （削除の入口 A）、その拒否理由、そして「すべての年から削除」の前に見せる影響の一覧。合成
+   * ルートが接続する。
    */
   readonly onParentPick?: (featureId: FeatureId) => void;
   readonly onParentCreate?: (featureId: FeatureId) => void;
@@ -221,8 +221,8 @@ export interface SidebarContentDeps<S> {
    */
   readonly ledgerCommands?: LedgerCommandStore;
   /**
-   * 一覧の行の右クリック（設計書 §I.3 の「台帳の行」。増分 5 からの送り）。
-   * 合成ルートが地図と同じ右クリックの器へ流す。
+   * 一覧の行の右クリック（設計書 §I.3 の「台帳の行」。増分 5 からの送り）。合成ルートが地図と同じ
+   * 右クリックメニューの処理へ渡す。
    */
   readonly onRowContextMenu?: (
     featureId: FeatureId,
@@ -473,9 +473,9 @@ function PropertyPanelHost<S>(props: {
   /** 面の輪郭を変える口（［反対側にする］［一周の輪郭に変換］）。 */
   readonly onEditOutline?: (featureId: FeatureId, edit: OutlineEdit) => void;
   /**
-   * 増分 7（設計書 §A.3 / §C.6 / G-3）。素性欄から所属変更へ入る 3 つの口、
-   * 「この年で終了する」（削除の入口 A）、その断りの理由、
-   * そして「すべての年から削除」の前に見せる影響の一覧。合成ルートが繋ぐ。
+   * 増分 7（設計書 §A.3 / §C.6 / G-3）。素性欄から所属変更へ入る 3 つの入口、「この年で終了する」
+   * （削除の入口 A）、その拒否理由、そして「すべての年から削除」の前に見せる影響の一覧。合成
+   * ルートが接続する。
    */
   readonly onParentPick?: (featureId: FeatureId) => void;
   readonly onParentCreate?: (featureId: FeatureId) => void;
