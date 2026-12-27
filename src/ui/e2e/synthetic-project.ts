@@ -30,7 +30,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 
 /**
- * 合成した地物の色。アプリで描いた面と同じく、パレットの色にする。パレットに無い色だと、1 件消しただけで残りの全部が
+ * 件数や錨の多い合成データの地物の色。アプリで描いた面と同じく、パレットの色にする。パレットに無い色だと、1 件消しただけで残りの全部が
  * 塗り直されて錨が増え、アプリで作った記録とは違う動きになる（B178）。
  */
 const SYNTHETIC_FILL = DEFAULT_BASE_COLORS[0]!;
@@ -223,7 +223,7 @@ export function buildSyntheticNestedProject(
   years: readonly number[] = [1000, 1200],
   options: SyntheticNestedOptions = {},
 ): DomainProject {
-  const color = SYNTHETIC_COLOR;
+  const color = createColorInfo(true, '#a5d6a7', '#ff7043', '#1b5e20');
   const parentId = asFeatureId(SYNTHETIC_NEST_PARENT_ID);
   const outsiderId = asFeatureId(SYNTHETIC_NEST_OUTSIDER_ID);
   const states = Array.from({ length: childCount }, (_, i) =>
@@ -390,7 +390,7 @@ const MOVE_TILE_DEG = 20;
  */
 export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainProject {
   const ids = SYNTHETIC_MOVE_IDS;
-  const color = SYNTHETIC_COLOR;
+  const color = createColorInfo(true, '#a5d6a7', '#ff7043', '#1b5e20');
   const attrs = (name: string): ReturnType<typeof createBasicAttributes> =>
     createBasicAttributes(name, 0, 9999);
   const v = (id: string, lon: number, lat: number): ReturnType<typeof createVertex> =>
