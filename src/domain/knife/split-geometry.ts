@@ -1379,11 +1379,47 @@ const cutHasLongEdge = (points: readonly WorldCoordinate[], kind: KnifeLineKind)
 export function checkSplittable(
   target: Feature,
   store: VertexStore,
-  line: KnifeLine,
+  drawn: KnifeLine,
 ): SplitCheckResult {
+  const line = throughCorners(target, store, drawn);
   const direct = checkDirectSplit(target, store, line);
   if (direct.status === SPLIT_CHECK_STATUS.Splittable || direct.reason !== SPLIT_REJECT.InvalidShape) return direct;
   return checkRebuiltSplit(target, store, line) ?? direct;
+}
+
+/**
+ * 分断線の点と点の間が、面の頂点から {@link RING_SPOT_TOLERANCE} 以内を横切るときは、その頂点を通す（B976）。交点は目盛りへ
+ * 丸めるので、前の分割の線をなぞった線でも、前の切り口の 1 目盛り隣に切り口ができる。すると、隣の境に頂点の無い点が乗ったり、
+ * 2 つの片がわずかに重なったりする。動かすのは線だけで、面と隣の頂点は動かず、片を合わせた土地も変わらない。
+ *
+ * 利用者が置いた点は動かさず、その点から目盛り 4 つ以内の頂点へも寄せない。面の辺に沿って走る線（辺の両端がどちらも近い）も、極細の片の扱い（B724）を変えないよう、
+ * そのままにする。
+ */
+function throughCorners(target: Feature, store: VertexStore, line: KnifeLine): KnifeLine {
+  if (target.kind !== FEATURE_KIND.Leaf || circlingCut(line) !== null) return line;
+  const rings = target.shape.rings.map(({ vertexIds }) => vertexIds.map((id) => getVertex(store, id)?.coordinate));
+  const within = (d2: number): boolean => d2 <= RING_SPOT_TOLERANCE * RING_SPOT_TOLERANCE;
+  const cornersBetween = (a: WorldCoordinate, end: WorldCoordinate): WorldCoordinate[] => {
+    if (isPole(a) || isPole(end)) return [];
+    const b = createCoordinate(anchorLonToRef(end.lon, a.lon), end.lat);
+    const [low, high] = [Math.min(a.lat, b.lat) - RING_SPOT_TOLERANCE, Math.max(a.lat, b.lat) + RING_SPOT_TOLERANCE];
+    const beside = (corner: WorldCoordinate | undefined): { readonly at: WorldCoordinate; readonly t: number } | undefined => {
+      if (corner === undefined || isPole(corner) || corner.lat < low || corner.lat > high) return undefined;
+      const at = createCoordinate(anchorLonToRef(corner.lon, (a.lon + b.lon) / 2), corner.lat);
+      const { d2, t } = pointSegmentDistance2(at, a, b);
+      return within(d2) ? { at, t } : undefined;
+    };
+    // 置いた点が頂点のそばにあれば、頂点へ寄せない。寄せると、線が置いた点との間を往復して分けられないことがある。
+    const atEnd = (at: WorldCoordinate): boolean => [a, b].some((p) => within(((p.lon - at.lon) ** 2 + (p.lat - at.lat) ** 2) / 4));
+    return rings.flatMap((ring) => {
+      const near = ring.map(beside);
+      return near.flatMap((it, i) =>
+        it === undefined || atEnd(it.at) || near.at(i - 1) !== undefined || near[(i + 1) % near.length] !== undefined ? [] : [it]);
+    }).sort((p, q) => p.t - q.t).map(({ at }) => at);
+  };
+  const next = line.kind === KNIFE_LINE_KIND.Closed ? [...line.points.slice(1), ...line.points.slice(0, 1)] : line.points.slice(1);
+  const points = line.points.flatMap((p, i) => (next[i] === undefined ? [p] : [p, ...cornersBetween(p, next[i])]));
+  return points.length === line.points.length ? line : { ...line, points };
 }
 
 /**
