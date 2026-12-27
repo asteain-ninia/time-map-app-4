@@ -432,6 +432,7 @@ function serializeSnapMark(m: SnapMark): PersistedSnapMark {
     from: idToString(m.from),
     to: idToString(m.to),
     ...(m.trackedBefore === undefined ? {} : { trackedBefore: m.trackedBefore && serializeTimePoint(m.trackedBefore) }),
+    ...(m.undoesSnap ? { undoesSnap: true as const } : {}),
   };
 }
 
@@ -652,6 +653,7 @@ function deserializeSnapMark(m: PersistedSnapMark): SnapMark {
     from: asVertexId(m.from),
     to: asVertexId(m.to),
     ...(m.trackedBefore === undefined ? {} : { trackedBefore: m.trackedBefore && toTimePoint(m.trackedBefore) }),
+    ...(m.undoesSnap ? { undoesSnap: true as const } : {}),
   };
 }
 
@@ -866,7 +868,7 @@ function snapMarksEqual(a: readonly SnapMark[], b: readonly SnapMark[]): boolean
     if (!m.trackedBefore || !n.trackedBefore) {
       if (m.trackedBefore !== n.trackedBefore) return false;
     } else if (!timePointsEqual(m.trackedBefore, n.trackedBefore)) return false;
-    return m.from === n.from && m.to === n.to && timePointsEqual(m.at, n.at);
+    return m.from === n.from && m.to === n.to && m.undoesSnap === n.undoesSnap && timePointsEqual(m.at, n.at);
   });
 }
 

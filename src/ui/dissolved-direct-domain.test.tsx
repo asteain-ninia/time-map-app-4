@@ -925,6 +925,57 @@ describe('最上位の地物として残った直轄領を広げて隣と重ね�
   });
 });
 
+describe('最上位の地物として残った直轄領の角を、離れた面の角へ吸着する（B646）', () => {
+  // D の右の角 d2（東経 20 度）を、離れた面 Z の角 z（東経 22 度）へ吸着する。K は角 d1・d2 を使う面。
+  const bare = project([
+    ...world(true).histories.filter((h) => h.featureId !== F('W')),
+    hist('Z', [{ year: 0, features: [leafOf('Z', ['z', 'z1', 'z2', 'z3'])], vertices: verts([['z', 22, 10], ['z1', 25, 10], ['z2', 25, 14], ['z3', 22, 14]]) }]),
+    hist('Y', [{ year: 0, features: [leafOf('Y', ['y', 'y1', 'y2'])], vertices: verts([['y', 19, 12], ['y1', 19, 14], ['y2', 16, 14]]) }]),
+  ]);
+  const snap = (id: string, year: number, dragged: string, target: string) => (r: DomainRoot): DomainRoot =>
+    committed(r, createLiveEditBinding(accessOf(r)).startProcess(createEditProposal(F(id), Y(year), {
+      feature: leafAt(r, id, year),
+      vertices: [createVertex(asVertexId(dragged), getVertex(verticesAt(r, Y(year)), asVertexId(target))!.coordinate)],
+      sharePair: { dragged: asVertexId(dragged), target: asVertexId(target) },
+    })));
+  const add = (id: string, year: number, corners: readonly string[], own: Parameters<typeof verts>[0]) => (r: DomainRoot): DomainRoot =>
+    committed(r, createLiveAddBinding(accessOf(r)).startProcess(createEditProposal(F(id), Y(year), {
+      feature: leafOf(id, corners),
+      vertices: [...verts(own), ...[...verticesAt(r, Y(year)).byId.values()].filter((v) => corners.includes(String(v.id)))],
+      sharedCandidateIds: new Map(),
+    })));
+  const addK = add('K', 1750, ['d1', 'k1', 'k2', 'd2'], [['k1', 24, 0], ['k2', 24, 8]]);
+  const YEARS = [1700, 1750, 1799, 1800, 1850, 1899, 1900, 1950, 3000];
+  const pictures = (r: DomainRoot) => YEARS.map((year) => picture(r, year));
+  const cornersOf = (r: DomainRoot, id: string, year: number) => leafAt(r, id, year).shape.rings[0]!.vertexIds.map(String);
+
+  it.each([
+    ['吸着だけ', [snap('D', 1800, 'd2', 'z')]],
+    ['吸着した後、同じ角を 1850 年に動かす', [snap('D', 1800, 'd2', 'z'), (r: DomainRoot) => edit(r, 'D', 1850, (f) => f, [['z', 21, 10]])]],
+    ['1800 年に吸着した後、1760 年に別の面の角 y へ吸着する', [snap('D', 1800, 'd2', 'z'), snap('D', 1760, 'd2', 'y')]],
+    ['1800 年に吸着した後、1850 年に別の面の角 y へ吸着し直す', [snap('D', 1800, 'd2', 'z'), snap('D', 1850, 'z', 'y')]],
+    ['1770 年に直轄領の角を動かしてから、1800 年に吸着する', [(r: DomainRoot) => edit(r, 'D', 1770, (f) => f, [['d2', 20, 9]]), snap('D', 1800, 'd2', 'z')]],
+  ] as const)('%s: 角を共有する面を 1750 年に後から足しても先に足しても、国が戻る年から角は元へ戻る', (_name, steps) => {
+    const run = (r: DomainRoot, list: readonly ((root: DomainRoot) => DomainRoot)[]) => list.reduce((root, step) => step(root), r);
+    const first = run(bare, [addK, ...steps]);
+    const last = run(bare, [...steps, addK]);
+    expect(cornersOf(last, 'K', 1800)).toContain('z');
+    expect(cornersOf(last, 'K', 1900)).toContain('d2');
+    expect(pictures(last)).toEqual(pictures(first));
+    quiet(last);
+    expect(pictures(addK(reopen(run(bare, steps))))).toEqual(pictures(first));
+  });
+
+  it('吸着先の角をもともと使う面と、吸着した後の角へつないだ面は、国が戻る年からも吸着先の角のまま', () => {
+    const snapped = snap('D', 1800, 'd2', 'z')(bare);
+    const done = add('L', 1850, ['z', 'l1', 'l2'], [['l1', 21, 14], ['l2', 21, 11]])(snapped);
+    for (const year of [1850, 1900, 3000]) {
+      expect(cornersOf(done, 'Z', year), String(year)).toContain('z');
+      expect(cornersOf(done, 'L', year), String(year)).toContain('z');
+    }
+  });
+});
+
 describe('最上位の地物として残った直轄領への編集を、でたらめな順番で重ねる', () => {
   type Access = ReturnType<typeof accessOf>;
   type Step = (root: DomainRoot, year: number) => DomainRoot | null;
