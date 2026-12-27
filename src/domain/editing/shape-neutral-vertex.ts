@@ -992,7 +992,7 @@ function insertIntoDividedEdges(
 const NO_VERTICES: ReadonlySet<VertexId> = new Set();
 
 /** 目盛り 3 つ以内に並ぶ頂点。間へ入れると、目盛りほどの長さの辺ができる。 */
-const almostSameSpot = ({ coordinate: p }: Vertex, { coordinate: q }: Vertex): boolean =>
+export const almostSameSpot = ({ coordinate: p }: Vertex, { coordinate: q }: Vertex): boolean =>
   Math.max(Math.abs(wrapLonDeg(p.lon - q.lon)), Math.abs(p.lat - q.lat)) < 3.5 / QUANTIZE_SCALE;
 
 /** 緯度で辺を先にふるうときの余裕（度）。辺の途中の判定（`liesMidEdge`）の許容より十分に広い。 */

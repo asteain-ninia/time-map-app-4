@@ -28,7 +28,8 @@ import {
   type Resolution,
   type TimeCheckResult,
 } from '../domain/consistency/index';
-import type { FeatureId, VertexId } from '../domain/ids';
+import { asVertexId, type FeatureId, type VertexId } from '../domain/ids';
+import { lazyMint } from '../domain/promotion/materialize-over-time';
 import type { VertexRemap } from '../domain/shared-vertex';
 import { dissolvedStayAt } from '../domain/affiliation/dissolved-direct-domain';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
@@ -37,10 +38,12 @@ import type { SplitEditProposal } from '../domain/knife/index';
 import type { DrillEditProposal } from '../domain/drill/index';
 import type { MergeProposal } from '../domain/merge/index';
 import type { FeatureSnapshot } from '../domain/editing/index';
+import { referencedVertexIds } from '../domain/feature';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { alignPoleCorners } from '../domain/editing/align-pole-corners';
 import { applyAnchorEdit, type AnchorEditSnapshot } from '../domain/editing/apply-anchor-edit';
+import { newlyPlacedVertices, shareOnBorders } from '../domain/editing/share-on-borders';
 import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
 import { applyMergeProposal } from '../domain/editing/apply-merge-proposal';
 import {
@@ -140,6 +143,11 @@ export type CreateLiveShapeEditBinding = (
    * より新しい年で壊れることがあり、どの年の形かを言わないと修正できない（B671）。
    */
   createRefusal?: boolean,
+  /**
+   * 置いた頂点を隣の境にも入れるか（既定は真。B198）。輪郭の変換と土地の側の入れ替えは、利用者でなくアプリが頂点を
+   * 足すので偽。
+   */
+  sharesOnBorders?: boolean,
 ) => LiveConsistencyBinding<FeatureSnapshot>;
 
 export type CreateLiveMergeBinding = (
@@ -706,16 +714,52 @@ function longEdgeHintsOf(snapshot: FeatureSnapshot): LongEdgeHints {
   };
 }
 
-/** 編集の束ねの、提案ごとの口。長い辺の関門へ、その提案の手がかりを渡す（{@link longEdgeHintsOf}）。 */
+/**
+ * 頂点 `candidates` のうち、この確定で面情報に新しく置かれ、ほかの面情報の境の途中に乗ったものを、編集した年から、その
+ * 面情報にも入れる（B198・B690）。重なりの解決で居なくなった頂点を隣に残さないように、解決の後の記録に当てる。
+ */
+function shareVerticesOnBorders(
+  before: DomainRoot,
+  after: DomainRoot,
+  candidates: Iterable<VertexId>,
+  anchorTime: TimePoint,
+  only?: FeatureId,
+): DomainRoot {
+  const placed = newlyPlacedVertices(before.histories, after.histories, new Set(candidates), anchorTime, calendar, only);
+  if (placed.length === 0) return after;
+  const mint = lazyMint(after);
+  const histories = shareOnBorders(after.histories, placed, anchorTime, calendar, () => asVertexId(mint('v')));
+  return histories === after.histories ? after : { ...after, histories };
+}
+
+/** 形の編集の提案で、利用者が置いた頂点の番号（動かした頂点は付け替えの前の番号も、吸着した頂点は吸着先の番号も）。 */
+const placedVertexIdsOf = ({ vertices, movedVertexRenames, reusedVertices, sharePair }: FeatureSnapshot): readonly VertexId[] => [
+  ...vertices.map((v) => v.id),
+  ...(movedVertexRenames?.keys() ?? []),
+  ...(reusedVertices ?? []).map((v) => v.id),
+  ...(sharePair === undefined ? [] : [sharePair.target]),
+];
+
+/**
+ * 編集の束ねの、提案ごとの口。長い辺の関門へ、その提案の手がかりを渡し（{@link longEdgeHintsOf}）、`sharesOnBorders` なら、
+ * 置いた頂点を隣の境にも入れる（{@link shareVerticesOnBorders}）。
+ */
 const editPortsFor =
-  (access: DomainRootAccess, label: string | undefined) =>
-  (proposal: EditProposal<FeatureSnapshot>): ConsistencyPorts<DomainRoot, FeatureSnapshot> =>
-    editPorts(
+  (access: DomainRootAccess, label: string | undefined, sharesOnBorders = true) =>
+  (proposal: EditProposal<FeatureSnapshot>): ConsistencyPorts<DomainRoot, FeatureSnapshot> => ({
+    ...editPorts(
       access,
       label,
       longEdgeHintsOf(proposal.snapshot),
       (proposal.snapshot.reusedVertices ?? []).length > 0 ? proposal.featureId : undefined,
-    );
+    ),
+    ...(sharesOnBorders
+      ? {
+          settleBeforeCommit: (before: DomainRoot, finalState: DomainRoot) =>
+            shareVerticesOnBorders(before, finalState, placedVertexIdsOf(proposal.snapshot), proposal.anchorTime),
+        }
+      : {}),
+  });
 
 export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
   assembleLiveBinding(access, editPorts(access, label), {
@@ -727,9 +771,9 @@ export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
  * 編集の束ねと同じ手順で、検出だけ {@link introducedOverlapsDetector}（形の変わった面の、増えた
  * 重なりだけ）。板を出す確定と板の適用が同じ検出を見る（FR-29 / FR-62）。
  */
-export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label, createRefusal = false) =>
+export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label, createRefusal = false, sharesOnBorders = true) =>
   assembleLiveBinding(access, editPorts(access, label), {
-    portsFor: editPortsFor(access, label), stopsWhereEditedStays: true, ...(createRefusal ? { createRefusal } : {}),
+    portsFor: editPortsFor(access, label, sharesOnBorders), stopsWhereEditedStays: true, ...(createRefusal ? { createRefusal } : {}),
   });
 
 /**
@@ -747,7 +791,18 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
       ...vertexRevisitViolationsIntroduced(access.getRoot(), finalState),
     ],
   };
-  return assembleLiveBinding(access, ports, { stopsWhereEditedStays: true });
+  return assembleLiveBinding(access, ports, {
+    stopsWhereEditedStays: true,
+    portsFor: (proposal) => ({
+      ...ports,
+      // 写した形の頂点（この地物のどれかの歴史の錨が引く頂点）だけを見る。重なりの解決で足した角は入らない。
+      settleBeforeCommit: (before, finalState) => {
+        const own = before.histories.find((h) => h.featureId === proposal.featureId)?.series.entries ?? [];
+        const candidates = own.flatMap(({ anchor }) => anchor.snapshot.features.flatMap(referencedVertexIds));
+        return shareVerticesOnBorders(before, finalState, candidates, proposal.anchorTime, proposal.featureId);
+      },
+    }),
+  });
 };
 
 /**

@@ -277,9 +277,16 @@ describe('合わせて覆って存在を切った後の、直轄領との境（B
     for (const result of [...ORDERS.map((order) => applyInOrder(order)), commit()]) {
       expect(cornersAt(result, 'K1', 1500)).toEqual(['K1-0', 'm', 'n', 'c', 'K1-3']);
       expect(cornersAt(result, 'K2', 1500)).toEqual(['m', 'K2-1', 'K2-2', 'g', 'n']);
-      expect(cornersAt(result, 'D', 1500)).toEqual(['D-0', 'c', 'g', 'D-3', 'D-4', 'D-5']);
       expectSound(result);
     }
+    for (const order of ORDERS) {
+      expect(cornersAt(applyInOrder(order), 'D', 1500)).toEqual(['D-0', 'c', 'g', 'D-3', 'D-4', 'D-5']);
+    }
+    // 確定するときは、動かした国の角 n も、動かした年から直轄領の境に入る（B198）。境の全部がつながる。
+    const committed = commit();
+    expect(cornersAt(committed, 'D', 1500)).toEqual(['D-0', 'c', 'n', 'g', 'D-3', 'D-4', 'D-5']);
+    expect(cornersAt(committed, 'D', 1000)).not.toContain('n');
+    expect(looseEdges(committed)).toEqual([]);
   });
 });
 
