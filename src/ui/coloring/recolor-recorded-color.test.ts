@@ -9,7 +9,7 @@ import { createColorInfo, type ColorInfo } from '../../domain/attributes';
 import { DEFAULT_PALETTE, deriveSelectedColor } from '../../domain/coloring';
 import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency/index';
 import { fid, history, leafTile } from '../../domain/deletion/fixtures';
-import { createAggregateFeature, withColor, type Feature } from '../../domain/feature';
+import { createAggregateFeature, createLeafFeature, FEATURE_KIND, withColor } from '../../domain/feature';
 import { asRingId, asVertexId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
 
@@ -105,7 +105,12 @@ describe('記録されている自動配色の色が、確定した年でその�
   });
 
   it('上位領域へ写した色は、付いて行く直轄領でも、隣と違う色ならそのままになる', () => {
-    const own = leafTile('d', 0, 0, 10, 10, 'c');
+    const { feature, vertices } = leafTile('d', 0, 0, 10, 10, 'c');
+    if (feature.kind !== FEATURE_KIND.Leaf) throw new Error('末端地物でない');
+    const own = {
+      feature: createLeafFeature(feature.id, feature.attributes, feature.color, feature.shape, { parentId: fid('c'), directDomain: true }),
+      vertices,
+    };
     const state = createAggregateFeature(fid('c'), own.feature.attributes, manual);
     const looks: readonly Look[] = [[900, auto], [1000, manual]];
     const root: DomainRoot = {
@@ -113,7 +118,7 @@ describe('記録されている自動配色の色が、確定した年でその�
       histories: [
         history('c', looks.map(([year, look]) => ({ year, features: [withColor(state, look)], vertices: [] }))),
         history('d', looks.map(([year, look]) => ({
-          year, features: [{ ...withColor(own.feature, look), directDomain: true } as Feature], vertices: own.vertices,
+          year, features: [withColor(own.feature, look)], vertices: own.vertices,
         }))),
       ],
     };
