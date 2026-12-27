@@ -57,6 +57,7 @@ import {
   undoLastCutPoint,
   type KnifeState,
   type SplitEditProposal,
+  type SplitResult,
 } from '../../domain/knife/index';
 import { circlingCut } from '../../domain/knife/circling-cut';
 import { circlingProblem } from '../../domain/world-ring/circling-draft';
@@ -96,6 +97,8 @@ export interface UseKnifeToolOptions<S> {
    * id は使い回さない。`createVertexReuseCheck`）。省略時は常に使い回す。
    */
   readonly reusableVertex?: () => VertexReuseCheck;
+  /** 切った形を確定の検査が断ると分かっているときの、断りの文。片を選んで名前を入力する前に言う。断らなければ null。 */
+  readonly cutRefusal?: ((target: LeafFeature, result: SplitResult) => string | null) | undefined;
   readonly startProcess: StartSplitProcess<S>;
   /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
   readonly onCommitted: (result: ProcessResult<S>, snapshot: SplitEditProposal) => void;
@@ -264,6 +267,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     anchorTime,
     ids,
     reusableVertex,
+    cutRefusal,
     startProcess,
     onCommitted,
     onConflicts,
@@ -400,12 +404,17 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
         setMessage(fresh.status === SPLIT_CHECK_STATUS.NotSplittable ? splitRefusalText(feature, s.line, fresh) : null);
         return s;
       }
+      const refusal = feature.kind === FEATURE_KIND.Leaf ? cutRefusal?.(feature, result) ?? null : null;
+      if (refusal !== null) {
+        setMessage(refusal);
+        return s;
+      }
       setMessage(null);
       setInheritChosenByUser(false);
       cutShapeKeyRef.current = shapeKeyOf(feature, store);
       return confirmCut(s, result, largestPieceIndex(result, resolveGeoParams()));
     });
-  }, [resolveFeature, resolveStore, resolveGeoParams]);
+  }, [resolveFeature, resolveStore, resolveGeoParams, cutRefusal]);
 
   const recheckCut = useCallback(() => {
     if (

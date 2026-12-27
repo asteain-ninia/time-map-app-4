@@ -35,7 +35,7 @@ import {
 } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../domain/ids';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
-import type { EditProposal } from '../domain/consistency/index';
+import { PROCESS_STATUS, REJECTION_KIND, type EditProposal } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/index';
 import { compare } from '../domain/time/normalized';
 import { isWholeWorldOutline, type Ring } from '../domain/ring';
@@ -51,12 +51,19 @@ import type { AddIdPorts } from '../domain/add/index';
 import type { StartAddProcess, StartAddProcessWithProgress } from './add/useAddTool';
 import type { ApplyResolutionsWithProgress } from './conflict/useConflictResolution';
 import type { VertexStore } from '../domain/vertex';
-import type { Feature } from '../domain/feature';
+import type { Feature, LeafFeature } from '../domain/feature';
 import type { FeatureId } from '../domain/ids';
 import type {
   StartSplitProcess,
 } from './knife/index';
-import type { SplitEditProposal } from '../domain/knife/index';
+import {
+  assembleSplitProposal,
+  createInheritanceChoiceAt,
+  cutsBreakNeighbour,
+  toEditProposal as toSplitEditProposal,
+  type SplitEditProposal,
+  type SplitResult,
+} from '../domain/knife/index';
 import { createMergeVertexReuseCheck, createVertexReuseCheck, type VertexReuseCheck } from '../domain/vertex-reuse';
 import type {
   ResolveCurrent as RingResolveCurrent,
@@ -232,6 +239,11 @@ export interface KnifeBootstrap<S> {
   readonly featureAtPoint: FeatureAtPoint;
   /** Resolve a target id → its leaf shape at the current time (W3-A 対象面強調). */
   readonly resolveLeafShape: ResolveLeafShape;
+  /**
+   * 切り口が隣の輪郭を壊し、確定の検査が断る分割の、断りの文（ほかは null）。隣が壊れると分かったときだけ、仮の番号と
+   * 名前で確定の手続きを 1 度通して決める。重なりの解決へ進めるなら断らない。
+   */
+  readonly cutRefusal: (target: LeafFeature, result: SplitResult) => string | null;
   readonly startProcess: StartSplitProcess<S>;
   /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgressFor: (
@@ -318,6 +330,15 @@ export function createKnifeBootstrap(
     nextRingId: ids.nextRingId,
   });
   const startProcess = live.startProcess;
+  const cutRefusal = (target: LeafFeature, result: SplitResult): string | null => {
+    const store = resolveStore();
+    if (!cutsBreakNeighbour(featuresAt(getRoot(), getTime()), store, target.id, result.edgeCuts)) return null;
+    const { attributes, color } = target;
+    const trial = startProcess(toSplitEditProposal(assembleSplitProposal({
+      target, store: store.byId, result, choice: createInheritanceChoiceAt(0), nonInherited: { attributes, color }, ids, reusable: reusableVertex(),
+    }), getTime()));
+    return trial.status === PROCESS_STATUS.Rejected && trial.kind === REJECTION_KIND.ConstraintViolation ? trial.message : null;
+  };
   const applyResolutionsWithProgressFor = (
     proposal: EditProposal<SplitEditProposal>,
   ): ApplyResolutionsWithProgress<DomainRoot> => live.applyResolutionsWithProgressFor(proposal);
@@ -329,6 +350,7 @@ export function createKnifeBootstrap(
     resolveStore,
     featureAtPoint,
     resolveLeafShape,
+    cutRefusal,
     startProcess,
     applyResolutionsWithProgressFor,
   };

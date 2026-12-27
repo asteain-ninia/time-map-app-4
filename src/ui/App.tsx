@@ -3072,6 +3072,7 @@ export function App(): JSX.Element {
               startProcess={knifeBootstrap.startProcess}
               ids={knifeBootstrap.ids}
               reusableVertex={knifeBootstrap.reusableVertex}
+              cutRefusal={knifeBootstrap.cutRefusal}
               resolveFeature={knifeBootstrap.resolveFeature}
               describeAbsent={describeAbsentTarget}
               resolveStore={knifeBootstrap.resolveStore}

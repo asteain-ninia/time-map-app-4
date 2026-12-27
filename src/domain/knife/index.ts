@@ -37,6 +37,7 @@ export {
   pieceAreasKm2,
   splitsIntoManyPieces,
 } from './split-geometry';
+export { cutsBreakNeighbour } from './neighbour-cuts';
 
 export { splitRefusalText } from './refusal-text';
 
