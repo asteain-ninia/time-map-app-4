@@ -452,6 +452,34 @@ describe('国が終わっている年に、最上位の地物として残った�
     quiet(done);
   });
 
+  /** P は 1000〜1300・1570〜1830・2100〜2330 年と、2600 年から。 */
+  const fourTimes = (): DomainRoot => project([...world(true).histories.filter((h) => h.featureId !== F('P')), hist('P', [
+    { year: 1000, end: 1300, ...country() }, { year: 1570, end: 1830, ...country() }, { year: 2100, end: 2330, ...country() }, { year: 2600, ...country() },
+  ])]);
+  const eras = [1000, 1299, 1300, 1450, 1570, 1750, 1829, 1830, 1960, 2099, 2100, 2329, 2330, 2400, 2599, 2600, 3000];
+  it.each([
+    [1750, 1960], [1450, 1750, 1960], [1450, 1570, 1960], [1450, 1750, 2400, 1960], [1960, 1450, 1750], [2400, 1960, 1450], [1750, 1450],
+    [1450, 1750, null], [2400, 1960, 1450, null],
+  ] as const)('国が何回も戻るとき、終了年を %s・%s・%s・%s の順に入力し直しても、初めから最後の年を入力したのと同じ', (...input) => {
+    const before = fourTimes();
+    const years = input.filter((year) => year !== undefined);
+    const last = years.at(-1)!;
+    const straight = last === null ? before : setEnd(before, 'D', 1000, last);
+    const done = years.reduce((r, year) => setEnd(r, 'D', 1000, year), before);
+    for (const y of eras) expect(picture(done, y), String(y)).toEqual(picture(straight, y));
+    quiet(done);
+  });
+
+  it('終了年を入力し直しても、国の戻る年から名前を変えた記録と、その記録に入力した終了年は変わらない', () => {
+    const renamed = edit(setEnd(fourTimes(), 'D', 1000, 1450), 'D', 1570, rename);
+    const done = setEnd(setEnd(renamed, 'D', 1000, 1400), 'D', 1000, 1350);
+    for (const y of eras.filter((x) => x >= 1570)) expect(picture(done, y), String(y)).toEqual(picture(renamed, y));
+    const ended = setEnd(setEnd(fourTimes(), 'D', 1000, 1450), 'D', 1570, 1750);
+    const again = setEnd(ended, 'D', 1000, 1400);
+    for (const y of eras.filter((x) => x >= 1450)) expect(picture(again, y), String(y)).toEqual(picture(ended, y));
+    quiet(again);
+  });
+
   it('国の戻る年を後から無くすとき、直轄領の新しい年に別の名前を付けてあれば、名前はその年の手前で止まる。色は続く', () => {
     const named = edit(world(true), 'D', 1950, (f) => withAttributes(f, withName(f.attributes, '別の名')));
     const painted = edit(named, 'D', 1800, (f) => ({ ...rename(f), color: createColorInfo(false, '#aa0000', '#bb0000', '#cc0000') }));
