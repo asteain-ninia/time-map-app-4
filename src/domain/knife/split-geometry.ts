@@ -1267,6 +1267,8 @@ interface DividedOutline {
 /**
  * 外周が 2 つ以上ある面を、外周ごとに、線を描いた所だけで切る（B69）。線を延ばすのは、線の端が穴の中にある土地と、外周が
  * 自分に接する土地と、切片で分けると片どうしの端が合わない土地の中だけである。線が通らない土地は、切らずに元の形のまま返す。
+ * 線が通ったのに切れない土地が 1 つでもあれば、面の全体を断る。`InvalidShape` は組み直して求め直すので、ほかの理由で断る土地が
+ * 無いときだけ返す。
  */
 function cutEachOutline(
   linePts: readonly WorldCoordinate[],
@@ -1278,6 +1280,7 @@ function cutEachOutline(
   if (!endsOutsideFace(turns, mp)) return { ok: false, reason: SPLIT_REJECT.DoesNotPierce };
   const outlines: DividedOutline[] = [];
   let restoresNearby = false;
+  let invalidShape = false;
   for (const whole of mp.map((poly): GeoMultiPolygon => [poly])) {
     const quantized = quantizeMultiPolygon(whole);
     if (!turns.some((turn) => splitIntoChords(turn, quantized).length > 0)) {
@@ -1289,14 +1292,22 @@ function cutEachOutline(
     let cutsBeyondLine = false;
     let halves: readonly [GeoMultiPolygon, GeoMultiPolygon];
     const divided = chords.length > 0 ? divideAlongChords(quantized[0]!, chords) : undefined;
-    if (divided?.ok === false) return divided;
+    if (divided?.ok === false) {
+      if (divided.reason !== SPLIT_REJECT.InvalidShape) return divided;
+      invalidShape = true;
+      continue;
+    }
     if (divided !== undefined && chordEndsMatch(chords, divided.pieces)) {
       const left = leftOfChords(outer, chords, divided.pieces);
       halves = [divided.pieces.filter((_, i) => left[i]).flat(), divided.pieces.filter((_, i) => !left[i]).flat()];
       restoresNearby = true;
     } else {
       const cut = cutByFarFrame(linePts, whole);
-      if (!cut.ok) return cut;
+      if (!cut.ok) {
+        if (cut.reason !== SPLIT_REJECT.InvalidShape) return cut;
+        invalidShape = true;
+        continue;
+      }
       halves = cut.leftIsInside ? [cut.sides.inside, cut.sides.outside] : [cut.sides.outside, cut.sides.inside];
       ({ cutsBeyondLine } = cut);
       restoresNearby ||= cut.sides.rebuilt;
@@ -1304,6 +1315,7 @@ function cutEachOutline(
     if (halves.some((half) => half.length === 0)) return { ok: false, reason: SPLIT_REJECT.DoesNotPierce };
     outlines.push({ whole, halves, cutsBeyondLine });
   }
+  if (invalidShape) return { ok: false, reason: SPLIT_REJECT.InvalidShape };
   if (outlines.every(({ halves }) => halves === undefined)) return { ok: false, reason: SPLIT_REJECT.DoesNotPierce };
   return { ok: true, outlines, restoresNearby };
 }
@@ -1718,10 +1730,15 @@ function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLi
   if (closed && !divided.pieces.every(hasOneCellWidth)) return rejection(SPLIT_REJECT.TooThin);
   const sideOfWorld = (world: WorldArea): SplitSide => ({ area: flatOneTurn(world, center), world });
   if (divided.outlines !== undefined) {
-    return splittableOutlines(divided.outlines.map(({ whole, halves }): SplitOutline => ({
+    const outlines = divided.outlines.map(({ whole, halves }): SplitOutline => ({
       whole: sideOfWorld([whole]),
       ...(halves === undefined ? {} : { halves: [sideOfWorld(halves[0]), sideOfWorld(halves[1])] as const }),
-    })));
+    }));
+    // 線が通ったのに切れない土地（中で同じ道を折り返すなど）があれば、普通の面と同じく全体を断る。
+    if (outlines.some(({ whole, halves }) => halves === undefined && splitIntoChords(points, whole.area).length > 0)) {
+      return rejection(SPLIT_REJECT.DoesNotPierce);
+    }
+    return splittableOutlines(outlines);
   }
   const sides = divided.pieces.map(sideOfWorld);
   return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, sideA: sides[0]!, sideB: sides[1]! };

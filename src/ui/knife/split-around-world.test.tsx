@@ -111,6 +111,22 @@ describe('分けられない線', () => {
   });
 });
 
+describe('一周する土地と飛び地を通る、開いた分断線', () => {
+  const country = face('A', circle(20, N), [], [box(0, -30, 30, 0)]);
+  const POLAR: readonly LonLat[] = [[-60, 10], [-60, 60], [60, 60], [60, 10], [60, -15]];
+
+  it('両方を通り抜ければ分けられる', () => {
+    expect(checkOf(project([oneYear(country)]), [...POLAR, [-20, -15]], false).status).toBe(SPLIT_CHECK_STATUS.Splittable);
+  });
+
+  it.each<[string, readonly LonLat[]]>([
+    ['飛び地の中で同じ道を折り返す', [...POLAR, [15, -15], [60, -15]]],
+    ['飛び地は通り抜けるが、一周する土地の中で同じ道を折り返す', [[-20, -15], [60, -15], [60, 10], [60, 60], [60, 10]]],
+  ])('%s線は、分割の全体を断る', (_, line) => {
+    expect(refusal(country, line, false)).toEqual([SPLIT_REJECT.DoesNotPierce, SPLIT_REJECT_TEXT.doesNotPierce]);
+  });
+});
+
 describe('仮の線', () => {
   const drawn = (line: readonly LonLat[]) => buildKnifePrimitives({
     state: { phase: KNIFE_PHASE.DrawingCut, targetId: F('A'), line: lineOf(line, true) }, targetShape: undefined, zoom: 1,

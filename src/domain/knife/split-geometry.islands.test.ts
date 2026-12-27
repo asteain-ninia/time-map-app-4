@@ -127,6 +127,20 @@ describe('線が通らない島は割れない（B69）', () => {
     }
   });
 
+  it.each<[string, readonly Point[], string]>([
+    ['同じ道を戻る', [[23, 5], [18, 5], [18, 20]], SPLIT_REJECT.ChordEmptiesSide],
+    ['自分と交わる', [[24, 5], [24, 8], [22, 8], [22, -1]], SPLIT_REJECT.SelfIntersectingCut],
+  ])('針のような形で計算を組み直す土地があっても、別の土地の中で%s線は、土地の並びによらず同じ理由で断る', (_, tail, reason) => {
+    const main: Outline = { points: [[4.173819, 2.7530411], [-2.364722, 4.4054614], [-3.5298856, -3.5411732], [2.0186018, -4.5744122]] };
+    const lake: Outline = { points: [[-0.6573065, 1.0039662], [-1.1204576, -0.4296216], [0.1288613, -1.1930611], [1.1201801, -0.4303446], [0.8008235, 0.89369]] };
+    const island = box(20, 26, 0, 10);
+    const through: readonly Point[] = [[3.0279026, -6.8616181], [2.0186016, -4.5744121], [-0.6573066, 1.003966], [0.0753634, 0.1219758], [15, 12], [15, 5]];
+    for (const rings of [[main, { ...lake, holeOf: 0 }, island], [island, main, { ...lake, holeOf: 1 }]]) {
+      expect(split(rings, [...through, [28, 5]]).reason).toBeUndefined();
+      expect(split(rings, [...through, ...tail]).reason).toBe(reason);
+    }
+  });
+
   it('別の土地の同じ辺から出入りする折り返しは、その間の土地を分ける', () => {
     const { areas } = split([box(0, 10, 0, 10), box(20, 26, 0, 10)], [[-1, 5], [23, 5], [18, 7]]);
     expect(at(areas, [21, 5.3])).not.toBe(at(areas, [25, 5]));
