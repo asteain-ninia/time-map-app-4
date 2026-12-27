@@ -567,22 +567,35 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   >(null);
   const targetFeatureIdRef = useRef(targetFeatureId);
   targetFeatureIdRef.current = targetFeatureId;
-  const openIntervalEditor = useCallback((anchorId: AnchorId, field: IntervalEditorSignal['field']): void => {
-    setIntervalEditorSignal((prev) => ({
-      anchorId,
-      field,
-      n: (prev?.n ?? 0) + 1,
-      featureId: targetFeatureIdRef.current,
-    }));
-  }, []);
+  const openIntervalAtAnchor = useCallback((entry: AnchorEntry, field: IntervalEditorSignal['field'], move: boolean): void => {
+    const featureId = targetFeatureIdRef.current;
+    const before = store.getState().selection;
+    const finish = (): void => {
+      const selection = store.getState().selection;
+      // 頂点だけを選んでいたとき、移った年でその頂点が無くなっても、存続期間を直す対象は元の地物。
+      // 年の移動が確定してから地物を選び直す。破棄の確認で止まった場合は、選択も欄も変えない（B1115）。
+      if (featureId !== null && before.activeFeature === null && before.vertexOwner === featureId &&
+          selection.activeFeature === null && selection.vertexOwner === null) {
+        store.getState().setActiveFeature(featureId);
+      }
+      setIntervalEditorSignal((prev) => ({
+        anchorId: entry.anchor.id,
+        field,
+        n: (prev?.n ?? 0) + 1,
+        featureId,
+      }));
+    };
+    if (move) handleSelectAnchor(entry, finish);
+    else finish();
+  }, [store, handleSelectAnchor]);
   useEffect(() => {
     if (anchorStartEdit === undefined) return;
     return anchorStartEdit.subscribe((anchorId) => {
       const row = anchorRowsRef.current.find((r) => r.entry.anchor.id === anchorId);
       if (row === undefined) return;
-      handleSelectAnchor(row.entry, () => openIntervalEditor(anchorId, 'start'));
+      openIntervalAtAnchor(row.entry, 'start', true);
     });
-  }, [anchorStartEdit, handleSelectAnchor, openIntervalEditor]);
+  }, [anchorStartEdit, openIntervalAtAnchor]);
 
   // --- 保存の行き先（設計書 §D.3 の表） -------------------------------------
   const editPlan: EditPlan = useMemo(() => {
@@ -1279,10 +1292,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   }, [existence, anchorRows, calendar]);
   const editEndYear = useCallback((): void => {
     if (endingEntry === null) return;
-    const id = endingEntry.anchor.id;
-    if (id === effectiveAnchorId) openIntervalEditor(id, 'end');
-    else handleSelectAnchor(endingEntry, () => openIntervalEditor(id, 'end'));
-  }, [endingEntry, effectiveAnchorId, handleSelectAnchor, openIntervalEditor]);
+    openIntervalAtAnchor(endingEntry, 'end', endingEntry.anchor.id !== effectiveAnchorId);
+  }, [endingEntry, effectiveAnchorId, openIntervalAtAnchor]);
 
   /** 影響の一覧を押した瞬間に解く（全錨の走査なので、開いている間は再計算しない）。 */
   const resolveDeleteImpactPort = props.resolveDeleteImpact;
