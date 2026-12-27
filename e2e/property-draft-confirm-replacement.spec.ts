@@ -171,7 +171,7 @@ test('設定を開いている間に立った確認は、設定の上に出る�
     await expect(settings).toBeVisible();
     await expectCoveredByDraftConfirm(page, 'settings-save');
     await expectCoveredByDraftConfirm(page, 'settings-tab-project');
-    expect(await confirm.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+    await expect.poll(() => confirm.evaluate((node) => node.contains(document.activeElement))).toBe(true);
 
     await page.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
