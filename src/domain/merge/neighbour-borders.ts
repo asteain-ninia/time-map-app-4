@@ -20,7 +20,7 @@ import { getVertex, type VertexStore } from '../vertex';
 
 /**
  * 面 `before`（番号 `leafIds`）を `after` に置き換えても、ほかの地物が引いている境がそのまま残るか。
- * 頂点は同じ座標の頂点が、辺と重なる所は同じ線の上の辺が、`after` に要る。
+ * 頂点は同じ座標の頂点が、辺の途中に乗る隣の頂点はその点を通る境が、辺と重なる所は同じ線の上の辺が、`after` に要る。
  */
 export type NeighbourBorders = (
   leafIds: readonly FeatureId[],
@@ -74,8 +74,28 @@ function featureEdges(feature: Feature, store: VertexStore): Edge[] {
 const onLine = ([a, b]: Edge, p: Cell): boolean =>
   BigInt(b.x - a.x) * BigInt(p.y - a.y) === BigInt(b.y - a.y) * BigInt(p.x - a.x);
 
+/** 点 `p` が、辺 `edges` のどれかの上（端を含む）にあるか。 */
+const liesOn = (p: Cell, edges: readonly Edge[]): boolean =>
+  edges.some((edge) => {
+    const [a, b] = edge;
+    return Math.min(a.y, b.y) <= p.y && p.y <= Math.max(a.y, b.y) && Math.min(a.x, b.x) <= p.x && p.x <= Math.max(a.x, b.x) && onLine(edge, p);
+  });
+
 type Range = readonly [number, number];
 const rangeOn = (axis: 'x' | 'y', [a, b]: Edge): Range => [Math.min(a[axis], b[axis]), Math.max(a[axis], b[axis])];
+
+interface Box {
+  readonly x: Range;
+  readonly y: Range;
+}
+const boxOf = (points: readonly Cell[]): Box => {
+  const range = (axis: 'x' | 'y'): Range =>
+    points.reduce<Range>(([low, high], p) => [Math.min(low, p[axis]), Math.max(high, p[axis])], [Infinity, -Infinity]);
+  return { x: range('x'), y: range('y') };
+};
+/** 2 つの四角が、どちらかを何周かずらせば触れるか。 */
+const boxesTouch = (a: Box, b: Box): boolean =>
+  a.y[0] <= b.y[1] && b.y[0] <= a.y[1] && Math.ceil((b.x[0] - a.x[1]) / TURN) <= Math.floor((b.x[1] - a.x[0]) / TURN);
 
 /** `edges` のうち、辺 `line` と同じ直線の上で長さを持って重なる所。`line` の長いほうの軸の範囲で返す（つながる範囲は 1 つにする）。 */
 function sharedStretches(line: Edge, edges: readonly Edge[]): Range[] {
@@ -106,36 +126,42 @@ export function createNeighbourBorders(
   histories: readonly FeatureHistory[],
   targetIds: readonly FeatureId[],
 ): NeighbourBorders {
-  let collected: readonly { readonly id: FeatureId; readonly vertices: readonly Cell[]; readonly edges: readonly Edge[] }[] | undefined;
+  let collected: readonly { readonly id: FeatureId; readonly vertices: readonly Cell[]; readonly edges: readonly Edge[]; readonly box: Box }[] | undefined;
   const collect = () => {
     const targets = new Set(targetIds);
     return histories.flatMap(({ series }) =>
       series.entries.flatMap(({ anchor: { snapshot } }) =>
         snapshot.features
           .filter(({ id }) => !targets.has(id))
-          .map((feature) => ({
-            id: feature.id,
-            vertices: referencedVertexIds(feature).flatMap((id) => {
+          .map((feature) => {
+            const vertices = referencedVertexIds(feature).flatMap((id) => {
               const vertex = getVertex(snapshot.vertices, id);
               return vertex === undefined ? [] : [cellOf(vertex.coordinate)];
-            }),
-            edges: featureEdges(feature, snapshot.vertices),
-          })),
+            });
+            const edges = featureEdges(feature, snapshot.vertices);
+            return { id: feature.id, vertices, edges, box: boxOf([...vertices, ...edges.flat()]) };
+          }),
       ),
     );
   };
   return (leafIds, before, after) => {
     const joining = new Set(leafIds);
-    const others = (collected ??= collect()).filter(({ id }) => !joining.has(id));
     const [old, next] = [before.flatMap(edgesOf), edgesOf(after)];
+    const oldBox = boxOf(old.flat());
+    // 離れた地物は、辺を 1 本ずつ比べずに飛ばす。隣は全部の年から集めるので、数が多い。
+    const others = (collected ??= collect()).filter(({ id, box }) => !joining.has(id) && boxesTouch(box, oldBox));
     const oldPoints = new Set(old.map(([a]) => keyOf(a)));
     const nextPoints = new Set(next.map(([a]) => keyOf(a)));
     const [oldTurns, nextTurns] = [onEveryTurn(old), onEveryTurn(next)];
-    const [south, north] = old.reduce<Range>(([low, high], [{ y }]) => [Math.min(low, y), Math.max(high, y)], [Infinity, -Infinity]);
+    const [south, north] = oldBox.y;
     return others.every(({ vertices, edges }) =>
       vertices.every((p) => {
+        if (p.y < south || p.y > north) return true;
         const key = keyOf(p);
-        return !oldPoints.has(key) || nextPoints.has(key);
+        if (nextPoints.has(key)) return true;
+        if (oldPoints.has(key)) return false;
+        const [point] = inFirstTurn([p, p]);
+        return !liesOn(point, oldTurns) || liesOn(point, nextTurns);
       }) &&
       edges.every((edge) => {
         const [low, high] = rangeOn('y', edge);

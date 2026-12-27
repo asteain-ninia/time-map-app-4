@@ -14,6 +14,7 @@ import { checkDrillable, DRILL_CHECK_STATUS, DRILL_REJECT } from '../domain/dril
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkSplittable, createClosedKnifeLine, SPLIT_CHECK_STATUS } from '../domain/knife/index';
+import { piecesKeepOutline } from '../domain/knife/split-geometry';
 import { createMergeVertexReuseCheck } from '../domain/vertex-reuse';
 import { createNeighbourBorders } from '../domain/merge/neighbour-borders';
 import { propertyInherit, propertyNew } from '../domain/merge/decision';
@@ -21,6 +22,7 @@ import { makeIdPorts } from '../domain/merge/fixtures';
 import { buildMergeProposal, toMergeEditProposal } from '../domain/merge/proposal';
 import { getCalendar } from '../domain/time';
 import { createVertexStore } from '../domain/vertex';
+import { worldAreaOfPlanar } from '../domain/world-ring/world-land';
 
 import { createLiveMergeBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
@@ -92,6 +94,19 @@ describe('針のような面との合体', () => {
     expect(merge(project([...pair, south])).status).toBe('rejected');
   });
 
+  it('隣の角が辺の途中の 1 点だけで接するときも、その点が境から外れるなら断る', () => {
+    const face: readonly LonLat[] = [[5.77, 19.12], [10.92, 18.84], [9.84, 25.64]];
+    const needle: readonly LonLat[] = [[9.8399999, 25.6400001], [7.938237, 16.5773485], [7.938237, 16.5773486]];
+    const pair = [land('T', face, idsOf(face, 'p')), land('N', needle, idsOf(needle, 'n'))];
+    const touching = (corner: LonLat) => {
+      const points: readonly LonLat[] = [corner, [8.5178225, 17.679298], [11.0928225, 17.539298]];
+      return merge(project([...pair, land('S', points, idsOf(points, 's'))])).status;
+    };
+    expect(touching([9.8753225, 18.896798])).toBe('rejected');
+    // 辺に触れない隣なら、同じ合体が確定する。
+    expect(touching([9.8753225, 18.8])).toBe(PROCESS_STATUS.Committed);
+  });
+
   it('画面の合体の道具で確定できる', () => {
     let root = lands();
     const bootstrap = createMergeBootstrap(() => root, () => Y(1000), createSharedIdMint(() => root), () => ({}));
@@ -156,6 +171,18 @@ describe('針のような線での分割', () => {
     const [target, store] = checkInputs([[152.2672227, 2.0641578], [149.8823743, 6.1566952], [148.1129525, 1.9466007], [150.060535, -0.1392169]]);
     const line = createClosedKnifeLine(pointsOf([[149.8823744, 6.1566953], [148.6027531, 3.0459687], [148.6027531, 3.0459707]]));
     expect(checkSplittable(target, store, line).status).toBe(SPLIT_CHECK_STATUS.NotSplittable);
+  });
+
+  it('切り口が、元の辺の上の点を丸めた幅より外れていれば断る', () => {
+    const cutAt = (north: number, west: number, top: LonLat): boolean => {
+      const [target, store] = checkInputs([[0, 0], [10, 0], [10, north], [0, 10]]);
+      const halves: readonly (readonly LonLat[])[] = [[[0, 0], [west, 0], top, [0, 10]], [[west, 0], [10, 0], [10, north], top]];
+      return piecesKeepOutline(target, store, halves.map((points) => worldAreaOfPlanar([[pointsOf(points)]])));
+    };
+    // 緯線に平行な辺の上の点は、丸めても辺から外れない。
+    expect([10, 9.9999999, 10.0000001, 9.9999998].map((lat) => cutAt(10, 5, [5, lat]))).toEqual([true, false, false, false]);
+    // 斜めの辺は (5, 10.50000055) を通る。丸めた点は半目盛り外れる。
+    expect([10.5000004, 10.5000005, 10.5000006, 10.5000007].map((lat) => cutAt(11.0000011, 5, [5, lat]))).toEqual([false, true, true, false]);
   });
 });
 

@@ -40,8 +40,10 @@ export const APP_PREFS_FILE = 'app-prefs.json';
 
 /** 読み書きに必要な最小限のファイルシステム操作。単体テストで差し替えられるよう注入する。 */
 export interface AppPrefsFs {
-  /** ファイルを読み込む。存在しない場合は reject してよい。呼び出し側が既定値を使用する。 */
+  /** ファイルを読み込む。存在しない場合は、`code` が `ENOENT` のエラーで reject する。 */
   readFile: (path: string) => Promise<string>;
+  /** 指定したミリ秒だけ待つ（読めなかったときに読み直すまでの間）。 */
+  wait: (ms: number) => Promise<void>;
   /**
    * 書き込みに使うファイルシステム操作。一時ファイルへの書き込み、fsync、名前変更の順で処理する。
    * プロジェクトの保存と同じ `atomicWrite` を用いる。増分 8D の再手直しで変更した。
@@ -60,6 +62,7 @@ export interface AppPrefsFs {
 /** 本番環境用の {@link AppPrefsFs} 実装。 */
 export const nodeAppPrefsFs: AppPrefsFs = {
   readFile: (path) => fsReadFile(path, 'utf8'),
+  wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
   atomic: nodeFsOps,
   token: () => randomUUID(),
   mkdir: async (dir) => {
@@ -196,23 +199,34 @@ export function mergeAppPrefs(current: AppPrefs, patch: Partial<AppPrefs>): AppP
   };
 }
 
+/** ファイルが読めなかったときに、読み直すまで待つ時間（ミリ秒）。この回数だけ読み直す。 */
+const READ_RETRY_WAITS_MS = [100, 300] as const;
+
 /**
- * 設定ファイルを読み込む。ファイルが存在しない場合、破損している場合、読み込めない場合は、
- * いずれも例外を投げず既定値を返す。
+ * 設定ファイルの値を読む。存在しない場合と破損している場合は既定値とする。ほかのアプリ（ウイルス対策や
+ * 同期のソフトなど）が使っていて読めない場合は、少し待って読み直し、それでも読めなければ例外を投げる。
+ * 値が分からないことを「ファイルが無い」と同じに扱うと、書き込みがほかの項目を既定値で消し、保存が
+ * 既定の世代数で古い世代を消す（B963）。
  */
 export async function readAppPrefs(env: AppPrefsEnv): Promise<AppPrefs> {
-  try {
-    return parseAppPrefs(await env.fs.readFile(appPrefsPath(env.userDataDir)));
-  } catch {
-    return DEFAULT_APP_PREFS;
+  const path = appPrefsPath(env.userDataDir);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return parseAppPrefs(await env.fs.readFile(path));
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code === 'ENOENT') return DEFAULT_APP_PREFS;
+      const waitMs = READ_RETRY_WAITS_MS[attempt];
+      if (waitMs === undefined) throw error;
+      await env.fs.wait(waitMs);
+    }
   }
 }
 
 /** {@link writeAppPrefs} の結果。失敗のときは元のエラーを返し、画面の文と診断ログは呼び出し側が作る。 */
 export type AppPrefsFileWriteResult =
   | { readonly ok: true; readonly prefs: AppPrefs }
-  /** `prefs` は、いまディスクにある値。 */
-  | { readonly ok: false; readonly prefs: AppPrefs; readonly error: unknown };
+  /** `prefs` は、いまディスクにある値。ファイルを読めず、分からなければ null。 */
+  | { readonly ok: false; readonly prefs: AppPrefs | null; readonly error: unknown };
 
 /**
  * 部分更新を併合して設定ファイルに書き込む。例外は投げず、書き込みの成否を返す（増分 8D の
@@ -222,13 +236,19 @@ export type AppPrefsFileWriteResult =
  * 前提だったためである。8D で自動保存の間隔と世代数をここに追加したことで、
  * この前提が成り立たなくなった。画面には「適用しました」と表示され、その起動中は新しい世代数が
  * 有効になるものの、再起動すると既定値に戻り、次の保存でバックアップ世代がまとめて削除されていた。
- * 書き込みに失敗した場合は `ok: false` と、現在ディスク上にある値を返す。
+ * 書き込みに失敗した場合は `ok: false` と、現在ディスク上にある値を返す。いまの値を読めない場合も、
+ * 書き込まずに `ok: false` を返す（B963）。
  */
 export async function writeAppPrefs(
   env: AppPrefsEnv,
   patch: Partial<AppPrefs>,
 ): Promise<AppPrefsFileWriteResult> {
-  const current = await readAppPrefs(env);
+  let current: AppPrefs;
+  try {
+    current = await readAppPrefs(env);
+  } catch (error) {
+    return { ok: false, prefs: null, error };
+  }
   const next = mergeAppPrefs(current, patch);
   const path = appPrefsPath(env.userDataDir);
   try {

@@ -14,7 +14,7 @@ import {
   type AnchorEditSource,
   type AnchorEditTable,
 } from '../../domain/editing/anchor-edit';
-import { useModalKeydown, useModalRegistration } from '../a11y/index';
+import { keepFocusOnBackdropPress, useModalKeydown, useModalRegistration } from '../a11y/index';
 import { FEATURE_NAME_TEXT } from '../strings';
 import { formatTimePoint } from '../timeline/time-display';
 
@@ -99,7 +99,10 @@ export function AnchorEditDialog({ table, context, onConfirm, onCancel, onModalC
         className="impact-confirm-backdrop"
         data-testid="anchor-edit-backdrop"
         aria-hidden="true"
-        onPointerDownCapture={(e) => e.stopPropagation()}
+        onPointerDownCapture={(e) => {
+          e.stopPropagation();
+          keepFocusOnBackdropPress(e);
+        }}
         onClickCapture={(e) => e.stopPropagation()}
       />
       <div

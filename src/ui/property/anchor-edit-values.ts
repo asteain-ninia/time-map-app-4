@@ -8,10 +8,11 @@ import type { GeoParams } from '../../domain/geo/geo-params';
 import { lineLengthKm, multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import { alignMultiPolygon } from '../../domain/geo/seam';
 import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
-import { RING_KIND } from '../../domain/ring';
+import { RING_KIND, shapeCirclesWorld, type Shape } from '../../domain/ring';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
-import { getVertex } from '../../domain/vertex';
+import { getVertex, type VertexStore } from '../../domain/vertex';
+import { shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
 import { boundsOfAreaParts } from '../map/circular-bounds';
 
 import { ANCHOR_EDIT_STRINGS as S } from './anchor-edit-strings';
@@ -30,6 +31,16 @@ function textOr(value: string | undefined): string {
   return value === undefined || value.trim() === '' ? S.none : value;
 }
 
+/** 面情報の形の面積（km²）。右サイドバーと同じく、世界を一周する輪は記録された輪の種類ごとに測る（技術方針 §6.27）。 */
+function leafAreaKm2(shape: Shape, store: VertexStore, geoParams: GeoParams): number | undefined {
+  if (shapeCirclesWorld(shape)) {
+    const area = shapeAreaKm2(shape, (id) => getVertex(store, id)?.coordinate, geoParams);
+    return area > 0 ? area : undefined;
+  }
+  const resolved = resolveLeafShape(shape, store);
+  return resolved === undefined ? undefined : multiPolygonAreaKm2(resolved, geoParams);
+}
+
 function shapeText({ entry, feature }: AnchorEditRecord, geoParams: GeoParams): string {
   const store = entry.anchor.snapshot.vertices;
   const points = referencedVertexIds(feature).flatMap((id) => getVertex(store, id)?.coordinate ?? []);
@@ -42,11 +53,11 @@ function shapeText({ entry, feature }: AnchorEditRecord, geoParams: GeoParams): 
     return [formatLengthKm(lineLengthKm(points, geoParams)), vertexCount].join(S.valueSeparator);
   }
   if (feature.kind !== FEATURE_KIND.Leaf) return S.none;
-  const area = resolveLeafShape(feature.shape, store);
+  const area = leafAreaKm2(feature.shape, store, geoParams);
   const outer = feature.shape.rings.filter((r) => r.kind === RING_KIND.Territory).length;
   const holes = feature.shape.rings.length - outer;
   return [
-    ...(area === undefined ? [] : [formatAreaKm2(multiPolygonAreaKm2(area, geoParams))]),
+    ...(area === undefined ? [] : [formatAreaKm2(area)]),
     vertexCount,
     ...(outer > 1 ? [S.enclaveCount(outer - 1)] : []),
     ...(holes > 0 ? [S.holeCount(holes)] : []),
