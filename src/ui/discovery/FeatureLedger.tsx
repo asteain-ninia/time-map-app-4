@@ -348,7 +348,7 @@ function LedgerRowView(props: {
       <span
         className="ledger__color"
         data-testid={`ledger-color-${id}`}
-        style={{ background: row.color }}
+        style={{ backgroundColor: row.color }}
         aria-hidden="true"
       />
       <span

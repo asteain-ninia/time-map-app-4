@@ -187,6 +187,23 @@ export function reactWheelRestrictedSyntax() {
   ];
 }
 
+/** 値に `url()` を書けて、画像などの読み込みが起きる CSS の欄。 */
+const LOADING_STYLE_KEYS = '^(background|backgroundImage|borderImage|borderImageSource|listStyle|listStyleImage|mask|maskImage|content|cursor|filter)$';
+
+/**
+ * `style` の、画像を読み込める欄へ値を渡すことの禁止（§5.126）。ファイルの中の文字列に
+ * `url("file://相手のPC/…")` と書いてあると、表示しただけで相手の PC へ接続する。
+ */
+export function loadingStyleRestrictedSyntax() {
+  return [
+    {
+      selector: `JSXAttribute[name.name='style'] Property[key.name=/${LOADING_STYLE_KEYS}/]:not([value.type='Literal'])`,
+      message:
+        'この CSS の欄は url() を受け付けるので、値を渡さない。色は backgroundColor に渡す（開発ガイド §5.126）。',
+    },
+  ];
+}
+
 /**
  * 点の包含の述語。輪の包含を「先頭の頂点 1 点」でこれに聞くと、先頭の頂点が縁に乗ったときに
  * 「中に無い」と読む（B109。bughunt2 でも結合と刃物で同じ形を直した）。輪どうしは
