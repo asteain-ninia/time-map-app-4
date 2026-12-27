@@ -145,6 +145,19 @@ describe('国 A と「B 直轄領」の結合（B254）', () => {
     expectClean(after);
   });
 
+  it('国 B が終わった後の年に、最上位の面になっている「B 直轄領」だった土地を結合しても、できた国の直轄領は 1 つ', () => {
+    const root = project([
+      ...nation('A', 0),
+      rec('B', [500, 1500, agg('B')]),
+      ...nation('B', 5).slice(1),
+    ]);
+    const after = commitMerge(root, ['A', 'B直'], undefined, undefined, Y(1600));
+    expect(standing(after, 1599)).toEqual(standing(root, 1599));
+    expect(standing(after, 1600)).toEqual(['B直^R', 'R^-', 'a^R', 'b^-', '直^R']);
+    expect(landOf(after, 1600).columns).toEqual([[1, 2]]);
+    expectClean(after);
+  });
+
   it('名前などは、プロパティの引き継ぎ元に選んだほうの直轄領から取る。別の国の直轄領を選んだら、その直轄領から', () => {
     const named = direct('B直', 6, 'B');
     const feature = named.feature as LeafFeature;
