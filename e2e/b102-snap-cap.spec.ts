@@ -257,8 +257,9 @@ test('拡大した表示では小さな窓でも設定の 50px のまま効く',
     const mid = await worldToClient(page, pair.grab);
     await page.mouse.move(mid.x + 40, mid.y);
     for (let i = 0; i < 40 && (await liveCamera(page)).zoom < 8; i += 1) {
+      const beforeZoom = (await liveCamera(page)).zoom;
       await page.mouse.wheel(0, -240);
-      await page.waitForTimeout(50);
+      await expect.poll(async () => (await liveCamera(page)).zoom).toBeGreaterThan(beforeZoom);
     }
     const zoom = (await liveCamera(page)).zoom;
     expect(zoom).toBeGreaterThanOrEqual(8);
