@@ -56,9 +56,10 @@ import { createAnchorEntry, changeStart, deleteAnchor, setEnd, applyPastEdit, no
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature, withColor, withParentId, type Feature, type LeafFeature, type LineFeature } from '../feature';
-import { buildForest } from '../hierarchy/forest';
+import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
+import { eachInOwnSeries } from '../deletion/fixtures';
 import { validateHierarchy } from '../hierarchy/validate';
-import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, isAlternationValid, RING_KIND, withHoleRingParent, type Ring } from '../ring';
 import { addVertexToLeafRing, deleteLeafVertex, deleteLineVertex, commandResultFromEditResult, type FeatureEditResult } from '../editing/edit-ops';
 import { EMPTY_SELECTION, withActiveFeature, withVertexSet, type SelectionState } from '../selection/state';
@@ -75,8 +76,10 @@ import { serialize, projectsEqual, type DomainProject, type FeatureHistory, type
 // eslint-disable-next-line no-restricted-imports
 import { deserialize } from '../persistence/serialize';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
-import { checkConsistency, INCONSISTENCY, type Inconsistency } from '../persistence/consistency';
-import { repairOptionsFor } from '../persistence/repair';
+import {
+  checkConsistency, distinctAnchorTimes, INCONSISTENCY, NEVER_EXISTS_DETAIL, type Inconsistency,
+} from '../persistence/consistency';
+import { repairOptionsFor, REPAIR_OPTION } from '../persistence/repair';
 import { repairAndRecheck } from '../persistence/fixtures-repair';
 
 export const CAL = getCalendar('gregorian');
@@ -232,7 +235,7 @@ export function multiAnchorHistory(
 export type FeatureKindTag = 'leaf' | 'point' | 'hole' | 'aggregate';
 
 /** Generate a valid, spatially-disjoint project mixing leaf/point/hole/aggregate. */
-export function projectArb(): fc.Arbitrary<DomainProject> {
+function projectArbRaw(): fc.Arbitrary<DomainProject> {
   const kindArb: fc.Arbitrary<FeatureKindTag> = fc.constantFrom(
     'leaf',
     'point',
@@ -347,16 +350,18 @@ export function ringGeometryValid(project: DomainProject): boolean {
  * drag can legitimately open an inter-child gap; that is a conflict-resolution
  * class, checked on the base only via {@link aggregateUnionValid}).
  */
+function presentIds(project: DomainProject): ReadonlySet<FeatureId> {
+  return new Set(project.histories.flatMap((h) =>
+    h.series.entries.flatMap((e) => e.anchor.snapshot.features.map((f) => f.id)),
+  ));
+}
 export function hierarchyTopologyValid(project: DomainProject): boolean {
-  for (const h of project.histories) {
-    for (const e of h.series.entries) {
-      const features = e.anchor.snapshot.features;
-      buildForest(features); // cycle-safe construction
-      const res = validateHierarchy(features, { flagEmptyAggregates: false });
-      const topo = res.violations.filter(
-        (v) => v.kind !== 'aggregate-shape-mismatch' && v.kind !== 'shape-unresolved',
-      );
-      if (topo.length > 0) return false;
+  const presentInSomeYear = presentIds(project);
+  for (const time of distinctAnchorTimes(project.histories, CAL)) {
+    const slice = existingSliceAt(project.histories, time, CAL);
+    const res = validateHierarchy(slice.features, { flagEmptyAggregates: false, presentInSomeYear });
+    if (res.violations.some((v) => v.kind !== 'aggregate-shape-mismatch' && v.kind !== 'shape-unresolved')) {
+      return false;
     }
   }
   return true;
@@ -364,16 +369,16 @@ export function hierarchyTopologyValid(project: DomainProject): boolean {
 
 /** Derived-aggregate (派生集約 = 子の和) geometry: base-project-only (see above). */
 export function aggregateUnionValid(project: DomainProject): boolean {
-  for (const h of project.histories) {
-    for (const e of h.series.entries) {
-      const res = validateHierarchy(e.anchor.snapshot.features, {
-        flagEmptyAggregates: false,
-        vertexStore: e.anchor.snapshot.vertices,
-      });
-      const aggViolations = res.violations.filter(
-        (v) => v.kind === 'aggregate-shape-mismatch' || v.kind === 'shape-unresolved',
-      );
-      if (aggViolations.length > 0) return false;
+  const presentInSomeYear = presentIds(project);
+  for (const time of distinctAnchorTimes(project.histories, CAL)) {
+    const slice = existingSliceAt(project.histories, time, CAL);
+    const res = validateHierarchy(slice.features, {
+      flagEmptyAggregates: false,
+      presentInSomeYear,
+      vertexStore: sliceVertexStore(slice),
+    });
+    if (res.violations.some((v) => v.kind === 'aggregate-shape-mismatch' || v.kind === 'shape-unresolved')) {
+      return false;
     }
   }
   return true;
@@ -855,6 +860,55 @@ export function corrupt(
  * `stuck` is set if inconsistencies remain but NO offered option is certified safe
  * (the repair catalogue cannot resolve the project without growing the report).
  */
+/** 所有者の裁定で「そのまま残す」だけが許される集約地物の行。読み込みは完了できるが、検査は行を残す。 */
+function keepableEmptyAggregate(i: Inconsistency): boolean {
+  if (i.kind !== INCONSISTENCY.ShapePreservation || i.detail !== NEVER_EXISTS_DETAIL.Aggregate) return false;
+  const options = repairOptionsFor(i);
+  return options.length === 1 && options[0]!.id === REPAIR_OPTION.KeepEmptyAggregate;
+}
+export function loadReadyReport(report: { readonly inconsistencies: readonly Inconsistency[] }): boolean {
+  return report.inconsistencies.every(keepableEmptyAggregate);
+}
+
+// 表示名の変更は別の問題と数えない。時刻・対象・欠けの違いは別の行として数える。
+function issueKey(issue: Inconsistency): string {
+  return JSON.stringify([
+    issue.kind, issue.detail, issue.featureIds, issue.atTime, issue.timeRange,
+    issue.missingVertexIds, issue.ringId, issue.ringViolations,
+  ]);
+}
+
+/** 同じ行が二つになった場合も、増えた一行を返す。 */
+export function addedInconsistencies(
+  before: readonly Inconsistency[],
+  after: readonly Inconsistency[],
+): readonly Inconsistency[] {
+  const counts = new Map<string, number>();
+  for (const issue of before) {
+    const key = issueKey(issue);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return after.filter((issue) => {
+    const key = issueKey(issue);
+    const count = counts.get(key) ?? 0;
+    if (count === 0) return true;
+    counts.set(key, count - 1);
+    return false;
+  });
+}
+
+// 明示的な「そのまま残す」行だけは新規を許すが、同じ行の水増しは許さない。
+export function onlyNewKeepRows(before: readonly Inconsistency[], after: readonly Inconsistency[]): boolean {
+  const added = addedInconsistencies(before, after);
+  const seen = new Set(before.map(issueKey));
+  return added.length > 0 && added.every((issue) => {
+    const key = issueKey(issue);
+    if (!keepableEmptyAggregate(issue) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export function repairToFixpoint(project: DomainProject): {
   project: DomainProject;
   converged: boolean;
@@ -865,11 +919,11 @@ export function repairToFixpoint(project: DomainProject): {
   let honestyViolated = false;
   for (let round = 0; round < 60; round += 1) {
     const report = checkConsistency(current, CAL);
-    if (report.ok) return { project: current, converged: true, honestyViolated, stuck: false };
+    if (loadReadyReport(report)) return { project: current, converged: true, honestyViolated, stuck: false };
     const before = report.inconsistencies.length;
 
     let committed: DomainProject | null = null;
-    for (const inc of report.inconsistencies) {
+    for (const inc of report.inconsistencies.filter((i) => !keepableEmptyAggregate(i))) {
       for (const option of repairOptionsFor(inc)) {
         const applied = repairAndRecheck(current, inc, option.id, CAL);
         const afterLen = applied.remaining.inconsistencies.length;
@@ -884,8 +938,19 @@ export function repairToFixpoint(project: DomainProject): {
         // Production-honesty law: `resolved` must imply the report did not grow AND
         // the targeted inconsistency is gone (受け入れ基準5 contract).
         if (applied.resolved && (grew || !targetGone)) honestyViolated = true;
-        // Commit the first SAFE, PROGRESSING repair (framework-certified resolved).
-        if (committed === null && applied.resolved && afterLen < before) {
+        // UI は利用者が欠けた地物の除外・所属解除など明示的な修復を選んだ後、最後の子を失った集約地物を
+        // 別の「そのまま残す」行で確認する。repairAndRecheck はこの新行のため resolved=false と答える。
+        // ほかの問題を増やす修復はこれまでどおり採用しない。
+        const previousActionable = report.inconsistencies.filter((i) => !keepableEmptyAggregate(i));
+        const nextActionable = applied.remaining.inconsistencies.filter((i) => !keepableEmptyAggregate(i));
+        const added = addedInconsistencies(report.inconsistencies, applied.remaining.inconsistencies);
+        const leavesOnlyAllowedNewRows = targetGone &&
+          nextActionable.length < previousActionable.length &&
+          onlyNewKeepRows(report.inconsistencies, applied.remaining.inconsistencies);
+        if (applied.resolved && added.length > 0) honestyViolated = true;
+        if (committed === null && (
+          (applied.resolved && afterLen < before && added.length === 0) || leavesOnlyAllowedNewRows
+        )) {
           committed = applied.project;
         }
       }
@@ -898,7 +963,7 @@ export function repairToFixpoint(project: DomainProject): {
   }
   return {
     project: current,
-    converged: checkConsistency(current, CAL).ok,
+    converged: loadReadyReport(checkConsistency(current, CAL)),
     honestyViolated,
     stuck: false,
   };
@@ -987,7 +1052,7 @@ export function lineFeature(id: string, ox: number, oy: number): { feature: Feat
 export type FeatureKindTag2 = 'leaf' | 'point' | 'hole' | 'line' | 'aggregate';
 
 /** Like projectArb() but ALSO mints line features (so deleteLineVertex applies). */
-export function projectArb2(): fc.Arbitrary<DomainProject> {
+function projectArb2Raw(): fc.Arbitrary<DomainProject> {
   const kindArb: fc.Arbitrary<FeatureKindTag2> = fc.constantFrom(
     'leaf',
     'point',
@@ -1400,7 +1465,7 @@ export function corrupt3(
       const leafHist: number[] = [];
       for (let i = 0; i < histories.length; i += 1) {
         const feats = histories[i]!.series.entries[0]!.anchor.snapshot.features;
-        if (feats.length === 1 && feats[0]!.kind === 'leaf') leafHist.push(i);
+        if (feats.length === 1 && feats[0]!.kind === 'leaf' && feats[0]!.parentId === undefined) leafHist.push(i);
         if (leafHist.length === 2) break;
       }
       if (leafHist.length < 2) return null;
@@ -1680,7 +1745,7 @@ export function mixedGranularityHistory(
 }
 
 /** Like projectArb() but every anchor start is a MIXED-granularity TimePoint. */
-export function projectArbMixed(): fc.Arbitrary<DomainProject> {
+function projectArbMixedRaw(): fc.Arbitrary<DomainProject> {
   const kindArb: fc.Arbitrary<FeatureKindTag> = fc.constantFrom('leaf', 'point', 'hole', 'aggregate');
   return fc
     .array(
@@ -1931,7 +1996,7 @@ export function corruptThenRepairStep(
   if (!fix.converged) {
     throw new Error(`[stateful] live corruption "${tag}" did not converge (stuck=${fix.stuck})`);
   }
-  if (!checkConsistency(fix.project, CAL).ok) {
+  if (!loadReadyReport(checkConsistency(fix.project, CAL))) {
     throw new Error(`[stateful] post-repair live project still inconsistent for "${tag}"`);
   }
   const rt = boundaryRoundTrips(fix.project);
@@ -2219,7 +2284,7 @@ export function layoutBoundedWindows(
 }
 
 /** Like projectArb() but every history carries BOUNDED [start,end) windows + gaps. */
-export function projectArbBounded(): fc.Arbitrary<DomainProject> {
+function projectArbBoundedRaw(): fc.Arbitrary<DomainProject> {
   const kindArb: fc.Arbitrary<FeatureKindTag> = fc.constantFrom('leaf', 'point', 'hole', 'aggregate');
   return fc
     .array(
@@ -2321,7 +2386,7 @@ export class OverlapCorruptRepairStatefulCmd implements fc.Command<ProjectModel,
     if (!fix.converged) {
       throw new Error(`[stateful] live INV-2 overlap did not converge (stuck=${fix.stuck})`);
     }
-    if (!checkConsistency(fix.project, CAL).ok) {
+    if (!loadReadyReport(checkConsistency(fix.project, CAL))) {
       throw new Error('[stateful] post-repair live bounded project still inconsistent');
     }
     const rt = boundaryRoundTrips(fix.project);
@@ -2335,4 +2400,20 @@ export class OverlapCorruptRepairStatefulCmd implements fc.Command<ProjectModel,
   toString(): string {
     return 'overlap-corrupt→repair';
   }
+}
+
+export function projectArb(): fc.Arbitrary<DomainProject> {
+  return projectArbRaw().map((p) => ({ ...p, histories: eachInOwnSeries(p.histories, CAL) }));
+}
+
+export function projectArb2(): fc.Arbitrary<DomainProject> {
+  return projectArb2Raw().map((p) => ({ ...p, histories: eachInOwnSeries(p.histories, CAL) }));
+}
+
+export function projectArbMixed(): fc.Arbitrary<DomainProject> {
+  return projectArbMixedRaw().map((p) => ({ ...p, histories: eachInOwnSeries(p.histories, CAL) }));
+}
+
+export function projectArbBounded(): fc.Arbitrary<DomainProject> {
+  return projectArbBoundedRaw().map((p) => ({ ...p, histories: eachInOwnSeries(p.histories, CAL) }));
 }

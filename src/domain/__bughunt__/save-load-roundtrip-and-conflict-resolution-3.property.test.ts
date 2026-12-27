@@ -2,15 +2,8 @@
 // ファイル単位でしか並列に分配されないので割ってある（開発ガイド §1.12）。
 
 import fc from 'fast-check';
-import { describe, it, vi } from 'vitest';
+import { describe, it } from 'vitest';
 
-// 土台は下位領域の記録を集約地物の歴史の錨の中に書いた形なので、置き場の検出は数えない（理由は
-// `nested-base-consistency.ts`）。修復もこの口から検査を読む。
-vi.mock('../persistence/consistency', async (importActual) =>
-  (await import('./nested-base-consistency')).withoutRecordPlacement(
-    await importActual<typeof import('../persistence/consistency')>(),
-  ),
-);
 import { checkConsistency, type Inconsistency } from '../persistence/consistency';
 import {
   CAL,
@@ -27,6 +20,7 @@ import {
   corruptOverlapEnd,
   projectArbBounded,
   repairToFixpoint,
+  loadReadyReport,
 } from './save-load-roundtrip-and-conflict-resolution.arbitraries';
 
 describe('bug hunt #4 / INV-2 overlap corruption (seed 46001)', () => {
@@ -59,7 +53,7 @@ describe('bug hunt #4 / INV-2 overlap corruption (seed 46001)', () => {
           throw new Error(`INV-2 overlap repair did not converge (stuck=${fix.stuck})`);
         }
         const finalReport = checkConsistency(fix.project, CAL);
-        if (!finalReport.ok) {
+        if (!loadReadyReport(finalReport)) {
           throw new Error(
             `post-repair still inconsistent: ${finalReport.inconsistencies.map((i) => i.kind).join(', ')}`,
           );
