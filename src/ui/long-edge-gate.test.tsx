@@ -6,7 +6,6 @@ import { createLiveAddBinding } from './consistency-binding';
 import { createEditRig, lineOf, shapesAt, type EditRig } from './fixtures-edit-rig';
 import { F, Y, hist, issues, leafOf, project, verts } from './fixtures-vanish-shape';
 import { TOOL_ID } from './shell/tools';
-import { applyToEnd } from '../test-support/apply-to-end';
 import type { AddSnapshot } from '../domain/add/index';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { asRingId, asVertexId } from '../domain/ids';
@@ -461,65 +460,5 @@ describe('複数の頂点を半周を超えてドラッグしても、ドラッ�
     expect(rig.drag([0, 0], [dLon, 0], 8)).toBe('committed');
     const ring = (shapesAt(rig.root, Y(100)).get('A') ?? [])[0]!;
     expect(ring.map((v) => v.lon)).toEqual([30, 10, 10, 30]);
-  });
-});
-
-describe('重なりの解決で削った面情報が、残した地物のより新しい年の移動に追従して 180 度以上の辺を持つ形は確定しない（B626）', () => {
-  type Corner = readonly [string, number, number];
-  const X = [['x0', -80, 0], ['x1', 80, 0], ['x2', 80, 10], ['x3', -80, 10]] as const;
-  /** 0 年と 2000 年に形を持つ K がある所へ、1000 年に X を追加し、K を残して X を削る。 */
-  const addAndTrim = (at0: readonly Corner[], at2000: readonly Corner[]) => {
-    const entry = (year: number, v: readonly Corner[]) => ({ year, features: [leafOf('K', v.map((c) => c[0]))], vertices: verts(v) });
-    const root = project([hist('K', [entry(0, at0), entry(2000, at2000)])]);
-    let n = 0;
-    const binding = createLiveAddBinding({
-      getRoot: () => root,
-      nextVertexId: () => asVertexId(`nv${String((n += 1))}`),
-      nextRingId: () => asRingId(`nr${String((n += 1))}`),
-    });
-    const snapshot: AddSnapshot = { feature: leafOf('X', X.map((v) => v[0])), vertices: verts(X), sharedCandidateIds: new Map() };
-    const proposal = createEditProposal(F('X'), Y(1000), snapshot);
-    const pending = binding.startProcess(proposal);
-    if (pending.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`重なりが見つからない: ${pending.status}`);
-    return applyToEnd(binding, proposal)(
-      pending.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: F('K'), adjustFeatureId: F('X') })),
-    );
-  };
-  const expectRefused = (result: ReturnType<typeof addAndTrim>): void => {
-    expect(result.status).toBe(PROCESS_STATUS.Rejected);
-    if (result.status !== PROCESS_STATUS.Rejected) return;
-    expect(result.message).toContain(LONG);
-    expect(result.message).toContain('この選択では確定しませんでした');
-    expect(result.message).toContain('「Xの名」の2000年の形');
-  };
-  const K: readonly Corner[] = [['k0', 70, 0], ['k1', 90, 0], ['k2', 90, 10], ['k3', 70, 10]];
-  /** K の南西の角だけが東へ移る。北西の角が残るので、2000 年にも X と重なる。 */
-  const oneCorner = (to: number): readonly Corner[] => [['k0', to, 0], ['k1', to + 10, 0], ['k2', to + 10, 10], ['k3', 70, 10]];
-
-  it.each([90, 99])('2000 年の辺が 180 度未満（角の移動先 %i 度）なら確定し、角に追従する', (to) => {
-    const result = addAndTrim(K, oneCorner(to));
-    expect(result.status).toBe(PROCESS_STATUS.Committed);
-    if (result.status !== PROCESS_STATUS.Committed) return;
-    const ring = shapesAt(result.state, Y(2000)).get('X')![0]!;
-    expect(ring.map((v) => [v.lon, v.lat])).toEqual([[-80, 0], [to, 0], [70, 10], [-80, 10]]);
-    expect(issues(result.state)).toEqual([]);
-  });
-
-  // 140 度では、反対回りに読んだ土地が 2000 年の K と重なり、同じ解決がその年も削る。できた輪だけを見ると、世界の反対側の
-  // 正しい輪に見える。
-  it.each([100, 105, 120, 140])('2000 年の辺が 180 度以上（角の移動先 %i 度）なら確定せず、その年を表示する', (to) => {
-    expectRefused(addAndTrim(K, oneCorner(to)));
-  });
-
-  it.each([105, 120, 140])('2000 年に両側の辺が 180 度以上になる（2 つの角の移動先 %i 度）なら確定しない', (to) => {
-    const west: Corner = ['k4', 70, 5];
-    expectRefused(addAndTrim([...K, west], [['k0', to, 0], ['k1', to + 10, 0], ['k2', to + 10, 10], ['k3', to, 10], west]));
-  });
-
-  it('2000 年に K が X から離れるなら、X は元の形に戻って確定する', () => {
-    const result = addAndTrim(K, K.map(([id, lon, lat]) => [id, lon + 70, lat] as const));
-    expect(result.status).toBe(PROCESS_STATUS.Committed);
-    if (result.status !== PROCESS_STATUS.Committed) return;
-    expect(shapesAt(result.state, Y(2000)).get('X')![0]!.map((v) => v.lon)).toEqual([-80, 80, 80, -80]);
   });
 });

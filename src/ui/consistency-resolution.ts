@@ -286,6 +286,19 @@ function sourceForBrokenRings(
   return withShapeBeforeTrim(work, adjust, raw, rawVertices, time);
 }
 
+/** `time` の年の削る面を、この解決に入る前の形へ戻した根。その年に居ないか、戻せなければ undefined。 */
+function sourceBeforeTrim(
+  original: DomainRoot,
+  work: DomainRoot,
+  adjustId: FeatureId,
+  time: TimePoint,
+): DomainRoot | undefined {
+  const adjust = featureByIdAt(work, time, adjustId);
+  const raw = featureByIdAt(original, time, adjustId);
+  if (adjust?.kind !== 'leaf' || raw?.kind !== 'leaf') return undefined;
+  return withShapeBeforeTrim(work, adjust, raw, verticesAt(original, time), time);
+}
+
 /** 削る年ごとに区切る削り（{@link applyResolutionAt}）。削れなければ undefined を返す。 */
 type TrimSteps = Generator<void, DomainRoot | undefined, void>;
 
@@ -306,7 +319,7 @@ const NOTHING_WITHHELD: ReadonlySet<VertexId> = new Set();
  * `rows` は同じ回に当てる全部の行（当てる順）。同じ地物を削る行が 2 つ以上あれば、残す側の地物を合わせて見て、
  * 合わせて全部覆われる年は一部ずつ削らずに存在を切る（B668。下の `resolveWith` の注記）。渡さなければ 1 行ずつ見る。
  *
- * `longEdges` は、削った面の追従でできた長い辺の覚え（B626）。呼び手が削りの後で違反を読む。
+ * `longEdges` は、削った面の追従で長い辺ができた輪の覚え（B626）。呼び手が、確定する形の違反を読む。
  */
 export function applyResolutionAt(
   access: DomainRootAccess,
@@ -346,6 +359,8 @@ export function applyResolutionAt(
     stop: TimePoint | null = null,
     /** 重なりの検出が挙げた次の切れ目（どちらかの面の形が次に変わる年）。無ければ null。 */
     nextSlice: TimePoint | null = null,
+    /** 追従で長い辺ができた輪を、ここへ覚える（B626）。 */
+    followedLong: FollowedLongEdges = longEdges,
   ): TrimSteps {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const adjustId = resolution.adjustFeatureId;
@@ -476,7 +491,7 @@ export function applyResolutionAt(
     // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
     const written: DomainRoot = { ...state, histories };
     const followed = followCitedVerticesAt(state, written, adjustId, time, calendar, later);
-    longEdges.record(written, followed, trimmed, time);
+    followedLong.record(written, followed, trimmed, time);
     const pairs = weldedCorners(adjust, vertices, trimmed, built.vertices, priority);
     // 後追いが後の年の錨を書いていなければ、戻した頂点は後の年に動かない（速さのため、まずこれだけを見る）。
     if (sliding !== undefined && followed !== written) {
@@ -511,6 +526,7 @@ export function applyResolutionAt(
     withheld: ReadonlySet<VertexId>,
     sliding: Set<VertexId> | undefined,
     together: TrimmedTogether | undefined,
+    followedLong: FollowedLongEdges,
   ): TrimSteps {
     const adjustId = resolution.adjustFeatureId;
     const times = conflict.slices ?? [anchorTime];
@@ -531,7 +547,6 @@ export function applyResolutionAt(
       // 重なりの検出が切れ目として挙げた後の年だけ、失った共通の角による隙間を調べる。
       const unbroken = times.length > 1 ? sourceForBrokenRings(state, work, adjustId, time) : undefined;
       let source = unbroken ?? (inside ? work : sourceForGapRetrim(state, work, resolution, time, cutCorners) ?? work);
-      longEdges.noteRead(source, adjustId, time);
       const stop = stopAt(adjustId, time);
       // 同じ回に、この面を削る行がほかにもあるとき: この行の相手だけでは一部が残っても、残すと選んだ相手を合わせると
       // 全部覆われる年は、一部ずつ削らずに存在を切る（B668）。一部ずつ削ると、途中の削りの角が残した面の辺に一直線上の
@@ -549,12 +564,27 @@ export function applyResolutionAt(
         }
         if (covered !== NOT_JUDGED) together.partial.add(timeKeyOf(time));
       }
-      let next = yield* trimAt(source, time, resolution, inside, withheld, sliding, stop, nextSlice);
+      let next = yield* trimAt(source, time, resolution, inside, withheld, sliding, stop, nextSlice, followedLong);
       // 壊れた輪を戻した形は、もう優先した面と重ならなくても採る。削り直せなければ、壊れた形へは戻さずに断る。
       if (unbroken === undefined && source !== work && (next === undefined || next === source)) {
         source = work;
-        longEdges.noteRead(source, adjustId, time);
-        next = yield* trimAt(work, time, resolution, inside, withheld, sliding, stop, nextSlice);
+        next = yield* trimAt(work, time, resolution, inside, withheld, sliding, stop, nextSlice, followedLong);
+      }
+      // 前の年の削りに追従してこの年にできた長い辺が、この年を削っても残るなら、この解決に入る前の形へ戻して削り直す（B626）。
+      // 長い辺は反対回りに読まれるので、追従した形からは正しく削れない。もう重ならない年は、戻した形のままにする。戻した形でも
+      // 残るなら、削り直さない結果のまま進み、確定の関門が断る。
+      if (followedLong.remainsAt(next ?? source, adjustId, time)) {
+        const restored = sourceBeforeTrim(state, work, adjustId, time);
+        const tried = followedLong.fork();
+        const again = restored === undefined
+          ? undefined
+          : yield* trimAt(restored, time, resolution, inside, withheld, sliding, stop, nextSlice, tried);
+        if (restored !== undefined && again !== undefined && !tried.remainsAt(again, adjustId, time)) {
+          tried.forget(adjustId, time);
+          followedLong.adopt(tried);
+          source = restored;
+          next = again;
+        }
       }
       if (next === undefined) return undefined;
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
@@ -611,14 +641,18 @@ export function applyResolutionAt(
   ): TrimSteps {
     const together = togetherFor(rows, resolution.adjustFeatureId);
     const sliding = new Set<VertexId>();
-    const forgetFirst = longEdges.checkpoint();
-    const work = yield* resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding, together);
-    if (work === undefined || sliding.size === 0 || !breaksTrimmedRings(state, work)) return work;
-    const forgetSecond = longEdges.checkpoint();
-    forgetFirst();
-    const again = yield* resolveWith(state, conflict, resolution, sliding, undefined, together);
-    if (again === undefined) forgetSecond();
-    return again ?? work;
+    const first = longEdges.fork();
+    const work = yield* resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding, together, first);
+    if (work !== undefined && sliding.size > 0 && breaksTrimmedRings(state, work)) {
+      const second = longEdges.fork();
+      const again = yield* resolveWith(state, conflict, resolution, sliding, undefined, together, second);
+      if (again !== undefined) {
+        longEdges.adopt(second);
+        return again;
+      }
+    }
+    longEdges.adopt(first);
+    return work;
   };
   return Object.assign(
     (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) =>

@@ -81,6 +81,7 @@ import {
   EDIT_OPERATION,
   editRejectionMessage,
   ringShapeViolationsIntroduced,
+  tagRejectionOperation,
   type RingHierarchyGateViolation,
 } from './ring-hierarchy-gate';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
@@ -866,7 +867,7 @@ function intervalRejectionText(
 ): string {
   const detail = rejected.detail;
   const divergence = Array.isArray(detail) ? detail.find(isVertexDivergence) : undefined;
-  if (divergence === undefined) return editRejectionMessage(rejected);
+  if (divergence === undefined) return editRejectionMessage(tagRejectionOperation(rejected, EDIT_OPERATION.ResolveInterval));
   const year = formatTimePoint(divergence.at);
   // 錨を消すのを断るときは、存在する年を変えたときの文（「○年にも存在するようにすると」）と言い分ける
   // （バグ狩り 2026-11-08 の 2 回目 1-4）。
