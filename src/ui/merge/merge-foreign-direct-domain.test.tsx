@@ -13,7 +13,7 @@ import { planMergeAbsenceCrossings } from '../../domain/merge/later-events';
 import { mergeLaterNotice } from './merge-later-anchors-notice';
 import type { DomainProject } from '../../domain/persistence/index';
 import { featuresAt, verticesAt } from '../live-lookup';
-import { agg, calendar, commitMerge, direct, expectClean, project, rec, standing, tile, Y, type Histories } from './fixtures-commit-merge';
+import { agg, calendar, commitMerge, direct, expectClean, project, rec, standing, tile, Y, type Drawn, type Histories } from './fixtures-commit-merge';
 
 /** 国 `id` の、州 1 つ（列 `column`）と直轄領（列 `column + 1`）。どちらも 10 度四方。 */
 const nation = (id: string, column: number): Histories => [
@@ -130,6 +130,103 @@ describe('国 A と「B 直轄領」の結合（B254）', () => {
     expect(landOf(after, 1300).columns).toEqual([[1, 2]]);
     expect(landOf(after, 1500).columns).toEqual([[1, 2]]);
     expect(standing(after, 1500)).toEqual(['B^-', 'R^-', 'a^R', 'b^B', '直^B', '直^R']);
+    expectClean(after);
+  });
+
+  // B977。U は、結合した年にはふつうの州で、1100〜1250 年だけ B の直轄領である。
+  const turning = (...later: readonly [number, number | undefined, Drawn | null][]): Histories[number] => rec('U', [500, undefined, tile('U', 6, 'B')], ...later);
+  const oneLand = (root: DomainProject, years: readonly number[]): void => {
+    for (const year of years) expect(landOf(root, year).ids.length, `${String(year)} 年の直轄領の数`).toBeLessThanOrEqual(1);
+  };
+
+  it('結合した年にふつうの州だった面が、後の年に B の直轄領に変わる期間も、直轄領は 1 つ（B977）', () => {
+    const root = project([
+      ...nation('A', 0),
+      ...nation('B', 5).slice(0, 2),
+      turning([1100, undefined, direct('U', 6, 'B')], [1250, undefined, tile('U', 6, 'B')]),
+    ]);
+    const after = commitMerge(root, ['A', 'U']);
+    expect(standing(after, 1099)).toEqual(['B^-', 'R^-', 'U^R', 'a^R', 'b^B', '直^R']);
+    expect(standing(after, 1100)).toEqual(['B^-', 'R^-', 'a^R', 'b^B', '直^R']);
+    expect(landOf(after, 1100).columns).toEqual([[1, 2], [6, 7]]);
+    expect(standing(after, 1250)).toEqual(['B^-', 'R^-', 'U^R', 'a^R', 'b^B', '直^R']);
+    expect(landOf(after, 1250).columns).toEqual([[1, 2]]);
+    expectClean(after);
+  });
+
+  it('A に直轄領が無ければ、直轄領に変わる面が、番号も記録もそのまま、その期間だけ、できた国の直轄領になる（B977）', () => {
+    const root = project([
+      ...nation('A', 0).slice(0, 2),
+      ...nation('B', 5).slice(0, 2),
+      turning([1100, undefined, direct('U', 6, 'B')], [1250, undefined, tile('U', 6, 'B')]),
+    ]);
+    const after = commitMerge(root, ['A', 'U']);
+    expect(landOf(after, 1000).ids).toEqual([]);
+    expect(landOf(after, 1100)).toEqual({ ids: ['U'], columns: [[6, 7]] });
+    expect(landOf(after, 1250).ids).toEqual([]);
+    expect(standing(after, 1250)).toContain('U^R');
+    expectClean(after);
+  });
+
+  it('A が 1 枚の面に戻る年に、直轄領に変わる面があっても、同じ番号の地物が 2 つにならない（B977）', () => {
+    // A は 1100 年から 1 枚の面。U は 1100〜1250 年だけ直轄領で、その後はふつうの州。
+    const root = project([
+      rec('A', [500, undefined, agg('A')], [1100, undefined, tile('A', 0)]),
+      rec('a', [500, 1100, tile('a', 0, 'A')]),
+      ...nation('B', 5).slice(0, 2),
+      turning([1100, undefined, direct('U', 6, 'B')], [1250, undefined, tile('U', 6, 'B')]),
+    ]);
+    const after = commitMerge(root, ['A', 'U']);
+    expect(landOf(after, 1100).columns).toEqual([[0, 1], [6, 7]]);
+    expect(landOf(after, 1250).columns).toEqual([[0, 1]]);
+    expect(standing(after, 1250)).toEqual(['B^-', 'R^-', 'U^R', 'b^B', '直^R']);
+    expect(new Set(after.histories.map((h) => h.featureId)).size).toBe(after.histories.length);
+    oneLand(after, [1000, 1100, 1250, 1500]);
+    expectClean(after);
+  });
+
+  it('逆に、「B 直轄領」が後の年にふつうの州へ変わり、また直轄領に戻っても、直轄領は 1 つで土地も残る', () => {
+    const root = project([
+      ...nation('A', 0),
+      ...nation('B', 5).slice(0, 2),
+      rec('B直', [500, undefined, direct('B直', 6, 'B')], [1100, undefined, tile('B直', 6, 'B')], [1250, undefined, direct('B直', 6, 'B')]),
+    ]);
+    const after = commitMerge(root, ['A', 'B直']);
+    for (const [year, columns] of [[1000, [[1, 2], [6, 7]]], [1100, [[1, 2]]], [1250, [[1, 2], [6, 7]]]] as const) {
+      expect(landOf(after, year).ids, `${String(year)} 年`).toHaveLength(1);
+      expect(landOf(after, year).columns, `${String(year)} 年`).toEqual(columns);
+    }
+    expect(standing(after, 1100)).toContain('B直^R');
+    expectClean(after);
+  });
+
+  it('直轄領に変わる年を、ダイアログが言う（B977）', () => {
+    const root = project([
+      ...nation('A', 0),
+      ...nation('B', 5).slice(0, 2),
+      turning([1100, undefined, direct('U', 6, 'B')], [1250, undefined, tile('U', 6, 'B')]),
+    ]);
+    expect(mergeLaterNotice(root.histories, featuresAt(root, Y(1000)), [fid('A'), fid('U')], Y(1000), calendar).inheritedLines).toEqual([
+      '1100年: 「leaf-U」の形を、結合後の地物の直轄領が引き継ぎます。',
+    ]);
+  });
+
+  it('ふつうの州が形を失って再び存在するときは、選択を出さず、元の国 B の州に戻る。土地は失われない', () => {
+    const root = project([
+      ...nation('A', 0),
+      ...nation('B', 5).slice(0, 2),
+      turning([1100, undefined, null], [1250, undefined, tile('U', 6, 'B')]),
+    ]);
+    expect(planMergeAbsenceCrossings(root.histories, [fid('A'), fid('U')], [fid('A')], Y(1000), calendar)).toEqual([]);
+    const after = commitMerge(root, ['A', 'U']);
+    expect(standing(after, 1000)).toContain('U^R');
+    expect(standing(after, 1100)).toEqual(['B^-', 'R^-', 'a^R', 'b^B', '直^R']);
+    expect(standing(after, 1250)).toEqual(['B^-', 'R^-', 'U^B', 'a^R', 'b^B', '直^R']);
+    const landsIn = (r: DomainProject): unknown => {
+      const u = featuresAt(r, Y(1250)).find((f): f is LeafFeature => f.id === fid('U') && f.kind === 'leaf')!;
+      return u.shape.rings.map((ring) => ring.vertexIds.map((id) => verticesAt(r, Y(1250)).byId.get(id)!.coordinate));
+    };
+    expect(landsIn(after)).toEqual(landsIn(root));
     expectClean(after);
   });
 
