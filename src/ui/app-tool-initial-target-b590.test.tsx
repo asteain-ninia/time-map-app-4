@@ -6,8 +6,13 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { createBasicAttributes } from '../domain/attributes';
+import { createCoordinate } from '../domain/coordinate';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
+import { createLineFeature, createPointFeature } from '../domain/feature';
+import { asVertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
+import { createVertex } from '../domain/vertex';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { MERGE_STRINGS } from './merge/strings';
@@ -40,6 +45,13 @@ const c = leafTile('c', 60, 0, 20, 20);
 const s1 = leafTile('s1', 100, 0, 20, 20, 'land');
 const s2 = leafTile('s2', 120, 0, 20, 20, 'land', [s1]);
 
+const vp = createVertex(asVertexId('v-p'), createCoordinate(3, 3));
+const vl = [createVertex(asVertexId('v-l-0'), createCoordinate(3, 17)), createVertex(asVertexId('v-l-1'), createCoordinate(8, 17))];
+const COLOR = a.feature.color;
+/** 点情報 p と線情報 l は、どちらもエーの土地の中にある。 */
+const p = { feature: createPointFeature(fid('p'), createBasicAttributes('p', 0, 1), COLOR, vp.id), vertices: [vp] };
+const l = { feature: createLineFeature(fid('l'), createBasicAttributes('l', 0, 1), COLOR, vl.map((v) => v.id)), vertices: vl };
+
 const own = (id: string, name: string, t: { feature: Parameters<typeof withName>[0]; vertices: Parameters<typeof history>[1][number]['vertices'] }, end?: number) =>
   history(id, [{ year: 1000, ...(end === undefined ? {} : { end }), features: [withName(t.feature, name)], vertices: t.vertices }]);
 
@@ -53,6 +65,8 @@ const WORLD: DomainProject = {
     history('land', [{ year: 1000, features: [withName(aggregate('land'), 'ランド')], vertices: [] }]),
     own('s1', '東州', s1),
     own('s2', '西州', s2),
+    own('p', '港', p),
+    own('l', '街道', l),
   ],
 };
 
@@ -168,6 +182,15 @@ describe('B590: 選択している国が、そのまま対象になる', () => {
 });
 
 describe('B590: 分割', () => {
+  it.each(['p', 'l'])('点情報・線情報（%s）は、分割でも結合でも対象にならない', async (id) => {
+    const app = await mountSelecting(id);
+    await app.click('tool-edit.knife');
+    expect(target(app)).toContain('未選択');
+    await app.click('tool-edit.merge');
+    expect(target(app)).toContain('未選択');
+    expect(active(app)).toBe(id);
+  });
+
   it('対象になった後のクリックは、分断線の頂点になる', async () => {
     const app = await mountSelecting('a');
     await app.click('tool-edit.knife');
@@ -360,6 +383,16 @@ describe('B590: 所属', () => {
     expect(app.text('reparent-parent')).toBe('');
     await app.tap('reparent-input-layer', 30, 10);
     expect(app.text('reparent-target')).toBe('a');
+    expect(app.text('reparent-parent')).toBe('b');
+  });
+
+  it.each([['p', '港'], ['l', '街道']])('点情報・線情報（%s）も対象になり、次のクリックが新しい上位領域になる', async (id, name) => {
+    const app = await mountSelecting(id);
+    await app.click('tool-edit.reparent');
+    expect(target(app)).toContain(name);
+    expect(app.text('reparent-target')).toBe(id);
+    await app.tap('reparent-input-layer', 30, 10);
+    expect(app.text('reparent-target')).toBe(id);
     expect(app.text('reparent-parent')).toBe('b');
   });
 
