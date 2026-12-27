@@ -1,7 +1,7 @@
 // 土地の中心線に沿って、名前を 1 行で曲げて置く曲線を探す純粋な計算。
 
 import type { PlanePoint } from './name-land-field';
-import { distanceAt, isOnLand, type LandField } from './name-land-field';
+import { distanceAt, isOnLand, trimEnds, type LandField } from './name-land-field';
 
 /** 字の中心から土地の境まで、最低限あける距離（字の大きさに対する比）。 */
 export const GLYPH_CLEARANCE = 0.6;
@@ -31,7 +31,7 @@ export const MAX_MEAN_TILT = 60 * DEGREE;
 /** 1 か所だけ急に曲がるのを避けるための、隣の字との傾きの差の、平均を超えてよい分（ラジアン）。 */
 const MAX_KINK = 0.35;
 /** これより向きの変化が小さい曲線は、曲げたとみなさない。 */
-const MIN_BEND = 10 * DEGREE;
+const MIN_BEND = 20 * DEGREE;
 
 export interface CurvedLine {
   readonly font: number;
@@ -355,7 +355,8 @@ export function* findCurvedLine(
   const text = new CurveText(widths);
   let best: Seat | null = null;
   let bestScore = -Infinity;
-  for (const path of paths) {
+  for (const whole of paths) {
+    const path = trimEnds(field, whole);
     for (const points of candidateLines(field, path)) {
       const track = measureTrack(field, points);
       const floor = goal.kind === 'largest' ? Math.max(goal.above, best?.font ?? 0) : goal.kind === 'alongCenter' ? goal.atLeast : 0;

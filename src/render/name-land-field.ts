@@ -298,22 +298,21 @@ export function* findCenterPaths(field: LandField): Generator<void, readonly (re
         y: field.originY + (Math.floor(at / width) + 0.5) * field.cell,
       });
     }
-    const trimmed = trimEnds(field, path);
-    if (trimmed.length >= MIN_PATH_POINTS) paths.push(trimmed);
+    if (path.length >= MIN_PATH_POINTS) paths.push(path);
     yield;
   }
   return paths;
 }
 
 /** 中心線の端は、いちばん遠い隅へ折れ込む。境に近い所を切り落とす。 */
-function trimEnds(field: LandField, path: readonly PlanePoint[]): PlanePoint[] {
+export function trimEnds(field: LandField, path: readonly PlanePoint[]): readonly PlanePoint[] {
   const limit = Math.floor(path.length * END_TRIM_RATIO);
   const narrow = (p: PlanePoint): boolean => distanceAt(field, p.x, p.y) < END_TRIM_CLEARANCE * field.max;
   let from = 0;
   let to = path.length;
   while (from < limit && narrow(path[from]!)) from += 1;
   while (path.length - to < limit && narrow(path[to - 1]!)) to -= 1;
-  return path.slice(from, to);
+  return to - from >= MIN_PATH_POINTS ? path.slice(from, to) : path;
 }
 
 /** 長い辺が短い辺の何倍なら細長いとみなすか。 */

@@ -130,8 +130,8 @@ describe('土地の形ごとの置き方', () => {
     expectOnLand(name, land);
   });
 
-  it('わずかに曲がった細長い土地でも、大きさが 1 割以内なら曲げる', () => {
-    const land = [band((u) => [44 * u, 4 * Math.sin(3 * u)], 1.6)];
+  it('ゆるく曲がった細長い土地では、大きさが 1 割以内なら曲げる', () => {
+    const land = [band((u) => [44 * u, 9 * Math.sin(3 * u)], 1.6)];
     const name = placed([land], '長江沿岸自由州');
     expect(name.layout).toBe(NAME_LAYOUT.Curved);
     expectOnLand(name, land);
