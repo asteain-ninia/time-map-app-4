@@ -38,6 +38,8 @@ export const NO_REPEAT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.ViewToggleViewMode,
   // グリッドの表示の切り替え（G）。
   COMMAND_ID.ViewToggleGrid,
+  // 再生と一時停止の切り替え（Space）。
+  COMMAND_ID.TimeTogglePlay,
   // F10 で元の場所へ戻った直後の繰り返しが、もう一度メニューバーへ移す。
   COMMAND_ID.ViewFocusMenuBar,
   // 道具の単一キーも押しっぱなしで繰り返さない（B65）。構えるだけなので繰り返しても

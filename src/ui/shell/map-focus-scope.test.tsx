@@ -144,3 +144,23 @@ describe('useShortcuts — U の押しっぱなし（反証 #5）', () => {
     expect(undo).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('useShortcuts — Space（再生／一時停止）の押しっぱなし（B964）', () => {
+  it('押し続けても 1 回だけ切り替わり、離して押し直せばまた切り替わる', () => {
+    const registry = new CommandRegistry();
+    let playing = false;
+    registry.register(COMMAND_ID.TimeTogglePlay, { run: () => { playing = !playing; } });
+    renderHook(() =>
+      useShortcuts({ keymap: buildDefaultKeymap(), registry, mode: EDIT_MODE.Edit }),
+    );
+    fireEvent.keyDown(document.body, { key: ' ' });
+    expect(playing).toBe(true);
+    fireEvent.keyDown(document.body, { key: ' ', repeat: true });
+    expect(playing).toBe(true);
+    fireEvent.keyDown(document.body, { key: ' ', repeat: true });
+    expect(playing).toBe(true);
+    fireEvent.keyUp(document.body, { key: ' ' });
+    fireEvent.keyDown(document.body, { key: ' ' });
+    expect(playing).toBe(false);
+  });
+});
