@@ -230,6 +230,7 @@ function mountKnife(
       <OptionBar store={optionBar} />
       <AddDraftForm store={addDraft} />
       <KnifeToolController<S>
+        cutRefusal={undefined}
         store={store}
         optionBar={optionBar}
         addDraft={addDraft}
@@ -1340,6 +1341,7 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
         <OptionBar store={optionBar} />
         <AddDraftForm store={addDraft} />
         <KnifeToolController<S>
+          cutRefusal={undefined}
           store={store}
           optionBar={optionBar}
           addDraft={addDraft}
@@ -1491,6 +1493,7 @@ describe('KnifeToolController — a wheel-notch zoom change does NOT re-render o
       <>
         <SiblingOverlay />
         <KnifeToolController<S>
+          cutRefusal={undefined}
           store={store}
           startProcess={startProcess}
           ids={ids()}

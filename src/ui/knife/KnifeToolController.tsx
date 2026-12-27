@@ -52,7 +52,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import { timePointKey } from '../../domain/anchor-id';
-import { featureDisplayName } from '../../domain/feature';
+import { featureDisplayName, type LeafFeature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { placedShortWay } from '../../domain/geo/long-edge';
 import { pressedPole } from '../../domain/world-ring/pole-press';
@@ -71,6 +71,7 @@ import {
   splitsIntoManyPieces,
   summarizePieces,
   type SplitEditProposal,
+  type SplitResult,
 } from '../../domain/knife/index';
 import { canCircleCut, circlingCut } from '../../domain/knife/circling-cut';
 import { CirclingButton } from '../add/CirclingButton';
@@ -139,6 +140,8 @@ export interface KnifeToolControllerProps<S> {
   readonly ids: ShapeToolIdPorts;
   /** 元の頂点を新しい片が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
   readonly reusableVertex?: () => VertexReuseCheck;
+  /** `useKnifeTool` の同じ名前の口。 */
+  readonly cutRefusal: ((target: LeafFeature, result: SplitResult) => string | null) | undefined;
   /** Resolve a clicked feature id → domain Feature (LEAF gate is in the hook). */
   readonly resolveFeature: ResolveFeature;
   /** Resolve the live vertex store for geometry. */
@@ -251,6 +254,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     startProcess,
     ids,
     reusableVertex,
+    cutRefusal,
     resolveFeature,
     resolveStore,
     anchorTime,
@@ -314,6 +318,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     anchorTime,
     ids,
     ...(reusableVertex === undefined ? {} : { reusableVertex }),
+    cutRefusal,
     startProcess,
     onCommitted,
     onTargetSelected: promoteTargetSelection,

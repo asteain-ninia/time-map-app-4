@@ -35,7 +35,7 @@ import {
 } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../domain/ids';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
-import type { EditProposal } from '../domain/consistency/index';
+import { PROCESS_STATUS, REJECTION_KIND, type EditProposal } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/index';
 import { compare } from '../domain/time/normalized';
 import { isWholeWorldOutline, type Ring } from '../domain/ring';
@@ -51,12 +51,19 @@ import type { AddIdPorts } from '../domain/add/index';
 import type { StartAddProcess, StartAddProcessWithProgress } from './add/useAddTool';
 import type { ApplyResolutionsWithProgress } from './conflict/useConflictResolution';
 import type { VertexStore } from '../domain/vertex';
-import type { Feature } from '../domain/feature';
+import type { Feature, LeafFeature } from '../domain/feature';
 import type { FeatureId } from '../domain/ids';
 import type {
   StartSplitProcess,
 } from './knife/index';
-import type { SplitEditProposal } from '../domain/knife/index';
+import {
+  assembleSplitProposal,
+  createInheritanceChoiceAt,
+  cutsBreakNeighbour,
+  toEditProposal as toSplitEditProposal,
+  type SplitEditProposal,
+  type SplitResult,
+} from '../domain/knife/index';
 import { createMergeVertexReuseCheck, createVertexReuseCheck, type VertexReuseCheck } from '../domain/vertex-reuse';
 import type {
   ResolveCurrent as RingResolveCurrent,
@@ -72,7 +79,7 @@ import type { DrillEditProposal } from '../domain/drill/index';
 import type {
   StartMergeProcess,
 } from './merge/index';
-import type { MergeProposal } from '../domain/merge/index';
+import { createNeighbourBorders, type MergeProposal, type NeighbourBorders } from '../domain/merge/index';
 import type {
   ResolveReservedIds as ReparentResolveReservedIds,
   StartAffiliationProcess,
@@ -232,6 +239,11 @@ export interface KnifeBootstrap<S> {
   readonly featureAtPoint: FeatureAtPoint;
   /** Resolve a target id → its leaf shape at the current time (W3-A 対象面強調). */
   readonly resolveLeafShape: ResolveLeafShape;
+  /**
+   * 切り口が隣の輪郭を壊し、確定の検査が断る分割の、断りの文（ほかは null）。隣が壊れると分かったときだけ、仮の番号と
+   * 名前で確定の手続きを 1 度通して決める。重なりの解決へ進めるなら断らない。
+   */
+  readonly cutRefusal: (target: LeafFeature, result: SplitResult) => string | null;
   readonly startProcess: StartSplitProcess<S>;
   /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgressFor: (
@@ -318,6 +330,15 @@ export function createKnifeBootstrap(
     nextRingId: ids.nextRingId,
   });
   const startProcess = live.startProcess;
+  const cutRefusal = (target: LeafFeature, result: SplitResult): string | null => {
+    const store = resolveStore();
+    if (!cutsBreakNeighbour(featuresAt(getRoot(), getTime()), store, target.id, result.edgeCuts)) return null;
+    const { attributes, color } = target;
+    const trial = startProcess(toSplitEditProposal(assembleSplitProposal({
+      target, store: store.byId, result, choice: createInheritanceChoiceAt(0), nonInherited: { attributes, color }, ids, reusable: reusableVertex(),
+    }), getTime()));
+    return trial.status === PROCESS_STATUS.Rejected && trial.kind === REJECTION_KIND.ConstraintViolation ? trial.message : null;
+  };
   const applyResolutionsWithProgressFor = (
     proposal: EditProposal<SplitEditProposal>,
   ): ApplyResolutionsWithProgress<DomainRoot> => live.applyResolutionsWithProgressFor(proposal);
@@ -329,6 +350,7 @@ export function createKnifeBootstrap(
     resolveStore,
     featureAtPoint,
     resolveLeafShape,
+    cutRefusal,
     startProcess,
     applyResolutionsWithProgressFor,
   };
@@ -544,6 +566,8 @@ export interface MergeBootstrap<S> {
   readonly ids: ShapeToolIdPorts;
   /** 元の頂点を結んだ国が使い回してよいかの判定（確定の時点の履歴と年で作る。B136 / GPT の指摘）。 */
   readonly reusableVertex: () => VertexReuseCheck;
+  /** 断られた和を組み直してよいかを決める、主体の隣の地物との境（確定の時点の記録から読む）。 */
+  readonly neighbourBorders: (targetIds: readonly FeatureId[]) => NeighbourBorders;
   readonly resolveFeatures: ResolveFeatures;
   /** その年の記録の断面の地物（その年に存在しない集約地物を、結果地物の置き場の候補に添え書き付きで出すのに使う）。 */
   readonly resolveRecordedFeatures: ResolveRecordedFeatures;
@@ -589,6 +613,7 @@ export function createMergeBootstrap(
     const root = getRoot();
     return createMergeVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
   };
+  const neighbourBorders = (targetIds: readonly FeatureId[]): NeighbourBorders => createNeighbourBorders(getRoot().histories, targetIds);
   // 対象は、いま描かれている面情報を選ぶ（要件定義書の原則 11。所属変更と同じ `drawnAreaAt`）。深さ 0 なら国、深さを
   // 開けば州や直轄領になる。深さ 0 で同じ国の 2 か所を続けて押すと、同じ地物を 2 回押したことになり、対象から外れる
   // （`useMergeTool` の `toggleTarget`）。点情報と線情報は結合の対象にならないので、その下に描かれている面情報が答えになる。
@@ -613,6 +638,7 @@ export function createMergeBootstrap(
   return {
     ids,
     reusableVertex,
+    neighbourBorders,
     resolveFeatures,
     resolveRecordedFeatures,
     resolveStore,

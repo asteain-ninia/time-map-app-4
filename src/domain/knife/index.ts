@@ -38,6 +38,7 @@ export {
   splitsIntoManyPieces,
   sideAreaKm2,
 } from './split-geometry';
+export { cutsBreakNeighbour } from './neighbour-cuts';
 
 export {
   INITIAL_PLACES,
