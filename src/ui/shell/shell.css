@@ -132,6 +132,21 @@ html {
   border-color: var(--c-accent);
 }
 
+/* キーボードの焦点の輪は強調の青 1 色にそろえる（ブラウザ既定の橙は、鍵やドラッグ中の橙と紛れる）。
+ * 目盛りの軸（range）は、つまみの側に輪を出す規則が別にあるので入れない。 */
+:where(button, select, textarea, [tabindex], input:not([type='range'])):focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 1px;
+}
+
+/* 暗い帯の上では、青い輪は帯との比が 2.2 しかないので明るい字の色にする。 */
+.app-shell__lock-button:focus-visible,
+.menubar__item:focus-visible,
+.longitude-shift :focus-visible,
+.statusbar__action:focus-visible {
+  outline-color: var(--c-chrome-text);
+}
+
 /* 「押されている」の青はこの 1 色（N-24。もう 1 色の `#1565c0` は消した）。 */
 :where(button[aria-pressed='true']) {
   color: #fff;
@@ -3619,8 +3634,33 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   pointer-events: auto;
   background: var(--c-surface);
   border: 1px solid var(--c-border-strong);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-  padding: 12px;
+  /* 器はほかの板と同じ（角丸・影・内側の余白）。 */
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-dialog);
+  padding: var(--dialog-pad);
+}
+
+/* 断る板の中身は、削除の確認と同じ並びにする（文の下に 12px、ボタンは 32px で右寄せ、間は 8px）。 */
+.add-tool > [data-testid='add-conflict-paused'] {
+  margin: 0;
+}
+
+.add-tool > [data-testid='add-rejected'] {
+  text-align: right;
+}
+
+.add-tool > [data-testid='add-rejected'] > p {
+  margin: 0 0 12px;
+  text-align: left;
+}
+
+.add-tool > [data-testid='add-rejected'] > button {
+  min-height: var(--control-h-lg);
+  padding: 2px 16px;
+}
+
+.add-tool > [data-testid='add-rejected'] > button + button {
+  margin-left: 8px;
 }
 
 /* --- 「描きかけを捨てますか」の確認板（設計書 §D.4.1 の 3 / §B.5 の台帳 #8）--------
