@@ -101,6 +101,7 @@ import {
   isFeatureVisibleUnderFilter,
   resolveFilteredDisplay,
   vertexOwnersUnderFilter,
+  vertexOwnersWithOmitted,
 } from './filtered-display';
 import { wrapTurnsForLonSpan, type Camera, type Viewport } from '../../render';
 import { LONGITUDE_PERIOD } from '../../domain/geo/seam';
@@ -207,6 +208,12 @@ export interface LiveHitTestInput {
    * 後ろにある別の頂点を拾える。
    */
   readonly excludeVertexIds?: ReadonlySet<VertexId>;
+  /**
+   * 頂点の判定段階で、上位領域が 1 つの面として表示されているために地図に出ていない末端地物の頂点も候補にする
+   * （B678）。既定値は `false` で、地図に出ている頂点だけを候補にする。追加ツールと穴・飛び地ツールの吸着
+   * （`ui/add/snap-ports.ts`）だけが使う。選択に使うと、見えていない地物が選ばれる。
+   */
+  readonly includeOmittedVertices?: boolean;
 }
 
 /** 頂点・点情報・線情報の当たり判定に使う既定の半径（画面座標 px）である。 */
@@ -566,15 +573,19 @@ interface VertexRef {
   readonly order: number;
 }
 
+/** 頂点の持ち主の表 1 つに対する広域探索索引。 */
+interface VertexIndex {
+  readonly vertexIndex: SpatialIndex<VertexRef>;
+  readonly vertexLon: { readonly min: number; readonly max: number } | undefined;
+}
+
 /**
  * 1 つの `DisplayResolution` に対する世代ごとの広域探索索引。
  * つかめる全頂点（元の位置の lon=X、lat=Y）の RBush と、描画済みの全面情報の外接矩形（ref は
  * `resolved.shapes` の添字）の RBush を持つ。`*Lon` の範囲は、候補検索がたどる ±360° 周回の列挙を
  * 制限するために使う。
  */
-interface HitIndex {
-  readonly vertexIndex: SpatialIndex<VertexRef>;
-  readonly vertexLon: { readonly min: number; readonly max: number } | undefined;
+interface HitIndex extends VertexIndex {
   readonly areaIndex: SpatialIndex<number>;
   readonly areaLon: { readonly min: number; readonly max: number } | undefined;
 }
@@ -645,9 +656,18 @@ function getHitIndex(resolution: DisplayResolution): HitIndex {
   return built;
 }
 
-function buildHitIndex(resolution: DisplayResolution): HitIndex {
-  const { owners, vertices, resolved } = resolution;
+const omittedVertexIndexCache = new WeakMap<ReadonlyMap<VertexId, FeatureId>, VertexIndex>();
 
+/** 地図に出ていない末端地物の頂点も入れた表（`vertexOwnersWithOmitted`）の索引を返す。表ごとに 1 度だけ構築する。 */
+function getOmittedVertexIndex(owners: ReadonlyMap<VertexId, FeatureId>, vertices: VertexStore): VertexIndex {
+  const cached = omittedVertexIndexCache.get(owners);
+  if (cached !== undefined) return cached;
+  const built = buildVertexIndex(owners, vertices);
+  omittedVertexIndexCache.set(owners, built);
+  return built;
+}
+
+function buildVertexIndex(owners: ReadonlyMap<VertexId, FeatureId>, vertices: VertexStore): VertexIndex {
   // 頂点索引。つかめる各頂点について、元の位置の `(lon, lat)` に面積 0 の点の外接矩形を 1 つ
   // 入れる。`order` には `owners` の反復位置を記録する。undefined の頂点は全件走査と同様に
   // 飛ばすが、有効な頂点の相対順が走査と一致するようにカウンタだけは進める。
@@ -665,7 +685,14 @@ function buildHitIndex(resolution: DisplayResolution): HitIndex {
     }
     order += 1;
   }
-  const vertexIndex = new SpatialIndex<VertexRef>().bulkLoad(vertexEntries);
+  return {
+    vertexIndex: new SpatialIndex<VertexRef>().bulkLoad(vertexEntries),
+    vertexLon: vLonMin === Infinity ? undefined : { min: vLonMin, max: vLonMax },
+  };
+}
+
+function buildHitIndex(resolution: DisplayResolution): HitIndex {
+  const { owners, vertices, resolved } = resolution;
 
   // 面情報索引。描画済みの各面情報について外接矩形を 1 つ入れ、ref には `resolved.shapes` 内の
   // 位置を入れる。これにより、ref 順で並べ替えた候補走査が配列順の「後勝ち」の上下規則を再現する。
@@ -684,8 +711,7 @@ function buildHitIndex(resolution: DisplayResolution): HitIndex {
   const areaIndex = new SpatialIndex<number>().bulkLoad(areaEntries);
 
   return {
-    vertexIndex,
-    vertexLon: vLonMin === Infinity ? undefined : { min: vLonMin, max: vLonMax },
+    ...buildVertexIndex(owners, vertices),
     areaIndex,
     areaLon: aLonMin === Infinity ? undefined : { min: aLonMin, max: aLonMax },
   };
@@ -699,7 +725,7 @@ function buildHitIndex(resolution: DisplayResolution): HitIndex {
  * 周回幅が病的に広い）は `null` を返し、全件走査を代わりの処理として使うよう呼び出し側に知らせる。
  */
 function vertexCandidates(
-  hitIndex: HitIndex,
+  hitIndex: VertexIndex,
   worldPoint: WorldCoordinate,
   wrap: WrapFrame,
 ): VertexRef[] | null {
@@ -1193,7 +1219,11 @@ export function liveHitTestAt(
   const visibleIds = filtered === null ? null : filtered.visibleIds;
   // 頂点の段の持ち主。共有頂点の最初の持ち主が隠れていても、見えている別の地物が引いていれば
   // その地物の頂点として当たる（B42）。隠れている地物しか引いていない頂点は `undefined`。
-  const drawnOwners = vertexOwnersUnderFilter(resolution, input.filter ?? DEFAULT_FILTER_STATE);
+  const includeOmitted = input.includeOmittedVertices === true;
+  const drawnOwners = (includeOmitted ? vertexOwnersWithOmitted : vertexOwnersUnderFilter)(
+    resolution,
+    input.filter ?? DEFAULT_FILTER_STATE,
+  );
   const drawnOwnerOf = (vertexId: VertexId): FeatureId | undefined => drawnOwners.get(vertexId);
   // この (root, time, control) の世代に対する粗い絞り込み用の空間索引である。
   // 最初の当たり判定で遅延構築し、同じ世代のポインターイベント列で共有する（S3c）。
@@ -1254,7 +1284,8 @@ export function liveHitTestAt(
   // `probeHandles` が偽なら候補を空の配列にする。`null` は「索引が使えないため全走査する」という
   // 意味なので渡してはいけない。空配列であれば下の走査は実行されず、`bestVertex` は `null` のまま
   // 地物本体の判定へ進む。
-  const vertexCands = probeHandles ? vertexCandidates(hitIndex, worldPoint, wrap) : [];
+  const vertexIndex = includeOmitted ? getOmittedVertexIndex(drawnOwners, vertices) : hitIndex;
+  const vertexCands = probeHandles ? vertexCandidates(vertexIndex, worldPoint, wrap) : [];
   // 持ち主の種類の条件。指定されたときだけ、索引ありの走査と全走査の両方に同じ条件を適用する。
   const ownerKindIds =
     input.vertexOwnerKind === undefined ? null : featureIdsOfKind(resolution, input.vertexOwnerKind);
