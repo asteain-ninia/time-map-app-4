@@ -19,6 +19,10 @@ function recordNameList(names: readonly string[]): string {
   return quoted.length<=5?quoted.join('・'):`${quoted.slice(0,5).join('・')}ほか ${quoted.length-5} 件`;
 }
 
+/** 地物が存在しなくなり、再び存在する年を言う 1 文（所属変更と結合の、存在しない期間の後の選択が使う）。 */
+export const absenceGapText = (name: string, absentFrom: string, reappearsAt: string): string =>
+  `${FEATURE_NAME_TEXT.quoted(name)}は${absentFrom}から存在しなくなり、${reappearsAt}から再び存在します。`;
+
 export const REPARENT_STRINGS = {
   // 案内の 3 つの文は 13 字まで。設定欄のボタンが多く、案内に残る幅は 1366px の窓で約 177px、
   // 最も狭いとき 160px（`shell/OptionBar.tsx` の `NEXT_STEP_RESERVE`）で、文字は 12px（B594）。
@@ -186,7 +190,7 @@ export const REPARENT_STRINGS = {
   absenceCrossingHeading: '存在しない期間の後の所属',
   /** 移す地物が存在しなくなり、再び現れる年の知らせ（B389）。 */
   absenceCrossingLine: (name: string, absentFrom: string, reappearsAt: string, thatTime: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(name)}は${absentFrom}から存在しなくなり、${reappearsAt}から再び存在します。${thatTime}からの所属を選択してください。`,
+    `${absenceGapText(name, absentFrom, reappearsAt)}${thatTime}からの所属を選択してください。`,
   /** 再び現れる年で止める選択（B389。既定）。 */
   absenceCrossingStop: '再び存在する年からは、既存の所属を維持する',
   /** 再び現れた後も新しい所属にする選択（B389）。 */

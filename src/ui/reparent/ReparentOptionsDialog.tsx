@@ -53,6 +53,7 @@ import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import { defaultDirectDomainName } from '../../domain/promotion/direct-domain';
 
+import { AbsenceCrossingChoice } from './AbsenceCrossingChoice';
 import {
   DirectDomainNameField,
   directDomainNameOverrideOf,
@@ -830,37 +831,22 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
           )}
 
           {absenceCrossingLines.length > 0 && (
-            <fieldset
-              className="reparent-options-dialog__section"
-              data-testid="reparent-absence-crossing"
-            >
-              <legend>{REPARENT_STRINGS.absenceCrossingHeading}</legend>
-              {absenceCrossingLines.map((line, i) => (
-                <p key={`${String(i)}-${line}`} className="reparent-options-dialog__note">
-                  {line}
-                </p>
-              ))}
-              <label className="reparent-options-dialog__choice">
-                <input
-                  type="radio"
-                  name="reparent-absence-crossing"
-                  data-testid="reparent-absence-stop"
-                  checked={carryAcrossAbsence === CARRY_ACROSS_ABSENCE.Stop}
-                  onChange={() => setCarryAcrossAbsence(CARRY_ACROSS_ABSENCE.Stop)}
-                />
-                {REPARENT_STRINGS.absenceCrossingStop}
-              </label>
-              <label className="reparent-options-dialog__choice">
-                <input
-                  type="radio"
-                  name="reparent-absence-crossing"
-                  data-testid="reparent-absence-carry"
-                  checked={carryAcrossAbsence === CARRY_ACROSS_ABSENCE.Carry}
-                  onChange={() => setCarryAcrossAbsence(CARRY_ACROSS_ABSENCE.Carry)}
-                />
-                {REPARENT_STRINGS.absenceCrossingCarry}
-              </label>
-            </fieldset>
+            <AbsenceCrossingChoice
+              lines={absenceCrossingLines}
+              value={carryAcrossAbsence}
+              onChange={setCarryAcrossAbsence}
+              text={{
+                heading: REPARENT_STRINGS.absenceCrossingHeading,
+                stop: REPARENT_STRINGS.absenceCrossingStop,
+                carry: REPARENT_STRINGS.absenceCrossingCarry,
+              }}
+              classNames={{
+                section: 'reparent-options-dialog__section',
+                note: 'reparent-options-dialog__note',
+                choice: 'reparent-options-dialog__choice',
+              }}
+              testIdPrefix="reparent"
+            />
           )}
         </div>
 

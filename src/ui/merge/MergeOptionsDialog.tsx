@@ -11,6 +11,8 @@
 // 結果地物の上位領域に形を持つ末端地物を選ぶと、確定はそれを集約地物 ＋ 直轄領に作り替える（B249）ので、所属変更の
 // 板と同じ文でそう予告し、所属変更の板と同じ「分け残し（直轄領）の名前」の欄を出す（`directDomainPreview`。ホストが
 // 渡す。欄と文は `ui/reparent/DirectDomainNameField.tsx` の 1 か所。所有者の答え 2026-12-10）。
+// 結合対象が途中で存在しなくなって再び存在するなら、再び存在する年からの扱いの選択を出す（B389・B558。所属変更の確認と
+// 同じ欄 `ui/reparent/AbsenceCrossingChoice.tsx`）。値は、ほかの予告も選択で変わるのでホストが持つ。
 // On 確定 it assembles the chosen {@link ParentDecision} + {@link PropertyDecision} and
 // hands them back; the seeded defaults (親なし + inherit-first) reproduce the prior
 // hardcoded behaviour so a plain 確定 still merges (FR-52 既定値).
@@ -45,6 +47,7 @@ import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
+import { AbsenceCrossingChoice, type AbsenceCrossingChoiceProps } from '../reparent/AbsenceCrossingChoice';
 import {
   DirectDomainNameField,
   directDomainNameOverrideOf,
@@ -122,6 +125,8 @@ export interface MergeOptionsDialogProps {
    * 結合で消える地物の後の年の錨の一覧の行（B218。`mergeLaterNotice`）。空なら欄ごと出さない。
    */
   readonly laterAnchorLines?: readonly string[];
+  /** 存在しない期間の後の扱いの選択。`lines` が空（その期間が無い）か、渡さなければ、欄を出さない。 */
+  readonly absenceChoice?: Pick<AbsenceCrossingChoiceProps, 'lines' | 'value' | 'onChange'>;
   /** 重なりの解決をやめて戻ったとき、前に確定した選択を入れ直す（B491）。無ければ既定のまま。 */
   readonly carried?: MergeCarriedChoice | null;
   /** Close the dialog without merging (Esc / cancel button) → back to selecting. */
@@ -470,6 +475,23 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
             />
           )}
         </fieldset>
+
+        {props.absenceChoice !== undefined && props.absenceChoice.lines.length > 0 && (
+          <AbsenceCrossingChoice
+            {...props.absenceChoice}
+            text={{
+              heading: MERGE_OPTIONS_STRINGS.absenceCrossingHeading,
+              stop: MERGE_OPTIONS_STRINGS.absenceCrossingStop,
+              carry: MERGE_OPTIONS_STRINGS.absenceCrossingCarry,
+            }}
+            classNames={{
+              section: 'merge-options-dialog__section',
+              note: 'merge-options-dialog__hint',
+              choice: 'merge-options-dialog__choice',
+            }}
+            testIdPrefix="merge"
+          />
+        )}
 
         {/* --- 結果地物が引き継ぐ変化。無ければ出さない。 ---------- */}
         {inheritedLines.length > 0 && (

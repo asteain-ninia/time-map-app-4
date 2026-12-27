@@ -760,7 +760,7 @@ describe('MergeToolController — 結合で消える地物の後の年の錨の�
     }));
     const { store, unmount } = mountMerge(notice);
     openDialog(store);
-    expect(notice).toHaveBeenLastCalledWith([asFeatureId('leaf-a'), asFeatureId('leaf-b')]);
+    expect(notice).toHaveBeenLastCalledWith([asFeatureId('leaf-a'), asFeatureId('leaf-b')], undefined);
     expect(screen.getAllByTestId('merge-later-anchors-line').map((p) => p.textContent)).toEqual([
       '「leaf-a」には、1500年からの歴史の錨があります。',
     ]);

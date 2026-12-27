@@ -17,6 +17,7 @@ import {
 } from '../domain/affiliation/index';
 import type { CarryAcrossAbsence, CarryDestination } from '../domain/affiliation/parent-carry';
 import { mergeParentAbsenceNotice, parentAbsenceNotice } from './shell/parent-absence-notice';
+import { mergeAbsenceCrossingLines } from './merge/merge-absence-crossing-notice';
 import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
 import { mergeLaterNotice, type MergeLaterNotice } from './merge/merge-later-anchors-notice';
@@ -32,7 +33,11 @@ import { idToString } from '../domain/ids';
 
 export interface ToolPreviewNotices {
   readonly parentAbsenceNoticeOf: (parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => string | null;
-  readonly mergeParentAbsenceNoticeOf: (parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null;
+  readonly mergeParentAbsenceNoticeOf: (
+    parentId: FeatureId,
+    targetIds: readonly FeatureId[],
+    carryAcrossAbsence?: CarryAcrossAbsence,
+  ) => string | null;
   readonly mergeDirectDomainPreviewOf: (
     targetIds: readonly FeatureId[],
     gainingParentId: FeatureId,
@@ -40,8 +45,10 @@ export interface ToolPreviewNotices {
   readonly mergeEmptiedNoticeOf: (
     targetIds: readonly FeatureId[],
     gainingParentId: FeatureId | undefined,
+    carryAcrossAbsence?: CarryAcrossAbsence,
   ) => readonly string[];
-  readonly mergeLaterNoticeOf: (targetIds: readonly FeatureId[]) => MergeLaterNotice;
+  readonly mergeLaterNoticeOf: (targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => MergeLaterNotice;
+  readonly mergeAbsenceCrossingNoticeOf: (targetIds: readonly FeatureId[]) => readonly string[];
   readonly reparentCarryNoticeOf: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
@@ -138,8 +145,8 @@ export function useToolPreviewNotices(
     [absenceNoticeWith],
   );
   const mergeParentAbsenceNoticeOf = useCallback(
-    (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null =>
-      absenceNoticeWith(mergeParentAbsenceNotice, parentId, targetIds),
+    (parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence): string | null =>
+      absenceNoticeWith(mergeParentAbsenceNotice, parentId, targetIds, carryAcrossAbsence),
     [absenceNoticeWith],
   );
 
@@ -169,7 +176,11 @@ export function useToolPreviewNotices(
   );
 
   const mergeEmptiedNoticeOf = useCallback(
-    (targetIds: readonly FeatureId[], gainingParentId: FeatureId | undefined): readonly string[] => {
+    (
+      targetIds: readonly FeatureId[],
+      gainingParentId: FeatureId | undefined,
+      carryAcrossAbsence?: CarryAcrossAbsence,
+    ): readonly string[] => {
       const s = store.getState();
       return mergeEmptiedNotice(
         s.domain.histories,
@@ -182,6 +193,7 @@ export function useToolPreviewNotices(
         gainingParentId,
         s.currentTime,
         calendar,
+        carryAcrossAbsence,
       );
     },
     [store, calendar],
@@ -192,7 +204,7 @@ export function useToolPreviewNotices(
    * 使う）。確定と同じ計画を、確定と同じく確定の前の記録に当てる。
    */
   const mergeLaterNoticeOf = useCallback(
-    (targetIds: readonly FeatureId[]): MergeLaterNotice => {
+    (targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence): MergeLaterNotice => {
       const s = store.getState();
       return mergeLaterNotice(
         s.domain.histories,
@@ -200,7 +212,17 @@ export function useToolPreviewNotices(
         targetIds,
         s.currentTime,
         calendar,
+        carryAcrossAbsence,
       );
+    },
+    [store, calendar],
+  );
+
+  /** 途中で存在しなくなって再び存在する結合対象の知らせ（B389・B558。結合のダイアログが選択を出すかどうか決める）。 */
+  const mergeAbsenceCrossingNoticeOf = useCallback(
+    (targetIds: readonly FeatureId[]): readonly string[] => {
+      const s = store.getState();
+      return mergeAbsenceCrossingLines(s.domain.histories, featuresAt(s.domain, s.currentTime), targetIds, s.currentTime, calendar);
     },
     [store, calendar],
   );
@@ -319,6 +341,7 @@ export function useToolPreviewNotices(
     mergeDirectDomainPreviewOf,
     mergeEmptiedNoticeOf,
     mergeLaterNoticeOf,
+    mergeAbsenceCrossingNoticeOf,
     reparentCarryNoticeOf,
     reparentEmptiedNoticeOf,
     reparentAbsenceCrossingNoticeOf,

@@ -2128,6 +2128,7 @@ export function App(): JSX.Element {
     mergeDirectDomainPreviewOf,
     mergeEmptiedNoticeOf,
     mergeLaterNoticeOf,
+    mergeAbsenceCrossingNoticeOf,
     reparentCarryNoticeOf,
     reparentEmptiedNoticeOf,
     reparentAbsenceCrossingNoticeOf,
@@ -3125,6 +3126,7 @@ export function App(): JSX.Element {
               parentAbsenceNotice={mergeParentAbsenceNoticeOf}
               emptiedNotice={mergeEmptiedNoticeOf}
               laterNotice={mergeLaterNoticeOf}
+              absenceCrossingNotice={mergeAbsenceCrossingNoticeOf}
               directDomainPreview={mergeDirectDomainPreviewOf}
             />
             {/* U28 INTEGRATION (教訓 5.7 / 5.2): the reparent-tool controller, bound to the
