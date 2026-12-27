@@ -157,10 +157,11 @@ export interface EvaluatedLine {
 /** 地物の名前。 */
 type NamePrimitive = LabelPrimitive | PlacedNamePrimitive;
 
-/** 選んだ地物とその上位領域の名前が重なるときの役割。選んだ地物の名前を残し、上位領域の名前を出さない。 */
+/** 名前が重なるときの役割。選んだ地物の名前を残し、その上位領域と下位領域の名前を出さない。 */
 export const NAME_ROLE = {
   Selected: 'selected',
   Ancestor: 'ancestor',
+  Descendant: 'descendant',
 } as const;
 
 export type NameRole = (typeof NAME_ROLE)[keyof typeof NAME_ROLE];
@@ -185,7 +186,7 @@ export interface EvaluatedArea {
   readonly label: string;
   /** 選択の色で描くか。強調された地物でも真になるので、選んだ地物かどうかは {@link nameRole} で見る。 */
   readonly selected: boolean;
-  /** 選んだ地物とその上位領域にだけある。 */
+  /** 選んだ地物と、その上位領域・下位領域にだけある。 */
   readonly nameRole?: NameRole;
 }
 
@@ -1068,7 +1069,7 @@ export function buildFeaturePrimitivesWithVisible(
         assertNeverFeature(f);
     }
   }
-  for (const p of withoutCoveredAncestorNames(labels, nameRoles, opts.camera.zoom)) primitives.push(p);
+  for (const p of withoutCoveredNames(labels, nameRoles, opts.camera.zoom)) primitives.push(p);
 
   return {
     primitives,
@@ -1077,24 +1078,31 @@ export function buildFeaturePrimitivesWithVisible(
 }
 
 /**
- * 選んだ地物の名前と重なる、上位領域の名前を取り除く。領土リングごとに見るので、重ならない飛び地の名前は残る。
- * 選んだ地物の名前が出ていないとき（小さすぎるなど）は、上位領域の名前を残す。
+ * 選んだ地物の名前と重なる、上位領域と下位領域の名前を取り除く。領土リングごとに見るので、重ならない飛び地の
+ * 名前は残る。選んだ地物の名前が出ていないとき（小さすぎるなど）は、どちらも残す。
  *
  * 土地の形に合わせた上位領域の名前は、国の全体に広がって下位領域の名前に重なるので、選んだ地物に限らず、
- * ほかの面の名前と重なるときに取り除く。
+ * ほかの面の名前と重なるときに取り除く。取り除いた下位領域の名前との重なりは数えない。
  */
-function withoutCoveredAncestorNames(
+function withoutCoveredNames(
   labels: readonly NamePrimitive[],
   roles: ReadonlyMap<NamePrimitive, NameRole>,
   zoom: number,
 ): readonly NamePrimitive[] {
-  const others = labels.filter((l) => roles.get(l) !== NAME_ROLE.Ancestor);
-  const selected = others.filter((l) => roles.get(l) === NAME_ROLE.Selected);
-  const covered = (l: NamePrimitive): boolean =>
-    l.kind === 'placedName'
-      ? others.some((o) => o.kind === 'placedName' && placedNamesOverlap(l, o, zoom))
-      : selected.some((s) => s.kind === 'label' && centeredLabelsOverlap(s, l, zoom));
-  return labels.filter((l) => roles.get(l) !== NAME_ROLE.Ancestor || !covered(l));
+  const selected = labels.filter((l) => roles.get(l) === NAME_ROLE.Selected);
+  const overlaps = (a: NamePrimitive, b: NamePrimitive): boolean =>
+    a.kind === 'placedName'
+      ? b.kind === 'placedName' && placedNamesOverlap(a, b, zoom)
+      : b.kind === 'label' && centeredLabelsOverlap(a, b, zoom);
+  const kept = labels.filter(
+    (l) => roles.get(l) !== NAME_ROLE.Descendant || !selected.some((s) => overlaps(s, l)),
+  );
+  const others = kept.filter((l) => roles.get(l) !== NAME_ROLE.Ancestor);
+  return kept.filter(
+    (l) =>
+      roles.get(l) !== NAME_ROLE.Ancestor ||
+      !(l.kind === 'placedName' ? others : selected).some((o) => overlaps(o, l)),
+  );
 }
 
 /** `EvaluatedFeature` 共用体のコンパイル時網羅性検査。 */

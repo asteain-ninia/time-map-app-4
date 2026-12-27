@@ -312,7 +312,7 @@ describe('B595: 面・線・点の名前は、同じ文字の色と縁取りで�
   });
 });
 
-describe('B327: 選んだ地物の名前と重なる上位領域の名前は出さない', () => {
+describe('B327: 選んだ地物の名前と重なる上位領域・下位領域の名前は出さない', () => {
   const area = (id: string, over: Partial<EvaluatedArea>): EvaluatedArea => ({
     kind: 'area', id, shape: [[squareRing(0, 0, 20)]], style: STYLE, label: id, selected: false, ...over,
   });
@@ -349,6 +349,14 @@ describe('B327: 選んだ地物の名前と重なる上位領域の名前は出�
     const small = area('州', { shape: [[squareRing(0, 0, 0.5)]], selected: true, nameRole: NAME_ROLE.Selected });
     expect(names([nation, small])).toEqual(['国']);
     expect(names([nation, { ...state, label: '' }])).toEqual(['国']);
+  });
+
+  it('上位領域を選んだときは、重なる下位領域の名前だけを消す', () => {
+    const nation = area('国', { selected: true, nameRole: NAME_ROLE.Selected });
+    const under = area('州', { nameRole: NAME_ROLE.Descendant });
+    const away = area('島', { shape: [[squareRing(28, 0, 10)]], nameRole: NAME_ROLE.Descendant });
+    expect(names([under, away, nation])).toEqual(['島', '国']);
+    expect(names([under, { ...nation, label: '' }])).toEqual(['州']);
   });
 
   it('道筋に無い地物の名前は、重なっても消さない', () => {
@@ -953,5 +961,17 @@ describe('土地の形に合わせた面情報の名前', () => {
     expect(shown({ 国: placed(0, 4), 州: placed(1, 2), 隣: placed(15, 2) })).toEqual(['州', '隣']);
     expect(shown({ 国: placed(0, 4), 州: placed(15, 2), 隣: placed(1, 2) })).toEqual(['州', '隣']);
     expect(shown({ 国: placed(0, 4), 州: placed(15, 2), 隣: placed(-15, 2) })).toEqual(['国', '州', '隣']);
+  });
+
+  it('選んだ上位領域の名前を残し、それと重なる下位領域の名前を出さない。消した名前は、その上の領域の名前を隠さない', () => {
+    const union = land('連邦', { nameRole: NAME_ROLE.Ancestor });
+    const nation = land('国', { selected: true, nameRole: NAME_ROLE.Selected });
+    const state = land('州', { nameRole: NAME_ROLE.Descendant });
+    const shown = (names: Record<string, PlacedName>): string[] =>
+      placedNames(build([union, nation, state], names)).map((p) => Object.keys(names).find((k) => names[k] === p.name)!);
+    expect(shown({ 連邦: placed(-15, 2), 国: placed(0, 4), 州: placed(1, 2) })).toEqual(['連邦', '国']);
+    expect(shown({ 連邦: placed(-15, 2), 国: placed(0, 4), 州: placed(15, 2) })).toEqual(['連邦', '国', '州']);
+    // 州は国と重なって消え、連邦は州とだけ重なる。
+    expect(shown({ 連邦: placed(5.3, 1.1), 国: placed(0, 4), 州: placed(3, 4) })).toEqual(['連邦', '国']);
   });
 });
