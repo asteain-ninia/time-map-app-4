@@ -38,9 +38,9 @@ import {
   circleWorld,
   clearPreview,
   confirmShape,
-  drawnVertices,
+  placedVertices,
   firstPointWithin,
-  forgetPress,
+  besideFirst,
   pressFirst,
   flipLandSide,
   terminalAroundAll,
@@ -466,8 +466,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     (raw: WorldCoordinate, suppressSnap = false, reachDeg = 0, poleReach = 0) => {
       const current = sessionRef.current;
       if (current === null) return;
-      const besideFirst = firstPointWithin(current, raw, reachDeg) !== null;
-      if (!suppressSnap && besideFirst) {
+      const nearFirst = firstPointWithin(current, raw, reachDeg) !== null;
+      if (!suppressSnap && nearFirst) {
         setMessage(null);
         setMessageSticky(false);
         const near = resolveProximity?.(current.vertices[0]!.coordinate, current.tool) ?? null;
@@ -487,7 +487,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       setSession((s) => {
         if (s === null) return s;
         // 吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作で、最初の点を押した後の点ではない。
-        const before = besideFirst ? forgetPress(s) : s;
+        const before = nearFirst ? besideFirst(s) : s;
         const shared = alreadyShares(placeVertex(before, resolved.coordinate), proximity?.vertexId ?? null) ? null : proximity;
         return placeVertex(
           before,
@@ -789,7 +789,7 @@ function toolCanShare(tool: AddToolKind): boolean {
 
 /** 作図中の形が、既存の頂点 `vertexId` をもう共有しているか。 */
 function alreadyShares(session: AddSession, vertexId: VertexId | null): boolean {
-  return vertexId !== null && drawnVertices(session).some((v) => v.sharedVertexId === vertexId);
+  return vertexId !== null && placedVertices(session).some((v) => v.sharedVertexId === vertexId);
 }
 
 /**
@@ -806,7 +806,7 @@ function blocksSharedVertexReuse(session: AddSession, near: AddProximityCandidat
   if (near === null) return false;
   const { vertexId } = near;
   if (session.tool === ADD_TOOL_KIND.Face) {
-    const points = drawnVertices(placeVertex(session, near.coordinate));
+    const points = placedVertices(placeVertex(session, near.coordinate));
     return vertexReuseOf(points.map((v) => v.coordinate), (i) => points[i]!.sharedVertexId === vertexId) === VERTEX_REUSE.SameTurn;
   }
   return session.vertices.at(-1)?.sharedVertexId === vertexId;

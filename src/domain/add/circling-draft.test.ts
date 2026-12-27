@@ -9,7 +9,7 @@ import { POLE_SIDE } from '../ring';
 import { timePointYearMonthDay } from '../time/time-point';
 import { createVertexStore } from '../vertex';
 
-import { canCircleWorld, circleWorld, drawnVertices, flipLandSide, firstPointWithin, pressFirst, readCircling } from './circling-draft';
+import { besideFirst, canCircleWorld, circleWorld, drawnVertices, flipLandSide, firstPointWithin, pressFirst, readCircling } from './circling-draft';
 import { assembleAddProposal } from './proposal';
 import { ADD_TOOL_KIND, canConfirm, PARENT_UNSET, placeVertex, startSession, undoVertex, UNDO_RESULT, type AddSession } from './session';
 import { CONFIRM_STATUS, confirmShape, SHAPE_REJECT } from './shape-draft';
@@ -31,6 +31,16 @@ const rejectedKind = (session: AddSession) => {
 };
 
 describe('面の作図から一周の輪郭を決める', () => {
+  it('最初の点のすぐ横に置いた点を取り消すと、前に最初の点を押した所が角に戻る', () => {
+    const toPole = (s: AddSession) => placeVertex(placeVertex(s, C(180, -90)), C(-180, -90));
+    const pressed = placeVertex(pressFirst(face([[-180, -60], [-90, -70], [0, -58], [90, -68]]), null), C(170, -75));
+    const beside = placeVertex(besideFirst(pressed), C(180, -60.5));
+    const corners = (s: AddSession) => drawnVertices(toPole(s)).filter((v) => v.coordinate.lon === 180 && v.coordinate.lat === -60).length;
+    expect(corners(beside)).toBe(0);
+    const undone = undoVertex(beside);
+    expect(undone.kind === UNDO_RESULT.Removed && corners(undone.session)).toBe(1);
+  });
+
   it('3 点以上は、短いほうでつないで世界を一周すれば一周の輪郭になる', () => {
     expect(readCircling(face(coast))?.ring.poleSide).toBe(POLE_SIDE.North);
     expect(readCircling(face(coast.map(([lon, lat]) => [lon, -lat])))?.ring.poleSide).toBe(POLE_SIDE.South);

@@ -136,6 +136,20 @@ describe('地図の左右の端まで描いた面（B665）', () => {
     expectSound(app);
   });
 
+  it('最初の点をクリックして 1 点置いた後、吸着を切って最初の点のすぐ横に右の端を置いて極まで描ける', async () => {
+    const ASIDE: LonLat[] = [[-180, -60], [-90, -70], [0, -58], [90, -68], [150, -62], [180, -60.5]];
+    const app = await open([]);
+    await app.click('tool-add.area');
+    for (const [lon, lat] of [...ASIDE.slice(0, 4), ASIDE[0]!, ASIDE[4]!]) await app.tap('add-input-layer', lon, lat);
+    await tapWithoutSnap(app, ASIDE[5]!);
+    for (const lon of [180, -180]) await app.tap('add-input-layer', lon, -90);
+    await app.key('Enter', { code: 'Enter' });
+    act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '国 A' } }); });
+    await app.click('add-save');
+    expect(sameWorldLand(landAt(root(app), String(leafNamed(app, '国 A').id))!, landAt(project([oneYear(face('E', { at: [...ASIDE, [180, -90], [-180, -90]] }))]), 'E')!)).toBe(true);
+    expectSound(app);
+  });
+
   it('最初の点を、吸着を切って隣の頂点の場所に置いても、右の端の角がその頂点を共有する', async () => {
     const app = await open([face('N', box(170, -60, -180, -40))]);
     await app.click('tool-add.area');

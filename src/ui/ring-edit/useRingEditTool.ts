@@ -59,7 +59,7 @@ import {
   placeFirstVertex,
   parentDepthOf,
   placeVertex,
-  forgetPress,
+  besideFirst,
   pressFirst,
   readRingCircling,
   resetDraft,
@@ -699,14 +699,14 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           discard();
           return;
         }
-        const besideFirst = firstPointWithin(draft.vertices, point, reachDeg) !== null;
-        if (!suppressSnap && besideFirst) {
+        const nearFirst = firstPointWithin(draft.vertices, point, reachDeg) !== null;
+        if (!suppressSnap && nearFirst) {
           setMessage(null);
           const near = snapCandidateAt(leaf, draft.vertices[0]!, draft.vertices.length, false);
           setDraft((d) => (d === null ? d : pressFirst(d, near)));
           return;
         }
-        if (besideFirst) setDraft((d) => (d === null ? d : forgetPress(d)));
+        if (nearFirst) setDraft((d) => (d === null ? d : besideFirst(d)));
         placeAddVertex(leaf, point, draft, suppressSnap, poleReach);
         return;
       }

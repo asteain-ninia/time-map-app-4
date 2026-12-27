@@ -272,7 +272,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 「描きかけの頂点が 3 個あります」と、失われるのが頂点だと読めてしまう
   // （「打ちかけの入力があります」と言う）。聞くかどうかは局面でも見る（B406）。
   const drillDrawingRegion = drill.flow === DRILL_FLOW.DrawingRegion;
-  const drillDraftPoints = drillDrawingRegion ? drill.region.length : 0;
+  const drillDraftPoints = drillDrawingRegion ? drill.placedCount : 0;
   // **素性欄の打ちかけ**（増分 8B の手直し）。右パネルの欄が「名前か種別に何か打った」を
   // 変わったときだけ知らせてくる（`AddDraftPrompt.onDirtyChange`）。Escape と、年の移動で
   // 捨てたものを言うときに読む。
@@ -337,11 +337,11 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   useEffect(() => {
     drawSink.drawDrill(
       buildDrillPrimitives(
-        { region: drill.region, preview: drill.preview, previewSnap: drill.previewSnap?.coordinate ?? null },
+        { region: drill.drawnRegion, preview: drill.preview, previewSnap: drill.previewSnap?.coordinate ?? null },
         style,
       ),
     );
-  }, [drill.region, drill.preview, drill.previewSnap, drawSink, style]);
+  }, [drill.drawnRegion, drill.preview, drill.previewSnap, drawSink, style]);
 
   // N-13: 素性を入れている間に地図（幕）が押されたか（押されたら次の一手で理由を言う）。
   // 局面を離れたら忘れる（下の effect）。
@@ -867,7 +867,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
         </span>
       )}
       <span data-testid="drill-vertex-count" hidden>
-        {drill.region.length}
+        {drill.placedCount}
       </span>
 
       {/* **新地物の素性入力の板は地図から消した**（司令塔の決定 (5) / 設計書 §B.5 の
@@ -891,7 +891,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
         held={
           drillHoldsProperties
             ? DRAFT_DISCARD_STRINGS.held(
-                DRAFT_DISCARD_STRINGS.heldRegion(drill.region.length),
+                DRAFT_DISCARD_STRINGS.heldRegion(drill.placedCount),
                 propertiesDirtyRef.current,
                 addDraft?.typedName() ?? '',
               )

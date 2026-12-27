@@ -142,15 +142,25 @@ export function vertexReuseOf(points: readonly WorldCoordinate[], uses: (index: 
   return used.some(sameTurn) ? VERTEX_REUSE.SameTurn : VERTEX_REUSE.OtherTurn;
 }
 
-/** 最初の点を押して輪を閉じたこと。`at` は、押したときの点の数。`corner` は、続けて点を置いたときに角になる点。 */
+/**
+ * 最初の点を押して輪を閉じたこと。`at` は、押したときの点の数。`corner` は、続けて点を置いたときに角になる点。null は、吸着を
+ * 切って最初の点のすぐ横に置いた `at` 個目の点で、それより前に押した所を角にしない。
+ */
 export interface FirstPress<P> {
   readonly at: number;
-  readonly corner: P;
+  readonly corner: P | null;
 }
 
 /** 最初の点を押したことを `presses` に足す。押せるのは、世界を一周した並びだけ（{@link firstPointWithin}）。 */
 export const pressedFirst = <P>(presses: readonly FirstPress<P>[], at: number, corner: P): readonly FirstPress<P>[] =>
   [...pressesWithin(presses, at - 1), { at, corner }];
+
+/**
+ * 吸着を切って最初の点のすぐ横に点を置くことを `presses` に足す。`count` は、置く前の点の数。その点が輪の端なので、前に最初の
+ * 点を押した所は角でない。
+ */
+export const placedBesideFirst = <P>(presses: readonly FirstPress<P>[], count: number): readonly FirstPress<P>[] =>
+  presses.length === 0 ? presses : [...presses, { at: count + 1, corner: null }];
 
 /** 点を `count` 個に戻した後も残る、最初の点を押したこと。 */
 export const pressesWithin = <P>(presses: readonly FirstPress<P>[], count: number): readonly FirstPress<P>[] =>
@@ -166,7 +176,7 @@ export const pressesWithin = <P>(presses: readonly FirstPress<P>[], count: numbe
  */
 export function withFirstCorner<P extends Placed>(vertices: readonly P[], presses: readonly FirstPress<P>[]): readonly P[] {
   const press = presses.at(-1);
-  if (press === undefined || press.at >= vertices.length) return vertices;
+  if (press === undefined || press.corner === null || press.at >= vertices.length) return vertices;
   const points = vertices.map((v) => v.coordinate);
   if (circlesAsDrawn(points)) return vertices;
   // 隣の点がもう最初の点と同じ場所にあれば、その点が角である。
@@ -177,4 +187,20 @@ export function withFirstCorner<P extends Placed>(vertices: readonly P[], presse
     coordinate: (previous = placedShortWay(previous, v.coordinate)),
   }));
   return [...vertices.slice(0, press.at), ...rest];
+}
+
+/**
+ * 最初の点と同じ場所にある最後の点を除いた並び。そこをもう一度クリックするのは輪を閉じる操作で、角が 2 つある形ではない。続けて
+ * 点を置けば、その点は最後でなくなり、右の端の角になりうる。世界を一周する並びは {@link readCirclingDraft} が除く。
+ */
+export function withoutClosingPoint<P extends Placed>(vertices: readonly P[]): readonly P[] {
+  let count = vertices.length;
+  while (count > 3 && samePointAcrossSeam(vertices[count - 1]!.coordinate, vertices[0]!.coordinate)) count -= 1;
+  return count === vertices.length || circlesAsDrawn(vertices.map((v) => v.coordinate)) ? vertices : vertices.slice(0, count);
+}
+
+/** `next` は、次の点を置いた後の並び。次の点を除いた並びを返す。次の点が輪を閉じるなら、同じ場所に先に置いた点も除く。 */
+export function beforeNextPoint<P extends Placed>(next: readonly P[]): readonly P[] {
+  const placed = next.slice(0, -1);
+  return placed.length > 0 && samePointAcrossSeam(next.at(-1)!.coordinate, next[0]!.coordinate) ? withoutClosingPoint(placed) : placed;
 }

@@ -52,7 +52,7 @@ import type { AddProximityCandidate } from '../add/useAddTool';
 import { ADD_STRINGS, shapeRejectionMessage } from '../add/strings';
 import { readOutlinePress } from '../../domain/world-ring/pole-press';
 import { closingEdgeCirclesWorld, placedShortWay } from '../../domain/geo/long-edge';
-import { VERTEX_REUSE, vertexReuseOf } from '../../domain/world-ring/circling-draft';
+import { beforeNextPoint, VERTEX_REUSE, vertexReuseOf, withoutClosingPoint } from '../../domain/world-ring/circling-draft';
 import { continuousCorners, poleCornerProblem } from '../../domain/world-ring/pole-corner';
 
 import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
@@ -144,6 +144,10 @@ export interface UseDrillToolState {
   readonly targetId: FeatureId | null;
   /** The in-progress region vertices (empty until a target is chosen). */
   readonly region: readonly WorldCoordinate[];
+  /** 置いた点の数。範囲を閉じるために最初の点へ重ねた点も数えるので、取り消すたびに 1 つ減る。 */
+  readonly placedCount: number;
+  /** 仮の線に描く点。カーソルの所へ次の点を置くと形に入る点も含む。 */
+  readonly drawnRegion: readonly WorldCoordinate[];
   /** The cursor-follow preview point（吸着した後の、クリックすると点を置く位置。null when idle / no draft）. */
   readonly preview: WorldCoordinate | null;
   /** クリックすると吸着する既存の頂点（無ければ null）。 */
@@ -236,8 +240,13 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   const [armed, setArmed] = useState(false);
   const [targetId, setTargetId] = useState<FeatureId | null>(null);
   const [placed, setPlaced] = useState<readonly RegionPoint[]>([]);
-  const region = useMemo(() => placed.map(({ at }) => at), [placed]);
+  // 最初の点をもう一度押したのは範囲を閉じる操作なので、その点は形に入れない。
+  const region = useMemo(() => withoutClosingPoint(placed.map(({ at }) => ({ coordinate: at }))).map((p) => p.coordinate), [placed]);
   const [preview, setPreview] = useState<WorldCoordinate | null>(null);
+  const drawnRegion = useMemo(
+    () => preview === null ? region : beforeNextPoint([...placed.map(({ at }) => at), preview].map((coordinate) => ({ coordinate }))).map((p) => p.coordinate),
+    [placed, region, preview],
+  );
   const [previewSnap, setPreviewSnap] = useState<DrillPreviewSnap | null>(null);
   const [gridSnap, setGridSnap] = useState(false);
   const [entering, setEntering] = useState(false);
@@ -565,6 +574,8 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     flow,
     targetId,
     region,
+    placedCount: placed.length,
+    drawnRegion,
     preview,
     previewSnap,
     gridSnap,

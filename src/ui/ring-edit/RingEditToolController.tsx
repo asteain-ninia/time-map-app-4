@@ -42,7 +42,7 @@ import type { EditProposal, ProcessResult } from '../../domain/consistency/index
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { FeatureSnapshot } from '../../domain/editing/index';
-import { canFlipRingSide, drawnRing, readRingCircling, vertexReuse, type RingIdPorts } from '../../domain/ring-edit/index';
+import { canFlipRingSide, placedRing, readRingCircling, vertexReuse, type RingIdPorts } from '../../domain/ring-edit/index';
 import { canCircleDraft, VERTEX_REUSE } from '../../domain/world-ring/circling-draft';
 import { coerceGridSpacing } from '../../domain/basemap/grid';
 
@@ -288,7 +288,7 @@ export function RingEditToolController<S>(
   // **重なりで止まっている間は 0 と数える**（教訓 5.95。`AddToolController` の draftSizeRef と
   // 同じ理由）。この頂点はもう確定の手続きに渡してあり、行き先は重なり解決の板が決める。
   // 数えていると、板を閉じたあとの構え直しで「描きかけの頂点 4 個を捨てました」と嘘をつく。
-  const drawnCount = ring.draft === null ? 0 : drawnRing(ring.draft).length;
+  const drawnCount = ring.draft === null ? 0 : placedRing(ring.draft).length;
   const ringVertexCount = ring.flow === RING_EDIT_FLOW.ConflictPaused ? 0 : drawnCount;
   const ringGuard: DraftSwitchGuard = useDraftSwitchGuard({
     store,

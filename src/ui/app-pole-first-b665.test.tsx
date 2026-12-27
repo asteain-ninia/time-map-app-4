@@ -10,7 +10,7 @@ import { projectsEqual, type DomainProject } from '../domain/persistence/index';
 import { getVertex } from '../domain/vertex';
 import { sameWorldLand, subtractWorldLand } from '../domain/world-ring/world-land';
 import { circlingRing, type WorldArea } from '../domain/world-ring/world-ring';
-import { ADD_STRINGS, shapeRejectionMessage } from './add/strings';
+import { ADD_STRINGS } from './add/strings';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { Y, issues, preSave, project, reopen } from './fixtures-vanish-shape';
 import { box, face, landAt, N, oneYear, S, type Face, type LonLat } from './fixtures-world-circling';
@@ -120,44 +120,77 @@ describe('極を先に通る順で描いた、左右の端まで届く形（B665
     expect(document.body.textContent).toContain(ADD_STRINGS.snapAlreadyUsed);
     expect(app.text('add-vertex-count')).toBe('3');
   });
+});
 
-  it('極を通って同じ頂点へ戻るだけで、世界を回らない形は、確定のときに断る', async () => {
-    const app = await open([face('N', NEIGHBOUR)]);
-    const before = root(app);
+/** 極に触れる普通の面。最初の点 (-20,50) から描く。南極側は、緯度の正負を入れ替える。 */
+const CAPS: [string, LonLat[]][] = Object.entries({
+  '極の点が 2 つ': [[-20, 50], [20, 50], [20, 90], [-20, 90]],
+  '極の点が 1 つ': [[-20, 50], [20, 50], [0, 90]],
+  '極を途中で通る': [[-20, 50], [20, 50], [20, 90], [-40, 70]],
+  '極を先に通る': [[-20, 50], [0, 90], [20, 50]],
+} as Record<string, LonLat[]>).flatMap(([name, points]) => [
+  [`${name}・北極`, points] as [string, LonLat[]],
+  [`${name}・南極`, points.map(([lon, lat]): LonLat => [lon, -lat])] as [string, LonLat[]],
+]);
+/** 最初の点が、隣の頂点に吸着するかしないか。 */
+const CLOSED = CAPS.flatMap(([name, points]) => [true, false].map((snapped) => [name, snapped, points] as [string, boolean, LonLat[]]));
+
+describe('極に触れる普通の面を、最初の点をもう一度クリックして閉じる（B665）', () => {
+  /** 隣の国。最初の点と 2 つ目の点の場所に頂点がある。 */
+  const beside = (points: readonly LonLat[], snapped: boolean): Face[] =>
+    snapped ? [face('N', points[0]![1] > 0 ? box(-20, 40, 20, 50) : box(-20, -50, 20, -40))] : [];
+  const landOf = (points: LonLat[]): WorldArea => landAt(project([oneYear(face('E', { at: points }))]), 'E')!;
+  const vertexAt = ([lon, lat]: LonLat): string => `v${String(lon)}/${String(lat)}`;
+  const expectClosed = (app: AppBench, id: string, land: WorldArea, points: LonLat[], snapped: boolean): void => {
+    expect(sameWorldLand(landAt(root(app), id)!, land)).toBe(true);
+    const ids = leafOf(app, id).shape.rings.flatMap((r) => r.vertexIds.map(String));
+    expect(ids.filter((v) => v === vertexAt(points[0]!))).toHaveLength(snapped ? 1 : 0);
+    expectSound(app);
+  };
+
+  it.each(CLOSED)('面: %s・吸着 %s', async (_, snapped, points) => {
+    const app = await open(beside(points, snapped));
     await app.click('tool-add.area');
-    for (const [lon, lat] of [[-180, -60], [0, -90], [-160, -70], [180, -60]] as LonLat[]) await app.tap('add-input-layer', lon, lat);
-    expect(app.text('add-vertex-count')).toBe('4');
+    for (const [lon, lat] of [...points, points[0]!]) await app.tap('add-input-layer', lon, lat);
+    expect(app.text('add-vertex-count')).toBe(String(points.length + 1));
     await app.key('Enter', { code: 'Enter' });
-    expect(document.body.textContent).toContain(shapeRejectionMessage({ kind: 'self-intersecting' }));
-    expect(app.has('add-name')).toBe(false);
-    expect(root(app)).toBe(before);
+    await save(app);
+    expectClosed(app, String(leafOf(app, '国').id), landOf(points), points, snapped);
   });
 
-  it.each([
-    ['飛び地', [face('A', box(0, 5, 10, 10)), face('N', NEIGHBOUR)], [3, 7]],
-    ['穴', [face('A', { at: [], side: N }, [NEIGHBOUR]), face('N', NEIGHBOUR)], [3, 2]],
-  ] as [string, Face[], LonLat][])('極を通って同じ頂点へ戻るだけの形は、%sでも確定しない', async (kind, faces, target) => {
-    const app = await open(faces);
-    const before = root(app);
+  it.each(CLOSED)('飛び地: %s・吸着 %s', async (_, snapped, points) => {
+    const app = await open([face('A', box(0, 5, 10, 10)), ...beside(points, snapped)]);
+    const before = landAt(root(app), 'A')!;
     await app.click('tool-edit.ring');
-    const points: LonLat[] = kind === '穴'
-      ? [[-150, -65], [-180, -60], [0, -90], [-160, -70], [180, -60]]
-      : [[-180, -60], [0, -90], [-160, -70], [180, -60]];
-    for (const [lon, lat] of [target, ...points]) await app.tap('ring-edit-input-layer', lon, lat);
-    expect(app.text('ring-edit-vertex-count')).toBe(String(points.length));
+    for (const [lon, lat] of [[3, 7] as LonLat, ...points, points[0]!]) await app.tap('ring-edit-input-layer', lon, lat);
+    expect(app.text('ring-edit-vertex-count')).toBe(String(points.length + 1));
     await app.click('ring-edit-confirm');
-    expect(app.text('ring-edit-message')).not.toBe('');
-    expect(root(app)).toBe(before);
+    expectClosed(app, 'A', [...before, ...landOf(points)], points, snapped);
   });
 
-  it('極を通って同じ頂点へ戻るだけの形は、穴あけの範囲でも確定しない', async () => {
-    const app = await open([face('A', { at: [], side: N }, [NEIGHBOUR]), face('N', NEIGHBOUR)]);
-    const before = root(app);
+  it.each(CLOSED)('穴あけの範囲: %s・吸着 %s', async (_, snapped, points) => {
+    const neighbours = beside(points, snapped);
+    const hole = points[0]![1] > 0 ? box(-20, 40, 20, 50) : box(-20, -50, 20, -40);
+    const app = await open([face('A', { at: [], side: N }, snapped ? [hole] : []), ...neighbours]);
     await app.click('tool-edit.drill');
-    for (const [lon, lat] of [[3, 2], [-180, -60], [0, -90], [-160, -70], [180, -60]] as LonLat[]) await app.tap('drill-input-layer', lon, lat);
+    for (const [lon, lat] of [[3, 2] as LonLat, ...points, points[0]!]) await app.tap('drill-input-layer', lon, lat);
+    expect(app.text('drill-vertex-count')).toBe(String(points.length + 1));
     await app.click('drill-confirm');
-    if (app.has('add-name')) await save(app);
-    expect(app.text('drill-message')).not.toBe('');
-    expect(root(app)).toBe(before);
+    await save(app);
+    expectClosed(app, String(leafOf(app, '国').id), landOf(points), points, snapped);
+  });
+
+  it('閉じた後も、最後の点を 1 つ取り消してから描き続けられる', async () => {
+    const points = CAPS[0]![1];
+    const app = await open(beside(points, true));
+    await app.click('tool-add.area');
+    for (const [lon, lat] of [...points, points[0]!]) await app.tap('add-input-layer', lon, lat);
+    await app.key('z', { code: 'KeyZ', ctrlKey: true });
+    await app.tap('add-input-layer', -40, 70);
+    expect(app.text('add-vertex-count')).toBe('5');
+    await app.key('Enter', { code: 'Enter' });
+    await save(app);
+    expect(sameWorldLand(landAt(root(app), String(leafOf(app, '国').id))!, landOf([...points, [-40, 70]]))).toBe(true);
+    expectSound(app);
   });
 });

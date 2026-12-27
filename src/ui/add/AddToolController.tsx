@@ -42,7 +42,7 @@ import {
   PARENT_TOP_LEVEL,
   parentSelectableFor,
   parentSelection,
-  drawnVertices,
+  placedVertices,
   readCircling,
   readPoleSpan,
   type AddProposal,
@@ -427,7 +427,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // `reArmActiveTool`）ので、ここで数えていると **適用した直後に
   // 「描きかけの頂点 4 個を捨てました」と嘘をつき**、状態行の「重なりを解消しました」を
   // 上書きしていた（実機の E2E で確認）。
-  const drawnCount = add.session === null ? 0 : drawnVertices(add.session).length;
+  const drawnCount = add.session === null ? 0 : placedVertices(add.session).length;
   draftSizeRef.current =
     add.phase === ADD_PHASE.ConflictPaused
       ? 0
@@ -1541,7 +1541,7 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
         <DraftDiscardConfirm
           idPrefix="add-draft-discard"
           reason={pendingDiscard.reason}
-          vertexCount={add.session === null ? 0 : drawnVertices(add.session).length}
+          vertexCount={add.session === null ? 0 : placedVertices(add.session).length}
           held={props.held}
           onKeep={props.onKeepDraft}
           onDiscard={props.onDiscardDraft}
@@ -1569,7 +1569,7 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
 
       {/* Hidden marker used by integration tests to read the live vertex count. */}
       <span data-testid="add-vertex-count" hidden>
-        {add.session === null ? 0 : drawnVertices(add.session).length}
+        {add.session === null ? 0 : placedVertices(add.session).length}
       </span>
       {isLine && <span data-testid="add-is-line" hidden />}
     </div>

@@ -25,12 +25,15 @@ import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
 import type { PoleSide } from '../ring';
 import {
+  beforeNextPoint,
   canCircleDraft,
   oppositeSide,
+  placedBesideFirst,
   pressedFirst,
   pressesWithin,
   readCirclingDraft,
   withFirstCorner,
+  withoutClosingPoint,
   vertexReuseOf,
   type FirstPress,
   type VertexReuse,
@@ -198,16 +201,18 @@ export function placeVertex(
   };
 }
 
-/** 描いた輪の点の並び。最初の点を押した所が角になるなら、その角も入る（{@link withFirstCorner}）。 */
-export const drawnRing = ({ vertices, shares, firstPresses }: RingAddDraft): readonly DrawnPoint[] =>
+/** 置いた点の並び。最初の点を押した所が角になるなら、その角も入る（{@link withFirstCorner}）。 */
+export const placedRing = ({ vertices, shares, firstPresses }: RingAddDraft): readonly DrawnPoint[] =>
   withFirstCorner(vertices.map((coordinate, i) => ({ coordinate, share: shares[i] ?? null })), firstPresses);
+
+/** 描いた輪の点の並び。置いた点の並びから、輪を閉じただけの最後の点を除く（{@link withoutClosingPoint}）。 */
+export const drawnRing = (draft: RingAddDraft): readonly DrawnPoint[] => withoutClosingPoint(placedRing(draft));
 
 /**
  * `cursor` に次の点を置いた後の形から、その点を除いた下書き。角も置いた点に数える。仮の線を、置いた後と同じ形に描くために使う。
  */
 export function drawnToward(draft: RingAddDraft, cursor: WorldCoordinate | null): RingAddDraft {
-  if (draft.firstPresses.length === 0) return draft;
-  const points = cursor === null ? drawnRing(draft) : drawnRing(placeVertex(draft, cursor)).slice(0, -1);
+  const points = cursor === null ? drawnRing(draft) : beforeNextPoint(placedRing(placeVertex(draft, cursor)));
   return { ...draft, vertices: points.map((p) => p.coordinate), shares: points.map((p) => p.share), firstPresses: [] };
 }
 
@@ -223,9 +228,9 @@ export function pressFirst(draft: RingAddDraft, near: RingVertexShare | null): R
   return { ...draft, firstPresses: pressedFirst(draft.firstPresses, draft.vertices.length, corner) };
 }
 
-/** 次の点を、最初の点を押した後の点と数えない。吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作である。 */
-export const forgetPress = (draft: RingAddDraft): RingAddDraft =>
-  ({ ...draft, firstPresses: pressesWithin(draft.firstPresses, draft.vertices.length - 1) });
+/** 次の点を、吸着を切って最初の点のすぐ横に置く（{@link placedBesideFirst}）。 */
+export const besideFirst = (draft: RingAddDraft): RingAddDraft =>
+  ({ ...draft, firstPresses: placedBesideFirst(draft.firstPresses, draft.vertices.length) });
 
 /**
  * Update the cursor-follow preview point (the closing line is rendered from the
@@ -257,7 +262,7 @@ export function setGridSnap(draft: RingAddDraft, gridSnap: boolean): RingAddDraf
  * 既存の頂点 `vertexId` に吸着する点を `coordinate` に置くとき、描いている輪がその頂点をもう使っているか（{@link vertexReuseOf}）。
  */
 export function vertexReuse(draft: RingAddDraft, vertexId: VertexId, coordinate: WorldCoordinate): VertexReuse | null {
-  const points = drawnRing(placeVertex(draft, coordinate));
+  const points = placedRing(placeVertex(draft, coordinate));
   return vertexReuseOf(points.map((p) => p.coordinate), (i) => points[i]!.share?.vertexId === vertexId);
 }
 
