@@ -47,8 +47,6 @@ export const IPC_CHANNEL = {
    * ダイアログ起動はメイン側）、レンダラーは `fs` に触れない（FR-02 サンドボックス）。
    */
   OpenImage: 'tmap:open-image',
-  /** 自動保存の間隔と世代数の上限を設定からメインプロセスへ渡す。 */
-  ConfigureAutoSave: 'tmap:configure-auto-save',
   /**
    * メインプロセスからレンダラーへの一方向イベントで、自動保存のスケジューラが発火したことを
    * 通知する。レンダラーはこれを受けて `save` を実行する（最新の manifest とアセットのバイト列は
@@ -321,15 +319,13 @@ export interface RestoredFrom {
   readonly savedAtMs: number;
 }
 
-/** 設定側から渡す自動保存の設定（FR-108）。 */
+/** メインプロセスが自動保存に適用する設定（FR-108）。アプリ側の設定ファイルの値から作る。 */
 export interface AutoSaveConfig {
   /** 自動保存の間隔（ミリ秒）。設定値に由来し、ここには固定値を持たない。 */
   readonly intervalMs: number;
   /** タイムスタンプ付きバックアップの世代数上限（設定値に由来）。 */
   readonly maxGenerations: number;
 }
-
-export type ConfigureAutoSaveResponse = { readonly ok: true };
 
 /**
  * ローカルファイル永続化のためメインプロセスへ転送する、診断ログ 1 件分のデータ（FR-117）。
@@ -505,7 +501,6 @@ export interface TimeMapApi {
    * レンダラーはバイト列だけを受け取る（FR-02）。
    */
   readonly openImage: () => Promise<Uint8Array | null>;
-  readonly configureAutoSave: (config: AutoSaveConfig) => Promise<ConfigureAutoSaveResponse>;
   /**
    * メインプロセスからレンダラーへの一方向の自動保存通知を購読する。
    * レンダラーはこれを `save` の実行に接続し、FR-108 の自動保存ループを完結させる
