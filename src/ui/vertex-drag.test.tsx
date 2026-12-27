@@ -39,6 +39,19 @@ describe('隣の境に載った頂点をつかみ直す（B871）', () => {
     expect(has(rig, 'B', AWAY)).toBe(true);
   });
 
+  it.each([[-2, 0], [-2, 2], [2, -2], [0, 0], [2, 2]])('隣の面の角に載った頂点は、ずれ (%s, %s) px の所を押しても、面から離れる向きに動く', (dx, dy) => {
+    const ring = [['b0', 10, 10], ['b1', 14, 14], ['b2', 12, 15]] as const;
+    for (const to of [[13, 5], [16, 9]] as const) {
+      const rig = createEditRig([
+        oneYear(face('A', { at: [[0, 0], [10, 0], [10, 10], [0, 10]] })),
+        hist('B', [{ year: 1000, features: [leafOf('B', ring.map(([id]) => id))], vertices: verts(ring) }]),
+      ], { centerLon: 10, centerLat: 10, zoom: 20, snapDistancePx: 0 });
+      rig.use(Y(1000), TOOL_ID.EditVertex, 'B');
+      expect(rig.drag([10 + px(dx), 10 + px(dy)], to)).toBe('committed');
+      expect(has(rig, 'B', to)).toBe(true);
+    }
+  });
+
   it('一緒に動かす頂点があっても同じ', () => {
     const rig = rigOf();
     rig.use(Y(1000), TOOL_ID.EditVertex, 'B');
@@ -142,6 +155,122 @@ describe('凹んだ外周の切れ込みへ、穴の頂点を引く（B870）', 
       rig.use(Y(1000), TOOL_ID.EditVertex, 'A');
       expect(rig.drag([6, 12], [15, 14], steps)).toBe('committed');
       expect(has(rig, 'A', [10, 14])).toBe(true);
+    }
+  });
+});
+
+describe('一緒に動く頂点が、面や親の切れ込みを通り抜けない（B872）', () => {
+  /** 頂点をどれも共有しない三角の面 B を、全部の頂点を選んで `from` から `to` へ引く。 */
+  const dragAll = (from: LonLat, to: LonLat, steps: number): EditRig => {
+    const ring = [['b0', 5, 10], ['b1', 4, 5], ['b2', 6, 5]] as const;
+    const rig = createEditRig([
+      oneYear(face('A', { at: [[5, 10], [7, 8], [9, 10], [7, 12]] })),
+      hist('B', [{ year: 1000, features: [leafOf('B', ring.map(([id]) => id))], vertices: verts(ring) }]),
+    ], { centerLon: 7, centerLat: 8, zoom: 40, snapDistancePx: 0 });
+    rig.use(Y(1000), TOOL_ID.EditVertex, 'B');
+    rig.selectVertices('B', ring.map(([id]) => id));
+    rig.drag(from, to, steps);
+    return rig;
+  };
+  it.each([[8, 1], [8, 8], [9, 1], [9, 8]])('面の角に載った頂点は、反対の角や、その先へ出ない（x=%s まで %s 回）', (to, steps) => {
+    const rig = dragAll([4, 5], [to, 5], steps);
+    expect(has(rig, 'B', [5, 10])).toBe(true);
+    expect(has(rig, 'B', [4, 5])).toBe(true);
+  });
+  it('面から離れる向きには、全部が動く', () => {
+    const rig = dragAll([4, 5], [2, 5], 8);
+    expect(has(rig, 'B', [3, 10])).toBe(true);
+    expect(has(rig, 'B', [2, 5])).toBe(true);
+  });
+
+  it.each([1, 8])('外周の切れ込みの縁に載った穴の頂点は、向こうの縁へ出ない（%s 回）', (steps) => {
+    const outer: readonly LonLat[] = [[0, 0], [20, 0], [20, 20], [10.2, 20], [10.2, 12], [11, 10], [10, 8], [9, 10], [9.8, 12], [9.8, 20], [0, 20]];
+    const make = (): EditRig => {
+      const rig = createEditRig([oneYear(face('P', { at: outer }, [{ at: [[9.5, 9], [8, 5], [10, 5]] }]))], { centerLon: 10, centerLat: 8, zoom: 40, snapDistancePx: 0 });
+      rig.use(Y(1000), TOOL_ID.EditVertex, 'P');
+      rig.selectVertices('P', shapesAt(rig.root, Y(1000)).get('P')![1]!.map((v) => v.id));
+      return rig;
+    };
+    const across = make();
+    across.drag([8, 5], [9, 5], steps);
+    expect(has(across, 'P', [9.5, 9])).toBe(true);
+    const away = make();
+    expect(away.drag([8, 5], [7, 5], steps)).toBe('committed');
+    expect(has(away, 'P', [8.5, 9])).toBe(true);
+  });
+});
+
+describe('180 度を超えて、穴の全部の頂点を一緒に引く（B984）', () => {
+  const P: readonly LonLat[] = [[0, 0], [100, 0], [200, 0], [300, 0], [300, 30], [200, 30], [100, 30], [0, 30]];
+  const holeAt = (x: number, y: number): readonly LonLat[] => [[x, y], [x + 2, y + 2], [x + 5, y]];
+  /** 幅 300 度の面 P の穴を `from` から `to` へ引く。`west` は、地図全体を西へずらす経度。 */
+  const dragHole = (from: LonLat, to: LonLat, { steps = 1, west = 0 } = {}) => {
+    const moved = (points: readonly LonLat[]): LonLat[] => points.map(([x, y]) => [x - west, y]);
+    const rig = createEditRig([oneYear(face('P', { at: moved(P) }, [{ at: moved(holeAt(...from)) }]))],
+      { centerLon: 150 - west, centerLat: 15, zoom: 1, snapDistancePx: 0 });
+    rig.use(Y(1000), TOOL_ID.EditVertex, 'P');
+    rig.selectVertices('P', shapesAt(rig.root, Y(1000)).get('P')![1]!.map((v) => v.id));
+    const outcome = rig.drag([from[0] - west, from[1]], [to[0] - west, to[1]], steps);
+    const lon = (x: number): number => ((((x - west) + 180) % 360) + 360) % 360 - 180;
+    const at = shapesAt(rig.root, Y(1000)).get('P')!.flat();
+    return { outcome, reached: holeAt(...to).every(([x, y]) => at.some((v) => Math.hypot(v.lon - lon(x), v.lat - y) < 5e-8)) };
+  };
+  it.each([179, 180, 181, 200, 250].flatMap((d) => [[d, 1], [d, 8]]))('東へも西へも、%s 度先まで動いて確定する（%s 回）', (d, steps) => {
+    for (const west of [0, 100, 720]) {
+      expect(dragHole([10, 10], [10 + d, 10], { steps, west })).toEqual({ outcome: 'committed', reached: true });
+      expect(dragHole([280, 10], [280 - d, 10], { steps, west })).toEqual({ outcome: 'committed', reached: true });
+    }
+  });
+  it('親の外までは出ない', () => {
+    expect(dragHole([10, 10], [297, 10]).reached).toBe(false);
+  });
+});
+
+describe('斜めの辺の上に確定した頂点を、その中心を押して引き直す（B938）', () => {
+  const H: readonly LonLat[] = [[8.2, 9.6], [11.6, 3.8], [9.4, 4.2]];
+  const to: LonLat = [13.6, 10.8];
+  const inParent = () => [oneYear(face('B', { at: [[14, -18], [38, 14], [22, 26], [10, 10], [-6, 22], [-18, 6]] }, [{ at: H }]))];
+  const besideFace = () => [oneYear(face('A', { at: [[10, 10], [22, 26], [6, 38], [-6, 22]] })), oneYear(face('B', { at: H }))];
+  const rigFor = (world: () => ReturnType<typeof inParent>): EditRig => {
+    const rig = createEditRig(world(), { centerLon: 11, centerLat: 9, zoom: 20, snapDistancePx: 0 });
+    rig.use(Y(1000), TOOL_ID.EditVertex, 'B');
+    return rig;
+  };
+  describe.each([['親の凹んだ角', inParent], ['隣の面の角', besideFace]] as const)('%s', (_, world) => {
+    it.each([1, 8])('止まった所から同じ目標へ引き直すと、目標まで動く（%s 回）', (steps) => {
+      const rig = rigFor(world);
+      rig.drag(H[0]!, to, steps);
+      const at = rig.dragged!.preview;
+      if (!has(rig, 'B', to)) expect(rig.drag([at.lon, at.lat], to, steps)).toBe('committed');
+      expect(has(rig, 'B', to)).toBe(true);
+    });
+
+    it('一緒に動く頂点が斜めの辺の上にあっても、離れる向きには全部が動く', () => {
+      const rig = rigFor(world);
+      rig.drag(H[0]!, to, 1);
+      const ids = shapesAt(rig.root, Y(1000)).get('B')!.at(-1)!.map((v) => v.id);
+      rig.selectVertices('B', ids);
+      expect(rig.drag(H[1]!, [H[1]![0] + 1.92, H[1]![1] - 1.44])).toBe('committed');
+      expect(has(rig, 'B', [H[1]![0] + 1.92, H[1]![1] - 1.44])).toBe(true);
+    });
+  });
+
+  // 引いた線が、角 (10,10) か (0,0) をちょうど通る。1 回目は角か辺で止まり、次の引きで届く。
+  it.each<readonly [string, readonly LonLat[] | null, readonly LonLat[], LonLat]>([
+    ['親の凹んだ角', null, [[8.66, 8.88], [11.6, 3.8], [9.4, 4.2]], [12.68, 12.24]],
+    ['隣の面の下の角', [[0, 0], [12, 16], [-4, 28], [-16, 12]], [[-2.68, -0.24], [1.6, -6.2], [-0.6, -5.8]], [2.68, 0.24]],
+    ['隣の面の横の角', [[0, 0], [16, -12], [28, 4], [12, 16]], [[0, 2.5], [-6.2, -1.6], [-5.8, 0.6]], [0, -2.5]],
+  ])('%sをかすめて止まった頂点も、同じ目標へ引き直すと届く', (_, beside, ring, goal) => {
+    for (const steps of [1, 8]) {
+      const world = beside === null
+        ? [oneYear(face('B', { at: [[14, -18], [38, 14], [22, 26], [10, 10], [-6, 22], [-18, 6]] }, [{ at: ring }]))]
+        : [oneYear(face('A', { at: beside })), oneYear(face('B', { at: ring }))];
+      const rig = createEditRig(world, { centerLon: ring[0]![0], centerLat: ring[0]![1], zoom: 20, snapDistancePx: 0 });
+      rig.use(Y(1000), TOOL_ID.EditVertex, 'B');
+      rig.drag(ring[0]!, goal, steps);
+      const { lon, lat } = rig.dragged!.preview;
+      rig.drag([lon, lat], goal, steps);
+      expect(has(rig, 'B', goal)).toBe(true);
     }
   });
 });
