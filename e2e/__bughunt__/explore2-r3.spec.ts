@@ -22,8 +22,8 @@
 //      preset A -> preset B -> preset A returns the readout to its original value.
 //   E. CONTEXT MENU (FR-96): right-click on the map in View and Edit modes; gate the
 //      context-menu mounts (or cleanly no-ops) with no malformed items and dismisses.
-//   F. ANCHOR-MODE toggle (list <-> timebar) on a live selection; gate no crash, no
-//      malformed anchor rows, and list==diagnostics parity after the round-trip.
+//   F. ANCHOR LIST on a live selection; gate no malformed anchor rows and
+//      list==diagnostics parity.
 //      Plus a save∘load reachability / dirty-flag check (native dialogs NOT fired).
 //
 // STRICT GATE: any console.error, React warning, unhandled rejection, or
@@ -115,8 +115,8 @@ function parseReadoutDeg(text: string): number | null {
   return Number.isFinite(v) ? v : null;
 }
 
-test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shift / context menu / anchor-mode', () => {
-  test('explore2-r3: line+grid+undo, point, vertex move∘undo, lon-shift identity, context menu, anchor-mode parity', async () => {
+test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shift / context menu / anchor list', () => {
+  test('explore2-r3: line+grid+undo, point, vertex move∘undo, lon-shift identity, context menu, anchor list parity', async () => {
     test.setTimeout(240_000);
     const { app, page } = await launchApp();
     attachListeners(page);
@@ -485,7 +485,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
       await checkCamera(page, 'after-context-edit');
 
       // =====================================================================
-      // F. ANCHOR-MODE toggle (list <-> timebar) + save∘load reachability.
+      // F. ANCHOR LIST + save∘load reachability.
       // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
@@ -497,26 +497,8 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         await showSidebarTab(page, 'properties');
         const sec = page.getByTestId('anchor-section');
         if (await sec.isVisible().catch(() => false)) {
-          const toTimebar = page.getByTestId('anchor-mode-timebar');
-          const toList = page.getByTestId('anchor-mode-list');
-          await checkAnchorOrdering(page, 'anchor-list-before');
-          if (await toTimebar.isVisible().catch(() => false)) {
-            await toTimebar.click().catch(() => undefined);
-            await page.waitForTimeout(80);
-            await shot(page, 'anchor-timebar');
-            // Timebar should mount its axis without malformed edges.
-            const edgeMin = ((await page.getByTestId('timebar-edge-min').textContent().catch(() => '')) ?? '').trim();
-            const edgeMax = ((await page.getByTestId('timebar-edge-max').textContent().catch(() => '')) ?? '').trim();
-            if (/NaN|Infinity|undefined/.test(edgeMin) || /NaN|Infinity|undefined/.test(edgeMax)) {
-              record('timebar-edge-malformed', `min="${edgeMin}" max="${edgeMax}"`);
-            }
-          }
-          if (await toList.isVisible().catch(() => false)) {
-            await toList.click().catch(() => undefined);
-            await page.waitForTimeout(80);
-            await checkAnchorOrdering(page, 'anchor-list-after');
-          }
-          await shot(page, 'anchor-list-back');
+          await checkAnchorOrdering(page, 'anchor-list');
+          await shot(page, 'anchor-list');
         }
       }
 

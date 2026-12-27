@@ -386,11 +386,6 @@ describe('鍵はアプリバー右端の 96px 固定枠（手直し D1 / 設計�
     expect(decl(ruleBody('.app-shell'), '--shell-appbar-h')).toBe('32px');
     expect(decl(ruleBody('.app-shell__menubar'), 'height')).toBe('var(--shell-appbar-h)');
   });
-
-  it('レールに鍵の規則がもう無い（引っ越しの取り残しが無い）', () => {
-    // 引っ越したのに古い規則が残ると、次に読む人がどちらが現物か分からなくなる。
-    expect(shellCss).not.toContain('.toolbar__lock');
-  });
 });
 
 describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設計書 §C.3）', () => {

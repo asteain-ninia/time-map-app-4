@@ -28,9 +28,6 @@ describe('discovery strings are Japanese (FR-115)', () => {
     expect(FILTER_STRINGS.emphasizeClearAllLabel).toMatch(JP);
   });
 
-  // 2026-09-05（増分 4 の手直し F3）: 検索モーダルの文言（`SEARCH_STRINGS`）は消した。
-  // モーダルは増分 4 で一覧の絞り込みへ統合され、画面から到達できなくなっている。
-  // 代わりに、いま画面に出ている一覧・検索して移動の文言を見る。
   it('一覧・検索して移動の文言が日本語で揃っている', () => {
     expect(LEDGER_STRINGS.filterPlaceholder).toMatch(JP);
     expect(LEDGER_STRINGS.hiddenTitleIndividual).toMatch(JP);
