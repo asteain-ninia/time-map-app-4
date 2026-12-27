@@ -50,6 +50,7 @@ import type {
   PlacedNamePrimitive,
   PointPrimitive,
   PolygonShapePrimitive,
+  StrokeHalo,
   WorldShapeOutline,
 } from './map-renderer';
 import { nameColors } from './name-color';
@@ -613,6 +614,13 @@ export function activeColor(style: FeatureStyle, selected: boolean): string {
 }
 
 /**
+ * 選択中の面の輪郭。塗りの色替えだけでは、下絵や隣の面と近い色のときに見分けにくいので、線を太くし、下に
+ * 白い線を敷く。色はデータなので変えない。幅は CSS px。
+ */
+const SELECTED_STROKE_EXTRA_PX = 1;
+const SELECTED_STROKE_HALO: StrokeHalo = { color: 'rgba(255, 255, 255, 0.9)', widthPx: 5.5 };
+
+/**
  * 地物の名前の文字色と縁取り色。面情報・線情報・点情報で共通にする。
  * 地物と同じ色にすると、面の上（HB3-26）でも海や同色の面の上（B595）でも読めないため、
  * 濃い文字に明るい縁取りを付ける。縁取りは描画側が文字の下に描く。
@@ -838,8 +846,8 @@ export function worldShapeOutline(area: WorldArea): WorldShapeOutline {
  * 1 つの面情報の描画要素を作成する（FR-20 / FR-21 / FR-86）。
  * すべての領土・穴・飛び地を含む形状全体を、単一の塗り色と線色を持つ 1 つの `PolygonShapePrimitive`
  * にまとめる。これによりレンダラーの even-odd 塗りが穴の透過と飛び地の独立を扱い、
- * リングごとの色分けや接続線は不要になる。通常時と選択時で構造は同じで、色だけが異なる（教訓 5.25 /
- * 5.29）。
+ * リングごとの色分けや接続線は不要になる。通常時と選択時で構造は同じで、色と輪郭の太さだけが異なる
+ * （教訓 5.25 / 5.29）。
  *
  * 続いて領土リングごと（外周と各飛び地）に、画面占有率がしきい値以上のときに限りラベルを追加する
  * （FR-86 リング単位）。穴リングは除外領域なのでラベルを付けない。土地の形に合わせて描くときは、地物ごとに
@@ -861,7 +869,8 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
     ...(world === undefined ? {} : { world: world.outline }),
     fill: color,
     stroke: f.style.stroke,
-    strokeWidthPx: opts.sizes.strokeWidthPx,
+    strokeWidthPx: opts.sizes.strokeWidthPx + (f.selected ? SELECTED_STROKE_EXTRA_PX : 0),
+    ...(f.selected ? { strokeHalo: SELECTED_STROKE_HALO } : {}),
   };
   const out: DrawPrimitive[] = [shapePrim];
 

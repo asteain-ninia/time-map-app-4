@@ -100,6 +100,14 @@ export interface PolygonShapePrimitive {
   /** 任意の枠線色。指定した場合の線幅は CSS ピクセル単位で画面座標に固定する。 */
   readonly stroke?: string;
   readonly strokeWidthPx?: number;
+  /** 任意の、枠線の下に敷く線。選択中の面の縁を、どの下絵の上でも目立たせる。幅は枠線と同じく画面座標で固定する。 */
+  readonly strokeHalo?: StrokeHalo;
+}
+
+/** 枠線の下に敷く線の色と幅（CSS px）。 */
+export interface StrokeHalo {
+  readonly color: string;
+  readonly widthPx: number;
 }
 
 /**
