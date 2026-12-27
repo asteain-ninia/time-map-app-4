@@ -159,6 +159,8 @@ test('B593: 下までスクロールしていても、別の地物を選ぶと�
             if (/auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight;
           }
         });
+        // 切り替わりを挟んでもスクロール位置が残ることを確かめる。
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
         expect(Math.max(...(await scrollTops(page)))).toBeGreaterThan(0);
       }).toPass({ timeout: 10_000 });
       await page.getByTestId(`feature-list-item-${to}`).click();
