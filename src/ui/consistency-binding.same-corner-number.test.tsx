@@ -3,6 +3,8 @@
 //
 //   npx vitest run src/ui/consistency-binding.same-corner-number.test.tsx
 //   SEEDS=5000 FROM=0 npx vitest run src/ui/consistency-binding.same-corner-number.test.tsx   # 数を増やす
+//
+// 数を増やすと、確定 1 万回に 1 回ほど、`docs/現状.md` の B815 に残る形（解決でできた角の位置に、同じ年に別の頂点がある）で落ちる。
 
 import { describe, expect, it } from 'vitest';
 
