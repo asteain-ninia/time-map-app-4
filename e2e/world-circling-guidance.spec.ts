@@ -99,6 +99,17 @@ test('一周の国の中に描いた面は、その国が上位領域の既定�
     await clickAt(page, [60, 60], [20, 60]);
     await expectWholeGuide(page, RING_EDIT_STRINGS.guideDrawRingMore(2));
     await page.screenshot({ path: test.info().outputPath('4-ring-one.png') });
+    // 制約に反しているあいだの知らせも、2 点と 3 点のどちらでも 1 行に収まる（B894）。
+    await clickAt(page, [20, -20]);
+    await expectWholeGuide(page, RING_EDIT_STRINGS.breaks['hole-leaves-outer']);
+    await page.getByTestId('ring-edit-undo').click();
+    await page.getByTestId('ring-edit-undo').click();
+    // 外周は (0, 30) で北へ張り出しているので、東西の端をつなぐ閉じる線だけが外へ出る。
+    await clickAt(page, [-60, 27], [0, 60], [60, 27]);
+    await expectWholeGuide(page, RING_EDIT_STRINGS.breaksOnClosing['hole-leaves-outer']);
+    await page.screenshot({ path: test.info().outputPath('4-ring-closing.png') });
+    await page.getByTestId('ring-edit-undo').click();
+    await page.getByTestId('ring-edit-undo').click();
     await page.getByTestId('ring-edit-undo').click();
     await page.getByTestId('tool-add.area').click();
     await clickAt(page, [20, -20]);

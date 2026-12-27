@@ -352,8 +352,8 @@ export function RingEditToolController<S>(
   // --- Feed the provisional ring-edit primitives to the render sink on every draft
   // change (FR-22). An idle draft yields [] so the overlay vanishes on reset (教訓 5.2).
   useEffect(() => {
-    drawSink.drawRingEdit(buildRingEditPrimitives(ring.draft, style));
-  }, [ring.draft, drawSink, style]);
+    drawSink.drawRingEdit(buildRingEditPrimitives(ring.draft, style, ring.draftBreak?.edges));
+  }, [ring.draft, ring.draftBreak, drawSink, style]);
 
   // B64: Ctrl+Z の相手を道具が持っているか。**面を掴んでいるあいだはいつも持っている**
   // （2026-11-03 の所有者の裁定）: 頂点があれば 1 つ戻し、無ければ掴んだ面を離して選び直しへ
@@ -627,12 +627,14 @@ export function RingEditToolController<S>(
   // いません）」になり、そのあと空で固まった）。押し込みは店が「いまこの道具」と
   // 言っているあいだだけにする。
   const ringArmedHoldsBar = (ring.flow !== RING_EDIT_FLOW.Idle) && ringGuard.armed;
+  // 描いている輪が制約に反しているあいだは、その知らせを断りとして出す（FR-25）。
+  const refusal = ring.message ?? ring.draftBreak?.text ?? null;
   useToolBarChrome({
     optionBar,
     active: ringArmedHoldsBar,
     slotId: 'ring-edit',
-    nextStep: ring.message ?? snapHint ?? ring.guide,
-    nextStepIsRefusal: ring.message !== null,
+    nextStep: refusal ?? snapHint ?? ring.guide,
+    nextStepIsRefusal: refusal !== null,
     commit: ringCommit,
     extras: ringExtras,
   });
@@ -760,6 +762,11 @@ export function RingEditToolController<S>(
       {ring.message !== null && (
         <span className="ring-edit-tool__message" data-testid="ring-edit-message" hidden>
           {ring.message}
+        </span>
+      )}
+      {ring.draftBreak !== null && (
+        <span data-testid="ring-edit-break" hidden>
+          {ring.draftBreak.text}
         </span>
       )}
       <span data-testid="ring-edit-vertex-count" hidden>
