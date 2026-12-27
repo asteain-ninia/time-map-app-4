@@ -710,7 +710,7 @@ describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', (
     const unrelated = h.ids('c')[0]!;
     act(() => state.setActiveFeature(fid('c')));
     await h.app.flush();
-    expect(tracker.targets(h.app.store.getState(), unrelated, { lon: 40, lat: 30 }, 7.3,
+    expect(tracker.targets(h.app.store.getState(), unrelated, { lon: 40, lat: 30 }, 7.4,
       (p) => ({ x: p.lon, y: p.lat }), () => ({ lon: 0, lat: 12 }))).toEqual([]);
     const detachedId = h.ids('a').find((id) =>
       verticesAt(h.root(), state.currentTime).byId.get(id)?.coordinate.lon === 0 &&

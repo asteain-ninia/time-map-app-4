@@ -142,6 +142,26 @@ export function worldLandDeg2(area: WorldArea): number | undefined {
   return isOk(once) ? netLonLatArea(once.result) : undefined;
 }
 
+/**
+ * 集合演算に 1 度通した面（重なった片と、1 周ずれて重なる所を 1 度だけ数えたもの）の広さ。計算できなければ undefined。
+ *
+ * 引いた結果は集合演算の答えなので、もう重なりを持たず、もう 1 度通しても同じ土地になる。輪の広さをそのまま数えて覚える。
+ * 1 つの面から多くの相手を順に引くとき（重なりの解決）、引くたびに面の全部を集合演算へ通し直さずに済む。
+ */
+const unitedDeg2 = new WeakMap<WorldArea, number | undefined>();
+function* unitedDeg2Steps(area: WorldArea): Generator<void, number | undefined, void> {
+  if (!unitedDeg2.has(area)) {
+    const whole = yield* normalizedWorldAreaSteps(area);
+    unitedDeg2.set(area, whole.ok ? worldAreaDeg2(whole.area) : undefined);
+  }
+  return unitedDeg2.get(area);
+}
+/** `from` が集合演算の答えなら、同じ土地を書いた `to` もそう読む。 */
+function carryUnited(from: WorldArea, to: WorldArea): void {
+  const deg2 = unitedDeg2.get(from);
+  if (deg2 !== undefined && !unitedDeg2.has(to)) unitedDeg2.set(to, deg2);
+}
+
 export type WorldSubtraction =
   | { readonly kind: 'ok'; readonly area: WorldArea }
   | { readonly kind: 'empty' }
@@ -157,16 +177,17 @@ export const subtractWorldLand = (subject: WorldArea, clip: WorldArea): WorldSub
 /** {@link subtractWorldLand} を、集合演算 1 回ごとと、その前後の組み立てごとに区切って進める。 */
 export function* subtractWorldLandSteps(subject: WorldArea, clip: WorldArea): Generator<void, WorldSubtraction, void> {
   if (!isCalculable(subject) || !isCalculable(clip)) return { kind: 'rejected' };
-  const whole = yield* normalizedWorldAreaSteps(subject);
+  const whole = yield* unitedDeg2Steps(subject);
   yield;
   const rest = yield* combineWorldAreasSteps(BOOLEAN_OP.Difference, subject, clip);
   yield;
   const common = worldCommonDeg2(subject, clip);
-  if (!whole.ok || common === undefined) return { kind: 'rejected' };
+  if (whole === undefined || common === undefined) return { kind: 'rejected' };
   if (!rest.ok) return { kind: worldLandWithinRoundingOf(subject, clip) ? 'empty' : 'rejected' };
   const margin = worldPerimeter(subject) + worldPerimeter(clip);
-  const sum = worldAreaDeg2(rest.area) + common;
-  if (!areasMatchWithinRounding(worldAreaDeg2(whole.area), sum, margin)) return { kind: 'rejected' };
+  const left = worldAreaDeg2(rest.area);
+  if (!areasMatchWithinRounding(whole, left + common, margin)) return { kind: 'rejected' };
+  unitedDeg2.set(rest.area, left);
   if (rest.area.length === 0) return { kind: 'empty' };
   // 普通の面の引き算（`subtractAcrossSeam`）と同じ決まり（B921）。
   return !hasOneCellWidth(rest.area) && subject.every(pieceHasOneCellWidth) ? { kind: 'empty' } : { kind: 'ok', area: rest.area };
@@ -258,7 +279,10 @@ export function* shapeKeepsWorldLandSteps(
 ): Generator<void, boolean, void> {
   const recorded = resolveWorldArea(shape, createVertexStore(vertices));
   if (recorded === undefined || !isCalculable(recorded)) return false;
-  if (sameAreaExactly(recorded, area)) return true;
+  if (sameAreaExactly(recorded, area)) {
+    carryUnited(area, recorded);
+    return true;
+  }
   if (!worldLandWithinRoundingOf(recorded, area)) return false;
   yield;
   return worldLandWithinRoundingOf(area, recorded);
@@ -283,5 +307,7 @@ export function withoutPassingPoints(area: WorldArea, keepPoints: readonly World
     }
     return points.length === ring.points.length ? ring : { ...ring, points };
   };
-  return area.map(({ outer, holes }) => ({ outer: thinned(outer), holes: holes.map(thinned) }));
+  const out = area.map(({ outer, holes }) => ({ outer: thinned(outer), holes: holes.map(thinned) }));
+  carryUnited(area, out);
+  return out;
 }
