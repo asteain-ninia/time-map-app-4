@@ -70,12 +70,18 @@ it('結合で消える直轄領は、置き場がより新しい年に 1 枚の�
   const before = [union, record('d', d, { ...d.feature, directDomain: true as const }, 1000, 1500), record('y', y, y.feature, 1000, 1500)];
   // y と d を 1200 年に合わせた m が、1500 年から先も U の下に続く。
   const m = tile('m', 0, 'U');
-  const after = [union, record('m', m, m.feature, 1200)];
+  const after = [
+    union,
+    record('d', d, { ...d.feature, directDomain: true as const }, 1000, 1200),
+    record('y', y, y.feature, 1000, 1200),
+    record('m', m, m.feature, 1200),
+  ];
   const settled = materializeDestinationDirectDomain(
     { histories: before, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP },
     after, fid('U'), new Set([fid('d'), fid('y')]), at, CAL,
     { promoted: false, avoidIds: new Set(['U', 'd', 'y', 'm']), operation: '結合' },
   );
-  expect(settled.map((h) => String(h.featureId)).filter((id) => ['d', 'y'].includes(id))).toEqual([]);
-  expect(settled).toHaveLength(3);
+  // d は 1200 年で終わったままで、1500 年からの直轄領は別に作る。
+  expect(settled.find((h) => h.featureId === fid('d'))).toEqual(after[1]);
+  expect(settled).toHaveLength(5);
 });
