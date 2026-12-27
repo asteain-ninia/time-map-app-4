@@ -26,13 +26,14 @@ import type { FeatureId, VertexId } from '../ids';
 import type { PoleSide } from '../ring';
 import {
   canCircleDraft,
-  onSameTurn,
   oppositeSide,
   pressedFirst,
   pressesWithin,
   readCirclingDraft,
   withFirstCorner,
+  vertexReuseOf,
   type FirstPress,
+  type VertexReuse,
 } from '../world-ring/circling-draft';
 import type { CirclingRing } from '../world-ring/world-ring';
 import { RING_ADD_MODE, type RingAddMode } from './auto-mode';
@@ -253,15 +254,11 @@ export function setGridSnap(draft: RingAddDraft, gridSnap: boolean): RingAddDraf
 }
 
 /**
- * 既存の頂点 `vertexId` に吸着する点を `coordinate` に置くとき、描いている輪がその頂点をもう使っているか。地図の右の端と
- * 左の端で 1 度ずつ通る形（B665）は `other-turn` で、共有しない点として置ける。`same-turn` は置けない。使っていなければ null。
+ * 既存の頂点 `vertexId` に吸着する点を `coordinate` に置くとき、描いている輪がその頂点をもう使っているか（{@link vertexReuseOf}）。
  */
-export function vertexReuse(draft: RingAddDraft, vertexId: VertexId, coordinate: WorldCoordinate): 'same-turn' | 'other-turn' | null {
+export function vertexReuse(draft: RingAddDraft, vertexId: VertexId, coordinate: WorldCoordinate): VertexReuse | null {
   const points = drawnRing(placeVertex(draft, coordinate));
-  const used = points.filter(({ share }) => share?.vertexId === vertexId);
-  if (used.length === 0) return null;
-  const at = points.at(-1)!.coordinate;
-  return used.some((p) => onSameTurn(p.coordinate, at)) ? 'same-turn' : 'other-turn';
+  return vertexReuseOf(points.map((p) => p.coordinate), (i) => points[i]!.share?.vertexId === vertexId);
 }
 
 // --- Vertex undo (Ctrl+Z; FR-78) --------------------------------------------

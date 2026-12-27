@@ -118,11 +118,29 @@ export function firstPointWithin(
   return Math.hypot(near.lon - first.lon, near.lat - first.lat) <= reachDeg ? first : null;
 }
 
+/** 並びの最後の点が吸着した頂点を、前の点がもう使っているときの、2 つの点の関わり。 */
+export const VERTEX_REUSE = {
+  /** 同じ周で、同じ頂点をもう一度通る。1 つの輪は同じ頂点を 2 回引けないので、置けない（FR-32）。 */
+  SameTurn: 'same-turn',
+  /** 別の周で通る、右の端と左の端の角（B665）。頂点を共有しない点として置ける。 */
+  OtherTurn: 'other-turn',
+} as const;
+
+export type VertexReuse = (typeof VERTEX_REUSE)[keyof typeof VERTEX_REUSE];
+
 /**
- * 連続の経度で、同じ場所を同じ周で通るか。描いた形の右の端と左の端は、同じ場所を別の周で通る（B665）。同じ頂点に吸着しても
- * 別の点なので、2 つ目は頂点を共有しない点として置く。
+ * 連続の経度で並べた `points` の最後の点が吸着した頂点を、前の点が使っているか。`uses` は、その番号の点が使っているか。使って
+ * いなければ null。間に極の点があれば、別の周と読む。極はどの経度でもあるので、極を通って同じ場所へ戻る線は、世界を回った線で
+ * ありうる。どちらかは、後の点で決まる。
  */
-export const onSameTurn = (a: WorldCoordinate, b: WorldCoordinate): boolean => Math.abs(a.lon - b.lon) < LONGITUDE_PERIOD / 2;
+export function vertexReuseOf(points: readonly WorldCoordinate[], uses: (index: number) => boolean): VertexReuse | null {
+  const last = points.length - 1;
+  const used = points.flatMap((_, i) => (i < last && uses(i) ? [i] : []));
+  if (used.length === 0) return null;
+  const sameTurn = (i: number): boolean =>
+    Math.abs(points[i]!.lon - points[last]!.lon) < LONGITUDE_PERIOD / 2 && !points.slice(i + 1, last).some(isPole);
+  return used.some(sameTurn) ? VERTEX_REUSE.SameTurn : VERTEX_REUSE.OtherTurn;
+}
 
 /** 最初の点を押して輪を閉じたこと。`at` は、押したときの点の数。`corner` は、続けて点を置いたときに角になる点。 */
 export interface FirstPress<P> {

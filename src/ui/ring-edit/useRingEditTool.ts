@@ -38,7 +38,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
 import type { FeatureSnapshot, ReleaseOutcome } from '../../domain/editing/index';
 import { EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/index';
-import { circlingProblem, firstPointWithin } from '../../domain/world-ring/circling-draft';
+import { circlingProblem, firstPointWithin, VERTEX_REUSE } from '../../domain/world-ring/circling-draft';
 import { readOutlinePress } from '../../domain/world-ring/pole-press';
 import { resolveWorldArea } from '../../domain/world-ring/recorded-shape';
 import { locateInWorldArea } from '../../domain/world-ring/world-ring';
@@ -556,7 +556,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         snapCandidateAt(leaf, at, placed.vertices.length, suppressSnap));
       // 同じ輪が同じ頂点を 2 回引く形は作らない（FR-32。［面を追加］と同じ断り）。
       const reuse = proximity === null ? null : vertexReuse(placed, proximity.vertexId, proximity.coordinate);
-      if (reuse === 'same-turn') {
+      if (reuse === VERTEX_REUSE.SameTurn) {
         setMessage(ADD_STRINGS.snapAlreadyUsed);
         return;
       }

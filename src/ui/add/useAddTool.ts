@@ -68,7 +68,7 @@ import {
 } from '../../domain/add/index';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { isWorldLatitude } from '../../domain/geo/latitude';
-import { circlingProblem, onSameTurn } from '../../domain/world-ring/circling-draft';
+import { circlingProblem, VERTEX_REUSE, vertexReuseOf } from '../../domain/world-ring/circling-draft';
 import { readOutlinePress } from '../../domain/world-ring/pole-press';
 import type { GridSpacingDeg } from '../../domain/basemap/grid';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
@@ -808,8 +808,7 @@ function blocksSharedVertexReuse(session: AddSession, near: AddProximityCandidat
   const { vertexId } = near;
   if (session.tool === ADD_TOOL_KIND.Face) {
     const points = drawnVertices(placeVertex(session, near.coordinate));
-    const at = points.at(-1)!.coordinate;
-    return points.some((v) => v.sharedVertexId === vertexId && onSameTurn(v.coordinate, at));
+    return vertexReuseOf(points.map((v) => v.coordinate), (i) => points[i]!.sharedVertexId === vertexId) === VERTEX_REUSE.SameTurn;
   }
   return session.vertices.at(-1)?.sharedVertexId === vertexId;
 }
