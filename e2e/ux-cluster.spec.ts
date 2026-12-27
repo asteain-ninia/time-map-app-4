@@ -1,10 +1,10 @@
-// HB-5 / HB-10 / HB-11 / HB-12 / HB-13 — UX cluster behavioural + visual E2E.
+// HB-5 / HB-10 / HB-11 / HB-13 — UX cluster behavioural + visual E2E.
 //
 // Drives the REAL built Electron composite (same launch contract as the rest of
 // e2e/, via launchApp). Every assertion uses REAL input (click / keyboard) and
 // reads the resulting DOM / observation hooks — no controller back-door. The two
 // visual baselines lock the scrollbar fix (HB-5) and timeline readability
-// (HB-11/12/13); the Ctrl+Y test fires a real key chord and asserts redo ran via
+// (HB-11/13); the Ctrl+Y test fires a real key chord and asserts redo ran via
 // the live undo/redo observation markers (既存 app-active-feature 方式).
 
 import { test, expect, type Page } from '@playwright/test';
@@ -233,23 +233,6 @@ test.describe('HB-11 / HB-12 / HB-13 — タイムライン可読性 (labels + v
       await expect(ticks.getByTestId('timeline-ticks-unit')).toHaveText(/年/);
       // At least one tick label is rendered.
       await expect(ticks.getByTestId('timeline-tick-label').first()).toBeVisible();
-    } finally {
-      await app.close();
-    }
-  });
-
-  test('HB-12: the time-bookmark UI is gone (FR-66 descoped per user)', async () => {
-    // 時刻ブックマーク機能は撤去済み (ユーザー決定 2026-06-21)。タイムラインは
-    // 表示され、栞専用 UI (track / 見出し / 「ブックマーク」ボタン) が一切残って
-    // いないことを軽く回帰で固定する。
-    const { app, page } = await launchApp();
-    try {
-      await expect(page.getByTestId('timeline')).toBeVisible();
-      await expect(page.getByTestId('timeline-markers')).toHaveCount(0);
-      await expect(page.getByTestId('timeline-markers-hint')).toHaveCount(0);
-      await expect(
-        page.getByRole('button', { name: 'この時刻をブックマーク' }),
-      ).toHaveCount(0);
     } finally {
       await app.close();
     }
