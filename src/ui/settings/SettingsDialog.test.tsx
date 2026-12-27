@@ -734,6 +734,17 @@ describe('K-6「読むだけ」ではプロジェクト設定に触れない（�
     expect(onRequest).not.toHaveBeenCalled();
   });
 
+  it('面情報の名前の表示は、既定で土地の形に合わせ、「読むだけ」でも切り替えて保存できる', () => {
+    const store = makeStore();
+    render(<SettingsDialog store={portFrom(store)} canEdit={false} onClose={() => {}} />);
+    fireEvent.click(screen.getByTestId('settings-tab-app'));
+    const box = screen.getByLabelText(APP_FIELD_STRINGS.fitNamesToArea);
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    fireEvent.click(screen.getByTestId('settings-save'));
+    expect(store.getState().appSettings.fitNamesToArea).toBe(false);
+  });
+
   it('アプリ全体設定の入力は「読むだけ」でも有効なまま', () => {
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit={false} onClose={() => {}} />);
@@ -743,6 +754,7 @@ describe('K-6「読むだけ」ではプロジェクト設定に触れない（�
       '描画更新頻度 (FPS)',
       '全頂点マーカー表示上限',
       '「元に戻す」の履歴上限',
+      APP_FIELD_STRINGS.fitNamesToArea,
       '重なりの解決画面の使い方を表示する',
     ]) {
       expect(screen.getByLabelText(label)).toBeEnabled();
