@@ -817,6 +817,8 @@ const placedVertexIdsOf = ({ vertices, movedVertexRenames, reusedVertices, share
  * 利用者が置いた頂点でできた境を、両側の面情報が同じ頂点で持つようにする。置いた頂点は、編集した年から隣にも入れ（B198）、
  * 置いた頂点を引く面の新しい境には、隣が前から持つ頂点を、隣が持つ年だけ入れる（B973）。重なりの解決の後に残る隣の角とも
  * つなぐ（{@link connectDrawnFace} と同じ）。
+ *
+ * 頂点の削除は、頂点を置かずに新しい境を作るので、形の変わった面の全部を見る。
  */
 function connectMovedFaces(before: DomainRoot, resolved: DomainRoot, { anchorTime, snapshot }: EditProposal<FeatureSnapshot>): DomainRoot {
   const after = joinPlacedCorners(before, resolved, new Set(placedVertexIdsOf(snapshot)), anchorTime, calendar);
@@ -826,12 +828,13 @@ function connectMovedFaces(before: DomainRoot, resolved: DomainRoot, { anchorTim
   const spots = [...snapshot.vertices, ...(snapshot.reusedVertices ?? [])];
   const candidates = new Set([...placedVertexIdsOf(snapshot), ...changed.flatMap((h) => [...vertexIdsAtSpots([h], h.featureId, spots)])]);
   const placed = new Set(newlyPlacedVertices(before.histories, after.histories, candidates, anchorTime, calendar));
-  if (placed.size === 0) return after;
+  const deleted = snapshot.vertexDelete !== undefined;
+  if (placed.size === 0 && !deleted) return after;
   const shared = shareVerticesOnBorders(before, after, candidates, anchorTime);
   const exists = existsDuring(after.histories, calendar);
   let histories = shared.histories;
   for (const h of shared.histories) {
-    if (was.get(h.featureId) === h || ![...citedAnywhere([h])].some((id) => placed.has(id))) continue;
+    if (was.get(h.featureId) === h || (!deleted && ![...citedAnywhere([h])].some((id) => placed.has(id)))) continue;
     histories = followHoldersByYear(before.histories, histories, h.featureId, anchorTime, calendar, exists);
   }
   const entered = new Set([...placed, ...newlyCited(shared.histories, histories).keys()]);
