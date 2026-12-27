@@ -41,7 +41,7 @@ function fixture(withWarning:boolean,broken=false,year=0):DomainProject{
   }
   return {...buildEmptyProject(),histories};
 }
-const mount=(p:DomainProject)=>mountApp(()=>harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,p);
+const mount=(p:DomainProject)=>mountApp(()=>harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,p,undefined,{waitForCommit:false});
 /** 予約された区切りを 1 つ進める。 */
 const step=async(app:AppBench)=>{act(()=>{harness.queued.shift()?.();});await app.flush();};
 /** 予約された区切りを、無くなるまで進める。 */
