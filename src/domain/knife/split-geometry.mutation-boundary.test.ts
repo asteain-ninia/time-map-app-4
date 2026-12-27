@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { createCoordinate } from '../coordinate';
 import { alignMultiPolygon } from '../geo/seam';
 import { pointInPolygon, POINT_LOCATION, type GeoMultiPolygon } from '../geometry';
-import { leaf, territory, store } from '../ring-edit/fixtures';
+import { hole, leaf, territory, store } from '../ring-edit/fixtures';
 import { createOpenKnifeLine } from './knife-line';
 import { alignFaceToDrawing, checkSplittable, SPLIT_CHECK_STATUS, SPLIT_REJECT } from './split-geometry';
 
@@ -28,20 +28,20 @@ describe('片に触れる線の範囲の等号', () => {
   });
 });
 
-it('飛び地を切る延長は、全体の弦でなく曲がった刃の最後の辺に沿う（B69）', () => {
-  const face = leaf('F', [territory('main', ['a','b','c','d']), territory('island', ['e','f','g','h'])]);
-  const vertices = store(['a',0,0], ['b',10,0], ['c',10,10], ['d',0,10], ['e',20,4], ['f',25,4], ['g',25,6], ['h',20,6]);
-  const line = [createCoordinate(-5,0), createCoordinate(5,5), createCoordinate(12,5)];
+it('穴の中で終わる線の延長は、全体の弦でなく曲がった刃の最後の辺に沿う（B69）', () => {
+  const face = leaf('F', [territory('main', ['a','b','c','d']), hole('lake', ['e','f','g','h'], 'main')]);
+  const vertices = store(['a',0,0], ['b',10,0], ['c',10,10], ['d',0,10], ['e',6,1], ['f',9,1], ['g',9,9], ['h',6,9]);
+  const line = [createCoordinate(-5,0), createCoordinate(5,5), createCoordinate(8,5)];
   for (const points of [line, [...line].reverse()]) {
     const result = checkSplittable(face, vertices, createOpenKnifeLine(points));
     expect(result.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (result.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(result.reason);
     expect(result.cutsBeyondLine).toBe(true);
     const pieces = (result.pieces ?? [result.sideA,result.sideB]).map(p => p.area);
-    const at = (lat: number) => pieces.findIndex(mp => mp.some(poly => pointInPolygon(createCoordinate(22,lat), poly) === POINT_LOCATION.Inside));
-    expect(at(4.5)).toBeGreaterThanOrEqual(0);
-    expect(at(5.5)).toBeGreaterThanOrEqual(0);
-    expect(at(4.5)).not.toBe(at(5.5));
+    const at = (lat: number) => pieces.findIndex(mp => mp.some(poly => pointInPolygon(createCoordinate(9.5,lat), poly) === POINT_LOCATION.Inside));
+    expect(at(4.9)).toBeGreaterThanOrEqual(0);
+    expect(at(5.1)).toBeGreaterThanOrEqual(0);
+    expect(at(4.9)).not.toBe(at(5.1));
   }
 });
 

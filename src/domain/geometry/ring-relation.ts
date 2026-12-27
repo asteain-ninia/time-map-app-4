@@ -22,7 +22,7 @@
 // 純粋関数で構成され、入力は変更しない。
 
 import type { WorldCoordinate } from '../coordinate';
-import { planarRingSignedAreaX2 } from '../geo/planar-area';
+import { cellRingSignedAreaX2, planarRingSignedAreaX2 } from '../geo/planar-area';
 import { pointInCells, POINT_LOCATION, segmentRelation, SEGMENT_RELATION, type PointLocation } from './predicates';
 import { toCellCoordinates } from './quantize';
 import type { GeoPolygon, GeoRing } from './types';
@@ -430,11 +430,6 @@ function windingOf({ cells }: CellRing): number {
   // 積は 2n 個あり、いずれも size² 以下である。加算の途中結果も 2n·size² 以下なので、
   // 丸め誤差は 4n²·size²·ε を超えない。
   if (Math.abs(approx) > 8 * cells.length ** 2 * size ** 2 * Number.EPSILON) return Math.sign(approx);
-  let exact = 0n;
-  for (let i = 0; i < local.length; i += 1) {
-    const p = local[i]!;
-    const q = local[(i + 1) % local.length]!;
-    exact += BigInt(p.lon) * BigInt(q.lat) - BigInt(q.lon) * BigInt(p.lat);
-  }
+  const exact = cellRingSignedAreaX2(local);
   return exact > 0n ? 1 : exact < 0n ? -1 : 0;
 }

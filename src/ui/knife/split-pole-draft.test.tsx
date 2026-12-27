@@ -96,7 +96,7 @@ function choosing(root: DomainRoot, at: readonly LonLat[], closed: boolean) {
   const line = lineOf(at, closed);
   const result = executeSplit(featureByIdAt(root, Y(1000), F('A'))!, verticesAt(root, Y(1000)), line)!;
   const labels = buildKnifePrimitives({
-    state: { phase: KNIFE_PHASE.ChoosingInheritor, targetId: F('A'), line, result, selectedIndex: 0 }, targetShape: undefined, zoom: 1,
+    state: { phase: KNIFE_PHASE.ChoosingInheritor, targetId: F('A'), line, result, shownIsland: null, selectedIndex: 0 }, targetShape: undefined, zoom: 1,
   }).flatMap((p) => (p.kind === 'label' ? [createCoordinate(p.at.lon, p.at.lat)] : []));
   return { result, labels };
 }
@@ -250,7 +250,7 @@ describe('仮の線と片の下見', () => {
         const target = featureByIdAt(root, Y(1000), F('A')) as LeafFeature;
         const result = executeSplit(target, verticesAt(root, Y(1000)), lineOf(at, true))!;
         const shown = buildKnifePrimitives({
-          state: { phase: KNIFE_PHASE.ChoosingInheritor, targetId: F('A'), line: lineOf(at, true), result, selectedIndex: 0 },
+          state: { phase: KNIFE_PHASE.ChoosingInheritor, targetId: F('A'), line: lineOf(at, true), result, shownIsland: null, selectedIndex: 0 },
           targetShape: undefined, zoom: 1,
         }).flatMap((p) => (p.kind === 'shape' ? [p.pieces] : []));
         const after = split(root, at, true) as DomainRoot;
