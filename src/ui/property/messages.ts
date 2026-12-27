@@ -134,7 +134,8 @@ export const PROPERTY_STRINGS = {
     `歴史の錨の存続期間を「${before}」から「${after}」に変更します。`,
   /** 存続期間を変えると、名前などを書く年に地物が存在しなくなる（一緒に保存できない）。 */
   intervalLeavesSaveYear: (year: string): string =>
-    `この存続期間にすると、${year}にはこの地物が存在しなくなるため、ほかの変更を一緒に保存できません。`,
+    `この存続期間にすると、${year}にはこの地物が存在しなくなるため、ほかの変更を一緒に保存できません。` +
+    'どちらか一方の入力を元の値に戻すと、もう一方を保存できます。',
   /** 名前などの効く歴史の錨と、存続期間の効く歴史の錨が別（一緒に保存できない）。 */
   saveTouchesOtherAnchor: (savedYear: string, anchorYear: string): string =>
     `名前などの変更は${savedYear}に、存続期間の変更は${anchorYear}の錨に適用されるため、同時には保存できません。` +

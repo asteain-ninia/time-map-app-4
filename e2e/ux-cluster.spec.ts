@@ -83,7 +83,7 @@ test.describe('HB-5 — 不要なスクロールバーが出ない (live shell)'
     }
   });
 
-  test('visual regression: the booted shell shows no spurious scrollbars', async () => {
+  test('visual regression: the booted shell shows no spurious scrollbars', { tag: '@visual' }, async () => {
     const { app, page } = await launchApp();
     try {
       await page.waitForTimeout(1000);
@@ -276,7 +276,7 @@ test.describe('HB-11 / HB-12 / HB-13 — タイムライン可読性 (labels + v
     }
   });
 
-  test('visual regression: the timeline panel is readable (ticks/labels/controls)', async () => {
+  test('visual regression: the timeline panel is readable (ticks/labels/controls)', { tag: '@visual' }, async () => {
     const { app, page } = await launchApp();
     try {
       await page.waitForTimeout(1000);

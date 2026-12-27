@@ -1650,7 +1650,7 @@ describe('増分 8D: 自動保存の間隔・世代数はアプリ側の設定�
     expect(deps.writeAppPrefs).not.toHaveBeenCalled();
   });
 
-  it('起動時に保存してあった設定を効かせ直す（読めなければ既定）', async () => {
+  it('起動時に保存してあった設定を効かせ直す（読めなければ何も効かせない。B963）', async () => {
     const { deps } = makeDeps({
       readAppPrefs: vi.fn(async () => ({
         ...DEFAULT_APP_PREFS,
@@ -1667,9 +1667,36 @@ describe('増分 8D: 自動保存の間隔・世代数はアプリ側の設定�
       }),
     });
     await restoreAutoSaveConfig(failing.deps);
-    expect(failing.deps.applyAutoSaveConfig).toHaveBeenCalledWith({
-      intervalMs: 5 * 60 * 1000,
-      maxGenerations: 10,
+    expect(failing.deps.applyAutoSaveConfig).not.toHaveBeenCalled();
+  });
+
+  it('設定ファイルを読めない間は古い世代を消さず、読めたら保存してある世代数に戻す（B963）', async () => {
+    let locked = true;
+    let applied: number | undefined;
+    const { deps, disk } = makeDeps({
+      readAppPrefs: vi.fn(async () => {
+        if (locked) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+        return { ...DEFAULT_APP_PREFS, backupGenerations: 12 };
+      }),
+      applyAutoSaveConfig: (config) => { applied = config.maxGenerations; },
     });
+    Object.defineProperty(deps, 'maxGenerations', { get: () => applied });
+    deps.currentPath.set('/d/w.gimoza');
+    const saveTimes = async (n: number): Promise<void> => {
+      for (let i = 0; i < n; i += 1) expect((await handleSave(deps, makeSaveReq())).ok).toBe(true);
+    };
+    const generations = (): number => [...disk.keys()].filter((path) => path.includes('.bak.')).length;
+    await restoreAutoSaveConfig(deps);
+    await saveTimes(15);
+    expect(generations()).toBe(15);
+
+    locked = false;
+    await saveTimes(1);
+    expect(applied).toBe(12);
+    expect(generations()).toBe(12);
+    // 読めた後は、保存のたびに読み直さない。
+    const reads = vi.mocked(deps.readAppPrefs).mock.calls.length;
+    await saveTimes(1);
+    expect(deps.readAppPrefs).toHaveBeenCalledTimes(reads);
   });
 });
