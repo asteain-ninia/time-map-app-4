@@ -13,10 +13,12 @@ import { checkConsistency, type DomainProject } from '../domain/persistence/inde
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { getVertex, type Vertex } from '../domain/vertex';
+import { worldLandDeg2 } from '../domain/world-ring/world-land';
 import { ADD_STRINGS } from './add/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import { leafOf, verts } from './fixtures-vanish-shape';
+import { leafOf, project as projectOf, verts } from './fixtures-vanish-shape';
+import { face, landAt, N, oneYear } from './fixtures-world-circling';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import type { SessionStore } from './state/store';
 
@@ -246,4 +248,21 @@ describe('吸着の予告と、一時的な解除', () => {
     expect(count()).toBe('2');
     expect(app.has('drill-message') ? app.text('drill-message') : '').toBe('');
   });
+});
+
+it('左右の端まで描いた範囲は、右の端と左の端が海岸線の同じ頂点に吸着しても配置でき、海岸線の頂点を全部共有する（B665）', async () => {
+  const LONS = [-180, -90, 0, 90];
+  const coast = LONS.map((lon) => [lon, 30] as const);
+  const before = projectOf([face('A', { at: coast, side: N })].map(oneYear));
+  const app = await open(before);
+  await draw(app, [10, 70], coast);
+  await app.hover(LAYER, 180, 30);
+  expect(app.text('option-bar-next-step')).toBe(ADD_STRINGS.snapPreview('Aの名'));
+  for (const [lon, lat] of [[180, 30], [180, 50], [90, 50], [0, 50], [-90, 50], [-180, 50]] as const) await app.tap(LAYER, lon, lat);
+  expect(app.text('drill-vertex-count')).toBe('10');
+  const made = await save(app);
+  const root = domainOf(app);
+  expect(cornersOf(root, made)).toMatchObject(cornersOf(before, 'A'));
+  expect(worldLandDeg2(landAt(root, made, 1150)!)).toBeCloseTo(360 * 20, 6);
+  expect(worldLandDeg2(landAt(root, 'A', 1150)!)).toBeCloseTo(360 * 40, 6);
 });
