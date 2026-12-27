@@ -199,6 +199,32 @@ describe('初期表示に何を出すか（裁定 §N-5 の (A)）', () => {
     expect(screen.getByTestId('existence-value')).toHaveTextContent('0年 → 継続中');
   });
 
+  it('存続期間と［この年で終了する］は、種別と参照名の間に並ぶ（B979）', () => {
+    render(
+      <BasicInfoForm
+        feature={featureA()}
+        editable
+        values={committedValues}
+        onChange={vi.fn()}
+        existenceLabel="0年 → 継続中"
+        parentName={null}
+        onEndHere={vi.fn()}
+        endHereLabel="1500年で終了する"
+      />,
+    );
+    const order = [
+      screen.getByLabelText(PROPERTY_STRINGS.nameLabel),
+      screen.getByLabelText(PROPERTY_STRINGS.kindLabelLabel),
+      screen.getByTestId('existence-row'),
+      screen.getByTestId('end-here'),
+      screen.getByLabelText(PROPERTY_STRINGS.referenceNameLabel),
+      screen.getByTestId('parent-row'),
+    ];
+    for (const [i, el] of order.slice(1).entries()) {
+      expect(order[i]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
   it('存続期間が解けないときは行ごと出ない（読めない値を捏造しない）', () => {
     renderForm();
     expect(screen.queryByTestId('existence-row')).toBeNull();
