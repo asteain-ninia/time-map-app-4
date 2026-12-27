@@ -226,6 +226,20 @@ describe('右サイドバーの［反対側にする］', () => {
     expect(widthOf(app, leafAt(app, 'A'))).toBeCloseTo(width, 6);
   });
 
+  it('北極で国境の間が経度 1 目盛りでも、広い側に変えて開き直せる', async () => {
+    const gap = 0.0000001;
+    const app = await open(face('A', { at: [
+      [0, 90], [0, 40], [0, -40], [0, -90], [60, -90], [60, -40], [gap, 40], [gap, 90],
+    ] }));
+    await select(app, 'A');
+    const start = domainOf(app);
+    const width = widthOf(app, leafAt(app, 'A'));
+    expect(width).toBeCloseTo(30, 6);
+    await app.click('outline-flip');
+    expect(widthOf(app, leafAt(app, 'A'))).toBeCloseTo(360 - width, 6);
+    await expectKept(app, start);
+  });
+
   it('隣の国と共有する頂点と、隣の国の記録は変わらない。重なりは残す国を聞く', async () => {
     const app = await open(face('A', span(-50, 50)), face('B', { at: [[50, 90], [50, 0], [90, 0], [90, 90]] }));
     await select(app, 'A');

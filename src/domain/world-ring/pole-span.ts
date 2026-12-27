@@ -10,7 +10,7 @@
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { foldedCoordinate, LONGITUDE_PERIOD } from '../geo/seam';
-import { placedShortWay } from '../geo/long-edge';
+import { longEdgeSplitPoints, placedShortWay } from '../geo/long-edge';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { QUANTIZE_SCALE, quantizeScalar } from '../geometry/quantize';
 import { advanceAlong, alignedCorners, isPole, POLE_LAT, poleChainsOf } from './pole-corner';
@@ -95,10 +95,11 @@ function withSweeps<P extends Placed>(vertices: readonly P[], sweeps: Sweeps, ad
   sweeps.runs.forEach((run, j) => {
     const from = vertices[(run[0]! + n - 1) % n]!.coordinate.lon;
     const sweep = j === 0 ? sweeps.first : sweeps.second;
-    // どの間隔も 180 度未満にする。1 周ちょうどのときだけ 2 点が要る。
-    const parts = Math.abs(sweep) < LONGITUDE_PERIOD ? 2 : 3;
-    between.set(run[0]!, Array.from({ length: parts - 1 }, (_, k) =>
-      createCoordinate(quantizeScalar(from + (sweep * (k + 1)) / parts), vertices[run[0]!]!.coordinate.lat)));
+    const pole = vertices[run[0]!]!.coordinate.lat;
+    // 1 周に 1 目盛り足りない線も、丸めた後に半周の辺が残らないように割る。
+    // 短い線にも、極に触れたことを示す点を 1 つ置く。
+    const split = longEdgeSplitPoints(createCoordinate(from, pole), createCoordinate(from + sweep, pole));
+    between.set(run[0]!, split.length > 0 ? split : [createCoordinate(quantizeScalar(from + sweep / 2), pole)]);
   });
   let previous: WorldCoordinate | undefined;
   const placed = (point: WorldCoordinate): WorldCoordinate => (previous = placedShortWay(previous, point));
