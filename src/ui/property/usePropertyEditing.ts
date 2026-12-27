@@ -403,8 +403,7 @@ export function usePropertyEditDispatch({
         if (result.status === PROCESS_STATUS.Rejected) {
           throw new EditRefusedError(result.message);
         }
-        // detectSpatial=[] for the edit binding, so a pure attribute edit never reaches
-        // ConflictsPending; surface honestly if it somehow does (never a silent success).
+        // 形を変えない編集は重なりを増やさないので、解決待ち（ConflictsPending）にはならない。なったら成功にせず知らせる。
         throw new EditRefusedError(PROPERTY_TEXT.attributeEditFailed);
       },
     }),

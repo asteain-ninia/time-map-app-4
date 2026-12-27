@@ -2656,12 +2656,9 @@ describe('createLiveShapeEditBinding — 形の変わった面の、増えた重
     return createEditProposal(leaf.feature.id, T, { feature: leaf.feature, vertices });
   }
 
-  it('他の組の古い重なりでは止めない（編集の束ねの全組検出なら止まる形）', () => {
+  it('他の組の古い重なりでは止めない', () => {
     const { root, c } = seed();
     const proposal = moved(c, (lon, lat) => [lon + 0.5, lat]);
-    expect(createLiveEditBinding({ getRoot: () => root }).startProcess(proposal).status).toBe(
-      PROCESS_STATUS.ConflictsPending,
-    );
     expect(bindingOver(root).startProcess(proposal).status).toBe(PROCESS_STATUS.Committed);
   });
 

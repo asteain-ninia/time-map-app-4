@@ -67,12 +67,3 @@ export function conflictFromOverlapPair(
     ...(belowGrid ? { belowGrid: true as const } : {}),
   };
 }
-
-/** Map a list of overlap pairs to structured conflicts (片落としなし). */
-export function conflictsFromOverlapPairs(
-  pairs: readonly OverlapPair[],
-  names: DisplayNameLookup,
-  time: ConflictTimeLookup,
-): Conflict[] {
-  return pairs.map((p) => conflictFromOverlapPair(p, names, time));
-}

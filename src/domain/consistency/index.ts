@@ -52,7 +52,6 @@ export {
   type ConflictTimeLookup,
   conflictIdFor,
   conflictFromOverlapPair,
-  conflictsFromOverlapPairs,
 } from './conflict-adapter';
 
 export {

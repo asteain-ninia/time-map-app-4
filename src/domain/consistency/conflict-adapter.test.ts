@@ -13,7 +13,6 @@ import { timePointYear } from '../time/time-point';
 import {
   CONFLICT_KIND,
   conflictFromOverlapPair,
-  conflictsFromOverlapPairs,
   conflictIdFor,
   type ConflictTime,
 } from './index';
@@ -42,19 +41,6 @@ describe('conflict-adapter (U10 OverlapPair → U13 Conflict)', () => {
     // All overlap pieces preserved (片落としなし).
     expect(c.overlap).toHaveLength(2);
     expect(c.overlap).toBe(TWO_PIECE_OVERLAP);
-  });
-
-  it('複数 OverlapPair をまとめて変換する (片落としなし)', () => {
-    const pairs: OverlapPair[] = [
-      { a: FA, b: FB, overlap: TWO_PIECE_OVERLAP },
-      { a: FB, b: asFeatureId('c'), overlap: TWO_PIECE_OVERLAP },
-    ];
-    const conflicts = conflictsFromOverlapPairs(pairs, names, timeAt);
-    expect(conflicts).toHaveLength(2);
-    expect(conflicts.map((x) => x.id)).toEqual([
-      conflictIdFor(FA, FB),
-      conflictIdFor(FB, asFeatureId('c')),
-    ]);
   });
 });
 

@@ -72,8 +72,6 @@ export interface OverlapPair {
    * 続ける。重なりとして数えない箇所は、この印で判別する。
    * - 確定の手続き（`consistency/orchestrator.ts`）: 上限まで削っても残る場合、確定を拒否しない。
    * - 読み込み時の検査（`persistence/consistency.ts`）: 開いた書類の重なりとして挙げない。
-   * - 形を変えない編集の確定検査（`ui/consistency-overlap-detector.ts` の `detectAllOverlaps`）:
-   *   既存の重なりとして利用者に確認しない。
    * - 読み込み時の修復の差し引き（`ui/file-ops/repair-overlap-subtract.ts`）: 削った後に
    *   残っていても拒否しない。
    *
