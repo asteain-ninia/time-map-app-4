@@ -25,7 +25,6 @@ import { storedCoordinate } from '../geo/index';
 import {
   createLeafFeature,
   newFeatureOptional,
-  withLeafShape,
   type LeafFeature,
   type NewFeatureProperties,
 } from '../feature';
@@ -346,14 +345,6 @@ function collectVertexIds(target: LeafFeature): ReadonlySet<VertexId> {
     for (const vid of ring.vertexIds) set.add(vid);
   }
   return set;
-}
-
-/**
- * Convenience: produce the继承先 feature value (the original with its new shape).
- * The host applies this alongside `newFeature` in the same undo unit (FR-94).
- */
-export function inheritorFeature(target: LeafFeature, proposal: SplitEditProposal): LeafFeature {
-  return withLeafShape(target, proposal.inheritorShape);
 }
 
 // ---------------------------------------------------------------------------

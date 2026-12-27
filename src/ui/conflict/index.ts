@@ -53,7 +53,6 @@ export {
   PREVIEW_COLORS,
   PREVIEW_PADDING_FRACTION,
   fitCameraToRect,
-  conflictBounds,
   remainingArea,
   buildConflictPreview,
 } from './preview';

@@ -21,7 +21,6 @@ export {
   clampThreshold,
   verticalRegion,
   buildDisplayDecisions,
-  drawableIds,
 } from './depth-focus';
 
 export {

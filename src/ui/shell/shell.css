@@ -1026,129 +1026,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   outline-offset: -2px;
 }
 
-/* Sidebar list sections (HB-3): 地物一覧 / イベント一覧 rows. A flat, scrollable
- * list of selectable rows; the active row reads as a filled accent chip so the
- * current selection is visible at a glance (技術方針 5.5 flat / 過剰演出はしない). */
-/* HB6 一覧タブ統合: the 現在時刻 / 通史 mode toggle sits above the shared list core
- * (SidebarRowList) inside the one「一覧」panel. The toggle buttons reuse the
- * aria-pressed active styling of the list rows so the selected mode reads clearly. */
-.sidebar-list-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.sidebar-list__modes {
-  display: flex;
-  flex-direction: row;
-  gap: 4px;
-}
-
-.sidebar-list__mode {
-  flex: 1 1 auto;
-  font: inherit;
-  font-size: var(--font-size-body);
-  padding: 4px 8px;
-  background: var(--c-surface);
-  color: var(--c-text);
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-
-.sidebar-list__mode:hover {
-  border-color: var(--c-accent);
-}
-
-.sidebar-list__mode[aria-pressed='true'] {
-  background: var(--c-accent);
-  color: #fff;
-  border-color: var(--c-accent);
-}
-
-.sidebar-list__items {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sidebar-list__item {
-  width: 100%;
-  text-align: left;
-  font: inherit;
-  font-size: var(--font-size-body);
-  padding: 4px 8px;
-  background: var(--c-surface);
-  color: var(--c-text);
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-
-.sidebar-list__item:hover {
-  border-color: var(--c-accent);
-}
-
-.sidebar-list__item[aria-pressed='true'] {
-  background: var(--c-accent);
-  color: #fff;
-  border-color: var(--c-accent);
-}
-
-.sidebar-list__empty {
-  margin: 0;
-  color: var(--c-text-muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-/* HB3-28: the per-list explanatory caption (地物一覧 / 歴史アンカー一覧 の用途説明). A
-   muted, smaller note above the list so the two lists are distinguishable. */
-.sidebar-list__caption {
-  margin: 0 0 8px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--c-border);
-  color: var(--c-text-muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-/* A1 一覧フィルタ: a name filter row above the items (地物一覧 / 錨一覧 共通). The input
-   grows; a muted count sits to its right (絞り込み前=全件, 絞り込み中=一致/全件). */
-.sidebar-list__filter {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-
-.sidebar-list__filter-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  font: inherit;
-  padding: 4px 6px;
-  background: var(--c-surface);
-  color: var(--c-text);
-  border: 1px solid var(--c-border-strong);
-  border-radius: var(--radius);
-}
-
-.sidebar-list__filter-input:focus {
-  border-color: var(--c-accent);
-}
-
-.sidebar-list__count {
-  flex: 0 0 auto;
-  color: var(--c-text-muted);
-  font-size: var(--font-size-small);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-
 /* --- 地物一覧（台帳。増分 4 / 設計書 §C.5）---------------------------------
  *
  * **行の高さは 28px 固定・折り返しなし。** 現状は 31.6／49.2／51.6px の 3 種類で
@@ -1714,8 +1591,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: #fff;
 }
 
-.jump-palette__empty,
-.jump-palette__more {
+.jump-palette__empty {
   margin: 0;
   color: var(--c-text-muted);
   font-size: 12px;

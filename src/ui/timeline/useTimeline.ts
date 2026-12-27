@@ -24,12 +24,8 @@ import { RAIL_STRINGS } from './rail-strings';
 import {
   clampToRange,
   formatTimePoint,
-  fractionToTime,
   isWithinRange,
-  timeToFraction,
-  toNormalizedRange,
 } from './time-display';
-import { stepTimePoint, type StepDirection, type StepUnit } from './step';
 
 /** The slice of timeline state + actions the components consume. */
 export interface TimelineBinding {
@@ -37,18 +33,12 @@ export interface TimelineBinding {
   readonly timelineMin: TimePoint;
   readonly timelineMax: TimePoint;
   readonly calendar: Calendar;
-  /** Current time as a slider fraction in [0, 1] (双方向同期). */
-  readonly fraction: number;
-  /** Commit a slider fraction: converts to a complete value via U02. */
-  readonly jumpToFraction: (fraction: number) => void;
   /** Commit a complete TimePoint from the direct-jump field. */
   readonly jumpToTime: (
     point: TimePoint,
     source?: TimeChangeSource,
     andThen?: () => void,
   ) => void;
-  /** Advance by one step unit in a direction, clamped to the range. */
-  readonly step: (unit: StepUnit, direction: StepDirection) => void;
   /**
    * 時間軸の範囲の外なら断りの文、内なら null（2026-09-06、2 回目の手直し）。
    *
@@ -93,16 +83,6 @@ export function useTimeline<S>(store: StoreApi<SessionStore<S>>): TimelineBindin
 
   const calendar = useMemo(() => getCalendar('gregorian'), []);
 
-  const range = useMemo(
-    () => toNormalizedRange(timelineMin, timelineMax, calendar),
-    [timelineMin, timelineMax, calendar],
-  );
-
-  const fraction = useMemo(
-    () => timeToFraction(currentTime, range, calendar),
-    [currentTime, range, calendar],
-  );
-
   const jumpToTime = useCallback(
     (
       point: TimePoint,
@@ -113,23 +93,6 @@ export function useTimeline<S>(store: StoreApi<SessionStore<S>>): TimelineBindin
       store.getState().setCurrentTime(clamped, source, andThen);
     },
     [store, timelineMin, timelineMax, calendar],
-  );
-
-  const jumpToFraction = useCallback(
-    (f: number) => {
-      const point = fractionToTime(f, range, calendar);
-      store.getState().setCurrentTime(point, TIME_CHANGE_SOURCE.Slider);
-    },
-    [store, range, calendar],
-  );
-
-  const step = useCallback(
-    (unit: StepUnit, direction: StepDirection) => {
-      const next = stepTimePoint(currentTime, unit, direction, calendar);
-      const clamped = clampToRange(next, timelineMin, timelineMax, calendar);
-      store.getState().setCurrentTime(clamped, TIME_CHANGE_SOURCE.NumericJump);
-    },
-    [store, currentTime, timelineMin, timelineMax, calendar],
   );
 
   const outOfRangeMessage = useCallback(
@@ -143,10 +106,7 @@ export function useTimeline<S>(store: StoreApi<SessionStore<S>>): TimelineBindin
     timelineMin,
     timelineMax,
     calendar,
-    fraction,
     outOfRangeMessage,
-    jumpToFraction,
     jumpToTime,
-    step,
   };
 }

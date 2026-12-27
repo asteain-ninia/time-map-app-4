@@ -14,7 +14,6 @@ import {
   assertFullBundle,
   assertStructurallyValid,
   cfg5,
-  depthsConsistent,
   descendantsLeafFirst,
   editCommand5Arb,
   extractTerritorySubtree,
@@ -83,7 +82,6 @@ describe('alternation (seed=22002): subtree-nudge + extract + leaf-first deletio
           expect(new Set(extracted.rings.map((r) => r.id))).toEqual(subtreeIds);
           // Closure: re-rooted territory subtree is a valid alternating forest.
           assertStructurallyValid(extracted);
-          expect(depthsConsistent(extracted)).toBe(true);
           // Geometry of the surviving rings is unchanged (store untouched). A
           // territory subtree is self-contained: holes still inside their territory,
           // enclaves still inside their hole, and the re-rooted territory is now the

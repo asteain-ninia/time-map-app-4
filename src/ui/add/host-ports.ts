@@ -401,22 +401,6 @@ export interface AddHostPorts {
    * renderer draws with (HB-1 / FR-10, 単一真実源 — no second clamp source).
    */
   effectiveZoomRange(): ZoomRange;
-  /**
-   * Re-sync the renderer VIEWPORT (CSS width/height + device-pixel-ratio) to the
-   * canvas's LIVE on-screen box and re-composite at once (P1 リサイズ座標ズレ root
-   * fix). The viewport is otherwise fixed at mount, so after a window / layout
-   * resize the renderer's screen↔world transform AND every hit-test still used the
-   * STALE mount-time box — a click at a known screen position then resolved to the
-   * wrong world point (add / select 両経路の同根). This reads the canvas box (the
-   * SAME box `screenToWorld` subtracts for the client→surface offset) so the
-   * transform and the hit-test always match the live canvas (単一真実源 — the
-   * renderer viewport is the only size truth, re-derived from the live box, never a
-   * second cached dimension). The camera (center + zoom) is PRESERVED — only the
-   * viewport box changes — so the same world point stays under the surface centre.
-   * Idempotent: a no-op when the box is unchanged, so it is cheap to call on every
-   * ResizeObserver tick.
-   */
-  resyncViewport(): void;
   /** Tear down the renderer + canvas on unmount. */
   dispose(): void;
 }
@@ -1203,9 +1187,6 @@ export function createAddHostPorts(
     },
     effectiveZoomRange(): ZoomRange {
       return renderer.effectiveZoomRange();
-    },
-    resyncViewport(): void {
-      resyncViewport();
     },
     dispose(): void {
       disposed = true;

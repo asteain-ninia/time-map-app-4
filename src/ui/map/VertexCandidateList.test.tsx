@@ -152,15 +152,17 @@ describe('頂点の候補一覧', () => {
   it('行に乗っている・焦点がある間だけ、その頂点の座標が「乗っている頂点」に入り、畳むと消える', () => {
     const { store } = setup();
     act(() => store.set(STATE));
+    const hovered = vi.fn();
+    store.subscribeHover(hovered);
     const row = screen.getByTestId('vertex-candidate-v413');
     fireEvent.pointerEnter(row);
-    expect(store.getHover()).toEqual(createCoordinate(12.52, 34.11));
+    expect(hovered).toHaveBeenLastCalledWith(createCoordinate(12.52, 34.11));
     fireEvent.pointerLeave(row);
-    expect(store.getHover()).toBeNull();
+    expect(hovered).toHaveBeenLastCalledWith(null);
     fireEvent.focus(row);
-    expect(store.getHover()).toEqual(createCoordinate(12.52, 34.11));
+    expect(hovered).toHaveBeenLastCalledWith(createCoordinate(12.52, 34.11));
     act(() => store.clear());
-    expect(store.getHover()).toBeNull();
+    expect(hovered).toHaveBeenLastCalledWith(null);
   });
 });
 
