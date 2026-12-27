@@ -1,8 +1,8 @@
 // 計算ライブラリを呼ばずに答えの分かる組（B454・B510・B820）。
-import polygonClipping from 'polygon-clipping';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { difference, intersection, union } from './boolean-ops';
+import polygonClipping from './polygon-clipping/polygon-clipping.js';
 import type { GeoMultiPolygon } from './types';
 
 const box = (west: number, south: number, east: number, north: number): GeoMultiPolygon => [[[
