@@ -43,6 +43,7 @@ import type {
 } from '../../shell/ipc/contract';
 import type { ZoomRange } from '../../render/camera';
 
+import { keepFocusOnBackdropPress } from '../a11y/index';
 import type { SessionStore } from '../state/store';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { runBackgroundSteps } from '../shell/process-progress';
@@ -1823,6 +1824,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           className="file-ops-backdrop"
           data-testid="file-ops-backdrop"
           aria-hidden="true"
+          onPointerDown={keepFocusOnBackdropPress}
           // 終了・入れ替えの確認と、続く上書き・保存前の確認（板は 1200）が出て
           // いる間は、背後を覆う層も重なりの画面（1000）より上に敷く（1150）。
           // そうしないと確認の板の外で重なりの画面を操作できてしまう。修復・

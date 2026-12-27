@@ -8,7 +8,8 @@
 
 import type React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { StoreApi } from 'zustand/vanilla';
 
 // BUG #2 (repair retry banner) needs a load whose FIRST chosen repair leaves the
@@ -670,6 +671,19 @@ describe('ドラッグ＆ドロップ読み込み: same flow as the menu load (F
   });
 });
 
+/** 確認の画面の外（背後を覆う層）を押しても、フォーカスが画面 `rootTestId` の中に残る（Esc と Tab が届く。B955）。 */
+async function expectFocusStaysOnBackdropPress(rootTestId: string): Promise<void> {
+  const root = screen.getByTestId(rootTestId);
+  const button = within(root).getAllByRole('button').find((b) => !b.hasAttribute('disabled'))!;
+  button.focus();
+  await userEvent.click(screen.getByTestId('file-ops-backdrop'));
+  expect(button).toHaveFocus();
+  // 既に画面の外にあれば、画面へ戻す。
+  button.blur();
+  await userEvent.click(screen.getByTestId('file-ops-backdrop'));
+  expect(root.contains(document.activeElement)).toBe(true);
+}
+
 describe('自動修復オプション UI (FR-106 / 受け入れ基準 3)', () => {
   it('a load with inconsistencies opens the repair modal', async () => {
     // A manifest that deserializes to a project with a missing-vertex reference.
@@ -683,6 +697,7 @@ describe('自動修復オプション UI (FR-106 / 受け入れ基準 3)', () =>
       registry.dispatch(COMMAND_ID.FileOpen);
     });
     await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
+    await expectFocusStaysOnBackdropPress('repair-modal-root');
     // 読み込みを中止 closes the modal without reflecting (修復せず中止).
     fireEvent.click(screen.getByTestId('repair-abort'));
     await waitFor(() =>
@@ -2318,6 +2333,7 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
       registry.dispatch(COMMAND_ID.FileOpenBackup);
     });
     const row = await screen.findByTestId('backup-row');
+    await expectFocusStaysOnBackdropPress('backup-modal-root');
     await act(async () => {
       fireEvent.click(row);
     });
@@ -2400,6 +2416,7 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
     // 一覧は閉じ、未保存の確認（「開く」と同じ器）が出る。
     expect(await screen.findByTestId('unsaved-dialog')).toBeTruthy();
     expect(screen.queryByTestId('backup-dialog')).toBeNull();
+    await expectFocusStaysOnBackdropPress('unsaved-modal-root');
     expect(api.openBackup).not.toHaveBeenCalled();
     await act(async () => {
       fireEvent.click(screen.getByTestId('unsaved-cancel'));
@@ -2652,6 +2669,7 @@ describe('保存の前の確認の板が出ている間の自動保存', () => {
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
 
+    await expectFocusStaysOnBackdropPress('pre-save-modal-root');
     // 板が出ている間にティックが来る。
     await act(async () => { fireTick!(); });
     // ［キャンセル］→ 手動の保存はやめる。並んだ自動保存が後から書いてはいけない。

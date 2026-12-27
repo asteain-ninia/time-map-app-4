@@ -526,6 +526,9 @@ export async function armAddAreaTool(page: Page): Promise<void> {
   await areaTool.click(); // select → 新しい描画セッション
   await expect(areaTool).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('add-input-layer')).toBeVisible();
+  // ボタンが押された見た目と入力層は、描き始めの準備が済む前（data-phase が idle の間）にも出る。その間の
+  // カーソルの移動は受け取られず、もう一度動かすまで吸着の予告が出ない。
+  await expect(page.getByTestId('add-tool')).toHaveAttribute('data-phase', 'drawing');
 }
 
 /**
