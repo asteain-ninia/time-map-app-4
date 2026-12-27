@@ -468,12 +468,8 @@ function deserializeAttributes(a: PersistedBasicAttributes): BasicAttributes {
 }
 
 function deserializeColor(c: PersistedColorInfo): ColorInfo {
-  // paletteTheme / fillOpacity / selectedOpacity are optional in older manifests;
-  // createColorInfo supplies their defaults (既定パレットテーマ FR-109 /
-  // DEFAULT_OPACITY U33) when a key is absent, so an older project restores to the
-  // same fully-opaque, default-themed look it had before these were persisted.
-  // Passing `undefined` for an absent optional re-selects the factory default
-  // (single source of the 既定値 rule, 教訓 5.30).
+  // paletteTheme だけは無いことがある（実データの生成器が書かない。schema.ts）。
+  // `undefined` を渡せば createColorInfo が既定のテーマにする（FR-109、教訓 5.30）。
   return createColorInfo(
     c.autoColorEnabled,
     c.fillColor,

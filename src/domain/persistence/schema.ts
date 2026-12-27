@@ -132,17 +132,16 @@ export const colorInfoSchema = z
     autoColorEnabled: z.boolean(),
     fillColor: z.string(),
     // 通常表示色の透過度（アルファ）— part of the persisted style attribute (U33
-    // spec 行23-26 / AC1). Optional (key-absent) so a manifest written before this
-    // field existed still parses; the deserializer fills the default (DEFAULT_OPACITY).
-    fillOpacity: opacitySchema.optional(),
+    // spec 行23-26 / AC1).
+    fillOpacity: opacitySchema,
     selectedColor: z.string(),
     // 選択表示色の透過度（アルファ）— part of the persisted style attribute (U33
-    // spec 行23-26 / AC1). Optional + default-filled on restore, same as above.
-    selectedOpacity: opacitySchema.optional(),
+    // spec 行23-26 / AC1).
+    selectedOpacity: opacitySchema,
     borderColor: z.string(),
     // 使用パレット（テーマ名）— part of the persisted style attribute (FR-100 /
-    // U33 AC1). Optional (key-absent) so a manifest written before this field
-    // existed still parses; the deserializer fills the default theme (FR-109).
+    // U33 AC1). アプリは必ず書くが、実データの生成器（derle-map-visualizer）が
+    // 書かないので任意のまま。無ければ読み込みで既定のテーマにする（FR-109。B988）。
     paletteTheme: z.string().optional(),
   })
   .strict();

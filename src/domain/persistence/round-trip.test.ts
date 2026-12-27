@@ -156,26 +156,12 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
     }
   });
 
-  it('restores a pre-alpha manifest (opacity keys absent) to fully opaque (後方互換 + 既定値)', () => {
-    const manifest = serialize(richValidProject());
-    const json = JSON.parse(JSON.stringify(manifest)) as {
+  it.each(['fillOpacity', 'selectedOpacity'])('色の %s が無いファイルは断る（保存は必ず書く）', (key) => {
+    const json = JSON.parse(JSON.stringify(serialize(richValidProject()))) as {
       histories: { entries: { anchor: { snapshot: { features: { color: Record<string, unknown> }[] } } }[] }[];
     };
-    // Simulate an older manifest: strip every opacity key from every color.
-    for (const h of json.histories)
-      for (const e of h.entries)
-        for (const f of e.anchor.snapshot.features) {
-          delete f.color['fillOpacity'];
-          delete f.color['selectedOpacity'];
-        }
-    const parsed = parseManifest(json);
-    expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);
-    if (parsed.outcome === PARSE_OUTCOME.Ok) {
-      const restored = deserialize(parsed.manifest);
-      const someFeature = restored.histories[0]!.series.entries[0]!.anchor.snapshot.features[0]!;
-      expect(someFeature.color.fillOpacity).toBe(1);
-      expect(someFeature.color.selectedOpacity).toBe(1);
-    }
+    delete json.histories[0]!.entries[0]!.anchor.snapshot.features[0]!.color[key];
+    expect(parseManifest(json).outcome).toBe(PARSE_OUTCOME.Invalid);
   });
 
   it('persists 作業メモ (FR-98, 欄名 detailDocument) verbatim through the JSON boundary', () => {

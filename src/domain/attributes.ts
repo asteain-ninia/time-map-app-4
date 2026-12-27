@@ -89,17 +89,15 @@ export const DEFAULT_PALETTE_THEME_ID: PaletteTheme = 'default';
 
 /**
  * The default alpha (透過度) for a freshly-minted `ColorInfo` (U33 spec 行23-26 /
- * AC1・AC5): fully opaque. A manifest written before alpha was a persisted style
- * attribute restores to this value (schema optional + this default), so older
- * projects open identical to how they looked. Single source of the "既定値" rule
- * (教訓 5.30): the schema, the factory and the deserializer all defer to it.
+ * AC1・AC5): fully opaque. Single source of the "既定値" rule (教訓 5.30).
+ * 保存ファイルには必ず透過度が書かれるので、読み込みはこの既定を使わない。
  */
 export const DEFAULT_OPACITY = 1;
 
 /**
  * The default fill alpha for a FRESHLY-ADDED feature (HB3-13: 新規地物の既定塗り透過度).
- * Distinct from {@link DEFAULT_OPACITY} (=1): that is the DESERIALIZE default — a manifest
- * with no opacity field restores fully opaque — whereas this is the value the add form
+ * Distinct from {@link DEFAULT_OPACITY} (=1): that is the {@link createColorInfo} default
+ * for a caller that names no alpha, whereas this is the value the add form
  * stamps onto a brand-new feature's `ColorInfo` so newly drawn 面 are slightly translucent
  * (やや透過) and overlapping features remain legible. 全地物一律 (HB3-13 確定). Single source
  * of the "new feature" alpha so the add form and the knife default reference one constant.
