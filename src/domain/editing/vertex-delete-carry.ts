@@ -579,12 +579,6 @@ function breaksRings(before: AnchorEntry, after: AnchorEntry, featureId: Feature
 
 const cornerKey = (id: VertexId, p: WorldCoordinate): string => JSON.stringify([id, samePointKey(p)]);
 
-const cornersIn = ({ anchor: { snapshot } }: AnchorEntry, feature: Feature): readonly string[] =>
-  referencedVertexIds(feature).flatMap((id) => {
-    const body = getVertex(snapshot.vertices, id);
-    return body === undefined ? [] : [cornerKey(id, body.coordinate)];
-  });
-
 /** 国 `featureId` が 1 枚の面の、`until` 年までの錨の頂点（{@link cornerKey}）。 */
 function countryCornersUntil(
   histories: readonly FeatureHistory[],
@@ -593,30 +587,24 @@ function countryCornersUntil(
   calendar: Calendar,
 ): ReadonlySet<string> {
   const entries = histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
-  return new Set(entries.filter(({ start }) => compare(start, until, calendar) <= 0).flatMap((entry) =>
-    entry.anchor.snapshot.features.filter((f) => f.id === featureId && f.kind === FEATURE_KIND.Leaf).flatMap((f) => cornersIn(entry, f))));
-}
-
-/** 直轄領 `ownerId` の、国 `parentId` の直轄領としての最初の錨の頂点（{@link cornerKey}）。 */
-function firstDomainCorners(entries: readonly AnchorEntry[], ownerId: FeatureId, parentId: FeatureId): ReadonlySet<string> {
-  for (const entry of entries) {
-    const domain = entry.anchor.snapshot.features.find((f) => f.id === ownerId && isDirectDomainLeaf(f) && f.parentId === parentId);
-    if (domain !== undefined) return new Set(cornersIn(entry, domain));
-  }
-  return new Set();
+  return new Set(entries.filter(({ start }) => compare(start, until, calendar) <= 0).flatMap(({ anchor: { snapshot } }) =>
+    snapshot.features.filter((f) => f.id === featureId && f.kind === FEATURE_KIND.Leaf).flatMap((f) => referencedVertexIds(f).flatMap((id) => {
+      const body = getVertex(snapshot.vertices, id);
+      return body === undefined ? [] : [cornerKey(id, body.coordinate)];
+    }))));
 }
 
 /**
  * T の直前に `was` だった輪が、いまの `rings`（分かれていれば 2 つ以上）になったのは、下位領域 `subdomains` を描いたため
  * だけではないか。下位領域を描くと、輪には下位領域の頂点と同じ点の頂点が増え、下位領域が覆った所の頂点が無くなる。
- * 先の削除で、下位領域のために直轄領に残した国の角（`isKeptCorner`）も、利用者が足した頂点ではない。
+ * 先の削除で、下位領域のために直轄領に残した国の角（`oldCorners`。{@link countryCornersUntil}）も、利用者が足した頂点ではない。
  * ほかの違い（座標の動いた頂点など）は、利用者が描き直したものと数える。
  */
 function redrawnBesides(
   rings: readonly RingOutline[],
   was: RingOutline,
   subdomains: SubdomainLand,
-  isKeptCorner: (id: VertexId, p: WorldCoordinate) => boolean,
+  oldCorners: ReadonlySet<string>,
 ): boolean {
   const now = rings.flatMap(({ points }) => points);
   if (rings.some((r) => r.circlingSide !== was.circlingSide) || now.some((p) => p.coordinate === undefined)) return true;
@@ -624,7 +612,7 @@ function redrawnBesides(
   const [before, after] = [new Map(was.points.map((p) => [p.id, keyOf(p)])), new Set(now.map(keyOf))];
   const had = new Set(before.values());
   if (now.some((p) => before.has(p.id) && before.get(p.id) !== keyOf(p))) return true;
-  if (now.some((p) => !had.has(keyOf(p)) && !subdomains.points.has(keyOf(p)!) && !isKeptCorner(p.id, p.coordinate!))) return true;
+  if (now.some((p) => !had.has(keyOf(p)) && !subdomains.points.has(keyOf(p)!) && !oldCorners.has(cornerKey(p.id, p.coordinate!)))) return true;
   // 180 度の線をまたぐ下位領域は、点のある側で輪を連続の経度にそろえてから見る。
   const covered = ({ lon, lat }: WorldCoordinate): boolean => subdomains.lands.some((land) => {
     if (land?.kind !== 'planar') return false;
@@ -675,15 +663,10 @@ export function carryVertexDeleteIntoLaterAnchors(
     if (isDirectDomain) {
       const subdomains = subdomainsDuring(current, featureId, owner, series.entries, e, calendar);
       const isTouchPoint = isTouchPointOn(histories, featureId, removedFromRings, baseTime, entry.start, calendar);
-      const keeps: SubdomainGuard['keeps'] = (domain, carry, store) => breaksSubdomains(domain, carry, store, subdomains, isTouchPoint);
-      const { features, vertices } = entry.anchor.snapshot;
-      const domain = features.find((f) => f.id === owner);
-      const firstCorners = firstDomainCorners(series.entries, owner, featureId);
-      // 国のどの記録からも先に消えた角は、直轄領の最初の記録からあり、今も下位領域のために外せない頂点で見分ける。
-      const isKeptCorner = (id: VertexId, p: WorldCoordinate): boolean =>
-        oldCorners.has(cornerKey(id, p)) ||
-        (firstCorners.has(cornerKey(id, p)) && domain !== undefined && keeps(domain, { id, before: p }, vertices));
-      guard = { keeps, redrawn: (rings, was) => redrawnBesides(rings, was, subdomains, isKeptCorner) };
+      guard = {
+        keeps: (domain, carry, store) => breaksSubdomains(domain, carry, store, subdomains, isTouchPoint),
+        redrawn: (rings, was) => redrawnBesides(rings, was, subdomains, oldCorners),
+      };
     }
     const origin = ringOriginAt(histories, sameLand, entry.start, baseTime, calendar);
     const all = removeFromEntry(entry, owner, open, stop, guard, origin);
