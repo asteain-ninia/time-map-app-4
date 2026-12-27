@@ -7,10 +7,11 @@ import { describe, expect, it } from 'vitest';
 
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
 import { buildSnapshot } from '../domain/editing/edit-flow';
+import { joinPlacedCorners } from '../domain/editing/join-placed-corners';
 import { withLeafShape, type LeafFeature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/index';
-import { createShape, createTerritoryRing } from '../domain/ring';
+import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 
 import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
@@ -19,6 +20,7 @@ import { F, Y, aggOf, calendar, hist, issues, leafOf, project, reopen, starts, v
 import { featuresAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { TOOL_ID } from './shell/tools';
+import { createRingEditBootstrap } from './tool-bootstraps';
 
 type Pt = readonly [string, number, number];
 const rec = (id: string, year: number, ring: readonly Pt[], opts: Parameters<typeof leafOf>[2] = {}): EntrySpec =>
@@ -134,7 +136,17 @@ describe('隣の角とちょうど同じ位置に置いた頂点', () => {
     sound(after);
   });
 
-  it('同じ輪に隣の角の頂点が既にあれば、つながない（1 つの頂点を 2 度引かない）', () => {
+  it('別の面から動かした頂点を、隣の角の頂点を既に引く輪も持つなら、つながない（1 つの頂点を 2 度引かない）', () => {
+    // a3 は A と X が共有する。(10,0) は、X には新しい位置で、A には前から n1 がある。
+    const state = (a3: Pt): DomainRoot => project([
+      hist('N', [rec('N', 0, N)]), hist('A', [rec('A', 0, [['n1', 10, 0], ['a1', 20, 0], ['a2', 20, 10], a3])]),
+      hist('X', [rec('X', 0, [a3, ['x1', 20, 20], ['x2', 12, 20]])]),
+    ]);
+    const after = state(['a3', 10, 0]);
+    expect(joinPlacedCorners(state(['a3', 12, 10]), after, new Set([asVertexId('a3')]), Y(0), calendar)).toBe(after);
+  });
+
+  it('同じ面の角の上へ別の角を動かすと、断る', () => {
     const A: readonly Pt[] = [['n1', 10, 0], ['a1', 20, 0], ['a2', 20, 10], ['a3', 12, 10]];
     const root = project([hist('N', [rec('N', 0, N)]), hist('A', [rec('A', 0, A)])]);
     const binding = createLiveShapeEditBinding(mintsOf(root), UI_COMMAND_LABEL.Edit);
@@ -286,6 +298,26 @@ describe('動かしてできた境の途中に、隣が前から持つ頂点が�
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result));
     expect(idAt(result.state, 'N', 1200, 10, 6)).toBe('m');
     sound(result.state);
+  });
+
+  it.each(['飛び地', '穴'] as const)('追加した%sの境の途中に隣の頂点が来れば、追加した輪にも入る', (kind) => {
+    const isle = box('i', 10, 0, 14, 10);
+    // 穴のときは、T の中にある N のまわりを、N と同じ形にくり抜く。
+    const around = box('h', 0, 0, 10, 10);
+    const outer = kind === '穴' ? box('t', -20, -20, 40, 40) : box('t', 30, 0, 40, 10);
+    const root = project([hist('N', [rec('N', 0, mid)]), hist('T', [rec('T', 1000, outer)])]);
+    const feature = featuresAt(root, Y(1000)).find((f) => f.id === F('T')) as LeafFeature;
+    const ids = (ring: readonly Pt[]) => ring.map(([v]) => asVertexId(v));
+    const added = kind === '穴' ? createHoleRing(asRingId('new'), ids(around), feature.shape.rings[0]!.id) : createTerritoryRing(asRingId('new'), ids(isle));
+    let minted = 0;
+    const boot = createRingEditBootstrap(() => root, () => Y(1000), (prefix) => `${prefix}-new-${String((minted += 1))}`, () => true);
+    const outcome = boot.startProcess(buildSnapshot({
+      feature: withLeafShape(feature, createShape([...feature.shape.rings, added])), vertices: verts(kind === '穴' ? around : isle),
+    }), Y(1000), root);
+    if (outcome.kind !== 'processed' || outcome.result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(outcome));
+    expect(shapesAt(outcome.result.state, Y(1000)).get('T')![1]!.map((v) => v.id)).toContain('m');
+    expect(outcome.result.state.histories[0]).toBe(root.histories[0]);
+    sound(outcome.result.state);
   });
 
   it('動かした角が隣の角と同じ頂点になったときも、できた境に隣の途中の頂点が入る。触らない第三の面は変わらない', () => {

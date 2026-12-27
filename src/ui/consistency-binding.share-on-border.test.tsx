@@ -282,9 +282,10 @@ describe('形ごと', () => {
     ], { ...NO_SNAP, centerLon: 30, centerLat: 35 });
     drag(rig, 1100, 'A', [30, 35], [31, 44]);
     expect(idAt(rig.root, 'B', 1100, [31, 40])).toBe(idAt(rig.root, 'A', 1100, [31, 40]));
-    const idsOfB = new Set(ringOf(rig.root, 'B', 1100).map((v) => v.id));
-    const between = ringOf(rig.root, 'B', 1100).filter((v) => v.lat === 40 && Math.abs(v.lon) > 150 && !v.id.startsWith('v-'));
-    for (const v of between) expect(ringOf(rig.root, 'C', 1100).some((c) => c.id === v.id && idsOfB.has(c.id))).toBe(true);
+    const before = new Set(ringOf(rig.root, 'B', 1000).map((v) => v.id));
+    const between = ringOf(rig.root, 'B', 1100).filter((v) => Math.abs(v.lon) > 150 && !before.has(v.id)).map((v) => v.id);
+    expect(between).toHaveLength(1);
+    expect(ringOf(rig.root, 'C', 1100).map((v) => v.id)).toEqual(expect.arrayContaining(between));
     expect(issues(rig.root)).toEqual([]);
   });
 

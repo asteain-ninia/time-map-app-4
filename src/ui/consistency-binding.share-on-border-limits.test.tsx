@@ -60,8 +60,8 @@ describe('置いた頂点を隣の境へ入れる', () => {
     const both = share(histories, ['p', 'q']);
     const inB = ringsOf(both, 1)[0]!;
     expect(inB).toContain('p');
-    // q は、B と C の両方へ入って境が揃うか、どちらにも入らないかのどちらか。
-    expect(ringsOf(both, 2)[0]!.includes('q')).toBe(inB.includes('q'));
+    expect(inB).not.toContain('q');
+    expect(both[2]).toBe(histories[2]);
   });
 
   it('極の線の途中には入れない', () => {
