@@ -156,9 +156,10 @@ describe('useAddTool flow (FR-76, 教訓 5.7 完了トリガー)', () => {
     expect(proposal).not.toBeNull();
     expect(proposal?.anchorTime).toEqual(currentTime);
     // committed → onCommitted called with the new feature id (教訓 5.11)。
-    // 増分 3 で 3 つ目に「確定したものの素性」（いまは共有した頂点の数）が付いた。
+    // 増分 3 で 3 つ目に「確定したものの素性」（共有した頂点の数と、一周の輪郭に書き直したか）が付いた。
     expect(onCommitted).toHaveBeenCalledWith(committed, proposal?.featureId, {
       sharedVertexCount: 0,
+      endsJoined: false,
     });
     // session fully discarded after commit (教訓 5.2)
     expect(result.current.session).toBeNull();
@@ -827,6 +828,8 @@ describe('世界を一周する輪郭（B660）', () => {
     expect(result.current.session?.preview).toEqual(C(210, 62));
     act(() => result.current.placeAt(C(-149, 61), false, 2));
     expect(result.current.session?.vertices).toHaveLength(COAST.length);
+    act(() => result.current.preview(C(-149, 61), true, 2));
+    expect(result.current.session?.previewCorner).toBeNull();
     act(() => result.current.placeAt(C(-149, 61), true, 2));
     expect(result.current.session?.vertices).toHaveLength(COAST.length + 1);
   });

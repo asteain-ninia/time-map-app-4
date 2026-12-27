@@ -386,21 +386,21 @@ describe('F8 全部の年から削除の後に歴史の錨を削除しても、�
     expect(existsIn(deleted)).toEqual([{ start: Y(1000), end: Y(2000) }]);
   });
 
-  it('直轄領を形を無くした後に、上位領域をその直轄領ができた年より前に終わらせても、直轄領の歴史が中身の無い錨だけで残らない', () => {
+  it('直轄領を形を無くした後に、上位領域をその直轄領ができた年より前に終わらせても、再び存在する年からの直轄領の記録は変わらない', () => {
     // 1500 年に A を B の下へ（B の残りの土地が直轄領になる）→ 1800 年に直轄領を形を無くす → B を 1400 年に終わらせる。
     let root = reparent(flat(), 1500, ['A'], parentExisting(fid('B')));
     const dd = directDomainOf(root, 1500, 'B');
     root = vanish(root, dd, 1800);
     expect(seriesOf(root, dd)).toBe(`1500{${dd}} 1800{}`);
     const after = endHere(root, 'B', 1400);
-    expect(seriesOf(after, dd)).toBeUndefined();
+    expect(seriesOf(after, dd)).toBe(`1500{${dd}} 1800{}`);
     expectSaves(after);
-    // 直轄領ができた年ちょうどに終わらせたときは、最上位の地物として、形を無くした年まで残る（B674）。
-    const kept = endHere(root, 'B', 1500);
+    // 直轄領ができた年より後に終わらせたときは、最上位の地物として、形を無くした年まで残る。
+    const kept = endHere(root, 'B', 1600);
     expect(seriesOf(kept, dd)).toBe(`1500{${dd}} 1800{}`);
     const readAt = (year: number) => featureByIdAt(kept, Y(year), fid(dd));
     expect([1499, 1500, 1799, 1800].map((year) => readAt(year) !== undefined)).toEqual([false, true, true, false]);
-    expect(readAt(1500)?.parentId).toBeUndefined();
+    expect([1599, 1600].map((year) => readAt(year)?.parentId)).toEqual([fid('B'), undefined]);
     expectSaves(kept);
   });
 

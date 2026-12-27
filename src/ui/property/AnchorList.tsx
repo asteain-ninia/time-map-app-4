@@ -161,6 +161,8 @@ export interface AnchorListProps {
   readonly resolveParentName?: (featureId: FeatureId) => string | null;
   /** 開始年か終了年の欄を開いて焦点を置く合図（`AnchorSection` の注記）。 */
   readonly openIntervalEditor?: IntervalEditorSignal | null;
+  /** 合図のとおりに欄を開いた。 */
+  readonly onIntervalEditorOpened?: () => void;
 }
 
 export function AnchorList(props: AnchorListProps): JSX.Element {
@@ -487,6 +489,7 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
           openSignal={
             props.openIntervalEditor?.anchorId === selectedEntry.anchor.id ? props.openIntervalEditor : null
           }
+          {...(props.onIntervalEditorOpened ? { onOpened: props.onIntervalEditorOpened } : {})}
         />
       )}
     </div>
@@ -503,6 +506,7 @@ export function anchorDeleteImpactView(
   outcome: AnchorDeleteOutcome | null = null,
   directDomainLines: readonly string[] = [],
   promotedLines: readonly string[] = [],
+  removedAnchorChanges?: string,
 ): {
   readonly title: string;
   readonly groups: readonly ImpactGroup[];
@@ -517,7 +521,7 @@ export function anchorDeleteImpactView(
         testId: 'gone',
         heading: PROPERTY_STRINGS.impactHeadingGone,
         lines: [
-          PROPERTY_STRINGS.anchorDeleteLineRecord(formatTimePoint(start)),
+          PROPERTY_STRINGS.anchorDeleteLineRecord(formatTimePoint(start), removedAnchorChanges),
           ...anchorDeleteOutcomeLines(start, outcome),
         ],
       },
@@ -642,8 +646,10 @@ function AnchorIntervalEditor(props: {
   readonly onModalChange?: (open: boolean) => void;
   /** 番号が変わるたびに欄を開いて、名指しされた欄へ焦点を置く。 */
   readonly openSignal: IntervalEditorSignal | null;
+  /** 合図のとおりに欄を開いた。 */
+  readonly onOpened?: () => void;
 }): JSX.Element {
-  const { entry, editing, soleAnchor, onModalChange } = props;
+  const { entry, editing, soleAnchor, onModalChange, onOpened } = props;
   const { featureId, draft, reading, onDraftChange, onDeleteRefusal } = editing;
   const anchorId = entry.anchor.id;
 
@@ -661,6 +667,7 @@ function AnchorIntervalEditor(props: {
     // 開くのを `AnchorSection` の effect に任せると、ここで焦点を置く時点ではまだ畳まれて
     // いて入力が焦点を受け取れない（畳んだ <details> の中身は焦点を持てない）。
     openWithAncestors(details);
+    onOpened?.();
     // 錨 id は CSS の選択子に使えない文字を含みうるので、属性の値で突き合わせる。
     const head = `anchor-interval-${signalField}-${String(anchorId)}`;
     const byTestId = (id: string): HTMLElement | undefined =>
@@ -673,7 +680,7 @@ function AnchorIntervalEditor(props: {
     }
     // 保存の前に［継続中にする］を押してあると、年の欄は入力できない。入力できるようにするボタンへ焦点を置く。
     byTestId(`${head}-specify`)?.focus();
-  }, [signalN, signalField, anchorId]);
+  }, [signalN, signalField, anchorId, onOpened]);
 
   // 未確定の入力があるまま欄が作り直された（別の年へ動いてから、入力していた所へ戻った）ときは、開いて見せる。
   const changedAtMount = useRef(reading.changed).current;
@@ -773,7 +780,7 @@ function AnchorIntervalEditor(props: {
           testIdPrefix="anchor-delete-impact"
           {...anchorDeleteImpactView(
             entry.start, confirmingDelete.cascaded, confirmingDelete.outcome, confirmingDelete.directDomainLines,
-            confirmingDelete.promotedLines,
+            confirmingDelete.promotedLines, confirmingDelete.removedAnchorChanges,
           )}
           onConfirm={() => {
             setConfirmingDelete(null);

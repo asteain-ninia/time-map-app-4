@@ -752,7 +752,8 @@ describe('最上位の地物として残った直轄領を 2 回以上直して�
     expect(dissolvedStayIn(existenceIndexOf(before.histories, calendar), F('D'), Y(1800))).toBeUndefined();
     const moved = moveCorner(before, 1800);
     expect(getVertex(verticesAt(moved, Y(1950)), asVertexId('d2'))?.coordinate).toEqual({ lon: 22, lat: 12 });
-    expect(roleOf(endHere(before, 'D', 0, 1800), 'D', 1950)).toBe('居ない');
+    // 1800 年で終わらせると、1900 年の歴史の錨から再び存在する。
+    expect([1850, 1950].map((year) => roleOf(endHere(before, 'D', 0, 1800), 'D', year))).toEqual(['居ない', roleOf(before, 'D', 1950)]);
     expect(roleOf(merge(before, 1800, ['D', 'W']), 'D', 1950)).toBe('居ない');
   });
 

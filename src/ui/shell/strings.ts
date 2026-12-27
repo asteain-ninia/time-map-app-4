@@ -45,6 +45,8 @@ export const APP_STRINGS = {
    * 「地物を追加した」だけでは、**境界がつながったのかどうか**が読み取れない。
    */
   addedWithSharedVertices: (count: number): string => `地物を追加しました${sharedVerticesNote(count)}`,
+  /** B665: 左右の端まで描いた面を、一周の輪郭に書き直したこと。追加の結果の文の後ろに続ける。 */
+  addedEndsJoined: '地図の左右の端がつながるため、一周の輪郭にしました',
   /** 線情報の追加で、別の線情報の頂点を共有したとき。線情報に境界は無いので、頂点を共有したことだけを言う。 */
   lineAddedWithSharedVertices: (count: number): string =>
     `地物を追加しました（既存の頂点 ${String(count)} 個を共有しました）`,

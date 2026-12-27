@@ -321,6 +321,22 @@ describe('createAddSnapPorts — 1 つの面として表示している国の下
     }
   });
 
+  it('同じ位置に別々の頂点があるときも、表示の深さによらず同じ頂点へ吸着する', () => {
+    // 国でない面 C が、州 A の角 (0,4) と同じ位置に、自分の頂点を持つ。
+    const lone = hist('C', [{
+      year: 0,
+      features: [leafOf('C', ['a3-c', 'c5', 'c6'])],
+      vertices: verts([['a3-c', 0, 4], ['c5', 0, 8], ['c6', -4, 8]]),
+    }]);
+    for (const histories of [[lone, ...root.histories], [...root.histories, lone]]) {
+      const hitAt = (globalDepth: number) =>
+        portsWith({ root: { ...root, histories }, displayControl: { ...DEFAULT_DISPLAY_CONTROL, globalDepth } })
+          .resolveProximity({ lon: 0.2, lat: 4 }, ADD_TOOL_KIND.Face);
+      expect(hitAt(0)).not.toBeNull();
+      expect(hitAt(0)).toEqual(hitAt(1));
+    }
+  });
+
   it('線を描いているときは、下位領域の頂点へ吸着しない（FR-30）', () => {
     expect(portsWith({}).resolveProximity({ lon: 0.5, lat: 4 }, ADD_TOOL_KIND.Line)).toBeNull();
   });

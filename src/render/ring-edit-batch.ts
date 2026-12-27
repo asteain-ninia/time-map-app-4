@@ -138,11 +138,15 @@ function snapRingPrimitives(draft: RingAddDraft, circled: boolean, style: RingEd
  * （FR-07）。
  */
 export function buildRingEditPrimitives(
-  draft: RingAddDraft | null,
+  drawn: RingAddDraft | null,
   style: RingEditStyle = DEFAULT_RING_EDIT_STYLE,
   broken: readonly DraftEdge[] = [],
 ): DrawPrimitive[] {
-  if (draft === null) return [];
+  if (drawn === null) return [];
+  // カーソルの点を置くと、その前に足される角（B665）も、置いた点と同じに描く。
+  const draft = drawn.previewCorner === null
+    ? drawn
+    : { ...drawn, vertices: [...drawn.vertices, drawn.previewCorner], shares: [...drawn.shares, null], returnedToFirst: false, previewCorner: null };
   const accent = accentStroke(draft.mode, style);
   const circling = drawableCircling(draft);
   const outline = draftOutline(draft.vertices, draftCursor(draft.preview, draft.previewSnap?.coordinate));

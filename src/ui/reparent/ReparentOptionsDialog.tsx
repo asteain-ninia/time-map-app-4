@@ -212,6 +212,13 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const [existingParentId, setExistingParentId] = useState<FeatureId | null>(initialParentId);
   // 地図で上位領域を選択して開いたときは一覧を閉じておき、［一覧から選択］を押したときだけ開く（B592）。
   const [listOpen, setListOpen] = useState(initialParentId === null);
+  // 押したボタンは一覧と入れ替わって消えるので、開いたときだけ絞り込みの欄へフォーカスを移す。
+  const listFilterRef = useRef<HTMLInputElement>(null);
+  const listWasOpenRef = useRef(listOpen);
+  useEffect(() => {
+    if (listOpen && !listWasOpenRef.current) listFilterRef.current?.focus();
+    listWasOpenRef.current = listOpen;
+  }, [listOpen]);
   const carried = props.carried ?? null;
   const created = carried?.decision.kind === PARENT_DECISION.Create ? carried.decision : null;
   const placedUnder = created === null ? undefined : gainingParentId(created);
@@ -734,7 +741,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
                 onChange={setExistingParentId}
                 testIdPrefix="reparent-parent-existing-pick"
                 label={REPARENT_STRINGS.parentExistingPickLabel}
-                focusFilter={initialParentId !== null}
+                filterRef={listFilterRef}
               />
             )}
 

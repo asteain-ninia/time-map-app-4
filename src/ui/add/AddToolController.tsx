@@ -85,7 +85,7 @@ import { poleReachDeg, snapReachDeg } from './snap-reach';
 import { SnapOptions } from './SnapOptions';
 import { ADD_STRINGS, snapPreviewText, type SaveNavigationKind } from './strings';
 import { addToolKindFor } from './tool-kind';
-import { ADD_PHASE, useAddTool, type StartAddProcess, type StartAddProcessWithProgress } from './useAddTool';
+import { ADD_PHASE, useAddTool, type AddCommittedInfo, type StartAddProcess, type StartAddProcessWithProgress } from './useAddTool';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 import { processProgressText } from '../shell/process-progress';
 
@@ -174,7 +174,7 @@ export interface AddToolControllerProps<S> {
   readonly onCommitted: (
     result: ProcessResult<S>,
     newFeatureId: FeatureId,
-    committed?: { readonly sharedVertexCount: number },
+    committed?: AddCommittedInfo,
   ) => void;
   /**
    * Host conflict handler (FR-62): open the conflict-resolution flow. `unperformed` は、保存の
@@ -1269,7 +1269,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     if (sessionTool === undefined || !parentSelectableFor(sessionTool)) return null;
     if (facesContaining === undefined || draft === null) return null;
     // 一周の輪郭は、点が全部ある面の中にあっても、土地はその外へ広がりうる（1 点の円など）。既定を決めない。
-    if (draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined) return null;
+    // 左右の端がつながる面は、描いた範囲がそのまま土地なので、ほかの面と同じに決める（B665）。
+    if (draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined && draft.joinedHoles === undefined) return null;
     const known = new Set<FeatureId>((parentCandidates ?? []).map((c) => c.featureId));
     // `facesContaining` は内側から外側の順。候補一覧に居る（＝その年に選べる）
     // いちばん内側のものを採る。

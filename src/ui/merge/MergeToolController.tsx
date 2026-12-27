@@ -43,7 +43,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import { CARRY_ACROSS_ABSENCE, type CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
-import { featureDisplayName, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
 import { stringTupleKey, type FeatureId, type ShapeToolIdPorts } from '../../domain/ids';
 import type { MergeProposal, NeighbourBorders } from '../../domain/merge/index';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -308,9 +308,11 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     if (isMergeActive) {
       merge.start();
       targetsFromMarksRef.current = new Set();
-      // 選択している地物を 1 つ目の対象にする（B590）。印が 2 件以上あれば、下で印の地物に入れ替わる。
+      // 選択している面情報を 1 つ目の対象にする（B590）。印が 2 件以上あれば、下で印の地物に入れ替わる。
       const target = initialTargetOf(store.getState(), (id) => resolveFeatures().find((f) => f.id === id));
-      if (target !== null) merge.startWith(target.id);
+      if (target !== null && (target.kind === FEATURE_KIND.Leaf || target.kind === FEATURE_KIND.Aggregate)) {
+        merge.startWith(target.id);
+      }
     } else {
       merge.resetForSwitch();
     }

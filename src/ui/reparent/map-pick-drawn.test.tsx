@@ -17,6 +17,7 @@ import { buildReparentHighlight } from '../../render/reaffiliation-batch';
 import type { DomainRoot } from '../consistency-context';
 import { featureShapesAt } from '../discovery/marked-shapes';
 import { featuresAt } from '../live-lookup';
+import * as selectionPath from '../map/always-drawn';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { TOOL_ID } from '../shell/tools';
@@ -302,6 +303,17 @@ describe('描かれていないものは選ばれず、描かれているもの�
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(screen.getByTestId('reparent-options-message').textContent).toContain('「都市」だけを「王国」の下位領域にすることはできません');
     expect(h.store.getState().domain).toBe(before);
+  });
+
+  it('面情報と余白を押したとき、面情報の当たり判定は 1 回だけ走る', () => {
+    const h = mount();
+    for (const at of [AT.P, [150, 50], AT.Z] as const) {
+      const spy = vi.spyOn(selectionPath, 'selectionPathFor');
+      h.click(at);
+      expect(spy).toHaveBeenCalledTimes(1);
+      spy.mockRestore();
+    }
+    expect(h.picked()).toEqual(['A', 'U']);
   });
 
   it('非表示の点情報は選ばれず、その下の面情報が選ばれる', () => {

@@ -137,6 +137,8 @@ export type IntervalCommitHandlers = DraftFollowUp & {
 export interface AnchorDeleteDescription {
   readonly cascaded: readonly CascadedImpact[];
   readonly outcome: AnchorDeleteOutcome | null;
+  /** 削除する歴史の錨に利用者が書いた変化の文（`removed-anchor-changes.ts`）。無ければ省く。 */
+  readonly removedAnchorChanges?: string;
   /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色などの文（B380。`direct-domain-inputs-impact.ts`）。 */
   readonly directDomainLines?: readonly string[];
   /** 削除で最上位になる下位領域の文（B761。`promoted-children-impact.ts`）。 */
@@ -157,9 +159,9 @@ export const ANCHOR_INTERVAL_OP = {
   /** Remove this anchor entirely (U09 deleteAnchor; refused for the sole anchor). */
   Delete: 'delete',
   /**
-   * 「この年で終了する」（増分 7 の手直し 3 回目）: その年から先の、**途切れずに
-   * 続いている記録をまとめて**終わらせる（`domain/affiliation/series-intervals.ts` の `endRunAt`）。
-   * 存続期間の欄の「終わり」（`SetEnd`）は錨 1 本の終わりを打つ操作のまま。
+   * 「この年で終了する」: その年に効いている錨の終わりをその年にする。記録は `SetEnd` で同じ年を打つのと同じ
+   * （`domain/affiliation/dissolved-direct-domain.ts` の `endHereAt`。その錨の始まる年ちょうどと、解散の年の直轄領だけが違う）。確認の画面と
+   * 確定した後の文が違うので、別の操作として持つ。
    */
   EndHere: 'endHere',
 } as const;

@@ -179,9 +179,9 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
       base.histories.map((h) => (h.featureId === U ? { featureId: U, series: { entries: [...h.series.entries, u1700] } } : h)),
     );
     expect(endAtAnchorRefusal(root, U, u1700, calendar)).toBe('absent');
-    // 最初の錨（現れたばかり）は、今までどおり「何も残らない」。
-    expect(endAtAnchorRefusal(root, U, root.histories[0]!.series.entries[0]!, calendar)).toBe('nothing-left');
-    // 下位領域が続く記録なら、1700 年の錨で終わらせられる。
+    // 最初の錨（現れたばかり）は、何も残らない。
+    expect(endAtAnchorRefusal(root, U, root.histories[0]!.series.entries[0]!, calendar)).toBe('endNotAfterStart');
+    // 下位領域が続く記録の 1700 年の錨は、その錨を削除して 1 つ古い錨を終わらせるので断らない。
     const whole = rootOf(
       chain(null).histories.map((h) => (h.featureId === U ? { featureId: U, series: { entries: [...h.series.entries, u1700] } } : h)),
     );

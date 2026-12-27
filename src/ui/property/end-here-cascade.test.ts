@@ -583,7 +583,7 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
     expect(askedWithX(ended, intent, 1600, null)).toEqual([[true, 1600]]);
   });
 
-  it('連合の終了年が、連合が最後に存在した年より新しい年に書いてある形: 終了年を消しても、より新しい年へ変更しても、最後に存在した年から先の重なりを確認する', () => {
+  it('連合の終了年が、連合が最後に存在した年より新しい年に書いてある形: より新しい年へ変更すると、最後に存在した年から先の重なりを確認する。終了年を消すと、何も現れないので重なりを聞かない', () => {
     // 連合 U に終了年 1700 を書いてから、州 A を 1500 年で終わらせる。1500〜1700 年は、連合の記録はあるが存在しない。
     const written = live(lone(), buildSetEndIntent(fid('U'), lastOf(lone(), 'U').anchor.id, Y(1700))).state;
     const ended = live(written, buildEndHereIntent(fid('A'), written.histories.find((h) => h.featureId === fid('A'))!.series.entries[0]!.anchor.id, Y(1500))).state;
@@ -591,8 +591,10 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
     const anchorId = ended.histories.find((h) => h.featureId === fid('U'))!.series.entries.find((e) => e.end?.year === 1700)!.anchor.id;
 
     // X が居るのは 1550〜1650 年だけ（元の終了年 1700 年より前）。
-    expect(askedWithX(ended, buildSetEndIntent(fid('U'), anchorId, null), 1550, 1650)).toEqual([[true, 1550]]);
     expect(askedWithX(ended, buildSetEndIntent(fid('U'), anchorId, Y(1800)), 1550, 1650)).toEqual([[true, 1550]]);
+    const cleared = live(ended, buildSetEndIntent(fid('U'), anchorId, null));
+    expectSound(ended, cleared, [1499, 1500, 1699, 1700]);
+    expect([1499, 1500, 1800].map((year) => byId(cleared.state, year).get('U')?.kind)).toEqual(['aggregate', undefined, undefined]);
   });
 });
 
@@ -676,7 +678,7 @@ function bWithDirectDomain(): { readonly s: DomainProject; readonly db: string }
 // 直轄領を別の上位領域の下へ移すと、移した確定で直轄領の印が外れてふつうの末端地物になる（B-2 の仮決定 30）。C を終わらせても
 // DB は C の直轄領ではないので一緒には消えず、C の下位領域として最上位に残る（解散）。DB が B の直轄領だった年は B の下に残る。
 describe('F8 終わらせる地物の直轄領は、その地物を指している年だけ一緒に消える', () => {
-  it('例の形: ② 3000 年に DB を C の下へ移す ③ C を 2000 年で終わらせる。DB は 2000〜3000 年は B の下に残る', () => {
+  it('例の形: ② 3000 年に DB を C の下へ移す ③ C を 2000 年で終わらせる。DB は 2000〜3000 年は B の下に残り、C が再び存在する 3000 年から C の下に入る', () => {
     const { s: s1, db } = bWithDirectDomain();
     const s = reparent(s1, 3000, [db], parentExisting(fid('C')));
     expect(incons(s)).toEqual([]);
@@ -685,8 +687,9 @@ describe('F8 終わらせる地物の直轄領は、その地物を指してい�
     expectSound(s, done, [1999, 2000, 2999, 3000]);
     expect(parentAt(done.state, db, 2500)).toBe('B');
     expect(childrenAt(done.state, 'B', 2500)).toEqual(['A', db].sort());
-    expect(parentAt(done.state, db, 3000)).toBeNull();
-    expect(parentAt(done.state, 'C', 3000)).toBeUndefined();
+    expect(parentAt(done.state, 'C', 2999)).toBeUndefined();
+    expect(parentAt(done.state, 'C', 3000)).toBeNull();
+    expect(parentAt(done.state, db, 3000)).toBe('C');
     expect(done.plan?.promoted).toEqual([]);
     expect(cascadedOf(done.plan)).toEqual([]);
   });
@@ -701,7 +704,7 @@ describe('F8 終わらせる地物の直轄領は、その地物を指してい�
     const done = endHere(s, 'C', 2000);
     expectSound(s, done, [2000, 2999, 3000]);
     expect(parentAt(done.state, db, 2500)).toBeNull();
-    expect(parentAt(done.state, db, 3000)).toBeNull();
+    expect(parentAt(done.state, db, 3000)).toBe('C');
   });
 
   it('直轄領が後の年にまた別の上位領域へ移る形: ② 3000 年に DB を C の下へ ③ 4000 年に DB を D の下へ ④ C を 2000 年で終わらせる', () => {
@@ -713,7 +716,7 @@ describe('F8 終わらせる地物の直轄領は、その地物を指してい�
     const done = endHere(s, 'C', 2000);
     expectSound(s, done, [2500, 3000, 3999, 4000]);
     expect(parentAt(done.state, db, 2500)).toBe('B');
-    expect(parentAt(done.state, db, 3500)).toBeNull();
+    expect(parentAt(done.state, db, 3500)).toBe('C');
     expect(parentAt(done.state, db, 4000)).toBe('D');
     expect(childrenAt(done.state, 'D', 4000)).toContain(db);
   });
@@ -983,7 +986,7 @@ describe('B288 終わらせる前のダイアログの「この年から最上�
     const done = endHere(s, 'B', 1200);
     expectSound(s, done, [1199, 1200, 1500]);
     expect(done.plan?.promoted).toEqual([]);
-    expect(parentAt(done.state, 'A', 1500)).toBeNull();
+    expect(parentAt(done.state, 'A', 1500)).toBe('B');
   });
 });
 
@@ -1017,24 +1020,27 @@ describe('B191 終わらせる地物の下位領域により新しい年にな�
     }
   }
 
-  it('B がまだ末端地物の 1200 年に終わらせる: 1500 年から B の下に入る A を言う。B が 1 枚の面のうちに終わるので、後の年の直轄領は現れず、最上位として残るとも言わない', () => {
+  it('B がまだ末端地物の 1200 年に終わらせる: B は 1500 年の歴史の錨から再び存在し、A と直轄領はその下に入るので、何も言わない', () => {
     const { s, db } = bWithDirectDomain();
     const done = endHere(s, 'B', 1200);
     expectSound(s, done, [1199, 1200, 1500]);
-    expect(parentAt(done.state, db, 1500)).toBeUndefined();
+    expect([parentAt(done.state, 'A', 1500), parentAt(done.state, db, 1500)]).toEqual(['B', 'B']);
+    expect(done.plan?.reappearsAt).toEqual(Y(1500));
     expect(done.plan?.releasedDirectDomains).toEqual([]);
-    expect(laterOf(done)).toEqual(['A@1500']);
+    expect(laterOf(done)).toEqual([]);
     expectNamed(s, done, 'B', [1200, 1500, 2000]);
   });
 
   it('2 つ以上: A と C は 1500 年、D は 1700 年から', () => {
-    let s = reparent(flat(), 1500, ['A', 'C'], parentExisting(fid('B')));
-    s = reparent(s, 1700, ['D'], parentExisting(fid('B')));
+    let s = reparent(flat(), 1000, ['B'], parentCreate({ name: 'P' }, parentNone));
+    const p = idOf(s, 1000, isNewAggregate);
+    s = reparent(s, 1500, ['A', 'C'], parentExisting(fid(p)));
+    s = reparent(s, 1700, ['D'], parentExisting(fid(p)));
     expect(incons(s)).toEqual([]);
-    const done = endHere(s, 'B', 1200);
+    const done = endHere(s, p, 1200);
     expectSound(s, done, [1200, 1500, 1700]);
     expect(laterOf(done)).toEqual(['A@1500', 'C@1500', 'D@1700']);
-    expectNamed(s, done, 'B', [1200, 1500, 1700]);
+    expectNamed(s, done, p, [1200, 1500, 1700]);
   });
 
   it('A が入る先が B の下位領域: C は B の下位領域で、A は 1500 年から C の下。B を終わらせても A は C の下に入るので、言わない', () => {
@@ -1072,7 +1078,7 @@ describe('B191 終わらせる地物の下位領域により新しい年にな�
     const cTop = leafTile('C', 10, 0, 10, 10, undefined, [a]);
     const cIn = leafTile('C', 10, 0, 10, 10, 'P', [a]);
     const s = project([
-      own('P', [[0, [aggregate('P')], []], [1500, [aggregate('P')], []]]),
+      own('P', [[0, [aggregate('P')], []]]),
       own('A', [
         [0, [a.feature], a.vertices],
         [1400, [{ ...a.feature, attributes: { ...a.feature.attributes, name: '後の A' } }], a.vertices],
@@ -1085,8 +1091,6 @@ describe('B191 終わらせる地物の下位領域により新しい年にな�
     expect(done.plan?.promoted.map(String)).toEqual(['A']);
     expect(laterOf(done)).toEqual(['C@1500']);
     expectNamed(s, done, 'P', [1200, 1400, 1500]);
-    // 一緒に終わる P の 1500 年の記録（C が加わっただけ）も 1 件と数える（B261）。
-    expect(done.plan?.trimmedLaterRecords).toBe(1);
   });
 
   it.each([[1500], [1600]])('終わらせる年が A の入る年以後（%i 年）なら、その年から最上位になる下位領域としてだけ言う', (year) => {
@@ -1101,7 +1105,7 @@ describe('B191 終わらせる地物の下位領域により新しい年にな�
     const a = leafTile('A', 10, 0, 10, 10, 'P');
     const c = leafTile('C', 0, 0, 10, 10, 'P', [a]);
     const s = project([
-      own('P', [[0, [aggregate('P')], []], [1500, [aggregate('P')], []]]),
+      own('P', [[0, [aggregate('P')], []]]),
       own('A', [[1500, [a.feature], a.vertices]]),
       own('C', [[0, [c.feature], c.vertices]]),
     ]);
@@ -1135,7 +1139,7 @@ describe('B191 終わらせる地物の下位領域により新しい年にな�
     const s = project([
       {
         featureId: fid('P'),
-        series: { entries: [entry(0, null), entry(1500, 1600), entry(1700, null), entry(1800, null)] },
+        series: { entries: [entry(0, 1600), entry(1700, null), entry(1800, null)] },
       },
       own('A', [[0, [a.feature], a.vertices]]),
       own('C', [[0, [cTop.feature], cTop.vertices], [1500, [cIn.feature], cIn.vertices]]),

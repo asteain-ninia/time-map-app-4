@@ -34,19 +34,27 @@ const MAP_WEST_CELL = toCell(-180);
 
 /** 土地の順を決める値。目盛りの整数で持つ。 */
 interface LandRank {
+  /** 穴の分を引いた面積の 2 倍。 */
   readonly area2: bigint;
   readonly west: number;
   readonly south: number;
   readonly outers: readonly GeoRing[];
 }
 
+/** 目盛りの整数で書いた輪の、面積の 2 倍。 */
+function cellAreaX2(ring: GeoRing): bigint {
+  const signed = cellRingSignedAreaX2(ring);
+  return signed < 0n ? -signed : signed;
+}
+
 function rankOf({ area, world }: SplitSide): LandRank {
-  const outers = (world?.map(({ outer }) => developedRing(outer)) ?? area.map(([outer]) => outer!)).map(toCellCoordinates);
-  let area2 = 0n;
+  const lands = (world?.map(({ outer, holes }) => [outer, ...holes].map((ring) => developedRing(ring))) ?? area)
+    .map((rings) => rings.map(toCellCoordinates));
+  const outers = lands.map(([outer]) => outer!);
+  const area2 = lands.reduce((sum, [outer, ...holes]) =>
+    holes.reduce((left, hole) => left - cellAreaX2(hole), sum + cellAreaX2(outer!)), 0n);
   let [west, south] = [Infinity, Infinity];
   for (const outer of outers) {
-    const signed = cellRingSignedAreaX2(outer);
-    area2 += signed < 0n ? -signed : signed;
     for (const { lon, lat } of outer) [west, south] = [Math.min(west, lon), Math.min(south, lat)];
   }
   const circling = world?.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling) === true;
@@ -68,7 +76,7 @@ function comparePoints(a: LandRank, b: LandRank): number {
 
 /**
  * 土地を大きい順に並べる。同じ大きさなら西の端が西にあるほう、それも同じなら南の端が南にあるほうを先にする。面の輪の並びにも、
- * 輪の始まりの頂点にもよらない。面積は目盛りの整数で比べるので、計算の端数で順が変わらない。西の端は -180 度以上 180 度未満の
+ * 輪の始まりの頂点にもよらない。大きさは、穴の分を引いた面積を目盛りの整数で比べるので、計算の端数で順が変わらない。西の端は -180 度以上 180 度未満の
  * 経度で比べ、世界を一周する土地では -180 度とする。3 つとも同じ土地は、頂点の位置で順を決める。
  */
 export function largestFirst<T>(lands: readonly T[], sideOf: (land: T) => SplitSide): T[] {

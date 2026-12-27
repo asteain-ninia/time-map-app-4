@@ -36,11 +36,11 @@ afterEach(() => {
 
 /**
  * 国 P は 900 年に 1 枚の面、1000 年から州 s と直轄領 d を持つ。s は 1200 年に名前を変える。`byUser` なら、d に利用者が付けた
- * 名前と種別がある。
+ * 名前と種別がある。`stateId` は州の id。
  */
-function world(byUser: boolean): DomainProject {
+function world(byUser: boolean, stateId = 's'): DomainProject {
   const face = leafTile('P', 0, 0, 20, 10);
-  const state = leafTile('s', 0, 0, 10, 10, 'P');
+  const state = leafTile(stateId, 0, 0, 10, 10, 'P');
   const rest = leafTile('d', 10, 0, 10, 10, undefined, [state]);
   if (rest.feature.kind !== FEATURE_KIND.Leaf) throw new Error('末端地物でない');
   const { id, attributes, color, shape } = rest.feature;
@@ -54,7 +54,7 @@ function world(byUser: boolean): DomainProject {
         { year: 900, features: [withName(face.feature, '国')], vertices: face.vertices },
         { year: 1000, features: [withName(aggregate('P'), '国')], vertices: [] },
       ]),
-      history('s', [
+      history(stateId, [
         { year: 1000, features: [withName(state.feature, '州')], vertices: state.vertices },
         { year: 1200, features: [withName(state.feature, '新しい州')], vertices: state.vertices },
       ]),
@@ -68,18 +68,14 @@ function world(byUser: boolean): DomainProject {
  * 連合はその間 1 枚の面に戻る。
  */
 function nestedWorld(): DomainProject {
-  const base = world(true);
-  const elsewhere = leafTile('s', 0, 20, 10, 10, 'N');
-  const s = leafTile('s', 0, 0, 10, 10, 'N');
-  const t = leafTile('t', 0, 20, 10, 10, 'N');
+  const base = world(true, 't');
+  const s = leafTile('s', 0, 20, 10, 10, 'N');
+  const t = leafTile('t', 0, 0, 10, 10, 'N');
   return {
     ...base,
     histories: [
-      ...base.histories.filter((h) => h.featureId !== fid('s')),
-      history('s', [
-        { year: 900, end: 1000, features: [withName(elsewhere.feature, '州')], vertices: elsewhere.vertices },
-        { year: 1000, features: [withName(s.feature, '州')], vertices: s.vertices },
-      ]),
+      ...base.histories.filter((h) => h.featureId !== fid('t')),
+      history('s', [{ year: 900, features: [withName(s.feature, '州')], vertices: s.vertices }]),
       history('N', [
         { year: 900, features: [withName(aggregate('N'), '郡')], vertices: [] },
         { year: 1000, features: [withName(aggregate('N', 'P'), '郡')], vertices: [] },
@@ -142,20 +138,17 @@ describe('国が 1 枚の面に戻る年の、直轄領に付けた内容（B380
     expect(lookAt(app, 1200)).toEqual([FEATURE_KIND.Aggregate, '御料地']);
   });
 
-  it.each([[true, ['直轄領「御料地」はどの年にも存在しなくなるため、設定した名前・種別も削除されます']], [false, []]] as const)(
-    '国が 1 枚の面の年に「この年で終了する」で終わり、直轄領がどの年にも存在しなくなるときも言う（B762。利用者が付けた: %s）',
-    async (byUser, lines) => {
-      const app = await opened(byUser);
-      await app.moveTo(950);
-      act(() => app.store.getState().setActiveFeature(fid('P')));
-      await app.flush();
-      await app.click('end-here');
-      const items = screen.queryByTestId('end-here-impact-direct-domain-inputs')?.querySelectorAll('li') ?? [];
-      expect(Array.from(items, (e) => e.textContent)).toEqual(lines);
-      await app.click('end-here-impact-confirm');
-      expect(app.store.getState().domain.histories.some((h) => h.featureId === fid('d'))).toBe(false);
-    },
-  );
+  it('国が 1 枚の面の年に「この年で終了する」で終わらせても、直轄領は、国が再び存在する年から変わらない', async () => {
+    const app = await opened(true);
+    await app.moveTo(950);
+    act(() => app.store.getState().setActiveFeature(fid('P')));
+    await app.flush();
+    await app.click('end-here');
+    expect(app.has('end-here-impact-direct-domain-inputs')).toBe(false);
+    await app.click('end-here-impact-confirm');
+    expect(lookAt(app, 990)).toEqual([undefined, undefined]);
+    expect(lookAt(app, 1000)).toEqual([FEATURE_KIND.Aggregate, '御料地']);
+  });
 
   it('自動の名前のままなら、開始年を動かす保存で確認を出さない', async () => {
     const app = await opened(false);

@@ -29,7 +29,7 @@ import {
 } from './map/filtered-display';
 import { sharedVertexIdsFor } from './map/shared-vertex-derivation';
 import { endHereSurvivalRefusal } from '../domain/affiliation/interval-edit';
-import { DISABLE_REASON } from '../domain/context-menu/items';
+import { END_HERE_DISABLE_REASON } from './property/interval-edit';
 import { createSessionStore } from './state/store';
 import type { DomainRoot } from './consistency-context';
 import type { Calendar } from '../domain/time/calendar';
@@ -248,8 +248,7 @@ export function useContextMenuActions({
           const refusal = endHereSurvivalRefusal(
             series, fid, s.currentTime, calendar, () => liveExistenceIndex(s.domain, calendar),
           );
-          return refusal === 'endHereNoSurvivingPeriod' ? DISABLE_REASON.EndHereNoSurvivingPeriod
-            : refusal === 'endNotAfterStart' ? DISABLE_REASON.EndHereAtRunStart : null;
+          return refusal === null ? null : END_HERE_DISABLE_REASON[refusal];
         },
         // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**右クリックした瞬間の集合**を模型が
         // 運ぶので、「選んだ n 件をまとめて…」は出したときと同じ相手に発火する。
