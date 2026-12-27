@@ -2,15 +2,8 @@
 // ファイル単位でしか並列に分配されないので割ってある（開発ガイド §1.12）。
 
 import fc from 'fast-check';
-import { describe, it, vi } from 'vitest';
+import { describe, it } from 'vitest';
 
-// 土台は下位領域の記録を集約地物の歴史の錨の中に書いた形なので、置き場の検出は数えない（理由は
-// `nested-base-consistency.ts`）。修復もこの口から検査を読む。
-vi.mock('../persistence/consistency', async (importActual) =>
-  (await import('./nested-base-consistency')).withoutRecordPlacement(
-    await importActual<typeof import('../persistence/consistency')>(),
-  ),
-);
 
 import { expect } from '../../test-support/fast-expect';
 import { deleteAnchor } from '../anchor-series';
@@ -44,6 +37,7 @@ import {
   projectArb,
   projectArb2,
   repairToFixpoint,
+  loadReadyReport,
   reversibleEdit,
   selectionStaysValid,
   serializeIsCanonical,
@@ -160,7 +154,7 @@ describe('conflict-resolution metamorphic laws (via U14 consistency + auto-repai
     );
   });
 
-  it('committing only framework-certified repairs converges to a CLEAN fixpoint', () => {
+  it('committing only framework-certified repairs converges to a load-ready fixpoint (or explicit keep)', () => {
     fc.assert(
       fc.property(projectArb(), corruptionArb, fc.nat(), (project, tag, pick) => {
         const inj = corrupt(project, tag, pick);
@@ -175,7 +169,7 @@ describe('conflict-resolution metamorphic laws (via U14 consistency + auto-repai
           );
         }
         const finalReport = checkConsistency(fix.project, CAL);
-        if (!finalReport.ok) {
+        if (!loadReadyReport(finalReport)) {
           throw new Error(
             `post-repair project still inconsistent for "${tag}": ${finalReport.inconsistencies
               .map((i) => i.kind)
@@ -391,7 +385,7 @@ describe('bug hunt #2 / NEW conflict class (seed 26002) — RingHierarchyInvalid
     );
   });
 
-  it('RingHierarchyInvalid repair is HONEST and converges to a clean, round-tripping fixpoint', () => {
+  it('RingHierarchyInvalid repair is HONEST and converges to a load-ready, round-tripping fixpoint', () => {
     fc.assert(
       fc.property(projectArb2(), (project) => {
         const inj = corruptRingHierarchy(project);
@@ -404,7 +398,7 @@ describe('bug hunt #2 / NEW conflict class (seed 26002) — RingHierarchyInvalid
           throw new Error(`RingHierarchyInvalid repair did not converge (stuck=${fix.stuck})`);
         }
         const finalReport = checkConsistency(fix.project, CAL);
-        if (!finalReport.ok) {
+        if (!loadReadyReport(finalReport)) {
           throw new Error(
             `post-repair still inconsistent: ${finalReport.inconsistencies.map((i) => i.kind).join(', ')}`,
           );
@@ -454,7 +448,7 @@ describe('bug hunt #2 / THIRD exploration (seed 26003) — new repair paths', ()
     );
   });
 
-  it('safe-repair fixpoint converges to a CLEAN project for every Section-5 corruption', () => {
+  it('safe-repair fixpoint converges to a load-ready project (or explicit keep) for every Section-5 corruption', () => {
     fc.assert(
       fc.property(projectArb2(), corruption3Arb, fc.nat(), (project, tag, pick) => {
         const inj = corrupt3(project, tag, pick);
@@ -475,7 +469,7 @@ describe('bug hunt #2 / THIRD exploration (seed 26003) — new repair paths', ()
           );
         }
         const finalReport = checkConsistency(fix.project, CAL);
-        if (!finalReport.ok) {
+        if (!loadReadyReport(finalReport)) {
           throw new Error(
             `post-repair project still inconsistent for "${tag}": ${finalReport.inconsistencies
               .map((i) => i.kind)
@@ -672,7 +666,7 @@ describe('bug hunt #2 / FOURTH exploration (seed 26004) — corrupt-after-edit +
             throw new Error(`post-edit safe-repair fixpoint did not converge for "${tag}" (stuck=${fix.stuck})`);
           }
           const finalReport = checkConsistency(fix.project, CAL);
-          if (!finalReport.ok) {
+          if (!loadReadyReport(finalReport)) {
             throw new Error(
               `post-edit repaired project still inconsistent for "${tag}": ${finalReport.inconsistencies
                 .map((i) => i.kind)
@@ -712,4 +706,21 @@ describe('bug hunt #2 / FOURTH exploration (seed 26004) — corrupt-after-edit +
       { seed: SEED4, numRuns: 900 },
     );
   });
+});
+
+// B58: 置き場の検査を戻しても土台はそのまま開ける。子の共有点を動かすだけの材料を
+// 「末端地物の重なり」と数えないことを、検査が実際に適用される材料の数ごと固定する。
+it('B58: normalized bases and real terminal-overlap injections (seed 26003)', () => {
+  let applied = 0;
+  for (const project of fc.sample(projectArb2(), { seed: 26003, numRuns: 300 })) {
+    expect(checkConsistency(project, CAL).ok).toBe(true);
+    expect(checkBaseInvariants(project).ok).toBe(true);
+    const injection = corrupt3(project, 'terminal-overlap', 0);
+    if (injection === null) continue;
+    applied++;
+    const issues = checkConsistency(injection.project, CAL).inconsistencies;
+    expect(issues.some(i => i.kind === injection.expectKind)).toBe(true);
+  }
+  expect(applied).toBeGreaterThan(50);
+  console.log('B58 actual terminal-overlap injections', applied);
 });

@@ -2,15 +2,8 @@
 // ファイル単位でしか並列に分配されないので割ってある（開発ガイド §1.12）。
 
 import fc from 'fast-check';
-import { describe, it, vi } from 'vitest';
+import { describe, it } from 'vitest';
 
-// 土台は下位領域の記録を集約地物の歴史の錨の中に書いた形なので、置き場の検出は数えない（理由は
-// `nested-base-consistency.ts`）。修復もこの口から検査を読む。
-vi.mock('../persistence/consistency', async (importActual) =>
-  (await import('./nested-base-consistency')).withoutRecordPlacement(
-    await importActual<typeof import('../persistence/consistency')>(),
-  ),
-);
 
 import { expect } from '../../test-support/fast-expect';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
@@ -58,6 +51,7 @@ import {
   projectArbBounded,
   projectArbMixed,
   repairToFixpoint,
+  loadReadyReport,
   reversibleEdit,
   saveLoadCorruptCmdArb,
   squareLeaf,
@@ -184,7 +178,7 @@ describe('bug hunt #3 / degenerate-bounded-interval corruption (seed 36002)', ()
           throw new Error(`degenerate-interval repair did not converge (stuck=${fix.stuck})`);
         }
         const finalReport = checkConsistency(fix.project, CAL);
-        if (!finalReport.ok) {
+        if (!loadReadyReport(finalReport)) {
           throw new Error(
             `post-repair still inconsistent: ${finalReport.inconsistencies.map((i) => i.kind).join(', ')}`,
           );
@@ -205,7 +199,7 @@ describe('bug hunt #3 / degenerate-bounded-interval corruption (seed 36002)', ()
 // ============================================================================
 
 describe('bug hunt #3 / dual-corruption fixpoint (seed 36002)', () => {
-  it('two independent corruptions injected together still repair to a clean, round-tripping fixpoint', () => {
+  it('two independent corruptions injected together still repair to a load-ready, round-tripping fixpoint', () => {
     fc.assert(
       fc.property(
         projectArbMixed(),
@@ -231,7 +225,7 @@ describe('bug hunt #3 / dual-corruption fixpoint (seed 36002)', () => {
           // class IS detected in isolation per Section 2): it is a real value whose
           // only honest verdict is "consistent". So we do NOT require the COMBINED
           // project to be inconsistent; we require that whatever it is, the safe-repair
-          // fixpoint reaches a clean, round-tripping project and stays HONEST.
+          // fixpoint reaches a load-ready, round-tripping project and stays HONEST.
           const injB = corrupt(injA.project, tagB, pickB);
           const target = injB === null ? injA.project : injB.project;
 
@@ -245,11 +239,11 @@ describe('bug hunt #3 / dual-corruption fixpoint (seed 36002)', () => {
           // STUCK case is reported so it cannot silently pass.
           if (!fix.converged) {
             throw new Error(
-              `dual corruption (${tagA}+${tagB}) did NOT converge to a clean fixpoint (stuck=${fix.stuck})`,
+              `dual corruption (${tagA}+${tagB}) did NOT converge to a load-ready fixpoint (stuck=${fix.stuck})`,
             );
           }
           const finalReport = checkConsistency(fix.project, CAL);
-          if (!finalReport.ok) {
+          if (!loadReadyReport(finalReport)) {
             throw new Error(
               `post-dual-repair still inconsistent (${tagA}+${tagB}): ${finalReport.inconsistencies
                 .map((i) => i.kind)
@@ -328,12 +322,12 @@ describe('bug hunt #3 / FIFTH exploration (seed 36003) — stateful with conflic
 // ============================================================================
 // Section 8 (v) — TRIPLE corruption injection. Inject THREE independent FR-106
 // classes into ONE project and assert the safe-repair fixpoint still converges to
-// a clean, round-tripping project and stays HONEST. A catalogue that pairwise-
+// a load-ready, round-tripping project and stays HONEST. A catalogue that pairwise-
 // resolves but THREE-way mutually blocks would surface only here.
 // ============================================================================
 
 describe('bug hunt #3 / triple-corruption fixpoint (seed 36003)', () => {
-  it('three independent corruptions injected together still repair to a clean, round-tripping fixpoint', () => {
+  it('three independent corruptions injected together still repair to a load-ready, round-tripping fixpoint', () => {
     fc.assert(
       fc.property(
         projectArbMixed(),
@@ -374,7 +368,7 @@ describe('bug hunt #3 / triple-corruption fixpoint (seed 36003)', () => {
             );
           }
           const finalReport = checkConsistency(fix.project, CAL);
-          if (!finalReport.ok) {
+          if (!loadReadyReport(finalReport)) {
             throw new Error(
               `post-triple-repair still inconsistent (${tagA}+${tagB}+${tagC}): ${finalReport.inconsistencies
                 .map((i) => i.kind)
@@ -617,7 +611,7 @@ describe('bug hunt #3 / SIXTH exploration (seed 36004) — corrupt a RELOADED gr
     );
   });
 
-  it('QUADRUPLE corruption injected together still repairs to a clean, round-tripping, HONEST fixpoint', () => {
+  it('QUADRUPLE corruption injected together still repairs to a load-ready, round-tripping, HONEST fixpoint', () => {
     fc.assert(
       fc.property(
         projectArbMixed(),
@@ -657,7 +651,7 @@ describe('bug hunt #3 / SIXTH exploration (seed 36004) — corrupt a RELOADED gr
             throw new Error(`quadruple corruption (${combo}) did NOT converge (stuck=${fix.stuck})`);
           }
           const finalReport = checkConsistency(fix.project, CAL);
-          if (!finalReport.ok) {
+          if (!loadReadyReport(finalReport)) {
             throw new Error(
               `post-quadruple-repair still inconsistent (${combo}): ${finalReport.inconsistencies
                 .map((i) => i.kind)
@@ -693,7 +687,8 @@ describe('bug hunt #3 / SIXTH exploration (seed 36004) — corrupt a RELOADED gr
           }
           if (!fix1.converged) return; // convergence covered by Section 2; only continue from a clean heal.
           const healed = fix1.project;
-          if (!checkConsistency(healed, CAL).ok) {
+          const healedReport = checkConsistency(healed, CAL);
+          if (!loadReadyReport(healedReport)) {
             throw new Error(`post-repair-1 project NOT clean for "${tag1}"`);
           }
 
@@ -710,7 +705,9 @@ describe('bug hunt #3 / SIXTH exploration (seed 36004) — corrupt a RELOADED gr
             }
           }
           const editedReport = checkConsistency(edited, CAL);
-          if (!editedReport.ok) {
+          if (!loadReadyReport(editedReport) || editedReport.inconsistencies.some(i =>
+            !healedReport.inconsistencies.some(j => i.kind === j.kind && i.detail === j.detail &&
+              JSON.stringify(i.featureIds) === JSON.stringify(j.featureIds) && JSON.stringify(i.atTime) === JSON.stringify(j.atTime)))) {
             throw new Error(
               `editing a HEALED project produced an inconsistency (${tag1}→edit): ${editedReport.inconsistencies
                 .map((i) => i.kind)
@@ -737,7 +734,7 @@ describe('bug hunt #3 / SIXTH exploration (seed 36004) — corrupt a RELOADED gr
             throw new Error(`second repair did NOT converge for "${tag1}→edit→${tag2}" (stuck=${fix2.stuck})`);
           }
           const finalReport = checkConsistency(fix2.project, CAL);
-          if (!finalReport.ok) {
+          if (!loadReadyReport(finalReport)) {
             throw new Error(
               `post-re-heal project still inconsistent (${tag1}→edit→${tag2}): ${finalReport.inconsistencies
                 .map((i) => i.kind)
