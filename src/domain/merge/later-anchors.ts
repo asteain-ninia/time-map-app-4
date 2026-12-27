@@ -41,7 +41,7 @@ import { directChildrenWithin, recordChangeFlags } from '../affiliation/interval
 import { insideAny, type TimeInterval } from '../affiliation/series-intervals';
 import { CARRY_DESTINATION, planParentCarry, type CarryAcrossAbsence, type ParentCarryPlan } from '../affiliation/parent-carry';
 import { recordInSeriesAt } from '../editing/containing-history';
-import { isDirectDomainLeaf } from '../feature';
+import { isDirectDomainLeaf, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -148,28 +148,21 @@ export interface MergeAdoption {
 }
 
 /**
- * `featureId` が、`at` より後にできた `parentId` の直轄領か（`at` には `parentId` を指しておらず、`parentId` を指す記録が
- * どれも直轄領の印を持つ）。結合で消える地物と一緒に無くすので、結果地物の下へは移さない（B345）。直轄領を分割・穴あけ
- * してできた片は印を持たないので、ふつうの下位領域として結果地物の下へ移る。
+ * 結合した年にあった直轄領はそのまま移す。より新しい年にできた直轄領の土地は結果地物の形に含まれる（B345）。
+ * 同じ地物が普通の州として戻った記録は移すので、直轄領の印は記録ごとに見る（B829）。
  */
-export function isLaterDirectDomainOf(
+export function movesWithParent(
   histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  parentId: FeatureId,
   at: TimePoint,
   calendar: Calendar,
-): boolean {
-  const entries = histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
-  const atMerge = recordInSeriesAt({ entries }, featureId, at, calendar)?.feature;
-  if (atMerge?.parentId === parentId) return false;
-  let pointed = false;
-  for (const entry of entries) {
-    const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
-    if (self?.parentId !== parentId) continue;
-    if (!isDirectDomainLeaf(self)) return false;
-    pointed = true;
-  }
-  return pointed;
+): (feature: Feature) => boolean {
+  return (feature) => {
+    if (!isDirectDomainLeaf(feature)) return true;
+    const own = histories.find((h) => h.featureId === feature.id);
+    if (own === undefined) return false;
+    const atMerge = recordInSeriesAt(own.series, feature.id, at, calendar)?.feature;
+    return atMerge !== undefined && atMerge.parentId === feature.parentId && isDirectDomainLeaf(atMerge);
+  };
 }
 
 /**
@@ -208,9 +201,8 @@ export function planMergeLater(
   const adoptions: MergeAdoption[] = fates.map((fate) => ({
     fromId: fate.featureId,
     during: fate.gone,
-    childIds: directChildrenWithin(histories, fate.featureId, [fate.gone], calendar).filter(
-      (id) => !ending.has(id) && !isLaterDirectDomainOf(histories, id, fate.featureId, at, calendar),
-    ),
+    childIds: directChildrenWithin(histories, fate.featureId, [fate.gone], calendar, movesWithParent(histories, at, calendar))
+      .filter((id) => !ending.has(id)),
   }));
   const leaving = new Map<FeatureId, readonly TimeInterval[]>();
   for (const fate of fates) leaving.set(fate.featureId, [fate.gone]);

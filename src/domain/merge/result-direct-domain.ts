@@ -46,7 +46,7 @@ import type { TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex } from '../vertex';
 import { createMergeVertexReuseCheck } from '../vertex-reuse';
 
-import { isLaterDirectDomainOf } from './later-anchors';
+import { movesWithParent } from './later-anchors';
 import { createNeighbourBorders } from './neighbour-borders';
 import { mergeRunAt } from './result-period';
 import {
@@ -278,11 +278,10 @@ function ownLandsOf(
     }
     return lands;
   };
+  const moves = movesWithParent(histories, at, calendar);
   const landMovesAsIs = (land: TargetLand): boolean =>
     land.leaves.every(
-      ({ feature }) =>
-        chosen.has(feature.id) ||
-        (feature.id !== land.featureId && !isLaterDirectDomainOf(histories, feature.id, land.featureId, at, calendar)),
+      ({ feature }) => chosen.has(feature.id) || (feature.id !== land.featureId && moves(feature)),
     );
   return {
     runs,

@@ -43,6 +43,7 @@ import {
   FEATURE_KIND,
   isDirectDomainLeaf,
   isTopLevelByUser,
+  type Feature,
   withParentId,
 } from '../feature';
 import { featureRecordAtIn } from '../editing/containing-history';
@@ -106,6 +107,7 @@ export function directChildrenWithin(
   parentId: FeatureId,
   intervals: readonly TimeInterval[],
   calendar: Calendar,
+  include?: (feature: Feature) => boolean,
 ): readonly FeatureId[] {
   if (intervals.length === 0) return [];
   const out: FeatureId[] = [];
@@ -115,7 +117,7 @@ export function directChildrenWithin(
     const entries = history.series.entries;
     const hit = entries.some((entry, i) => {
       const self = entry.anchor.snapshot.features.find((f) => f.id === id);
-      if (self?.parentId !== parentId) return false;
+      if (self?.parentId !== parentId || include?.(self) === false) return false;
       return overlapsAny(entry.start, effectiveEnd(entries, i, calendar), intervals, calendar);
     });
     if (hit) out.push(id);
@@ -137,14 +139,17 @@ export function repointParentWithin(
   toParentId: FeatureId | undefined,
   intervals: readonly TimeInterval[],
   calendar: Calendar,
+  include?: (feature: Feature) => boolean,
 ): readonly FeatureHistory[] {
   if (intervals.length === 0 || childIds.length === 0) return histories;
   const targets = new Set<FeatureId>(childIds);
   return histories.map((history) => {
     const id = history.featureId;
     if (!targets.has(id)) return history;
-    const pointsAtParent = (entry: AnchorEntry): boolean =>
-      entry.anchor.snapshot.features.find((f) => f.id === id)?.parentId === parentId;
+    const pointsAtParent = (entry: AnchorEntry): boolean => {
+      const self = entry.anchor.snapshot.features.find((f) => f.id === id);
+      return self?.parentId === parentId && include?.(self) !== false;
+    };
     // 区間の境目で割る（その時刻に効いている錨が親を指しているときだけ）。
     const series = splitSeriesAtTimes(history.series, id, boundariesOf(intervals), calendar, pointsAtParent);
     let changed = false;
