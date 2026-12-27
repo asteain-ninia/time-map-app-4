@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { createColorInfo } from '../domain/attributes';
+import { deriveSelectedColor } from '../domain/coloring/color-math';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { Feature } from '../domain/feature';
 import type { DomainProject } from '../domain/persistence/index';
@@ -38,13 +39,15 @@ const BLUE = '#4e79a7';
 const PURPLE = '#b07aa1';
 const paint = (f: Feature, fill: string, name: string): Feature => ({
   ...withName(f, name),
-  color: createColorInfo(true, fill, '#405060', '#708090'),
+  color: createColorInfo(true, fill, deriveSelectedColor(fill), '#708090'),
 });
 
 type Row = readonly [year: number, fill: string, end?: number | undefined, name?: string];
 // 国 P の下に、州 H と直轄領 D。H は P の 1 つの色と同じ赤なので、D が赤になると色がぶつかる。
+// 最上位の面 W は、国が終わって D と H が最上位になる年に隣り合う。
 const H = leafTile('H', 0, 0, 10, 10, 'P');
 const D = leafTile('D', 10, 0, 10, 10, 'P', [H]);
+const W = leafTile('W', 20, 0, 10, 10, undefined, [D]);
 
 function world(country: readonly Row[], domain: readonly Row[], marks: { readonly directDomainColorByUser?: true } = {}): DomainProject {
   const rows = (specs: readonly Row[], make: (fill: string, name: string) => Feature, fallback: string, vertices: typeof D.vertices) =>
@@ -56,6 +59,7 @@ function world(country: readonly Row[], domain: readonly Row[], marks: { readonl
     histories: [
       history('P', rows(country, (fill, name) => paint(aggregate('P'), fill, name), 'ピー', [])),
       history('H', [{ year: 1000, features: [paint(H.feature, RED, 'エイチ')], vertices: H.vertices }]),
+      history('W', [{ year: 1000, features: [paint(W.feature, RED, 'ダブリュー')], vertices: W.vertices }]),
       history('D', rows(domain, (fill, name) => ({ ...paint(D.feature, fill, name), directDomain: true as const, ...marks }), 'ピー 直轄領', D.vertices)),
     ],
   };

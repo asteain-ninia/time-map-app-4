@@ -131,6 +131,7 @@ interface Piece {
 
 /**
  * 直轄領の系列 `series`（持ち主 `ddId`）の、上位領域 `parentId` の直轄領として揃える記録を、上位領域の名前・色に揃える。
+ * `parentBefore` は編集の前の上位領域の系列、`changeYears` は上位領域の名前・色が変わりうる年（古い順）。
  * 変わらなければ同じ値を返す。
  */
 function syncSeries(
@@ -138,16 +139,14 @@ function syncSeries(
   ddId: FeatureId,
   parentId: FeatureId,
   parent: AnchorSeries,
+  parentBefore: AnchorSeries | undefined,
+  changeYears: readonly TimePoint[],
   before: readonly FeatureHistory[],
   calendar: Calendar,
 ): AnchorSeries {
   const entries = series.entries;
+  if (!entries.some((e) => followedAspects(e.anchor.snapshot.features.find((f) => f.id === ddId), parentId))) return series;
   const ownBefore = before.find((h) => h.featureId === ddId)?.series;
-  const parentBefore = before.find((h) => h.featureId === parentId)?.series;
-  // 上位領域の名前・色が変わりうる年。編集の前だけにある年でも、直轄領の色を残すかどうかが変わる。
-  const changeYears = [...parent.entries, ...(parentBefore?.entries ?? [])]
-    .map((e) => e.start)
-    .sort((a, b) => compare(a, b, calendar));
   const out: AnchorEntry[] = [];
   let changed = false;
   let split = false;
@@ -234,10 +233,15 @@ export function syncDirectDomainLooks(
   for (const parentId of new Set(parentIds)) {
     const parent = out.find((h) => h.featureId === parentId)?.series;
     if (parent === undefined) continue;
+    const parentBefore = before.find((h) => h.featureId === parentId)?.series;
+    // 編集の前だけにある年でも、直轄領の色を残すかどうかが変わる。
+    const changeYears = [...parent.entries, ...(parentBefore?.entries ?? [])]
+      .map((e) => e.start)
+      .sort((a, b) => compare(a, b, calendar));
     let changedAny = false;
     const next = out.map((h) => {
       if (h.featureId === parentId) return h;
-      const series = syncSeries(h.series, h.featureId, parentId, parent, before, calendar);
+      const series = syncSeries(h.series, h.featureId, parentId, parent, parentBefore, changeYears, before, calendar);
       if (series === h.series) return h;
       changedAny = true;
       return { featureId: h.featureId, series };
