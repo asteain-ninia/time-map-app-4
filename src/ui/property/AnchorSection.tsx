@@ -49,15 +49,16 @@ export interface AnchorSectionProps {
   /** 上位領域の表示名を根から引く落とし先（バグ狩り #5）。 */
   readonly resolveParentName?: (featureId: FeatureId) => string | null;
   /**
-   * 「この錨の開始年の欄を開いて焦点を置いて」の合図（時刻レールの右クリック。項目 6）。
-   * 番号が変わるたびに節を開き、下の錨表へそのまま渡す。
+   * 「この錨の開始年（終了年）の欄を開いて焦点を置いて」の合図（時刻レールの右クリックと、終了年の文の横の
+   * ［存続期間を編集］）。番号が変わるたびに節を開き、下の錨表へそのまま渡す。
    */
-  readonly openStartEditor?: StartEditorSignal | null;
+  readonly openIntervalEditor?: IntervalEditorSignal | null;
 }
 
-/** 開始年の欄を開く合図（`n` は押されるたびに増える）。 */
-export interface StartEditorSignal {
+/** 存続期間の欄を開く合図。`field` は焦点を置く欄、`n` は押されるたびに増える。 */
+export interface IntervalEditorSignal {
   readonly anchorId: AnchorId;
+  readonly field: 'start' | 'end';
   readonly n: number;
 }
 
@@ -73,7 +74,7 @@ export function AnchorSection(props: AnchorSectionProps): JSX.Element {
 
   // 合図が来たら節を開く（初期は畳んである）。
   const detailsRef = useRef<HTMLDetailsElement | null>(null);
-  const signalN = props.openStartEditor?.n ?? 0;
+  const signalN = props.openIntervalEditor?.n ?? 0;
   useEffect(() => {
     if (signalN === 0) return;
     if (detailsRef.current !== null) detailsRef.current.open = true;
@@ -100,7 +101,7 @@ export function AnchorSection(props: AnchorSectionProps): JSX.Element {
           : {})}
         {...(props.onModalChange ? { onModalChange: props.onModalChange } : {})}
         {...(props.resolveParentName ? { resolveParentName: props.resolveParentName } : {})}
-        {...(props.openStartEditor ? { openStartEditor: props.openStartEditor } : {})}
+        {...(props.openIntervalEditor ? { openIntervalEditor: props.openIntervalEditor } : {})}
       />
     </details>
   );

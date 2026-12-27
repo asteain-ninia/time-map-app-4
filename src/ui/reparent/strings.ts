@@ -100,6 +100,10 @@ export const REPARENT_STRINGS = {
     '解体（集約地物を廃止し、下位領域をすべて最上位に移動する）は、集約地物を選択し、右サイドバー下段「選んだ地物」の「○年で終了する」（その年から）か、右クリックメニューの「すべての年から削除」（すべての年）から行います。',
   /** 既存から選ぶときの木の読み上げ名。 */
   parentExistingPickLabel: '上位領域にする地物',
+  /** 地図で選択した上位領域を、一覧を閉じたまま出す行（B592）。 */
+  parentPickedOnMap: (target: string): string => `選択中の上位領域: ${target}`,
+  /** その行の横の、一覧を開くボタン。画面を閉じて地図へ戻る［選び直す］（`optionsCancel`）と言葉を分ける。 */
+  parentOpenList: '一覧から選択',
   /** 木の絞り込み欄。 */
   parentExistingFilterLabel: '名前で絞り込み',
   /** 候補が 1 件も無いとき。 */

@@ -262,6 +262,7 @@ describe('B254: 直轄領を別の国へ移すときの予告', () => {
   it('置き場所を A の中に変えると、予告が消える', () => {
     open(ROOT, 1500, ['D'], REPARENT_CHOICE.Existing, 'U');
     expect(screen.getByTestId('reparent-preview')).toHaveTextContent(landLoss);
+    fireEvent.click(screen.getByTestId('reparent-parent-open-list'));
     fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-expand-A'));
     fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-P'));
     expect(screen.getByTestId('reparent-preview')).not.toHaveTextContent(landLoss);

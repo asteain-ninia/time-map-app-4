@@ -257,7 +257,7 @@ it.each([
   const app = await mount(quietWorld());
   await startEditing(app, 1150, 'g');
   await app.click(tool);
-  if (layer !== 'add') await app.tap(layer + '-input-layer', 45, 35);
+  if (layer !== 'add' && layer !== 'knife') await app.tap(layer + '-input-layer', 45, 35);
   for (const [x, y] of points) await app.tap(layer + '-input-layer', x, y);
   await draftName(app);
   const before = app.store.getState();
@@ -1193,7 +1193,6 @@ describe('競合解決のダイアログを閉じた後の道具', () => {
     const app = await mount(laterOverlapWorld());
     await startEditing(app, 1150, 'b');
     await app.click('tool-edit.knife');
-    await app.tap('knife-input-layer', 15, 5);
     await app.tap('knife-input-layer', 14, 11);
     await app.tap('knife-input-layer', 14, -1);
     expect(app.text('knife-point-count')).toBe('2');
@@ -1208,7 +1207,6 @@ describe('競合解決のダイアログを閉じた後の道具', () => {
     const app = await mount(laterOverlapWorld());
     await startEditing(app, 1150, 'b');
     await app.click('tool-edit.knife');
-    await app.tap('knife-input-layer', 15, 5);
     await app.tap('knife-input-layer', 14, 11);
     expect(app.text('knife-point-count')).toBe('1');
     await app.click('anchor-interval-end-anchor-b-0-clear');
@@ -1435,6 +1433,8 @@ describe('プロパティを入れている間の、編集メニューの「元�
         const moved = app.store.getState().domain;
         expect(moved).not.toBe(original);
         expect(app.text('app-can-redo')).toBe('0');
+        // 分割は、選択している c ではなく別の面を対象にするので、選択を外してから選ぶ（B590）。
+        if (tool === 'knife') act(() => app.store.getState().setActiveFeature(null));
         await app.click(`tool-edit.${tool}`);
         if (tool === 'knife') {
           await cutAt(app,16);
@@ -2337,9 +2337,8 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
 
   it('分断線の途中で、地図のシーから所属変更: 一覧と同じく、［破棄する］の後にシーを選ぶ', async () => {
     const app = await mount(quietWorld());
-    await startEditing(app, 1250, 'a');
+    await startEditing(app, 1250, 'b');
     await app.click('tool-edit.knife');
-    await app.tap('knife-input-layer', 15, 5);
     await app.tap('knife-input-layer', 13, 11);
     await app.tap('knife-input-layer', 13, -1);
     await app.rightClick('knife-input-layer', 65, 5);
@@ -2445,7 +2444,6 @@ describe('B35: 文書の入れ替えと分断線', () => {
     );
     await startEditing(app, 1150, 'b');
     await app.click('tool-edit.knife');
-    await app.tap('knife-input-layer', 15, 5);
     await app.tap('knife-input-layer', 14, 11);
     await app.tap('knife-input-layer', 14, -1);
     expect(app.text('knife-point-count')).toBe('2');
@@ -2996,7 +2994,7 @@ it.each([
   const app = await mount(quietWorld());
   await startEditing(app, 1150, 'g');
   await app.click(tool);
-  await app.tap(`${layer}-input-layer`, 45, 35);
+  if (layer !== 'knife') await app.tap(`${layer}-input-layer`, 45, 35);
   for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon, lat);
   const { domain: before, currentTime: at } = app.store.getState();
   expect(app.text(count)).toBe(String(points.length));
@@ -3021,7 +3019,7 @@ it('B430: 道具に捨てると答えた描きかけは右の欄の確認が終�
   const app = await mount(quietWorld());
   await startEditing(app, 1150, 'g');
   await app.click('tool-edit.knife');
-  for (const [lon, lat] of [[45, 35], [44, 41], [44, 29]] as const) {
+  for (const [lon, lat] of [[44, 41], [44, 29]] as const) {
     await app.tap('knife-input-layer', lon, lat);
   }
   await draftName(app);
@@ -3055,7 +3053,7 @@ it('B430の残り: 影響の確認の間に描き足した分も、承認後の�
   const app = await mount(world);
   await startEditing(app, 1150, 'e');
   await app.click('tool-edit.knife');
-  for (const [lon, lat] of [[5, 35], [4, 41], [4, 29]] as const) {
+  for (const [lon, lat] of [[4, 41], [4, 29]] as const) {
     await app.tap('knife-input-layer', lon, lat);
   }
   await draftName(app);
@@ -3100,7 +3098,7 @@ it('B385: 影響の確認が道具・右の欄より先で、取り消せば全�
   const app = await mount(world);
   await startEditing(app, 1150, 'e');
   await app.click('tool-edit.knife');
-  for (const [lon, lat] of [[5, 35], [4, 41], [4, 29]] as const) {
+  for (const [lon, lat] of [[4, 41], [4, 29]] as const) {
     await app.tap('knife-input-layer', lon, lat);
   }
   await draftName(app);
@@ -3236,7 +3234,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const app = await mount(world);
     await startEditing(app, at.year, 'g');
     await app.click(tool);
-    if (layer !== 'add') await app.tap(`${layer}-input-layer`, 45, 35);
+    if (layer !== 'add' && layer !== 'knife') await app.tap(`${layer}-input-layer`, 45, 35);
     for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon, lat);
     await draftName(app);
     const before = app.store.getState().domain;
@@ -3479,7 +3477,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await app.click(`tool-${tool}`);
-    if (layer !== 'add') await app.tap(`${layer}-input-layer`, 45, 35);
+    if (layer !== 'add' && layer !== 'knife') await app.tap(`${layer}-input-layer`, 45, 35);
     for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon, lat);
     expect(app.text(count)).toBe(String(points.length));
     const { domain: before, currentTime: at } = app.store.getState();
@@ -3567,7 +3565,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       const app = await mount(quietWorld());
       await startEditing(app, 1150, 'g');
       await app.click(`tool-edit.${tool}`);
-      await app.tap(`${layer}-input-layer`, 45, 35);
+      if (tool !== 'knife') await app.tap(`${layer}-input-layer`, 45, 35);
       const points = tool === 'knife' ? [[44, 41], [44, 29], [47, 32]] : [[45, 34], [46, 36], [44, 36]];
       for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon!, lat!);
       const { domain: before, activeTool } = app.store.getState();
@@ -3636,7 +3634,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       const app = await mount(quietWorld());
       await startEditing(app, 1150, 'g');
       await app.click(`tool-edit.${tool}`);
-      await app.tap(`${layer}-input-layer`, 45, 35);
+      if (tool !== 'knife') await app.tap(`${layer}-input-layer`, 45, 35);
       const points: readonly (readonly [number, number])[] = tool === 'knife'
         ? [[44, 41], [44, 29], [47, 32]] : [[45, 34], [46, 36], [44, 36]];
       const draw = async () => {
@@ -4790,7 +4788,7 @@ describe('B413: 道具の持ち替えで捨てた点を知らせる', () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await app.click(`tool-${tool}`);
-    if (layer !== 'add') await app.tap(`${layer}-input-layer`, 45, 35);
+    if (layer !== 'add' && layer !== 'knife') await app.tap(`${layer}-input-layer`, 45, 35);
     const points = layer === 'knife' ? [[44, 41]] : layer === 'add' ? [[76, -4], [70, 10]] : [[45, 34], [46, 36], [44, 36]];
     for (const [x, y] of points.slice(0, count)) await app.tap(`${layer}-input-layer`, x!, y!);
     const before = app.store.getState().domain;
@@ -5190,7 +5188,7 @@ describe('B385 第6便・右クリックのプロパティ編集', () => {
     const app = await mount(quietWorld());
     await startEditing(app,1150,'g');
     await app.click('tool-edit.knife');
-    for (const [lon,lat] of [[45,35],[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
+    for (const [lon,lat] of [[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
     await draftName(app);
     const before=app.store.getState().domain;
     await openRowProperties(app,'c');
@@ -5207,7 +5205,7 @@ describe('B385 第6便・右クリックのプロパティ編集', () => {
     const app = await mount(quietWorld());
     await startEditing(app,1150,'g');
     await app.click('tool-edit.knife');
-    for (const [lon,lat] of [[45,35],[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
+    for (const [lon,lat] of [[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
     await draftName(app);
     const before=app.store.getState().domain;
     await openRowProperties(app,'c');
@@ -5280,7 +5278,6 @@ describe('B385 第6便・結果の通知', () => {
     const app = await mount(quietWorld());
     await startEditing(app,1150,'g');
     await app.click('tool-edit.knife');
-    await app.tap('knife-input-layer',45,35);
     expect(app.text('option-bar-target')).toContain('ジー');
     await app.click('end-here');
     expect(featureByIdAt(app.store.getState().domain,timePointYear(1150),fid('g'))).toBeUndefined();
@@ -5291,7 +5288,7 @@ describe('B385 第6便・結果の通知', () => {
     const app = await mount(quietWorld());
     await startEditing(app,1150,'g');
     await app.click('tool-edit.knife');
-    for (const [lon,lat] of [[45,35],[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
+    for (const [lon,lat] of [[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
     act(()=>fireEvent.contextMenu(screen.getByTestId('ledger-row-c')));
     await app.flush();
     const item=screen.getAllByTestId('context-menu-item').find(e=>e.textContent===CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere)!;

@@ -19,16 +19,18 @@ import type { StatusMessageStore } from './shell/status-message';
 import { TOOL_ID, isAddTool, isSelectTool } from './shell/tools';
 import type { SessionStore } from './state/store';
 
-export function useDeselectCommand({ registry, store, statusMessageStore, propertyDraftStatus, toolDraftRef }: {
+export function useDeselectCommand({ registry, store, statusMessageStore, propertyDraftStatus, toolDraftRef, closeGuideRef }: {
   readonly registry: CommandRegistry;
   readonly store: StoreApi<SessionStore<DomainRoot>>;
   readonly statusMessageStore: StatusMessageStore;
   readonly propertyDraftStatus: PropertyDraftStatusStore;
   readonly toolDraftRef: RefObject<boolean>;
+  /** 最初の案内が見えている間だけ、閉じる関数が入る。 */
+  readonly closeGuideRef: RefObject<(() => void) | null>;
 }): void {
   useEffect(() => {
     /**
-     * **Escape の階段の下 3 段**（設計書 §D.4 / `shell/escape-ladder.ts`。増分 5c）。
+     * **Escape の階段の下 4 段**（設計書 §D.4 / `shell/escape-ladder.ts`。増分 5c）。
      *
      * 旧版は 1 回で `clearSelection()`（頂点と地物を同時に空）だった。頂点を 3 つ
      * 選んだあと「地物だけ選んだ状態へ戻したい」ときに戻り道が無く、選び直しに
@@ -41,12 +43,14 @@ export function useDeselectCommand({ registry, store, statusMessageStore, proper
     const ladderInput = (): {
       hasVertexSelection: boolean;
       hasActiveFeature: boolean;
+      guideVisible: boolean;
       hasNonSelectTool: boolean;
     } => {
       const s = store.getState();
       return {
         hasVertexSelection: s.selection.vertexIds.size > 0 && s.selection.vertexOwner !== null,
         hasActiveFeature: s.selection.activeFeature !== null,
+        guideVisible: closeGuideRef.current !== null,
         hasNonSelectTool: !isSelectTool(s.activeTool),
       };
     };
@@ -76,6 +80,9 @@ export function useDeselectCommand({ registry, store, statusMessageStore, proper
             s.clearSelection();
             return;
           }
+          case ESCAPE_STEP.CloseGuide:
+            closeGuideRef.current?.();
+            return;
           case ESCAPE_STEP.ResetTool:
             // 「選択」＝ 道具を外した状態。選択はもう空なので、ここで消えるものは無い。
             s.setActiveTool(null);
@@ -94,5 +101,5 @@ export function useDeselectCommand({ registry, store, statusMessageStore, proper
     return () => {
       registry.unregister(COMMAND_ID.EditDeselect);
     };
-  }, [registry, store, statusMessageStore, propertyDraftStatus, toolDraftRef]);
+  }, [registry, store, statusMessageStore, propertyDraftStatus, toolDraftRef, closeGuideRef]);
 }

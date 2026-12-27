@@ -14,6 +14,7 @@ import {
   commitSquareFace,
   launchApp,
   DEFAULT_FACE_HALF,
+  clearSelection,
 } from './helpers';
 
 const SMALL_HALF = 60;
@@ -23,12 +24,12 @@ interface Faces {
   readonly b: { readonly x: number; readonly y: number };
 }
 
-/** 面を 2 つ確定する（取り消しの相手は後から足した面 B）。道具は持っていない状態で返す。 */
+/** 面を 2 つ確定する（取り消しの相手は後から足した面 B）。地物を選択していない状態で返す。 */
 async function twoFaces(page: Page): Promise<Faces> {
   const first = await commitOneFace(page);
   const bx = besideSquareX(first.cx, DEFAULT_FACE_HALF, SMALL_HALF);
   await commitSquareFace(page, bx, first.cy, SMALL_HALF);
-  await page.getByTestId('tool-edit.select').click();
+  await clearSelection(page);
   await expect(page.getByTestId('app-can-undo')).toHaveText('1');
   await expect(page.getByTestId('app-can-redo')).toHaveText('0');
   return { a: { x: first.cx, y: first.cy }, b: { x: bx, y: first.cy } };
@@ -37,7 +38,7 @@ async function twoFaces(page: Page): Promise<Faces> {
 const TOOLS = [
   { label: '分割', tool: 'tool-edit.knife', promotes: true },
   { label: '穴あけ', tool: 'tool-edit.drill', promotes: true },
-  // 結ぶは掴んだ面を選択へ引き上げない（選択は直前に足した面のままで、取り消しで外れる）。
+  // 結ぶは掴んだ面を選択へ引き上げない。
   { label: '結合', tool: 'tool-edit.merge', promotes: false },
 ] as const;
 

@@ -52,6 +52,7 @@ import {
   returnToViewMode,
   squareCorners,
   openPreSaveBoard,
+  armToolUnselected,
 } from './helpers';
 import { DRAFT_DISCARD_STRINGS } from '../src/ui/shell/strings';
 
@@ -494,7 +495,7 @@ test.describe('増分 5c — 選択を捨てない・鍵盤の持ち主・Esc �
       // 所属変更: C を掴んで、新しい親に B を指す。
       await page.getByTestId('tool-edit.reparent').click();
       await expect(page.getByTestId('reparent-input-layer')).toBeVisible();
-      await page.mouse.click(top.x, top.y); // 対象 = C
+      // 対象 = C（確定した直後の C が選択されている。B590）
       await expect(page.getByTestId('reparent-target')).not.toHaveText('');
       await page.mouse.click(right.x, right.y); // 新しい親 = B
       const confirm = page.getByTestId('reparent-confirm');
@@ -617,13 +618,12 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
   test('手順のある道具の確定・やめる・1 つ戻すが、すべてオプションバーに出る（U-10 / E-2）', async () => {
     const { app, page } = await launchApp();
     try {
-      const { cx, cy } = await commitOneFace(page);
+      await commitOneFace(page);
       const optionBar = page.getByTestId('option-bar');
       const commitSlot = page.getByTestId('option-bar-commit');
 
       // ナイフ: 対象を選んで分断線を引く局面で、確定の列が帯の中にある。
       await page.getByTestId('tool-edit.knife').click();
-      await page.mouse.click(cx, cy); // 対象を掴む
       await expect(page.getByTestId('knife-confirm-cut')).toBeVisible();
       // **地図の上ではなく帯の中に居る**（これが N-27 / E-2 の中身）。
       await expect(commitSlot).toContainText('分断線を確定');
@@ -830,10 +830,9 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
       backdrop: 'reparent-options-backdrop',
       dialog: 'reparent-options-dialog',
       open: async (page) => {
-        const { cx, cy } = await commitOneFace(page);
+        await commitOneFace(page);
         await enterEditMode(page);
         await page.getByTestId('tool-edit.reparent').click();
-        await page.mouse.click(cx, cy);
         await page.getByTestId('reparent-confirm-none').click();
       },
       close: (page) => page.getByTestId('reparent-options-cancel').click(),
@@ -1361,7 +1360,7 @@ test.describe('増分 5 の手直し B1 — Esc の階段は 1 回で 1 段だ�
 
       await page.getByTestId('tool-edit.knife').click();
       await expect(page.getByTestId('knife-input-layer')).toBeVisible();
-      await page.mouse.click(cx, cy); // 対象を掴む
+      // 確定した面が選択されているので、ツールを選んだ時に対象になっている（B590）。
       await expect(page.getByTestId('knife-tool')).toHaveAttribute('data-flow', 'drawing-cut');
       // 分断線を 2 点引く（面を貫く向き）。
       await page.mouse.click(cx - 200, cy);
@@ -1430,11 +1429,12 @@ test.describe('増分 5 の手直し B1 — Esc の階段は 1 回で 1 段だ�
       await page.mouse.click(leftX, midY);
       await expect(page.getByTestId('app-active-feature')).toHaveText(firstId);
 
-      // 結ぶを構えて、2 つ目の面を対象に押す（選択は書き換わらない）。
+      // 結合を選ぶと 1 つ目の面が最初の対象になる（B590）。2 つ目の面を足しても、選択は書き換わらない。
       await page.getByTestId('tool-edit.merge').click();
       await expect(page.getByTestId('merge-input-layer')).toBeVisible();
-      await page.mouse.click(rightX, midY);
       await expect(page.getByTestId('merge-target-count')).toHaveText('1');
+      await page.mouse.click(rightX, midY);
+      await expect(page.getByTestId('merge-target-count')).toHaveText('2');
       await expect(page.getByTestId('app-active-feature')).toHaveText(firstId);
 
       // Escape 1 回目 ＝ 対象を全部外す。**元からの選択も道具も残る。**
@@ -1467,7 +1467,7 @@ test.describe('増分 5 の手直し B3 — 案内・断り・対象欄はオプ
     const { app, page } = await launchApp();
     try {
       const { cx, cy } = await commitOneFace(page);
-      await page.getByTestId('tool-edit.reparent').click();
+      await armToolUnselected(page, 'edit.reparent');
       await expect(page.getByTestId('reparent-input-layer')).toBeVisible();
 
       // 地図側は観測のミラーだけ（読めるが、描かれていない）。
@@ -1484,13 +1484,7 @@ test.describe('増分 5 の手直し B3 — 案内・断り・対象欄はオプ
     }
   });
 
-  test('分ける: 対象を 1 度も押していなければ、対象欄に地物の名前は出ない', async () => {
-    // バグ狩り #6。旧版は対象欄を `activeFeature` から作っていたので、**一覧で選んで
-    // からナイフを構えると、押していない地物の名前が出て**「切る面を押してください」と
-    // 矛盾していた。
-    //
-    // **わざと壊すなら**: `shell/ToolOptionBar` の `TOOLS_WITH_OWN_TARGET` から
-    // `EditKnife` を抜くと、構えた瞬間に選んでいる面の名前が出てここが赤くなる。
+  test('分割: 選択している面が対象になり、もう一度クリックしても外れない。［選択を解除］で選び直せる（B590）', async () => {
     const { app, page } = await launchApp();
     try {
       const { faceId, cx, cy } = await commitOneFace(page);
@@ -1499,15 +1493,21 @@ test.describe('増分 5 の手直し B3 — 案内・断り・対象欄はオプ
       await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
 
       await page.getByTestId('tool-edit.knife').click();
-      // 選択は残る（増分 5c の裁定）が、**道具の対象ではない**ので対象欄は空である。
-      await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
-      await expect(page.getByTestId('option-bar-stage')).toHaveText('手順 1/4');
-      await expect(page.getByTestId('option-bar-target')).toContainText('未選択');
+      const stage = page.getByTestId('option-bar-stage');
+      const target = page.getByTestId('option-bar-target');
+      await expect(stage).toHaveText('手順 2/4');
+      await expect(target).not.toContainText('未選択');
 
-      // 押したら初めて名前が出る。
+      // 対象が決まった後のクリックは、分断線の点になる。対象は変わらない。
       await page.mouse.click(cx, cy);
-      await expect(page.getByTestId('option-bar-stage')).toHaveText('手順 2/4');
-      await expect(page.getByTestId('option-bar-target')).not.toContainText('未選択');
+      await expect(page.getByTestId('knife-point-count')).toHaveText('1');
+      await expect(stage).toHaveText('手順 2/4');
+
+      await page.getByTestId('knife-clear').click();
+      await expect(stage).toHaveText('手順 1/4');
+      await expect(target).toContainText('未選択');
+      await page.mouse.click(cx, cy);
+      await expect(stage).toHaveText('手順 2/4');
     } finally {
       await app.close();
     }
@@ -1527,9 +1527,8 @@ test.describe('増分 5 の手直し B4 — 最上位へは、何が起きるか
     // に戻すと、板が出ないままその場で確定してここが赤くなる。
     const { app, page } = await launchApp();
     try {
-      const { cx, cy } = await commitOneFace(page);
+      await commitOneFace(page);
       await page.getByTestId('tool-edit.reparent').click();
-      await page.mouse.click(cx, cy); // 対象を掴む
       await expect(page.getByTestId('reparent-target')).not.toHaveText('');
 
       const detach = page.getByTestId('reparent-confirm-none');
@@ -1572,7 +1571,6 @@ test(
     try {
       const { cx, cy } = await commitOneFace(page);
       await page.getByTestId('tool-edit.knife').click();
-      await page.mouse.click(cx, cy);
       await page.mouse.click(cx - 200, cy);
       await page.mouse.click(cx + 200, cy);
       await page.getByTestId('knife-confirm-cut').click();
@@ -1619,7 +1617,6 @@ test.describe('司令塔の決定 (5) — 切った側・穴あけの新地物�
     try {
       const { cx, cy } = await commitOneFace(page);
       await page.getByTestId('tool-edit.knife').click();
-      await page.mouse.click(cx, cy); // 切る面を掴む
       await page.mouse.click(cx - 200, cy); // 分断線 1 点目（面の外）
       await page.mouse.click(cx + 200, cy); // 分断線 2 点目（面の外・貫く）
       await page.getByTestId('knife-confirm-cut').click();
@@ -1841,7 +1838,6 @@ test.describe('手直し 2 回目 (2) — 右パネルの素性入力でも Esca
     try {
       const { cx, cy } = await commitOneFace(page);
       await page.getByTestId('tool-edit.knife').click();
-      await page.mouse.click(cx, cy);
       await page.mouse.click(cx - 200, cy);
       await page.mouse.click(cx + 200, cy);
       await page.getByTestId('knife-confirm-cut').click();
@@ -2099,10 +2095,15 @@ test.describe('手直し 2 回目 (5) — 対象を離しても元の選択は�
         await page.mouse.click(leftX, midY);
         await expect(page.getByTestId('app-active-feature')).toHaveText(firstId);
 
-        // 道具を構えて、別の面 Y を対象に押す（対象は選択へ昇格する）。
+        // 穴・飛び地と穴あけは、別の面 Y をクリックして対象にする（対象は選択へ昇格する）。分割は、選択している X が
+        // そのまま対象になる（B590）。
         await page.getByTestId(`tool-${tool}`).click();
-        await page.mouse.click(rightX, midY);
-        await expect(page.getByTestId('app-active-feature')).not.toHaveText(firstId);
+        if (tool === 'edit.knife') {
+          await expect(page.getByTestId('knife-tool')).toHaveAttribute('data-flow', 'drawing-cut');
+        } else {
+          await page.mouse.click(rightX, midY);
+          await expect(page.getByTestId('app-active-feature')).not.toHaveText(firstId);
+        }
 
         // Escape で対象を離すと、**元からの選択 X へ戻る**（`null` にはならない）。
         await page.keyboard.press('Escape');
@@ -2209,7 +2210,7 @@ async function armWithCommittableDraft(
       squareCorners(box.x + box.width * 0.78, box.y + box.height * 0.28, 40),
     );
   } else {
-    await page.getByTestId(`tool-${tool}`).click();
+    await armToolUnselected(page, tool);
     await page.mouse.click(cx, cy); // 対象を掴む
     if (tool === 'edit.knife') {
       await page.mouse.click(cx - 200, cy);
@@ -2345,7 +2346,7 @@ test.describe('手直し 3 回目 (3)(4) — 素性入力の局面は、聞き�
       for (const tool of ['edit.knife', 'edit.drill'] as const) {
         await page.getByTestId('tool-edit.select').click();
         await answerDraftDiscardIfAsked(page, 'yes');
-        await page.getByTestId(`tool-${tool}`).click();
+        await armToolUnselected(page, tool);
         await page.mouse.click(cx, cy);
         if (tool === 'edit.knife') {
           await page.mouse.click(cx - 200, cy);
@@ -2395,7 +2396,7 @@ test.describe('手直し 3 回目 (3)(4) — 素性入力の局面は、聞き�
       for (const tool of ['edit.knife', 'edit.drill'] as const) {
         await page.getByTestId('tool-edit.select').click();
         await answerDraftDiscardIfAsked(page, 'yes');
-        await page.getByTestId(`tool-${tool}`).click();
+        await armToolUnselected(page, tool);
         await page.mouse.click(cx, cy);
         if (tool === 'edit.knife') {
           await page.mouse.click(cx - 200, cy);

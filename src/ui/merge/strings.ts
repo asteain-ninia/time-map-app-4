@@ -33,6 +33,8 @@ export const MERGE_STRINGS = {
   targetRemoved: (name: string): string => `「${name}」を対象から外しました。`,
   /** 外した知らせが出ている間に同じ地物を加え直したとき、知らせと対象が食い違わないように差し替える文。 */
   targetAdded: (name: string): string => `「${name}」を対象に追加しました。`,
+  /** ツールを選ぶ前から選択していた地物（最初の対象）をクリックしたとき。対象から外さない（B590）。 */
+  targetKept: (name: string): string => `「${name}」はすでに対象です。外す場合は［選択を解除］を押してください。`,
 } as const;
 
 /** 結ぶ道具の段数（設計書 §C.4 の「手順 n/m」の m）。1 = 地物を選ぶ / 2 = まとめ方を選ぶ。 */

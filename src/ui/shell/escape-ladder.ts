@@ -19,6 +19,8 @@
 //       ↓ 無ければ
 //     地物を選んでいる                           → 選択を解除（U-5）
 //       ↓ 無ければ
+//     最初の案内が出ている                       → 案内を閉じる（B599。地物を選んでいる間は出ていない）
+//       ↓ 無ければ
 //     道具が「選択」以外                         → 「選択」道具に戻る
 //
 // **点列は 1 つずつではなく、まとめて捨てる**（設計書 §D.4.1 が下書きの捨て方の唯一の正
@@ -29,8 +31,8 @@
 //
 // **上の 5 段はそれぞれの部品が自分で受ける**（板・ポップオーバー・入力欄・道具の
 // コントローラが捕捉段の Escape を持ち、`stopPropagation` で下へ流さない）。この
-// module が決めるのは **残りの 3 段**、つまり大域の `edit.deselect` が押されたときに
-// 「頂点を外すのか・地物を外すのか・道具を戻すのか」である。
+// module が決めるのは **残りの 4 段**、つまり大域の `edit.deselect` が押されたときに
+// 「頂点を外すのか・地物を外すのか・案内を閉じるのか・道具を戻すのか」である。
 //
 // **なぜ 1 度に全部やらないのか**: 旧実装の `clearSelection()` は頂点と地物を同時に
 // 空にしていた。頂点を 3 つ選んで「やっぱり地物だけ選んだ状態に戻したい」ときに
@@ -45,6 +47,8 @@ export const ESCAPE_STEP = {
   ClearVertices: 'clear-vertices',
   /** 地物の選択を外す（U-5）。 */
   ClearFeature: 'clear-feature',
+  /** 最初の案内を閉じる（B599）。 */
+  CloseGuide: 'close-guide',
   /** 道具を「選択」へ戻す（＝ 何も構えていない状態）。 */
   ResetTool: 'reset-tool',
   /** もう戻るところが無い（素の状態）。 */
@@ -58,16 +62,19 @@ export interface EscapeLadderInput {
   readonly hasVertexSelection: boolean;
   /** 地物を選んでいる。 */
   readonly hasActiveFeature: boolean;
+  /** 最初の案内が見えている。 */
+  readonly guideVisible: boolean;
   /** 「選択」以外の道具を構えている。 */
   readonly hasNonSelectTool: boolean;
 }
 
 /**
- * 階段の次の 1 段（設計書 §D.4 の下から 3 段）。**上から順に 1 つだけ**返す。
+ * 階段の次の 1 段（設計書 §D.4 の下から 4 段）。**上から順に 1 つだけ**返す。
  */
 export function nextEscapeStep(input: EscapeLadderInput): EscapeStep {
   if (input.hasVertexSelection) return ESCAPE_STEP.ClearVertices;
   if (input.hasActiveFeature) return ESCAPE_STEP.ClearFeature;
+  if (input.guideVisible) return ESCAPE_STEP.CloseGuide;
   if (input.hasNonSelectTool) return ESCAPE_STEP.ResetTool;
   return ESCAPE_STEP.None;
 }

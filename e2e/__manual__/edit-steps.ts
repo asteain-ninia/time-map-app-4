@@ -193,12 +193,24 @@ export interface SplitFaceOptions {
 }
 
 /**
+ * 地物を選択していれば Esc で外す。［✂ 分割］と［∪ 結合］は、選んだ時に選択していた地物を最初の対象にするので、
+ * 別の地物を対象にする前に外しておく。
+ */
+export async function clearSelectionByEscape(ctx: ScenarioContext): Promise<void> {
+  const active = ctx.page.getByTestId('app-active-feature');
+  if ((await active.textContent()) === '') return;
+  await ctx.press('Escape', { label: '選択を外す' });
+  await expect(active).toHaveText('');
+}
+
+/**
  * 分割: 道具の［✂ 分割］を押し、面を選び、分断線の点を打って［分断線を確定］を押す。板「継承先を選択」で
  * `keep` の方角の片を押して［引き継ぎ先を確定］を押し、新しい片に名前と種別を入れて保存する。
  * 板は 2 片に分かれたこと（選ぶ札が 2 つ）を確かめる。
  */
 export async function splitFace(ctx: ScenarioContext, options: SplitFaceOptions): Promise<void> {
   const { page } = ctx;
+  await clearSelectionByEscape(ctx);
   await pickTool(ctx, 'edit.knife', { label: '分割の道具' });
   await ctx.click(await ctx.mapPoint(options.pick), { label: '分割する面を選ぶ' });
   await expect(page.getByTestId('option-bar-stage')).toHaveText(KNIFE_STRINGS.stage(2));
@@ -325,6 +337,7 @@ export interface MergeOnMapOptions {
  */
 export async function mergeOnMap(ctx: ScenarioContext, options: MergeOnMapOptions): Promise<void> {
   const { page } = ctx;
+  await clearSelectionByEscape(ctx);
   await pickTool(ctx, 'edit.merge', { label: '結ぶの道具' });
   const count = page.getByTestId('merge-target-count');
   for (const [i, pick] of options.picks.entries()) {

@@ -59,6 +59,7 @@ import { useToolBarChrome, useToolBarTarget } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { useLiveRevision } from '../shell/useLiveRevision';
+import { initialTargetOf } from '../shell/tool-initial-target';
 import { TOOL_ID } from '../shell/tools';
 import { useToolKeydown } from '../shell/useToolKeydown';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
@@ -348,6 +349,10 @@ export function ReparentToolController<S>(
     prevActiveRef.current = isReparentActive;
     if (isReparentActive) {
       reparent.start();
+      // 選択している地物を、所属を変更する対象にする（B590）。一覧の印があれば印の地物に、右サイドバーの［上位領域］の
+      // ボタンから来たときはその地物に、下で入れ替わる。
+      const target = initialTargetOf(store.getState(), (id) => resolveFeatures().find((f) => f.id === id));
+      if (target !== null) reparent.setTargets([target.id]);
     } else {
       reparent.resetForSwitch();
     }

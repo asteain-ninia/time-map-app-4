@@ -166,6 +166,8 @@ export interface UseMergeToolState {
   readonly flow: MergeFlow;
   /** The chosen target ids, in click order (the toggle keeps it stable). */
   readonly targetIds: readonly FeatureId[];
+  /** ツールを選ぶ前から選択していた地物で、いまも対象のもの。無ければ null。 */
+  readonly initialTargetId: FeatureId | null;
   /** The per-state Japanese guide (FR-92). */
   readonly guide: string;
   /**
@@ -206,6 +208,11 @@ export interface UseMergeToolActions {
    * 空配列なら「選び直し」の頭へ戻る。所属変更の `setTargets` と同じ形。
    */
   readonly setTargets: (featureIds: readonly FeatureId[]) => void;
+  /**
+   * ツールを選ぶ前から選択していた地物を、1 つ目の対象にする（B590）。対象を入れ替える・離すまでは
+   * {@link UseMergeToolState.initialTargetId} がこの地物を指す。
+   */
+  readonly startWith: (featureId: FeatureId) => void;
   /** Cancel the session (Escape / cancel button) → idle transient cleared. */
   readonly cancel: () => void;
   /**
@@ -258,12 +265,14 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
 
   const [flow, setFlow] = useState<MergeFlow>(MERGE_FLOW.Idle);
   const [targetIds, setTargetIds] = useState<readonly FeatureId[]>([]);
+  const [initialTargetId, setInitialTargetId] = useState<FeatureId | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [carriedChoice, setCarriedChoice] = useCarriedWithTargets<MergeCarriedChoice>(targetIds);
 
   const reset = useCallback((next: MergeFlow): void => {
     setFlow(next);
     setTargetIds([]);
+    setInitialTargetId(null);
     setMessage(null);
   }, []);
 
@@ -286,13 +295,20 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
 
   const clearTargets = useCallback((): void => {
     setTargetIds([]);
+    setInitialTargetId(null);
     setMessage(null);
+  }, []);
+
+  const startWith = useCallback((featureId: FeatureId): void => {
+    setTargetIds([featureId]);
+    setInitialTargetId(featureId);
   }, []);
 
   const setTargets = useCallback((featureIds: readonly FeatureId[]): void => {
     setMessage(null);
     setFlow((f) => (f === MERGE_FLOW.Idle ? f : MERGE_FLOW.Selecting));
     setTargetIds([...new Set(featureIds)]);
+    setInitialTargetId(null);
   }, []);
 
   const toggleTarget = useCallback((featureId: FeatureId): void => {
@@ -496,6 +512,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   return {
     flow,
     targetIds,
+    initialTargetId,
     guide,
     message: message ?? blockedReason,
     canConfirm,
@@ -507,6 +524,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     toggleTarget,
     clearTargets,
     setTargets,
+    startWith,
     cancel,
     confirm,
     cancelChoose,

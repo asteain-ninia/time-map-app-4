@@ -61,6 +61,7 @@ import { EDIT_TOOL_STRINGS } from '../shell/strings';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { useLiveRevision } from '../shell/useLiveRevision';
+import { initialTargetOf } from '../shell/tool-initial-target';
 import { TOOL_ID } from '../shell/tools';
 import { useToolKeydown } from '../shell/useToolKeydown';
 
@@ -298,12 +299,18 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   const markedIds = props.markedFeatureIds;
   const markedKey = markedIds === undefined ? '' : stringTupleKey(markedIds);
   const prevActiveRef = useRef<boolean>(false);
+  /** 一覧の印から対象に入れた地物。印を外したときに対象から外すのは、これだけ。地図で押した地物は抜く。 */
+  const targetsFromMarksRef = useRef<ReadonlySet<FeatureId>>(new Set());
   useEffect(() => {
     const prev = prevActiveRef.current;
     if (isMergeActive === prev) return;
     prevActiveRef.current = isMergeActive;
     if (isMergeActive) {
       merge.start();
+      targetsFromMarksRef.current = new Set();
+      // 選択している地物を 1 つ目の対象にする（B590）。印が 2 件以上あれば、下で印の地物に入れ替わる。
+      const target = initialTargetOf(store.getState(), (id) => resolveFeatures().find((f) => f.id === id));
+      if (target !== null) merge.startWith(target.id);
     } else {
       merge.resetForSwitch();
     }
@@ -311,13 +318,21 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   }, [isMergeActive]);
 
   // 印が 2 件以上あるときだけ引き継ぐ（1 件では結べないので、地図で拾う従来の手順を
-  // 邪魔しない）。印を全部外したら対象も離す（司令塔の決定 (6) と同じ向き）。
+  // 邪魔しない）。印が 1 件か 0 件に減ったら、印から入れた対象のうち、印の無くなった地物だけを外す
+  // （B972）。地図のクリックや選択から入った対象は残す。
   const mergeSetTargets = merge.setTargets;
   useEffect(() => {
     if (!isMergeActive) return;
     if (markedIds === undefined) return;
-    if (markedIds.length >= 2) mergeSetTargets(markedIds);
-    else if (markedIds.length === 0) mergeSetTargets([]);
+    if (markedIds.length >= 2) {
+      targetsFromMarksRef.current = new Set(markedIds);
+      mergeSetTargets(markedIds);
+      return;
+    }
+    const fromMarks = targetsFromMarksRef.current;
+    targetsFromMarksRef.current = new Set(markedIds.filter((id) => fromMarks.has(id)));
+    const kept = merge.targetIds.filter((id) => !fromMarks.has(id) || markedIds.includes(id));
+    if (kept.length < merge.targetIds.length) mergeSetTargets(kept);
     // markedKey は配列の同一性ではなく中身で見る（一覧は毎回新しい配列を作る）。
   }, [isMergeActive, markedKey]);
 
@@ -498,11 +513,17 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
       // 選んだ国の別の所を押しても外れる（B638）。気づけるように、外れたことを知らせる。
       const feature = resolveFeatures().find((f) => f.id === fid);
       const name = feature === undefined ? String(fid) : featureDisplayName(feature);
+      // ツールを選ぶ前から選択していた地物は、もう 1 度クリックする人がいるので外さない（B590）。
+      if (fid === merge.initialTargetId) {
+        statusMessages?.notice(MERGE_STRINGS.targetKept(name));
+        return;
+      }
       if (merge.targetIds.includes(fid)) {
         statusMessages?.notice(MERGE_STRINGS.targetRemoved(name));
       } else if (statusMessages?.get()?.text === MERGE_STRINGS.targetRemoved(name)) {
         statusMessages.notice(MERGE_STRINGS.targetAdded(name));
       }
+      targetsFromMarksRef.current = new Set([...targetsFromMarksRef.current].filter((id) => id !== fid));
       merge.toggleTarget(fid);
     },
     [merge, screenToWorld, featureAtPoint, resolveFeatures, statusMessages],
