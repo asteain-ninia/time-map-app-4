@@ -294,6 +294,62 @@ describe('B590: 結合', () => {
   });
 });
 
+describe('B972: 結合の対象は、一覧のチェックを 1 件に減らしてもチェックに合わせる', () => {
+  const targets = (): string => screen.getByTestId('option-bar-target').textContent?.replace(/^手順 \d\/2/, '') ?? '';
+
+  it('チェックを外した地物は対象からも外れ、結合を確定できない', async () => {
+    const app = await mountSelecting('a');
+    await app.click('ledger-mark-a');
+    await app.click('ledger-mark-b');
+    await app.click('tool-edit.merge');
+    expect(screen.getByTestId('merge-confirm')).toBeEnabled();
+    await app.click('ledger-mark-b');
+    expect(targets()).toBe('エー（末端地物）');
+    expect(screen.getByTestId('merge-confirm')).toBeDisabled();
+    await app.click('ledger-mark-a');
+    expect(targets()).toBe('（未選択）');
+  });
+
+  it('年を移してチェックが 1 件になったときも、チェックに合わせる', async () => {
+    const app = await mountSelecting(null);
+    await app.click('ledger-mark-b');
+    await app.click('ledger-mark-c');
+    await app.click('tool-edit.merge');
+    await app.moveTo(1400);
+    expect(targets()).toBe('ビー（末端地物）');
+  });
+
+  it('地図でクリックして足した対象は、チェックが 1 件・0 件になっても残る', async () => {
+    const app = await mountSelecting(null);
+    await app.click('ledger-mark-a');
+    await app.click('ledger-mark-b');
+    await app.click('tool-edit.merge');
+    await app.tap('merge-input-layer', 70, 10);
+    await app.click('ledger-mark-a');
+    expect(targets()).toBe('ビー（末端地物） ほか 1 件');
+    await app.click('ledger-mark-b');
+    expect(targets()).toBe('シー（末端地物）');
+  });
+
+  it('［選択を解除］の後に地図でクリックした地物は、チェックを外しても対象に残る', async () => {
+    const app = await mountSelecting(null);
+    await app.click('ledger-mark-a');
+    await app.click('ledger-mark-b');
+    await app.click('tool-edit.merge');
+    await app.click('merge-clear');
+    await app.tap('merge-input-layer', 30, 10);
+    await app.click('ledger-mark-b');
+    expect(targets()).toBe('ビー（末端地物）');
+  });
+
+  it('選択から入った対象は、チェックが 1 件になっただけでは外れない', async () => {
+    const app = await mountSelecting('a');
+    await app.click('tool-edit.merge');
+    await app.click('ledger-mark-b');
+    expect(targets()).toBe('エー（末端地物）');
+  });
+});
+
 describe('B590: 所属', () => {
   it('同じ国をもう一度クリックしても対象のままで、次のクリックが新しい上位領域になる', async () => {
     const app = await mountSelecting('a');
