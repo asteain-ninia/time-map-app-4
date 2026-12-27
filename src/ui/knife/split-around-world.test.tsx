@@ -8,6 +8,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { placedShortWay } from '../../domain/geo/long-edge';
 import { checkSplittable, executeSplit, KNIFE_PHASE, pieceAreasKm2, SPLIT_CHECK_STATUS, SPLIT_REJECT } from '../../domain/knife/index';
+import { CIRCLING_SPLIT_TEXT, SPLIT_REJECT_TEXT } from '../../domain/knife/messages';
 import { splitRefusalText } from '../../domain/knife/refusal-text';
 import { sameWorldLand } from '../../domain/world-ring/world-land';
 import { circlingRing, worldAreaKm2 } from '../../domain/world-ring/world-ring';
@@ -167,4 +168,15 @@ describe('決まった種の乱数で作った面と、一周する分断線', (
     }
     expect(counts.split).toBeGreaterThan(300);
   }, 60_000);
+});
+
+describe('普通の輪郭の面を、閉じた線で分けられないとき（B950）', () => {
+  const plain = face('A', box(0, -20, 20, 20));
+  it('世界を一周する線は、外から外まで描く線を案内する', () => {
+    expect(refusal(plain, [[-100, -5], [0, 5], [100, -5]])).toEqual([SPLIT_REJECT.DrawnLongEdge, CIRCLING_SPLIT_TEXT.plainOutline]);
+  });
+  it('一周しない線のちょうど 180 度の辺は、頂点を足すよう案内し、足せば分けられる', () => {
+    expect(refusal(plain, [[-90, -5], [90, -5], [90, 5], [-90, 5]])).toEqual([SPLIT_REJECT.DrawnLongEdge, SPLIT_REJECT_TEXT.drawnLongEdge]);
+    expect(checkOf(project([oneYear(plain)]), [[-90, -5], [10, -5], [90, -5], [90, 5], [10, 5], [-90, 5]]).status).toBe(SPLIT_CHECK_STATUS.Splittable);
+  });
 });

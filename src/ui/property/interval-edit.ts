@@ -127,7 +127,10 @@ export function buildDeleteAnchorIntent(
  * {@link ymdErrorMessage} — the SAME月日範囲メッセージ the input surfaces — so the range
  * text has one source (教訓 5.29) whether it is caught at the field or at the domain 砦.
  */
-export function intervalRejectionMessage(reason: IntervalRejectReason): string {
+export function intervalRejectionMessage(
+  reason: IntervalRejectReason,
+  prefix: string = PROPERTY_STRINGS.intervalEditFailedPrefix,
+): string {
   // 値が変わっていないのは失敗ではないので、「変更できません」を付けずに素性欄の保存の帯と同じ文で言う
   // （バグ狩り 2026-11-08-5 の 1-2）。
   if (reason.code === 'endHereNoSurvivingPeriod') return CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod;
@@ -176,7 +179,7 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
         return PROPERTY_STRINGS.intervalLeavesSaveYear(formatTimePoint(reason.at));
     }
   })();
-  return `${PROPERTY_STRINGS.intervalEditFailedPrefix}${body}`;
+  return `${prefix}${body}`;
 }
 
 /** 一緒に保存する名前などが理由の断りか。終わりを延ばすなどの確認に答えても変わらないので、確認を出す前に断る。 */
@@ -200,6 +203,6 @@ export function anchorDeleteRefusalMessage(reason: IntervalRejectReason): string
     reason.code === 'aggregateWithoutChildren' ||
     reason.code === 'parentBelowSelf' ||
     reason.code === 'parentLeafWithChildren'
-    ? intervalRejectionMessage(reason)
+    ? intervalRejectionMessage(reason, PROPERTY_STRINGS.anchorDeleteFailedPrefix)
     : undefined;
 }

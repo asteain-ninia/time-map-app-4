@@ -130,7 +130,7 @@ export function startAppSettingsSync<S>(
     if (!alive) return;
     if ('error' in outcome) {
       restore(keys, patch);
-      onWriteFailed(BACKUP_SETTINGS_STRINGS.writeFailed(outcome.error instanceof Error ? outcome.error.message : ''));
+      onWriteFailed(BACKUP_SETTINGS_STRINGS.writeFailed);
       return;
     }
     const { result } = outcome;

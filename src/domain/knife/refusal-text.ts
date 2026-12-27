@@ -33,7 +33,10 @@ function endsAtLandPole({ rings }: Shape, { kind, points }: KnifeLine): boolean 
 
 /** 面 `target` を分断線 `line` で分けられなかったときの文。 */
 export function splitRefusalText(target: Feature, line: KnifeLine, refused: SplitRejected): string {
-  if (target.kind !== FEATURE_KIND.Leaf || !shapeCirclesWorld(target.shape)) return refused.message;
+  if (target.kind !== FEATURE_KIND.Leaf) return refused.message;
+  if (!shapeCirclesWorld(target.shape)) {
+    return refused.reason === SPLIT_REJECT.DrawnLongEdge && circlingCut(line) !== null ? CIRCLING_SPLIT_TEXT.plainOutline : refused.message;
+  }
   switch (refused.reason) {
     case SPLIT_REJECT.DrawnLongEdge:
     case SPLIT_REJECT.SelfIntersectingCut:
