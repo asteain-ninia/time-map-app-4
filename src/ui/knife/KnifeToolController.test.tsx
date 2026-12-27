@@ -1693,7 +1693,8 @@ describe('増分 8B — 分断線を引いている間（N-10）', () => {
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
     expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
     expect(screen.queryByTestId('knife-two-pieces-note')).not.toBeInTheDocument();
-    // 穴を縦に貫く線は外周を 1 回だけ渡る切片なので、引いた所だけを切って 2 片。延長の注記も無い。
+    // 穴を縦に貫く線は外周を 1 回だけ横切る切片なので、引いた所だけを切って 2 つに分かれる。延長の
+    // 注記もない。
     expect(screen.queryByTestId('knife-beyond-line-note')).not.toBeInTheDocument();
     expect(screen.getByTestId('knife-choose-1')).toBeInTheDocument();
     expect(screen.queryByTestId('knife-choose-2')).not.toBeInTheDocument();

@@ -249,8 +249,8 @@ function pressEscape(): void {
 }
 
 /**
- * いま道具が居る局面（`data-phase`）。道具の器が消えていれば「素の状態」なので
- * {@link ADD_PHASE.Idle} を返す ―― どちらの形でも「作図は終わっている」である。
+ * 現在のツールの状態（`data-phase`）。ツールの要素が消えていれば初期状態なので
+ * {@link ADD_PHASE.Idle} を返す。どちらの場合も作図は終わっている。
  */
 function currentPhase(): string {
   return screen.queryByTestId('add-tool')?.getAttribute('data-phase') ?? ADD_PHASE.Idle;
@@ -658,10 +658,10 @@ describe('U23 バグハント第11波 (#3/#6): focus guard on the drawing keydow
   });
 
   it('点を打っている局面では、関係の無い欄の中の Escape を道具が受けない（B401）', () => {
-    // 名前を打つ局面の Escape は道具が受ける（A2。下の素性入力の節）が、点を打っている
-    // 局面で右の欄や一覧の絞り込みの欄に入って Escape を押したときは、その欄から抜ける
-    // 打鍵であって、描きかけを捨てる打鍵ではない。分ける・穴あけは前からそうなっていて、
-    // 追加だけが受けていた（打ちかけのある欄では余計な確認、無い欄では知らせなしに消えた）。
+    // 名前を入力する場面の Escape はツールが受け取る（A2。下の素性入力の節）。一方、点を
+    // 配置している場面で右の欄や一覧の絞り込み欄に入って Escape を押したときは、その欄から抜ける
+    // 操作であり、描きかけを捨てる操作ではない。分割・穴あけは以前からそうなっていたが、追加だけが
+    // 受け取っていた（入力途中の内容がある欄では余計な確認が出て、ない欄では通知なしに消えた）。
     mountApp();
     drawTwoVertices();
     for (const input of [focusedInputWith({ type: 'text' }), focusedInputWith({ type: 'text', pristine: true })]) {
@@ -1002,8 +1002,9 @@ describe('U23 手直し D9: カーソル移動は 1 フレームに 1 回へま�
 });
 
 describe('確定したあとは、カーソルを追う仮の頂点と辺を地図に残さない', () => {
-  // ポインタが地図を出た所（確定のボタンは地図の外にある）。置いた頂点とは重ならない座標にして、
-  // 描画の束にこの座標が出てくるかどうかで、カーソルを追う下見が残っているかを見る。
+  // ポインタが地図から出た場所（確定のボタンは地図の外にある）。置いた頂点とは重ならない
+  // 座標にして、描画の束にこの座標が含まれるかどうかで、カーソルを追うプレビューが残っているかを
+  // 確認する。
   const EXIT = { clientX: 97, clientY: -13 };
   const mentionsExit = (primitives: readonly unknown[]): boolean =>
     JSON.stringify(primitives).includes('"lon":97');
@@ -1137,7 +1138,8 @@ describe('確定したあとは、カーソルを追う仮の頂点と辺を地�
 });
 
 describe('B338: 描いている途中でポインタが地図を出たら、カーソルを追う仮の頂点と辺を消し、戻ればまた出す（問 23）', () => {
-  // 地図の中のカーソルの位置。置いた頂点と重ならない座標にして、描画の束にこの座標が出るかで下見を見る。
+  // 地図の中のカーソルの位置。置いた頂点と重ならない座標にして、描画の束にこの座標が含まれるかどうかで
+  // プレビューを確認する。
   const CURSOR = { clientX: 61, clientY: 7 };
   const mentionsCursor = (primitives: readonly unknown[]): boolean =>
     JSON.stringify(primitives).includes('"lon":61');

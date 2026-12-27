@@ -141,8 +141,8 @@ function commitInterval(root: DomainRoot, intent: AnchorIntervalEditIntent): Dom
 }
 
 /**
- * 上位領域がこの地物の下に居ることになる、と断ることを確かめる: 理由が年 `year` と上位領域 `parentId` を言い、文は文言の
- * 表の 1 本。
+ * 上位領域がこの地物の下に入ることになるとして拒否することを確認する: 理由に年 `year` と上位領域 `parentId` が
+ * 含まれ、文は文言の表にある 1 件である。
  */
 function expectRefusedAsParentBelowSelf(tried: Tried, year: number, parentId: string): void {
   if (tried.outcome !== 'refused') throw new Error(`確定した: ${seriesOf(tried.root)}`);

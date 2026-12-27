@@ -60,8 +60,8 @@ async function showPropertiesTab(page: Page): Promise<void> {
 
 async function featureListCount(page: Page): Promise<number> {
   await showFeaturesTab(page);
-  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の真実源は
-  // `unified-list-count` の表示で、共通ヘルパ 1 本に寄せてある（helpers.listedFeatureCount）。
+  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の正本は `unified-list-count`
+  // の表示で、共通ヘルパ（helpers.listedFeatureCount）にまとめてある。
   return listedFeatureCount(page);
 }
 

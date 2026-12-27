@@ -742,8 +742,8 @@ describe('DrillToolController — rejection surfaces the domain message (教訓 
 
 describe('DrillToolController — 集合演算が消した頂点を挿し直し、横長の面にも穴をあけられる (N-51・B273)', () => {
   it('横長の面にも穴をあけられる（集合演算が消した外周の頂点を挿し直す。B273）', () => {
-    // 集合演算は穴と関係の無い外周の途中の頂点を消し、「1 本で 340 度」の辺にする。元の頂点を
-    // 挿し直すので長い辺は残らず、断られずに確定へ進む。
+    // 集合演算は穴と関係のない外周の途中の頂点を消し、「1 本で 340 度」の辺にする。元の頂点を挿入し
+    // 直すので長い辺は残らず、拒否されずに確定へ進む。
     const h = mountDrill(committed, wideTargetLeaf());
     activateDrill(h.store);
     clickInput(5, 5); // 対象の面を選ぶ (頂点は置かれない)

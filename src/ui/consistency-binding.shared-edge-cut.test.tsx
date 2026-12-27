@@ -151,7 +151,8 @@ describe('B440: 2 つの面の境をまたいで重ねた面を優先すると�
       rounds.push(result.conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort().join('×')).sort());
       result = apply(
         result.conflicts.map((c) => {
-          // 丙の居る行は丙を残す。丙の居ない行（動かしていない面どうし）が出たら、先の面を残して進める。
+          // 丙が含まれる行は丙を残す。丙が含まれない行（動かしていない面どうし）が出たら、先の面を残して
+          // 進める。
           const keep = c.b.featureId === hei.feature.id ? c.b : c.a;
           const trim = keep === c.a ? c.b : c.a;
           return { conflictId: c.id, priorityFeatureId: keep.featureId, adjustFeatureId: trim.featureId };

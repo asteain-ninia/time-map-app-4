@@ -62,8 +62,8 @@ describe('Escape の階段（設計書 §D.4 の下から 4 段）', () => {
         for (const guideVisible of [false, true]) {
           for (const hasNonSelectTool of [false, true]) {
             let state: EscapeLadderInput = { hasVertexSelection, hasActiveFeature, guideVisible, hasNonSelectTool };
-            // 各段は「その段の状態を 1 つ falsy にする」ので、4 回で必ず尽きる。
-            // 5 回目までに None にならなければ、階段のどこかが自分を消していない。
+            // 各段は「その段の状態を 1 つ falsy にする」ので、4 回で必ず尽きる。5 回目までに None
+            // にならなければ、いずれかの段で状態が解除されていない。
             let steps = 0;
             while (nextEscapeStep(state) !== ESCAPE_STEP.None) {
               steps += 1;

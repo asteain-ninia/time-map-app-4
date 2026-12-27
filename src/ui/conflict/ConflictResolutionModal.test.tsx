@@ -1016,7 +1016,8 @@ describe('選び直し案は同じ試行に限る', () => {
     const second = screen.getByTestId('conflict-rejection');
     expect(second).toHaveTextContent(REJECTION_TEXT.untrimmableFact('名前-b', '名前-a'));
     expect(second).toHaveTextContent(ACTION_STRINGS.retryNone(2));
-    // 「名前-a を残す側に選ぶか」は、その選び方がもう断られているので言わない（案内の無い場面の文は出さない）。
+    // 「名前-a を残す側に選ぶか」は、その選び方がすでに拒否されているため表示しない（案内のない場面の文は
+    // 出さない）。
     expect(second).not.toHaveTextContent(REJECTION_TEXT.untrimmable('名前-b', '名前-a', 1));
     expect(apply).toHaveBeenCalledTimes(2);
   });

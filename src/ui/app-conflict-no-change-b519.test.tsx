@@ -1,5 +1,6 @@
-// B519: 重なりを解決した結果が元の記録と同じになる［適用］は、記録も元に戻すの 1 回も増やさず、変わらなかったと言って
-// 確定を押す前へ戻る。右サイドバーの存続期間・追加・輪郭（穴・飛び地）・頂点の削除で見る（どの操作の［適用］も同じ口を通る）。
+// B519: 重なりを解決した結果が元の記録と同じになる［適用］は、記録も「元に戻す」の履歴も増やさず、変更がなかった旨を
+// 表示して確定を押す前の状態へ戻る。右サイドバーの存続期間・追加・輪郭（穴・飛び地）・頂点の削除で確認する（どの
+// 操作の［適用］も同じ処理を通る）。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

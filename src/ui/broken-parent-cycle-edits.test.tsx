@@ -17,7 +17,10 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, buildEndHereIntent, buildSetEndIntent } from './property/index';
 import { startMove } from './reparent/fixtures-commit-move';
 
-/** S と U が互いを上位領域に指し、その下に州 x と国 P（州 y は 1500 年に独立、直轄領 D）がある。W は輪と関係の無い面。 */
+/**
+ * S と U が互いを上位領域として指し、その下に州 x と国 P（州 y は 1500 年に独立、直轄領 D）がある。W は循環と
+ * 関係のない面。
+ */
 function broken(): DomainProject {
   const x = leafTile('x', 0, 0, 10, 10, 'S');
   const y = leafTile('y', 20, 0, 10, 10, 'P');

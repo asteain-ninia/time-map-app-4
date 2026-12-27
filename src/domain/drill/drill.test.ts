@@ -614,7 +614,8 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
     const { root, res, target } = drilledProject();
     const nf = res.proposal.newFeature;
 
-    // 新しくできた地物が引く頂点は全部、穴のあいた元の地物も引く（穴の縁。中に収まる穴なので私的な頂点は無い）。
+    // 新しくできた地物が参照する頂点はすべて、穴のあいた元の地物も参照する（穴の縁。中に収まる穴なので、
+    // 共有されない頂点はない）。
     const holedCited = new Set(
       res.proposal.holedShape.rings.flatMap((r) => r.vertexIds.map((v) => v as string)),
     );

@@ -553,8 +553,8 @@ const H_TR = asVertexId('h-tr'); // (20,20)
 const H_TL = asVertexId('h-tl'); // (10,20)
 
 /**
- * 外周リング (0,0)-(30,30) に穴 (10,10)-(20,20) を空けた 1 地物だけのプロジェクト。
- * 穴頂点をドラッグすると FR-89 の親リング containment が組まれる。
+ * 外周リング (0,0)-(30,30) に穴 (10,10)-(20,20) を開けた、地物 1 つだけのプロジェクト。穴の頂点を
+ * ドラッグすると、FR-89 の親リング containment が組み立てられる。
  */
 function holedProject(): DomainProject {
   const vs = [

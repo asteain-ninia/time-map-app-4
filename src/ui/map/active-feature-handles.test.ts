@@ -909,10 +909,11 @@ describe('buildActiveFeatureHandlePrimitives (FR-81 選択 owner の照合)', ()
   });
 });
 
-// 敵対レビュー HIGH（実バグ）— FR-82 頂点選択コンテキスト地物. U22 の HIT_KIND.Vertex 分岐は
-// activeFeature を昇格させず、ライブ hit-test は「描かれた全 feature」の頂点を Vertex ヒット
-// として返す。よって「編集モードで最初に頂点を直接クリックする」導線では activeFeature=null /
-// vertexOwner=A になり、このビルダーは即 [] を返していた = 選択は成立しているのに画面は無変化。
+// 敵対レビュー HIGH（実バグ）— FR-82 頂点選択コンテキスト地物。U22 の HIT_KIND.Vertex 分岐は
+// activeFeature を昇格させず、ライブ hit-test は「描かれた全 feature」の頂点を Vertex ヒットとして
+// 返す。そのため「編集モードで最初に頂点を直接クリックする」手順では activeFeature=null /
+// vertexOwner=A になり、このビルダーは即座に [] を返していた（選択は成立しているのに画面が
+// 変化しない状態）。
 describe('buildActiveFeatureHandlePrimitives (FR-82 頂点選択コンテキスト地物)', () => {
   it('draws the OWNER\'s ringed vertex handles even with NO active feature', () => {
     const { root } = leafProject();
@@ -1029,10 +1030,10 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 頂点選択コンテキス�
   });
 });
 
-// 敵対レビュー MEDIUM（実バグ）— FR-110 cap の契約は domain/selection/visual.ts に一度だけ
-// 書かれている:「cap は FR-79 の全頂点マーカーだけを抑制し、選択済み/ドラッグ中は別経路なので
-// cap に関係なく常にスタイルされる」。リングをハンドル経路に載せた結果、その一点だけ規則が
-// 食い違っていた（掴んで動かせるのに一切フィードバックが無い状態になる）。
+// 敵対レビュー MEDIUM（実バグ）— FR-110 cap の契約は domain/selection/visual.ts に 1 か所だけ
+// 書かれている:「cap は FR-79 の全頂点マーカーだけを抑制し、選択済み/ドラッグ中は別経路なのでcap に
+// 関係なく常にスタイルされる」。リングをハンドル描画の経路に載せた結果、その一点だけ規則が食い
+// 違っていた（掴んで動かせるのに一切フィードバックが無い状態になる）。
 describe('buildActiveFeatureHandlePrimitives (FR-110 cap は選択リングを巻き込まない)', () => {
   it('keeps the SELECTED vertex handle (ringed) while capping all the others', () => {
     const { root } = leafProject(); // 4 頂点
@@ -1165,12 +1166,12 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
     expect(Math.max(...lons)).toBe(20);
   });
 
-  // 敵対レビュー MEDIUM（実バグ）— 描画順の主張がフレーム全体では成り立っていなかった。
-  // featureHandleParts 内の「outline を先に push = ハンドルの下」は同一地物内でしか
-  // 効かず、コンテキスト地物 B の primitives は アクティブ地物 A の primitives の後ろに
-  // 丸ごと積まれていた。「A がアクティブ・B の頂点を選択」はまさに FR-30 共有頂点で A と B
-  // が境界を接している場面で起きるので、B の点線は A のハンドルが並ぶ共有境界の上を通り、
-  // widthPx=2 のシアン点線が grab target を横切って覆う（描画==ヒットの可読性が壊れる）。
+  // 敵対レビュー MEDIUM（実バグ）— 描画順の前提がフレーム全体では成り立っていなかった。
+  // featureHandleParts 内の「outline を先に push = ハンドルの下」は同一地物内でしか効かず、
+  // コンテキスト地物 B の primitives はアクティブ地物 A の primitives の後ろに丸ごと
+  // 追加されていた。「A がアクティブ・B の頂点を選択」は FR-30 共有頂点で A と B が境界を接している
+  // 場面で起きる。このため B の点線は A のハンドルが並ぶ共有境界の上を通り、widthPx=2 のシアン
+  // 点線が grab target を横切って覆う（描画とヒット判定の対応が読みにくくなる）。
   it('点線は A のハンドルより下 — 輪郭群はフレーム全体でハンドル群より先に積まれる', () => {
     const root = sharedCornerProject();
     const prims = buildActiveFeatureHandlePrimitives(
@@ -1195,8 +1196,8 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
   });
 
   it('ライブドラッグ中のプレビュー輪郭も B のハンドルより下に敷かれる', () => {
-    // A を頂点ドラッグしながら B の頂点を選択している状態。オレンジのプレビュー輪郭も
-    // シアンの点線も「形をなぞる線」で、どちらも掴める点の下に居なければならない。
+    // A の頂点をドラッグしながら B の頂点を選択している状態。オレンジのプレビュー輪郭もシアンの
+    // 点線も「形をなぞる線」なので、どちらも掴める点の下に描画される必要がある。
     const root = sharedCornerProject();
     const session = updateDrag(
       beginDrag(
@@ -1309,9 +1310,9 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
   });
 
   it('FR-110 cap を超えたオーナーでも点線アウトラインは残る (cap は頂点ハンドルの門)', () => {
-    // cap は「頂点数に比例するハンドル群」を抑える perf guard。地物ごとに 1 本の輪郭は
-    // 確定描画が既に払っているコストと同等で、これを消すと「どの地物の頂点を掴んでいるか」
-    // が完全に不可視になる (86948d7 が塞いだ無反応の再発)。
+    // cap は「頂点数に比例するハンドル群」を抑制するための性能保護（perf guard）。地物ごとに 1 本の
+    // 輪郭は確定描画と同等のコストで、これを消すと「どの地物の頂点を掴んでいるか」が完全に
+    // 見えなくなる（86948d7 で解消した無反応の再発）。
     const { root } = leafProject();
     const prims = buildActiveFeatureHandlePrimitives(
       root,

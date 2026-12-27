@@ -104,9 +104,9 @@ const byId = (root: DomainProject, year: number): Map<string, Feature> =>
   new Map(featuresAt(root, Y(year)).map((f) => [String(f.id), f]));
 
 /**
- * その年に `id` が居れば **実効の**親（最上位と読まれるなら null）。居なければ undefined。
- * B191 段階 4 以後は上位領域が居ない年も記録は指したままなので、その年の断面に指す先が
- * 居るかで見る（居なければ最上位）。
+ * その年に `id` が存在すれば **実効の**親（最上位とみなされるなら null）、存在しなければ undefined
+ * を返す。B191 段階 4 以後は上位領域が存在しない年も記録は指したままなので、その年の状態に参照先が
+ * 存在するかで判定する（存在しなければ最上位）。
  */
 function parentAt(root: DomainProject, id: string, year: number): string | null | undefined {
   const present = byId(root, year);

@@ -193,8 +193,9 @@ function paused(result: ProcessResult<DomainRoot>): ConflictsPendingResult<Domai
 }
 
 /**
- * 画面と同じ道（所属変更の提案 → 本物の束ね）で、`year` に `ids` を `parent` の下へ移す。重なりのダイアログが出たら、
- * `priority` を優先して 1 回で解く（渡さなければ、出たら失敗）。
+ * 画面と同じ経路（所属変更の提案 → 実際のまとめ処理）で、`year` に `ids` を `parent` の下へ移す。重なりの
+ * ダイアログが出たら、`priority` を優先して 1 回で解決する（`priority` を渡していない場合は、ダイアログが出たら
+ * 失敗とする）。
  */
 function reparentUnder(
   root: DomainRoot,
@@ -272,7 +273,7 @@ function cited(root: DomainRoot, id: FeatureId, year: number): readonly string[]
 const loadIssues = (root: DomainRoot): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
 
-/** 共有頂点でつながっていない境（B324 の検出。データ整合性チェックにはまだつないでいないので、直接呼ぶ）。 */
+/** 共有頂点でつながっていない境界（B324 の検出。データ整合性チェックにはまだ組み込んでいないので、直接呼び出す）。 */
 const seams = (root: DomainRoot): readonly string[] =>
   detectUnsharedSeamInconsistencies(root.histories, calendar).map(
     (i) => `${i.detail ?? ''}:${i.featureNames.join('|')}@${String(i.atTime?.year)}`,

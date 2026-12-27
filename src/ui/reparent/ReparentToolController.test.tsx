@@ -878,9 +878,9 @@ describe('ReparentToolController — バグハント第11波 (#6): focus guard o
     h.unmount();
   });
 
-  // 増分 5 の手直し B1: Escape は道具を降りず、1 回で 1 段だけ戻る（設計書 §D.4）。
-  // ここが見ているのは「文字の欄に焦点が無ければ道具の Escape が効く」ことなので、
-  // 期待値を「対象が離れる」へ差し替える。
+  // 増分 5 の手直し B1: Escape は道具を終了せず、1 回で 1 段だけ戻る（設計書 §D.4）。ここが
+  // 見ているのは「入力欄にフォーカスが無ければ道具の Escape が効く」ことなので、期待値を「対象が
+  // 外れる」へ差し替える。
   it('Escape from a NON-editable focus still steps the reparent ladder (no regression)', () => {
     const h = mountReparent();
     activateReparent(h.store);

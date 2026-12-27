@@ -238,8 +238,8 @@ describe('onCloseRequest bridges the FR-107 quit guard across the boundary', () 
   });
 
   it('sends an immediate CloseAck (受領 ACK) with the SAME requestId, before the verdict', async () => {
-    // 所見1/2 根治の核心: 判定を走らせる前に「生きた購読者が居る」ことを即報せる。ACK は
-    // 判定より先に送られ、CloseResponse は後から来る（main が購読者不在を検出できる）。
+    // 所見 1/2 の根本修正の核心: 判定を実行する前に「生きた購読者がいる」ことを即座に通知する。ACK
+    // は判定より先に送られ、CloseResponse は後から来る（main が購読者不在を検出できる）。
     const api = buildApi();
     // 判定は解決させず宙吊りにして、ACK が verdict を待たずに送られることを示す.
     api.onCloseRequest(() => new Promise<boolean>(() => undefined));
@@ -379,8 +379,8 @@ describe('E2E 専用ブリッジ（timeMapE2E）は main が旗を積んだと�
   });
 
   it('モジュール読み込み時（このテストの argv には旗が無い）は timeMapApi だけを公開している', () => {
-    // preload の top-level 副作用は import 時に 1 度だけ走る。beforeEach で mockClear される
-    // 前の履歴は読めないので、ここでは「旗なしで呼ぶと露出しない」を直接固定する。
+    // preload のトップレベルの副作用は import 時に 1 度だけ実行される。beforeEach で mockClear
+    // される前の履歴は読めないため、ここではフラグなしで呼ぶと公開されないことを直接確認する。
     const expose = vi.fn();
     exposeE2eHarnessIfRequested(process.argv, expose);
     expect(expose).not.toHaveBeenCalled();

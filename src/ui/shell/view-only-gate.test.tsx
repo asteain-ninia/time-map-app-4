@@ -316,8 +316,9 @@ const CHANGE_PATHS: readonly ChangePath[] = [
       fireEvent.click(screen.getByTestId('anchor-row-a1'));
       const save = screen.queryByTestId('save-button') as HTMLButtonElement | null;
       if (save === null) return false;
-      // 増分 2 の手直し A6 から、**値を変えるまで保存ボタンは押せない**（無変更で押しても
-      // 黙って何も起きなかったのをやめた）。だから可否を見るのは名前を直した **あと**。
+      // 増分 2 の手直し A6 から、**値を変えるまで保存ボタンは押せない**（変更せずに押しても何も
+      // 起きなかった挙動をやめた）。そのため、押せるかどうかを確認するのは名前を直した **あと**
+      // である。
       fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
         target: { value: '羽柴領' },
       });
@@ -405,8 +406,8 @@ const CHANGE_PATHS: readonly ChangePath[] = [
   {
     name: '⑫ ベースマップの差し替え（設定ダイアログの差し替えボタン）',
     canChange: (mode) => {
-      // 差し替えの実処理は U39 側にあるので、ここでは「起動要求が飛ぶか」を見る。
-      // 飛ばなければ差し替えは絶対に起きない（要求以外の入口が無いことは実装で確認済み）。
+      // 差し替えの実処理は U39 側にあるので、ここでは「起動要求が飛ぶか」を確認する。要求が
+      // 送られなければ差し替えは絶対に起きない（要求以外の入口がないことは実装で確認済み）。
       const requests: number[] = [];
       openSettingsDialog(mode, { onRequestBasemapReplace: () => requests.push(1) });
       const button = screen.getByTestId('settings-basemap-replace') as HTMLButtonElement;

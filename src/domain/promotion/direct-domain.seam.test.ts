@@ -91,8 +91,8 @@ function westDenseWideRing(): GeoRing {
 }
 
 /**
- * 保存される経度へ畳む。`keepPlus180` は実データと同じく経度 180 をそのまま持つ形。アプリが
- * 作る頂点は -180 に畳まれるので、両方を確かめる。
+ * 保存される経度へ正規化する。`keepPlus180` は実データと同じく経度 180 をそのまま持つ形。アプリが
+ * 作る頂点は -180 に正規化されるので、両方を確かめる。
  */
 function storedLon(lon: number, keepPlus180: boolean): number {
   if (keepPlus180 && lon === 180) return 180;

@@ -145,10 +145,11 @@ export async function setListHeight(page: Page, listHeightPx: number): Promise<v
 }
 
 /**
- * 準備（録画の外）: 地図を `center` に寄せ、1 度あたり `pxPerDeg` 画素ほどの縮尺にする。地図の上でホイールを回して
- * 寄り（離れ）、最後に `center` を地図の真ん中へ引いて動かす（「選択」の道具のまま、地物の無い所でも面の内側でも
- * 引けば地図が動く）。縮尺は設定の「最大ズーム倍率」で止まるので、細かく寄る見本は定義の `zoomMax` を上げておく。
- * 戻り値は寄せた後の縮尺（1 度あたりの画素）。ホイールの 1 回ぶんで縮尺が段で変わるので、`pxPerDeg` ちょうどにはならない。
+ * 準備（録画の外）: 地図を `center` に移動し、1 度あたり `pxPerDeg` 画素ほどの縮尺にする。地図の上でホイールを回して
+ * 拡大（縮小）し、最後に `center` を地図の中央へドラッグして移動する（「選択」ツールのまま、地物のない所でも面の
+ * 内側でもドラッグすれば地図が移動する）。縮尺は設定の「最大ズーム倍率」で止まるので、細かく拡大する見本は定義の
+ * `zoomMax` を上げておく。戻り値は調整後の縮尺（1 度あたりの画素数）。ホイールの 1 回分で縮尺が段階的に変わるので、
+ * `pxPerDeg` ちょうどにはならない。
  */
 export async function frameMapAt(page: Page, center: WorldPos, pxPerDeg: number): Promise<number> {
   const layer = page.getByTestId('map-input-layer');

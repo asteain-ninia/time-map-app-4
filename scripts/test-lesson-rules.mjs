@@ -140,10 +140,11 @@ export function geodesyRestrictedSyntax(ownerFile) {
 export const PLANAR_AREA_OWNER_FILE = 'src/domain/geo/planar-area.ts';
 
 /**
- * ESLint の no-restricted-syntax に渡す条件。平面の面積（靴紐公式）の写しを、使われてきた名前で止める
- * （同じ式が 5 つのファイルに写されていて、そのうち 2 つは同じ名前だった）。惑星の上の面積は上の
- * `geodesyRestrictedSyntax` が止める。テスト（`RAW_TEXT_READ_FILES`）は後の段が規則を丸ごと上書きする
- * ので止まらず、本体と別に面積を出す自前の関数を持てる。名前の無い式で書いた写しは拾えない。
+ * ESLint の no-restricted-syntax に渡す条件。平面の面積（靴紐公式）のコピーを、使われてきた名前で
+ * 検出して止める（同じ式が 5 つのファイルにコピーされており、そのうち 2 つは同じ名前だった）。
+ * 惑星上の面積は上の `geodesyRestrictedSyntax` が止める。テスト（`RAW_TEXT_READ_FILES`）は後の設定で
+ * 規則が丸ごと上書きされるため対象外となり、本体とは別に面積を求める自前の関数を持てる。名前の無い
+ * 式で書いたコピーは検出できない。
  */
 export function planarAreaRestrictedSyntax() {
   const message =
@@ -207,9 +208,10 @@ export function loadingStyleRestrictedSyntax() {
 }
 
 /**
- * 点の包含の述語。輪の包含を「先頭の頂点 1 点」でこれに聞くと、先頭の頂点が縁に乗ったときに
- * 「中に無い」と読む（B109。bughunt2 でも結合と刃物で同じ形を直した）。輪どうしは
- * `ringStrictlyContains` を使う。走査は `src/test-support/test-lesson-rules.test.ts`。
+ * 点の包含判定を行う関数。輪の包含を「先頭の頂点 1 点」だけでこの関数に渡すと、先頭の頂点が境界に
+ * 乗ったときに「含まれない」と判定される（B109。bughunt2 でも結合と刃物で同じ問題を直した）。
+ * 輪どうしの判定には `ringStrictlyContains` を使う。走査は
+ * `src/test-support/test-lesson-rules.test.ts`。
  */
 export const POINT_CONTAINMENT_PREDICATES = ['pointInPolygon', 'pointInCells', 'locatePointInMultiPolygon'];
 /** 走査の例外の注記。直前の行に `// 1 点の判定: 理由` と書く。 */
@@ -313,10 +315,11 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
 // ---- §5.116 アプリが境へ出し入れする形を作らない頂点は、年を分けて持たない（B368） ----
 
 /**
- * 見ている年に歴史の錨を立てる書き込み（`anchor-series.ts` の `applyPastEdit`）を呼んでよいファイルと、その呼び出しの数。
- * アプリがする、形を作らない頂点（辺の途中に一直線に並ぶ頂点）の出入りと、同じ点の頂点の付け替えは、これで書かずに
- * `src/domain/editing/shape-neutral-vertex.ts` の部品で前後の年の既にある錨へ書く（§5.116。B368）。走査は
- * `src/test-support/test-lesson-rules.test.ts`。呼び出しが増えても減っても落ちるので、数と理由を実態に合わせる。
+ * 表示中の年に歴史の錨を作成する書き込み（`anchor-series.ts` の `applyPastEdit`）を呼んでよいファイルと、その呼び出し
+ * 回数。アプリが行う「形を作らない頂点（辺の途中に一直線に並ぶ頂点）の追加・削除」と「同じ位置の頂点の付け替え」は、
+ * この関数を使わず `src/domain/editing/shape-neutral-vertex.ts` を使って前後の年の既存の歴史の錨へ書き込む（§5.116。
+ * B368）。走査は `src/test-support/test-lesson-rules.test.ts` で行う。呼び出し回数が増えても減っても失敗するため、
+ * 数と理由を実態に合わせること。
  */
 export const PAST_EDIT_WRITE = 'applyPastEdit';
 export const PAST_EDIT_WRITE_FILES = {

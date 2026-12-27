@@ -20,12 +20,12 @@ export const UI_TEXT_CHAR_CLASS =
 export const UI_TEXT_ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'];
 
 /**
- * 文言の表（ここに日本語を書く）。層ごとに置く: 画面側 `src/ui/**`、中核の処理側
- * `src/domain/**`、Electron の本体側 `src/shell/**`（中核は画面側を読み込めないため）。
- * `○○-strings.ts`／`○○-messages.ts` は、ひとまとまりの文を独立に置く表である。同じ
- * ディレクトリの `strings.ts`／`messages.ts` へ足すと import が輪になる所（表が、読み込む側の
- * module を自身で読み込んでいる）や、元のファイルの中で既に名前の付いた表になっていたものを
- * まるごと移した所に使う。どれも何も読み込まない。
+ * 文言の表（ここに日本語を書く）。層ごとに置く: 画面側 `src/ui/**`、中核の処理側 `src/domain/**`、
+ * Electron の本体側 `src/shell/**`（中核は画面側を読み込めないため）。`○○-strings.ts`／
+ * `○○-messages.ts` は、ひとまとまりの文を独立に置く表である。同じディレクトリの `strings.ts`／
+ * `messages.ts` に足すと循環 import が発生する所（表が、読み込む側のモジュールを自身で読み
+ * 込んでいる）や、元のファイル内で既に名前の付いた表になっていたものをそのまま移した所に使う。
+ * いずれも他のモジュールを読み込まない。
  */
 export const UI_TEXT_TABLE_FILES = [
   'src/**/strings.ts',

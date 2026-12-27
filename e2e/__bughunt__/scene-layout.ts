@@ -207,9 +207,9 @@ export function placeSquareScene(b: SceneBox, spec: SquareSceneSpec): PlacedSqua
   const bottom = bottomChromeBand(b);
   const top = topChromeBand(b);
 
-  // Base vertical band: the farthest click (pierce or corner) stays inside margins
-  // （縦も世界の帯の内側に留める。今の箱では世界の高さ＝セルの高さなので実質は素通しだが、
-  //  セルが横長に戻れば極の外側が見えるようになるので、式のほうで先に塞いでおく）。
+  // Base vertical band: the farthest click (pierce or corner) stays inside margins（縦も世界の
+  // 範囲の内側に留める。現在の枠では世界の高さ＝セルの高さなので実質的には制限が働かないが、セルが
+  // 横長に戻れば極の外側が見えるようになるため、計算式の側であらかじめ防いでおく）。
   let cyMin = Math.max(b.y + m, world.top + verticalMargin(b)) + reach;
   let cyMax = Math.min(b.y + b.height - m, world.bottom - verticalMargin(b)) - reach;
 
@@ -240,9 +240,9 @@ export function placeSquareScene(b: SceneBox, spec: SquareSceneSpec): PlacedSqua
         `is empty for box=${JSON.stringify(b)} — shrink the scene or move its lane`,
     );
   }
-  // 整数へ丸めても feasible な帯 [cyMin, cyMax] の中に残す。
-  // 丸めてから外へ 0.2px 押し出されると四隅がクロムの帯に食い込み、クリックが飲まれる
-  // （増分 1 で地図セルが縦に約 74px 縮み、cy が帯の上限に張り付くようになったため顕在化）。
+  // 整数へ丸めても有効な範囲 [cyMin, cyMax] の中に残す。丸めてから外へ 0.2px 押し出されると四隅が
+  // クロムの帯に食い込み、クリックが受け付けられない（増分 1 で地図セルが縦に約 74px 縮み、cy が
+  // 範囲の上限に達するようになったため顕在化）。
   const cy = snapInside(b.y + spec.fy * b.height, cyMin, cyMax);
 
   return {
@@ -297,8 +297,8 @@ export function maxFeasibleHalf(
 }
 
 /**
- * 要求した half と、その箱で成り立つ最大の half の小さいほう。**下限を割ったら落とす**
- * （黙って潰れた図形で探索を続けても意味が無い ＝ scene-layout の「静かに縮めない」方針）。
+ * 要求した half と、その枠で収まる最大の half の小さいほう。**下限を下回ったらエラーにする**
+ * （黙って潰れた図形で探索を続けても意味がないため。scene-layout の「静かに縮めない」方針）。
  */
 export function fitHalf(
   b: SceneBox,

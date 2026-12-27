@@ -294,8 +294,8 @@ describe('createLiveContextMenuPort — promotes gate（A1: 開くが昇格し�
   });
 
   it('promotes:false でも open は必ず呼ばれる（メニューは開く。設計書 §I.3 の原則①）', () => {
-    // 「昇格しない」を「メニューも出さない」で実装すると、道具を構えている間だけ
-    // 右クリックが死ぬ ―― §I.3 が名指しで禁じている退行なので、独立に固定する。
+    // 「昇格しない」を「メニューも出さない」で実装すると、ツールを選択している間だけ右クリックが
+    // 機能しなくなる ―― §I.3 が名指しで禁じている退行なので、独立したテストで固定する。
     const h = promotesHarness(() => false);
     const hit = featureBodyHit(asFeatureId('f-1'));
     h.port.request({ x: 30, y: 40 }, hit);

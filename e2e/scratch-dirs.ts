@@ -11,7 +11,10 @@ import { join } from 'node:path';
 export interface ScratchDirs {
   /** 新しい一時フォルダを作る。 */
   readonly make: () => string;
-  /** ここまでに作ったものを全部消す。Electron を閉じた直後は掴まれていることがあるので、少し待ち直す。 */
+  /**
+   * ここまでに作ったものをすべて削除する。Electron を閉じた直後は使用中になっていることがあるので、少し
+   * 待って再試行する。
+   */
   readonly removeAll: () => void;
 }
 

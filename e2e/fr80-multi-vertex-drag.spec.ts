@@ -114,8 +114,8 @@ test.describe('FR-80 — 矩形選択した複数頂点を掴むと選択セッ�
       // 選択矩形は面の本体に触れないので、アクティブ地物は保持されたまま。
       await expect(activeFeature).toHaveText(faceId);
 
-      // 4) 選択された北西頂点を掴んで実ドラッグ。ドラッグ中、北の 2 頂点が **両方**
-      //    コミット位置を離れていなければならない (単一頂点実装だと 1 つ残る)。
+      // 4) 選択された北西の頂点を掴んで実際にドラッグする。ドラッグ中、北の 2 頂点が **両方**
+      // 確定位置から離れている必要がある（単一頂点のみの実装だと 1 つ残る）。
       const grab: readonly [number, number] = [cx - 120, cy - 120];
       const target: readonly [number, number] = [cx - 50, cy - 60];
       let bothMovedDuringDrag = false;
@@ -154,10 +154,10 @@ test.describe('FR-80 — 矩形選択した複数頂点を掴むと選択セッ�
       expect(Math.abs(d1.lon - d0.lon)).toBeLessThanOrEqual(tol);
       expect(Math.abs(d1.lat - d0.lat)).toBeLessThanOrEqual(tol);
 
-      // 6) FR-80「単一の編集操作」: Ctrl+Z 一回で 2 頂点まとめて元位置へ。
-      // (地物追加のコミットも履歴に残っているので undo 可能フラグは 1 のまま。ここで
-      //  固定したいのは「移動が 1 単位か」なので、**1 回**の Ctrl+Z で **両方の頂点が**
-      //  元位置に戻ることを直接見る。頂点ごとに別コマンドなら 1 回では片方しか戻らない。)
+      // 6) FR-80「単一の編集操作」: Ctrl+Z 一回で 2 頂点まとめて元の位置へ戻す（地物追加の履歴も
+      // 残っているので undo 可能フラグは 1 のまま。ここで確かめたいのは「移動が 1 単位の操作か」
+      // なので、**1 回**の Ctrl+Z で **両方の頂点が** 元の位置に戻ることを直接確認する。頂点ごとに
+      // 別コマンドなら 1 回では片方しか戻らない）。
       await expect(page.getByTestId('app-can-undo')).toHaveText('1');
       await page.keyboard.press('Control+z');
       await expect

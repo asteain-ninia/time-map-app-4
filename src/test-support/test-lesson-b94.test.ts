@@ -121,8 +121,8 @@ describe('§5.44 集約した処理の同名定義をもう一度つくらない
   });
 });
 
-// §5.73: 素性を入力する既知の三道具は、今は useToolKeydown の共通入口に集まっている。
-// その入口の逃げ道を false に戻さない。道具の段の中身は同じとは限らない。
+// §5.73: 素性を入力する既知の 3 つの道具は、現在は useToolKeydown の共通入口に集約されている。その
+// 入口の回避処理を false に戻さない。各道具の段の中身は同じとは限らない。
 const editableEscapeTools = [
   'src/ui/add/AddToolController.tsx',
   'src/ui/knife/KnifeToolController.tsx',
@@ -276,8 +276,8 @@ describe('§5.81 preventDefault するネイティブホイールは passive:fal
   });
 });
 
-// §5.67: 道具は自分が触らなかった選択まで消す SessionStore の clearSelection を
-// 直に使わない。自分の対象だけを消す reparent.clearSelection 等は別の操作。
+// §5.67: ツールは、自分が触れていない選択まで消してしまう SessionStore の clearSelection を
+// 直接使わない。自分の対象だけを消す reparent.clearSelection などは別の操作。
 function sessionSelectionClears(source: ts.SourceFile): string[] {
   const finds: string[] = [];
   for (const node of nodes(source)) {
@@ -354,8 +354,9 @@ function scanProduction(): RepoScan {
   return result;
 }
 
-// §5.101: 確定の束ねの `.ports` は重なりの検出が空なので、`ports:` へそのまま渡さない（展開して渡す形も）。
-// 地図の描画の `render.ports` はカメラなどの入口で、確定とは関係しない。変数へ受けてから渡す形は拾わない。
+// §5.101: 確定処理の束ねの `.ports` は重なり検出が空のため、`ports:` へそのまま渡さない（展開して渡す形も
+// 同様）。地図描画用の `render.ports` はカメラなどの入口であり、確定処理とは関係しない。変数に代入してから
+// 渡す記述は検出対象外。
 function bundledPortsPassed(source: ts.SourceFile): string[] {
   const isBundled = (value: ts.Expression): boolean => {
     const target = unwrap(value);

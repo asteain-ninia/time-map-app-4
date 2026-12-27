@@ -1,4 +1,4 @@
-// B379: 直轄領の開始年を上位領域の生まれる前まで動かすと、直轄領だけを束ねる集約地物が残っていた。
+// B379: 直轄領の開始年を上位領域の開始前まで動かすと、直轄領だけを束ねる集約地物が残っていた。
 import { describe, expect, it } from 'vitest';
 import { changeStart } from '../anchor-series';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';

@@ -299,11 +299,11 @@ describe('buildTmap が書く ZIP の形（B24）', () => {
 
 });
 
-// Sol レビュー2周目 #1 — サイズ宣言を書き換えたファイルでも「実測」で打ち切れること。
-// 旧実装(unzipSync)は宣言値でしか制御できず、宣言を小さく書き換えたエントリの展開
-// 作業量を制限できなかった。streaming 化後は実際の出力バイト数で中断する。
-// Sol レビュー3周目 #2/#4 の退行防止 — unzipSync 版が完全性(切り詰めZIP)と
-// プレフィックス付き/非ZIP を正しく扱うこと(round-2 streaming 版で退行→revert)。
+// Sol レビュー2周目 #1 — サイズ宣言を書き換えたファイルでも実測値で打ち切れること。旧実装
+// (unzipSync) は宣言値でしか制御できず、宣言を小さく書き換えたエントリの展開量を制限できなかった。
+// streaming 化後は実際の出力バイト数で中断する。Sol レビュー3周目 #2/#4 の退行防止 — unzipSync
+// 版が完全性 (切り詰め ZIP) とプレフィックス付き・非 ZIP を正しく扱うこと (2周目の streaming 版で
+// 退行したため revert)。
 describe('readTmap completeness + ZIP tolerance (Sol round-3 #2/#4)', () => {
   it('a TRUNCATED archive (cut before the central directory) is rejected, not read with dropped entries', () => {
     const full = buildTmap({

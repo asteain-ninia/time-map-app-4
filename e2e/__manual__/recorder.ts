@@ -261,8 +261,8 @@ export function manualWorkRoot(): string {
 }
 
 /**
- * 録画の 1 回ぶんの一時の置き場を作る（{@link manualWorkRoot} の下）。親に利用者のフォルダの名前が入っていれば、
- * 作らずに止まる（動画に映さない）。親を作れないときは `MANUAL_WORK_ROOT` で別の場所を指す。
+ * 録画の 1 回分の一時フォルダを作る（{@link manualWorkRoot} の下）。親に利用者のフォルダ名が含まれていれば、
+ * 作らずに停止する（動画に映さないため）。親フォルダを作れないときは `MANUAL_WORK_ROOT` で別の場所を指定する。
  */
 export function makeScenarioWorkDir(): string {
   const root = manualWorkRoot();

@@ -69,10 +69,10 @@ const SiteSchema = z.object({
 });
 
 /**
- * 操作の手順の 1 つ。動画の時刻は、動画の記録（録画の土台 `e2e/__manual__/recorder.ts` が動画の横に書く
- * `<動画の名前>.json`）の操作の名前で指す: `label` がその名前、`nth` は同じ名前が記録に 2 回以上あるときの
- * 何回目か（1 から）。録り直すと、時刻は新しい記録から引き直される。
- * 記録に名前の無い操作を指す手順だけは、`at` に動画の時刻（`m:ss`）を手で書く（録り直したら手で合わせる）。
+ * 操作の手順の 1 つ。動画の時刻は、操作ログ（録画スクリプト `e2e/__manual__/recorder.ts` が動画と同じ
+ * フォルダに出力する `<動画の名前>.json`）の操作名で指定する。`label` がその操作名で、`nth` は同じ名前が
+ * ログに 2 回以上あるときの何回目か（1 から）を表す。録り直すと、時刻は新しいログから取得し直される。ログに
+ * 名前のない操作を指す手順だけは、`at` に動画の時刻（`m:ss`）を手で書く（録り直したら手で合わせる）。
  */
 const stepSchema = z.union([
   z.object({ label: z.string().min(1), nth: z.number().int().min(1).optional(), text: z.string().min(1) }).strict(),
@@ -253,9 +253,9 @@ function paragraphs(texts: readonly string[]): string {
 }
 
 /**
- * 手順の時刻を決める。`label` の手順は、動画の記録（`logPath`）のその名前の操作を始めた時刻（秒は切り捨てる）。
- * `at` の手順は、書いてある時刻。名前が記録に無い・何回目かが決まらない・前の手順より前の時刻になるときは、
- * 黙って合わせずに止まる（録り直しで操作の並びが変わったのに、ページが古いままのとき）。
+ * 手順の時刻を決める。`label` の手順は、操作ログ（`logPath`）でその名前の操作を開始した時刻（秒は切り捨てる）。
+ * `at` の手順は、書いてある時刻。名前がログにない・何回目かを特定できない・前の手順より前の時刻になるときは、
+ * 自動調整せずエラーで止める（録り直しで操作の並びが変わったのに、ページが古いままのとき）。
  */
 function timeSteps(steps: readonly Step[], logPath: string, where: string): TimedStep[] {
   let operations: z.infer<typeof RecordingLogSchema>['operations'] | null = null;
@@ -502,8 +502,8 @@ function renameSiteDir(from: string, to: string): void {
 }
 
 /**
- * `to` を `from` の中身に入れ替える（`from` は無くなる）。前の `to` は、新しい物を置けてから消す。
- * 置けなかったら前の `to` を戻す。
+ * `to` を `from` の中身に入れ替える（`from` はなくなる）。前の `to` は、新しいものを配置できてから
+ * 消す。配置できなければ前の `to` を戻す。
  */
 function replaceDir(from: string, to: string): void {
   if (!existsSync(to)) {

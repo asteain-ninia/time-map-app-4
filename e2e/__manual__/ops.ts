@@ -54,8 +54,8 @@ export async function openOpsBase(
 }
 
 /**
- * 検査（録画の後）: メニューの［ファイル］→［名前を付けて保存］で `files.savedPath` へ書く。保存で終わらない節が、
- * 録画した操作の結果をファイルにして確かめるのに使う（録画には入らない）。
+ * 検査（録画後）: メニューの［ファイル］→［名前を付けて保存］で `files.savedPath` へ保存する。保存で終わらない
+ * セクションが、録画した操作の結果をファイルとして確認するのに使う（録画には含まれない）。
  */
 export async function saveAsForCheck(page: Page, files: ScenarioFiles): Promise<void> {
   await page.getByTestId('menu-file').click();

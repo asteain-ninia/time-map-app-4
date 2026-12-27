@@ -337,8 +337,8 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
   });
 
   it('create→ExistingTop: 生成中間集約と既存最上位の飾りの年が重ならなくても受理する', () => {
-    // leaf(0-50) を、既存最上位 root(1000-2000) の下へ新規中間集約を挟んで接続する。
-    // root は切り口に居るのでその時刻に存在する。飾りの年の重なりでは断らない。
+    // leaf(0-50) を、既存の最上位 root(1000-2000) の下へ新規の中間集約を挟んで接続する。root は
+    // 対象時刻の集合に含まれているので、その時刻に存在する。飾りの年の重なりでは拒否しない。
     const features = [agg('root', 'root', 1000, 2000), leaf('leaf', 'leaf', 0, 50)];
     const decision = parentCreateWithTerminal(
       { name: '自治領' },
@@ -753,7 +753,7 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
 
   it('vertexStore 指定で確定後検証が形状=和・隙間なし検査まで実行する (基準 5 中核)', () => {
     // 矩形末端 c を集約 B の下へ移す。vertexStore を渡すと validateHierarchy が
-    // checkAggregateShapes (形状=和・隙間なし) を実行する。単一子なので隙間なし → 受理。
+    // checkAggregateShapes（形状=和・隙間なし）を実行する。単一の子なので隙間がなく、受理される。
     const A = squareLeaf('Ahost', 0, 0); // ダミー: 末端 c を一旦どこかに置く
     void A;
     const c = squareLeaf('c', 5, 5, 0, 100, 'A');

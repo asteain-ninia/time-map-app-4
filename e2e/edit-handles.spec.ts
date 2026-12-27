@@ -180,8 +180,8 @@ test.describe('HB3-9 — 編集モードで選択地物に編集ハンドルが�
       await expect.poll(async () => (await primitiveCounts(page)).handle).toBe(0);
       await armVertexTool(page); // 頂点を相手にするのは「頂点」の道具（B114）。
 
-      // (1) アクティブ地物ゼロのまま、頂点を直接クリック。activeFeature は空のままで、
-      //     頂点選択だけが立つ — その所有地物の頂点ハンドルが描かれなければならない。
+      // (1) アクティブ地物が無いまま、頂点を直接クリック。activeFeature は空のままで、
+      // 頂点選択だけが有効になり、その頂点を持つ地物の頂点ハンドルが描かれる必要がある。
       const [vx, vy] = corners[0]!;
       await page.mouse.click(vx, vy);
       await expect(page.getByTestId('app-active-vertex')).toHaveText(/\S/);

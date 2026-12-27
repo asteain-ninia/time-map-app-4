@@ -951,9 +951,9 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
         },
       ]),
     ], calendar));
-  // 実効の所属で読む（B191 段階4）。存続期間の編集は所属を外す錨を書かなくなったので、
-  // 終わらせた上位領域を指す記録はそのまま残り、その区間は最上位と読まれる。生の
-  // `parentId` を見ると、終わらせた後も P を指して見える。居ない年は undefined、最上位は null。
+  // 実効の所属で読む（B191 段階4）。存続期間の編集では所属を外す歴史の錨を書かなくなったため、
+  // 終了した上位領域を指す記録がそのまま残り、その区間は最上位とみなされる。生の`parentId` を
+  // 見ると、終了後も P を指しているように見える。存在しない年は undefined、最上位は null。
   const parentAt = (r: DomainRoot, id: string, year: number): string | null | undefined => {
     const slice = existingSliceAt(r.histories, timePointYear(year), calendar);
     const f = slice.features.find((x) => x.id === asFeatureId(id));

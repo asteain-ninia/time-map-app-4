@@ -43,7 +43,7 @@ describe('5,000 件ですべての年から削除: 塗り直しの確定・取�
       const command = createDeleteFeatureCommandForRoot(root, target);
       expect(command).not.toBeNull();
       const wrapped = maybeComposeAutoRecolor(command!, root, time);
-      // パレットに無い色は塗り直しの答えと違うので、塗り直しを抱えた命令になる（測る対象がある）。
+      // パレットにない色は塗り直しの結果と違うので、塗り直しを含む命令になる（計測対象になる）。
       expect(wrapped).not.toBe(command);
 
       let history = createHistory(root, 100);

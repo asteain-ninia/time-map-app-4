@@ -61,9 +61,9 @@ async function setWindow(
 }
 
 /**
- * 横に切れている文（`overflow` が見えない器で `scrollWidth > clientWidth`）のうち、
- * 「省略記号で切っていない」または「自分か先祖の title が全文を含まない」ものを集める。
- * title は **全文を含む**ことまで見る（別の文の title を先祖から借りただけのものを通さない）。
+ * 横に切れている文（`overflow` が非表示のコンテナで `scrollWidth > clientWidth`）のうち、
+ * 「省略記号で切っていない」または「自身か先祖要素の title が全文を含まない」ものを集める。title は
+ * **全文を含む**ことまで確認する（別の文の title が先祖要素に付いただけのものを通さない）。
  */
 async function silentCuts(page: Page): Promise<string[]> {
   return page.evaluate(() => {

@@ -41,8 +41,8 @@ const calendar = getCalendar('gregorian');
 const MOVE_YEAR = 1200;
 
 /**
- * 集約地物 P と子 a・b・c が、どれも 1000 年・1200 年に自分の歴史の錨を持つ（ファイルを開いた後の形。B58）。
- * 外に最上位の末端 Q と、関係の無い末端 Z を置く。
+ * 集約地物 P とその子 a・b・c が、いずれも 1000 年・1200 年に自身の歴史の錨を持つ（ファイルを読み込んだ後の
+ * 状態。B58）。ほかに最上位の末端地物 Q と、無関係な末端地物 Z を配置する。
  */
 function nestedRoot(): DomainProject {
   const entries = [1000, MOVE_YEAR].map((year) => {

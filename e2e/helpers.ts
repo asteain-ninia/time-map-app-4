@@ -85,9 +85,8 @@ export interface LaunchedApp {
 /** {@link launchApp} の追加指定（既定は何も足さない）。 */
 export interface LaunchOptions {
   /**
-   * Electron へ追加で渡す起動引数。表示倍率を変えた検査
-   * （`--force-device-scale-factor=1.25`）のように、**起動時にしか効かない条件**を
-   * 試すために開けてある。既定の起動は 1 つも足さない。
+   * Electron へ追加で渡す起動引数。表示倍率を変えたテスト（`--force-device-scale-factor=1.25`）
+   * のように、**起動時にしか効かない条件**を試すために用意してある。既定の起動では何も追加しない。
    */
   readonly extraArgs?: readonly string[];
   /**
@@ -104,13 +103,12 @@ export interface LaunchOptions {
 }
 
 export async function launchApp(options: LaunchOptions = {}): Promise<LaunchedApp> {
-  // 初回起動のガイド（FR-118 / 設計書 §H.3。増分 6）は **既定で出る**。既定の設定で
-  // 起動するたびに出るので、**launchApp の 1 か所で畳む** ―― spec ごとに畳む形にすると、
-  // 次に spec を足した人が忘れて「板の外を押したのに何も起きない」で悩む（増分 5 の
-  // 「板を先に閉じる」の申し送りと同じ型）。**「今後表示しない」ではなく「閉じる」**を
-  // 押す ―― 設定を書くと、設定そのものを見る検査が汚れる。
-  // 既定はここで終わる（検査ごとに起動し直す）。使い回しは E2E_LAUNCH_MODE を指定したときだけ
-  // （e2e/shared-launch.ts、開発ガイド §1.12）。
+  // 初回起動のガイド（FR-118 / 設計書 §H.3。増分 6）は **既定で表示される**。既定の設定で
+  // 起動するたびに出るので、**launchApp の 1 か所で閉じる** ―― spec ごとに閉じる形にすると、次に
+  // spec を足した人が忘れて「ダイアログの外を押したのに何も起きない」で悩む（増分 5 の「板を先に
+  // 閉じる」の申し送りと同じ型）。**「今後表示しない」ではなく「閉じる」**を押す ―― 設定を
+  // 書くと、設定そのものを確認する検査に影響する。既定はここで終わる（検査ごとに起動し直す）。使い
+  // 回しは E2E_LAUNCH_MODE を指定したときだけ（e2e/shared-launch.ts、開発ガイド §1.12）。
   const childEnv = childEnvFor(options);
   if (launchMode() === 'fresh') {
     const launched = await startElectron(options, childEnv);
@@ -711,8 +709,8 @@ export async function tryCommitSquareFace(
 }
 
 /**
- * 正方形の面を 1 つ確定する。うまくいかない所は異常として書き留めて続ける（探索用）。
- * 重なりの解決を求められたときの片付けは、呼び出し側が渡す。
+ * 正方形の面を 1 つ確定する。失敗した箇所は異常として記録して続ける（探索用）。重なりの解決を
+ * 求められたときの処理は、呼び出し側が渡す。
  */
 export async function commitSquareFaceRecording(
   page: Page,
@@ -797,8 +795,8 @@ export function besideSquareX(
 }
 
 /**
- * 入力層の中央に既定サイズ (~240×240 px) の正方形の面を 1 つ確定する。
- * 「とにかく面が 1 つ要る」spec の入口。中心・4 隅・id を返す。
+ * 入力層の中央に既定サイズ (~240×240 px) の正方形の面を 1 つ作成して確定する。面が 1 つ必要な
+ * テスト（spec）向けのヘルパ。中心・4 隅・id を返す。
  */
 export async function commitOneFace(page: Page): Promise<CommittedFace> {
   await armAddAreaTool(page);
@@ -1084,8 +1082,8 @@ export interface ProjectStats {
 }
 
 /**
- * いま開いているプロジェクトの規模を読む (T-2 の隠し観測)。一覧の行は名前しか運ばず、頂点数は
- * 画面のどこにも出ないので、実データの規模を受け入れ条件にするにはこの口が要る。
+ * いま開いているプロジェクトの規模を取得する (T-2 の隠し観測)。一覧の行には名前しか含まれず、
+ * 頂点数は画面に表示されないため、実データの規模を受け入れ条件にするにはこの関数が必要。
  */
 export async function projectStats(page: Page): Promise<ProjectStats> {
   await page.waitForFunction(
@@ -1231,9 +1229,9 @@ export async function confirmReparentDialogIfOpen(page: Page): Promise<boolean> 
 }
 
 /**
- * `count` 件の合成地物を載せる（増分 4）。受け入れ条件の「**5,000 行の合成データで
- * 台帳の DOM ノードが 20 個以下**」を実アプリで測るための投入口で、読み込みと同じ
- * 1 本（reflect）を通る。`E2E_TEST=1` のときだけ生える（本番では何も無い）。
+ * `count` 件の合成地物を読み込む（増分 4）。受け入れ条件の「**5,000 行の合成データで台帳の DOM
+ * ノードが 20 個以下**」を実アプリで測るための関数で、通常の読み込みと同じ処理（reflect）を通る。
+ * `E2E_TEST=1` のときだけ公開される（本番環境には存在しない）。
  */
 export async function loadSyntheticProject(page: Page, count: number): Promise<void> {
   await page.waitForFunction(
@@ -1258,8 +1256,8 @@ export async function loadSyntheticProject(page: Page, count: number): Promise<v
 
 
 /**
- * 1 段に並ぶ道具の `data-testid`（レールの順）。**「測る」は別の軸**（`survey-toggle`）
- * なので入っていない ―― 入れると「鍵で灰色になるか」の検査が測るまで巻き込む。
+ * 1 段に並ぶツールの `data-testid`（レールの順）。**「測る」は別の軸**（`survey-toggle`）なので
+ * 含めていない。含めると「鍵で灰色になるか」のテストが「測る」まで対象にしてしまう。
  */
 export const ALL_TOOL_TESTIDS: readonly string[] = ALL_TOOLS.map((t) => `tool-${t}`);
 

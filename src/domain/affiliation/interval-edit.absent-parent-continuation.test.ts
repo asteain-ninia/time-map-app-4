@@ -84,8 +84,8 @@ describe('editFeatureInterval — 延びた年の、前から居ない上位領�
   });
 
   it('開始年を P の始まり（50 年）より前の 30 年へ動かしても、所属は指したままで錨は増えない', () => {
-    // B191 段階 4: 30〜50 年は P が居ないので最上位と読まれるが、記録は P を指したまま 1 本。
-    // 前は 30〜50 年だけ所属を外す錨を割って書いていた。
+    // B191 段階 4: 30〜50 年は P が存在しないので最上位として扱われるが、記録は P を指したまま 1
+    // 本。前は 30〜50 年だけ所属を外す歴史の錨を分割して書いていた。
     const before = material({ pStart: 50 });
     const after = edit(before, (series) => changeStart(series, anchorOfC(before, 130), y(30), calendar));
     expect(recordsOfC(after)).toEqual(['30〜:P']);

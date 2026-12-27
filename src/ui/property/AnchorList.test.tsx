@@ -116,8 +116,8 @@ function renderEditor(selected: AnchorId): () => readonly IntervalBoundaryIntent
   return () => latest;
 }
 
-// F2 (FR-70): 継続中の錨に、ありもしない終わりの日付を見せない・作らない。［終了を指定］を押して年を打ったとき
-// だけ終わりが付く。
+// F2 (FR-70): 継続中の錨に、存在しない終了日を表示・作成しない。［終了を指定］を押して年を入力したときだけ
+// 終了日が付く。
 describe('存続期間の欄 — 継続中の錨に終わりの日付を作らない (F2)', () => {
   const endYearB = () => screen.getByTestId('anchor-interval-end-a2-year') as HTMLInputElement;
   const endClearB = () => screen.getByTestId('anchor-interval-end-a2-clear');
@@ -461,8 +461,8 @@ describe('錨表の操作性（C1）', () => {
   });
 
   it('Home / End は「全件の端」へ跳ぶ（既定の窓の端で止まらない。増分 3）', () => {
-    // 既定の母数は現在時刻の前後 12 本＝88..112 に切られている。そのまま窓の端で
-    // 止まると「いちばん古い錨へ行った」という読みと食い違うので、全件の端へ行く。
+    // 既定の表示対象は現在時刻の前後 12 本（88..112）に切られている。そのまま表示範囲の端で止まると
+    // 「いちばん古い錨へ移動した」という解釈と食い違うので、全件の端へ移動する。
     const picked: AnchorEntry[] = [];
     renderBig(asAnchorId('k100'), (e) => picked.push(e));
     const list = screen.getByTestId('anchor-list');
@@ -480,9 +480,9 @@ describe('錨表の操作性（C1）', () => {
     // 広がる前は「近くだけ」なので［全部見る］が出ている。
     expect(screen.getByTestId('anchor-list-expand')).toBeInTheDocument();
     fireEvent.keyDown(list, { key: 'Home' });
-    // 広がったので［近くのみ表示］へ入れ替わる（＝母数が全件になった印。この部品は
-    // 選択を親から受け取る「制御される部品」なので、跳んだ先が DOM に載るかは
-    // 親が選択を書き換えたあとの話であり、ここでは母数が広がったことだけを見る）。
+    // 表示範囲が広がったので［近くのみ表示］に切り替わる（表示対象が全件になった印）。この
+    // コンポーネントは選択を親から受け取る制御コンポーネントなので、移動先が DOM に反映されるかは
+    // 親が選択を書き換えたあとの話であり、ここでは表示範囲が広がったことだけを確認する。
     expect(screen.getByTestId('anchor-list-collapse')).toBeInTheDocument();
     expect(screen.queryByTestId('anchor-list-expand')).toBeNull();
   });

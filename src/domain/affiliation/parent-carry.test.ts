@@ -143,9 +143,9 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
   });
 
   it('重なる記録の先のものが終わって親が入れ替わる形でも、次に来る記録の始まりを返す', () => {
-    // G の記録が 2 つ重なる: X の錨に載った G（0〜10 年、親は X）が先に効き、G 自身の
-    // 記録（0 年から、親は A）は 10 年に先のものが終わってから表に出る。10 年に始まる
-    // 記録は無いので、答えはその後に最初に来る記録の始まり（20 年の関係の無い地物）になる。
+    // G の記録が 2 つ重なる: X の歴史の錨に載った G（0〜10 年、親は X）が優先され、G 自身の記録（0
+    // 年から、親は A）は 10 年に先のものが終わってから有効になる。10 年に始まる記録はないため、
+    // 答えはその後に最初に来る記録の始まり（20 年の関係のない地物）になる。
     const unrelatedStart = timePointYear(20);
     const histories: FeatureHistory[] = [
       {
@@ -170,8 +170,8 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
     const starts = recordStarts(histories, calendar);
     expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, starts, index))
       .toBe(unrelatedStart);
-    // 候補を渡さない形でも同じ。10 年から下に居るが、その区間に記録の始まりが無い間
-    // （15 年まで）で区切れば当たらない。
+    // 候補を渡さない場合でも同じ。10 年から下にあるが、その区間に記録の始まりがない期間（15
+    // 年まで）で区切れば当たらない。
     expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, undefined, index))
       .toBe(unrelatedStart);
     expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), timePointYear(15), calendar, undefined, index))

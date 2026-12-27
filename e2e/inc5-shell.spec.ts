@@ -119,8 +119,8 @@ test.describe('増分 5a — 固定行のシェル（地図セルは窓の大き
       const tops: { width: number; top: number }[] = [];
       for (const width of [1600, 1280, 1024, 800]) {
         await page.setViewportSize({ width, height: 800 });
-        // レイアウトが落ち着くのを「同じ値が 2 回続いたら止まった」で待つ
-        // （固定の待ち時間は環境で揺れる＝増分 4 の全件ゲートの教訓）。
+        // レイアウトが落ち着くのを「同じ値が 2 回連続したら変化が止まった」という条件で待機する
+        // （固定の待ち時間は環境によって結果がばらつくため。増分 4 の全件ゲートの教訓）。
         let last = -1;
         await expect
           .poll(async () => {
@@ -1007,8 +1007,8 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
   }
 
   test('K-2: 台帳 #12 の頂点の候補一覧は、出ていても地図の他所の押下が入力層に届き、閉じたら居座らない', async () => {
-    // 増分 8A。候補一覧は **一時の吹き出し**（板ではない）なので、出ているあいだも覆って
-    // よいのは一覧の矩形だけで、残りの点は地図の入力層へ届かなければならない。
+    // 増分 8A。候補一覧は **一時的なポップアップ**（パネルではない）なので、表示中でも
+    // 覆ってよいのは一覧の矩形だけで、残りの点は地図の入力層に届く必要がある。
     const { app, page } = await launchApp();
     try {
       const at = await openVertexCandidatesOnTinySquare(page);
@@ -1076,8 +1076,9 @@ async function scrollbarWidth(page: Page, selector: string): Promise<number> {
 }
 
 /**
- * 窓の大きさを変えたあと、対象の矩形が落ち着くまで待つ。**固定の待ち時間は環境で揺れる**
- * （増分 4 の全件ゲートの教訓）ので「同じ値が 2 回続いたら止まった」で待つ。
+ * ウィンドウのサイズを変更したあと、対象の矩形が落ち着くまで待機する。**固定の待ち時間は
+ * 環境によって結果がばらつく**（増分 4 の全件ゲートの教訓）ため、「同じ値が 2 回連続したら変化が
+ * 止まった」という条件で待つ。
  */
 async function settleLayout(page: Page, testId: string): Promise<void> {
   let last = '';
@@ -1162,8 +1163,8 @@ test.describe('手直し D2 — 左のレールは縦に収まり、文字も切
           over,
           `${width}×${height} でレールが縦に ${over}px あふれている`,
         ).toBeLessThanOrEqual(1);
-        // あふれの実害は「スクロールバーが出て道具の幅がさらに痩せる」ことなので、
-        // 出ていないことそのものも測る。
+        // あふれの実害は「スクロールバーが出てツールの幅がさらに狭まる」ことなので、
+        // スクロールバーが出ていないことも確認する。
         const bar = await scrollbarWidth(page, '.app-shell__toolbar');
         expect(
           bar,
@@ -1312,8 +1313,8 @@ test.describe('手直し D3 — 設定欄の畳み「≫」', () => {
 
       const overflow = page.getByTestId('option-bar-overflow');
       if ((await overflow.count()) === 0) {
-        // 設定欄に載っている部品が少なくて畳む必要が無い窓では、この検査は空振りする。
-        // そのときは「パネルが存在しないこと」だけ確かめて終える（居座りようがない）。
+        // 設定欄の部品が少なく折りたたむ必要がないウィンドウでは、このテストは対象外になる。その
+        // 場合は「パネルが存在しないこと」だけ確認して終える（表示が残ることがない）。
         await expect(page.getByTestId('option-bar-overflow-panel')).toHaveCount(0);
         return;
       }
@@ -1416,8 +1417,8 @@ test.describe('増分 5 の手直し B1 — Esc の階段は 1 回で 1 段だ�
     // 消していた。
     const { app, page } = await launchApp();
     try {
-      // 重ならない位置に 2 つ描く（FR-29: 他の面の内側には頂点を置けない）。座標は
-      // 入力層の実寸から解く ―― 固定 px で書くと窓の大きさで外れる（増分 1 の教訓）。
+      // 重ならない位置に 2 つ描く（FR-29: 他の面の内側には頂点を置けない）。座標は入力層の実寸から
+      // 計算する。固定 px で指定するとウィンドウサイズによって位置がずれる（増分 1 の教訓）。
       await armAddAreaTool(page);
       const box = await addInputLayerBox(page);
       const half = Math.round(Math.min(box.width, box.height) * 0.14);
@@ -1683,8 +1684,8 @@ test.describe('司令塔の決定 (5) — 切った側・穴あけの新地物�
       await expect(form).toBeVisible();
       // 上位領域はドメインが元の末端地物から継ぐ（FR-45）ので、その欄は出さない。
       await expect(page.getByTestId('add-parent')).toHaveCount(0);
-      // 帯の確定欄は［キャンセル］だけ。［1 つ戻す］も引っ込む（押せると確定済みの形から
-      // 頂点が黙って 1 つ減る）。
+      // 帯の確定欄には［キャンセル］だけを表示する。［1 つ戻す］も非表示になる（押せると確定済みの
+      // 形から頂点が気づかないうちに 1 つ減る）。
       await expect(page.getByTestId('drill-cancel')).toBeVisible();
       await expect(page.getByTestId('drill-confirm')).toHaveCount(0);
       await expect(page.getByTestId('drill-undo')).toHaveCount(0);

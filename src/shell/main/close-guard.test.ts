@@ -148,8 +148,8 @@ describe('close ブリッジ: 未保存確認が許可するまで閉じない (
   });
 
   it('所見1: 生きているレンダラは ACK を返すので確認を素通ししない（ロード状態に依存しない）', () => {
-    // 中断ナビゲーション後でも、元 document(App+購読者) が生きていれば ACK が返る。ACK を
-    // 受けたら「購読者実在」なので ackTimeout を解除し、判定を待つ（勝手に閉じない）。
+    // ナビゲーションを中断した後でも、元の document (App と購読者) が維持されていれば ACK が返る。
+    // ACK を受けたら購読者が存在すると判断し、ackTimeout を解除して判定を待つ（勝手に閉じない）。
     const { h, hub, guard } = wired();
     expect(guard.onCloseAttempt()).toBe(CLOSE_DECISION.Block);
     expect(h.armedTimers()).toBe(1); // ACK 待ちタイマー armed
@@ -206,8 +206,8 @@ describe('close ブリッジ: 未保存確認が許可するまで閉じない (
 
 describe('所見1（最終レビュー）: ACK タイムアウト ≠ 購読者不在 — 自動では閉じずダイアログで確認', () => {
   it('ACK が来なくても自動では閉じない: ネイティブ確認ダイアログを 1 枚だけ提示する', () => {
-    // 旧実装は ackTimeout で「購読者不在」とみなし確認を省略して閉じた。フリーズした
-    // （生きているが JS がブロックした）未保存レンダラを黙って閉じる fail-closed 契約の破れ。
+    // 旧実装は ackTimeout で購読者不在とみなし、確認を省略して閉じていた。これでは、生きているが JS
+    // がブロックしてフリーズした未保存のレンダラを黙って閉じてしまい、fail-closed の契約に反する。
     const { h, guard } = wired();
     guard.onCloseAttempt();
     expect(h.closeWindow).not.toHaveBeenCalled();

@@ -676,8 +676,9 @@ describe('constrainSlide — boundary identity for highlight (受け入れ基準
 });
 
 describe('constrainSlide — 始点が候補の境界のほんの内側のとき（バグ狩り 2026-11-08 の 2 回目 1-7）', () => {
-  // 隣と共有している辺に頂点を足すドラッグ: 押した点は量子化の丸めで隣の面のほんの内側に読まれる。
-  // 以前は目的地が外でも「めり込む成分を落とす」が効き、離れる向きの引きまで消えた。
+  // 隣と共有している辺に頂点を足すドラッグ。押した点は量子化の丸めで隣の面のわずかに内側と
+  // 判定される。以前は目的地が外でも「めり込む成分を落とす」処理が効き、離れる向きのドラッグまで
+  // 消えていた。
   const JUST_INSIDE = coord(0.0000001, 2);
 
   it('隣から離れる向きなら、そのまま動ける', () => {
@@ -762,7 +763,7 @@ describe('constrainSlide — 始点が候補の境界のほんの内側のとき
   });
 });
 
-/** 線分 a→b を刻んで、どの点も候補の厳密な内側に無いことを見る（下書きが隣を横切って見えないこと）。 */
+/** 線分 a→b を細かく分けて、どの点も候補の厳密な内側にないことを確認する（下書きが隣を横切って見えないこと）。 */
 function legStaysOutside(a: { lon: number; lat: number }, b: { lon: number; lat: number }, polygons: readonly GeoPolygon[]): boolean {
   for (let i = 0; i <= 64; i += 1) {
     const k = i / 64;

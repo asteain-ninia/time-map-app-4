@@ -175,10 +175,11 @@ function directTerritoryRoot(): {
 }
 
 /**
- * FR-37 直轄領構成の OVERLAP 版 (レビュー LOW #4 の空白を埋める): 親の直轄領 [0,10]² の
- * 内側に子 [4,8]² が入れ子で重なる。`leafAtPoint` の勝者決定は「後の履歴が上」= `featuresAt`
- * の走査順であって階層の深さではないので、重なり部分をクリックしたときに「ナイフが拾うリーフ」と
- * 「レンダラが最前面に描くリーフ」が一致するかは離れた構成では一度も検証されていなかった。
+ * FR-37 直轄領構成の OVERLAP 版 (レビュー LOW #4 の空白を埋める): 親の直轄領 [0,10]² の内側に子
+ * [4,8]² が入れ子で重なる。`leafAtPoint` の勝者決定は「後の履歴が上」= `featuresAt` の
+ * 走査順であって階層の深さではない。そのため、重なり部分をクリックしたときに「ナイフが選択する
+ * リーフ」と「レンダラが最前面に描画するリーフ」が一致するかは、離れた構成では一度も
+ * 検証されていなかった。
  */
 function overlappingTerritoryRoot(): {
   root: DomainRoot;
@@ -231,8 +232,8 @@ describe('W3-A ナイフ対象取得 — 集約表示でもクリック位置の
     const shape = ports.resolveLeafShape(childAId);
     expect(shape).toBeDefined();
     expect(contains(shape, { lon: 2, lat: 2 })).toBe(true);
-    // 真の集約体は shapeless (FR-35) なので、集約体 id では強調形状が出ない=
-    // 旧経路(集約体を対象にして leafShapeAt を引く)が強調ゼロだった証拠。
+    // 真の集約体は shapeless (FR-35) のため、集約体 id では強調形状が出ない。これは、旧経路
+    // （集約体を対象にして leafShapeAt を引く）では強調が 0 だったことの裏付けになる。
     expect(ports.resolveLeafShape(aggId)).toBeUndefined();
   });
 

@@ -88,8 +88,8 @@ export function readTrackedDataset(ds: Extract<SourceDataset, { kind: 'tracked' 
 }
 
 /**
- * データを読む。追跡している物は `manual/data/` から読む。取り寄せる物は置き場から読み、無ければ取り寄せて置く。
- * どれも SHA-256 を照合し、違えば例外を投げる。
+ * データを読み込む。追跡しているものは `manual/data/` から読み込む。取得するものは保存先から読み込み、無ければ
+ * 取得して保存する。いずれも SHA-256 を照合し、一致しなければ例外を投げる。
  */
 export async function ensureDataset(key: DatasetKey, cacheDir: string): Promise<Uint8Array> {
   const ds: SourceDataset = DATASETS[key];

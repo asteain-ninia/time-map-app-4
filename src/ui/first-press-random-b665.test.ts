@@ -70,8 +70,8 @@ const drawEnclave = (steps: readonly Step[]): RingAddDraft =>
   }, startDraft(asFeatureId('A')));
 
 /**
- * 最初の点を押す操作を使わずに、同じ形を描いた作図。角の無い並びが世界を一周するならその並び、しなければ、最後に押した所へ
- * 最初の点と同じ場所の点を手で置いた並び。
+ * 最初の点を押す操作を使わずに、同じ形を描く作図。角の無い点の並びが世界を一周する場合はその並びを使い、一周しない
+ * 場合は、最後に押した位置の後に最初の点と同じ位置の点を手動で置いた並びを使う。
  */
 function drawnByHand(steps: readonly Step[]): AddSession {
   const place = (points: readonly LonLat[]): AddSession => drawFace(points);

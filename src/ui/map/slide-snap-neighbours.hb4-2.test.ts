@@ -319,9 +319,9 @@ function holeTouchingTerritoryProject(): DomainProject {
 }
 
 /**
- * `sharedEdgeProject` と同じ A / B に加え、B が **共有頂点を含まない離島片** を
- * もう一つ持つ多角形地物であるプロジェクト。B は sv-top を引用するので「連動する
- * 地物」だが、離島片そのものは一切動かない = 静止した障害物のまま。
+ * `sharedEdgeProject` と同じ A / B に加え、B が **共有頂点を含まない離島片** をもう 1 つ持つ
+ * 多角形地物であるプロジェクト。B は sv-top を参照するため「連動する地物」だが、離島片そのものは
+ * 一切動かず、静止した障害物のままになる。
  */
 function multiPieceNeighbourProject(): DomainProject {
   const aBl = createVertex(asVertexId('a-bl'), createCoordinate(0, 0));
@@ -366,11 +366,12 @@ function multiPieceNeighbourProject(): DomainProject {
 }
 
 describe('HB4-2 fix-forward (敵対レビュー #1/#2/#3): 連動地物は内外判定の候補にしてはならない', () => {
-  // #1 — `neighboursAt` は screen→world の **生の double** を受け取るが、`constrainSlide` は
-  // `quantizeCoordinate(target)` で 1e-7 グリッドへ丸める。連動地物の輪郭を「生の preview」で
-  // 組み直すと、候補ポリゴンの頂点(生)と内外判定される点(量子化後)が最大 5e-8 ずれ、
-  // pointInPolygon が Boundary ではなく Inside を返して偽の滑りが起きる。CORE テストの
-  // (13,7) がちょうどグリッド上に乗っているだけで、実機の座標はまず乗らない。
+  // #1 — `neighboursAt` は screen→world 変換後の **丸めていない double** を受け取るが、
+  // `constrainSlide` は `quantizeCoordinate(target)` で 1e-7 のグリッドへ丸める。連動する地物の
+  // 輪郭を丸める前の preview で組み直すと、候補ポリゴンの頂点（丸める前）と内外判定される点
+  // （量子化後）が最大 5e-8 ずれる。その結果、pointInPolygon が Boundary ではなく Inside を返し、
+  // 誤った滑りが起きる。CORE テストの (13,7) はちょうどグリッド上に乗っているだけで、実機の
+  // 座標はまず乗らない。
   it('サブグリッド摂動を掛けた target でも連動地物へは素通りする(グリッド上か否かに依存しない)', () => {
     const root = sharedEdgeProject();
     const deltas = [-4.9e-8, -3e-8, -1e-8, 0, 1e-8, 3e-8, 4.9e-8];
@@ -400,11 +401,11 @@ describe('HB4-2 fix-forward (敵対レビュー #1/#2/#3): 連動地物は内外
     expect(slid.boundaries).toEqual([]);
   });
 
-  // #3 — constrainSlide は「start は候補の外側」を前提に最終フォールバック `pos = start` を
-  // 置いている(slide.ts の constrainSlide 後段の最終フォールバック注記)。呼び出し側が渡す candidates がその前提を破ると
-  // ドラッグ全体が押下点で凍結する。`session.start` は updateDrag で更新されない(押下点に固定)
-  // ので、1フレームのグリッチではなくジェスチャ終了までの固着になる。
-  // ⇒ 近傍クエリの不変条件として「どの候補ポリゴンも start を strictly inside に含まない」を固定する。
+  // #3 — constrainSlide は「start は候補の外側」を前提に最終フォールバック `pos = start` を置いている（slide.ts の
+  // constrainSlide 後段の最終フォールバック注記）。呼び出し側が渡す candidates がその前提を破ると、ドラッグ全体が
+  // 押下点で固定されて動かなくなる。`session.start` は updateDrag で更新されない（押下点に固定）ため、1
+  // フレームだけの乱れではなく操作終了までの固着になる。⇒ 近傍クエリの不変条件として「どの候補ポリゴンも start を
+  // 厳密に内部（strictly inside）に含まない」ことを保証する。
   it('候補ポリゴンは decidedly 静止幾何のみ — ドラッグ開始点を内部に含む候補を返さない', () => {
     const root = sharedEdgeProject();
     const session = sharedVertexDrag();
@@ -448,8 +449,8 @@ describe('HB4-2 fix-forward (敵対レビュー #1/#2/#3): 連動地物は内外
     expect(slid.position.lat).toBeLessThanOrEqual(12 + 1e-9);
   });
 
-  // #3 の帰結: 一度クランプ経路に入ると `pos = start` が返り続け、頂点がカーソルに
-  // 追従しなくなる。start を押下点に固定したまま複数フレーム進めて固着しないことを固定する。
+  // #3 の結果: 一度クランプ経路に入ると `pos = start` が返り続け、頂点がカーソルに追従しなくなる。
+  // start を押下点に固定したまま複数フレーム進め、動かなくならないことをテストで確認する。
   it('複数フレーム(start は押下点に固定)を通して頂点はカーソルに追従し続ける', () => {
     const root = sharedEdgeProject();
     const session = sharedVertexDrag();
@@ -499,10 +500,10 @@ describe('HB4-2 (診断 H3): containment(親領域)も連動する自辺を壁�
     expect(containment!.polygon.some((ring) => ring.some(touchesDragged))).toBe(false);
   });
 
-  // fix-forward #1 (containment 経路): 親輪郭も **生の preview** で組み直されていたため、
-  // constrainSlide が量子化した target との 5e-8 ズレで「親領域の外」と誤判定されうる。
-  // その場合 constrainWithinParent は接続辺を除外済みなので交差を見つけられず、
-  // largestSafePrefix が start まで戻して **押下点で固着** する。
+  // fix-forward #1（containment 経路）: 親の輪郭も **丸める前の preview** で組み直されていたため、
+  // constrainSlide が量子化した target との 5e-8 のずれで「親領域の外」と誤判定されうる。その場合
+  // constrainWithinParent は接続辺を除外済みのため交差を見つけられず、largestSafePrefix が start
+  // まで戻して **押下点で動かなくなる**。
   it('サブグリッド摂動を掛けた target でも親領域の壁で固着しない', () => {
     const root = holeTouchingTerritoryProject();
     const deltas = [-4.9e-8, -1e-8, 0, 1e-8, 4.9e-8];

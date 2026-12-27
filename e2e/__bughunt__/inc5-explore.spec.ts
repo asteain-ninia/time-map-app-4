@@ -157,9 +157,9 @@ test.describe('増分 5 の探索 — 実データで全部の道具を順に持
         if (picked !== '' && after !== picked) {
           record('selection-lost-on-tool', `${tool} を構えたら選択が ${picked} → ${after}`);
         }
-        // ② Esc の階段: どの道具でも「素の状態」に必ず戻れる。
-        //   ここでは「連打したら道具が外れ、選択も空になる」ことだけを見る
-        //   （段の順序そのものは e2e/inc5-shell.spec.ts が固定している）。
+        // ② Esc キーによる段階的な解除: どのツールでも「素の状態」に必ず戻れる。ここでは
+        // 「連打したらツールが外れ、選択も空になる」ことだけを確認する（段階の順序そのものは
+        // e2e/inc5-shell.spec.ts で検証している）。
         for (let i = 0; i < 4; i += 1) await page.keyboard.press('Escape');
         const toolAfter = ((await page.getByTestId('app-active-tool').textContent()) ?? '').trim();
         // **素の状態は「選択」である。** 道具を外した状態（空）と `edit.select` は

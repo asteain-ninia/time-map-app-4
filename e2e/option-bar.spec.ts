@@ -461,8 +461,8 @@ test.describe('K-3 の機械検査 — 窓幅ごとに、素性表示の中身�
       const off = await mapAreaRect(page);
 
       await page.getByTestId('survey-toggle').click();
-      // 読み取りがオプションバーへ載ったこと自体も確かめる（「出ていないから動かない」
-      // という抜け道を塞ぐ ―― 教訓 5.49「必ず一致する対象を測ってしまう」の型）。
+      // 読み取りの表示がオプションバーに配置されていること自体も確認する（「表示されていないから
+      // 動かない」という抜け穴を防ぐため。教訓 5.49「必ず一致する対象を測ってしまう」の型）。
       await expect(page.getByTestId('survey-readout')).toBeVisible();
       await page.waitForTimeout(200);
       expect(await mapAreaRect(page), '測量 ON で地図が動いた').toEqual(off);

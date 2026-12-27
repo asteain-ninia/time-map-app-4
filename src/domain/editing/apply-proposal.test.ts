@@ -625,8 +625,8 @@ describe('applySplitProposal', () => {
       calendar,
     );
 
-    // 継承地物 f-inh の 500 スナップショットから、その非共有頂点 vi-3 を通常の形状編集で移動する
-    // （id 列は不変、body だけ移動 = 同 id・新座標）.
+    // 継承地物 f-inh の 500 年のスナップショットから、その非共有頂点 vi-3 を通常の形状編集で
+    // 移動する（id の並びは不変で、body だけ移動 = 同じ id・新しい座標）。
     const inhHist = next.histories.find((h) => h.featureId === inheritor.feature.id)!;
     const oSnap = inhHist.series.entries.find((e) => e.start.year === 500)!.anchor.snapshot;
     const oFeat = oSnap.features.find((f) => f.id === inheritor.feature.id)!;
@@ -759,8 +759,8 @@ describe('applySplitProposal', () => {
       calendar,
     );
 
-    // 新地物 f-new の 500 スナップショットから、その私的頂点 vn-1 を通常の形状編集で移動する
-    // （id 列は不変、body だけ移動 = 同 id・新座標）.
+    // 新地物 f-new の 500 年のスナップショットから、その固有の頂点 vn-1 を通常の形状編集で移動する
+    // （id の並びは不変で、body だけ移動 = 同じ id・新しい座標）。
     const nfHist = next.histories.find((h) => h.featureId === newSideFeature.id)!;
     const nSnap = nfHist.series.entries.find((e) => e.start.year === 500)!.anchor.snapshot;
     const nFeat = nSnap.features.find((f) => f.id === newSideFeature.id)!;
@@ -1086,9 +1086,10 @@ describe('applyMergeProposal', () => {
 // --- 増分 2 の手直し: 保存の意味論 -------------------------------------------
 
 describe('applyEditProposal — 保存した属性を前へ引き継ぐ（A1 / 反証 F1）', () => {
-  // 子の後の年に錨があると、その錨には直す前の **旧名** が書かれている。引き継ぎが無いと「1000 年で改名 →
-  // 2000 年で旧名に戻る」が起きる（直す前は、下位領域が上位領域の錨の中に書かれていて、兄弟を直すたびに立つ
-  // 上位領域の錨がこの形を作った。いまは記録の置き場が 1 通り（B58）で、材料も子ごとの歴史の錨に写す）。
+  // 子のより新しい年に歴史の錨があると、その錨には直す前の **旧名** が書かれている。引き継ぎが無いと「1000
+  // 年で改名 → 2000 年で旧名に戻る」が起きる（直す前は、下位領域が上位領域の錨の中に書かれていて、
+  // 兄弟地物を直すたびに作られる上位領域の錨がこの形になっていた。いまは記録の置き場が 1 通り（B58）で、
+  // データも子ごとの歴史の錨に写す）。
   function aggregateProject(): {
     root: DomainProject;
     childA: ReturnType<typeof asFeatureId>;

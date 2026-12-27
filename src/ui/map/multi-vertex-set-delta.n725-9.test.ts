@@ -304,9 +304,10 @@ describe('近傍クエリは随伴頂点まわりの障害物も返す (N725-9)'
 // ---------------------------------------------------------------------------
 
 describe('必須2 whole-turn ドラッグでも随伴の掃過箱が実掃過距離で組まれる (reachBox)', () => {
-  // 主頂点 (179.9,0) を掴んで (−179.9,0) へ = 最短 +0.2° だが生 Δlon = −359.8°。
-  // `constrainSlide` は経度ラップを持たないので実際の掃過は生距離。随伴の掃過箱を最短デルタ
-  // (0.2°) で組むと、随伴が実際に掃きうる範囲の障害物を取りこぼす。生距離 (359.8°) で組めば拾う。
+  // 主頂点 (179.9,0) を (−179.9,0) へドラッグすると、最短では +0.2° だが、折り返さない元の Δlon
+  // は −359.8° になる。`constrainSlide` は経度の折り返しを扱わないため、実際の移動範囲は折り
+  // 返さない距離になる。随伴頂点の移動範囲の矩形を最短の経度差 (0.2°) で作ると、実際に通過しうる
+  // 範囲の障害物を取りこぼす。折り返さない距離 (359.8°) で作れば検出できる。
   function wholeTurnProject(): DomainProject {
     const vs = [
       createVertex(asVertexId('wp0'), createCoordinate(179.9, 0)), // 主頂点
@@ -579,9 +580,9 @@ describe('引き戻しが起きたフレームでは主頂点のスナップが�
 
 describe('集合デルタのフレーム毎コスト', () => {
   /**
-   * 大量の静止末端 + 大量の随伴頂点を持つプロジェクト。`ringSize` で各障害物リングの頂点数を
-   * 上げると「海岸線型」(細長い末端が随伴列に沿って何万辺も走る) を再現できる。既定 4 は
-   * 従来の 4 頂点矩形と完全一致 (union / 検索回数テストの前提を壊さない)。
+   * 大量の動かない末端地物と大量の随伴頂点を持つプロジェクト。`ringSize` で各障害物リングの頂点数を
+   * 上げると、「海岸線型」（細長い末端地物が随伴頂点の並びに沿って何万辺も続く形）を再現できる。
+   * 既定値の 4 は従来の 4 頂点矩形と完全一致する（union や検索回数テストの前提を壊さない）。
    */
   function bulkProject(companionCount: number, obstacleCount: number, ringSize = 4): {
     root: DomainProject;
@@ -706,8 +707,8 @@ describe('集合デルタのフレーム毎コスト', () => {
       for (const c of movingSet.companions) edgeTotal += c.edges.length;
       return {
         edgesPerCompanion: edgeTotal / Math.max(1, movingSet.companions.length),
-        // 掃過箱が実際に障害物を掴み、拘束が有限値を返していること
-        // （空クエリを測って安心しない）。
+        // 移動範囲の矩形が実際に障害物を捉えており、拘束が有限値を返していること（空の検索結果を
+        // 測って問題ないと判断しないため）。
         sane:
           movingSet.companions.length === companionCount &&
           movingSet.companions.some((c) => c.edges.length > 0) &&
@@ -772,9 +773,9 @@ describe('集合デルタのフレーム毎コスト', () => {
   }, 20_000);
 
   it('広域に散った選択 (union 箱が退化) でも各随伴が自分の障害物を受け取る', () => {
-    // 随伴 2 点を lat 0 と lat 500 に離して置く。union 箱の面積は個別箱の総和の
-    // 16 倍をはるかに超えるので頂点別プローブへ落ちる — そこでも拘束は落ちない
-    // (「N が大きいから諦める」degrade は禁止, 教訓 5.7)。
+    // 随伴頂点の 2 点を lat 0 と lat 500 に離して置く。全体を囲む矩形（union）の面積は個別の矩形の
+    // 総和の 16 倍をはるかに超えるため、頂点ごとの調査に切り替わる。その場合でも拘束は効き続ける
+    // （「N が大きいから諦める」ような機能縮小は禁止。教訓 5.7）。
     const vertices = [
       createVertex(asVertexId('s-0'), createCoordinate(0, 0)), // 主頂点
       createVertex(asVertexId('s-1'), createCoordinate(0, 1)),

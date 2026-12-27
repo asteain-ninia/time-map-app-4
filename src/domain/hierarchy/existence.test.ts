@@ -698,7 +698,8 @@ describe('速さ（5,000 件 × 錨 10 本、実時間の測定）', () => {
 });
 
 describe('断面どうしの差から、引く頂点の体が違うかもしれない地物を出す', () => {
-  // 同じ id の体を 2 つずつ用意し、どの錨がどちらの体を持つか・地物がどの id を引くか（自分の錨に無い id も）を乱数で選ぶ。
+  // 同じ id の体を 2 つずつ用意し、どの錨がどちらの体を持つか・地物がどの id を参照するか（自分の錨にない id も）を
+  // 乱数で選ぶ。
   const POOL = 6;
   const bodies = Array.from({ length: POOL }, (_, i) =>
     [0, 1].map((side) => createVertex(asVertexId(`v${String(i)}`), createCoordinate(i, side))),

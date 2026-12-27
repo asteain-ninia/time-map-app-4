@@ -1,6 +1,6 @@
-// B407 の残り: 読むだけのとき、Delete・F2・Shift+F が黙って止まらないこと。
-// 元に戻す（Ctrl+Z）・この年に歴史の錨を作成（Ctrl+K）は理由を出していたが、この 3 つは
-// コマンドの持ち主が断りの口（onRefused）を出していなかったので無言だった。
+// B407 の残り: 閲覧専用のとき、Delete・F2・Shift+F が理由を表示せずに無視されないこと。元に戻す
+// （Ctrl+Z）・この年に歴史の錨を作成（Ctrl+K）は理由を表示していたが、この 3 つはコマンドの所有元が
+// 拒否時の通知先（onRefused）を公開していなかったため、何も表示されなかった。
 
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

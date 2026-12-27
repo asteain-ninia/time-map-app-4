@@ -725,9 +725,9 @@ describe('A8: pointerMove が 1 度も来ない押下でも、離した位置で
   });
 
   it('編集セッションの release にも、測り直した「ドラッグだったか」が渡る', () => {
-    // 掴んだ頂点を離す確定（U24 confirmRelease）は wasDrag で 0 移動の空振りを落とす
-    // （教訓 5.24）。ここが click のままだと、実際に動かした編集が「動いていない」と
-    // 判定されて確定が落ちる。
+    // 掴んだ頂点を離すときの確定処理（U24 confirmRelease）は、wasDrag によって移動量 0 の操作を
+    // 除外する（教訓 5.24）。ここが click のままだと、実際に動かした編集が「動いていない」と
+    // 判定されて確定されない。
     const releases: { wasDrag: boolean }[] = [];
     const camera = new FakeCamera();
     const selection = new FakeSelection();

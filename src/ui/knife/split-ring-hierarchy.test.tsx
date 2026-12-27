@@ -128,8 +128,8 @@ it('東の分割で西の古い錨の穴がはみ出すなら、確定せず記�
   expect(before.redoStack).toHaveLength(1);
   const saved = JSON.stringify(serialize(before.state));
 
-  // 境の斜線の切り口は (12.00000015, 4.0000003) 付近から (12.0000001, 4.0000003) に
-  // 丸まる。西の外周にも入るので、合法だった穴の先端 (11, 2) が西の外周の外になる。
+  // 境界の斜線の切り口は (12.00000015, 4.0000003) 付近から (12.0000001, 4.0000003) に丸められる。
+  // 西の外周にも含まれるため、有効だった穴の先端 (11, 2) が西の外周の外になる。
   const { outcome, history } = split(before, 4.0000003);
   expect(outcome).toMatchObject({
     status: PROCESS_STATUS.Rejected,

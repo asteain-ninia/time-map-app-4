@@ -114,8 +114,8 @@ function moved(): DomainRoot {
 }
 
 /**
- * P と Q が 1500 年に改名している記録で、1500 年に州 A を
- * P から Q へ移した記録。1500 年の歴史の錨を消すと名前が 1000 年のものに戻るので、記録が変わる。
+ * P と Q が 1500 年に改名し、同年に州 A を P から Q へ移した記録。1500 年の歴史の錨を消すと名前が
+ * 1000 年のものに戻るので、記録が変わる。
  */
 function movedWithRename(): DomainRoot {
   const root = base();

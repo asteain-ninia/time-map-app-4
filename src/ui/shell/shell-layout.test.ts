@@ -266,9 +266,9 @@ describe('シェルの行割り（オプションバーは地図セルの外の�
   });
 
   it('地図セルの中の入れ子は触っていない（T-3 の取り付け先が生きている）', () => {
-    // `.map-area` の中は canvas 取付要素・入力層・オーバーレイの 3 枚のままで、
-    // オプションバーはここに一切現れない（現れると onMapMount の querySelector が
-    // 兄弟を取り違え、data-zoom / data-pan-x / data-pan-y が静かに壊れる）。
+    // `.map-area` の中は canvas のマウント要素・入力層・オーバーレイの 3 つのままで、
+    // オプションバーはここには一切入らない（入ると onMapMount の querySelector が兄弟要素を取り
+    // 違え、data-zoom / data-pan-x / data-pan-y が気付かないうちに壊れる）。
     expect(decl(ruleBody('.map-area'), 'position')).toBe('absolute');
     expect(decl(ruleBody('.map-area__canvas-mount'), 'inset')).toBe('0');
     expect(decl(ruleBody('.map-area__input'), 'inset')).toBe('0');
@@ -314,8 +314,8 @@ describe('アプリバーの素性表示と主行の列（K-3 / B1 / B2）', () 
 
 describe('右パネルの上段は、中の器がスクロールする（教訓 5.61 / 5.62）', () => {
   it('上段（地物一覧）の器はスクロールしない', () => {
-    // 一覧は自分の中に `.ledger__scroller` を持つ。外にもう 1 つスクロールを作ると
-    // 「行は在るのに区画の外」になる（既定の窓で 1 行も見えなかった原因）。
+    // 一覧は内部に `.ledger__scroller` を持つ。外側にもう 1 つスクロール領域を作ると、行が
+    // 存在するのに表示領域の外に出てしまう（既定のウィンドウサイズで 1 行も見えなかった原因）。
     expect(
       decl(ruleBody(".sidebar__panel[data-testid='sidebar-panel-list'] > .sidebar__panel-body"), 'overflow-y'),
     ).toBe('hidden');
@@ -559,8 +559,8 @@ describe('設定欄の畳み「≫」（手直し D3 / 設計書 §B.4）', () =
 
 describe('「◯◯ ▾」のパネルは帯の「折り返さない」を受け継がない（［表示］の板の種別の行）', () => {
   it('器の class が文の折り返しを戻す（設定欄は nowrap のまま）', () => {
-    // パネルは DOM では設定欄の子なので、ここが無いと設定欄の nowrap を受け継ぎ、
-    // ［表示］の板の案内の文が 1 行のまま 869px に延びた（板は 346px）。
+    // パネルは DOM 上では設定欄の子要素なので、この指定がないと設定欄の nowrap を継承し、［表示］の
+    // パネルの案内文が 1 行のまま 869px に伸びてしまう（パネル幅は 346px）。
     expect(decl(ruleBody('.option-popover__layer'), 'white-space')).toBe('normal');
   });
 

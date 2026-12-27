@@ -87,16 +87,16 @@ describe('持ち主ごとに何が通るか（設計書 §D.4 の表）', () => 
     expect(suspendsShortcuts(FOCUS_OWNER.Modal)).toBe(true);
     expect(suspendsShortcuts(FOCUS_OWNER.Popover)).toBe(true);
     expect(suspendsShortcuts(FOCUS_OWNER.ToolDrawing)).toBe(true);
-    // 文字入力は `focus-guard` が担当する（ここで二重に止めると、打ちかけの無い欄で
-    // Ctrl+Z を通す増分 4 の緩和が効かなくなる）。
+    // 文字入力は `focus-guard` が担当する（ここで二重に止めると、入力途中の文字がない欄で Ctrl+Z を
+    // 通す増分 4 の緩和が効かなくなる）。
     expect(suspendsShortcuts(FOCUS_OWNER.Text)).toBe(false);
     expect(suspendsShortcuts(FOCUS_OWNER.Map)).toBe(false);
     expect(suspendsShortcuts(FOCUS_OWNER.None)).toBe(false);
   });
 
   it('**右クリックはダイアログのときだけ止まる**（道具を持っていても開ける）', () => {
-    // 設計書 §I.3 の原則①。旧版は打鍵と同じ 1 本の真偽値を使い回していたので、
-    // 道具を構えているあいだ右クリックが死んでいた。
+    // 設計書 §I.3 の原則①。旧版はキーボード入力と同じ真偽値を使い回していたため、ツール選択中は右
+    // クリックが効かなかった。
     for (const owner of ALL_OWNERS) {
       expect(suspendsContextMenu(owner), owner).toBe(owner === FOCUS_OWNER.Modal);
     }

@@ -741,7 +741,7 @@ function unsharedUnder(root: DomainRoot, parent: FeatureId, year: number): reado
 const bodyAt = (root: DomainRoot, year: number, id: string) =>
   getVertex(verticesAt(root, Y(year)), asVertexId(id))?.coordinate;
 
-/** その年の上位領域の下に居る地物（直轄領を含む）の面積の和。親の面積と同じなら、重なりも隙間も無い。 */
+/** その年の上位領域の下にある地物（直轄領を含む）の面積の和。親の面積と同じなら、重なりも隙間もない。 */
 function childrenAreaSumAt(root: DomainRoot, parent: FeatureId, year: number): number {
   return at(root, year)
     .filter((f) => f.parentId === parent)

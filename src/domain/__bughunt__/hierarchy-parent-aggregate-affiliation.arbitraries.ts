@@ -386,9 +386,9 @@ export function pick<T>(arr: readonly T[], n: number): T | undefined {
 const AFFILIATION_SWAP_KIND = defineCommandKind('affiliation-swap');
 
 /**
- * 所属変更の確定を、アプリの確定（`ui/consistency-command.ts` の `makeCommand`）と同じ「状態を丸ごと入れ替える
- * 1 手」の命令（`createStateSwapCommand`）に包む。確定・やり直しは編集案の結果へ、取り消しは確定の前の地物の
- * 集合へ戻す。ここの検査は結果の通知を読まないので、結果は空にする。
+ * 所属変更の確定処理を、アプリの確定（`ui/consistency-command.ts` の `makeCommand`）と同じ「状態を丸ごと入れ
+ * 替える 1 手」のコマンド（`createStateSwapCommand`）で包む。確定・やり直しでは編集案の結果にし、取り消しでは
+ * 確定前の地物の集合へ戻す。このテストでは結果の通知を使わないので、結果は空にする。
  */
 export function affiliationSwapCommand(
   baseline: readonly Feature[],

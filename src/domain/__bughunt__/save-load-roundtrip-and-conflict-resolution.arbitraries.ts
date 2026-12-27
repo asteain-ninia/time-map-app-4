@@ -1178,10 +1178,10 @@ export function applyStructCmd(
         newId,
         createCoordinate((sCoord.lon + eCoord.lon) / 2, (sCoord.lat + eCoord.lat) / 2),
       );
-      // 同じ辺を引く面（共有辺の隣。別の系列に居ても）にも同じ頂点を入れる。重なりの競合解決が削った角を入れるのと
-      // 同じ 1 本（`insertVertexIntoAreaEdge`）で、どの錨も挿さずに、その辺を同じ座標で持つ全部の錨へ入れる。押した面
-      // にだけ入れると、隣の辺の途中に頂点が乗る T 字の継ぎ目になる。経度 ±180 をまたぐ辺では、座標の素の平均が辺の上に
-      // 乗らないので入らない。
+      // 同じ辺を持つ面（共有辺で隣り合う面。別の系列にあっても）にも同じ頂点を入れる。重なりの競合解決で削った角を
+      // 入れるのと同じ関数（`insertVertexIntoAreaEdge`）を使い、新しい錨は挿入せずに、その辺を同じ座標で持つすべての
+      // 錨に入れる。押した面にだけ入れると、隣の辺の途中に頂点が乗る T 字の継ぎ目になる。経度 ±180 をまたぐ辺では、
+      // 座標の単純な平均が辺の上に乗らないので入らない。
       const inserted = insertVertexIntoAreaEdge(
         project.histories,
         { startVertexId: startV, endVertexId: endV },

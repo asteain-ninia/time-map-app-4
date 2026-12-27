@@ -1,5 +1,5 @@
-// B496: 所属変更・合体（結合）で下位領域を失って消える上位領域の、そのまた上位領域にも、下位領域の無い歴史の錨だけを
-// 残さない。片付けは `affiliation/vacated-aggregates.ts` の `dropVacatedAggregates` 1 本。
+// B496: 所属変更・合体（結合）で下位領域を失って消える上位領域の、さらに上位の領域にも、下位領域の無い歴史の錨だけを
+// 残さない。不要な錨の削除は `affiliation/vacated-aggregates.ts` の `dropVacatedAggregates` に一本化している。
 
 import { describe, expect, it } from 'vitest';
 

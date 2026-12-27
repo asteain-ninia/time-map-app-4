@@ -232,8 +232,8 @@ describe('aggregate shape = union of children (FR-35 / FR-39)', () => {
   }
 
   it('下位領域が囲む、どの下位領域にも属さない所は隙間と数えない（所有者の答え 2026-12-11 の問 6）', () => {
-    // 囲まれた所は、ほかの地物（外国の土地・最上位の面）が埋めているか、誰も居ない所。集約地物の形は下位領域の和
-    // なので、その所は集約地物の土地ではないだけで、正しい記録である。並びを逆にしても同じ。
+    // 囲まれた部分は、ほかの地物（外国の土地・最上位の面）が埋めているか、どの地物も無い場所。集約地物の形は
+    // 下位領域の和集合なので、その場所は集約地物の土地ではないだけで、正しい記録である。並びを逆にしても同じ。
     const { features, store } = buildFrameWithHole();
     expect(checkAggregateShapes(buildForest(features), store)).toEqual([]);
     expect(checkAggregateShapes(buildForest([...features].reverse()), store)).toEqual([]);

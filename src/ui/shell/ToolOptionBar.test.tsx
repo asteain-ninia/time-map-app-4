@@ -165,8 +165,8 @@ describe('ToolOptionBar — 対象欄（240px）', () => {
     });
     const optionBar = mount(store);
 
-    // 設計書 §C.4 の「アアウェン州（面・州）」と同じ書式。種類の日本語は素性欄と
-    // 同じ 1 本（`featureKindJaLabel`）から来るので「末端地物」と出る。
+    // 設計書 §C.4 の「アアウェン州（面・州）」と同じ書式。種類の日本語は素性欄と同じ関数
+    // （`featureKindJaLabel`）から取得するため「末端地物」と表示される。
     expect(optionBar.get().target).toEqual({
       stage: null,
       name: 'アアウェン州（末端地物・州）',

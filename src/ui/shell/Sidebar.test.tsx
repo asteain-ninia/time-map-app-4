@@ -138,8 +138,8 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
     expect(splitter).toHaveAttribute('aria-valuemax');
 
     const list = screen.getByTestId('sidebar-panel-list');
-    // レイアウトを持たない環境なので、寸法そのものは測れない（教訓 5.49）。
-    // ここで見るのは「鍵盤が届いて、上段の高さが px で固定される」ところまで。
+    // レイアウト計算を行わない環境のため、寸法そのものは測れない（教訓 5.49）。ここでは「キーボード
+    // 操作でフォーカスでき、上段の高さが px で固定される」ところまで確認する。
     expect(list.getAttribute('style') ?? '').not.toContain('flex');
     fireEvent.keyDown(splitter, { key: 'ArrowDown' });
     expect(list.getAttribute('style') ?? '').toContain('flex');

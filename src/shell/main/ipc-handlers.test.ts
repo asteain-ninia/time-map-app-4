@@ -1071,9 +1071,9 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
   const SOURCE = '/d/w.gimoza';
 
   /**
-   * 記憶の中のディスクを本当に読む fixture。既定の fixture の readFile は「どのパスでも
-   * 同じ正しいファイル」を返すので、世代そのものの中身・大きさを見る検査には使えない。
-   * 更新時刻は `mtimes` で動かせる（地物数の覚え書きの鍵）。
+   * メモリ上のディスクを実際に読む fixture。既定の fixture の readFile はどのパスでも同じ正常な
+   * ファイルを返すため、世代ごとの中身や大きさを確認するテストには使えない。更新時刻は `mtimes` で
+   * 変更できる（地物数キャッシュのキーとして使われる）。
    */
   function makeDiskDeps(overrides: Partial<IpcDeps> = {}): ReturnType<typeof makeDeps> & {
     mtimes: Map<string, number>;

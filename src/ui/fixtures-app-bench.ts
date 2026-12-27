@@ -131,8 +131,8 @@ export interface AppBench {
 export interface AppBenchTiming {
   readonly waitForHover?: () => Promise<void>;
   /**
-   * 既定では、操作の後に `aria-busy="true"` の表示が消えるまで待つ（下の `flush`）。
-   * 進行の進め方を検査側で差し替えて、進行中の表示そのものを見る検査だけが偽にする。
+   * 既定では、操作の後に `aria-busy="true"` の表示が消えるまで待つ（下の `flush`）。進行処理の進め
+   * 方を検査側で差し替え、進行中の表示そのものを確認する検査だけが `false` を指定する。
    */
   readonly waitForCommit?: boolean;
 }

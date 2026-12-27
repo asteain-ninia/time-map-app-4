@@ -95,8 +95,8 @@ function aggregateStartMovedLater(
 }
 
 /**
- * P の末端の記録と集約地物の記録が同じ名前・色で、集約地物の錨の開始年を 1200→1300 年へ動かす形。
- * 作り替えで割った 1200 年の錨と動かした 1300 年の錨が同じ中身になる。
+ * P の末端の記録と集約地物の記録が同じ名前・色で、集約地物の歴史の錨の開始年を 1200 年から 1300
+ * 年へ動かすケース。作り替えで分割した 1200 年の錨と動かした 1300 年の錨が同じ内容になる。
  */
 function movedAnchorDuplicatesSplit(sAnchorId?: string, leafEnd: number | null = null): LeafParentSettleResult {
   const p = leafTile('P', 0, 0, 20, 10);

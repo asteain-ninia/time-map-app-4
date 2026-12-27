@@ -101,8 +101,8 @@ describe('末端→集約遷移 — 世界シーム整列 (root cause A 横展�
 
     const proposal = affiliate(features, vertices, ['C1', 'C2']);
 
-    // 子の和が親全体を覆う ⇒ 直轄領 (差分) は空。整列が無いと childUnion が散らばり
-    // 差分に残渣が出て偽の直轄領が生まれる / 遷移が誤拒否される。
+    // 子の和が親全体を覆うとき、直轄領（差分）は空になる。整列がないと childUnion が散らばり、
+    // 差分に残渣が出て偽の直轄領が生まれたり、遷移が誤って拒否されたりする。
     expect(proposal.nextFeatures.filter(isDirectDomainLeaf)).toEqual([]);
     expect(proposal.createdIds).toEqual([]);
     // 下位領域は獲得 2 子のみ。

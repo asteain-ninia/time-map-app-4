@@ -530,9 +530,9 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(changes).toContain('equatorLengthKm');
   });
 
-  // バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定はプロジェクトのファイルに入らない（アプリ側の
-  // 設定ファイルへ `app-settings-sync` が書く）。だから変えてもプロジェクトは未保存にならない
-  // （以前は未保存の印が付いた）。書き手が見る `lastSettingsChange` は立てる。
+  // バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定はプロジェクトのファイルに含まれない（アプリ側の
+  // 設定ファイルへ `app-settings-sync` が書き込む）。そのため変更してもプロジェクトは
+  // 未保存にならない（以前は未保存の印が付いた）。書き手が参照する `lastSettingsChange` は立てる。
   it('an app-setting change does NOT mark the project dirty (1-3)', () => {
     const store = makeStore();
     expect(store.getState().projectDirty).toBe(false);

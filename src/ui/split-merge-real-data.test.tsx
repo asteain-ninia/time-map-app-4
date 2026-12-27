@@ -211,9 +211,10 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
     // 01〜04/08 と、集約地物のデーレ共和国・ラヴィエンド・ウィル同君王国の 11 本が並んだ。
     expect(merge.idsOnly).toEqual([]);
     expect(merge.nothing).toEqual([]);
-    // 増えるのは、結んだ国の 1 本だけ。消える 2 国の履歴は 3200 年に錨を足さず、その年に効いていた錨に
-    // 3200 年の終わりを書いて終わる（結合で消える地物は、居なくなる区間だけ自分の系列から切る。B218）。
-    // 直す前は、2 国の履歴に中身の無い 3200 年の錨を足していたので、3 本増えていた。
+    // 増えるのは、結合した国の 1 本だけ。消える 2 国の履歴には 3200 年の歴史の錨を足さず、その年に
+    // 有効だった歴史の錨に 3200 年の終了年を書いて終わる（結合で消える地物は、なくなる区間だけ自分の
+    // 履歴から外す。B218）。修正前は、2 国の履歴に内容のない 3200 年の歴史の錨を足していたので、3
+    // 本増えていた。
     expect(anchorCount(afterMerge) - anchorCount(afterSplit)).toBe(merge.shapeOrMembers.length);
     expect(merge.shapeOrMembers.length).toBe(1);
     for (const gone of [ete, teren]) {

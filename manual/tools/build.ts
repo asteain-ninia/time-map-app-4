@@ -95,13 +95,12 @@ const areaColor = (fill: string, selected = deriveSelectedColor(fill)): ColorInf
 const AGGREGATE_COLOR: ColorInfo = createColorInfo(true, '#cccccc', '#ffaa00', '#666666');
 
 /**
- * 線情報と点情報の色（マゼンタ）。アプリは線と点を、塗りの色（選んでいる間は選択中の色）1 色で描き、
- * 文字も同じ色で書く。下絵（`manual/basemap/style.json` の海と第一〜第五分高面）のどの色からも浮く色にする。
- * 面のパレットの色は使わない（1 色目の #4e79a7 は海の #556fb5 とほとんど同じで、線と点が消える）。
- * 選んでいる間の色（シアン。描画の予備の選択色と同じ）は、アプリの規則（`deriveSelectedColor`）で導かずに
- * 決める。導くと #ff5cff になり、選ぶ前と見分けにくい（CIEDE2000 で 6.4）。
- * 下絵の 6 色との差と、選ぶ前と選んでいる間の差（どれも CIEDE2000 で 25 以上）は line-point-color.test.ts が
- * 確かめる。
+ * 線情報と点情報の色（マゼンタ）。アプリは線と点を、塗りの色（選択中は選択中の色）1 色で描き、文字も同じ色で
+ * 描く。下絵（`manual/basemap/style.json` の海と第一〜第五分高面）のどの色からも見分けやすい色にする。面の
+ * パレットの色は使わない（1 色目の #4e79a7 は海の #556fb5 とほとんど同じで、線と点が消える）。選択中の色
+ * （シアン。描画の予備の選択色と同じ）は、アプリの規則（`deriveSelectedColor`）で算出せずに直接決める。
+ * 算出すると #ff5cff になり、非選択時と見分けにくい（CIEDE2000 で 6.4）。下絵の 6 色との差と、非選択時と
+ * 選択中の差（いずれも CIEDE2000 で 25 以上）は line-point-color.test.ts が確認する。
  */
 export const LINE_POINT_FILL_COLOR = '#ff00ff';
 export const LINE_POINT_SELECTED_COLOR = '#00e5ff';

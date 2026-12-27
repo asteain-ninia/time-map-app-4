@@ -304,8 +304,9 @@ describe('dispatching each command opens its view (the 結線)', () => {
         store.getState().currentTime,
       );
 
-      // 読み込みは「読むだけ」へ戻すので、［保存］がプロジェクト設定を書くには編集へ戻す必要がある
-      // （板は画面全体を覆うので、実機では開いたまま戻す道は見つかっていない）。戻しても前の値は入らない。
+      // 読み込みは「読み取り専用」へ戻すため、［保存］でプロジェクト設定を書き込むには編集モードへ戻す
+      // 必要がある（パネルが画面全体を覆うため、実機では開いたまま戻す操作方法は見つかっていない）。
+      // 戻しても前の値は入らない。
       act(() => {
         store.getState().setMode(EDIT_MODE.Edit);
       });
@@ -343,8 +344,8 @@ describe('dispatching each command opens its view (the 結線)', () => {
   });
 
   it('FR-04 regression: without a handler the差し替えボタン stays disabled', () => {
-    // 編集モードで見る — 「読むだけ」だと権限側の無効化と区別がつかず、この検査が
-    // 「結線が無いと死んだボタンになる」ことを示さなくなる（教訓 5.7）。
+    // 編集モードで確認する — 「読むだけ」だと権限側の無効化と区別がつかず、この検査が「結線が
+    // 無いと反応しないボタンになる」ことを示さなくなる（教訓 5.7）。
     const store = makeEditableStore();
     const registry = new CommandRegistry();
     render(<HelpToolsController store={store} registry={registry} />);

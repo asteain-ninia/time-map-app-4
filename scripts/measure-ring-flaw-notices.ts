@@ -1,7 +1,6 @@
-// B323: 実データは使わず、隣接する面の頂点の項目数を実データ近くまで増やす。
-// 実行: npx vite-node scripts/measure-ring-flaw-notices.ts
-// 同じ材料で B324 までの検査 / B323も含む検査を交互に測る。
-// 実機や元の実データとの絶対時間比較ではない。ファイルの読み書きも無い。
+// B323: 実データは使わず、隣接する面の頂点の項目数を実データ近くまで増やす。実行: npx vite-node
+// scripts/measure-ring-flaw-notices.ts。同じ入力で B324 までの検査と B323 も含む検査を交互に
+// 計測する。実機や元の実データとの絶対時間比較ではない。ファイルの読み書きもない。
 import { createAnchor, createAnchorSnapshot } from '../src/domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../src/domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';

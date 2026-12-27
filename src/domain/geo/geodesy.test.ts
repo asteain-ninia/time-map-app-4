@@ -608,8 +608,8 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
       expect(Math.abs(greatCircleDistanceKm(c(lonB, latB), c(lonA, latA), gp) - halfMeridian))
         .toBeLessThan(0.5);
     }
-    // 緯度・経度を刻んで反対側の組を多数回す（1度刻みの総当たりで
-    // 32,580組中3,254組が 0.5 km を超えて外れていた）。
+    // 緯度・経度を刻んで反対側の組を多数検証する（1 度刻みの総当たりで 32,580 組中 3,254 組が 0.5
+    // km を超えてずれていた）。
     let violations = 0;
     let worst = 0;
     for (let lat = -89; lat <= 89; lat += 1) {
