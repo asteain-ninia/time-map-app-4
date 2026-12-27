@@ -644,9 +644,13 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       const focusPx = e.clientX - rect.left;
       const w = wheelStateRef.current;
       if (e.shiftKey) {
-        w.scrollByPixels((e.deltaY > 0 ? 1 : -1) * w.pixelLength * SCROLL_FRACTION);
+        // Shift を押している間のホイールは、縦の量が横の量として届くことがある。
+        const delta = e.deltaY === 0 ? e.deltaX : e.deltaY;
+        if (delta !== 0) w.scrollByPixels((delta > 0 ? 1 : -1) * w.pixelLength * SCROLL_FRACTION);
         return;
       }
+      // 横だけのホイールでは拡大も縮小もしない（地図と同じ。`PointerDispatcher.wheel`）。
+      if (e.deltaY === 0) return;
       w.zoomAt(e.deltaY > 0 ? WHEEL_NOTCHES : -WHEEL_NOTCHES, focusPx);
     };
     el.addEventListener('wheel', onWheelNative, { passive: false });

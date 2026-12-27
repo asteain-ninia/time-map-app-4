@@ -123,8 +123,9 @@ export function msgAffiliationLaterDirectDomain(
 
 /**
  * **確定の年** の形から直轄領を作れない（{@link msgAffiliationLaterDirectDomain} と同じ断りで、作れない年が確定の年の
- * とき）。確定の年は画面に出ている年なので、年を言わず「○年へ行って」とも言わない（B198 の (2)）。所属変更は確定の年の
- * 形を提案の段が先に専用の文で断るので、この文になるのは主に結合（結果地物の置き場の形を確定で初めて見る）。
+ * とき）。確定の年は画面に出ている年なので、年を言わず「○年へ行って」とも言わない（B198 の (2)）。所属変更も結合も、
+ * 確定の年の形は提案の段が先に専用の文で断る（`direct-domain-attempt.ts`）。この文になるのは、提案では作れて、確定の
+ * 作り替えだけが断る形のとき。
  */
 export function msgAffiliationCommitYearDirectDomain(
   name: string,
