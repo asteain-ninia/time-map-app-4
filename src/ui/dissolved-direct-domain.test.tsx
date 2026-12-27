@@ -396,6 +396,22 @@ describe('国が終わっている年に、最上位の地物として残った�
     }
   });
 
+  // 形を直した確定は隣の記録も戻る年で元へ戻すので、直轄領の名前だけを続けることもしない。
+  it.each([
+    ['形（角を動かす）', (r: DomainRoot) => edit(r, 'D', 1800, rename, [['d2', 21, 11]]), '最上位'],
+    ['所属（1 枚の面 W の下へ移す）', (r: DomainRoot) => reparent(edit(r, 'D', 1800, rename), 1800, ['D'], parentExisting(F('W'))), 'Wの下'],
+  ] as const)('直轄領の名前と%sを直してあると、国の戻る年を後から無くす・新しくしても、名前も続けない', (_name, op, role) => {
+    const before = world(true);
+    const edited = op(before);
+    for (const change of [(r: DomainRoot) => deleteAnchor(r, 'P', 1900), (r: DomainRoot) => moveReturn(r, 1950)]) {
+      const done = change(edited);
+      expect([at(done, 'D', 1899)?.attributes.name, roleOf(done, 'D', 1899)]).toEqual(['旧領', role]);
+      // 1900 年からは、直していない直轄領で同じ編集をしたときと同じ。
+      for (const year of [1900, 1949, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(change(before), year));
+      quiet(done);
+    }
+  });
+
   it.each([[1700, false], [1850, false], [1850, true]] as const)('%s 年で終わらせた直轄領（名前の変更: %s）は、国の戻る年を後から無くす・新しくしても、先にそうしておいたのと同じ', (year, named) => {
     const op = (r: DomainRoot): DomainRoot => {
       const base = named ? edit(r, 'D', 1800, rename) : r;
