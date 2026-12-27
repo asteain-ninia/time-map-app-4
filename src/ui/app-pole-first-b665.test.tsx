@@ -180,6 +180,37 @@ describe('極に触れる普通の面を、最初の点をもう一度クリッ�
     expectClosed(app, String(leafOf(app, '国').id), landOf(points), points, snapped);
   });
 
+  const start: LonLat[] = [[-20, 50], [20, 50], [20, 90]];
+  const continued: LonLat[] = [...start, [-40, 45]];
+  const clicks = [...start, start[0]!, continued[3]!];
+
+  it('面を閉じて描き続けると、極から追加した点へ直接つながる', async () => {
+    const app = await open(beside(start, true));
+    await app.click('tool-add.area');
+    for (const [lon, lat] of clicks) await app.tap('add-input-layer', lon, lat);
+    await app.key('Enter', { code: 'Enter' });
+    await save(app);
+    expectClosed(app, String(leafOf(app, '国').id), landOf(continued), continued, true);
+  });
+
+  it('飛び地を閉じて描き続け、もう一度閉じても、最初の頂点は 1 つだけ共有する', async () => {
+    const app = await open([face('A', box(0, 5, 10, 10)), ...beside(start, true)]);
+    const before = landAt(root(app), 'A')!;
+    await app.click('tool-edit.ring');
+    for (const [lon, lat] of [[3, 7] as LonLat, ...clicks, start[0]!]) await app.tap('ring-edit-input-layer', lon, lat);
+    await app.click('ring-edit-confirm');
+    expectClosed(app, 'A', [...before, ...landOf(continued)], continued, true);
+  });
+
+  it('穴あけの範囲を閉じて描き続けると、極から追加した点へ直接つながる', async () => {
+    const app = await open([face('A', { at: [], side: N }, [box(-20, 40, 20, 50)]), ...beside(start, true)]);
+    await app.click('tool-edit.drill');
+    for (const [lon, lat] of [[3, 2] as LonLat, ...clicks]) await app.tap('drill-input-layer', lon, lat);
+    await app.click('drill-confirm');
+    await save(app);
+    expectClosed(app, String(leafOf(app, '国').id), landOf(continued), continued, true);
+  });
+
   it('閉じた後も、最後の点を 1 つ取り消してから描き続けられる', async () => {
     const points = CAPS[0]![1];
     const app = await open(beside(points, true));

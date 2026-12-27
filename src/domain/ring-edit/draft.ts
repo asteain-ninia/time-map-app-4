@@ -205,7 +205,7 @@ export function placeVertex(
 export const placedRing = ({ vertices, shares, firstPresses }: RingAddDraft): readonly DrawnPoint[] =>
   withFirstCorner(vertices.map((coordinate, i) => ({ coordinate, share: shares[i] ?? null })), firstPresses);
 
-/** 描いた輪の点の並び。置いた点の並びから、輪を閉じただけの最後の点を除く（{@link withoutClosingPoint}）。 */
+/** 描いた輪の点の並び。置いた点の並びから、輪を閉じただけの点を除く（{@link withoutClosingPoint}）。 */
 export const drawnRing = (draft: RingAddDraft): readonly DrawnPoint[] => withoutClosingPoint(placedRing(draft));
 
 /**

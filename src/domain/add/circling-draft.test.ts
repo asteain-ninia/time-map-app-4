@@ -9,7 +9,7 @@ import { POLE_SIDE } from '../ring';
 import { timePointYearMonthDay } from '../time/time-point';
 import { createVertexStore } from '../vertex';
 
-import { besideFirst, canCircleWorld, circleWorld, drawnVertices, flipLandSide, firstPointWithin, pressFirst, readCircling } from './circling-draft';
+import { besideFirst, canCircleWorld, circleWorld, drawnToward, drawnVertices, flipLandSide, firstPointWithin, pressFirst, readCircling } from './circling-draft';
 import { assembleAddProposal } from './proposal';
 import { ADD_TOOL_KIND, canConfirm, PARENT_UNSET, placeVertex, startSession, undoVertex, UNDO_RESULT, type AddSession } from './session';
 import { CONFIRM_STATUS, confirmShape, SHAPE_REJECT } from './shape-draft';
@@ -154,6 +154,28 @@ describe('最初の点に戻るクリック', () => {
 });
 
 describe('最初の点を押して閉じた後に、続けて点を置く（B665）', () => {
+  it.each([90, -90])('極の経度にかかわらず、閉じるクリックを省いたときと同じ周で続きを描く（緯度 %s）', (pole) => {
+    const lat = Math.sign(pole) * 50;
+    const start: Pair[] = [[0, lat], [100, lat], [170, pole]];
+    const closed = face([...start, start[0]!]);
+    const next = C(-60, lat);
+    expect(drawnToward(closed, next).vertices).toEqual(face(start).vertices);
+    const continued = placeVertex(closed, next);
+    const direct = placeVertex(face(start), next);
+    expect(drawnVertices(continued)).toEqual(direct.vertices);
+    expect(confirmed(continued)).toEqual(confirmed(direct));
+  });
+
+  it('続きが一周する長さになれば、いったん除いた点を左右の端の角として予告と確定に使う', () => {
+    const short = face([[-180, -60], [-180, -90], [180, -90], [180, -60], [90, -68]]);
+    expect(drawnVertices(short)).toHaveLength(4);
+    const next = C(-10, -58);
+    expect(drawnToward(short, next).vertices).toEqual(short.vertices);
+    const full = placeVertex(short, next);
+    expect(drawnVertices(full)).toEqual(full.vertices);
+    expect(confirmed(full).circlingSide).toBe(POLE_SIDE.South);
+  });
+
   const closed = (points: readonly (readonly [number, number])[]) => pressFirst(face(points), null);
   const at = (session: AddSession) => drawnVertices(session).map(({ coordinate }) => [coordinate.lon, coordinate.lat]);
   const line = [[-180, -60], [-90, -70], [0, -58], [90, -68]] as const;

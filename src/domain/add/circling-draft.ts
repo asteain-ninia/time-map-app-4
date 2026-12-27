@@ -31,7 +31,7 @@ export const circleWorld = (session: AddSession): AddSession => ({ ...session, c
 export const placedVertices = ({ vertices, firstPresses }: AddSession): readonly PlacedVertex[] =>
   withFirstCorner(vertices, firstPresses);
 
-/** 描いた形の点の並び。{@link placedVertices} から、面を閉じただけの最後の点を除く（{@link withoutClosingPoint}）。 */
+/** 描いた形の点の並び。{@link placedVertices} から、面を閉じただけの点を除く（{@link withoutClosingPoint}）。 */
 export const drawnVertices = (session: AddSession): readonly PlacedVertex[] =>
   session.tool === ADD_TOOL_KIND.Face ? withoutClosingPoint(placedVertices(session)) : placedVertices(session);
 
