@@ -8,6 +8,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import type { LeafFeature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { asRingId, asVertexId } from '../../domain/ids';
+import { ISLAND_PLACE } from '../../domain/knife/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { F, Y, hist, leafOf, project, verts } from '../fixtures-vanish-shape';
 import type { LonLat } from '../fixtures-world-circling';
@@ -123,6 +124,8 @@ describe('飛び地のある国の分断線の確定（B69）', () => {
     expect(message).toContain('輪郭が自分自身と交わる');
     expect(trySplit(root, 'T', line)).toMatchObject({ status: 'rejected', message });
     expect(state).toMatchObject({ line: { points: { length: line.length } } });
+    // 飛び地を分割しない行き先なら確定できる線も、行き先を選ぶ前に断る。
+    expect(trySplit(root, 'T', line, { places: new Map([[0, ISLAND_PLACE.Keep]]) }).status).toBe('committed');
     expect(open(line)).toMatchObject({ flow: KNIFE_FLOW.ChoosingInheritor, message: null });
   });
 });
