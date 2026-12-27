@@ -228,16 +228,49 @@ function closedToPole(ring: CirclingRing, range: TurnRange, side: PoleSide = rin
 
 /** 輪郭を読めるか。読めない輪郭を、このモジュールのほかの関数へ渡すと {@link UnreadableRingError} を投げる。 */
 export function isReadableRing(ring: WorldRing): boolean {
-  return (ring.kind === WORLD_RING_KIND.Circling ? circlingCourse(ring) : developedCorners(ring.points)) !== undefined;
+  return (ring.kind === WORLD_RING_KIND.Circling ? circlingCourse(ring) : developmentOf(ring).points) !== undefined;
+}
+
+/** 普通の輪を連続の経度へ直したもの。`points` は、読めない輪では undefined。`cells` は、比べるときに 1 度だけ作る。 */
+interface Development {
+  readonly points: GeoRing | undefined;
+  cells?: CellRing;
+}
+
+/**
+ * 輪ごとの展開。読めるかの確かめ・広さ・穴の持ち主探しが、同じ輪を何度も展開する。輪の多い面では、持ち主探しだけで
+ * 組の数だけ展開し直すことになる。輪は書き替えない値で、控えは輪が使われなくなれば一緒に捨てる。
+ */
+const developments = new WeakMap<OrdinaryRing, Development>();
+function developmentOf(ring: OrdinaryRing): Development {
+  let known = developments.get(ring);
+  if (known === undefined) {
+    const points = developedCorners(ring.points);
+    known = { points: points === undefined ? undefined : Object.freeze(points) };
+    developments.set(ring, known);
+  }
+  return known;
 }
 
 function developedOrdinary(ring: OrdinaryRing): GeoRing {
-  const developed = developedCorners(ring.points);
-  if (developed === undefined) throw new UnreadableRingError('unreadable ordinary ring');
-  return developed;
+  const { points } = developmentOf(ring);
+  if (points === undefined) throw new UnreadableRingError('unreadable ordinary ring');
+  return points;
 }
 
-function lonRange(points: readonly WorldCoordinate[]): { readonly west: number; readonly east: number } {
+/** 普通の輪の展開を、目盛りの整数にしたもの。 */
+function ordinaryCellsOf(ring: OrdinaryRing): CellRing {
+  const development = developmentOf(ring);
+  return (development.cells ??= toCellRing(developedOrdinary(ring)));
+}
+
+/** 経度の範囲（度。両端を含む）。 */
+export interface LonSpan {
+  readonly west: number;
+  readonly east: number;
+}
+
+function lonRange(points: readonly WorldCoordinate[]): LonSpan {
   let west = Infinity;
   let east = -Infinity;
   for (const { lon } of points) {
@@ -277,9 +310,9 @@ function holeTurns(outer: GeoRing, hole: GeoRing): number {
  * 1 片を、経度 `west`〜`east` を覆う形にして、集合演算へそのまま渡せる輪の並びで返す。普通の片は、範囲に掛かる周の全部の
  * 写しを並べる。一周の片は続けて展開した 1 本の輪と、その穴の輪にする。一周の穴は外周と極の線を共有し、外周の左右へ
  * はみ出すので、そのまま塗れる多角形ではない（集合演算は、外周の内側で穴の外側の所を土地と読む）。範囲の外の形は
- * 正しくない。
+ * 正しくない。`ordinary` を渡すと、普通の輪の写しをその範囲に掛かる周だけにする（正しい範囲もそこまでになる）。
  */
-function operandPiece(piece: WorldPiece, west: number, east: number): GeoMultiPolygon {
+function operandPiece(piece: WorldPiece, west: number, east: number, ordinary?: LonSpan): GeoMultiPolygon {
   if (piece.outer.kind === WORLD_RING_KIND.Ordinary) {
     const outer = developedOrdinary(piece.outer);
     const polygon: GeoPolygon = [
@@ -290,7 +323,7 @@ function operandPiece(piece: WorldPiece, west: number, east: number): GeoMultiPo
       }),
     ];
     const range = lonRange(outer);
-    return wholeTurnsOver(range.west, range.east, west, east).map((delta) =>
+    return wholeTurnsOver(range.west, range.east, ordinary?.west ?? west, ordinary?.east ?? east).map((delta) =>
       polygon.map((ring) => shiftTurns(ring, delta / LONGITUDE_PERIOD)),
     );
   }
@@ -299,7 +332,7 @@ function operandPiece(piece: WorldPiece, west: number, east: number): GeoMultiPo
   const holes = piece.holes.flatMap((hole) =>
     hole.kind === WORLD_RING_KIND.Circling
       ? [closedToPole(hole, coveringTurns(hole, from, to))]
-      : operandPiece({ outer: hole, holes: [] }, from, to).map(([ring]) => ring!),
+      : operandPiece({ outer: hole, holes: [] }, from, to, ordinary).map(([ring]) => ring!),
   );
   return [[land, ...holes]];
 }
@@ -308,8 +341,24 @@ function operandPiece(piece: WorldPiece, west: number, east: number): GeoMultiPo
  * 面を、経度 `west`〜`east` を覆う形にして、集合演算へそのまま渡せる輪の並びで返す。穴を先に引くと、展開の端で切れた
  * 所に丸めた点ができ、同じ海岸線を持つ相手とほとんど重なる別の線になる。引くのは集合演算の 1 回に任せる。
  */
-export function operandArea(area: WorldArea, west: number, east: number): GeoMultiPolygon {
-  return area.flatMap((piece) => operandPiece(piece, west, east));
+export function operandArea(area: WorldArea, west: number, east: number, ordinary?: LonSpan): GeoMultiPolygon {
+  return area.flatMap((piece) => operandPiece(piece, west, east, ordinary));
+}
+
+/** 面の辺のうち、いちばん長いものの経度の幅（度）。 */
+export function longestEdgeLon(area: WorldArea): number {
+  let longest = 0;
+  for (const { outer, holes } of area) {
+    for (const ring of [outer, ...holes]) {
+      const line = ring.kind === WORLD_RING_KIND.Circling ? eastwardCourse(ring, ring.poleSide) : developedOrdinary(ring);
+      let last = ring.kind === WORLD_RING_KIND.Circling ? line[0]! : line[line.length - 1]!;
+      for (const p of line) {
+        longest = Math.max(longest, Math.abs(p.lon - last.lon));
+        last = p;
+      }
+    }
+  }
+  return longest;
 }
 
 /** 1 片を、経度 `west`〜`east` を覆う普通の多角形の集まりにする。範囲の外の形は正しくない。 */
@@ -443,17 +492,6 @@ function wideCellsOf(ring: CirclingRing, west: number, east: number): CellRing {
   return cells;
 }
 
-/** 普通の輪の展開。1 つの面をポインターの動きのたびに調べるので、輪ごとに 1 度だけ作る。 */
-const ordinaryCells = new WeakMap<OrdinaryRing, CellRing>();
-function ordinaryCellsOf(ring: OrdinaryRing): CellRing {
-  let cells = ordinaryCells.get(ring);
-  if (cells === undefined) {
-    cells = toCellRing(developedOrdinary(ring));
-    ordinaryCells.set(ring, cells);
-  }
-  return cells;
-}
-
 /** `inner` の輪が `outer` の輪の中に収まるか。経度の周はどう違っていてもよい。 */
 export function worldRingContainment(outer: WorldRing, inner: WorldRing): RingContainment {
   if (isWholeWorldRing(outer)) return RING_CONTAINMENT.Within;
@@ -490,12 +528,13 @@ export function worldRingContainment(outer: WorldRing, inner: WorldRing): RingCo
   }
   const outerRing = developedOrdinary(outer);
   const innerRing = developedOrdinary(inner);
-  const cells = toCellRing(outerRing);
+  const cells = ordinaryCellsOf(outer);
   const a = lonRange(outerRing);
   const b = lonRange(innerRing);
   let found: RingContainment = RING_CONTAINMENT.Outside;
   for (const delta of wholeTurnsOver(b.west, b.east, a.west, a.east)) {
-    const relation = ringContainment(cells, toCellRing(shiftTurns(innerRing, delta / LONGITUDE_PERIOD)));
+    const turns = delta / LONGITUDE_PERIOD;
+    const relation = ringContainment(cells, turns === 0 ? ordinaryCellsOf(inner) : toCellRing(shiftTurns(innerRing, turns)));
     if (relation === RING_CONTAINMENT.Within) return relation;
     if (relation === RING_CONTAINMENT.Crosses) found = relation;
   }

@@ -31,6 +31,7 @@ import {
   circlingCourse,
   circlingRing,
   developedRing,
+  longestEdgeLon,
   locateCell,
   operandArea,
   ordinaryRing,
@@ -40,6 +41,7 @@ import {
   worldRingContainment,
   WHOLE_WORLD_RING,
   type CirclingRing,
+  type LonSpan,
   type WorldArea,
   type WorldPiece,
   type WorldRing,
@@ -399,6 +401,16 @@ const WINDOW_WEST = -180;
 /** 集合演算へ渡す展開の経度の範囲。始点が [-180, 180) にある辺は、東へも西へも 1 周近くまで続きうる。 */
 const DEVELOPED = { west: WINDOW_WEST - LONGITUDE_PERIOD, east: WINDOW_WEST + 2 * LONGITUDE_PERIOD } as const;
 
+/**
+ * 普通の輪（島・湖・国）の写しを並べる経度の範囲。結果から取るのは始点が [-180, 180) にある辺だけなので、いちばん長い辺の
+ * 幅だけ外まであれば足りる。3 周分を全部並べると、島や国の多い面では、使わない周が計算のほとんどを占める。端の辺が目盛りへの
+ * 丸めで動く分の余裕を 1 度取る。
+ */
+function ordinaryRange(areas: readonly WorldArea[]): LonSpan {
+  const reach = Math.max(...areas.map(longestEdgeLon)) + 1;
+  return { west: WINDOW_WEST - reach, east: WINDOW_WEST + LONGITUDE_PERIOD + reach };
+}
+
 /** 辺の途中に乗る点を、辺に沿った順で返す。`near` なら、辺から 1 目盛り以内の点も乗ると読む。 */
 type PointsAlong = (edge: Edge, near: boolean) => Cell[];
 
@@ -541,7 +553,8 @@ export function* combineWorldAreasSteps(op: BooleanOp, a: WorldArea, b: WorldAre
 function* combineSteps(op: BooleanOp, a: WorldArea, b: WorldArea): Generator<void, WorldArea | undefined, void> {
   const originals = [...pointsOf(a), ...pointsOf(b)];
   const along = pointsAlong(originals);
-  const operands = [a, b].map((area) => withPointsOnEdges(operandArea(area, DEVELOPED.west, DEVELOPED.east), along));
+  const ordinary = ordinaryRange([a, b]);
+  const operands = [a, b].map((area) => withPointsOnEdges(operandArea(area, DEVELOPED.west, DEVELOPED.east, ordinary), along));
   yield;
   const direct = KERNEL[op](operands[0]!, operands[1]!);
   const calculated = isOk(direct) || op === BOOLEAN_OP.Union ? direct : SETTLED[op](operands[0]!, operands[1]!);
