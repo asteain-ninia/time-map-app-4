@@ -73,6 +73,30 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx electron-vite build
+      # ランナーの画面が 1024x768 だと、1280x800 の窓が画面より大きくできず、
+      # 狭い窓用の並びになってボタンの一部が隠れるのではないか、という仮説の実測。
+      # E2E の前に画面を 1920x1080 へ広げる。失敗しても検査は止めず、
+      # 変更の前後の大きさと成否をログに残す（窓の実測は e2e/helpers.ts）。
+      - name: 画面を1920x1080へ広げる（失敗しても続行）
+        shell: pwsh
+        run: |
+          function Show-ScreenSize($label) {
+            try {
+              Add-Type -AssemblyName System.Windows.Forms
+              $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              Write-Host "$label $($bounds.Width)x$($bounds.Height)"
+            } catch {
+              Write-Host "$label 取得に失敗: $($_.Exception.Message)"
+            }
+          }
+          Show-ScreenSize '画面の大きさ（変更前）:'
+          try {
+            Set-DisplayResolution -Width 1920 -Height 1080 -Force
+            Write-Host 'Set-DisplayResolution: 成功'
+          } catch {
+            Write-Host "Set-DisplayResolution: 失敗 $($_.Exception.Message)"
+          }
+          Show-ScreenSize '画面の大きさ（変更後）:'
       # ランナーは 4 vCPU なので、設定ファイルの workers: 6 (24コア機での実測値)
       # ではなく 2 に落として回す。
       - run: npx playwright test --project=main --shard=${{ matrix.shard }}/8 --workers=2
