@@ -1577,6 +1577,26 @@ describe('プロパティを入れている間の、編集メニューの「元�
   });
 });
 
+describe('B405: 年の入力欄にフォーカスがあるときの Ctrl+K', () => {
+  it.each([
+    ['点を打っている間は、歴史の錨を作らない', true],
+    ['点を打っていなければ、歴史の錨を作る', false],
+  ])('%s', async (_case, drafting) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'a');
+    if (drafting) {
+      await app.click('tool-add.area');
+      await app.tap('add-input-layer', 30, 15);
+      expect(app.text('add-vertex-count')).toBe('1');
+    }
+    expect(app.store.getState().activeFeature).toBe(fid('a'));
+    const before = app.store.getState().domain;
+    act(() => screen.getByTestId('rail-year').querySelector('input')!.focus());
+    await app.key('k', { ctrlKey: true, code: 'KeyK' });
+    expect(app.store.getState().domain === before).toBe(drafting);
+  });
+});
+
 describe('B405: 点を打っている間の、編集メニューの「元に戻す」', () => {
   const undoFromMenu = async (app: AppBench): Promise<void> => {
     await app.click('menu-edit');
