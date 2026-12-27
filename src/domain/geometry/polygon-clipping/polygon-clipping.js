@@ -1290,14 +1290,25 @@ class SweepLine {
     let prevSeg = undefined;
     let nextSeg = undefined;
 
+    // gimoza: 走査線の木は、丸めの誤差で並びが比べ方と合わなくなることがある。そのとき prev() と next() は、吸収された
+    // 辺の間を回って同じ辺へ戻り、下の 2 つのループが終わらない（B931）。ループの中では木が変わらないので、
+    // 木の辺の数より多く進んだら、同じ辺へ戻っている。
+    let hops = 0;
+    const hop = () => {
+      if (++hops > this.tree.size) throw new Error("Infinite loop when skipping consumed segments (sweep line order is broken).");
+    };
+
     // skip consumed segments still in tree
     while (prevSeg === undefined) {
+      hop();
       prevNode = this.tree.prev(prevNode);
       if (prevNode === null) prevSeg = null;else if (prevNode.key.consumedBy === undefined) prevSeg = prevNode.key;
     }
 
     // skip consumed segments still in tree
+    hops = 0;
     while (nextSeg === undefined) {
+      hop();
       nextNode = this.tree.next(nextNode);
       if (nextNode === null) nextSeg = null;else if (nextNode.key.consumedBy === undefined) nextSeg = nextNode.key;
     }
