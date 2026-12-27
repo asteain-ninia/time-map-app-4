@@ -157,15 +157,20 @@ describe('B599: Esc で最初の案内を閉じる', () => {
     expect(app.has('first-run-guide')).toBe(false);
   });
 
-  it('作図中の Esc は頂点を先に捨て、案内は残る', async () => {
+  it('面の追加の途中の Esc は、頂点を捨てる → 案内を閉じる → ツールを終える、の順に進む', async () => {
     const app = await mountWithGuide();
     await app.click('tool-add.area');
     await app.tap('add-input-layer', 110, 5);
+    expect(app.text('add-vertex-count')).toBe('1');
     await app.key('Escape');
-    expect(app.has('add-input-layer') ? app.text('add-vertex-count') : '0').toBe('0');
+    expect(app.text('add-vertex-count')).toBe('0');
+    expect(app.store.getState().activeTool).toBe('add.area');
     expect(app.has('first-run-guide')).toBe(true);
     await app.key('Escape');
     expect(app.has('first-run-guide')).toBe(false);
+    expect(app.store.getState().activeTool).toBe('add.area');
+    await app.key('Escape');
+    expect(app.store.getState().activeTool).toBeNull();
   });
 
   it('設定の画面が開いている間の Esc は、その画面だけを閉じる', async () => {
