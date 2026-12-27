@@ -56,6 +56,25 @@ describe('隣の境に載った頂点をつかみ直す（B871）', () => {
   });
 });
 
+describe('目盛り 1〜2 個ぶんの細い斜めの面へ、頂点を引く（B870）', () => {
+  it.each([
+    ['幅が約 1.5 目盛り', [[-1, 4], [1, -4], [1, -3.9999994], [-1, 4.0000006]], [[-0.0018229, 0.0113458], [-0.0068229, 0.0713458], [0.0031771, 0.0313458]], [-0.010566, 0.0338307], 4],
+    ['幅が 1 目盛り未満', [[-1, 3], [1, -3], [1, -2.9999998], [-1, 3.0000002]], [[0.0000475, 0.0074454], [-0.0049525, 0.0624454], [0.0050475, 0.0324454]], [-0.0033349, 0.0055859], 3],
+  ] as const)('%sでも、反対側へ突き抜けない', (_, strip, moved, to, slope) => {
+    for (const steps of [1, 8]) {
+      const rig = createEditRig([oneYear(face('A', { at: strip })), oneYear(face('B', { at: moved }))], { zoom: 10000, snapDistancePx: 0 });
+      rig.use(Y(1000), TOOL_ID.EditVertex, 'B');
+      rig.drag(moved[0], to, steps);
+      // A の手前の辺は、傾き -slope で、切片は A の最後の角から決まる。頂点は、いつもその上か手前にある。
+      const cells = ([lon, lat]: LonLat): number => Math.round(lat * 1e7) + slope * Math.round(lon * 1e7);
+      const wall = cells(strip[3]);
+      expect(cells([rig.dragged!.preview.lon, rig.dragged!.preview.lat])).toBeGreaterThanOrEqual(wall);
+      for (const v of shapesAt(rig.root, Y(1000)).get('B')![0]!) expect(cells([v.lon, v.lat])).toBeGreaterThanOrEqual(wall);
+      expect(rig.dragged!.preview.lon, '止まらずに、境に沿って滑る').toBeLessThan(moved[0][0] - 0.001);
+    }
+  });
+});
+
 describe('共有頂点を、隣の面が持つ別の頂点の所へ引く（B483）', () => {
   it('同じ輪に同じ頂点を 2 度並べず、吸着しないで確定する', () => {
     // s は 2 つの面が共有する。t は東の面だけが持つ。

@@ -31,6 +31,7 @@ import { QUANTIZE_SCALE, quantizeCoordinate, quantizeScalar } from '../geometry/
 import { LONGITUDE_PERIOD } from '../geo/seam';
 import { rigidMoveDelta } from './rigid-delta';
 import {
+  orientationSign,
   pointInPolygon,
   POINT_LOCATION,
   segmentsIntersect,
@@ -270,15 +271,15 @@ function isInsideAnyCandidate(
   return undefined;
 }
 
-/**
- * `p` が `legal` ならそのまま、そうでなければ `p` のまわりの目盛りの点のうち、`legal` でいちばん `p` に近い点。
- * 目盛り 1 つぶんより離さないと通らないなら undefined。
- *
- * 斜めの辺の上の点は、辺の直線へ投影しても計算の端数でおよそ半分が、目盛りへ丸めてもおよそ半分が、辺の
- * 反対側に読まれる。それを入り込みとみなして始点や接触点に留めると、斜めの辺ではほとんど滑れない（B870）。
- */
-function legalNear(p: WorldCoordinate, legal: (q: WorldCoordinate) => boolean): WorldCoordinate | undefined {
-  if (legal(p)) return p;
+/** 動ける範囲。`legal` は点の合法性、`edges` は通り道がまたいではいけない辺、`candidates` は中を通ってはいけない面。 */
+interface Passage {
+  readonly legal: (p: WorldCoordinate) => boolean;
+  readonly edges: readonly BoundaryEdge[];
+  readonly candidates: readonly CandidateTerminal[];
+}
+
+/** `p` のまわりの目盛りの 9 点を、`p` に近い順に返す。 */
+function gridAround(p: WorldCoordinate): WorldCoordinate[] {
   const cell = 1 / QUANTIZE_SCALE;
   const around: WorldCoordinate[] = [];
   for (const i of [-1, 0, 1]) {
@@ -287,12 +288,66 @@ function legalNear(p: WorldCoordinate, legal: (q: WorldCoordinate) => boolean): 
       if (Math.abs(lat) <= 90) around.push(quantizeCoordinate(createCoordinate(p.lon + i * cell, lat)));
     }
   }
-  return around.sort((a, b) => len(sub(a, p)) - len(sub(b, p))).find(legal);
+  return around.sort((a, b) => len(sub(a, p)) - len(sub(b, p)));
 }
 
-/** {@link legalNear} を、どの候補の内側でもない点について求める。 */
-function outsideNear(p: WorldCoordinate, candidates: readonly CandidateTerminal[]): WorldCoordinate | undefined {
-  return legalNear(p, (q) => isInsideAnyCandidate(q, candidates) === undefined);
+/**
+ * `from` から着ける、`p` にいちばん近い目盛りの点。`from` からの区間が、どの辺もまたがず、どの面の中も通らない
+ * 点だけを採る。`p` から目盛り 1 つぶんより離さないと無ければ undefined。
+ *
+ * 斜めの辺の上の点は、辺の直線へ投影しても計算の端数でおよそ半分が、目盛りへ丸めてもおよそ半分が、辺の
+ * 反対側に読まれる。それを入り込みとみなして始点や接触点に留めると、斜めの辺ではほとんど滑れない（B870）。
+ * 距離と着いた先の合法性だけで選ぶと、細い面では反対側の辺の上や外の点が選ばれ、頂点が面を突き抜ける。
+ */
+function reachNear(from: WorldCoordinate, p: WorldCoordinate, passage: Passage): WorldCoordinate | undefined {
+  return gridAround(p).find((q) => passage.legal(q) &&
+    firstContact(from, q, passage.edges) === undefined &&
+    legEntersCandidate(from, q, passage.candidates) === undefined);
+}
+
+/**
+ * 辺 `edge` に沿って滑る先 `p` にいちばん近い目盛りの点。辺の直線の、`side`（{@link orientationSign} の符号）と
+ * 同じ側か直線の上の点だけを採る。`side` が 0 なら側は見ない。途中の辺は呼び手が見る。
+ */
+function besideEdge(
+  p: WorldCoordinate,
+  edge: BoundaryEdge,
+  side: number,
+  legal: (q: WorldCoordinate) => boolean,
+): WorldCoordinate | undefined {
+  return gridAround(p).find((q) => orientationSign(edge.a, edge.b, q) * side >= 0 && legal(q));
+}
+
+/**
+ * 記録の丸めで、辺のほんの向こう側に読まれる点 `p` を、`p` にいちばん近い合法な目盛りの点へ戻す。どの側から来たか
+ * 分かるのは、`rings` の辺のうち丸めの幅の中にあるものが 1 本だけのときなので、角や細い面では undefined。
+ */
+function returnAcross(
+  p: WorldCoordinate,
+  rings: GeoPolygon,
+  legal: (q: WorldCoordinate) => boolean,
+): WorldCoordinate | undefined {
+  const near = edgesWithinRounding(p, rings);
+  if (near.length !== 1) return undefined;
+  const [a, b] = near[0]!;
+  const crosses = (q: WorldCoordinate): boolean => rings.some((ring) => ring.some((c, i) => {
+    const d = ring[(i + 1) % ring.length]!;
+    return !sameSegment(c, d, a, b) && crossingParameter(p, q, c, d) !== undefined;
+  }));
+  return gridAround(p).find((q) => legal(q) && !crosses(q));
+}
+
+/** `rings` の辺のうち、`p` から丸めの幅の中にあるもの。 */
+function edgesWithinRounding(p: WorldCoordinate, rings: GeoPolygon): [WorldCoordinate, WorldCoordinate][] {
+  const near: [WorldCoordinate, WorldCoordinate][] = [];
+  for (const ring of rings) {
+    for (let i = 0; i < ring.length; i += 1) {
+      const a = ring[i]!;
+      const b = ring[(i + 1) % ring.length]!;
+      if (distanceToSegment(p, a, b) <= ROUNDED_START_TOL) near.push([a, b]);
+    }
+  }
+  return near;
 }
 
 /**
@@ -376,20 +431,31 @@ function clipSlideLeg(
 
 /**
  * 始点 `pos` から、動き `motion` の辺 `edge` に沿う成分だけ滑らせた先。滑った先が候補の内側なら（凹み）、または
- * ほとんど動かないなら undefined（留まる）。滑りの途中にある別の候補は横切らない（B163。`skip` の候補は見ない）。
+ * ほとんど動かないなら undefined（留まる）。滑りの途中にある別の候補は横切らない（B163）。
+ * `owner` は、始点が丸めでそのほんの内側に読まれている候補。どの側から来たか分かれば外へ戻してから滑り、
+ * 分からなければ（角・細い面）、その候補の中だけは見ずに、丸めの付け替えをしないで滑る。
  */
 function slideAlongEdge(
   pos: WorldCoordinate,
   motion: WorldCoordinate,
   edge: BoundaryEdge,
-  edges: readonly BoundaryEdge[],
-  candidates: readonly CandidateTerminal[],
-  skip?: CandidateTerminal,
+  passage: Passage,
+  owner?: CandidateTerminal,
 ): WorldCoordinate | undefined {
-  const end = outsideNear(add(pos, tangentialComponent(motion, edge.a, edge.b)), candidates);
+  const { legal, edges, candidates } = passage;
+  const raw = add(pos, tangentialComponent(motion, edge.a, edge.b));
+  const from = owner === undefined ? pos : returnAcross(pos, owner.polygon, legal);
+  if (from === undefined) {
+    if (!legal(raw)) return undefined;
+    const slid = clipSlideLeg(pos, raw, edges, candidates, owner);
+    return len(sub(slid, pos)) < EPS ? undefined : slid;
+  }
+  // 始点が辺の直線の上なら、動きが向かう側の反対が、来た側。
+  const side = orientationSign(edge.a, edge.b, from) || -orientationSign(edge.a, edge.b, add(from, motion));
+  const end = besideEdge(raw, edge, side, legal);
   if (end === undefined) return undefined;
-  const slid = clipSlideLeg(outsideNear(pos, candidates) ?? pos, end, edges, candidates, skip);
-  return len(sub(slid, pos)) < EPS ? undefined : slid;
+  const slid = reachNear(from, clipSlideLeg(from, end, edges, candidates), passage);
+  return slid === undefined || len(sub(slid, pos)) < EPS ? undefined : slid;
 }
 
 export interface SlideInput {
@@ -454,6 +520,7 @@ function constrainWithinParent(
   rawTarget: WorldCoordinate,
   containment: ParentContainment,
   candidates: readonly CandidateTerminal[],
+  otherEdges: readonly BoundaryEdge[],
 ): { position: WorldCoordinate; boundaries: SlideBoundary[]; collided: boolean } {
   const boundaries: SlideBoundary[] = [];
   let pos = start;
@@ -467,6 +534,7 @@ function constrainWithinParent(
   // precondition, so any unsafe slide result falls back to the last safe pos.
   const isSafe = (p: WorldCoordinate): boolean =>
     !isOutsideContainment(p, containment) && isInsideAnyCandidate(p, candidates) === undefined;
+  const passage: Passage = { legal: isSafe, edges: [...edges, ...otherEdges], candidates };
 
   for (let pass = 0; pass < MAX_SLIDE_PASSES; pass += 1) {
     const motion = sub(target, pos);
@@ -476,11 +544,14 @@ function constrainWithinParent(
     // that the path stayed in every parent (a concave parent can be crossed twice).
     // Only read stationary edges on a leg whose start is contained in the preview
     // regions; preserve the existing single-parent pass and moving-ring fallback.
-    const crossing = containment.additional !== undefined && isSafe(pos)
-      ? firstContact(pos, target, edges) : undefined;
+    const checkPath = containment.additional !== undefined && isSafe(pos);
+    const crossing = checkPath ? firstContact(pos, target, edges) : undefined;
+    // 途中の交差が無くても、親の境から境へ、親の外（穴の中を含む）だけを通ることがある。中点で見る。
+    const throughOutside = checkPath && crossing === undefined &&
+      isOutsideContainment(add(pos, { lon: motion.lon / 2, lat: motion.lat / 2 }), containment);
     // The proposed target stays inside the parent(s) and outside the other terminals:
     // no exit, accept it directly.
-    if (!isOutsideContainment(target, containment) && crossing === undefined) {
+    if (!isOutsideContainment(target, containment) && crossing === undefined && !throughOutside) {
       if (isInsideAnyCandidate(target, candidates) === undefined) {
         pos = target;
       }
@@ -492,6 +563,19 @@ function constrainWithinParent(
     // The motion exits the parent region: find the first parent-boundary crossing
     // and slide the remainder tangentially along that edge.
     const contact = crossing ?? firstContact(pos, target, edges);
+    // 親の境にちょうど載った始点から外（親の穴の中を含む）へ向かう形。始点でのふれあいは交差に数えないので、
+    // 最初の交差は穴の反対側の辺になる。そこへは進めず、載っている辺に沿う成分だけを残す。
+    const riding = nearestEdge(pos, edges);
+    if (riding !== undefined && isSafe(pos) && distanceToSegment(pos, riding.a, riding.b) <= ROUNDED_START_TOL &&
+      isOutsideContainment(add(pos, { lon: (motion.lon * (contact?.t ?? 1)) / 2, lat: (motion.lat * (contact?.t ?? 1)) / 2 }), containment)) {
+      const slid = slideAlongEdge(pos, motion, riding, passage);
+      if (slid !== undefined) {
+        collided = true;
+        boundaries.push(riding);
+        pos = slid;
+      }
+      break;
+    }
     if (contact === undefined) {
       // No proper crossing yet the target reads outside. This is the graze / denormal
       // case (e.g. the target lands essentially ON the parent boundary line and reads
@@ -507,7 +591,7 @@ function constrainWithinParent(
         if (edge !== undefined) {
           boundaries.push(edge);
         }
-        pos = safePrefix;
+        pos = reachNear(pos, safePrefix, passage) ?? pos;
       }
       break;
     }
@@ -527,11 +611,12 @@ function constrainWithinParent(
     // The contact point itself must be safe (contained AND outside other terminals)
     // before we accept advancing to it; if sliding INTO the parent boundary would seat
     // the vertex on another terminal, hold at the prior safe pos.
-    const safeContact = legalNear(contactPoint, isSafe) ?? pos;
+    const safeContact = reachNear(pos, contactPoint, passage) ?? pos;
 
     // Slide tangentially, again projected onto the edge line so the slid point sits
     // exactly on the boundary (not a hair outside from FP) before the inside test.
-    const newTarget = legalNear(projectOntoEdge(add(contactPoint, tangent), contact.edge), isSafe);
+    const side = orientationSign(contact.edge.a, contact.edge.b, pos);
+    const newTarget = besideEdge(projectOntoEdge(add(contactPoint, tangent), contact.edge), contact.edge, side, isSafe);
     if (newTarget === undefined) {
       // The tangential slide along an oblique parent edge re-exits past the shared
       // corner OR seats the vertex inside another terminal: hold at the contact point
@@ -615,14 +700,7 @@ function leavesFromRoundedStart(
     if (loc === POINT_LOCATION.Inside) return false;
     if (loc === POINT_LOCATION.Boundary) boundaryTargetOwners.push(c);
   }
-  const near: [WorldCoordinate, WorldCoordinate][] = [];
-  for (const ring of owner.polygon) {
-    for (let i = 0; i < ring.length; i += 1) {
-      const a = ring[i]!;
-      const b = ring[(i + 1) % ring.length]!;
-      if (distanceToSegment(start, a, b) <= ROUNDED_START_TOL) near.push([a, b]);
-    }
-  }
+  const near = edgesWithinRounding(start, owner.polygon);
   if (near.length !== 1) return false;
   const [na, nb] = near[0]!;
   // 境界の上の目的地は、出発した側の同じ 1 本の辺の上だけ通す（反対側の辺や頂点の上は通さない）。
@@ -642,6 +720,22 @@ function leavesFromRoundedStart(
     }
   }
   return !edges.some((e) => crosses(e.a, e.b));
+}
+
+/**
+ * 記録されている頂点の位置を、ドラッグの始点として返す。丸めで隣のほんの内側か親のほんの外に読まれるなら、
+ * 来た側の合法な点へ戻す。戻せなければ undefined。
+ */
+function recordedStart(
+  origin: WorldCoordinate,
+  candidates: readonly CandidateTerminal[],
+  containment: ParentContainment | undefined,
+  legal: (p: WorldCoordinate) => boolean,
+): WorldCoordinate | undefined {
+  if (legal(origin)) return origin;
+  const rings = isInsideAnyCandidate(origin, candidates)?.polygon ??
+    containmentRegions(containment).find((c) => pointInPolygon(origin, c.polygon) === POINT_LOCATION.Outside)?.polygon;
+  return rings === undefined ? undefined : returnAcross(origin, rings, legal);
 }
 
 /**
@@ -668,8 +762,10 @@ export function constrainSlide(input: SlideInput): SlideResult {
   const startLegal = (p: WorldCoordinate): boolean => isInsideAnyCandidate(p, candidates) === undefined &&
     (input.containment === undefined || !isOutsideContainment(p, input.containment));
   const origin = input.origin === undefined || startLegal(pressed)
-    ? undefined : legalNear(quantizeCoordinate(input.origin), startLegal);
+    ? undefined : recordedStart(quantizeCoordinate(input.origin), candidates, input.containment, startLegal);
   const start = origin ?? pressed;
+  const outside = (p: WorldCoordinate): boolean => isInsideAnyCandidate(p, candidates) === undefined;
+  const passage: Passage = { legal: outside, edges, candidates };
   let pos = start;
   let target = quantizeCoordinate(input.target);
   let collided = false;
@@ -691,7 +787,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
       }
       if (edge === undefined) break; // no edge to slide along → cannot move safely.
       // 持ち主は始点がそのほんの内側なので、滑りの途中で横切るかを見ない。当たったと言うのは実際に滑ったときだけ。
-      const slid = slideAlongEdge(pos, motion, edge, edges, candidates, startInside);
+      const slid = slideAlongEdge(pos, motion, edge, passage, startInside);
       if (slid === undefined) break;
       collided = true;
       boundaries.push(edge);
@@ -721,7 +817,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
       // 入り込む動きは、滑れずに留まっても当たったと言う。
       collided = true;
       boundaries.push(edge);
-      pos = slideAlongEdge(pos, motion, edge, edges, candidates) ?? pos;
+      pos = slideAlongEdge(pos, motion, edge, passage) ?? pos;
       break;
     }
     if (contact === undefined) {
@@ -746,8 +842,11 @@ export function constrainSlide(input: SlideInput): SlideResult {
     // exactly on the boundary (not a hair inside from residual FP normal error) before
     // the inside test below — without this projection the leak put the committed vertex
     // strictly inside the diamond on oblique entry angles (U24 fuzz CEX).
-    const newTarget = outsideNear(projectOntoEdge(add(contactPoint, tangent), contact.edge), candidates);
-    pos = outsideNear(contactPoint, candidates) ?? contactPoint;
+    const side = orientationSign(contact.edge.a, contact.edge.b, pos);
+    const newTarget = besideEdge(projectOntoEdge(add(contactPoint, tangent), contact.edge), contact.edge, side, outside);
+    const reached = reachNear(pos, contactPoint, passage);
+    if (reached === undefined) break; // 来た側に目盛りの点が無い（狭いすき間）。確かめた位置に留まる。
+    pos = reached;
     // GUARD (same as the existing-contact / target-inside branches): the tangential
     // slide along an OBLIQUE entry edge can land STRICTLY INSIDE a candidate when the
     // adjacent edge bends inward (a convex polygon with non-axis-aligned edges, e.g.
@@ -774,11 +873,11 @@ export function constrainSlide(input: SlideInput): SlideResult {
   // FINAL INVARIANT re-check (技術方針 R2「判定後に不変条件を再チェック」): whatever the
   // path above produced, the committed position must never be strictly inside any
   // candidate terminal (FR-28 / FR-89, 受け入れ基準6). If a residual numeric edge
-  // case slips through, take the nearest outside grid point (rounding moves a point on
-  // an oblique edge across it about half the time, B870); if there is none, fall back to
-  // the last position known to be outside — the original start is always outside by
-  // precondition (the previous accepted frame), so it is the safe last resort.
-  pos = outsideNear(pos, candidates) ?? start;
+  // case slips through, fall back to the last position known to be outside — the
+  // original start is always outside by precondition (the previous accepted frame),
+  // so it is the safe last resort. Every accepted leg already ends on a grid point that
+  // was reached without crossing a wall ({@link reachNear}), so no relocation is made here.
+  if (!outside(pos)) pos = start;
 
   // INVERSE containment (受け入れ基準6 第4項 / FR-89): a hole/enclave vertex must also
   // stay inside its OWN parent region. Apply this AFTER the other-terminal slide so
@@ -792,7 +891,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
     // containment pass may relocate it; if that relocation lands inside a candidate
     // we revert to this position rather than commit a vertex inside another terminal.
     const preContainmentPos = pos;
-    const within = constrainWithinParent(start, pos, containment, candidates);
+    const within = constrainWithinParent(start, pos, containment, candidates, edges);
     // Quantize the containment result to the committed grid before its invariant
     // re-checks, for the SAME reason as the other-terminal pass above: the value that
     // is returned and tested is the quantized one, so the invariant must hold on the
@@ -800,7 +899,6 @@ export function constrainSlide(input: SlideInput): SlideResult {
     const satisfiesBoth = (p: WorldCoordinate): boolean =>
       !isOutsideContainment(p, containment) && isInsideAnyCandidate(p, candidates) === undefined;
     pos = quantizeCoordinate(within.position);
-    pos = legalNear(pos, satisfiesBoth) ?? pos;
     for (const b of within.boundaries) boundaries.push(b);
     collided = collided || within.collided;
     // FINAL re-check AFTER the containment pass (the missing guard,
@@ -1293,9 +1391,24 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
   // True iff `position` (primary) and every companion at `from + delta` are legal, each judged
   // on its OWN s-consistent parent region at the applied offset (必須1-c) so the re-check never
   // re-introduces the full-delta parent it was meant to remove.
+  // 細い面では、丸めた後の点が反対側へ出ることがある。着いた先だけでなく、そこまでの区間が動かない辺をまたがない
+  // ことも見る（B870）。`applied` の経度は短いほうへ畳んであるので、引いた向きの周へ戻して測る。
+  const pathClear = (
+    from: WorldCoordinate,
+    s: number,
+    applied: { dLon: number; dLat: number },
+    c: { readonly edges: readonly BoundaryEdge[] },
+    premises: ReturnType<typeof premisesOf>,
+  ): boolean => {
+    const turn = Math.round((d.lon * s - applied.dLon) / LONGITUDE_PERIOD) * LONGITUDE_PERIOD;
+    const to = quantizeCoordinate({ lon: from.lon + applied.dLon + turn, lat: from.lat + applied.dLat });
+    return (!premises.enforceCandidates || firstContact(from, to, c.edges) === undefined) &&
+      premises.parents.every((parent) => firstContact(from, to, parent.edges) === undefined);
+  };
   const movingSetLegal = (
     position: WorldCoordinate,
     delta: { dLon: number; dLat: number },
+    s: number,
   ): boolean => {
     const offset = { lon: delta.dLon, lat: delta.dLat };
     if (!movedPointLegal(position, input.candidates, offset, primaryPremises)) {
@@ -1304,7 +1417,8 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
     for (let i = 0; i < companions.length; i += 1) {
       const c = companions[i]!;
       const moved = { lon: c.from.lon + delta.dLon, lat: c.from.lat + delta.dLat };
-      if (!movedPointLegal(moved, c.candidates, offset, companionPremises[i]!)) {
+      if (!movedPointLegal(moved, c.candidates, offset, companionPremises[i]!) ||
+        !pathClear(c.from, s, delta, c, companionPremises[i]!)) {
         return false;
       }
     }
@@ -1312,7 +1426,8 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
   };
   const legalTrial = (s: number): ReturnType<typeof trialAt> | undefined => {
     const trial = trialAt(s);
-    return movingSetLegal(trial.position, trial.delta) ? trial : undefined;
+    return pathClear(primaryOnPress, s, trial.delta, input, primaryPremises) &&
+      movingSetLegal(trial.position, trial.delta, s) ? trial : undefined;
   };
 
   // (必須1-b) NO early bypass of the R2 re-check. When nothing shrank in phase 2/2b the
@@ -1323,7 +1438,7 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
   // return phase 1 BY VALUE (bit-identical to the single-vertex path); otherwise we retract
   // through the halving ladder like any other constrained frame.
   if (scale >= 1) {
-    if (movingSetLegal(base.position, asDelta)) {
+    if (movingSetLegal(base.position, asDelta, 1)) {
       return { ...base, delta: asDelta, retracted: false };
     }
     scale = 1;

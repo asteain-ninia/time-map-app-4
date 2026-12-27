@@ -5,6 +5,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
+  constrainSetSlide,
   constrainSlide,
   type BoundaryEdge,
   type CandidateTerminal,
@@ -1006,5 +1007,79 @@ describe('constrainSlide — 斜めの辺に沿って滑る（FR-28 / FR-89、B8
       return gap(r.position, along(target)) > 3e-7;
     });
     expect(stopped).toEqual([]);
+  });
+});
+
+describe('長くて細い斜めの面を突き抜けない（B870）', () => {
+  // 幅 0.3〜3 目盛りの帯へ、片側から引く。側は製品の関数を使わず、目盛りの整数の外積で見る。
+  type Cell = readonly [number, number];
+  const CELLS = 1e7;
+  const at = ([x, y]: Cell) => coord(x / CELLS, y / CELLS);
+  const cellOf = (p: { lon: number; lat: number }): Cell => [Math.round(p.lon * CELLS), Math.round(p.lat * CELLS)];
+  const cross = (a: Cell, b: Cell, p: Cell): bigint =>
+    (BigInt(b[0]) - BigInt(a[0])) * (BigInt(p[1]) - BigInt(a[1])) - (BigInt(b[1]) - BigInt(a[1])) * (BigInt(p[0]) - BigInt(a[0]));
+
+  it.each([
+    ['中緯度', 0, 0],
+    ['日付変更線', 180, 10],
+    ['北極の近く', 20, 88],
+    ['南極の近く', 20, -88],
+  ])('%s: 他の面・親の穴・一緒に動く頂点のどれでも、反対側へ出ない', (_, lon, lat) => {
+    let seed = 0x136542;
+    const random = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const o: Cell = [lon * CELLS, lat * CELLS];
+    let tried = 0, slid = 0;
+    const through: string[] = [];
+    while (tried < 400) {
+      const angle = random() * Math.PI, u = [Math.cos(angle), Math.sin(angle)] as const;
+      const d: Cell = [Math.round(u[0] * 1.4e7), Math.round(u[1] * 1.4e7)];
+      const w: Cell = [Math.round((random() - 0.5) * 8), Math.round((random() - 0.5) * 8)];
+      const width = Math.abs(d[0] * w[1] - d[1] * w[0]) / Math.hypot(...d);
+      if (width < 0.3 || width > 3) continue;
+      const nearA: Cell = [o[0] - d[0], o[1] - d[1]], nearB: Cell = [o[0] + d[0], o[1] + d[1]];
+      const farA: Cell = [nearA[0] + w[0], nearA[1] + w[1]], farB: Cell = [nearB[0] + w[0], nearB[1] + w[1]];
+      const inward = cross(nearA, nearB, farA) > 0n ? 1n : -1n;
+      const n = [u[1] * Number(inward), -u[0] * Number(inward)] as const; // 帯から手前へ離れる向き
+      const point = (along: number, off: number): Cell =>
+        [Math.round(o[0] + u[0] * along + n[0] * off), Math.round(o[1] + u[1] * along + n[1] * off)];
+      const reach = random() < 0.5 ? 300 : 300000;
+      const start = point((random() - 0.5) * reach, 1 + random() * reach * 0.3);
+      const target = point((random() - 0.5) * reach * 4, -8 - random() * reach);
+      if (cross(nearA, nearB, start) * inward >= 0n) continue;
+      tried += 1;
+      const strip = [nearA, nearB, farB, farA].map(at);
+      const box = ([[-4e7, -4e7], [4e7, -4e7], [4e7, 1.9e7], [-4e7, 1.9e7]] as const).map(([x, y]) => at([o[0] + x, Math.max(-9e8, o[1] + y)]));
+      const walls = (id: string, ring: typeof strip): BoundaryEdge[] =>
+        ring.map((a, i) => ({ featureId: id, edgeKey: `${id}:${String(i)}`, a, b: ring[(i + 1) % ring.length]! }));
+      const other = { edges: walls('A', strip), candidates: [{ featureId: 'A', polygon: [strip] }] };
+      const hole = {
+        edges: [], candidates: [],
+        containment: { featureId: 'P', polygon: [box, strip], edges: [...walls('O', box), ...walls('A', strip)], additional: [] },
+      };
+      const shifted = (to: Cell): Cell => {
+        const r = constrainSetSlide({
+          start: coord(0, 0), primaryFrom: coord(0, 0), target: at([to[0] - start[0], to[1] - start[1]]), edges: [], candidates: [],
+          companions: [{ vertexId: 'v', from: at(start), ...other }],
+        });
+        return cellOf({ lon: at(start).lon + r.delta.dLon, lat: at(start).lat + r.delta.dLat });
+      };
+      const beyond = (p: Cell): boolean => cross(farA, farB, p) * inward >= 0n;
+      for (const [name, blocked] of [['他の面', other], ['親の穴', hole]] as const) {
+        let from = start;
+        for (let i = 1; i <= 8; i += 1) {
+          const to: Cell = [Math.round(start[0] + ((target[0] - start[0]) * i) / 8), Math.round(start[1] + ((target[1] - start[1]) * i) / 8)];
+          const fixed = cellOf(constrainSlide({ start: at(start), target: at(to), ...blocked }).position);
+          from = cellOf(constrainSlide({ start: at(from), target: at(to), ...blocked }).position);
+          if (beyond(fixed) || beyond(from)) through.push(`${name} ${String(tried)}`);
+          if (i === 8 && Math.abs((fixed[0] - to[0]) * u[0] + (fixed[1] - to[1]) * u[1]) <= 3) slid += 1;
+        }
+      }
+      if (beyond(shifted(target))) through.push(`一緒に動く頂点 ${String(tried)}`);
+    }
+    expect(through).toEqual([]);
+    expect(slid).toBe(tried * 2);
   });
 });
