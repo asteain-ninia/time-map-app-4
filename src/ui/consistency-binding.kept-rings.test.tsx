@@ -505,24 +505,89 @@ describe('国の角を下位領域と共有する直轄領（B683）', () => {
     expectSound(s);
   });
 
+  it('直轄領に残った穴が外周の外へ出るときも、直轄領の角は残り、削除は断らない', () => {
+    const s = new Session().add('Y', 1300, [[15, 0], [20, 0], [20, 5], [15, 5]], 'A').remove(1150, ['h0', 'h1', 'h2', 'h3']);
+    const [before, land] = [s.rings(1300), totalArea(s, 1300)];
+    s.remove(1150, ['m3']);
+    expect(s.rings(1150)).toContain('territory 0,0 40,0 40,40');
+    expect(s.rings(1300)).toEqual(before);
+    expect(totalArea(s, 1300)).toBe(land);
+    expectSound(s);
+  });
+
+  it('下位領域が触れる辺の角を 1 つずつ削除しても、直轄領に角がどちらも残る', () => {
+    const s = countryOf([['a', 0, 0], ['b', 40, 0], ['c', 40, 40], ['d', 0, 40], ['e', -20, 20]]).add('Y', 1300, [[40, 15], [40, 25], [30, 20]], 'A');
+    const [before, land] = [s.rings(1300), totalArea(s, 1300)];
+    s.remove(1150, ['b']).remove(1150, ['c']);
+    expect(s.rings(1300)).toEqual(before);
+    expect(totalArea(s, 1300)).toBe(land);
+    expectSound(s);
+  });
+
+  it('下位領域が触れる点に、古い年の国だけが頂点を持っていても、直轄領の角は残る', () => {
+    const square: readonly Named[] = [['a', 0, 0], ['b', 40, 0], ['c', 40, 40], ['d', 0, 40]];
+    const s = countryOf(square);
+    const entries = s.root.histories[0]!.series.entries;
+    const old = countryOf([['a', 0, 0], ['b', 40, 0], ['p', 40, 20], ['c', 40, 40], ['d', 0, 40]]).root.histories[0]!.series.entries[0]!;
+    s.root = project([{ featureId: A.id, series: { entries: [{ ...old, start: Y(900), anchor: { ...old.anchor, id: asAnchorId('A-900') } }, ...entries] } }]);
+    s.add('Y', 1300, [[40, 20], [30, 22], [30, 15]], 'A');
+    const before = s.rings(1300);
+    s.remove(1150, ['c']);
+    expect(s.rings(1300)).toEqual(before);
+    expect(totalArea(s, 1300)).toBe(1600);
+    expectSound(s);
+  });
+
+  /** 1500 年から、州と直轄領は無く、国はまた 1000 年と同じ 1 枚の面。 */
+  const backToSheet = (s: Session): Session => {
+    const own = s.root.histories.find((h) => h.featureId === A.id)!.series.entries;
+    s.root = project([
+      ...s.root.histories.filter((h) => h.featureId !== A.id).map((h) => ({
+        featureId: h.featureId, series: { entries: h.series.entries.map((e, i, all) => (i === all.length - 1 ? { ...e, end: Y(1500) } : e)) },
+      })),
+      { featureId: A.id, series: { entries: [...own, { ...own[0]!, anchor: { ...own[0]!.anchor, id: asAnchorId('A-1500') }, start: Y(1500) }] } },
+    ]);
+    return s;
+  };
+
+  const HOLE = ['h0', 'h1', 'h2', 'h3'];
+  it.each([
+    ['飛び地の角を共有する', EXCLAVE, [[50, 0], [55, 0], [50, 5]]],
+    ['飛び地の角を削る', EXCLAVE, [[57, 7], [65, 7], [65, 15], [57, 15]]],
+    ['飛び地を 2 つに分ける', EXCLAVE, [[54, -5], [56, -5], [56, 15], [54, 15]]],
+    ['飛び地の辺に触れる', EXCLAVE, [[50, 3], [55, 5], [50, 7]]],
+    ['穴の角を共有する', HOLE, [[5, 5], [10, 5], [5, 10]]],
+    ['穴の辺に、外から接する', HOLE, [[15, 7], [20, 7], [20, 12], [15, 12]]],
+  ] as const)('輪をまるごと削除すると、下位領域が%sときも、国が 1 枚の面へ戻った年の記録からは無くなる', (_name, ids, corners) => {
+    const s = backToSheet(new Session().add('Y', 1300, corners, 'A'));
+    const before = s.rings(1300);
+    s.remove(1150, ids);
+    expect(s.rings(1150)).toHaveLength(2);
+    expect(s.rings(1300)).toEqual(before);
+    expect(s.rings(1500)).toEqual(s.rings(1150));
+    expectSound(s);
+  });
+
+  it('輪をまるごと削除しても、利用者が直轄領の年に描き直した飛び地は、国が 1 枚の面へ戻った年にも残る', () => {
+    const s = new Session().add('Y', 1300, [[50, 3], [55, 5], [50, 7]], 'A');
+    const leaf = s.leafAt(1300)!;
+    s.move(String(leaf.id), 1300, [...verticesAt(s.root, Y(1300)).byId.values()].filter((v) => leaf.shape.rings.some((r) => r.vertexIds.includes(v.id)))
+      .map((v) => (v.coordinate.lon === 60 && v.coordinate.lat === 10 ? createVertex(v.id, { lon: 62, lat: 11 }) : v)));
+    backToSheet(s);
+    const later = s.rings(1500);
+    s.remove(1150, EXCLAVE);
+    expect(s.rings(1300).join(' ')).toContain('62,11');
+    expect(s.rings(1500)).toEqual(later);
+    expectSound(s);
+  });
+
   /** 1300 年の国は州 Y と直轄領（三角形 b・c・d など）、1500 年からまた 1 枚の面。 */
   it.each([
     ['直轄領が三角形で、外すと成り立たない', [[0, 0], [40, 0], [0, 40]], ['c']],
     ['角を下位領域と共有する', [[20, 0], [40, 0], [40, 40]], ['c']],
   ] as const)('直轄領で止まっても、国が 1 枚の面へ戻った年の記録からは外れる: %s', (_name, province, ids) => {
     const square: readonly Named[] = [['a', 0, 0], ['b', 40, 0], ['c', 40, 40], ['d', 0, 40]];
-    const s = countryOf(square).add('Y', 1300, province, 'A');
-    const sheet = s.root.histories.find((h) => h.featureId === A.id)!.series.entries[0]!;
-    // 1500 年から、州と直轄領は無く、国は 1 枚の面。
-    s.root = project([
-      ...s.root.histories.filter((h) => h.featureId !== A.id).map((h) => ({
-        featureId: h.featureId, series: { entries: h.series.entries.map((e, i, all) => (i === all.length - 1 ? { ...e, end: Y(1500) } : e)) },
-      })),
-      { featureId: A.id, series: { entries: [
-        ...s.root.histories.find((h) => h.featureId === A.id)!.series.entries,
-        { ...sheet, anchor: { ...sheet.anchor, id: asAnchorId('A-1500') }, start: Y(1500) },
-      ] } },
-    ]);
+    const s = backToSheet(countryOf(square).add('Y', 1300, province, 'A'));
     const before = s.rings(1300);
     s.remove(1150, ids);
     expect(s.rings(1300)).toEqual(before);

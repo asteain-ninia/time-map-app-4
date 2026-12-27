@@ -16,9 +16,11 @@
 //       a. 下位領域が、外す頂点（なくなった輪なら、その輪の頂点のどれか）と同じ点に頂点を持つ。番号は違ってもよい。
 //       b. 外して増減する土地（頂点とその両隣の三角形か、なくなった輪の中）に、下位領域の土地が重なる。頂点を外した後の辺の途中に、
 //          下位領域の頂点が乗るときも同じ。
-//       c. 頂点の隣が、国の頂点ではなく、下位領域が国の境に触れる点である（国の角を外したときと、増減する土地が違う）。
+//       c. 頂点の隣が、下位領域が国の辺の途中に触れる点である（国の角を外したときと、増減する土地が違う）。
+//          見分け方は {@link isTouchPointOn}。
+//       d. 直轄領に残っている穴が外周の外へ出る・飛び地どうしが重なるなど、輪の入れ子が新しく崩れる。
 //   - 次の錨では、その頂点を外さず、そこから先の錨も見ない（その頂点はその錨から先に残る）。直轄領が 2・3 と、上の
-//     a〜c で止まるときは、直轄領だけが止まり、国自身の錨へは引き継ぐ。国が 1 枚の面に戻った年より先の直轄領は、その面の形から
+//     a〜d で止まるときは、直轄領だけが止まり、国自身の錨へは引き継ぐ。国が 1 枚の面に戻った年より先の直轄領は、その面の形から
 //     作った記録なので、また引き継ぐ。
 //       1. 頂点を T の直前の座標と別の点に持つ錨（利用者がその年に動かした記録。原則 4）。ほかの頂点だけが動いた錨・
 //          名前だけが違う錨には反映する。
@@ -47,13 +49,14 @@
 import { createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
-import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
+import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
 import { samePointAcrossSeam, samePointKey } from '../geo/seam';
-import { ringIsCollinear } from '../geometry/predicates';
+import { locatePointInMultiPolygon, POINT_LOCATION, ringIsCollinear } from '../geometry/predicates';
 import type { FeatureId, RingId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createTerritoryRing, type Ring } from '../ring';
+import { validateRingHierarchy } from '../ring-hierarchy';
 import type { Calendar } from '../time/calendar';
 import { landOfShape, landsShareLand, type Land } from '../promotion/land';
 import { insideOfRing } from '../promotion/ring-identity';
@@ -83,6 +86,8 @@ export interface RemovedFromRing {
   readonly kind: Ring['kind'];
   /** T で外した頂点。 */
   readonly vertexIds: readonly VertexId[];
+  /** T の直前の、その輪の形。 */
+  readonly outline: RingOutline;
   /** T の直前に、その輪が囲んでいた所。読めなければ undefined。 */
   readonly inside: () => Land | undefined;
   /** T の削除の後も、外した頂点を引いている輪。 */
@@ -143,6 +148,7 @@ const removedFrom = (ring: Ring, vertexIds: readonly VertexId[], beforeStore: Ve
   id: ring.id,
   kind: ring.kind,
   vertexIds,
+  outline: outlineOf(ring, beforeStore),
   inside: () => insideOfRing(ring, beforeStore.byId),
   stillCiting: new Set(ringsCiting(after, vertexIds).map((r) => r.id)),
   left: new Set(ringsOf(after).map((r) => r.id)),
@@ -225,12 +231,23 @@ function removeVertex(feature: Feature, carry: DeletedVertexCarry, store: Vertex
   return current;
 }
 
+/** 直轄領の錨で、下位領域との間を確かめるもの。 */
+interface SubdomainGuard {
+  /** `before` から材料 `carry` を外して `after` にすると、このモジュールの頭の a〜d のどれかに当たるか。 */
+  readonly keeps: (before: Feature, after: Feature, carry: DeletedCarry, store: VertexStore) => boolean;
+  /** T の直前に `was` だった輪が、いまの `rings` になったのは、下位領域を描いたためだけではないか。 */
+  readonly redrawn: (rings: readonly RingOutline[], was: RingOutline) => boolean;
+}
+
+/** 国自身の錨。下位領域とは比べず、T の直前と違う輪は、利用者が描き直したものと数える。 */
+const NO_GUARD: SubdomainGuard = { keeps: () => false, redrawn: () => true };
+
 /** 材料の引き継ぎを、この錨で止める。`redrawn` は、利用者がその年に頂点を動かした・輪を描き直した記録に当たったか。 */
 type StopCarry = (carry: DeletedCarry, redrawn: boolean) => void;
 
 /**
  * 錨 `entry` の地物 `featureId` から、材料 `carries` の頂点・輪を順に外した錨と、外した材料を返す。1 つも外さなければ
- * undefined。止める決まりの 1・2 と、`mustKeep`（外す前の地物で聞く）に当たった材料は `stop` へ渡す（このモジュールの頭の注記）。
+ * undefined。止める決まりの 1・2 と、`guard` の `keeps` に当たった材料は `stop` へ渡す（このモジュールの頭の注記）。
  *
  * 書き換えるのは、写しの中のその地物の形と、誰も引かなくなった頂点の体だけである（体を残すと、隣がその頂点を後で
  * 動かしたときに古い座標の体が残る。B204）。錨の開始・終わり・id は変えない。
@@ -240,7 +257,7 @@ function removeFromEntry(
   featureId: FeatureId,
   carries: readonly DeletedCarry[],
   stop: StopCarry,
-  mustKeep: (feature: Feature, carry: DeletedCarry, store: VertexStore) => boolean,
+  guard: SubdomainGuard,
 ): { readonly entry: AnchorEntry; readonly removed: readonly DeletedCarry[] } | undefined {
   const snapshot = entry.anchor.snapshot;
   const feature = snapshot.features.find((f) => f.id === featureId);
@@ -251,22 +268,28 @@ function removeFromEntry(
     if ('vanished' in carry) {
       const { vanished, before } = carry;
       const isCopyOf = (ring: Ring, was: RingOutline): boolean => sameOutline(outlineOf(ring, snapshot.vertices), was);
-      const copy = ringsOf(current).find((r) => r.kind === vanished.kind && isCopyOf(r, before.get(vanished.id)!));
+      const was = before.get(vanished.id)!;
+      // T の輪と同じ id の輪と、同じ土地を囲む輪が、描き直した形か。
+      const onSameLand = ringsOnSameLand(ringsOf(current), vanished, snapshot.vertices);
+      const isRedrawn = (): boolean => guard.redrawn(
+        ringsOf(current).filter((r) => r.id === vanished.id || onSameLand.includes(r.id)).map((r) => outlineOf(r, snapshot.vertices)), was,
+      );
+      const copy = ringsOf(current).find((r) => r.kind === vanished.kind && isCopyOf(r, was));
       const result = deleteWholeRing(current, copy?.id ?? vanished.id);
       if (result === undefined) {
-        // その輪がこの錨に無い。この錨は変えずに、次の錨へ進む。同じ土地を囲む別の id の輪があれば、描き直した形なので止まる。
-        if (ringsOnSameLand(ringsOf(current), vanished, snapshot.vertices).length > 0) stop(carry, true);
+        // その輪がこの錨に無い。この錨は変えずに、次の錨へ進む。同じ土地を囲む別の id の輪があれば、形が変わっているので止まる。
+        if (onSameLand.length > 0) stop(carry, isRedrawn());
         continue;
       }
       const removedIds = new Set(result.selection.removedRingIds);
-      const copies = ringsOf(current).filter((r) => removedIds.has(r.id) && [...before.values()].some((was) => isCopyOf(r, was)));
+      const copies = ringsOf(current).filter((r) => removedIds.has(r.id) && [...before.values()].some((outline) => isCopyOf(r, outline)));
       if (result.kind !== 'feature' || copies.length < removedIds.size) {
         // その輪しか残っていない・T には無かった輪も消える・利用者がこの年に描き直した輪が消える。輪を元のまま残し、
         // この記録から先には反映しない。
-        stop(carry, copy === undefined);
+        stop(carry, copy === undefined && isRedrawn());
         continue;
       }
-      if (mustKeep(current, carry, snapshot.vertices)) {
+      if (guard.keeps(current, result.feature, carry, snapshot.vertices)) {
         stop(carry, false);
         continue;
       }
@@ -286,7 +309,7 @@ function removeFromEntry(
     const next = removeVertex(current, carry, snapshot.vertices);
     // 頂点を外す輪がこの錨に無い。この錨は変えずに、次の錨へ進む。
     if (next === current) continue;
-    if (next === undefined || mustKeep(current, carry, snapshot.vertices)) {
+    if (next === undefined || guard.keeps(current, next, carry, snapshot.vertices)) {
       // 地物が成り立たなくなる・下位領域との間が崩れる・T では消えなかった輪が消える。この記録から先には反映しない。
       stop(carry, false);
       continue;
@@ -379,36 +402,54 @@ function subdomainsDuring(
   return { points, lands };
 }
 
-/** 国 `featureId` が 1 枚の面の、`until` 年までの錨の頂点の点（{@link samePointKey}）。 */
-function pointsOfCountry(
+/**
+ * 点 `p` が、国の角ではないか。直轄領の頂点のうち国の角ではない点は、下位領域が国の辺の途中に触れてできた点である。
+ *
+ * 国 `featureId` が 1 枚の面の錨を、`until` 年から古いほうへ見て、`p` が境に乗る最初の錨で決める。T の直前の輪 `removed` は、
+ * T の錨より先に見る。もう無い角を直轄領が残していることがあるので、T の錨だけでは決められない。古い年にだけ国の角だった点が
+ * T の国の辺の途中にあれば、角とは数えない。
+ */
+function isTouchPointOn(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
+  removed: readonly RingOutline[],
+  baseTime: TimePoint,
   until: TimePoint,
   calendar: Calendar,
-): ReadonlySet<string> {
+): (p: WorldCoordinate) => boolean {
+  const pointsOf = (outlines: readonly RingOutline[]) => outlines.map(({ points }) => points.flatMap((p) => p.coordinate ?? []));
   const entries = histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
-  return new Set(
-    entries
-      .filter((entry) => compare(entry.start, until, calendar) <= 0)
-      .flatMap(({ anchor: { snapshot } }) =>
-        snapshot.features
-          .filter((f) => f.id === featureId && f.kind === FEATURE_KIND.Leaf)
-          .flatMap((f) => coordinatesOf(referencedVertexIds(f), snapshot.vertices)),
-      )
-      .map(samePointKey),
-  );
+  const states = entries
+    .filter(({ start }) => compare(start, until, calendar) <= 0)
+    .map(({ start, anchor: { snapshot } }) => ({
+      afterBase: compare(start, baseTime, calendar) > 0,
+      rings: pointsOf(snapshot.features.filter((f) => f.id === featureId).flatMap((f) => ringsOf(f).map((r) => outlineOf(r, snapshot.vertices)))),
+    }))
+    .reverse();
+  const newestFirst = [
+    ...states.filter((s) => s.afterBase).map((s) => s.rings),
+    pointsOf(removed),
+    ...states.filter((s) => !s.afterBase).map((s) => s.rings),
+  ];
+  return (p) => {
+    for (const rings of newestFirst) {
+      if (rings.some((ring) => ring.some((q) => samePointAcrossSeam(p, q)))) return false;
+      if (rings.some((ring) => ring.some((a, i) => liesMidEdge(p, a, ring[(i + 1) % ring.length]!)))) return true;
+    }
+    return true;
+  };
 }
 
 /**
  * 直轄領 `domain` から材料 `carry` を外すと、下位領域 `subdomains` との間に、誰の土地でもない所か重なる所ができるか
- * （このモジュールの頭の a〜c）。`country` は国の頂点の点。
+ * （このモジュールの頭の a〜c）。`isTouchPoint` は {@link isTouchPointOn}。
  */
 function breaksSubdomains(
   domain: Feature,
   carry: DeletedCarry,
   store: VertexStore,
   subdomains: SubdomainLand,
-  country: ReadonlySet<string>,
+  isTouchPoint: (p: WorldCoordinate) => boolean,
 ): boolean {
   const { points, lands } = subdomains;
   const overlaps = (changed: Land | undefined): boolean =>
@@ -426,10 +467,40 @@ function breaksSubdomains(
     if (before === undefined || point === undefined || after === undefined) return true;
     // まっすぐな辺の途中の頂点を外しても、土地は変わらない。
     if (ringIsCollinear([before, point, after])) return false;
-    if ([before, after].some((p) => points.has(samePointKey(p)) && !country.has(samePointKey(p)))) return true;
+    if ([before, after].some((p) => points.has(samePointKey(p)) && isTouchPoint(p))) return true;
     if ([...points.values()].some((p) => liesMidEdge(p, before, after))) return true;
     return overlaps(insideOfRing(createTerritoryRing(ring.id, corner), store.byId));
   });
+}
+
+/** `before` を `after` にすると、輪の入れ子が新しく崩れるか（このモジュールの頭の d）。 */
+function breaksRings(before: Feature, after: Feature, store: VertexStore): boolean {
+  if (before.kind !== FEATURE_KIND.Leaf || after.kind !== FEATURE_KIND.Leaf) return false;
+  if (after.shape.rings.length < 2) return false;
+  const flawsOf = (feature: LeafFeature) => validateRingHierarchy(feature.shape, store).violations;
+  const flaws = flawsOf(after);
+  if (flaws.length === 0) return false;
+  const had = new Set(flawsOf(before).map((v) => JSON.stringify(v)));
+  return flaws.some((v) => !had.has(JSON.stringify(v)));
+}
+
+/**
+ * T の直前に `was` だった輪が、いまの `rings`（分かれていれば 2 つ以上）になったのは、下位領域 `subdomains` を描いたため
+ * だけではないか。下位領域を描くと、輪には下位領域の頂点と同じ点の頂点が増え、下位領域が覆った所の頂点が無くなる。
+ * ほかの違い（座標の動いた頂点など）は、利用者が描き直したものと数える。
+ */
+function redrawnBesides(rings: readonly RingOutline[], was: RingOutline, subdomains: SubdomainLand): boolean {
+  const now = rings.flatMap(({ points }) => points);
+  if (rings.some((r) => r.circlingSide !== was.circlingSide) || now.some((p) => p.coordinate === undefined)) return true;
+  const keyOf = (p: RingOutline['points'][number]): string | undefined => (p.coordinate === undefined ? undefined : samePointKey(p.coordinate));
+  const [before, after] = [new Map(was.points.map((p) => [p.id, keyOf(p)])), new Set(now.map(keyOf))];
+  const had = new Set(before.values());
+  if (now.some((p) => before.has(p.id) && before.get(p.id) !== keyOf(p))) return true;
+  if (now.some((p) => !had.has(keyOf(p)) && !subdomains.points.has(keyOf(p)!))) return true;
+  const covered = ({ lon, lat }: WorldCoordinate): boolean => subdomains.lands.some((land) =>
+    land?.kind === 'planar' && [-360, 0, 360].some((turn) =>
+      locatePointInMultiPolygon({ lon: lon + turn, lat }, land.shape) !== POINT_LOCATION.Outside));
+  return was.points.some((p) => !after.has(keyOf(p)) && (p.coordinate === undefined || !covered(p.coordinate)));
 }
 
 /**
@@ -451,6 +522,7 @@ export function carryVertexDeleteIntoLaterAnchors(
   const carrying = new Set<DeletedCarry>(carries);
   // 直轄領だけが止まった材料。国が 1 枚の面に戻る錨で空にする。
   const keptByDirectDomain = new Set<DeletedCarry>();
+  const removedFromRings = carries.flatMap((carry) => ('vanished' in carry ? [] : (carry.ring?.outline ?? [])));
   let current = histories;
   for (const { h, e } of laterEntriesOf(histories, featureId, baseTime, calendar)) {
     if (carrying.size === 0) break;
@@ -465,13 +537,17 @@ export function carryVertexDeleteIntoLaterAnchors(
     if (!isDirectDomain && isArea) keptByDirectDomain.clear();
     const open = [...carrying].filter((carry) => !keptByDirectDomain.has(carry));
     if (open.length === 0) continue;
-    let mustKeep: (feature: Feature, carry: DeletedCarry, store: VertexStore) => boolean = () => false;
+    let guard = NO_GUARD;
     if (isDirectDomain) {
       const subdomains = subdomainsDuring(current, featureId, owner, series.entries, e, calendar);
-      const country = pointsOfCountry(histories, featureId, entry.start, calendar);
-      mustKeep = (feature, carry, store) => breaksSubdomains(feature, carry, store, subdomains, country);
+      const isTouchPoint = isTouchPointOn(histories, featureId, removedFromRings, baseTime, entry.start, calendar);
+      guard = {
+        keeps: (before, after, carry, store) =>
+          breaksSubdomains(before, carry, store, subdomains, isTouchPoint) || breaksRings(before, after, store),
+        redrawn: (rings, was) => redrawnBesides(rings, was, subdomains),
+      };
     }
-    const all = removeFromEntry(entry, owner, open, stop, mustKeep);
+    const all = removeFromEntry(entry, owner, open, stop, guard);
     if (all === undefined) continue;
     const next = withEntry(current, h, e, all.entry);
     if (!isArea || !createsTJunction(current, next)) {
@@ -481,7 +557,7 @@ export function carryVertexDeleteIntoLaterAnchors(
     // まとめて外すと新しい T 字ができる。材料ごとに外し直し、T 字を作る頂点だけを、この錨で止める（輪を丸ごと外しても、
     // 頂点の無い辺は残らないので T 字はできない）。
     for (const carry of all.removed) {
-      const one = removeFromEntry(current[h]!.series.entries[e]!, owner, [carry], stop, mustKeep);
+      const one = removeFromEntry(current[h]!.series.entries[e]!, owner, [carry], stop, guard);
       if (one === undefined) continue;
       const candidate = withEntry(current, h, e, one.entry);
       if (createsTJunction(current, candidate)) stop(carry, false);
