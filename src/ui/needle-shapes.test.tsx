@@ -130,6 +130,11 @@ describe('針のような面との合体', () => {
 });
 
 describe('針のような面の所属変更', () => {
+  /** 和を作れない 2 つの面。 */
+  const NO_UNION: Readonly<Record<'face' | 'needle', readonly LonLat[]>> = {
+    face: [[155.5847888, 7.5155693], [144.7284313, 3.4478047], [152.2495457, -6.609824]],
+    needle: [[155.5847889, 7.5155692], [150.0107145, 6.7736453], [150.0107146, 6.7736454]],
+  };
   const affiliate = (face: readonly LonLat[], needle: readonly LonLat[]) => {
     const [p, n] = [idsOf(face, 'p'), idsOf(needle, 'n')];
     return buildAffiliationProposal(
@@ -146,9 +151,21 @@ describe('針のような面の所属変更', () => {
   });
 
   it('下位領域の和が作れなければ、どの上位領域の下位領域かを言う', () => {
-    expect(affiliate([[155.5847888, 7.5155693], [144.7284313, 3.4478047], [152.2495457, -6.609824]],
-      [[155.5847889, 7.5155692], [150.0107145, 6.7736453], [150.0107146, 6.7736454]]))
+    expect(affiliate(NO_UNION.face, NO_UNION.needle))
       .toMatchObject({ status: 'rejected', message: msgAffiliationUnionRejected('Kの名') });
+  });
+
+  it.each([['上位が先', ['G', 'P']], ['下位が先', ['P', 'G']]] as const)('入れ子では、和を作れない上位領域の名前を言う（%s）', (_name, order) => {
+    const [face, needle] = [idsOf(NO_UNION.face, 'p'), idsOf(NO_UNION.needle, 'n')];
+    const aggregates = { G: aggOf('G'), P: aggOf('P', 'G') };
+    const result = buildAffiliationProposal(
+      [...order.map((id) => aggregates[id]), leafOf('T', face, { parent: 'P' }), leafOf('N', needle)],
+      F('N'),
+      parentExisting(F('P')),
+      { idState: createIdGeneratorState(0, 0), now: () => 0,
+        vertexStore: createVertexStore([...vertsOf(NO_UNION.face, face), ...vertsOf(NO_UNION.needle, needle)]) },
+    );
+    expect(result).toMatchObject({ status: 'rejected', message: msgAffiliationUnionRejected('Pの名') });
   });
 });
 

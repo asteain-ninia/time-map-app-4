@@ -51,6 +51,7 @@ import { settleParentAfterAdd, settleParentAfterResolution } from '../domain/edi
 import { compare as compareTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { validate as validateTimePoint } from '../domain/time/validate';
+import { FEATURE_KIND } from '../domain/feature';
 import { featureByIdAt, featureExistsAt } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { createTerminalShapeCache, type TerminalShapeCache } from '../domain/spatial/index';
@@ -726,7 +727,16 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
   const ports: ConsistencyPorts<DomainRoot, AnchorEditSnapshot> = {
     ...shape,
     applyProposal: (current, proposal) => applyAnchorEdit(current, proposal, calendar),
-    checkTime: checkTimeOverExisting,
+    checkTime: (current, proposal) => {
+      const checked = checkTimeOverExisting(current, proposal);
+      if (checked.ok || featureExistsAt(current, proposal.anchorTime, proposal.featureId)) return checked;
+      // 存在しない年の地物は、存在する地物の一覧からは引けないので、選んだ歴史の錨の記録から引く。
+      const entry = current.histories.find((h) => h.featureId === proposal.featureId)?.series.entries
+        .find((e) => e.anchor.id === proposal.snapshot.anchorId);
+      const recorded = entry?.anchor.snapshot.features.find((f) => f.id === proposal.featureId);
+      const anchorEdit = { aggregate: recorded?.kind === FEATURE_KIND.Aggregate };
+      return { ok: false, reason: { code: FEATURE_ABSENT_AT_TIME, at: proposal.anchorTime, anchorEdit } };
+    },
     checkBeforeCommit: (finalState) => [
       ...editedShapeViolationsIntroduced(access.getRoot(), finalState),
       ...vertexRevisitViolationsIntroduced(access.getRoot(), finalState),

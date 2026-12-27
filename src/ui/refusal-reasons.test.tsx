@@ -21,6 +21,7 @@ import { lineOf } from './fixtures-edit-rig';
 import { aggOf, hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import type { SessionStore } from './state/store';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 import { SIDEBAR_CONTENT_STRINGS } from './shell/strings';
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { createRingEditBootstrap } from './tool-bootstraps';
@@ -92,7 +93,21 @@ describe('錨編集の断りは、理由と年と地物を言う', () => {
       ]),
       hist('X', [{ year: 1000, features: [child], vertices: verts([['x0', 0, 0], ['x1', 10, 0], ['x2', 0, 10]]) }]),
     ], 'P', 1000, 'name');
-    expect(text).toContain(SIDEBAR_CONTENT_STRINGS.quickEditNoTarget('700年'));
+    expect(text).toContain(ANCHOR_EDIT_STRINGS.refusedAbsentAtAnchor('700年', true));
+  });
+
+  it('直轄領が、写す先の歴史の錨の年には上位領域が無く、存在しない', async () => {
+    const corners = verts([['d0', 0, 0], ['d1', 10, 0], ['d2', 0, 10], ['e0', 20, 0], ['e1', 30, 0], ['e2', 20, 10]]);
+    const [direct, child] = [leafOf('D', ['d0', 'd1', 'd2'], { parent: 'P', directDomain: true }), leafOf('X', ['e0', 'e1', 'e2'], { parent: 'P' })];
+    const text = await copyOlder([
+      hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
+      hist('X', [{ year: 1000, features: [child], vertices: corners.slice(3) }]),
+      hist('D', [
+        { year: 500, features: [renamed(direct, '旧')], vertices: corners.slice(0, 3) },
+        { year: 700, features: [renamed(direct, '新')], vertices: corners.slice(0, 3) },
+      ]),
+    ], 'D', 1000, 'name');
+    expect(text).toContain(ANCHOR_EDIT_STRINGS.refusedAbsentAtAnchor('700年', false));
   });
 });
 

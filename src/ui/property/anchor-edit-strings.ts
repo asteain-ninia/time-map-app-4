@@ -51,5 +51,8 @@ export const ANCHOR_EDIT_STRINGS = {
   refusedNoAnchor: (thisTime: string): string =>
     `${thisTime}には選択中の地物の歴史の錨がないため、項目を写せません。歴史の錨がある年へ移動してください。`,
   refusedSoleAnchor: 'ほかに歴史の錨がないため、写せる項目がありません。',
+  /** 写す先の歴史の錨の年 `at` に、その地物が存在しないとき。`aggregate` は、下位領域が無いために存在しない集約地物か。 */
+  refusedAbsentAtAnchor: (at: string, aggregate: boolean): string =>
+    `${at}にはその地物が存在しないため編集できません。${aggregate ? 'その年に下位領域を追加するか、' : ''}別の歴史の錨を選んでください。`,
   refusedViewOnly: '閲覧のみのときは編集できません。編集ロックを解除してください。',
 } as const;

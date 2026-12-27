@@ -470,13 +470,16 @@ export function buildAffiliationProposalForTargets(
   });
   if (!validation.ok) {
     const forest = buildForest(inSlice);
-    const unionRejected = validation.violations.every(({ kind, featureIds }) => {
-      if (kind !== HIERARCHY_VIOLATION.ShapeUnresolved || validationStore === undefined) return false;
+    // 和を作れなかった地物。違反の地物の、下の上位領域のことがある（入れ子の上も、下が作れなければ作れない）。
+    const rejectedUnions = validation.violations.map(({ kind, featureIds }) => {
+      if (kind !== HIERARCHY_VIOLATION.ShapeUnresolved || validationStore === undefined) return undefined;
       const area = resolveFeatureArea(forest, validationStore, featureIds[0]!);
-      return area.status === 'failed' && area.reason.kind === SHAPE_RESOLUTION_FAILURE.UnionRejected;
+      return area.status === 'failed' && area.reason.kind === SHAPE_RESOLUTION_FAILURE.UnionRejected
+        ? forest.byId.get(area.reason.featureId)
+        : undefined;
     });
-    const broken = forest.byId.get(validation.violations[0]!.featureIds[0]!);
-    const message = unionRejected && broken !== undefined
+    const broken = rejectedUnions[0];
+    const message = broken !== undefined && !rejectedUnions.includes(undefined)
       ? msgAffiliationUnionRejected(featureDisplayName(broken))
       : MSG_AFFILIATION_HIERARCHY;
     return reject('hierarchy', message, validation.violations);

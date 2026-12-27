@@ -62,6 +62,7 @@ import { circlingRingFlaws } from '../domain/world-ring/recorded-shape';
 
 import { createdAtOf, participantDisplayName } from './conflict/participant-name';
 import { featureByIdAt, featuresAt, sliceAt, verticesAt } from './live-lookup';
+import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 import { SIDEBAR_CONTENT_STRINGS } from './shell/strings';
 import { formatTimePoint } from './timeline/time-display';
 import { CONSISTENCY_BINDING_TEXT, RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
@@ -870,7 +871,13 @@ function isGateViolation(v: unknown): v is RingHierarchyGateViolation {
 /** 編集する地物がその年に存在しないときの、時刻の断りの印（`consistency-binding.ts` の `checkTimeOverExisting`）。 */
 export const FEATURE_ABSENT_AT_TIME = 'featureNotEffectiveAtTime';
 
-function isFeatureAbsent(v: unknown): v is { readonly at: TimePoint } {
+interface FeatureAbsent {
+  readonly at: TimePoint;
+  /** 錨編集の断りなら、写す先の歴史の錨の地物が集約地物か。 */
+  readonly anchorEdit?: { readonly aggregate: boolean };
+}
+
+function isFeatureAbsent(v: unknown): v is FeatureAbsent {
   return typeof v === 'object' && v !== null && (v as { code?: unknown }).code === FEATURE_ABSENT_AT_TIME;
 }
 
@@ -916,7 +923,13 @@ export function resolutionRejectionMessage(rejected: RejectedResult): string {
  */
 export function editRejectionMessage(rejected: RejectedResult): string {
   const detail = rejected.detail;
-  if (isFeatureAbsent(detail)) return SIDEBAR_CONTENT_STRINGS.quickEditNoTarget(formatTimePoint(detail.at));
+  if (isFeatureAbsent(detail)) {
+    const at = formatTimePoint(detail.at);
+    // 錨編集は選んだ歴史の錨の年を書き換えるので、表示中の年を移動しても確定できない。
+    return detail.anchorEdit === undefined
+      ? SIDEBAR_CONTENT_STRINGS.quickEditNoTarget(at)
+      : ANCHOR_EDIT_STRINGS.refusedAbsentAtAnchor(at, detail.anchorEdit.aggregate);
+  }
   if (!Array.isArray(detail)) return rejected.message;
   const first = detail.find(isGateViolation);
   if (first === undefined) {
