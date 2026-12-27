@@ -513,9 +513,16 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       last !== null &&
       last.path === contextRef.current.savePath &&
       sameWrittenSnapshot(last.snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current));
-    if (unchanged) store.getState().markProjectSaved();
+    if (unchanged) {
+      store.getState().markProjectSaved();
+      // 画面とファイルの中身が同じなので、前の自動保存の失敗の知らせも消す（B201）。
+      if (autoSaveFailureRef.current !== null) {
+        autoSaveFailureRef.current = null;
+        publishSaveStatus();
+      }
+    }
     return unchanged;
-  }, [store]);
+  }, [store, publishSaveStatus]);
 
   // UC1 (data-loss) fix — the STAGING holder for a load's asset bytes.
   //
