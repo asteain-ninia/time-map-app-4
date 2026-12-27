@@ -148,9 +148,9 @@ export interface RingEditToolControllerProps<S> {
   readonly drawSink?: RingEditDrawSink | undefined;
   /** Forward camera-only events (wheel + non-left pointer) to the live dispatcher. */
   readonly mapCameraInput?: MapCameraInput | undefined;
-  /** Host commit handler (教訓 5.11): swap state + re-resolve selection. */
+  /** Host commit handler (教訓 5.11): swap state + re-resolve selection. `endsJoined` は `useRingEditTool` の注記。 */
   readonly onCommitted?:
-    | ((result: ProcessResult<S>, snapshot: FeatureSnapshot) => void)
+    | ((result: ProcessResult<S>, snapshot: FeatureSnapshot, endsJoined: boolean) => void)
     | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. `resume` は `useRingEditTool` の注記。 */
   readonly onConflicts?:
@@ -159,6 +159,7 @@ export interface RingEditToolControllerProps<S> {
         proposal: EditProposal<FeatureSnapshot>,
         drawnShape: boolean,
         resume: () => void,
+        endsJoined: boolean,
       ) => void)
     | undefined;
   /**

@@ -5,7 +5,7 @@
 // 輪郭になる。極に届かない面は、一周の外周と、一周の穴になる。土地の範囲は変わらない。
 //
 // 直すのは、両端が目盛りの上で同じ位置に、長さを持って重なる形だけ。端の手前で止めた面と、1 点だけで触れる面は、
-// 描いたままにする。描いた面の追加だけが使い、開いたファイルの輪は直さない。
+// 描いたままにする。面情報の追加と、穴・飛び地の追加が使い、開いたファイルの輪は直さない。
 //
 // 純粋（I/O・時計・乱数なし）。
 
@@ -13,6 +13,7 @@ import type { WorldCoordinate } from '../coordinate';
 import { LONGITUDE_PERIOD, samePointKey } from '../geo/seam';
 import { quantizeScalar } from '../geometry/quantize';
 import type { PoleSide } from '../ring';
+import { oppositeSide } from './circling-draft';
 import { normalizedWorldArea } from './world-area-ops';
 import { ordinaryRing, WORLD_RING_KIND, type WorldRing } from './world-ring';
 
@@ -61,5 +62,19 @@ export function joinedOutline<P extends { readonly coordinate: WorldCoordinate }
       vertices: verticesOf(hole),
       ...(hole.kind === WORLD_RING_KIND.Circling ? { circlingSide: hole.poleSide } : {}),
     })),
+  };
+}
+
+/**
+ * 帯の形の外周と一周の穴を、外周が `side` の極の側へ広がる並びにした形。土地は変わらない。一周の輪の中に入れる帯は、入れる先と
+ * 同じ側でなければ収まらない。極まで届く形は、側が 1 つに決まるのでそのまま返す。
+ */
+export function outlineToward<P>(outline: JoinedOutline<P>, side: PoleSide): JoinedOutline<P> {
+  const far = outline.holes.find((hole) => hole.circlingSide !== undefined);
+  if (outline.outer.circlingSide === side || far === undefined) return outline;
+  const near: JoinedRing<P> = { vertices: outline.outer.vertices, circlingSide: oppositeSide(outline.outer.circlingSide) };
+  return {
+    outer: { vertices: far.vertices, circlingSide: side },
+    holes: outline.holes.map((hole) => (hole === far ? near : hole)),
   };
 }

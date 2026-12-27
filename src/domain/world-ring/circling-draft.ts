@@ -117,3 +117,17 @@ export function firstPointWithin(
   const near = placedShortWay(first, at);
   return Math.hypot(near.lon - first.lon, near.lat - first.lat) <= reachDeg ? first : null;
 }
+
+/**
+ * 最初の点を押して一周した輪を閉じた後に、続けて `next` を置くときの、最初の点と同じ場所の角。地図の左右の端まで描く形では、
+ * 右の端の角が、左の端の最初の点と同じ場所になる（B665）。`next` が最後の点と最初の点の間なら、海岸線に点を足す操作なので null。
+ */
+export function cornerAtFirst(points: readonly WorldCoordinate[], next: WorldCoordinate): WorldCoordinate | null {
+  const [first, last] = [points[0], points.at(-1)];
+  if (first === undefined || last === undefined) return null;
+  const corner = placedShortWay(last, first);
+  const toFirst = corner.lon - last.lon;
+  const toNext = placedShortWay(last, next).lon - last.lon;
+  const between = toNext * toFirst > 0 && Math.abs(toNext) < Math.abs(toFirst);
+  return between && !isPole(next) ? null : corner;
+}

@@ -97,7 +97,7 @@ export interface ToolHost {
     snapshot: AffiliationSnapshot,
     source: ReparentTargetSource,
   ) => void;
-  readonly onRingEditCommitted: (result: ProcessResult<DomainRoot>, snapshot: RingFeatureSnapshot) => void;
+  readonly onRingEditCommitted: (result: ProcessResult<DomainRoot>, snapshot: RingFeatureSnapshot, endsJoined: boolean) => void;
   readonly onDrillCommitted: (result: ProcessResult<DomainRoot>, snapshot: DrillEditProposal) => void;
 }
 
@@ -377,7 +377,7 @@ export function useToolHost({
   // NO feature and the deleted id must NOT be re-selected (it fell out of the domain),
   // so no preference is passed and the deleted feature drops from selection.
   const onRingEditCommitted = useCallback(
-    (result: ProcessResult<DomainRoot>, snapshot: RingFeatureSnapshot) => {
+    (result: ProcessResult<DomainRoot>, snapshot: RingFeatureSnapshot, endsJoined: boolean) => {
       if (result.status !== PROCESS_STATUS.Committed) return;
       const fid = snapshot.feature?.id;
       const { domain: before, currentTime } = store.getState();
@@ -386,6 +386,7 @@ export function useToolHost({
       // `recordCommit` の「穴・飛び地の追加を実行しました」を、共有したときだけ上書きする）。
       const shared = snapshot.reusedVertices?.length ?? 0;
       if (shared > 0) announceResult(APP_STRINGS.ringAddedWithSharedVertices(shared));
+      if (endsJoined) announceAfterResult(APP_STRINGS.addedEndsJoined); // B665
       // より新しい年の歴史の錨へは反映しないことを、結果の後ろに続ける（B669）。
       const newer = fid === undefined ? '' : ringEditNotInNewerText(before, store.getState().domain, fid, currentTime);
       if (newer !== '') announceAfterResult(newer);

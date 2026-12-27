@@ -25,7 +25,7 @@ import { placedShortWay } from '../geo/long-edge';
 import type { FeatureId, VertexId } from '../ids';
 import type { PoleSide } from '../ring';
 import type { SpanSide } from '../world-ring/pole-span';
-import { isPole } from '../world-ring/pole-corner';
+import { cornerAtFirst } from '../world-ring/circling-draft';
 
 // --- Add-tool kind (型・定数・ファクトリ経由; 教訓 5.19) ----------------------
 
@@ -322,7 +322,7 @@ export function placeVertex(
   touchingTerminalIds?: readonly FeatureId[] | null,
   sharedVertexCoordinate?: WorldCoordinate | null,
 ): AddSession {
-  const corner = cornerAtFirst(session, coordinate);
+  const corner = cornerBefore(session, coordinate);
   const placed = corner === null ? session.vertices : [...session.vertices, corner];
   const previous = session.tool === ADD_TOOL_KIND.Point ? undefined : placed.at(-1)?.coordinate;
   const v = placedVertex(
@@ -341,20 +341,10 @@ export function placeVertex(
   return { ...session, vertices: [...placed, v], previewSnap: null, returnedToFirst: false, previewCorner: null };
 }
 
-/**
- * 最初の点を押して一周した輪を閉じた後に、続けて `next` を置くときの、最初の点と同じ場所の角。地図の左右の端まで描く面では、
- * 右の端の角が、左の端の最初の点と同じ場所になる（B665）。`next` が最後の点と最初の点の間なら、海岸線に点を足す操作なので
- * null。1 つの輪が同じ頂点を 2 回引かないように、吸着先の頂点は持たせない。
- */
-function cornerAtFirst({ returnedToFirst, vertices }: AddSession, next: WorldCoordinate): PlacedVertex | null {
-  if (!returnedToFirst) return null;
-  const [first, last] = [vertices[0], vertices.at(-1)];
-  if (first === undefined || last === undefined) return null;
-  const at = placedShortWay(last.coordinate, first.coordinate);
-  const toFirst = at.lon - last.coordinate.lon;
-  const toNext = placedShortWay(last.coordinate, next).lon - last.coordinate.lon;
-  const between = toNext * toFirst > 0 && Math.abs(toNext) < Math.abs(toFirst);
-  return between && !isPole(next) ? null : placedVertex(at, null, null, first.touchingTerminalIds);
+/** {@link cornerAtFirst} の角。1 つの輪が同じ頂点を 2 回引かないように、吸着先の頂点は持たせない。 */
+function cornerBefore({ returnedToFirst, vertices }: AddSession, next: WorldCoordinate): PlacedVertex | null {
+  const corner = returnedToFirst ? cornerAtFirst(vertices.map((v) => v.coordinate), next) : null;
+  return corner === null ? null : placedVertex(corner, null, null, vertices[0]?.touchingTerminalIds);
 }
 
 /**
@@ -372,7 +362,7 @@ export function updatePreview(
   previewSnap: PreviewSnap | null = null,
   besideFirst = false,
 ): AddSession {
-  return { ...session, preview: coordinate, previewSnap, previewCorner: besideFirst ? null : cornerAtFirst(session, coordinate) };
+  return { ...session, preview: coordinate, previewSnap, previewCorner: besideFirst ? null : cornerBefore(session, coordinate) };
 }
 
 /**

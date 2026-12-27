@@ -167,8 +167,11 @@ export interface UseRingEditToolOptions<S> {
     | ((raw: WorldCoordinate, tool: AddToolKind, exclude?: ReadonlySet<VertexId>) => AddProximityCandidate | null)
     | undefined;
   readonly startProcess: StartRingEditProcess<S>;
-  /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
-  readonly onCommitted: (result: ProcessResult<S>, snapshot: FeatureSnapshot) => void;
+  /**
+   * Commit handler (教訓 5.11): host swaps state + re-resolves selection. `endsJoined` は、左右の端まで描いた輪を一周の輪郭に
+   * 書き直したか（B665）。
+   */
+  readonly onCommitted: (result: ProcessResult<S>, snapshot: FeatureSnapshot, endsJoined: boolean) => void;
   /**
    * Conflict handler (FR-62): host opens the conflict-resolution flow. `resume` は、重なりの解決を
    * やめたときに宿主が呼ぶ口（B491）。止まった印だけを下ろすので、打った点（または消す相手）は
@@ -180,6 +183,7 @@ export interface UseRingEditToolOptions<S> {
         proposal: EditProposal<FeatureSnapshot>,
         drawnShape: boolean,
         resume: () => void,
+        endsJoined: boolean,
       ) => void)
     | undefined;
   /**
@@ -496,7 +500,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   // --- Drive U24/U13 for an assembled snapshot (add + delete share this, 教訓 5.7) --
   const runConfirm = useCallback(
-    (snapshot: FeatureSnapshot, drawnShape: boolean) => {
+    (snapshot: FeatureSnapshot, drawnShape: boolean, endsJoined: boolean) => {
       const outcome = startProcess(snapshot, anchorTime(), current());
       if (outcome.kind === RELEASE_OUTCOME.Refused) {
         // **断られた理由を出す**（増分 3 の手直し 2 回目）。以前はここも `discard()` へ
@@ -517,7 +521,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       }
       switch (outcome.result.status) {
         case PROCESS_STATUS.Committed:
-          onCommitted(outcome.result, snapshot);
+          onCommitted(outcome.result, snapshot, endsJoined);
           discard();
           return;
         case PROCESS_STATUS.ConflictsPending:
@@ -527,7 +531,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           clearPreview();
           setMessage(null);
           setConflictPaused(true);
-          onConflicts?.(outcome.result, outcome.proposal, drawnShape, () => setConflictPaused(false));
+          onConflicts?.(outcome.result, outcome.proposal, drawnShape, () => setConflictPaused(false), endsJoined);
           return;
         case PROCESS_STATUS.Rejected:
           setMessage(outcome.result.message);
@@ -641,7 +645,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     const pending = pendingDelete;
     if (pending === null) return;
     setPendingDelete(null);
-    runConfirm(pending.snapshot, false);
+    runConfirm(pending.snapshot, false, false);
   }, [pendingDelete, runConfirm]);
 
   /** 確認をやめた ―― 何も起きない（教訓 5.22 確定までドメインを壊さない）。 */
@@ -707,10 +711,14 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           discard();
           return;
         }
-        if (!suppressSnap && firstPointWithin(draft.vertices, point, reachDeg) !== null) {
+        const besideFirst = firstPointWithin(draft.vertices, point, reachDeg) !== null;
+        if (!suppressSnap && besideFirst) {
           setMessage(null);
+          setDraft((d) => (d === null ? d : { ...d, returnedToFirst: true }));
           return;
         }
+        // 吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作で、右の端の角を描く操作ではない。
+        if (besideFirst) setDraft((d) => (d === null ? d : { ...d, returnedToFirst: false }));
         placeAddVertex(leaf, point, draft.shares, suppressSnap, poleReach);
         return;
       }
@@ -752,9 +760,9 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     (pressed: WorldCoordinate, suppressSnap = false, reachDeg = 0, poleReach = 0) => {
       // 止まっている間は置く点が無いので、下見を出さない。頂点を配置する局面でなければ、吸着先も引かない。
       if (conflictPaused || draft === null) return;
-      const first = suppressSnap ? null : firstPointWithin(draft.vertices, pressed, reachDeg);
-      if (first !== null) {
-        setDraft((d) => (d === null ? d : updatePreview(d, first)));
+      const first = firstPointWithin(draft.vertices, pressed, reachDeg);
+      if (first !== null && !suppressSnap) {
+        setDraft((d) => (d === null ? d : updatePreview(d, first, null, true)));
         return;
       }
       // 吸着の予告は、クリックしたときと同じ供給元・同じ条件で引く（予告と配置を食い違わせない）。
@@ -765,7 +773,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         proximity === null
           ? null
           : { coordinate: proximity.coordinate, featureId: proximity.featureId, vertexId: proximity.vertexId };
-      setDraft((d) => (d === null ? d : updatePreview(d, point, previewSnap)));
+      setDraft((d) => (d === null ? d : updatePreview(d, point, previewSnap, first !== null)));
     },
     [conflictPaused, draft, resolveTargetLeaf, snapCandidateAt],
   );
@@ -829,7 +837,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       setMessage(result.reason === RING_REJECT.HierarchyInvalid && draftBreak !== null ? draftBreak.refusal : rejectMessage(result.reason));
       return;
     }
-    runConfirm(snapshotForLeaf(result.feature, result.vertices, result.reusedVertices), true);
+    runConfirm(snapshotForLeaf(result.feature, result.vertices, result.reusedVertices), true, result.endsJoined);
   }, [draft, draftBreak, conflictPaused, resolveTargetLeaf, resolveStore, ids, runConfirm]);
 
   // --- Derived view -------------------------------------------------------
