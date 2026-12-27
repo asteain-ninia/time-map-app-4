@@ -455,8 +455,29 @@ describe('B29: 選んだ歴史の錨と、見ている年に効いている歴�
     type('anchor-interval-end-anchor-b-1-year', '1100');
     await app.click('save-button');
     expect(app.text('save-message')).toContain(PROPERTY_STRINGS.intervalLeavesSaveYear('1100年'));
+    expect(app.text('save-message')).toContain('どちらか一方の入力を元の値に戻すと、もう一方を保存できます。');
+    expect(app.text('save-message')).not.toContain(PROPERTY_STRINGS.intervalEditFailedPrefix);
     expect(app.store.getState().domain).toBe(before);
     expect(nameValue()).toBe(NEW_NAME);
+
+    // 名前を戻せば、存続期間だけを保存できる。
+    restoreName('ビー改');
+    await app.click('save-button');
+    const entry = app.store.getState().domain.histories[0]!.series.entries.find((e) => e.anchor.id === 'anchor-b-1');
+    expect([entry?.start.year, entry?.end?.year]).toEqual([1050, 1100]);
+  });
+
+  it('その断りの後で存続期間を戻せば、名前だけを保存できる', async () => {
+    const app = await editing(twoAnchors(), 1100);
+    typeName();
+    type('anchor-interval-start-anchor-b-1-year', '1050');
+    if (!app.has('anchor-interval-end-anchor-b-1-year')) await app.click('anchor-interval-end-anchor-b-1-specify');
+    type('anchor-interval-end-anchor-b-1-year', '1100');
+    await app.click('save-button');
+    type('anchor-interval-start-anchor-b-1-year', '1100');
+    await app.click('anchor-interval-end-anchor-b-1-clear');
+    await app.click('save-button');
+    expect(nameAt(app, 1100)).toBe(NEW_NAME);
   });
 
   it('存続期間だけでも断られるなら、片方ずつ保存できるとは言わず、その理由を言う', async () => {

@@ -16,7 +16,7 @@ export const SENTENCE_END = '。';
 const ADD_PARENT_NOT_SETTLED =
   '地物を追加しました。上位領域の形を更新できなかったため、上位領域に形が残ったまま下位領域が存在しています。次にファイルを開くときに、修復方法を確認します。';
 
-/** 吸着して既存の頂点を共有した確定の、結果の文の添え書き（地物の追加と、穴・飛び地の追加が同じ文を使う）。 */
+/** 面情報が吸着して既存の頂点を共有した確定の、結果の文の添え書き（地物の追加と、穴・飛び地の追加が同じ文を使う）。 */
 const sharedVerticesNote = (count: number): string =>
   `（既存の頂点 ${String(count)} 個を共有し、境界を接続しました）`;
 
@@ -45,6 +45,9 @@ export const APP_STRINGS = {
    * 「地物を追加した」だけでは、**境界がつながったのかどうか**が読み取れない。
    */
   addedWithSharedVertices: (count: number): string => `地物を追加しました${sharedVerticesNote(count)}`,
+  /** 線情報の追加で、別の線情報の頂点を共有したとき。線情報に境界は無いので、頂点を共有したことだけを言う。 */
+  lineAddedWithSharedVertices: (count: number): string =>
+    `地物を追加しました（既存の頂点 ${String(count)} 個を共有しました）`,
   /**
    * B671: 穴・飛び地の追加で、配置した頂点が既存の頂点へ吸着して共有頂点になったときの「直前の結果」。
    * 地物の追加と同じ添え書きを使う。

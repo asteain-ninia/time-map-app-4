@@ -107,6 +107,15 @@ describe('createNeighboursQuery (HB3-20 slide/snap inputs)', () => {
     expect(result.snapCandidates).toHaveLength(0);
   });
 
+  it('始点と終点の間の面は、障害物にはなるが、吸着の候補にはならない（B939）', () => {
+    const { root } = twoLeafProject();
+    const query = createNeighboursQuery({ getRoot: () => root, getTime: () => timePointYear(0), snapWorldMargin: () => 1 });
+    const result = query({ lon: 60, lat: 0 }, vertexMoveSession());
+    expect(result.candidates.map((c) => c.featureId)).toEqual(['leaf-b']);
+    expect(result.edges).toHaveLength(4);
+    expect(result.snapCandidates).toEqual([]);
+  });
+
   it('HB3-20 SEAM: includes a neighbour ACROSS the ±180° antimeridian (wrapped distance)', () => {
     // leaf-b sits at lon −179° (its left corner leaf-b-0 = (−179, 0)); the preview is at
     // lon 179° — only 2° apart across the seam, but 358° apart by raw subtraction. The

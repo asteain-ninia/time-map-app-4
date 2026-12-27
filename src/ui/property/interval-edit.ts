@@ -141,6 +141,7 @@ export function intervalRejectionMessage(
     return PROPERTY_STRINGS.saveTouchesOtherAnchor(formatTimePoint(reason.savedAt), formatTimePoint(reason.anchorStart));
   }
   if (reason.code === 'startPassesSaveTime') return PROPERTY_STRINGS.saveStartPassesYear(formatTimePoint(reason.at));
+  if (reason.code === 'absentAtSaveTime') return PROPERTY_STRINGS.intervalLeavesSaveYear(formatTimePoint(reason.at));
   const body = ((): string => {
     switch (reason.code) {
       case 'wouldBeEmpty':
@@ -171,8 +172,6 @@ export function intervalRejectionMessage(
         return PROPERTY_STRINGS.intervalParentLeafWithChildren(formatTimePoint(reason.at), reason.parentName);
       case 'invalidTime':
         return ymdErrorMessage(reason.error);
-      case 'absentAtSaveTime':
-        return PROPERTY_STRINGS.intervalLeavesSaveYear(formatTimePoint(reason.at));
     }
   })();
   return `${prefix}${body}`;
