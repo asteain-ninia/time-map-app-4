@@ -27,18 +27,8 @@ export interface ColorPeriodOptions {
   readonly until?: ReadonlyMap<FeatureId, TimePoint> | undefined;
 }
 
-/** 色が効く期間に隣り合う面の記録 1 つと、隣り合う区間。 */
-export interface PeriodContact {
-  /** 隣の面の記録。 */
-  readonly feature: LeafFeature;
-  /** この塗り直しが隣の色も書く記録か。 */
-  readonly planned: boolean;
-  /** 隣り合う区間（古い順で、重ならない）。 */
-  readonly intervals: readonly TimeInterval[];
-}
-
 /**
- * 見つけた隣 1 件。2 つの記録の効く区間の重なりを、日数に直した値（`from`・`to`）と元の時点（`start`・`end`）で持つ。
+ * 見つけた隣 1 件。2 つの記録の効く区間の重なりを、日数に直した値（`from`・`to`）で持つ。
  * 階層や直轄領の決まりで重なりの一部だけ隣り合うときは、その区間を `layered` に持つ。
  */
 interface Found {
@@ -46,8 +36,6 @@ interface Found {
   readonly planned: boolean;
   readonly from: Normalized;
   readonly to: Normalized | null;
-  readonly start: TimePoint;
-  readonly end: TimePoint | null;
   readonly layered: readonly TimeInterval[] | undefined;
 }
 
@@ -110,21 +98,6 @@ export function colorPeriodNeighbors(
       neighbors.push({ neighbor: feature.id, fill: feature.color.fillColor, planned, forever, days });
     }
     out.set(id, neighbors);
-  }
-  return out;
-}
-
-/** {@link colorPeriodNeighbors} と同じ隣を、隣り合う区間のまま返す（年ごとのグラフと突き合わせる検査が使う）。 */
-export function colorPeriodContacts(
-  histories: readonly FeatureHistory[],
-  ids: Iterable<FeatureId>,
-  anchorTime: TimePoint,
-  calendar: Calendar,
-  options: ColorPeriodOptions = {},
-): ReadonlyMap<FeatureId, readonly PeriodContact[]> {
-  const out = new Map<FeatureId, readonly PeriodContact[]>();
-  for (const [id, found] of findPeriodNeighbors(histories, ids, anchorTime, calendar, options)) {
-    out.set(id, found.map(({ feature, planned, start, end, layered }) => ({ feature, planned, intervals: layered ?? [{ start, end }] })));
   }
   return out;
 }
@@ -217,14 +190,16 @@ function findPeriodNeighbors(
           const from = startsLater ? record.from : span.from;
           const to = endsEarlier ? record.to : span.to;
           if (to !== null && from >= to) continue;
-          const start = startsLater ? record.interval.start : span.interval.start;
-          const end = endsEarlier ? record.interval.end : span.interval.end;
           let layered: readonly TimeInterval[] | undefined;
           if (!plainSameLayer(record.feature, feature)) {
-            layered = sameLayerIntervals(record.feature, feature, { start, end }, existence, calendar);
+            const overlap: TimeInterval = {
+              start: startsLater ? record.interval.start : span.interval.start,
+              end: endsEarlier ? record.interval.end : span.interval.end,
+            };
+            layered = sameLayerIntervals(record.feature, feature, overlap, existence, calendar);
             if (layered.length === 0) continue;
           }
-          record.found.push({ feature, planned, from, to, start, end, layered });
+          record.found.push({ feature, planned, from, to, layered });
         }
       }
     }

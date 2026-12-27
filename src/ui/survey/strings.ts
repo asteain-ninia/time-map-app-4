@@ -71,14 +71,9 @@ export const SURVEY_STRINGS = {
   legendGreatCircle: '地球上の最短経路（破線）',
   /** The clear-all button label (FR-15). */
   clearLabel: '測量結果をクリア',
-  /** Equirectangular distance row label (FR-14). */
-  equirectangularLabel: '正距円筒距離',
-  /** Great-circle distance row label (FR-14). */
-  greatCircleLabel: '大円距離',
   /**
    * オプションバーの 40px の帯に出す **短い**距離のラベル（増分 5a / 設計書 §C.4 の例
-   * 「正距円筒 1,234km ／ 大円 1,201km」）。長いほうは、帯ではなく文書・報告の中で
-   * 「どちらの距離か」を言うときのために残してある。
+   * 「正距円筒 1,234km ／ 大円 1,201km」）。
    */
   equirectangularShort: '正距円筒',
   greatCircleShort: '大円',

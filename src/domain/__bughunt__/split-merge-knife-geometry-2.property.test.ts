@@ -7,7 +7,7 @@ import { describe, it } from 'vitest';
 import { expect } from '../../test-support/fast-expect';
 import { createBasicAttributes } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import { createAggregateFeature, createLeafFeature, type LeafFeature } from '../feature';
+import { createAggregateFeature, createLeafFeature, withLeafShape, type LeafFeature } from '../feature';
 import { asFeatureId } from '../ids';
 import { createShape, createTerritoryRing, isAlternationValid } from '../ring';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
@@ -16,7 +16,7 @@ import { isMultiPolygonValid, union, isOk } from '../geometry/index';
 import { quantizeCoordinate } from '../geometry/quantize';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { SPLIT_CHECK_STATUS, checkSplittable, executeSplit, smallerSide } from '../knife/split-geometry';
-import { INHERITANCE_SIDE, assembleSplitProposal, createInheritanceChoice, inheritorFeature } from '../knife/proposal';
+import { INHERITANCE_SIDE, assembleSplitProposal, createInheritanceChoice } from '../knife/proposal';
 import { MERGE_STATUS, buildMergeProposal } from '../merge/proposal';
 import { parentNone, parentCreate, parentExisting, propertyNew } from '../merge/decision';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
@@ -271,7 +271,7 @@ describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw 
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
-        const inheritor = inheritorFeature(feature, proposal);
+        const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const newLeaf = proposal.newFeature;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
@@ -329,7 +329,7 @@ describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw 
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
-        const inheritor = inheritorFeature(feature, proposal);
+        const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const newLeaf = proposal.newFeature;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
@@ -683,7 +683,7 @@ describe('seed=31003 — smallerSide-driven split then merge-back conserves area
         });
         // The inheritor always keeps the original feature id, whichever side won.
         expect(proposal.inheritorFeatureId).toBe(feature.id);
-        const inheritor = inheritorFeature(feature, proposal);
+        const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const newLeaf = proposal.newFeature;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
@@ -1363,7 +1363,7 @@ describe('seed=41001 — seam split-then-merge-back (op ∘ inverse-op recovers 
             nonInherited: { attributes: ATTRS, color: COLOR },
             ids: idPorts(),
           });
-          const inheritor = inheritorFeature(feature, proposal);
+          const inheritor = withLeafShape(feature, proposal.inheritorShape);
           const newLeaf = proposal.newFeature;
           const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 

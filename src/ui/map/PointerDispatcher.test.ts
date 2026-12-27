@@ -547,7 +547,7 @@ describe('wheel → U17 cursor-anchored zoom (受け入れ基準 2)', () => {
   });
 
   // Bughunt REGRESSION: a deltaMode=2 (page, ×800) event with a large deltaY is a
-  // zoom-IN gesture, but `wheelFactor ** (-normalizedPx / NOTCH)` overflowed the
+  // zoom-IN gesture, but `WHEEL_ZOOM_FACTOR ** (-normalizedPx / NOTCH)` overflowed the
   // factor to +Infinity → `camera.zoom * factor === +∞` → clampZoom (formerly)
   // mapped +∞ to the LOWER bound, snapping the map to MINIMUM zoom — direction
   // REVERSED. The fix saturates the per-event notch count so the factor stays

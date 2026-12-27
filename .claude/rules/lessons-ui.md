@@ -53,9 +53,9 @@ paths:
 - 確かめ方: `src/domain/selection/reresolve.test.ts`、選択維持の回帰は `e2e/context-menu.spec.ts`。
 
 ### 5.12 判断用メッセージを無関係な操作で消さない
-- 正しい道: 検証拒否・保存失敗など次の判断に使うメッセージを消去する契機は、「同種操作の再試行」「明示的な閉じる」「成功した置換操作」など意味を持つイベントに限定する（`mayDismiss`）。
+- 正しい道: 検証拒否・保存失敗など次の判断に使うメッセージを消去する契機は、「同種操作の再試行」「明示的な閉じる」「成功した置換操作」など意味を持つイベントに限定する。
 - 誤った道の兆候: 発生元と無関係なクリックやマウス操作で消去している。拒否の理由をそもそも表示せず、何も知らせずに何もしない。確定が選択を変更し、その描画で道具が描きかけの下書きを破棄し、破棄の通知が確定の結果を上書きしている（B385）。
-- 確かめ方: `src/ui/discovery/errors.test.ts`（`mayDismiss`）、`src/ui/add/useAddTool.test.tsx`、`src/ui/file-ops/save-status.test.tsx`、`src/domain/context-menu/messages.test.ts`、`src/ui/app-dialog-state.test.tsx`（この年で終了する）。
+- 確かめ方: `src/ui/add/useAddTool.test.tsx`、`src/ui/file-ops/save-status.test.tsx`、`src/domain/context-menu/messages.test.ts`、`src/ui/app-dialog-state.test.tsx`（この年で終了する）。
 
 ### 5.13 表示専用モードでは編集経路を一括無効化する
 - 正しい道: 編集 UI・編集メニュー項目・編集ショートカット・右クリックを 1 つの権限判定で一括無効化する（`src/ui/shell/permissions.ts` の `canEdit`）。入口を開けたまま中身の一部だけを無効にする経路も、同じ `canEdit` を受け取る。

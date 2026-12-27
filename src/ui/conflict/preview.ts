@@ -131,18 +131,6 @@ export function fitCameraToRect(rect: WorldRect, viewport: Viewport): Camera {
   return { centerLon, centerLat, zoom: Math.min(zoomForLon, zoomForLat) };
 }
 
-/**
- * The union bbox of the two shapes + the overlap, so the fit shows the whole
- * conflict neighbourhood. Returns a 1°-window fallback centred at (0,0) when
- * every input is empty (病的入力の安全性 — never NaN/Infinity downstream).
- */
-export function conflictBounds(
-  shapes: ConflictShapes,
-  overlap: GeoMultiPolygon,
-): WorldRect {
-  return facesBounds([continuousFace(shapes.aShape, shapes.aWorld), continuousFace(shapes.bShape, shapes.bWorld), { shape: overlap }]);
-}
-
 const continuousFace = (shape: GeoMultiPolygon, world: WorldArea | undefined): PreviewFace =>
   world === undefined ? { shape: continuousPreviewShape(shape) } : { shape, world };
 
@@ -155,6 +143,11 @@ function continuousPreviewShape(shape: GeoMultiPolygon): GeoMultiPolygon {
   return shape.map((piece) => alignMultiPolygon([piece])[0]!);
 }
 
+/**
+ * The union bbox of the two shapes + the overlap, so the fit shows the whole
+ * conflict neighbourhood. Returns a 1°-window fallback centred at (0,0) when
+ * every input is empty (病的入力の安全性 — never NaN/Infinity downstream).
+ */
 function facesBounds(faces: readonly PreviewFace[]): WorldRect {
   return coverWorldBounds(faces.flatMap(({ shape, world }) => (world === undefined ? boundsOfAreaParts(shape) : boundsOfWorldParts(world))))
     ?? { minLon: -0.5, minLat: -0.5, maxLon: 0.5, maxLat: 0.5 };

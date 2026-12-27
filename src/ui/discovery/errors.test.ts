@@ -3,12 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   buildUserMessage,
   describeCause,
-  DISMISS_ON,
   ERROR_ORIGIN,
   ERROR_SEVERITY,
   handleError,
   handleRenderError,
-  mayDismiss,
 } from './errors';
 import { DiagnosticLogger, LOG_LEVEL } from './log';
 import { ERROR_HANDLING_STRINGS } from './strings';
@@ -74,21 +72,6 @@ describe('handleRenderError (React 境界経路, FR-117)', () => {
     expect(note.origin).toBe(ERROR_ORIGIN.Render);
     expect(note.message).toContain(ERROR_HANDLING_STRINGS.reportHint);
     expect(logger.snapshot()[0]?.context.contextTime).toBe('1年');
-  });
-});
-
-describe('mayDismiss (判断用メッセージの消去契機, 教訓 5.12)', () => {
-  const logger = new DiagnosticLogger();
-  const note = handleError(logger, {
-    origin: ERROR_ORIGIN.DomainRejection,
-    severity: ERROR_SEVERITY.Recoverable,
-    message: '拒否理由',
-  });
-
-  it('permits only retry / explicit close / successful replace', () => {
-    expect(mayDismiss(note, DISMISS_ON.Retry)).toBe(true);
-    expect(mayDismiss(note, DISMISS_ON.ExplicitClose)).toBe(true);
-    expect(mayDismiss(note, DISMISS_ON.SuccessfulReplace)).toBe(true);
   });
 });
 

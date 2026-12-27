@@ -21,7 +21,7 @@ import { compare } from '../time/normalized';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
 
-import { colorPeriodContacts, colorPeriodNeighbors } from './color-period-neighbors';
+import { colorPeriodNeighbors } from './color-period-neighbors';
 import { colorWriteSpans } from './recolor-at-time';
 
 const calendar = getCalendar('gregorian');
@@ -149,10 +149,10 @@ describe('colorPeriodNeighbors — 色が効く期間の隣', () => {
       hist([0, null, leaf('D', EAST, '#aaaaaa', { parent: 'P', directDomain: true })]),
       hist([300, 600, aggregate('P')]),
     ];
-    const contacts = colorPeriodContacts(histories, [fid('X')], year(100), calendar).get(fid('X')) ?? [];
-    expect(contacts.map((c) => c.feature.id)).toEqual(['D']);
     // P がまだ始まっていない 100〜300 年には、D は存在しない。
-    expect(contacts[0]!.intervals[0]!.start).toEqual(year(300));
+    const until = (y: number) => summary(histories, 'X', 100, { until: new Map([[fid('X'), year(y)]]) });
+    expect(until(300)).toEqual([]);
+    expect(until(301)).toEqual([`D:#aaaaaa:${days(300, 301)}`]);
     expect(summary(histories, 'X', 100)).toEqual(['D:#aaaaaa:∞']);
   });
 });
@@ -243,6 +243,36 @@ function recordAt(histories: readonly FeatureHistory[], id: FeatureId, at: TimeP
   return feature === undefined ? undefined : { entry: r.entry, feature };
 }
 
+/**
+ * 地物ごとの、`at` から HORIZON までの年ごとの隣（「年:隣の id:色」）。見る期間の終わりを 1 年ずつ延ばし、
+ * 隣り合う日数が増えた年に隣り合うと読む。
+ */
+function neighborsByYear(
+  histories: readonly FeatureHistory[],
+  ids: readonly FeatureId[],
+  at: number,
+  intoLaterAnchors: ReadonlySet<FeatureId> | undefined,
+): ReadonlyMap<FeatureId, ReadonlySet<string>> {
+  const out = new Map(ids.map((id) => [id, new Set<string>()] as const));
+  let before = new Map<string, number>();
+  for (let y = at; y < HORIZON; y += 1) {
+    const until = new Map(ids.map((id) => [id, year(y + 1)] as const));
+    const total = new Map<string, number>();
+    for (const [id, neighbors] of colorPeriodNeighbors(histories, ids, year(at), calendar, { intoLaterAnchors, until })) {
+      for (const n of neighbors) {
+        const key = `${id}:${n.neighbor}:${n.fill}`;
+        total.set(key, (total.get(key) ?? 0) + n.days);
+      }
+      for (const n of neighbors) {
+        const key = `${id}:${n.neighbor}:${n.fill}`;
+        if (total.get(key)! > (before.get(key) ?? 0)) out.get(id)!.add(`${String(y)}:${n.neighbor}:${n.fill}`);
+      }
+    }
+    before = total;
+  }
+  return out;
+}
+
 describe('色が効く期間の隣は、年ごとの断面から作るグラフの隣と同じ（性質）', () => {
   it('どの地物・どの年から書いても、期間の年ごとの隣が一致する', () => {
     fc.assert(
@@ -250,17 +280,11 @@ describe('色が効く期間の隣は、年ごとの断面から作るグラフ�
         const histories = worldOf(plans);
         const ids = LEAVES.map(fid);
         const into = intoLater ? new Set(ids) : undefined;
-        const found = colorPeriodContacts(histories, ids, year(at), calendar, { intoLaterAnchors: into });
+        const found = colorPeriodNeighbors(histories, ids, year(at), calendar, { intoLaterAnchors: into });
+        const byYear = neighborsByYear(histories, ids, at, into);
         for (const id of ids) {
           const first = recordAt(histories, id, year(at));
-          const actual = new Set<string>();
-          for (const contact of found.get(id) ?? []) {
-            for (const iv of contact.intervals) {
-              for (let y = iv.start.year; y < (iv.end?.year ?? HORIZON); y += 1) {
-                actual.add(`${String(y)}:${contact.feature.id}:${contact.feature.color.fillColor}`);
-              }
-            }
-          }
+          const actual = byYear.get(id)!;
           const expected = new Set<string>();
           if (first !== undefined && first.feature.kind === 'leaf') {
             for (let y = at; y < HORIZON; y += 1) {
@@ -280,6 +304,10 @@ describe('色が効く期間の隣は、年ごとの断面から作るグラフ�
             }
           }
           expect([...actual].sort()).toEqual([...expected].sort());
+          // 終わりの無い隣は、どの記録も動かなくなった最後の年の隣と同じ。
+          const last = `${String(HORIZON - 1)}:`;
+          expect(new Set((found.get(id) ?? []).filter((n) => n.forever).map((n) => `${last}${n.neighbor}:${n.fill}`)))
+            .toEqual(new Set([...expected].filter((key) => key.startsWith(last))));
           expect(found.has(id)).toBe(first !== undefined);
         }
       }),

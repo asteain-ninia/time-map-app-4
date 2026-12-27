@@ -97,16 +97,12 @@ export {
   type ErrorOrigin,
   ERROR_SEVERITY,
   type ErrorSeverity,
-  DISMISS_ON,
-  type DismissOn,
-  JUDGEMENT_DISMISS_TRIGGERS,
   type UserNotification,
   type ErrorInput,
   describeCause,
   buildUserMessage,
   handleError,
   handleRenderError,
-  mayDismiss,
 } from './errors';
 
 // global handlers (FR-117, 教訓 5.6)
@@ -170,8 +166,6 @@ export {
   type LedgerBuildResult,
   LEDGER_ROW_HEIGHT,
   LEDGER_OVERSCAN,
-  QUALIFIER_STAGE,
-  type QualifierStage,
   ledgerWindow,
   scrollTopForRow,
   type RevealDecision,
@@ -180,7 +174,6 @@ export {
   compactCoordinate,
   buildLedgerRows,
   buildQualifiers,
-  qualifierStageOf,
 } from './ledger';
 
 // 一覧のセッション状態（母集団・並べ方・絞り込み・展開）
