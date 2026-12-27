@@ -42,7 +42,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { commandLabelJa, RESULT_STRINGS, type UiCommandLabel, UI_COMMAND_LABEL } from '../shell/command-result';
-import { createLiveEditBinding } from '../consistency-binding';
+import { createLiveEditBinding, createLivePropertyEditBinding } from '../consistency-binding';
 import type { TimePoint } from '../../domain/time/time-point';
 import { absentSelectionAt, type SharedIdMint } from '../tool-bootstraps';
 import type { FeatureSnapshot } from '../../domain/editing/index';
@@ -169,7 +169,7 @@ export function usePropertyEditDispatch({
   // (editNotWired) — attribute editing did nothing (教訓 5.7). Wire a real dispatch: it
   // builds the after-state feature (new attributes + color, SAME geometry), wraps it as a
   // U24 {@link FeatureSnapshot} EditProposal at the edit-target anchor time, runs the SAME
-  // fixed-order U13 pipeline add/knife/move use (createLiveEditBinding → applyEditProposal),
+  // fixed-order U13 pipeline add/knife/move use (createLivePropertyEditBinding → applyEditProposal),
   // and records ONE U12 undo unit. A Rejected result throws so the form surfaces 保存に失敗
   // rather than a silent no-op (HB-3 honest-failure discipline).
   // 素性の保存は行き先で **意味がまるで違う**（増分 2 / 設計書 §D.3）ので、状態行に出す
@@ -186,7 +186,7 @@ export function usePropertyEditDispatch({
     };
     return {
       // 保存の操作名は変えた欄に合わせる（1-11）。束ねは label ごとに 1 つ。
-      byLabel: new Map<UiCommandLabel, ReturnType<typeof createLiveEditBinding>>(
+      byLabel: new Map<UiCommandLabel, ReturnType<typeof createLivePropertyEditBinding>>(
         [
           UI_COMMAND_LABEL.Edit,
           UI_COMMAND_LABEL.EditName,
@@ -194,7 +194,7 @@ export function usePropertyEditDispatch({
           UI_COMMAND_LABEL.EditReference,
           UI_COMMAND_LABEL.EditColor,
           UI_COMMAND_LABEL.EditNote,
-        ].map((label) => [label, createLiveEditBinding(access, label)] as const),
+        ].map((label) => [label, createLivePropertyEditBinding(access, label)] as const),
       ),
       createAnchor: createLiveEditBinding(access, UI_COMMAND_LABEL.CreateAnchor),
     };
@@ -403,8 +403,8 @@ export function usePropertyEditDispatch({
         if (result.status === PROCESS_STATUS.Rejected) {
           throw new EditRefusedError(result.message);
         }
-        // detectSpatial=[] for the edit binding, so a pure attribute edit never reaches
-        // ConflictsPending; surface honestly if it somehow does (never a silent success).
+        // 素性の保存は既にある重なりを検出対象にしない。新しい重なりを検出した場合は
+        // 形が変わらないはずの保存なので、成功にせず知らせる。
         throw new EditRefusedError(PROPERTY_TEXT.attributeEditFailed);
       },
     }),

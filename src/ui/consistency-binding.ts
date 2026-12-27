@@ -129,6 +129,15 @@ export type CreateLiveEditBinding = (
 ) => LiveConsistencyBinding<FeatureSnapshot>;
 
 /**
+ * 素性欄の保存（B1045）。既にある重なりを、名前・種別・色・作業メモなどの保存のために解消しない。
+ * 形の変化で増えた重なりだけを検出する束ねを使い、形の関門・記録・取り消しは編集と同じ口を通す。
+ */
+export const createLivePropertyEditBinding: CreateLiveEditBinding = (access, label) =>
+  assembleLiveBinding(access, editPorts(access, label), {
+    portsFor: editPortsFor(access, label), stopsWhereEditedStays: true,
+  });
+
+/**
  * 形を変える編集の束ね（{@link createLiveShapeEditBinding}）。**操作名は省略できない**（B138）。
  * 省略できた頃は、頂点の移動・面の移動・辺からの頂点の追加・頂点の削除が既定の「素性の変更」に
  * 落ち、確定と取り消しの文が何をしたかを言わなかった。形を変える編集は素性の変更ではない。

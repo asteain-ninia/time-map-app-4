@@ -15,7 +15,7 @@ import { serialize } from '../src/domain/persistence/index';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 
-import { jumpToYear, launchApp, leafReport, loadProject } from './helpers';
+import { enterEditMode, jumpToYear, launchApp, leafReport, loadProject } from './helpers';
 
 /** 40 度角の面 2 枚が、経度 10 度ぶん（それぞれの幅の 4 分の 1）重なっているファイルを書く。 */
 function writeOverlapping(): string {
@@ -102,6 +102,34 @@ test('修復の差し引き: ［キャンセル］をマウスで押すと修復
     await page.getByTestId('repair-abort').click();
     expect(await loading).toBe('not-loaded');
     await expect(repair).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+
+test('B1045: 重なりを残して開いた地図で名前を保存しても、元の重なりは残る', async () => {
+  const { app, page } = await launchApp();
+  try {
+    const loading = loadProject(page, writeOverlapping());
+    await expect(page.getByTestId('repair-dialog')).toBeVisible();
+    await expect(page.getByTestId('repair-option-0-keep-overlap')).toBeChecked();
+    await page.getByTestId('repair-apply').click();
+    expect(await loading).toBe('loaded');
+    await enterEditMode(page);
+    await jumpToYear(page, 1200);
+    const before = await leafReport(page, { ids: ['a', 'b'] });
+    expect(before.maxPairOverlapKm2).toBeGreaterThan(0);
+    await page.getByTestId('sidebar-tab-list').click();
+    await page.getByTestId('feature-list-item-a').click();
+    await page.getByTestId('sidebar-tab-properties').click();
+    await page.getByTestId('basic-info').getByLabel('名前', { exact: true }).fill('改名した地物');
+    await page.getByTestId('save-button').click();
+    await expect.poll(async () => (await leafReport(page, { ids: ['a'] })).entries[0]?.name).toBe('改名した地物');
+    await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
+    const after = await leafReport(page, { ids: ['a', 'b'] });
+    expect(after.maxPairOverlapKm2).toBeCloseTo(before.maxPairOverlapKm2, 5);
+    expect(after.entries.map((e) => [e.id, e.areaKm2])).toEqual(before.entries.map((e) => [e.id, e.areaKm2]));
   } finally {
     await app.close();
   }
