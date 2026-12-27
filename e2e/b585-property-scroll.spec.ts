@@ -108,6 +108,8 @@ test('B585: 1920×1080 では、名前から存続期間の行までがスクロ
       });
     await expect.poll(inView).toBe(true);
 
+    expect((await page.getByTestId('ledger-scroller').boundingBox())!.height, '地物一覧に 9 行ほど残る').toBeGreaterThan(28 * 8);
+
     const list = page.getByTestId('sidebar-panel-list');
     const height = (): Promise<number> => list.evaluate((el) => Math.round(el.getBoundingClientRect().height));
     await page.getByTestId('sidebar-splitter').press('End');
