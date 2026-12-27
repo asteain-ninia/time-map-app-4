@@ -20,6 +20,7 @@
 // **どの年で見るか**: 全部の年。結果は 2 つの歴史の錨の組だけで決まる（頂点の座標はその錨の頂点表で引く）
 // ので、年ごとに地図を組み直さず、「同じ年に効いている錨の組」だけを 1 度ずつ調べる。効いている年は
 // 読み込みの検査と同じ時刻の切り方（`distinctAnchorTimes`）と同じ引き方（`resolveAt`）で決める。
+// 知らせでは直轄領が存在しない年を除く（B324）。記録の書き換えを検査する `tJunctionKeys` は、生の記録を引き続き見る。
 //
 // **報告の単位**: 地物の組ごと・形ごとに 1 件（年と頂点の数によらない）。`atTime` は最初に見つかった年。
 // 直し方は「そのまま残す」だけ（所有者の答えが無いので、知らせるだけにしてある）。純粋。
@@ -31,8 +32,10 @@ import type { AnchorEntry } from '../anchor-series';
 import { resolveAt } from '../anchor-series';
 import { finishProcessSteps } from '../finish-steps';
 import type { WorldCoordinate } from '../coordinate';
-import { FEATURE_KIND, visibleFeatureName, type Feature } from '../feature';
+import { FEATURE_KIND, isDirectDomainLeaf, visibleFeatureName, type Feature } from '../feature';
 import { anchorLonToRef, normalizeCoordinate } from '../geo/seam';
+import { dissolvedIntervalsOf, existenceIndexOf, firstOwnerHistories } from '../hierarchy/existence';
+import { intervalsTest } from '../time/normalized';
 import type { FeatureId, VertexId } from '../ids';
 import { idToString, stringTupleKey } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
@@ -175,15 +178,45 @@ function* slicesByEntry(
   return out;
 }
 
+interface ParentSlices {
+  readonly recorded: Set<number>;
+  readonly aggregate: Set<number>;
+}
+
+/** 直轄領の上位領域の、記録のある年と集約地物としての記録がある年。resolveAt の答えを再利用するので、
+ * 始まりの並びが揃っていない記録でも地図の読み方と同じになる。 */
+function* collectParentSlices(
+  slices: ReadonlyMap<AnchorEntry, readonly number[]>,
+  parents: Map<FeatureId, ParentSlices>,
+  pace: Pace,
+): Steps<void> {
+  for (const [entry, at] of slices) {
+    for (const feature of entry.anchor.snapshot.features) {
+      if (pace.spend()) yield;
+      const presence = parents.get(feature.id);
+      if (presence === undefined) continue;
+      for (const slice of at) {
+        if (pace.spend()) yield;
+        presence.recorded.add(slice);
+        if (feature.kind === FEATURE_KIND.Aggregate) presence.aggregate.add(slice);
+      }
+    }
+  }
+}
+
 function* collectItems(
   histories: readonly FeatureHistory[],
   times: readonly TimePoint[],
   calendar: Calendar,
   pace: Pace,
+  onlyExisting = false,
 ): Steps<Item[]> {
-  const slices = yield* slicesByEntry(histories, times, calendar, pace);
+  const source = onlyExisting ? firstOwnerHistories(histories) : histories;
+  const slices = yield* slicesByEntry(source, times, calendar, pace);
   const items: Item[] = [];
-  for (const h of histories) {
+  // 通常の末端地物・線情報は錨が効けば存在する。直轄領がなければ区間の索引も作らない。
+  const parents = new Map<FeatureId, ParentSlices>();
+  for (const h of source) {
     for (const entry of h.series.entries) {
       const at = slices.get(entry);
       if (at === undefined) continue;
@@ -191,6 +224,10 @@ function* collectItems(
       for (const feature of entry.anchor.snapshot.features) {
         if (pace.spend()) yield;
         if (feature.kind !== FEATURE_KIND.Leaf && feature.kind !== FEATURE_KIND.Line) continue;
+        const parent = feature.parentId;
+        if (onlyExisting && isDirectDomainLeaf(feature) && parent !== undefined && parent !== feature.id && !parents.has(parent)) {
+          parents.set(parent, { recorded: new Set(), aggregate: new Set() });
+        }
         let memo: Cited | undefined;
         items.push({
           feature,
@@ -205,7 +242,38 @@ function* collectItems(
       }
     }
   }
-  return items;
+  if (parents.size === 0) return items;
+  yield* collectParentSlices(slices, parents, pace);
+  const dissolved = new Map<FeatureId, (time: TimePoint) => boolean>();
+  let index: ReturnType<typeof existenceIndexOf> | undefined;
+  const existing: Item[] = [];
+  for (const item of items) {
+    if (pace.spend()) yield;
+    const parentId = item.feature.parentId;
+    if (!isDirectDomainLeaf(item.feature) || parentId === undefined || parentId === item.feature.id) {
+      existing.push(item);
+      continue;
+    }
+    const { recorded, aggregate } = parents.get(parentId)!;
+    const kept: number[] = [];
+    for (const slice of item.slices) {
+      if (pace.spend()) yield;
+      if (aggregate.has(slice)) {
+        kept.push(slice);
+      } else if (!recorded.has(slice)) {
+        // 上位領域が解散した期間は通常の最上位として存在する。地図と同じ区間で読む。
+        let test = dissolved.get(parentId);
+        if (test === undefined) {
+          index ??= existenceIndexOf(source, calendar);
+          test = intervalsTest(dissolvedIntervalsOf(index, parentId), calendar);
+          dissolved.set(parentId, test);
+        }
+        if (test(times[slice]!)) kept.push(slice);
+      }
+    }
+    if (kept.length > 0) existing.push(kept.length === item.slices.length ? item : { ...item, slices: kept });
+  }
+  return existing;
 }
 
 /** 見つけた組を、地物の組と形ごとに最初の年の 1 件へまとめる。 */
@@ -503,7 +571,7 @@ export function* detectUnsharedSeamSteps(
 ): Steps<UnsharedSeamFinding[]> {
   if (times.length === 0) return [];
   const pace = new Pace();
-  const items = yield* collectItems(histories, times, calendar, pace);
+  const items = yield* collectItems(histories, times, calendar, pace, true);
   const sink = new FindingSink(times);
   yield* detectSameCoordinate(items, sink, pace);
   yield* detectTJunctions(items, (item, _key, other) => {
