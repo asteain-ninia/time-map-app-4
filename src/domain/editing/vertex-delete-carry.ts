@@ -26,8 +26,7 @@
 //     {@link drawnByUser}）。次のどちらかなら、元の土地が分かれた片と読んで外す。どちらでもなければ、描いた飛び地と読む。
 //       1. 元の土地から引き継いだ頂点が 2 つ以上ある。数えるのは、T までにこの地物が引いた頂点と、T より新しい年に T の輪と
 //          同じ id の輪が引いた頂点。
-//       2. 元の土地の中に収まり、引き継いでいない角が全部、元の輪の辺の途中に乗るか、ほかの面情報も引く頂点である。元の輪の
-//          形は、T の直前と、T より新しい年に同じ id の輪が描き直された形のどれか 1 つで見る。
+//       2. 元の土地の中に収まり、引き継いでいない角が全部、元の輪の辺の途中に乗るか、ほかの面情報も引く頂点である。
 //          重なりの解決・分割・穴あけは土地を削るだけなので、アプリが作る角は、削る線と元の輪の交点か、削る線の角になる。
 //     記録には、輪をだれが作ったかの欄が無い。元の頂点を 2 つ使って描いた飛び地は、1 と見分けられないので外す。
 //   - **T で穴・飛び地がなくなったら、頂点ごとではなく、同じ輪（輪の id）を丸ごと外すか、1 点も変えずに残す**（B670。
@@ -142,7 +141,8 @@ const removedFrom = (ring: Ring, vertexIds: readonly VertexId[], beforeStore: Ve
   kind: ring.kind,
   vertexIds,
   members: ring.vertexIds,
-  ...originalOutline(ring, beforeStore),
+  inside: () => insideOfRing(ring, beforeStore.byId),
+  onEdge: (p) => midEdgeIndexOnRing(p, ring, beforeStore) >= 0,
   stillCiting: new Set(ringsCiting(after, vertexIds).map((r) => r.id)),
   left: new Set(ringsOf(after).map((r) => r.id)),
 });
@@ -162,20 +162,10 @@ const ringsOnSameLand = (rings: readonly Ring[], from: RemovedFromRing, store: V
     })
     .map((r) => r.id);
 
-/** 元の土地の輪の、ある年の形。 */
-type OriginalOutline = Pick<RemovedFromRing, 'inside' | 'onEdge'>;
-
-const originalOutline = (ring: Ring, store: VertexStore): OriginalOutline => ({
-  inside: () => insideOfRing(ring, store.byId),
-  onEdge: (p) => midEdgeIndexOnRing(p, ring, store) >= 0,
-});
-
 /** 錨の輪が、元の土地が分かれた片か、利用者が描いた飛び地かを見分ける材料。 */
 interface RingOrigin {
   /** 元の土地から引き継いだと数える頂点（このモジュールの頭の決まり）。`ringId` は、T で頂点を外した輪。 */
   readonly inherited: (ringId: RingId) => ReadonlySet<VertexId>;
-  /** T より新しく、この錨より古い年の、同じ id の輪の形。元の土地を広げた後に分かれた片を見分ける。 */
-  readonly reshaped: (ringId: RingId) => readonly OriginalOutline[];
   /** ほかの面情報が、どれかの年に引く頂点か。 */
   readonly citedByOthers: (id: VertexId) => boolean;
 }
@@ -183,15 +173,13 @@ interface RingOrigin {
 /** 地物 `histories[h]` の `e` 番目の錨の {@link RingOrigin}。 */
 function ringOriginAt(histories: readonly FeatureHistory[], h: number, e: number, baseTime: TimePoint, calendar: Calendar): RingOrigin {
   const { featureId, series } = histories[h]!;
-  const older = series.entries.slice(0, e).map(({ start, anchor: { snapshot } }) => {
-    const own = snapshot.features.find((f) => f.id === featureId);
-    return { rings: own === undefined ? [] : ringsOf(own), store: snapshot.vertices, afterBase: compare(start, baseTime, calendar) > 0 };
-  });
   return {
     inherited: (ringId) =>
-      new Set(older.flatMap(({ rings, afterBase }) => rings.filter((r) => !afterBase || r.id === ringId).flatMap((r) => r.vertexIds))),
-    reshaped: (ringId) =>
-      older.flatMap(({ rings, store, afterBase }) => (afterBase ? rings.filter((r) => r.id === ringId).map((r) => originalOutline(r, store)) : [])),
+      new Set(series.entries.slice(0, e).flatMap(({ start, anchor }) => {
+        const own = anchor.snapshot.features.find((f) => f.id === featureId);
+        const rings = own === undefined ? [] : ringsOf(own);
+        return (compare(start, baseTime, calendar) <= 0 ? rings : rings.filter((r) => r.id === ringId)).flatMap((r) => r.vertexIds);
+      })),
     citedByOthers: (id) =>
       histories.some((history, i) => i !== h && history.series.entries.some(({ anchor }) =>
         anchor.snapshot.features.some((f) => f.id === history.featureId && f.kind === FEATURE_KIND.Leaf && ringsCiting(f, [id]).length > 0))),
@@ -207,12 +195,11 @@ function drawnByUser(ring: Ring, from: RemovedFromRing, store: VertexStore, orig
   const inherited = origin.inherited(from.id);
   const own = ring.vertexIds.filter((id) => !inherited.has(id) && !from.members.includes(id));
   if (ring.vertexIds.length - own.length >= 2) return false;
-  const now = insideOfRing(ring, store.byId);
-  if (now === undefined) return true;
-  const corners = own.filter((id) => !origin.citedByOthers(id)).map((id) => getVertex(store, id)?.coordinate);
-  return ![from, ...origin.reshaped(from.id)].some(({ inside, onEdge }) => {
-    const was = inside();
-    return was !== undefined && landWithin(now, was) && corners.every((at) => at !== undefined && onEdge(at));
+  const [was, now] = [from.inside(), insideOfRing(ring, store.byId)];
+  if (was === undefined || now === undefined || !landWithin(now, was)) return true;
+  return !own.every((id) => {
+    const at = getVertex(store, id)?.coordinate;
+    return origin.citedByOthers(id) || (at !== undefined && from.onEdge(at));
   });
 }
 

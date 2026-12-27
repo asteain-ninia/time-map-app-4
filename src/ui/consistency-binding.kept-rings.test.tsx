@@ -463,17 +463,23 @@ describe('より新しい年に描いた飛び地と、重なりの解決で切�
     expectSound(s);
   });
 
-  it('土地を外へ広げた後に、重なりの解決で切り離された片からも、角を外す', () => {
+  it('途中の年に広げた範囲の中に描いた飛び地は、ほかの角を全部隣と共有していても、描いた形のまま残す', () => {
     const s = new Session();
-    const leaf = s.leafAt(1200)!;
-    const main = createTerritoryRing(asRingId('r-main'), ['m0', 'm1', 'w1', 'w2', 'm2', 'm3'].map(asVertexId));
-    const feature = withLeafShape(leaf, createShape(leaf.shape.rings.map((r) => (r.id === main.id ? main : r))));
-    s.reshape(1200, feature, [...verticesAt(s.root, Y(1200)).byId.values(), ...verts([['w1', 46, 20], ['w2', 70, 20]])]);
-    s.add('S', 1300, [[30, 22], [52, 22], [52, 45], [49, 45], [49, 24], [32, 24], [32, 42], [30, 42]]);
-    const pieces = (): string[] => s.rings(1300).filter((ring) => ring.includes('32,24'));
-    expect(pieces().filter((ring) => ring.includes('40,40'))).toHaveLength(1);
+    const redraw = (year: number, main: readonly string[], more: readonly Vertex[], drawn: readonly string[] = []): void => {
+      const leaf = s.leafAt(year)!;
+      const rings = leaf.shape.rings.map((r) => (r.id === asRingId('r-main') ? createTerritoryRing(r.id, main.map(asVertexId)) : r));
+      const added = drawn.length === 0 ? [] : [createTerritoryRing(asRingId('r-drawn'), drawn.map(asVertexId))];
+      s.reshape(year, withLeafShape(leaf, createShape([...rings, ...added])), [...verticesAt(s.root, Y(year)).byId.values(), ...more]);
+    };
+    redraw(1200, ['m0', 'm1', 'w1', 'w2', 'm2', 'm3'], verts([['w1', 46, 20], ['w2', 70, 20]]));
+    const shrunk = ['m0', 'm1', 'n', 'm3'];
+    redraw(1300, shrunk, verts([['n', 20, 30]]));
+    s.add('B', 1300, [[38, 24], [38, 12], [62, 12], [62, 28], [50, 28], [50, 24]]);
+    redraw(1300, shrunk, verts([['m2', 40, 40]]), ['m2', 'B4', 'B5', 'B0']);
+    const before = s.rings(1300);
+    expect(before.filter((ring) => ring.includes('40,40') && ring.includes('50,28') && ring.includes('50,24') && ring.includes('38,24'))).toHaveLength(1);
     s.remove(1100, ['m2']);
-    expect(pieces().filter((ring) => ring.includes('40,40'))).toEqual([]);
+    expect(s.rings(1300)).toEqual(before);
     expect(s.rings(1200).join()).not.toContain('40,40');
     expectSound(s);
   });
