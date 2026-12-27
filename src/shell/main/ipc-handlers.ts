@@ -11,7 +11,6 @@
 import { MAX_BASE_MAP_IMAGE_BYTES } from '../../domain/basemap/index';
 import { isParsed, parseManifest } from '../../domain/persistence/boundary';
 import {
-  DEFAULT_MAX_GENERATIONS,
   countBackupFeatures,
   countBackups,
   describeBackups,
@@ -240,8 +239,8 @@ export interface IpcDeps {
   readonly backupFeatureMemo?: Map<string, number | null> | undefined;
   /** 自動保存の設定（間隔と世代数）をスケジューラへ適用する。 */
   readonly applyAutoSaveConfig: (config: AutoSaveConfig) => void;
-  /** バックアップで保持する世代数の上限である。設定値を使い、既定値は 10 である。 */
-  readonly maxGenerations?: number;
+  /** バックアップで保持する世代数の上限である。設定をまだ読めていない間は undefined（B963）。 */
+  readonly maxGenerations?: number | undefined;
   /**
    * ローカルの JSONL ファイルに診断ログを 1 件追記する（FR-117 / FR-02）。
    * `main/index.ts` で診断ログ用のファイルシステムのアダプターに紐づける。
@@ -251,8 +250,8 @@ export interface IpcDeps {
   readonly appendDiagnosticLog: (record: DiagnosticLogRecord) => Promise<void>;
   /**
    * アプリ側の設定（userData 配下の JSON ファイル 1 個）を読み書きする（決定 (2)）。
-   * 合成ルートでファイルシステムのアダプターに紐づける。読み込み・書き込みとも失敗しても例外を
-   * 投げない。初回起動時はファイルが存在しない。
+   * 合成ルートでファイルシステムのアダプターに紐づける。ファイルが無いとき（初回起動）と壊れて
+   * いるときは既定値を返し、読めないときは例外を投げる。
    */
   readonly readAppPrefs: () => Promise<AppPrefs>;
   /** 書き込みの成否を返す（増分 8D の手直し）。書き込めなかった設定値は有効にしない。 */
@@ -408,6 +407,15 @@ function saveWriteFailed(deps: IpcDeps, error: unknown): SaveResponse {
   };
 }
 
+/**
+ * この保存の後に残す世代数。設定をまだ読めていなければ、ここで読み直す。それでも読めなければ、古い世代を
+ * 1 つも消さない（既定の 10 世代で間引くと、多く残す設定の人の世代が消える。B963）。
+ */
+async function generationsToKeep(deps: IpcDeps): Promise<number> {
+  if (deps.maxGenerations !== undefined) return deps.maxGenerations;
+  return (await restoreAutoSaveConfig(deps))?.maxGenerations ?? Number.POSITIVE_INFINITY;
+}
+
 async function runSave(
   deps: IpcDeps,
   knownTarget: string | undefined,
@@ -445,7 +453,7 @@ async function runSave(
       deps.saveEnv,
       target,
       checked.contents,
-      deps.maxGenerations ?? DEFAULT_MAX_GENERATIONS,
+      await generationsToKeep(deps),
       // 増分 8D の手直し: 「バックアップから開く」の一覧に表示中の世代は間引かない。
       // 未保存確認で「保存」を選んだとき、その保存処理が選択中の世代を削除していた（重 3）。
       protectedBackupPaths(deps),
@@ -859,13 +867,20 @@ export function autoSaveConfigOf(prefs: AppPrefs): AutoSaveConfig {
 }
 
 /**
- * 起動時に、保存されていたアプリ側の設定を自動保存に適用する（増分 8D）。
+ * 起動時に、保存されていたアプリ側の設定を自動保存に適用し、適用した値を返す（増分 8D）。
  * この処理がないと、設定画面で変更した間隔と世代数が再起動のたびに既定値へ戻る。
- * 設定を読み込めなくても既定値で動作する。
+ * 設定ファイルを読めなければ何も適用せず undefined を返す。次の保存でもう一度読む（B963）。
  */
-export async function restoreAutoSaveConfig(deps: IpcDeps): Promise<void> {
-  const prefs = await handleReadAppPrefs(deps);
-  deps.applyAutoSaveConfig(autoSaveConfigOf(prefs));
+export async function restoreAutoSaveConfig(deps: IpcDeps): Promise<AutoSaveConfig | undefined> {
+  let prefs: AppPrefs;
+  try {
+    prefs = await deps.readAppPrefs();
+  } catch {
+    return undefined;
+  }
+  const config = autoSaveConfigOf(prefs);
+  deps.applyAutoSaveConfig(config);
+  return config;
 }
 
 /**

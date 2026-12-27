@@ -221,7 +221,7 @@ describe('読み書き（失敗を例外にしない）', () => {
     expect([...fsAfter.files.keys()]).toEqual([PATH]);
   });
 
-  it('読めない（権限が無い）ときも既定へ倒す', async () => {
+  it('読めない（権限が無い）ときは、既定と区別できるように例外を投げる（B963）', async () => {
     const env: AppPrefsEnv = {
       fs: {
         ...memoryFs(),
@@ -231,7 +231,7 @@ describe('読み書き（失敗を例外にしない）', () => {
       },
       userDataDir: DIR,
     };
-    await expect(readAppPrefs(env)).resolves.toEqual(DEFAULT_APP_PREFS);
+    await expect(readAppPrefs(env)).rejects.toThrow('EACCES');
   });
 });
 

@@ -205,9 +205,10 @@ const READ_RETRY_WAITS_MS = [100, 300] as const;
 /**
  * 設定ファイルの値を読む。存在しない場合と破損している場合は既定値とする。ほかのアプリ（ウイルス対策や
  * 同期のソフトなど）が使っていて読めない場合は、少し待って読み直し、それでも読めなければ例外を投げる。
- * 値が分からないことを「ファイルが無い」と同じに扱うと、書き込みがほかの項目を既定値で消す（B963）。
+ * 値が分からないことを「ファイルが無い」と同じに扱うと、書き込みがほかの項目を既定値で消し、保存が
+ * 既定の世代数で古い世代を消す（B963）。
  */
-async function readStoredPrefs(env: AppPrefsEnv): Promise<AppPrefs> {
+export async function readAppPrefs(env: AppPrefsEnv): Promise<AppPrefs> {
   const path = appPrefsPath(env.userDataDir);
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -218,18 +219,6 @@ async function readStoredPrefs(env: AppPrefsEnv): Promise<AppPrefs> {
       if (waitMs === undefined) throw error;
       await env.fs.wait(waitMs);
     }
-  }
-}
-
-/**
- * 設定ファイルを読み込む。ファイルが存在しない場合、破損している場合、読み直しても読めない場合は、
- * いずれも例外を投げず既定値を返す。
- */
-export async function readAppPrefs(env: AppPrefsEnv): Promise<AppPrefs> {
-  try {
-    return await readStoredPrefs(env);
-  } catch {
-    return DEFAULT_APP_PREFS;
   }
 }
 
@@ -256,7 +245,7 @@ export async function writeAppPrefs(
 ): Promise<AppPrefsFileWriteResult> {
   let current: AppPrefs;
   try {
-    current = await readStoredPrefs(env);
+    current = await readAppPrefs(env);
   } catch (error) {
     return { ok: false, prefs: null, error };
   }
