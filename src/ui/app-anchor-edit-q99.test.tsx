@@ -1,5 +1,5 @@
 // Q99: 錨編集を実際の画面から確定し、選んだ期間・記録・履歴・未保存入力を照合する。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { aggregate, fid, history, leafTile, type EntrySpec } from '../domain/deletion/fixtures';
@@ -239,8 +239,8 @@ describe('Q99 anchor edits',()=>{
     act(()=>fireEvent.click(row.querySelectorAll('input[data-testid^="policy-"]')[keep==='edited'?0:1]!));
     await app.flush();
    }
-   await app.click('conflict-apply'); await app.flush();
-   expect(app.has('conflict-dialog')).toBe(false);
+   await app.click('conflict-apply');
+   await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
    expect(name()).not.toHaveValue('入力を保持する');
    // FR-101: adjacent auto-colour is written to its own anchor until
    // its next anchor; the edited subject's outside record and all geometry still agree.
@@ -303,8 +303,8 @@ describe('Q99 anchor edits',()=>{
     act(()=>fireEvent.click(row.querySelectorAll('input[data-testid^="policy-"]')[keep==='edited'?0:1]!));
     await app.flush();
    }
-   await app.click('conflict-apply'); await app.flush();
-   expect(app.has('conflict-dialog')).toBe(false);
+   await app.click('conflict-apply');
+   await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
    expect(featureByIdAt(root(app),y(1300),fid('a'))===undefined).toBe(keep==='neighbor');
    expect(featureByIdAt(root(app),y(1300),fid('b'))===undefined).toBe(keep==='edited');
    await roundTrip(app,before,times);

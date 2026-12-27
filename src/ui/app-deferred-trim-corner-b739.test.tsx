@@ -108,7 +108,14 @@ async function remove(app: AppBench, dd: string, child: string, year = 1200) {
       const choice = choices.find(el => el.dataset.testid?.endsWith('-' + child));
       expect(choice).toBeDefined(); act(() => fireEvent.click(choice!)); await app.flush();
     }
-    await app.click('conflict-apply'); await app.flush();
+    expect(screen.getByTestId('conflict-apply')).not.toBeDisabled();
+    await app.click('conflict-apply');
+    await waitFor(() => {
+      if (!app.has('conflict-dialog')) return;
+      expect(screen.getByTestId('conflict-apply')).toHaveAttribute('aria-busy', 'false');
+      expect(app.has('conflict-rejection'), app.text('conflict-rejection')).toBe(false);
+      expect(document.querySelector('[data-testid^="conflict-row-"][data-state="unresolved"]')).not.toBeNull();
+    });
     if (root(app) !== before) break;
   }
   expect(root(app)).not.toBe(before);
