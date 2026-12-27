@@ -28,6 +28,9 @@
   --c-accent-weak: #dceaf7;
   /* 薄い青の地に置く青い文字（--c-accent のままだと比 4.2）。 */
   --c-accent-text: #1f4d80;
+  /* 暗い帯（上の段・状態行）の上で使う色。薄い字は帯との比 4.6、明るい青は 5.4。 */
+  --c-chrome-muted: #9aa5b4;
+  --c-accent-on-chrome: #8ab4e8;
   /* 無効の色の組（文字・地・枠）。文字と地のコントラスト比は 5.1。 */
   --c-disabled-text: var(--c-text-muted);
   --c-disabled-bg: var(--c-panel);
@@ -1825,6 +1828,16 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   text-overflow: ellipsis;
 }
 
+/* 世界名を主、ファイル名を従に見せる（同じ太さ・同じ色だと 1 つの名前に読める）。 */
+.app-identity__world {
+  font-weight: 600;
+}
+
+/* ファイル名だけのとき（世界名が無い）は、薄くしない。 */
+.app-identity__world + .app-identity__file {
+  color: var(--c-chrome-muted);
+}
+
 .app-identity__world::after {
   content: '—';
   margin-left: 6px;
@@ -3143,6 +3156,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
    * padding only, plus a small right margin off the window edge. */
   padding: 0 10px 0 0;
   font-size: 12px;
+  /* 暗い帯の上の無効の色の組（白い箱の無効の組のままだと、有効と同じ明るい箱に見える）。 */
+  --c-disabled-text: var(--c-chrome-muted);
+  --c-disabled-bg: transparent;
+  --c-disabled-border: rgba(255, 255, 255, 0.14);
 }
 
 .longitude-shift__readout {
@@ -3177,7 +3194,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: var(--c-surface);
   color: var(--c-text);
   border: 1px solid var(--c-border);
-  border-radius: 3px;
+  border-radius: var(--radius);
 }
 
 /* The relative-jog slider: keep it compact (a wide slider would dominate the bar) and
@@ -3186,23 +3203,26 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   width: 120px;
   height: 18px;
   margin: 0;
+  /* ブラウザ既定の青でなく、暗い帯の上で読める明るい青にする。 */
+  accent-color: var(--c-accent-on-chrome);
 }
 
-/* Compact buttons for the上部バー (相対ジョグ ◀▶ + presets). */
+/* Compact buttons for the上部バー (相対ジョグ ◀▶ + presets).
+ * 同じ帯の鍵（`.app-shell__lock-button`）と同じ作りにする。真っ白な箱だと、暗い帯の中でここだけ浮く。 */
 .longitude-shift button {
   font: inherit;
   font-size: var(--font-size-body);
   padding: 2px 8px;
-  background: var(--c-surface);
-  color: var(--c-text);
-  border: 1px solid var(--c-border-strong);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--c-chrome-text);
+  border: 1px solid rgba(255, 255, 255, 0.3);
   border-radius: var(--radius);
   cursor: pointer;
   white-space: nowrap;
 }
 
-.longitude-shift button:hover {
-  border-color: var(--c-accent);
+.longitude-shift button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 /* 中心経度の畳み（増分 5a / 設計書 §B.4 の畳み表）。**窓幅だけで決まる** ―― 選択状態・
@@ -3224,6 +3244,14 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   /* 素性表示も詰める（V12 の合格条件「開いているファイルが見える」は守る）。 */
   .app-shell {
     --shell-identity-w: 160px;
+  }
+}
+
+/* 幅の広い窓では素性表示を広げる（右に空きがあるのに、世界名とファイル名が両方切れていた）。
+ * **窓幅だけで決まる**ので、中身の長さでは幅が動かない（K-3 / B1）。 */
+@media (min-width: 1440px) {
+  .app-shell {
+    --shell-identity-w: 400px;
   }
 }
 
