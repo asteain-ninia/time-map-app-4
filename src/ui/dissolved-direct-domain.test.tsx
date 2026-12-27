@@ -53,6 +53,7 @@ import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { F, VanishApp, Y, aggOf, calendar, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
 import { ANCHOR_INTERVAL_OP, type AnchorIntervalEditIntent } from './property/contracts';
+import { createOwnerSelectionCorrespondence } from './selection-boundaries';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
 // 国 P の下に、左の州 H と右の直轄領 D（境は q–p）。D の右隣に最上位の面 W（境は d1–d2）。
@@ -162,10 +163,10 @@ function merge(root: DomainRoot, year: number, targets: readonly string[], paren
   if (m.status !== MERGE_STATUS.Proposal) throw new Error(`合体の提案が断られた: ${JSON.stringify(m)}`);
   return committed(root, createLiveMergeBinding(accessOf(root)).startProcess(toMergeEditProposal(m.proposal, Y(year))));
 }
-function split(root: DomainRoot, id: string, year: number): DomainRoot {
+function split(root: DomainRoot, id: string, year: number, lon = 13): DomainRoot {
   const target = leafAt(root, id, year);
   const store = verticesAt(root, Y(year));
-  const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(13, -1), createCoordinate(13, 11)]))!;
+  const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(lon, -1), createCoordinate(lon, 11)]))!;
   const proposal = assembleSplitProposal({
     target,
     store: store.byId,
@@ -174,7 +175,16 @@ function split(root: DomainRoot, id: string, year: number): DomainRoot {
     nonInherited: { attributes: createBasicAttributes('片', 0, 1), color: target.color },
     ids,
   });
-  return committed(root, createLiveKnifeBinding(accessOf(root)).startProcess(toSplitEditProposal(proposal, Y(year))));
+  const edit = toSplitEditProposal(proposal, Y(year));
+  const binding = createLiveKnifeBinding(accessOf(root));
+  const asked = binding.startProcess(edit);
+  if (asked.status !== PROCESS_STATUS.ConflictsPending) return committed(root, asked);
+  // 後の年の歴史の錨に残る分割の前の形と、新しい片が重なる。片を残して、元の地物を削る。
+  return committed(root, applyToEnd(binding, edit)(asked.conflicts.map((c) => ({
+    conflictId: c.id,
+    priorityFeatureId: c.a.featureId === F(id) ? c.b.featureId : c.a.featureId,
+    adjustFeatureId: F(id),
+  }))));
 }
 function drill(root: DomainRoot, id: string, year: number): DomainRoot {
   const target = leafAt(root, id, year);
@@ -966,12 +976,57 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     expect(pictures(addK(reopen(run(bare, steps))))).toEqual(pictures(first));
   });
 
+  // 分割は、片の角の番号を作り直して書き置きも書き換える。番号は順番で変わるので、地物ごとの座標だけを比べる。
+  const outlines = (r: DomainRoot) => YEARS.map((year) => {
+    const store = verticesAt(r, Y(year));
+    return featuresAt(r, Y(year)).map((f) => JSON.stringify([
+      f.attributes.name,
+      f.kind === 'leaf' ? f.shape.rings.map((ring) => ring.vertexIds.map((v) => getVertex(store, v)!.coordinate).map((c) => `${String(c.lon)},${String(c.lat)}`).sort()) : [],
+    ])).sort();
+  });
+  const cutD = (year: number) => (r: DomainRoot) => split(r, 'D', year, 17);
+  it.each([
+    ['吸着した後、1750 年に分割する', [snap('D', 1800, 'd2', 'z'), cutD(1750)]],
+    ['吸着した後、1820 年に分割する', [snap('D', 1800, 'd2', 'z'), cutD(1820)]],
+    ['1750 年に分割した後で吸着する', [cutD(1750), snap('D', 1800, 'd2', 'z')]],
+    ['国の居る 1200 年に分割した後で吸着する', [cutD(1200), snap('D', 1800, 'd2', 'z')]],
+    ['吸着した後、国の居る 1200 年に分割する', [snap('D', 1800, 'd2', 'z'), cutD(1200)]],
+  ] as const)('%s: 角を共有する面を後から足しても先に足しても、どの年も同じ形', (_name, steps) => {
+    const run = (r: DomainRoot, list: readonly ((root: DomainRoot) => DomainRoot)[]) => list.reduce((root, step) => step(root), r);
+    // 分割は角の番号を替えるので、足す面はその年の角を場所で引く。
+    const addAtCorners = (r: DomainRoot): DomainRoot => {
+      const idAt = (lon: number, lat: number) => {
+        const store = verticesAt(r, Y(1750));
+        return featuresAt(r, Y(1750)).flatMap((f) => (f.kind === 'leaf' ? f.shape.rings.flatMap((ring) => ring.vertexIds) : []))
+          .find((v) => getVertex(store, v)!.coordinate.lon === lon && getVertex(store, v)!.coordinate.lat === lat)!;
+      };
+      return add('K', 1750, [String(idAt(20, 0)), 'k1', 'k2', String(idAt(20, 10))], [['k1', 24, 0], ['k2', 24, 8]])(r);
+    };
+    const first = run(bare, [addAtCorners, ...steps]);
+    const last = run(bare, [...steps, addAtCorners]);
+    expect(outlines(last)).toEqual(outlines(first));
+    quiet(last);
+  });
+
   it('吸着先の角をもともと使う面と、吸着した後の角へつないだ面は、国が戻る年からも吸着先の角のまま', () => {
     const snapped = snap('D', 1800, 'd2', 'z')(bare);
     const done = add('L', 1850, ['z', 'l1', 'l2'], [['l1', 21, 14], ['l2', 21, 11]])(snapped);
     for (const year of [1850, 1900, 3000]) {
       expect(cornersOf(done, 'Z', year), String(year)).toContain('z');
       expect(cornersOf(done, 'L', year), String(year)).toContain('z');
+    }
+  });
+
+  it('角を選んで国が戻る年をまたいでも、選んだ地物の同じ角が選ばれる', () => {
+    const done = addK(snap('D', 1800, 'd2', 'z')(bare));
+    for (const [id, later] of [['D', 'd2'], ['K', 'd2'], ['Z', 'z']] as const) {
+      const corners = createOwnerSelectionCorrespondence(done, F(id));
+      // 番号が変わらない角は、対応を引かずにそのまま選ばれる。
+      if (id !== 'Z') {
+        expect(corners.resolve(asVertexId('z'), Y(1850), Y(1950)), id).toBe(later);
+        expect(corners.resolve(asVertexId(later), Y(1950), Y(1850)), id).toBe('z');
+      }
+      expect(cornersOf(done, id, 1950), id).toContain(later);
     }
   });
 });
