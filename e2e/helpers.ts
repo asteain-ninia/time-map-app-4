@@ -183,6 +183,13 @@ async function startElectron(options: LaunchOptions, childEnv: Record<string, st
   return { app, page };
 }
 
+/** 前の操作の描き直しが済むのを待つ。画面が閉じる途中などで待てなくても、そのまま先へ進む。 */
+export async function settleRender(page: Page): Promise<void> {
+  await page
+    .evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => { setTimeout(done, 0); }); }))
+    .catch(() => undefined);
+}
+
 /**
  * マウスとキーを押す前に、前の操作の描き直しが済むのを待つようにする。
  *
@@ -191,12 +198,7 @@ async function startElectron(options: LaunchOptions, childEnv: Record<string, st
  * 人の操作の間隔では起きない。
  */
 function settleBeforeInput(page: Page): void {
-  const settle = async (): Promise<void> => {
-    // 画面が閉じる途中などで待てなくても、押す操作はそのまま行う。
-    await page
-      .evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => { setTimeout(done, 0); }); }))
-      .catch(() => undefined);
-  };
+  const settle = (): Promise<void> => settleRender(page);
   const { mouse, keyboard } = page;
   const mouseClick = mouse.click.bind(mouse);
   const mouseDoubleClick = mouse.dblclick.bind(mouse);

@@ -6,13 +6,15 @@ import { serialize } from '../src/domain/persistence/index';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { FILE_DROP_STRINGS } from '../src/ui/file-ops/strings';
-import { commitOneFace, launchApp, projectStats } from './helpers';
+import { commitOneFace, launchApp, projectStats, settleRender } from './helpers';
 
 const blockedDropNotice = FILE_DROP_STRINGS.blockedByDialog;
 
 async function drop(page: Page, target: Locator, path?: string): Promise<void> {
   const box = await target.boundingBox();
   if (box === null) throw new Error('ドロップ先が見えていません');
+  // 確認の画面を閉じた直後は、まだドロップを断る状態が残っている。
+  await settleRender(page);
   const received = await page.evaluateHandle(() => ({
     result: new Promise<{ trusted: boolean; name: string }>((resolve) => {
       window.addEventListener('drop', (e) => {
