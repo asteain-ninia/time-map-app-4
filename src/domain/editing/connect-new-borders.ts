@@ -1,0 +1,317 @@
+// 確定で新しくできた境を、両側の面情報が同じ頂点で持つようにする（B815。要件定義書 §4.7 の原則 9）。
+//
+// 新しくできた境で片方だけが持つ頂点は、だれの頂点かで入れ方が決まる。
+// - **利用者が描いた頂点**: 隣にも、描いた年から入れる（`share-on-borders.ts`。所有者の決定 2026-12-27）。
+// - **重なりの解決で面に付いた角**: 歴史の錨を増やさずに入れる（FR-55 の例外。{@link shareResolvedCorners}）。
+// - **隣が前から持っている頂点**: 新しい境を持つ面に、隣がその頂点を持つ年だけ入れる（{@link followHoldersByYear}）。
+//   隣が途中の年から持つ・途中の年に無くすなら、その年で歴史の錨を分ける。先に面を描いてから隣の頂点を追加・削除したのと
+//   同じ記録になる（原則 3。原則 1 と食い違うときは原則 3 が先）。
+//
+// 確定の前からあった、つながっていない境には触らない。純粋。
+
+import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
+import { applyPastEdit, effectiveEnd, resolveAt, withEntrySnapshot } from '../anchor-series';
+import { FEATURE_KIND, pruneVertexStore, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
+import { samePointAcrossSeam, samePointKey } from '../geo/seam';
+import type { FeatureId, VertexId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import { createShape, withRingVertexIds } from '../ring';
+import type { Calendar } from '../time/calendar';
+import { compare, intervalsOverlap, sortUniqueTimes } from '../time/normalized';
+import type { TimePoint } from '../time/time-point';
+import type { Vertex } from '../vertex';
+import { anchorFor } from './anchor-write';
+import { wayOfShortRingEdge } from './edge-way';
+import { BoxBuilder, nearRegion } from './rewrite-breaks';
+import { borderEdgeUnder, placementsOf, sortSpots, splitAt, spotsNearEdges, type Placement } from './share-on-borders';
+import { insertVertexIntoAreaEdge } from './shared-edge-insert';
+import { breaksCollinearRewrite, insertSeamsIntoSnapshot, roleInRing } from './shape-neutral-vertex';
+
+const isArea = (feature: Feature): feature is LeafFeature => feature.kind === FEATURE_KIND.Leaf;
+const faceIn = (snap: AnchorSnapshot, id: FeatureId): LeafFeature | undefined =>
+  snap.features.filter(isArea).find((f) => f.id === id);
+
+/** 記録のどこかで面情報が引く頂点。 */
+export function citedAnywhere(histories: readonly FeatureHistory[]): ReadonlySet<VertexId> {
+  const out = new Set<VertexId>();
+  for (const { series } of histories) {
+    for (const { anchor } of series.entries) {
+      for (const f of anchor.snapshot.features) if (isArea(f)) for (const id of referencedVertexIds(f)) out.add(id);
+    }
+  }
+  return out;
+}
+
+/**
+ * 面情報 `faceId` が、どれかの年に、頂点 `drawn` と同じ位置で持つ頂点。描いた角は、重なりの解決で同じ位置の隣の頂点に
+ * 引き替わっていることがあるので、番号でなく位置で探す。
+ */
+export function vertexIdsAtSpots(histories: readonly FeatureHistory[], faceId: FeatureId, drawn: readonly Vertex[]): ReadonlySet<VertexId> {
+  const spots = new Set(drawn.map((v) => samePointKey(v.coordinate)));
+  const out = new Set<VertexId>();
+  for (const { anchor } of histories.find((h) => h.featureId === faceId)?.series.entries ?? []) {
+    for (const v of anchor.snapshot.vertices.byId.values()) if (spots.has(samePointKey(v.coordinate))) out.add(v.id);
+  }
+  return out;
+}
+
+/** 面情報ごとの、`before` では引いていず `after` で引く頂点から作った、頂点と、新しくそれを引く面情報の表。 */
+export function newlyCited(before: readonly FeatureHistory[], after: readonly FeatureHistory[]): ReadonlyMap<VertexId, ReadonlySet<FeatureId>> {
+  const old = new Map(before.map((h) => [h.featureId, h] as const));
+  const out = new Map<VertexId, Set<FeatureId>>();
+  for (const history of after) {
+    const was = old.get(history.featureId);
+    if (was === history) continue;
+    const known = citedAnywhere(was === undefined ? [] : [was]);
+    for (const id of citedAnywhere([history])) if (!known.has(id)) out.set(id, (out.get(id) ?? new Set()).add(history.featureId));
+  }
+  return out;
+}
+
+/**
+ * 重なりの解決で面情報に新しく付いた角 `corners`（{@link newlyCited}。新しく採番した頂点と、隣から引き継いだ頂点）が、別の
+ * 面情報の境の途中に乗っていれば、そこにも入れる。その境を持つ歴史の錨の全部に入れ、歴史の錨は増やさない
+ * （`insertVertexIntoAreaEdge`）。年によって位置の違う頂点は入れない（`docs/現状.md` の B974、仮決定 9）。
+ */
+export function shareResolvedCorners(
+  histories: readonly FeatureHistory[],
+  corners: ReadonlyMap<VertexId, ReadonlySet<FeatureId>>,
+  at: TimePoint,
+  calendar: Calendar,
+  mint: () => VertexId,
+): readonly FeatureHistory[] {
+  let work = histories;
+  const placements = new Map([...placementsOf(histories, new Set(corners.keys()), at, calendar)].flatMap(([id, list]) =>
+    list.every((p) => samePointAcrossSeam(p.body.coordinate, list[0]!.body.coordinate))
+      ? [[id, list.map((p) => ({ ...p, faces: p.faces.filter((f) => corners.get(id)!.has(f.id)) }))] as const]
+      : []));
+  const spots = sortSpots(placements);
+  const region = new BoxBuilder();
+  for (const spot of spots) region.add(spot.at);
+  const box = region.box();
+  if (box === undefined) return histories;
+  histories.forEach((history, h) => {
+    if (!nearRegion(history, box)) return;
+    for (let e = 0; e < work[h]!.series.entries.length; e += 1) {
+      const entryOf = () => work[h]!.series.entries[e]!;
+      const end = effectiveEnd(work[h]!.series.entries, e, calendar);
+      for (const { id: faceId } of entryOf().anchor.snapshot.features.filter(isArea)) {
+        const first = entryOf().anchor.snapshot;
+        for (const id of spotsNearEdges(faceIn(first, faceId)!, first.vertices, spots)) {
+          for (const held of placements.get(id)!) {
+            if (held.faces.length === 0 || !intervalsOverlap(entryOf().start, end, held.start, held.end, calendar)) continue;
+            const { vertices, features } = entryOf().anchor.snapshot;
+            const face = features.filter(isArea).find((f) => f.id === faceId)!;
+            if (referencedVertexIds(face).includes(id)) break;
+            const ring = face.shape.rings.find((r) => borderEdgeUnder(held.body, held.faces.flatMap((f) => f.neighbours), r, vertices) >= 0);
+            if (ring === undefined) continue;
+            const i = borderEdgeUnder(held.body, held.faces.flatMap((f) => f.neighbours), ring, vertices);
+            const when = [at, held.start, entryOf().start].reduce((a, b) => (compare(a, b, calendar) >= 0 ? a : b));
+            const next = insertVertexIntoAreaEdge(work, {
+              startVertexId: ring.vertexIds[i]!,
+              endVertexId: ring.vertexIds[(i + 1) % ring.vertexIds.length]!,
+              way: wayOfShortRingEdge(ring, i, vertices),
+            }, held.body, when, calendar, undefined, mint);
+            if (next.every((x, k) => x === work[k])) continue;
+            // 入れる部品は、辺がまっすぐな年だけを調べて入れる。歴史の錨を足した所も含めて、壊れるなら入れない。
+            const parted = work.map((x, k) => (next[k] === x ? x : partedLike(x, next[k]!, calendar)));
+            if (!breaksCollinearRewrite(parted, next, calendar)) work = next;
+          }
+        }
+      }
+    }
+  });
+  return work;
+}
+
+/** 履歴 `history` を、`like` の歴史の錨の並びに合わせて、形を変えずに分ける。 */
+const partedLike = (history: FeatureHistory, like: FeatureHistory, calendar: Calendar): FeatureHistory =>
+  like.series.entries.reduce((h, { start }) => splitAt(h, start, calendar), history);
+
+/** 面情報の歴史の錨 1 つの中で、頂点の出入りの組が同じ区間と、その写し。 */
+interface Stretch { readonly start: TimePoint; readonly snapshot: AnchorSnapshot }
+
+/**
+ * 面情報 `faceId` の境の途中にある、隣の頂点を、隣がその頂点を持つ年だけ入れる（`at` の年から）。隣が歴史の錨の途中の年で
+ * 頂点を持ち始めるか無くすなら、その年で `faceId` の歴史の錨を分ける。
+ *
+ * `droppable` は、確定で `faceId` に入れてあった隣の頂点。隣のだれも持たない年からは外す（一直線に並ぶものだけ）。確定の前
+ * （`before`）から途中に乗っていた頂点は入れない。
+ */
+export function followHoldersByYear(
+  before: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
+  faceId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+  droppable: ReadonlySet<VertexId> = new Set(),
+): readonly FeatureHistory[] {
+  const h = histories.findIndex((x) => x.featureId === faceId);
+  const history = histories[h];
+  if (history === undefined) return histories;
+  const old = before.find((x) => x.featureId === faceId);
+  let work = histories;
+  const spans = history.series.entries.map(({ start }, e) => ({ start, end: effectiveEnd(history.series.entries, e, calendar) }));
+  for (const span of spans) {
+    if (compare(span.start, at, calendar) < 0) continue;
+    const entry = resolveAt(work[h]!.series, span.start, calendar);
+    if (entry.kind !== 'present') continue;
+    const snap = entry.entry.anchor.snapshot;
+    const face = faceIn(snap, faceId);
+    if (face === undefined) continue;
+    const held = neighboursOnBorder(work, h, face, snap, span, droppable, at, calendar);
+    if (held.size === 0) continue;
+    const times = sortUniqueTimes([span.start, ...[...held.values()].flat().flatMap((p) => [p.start, ...(p.end === null ? [] : [p.end])])], calendar)
+      .filter((t) => compare(t, span.start, calendar) >= 0 && (span.end === null || compare(t, span.end, calendar) < 0));
+    const write = (ids: ReadonlySet<VertexId>): readonly FeatureHistory[] => {
+      const stretches: Stretch[] = [];
+      for (const t of times) {
+        const snapshot = withNeighboursAt(t, ids);
+        if (stretches.length === 0 || !sameVertices(stretches.at(-1)!.snapshot, snapshot, faceId)) stretches.push({ start: t, snapshot });
+      }
+      if (stretches.length === 1 && sameVertices(stretches[0]!.snapshot, snap, faceId)) return work;
+      let series = work[h]!.series;
+      for (const { start, snapshot } of stretches) {
+        series = compare(start, span.start, calendar) === 0
+          ? { entries: series.entries.map((x) => (x.start === entry.entry.start ? withEntrySnapshot(x, snapshot) : x)) }
+          : applyPastEdit(series, start, () => anchorFor(snapshot.features, snapshot.vertices, faceId, start), calendar);
+      }
+      return work.map((x, k) => (k === h ? { featureId: faceId, series } : x));
+    };
+    const withNeighboursAt = (t: TimePoint, ids: ReadonlySet<VertexId>): AnchorSnapshot => {
+      let next = snap;
+      for (const id of ids) {
+        const here = held.get(id)!.filter((p) => compare(p.start, t, calendar) <= 0 && (p.end === null || compare(t, p.end, calendar) < 0));
+        const own = faceIn(next, faceId)!;
+        if (referencedVertexIds(own).includes(id)) {
+          if (droppable.has(id) && !here.some((p) => p.faces.length > 0)) next = withoutCollinear(next, faceId, id);
+          continue;
+        }
+        const body = here.find((p) => p.faces.length > 0)?.body;
+        if (body === undefined || !here.every((p) => samePointAcrossSeam(p.body.coordinate, body.coordinate))) continue;
+        if (wasLooseAt(old, body, t, calendar)) continue;
+        next = insertInto(next, faceId, body, here);
+      }
+      return next;
+    };
+    const tryWrite = (ids: ReadonlySet<VertexId>): readonly FeatureHistory[] | undefined => {
+      const next = write(ids);
+      if (next === work) return work;
+      const parted = work.map((x, k) => (k === h ? partedLike(x, next[h]!, calendar) : x));
+      return breaksCollinearRewrite(parted, next, calendar) ? undefined : next;
+    };
+    const all = new Set(held.keys());
+    let done = tryWrite(all);
+    if (done === undefined) {
+      const kept = new Set<VertexId>();
+      done = work;
+      for (const id of all) {
+        const next = tryWrite(new Set([...kept, id]));
+        if (next !== undefined) {
+          kept.add(id);
+          done = next;
+        }
+      }
+    }
+    work = done;
+  }
+  return work;
+}
+
+/** `span` の間に、面 `face` の境の途中に乗る隣の頂点と、`droppable` のうち面が引く頂点の、それぞれがある期間。 */
+function neighboursOnBorder(
+  histories: readonly FeatureHistory[],
+  own: number,
+  face: LeafFeature,
+  snap: AnchorSnapshot,
+  span: { readonly start: TimePoint; readonly end: TimePoint | null },
+  droppable: ReadonlySet<VertexId>,
+  at: TimePoint,
+  calendar: Calendar,
+): ReadonlyMap<VertexId, readonly Placement[]> {
+  const region = new BoxBuilder();
+  for (const id of referencedVertexIds(face)) region.add(snap.vertices.byId.get(id)?.coordinate);
+  const box = region.box();
+  // 世界を一周する輪は、頂点の範囲が土地の範囲と違うので、全部の隣を見る。
+  const circling = face.shape.rings.some((r) => r.circlingSide !== undefined);
+  const near = histories.filter((x, k) => k !== own && (circling || nearRegion(x, box)));
+  const cited = new Set(referencedVertexIds(face));
+  const around = new Set<VertexId>();
+  const spots: { id: VertexId; at: Vertex['coordinate'] }[] = [];
+  for (const { series } of near) {
+    series.entries.forEach(({ start, anchor: { snapshot } }, e) => {
+      if (!intervalsOverlap(span.start, span.end, start, effectiveEnd(series.entries, e, calendar), calendar)) return;
+      for (const f of snapshot.features) {
+        if (!isArea(f)) continue;
+        for (const id of referencedVertexIds(f)) {
+          const body = snapshot.vertices.byId.get(id);
+          if (body !== undefined && !cited.has(id)) spots.push({ id, at: body.coordinate });
+        }
+      }
+    });
+  }
+  spots.sort((a, b) => a.at.lat - b.at.lat);
+  for (const id of spotsNearEdges(face, snap.vertices, spots)) around.add(id);
+  for (const id of droppable) if (cited.has(id)) around.add(id);
+  if (around.size === 0) return new Map();
+  const out = new Map<VertexId, readonly Placement[]>();
+  const placements = placementsOf(histories.filter((_, k) => k !== own), around, at, calendar);
+  for (const id of around) {
+    const list = (placements.get(id) ?? []).filter((p) => intervalsOverlap(span.start, span.end, p.start, p.end, calendar));
+    // 頂点がより新しい年に別の位置へ動くなら、入れない。共有した頂点は一緒に動くので、動く年から先の形まで変わる
+    // （`docs/現状.md` の B974、仮決定 9）。
+    const everywhere = placements.get(id) ?? [];
+    if (!cited.has(id) && !everywhere.every((p) => samePointAcrossSeam(p.body.coordinate, everywhere[0]!.body.coordinate))) continue;
+    const onBorder = list.some((p) => p.faces.length > 0 && face.shape.rings.some((r) => borderEdgeUnder(p.body, [], r, snap.vertices) >= 0));
+    if (onBorder || (droppable.has(id) && cited.has(id))) out.set(id, list);
+  }
+  return out;
+}
+
+/** 確定の前の面 `old` が、`t` の年に、`body` を途中に乗せた辺を既に持っていたか。 */
+function wasLooseAt(old: FeatureHistory | undefined, body: Vertex, t: TimePoint, calendar: Calendar): boolean {
+  if (old === undefined) return false;
+  const resolution = resolveAt(old.series, t, calendar);
+  if (resolution.kind !== 'present') return false;
+  const { features, vertices } = resolution.entry.anchor.snapshot;
+  return features.filter(isArea).some((f) => f.id === old.featureId && f.shape.rings.some((r) => borderEdgeUnder(body, [], r, vertices) >= 0));
+}
+
+function insertInto(snap: AnchorSnapshot, faceId: FeatureId, body: Vertex, here: readonly Placement[]): AnchorSnapshot {
+  const face = faceIn(snap, faceId)!;
+  const neighbours = here.flatMap((p) => p.faces.flatMap((f) => f.neighbours));
+  for (const ring of face.shape.rings) {
+    const i = borderEdgeUnder(body, neighbours, ring, snap.vertices);
+    if (i < 0) continue;
+    const way = wayOfShortRingEdge(ring, i, snap.vertices);
+    // 1〜2 点で世界を一周する輪は、頂点を足すと半周以上の辺が残る。割る点は面ごとに決まらないので、入れない。
+    if (way !== undefined) continue;
+    return insertSeamsIntoSnapshot(
+      snap,
+      { a: new Set([ring.vertexIds[i]!]), b: new Set([ring.vertexIds[(i + 1) % ring.vertexIds.length]!]) },
+      new Set([body.id]),
+      [{ vertex: body, coordinate: body.coordinate }],
+      (f) => f.id === faceId,
+      { skipListsCitingMarks: true },
+    );
+  }
+  return snap;
+}
+
+/** 面 `faceId` の輪から、一直線に並ぶ頂点 `id` を外した写し。曲がっている輪があれば、そのまま。 */
+function withoutCollinear(snap: AnchorSnapshot, faceId: FeatureId, id: VertexId): AnchorSnapshot {
+  const face = faceIn(snap, faceId)!;
+  if (face.shape.rings.some((r) => roleInRing(r, id, snap.vertices) === 'corner')) return snap;
+  const rings = face.shape.rings.map((r) => (r.vertexIds.includes(id) ? withRingVertexIds(r, r.vertexIds.filter((v) => v !== id)) : r));
+  const features = snap.features.map((f) => (f.id === faceId ? withLeafShape(face, createShape(rings)) : f));
+  return createAnchorSnapshot(features, pruneVertexStore(snap.vertices, features));
+}
+
+function sameVertices(a: AnchorSnapshot, b: AnchorSnapshot, faceId: FeatureId): boolean {
+  if (a === b) return true;
+  const [x, y] = [faceIn(a, faceId), faceIn(b, faceId)];
+  return x !== undefined && y !== undefined && x.shape.rings.every((r, i) => {
+    const other = y.shape.rings[i]!.vertexIds;
+    return r.vertexIds.length === other.length && r.vertexIds.every((id, k) => id === other[k]);
+  });
+}

@@ -746,8 +746,8 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
     }
     expect(s.overlaps()).toEqual([]);
     expect(s.reloadIssues()).toEqual([]);
-    // 終わった C1 の元の角が残る、既知の継ぎ目だけ。
-    expect(s.seams()).toEqual([`t-junction:${['C2', dd].sort().join(',')}@1500`]);
+    // 終わった C1 の元の角は直轄領に残り、C2 も同じ頂点を引く（原則 9。B815）。
+    expect(s.seams()).toEqual([]);
   });
 
   for (const [how, later] of [
@@ -777,8 +777,8 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
       }
       expect(s.overlaps()).toEqual([]);
       expect(s.reloadIssues()).toEqual([]);
-      // 終わった C1 の元の角が残る、既知の継ぎ目だけ。
-      expect(s.seams()).toEqual([`t-junction:${['C2', dd].sort().join(',')}@800`]);
+      // 終わった C1 の元の角は直轄領に残り、C2 も同じ頂点を引く（原則 9。B815）。
+      expect(s.seams()).toEqual([]);
     });
   }
 
@@ -904,8 +904,8 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
   });
 
   it('経路 9 2000 年に辺へ吸着させた隣の角を、辺の端が動いた 3000 年にも共有する', () => {
-    const s = new Session([history([[0, E0]])]);
-    s.add(0, face('C', [['corner', 10, 5], ['c1', 15, 3], ['c2', 15, 7]]));
+    // 0 年から C の角が E の辺の途中に乗り、共有していない記録。
+    const s = new Session([history([[0, E0]]), history([[0, face('C', [['corner', 10, 5], ['c1', 15, 3], ['c2', 15, 7]])]])]);
     s.moveVertex(3000, 'E', 'g10_10', c(10, 12));
     s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(10, 5), 'corner');
     expect(s.idAt(1999, 'E', 10, 5)).toBeUndefined();

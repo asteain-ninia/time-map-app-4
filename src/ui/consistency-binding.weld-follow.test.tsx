@@ -1217,12 +1217,11 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
     expect(issuesAfterReload(movedE)).toEqual([]);
   });
 
-  it('入れない: 優先した面の頂点が、削った面に残る元の辺へ外から乗っているだけなら、削った面に入れない', () => {
-    // Qt は Q の北に、A の北の辺 (0,18)→(25,18) の途中 (10,18) に先を付けた三角を持つ（削る前からの T 字）。
-    // (10,18) は削りでできた辺ではないので、A に入れない（入れると、利用者が頼んでいない共有ができる）。
+  it('優先した面の頂点が、足した面の、削られずに残る辺へ外から乗っているだけでも、足した面に入れる（原則 9）', () => {
+    // Qt は Q の北に、A の北の辺 (0,18)→(25,18) の途中 (10,18) に先を付けた三角を持つ。A は吸着せずにそこへ接して描いた。
     const Qt = face('Q', [['q0', 20, -5], ['q1', 40, -5], ['q2', 40, 25], ['q3', 20, 25], ['qt', 10, 18], ['q5', 20, 19]]);
     const after = committed(addAndTrim(project([history('Q', 0, Qt)]), A).result).state;
-    expect(ids(after, 'A', ADD_YEAR)).not.toContain('qt');
+    expect(ids(after, 'A', ADD_YEAR)).toContain('qt');
     expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);
   });
@@ -1374,7 +1373,7 @@ describe('B311 競合解決の共有中点', () => {
     expect(issuesAfterReload(moved)).toEqual([]);
   });
 
-  it.each([0, 1, 2])('削る前から接するか %s 目盛り外にある別の辺の中点は、頼まれていない共有をしない', (cells) => {
+  it.each([0, 1, 2])('%s 目盛り外にある別の辺の中点は、接しているとき（0）だけ共有する（原則 9）', (cells) => {
     const east = 20 + cells / 10000000;
     const q = face('Q', [
       ['q0', 15, 0], ['q1', 40, 0], ['q2', 40, 20], ['q3', east, 20], ['qm', east, 15],
@@ -1382,7 +1381,7 @@ describe('B311 競合解決の共有中点', () => {
     ]);
     const a = face('A', [['a0', 0, 0], ['a1', 20, 0], ['a2', 20, 20], ['a3', 0, 20]]);
     const after = committed(addAndTrim(project([history('Q', 0, q)]), a).result).state;
-    expect(citedAt(after, 'A', ADD_YEAR).some((c) => c.startsWith('qm@'))).toBe(false);
+    expect(citedAt(after, 'A', ADD_YEAR).some((c) => c.startsWith('qm@'))).toBe(cells === 0);
     expect(citedAt(after, 'Q', ADD_YEAR).some((c) => c.startsWith('qm@'))).toBe(true);
     expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);

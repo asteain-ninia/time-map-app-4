@@ -273,12 +273,13 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
   it('国の縁に接する州で、西の隣と辺を共有していても、国は描いたときの 1 枚の面に戻り、隣との共有頂点を保つ', () => {
     const drawn = addPoly(country(true), 'C', square(0, 10, 10), 1200, 'P');
     const after = startAt(drawn, 'C', 1200, 1300);
-    expect(anchorYears(withoutRepeats(after), 'P')).toEqual([1000, 1300]);
+    // C を描いた 1200 年に、C の角が隣 Q にも入っている（B198）。開始年を後ろへ動かしても Q の角は残り、国はそれを共有する。
+    expect(anchorYears(withoutRepeats(after), 'P')).toEqual([1000, 1200, 1300]);
     expect(areaAt(after, 'P', 1250)).toBe(1600);
     const p = featuresAt(after, Y(1250)).find((f) => f.id === fid('P'));
     const ids = p?.kind === FEATURE_KIND.Leaf ? p.shape.rings.flatMap((r) => r.vertexIds.map(String)) : [];
     expect(ids).toEqual(expect.arrayContaining(['v-Q-1', 'v-Q-2']));
-    expect(anchorYears(after, 'Q')).toEqual([1000]);
+    expect(anchorYears(after, 'Q')).toEqual([1000, 1200]);
     expect(complaints(after)).toEqual([]);
   });
 
@@ -443,7 +444,7 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     // 1250 年に直轄領の南東の角を東へ動かす（元の位置は新しい辺の上に乗る）。
     const root = moveVertex(drawn, dd, 'v-P-1', { lon: 45, lat: 0 }, 1250);
     const after = startAt(root, 'C', 1200, 1300);
-    expect(anchorYears(withoutRepeats(after), 'P')).toEqual([1000, 1250, 1300]);
+    expect(anchorYears(withoutRepeats(after), 'P')).toEqual([1000, 1200, 1250, 1300]);
     expect(areaAt(after, 'P', 1270)).toBe(1700);
     const p = featuresAt(after, Y(1270)).find((f) => f.id === fid('P'));
     const ids = p?.kind === FEATURE_KIND.Leaf ? p.shape.rings.flatMap((r) => r.vertexIds.map(String)) : [];
@@ -675,27 +676,30 @@ describe('国を 1 枚の面に戻す年の形を、その年の隣の頂点に�
   });
 
   it.each([
-    ['角と同じ位置', square(0, 0, 10)],
-    ['南へはみ出す', [[0, -5], [10, -5], [10, 10], [0, 10]]],
-    ['斜めに角を覆う', [[0, 5], [0, -5], [12, -5], [12, 12]]],
-  ] as const)('州が国の角を覆い（%s）、その間に隣の角だけが動いていても、編集を断らない', (_name, corners) => {
+    ['角と同じ位置', square(0, 0, 10), 1400],
+    ['南へはみ出す', [[0, -5], [10, -5], [10, 10], [0, 10]], 1290],
+    ['斜めに角を覆う', [[0, 5], [0, -5], [12, -5], [12, 12]], 1290],
+  ] as const)('州が国の角を覆い（%s）、その間に隣の角だけが動いていても、編集を断らない', (_name, corners, to) => {
+    // はみ出す州は隣の角を境の途中で共有するので（原則 9）、1300 年に角が動くと州にも歴史の錨ができる。開始年は、ほかの
+    // 歴史の錨をまたげない（所有者の決定 2026-12-24）。
     const drawn = addPoly(country(true), 'C', corners, 1200, 'P');
     const root = moveVertex(drawn, fid('Q'), 'v-Q-1', { lon: -2, lat: 1 }, 1300);
-    const later = startAt(root, 'C', 1200, 1400);
+    if (to < 1300) expect(() => startAt(root, 'C', 1200, 1400)).toThrow('startCrossesAnchor');
+    const later = startAt(root, 'C', 1200, to);
     expect(vertexIdsAt(later, 'P', 1250)).toContain('v-Q-1');
-    expect(vertexIdsAt(later, 'P', 1350)).not.toContain('v-Q-1');
-    expect(areaAt(later, 'P', 1350)).toBe(1600);
+    expect(areaAt(later, 'P', 1250)).toBe(1600);
+    if (to > 1300) expect(vertexIdsAt(later, 'P', 1350)).not.toContain('v-Q-1');
     expect(complaints(later)).toEqual([]);
   });
 
-  it('ほかの州が残る国でも、隣の角だけが動いた年をまたぐ編集を断らない', () => {
+  it('ほかの州が残る国でも、隣の角だけが動いた年の手前までの編集を断らない', () => {
     let root = addPoly(country(true), 'C', [[0, -5], [10, -5], [10, 10], [0, 10]], 1200, 'P');
     root = addPoly(root, 'D', square(25, 25, 5), 1200, 'P');
     root = moveVertex(root, fid('Q'), 'v-Q-1', { lon: -2, lat: 1 }, 1300);
     const dd = directDomainOf(root, 'P', 1200);
-    const later = startAt(root, 'C', 1200, 1400);
+    expect(() => startAt(root, 'C', 1200, 1400)).toThrow('startCrossesAnchor');
+    const later = startAt(root, 'C', 1200, 1290);
     expect(areaAt(later, dd, 1250)).toBe(1575);
-    expect(areaAt(later, dd, 1350)).toBe(1575);
     expect(complaints(later)).toEqual([]);
   });
 

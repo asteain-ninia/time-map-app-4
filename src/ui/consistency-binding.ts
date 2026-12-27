@@ -43,6 +43,7 @@ import { applyEditProposal } from '../domain/editing/apply-proposal';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { alignPoleCorners } from '../domain/editing/align-pole-corners';
 import { applyAnchorEdit, type AnchorEditSnapshot } from '../domain/editing/apply-anchor-edit';
+import { citedAnywhere, followHoldersByYear, newlyCited, shareResolvedCorners, vertexIdsAtSpots } from '../domain/editing/connect-new-borders';
 import { newlyPlacedVertices, shareOnBorders } from '../domain/editing/share-on-borders';
 import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
 import { applyMergeProposal } from '../domain/editing/apply-merge-proposal';
@@ -293,12 +294,14 @@ export function bindPortsToProposal<Snapshot>(
   const aligned = (state: DomainRoot): DomainRoot => alignPoleCorners(access.getRoot(), state, calendar);
   const trimmed = (state: DomainRoot | undefined): DomainRoot | undefined => (state === undefined ? undefined : aligned(state));
   let cornersAligned = false;
+  let trial: DomainRoot | undefined;
   return {
     ...base,
     applyProposal: (current, p) => {
       const applied = base.applyProposal(current, p);
       const state = aligned(applied);
       cornersAligned = state !== applied;
+      trial = state;
       return state;
     },
     checkConstraints: (state) => {
@@ -324,10 +327,45 @@ export function bindPortsToProposal<Snapshot>(
     },
     settleBeforeCommit: (baseline, finalState) => {
       const settled = base.settleBeforeCommit?.(baseline, finalState) ?? finalState;
-      const histories = settleVacatedAggregates(baseline.histories, settled.histories, calendar);
-      return histories === settled.histories ? settled : { ...settled, histories };
+      const connected = trial === undefined || trial === finalState
+        ? settled
+        : connectAfterResolution(baseline, trial, settled, proposal.anchorTime);
+      const histories = settleVacatedAggregates(baseline.histories, connected.histories, calendar);
+      return histories === connected.histories ? connected : { ...connected, histories };
     },
   };
+}
+
+/**
+ * 重なりの解決で新しくできた境を、両側の面情報が同じ頂点で持つようにする（B815）。解決で面に付いた角は、別の
+ * 面情報の境にも入れ、削った面の新しい境には、隣が前から持つ頂点を、隣が持つ年だけ入れる。
+ */
+function connectAfterResolution(before: DomainRoot, trial: DomainRoot, after: DomainRoot, at: TimePoint): DomainRoot {
+  const mint = lazyMint(after);
+  let histories = shareResolvedCorners(
+    after.histories, newlyCited(trial.histories, after.histories), at, calendar, () => asVertexId(mint('v')),
+  );
+  const tried = new Map(trial.histories.map((h) => [h.featureId, h] as const));
+  for (const { featureId } of after.histories.filter((h) => tried.get(h.featureId) !== h)) {
+    histories = followHoldersByYear(before.histories, histories, featureId, at, calendar);
+  }
+  return histories === after.histories ? after : { ...after, histories };
+}
+
+/**
+ * 描いた面情報の境を、接している隣と同じ頂点で持つようにする（B815）。描いた頂点は、隣にも描いた年から入れ、隣が前から持つ
+ * 頂点は、隣が持つ年だけ描いた面に入れる。
+ */
+function connectDrawnFace(before: DomainRoot, after: DomainRoot, { featureId, anchorTime, snapshot }: EditProposal<AddSnapshot>): DomainRoot {
+  if (snapshot.feature.kind !== 'leaf') return after;
+  const cited = new Set(referencedVertexIds(snapshot.feature));
+  const drawn = vertexIdsAtSpots(after.histories, featureId, snapshot.vertices.filter((v) => cited.has(v.id)));
+  const shared = shareVerticesOnBorders(before, after, drawn, anchorTime, featureId);
+  const known = citedAnywhere(before.histories);
+  const borrowed = new Set(shared.histories.filter((h) => h.featureId === featureId)
+    .flatMap((h) => [...citedAnywhere([h])].filter((id) => known.has(id) && !drawn.has(id))));
+  const histories = followHoldersByYear(before.histories, shared.histories, featureId, anchorTime, calendar, borrowed);
+  return histories === shared.histories ? shared : { ...shared, histories };
 }
 
 /**
@@ -583,8 +621,8 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
       ...ports,
       // 試し当てで上位領域を整えられなくても、整えられない年から新しい面が重なりの解決で居なくなると、残った年では整う。
       // 整っていない形が残るときだけ、解決の後の記録でもう一度整える（B930）。
-      settleBeforeCommit: (_current, finalState) =>
-        settleParentAfterResolution(finalState, proposal.featureId, proposal.anchorTime, calendar),
+      settleBeforeCommit: (before, finalState) =>
+        connectDrawnFace(before, settleParentAfterResolution(finalState, proposal.featureId, proposal.anchorTime, calendar), proposal),
     }),
   });
 };

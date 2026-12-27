@@ -2286,18 +2286,12 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     expect(checkConsistency(root, gregorian).inconsistencies).toEqual([]);
   });
 
-  it('傍観地物ガード: 第三の隣接地物は溶接候補に含めない (M8 — 優先/調整のみを溶接源とする)', () => {
+  it('第三の隣接地物: 削った面の新しい境に接する頂点だけを共有し、離れた頂点は引かない (B815)', () => {
     let root = emptyProject();
     const binding = makeBinding(() => root);
 
-    // Priority f-p = [0,4]². Bystander f-by = [4,5]×[0,2] — touches f-p ONLY along the
-    // zero-area edge x=4 (boundary contact ≠ overlap, FR-26 → no conflict) and, the
-    // load-bearing part, owns a vertex at (4,2). Adjust f-adj = [2,6]²; overlaps ONLY
-    // f-p (on [2,4]²), and difference(f-adj, f-p) is the L-shape whose boundary passes
-    // through (4,2) — a coordinate NEITHER conflict participant owns. Correct code
-    // MINTS a fresh vertex there; a mutant that widened the weld-candidate set to a
-    // third feature (M8) would instead cite the bystander's vby-3, leaking an unrelated
-    // feature's id into the trimmed boundary and manufacturing sharing no one asked for.
+    // 優先する f-p = [0,4]²。第三の f-by = [4,5]×[0,2] は f-p の東の辺に接するだけで重ならない。削る f-adj = [2,6]² は f-p と
+    // だけ重なり、削った後の L 字の南の辺 (4,2)–(6,2) が f-by の北の辺 (4,2)–(5,2) に接する。
     const p = rectLeaf('f-p', 'vp', 0, 0, 4, 4);
     const rp = binding.startProcess(
       createEditProposal(p.feature.id, T, addSnapshot(p.feature, p.vertices)),
@@ -2335,21 +2329,15 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     // The LEGITIMATE weld still fires: the L-shape's inner corner (4,4) cites the
     // PRIORITY's own vp-2 — so this is not a vacuous "welded nothing" pass.
     expect(adjIds).toContain('vp-2');
-    // But NO bystander vertex id leaks into the trimmed adjust ring (kills M8)…
-    for (const vid of ['vby-0', 'vby-1', 'vby-2', 'vby-3']) expect(adjIds).not.toContain(vid);
-    // …and the derived sharing set names ONLY the two conflict participants, never the bystander: the
-    // priority weld vp-2, and the trimmed corners (4,2)・(2,4) that lie mid-edge on f-p and are inserted
-    // into its edges (B198). The bystander's own vby-3 at (4,2) is not on f-p's edge a–b (it cites its own
-    // ids), so it is left alone.
-    const shared = sortedSharedIds(root, T);
-    for (const id of shared) expect(id).not.toMatch(/^vby-/);
-    expect(shared).toHaveLength(3);
-    expect(shared).toContain('vp-2');
-    for (const id of shared) {
-      expect(adjIds).toContain(id);
-      expect(leafVertexIdsAt(root, T, 'f-p')).toContain(id);
-    }
+    // f-by の北の辺の両端は、f-adj の新しい境に接するので共有する（要件定義書 §4.7 の原則 9）。離れた南の 2 つは引かない。
+    for (const vid of ['vby-2', 'vby-3']) expect(adjIds).toContain(vid);
+    for (const vid of ['vby-0', 'vby-1']) expect(adjIds).not.toContain(vid);
+    // f-p の東の辺の途中 (4,2) も同じ頂点で持つ。北の辺の途中 (2,4) は、削りで作った角を共有する。
+    expect(leafVertexIdsAt(root, T, 'f-p')).toEqual(expect.arrayContaining(['vp-2', 'vby-3']));
+    expect(sortedSharedIds(root, T).filter((id) => adjIds.includes(id))).toHaveLength(4);
     expect(leafVertexIdsAt(root, T, 'f-by').sort()).toEqual(['vby-0', 'vby-1', 'vby-2', 'vby-3']);
+    // 残るのは、材料が (4,0) に別々の角を置いた 1 か所だけ（T 字は無い）。
+    expect((checkConsistency(root, gregorian).notices ?? []).map((x) => x.detail)).toEqual(['same-coordinate-different-vertex']);
     expect(checkConsistency(root, gregorian).inconsistencies).toEqual([]);
   });
 });

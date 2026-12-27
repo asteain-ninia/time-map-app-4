@@ -89,7 +89,7 @@ export function shareOnBorders<T extends readonly FeatureHistory[]>(
 }
 
 /** 頂点の体がある期間。`faces` は、その期間に頂点を引く面情報と、輪の上の両隣。 */
-interface Placement {
+export interface Placement {
   readonly start: TimePoint;
   readonly end: TimePoint | null;
   readonly body: Vertex;
@@ -97,7 +97,7 @@ interface Placement {
 }
 
 /** 頂点 `ids` の体がある期間（`at` より古い期間は除く）。 */
-function placementsOf(
+export function placementsOf(
   histories: readonly FeatureHistory[],
   ids: ReadonlySet<VertexId>,
   at: TimePoint,
@@ -138,10 +138,17 @@ function placementsOf(
 }
 
 /** 緯度の順に並べた、頂点の位置。 */
-type Spots = readonly { readonly id: VertexId; readonly at: WorldCoordinate }[];
+export type Spots = readonly { readonly id: VertexId; readonly at: WorldCoordinate }[];
+
+/** 面情報が引いている頂点の位置（極の点を除く）。 */
+export const sortSpots = (placements: ReadonlyMap<VertexId, readonly Placement[]>): Spots =>
+  [...placements]
+    .flatMap(([id, list]) => list.flatMap(({ body, faces }) =>
+      faces.length === 0 || isPole(body.coordinate) ? [] : [{ id, at: body.coordinate }]))
+    .sort((a, b) => a.at.lat - b.at.lat);
 
 /** `spots` のうち、面情報 `feature` のどれかの辺のそばにある頂点。辺の途中かは {@link borderEdgeUnder} が決める。 */
-function spotsNearEdges(feature: LeafFeature, store: VertexStore, spots: Spots): ReadonlySet<VertexId> {
+export function spotsNearEdges(feature: LeafFeature, store: VertexStore, spots: Spots): ReadonlySet<VertexId> {
   const near = new Set<VertexId>();
   for (const { vertexIds, circlingSide } of feature.shape.rings) {
     const anyLon = circlingSide !== undefined && vertexIds.length <= 2;
@@ -176,7 +183,7 @@ function firstAtOrAbove(spots: Spots, lat: number): number {
  * 頂点 `v` が途中に乗る、輪 `ring` の辺の番号（無ければ -1）。細くとがった所で 2 本の辺に乗るなら、`v` の両隣
  * `neighbours` への辺が沿うほうを選ぶ。極の線は境ではないので除く。
  */
-function borderEdgeUnder(v: Vertex, neighbours: readonly Vertex[], ring: Ring, store: VertexStore): number {
+export function borderEdgeUnder(v: Vertex, neighbours: readonly Vertex[], ring: Ring, store: VertexStore): number {
   const edgeOf = (i: number) => ({
     start: getVertex(store, ring.vertexIds[i]!)!,
     end: getVertex(store, ring.vertexIds[(i + 1) % ring.vertexIds.length]!)!,
@@ -196,7 +203,7 @@ function borderEdgeUnder(v: Vertex, neighbours: readonly Vertex[], ring: Ring, s
 const isArea = (feature: Feature): boolean => feature.kind === FEATURE_KIND.Leaf;
 
 /** `at` より前から続く歴史の錨を、形を変えずに `at` で分けた履歴。`at` に歴史の錨があるか、地物が居なければ同じ履歴。 */
-function splitAt(history: FeatureHistory, at: TimePoint, calendar: Calendar): FeatureHistory {
+export function splitAt(history: FeatureHistory, at: TimePoint, calendar: Calendar): FeatureHistory {
   const resolution = resolveAt(history.series, at, calendar);
   if (resolution.kind !== 'present' || compare(resolution.entry.start, at, calendar) === 0) return history;
   const series = applyPastEdit(history.series, at, (effective) => {
@@ -204,6 +211,17 @@ function splitAt(history: FeatureHistory, at: TimePoint, calendar: Calendar): Fe
     return anchorFor(features, vertices, history.featureId, at);
   }, calendar);
   return { featureId: history.featureId, series };
+}
+
+type Span = Pick<Placement, 'start' | 'end'>;
+
+/** 期間 `span` の中に、`held` のどれにも入らない年があるか。 */
+function outlasts(span: Span, held: readonly Span[], calendar: Calendar): boolean {
+  const covers = (t: TimePoint): boolean =>
+    held.some((h) => compare(h.start, t, calendar) <= 0 && (h.end === null || compare(t, h.end, calendar) < 0));
+  const within = (t: TimePoint | null): boolean =>
+    t !== null && compare(t, span.start, calendar) > 0 && (span.end === null || compare(t, span.end, calendar) < 0);
+  return !covers(span.start) || held.some(({ end }) => within(end) && !covers(end!));
 }
 
 /**
@@ -223,14 +241,12 @@ function insertEverywhere(
   while (adding.size > 0) {
     const placements = placementsOf(shared, adding, at, calendar);
     const region = new BoxBuilder();
-    const spots = [...placements].flatMap(([id, list]) => list.flatMap(({ body, faces }) =>
-      faces.length === 0 || isPole(body.coordinate) ? [] : [{ id, at: body.coordinate }]));
+    const spots = sortSpots(placements);
     for (const spot of spots) region.add(spot.at);
-    spots.sort((a, b) => a.at.lat - b.at.lat);
     const box = region.box();
     if (box === undefined) break;
-    /** 一周の輪を割った点。次の回に配る。 */
-    const divided = new Set<VertexId>();
+    /** 次の回に配る頂点: 一周の輪を割った点と、前は引く面の無かった年まで入った頂点。 */
+    const next = new Set<VertexId>();
     /** ほかの面情報へ入れた頂点と、その歴史の錨の期間。 */
     const given = new Map<VertexId, { readonly start: TimePoint; readonly end: TimePoint | null }[]>();
     for (const toOwnRings of [false, true]) {
@@ -272,7 +288,7 @@ function insertEverywhere(
                 if (!toOwnRings) given.set(id, [...(given.get(id) ?? []), { start: entry.start, end }]);
               }
             }
-            for (const id of referencedVertexIds(faceIn(snap))) if (!cited.has(id) && !adding.has(id)) divided.add(id);
+            for (const id of referencedVertexIds(faceIn(snap))) if (!cited.has(id) && !adding.has(id)) next.add(id);
           }
           if (snap === entry.anchor.snapshot) return;
           if (shared[h] === original) split[h] = shared[h] = parted;
@@ -282,7 +298,11 @@ function insertEverywhere(
         });
       });
     }
-    adding = divided;
+    for (const [id, spans] of given) {
+      const held = placements.get(id)!.filter((p) => p.faces.length > 0);
+      if (spans.some((span) => outlasts(span, held, calendar))) next.add(id);
+    }
+    adding = next;
   }
   return { split, shared };
 }

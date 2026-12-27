@@ -1,0 +1,166 @@
+// 面情報の追加と重なりの解決で新しくできた境を、両側の面情報が同じ頂点で持つ（B815。要件定義書 §4.7 の原則 9）。辺へ足した
+// 頂点が、より新しい年に別の形に分かれている隣の境にも入ること（B732）も、ここで確かめる。
+//
+//   npx vitest run src/ui/consistency-binding.connect-new-borders.test.tsx
+
+import { describe, expect, it } from 'vitest';
+
+import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
+import { asRingId, asVertexId } from '../domain/ids';
+import { checkConsistency } from '../domain/persistence/index';
+import { applyToEnd } from '../test-support/apply-to-end';
+
+import { createLiveAddBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
+import { createEditRig, shapesAt } from './fixtures-edit-rig';
+import { F, Y, calendar, hist, issues, leafOf, project, reopen, starts, verts, type EntrySpec } from './fixtures-vanish-shape';
+import { TOOL_ID } from './shell/tools';
+
+type Pt = readonly [string, number, number];
+const rec = (id: string, year: number, ring: readonly Pt[]): EntrySpec => ({ year, features: [leafOf(id, ring.map(([v]) => v))], vertices: verts(ring) });
+const box = (id: string, w: number, s: number, e: number, n: number): readonly Pt[] =>
+  [[`${id}0`, w, s], [`${id}1`, e, s], [`${id}2`, e, n], [`${id}3`, w, n]];
+
+/** 面を足す。重なりは、`keep` に挙げた順で先の地物を優先する。 */
+function add(root: DomainRoot, id: string, year: number, ring: readonly Pt[], keep: readonly string[] = []): DomainRoot {
+  let n = 0;
+  const binding = createLiveAddBinding({
+    getRoot: () => root, nextVertexId: () => asVertexId(`w-${String((n += 1))}`), nextRingId: () => asRingId(`w-${String((n += 1))}`),
+  });
+  const proposal = createEditProposal(F(id), Y(year), {
+    feature: leafOf(id, ring.map(([v]) => v)), vertices: verts(ring), sharedCandidateIds: new Map(),
+  });
+  let result = binding.startProcess(proposal);
+  if (result.status === PROCESS_STATUS.ConflictsPending) {
+    result = applyToEnd(binding, proposal)(result.conflicts.map((c) => {
+      const [a, b] = [c.a.featureId, c.b.featureId];
+      const first = keep.indexOf(String(a)) <= keep.indexOf(String(b));
+      return { conflictId: c.id, priorityFeatureId: first ? a : b, adjustFeatureId: first ? b : a };
+    }));
+  }
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result));
+  expect(result.command.undo(result.state).state).toBe(root);
+  return result.state;
+}
+const at = (root: DomainRoot, id: string, year: number): string[] =>
+  shapesAt(root, Y(year)).get(id)![0]!.map((v) => `${v.id}@${String(v.lon)},${String(v.lat)}`);
+const sound = (root: DomainRoot): void => {
+  expect(issues(root)).toEqual([]);
+  expect(checkConsistency(root, calendar).notices ?? []).toEqual([]);
+  expect(reopen(root).histories).toEqual(root.histories);
+};
+
+describe('吸着せずに隣と接して描いた面', () => {
+  const root = project([hist('N', [rec('N', 0, box('n', 4, 14, 8, 28)), rec('N', 1500, box('n', 2, 14, 8, 28))])]);
+
+  it('描いた角は、描いた年から隣にも入り、隣の角は描いた面に入る。隣の古い年は変わらない', () => {
+    const after = add(root, 'T', 1000, box('t', 8, 6, 18, 20));
+    for (const year of [1000, 1500]) {
+      expect(at(after, 'N', year)).toContain('t3@8,20');
+      expect(at(after, 'T', year)).toContain('n1@8,14');
+    }
+    expect(at(after, 'N', 999)).toEqual(at(root, 'N', 999));
+    expect(starts(after, 'N')).toEqual(['0', '1000', '1500']);
+    expect(starts(after, 'T')).toEqual(['1000']);
+    sound(after);
+  });
+
+  it('描いた面が先に終わり、その後の年に別の面が同じ境を持つなら、その面にも入る', () => {
+    // N の東の辺に、900 年から T が、1500 年からは E が接する。T の角 (8,20) は N に残り続けるので、E も引く。
+    const E: readonly Pt[] = [['n1', 8, 14], ['e1', 18, 14], ['e2', 18, 28], ['n2', 8, 28]];
+    const N = project([hist('N', [rec('N', 0, box('n', 4, 14, 8, 28))]), hist('E', [rec('E', 1500, E)])]);
+    const after = add(N, 'T', 900, box('t', 8, 6, 18, 20), ['E', 'T', 'N']);
+    for (const year of [900, 1500]) expect(at(after, 'N', year)).toContain('t3@8,20');
+    expect(at(after, 'E', 1500)).toContain('t3@8,20');
+    expect(starts(after, 'E')).toEqual(['1500']);
+    sound(after);
+  });
+
+  it('隣から離れて描けば、隣の記録は同じ物のまま', () => {
+    expect(add(root, 'T', 1000, box('t', 9, 6, 18, 20)).histories[0]).toBe(root.histories[0]);
+  });
+});
+
+describe('隣が別の年にだけ持つ頂点（原則 3）', () => {
+  const plain = box('n', 0, 0, 10, 10);
+  const mid: readonly Pt[] = [plain[0]!, plain[1]!, ['m', 10, 5], plain[2]!, plain[3]!];
+  const T: readonly Pt[] = [['n1', 10, 0], ['t1', 20, 0], ['t2', 20, 10], ['n2', 10, 10]];
+
+  it('隣が後の年に頂点を足した後で面を描いても、先に面を描いたのと同じ記録になる', () => {
+    const addMid = (root: DomainRoot): DomainRoot => {
+      const rig = createEditRig(root.histories, { centerLon: 10, centerLat: 5, zoom: 20, snapDistancePx: 0 });
+      rig.use(Y(2000), TOOL_ID.EditVertex, 'N');
+      expect(rig.drag([10, 5], [10, 6])).toBe('committed');
+      return rig.root;
+    };
+    const root = project([hist('N', [rec('N', 0, plain)])]);
+    const faceFirst = addMid(add(root, 'T', 1000, T));
+    const midFirst = add(addMid(root), 'T', 1000, T);
+    for (const year of [1000, 1999, 2000, 3000]) expect([...at(midFirst, 'T', year)].sort()).toEqual([...at(faceFirst, 'T', year)].sort());
+    expect(starts(midFirst, 'T')).toEqual(starts(faceFirst, 'T'));
+    sound(midFirst);
+  });
+
+  it('隣が途中の年だけ頂点を持つなら、描いた面もその年だけ持つ', () => {
+    const root = project([hist('N', [rec('N', 0, plain), rec('N', 1200, mid), rec('N', 1400, plain)])]);
+    const after = add(root, 'T', 1000, T);
+    expect(starts(after, 'T')).toEqual(['1000', '1200', '1400']);
+    expect([1000, 1200, 1400].map((year) => at(after, 'T', year).includes('m@10,5'))).toEqual([false, true, false]);
+    sound(after);
+  });
+
+  it('頂点がより新しい年に別の位置へ動くなら、途中の年だけ共有することはしない', () => {
+    const moved: readonly Pt[] = [plain[0]!, plain[1]!, ['m', 9, 5], plain[2]!, plain[3]!];
+    const root = project([hist('N', [rec('N', 0, plain), rec('N', 1200, mid), rec('N', 1400, moved)])]);
+    const after = add(root, 'T', 1000, T);
+    expect(starts(after, 'T')).toEqual(['1000']);
+    expect(issues(after)).toEqual([]);
+  });
+});
+
+describe('重なりの解決の後に残る第三の面', () => {
+  it('後の年に削った面の角が、描いた面の古い年の境にも入ったら、その年に接する第三の面にも入り、歴史の錨は増えない', () => {
+    // T の西の辺には、1500 年まで Z が接し、1500 年からは X が重なる。X を削ると、角 (10,4)・(10,6) が T の 1000 年の記録に入る。
+    const T: readonly Pt[] = [['z1', 10, 0], ['t1', 20, 0], ['t2', 20, 10], ['z2', 10, 10]];
+    const Z: readonly Pt[] = [['z0', 0, 0], ['z1', 10, 0], ['z2', 10, 10], ['z3', 0, 10]];
+    const root = project([hist('Z', [{ ...rec('Z', 0, Z), end: 1500 }]), hist('X', [rec('X', 1500, box('x', 2, 4, 15, 6))])]);
+    const after = add(root, 'T', 1000, T, ['T', 'X', 'Z']);
+    const corners = at(after, 'X', 1500).filter((v) => /@10,[46]$/.test(v));
+    expect(corners).toHaveLength(2);
+    for (const corner of corners) {
+      expect(at(after, 'T', 1000)).toContain(corner);
+      expect(at(after, 'Z', 1000)).toContain(corner);
+    }
+    expect(['T', 'X', 'Z'].map((id) => starts(after, id))).toEqual([['1000'], ['1500'], ['0-1500']]);
+    sound(after);
+  });
+
+  it('削った面が隣の既存の角を引き継いだら、その角は、反対側で接する面にも入る', () => {
+    // T の角 (14,6) は、1500 年までは P の角 p1 で、1500 年からは Q の南の辺の途中に来る。
+    const later: readonly Pt[] = [['p0', 7, 6], ['q0', 11, 6], ['q3', 11, 8], ['r', 11, 13], ['p3', 7, 13]];
+    const root = project([
+      hist('P', [rec('P', 1000, box('p', 7, 6, 14, 13)), rec('P', 1500, later)]),
+      hist('Q', [rec('Q', 1500, box('q', 11, 6, 19, 8))]),
+    ]);
+    const after = add(root, 'T', 900, [['t0', 6, 2], ['t1', 14, 2], ['t2', 14, 7], ['t3', 6, 8]], ['P', 'Q', 'T']);
+    expect(at(after, 'T', 1500)).toContain('p1@14,6');
+    expect(at(after, 'Q', 1500)).toContain('p1@14,6');
+    sound(after);
+  });
+});
+
+describe('辺へ足した頂点と、より新しい年の隣（B732）', () => {
+  it('隣の辺がより新しい年に途中の頂点で分かれていても、その年の隣に入る', () => {
+    const A: readonly Pt[] = [['a1', 0, 0], ['p', 10, 0], ['q', 10, 10], ['a4', 0, 10]];
+    const B: readonly Pt[] = [['p', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['q', 10, 10]];
+    const split: readonly Pt[] = [...B, ['m', 10, 8]];
+    const rig = createEditRig([hist('A', [rec('A', 0, A)]), hist('B', [rec('B', 0, B), rec('B', 1500, split)])], { centerLon: 10, centerLat: 5, zoom: 20, snapDistancePx: 0 });
+    rig.use(Y(1000), TOOL_ID.EditVertex, 'A');
+    expect(rig.drag([10, 5], [10, 6])).toBe('committed');
+    const added = at(rig.root, 'A', 1000).find((v) => v.endsWith('@10,6'))!;
+    for (const year of [1000, 1500]) expect(at(rig.root, 'B', year)).toContain(added);
+    expect(at(rig.root, 'B', 999)).not.toContain(added);
+    expect(starts(rig.root, 'B')).toEqual(['0', '1000', '1500']);
+    expect(issues(rig.root)).toEqual([]);
+  });
+});
