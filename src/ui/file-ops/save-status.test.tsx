@@ -13,6 +13,7 @@
 import type React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { getCalendar } from '../../domain/time/calendar';
@@ -551,6 +552,10 @@ describe('上書き確認は排他（A1 / A2）— 確認したファイルと�
     // 上書きの確認が出ている間は、背後を覆う層も重なりの画面（z-index 1000）より
     // 上に敷く。そうしないと確認の板の外で重なりの画面を操作できてしまう。
     expect(Number(screen.getByTestId('file-ops-backdrop').style.zIndex)).toBeGreaterThan(1000);
+    // 押しても、フォーカスは画面の中に残る（Esc と Tab が届く。B955）。
+    screen.getByTestId('overwrite-cancel').focus();
+    await userEvent.click(screen.getByTestId('file-ops-backdrop'));
+    expect(screen.getByTestId('overwrite-cancel')).toHaveFocus();
     await act(async () => {
       fireEvent.click(screen.getByTestId('overwrite-cancel'));
     });

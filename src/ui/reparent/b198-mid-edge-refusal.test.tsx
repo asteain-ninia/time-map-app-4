@@ -15,6 +15,7 @@ import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
 import { parentExisting } from '../../domain/affiliation/decision';
 import { AffiliationDirectDomainError } from '../../domain/affiliation/direct-domain-refusal';
 import {
+  MSG_AFFILIATION_INTERNAL,
   MSG_AFFILIATION_REMAINDER_MISMATCH,
   msgAffiliationCommitYearDirectDomain,
   msgAffiliationLaterDirectDomain,
@@ -178,7 +179,7 @@ function refusalStageOf(result: ReturnType<typeof reparent>): 'proposal' | 'comm
 
 /**
  * 画面と同じ道（その年の地物から結合の提案 → 本物の束ね）で、`year` に東州と隣の州を結合し、結果地物を王国の下に置く。
- * 断られたならその文、確定したなら null。結合は、置き場の確定の年の形を確定の作り替えで初めて見る。
+ * 断られたなら（提案でも確定でも）その文、確定したなら null。
  */
 function mergeUnderKingdom(root: DomainProject, year: number, targetIds: readonly string[]): string | null {
   let n = 0;
@@ -195,7 +196,7 @@ function mergeUnderKingdom(root: DomainProject, year: number, targetIds: readonl
     propertyDecision: { kind: PROPERTY_DECISION.Inherit, sourceId: asFeatureId(targetIds[0]!) },
     ids,
   });
-  if (merge.status !== MERGE_STATUS.Proposal) throw new Error(`結合の提案が断られた: ${JSON.stringify(merge)}`);
+  if (merge.status !== MERGE_STATUS.Proposal) return merge.message;
   const result = createLiveMergeBinding({
     getRoot: () => root,
     nextVertexId: ids.nextVertexId,
@@ -330,9 +331,8 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
     expect(new Set(tRefusals)).toEqual(new Set([msgAffiliationMidEdgeVertex('東州', '王国', undefined, MSG_MERGE_OPERATION_NAME)]));
   });
 
-  it('T 字でない断り（置き場の形から直轄領を作れない）も、確定の年なら年を言わない。後の年なら今までどおり年を言う', () => {
-    // 王国の記録が頂点を 1 つ失っている（壊れた記録。画面の操作からは見つかっていない）。結合は置き場の確定の年の
-    // 形を確定の作り替えで初めて見るので、この文になる。
+  it('T 字でない断り（置き場の形から直轄領を作れない）は、確定の年なら所属変更と同じ文を提案の段で言う（B274）。後の年なら年を言う', () => {
+    // 王国の記録が頂点を 1 つ失っている（壊れた記録。画面の操作からは見つかっていない）。
     const broken = face('K', '王国', [['k0', q(0, 0)], ['k1', q(30, 0)], ['k2', q(30, 30)], ['k3', q(0, 30)]]);
     const east = face('C1', '東州', [['e0', q(40, 0)], ['e1', q(50, 0)], ['e2', q(50, 10)], ['e3', q(40, 10)]]);
     const east2 = face('C2', '隣州', [['e1', q(50, 0)], ['f1', q(60, 0)], ['f2', q(60, 10)], ['e2', q(50, 10)]]);
@@ -341,7 +341,10 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
       history('C1', [{ year: 0, face: east }]),
       history('C2', [{ year: 0, face: east2 }]),
     ]);
-    expect(mergeUnderKingdom(root, 1000, ['C1', 'C2'])).toBe(msgAffiliationCommitYearDirectDomain('王国', MSG_MERGE_OPERATION_NAME));
+    const moved = reparent(root, 1000);
+    expect(refusalStageOf(moved)).toBe('proposal');
+    expect(refusalOf(moved)).toBe(MSG_AFFILIATION_INTERNAL);
+    expect(mergeUnderKingdom(root, 1000, ['C1', 'C2'])).toBe(MSG_AFFILIATION_INTERNAL);
 
     // 同じ壊れた記録が 3600 年にだけあれば、1000 年の結合は 3600 年を言う。
     const sound = face('K', '王国', [['k0', q(0, 0)], ['k1', q(30, 0)], ['k2', q(30, 30)], ['k3', q(0, 30)]]);

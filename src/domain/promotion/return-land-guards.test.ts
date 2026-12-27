@@ -5,6 +5,7 @@ import { createAnchorEntry } from '../anchor-series';
 import { aggregate, fid, leafTile } from '../deletion/fixtures';
 import { FEATURE_KIND, withLeafShape, type Feature } from '../feature';
 import { alignMultiPolygon } from '../geo/index';
+import { quantizeCoordinate } from '../geometry/quantize';
 import { asAnchorId, asRingId } from '../ids';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { CAL } from '../persistence/fixtures';
@@ -87,10 +88,42 @@ describe('B380: 直轄領を一つに決められない片',()=>{
     expect(returnLandToParents(input.before,input.after,CAL)).toBe(input.after);
     expect(leafAreaAt(input.after,150)).toBe(140);
   });
-  it('直轄領が無く他の州が残るなら、基準の面があっても返さず引かない', () => {
+  it('直轄領が無く他の州が残るなら、居なくなった州の土地だけの直轄領を足す。引く側は何もしない', () => {
     const input = material({ second: false, noDirect: true });
-    expect(returnLandToParents(input.before, input.after, CAL)).toBe(input.after);
+    const returned = returnLandToParents(input.before, input.after, CAL);
+    expect(returned).toHaveLength(input.after.length + 1);
+    // 150 年は X 40 と、C が居た所の 100。前から空いていた所（国の西の端と、C と X の間）は返さない。
+    expect(leafAreaAt(returned, 150)).toBe(140);
+    expect(leafAreaAt(returned, 250)).toBe(leafAreaAt(input.after, 250));
     expect(carveLandFromParents(input.after, input.before, CAL)).toBe(input.before);
+  });
+});
+
+describe('B380: 国の外の州が居なくなる年', () => {
+  /** 角 `corners` を目盛りへ丸めた、P の下の面。 */
+  const polygon = (id: string, corners: readonly (readonly [number, number])[], parent?: string) => {
+    const tile = leafTile(id, 0, 0, 1, 1, parent);
+    return {
+      feature: tile.feature,
+      vertices: tile.vertices.map((v, i) => ({ ...v, coordinate: quantizeCoordinate({ lon: corners[i]![0], lat: corners[i]![1] }) })),
+    };
+  };
+  it.each([['全域を埋める', 40], ['国の東を空けて残る', 20]])('残る州が%sとき、境の丸めでできる細片だけの直轄領を作らない', (_name, east) => {
+    const outline = [[0, 0], [40, 0], [33, 37], [0, 40]] as const;
+    const p = polygon('P', outline);
+    const x = polygon('X', east === 40 ? outline : [[0, 0], [east, 0], [east, 30], [0, 40]], 'P');
+    const on = (t: number): [number, number] => [40 - 7 * t, 37 * t];
+    for (let i = 1; i <= 17; i += 1) {
+      const [a, b] = [on(i / 29), on(i / 29 + 0.37)];
+      const c = polygon('C', [a, [60, a[1]], [60, b[1]], b], 'P');
+      const histories = (childStart: number): FeatureHistory[] => [
+        history('P', [{ start: 0, feature: p.feature, vertices: p.vertices }, { start: 100, feature: aggregate('P'), vertices: [] }]),
+        history('C', [{ start: childStart, feature: c.feature, vertices: c.vertices }]),
+        history('X', [{ start: 100, feature: x.feature, vertices: x.vertices }]),
+      ];
+      const after = histories(200);
+      expect(returnLandToParents(histories(100), after, CAL)).toBe(after);
+    }
   });
 });
 
@@ -116,7 +149,7 @@ describe('B380: 実集合演算が断る時の書換え停止（壊れた記録�
   });
 });
 
-describe('B380: 経度 180 度の継ぎ目をまたぐ国で、直轄領から州の所を引く側', () => {
+describe('B380: 経度 180 度の継ぎ目をまたぐ国', () => {
   // 国は 170 度から -170 度まで（幅 20 度・高さ 10 度）。直轄領が初めは全域を持ち、
   // 州 C の開始年を 200 年から 100 年へ前へ動かすと、100〜200 年の直轄領から C の所を引く。
   const wrap = (t: ReturnType<typeof leafTile>) => ({
@@ -147,6 +180,23 @@ describe('B380: 経度 180 度の継ぎ目をまたぐ国で、直轄領から�
       return [e.start.year, netLonLatArea(alignMultiPolygon(land(f, [...e.anchor.snapshot.vertices.byId.values()])))] as [number, number];
     });
   }
+
+  it.each([[170, 175, 5], [175, 170, 15]])('直轄領が無い国で州（西の端 %s 度）が居なくなると、その土地が継ぎ目をまたいで直轄領になる', (goneWest, restWest, goneWidth) => {
+    // 国の全域を、居なくなる州 C と残る州 X が分ける。
+    const p = wrap(leafTile('P', 170, 0, 20, 10));
+    const c = wrap(leafTile('C', goneWest === 170 ? 170 : 175, 0, goneWidth, 10, 'P'));
+    const x = wrap(leafTile('X', restWest, 0, 20 - goneWidth, 10, 'P'));
+    const histories = (childStart: number): FeatureHistory[] => [
+      history('P', [{ start: 0, feature: p.feature, vertices: p.vertices }, { start: 100, feature: aggregate('P'), vertices: [] }]),
+      history('C', [{ start: childStart, feature: c.feature, vertices: c.vertices }]),
+      history('X', [{ start: 100, feature: x.feature, vertices: x.vertices }]),
+    ];
+    const out = returnLandToParents(histories(100), histories(200), CAL);
+    const made = out.find((h) => !['P', 'C', 'X'].includes(String(h.featureId)))!;
+    expect(made.series.entries.map((e) => [e.start.year, e.end?.year])).toEqual([[100, 200]]);
+    const { features, vertices } = made.series.entries[0]!.anchor.snapshot;
+    expect(netLonLatArea(alignMultiPolygon(land(features[0]!, [...vertices.byId.values()])))).toBe(goneWidth * 10);
+  });
 
   it('州が継ぎ目をまたいで東の端まで占めると、直轄領は西の細い所だけ残る', () => {
     const m = seamMaterial(175, 15);

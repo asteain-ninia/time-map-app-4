@@ -10,8 +10,10 @@ import { asFeatureId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { buildEmptyProject } from './file-ops/save-context';
+import { OVERWRITE_STRINGS } from './file-ops/strings';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { VIEW_COMMAND_TEXT } from './map/strings';
+import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
 import { COMMAND_ID } from './shell/commands';
 import type { SessionStore } from './state/store';
 
@@ -206,4 +208,43 @@ describe('B883: 表示メニューからも同じ操作ができる', () => {
     await app.flush();
     expect([gridOf(app), depthOf(app), app.text('statusbar-result')]).not.toEqual(before);
   });
+});
+
+it('B965: Ctrl+K を押し続けても、歴史の錨を作成した結果の文が「すでにあります」で上書きされない', async () => {
+  const app = await mount(true);
+  select(app);
+  const anchors = (): number => app.store.getState().domain.histories[0]!.series.entries.length;
+  const before = anchors();
+  await app.key('k', { ctrlKey: true });
+  expect(anchors()).toBe(before + 1);
+  const done = app.text('statusbar-result');
+  await app.key('k', { ctrlKey: true, repeat: true });
+  expect(anchors()).toBe(before + 1);
+  expect(app.text('statusbar-result')).toBe(done);
+  // 離して押し直したら、今までどおり理由を言う。
+  await app.key('k', { ctrlKey: true });
+  expect(app.text('statusbar-result')).toContain(EDIT_PLAN_STRINGS.createAnchorHereDisabledReason('1200年'));
+});
+
+it('B980: Ctrl+S を押し続けても、保存した結果の文が「変更はありません」で上書きされない', async () => {
+  const app = await mount(true);
+  select(app);
+  await app.key('k', { ctrlKey: true });
+  await app.key('s', { ctrlKey: true });
+  // この書類への最初の上書きだけ、確認が出る。
+  await app.click('overwrite-confirm');
+  expect(app.store.getState().projectDirty).toBe(false);
+
+  await app.moveTo(1300);
+  await app.key('k', { ctrlKey: true });
+  expect(app.store.getState().projectDirty).toBe(true);
+  await app.key('s', { ctrlKey: true });
+  expect(app.store.getState().projectDirty).toBe(false);
+  const done = app.text('statusbar-result');
+  expect(done).not.toContain(OVERWRITE_STRINGS.noChanges);
+  await app.key('s', { ctrlKey: true, repeat: true });
+  expect(app.text('statusbar-result')).toBe(done);
+  // 離して押し直したら、今までどおり変更が無いと言う。
+  await app.key('s', { ctrlKey: true });
+  expect(app.text('statusbar-result')).toContain(OVERWRITE_STRINGS.noChanges);
 });
