@@ -27,7 +27,7 @@ import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore } from '../vertex';
 
-import { planMergeLater, type MergeLaterPlan, type MergeTargetFate } from './later-anchors';
+import { movesWithParent, planMergeLater, type MergeLaterPlan, type MergeTargetFate } from './later-anchors';
 import { mergeResultEndAt } from './result-period';
 
 /** 合体で動く地物。 */
@@ -82,8 +82,9 @@ export function moveMergeRecords(
   // 書かれたまま残す: 消える地物が先に終わっていた年は結合の前の記録のまま（上位領域が存在しない年は読む側で最上位と
   // 読む。B191）、消える地物が戻る年（時間的飛び地の後）は元の上位領域の下。結合した年より後に加わる
   // 下位領域も、その年から結果地物の下に入る。
+  const include = movesWithParent(before, at, calendar);
   for (const { fromId, during, childIds } of later.adoptions) {
-    after = repointParentWithin(after, childIds, fromId, resultId, [during], calendar);
+    after = repointParentWithin(after, childIds, fromId, resultId, [during], calendar, include);
   }
   // 3. 結合で消える地物を、居なくなる区間だけ自分の系列から切る（結果地物がそれを吸収する）。区間の外の錨
   // （時間的飛び地を挟んで後に戻る錨）は残る。
