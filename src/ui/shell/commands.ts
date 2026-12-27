@@ -135,13 +135,6 @@ export const COMMAND_ID = {
 
 export type CommandId = (typeof COMMAND_ID)[keyof typeof COMMAND_ID];
 
-const ALL_COMMAND_IDS: ReadonlySet<string> = new Set(Object.values(COMMAND_ID));
-
-/** Type guard: is this string a known command id? */
-export function isCommandId(raw: string): raw is CommandId {
-  return ALL_COMMAND_IDS.has(raw);
-}
-
 /** 断られた理由の種類（分岐識別子は定数を経由する、教訓 5.19）。 */
 export const COMMAND_REFUSAL = {
   /** 登録されているが、いまの状態では動かせない（`canRun` が偽）。 */

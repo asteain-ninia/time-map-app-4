@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { COMMAND_ID, isCommandId } from './commands';
+import { COMMAND_ID } from './commands';
 import { buildDefaultKeymap } from './default-keymap';
 import { MENU_KEY, STANDARD_MENUS } from './menu';
 import { TOOLTIPS } from './strings';
@@ -23,7 +23,7 @@ describe('STANDARD_MENUS (FR-111)', () => {
     for (const menu of STANDARD_MENUS) {
       expect(menu.title.length).toBeGreaterThan(0);
       for (const item of menu.items) {
-        expect(isCommandId(item.commandId)).toBe(true);
+        expect(Object.values(COMMAND_ID)).toContain(item.commandId);
         expect(item.label.length).toBeGreaterThan(0);
       }
     }

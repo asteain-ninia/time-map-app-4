@@ -1174,7 +1174,7 @@ export const coupledCmdArb: fc.Arbitrary<CoupledCmd> = fc.oneof(
 //        `setEnd(entry, null)` restores the original (id,start,end) projection; and a
 //        `changeStart(entry, y)` to a fresh non-colliding year followed by
 //        `changeStart(entry, original)` restores the original start SET. Plus the
-//        standard 昇順・非重複 + isValidSeries + unique-id battery after each step.
+//        standard 昇順・非重複 + validateSeries + unique-id battery after each step.
 //
 // Determinism: seed = 31003, numRuns large (per task). PERMANENT asset — any
 // reproduced counterexample is a real domain defect, never to be masked here.

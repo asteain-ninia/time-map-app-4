@@ -323,11 +323,6 @@ export function validateSeries(series: AnchorSeries, calendar: Calendar): Valida
   return violations.length === 0 ? { ok: true } : { ok: false, violations };
 }
 
-/** Convenience predicate over {@link validateSeries}. */
-export function isValidSeries(series: AnchorSeries, calendar: Calendar): boolean {
-  return validateSeries(series, calendar).ok;
-}
-
 // --- Normalization (§5.6 / §6: the entry point for invariant recovery) ------
 
 /**

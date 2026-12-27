@@ -65,14 +65,6 @@ export function closePanel(
   return { panels: state.panels.filter((p) => p.id !== id) };
 }
 
-/** True iff a detail panel is open for the feature. */
-export function isPanelOpen(
-  state: DetailPanelsState,
-  featureId: FeatureId,
-): boolean {
-  return state.panels.some((p) => p.id === panelIdFor(featureId));
-}
-
 /**
  * **その年に居ない地物のパネルを閉じる**（増分 8E の手直し。設計適合 S2-3・反証 2-3）。
  * `presentIds` は、いまの年に居る地物の id（地図に描くのと同じ `featuresAt` の解決）。

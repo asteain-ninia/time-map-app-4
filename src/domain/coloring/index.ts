@@ -31,7 +31,6 @@ export {
   createPalette,
   baseColorCount,
   colorAtIndex,
-  isBaseColorIndex,
 } from './palette';
 
 export {

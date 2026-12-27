@@ -8,7 +8,6 @@ import {
   DETAIL_PANEL_CASCADE_PX,
   EMPTY_DETAIL_PANELS,
   closePanel,
-  isPanelOpen,
   keepPanelsPresent,
   openPanel,
   panelIdFor,
@@ -22,15 +21,15 @@ describe('detail-panels model (FR-99: 複数同時・個別開閉)', () => {
   it('opens a panel for a feature', () => {
     const s = openPanel(EMPTY_DETAIL_PANELS, fA, at0);
     expect(s.panels).toHaveLength(1);
-    expect(isPanelOpen(s, fA)).toBe(true);
+    expect(s.panels.map((p) => p.featureId)).toContain(fA);
   });
 
   it('opens panels for DIFFERENT features simultaneously, cascaded', () => {
     let s = openPanel(EMPTY_DETAIL_PANELS, fA, at0);
     s = openPanel(s, fB, at0);
     expect(s.panels).toHaveLength(2);
-    expect(isPanelOpen(s, fA)).toBe(true);
-    expect(isPanelOpen(s, fB)).toBe(true);
+    expect(s.panels.map((p) => p.featureId)).toContain(fA);
+    expect(s.panels.map((p) => p.featureId)).toContain(fB);
     // The second panel is offset so it does not perfectly cover the first.
     expect(s.panels[1]!.position.x).toBe(at0.x + DETAIL_PANEL_CASCADE_PX);
   });
@@ -45,8 +44,8 @@ describe('detail-panels model (FR-99: 複数同時・個別開閉)', () => {
     let s = openPanel(EMPTY_DETAIL_PANELS, fA, at0);
     s = openPanel(s, fB, at0);
     s = closePanel(s, panelIdFor(fA));
-    expect(isPanelOpen(s, fA)).toBe(false);
-    expect(isPanelOpen(s, fB)).toBe(true);
+    expect(s.panels.map((p) => p.featureId)).not.toContain(fA);
+    expect(s.panels.map((p) => p.featureId)).toContain(fB);
   });
 
   it('closing an absent panel is a no-op', () => {

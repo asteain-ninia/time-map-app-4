@@ -18,7 +18,6 @@ import {
   formatTimePoint,
   isWithinRange,
   formatYear,
-  fromYearLabel,
   granularityNote,
   toYearLabel,
 } from './time-display';
@@ -26,12 +25,12 @@ import {
 const cal = getCalendar('gregorian');
 
 describe('紀元前 (BC) display', () => {
-  it('formats negative years as 紀元前 and round-trips through the label', () => {
+  it('formats negative years as 紀元前 and decomposes the display label', () => {
     expect(formatYear(-100)).toBe('紀元前100年');
     expect(formatYear(100)).toBe('100年');
     expect(formatYear(0)).toBe('0年');
     for (const y of [-2024, -1, 0, 1, 2024]) {
-      expect(fromYearLabel(toYearLabel(y))).toBe(y);
+      expect(toYearLabel(y)).toEqual({ isBce: y < 0, magnitude: Math.abs(y) });
     }
   });
 

@@ -60,7 +60,7 @@ import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { eachInOwnSeries } from '../deletion/fixtures';
 import { validateHierarchy } from '../hierarchy/validate';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { createHoleRing, createShape, createTerritoryRing, isAlternationValid, RING_KIND, withHoleRingParent, type Ring } from '../ring';
+import { createHoleRing, createShape, createTerritoryRing, isAlternationValid, RING_KIND, type Ring } from '../ring';
 import { addVertexToLeafRing, deleteLeafVertex, deleteLineVertex, commandResultFromEditResult, type FeatureEditResult } from '../editing/edit-ops';
 import { EMPTY_SELECTION, withActiveFeature, withVertexSet, type SelectionState } from '../selection/state';
 import { reresolveAfterStructureChange } from '../selection/reresolve';
@@ -1322,7 +1322,7 @@ export function corruptRingHierarchy(
     const hole = leaf.shape.rings.find((r) => r.kind === RING_KIND.Hole);
     if (hole === undefined || hole.kind !== RING_KIND.Hole) continue;
     const ghostRing = asRingId('ghost-territory-ring-zzz');
-    const brokenHole = withHoleRingParent(hole, ghostRing);
+    const brokenHole = createHoleRing(hole.id, hole.vertexIds, ghostRing, hole.circlingSide);
     const newRings: Ring[] = leaf.shape.rings.map((r) => (r.id === hole.id ? brokenHole : r));
     const brokenLeaf: LeafFeature = { ...leaf, shape: createShape(newRings) };
     mapFirstEntryFeatures(histories, hi, (features) =>

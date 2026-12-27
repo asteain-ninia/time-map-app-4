@@ -32,7 +32,7 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { changeStart, createAnchorEntry, normalizeSeries, resolveAt, setEnd } from '../anchor-series';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
-import { isValidSeries } from '../anchor-series';
+import { validateSeries } from '../anchor-series';
 import type { AddSnapshot } from '../add/proposal';
 import type { SplitEditProposal } from '../knife/proposal';
 import type { DrillEditProposal } from '../drill/proposal';
@@ -99,7 +99,7 @@ describe('applyAddProposal', () => {
     expect(entry.end).toBeNull();
     expect(entry.anchor.snapshot.features[0]).toBe(feature);
     expect(entry.anchor.snapshot.vertices.byId.size).toBe(3);
-    expect(isValidSeries(history.series, calendar)).toBe(true);
+    expect(validateSeries(history.series, calendar).ok).toBe(true);
   });
 
   it('preserves other histories and is idempotent on re-application', () => {
@@ -179,7 +179,7 @@ describe('applySplitProposal', () => {
     expect(newHistory).toBeDefined();
 
     // Inheritor: a past-edit inserted a new anchor at year 500 with the new shape.
-    expect(isValidSeries(inhHistory.series, calendar)).toBe(true);
+    expect(validateSeries(inhHistory.series, calendar).ok).toBe(true);
     const at500 = inhHistory.series.entries.find((e) => e.start.year === 500)!;
     expect(at500).toBeDefined();
     const inhFeature = at500.anchor.snapshot.features.find(
@@ -196,7 +196,7 @@ describe('applySplitProposal', () => {
     // New feature: a single anchor at year 500.
     expect(newHistory.series.entries).toHaveLength(1);
     expect(newHistory.series.entries[0]!.start.year).toBe(500);
-    expect(isValidSeries(newHistory.series, calendar)).toBe(true);
+    expect(validateSeries(newHistory.series, calendar).ok).toBe(true);
   });
 
   describe('その年に居ない地物の分割・穴あけ', () => {
@@ -1228,7 +1228,7 @@ describe('applyEditProposal — 錨 ID の衝突で錨が黙って消えない�
     save(1000, 'もう一度 1000 年');
 
     expect(root.histories[0]!.series.entries.map((e) => e.start.year)).toEqual([0, 1000, 1500, 2000]);
-    expect(isValidSeries(root.histories[0]!.series, calendar)).toBe(true);
+    expect(validateSeries(root.histories[0]!.series, calendar).ok).toBe(true);
   });
 });
 
@@ -1272,7 +1272,7 @@ describe('applyEditProposal after changeStart (anchor id collision)', () => {
     // 50〜100 年の存続区間（移動済アンカー）が残り、100 年に新アンカーが挿入される.
     expect(series.entries.map((e) => e.start)).toEqual([timePointYear(50), timePointYear(100)]);
     expect(resolveAt(series, timePointYear(60), calendar).kind).toBe('present');
-    expect(isValidSeries(series, calendar)).toBe(true);
+    expect(validateSeries(series, calendar).ok).toBe(true);
     const at100 = resolveAt(series, timePointYear(100), calendar);
     expect(at100.kind).toBe('present');
     if (at100.kind === 'present') {
@@ -1320,6 +1320,6 @@ describe('applyEditProposal inside a bounded existence interval', () => {
     expect(resolveAt(series, timePointYear(150), calendar).kind).toBe('present');
     expect(resolveAt(series, timePointYear(200), calendar).kind).toBe('absent');
     expect(resolveAt(series, timePointYear(300), calendar).kind).toBe('absent');
-    expect(isValidSeries(series, calendar)).toBe(true);
+    expect(validateSeries(series, calendar).ok).toBe(true);
   });
 });

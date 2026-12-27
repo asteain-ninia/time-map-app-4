@@ -159,45 +159,6 @@ export function squareWithHoleEnclave(featureId = 'whe'): {
   return { feature, store: createVertexStore(vertices) };
 }
 
-/**
- * Two leaf squares sharing the edge from (10,0) to (10,10): the left leaf
- * [0,10]² and the right leaf [10,20]×[0,10] cite the SAME two vertex ids for the
- * shared edge (FR-30/FR-95 sharing by ID reference). Returned with the shared
- * vertex ids so a test can build the U11 container vertexId lists.
- */
-export function sharedEdgePair(): {
-  left: LeafFeature;
-  right: LeafFeature;
-  store: VertexStore;
-  sharedTop: VertexId;
-  sharedBottom: VertexId;
-} {
-  const sharedBottom = asVertexId('shared-b'); // (10,0)
-  const sharedTop = asVertexId('shared-t'); // (10,10)
-  const l0 = asVertexId('l0'); // (0,0)
-  const l3 = asVertexId('l3'); // (0,10)
-  const r1 = asVertexId('r1'); // (20,0)
-  const r2 = asVertexId('r2'); // (20,10)
-
-  const vertices: Vertex[] = [
-    createVertex(l0, createCoordinate(0, 0)),
-    createVertex(sharedBottom, createCoordinate(10, 0)),
-    createVertex(sharedTop, createCoordinate(10, 10)),
-    createVertex(l3, createCoordinate(0, 10)),
-    createVertex(r1, createCoordinate(20, 0)),
-    createVertex(r2, createCoordinate(20, 10)),
-  ];
-
-  // Left ring: (0,0) (10,0) (10,10) (0,10) — edge sharedBottom→sharedTop at i=1.
-  const leftRing = createTerritoryRing(asRingId('left-r0'), [l0, sharedBottom, sharedTop, l3]);
-  const left = createLeafFeature(asFeatureId('left'), ATTRS, COLOR, createShape([leftRing]));
-  // Right ring: (10,0) (20,0) (20,10) (10,10) — edge sharedTop→sharedBottom at i=3.
-  const rightRing = createTerritoryRing(asRingId('right-r0'), [sharedBottom, r1, r2, sharedTop]);
-  const right = createLeafFeature(asFeatureId('right'), ATTRS, COLOR, createShape([rightRing]));
-
-  return { left, right, store: createVertexStore(vertices), sharedTop, sharedBottom };
-}
-
 /** An aggregate feature (no shape) — used to assert集約は分割不可 (FR-44). */
 export function aggregate(featureId = 'agg'): AggregateFeature {
   return createAggregateFeature(asFeatureId(featureId), ATTRS, COLOR);

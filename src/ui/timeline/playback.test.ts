@@ -11,7 +11,6 @@ import {
   PLAYBACK_SPEEDS,
   TICKS_PER_SECOND,
   advancePlayback,
-  daysPerSecond,
   daysPerTick,
 } from './playback';
 
@@ -24,27 +23,17 @@ describe('speed -> days conversion (single multiplier application)', () => {
 
   it('1 倍 = 1 年/秒 (daysInYear days per real second)', () => {
     const year = 2001; // common year (365)
-    expect(daysPerSecond(1, year, cal)).toBeCloseTo(daysInYear(cal, year), 9);
+    expect(daysPerTick(1, year, cal) * TICKS_PER_SECOND).toBeCloseTo(daysInYear(cal, year), 9);
   });
 
-  it('每个倍率: days/sec == speed * daysInYear (二重適用なし)', () => {
+  it('各倍率: days/sec == speed * daysInYear (二重適用なし)', () => {
     const year = 2001;
     for (const speed of PLAYBACK_SPEEDS) {
-      expect(daysPerSecond(speed, year, cal)).toBeCloseTo(
+      expect(daysPerTick(speed, year, cal) * TICKS_PER_SECOND).toBeCloseTo(
         speed * daysInYear(cal, year),
         9,
       );
     }
-  });
-
-  it('the multiplier is applied to the increment, not the interval', () => {
-    // days/tick * ticks/sec must equal a single application of speed.
-    const year = 2001;
-    const speed = 5;
-    expect(daysPerTick(speed, year, cal) * TICKS_PER_SECOND).toBeCloseTo(
-      daysPerSecond(speed, year, cal),
-      9,
-    );
   });
 });
 

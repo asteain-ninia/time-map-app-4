@@ -54,15 +54,6 @@ export function formatYear(year: number): string {
   return label.isBce ? TIME_DISPLAY_TEXT.bceYear(label.magnitude) : TIME_DISPLAY_TEXT.ceYear(label.magnitude);
 }
 
-/**
- * Inverse of {@link toYearLabel}: rebuilds the astronomical year from a display
- * decomposition. Lives next to toYearLabel so display and input interpretation
- * provably share one convention (round-trip tested).
- */
-export function fromYearLabel(label: YearLabel): number {
-  return label.isBce ? -label.magnitude : label.magnitude;
-}
-
 // --- Full label of a complete time point ------------------------------------
 
 /** Renders a CompleteTimePoint as a full Japanese label (… 年 M 月 D 日). */

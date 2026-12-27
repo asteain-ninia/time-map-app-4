@@ -49,7 +49,6 @@ export {
   type ResolvedFeatureDisplay,
   resolveFeatureDisplay,
   isEmphasizedByOtherAxis,
-  resolveVisible,
   HIDDEN_REASON,
   type HiddenReason,
   hiddenReasonOf,

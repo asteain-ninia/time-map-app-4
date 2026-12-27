@@ -10,7 +10,7 @@ import {
   changeStart,
   createAnchorEntry,
   effectiveEnd,
-  isValidSeries,
+  validateSeries,
   normalizeSeries,
   resolveAt,
   setEnd,
@@ -314,7 +314,7 @@ describe('changeStart — 乱数（B517・B518）', () => {
         const to = targetYear(a, index, target);
         const r = move(a, name, to);
         if (!r.ok) return;
-        expect(isValidSeries(r.series, cal)).toBe(true);
+        expect(validateSeries(r.series, cal).ok).toBe(true);
         expect(r.series.entries.map((e) => e.start.year)).toEqual(a.entries.map((e, i) => (i === index ? to : e.start.year)));
         r.series.entries.forEach((e, i) => {
           expect(e.anchor).toBe(a.entries[i]!.anchor);

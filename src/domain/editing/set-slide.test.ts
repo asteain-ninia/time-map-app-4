@@ -23,7 +23,7 @@ import {
   type ParentContainment,
 } from './slide';
 import { coord } from './fixtures';
-import { isPointStrictlyInside } from '../geometry/predicates';
+import { pointInPolygon, POINT_LOCATION } from '../geometry/predicates';
 import type { GeoPolygon } from '../geometry/types';
 import type { WorldCoordinate } from '../coordinate';
 
@@ -134,7 +134,7 @@ describe('P2/P3 随伴が壁に阻まれると集合ごと縮む', () => {
     expect(r.position.lon).toBeCloseTo(2, 9);
     // P3: 随伴の最終位置は壁の strict 内部ではない。
     const moved = { lon: 8 + r.delta.dLon, lat: 2 + r.delta.dLat };
-    expect(isPointStrictlyInside(moved, WALL.polygon)).toBe(false);
+    expect(pointInPolygon(moved, WALL.polygon)).not.toBe(POINT_LOCATION.Inside);
     // P2: 主頂点と随伴の変位は同一ベクトル。
     expect(r.position.lon - 0).toBeCloseTo(r.delta.dLon, 12);
   });
@@ -313,7 +313,7 @@ describe('必須1 親リング頂点を選択に加えても随伴の FR-28 判�
     });
     const movedHBR = { lon: 28 + r.delta.dLon, lat: 10 + r.delta.dLat };
     // 旧コード: 棄権 → d=-5 のまま → H_BR=(23,10) が obs の strict 内部 (RED)。
-    expect(isPointStrictlyInside(movedHBR, OBS.polygon)).toBe(false);
+    expect(pointInPolygon(movedHBR, OBS.polygon)).not.toBe(POINT_LOCATION.Inside);
     // obs 右辺 lon=24 で止まる ⇒ d=-4 (穴2頂点だけ選んだ場合と一致)。
     expect(r.delta.dLon).toBeCloseTo(-4, 7);
     expect(r.retracted).toBe(true);
@@ -387,7 +387,7 @@ describe('P7 サブグリッド摂動で偽衝突も固着も起きない', () =
           companions: [companion(coord(8, 2), WALL.edges, [WALL.candidate])],
         });
         const moved = { lon: 8 + r.delta.dLon, lat: 2 + r.delta.dLat };
-        expect(isPointStrictlyInside(moved, WALL.polygon)).toBe(false);
+        expect(pointInPolygon(moved, WALL.polygon)).not.toBe(POINT_LOCATION.Inside);
         // 固着しない: 壁までの 2° は必ず進める。
         expect(r.delta.dLon).toBeGreaterThan(1.9);
       }
@@ -424,7 +424,7 @@ describe('必須4 薄い壁を随伴が「飛び越え」ても firstContact で
     expect(r.delta.dLon).toBeCloseTo(2, 9);
     expect(r.retracted).toBe(true);
     // 端点 (from + full delta) は確かに壁の外 (点判定だけでは素通りしてしまう配置であることの確認)。
-    expect(isPointStrictlyInside({ lon: 12, lat: 2 }, wall.polygon)).toBe(false);
+    expect(pointInPolygon({ lon: 12, lat: 2 }, wall.polygon)).not.toBe(POINT_LOCATION.Inside);
   });
 });
 
@@ -548,8 +548,8 @@ describe('B659 半周を超える移動でも、集合は引いた向きに測�
     // 返す移動量は、確定が出し直すのと同じ短いほうの差（東へ 190 度は、西へ 170 度と同じ点）。
     expect(r.delta.dLon).toBeCloseTo(-170, 6);
     for (const wall of [far, copy]) {
-      expect(isPointStrictlyInside({ lon: 0 + r.delta.dLon, lat: 2 }, wall.polygon)).toBe(false);
-      expect(isPointStrictlyInside({ lon: 360 + r.delta.dLon, lat: 2 }, wall.polygon)).toBe(false);
+      expect(pointInPolygon({ lon: 0 + r.delta.dLon, lat: 2 }, wall.polygon)).not.toBe(POINT_LOCATION.Inside);
+      expect(pointInPolygon({ lon: 360 + r.delta.dLon, lat: 2 }, wall.polygon)).not.toBe(POINT_LOCATION.Inside);
     }
   });
 });

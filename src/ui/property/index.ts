@@ -93,7 +93,6 @@ export {
   panelIdFor,
   openPanel,
   closePanel,
-  isPanelOpen,
 } from './detail-panels';
 
 // Pure logic: edit-intent + no-op guard (FR-97 / FR-84, 教訓 5.24 / 5.15)

@@ -6,10 +6,8 @@ import {
   createTerritoryRing,
   isAlternationValid,
   isTopLevelRing,
-  withHoleRingParent,
   withHoleRingVertexIds,
   withRingVertexIds,
-  withTerritoryRingParent,
   withTerritoryRingVertexIds,
 } from './ring';
 
@@ -67,9 +65,9 @@ describe('ring withXxx coverage', () => {
     expect(moved.vertexIds).toHaveLength(3);
     expect(t.vertexIds).toHaveLength(2);
 
-    const parented = withTerritoryRingParent(t, asRingId('h1'));
+    const parented = createTerritoryRing(t.id, t.vertexIds, asRingId('h1'), t.circlingSide);
     expect(parented.parentRingId).toBe('h1');
-    const cleared = withTerritoryRingParent(parented, undefined);
+    const cleared = createTerritoryRing(parented.id, parented.vertexIds, undefined, parented.circlingSide);
     expect('parentRingId' in cleared).toBe(false);
   });
 
@@ -77,7 +75,7 @@ describe('ring withXxx coverage', () => {
     const h = createHoleRing(asRingId('h1'), vids('a', 'b'), asRingId('t1'));
     const moved = withHoleRingVertexIds(h, vids('a', 'b', 'c'));
     expect(moved.parentRingId).toBe('t1');
-    const reparented = withHoleRingParent(h, asRingId('t9'));
+    const reparented = createHoleRing(h.id, h.vertexIds, asRingId('t9'), h.circlingSide);
     expect(reparented.parentRingId).toBe('t9');
     expect(h.parentRingId).toBe('t1');
   });

@@ -22,7 +22,7 @@ import { MERGE_STATUS, buildMergeProposal } from '../merge/proposal';
 import { parentNone, parentCreate, parentExisting, propertyNew } from '../merge/decision';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, isValidSeries } from '../anchor-series';
+import { createAnchorEntry, validateSeries } from '../anchor-series';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { asAnchorId } from '../ids';
@@ -515,7 +515,7 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
 
     const assertSeries = (series: AnchorSeries) => {
       expect(series.entries.length).toBeGreaterThanOrEqual(1); // INV-5.
-      expect(isValidSeries(series, cal)).toBe(true);
+      expect(validateSeries(series, cal).ok).toBe(true);
       const starts = series.entries.map((e) => (e.start as { year: number }).year);
       for (let i = 1; i < starts.length; i += 1) {
         expect(starts[i]! > starts[i - 1]!).toBe(true); // 昇順・非重複.
@@ -814,7 +814,7 @@ describe('seed=31003 — anchor series op∘inverse-op: setEnd / changeStart rou
       series.entries.map((e) => (e.start as { year: number }).year).sort((a, b) => a - b);
     const assertSeries = (series: AnchorSeries) => {
       expect(series.entries.length).toBeGreaterThanOrEqual(1); // INV-5.
-      expect(isValidSeries(series, cal)).toBe(true);
+      expect(validateSeries(series, cal).ok).toBe(true);
       const starts = series.entries.map((e) => (e.start as { year: number }).year);
       for (let i = 1; i < starts.length; i += 1) {
         expect(starts[i]! > starts[i - 1]!).toBe(true); // 昇順・非重複.

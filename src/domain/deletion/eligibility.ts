@@ -158,8 +158,3 @@ export function judgeDeletion(
   }
   return { kind: DELETE_VERDICT.Allowed };
 }
-
-/** True iff the verdict permits deletion. */
-export function isDeletable(verdict: DeleteVerdict): boolean {
-  return verdict.kind === DELETE_VERDICT.Allowed;
-}

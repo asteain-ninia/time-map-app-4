@@ -20,7 +20,7 @@ import { MERGE_STATUS, buildMergeProposal } from '../merge/proposal';
 import { parentNone, parentCreate, parentExisting, propertyNew, propertyInherit } from '../merge/decision';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, normalizeSeries, isValidSeries } from '../anchor-series';
+import { createAnchorEntry, normalizeSeries, validateSeries } from '../anchor-series';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { asAnchorId } from '../ids';
@@ -613,7 +613,7 @@ describe('seed=1004 — anchor series ascending / non-duplicate after normalize'
           );
           const series = normalizeSeries(entries, cal);
           // INV-1..5 hold on the normalized series (single source of the rule).
-          expect(isValidSeries(series, cal)).toBe(true);
+          expect(validateSeries(series, cal).ok).toBe(true);
           // Starts are strictly ascending and non-duplicate (昇順・非重複).
           const starts = series.entries.map((e) => (e.start as { year: number }).year);
           for (let i = 1; i < starts.length; i += 1) {
@@ -1284,8 +1284,8 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
     const assertSeriesInvariants = (series: AnchorSeries) => {
       // INV-5 non-empty.
       expect(series.entries.length).toBeGreaterThanOrEqual(1);
-      // isValidSeries: the single source of the rule (INV-1..6).
-      expect(isValidSeries(series, cal)).toBe(true);
+      // validateSeries: the single source of the rule (INV-1..6).
+      expect(validateSeries(series, cal).ok).toBe(true);
       // 昇順・非重複: strictly-ascending, non-duplicate starts.
       const starts = series.entries.map((e) => (e.start as { year: number }).year);
       for (let i = 1; i < starts.length; i += 1) {

@@ -81,7 +81,6 @@ export {
   type CommandId,
   type CommandHandler,
   CommandRegistry,
-  isCommandId,
 } from './commands';
 export {
   type Shortcut,

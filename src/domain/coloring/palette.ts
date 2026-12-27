@@ -100,11 +100,3 @@ export function colorAtIndex(palette: Palette, index: number): string {
   const base = palette.baseColors[baseIndex] ?? '#808080';
   return deriveColor(base, step);
 }
-
-/**
- * 論理番号が基準色を指すか、派生色を指すかを判定する。テストや UI で基準色と派生色を区別するのに
- * 使う（受け入れ基準2 不足時の派生色）。
- */
-export function isBaseColorIndex(palette: Palette, index: number): boolean {
-  return index >= 0 && index < palette.baseColors.length;
-}
