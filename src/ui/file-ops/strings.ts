@@ -239,6 +239,9 @@ export const REPAIR_STRINGS = {
   baseMapUnusable: 'ファイルに保存されているベースマップを読み込めないため、アプリに同梱の地図を表示しています。',
   brokenTerritoryRings: (count: number): string =>
     `${INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing} ${String(count)} 件をそのまま残しました。`,
+  /** B420: 長さ 0 の辺を持つ線情報。開いた後に件数だけ知らせる。 */
+  lineZeroLengthEdges: (count: number): string =>
+    `${INCONSISTENCY_LABEL_TEXT.lineZeroLengthEdge} ${String(count)} 件をそのまま残しました。`,
   /** B660: 世界を一周する領土リングを持つ形の呼び方（「「南極大陸」の1900年の形」）。名前が空なら「名前のない地物」。 */
   worldCirclingRingShape: (featureName: string, atLabel: string): string =>
     `${FEATURE_NAME_TEXT.quoted(featureName)}の${atLabel}の形`,
@@ -392,6 +395,7 @@ export const INCONSISTENCY_LABEL_TEXT = {
   unsharedSeam: '共有頂点でつながっていない境界',
   brokenTerritoryRing: '壊れた領土リング',
   worldCirclingRing: '世界を一周する領土リング',
+  lineZeroLengthEdge: '隣り合う頂点が同じ位置にある線情報',
 } as const;
 
 /** 画面に出す言葉（教訓 5.19）。設計書 §F の G-10 の文に合わせる。 */

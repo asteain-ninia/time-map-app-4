@@ -6,7 +6,7 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { parentExisting, parentNone } from '../domain/affiliation/decision';
-import { MSG_AFFILIATION_UNION_REJECTED } from '../domain/affiliation/messages';
+import { msgAffiliationUnionRejected } from '../domain/affiliation/messages';
 import { buildAffiliationProposal } from '../domain/affiliation/proposal';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
@@ -130,6 +130,11 @@ describe('針のような面との合体', () => {
 });
 
 describe('針のような面の所属変更', () => {
+  /** 和を作れない 2 つの面。 */
+  const NO_UNION: Readonly<Record<'face' | 'needle', readonly LonLat[]>> = {
+    face: [[155.5847888, 7.5155693], [144.7284313, 3.4478047], [152.2495457, -6.609824]],
+    needle: [[155.5847889, 7.5155692], [150.0107145, 6.7736453], [150.0107146, 6.7736454]],
+  };
   const affiliate = (face: readonly LonLat[], needle: readonly LonLat[]) => {
     const [p, n] = [idsOf(face, 'p'), idsOf(needle, 'n')];
     return buildAffiliationProposal(
@@ -145,10 +150,22 @@ describe('針のような面の所属変更', () => {
       [[95.4403521, 44.1058254], [91.6876607, 43.8270759], [91.6876608, 43.8270759]]).status).toBe('proposal');
   });
 
-  it('下位領域の和が作れなければ、その理由を言う', () => {
-    expect(affiliate([[155.5847888, 7.5155693], [144.7284313, 3.4478047], [152.2495457, -6.609824]],
-      [[155.5847889, 7.5155692], [150.0107145, 6.7736453], [150.0107146, 6.7736454]]))
-      .toMatchObject({ status: 'rejected', message: MSG_AFFILIATION_UNION_REJECTED });
+  it('下位領域の和が作れなければ、どの上位領域の下位領域かを言う', () => {
+    expect(affiliate(NO_UNION.face, NO_UNION.needle))
+      .toMatchObject({ status: 'rejected', message: msgAffiliationUnionRejected('Kの名') });
+  });
+
+  it.each([['上位が先', ['G', 'P']], ['下位が先', ['P', 'G']]] as const)('入れ子では、和を作れない上位領域の名前を言う（%s）', (_name, order) => {
+    const [face, needle] = [idsOf(NO_UNION.face, 'p'), idsOf(NO_UNION.needle, 'n')];
+    const aggregates = { G: aggOf('G'), P: aggOf('P', 'G') };
+    const result = buildAffiliationProposal(
+      [...order.map((id) => aggregates[id]), leafOf('T', face, { parent: 'P' }), leafOf('N', needle)],
+      F('N'),
+      parentExisting(F('P')),
+      { idState: createIdGeneratorState(0, 0), now: () => 0,
+        vertexStore: createVertexStore([...vertsOf(NO_UNION.face, face), ...vertsOf(NO_UNION.needle, needle)]) },
+    );
+    expect(result).toMatchObject({ status: 'rejected', message: msgAffiliationUnionRejected('Pの名') });
   });
 });
 

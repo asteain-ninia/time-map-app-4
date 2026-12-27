@@ -6,8 +6,9 @@ import type { StoreApi } from 'zustand/vanilla';
 import { createBasicAttributes } from '../domain/attributes';
 import { history, leafTile } from '../domain/deletion/fixtures';
 import { withAttributes } from '../domain/feature';
-import type { DomainProject } from '../domain/persistence';
+import { checkConsistency, type DomainProject } from '../domain/persistence';
 import { lineFeature } from '../domain/persistence/fixtures';
+import { getCalendar } from '../domain/time/calendar';
 import { ADD_STRINGS } from './add/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
@@ -126,7 +127,7 @@ describe('吸着の予告を置けるかどうかに合わせる', () => {
     },
   );
 
-  it('線: 1点だけの始点の再使用と途中の点は断るが、2点以上から始点に戻れる', async () => {
+  it('線: 直前の頂点の再使用だけを断る。始点へも途中の頂点へも戻れて、共有するのは 1 回目だけ', async () => {
     const { app, name, piece } = await mount('line');
     const [first, second] = piece.vertices;
     expect(first).toBeDefined(); expect(second).toBeDefined();
@@ -152,8 +153,24 @@ describe('吸着の予告を置けるかどうかに合わせる', () => {
     await atWorld(app, a.lon, a.lat, 'click');
     expect(count(app)).toBe(3);
     expect(message(app)).not.toBe(refusal);
+
+    // 途中の頂点をもう一度通る（往復する航路）。
+    await atWorld(app, b.lon, b.lat, 'hover');
+    expect(message(app)).toBe(preview(name));
+    await atWorld(app, b.lon, b.lat, 'click');
+    expect(count(app)).toBe(4);
     await app.click('add-complete');
     expect(app.has('add-property-form')).toBe(true);
+    await app.click('add-save');
+    const { domain, selection } = app.store.getState();
+    const added = domain.histories.find((h) => h.featureId === selection.activeFeature)!.series.entries[0]!.anchor.snapshot;
+    const line = added.features[0]!;
+    if (line.kind !== 'line') throw new Error(line.kind);
+    // 1 本の線の 2 か所は同じ共有頂点を使わない（FR-32）。位置は同じ。
+    expect(line.vertexIds.slice(0, 2)).toEqual([first!.id, second!.id]);
+    expect(new Set(line.vertexIds).size).toBe(4);
+    expect(line.vertexIds.map((id) => added.vertices.byId.get(id)!.coordinate)).toEqual([a, b, a, b]);
+    expect(checkConsistency(domain, getCalendar('gregorian'))).toEqual({ ok: true, inconsistencies: [] });
   });
 
   it('確定を断った文はカーソルだけでは消えない。クリックの断りと離れたときの寿命も従来どおり', async () => {

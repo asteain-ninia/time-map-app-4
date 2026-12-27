@@ -475,18 +475,18 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       setMessage(null);
       // 形が変わったので、以前の確定を断った文は次の場所の予告を遮らない。
       setMessageSticky(false);
-      setSession((s) =>
-        s === null
-          ? s
-          : placeVertex(
-              s,
-              resolved.coordinate,
-              resolved.sharedCandidateId,
-              proximity?.vertexId ?? null,
-              touching.map((hit) => hit.featureId),
-              proximity?.bodyCoordinate ?? null,
-            ),
-      );
+      setSession((s) => {
+        if (s === null) return s;
+        const shared = alreadyShares(s, proximity?.vertexId ?? null) ? null : proximity;
+        return placeVertex(
+          s,
+          resolved.coordinate,
+          shared === null ? null : resolved.sharedCandidateId,
+          shared?.vertexId ?? null,
+          touching.map((hit) => hit.featureId),
+          shared?.bodyCoordinate ?? null,
+        );
+      });
     },
     [resolvePlacement],
   );
@@ -776,20 +776,22 @@ function toolCanShare(tool: AddToolKind): boolean {
   return tool !== ADD_TOOL_KIND.Point;
 }
 
+/** 作図中の形が、既存の頂点 `vertexId` をもう共有しているか。 */
+function alreadyShares(session: AddSession, vertexId: VertexId | null): boolean {
+  return vertexId !== null && session.vertices.some((v) => v.sharedVertexId === vertexId);
+}
+
 /**
  * 面・線の作図で同じ共有頂点を再び使うことを断る判定。押す前の予告と
  * 置くときの両方から使う。吸着していない点の形の妥当性は別の検査が見る。
  *
- * 線だけは2点以上を置いた後に始点へ戻って閉じられる。途中の頂点への
- * 出戻りや、始点を1点だけ置いてもう一度押す操作は許さない（増分3 D6）。
+ * 線は自分と交わってよい（FR-32）ので、始点へ戻る・途中の頂点をもう一度通る・来た道を戻ることができる。1 本の線の
+ * 2 か所が同じ共有頂点を使うことはできないので、2 回目からは同じ位置に共有しない頂点を置く（`placeAt`）。断るのは、
+ * 直前に置いた頂点と同じ共有頂点だけである。共有しない頂点の所を続けて押した長さ 0 の辺は、完了の判定が断る。
  */
 function blocksSharedVertexReuse(session: AddSession, vertexId: VertexId | null): boolean {
-  if (vertexId === null || !session.vertices.some((v) => v.sharedVertexId === vertexId)) {
-    return false;
-  }
-  return !(session.tool === ADD_TOOL_KIND.Line &&
-    session.vertices.length >= 2 &&
-    session.vertices[0]?.sharedVertexId === vertexId);
+  if (!alreadyShares(session, vertexId)) return false;
+  return session.tool !== ADD_TOOL_KIND.Line || session.vertices.at(-1)?.sharedVertexId === vertexId;
 }
 
 function rejectionToMessage(rejection: ShapeRejection): string {

@@ -40,7 +40,11 @@ test('B420: snapping back to the start twice refuses completion without losing t
     const line = history?.series.entries[0]?.anchor.snapshot.features[0];
     expect(line?.kind).toBe('line');
     if (line?.kind !== 'line') throw new Error('missing line');
-    expect(line.vertexIds).toEqual([shared, expect.any(String), shared]);
+    // 始点と同じ位置へ戻る。1 本の線の 2 か所は同じ共有頂点を使わない（FR-32）。
+    expect(line.vertexIds).toEqual([shared, expect.any(String), expect.any(String)]);
+    expect(line.vertexIds[2]).not.toBe(shared);
+    const bodies = history!.series.entries[0]!.anchor.snapshot.vertices.byId;
+    expect(bodies.get(line.vertexIds[2]!)?.coordinate).toEqual(bodies.get(line.vertexIds[0]!)?.coordinate);
 
   } finally {
     await app.close();

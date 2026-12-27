@@ -18,6 +18,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import { finishProcessSteps } from '../../domain/consistency/index';
 import { stringTupleKey } from '../../domain/ids';
 import {
+  detectLineZeroLengthEdges,
   detectTerritoryRingNotices,
   detectUnsharedSeamInconsistencySteps,
   INCONSISTENCY,
@@ -207,6 +208,8 @@ export interface FileCommandPorts {
    * どの年の形かを渡す。数えるのは反映の直後。
    */
   readonly reportWorldCirclingRings?: (rings: readonly WorldCirclingRingNotice[]) => void;
+  /** B420: 開いた記録の、隣り合う頂点が同じ位置にある線情報の件数を知らせる。数えるのは反映の直後。 */
+  readonly reportLineZeroLengthEdges?: (count: number) => void;
   /**
    * 反映した記録を数える時間のかかる計算を、画面に出した後で区切りながら進め、終わったら結果を渡す（B324）。
    * 反映の直後に呼ぶ。別のプロジェクトに替わったら（開く・新規作成）途中で止め、結果を渡さない。編集・元に戻すでは
@@ -283,7 +286,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
   };
   const report = ports.checkConsistency(project, ports.calendar);
   /**
-   * 記録を変えない知らせ（B323・B324・B660）を、反映した記録 `opened` で数えて言う。反映の直後に、どの経路（そのまま
+   * 記録を変えない知らせ（B323・B324・B420・B660）を、反映した記録 `opened` で数えて言う。反映の直後に、どの経路（そのまま
    * 開く・修復して開く・修復をやり直して開く）もここ 1 か所を呼ぶ。選んだ修復で件数が変わることがあるので、修復の前の
    * 検査の報告からは数えない。輪の傷はすぐ数えられるので、その場で言う。共有頂点でつながっていない境は時間がかかるので、
    * 画面に出した後へ回す（開くのを待たせない）。知らせは状態行の後ろへ続けるので、互いを消さない。
@@ -299,6 +302,10 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
           : [],
       );
       if (circling.length > 0) ports.reportWorldCirclingRings?.(circling);
+    }
+    if (ports.reportLineZeroLengthEdges !== undefined) {
+      const lines = detectLineZeroLengthEdges(opened.histories, ports.calendar).length;
+      if (lines > 0) ports.reportLineZeroLengthEdges(lines);
     }
     const reportCount = ports.reportUnsharedSeams;
     if (reportCount === undefined) return;
