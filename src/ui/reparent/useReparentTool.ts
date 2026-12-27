@@ -99,8 +99,8 @@ export interface UseReparentToolOptions<S> {
    * 取り直すためにこれを依存に入れる（合体の `useMergeTool` と同じ。B235）。
    */
   readonly liveRevision?: unknown;
-  /** Live-lookup of the vertices at the anchor time → enables the shape-gap check (基準 5). */
-  readonly resolveStore?: ResolveVertexStore;
+  /** Live-lookup of the vertices at the anchor time → 直轄領の形と形状の検査に使う (基準 5). */
+  readonly resolveStore: ResolveVertexStore;
   /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
   readonly resolveReservedIds: ResolveReservedIds;
   readonly startProcess: StartAffiliationProcess<S>;
@@ -517,7 +517,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         idState: createIdGeneratorState(),
         now: () => mintTime,
         reservedIds: resolveReservedIds(),
-        ...(resolveStore ? { vertexStore: resolveStore() } : {}),
+        vertexStore: resolveStore(),
         ...(override !== undefined && override !== '' ? { directDomainNameOverride: override } : {}),
         ...(commitOptions?.carryAcrossAbsence === undefined
           ? {}

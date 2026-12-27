@@ -803,6 +803,7 @@ describe('ReparentToolController bughunt-review: Ctrl+Z does NOT leak through th
               store={store}
               startProcess={live.startProcess}
               resolveFeatures={resolveFeatures}
+              resolveStore={() => verticesAt(store.getState().domain, store.getState().currentTime)}
               resolveReservedIds={() => collectRawIds(store.getState().domain)}
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}

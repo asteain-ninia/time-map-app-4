@@ -119,9 +119,8 @@ export interface ReparentToolControllerProps<S> {
   /**
    * Live-lookup of the vertices at the anchor time. Threaded into the hook so
    * buildAffiliationProposal's post-reparent 形状=和 check runs (基準 5 / FR-35).
-   * Optional: a host without it falls back to the topological-only check.
    */
-  readonly resolveStore?: ResolveVertexStore | undefined;
+  readonly resolveStore: ResolveVertexStore;
   /** プロジェクトの全部の年の id（新しく作る上位領域・直轄領の採番で避ける。B209）。 */
   readonly resolveReservedIds: ResolveReservedIds;
   /** Pointer client-coords → world (U17). */
@@ -330,7 +329,7 @@ export function ReparentToolController<S>(
     onCommitted,
     onCancelled: releaseToolOnCancel,
     ...(props.askBeforeCommit ? { askBeforeCommit: props.askBeforeCommit } : {}),
-    ...(resolveStore ? { resolveStore } : {}),
+    resolveStore,
     ...(onConflicts ? { onConflicts } : {}),
   });
 

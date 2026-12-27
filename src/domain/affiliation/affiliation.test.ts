@@ -58,8 +58,21 @@ const ATTRS = (name: string, s = 0, e = 100): ReturnType<typeof createBasicAttri
   createBasicAttributes(name, s, e);
 const COLOR = createColorInfo(true, '#111', '#222', '#333');
 
+/** {@link leaf} で置いた頂点（地物の id ごと）。同じ id は同じ場所に置く。 */
+const placed = new Map<string, ReturnType<typeof createVertex>[]>();
+
+/** 1 度四方の末端。id ごとに離れた場所へ置くので、ほかの末端と重ならない。 */
 function leaf(id: string, name = id, s = 0, e = 100, parent?: string): Feature {
-  const ring = createTerritoryRing(asRingId(`${id}-r`), [asVertexId(`${id}-v`)]);
+  let vertices = placed.get(id);
+  if (vertices === undefined) {
+    const lon = -170 + 2 * placed.size;
+    const corners = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
+    vertices = corners.map(([dx, dy], i) =>
+      createVertex(asVertexId(`${id}-v${i}`), createCoordinate(lon + dx, -60 + dy)),
+    );
+    placed.set(id, vertices);
+  }
+  const ring = createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id));
   const optional = parent === undefined ? {} : { parentId: fid(parent) };
   return createLeafFeature(fid(id), ATTRS(name, s, e), COLOR, createShape([ring]), optional);
 }
@@ -69,10 +82,7 @@ function agg(id: string, name = id, s = 0, e = 100, parent?: string): Feature {
   return createAggregateFeature(fid(id), ATTRS(name, s, e), COLOR, optional);
 }
 
-// --- 形状=和 検査用 (vertexStore あり): 矩形リングを持つ末端 + 頂点ストア ------
-//
-// 単一頂点リング (上の leaf) は退化形状なので、形状=和 検査では使えない。ここでは
-// 各末端に 4 頂点の矩形を与え、共有しない別座標に置くことで隙間なし検査を通す。
+// --- 場所を選んで置く末端 ---------------------------------------------------
 
 function squareLeaf(
   id: string,
@@ -100,7 +110,12 @@ let clock = 1;
 const now = (): number => clock++;
 
 function opts(extra: Partial<BuildProposalOptions> = {}): BuildProposalOptions {
-  return { idState: createIdGeneratorState(0, 0), now, ...extra };
+  return {
+    idState: createIdGeneratorState(0, 0),
+    now,
+    vertexStore: createVertexStore([...placed.values()].flat()),
+    ...extra,
+  };
 }
 
 /** 提案の次の状態のうち、記録には在るがその年に存在しない集約地物（下位領域が居ない）。 */
@@ -564,30 +579,6 @@ describe('新上位領域の種別制限: 点情報・線情報は親になれ�
   });
 });
 
-// --- fail-closed: 形状持ち末端が子を得るのに vertexStore 未供給なら拒否 (Codex fix 2) ---
-//
-// live UI (reparent bootstrap) は resolveStore を常時結線するが、export された
-// buildAffiliationProposal を頂点ストア無しで呼ぶと、FR-37 直轄領を生成できず旧 lossy
-// 変換 (形状破棄 = 元領域の沈黙消失) がそのまま起きる。既定は拒否 (fail-closed)。
-// 形状喪失が起きないケース (親が集約) は従来どおり位相のみで受理される。
-
-describe('fail-closed: vertexStore 無しの直轄化はデータ損失を防いで拒否', () => {
-  it('store 無しで leaf 親へ直轄化 → 旧 lossy (形状破棄) ではなく拒否', () => {
-    const features = [leaf('parent'), leaf('child')];
-    const r = buildAffiliationProposal(features, fid('child'), parentExisting(fid('parent')), opts());
-    expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
-    if (r.status === AFFILIATION_STATUS.Rejected) {
-      expect(r.kind).toBe('internal');
-    }
-  });
-
-  it('store 無しでも親が集約なら従来どおり受理 (形状喪失なし)', () => {
-    const features = [agg('A'), agg('B'), leaf('c', 'c', 0, 100, 'A')];
-    const r = buildAffiliationProposal(features, fid('c'), parentExisting(fid('B')), opts());
-    expect(r.status).toBe('proposal');
-  });
-});
-
 // --- 受け入れ基準 5: 選んだ地物そのもの・複数対象・1アンドゥ・確定後整合 ---------
 
 describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ・整合性 (FR-48/FR-94)', () => {
@@ -714,8 +705,8 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     expect(validateHierarchy(standingInSlice(p.nextFeatures)).ok).toBe(true);
   });
 
-  it('vertexStore 指定で確定後検証が形状=和・隙間なし検査まで実行する (基準 5 中核)', () => {
-    // 矩形末端 c を集約 B の下へ移す。vertexStore を渡すと validateHierarchy が
+  it('確定後検証が形状=和・隙間なし検査まで実行する (基準 5 中核)', () => {
+    // 矩形末端 c を集約 B の下へ移す。validateHierarchy が
     // checkAggregateShapes (形状=和・隙間なし) を実行する。単一子なので隙間なし → 受理。
     const A = squareLeaf('Ahost', 0, 0); // ダミー: 末端 c を一旦どこかに置く
     void A;
@@ -734,19 +725,13 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     expect(parentOf(p.nextFeatures, 'c')).toBe(fid('B'));
   });
 
-  it('vertexStore 指定で形状解決不能 (頂点欠落) を確定前に検出して拒否する', () => {
+  it('形状解決不能 (頂点欠落) を確定前に検出して拒否する', () => {
     // c の頂点をストアに入れない → 形状解決失敗 → checkAggregateShapes が
-    // ShapeUnresolved を出す。vertexStore を渡さない旧挙動では位相のみ検査で通って
-    // しまうが、渡すと形状検査が走り 'hierarchy' で拒否されることを固定する。
+    // ShapeUnresolved を出し、'hierarchy' で拒否する。
     const c = squareLeaf('c', 5, 5, 0, 100, 'A');
     const features = [agg('A'), agg('B'), c.feature];
     const emptyStore = createVertexStore([]); // c の頂点が無い。
 
-    // 形状検査なし (vertexStore 省略) では受理される (対比)。
-    const without = buildAffiliationProposal(features, fid('c'), parentExisting(fid('B')), opts());
-    expect(without.status).toBe('proposal');
-
-    // 形状検査あり (vertexStore 指定) では形状解決失敗で拒否される。
     const withStore = buildAffiliationProposal(
       features,
       fid('c'),
@@ -813,7 +798,7 @@ describe('受け入れ基準6: 結合との事前条件分離 (教訓5.27)', () 
 describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
   it('同一入力に同一結果 (純粋性)', () => {
     const features = [agg('A'), agg('B'), leaf('c', 'c', 0, 100, 'A')];
-    const o = (): BuildProposalOptions => ({ idState: createIdGeneratorState(0, 0), now: () => 5 });
+    const o = (): BuildProposalOptions => opts({ now: () => 5 });
     const r1 = expectProposal(buildAffiliationProposal(features, fid('c'), parentExisting(fid('B')), o()));
     const r2 = expectProposal(buildAffiliationProposal(features, fid('c'), parentExisting(fid('B')), o()));
     expect(r1.nextFeatures.map((f) => f.id)).toEqual(r2.nextFeatures.map((f) => f.id));
@@ -847,7 +832,7 @@ describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
           features,
           leafTarget,
           parentExisting(dest),
-          { idState: createIdGeneratorState(0, 0), now: () => 1 },
+          opts({ now: () => 1 }),
         );
         if (r.status !== 'proposal') return; // 存在期間等で合法でなければスキップ。
         expect(validateHierarchy(standingInSlice(r.proposal.nextFeatures)).ok).toBe(true);
@@ -869,7 +854,7 @@ describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
           features,
           leafId,
           parentExisting(leafId),
-          { idState: createIdGeneratorState(0, 0), now: () => 1 },
+          opts({ now: () => 1 }),
         );
         expect(selfR.status).toBe(AFFILIATION_STATUS.Rejected);
 
@@ -882,7 +867,7 @@ describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
             features,
             parentWithChild,
             parentExisting(child),
-            { idState: createIdGeneratorState(0, 0), now: () => 1 },
+            opts({ now: () => 1 }),
           );
           expect(cycleR.status).toBe(AFFILIATION_STATUS.Rejected);
         }
