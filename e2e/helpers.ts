@@ -1840,7 +1840,8 @@ export async function readControlMetrics(
         clipped: el.scrollWidth > el.clientWidth + 1,
         fontSize: cs.fontSize,
         border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`,
-        radius: cs.borderTopLeftRadius,
+        // 四隅で見る。対のボタンは内側の角だけを 0 にして、つなげて見せる。
+        radius: cs.borderRadius,
         bg: cs.backgroundColor,
         color: cs.color,
         whiteSpace: cs.whiteSpace,
