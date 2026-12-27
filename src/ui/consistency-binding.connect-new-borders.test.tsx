@@ -293,9 +293,9 @@ describe('まだ存在しない隣の境に接する所へ、角を動かした�
     hist('C', [{ year: 300, features: [leafOf('C', ['d1', 'c1', 'c2', 'd2'], { parent: 'Q' })], vertices: verts([['d1', 20, 0], ['c1', 30, 0], ['c2', 30, 10], ['d2', 20, 10]]) }]),
   ];
   it.each([
-    ['ふつうの面', [hist('D', [rec('D', 300, west)])]],
-    ['国の始まる 300 年から存在する直轄領', domain],
-  ] as const)('%s: 角を共有して描いておいたのと同じく、300 年からの隣も一緒に動く', (_name, neighbours) => {
+    ['ふつうの面', [hist('D', [rec('D', 300, west)])], []],
+    ['国の始まる 300 年から存在する直轄領', domain, [250]],
+  ] as const)('%s: 角を共有して描いておいたのと同じく、300 年からの隣も一緒に動く', (_name, neighbours, absentSeams) => {
     const placed = move(project([F0, ...neighbours]), 250, 'f2', 'n1', 10, 5);
     expect(at(placed, 'D', 300)).toEqual(['d0@10,0', 'd1@20,0', 'd2@20,10', 'd3@10,10', 'n1@10,5']);
     const alone = move(project([F0]), 250, 'f2', 'n1', 10, 5);
@@ -305,7 +305,11 @@ describe('まだ存在しない隣の境に接する所へ、角を動かした�
       expect(at(control, 'D', year), String(year)).toContain('n2@7,3');
       for (const id of ['D', 'F']) expect(at(after, id, year), `${id} ${String(year)}`).toEqual(at(control, id, year));
     }
-    sound(after);
+    expect(issues(after)).toEqual([]);
+    expect(reopen(after).histories).toEqual(after.histories);
+    // 直轄領の 250 年は、記録があるだけで存在しない年。その年の境のつながりも知らせに出る（docs/現状.md の B324 の残り）。
+    const notices = checkConsistency(after, calendar).notices ?? [];
+    expect(notices.map((notice) => ('atTime' in notice ? notice.atTime?.year : notice))).toEqual(absentSeams);
   });
 });
 
