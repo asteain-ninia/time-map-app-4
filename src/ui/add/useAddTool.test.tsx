@@ -413,7 +413,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
     expect(result.current.session?.previewSnap).not.toBeNull();
   });
 
-  it('o: 線が同じ頂点を使い直せるのは **始点だけ**（途中の出戻りは長さ 0 の辺になる）', () => {
+  it('o: 線は、使用済みの頂点の位置へもう一度置ける。共有するのは 1 回目だけ（FR-32）', () => {
     const v1 = asVertexId('v-1') as VertexId;
     const v2 = asVertexId('v-2') as VertexId;
     let target = v1;
@@ -434,10 +434,13 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
     act(() => result.current.placeAt(C(1, 1)));
     expect(result.current.session?.vertices).toHaveLength(2);
     expect(result.current.message).toContain('すでに使用しています');
-    // **始点**へ戻るのは通す（閉じた線は正しい形）。
+    // 始点へ戻って閉じ、さらに途中の頂点へ戻る。どちらも同じ位置に、共有しない頂点を置く。
     target = v1;
     act(() => result.current.placeAt(C(0, 0)));
-    expect(result.current.session?.vertices).toHaveLength(3);
+    target = v2;
+    act(() => result.current.placeAt(C(1, 1)));
+    expect(result.current.session?.vertices.map((v) => v.sharedVertexId ?? null)).toEqual([v1, v2, null, null]);
+    expect(result.current.session?.vertices.map((v) => v.coordinate)).toEqual(Array(4).fill(C(0, 0)));
   });
 
   it('C6: Ctrl を押している間は吸着を切る（設計書 §I.2）', () => {

@@ -107,6 +107,7 @@ export {
   detectUnsharedSeamInconsistencies,
   detectUnsharedSeamInconsistencySteps,
   detectBrokenTerritoryRings,
+  detectLineZeroLengthEdges,
   detectTerritoryRingNotices,
   detectWorldCirclingRings,
 } from './consistency';

@@ -1227,6 +1227,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reportBrokenTerritoryRings: (count: number) => {
         statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.brokenTerritoryRings(count));
       },
+      reportLineZeroLengthEdges: (count: number) => {
+        statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.lineZeroLengthEdges(count));
+      },
       // B660: 壊れた領土リングの件数とは分けて、どの地物のどの年の形かを言う。
       reportWorldCirclingRings: (rings) => {
         statusMessagesRef.current?.noticeAfter(
