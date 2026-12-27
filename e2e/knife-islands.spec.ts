@@ -14,7 +14,7 @@ import { serialize } from '../src/domain/persistence';
 import { createShape } from '../src/domain/ring';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
-import { enterEditMode, jumpToYear, launchApp, leafReport, loadProject, worldToClient } from './helpers';
+import { enterEditMode, jumpToYear, launchApp, leafReport, listedFeatureCount, loadProject, worldToClient } from './helpers';
 
 type LonLat = readonly [number, number];
 
@@ -95,6 +95,8 @@ test('本土を通り抜けて飛び地の中で折り返す線は、確定を�
     await expect(page.getByTestId('knife-cut-count')).toHaveText('3');
     await page.screenshot({ path: test.info().outputPath('refused.png') });
 
+    // 押しても何も起きない所を押して、ボタンから焦点を外してから 1 点戻す。
+    await page.getByTestId('statusbar').click();
     await page.keyboard.press('Control+z');
     await expect(page.getByTestId('knife-cut-count')).toHaveText('2');
     await clickAt(page, [60, 0]);
@@ -117,12 +119,14 @@ test('飛び地だけを通る線では、本土は割れずに行き先の一�
     await page.getByTestId('knife-confirm-inheritor').click();
     await expect(page.getByTestId('add-property-form')).toBeVisible();
     await page.getByTestId('add-save').click();
-    const owners = async (): Promise<readonly (string | null)[]> =>
-      (await leafReport(page, { probes: [[-35, 10], [-35, -10], [25, 10], [25, -10]].map(([lon, lat]) => ({ lon: lon!, lat: lat! })) })).probeOwners;
-    await expect.poll(async () => (await owners())[3]).not.toBe('A');
-    const [mainNorth, mainSouth, north, south] = await owners();
-    expect([mainNorth, mainSouth, north]).toEqual(['A', 'A', 'A']);
-    expect(south).not.toBeNull();
+    // 線の南側だけが、国 A の土地でなくなる。
+    const inside = async (): Promise<readonly boolean[]> =>
+      (await leafReport(page, {
+        ids: ['A'],
+        probes: [{ lon: -35, lat: 10 }, { lon: -35, lat: -10 }, { lon: 25, lat: 10 }, { lon: 25, lat: -10 }],
+      })).probeOwners.map((owner) => owner === 'A');
+    await expect.poll(inside).toEqual([true, true, true, false]);
+    await expect.poll(() => listedFeatureCount(page)).toBe(2);
   });
 });
 
