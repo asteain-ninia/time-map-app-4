@@ -405,6 +405,10 @@ const DEVELOPED = { west: WINDOW_WEST - LONGITUDE_PERIOD, east: WINDOW_WEST + 2 
  * 普通の輪（島・湖・国）の写しを並べる経度の範囲。結果から取るのは始点が [-180, 180) にある辺だけなので、いちばん長い辺の
  * 幅だけ外まであれば足りる。3 周分を全部並べると、島や国の多い面では、使わない周が計算のほとんどを占める。端の辺が目盛りへの
  * 丸めで動く分の余裕を 1 度取る。
+ *
+ * 土地は変わらないが、3 周分を並べた計算と、交点が 1 目盛り違うことや、外周に接する穴が外周の切り込みになることがある。
+ * どれか 1 つの写しで集合演算が断ると全部の写しを整数で組み直すので、丸めが写しの数で変わるためである。東の写しだけを
+ * 省いても同じ差が出る。
  */
 function ordinaryRange(areas: readonly WorldArea[]): LonSpan {
   const reach = Math.max(...areas.map(longestEdgeLon)) + 1;
