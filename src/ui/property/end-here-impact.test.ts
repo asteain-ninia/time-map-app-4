@@ -285,7 +285,7 @@ describe('buildEndHereImpactView — 集約地物を終わらせる前の影響�
       laterChildren: [{ name: 'A', yearLabel: '1500年' }],
       reappearsAt: timePointYear(1900),
     });
-    const reappears = 'この地物は1900年から再び存在します（1900年からの歴史の錨は残ります）';
+    const reappears = 'この地物は1900年から再び存在します（より新しい年の歴史の錨は残ります）';
     expect(view.groups.find((g) => g.testId === 'ends')?.lines[1]).toBe(reappears);
     expect(view.groups.flatMap((g) => g.lines).filter((line) => line === reappears)).toHaveLength(1);
   });

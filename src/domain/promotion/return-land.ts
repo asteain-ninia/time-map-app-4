@@ -9,7 +9,8 @@
 //     X が一度も P の下に居ない編集のうち、X の記録が無くなる年（州の記録が 1 年も残らない）は、全部の年からの削除の側の
 //     仕事（計画 §7.5）なので、ここでは触らない。X の土地が全部、P の外にそのまま残る年は、所属を移した歴史の錨を削除した
 //     年で、最初から移さなかったのと同じにする（B259）。ただし、X がよそへ移るか終了した後に、P が直轄領だけを持つ
-//     国として残る記録では触らない（その国の残し方が決まっていない。`docs/現状.md` の B259）。
+//     国として残る記録では触らない（その国の残し方が決まっていない。`docs/現状.md` の B259）。P の直轄領がその年に P の
+//     下に居ない（別の国の下か最上位へ移した）年も、P の元の土地は外にあるので触らない。
 //   - **上位領域の下に居る年**は、集約地物の下位領域では、記録が上位領域を指す年のうち、その集約地物が存在する年で数える
 //     （開発ガイド §5.114）。国のただ 1 つの州の開始年を後ろへ動かすと、国の記録は切られずに残るが、その年に国は存在
 //     しないので、連合の下から居なくなったと数える。記録で数えると、連合がその年に 1 枚の面へ戻らず、連合も国も州も
@@ -488,6 +489,7 @@ function planSpan(
   // 空いた土地（この年に P の下から居なくなった下位領域の分）。
   const freed: LandPiece[] = [];
   const seen = new Set<FeatureId>();
+  let onlyNeverUnder = true;
   for (const loss of losses) {
     const interval = loss.intervals.find((iv) => isWithin(t, iv.start, iv.end, calendar));
     if (interval === undefined) continue;
@@ -495,12 +497,18 @@ function planSpan(
     // 末端地物の記録は、直轄領の記録で存在しない年のほかは、記録があれば居る（`hierarchy/existence.ts` の決まり 1・3）。
     landUnder(loss.childId, t, before, existedBefore, seen, freed, (id) =>
       recordAt(after, id, t, calendar) !== undefined && !insideAny(t, directDomainReading(existence, id).absent, calendar));
-    if (!loss.neverUnder) continue;
+    if (!loss.neverUnder) {
+      onlyNeverUnder = false;
+      continue;
+    }
     // 一度も上位領域の下に居なくなった下位領域は、土地が全部ほかの所に残り、離れた後の上位領域が直轄領だけの国として
     // 残らないときだけ扱う（先頭の注記）。
     if (freed.length > known) return undefined;
     if (interval.end !== null && kidsAt(before, parentId, interval.end, existedBefore)?.others.length === 0) return undefined;
   }
+  // 返す土地が無く、直轄領もその年に上位領域の下に居ない（ほかの上位領域の下や最上位へ移した）なら、元の土地は外にあるので、
+  // 上位領域を 1 枚の面に戻さない（戻すと重なる）。
+  if (onlyNeverUnder && now?.directDomains.length !== 1) return undefined;
   const directDomain = soleDirectDomainAt(after, now?.directDomains ?? [], t, calendar);
   if (directDomain === undefined) {
     // 州が国の全域を覆っていて直轄領が無い年（B380）: ほかの州も残らなければ、

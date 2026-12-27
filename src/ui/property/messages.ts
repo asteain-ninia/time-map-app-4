@@ -355,9 +355,12 @@ export const PROPERTY_STRINGS = {
   /** 終わらせる年ちょうどから始まる歴史の錨が、名前か形の変化ごと無くなる。`changes` は歴史の錨の一覧と同じ変化の文。 */
   endHereImpactAnchorRemoved: (year: string, changes: string): string =>
     `${year}の歴史の錨は削除されます（${changes}）`,
-  /** より新しい年の歴史の錨は残り、その年から再び存在する。元の所属に戻る子は別に言う（B395）。 */
+  /**
+   * より新しい年の歴史の錨は残り、`year` から再び存在する。下位領域が戻って再び存在する年には歴史の錨が無いことがあるので、
+   * 歴史の錨の年は言わない。元の所属に戻る子は別に言う（B395）。
+   */
   endHereImpactReappears: (year: string): string =>
-    `この地物は${year}から再び存在します（${year}からの歴史の錨は残ります）`,
+    `この地物は${year}から再び存在します（より新しい年の歴史の錨は残ります）`,
   endHereImpactChildrenReturn: (count: number, year: string): string =>
     `そのうち下位領域 ${String(count)} 件は${year}から元の所属に戻ります`,
   /** 下位領域を全て失って一緒に終わる集約地物（手直し 3 回目 1-1）。 */

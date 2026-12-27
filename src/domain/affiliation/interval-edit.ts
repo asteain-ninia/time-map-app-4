@@ -194,7 +194,7 @@ export function endHereSurvivalRefusal(
     return null;
   }
   const position = series.entries.indexOf(resolved.entry);
-  if (compare(at, resolved.entry.start, calendar) <= 0 && !continuesPrevious(series, position, calendar)) return 'endNotAfterStart';
+  if (compare(at, resolved.entry.start, calendar) <= 0 && !continuesPrevious(series, featureId, position, calendar)) return 'endNotAfterStart';
   const cut: TimeInterval = { start: at, end: effectiveEnd(series.entries, position, calendar) };
   const self = resolved.entry.anchor.snapshot.features.find((f) => f.id === featureId);
   if (self?.kind !== FEATURE_KIND.Aggregate) return null;

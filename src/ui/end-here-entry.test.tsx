@@ -441,6 +441,28 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
     expect(app.text('end-here-impact-ends')).toContain(`1200年の歴史の錨は削除されます（${line}）`);
   });
 
+  it('形を無くした後に再び現れた年では、終了できない', async () => {
+    const tile = leafTile('a', 0, 0, 10, 10);
+    const rec = (year: number, name: string | null) => ({
+      anchor: anchorOf(`anchor-a-${String(year)}`, name === null ? [] : [withName(tile.feature, name)], name === null ? [] : tile.vertices),
+      start: timePointYear(year), end: null,
+    });
+    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+      histories: [{ featureId: fid('a'), series: { entries: [rec(1000, '王国'), rec(1100, null), rec(1200, '新王国')] } }],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    });
+    expect(app.has('repair-dialog')).toBe(false);
+    await app.moveTo(1200);
+    await app.click('mode-view');
+    act(() => app.store.getState().setActiveFeature(fid('a')));
+    await app.flush();
+    expect(planEnding(app.store.getState().domain.histories, fid('a'), timePointYear(1200), CAL)).toBeNull();
+    expect(screen.getByTestId('end-here')).toBeDisabled();
+    await app.moveTo(1300);
+    expect(screen.getByTestId('end-here')).toBeEnabled();
+  });
+
   it('［この年に歴史の錨を作成］で作ったばかりの歴史の錨の年でも、確認を増やさずに終了できる', async () => {
     const app = await openFutureRecords('face', 'none');
     await app.click('create-anchor-here');

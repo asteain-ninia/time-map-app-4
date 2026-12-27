@@ -148,7 +148,7 @@ export function endHereAt(
   calendar: Calendar,
 ): SeriesResult {
   const index = series.entries.findIndex((e) => e.anchor.id === anchorId);
-  const removes = index >= 0 && compare(series.entries[index]!.start, at, calendar) === 0 && continuesPrevious(series, index, calendar);
+  const removes = index >= 0 && compare(series.entries[index]!.start, at, calendar) === 0 && continuesPrevious(series, featureId, index, calendar);
   const ended = removes ? null : setEnd(series, anchorId, at, calendar);
   if (ended?.ok === false) return ended;
   const covered = effectiveEnd(series.entries, index, calendar);
@@ -158,9 +158,13 @@ export function endHereAt(
   return { ok: true, series: cutSeries(series, featureId, [{ start: at, end: stops ? stopsAt : covered }], calendar) };
 }
 
-/** `index` 番目の歴史の錨が、すぐ前の歴史の錨から途切れずに続いているか。 */
-export function continuesPrevious(series: AnchorSeries, index: number, calendar: Calendar): boolean {
-  return index > 0 && !hasGapAfter(series.entries, index - 1, calendar);
+/**
+ * `index` 番目の歴史の錨が、地物 `featureId` の載っているすぐ前の歴史の錨から途切れずに続いているか。すぐ前が、形を無くして
+ * 地物の載っていない歴史の錨なら、続いていない（`index` 番目の年に再び現れる）。
+ */
+export function continuesPrevious(series: AnchorSeries, featureId: FeatureId, index: number, calendar: Calendar): boolean {
+  return series.entries[index - 1]?.anchor.snapshot.features.some((f) => f.id === featureId) === true &&
+    !hasGapAfter(series.entries, index - 1, calendar);
 }
 
 /** `from` から先の記録を `before` のとおりに、それより前を `after` のとおりにした記録。 */

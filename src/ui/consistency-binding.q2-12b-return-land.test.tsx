@@ -45,7 +45,7 @@ import {
 import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { featuresAt, leafAtPoint, verticesAt } from './live-lookup';
-import { buildChangeStartIntent, buildDeleteAnchorIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from './property/index';
+import { buildChangeStartIntent, buildDeleteAnchorIntent, buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from './property/index';
 import { ANCHOR_INTERVAL_OP } from './property/contracts';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
@@ -1184,6 +1184,24 @@ describe('B259: 所属を移した歴史の錨を削除すると、行き先は 
     const back = removed(reparent(grouped, String(n), 'P', 40), 'C', 10);
     expect(contentOf(back)).toEqual(contentOf(start));
     expect(complaints(back)).toEqual([]);
+  });
+
+  // 元の国の土地が外へ移った年に国を 1 枚の面へ戻すと、その土地と重なる。
+  it.each([['最上位', parentNone], ['別の国の下', 'Q']] as const)('直轄領がより新しい年に%sへ移っているなら、その年からの行き先は存在しないまま', (_, to) => {
+    const start = tiles(['C', 'N', 'Q']);
+    const joined = reparent(start, 'N', 'C', 40);
+    const moved = reparent(joined, String(directDomainOf(joined, 'C', 60)), to, 60);
+    const back = removed(moved, 'N', 40);
+    expect([50, 60].map((year) => lookAt(back, 'C', year).kind)).toEqual(['leaf', undefined]);
+    expect(complaints(back)).toEqual([]);
+  });
+
+  it.each([40, 60])('国の中の国を移した年ちょうどで終了しても、直轄領が %i 年に移っていれば、行き先を 1 枚の面にしない', (year) => {
+    const nested = reparent(reparent(tiles(['P', 'N', 'C']), 'P', 'N', 30), 'N', 'C', 40);
+    const moved = reparent(nested, String(directDomainOf(nested, 'C', year)), 'N', year);
+    const ended = commitInterval(moved, buildEndHereIntent(fid('N'), anchorIdOf(moved, 'N', 40), Y(40)));
+    expect(lookAt(ended, 'C', 60).kind).toBeUndefined();
+    expect(complaints(ended)).toEqual([]);
   });
 
   it('その間の直轄領に付けた名前が無くなることは、確認の材料に入る', () => {
