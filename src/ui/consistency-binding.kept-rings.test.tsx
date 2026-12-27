@@ -111,6 +111,11 @@ class Session {
     return this.commit(createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.VertexMove),
       createEditProposal(feature.id, Y(year), buildSnapshot({ feature, vertices })));
   }
+  /** 形の編集で、A の `year` 年の形を `feature` にする。 */
+  reshape(year: number, feature: LeafFeature, vertices: readonly Vertex[]): this {
+    return this.commit(createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.VertexMove),
+      createEditProposal(feature.id, Y(year), buildSnapshot({ feature, vertices })));
+  }
   /** 存続期間の欄で、`from` 年に追加した面情報 `id` の開始年を変更する。 */
   changeStart(id: string, from: number, to: number): this {
     const started = createLiveIntervalBinding(this.access).start({
@@ -425,6 +430,38 @@ describe('輪が 2 つに分かれたとき（B682）', () => {
       expectSound(s);
     });
   }
+});
+
+describe('より新しい年に描いた飛び地と、重なりの解決で切り分けた片', () => {
+  const SHRUNK = ['m0', 'm1', 'k', 'm3'];
+  const ISLAND = ['m2', 'x1', 'x2', 'x3', 'x4'];
+  /** 1300 年に、本土の角 m2 を内側の k に替え、m2 を角に使う飛び地を描く。飛び地は、1300 年より前の本土と少し重なる。 */
+  const drawIsland = (s: Session): Session => {
+    const bodies = verts([['m2', 40, 40], ['k', 20, 30], ['x1', 50, 40], ['x2', 50, 50], ['x3', 38, 50], ['x4', 38, 38]]);
+    const leaf = s.leafAt(1300)!;
+    const rings = leaf.shape.rings.map((r) => (r.id === asRingId('r-main') ? createTerritoryRing(r.id, SHRUNK.map(asVertexId)) : r));
+    const feature = withLeafShape(leaf, createShape([...rings, createTerritoryRing(asRingId('r-island'), ISLAND.map(asVertexId))]));
+    const others = [...verticesAt(s.root, Y(1300)).byId.values()].filter((v) => !bodies.some((b) => b.id === v.id));
+    return s.reshape(1300, feature, [...others, ...bodies]);
+  };
+  const islandAt = (s: Session, year: number) => s.leafAt(year)!.shape.rings.find((r) => r.id === asRingId('r-island'))?.vertexIds;
+
+  it('描いた飛び地の角は、より古い年に元の土地の角を削除しても残る。先に削除してから描いたときと同じ形になる', () => {
+    const later = drawIsland(new Session()).remove(1100, ['m2']);
+    expect(islandAt(later, 1300)).toEqual(ISLAND.map(asVertexId));
+    expect(later.rings(1100)).toContain('territory 0,0 0,40 40,0');
+    const first = drawIsland(new Session().remove(1100, ['m2']));
+    for (const year of [1000, 1100, 1300]) expect(later.rings(year), String(year)).toEqual(first.rings(year));
+    expectSound(later);
+  });
+
+  it('重なりの解決で角だけが切り離された片からは、これまでどおり角を外す', () => {
+    const s = new Session().add('S', 1300, [[30, 30], [41, 30], [41, 32], [32, 32], [32, 41], [30, 41]]);
+    expect(s.rings(1300)).toContain('territory 32,32 32,40 40,40 40,32');
+    s.remove(1100, ['m2']);
+    expect(s.rings(1300)).toContain('territory 32,32 32,40 40,32');
+    expectSound(s);
+  });
 });
 
 describe('分かれた形が、より新しい年の歴史の錨にも続くとき（B684）', () => {
