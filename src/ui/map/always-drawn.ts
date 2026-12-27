@@ -15,14 +15,15 @@
 // 和の形で塗っていちばん上に重ねると、横の地物が覆われ、クリックすると上位領域が当たり判定に
 // 掛かる。そこで道筋を次のように描き分ける（{@link selectionPathFor}。
 // 描画と当たり判定はこの関数だけを参照する）。
-// - 今の深さで描かれているもの（`resolved.shapes` に含まれるもの）は、元の位置のまま塗って描く。
-//   表示条件で隠れていても描き、クリックすれば当たり判定に掛かる（規則 1）。上へは積まない。
+// - 今の深さで描かれているもの（`resolved.shapes` に含まれ、表示条件で隠れていないもの）は、元の位置の
+//   まま塗って描く。クリックすれば当たり判定に掛かる。上へは積まない。
 //   選んだ地物でないものを積むと、「この地物の上下だけ見る」と全体の深さが異なるときに、
 //   描かれている上位領域が横の地物の上に重なって覆い、クリックすると上位領域が当たり判定に
 //   掛かるためである。
 // - 選択中の地物が深さで畳まれて描かれていないときは、自身の形状で塗って追加する。
 //   クリックすれば当たり判定に掛かる（手直し B7）。
-// - それ以外（上位領域、および深さで開いていて下位領域が描かれている選択中の集約地物）は、
+// - 選択中の地物は、表示条件で隠れていても塗って描き、クリックすれば当たり判定に掛かる（規則 1）。
+// - それ以外（今の深さで描かれていないか表示条件で隠れている上位領域、および深さで開いていて下位領域が描かれている選択中の集約地物）は、
 //   塗らずに枠線だけを追加する。クリックしても当たり判定に掛からない。
 // 描画列のいちばん上へ積むのは、選択中の地物そのものと、追加したもの（塗ったものと枠
 // 線だけのもの）だけである。その中では根が下、選択中の地物が上の順にする
@@ -72,15 +73,17 @@ const EMPTY: ReadonlySet<FeatureId> = new Set();
 
 /** 選択中の地物と道筋の描き分け結果（{@link selectionPathFor} の戻り値）。 */
 export interface SelectionPath {
-  /**
-   * 道筋に含まれる全地物（規則 1 の「必ず描く」）。表示条件で隠れていても描く。
-   * 並びは根から選択中の地物までの順。
-   */
+  /** 道筋に含まれる全地物（規則 1 の「必ず描く」）。並びは根から選択中の地物までの順。 */
   readonly ids: ReadonlySet<FeatureId>;
   /**
-   * 描画列のいちばん上へ積むもの（規則 3）。選択中の地物そのものと、今の深さで描かれていないために
-   * 追加した道筋の地物（{@link filled}・{@link outlined}）である。並びは根が下、選択中の地物が上。
-   * 今の深さで描かれている上位領域は含めない（元の位置のままにする）。
+   * 表示条件で隠れていても、描画列の元の形のまま塗って描くもの。選択中の地物だけである。
+   * 隠れている上位領域は {@link outlined} に入る。
+   */
+  readonly paintedWhenHidden: ReadonlySet<FeatureId>;
+  /**
+   * 描画列のいちばん上へ積むもの（規則 3）。選択中の地物そのものと、追加した道筋の地物
+   * （{@link filled}・{@link outlined}）である。並びは根が下、選択中の地物が上。
+   * 元の位置に塗って描いている上位領域は含めない。
    */
   readonly raisedIds: ReadonlySet<FeatureId>;
   /**
@@ -99,6 +102,7 @@ export interface SelectionPath {
 
 const NO_PATH: SelectionPath = {
   ids: EMPTY,
+  paintedWhenHidden: EMPTY,
   raisedIds: EMPTY,
   filled: [],
   outlined: [],
@@ -166,7 +170,11 @@ function computeSelectionPath(
       ? []
       : resolveDisplayShapes(resolution.forest, resolution.vertices, decisions).shapes;
   const filled = resolve(missing.filled);
-  const outlined = resolve(missing.outlined);
+  // 表示条件で隠した上位領域の形は、描画列にあるものを使う。残りだけを解決する。
+  const hidden = shapes.filter((s) => missing.outlined.has(s.featureId));
+  const unresolved = new Map(missing.outlined);
+  for (const s of hidden) unresolved.delete(s.featureId);
+  const outlined = [...hidden, ...resolve(unresolved)];
   const raisedIds = new Set<FeatureId>();
   for (const id of ids) {
     if (id === selectedId || missing.filled.has(id) || missing.outlined.has(id)) raisedIds.add(id);
@@ -176,7 +184,7 @@ function computeSelectionPath(
     raisedIds,
     (s) => s.featureId,
   );
-  return { ids, raisedIds, filled, outlined, hitOnTop };
+  return { ids, paintedWhenHidden: new Set([selectedId]), raisedIds, filled, outlined, hitOnTop };
 }
 
 /**
@@ -223,15 +231,17 @@ export interface MissingAlwaysDrawn {
    */
   readonly filled: ReadonlyMap<FeatureId, DisplayDecision>;
   /**
-   * 塗らずに枠線だけで追加するもの（今の深さで描かれていない上位領域と、深さで開いていて下位領域が
-   * 描かれている選択中の集約地物）。クリックしても当たり判定に掛からない（B128）。
+   * 塗らずに枠線だけで追加するもの（今の深さで描かれていないか表示条件で隠れている上位領域と、深さで
+   * 開いていて下位領域が描かれている選択中の集約地物）。クリックしても当たり判定に掛からない（B128）。
    */
   readonly outlined: ReadonlyMap<FeatureId, DisplayDecision>;
 }
 
 /**
- * 必ず描く集合のうち、描画列（`resolved.shapes`）に入っていない面情報、すなわち自身の形状を別に
- * 解決して追加するものの表示判定と、塗るか枠線だけかの描き分けを行う。
+ * 必ず描く集合のうち、元の位置に塗って描かれていない面情報、すなわち別に追加するものの表示判定と、
+ * 塗るか枠線だけかの描き分けを行う。描画列（`resolved.shapes`）に入っていないものと、入っていても表示条件で
+ * 隠れている上位領域が当たる。利用者が隠した上位領域を塗ると、隠した面がまた現れて当たり判定に
+ * 掛かるので、枠線だけにする（B332）。
  *
  * 描画（`committed-features.ts`）と当たり判定（`live-hit-test.ts`）が {@link selectionPathFor}
  * を通して同じこの関数を使う。片方だけ修正すると、描画されているものとクリックで当たるものが
@@ -247,7 +257,7 @@ export interface MissingAlwaysDrawn {
  *
  * @param drawnIds 描画列に入っている地物の id（表示条件で隠す前の `resolved.shapes`）
  * @param visibleIds 表示条件を通った地物の id（無効なら null）。
- * 下位領域が描かれているかは、表示条件で隠した後の状態で判定する
+ * 上位領域が隠れているか、下位領域が描かれているかを判定する
  * @param areaIds 面情報の地物の id（点情報・線情報は FR-42 の対象外なので追加しない）
  */
 export function missingAlwaysDrawnDecisions(
@@ -261,7 +271,9 @@ export function missingAlwaysDrawnDecisions(
   const filled = new Map<FeatureId, DisplayDecision>();
   const outlined = new Map<FeatureId, DisplayDecision>();
   for (const id of alwaysDrawn) {
-    if (drawnIds.has(id) || !areaIds.has(id)) continue;
+    if (!areaIds.has(id)) continue;
+    const hiddenAncestor = id !== selectedId && visibleIds !== null && !visibleIds.has(id);
+    if (drawnIds.has(id) && !hiddenAncestor) continue;
     const decision: DisplayDecision = { featureId: id, verdict: DISPLAY_VERDICT.Real, emphasized: false };
     const folded =
       id === selectedId &&

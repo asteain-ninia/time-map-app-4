@@ -493,6 +493,7 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
             className="option-bar__commit-button"
             data-testid={button.testId ?? `option-bar-commit-${button.id}`}
             disabled={button.disabled ?? false}
+            aria-busy={button.busy ?? false}
             onClick={button.onClick}
           >
             {button.label}
