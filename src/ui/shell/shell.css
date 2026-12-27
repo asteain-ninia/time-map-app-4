@@ -75,6 +75,12 @@ body {
   font-size: 13px;
 }
 
+/* 送り棒は罫線と同じ灰色にする（既定の濃い灰は、細い罫線でまとめた画面の中で重い）。
+ * **幅は変えない** ―― 細くすると中身の幅が変わり、欄の寸法の見積りがずれる。 */
+html {
+  scrollbar-color: var(--c-border-strong) transparent;
+}
+
 #app-shell {
   width: 100%;
 }
@@ -960,11 +966,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   min-width: 0;
   font: inherit;
   font-size: var(--font-size-body);
+  font-weight: 600;
   text-align: left;
-  padding: 4px 10px;
+  padding: 4px 10px 4px 12px;
   background: transparent;
   border: 0;
-  border-left: 3px solid transparent;
+  border-radius: 0;
   color: var(--c-text-muted);
   cursor: pointer;
   overflow: hidden;
@@ -972,10 +979,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   text-overflow: ellipsis;
 }
 
-/* いまどちらを見ればよいかの印（排他タブの「選ばれている」ではない）。 */
+/* いまどちらを見ればよいかの印（排他タブの「選ばれている」ではない）。
+ * 左の線は影で引く（枠線で引くと、ボタンの角丸で線の上下が内側へ曲がる）。 */
 .sidebar__panel-title[aria-pressed='true'] {
   color: var(--c-accent);
-  border-left-color: var(--c-accent);
+  box-shadow: inset 3px 0 0 var(--c-accent);
   background: var(--c-surface);
 }
 
@@ -1242,9 +1250,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: #fff;
 }
 
+/* 種別の枠は 56px まで。名前が長い行では名前を先に通し、種別の側から縮める
+ * （右寄せなので、右端の本数と目の列はそろったまま）。 */
 .ledger__kind {
-  flex: 0 0 56px;
-  width: 56px;
+  flex: 0 100 auto;
+  max-width: 56px;
+  min-width: 24px;
   font: inherit;
   font-size: 10px;
   text-align: right;
@@ -2932,9 +2943,13 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  * 入り切らないときは手順だけを巻き取る（題名と、閉じるボタンの列は残す）。 */
 .first-run-guide {
   position: absolute;
-  right: 12px;
+  /* 上端は「地物一覧」の見出しの帯（28px）のすぐ下に固定する。下端で留めて中身の高さだけ上へ伸ばすと、
+   * 上端の位置が中身しだいになり、下の欄の文を字の途中で隠していた。板は欄いっぱいに広げる
+   * （左右は欄の内側いっぱい。すき間を空けると、下の見出しの青い印が板の左にのぞく）。 */
+  top: calc(var(--shell-appbar-h) + var(--shell-optionbar-h) + 32px);
+  right: 1px;
   bottom: calc(var(--shell-status-h) + var(--shell-timeline-h) + 12px);
-  width: calc(var(--shell-sidebar-w) - 24px);
+  width: calc(var(--shell-sidebar-w) - 2px);
   max-height: calc(100% - var(--shell-appbar-h) - var(--shell-optionbar-h) - var(--shell-timeline-h) - var(--shell-status-h) - 24px);
   display: flex;
   flex-direction: column;
@@ -2943,6 +2958,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .first-run-guide__panel {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
