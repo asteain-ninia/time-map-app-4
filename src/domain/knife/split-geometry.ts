@@ -32,6 +32,8 @@ import {
   wholeTurnsOver,
 } from '../geo/index';
 import { countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPoints, restoreDroppedPointsAcross } from '../geo/long-edge';
+import { buildWorldPieceShape, createVertexPool } from '../piece-vertices';
+import { EMPTY_VERTEX_SEED } from '../vertex-reuse';
 import { ringRevisitsCoordinate } from '../vertex-weld';
 import {
   checkMultiPolygonInvariants,
@@ -62,7 +64,7 @@ import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { toCell } from '../geometry/quantize';
 import type { GeoParams } from '../geo/geo-params';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
-import type { RingId, VertexId } from '../ids';
+import { asRingId, asVertexId, type RingId, type VertexId } from '../ids';
 import { ringEdgeSteps } from '../editing/edge-way';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { shapeCirclesWorld } from '../ring';
@@ -1253,7 +1255,7 @@ export function checkSplittable(
 /**
  * 片が作れずに断られた分割を、世界を一周する面と同じ計算（{@link checkCirclingSplit}）で求める。穴あけの
  * `carveByLoop` と同じく、断られた演算を目盛りの整数で組み直す。面か閉じた線がもともと壊れているとき、分けられないとき、
- * 2 つの片が切り口の同じ点を引かないときは undefined。
+ * 2 つの片が切り口の同じ点を引かないとき、片を記録の形に書けないときは undefined。
  */
 function checkRebuiltSplit(target: Feature, store: VertexStore, line: KnifeLine): SplitCheckResult | undefined {
   const face = target.kind === FEATURE_KIND.Leaf ? resolveLeafShape(target.shape, store) : undefined;
@@ -1263,13 +1265,21 @@ function checkRebuiltSplit(target: Feature, store: VertexStore, line: KnifeLine)
   const rebuilt = checkCirclingSplit(target as LeafFeature, store, line);
   if (rebuilt.status === SPLIT_CHECK_STATUS.Splittable) {
     const pieces = (rebuilt.pieces ?? []).flatMap(({ world }) => (world === undefined ? [] : [world]));
-    if (piecesKeepOutline(target as LeafFeature, store, pieces)) return rebuilt;
+    if (piecesKeepOutline(target as LeafFeature, store, pieces) && pieces.every(isRecordable)) return rebuilt;
   }
   if (line.kind !== KNIFE_LINE_KIND.Closed) return undefined;
   const flat = divideOnOneTurn(target as LeafFeature, store, loop[0]![0]!);
-  if (!flat?.every(hasOneCellWidth)) return undefined;
+  if (!flat?.every((side) => hasOneCellWidth(side) && isRecordable(side))) return undefined;
   const sides = flat.map((world): SplitSide => ({ area: oneTurnRings(world), world }));
   return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, sideA: sides[0]!, sideB: sides[1]! };
+}
+
+/** 片を記録の形に書いて読み直しても同じ土地か。書けない片は、確定の段階で例外にせず、線を引いた所で断る。 */
+function isRecordable(piece: WorldArea): boolean {
+  let n = 0;
+  const next = (): string => String((n += 1));
+  const ids = { nextVertexId: () => asVertexId(next()), nextRingId: () => asRingId(next()) };
+  return buildWorldPieceShape(piece, ids, createVertexPool(), EMPTY_VERTEX_SEED) !== undefined;
 }
 
 /**
