@@ -141,7 +141,7 @@ export interface KnifeToolControllerProps<S> {
   /** 元の頂点を新しい片が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
   readonly reusableVertex?: () => VertexReuseCheck;
   /** `useKnifeTool` の同じ名前の口。 */
-  readonly cutRefusal: ((target: LeafFeature, result: SplitResult) => string | null) | undefined;
+  readonly cutRefusal: ((target: LeafFeature, result: SplitResult, inheritIndex: number) => string | null) | undefined;
   /** Resolve a clicked feature id → domain Feature (LEAF gate is in the hook). */
   readonly resolveFeature: ResolveFeature;
   /** Resolve the live vertex store for geometry. */
@@ -1355,6 +1355,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
           beyondNote={
             knife.state.result.cutsBeyondLine === true ? KNIFE_STRINGS.beyondLineNote : null
           }
+          refusal={knife.message}
           onSelect={(index) => knife.selectInheritor(index)}
           onConfirm={() => knife.confirmInheritor()}
           onCancel={() => knife.cancel()}

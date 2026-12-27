@@ -108,6 +108,13 @@
   background: #fff8e1;
   font-size: 13px;
 }
+/* 確定を断った理由。画面を巻き取っても見えるよう、ボタンと同じ下端の帯に置く。 */
+.knife-dialog__refusal {
+  flex: 1 1 100%;
+  margin: 0;
+  color: #a33;
+  font-size: 13px;
+}
 .knife-preview__tag {
   font-weight: 700;
   pointer-events: none;

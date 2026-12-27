@@ -34,7 +34,7 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import type { SplitEditProposal } from '../../domain/knife/index';
+import type { SplitEditProposal, SplitResult } from '../../domain/knife/index';
 import { SPLIT_REJECT_TEXT } from '../../domain/knife/messages';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { Command } from '../../domain/command/command';
@@ -182,6 +182,8 @@ function mountKnife(
     ) => GeoMultiPolygon | undefined;
     /** 対象の地物を解決する口（書類が替わって面が消える形に使う）。 */
     readonly resolveFeature?: (fid: typeof TARGET_ID) => Feature | undefined;
+    /** 切った形を断る口（既定は断らない）。 */
+    readonly cutRefusal?: (target: LeafFeature, result: SplitResult, inheritIndex: number) => string | null;
     readonly onTargetGone?: () => void;
     readonly onCommitted?: () => void;
     readonly onConflicts?: () => void;
@@ -230,7 +232,7 @@ function mountKnife(
       <OptionBar store={optionBar} />
       <AddDraftForm store={addDraft} />
       <KnifeToolController<S>
-        cutRefusal={undefined}
+        cutRefusal={extra.cutRefusal}
         store={store}
         optionBar={optionBar}
         addDraft={addDraft}
@@ -2290,6 +2292,25 @@ describe('飛び地の行き先（B69）', () => {
     const { snapshot } = h.startProcess.mock.calls[0]![0] as EditProposal<SplitEditProposal>;
     const created = snapshot.newFeature as LeafFeature;
     expect(created.shape.rings).toHaveLength(2);
+    h.unmount();
+  });
+
+  it('飛び地の切り口のために断ると、引き継ぎ先の画面に理由と次の操作を出し、行き先を変えると消える（B937）', () => {
+    const h = mountKnife(committed, withIslands(), undefined, {
+      cutRefusal: (_, result) => (result.edgeCuts.length > 2 ? '隣を壊すため。' : null),
+    });
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(-5, 6);
+    clickInput(28, 6);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.queryByTestId('knife-inheritor-refusal')).toBeNull();
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByRole('alert')).toHaveTextContent(`隣を壊すため。 ${KNIFE_STRINGS.islandsRefusalHint}`);
+    fireEvent.click(screen.getByTestId('knife-island-0-keep'));
+    expect(screen.queryByTestId('knife-inheritor-refusal')).toBeNull();
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.queryByTestId('knife-inheritor-dialog')).toBeNull();
     h.unmount();
   });
 
