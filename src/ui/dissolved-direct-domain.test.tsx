@@ -1753,6 +1753,26 @@ describe('最上位の地物として残った直轄領への編集を、でた�
       stop: 1880,
     },
   ] as const;
+  it('B1002: 国の復帰年からの記録を二度目の分割でもそのまま保つ', () => {
+    const before = MATERIALS[0].make();
+    const split = cut(17)(before, 1850);
+    expect(split).not.toBeNull();
+    const snapped = dragCorner('D', 'z1')(split!, 1700);
+    expect(snapped).not.toBeNull();
+    const again = cut(13)(snapped!, 1700);
+    expect(again).not.toBeNull();
+    expect(picture(again!, 1700)).not.toEqual(picture(snapped!, 1700));
+    const returnedEntries = (root: DomainRoot) => root.histories
+      .find((h) => h.featureId === F('D'))!.series.entries
+      .filter((entry) => entry.start.year >= 1900);
+    expect(returnedEntries(snapped!)).not.toHaveLength(0);
+    expect(returnedEntries(again!)).toEqual(returnedEntries(snapped!));
+    for (const year of [1900, 1950, 3000]) {
+      expect(picture(again!, year), String(year)).toEqual(picture(snapped!, year));
+    }
+    quiet(again!);
+  });
+
   const stepArb = (pool: ReadonlyArray<readonly [string, Step]>, years: readonly number[]) =>
     fc.record({ op: fc.nat({ max: pool.length - 1 }), year: fc.constantFrom(...years) });
 
