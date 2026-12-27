@@ -77,6 +77,7 @@ describe('B911: 歴史の錨の一覧の中では、Delete で地物の削除を
       await app.key('Delete');
       expect(app.has('delete-impact')).toBe(false);
       expect(app.has('anchor-delete-impact')).toBe(false);
+      expect(screen.getByText(PROPERTY_STRINGS.anchorDeleteKeyHint)).toBeInTheDocument();
     }
     expect(app.store.getState().domain).toBe(before);
     act(() => (document.activeElement as HTMLElement).blur());

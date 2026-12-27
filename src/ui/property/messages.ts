@@ -198,6 +198,8 @@ export const PROPERTY_STRINGS = {
   intervalEditFailedPrefix: '存続期間を変更できません: ',
   /** 歴史の錨の削除を断るときの頭（理由の文は存続期間の編集と同じなので、どちらの操作の断りかを頭で言う。B914）。 */
   anchorDeleteFailedPrefix: '歴史の錨を削除できません: ',
+  /** 歴史の錨の一覧で Delete を押したとき（B911）。 */
+  anchorDeleteKeyHint: '歴史の錨は Delete キーでは削除できません。歴史の錨を選択して、［この錨を削除］を押してください。',
 
   // -- detail panel (FR-99 / FR-98) ------------------------------------------
   openDetailButton: '詳細表示',
