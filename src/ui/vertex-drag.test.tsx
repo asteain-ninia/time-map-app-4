@@ -215,6 +215,25 @@ describe('斜めの辺の上に確定した頂点を、その中心を押して�
       expect(has(rig, 'B', [H[1]![0] + 1.92, H[1]![1] - 1.44])).toBe(true);
     });
   });
+
+  // 引いた線が、角 (10,10) か (0,0) をちょうど通る。1 回目は角か辺で止まり、次の引きで届く。
+  it.each<readonly [string, readonly LonLat[] | null, readonly LonLat[], LonLat]>([
+    ['親の凹んだ角', null, [[8.66, 8.88], [11.6, 3.8], [9.4, 4.2]], [12.68, 12.24]],
+    ['隣の面の下の角', [[0, 0], [12, 16], [-4, 28], [-16, 12]], [[-2.68, -0.24], [1.6, -6.2], [-0.6, -5.8]], [2.68, 0.24]],
+    ['隣の面の横の角', [[0, 0], [16, -12], [28, 4], [12, 16]], [[0, 2.5], [-6.2, -1.6], [-5.8, 0.6]], [0, -2.5]],
+  ])('%sをかすめて止まった頂点も、同じ目標へ引き直すと届く', (_, beside, ring, goal) => {
+    for (const steps of [1, 8]) {
+      const world = beside === null
+        ? [oneYear(face('B', { at: [[14, -18], [38, 14], [22, 26], [10, 10], [-6, 22], [-18, 6]] }, [{ at: ring }]))]
+        : [oneYear(face('A', { at: beside })), oneYear(face('B', { at: ring }))];
+      const rig = createEditRig(world, { centerLon: ring[0]![0], centerLat: ring[0]![1], zoom: 20, snapDistancePx: 0 });
+      rig.use(Y(1000), TOOL_ID.EditVertex, 'B');
+      rig.drag(ring[0]!, goal, steps);
+      const { lon, lat } = rig.dragged!.preview;
+      rig.drag([lon, lat], goal, steps);
+      expect(has(rig, 'B', goal)).toBe(true);
+    }
+  });
 });
 
 describe('目盛り 1〜2 個ぶんの細い斜めの面へ、頂点を引く（B870）', () => {
