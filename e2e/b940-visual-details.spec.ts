@@ -4,7 +4,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { serialize } from '../src/domain/persistence/index';
@@ -13,6 +13,7 @@ import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
 
 import {
+  jumpControls,
   jumpToYear,
   launchApp,
   leaveViewMode,
@@ -232,12 +233,12 @@ test('B948: 重なりの解決で、区切りの無い長い名前が、重な�
 test('B941: 地物の絞り込みの欄にも、ほかの欄と同じフォーカスの枠が出る', async () => {
   const { app, page } = await launchApp();
   try {
-    const outline = (testId: string): Promise<string> =>
-      page.getByTestId(testId).evaluate((el) => getComputedStyle(el).outline);
-    await page.getByTestId('unified-list-filter').focus();
-    const filter = await outline('unified-list-filter');
-    await page.getByTestId('bundle-expression').focus();
-    expect(filter).toBe(await outline('bundle-expression'));
+    const focusedOutline = async (field: Locator): Promise<string> => {
+      await field.focus();
+      return field.evaluate((el) => getComputedStyle(el).outline);
+    };
+    expect(await focusedOutline(page.getByTestId('unified-list-filter')))
+      .toBe(await focusedOutline(jumpControls(page).year));
   } finally {
     await app.close();
   }

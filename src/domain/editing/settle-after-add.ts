@@ -439,8 +439,31 @@ export function parentLeftLeafWithChildren(root: DomainProject, parentId: Featur
   return leafWithChildrenTimes(root, parentId, calendar).length > 0;
 }
 
-/** {@link parentLeftLeafWithChildren} が真になる年（見る年のうち）。古い順。 */
+/** 記録 1 式についての {@link leafWithChildrenTimes} の答え。記録は書き換えずに新しい配列で置き換えるので、配列を鍵にできる。 */
+const leafYearsByHistories = new WeakMap<
+  readonly FeatureHistory[],
+  { readonly calendar: Calendar; readonly byParent: Map<FeatureId, readonly TimePoint[]> }
+>();
+
+/**
+ * {@link parentLeftLeafWithChildren} が真になる年（見る年のうち）。古い順で、重複は無い。面の追加の確定は、整え直すか・
+ * 断るか・確定の後に知らせるかを同じ記録で決めるので、答えを覚えて 1 度だけ調べる。
+ */
 function leafWithChildrenTimes(root: DomainProject, parentId: FeatureId, calendar: Calendar): readonly TimePoint[] {
+  let known = leafYearsByHistories.get(root.histories);
+  if (known === undefined || known.calendar !== calendar) {
+    known = { calendar, byParent: new Map() };
+    leafYearsByHistories.set(root.histories, known);
+  }
+  let years = known.byParent.get(parentId);
+  if (years === undefined) {
+    years = findLeafWithChildrenTimes(root, parentId, calendar);
+    known.byParent.set(parentId, years);
+  }
+  return years;
+}
+
+function findLeafWithChildrenTimes(root: DomainProject, parentId: FeatureId, calendar: Calendar): readonly TimePoint[] {
   const times: TimePoint[] = [];
   for (const h of root.histories) {
     for (const e of h.series.entries) {
@@ -453,6 +476,7 @@ function leafWithChildrenTimes(root: DomainProject, parentId: FeatureId, calenda
   }
   return times
     .sort((a, b) => compare(a, b, calendar))
+    .filter((t, i, sorted) => i === 0 || compare(sorted[i - 1]!, t, calendar) !== 0)
     .filter((t) => isLeafWithChildrenAt(root, parentId, t, calendar));
 }
 

@@ -212,7 +212,7 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
   it('B102: 全体図では許容 px の内側でも、地図上の上限の度数より遠い頂点へは吸着しない', () => {
     const root = commit(emptyProject(), squareLeaf('f-a', 'v-a', 0, 0, 4));
     const wide = { enabled: true, vertex: true, tolerancePx: 50 };
-    // 2 px/度。頂点 (4,4) から 8 度 ＝ 16px。許容 50px の内側で、上限 7.3 度の外。
+    // 2 px/度。頂点 (4,4) から 8 度 ＝ 16px。許容 50px の内側で、上限 7.4 度の外。
     const low = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 2 }, wide);
     expect(low.resolveProximity({ lon: 12, lat: 4 }, ADD_TOOL_KIND.Face)).toBeNull();
     // 7 度なら上限の内側。
