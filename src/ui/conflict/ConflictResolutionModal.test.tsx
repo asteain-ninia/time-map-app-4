@@ -606,6 +606,13 @@ describe('重なる UI の入力層 (受け入れ基準 9, 教訓 5.14)', () => 
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it('画面の外を押しても、フォーカスは画面の中に残る', async () => {
+    renderModal([conflict('c1', FA, FB)]);
+    const dialog = screen.getByTestId('conflict-dialog');
+    await userEvent.click(screen.getByTestId('conflict-backdrop'));
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
   it('モーダル内のコントロールへ入力が確実に届く (透明層に奪われない)', async () => {
     const user = userEvent.setup();
     renderModal([conflict('c1', FA, FB)]);
