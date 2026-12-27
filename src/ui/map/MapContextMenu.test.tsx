@@ -1,11 +1,9 @@
-// MapContextMenu tests (FR-96 本結線): the DYNAMIC composeFor/onSelectItem render +
-// the LEGACY (App-compat) static render.
+// MapContextMenu tests (FR-96 本結線): the composeFor/onSelectItem render.
 //
-// The dynamic path renders the U36 composed items with their own enabled/disable
-// reason, fires onSelectItem(itemKind, model) on an enabled click, keeps a disabled
-// item inert, appends the 表示専用モード切替 view command, and opens NOTHING for a
-// NO_MENU. The legacy path (no composeFor) is the pre-existing 2-item static render so
-// the current App call is unchanged.
+// The menu renders the U36 composed items with their own enabled/disable reason, fires
+// onSelectItem(itemKind, model) on an enabled click, keeps a disabled item inert,
+// appends the 表示専用モード切替 view command, and shows only the view commands for a
+// NO_MENU.
 
 /// <reference types="@testing-library/jest-dom" />
 
@@ -86,8 +84,8 @@ function renderAndOpen(
       bindOpener={(o) => {
         opener = o;
       }}
-      {...(props.composeFor ? { composeFor: props.composeFor } : {})}
-      {...(props.onSelectItem ? { onSelectItem: props.onSelectItem } : {})}
+      composeFor={props.composeFor ?? (() => NO_MENU)}
+      onSelectItem={props.onSelectItem ?? vi.fn()}
       {...(props.onOpenChange ? { onOpenChange: props.onOpenChange } : {})}
       {...(props.surveyItemsFor ? { surveyItemsFor: props.surveyItemsFor } : {})}
       {...(props.onRemoveSurveyLine ? { onRemoveSurveyLine: props.onRemoveSurveyLine } : {})}
@@ -103,7 +101,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('MapContextMenu — DYNAMIC path (composeFor)', () => {
+describe('MapContextMenu — 組み立てた項目', () => {
   it('renders the composed items + a trailing view command', () => {
     renderAndOpen({ composeFor: () => leafModel, onSelectItem: vi.fn() });
     const menu = screen.getByTestId('context-menu');
@@ -353,16 +351,5 @@ describe('MapContextMenu — 項目の二重クリックの 2 回目を地図へ
       uninstall();
       map.remove();
     }
-  });
-});
-
-describe('MapContextMenu — LEGACY path (no composeFor, App-compat)', () => {
-  it('renders the static 削除 + 表示専用モード切替 via the shell ContextMenu', () => {
-    renderAndOpen({});
-    const menu = screen.getByTestId('context-menu');
-    expect(menu.querySelector(`[data-command="${COMMAND_ID.EditDelete}"]`)).not.toBeNull();
-    expect(menu.querySelector(`[data-command="${COMMAND_ID.ViewToggleViewMode}"]`)).not.toBeNull();
-    // No dynamic domain-item buttons in the legacy render.
-    expect(menu.querySelector('[data-item-kind]')).toBeNull();
   });
 });
