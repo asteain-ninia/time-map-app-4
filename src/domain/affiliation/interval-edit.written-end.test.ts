@@ -185,6 +185,7 @@ describe('B259: 国の終了年を消しても、下位領域の居ない年を 
     expect(writeEnd(writeEnd(start, 'P', 1000, 1500), 'P', 1000, null)).toEqual(start);
   });
 
+  // 今の動きを固定する。原則 6 と、延ばした期間をふつうの末端地物とする裁定のどちらを優先するかは、決まっていない（B994）。
   it('年を書いて延ばした期間の終了年を消すと、末端地物が終了年なしで続く', () => {
     const extended = writeEnd(country(undefined, [['c', 1000, 1500]]), 'P', 1000, 1800);
     expect(recordsOf(extended, 'P').at(-1)).toBe('1500→1800 leaf');
