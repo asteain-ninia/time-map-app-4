@@ -470,6 +470,32 @@ describe('国が終わっている年に、最上位の地物として残った�
     quiet(done);
   });
 
+  /** 直轄領が居る期間（`eras` と、その間の年で見る）。 */
+  const livesIn = (r: DomainRoot): number[] => eras.filter((y) => at(r, 'D', y) !== undefined);
+  it.each([
+    ['1960 年で終了する', null, (r: DomainRoot) => endHere(r, 'D', 1570, 1960), 1960, 2099],
+    ['終了年の欄に 1960 年を入力する', null, (r: DomainRoot) => setEnd(r, 'D', 1570, 1960), 1960, 2099],
+    ['2400 年で終了する', null, (r: DomainRoot) => endHere(r, 'D', 1570, 2400), 2400, 2599],
+    ['1960 年で終了する', 1400, (r: DomainRoot) => endHere(r, 'D', 1570, 1960), 1960, 2099],
+  ] as const)('続きの記録で%sと、最初の記録の終了年を %s へ変えても、続きの記録の終了年と、その先は残る', (_name, input, op, from, to) => {
+    const done = setEnd(op(setEnd(fourTimes(), 'D', 1000, 1450)), 'D', 1000, input);
+    expect(livesIn(done)).toEqual(eras.filter((y) => !(y >= from && y <= to) && !(input !== null && y >= input && y < 1570)));
+    quiet(done);
+  });
+
+  it.each([[1570, 1600, 2100], [2100, 2200, 2200]])('国の戻る年を %s 年から %s 年へ動かした後でも、続きの記録に入力した終了年は残る', (from, to, back) => {
+    const ended = endHere(setEnd(fourTimes(), 'D', 1000, 1450), 'D', 1570, 1960);
+    const moved = interval(ended, 'P', from, { op: ANCHOR_INTERVAL_OP.ChangeStart, newStart: Y(to) });
+    const done = setEnd(moved, 'D', 1000, null);
+    expect(livesIn(done)).toEqual(eras.filter((y) => y < 1960 || y >= back));
+    quiet(done);
+  });
+
+  it('最初の記録を国の居る年で終わらせると、続きの記録に入力した終了年より先にも直轄領は残らない', () => {
+    const ended = setEnd(setEnd(fourTimes(), 'D', 1000, 1960), 'D', 2100, 2400);
+    expect(livesIn(setEnd(ended, 'D', 1000, 1750))).toEqual(eras.filter((y) => y < 1750));
+  });
+
   it('終了年を入力し直しても、国の戻る年から名前を変えた記録と、その記録に入力した終了年は変わらない', () => {
     const renamed = edit(setEnd(fourTimes(), 'D', 1000, 1450), 'D', 1570, rename);
     const done = setEnd(setEnd(renamed, 'D', 1000, 1400), 'D', 1000, 1350);
