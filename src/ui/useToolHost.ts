@@ -20,6 +20,7 @@ import type { NextTargetPreference } from '../domain/selection';
 import { PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
 import type { AddCommittedInfo } from './add/useAddTool';
 import { addParentNotSettledNote } from './add-settle-note';
+import { addDepthNote } from './add-depth-note';
 import { openMovedDestinationsInLedger } from './discovery/open-moved-destinations';
 import { ringEditNotInNewerText } from './ring-edit/newer-anchors';
 import { APP_STRINGS } from './shell/strings';
@@ -265,11 +266,16 @@ export function useToolHost({
       at: TimePoint,
     ): ReturnType<RecordAddCommit> => {
       const gone = recordCommit(result, preference, at);
-      if (result.status !== PROCESS_STATUS.Committed) return { parentNote: null, gone };
+      if (result.status !== PROCESS_STATUS.Committed) return { parentNote: null, depthNote: null, gone };
       // 上位領域がどこかの年で末端のまま残っていれば言う（判定は `add-settle-note.ts`。単体で固定）。
-      return { parentNote: addParentNotSettledNote(result.state, newFeatureId, at, calendar), gone };
+      const live = store.getState();
+      return {
+        parentNote: addParentNotSettledNote(result.state, newFeatureId, at, calendar),
+        depthNote: addDepthNote(live.domain, newFeatureId, at, live.displayControl, live.filter),
+        gone,
+      };
     },
-    [recordCommit, calendar],
+    [recordCommit, calendar, store],
   );
 
   const onAddCommitted = useCallback(
@@ -279,7 +285,7 @@ export function useToolHost({
       committed?: AddCommittedInfo,
     ) => {
       // 重なりの無い追加では上位領域は無くならない（下位領域が増えるだけ）ので、`gone` は使わない。
-      const { parentNote: notSettled } = recordAddCommit(
+      const { parentNote: notSettled, depthNote } = recordAddCommit(
         result,
         newFeatureId,
         { featureId: newFeatureId },
@@ -287,12 +293,13 @@ export function useToolHost({
       );
       // 上位領域を整えられなかったことを先に言う（B39。黙らない）。
       // どの文の後にも、描いた輪郭を書き直したことを続ける（B665）。
-      const sayJoined = (): void => {
+      const sayNotes = (): void => {
         if (result.status === PROCESS_STATUS.Committed && committed?.endsJoined === true) announceAfterResult(APP_STRINGS.addedEndsJoined);
+        if (depthNote !== null) announceAfterResult(depthNote);
       };
       if (notSettled !== null) {
         announceResult(notSettled);
-        sayJoined();
+        sayNotes();
         return;
       }
       // 増分 3: **吸着して境界を共有したことを、状態行の「直前の結果」に日本語で出す**
@@ -306,7 +313,7 @@ export function useToolHost({
           isLine ? APP_STRINGS.lineAddedWithSharedVertices(shared) : APP_STRINGS.addedWithSharedVertices(shared),
         );
       }
-      sayJoined();
+      sayNotes();
     },
     [recordAddCommit, store, announceResult, announceAfterResult],
   );

@@ -39,11 +39,11 @@ export type RecordCommit = (
 
 /**
  * 追加の確定を記録し、上位領域が末端のまま残ったときの添え書き `parentNote` と、{@link RecordCommit} の返す文 `gone` を
- * 返す。
+ * 返す。選択を外すと深さで見えなくなるときの添え書きは `depthNote`。
  */
 export type RecordAddCommit = (
   result: ProcessResult<DomainRoot>,
   newFeatureId: FeatureId,
   preference: NextTargetPreference | undefined,
   at: TimePoint,
-) => { readonly parentNote: string | null; readonly gone: string };
+) => { readonly parentNote: string | null; readonly depthNote: string | null; readonly gone: string };

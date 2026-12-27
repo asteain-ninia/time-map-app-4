@@ -147,6 +147,8 @@ test.describe('B39 — 面の中に子を描くと、確定でその場で平ら
       expect(parentId).not.toBe('');
       // 既定は 3 人とも親（1 人目で生まれた直轄領は候補に出ない）。
       expect(await drawChild(page, { x: cx + 10, y: cy - 70, half: 30 }, '子1')).toBe(parentId);
+      // B589: 深さ 0 のまま子を追加すると、選択を外した後の表示を知らせる。
+      await expect(page.getByTestId('statusbar-result')).toContainText('選択を外すと下位領域は見えなくなります。地図の上にある「深さ」を 1 にすると常に表示されます。');
       // 1 人目の確定で、親は形を持つ末端ではなくなる（直轄領が残りの土地を持つ）。
       expect((await leafReport(page, { names: ['親'] })).entries).toHaveLength(0);
       expect((await leafReport(page, { names: ['親 直轄領'] })).entries).toHaveLength(1);
