@@ -11,6 +11,7 @@ import { REUSE_ALWAYS, seedFromGroups } from '../vertex-reuse';
 import { vertexCoordKey } from '../vertex-weld';
 import {
   combineWorldAreas,
+  combineWorldAreasSteps,
   divideWorldArea,
   normalizedWorldArea,
   WORLD_AREA_FAILURE,
@@ -712,5 +713,26 @@ describe('ちょうど 180 度離れた 2 点の輪', () => {
         ? ['outside', 'inside', 'outside', 'inside', 'inside', 'outside', 'inside', 'boundary']
         : ['inside', 'outside', 'inside', 'outside', 'outside', 'inside', 'outside', 'boundary'],
     });
+  });
+});
+
+describe('面の計算を区切って進める', () => {
+  it.each(['union', 'difference', 'intersection'] as const)('%s は、展開・集合演算・縁の取り出しの後で区切り、答えは変わらない', (op) => {
+    const other = land(box(0, 30, 50, 60));
+    const steps = combineWorldAreasSteps(op, cap, other);
+    let pauses = 0;
+    let step = steps.next();
+    for (; step.done !== true; step = steps.next()) pauses += 1;
+    expect(pauses).toBe(3);
+    expect(step.value).toEqual(combineWorldAreas(op, cap, other));
+  });
+
+  it('読めない輪は、区切って進めても断る', () => {
+    // 北極での幅は 120 度、南極での幅は 240 度。どちらのつなぎ方でも閉じない。
+    const uneven = land(ordinaryRing(points([0, 90], [0, 10], [-60, -10], [0, -90], [180, -10], [120, 10])));
+    const steps = combineWorldAreasSteps('union', uneven, []);
+    let step = steps.next();
+    while (step.done !== true) step = steps.next();
+    expect(step.value).toEqual({ ok: false, reason: WORLD_AREA_FAILURE.Unreadable });
   });
 });

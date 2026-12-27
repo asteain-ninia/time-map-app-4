@@ -25,6 +25,7 @@ import { insideAny, type TimeInterval } from '../affiliation/series-intervals';
 import { recordInSeriesAt } from '../editing/containing-history';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { samePointAcrossSeam } from '../geo/seam';
+import { toCell } from '../geometry/quantize';
 import { firstOwnerHistories, recordedSliceAt } from '../hierarchy/existence';
 import { buildForest, leafDescendantIds } from '../hierarchy/forest';
 import { asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
@@ -143,6 +144,47 @@ function ringsKey(shape: Shape, pointOf: (id: VertexId) => string): string {
     .join('|');
 }
 
+/** 形と、その頂点の体。 */
+interface KeyedPart {
+  readonly shape: Shape;
+  readonly store: VertexStore;
+}
+
+/**
+ * 比べる時だけ文字列にする鍵。鍵の文字列は頂点の数だけの数を書き出すので、時点ごとに全部を作ると合体の予告と確定が
+ * 長く止まる（B537）。違う形の多くは `latSum` だけで見分ける。
+ */
+interface LazyKey {
+  readonly parts: readonly KeyedPart[];
+  /** 頂点の緯度（目盛りの整数）の和を 32 ビットに詰めた数。輪の順・始点・向きによらず、文字列の鍵が同じなら必ず同じ。 */
+  readonly latSum: number;
+  readonly text: () => string;
+}
+
+function lazyKey(parts: readonly KeyedPart[], keyOf: (shape: Shape, store: VertexStore) => string): LazyKey {
+  let latSum = 0;
+  for (const { shape, store } of parts) {
+    for (const ring of shape.rings) {
+      for (const id of ring.vertexIds) {
+        const vertex = getVertex(store, id);
+        if (vertex !== undefined) latSum = (latSum + (toCell(vertex.coordinate.lat) | 0)) | 0;
+      }
+    }
+  }
+  let text: string | undefined;
+  return { parts, latSum, text: () => (text ??= parts.map((p) => keyOf(p.shape, p.store)).sort().join('/')) };
+}
+
+/** 2 つの鍵の文字列が同じか。 */
+function sameKey(a: LazyKey | undefined, b: LazyKey | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined || a.latSum !== b.latSum) return false;
+  const sameRecords =
+    a.parts.length === b.parts.length &&
+    a.parts.every((p, i) => p.shape === b.parts[i]!.shape && p.store === b.parts[i]!.store);
+  return sameRecords || a.text() === b.text();
+}
+
 /** 輪の番号を `idOf` で付け替えた形（穴・飛び地の親の輪の指し先も一緒に）。 */
 function withRingIds(shape: Shape, idOf: (ring: Ring) => RingId): Shape {
   const ids = new Map<RingId, RingId>(shape.rings.map((ring) => [ring.id, idOf(ring)]));
@@ -227,20 +269,24 @@ export interface TargetLand {
   readonly leaves: readonly LeafRecord[];
   /** 自分の土地が無い集約地物の、下位領域 1 つ（先頭の決まり）。 */
   readonly childOnly: readonly LeafRecord[];
-  /** 土地の鍵（頂点の番号込み。変わったかを見る）。 */
-  readonly key: string;
 }
 
-const landOutlines = new WeakMap<TargetLand, string>();
-/** 主体の土地の輪郭の鍵（番号だけが替わったかを見る）。次の時点でも比べるので、土地ごとに覚える。 */
-const landOutline = (land: TargetLand): string => {
-  let key = landOutlines.get(land);
-  if (key === undefined) {
-    key = [...land.leaves, ...land.childOnly].map((l) => outlineKey(l.feature.shape, l.store)).sort().join('/');
-    landOutlines.set(land, key);
-  }
-  return key;
-};
+/** 土地の鍵を作る口。次の時点でも比べるので、土地ごとに覚える。 */
+function landKeyBy(keyOf: (shape: Shape, store: VertexStore) => string): (land: TargetLand) => LazyKey {
+  const keys = new WeakMap<TargetLand, LazyKey>();
+  return (land) => {
+    let key = keys.get(land);
+    if (key === undefined) {
+      const parts = [...land.leaves, ...land.childOnly].map(({ feature, store }) => ({ shape: feature.shape, store }));
+      keys.set(land, (key = lazyKey(parts, keyOf)));
+    }
+    return key;
+  };
+}
+/** 主体の土地の鍵（頂点の番号込み。変わったかを見る）。 */
+const landKey = landKeyBy(shapeKey);
+/** 主体の土地の輪郭の鍵（番号だけが替わったかを見る）。 */
+const landOutline = landKeyBy(outlineKey);
 
 /** `featureId` を上位領域に指す直轄領の記録を、どれかの年に持つ歴史（記録の並び）。 */
 export function directDomainHistoriesOf(
@@ -298,7 +344,7 @@ export function createLandReader(
             .flatMap((id) => leafAt(id, at))
             .slice(0, 1)
         : [];
-    return { featureId, leaves, childOnly, key: [...leaves, ...childOnly].map((l) => shapeKey(l.feature.shape, l.store)).sort().join('/') };
+    return { featureId, leaves, childOnly };
   };
 }
 
@@ -375,24 +421,28 @@ export function walkMergedLand(input: MergedLandInput):
   const remaps: MergeSeriesRemap[] = [];
   let previous = start?.lands ?? [];
   let shape = start?.shape ?? input.ringsOf;
-  let key = start === undefined ? undefined : shapeKey(start.shape, createVertexStore(start.vertices));
-  let outline = start === undefined ? undefined : outlineKey(start.shape, createVertexStore(start.vertices));
+  const startParts = start && [{ shape: start.shape, store: createVertexStore(start.vertices) }];
+  let key = startParts && lazyKey(startParts, shapeKey);
+  let outline = startParts && lazyKey(startParts, outlineKey);
   for (const t of input.times) {
     const lands = landsAt(t);
     const before = previous;
     previous = lands;
     const beforeOf = (l: TargetLand): TargetLand | undefined => before.find((b) => b.featureId === l.featureId);
-    const touched = lands.filter((l) => beforeOf(l)?.key !== l.key);
+    const touched = lands.filter((l) => {
+      const was = beforeOf(l);
+      return was === undefined || !sameKey(landKey(was), landKey(l));
+    });
     const ended = before.filter((b) => !lands.some((l) => l.featureId === b.featureId)).map((b) => b.featureId);
     if (touched.length === 0 && ended.length === 0) continue;
     // 前の時点から、結果地物の輪郭が `next`（土地が無ければ undefined）に変わるときの、形の変わった主体。
-    const changedInto = (next: string | undefined): readonly FeatureId[] => {
-      if (next === outline) return [];
+    const changedInto = (next: LazyKey | undefined): readonly FeatureId[] => {
+      if (sameKey(next, outline)) return [];
       outline = next;
       return touched
         .filter((l) => {
           const was = beforeOf(l);
-          return was === undefined || landOutline(was) !== landOutline(l);
+          return was === undefined || !sameKey(landOutline(was), landOutline(l));
         })
         .map((l) => l.featureId);
     };
@@ -424,12 +474,12 @@ export function walkMergedLand(input: MergedLandInput):
       remaps.push({ at: t, remap, vertices: land.vertices });
       naming.add(remap, land.vertices);
     }
-    const landStore = createVertexStore(land.vertices);
-    const nextKey = shapeKey(land.shape, landStore);
-    if (nextKey === key) continue;
+    const landParts = [{ shape: land.shape, store: createVertexStore(land.vertices) }];
+    const nextKey = lazyKey(landParts, shapeKey);
+    if (sameKey(nextKey, key)) continue;
     key = nextKey;
     shape = shape === undefined ? land.shape : ringIdsFromPreviousYear(shape, land.shape);
-    const changed = changedInto(outlineKey(land.shape, landStore));
+    const changed = changedInto(lazyKey(landParts, outlineKey));
     steps.push({ at: t, land: { shape, vertices: land.vertices }, changed, ended });
   }
   return { kind: 'ok', steps, remaps };

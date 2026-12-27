@@ -88,6 +88,15 @@ function buildExistingSeed(cited: ReadonlyMap<VertexId, Vertex>, reusable: Verte
   return seedFromGroups(byKey, reusable);
 }
 
+/**
+ * 旧→新の頂点の対応。輪が元の id のまま引いている頂点（`byCoord` の値にある id）は、自分の点に当たるので対応が要らない。
+ * 普通はほとんどがこれなので、残りだけ座標の鍵を作って引く（B537）。
+ */
+function remapOf(cited: ReadonlyMap<VertexId, Vertex>, byCoord: ReadonlyMap<string, VertexId>): VertexRemap {
+  const kept = new Set(byCoord.values());
+  return buildRemap(cited, [...cited.keys()].filter((id) => !kept.has(id)), [byCoord]);
+}
+
 /** 2 つの形が、輪の並びも点の座標も全く同じか。 */
 function sameRings(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
   return (
@@ -140,7 +149,7 @@ function uniteAroundWorld(
   if (built === undefined) return { kind: 'union-rejected' };
   const { shape, byCoord } = built;
   if (!isAlternationValid(shape)) return { kind: 'hierarchy' };
-  return { kind: 'ok', shape, vertices: pool.vertices, remap: buildRemap(cited, cited.keys(), [byCoord]) };
+  return { kind: 'ok', shape, vertices: pool.vertices, remap: remapOf(cited, byCoord) };
 }
 
 /**
@@ -205,6 +214,6 @@ function unitePlanar(
     kind: 'ok',
     shape: built.shape,
     vertices: pool.vertices,
-    remap: buildRemap(cited, cited.keys(), [built.byCoord]),
+    remap: remapOf(cited, built.byCoord),
   };
 }
