@@ -225,16 +225,12 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
     expect(targetOf(unsorted, 50)).toEqual(want);
   });
 
-  it('空の系列と、自分の系列が無い地物は、打つ錨が無いと断る（読み込みの検査が空の系列を止める）', () => {
+  it('どの年からも無くなった地物は、その年にはもう存在しないと言う（空の系列は読み込みの検査が止める）', () => {
     const empty: AnchorSeries = { entries: [] };
-    expect(targetOf(empty, 170)).toEqual({
-      kind: 'refused',
-      message: PROPERTY_STRINGS.endHereNoOwnSeries,
-    });
     const none: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
     expect(endHereTargetOf(none, fid('own'), timePointYear(170), greg)).toEqual({
       kind: 'refused',
-      message: PROPERTY_STRINGS.endHereNoOwnSeries,
+      message: goneAt(170),
     });
     const project: DomainProject = {
       histories: [{ featureId: fid('own'), series: empty }],
@@ -464,17 +460,6 @@ describe('下位領域の「この年で終了する」（B58: 開くときに�
       expect(detectRecordsOutsideOwnSeries(ended.histories)).toEqual([]);
       expect(checkConsistency(ended, CAL).inconsistencies).toEqual([]);
     }
-  });
-
-  it('揃えずに開いた形（自分の系列を持たない下位領域）では、押しても上位領域を終わらせず、打つ錨が無いと断る', () => {
-    // 開く流れは、この形を確かめずに揃えるか、揃えられない形なら修復のダイアログで揃えるので、ファイルを開いて
-    // この形に届くことは無い（B58 の段階 2 の後半）。守りとして残し、計画の B58-5 で見直す。終わりを上位領域の錨に
-    // 打たない。
-    const file = nestedFile();
-    expect(pressEndHere(file, fid('a'), 1500, 'no-draft')).toEqual({
-      status: [PROPERTY_STRINGS.endHereNoOwnSeries],
-      ended: null,
-    });
   });
 
   it('自分の歴史の錨とほかの地物の歴史の錨に分かれた形（B232）も、開くと揃い、その年で押せば終わる', () => {

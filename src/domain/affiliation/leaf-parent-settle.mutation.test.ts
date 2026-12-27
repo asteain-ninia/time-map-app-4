@@ -430,36 +430,4 @@ describe('存続期間の編集でできた末端の上位領域の後始末', (
     expect(r.reason.parentName).toBe('leaf-P');
   });
 
-  it('作り替えられずに残る形を断るとき、上位領域自身の記録が無い年でも名前を引く', () => {
-    // P 自身の記録は 1000〜1100 年だけ。1100 年からは R の錨に P の末端の写しと、P を指す S の写しが載るが、
-    // S 自身の記録は Q の下なので、作り替えの子として数えられず形が残る。
-    const p = leafTile('P', 0, 0, 20, 10);
-    const sQ = leafTile('S', 0, 0, 10, 10, 'Q', [p]);
-    const sP = leafTile('S', 0, 0, 10, 10, 'P', [p]);
-    const rTile = leafTile('R', 30, 0, 10, 10);
-    const before = [
-      hist('P', [entry('P', 1000, [p.feature], p.vertices, 1100)]),
-      hist('S', [entry('S', 1100, [sQ.feature], sQ.vertices)]),
-      hist('R', [entry('R', 1100, [rTile.feature], rTile.vertices)]),
-    ];
-    const after = [
-      before[0]!,
-      before[1]!,
-      hist('R', [
-        entry(
-          'R',
-          1100,
-          [rTile.feature, p.feature, sP.feature],
-          [...rTile.vertices, ...p.vertices, ...sP.vertices],
-          null,
-          'anchor-R-1100',
-        ),
-      ]),
-    ];
-    const r = settleLeafParentsAfterIntervalEdit(before, after, calendar);
-    expect(r.ok).toBe(false);
-    if (r.ok || r.reason.code !== 'parentLeafWithChildren') throw new Error(`断り方が違う: ${JSON.stringify(r)}`);
-    expect(r.reason.at.year).toBe(1100);
-    expect(r.reason.parentName).toBe('leaf-P');
-  });
 });

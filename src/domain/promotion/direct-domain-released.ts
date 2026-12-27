@@ -19,7 +19,8 @@
 // 何もしない。追加の前の状態から削り直すには、後始末を競合解決の後へ回す必要があり、重なりの検出が整えた後の状態を
 // 見る作り（B39）とぶつかる。逆の向きの 1 人目の元の角は、2 人目を足す前から直轄領が引いているので、削り直しでも残る。
 
-import { effectiveEnd, resolveAt } from '../anchor-series';
+import { effectiveEnd } from '../anchor-series';
+import { findHistoryIn, recordInSeriesAt } from '../editing/containing-history';
 import { wayOfShortRingEdge } from '../editing/edge-way';
 import { shareSplitVertices, shortRingFinish } from '../editing/shared-edge-insert';
 import { breaksCollinearRewrite, dropCollinearVertex, insertCollinearVertex, type CollinearEdge } from '../editing/shape-neutral-vertex';
@@ -55,17 +56,14 @@ export function dropReleasedDirectDomainVertices(
   if (released.size === 0) return after;
 
   const targets = new Map<VertexId, Set<FeatureId>>();
-  for (const { series } of after.histories) {
-    const r = resolveAt(series, time, calendar);
-    if (r.kind !== 'present') continue;
-    for (const f of r.entry.anchor.snapshot.features) {
-      if (!isDirectDomainLeaf(f)) continue;
-      for (const id of referencedVertexIds(f)) {
-        if (!released.has(id)) continue;
-        const owners = targets.get(id) ?? new Set<FeatureId>();
-        owners.add(f.id);
-        targets.set(id, owners);
-      }
+  for (const { featureId, series } of after.histories) {
+    const f = recordInSeriesAt(series, featureId, time, calendar)?.feature;
+    if (f === undefined || !isDirectDomainLeaf(f)) continue;
+    for (const id of referencedVertexIds(f)) {
+      if (!released.has(id)) continue;
+      const owners = targets.get(id) ?? new Set<FeatureId>();
+      owners.add(featureId);
+      targets.set(id, owners);
     }
   }
 
@@ -140,19 +138,19 @@ function hangsOnPriority(
   }
   const holders: Span[] = [];
   const priorities: Span[] = [];
-  for (const { series: { entries } } of histories) {
+  for (const { featureId, series: { entries } } of histories) {
+    const isPriority = featureId === priorityId;
     entries.forEach((entry, i) => {
       const { features, vertices: store } = entry.anchor.snapshot;
-      for (const feature of features) {
-        const isPriority = feature.id === priorityId;
-        if (!isPriority && !(store.byId.has(id) && holds(feature) && referencedVertexIds(feature).includes(id))) continue;
-        (isPriority ? priorities : holders).push({
-          start: entry.start,
-          end: effectiveEnd(entries, i, calendar),
-          store,
-          feature,
-        });
-      }
+      const feature = features.find((f) => f.id === featureId);
+      if (feature === undefined) return;
+      if (!isPriority && !(store.byId.has(id) && holds(feature) && referencedVertexIds(feature).includes(id))) return;
+      (isPriority ? priorities : holders).push({
+        start: entry.start,
+        end: effectiveEnd(entries, i, calendar),
+        store,
+        feature,
+      });
     });
   }
   return holders.some((held) => {
@@ -170,19 +168,14 @@ function hangsOnPriority(
   });
 }
 
-/** その年に地物が載る歴史の錨から、地物と頂点表を引く。 */
+/** その年に効いている歴史の錨から、地物と頂点表を引く。 */
 function locate(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
   time: TimePoint,
   calendar: Calendar,
 ): { readonly feature: Feature; readonly store: VertexStore } | undefined {
-  for (const { series } of histories) {
-    const r = resolveAt(series, time, calendar);
-    if (r.kind !== 'present') continue;
-    const snap = r.entry.anchor.snapshot;
-    const feature = snap.features.find((f) => f.id === featureId);
-    if (feature !== undefined) return { feature, store: snap.vertices };
-  }
-  return undefined;
+  const own = findHistoryIn(histories, featureId);
+  const record = own === undefined ? undefined : recordInSeriesAt(own.history.series, featureId, time, calendar);
+  return record === undefined ? undefined : { feature: record.feature, store: record.entry.anchor.snapshot.vertices };
 }

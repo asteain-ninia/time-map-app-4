@@ -7,7 +7,7 @@ import { createLeafFeature } from '../src/domain/feature';
 import { quantizeCoordinate } from '../src/domain/geometry/quantize';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../src/domain/ids';
 import { serialize, type DomainProject } from '../src/domain/persistence';
-import { createShape, createTerritoryRing, createHoleRing } from '../src/domain/ring';
+import { createShape, createTerritoryRing, createHoleRing, type Ring } from '../src/domain/ring';
 import { getCalendar } from '../src/domain/time/calendar';
 import { timePointYear } from '../src/domain/time/time-point';
 import { createVertex, createVertexStore } from '../src/domain/vertex';
@@ -25,7 +25,7 @@ const histories = Array.from({ length: 861 }, (_, i) => {
   const points = [...steps.map(t => ({ lon: x + 10 * t, lat: y })), ...steps.map(t => ({ lon: x + 10, lat: y + 5 * t })), ...steps.map(t => ({ lon: x + 10 - 10 * t, lat: y + 5 })), ...steps.map(t => ({ lon: x, lat: y + 5 - 5 * t }))];
   const warp = (pt: { lon: number; lat: number ;}) => quantizeCoordinate(mode === 'wave' ? { lon: pt.lon + .35 * Math.sin(pt.lat * .31), lat: pt.lat + .2 * Math.sin(pt.lon * .37) } : { lon: pt.lon + .23 * Math.sin(pt.lat * .91) + .035 * Math.sin(pt.lat * 3.17), lat: pt.lat + .22 * Math.sin(pt.lon * .79) + .037 * Math.sin(pt.lon * 2.81) });
   const vs = points.map(warp).map(p => createVertex(asVertexId('v-' + p.lon + ',' + p.lat), p));
-  const rid = asRingId(id + '-outer'), rings = [createTerritoryRing(rid, vs.map(v => v.id))];
+  const rid = asRingId(id + '-outer'), rings: Ring[] = [createTerritoryRing(rid, vs.map(v => v.id))];
   if (i < 365) {
     const addHole = (ps: readonly { lon: number; lat: number }[], suffix: string) => {
       const hole = ps.map(warp).map(p => {

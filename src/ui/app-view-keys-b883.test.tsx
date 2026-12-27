@@ -100,6 +100,14 @@ describe.each([['閲覧のみ', false], ['編集可能', true]] as const)('B883:
     expect(app.store.getState().projectDirty).toBe(false);
   });
 
+  it('深さが表示中の年の上限を超えているときも、Shift+] は上限の数字を言う', async () => {
+    const app = await mount(editable);
+    act(() => app.store.getState().setGlobalDepth(4));
+    await depthUp(app);
+    expect(depthOf(app)).toBe(4);
+    expect(app.text('statusbar-result')).toContain(VIEW_COMMAND_TEXT.depthAtMax(1));
+  });
+
   it('Shift の無い [ と ] は歴史の錨の移動のままで、深さは変えない', async () => {
     const app = await mount(editable);
     select(app);
@@ -150,6 +158,19 @@ describe('B883: ほかの単一キーと同じ所で止まる', () => {
     await press(app, { isComposing: true });
     expect(seen(app)).toEqual(before);
     field.remove();
+  });
+
+  it('確認の画面が開いている間は効かない', async () => {
+    const app = await mount(true);
+    select(app);
+    await app.flush();
+    await app.key('Delete');
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    const before = seen(app);
+    await press(app);
+    await depthDown(app);
+    expect(seen(app)).toEqual(before);
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
   });
 
   it('作図中は効かず、使えない理由が出る', async () => {

@@ -3,7 +3,7 @@
 // （B136 の直しへの GPT の審査 1〜3 回目。合成の形の単体テストは `apply-proposal.neighbour-anchors.test.ts`）。
 //
 // 形: A=(0,0)-(10,10)。右の辺 s1–s2 を B=(10,0)-(20,10) と、下の辺 a0–s1 を隣の面 L（l0, a0, s1, l3）と、
-// 上の辺 a3–s2 を集約地物 G の子 C=(0,10)-(10,20)（G の錨の中身に埋まる）と共有する。無作為に、A に
+// 上の辺 a3–s2 を集約地物 G の子 C=(0,10)-(10,20)（C も自分の歴史を持つ）と共有する。無作為に、A に
 // 二つ目の領土 [-10,0]×[-10,0] を足し、その接点 (0,0) を a0 とは別の id q で引かせ、隣の面 L2（a0, u, q）に
 // 同じ座標の別 id 2 つを引かせる。後の年 y1 < y2 < y3 に、頂点のうち無作為に選んだものが同じ id のまま
 // 1 回だけ動き、無作為にその後の年に元の座標へ戻る（共有する頂点はそれを引く履歴の全部で同じ年に同じだけ
@@ -204,12 +204,12 @@ const worldArb: fc.Arbitrary<World> = fc
       nil: undefined,
     }),
     l2Anchors: picks3,
-    gAnchors: picks3,
+    cAnchors: picks3,
     aEnds: fc.boolean(),
     aEndIndex: fc.integer({ min: 0, max: 3 }),
     aAnchors: picks3,
   })
-  .map(({ t, years, moves, two, bAnchors, lAnchors, lBare, l2Anchors, gAnchors, aEnds, aEndIndex, aAnchors }) => {
+  .map(({ t, years, moves, two, bAnchors, lAnchors, lBare, l2Anchors, cAnchors, aEnds, aEndIndex, aAnchors }) => {
     const schedule = new Map<string, Move>();
     for (const m of moves) {
       // 動いた先が、ほかの頂点の元の座標や動いた先と重ならないように、経度の端数を頂点ごとに変える
@@ -247,16 +247,14 @@ const worldArb: fc.Arbitrary<World> = fc
     });
 
     const gId = asFeatureId('G');
-    const gMake = (n: string): Feature[] => [
-      createAggregateFeature(gId, createBasicAttributes(`G@${n}`, 0, 3000), COLOR),
-      leafOf('C', n, C_IDS, gId),
-    ];
+    const gMake = (n: string): Feature[] => [createAggregateFeature(gId, createBasicAttributes(n, 0, 3000), COLOR)];
 
     const histories = [
       historyOf('A', aSpecs, schedule, aEnd),
       historyOf('B', simple(B_IDS, (n) => [leafOf('B', n, B_IDS)], bAnchors), schedule, null),
       historyOf('L', lSpecs, schedule, null),
-      historyOf('G', simple(C_IDS, gMake, gAnchors), schedule, null),
+      historyOf('G', [{ year: 0, ids: [], make: gMake }], schedule, null),
+      historyOf('C', simple(C_IDS, (n) => [leafOf('C', n, C_IDS, gId)], cAnchors), schedule, null),
     ];
     if (two) {
       histories.push(historyOf('L2', simple(L2_IDS, (n) => [leafOf('L2', n, L2_IDS)], l2Anchors), schedule, null));
@@ -599,7 +597,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         assertSharingKept(after, owners, new Set(), times, null);
         assertOriginalIdsKept(after, toEditProposal(proposal, timePointYear(t)).snapshot.vertexRemap, pieces);
         // L2 は同じ座標の別の頂点 a0・q を 1 つの輪で引くので、畳む付け替えを前の年へ入れられず、分けた年に錨が立つことがある。
-        assertNeighbourAnchorsKept(root, after, ['B', 'L', 'G']);
+        assertNeighbourAnchorsKept(root, after, ['B', 'L', 'G', 'C']);
         assertEarlierSharingKept(root, after, 0);
         // 継承先の後ろの錨は分ける前の形で新しい片と重なり、切り口がその辺の途中に乗る（画面では確定の前の重なりの
         // 競合解決で削られる）ので、T 字は継承先を除いて見る。

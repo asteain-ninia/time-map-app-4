@@ -32,22 +32,13 @@ import {
   commitSquareFaceRecording,
 } from '../helpers';
 import { placeSquareScene } from './scene-layout';
+import { createExploration } from './explore-probes';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
 mkdirSync(shotDir, { recursive: true });
 
-interface Anomaly {
-  readonly kind: string;
-  readonly detail: string;
-}
-
-const anomalies: Anomaly[] = [];
-function record(kind: string, detail: string): void {
-  anomalies.push({ kind, detail });
-
-  console.log(`BUGHUNT:${kind}: ${detail}`);
-}
+const { anomalies, record, activeFeature, attachListeners } = createExploration();
 
 let shotN = 0;
 async function shot(page: Page, label: string): Promise<void> {
@@ -61,31 +52,6 @@ async function shot(page: Page, label: string): Promise<void> {
   }
 }
 
-function attachListeners(page: Page): void {
-  page.on('console', (msg) => {
-    const type = msg.type();
-    const text = msg.text();
-    if (text.startsWith('BUGHUNT')) return; // our own scraping lines
-    if (type === 'error') {
-      record('console.error', text);
-    } else if (type === 'warning') {
-      if (/Warning:|React|Each child|deprecated|act\(/i.test(text)) {
-        record('react.warning', text);
-      } else {
-        record('console.warning', text);
-      }
-    }
-  });
-  page.on('pageerror', (err) => record('pageerror', `${err.name}: ${err.message}`));
-  page.on('crash', () => record('page.crash', 'renderer crashed'));
-  void page.addInitScript(() => {
-    window.addEventListener('unhandledrejection', (ev) => {
-
-      console.error(`UNHANDLED_REJECTION: ${String((ev as PromiseRejectionEvent).reason)}`);
-    });
-  });
-}
-
 // Gate ALL numeric data-* hooks on the map input layer for non-finite values.
 async function checkCamera(page: Page, where: string): Promise<void> {
   const layer = page.getByTestId('map-input-layer');
@@ -95,14 +61,6 @@ async function checkCamera(page: Page, where: string): Promise<void> {
     const v = Number(raw);
     if (!Number.isFinite(v)) record('coord-nonfinite', `${where}: ${a}=${raw}`);
   }
-}
-
-async function activeFeature(page: Page): Promise<string> {
-  const t = ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
-  if (/NaN|undefined|null|Infinity/.test(t)) {
-    record('selection-malformed', `active-feature="${t}"`);
-  }
-  return t;
 }
 
 async function modeOf(page: Page): Promise<string> {
@@ -448,7 +406,6 @@ test.describe('BUGHUNT R2 — deeper user-like exploration of the live composite
       await shot(page, 'final');
       await activeFeature(page);
       await checkCamera(page, 'final');
-
 
       console.log(`BUGHUNT_SUMMARY: ${JSON.stringify(anomalies)}`);
       await expect(page.getByTestId('app-shell')).toBeVisible();

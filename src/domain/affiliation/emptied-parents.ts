@@ -36,7 +36,7 @@
 
 import { createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, resolveAt, withEntrySnapshot } from '../anchor-series';
-import { featureRecordAtIn, findHistoryContainingIn } from '../editing/containing-history';
+import { featureRecordAtIn, findHistoryIn } from '../editing/containing-history';
 import { FEATURE_KIND, withChosenParentId } from '../feature';
 import {
   aggregateRecordIntervals,
@@ -318,7 +318,7 @@ export function planIntervalEmptiedParents(
 /**
  * `featureId` を `at` に載せている記録の、`at` から効く終わりまでの区間。記録が無ければ undefined。確定が書き換える
  * 記録の範囲なので、その年に存在するかは問わない。記録は、結ぶの確定が
- * 結ぶ対象を消す・書き換えるときと同じ探し方（`findHistoryContainingIn`）で引く。
+ * 結ぶ対象を消す・書き換えるときと同じ探し方（`findHistoryIn`）で引く。
  */
 export function recordWindowAt(
   histories: readonly FeatureHistory[],
@@ -326,11 +326,10 @@ export function recordWindowAt(
   at: TimePoint,
   calendar: Calendar,
 ): TimeInterval | undefined {
-  const found = findHistoryContainingIn(histories, featureId, at, calendar);
+  const found = findHistoryIn(histories, featureId);
   if (found === undefined) return undefined;
   const { entries } = found.history.series;
   const r = resolveAt(found.history.series, at, calendar);
-  // 探し方の最後の段（その年にはどこにも居ないときの自分の系列）は、居ないものとして扱う。
   if (r.kind !== 'present' || !r.entry.anchor.snapshot.features.some((f) => f.id === featureId)) return undefined;
   return { start: at, end: effectiveEnd(entries, entries.indexOf(r.entry), calendar) };
 }

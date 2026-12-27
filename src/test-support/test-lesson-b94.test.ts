@@ -325,6 +325,7 @@ interface RepoScan {
   readonly wheelRegistrations: ReturnType<typeof wheelRegistrations>;
   readonly toolControllers: string[];
   readonly selectionClears: string[];
+  bundledPorts: string[];
 }
 
 let cachedScan: RepoScan | undefined;
@@ -334,6 +335,7 @@ function scanProduction(): RepoScan {
   if (cachedScan !== undefined) return cachedScan;
   const result: RepoScan = {
     emptyFallbacks: [], definitions: [], wheelRegistrations: [], toolControllers: [], selectionClears: [],
+    bundledPorts: [],
   };
   for (const source of productionSources()) {
     result.emptyFallbacks.push(...emptyFallbacks(source));
@@ -341,6 +343,7 @@ function scanProduction(): RepoScan {
       name, file: source.fileName, where,
     })));
     result.wheelRegistrations.push(...wheelRegistrations(source));
+    if (source.fileName.startsWith('src/ui/')) result.bundledPorts.push(...bundledPortsPassed(source));
     if (source.fileName.startsWith('src/ui/') && source.fileName.endsWith('ToolController.tsx')) {
       result.toolControllers.push(source.fileName);
       result.selectionClears.push(...sessionSelectionClears(source));
@@ -350,6 +353,39 @@ function scanProduction(): RepoScan {
   cachedScan = result;
   return result;
 }
+
+// §5.101: 確定の束ねの `.ports` は重なりの検出が空なので、`ports:` へそのまま渡さない（展開して渡す形も）。
+// 地図の描画の `render.ports` はカメラなどの入口で、確定とは関係しない。変数へ受けてから渡す形は拾わない。
+function bundledPortsPassed(source: ts.SourceFile): string[] {
+  const isBundled = (value: ts.Expression): boolean => {
+    const target = unwrap(value);
+    return ts.isPropertyAccessExpression(target) && target.name.text === 'ports' &&
+      !(ts.isIdentifier(target.expression) && target.expression.text === 'render');
+  };
+  return nodes(source).filter((node) => {
+    if (!ts.isPropertyAssignment(node) || !ts.isIdentifier(node.name) || node.name.text !== 'ports') return false;
+    const value = unwrap(node.initializer);
+    return isBundled(value) || (ts.isObjectLiteralExpression(value) &&
+      value.properties.some((property) => ts.isSpreadAssignment(property) && isBundled(property.expression)));
+  }).map((node) => location(source, node));
+}
+
+describe('§5.101 束ねの ports を確定の入口へそのまま渡さない', () => {
+  it('そのまま渡す形と展開して渡す形を拾い、runProcess と描画の ports は通す', () => {
+    const source = parse('example.ts', [
+      'confirm({ ports: binding.ports });',
+      'confirm({ ports: { ...props.binding.ports, now } });',
+      'confirm({ runProcess: binding.startProcess });',
+      'createInput({ ports: render.ports });',
+      'const next = binding.ports.applyProposal(root, proposal);',
+    ].join('\n'));
+    expect(bundledPortsPassed(source)).toEqual(['example.ts:1', 'example.ts:2']);
+  });
+
+  it('src/ui の製品コードに渡している箇所が無い', () => {
+    expect(scanProduction().bundledPorts).toEqual([]);
+  });
+});
 
 // §5.88 の元の再発例だけ（explore-r1/r2）を止める。任意で出る継承先の板は、
 // クリック直後の isVisible では読めない。ほかの板・他の手順の待機要否はこの検査から推測しない。

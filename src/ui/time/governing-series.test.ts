@@ -56,38 +56,8 @@ describe('resolveGoverningSeries', () => {
     expect(status).toEqual({ kind: 'not-yet', startsAt: timePointYear(1000), cause: null });
   });
 
-  it('自分の系列が無い地物は null（上位領域の歴史の錨に書かれていても借りない）', () => {
+  it('記録の無い地物は null', () => {
     const root = buildSyntheticNestedProject(base, 2, [1000, 1200]);
     expect(resolveGoverningSeries(root, asFeatureId('nowhere'), timePointYear(1100), calendar)).toBeNull();
-    // 開くときに揃えなかった形（自分の系列が無く、上位領域の錨の中にだけ記録がある）を作る。
-    const childRecord = ownSeries(root, child)!.entries[0]!.anchor.snapshot.features[0]!;
-    const parentEntry = ownSeries(root, parent)!.entries[0]!;
-    const unaligned: DomainProject = {
-      ...root,
-      histories: root.histories
-        .filter((h) => h.featureId !== child)
-        .map((h) =>
-          h.featureId === parent
-            ? {
-                featureId: parent,
-                series: {
-                  entries: [
-                    {
-                      ...parentEntry,
-                      anchor: {
-                        ...parentEntry.anchor,
-                        snapshot: {
-                          ...parentEntry.anchor.snapshot,
-                          features: [...parentEntry.anchor.snapshot.features, childRecord],
-                        },
-                      },
-                    },
-                  ],
-                },
-              }
-            : h,
-        ),
-    };
-    expect(resolveGoverningSeries(unaligned, child, timePointYear(1100), calendar)).toBeNull();
   });
 });
