@@ -422,6 +422,11 @@ export interface RingGeometryOptions {
    * （{@link PAIR_TURNS}）、絞り込みを外すと 1 組につき最大 3 回数える。
    */
   readonly overlapKernelCounter?: { count: number };
+  /**
+   * 渡すと、この輪と、ほかの輪との組だけを調べる（この中の輪どうしと、ほかの輪どうしは調べない）。描いている途中の輪と
+   * 線を試すときに使う（`ring-edit/live-check.ts`）。
+   */
+  readonly only?: ReadonlySet<RingId>;
 }
 
 /**
@@ -450,6 +455,7 @@ export function validateGeometry(
   const byId = indexById(shape);
   const violations: RingViolation[] = [];
   const applyBboxReject = options?.exhaustive !== true;
+  const only = options?.only;
   const resolve = createRingResolver(store);
 
   // (a) child containment + non-crossing of parent, for EVERY ring that has a parent.
@@ -465,6 +471,7 @@ export function validateGeometry(
   for (const ring of shape.rings) {
     const parentId = parentIdOf(ring);
     if (parentId === undefined) continue; // top-level: nothing to be contained in
+    if (only !== undefined && only.has(ring.id) === only.has(parentId)) continue;
     const parent = byId.get(parentId);
     if (parent === undefined) continue; // structural defect, reported elsewhere
     // A parent of the SAME role is an alternation defect owned by validateAlternation;
@@ -489,7 +496,7 @@ export function validateGeometry(
   //     and check each unordered pair within a group.
   const groups = groupBySharedParent(shape);
   for (const group of groups) {
-    checkGroupPairsNonOverlap(group, store, resolve, violations, applyBboxReject, options?.overlapKernelCounter);
+    checkGroupPairsNonOverlap(group, store, resolve, violations, applyBboxReject, options?.overlapKernelCounter, only);
   }
 
   return result(violations);
@@ -542,6 +549,7 @@ function checkGroupPairsNonOverlap(
   out: RingViolation[],
   applyBboxReject: boolean,
   overlapKernelCounter?: { count: number },
+  only?: ReadonlySet<RingId>,
 ): void {
   for (let i = 0; i < group.length; i += 1) {
     const ri = group[i];
@@ -550,6 +558,7 @@ function checkGroupPairsNonOverlap(
     for (let j = i + 1; j < group.length; j += 1) {
       const rj = group[j];
       if (rj === undefined) continue;
+      if (only !== undefined && only.has(ri.id) === only.has(rj.id)) continue;
       if (isCircling(ri) || isCircling(rj)) {
         const [wi, wj] = [worldRingIn(ri, store), worldRingIn(rj, store)];
         if (wi === undefined || wj === undefined || !isReadableRing(wi) || !isReadableRing(wj)) continue;

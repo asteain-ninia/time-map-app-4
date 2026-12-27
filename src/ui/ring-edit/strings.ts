@@ -21,6 +21,25 @@ export const RING_EDIT_STRINGS = {
   /** 描いた輪が世界を一周するときの案内（FR-07）。`side` は内側（穴なら穴、飛び地なら土地）になる極の側。 */
   guideDrawRingCircling: (hole: boolean, side: PoleSide): string =>
     `一周（${poleSideName(side)}が${hole ? '穴' : '土地'}）。頂点を追加するか、［リングを確定］を押してください。`,
+  /**
+   * 描いている輪が穴・飛び地の制約（FR-25）に反しているときの知らせ。頂点が 1〜2 個の間も出るので、{@link guideDrawRingMore}
+   * と同じくらい短くし、窓の幅が 1280px でも 1 行に収める。
+   */
+  breaks: {
+    holeLeavesOuter: '穴が外周からはみ出しています',
+    enclaveLeavesHole: '飛び地が穴からはみ出しています',
+    holesOverlap: '穴どうしが重なっています',
+    enclavesOverlap: '飛び地どうしが重なっています',
+    enclaveOverlapsOuter: '飛び地が外周と重なっています',
+  },
+  /** 置いた線は制約に反していないが、最後の頂点と最初の頂点をつなぐと反するときの知らせ。 */
+  breaksOnClosing: {
+    holeLeavesOuter: 'このまま閉じると、穴が外周からはみ出します',
+    enclaveLeavesHole: 'このまま閉じると、飛び地が穴からはみ出します',
+    holesOverlap: 'このまま閉じると、穴どうしが重なります',
+    enclavesOverlap: 'このまま閉じると、飛び地どうしが重なります',
+    enclaveOverlapsOuter: 'このまま閉じると、飛び地が外周と重なります',
+  },
   // 「領土リング」は内部語である。画面の第一表記は §H.1 のとおり「外周／穴／飛び地」で、
   // 消せるのは穴と飛び地だけなので、その 2 つを名指しする（増分 5 の手直し E2）。
   /** Guide: pick the face whose ring to delete (delete sub-mode, no face chosen yet). */

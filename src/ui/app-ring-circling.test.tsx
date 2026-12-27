@@ -124,7 +124,7 @@ describe('一周の国に穴・飛び地を追加する', () => {
     await app.click('ring-edit-flip-circling-side');
     expect(app.text('ring-edit-guide')).toContain('北極側が土地');
     await app.click('ring-edit-confirm');
-    expect(app.text('ring-edit-message')).toBe(RING_REJECT_MESSAGES['hierarchy-invalid']);
+    expect(app.text('ring-edit-message')).toBe(RING_EDIT_STRINGS.breaks.enclaveOverlapsOuter);
     await app.click('ring-edit-flip-circling-side');
     await app.click('ring-edit-confirm');
     expect(ringsAt(domainOf(app))).toHaveLength(4);
@@ -143,10 +143,10 @@ describe('一周の国に穴・飛び地を追加する', () => {
       return message;
     };
     // 普通の穴: 南の外周の外まで描く。
-    expect(await confirmed([[10, 50], [10, 40], [20, 40], [15, 0]])).toBe(RING_REJECT_MESSAGES['hierarchy-invalid']);
+    expect(await confirmed([[10, 50], [10, 40], [20, 40], [15, 0]])).toBe(RING_EDIT_STRINGS.breaks.holeLeavesOuter);
     // 一周の穴: 途中で外周の外へ出る形と、北緯 70 度の一周の穴を含む形。
-    expect(await confirmed([[10, 50], [-120, 50], [0, 10], [120, 50]])).toBe(RING_REJECT_MESSAGES['hierarchy-invalid']);
-    expect(await confirmed([[10, 50], [-120, 50], [0, 55], [120, 50]])).toBe(RING_REJECT_MESSAGES['hierarchy-invalid']);
+    expect(await confirmed([[10, 50], [-120, 50], [0, 10], [120, 50]])).toBe(RING_EDIT_STRINGS.breaks.holeLeavesOuter);
+    expect(await confirmed([[10, 50], [-120, 50], [0, 55], [120, 50]])).toBe(RING_EDIT_STRINGS.breaks.holesOverlap);
     expect(domainOf(app)).toBe(start);
   });
 

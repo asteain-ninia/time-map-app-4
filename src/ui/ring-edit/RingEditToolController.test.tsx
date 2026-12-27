@@ -44,6 +44,7 @@ import {
   type ReleaseOutcome,
 } from '../../domain/editing/index';
 
+import type { DrawPrimitive } from '../../render/map-renderer';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { createSessionStore, type SessionStore } from '../state/store';
@@ -125,6 +126,7 @@ interface Harness {
   readonly drawSink: RingEditDrawSink & { batches: number[] };
   /** 帯（オプションバー）―― 確定欄・次の一手・対象欄はここに出る（設計書 §C.4）。 */
   readonly optionBar: OptionBarStore;
+  readonly vertexStore: VertexStore;
   readonly unmount: () => void;
 }
 
@@ -200,7 +202,7 @@ function mountRing(
     </>,
   );
 
-  return { store, startProcess, drawSink, optionBar, unmount: utils.unmount };
+  return { store, startProcess, drawSink, optionBar, vertexStore: vstore, unmount: utils.unmount };
 }
 
 function activateRing(store: StoreApi<SessionStore<S>>): void {
@@ -1053,6 +1055,100 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
     clickInput(10, 10);
     fireEvent.click(screen.getByTestId('ring-delete-impact-confirm'));
     expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).toBe('conflict-paused');
+    h.unmount();
+  });
+});
+
+// --- FR-25: 点を配置するたびに、穴・飛び地の制約の違反を知らせる（B894） ---------------------
+
+describe('RingEditToolController — 描いている途中で制約の違反を知らせる（FR-25、B894）', () => {
+  /** 対象の面（[0,20]² の外周と [5,15]² の穴）を選んで、点を順に置く。 */
+  function drawing(points: readonly (readonly [number, number])[], onDraw?: RingEditDrawSink['drawRingEdit']): Harness {
+    const h = mountRing();
+    if (onDraw !== undefined) h.drawSink.drawRingEdit = onDraw;
+    activateRing(h.store);
+    selectTargetFace();
+    for (const [lon, lat] of points) clickInput(lon, lat);
+    return h;
+  }
+  const bar = (h: Harness): { text: string | null; refusal: boolean } => {
+    const { nextStep, nextStepIsRefusal } = h.optionBar.get();
+    return { text: nextStep, refusal: nextStepIsRefusal };
+  };
+  const { breaks, breaksOnClosing } = RING_EDIT_STRINGS;
+
+  it('置いた線が制約に反すると、2 点でも、どの制約に反したかを断りとして出す。戻すと消える', () => {
+    const h = drawing([[1, 1], [30, 1]]);
+    expect(bar(h)).toEqual({ text: breaks.holeLeavesOuter, refusal: true });
+    fireEvent.click(screen.getByTestId('ring-edit-undo'));
+    expect(bar(h)).toEqual({ text: RING_EDIT_STRINGS.guideDrawRingMore(2), refusal: false });
+    clickInput(7, 7);
+    expect(bar(h)).toEqual({ text: breaks.holesOverlap, refusal: true });
+    // 点の配置は止めない。
+    clickInput(1, 3);
+    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('3');
+    h.unmount();
+  });
+
+  it('飛び地が外周と重なるときと、穴の中の飛び地が穴からはみ出すときも、それぞれの文を出す', () => {
+    const outside = drawing([[30, 1], [10, 1]]);
+    expect(bar(outside).text).toBe(breaks.enclaveOverlapsOuter);
+    outside.unmount();
+    const inHole = drawing([[7, 7], [17, 7]]);
+    expect(bar(inHole).text).toBe(breaks.enclaveLeavesHole);
+    inHole.unmount();
+  });
+
+  it('閉じる線だけが制約に反するときは、「このまま閉じると」と言う。点を追加して解消すれば消える', () => {
+    const h = drawing([[1, 1], [19, 1], [19, 19]]);
+    expect(bar(h)).toEqual({ text: breaksOnClosing.holesOverlap, refusal: true });
+    clickInput(18, 19);
+    expect(bar(h).text).toBe(breaksOnClosing.holesOverlap);
+    clickInput(18, 2);
+    expect(bar(h)).toEqual({ text: RING_EDIT_STRINGS.guideDrawRingReady, refusal: false });
+    h.unmount();
+  });
+
+  it('違反がなければ何も出さない。まだ閉じられない 2 点では、閉じた形の違反を言わない', () => {
+    const h = drawing([[1, 1], [19, 1]]);
+    expect(bar(h)).toEqual({ text: RING_EDIT_STRINGS.guideDrawRingMore(1), refusal: false });
+    clickInput(2, 3);
+    expect(bar(h)).toEqual({ text: RING_EDIT_STRINGS.guideDrawRingReady, refusal: false });
+    h.unmount();
+  });
+
+  it('知らせが出たまま確定を押すと、同じ文で断り、何も記録しない', () => {
+    const h = drawing([[1, 1], [30, 1], [2, 3]]);
+    fireEvent.click(screen.getByTestId('ring-edit-confirm'));
+    expect(h.startProcess).not.toHaveBeenCalled();
+    expect(screen.getByTestId('ring-edit-message').textContent).toBe(breaks.holeLeavesOuter);
+    expect(bar(h)).toEqual({ text: breaks.holeLeavesOuter, refusal: true });
+    h.unmount();
+  });
+
+  it('制約に反する線を、赤で描く', () => {
+    const red = (prims: readonly DrawPrimitive[]) =>
+      prims.flatMap((p) => (p.kind === 'line' && p.stroke === '#d32f2f' ? [p.points] : []));
+    let last: readonly DrawPrimitive[] = [];
+    const h = drawing([[1, 1], [3, 1], [30, 1]], (prims) => {
+      last = prims;
+    });
+    // 閉じる線 (30,1)→(1,1) も外へ出る。
+    expect(red(last)).toEqual([
+      [{ lon: 3, lat: 1 }, { lon: 30, lat: 1 }],
+      [{ lon: 30, lat: 1 }, { lon: 1, lat: 1 }],
+    ]);
+    h.unmount();
+  });
+
+  it('ポインターを動かしても検証し直さない', () => {
+    const h = drawing([[1, 1], [30, 1], [2, 3]]);
+    const reads = vi.spyOn(h.vertexStore.byId, 'get');
+    const layer = screen.getByTestId('ring-edit-input-layer');
+    for (let i = 0; i < 20; i += 1) fireEvent.pointerMove(layer, { clientX: i, clientY: 3 });
+    expect(reads).not.toHaveBeenCalled();
+    clickInput(4, 4);
+    expect(reads).toHaveBeenCalled();
     h.unmount();
   });
 });
