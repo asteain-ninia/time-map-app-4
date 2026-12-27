@@ -21,7 +21,7 @@
 
 import { useEffect, useRef } from 'react';
 
-import { useModalKeydown } from '../a11y/index';
+import { keepFocusOnBackdropPress, useModalKeydown } from '../a11y/index';
 import { isImeComposingKey } from '../ime-composition';
 import { DRAFT_DISCARD_STRINGS } from './strings';
 
@@ -151,7 +151,11 @@ export function DraftDiscardConfirm(props: DraftDiscardConfirmProps): JSX.Elemen
   }, []);
   return (
     <div className="draft-discard-modal-root" data-testid={`${idPrefix}-confirm-root`}>
-      <div className="draft-discard-backdrop" data-testid={`${idPrefix}-confirm-backdrop`} />
+      <div
+        className="draft-discard-backdrop"
+        data-testid={`${idPrefix}-confirm-backdrop`}
+        onPointerDown={keepFocusOnBackdropPress}
+      />
       <div
         className="draft-discard-dialog"
         role="alertdialog"

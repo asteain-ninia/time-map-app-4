@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useKeepFocusInModal, useModalKeydown, useModalRegistration } from '../a11y/index';
+import { keepFocusOnBackdropPress, useKeepFocusInModal, useModalKeydown, useModalRegistration } from '../a11y/index';
 
 /** 影響の一覧の 1 群（見出しと、その中の行）。行が 0 本なら群ごと出さない。 */
 export interface ImpactGroup {
@@ -134,7 +134,10 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
         className="impact-confirm-backdrop"
         data-testid={`${testIdPrefix}-backdrop`}
         aria-hidden="true"
-        onPointerDownCapture={(e) => e.stopPropagation()}
+        onPointerDownCapture={(e) => {
+          e.stopPropagation();
+          keepFocusOnBackdropPress(e);
+        }}
         onClickCapture={(e) => e.stopPropagation()}
       />
       <div

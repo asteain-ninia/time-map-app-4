@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useKeepFocusInModal, useModalKeydown, useModalRegistration } from '../a11y/index';
+import { keepFocusOnBackdropPress, useKeepFocusInModal, useModalKeydown, useModalRegistration } from '../a11y/index';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 
 import { PROPERTY_STRINGS } from './messages';
@@ -55,7 +55,10 @@ export function BulkKindLabelDialog(props: BulkKindLabelDialogProps): JSX.Elemen
         className="impact-confirm-backdrop"
         data-testid="bulk-kind-backdrop"
         aria-hidden="true"
-        onPointerDownCapture={(e) => e.stopPropagation()}
+        onPointerDownCapture={(e) => {
+          e.stopPropagation();
+          keepFocusOnBackdropPress(e);
+        }}
         onClickCapture={(e) => e.stopPropagation()}
       />
       <div
