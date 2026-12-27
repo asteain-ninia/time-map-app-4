@@ -1,12 +1,14 @@
-// 1 枚の面の記録を持つ地物の下で、存在しない国の記録を切る年（`planAbsentYearCuts`）を、記録から直接固定する。
+// 上位領域の後始末のうち、存在しない国の記録を切る年と、直轄領を使い回す相手を、記録から直接固定する。
 
 import { expect, it } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../deletion/fixtures';
 import type { Feature } from '../feature';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
-import { planAbsentYearCuts } from './parent-settle';
+import { timePointYear } from '../time/time-point';
+import { materializeDestinationDirectDomain, planAbsentYearCuts } from './parent-settle';
 
 const CAL = getCalendar('gregorian');
 type Row = readonly [year: number, feature: Feature, end?: number];
@@ -51,4 +53,29 @@ it('置き場が集約地物の年は切らない', () => {
 it('確定の前から同じ置き場の下で存在しなかった年は残し、この確定で存在しなくなった年だけを切る', () => {
   const shorter = own('x', [1000, leaf('x', 'N'), 1050]);
   expect(cutsOf([U, x, inside], [U, shorter, inside])).toEqual([['N', [[1050, 1100]]]]);
+});
+
+it('結合で消える直轄領は、置き場がより新しい年に 1 枚の面へ戻る形でも使い回さない', () => {
+  const at = timePointYear(1200);
+  const tile = (id: string, lon: number, parentId?: string) => leafTile(id, lon, 0, 8, 8, parentId);
+  const record = (id: string, t: ReturnType<typeof leafTile>, feature: Feature, year: number, end?: number) =>
+    history(id, [{ year, ...(end === undefined ? {} : { end }), features: [feature], vertices: t.vertices }]);
+  const d = tile('d', 8, 'U');
+  const y = tile('y', 0, 'U');
+  const place = leafTile('U', 0, 0, 16, 8);
+  const union = history('U', [
+    { year: 1000, features: [aggregate('U')], vertices: [] },
+    { year: 1500, features: [place.feature], vertices: place.vertices },
+  ]);
+  const before = [union, record('d', d, { ...d.feature, directDomain: true as const }, 1000, 1500), record('y', y, y.feature, 1000, 1500)];
+  // y と d を 1200 年に合わせた m が、1500 年から先も U の下に続く。
+  const m = tile('m', 0, 'U');
+  const after = [union, record('m', m, m.feature, 1200)];
+  const settled = materializeDestinationDirectDomain(
+    { histories: before, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP },
+    after, fid('U'), new Set([fid('d'), fid('y')]), at, CAL,
+    { promoted: false, avoidIds: new Set(['U', 'd', 'y', 'm']), operation: '結合' },
+  );
+  expect(settled.map((h) => String(h.featureId)).filter((id) => ['d', 'y'].includes(id))).toEqual([]);
+  expect(settled).toHaveLength(3);
 });
