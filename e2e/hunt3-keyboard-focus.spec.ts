@@ -37,7 +37,7 @@ test.describe('キーボード: メニュー・板・一覧（バグ狩り 3 回
       // Esc で閉じて、焦点は上の段のボタンへ。
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('menu-items-help')).toHaveCount(0);
-      expect(await focusedTestId(page)).toBe('menu-help');
+      await expect.poll(() => focusedTestId(page)).toBe('menu-help');
       // Tab で外へ出たらメニューは開いたまま残らない。
       await page.keyboard.press('ArrowDown');
       await expect(page.getByTestId('menu-items-help')).toBeVisible();
@@ -120,7 +120,7 @@ test.describe('キーボード: GPT 審査の指摘（行のメニュー・跳�
       await page.keyboard.press('Enter');
       await expect(page.getByTestId('menu-items-tools')).toBeVisible();
       await page.keyboard.press('ArrowDown');
-      expect(await page.evaluate(() => document.activeElement?.getAttribute('data-command') ?? '')).not.toBe('');
+      await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-command') ?? '')).not.toBe('');
     } finally {
       await app.close();
     }
@@ -137,7 +137,7 @@ test.describe('キーボード: GPT 審査の指摘（行のメニュー・跳�
       await page.keyboard.press('Shift+F10');
       await expect(page.getByTestId('context-menu')).toBeVisible();
       await page.keyboard.press('ArrowDown');
-      expect(await page.evaluate(() => document.activeElement?.closest('[data-testid="context-menu"]') !== null)).toBe(true);
+      await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-testid="context-menu"]') != null)).toBe(true);
       const after = await page.locator('[aria-selected="true"][role="treeitem"]').first().getAttribute('id');
       expect(after).toBe(before);
       await page.keyboard.press('Escape');

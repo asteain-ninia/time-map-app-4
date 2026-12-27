@@ -371,6 +371,21 @@ function alignedToBranch(p: WorldCoordinate, ref: WorldCoordinate): WorldCoordin
   return k === 0 ? p : { lon: p.lon + k * LONGITUDE_PERIOD, lat: p.lat };
 }
 
+/** ドラッグの前に頂点があった位置。辺に足す頂点は、辺の中点。押した点と同じ周の経度で返す。 */
+function dragOrigin(session: DragSession, store: VertexStore): WorldCoordinate | undefined {
+  const at = (id: VertexId): WorldCoordinate | undefined => {
+    const p = getVertex(store, id)?.coordinate;
+    return p === undefined ? undefined : alignedToBranch(p, session.start);
+  };
+  if (session.target.tool !== EDIT_TOOL.EdgeAdd) {
+    return session.draggedVertexId === undefined ? undefined : at(session.draggedVertexId);
+  }
+  const a = at(session.target.startVertexId), b = at(session.target.endVertexId);
+  if (a === undefined || b === undefined) return undefined;
+  const near = alignedToBranch(b, a);
+  return alignedToBranch({ lon: (a.lon + near.lon) / 2, lat: (a.lat + near.lat) / 2 }, session.start);
+}
+
 /** 線情報と末端地物が所有する世界座標の頂点を ID 付きで返す。点情報は頂点を共有しない。 */
 function featureSnapCandidates(feature: Feature, store: VertexStore): SnapCandidate[] {
   const out: SnapCandidate[] = [];
@@ -1321,7 +1336,9 @@ export function createNeighboursQuery(
       }
     }
 
+    const origin = dragOrigin(session, store);
     return {
+      ...(origin === undefined ? {} : { origin }),
       edges,
       candidates,
       snapCandidates,
