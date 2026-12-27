@@ -4,8 +4,7 @@
 // 座標では反対回りの短い辺に見えるので、確定する形だけを見ても分からない。そこで、追従した所で、その年の土地がどの経度の
 // 範囲にあるはずかを覚え、確定する形の頂点をその範囲に置き直して辺を測る。
 //
-// 追従した時点で長い辺があるだけでは断らない。同じ解決がその年をさらに削り、長い辺の無い正しい形になることがある。削っても
-// 長い辺が残る年は、解決の前の形へ戻して削り直す（`consistency-resolution.ts`）。それでも残れば、確定を断る。
+// 長い辺ができた年は、解決の前の形へ戻して削り直す（`consistency-resolution.ts`）。戻せなかった年に長い辺が残れば、確定を断る。
 
 import type { WorldCoordinate } from '../domain/coordinate';
 import type { LeafFeature } from '../domain/feature';
@@ -36,15 +35,9 @@ export class FollowedLongEdges {
 
   constructor(private readonly calendar: Calendar) {}
 
-  /** 今の覚えを写す。削りを試すときに使い、採る試しだけを {@link adopt} で戻す。 */
-  fork(): FollowedLongEdges {
-    const copy = new FollowedLongEdges(this.calendar);
-    copy.rings = this.rings;
-    return copy;
-  }
-
-  adopt(tried: FollowedLongEdges): void {
-    this.rings = tried.rings;
+  /** `featureId` の形に、追従で長い辺ができた年。 */
+  yearsOf(featureId: FeatureId): readonly TimePoint[] {
+    return [...new Set(this.rings.filter((r) => r.featureId === featureId).map((r) => r.at))];
   }
 
   /** `at` の年の形を書き替えるので、その年の覚えを捨てる。 */
@@ -78,13 +71,6 @@ export class FollowedLongEdges {
         this.rings = [...this.rings, { featureId: trimmed.id, at: entry.start, vertexIds: new Set(ring.vertexIds), center }];
       }
     }
-  }
-
-  /** `state` の `at` の年の形に、長い辺が残っているか。 */
-  remainsAt(state: DomainProject, featureId: FeatureId, at: TimePoint): boolean {
-    return this.rings.some(
-      (r) => r.featureId === featureId && compareTime(r.at, at, this.calendar) === 0 && remainsIn(state, r) !== undefined,
-    );
   }
 
   /** 確定する形 `state` に残った長い辺の違反。空なら通す。 */

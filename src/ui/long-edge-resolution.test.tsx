@@ -1,8 +1,8 @@
 // 重なりの解決で削った面情報は、残した地物の頂点のより新しい年の移動に追従する。追従した形に経度の差が 180 度以上の辺が
 // できる年は、解決の前の形へ戻して削り直す（B626。技術方針 §6.8）。
 //
-// 頂点は全部、経度 -120〜160 度に置く。日付変更線をまたぐ正しい辺は無いので、保存した経度の差が 180 度以上の辺は、反対回りに
-// 読まれる辺である。
+// 正しい土地は、解決の前の X から、残す地物のその年の土地を引いたもの。面積で照合する。日付変更線をまたがない形では、保存した
+// 経度の差が 180 度以上の辺（反対回りに読まれる辺）が無いことも見る。
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parentNone } from '../domain/affiliation/decision';
@@ -10,8 +10,11 @@ import { buildAffiliationProposalForTargets } from '../domain/affiliation/propos
 import type { AddSnapshot } from '../domain/add/index';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult, type Resolution } from '../domain/consistency/index';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
+import { hasLongEdge } from '../domain/geo/long-edge';
 import { planarRingSignedAreaX2 } from '../domain/geo/planar-area';
 import { BOOLEAN_OP_STATUS, difference } from '../domain/geometry/boolean-ops';
+import { ringFlaws } from '../domain/geometry/ring-flaws';
+import type { GeoMultiPolygon } from '../domain/geometry/types';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asAnchorId, asRingId, asVertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
@@ -20,7 +23,7 @@ import { createLiveAddBinding, createLiveAffiliationBinding, createLiveShapeEdit
 import type { DomainRoot } from './consistency-context';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { shapesAt } from './fixtures-edit-rig';
-import { F, Y, hist, issues, leafOf, project, verts } from './fixtures-vanish-shape';
+import { F, Y, aggOf, hist, issues, leafOf, project, verts } from './fixtures-vanish-shape';
 import { FollowedLongEdges } from './followed-long-edges';
 import { featuresAt, verticesAt } from './live-lookup';
 import { buildSetEndIntent } from './property/index';
@@ -98,16 +101,37 @@ function longEdges(root: DomainRoot): string[] {
   }))));
 }
 
-const area = (rings: ReadonlyArray<ReadonlyArray<{ readonly lon: number; readonly lat: number }>>): number =>
-  rings.reduce((sum, ring, i) => sum + (i === 0 ? 1 : -1) * Math.abs(planarRingSignedAreaX2(ring)) / 2, 0);
+type Point = { readonly lon: number; readonly lat: number };
+/** 隣り合う頂点を短いほうでつないだ輪。 */
+function continuous(ring: readonly Point[]): readonly Point[] {
+  const out: Point[] = [];
+  for (const { lon, lat } of ring) {
+    const last = out.at(-1)?.lon ?? lon;
+    out.push({ lon: lon - 360 * Math.round((lon - last) / 360), lat });
+  }
+  return out;
+}
+/** 外周と穴（向きが逆）の面積の和（度の平方）。輪は連続の経度。 */
+const area = (rings: ReadonlyArray<readonly Point[]>): number =>
+  Math.abs(rings.reduce((sum, ring) => sum + planarRingSignedAreaX2(ring) / 2, 0));
 
-/** その年の X の面積と、もとの形 `ring` から K のその年の形を引いた面積（度の平方）。X は外周 1 本と穴だけ。 */
-function areasAt(root: DomainRoot, year: number, ring: readonly Corner[], id = 'X'): readonly [actual: number, expected: number] {
+/** その年の X の面積と、もとの形 `ring` から、残す地物 `keptIds` のその年の土地を引いた面積。 */
+function areasAt(
+  root: DomainRoot, year: number, ring: readonly Corner[], id = 'X', keptIds: readonly string[] = ['K'],
+): readonly [actual: number, expected: number] {
   const shapes = shapesAt(root, Y(year));
-  const points = (list: ReadonlyArray<{ readonly lon: number; readonly lat: number }>) => [[list.map(({ lon, lat }) => ({ lon, lat }))]];
-  const cut = difference(points(ring.map(([, lon, lat]) => ({ lon, lat }))), points(shapes.get('K')![0]!));
-  if (cut.status !== BOOLEAN_OP_STATUS.Ok) throw new Error('差を計算できない');
-  return [area(shapes.get(id)!), cut.result.reduce((sum, polygon) => sum + area(polygon), 0)];
+  let land: GeoMultiPolygon = [[ring.map(([, lon, lat]) => ({ lon, lat }))]];
+  for (const keptId of keptIds) {
+    const face = continuous(shapes.get(keptId)![0]!);
+    for (const turn of [-360, 0, 360]) {
+      if (land.length === 0) break;
+      const cut = difference(land, [[face.map(({ lon, lat }) => ({ lon: lon + turn, lat }))]]);
+      if (cut.status !== BOOLEAN_OP_STATUS.Ok) throw new Error('差を計算できない');
+      land = cut.result;
+    }
+  }
+  // 差の結果は連続の経度のままで、一直線上の頂点が消えて長い辺を持つことがあるので、つなぎ直さない。
+  return [area((shapes.get(id) ?? []).map(continuous)), land.reduce((sum, polygon) => sum + area(polygon), 0)];
 }
 
 function expectTrimmed(root: DomainRoot, ring: readonly Corner[], years: readonly number[], id = 'X'): void {
@@ -119,6 +143,11 @@ function expectTrimmed(root: DomainRoot, ring: readonly Corner[], years: readonl
   }
 }
 
+/** 「経度/緯度」を並べた輪。番号は `prefix` と順番。180 を超える経度は 360 を引く。 */
+const corners = (prefix: string, text: string): readonly Corner[] => text.split(',').map((pair, i) => {
+  const [lon, lat] = pair.split('/').map(Number);
+  return [`${prefix}${String(i)}`, lon! >= 180 ? lon! - 360 : lon!, lat!];
+});
 const X: readonly Corner[] = [['x0', -80, 0], ['x1', 80, 0], ['x2', 80, 10], ['x3', -80, 10]];
 const K: readonly Corner[] = [['k0', 70, 0], ['k1', 90, 0], ['k2', 90, 10], ['k3', 70, 10]];
 /** K の南西の角だけが東へ移る。北西の角が残るので、2000 年にも X と重なる。 */
@@ -164,6 +193,49 @@ describe('追従した辺が 180 度以上になる年は、解決の前の形�
     expectTrimmed(committed(add(project([kept(at0, at2000)]), wide)), wide, [1000, 2000]);
   });
 
+  // 追従した形が反対回りに読まれると、X の西の端だけの、長い辺の無い小さな土地が残る。
+  it.each([
+    ['K が日付変更線をまたぐ', X, corners('k', '70/0,90/0,90/10,70/10,70/5'), corners('k', '180/0,240/0,240/10,180/10,70/5')],
+    ['K の北の辺が斜め', corners('x', '-80/0,90/0,90/20,-80/20'),
+      corners('k', '80/0,100/0,100/25,80/25,80/7.5'), corners('k', '160/0,240/0,220/25,220/23,80/7.5')],
+    ['X の幅が 320 度', corners('x', '-160/0,-90/0,0/0,90/0,160/0,160/20,90/20,0/20,-90/20,-160/20'),
+      corners('k', '160/0,180/0,180/20,160/20'), corners('k', '270/0,180/0,180/20,190/20')],
+  ] as const)('追加: 2000 年の X は、残した K の外の土地を全部持つ（%s）', (_, ring, at0, at2000) => {
+    const after = committed(add(project([kept(at0, at2000)]), ring));
+    expect(issues(after)).toEqual([]);
+    for (const year of [1000, 2000]) {
+      const [actual, expected] = areasAt(after, year, ring);
+      expect(actual).toBeCloseTo(expected, 1);
+    }
+  });
+
+  it('追加: 残す地物が 2 つあっても、X は 2000 年に存在し続ける', () => {
+    const j = corners('j', '-120/-5,-75/-5,-75/15,-120/15');
+    const root = project([kept(K5, corners('k', '180/0,240/0,240/10,180/10,70/5')), hist('J', [entry('J', 0, j)])]);
+    const after = committed(add(root, X, (a, b) => (a === 'X' ? b : a)));
+    expect(issues(after)).toEqual([]);
+    for (const year of [1000, 2000]) {
+      const [actual, expected] = areasAt(after, year, X, 'X', ['K', 'J']);
+      expect(actual).toBeCloseTo(expected, 1);
+    }
+  });
+
+  it('存続期間の編集: 元の形へ戻した年にも、隣との境の切り口を X と隣が共有する', () => {
+    const x = corners('x', '-80/0,80/0,80/20,-80/20');
+    const n: readonly Corner[] = [['x3', -80, 20], ['x2', 80, 20], ['n1', 80, 40], ['n0', -80, 40]];
+    const root = project([
+      hist('P', [{ year: 0, features: [aggOf('P')], vertices: [] }]),
+      kept(corners('k', '60/0,90/0,90/25,60/25,60/12.5'), corners('k', '140/-2,160/2,160/23,160/25,60/12.5')),
+      hist('X', [{ year: 0, end: 900, features: [leafOf('X', x.map((c) => c[0]), { parent: 'P' })], vertices: verts(x) }]),
+      hist('N', [{ year: 0, features: [leafOf('N', n.map((c) => c[0]), { parent: 'P', directDomain: true })], vertices: verts(n) }]),
+    ]);
+    const after = committed(extend(root, null));
+    const border = (id: string): string[] =>
+      shapesAt(after, Y(2000)).get(id)![0]!.filter((v) => v.lat === 20).map((v) => v.id).sort();
+    expect(border('N').length).toBeGreaterThan(2);
+    expect(border('X')).toEqual(border('N'));
+  });
+
   it.each([100, 140])('存続期間の編集: 前からある X の終了を外す（移動先 %i 度）', (to) => {
     const late = hist('K', [entry('K', 1000, K5), entry('K', 2000, twoCorners(to))]);
     expectTrimmed(committed(extend(project([late, hist('X', [entry('X', 0, X, 900)])]), null)), X, [1000, 2000]);
@@ -198,9 +270,9 @@ describe('追従した辺が 180 度以上になる年は、解決の前の形�
   });
 });
 
-describe('削り直しても長い辺が残る形は確定しない（B626）', () => {
-  // 削り直しで直らない形は見つかっていないので、「まだ残っている」と答える所を止めて、確定の関門だけを通す。
-  const withoutRetrim = (): void => { vi.spyOn(FollowedLongEdges.prototype, 'remainsAt').mockReturnValue(false); };
+describe('元の形へ戻せず長い辺が残る形は確定しない（B626）', () => {
+  // 元の形へ戻せない年が残ったときの守り。画面の操作からそうなる形は作れていないので、戻す年を答える所を止めて試す。
+  const withoutRetrim = (): void => { vi.spyOn(FollowedLongEdges.prototype, 'yearsOf').mockReturnValue([]); };
 
   it.each([
     ['角 1 つが 140 度へ', K, oneCorner(140)], ['角 2 つが 100 度へ', K5, twoCorners(100)],
@@ -223,6 +295,13 @@ describe('削り直しても長い辺が残る形は確定しない（B626）', 
     expect(result.message).not.toContain('移動距離');
   });
 });
+
+/** 連続の経度の輪が、自分と交わらず、長い辺も無いか。 */
+function isPlainRing(ring: readonly Corner[]): boolean {
+  const points = ring.map(([, lon, lat]) => ({ lon, lat }));
+  if (hasLongEdge(points, true)) return false;
+  return Object.values(ringFlaws(points)).every((flaw) => (Array.isArray(flaw) ? flaw.length === 0 : !flaw));
+}
 
 /** 種から決まる乱数（0 以上 1 未満）。 */
 function randomOf(seed: number): () => number {
@@ -288,4 +367,62 @@ it('でたらめな形: 追加・終了の取り消し・頂点の移動のど�
   expect(problems).toEqual([]);
   expect(resolved).toBeGreaterThan(300);
   expect(sharedWithNeighbour).toBeGreaterThan(30);
+});
+
+// K の角は日付変更線も越えて動く。残す地物は 1 つか 2 つ。追従で長い辺ができて元の形へ戻した年の X は、もとの X から残した
+// 地物を引いた土地の全部になる。長い辺ができない年の X は K の角に付いて動くので、面積は照合しない。
+it('でたらめな形: 元の形へ戻した年の X の面積が、残した地物をすべて引いた土地と一致する', () => {
+  const years = vi.spyOn(FollowedLongEdges.prototype, 'yearsOf');
+  const problems: string[] = [];
+  let checked = 0;
+  let twoKept = 0;
+  let crossing = 0;
+  for (let seed = 0; seed < 1500; seed += 1) {
+    const random = randomOf(seed + 5000);
+    const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+    const [westEnd, east] = [pick([-80, -120, -160]), pick([60, 80, 100, 140])];
+    // 途中の頂点は、1 辺が 170 度以下になる数だけ置く。多いと、追従しても長い辺ができない。
+    const parts = Math.ceil((east - westEnd) / 170);
+    const mids = Array.from({ length: parts - 1 }, (_, i) => Math.round(westEnd + ((east - westEnd) * (i + 1)) / parts));
+    const x: readonly Corner[] = [
+      ['x0', westEnd, 0], ...mids.map((lon) => [`s${String(lon)}`, lon, 0] as const), ['x1', east, 0], ['x2', east, 20],
+      ...mids.map((lon) => [`n${String(lon)}`, lon, 20] as const).reverse(), ['x3', westEnd, 20],
+    ];
+    const west = east - pick([10, 20, 30]);
+    const [south, north] = [pick([0, -5]), pick([20, 25])];
+    const base = ([
+      ['k0', west, south], ['k1', east + 10, south], ['k2', east + 10, north], ['k3', west, north],
+      ...(random() < 0.7 ? [['k4', west, 7.5] as const] : []),
+    ] as const);
+    const moved = (): Corner[] => base.map(([id, lon, lat]) =>
+      random() < 0.4 ? [id, lon, lat] : [id, lon + pick([20, 40, 60, 80, 100, 120, 140, 160]), lat + pick([0, 0, 2, -2])]);
+    let later = moved();
+    for (let i = 0; i < 80 && !isPlainRing(later); i += 1) later = moved();
+    const lons = later.map(([, lon]) => lon);
+    if (!isPlainRing(later) || Math.max(...lons) - Math.min(...lons) >= 300) continue;
+    const folded = (ring: readonly Corner[]): readonly Corner[] => ring.map(([id, lon, lat]) => [id, lon >= 180 ? lon - 360 : lon, lat]);
+    const second = random() < 0.5 ? pick([westEnd - 10, westEnd + 20]) : null;
+    const j: readonly Corner[] = second === null ? [] : [['j0', second, -5], ['j1', second + 30, -5], ['j2', second + 30, 15], ['j3', second, 15]];
+    const root = project([kept(folded(base), folded(later)), ...(second === null ? [] : [hist('J', [entry('J', 0, j)])])]);
+    if (issues(root).length > 0) continue;
+    years.mockClear();
+    const result = add(root, x.map(([id, lon, lat]) => [`z${id}`, lon, lat]), (a, b) => (a === 'X' ? b : a));
+    if (result.status !== PROCESS_STATUS.Committed) {
+      problems.push(`${String(seed)} ${result.status}`);
+      continue;
+    }
+    if (!years.mock.results.some((r) => r.type === 'return' && r.value.length > 0)) continue;
+    if (issues(result.state).length > 0) problems.push(`${String(seed)} ${issues(result.state).join(' ')}`);
+    checked += 1;
+    if (second !== null) twoKept += 1;
+    if (Math.max(...lons) >= 180) crossing += 1;
+    for (const year of [1000, 2000]) {
+      const [actual, expected] = areasAt(result.state, year, x, 'X', second === null ? ['K'] : ['K', 'J']);
+      if (Math.abs(actual - expected) > 0.05) problems.push(`${String(seed)} ${String(year)}年 ${actual.toFixed(2)} / ${expected.toFixed(2)}`);
+    }
+  }
+  expect(problems).toEqual([]);
+  expect(checked).toBeGreaterThan(120);
+  expect(twoKept).toBeGreaterThan(40);
+  expect(crossing).toBeGreaterThan(100);
 });

@@ -359,8 +359,6 @@ export function applyResolutionAt(
     stop: TimePoint | null = null,
     /** 重なりの検出が挙げた次の切れ目（どちらかの面の形が次に変わる年）。無ければ null。 */
     nextSlice: TimePoint | null = null,
-    /** 追従で長い辺ができた輪を、ここへ覚える（B626）。 */
-    followedLong: FollowedLongEdges = longEdges,
   ): TrimSteps {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const adjustId = resolution.adjustFeatureId;
@@ -491,7 +489,7 @@ export function applyResolutionAt(
     // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
     const written: DomainRoot = { ...state, histories };
     const followed = followCitedVerticesAt(state, written, adjustId, time, calendar, later);
-    followedLong.record(written, followed, trimmed, time);
+    longEdges.record(written, followed, trimmed, time);
     const pairs = weldedCorners(adjust, vertices, trimmed, built.vertices, priority);
     // 後追いが後の年の錨を書いていなければ、戻した頂点は後の年に動かない（速さのため、まずこれだけを見る）。
     if (sliding !== undefined && followed !== written) {
@@ -526,7 +524,6 @@ export function applyResolutionAt(
     withheld: ReadonlySet<VertexId>,
     sliding: Set<VertexId> | undefined,
     together: TrimmedTogether | undefined,
-    followedLong: FollowedLongEdges,
   ): TrimSteps {
     const adjustId = resolution.adjustFeatureId;
     const times = conflict.slices ?? [anchorTime];
@@ -564,37 +561,40 @@ export function applyResolutionAt(
         }
         if (covered !== NOT_JUDGED) together.partial.add(timeKeyOf(time));
       }
-      let next = yield* trimAt(source, time, resolution, inside, withheld, sliding, stop, nextSlice, followedLong);
+      let next = yield* trimAt(source, time, resolution, inside, withheld, sliding, stop, nextSlice);
       // 壊れた輪を戻した形は、もう優先した面と重ならなくても採る。削り直せなければ、壊れた形へは戻さずに断る。
       if (unbroken === undefined && source !== work && (next === undefined || next === source)) {
         source = work;
-        next = yield* trimAt(work, time, resolution, inside, withheld, sliding, stop, nextSlice, followedLong);
-      }
-      // 前の年の削りに追従してこの年にできた長い辺が、この年を削っても残るなら、この解決に入る前の形へ戻して削り直す（B626）。
-      // 長い辺は反対回りに読まれるので、追従した形からは正しく削れない。もう重ならない年は、戻した形のままにする。戻した形でも
-      // 残るなら、削り直さない結果のまま進み、確定の関門が断る。
-      if (followedLong.remainsAt(next ?? source, adjustId, time)) {
-        const restored = sourceBeforeTrim(state, work, adjustId, time);
-        const tried = followedLong.fork();
-        const again = restored === undefined
-          ? undefined
-          : yield* trimAt(restored, time, resolution, inside, withheld, sliding, stop, nextSlice, tried);
-        if (restored !== undefined && again !== undefined && !tried.remainsAt(again, adjustId, time)) {
-          tried.forget(adjustId, time);
-          followedLong.adopt(tried);
-          source = restored;
-          next = again;
-        }
+        next = yield* trimAt(work, time, resolution, inside, withheld, sliding, stop, nextSlice);
       }
       if (next === undefined) return undefined;
+      // この削りに追従した、より新しい年の形に長い辺があれば、すぐにその年をこの解決に入る前の形へ戻す（B626）。長い辺は
+      // 反対回りに読まれるので、残したまま進むと、その年の削りも、合わせて全部覆われるかの判定（B668）も、違う土地を読む。
+      // 戻した年は、残した面と重なるなら、この後の年として削る。戻せない年は、確定の関門が断る。
+      const restoredYears: TimePoint[] = [];
+      for (const at of longEdges.yearsOf(adjustId)) {
+        const restored = sourceBeforeTrim(state, next, adjustId, at);
+        if (restored === undefined) continue;
+        longEdges.forget(adjustId, at);
+        restoredYears.push(at);
+        next = restored;
+      }
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
       // 年ごとに入れるので、同じ解決で後の錨を削るときは、優先した面に入った頂点へ溶接する。
       if (next === work) continue;
       yield;
       // 削りの切り口が、削る前に隣と共有していた辺の途中にできたら、その隣にも同じ頂点を入れる（B448・B440）。
-      const bordered = yield* shareCutBorderCorners(
-        source, next, adjustId, new Set([resolution.priorityFeatureId]), time, newCornersOf(source, next, adjustId, time),
+      const newCorners = newCornersOf(source, next, adjustId, time);
+      let bordered = yield* shareCutBorderCorners(
+        source, next, adjustId, new Set([resolution.priorityFeatureId]), time, newCorners,
       );
+      // 隣には、戻した年の境にも切り口の頂点が入る。戻した形にも同じ頂点を入れて、境の共有を保つ。
+      for (const at of restoredYears) {
+        const heldByNeighbours = new Set(featuresAt(bordered, at).flatMap((f) =>
+          f.kind === 'leaf' && f.id !== adjustId && f.id !== resolution.priorityFeatureId ? referencedVertexIds(f) : []));
+        const shared = new Set(newCorners.map((v) => v.id).filter((id) => heldByNeighbours.has(id)));
+        if (shared.size > 0) bordered = yield* insertCornersIntoEdgesOf(bordered, adjustId, shared, at);
+      }
       yield;
       const shared = yield* shareTrimmedCorners(source, bordered, adjustId, resolution.priorityFeatureId, time);
       if (shared !== bordered) {
@@ -641,18 +641,9 @@ export function applyResolutionAt(
   ): TrimSteps {
     const together = togetherFor(rows, resolution.adjustFeatureId);
     const sliding = new Set<VertexId>();
-    const first = longEdges.fork();
-    const work = yield* resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding, together, first);
-    if (work !== undefined && sliding.size > 0 && breaksTrimmedRings(state, work)) {
-      const second = longEdges.fork();
-      const again = yield* resolveWith(state, conflict, resolution, sliding, undefined, together, second);
-      if (again !== undefined) {
-        longEdges.adopt(second);
-        return again;
-      }
-    }
-    longEdges.adopt(first);
-    return work;
+    const work = yield* resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding, together);
+    if (work === undefined || sliding.size === 0 || !breaksTrimmedRings(state, work)) return work;
+    return (yield* resolveWith(state, conflict, resolution, sliding, undefined, together)) ?? work;
   };
   return Object.assign(
     (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) =>

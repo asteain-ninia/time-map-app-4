@@ -1,4 +1,4 @@
-// 追従で長い辺ができた輪の覚え（B626）。試しの削りの覚えは、採ったときだけ残る。
+// 追従で長い辺ができた輪の覚え（B626）。
 
 import { expect, it } from 'vitest';
 import { calendar } from './consistency-context';
@@ -20,21 +20,13 @@ const followed = followedTo(140);
 it('追従した辺が 180 度以上の年だけを覚え、その辺が残る形を断る', () => {
   const edges = new FollowedLongEdges(calendar);
   edges.record(written, followedTo(99), X, Y(1000));
-  expect(edges.violations(followedTo(99))).toEqual([]);
+  expect(edges.yearsOf(F('X'))).toEqual([]);
   edges.record(written, followed, X, Y(1000));
-  expect(edges.remainsAt(followed, F('X'), Y(2000))).toBe(true);
+  expect(edges.yearsOf(F('X'))).toEqual([Y(2000)]);
+  expect(edges.yearsOf(F('N'))).toEqual([]);
   expect(edges.violations(followed)).toHaveLength(1);
   // その年が、長い辺の無い形に替わっていれば通す。
   expect(edges.violations(followedTo(60))).toEqual([]);
-});
-
-it('試しの覚えは、採ったときだけ残る', () => {
-  const edges = new FollowedLongEdges(calendar);
-  const tried = edges.fork();
-  tried.record(written, followed, X, Y(1000));
-  expect(edges.violations(followed)).toEqual([]);
-  edges.adopt(tried);
-  expect(edges.violations(followed)).toHaveLength(1);
 });
 
 it('その年の形を書き替えたら、その年の覚えだけを捨てる', () => {
