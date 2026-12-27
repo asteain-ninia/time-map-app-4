@@ -32,12 +32,12 @@ export const RING_EDIT_STRINGS = {
     'holes-cross': '穴と穴が重なっています',
     'enclaves-cross': '飛び地がこの面と重なっています',
   },
-  /** 置いた線は制約に反していないが、最後の頂点と最初の頂点をつなぐと反するときの知らせ。 */
+  /** 置いた線は制約に反していないが、最後の頂点と最初の頂点をつなぐと反するときの知らせ。1 行に収まるのは 14 字まで。 */
   breaksOnClosing: {
-    'hole-leaves-outer': 'このまま閉じると、穴が外周からはみ出します',
-    'enclave-leaves-hole': 'このまま閉じると、飛び地が穴からはみ出します',
-    'holes-cross': 'このまま閉じると、穴と穴が重なります',
-    'enclaves-cross': 'このまま閉じると、飛び地がこの面と重なります',
+    'hole-leaves-outer': '閉じると外周からはみ出します',
+    'enclave-leaves-hole': '閉じると穴からはみ出します',
+    'holes-cross': '閉じるとほかの穴と重なります',
+    'enclaves-cross': '閉じるとこの面と重なります',
   },
   /** 制約に反したまま［リングを確定］を押したときに出す、確定できない理由。 */
   breakReasons: {

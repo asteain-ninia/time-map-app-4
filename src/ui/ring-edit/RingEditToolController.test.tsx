@@ -1099,7 +1099,7 @@ describe('RingEditToolController — 描いている途中で制約の違反を�
     inHole.unmount();
   });
 
-  it('閉じる線だけが制約に反するときは、「このまま閉じると」と言う。点を追加して解消すれば消える', () => {
+  it('閉じる線だけが制約に反するときは、「閉じると」と言う。点を追加して解消すれば消える', () => {
     const h = drawing([[1, 1], [19, 1], [19, 19]]);
     expect(bar(h)).toEqual({ text: breaksOnClosing['holes-cross'], refusal: true });
     clickInput(18, 19);
