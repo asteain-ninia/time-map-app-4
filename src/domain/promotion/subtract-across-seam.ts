@@ -153,9 +153,10 @@ export function subtractAcrossSeam(
     return { kind: 'rejected', stage: 'add-up' };
   }
   if (!isOk(diff)) return { kind: 'rejected', stage: 'diff' };
-  // 残りが丸めでできた幅 1 目盛り未満の片だけなら、削る面は全部覆われている（B921）。もとから細い面の残りはそのまま返す。
-  const hasWidth = (mp: GeoMultiPolygon): boolean => mp.some(([outer]) => ringHasOneCellWidth(outer!));
-  if (trimming && !hasWidth(diff.result) && hasWidth(alignedSubject)) return { kind: 'empty' };
+  // 残りが丸めでできた幅 1 目盛り未満の片だけなら、削る面は全部覆われている（B921）。削る面に
+  // もとから細い片（飛び地など）が 1 つでもあれば、残りがその片かもしれないので、そのまま返す。
+  const hasWidth = ([outer]: GeoMultiPolygon[number]): boolean => ringHasOneCellWidth(outer!);
+  if (trimming && !diff.result.some(hasWidth) && alignedSubject.every(hasWidth)) return { kind: 'empty' };
 
   const shape = subdivideLongEdges(restoreDroppedPoints(diff.result, keepPoints));
   if (countLongEdgesInMultiPolygon(shape) > 0) return { kind: 'rejected', stage: 'long-edge' };
