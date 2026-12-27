@@ -32,9 +32,7 @@ export {
   initialCamera,
   zoomAtCursor,
   zoomStepAtCursor,
-  wrapTurnsForViewport,
   wrapTurnsForLonSpan,
-  representativeCenterLon,
 } from './vtransform';
 
 // 任意の世界座標の外接矩形にカメラを合わせる関数（HB5-3 錨起点の視点合わせ）。

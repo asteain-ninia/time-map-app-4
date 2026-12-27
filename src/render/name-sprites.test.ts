@@ -1,6 +1,6 @@
 // 土地の形に合わせた名前の描き方。絵の使い回しと、直接描く場合（NFR 5.1）。
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { Canvas2DMapRenderer, type LayerSurface } from './canvas2d-renderer';
 import { FakeCanvasSurface } from './fake-canvas';
@@ -194,6 +194,8 @@ describe('Canvas2DMapRenderer の名前', () => {
   });
 
   it('日付変更線の向こうの周にも描き、画面の外の周には描かない', () => {
+    // 1 コマの時間の枠を使い切ると、残りの名前は次のコマに回る。遅い環境で数が変わらないように、時計を止める。
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
     const count = (centerLon: number, zoom: number): number => {
       const surface = new FakeCanvasSurface();
       const renderer = new Canvas2DMapRenderer(surface, { viewport: VIEW, camera: { centerLon, centerLat: 0, zoom } });
@@ -203,6 +205,7 @@ describe('Canvas2DMapRenderer の名前', () => {
     expect(count(720, 10)).toBe(1);
     expect(count(180, 10)).toBe(0);
     expect(count(180, 1.1)).toBe(2);
+    clock.mockRestore();
   });
 });
 

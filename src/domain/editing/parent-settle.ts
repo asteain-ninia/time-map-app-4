@@ -91,8 +91,8 @@ export function planAbsentYearCuts(
       s.kind === FEATURE_KIND.Aggregate && s.parentId === underId ? [s.interval] : [],
     );
     const untouched = subtractIntervals(mergeIntervals(pointedBefore, calendar), existenceIntervals(was, id), calendar);
-    const absent = subtractIntervals(mergeIntervals(spans, calendar), existenceIntervals(index, id), calendar);
-    const cuts = subtractIntervals(intersectIntervals(staysLeaf, absent, calendar), untouched, calendar);
+    // `staysLeaf` には、この集約地物が存在する年は入っていない（上の `occupied`）。
+    const cuts = subtractIntervals(intersectIntervals(staysLeaf, mergeIntervals(spans, calendar), calendar), untouched, calendar);
     return cuts.length === 0 ? [] : [{ featureId: id, cuts }];
   });
 }

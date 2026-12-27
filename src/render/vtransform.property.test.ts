@@ -18,7 +18,7 @@ import {
   fitWorldZoom,
   screenToWorld,
   worldToScreen,
-  wrapTurnsForViewport,
+  wrapTurnsForLonSpan,
   zoomAtCursor,
 } from './vtransform';
 
@@ -151,7 +151,7 @@ describe('property: seam tiling covers the viewport (受け入れ基準 1)', () 
   it('the union of replica spans covers [leftLon, rightLon] with no gap', () => {
     fc.assert(
       fc.property(cameraArb(), viewportArb(), (camera, vp) => {
-        const turns = wrapTurnsForViewport(camera, vp);
+        const turns = wrapTurnsForLonSpan(-180, 180, camera, vp);
         // At least one turn, contiguous integers.
         expect(turns.length).toBeGreaterThanOrEqual(1);
         for (let i = 1; i < turns.length; i += 1) {

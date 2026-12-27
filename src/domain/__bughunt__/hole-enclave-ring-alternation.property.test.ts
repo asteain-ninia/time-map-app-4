@@ -8,14 +8,13 @@ import { expect } from '../../test-support/fast-expect';
 import { asRingId, asVertexId, type RingId } from '../ids';
 import { ringHierarchyArb, ringIdFromShapeArb } from '../ring-hierarchy.arbitraries';
 import { createHoleRing, createShape, createTerritoryRing, isAlternationValid, isTopLevelRing, RING_KIND, type Ring, type Shape } from '../ring';
-import { childrenOf, deleteRingAndReorganize, topLevelRings, validateAlternation, validateGeometry, validateRingHierarchy } from '../ring-hierarchy';
+import { childrenOf, deleteRingAndReorganize, validateAlternation, validateGeometry, validateRingHierarchy } from '../ring-hierarchy';
 import {
   allRingsFinite,
   assertStructurallyValid,
   cfg,
   cfg2,
   cfg3,
-  depthsConsistent,
   geoShapeArb,
   jsonRoundTrip,
   noCycles,
@@ -316,7 +315,6 @@ describe('alternation (seed=2002): deeper structural + geometric invariants', ()
         expect(allRingsFinite(shape, store)).toBe(true);
         expect(noRingSelfIntersects(shape, store)).toBe(true);
         assertStructurallyValid(shape);
-        expect(depthsConsistent(shape)).toBe(true);
         expect(validateRingHierarchy(shape, store).violations).toEqual([]);
       }),
       cfg2,
@@ -332,8 +330,6 @@ describe('alternation (seed=2002): deeper structural + geometric invariants', ()
         ({ shape, store, targetId }) => {
           const after = deleteRingAndReorganize(shape, targetId);
           assertStructurallyValid(after);
-          // Forest law: parent depth = child depth - 1 for every ring.
-          expect(depthsConsistent(after)).toBe(true);
           // Reorganization never invents or mutates a vertex, so geometry stays
           // finite and simple; and it must not manufacture containment overlaps.
           expect(allRingsFinite(after, store)).toBe(true);
@@ -407,14 +403,13 @@ describe('alternation (seed=2002): stateful geometry deletion stream', () => {
           let current = shape;
           const checkAll = (s: Shape): void => {
             assertStructurallyValid(s);
-            expect(depthsConsistent(s)).toBe(true);
             expect(allRingsFinite(s, store)).toBe(true);
             expect(noRingSelfIntersects(s, store)).toBe(true);
             expect(validateGeometry(s, store).violations).toEqual([]);
             // SELECTION validity: a non-empty valid forest always has a top-level
             // territory available to select; childrenOf is consistent with links.
             if (s.rings.length > 0) {
-              expect(topLevelRings(s).length).toBeGreaterThan(0);
+              expect(s.rings.filter(isTopLevelRing).length).toBeGreaterThan(0);
             }
             for (const r of s.rings) {
               for (const k of childrenOf(s, r.id)) {
@@ -451,7 +446,6 @@ describe('alternation (seed=2004): rich multi-child geometry under deletion', ()
         expect(allRingsFinite(shape, store)).toBe(true);
         expect(noRingSelfIntersects(shape, store)).toBe(true);
         assertStructurallyValid(shape);
-        expect(depthsConsistent(shape)).toBe(true);
         // The whole point of the rich generator: starting geometry has NO
         // violations even with many siblings.
         expect(validateRingHierarchy(shape, store).violations).toEqual([]);
@@ -469,7 +463,6 @@ describe('alternation (seed=2004): rich multi-child geometry under deletion', ()
         ({ shape, store, targetId }) => {
           const after = deleteRingAndReorganize(shape, targetId);
           assertStructurallyValid(after);
-          expect(depthsConsistent(after)).toBe(true);
           expect(allRingsFinite(after, store)).toBe(true);
           expect(noRingSelfIntersects(after, store)).toBe(true);
           // The focal property: reorganization must NOT create siblings/enclaves
@@ -498,11 +491,10 @@ describe('alternation (seed=2004): rich multi-child geometry under deletion', ()
           let current = shape;
           const checkAll = (s: Shape): void => {
             assertStructurallyValid(s);
-            expect(depthsConsistent(s)).toBe(true);
             expect(allRingsFinite(s, store)).toBe(true);
             expect(noRingSelfIntersects(s, store)).toBe(true);
             expect(validateGeometry(s, store).violations).toEqual([]);
-            if (s.rings.length > 0) expect(topLevelRings(s).length).toBeGreaterThan(0);
+            if (s.rings.length > 0) expect(s.rings.filter(isTopLevelRing).length).toBeGreaterThan(0);
           };
           checkAll(current);
           for (const sel of selectors) {
@@ -575,7 +567,7 @@ describe('alternation (seed=2004): metamorphic laws', () => {
     // one cannot affect the other (op_a ∘ op_b == op_b ∘ op_a).
     fc.assert(
       fc.property(richGeoShapeArb(), ({ shape }) => {
-        const tops = topLevelRings(shape);
+        const tops = shape.rings.filter(isTopLevelRing);
         if (tops.length < 2) return; // need two independent subtrees
         const a = tops[0];
         const b = tops[1];

@@ -10,13 +10,13 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { DEFAULT_PALETTE, computeColorPlanFor } from '../../domain/coloring';
+import { DEFAULT_PALETTE, computeColorPlan } from '../../domain/coloring';
 import { buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
 import { deriveSelectedColor } from '../../domain/coloring/color-math';
 import { createHistory, execute, undo } from '../../domain/command/history';
 import { rewriteFeatureColorsAtTime } from '../../domain/editing/recolor-at-time';
 import { FEATURE_KIND, createLeafFeature } from '../../domain/feature';
-import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
+import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
@@ -85,9 +85,8 @@ function touchingStrip(count: number, fill: string, selected: string): DomainPro
 function paintConsistentlyAtYear0(root: DomainProject): DomainProject {
   const features = featuresAt(root, Y0);
   const graph = buildAdjacencyFromLeaves(features);
-  const enabled = new Map<FeatureId, boolean>();
-  for (const f of features) if (f.kind === FEATURE_KIND.Leaf) enabled.set(f.id, f.color.autoColorEnabled);
-  const plan = computeColorPlanFor(graph, DEFAULT_PALETTE, enabled);
+  const targets = new Set(features.filter((f) => f.kind === FEATURE_KIND.Leaf && f.color.autoColorEnabled).map((f) => f.id));
+  const plan = computeColorPlan(graph, DEFAULT_PALETTE, targets);
   const writes = [...plan].map(([featureId, p]) => ({
     featureId,
     color: createColorInfo(true, p.fillColor, p.selectedColor, '#333333'),
