@@ -10,7 +10,7 @@ import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixture
 import type { Feature, LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { PROPERTY_DECISION, propertyInherit } from '../../domain/merge/decision';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
+import { buildMergeProposal, createNeighbourBorders, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import {
   PARSE_OUTCOME,
   checkConsistency,
@@ -62,6 +62,7 @@ export function commitMerge(
       properties: { attributes: createBasicAttributes('R', 0, 1), color: createColorInfo(true, '#102030', '#405060', '#708090') },
     },
     ids,
+    neighbours: createNeighbourBorders(root.histories, targetIds.map(fid)),
     ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(`合体の提案が断られた: ${JSON.stringify(built)}`);

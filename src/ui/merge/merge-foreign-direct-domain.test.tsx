@@ -12,6 +12,7 @@ import { isDirectDomainLeaf, type LeafFeature } from '../../domain/feature';
 import { planMergeAbsenceCrossings } from '../../domain/merge/later-events';
 import { mergeLaterNotice } from './merge-later-anchors-notice';
 import type { DomainProject } from '../../domain/persistence/index';
+import { leafOf, verts } from '../fixtures-vanish-shape';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { agg, calendar, commitMerge, direct, expectClean, project, rec, standing, tile, Y, type Drawn, type Histories } from './fixtures-commit-merge';
 
@@ -21,6 +22,11 @@ const nation = (id: string, column: number): Histories => [
   rec(id.toLowerCase(), [500, undefined, tile(id.toLowerCase(), column, id)]),
   rec(`${id}直`, [500, undefined, direct(`${id}直`, column + 1, id)]),
 ];
+/** 国 `parent` の直轄領 `id` を、角 `points` の形で作る。 */
+const directOf = (id: string, parent: string, points: readonly (readonly [number, number])[]): Drawn => ({
+  feature: { ...leafOf(id, points.map((_, i) => `${id}${String(i)}`), { parent, directDomain: true }) },
+  vertices: verts(points.map(([lon, lat], i) => [`${id}${String(i)}`, lon, lat])),
+});
 /** その年の、結果地物 R の直轄領の番号と、東西の範囲（輪ごと）。 */
 function landOf(root: DomainProject, year: number): { readonly ids: string[]; readonly columns: number[][] } {
   const vertices = verticesAt(root, Y(year)).byId;
@@ -69,6 +75,23 @@ describe('国 A と「B 直轄領」の結合（B254）', () => {
     expect(landOf(after, 1000).ids).toHaveLength(1);
     expect(landOf(after, 1000).columns).toEqual([[1, 2], [6, 7], [11, 12]]);
     expect(standing(after, 1000)).toEqual(['B^-', 'C^-', 'R^-', 'a^R', 'b^B', 'c^C', '直^R']);
+    expectClean(after);
+  });
+
+  it('針のように細い「B 直轄領」が A の直轄領にほぼ接していても、確定が作れる直轄領なら、提案の段で断らない（B935）', () => {
+    const face = [[-47.1291474, 36.5405169], [-42.2896748, 36.8573346], [-42.5229148, 43.7062084], [-47.6425401, 43.5181772]] as const;
+    const needle = [[-42.5229149, 43.7062083], [-48.5997446, 43.5902342], [-48.5997445, 43.5902342]] as const;
+    const root = project([
+      ...nation('A', 0).slice(0, 2),
+      rec('A直', [500, undefined, directOf('A直', 'A', face)]),
+      ...nation('B', 5).slice(0, 2),
+      rec('B直', [500, undefined, directOf('B直', 'B', needle)]),
+    ]);
+    const after = commitMerge(root, ['A', 'B直']);
+    expect(standing(after, 1000)).toEqual(['B^-', 'R^-', 'a^R', 'b^B', '直^R']);
+    // 細い面は、先だけが A の直轄領の角のすぐ近くに来て、ほかでは離れている。だから 2 枚の輪になる。
+    expect(landOf(after, 1000).ids).toHaveLength(1);
+    expect(landOf(after, 1000).columns).toHaveLength(2);
     expectClean(after);
   });
 

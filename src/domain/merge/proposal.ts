@@ -381,6 +381,7 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
           props,
           realizedParent,
           input.reusable ?? REUSE_ALWAYS,
+          input.neighbours,
         );
   if (assembled.status !== MERGE_STATUS.Proposal) return assembled;
   const refusal = gainingParentId === undefined ? undefined : directDomainRefusalOf(assembled.proposal, gainingParentId);
@@ -435,10 +436,11 @@ function ownLandRefusalOf(
   targetIds: readonly FeatureId[],
   resultFeatureId: FeatureId,
   reusable: VertexReuseCheck,
+  neighbours: NeighbourBorders | undefined,
 ): MergeRejected | undefined {
   const lands = [...continuing].map((id) => forest.byId.get(id)).filter((f): f is LeafFeature => f !== undefined && isDirectDomainLeaf(f));
   if (lands.length < 2) return undefined;
-  const united = uniteLeafShapes(lands, vertices, trialIds(), reusable);
+  const united = uniteLeafShapes(lands, vertices, trialIds(), reusable, neighbours);
   return united.kind === 'ok' ? undefined : unionRejection(united.kind, targetIds, resultFeatureId);
 }
 
@@ -539,6 +541,7 @@ function assembleAggregateResult(
   props: NewFeatureProperties,
   realizedParent: RealizedParent,
   reusable: VertexReuseCheck,
+  neighbours: NeighbourBorders | undefined,
 ): MergeProposalResult {
   // 同一性を終了する側 = 対象のうち集約 (下位を結果集約へ移して消える)。
   // 同一性を継続する側 = (a) 各集約の直接下位領域、(b) 混在の末端対象。
@@ -557,7 +560,7 @@ function assembleAggregateResult(
   }
 
   const continuingSet = new Set<FeatureId>(continuingChildren);
-  const refusal = ownLandRefusalOf(forest, continuingSet, vertices, targetIds, resultFeatureId, reusable);
+  const refusal = ownLandRefusalOf(forest, continuingSet, vertices, targetIds, resultFeatureId, reusable, neighbours);
   if (refusal !== undefined) return refusal;
 
   // 結果集約地物の生成 (形状属性なし, FR-35)。
