@@ -52,7 +52,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import { timePointKey } from '../../domain/anchor-id';
-import { featureDisplayName } from '../../domain/feature';
+import { FEATURE_KIND, featureDisplayName } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { placedShortWay } from '../../domain/geo/long-edge';
 import { pressedPole } from '../../domain/world-ring/pole-press';
@@ -78,6 +78,7 @@ import type { TargetShape } from '../../render/reaffiliation-batch';
 import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 
 import type { SessionStore } from '../state/store';
+import { initialTargetOf } from '../shell/tool-initial-target';
 import { TOOL_ID } from '../shell/tools';
 import { EDIT_MODE } from '../state/session';
 import { useToolKeydown } from '../shell/useToolKeydown';
@@ -274,7 +275,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
 
   const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
 
-  const { promoteTargetSelection, unpromoteOwnTarget } = useTargetPromotion(store);
+  const { promoteTargetSelection, unpromoteOwnTarget, forgetOwnPromotion } = useTargetPromotion(store);
 
   // W3-B — CANCEL = leave the tool. **これは「やめる」と言われたときの経路だけである**
   // （［キャンセル］ボタン・拒否の dismiss・継承先の板や素性入力の板の取消）。ボタンとして
@@ -451,6 +452,13 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // 切った後の素性を持っている局面（入れている途中と、その保存が断られた後）。
   const cutHoldsProperties =
     knife.flow === KNIFE_FLOW.EnteringProperties || knife.flow === KNIFE_FLOW.Rejected;
+  const releaseTarget = knife.releaseTarget;
+  const letTargetGo = useCallback((): void => {
+    releaseTarget();
+    unpromoteOwnTarget();
+  }, [releaseTarget, unpromoteOwnTarget]);
+  // ［選択を解除］が分断線を捨てるかを聞いている間は true。［破棄する］で、対象まで離す。
+  const releasesOnDiscardRef = useRef(false);
   const knifeGuard: DraftSwitchGuard = useDraftSwitchGuard({
     store,
     toolId: TOOL_ID.EditKnife,
@@ -467,20 +475,32 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     // 年を動かすときも同じ条件で聞く（継承先を選ぶ・素性を入れる局面の
     // 切った形も打った年のもの。見張りの既定がこの条件を使う）。
     vertexCount: cutPoints,
-    onArm: knife.start,
+    onArm: () => {
+      // 前に使ったときの控えが残っていると、対象を離したときに古い選択へ戻る。
+      forgetOwnPromotion();
+      knife.start();
+      // 選択している末端地物を、そのまま分割の対象にする（B590）。分割できない集約地物や、形の無い地物では、
+      // 今までどおり選択してもらう。
+      const target = initialTargetOf(store.getState(), resolveFeature);
+      if (target === null || target.kind !== FEATURE_KIND.Leaf) return;
+      if (resolveLeafShape !== undefined && resolveLeafShape(target.id) === undefined) return;
+      knife.selectTarget(target.id);
+    },
     onDisarm: knife.resetForSwitch,
     // 利用者自身の Escape で「捨てる」と答えられた **1 段ぶん**（設計書 §D.4.1 の表）。
     // 点を打っている最中なら点列だけ、素性を入れている最中なら対象を離す段まで戻す。
     onDiscardPoints: () => {
+      const releases = releasesOnDiscardRef.current;
+      releasesOnDiscardRef.current = false;
       if (
+        !releases &&
         knife.state.phase === KNIFE_PHASE.DrawingCut &&
         knife.state.line.points.length > 0
       ) {
         knife.discardCutLine();
         return;
       }
-      knife.releaseTarget();
-      unpromoteOwnTarget();
+      letTargetGo();
     },
     // 年の移動の［破棄する］は下書きだけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
     onDiscardForTimeMove: knife.discardForTimeMove,
@@ -498,6 +518,18 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     onFocusSelection: props.onFocusSelection,
     onDraftHeldChange: props.onDraftHeldChange,
   });
+
+  const askBeforeRelease = cutPoints >= 2 || cutClosed;
+  const askOnEscape = knifeGuard.askOnEscape;
+  /** ［選択を解除］。確定できる分断線があるときは、Esc と同じく捨てる前に聞く。 */
+  const onClearTarget = useCallback((): void => {
+    if (askBeforeRelease) {
+      releasesOnDiscardRef.current = true;
+      askOnEscape();
+      return;
+    }
+    letTargetGo();
+  }, [askBeforeRelease, askOnEscape, letTargetGo]);
 
   // 板のあいだは待つ（［続ける］で選択が戻り、また描かれる）。見張りの後ろに置くので、捨てた知らせが先に出る。
   const knifeIsBoardOpen = knifeGuard.isBoardOpen;
@@ -638,8 +670,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
           knifeGuard.askOnEscape();
           return;
         }
-        knife.releaseTarget();
-        unpromoteOwnTarget();
+        letTargetGo();
         return;
       }
       if (inEditable) return; // ここから下は文字の欄の中では動かさない。
@@ -655,7 +686,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       ) {
         e.preventDefault();
         // **確定できる点数（2 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
-        if (knife.state.line.points.length >= 2 || cutClosed) {
+        if (askBeforeRelease) {
+          releasesOnDiscardRef.current = false;
           knifeGuard.askOnEscape();
           return;
         }
@@ -664,8 +696,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       }
       if (knife.targetId !== null) {
         e.preventDefault();
-        knife.releaseTarget();
-        unpromoteOwnTarget();
+        letTargetGo();
         return;
       }
       return;
@@ -693,10 +724,10 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       knife.state,
       knife.targetId,
       knife.discardCutLine,
-      knife.releaseTarget,
+      letTargetGo,
+      askBeforeRelease,
       knife.resumeFromRejected,
       knife.undoCutPoint,
-      unpromoteOwnTarget,
       knifeGuard,
       knife.inheritChosenByUser,
       canConfirmCut,
@@ -1049,9 +1080,14 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       <>
         {knifeUndoButton}
         {offersCircling && <CirclingButton circling={false} idPrefix="knife" onCircle={knife.circleCutLine} />}
+        {(drawingCut || knife.flow === KNIFE_FLOW.SelectingTarget) && (
+          <button type="button" data-testid="knife-clear" disabled={!drawingCut} onClick={onClearTarget}>
+            {KNIFE_STRINGS.clear}
+          </button>
+        )}
       </>
     ),
-    [knifeUndoButton, offersCircling, knife.circleCutLine],
+    [knifeUndoButton, offersCircling, knife.circleCutLine, drawingCut, knife.flow, onClearTarget],
   );
   // **帯へ押し込む条件は「店の真実（いま構えている道具）」と AND する**（手直し 3 回目）。
   // 道具の `flow` は自分の state なので、`activeTool` が外れてから畳まれるまで **1 コミット

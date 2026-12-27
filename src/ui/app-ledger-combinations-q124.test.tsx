@@ -295,7 +295,6 @@ describe('第124: 一覧の組合せ探索', () => {
     await app.click('feature-list-item-' + combined);
     await filter(app, '合成');
     await app.click('tool-edit.knife');
-    await app.tap('knife-input-layer', 5, 5);
     await app.tap('knife-input-layer', 10, -4);
     await app.tap('knife-input-layer', 10, 14);
     await app.click('knife-confirm-cut');

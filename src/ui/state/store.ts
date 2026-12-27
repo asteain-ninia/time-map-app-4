@@ -232,6 +232,11 @@ export interface SessionStoreState<S> {
   readonly activeTool: ToolId | null;
   /** 現在の道具の切り替えが、ツールバーで同じ道具を外した操作ならその道具。保存しない。 */
   readonly toolbarOffTool: ToolId | null;
+  /**
+   * 重なりの解決の後に、同じツールへ戻したところか（選択を渡して `setActiveTool` を呼んだとき）。戻したときは、
+   * 選択している地物をツールの最初の対象にしない（`shell/tool-initial-target.ts`）。保存しない。
+   */
+  readonly toolResumed: boolean;
 
   /**
    * グリッドを見せるかの **このセッションだけの上書き**（FR-13 / K-6）。
@@ -795,13 +800,14 @@ function toolPatch(
   state: { readonly mode: EditMode },
   tool: ToolId | null,
   toolbarOffTool: ToolId | null = null,
-): Pick<SessionStoreState<unknown>, 'activeTool' | 'mode' | 'toolbarOffTool'> {
+  resumed = false,
+): Pick<SessionStoreState<unknown>, 'activeTool' | 'mode' | 'toolbarOffTool' | 'toolResumed'> {
   // **鍵が閉じているあいだは道具を構えさせない。** 導出式が「読むだけ」を返すのは
   // 「mode が開かない」ことしか保証しないので、`activeTool` だけが入ると道具の
   // コントローラが立ち上がって編集の入口が開く（K-6 の抜け道）。
   const locked = state.mode === EDIT_MODE.View;
   const next = locked ? null : tool;
-  return { activeTool: next, mode: modeForTool(locked, next), toolbarOffTool };
+  return { activeTool: next, mode: modeForTool(locked, next), toolbarOffTool, toolResumed: resumed && next !== null };
 }
 
 /**
@@ -1363,6 +1369,7 @@ export function createSessionStore<S>(
     mode: init.mode ?? EDIT_MODE.View,
     activeTool: init.activeTool ?? null,
     toolbarOffTool: null,
+    toolResumed: false,
     draftConfirmOpen: false,
     // 起動直後は上書きなし（＝プロジェクト設定に従う）。
     gridVisibleOverride: null,
@@ -1767,7 +1774,7 @@ export function createSessionStore<S>(
       // 導出と鍵の関門は {@link toolPatch} が 1 か所で持つ（測量の入口も同じ関数を通す）。
       const before = get();
       const toolbarOffTool = source === 'toolbar' && tool === null ? before.activeTool : null;
-      const patch = toolPatch(before, tool, toolbarOffTool);
+      const patch = toolPatch(before, tool, toolbarOffTool, preserveSelection !== undefined);
       set({
         ...patch,
         ...selectionPatch(
@@ -2444,6 +2451,7 @@ export function createSessionStore<S>(
         mode: EDIT_MODE.View,
         activeTool: null,
         toolbarOffTool: null,
+        toolResumed: false,
         // Identity-preserving focus clear (bughunt3): keep global depth N, preserve the
         // displayControl reference when focus is already none so an atomic load with no
         // active focus does not bust the display memos (see clearedFocusControl).

@@ -334,6 +334,22 @@ async function applyConflict(app: AppBench): Promise<void> {
   await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
 }
 
+describe('B590: 重なりを解決して確定した後は、同じツールへ戻っても対象は未選択から始まる', () => {
+  it.each(ALL.filter(([name]) => name !== '穴あけ'))('%s: 確定した地物は選択されているが、対象にはならない', async (_name, c) => {
+    const app = await toConflict(c);
+    await applyConflict(app);
+    const { activeTool, selection } = app.store.getState();
+    expect(activeTool).toBe(c.tool);
+    expect(selection.activeFeature).not.toBeNull();
+    const cleared = {
+      'edit.knife': { flow: 'selecting-target', points: '0' },
+      'edit.merge': { flow: 'selecting', targets: '0' },
+      'edit.reparent': { flow: 'pick-target', target: '', parent: '' },
+    }[c.tool as 'edit.knife' | 'edit.merge' | 'edit.reparent'];
+    expect(c.draft(app)).toEqual(cleared);
+  });
+});
+
 /** 入れ替わった書類で同じ道具を構え、別の 1 件を進めて、欄が空なのを見る。 */
 async function again(app: AppBench, c: ToolCase): Promise<void> {
   await app.moveTo(1150);
@@ -443,6 +459,9 @@ describe('B491: 重なりの解決の画面を閉じたら、確定を押す前�
       await app.click(`${c.hasDiscardConfirm}-yes`);
     }
     expect(app.store.getState().activeTool).toBe('edit.select');
+    // `another` は対象を地図で選ぶところから始まるので、選択を外しておく（B590）。
+    act(() => app.store.getState().setActiveFeature(null));
+    await app.flush();
     await app.click(`tool-${c.tool}`);
     await c.another(app);
     await c.open(app);

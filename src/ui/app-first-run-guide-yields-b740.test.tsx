@@ -40,7 +40,7 @@ const TOOLS = {
   面の追加: { button: 'tool-add.area', layer: 'add-input-layer', points: [[110, 5], [130, 5], [120, 25]], steps: ['add-complete'] },
   線の追加: { button: 'tool-add.line', layer: 'add-input-layer', points: [[110, 5], [130, 5]], steps: ['add-complete'] },
   点の追加: { button: 'tool-add.point', layer: 'add-input-layer', points: [[110, 5]], steps: ['add-complete'] },
-  分割: { button: 'tool-edit.knife', layer: 'knife-input-layer', points: [[5, 35], [20, 45], [20, -5]], steps: ['knife-confirm-cut', 'knife-confirm-inheritor'] },
+  分割: { button: 'tool-edit.knife', layer: 'knife-input-layer', points: [[20, 45], [20, -5]], steps: ['knife-confirm-cut', 'knife-confirm-inheritor'] },
   穴あけ: { button: 'tool-edit.drill', layer: 'drill-input-layer', points: [[5, 35], [10, 10], [20, 10], [15, 20]], steps: ['drill-confirm'] },
 } as const;
 type ToolName = keyof typeof TOOLS;
