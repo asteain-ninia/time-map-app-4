@@ -467,7 +467,6 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // (H1). The flow is the single truth; we only mirror it up.
   // 捨てて道具を離れた直後は、地図が取り消しを受ける（B394）。
   useReportDrawing(
-    'layout',
     onDrawingChange,
     drill.flow !== DRILL_FLOW.Idle && drill.targetId !== null,
     drill.targetId,
@@ -575,7 +574,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 鍵盤の持ち主は入力欄（`text`）である。**本物のモーダルは「捨てますか」の板だけ**で、
   // これは背面を覆う板を置いた本物のモーダルなので、答えるまで背後で Ctrl+S などが
   // 走ってはいけない（増分 5 の手直し 2 回目）。
-  useReportModal('layout', props.onModalChange, drillGuard.pending !== null);
+  useReportModal(props.onModalChange, drillGuard.pending !== null);
 
   // --- Map-input handler: a LEFT click resolves the feature under it and routes to the
   // hook (target末端 select / region vertex place). The controller owns the hit-test

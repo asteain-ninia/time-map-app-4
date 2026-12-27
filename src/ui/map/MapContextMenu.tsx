@@ -24,6 +24,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -192,7 +193,7 @@ export function MapContextMenu<S>(props: MapContextMenuProps<S>): JSX.Element | 
   // `onDrawingChange` と同じ形）。クリーンアップで閉じたときとアンマウント時の両方でフラグを
   // 解除し、破棄後にグローバルのディスパッチャが抑止されたままにならないようにする（教訓 5.2）。
   const menuOpen = entry !== null;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (onOpenChange === undefined) return;
     onOpenChange(menuOpen);
     return () => onOpenChange(false);

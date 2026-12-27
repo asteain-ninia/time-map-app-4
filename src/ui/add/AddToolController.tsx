@@ -851,7 +851,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     add.phase !== ADD_PHASE.Idle &&
     (add.phase !== ADD_PHASE.Drawing || (add.session?.vertices.length ?? 0) > 0);
   // 1 点目の描画が見えた直後の Ctrl+Z も、大域に届く前に道具へ渡す。
-  useReportDrawing('layout', onDrawingChange, ownsDrawingKeys);
+  useReportDrawing(onDrawingChange, ownsDrawingKeys);
 
   // B405: 編集メニューの「元に戻す」の実行先。点を打っている最中で確認ダイアログが出ていない
   // 間だけ、Ctrl+Z と同じ直前の点を取り消す処理を登録する（属性入力の段階では登録しない）。
@@ -1014,7 +1014,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   }, [hasDraftNow]);
 
   // **確認板は本物のモーダルとして報せる**（増分 5 の手直し A4 / バグ狩り #18）。
-  useReportModal('effect', props.onModalChange, pendingDiscard !== null);
+  useReportModal(props.onModalChange, pendingDiscard !== null);
 
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   // 下の 4 つの押し込みの依存に入っている ―― `claim()` / `reset()` は中身を空へ戻すので、

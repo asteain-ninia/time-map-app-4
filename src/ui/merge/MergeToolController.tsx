@@ -347,14 +347,13 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // merge flow is that single truth and we only mirror it up. Suspending across the
   // WHOLE non-Idle flow matches Add / Knife and also covers SELECTING.
   useReportDrawing(
-    'effect',
     props.onDrawingChange,
     merge.flow !== MERGE_FLOW.Idle && merge.targetIds.length > 0,
   );
 
   // **モーダルは別に報せる**（増分 5 の手直し A4）。FR-52 の選択板（`MergeOptionsDialog`）は
   // Escape / Tab しか自分では受けない本物のモーダルである。
-  useReportModal('effect', props.onModalChange, merge.flow === MERGE_FLOW.Choosing);
+  useReportModal(props.onModalChange, merge.flow === MERGE_FLOW.Choosing);
 
   // --- Keyboard: Escape→cancel (FR-78). Active while a session runs, EXCEPT while a modal
   // owns Esc: the FR-52 options dialog (Choosing) and the conflict dialog (ConflictPaused).

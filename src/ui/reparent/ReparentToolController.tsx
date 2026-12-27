@@ -382,7 +382,6 @@ export function ReparentToolController<S>(
   const holdsOwnDraft =
     reparent.targetSource !== REPARENT_TARGET_SOURCE.Marked || reparent.newParentId !== null;
   useReportDrawing(
-    'effect',
     props.onDrawingChange,
     reparent.flow !== REPARENT_FLOW.Idle && reparent.targetId !== null && holdsOwnDraft,
   );

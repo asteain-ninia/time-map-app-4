@@ -955,10 +955,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const propertyModals = useModalChannels();
   const { onModalChange } = props;
   const propertyModalOpen = propertyModals.anyOpen;
-  useEffect(() => {
+  useLayoutEffect(() => {
     onModalChange?.(propertyModalOpen);
   }, [onModalChange, propertyModalOpen]);
-  useEffect(
+  useLayoutEffect(
     () => () => {
       onModalChange?.(false);
     },
