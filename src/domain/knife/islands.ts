@@ -5,6 +5,7 @@
 // 読む。純粋。
 
 import { wrapLonDeg } from '../geo/longitude';
+import { cellRingSignedAreaX2 } from '../geo/planar-area';
 import { QUANTIZE_SCALE, toCell, toCellCoordinates } from '../geometry/quantize';
 import type { GeoRing } from '../geometry/types';
 import { developedRing, WORLD_RING_KIND } from '../world-ring/world-ring';
@@ -44,14 +45,9 @@ function rankOf({ area, world }: SplitSide): LandRank {
   let area2 = 0n;
   let [west, south] = [Infinity, Infinity];
   for (const outer of outers) {
-    let sum = 0n;
-    outer.forEach((p, i) => {
-      const q = outer[(i + 1) % outer.length]!;
-      sum += BigInt(p.lon) * BigInt(q.lat) - BigInt(q.lon) * BigInt(p.lat);
-      west = Math.min(west, p.lon);
-      south = Math.min(south, p.lat);
-    });
-    area2 += sum < 0n ? -sum : sum;
+    const signed = cellRingSignedAreaX2(outer);
+    area2 += signed < 0n ? -signed : signed;
+    for (const { lon, lat } of outer) [west, south] = [Math.min(west, lon), Math.min(south, lat)];
   }
   const circling = world?.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling) === true;
   return { area2, west: circling ? MAP_WEST_CELL : toCell(wrapLonDeg(west / QUANTIZE_SCALE)), south, outers };
@@ -67,7 +63,7 @@ function sortedPoints({ outers }: LandRank): readonly number[] {
 function comparePoints(a: LandRank, b: LandRank): number {
   const [p, q] = [sortedPoints(a), sortedPoints(b)];
   const i = p.findIndex((value, at) => value !== q[at]);
-  return i < 0 ? 0 : p[i]! - (q[i] ?? -Infinity);
+  return i < 0 ? p.length - q.length : p[i]! - (q[i] ?? -Infinity);
 }
 
 /**

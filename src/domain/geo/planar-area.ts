@@ -26,3 +26,14 @@ export function planarRingSignedAreaX2(ring: readonly WorldCoordinate[]): number
   }
   return acc;
 }
+
+/**
+ * 座標の目盛りの整数で書いたリングの、符号付き面積の 2 倍。目盛りの積は倍精度で正確に表せる大きさを超えるので BigInt で足し、
+ * 端数を出さない。
+ */
+export function cellRingSignedAreaX2(cells: readonly WorldCoordinate[]): bigint {
+  return cells.reduce((sum, p, i) => {
+    const q = cells[(i + 1) % cells.length]!;
+    return sum + BigInt(p.lon) * BigInt(q.lat) - BigInt(q.lon) * BigInt(p.lat);
+  }, 0n);
+}
