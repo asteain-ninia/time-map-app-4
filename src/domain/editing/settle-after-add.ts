@@ -24,27 +24,31 @@
 //   2. 上位領域が既に直轄領を持つ年は、直轄領から新しい面を削る（新しい面の居る年の、直轄領の全部の錨。
 //      覆い尽くされた年からは直轄領を無くす）。
 //   3. 上位領域が「形を持ったまま子を持つ」末端の年は、集約地物 ＋ 直轄領に作り替える（直轄領は 1 つの id を
-//      使い回す）。形が解けない・面積が保てないときは作り替えない（そのまま。開き直すと修復を聞かれる）。
+//      使い回す）。形が解けない・面積が保てないときは作り替えない。その年をこの確定が新しく作るなら、確定の直前に
+//      断る（`refuseUnsettledParent`）。確定の前からその形だった年だけなら、そのまま記録する。
 //   上位領域が居なくなる年も、足した面の所属は上位領域のまま書く。その年は読む側で最上位と読み
 //   （`hierarchy/effective-parent.ts`）、上位領域が戻る年からまたその下位領域と読む（B191。所有者の答え
 //   2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
+import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import { cutOwnedSeries } from '../affiliation/direct-domain-records';
 import { repointParentWithin } from '../affiliation/interval-edit';
+import { MSG_ADD_OPERATION_NAME } from '../affiliation/messages';
 import { featurePresence, type TimeInterval } from '../affiliation/series-intervals';
 import {
   FEATURE_KIND,
   commonOptionalOf,
   createLeafFeature,
+  featureDisplayName,
   isDirectDomainLeaf,
   pruneVertexStore,
   referencedVertexBodies,
   withParentId,
 } from '../feature';
 import { quantizedEqual } from '../geometry/index';
-import { asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
+import { asRingId, asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
   builtDirectDomainShapeKey,
@@ -56,6 +60,7 @@ import {
   effectiveStateAt,
   materializeDirectDomainOverTime,
   splitHistoryAt,
+  tryMaterializeDirectDomainOverTime,
 } from '../promotion/materialize-over-time';
 import { shareCornersOnBorder, shareDirectDomainCrossings } from '../promotion/direct-domain-crossings';
 import { ownRingsAround, ownRingsOf, priorRingsOf, ringsAt, ringsInOrder, type RingsAt } from '../promotion/ring-identity';
@@ -431,6 +436,11 @@ function carveDirectDomains(
  * 見ないと、描いた年には集約地物で後の年に末端へ戻る錨がある形を見落とす（2026-11-08 の審査の 3(c)）。純粋。
  */
 export function parentLeftLeafWithChildren(root: DomainProject, parentId: FeatureId, calendar: Calendar): boolean {
+  return leafWithChildrenTimes(root, parentId, calendar).length > 0;
+}
+
+/** {@link parentLeftLeafWithChildren} が真になる年（見る年のうち）。古い順。 */
+function leafWithChildrenTimes(root: DomainProject, parentId: FeatureId, calendar: Calendar): readonly TimePoint[] {
   const times: TimePoint[] = [];
   for (const h of root.histories) {
     for (const e of h.series.entries) {
@@ -441,16 +451,62 @@ export function parentLeftLeafWithChildren(root: DomainProject, parentId: Featur
       }
     }
   }
-  return times.some((t) => {
-    // 開くときの形の検査と同じく、末端地物を指したままの直轄領の記録も失敗の証拠になる。
-    const state = effectiveStateAt(root, t, calendar);
-    const parent = state.features.find((f) => f.id === parentId);
-    return (
-      parent !== undefined &&
-      parent.kind === FEATURE_KIND.Leaf &&
-      state.features.some((f) => f.id !== parentId && f.parentId === parentId)
+  return times
+    .sort((a, b) => compare(a, b, calendar))
+    .filter((t) => isLeafWithChildrenAt(root, parentId, t, calendar));
+}
+
+/** 地物 `parentId` が、`t` の年の記録で、形を持ったまま下位領域を持つ末端か。 */
+function isLeafWithChildrenAt(root: DomainProject, parentId: FeatureId, t: TimePoint, calendar: Calendar): boolean {
+  // 開くときの形の検査と同じく、末端地物を指したままの直轄領の記録も失敗の証拠になる。
+  const state = effectiveStateAt(root, t, calendar);
+  const parent = state.features.find((f) => f.id === parentId);
+  return (
+    parent !== undefined &&
+    parent.kind === FEATURE_KIND.Leaf &&
+    state.features.some((f) => f.id !== parentId && f.parentId === parentId)
+  );
+}
+
+/**
+ * 面 `childId` を足した確定の記録 `after` に、上位領域が形を持ったまま下位領域を持つ末端として残る年ができたら、
+ * 確定させない（投げる）。開くときの検査が不整合と言う形なので、確定の時点で断る（要件定義書の原則 10）。
+ * 確定の前の記録 `before` で既にその形だった年（読み込みの修復で「そのまま残す」を選んだファイル）は、この確定が
+ * 作った形ではないので断らない。重なりの解決で新しい面が居なくなる年は残らないので、解決の後の記録で見る。
+ */
+export function refuseUnsettledParent(
+  before: DomainProject,
+  after: DomainProject,
+  childId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): void {
+  const parents = new Set<FeatureId>();
+  for (const entry of after.histories.find((h) => h.featureId === childId)?.series.entries ?? []) {
+    for (const f of entry.anchor.snapshot.features) {
+      if (f.id === childId && f.kind === FEATURE_KIND.Leaf && f.parentId !== undefined) parents.add(f.parentId);
+    }
+  }
+  for (const parentId of parents) {
+    const year = leafWithChildrenTimes(after, parentId, calendar).find(
+      (t) => !isLeafWithChildrenAt(before, parentId, t, calendar),
     );
-  });
+    if (year === undefined) continue;
+    const tried = tryMaterializeDirectDomainOverTime(after, parentId, calendar, { notBefore: year });
+    const failure = tried.kind === 'failed' ? tried.failure : undefined;
+    // 作り替えは全部の年でするかしないかなので、整っていない最初の年ではなく、計算できなかった年を言う。
+    const failedAt = failure?.at ?? year;
+    const parent = failure?.leaf ?? featureRecordAtIn(after.histories, parentId, year, calendar);
+    throw new AffiliationDirectDomainError(
+      parentId,
+      parent === undefined ? idToString(parentId) : featureDisplayName(parent),
+      failedAt,
+      failure?.stage ?? 'resolve',
+      failure?.contact,
+      MSG_ADD_OPERATION_NAME,
+      compare(failedAt, at, calendar) === 0,
+    );
+  }
 }
 
 /**

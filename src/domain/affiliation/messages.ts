@@ -13,6 +13,9 @@ import { AFFILIATION_REJECT, type AffiliationRejectKind } from './candidates';
  */
 export const MSG_AFFILIATION_OPERATION_NAME = '所属変更';
 
+/** 面情報の追加の断りの文に入れる、操作の名前（{@link MSG_AFFILIATION_OPERATION_NAME} と同じ使い方）。 */
+export const MSG_ADD_OPERATION_NAME = '追加';
+
 /** 候補が対象自身、または同一地物。 */
 export const MSG_AFFILIATION_SAME =
   '対象自身を新しい上位領域に指定することはできません。';
