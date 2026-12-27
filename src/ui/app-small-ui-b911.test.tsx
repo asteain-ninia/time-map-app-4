@@ -84,6 +84,16 @@ describe('B911: 歴史の錨の一覧の中では、Delete で地物の削除を
     await app.key('Delete');
     expect(app.has('delete-impact')).toBe(true);
   });
+
+  it('歴史の錨の削除の確認の中で Delete を押しても、一覧の知らせを出さない', async () => {
+    const app = await mount(renamedArea(), 'a', 1000);
+    await app.click('anchor-interval-delete-anchor-a-0');
+    expect(app.has('anchor-delete-impact')).toBe(true);
+    expect(screen.getByRole('alertdialog')).toContainElement(document.activeElement as HTMLElement);
+    await app.key('Delete');
+    expect(app.has('anchor-delete-impact')).toBe(true);
+    expect(screen.queryByText(PROPERTY_STRINGS.anchorDeleteKeyHint)).toBeNull();
+  });
 });
 
 /** 国 P は 900 年に 1 枚の面、1000 年から州 s と直轄領 d を持つ。d は 1100 年に名前が変わる。 */
