@@ -18,6 +18,7 @@ import type { Calendar } from '../domain/time/calendar';
 import type { TimePoint } from '../domain/time/time-point';
 import type { NextTargetPreference } from '../domain/selection';
 import { PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
+import type { AddCommittedInfo } from './add/useAddTool';
 import { addParentNotSettledNote } from './add-settle-note';
 import { openMovedDestinationsInLedger } from './discovery/open-moved-destinations';
 import { ringEditNotInNewerText } from './ring-edit/newer-anchors';
@@ -87,7 +88,7 @@ export interface ToolHost {
   readonly onAddCommitted: (
     result: ProcessResult<DomainRoot>,
     newFeatureId: FeatureId,
-    committed?: { readonly sharedVertexCount: number },
+    committed?: AddCommittedInfo,
   ) => void;
   readonly onKnifeCommitted: (result: ProcessResult<DomainRoot>, snapshot: SplitEditProposal) => void;
   readonly onMergeCommitted: (result: ProcessResult<DomainRoot>, snapshot: MergeProposal) => void;
@@ -274,7 +275,7 @@ export function useToolHost({
     (
       result: ProcessResult<DomainRoot>,
       newFeatureId: FeatureId,
-      committed?: { readonly sharedVertexCount: number },
+      committed?: AddCommittedInfo,
     ) => {
       // 重なりの無い追加では上位領域は無くならない（下位領域が増えるだけ）ので、`gone` は使わない。
       const { parentNote: notSettled } = recordAddCommit(
@@ -284,8 +285,13 @@ export function useToolHost({
         store.getState().currentTime,
       );
       // 上位領域を整えられなかったことを先に言う（B39。黙らない）。
+      // どの文の後にも、描いた輪郭を書き直したことを続ける（B665）。
+      const sayJoined = (): void => {
+        if (result.status === PROCESS_STATUS.Committed && committed?.endsJoined === true) announceAfterResult(APP_STRINGS.addedEndsJoined);
+      };
       if (notSettled !== null) {
         announceResult(notSettled);
+        sayJoined();
         return;
       }
       // 増分 3: **吸着して境界を共有したことを、状態行の「直前の結果」に日本語で出す**
@@ -299,8 +305,9 @@ export function useToolHost({
           isLine ? APP_STRINGS.lineAddedWithSharedVertices(shared) : APP_STRINGS.addedWithSharedVertices(shared),
         );
       }
+      sayJoined();
     },
-    [recordAddCommit, store, announceResult],
+    [recordAddCommit, store, announceResult, announceAfterResult],
   );
 
   // KNIFE COMMIT (C3 — 教訓 5.11 / U12): record as one history unit and promote the

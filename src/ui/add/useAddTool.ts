@@ -77,6 +77,14 @@ import { typedFieldsOf, type TypedFields } from './add-draft-store';
 import { ADD_STRINGS, ADD_TEXT, shapeRejectionMessage } from './strings';
 import { withReportHint } from '../strings';
 
+/** 確定した追加について、状態行の結果に添えること。 */
+export interface AddCommittedInfo {
+  /** 吸着して共有した、既存の頂点の数。 */
+  readonly sharedVertexCount: number;
+  /** 左右の端がつながる面を、一周の輪郭に書き直したか（B665）。 */
+  readonly endsJoined: boolean;
+}
+
 // --- The U13 adapter (the layer-crossing contract; 教訓 5.33) ----------------
 
 /**
@@ -129,12 +137,7 @@ export interface UseAddToolOptions<S> {
   readonly onCommitted: (
     result: ProcessResult<S>,
     newFeatureId: FeatureId,
-    /**
-     * 確定したものの素性（増分 3）。いまは **既存の頂点をいくつ共有したか**だけで、
-     * 状態行の「直前の結果」に「既存の頂点 2 個を共有しました」と添えるために使う。
-     * 任意なので、受け取らない呼び出し側は今までどおり動く。
-     */
-    committed?: { readonly sharedVertexCount: number },
+    committed?: AddCommittedInfo,
   ) => void;
   /** Called when U13 returns conflicts: the host opens the conflict-resolution flow. */
   readonly onConflicts?: ((result: ProcessResult<S>, proposal: AddProposal) => void) | undefined;
@@ -460,9 +463,11 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     (raw: WorldCoordinate, suppressSnap = false, reachDeg = 0, poleReach = 0) => {
       const current = sessionRef.current;
       if (current === null) return;
-      if (!suppressSnap && firstPointWithin(current, raw, reachDeg) !== null) {
+      const besideFirst = firstPointWithin(current, raw, reachDeg) !== null;
+      if (!suppressSnap && besideFirst) {
         setMessage(null);
         setMessageSticky(false);
+        setSession((s) => (s === null ? s : { ...s, returnedToFirst: true }));
         return;
       }
       const { resolved, proximity, touching, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
@@ -479,7 +484,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         s === null
           ? s
           : placeVertex(
-              s,
+              // 吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作で、右の端の角を描く操作ではない。
+              besideFirst ? { ...s, returnedToFirst: false } : s,
               resolved.coordinate,
               resolved.sharedCandidateId,
               proximity?.vertexId ?? null,
@@ -639,6 +645,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
             // and re-resolve selection. Then discard ALL transient state (教訓 5.2).
             onCommitted(result, proposal.featureId, {
               sharedVertexCount: proposal.snapshot.sharedCandidateIds.size,
+              endsJoined: proposal.snapshot.endsJoined === true,
             });
             discard();
             break;

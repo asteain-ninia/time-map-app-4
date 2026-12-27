@@ -25,6 +25,7 @@ import { placedShortWay } from '../geo/long-edge';
 import type { FeatureId, VertexId } from '../ids';
 import type { PoleSide } from '../ring';
 import type { SpanSide } from '../world-ring/pole-span';
+import { isPole } from '../world-ring/pole-corner';
 
 // --- Add-tool kind (型・定数・ファクトリ経由; 教訓 5.19) ----------------------
 
@@ -247,6 +248,8 @@ export interface AddSession {
   readonly circledByUser: boolean;
   /** 利用者が［反対側にする］で選んだ土地の側。null なら近い極の側。一周の輪だけが読む。 */
   readonly circlingSide: PoleSide | null;
+  /** 世界を一周した輪で、最初の点を押して閉じた直後か。続けて点を置くと、押した所が角になる（{@link placeVertex}）。 */
+  readonly returnedToFirst: boolean;
   /** 利用者が［反対側にする］で選んだ土地の側。null なら狭いほう。両方の極に 1 度ずつ触れる面だけが読む。 */
   readonly spanSide: SpanSide | null;
 }
@@ -278,6 +281,7 @@ export function startSession(tool: AddToolKind, gridSnap = false): AddSession {
     previewSnap: null,
     circledByUser: false,
     circlingSide: null,
+    returnedToFirst: false,
     spanSide: null,
   };
 }
@@ -315,7 +319,9 @@ export function placeVertex(
   touchingTerminalIds?: readonly FeatureId[] | null,
   sharedVertexCoordinate?: WorldCoordinate | null,
 ): AddSession {
-  const previous = session.tool === ADD_TOOL_KIND.Point ? undefined : session.vertices.at(-1)?.coordinate;
+  const corner = session.returnedToFirst ? cornerAtFirst(session.vertices, coordinate) : null;
+  const placed = corner === null ? session.vertices : [...session.vertices, corner];
+  const previous = session.tool === ADD_TOOL_KIND.Point ? undefined : placed.at(-1)?.coordinate;
   const v = placedVertex(
     placedShortWay(previous, coordinate),
     sharedCandidateId,
@@ -329,7 +335,22 @@ export function placeVertex(
     // A point holds exactly one vertex; re-click relocates it.
     return { ...session, vertices: [v], previewSnap: null };
   }
-  return { ...session, vertices: [...session.vertices, v], previewSnap: null };
+  return { ...session, vertices: [...placed, v], previewSnap: null, returnedToFirst: false };
+}
+
+/**
+ * 最初の点を押して一周した輪を閉じた後に、続けて `next` を置くときの、最初の点と同じ場所の角。地図の左右の端まで描く面では、
+ * 右の端の角が、左の端の最初の点と同じ場所になる（B665）。`next` が最後の点と最初の点の間なら、海岸線に点を足す操作なので
+ * null。1 つの輪が同じ頂点を 2 回引かないように、吸着先の頂点は持たせない。
+ */
+function cornerAtFirst(vertices: readonly PlacedVertex[], next: WorldCoordinate): PlacedVertex | null {
+  const [first, last] = [vertices[0], vertices.at(-1)];
+  if (first === undefined || last === undefined) return null;
+  const at = placedShortWay(last.coordinate, first.coordinate);
+  const toFirst = at.lon - last.coordinate.lon;
+  const toNext = placedShortWay(last.coordinate, next).lon - last.coordinate.lon;
+  const between = toNext * toFirst > 0 && Math.abs(toNext) < Math.abs(toFirst);
+  return between && !isPole(next) ? null : placedVertex(at, null, null, first.touchingTerminalIds);
 }
 
 /**
@@ -393,7 +414,7 @@ export function undoVertex(session: AddSession): UndoResult {
   const vertices = session.vertices.slice(0, -1);
   // 点を全部戻したら次に描くのは別の図形なので、一周の印と選んだ側も戻す。
   const circling = vertices.length === 0 ? { circledByUser: false, circlingSide: null, spanSide: null } : {};
-  return { kind: UNDO_RESULT.Removed, session: { ...session, vertices, ...circling } };
+  return { kind: UNDO_RESULT.Removed, session: { ...session, vertices, returnedToFirst: false, ...circling } };
 }
 
 // --- Grid-snap toggle (FR-78) -----------------------------------------------
