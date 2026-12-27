@@ -1,0 +1,74 @@
+# 検査を GitHub Actions でも回すためのワークフロー。
+# このリポジトリは public なので standard runner は無料で使える。
+# 最初は必須チェックにせず、結果を見るだけの運用を想定する
+# (時間切れや環境差の失敗で取り込みを止めないため)。
+name: check
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+jobs:
+  typecheck-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint:cached
+
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # 単体検査は Electron 本体を起動しない想定。まず --ignore-scripts で
+      # Electron のダウンロードを省けるか、最初の1回で確かめる。
+      # 落ちるようなら npm ci に戻す。
+      - run: npm ci --ignore-scripts
+      - run: npx vitest run --shard=${{ matrix.shard }}/4
+
+  e2e-windows:
+    # Claude 側の Windows 全件確認の肩代わり。4分割で並行に回す。
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx electron-vite build
+      # ランナーは 4 vCPU なので、設定ファイルの workers: 6 (24コア機での実測値)
+      # ではなく 4 に落として回す。
+      - run: npx playwright test --project=main --shard=${{ matrix.shard }}/4 --workers=4
