@@ -45,6 +45,7 @@ import { isDirectDomainLeaf } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
+import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import { mergeRunAt } from './result-period';
@@ -109,6 +110,31 @@ export interface MergeLaterPlan {
   readonly adoptions: readonly MergeAdoption[];
   /** 結ぶ対象ごとの、元の上位領域の下に居なくなる区間。 */
   readonly leaving: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
+}
+
+/**
+ * 集約地物の結果地物に書く終了年: 結ぶ対象のうち最も遅い終了年（1 つでも終わらなければ null。所有者の答え 2026-12-11 の B77）。
+ * 結合で消える地物の終わりは {@link mergeRunAt}。下位領域として続く末端地物は、形を失っても、再び存在する年からまた結果地物の
+ * 下に居ることがあるので、引き継ぎの届く最後の期間（{@link MergeLaterPlan.carryPlans}）に存在し続ける終わりで数える。
+ * 終了年が無くても、下位領域の居ない年に存在しないことは、読む側が決める（`hierarchy/existence.ts`）。
+ * `histories` は {@link planMergeLater} に渡したのと同じ記録。
+ */
+export function mergeAggregateResultEndAt(
+  histories: readonly FeatureHistory[],
+  targetIds: readonly FeatureId[],
+  { carryPlans }: MergeLaterPlan,
+  at: TimePoint,
+  calendar: Calendar,
+  carryAcrossAbsence?: CarryAcrossAbsence,
+): TimePoint | null {
+  let latest: TimePoint | null = null;
+  for (const id of targetIds) {
+    const lastStart = carryPlans.find((plan) => plan.targetId === id)?.window.at(-1)?.start ?? at;
+    const end = mergeRunAt(histories, id, lastStart, calendar, carryAcrossAbsence)?.end ?? null;
+    if (end === null) return null;
+    if (latest === null || compare(end, latest, calendar) > 0) latest = end;
+  }
+  return latest;
 }
 
 /** 消える地物 1 件の、結果地物の下へ移る下位領域（{@link MergeLaterPlan.adoptions}）。 */

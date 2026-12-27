@@ -27,7 +27,7 @@ import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore } from '../vertex';
 
-import { planMergeLater, type MergeLaterPlan, type MergeTargetFate } from './later-anchors';
+import { mergeAggregateResultEndAt, planMergeLater, type MergeLaterPlan, type MergeTargetFate } from './later-anchors';
 import { mergeResultEndAt } from './result-period';
 
 /** 合体で動く地物。 */
@@ -218,7 +218,7 @@ function recordsStartingIn(
 
 /**
  * 予告が存在を数えるための、結果地物の代わりの記録（形は持たない）。末端地物どうしの合体なら、主体のうち最も遅い終わりまで
- * 続く末端地物。集約地物を含む合体なら、終わりの無い集約地物と、その直轄領の居る年（消える主体が直轄領を持つか、1 枚の面に
+ * 続く末端地物。集約地物を含む合体なら、確定と同じ終了年（`mergeAggregateResultEndAt`）の集約地物と、その直轄領の居る年（消える主体が直轄領を持つか、1 枚の面に
  * 戻っている年。`result-direct-domain.ts`）。
  */
 function resultStandIns(
@@ -270,5 +270,6 @@ function resultStandIns(
   );
   const result = createAggregateFeature(PREVIEW_RESULT_ID, attributes, color, under);
   const domain = createLeafFeature(PREVIEW_LAND_ID, attributes, color, shape, { parentId: PREVIEW_RESULT_ID });
-  return [historyOf(result, [{ start: at, end: null }]), ...(land.length === 0 ? [] : [historyOf(domain, land)])];
+  const end = mergeAggregateResultEndAt(before, targetIds, later, at, calendar, carryAcrossAbsence);
+  return [historyOf(result, [{ start: at, end }]), ...(land.length === 0 ? [] : [historyOf(domain, land)])];
 }
