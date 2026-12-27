@@ -41,6 +41,12 @@ export interface SnapMark {
    * `from` をこの年より前から持つか、最後に吸着した角が前に `to` だったときだけ当てる（{@link snapMarkApplies}）。
    */
   readonly trackedBefore?: TimePoint | null;
+  /**
+   * 吸着した角が、この年に吸着の前の頂点へ戻る記録。`from` は吸着先、`to` は戻る先で、`to` から離れて来た角にだけ当てる
+   * （{@link snapMarkApplies}）。もともと `from` を引く地物と、`from` へ直接吸着した地物は残る。別の頂点へ移る記録なので、
+   * `trackedBefore` は付けない。残すのは、直した中身が途中の年で止まる確定（`affiliation/dissolved-direct-domain.ts`）。
+   */
+  readonly undoesSnap?: true;
 }
 
 /** 年ごとの呼び名を答える。同じ組なら同じ集合の値を返す。 */
@@ -98,7 +104,7 @@ export function vertexNamesOver(
 
 /** 2 つの書き置きが同じか（同じ年に、同じ頂点を同じ頂点へ、同じ範囲で）。列に同じ書き置きを 2 つ置かないための判定。純粋。 */
 export function sameSnapMark(a: SnapMark, b: SnapMark, calendar: Calendar): boolean {
-  if (a.from !== b.from || a.to !== b.to || compareTime(a.at, b.at, calendar) !== 0) return false;
+  if (a.from !== b.from || a.to !== b.to || a.undoesSnap !== b.undoesSnap || compareTime(a.at, b.at, calendar) !== 0) return false;
   if (!a.trackedBefore || !b.trackedBefore) return a.trackedBefore === b.trackedBefore;
   return compareTime(a.trackedBefore, b.trackedBefore, calendar) === 0;
 }
@@ -113,8 +119,8 @@ export interface TrackedName {
   /** 最後に吸着した角が、呼び名だけを替える前に持っていた id。 */
   readonly former: ReadonlySet<VertexId>;
   /**
-   * 追い始めてから持っていた id の全部（吸着で離れた角の id も入る）。もう誰も引いていない id への書き置きを当てるかだけに
-   * 使う（{@link followsOverwrittenSnap}）。`former` に入れると、離れた角の呼び名の付け替えまで追ってしまう。
+   * 追い始めてから持っていた id の全部（吸着で離れた角の id も入る）。もう誰も引いていない id への書き置きを当てるか
+   * （{@link followsOverwrittenSnap}）と、吸着の前の頂点へ戻るか（{@link SnapMark.undoesSnap}）だけに使う。`former` に入れると、離れた角の呼び名の付け替えまで追ってしまう。
    */
   readonly passed: ReadonlySet<VertexId>;
 }
@@ -122,9 +128,11 @@ export interface TrackedName {
 /**
  * その書き置きを、今 `mark.from` を持つ追っている頂点に当てるか（{@link SnapMark.trackedBefore}）。追い始めた年でなく、
  * **今の頂点になった年** で決める: 分けた年より後に角へ吸着した K の頂点を、前の年から追っている地物は、角になったのが K と
- * 同じ年なので、K と一緒に残る。最後の吸着から追っている名前に `mark.to` があれば、元の地物の側の角なので当てる。純粋。
+ * 同じ年なので、K と一緒に残る。最後の吸着から追っている名前に `mark.to` があれば、元の地物の側の角なので当てる。
+ * 吸着の前の頂点へ戻る書き置き（{@link SnapMark.undoesSnap}）は、その頂点から離れて来た角にだけ当てる。純粋。
  */
 export function snapMarkApplies(mark: SnapMark, name: TrackedName, calendar: Calendar): boolean {
+  if (mark.undoesSnap) return name.passed.has(mark.to);
   if (!mark.trackedBefore) return true;
   return name.former.has(mark.to) || compareTime(name.since, mark.trackedBefore, calendar) < 0;
 }
@@ -144,7 +152,7 @@ export function nameAfterMark(mark: SnapMark, name: TrackedName): TrackedName {
  * 地物の角として残っているので当てない。呼び名だけを替える書き置きは、今の id でだけ読む。純粋。
  */
 export function followsOverwrittenSnap(mark: SnapMark, name: TrackedName, citedJustBefore: () => boolean): boolean {
-  return mark.trackedBefore === undefined && name.passed.has(mark.from) && !citedJustBefore();
+  return mark.trackedBefore === undefined && !mark.undoesSnap && name.passed.has(mark.from) && !citedJustBefore();
 }
 
 /**
@@ -188,7 +196,7 @@ export function appendSnapMarks(
       atOf(m.at),
       m.from,
       m.to,
-      m.trackedBefore === undefined ? 'u' : m.trackedBefore === null ? 'n' : atOf(m.trackedBefore),
+      m.undoesSnap ? 'b' : m.trackedBefore === undefined ? 'u' : m.trackedBefore === null ? 'n' : atOf(m.trackedBefore),
     ].join('|');
   const seen = new Set(list.map(keyOf));
   const fresh: SnapMark[] = [];

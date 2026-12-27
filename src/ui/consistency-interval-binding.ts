@@ -24,7 +24,6 @@ import type { FeatureHistory } from '../domain/persistence/index';
 import { createAnchorSnapshot } from '../domain/anchor';
 import {
   changeStart,
-  setEnd,
   deleteAnchor,
   effectiveEnd,
   hasGapAfter,
@@ -60,7 +59,7 @@ import {
   type RestoredChild,
 } from '../domain/affiliation/interval-edit';
 import { splitSeriesAt, type TimeInterval } from '../domain/affiliation/series-intervals';
-import { endHereAt } from '../domain/affiliation/dissolved-direct-domain';
+import { endHereAt, setEndKeepingReturn } from '../domain/affiliation/dissolved-direct-domain';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { existenceDiff, existenceIntervals } from '../domain/hierarchy/existence';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
@@ -164,7 +163,7 @@ function runIntervalOp(
     case ANCHOR_INTERVAL_OP.ChangeStart:
       return changeStart(series, anchorId, intent.newStart, calendar);
     case ANCHOR_INTERVAL_OP.SetEnd:
-      return setEnd(series, anchorId, intent.newEnd, calendar);
+      return setEndKeepingReturn(root.histories, series, intent.featureId, anchorId, intent.newEnd, calendar);
     case ANCHOR_INTERVAL_OP.EndHere:
       return endHereAt(root.histories, series, intent.featureId, anchorId, intent.at, calendar);
     case ANCHOR_INTERVAL_OP.Delete:
@@ -175,7 +174,7 @@ function runIntervalOp(
 }
 
 /**
- * 終わりを延ばすときの所属の選び方（復活裁定 4）を、`setEnd` の結果へ当てる。
+ * 終わりを延ばすときの所属の選び方（復活裁定 4）を、`setEndKeepingReturn` の結果へ当てる。
  * `later`（後の記録の所属へ早める）のときだけ、結果の系列を元の終わりの年で割り、
  * 後ろ側（延ばした期間）の錨の自分の所属を後の記録の所属へ書き換える。
  * 元の終わりと後の所属は、編集の前の根から引く（板が出した材料と同じ引き方）。
@@ -186,7 +185,7 @@ function runSetEndWithRestoreChoice(
   series: AnchorSeries,
   intent: Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.SetEnd }>,
 ): SeriesResult {
-  const result = setEnd(series, intent.anchorId, intent.newEnd, calendar);
+  const result = setEndKeepingReturn(root.histories, series, intent.featureId, intent.anchorId, intent.newEnd, calendar);
   if (!result.ok || intent.restoreParentChoice !== RESTORE_PARENT_CHOICE.Later) return result;
   const entries = root.histories.find((h) => h.featureId === intent.featureId)?.series.entries;
   if (entries === undefined) return result;
