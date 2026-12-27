@@ -168,11 +168,19 @@ export function editDissolvedAt(
   const released: DomainProject = { ...root, histories: releaseDissolvedAt(root.histories, [id], at, calendar) };
   const edited = commit(released);
   if (edited === released) return root;
-  if (stay.stopsAt === null) return edited;
-  const histories = keepFrom(released.histories, edited.histories, stay.stopsAt, calendar);
-  return edited.snapMarks === undefined || edited.snapMarks === root.snapMarks
-    ? { ...edited, histories }
-    : { ...edited, histories, snapMarks: withUndoneMarks(root.snapMarks ?? [], edited.snapMarks, stay.stopsAt, calendar) };
+  return stay.stopsAt === null ? edited : keptFrom({ ...root, histories: released.histories }, edited, stay.stopsAt, calendar);
+}
+
+/**
+ * 確定 `after` の、`from` の年から先の全部の記録を、確定の前 `before` のとおりに戻す。確定が足した書き置きも、その年に戻す。
+ * 確定の後始末（隣と境の頂点を共有させる所）の後にも、もう一度当てる: 後始末は確定で変わった面の境を全部の年で調べるので、
+ * `from` から先の、動いていない境にも頂点を入れる。
+ */
+export function keptFrom(before: DomainProject, after: DomainProject, from: TimePoint, calendar: Calendar): DomainProject {
+  const histories = keepFrom(before.histories, after.histories, from, calendar);
+  return after.snapMarks === undefined || after.snapMarks === before.snapMarks
+    ? { ...after, histories }
+    : { ...after, histories, snapMarks: withUndoneMarks(before.snapMarks ?? [], after.snapMarks, from, calendar) };
 }
 
 /**

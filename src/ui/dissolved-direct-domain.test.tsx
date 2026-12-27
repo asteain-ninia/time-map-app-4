@@ -1482,6 +1482,51 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     expect(landOf(r, 1700, isTrimmed)).not.toEqual(landOf(added, 1700, isTrimmed));
     quiet(r);
   });
+  // 吸着先の角 z は、先へ続く隣の面 W の上の辺の途中（21, 30）にある。吸着の確定の後始末が、国の戻る年からの W の辺にも z を
+  // 入れると、次に W の角を動かしたとき、W の輪が自分と交わる。
+  const zOnEdge = project([
+    bare.histories.find((h) => h.featureId === F('P'))!,
+    hist('H', [{ year: 0, features: [leafOf('H', ['h0', 'q', 'p', 'h3'], { parent: 'P' })], vertices: verts([['h0', -45, 0], ['q', -15, 0], ['p', -15, 30], ['h3', -45, 30]]) }]),
+    hist('D', [{ year: 1000, features: [leafOf('D', ['q', 'd1', 'd2', 'p'], { parent: 'P', directDomain: true })], vertices: verts([['q', -15, 0], ['d1', 15, 0], ['d2', 15, 30], ['p', -15, 30]]) }]),
+    hist('W', [{ year: 0, features: [leafOf('W', ['d1', 'w1', 'w2', 'd2'])], vertices: verts([['d1', 15, 0], ['w1', 45, 0], ['w2', 45, 30], ['d2', 15, 30]]) }]),
+    hist('Z', [{ year: 0, features: [leafOf('Z', ['z', 'z1', 'z2', 'z3'])], vertices: verts([['z', 21, 30], ['z1', 39, 30], ['z2', 39, 54], ['z3', 21, 54]]) }]),
+  ]);
+  it('吸着先の角が隣の面 W の辺の途中にあっても、吸着の確定で、国が戻る 1900 年からの記録は番号も変わらない', () => {
+    const r = snapD(zOnEdge);
+    for (const id of ['D', 'W', 'Z']) for (const year of [1900, 3000]) expect(cornersOf(r, id, year), `${id} ${String(year)}`).toEqual(cornersOf(zOnEdge, id, year));
+    quiet(r);
+  });
+  it.each([1500, 1700].flatMap((year) => NUMBERINGS.map((numbering) => [year, numbering] as const)))(
+    '吸着先の角が隣の面 W の辺の途中にあるとき、%s 年に W の角を動かす（動いた先は%s）: 国が戻る年からも、直轄領と W の角は一緒に動く',
+    (year, numbering) => {
+      const start = snapD(zOnEdge);
+      const proposal = createEditProposal(F('W'), Y(year), movedBy(at(start, 'W', year)!, [[asVertexId('d2'), 30, 42]], numbering));
+      const corner = String(proposal.snapshot.vertices[0]!.id);
+      const binding = createLiveShapeEditBinding(accessOf(start), UI_COMMAND_LABEL.VertexMove);
+      const apply = applyToEnd(binding, proposal);
+      let result = binding.startProcess(proposal);
+      for (let i = 0; i < 5 && result.status === PROCESS_STATUS.ConflictsPending; i += 1) {
+        result = apply(result.conflicts.map((c) => {
+          const pair = [c.a.featureId, c.b.featureId];
+          // 直轄領と W は同じ角を一緒に動かすので、重ならない。
+          expect(pair).toContain(F('Z'));
+          return { conflictId: c.id, priorityFeatureId: pair.find((id) => id !== F('Z'))!, adjustFeatureId: F('Z') };
+        }));
+      }
+      const r = committed(start, result);
+      for (const later of [year, 1900, 3000]) {
+        const label = `${String(later)} 年`;
+        for (const id of ['D', 'W']) expect(cornersOf(r, id, later), `${label}の ${id}`).toContain(corner);
+        expect(cornersOf(r, 'W', later), label).not.toContain('z');
+        const all = landOf(r, later, () => true);
+        const together = joinedLand(all);
+        expect(all.reduce((sum, land) => sum + areaOf(land), 0), `${label}の重なり`).toBeCloseTo(areaOf(together), 4);
+        const whole = landOf(start, later, isTrimmed);
+        expect(areaOf(joinedLand([together, ...whole])), `${label}の隙間`).toBeCloseTo(areaOf(together), 4);
+      }
+      quiet(r);
+    },
+  );
   const move = (year: number) => drag('片', year, [21, 9]);
   it.each((KEEPS.flatMap((keeps): readonly (readonly [string, readonly Step[], DomainRoot?])[] => [
     [`吸着 → 分割（重なりは ${keeps} を残す）→ 移動`, [snapD, cut(1750, keeps), move(1750)]],
