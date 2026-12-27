@@ -142,6 +142,7 @@ export {
   buildChangeStartIntent,
   buildSetEndIntent,
   buildEndHereIntent,
+  END_HERE_DISABLE_REASON,
   buildDeleteAnchorIntent,
   endHereTargetOf,
   anchorDeleteRefusalMessage,

@@ -126,7 +126,9 @@ describe('B234: 「終わったことにする」の入口から状態行まで�
     const after = app.store.getState().domain;
     expect(featureByIdAt(after, timePointYear(169), fid('a'))?.parentId).toBe(fid('P'));
     expect(featureByIdAt(after, timePointYear(170), fid('a'))).toBeUndefined();
-    expect(featureByIdAt(after, timePointYear(250), fid('a'))).toBeUndefined();
+    // 200 年の歴史の錨は残り、その年から再び存在する。
+    expect(featureByIdAt(after, timePointYear(199), fid('a'))).toBeUndefined();
+    expect(featureByIdAt(after, timePointYear(250), fid('a'))).toBeDefined();
     expect(featureByIdAt(after, timePointYear(170), fid('P'))).toBeUndefined();
     expect(statusText()).toContain(
       PROPERTY_STRINGS.endHereDone('州A', formatTimePoint(timePointYear(170))),
@@ -171,34 +173,24 @@ describe('B234: 「終わったことにする」の入口から状態行まで�
 });
 
 /**
- * 面情報 B は 1500 年から面情報 A（1500 年に「後の A」へ改名）を下位領域に持つ集約地物。それより古い年は、A も B も
- * 最上位の末端地物。`extra` なら、州 C が B の下位領域として 1500 年に始まる。
+ * 面情報 A は 1500 年に「後の A」へ改名して、1000 年から続く国 B（下位領域は州 E）の下に入る。`extra` なら、州 C が B の
+ * 下位領域として 1500 年に始まる。
  */
 function laterChildFile(extra: boolean): DomainProject {
   const aTop = leafTile('a', 0, 0, 10, 10);
   const aIn = leafTile('a', 0, 0, 10, 10, 'b');
-  const bLeaf = leafTile('b', 10, 0, 10, 10, undefined, [aTop]);
   const c = leafTile('c', 30, 0, 10, 10, 'b');
-  const domain = leafTile('bd', 10, 0, 10, 10, 'b', [aTop]);
+  const e = leafTile('e', 10, 0, 10, 10, 'b', [aTop]);
   const rec = (id: string, start: number, feature: Parameters<typeof withName>[0], name: string, vertices: typeof aTop.vertices) => ({
     anchor: anchorOf(`anchor-${id}-${String(start)}`, [withName(feature, name)], vertices),
     start: timePointYear(start),
     end: null,
   });
-  if (domain.feature.kind !== 'leaf') throw new Error('leaf');
   return {
     histories: [
       { featureId: fid('a'), series: { entries: [rec('a', 1000, aTop.feature, '国 A', aTop.vertices), rec('a', 1500, aIn.feature, '後の A', aIn.vertices)] } },
-      {
-        featureId: fid('b'),
-        series: {
-          entries: [
-            rec('b', 1000, bLeaf.feature, '国 B', bLeaf.vertices),
-            rec('b', 1500, aggregate('b'), '国 B', []),
-          ],
-        },
-      },
-      { featureId: fid('bd'), series: { entries: [rec('bd', 1500, { ...domain.feature, directDomain: true as const }, '国 B 直轄領', domain.vertices)] } },
+      { featureId: fid('b'), series: { entries: [rec('b', 1000, aggregate('b'), '国 B', [])] } },
+      { featureId: fid('e'), series: { entries: [rec('e', 1000, e.feature, '州 E', e.vertices)] } },
       ...(extra ? [{ featureId: fid('c'), series: { entries: [rec('c', 1500, c.feature, '州 C', c.vertices)] } }] : []),
     ],
     settings: DEFAULT_SETTINGS,
@@ -207,7 +199,7 @@ function laterChildFile(extra: boolean): DomainProject {
 }
 
 describe('B191: より新しい年に下位領域になる地物の名前を、押す前に言う', () => {
-  it.each([[false], [true]])('B がまだ末端地物の 1200 年に終わらせる（1500 年に始まる州 C も居る: %s）', async (extra) => {
+  it.each([[false], [true]])('1200 年に終わらせる（1500 年に始まる州 C も居る: %s）', async (extra) => {
     const app = await mountApp(
       () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
       laterChildFile(extra),
@@ -227,20 +219,19 @@ describe('B191: より新しい年に下位領域になる地物の名前を、�
       PROPERTY_STRINGS.endHereImpactHeadingLaterChildren +
         PROPERTY_STRINGS.endHereImpactLaterChildren('1500年', extra ? 2 : 1, extra ? '後の A・州 C' : '後の A'),
     );
-    expect(app.text('end-here-impact')).not.toContain('直轄領');
 
     await app.click('end-here-impact-confirm');
     const after = app.store.getState().domain;
     expect(featureByIdAt(after, timePointYear(1500), fid('b'))).toBeUndefined();
     expect(featureByIdAt(after, timePointYear(1500), fid('a'))).toBeDefined();
-    expect(statusText()).toContain(PROPERTY_STRINGS.endHereDoneTrimmed(1));
+    expect(statusText()).not.toContain('再び存在します');
   });
 });
 
-// B672: 後の年の自分自身の記録だけが消える（親も子もいない）場合を、
+// B672・B675: より新しい年に自分自身の歴史の錨だけがある（親も子もいない）場合を、
 // ファイルを開くところから実際の素性欄のボタン・確認・取り消しまで通す。
 type LeafKind = 'face' | 'line' | 'point';
-function futureRecordsFile(kind: LeafKind, scenario: 'trim' | 'none' | 'gap' | 'trim-gap'): DomainProject {
+function futureRecordsFile(kind: LeafKind, scenario: 'later' | 'none' | 'gap' | 'later-gap'): DomainProject {
   const point = pointFeature('a', 'エー', 0, 10);
   const source = kind === 'face' ? leafTile('a', 0, 0, 10, 10) :
     kind === 'line' ? lineFeature('a', 'エー') : { feature: point.feature, vertices: [point.vertex] };
@@ -254,14 +245,14 @@ function futureRecordsFile(kind: LeafKind, scenario: 'trim' | 'none' | 'gap' | '
     start: timePointYear(year),
     end: end === null ? null : timePointYear(end),
   });
-  const trims = scenario === 'trim' || scenario === 'trim-gap';
-  const gap = scenario === 'gap' || scenario === 'trim-gap';
+  const later = scenario === 'later' || scenario === 'later-gap';
+  const gap = scenario === 'gap' || scenario === 'later-gap';
   return {
     histories: [{
       featureId: fid('a'),
       series: { entries: [
-        rec(1000, trims ? 1200 : gap ? 1500 : null, 'エー', source.vertices),
-        ...(trims ? [
+        rec(1000, later ? 1200 : gap ? 1500 : null, 'エー', source.vertices),
+        ...(later ? [
           rec(1200, 1400, 'エー二', source.vertices),
           rec(1400, gap ? 1500 : null, 'エー二', movedVertices),
         ] : []),
@@ -291,19 +282,72 @@ function recordYears(app: AppBench): number[] {
   return app.store.getState().domain.histories.find((h) => h.featureId === fid('a'))!.series.entries.map((e) => e.start.year);
 }
 
-describe('B672: 自分の後の年の記録を終了する前に確認する', () => {
-  it.each<LeafKind>(['face', 'line', 'point'])('%s: 改名と形の変更を残したまま確認し、取消と承認・Undo/Redoを選べる', async (kind) => {
-    const app = await openFutureRecords(kind, 'trim');
+// 州 a は 1500 年に終わり、国 P は終了年 1800 を書いて延ばしてある（1500〜1800 年は 1 枚の面）。
+describe('B259: 国の存続期間を延ばした期間の歴史の錨を、一覧から削除する', () => {
+  async function openExtended(width: number): Promise<AppBench> {
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const face = leafTile('P', 0, 0, width, 10);
+    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+      histories: [
+        { featureId: fid('a'), series: { entries: [
+          { anchor: anchorOf('anchor-a-1000', [withName(a.feature, '州A')], a.vertices), start: timePointYear(1000), end: timePointYear(1500) },
+        ] } },
+        { featureId: fid('P'), series: { entries: [
+          { anchor: anchorOf('anchor-P-1000', [withName(aggregate('P'), '国P')], []), start: timePointYear(1000), end: timePointYear(1500) },
+          { anchor: anchorOf('anchor-P-1500', [withName(face.feature, '国P')], face.vertices), start: timePointYear(1500), end: timePointYear(1800) },
+        ] } },
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    });
+    expect(app.has('repair-dialog')).toBe(false);
+    await app.moveTo(1500);
+    await app.click('mode-view');
+    act(() => app.store.getState().setActiveFeature(fid('P')));
+    await app.flush();
+    return app;
+  }
+  const exists = (app: AppBench, year: number) => featureByIdAt(app.store.getState().domain, timePointYear(year), fid('P')) !== undefined;
+
+  it('確認の画面が 1500 年から存在しなくなると言い、確定すると存在しない', async () => {
+    const app = await openExtended(10);
+    await app.click('anchor-interval-summary-anchor-P-1500');
+    await app.click('anchor-interval-delete-anchor-P-1500');
+    expect(app.text('anchor-delete-impact')).toContain('下位領域が存在しない');
+    await app.click('anchor-delete-impact-confirm');
+    expect([1499, 1500, 1799].map((year) => exists(app, year))).toEqual([true, false, false]);
+  });
+
+  it('形を直してあれば、確認の画面を開かずに理由を言い、［1500年で終了する］は形の変更が無くなると言う', async () => {
+    const app = await openExtended(12);
+    const before = app.store.getState().domain;
+    await app.click('anchor-interval-summary-anchor-P-1500');
+    await app.click('anchor-interval-delete-anchor-P-1500');
+    expect(app.has('anchor-delete-impact')).toBe(false);
+    expect(document.body.textContent).toContain(PROPERTY_STRINGS.intervalExtendedShapeDiffers('1500年'));
+    expect(app.store.getState().domain).toBe(before);
+    await app.click('end-here');
+    expect(app.text('end-here-impact-ends')).toContain('1500年の歴史の錨は削除されます（形の変更）');
+    await app.click('end-here-impact-confirm');
+    expect([1499, 1500, 1799].map((year) => exists(app, year))).toEqual([true, false, false]);
+  });
+});
+
+describe('B672・B675: より新しい年の歴史の錨が残ることを、終了する前に確認する', () => {
+  const reappears = (year: number) => PROPERTY_STRINGS.endHereImpactReappears(formatTimePoint(timePointYear(year)));
+  const reappearsDone = (year: number) => PROPERTY_STRINGS.endHereDoneReappears(formatTimePoint(timePointYear(year)));
+
+  it.each<LeafKind>(['face', 'line', 'point'])('%s: 1200 年から再び存在すると言い、取消と承認・Undo/Redoを選べる', async (kind) => {
+    const app = await openFutureRecords(kind, 'later');
     const before = app.store.getState().domain;
     expect(recordYears(app)).toEqual([1000, 1200, 1400]);
     expect(planEnding(before.histories, fid('a'), timePointYear(1100), CAL)).toMatchObject({
-      trimmedLaterRecords: 2, promoted: [], releasedDirectDomains: [], cascaded: [], laterAffiliations: [], laterChildren: [],
+      reappearsAt: timePointYear(1200), promoted: [], releasedDirectDomains: [], cascaded: [], laterChildren: [],
     });
     await app.click('end-here');
-    expect(recordYears(app)).toEqual([1000, 1200, 1400]);
     expect(app.has('end-here-impact')).toBe(true);
     expect(app.store.getState().domain).toBe(before);
-    expect(app.text('end-here-impact-ends')).toContain('1100年から途切れずに続く、より新しい年の記録（内容が変わる記録 2 件）も同時に終了します');
+    expect(app.text('end-here-impact-ends')).toContain(reappears(1200));
     for (const group of ['promoted', 'cascaded', 'later-children']) {
       expect(app.has(`end-here-impact-${group}`)).toBe(false);
     }
@@ -311,26 +355,23 @@ describe('B672: 自分の後の年の記録を終了する前に確認する', (
     expect(app.has('end-here-impact')).toBe(false);
     expect(app.store.getState().domain).toBe(before);
     expect(app.store.getState().selection.activeFeature).toBe(fid('a'));
-    expect(recordYears(app)).toEqual([1000, 1200, 1400]);
     await app.click('end-here');
     await app.click('end-here-impact-confirm');
     expect(app.has('end-here-impact')).toBe(false);
     const after = app.store.getState().domain;
-    expect(recordYears(app)).toEqual([1000]);
-    expect(featureByIdAt(after, timePointYear(1099), fid('a'))?.attributes.name).toBe('エー');
-    for (const year of [1100, 1200, 1400]) expect(featureByIdAt(after, timePointYear(year), fid('a'))).toBeUndefined();
+    const nameAt = (year: number) => featureByIdAt(after, timePointYear(year), fid('a'))?.attributes.name;
+    expect(recordYears(app)).toEqual([1000, 1200, 1400]);
+    expect([1099, 1100, 1199, 1200, 1400].map(nameAt)).toEqual(['エー', undefined, undefined, 'エー二', 'エー二']);
     expect(app.store.getState().selection.activeFeature).toBe(fid('a'));
-    expect(statusText()).toContain(PROPERTY_STRINGS.endHereDoneTrimmed(2));
+    expect(statusText()).toContain(reappearsDone(1200));
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     expect(app.store.getState().domain.histories).toEqual(before.histories);
-    expect(recordYears(app)).toEqual([1000, 1200, 1400]);
     await app.key('y', { ctrlKey: true, code: 'KeyY' });
     expect(app.store.getState().domain.histories).toEqual(after.histories);
-    expect(recordYears(app)).toEqual([1000]);
   });
 
-  it('後年記録の確認を先に出し、どちらの取消でも入力を残す（B385）', async () => {
-    const app = await openFutureRecords('face', 'trim');
+  it('再び存在する年の確認を先に出し、どちらの取消でも入力を残す（B385）', async () => {
+    const app = await openFutureRecords('face', 'later');
     await draftName(app);
     const before = app.store.getState().domain;
     await app.click('end-here');
@@ -350,32 +391,110 @@ describe('B672: 自分の後の年の記録を終了する前に確認する', (
     expect(recordYears(app)).toEqual([1000, 1200, 1400]);
   });
 
-  it.each(['none', 'gap'] as const)('後に消える記録がないときは確認を増やさない（%s）', async (scenario) => {
-    const app = await openFutureRecords('face', scenario);
+  it('歴史の錨の始まる年ちょうどで終了すると、その歴史の錨の名前と形の変化が無くなると言い、削除する', async () => {
+    const app = await openFutureRecords('face', 'later');
     const before = app.store.getState().domain;
-    expect(planEnding(before.histories, fid('a'), timePointYear(1100), CAL)?.trimmedLaterRecords).toBe(0);
+    await app.moveTo(1200);
     await app.click('end-here');
-    expect(app.has('end-here-impact')).toBe(false);
-    const after = app.store.getState().domain;
-    expect(featureByIdAt(after, timePointYear(1100), fid('a'))).toBeUndefined();
-    expect(recordYears(app)).toEqual(scenario === 'gap' ? [1000, 1800] : [1000]);
-    if (scenario === 'gap') expect(featureByIdAt(after, timePointYear(1800), fid('a'))?.attributes.name).toBe('再来');
+    expect(app.text('end-here-impact-ends')).toContain('1200年の歴史の錨は削除されます（名前の変更: エー → エー二）');
+    expect(app.text('end-here-impact-ends')).toContain(reappears(1400));
+    await app.click('end-here-impact-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    await app.moveTo(1400);
+    await app.click('end-here');
+    expect(app.text('end-here-impact-ends')).toContain('1400年の歴史の錨は削除されます（形の変更）');
+    await app.click('end-here-impact-confirm');
+    expect(recordYears(app)).toEqual([1000, 1200]);
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(1400), fid('a'))).toBeUndefined();
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.store.getState().domain.histories).toEqual(before.histories);
   });
 
-  it('後に途切れて再び現れる記録は件数に含めず、確認にも再来を示す', async () => {
-    const app = await openFutureRecords('face', 'trim-gap');
-    const before = app.store.getState().domain;
-    expect(planEnding(before.histories, fid('a'), timePointYear(1100), CAL)).toMatchObject({
-      trimmedLaterRecords: 2, reappearsAt: timePointYear(1800),
+  it.each([
+    ['作業メモ', { detailDocument: '1200年に遷都した' }, '作業メモの変更'],
+    ['種別ラベル', { kindLabel: '王国' }, '種別の変更: （なし） → 王国'],
+    ['参照名', { referenceName: '旧王国' }, '参照名の変更: （なし） → 旧王国'],
+    ['上位領域', { parentId: fid('P') }, '上位領域の変更: なし → 国P'],
+    ['最上位の指定', { topLevelByUser: true as const }, '上位領域の指定: 最上位'],
+  ])('削除する歴史の錨の%sの変化も、終了と歴史の錨の削除の確認で言う', async (_, change, line) => {
+    const tile = leafTile('a', 0, 0, 10, 10);
+    const other = leafTile('b', 20, 0, 10, 10, 'P');
+    const rec = (id: string, year: number, feature: Parameters<typeof withName>[0], name: string, vertices: typeof tile.vertices) => ({
+      anchor: anchorOf(`anchor-${id}-${String(year)}`, [withName(feature, name)], vertices), start: timePointYear(year), end: null,
     });
+    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+      histories: [
+        { featureId: fid('a'), series: { entries: [
+          rec('a', 1000, tile.feature, '州A', tile.vertices), rec('a', 1200, { ...tile.feature, ...change }, '州A', tile.vertices),
+        ] } },
+        { featureId: fid('b'), series: { entries: [rec('b', 1000, other.feature, '州B', other.vertices)] } },
+        { featureId: fid('P'), series: { entries: [rec('P', 1000, aggregate('P'), '国P', [])] } },
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    });
+    expect(app.has('repair-dialog')).toBe(false);
+    await app.moveTo(1200);
+    await app.click('mode-view');
+    act(() => app.store.getState().setActiveFeature(fid('a')));
+    await app.flush();
     await app.click('end-here');
-    expect(app.has('end-here-impact')).toBe(true);
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.text('end-here-impact-ends')).toContain('内容が変わる記録 2 件');
-    expect(app.text('end-here-impact-ends')).toContain('この地物は1800年の記録から再び存在します');
-    expect(app.has('end-here-impact-later-children')).toBe(false);
-    await app.click('end-here-impact-confirm');
-    expect(recordYears(app)).toEqual([1000, 1800]);
-    expect(featureByIdAt(app.store.getState().domain, timePointYear(1800), fid('a'))?.attributes.name).toBe('再来');
+    expect(app.text('end-here-impact-ends')).toContain(`1200年の歴史の錨は削除されます（${line}）`);
+    await app.click('end-here-impact-cancel');
+    await app.click('anchor-interval-summary-anchor-a-1200');
+    await app.click('anchor-interval-delete-anchor-a-1200');
+    expect(app.text('anchor-delete-impact-gone')).toContain(`1200年から始まる、この地物の状態の記録が 1 件削除されます（${line}）`);
   });
+
+  it('形を無くした後に再び現れた年では、終了できない', async () => {
+    const tile = leafTile('a', 0, 0, 10, 10);
+    const rec = (year: number, name: string | null) => ({
+      anchor: anchorOf(`anchor-a-${String(year)}`, name === null ? [] : [withName(tile.feature, name)], name === null ? [] : tile.vertices),
+      start: timePointYear(year), end: null,
+    });
+    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+      histories: [{ featureId: fid('a'), series: { entries: [rec(1000, '王国'), rec(1100, null), rec(1200, '新王国')] } }],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    });
+    expect(app.has('repair-dialog')).toBe(false);
+    await app.moveTo(1200);
+    await app.click('mode-view');
+    act(() => app.store.getState().setActiveFeature(fid('a')));
+    await app.flush();
+    expect(planEnding(app.store.getState().domain.histories, fid('a'), timePointYear(1200), CAL)).toBeNull();
+    expect(screen.getByTestId('end-here')).toBeDisabled();
+    await app.moveTo(1300);
+    expect(screen.getByTestId('end-here')).toBeEnabled();
+  });
+
+  it('［この年に歴史の錨を作成］で作ったばかりの歴史の錨の年でも、確認を増やさずに終了できる', async () => {
+    const app = await openFutureRecords('face', 'none');
+    await app.click('create-anchor-here');
+    expect(recordYears(app)).toEqual([1000, 1100]);
+    await app.click('end-here');
+    expect(app.has('end-here-impact')).toBe(false);
+    expect(recordYears(app)).toEqual([1000]);
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(1100), fid('a'))).toBeUndefined();
+  });
+
+  it('より新しい年の歴史の錨が無ければ確認を増やさない', async () => {
+    const app = await openFutureRecords('face', 'none');
+    await app.click('end-here');
+    expect(app.has('end-here-impact')).toBe(false);
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(1100), fid('a'))).toBeUndefined();
+    expect(recordYears(app)).toEqual([1000]);
+    expect(statusText()).not.toContain('再び存在します');
+  });
+
+  it.each([['gap', 1800, [1000, 1800]], ['later-gap', 1200, [1000, 1200, 1400, 1800]]] as const)(
+    '存在しない期間の後に戻る記録があっても、最初に戻る年を言う（%s）', async (scenario, year, years) => {
+      const app = await openFutureRecords('face', scenario);
+      await app.click('end-here');
+      expect(app.text('end-here-impact-ends')).toContain(reappears(year));
+      await app.click('end-here-impact-confirm');
+      expect(recordYears(app)).toEqual(years);
+      expect(featureByIdAt(app.store.getState().domain, timePointYear(1800), fid('a'))?.attributes.name).toBe('再来');
+    },
+  );
 });

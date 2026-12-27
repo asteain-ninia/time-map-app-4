@@ -1,6 +1,6 @@
 // anchor-series.ts の変異検査（2026-12-27）で、既存の検査では落ちなかった
 // 挙動の変わる変異を落とすために足した検査。対象は、空の入力の正規化、
-// effectiveEnd の境界、hasGapAfter / continuousRunOf、長い系列の
+// effectiveEnd の境界、hasGapAfter、長い系列の
 // positionAfter と createSeriesResolver の凍結、withUniqueAnchorId の採番、
 // setEnd / deleteAnchor の未知の id、並びの壊れた系列での隣の錨の選び方。
 
@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor } from './anchor';
 import {
   applyPastEdit,
-  continuousRunOf,
   createAnchorEntry,
   createSeriesResolver,
   deleteAnchor,
@@ -66,7 +65,7 @@ describe('effectiveEnd', () => {
   });
 });
 
-describe('hasGapAfter / continuousRunOf', () => {
+describe('hasGapAfter', () => {
   // 0: 0-50（次まで途切れ）、1: 100-200、2: 200-（終わりなし）、
   // 3: 300-400、4: 400-450（次まで途切れ）、5: 500-
   const entries = [
@@ -84,18 +83,6 @@ describe('hasGapAfter / continuousRunOf', () => {
     expect(hasGapAfter(entries, 2, cal)).toBe(false);
     expect(hasGapAfter(entries, 4, cal)).toBe(true);
     expect(hasGapAfter(entries, 5, cal)).toBe(false);
-  });
-
-  it('途切れずに続いている記録の範囲を返す', () => {
-    expect(continuousRunOf(entries, 2, cal)).toEqual({ first: 1, last: 4 });
-    expect(continuousRunOf(entries, 0, cal)).toEqual({ first: 0, last: 0 });
-    expect(continuousRunOf(entries, 5, cal)).toEqual({ first: 5, last: 5 });
-  });
-
-  it('全部続いている系列では、範囲は両端まで届く', () => {
-    const all = [entry(0, 0, null), entry(1, 100, null), entry(2, 200, null), entry(3, 300, null), entry(4, 400, null)];
-    expect(continuousRunOf(all, 1, cal)).toEqual({ first: 0, last: 4 });
-    expect(continuousRunOf(all, 4, cal)).toEqual({ first: 0, last: 4 });
   });
 });
 

@@ -188,7 +188,10 @@ function len(u: { lon: number; lat: number }): number {
   return Math.hypot(u.lon, u.lat);
 }
 
-/** 目盛りの半分を 1 とした座標。目盛りの点と、その 2 点の中点は整数になる。どちらでもない点は、そのままの値で返す。 */
+/**
+ * 目盛りの半分を 1 とした座標。返す値の単位は、いつも度ではなく半目盛りである。目盛りの点と、その 2 点の中点は整数になる。
+ * どちらでもない点は、整数に丸めず、半目盛りの単位に直した端数のある値で返す。
+ */
 function halfCells(p: WorldCoordinate): WorldCoordinate {
   const scaled = (degrees: number): number => {
     const value = degrees * 2 * QUANTIZE_SCALE, whole = Math.round(value);
@@ -202,6 +205,10 @@ function fromHalfCells(p: WorldCoordinate): WorldCoordinate {
   return { lon: p.lon / (2 * QUANTIZE_SCALE), lat: p.lat / (2 * QUANTIZE_SCALE) };
 }
 
+/**
+ * 面を半目盛りの座標に直した控え。面の配列そのものを鍵にするので、渡した後で中身を書き換えないことを前提にする
+ * （書き換えると、前の形で答える）。形が変わるときは新しい配列を渡す。
+ */
 const polygonCells = new WeakMap<GeoPolygon, GeoPolygon>();
 
 /**

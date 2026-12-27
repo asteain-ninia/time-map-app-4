@@ -39,7 +39,7 @@ import { parentCreate, parentExisting, parentNone, type ParentDecision } from '.
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import { CARRY_ACROSS_ABSENCE, type CarryAcrossAbsence } from '../affiliation/parent-carry';
 import { editFeatureInterval } from '../affiliation/interval-edit';
-import { cutSeries, endRunAt, insideAny, type TimeInterval } from '../affiliation/series-intervals';
+import { cutSeries, insideAny, type TimeInterval } from '../affiliation/series-intervals';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createBasicAttributes } from '../attributes';
 import { createEditProposal } from '../consistency/index';
@@ -249,7 +249,7 @@ function applyPreOp(root: DomainProject, r: () => number, ids: Minter): DomainPr
       const resolved = resolveAt(history.series, at, CAL);
       if (resolved.kind !== 'present') return null;
       const anchorId = resolved.entry.anchor.id;
-      edit = (series) => endRunAt(series, id, anchorId, at, CAL);
+      edit = (series) => setEnd(series, anchorId, at, CAL);
     } else {
       const anchorId = entries[int(r, entries.length)]!.anchor.id;
       const sub = int(r, 4);

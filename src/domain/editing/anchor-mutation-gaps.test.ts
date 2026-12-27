@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchorSnapshot } from '../anchor';
 import {
-  continuousRunOf,
   createAnchorEntry,
   createSeriesResolver,
   hasGapAfter,
@@ -131,12 +130,6 @@ describe('anchor-series の境目', () => {
     expect(hasGapAfter(entries, 1, cal)).toBe(false);
     expect(hasGapAfter(entries, 2, cal)).toBe(false);
     expect(hasGapAfter(entries, -1, cal)).toBe(false);
-  });
-
-  it('continuousRunOf は最後の錨まで続く記録の範囲を返す', () => {
-    const entries = [entry(1, 100, null), entry(2, 200, null), entry(3, 300, null)];
-    expect(continuousRunOf(entries, 0, cal)).toEqual({ first: 0, last: 2 });
-    expect(continuousRunOf(entries, 2, cal)).toEqual({ first: 0, last: 2 });
   });
 
   it('setEnd は次の錨の開始ちょうどの終わりを許す', () => {

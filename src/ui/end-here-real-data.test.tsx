@@ -4,8 +4,7 @@
 // 正統ノル王国の州「正統ノル王国領海01」を 1700 年にハルナ君主国の下へ移し（所属変更の確定と
 // 同じ道）、王国を 1500 年で終わらせる（「この年で終了する」と同じ道）。直す前は
 // 1700 年の親が「なし」になり、王国が 1700 年の錨で子の居ない殻として現れ、整合検査が 3 件
-// 出ていた。手直し 2 回目のあとは、王国が 1700 年に 13 州を連れて再び現れていた（1700 年の錨は
-// 領海01 の所属変更が作った帳簿の記録）。手直し 3 回目で、途切れずに続く記録はまとめて終わる。
+// 出ていた。
 //
 // 実データは `derle-import/`（または `DERLE_TMAP_DIR`）にあるときだけ読む。**読むだけ**で
 // 保存はしない（正準のファイルを書き換える経路を通らない）。無ければ飛ばす。
@@ -91,12 +90,11 @@ describe.skipIf(!existsSync(realPath))('実データ — 王国を終わらせ�
     // 領海01 は 1500〜1700 年はまだ王国の子なので、その間は最上位になる（数える）。
     expect(plan?.promoted).toContain(sea!.id);
     expect(plan?.reappearsAt).toBeNull();
-    // 領海01 が 1700 年に抜けたことは、領海01 の側の所属だけに書かれ、王国の歴史の錨は増えない。押す前の予告の
-    // 「一緒に終わる後の年の錨」は 0 件になる。
+    // 領海01 が 1700 年に抜けたことは、領海01 の側の所属だけに書かれ、王国の歴史の錨は増えない（増えると、王国がその年から
+    // 再び存在してしまう）。
     const kingHistory = moved.histories.find((h) => h.featureId === king!.id)!;
     expect(kingHistory).toEqual(root.histories.find((h) => h.featureId === king!.id));
     expect(kingHistory.series.entries.some((e) => e.start.year > 1500)).toBe(false);
-    expect(plan?.trimmedLaterRecords).toBe(0);
     // 後の年に王国の下へ加わる地物は無い。
     expect(plan?.laterChildren).toEqual([]);
     const effective = resolveAt(kingHistory.series, timePointYear(1500), calendar);

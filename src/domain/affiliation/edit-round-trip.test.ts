@@ -19,7 +19,6 @@ import { timePointYear } from '../time/time-point';
 import { parentExisting, parentNone, type ParentDecision } from './decision';
 import { editFeatureInterval, type FeatureIntervalEditResult } from './interval-edit';
 import { buildAffiliationProposalForTargets } from './proposal';
-import { endRunAt } from './series-intervals';
 
 const y = timePointYear;
 const projectOf = (histories: readonly FeatureHistory[]): DomainProject => ({
@@ -41,7 +40,7 @@ function applied(result: FeatureIntervalEditResult): readonly FeatureHistory[] {
 
 function endThenClear(histories: readonly FeatureHistory[], id: FeatureId, year: number): readonly FeatureHistory[] {
   const anchorId = anchorAt(histories, id, year);
-  const ended = applied(editFeatureInterval(histories, id, (s) => endRunAt(s, id, anchorId, y(year), CAL), CAL));
+  const ended = applied(editFeatureInterval(histories, id, (s) => setEnd(s, anchorId, y(year), CAL), CAL));
   return applied(editFeatureInterval(ended, id, (s) => setEnd(s, anchorId, null, CAL), CAL));
 }
 
@@ -110,7 +109,7 @@ describe('終わらせる → 終了年を消す', () => {
   it('終わらせただけの記録も、書き換わるのは終わらせた州の系列だけ', () => {
     const base = world();
     const ended = applied(
-      editFeatureInterval(base, fid('a'), (s) => endRunAt(s, fid('a'), anchorAt(base, fid('a'), 1300), y(1300), CAL), CAL),
+      editFeatureInterval(base, fid('a'), (s) => setEnd(s, anchorAt(base, fid('a'), 1300), y(1300), CAL), CAL),
     );
     expect(ended.filter((h, i) => h !== base[i]).map((h) => String(h.featureId))).toEqual(['a']);
   });

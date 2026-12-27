@@ -1,7 +1,7 @@
 /** 上位領域を終わらせる・記録を消すときに、「最上位になる子」・一緒に終わる集約地物・戻り方をどう数えるか。 */
 import { describe, expect, it } from 'vitest';
 
-import { deleteAnchor, resolveAt, type AnchorSeries } from '../anchor-series';
+import { deleteAnchor, resolveAt, type AnchorSeries, setEnd } from '../anchor-series';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
 import { createLeafFeature, FEATURE_KIND, type Feature } from '../feature';
 import { existingSliceAt } from '../hierarchy/existence';
@@ -10,7 +10,6 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 import { editFeatureInterval } from './interval-edit';
-import { endRunAt } from './series-intervals';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -38,7 +37,7 @@ function endP(histories: readonly FeatureHistory[], year = 3500) {
   const own = histories.find((h) => h.featureId === fid('P'))!;
   const r = resolveAt(own.series, y(year), calendar);
   if (r.kind !== 'present') throw new Error('absent');
-  const result = editFeatureInterval(histories, fid('P'), (s: AnchorSeries) => endRunAt(s, fid('P'), r.entry.anchor.id, y(year), calendar), calendar);
+  const result = editFeatureInterval(histories, fid('P'), (s: AnchorSeries) => setEnd(s, r.entry.anchor.id, y(year), calendar), calendar);
   if (!result.ok) throw new Error(JSON.stringify(result.reason));
   return result;
 }
@@ -112,7 +111,7 @@ describe('editFeatureInterval — 終了の知らせの数え方', () => {
     const own = before.find((h) => h.featureId === fid('A'))!;
     const r = resolveAt(own.series, y(1500), calendar);
     if (r.kind !== 'present') throw new Error('absent');
-    const result = editFeatureInterval(before, fid('A'), (s: AnchorSeries) => endRunAt(s, fid('A'), r.entry.anchor.id, y(1500), calendar), calendar);
+    const result = editFeatureInterval(before, fid('A'), (s: AnchorSeries) => setEnd(s, r.entry.anchor.id, y(1500), calendar), calendar);
     if (!result.ok) throw new Error(JSON.stringify(result.reason));
     expect(result.cascaded.map((x) => [String(x.featureId), x.at.year, x.returnsAt?.year ?? null, x.returnsAsLeaf])).toEqual([
       ['F', 1500, 2000, true],

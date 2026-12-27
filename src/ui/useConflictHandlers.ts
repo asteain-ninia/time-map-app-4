@@ -17,7 +17,7 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../domain/consistency/index';
-import { leafTargetShapeAt } from './live-lookup';
+import { featureByIdAt, leafTargetShapeAt } from './live-lookup';
 import type { NextTargetPreference } from '../domain/selection';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import type { WorldArea } from '../domain/world-ring/world-ring';
@@ -48,7 +48,7 @@ import { goneByResolutionLines } from './property/end-here-impact';
 import { openMovedDestinationsInLedger } from './discovery/open-moved-destinations';
 import { ADD_STRINGS, type SaveNavigationKind } from './add/strings';
 import { RESULT_STRINGS, commandLabelJa } from './shell/command-result';
-import { SENTENCE_END } from './shell/strings';
+import { APP_STRINGS, SENTENCE_END } from './shell/strings';
 import type {
   AddBootstrap,
   DrillBootstrap,
@@ -146,6 +146,8 @@ interface PausedConflict {
    * 直接の確定と同じ入口（上位領域を整えられなかったら言う）を通すために使う。ほかの道具では無い。
    */
   readonly addedFeatureId?: FeatureId;
+  /** 止まっている追加が、左右の端がつながる形を一周の輪郭に書き直したものなら、その地物。確定したら、直接の確定と同じく知らせる（B665）。 */
+  readonly endsJoinedIn?: FeatureId;
   /** 追加・分割・穴あけ・結合で新しくできる地物。解決した後、どの年にも無ければ結果の文で言う（B738）。 */
   readonly createdIds?: readonly FeatureId[];
 }
@@ -271,7 +273,8 @@ export interface ConflictHandlers {
     result: ProcessResult<DomainRoot>,
     proposal: EditProposal<RingFeatureSnapshot>,
     drawnShape: boolean,
-    resume?: () => void,
+    resume: () => void,
+    endsJoined: boolean,
   ) => void;
   readonly onDrillConflicts: (
     result: ProcessResult<DomainRoot>,
@@ -390,6 +393,7 @@ export function useConflictHandlers({
         preference: { featureId: proposal.featureId },
         // 板を通った確定も、追加の確定と同じ入口を通す。
         addedFeatureId: proposal.featureId,
+        ...(proposal.snapshot.endsJoined === true ? { endsJoinedIn: proposal.featureId } : {}),
         createdIds: [proposal.featureId],
         ...(unperformed !== undefined ? { unperformedRequest: unperformed } : {}),
         ...(resumeDrawing !== undefined
@@ -477,7 +481,8 @@ export function useConflictHandlers({
       result: ProcessResult<DomainRoot>,
       proposal: EditProposal<RingFeatureSnapshot>,
       drawnShape: boolean,
-      resume?: () => void,
+      resume: () => void,
+      endsJoined: boolean,
     ) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
       // Promote the edited leaf on commit, the SAME preference a direct ring-edit commit
@@ -496,15 +501,14 @@ export function useConflictHandlers({
         ...(fid !== undefined
           ? {
               preference: { featureId: fid },
+              ...(endsJoined ? { endsJoinedIn: fid } : {}),
               // より新しい年の歴史の錨へは反映しないことを、直接の確定と同じ文で言う（B669）。
               resolvedNote: (after: DomainRoot, done: string) =>
                 done + ringEditNotInNewerText(before, after, fid, proposal.anchorTime),
             }
           : {}),
         // やめたら、確定を押す前の局面へ戻す（追加の道具と同じ考え。B491）。打った点は残る。
-        ...(resume !== undefined
-          ? { resumeTool: { run: resume, text: RESUMED_TEXT.tool } }
-          : {}),
+        resumeTool: { run: resume, text: RESUMED_TEXT.tool },
       });
     },
     [ringEditBootstrap, store],
@@ -614,6 +618,11 @@ export function useConflictHandlers({
           const neverCreated = neverCreatedText(conflictState.createdIds ?? [], answered, result.state);
           if (neverCreated !== '') statusMessageStoreRef.current?.noticeAfter(neverCreated);
         }
+      }
+      // 重なりの解決で形が無くなった追加（`neverCreatedText`）では言わない。
+      if (result.status === PROCESS_STATUS.Committed && conflictState?.endsJoinedIn !== undefined &&
+          featureByIdAt(result.state, conflictAt, conflictState.endsJoinedIn) !== undefined) {
+        statusMessageStoreRef.current?.noticeAfter(APP_STRINGS.addedEndsJoined);
       }
       announceUnperformedRequest(conflictState);
       // 直接の確定（`onReparentCommitted`）と同じく、移した先の上位領域の行を地物一覧で開く（B589）。

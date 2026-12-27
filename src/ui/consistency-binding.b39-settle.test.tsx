@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../domain/anchor';
-import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
+import { createAnchorEntry, resolveAt, setEnd } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import {
   PROCESS_STATUS,
@@ -58,7 +58,6 @@ import { createVertex, createVertexStore, getVertex, type Vertex } from '../doma
 
 import { msgAffiliationCommitYearDirectDomain, msgAffiliationLaterDirectDomain } from '../domain/affiliation/messages';
 import { editFeatureInterval } from '../domain/affiliation/interval-edit';
-import { endRunAt } from '../domain/affiliation/series-intervals';
 import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
@@ -375,6 +374,28 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(now.message).toBe(msgAffiliationCommitYearDirectDomain('P', '追加'));
   });
 
+  it('年の間で改名した上位領域では、断る文の年に効いている名前を言う', () => {
+    const sliver = face('S', [[-167.241, 10.5016364], [-164.5, 11], [-159, 12]], 1200);
+    const moved = face('P', box(-100, -80, 0, 20), 1200, undefined, '新国');
+    const withSliver: Face = {
+      feature: withLeafShape(moved.feature, createShape([...moved.feature.shape.rings, ...sliver.feature.shape.rings])),
+      vertices: [...moved.vertices, ...sliver.vertices],
+    };
+    const c1 = face('C1', [[-164.071, 10], [-160, 5.6205], [-160, 14.754], [-164.071, 14.387]], 1000, P);
+    // 整っていない最初の年は 1000 年（旧国）、形を計算できない年は 1200 年（新国）。
+    const root0 = project([
+      history('P', [
+        { year: 1000, face: face('P', box(-170, -150, 0, 20), 1000, undefined, '旧国') },
+        { year: 1100, face: face('P', box(-170, -150, 0, 20), 1100, undefined, '次国') },
+        { year: 1200, face: withSliver },
+        { year: 1300, face: face('P', box(-170, -150, 0, 20), 1300, undefined, '末国') },
+      ]),
+    ]);
+    const refused = createLiveAddBinding(access(root0)).startProcess(proposalOf(c1, 1000));
+    if (refused.status !== PROCESS_STATUS.Rejected) throw new Error(refused.status);
+    expect(refused.message).toBe(msgAffiliationLaterDirectDomain('1200年', '新国', '追加'));
+  });
+
   it('上位領域が前から形を持ったまま下位領域を持つ記録（修復で「そのまま残す」を選んだファイル）には、いままでどおり足せる', () => {
     const sliver = face('S', [[-167.241, 10.5016364], [-164.5, 11], [-159, 12]], 1000);
     const home = face('P', box(-100, -80, 0, 20), 1000);
@@ -600,7 +621,7 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     const ended = editFeatureInterval(
       one.histories,
       asFeatureId('C1'),
-      (series) => endRunAt(series, asFeatureId('C1'), c1.series.entries[0]!.anchor.id, Y(1200), calendar),
+      (series) => setEnd(series, c1.series.entries[0]!.anchor.id, Y(1200), calendar),
       calendar,
     );
     if (!ended.ok) throw new Error('終わらせられない');
@@ -1305,7 +1326,7 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
     const ended = editFeatureInterval(
       drawn.histories,
       C1,
-      (series) => endRunAt(series, C1, c1.series.entries[0]!.anchor.id, Y(1500), calendar),
+      (series) => setEnd(series, c1.series.entries[0]!.anchor.id, Y(1500), calendar),
       calendar,
     );
     if (!ended.ok) throw new Error('終わらせられない');

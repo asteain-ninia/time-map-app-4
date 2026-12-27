@@ -2429,8 +2429,8 @@ export function App(): JSX.Element {
     readCamera,
   });
   /** 最後の外周を削除して地物が居なくなるときも、その地物に入力があれば記録の前に聞く（B737）。 */
-  const commitRingEdit = useCallback<typeof onRingEditCommitted>((result, snapshot) => {
-    const commit = () => { onRingEditCommitted(result, snapshot); };
+  const commitRingEdit = useCallback<typeof onRingEditCommitted>((result, snapshot, endsJoined) => {
+    const commit = () => { onRingEditCommitted(result, snapshot, endsJoined); };
     if (!askBeforeToolCommit(result, commit)) commit();
   }, [askBeforeToolCommit, onRingEditCommitted]);
 

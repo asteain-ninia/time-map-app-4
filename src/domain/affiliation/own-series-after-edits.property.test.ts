@@ -22,7 +22,6 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 import { editFeatureInterval } from './interval-edit';
-import { endRunAt } from './series-intervals';
 import { buildGuestShapeHistories, guestShapePlanArb } from './own-series.arbitraries';
 import { liftRecordsToOwnSeries } from './own-series';
 
@@ -58,7 +57,7 @@ function applyEdit(histories: readonly FeatureHistory[], edit: Edit): readonly F
     const r = resolveAt(history.series, at, CAL);
     if (r.kind !== 'present') return null;
     const anchorId = r.entry.anchor.id;
-    op = (series) => endRunAt(series, id, anchorId, at, CAL);
+    op = (series) => setEnd(series, anchorId, at, CAL);
   } else {
     const anchorId = entries[edit.anchor % entries.length]!.anchor.id;
     op =

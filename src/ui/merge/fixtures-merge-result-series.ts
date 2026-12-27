@@ -4,7 +4,7 @@
 
 import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { editFeatureInterval } from '../../domain/affiliation/interval-edit';
-import { endRunAt } from '../../domain/affiliation/series-intervals';
+import { endHereAt } from '../../domain/affiliation/dissolved-direct-domain';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createAnchorEntry, effectiveEnd, resolveAt, type AnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes } from '../../domain/attributes';
@@ -207,7 +207,7 @@ export function endAt(root: DomainProject, id: string, when: When): DomainProjec
   const ended = editFeatureInterval(
     root.histories,
     fid(id),
-    (series) => endRunAt(series, fid(id), entry.anchor.id, timeOf(when), calendar),
+    (series) => endHereAt(root.histories, series, fid(id), entry.anchor.id, timeOf(when), calendar),
     calendar,
   );
   if (!ended.ok) throw new Error(`${id} を終わらせられない`);

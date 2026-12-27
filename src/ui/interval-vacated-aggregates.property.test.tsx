@@ -13,6 +13,7 @@
 import fc from 'fast-check';
 import { describe, it, vi } from 'vitest';
 
+import { resolveAt } from '../domain/anchor-series';
 import { PROCESS_STATUS, type ProcessResult, type ProcessSteps } from '../domain/consistency/index';
 import { fid } from '../domain/deletion/fixtures';
 import { FEATURE_KIND } from '../domain/feature';
@@ -81,7 +82,11 @@ function intentOf(root: DomainProject, edit: Edit): AnchorIntervalEditIntent | n
   if (target === undefined || entry === undefined) return null;
   const at = timePointYear(edit.year);
   switch (edit.op) {
-    case 'endHere': return buildEndHereIntent(target.featureId, entry.anchor.id, entry.start);
+    case 'endHere': {
+      // 画面と同じく、その年に効いている歴史の錨で終わらせる。
+      const current = resolveAt(target.series, at, CAL);
+      return current.kind === 'present' ? buildEndHereIntent(target.featureId, current.entry.anchor.id, at) : null;
+    }
     case 'changeStart': return buildChangeStartIntent(target.featureId, entry.anchor.id, at);
     case 'setEnd': return buildSetEndIntent(target.featureId, entry.anchor.id, at);
     case 'clearEnd': return buildSetEndIntent(target.featureId, entry.anchor.id, null);

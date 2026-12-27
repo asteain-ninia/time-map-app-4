@@ -4,7 +4,6 @@
 
 import { createAnchor } from '../anchor';
 import {
-  continuousRunOf,
   createAnchorEntry,
   effectiveEnd,
   normalizeSeries,
@@ -12,11 +11,9 @@ import {
   withUniqueAnchorId,
   type AnchorEntry,
   type AnchorSeries,
-  type RejectReason,
-  type SeriesResult,
 } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
-import type { AnchorId, FeatureId } from '../ids';
+import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare, intervalsOverlap, isWithin } from '../time/normalized';
@@ -135,8 +132,7 @@ export function splitSeriesAtTimes(
   return times.reduce((out, t) => splitSeriesAt(out, ownerId, t, calendar, shouldSplit), series);
 }
 
-// --- 記録の続き（途切れ）と、区間を指定して居なくする --------------------------------
-// （途切れの定義と、続きの範囲を求める 2 本は `anchor-series.ts` の `hasGapAfter`・`continuousRunOf`）
+// --- 区間を指定して居なくする ------------------------------------------------------
 
 /**
  * 系列の `cuts` の区間で、その地物を居なくする（錨を区間の境目で割り、区間の中の部分は落とす）。
@@ -174,42 +170,6 @@ export function cutSeries(
     });
   });
   return normalizeSeries(out, calendar);
-}
-
-/**
- * **「この年で終了する」**（増分 7 の手直し 3 回目 / 再検証 #2）: `at` に効いている錨から
- * 先の、**途切れずに続いている記録をまとめて**終わらせる。再び現れるのは、途切れ（その地物が
- * 居ない年）を挟んだ後に始まる記録だけ。`anchorId` はその年に効いている錨（呼び手の確認用）。
- * 続きの始まりで終わらせる（何も残らない）のは断る（`endNotAfterStart`）。
- */
-export function endRunAt(
-  series: AnchorSeries,
-  ownerId: FeatureId,
-  anchorId: AnchorId,
-  at: TimePoint,
-  calendar: Calendar,
-): SeriesResult {
-  const result = endRunInterval(series, anchorId, at, calendar);
-  if (!result.ok) return result;
-  return { ok: true, series: cutSeries(series, ownerId, [result.interval], calendar) };
-}
-
-/** Validate the end operation's cut without rewriting histories or shapes. */
-export function endRunInterval(
-  series: AnchorSeries, anchorId: AnchorId, at: TimePoint, calendar: Calendar,
-): { readonly ok: true; readonly interval: TimeInterval } | { readonly ok: false; readonly reason: RejectReason } {
-  const index = series.entries.findIndex((e) => e.anchor.id === anchorId);
-  if (index < 0) return { ok: false, reason: { code: 'anchorNotFound', id: anchorId } };
-  const { first, last } = continuousRunOf(series.entries, index, calendar);
-  const runStart = series.entries[first]?.start;
-  if (runStart === undefined || compare(at, runStart, calendar) <= 0) {
-    return { ok: false, reason: { code: 'endNotAfterStart' } };
-  }
-  const runEnd = effectiveEnd(series.entries, last, calendar);
-  if (runEnd !== null && compare(at, runEnd, calendar) >= 0) {
-    return { ok: false, reason: { code: 'endBeyondNextEnd' } };
-  }
-  return { ok: true, interval: { start: at, end: runEnd } };
 }
 
 export function mergeIntervals(intervals: readonly TimeInterval[], calendar: Calendar): readonly TimeInterval[] {

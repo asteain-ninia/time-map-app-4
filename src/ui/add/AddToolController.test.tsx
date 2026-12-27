@@ -834,7 +834,7 @@ describe('U23 integration: 確定したことを状態行へ伝える（増分 3
     clickMap(1, 1);
     act(() => fireEvent.click(screen.getByTestId('add-complete')));
     act(() => fireEvent.click(screen.getByTestId('add-save')));
-    expect(h.committedInfo).toEqual([{ sharedVertexCount: 0 }]);
+    expect(h.committedInfo).toEqual([{ sharedVertexCount: 0, endsJoined: false }]);
   });
 });
 

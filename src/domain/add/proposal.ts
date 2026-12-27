@@ -33,7 +33,7 @@ import {
 } from '../feature';
 import { storedCoordinate } from '../geo/seam';
 import type { FeatureId, RingId, VertexId } from '../ids';
-import { createShape, createTerritoryRing, type PoleSide, type Shape } from '../ring';
+import { createHoleRing, createShape, createTerritoryRing, type PoleSide, type Ring, type Shape } from '../ring';
 import type { TimePoint } from '../time/time-point';
 import { createVertex, type Vertex } from '../vertex';
 import type { WorldCoordinate } from '../coordinate';
@@ -42,7 +42,7 @@ import {
   PARENT_SELECTION_KIND,
   type ParentSelection,
 } from './session';
-import { draftCoordinates, type ShapeDraft } from './shape-draft';
+import { draftCoordinates, type DraftHole, type ShapeDraft } from './shape-draft';
 
 // --- The U23 snapshot (opaque to U13; spec §追加編集案) ----------------------
 
@@ -67,6 +67,8 @@ export interface AddSnapshot {
   readonly vertices: readonly Vertex[];
   /** New-vertex-id → existing feature id to share with (FR-30〜33). */
   readonly sharedCandidateIds: ReadonlyMap<VertexId, FeatureId>;
+  /** 左右の端がつながる面を、一周の輪郭に書き直したか（B665）。確定した後に知らせる。 */
+  readonly endsJoined?: true;
 }
 
 /** The fully-typed proposal this unit produces for U13. */
@@ -173,8 +175,20 @@ function buildGeometry(draft: ShapeDraft, ids: AddIdPorts): BuiltGeometry {
   return { vertices, vertexIds, sharedCandidateIds };
 }
 
-function shapeFromRing(ringVertexIds: readonly VertexId[], ringId: RingId, circlingSide: PoleSide | undefined): Shape {
-  return createShape([createTerritoryRing(ringId, ringVertexIds, undefined, circlingSide)]);
+function shapeOfFace(
+  vertexIds: readonly VertexId[],
+  nextRingId: () => RingId,
+  circlingSide: PoleSide | undefined,
+  holes: readonly DraftHole[],
+): Shape {
+  const outerId = nextRingId();
+  let from = vertexIds.length - holes.reduce((sum, { vertexCount }) => sum + vertexCount, 0);
+  const rings: Ring[] = [createTerritoryRing(outerId, vertexIds.slice(0, from), undefined, circlingSide)];
+  for (const hole of holes) {
+    rings.push(createHoleRing(nextRingId(), vertexIds.slice(from, from + hole.vertexCount), outerId, hole.circlingSide));
+    from += hole.vertexCount;
+  }
+  return createShape(rings);
 }
 
 // --- Public: assemble the proposal ------------------------------------------
@@ -226,6 +240,7 @@ export function assembleAddProposal(input: AssembleProposalInput): AddProposal {
     feature,
     vertices: geometry.vertices,
     sharedCandidateIds: geometry.sharedCandidateIds,
+    ...(draft.kind === ADD_TOOL_KIND.Face && draft.joinedHoles !== undefined ? { endsJoined: true } : {}),
   };
   return createEditProposal(featureId, currentTime, snapshot);
 }
@@ -258,7 +273,7 @@ function buildFeature(
       if (nextRingId === undefined) {
         throw new Error('U23: face proposal requires a ring-id port (internal inconsistency)');
       }
-      const shape = shapeFromRing(vertexIds, nextRingId(), draft.circlingSide);
+      const shape = shapeOfFace(vertexIds, nextRingId, draft.circlingSide, draft.joinedHoles ?? []);
       return createLeafFeature(
         featureId,
         properties.attributes,

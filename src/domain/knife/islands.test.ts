@@ -53,6 +53,13 @@ describe('島の行き先', () => {
     expect(result.outlines!.islands.map((it, i) => placeOf(it, i, new Map()))).toEqual([ISLAND_PLACE.Keep, ISLAND_PLACE.Cut, ISLAND_PLACE.Keep]);
   });
 
+  it('土地の大きさは、穴の分を引いて比べる', () => {
+    // 外周は本土のほうが大きいが、大きな湖があるので、土地は島のほうが広い。
+    const lakes = split([MAIN, box(12, 20, 2, 10)], LINE.map(([lon, lat]) => [lon === 17 ? 21 : lon, lat] as const), box(1, 9, 1, 9));
+    expect(lakes.outlines!.fixed.map(({ whole }) => whole.area[0]![0]![0])).toEqual([coord(12, 2)]);
+    expect(lakes.outlines!.islands.map(({ whole }) => whole.area[0]![0]![0])).toEqual([coord(0, 0)]);
+  });
+
   it('線が通らない島を新しい地物に入れても、切り口と土地の合計は変わらない', () => {
     const moved = arrangeIslands(result, inherit, places([0, ISLAND_PLACE.New]));
     expect([at(result, [3, 23]), at(moved, [3, 23])]).toEqual([inherit, 1 - inherit]);

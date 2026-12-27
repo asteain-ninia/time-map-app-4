@@ -65,7 +65,7 @@ import {
 } from '../../domain/add/index';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { isWorldLatitude } from '../../domain/geo/latitude';
-import { circlingProblem } from '../../domain/world-ring/circling-draft';
+import { circlingProblem, onSameTurn } from '../../domain/world-ring/circling-draft';
 import { readOutlinePress } from '../../domain/world-ring/pole-press';
 import type { GridSpacingDeg } from '../../domain/basemap/grid';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
@@ -76,6 +76,14 @@ import type { TimePoint } from '../../domain/time/time-point';
 import { typedFieldsOf, type TypedFields } from './add-draft-store';
 import { ADD_STRINGS, ADD_TEXT, shapeRejectionMessage } from './strings';
 import { withReportHint } from '../strings';
+
+/** 確定した追加について、状態行の結果に添えること。 */
+export interface AddCommittedInfo {
+  /** 吸着して共有した、既存の頂点の数。 */
+  readonly sharedVertexCount: number;
+  /** 左右の端がつながる面を、一周の輪郭に書き直したか（B665）。 */
+  readonly endsJoined: boolean;
+}
 
 // --- The U13 adapter (the layer-crossing contract; 教訓 5.33) ----------------
 
@@ -129,12 +137,7 @@ export interface UseAddToolOptions<S> {
   readonly onCommitted: (
     result: ProcessResult<S>,
     newFeatureId: FeatureId,
-    /**
-     * 確定したものの素性（増分 3）。いまは **既存の頂点をいくつ共有したか**だけで、
-     * 状態行の「直前の結果」に「既存の頂点 2 個を共有しました」と添えるために使う。
-     * 任意なので、受け取らない呼び出し側は今までどおり動く。
-     */
-    committed?: { readonly sharedVertexCount: number },
+    committed?: AddCommittedInfo,
   ) => void;
   /** Called when U13 returns conflicts: the host opens the conflict-resolution flow. */
   readonly onConflicts?: ((result: ProcessResult<S>, proposal: AddProposal) => void) | undefined;
@@ -438,7 +441,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         ? readOutlinePress(raw, poleReach, nearest)
         : { point: raw, near: nearest(raw) };
       const resolved = resolveSnap({ raw: point, gridSnap: current.gridSnap, gridSpacing, proximity });
-      if (blocksSharedVertexReuse(current, proximity?.vertexId ?? null)) {
+      if (blocksSharedVertexReuse(current, proximity)) {
         return { point, resolved, proximity, touching: [], nestingIn: undefined, refusal: ADD_STRINGS.snapAlreadyUsed };
       }
       if (!isWorldLatitude(resolved.coordinate.lat)) {
@@ -460,9 +463,11 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     (raw: WorldCoordinate, suppressSnap = false, reachDeg = 0, poleReach = 0) => {
       const current = sessionRef.current;
       if (current === null) return;
-      if (!suppressSnap && firstPointWithin(current, raw, reachDeg) !== null) {
+      const besideFirst = firstPointWithin(current, raw, reachDeg) !== null;
+      if (!suppressSnap && besideFirst) {
         setMessage(null);
         setMessageSticky(false);
+        setSession((s) => (s === null ? s : { ...s, returnedToFirst: true }));
         return;
       }
       const { resolved, proximity, touching, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
@@ -479,7 +484,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         if (s === null) return s;
         const shared = alreadyShares(s, proximity?.vertexId ?? null) ? null : proximity;
         return placeVertex(
-          s,
+          // 吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作で、右の端の角を描く操作ではない。
+          besideFirst ? { ...s, returnedToFirst: false } : s,
           resolved.coordinate,
           shared === null ? null : resolved.sharedCandidateId,
           shared?.vertexId ?? null,
@@ -496,10 +502,10 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       if (phaseRef.current !== ADD_PHASE.Drawing) return;
       const current = sessionRef.current;
       if (current === null) return;
-      const first = suppressSnap ? null : firstPointWithin(current, raw, reachDeg);
-      if (first !== null) {
+      const first = firstPointWithin(current, raw, reachDeg);
+      if (first !== null && !suppressSnap) {
         setMessage((currentMessage) => (messageSticky ? currentMessage : null));
-        setSession((s) => (s === null ? s : updatePreview(s, first)));
+        setSession((s) => (s === null ? s : updatePreview(s, first, null, true)));
         return;
       }
       const { point, proximity, nestingIn, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
@@ -511,7 +517,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       setMessage((currentMessage) => (messageSticky ? currentMessage : hoverNotice));
       setHoverIsGuide(refusal === null);
       // 琥珀の輪と生のカーソル位置は別の表示（従来の表示契約）。
-      setSession((s) => (s === null ? s : updatePreview(s, point, previewSnap)));
+      setSession((s) => (s === null ? s : updatePreview(s, point, previewSnap, first !== null)));
     },
     [resolvePlacement, messageSticky],
   );
@@ -639,6 +645,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
             // and re-resolve selection. Then discard ALL transient state (教訓 5.2).
             onCommitted(result, proposal.featureId, {
               sharedVertexCount: proposal.snapshot.sharedCandidateIds.size,
+              endsJoined: proposal.snapshot.endsJoined === true,
             });
             discard();
             break;
@@ -788,10 +795,17 @@ function alreadyShares(session: AddSession, vertexId: VertexId | null): boolean 
  * 線は自分と交わってよい（FR-32）ので、始点へ戻る・途中の頂点をもう一度通る・来た道を戻ることができる。1 本の線の
  * 2 か所が同じ共有頂点を使うことはできないので、2 回目からは同じ位置に共有しない頂点を置く（`placeAt`）。断るのは、
  * 直前に置いた頂点と同じ共有頂点だけである。共有しない頂点の所を続けて押した長さ 0 の辺は、完了の判定が断る。
+ *
+ * 面は、同じ頂点を地図の右の端と左の端で 1 度ずつ通れる（B665）。2 回目は、線と同じく共有しない頂点を置く。
  */
-function blocksSharedVertexReuse(session: AddSession, vertexId: VertexId | null): boolean {
-  if (!alreadyShares(session, vertexId)) return false;
-  return session.tool !== ADD_TOOL_KIND.Line || session.vertices.at(-1)?.sharedVertexId === vertexId;
+function blocksSharedVertexReuse(session: AddSession, near: AddProximityCandidate | null): boolean {
+  if (near === null || !alreadyShares(session, near.vertexId)) return false;
+  const { vertexId } = near;
+  if (session.tool === ADD_TOOL_KIND.Face) {
+    const at = placeVertex(session, near.coordinate).vertices.at(-1)!.coordinate;
+    return session.vertices.some((v) => v.sharedVertexId === vertexId && onSameTurn(v.coordinate, at));
+  }
+  return session.vertices.at(-1)?.sharedVertexId === vertexId;
 }
 
 function rejectionToMessage(rejection: ShapeRejection): string {

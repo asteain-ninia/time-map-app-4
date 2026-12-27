@@ -25,6 +25,7 @@ import { placedShortWay } from '../geo/long-edge';
 import type { FeatureId, VertexId } from '../ids';
 import type { PoleSide } from '../ring';
 import type { SpanSide } from '../world-ring/pole-span';
+import { cornerAtFirst } from '../world-ring/circling-draft';
 
 // --- Add-tool kind (型・定数・ファクトリ経由; 教訓 5.19) ----------------------
 
@@ -247,6 +248,10 @@ export interface AddSession {
   readonly circledByUser: boolean;
   /** 利用者が［反対側にする］で選んだ土地の側。null なら近い極の側。一周の輪だけが読む。 */
   readonly circlingSide: PoleSide | null;
+  /** 世界を一周した輪で、最初の点を押して閉じた直後か。続けて点を置くと、押した所が角になる（{@link placeVertex}）。 */
+  readonly returnedToFirst: boolean;
+  /** `preview` に点を置くと、その前に足される角（{@link placeVertex}）。仮の線を、置いた後と同じ形に描くために持つ。 */
+  readonly previewCorner: PlacedVertex | null;
   /** 利用者が［反対側にする］で選んだ土地の側。null なら狭いほう。両方の極に 1 度ずつ触れる面だけが読む。 */
   readonly spanSide: SpanSide | null;
 }
@@ -278,6 +283,8 @@ export function startSession(tool: AddToolKind, gridSnap = false): AddSession {
     previewSnap: null,
     circledByUser: false,
     circlingSide: null,
+    returnedToFirst: false,
+    previewCorner: null,
     spanSide: null,
   };
 }
@@ -315,7 +322,9 @@ export function placeVertex(
   touchingTerminalIds?: readonly FeatureId[] | null,
   sharedVertexCoordinate?: WorldCoordinate | null,
 ): AddSession {
-  const previous = session.tool === ADD_TOOL_KIND.Point ? undefined : session.vertices.at(-1)?.coordinate;
+  const corner = cornerBefore(session, coordinate);
+  const placed = corner === null ? session.vertices : [...session.vertices, corner];
+  const previous = session.tool === ADD_TOOL_KIND.Point ? undefined : placed.at(-1)?.coordinate;
   const v = placedVertex(
     placedShortWay(previous, coordinate),
     sharedCandidateId,
@@ -329,7 +338,13 @@ export function placeVertex(
     // A point holds exactly one vertex; re-click relocates it.
     return { ...session, vertices: [v], previewSnap: null };
   }
-  return { ...session, vertices: [...session.vertices, v], previewSnap: null };
+  return { ...session, vertices: [...placed, v], previewSnap: null, returnedToFirst: false, previewCorner: null };
+}
+
+/** {@link cornerAtFirst} の角。1 つの輪が同じ頂点を 2 回引かないように、吸着先の頂点は持たせない。 */
+function cornerBefore({ returnedToFirst, vertices }: AddSession, next: WorldCoordinate): PlacedVertex | null {
+  const corner = returnedToFirst ? cornerAtFirst(vertices.map((v) => v.coordinate), next) : null;
+  return corner === null ? null : placedVertex(corner, null, null, vertices[0]?.touchingTerminalIds);
 }
 
 /**
@@ -338,13 +353,16 @@ export function placeVertex(
  * Canvas subscribes and the React render path is NOT taken (技術方針 2.3 / 2.5).
  * A point tool with a vertex already placed still updates preview (harmless) but
  * the render layer only previews an edge for line/face.
+ *
+ * `besideFirst` は、最初の点の上か、そのすぐ横か。そこに置いても、右の端の角は足さない。
  */
 export function updatePreview(
   session: AddSession,
   coordinate: WorldCoordinate,
   previewSnap: PreviewSnap | null = null,
+  besideFirst = false,
 ): AddSession {
-  return { ...session, preview: coordinate, previewSnap };
+  return { ...session, preview: coordinate, previewSnap, previewCorner: besideFirst ? null : cornerBefore(session, coordinate) };
 }
 
 /**
@@ -354,7 +372,7 @@ export function updatePreview(
  */
 export function clearPreview(session: AddSession): AddSession {
   if (session.preview === null && session.previewSnap === null) return session;
-  return { ...session, preview: null, previewSnap: null };
+  return { ...session, preview: null, previewSnap: null, previewCorner: null };
 }
 
 // --- Vertex undo (Ctrl+Z; FR-78, 取消が頂点 0 のときの振る舞い) --------------
@@ -393,7 +411,7 @@ export function undoVertex(session: AddSession): UndoResult {
   const vertices = session.vertices.slice(0, -1);
   // 点を全部戻したら次に描くのは別の図形なので、一周の印と選んだ側も戻す。
   const circling = vertices.length === 0 ? { circledByUser: false, circlingSide: null, spanSide: null } : {};
-  return { kind: UNDO_RESULT.Removed, session: { ...session, vertices, ...circling } };
+  return { kind: UNDO_RESULT.Removed, session: { ...session, vertices, returnedToFirst: false, previewCorner: null, ...circling } };
 }
 
 // --- Grid-snap toggle (FR-78) -----------------------------------------------
