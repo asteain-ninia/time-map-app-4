@@ -362,6 +362,55 @@ describe('直轄領を区間ごとに作っても、輪の id が年をまたい
   });
 });
 
+describe('国が 1 枚の面の年に削除した頂点を、直轄領の年にも反映する（B683）', () => {
+  // 本土の角 m2 を削除した後の三角にも収まる。
+  const INNER = cornersOf([20, 2, 25, 10]);
+  const under = (s: Session): Session => s.add('Y', 1300, INNER, 'A');
+  for (const [what, ids] of [
+    ['本土の角を 1 つ', ['m2']], ['飛び地の角を 1 つ', ['e0']], ['穴の角を 1 つ', ['h2']],
+    ['飛び地をまるごと', EXCLAVE], ['穴をまるごと', ['h0', 'h1', 'h2', 'h3']],
+  ] as const) {
+    it(`1300 年に 1 つ目の下位領域を追加した後、1150 年に国の${what}削除しても、先に削除したときと同じ地図になる`, () => {
+      const first = under(new Session()).remove(1150, ids);
+      const second = under(new Session().remove(1150, ids));
+      expect(first.leafAt(1150)!.id).toBe(A.id);
+      expect(first.leafAt(1300)!.id).not.toBe(A.id);
+      expect(mapOf(first)).toEqual(mapOf(second));
+      expectSound(first);
+    });
+  }
+
+  const moveCorner = (s: Session, year: number): Session => {
+    const leaf = s.leafAt(year)!;
+    return s.move(String(leaf.id), year, [...verticesAt(s.root, Y(year)).byId.values()]
+      .filter((v) => leaf.shape.rings.some((r) => r.vertexIds.includes(v.id)))
+      .map((v) => (v.coordinate.lon === 50 && v.coordinate.lat === 0 ? createVertex(v.id, { lon: 48, lat: -2 }) : v)));
+  };
+  it('直轄領の角を動かした年からは、その角を残す', () => {
+    const s = moveCorner(under(new Session()), 1500);
+    const later = s.rings(1500);
+    s.remove(1150, ['e0']);
+    expect(s.rings(1300).join(' ')).not.toContain('50,0');
+    expect(s.rings(1500)).toEqual(later);
+    expect(later.join(' ')).toContain('48,-2');
+    expectSound(s);
+  });
+
+  it('直轄領ができる前の年に国の角を動かしてあれば、直轄領の角も残す', () => {
+    const s = under(moveCorner(new Session(), 1200));
+    const later = s.rings(1300);
+    s.remove(1150, ['e0']);
+    expect(s.rings(1300)).toEqual(later);
+    expectSound(s);
+  });
+
+  it('隣の面情報が同じ角を持つだけなら、直轄領の角は外す', () => {
+    const s = under(new Session()).add('Z', 1300, [[50, 0], [45, 0], [45, 5]]).remove(1150, ['e0']);
+    expect(s.rings(1300)).toEqual(s.rings(1150).concat('hole 20,10 20,2 25,2 25,10').sort());
+    expectSound(s);
+  });
+});
+
 describe('輪が 2 つに分かれたとき（B682）', () => {
   // 1000 年からの A は穴が無く、1300 年に改名した記録を持つ。帯 S を 1200 年に本土の上へ動かすと、S が離れる 1300 年まで、
   // 本土は西の片（m0・m3）と、それより広い東の片（m1・m2）に分かれる。
