@@ -99,7 +99,7 @@ test.describe('HB-3: 右サイドバーにプロパティ/地物/イベントパ
     }
   });
 
-  test('visual regression: the empty sidebar renders its chrome (not blank)', async () => {
+  test('visual regression: the empty sidebar renders its chrome (not blank)', { tag: '@visual' }, async () => {
     const { app, page } = await launchApp();
     try {
       // Let post-mount layout + first paint settle so the capture is stable.
@@ -116,7 +116,7 @@ test.describe('HB-3: 右サイドバーにプロパティ/地物/イベントパ
     }
   });
 
-  test('visual regression: the populated property panel is styled (basic-info visible)', async () => {
+  test('visual regression: the populated property panel is styled (basic-info visible)', { tag: '@visual' }, async () => {
     const { app, page } = await launchApp();
     try {
       // Commit one 面 so the property panel renders its full chrome — the
