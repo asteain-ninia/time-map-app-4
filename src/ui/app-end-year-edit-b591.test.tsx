@@ -87,6 +87,35 @@ describe('B591: 終了年の文の横の［存続期間を編集］', () => {
     expect(document.activeElement).toBe(screen.getByTestId('anchor-interval-end-anchor-a-1-year'));
   });
 
+  it.each([false, true])('B1115: 頂点だけを選んだ地物の終了年（選んだ角が次の錨に無い=%s）', async (different) => {
+    const later = different ? leafTile('a-new', 0, 0, 10, 10) : a;
+    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+      ...WORLD,
+      histories: [
+        history('a', [
+          { year: 1000, end: 1200, features: [a.feature], vertices: a.vertices },
+          { year: 1200, end: 1500, features: [{ ...later.feature, id: fid('a') }], vertices: later.vertices },
+        ]),
+        ...WORLD.histories.slice(1),
+      ],
+    });
+    await app.click('mode-view');
+    await app.moveTo(1100);
+    await app.click('tool-edit.vertex');
+    await app.tap('map-input-layer', 0, 0);
+    expect(app.store.getState().selection.activeFeature).toBeNull();
+    expect(app.store.getState().selection.vertexOwner).toBe(fid('a'));
+    await app.click('edit-end-year');
+    expect(app.store.getState().currentTime.year).toBe(1200);
+    const field = screen.getByTestId<HTMLInputElement>('anchor-interval-end-anchor-a-1-year');
+    expect(allOpenAround(field)).toBe(true);
+    expect(document.activeElement).toBe(field);
+    expect(app.store.getState().selection.activeFeature).toBe(different ? fid('a') : null);
+    act(() => { fireEvent.change(field, { target: { value: '1600' } }); });
+    await app.click('save-button');
+    expect(app.text('end-here-state')).toBe(PROPERTY_STRINGS.endHereFuture('1600年'));
+  });
+
   it('畳んだ後にもう一度押すと、また開く', async () => {
     const app = await mountAt(1300, 'a');
     await app.click('edit-end-year');
