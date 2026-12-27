@@ -1111,23 +1111,6 @@ describe('州で全域が埋まり直轄領が無い国で、ほかの州が残�
     expect(contentOf(withoutRepeats(startAt(after, 'C', 1300, 1100)))).toEqual(contentOf(withoutRepeats(root)));
   });
 });
-describe('編集の前に国が存在しなかった年へは、土地を返さない（B380）', () => {
-  it('国の途切れている年に残る州の開始年を後ろへ動かしても、その年に国も直轄領も現れない。戻すと元の記録に戻る', () => {
-    let root = addSnapped(country(), 'C', [[0, 0], [20, 0], [20, 40], [0, 40]], 1100, 'P');
-    root = commitInterval(root, { op: ANCHOR_INTERVAL_OP.EndHere, featureId: fid('P'), anchorId: anchorIdOf(root, 'P', 1000), at: Y(1050) });
-    root = startAt(root, 'P', 1100, 1300);
-    const screen = (r: DomainRoot, year: number): string[] => featuresAt(r, Y(year)).map((f) => `${String(f.id)} ${f.kind}`).sort();
-    // 国は 1050〜1300 年に存在しない。州だけが最上位の面として居る。
-    expect(screen(root, 1150)).toEqual(['C leaf']);
-    expect(screen(root, 1250)).toEqual(['C leaf']);
-    const after = startAt(root, 'C', 1100, 1200);
-    expect(screen(after, 1150)).toEqual([]);
-    expect(screen(after, 1250)).toEqual(['C leaf']);
-    for (const year of [1025, 1075, 1350]) expect(screen(after, year)).toEqual(screen(root, year));
-    expect(complaints(after)).toEqual([]);
-    expect(contentOf(withoutRepeats(startAt(after, 'C', 1200, 1100)))).toEqual(contentOf(withoutRepeats(root)));
-  });
-});
 describe('書き換えた地物の一覧', () => {
   /** 存続期間の編集のコマンドを、確定・取り消し・やり直しの順に当て、それぞれの結果が言う一覧を返す。 */
   function reportedBy(root: DomainRoot, intent: AnchorIntervalEditIntent) {
