@@ -65,6 +65,13 @@ export default defineConfig({
     // transform math and the renderer contract against a fake 2D context / mock
     // renderer, so they too run in the same Node environment without jsdom
     // (技術方針 2.5; VTransform is renderer-independent, 技術方針 2.4 / NFR 5.8).
+    // 1 件の上限。既定の 5 秒では、App を丸ごと描く検査が GitHub Actions
+    // （4 vCPU に 8 並行）の負荷で超えることがある（実測: 手元 1.4 秒の検査が
+    // 5.6 秒）。時間切れは非同期の検査を止めないので、走り続けた検査が後片付けと
+    // 次の検査を壊し、1 件の時間切れが同じファイルの残り全部の失敗になる
+    // （B671 の 8 件）。上限は「止まった検査を切り上げる」ためのもので、
+    // 速さの判定ではないので、負荷でも超えない長さにする。
+    testTimeout: 30_000,
     include: [
       // テスト基盤そのものの検査（「検査が走っているか」を見る 1 本がここに居る）。
       'src/test-support/**/*.test.ts',

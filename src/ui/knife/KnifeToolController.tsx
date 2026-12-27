@@ -1007,6 +1007,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
               testId: 'knife-confirm-cut',
               label: knifeDeferred.busy ? KNIFE_STRINGS.committing : KNIFE_STRINGS.confirmCut,
               disabled: !canConfirmCut,
+              busy: knifeDeferred.busy,
               onClick: runConfirmCut,
             },
             {
