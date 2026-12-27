@@ -13,13 +13,16 @@
 // 純粋。
 
 import { createAnchorEntry, effectiveEnd, hasGapAfter, normalizeSeries, setEnd, withUniqueAnchorId, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
+import { applyCarryForward, carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
+import { isDirectDomainLeaf, type LeafFeature } from '../feature';
 import { directDomainReading, dissolvedIntervalsOf, existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { appendSnapMarks, type SnapMark } from '../snap-mark';
+import { appendSnapMarks, nameAfterMark, sameSnapMark, snapMarkApplies, type SnapMark, type TrackedName } from '../snap-mark';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
+import { getVertex } from '../vertex';
 
 import { cutOwnedSeries, releaseDirectDomainWithin } from './direct-domain-records';
 import {
@@ -126,7 +129,7 @@ export function editDissolvedAt(
   const histories = keepFrom(released.histories, edited.histories, stay.stopsAt, calendar);
   return edited.snapMarks === undefined || edited.snapMarks === root.snapMarks
     ? { ...edited, histories }
-    : { ...edited, histories, snapMarks: withUndoneRenames(root.snapMarks ?? [], edited.snapMarks, stay.stopsAt, calendar) };
+    : { ...edited, histories, snapMarks: withUndoneMarks(root.snapMarks ?? [], edited.snapMarks, stay.stopsAt, calendar) };
 }
 
 /**
@@ -161,6 +164,84 @@ export function endHereAt(
 /** `index` 番目の歴史の錨が、すぐ前の歴史の錨から途切れずに続いているか。 */
 export function continuesPrevious(series: AnchorSeries, index: number, calendar: Calendar): boolean {
   return index > 0 && !hasGapAfter(series.entries, index - 1, calendar);
+}
+
+/**
+ * 上位領域 `parentId` の存続期間の編集で、上位領域が戻る年が無くなった・新しくなったとき、解散の年に直した直轄領の名前・色・
+ * 種別などを、新しい戻る年の手前まで続ける（B647。先に戻る年を替えてから直したのと同じ結果にする）。`before` は編集の前、
+ * `after` は編集の後の記録。値の引き継ぎ方は右サイドバーの保存と同じで、直す前の値の写しのままの間だけ書き換える
+ * （`editing/carry-forward.ts`）。
+ *
+ * **形か所属も直してあれば、何も続けない。** 形を直した確定は、隣の地物の記録と書き置きも止まる年で元へ戻している。直轄領の
+ * 形だけを続けると、隣との間に隙間か重なりができる。どの隣の記録が、その確定で戻されたものかは、記録からは分からない。
+ */
+export function continueDissolvedLooks(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  parentId: FeatureId,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const [was, now] = [existenceIndexOf(before, calendar), existenceIndexOf(after, calendar)];
+  let out = after;
+  for (const { featureId: id, series } of before) {
+    const attached = directDomainReading(was, id, parentId).attached;
+    if (attached.length === 0) continue;
+    const released = directDomainReading(now, id, parentId).released;
+    for (const { start: stopsAt } of attached) {
+      const span = released.find((iv) => insideAny(stopsAt, [iv], calendar));
+      const edited = span === undefined ? undefined : looksEditedUntil(was, series, id, stopsAt);
+      if (span === undefined || edited === undefined) continue;
+      const within = [{ start: stopsAt, end: span.end }];
+      out = releaseDirectDomainWithin(out, id, within, calendar).map((h) => {
+        if (h.featureId !== id) return h;
+        const inside = h.series.entries.filter((e) => insideAny(e.start, within, calendar));
+        const carried = applyCarryForward(
+          { entries: inside }, edited.lastAt, id, carriedAttributesOf(edited.original), carriedAttributesOf(edited.last), calendar,
+        ).entries;
+        return { featureId: id, series: { entries: h.series.entries.map((e) => carried[inside.indexOf(e)] ?? e) } };
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * 解散の年に直した直轄領 `id` の、`stopsAt` の直前まで続く記録（`last`。始まりは `lastAt`）と、直す前の直轄領の記録
+ * （`original`）。直したのが名前・色・種別などだけのときに限る（形・所属が変わっていれば undefined）。
+ */
+function looksEditedUntil(
+  index: ExistenceIndex,
+  series: AnchorSeries,
+  id: FeatureId,
+  stopsAt: TimePoint,
+): { readonly original: LeafFeature; readonly last: LeafFeature; readonly lastAt: TimePoint } | undefined {
+  const { calendar } = index;
+  const { entries } = series;
+  const leafOf = (entry: AnchorEntry | undefined): LeafFeature | undefined => {
+    const f = entry?.anchor.snapshot.features.find((x) => x.id === id);
+    return f?.kind === 'leaf' ? f : undefined;
+  };
+  // 途切れずに `year` まで続く記録の番目。
+  const upTo = (year: TimePoint): number => entries.findIndex((_, i) => {
+    const end = effectiveEnd(entries, i, calendar);
+    return end !== null && compare(end, year, calendar) === 0;
+  });
+  let i = upTo(stopsAt);
+  const lastEntry = entries[i];
+  const last = leafOf(lastEntry);
+  if (lastEntry === undefined || last === undefined || isDirectDomainLeaf(last) || last.parentId !== undefined) return undefined;
+  if (dissolvedStayIn(index, id, lastEntry.start)?.stopsAt === undefined) return undefined;
+  while (i >= 0 && leafOf(entries[i]) !== undefined && !isDirectDomainLeaf(leafOf(entries[i])!)) i = upTo(entries[i]!.start);
+  const original = leafOf(entries[i]);
+  if (original === undefined || outlineKey(entries[i]!, original) !== outlineKey(lastEntry, last)) return undefined;
+  if (changedCarriedAttributes(carriedAttributesOf(original), carriedAttributesOf(last)).length === 0) return undefined;
+  return { original, last, lastAt: lastEntry.start };
+}
+
+/** 形が同じかを比べる鍵（輪と頂点の番号・座標）。 */
+function outlineKey(entry: AnchorEntry, leaf: LeafFeature): string {
+  const { vertices } = entry.anchor.snapshot;
+  return JSON.stringify(leaf.shape.rings.map((ring) => [ring, ring.vertexIds.map((v) => getVertex(vertices, v)?.coordinate)]));
 }
 
 /** `from` から先の記録を `before` のとおりに、それより前を `after` のとおりにした記録。 */
@@ -221,18 +302,83 @@ function sameRecords(a: readonly AnchorEntry[], b: readonly AnchorEntry[], calen
 }
 
 /**
- * 頂点の番号の付け替えの書き置きを、`from` の年に確定の前の番号へ戻す。確定は、同じ角を何度も付け替える・元の番号へ戻す・
- * 前からあった書き置きの番号を揃えることがあるので、書き置きを 1 つずつ裏返さず、`from` の直前の番号を確定の前後で比べて、
- * 違う角だけを戻す。戻す書き置きは、`from` の年に前からある書き置きより先に置く（その書き置きは、前の番号から始まる）。
+ * 確定が残した書き置きを、`from` の年に確定の前へ戻す。別の頂点への吸着は、吸着した角だけを戻し（{@link snapsUndone}）、
+ * 頂点の番号の付け替えは、番号ごと戻す（{@link renamesUndone}）。戻す書き置きは、`from` の年に前からある書き置きより先に
+ * 置く（その書き置きは、前の番号から始まる）。吸着を先に戻すのは、吸着先の番号も替わったときに、吸着した角を見分けられる
+ * 番号のうちに戻すため。
  */
-function withUndoneRenames(
+function withUndoneMarks(
   before: readonly SnapMark[],
   after: readonly SnapMark[],
   from: TimePoint,
   calendar: Calendar,
 ): readonly SnapMark[] {
-  const earlier = (marks: readonly SnapMark[]): readonly SnapMark[] => marks.filter((m) => compare(m.at, from, calendar) < 0);
-  const [was, now] = [earlier(before), earlier(after)];
+  const now = after.filter((m) => compare(m.at, from, calendar) < 0);
+  const held = before.filter((m) => compare(m.at, from, calendar) >= 0);
+  const undone = [...snapsUndone(before, now, from, calendar), ...renamesUndone(before, now, from, calendar)];
+  return [...appendSnapMarks(now, undone.filter((m) => !held.some((h) => sameSnapMark(h, m, calendar))), calendar), ...held];
+}
+
+/**
+ * 確定が足した、別の頂点への吸着を `from` の年に戻す書き置き。吸着した角は、`from` の直前に持つ番号から、吸着の前の番号へ
+ * 戻る（{@link SnapMark.undoesSnap}）。確定の前の書き置きがその番号を後の年に替えていれば、替えた後の番号まで進める。
+ */
+function snapsUndone(
+  before: readonly SnapMark[],
+  now: readonly SnapMark[],
+  from: TimePoint,
+  calendar: Calendar,
+): readonly SnapMark[] {
+  const added = now.filter((m) => !before.some((b) => sameSnapMark(b, m, calendar)));
+  const out: SnapMark[] = [];
+  for (const snap of added) {
+    if (snap.trackedBefore !== undefined || snap.undoesSnap) continue;
+    // 同じ確定が吸着の前に番号も替えていれば、替える前の番号まで戻す。
+    const root = added.slice(0, added.indexOf(snap)).reduceRight((id, m) => (m.trackedBefore === null && m.to === id ? m.from : id), snap.from);
+    const later = before.filter(
+      (m) => compare(m.at, snap.at, calendar) > 0 && (compare(m.at, from, calendar) < 0 || (m.undoesSnap && compare(m.at, from, calendar) === 0)),
+    );
+    const was = nameAlong(later, root, new Set(), snap.at, calendar);
+    const left = nameAlong(now.slice(now.indexOf(snap) + 1), snap.to, new Set([root, snap.from]), snap.at, calendar);
+    if (left.id === root || left.id === was.id) continue;
+    out.push({ at: from, from: left.id, to: root, undoesSnap: true });
+    if (was.id !== root && was.renamedOnly) out.push({ at: from, from: root, to: was.id, trackedBefore: null });
+  }
+  return out;
+}
+
+/** `since` の年に番号 `id` の角が、書き置き `marks` を順にたどった後に持つ番号と、番号の付け替えだけで替わったか。 */
+function nameAlong(
+  marks: readonly SnapMark[],
+  id: VertexId,
+  passed: ReadonlySet<VertexId>,
+  since: TimePoint,
+  calendar: Calendar,
+): { readonly id: VertexId; readonly renamedOnly: boolean } {
+  let current = id;
+  let renamedOnly = true;
+  let name: TrackedName = { since, former: new Set(), passed };
+  for (const mark of marks) {
+    if (mark.from !== current || !snapMarkApplies(mark, name, calendar)) continue;
+    name = nameAfterMark(mark, name);
+    current = mark.to;
+    renamedOnly &&= mark.trackedBefore !== undefined;
+  }
+  return { id: current, renamedOnly };
+}
+
+/**
+ * 頂点の番号の付け替えの書き置きを、`from` の年に確定の前の番号へ戻す。確定は、同じ角を何度も付け替える・元の番号へ戻す・
+ * 前からあった書き置きの番号を揃えることがあるので、書き置きを 1 つずつ裏返さず、`from` の直前の番号を確定の前後で比べて、
+ * 違う角だけを戻す。`now` は、確定の後の書き置きのうち `from` より古いもの。
+ */
+function renamesUndone(
+  before: readonly SnapMark[],
+  now: readonly SnapMark[],
+  from: TimePoint,
+  calendar: Calendar,
+): readonly SnapMark[] {
+  const was = before.filter((m) => compare(m.at, from, calendar) < 0);
   const known = new Set(before.flatMap((m) => [m.from, m.to]));
   const [namesWas, namesNow] = [renamedBy(was, known), renamedBy(now, known)];
   // 前の番号のままでよい角があれば、同じ番号になったほかの角（結合で 1 つになった角）のために、その番号は替えない。
@@ -242,7 +388,7 @@ function withUndoneRenames(
     const old = namesWas.get(id) ?? id;
     if (!kept.has(name)) undone.set(name, { at: from, from: name, to: old, trackedBefore: null });
   }
-  return [...appendSnapMarks(now, [...undone.values()], calendar), ...before.slice(was.length)];
+  return [...undone.values()];
 }
 
 /**

@@ -50,6 +50,7 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
       { at: timePointYear(3000), from: asVertexId('d'), to: asVertexId('e') },
       { at: timePointYear(3000), from: asVertexId('e'), to: asVertexId('f'), trackedBefore: null },
       { at: timePointYear(3500), from: asVertexId('k1'), to: asVertexId('k2'), trackedBefore: timePointYear(2500) },
+      { at: timePointYear(3600), from: asVertexId('f'), to: asVertexId('e'), undoesSnap: true },
     ] as const;
     const withMarks: DomainProject = { ...base, snapMarks: marks };
     const json: unknown = JSON.parse(JSON.stringify(serialize(withMarks)));

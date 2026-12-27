@@ -6,7 +6,8 @@
 // 削除だけが操作の順で地図を変えていた。
 //
 // 決まり（頂点の移動と同じで、止まる所は頂点ごとに決まる）:
-//   - 見るのは、削除した地物の自分の歴史の、T より新しい年の錨だけ。ほかの地物の記録は変えない（隣が同じ頂点を
+//   - 見るのは、削除した地物の自分の歴史と、その地物の直轄領の歴史の、T より新しい年の錨だけ。直轄領は、下位領域を描いた年に
+//     国の土地の残りを写した記録で、国の同じ頂点を持つ（B683）。年の順に 1 本の記録として見る。ほかの地物の記録は変えない（隣が同じ頂点を
 //     引いていても、T の削除と同じに、選んだ地物からだけ外す。境の途中の一直線上の共有頂点だけは
 //     `shared-vertex-delete.ts` が隣からも外す）。
 //   - その錨の地物が頂点を引いていなければ、飛ばして次の錨へ進む（動いたわけではない）。
@@ -38,7 +39,7 @@
 import { createAnchorSnapshot } from '../anchor';
 import { withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
-import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
+import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
 import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureId, RingId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -296,8 +297,30 @@ function withEntry(
 }
 
 /**
- * T で削除した頂点・なくなった輪（材料 `carries`。{@link deletedVertexCarries}）を、地物 `featureId` の自分の歴史の、T より新しい年の
- * 錨からも外した履歴を返す（このモジュールの頭の決まり）。`histories` は、T の錨を書き換えた後の履歴でよい
+ * T の削除を引き継ぐ錨の場所を、年の順に並べる: 地物 `featureId` の、T より新しい年の錨と、`featureId` の直轄領の、直轄領として
+ * 存在し始める年から先の錨。国が集約地物の年には国の輪郭が無く、土地の残りを直轄領が持つ（B683）。
+ */
+function laterEntriesOf(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  baseTime: TimePoint,
+  calendar: Calendar,
+): readonly { readonly h: number; readonly e: number; readonly start: TimePoint }[] {
+  return histories
+    .flatMap(({ featureId: owner, series }, h) => {
+      // T ちょうどの錨は削除そのものが書いている。
+      const later = series.entries.flatMap(({ start }, e) => (compare(start, baseTime, calendar) > 0 ? [{ h, e, start }] : []));
+      if (owner === featureId) return later;
+      const first = later.findIndex(({ e }) => series.entries[e]!.anchor.snapshot.features.some(
+        (f) => f.id === owner && isDirectDomainLeaf(f) && f.parentId === featureId));
+      return first < 0 ? [] : later.slice(first);
+    })
+    .sort((a, b) => compare(a.start, b.start, calendar));
+}
+
+/**
+ * T で削除した頂点・なくなった輪（材料 `carries`。{@link deletedVertexCarries}）を、地物 `featureId` とその直轄領の、T より新しい年の
+ * 錨（{@link laterEntriesOf}）からも外した履歴を返す（このモジュールの頭の決まり）。`histories` は、T の錨を書き換えた後の履歴でよい
  * （T より新しい年の錨だけを見る）。書き換えが 1 本も無ければ **入力をそのまま返す**。
  */
 export function carryVertexDeleteIntoLaterAnchors(
@@ -307,21 +330,19 @@ export function carryVertexDeleteIntoLaterAnchors(
   carries: readonly DeletedCarry[],
   calendar: Calendar,
 ): readonly FeatureHistory[] {
-  const h = histories.findIndex((history) => history.featureId === featureId);
-  if (h < 0 || carries.length === 0) return histories;
+  if (carries.length === 0) return histories;
   // 新しい T 字は面情報の境にしかできない（継ぎ目の検出は面情報だけを見る）。
   const createsTJunction = (before: readonly FeatureHistory[], after: readonly FeatureHistory[]): boolean =>
     newTJunctionWithin(before, after, rewriteScopeOf(before, after, calendar), calendar);
   const carrying = new Set<DeletedCarry>(carries);
-  const count = histories[h]!.series.entries.length;
   let current = histories;
-  for (let e = 0; e < count && carrying.size > 0; e += 1) {
+  for (const { h, e } of laterEntriesOf(histories, featureId, baseTime, calendar)) {
+    if (carrying.size === 0) break;
     const entry = current[h]!.series.entries[e]!;
-    // 「T より新しい年」だけ。T ちょうどの錨は削除そのものが書いている。
-    if (compare(entry.start, baseTime, calendar) <= 0) continue;
-    const all = removeFromEntry(entry, featureId, [...carrying], carrying);
+    const owner = current[h]!.featureId;
+    const all = removeFromEntry(entry, owner, [...carrying], carrying);
     if (all === undefined) continue;
-    const isArea = entry.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Leaf);
+    const isArea = entry.anchor.snapshot.features.some((f) => f.id === owner && f.kind === FEATURE_KIND.Leaf);
     const next = withEntry(current, h, e, all.entry);
     if (!isArea || !createsTJunction(current, next)) {
       current = next;
@@ -330,7 +351,7 @@ export function carryVertexDeleteIntoLaterAnchors(
     // まとめて外すと新しい T 字ができる。材料ごとに外し直し、T 字を作る頂点だけを、この錨で止める（輪を丸ごと外しても、
     // 頂点の無い辺は残らないので T 字はできない）。
     for (const carry of all.removed) {
-      const one = removeFromEntry(current[h]!.series.entries[e]!, featureId, [carry], carrying);
+      const one = removeFromEntry(current[h]!.series.entries[e]!, owner, [carry], carrying);
       if (one === undefined) continue;
       const candidate = withEntry(current, h, e, one.entry);
       if (createsTJunction(current, candidate)) carrying.delete(carry);
