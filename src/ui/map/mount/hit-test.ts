@@ -20,7 +20,7 @@ import {
 import { TOOL_ID, toolShowsVertexHandles } from '../../shell/tools';
 import { EDIT_MODE, type EditMode, type ToolId } from '../../state/session';
 import type { AggregateMovePlan } from '../../../domain/editing/move';
-import { aggregateMoveAt, aggregateMoveBlock, carriedEditOf, type AggregateMoveBlock, type CarriedEdit } from '../aggregate-move';
+import { aggregateMoveAt, aggregateMoveBlock, carriedEditOf, committedVertexRenames, type AggregateMoveBlock, type CarriedEdit } from '../aggregate-move';
 import type { HitResult } from '../../../domain/selection';
 import { createEditSessionPort } from '../edit-session-adapter';
 import {
@@ -77,7 +77,6 @@ import {
   type EditRefusalKind,
   type FeatureSnapshot,
   snapRadiusPx,
-  vertexRenamesOfSnapshot,
 } from '../../../domain/editing/index';
 import { surveyLinesAt } from '../../../domain/survey/index';
 import { FEATURE_KIND } from '../../../domain/feature';
@@ -470,8 +469,8 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       const featureId =
         outcome.proposal.snapshot.feature?.id ??
         outcome.proposal.snapshot.deletedFeatureId;
-      // 動いた頂点と、吸着で共有になった頂点は番号が変わるので、選択も付け替える。
-      const vertexRenames = vertexRenamesOfSnapshot(outcome.proposal.snapshot);
+      // 動いた頂点と、隣と共有になった頂点は番号が変わるので、選択も付け替える。
+      const vertexRenames = committedVertexRenames(outcome.result.state, outcome.proposal);
       const preference =
         featureId !== undefined
           ? { featureId, ...(vertexRenames !== undefined ? { vertexRenames } : {}) }

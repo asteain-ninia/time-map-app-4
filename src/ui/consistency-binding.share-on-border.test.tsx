@@ -1,0 +1,383 @@
+// 自分で置いた頂点が隣の面情報の境の途中（頂点の無い所）に来たら、隣にも同じ頂点を入れて共有頂点にする（B198 の (オ)・B690）。
+// 隣に入れるのは、編集した年から。
+//
+//   npx vitest run src/ui/consistency-binding.share-on-border.test.tsx
+
+import { describe, expect, it } from 'vitest';
+
+import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
+import { ANCHOR_EDIT_ITEM } from '../domain/editing/anchor-edit';
+import { buildSnapshot } from '../domain/editing/edit-flow';
+import { withLeafShape } from '../domain/feature';
+import { asAnchorId, asRingId, asVertexId } from '../domain/ids';
+import { checkConsistency } from '../domain/persistence/index';
+import type { FeatureHistory } from '../domain/persistence/serialize';
+import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
+
+import { createLiveAnchorEditBinding, createLiveShapeEditBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
+import { createEditRig, shapesAt, type At, type EditRig, type EditRigOptions } from './fixtures-edit-rig';
+import { F, Y, aggOf, calendar, hist, issues, leafOf, project, reopen, starts, verts, type EntrySpec } from './fixtures-vanish-shape';
+import { N, S, box, circle, face, oneYear, type LonLat } from './fixtures-world-circling';
+import { UI_COMMAND_LABEL } from './shell/command-result';
+import { TOOL_ID } from './shell/tools';
+
+type Pt = readonly [string, number, number];
+const rec = (id: string, year: number, ring: readonly Pt[], opts: Parameters<typeof leafOf>[2] = {}, end?: number): EntrySpec =>
+  ({ year, features: [leafOf(id, ring.map(([v]) => v), opts)], vertices: verts(ring), ...(end === undefined ? {} : { end }) });
+
+/** 西の面 A と、x=12 に西の境がある東の面 B。 */
+const A: readonly Pt[] = [['a1', 0, 0], ['a2', 10, 0], ['a3', 8, 10], ['a4', 0, 10]];
+const B: readonly Pt[] = [['b1', 12, -5], ['b2', 20, -5], ['b3', 20, 15], ['b4', 12, 15]];
+const NO_SNAP: EditRigOptions = { centerLon: 10, centerLat: 5, zoom: 20, snapDistancePx: 0 };
+
+const ringOf = (root: DomainRoot, id: string, year: number, ring = 0) => shapesAt(root, Y(year)).get(id)![ring]!;
+const idAt = (root: DomainRoot, id: string, year: number, [lon, lat]: LonLat, ring = 0): string | undefined =>
+  ringOf(root, id, year, ring).find((v) => Math.hypot(v.lon - lon, v.lat - lat) < 1e-6)?.id;
+const seriesOf = (root: DomainRoot, id: string) => root.histories.find((h) => h.featureId === F(id))!.series.entries;
+const seams = (root: DomainRoot): readonly unknown[] => checkConsistency(root, calendar).notices ?? [];
+
+const rigOf = (histories: readonly FeatureHistory[], options: EditRigOptions = NO_SNAP): EditRig => createEditRig(histories, options);
+const drag = (rig: EditRig, year: number, owner: string, from: At, to: At, tool = TOOL_ID.EditVertex): void => {
+  rig.use(Y(year), tool, owner);
+  expect(rig.drag(from, to)).toBe('committed');
+};
+/** 開き直しても同じ記録で、食い違いと、つながっていない境が無い。 */
+const sound = (root: DomainRoot): void => {
+  expect(issues(root)).toEqual([]);
+  expect(seams(root)).toEqual([]);
+  const again = reopen(root);
+  expect(again.histories).toEqual(root.histories);
+  expect(seams(again)).toEqual([]);
+};
+
+describe('頂点を動かして隣の境の途中に付ける', () => {
+  const start = () => rigOf([hist('A', [rec('A', 0, A)]), hist('B', [rec('B', 0, B)])]);
+
+  it('編集した年から隣にも同じ頂点が入り、古い年の隣は変わらず、取り消しは 1 回', () => {
+    const rig = start();
+    const before = rig.root;
+    drag(rig, 1000, 'A', [10, 0], [14, 2]);
+    const id = idAt(rig.root, 'A', 1000, [12, 2])!;
+    expect(id).toBeDefined();
+    expect(idAt(rig.root, 'B', 1000, [12, 2])).toBe(id);
+    expect(starts(rig.root, 'B')).toEqual(['0', '1000']);
+    expect(ringOf(rig.root, 'B', 999)).toEqual(ringOf(before, 'B', 999));
+    sound(rig.root);
+    expect(rig.commands).toHaveLength(1);
+    expect(rig.commands[0]!.undo(rig.root).state).toBe(before);
+  });
+
+  it('その後に頂点を動かすと、両方の境が一緒に動く', () => {
+    const rig = start();
+    drag(rig, 1000, 'A', [10, 0], [14, 2]);
+    drag(rig, 1000, 'A', [12, 2], [11, 3]);
+    expect(idAt(rig.root, 'A', 1000, [11, 3])).toBeDefined();
+    expect(idAt(rig.root, 'B', 1000, [11, 3])).toBe(idAt(rig.root, 'A', 1000, [11, 3]));
+    sound(rig.root);
+  });
+
+  it('見ている年に隣の歴史の錨があれば、歴史の錨は増えない', () => {
+    const rig = rigOf([hist('A', [rec('A', 0, A)]), hist('B', [rec('B', 0, B), rec('B', 1000, B)])]);
+    const old = seriesOf(rig.root, 'B')[0]!.anchor.snapshot;
+    drag(rig, 1000, 'A', [10, 0], [14, 2]);
+    expect(starts(rig.root, 'B')).toEqual(['0', '1000']);
+    expect(seriesOf(rig.root, 'B')[0]!.anchor.snapshot).toBe(old);
+    sound(rig.root);
+  });
+
+  it('より新しい年の隣には、動かした頂点が残っている年だけ入れ、ほかの錨は変えない', () => {
+    const moved: readonly Pt[] = [['a1', 0, 0], ['a2', 6, 0], ['a3', 8, 10], ['a4', 0, 10]];
+    const wide: readonly Pt[] = [['b1', 12, -5], ['b2', 24, -5], ['b3', 20, 15], ['b4', 12, 15]];
+    const rig = rigOf([
+      hist('A', [rec('A', 0, A), rec('A', 1400, moved)]),
+      hist('B', [rec('B', 0, B), rec('B', 1300, wide), rec('B', 1500, B)]),
+    ]);
+    const last = seriesOf(rig.root, 'B')[2]!.anchor.snapshot;
+    drag(rig, 1000, 'A', [10, 0], [14, 2]);
+    const id = idAt(rig.root, 'A', 1300, [12, 2])!;
+    expect(idAt(rig.root, 'B', 1300, [12, 2])).toBe(id);
+    expect(starts(rig.root, 'B')).toEqual(['0', '1000', '1300', '1500']);
+    expect(seriesOf(rig.root, 'B').at(-1)!.anchor.snapshot).toBe(last);
+    expect(ringOf(rig.root, 'A', 1400).map((v) => v.lon)).toEqual([0, 6, 8, 0]);
+    sound(rig.root);
+  });
+
+  it('より新しい年に始まる隣の境の途中に来るときも、その隣に入れる', () => {
+    const rig = rigOf([hist('A', [rec('A', 0, A)]), hist('B', [rec('B', 1300, B)])]);
+    drag(rig, 1000, 'A', [10, 0], [12, 2]);
+    expect(idAt(rig.root, 'B', 1300, [12, 2])).toBe(idAt(rig.root, 'A', 1300, [12, 2]));
+    expect(starts(rig.root, 'B')).toEqual(['1300']);
+    sound(rig.root);
+  });
+
+  it.each([1, 2, 3, 4, 5, 6])('斜めの境で目盛りに丸めても、重なりも隙間も残らない（%i）', (n) => {
+    const slanted: readonly Pt[] = [['b1', 12.1234567, -5], ['b2', 20, -5], ['b3', 20, 15], ['b4', 14.7654321, 15]];
+    const rig = rigOf([hist('A', [rec('A', 0, A)]), hist('B', [rec('B', 0, slanted)])]);
+    drag(rig, 1000, 'A', [10, 0], [16, n * 0.7]);
+    const v = ringOf(rig.root, 'A', 1000)[1]!;
+    expect(ringOf(rig.root, 'B', 1000)).toContainEqual(v);
+    sound(rig.root);
+  });
+
+  it('位置を変えずに別の頂点へ付け替えた角は、置いた頂点に数えない', () => {
+    const rig = rigOf([
+      hist('A', [rec('A', 0, [['a1', 0, 0], ['a2', 12, 2], ['a4', 0, 10]])]), hist('B', [rec('B', 0, B)]),
+    ]);
+    const root = rig.root;
+    const result = createLiveShapeEditBinding({
+      getRoot: () => root, nextVertexId: () => asVertexId('x'), nextRingId: () => asRingId('x'),
+    }, UI_COMMAND_LABEL.VertexMove).startProcess(createEditProposal(F('A'), Y(1000), buildSnapshot({
+      feature: leafOf('A', ['a1', 'n2', 'a4']), vertices: verts([['n2', 12, 2]]),
+    })));
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status === PROCESS_STATUS.Committed) expect(starts(result.state, 'B')).toEqual(['0']);
+  });
+
+  it('隣に触れなければ、隣の記録は同じ物のまま', () => {
+    const rig = start();
+    const b = rig.root.histories[1];
+    drag(rig, 1000, 'A', [10, 0], [11, 2]);
+    expect(rig.root.histories[1]).toBe(b);
+  });
+});
+
+describe('ほかの置き方', () => {
+  it('辺から引き出した頂点も入る', () => {
+    const rig = rigOf([hist('A', [rec('A', 0, A)]), hist('B', [rec('B', 0, B)])]);
+    drag(rig, 1000, 'A', [9, 5], [14, 6]);
+    const id = idAt(rig.root, 'A', 1000, [12, 6])!;
+    expect(id).toBeDefined();
+    expect(idAt(rig.root, 'B', 1000, [12, 6])).toBe(id);
+    expect(starts(rig.root, 'B')).toEqual(['0', '1000']);
+    sound(rig.root);
+  });
+
+  it('面を動かして境に沿わせると、沿った角が 2 つとも入る', () => {
+    const rig = rigOf([hist('A', [rec('A', 0, box(0, 0, 8, 10).at.map(([x, y], i) => [`a${String(i)}`, x, y] as const))]), hist('B', [rec('B', 0, B)])]);
+    drag(rig, 1000, 'A', [2, 2], [6, 2], TOOL_ID.EditMove);
+    for (const p of [[12, 0], [12, 10]] as const) {
+      expect(idAt(rig.root, 'A', 1000, p)).toBeDefined();
+      expect(idAt(rig.root, 'B', 1000, p)).toBe(idAt(rig.root, 'A', 1000, p));
+    }
+    expect(starts(rig.root, 'B')).toEqual(['0', '1000']);
+    sound(rig.root);
+  });
+
+  it('選んだ 2 つの頂点を一緒に動かしても、2 つとも入る', () => {
+    const rig = rigOf([hist('A', [rec('A', 0, box(0, 0, 8, 10).at.map(([x, y], i) => [`a${String(i)}`, x, y] as const))]), hist('B', [rec('B', 0, B)])]);
+    rig.use(Y(1000), TOOL_ID.EditVertex, 'A');
+    rig.selectVertices('A', ['a1', 'a2']);
+    expect(rig.drag([8, 0], [14, 0])).toBe('committed');
+    for (const p of [[12, 0], [12, 10]] as const) expect(idAt(rig.root, 'B', 1000, p)).toBe(idAt(rig.root, 'A', 1000, p));
+    sound(rig.root);
+  });
+
+  /** A に輪を 1 本足す確定。 */
+  const addRing = (root: DomainRoot, ring: readonly Pt[], kind: 'hole' | 'enclave') => {
+    const leaf = leafOf('A', A.map(([v]) => v));
+    const ids = ring.map(([v]) => asVertexId(v));
+    const added = kind === 'hole' ? createHoleRing(asRingId('n'), ids, asRingId('r-A')) : createTerritoryRing(asRingId('n'), ids);
+    const result = createLiveShapeEditBinding({
+      getRoot: () => root, nextVertexId: () => asVertexId('x'), nextRingId: () => asRingId('x'),
+    }, UI_COMMAND_LABEL.RingAdd, true).startProcess(createEditProposal(F('A'), Y(1000), buildSnapshot({
+      feature: withLeafShape(leaf, createShape([...leaf.shape.rings, added])), vertices: verts(ring),
+    })));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result));
+    return result.state;
+  };
+
+  it('飛び地の頂点を隣の境に置くと入る', () => {
+    const after = addRing(project([hist('A', [rec('A', 0, A)]), hist('B', [rec('B', 0, B)])]), [['n1', 20, 3], ['n2', 25, 2], ['n3', 25, 6]], 'enclave');
+    expect(idAt(after, 'B', 1000, [20, 3])).toBe('n1');
+    expect(starts(after, 'B')).toEqual(['0', '1000']);
+    sound(after);
+  });
+
+  it('穴の頂点を、隣と共有する外周に置くと、外周と隣の両方に入る', () => {
+    const west: readonly Pt[] = [['a4', 0, 10], ['w', -8, 5], ['a1', 0, 0]];
+    const after = addRing(project([hist('A', [rec('A', 0, A)]), hist('B', [rec('B', 0, west)])]), [['n1', 0, 4], ['n2', 3, 3], ['n3', 3, 6]], 'hole');
+    expect(idAt(after, 'B', 1000, [0, 4])).toBe('n1');
+    expect(idAt(after, 'A', 1000, [0, 4])).toBe('n1');
+    sound(after);
+  });
+
+  it('外周と隣が同じ境を別の頂点で持つときも、両方に入る', () => {
+    const west: readonly Pt[] = [['w1', 0, -5], ['w2', 0, 15], ['w3', -8, 5]];
+    const after = addRing(project([hist('A', [rec('A', 0, A)]), hist('B', [rec('B', 0, west)])]), [['n1', 0, 4], ['n2', 3, 3], ['n3', 3, 6]], 'hole');
+    expect(idAt(after, 'B', 1000, [0, 4])).toBe('n1');
+    expect(idAt(after, 'A', 1000, [0, 4])).toBe('n1');
+    expect(issues(after)).toEqual([]);
+  });
+
+  it('隣の無い外周に穴の頂点が乗っても、外周には足さない', () => {
+    const after = addRing(project([hist('A', [rec('A', 0, A)])]), [['n1', 0, 4], ['n2', 3, 3], ['n3', 3, 6]], 'hole');
+    expect(ringOf(after, 'A', 1000)).toHaveLength(4);
+  });
+});
+
+describe('形ごと', () => {
+  it('隣の穴の縁', () => {
+    const outer = face('B', box(-20, -20, 40, 40), [box(-2, -5, 12, 15)]);
+    const rig = rigOf([hist('A', [rec('A', 0, A)]), hist('B', [{ year: 0, features: [outer.feature], vertices: outer.vertices }])]);
+    drag(rig, 1000, 'A', [10, 0], [14, 2]);
+    expect(idAt(rig.root, 'B', 1000, [12, 2], 1)).toBe(idAt(rig.root, 'A', 1000, [12, 2]));
+    sound(rig.root);
+  });
+
+  it('国の穴の縁の角を滑らせて、穴の中の別の国の境で止めても、つながる', () => {
+    const west = box(147, 61, 161, 70);
+    const east = { at: [[176, 61], [-168, 61], [-168, 70], [176, 70]] } as const;
+    const rig = rigOf([oneYear(face('A', box(140, 55, -160, 75), [west, east])), oneYear(face('B', west)), oneYear(face('C', east))],
+      { ...NO_SNAP, centerLon: 170, centerLat: 65, zoom: 10 });
+    drag(rig, 1100, 'C', [176, 61], [150, 64]);
+    const v = ringOf(rig.root, 'C', 1100).find((p) => p.lon === 161)!;
+    expect(v).toBeDefined();
+    expect(ringOf(rig.root, 'B', 1100).map((p) => p.id)).toContain(v.id);
+    expect(starts(rig.root, 'B')).toEqual(['1000', '1100']);
+    // A の穴の縁は同じ点で 2 つの穴が触れる。その点を引かないほうの穴の縁にも入る。
+    expect(shapesAt(rig.root, Y(1100)).get('A')!.slice(1).every((ring) => ring.some((p) => p.id === v.id))).toBe(true);
+    sound(rig.root);
+  });
+
+  it('自分の飛び地の頂点', () => {
+    const a = face('A', box(-20, 0, -10, 10), [], [box(0, 0, 8, 10)]);
+    const rig = rigOf([hist('A', [{ year: 0, features: [a.feature], vertices: a.vertices }]), hist('B', [rec('B', 0, B)])]);
+    drag(rig, 1000, 'A', [8, 0], [14, 2]);
+    expect(idAt(rig.root, 'B', 1000, [12, 2])).toBe(idAt(rig.root, 'A', 1000, [12, 2], 1));
+    sound(rig.root);
+  });
+
+  it.each([['境が経度 180 度の線', 180], ['境が 180 度の手前', 178], ['境が 180 度の向こう', 182]])('日付変更線: %s', (_, x) => {
+    const w = (lon: number): number => (lon >= 180 ? lon - 360 : lon);
+    const at = (ring: readonly Pt[]): Pt[] => ring.map(([v, lon, lat]) => [v, w(lon - 12 + x), lat]);
+    const rig = rigOf([hist('A', [rec('A', 0, at(A))]), hist('B', [rec('B', 0, at(B))])], { ...NO_SNAP, centerLon: x - 2 });
+    drag(rig, 1000, 'A', [x - 2, 0], [x + 2, 2]);
+    const v = ringOf(rig.root, 'A', 1000)[1]!;
+    expect(v.lon).toBeCloseTo(w(x), 6);
+    expect(ringOf(rig.root, 'B', 1000).map((p) => p.id)).toContain(v.id);
+    sound(rig.root);
+  });
+
+  it.each([
+    ['3 点', circle(40, N)],
+    ['2 点', { at: [[-90, 40], [90, 40]] as const, side: N } as const],
+    ['1 点', { at: [[-90, 40]] as const, side: N } as const],
+  ])('世界を一周する隣（%s の輪）', (_, ring) => {
+    const rig = rigOf([oneYear(face('A', { at: [[20, 20], [40, 20], [30, 35]] })), oneYear(face('B', ring))], { ...NO_SNAP, centerLon: 30, centerLat: 35 });
+    drag(rig, 1100, 'A', [30, 35], [31, 44]);
+    const id = idAt(rig.root, 'A', 1100, [31, 40])!;
+    expect(id).toBeDefined();
+    expect(idAt(rig.root, 'B', 1100, [31, 40])).toBe(id);
+    expect(starts(rig.root, 'B')).toEqual(['1000', '1100']);
+    expect(ringOf(rig.root, 'B', 1000)).toHaveLength(ring.at.length);
+    sound(rig.root);
+  });
+
+  it('一周する隣の輪を割った点は、同じ境を持つ反対側の面にも入る', () => {
+    const rig = rigOf([
+      oneYear(face('A', { at: [[20, 20], [40, 20], [30, 35]] })),
+      oneYear(face('B', { at: [[-90, 40], [90, 40]], side: N })),
+      oneYear(face('C', { at: [[-140, 40], [-150, 30], [160, 30], [150, 40]] })),
+    ], { ...NO_SNAP, centerLon: 30, centerLat: 35 });
+    drag(rig, 1100, 'A', [30, 35], [31, 44]);
+    expect(idAt(rig.root, 'B', 1100, [31, 40])).toBe(idAt(rig.root, 'A', 1100, [31, 40]));
+    const before = new Set(ringOf(rig.root, 'B', 1000).map((v) => v.id));
+    const between = ringOf(rig.root, 'B', 1100).filter((v) => Math.abs(v.lon) > 150 && !before.has(v.id)).map((v) => v.id);
+    expect(between).toHaveLength(1);
+    expect(ringOf(rig.root, 'C', 1100).map((v) => v.id)).toEqual(expect.arrayContaining(between));
+    expect(issues(rig.root)).toEqual([]);
+  });
+
+  it('自分が世界を一周する面でも入る', () => {
+    const rig = rigOf([oneYear(face('A', circle(40, S))), oneYear(face('B', box(-10, 50, 10, 60)))], { ...NO_SNAP, centerLon: 0, centerLat: 45, zoom: 12 });
+    drag(rig, 1100, 'A', [0, 40], [2, 54]);
+    const v = ringOf(rig.root, 'A', 1100).find((p) => p.lat === 50)!;
+    expect(ringOf(rig.root, 'B', 1100).map((p) => p.id)).toContain(v.id);
+    expect(starts(rig.root, 'B')).toEqual(['1000', '1100']);
+    sound(rig.root);
+  });
+
+  it('北極に届く隣の東の境でも入り、極の線には入れない', () => {
+    const rig = rigOf([oneYear(face('A', { at: [[30, 70], [40, 70], [40, 80]] })), oneYear(face('B', box(0, 60, 20, 90)))], { ...NO_SNAP, centerLon: 25, centerLat: 75 });
+    drag(rig, 1100, 'A', [30, 70], [16, 72]);
+    const id = idAt(rig.root, 'A', 1100, [20, 72])!;
+    expect(id).toBeDefined();
+    expect(idAt(rig.root, 'B', 1100, [20, 72])).toBe(id);
+    sound(rig.root);
+  });
+
+  it('州の頂点を、国の直轄領と外の国が共有する境に付けると、両方に入る', () => {
+    // 国 P は直轄領 D と州 S。D の中の空いた所（穴）に S があり、S の東の辺が外の国 N との境に届いていない。
+    const P: Parameters<typeof leafOf>[2] = { parent: 'P' };
+    const D: readonly Pt[] = [['p1', 0, 0], ['p2', 20, 0], ['p3', 20, 4], ['s2', 14, 4], ['s1', 4, 4], ['s4', 4, 16], ['s3', 14, 16], ['p5', 20, 16], ['p6', 20, 20], ['p7', 0, 20]];
+    const S0: readonly Pt[] = [['s1', 4, 4], ['s2', 14, 4], ['s5', 14, 10], ['s3', 14, 16], ['s4', 4, 16]];
+    const N0: readonly Pt[] = [['p2', 20, 0], ['n1', 30, 0], ['n2', 30, 20], ['p6', 20, 20], ['p5', 20, 16], ['p3', 20, 4]];
+    const rig = rigOf([
+      hist('P', [{ year: 0, features: [aggOf('P')], vertices: [] }]),
+      hist('D', [rec('D', 0, D, { ...P, directDomain: true })]),
+      hist('S', [rec('S', 0, S0, P)]),
+      hist('N', [rec('N', 0, N0)]),
+    ], { ...NO_SNAP, centerLat: 10 });
+    drag(rig, 1000, 'S', [14, 10], [24, 10]);
+    const id = idAt(rig.root, 'S', 1000, [20, 10])!;
+    expect(id).toBeDefined();
+    expect(idAt(rig.root, 'N', 1000, [20, 10])).toBe(id);
+    expect(starts(rig.root, 'N')).toEqual(['0', '1000']);
+    sound(rig.root);
+  });
+
+  it('国を動かすと、州の角が外の国の境に入る', () => {
+    const P: Parameters<typeof leafOf>[2] = { parent: 'P' };
+    const rig = rigOf([
+      hist('P', [{ year: 0, features: [aggOf('P')], vertices: [] }]),
+      hist('S', [rec('S', 0, box(0, 0, 8, 5).at.map(([x, y], i) => [`s${String(i)}`, x, y] as const), P)]),
+      hist('T', [rec('T', 0, [['s3', 0, 5], ['s2', 8, 5], ['t2', 8, 10], ['t3', 0, 10]], P)]),
+      hist('B', [rec('B', 0, B)]),
+    ]);
+    rig.use(Y(1000), TOOL_ID.EditMove, 'P');
+    expect(rig.drag([2, 2], [6, 2])).toBe('committed');
+    expect(ringOf(rig.root, 'B', 1000)).toHaveLength(7);
+    expect(starts(rig.root, 'B')).toEqual(['0', '1000']);
+    sound(rig.root);
+  });
+});
+
+describe('錨編集で写した形の頂点（B690）', () => {
+  const mid: readonly Pt[] = [['a1', 0, 0], ['a2', 12, 0], ['m', 12, 5], ['a3', 12, 10], ['a4', 0, 10]];
+  const small: readonly Pt[] = [['a1', 0, 0], ['c2', 6, 0], ['c3', 6, 10], ['a4', 0, 10]];
+  const copy = (root: DomainRoot, year: number): DomainRoot => {
+    const result = createLiveAnchorEditBinding({
+      getRoot: () => root, nextVertexId: () => asVertexId('x'), nextRingId: () => asRingId('x'),
+    }).startProcess(createEditProposal(F('A'), Y(year), {
+      anchorId: asAnchorId(`a-A-${String(year)}`), choices: { [ANCHOR_EDIT_ITEM.Shape]: 'older' }, mintTime: 1,
+    }));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result));
+    return result.state;
+  };
+
+  it('隣の境の途中に来たら、写した年から隣にも入れる。隣のより古い歴史の錨と、自分のほかの歴史の錨は変えない', () => {
+    const root = project([
+      hist('A', [rec('A', 1000, mid), rec('A', 1300, small), rec('A', 1600, small)]),
+      hist('B', [rec('B', 1200, B), rec('B', 1400, B), rec('B', 1700, B)]),
+    ]);
+    // 1200〜1300 年は、写す前から A の頂点が B の境の途中に乗っている（この編集では触らない年）。
+    const after = copy(root, 1300);
+    expect(starts(after, 'B')).toEqual(['1200', '1300', '1400', '1700']);
+    for (const year of [1300, 1400]) {
+      for (const [id, y] of [['a2', 0], ['m', 5], ['a3', 10]] as const) expect(idAt(after, 'B', year, [12, y])).toBe(id);
+    }
+    expect(seriesOf(after, 'B')[0]!.anchor.snapshot).toBe(seriesOf(root, 'B')[0]!.anchor.snapshot);
+    expect(seriesOf(after, 'B')[3]).toBe(seriesOf(root, 'B')[2]);
+    expect(seriesOf(after, 'A')[0]).toBe(seriesOf(root, 'A')[0]);
+    expect(seriesOf(after, 'A')[2]).toBe(seriesOf(root, 'A')[2]);
+    expect(issues(after)).toEqual([]);
+  });
+
+  it('現状に書いてあった例: 隣が写した年に始まるなら、歴史の錨は増えない', () => {
+    const after = copy(project([hist('A', [rec('A', 1000, mid), rec('A', 1300, small)]), hist('B', [rec('B', 1300, B)])]), 1300);
+    expect(starts(after, 'B')).toEqual(['1300']);
+    expect(idAt(after, 'B', 1300, [12, 5])).toBe('m');
+    sound(after);
+  });
+});

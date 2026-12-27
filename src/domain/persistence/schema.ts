@@ -482,6 +482,7 @@ export const featureHistorySchema = z
 /**
  * 吸着の書き置き（B213。`domain/snap-mark.ts`）: `at` の年に、頂点 `from` が頂点 `to` へ付け替わった。
  * `trackedBefore` の省略は吸着、`null` は同じ角の呼び名の変更、年は元の地物の側にだけ当てる条件。
+ * `undoesSnap` は、`to` から吸着で離れた角だけが `to` へ戻る記録。
  */
 export const snapMarkSchema = z
   .object({
@@ -489,9 +490,11 @@ export const snapMarkSchema = z
     from: idSchema,
     to: idSchema,
     trackedBefore: timePointSchema.nullable().optional(),
+    undoesSnap: z.literal(true).optional(),
   })
   .strict()
-  .refine((m) => m.from !== m.to, { message: 'snap mark points a vertex to itself' });
+  .refine((m) => m.from !== m.to, { message: 'snap mark points a vertex to itself' })
+  .refine((m) => m.undoesSnap === undefined || m.trackedBefore === undefined, { message: 'snap mark both renames and undoes a snap' });
 
 /** できた地物がどの地物からできたか（`domain/feature-origin.ts`）。元の地物は、記録に残っていなくてよい。 */
 const featureOriginSchema = z

@@ -304,6 +304,41 @@ describe('錨編集: 写した形の角と隣の角（B841）', () => {
     }
   });
 
+  it('隣と共有した角が 3 枚目の面の境の途中に来たら、その面にも写した年から入る。写した形が接しない境は変えない', () => {
+    // m の北の辺は (10,0) を、k の西の辺は隣の角 (20,0)・(20,10) を、頂点を持たずに通る。
+    const m = history('m', [{ year: 1000, corners: [['m0', 0, -10], ['m1', 20, -10], ['e', 20, 0], ['a', 0, 0]] }]);
+    const k = history('k', [{ year: 1000, corners: [['k0', 20, -5], ['k1', 30, -5], ['k2', 30, 15], ['k3', 20, 15]] }]);
+    const n = history('n', [{ year: 1300, corners: neighbour }]);
+    const root = rootOf(threeOf('older', narrow), n, m, k);
+    const result = edit(root, 'x', 1300, { shape: 'older' });
+    const after = committed(result);
+    expect(placesOf(entriesOf(after, 'x')[1]!)).toEqual(SHARED);
+    expect(yearsOf(after, 'm')).toEqual([1000, 1300]);
+    expect(placesOf(entriesOf(after, 'm')[0]!)).toEqual(placesOf(entriesOf(root, 'm')[0]!));
+    expect(placesOf(entriesOf(after, 'm')[1]!)).toEqual(['m0@0,-10', 'm1@20,-10', 'e@20,0', 'u@10,0', 'a@0,0']);
+    for (const id of ['n', 'k']) expect(entriesOf(after, id)).toBe(entriesOf(root, id));
+    if (result.status === PROCESS_STATUS.Committed) expect(result.command.undo(after).state).toStrictEqual(root);
+    clean(after);
+  });
+
+  it('写す前から同じ位置にあった角は、3 枚目の面の境の途中にあっても、その面に入れない', () => {
+    // x の角 a は、写す前も後も (0,0) にあり、w の東の辺の途中に乗っている。
+    const w = history('w', [{ year: 1000, corners: [['w0', -10, -5], ['w1', 0, -5], ['w2', 0, 15], ['w3', -10, 15]] }]);
+    const root = rootOf(threeOf('older', narrow), history('n', [{ year: 1300, corners: neighbour }]), w);
+    const after = committed(edit(root, 'x', 1300, { shape: 'older' }));
+    expect(entriesOf(after, 'w')).toBe(entriesOf(root, 'w'));
+  });
+
+  it('写す前の同じ位置に別の番号の角があったなら、写して番号が替わっても、3 枚目の面に入れない', () => {
+    // x の 1300 年の角 (10,0)・(10,10) は、写し元と違う番号で、写す前から m の境の途中にある。
+    const renamed: readonly Corner[] = [['a', 0, 0], ['p', 10, 0], ['q', 10, 10], ['d', 0, 12]];
+    const m = history('m', [{ year: 1000, corners: [['m0', 0, -10], ['m1', 20, -10], ['e', 20, 0], ['a', 0, 0]] }]);
+    const root = rootOf(threeOf('older', renamed), m);
+    const after = committed(edit(root, 'x', 1300, { shape: 'older' }));
+    expect(placesOf(entriesOf(after, 'x')[1]!)).toEqual(APART);
+    expect(entriesOf(after, 'm')).toBe(entriesOf(root, 'm'));
+  });
+
   it('隣の頂点が、写した期間より新しい年に動いても共有する', () => {
     const n = history('n', [
       { year: 1300, corners: neighbour },

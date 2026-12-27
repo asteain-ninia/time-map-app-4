@@ -6,7 +6,7 @@
 // （`vertex-track-follow.ts`）を使う。純粋。
 
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
-import { applyPastEdit, resolveAt } from '../anchor-series';
+import { applyPastEdit, resolveAt, type AnchorEntry } from '../anchor-series';
 import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
@@ -19,11 +19,12 @@ import type { FeatureSnapshot } from './edit-flow';
 import { ShareLandingCollapseError } from './share-landing-refusal';
 import {
   renameVertexAtSamePoint,
+  collapseTest,
   collapsesOnRepoint,
 } from './shape-neutral-vertex';
 import { repointThroughRemap } from './vertex-repoint';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { appendSnapMark, renameInSnapMarks } from '../snap-mark';
+import { appendSnapMark, appendSnapMarks, renameInSnapMarks } from '../snap-mark';
 import { vertexCoordKey } from '../vertex-weld';
 import {
   anchorFor,
@@ -144,6 +145,14 @@ export function applyVertexRemapToHistories(
 /** 吸着の付け替えの組と、吸着先の確定済みの体（{@link ShareLanding} のうち付け替えに使う所）。 */
 type SnapRepoint = Pick<ShareLanding, 'pair' | 'targetBody'>;
 
+/** まとめて付け替える組の 1 つ（{@link repointAllAsSnaps}）。 */
+export interface JoinedPair extends SnapRepoint {
+  /** この年からの錨へは持ち込まない。 */
+  readonly until: TimePoint | null;
+  /** 吸着の書き置きを残すか。 */
+  readonly leaveMark: boolean;
+}
+
 /** 付け替える地物を選ぶ述語。「頂点」の道具の吸着は全部を付け替える。 */
 export function everyFeature(): boolean {
   return true;
@@ -163,14 +172,15 @@ export function isAreaFeature(feature: Feature): boolean {
  */
 export function snapTargetTracks(
   before: DomainProject,
-  snap: SnapRepoint,
+  snap: SnapRepoint | readonly SnapRepoint[],
   anchorTime: TimePoint,
   calendar: Calendar,
 ): Map<VertexId, VertexTrack> {
+  const snaps = 'pair' in snap ? [snap] : snap;
   return vertexTracksAfter(
     before.histories,
     before.snapMarks ?? [],
-    new Map([[snap.pair.target, snap.targetBody.coordinate]]),
+    new Map(snaps.map(({ pair, targetBody }) => [pair.target, targetBody.coordinate])),
     anchorTime,
     calendar,
   );
@@ -197,7 +207,42 @@ export function repointAsSnap(
     calendar,
     repoints,
   );
-  return carryShareIntoLaterAnchors(remapped, snap, anchorTime, calendar, repoints);
+  return carryShareIntoLaterAnchors(remapped, [{ ...snap, until: null }], anchorTime, calendar, repoints);
+}
+
+/**
+ * たくさんの組 `pairs` を、1 組ずつ {@link repointAsSnap} と {@link finishSnap} に通したのと同じ記録にする。組の数だけ記録を
+ * 写し直さないように、まとめて 1 度で書く。掴んだ頂点は組ごとに違い、どの組の吸着先でもないこと。`tracks` は {@link snapTargetTracks}。
+ */
+export function repointAllAsSnaps(
+  root: DomainProject,
+  pairs: readonly JoinedPair[],
+  tracks: ReadonlyMap<VertexId, VertexTrack>,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+  repoints: (feature: Feature) => boolean,
+): DomainProject {
+  const remap = new Map(pairs.map(({ pair }) => [pair.dragged, pair.target] as const));
+  const bodies = [...new Map(pairs.map(({ targetBody }) => [targetBody.id, targetBody] as const)).values()];
+  const remapped = applyVertexRemapToHistories(root.histories, remap, bodies, anchorTime, calendar, repoints);
+  const carried = carryShareIntoLaterAnchors(remapped, pairs, anchorTime, calendar, repoints);
+  // 付け替えた頂点の行き先だけを追わせる。その面が前から持つほかの吸着先の頂点には触らない。
+  const followed = tracks.size === 0 ? carried : carried.map((history, h) => {
+    const was = root.histories[h]!;
+    if (was === history) return history;
+    const own = new Map<VertexId, VertexTrack>();
+    for (const { anchor } of was.series.entries) {
+      for (const id of anchor.snapshot.vertices.byId.keys()) {
+        const target = remap.get(id);
+        const track = target === undefined ? undefined : tracks.get(target);
+        if (track !== undefined) own.set(target!, track);
+      }
+    }
+    return followVertexTracksAcross([was], [history], own, anchorTime, calendar)[0]!;
+  });
+  const marks = pairs.filter((p) => p.leaveMark).map(({ pair }) => ({ at: anchorTime, from: pair.dragged, to: pair.target }));
+  const next = withHistories(root, followed);
+  return marks.length === 0 ? next : { ...next, snapMarks: appendSnapMarks(next.snapMarks, marks, calendar) };
 }
 
 /**
@@ -380,24 +425,43 @@ export function resolveShareLanding(
  */
 function carryShareIntoLaterAnchors(
   histories: readonly FeatureHistory[],
-  snap: SnapRepoint,
+  snaps: readonly (SnapRepoint & Pick<JoinedPair, 'until'>)[],
   anchorTime: TimePoint,
   calendar: Calendar,
   repoints: (feature: Feature) => boolean,
 ): FeatureHistory[] {
-  const { pair, targetBody } = snap;
-  const { dragged, target } = pair;
-  const remap = new Map([[dragged, target]]);
-  const rewrite = (snapshot: AnchorSnapshot): AnchorSnapshot | null | typeof STOP_CARRYING => {
-    const body = getVertex(snapshot.vertices, dragged);
-    if (body === undefined) return null;
-    if (vertexCoordKey(body.coordinate) !== vertexCoordKey(targetBody.coordinate)) return STOP_CARRYING;
-    if (snapshot.features.some((f) => repoints(f) && collapsesOnRepoint(f, dragged, target))) return STOP_CARRYING;
-    if (!snapshot.features.some((f) => repoints(f) && referencedVertexIds(f).includes(dragged))) return null;
-    const features = snapshot.features.map((f) => (repoints(f) ? repointThroughRemap(f, remap) : f));
-    return createAnchorSnapshot(features, remapVertexStore(snapshot.vertices, [targetBody], features));
-  };
+  const byDragged = new Map(snaps.map((snap) => [snap.pair.dragged, snap] as const));
   return histories.map((history) => {
+    /** この履歴で、もう先へ持ち込まない組の掴んだ頂点。 */
+    const stopped = new Set<VertexId>();
+    const rewrite = (snapshot: AnchorSnapshot, { start }: AnchorEntry): AnchorSnapshot | null | typeof STOP_CARRYING => {
+      const held = byDragged.size < snapshot.vertices.byId.size
+        ? [...byDragged.keys()].filter((id) => getVertex(snapshot.vertices, id) !== undefined)
+        : [...snapshot.vertices.byId.keys()].filter((id) => byDragged.has(id));
+      const mine = held.filter((id) => !stopped.has(id));
+      if (mine.length === 0) return stopped.size === byDragged.size ? STOP_CARRYING : null;
+      const faces = snapshot.features.filter(repoints);
+      const collapses = collapseTest(faces);
+      const cited = new Set(faces.flatMap(referencedVertexIds));
+      const remap = new Map<VertexId, VertexId>();
+      const bodies: Vertex[] = [];
+      for (const dragged of mine) {
+        const { pair: { target }, targetBody, until } = byDragged.get(dragged)!;
+        const moved = vertexCoordKey(getVertex(snapshot.vertices, dragged)!.coordinate) !== vertexCoordKey(targetBody.coordinate);
+        const reached = until !== null && compareTime(start, until, calendar) >= 0;
+        if (reached || moved || collapses(dragged, target)) {
+          stopped.add(dragged);
+          continue;
+        }
+        if (!cited.has(dragged)) continue;
+        collapses.join(dragged, target);
+        remap.set(dragged, target);
+        bodies.push(targetBody);
+      }
+      if (remap.size === 0) return null;
+      const features = snapshot.features.map((f) => (repoints(f) ? repointThroughRemap(f, remap) : f));
+      return createAnchorSnapshot(features, remapVertexStore(snapshot.vertices, bodies, features));
+    };
     const series = carryIntoLaterAnchors(history.series, anchorTime, null, calendar, rewrite);
     return series === history.series ? history : { featureId: history.featureId, series };
   });

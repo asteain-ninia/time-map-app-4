@@ -38,6 +38,7 @@ import {
   AGGREGATE_MOVE_BLOCK,
   aggregateMoveAt,
   aggregateMoveTrial,
+  committedVertexRenames,
   directAggregateMoveResult,
   editCommitNote,
   resolvedVertexCarryForward,
@@ -240,7 +241,7 @@ import {
   HIT_KIND,
   type NextTargetPreference,
 } from '../domain/selection';
-import { EDIT_REFUSAL, vertexRenamesOfSnapshot, type AggregateMovePlan, type EditRefusalKind } from '../domain/editing/index';
+import { EDIT_REFUSAL, type AggregateMovePlan, type EditRefusalKind } from '../domain/editing/index';
 // 地図マウントの結線は 4 つに割ってある（描画 / 当たり判定 / 入力 / 観測）。onMapMount は
 // それらを順に呼んで繋ぐだけの骨組みで、規則そのものは各モジュールが 1 か所ずつ持つ。
 import { createMountHitTest } from './map/mount/hit-test';
@@ -1623,9 +1624,6 @@ export function App(): JSX.Element {
     const before = store.getState().domain;
     const aggregateMove =
       fid === undefined ? undefined : aggregateMoveAt(before, proposal.anchorTime, fid);
-    // 動いた頂点は新しい番号になる（頂点不変化）ので、選んでいる頂点も
-    // 付け替えて選択を保つ（直接の確定と同じ）。
-    const vertexRenames = vertexRenamesOfSnapshot(proposal.snapshot);
     setConflictState(editConflictPending({
       pending,
       applyResolutionsWithProgress: binding.applyResolutionsWithProgressFor(proposal),
@@ -1634,7 +1632,8 @@ export function App(): JSX.Element {
       captureCurrent: captureCurrentFor(store),
       anchorTime: proposal.anchorTime,
       featureId: fid,
-      vertexRenames,
+      // 動いた頂点は新しい番号になる（頂点不変化）ので、選んでいる頂点も付け替えて選択を保つ（直接の確定と同じ）。
+      vertexRenamesIn: (after) => committedVertexRenames(after, proposal),
       movedVertexRenames: proposal.snapshot.movedVertexRenames,
       resolvedNote: (after, done) =>
         editCommitNote(

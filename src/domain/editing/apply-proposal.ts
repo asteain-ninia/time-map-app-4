@@ -76,7 +76,8 @@ import {
   resolveShareLanding,
   applySharePair,
 } from './vertex-remap-snap';
-import { dissolvedStayAt, editDissolvedAt } from '../affiliation/dissolved-direct-domain';
+import { cornerStayAt, dissolvedStayAt, editDissolvedAt, type DissolvedStay } from '../affiliation/dissolved-direct-domain';
+import { buildForest, descendantIds } from '../hierarchy/forest';
 import { settleParentsAfterVanish } from './parent-settle';
 import { withVertexRenameMarks, type VertexRename } from './rename-marks';
 import { carryVertexDeleteIntoLaterAnchors, deletedVertexCarries } from './vertex-delete-carry';
@@ -132,7 +133,52 @@ export function applyEditProposal(
     const written = writeEditProposal(r, proposal, calendar);
     if (written === r || (proposal.snapshot.reusedVertices ?? []).length === 0) return written;
     return followCitedVerticesAt(r, written, proposal.featureId, proposal.anchorTime, calendar);
+  }, editStayOf(root, proposal, calendar));
+}
+
+/**
+ * 形の編集で、直した中身が止まる年。直した地物が解散の年の直轄領なら {@link dissolvedStayAt}、ほかの地物なら、
+ * 動かした・消した角と、頂点を追加した辺の両端で {@link cornerStayAt}。集約地物の移動では、動いた角を引く下位の末端地物で見る。
+ * 確定・重なりの解決の削り・後の年への反映の知らせが、この 1 本を使う。`root` は確定の前。
+ */
+export function editStayOf(
+  root: DomainProject,
+  { featureId, anchorTime, snapshot }: EditProposal<FeatureSnapshot>,
+  calendar: Calendar,
+): DissolvedStay | undefined {
+  const stay = dissolvedStayAt(root.histories, featureId, anchorTime, calendar);
+  const now = findHistoryIn(root.histories, featureId)?.history.series;
+  const at = now === undefined ? undefined : resolveAt(now, anchorTime, calendar);
+  if (stay !== undefined || at?.kind !== 'present') return stay;
+  const before = at.entry.anchor.snapshot.features.find((f) => f.id === featureId);
+  if (before === undefined || snapshot.feature === undefined) return undefined;
+  const kept = new Set(referencedVertexIds(snapshot.feature));
+  const placed = new Map(snapshot.vertices.map((v) => [v.id, v.coordinate] as const));
+  const { sharePair, edgeInsert, movedVertexRenames } = snapshot;
+  /** `f` の角のうち、この編集が動かすもの。画面の移動は、動いた先を新しい番号で運ぶ（`movedVertexRenames`）。 */
+  const movedOf = (f: Feature, vertices: VertexStore): readonly VertexId[] => referencedVertexIds(f).filter((v) => {
+    const from = getVertex(vertices, v)?.coordinate;
+    const to = placed.get(v);
+    return movedVertexRenames?.has(v) === true || v === sharePair?.dragged ||
+      (from !== undefined && to !== undefined && !samePointAcrossSeam(from, to));
   });
+  if (before.kind !== FEATURE_KIND.Aggregate) {
+    const corners = new Set([
+      ...movedOf(before, at.entry.anchor.snapshot.vertices),
+      ...referencedVertexIds(before).filter((v) => !kept.has(v)),
+      ...(edgeInsert === undefined ? [] : [edgeInsert.startVertexId, edgeInsert.endVertexId]),
+    ]);
+    return cornerStayAt(root, [featureId], anchorTime, corners, calendar);
+  }
+  if (!isAggregateMove(snapshot)) return undefined;
+  const present = root.histories.flatMap(({ series }) => {
+    const r = resolveAt(series, anchorTime, calendar);
+    return r.kind === 'present' ? r.entry.anchor.snapshot.features.map((f) => [f, r.entry.anchor.snapshot.vertices] as const) : [];
+  });
+  const under = new Set(descendantIds(buildForest(present.map(([f]) => f)), featureId));
+  const moved = present.filter(([f]) => under.has(f.id)).map(([f, vertices]) => [f.id, movedOf(f, vertices)] as const)
+    .filter(([, corners]) => corners.length > 0);
+  return cornerStayAt(root, moved.map(([id]) => id), anchorTime, new Set(moved.flatMap(([, corners]) => corners)), calendar);
 }
 
 /**
@@ -751,7 +797,7 @@ export function reportVertexCarryForward(
   stillChanged: (featureId: FeatureId, start: TimePoint) => boolean = () => true,
 ): VertexCarryForwardReport {
   const { snapshot, featureId, anchorTime } = proposal;
-  const until = dissolvedStayAt(root.histories, featureId, anchorTime, calendar)?.stopsAt ?? null;
+  const until = editStayOf(root, proposal, calendar)?.stopsAt ?? null;
   const found = findHistoryIn(root.histories, featureId);
   if (found === undefined) return NO_VERTEX_CARRY_FORWARD;
   const effectiveBefore = resolveAt(found.history.series, anchorTime, calendar);
