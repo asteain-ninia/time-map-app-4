@@ -131,7 +131,7 @@ export interface AppSettings {
    */
   readonly showConflictGuide: boolean;
   /**
-   * 初回起動のガイド 4 枚を出すか（FR-118 / 設計書 §H.3 の 1〜4。増分 6）。
+   * 初回起動の案内を出すか（FR-118 / 設計書 §H.3）。
    * `showConflictGuide` と **まったく同じ性格** の設定である ―― 初回の手引きの
    * 出し入れであって、保存ファイルの中身を変えない。
    */

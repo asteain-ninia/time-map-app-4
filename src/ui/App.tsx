@@ -1227,12 +1227,13 @@ export function App(): JSX.Element {
   const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);
   ledgerDraftStatusRef.current ??= new LedgerDraftStatusStore();
   const ledgerDraftStatus = ledgerDraftStatusRef.current;
-  // 名前などの欄か、選んだ地物の未確定の変更がある間（［保存］を隠すため。B740）と、一覧で名前を直している間（B915）は、
-  // 最初の案内を出さない。
+  // 名前などの欄がある間（［保存］を隠すため。B740）と、一覧で名前を直している間（B915）は、最初の案内を出さない。選んだ地物の
+  // 欄に重なる分は、案内が地物を選んでいる間は出ないことで避ける。
   const guideYieldsTo = useMemo(
-    () => [addDraftStore, propertyDraftStatus, ledgerDraftStatus],
-    [addDraftStore, propertyDraftStatus, ledgerDraftStatus],
+    () => [addDraftStore, ledgerDraftStatus],
+    [addDraftStore, ledgerDraftStatus],
   );
+  const closeGuideRef = useRef<(() => void) | null>(null);
   // 設定の画面で変えて［保存］していない値も、終了の確認に入れる（B447）。
   const settingsDraftStatusRef = useRef<SettingsDraftStatusStore | null>(null);
   settingsDraftStatusRef.current ??= new SettingsDraftStatusStore();
@@ -2348,8 +2349,8 @@ export function App(): JSX.Element {
     ],
   );
 
-  // Escape と編集メニューの［選択解除］。選んだものを 1 段ずつ外す。
-  useDeselectCommand({ registry, store, statusMessageStore, propertyDraftStatus, toolDraftRef });
+  // Escape と編集メニューの［選択解除］。選んだものを 1 段ずつ外し、最初の案内も閉じる。
+  useDeselectCommand({ registry, store, statusMessageStore, propertyDraftStatus, toolDraftRef, closeGuideRef });
 
   // Re-root the history on a store domain swap we did NOT author via a command. A
   // subscribe bridge (技術方針 2.5: React 外のストアを subscribe で監視) compares the live
@@ -3284,8 +3285,8 @@ export function App(): JSX.Element {
         }
         overlay={
           <>
-            {/* 初回起動のガイド 4 枚（FR-118 / 設計書 §H.3。増分 6）。地図には重ねない。 */}
-            <FirstRunGuide<DomainRoot> store={store} pendingInputs={guideYieldsTo} />
+            {/* 初回起動の案内（FR-118 / 設計書 §H.3）。地図には重ねない。 */}
+            <FirstRunGuide<DomainRoot> store={store} pendingInputs={guideYieldsTo} closeRef={closeGuideRef} />
             {/* Observability marker (回帰観点 E2E): mirrors the live selection truth
                 (store.selection.activeFeature) so a regression test can assert the
                 inheritor stays selected after a split (教訓 5.11). Hidden; it holds
