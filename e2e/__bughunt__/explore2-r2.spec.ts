@@ -50,6 +50,7 @@ import {
   squareCorners,
   confirmDeleteIfAsked,
   listedFeatureCount,
+  armToolUnselected,
 } from '../helpers';
 import { assertClickable, fitHalf, placeSquareScene } from './scene-layout';
 import { createExploration, showSidebarTab } from './explore-probes';
@@ -91,7 +92,7 @@ async function armKnife(page: Page): Promise<boolean> {
     record('knife-tool-missing', 'tool-edit.knife not visible in the tool rail');
     return false;
   }
-  if ((await knife.getAttribute('aria-pressed')) !== 'true') await knife.click();
+  if ((await knife.getAttribute('aria-pressed')) !== 'true') await armToolUnselected(page, 'edit.knife');
   // The knife chrome (guide layer) should appear.
   await page.getByTestId('knife-tool').waitFor({ state: 'attached', timeout: 4000 }).catch(() => {
     record('knife-chrome-missing', 'knife-tool chrome did not mount after arming');

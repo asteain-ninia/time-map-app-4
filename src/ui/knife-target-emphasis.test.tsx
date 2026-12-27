@@ -366,6 +366,7 @@ function mountKnifeOver(root: DomainRoot): Harness {
 
   const utils = render(
     <KnifeToolController<DomainRoot>
+      cutRefusal={undefined}
       store={store}
       startProcess={ports.startProcess}
       ids={ports.ids}

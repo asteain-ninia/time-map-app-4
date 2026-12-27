@@ -854,3 +854,14 @@
 .basic-info__end-here {
   margin: 4px 0 8px;
 }
+/* 終了年の文と［存続期間を編集］。1 行に入らない幅では、ボタンが次の行へ下りる。 */
+.basic-info__end-state-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  margin-top: 4px;
+}
+.basic-info__end-state-row > p {
+  margin: 0;
+}

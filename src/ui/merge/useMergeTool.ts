@@ -26,6 +26,7 @@ import {
 import type { Feature } from '../../domain/feature';
 import { absentAggregates } from '../../domain/hierarchy/existence';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
+import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import { createColorInfo, createBasicAttributes, envelopeOfPeriods } from '../../domain/attributes';
 import { featuresWithDestination } from '../../domain/affiliation/index';
@@ -151,12 +152,22 @@ export interface MergeCarriedChoice {
   readonly parentDecision: ParentDecision;
   readonly propertyDecision: PropertyDecision;
   readonly directDomainNameOverride?: string | undefined;
+  readonly carryAcrossAbsence?: CarryAcrossAbsence | undefined;
+}
+
+/** 結合のダイアログの確定が、上位領域とプロパティのほかに渡すもの。 */
+export interface MergeConfirmOptions {
+  readonly directDomainNameOverride?: string;
+  /** 存在しない期間の後の扱い（B389）。選択を出していなければ渡さない。 */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 
 export interface UseMergeToolState {
   readonly flow: MergeFlow;
   /** The chosen target ids, in click order (the toggle keeps it stable). */
   readonly targetIds: readonly FeatureId[];
+  /** ツールを選ぶ前から選択していた地物で、いまも対象のもの。無ければ null。 */
+  readonly initialTargetId: FeatureId | null;
   /** The per-state Japanese guide (FR-92). */
   readonly guide: string;
   /**
@@ -197,6 +208,11 @@ export interface UseMergeToolActions {
    * 空配列なら「選び直し」の頭へ戻る。所属変更の `setTargets` と同じ形。
    */
   readonly setTargets: (featureIds: readonly FeatureId[]) => void;
+  /**
+   * ツールを選ぶ前から選択していた地物を、1 つ目の対象にする（B590）。対象を入れ替える・離すまでは
+   * {@link UseMergeToolState.initialTargetId} がこの地物を指す。
+   */
+  readonly startWith: (featureId: FeatureId) => void;
   /** Cancel the session (Escape / cancel button) → idle transient cleared. */
   readonly cancel: () => void;
   /**
@@ -215,7 +231,7 @@ export interface UseMergeToolActions {
   readonly confirmWith: (
     parentDecision: ParentDecision,
     propertyDecision: PropertyDecision,
-    options?: { readonly directDomainNameOverride?: string },
+    options?: MergeConfirmOptions,
   ) => void;
   /**
    * Build a「新規プロパティ」decision from a name only (FR-52 新規入力). The dialog stays
@@ -249,12 +265,14 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
 
   const [flow, setFlow] = useState<MergeFlow>(MERGE_FLOW.Idle);
   const [targetIds, setTargetIds] = useState<readonly FeatureId[]>([]);
+  const [initialTargetId, setInitialTargetId] = useState<FeatureId | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [carriedChoice, setCarriedChoice] = useCarriedWithTargets<MergeCarriedChoice>(targetIds);
 
   const reset = useCallback((next: MergeFlow): void => {
     setFlow(next);
     setTargetIds([]);
+    setInitialTargetId(null);
     setMessage(null);
   }, []);
 
@@ -277,13 +295,20 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
 
   const clearTargets = useCallback((): void => {
     setTargetIds([]);
+    setInitialTargetId(null);
     setMessage(null);
+  }, []);
+
+  const startWith = useCallback((featureId: FeatureId): void => {
+    setTargetIds([featureId]);
+    setInitialTargetId(featureId);
   }, []);
 
   const setTargets = useCallback((featureIds: readonly FeatureId[]): void => {
     setMessage(null);
     setFlow((f) => (f === MERGE_FLOW.Idle ? f : MERGE_FLOW.Selecting));
     setTargetIds([...new Set(featureIds)]);
+    setInitialTargetId(null);
   }, []);
 
   const toggleTarget = useCallback((featureId: FeatureId): void => {
@@ -389,7 +414,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     (
       parentDecision: ParentDecision,
       propertyDecision: PropertyDecision,
-      options?: { readonly directDomainNameOverride?: string },
+      options?: MergeConfirmOptions,
     ): void => {
       // 読み込みの間は局面を変えない（確定の手続きで断ると断りの画面へ移り、選んだ対象を捨てることになる）。
       if (refuseCommit?.() === true) return;
@@ -419,6 +444,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
         ...(options?.directDomainNameOverride === undefined
           ? {}
           : { directDomainNameOverride: options.directDomainNameOverride }),
+        ...(options?.carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence: options.carryAcrossAbsence }),
       });
       if (result.status === MERGE_STATUS.Rejected) {
         setMessage(rejectionMessage(result));
@@ -436,6 +462,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
           parentDecision,
           propertyDecision,
           directDomainNameOverride: options?.directDomainNameOverride,
+          carryAcrossAbsence: options?.carryAcrossAbsence,
         });
       };
       switch (processResult.status) {
@@ -485,6 +512,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   return {
     flow,
     targetIds,
+    initialTargetId,
     guide,
     message: message ?? blockedReason,
     canConfirm,
@@ -496,6 +524,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     toggleTarget,
     clearTargets,
     setTargets,
+    startWith,
     cancel,
     confirm,
     cancelChoose,

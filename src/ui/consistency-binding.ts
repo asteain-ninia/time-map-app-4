@@ -47,21 +47,22 @@ import {
   applyAffiliationProposal,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-affiliation-proposal';
-import { settleParentAfterAdd, settleParentAfterResolution } from '../domain/editing/settle-after-add';
+import { refuseUnsettledParent, settleParentAfterAdd, settleParentAfterResolution } from '../domain/editing/settle-after-add';
 import { compare as compareTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { validate as validateTimePoint } from '../domain/time/validate';
+import { FEATURE_KIND } from '../domain/feature';
 import { featureByIdAt, featureExistsAt } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { createTerminalShapeCache, type TerminalShapeCache } from '../domain/spatial/index';
 import {
   EDIT_OPERATION,
   editRejectionMessage,
+  FEATURE_ABSENT_AT_TIME,
   gateViolation,
   RING_BREAK,
   resolutionRejectionMessage,
   bornRingLongEdgeViolations,
-  isRingHierarchyRejection,
   ringHierarchyViolationsIntroduced,
   editedShapeViolationsIntroduced,
   longEdgeViolationsIntroduced,
@@ -76,7 +77,7 @@ import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-
 import { labelledMakeCommand } from './consistency-command';
 import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector } from './consistency-overlap-detector';
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
-import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
+import { vertexDivergencesIntroduced } from './vertex-divergence-gate';
 import { rejectionOfThrow } from './rejection-of-throw';
 import { sameShapes } from './same-records';
 import { worldCirclingViolationsIntroduced } from './world-circling-gate';
@@ -135,7 +136,7 @@ export type CreateLiveShapeEditBinding = (
   access: DomainRootAccess,
   label: UiCommandLabel,
   /**
-   * 新しい形を作成する確定か（穴・飛び地の追加）。真なら、確定の断りを追加・分割と同じ「この形を確定しませんでした
+   * 輪郭を作り替える確定か（穴・飛び地の追加と削除、一周の輪郭の変換と反転）。真なら、確定の断りを追加・分割と同じ「この形を確定しませんでした
    * （「○○」の△年の形）…」にする。吸着した頂点は、より新しい年に吸着先と同じ位置になるので、表示中の年には正しい輪が
    * より新しい年で壊れることがあり、どの年の形かを言わないと修正できない（B671）。
    */
@@ -237,7 +238,7 @@ function checkTimeOverExisting<Snapshot>(
   if (featureExistsAt(current, proposal.anchorTime, proposal.featureId)) return { ok: true };
   return {
     ok: false,
-    reason: { code: 'featureNotEffectiveAtTime', featureId: String(proposal.featureId) },
+    reason: { code: FEATURE_ABSENT_AT_TIME, featureId: String(proposal.featureId), at: proposal.anchorTime },
   };
 }
 
@@ -431,7 +432,7 @@ interface LiveBindingOptions<Snapshot> {
    */
   readonly portsFor?: (proposal: EditProposal<Snapshot>) => ConsistencyPorts<DomainRoot, Snapshot>;
   /**
-   * 確定の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合。{@link withShapeRefusalMessage}）。
+   * 確定の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合・錨編集・輪の追加と削除。{@link withRefusalMessage}）。
    * 解決の画面の断りは、どの道具でも {@link resolutionRejectionMessage} の文。
    */
   readonly createRefusal?: boolean;
@@ -491,17 +492,13 @@ function assembleLiveBinding<Snapshot>(
   };
   const spatialCache = createTerminalShapeCache();
   const detector = options.detection === 'all' ? undefined : introducedOverlapsDetector(createTerminalShapeCache());
-  // 食い違いの関門で断った文は、どの束ねでも `message` に入れて返す。道具は `message` を
-  // そのまま出すので、ここで入れないと、追加・分割・穴あけ・結合・所属変更の最初の確定では
-  // 一般の制約違反の文だけになり、どの地物のどの年で食い違うかが伝わらない（B426 の審査）。
+  // 断りの文は、どの束ねでも `message` に入れて返す。画面の入口の多くは `message` をそのまま出すので、ここで
+  // 入れないと一般の制約違反の文だけになり、どの地物のどの年の何が理由かが伝わらない（B426 の審査）。
   const refusal =
     options.createRefusal === true ? EDIT_OPERATION.Create
     : options.affiliationRefusal === true ? EDIT_OPERATION.Affiliation
     : undefined;
-  const finish =
-    refusal === undefined
-      ? withDivergenceRefusalMessage
-      : (result: ProcessResult<DomainRoot>) => withShapeRefusalMessage(withDivergenceRefusalMessage(result), refusal);
+  const finish = (result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> => withRefusalMessage(result, refusal);
   const stopOf = (proposal: EditProposal<Snapshot>): StopOf | undefined =>
     options.stopsWhereEditedStays === true
       ? stopWhereEditedStays(access.getRoot(), proposal.featureId, proposal.anchorTime)
@@ -575,8 +572,12 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
       ...ports,
       // 試し当てで上位領域を整えられなくても、整えられない年から新しい面が重なりの解決で居なくなると、残った年では整う。
       // 整っていない形が残るときだけ、解決の後の記録でもう一度整える（B930）。
-      settleBeforeCommit: (_current, finalState) =>
-        settleParentAfterResolution(finalState, proposal.featureId, proposal.anchorTime, calendar),
+      // それでも、整っていない年をこの確定が新しく作るなら断る（要件定義書の原則 10）。
+      settleBeforeCommit: (current, finalState) => {
+        const settled = settleParentAfterResolution(finalState, proposal.featureId, proposal.anchorTime, calendar);
+        refuseUnsettledParent(current, settled, proposal.featureId, proposal.anchorTime, calendar);
+        return settled;
+      },
     }),
   });
 };
@@ -591,24 +592,13 @@ function forResolutionScreen(result: ProcessResult<DomainRoot>): ProcessResult<D
 }
 
 /**
- * 共有頂点の座標の食い違いの関門（B426）で断られたとき、`message` を、どの地物のどの年で
- * 食い違うかを言う文にする。食い違いでなければそのまま返す（ほかの断りの文は変えない）。
+ * 確定の断りの `message` を、理由と地物と年を言う文にする（{@link editRejectionMessage}）。`operation` を渡すと、形の関門の
+ * 文をその確定の言い方にする（追加・分ける・錨編集は「この形を確定しませんでした…」、所属変更は「所属を変更しませんでした…」）。
+ * 渡さなければ、頂点・地物の移動の言い方。
  */
-function withDivergenceRefusalMessage(result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> {
+function withRefusalMessage(result: ProcessResult<DomainRoot>, operation?: EditOperation): ProcessResult<DomainRoot> {
   if (result.status !== PROCESS_STATUS.Rejected) return result;
-  if (!Array.isArray(result.detail) || !result.detail.some(isVertexDivergence)) return result;
-  return { ...result, message: editRejectionMessage(result) };
-}
-
-/**
- * 追加・分ける・所属変更の確定が形の関門（`checkBeforeCommit`）で断られたとき、文を、その確定の言い方にする
- * （追加・分けるは「この形を確定しませんでした…」、所属変更は「所属を変更しませんでした…」）。
- * 道具は `message` をそのまま出すので、ここで決める（「動かした形を…」は頂点の道具の文）。関門の違反でなければ
- * そのまま返す。
- */
-function withShapeRefusalMessage(result: ProcessResult<DomainRoot>, operation: EditOperation): ProcessResult<DomainRoot> {
-  if (result.status !== PROCESS_STATUS.Rejected || !isRingHierarchyRejection(result)) return result;
-  const tagged = tagRejectionOperation(result, operation);
+  const tagged = operation === undefined ? result : tagRejectionOperation(result, operation);
   return { ...tagged, message: editRejectionMessage(tagged) };
 }
 
@@ -741,13 +731,22 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
   const ports: ConsistencyPorts<DomainRoot, AnchorEditSnapshot> = {
     ...shape,
     applyProposal: (current, proposal) => applyAnchorEdit(current, proposal, calendar),
-    checkTime: checkTimeOverExisting,
+    checkTime: (current, proposal) => {
+      const checked = checkTimeOverExisting(current, proposal);
+      if (checked.ok || featureExistsAt(current, proposal.anchorTime, proposal.featureId)) return checked;
+      // 存在しない年の地物は、存在する地物の一覧からは引けないので、選んだ歴史の錨の記録から引く。
+      const entry = current.histories.find((h) => h.featureId === proposal.featureId)?.series.entries
+        .find((e) => e.anchor.id === proposal.snapshot.anchorId);
+      const recorded = entry?.anchor.snapshot.features.find((f) => f.id === proposal.featureId);
+      const anchorEdit = { aggregate: recorded?.kind === FEATURE_KIND.Aggregate };
+      return { ok: false, reason: { code: FEATURE_ABSENT_AT_TIME, at: proposal.anchorTime, anchorEdit } };
+    },
     checkBeforeCommit: (finalState) => [
       ...editedShapeViolationsIntroduced(access.getRoot(), finalState),
       ...vertexRevisitViolationsIntroduced(access.getRoot(), finalState),
     ],
   };
-  return assembleLiveBinding(access, ports, { stopsWhereEditedStays: true });
+  return assembleLiveBinding(access, ports, { stopsWhereEditedStays: true, createRefusal: true });
 };
 
 /**

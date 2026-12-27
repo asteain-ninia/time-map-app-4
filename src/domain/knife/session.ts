@@ -26,6 +26,7 @@ import {
   withoutLastPoint,
   type KnifeLine,
 } from './knife-line';
+import { arrangeIslands, INITIAL_PLACES, withIslandPlace, type IslandPlace } from './islands';
 import type { SplitResult } from './split-geometry';
 import type { WorldCoordinate } from '../coordinate';
 
@@ -60,7 +61,10 @@ export interface ChoosingInheritorState {
   readonly phase: typeof KNIFE_PHASE.ChoosingInheritor;
   readonly targetId: FeatureId;
   readonly line: KnifeLine;
+  /** 切った形。島は、いまの行き先（`result.islandPlaces`）と引き継ぎ先で片に入れてある。 */
   readonly result: SplitResult;
+  /** 図と地図で示している島（`result.outlines.islands` の番号）。 */
+  readonly shownIsland: number | null;
   /**
    * The currently-highlighted piece, as an INDEX into `result.pieces` (HB3-5/19
    * n-way). Seeded by the caller — the UI seeds the LARGEST piece (`largestPieceIndex`;
@@ -201,7 +205,8 @@ export function confirmCut(
     phase: KNIFE_PHASE.ChoosingInheritor,
     targetId: state.targetId,
     line: state.line,
-    result,
+    result: arrangeIslands(result, smallestIndex),
+    shownIsland: null,
     selectedIndex: smallestIndex,
   };
 }
@@ -214,7 +219,22 @@ export function confirmCut(
  */
 export function selectInheritor(state: KnifeState, index: number): KnifeState {
   if (state.phase !== KNIFE_PHASE.ChoosingInheritor) return state;
-  return { ...state, selectedIndex: index };
+  return { ...state, selectedIndex: index, result: arrangeIslands(state.result, index) };
+}
+
+/** 島の行き先を変え、片を組み直す。 */
+export function placeIsland(state: KnifeState, island: number, place: IslandPlace): KnifeState {
+  if (state.phase !== KNIFE_PHASE.ChoosingInheritor) return state;
+  const { outlines, islandPlaces = INITIAL_PLACES } = state.result;
+  if (outlines === undefined) return state;
+  const places = withIslandPlace(outlines, islandPlaces, island, place);
+  return places === islandPlaces ? state : { ...state, result: arrangeIslands(state.result, state.selectedIndex, places) };
+}
+
+/** 図と地図で示す島を選ぶ。null なら示さない。 */
+export function showIsland(state: KnifeState, island: number | null): KnifeState {
+  if (state.phase !== KNIFE_PHASE.ChoosingInheritor || state.shownIsland === island) return state;
+  return { ...state, shownIsland: island };
 }
 
 /**

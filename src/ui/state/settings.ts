@@ -131,11 +131,16 @@ export interface AppSettings {
    */
   readonly showConflictGuide: boolean;
   /**
-   * 初回起動のガイド 4 枚を出すか（FR-118 / 設計書 §H.3 の 1〜4。増分 6）。
+   * 初回起動の案内を出すか（FR-118 / 設計書 §H.3）。
    * `showConflictGuide` と **まったく同じ性格** の設定である ―― 初回の手引きの
    * 出し入れであって、保存ファイルの中身を変えない。
    */
   readonly showFirstRunGuide: boolean;
+  /**
+   * 面情報の名前を、土地の形に合わせて大きく描くか（FR-86 / FR-110）。地図の見え方だけを変え、保存ファイルの中身は
+   * 変えない。閲覧のみの間も切り替えられる。
+   */
+  readonly fitNamesToArea: boolean;
 }
 
 // --- Keys + per-key classification (single source of truth) -----------------
@@ -190,6 +195,7 @@ export const APP_SETTING_KEYS = [
   'showConflictGuide',
   'showFirstRunGuide',
   'undoStackSize',
+  'fitNamesToArea',
 ] as const satisfies readonly AppSettingKey[];
 
 const PROJECT_KEY_SET: ReadonlySet<string> = new Set(PROJECT_SETTING_KEYS);
@@ -221,6 +227,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   showFirstRunGuide: DEFAULT_APP_PREFS.showFirstRunGuide,
   // FR-74: the undo history retains 100 units by default (== DEFAULT_HISTORY_LIMIT).
   undoStackSize: DEFAULT_APP_PREFS.undoStackSize,
+  fitNamesToArea: DEFAULT_APP_PREFS.fitNamesToArea,
 };
 
 // Inclusive FPS bounds (FR-110: 1〜60 FPS). Single-sourced in the domain

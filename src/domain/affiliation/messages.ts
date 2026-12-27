@@ -13,6 +13,9 @@ import { AFFILIATION_REJECT, type AffiliationRejectKind } from './candidates';
  */
 export const MSG_AFFILIATION_OPERATION_NAME = '所属変更';
 
+/** 面情報の追加の断りの文に入れる、操作の名前（{@link MSG_AFFILIATION_OPERATION_NAME} と同じ使い方）。 */
+export const MSG_ADD_OPERATION_NAME = '追加';
+
 /** 候補が対象自身、または同一地物。 */
 export const MSG_AFFILIATION_SAME =
   '対象自身を新しい上位領域に指定することはできません。';
@@ -41,6 +44,20 @@ export function msgAffiliationAlreadyUnder(names: readonly string[], parentName:
 /** 選んだ地物が、どれもすでに利用者の所属変更で最上位になっている。 */
 export function msgAffiliationAlreadyTop(names: readonly string[]): string {
   return `${quoted(names)}はすでに最上位の地物です。`;
+}
+
+/** 移した後の行き先 `parentName` が、点情報・線情報だけを下位領域に持つ（形が無く、地図に表示できない）。 */
+export function msgAffiliationNoLand(names: readonly string[], parentName: string): string {
+  return `${noLandReason(names, parentName)}面情報も一緒に対象に選ぶか、面情報の下位領域を持つ上位領域を選んでください。`;
+}
+
+/** {@link msgAffiliationNoLand} の、「ほかの錨から項目を写す」で上位領域を写したときの文。対象も上位領域も選び直せない。 */
+export function msgAnchorEditNoLand(names: readonly string[], parentName: string): string {
+  return `${noLandReason(names, parentName)}「上位領域」を「そのまま」にするか、先に面情報を「${parentName}」の下位領域にしてください。`;
+}
+
+function noLandReason(names: readonly string[], parentName: string): string {
+  return `${quoted(names)}だけを「${parentName}」の下位領域にすることはできません。点情報・線情報だけを下位領域に持つ上位領域は、形が無いため地図に表示できません。`;
 }
 
 /**
@@ -77,9 +94,10 @@ export const MSG_AFFILIATION_DIRECT_DOMAIN =
 export const MSG_AFFILIATION_HIERARCHY =
   '上位領域と下位領域の関係に矛盾が生じるため、所属変更を確定できません。';
 
-/** 上位領域の形（下位領域の和）の集合演算が断られた。 */
-export const MSG_AFFILIATION_UNION_REJECTED =
-  '形状の統合に失敗したため、所属変更を確定できません（不正な形状）。';
+/** 上位領域 `name` の形（下位領域の和）の集合演算が断られた。移す地物と関係のない上位領域のこともある。 */
+export function msgAffiliationUnionRejected(name: string): string {
+  return `「${name}」の下位領域の形状を統合できないため、所属変更を確定できません。「${name}」の下位領域の形を修正してから、もう一度お試しください。`;
+}
 
 /**
  * 上位領域の分け残しを、保存できる形に作れなかった（B105）。1 辺で経度 180 度以上の形は保存して
@@ -123,8 +141,9 @@ export function msgAffiliationLaterDirectDomain(
 
 /**
  * **確定の年** の形から直轄領を作れない（{@link msgAffiliationLaterDirectDomain} と同じ断りで、作れない年が確定の年の
- * とき）。確定の年は画面に出ている年なので、年を言わず「○年へ行って」とも言わない（B198 の (2)）。所属変更は確定の年の
- * 形を提案の段が先に専用の文で断るので、この文になるのは主に結合（結果地物の置き場の形を確定で初めて見る）。
+ * とき）。確定の年は画面に出ている年なので、年を言わず「○年へ行って」とも言わない（B198 の (2)）。所属変更も結合も、
+ * 確定の年の形は提案の段が先に専用の文で断る（`direct-domain-attempt.ts`）。この文になるのは、提案では作れて、確定の
+ * 作り替えだけが断る形のとき。
  */
 export function msgAffiliationCommitYearDirectDomain(
   name: string,

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { STATUS_STRINGS } from '../src/ui/shell/strings';
 
-import { besideSquareX, commitOneFace, commitSquareFace, DEFAULT_FACE_HALF, launchApp } from './helpers';
+import { besideSquareX, commitOneFace, commitSquareFace, DEFAULT_FACE_HALF, launchApp, armToolUnselected } from './helpers';
 
 test('分割: 点が画面に出た直後の Ctrl+Z でも、地物の履歴は戻さない（B391）', async () => {
   const { page, app } = await launchApp();
@@ -16,7 +16,7 @@ test('分割: 点が画面に出た直後の Ctrl+Z でも、地物の履歴は�
     const count = page.getByTestId('knife-point-count');
 
     await expect(redo).toHaveText('0');
-    await page.getByTestId('tool-edit.knife').click();
+    await armToolUnselected(page, 'edit.knife');
     await page.mouse.click(first.cx, first.cy);
     const held = (await tool.getAttribute('data-flow')) ?? '';
     await expect(owner).toHaveText('tool-drawing');

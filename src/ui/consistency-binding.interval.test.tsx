@@ -884,6 +884,36 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
     const cleared = started(root, buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), null));
     expect(cleared.result.status).toBe(PROCESS_STATUS.Committed);
   });
+
+  // B571: 次の歴史の錨まで途切れずに続く歴史の錨では、終わりの書き方を変えても、存在する期間は変わらない。
+  const continued = (end: number | undefined): DomainRoot => {
+    const at = (year: number) => ({ year, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) });
+    return project([history('A', [{ ...at(1000), ...(end === undefined ? {} : { end }) }, { ...at(1100), end: 1200 }])]);
+  };
+
+  it.each([
+    ['次の歴史の錨の始まりで終わる歴史の錨を「継続中にする」', 1100, null],
+    ['終わりの無い歴史の錨に、次の歴史の錨の始まりを終わりとして入力する', undefined, 1100],
+  ] as const)('%s → 断って、次の歴史の錨の年を言う（B571）', (_name, end, newEnd) => {
+    const root = continued(end);
+    const intent = buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), newEnd === null ? null : timePointYear(newEnd));
+    const refused = { code: 'endLeavesPeriodUnchanged', nextStart: timePointYear(1100) };
+    expect(previewAnchorIntervalForRoot(root, intent)).toEqual({ ok: false, reason: refused });
+    const begun = bindingOf(root).start(intent);
+    expect(begun.ok).toBe(false);
+    if (begun.ok) return;
+    expect(begun.reason).toEqual(refused);
+    expect(intervalRejectionMessage(begun.reason)).toBe(
+      '次の歴史の錨が1100年に始まるため、この歴史の錨の終了を変更しても存続期間は変わりません。',
+    );
+  });
+
+  it('次の歴史の錨より前で終わる歴史の錨は「継続中にする」が通り、途切れが埋まる（B571）', () => {
+    const cleared = started(continued(1050), buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), null));
+    expect(cleared.result.status).toBe(PROCESS_STATUS.Committed);
+    const cut = started(continued(1100), buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), timePointYear(1050)));
+    expect(cut.result.status).toBe(PROCESS_STATUS.Committed);
+  });
 });
 
 /** 画面と同じく自動配色まで合わせて記録する命令と、その後の根。 */

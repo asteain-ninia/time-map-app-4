@@ -472,6 +472,26 @@ interface IntervalQuestion {
 }
 
 /**
+ * 操作の前（`before`）と後（`after`。空打ちの結果か、確定した後の根）の両方から、その年の名前を引く口。
+ * その年に居て名前が無ければ id で呼ぶ（仮決定 74）。居なければ記録から引く。
+ */
+function nameBetweenRoots(
+  before: DomainRoot,
+  after: DomainRoot,
+  calendar: Calendar,
+): (id: FeatureId, at: TimePoint) => string {
+  return (id, at) => {
+    const present = featureByIdAt(before, at, id) ?? featureByIdAt(after, at, id);
+    if (present !== undefined) return featureDisplayName(present);
+    return (
+      featureDisplayNameIn(after.histories, id, at, calendar) ??
+      featureDisplayNameIn(before.histories, id, at, calendar) ??
+      idToString(id)
+    );
+  };
+}
+
+/**
  * 終わりを外す・延ばす前の確認（復活裁定 3・4）。言うことが無い・空打ちが断る形なら null（断りは確定が言う）。
  * `savedRootOf` は、この操作を渡した内容に替えて［保存］の操作を全部当てた根。同じ［保存］で開始年も変えると、
  * この操作だけを当てた根とは存在する年が違うので、確認の年はこちらから数える。断られる保存なら null。
@@ -503,25 +523,12 @@ function unendQuestion(
       : {}),
   });
   const originalRoot = savedRootOf(approve(RESTORE_PARENT_CHOICE.Original)) ?? preview.finalState;
-  // 名前引きは空打ち結果ごとに作る（選択ごとの材料で空打ち結果が違うため）。
-  const nameAtFor =
-    (previewState: DomainRoot) =>
-    (id: FeatureId, at: TimePoint): string => {
-      const present = featureByIdAt(root, at, id) ?? featureByIdAt(previewState, at, id);
-      // その年に居て名前が無ければ id で呼ぶ（仮決定 74）。居なければ記録から引く。
-      if (present !== undefined) return featureDisplayName(present);
-      return (
-        featureDisplayNameIn(previewState.histories, id, at, calendar) ??
-        featureDisplayNameIn(root.histories, id, at, calendar) ??
-        idToString(id)
-      );
-    };
   const material = buildUnendConfirmation({
     histories: root.histories,
     previewHistories: originalRoot.histories,
     intent: { ...intent, restoreParentChoice: RESTORE_PARENT_CHOICE.Original },
     calendar,
-    nameAt: nameAtFor(originalRoot),
+    nameAt: nameBetweenRoots(root, originalRoot, calendar),
   });
   // 後の記録の所属を選ばせる形では、後の所属でも空打ちして材料を作り、
   // 選択肢ごとに持たせる。板は選んでいるほうの材料を出すので、文と確定が合う。
@@ -541,7 +548,7 @@ function unendQuestion(
           previewHistories: laterRoot.histories,
           intent: laterIntent,
           calendar,
-          nameAt: nameAtFor(laterRoot),
+          nameAt: nameBetweenRoots(root, laterRoot, calendar),
         });
     choices = {
       ...choices,
@@ -703,16 +710,7 @@ export function useAnchorIntervalDispatch({
         if (steps.some((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.EndHere)) return null;
         // 名前は、終わった年には居ないこともある（延ばした期間の途中で下位領域が全部終わり、編集した
         // 上位領域自身がその年で終わる形。5 回目の 1-1）ので、その年で引けなければ記録のどこかから引く。
-        const nameAt = (id: FeatureId, at: TimePoint): string => {
-          const present = featureByIdAt(root, at, id) ?? featureByIdAt(live, at, id);
-          // その年に居て名前が無ければ id で呼ぶ（仮決定 74）。居なければ記録から引く決まりの 1 本で。
-          if (present !== undefined) return featureDisplayName(present);
-          return (
-            featureDisplayNameIn(live.histories, id, at, calendar) ??
-            featureDisplayNameIn(root.histories, id, at, calendar) ??
-            idToString(id)
-          );
-        };
+        const nameAt = nameBetweenRoots(root, live, calendar);
         // 終わらせた上位領域の終わりを外す・後ろへ延ばして、下位領域を元の所属へ戻した（5 回目の 1-1）。
         // 「下位領域 n 件は、この年から最上位になります」の対で、戻した件数と年を言う。
         // 戻った年が違う子（途切れの後に現れた子）は年ごとに分けて言う（GPT の審査 4）。

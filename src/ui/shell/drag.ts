@@ -93,6 +93,15 @@ export function wasClick(lastDragging: DragState): boolean {
   return lastDragging.status === 'dragging' && !lastDragging.moved;
 }
 
+/** パネルを窓の中央に置く位置。大きさの分からない（0 以下の）向きは 0。 */
+export function centeredPanelPosition(
+  panel: { readonly width: number; readonly height: number },
+  viewport: { readonly width: number; readonly height: number },
+): Point {
+  const along = (view: number, size: number): number => (view > 0 && size > 0 ? Math.round((view - size) / 2) : 0);
+  return { x: along(viewport.width, panel.width), y: along(viewport.height, panel.height) };
+}
+
 /** 浮かぶパネルの見出しが、窓の端から最低これだけは窓の中に残る（px。4 回目の 1-9）。 */
 export const PANEL_MIN_VISIBLE_PX = 48;
 

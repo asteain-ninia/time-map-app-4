@@ -4,17 +4,21 @@
 // 板を出す部品が複数ある入れ物（素性欄は「すべての年から削除」の確認と「錨を削除」の
 // 確認の 2 枚を持つ）は、上へ report する口が 1 本しかない。真偽値を 2 つ OR すると
 // 「板が増えたら OR を書き足す」が戻ってきてしまうので、名前の集合で持つ
-//（App の `openToolModals` と同じ形。教訓 5.6: 順序に依らない結果状態で持つ）。
+//（教訓 5.6: 順序に依らない結果状態で持つ）。App 全体の板とポップオーバーの集合
+//（`shell/useKeyboardOwnership.ts`）も、これで持つ。
 //
 // 口は id ごとに 1 個だけ作って使い回す。毎レンダー新しい関数を返すと
 // {@link useModalRegistration} の effect が毎回張り直され、名乗りが true/false を
-// 往復する。
+// 往復する。ポップオーバーの口を受け取る部品（深さ ▾・座標 ▾・表示 ▾）では、設定欄の
+// 常設スロットが毎レンダー登録し直され、帯が毎回組み直される（技術方針 2.3 の部分後退）。
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 
 export interface ModalChannels {
   /** `id` の板が出ているかを報せる口（同じ id なら常に同じ関数）。 */
   readonly channel: (id: string) => (open: boolean) => void;
+  /** 出ている板の名前。 */
+  readonly openNames: ReadonlySet<string>;
   /** どれか 1 枚でも出ているか。 */
   readonly anyOpen: boolean;
 }
@@ -37,5 +41,5 @@ export function useModalChannels(): ModalChannels {
     cache.current.set(id, fn);
     return fn;
   }, []);
-  return useMemo(() => ({ channel, anyOpen: open.size > 0 }), [channel, open]);
+  return useMemo(() => ({ channel, openNames: open, anyOpen: open.size > 0 }), [channel, open]);
 }

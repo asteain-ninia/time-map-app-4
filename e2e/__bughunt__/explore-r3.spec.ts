@@ -194,8 +194,8 @@ test.describe('BUGHUNT R3 — cross-view invariants + settings clamp + search', 
         await page.keyboard.press('Escape').catch(() => undefined);
       }
 
-      // --- 探す口の到達性と結果のもっともらしさ（FR-113 / 増分 4 で E-6 へ移した）----
-      // 独立した検索モーダルはやめ、**地物一覧の絞り込み欄** 1 本に統合した。
+      // --- 探す口の到達性と結果のもっともらしさ（FR-113 / E-6）----
+      // 探す口は**地物一覧の絞り込み欄** 1 本である。
       if (await clickMenuCommand(page, 'tools', 'tools.search')) {
         const filter = page.getByTestId('unified-list-filter');
         await expect(filter).toBeVisible();

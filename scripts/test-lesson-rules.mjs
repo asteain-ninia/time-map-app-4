@@ -435,7 +435,7 @@ export const CAST_NOTE = 'キャストの例外:';
  */
 export const VIOLATION_LIMITS = {
   /** §5.64 テストの中で、要素を探す言葉に日本語を直書きしている所。 */
-  textQueryLiterals: 201,
+  textQueryLiterals: 199,
   /** §5.39 オブジェクトリテラルをドメイン型へキャストしている所。 */
   domainLiteralCasts: 35,
 };

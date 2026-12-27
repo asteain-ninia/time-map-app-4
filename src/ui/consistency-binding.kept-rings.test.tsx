@@ -7,6 +7,7 @@
 //   npx vitest run src/ui/consistency-binding.kept-rings.test.tsx
 import { describe, expect, it } from 'vitest';
 
+import { createAnchorSnapshot, type AnchorSnapshot } from '../domain/anchor';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import { rng } from '../domain/deletion/fixtures';
@@ -19,7 +20,7 @@ import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
-import { createVertex, getVertex, type Vertex } from '../domain/vertex';
+import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
 import {
@@ -40,6 +41,7 @@ import { buildVertexDeletePlan } from './vertex-delete';
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const ATTRIBUTES = createBasicAttributes('名', 0, 9999);
 type Corner = readonly [lon: number, lat: number];
+type Named = readonly [id: string, lon: number, lat: number];
 type Box = readonly [west: number, south: number, east: number, north: number];
 const cornersOf = ([w, s, e, n]: Box): Corner[] => [[w, s], [e, s], [e, n], [w, n]];
 
@@ -111,6 +113,11 @@ class Session {
     return this.commit(createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.VertexMove),
       createEditProposal(feature.id, Y(year), buildSnapshot({ feature, vertices })));
   }
+  /** 形の編集で、A の `year` 年の形を `feature` にする。 */
+  reshape(year: number, feature: LeafFeature, vertices: readonly Vertex[]): this {
+    return this.commit(createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.VertexMove),
+      createEditProposal(feature.id, Y(year), buildSnapshot({ feature, vertices })));
+  }
   /** 存続期間の欄で、`from` 年に追加した面情報 `id` の開始年を変更する。 */
   changeStart(id: string, from: number, to: number): this {
     const started = createLiveIntervalBinding(this.access).start({
@@ -138,8 +145,8 @@ class Session {
     const target = this.leafAt(year)!;
     const result = executeSplit(target, store, createOpenKnifeLine([{ lon, lat: -5 }, { lon, lat: 45 }]));
     if (result === undefined) throw new Error('分けられない線');
-    const inherit = (result.pieces ?? [result.sideA, result.sideB])
-      .findIndex(({ area }) => area.flat(2).some((c) => (keep === 'east' ? c.lon > lon : c.lon < lon)));
+    // 飛び地は続く側に付くので、本土（経度 40 まで）の片で選ぶ。
+    const inherit = result.pieces!.findIndex(({ area }) => area.flat(2).some((c) => (keep === 'east' ? c.lon > lon && c.lon <= 40 : c.lon < lon)));
     return this.commit(createLiveKnifeBinding(this.access), toEditProposal(assembleSplitProposal({
       target, store: store.byId, result, choice: createInheritanceChoiceAt(inherit),
       nonInherited: { attributes: ATTRIBUTES, color: COLOR }, ids: this.shapeIds(),
@@ -180,6 +187,19 @@ const mapOf = (s: Session, bends = false): string[] => YEARS.map((year) => `${St
 const expectSound = (s: Session): void => {
   expect(issues(s.root)).toEqual([]);
   expect(issues(reopen(s.root))).toEqual([]);
+};
+
+/** 1500 年から、州と直轄領は無く、国はまた 1 枚の面。形は `sheet`（渡さなければ 1000 年と同じ形）。 */
+const backToSheet = (s: Session, sheet?: AnchorSnapshot): Session => {
+  const own = s.root.histories.find((h) => h.featureId === A.id)!.series.entries;
+  const { anchor } = own[0]!;
+  s.root = project([
+    ...s.root.histories.filter((h) => h.featureId !== A.id).map((h) => ({
+      featureId: h.featureId, series: { entries: h.series.entries.map((e, i, all) => (i === all.length - 1 ? { ...e, end: Y(1500) } : e)) },
+    })),
+    { featureId: A.id, series: { entries: [...own, { ...own[0]!, anchor: { ...anchor, id: asAnchorId('A-1500'), snapshot: sheet ?? anchor.snapshot }, start: Y(1500) }] } },
+  ]);
+  return s;
 };
 
 const MAIN_CORNER: Box = [30, 30, 45, 45];
@@ -412,7 +432,6 @@ describe('国が 1 枚の面の年に削除した頂点を、直轄領の年に�
 });
 
 describe('国の角を下位領域と共有する直轄領（B683）', () => {
-  type Named = readonly [id: string, lon: number, lat: number];
   /** 国 A（1000 年から 1 枚の面）だけの世界。角には名前を付ける。 */
   const countryOf = (corners: readonly Named[]): Session => {
     const leaf = createLeafFeature(A.id, ATTRIBUTES, COLOR, createShape([createTerritoryRing(asRingId('r-A'), corners.map(([id]) => asVertexId(id)))]));
@@ -537,18 +556,6 @@ describe('国の角を下位領域と共有する直轄領（B683）', () => {
     expect(totalArea(s, 1300)).toBe(1600);
     expectSound(s);
   });
-
-  /** 1500 年から、州と直轄領は無く、国はまた 1000 年と同じ 1 枚の面。 */
-  const backToSheet = (s: Session): Session => {
-    const own = s.root.histories.find((h) => h.featureId === A.id)!.series.entries;
-    s.root = project([
-      ...s.root.histories.filter((h) => h.featureId !== A.id).map((h) => ({
-        featureId: h.featureId, series: { entries: h.series.entries.map((e, i, all) => (i === all.length - 1 ? { ...e, end: Y(1500) } : e)) },
-      })),
-      { featureId: A.id, series: { entries: [...own, { ...own[0]!, anchor: { ...own[0]!.anchor, id: asAnchorId('A-1500') }, start: Y(1500) }] } },
-    ]);
-    return s;
-  };
 
   const HOLE = ['h0', 'h1', 'h2', 'h3'];
   it.each([
@@ -686,6 +693,91 @@ describe('輪が 2 つに分かれたとき（B682）', () => {
       expectSound(s);
     });
   }
+});
+
+describe('より新しい年に描いた飛び地と、重なりの解決で切り分けた片', () => {
+  const SHRUNK = ['m0', 'm1', 'k', 'm3'];
+  const ISLAND = ['m2', 'x1', 'x2', 'x3', 'x4'];
+  const CORNERS: readonly Corner[] = [[50, 40], [50, 50], [38, 50], [38, 38]];
+  /** `year` 年に、本土の角 m2 を内側の k に替え、m2 を角に使う飛び地を描く。飛び地のほかの角は `corners`。渡さなければ、それより前の年の本土と少し重なる。 */
+  const drawIsland = (s: Session, corners = CORNERS, year = 1300): Session => {
+    const bodies = verts([['m2', 40, 40], ['k', 20, 30], ...corners.map(([lon, lat], i): Named => [`x${String(i + 1)}`, lon, lat])]);
+    const leaf = s.leafAt(year)!;
+    const rings = leaf.shape.rings.map((r) => (r.id === asRingId('r-main') ? createTerritoryRing(r.id, SHRUNK.map(asVertexId)) : r));
+    const feature = withLeafShape(leaf, createShape([...rings, createTerritoryRing(asRingId('r-island'), ISLAND.slice(0, corners.length + 1).map(asVertexId))]));
+    const others = [...verticesAt(s.root, Y(year)).byId.values()].filter((v) => !bodies.some((b) => b.id === v.id));
+    return s.reshape(year, feature, [...others, ...bodies]);
+  };
+  const islandAt = (s: Session, year: number) => s.leafAt(year)!.shape.rings.find((r) => r.id === asRingId('r-island'))?.vertexIds;
+
+  it('描いた飛び地の角は、より古い年に元の土地の角を削除しても残る。先に削除してから描いたときと同じ形になる', () => {
+    const later = drawIsland(new Session()).remove(1100, ['m2']);
+    expect(islandAt(later, 1300)).toEqual(ISLAND.map(asVertexId));
+    expect(later.rings(1100)).toContain('territory 0,0 0,40 40,0');
+    const first = drawIsland(new Session().remove(1100, ['m2']));
+    for (const year of [1000, 1100, 1300]) expect(later.rings(year), String(year)).toEqual(first.rings(year));
+    expectSound(later);
+  });
+
+  const INSIDE: readonly Corner[] = [[39, 33], [34, 33], [33, 38]];
+  /** 1300 年に、本土の中へ州 Y を追加する。国の土地の残りは直轄領が持つ。 */
+  const withProvince = (): Session => new Session().add('Y', 1300, [[20, 2], [30, 2], [30, 10], [20, 10]], 'A');
+  it.each([
+    ['元の本土と少し重なる飛び地。1100 年に国の角を削除', CORNERS, 1300, 1100],
+    ['元の本土の中に収まる飛び地。1100 年に国の角を削除', INSIDE, 1300, 1100],
+    ['元の本土の中に収まる飛び地。1300 年に直轄領の角を削除', INSIDE, 1400, 1300],
+  ] as const)('直轄領の年に描いた飛び地の角も、国が 1 枚の面へ戻った年の同じ飛び地の角も残る: %s', (_name, corners, drawnAt, removedAt) => {
+    const s = drawIsland(withProvince(), corners, drawnAt);
+    const [domain, store] = [s.leafAt(drawnAt)!, verticesAt(s.root, Y(drawnAt))];
+    expect(isDirectDomainLeaf(domain)).toBe(true);
+    // 1500 年に戻った国は、直轄領の形から州 Y の穴を除いた形で、飛び地の同じ頂点を引く。
+    const sheet = withLeafShape(A, createShape(domain.shape.rings.filter((r) => r.kind === 'territory' || r.id === asRingId('r-hole'))));
+    const cited = new Set(sheet.shape.rings.flatMap((r) => r.vertexIds));
+    backToSheet(s, createAnchorSnapshot([sheet], createVertexStore([...store.byId.values()].filter((v) => cited.has(v.id)))));
+    const before = [drawnAt, 1500].map((year) => s.rings(year));
+    s.remove(removedAt, ['m2']);
+    expect(s.rings(removedAt)).toContain('territory 0,0 0,40 40,0');
+    expect([drawnAt, 1500].map((year) => s.rings(year))).toEqual(before);
+    expect(islandAt(s, 1500)).toEqual(ISLAND.slice(0, corners.length + 1).map(asVertexId));
+    expectSound(s);
+  });
+
+  it('直轄領の年に描いた飛び地で止まると、頂点を動かした年と同じに、国が 1 枚の面へ戻った年の角も残る', () => {
+    const s = backToSheet(drawIsland(withProvince()));
+    s.remove(1100, ['m2']);
+    expect(islandAt(s, 1300)).toEqual(ISLAND.map(asVertexId));
+    expect(s.rings(1500)).toEqual(s.rings(1000));
+    expectSound(s);
+  });
+
+  it('重なりの解決で角だけが切り離された片からは、これまでどおり角を外す', () => {
+    const s = new Session().add('S', 1300, [[30, 30], [41, 30], [41, 32], [32, 32], [32, 41], [30, 41]]);
+    expect(s.rings(1300)).toContain('territory 32,32 32,40 40,40 40,32');
+    s.remove(1100, ['m2']);
+    expect(s.rings(1300)).toContain('territory 32,32 32,40 40,32');
+    expectSound(s);
+  });
+
+  it('途中の年に広げた範囲の中に描いた飛び地は、ほかの角を全部隣と共有していても、描いた形のまま残す', () => {
+    const s = new Session();
+    const redraw = (year: number, main: readonly string[], more: readonly Vertex[], drawn: readonly string[] = []): void => {
+      const leaf = s.leafAt(year)!;
+      const rings = leaf.shape.rings.map((r) => (r.id === asRingId('r-main') ? createTerritoryRing(r.id, main.map(asVertexId)) : r));
+      const added = drawn.length === 0 ? [] : [createTerritoryRing(asRingId('r-drawn'), drawn.map(asVertexId))];
+      s.reshape(year, withLeafShape(leaf, createShape([...rings, ...added])), [...verticesAt(s.root, Y(year)).byId.values(), ...more]);
+    };
+    redraw(1200, ['m0', 'm1', 'w1', 'w2', 'm2', 'm3'], verts([['w1', 46, 20], ['w2', 70, 20]]));
+    const shrunk = ['m0', 'm1', 'n', 'm3'];
+    redraw(1300, shrunk, verts([['n', 20, 30]]));
+    s.add('B', 1300, [[38, 24], [38, 12], [62, 12], [62, 28], [50, 28], [50, 24]]);
+    redraw(1300, shrunk, verts([['m2', 40, 40]]), ['m2', 'B4', 'B5', 'B0']);
+    const before = s.rings(1300);
+    expect(before.filter((ring) => ring.includes('40,40') && ring.includes('50,28') && ring.includes('50,24') && ring.includes('38,24'))).toHaveLength(1);
+    s.remove(1100, ['m2']);
+    expect(s.rings(1300)).toEqual(before);
+    expect(s.rings(1200).join()).not.toContain('40,40');
+    expectSound(s);
+  });
 });
 
 describe('分かれた形が、より新しい年の歴史の錨にも続くとき（B684）', () => {

@@ -248,6 +248,18 @@ describe('世界を一周する輪郭の仮表示（FR-07）', () => {
     expect(rings(C(200, 62))).toHaveLength(0);
   });
 
+  it('最初の点を押して閉じた後の仮の線は、置いた後の形と同じに、右の端の角を通る（B665）', () => {
+    const line = { ...faceOf([[-180, -60], [-90, -70], [0, -58], [90, -68]]), returnedToFirst: true };
+    const fill = (s: Parameters<typeof buildAddPrimitives>[0]) => buildAddPrimitives(s).filter((p) => p.kind === 'polygon');
+    const pole = C(180, -90);
+    expect(fill(updatePreview(line, pole))).toEqual(fill(placeVertex(line, pole)));
+    expect(fill(updatePreview(line, pole))).toHaveLength(1);
+    expect(linesOf(buildAddPrimitives(updatePreview(line, pole))).map((p) => p.points)).toContainEqual([C(180, -60), pole]);
+    // 角を足さない所（最後の点と最初の点の間）では、最後の点から直に伸びる。
+    const between = C(140, -62);
+    expect(linesOf(buildAddPrimitives(updatePreview(line, between))).map((p) => p.points)).toContainEqual([C(90, -68), between]);
+  });
+
   it('ちょうど半周の辺を赤く描かない。極に点がある並びは今までの線で描く', () => {
     const red = (prims: ReturnType<typeof buildAddPrimitives>) =>
       linesOf(prims).filter((p) => p.stroke === DEFAULT_ADD_STYLE.longEdgeStroke);

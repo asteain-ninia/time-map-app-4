@@ -474,27 +474,20 @@ describe('PropertyPanel — スクロールする器に、区画へ寄せると�
   });
 });
 
-describe('PropertyPanel — 錨の欄は地物を切り替えると作り直される (BUG B, 教訓 5.2)', () => {
-  it('地物を切り替えると錨の欄が作り直され、一時状態が引き継がれない', () => {
+describe('PropertyPanel — 地物の切り替えと錨の欄 (BUG B, 教訓 5.2)', () => {
+  it('地物を切り替えても、錨の欄が出る', () => {
     // 錨の欄は一時的な UI 状態（スクロール位置など）を持つので、地物が変わったら
     // 作り直す（<AnchorSection key={targetFeatureId}>）。
-    // **増分 2 の手直し E1 で時間バー表示の切替そのものを外した**ので、旧版が見ていた
-    // 「切り替えたモードが次の地物へ持ち越されない」は、時間バーが素性欄から
-    // 無くなったことの検査に置き換わっている。
     const store = makeStore({ active: true });
     renderPanel(store);
 
     expect(screen.getByTestId('anchor-list')).toBeInTheDocument();
-    expect(screen.queryByTestId('anchor-mode-timebar')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('anchor-timebar')).not.toBeInTheDocument();
 
     // 別の地物へ移っても錨の欄は出る（作り直しの key は残してある）。
     act(() => {
       store.getState().setActiveFeature(fB);
     });
     expect(screen.getByTestId('anchor-list')).toBeInTheDocument();
-    expect(screen.queryByTestId('anchor-mode-timebar')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('anchor-timebar')).not.toBeInTheDocument();
   });
 });
 

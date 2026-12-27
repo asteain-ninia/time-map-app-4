@@ -359,6 +359,7 @@ export const INCONSISTENCY_LABELS = {
   'unshared-seam': INCONSISTENCY_LABEL_TEXT.unsharedSeam,
   'broken-territory-ring': INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing,
   'world-circling-ring': INCONSISTENCY_LABEL_TEXT.worldCirclingRing,
+  'line-zero-length-edge': INCONSISTENCY_LABEL_TEXT.lineZeroLengthEdge,
 } as const satisfies Record<Inconsistency['kind'], string>;
 
 // --- user choices (per-inconsistency repair option) -------------------------
@@ -415,6 +416,8 @@ export type RepairApplyResult =
   | {
       readonly outcome: typeof REPAIR_OUTCOME.Applied;
       readonly project: DomainProject;
+      /** 記録を直した行の数（「そのまま残す」と、先の行の修復で解けていて当てなかった行は数えない。B470）。 */
+      readonly repairedRows: number;
       /**
        * 修復で捨てた記録の件数（「各地物に自分の年表を作って残す」で、同じ年に自分の年表の
        * 記録と食い違っていた孤立した歴史の記録）。0 なら何も捨てていない。
@@ -431,6 +434,8 @@ export type RepairApplyResult =
       /** The remaining report so the modal can re-present the still-broken rows. */
       readonly remaining: ConsistencyReport;
       readonly subtractionRejected?: SubtractRejection | 'new-inconsistency';
+      /** ここまでに直し終えた行の数。まだ残っている行は、やり直しで数える。 */
+      readonly repairedRows: number;
       /** ここまでに捨てた記録の件数（やり直しが通ったときに合わせて知らせる）。 */
       readonly discardedRecords: number;
       /** ここまでに「そのまま残す」を選んだ不整合（やり直しへ持ち越す）。無ければ省略可。 */
@@ -565,6 +570,7 @@ export function applyChosenRepairs(
 
   let current = project;
   let discardedRecords = 0;
+  const repaired: Inconsistency[] = [];
   const kept: Inconsistency[] = [...previouslyKept];
   const requests: SubtractRequest[] = [];
   /** 先の修復で解けた行を見分けるための検査し直し（まだなら null。仮決定 21）。 */
@@ -679,6 +685,7 @@ export function applyChosenRepairs(
     const applied = applyRepairWithReport(current, row.inconsistency, optionId, calendar);
     const changed = applied.project !== current;
     current = applied.project;
+    if (changed) repaired.push(row.inconsistency);
     discardedRecords += applied.discardedRecords;
     if (changed && optionId === REPAIR_OPTION.MoveRecordsToOwnSeries) {
       recheck = checkRepairConsistency(current, calendar);
@@ -707,13 +714,14 @@ export function applyChosenRepairs(
       const previous = [...beforeTimes].reverse().find(t => compare(t, at, calendar) <= 0);
       return previous !== undefined && prior.atTime !== undefined && compare(previous, prior.atTime, calendar) === 0;
     };
-    const repaired = subtractRepairPeriods(current, requests, calendar);
+    const subtracted = subtractRepairPeriods(current, requests, calendar);
     // 差し引きが新しい不整合を生まないこと。失敗時はこの回の変更を一切渡さない。
-    const after = repaired.kind === 'ok' ? checkRepairConsistency(repaired.project, calendar) : undefined;
-    if (repaired.kind === 'rejected' || after === undefined || after.inconsistencies.some(inc => !before.some(prior => existedBefore(prior, inc)))) {
-      return { outcome: REPAIR_OUTCOME.Unresolved, project, remaining: checkRepairConsistency(project, calendar), discardedRecords: 0, kept: previouslyKept, subtractionRejected: repaired.kind === 'rejected' ? repaired.reason : 'new-inconsistency' };
+    const after = subtracted.kind === 'ok' ? checkRepairConsistency(subtracted.project, calendar) : undefined;
+    if (subtracted.kind === 'rejected' || after === undefined || after.inconsistencies.some(inc => !before.some(prior => existedBefore(prior, inc)))) {
+      return { outcome: REPAIR_OUTCOME.Unresolved, project, remaining: checkRepairConsistency(project, calendar), repairedRows: 0, discardedRecords: 0, kept: previouslyKept, subtractionRejected: subtracted.kind === 'rejected' ? subtracted.reason : 'new-inconsistency' };
     }
-    current = repaired.project;
+    current = subtracted.project;
+    repaired.push(...requests.map((request) => request.inconsistency));
   }
   const checked: ConsistencyReport = checkRepairConsistency(current, calendar);
   const coveredBy = (k: Inconsistency, inc: Inconsistency): boolean =>
@@ -732,12 +740,13 @@ export function applyChosenRepairs(
     // 報告しない知らせだけの行なので、照合せずに残す。
     const stillKept = kept.filter((k) =>
       k.kind === INCONSISTENCY.UnsharedSeam || checked.inconsistencies.some((inc) => coveredBy(k, inc)));
-    return { outcome: REPAIR_OUTCOME.Applied, project: current, discardedRecords, kept: stillKept };
+    return { outcome: REPAIR_OUTCOME.Applied, project: current, repairedRows: repaired.length, discardedRecords, kept: stillKept };
   }
   return {
     outcome: REPAIR_OUTCOME.Unresolved,
     project: current,
     remaining: lastRemaining,
+    repairedRows: repaired.filter((inc) => !stillDetected(inc, lastRemaining.inconsistencies)).length,
     discardedRecords,
     kept,
   };

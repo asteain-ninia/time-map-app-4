@@ -137,6 +137,9 @@ export function intervalRejectionMessage(
   if (reason.code === 'endHereNoSurvivingPeriod') return CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod;
   if (reason.code === 'noChange') return PROPERTY_TEXT.intervalNoChange;
   if (reason.code === 'startLeavesRecordsUnchanged') return PROPERTY_TEXT.intervalStartLeavesRecordsUnchanged;
+  if (reason.code === 'endLeavesPeriodUnchanged') {
+    return PROPERTY_TEXT.intervalEndLeavesPeriodUnchanged(formatTimePoint(reason.nextStart));
+  }
   // 消しても記録が変わらない歴史の錨。理由がそのまま文なので「変更できません」を付けない。
   if (reason.code === 'deleteChangesNothing') return PROPERTY_TEXT.intervalDeleteChangesNothing(formatThisTime(reason.at));
   // 動かしても記録が変わらない（問 2 の段 Q2-12a）。消す側と同じく「変更できません」を付けない。

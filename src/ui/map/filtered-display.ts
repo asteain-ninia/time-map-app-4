@@ -33,7 +33,8 @@
 
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { derivedDepths, isDepthUndefined } from '../../domain/hierarchy';
-import type { Forest } from '../../domain/hierarchy/forest';
+import { DISPLAY_VERDICT } from '../../domain/display';
+import { leafDescendantIds, type Forest } from '../../domain/hierarchy/forest';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import {
   hiddenReasonOf,
@@ -238,6 +239,49 @@ export function visibleVertexOwners(
   }
   const owners = vertexOwners(resolution.features, visibleGrabbable, resolution.vertices);
   visibleOwnersCache.set(filtered, owners);
+  return owners;
+}
+
+const ownersWithOmittedCache = new WeakMap<
+  DisplayResolution,
+  WeakMap<FilterState, ReadonlyMap<VertexId, FeatureId>>
+>();
+
+/**
+ * {@link vertexOwnersUnderFilter} に、上位領域が 1 つの面として表示されているために地図に出ていない
+ * 末端地物（直轄領を含む）の頂点を足した表（B678）。描画と当たり判定には使わず、追加ツールと穴・飛び地ツールの
+ * 吸着だけが使う。表示の深さは見え方の設定なので、頂点を共有できるかどうかを変えない。
+ *
+ * 足すのは、その末端地物自身と、代わりに表示されている上位領域の両方が、表示の絞り込みで隠れていないもの
+ * だけである。共有頂点の持ち主は、表示されている地物が先に決まる。
+ */
+export function vertexOwnersWithOmitted(
+  resolution: DisplayResolution,
+  filter: FilterState,
+): ReadonlyMap<VertexId, FeatureId> {
+  let byFilter = ownersWithOmittedCache.get(resolution);
+  if (byFilter === undefined) {
+    byFilter = new WeakMap();
+    ownersWithOmittedCache.set(resolution, byFilter);
+  }
+  const cached = byFilter.get(filter);
+  if (cached !== undefined) return cached;
+
+  const drawnOwners = vertexOwnersUnderFilter(resolution, filter);
+  const drawnAreas = new Set(resolution.resolved.shapes.map((shape) => shape.featureId));
+  const omitted = new Set<FeatureId>();
+  for (const shape of resolution.resolved.shapes) {
+    if (shape.verdict !== DISPLAY_VERDICT.Aggregate) continue;
+    if (!isFeatureVisibleUnderFilter(resolution, filter, shape.featureId)) continue;
+    for (const id of leafDescendantIds(resolution.forest, shape.featureId)) {
+      if (!drawnAreas.has(id) && isFeatureVisibleUnderFilter(resolution, filter, id)) omitted.add(id);
+    }
+  }
+  const owners =
+    omitted.size === 0
+      ? drawnOwners
+      : new Map([...vertexOwners(resolution.features, omitted, resolution.vertices), ...drawnOwners]);
+  byFilter.set(filter, owners);
   return owners;
 }
 

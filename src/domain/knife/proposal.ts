@@ -45,6 +45,7 @@ import { isAlternationValid, isWholeWorldOutline, minRingVertexCount, type Shape
 import { type VertexRemap } from '../shared-vertex';
 import { type Vertex } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
+import { arrangeIslands } from './islands';
 import type { EdgeCutPoint, SplitResult, SplitSide } from './split-geometry';
 
 // ---------------------------------------------------------------------------
@@ -222,18 +223,21 @@ export interface AssembleSplitInput {
  * old→new vertex remap is produced for U11 (FR-95).
  */
 export function assembleSplitProposal(input: AssembleSplitInput): SplitEditProposal {
-  const { target, store, result, choice, nonInherited, ids } = input;
+  const { target, store, choice, nonInherited, ids } = input;
 
   // n-way piece selection (HB3-5/19): the inheritor keeps the original identity; every
   // OTHER piece becomes a new feature. `pieces` falls back to the 2-way [sideA, sideB]
   // for callers that build a result without the n-way `pieces` field.
-  const pieces = result.pieces ?? [result.sideA, result.sideB];
+  const pieceCount = (input.result.pieces ?? [input.result.sideA, input.result.sideB]).length;
   // Resolve ONE effective index and reuse it for BOTH the inheritor pick AND the
   // non-inheritor filter. If they diverge (e.g. an out-of-range/stale UI index after a
   // re-cut produced fewer pieces), pieces[0] would become BOTH the inheritor shape and a
   // new feature — a phantom duplicate piece (Sonnet review HB3-5/19, 教訓5.7系の堅牢性).
   const rawIndex = choice.inheritIndex ?? (choice.inherit === INHERITANCE_SIDE.A ? 0 : 1);
-  const inheritIndex = rawIndex >= 0 && rawIndex < pieces.length ? rawIndex : 0;
+  const inheritIndex = rawIndex >= 0 && rawIndex < pieceCount ? rawIndex : 0;
+  // 割れない島は引き継ぎ先に付くので（B69）、渡された結果の引き継ぎ先によらず、ここで決めた引き継ぎ先で組み直す。
+  const result = arrangeIslands(input.result, inheritIndex);
+  const pieces = result.pieces ?? [result.sideA, result.sideB];
   const inheritSide = pieces[inheritIndex]!;
   const newSides = pieces.filter((_, i) => i !== inheritIndex);
 

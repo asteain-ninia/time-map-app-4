@@ -18,6 +18,7 @@ import type { Calendar } from '../domain/time/calendar';
 import type { TimePoint } from '../domain/time/time-point';
 import type { NextTargetPreference } from '../domain/selection';
 import { PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
+import type { AddCommittedInfo } from './add/useAddTool';
 import { addParentNotSettledNote } from './add-settle-note';
 import { openMovedDestinationsInLedger } from './discovery/open-moved-destinations';
 import { ringEditNotInNewerText } from './ring-edit/newer-anchors';
@@ -87,7 +88,7 @@ export interface ToolHost {
   readonly onAddCommitted: (
     result: ProcessResult<DomainRoot>,
     newFeatureId: FeatureId,
-    committed?: { readonly sharedVertexCount: number },
+    committed?: AddCommittedInfo,
   ) => void;
   readonly onKnifeCommitted: (result: ProcessResult<DomainRoot>, snapshot: SplitEditProposal) => void;
   readonly onMergeCommitted: (result: ProcessResult<DomainRoot>, snapshot: MergeProposal) => void;
@@ -96,7 +97,7 @@ export interface ToolHost {
     snapshot: AffiliationSnapshot,
     source: ReparentTargetSource,
   ) => void;
-  readonly onRingEditCommitted: (result: ProcessResult<DomainRoot>, snapshot: RingFeatureSnapshot) => void;
+  readonly onRingEditCommitted: (result: ProcessResult<DomainRoot>, snapshot: RingFeatureSnapshot, endsJoined: boolean) => void;
   readonly onDrillCommitted: (result: ProcessResult<DomainRoot>, snapshot: DrillEditProposal) => void;
 }
 
@@ -251,8 +252,9 @@ export function useToolHost({
    * 過去の 2 回の直し（2026-09-07・2026-10-04）を戻した理由と、それをどこで塞いだかは
    * `domain/editing/settle-after-add.ts` の冒頭と `docs/実装済み.md` の B39。
    *
-   * 上位領域の形が解けない（経度 180 度の継ぎ目など）・面積が保てないときは、上位領域は「形を持ったまま
-   * 子を持つ」末端のまま記録される（次に開くと修復を聞かれる）。そのときは状態行でそう言う（黙らない）。
+   * 上位領域の形が解けない・面積が保てない年をこの確定が新しく作るときは、確定を断る（`refuseUnsettledParent`）。
+   * 確定の前から上位領域が「形を持ったまま子を持つ」末端だったファイル（読み込みの修復で「そのまま残す」を選んだもの）では
+   * 確定し、上位領域はそのまま残る（次に開くと修復を聞かれる）。そのときは状態行でそう言う（黙らない）。
    * 戻り値の `parentNote` がその 1 文（整ったなら null）。
    */
   const recordAddCommit = useCallback(
@@ -274,7 +276,7 @@ export function useToolHost({
     (
       result: ProcessResult<DomainRoot>,
       newFeatureId: FeatureId,
-      committed?: { readonly sharedVertexCount: number },
+      committed?: AddCommittedInfo,
     ) => {
       // 重なりの無い追加では上位領域は無くならない（下位領域が増えるだけ）ので、`gone` は使わない。
       const { parentNote: notSettled } = recordAddCommit(
@@ -284,8 +286,13 @@ export function useToolHost({
         store.getState().currentTime,
       );
       // 上位領域を整えられなかったことを先に言う（B39。黙らない）。
+      // どの文の後にも、描いた輪郭を書き直したことを続ける（B665）。
+      const sayJoined = (): void => {
+        if (result.status === PROCESS_STATUS.Committed && committed?.endsJoined === true) announceAfterResult(APP_STRINGS.addedEndsJoined);
+      };
       if (notSettled !== null) {
         announceResult(notSettled);
+        sayJoined();
         return;
       }
       // 増分 3: **吸着して境界を共有したことを、状態行の「直前の結果」に日本語で出す**
@@ -299,8 +306,9 @@ export function useToolHost({
           isLine ? APP_STRINGS.lineAddedWithSharedVertices(shared) : APP_STRINGS.addedWithSharedVertices(shared),
         );
       }
+      sayJoined();
     },
-    [recordAddCommit, store, announceResult],
+    [recordAddCommit, store, announceResult, announceAfterResult],
   );
 
   // KNIFE COMMIT (C3 — 教訓 5.11 / U12): record as one history unit and promote the
@@ -370,7 +378,7 @@ export function useToolHost({
   // NO feature and the deleted id must NOT be re-selected (it fell out of the domain),
   // so no preference is passed and the deleted feature drops from selection.
   const onRingEditCommitted = useCallback(
-    (result: ProcessResult<DomainRoot>, snapshot: RingFeatureSnapshot) => {
+    (result: ProcessResult<DomainRoot>, snapshot: RingFeatureSnapshot, endsJoined: boolean) => {
       if (result.status !== PROCESS_STATUS.Committed) return;
       const fid = snapshot.feature?.id;
       const { domain: before, currentTime } = store.getState();
@@ -379,6 +387,7 @@ export function useToolHost({
       // `recordCommit` の「穴・飛び地の追加を実行しました」を、共有したときだけ上書きする）。
       const shared = snapshot.reusedVertices?.length ?? 0;
       if (shared > 0) announceResult(APP_STRINGS.ringAddedWithSharedVertices(shared));
+      if (endsJoined) announceAfterResult(APP_STRINGS.addedEndsJoined); // B665
       // より新しい年の歴史の錨へは反映しないことを、結果の後ろに続ける（B669）。
       const newer = fid === undefined ? '' : ringEditNotInNewerText(before, store.getState().domain, fid, currentTime);
       if (newer !== '') announceAfterResult(newer);

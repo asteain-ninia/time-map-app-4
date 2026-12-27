@@ -34,12 +34,14 @@ import type {
   LabelPrimitive,
   LinePrimitive,
   MapRenderer,
+  PlacedNamePrimitive,
   PointPrimitive,
   PolygonPrimitive,
   PolygonShapePrimitive,
   RenderBatch,
   WorldShapeOutline,
 } from './map-renderer';
+import { NameSprites } from './name-sprites';
 import {
   backingSize,
   exposedRects,
@@ -125,6 +127,8 @@ export class Canvas2DMapRenderer implements MapRenderer {
   private viewport: Viewport;
   private zoomRange: ZoomRange;
   private readonly createLayer: CreateLayer;
+  private readonly nameSprites: NameSprites;
+  private readonly onUnfinished: () => void;
   /** 面の層。作れない環境では null。まだ作っていなければ undefined。 */
   private layer: ShapeLayer | null | undefined;
   /**
@@ -140,6 +144,8 @@ export class Canvas2DMapRenderer implements MapRenderer {
       viewport?: Viewport;
       /** 面の層の下地を作成する関数。テスト時に差し替える。 */
       createLayer?: CreateLayer;
+      /** 名前を 1 コマで描き切れず、もう 1 度描いてほしいときに呼ぶ。`drawBatch` の中で呼ぶ。 */
+      onUnfinished?: () => void;
     },
   ) {
     const ctx = surface.getContext('2d');
@@ -149,6 +155,8 @@ export class Canvas2DMapRenderer implements MapRenderer {
     this.surface = surface;
     this.ctx = ctx;
     this.createLayer = initial?.createLayer ?? ((onLost) => createDomLayer(surface, onLost));
+    this.nameSprites = new NameSprites(this.createLayer);
+    this.onUnfinished = initial?.onUnfinished ?? ((): void => {});
     this.viewport = initial?.viewport ?? DEFAULT_VIEWPORT;
     // 初期カメラの既定値は、与えられた表示領域に対する FR-11 の全体表示である。
     this.camera = initial?.camera ?? initialCamera(this.viewport);
@@ -280,6 +288,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
     // 検査して残していたにもかかわらずである。描画要素ごとに周回を求めることで、
     // クリップが残した複製を過不足なく描画し、どの拡大率でも保持された地物が必ず
     // 描画されるようにする。
+    this.nameSprites.beginFrame(this.camera.zoom);
     const shapes = shapeRun(batch.primitives);
     const layered = this.prepareShapeLayer(shapes.items);
     for (let i = 0; i < batch.primitives.length; i += 1) {
@@ -307,6 +316,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
         this.drawPrimitive(primitive, 0);
       }
     }
+    if (this.nameSprites.needsAnotherFrame) this.onUnfinished();
   }
 
   /**
@@ -422,6 +432,9 @@ export class Canvas2DMapRenderer implements MapRenderer {
         return;
       case 'label':
         this.drawLabel(primitive, lonOffset);
+        return;
+      case 'placedName':
+        this.drawPlacedName(primitive, lonOffset);
         return;
       default:
         // 網羅性検査。新しい描画要素の種類を追加した場合は、この switch を拡張する。
@@ -673,6 +686,14 @@ export class Canvas2DMapRenderer implements MapRenderer {
     ctx.textBaseline = DEFAULT_TEXT_BASELINE;
   }
 
+  private drawPlacedName(p: PlacedNamePrimitive, lonOffset: number): void {
+    const { x, y } = this.project(p.name.at, lonOffset);
+    const { left, right, top, bottom } = p.name.extent;
+    if (x + right * p.fontPx < 0 || x + left * p.fontPx > this.viewport.widthCss) return;
+    if (y + bottom * p.fontPx < 0 || y + top * p.fontPx > this.viewport.heightCss) return;
+    this.nameSprites.draw(this.ctx, p, x, y, pixelRatio(this.viewport));
+  }
+
   private drawBaseMap(p: BaseMapPrimitive, lonOffset: number): void {
     const ctx = this.ctx;
     const nw = this.project({ lon: p.lonWest, lat: p.latNorth }, lonOffset);
@@ -754,6 +775,10 @@ function primitiveLonSpan(
     case 'label': {
       const { left, right } = labelExtentPx(p);
       return { min: p.at.lon + left / zoom, max: p.at.lon + right / zoom };
+    }
+    case 'placedName': {
+      const { at, extent } = p.name;
+      return { min: at.lon + (extent.left * p.fontPx) / zoom, max: at.lon + (extent.right * p.fontPx) / zoom };
     }
     case 'line':
     case 'gridline':

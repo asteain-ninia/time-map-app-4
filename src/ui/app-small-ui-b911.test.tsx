@@ -142,14 +142,17 @@ describe('B914: 歴史の錨の削除の断りは、保存の断りと頭の言�
 });
 
 describe('B915: 一覧で名前を直している間は、最初の案内を出さない', () => {
-  it('F2 で欄が開いたら、文字を打つ前から出さず、やめるとまた出す', async () => {
+  it('欄が開いている間に選択が外れても出さず、欄を閉じるとまた出す', async () => {
     const app = await mount(renamedArea(), 'a', 1000, true);
     await app.click('sidebar-tab-list');
-    expect(app.has('first-run-guide')).toBe(true);
     await app.key('F2');
     const input = document.querySelector<HTMLInputElement>('[data-testid^="ledger-edit-name"], [data-testid^="ledger-name-input"]')
       ?? (document.activeElement as HTMLInputElement);
     expect(input.tagName).toBe('INPUT');
+    // 地物を選んでいる間は、それだけで案内を出さない（B599）。ここでは欄だけが理由になる形を作る。
+    act(() => app.store.getState().setActiveFeature(null));
+    await app.flush();
+    expect(input.isConnected).toBe(true);
     expect(app.has('first-run-guide')).toBe(false);
     act(() => { fireEvent.keyDown(input, { key: 'Escape' }); });
     await app.flush();

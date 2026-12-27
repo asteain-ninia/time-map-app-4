@@ -3,9 +3,11 @@
 // Tab / Shift+Tab focus trap (背面へ抜けない) added via the shared trap helper.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
+import { ISLAND_PLACE } from '../../domain/knife/index';
 
 import { InheritorModal } from './InheritorModal';
 
@@ -205,5 +207,62 @@ describe('InheritorModal — 増分 8B（V10 / N-09）', () => {
     expect(screen.getByTestId('knife-two-pieces-note').textContent).toBe(
       '注記',
     );
+  });
+});
+
+describe('飛び地の行き先（B69）', () => {
+  const CUT = [ISLAND_PLACE.Cut, ISLAND_PLACE.Keep, ISLAND_PLACE.New];
+  const mount = (shownIsland: number | null = null) => {
+    const onPlace = vi.fn();
+    const onShow = vi.fn();
+    const onConfirm = vi.fn();
+    const islands = [
+      { area: PIECES[0]!, label: '飛び地 1（西・10 km²）', options: CUT, place: ISLAND_PLACE.Cut },
+      { area: PIECES[1]!, label: '飛び地 2（東・5 km²）', options: CUT.slice(1), place: ISLAND_PLACE.Keep },
+    ];
+    render(
+      <InheritorModal
+        pieces={PIECES} smallestIndex={0} selectedIndex={0}
+        onSelect={() => {}} onConfirm={onConfirm} onCancel={() => {}} onBack={() => {}}
+        islands={{ islands, shownIsland, onPlace, onShow }}
+      />,
+    );
+    return { onPlace, onShow, onConfirm };
+  };
+
+  it('線が通る飛び地は 3 つ、通らない飛び地は 2 つの行き先を持ち、いまの行き先が選ばれている', () => {
+    mount();
+    const row = (name: string) => within(screen.getByRole('group', { name })).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')]);
+    expect(row('飛び地 1（西・10 km²）')).toEqual([['分断線で分割する', 'true'], ['元の地物に残す', 'false'], ['新しい地物に入れる', 'false']]);
+    expect(row('飛び地 2（東・5 km²）')).toEqual([['元の地物に残す', 'true'], ['新しい地物に入れる', 'false']]);
+  });
+
+  it('Tab と Enter だけで行き先を選んで確定できる。行に入ると、その飛び地を示し、一覧を出ると示さない', async () => {
+    const { onPlace, onShow, onConfirm } = mount();
+    const user = userEvent.setup();
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    expect(onShow).toHaveBeenLastCalledWith(0);
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    expect(onShow).toHaveBeenLastCalledWith(1);
+    await user.tab();
+    await user.keyboard('{Enter}');
+    expect(onPlace.mock.calls).toEqual([[1, ISLAND_PLACE.New]]);
+    await user.tab();
+    expect(onShow).toHaveBeenLastCalledWith(null);
+    await user.tab();
+    await user.keyboard('{Enter}');
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('示している飛び地だけを、図で囲む', () => {
+    mount(1);
+    expect(screen.getByTestId('knife-shown-island').getAttribute('d')).toBe(screen.getByTestId('knife-preview-1').getAttribute('d'));
+    cleanup();
+    mount();
+    expect(screen.queryByTestId('knife-shown-island')).toBeNull();
   });
 });

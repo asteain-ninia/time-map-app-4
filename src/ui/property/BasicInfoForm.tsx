@@ -132,6 +132,10 @@ export interface BasicInfoFormProps {
    * （`existence-status.ts`）。
    */
   readonly endStateText?: string;
+  /** その文の横の［存続期間を編集］。終了年の欄を開く。終わりの年を持つ歴史の錨が無いときは渡さない。 */
+  readonly onEditEndYear?: () => void;
+  /** 編集できない間（閲覧のみなど）は true。 */
+  readonly editEndYearDisabled?: boolean;
   /**
    * この下書きで、すでに 1 度自動配色を OFF にしたか（増分 8E の再手直し / G-15）。覚えは
    * **下書きと同じ場所**（素性欄）が持ち、下書きを作り直すときに一緒に消す（このフォームは
@@ -344,9 +348,21 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           {/* **終わっている状態を読める形にする**（司令塔の決定 (12)）。押したあと
               「終わったのかどうか」が素性欄のどこにも出ていなかった。 */}
           {props.endStateText !== undefined && (
-            <p className="basic-info__end-here-state" data-testid="end-here-state">
-              {props.endStateText}
-            </p>
+            <div className="basic-info__end-state-row">
+              <p className="basic-info__end-here-state" data-testid="end-here-state">
+                {props.endStateText}
+              </p>
+              {props.onEditEndYear !== undefined && (
+                <button
+                  type="button"
+                  data-testid="edit-end-year"
+                  disabled={props.editEndYearDisabled === true}
+                  onClick={props.onEditEndYear}
+                >
+                  {PROPERTY_STRINGS.intervalEditTitle}
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}

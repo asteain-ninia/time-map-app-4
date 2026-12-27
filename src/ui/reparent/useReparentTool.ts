@@ -243,6 +243,8 @@ export interface UseReparentToolActions<S> {
   readonly resetForSwitch: () => void;
   /** A map click resolved to `featureId`: pick target, then pick parent (toggles off). */
   readonly pick: (featureId: FeatureId) => void;
+  /** 次の {@link pick} が移す地物を選ぶか（偽なら新しい上位領域を選ぶ）。 */
+  readonly picksTargetNext: boolean;
   /** Drop the current target + parent (stay armed at PickTarget). */
   readonly clearSelection: () => void;
   /**
@@ -409,6 +411,8 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   // A map click. While idle, ignore. The FIRST pick chooses the target; the SECOND
   // chooses the new parent (clicking the same target again toggles it back to the
   // pick-target phase, 教訓 5.12). Re-picking a parent replaces the prior choice.
+  const startsOver = flow === REPARENT_FLOW.Rejected || flow === REPARENT_FLOW.ConflictPaused;
+  const picksTargetNext = startsOver || targetIds.length === 0;
   const pick = useCallback((featureId: FeatureId): void => {
     setFlow((f) => {
       if (f === REPARENT_FLOW.Idle) return f;
@@ -689,6 +693,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     setTargets,
     resetForSwitch,
     pick,
+    picksTargetNext,
     clearSelection,
     clearNewParent,
     cancel,

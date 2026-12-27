@@ -17,6 +17,7 @@ import { ringHasNoArea, ringSelfIntersects } from '../geometry/predicates';
 import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
 import type { PoleSide } from '../ring';
 import { CIRCLING_PROBLEM, circlingProblem } from '../world-ring/circling-draft';
+import { joinedOutline, type JoinedOutline } from '../world-ring/joined-ends';
 import { continuousCorners, POLE_CORNER_PROBLEM, poleCornerProblem } from '../world-ring/pole-corner';
 import { SAME_WIDTH } from '../world-ring/pole-span';
 
@@ -24,6 +25,7 @@ import { readCircling, readPoleSpan } from './circling-draft';
 import {
   ADD_TOOL_KIND,
   minVerticesFor,
+  placedVertex,
   type AddSession,
   type AddToolKind,
   type PlacedVertex,
@@ -56,7 +58,18 @@ export type ShapeDraft =
       readonly kind: typeof ADD_TOOL_KIND.Face;
       readonly vertices: readonly PlacedVertex[]; // length ≥3（一周の輪郭は ≥1）
       readonly circlingSide?: PoleSide;
+      /**
+       * 左右の端がつながる面を、一周の輪郭に書き直したときの、外周の中の穴（B665）。`vertices` は、外周の点の後ろに、
+       * 穴の点を順に並べたもの。書き直していなければ無い（穴が無い書き直しは、空の並び）。
+       */
+      readonly joinedHoles?: readonly DraftHole[];
     };
+
+/** 描いた面の穴 1 つ。`vertexCount` は点の数。 */
+export interface DraftHole {
+  readonly vertexCount: number;
+  readonly circlingSide?: PoleSide;
+}
 
 /** The plain coordinate path of a draft (no closing duplicate for faces). */
 export function draftCoordinates(draft: ShapeDraft): readonly WorldCoordinate[] {
@@ -247,11 +260,24 @@ export function confirmShape(session: AddSession): ConfirmResult {
     };
   }
 
+  const joined = session.tool === ADD_TOOL_KIND.Face && span === null
+    ? joinedOutline(ring, vertices, (v) => v.sharedVertexId != null, (p) => placedVertex(p))
+    : null;
   return {
     status: CONFIRM_STATUS.Ok,
-    draft: buildDraft(session.tool, vertices),
+    draft: joined === null ? buildDraft(session.tool, vertices) : draftOfJoined(joined),
   };
 }
+
+const draftOfJoined = ({ outer, holes }: JoinedOutline<PlacedVertex>): ShapeDraft => ({
+  kind: ADD_TOOL_KIND.Face,
+  vertices: [outer, ...holes].flatMap((ring) => ring.vertices),
+  circlingSide: outer.circlingSide,
+  joinedHoles: holes.map(({ vertices, circlingSide }) => ({
+    vertexCount: vertices.length,
+    ...(circlingSide === undefined ? {} : { circlingSide }),
+  })),
+});
 
 function buildDraft(
   kind: AddToolKind,

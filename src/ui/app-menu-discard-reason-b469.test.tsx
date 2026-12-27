@@ -34,7 +34,7 @@ afterEach(() => {
 
 /** 描きかけを持つツール。`points` は確定できる数の点。 */
 const DRAWINGS = {
-  knife: { tool: 'tool-edit.knife', grabs: true, points: [[10, -5], [10, 25]] },
+  knife: { tool: 'tool-edit.knife', grabs: false, points: [[10, -5], [10, 25]] },
   'ring-edit': { tool: 'tool-edit.ring', grabs: true, points: [[5, 5], [10, 5], [10, 10]] },
   drill: { tool: 'tool-edit.drill', grabs: true, points: [[5, 5], [10, 5], [10, 10]] },
   add: { tool: 'tool-add.area', grabs: false, points: [[0, 40], [10, 40], [10, 50]] },

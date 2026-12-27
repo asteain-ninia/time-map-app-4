@@ -20,7 +20,8 @@
 //
 // 書き置きは、指す頂点が後で消えても残す（その年に `to` を引く記録が無ければ、読む側は何もしない）。消すと、
 // 後で地物の存続期間を延ばして `to` をその年に引くようになったときに、前の年に吸着した地物を後から足した場合と
-// 先に足した場合とで記録が違う。書き置きの id は採番で避ける（`promotion/materialize-over-time.ts` の
+// 先に足した場合とで記録が違う。保存するファイルからだけ、つながった頂点のどれも記録に残っていない書き置きを落とす
+// （B500。`persistence/prune-snap-marks.ts`）。書き置きの id は採番で避ける（`promotion/materialize-over-time.ts` の
 // `collectRawIds`）ので、別の頂点に同じ id が付いて書き置きが取り違えることはない。
 
 import type { Calendar } from './time/calendar';

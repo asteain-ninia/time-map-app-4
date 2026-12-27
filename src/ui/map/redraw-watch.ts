@@ -75,6 +75,8 @@ export interface RedrawWatchInput {
      * FR-110 表示上限。`editHandles` がハンドル処理全体の実行可否をこの値で判定する（即時反映）。
      */
     readonly vertexMarkerCap: unknown;
+    /** 面情報の名前を土地の形に合わせて大きく描くか（FR-86 / FR-110）。 */
+    readonly fitNamesToArea: unknown;
   };
 }
 
@@ -104,6 +106,7 @@ export function redrawWatch(s: RedrawWatchInput): readonly unknown[] {
     s.projectSettings.gridOpacity,
     s.projectSettings.gridVisible,
     s.appSettings.vertexMarkerCap,
+    s.appSettings.fitNamesToArea,
   ];
 }
 

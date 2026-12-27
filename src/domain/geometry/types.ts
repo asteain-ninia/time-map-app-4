@@ -47,6 +47,16 @@ export function isMultiPolygonEmpty(mp: GeoMultiPolygon): boolean {
   return mp.length === 0;
 }
 
+/** 座標の数値と、片・輪の境目（空も含める）の数。計算の控えの大きさを決めるのに使う。共有している配列も重複して数える。 */
+export function countValues(mp: GeoMultiPolygon): number {
+  let n = 1;
+  for (const poly of mp) {
+    n += 1;
+    for (const ring of poly) n += 1 + 2 * ring.length;
+  }
+  return n;
+}
+
 /** すべてのポリゴン片に含まれるリングの総数（外周と穴の合計）。 */
 export function countRings(mp: GeoMultiPolygon): number {
   let n = 0;

@@ -2,7 +2,7 @@
 // 和を通す順序・成功/拒否の扱いは変えない。描画のための和とは違い、枠に載せた入力をそのまま
 // R2 の和に通した結果だけを覚える（空の面を除いたり、長い辺を刻んだりしない）。
 
-import type { GeoMultiPolygon } from '../geometry/types';
+import { countValues, type GeoMultiPolygon } from '../geometry/types';
 import type { FeatureId } from '../ids';
 import { mergePairwise, sameArea } from './resolve-shape';
 
@@ -39,16 +39,6 @@ export function createValidationUnionMemo(
   return { trees: new Map(), maxValues, maxTrees, values: 0, hits: 0 };
 }
 
-/** 各片・輪の境目（空も含める）と座標の数。共有している配列も保守的に重複して数える。 */
-function areaSize(area: GeoMultiPolygon): number {
-  let n = 1;
-  for (const piece of area) {
-    n += 1;
-    for (const ring of piece) n += 1 + 2 * ring.length;
-  }
-  return n;
-}
-
 function forget(memo: ValidationUnionMemo, id: FeatureId): void {
   const old = memo.trees.get(id);
   if (old === undefined) return;
@@ -80,7 +70,7 @@ export function mergePlacedAreasWithMemo(
     if (hit) memo.hits += 1;
     if (next === undefined) return undefined;
     if (remember) {
-      size += 1 + areaSize(a) + areaSize(b) + areaSize(next);
+      size += 1 + countValues(a) + countValues(b) + countValues(next);
       if (size > memo.maxValues) {
         // 一つの木だけで上限を超えるときは、途中まで覚えたものも残さない。
         steps.length = 0;

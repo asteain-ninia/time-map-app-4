@@ -52,7 +52,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import { timePointKey } from '../../domain/anchor-id';
-import { featureDisplayName } from '../../domain/feature';
+import { FEATURE_KIND, featureDisplayName, type LeafFeature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { placedShortWay } from '../../domain/geo/long-edge';
 import { pressedPole } from '../../domain/world-ring/pole-press';
@@ -62,11 +62,16 @@ import {
   MIN_POINTS_TO_CUT,
   confirmedArea,
   pieceAreasKm2,
+  INITIAL_PLACES,
+  placeOf,
+  placesFor,
+  sideAreaKm2,
   smallestPieceIndex,
   shouldCloseOnCircleClick,
   splitsIntoManyPieces,
   summarizePieces,
   type SplitEditProposal,
+  type SplitResult,
 } from '../../domain/knife/index';
 import { canCircleCut, circlingCut } from '../../domain/knife/circling-cut';
 import { CirclingButton } from '../add/CirclingButton';
@@ -78,6 +83,7 @@ import type { TargetShape } from '../../render/reaffiliation-batch';
 import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 
 import type { SessionStore } from '../state/store';
+import { initialTargetOf } from '../shell/tool-initial-target';
 import { TOOL_ID } from '../shell/tools';
 import { EDIT_MODE } from '../state/session';
 import { useToolKeydown } from '../shell/useToolKeydown';
@@ -103,6 +109,7 @@ import { ADD_STRINGS } from '../add/strings';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
 
 import { InheritorModal } from './InheritorModal';
+import type { IslandChoicesProps } from './IslandChoices';
 import { KNIFE_DIRECTION_LABEL, KNIFE_STRINGS } from './strings';
 import {
   KNIFE_FLOW,
@@ -134,6 +141,8 @@ export interface KnifeToolControllerProps<S> {
   readonly ids: ShapeToolIdPorts;
   /** 元の頂点を新しい片が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
   readonly reusableVertex?: () => VertexReuseCheck;
+  /** `useKnifeTool` の同じ名前の口。 */
+  readonly cutRefusal: ((target: LeafFeature, result: SplitResult, inheritIndex: number) => string | null) | undefined;
   /** Resolve a clicked feature id → domain Feature (LEAF gate is in the hook). */
   readonly resolveFeature: ResolveFeature;
   /** Resolve the live vertex store for geometry. */
@@ -246,6 +255,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     startProcess,
     ids,
     reusableVertex,
+    cutRefusal,
     resolveFeature,
     resolveStore,
     anchorTime,
@@ -274,7 +284,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
 
   const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
 
-  const { promoteTargetSelection, unpromoteOwnTarget } = useTargetPromotion(store);
+  const { promoteTargetSelection, unpromoteOwnTarget, forgetOwnPromotion } = useTargetPromotion(store);
 
   // W3-B — CANCEL = leave the tool. **これは「やめる」と言われたときの経路だけである**
   // （［キャンセル］ボタン・拒否の dismiss・継承先の板や素性入力の板の取消）。ボタンとして
@@ -309,6 +319,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     anchorTime,
     ids,
     ...(reusableVertex === undefined ? {} : { reusableVertex }),
+    cutRefusal,
     startProcess,
     onCommitted,
     onTargetSelected: promoteTargetSelection,
@@ -412,6 +423,35 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     if (knifeState.phase !== KNIFE_PHASE.ChoosingInheritor) return undefined;
     return smallestPieceIndex(knifeState.result, geoParams);
   }, [knifeState, geoParams]);
+  // 飛び地の形・呼び名は行き先を変えても同じなので、切ったときの外周ごとの土地から 1 度だけ作る。
+  const outlines =
+    knifeState.phase === KNIFE_PHASE.ChoosingInheritor ? knifeState.result.outlines : undefined;
+  const islandRows = useMemo(() => {
+    if (outlines === undefined || outlines.islands.length === 0) return undefined;
+    const areas = outlines.islands.map(({ whole }) => confirmedArea(whole));
+    const all = [...areas, ...outlines.fixed.map(({ whole }) => confirmedArea(whole))].flat();
+    return summarizePieces(areas, all).map(({ number, direction }, i) => ({
+      area: areas[i]!,
+      label: KNIFE_STRINGS.islandLabel(
+        number,
+        KNIFE_DIRECTION_LABEL[direction],
+        formatAreaKm2(sideAreaKm2(outlines.islands[i]!.whole, geoParams)),
+      ),
+      options: placesFor(outlines.islands[i]!),
+    }));
+  }, [outlines, geoParams]);
+  const { placeIsland, showIsland } = knife;
+  const islands = useMemo((): IslandChoicesProps | undefined => {
+    if (islandRows === undefined || outlines === undefined || knifeState.phase !== KNIFE_PHASE.ChoosingInheritor) {
+      return undefined;
+    }
+    return {
+      islands: islandRows.map((row, i) => ({ ...row, place: placeOf(outlines.islands[i]!, i, knifeState.result.islandPlaces ?? INITIAL_PLACES) })),
+      shownIsland: knifeState.shownIsland,
+      onPlace: placeIsland,
+      onShow: showIsland,
+    };
+  }, [islandRows, outlines, knifeState, placeIsland, showIsland]);
   // 板を開いたまま扁平率を変えたら、選び直していない既定の継承先を新しい大小へ追随させる
   // （B330）。面積と小さい方の枠は上の memo が今の設定で測り直すので、既定だけ古い大小の
   // ままだと、板の面積でいちばん大きい片と既定の継承先が食い違う。
@@ -451,6 +491,13 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // 切った後の素性を持っている局面（入れている途中と、その保存が断られた後）。
   const cutHoldsProperties =
     knife.flow === KNIFE_FLOW.EnteringProperties || knife.flow === KNIFE_FLOW.Rejected;
+  const releaseTarget = knife.releaseTarget;
+  const letTargetGo = useCallback((): void => {
+    releaseTarget();
+    unpromoteOwnTarget();
+  }, [releaseTarget, unpromoteOwnTarget]);
+  // ［選択を解除］が分断線を捨てるかを聞いている間は true。［破棄する］で、対象まで離す。
+  const releasesOnDiscardRef = useRef(false);
   const knifeGuard: DraftSwitchGuard = useDraftSwitchGuard({
     store,
     toolId: TOOL_ID.EditKnife,
@@ -467,20 +514,32 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     // 年を動かすときも同じ条件で聞く（継承先を選ぶ・素性を入れる局面の
     // 切った形も打った年のもの。見張りの既定がこの条件を使う）。
     vertexCount: cutPoints,
-    onArm: knife.start,
+    onArm: () => {
+      // 前に使ったときの控えが残っていると、対象を離したときに古い選択へ戻る。
+      forgetOwnPromotion();
+      knife.start();
+      // 選択している末端地物を、そのまま分割の対象にする（B590）。分割できない集約地物や、形の無い地物では、
+      // 今までどおり選択してもらう。
+      const target = initialTargetOf(store.getState(), resolveFeature);
+      if (target === null || target.kind !== FEATURE_KIND.Leaf) return;
+      if (resolveLeafShape !== undefined && resolveLeafShape(target.id) === undefined) return;
+      knife.selectTarget(target.id);
+    },
     onDisarm: knife.resetForSwitch,
     // 利用者自身の Escape で「捨てる」と答えられた **1 段ぶん**（設計書 §D.4.1 の表）。
     // 点を打っている最中なら点列だけ、素性を入れている最中なら対象を離す段まで戻す。
     onDiscardPoints: () => {
+      const releases = releasesOnDiscardRef.current;
+      releasesOnDiscardRef.current = false;
       if (
+        !releases &&
         knife.state.phase === KNIFE_PHASE.DrawingCut &&
         knife.state.line.points.length > 0
       ) {
         knife.discardCutLine();
         return;
       }
-      knife.releaseTarget();
-      unpromoteOwnTarget();
+      letTargetGo();
     },
     // 年の移動の［破棄する］は下書きだけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
     onDiscardForTimeMove: knife.discardForTimeMove,
@@ -498,6 +557,18 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     onFocusSelection: props.onFocusSelection,
     onDraftHeldChange: props.onDraftHeldChange,
   });
+
+  const askBeforeRelease = cutPoints >= 2 || cutClosed;
+  const askOnEscape = knifeGuard.askOnEscape;
+  /** ［選択を解除］。確定できる分断線があるときは、Esc と同じく捨てる前に聞く。 */
+  const onClearTarget = useCallback((): void => {
+    if (askBeforeRelease) {
+      releasesOnDiscardRef.current = true;
+      askOnEscape();
+      return;
+    }
+    letTargetGo();
+  }, [askBeforeRelease, askOnEscape, letTargetGo]);
 
   // 板のあいだは待つ（［続ける］で選択が戻り、また描かれる）。見張りの後ろに置くので、捨てた知らせが先に出る。
   const knifeIsBoardOpen = knifeGuard.isBoardOpen;
@@ -622,7 +693,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       // `pristine` だけを見ていたので、名前を打ってから地図（幕）を押して焦点が欄から外れると、
       // 次の Escape で **打ちかけの名前・引いた分断線・選んだ継承先が確認なしに** まとめて
       // 消えた。幕は「右のパネルで…」と案内する作りなので、案内を消すつもりで Escape を押す
-      // のは自然である。いまは「名前か種別に何か打った」「継承先を既定から選び直した」の
+      // のは自然である。いまは「名前か種別に何か打った」「継承先か飛び地の行き先を既定から変えた」の
       // どちらかがあれば、焦点がどこにあっても 1 度聞く。
       if (knife.flow === KNIFE_FLOW.EnteringProperties) {
         e.preventDefault();
@@ -638,8 +709,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
           knifeGuard.askOnEscape();
           return;
         }
-        knife.releaseTarget();
-        unpromoteOwnTarget();
+        letTargetGo();
         return;
       }
       if (inEditable) return; // ここから下は文字の欄の中では動かさない。
@@ -655,7 +725,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       ) {
         e.preventDefault();
         // **確定できる点数（2 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
-        if (knife.state.line.points.length >= 2 || cutClosed) {
+        if (askBeforeRelease) {
+          releasesOnDiscardRef.current = false;
           knifeGuard.askOnEscape();
           return;
         }
@@ -664,8 +735,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       }
       if (knife.targetId !== null) {
         e.preventDefault();
-        knife.releaseTarget();
-        unpromoteOwnTarget();
+        letTargetGo();
         return;
       }
       return;
@@ -693,10 +763,10 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       knife.state,
       knife.targetId,
       knife.discardCutLine,
-      knife.releaseTarget,
+      letTargetGo,
+      askBeforeRelease,
       knife.resumeFromRejected,
       knife.undoCutPoint,
-      unpromoteOwnTarget,
       knifeGuard,
       knife.inheritChosenByUser,
       canConfirmCut,
@@ -1050,9 +1120,14 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       <>
         {knifeUndoButton}
         {offersCircling && <CirclingButton circling={false} idPrefix="knife" onCircle={knife.circleCutLine} />}
+        {(drawingCut || knife.flow === KNIFE_FLOW.SelectingTarget) && (
+          <button type="button" data-testid="knife-clear" disabled={!drawingCut} onClick={onClearTarget}>
+            {KNIFE_STRINGS.clear}
+          </button>
+        )}
       </>
     ),
-    [knifeUndoButton, offersCircling, knife.circleCutLine],
+    [knifeUndoButton, offersCircling, knife.circleCutLine, drawingCut, knife.flow, onClearTarget],
   );
   // **帯へ押し込む条件は「店の真実（いま構えている道具）」と AND する**（手直し 3 回目）。
   // 道具の `flow` は自分の state なので、`activeTool` が外れてから畳まれるまで **1 コミット
@@ -1187,6 +1262,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       held={held}
       pieceAreas={pieceAreas}
       smallestIndex={smallestIndex}
+      islands={islands}
       targetName={knifeTargetDisplayName}
       twoPiecesNote={twoPiecesNote}
       onMapPointerDown={onMapPointerDown}
@@ -1211,6 +1287,8 @@ interface KnifeToolChromeProps<S> {
   readonly pieceAreas: readonly string[] | undefined;
   /** 小さい方の枠を付ける片（FR-93）。板の面積と同じ数で決める。 */
   readonly smallestIndex: number | undefined;
+  /** 行き先を変えられる飛び地の一覧（B69）。 */
+  readonly islands: IslandChoicesProps | undefined;
   /** 切る前の地物の名前（「○○として残る」の 1 文）。 */
   readonly targetName: string | undefined;
   /** 穴・飛び地で 2 つにまとまる注記（V10 ③④）。 */
@@ -1303,6 +1381,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
           smallestIndex={props.smallestIndex ?? 0}
           selectedIndex={knife.state.selectedIndex}
           areas={props.pieceAreas}
+          islands={props.islands}
           targetName={props.targetName}
           // 「2 つにしか分かれません」は **開いた線のときだけ**（閉じた線はどの面でも囲みの
           // 内と外の 2 つなので的外れ。設計適合 1-1。次の一手の側と同じ条件）。
@@ -1312,6 +1391,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
           beyondNote={
             knife.state.result.cutsBeyondLine === true ? KNIFE_STRINGS.beyondLineNote : null
           }
+          refusal={knife.message}
           onSelect={(index) => knife.selectInheritor(index)}
           onConfirm={() => knife.confirmInheritor()}
           onCancel={() => knife.cancel()}

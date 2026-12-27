@@ -166,13 +166,9 @@ describe('B178: 0 年以外の年で 1 件消しても、色の変わらない�
     expect(DEFAULT_PALETTE.baseColors.includes(s5.color.fillColor)).toBe(true);
   });
 
-  it('合成データ 300 件（隣り合わない。パレットに無い色）を色をそろえてから 3000 年に 1 件消す: 錨は増えない', () => {
-    const raw = buildSyntheticProject(buildEmptyProject(), 300);
-    // そろえる前（B178 の報告の形）: 全部が塗り直され、残り 299 件に 3000 年の錨ができる。
-    const before = deleteAt(raw, 'syn-0010', 3000);
-    expect(anchorCount(before.after)).toBe(299 * 2);
-    // そろえた後: 塗り直す面が無く、錨は増えない。
-    const root = paintConsistentlyAtYear0(raw);
+  it('E2E の合成データ 300 件（隣り合わない）から 3000 年に 1 件消す: パレットの色なので錨は増えない', () => {
+    const root = buildSyntheticProject(buildEmptyProject(), 300);
+    expect(featuresAt(root, Y0).every((f) => DEFAULT_PALETTE.baseColors.includes(f.color.fillColor))).toBe(true);
     expect(anchorCount(root)).toBe(300);
     const { command, wrapped, after } = deleteAt(root, 'syn-0010', 3000);
     expect(wrapped).toBe(command);

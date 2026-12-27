@@ -245,6 +245,8 @@ export type IntervalRejectReason =
   | { readonly code: 'deleteChangesNothing'; readonly at: TimePoint }
   /** 開始の入力は変わったが、後始末をすると記録が元と同じになる（B370）。 */
   | { readonly code: 'startLeavesRecordsUnchanged' }
+  /** 終わりの入力は変わったが、`nextStart` に始まる次の歴史の錨まで途切れずに続くままなので、存在する期間は元と同じ（B571）。 */
+  | { readonly code: 'endLeavesPeriodUnchanged'; readonly nextStart: TimePoint }
   /** 新しい存続期間では、一緒に保存する名前などを書く年に地物が存在しない（B29）。 */
   | { readonly code: 'absentAtSaveTime'; readonly at: TimePoint }
   /** 名前などを書く年に効いている歴史の錨と、存続期間を直す歴史の錨（`anchorStart` に始まる）が別（B29）。 */
@@ -253,12 +255,9 @@ export type IntervalRejectReason =
   | { readonly code: 'startPassesSaveTime'; readonly at: TimePoint };
 
 /*
- * 詳細文書（いまの作業メモ）に専用の dispatch 口があった（DetailDocumentDispatch /
- * DetailDocumentEditIntent）。**増分 2 で無くした**（N-46 / 設計書 §C.6 の「保存の対象」）。
  * 作業メモは {@link PropertyEditValues.detailDocument} として、名前・種別ラベル・参照名・
- * 見た目と同じ 1 本の保存経路を通る。
- * こうすると「押さないと保存されない」場所が画面に 1 つになり、名前と文書を続けて直しても
- * **取り消しは 1 手**で済む（以前は別々の取り消し単位だった）。
+ * 見た目と同じ 1 本の保存経路を通る（N-46 / 設計書 §C.6 の「保存の対象」）。名前とメモを
+ * 続けて直しても、取り消しは 1 手で済む。
  */
 
 /**
