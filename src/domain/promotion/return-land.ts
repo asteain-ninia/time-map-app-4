@@ -990,8 +990,6 @@ export function returnLandToParents(
     const absentDirectDomain = absentDirectDomainOf(current, parentId, mint, calendar);
     const written = rewriteFrontSpans(current, afterIndex, new Map([[parentId, losses.get(parentId)!]]), beforeIndex, existedBefore, existence, existedBefore, mint, (front) => {
       const { span } = front;
-      // 編集の前に上位領域が存在しなかった年には触らないので（{@link planSpan}）、その境でも割る。
-      front.cutAtEnds(existenceIntervals(existedBefore, parentId));
       // 上位領域を指す集約地物の記録の境と、その集約地物が編集の前後に存在する年の境でも割る（1 枚の面に戻すかを、片の
       // 始まりの年で決めるので。{@link untouchedAggregatePointsAt}）。
       for (const id of aggregatesPointingWithin(afterIndex, parentId, span, calendar)) {
