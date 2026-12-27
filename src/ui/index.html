@@ -2,10 +2,14 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <!-- Offline-only: restrict to local resources, no network. -->
+    <!--
+      Offline-only: restrict to local resources, no network.
+      On a file: page, 'self' matches every file: URL, including file://other-pc/share.
+      The app embeds its own images as data: URLs, so img-src leaves 'self' out.
+    -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:;"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>gimoza</title>

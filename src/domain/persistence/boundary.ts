@@ -79,6 +79,16 @@ export const MSG_VERSION_INCOMPATIBLE =
 export const MSG_INVALID =
   PERSISTENCE_MESSAGES.invalid;
 
+/**
+ * 誤りをこの件数まで集めたら検査をやめる（B926）。全部を集めると、小さく圧縮されたファイルでも誤りの一覧だけで
+ * メモリを使い切る。画面は件数も中身も出さず、一覧は原因を調べるときに先頭を見るためだけにある。
+ * 数えるのは、zod が `errorMap` に文を尋ねる誤りだけである。`message` を付けた誤り（番号の重複など）は最後まで調べる。
+ */
+export const MAX_PARSE_ISSUES = 100;
+
+/** 検査を途中でやめるために投げる印。{@link parseManifest} の外へは出ない。 */
+class TooManyIssues extends Error {}
+
 // --- the boundary entry point -----------------------------------------------
 
 /** Shallow read of the `version` field without trusting the rest of the value. */
@@ -113,15 +123,27 @@ export function parseManifest(input: unknown): ParseResult {
     };
   }
 
-  const parsed = manifestSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      outcome: PARSE_OUTCOME.Invalid,
-      issues: toIssues(parsed.error),
-      message: MSG_INVALID,
-    };
+  const invalid = (issues: readonly ParseIssue[]): ParseResult => ({
+    outcome: PARSE_OUTCOME.Invalid,
+    issues: issues.slice(0, MAX_PARSE_ISSUES),
+    message: MSG_INVALID,
+  });
+  const found: ParseIssue[] = [];
+  // Zod には途中でやめる指定が無いので、誤りの文を作るたびに呼ばれる所で数えて抜ける。
+  const errorMap: z.ZodErrorMap = (issue, ctx) => {
+    found.push({ path: [...(issue.path ?? [])], message: ctx.defaultError });
+    if (found.length >= MAX_PARSE_ISSUES) throw new TooManyIssues();
+    return { message: ctx.defaultError };
+  };
+  try {
+    const parsed = manifestSchema.safeParse(input, { errorMap });
+    return parsed.success
+      ? { outcome: PARSE_OUTCOME.Ok, manifest: parsed.data }
+      : invalid(toIssues(parsed.error));
+  } catch (error) {
+    if (error instanceof TooManyIssues) return invalid(found);
+    throw error;
   }
-  return { outcome: PARSE_OUTCOME.Ok, manifest: parsed.data };
 }
 
 /** True iff the result is the success branch (narrowing helper for callers). */

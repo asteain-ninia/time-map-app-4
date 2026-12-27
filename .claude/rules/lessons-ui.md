@@ -260,3 +260,9 @@ paths:
 - 誤った道の兆候: `toolShowsVertexHandles` が偽になると `editHandles` は `[]` を返すので、［動かす］で引いている間の輪郭まで消え、離した瞬間に飛んで見える。確定は別の経路なので、離した後の座標を確認する検査は全部成功したまま通る。観測の口（`editPreviewActive`）も同じ述語を読んでいて一緒に誤った結果になる。
 - 確かめ方: 引いている途中で、描いた線の数（`__E2E__.getPrimitiveCounts().line`）が増えることを確認する（`hasLivePreview` は道具を見なくなったので、輪郭が消えても真のまま）。`e2e/move-tool-and-select-pan.spec.ts`「引いている間は下書きが出て」、`src/ui/map/active-feature-handles.test.ts` の `buildFeatureMovePreviewPrimitives`。
 - 検査: 未整備。手で確かめる。
+
+### 5.126 ファイルの中の文字列を、画像を読み込める CSS の欄へ渡さない
+- 正しい道: ファイルから来た色は `backgroundColor` に渡す。`backgroundColor` は色しか受け付けない。Content-Security-Policy の `img-src` に `'self'` を入れない。`file:` で開いたページでは、`file://ほかのPC/共有フォルダ` も `'self'` に当たる。
+- 誤った道の兆候: `style={{ background: 色 }}` と書いている。`background` は `url()` を受け付けるので、色の欄に `url("file://相手のPC/…")` と書いたファイルを開くと、一覧に出しただけで Windows が相手の PC へ接続し、サインインの情報を送ろうとする。「CSP が外を止めている」と、`https:` だけで確かめている。
+- 確かめ方: `src/ui/untrusted-file-values.test.tsx`。
+- 検査: `eslint.config.js` の `loadingStyleRestrictedSyntax`（`style` の `background`・`backgroundImage` などへ、直書きでない値を渡すと止まる）。変数に入れてから `style` に渡す形は止まらない。CSP の側で止まる。
