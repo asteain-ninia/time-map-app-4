@@ -193,7 +193,8 @@ export async function settleRender(page: Page): Promise<void> {
 /**
  * マウスとキーを押す前に、前の操作の描き直しが済むのを待つようにする。
  *
- * Electron 45（Chromium 156）は、溜まっている入力を React の描き直し（`MessageChannel`）より先に処理する。
+ * Electron 45（Chromium 156）は、クリックや打鍵の後、次の画面が出るまでほかの仕事を後回しにする（Chromium の
+ * `DeferRendererTasksAfterInput`）。React の描き直し（`MessageChannel`）も後回しになり、次の入力のほうが先に届く。
  * 検査は数ミリ秒の間隔で押すので、ツールのボタンの直後に地図を押すと、前のツールがそのクリックを受け取る。
  * 人の操作の間隔では起きない。
  */
@@ -276,6 +277,7 @@ export async function confirmDeleteIfAsked(page: Page): Promise<void> {
   // **増分 7**: 削除の確認は「影響の一覧」の板になった（設計書 §A.3 / 中身 6）。
   // 器は地物・錨・輪郭・頂点の削除で 1 つなので、ここも 1 か所で受ける。
   const impact = page.getByTestId('delete-impact-confirm');
+  await settleRender(page);
   if ((await impact.count()) > 0) {
     await impact.first().click();
     await expect(page.getByTestId('delete-impact')).toHaveCount(0);
@@ -434,6 +436,9 @@ export async function answerDraftDiscardIfAsked(
   answer: 'yes' | 'no',
 ): Promise<boolean> {
   const button = page.locator(`[data-testid$="-draft-discard-${answer}"]`);
+  // ツールのボタンを押した直後は、確認の画面がまだ描かれていない。ここで「出ていない」と読むと、後から出た画面が
+  // 次のクリックを遮る。
+  await settleRender(page);
   if ((await button.count()) === 0) return false;
   await button.first().click();
   await expect(page.locator('[data-testid$="-draft-discard-confirm"]')).toHaveCount(0);
@@ -1154,6 +1159,7 @@ export async function listedFeatureCount(page: Page): Promise<number> {
  */
 export async function confirmRingDeleteIfAsked(page: Page): Promise<void> {
   const confirm = page.getByTestId('ring-delete-impact-confirm');
+  await settleRender(page);
   if ((await confirm.count()) === 0) return;
   await confirm.first().click();
   await expect(page.getByTestId('ring-delete-impact')).toHaveCount(0);
@@ -1171,6 +1177,7 @@ export async function confirmRingDeleteIfAsked(page: Page): Promise<void> {
  */
 export async function confirmReparentDialogIfOpen(page: Page): Promise<boolean> {
   const dialog = page.getByTestId('reparent-options-dialog');
+  await settleRender(page);
   if ((await dialog.count()) === 0) return false;
   const confirm = page.getByTestId('reparent-options-confirm');
   if (await confirm.isEnabled().catch(() => false)) {
