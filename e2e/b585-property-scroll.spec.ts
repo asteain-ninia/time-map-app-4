@@ -94,6 +94,32 @@ test('B585: 終了年を入力して案内が増えても、入力中の欄と�
   }
 });
 
+test('B585: 1920×1080 では、名前から存続期間の行までがスクロールせずに見える。仕切りを動かした後は、その高さを保つ', async () => {
+  test.setTimeout(120_000);
+  const { app, page } = await launchApp();
+  try {
+    await twoFacesAt1450(page);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    const inView = (): Promise<boolean> =>
+      page.evaluate(() => {
+        const rect = (id: string): DOMRect => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
+        const body = rect('property-panel-body');
+        return rect('basic-info').top >= body.top && rect('existence-row').bottom <= body.bottom + 1;
+      });
+    await expect.poll(inView).toBe(true);
+
+    const list = page.getByTestId('sidebar-panel-list');
+    const height = (): Promise<number> => list.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    await page.getByTestId('sidebar-splitter').press('End');
+    const chosen = await height();
+    expect(chosen).toBeGreaterThan(400);
+    await page.getByTestId('sidebar-tab-properties').click();
+    expect(await height()).toBe(chosen);
+  } finally {
+    await app.close();
+  }
+});
+
 test('B593: 下までスクロールしていても、別の地物を選ぶと先頭へ戻る', async () => {
   const { app, page } = await launchApp();
   try {
