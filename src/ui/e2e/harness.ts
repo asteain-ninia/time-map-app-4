@@ -36,7 +36,7 @@ export type LoadProjectOutcome = 'loaded' | 'not-loaded' | 'busy';
 /** ハーネスが提供する操作の一覧。足すときはここに型を足し、所有する部品が登録する。 */
 export interface E2eHarnessActions {
   /**
-   * 絶対パスの .gimoza を、メニューの「開く」と同じ流れ（未保存ガード → 読込 → 修復判定 →
+   * 絶対パスの .gimoza を、メニューの「開く」と同じ流れ（未保存ガード → 読み込み → 修復判定 →
    * reflect → 保存先の昇格）で読み込む。所有者: ui/file-ops/FileOpsController。
    */
   readonly loadProject: (projectPath: string) => Promise<LoadProjectOutcome>;
@@ -130,8 +130,8 @@ export function registerE2eObservation(
 }
 
 /**
- * 操作を 1 つ登録し、解除関数を返す。ブリッジが無ければ何もしない（解除も no-op）。
- * 置き場は観測と同じ `window.__E2E__` で、解除の規則も観測と同じ。
+ * 操作を 1 つ登録し、解除関数を返す。ブリッジが無ければ何もしない（解除も no-op）。登録先は観測と
+ * 同じ `window.__E2E__` で、解除の規則も観測と同じ。
  */
 export function registerE2eHarnessAction<K extends keyof E2eHarnessActions>(
   host: object,

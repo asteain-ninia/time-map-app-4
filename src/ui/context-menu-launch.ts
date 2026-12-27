@@ -40,8 +40,9 @@ export interface MenuLaunchPorts {
   readonly getRoot: () => DomainProject;
   readonly getTime: () => TimePoint;
   /**
-   * 地物をすべての年から削除（影響のダイアログから）。**メニューが出した地物**の id を渡す ―― 道具が描きかけを
-   * 持っているあいだの右クリックは選択を動かさないので、いまの選択を消すと、押していない地物が相手になる。
+   * 地物をすべての年から削除する（影響ダイアログから）。**メニューを開いた対象の地物**の id を渡す。ツールに
+   * 描きかけがあるあいだの右クリックは選択を動かさないため、現在の選択を消すと、右クリックしていない地物が
+   * 削除対象になる。
    */
   readonly deleteFeature: (featureId: FeatureId) => void;
   /** The runEditDelete vertex branch, fed the intent's own payload (FR-88). */
@@ -63,8 +64,9 @@ export interface MenuLaunchPorts {
    */
   readonly createAnchorHere?: ((featureId: FeatureId) => void) | undefined;
   /**
-   * メニューが出した地物を選んで、道具を替える（分割→knife / 所属変更→reparent / 結合→merge）。描きかけがあるあいだの
-   * 右クリックは選択を動かさないので、いまの選択に任せると、押していない地物が選ばれたまま道具だけが替わる（B386）。
+   * メニューを開いた対象の地物を選んで、ツールを切り替える（分割→knife / 所属変更→reparent / 結合→merge）。
+   * 描きかけがあるあいだの右クリックは選択を動かさないため、現在の選択のままにすると、右クリックしていない地物が
+   * 選ばれたままツールだけが切り替わる（B386）。
    */
   readonly armEditTool: (tool: ToolId, featureId: FeatureId) => void;
   /** The FR-33 live unshare launcher (ONE composite undo unit + selection remap). */
@@ -190,7 +192,7 @@ export function launchMenuItem(
   }
 }
 
-/** 道具を替えるのと一緒に選択も移すので、プロパティと同じく、もう居ない地物なら何もしない。 */
+/** ツールの切り替えと同時に選択も移すので、プロパティと同じく、すでに存在しない地物なら何もしない。 */
 function armToolOnLive(tool: ToolId, featureId: FeatureId, ports: MenuLaunchPorts): void {
   if (!featureExistsAt(ports.getRoot(), ports.getTime(), featureId)) return;
   ports.armEditTool(tool, featureId);

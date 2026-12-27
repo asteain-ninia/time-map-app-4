@@ -4,7 +4,10 @@ import { sameStringList } from './ids';
 import type { Ring } from './ring';
 import { getVertex, type VertexStore } from './vertex';
 
-/** 2 つの輪の並びが、同じ頂点を同じ順に引き、一周の輪なら内側の極も同じか。輪の id と入れ子は見ない。 */
+/**
+ * 2 つの輪の並びが、同じ頂点を同じ順に参照し、一周の輪なら内側の極も同じかどうかを判定する。輪の id と
+ * 入れ子は比較しない。
+ */
 export function sameRingOutlines(a: readonly Ring[], b: readonly Ring[]): boolean {
   return a === b || (a.length === b.length && a.every((ring, i) =>
     ring.circlingSide === b[i]!.circlingSide && sameStringList(ring.vertexIds, b[i]!.vertexIds)));

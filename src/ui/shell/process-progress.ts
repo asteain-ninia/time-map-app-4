@@ -9,9 +9,9 @@ export const PROGRESS_DELAY_MS = 120;
 const FRAME_BUDGET_MS = 16;
 
 /**
- * 進行を画面に出さない計算の、1 区切りの長さ。区切りごとの時間の目安は 10ms で、GC の停止などで 1 歩が長くなる分の
- * 余裕を残してある。これより短くしても、10ms を超える区切りの回数は減らず、終わるまでのコマ数だけが増える
- * （`docs/現状.md` の B324 の残り）。
+ * 進行状況を画面に表示しない計算の、1 区切りの時間。区切りごとの時間の目安は 10ms で、GC の停止などで 1 ステップが
+ * 長くなる分の余裕を残してある。これより短くしても、10ms を超える区切りの回数は減らず、完了までのフレーム数だけが
+ * 増える（`docs/現状.md` の B324 の残り）。
  */
 export const BACKGROUND_SLICE_MS = 6;
 
@@ -108,10 +108,10 @@ export function runProcessSteps<T, P extends ProcessProgress | void = ProcessPro
 }
 
 /**
- * 進行を画面に出さない計算を、区切りごとに画面へ譲りながら最後まで進める（ファイルを開いた後の知らせの計算）。
- * 確定の計算と違い、最初の 1 歩も画面を 1 枚描かせてから始め、どの区切りも {@link BACKGROUND_SLICE_MS} で譲るので、
- * 走っている間も操作は止まらない。`isCurrent` が偽になったら次の区切りで止まり、`onFinished` には `undefined` を渡す。
- * 計算が投げた例外は `onError` に渡す（`isCurrent` が偽なら渡さない）。
+ * 進行状況を画面に表示しない計算を、区切りごとに描画へ処理を譲りながら最後まで進める（ファイルを開いた後の通知の
+ * 計算）。確定の計算と違い、最初の 1 ステップも画面を 1 フレーム描画させてから始め、どの区切りも
+ * {@link BACKGROUND_SLICE_MS} で処理を譲るため、実行中も操作は止まらない。`isCurrent` が偽になったら次の区切りで
+ * 停止し、`onFinished` には `undefined` を渡す。計算が投げた例外は `onError` に渡す（`isCurrent` が偽なら渡さない）。
  */
 export function runBackgroundSteps<T>(
   steps: Generator<void, T, void>,

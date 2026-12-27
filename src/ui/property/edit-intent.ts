@@ -68,9 +68,9 @@ export function sameTextValues(a: PropertyEditValues, b: PropertyEditValues): bo
 }
 
 /**
- * 打ちかけの値を、新しい確定値の上へ移す。元にした値（`from`）から変えた項目だけを残し、変えていない項目は
- * 新しい確定値（`to`）に合わせる。変えていない項目まで残すと、保存したときに自動配色などの変更を古い値で
- * 上書きする。
+ * 入力途中の値を、新しい確定値へ移す。元にした値（`from`）から変更した項目だけを残し、変更していない項目は
+ * 新しい確定値（`to`）に合わせる。変更していない項目まで残すと、保存したときに自動配色などの変更を古い値で
+ * 上書きしてしまう。
  */
 export function rebasePropertyValues(
   draft: PropertyEditValues,

@@ -97,8 +97,8 @@ export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
   }, [boardOpen, store]);
   // 「捨てる」と答えられたあとの移動を、自分の関門で止めないための印。
   const passingRef = useRef(false);
-  // 止めている移動（行き先と続き）。板が開いているあいだに次の移動を頼まれたら差し替える ――
-  // レールを引いている途中で板が開いても、行き先は離した位置である（元の年へ引き戻して離したなら
+  // 保留中の移動（移動先と後続処理）。板が開いているあいだに次の移動を要求されたら差し替える。
+  // レールを引いている途中で板が開いても、行き先は離した位置になる（元の年へ引き戻して離したなら
   // 動かない）。年の板でなければ読まれない。
   const heldRef = useRef<{
     readonly time: TimePoint;

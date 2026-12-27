@@ -23,8 +23,8 @@ export interface SettingsDraftProbe {
   /** 記録と時点がこうなると入力が失われるか（編集対象の地物・錨・年が替わる）。確定済みの姿が変わるだけなら、入力した項目は残る。 */
   readonly wouldLose: (feature: Feature | null, series: AnchorSeries | null, time: TimePoint) => boolean;
   /**
-   * 設定の画面で捨てると答えた入力を捨てる。記録が通った直後に、同じ操作の中で呼ぶ（描き直しが
-   * 先に走ると、寄った年でもう一度聞く）。
+   * 確認画面で破棄すると選択された入力を捨てる。記録が成功した直後に、同じ操作の中で呼ぶ（再描画が
+   * 先に走ると、移動先の年でもう一度確認が出てしまう）。
    */
   readonly discard: () => void;
 }
@@ -32,10 +32,10 @@ export interface SettingsDraftProbe {
 export type DraftStatusListener = (featureId: FeatureId | null) => void;
 
 /**
- * 記録を変える操作を、打ちかけの板で止める口（B156）。素性欄が `featureId` の打ちかけを抱えていれば、
- * 板を出して `true` を返す（`proceed` は［入力中の内容を破棄］を選んだときだけ走る）。抱えていなければ
- * 何もせず `false` を返す（呼び出し側がそのまま続ける）。`proceed` が長い計算か重なりの解決で止まるなら偽を返し、後で確定した
- * ときに `discard` を呼ぶ（捨てると答えた入力について、もう一度聞かない）。
+ * 記録を変更する操作の前に、入力破棄の確認ダイアログを出して止める関数（B156）。素性欄に `featureId` の未確定の
+ * 入力があれば、確認ダイアログを出して `true` を返す（`proceed` は［入力中の内容を破棄］を選んだときだけ実行する）。
+ * なければ何もせず `false` を返す（呼び出し側がそのまま処理を続ける）。`proceed` が長い計算や重なりの解決で
+ * 中断されるなら偽を返し、後で確定したときに `discard` を呼ぶ（破棄すると回答した入力について、再度確認しない）。
  */
 export type DraftChangeGuard = (
   featureId: FeatureId,
@@ -45,7 +45,10 @@ export type DraftChangeGuard = (
     readonly keepDraftIfRefused?: boolean;
     /** 答えの時点の照合。偽なら入力を残し、`proceed` も走らせない。 */
     readonly validateBeforeDiscard?: () => boolean;
-    /** 入力を残し、`proceed` を走らせないと決まったときに 1 回だけ走る（［元の場所に戻る］と答えた・別の確認が既に開いていた）。 */
+    /**
+     * 入力を残し、`proceed` を実行しないと決まったときに 1 回だけ呼ばれる（［元の場所に戻る］が選ばれた場合や、別の
+     * 確認がすでに開いていた場合）。
+     */
     readonly onKept?: (() => void) | undefined;
   },
 ) => boolean;
@@ -117,17 +120,17 @@ export class PropertyDraftStatusStore {
   }
 
   /**
-   * 時刻レール・地図の右クリック・素性欄のボタンから記録を変える前に通す、**入口 1 か所**
-   * （教訓 5.75）。止めた（板を出した）なら `true`。
+   * 時刻レール・地図の右クリック・素性欄のボタンから記録を変更する前に通す、**入口 1 か所**（教訓
+   * 5.75）。止めた（確認ダイアログを出した）なら `true` を返す。
    */
   askBeforeChange(...args: Parameters<DraftChangeGuard>): boolean {
     return this.guard?.(...args) ?? false;
   }
 
   /**
-   * 素性欄が、捨てる前の確認を出す・下ろす。確認の画面は素性欄の中でなく、ほかの確認と
-   * 同じ場所（`PropertyDraftConfirm`）が画面全体を覆って出す。素性欄は名前の入力の間
-   * 隠れることがあり、中に出すと確認ごと隠れる。
+   * 素性欄が、入力を破棄する前の確認を表示・非表示にする。確認画面は素性欄の中ではなく、ほかの
+   * 確認と同じ場所（`PropertyDraftConfirm`）で画面全体を覆って表示する。素性欄は名前の入力中に
+   * 隠れることがあり、中に出すと確認画面ごと隠れてしまうため。
    */
   setDiscardConfirm(view: DraftDiscardConfirmView | null): void {
     if (this.discardConfirm === view) return;

@@ -65,9 +65,9 @@ export function resolveRing(store: VertexStore, ring: Ring): GeoRing | undefined
 }
 
 /**
- * `point` を、解決済みの輪 `ring` と同じ周へ寄せる（360 度の整数倍だけ動かす）。地図の押下は画面に見えている
- * 経度（何周ぶんでもありうる）で来て、輪は記録の周に居る。輪の先頭の頂点でなく経度の範囲の中央へ寄せるので、
- * 180 度より広い輪でも、輪の内側の点は輪と同じ周に入る。
+ * `point` を、解決済みの輪 `ring` と同じ周へ寄せる（360 度の整数倍だけ動かす）。地図上のクリックは画面に
+ * 表示されている経度（何周分でもありうる）で渡され、輪は記録された周にある。輪の先頭の頂点ではなく経度の
+ * 範囲の中央へ寄せるので、180 度より広い輪でも、輪の内側の点は輪と同じ周に入る。
  */
 export function onBranchOfRing(point: WorldCoordinate, ring: GeoRing): WorldCoordinate {
   return createCoordinate(anchorLonToRef(point.lon, ringLonExtentCenter(ring)), point.lat);
@@ -84,8 +84,8 @@ export function strictlyInsideRing(point: WorldCoordinate, ring: GeoRing): boole
 }
 
 /**
- * `point` が輪 `ring` の内側にあるか（境の上は外）。世界を一周する輪は、記録された極の側まで内側に数える。
- * 頂点の引けない輪と、記録どおりに一周しない輪は、内側を持たない。
+ * `point` が輪 `ring` の内側にあるか（境界上は外側）。世界を一周する輪は、記録された極の側まで内側として
+ * 数える。頂点を参照できない輪と、記録どおりに一周しない輪は、内側がないものとする。
  */
 export function ringEncloses(ring: Ring, store: VertexStore, point: WorldCoordinate): boolean {
   if (ring.circlingSide === undefined) {

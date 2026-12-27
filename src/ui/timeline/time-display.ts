@@ -183,8 +183,8 @@ export function clampToRange(
   const c = normalize(candidate, calendar);
   const lo = normalize(min, calendar);
   const hi = normalize(max, calendar);
-  // 端へ寄せるときは **境界の値をそのまま返す**（月日を補わない, U-14 / 教訓 5.18）。
-  // y/m/d へ展開して返すと、範囲外へ送った瞬間に現在時刻へ「1月1日」が生える。
+  // 端へ寄せるときは **境界の値をそのまま返す**（月日を補わない。U-14 / 教訓 5.18）。y/m/d へ
+  // 展開して返すと、範囲外へ移動した瞬間に現在時刻に「1月1日」が付与されてしまう。
   if (compareNormalized(c, lo) < 0) return min;
   if (compareNormalized(c, hi) > 0) return max;
   return candidate;

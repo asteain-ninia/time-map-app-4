@@ -107,13 +107,13 @@ export function resolveDisplayControl(
 }
 
 /**
- * 表示制御の入力から U19 の `EvaluatedArea[]` 描画バッチまでを通す純粋関数である。
- * N、M、起点、強調、あるいはツリーや頂点が変わるたびにこの関数を再実行し、結果を U19 へ渡し
- * 直すことで、スライダー操作を実際の描画に反映させる（教訓 5.5）。
- * `toEvaluatedAreas` が `ResolvedDisplayShape.shape` を変更せずにそのまま渡すため、
- * U19 が描画する形状は U34 が U08 を通じて解決した形状とバイト単位で一致する（受け入れ基準5、
- * 教訓 5.29）。`presentationFor` は地物ごとのスタイル、ラベル、選択状態を返す。
- * FR-43 の強調のため、`verdict` や `emphasized` に応じて分岐してよい。
+ * 表示制御の入力を受け取り、U19 の `EvaluatedArea[]` 描画バッチを生成する純粋関数である。N、M、
+ * 起点、強調、あるいはツリーや頂点が変わるたびにこの関数を再実行し、結果を U19 へ渡し直すことで、
+ * スライダー操作を実際の描画に反映させる（教訓 5.5）。`toEvaluatedAreas` が
+ * `ResolvedDisplayShape.shape` を変更せずにそのまま渡すため、U19 が描画する形状は U34 が U08 を
+ * 通じて解決した形状とバイト単位で一致する（受け入れ基準5、教訓 5.29）。`presentationFor` は
+ * 地物ごとのスタイル、ラベル、選択状態を返す。FR-43 の強調のため、`verdict` や `emphasized` に
+ * 応じて分岐してよい。
  */
 export function buildDisplayAreas(
   forest: Forest,

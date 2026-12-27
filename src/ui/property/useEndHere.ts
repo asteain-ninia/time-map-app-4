@@ -1,5 +1,5 @@
-// 「この年で終了する」と、時刻レールの右クリック（歴史の錨の開始年を変える・錨を消す・この錨で終わらせる）を
-// 確定へ結ぶ hook。確認の板を開いている間の状態も持つ。組み立て（App.tsx）が 1 か所で呼ぶ。
+// 「この年で終了する」と、時刻レールの右クリック（歴史の錨の開始年変更・削除・この錨での終了）を
+// 確定処理へつなぐ hook。確認ダイアログを開いている間の状態も持つ。App.tsx の 1 か所で呼ぶ。
 
 import {
   useCallback,
@@ -112,10 +112,10 @@ export function useEndHere({
   const commitEndHere = useCallback(
     (featureId: FeatureId, at: TimePoint, name: string, discardedDraft?: string, discard?: () => void): boolean => {
       const s = store.getState();
-      // いまの年に効いている、この地物自身の錨。押す前の板（`planEnding`）と同じ `resolveAt` で引く
-      // （教訓 §5.44）。下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、終わりはこの地物の
-      // 錨にだけ打ち、上位領域の錨は書き換えない。効いている錨が無ければ、まだ始まっていない・もう存在しない、
-      // のどちらかを言う（B142 で直した。以前は空の名前で「親の「」が持っている」と、事実と違う理由を言っていた）。
+      // 現在の年に有効な、この地物自身の錨。押す前の確認画面（`planEnding`）と同じ `resolveAt` で取得する（教訓 §
+      // 5.44）。下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ため、終了はこの地物の錨にだけ記録し、
+      // 上位領域の錨は書き換えない。有効な錨が無ければ、まだ始まっていない・もう存在しない、のどちらかを返す（B142
+      // で修正。以前は空の名前で「親の「」が持っている」と、事実と違う理由を出していた）。
       const target = endHereTargetOf(s.domain, featureId, at, calendar);
       if (target.kind === 'refused') {
         statusMessageStore.failure(target.message);
@@ -125,8 +125,8 @@ export function useEndHere({
       // **黙らない**（手直し 3 回目 / 締め D）: より新しい年の歴史の錨で再び存在する・下位領域を
       // 全て失った集約地物が一緒に終わるときは、状態行でもそう言う。確定と同じ 1 本で数える。
       const plan = planEnding(s.domain.histories, featureId, at, calendar);
-      // 一緒に終わった集約地物（終わる年・どの年にも存在しなくなるか・再び現れる年）は、押す前のダイアログと同じ材料から
-      // 言う（バグ狩り hunt6 の F4 の審査）。
+      // 一緒に終わった集約地物についての説明（終わる年・どの年にも存在しなくなるか・再び現れる年）は、押す前の
+      // ダイアログと同じデータから生成する（バグ狩り hunt6 の F4 の審査）。
       const cascadedText = cascadedDoneStatus(cascadedImpactsOf(s.domain, plan?.cascaded ?? [], calendar), calendar);
       const onRecorded = (): void => {
         // **終わらせても選択は保つ**（司令塔の決定 (12)）。確定後の選択の洗い直しは
@@ -143,7 +143,8 @@ export function useEndHere({
         // 同じ対象の終了でも、確定後の描画で道具が面を手放すことがある。
         operationResultRef.current = statusMessageStore.get();
       };
-      // 重なりの解決で止まったら（B131。終わらせるだけでは重なりは増えないので、普通は起きない）、その画面の確定が文を出す。
+      // 重なりの解決で止まった場合（B131。終了するだけでは重なりは増えないので通常は起きない）、その画面の確定処理が
+      // メッセージを表示する。
       return anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
         buildEndHereIntent(featureId, entry.anchor.id, at),
         {
@@ -188,7 +189,8 @@ export function useEndHere({
         buildDeleteAnchorIntent(featureId, entry.anchor.id),
         entry.start,
       ) ?? { cascaded: [], outcome: null };
-      // 確定が必ず断る歴史の錨（`describeAnchorDelete` の注記）は、板を開かずに断りの文を言う（素性欄の歴史の錨の表と同じ答え）。
+      // 確定時に必ず拒否される歴史の錨（`describeAnchorDelete` の注記）は、ダイアログを開かずに拒否の文言を表示する
+      // （素性欄の歴史の錨の表と同じ内容）。
       if (description.refusal !== undefined) {
         statusMessageStore.failure(description.refusal);
         return;
@@ -200,8 +202,8 @@ export function useEndHere({
 
   const [pendingEndHere, setPendingEndHere] = useState<EndHereHost['pendingEndHere']>(null);
 
-  // 押した時点で影響を数え、板が要るならその材料を返す（B385: 板を先に出し、
-  // 捨てる確認は承認の後）。板が要らなければ view は null。
+  // 押した時点で影響を調べ、確認ダイアログが必要ならその表示データを返す（B385: 確認ダイアログを
+  // 先に出し、破棄の確認は承認後に行う）。ダイアログが不要なら view は null。
   const prepareEndHere = useCallback(
     (featureId: FeatureId, at: TimePoint): { readonly name: string; readonly view: EndHereImpactView | null } => {
       const s = store.getState();
@@ -267,22 +269,22 @@ export function useEndHere({
   );
 
   /**
-   * 「終わったことにする」の入口（素性欄のボタン・地図の右クリック・時刻レールの右クリックが全部ここを通る）。
-   * 素性欄がその地物の打ちかけを抱えているときは、操作の前に打ちかけの板で聞く（B156）。
+   * 「終わったことにする」の共通の入口（素性欄のボタン・地図の右クリック・時刻レールの右クリックがすべてここを
+   * 通る）。素性欄にその地物の未保存の編集があるときは、操作の前に確認ダイアログで尋ねる（B156）。
    */
   const endFeatureHere = useCallback(
     (featureId: FeatureId, atOverride?: TimePoint): void => {
       if (store.getState().refuseEditDuringLoad()) return;
       // 押した時点を閉じ込める。板で聞いているあいだに年を動かしても、押した年で終わらせる。
       const at = atOverride ?? store.getState().currentTime;
-      // 影響を数えた時点の記録。確認を待つ間に記録が変わったら、数えた影響と
-      // 食い違う確定をしない（範囲5止める1。B400文で断る）。比べるのは記録の
-      // 同一性だけ: 年の移動・描き足し・道具の持ち替えは既存の流れが受け止める。
+      // 影響を調べた時点の記録。確認を待つ間に記録が変わったら、調べた影響と食い違う確定を行わない
+      // （範囲5止める1。B400 の文言で拒否する）。比較するのは記録の同一性だけ。年の移動・描き
+      // 足し・ツールの切り替えは既存の処理で扱う。
       const pressedDomain = store.getState().domain;
       const recordsStillCurrent = (): boolean => store.getState().domain === pressedDomain;
       const onChanged = (): void => statusMessageStore.failure(DEFERRED_INTENT_CHANGED);
-      // B385 所有者の決まり: 影響の確認を先に出し、決めてから捨てる確認を聞く。
-      // 影響でやめれば、描きかけも打ちかけも何も消えない。
+      // B385 所有者の決まり: 影響の確認を先に出し、決めてから破棄の確認を行う。影響の確認で
+      // キャンセルすれば、作成途中の図形も入力途中の内容も消えない。
       const { name, view } = prepareEndHere(featureId, at);
       const proceed = (): void => {
       // 捨てる確認を聞く前に断る（断る操作のために入力・描きかけを捨てさせない）。
@@ -293,8 +295,8 @@ export function useEndHere({
       // 控えは影響を承認した時点で取り直す（板の間に描き足した分も捨てる確認で聞く）。
       const before = store.getState();
       const willLoseDrawing = (live: typeof before): boolean => {
-        // 追加の描きかけでは、見張りの基準（最後に選んでいた地物）へ選択が
-        // 戻るだけなら押しのけと読まない。基準が空なら従来どおり押しのけになる。
+        // 追加の作成途中の状態では、監視の基準（最後に選択していた地物）へ選択が戻るだけなら、
+        // 押しのけとは判定しない。基準が空なら従来どおり押しのけとみなす。
         const displacedBySelection = selectionDisplacesDrawing(
           live.activeFeature,
           featureId,
@@ -314,10 +316,10 @@ export function useEndHere({
           heldTarget,
         );
       };
-      // B433: 道具に聞くかは右の欄の入力の有無と無関係に決める。確定できる描きかけがあり、
-      // この終了で失うときだけ道具の確認を先に出す。
+      // B433: ツール側で確認するかどうかは右の欄の入力の有無とは無関係に決める。確定できる
+      // 作成途中の図形があり、この終了操作で失うときだけツールの確認を先に出す。
       const askToolFirst = readProjectDrawing(store) !== null && willLoseDrawing(before);
-      // 右の欄の捨てる確認の答えの時点でも記録を見直す。変わっていれば入力を
+      // 右の欄で入力を捨てるかどうかの確認に答えた時点でも、記録を見直す。変わっていれば入力を
       // 捨てる前に断り、入力を残す。
       const validateRecords = (): boolean => {
         if (recordsStillCurrent()) return true;
@@ -328,8 +330,9 @@ export function useEndHere({
         const commit = (discard?: () => void): boolean => commitEndHere(featureId, at, name, discardedDraft, discard);
         runEndHereGuarded(
           {
-            // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
-            // 入力は記録したときに捨てる。長い計算を取りやめたとき・断られたときに残すため（B490）。
+            // 一覧で別の行のメニューを開いても、入力中の内容は元の地物のままにし、終わらせる対象は
+            // 変えない。入力は記録が完了したときに捨てる。長い計算を取りやめたときや断られたときに
+            // 残すため（B490）。
             askBeforeChange: (id, proceed) => propertyDraftStatus.askBeforeChange(
               propertyDraftStatus.get() ?? id, proceed,
               { keepDraftIfRefused: true, validateBeforeDiscard: validateRecords }),
@@ -347,10 +350,10 @@ export function useEndHere({
         askProperty();
         return;
       }
-      // B385: 両方に打ちかけがあるなら道具から聞く。「続ける」なら右の欄には触れない。
-      // B423 と同じく、対象を掴んでいる形では承認後も描きかけを確定まで残す。対象そのものを
-      // 掴んでいない形（別地物・面/線の追加）で残すと、確定で選択が移って同じ描きかけを
-      // もう一度聞くので、そちらは答えた時点で捨てる。
+      // B385: 両方に入力途中の内容があるなら、作図ツール側から確認する。「続ける」を選んだら右の
+      // 欄には触れない。B423 と同じく、対象を直接扱っている場合は承認後も描きかけを確定まで残す。
+      // 対象そのものを扱っていない場合（別地物・面/線の追加）に残すと、確定時に選択が移って同じ
+      // 描きかけについてもう一度確認することになるため、そちらは答えた時点で捨てる。
       before.runAfterDraftSettled((discardedDraft) => {
         if (deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) askProperty(discardedDraft);
       }, true, 'action',

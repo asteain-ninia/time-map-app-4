@@ -89,7 +89,7 @@ export function composeRailMenu(input: RailMenuInput): readonly RailMenuItem[] {
         RAIL_STRINGS.menuEditAnchorItems,
         editReason ?? (input.soleAnchor ? RAIL_STRINGS.menuReasonNoOtherAnchor : null),
       ),
-      // 削除より上に置く（地図の右クリックと同じ順。「消す」と言われる操作の実体はたいてい終わり）。
+      // 削除より上に置く（地図の右クリックと同じ順。「消す」と呼ばれる操作の実体はたいてい終了）。
       item(
         RAIL_MENU_ITEM.EndAtAnchor,
         // **素性欄のボタンと同じ文**（`PROPERTY_STRINGS.endHereLabel`）を引く ―― 同じ操作を

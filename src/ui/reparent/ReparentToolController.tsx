@@ -240,7 +240,10 @@ export interface ReparentToolControllerProps<S> {
         features: readonly Feature[],
       ) => readonly string[])
     | undefined;
-  /** 後の年に行き先が移す地物の下へ入るので確定できないときの、断りの文（確定できるなら null）。年の計算は確定と同じ。 */
+  /**
+   * より新しい年に行き先が移す地物の下へ入るので確定できないときの、断りの文（確定できるなら null）。年の計算は確定と
+   * 同じ。
+   */
   readonly cycleNotice?:
     | ((
         destination: CarryDestination,
@@ -272,17 +275,16 @@ export function ReparentToolController<S>(
   const resolveRecordedFeatures = props.resolveRecordedFeatures;
   const resolveReservedIds = props.resolveReservedIds;
   const mapCameraInput = props.mapCameraInput ?? NOOP_MAP_CAMERA_INPUT;
-  // 右の欄から入っているあいだに見た印の組み合わせ。対象を離した（Escape・
-  // ［選択を解除］）あと、出所が右欄でなくなったことをきっかけに同じ印を
-  // 対象へ引き継ぎ直すと、対象が印の地物へ黙って替わる。印の組み合わせが
-  // 変わるか、道具を構え直すまでは引き継がない。
+  // 右の欄から開いているあいだに見た印の組み合わせ。対象を外した（Escape・［選択を解除］）あと、
+  // 出所が右欄でなくなったことをきっかけに同じ印を対象へ引き継ぎ直すと、対象が印の地物へ自動的に
+  // 替わる。印の組み合わせが変わるか、ツールを選び直すまでは引き継がない。
   const markedKeySeenFromPropertyRef = useRef<string | null>(null);
   const hostOnCommitted = props.onCommitted;
   const onCommitted = useCallback(
     (result: ProcessResult<S>, snapshot: AffiliationSnapshot, source: ReparentTargetSource) => {
-      // 右の欄からの確定が通ったら、見た印の組み合わせは忘れる。確定で
-      // 選び直しへ戻るので、残っている印がそのまま次の対象になる
-      // （Escape で対象を離したときとは違い、ここは作業の節目である）。
+      // 右の欄からの確定が完了したら、見た印の組み合わせを破棄する。確定で選び直しへ戻るので、
+      // 残っている印がそのまま次の対象になる（Escape で対象を外したときとは違い、ここは作業の
+      // 節目である）。
       if (source === REPARENT_TARGET_SOURCE.Property) {
         markedKeySeenFromPropertyRef.current = null;
       }
@@ -436,9 +438,8 @@ export function ReparentToolController<S>(
     }
     if (markedIds === undefined) return;
     if (markedKeySeenFromPropertyRef.current === markedKey) return;
-    // 印の組み合わせが変わったら、右の欄で見た組み合わせは役目を終える。
-    // 覚えたままだと、印がその組み合わせへ戻ったときに引き継ぎを止めて
-    // しまい、外した地物が対象に残る。
+    // 印の組み合わせが変わったら、右の欄で見た組み合わせは不要になる。保持したままだと、印がその
+    // 組み合わせへ戻ったときに引き継ぎを止めてしまい、外した地物が対象に残る。
     markedKeySeenFromPropertyRef.current = null;
     if (markedIds.length === 0) {
       // **印を全部外したら道具も対象を離す**（司令塔の決定 (6)）。逆ではない ――
@@ -519,8 +520,8 @@ export function ReparentToolController<S>(
   );
 
   /**
-   * 候補として選べるか（板のツリーが使う）。**確定と同じ述語**（`isLegalNewParent`）を
-   * 洗い直した対象それぞれに掛ける（教訓 5.26）。null なら選べる。
+   * 候補として選べるか（ダイアログのツリーが使う）。**確定と同じ述語**（`isLegalNewParent`）を洗い
+   * 直した対象それぞれに適用する（教訓 5.26）。null なら選べる。
    */
   //
   // **森は 1 度だけ組む**（`useMemo`）。板は候補の行ごとにこれを呼ぶので、行ごとに

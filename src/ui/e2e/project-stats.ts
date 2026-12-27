@@ -70,7 +70,7 @@ function vertexCountOf(feature: Feature): { vertexCount: number; ringCount: numb
 }
 
 /**
- * プロジェクトの規模を数える。**同じ id の地物は最初に出会ったものを採る**（錨ごとの
+ * プロジェクトの規模を数える。**同じ id の地物は最初に見つかったものを採用する**（錨ごとの
  * スナップショットに同じ id が何度も現れるため）。
  */
 export function projectStats(project: DomainProject): ProjectStats {

@@ -33,8 +33,8 @@ export interface ToolBarChromeOptions {
   /** 設定欄へ差し込む部品の id（道具ごとに固有）。 */
   readonly slotId: string;
   /**
-   * 「次の一手」（1fr）。**断り文があればそれを出す**（設計書 §C.4: 拒否理由が出たら
-   * その文がそのまま次の一手に置き換わる）。呼び出し側で解いてから渡す。
+   * 「次の一手」（1fr）。**拒否理由の文があればそれを表示する**（設計書 §C.4: 拒否理由が出たらその
+   * 文がそのまま次の一手に置き換わる）。呼び出し側で解決してから渡す。
    */
   readonly nextStep: string | null;
   /** {@link nextStep} が操作への断りか。枠に入り切らない断りは、全文を地図の上に出す。 */
@@ -74,8 +74,8 @@ export function useToolBarChrome(options: ToolBarChromeOptions): void {
   useEffect(() => {
     if (optionBar === undefined || !active || extras === null) return;
     return optionBar.registerOptionSlot(slotId, extras);
-    // 設定欄の差し込みも同じ理由で代を見る（`reset()` は印ごと捨てるので、押し直さないと
-    // ［1 つ戻す］が帯から消えたままになる）。
+    // 設定欄の差し込みも同じ理由で世代を参照する（`reset()` は印ごと消すので、押し直さないと［1 つ
+    // 戻す］が帯から消えたままになる）。
   }, [optionBar, active, slotId, extras, epoch]);
 }
 

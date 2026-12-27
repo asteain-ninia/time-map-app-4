@@ -86,11 +86,11 @@ export interface MountRender {
   /** 有効なレンダラホスト。カメラの唯一の読み書き経路でもある。 */
   readonly ports: AddHostPorts;
   /**
-   * ストア購読による再描画と、ホスト自身の高頻度再描画の FPS 上限化を開始する。
-   * 分割前と同じ位置、すなわち入力側のリスナーとモード購読を登録した後に呼ぶこと。
-   * ここより前に `setRedrawRequester` を設定すると、マウント直後の `setZoomRange` による再クランプ
-   * 描画が同期描画から rAF での遅延描画へ変わってしまう。
-   * また、モード中断の購読を先にするストア購読の登録順も入れ替わる。
+   * ストア購読による再描画と、ホスト自身の高頻度再描画に対する FPS 上限の適用を開始する。分割前と
+   * 同じ位置、すなわち入力側のリスナーとモード購読を登録した後に呼ぶこと。ここより前に
+   * `setRedrawRequester` を設定すると、マウント直後の `setZoomRange` による再クランプ描画が
+   * 同期描画から rAF での遅延描画へ変わってしまう。また、モード中断の購読を先に行うストア購読の
+   * 登録順も入れ替わってしまう。
    */
   readonly startRedrawScheduling: () => void;
   /** 終了処理。購読解除、スケジューラ破棄、ホスト破棄、遅延接続の解除の順に行う。 */
@@ -290,9 +290,9 @@ export function createMountRender(options: MountRenderOptions): MountRender {
       );
     }))),
     // HB3-4 観測フック。編集モードで、作成中の形を描くドラッグセッションが進行中であるときだけ真を
-    // 返す。編集プレビューはツールオーバーレイではなく editHandles 層で合成されるため、
-    // オーバーレイ由来のプレビュー数には含まれない。動作検証 E2E および `__E2E__` フックで
-    // プレビューの生存を検証できるよう、フレームの `hasLivePreview` との論理和に含める。
+    // 返す。編集プレビューはツールオーバーレイではなく editHandles 層で合成されるため、オーバーレイ
+    // 由来のプレビュー数には含まれない。動作検証 E2E および `__E2E__` フックでプレビューが
+    // 表示中であることを検証できるよう、フレームの `hasLivePreview` との論理和に含める。
     editPreviewActive: () => {
       const s = store.getState();
       return (
@@ -418,10 +418,10 @@ export function createMountRender(options: MountRenderOptions): MountRender {
   // 描画を完了させる（描画と状態を一致させる。『見える＝掴める』）。
   transients.flushRedraw = (): void => redrawScheduler.flush();
   // HB3-4: 他の高頻度再描画と同じ FPS 上限付きスケジューラへ、編集ドラッグ中のプレビュー再描画を
-  // 通す。これにより、ドラッグ中の移動ごとのプレビューもパンやズームと同様に集約・上限化され、
-  // 1 フレーム内の N 回の移動が 1 回の合成にまとまる（受け入れ基準 5）。
-  // セッションは `onPreview` 内で同期的に保存済みのため、遅延フレームでも最新のプレビューが読まれ、
-  // 更新の取りこぼしは起きない（教訓 5.6）。
+  // 通す。これにより、ドラッグ中の移動ごとのプレビューもパンやズームと同様に、1 フレーム内の N 回の
+  // 移動が 1 回の合成にまとまり、上限が適用される（受け入れ基準 5）。セッションは `onPreview` 内で
+  // 同期的に保存済みのため、遅延フレームでも最新のプレビューが読まれ、更新の取りこぼしは起きない
+  // （教訓 5.6）。
   transients.scheduleEditPreviewRedraw = (): void => redrawScheduler.request();
 
   // ストア購読は、入力側のモード中断購読の後で登録する（分割前と同じ登録順）。
@@ -489,11 +489,11 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     ports.dispose();
     rendererRef.current = null;
     // 教訓 5.2（全経路で破棄）: カメラを操作する実行関数は、破棄済みの `ports` をクロージャで
-    // 参照している。null に戻さないと、各コマンドの `canRun` が true のまま残る。
-    // その結果、表示 → 拡大 / 縮小 / 全体表示が有効な状態で表示され、破棄済みのホストに対して
-    // `readCamera` や `writeCamera` を呼んでしまう。ここで null に戻しておけば、
-    // 再マウントで再割り当てされるまで、これらのコマンドは無効な状態になる。
-    // setup はこのクリーンアップの後に実行されるため、再マウント時には再び値が設定される。
+    // 参照している。null に戻さないと、各コマンドの `canRun` が true のまま残る。その結果、表示 →
+    // 拡大 / 縮小 / 全体表示が有効な状態で表示され、破棄済みのホストに対して `readCamera` や
+    // `writeCamera` を呼んでしまう。ここで null に戻しておけば、再マウントで再割り当てされるまで、
+    // これらのコマンドは無効な状態になる。setup はこのクリーンアップの後に実行されるため、再
+    // マウント時には再び値が設定される。
     zoomMapRef.current = null;
     fitCameraToAllRef.current = null;
     fitCameraToFeatureRef.current = null;

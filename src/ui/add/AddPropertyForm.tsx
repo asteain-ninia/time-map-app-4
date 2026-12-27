@@ -65,8 +65,8 @@ export interface AddPropertyFormProps {
    */
   readonly defaultParentId: FeatureId | null;
   /**
-   * 年代の既定に使う「いま見ている時点」（G-8）。文は月日まで言い、飾りの開始年にはその年を入れる。
-   * 固定の 0 年を入れない ―― 入れると必ず後始末が要る。
+   * 年代の既定に使う「いま見ている時点」（G-8）。表示文には月日まで含め、飾りの開始年にはその年を
+   * 入れる。固定の 0 年は入れない（入れると必ず後始末が必要になる）。
    */
   readonly currentTime: TimePoint;
   /** Choose a parent (null = 親なし / 最上位, FR-39). */
@@ -163,7 +163,8 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     <form
       className="add-property-form"
       data-testid="add-property-form"
-      // どちらかの欄に打った文字が残っている間は、もう片方の空の欄の Ctrl+Z も地図の取り消しへ通さない（B393）。
+      // どちらかの欄に入力した文字が残っている間は、もう片方の空の欄での Ctrl+Z も地図の取り消しに回さない
+      // （B393）。
       data-text-history-group=""
       onSubmit={(e) => {
         e.preventDefault();
@@ -315,9 +316,10 @@ export function AddDraftForm(props: {
     () => props.store.get(),
     () => props.store.get(),
   );
-  // 名前の入力をやめたら、右サイドバーで最後に入力していた欄へフォーカスを戻す（B415）。形を確定するボタンを押した
-  // 時点でフォーカスは欄から外れているので、入力したときに控える。保存したときは戻さない（選択が新しい地物へ移り、
-  // 破棄の確認が出る）。未確定の変更が無いときも戻さない（欄にフォーカスがあると、地図の打鍵が効かない）。
+  // 名前の入力を中止したら、右サイドバーで最後に入力していた欄へフォーカスを戻す（B415）。形を確定するボタンを
+  // 押した時点でフォーカスは欄から外れているので、入力したときに記録する。保存したときは戻さない（選択が新しい
+  // 地物へ移り、破棄の確認が出るため）。未確定の変更が無いときも戻さない（欄にフォーカスがあると、地図のキー入力が
+  // 効かないため）。
   const lastEditedRef = useRef<HTMLElement | null>(null);
   const savedRef = useRef(false);
   const open = prompt !== null;

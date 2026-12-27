@@ -39,13 +39,14 @@ export interface RailControlsProps {
   /** 月日の検証に使う暦（U02）。 */
   readonly calendar: Calendar;
   /**
-   * 時刻を確定する。断られたら理由の文が返る（範囲外は丸めない）。`onMoved` は年が動いたときだけ走る
-   * （下書きを捨てるかの確認で止まったら走らず、［破棄する］で動いたときに走る）。
+   * 時刻を確定する。拒否されたら理由の文が返る（範囲外は丸めない）。`onMoved` は年が変わったときだけ
+   * 実行される（下書きを捨てるかの確認で止まったら実行されず、［破棄する］で年が変わったときに
+   * 実行される）。
    */
   readonly onJumpTime: (point: TimePoint, onMoved: () => void) => string | null;
   /**
-   * 打った文字が読めなかったときの断り（空欄・数字でない・月日が不正）。レールは 112px 固定で欄の下に出せないので、
-   * 状態行へ出す。
+   * 入力された文字を解釈できなかったときのメッセージ（空欄・数字でない・月日が不正）。レールは 112px 固定で欄の下に
+   * 出せないので、状態行へ出す。
    */
   readonly onRefuse: (message: string) => void;
   readonly onZoomIn: () => void;
@@ -344,8 +345,9 @@ function StepButton(props: {
       title={props.ariaLabel}
       {...press}
       onClick={(e) => {
-        // Enter・Space では pointerdown が来ず、detail が 0 の click だけが来る（押し続けると続けて来る）。
-        // マウスとタッチの click は detail が 1 以上で、押したときにもう動いている。
+        // Enter・Space では pointerdown が発生せず、detail が 0 の click だけが発生する（押し続けると
+        // 連続して発生する）。マウスとタッチの click は detail が 1 以上で、押した時点ですでに
+        // 処理されている。
         if (e.detail === 0) props.onStep();
       }}
     >

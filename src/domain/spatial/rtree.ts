@@ -138,16 +138,16 @@ export class SpatialIndex<Ref> {
 
   /**
    * 現在インデックスにある要素の件数を O(1) で返す。`tree.all()` の長さを取る方法では呼び出しごとに
-   * 全 n 件がコピーされ、ベンチマークなどの高頻度な経路で件数を取得する際の負荷が大きいため、
-   * 各変更時に更新される {@link count} をそのまま読む。
+   * 全 n 件がコピーされ、ベンチマークなど頻繁に呼ばれる処理での負荷が大きいため、各変更時に
+   * 更新される {@link count} をそのまま読む。
    */
   size(): number {
     return this.count;
   }
 
   /**
-   * `entry` をその `ref` の下で補助インデックス {@link byRef} に記録する。
-   * 木へ追加するすべてのメソッド（`bulkLoad` / `insert`）から呼び出し、両方の構造を一致させる。
+   * `entry` をその `ref` をキーにして補助インデックス {@link byRef} に記録する。木へ
+   * 追加するすべてのメソッド（`bulkLoad` / `insert`）から呼び出し、両方の構造を一致させる。
    * {@link removeRef} はこれを読んで削除対象を O(k) で見つける。
    */
   private track(entry: IndexEntry<Ref>): void {

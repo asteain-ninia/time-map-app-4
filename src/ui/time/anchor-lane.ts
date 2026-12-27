@@ -38,7 +38,7 @@ export interface LaneRun {
 }
 
 /**
- * レーンの素材。**選択が変わったときだけ**作り直す（規則 4 の再集計の契機には乗らない）。
+ * レーンの元データ。**選択が変わったときだけ**作り直す（規則 4 の再集計の契機とは連動しない）。
  * `starts` は昇順（系列の不変条件 INV-1 が保証する）で、二分探索の前提でもある。
  */
 export interface AnchorLaneSource {
@@ -136,8 +136,8 @@ export function aggregateAnchorLane(
   const min = view.min as number;
   const scale = width / span;
   const starts = source.starts;
-  // 普通の表示窓は半開。時間軸そのものの終端だけを最後の列に含める。
-  // 浮動小数点の積で右端が偶然幅未満になっても重複して数えない。
+  // 通常の表示範囲は半開区間。時間軸そのものの終端だけを最後の列に含める。浮動小数点の積で右端が
+  // 偶然幅未満になっても重複して数えない。
   const max = view.max as number;
   const limit = lowerBound(starts, max);
   let inView = 0;
@@ -254,10 +254,10 @@ export function dayToPixel(day: number, view: TimeBarView): number {
 }
 
 /**
- * 画素位置の時刻。**年に丸める**（設計書 §O の B-4 / 増分 2 の中身 1c）。1px が数年に
- * 当たる軸では位置から出した月日に意味が無く、編集時刻は現在時刻に一本化されているので、
- * 丸めずに置くと月日つきの錨が保存ファイルに増える。**位置が時刻になる場所はここ 1 つ**
- * にして、下流のどの消費者も自衛しなくてよい形にする（教訓 5.29）。
+ * ピクセル位置に対応する時刻。**年に丸める**（設計書 §O の B-4 / 増分 2 の中身 1c）。1px が数年に
+ * 当たる軸では位置から算出した月日に意味が無く、編集時刻は現在時刻に一本化されているので、丸めずに
+ * 置くと月日つきの錨が保存ファイルに増える。**位置を時刻に変換する処理はここ 1 か所だけ**にして、
+ * 利用側が個別に対策しなくてよい形にする（教訓 5.29）。
  */
 export function yearAtPixel(
   px: number,
@@ -276,8 +276,8 @@ function rightBoundOfHit(starts: Float64Array, view: TimeBarView, hi: number): n
 }
 
 /**
- * `px` の前後 {@link LANE_HIT_TOLERANCE_PX} に入る錨を **二分探索** で数える
- * （§F.2 のヒットテスト）。5 万錨でも O(log n) で、受け入れ条件の 1ms を素直に満たす。
+ * `px` の前後 {@link LANE_HIT_TOLERANCE_PX} に入る錨を **二分探索** で数える（§F.2 の
+ * ヒットテスト）。5 万件の錨でも O(log n) で、受け入れ条件の 1ms を満たす。
  */
 export function laneHitTest(
   source: AnchorLaneSource,
@@ -350,8 +350,8 @@ export function nextAnchorIndex(starts: Float64Array, day: number): number {
 export const LANE_ZOOM_FACTOR = 4;
 
 /**
- * 押した画素列へ 1 段拡大した表示範囲を返す。**その列の時間範囲より狭くはしない**
- * （それ以上寄せても列の中身は変わらないので、寄せ続ける意味がない）。
+ * 押した画素列へ 1 段拡大した表示範囲を返す。**その列の時間範囲より狭くはしない**（それ
+ * 以上拡大しても列の中身は変わらないので、拡大し続ける意味がない）。
  */
 export function zoomLaneStep(
   view: TimeBarView,
@@ -414,9 +414,8 @@ export interface LaneSegment {
   readonly startPx: number;
   readonly endPx: number;
   /**
-   * その帯が **終わっているか**（終了が打たれていて、その位置が表示範囲の中にある）。
-   * 終端の印を立てるのに使う（司令塔の決定 (12)：「この年で終了する」を
-   * 押したあと、終端がレーンで見える）。
+   * その帯が **終わっているか**（終了が設定されていて、その位置が表示範囲の中にある）。終端の印を
+   * 表示するのに使う（司令塔の決定 (12)：「この年で終了する」を押したあと、終端がレーンで見える）。
    */
   readonly closed: boolean;
 }
@@ -445,8 +444,8 @@ export function runSegments(
       }
       continue;
     }
-    // 「終わっている」帯かどうかを持たせる（司令塔の決定 (12)）。終端の印を
-    // 錨の菱形と区別できる形で立てるために、描く側が必要とする。
+    // 「終わっている」帯かどうかを持たせる（司令塔の決定 (12)）。終端の印を錨の菱形と区別できる形で
+    // 表示するために、描画側が必要とする。
     out.push({ startPx, endPx, closed: run.endDay !== null && rawEnd <= view.pixelLength });
   }
   return out;
@@ -481,9 +480,9 @@ export function densityRatio(count: number, maxCount: number): number {
 /** 印と札、札と次の印のあいだの余白（px）。 */
 export const LANE_LABEL_GAP_PX = 4;
 /**
- * 札を置ける幅がこれ以下なら、名前を測る前に捨てる。**どんな名前も絶対に入らない幅**にする
- * （0px。文字は幅を持つ）。旧版は 12px で切っていたので、幅 11px に収まる「I」のような短い
- * 名前まで測らずに捨てていた（GPT の審査）。速さは床ではなく上の「軸の幅で頭打ち」が保つ。
+ * ラベルを置ける幅がこれ以下なら、幅を測る前に除外する。**どんな名前も絶対に入らない幅**にする
+ * （0px。文字は幅を持つ）。旧版は 12px で切っていたので、幅 11px に収まる「I」のような短い名前まで
+ * 測らずに除外していた（GPT の審査）。処理速度はこの下限値ではなく、上の「軸の幅で頭打ち」で保つ。
  */
 export const LANE_LABEL_MIN_SLOT_PX = 0;
 
@@ -498,9 +497,9 @@ export interface LaneLabelSlot {
 }
 
 /**
- * 表示範囲に帯が掛かる錨ごとに、札を置ける場所を返す。幅が床に届かないものは返さない。
- * `markHalfPx` は印（菱形）の半幅、`rightLimitPx` は札を置いてよい右端（上位領域の名前の
- * 断り書きがレーンの右に重なるときに縮める。省略すると軸の右端）。
+ * 表示範囲に帯が掛かる錨ごとに、ラベルを置ける場所を返す。幅が下限値に届かないものは返さない。
+ * `markHalfPx` は印（菱形）の半幅、`rightLimitPx` はラベルを置いてよい右端（上位領域の名前の注記が
+ * レーンの右に重なるときに縮める。省略すると軸の右端）。
  */
 export function laneLabelSlots(
   source: AnchorLaneSource,
@@ -549,8 +548,8 @@ export interface LaneLabel {
 }
 
 /**
- * 置き場所ごとに名前を測り、**入るものだけ**を札にする（入らなければ出さない。省略記号で
- * 縮めることもしない）。名前の無い錨（空文字）は出さない。
+ * 配置場所ごとに名前の幅を測り、**収まるものだけ**をラベルにする（収まらなければ出さない。
+ * 省略記号で縮めることもしない）。名前の無い錨（空文字）は出さない。
  */
 export function fitLaneLabels(
   slots: readonly LaneLabelSlot[],

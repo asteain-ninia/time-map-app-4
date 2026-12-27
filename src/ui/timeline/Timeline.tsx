@@ -66,8 +66,9 @@ export interface TimelineProps<S> {
   /** 目盛りラベルの目標本数。 */
   readonly targetTicks?: number;
   /**
-   * コマンドの登録簿（時間のコマンドをここへ足す）。**メニューと鍵盤は同じ id を通る**
-   * ので、登録しなければメニューは灰色のまま（結合点 #10）。省略時は何も登録しない。
+   * コマンドの登録簿（時間のコマンドをここへ足す）。**メニューとキーボードショートカットは同じ id
+   * を通る**ので、登録しなければメニューは無効（灰色）のままになる（結合点 #10）。省略時は何も
+   * 登録しない。
    */
   readonly registry?: CommandRegistry;
   /** 断りの文の行き先（状態行の「直前の結果」枠）。 */
@@ -80,14 +81,14 @@ export interface TimelineProps<S> {
    */
   readonly getRoot?: () => DomainProject;
   /**
-   * 板（確認・作業ダイアログ・右クリックメニュー）が開いているか。**開いたら再生を
-   * 止める**（決定 (8)、2026-09-07）。板は鍵盤を持つので Space が届かず、板の後ろで
-   * 年が進み続けると「何年に対して答えたのか」が変わる。閉じても自動では再開しない。
+   * ダイアログやメニュー（確認・作業ダイアログ・右クリックメニュー）が開いているか。**開いたら
+   * 再生を止める**（決定 (8)、2026-09-07）。これらがキーボード入力を受け取ると Space が届かず、裏で
+   * 年が進み続けると「何年に対して答えたのか」が変わってしまう。閉じても自動では再開しない。
    */
   readonly modalOpen?: boolean;
   /**
-   * 再生を止める口の置き場（ここへ入れる）。止めたら真を返す。地図で頂点や面を掴んだ瞬間に
-   * 宿主が呼ぶ（押した年に記録するので、引いている間は年を進めない）。
+   * 再生を止める関数の参照を保持する場所。停止したら true を返す。地図で頂点や面を掴んだ瞬間に呼び
+   * 出し元が呼ぶ（押した年に記録するので、ドラッグ中は年を進めない）。
    */
   readonly stopPlaybackRef?: MutableRefObject<(() => boolean) | null>;
   /**
@@ -108,8 +109,8 @@ export interface TimelineProps<S> {
   /** 右クリック「ほかの錨から項目を写す」: その錨の年へ移動してから、確認の画面を合成ルートが出す。 */
   readonly onRequestAnchorItemsEdit?: (entry: AnchorEntry) => void;
   /**
-   * 右クリック「○年に終わったことにする」（B66）: その錨の年で、素性欄のボタンと同じ
-   * 「この年で終了する」の経路（影響の板・確定・取り消し 1 回）を合成ルートが通す。
+   * 右クリック「○年に終わったことにする」（B66）: その錨の年で、素性欄のボタンと同じ「この年で
+   * 終了する」の処理（影響の確認ダイアログ・確定・取り消し 1 回）を合成ルートが実行する。
    */
   readonly onRequestEndAtAnchor?: (entry: AnchorEntry) => void;
   /**
@@ -139,8 +140,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     endAtAnchorRefusal,
   } = props;
   const t = useTimeline(store);
-  // 4 回目の 1-10: 再生が端で始められない・端で止まったときの理由を状態行へ（送りのボタンの
-  // 「端の状態行」と同じ文・同じ口）。`refuse` はこのあとで作るので参照で渡す。
+  // 4 回目の 1-10: 再生が端で始められない・端で止まったときの理由を状態行に表示する（送りボタンの
+  // 「端の状態行」と同じ文言・同じ処理を使う）。`refuse` はこのあとで作るので参照で渡す。
   const playbackEdgeNoticeRef = useRef<(notice: PlaybackEdgeNotice) => void>(() => {});
   const playback = usePlayback(store, t.calendar, 1, (notice) => {
     playbackEdgeNoticeRef.current(notice);
@@ -189,8 +190,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     };
   }, []);
 
-  // 軸の画素数。レーンの器を測る（同じ内寸を目盛りの軸も使う ―― CSS の
-  // `--rail-unit-gutter` を両方の行が読むので、構造上ずれない）。
+  // 軸のピクセル数。レーンのコンテナを測る（同じ内寸を目盛りの軸も使う ―― CSS の
+  // `--rail-unit-gutter` を両方の行が参照するので、構造上ずれない）。
   const laneBoxRef = useRef<HTMLDivElement | null>(null);
   const { setPixelLength } = rail;
   useEffect(() => {
@@ -460,8 +461,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       refuse(message);
       return;
     }
-    // 履歴を減らすのも、レールの見える範囲を動かすのも移動の続き ―― 下書きの板で［続ける］と
-    // 答えられたら、どちらも起きていない（B112）。
+    // 履歴を減らすのも、レールの表示範囲を動かすのも移動の続き。下書きの確認画面で［続ける］を
+    // 選ばれた場合は、どちらも行わない（B112）。
     moveAnnounced(previous, () => {
       history.wentBack();
       rail.revealTime(previous);
@@ -667,8 +668,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   const closeRailMenu = useCallback(() => {
     setRailMenu(null);
   }, []);
-  // 閉じる契機は Escape と外の押下（`RailContextMenu`）。選択・道具・プロジェクトが
-  // 変わったときも閉じる（束の吹き出しと同じ指紋）。
+  // 閉じる条件は Escape と外側の押下（`RailContextMenu`）。選択・道具・プロジェクトが変わったときも
+  // 閉じる（束の吹き出しと同じ判定キーを使う）。
   const railMenuKey = `${mode}|${String(activeTool)}|${String(projectLoadNonce)}|${String(lane.featureId)}`;
   useEffect(() => {
     setRailMenu(null);
@@ -684,9 +685,9 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   );
   const editable = canEdit(mode);
   /**
-   * 「○年に終わったことにする」を押せない理由（B66）。**開いた瞬間に 1 度だけ**引く ――
-   * 合成ルートの判定は全履歴の空打ち（`planEnding`）なので、メニューを開いているあいだの
-   * 再描画ごとに回さない。
+   * 「○年に終わったことにする」を押せない理由（B66）。**開いた瞬間に 1 度だけ**計算する。合成
+   * ルートの判定は全履歴のドライラン（`planEnding`）なので、メニューを開いている間の再描画ごとに
+   * 実行しない。
    */
   const railEndRefusal = useMemo(
     () =>
@@ -701,7 +702,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         editable,
         soleAnchor: (lane.governingSeries?.entries.length ?? 0) <= 1,
         // その錨の **時点** で終わらせる（B66 の裁定「その錨の年で地物を終わらせる」）。月日つきの
-        // 錨は月日まで言う（束の吹き出しの行と同じ `formatTimePoint`）。
+        // 錨は月日まで表示する（束の吹き出しの行と同じ `formatTimePoint`）。
         endLabel: formatTimePoint(endAtAnchorTime(railMenu.entry)),
         endRefusal: railEndRefusal,
       });

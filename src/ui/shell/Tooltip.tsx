@@ -32,9 +32,9 @@ export interface TooltipProps {
   /** Focusable trigger; the guide describes this element, not its wrapper. */
   readonly children: ReactElement<Pick<AriaAttributes, 'aria-describedby'>>;
   /**
-   * 置き場所。`above`（既定）はアンカーの上。`beside-menu` はメニューの器の外の横で、縦に並んだ
+   * 表示位置。`above`（既定）はアンカーの上。`beside-menu` はメニューコンテナの外の横で、縦に並んだ
    * 項目の文字を隠さない（上に出すと、すぐ上の項目を幅 432px の帯が覆っていた）。`beside-rail` は
-   * 道具のレールの外の横で、同じ理由（上に出すと、すぐ上の道具の文字を隠していた）。
+   * ツールレールの外の横で、同じ理由による（上に出すと、すぐ上のツールの文字を隠していた）。
    */
   readonly placement?: 'above' | 'beside-menu' | 'beside-rail';
 }
@@ -61,8 +61,9 @@ interface Box {
 }
 
 /**
- * 横へ出す吹き出しの、アンカーの器の探し方。本番の目印（役割と、`Toolbar.tsx` の `.toolbar`）で探す。
- * 検査用の目印（`data-testid`）に頼ると、目印を変えたときに吹き出しが黙って上に出る形へ戻る。
+ * 横へ出すツールチップのアンカーコンテナの探し方。本番の目印（role と、`Toolbar.tsx` の `.toolbar`）
+ * で探す。検査用の目印（`data-testid`）に頼ると、目印を変えたときにツールチップが黙って上に出る動作へ
+ * 戻る。
  */
 const BESIDE_CONTAINER = {
   'beside-menu': '[role="menu"]',
@@ -90,7 +91,8 @@ export function bubbleBesideMenu(
   const roomLeft = Math.floor(menu.left - ANCHOR_GAP - VIEWPORT_MARGIN);
   const room = Math.max(roomRight, roomLeft);
   if (menu.bottom + ANCHOR_GAP > maxTop && room >= MIN_NARROWED_WIDTH) {
-    // 狭めると行が増える。増えた後の高さは、面積が同じ見込みに 1 行ぶんの余裕を足して見積もる。
+    // 狭めると行数が増える。増えた後の高さは、面積が同じになる見込みで 1 行ぶんの余裕を足して
+    // 見積もる。
     const height = Math.ceil((bubble.width * bubble.height) / room) + bubble.height;
     return {
       left: roomRight >= roomLeft ? right : VIEWPORT_MARGIN,

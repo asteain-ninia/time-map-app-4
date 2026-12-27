@@ -271,10 +271,10 @@ export function createMountInput(options: MountInputOptions): MountInput {
     cancelledFor(heldEdit, DRAG_CANCEL_CAUSE.LostRelease);
   };
   /**
-   * マウスは押下中に別のボタンを押しても新たな `pointerdown` を発生させず、離すまで同じ押下の
-   * 移動として扱われる。したがって同じポインタ ID の `pointerdown` が再度届いた場合は、
-   * 前回の解放通知を取りこぼしている。別ポインタ（2 本目の指など）は同時押しであるため、
-   * ディスパッチャの単一ポインタ検査に任せる。
+   * マウスは押下中に別のボタンを押しても新たな `pointerdown` を発生させないため、離すまで同じ押下の
+   * 移動として扱われる。したがって同じポインタ ID の `pointerdown` が再度届いた場合は、前回の
+   * 解放通知を取りこぼしている。別ポインタ（2 本目の指など）は同時押しであるため、ディスパッチャの
+   * 単一ポインタ検査に任せる。
    */
   const dropPressBeforeNewPress = (pointerId: number): void => {
     if (dispatcher.isTracking(pointerId)) dropLostPress(pointerId);
@@ -294,15 +294,15 @@ export function createMountInput(options: MountInputOptions): MountInput {
 
   const onPointerDown = (e: PointerEvent): void => {
     dropPressBeforeNewPress(e.pointerId);
-    // 古いフレームに対する当たり判定を防ぐ修正（bughunt round-2）。
-    // 当たり判定を実行する前に、間引きで保留中の再描画を即座に実行し、画面の描画内容と現在のストア
-    // 状態を一致させる。当たり判定（hitTester.hitTest）は現在のストア状態と実カメラを読む一方、
-    // 再描画は FPS で制限されている。上限によってフレームが待機している間は、
-    // ストアが進んでいても利用者には古いフレームが見えているため、押下が表示中の地物ではなく新しい
-    // 地物集合に対して判定されてしまう（「見える ≠ 掴める」）。
-    // 先にフラッシュすることで押下時点での描画と状態の一致（clip ⊇ draw ⊇ hit）を回復する。
-    // 保留中の描画は 1 回だけ消費されるため余分な描画は発生せず（受け入れ基準 5）、
-    // 保留がなければ何もしないため通常の経路ではコストがかからない。
+    // 古いフレームに対する当たり判定を防ぐ修正（bughunt round-2）。当たり判定を実行する前に、
+    // 間引きで保留中の再描画を即座に実行し、画面の描画内容と現在のストア状態を一致させる。当たり
+    // 判定（hitTester.hitTest）は現在のストア状態と実カメラを読む一方、再描画は FPS で
+    // 制限されている。上限によってフレームが待機している間は、ストアが更新されていても利用者には
+    // 古いフレームが見えているため、押下が表示中の地物ではなく新しい地物集合に対して
+    // 判定されてしまう（「見える ≠ 掴める」）。先にフラッシュすることで、押下時点での描画と状態の
+    // 一致（clip ⊇ draw ⊇ hit）を回復する。保留中の描画は 1 回だけ実行して消化されるため余分な
+    // 描画は発生せず（受け入れ基準 5）、保留がなければ何もしないため通常の経路では
+    // コストがかからない。
     transients.flushRedraw();
     const { x, y } = toSurface(e.clientX, e.clientY);
     // 頂点の候補一覧（#12 / V9）は押下するたびに閉じ、必要なときだけ再表示する。

@@ -32,13 +32,13 @@ export interface ImpactChoice {
     readonly value: string;
     readonly label: string;
     /**
-     * この選択肢を選んだときの影響の一覧。あれば板の `groups` の代わりに出す
-     * （選択で影響が変わる形。終わりを外す確認の所属の選択など）。
+     * この選択肢を選んだときの影響の一覧。指定されていればダイアログの `groups` の代わりに表示する
+     * （選択によって影響が変わる場合。終わりを外す確認の所属の選択など）。
      */
     readonly groups?: readonly ImpactGroup[];
     /**
-     * この選択肢を選んだときだけ実行できない理由。板の `blockedReason` より優先する
-     * （`null` は「この選択肢では実行できる」）。
+     * この選択肢を選んだときだけ実行できない理由。ダイアログの `blockedReason` より優先する（`null`
+     * は「この選択肢では実行できる」）。
      */
     readonly blockedReason?: string | null;
   }[];
@@ -65,8 +65,9 @@ export interface ImpactConfirmDialogProps {
   /** 取りやめの文言。 */
   readonly cancelLabel: string;
   /**
-   * 取りやめを選べない理由（あれば取りやめのボタンを無効にして脇に出し、Esc も答えにしない）。
-   * 取りやめが「元の状態へ戻る」で、その戻り先が無くなっているときに使う。実行は選べる。
+   * 取りやめを選べない理由（あれば取りやめボタンを無効にして隣に表示し、Esc キーでも取りやめ
+   * 扱いにしない）。取りやめが「元の状態へ戻る」で、その戻り先が無くなっているときに使う。実行は
+   * 選べる。
    */
   readonly cancelBlockedReason?: string | null;
   /** 脇に出す注記（「※ Ctrl+Z で戻せます」）。 */

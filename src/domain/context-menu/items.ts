@@ -142,9 +142,9 @@ export const DISABLE_REASON = {
   /** 既に個別非表示のため、同じ設定を重ねても変わらない (B708)。 */
   FeatureAlreadyHidden: 'featureAlreadyHidden',
   /**
-   * いま見ている年には既に錨がある（FR-57 / 設計書 §D.3）。もう 1 本足しても増えないので、
-   * 「この年に歴史の錨を作成」は出したまま無効にして理由を見せる（黙って消すと「なぜ出ないのか」が
-   * 分からず、有効のまま出すと「押しても何も起きない」になる — 出す=起きる, 教訓 5.6）。
+   * いま表示している年には既に錨がある（FR-57 / 設計書 §D.3）。もう 1 つ追加しても増えないため、
+   * 「この年に歴史の錨を作成」は表示したまま無効にして理由を示す（非表示にすると「なぜ出ないのか」
+   * が分からず、有効のまま表示すると「押しても何も起きない」になる — 出す=起きる, 教訓 5.6）。
    */
   AnchorAlreadyAtThisYear: 'anchorAlreadyAtThisYear',
   EndHereNoSurvivingPeriod: 'endHereNoSurvivingPeriod',

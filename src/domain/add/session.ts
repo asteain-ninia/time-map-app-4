@@ -241,18 +241,18 @@ export interface AddSession {
    */
   readonly previewSnap: PreviewSnap | null;
   /**
-   * 利用者が［一周の輪郭にする］で一周と決めたか。1〜2 点の輪だけが読む（3 点以上は置いた点の並びで決まる。
-   * `circling-draft.ts` の `readCircling`）。
+   * 利用者が［一周の輪郭にする］で一周と指定したか。1〜2 点の輪の場合だけ参照する（3 点以上は置いた点の
+   * 並びで決まる。`circling-draft.ts` の `readCircling`）。
    */
   readonly circledByUser: boolean;
   /** 利用者が［反対側にする］で選んだ土地の側。null なら近い極の側。一周の輪だけが読む。 */
   readonly circlingSide: PoleSide | null;
   /**
-   * 世界を一周した輪で、最初の点を押したこと（押した順）。押した所が角になるかは、`circling-draft.ts` の `drawnVertices` が
-   * いまの `vertices` から決める。`vertices` には、置いた点だけを入れる。
+   * 世界を一周した輪で、最初の点を押したこと（押した順）。押した位置が角になるかは、`circling-draft.ts` の
+   * `drawnVertices` が現在の `vertices` から決める。`vertices` には、置いた点だけを入れる。
    */
   readonly firstPresses: readonly FirstPress<PlacedVertex>[];
-  /** 利用者が［反対側にする］で選んだ土地の側。null なら狭いほう。両方の極に 1 度ずつ触れる面だけが読む。 */
+  /** 利用者が［反対側にする］で選んだ土地の側。null なら狭いほう。両方の極に 1 度ずつ接する面の場合だけ参照する。 */
   readonly spanSide: SpanSide | null;
 }
 
@@ -329,8 +329,8 @@ export function placeVertex(
     touchingTerminalIds,
     sharedVertexCoordinate,
   );
-  // 予告は「まだ置かれていない点」の話なので、置いた瞬間に捨てる（教訓 5.2: 一時状態は
-  // 全経路で破棄する）。次のカーソル移動が新しい予告を入れる。
+  // プレビューは「まだ置かれていない点」の情報なので、点を置いた瞬間に破棄する（教訓 5.2:
+  // 一時状態は全経路で破棄する）。次のカーソル移動時に新しいプレビューを設定する。
   if (session.tool === ADD_TOOL_KIND.Point) {
     // A point holds exactly one vertex; re-click relocates it.
     return { ...session, vertices: [v], previewSnap: null };
@@ -354,9 +354,9 @@ export function updatePreview(
 }
 
 /**
- * カーソルを追う点と吸着の予告をまとめて捨てる。形を確定したら、もう次の頂点を置く
- * ことはないので、カーソルの位置へ伸びる辺・仮の頂点・琥珀の輪は役目を終える。
- * 置いた頂点はそのまま残す（保存するまで、確定した形として地図に見せる）。
+ * カーソルを追う点と吸着のプレビューをまとめて破棄する。形を確定した後は次の頂点を置かないため、
+ * カーソルの位置へ伸びる辺・仮の頂点・琥珀の輪は不要になる。置いた頂点はそのまま残す
+ * （保存するまで、確定した形として地図上に表示する）。
  */
 export function clearPreview(session: AddSession): AddSession {
   if (session.preview === null && session.previewSnap === null) return session;

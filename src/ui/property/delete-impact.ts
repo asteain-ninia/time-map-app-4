@@ -61,8 +61,8 @@ const PARTLY_REMOVED_SENTENCES: readonly (readonly [RemainingSide, (count: numbe
 ];
 
 /**
- * 「自動で消える地物」の群の行（どの年にも居なくなるもの、一部の年だけ居なくなるものの順）。一部の年だけ居なく
- * なるものは、居続ける年の側が同じものを 1 行にまとめる。
+ * 「自動で消える地物」グループの行（どの年にも存在しなくなるもの、一部の年だけ存在しなくなるものの順）。一部の
+ * 年だけ存在しなくなるものは、存在し続ける年が同じものを 1 行にまとめる。
  */
 function cascadeLines(
   cascade: DeletionCascade,
@@ -111,17 +111,17 @@ export function buildDeleteImpactView(input: {
           impact.ownAnchorStarts.map(formatTimePoint).join(' / '),
         );
 
-  // 頂点は別の群で言う（司令塔の決定 (5)）。この地物だけが使っていた頂点は表からも消える
-  // （B40）。共有している頂点は数えない（相手が使い続けるので消えない）。
+  // 頂点は別のグループで表示する（司令塔の決定 (5)）。この地物だけが使っていた頂点は表からも消える
+  // （B40）。共有している頂点は数えない（他の地物が使い続けるため消えない）。
   const vertexLines: readonly string[] = !impact.ownsShape
     ? [PROPERTY_STRINGS.impactVerticesAggregate]
     : impact.soleVertexCount === 0
       ? [PROPERTY_STRINGS.impactVerticesAllShared]
       : [PROPERTY_STRINGS.impactVerticesGone(impact.soleVertexCount)];
 
-  // 画面に出す名前は先頭 2 件だけなので、名前も先頭 2 件だけ引く。全部引くと、
-  // その年に存在しない地物が多いとき確認が開くまで遅くなる。「ほか n 件」は
-  // ID の数から出す（summarizeNames の total）。
+  // 画面に表示する名前は先頭 2 件だけなので、名前も先頭 2 件だけ取得する。すべて取得すると、その
+  // 年に存在しない地物が多いときに確認ダイアログを開くのが遅くなる。「ほか n 件」は ID の数から
+  // 計算する（summarizeNames の total）。
   const namesOf = (ids: readonly FeatureId[]): readonly string[] =>
     ids.slice(0, 2).map((id) => nameOf(id) || PROPERTY_STRINGS.unnamedFeature);
   const promotedNames = namesOf(impact.promotedChildIds);
@@ -135,8 +135,9 @@ export function buildDeleteImpactView(input: {
           ),
         ];
 
-  // 命令を構築できなかった記録では、何が一緒に居なくなるかは分からないので、この群は出さない
-  // （「なし」とも言わない）。実行は止めない。確定すると、今までどおり状態行に断りが出る（B295）。
+  // 命令を構築できなかった記録では、何が一緒に存在しなくなるか分からないため、このグループは
+  // 表示しない（「なし」とも表示しない）。実行は止めない。確定すると、従来どおり状態行に拒否の旨が
+  // 表示される（B295）。
   const auto: readonly string[] = cascade === null ? [] : cascadeLines(cascade, namesOf);
 
   // **判定は「注意」として出す。実行は止めない**（裁定一覧 A の 2026-09-03 ＝ 方針 (あ)。

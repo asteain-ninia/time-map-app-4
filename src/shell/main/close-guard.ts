@@ -39,8 +39,8 @@ export const CLOSE_DECISION = {
 export type CloseDecision = (typeof CLOSE_DECISION)[keyof typeof CLOSE_DECISION];
 
 /**
- * 受領 ACK を待つ時間の既定（2 秒）。利用者が考える時間ではない。プリロードは判定の前に ACK を返すので、応答できる
- * レンダラーなら必ず間に合う。過ぎたら、ダイアログで利用者に尋ねる。
+ * 受領 ACK の待ち時間の既定値（2 秒）。利用者が考える時間ではない。プリロードは判定の前に ACK を返すため、
+ * 応答できるレンダラーなら必ず間に合う。タイムアウトしたら、ダイアログで利用者に確認する。
  */
 export const CLOSE_GUARD_ACK_TIMEOUT_MS = 2_000;
 
@@ -73,19 +73,19 @@ export interface CloseGuardWindowPorts {
   /** アプリごと終了する（app.quit()）。quit 由来の close を許可したときだけ呼ばれる。 */
   readonly quitApp: () => void;
   /**
-   * レンダラーが物理的に動いているか（webContents とウィンドウが破棄されておらず、クラッシュしていない）。動いて
-   * いなければ、尋ねずにすぐ閉じる。購読者がいるかは、ここではなく ACK で決める。
+   * レンダラーが動作しているか（webContents とウィンドウが破棄されておらず、クラッシュしていない）。
+   * 動作していなければ、確認せずにすぐ閉じる。購読者がいるかは、ここではなく ACK で判定する。
    */
   readonly rendererReachable: () => boolean;
   /**
-   * このウィンドウの webContents.id。要求を送った相手からの ACK と判定だけを受け付ける。別の webContents が requestId を
-   * かたって、ほかのウィンドウを閉じるのを防ぐ。
+   * このウィンドウの webContents.id。要求の送信元からの ACK と判定だけを受け付ける。別の webContents が requestId を
+   * 詐称して、ほかのウィンドウを閉じるのを防ぐ。
    */
   readonly senderId: () => number;
   /**
-   * ACK が返らないときに出す確認のダイアログ（Electron dialog.showMessageBox）。true は利用者が「終了する」を選んだとき、
-   * false はキャンセル・閉じた・表示できなかったとき。既定のボタンはキャンセル。E2E と SMOKE では、止まってしまうので、
-   * すぐに true を返すものを渡す（理由は src/shell/main/index.ts）。
+   * ACK が返らないときに表示する確認ダイアログ（Electron dialog.showMessageBox）。true は利用者が「終了する」を
+   * 選んだとき、false はキャンセル・閉じた・表示できなかったとき。既定のボタンはキャンセル。E2E と SMOKE では処理が
+   * 停止するため、すぐに true を返す実装を渡す（理由は src/shell/main/index.ts）。
    */
   readonly confirmUnresponsiveClose: () => Promise<boolean>;
 }
@@ -95,13 +95,13 @@ export interface WindowCloseGuard {
   /** `window.on('close')` から呼ぶ。Block が返った場合、呼び出し側が preventDefault する。 */
   readonly onCloseAttempt: () => CloseDecision;
   /**
-   * `webContents.on('did-start-loading')` から呼ぶ。尋ねている途中なら、答えが届かなくなるので、やめて idle に戻す。
-   * 自動では閉じず、次の × で尋ね直す。
+   * `webContents.on('did-start-loading')` から呼ぶ。確認中であれば応答が届かなくなるため、照会を中止して idle に
+   * 戻す。自動では閉じず、次に × が押されたときに再確認する。
    */
   readonly noteRendererReloading: () => void;
   /**
-   * `webContents.on('render-process-gone')` から呼ぶ。尋ねている途中なら、未保存のデータはもう失われているので、
-   * 確認せずに閉じる。尋ねていなければ何もしない。
+   * `webContents.on('render-process-gone')` から呼ぶ。確認中であれば未保存のデータはすでに失われているため、
+   * 確認せずに閉じる。確認中でなければ何もしない。
    */
   readonly noteRendererGone: () => void;
   /** ウィンドウ破棄時（'closed'）に呼ぶ。保留中の要求とタイマーを解放する。 */
@@ -234,10 +234,10 @@ export function createCloseGuardHub(env: CloseGuardEnv): CloseGuardHub {
 
     /** 受領 ACK の処理。生きた購読者を確認できたため、判定待ちへ移り ACK タイマーを解除する。 */
     const onAck = (): void => {
-      // awaitingAck からの通常経路、または unresponsive（ACK タイムアウトで確認ダイアログを提示
-      // 中）に遅れて正規の ACK が届いた経路。どちらも生きた購読者がいる証明なので、
-      // 判定待ち（asking）へ移る。unresponsive の場合、後から解決するネイティブダイアログの選択は
-      // 世代不一致で無視される（onUnresponsiveDecision の requestId チェック）。
+      // awaitingAck からの通常経路、または unresponsive（ACK タイムアウトで確認ダイアログを表示中）
+      // に遅れて正規の ACK が届いた経路。どちらも有効な購読者がいる証明なので、判定待ち（asking）へ
+      // 移る。unresponsive の場合、後から返るネイティブダイアログの選択結果は世代不一致で無視される
+      // （onUnresponsiveDecision の requestId チェック）。
       if (phase !== 'awaitingAck' && phase !== 'unresponsive') return;
       if (ackTimer !== null) {
         env.clearTimer(ackTimer);
@@ -291,8 +291,8 @@ export function createCloseGuardHub(env: CloseGuardEnv): CloseGuardHub {
     };
 
     /**
-     * ACK が来ないとき。相手がいないのか、固まっているのかは区別できないので、自動では閉じず、確認のダイアログを出す。
-     * pending は残し、後から ACK が届けば onAck が asking に戻す。
+     * ACK が来ないときの処理。購読者がいないのか、フリーズしているのかは区別できないため、自動では閉じず、確認
+     * ダイアログを表示する。pending は残し、後から ACK が届けば onAck が asking に移す。
      */
     const onAckTimeout = (): void => {
       ackTimer = null;
@@ -361,9 +361,9 @@ export function createCloseGuardHub(env: CloseGuardEnv): CloseGuardHub {
         return CLOSE_DECISION.Block;
       },
       noteRendererReloading: () => {
-        // 照会中に document 破棄が始まったため、照会を中止して idle へ戻す。
-        // 中断ナビゲーションでも fail-open しないよう自動では閉じない。
-        // 応答なしダイアログ提示中（unresponsive）でも同様に中止し、後着選択は世代で失効させる。
+        // 照会中に document 破棄が始まったため、照会を中止して idle へ戻す。中断ナビゲーションでも
+        // fail-open しないよう自動では閉じない。応答なしダイアログ表示中（unresponsive）でも同様に
+        // 中止し、後から届く選択結果は世代不一致で無効にする。
         if (phase !== 'awaitingAck' && phase !== 'asking' && phase !== 'unresponsive') return;
         clearPending();
         phase = 'idle';
@@ -372,8 +372,8 @@ export function createCloseGuardHub(env: CloseGuardEnv): CloseGuardHub {
       },
       noteRendererGone: () => {
         // 照会中にクラッシュした場合は、未保存データがプロセスごと失われているため確認を省略して
-        // 閉じる。応答なしダイアログ提示中（unresponsive）でも同様とし、後着選択は世代で
-        // 失効させる。
+        // 閉じる。応答なしダイアログ表示中（unresponsive）でも同様とし、後から届く選択結果は
+        // 世代不一致で無効にする。
         if (phase !== 'awaitingAck' && phase !== 'asking' && phase !== 'unresponsive') return;
         clearPending();
         phase = 'allowed';

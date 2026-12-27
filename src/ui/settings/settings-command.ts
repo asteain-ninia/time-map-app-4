@@ -61,9 +61,9 @@ export function createProjectSettingsChangeCommand(
 ): Command<DomainRoot> | null {
   const base: UiSettings = root.uiSettings ?? materialize();
   const changed = changedProjectKeys(fromPersistedUiSettings(base), next);
-  // 背景地図の差し替え（バグ狩り 2026-11-08-4 の 1-4）。設定の鍵が変わらなくても命令を作る。命令が
-  // 持つのは背景地図の参照（source と meta）だけで、画像のバイトは持たない（教訓 5.20。バイトは
-  // `BasemapStaging` の対応表が参照ごとに 1 つ持つ）。
+  // 背景地図の差し替え（バグ狩り 2026-11-08-4 の 1-4）。設定のキーが変わらなくても命令を作る。
+  // 命令が持つのは背景地図の参照（source と meta）だけで、画像のバイトは持たない（教訓 5.20。
+  // バイトは`BasemapStaging` の対応表が参照ごとに 1 つ持つ）。
   const baseMapChanged = baseMap !== undefined;
   if (changed.length === 0 && !baseMapChanged) return null;
   const label =

@@ -150,9 +150,9 @@ function* validatePipeline<S, Snapshot>(
 }
 
 /**
- * 確定の最後の関門: 後始末（{@link ConsistencyPorts.settleBeforeCommit}）を済ませた形に
- * {@link ConsistencyPorts.checkBeforeCommit} を掛け、
- * 違反があれば断る（記録しない）。通れば 1 つの取り消し単位にして返す。確定はかならずこれを通る。
+ * 確定の最終チェック: 後始末（{@link ConsistencyPorts.settleBeforeCommit}）を済ませた形に
+ * {@link ConsistencyPorts.checkBeforeCommit} を実行し、違反があれば拒否する（記録しない）。
+ * 通過すれば 1 つの取り消し単位にして返す。確定は必ずこの処理を通る。
  */
 function* commitOrReject<S, Snapshot>(
   current: S,
@@ -314,12 +314,14 @@ export function* applyResolutionSteps<S, Snapshot>(
   const appliedResolutions: Resolution[] = [];
 
   for (let round = 0; round < maxRounds; round += 1) {
-    // 順を直すのは、後の年に形の変わる行があるときだけ。どの行も 1 つの年の形だけなら、先に当てた行で削られた所は
-    // その相手の土地なので、どの順でも空かない（順を変えると、溶接で共有になる角が変わるだけ）。
+    // 順序を並べ替えるのは、より新しい年に形が変わる行があるときだけ。どの行も 1 つの年の形だけなら、先に適用した
+    // 行で削られた箇所はその相手の領域なので、どの順でも空白は生じない（順を変えると、溶接で共有になる角が
+    // 変わるだけ）。
     const trimOrder = conflicts.some((c) => (c.slices?.length ?? 1) > 1)
       ? orderByPriority(conflicts, (c) => byConflict.get(c.id)).order
       : conflicts;
-    // この回に当てる全部の行。削りは、同じ地物を削る行を合わせて見る（その地物が全部覆われる年を、一部ずつ削らない）。
+    // 今回の処理で適用するすべての行。削り処理では、同じ地物を削る行をまとめて扱う（その地物が全部覆われる年を、
+    // 一部ずつ削らないようにするため）。
     const rows: ResolutionRow[] = [];
     for (const conflict of trimOrder) {
       const resolution = byConflict.get(conflict.id);
@@ -398,11 +400,12 @@ export function* applyResolutionSteps<S, Snapshot>(
 // --- helpers ----------------------------------------------------------------
 
 /**
- * 重なりの解決を当てる順（B481）。残す側の面が、別の行でまだ削られるなら、その行を先に当てる。先に当てないと、
- * 「B を残して A を削る」「C を残して B を削る」の 2 行で A が削られる前の B の形で削られ、C が B より早く
- * 居なくなる・小さくなる年に、A と B のどちらの土地でもない所が残る。それ以外の行は渡された順のまま。
- * 優先が輪になる（どの行の残す側も別の行で削られる）ときは、残りの先頭から当てて順を進め、`cyclic` を真にする。
- * 断るかどうかは呼ぶ側が決める（編集の確定は断らず、読み込みの修復は断る）。純粋。
+ * 重なりの解決を適用する順序（B481）。残す側の面が別の行でまだ削られる場合は、その行を先に適用する。先に
+ * 適用しないと、「B を残して A を削る」「C を残して B を削る」の 2 行で A が削られる前の B の形で削られ、C が B
+ * より早くなくなる年や小さくなる年に、A と B のどちらの領域でもない箇所が残る。それ以外の行は渡された
+ * 順のままにする。優先関係が循環する（どの行の残す側も別の行で削られる）ときは、残りの先頭から適用して順を
+ * 進め、`cyclic` を真にする。拒否するかどうかは呼び出し側が決める（編集の確定では拒否せず、読み込みの修復では
+ * 拒否する）。純粋関数。
  */
 export function orderByPriority<T>(
   rows: readonly T[],

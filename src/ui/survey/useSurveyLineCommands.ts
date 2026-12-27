@@ -33,8 +33,8 @@ export function useSurveyLineCommands(
     return true;
   }, [store, statusMessageStore]);
   /**
-   * 状態行の［戻す］ボタン。**同じオブジェクトを使い回す** ―― 続けて 2 本消しても状態行の
-   * 文は同じで、ボタンは押した時点の覚え（最後に消した 1 本）を読む。覚えが捨てられたら
+   * 状態行の［戻す］ボタン。**同じオブジェクトを使い回す**。続けて 2 本消しても状態行の文は同じで、
+   * ボタンは押した時点の記録（最後に消した 1 本）を参照する。記録が破棄されたら
    * `useUndoRedoCommands` の購読がボタンだけを外す（文は残す。教訓 5.12）。
    */
   const surveyRestoreActionRef = useRef<StatusAction | null>(null);
@@ -48,9 +48,9 @@ export function useSurveyLineCommands(
   restoreRemovedSurveyLineRef.current = restoreRemovedSurveyLine;
 
   /**
-   * 右クリックが測量の線に当たったときの項目（増分 8C / 設計書 §E.1 V15）。距離は
-   * 読み取りと同じ `projectSettings` の 2 値から測る（教訓 5.29）。開いた瞬間に 1 度だけ呼ばれ、
-   * メニューが項目を凍結する。
+   * 測量の線を右クリックしたときのメニュー項目（増分 8C / 設計書 §E.1 V15）。距離は読み取りと同じ
+   * `projectSettings` の 2 値から測る（教訓 5.29）。開いた瞬間に 1 度だけ呼ばれ、メニューが項目を
+   * 固定する。
    */
   const surveyMenuItemsFor = useCallback(
     (lineIds: readonly number[]) => {

@@ -108,8 +108,8 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
     return held;
   }
 
-  // 後年の吸着の鍵が古い名のままのとき、共有解除の境から現在の境の直前まで、
-  // 既に証明した表を逆の推測なしにつなぐ。先に必要な表は古い順に作るため再帰の深さは増えない。
+  // 後年の吸着のキーが古い名のままのとき、共有解除の境から現在の境の直前まで、既に証明した表を逆の
+  // 推測なしにつなぐ。先に必要な表は古い順に作るため再帰の深さは増えない。
   let builtPrefix=0;
   function ensureBefore(day:Normalized):void{
     const list=boundaries(),end=positionByDay.get(day)!;

@@ -192,8 +192,8 @@ function shapeOfFace(
 }
 
 /**
- * 左右の端がつながって一周の輪郭に書き直した面（B665）の、記録される形と頂点。書き直していなければ undefined。上位領域の既定を
- * 決めるために、保存の前に土地を測るのに使う。番号は仮のもの。
+ * 左右の端がつながって一周の輪郭に書き直した面（B665）の、記録される形と頂点。書き直していなければ undefined。
+ * 上位領域の既定値を決めるため、保存前に土地を測る際に使う。番号は仮のもの。
  */
 export function joinedFaceShape(draft: ShapeDraft): { readonly shape: Shape; readonly vertices: VertexStore } | undefined {
   if (draft.kind !== ADD_TOOL_KIND.Face || draft.joinedHoles === undefined) return undefined;

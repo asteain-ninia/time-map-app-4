@@ -288,9 +288,9 @@ export async function appendDiagnosticLog(env: DiagnosticLogEnv, record: unknown
     if (size >= cap) return;
     await env.fs.mkdir(env.dir);
     if (size + utf8ByteLength(line) >= cap) {
-      // この行で上限に達するため、行と印の行 1 行をあわせて追記する。
-      // 以降の追記は上の `size >= cap` の判定で破棄されるため、フラグを持たなくても印の行は 1 日
-      // ファイルあたりちょうど 1 回だけ書かれる。
+      // この行で上限に達するため、この行と印の行をあわせて追記する。以降の追記は上の `size >= cap`
+      // の判定で破棄されるため、フラグを持たなくても印の行は 1 日のファイルあたりちょうど 1 回だけ
+      // 書かれる。
       const marker = formatDiagnosticLogLine({
         level: 'info',
         message: DIAGNOSTIC_LOG_FILE_CAP_MESSAGE,

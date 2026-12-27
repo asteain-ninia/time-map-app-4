@@ -154,8 +154,8 @@ const NUMERIC_FIELD_LABELS: Readonly<Record<NumericSettingKey, string>> = {
 };
 
 /**
- * 空の欄（NaN）を拾う。返すのは空だった鍵の集合と、その欄ごとの「空です」。呼ぶ側は、
- * 集合に入った鍵のほかの検査を飛ばす（空の欄に別の理由を重ねない）。
+ * 空の欄（NaN）を検出する。返すのは空だったキーの集合と、その欄ごとの「空です」。呼び出し元は、
+ * 集合に入ったキーに対するほかの検査を飛ばす（空の欄に別の理由を重ねない）。
  */
 function emptyNumericFields<T extends object>(
   draft: T,

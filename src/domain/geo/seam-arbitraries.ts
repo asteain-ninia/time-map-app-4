@@ -64,7 +64,7 @@ export function representativeRingArb(): fc.Arbitrary<readonly WorldCoordinate[]
 }
 
 /**
- * 意図的に日付変更線をまたぐリングを生成する。経度を +180 付近の東端帯と -180 付近の西端帯の間で
+ * 意図的に日付変更線をまたぐリングを生成する。経度を +180 付近（東端）と -180 付近（西端）の間で
  * 行き来させることで、経度を連続した値に直す前の隣接頂点間の差が 180° を超えるようにする。
  */
 export function seamCrossingRingArb(): fc.Arbitrary<readonly WorldCoordinate[]> {

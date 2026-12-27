@@ -313,10 +313,10 @@ function clampCenteredOffsetX(
 }
 
 /**
- * 指定した間隔で生じる最も幅の広い経線ラベル（日付変更線の 1 ステップ手前の経線。
- * 10° なら "170°W"、0.1° なら "179.9°W"）の推定幅の半分。
- * 描画層は描画要素を 1 つずつ作るためラベルは自分の文字列しか知らない。
- * そのため上記のずらし量の上限計算では、隣のラベルがこの最大幅であると仮定する。
+ * 指定した間隔で生じる最も幅の広い経線ラベル（日付変更線の 1 ステップ手前の経線。10° なら "170°
+ * W"、0.1° なら "179.9°W"）の推定幅の半分。描画層は描画要素を 1 つずつ作るため、各ラベルの
+ * 作成時には自身の文字列しか参照できない。そのため上記のずらし量の上限計算では、隣のラベルがこの
+ * 最大幅であると仮定する。
  */
 function widestMeridianLabelHalfPx(spacing: number, fontPx: number): number {
   return estimateGridLabelWidthPx(formatLongitudeLabel(spacing - 180), fontPx) / 2;
@@ -395,11 +395,10 @@ function drawsEmphasis(emphasis: GridEmphasis, style: GridStyle): boolean {
 }
 
 /**
- * ベースマップの描画要素を作る純粋関数（背景として最初に描画する）。
- * 指定された正距円筒図法の世界座標メタ情報に画像を配置する。
- * レンダラーがこの描画要素を日付変更線をまたいで並べて描画し（FR-07）、当たり判定の対象には含めない
- * （FR-06）。画像ソースは描画アダプターから渡される（同梱のプリセット画像、
- * またはプロジェクトにコピーしたユーザー指定の地図）。
+ * ベースマップの描画要素を作る純粋関数（背景として最初に描画する）。指定された正距円筒図法の
+ * 世界座標メタ情報に基づいて画像を配置する。レンダラーがこの描画要素を日付変更線をまたいで並べて
+ * 描画し（FR-07）、当たり判定の対象には含めない（FR-06）。画像ソースは描画アダプターから渡される
+ * （同梱のプリセット画像、またはプロジェクトにコピーしたユーザー指定の地図）。
  */
 export function buildBaseMapPrimitive(
   image: CanvasImageSource,
@@ -482,7 +481,7 @@ export function buildGridPrimitives(
   const { west, east } = viewportLonSpan(camera, viewport);
   const { south, north } = viewportLatSpan(camera, viewport);
 
-  // V1 判読性: 表示するラベルどうしが重ならないように、ラベルの間で何本おきに間引くかを求める。
+  // V1 判読性: 表示するラベルどうしが重ならないように、ラベルを何本おきに間引くかを求める。
   // 線そのものの画面上の間隔から算出するため、十分に拡大すればすべての線にラベルを付ける設定に
   // 戻る。
   const lonLinePitchPx = linePitchPx(viewport.widthCss, east - west, style.spacing);

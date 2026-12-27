@@ -19,9 +19,9 @@ export function useAppE2eHarness(
   store: ReturnType<typeof createSessionStore<DomainRoot>>,
   statusMessages?: Pick<StatusMessageStore, 'clear'>,
 ): void {
-  // 合成データの投入は実機の読み込み・新規と同じく、状態行を消してから反映する（B223）。
-  // 消さないと、反映で捨てた打ちかけの知らせ（noticeAfter）が前の文の後ろに続く。
-  // 捨てる知らせは反映後の effect で出るので、消すのは反映の前でよい。
+  // 合成データの投入は実機の読み込み・新規作成と同じく、ステータス行を消してから反映する（B223）。
+  // 消さないと、反映時に破棄した未処理の通知（noticeAfter）が前のメッセージの後ろに続く。破棄の
+  // 通知は反映後の effect で出るため、消去は反映の前でよい。
   const reflectSynthetic = useCallback(
     (project: DomainRoot) => {
       statusMessages?.clear();

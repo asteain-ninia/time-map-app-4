@@ -84,8 +84,8 @@ function nearestSquared({ ends }: Outline, x: number, y: number): number {
 }
 
 /**
- * 面 `within` の中で、`others` のどれとも重ならない円の広さ（度の 2 乗。探した中でいちばん広いもの。見つからなければ 0）と、
- * 渡した面の全部の輪の長さの合計（度）。
+ * 面 `within` の中で、`others` のどれとも重ならない円の面積（度の 2 乗。探した中で最大のもの。見つからなければ 0）
+ * と、渡した面のすべての輪の長さの合計（度）。
  */
 export function openDisc(
   within: GeoMultiPolygon,
@@ -111,8 +111,9 @@ export function openDisc(
   for (let k = 0; k < SCAN_LINES; k += 1) {
     const y = south + ((k + 0.5) / SCAN_LINES) * (north - south);
     const covers = near.flatMap((ring) => coverMarksAt(ring, y));
-    // 片ごとに、線を西から東へたどり、外周の中（own が奇数）にいて、覆う輪の数（covered）が 0 の区間を拾う。その片の穴も
-    // 覆う輪として数える。全部の輪をまとめて数えると、穴が外周の外へ出ている壊れた記録で、面の外の穴の中を面の中と読む。
+    // 片ごとに、線を西から東へたどり、外周の中（own が奇数）にいて、覆う輪の数（covered）が 0 の区間を拾う。その片の
+    // 穴も覆う輪として数える。すべての輪をまとめて数えると、穴が外周の外へ出ている壊れたデータで、面の外にある穴の
+    // 内側を面の内側と誤判定してしまう。
     for (const [outer, ...holes] of pieces) {
       const crossings = crossingsAt(outer!, y);
       // 線の掛からない片は、並べ直しても区間が無い（島の多い国では、ほとんどの片がこれに当たる）。

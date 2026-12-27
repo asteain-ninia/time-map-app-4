@@ -115,8 +115,9 @@ export function weldRingVertices(
       out.push(existing);
       continue;
     }
-    // 新しい頂点は、保存する形（代表の経度・格子の上）に直して作る。集合演算を連続した経度で行うと、190° のような値が
-    // 出る。直し方は、頂点を作る全部の経路が `storedCoordinate`（geo/seam.ts）を使う（B148、開発ガイド §5.44）。
+    // 新しい頂点は、保存する形（代表の経度・格子の上）に直して作る。集合演算を連続した経度で行うと、190° のような
+    // 値が出る。これを防ぐため、頂点を作るすべての処理が `storedCoordinate`（geo/seam.ts）を使う（B148、開発ガイド §
+    // 5.44）。
     out.push(createVertex(mintVertexId(), storedCoordinate(coord)));
   }
   return out;

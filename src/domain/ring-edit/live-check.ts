@@ -69,7 +69,7 @@ function trialIds(feature: LeafFeature, store: VertexStore): RingIdPorts {
   };
 }
 
-/** 描いている途中の輪が FR-25 の制約に反しているなら、その中身。反していないか、まだ決まらなければ null。 */
+/** 描いている途中の輪が FR-25 の制約に反しているなら、その内容。反していないか、まだ決まらなければ null。 */
 export function ringDraftBreak(feature: LeafFeature, draft: RingAddDraft, store: VertexStore): RingDraftBreak | null {
   if (draft.mode === null || draft.vertices.length === 0) return null;
   const closed = canConfirm(draft) ? addDraftedRing(feature, draft, store, trialIds(feature, store)) : null;
@@ -95,7 +95,7 @@ export function ringDraftBreak(feature: LeafFeature, draft: RingAddDraft, store:
   };
 }
 
-/** 線を行って戻るだけの輪。一周の輪と比べる計算は 3 点に足りない輪を読まないので、終わりの点を 2 度入れる。 */
+/** 線を行って戻るだけの輪。一周の輪と比べる計算は 3 点に満たない輪を扱えないので、終わりの点を 2 度入れる。 */
 const asFlatRing = ([a, b]: DraftEdge): readonly WorldCoordinate[] => [a, b, b];
 
 /** 線だけで判定できるか。長さ 0 の線と、どちら回りか決まらない半周以上の線、極につながる線は判定しない。 */

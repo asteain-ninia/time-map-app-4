@@ -103,8 +103,8 @@ export interface ReparentOptionsDialogProps {
   /** 重なりの解決をやめて戻ったとき、前に確定した選択を入れ直す（B491）。無ければ空のまま。 */
   readonly carried?: ReparentCarriedChoice | null;
   /**
-   * 候補として選べるか（null = 選べる／文字列 = 断りの理由）。ドメインの
-   * `isLegalNewParent` を呼び出し側が回した結果を渡す（教訓 5.26）。
+   * 候補として選べるか（null = 選べる／文字列 = 断りの理由）。ドメインの `isLegalNewParent` を呼び
+   * 出し側が呼び出した結果を渡す（教訓 5.26）。
    */
   readonly eligibility: (featureId: FeatureId) => string | null;
   /** B466: 同じ提案を本番の束ねで試して、前後の記録を比較した文。 */
@@ -126,8 +126,8 @@ export interface ReparentOptionsDialogProps {
   /** 「板が出ている」と名乗る口（司令塔の決定 (13)）。 */
   readonly onModalChange?: (open: boolean) => void;
   /**
-   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。
-   * 年の計算は確定と同じ（ホストが渡す）。
+   * 選んだ上位領域がより新しい年に存在しなくなるときの予告メッセージ（B146）。
+   * 存在しなくならなければ null。年の計算は確定時と同じ（呼び出し側が渡す）。
    */
   readonly parentAbsenceNotice?: (
     parentId: FeatureId,
@@ -146,7 +146,10 @@ export interface ReparentOptionsDialogProps {
     carryAcrossAbsence?: CarryAcrossAbsence,
     removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
   ) => readonly string[];
-  /** 下位領域を全て失って、どの年にも存在しなくなる・後の年から始まる集約地物と、その文（B576・B763。`carry-notice.ts`）。引数は `carryNotice` と同じ。 */
+  /**
+   * 下位領域をすべて失って、どの年にも存在しなくなる・より新しい年から始まる集約地物と、そのメッセージ（B576・B763。
+   * `carry-notice.ts`）。引数は `carryNotice` と同じ。
+   */
   readonly emptiedNotice?: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
@@ -163,8 +166,8 @@ export interface ReparentOptionsDialogProps {
     features: readonly Feature[],
   ) => readonly string[];
   /**
-   * 後の年に行き先が移す地物の下へ入るので確定できないときの、断りの文（確定できるなら null）。年の計算は確定と同じ
-   * （ホストが根から作って渡す）。`carryAcrossAbsence` は「再び現れた後の所属」の選択。
+   * より新しい年に移動先が移動対象の地物の下へ入るため確定できないときの、拒否の文言（確定できるなら null）。年の
+   * 計算は確定処理と同じ（ホストが根から作って渡す）。`carryAcrossAbsence` は「再び現れた後の所属」の選択。
    */
   readonly cycleNotice?: (
     destination: CarryDestination,
@@ -265,8 +268,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     (featureId: FeatureId | null): string | null => {
       if (featureId === null) return null;
       const f = candidateFeatures.find((x) => x.id === featureId);
-      // その年に居る地物は、名前が無ければ id で呼ぶ（仮決定 74。一覧・地図と同じ）。
-      // 記録から引くのは、その年に居ない地物（存在しない集約地物の候補・候補に居ない行き先）だけ。
+      // その年に存在する地物は、名前が無ければ id で呼ぶ（仮決定 74。一覧・地図と同じ）。記録から
+      // 引くのは、その年に存在しない地物（存在しない集約地物の候補・候補にない行き先）だけ。
       if (f !== undefined && !absentIds.has(featureId)) return featureDisplayName(f);
       return recordedNameOf?.(featureId) ?? (f === undefined ? null : featureDisplayName(f));
     },
@@ -390,7 +393,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     decisionShape === null || (choice === REPARENT_CHOICE.Existing && ineligibleLine !== null)
       ? null
       : JSON.stringify(carryDestinationOfDecision(decisionShape));
-  /** 後の年に行き先が移す地物の下へ入るので確定できない、という断り（確定と同じ判定・同じ文）。 */
+  /** より新しい年に行き先が移す地物の下へ入るので確定できない、という断りの文（確定と同じ判定・同じ文）。 */
   const cycleNotice = props.cycleNotice;
   const cycleLineOf = useCallback((carry: CarryAcrossAbsence): string | null => {
     if (cycleNotice === undefined || carryDestinationKey === null) return null;
@@ -401,7 +404,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const refusalLine = ineligibleLine ?? cycleLine;
   const absenceCrossingNotice = props.absenceCrossingNotice;
   const absenceCrossingLines = useMemo<readonly string[]>(() => {
-    // 止めても避けられない断りがあるときだけ、選択を出さない。越えるときだけの断りなら、止めるを選び直せるように残す。
+    // 止めても避けられない断りがあるときだけ、選択肢を表示しない。越えるときだけの断りなら、止めるを選び直せるように
+    // 残す。
     if (absenceCrossingNotice === undefined || carryDestinationKey === null || cycleLineOf(CARRY_ACROSS_ABSENCE.Stop) !== null)
       return [];
     return absenceCrossingNotice(
@@ -412,8 +416,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   }, [absenceCrossingNotice, carryDestinationKey, cycleLineOf, movedIds, decisionFeatures]);
 
   const recordPreview = props.recordPreview;
-  // 上位領域の名前・種別は表示だけに使う。直轄領名の区分は記録の本数にも影響する。
-  // 行き先・復活後の扱い・記録/時刻・名前の区分を変えたときだけ試しを作る。
+  // 上位領域の名前・種別は表示だけに使う。直轄領名の区分は記録の本数にも影響する。行き先・復活後の
+  // 扱い・記録/時刻・名前の区分を変えたときだけ試行する。
   const knownDirectNames = useMemo(() => directDomain === null ? undefined
     : props.reusedDirectDomainNames?.(directDomain.ownerId, movedIds),
     [directDomain, movedIds, props.reusedDirectDomainNames, props.recordPreviewRevision]);
@@ -456,8 +460,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const previewPending=previewRequest!==null && previewResult?.request!==previewRequest;
   const recordLines=useMemo<readonly string[]>(()=>{
     if(previewRequest===null)return [];
-    // 名前を入れる前でも試しの差分はある。確定用の decision は null のまま、
-    // 表示にだけ「新しく作る上位領域」を当てる（B485）。仮の内部名は表示しない。
+    // 名前を入れる前でも試しの差分はある。確定用の decision は null のまま、表示にだけ「新しく作る
+    // 上位領域」を適用する（B485）。仮の内部名は表示しない。
     const shownDecision=decision??(decisionShape?.kind==='create'
       ? {...decisionShape,spec:{name:REPARENT_TEXT.newAggregateWithoutName}}:null);
     if(shownDecision===null)return [];
@@ -472,7 +476,10 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     return lines??[REPARENT_STRINGS.previewRecordsUnavailable];
   },[previewRequest,previewPending,previewResult,decision,decisionShape,directDomainName,carryForPreview]);
 
-  /** 試した確定で実際に起きること（B469）。試しが済むまでと、試せないときは null で、記録の前の見込みを言う。 */
+  /**
+   * 試行した確定処理で実際に起きること（B469）。試行が終わるまでと試行できないときは null となり、記録前の
+   * 見込みを表示する。
+   */
   const presented=previewPending ? null : previewResult?.presentation ?? null;
   const outcome=previewRequest!==null && presented!==null && 'outcome' in presented ? presented.outcome : null;
   const removedRecords=outcome?.removedRecords;
@@ -614,7 +621,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     lines.push(...recordLines);
     // 移す地物の後の記録にも新しい所属を入れる範囲と、止まる年を言う（B160。素性の欄の予告と同じ作法）。
     lines.push(...carryLines);
-    // 行き先（新しく作る枝なら、その置き場）が後の年に居なくなるなら、確定すると最上位になることを先に言う（B146）。
+    // 移動先（新しく作る枝なら、その配置先）がより新しい年に存在しなくなる場合、確定すると
+    // 最上位になることをあらかじめ表示する（B146）。
     if (parentAbsenceLine !== null) lines.push(parentAbsenceLine);
     lines.push(REPARENT_STRINGS.previewUndo);
     return lines;

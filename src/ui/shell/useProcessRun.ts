@@ -81,7 +81,7 @@ export class ProcessRun<S> {
     }
   }
 
-  /** 走っている計算をやめる。計算は次の区切りで止まり、結果はどこにも渡らない。走っていなければ偽。 */
+  /** 実行中の計算を中止する。計算は次の区切りで止まり、結果はどこにも渡らない。実行中でなければ偽を返す。 */
   cancel(): boolean {
     if (this.token === null) return false;
     this.token = null;

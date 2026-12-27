@@ -38,8 +38,8 @@ export type RecordCommit = (
 ) => string;
 
 /**
- * 追加の確定を記録し、上位領域が末端のまま残ったときの添え書き `parentNote` と、{@link RecordCommit} の返す文 `gone` を
- * 返す。選択を外すと深さで見えなくなるときの添え書きは `depthNote`。
+ * 追加の確定を記録し、上位領域が末端のまま残ったときの注記 `parentNote` と、{@link RecordCommit} が返すメッセージ
+ * `gone` を返す。選択を外すと深さで見えなくなるときの注記は `depthNote`。
  */
 export type RecordAddCommit = (
   result: ProcessResult<DomainRoot>,

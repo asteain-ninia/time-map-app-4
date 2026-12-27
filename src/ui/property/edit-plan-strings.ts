@@ -23,7 +23,7 @@ export const EDIT_PLAN_STRINGS = {
   noteFeatureEnded: (at: string): string => `${at}には存在しません（終了しています）`,
   /**
    * 歴史の錨はあるのに、その年に存在しない（下位領域が 1 つも存在しない集約地物など。問 2 の段 Q2-2）。終了年が
-   * 書かれていないので「終わっています」と言わない。理由は右の欄の見出しの下が言う。
+   * 書かれていないので「終わっています」とは表示しない。理由は右の欄の見出しの下に表示する。
    */
   noteFeatureNotExisting: (at: string): string => `${at}には存在しません`,
   saveLabelOverwrite: (year: string): string => `${year}の錨を上書き保存`,
@@ -47,8 +47,8 @@ export const EDIT_PLAN_STRINGS = {
   /** 「読むだけ」のとき（教訓 5.13 の一括無効化に、鍵盤経路でも文字を付ける）。 */
   createAnchorHereViewOnly: '現在は「閲覧のみ」です。編集ロックを解除すると記録を作成できます。',
   /**
-   * 引き継ぎの予告（A1）。**押す前に、後ろのどの記録まで同じ値が入るかを見せる。**
-   * 数が多いときは先頭 2 件＋残りの本数にする（ボタンの文字が窓からはみ出さない）。
+   * 引き継ぎの予告（A1）。**押す前に、後ろのどの記録まで同じ値が入るかを見せる。**数が多いときは
+   * 先頭 2 件＋残りの本数にする（ボタンの文字がダイアログからはみ出さないようにする）。
    */
   carryForwardSuffix: (years: readonly string[]): string => {
     if (years.length === 0) return '';
@@ -64,7 +64,10 @@ export const EDIT_PLAN_STRINGS = {
   effectRangeUntil: (year: string): string => `この状態は${year}まで続きます。`,
   /** 値が変わっていないのに保存を押させない（A6 / GPT#6）。 */
   noChangeNote: '値が変更されていません。',
-  /** 値を変えていなくても、すぐ下の［○年に錨を作成］は押せるときの文。1 行に収まる長さにする。全文は次の項目が title で言う（B779）。 */
+  /**
+   * 値を変えていなくても、すぐ下の［○年に錨を作成］は押せるときの文言。1 行に収まる長さにする。全文は次の項目が
+   * title で表示する（B779）。
+   */
   noChangeNoteCreatable: '値が変更されていません。錨だけは作成できます。',
   noChangeNoteWithCreateAnchor: (year: string, thisTime: string): string =>
     `値が変更されていません。${thisTime}に歴史の錨だけを作成する場合は、［${year}に錨を作成］を押してください。`,

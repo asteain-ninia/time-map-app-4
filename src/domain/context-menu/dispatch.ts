@@ -229,8 +229,8 @@ export function dispatchMenuItem(
       };
     }
     case MENU_ITEM_KIND.Merge: {
-      // 結合(U30) — distinct from所属変更 (教訓 5.27). 押した地物を含む 2 件以上の印がある
-      // ときだけ有効で届き、道具はその印を対象にする（B479）。
+      // 結合 (U30) — distinct from 所属変更 (教訓 5.27). 押した地物を含む 2 件以上の
+      // 印があるときだけ有効になり、結合機能はその印を対象にする（B479）。
       if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
       return { kind: FLOW_KIND.Merge, seedFeatureId: ft.featureId };
     }
@@ -275,7 +275,7 @@ export function dispatchMenuItem(
     }
     case MENU_ITEM_KIND.MarkSubtree: {
       // 集約地物の全下位領域へ印をつける（FR-48 後半）。展開そのものはドメインの
-      // `leafDescendantIds` が行うので、意図が運ぶのは相手の id だけである。
+      // `leafDescendantIds` が行うため、インテントが渡すのは対象の ID だけである。
       if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
       return { kind: FLOW_KIND.MarkSubtree, featureId: ft.featureId };
     }

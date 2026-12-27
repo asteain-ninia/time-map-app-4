@@ -31,9 +31,9 @@ import type { VertexId } from '../domain/ids';
 import type { DrawPrimitive, HandlePrimitive, HandleRing } from './map-renderer';
 
 /**
- * 編集ハンドルの画面固定の見た目上のサイズと色である（FR-17 / FR-87）。
- * サイズは CSS ピクセル単位で、ズームでは変えない。頂点ハンドル、辺ハンドル、
- * 輪郭線で別々のサイズが生じないよう、ここに 1 か所で定義する（教訓 5.30）。
+ * 編集ハンドルのサイズ（画面上で固定）と色である（FR-17 / FR-87）。サイズは CSS ピクセル単位で、
+ * ズームでは変えない。頂点ハンドル、辺ハンドル、輪郭線でサイズが不統一にならないよう、この 1 か所で
+ * 定義する（教訓 5.30）。
  */
 export interface EditHandleStyle {
   /** 頂点ハンドル（塗りつぶし円）の半径。単位は CSS ピクセルである（FR-17）。 */
@@ -120,9 +120,9 @@ export const DEFAULT_EDIT_HANDLE_STYLE: EditHandleStyle = {
   edgeFill: '#bde3ff',
   stroke: '#0a66c2',
   // FR-82 の選択中: 明るいシアン色のリングにする。アクティブ地物の輪郭線や塗りと同じ系統の色とし、
-  // 地物と頂点の両方で選択中の意味をそろえる。半径 5px の円の外側に 3px の隙間を空けて描くため、
-  // リング半径は 8px になる。これにより、通常の白や FR-30 の共有頂点の琥珀色の塗りが隠れず、
-  // 共有∧選択の両方を同時に判別できる。
+  // 地物と頂点の両方で、選択中であることを同じ系統の色で示す。半径 5px の円の外側に 3px の隙間を
+  // 空けて描くため、リング半径は 8px になる。これにより、通常の白や FR-30 の共有頂点の琥珀色の
+  // 塗りが隠れず、共有と選択の両方を同時に判別できる。
   selectedRing: { gapPx: 3, widthPx: 2, stroke: '#00e5ff' },
   // FR-82 のドラッグ中: より外側で太いオレンジ色のリングにする。
   // ドラッグ中のプレビュー輪郭線（DEFAULT_EDIT_PREVIEW_STYLE.stroke）と同じ強調色を使い、
@@ -197,13 +197,12 @@ export function buildEditHandlePrimitives(
 }
 
 /**
- * 頂点に FR-82 のリング（選択中またはドラッグ中）が付く場合に `true` を返す。
- * すなわち {@link ringFor} がリングを返す条件と同じである。
- * これを公開しているのは、FR-110 の `vertexMarkerCap` の制限（ui/map/active-feature-handles）で、
- * 上限を超えても残すハンドルを判定する必要があるためである。
- * この上限は FR-79 の全頂点マーカーのみに効き、選択中とドラッグ中は別経路として除外される
- * （`domain/selection/visual.ts`）。リングが付く条件をここで 1 か所に定義することで、
- * 上限の判定と実際のリング描画が食い違わないようにする（二重実装禁止、教訓 5.29）。
+ * 頂点に FR-82 のリング（選択中またはドラッグ中）が付く場合に `true` を返す。{@link ringFor} が
+ * リングを返す条件と同じである。FR-110 の `vertexMarkerCap` の制限（ui/map/active-feature-handles）
+ * で、上限を超えても残すハンドルを判定するために公開している。この上限は FR-79 の全頂点
+ * マーカーのみに効き、選択中とドラッグ中は別経路として除外される（`domain/selection/visual.ts`）。
+ * リングが付く条件をここで 1 か所に定義することで、上限の判定と実際のリング描画が食い
+ * 違わないようにする（二重実装禁止、教訓 5.29）。
  */
 export function isRingedVertex(
   vertexId: VertexId,
@@ -217,9 +216,9 @@ export function isRingedVertex(
 
 /**
  * 1 つの頂点に対する FR-82 のリングを決める。優先順位はドラッグ中 > 選択中 > なしの順とし、
- * ここだけで決める。ドメインの分類処理 `domain/selection/visual.ts` は地物側だけを決める（B2、
- * 教訓 5.29）。強調対象でない頂点には `undefined` を返し、描画要素からこの項目を省く（非存在は描画
- * 指示に現れない、教訓 5.18）。リングの絶対半径はここで `vertexRadiusPx + gapPx` から算出する。
+ * ここだけで決める。ドメインの分類処理 `domain/selection/visual.ts` は地物側だけを決める（B2、教訓
+ * 5.29）。強調対象でない頂点には `undefined` を返し、描画要素からこの項目を省く（無いものは
+ * 描画指示に含めない、教訓 5.18）。リングの絶対半径はここで `vertexRadiusPx + gapPx` から算出する。
  * 1 か所で計算することで、リングが円の内側に描かれる事態を防ぐ。
  */
 function ringFor(

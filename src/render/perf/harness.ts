@@ -91,9 +91,9 @@ export function defaultHarnessOptions(): HarnessOptions {
 export function runPerfHarness(options: Partial<HarnessOptions> = {}): PerfReport {
   const o: HarnessOptions = { ...defaultHarnessOptions(), ...options };
 
-  // 指定された規模で歴史の錨を持つドメインのプロジェクトを生成し、実際の解決経路を通して実際に
-  // 描画する地物へ変換する。すべての地物の歴史の錨の列をここでたどる（resolveAt）ことで、
-  // 歴史の錨の次元を実際に検証する。
+  // 指定された規模で歴史の錨を持つドメインのプロジェクトを生成し、解決経路を通して描画する地物へ
+  // 変換する。すべての地物の歴史の錨をここでたどる（resolveAt）ことで、歴史の錨の次元も実際に
+  // 検証する。
   const project = generateSyntheticProject({ objectCount: o.objectCount, seed: o.seed });
   const scene = evaluateProjectForMeasurement(
     project,

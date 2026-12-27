@@ -31,7 +31,7 @@ export interface MenuPosition {
   readonly top: number;
 }
 
-/** 窓の中へ寄せた左上の位置。入りきらない向きは上端・左端を優先する（先頭の項目が必ず見える）。 */
+/** ウィンドウの中へ収めた左上の位置。入りきらない向きは上端・左端を優先する（先頭の項目が必ず見える）。 */
 export function fitMenuInWindow(input: FitMenuInput): MenuPosition {
   const { x, y, width, height, windowWidth, windowHeight, direction } = input;
   const wantTop = direction === 'up' ? y - height : y;

@@ -16,7 +16,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 
-/** 一部の年だけ居なくなる集約地物が居続ける年は、居なくなる年から見てどちらの側にあるか。 */
+/** 一部の年だけ存在しない集約地物が存在し続ける年は、存在しない年から見てどちらの側にあるか。 */
 export const REMAINING_SIDE = {
   /** 居なくなる年のどれよりも古い年にだけ居続ける。 */
   Older: 'older',

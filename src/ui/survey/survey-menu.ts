@@ -77,8 +77,8 @@ export function surveyLineMenuItems(
 const END_DIGITS = [1, 2, 4, 6] as const;
 
 /**
- * 候補の線の端点の文。言い分けられる最小の桁で作る。6 桁でも同じなら `distinct: false`
- * （同じ 2 点を測った線 ―― 呼び出し側が測った順を添える）。
+ * 候補の線の端点の文。区別できる最小の桁数で作る。6 桁でも同じなら `distinct: false`（同じ 2 点を
+ * 測った線。呼び出し側が測った順を添える）。
  */
 function distinctEnds(lines: readonly SurveyLine[]): { texts: string[]; distinct: boolean } {
   let texts: string[] = [];

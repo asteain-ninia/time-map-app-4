@@ -73,9 +73,8 @@ export function analyzeVertexContext(
   const owners = new Set<FeatureId>();
   for (const vid of vertexIds) {
     const owner = lookup.ownerOf(vid);
-    // 教訓 5.10: 所有者を解決できない頂点は除外せず、専用の分岐に分ける。
-    // 参照先のない頂点が混じっているときに、残りの頂点だけで単一の所有者があるように
-    // 見えてはならない。
+    // 教訓 5.10: 所有者を解決できない頂点は除外せず、専用の分岐で処理する。参照先のない頂点が
+    // 混じっているときに、残りの頂点だけで単一の所有者があるように扱ってはならない。
     if (owner === null) {
       return { kind: CONTEXT_KIND.Unknown };
     }

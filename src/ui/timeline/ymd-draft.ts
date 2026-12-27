@@ -159,8 +159,8 @@ export function parseYmdDraft(draft: YmdDraft, calendar: Calendar): YmdParseResu
 export type YmdField = 'year' | 'month' | 'day';
 
 /**
- * 入力の途中で示す誤り（FR-67）。まだ打っていない欄（空欄・符号だけ）は、誤りにしない。確定するときの
- * 断りは {@link parseYmdDraft} の答えをそのまま使う。
+ * 入力の途中で表示する誤り（FR-67）。まだ入力していない欄（空欄・符号だけ）は誤りにしない。
+ * 確定するときの拒否理由は {@link parseYmdDraft} の戻り値をそのまま使う。
  */
 export function ymdTypingError(
   draft: YmdDraft,

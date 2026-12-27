@@ -35,9 +35,9 @@ export interface ShellBinding {
   /** True iff editing is permitted in the current mode (教訓 5.13). */
   readonly editable: boolean;
   /**
-   * 鍵の開け閉め（設計書 §C.1 の 4）。閉めると `mode` は `view` になり、10 の変更経路が
-   * 同時に止まる（K-6）。**選択は捨てない**（裁定 N-4: 読むだけでも選べる・読める・
-   * 直せない）。開けたときは「選択」道具に戻す（設計書 §D.2）。
+   * ロックの切り替え（設計書 §C.1 の 4）。ロックすると `mode` は `view` になり、10 の変更経路が
+   * 同時に止まる（K-6）。**選択は捨てない**（裁定 N-4: 読むだけでも選べる・読める・直せない）。
+   * 解除したときは「選択」道具に戻す（設計書 §D.2）。
    */
   readonly setLocked: (locked: boolean) => void;
   /** Select / deselect a tool; the store derives `mode` from it (設計書 §D.1). */

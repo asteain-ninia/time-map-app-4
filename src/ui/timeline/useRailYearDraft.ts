@@ -29,8 +29,8 @@ export interface RailYearDraftOptions {
    */
   readonly onJumpTime: (point: TimePoint, onMoved: () => void) => string | null;
   /**
-   * 打った文字が読めなかったときの断り（空欄・数字でない・月日が不正）。レールは 112px 固定で欄の下に出せないので、
-   * 状態行へ出す。
+   * 入力文字列を解釈できなかったときの拒否理由（空欄・数字でない・月日が不正）。レールは 112px 固定で欄の下に
+   * 表示できないため、状態行へ表示する。
    */
   readonly onRefuse: (message: string) => void;
   /** 読み込み・新規作成で動く世代の印。動いたら、年の欄の打ちかけを捨てる。 */
@@ -94,7 +94,8 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
     },
   };
 
-  // 別の書類になったら、前の書類で打ちかけた年と断りは捨てる（B534）。下の追従が現在の年を入れ直す。
+  // 別の書類に切り替わったら、前の書類で入力途中だった年とエラー表示を破棄する（B534）。下の
+  // 追従処理によって現在の年が再設定される。
   useEffect(() => {
     setDirty(false);
     setRefusal(null);

@@ -54,10 +54,10 @@ export function buildApi(): TimeMapApi {
     loadDropped: (droppedPath: string): Promise<LoadResponse> =>
       ipcRenderer.invoke(IPC_CHANNEL.LoadDropped, droppedPath) as Promise<LoadResponse>,
     pathForDroppedFile: (file: File): string => webUtils.getPathForFile(file),
-    // UC1 round-2 の保存宛先の遅延昇格: レンダラー側の読み込み確定時点で、読み込み時の
-    // `commitToken` を送り返す。これによりメインプロセスは、ドメイン層まで到達した
-    // 読み込みについてのみ `currentPath` を更新する。読み込み成功で即座に更新する動作は廃止した。
-    // 修復を中止したファイルを Ctrl+S で上書きしないためである。
+    // UC1 round-2 の保存先の遅延確定: レンダラー側の読み込み確定時点で、読み込み時の `commitToken`
+    // を送り返す。これによりメインプロセスは、ドメイン層まで到達した読み込みについてのみ
+    // `currentPath` を更新する。読み込み成功で即座に更新する動作は廃止した。修復を中止した
+    // ファイルを Ctrl+S で上書きしないためである。
     commitLoadedPath: (token: string): Promise<boolean> =>
       ipcRenderer.invoke(IPC_CHANNEL.CommitLoadedPath, token) as Promise<boolean>,
     // FR-04 ベースマップ差し替え: メインプロセスが画像ダイアログを開いてファイルを読み込む。
@@ -173,10 +173,10 @@ contextBridge.exposeInMainWorld('timeMapApi', api);
 /**
  * E2E 専用ブリッジ（`src/shell/ipc/e2e-harness.ts`）。メインプロセスが `E2E_TEST=1` のときだけ
  * `additionalArguments` で渡すフラグが `argv` に含まれる場合に限り、`timeMapE2E` を公開する。
- * 公開するのはハーネスが有効であるという印だけで、I/O は一切持たない。
- * 読み込みはレンダラー側が既存の型付き IPC を経由する。本番ビルドではフラグが無いため、
- * この関数は何も公開しない。テストで `contextBridge` をフェイクに差し替えて両側を検証できるよう、
- * `expose` を引数に取る。戻り値は公開したかどうかである。
+ * 公開するのはハーネスが有効であるという印だけで、I/O は一切持たない。レンダラー側は既存の型付き
+ * IPC 経由で読み込む。本番ビルドではフラグが無いため、この関数は何も公開しない。テストで
+ * `contextBridge` をフェイクに差し替えて両側を検証できるよう、`expose` を引数に取る。戻り値は
+ * 公開したかどうかである。
  */
 export function exposeE2eHarnessIfRequested(
   argv: readonly string[],

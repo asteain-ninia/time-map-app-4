@@ -86,7 +86,7 @@ export interface DrawnPoint {
 export const EITHER_SIDE = 'either';
 
 /**
- * 描く輪を入れる輪の、内側の極の側。描く輪も一周するなら、同じ側になる。{@link EITHER_SIDE} なら利用者が選ぶ。
+ * 描く輪を収める輪の、内側の極の側。描く輪も一周するなら、同じ側になる。{@link EITHER_SIDE} なら利用者が選ぶ。
  * 一周の輪郭の中でなければ null。
  */
 export type ContainerSide = PoleSide | typeof EITHER_SIDE | null;
@@ -218,7 +218,7 @@ export function drawnToward(draft: RingAddDraft, cursor: WorldCoordinate | null)
 
 /**
  * 最初の点を押す。`near` は、最初の点の場所にある既存の頂点。最初の点がまだ共有していなければ、角がその頂点を使う
- * （1 つの輪は、同じ頂点を 2 回引かない。FR-32）。
+ * （1 つの輪は、同じ頂点を 2 回参照しない。FR-32）。
  */
 export function pressFirst(draft: RingAddDraft, near: RingVertexShare | null): RingAddDraft {
   const coordinate = draft.vertices[0]!;
@@ -344,8 +344,8 @@ export const circleRing = (draft: RingAddDraft): RingAddDraft =>
   canCircleDraft(draft) ? { ...draft, circledByUser: true } : draft;
 
 /**
- * 一周の輪郭の内側にする極の側を入れ替えられるか。一周の輪郭の中に描く輪は、反対の側では入れる輪の外へ広がるので、
- * 側が 1 つに決まる。入れ替えられるのは、どの一周の輪郭の中にも無い飛び地と、世界の全部の中の穴だけである。
+ * 一周の輪郭の内側にする極の側を入れ替えられるか。一周の輪郭の中に描く輪は、反対の側では外側の輪の外へ広がるので、
+ * 側が 1 つに決まる。入れ替えられるのは、どの一周の輪郭の中にも無い飛び地と、世界全体の中の穴だけである。
  */
 export const canFlipRingSide = (draft: RingAddDraft): boolean =>
   (draft.containerSide === EITHER_SIDE || (draft.mode === RING_ADD_MODE.Enclave && draft.containerSide === null)) &&

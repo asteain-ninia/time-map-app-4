@@ -1,6 +1,6 @@
 // 編集の前後の記録が同じかの判定。何も変わらない編集を、元に戻すの 1 回として積まないために使う（教訓 5.24）。
-// 存続期間の編集の関門（`consistency-interval-binding.ts`）と、重なりを解決した後の確定（`useConflictHandlers.ts`）が
-// 同じこの 1 本を通る。
+// 存続期間の編集のチェック（`consistency-interval-binding.ts`）と、重なりを解決した後の確定
+// （`useConflictHandlers.ts`）が共通でこの関数を通る。
 
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import { effectiveEnd, resolveAt, type AnchorEntry } from '../domain/anchor-series';
@@ -48,7 +48,7 @@ export function sameRecords(before: DomainRoot, after: DomainRoot, endsAsRead: b
 
 /**
  * 書き換わった歴史の錨のどの年でも、地物の中身・座標・存続期間が編集の前と同じか。{@link sameRecords} と違い、
- * 歴史の錨が増えただけの確定と、頂点の番号だけが替わった確定も同じと読む。
+ * 歴史の錨が増えただけの確定と、頂点の番号だけが替わった確定も同じとみなす。
  */
 export function sameShapes(before: DomainRoot, after: DomainRoot): boolean {
   if (before.histories.length !== after.histories.length) return false;
@@ -94,9 +94,9 @@ export function sameLeafShape(a: LeafFeature, aStore: VertexStore, b: LeafFeatur
 }
 
 /**
- * 2つの面の輪郭が座標と入れ子まで同じか。重なりの解決では同じ点に頂点を新しく
- * 採番することがあるので、移動の結果の知らせにはこちらも使う。頂点の数・並び・輪の
- * 種類・世界を一周する輪の内側の極・親の輪は照合し、近似面積では同じにしない。体が引けない形は同じと断定しない。
+ * 2つの面の輪郭が座標と入れ子まで同じか。重なりの解決では同じ点に頂点を新しく採番することがあるので、移動の
+ * 結果の通知にはこちらも使う。頂点の数・並び・輪の種類・世界を一周する輪の内側の極・親の輪は照合し、近似面積では
+ * 同じと判定しない。体が引けない形は同じと断定しない。
  */
 export function sameLeafCoordinates(a: LeafFeature, aStore: VertexStore, b: LeafFeature, bStore: VertexStore): boolean {
   const key = (leaf: LeafFeature, store: VertexStore): string | undefined => {

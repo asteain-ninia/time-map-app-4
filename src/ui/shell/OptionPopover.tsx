@@ -84,7 +84,7 @@ export function OptionPopover(props: OptionPopoverProps): JSX.Element {
   } = props;
 
   const [open, setOpen] = useState(false);
-  /** 開け閉めの回数。開き直した板の欄で、前に開いたときに打った文字を戻さないための印にする。 */
+  /** 開閉の回数。開き直したパネルの入力欄で、前に開いたときに入力した文字を復元しないための識別子にする。 */
   const [toggles, setToggles] = useState(0);
   const [position, setPosition] = useState<PanelPosition | null>(null);
   const anchorRef = useRef<HTMLButtonElement | null>(null);

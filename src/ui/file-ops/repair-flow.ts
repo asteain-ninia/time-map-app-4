@@ -81,9 +81,9 @@ export interface RepairRow {
 }
 
 /**
- * 読み込んだプロジェクト（`context`）があれば、それを見て選択肢を並べる（2026-10-04、B39 の
- * 戻しの再検証のガード B: 直轄領を作っても解けない・作らなくても解ける、子を持つ末端は「そのまま残す」が既定）。
- * 板と適用は **同じ context で** 行を作ること（並びが割れると既定が食い違う）。
+ * 読み込んだプロジェクト（`context`）があれば、それを見て選択肢を並べる（2026-10-04、B39 の戻しの再検証のガード
+ * B: 直轄領を作っても解けない・作らなくても解ける、子を持つ末端は「そのまま残す」が既定）。画面と適用処理は **
+ * 同じ context で** 行を作ること（並びが異なると既定が食い違う）。
  */
 export interface RepairRowContext {
   readonly project: DomainProject;
@@ -134,9 +134,9 @@ export function buildRepairRows(report: ConsistencyReport, context?: RepairRowCo
 }
 
 /**
- * 「下位領域を持つ末端」の行の地物ごとの既定（直轄領を作る地物は載せない。B933）。記録の置き場の移動・系列の並べ直し・
- * 所属の輪の解除など、ほかの行の修復が、直轄領を作れるかどうかも、作る必要があるかどうかも変える。開いたままの記録に
- * 1 行だけ当てても分からないので、全部の行を既定のまま当てた結果を見る。
+ * 「下位領域を持つ末端」の行における地物ごとの既定値（直轄領を作る地物は含めない。B933）。記録の置き場の移動・系列の
+ * 並べ直し・循環する所属の解除など、ほかの行の修復によって、直轄領を作れるかどうかも作る必要があるかどうかも変わる。
+ * 開いたままの記録に1行だけ適用しても分からないため、全部の行を既定値のまま適用した結果を確認する。
  */
 function leafDefaults(rows: readonly RepairRow[], context: RepairRowContext): ReadonlyMap<FeatureId | undefined, LeafDefault> {
   const { project, calendar } = context;
@@ -417,7 +417,7 @@ export type RepairApplyResult =
   | {
       readonly outcome: typeof REPAIR_OUTCOME.Applied;
       readonly project: DomainProject;
-      /** 記録を直した行の数（「そのまま残す」と、先の行の修復で解けていて当てなかった行は数えない。B470）。 */
+      /** 記録を修復した行の数（「そのまま残す」と、先の行の修復で解消しており適用しなかった行は数えない。B470）。 */
       readonly repairedRows: number;
       /**
        * 修復で捨てた記録の件数（「各地物に自分の年表を作って残す」で、同じ年に自分の年表の
@@ -444,9 +444,9 @@ export type RepairApplyResult =
     };
 
 /**
- * 同じ不整合（種類・内訳・対象の地物が同じ。年は問わない）か。「そのまま残す」を選んだ行の
- * 持ち越しと、出直しの板の前回の方法の突き合わせが使う。
- * 形の規則の違反は先頭の id で、重なりなどは組（id の集合）で見る。
+ * 同じ不整合（種類・内訳・対象の地物が同じ。年は問わない）かどうかを判定する。「そのまま残す」を
+ * 選んだ行の持ち越しと、再表示した画面での前回の方法との突き合わせに使う。形状の規則違反は先頭の id
+ * で、重なりなどは組（id の集合）で判定する。
  */
 function sameIssueAnyYear(kept: Inconsistency, inc: Inconsistency): boolean {
   if (kept.kind !== inc.kind || kept.detail !== inc.detail) return false;
@@ -468,20 +468,20 @@ function sameRingViolation(a: RingViolation, b: RingViolation): boolean {
 }
 
 /**
- * 置き場の行（B58）で揃えた後も、行 `inc` が検出されているか（進め役の仮決定 21）。同じ不整合かは
- * 基本は {@link sameIssueAnyYear}、ただし修復の対象が変わらない内訳・写しの並びでは区別しない（B444）。
- * 年は問わない。揃えると記録の年が動くことがあるので、年まで比べると、まだ残っている
- * 行を解けたと見誤る。対象の地物を持たない行は同じものか見分けられないので、残っているとみなす（今までどおり当てる）。
- * 重複した歴史の行は、置き場・年ごとの行より先に当たり再検査を通らないため、専用の再照合は置かない。
+ * 置き場の行（B58）で揃えた後も、行 `inc` が検出されているかを判定する（進め役の仮決定 21）。同じ不整合かどうかは
+ * 基本は {@link sameIssueAnyYear} で判定するが、修復の対象が変わらない内訳・写しの並びでは区別しない（B444）。年は
+ * 問わない。揃えると記録の年が動くことがあるため、年まで比べると、まだ残っている行を解消したと誤判定する。対象の
+ * 地物を持たない行は同一かどうか判別できないため、残っているとみなす（従来どおり適用する）。重複した歴史の行は、置き
+ * 場・年ごとの行より先に適用されて再検査を通らないため、専用の再照合は置かない。
  */
 export function stillDetected(inc: Inconsistency, detected: readonly Inconsistency[]): boolean {
   if (inc.featureIds.length === 0) return true;
   return detected.some((r) => {
     if (inc.kind !== r.kind) return false;
     switch (inc.kind) {
-      // 欠けた点の並びや最初の違反の説明が変わっても、同じ対象の問題が
-      // 一部でも残るなら当てる。元の問題が全部解け、別の問題だけがあるなら
-      // もう一度聞く（地物を不要に除外しない）。表示の文字列を分解しない。
+      // 欠けた点の並びや最初の違反の説明が変わっても、同じ対象の問題が一部でも残っているなら
+      // 適用する。元の問題がすべて解消し、別の問題だけがあるならもう一度確認する（地物を不要に
+      // 除外しない）。表示文字列は分解しない。
       case INCONSISTENCY.MissingVertexReference:
         if (inc.missingVertexIds === undefined || r.missingVertexIds === undefined) return sameIssueAnyYear(inc, r);
         return inc.featureIds.length === 1 && r.featureIds.length === 1
@@ -577,7 +577,10 @@ export function applyChosenRepairs(
   /** 先の修復で解けた行を見分けるための検査し直し（まだなら null。仮決定 21）。 */
   let recheck: ConsistencyReport | null = null;
   let recheckHistories: DomainProject['histories'] | undefined;
-  /** どの年にも存在しない記録の行と、年ごとの行に入る直前の検査し直しは、それぞれ最大1回（同じ組の行どうしで解けた行には当てる）。 */
+  /**
+   * どの年にも存在しない記録の行と、年ごとの行を処理する直前の再検査は、それぞれ最大1回とする（同じ組の行どうしで
+   * 解消した行には適用する）。
+   */
   let neverExistsRecheckDone = false;
   let timeRowRecheckDone = false;
   const recheckIfChanged = (): void => {
@@ -737,8 +740,8 @@ export function applyChosenRepairs(
   // (教訓 5.18: emptiness decided by the report's flag/length, not a short-circuit) —
   // 「そのまま残す」を選んだ行の分は除いて数える。
   if (lastRemaining.ok && lastRemaining.inconsistencies.length === 0) {
-    // ほかの行の修復で解けたものは、残した記録に数えない（B610）。共有頂点でつながっていない境は、この検査が
-    // 報告しない知らせだけの行なので、照合せずに残す。
+    // ほかの行の修復で解消したものは、残した記録に数えない（B610）。共有頂点でつながっていない境界は、この
+    // 検査では報告されない通知のみの行であるため、照合せずに残す。
     const stillKept = kept.filter((k) =>
       k.kind === INCONSISTENCY.UnsharedSeam || checked.inconsistencies.some((inc) => coveredBy(k, inc)));
     return { outcome: REPAIR_OUTCOME.Applied, project: current, repairedRows: repaired.length, discardedRecords, kept: stillKept };

@@ -165,8 +165,10 @@ function pointKey(p: Point): string {
   return p.cell.lon + "," + p.cell.lat;
 }
 
-/** 同一片の輪どうしは、共通端点1つだけなら許す。外周の外側/穴の内側（非土地側）が
- * 重ならないことを確かめる。辺の重なり・T字・交差・複数接点・近接は退避する。 */
+/**
+ * 同じ片の輪どうしは、共通端点が 1 つだけなら許容する。外周の外側および穴の内側（非土地側）が
+ * 重ならないことを確認する。辺の重なり・T 字・交差・複数接点・近接がある場合は退避する。
+ */
 function internalContact(a: Ring, b: Ring, budget: { left: number }): readonly [number, number] | null | undefined {
   let contact: readonly [number, number] | null = null;
   const ok = scan(a, b, (e, f) => {
@@ -353,9 +355,9 @@ function disjointPolygons(a: Polygon, b: Polygon, budget: { left: number; }): bo
       return strictlySeparated(e, f);
     }, budget)) return false;
   }
-  // 境界を横切ることも、接点で内側が重なることもない。非共有点があれば輪ごとに内外を読む。
-  // 全点が共有でも辺が共有されない（弦）場合があるので、その中点を読む。
-  // 全辺が完全共有かつ反対側なら、その輪のすべての境界で土地が接するだけ。
+  // 境界を横切ることも、接点で内側が重なることもない。非共有点があれば輪ごとに内外を判定する。
+  // 全点が共有されていても辺が共有されない（弦になる）場合があるため、その中点を判定する。全辺が
+  // 完全に共有され、かつ反対側なら、その輪のすべての境界で土地が接するだけになる。
   const samples = (x: Polygon, y: Polygon, shared: ReadonlySet<Point>, sharedEdges: ReadonlySet<Edge>): boolean => {
     for (const r of x.rings) {
       const p = r.points.find(v => !shared.has(v));

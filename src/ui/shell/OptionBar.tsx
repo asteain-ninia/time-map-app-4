@@ -84,8 +84,8 @@ const MEASURE_STEP_LIMIT = 12;
 function settingsBudget(settings: HTMLElement): number {
   const bar = settings.parentElement;
   if (bar === null) return 0;
-  // 値が読めない環境（レイアウトを計算しない）は 0 として扱う ―― 下の「0 なら
-  // 全部そのまま出す」に落ちる。
+  // 値が読めない環境（レイアウトを計算しない環境）では 0 として扱う。これにより、下の「0 なら
+  // 全部そのまま出す」の処理になる。
   const px = (value: string): number => {
     const n = Number.parseFloat(value);
     return Number.isFinite(n) ? n : 0;
@@ -236,8 +236,8 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
       setVisibleCount(null);
       return;
     }
-    // 予算が CSS の下限を下回る窓幅では、下限のほうが勝って設定欄はその幅になる。
-    // 畳む判断も実際になる幅で行う（下回る予算で畳むと、入るものまで畳んでしまう）。
+    // 割り当て幅が CSS の下限を下回るウィンドウ幅では、下限が優先されて設定欄はその幅になる。
+    // 折りたたむ判断も実際の幅で行う（下回る幅で判断すると、収まる項目まで折りたたんでしまう）。
     const avail = Math.max(raw, SETTINGS_MIN_WIDTH);
     // **予算をそのまま嵌める。** 設定欄は縮まない区画（`flex: 0 0 auto`）なので、
     // これで中身は必ず予算の内側に収まり、余りは「次の一手」が受け取る。
@@ -322,8 +322,8 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
     setOverflowOpen(false);
   }, [slotsKey]);
 
-  // 開閉の報せ。ref 越しに読むのは `OptionPopover` と同じ理由（毎レンダー新しい関数を
-  // 渡されても登録し直しが起きないように）。部品ごと消えるときも閉じたことにする。
+  // 開閉の通知。ref 経由で読むのは `OptionPopover` と同じ理由（毎レンダー新しい関数を渡されても
+  // 再登録が起きないようにするため）。コンポーネントごと消えるときも閉じたことにする。
   const openChangeRef = useRef(onOverflowOpenChange);
   openChangeRef.current = onOverflowOpenChange;
   useEffect(() => {

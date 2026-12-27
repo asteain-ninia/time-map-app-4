@@ -69,8 +69,8 @@ export const FLOW_KIND = {
   /** Open the property-edit UI for the target feature. */
   EditProperties: 'editProperties',
   /**
-   * いま見ている年に、姿を変えずに歴史の錨を 1 本作る（FR-57 / 設計書 §D.3）。
-   * 保存ボタンは値が同じなら何もしないので、この経路が別に要る。
+   * いま表示している年に、内容を変えずに歴史の錨を 1 件作成する（FR-57 / 設計書 §D.3）。保存
+   * ボタンは値が同じなら何もしないため、この経路が別に必要になる。
    */
   CreateAnchorHere: 'createAnchorHere',
   /** U11 unshare — the shared vertices to detach. FR-33. */

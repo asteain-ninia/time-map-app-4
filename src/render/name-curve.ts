@@ -28,7 +28,7 @@ const GLYPH_BOX = 0.92;
 const MAX_GLYPH_TILT = 95 * DEGREE;
 /** 名前全体の傾きの平均の上限。 */
 export const MAX_MEAN_TILT = 60 * DEGREE;
-/** 1 か所だけ急に曲がるのを避けるための、隣の字との傾きの差の、平均を超えてよい分（ラジアン）。 */
+/** 1 か所だけ急に曲がるのを避けるため、隣の字との傾きの差が平均を超えてもよい上限（ラジアン）。 */
 const MAX_KINK = 0.35;
 /** これより向きの変化が小さい曲線は、曲げたとみなさない。 */
 const MIN_BEND = 20 * DEGREE;

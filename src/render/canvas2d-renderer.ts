@@ -131,8 +131,8 @@ export class Canvas2DMapRenderer implements MapRenderer {
   /** 面の層。作れない環境では null。まだ作っていなければ undefined。 */
   private layer: ShapeLayer | null | undefined;
   /**
-   * 直前のコマの面。`origin` は、層に描いてあるならそれを全部描いたときのカメラ、
-   * 直接描いたならそのコマのカメラ。
+   * 直前のフレームの面。`origin` は、層に描いてあるならそれを全部描いたときのカメラ、
+   * 直接描いたならそのフレームのカメラ。
    */
   private lastShapes: { frame: ShapeFrame; origin: Camera; inLayer: boolean } | null = null;
 
@@ -461,11 +461,10 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   /**
-   * 編集ハンドル（FR-87 / HB3-9）を画面上の固定サイズで描画する。
-   * `radiusPx` と `strokeWidthPx` は画面座標で固定されており、{@link drawPoint} と同様にズーム
-   * 倍率を掛けない（FR-17）。頂点ハンドルは塗りつぶしの円（移動・削除の対象）、
-   * 辺ハンドルは四角（新規頂点追加の対象）として描き分ける。どちらも内側を `fill` の色で塗る。
-   * 背景や塗りの色に埋もれないよう、どちらも輪郭線を描く。
+   * 編集ハンドル（FR-87 / HB3-9）を画面上の固定サイズで描画する。`radiusPx` と `strokeWidthPx` は
+   * 画面座標で固定されており、{@link drawPoint} と同様にズーム倍率を掛けない（FR-17）。頂点
+   * ハンドルは塗りつぶしの円（移動・削除の対象）、辺ハンドルは四角（新規頂点追加の対象）として描き
+   * 分ける。どちらも内側を `fill` の色で塗り、背景や塗りの色に埋もれないよう輪郭線を描く。
    */
   private drawHandle(p: HandlePrimitive, lonOffset: number): void {
     const { x, y } = this.project(p.at, lonOffset);
@@ -555,14 +554,12 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   /**
-   * 穴や飛び地を持つ面情報を描画する（FR-20 / FR-21）。すべての部分のすべてのリングを 1 つの
-   * パスにまとめ、even-odd 規則で塗りつぶす。領土リングは領域を追加し、その内側の穴リングは
-   * 領域をくり抜いて透過させ、穴の中の飛び地は再び塗りつぶす。
-   * これにより FR-24 の交互の階層を単一の塗り色で表す。リングごとの色分けや接続線は使わない。
-   * 輪郭線がある場合は、各リングを画面上の固定幅で描く（FR-17）。
-   * 穴の境界も実際の境界であるため、穴リングも領土リングと同様に輪郭線を描くが、
-   * 個別に塗りつぶすことはない。別の塗りスタイルを一切持たないことで、飛び地を本土と同じ色で保つ
-   * （FR-101）。
+   * 穴や飛び地を持つ面情報を描画する（FR-20 / FR-21）。すべての部分のリングを 1 つのパスにまとめ、
+   * even-odd 規則で塗りつぶす。領土リングは領域を追加し、その内側の穴リングは領域をくり抜いて
+   * 透過させ、穴の中の飛び地は再び塗りつぶす。これにより FR-24 の交互の階層を単一の塗り色で表す。
+   * リングごとの色分けや接続線は使わない。輪郭線がある場合は、各リングを画面上の固定幅で描く
+   * （FR-17）。穴の境界も実際の境界であるため、穴リングも領土リングと同様に輪郭線を描くが、個別に
+   * 塗りつぶすことはない。別の塗りスタイルを持たないため、飛び地は本土と同じ色になる（FR-101）。
    */
   private drawShape(
     ctx: CanvasRenderingContext2D,
@@ -591,9 +588,9 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   /**
-   * 世界を一周する輪郭を持つ面を描く（{@link WorldShapeOutline}）。画面に掛かる周の全部を 1 つのパスにまとめて
-   * 1 度だけ塗る。海岸線の両端は画面の外にあるので、帯をふさぐ縦の辺は画面に入らない。枠線は塗りとは別の
-   * パスで、海岸線と閉じた輪にだけ引く。
+   * 世界を一周する輪郭を持つ面を描く（{@link WorldShapeOutline}）。画面に掛かるすべての周を 1 つの
+   * パスにまとめて 1 度だけ塗る。海岸線の両端は画面の外にあるので、帯をふさぐ縦の辺は画面に入らない。枠線は
+   * 塗りとは別のパスで、海岸線と閉じた輪にだけ引く。
    */
   private drawWorldShape(
     ctx: CanvasRenderingContext2D,
@@ -654,10 +651,9 @@ export class Canvas2DMapRenderer implements MapRenderer {
     // `fontPx` は画面上の固定サイズ（FR-17）である。フォントは CSS ピクセルで指定し、
     // ズーム倍率を掛けない。
     ctx.font = `${p.fontPx}px sans-serif`;
-    // V1 判読性。Canvas の既定値に暗黙で依存せず、テキストの基準位置を明示的に設定する。
-    // 経線の下に中央揃えで置くラベルや、緯線から持ち上げるラベルでは、`align` や `baseline` の
-    // 指定が必要になる。未指定時は Canvas の既定値を代わりの値として使うため、
-    // 既存のラベルは従来どおり描画される。
+    // V1 判読性。Canvas の既定値に暗黙で依存せず、テキストの基準位置を明示的に設定する。経線の下に
+    // 中央揃えで置くラベルや、緯線から持ち上げるラベルでは、`align` や `baseline` の指定が
+    // 必要になる。未指定時は Canvas の既定値を使うため、既存のラベルは従来どおり描画される。
     ctx.textAlign = p.align ?? DEFAULT_TEXT_ALIGN;
     ctx.textBaseline = p.baseline ?? DEFAULT_TEXT_BASELINE;
     // HB3-26。背景と同じ色の上でも文字が読めるよう、対照色の縁取りを先に描いてから本体を重ねる。
@@ -667,16 +663,16 @@ export class Canvas2DMapRenderer implements MapRenderer {
       ctx.lineWidth = Math.max(2, p.fontPx / 5);
       ctx.strokeStyle = p.halo;
       ctx.strokeText(p.text, x, y, MAX_LABEL_WIDTH_PX);
-      // HB3-26 レビュー修正。縁取りで設定した `'round'` が後続の線や次フレームのポリゴン境界・経緯
-      // 線に漏れないよう、既定の `'miter'` に戻す。このレンダラーは各描画で `lineWidth` と
+      // HB3-26 レビュー修正。縁取りで設定した `'round'` が後続の線や次フレームのポリゴン境界・
+      // 経緯線に影響しないよう、既定の `'miter'` に戻す。このレンダラーは各描画で `lineWidth` と
       // `strokeStyle` は設定するが、`lineJoin` は設定しないためである。
       ctx.lineJoin = 'miter';
     }
     ctx.fillStyle = p.fill;
     ctx.fillText(p.text, x, y, MAX_LABEL_WIDTH_PX);
-    // Canvas のテキスト既定値を復元する（直前の `lineJoin` 復元と同じ扱い）。
-    // 指定された `align` や `baseline` が次のラベルや次フレームへ漏れると、既定値に依存するすべての
-    // ラベルの配置が意図せず変わってしまう。
+    // Canvas のテキスト既定値を復元する（直前の `lineJoin` 復元と同じ扱い）。指定された `align` や
+    // `baseline` が次のラベルや次フレームへ残ると、既定値に依存するすべてのラベルの配置が意図せず
+    // 変わってしまう。
     ctx.textAlign = DEFAULT_TEXT_ALIGN;
     ctx.textBaseline = DEFAULT_TEXT_BASELINE;
   }

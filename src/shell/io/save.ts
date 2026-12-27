@@ -63,9 +63,9 @@ export async function saveTmap(
   protectedPaths: ReadonlySet<string> = new Set(),
 ): Promise<SaveTmapResult> {
   // 圧縮は別スレッドで実行し、メインプロセスのイベントループを止めない（B24）。バイト列への変換と
-  // ZIP の組み立ては同期処理である。
-  // この関数は、同じ保存先への呼び出しが重なったときの順番を守らない。保存を 1 本ずつ並べるのは、
-  // 唯一の呼び出し元であるレンダラーの保存の列（`src/ui/file-ops/bridge.ts` の `saveChain`）である。
+  // ZIP の組み立ては同期処理である。この関数は、同じ保存先への呼び出しが重なったときの順番を
+  // 守らない。保存を 1 件ずつ順番に処理するのは、唯一の呼び出し元であるレンダラー側のキュー
+  // （`src/ui/file-ops/bridge.ts` の `saveChain`）である。
   const zipBytes = await buildTmapAsync(contents, env.deflate);
   const { dir, name } = env.splitPath(targetPath);
   const firstBackup = await backupBeforeFirstOverwrite(

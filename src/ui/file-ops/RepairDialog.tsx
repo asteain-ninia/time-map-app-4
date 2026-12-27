@@ -75,7 +75,7 @@ export interface RepairDialogProps {
    */
   readonly namer?: RepairNamer | undefined;
   /**
-   * 選択肢を並べるために見る、読み込んだプロジェクト（2026-10-04、ガード B）。読み込みの流れが
+   * 選択肢を並べるために参照する、読み込んだプロジェクト（2026-10-04、ガード B）。読み込み処理が
    * 適用に使う行と **同じ context** で並べる。無ければ報告だけで並べる。
    */
   readonly context?: RepairRowContext | undefined;

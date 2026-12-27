@@ -92,8 +92,8 @@ export interface PolygonShapePrimitive {
   /** 各要素の配列は、添字 0 が領土の外周リング、添字 1 以降が穴リングを表す。 */
   readonly pieces: readonly (readonly (readonly WorldPoint[])[])[];
   /**
-   * 世界を一周する輪郭を持つ面だけにある描き方。このとき `pieces` は範囲を測るためだけに使い、塗りと枠線は
-   * こちらで描く。
+   * 世界を一周する輪郭を持つ面だけに使う描画データ。このとき `pieces` は範囲を測るためだけに使い、塗りと
+   * 枠線はこちらで描く。
    */
   readonly world?: WorldShapeOutline;
   readonly fill: string;
@@ -110,8 +110,8 @@ export interface PolygonShapePrimitive {
  */
 export interface WorldShapeOutline {
   /**
-   * `coast` から `to`（もう 1 本の海岸線か、地図の端の緯度）までの塗りの帯。海岸線は西から東への 1 周分で、
-   * 終わりの点は始まりの点の 360 度東にある。枠線は海岸線にだけ引く。
+   * `coast` から `to`（もう 1 本の海岸線か、地図の端の緯度）までの塗りつぶす帯状の領域。海岸線は西から
+   * 東への 1 周分で、終点は始点の 360 度東にある。枠線は海岸線にだけ引く。
    */
   readonly bands: readonly {
     readonly coast: readonly WorldPoint[];
@@ -171,11 +171,11 @@ export interface HandlePrimitive {
   /** このハンドルが操作対象とする要素の種別（FR-87）。 */
   readonly handleKind: 'vertex' | 'edge';
   /**
-   * ハンドルの外側に描く任意の同心リング（FR-80、FR-82 選択ハイライト）。
-   * `fill` はすでに共有頂点の区別を表している（FR-30）。選択状態を `fill` の置き換えで表すと共有
-   * 情報が失われるが、頂点は共有かつ選択中になりうる。そのため、リングを `fill` とは別の表現として
-   * 外側に重ね、両方の状態を同時に読めるようにしている。未指定の場合はリングを描かず、
-   * 通常の未選択ハンドルと同じ描画結果になる。
+   * ハンドルの外側に描く任意の同心リング（FR-80、FR-82 選択ハイライト）。`fill` はすでに共有頂点の
+   * 区別を表している（FR-30）。選択状態を `fill` の置き換えで表すと共有情報が失われるが、頂点は
+   * 共有かつ選択中になりうる。そのため、リングを `fill` とは別の表現として外側に重ね、両方の状態を
+   * 同時に判別できるようにしている。未指定の場合はリングを描かず、通常の未選択ハンドルと同じ
+   * 描画結果になる。
    */
   readonly ring?: HandleRing;
 }
@@ -240,14 +240,17 @@ export interface LabelPrimitive {
 }
 
 /**
- * 土地の形に合わせて 1 字ずつ置いた、面情報の名前（FR-17 / FR-86）。{@link LabelPrimitive} と違い、字の大きさは
- * 地図の拡大と一緒に変わる。`fontPx` は、その倍率での大きさに上限を掛けた値である。
+ * 土地の形に合わせて 1 字ずつ配置した、面情報の名前（FR-17 / FR-86）。{@link LabelPrimitive} と違い、文字の
+ * 大きさは地図のズーム倍率に応じて変わる。`fontPx` は、その倍率での大きさに上限を適用した値である。
  */
 export interface PlacedNamePrimitive {
   readonly kind: 'placedName';
   /** 描く字の並び。変わらない名前には同じ参照を渡す。 */
   readonly name: PlacedName;
-  /** 字の大きさの上限に届く前の並び。倍率で変わらないので、描画側が、描いた絵を使い回す目印にする。 */
+  /**
+   * 文字の大きさに上限を適用する前の配置データ。倍率によって変わらないため、描画側が描画結果を
+   * 再利用する際の識別子（キャッシュキー）として使う。
+   */
   readonly uncapped: PlacedName;
   readonly fontPx: number;
   readonly fill: string;
@@ -299,11 +302,10 @@ export interface RenderBatch {
 // 変換を使って実装する（仕様書 §やらないこと）。
 
 /**
- * 画面座標に対する当たり判定の結果。`world` は共通の `screenToWorld` で求めた、
- * その画面位置の下にある連続した経度を含む世界座標である。
- * その位置にどの地物があるかは別の部分で判定する。どの地物にも当たらなかった場合も世界座標は常に
- * 定義して返すため、呼び出し側は `world` の null 判定ではなく自身の判定処理で分岐できる
- * （教訓 5.18）。
+ * 画面座標に対する当たり判定の結果。`world` は共通の `screenToWorld` で求めた、その画面位置に
+ * 対応する連続した経度を含む世界座標である。その位置にどの地物があるかは別の部分で判定する。どの
+ * 地物にも当たらなかった場合も世界座標は常に設定して返すため、呼び出し側は `world` の null
+ * 判定ではなく自身の判定処理で分岐できる（教訓 5.18）。
  */
 export interface HitTestResult {
   /** 指定した画面位置の下にある世界座標。 */

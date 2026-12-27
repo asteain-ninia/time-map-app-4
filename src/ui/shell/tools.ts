@@ -93,18 +93,18 @@ export interface ToolKeyCommand {
   readonly tool: ToolId;
   readonly shortcut: Shortcut;
   /**
-   * 打鍵が地図に焦点があるときだけ効くか。単一キーは `U`（測る）と同じく
-   * 地図の区画・道具のレール・焦点なしのときだけ効く（設計書 §I.2）。
-   * `Shift+F`（面）だけは従来どおり入力欄以外ならどこでも効く大域の打鍵。
+   * キー入力が地図にフォーカスがあるときだけ有効か。単一キーは `U`（測る）と同じく、地図の
+   * 区画・ツールレール・フォーカスなしのときだけ有効になる（設計書 §I.2）。`Shift+F`（面）だけは
+   * 従来どおり、入力欄以外ならどこでも効くグローバルなショートカット。
    */
   readonly mapFocusOnly: boolean;
 }
 
 /**
- * 道具と打鍵の対応表（B65 / 設計書 §I.2）。メニューの項目・打鍵の割り振り・
- * 読むだけの関門・コマンドの登録・道具ボタンの吹き出しは、全部この表を読む。
- * 「動かす」には単一キーを与えない（設計書 §I.2。配るかは未定）。
- * 並びはレールの群の順（選ぶ・描く・形を変える・関係を変える）。
+ * ツールとショートカットキーの対応表（B65 / 設計書 §I.2）。メニュー項目・キーの割り当て・読み取り
+ * 専用時の制御・コマンド登録・ツールボタンのツールチップは、すべてこの表を参照する。「動かす」には
+ * 単一キーを割り当てない（設計書 §I.2。割り当てるかは未定）。並び順はツールレールのグループ順
+ * （選ぶ・描く・形を変える・関係を変える）。
  */
 export const TOOL_KEY_COMMANDS: readonly ToolKeyCommand[] = [
   { commandId: COMMAND_ID.ToolsSelect, tool: TOOL_ID.EditSelect, shortcut: { key: 'v' }, mapFocusOnly: true },
@@ -173,17 +173,17 @@ export function toolShowsVertexHandles(tool: ToolId | null): boolean {
 }
 
 /**
- * 何もないところからの左ドラッグが地図を動かす道具か（B114 / 裁定 2026-11-01）。「選択」と
- * 「動かす」では読むだけと同じく地図が動く。「頂点」では頂点を四角く囲む。
+ * 何もないところからの左ドラッグで地図を移動するツールか（B114 / 裁定 2026-11-01）。「選択」と
+ * 「動かす」では読み取り専用時と同様に地図が移動する。「頂点」では頂点を矩形で囲む。
  */
 export function toolPansFromEmptyPress(tool: ToolId | null): boolean {
   return isSelectTool(tool) || tool === TOOL_ID.EditMove;
 }
 
 /**
- * 地物の上からの左ドラッグが地図を動かす道具か（裁定 2026-11-01）。「選択」では、読むだけと同じく
- * 左はどこから引いても地図の移動で、動かさず離せば選択になる。「動かす」では地物の移動のままなので
- * 入らない。
+ * 地物の上からの左ドラッグで地図を移動するツールか（裁定 2026-11-01）。「選択」では、読み取り
+ * 専用時と同様にどこから左ドラッグしても地図の移動になり、動かさずに離せば選択になる。「動かす」
+ * では地物の移動のままなので該当しない。
  */
 export function toolPansFromFeaturePress(tool: ToolId | null): boolean {
   return isSelectTool(tool);
@@ -198,10 +198,9 @@ export function toolPansFromFeaturePress(tool: ToolId | null): boolean {
 // のは「どの ToolId がどの文言か」の対応だけである。
 
 /**
- * `TOOL_ID` のキーのうち **編集モードの道具**（`Edit…`）だけ。`Record` の鍵にすると
- * 道具の増減がそのまま名前表の網羅性検査になる（`ToolId` は全部が同じ型なので
- * `Record<ToolId, string>` では網羅性が効かない ―― `asToolId` を通した時点で
- * 個別の文字列リテラル型ではなくなるため）。
+ * `TOOL_ID` のキーのうち **編集モードの道具**（`Edit…`）だけ。`Record` のキーにすると道具の
+ * 増減がそのまま名前表の網羅性検査になる。`ToolId` は全部が同じ型なので `Record<ToolId, string>`
+ * では網羅性が効かない（`asToolId` を通した時点で個別の文字列リテラル型ではなくなるため）。
  */
 type EditToolKey = Extract<keyof typeof TOOL_ID, `Edit${string}`>;
 

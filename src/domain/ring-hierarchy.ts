@@ -300,7 +300,7 @@ function resolveRing(store: VertexStore, ring: Ring): CellRing | undefined {
 function alignRingTo(reference: CellRing, ring: CellRing): CellRing {
   if (ring.cells.length === 0 || reference.cells.length === 0) return ring;
   // 輪の経度の範囲の中央で揃える（`geo/seam.ts` の整列と同じ規則）。頂点の平均は密な側へ偏るので、
-  // 幅の広い外周の中の正しい穴を「外周の外」と言ってしまう（B106 の調査）。
+  // 幅の広い外周の中の正しい穴を「外周の外」と誤って判定してしまう（B106 の調査）。
   const refAnchor = ringLonExtentCenter(reference.cells) / QUANTIZE_SCALE;
   const anchor = ringLonExtentCenter(ring.cells) / QUANTIZE_SCALE;
   const turns = Math.round((anchorLonToRef(anchor, refAnchor) - anchor) / LONGITUDE_PERIOD);
@@ -401,8 +401,8 @@ export interface RingGeometryOptions {
    */
   readonly overlapKernelCounter?: { count: number };
   /**
-   * 渡すと、この輪と、ほかの輪との組だけを調べる（この中の輪どうしと、ほかの輪どうしは調べない）。描いている途中の輪と
-   * 線を試すときに使う（`ring-edit/live-check.ts`）。
+   * 指定すると、この集合内の輪とそれ以外の輪の組だけを調べる（集合内の輪どうしや、それ以外の輪どうしは調べない）。
+   * 描いている途中の輪と線を試すときに使う（`ring-edit/live-check.ts`）。
    */
   readonly only?: ReadonlySet<RingId>;
 }
