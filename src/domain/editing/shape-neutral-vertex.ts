@@ -34,7 +34,7 @@ import { wrapLonDeg } from '../geo/longitude';
 import { isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
 import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
-import { QUANTIZE_SCALE } from '../geometry/quantize';
+import { QUANTIZE_SCALE, quantizeScalar } from '../geometry/quantize';
 import { stringTupleKey, type FeatureId, type VertexId } from '../ids';
 import { liesMidEdge, liesMidSegment } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -549,7 +549,7 @@ export function alignVertexNotation(
         if (body === undefined || quantizedEqual(body.coordinate, vertex.coordinate)) continue;
         if (!samePointAcrossSeam(body.coordinate, vertex.coordinate)) continue;
         const lon = body.coordinate.lon + 360 * Math.round((vertex.coordinate.lon - body.coordinate.lon) / 360);
-        const aligned = createVertex(vertex.id, createCoordinate(lon, body.coordinate.lat));
+        const aligned = createVertex(vertex.id, createCoordinate(quantizeScalar(lon), body.coordinate.lat));
         if (!quantizedEqual(aligned.coordinate, vertex.coordinate)) continue;
         bodies ??= [...snap.vertices.byId.values()];
         bodies[bodies.findIndex((v) => v.id === vertex.id)] = aligned;

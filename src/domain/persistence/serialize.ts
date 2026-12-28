@@ -36,6 +36,7 @@ import {
   type ColorInfo,
 } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { quantizeScalar } from '../geometry/quantize';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -170,8 +171,21 @@ export interface DomainProject {
 // serialize: domain → plain manifest value
 // ============================================================================
 
+/** 書く値は読み込みの目盛り検査で変わらない値にする（B987）。
+ *  通常の座標は 1 回で安定する。許容範囲内でも極端に大きな値では、倍精度の丸めで
+ *  もう一度揃える必要がある。量子化は単調なので、変わった後は同じ向きへ進み、安定する。
+ *  既に目盛り上にある値はそのまま返す。経度の表記も替えない。 */
+function persistedScalar(value: number): number {
+  let next = quantizeScalar(value);
+  while (!Object.is(value, next)) {
+    value = next;
+    next = quantizeScalar(value);
+  }
+  return value;
+}
+
 function serializeCoordinate(c: WorldCoordinate): PersistedCoordinate {
-  return { lon: c.lon, lat: c.lat };
+  return { lon: persistedScalar(c.lon), lat: persistedScalar(c.lat) };
 }
 
 function serializeVertex(v: Vertex): PersistedVertex {

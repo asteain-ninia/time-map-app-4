@@ -15,7 +15,7 @@ import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, pruneVertexStore, withLeafShape, type Feature, type LeafFeature } from '../feature';
-import { foldedCoordinate } from '../geo/seam';
+import { foldedCoordinate, storedCoordinate } from '../geo/seam';
 import { quantizeCoordinate } from '../geometry/quantize';
 import { ringCoordinates } from '../geometry/ring-flaws';
 import { asVertexId, stringTupleKey, type FeatureId, type VertexId } from '../ids';
@@ -250,7 +250,7 @@ export function alignPoleCorners(before: DomainProject, after: DomainProject, ca
     const times = new Map<string, number>();
     const ids = order.map((point): PlannedVertex => {
       if (typeof point === 'number') return ring.vertexIds[point]!;
-      const coordinate = foldedCoordinate(point);
+      const coordinate = storedCoordinate(point);
       const key = vertexCoordKey(coordinate);
       const nth = times.get(key) ?? 0;
       times.set(key, nth + 1);

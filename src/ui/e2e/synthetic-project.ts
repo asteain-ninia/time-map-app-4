@@ -23,6 +23,7 @@ import {
 } from '../../domain/feature';
 import { deriveSelectedColor } from '../../domain/coloring/color-math';
 import { DEFAULT_BASE_COLORS } from '../../domain/coloring/palette';
+import { storedCoordinate } from '../../domain/geo/seam';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../../domain/ids';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/index';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
@@ -61,7 +62,7 @@ export function buildSyntheticProject(base: DomainProject, count: number): Domai
       [lon, lat + SIDE_DEG],
     ];
     const vertices = corners.map((c, j) =>
-      createVertex(asVertexId(`syn-${key}-v${String(j)}`), { lon: c[0], lat: c[1] }),
+      createVertex(asVertexId(`syn-${key}-v${String(j)}`), storedCoordinate({ lon: c[0], lat: c[1] })),
     );
     const feature = createLeafFeature(
       asFeatureId(`syn-${key}`),
@@ -126,10 +127,10 @@ export function buildSyntheticAnchorProject(
       [lon + SIDE_DEG, lat + SIDE_DEG],
       [lon, lat + SIDE_DEG],
     ].map((c, j) =>
-      createVertex(asVertexId(`syn-anchor-v${String(i)}-${String(j)}`), {
+      createVertex(asVertexId(`syn-anchor-v${String(i)}-${String(j)}`), storedCoordinate({
         lon: c[0] as number,
         lat: c[1] as number,
-      }),
+      })),
     );
     const child = createLeafFeature(
       childId,
@@ -233,10 +234,10 @@ export function buildSyntheticNestedProject(
 
   // 頂点は格子点ごとに 1 つ（id も座標も格子点で決まる）。隣り合う子は境の 2 頂点を共有する（吸着で描いた形）。
   const latticeVertex = (col: number, row: number): ReturnType<typeof createVertex> =>
-    createVertex(asVertexId(`v-nest-${String(col)}-${String(row)}`), {
+    createVertex(asVertexId(`v-nest-${String(col)}-${String(row)}`), storedCoordinate({
       lon: -20 + col * SIDE_DEG,
       lat: 10 + row * SIDE_DEG,
-    });
+    }));
   const tile = (
     idPart: string,
     index: number,
@@ -395,7 +396,7 @@ export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainP
   const attrs = (name: string): ReturnType<typeof createBasicAttributes> =>
     createBasicAttributes(name, 0, 9999);
   const v = (id: string, lon: number, lat: number): ReturnType<typeof createVertex> =>
-    createVertex(asVertexId(`mv-${id}`), { lon, lat });
+    createVertex(asVertexId(`mv-${id}`), storedCoordinate({ lon, lat }));
   const S = MOVE_TILE_DEG;
   const LAT = 0;
   const column = (x: number): readonly [ReturnType<typeof createVertex>, ReturnType<typeof createVertex>] => [

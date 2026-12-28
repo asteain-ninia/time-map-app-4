@@ -1,5 +1,6 @@
 // B490 第65: 表示設定だけが変わったとき、同じ地物配列から森を作り直さない。形・失敗・描く順は
 // キャッシュを使わない計算結果を比較対象にする。
+import { quantizeCoordinate } from '../../domain/geometry/quantize';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -57,7 +58,7 @@ function largeMaterial() {
   const v = (key: string, x: number, y: number): Vertex => {
     let found = bodyByKey.get(key);
     if (found === undefined) {
-      found = createVertex(asVertexId(key), { lon: x, lat: y });
+      found = createVertex(asVertexId(key), quantizeCoordinate({ lon: x, lat: y }));
       bodyByKey.set(key, found);
     }
     return found;
@@ -88,10 +89,10 @@ function largeMaterial() {
   const unrelated = Array.from({ length: 710 }, (_, i) => leaf(`far-${i}`,
     Array.from({ length: 64 }, (_, j) => {
       const angle = j * Math.PI * 2 / 64;
-      return createVertex(asVertexId(`far-${i}-v${j}`), {
+      return createVertex(asVertexId(`far-${i}-v${j}`), quantizeCoordinate({
         lon: -150 + (i % 30) * 4 + Math.cos(angle),
         lat: -80 + Math.floor(i / 30) * 3 + Math.sin(angle),
-      });
+      }));
     })));
   const pieces = [{ feature: aggregate, vertices: [] }, ...children, adjacent, ...unrelated];
   const vertex = bodyByKey.get('v:0:0:33')!;
@@ -209,7 +210,7 @@ describe('表示設定だけが変わったときの森の再利用', () => {
     }, UI_COMMAND_LABEL.VertexMove);
     const result = binding.startProcess(createEditProposal(adjacent.feature.id, TIME, {
       feature: adjacent.feature,
-      vertices: [createVertex(vertex.id, { lon: vertex.coordinate.lon + 0.004, lat: vertex.coordinate.lat })],
+      vertices: [createVertex(vertex.id, quantizeCoordinate({ lon: vertex.coordinate.lon + 0.004, lat: vertex.coordinate.lat }))],
     }));
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);

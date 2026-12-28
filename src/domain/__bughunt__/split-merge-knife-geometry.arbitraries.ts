@@ -110,7 +110,7 @@ export function box(
     createCoordinate(x1, y0),
     createCoordinate(x1, y1),
     createCoordinate(x0, y1),
-  ];
+  ].map(quantizeCoordinate31004);
   return { coords, ids: coords.map(() => freshVid()) };
 }
 
@@ -1589,7 +1589,7 @@ export function seamLeaf(opts: {
     return cont.map(([lon, lat]) => {
       const id = freshVid();
       // Store the REPRESENTATIVE coordinate (normalize folds lon into [-180,180)).
-      const rep = normalizeCoordinate31004(createCoordinate(lon, lat));
+      const rep = quantizeCoordinate31004(normalizeCoordinate31004(createCoordinate(lon, lat)));
       vertices.push(createVertex(id, rep));
       return id;
     });

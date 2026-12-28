@@ -16,6 +16,7 @@ import { addHole, deleteHoleRing, RING_COMMAND_STATUS, RING_DELETE_OUTCOME } fro
 import { snapshotForLeaf } from '../domain/ring-edit/confirm';
 import { createShape, createTerritoryRing, RING_KIND, withRingVertexIds } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
+import { storedCoordinate } from '../domain/geo/seam';
 import { createVertex } from '../domain/vertex';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
@@ -166,7 +167,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       const c = store.byId.get(ring.vertexIds[0]!)!.coordinate;
       const added = asFeatureId(`q16-over-${step}`);
       const corners = [[-2, -2], [3, -2], [3, 3], [-2, 3]].map(([dx, dy]) =>
-        createVertex(ids.nextVertexId(), createCoordinate(c.lon + dx!, c.lat + dy!)));
+        createVertex(ids.nextVertexId(), storedCoordinate(createCoordinate(c.lon + dx!, c.lat + dy!))));
       const face = createLeafFeature(added, createBasicAttributes(added, op.year, op.year), color,
         createShape([createTerritoryRing(ids.nextRingId(), corners.map(v => v.id))]));
       const planned = createEditProposal(added, y(op.year), { feature: face, vertices: corners, sharedCandidateIds: new Map() });
@@ -176,7 +177,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
     case 'move': {
       const from = ring.vertexIds[0]!;
       const c = store.byId.get(from)!.coordinate;
-      const next = createVertex(ids.nextVertexId(), createCoordinate(c.lon + 0.01, c.lat + 0.01));
+      const next = createVertex(ids.nextVertexId(), storedCoordinate(createCoordinate(c.lon + 0.01, c.lat + 0.01)));
       return committed(edit.startProcess(proposal({
         feature, vertices: [next], movedVertexRenames: new Map([[from, next.id]]),
       })));
@@ -185,7 +186,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       const [start, end] = ring.vertexIds;
       const a = store.byId.get(start!)!.coordinate;
       const b = store.byId.get(end!)!.coordinate;
-      const mid = createVertex(ids.nextVertexId(), createCoordinate((a.lon + b.lon) / 2, (a.lat + b.lat) / 2));
+      const mid = createVertex(ids.nextVertexId(), storedCoordinate(createCoordinate((a.lon + b.lon) / 2, (a.lat + b.lat) / 2)));
       const nextRing = withRingVertexIds(ring, [start!, mid.id, ...ring.vertexIds.slice(1)]);
       return committed(edit.startProcess(proposal({
         feature: withLeafShape(feature, createShape(feature.shape.rings.map(r => r.id === ring.id ? nextRing : r))),

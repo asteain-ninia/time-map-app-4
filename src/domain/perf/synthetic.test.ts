@@ -8,6 +8,8 @@
 
 import { describe, it, expect } from 'vitest';
 
+import { isOnQuantizeGrid } from '../geometry/quantize';
+import { parseManifest, PARSE_OUTCOME } from '../persistence/boundary';
 import { checkConsistency } from '../persistence/consistency';
 import { serialize, manifestToProject, projectsEqual } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
@@ -45,6 +47,16 @@ describe('generateSyntheticProject — legality (受け入れ基準 2)', () => {
     const project = generateSyntheticProject({ objectCount: 80, seed: 11 });
     const restored = manifestToProject(serialize(project));
     expect(projectsEqual(project, restored)).toBe(true);
+  });
+
+  it('生成した時点で保存の目盛り上にある（分数の間隔、点・線・穴・飛び地）', () => {
+    const root = generateSyntheticProject({ objectCount: 80, seed: 11, holeRatio: 1, enclaveRatio: 1 });
+    for (const h of root.histories) for (const e of h.series.entries) for (const v of e.anchor.snapshot.vertices.byId.values()) {
+      expect(isOnQuantizeGrid(v.coordinate)).toBe(true);
+    }
+    const parsed = parseManifest(serialize(root));
+    expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);
+    if (parsed.outcome === PARSE_OUTCOME.Ok) expect(projectsEqual(root, manifestToProject(parsed.manifest))).toBe(true);
   });
 });
 

@@ -6,10 +6,8 @@
 // 足すと、重なりの検出が 2 片の間に細い重なりを見つけ、確定が板で止まる（直す前の 75b310f は分割の
 // 頂点を全部目盛りの上に作り直していたので起きなかった）。
 //
-// 直し: 目盛りの上に無い体は新しくできた地物に使い回さない（新しい id と目盛りの上の体に作り直す）。継ぐ側だけが引く角は、
-// 元の id と元の体のまま（B368 の S6。作り直すと隣の面の歴史の錨を書き換えることになる）。切り口の 2 点は目盛りの上にある。
-// B148 の直しのあとは、面の道具が保存する体も目盛りに揃う（`storedCoordinate`）ので、新しく描いた面の角は
-// 使い回される。目盛りの外の体が残るのは、手で書き換えたファイルなどだけである。
+// B148 以降、面の道具は角を目盛りに揃えて保存する。B987 では目盛りの外の頂点を持つファイルを断る。
+// 探索の材料は実際の保存と同じく揃えてから分け、切り口の辺の中点に頂点を足す操作も残す。
 
 import { describe, expect, it } from 'vitest';
 
@@ -69,7 +67,7 @@ function world(root: DomainProject): { features: Feature[]; store: VertexStore }
   return { features, store: createVertexStore(vertices) };
 }
 
-function split(corners: readonly WorldCoordinate[] = CORNERS): { root: DomainProject; after: DomainProject; inheritorId: string } {
+function split(corners: readonly WorldCoordinate[] = CORNERS.map(storedCoordinate)): { root: DomainProject; after: DomainProject; inheritorId: string } {
   const vs = corners.map((c, i) => createVertex(asVertexId(`c${String(i)}`), c));
   const a = createLeafFeature(
     asFeatureId('A'),
@@ -108,7 +106,7 @@ function split(corners: readonly WorldCoordinate[] = CORNERS): { root: DomainPro
   return { root, after: applySplitProposal(root, toEditProposal(proposal, T), CAL), inheritorId: String(a.id) };
 }
 
-describe('分ける — 目盛りの上に無い頂点は使い回さない（探索 explore-r1 の赤の再現）', () => {
+describe('分ける — 目盛りの上の頂点を使い回しても片は重ならない（探索 explore-r1）', () => {
   it('新しくできた片の頂点の体は全部、量子化の目盛りの上にある。継ぐ側だけが引く角は、元の頂点のまま', () => {
     const { root, after, inheritorId } = split();
     const original = world(root).store;
@@ -143,7 +141,7 @@ describe('分ける — 目盛りの上に無い頂点は使い回さない（�
     const edge = computeHandles(p, w.store).edges.find(
       (e) => shared.includes(String(e.startVertexId)) && shared.includes(String(e.endVertexId)),
     )!;
-    const mid = createVertex(asVertexId('mid'), edge.midpoint);
+    const mid = createVertex(asVertexId('mid'), storedCoordinate(edge.midpoint));
     const i = pIds.indexOf(String(edge.startVertexId));
     const insertAfter = pIds[(i + 1) % pIds.length] === String(edge.endVertexId) ? i : (i - 1 + pIds.length) % pIds.length;
     const newIds = [...pIds.slice(0, insertAfter + 1), 'mid', ...pIds.slice(insertAfter + 1)].map((x) => asVertexId(x));

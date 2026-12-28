@@ -14,7 +14,6 @@ import {
   type AnchorSeries,
 } from '../anchor-series';
 import { timePointKey } from '../anchor-id';
-import { isOnQuantizeGrid } from '../geometry/quantize';
 import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
@@ -89,7 +88,7 @@ export function followPieceVertices(
   const renamed = new Map<VertexId, VertexId>();
   for (const [id, point] of citedBodiesOf(series.entries[0]!.anchor)) {
     const old = originals.get(id);
-    if (old && isOnQuantizeGrid(old.coordinate) && quantizedEqual(old.coordinate, point)) {
+    if (old && quantizedEqual(old.coordinate, point)) {
       candidates.set(old.id, point);
       renamed.set(old.id, id);
     } else {

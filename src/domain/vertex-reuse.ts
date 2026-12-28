@@ -7,15 +7,14 @@
 // といった形で記録が崩れうる（GPT の審査 1〜3 回目）。審査のたびに新しい形が出たので、条件を
 // 「後ろの錨のどれかがその id を引いていれば、座標が同じでも使い回さない」に倒した（司令塔の判断）。
 // こうすれば、後ろの錨に関わる頂点は直す前（全部を新しい id にしていた形）と同じ扱いになり、
-// 使い回すのは後ろの錨に一度も出てこない頂点だけになる（さらに、体が量子化の目盛りの上にあるものだけ。
-// `isOnQuantizeGrid`）。分割・穴あけの確定は、作り直した id のうち、続く側の地物だけが引く（新しい持ち主が引かない）ものを
-// 元の id に戻す（`editing/apply-carve-proposal.ts` の `keepOriginalVertexIds`。B368）。
+// 使い回すのは後ろの錨に一度も出てこない頂点だけになる。分割・穴あけの確定は、作り直した id のうち、
+// 続く側の地物だけが引く（新しい持ち主が引かない）ものを元の id に戻す
+// （`editing/apply-carve-proposal.ts` の `keepOriginalVertexIds`。B368）。
 
 import type { AnchorSeries } from './anchor-series';
 import type { WorldCoordinate } from './coordinate';
 import { referencedVertexIds } from './feature';
 import { storedCoordinate, storedCoordinateOnBranchOf } from './geo/seam';
-import { isOnQuantizeGrid } from './geometry/quantize';
 import { quantizedEqual } from './geometry/index';
 import type { VertexId } from './ids';
 import { getCalendar, type Calendar } from './time/calendar';
@@ -58,11 +57,7 @@ export function seedFromGroups(
 ): VertexSeed {
   const seed = new Map<string, Vertex>();
   for (const [key, vertices] of byKey) {
-    // 実体が量子化の目盛りの上にあるものだけを使い回す。目盛りの外の実体を使い回すと、分割した片が
-    // 「角は目盛りの外、切り口は目盛りの上」の混ざった形になり、切り口の辺の中点に頂点を足したとき
-    // 2 片の間に細い重なりが検出された（探索 explore-r1）。アプリは目盛りの上にしか保存しないが、
-    // 読み込み時は揃えないので、手で書き換えたファイルなどでは目盛りの外にありうる。
-    if (vertices.every((v) => reusable(v, vertices.length === 1) && isOnQuantizeGrid(v.coordinate))) seed.set(key, vertices[0]!);
+    if (vertices.every((v) => reusable(v, vertices.length === 1))) seed.set(key, vertices[0]!);
   }
   return { reuse: seed, originals: byKey };
 }

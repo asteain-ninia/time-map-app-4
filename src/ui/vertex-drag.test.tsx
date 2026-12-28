@@ -9,6 +9,7 @@ import { face, oneYear, type LonLat } from './fixtures-world-circling';
 import { Y, hist, issues, leafOf, reopen, verts } from './fixtures-vanish-shape';
 import { buildActiveFeatureHandlePrimitives } from './map/active-feature-handles';
 import { asFeatureId } from '../domain/ids';
+import { quantizeScalar } from '../domain/geometry/quantize';
 import { serialize } from '../domain/persistence/serialize';
 import { TOOL_ID } from './shell/tools';
 
@@ -336,7 +337,7 @@ describe('でたらめに頂点を引く', () => {
     for (let seed = 0; seed < 60; seed += 1) {
       const random = randomOf(seed);
       const at = (i: number, j: number) =>
-        [`g${String(i)}${String(j)}`, i * 4 + random() * 1.6, j * 4 + random() * 1.6] as const;
+        [`g${String(i)}${String(j)}`, quantizeScalar(i * 4 + random() * 1.6), quantizeScalar(j * 4 + random() * 1.6)] as const;
       const grid = [0, 1, 2, 3].map((i) => [0, 1, 2, 3].map((j) => at(i, j)));
       const faces = [0, 1, 2].flatMap((i) => [0, 1, 2].filter(() => random() < 0.75).map((j) => {
         const ring = [grid[i]![j]!, grid[i + 1]![j]!, grid[i + 1]![j + 1]!, grid[i]![j + 1]!];

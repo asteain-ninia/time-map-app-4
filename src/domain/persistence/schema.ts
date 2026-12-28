@@ -26,6 +26,7 @@
 import { z } from 'zod';
 
 import { MAX_COORDINATE_MAGNITUDE } from '../coordinate';
+import { quantizeScalar } from '../geometry/quantize';
 import { MAX_DETAIL_DOCUMENT_LENGTH } from '../feature';
 import { ORIGIN_KIND } from '../feature-origin';
 import { POLE_SIDE } from '../ring';
@@ -412,6 +413,15 @@ export const anchorSnapshotSchema = z
   // this structural boundary. Reject any duplicate id, reporting the path of the
   // offending later entry (教訓 5.26 拒否理由は path 付き).
   .superRefine((snapshot, ctx) => {
+    // B987: 格子外の頂点を持つファイルは断る。座標一つずつに検査器を足さず、錨ごとの検査でまとめて見る。
+    // 目盛りの判定は保存と同じ丸めを使い、±180・±90・-0 の表記は変えない。
+    snapshot.vertices.forEach(({ coordinate }, i) => {
+      for (const axis of ['lon', 'lat'] as const) {
+        if (quantizeScalar(coordinate[axis]) !== coordinate[axis]) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['vertices', i, 'coordinate', axis] });
+        }
+      }
+    });
     addDuplicateIdIssues(
       snapshot.vertices,
       (vertex) => vertex.id,
