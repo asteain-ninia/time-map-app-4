@@ -147,6 +147,69 @@ describe('一周の輪を持つ面と重なる面を足す', () => {
 });
 
 const oneYear = (f: Face, year = 1000) => hist(String(f.feature.id), [{ year, features: [f.feature], vertices: verts(f.points) }]);
+
+describe('東西の端が重なる普通の輪郭から重なりを取り除く（B665）', () => {
+  // 東端も -180 度と書かれた記録。頂点の番号だけが西端と異なる。
+  const band = (north: number, south: number) => face('A', [
+    [-180, north], [-90, north], [0, north], [90, north], [-180, north],
+    [-180, south], [90, south], [0, south], [-90, south], [-180, south],
+  ]);
+
+  it('帯から両端をまたぐ四角を引くと、一周の外周と一周の穴が残る', () => {
+    const old = band(-30, -50);
+    const kept = face('B', box(170, -45, -170, -20));
+    const root = addKeeping(project([oneYear(old)]), kept, 'B');
+    expectSettled(root, kept, old);
+    const area = landAt(reopen(root), 'A')!;
+    expect(worldAreaDeg2(area)).toBeCloseTo(360 * 20 - 20 * 15, 6);
+    expect(area).toMatchObject([{ outer: { kind: 'circling' }, holes: [{ kind: 'circling' }] }]);
+  });
+
+  it('南極までの面から一周の面を引くと、両端をまたぐ普通の輪郭が残る', () => {
+    const old = band(-70, -90);
+    const kept = face('B', [[0, -60], [120, -80], [-120, -65]], 'south');
+    const root = addKeeping(project([oneYear(old)]), kept, 'B');
+    expectSettled(root, kept, old);
+    const area = landAt(reopen(root), 'A')!;
+    // 南緯 70 度との交点は経度 60 度と 200 度。残る三角形の高さは 10 度。
+    expect(worldAreaDeg2(area)).toBeCloseTo((200 - 60) * 10 / 2, 6);
+    expect(area).toMatchObject([{ outer: { kind: 'ordinary' }, holes: [] }]);
+    const remaining = featureByIdAt(root, Y(1000), old.feature.id)!;
+    expect(referencedVertexIds(remaining)).toContain(asVertexId('A4'));
+    expect(referencedVertexIds(remaining)).not.toContain(asVertexId('A0'));
+  });
+
+  it('帯の中央を南北に取り除くと、両端はそれぞれ元の頂点を使う', () => {
+    const old = band(-30, -50);
+    const kept = face('B', box(-10, -55, 10, -20));
+    const root = addKeeping(project([oneYear(old)]), kept, 'B');
+    expectSettled(root, kept, old);
+    const saved = reopen(root);
+    expect(worldAreaDeg2(landAt(saved, 'A')!)).toBeCloseTo(340 * 20, 6);
+    const remaining = featureByIdAt(saved, Y(1000), old.feature.id)!;
+    const rings = remaining.kind === FEATURE_KIND.Leaf ? remaining.shape.rings : [];
+    expect(rings).toHaveLength(2);
+    expect(rings.map((ring) => ring.vertexIds)).toEqual(expect.arrayContaining([
+      expect.arrayContaining(['A0', 'A1', 'A8', 'A9']),
+      expect.arrayContaining(['A3', 'A4', 'A5', 'A6']),
+    ]));
+  });
+
+  it('三角形の中心が東寄りでも、西側だけに元の途中の点が残れば西端を使う', () => {
+    const old = face('A', [
+      [-180, -70], [-170, -70], [-40, -70], [50, -70], [-180, -70],
+      [-180, -90], [90, -90], [0, -90], [-90, -90], [-180, -90],
+    ]);
+    const kept = face('B', [[0, -60], [120, -80], [-120, -65]], 'south');
+    const root = addKeeping(project([oneYear(old)]), kept, 'B');
+    expectSettled(root, kept, old);
+    expect(worldAreaDeg2(landAt(reopen(root), 'A')!)).toBeCloseTo((200 - 60) * 10 / 2, 6);
+    const remaining = featureByIdAt(root, Y(1000), old.feature.id)!;
+    expect(referencedVertexIds(remaining)).toEqual(expect.arrayContaining(['A0', 'A1']));
+    expect(referencedVertexIds(remaining)).not.toContain(asVertexId('A4'));
+  });
+});
+
 const CAP = OLD[0]![1];
 /** 面のツールで、`points` を順に押して描いた面。 */
 function drawn(id: string, points: readonly (readonly [number, number])[]): Face {
