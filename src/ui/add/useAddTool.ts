@@ -1,24 +1,5 @@
-// U23 — the add-tool interaction hook (FR-76 / FR-77 / FR-78, 教訓 5.2 / 5.7 /
-// 5.11 / 5.15 / 5.22).
-//
-// UI layer: holds the TRANSIENT add state (the {@link AddSession} + the flow
-// phase) and drives the whole interaction — start → click vertices (with snap) →
-// complete shape → property form → save / cancel. It delegates ALL domain
-// decisions to the pure U23 domain core (session machine / shape validation /
-// snap priority / proposal assembly) and ALL persistence to the injected U13
-// adapter; it never mutates shared domain state (教訓 5.22 確定までの非破壊).
-//
-// 不変条件 (spec §目的):
-//   - 教訓 5.2 全経路で破棄: the session is discarded through the SINGLE
-//     `resetSession`契約 on every exit — cancel, save-commit, tool switch, mode
-//     switch — via the host-provided `onResetExternally` plumbing AND this hook's
-//     own resets. Re-start clears any残存 (start replaces the slot).
-//   - 教訓 5.7 完了トリガー: the line/face COMPLETE trigger and the property-form
-//     SAVE trigger are both wired to real logic here (`completeShape` / `save`).
-//   - 教訓 5.15 / 5.16: the anchor start is the host-supplied current TimePoint
-//     (complete value), never the system clock.
-//   - 教訓 5.11: after a commit the host re-resolves selection from the new
-//     feature id the proposal carries.
+// 作図の一時状態と確定・保存の各段階を管理する。記録を書き換えるのはホストの
+// 整合処理だけとし、確定前の入力は破棄できるようにする。
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { timePointKey } from '../../domain/anchor-id';
@@ -149,7 +130,7 @@ export interface UseAddToolOptions<S> {
    * (FR-31; U10/U24-backed). Returns null when none is within snap distance. The
    * hook never re-implements the distance test (spec §やらないこと).
    *
-   * **吸着の ON/OFF・許容 px も供給元が持つ**（増分 3）。切ってあるときは供給元が null を
+   * **吸着の ON/OFF・許容 px も供給元が持つ**。切ってあるときは供給元が null を
    * 返す。ここで二重に判定しない（教訓 5.29 単一真実源）。**どの種類の地物の頂点を候補に
    * するか**（描いている道具と同じ種類だけ）も供給元が決めるので、描いている道具を渡す。
    */
@@ -176,13 +157,13 @@ export interface AddTerminalHit {
   readonly featureId: FeatureId;
   readonly name: string | null;
   /**
-   * 拒否メッセージに出す **その面の呼び方**（増分 3 の手直し B3）。上位領域と種別ラベルが
-   * 取得できれば「デーレ共和国の州『ガロアミド州』」の形になる。取得できなければ「『◯◯』」だけ。
+   * 拒否メッセージに出す **その面の呼び方**。上位領域と種別ラベルが
+   * 取得できる項だけを添え、同名の面を区別する。
    * 名前がまったく取得できなければ null。
    */
   readonly where?: string | null;
   /**
-   * 内側ではなく **境界（線）の上**に載っているか（増分 3 の手直し B1）。境界の上は FR-29 では
+   * 内側ではなく **境界（線）の上**に載っているか。境界の上は FR-29 では
    * 拒否しない（隣どうしが角を共有するのは正しい使い方）が、入れ子の判定では「その面の側」に
    * 数える。
    */
@@ -190,7 +171,7 @@ export interface AddTerminalHit {
 }
 
 /**
- * 近接候補（FR-31）に **既存の頂点 id** を足したもの（増分 3）。
+ * 近接候補（FR-31）に **既存の頂点 id** を足したもの。
  *
  * ドメインの {@link ProximityCandidate} は「吸着後の座標」と「持ち主の地物」しか持たない。
  * ところが共有頂点の実体は **同じ `VertexId` を 2 つの地物が参照していること**なので、
@@ -202,9 +183,7 @@ export interface AddProximityCandidate extends ProximityCandidate {
   /**
    * 吸着先の頂点の **保存されている座標**（＝その頂点の「体」）。
    *
-   * `coordinate`（{@link ProximityCandidate} 側）は **押した位置と同じ周回**へ寄せた値で、
-   * 下書きの連続経度の枠に合わせてある。地図を日付変更線の向こうへパンして描いていると、
-   * この 2 つは 360 度ちょうど食い違う。
+   * 下書き側は押した位置と同じ周回へ寄せるため、保存座標とは 360 度の整数倍だけ異なることがある。
    *
    * **どちらも要る**:
    *  - 下書きには `coordinate`（周回を合わせた値）を入れる。入れないと、下書きの点が押した所から
@@ -277,10 +256,10 @@ export interface UseAddToolActions {
   /**
    * Place a vertex at a raw click (snap is applied here; FR-78 / FR-31).
    * `suppressSnap` が真なら **既存の頂点への吸着を一時的に切る**（設計書 §I.2:
-   * `Ctrl` を押している間。増分 3 の手直し C6）。グリッドへの吸着は切らない
+   * `Ctrl` を押している間）。グリッドへの吸着は切らない
    * ―― 切っているのは「他の地物に吸い寄せられること」だけである。
    *
-   * `reachDeg` は、世界を一周した輪の最初の点へ戻ったとみなす近さ（度）。その中では、点を足さずに輪を閉じる。
+   * `reachDeg` は、最初の点を再度押したとみなす近さ（度）。吸着を一時停止している場合は別の点として扱う。
    * `poleReach` は、面の点を極と読む、地図の端からの近さ（度）。
    */
   placeAt(raw: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number, poleReach?: number): void;
@@ -368,7 +347,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   const timeRef = useRef(currentTime);
   timeRef.current = currentTime;
   /**
-   * いま出ている文が **カーソルを動かしても消してはいけない**ものか（増分 3）。
+   * いま出ている文が **カーソルを動かしても消してはいけない**ものか。
    *
    * 出る文には 2 種類ある。①**押した場所についての案内**（「ここは〈バアカ〉の内側です」
    * 「その頂点はもう使っています」）は、カーソルが動けば古くなるので消す ―― 残すと
@@ -415,10 +394,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       // (教訓 5.2 (a)). Carry the current grid-snap preference forward.
       const prevGridSnap = session?.gridSnap ?? false;
       const fresh = startSession(tool, prevGridSnap);
-      // **写しも同じ入力の中で更新する**（増分 3 の手直し D3）。保存のあとは待機に戻り、
-      // 最初の地図クリックで作図を始めるので、1 回の pointerdown の中で `start` →
-      // `placeAt` と続けて呼ぶ。React の state はこの入力が終わるまで反映されないので、
-      // 写しを先に更新しておかないと最初の 1 点が黙って落ちる（教訓 5.7 の型の欠陥）。
+      // 同じ押下で start → placeAt と続く。React の描画を待つと最初の点が落ちるため、
+      // sessionRef もここで更新する。
       sessionRef.current = fresh;
       draftRef.current = null;
       phaseRef.current = ADD_PHASE.Drawing;
@@ -435,8 +412,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     [session, saveRun],
   );
 
-  // 同じカーソル位置・設定なら、予告と配置は同じ吸着・判定を通る。共有頂点の体は保存された周回で
-  // 判定する（snap-trace-border / 教訓 5.45）。
+  // 予告と配置を同じ判定に通し、共有頂点は保存された周回の座標で面との関係を調べる。
   const resolvePlacement = useCallback(
     (current: AddSession, raw: WorldCoordinate, suppressSnap: boolean, poleReach: number) => {
       const nearest = (at: WorldCoordinate) => suppressSnap || !toolCanShare(current.tool)
@@ -628,10 +604,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       if (current === null || confirmedDraft === null || saveRun.current !== null) return;
       if (startProcessWithProgress !== undefined && (sessionRef.current !== current ||
         draftRef.current !== confirmedDraft || phaseRef.current !== ADD_PHASE.PropertyForm)) return;
-      // **保存の直前に包含を確かめ直すことはしない**（GPT #3 への答え）。集約地物の実領域は
-      // 子の和なので、**親自身の形の外に子が居てよい**（V8「新しい上位領域を作る」はその形で
-      // ある）。含んでいることは上位領域である条件ではないので、ここで断ると正しい手順を
-      // 塞ぐ。含む面が 1 つに決まるときに既定にする（`AddToolController`）だけにとどめた。
+      // 包含は親選択の既定値を決める材料で、所属の必須条件ではない。
+      // 集約の実領域は子の和なので、離れた下位領域の保存を妨げない。
       const proposal = assembleAddProposal({
         draft: vertexBodyOf === undefined ? confirmedDraft : withLiveShares(confirmedDraft, vertexBodyOf),
         properties,
@@ -780,7 +754,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
 // --- helpers ----------------------------------------------------------------
 
 /**
- * その道具が **共有頂点を作ってよいか**（増分 3 の手直し 2 回目 / 司令塔の決定 3）。
+ * その道具が **共有頂点を作ってよいか**。
  *
  * 点情報はどの地物とも頂点を共有しない（FR-30。共有頂点を作れるのは面情報どうしと線情報どうし
  * だけ）。都市（点情報）が国境の角と繋がって一緒に動くのは意味が通らない。吸着の候補を
@@ -821,7 +795,7 @@ function rejectionToMessage(rejection: ShapeRejection): string {
 }
 
 /**
- * カーソルが面の内側にあるときに表示する案内文（増分 3 の手直し B3）。入れ子になるなら「このまま
+ * カーソルが面の内側にあるときに表示する案内文。入れ子になるなら「このまま
  * 全部内側に打つと〜の中の領域になります」、そうでなければ**押したら断られる**ことを事前に
  * 表示する。文言は操作後の拒否メッセージと同じ箇所で生成し、内容が食い違わないようにする。
  */
