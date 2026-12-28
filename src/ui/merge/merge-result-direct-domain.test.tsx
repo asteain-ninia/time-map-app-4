@@ -406,7 +406,7 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
       hist('BD', [[0, direct(bd, 'B')]]),
     ]);
     expect(problems(root)).toEqual([]);
-    expect(linesOf(root).inheritedLines).toEqual(['300年: 「A」の形を、結合後の地物の直轄領が引き継ぎます。']);
+    expect(linesOf(root).inheritedLines).toEqual(['300年: 結合後の地物の直轄領が「A」の形を引き継ぎます。']);
   });
 
   it('直轄領の形と同じ年に、主体の名前も変わるなら、形の変化のほかは引き継がないと言う', () => {
