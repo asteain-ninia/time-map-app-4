@@ -85,7 +85,8 @@ export function formatDistance(metres: number): string {
 }
 
 function groupDigits(value: number): string {
-  const rounded = Math.round(value * 100) / 100;
+  // 1 未満を小数第 2 位で丸めると、極端に小さい惑星で拡大したときに「0 m」になる。上位 2 桁を残す。
+  const rounded = value < 1 ? Number(value.toPrecision(2)) : Math.round(value * 100) / 100;
   const [int, frac] = String(rounded).split('.');
   const grouped = (int ?? '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return frac === undefined ? grouped : `${grouped}.${frac}`;

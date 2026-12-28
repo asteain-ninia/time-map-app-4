@@ -74,4 +74,10 @@ describe('formatDistance', () => {
     expect(formatDistance(1000)).toBe('1 km');
     expect(formatDistance(2_000_000)).toBe('2,000 km');
   });
+
+  it('1 m 未満も 0 に丸めない（赤道 1 km の惑星を拡大したとき）', () => {
+    expect(chooseScaleBar(10_000, 1, 80)!.label).toBe('0.002 m');
+    expect(chooseScaleBar(10_000, 1, 77)!.label).toBe('0.005 m');
+    expect(formatDistance(0.000001)).toBe('0.000001 m');
+  });
 });
