@@ -9,6 +9,8 @@ import { samePointKey } from '../geo/seam';
 import { cellRingSignedAreaX2 } from '../geo/planar-area';
 import { QUANTIZE_SCALE, toCell, toCellCoordinates } from '../geometry/quantize';
 import type { GeoRing } from '../geometry/types';
+import { BOOLEAN_OP } from '../geometry/boolean-ops';
+import { combineWorldAreas } from '../world-ring/world-area-ops';
 import { developedRing, WORLD_RING_KIND, type WorldArea, type WorldPiece, type WorldRing } from '../world-ring/world-ring';
 import { hasOneCellWidth, withoutPassingPoints, worldAreaOfPlanar } from '../world-ring/world-land';
 import { ringHasOneCellWidth } from './closed-split-width';
@@ -35,8 +37,6 @@ export interface SplitOutlines {
   readonly islands: readonly SplitOutline[];
   /** 閉じた線・一周する線の、行き先を変える前の片。 */
   readonly originalPieces?: readonly [SplitSide, SplitSide];
-  /** 閉じた線の外に残る島がある場合は、その側が既定の継承先。 */
-  readonly defaultInheritIndex?: 0 | 1;
 }
 
 const MAP_WEST_CELL = toCell(-180);
@@ -140,10 +140,10 @@ function joined(sides: readonly SplitSide[]): SplitSide {
 export const fixedCutsOnly = ({ islands }: SplitOutlines): IslandPlaces =>
   new Map(islands.flatMap(({ halves }, i) => (halves === undefined ? [] : [[i, ISLAND_PLACE.Keep] as const])));
 
-/** 面積の大小を決めるための片。開いた線は切った所だけ、閉じた線・一周する線は既定の行き先のままの片。 */
+/** 面積の大小は線で切った土地だけで決める。切り口がなければ元の幾何の片を比べる。 */
 export function cutSides({ fixed, islands, originalPieces }: SplitOutlines): readonly [SplitSide, SplitSide] {
-  if (originalPieces !== undefined) return originalPieces;
   const halves = [...fixed, ...islands].flatMap((outline) => (outline.halves === undefined ? [] : [outline.halves]));
+  if (originalPieces !== undefined && halves.every((pair) => pair.every(({ area, world }) => (world ?? area).length === 0))) return originalPieces;
   return [joined(halves.map(([left]) => left)), joined(halves.map(([, right]) => right))];
 }
 
@@ -205,15 +205,20 @@ const pieceKey = (piece: WorldPiece): string => {
   return JSON.stringify([ringKey(outer), holes.map(ringKey).sort()]);
 };
 
+/** 同じ片の集まりを輪と穴の対応で比較する。 */
+const landKey = (area: WorldArea): string => JSON.stringify(area.map(pieceKey).sort());
+const landArea2 = (world: WorldArea): bigint => world.reduce((sum, { outer, holes }) =>
+  sum + cellAreaX2(toCellCoordinates(developedRing(outer))) -
+  holes.reduce((holeSum, hole) => holeSum + cellAreaX2(toCellCoordinates(developedRing(hole))), 0n), 0n);
+
 /**
- * 既存の分割結果に、そのまま残った外周だけを見つける。面積の近さではなく、輪と穴がすべて一致することを
- * 条件にするので、細い土地が切れた場合を丸ごとの島と取り違えない。片そのものは既存の演算結果を使う。
+ * 既存の分割結果から、そのまま残った元の外周を見つける。集合演算が接辺を消したときだけ別途引き算を試し、
+ * 目盛りの整数の面積が加算でき、元の輪と穴を復元できることを確かめる。選び直さない片は既存の演算結果を使う。
  */
 export function geometricOutlines(
   original: WorldArea,
   pieces: readonly [SplitSide, SplitSide],
   sideOf: (world: WorldArea) => SplitSide,
-  closed = false,
 ): SplitOutlines | undefined {
   if (original.length < 2) return undefined;
   const keys = new Map<string, number>();
@@ -221,21 +226,47 @@ export function geometricOutlines(
     const key = pieceKey(piece);
     keys.set(key, (keys.get(key) ?? 0) + 1);
   }
-  const worlds = pieces.map((side) => side.world ?? worldAreaOfPlanar(side.area));
+  const worldOf = (side: SplitSide): WorldArea => side.world ?? worldAreaOfPlanar(side.area);
+  const worlds: readonly [WorldArea, WorldArea] = [worldOf(pieces[0]), worldOf(pieces[1])];
   const islands: SplitOutline[] = [];
-  const fixedSides = ([0, 1] as const).map((side) => sideOf(worlds[side]!.filter((piece) => {
+  const withoutMatched = (side: 0 | 1): WorldArea => worlds[side].filter((piece) => {
     const key = pieceKey(piece);
     if (keys.get(key) !== 1) return true;
     keys.delete(key);
     islands.push({ whole: sideOf([piece]), defaultSide: side });
     return false;
-  }))) as [SplitSide, SplitSide];
+  });
+  const remaining: [WorldArea, WorldArea] = [withoutMatched(0), withoutMatched(1)];
+  // 辺を共有する元の外周は集合演算で 1 本にまとまることがある。元の輪ごとに片の中に
+  // 完全に含まれる事実を差・積で調べ、残りから引く。丸め幅による面積の近さでは認定しない。
+  const empty = (op: typeof BOOLEAN_OP.Difference | typeof BOOLEAN_OP.Intersection, a: WorldArea, b: WorldArea): boolean => {
+    const result = combineWorldAreas(op, a, b);
+    return result.ok && result.area.length === 0;
+  };
+  for (const piece of original) {
+    const key = pieceKey(piece);
+    if (keys.get(key) !== 1) continue;
+    const whole = [piece];
+    for (const side of [0, 1] as const) {
+      if (remaining[side].length === 0 || !empty(BOOLEAN_OP.Difference, whole, remaining[side]) ||
+          !empty(BOOLEAN_OP.Intersection, whole, worlds[side === 0 ? 1 : 0])) continue;
+      const rest = combineWorldAreas(BOOLEAN_OP.Difference, remaining[side], whole);
+      if (!rest.ok || landArea2(rest.area) + landArea2(whole) !== landArea2(remaining[side])) continue;
+      // 引き直して元の輪と穴を完全に復元できるときに限る。輪郭を変更してしまう演算は採用しない。
+      const restored = combineWorldAreas(BOOLEAN_OP.Union, rest.area, whole);
+      if (!restored.ok || landKey(restored.area) !== landKey(remaining[side])) continue;
+      remaining[side] = rest.area;
+      keys.delete(key);
+      islands.push({ whole: sideOf(whole), defaultSide: side });
+      break;
+    }
+  }
+  const fixedSides: [SplitSide, SplitSide] = [sideOf(remaining[0]), sideOf(remaining[1])];
   if (islands.length === 0) return undefined;
   return {
     fixed: [{ whole: joined(fixedSides), halves: fixedSides }],
     islands: largestFirst(islands, ({ whole }) => whole),
     originalPieces: pieces,
-    ...(closed && islands.some(({ defaultSide }) => defaultSide === 1) ? { defaultInheritIndex: 1 as const } : {}),
   };
 }
 

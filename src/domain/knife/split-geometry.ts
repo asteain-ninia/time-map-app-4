@@ -1439,7 +1439,7 @@ function checkRebuiltSplit(target: Feature, store: VertexStore, line: KnifeLine)
   const sideOfWorld = (world: WorldArea): SplitSide => ({ area: oneTurnRings(world), world });
   const sides: [SplitSide, SplitSide] = [sideOfWorld(flat[0]), sideOfWorld(flat[1])];
   const original = resolveWorldArea((target as LeafFeature).shape, store);
-  const outlines = original === undefined ? undefined : geometricOutlines(original, sides, sideOfWorld, true);
+  const outlines = original === undefined ? undefined : geometricOutlines(original, sides, sideOfWorld);
   return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, ...(outlines === undefined ? {} : { outlines }) };
 }
 
@@ -1694,7 +1694,7 @@ export function checkDirectSplit(
   }
   const sides = pieces.map(sideOf);
   const closedOutlines = line.kind === KNIFE_LINE_KIND.Closed && sides.length === 2
-    ? geometricOutlines(worldAreaOfPlanar(targetMp), [sides[0]!, sides[1]!], (world) => sideOf(world.map(({ outer, holes }) => [outer.points, ...holes.map(({ points }) => points)])), true)
+    ? geometricOutlines(worldAreaOfPlanar(targetMp), [sides[0]!, sides[1]!], (world) => sideOf(world.map(({ outer, holes }) => [outer.points, ...holes.map(({ points }) => points)])))
     : undefined;
   return {
     status: SPLIT_CHECK_STATUS.Splittable,
@@ -1785,7 +1785,7 @@ function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLi
     return splittableOutlines(largestFirst(outlines, ({ whole }) => whole));
   }
   const sides = divided.pieces.map(sideOfWorld);
-  const outlines = closed && sides.length === 2 ? geometricOutlines(area, [sides[0]!, sides[1]!], sideOfWorld, true) : undefined;
+  const outlines = closed && sides.length === 2 ? geometricOutlines(area, [sides[0]!, sides[1]!], sideOfWorld) : undefined;
   return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, ...(outlines === undefined ? {} : { outlines }) };
 }
 
@@ -2287,6 +2287,5 @@ export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): nu
   return areas.findIndex((area) => area >= limit);
 }
 
-/** 閉じた線の外に残る飛び地がある場合は外側、それ以外はこれまでの面積の決まりを使う。 */
-export const defaultInheritorIndex = (result: SplitResult, geoParams: GeoParams): number =>
-  result.outlines?.defaultInheritIndex ?? largestPieceIndex(result, geoParams);
+/** 既定の継承先は、線で切った土地がいちばん大きい片。 */
+export const defaultInheritorIndex = largestPieceIndex;

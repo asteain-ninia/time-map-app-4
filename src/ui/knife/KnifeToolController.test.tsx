@@ -2259,8 +2259,7 @@ describe('B904: 引き継ぎ先を選ぶ画面の Escape は、画面だけを�
 
 describe('飛び地の行き先（B69）', () => {
   /** 本土 [0,10]² と、線の先にある島 [20,24]×[3,7]、線から離れた島 [30,32]×[20,22]。 */
-  const withIslands = (): { feature: Feature; store: VertexStore } => {
-    const boxes = [[0, 0, 10], [20, 3, 4], [30, 20, 2]] as const;
+  const withIslands = (boxes: readonly (readonly [number, number, number])[] = [[0, 0, 10], [20, 3, 4], [30, 20, 2]]): { feature: Feature; store: VertexStore } => {
     const corners = boxes.map(([w, s, size]) => [[w, s], [w + size, s], [w + size, s + size], [w, s + size]] as const);
     const id = (i: number, j: number) => asVertexId(`iv-${String(i)}-${String(j)}`);
     return {
@@ -2359,6 +2358,36 @@ describe('飛び地の行き先（B69）', () => {
     expect(screen.getByTestId('knife-inheritor-refusal')).toHaveTextContent('隣の面を壊すため。');
     expect(screen.getByTestId('knife-inheritor-refusal')).not.toHaveTextContent(KNIFE_STRINGS.islandsRefusalHint);
     expect(h.startProcess).not.toHaveBeenCalled();
+    h.unmount();
+  });
+
+  it('閉じた線の継承先は大きい切片であり、外の島は初めは新しい地物の側に残る', () => {
+    const h = mountKnife(committed, withIslands([[0, 0, 20], [24, 2, 4]]));
+    activateKnife(h.store);
+    act(() => h.store.getState().updateCamera({ zoom: 20 }));
+    for (const [x, y] of [[5, 5], [-1, -1], [19, -1], [19, 21], [-1, 21], [-1, -1]] as const) clickInput(x, y);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-choose-0')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('knife-island-0-new')).toHaveAttribute('aria-pressed', 'true');
+    h.unmount();
+  });
+
+  it('閉じた線で囲んだ接辺する飛び地を、別々の行で選び直せる', () => {
+    const h = mountKnife(committed, withIslands([[0, 0, 20], [24, 2, 4], [28, 2, 4]]));
+    activateKnife(h.store);
+    act(() => h.store.getState().updateCamera({ zoom: 20 }));
+    for (const [x, y] of [[5, 5], [10, -5], [40, -5], [40, 10], [10, 10], [10, -5]] as const) clickInput(x, y);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-choose-1')).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByTestId('knife-islands')).getAllByRole('group')).toHaveLength(2);
+    expect(screen.getByTestId('knife-island-0-new')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('knife-island-1-new')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('knife-island-0-keep'));
+    expect(screen.getByTestId('knife-island-0-keep')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('knife-island-1-new')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
     h.unmount();
   });
 
