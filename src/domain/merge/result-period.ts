@@ -1,14 +1,9 @@
 // 合体（結合）の結果地物が居る期間。確定（`editing/apply-merge-proposal.ts` の `applyMergeProposal`）が、末端地物どうしの合体で
 // 結果地物の終わりを書くのと（集約地物の結果地物の終わりは、同じ区間から `later-anchors.ts` の `mergeAggregateResultEndAt` が数える）、
-// 結ぶのダイアログの予告（`ui/shell/parent-absence-notice.ts`）が、確定の前の記録に当てて数える（教訓 5.26）。純粋。
+// 結ぶのダイアログの予告（`later-events.ts`）が、確定の前の記録に当てて数える（教訓 5.26）。純粋。
 
 import { livePresence } from '../affiliation/interval-edit';
-import {
-  insideAny,
-  intersectIntervals,
-  mergeIntervals,
-  type TimeInterval,
-} from '../affiliation/series-intervals';
+import { insideAny, type TimeInterval } from '../affiliation/series-intervals';
 import { dissolvedStayAt } from '../affiliation/dissolved-direct-domain';
 import {
   absenceCrossingsOf,
@@ -16,7 +11,7 @@ import {
   type AbsenceCrossing,
   type CarryAcrossAbsence,
 } from '../affiliation/parent-carry';
-import { countedAsChildIntervals, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
+import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -100,27 +95,6 @@ export function mergeResultEndAt(
     if (latest === null || compare(end, latest, calendar) > 0) latest = end;
   }
   return latest;
-}
-
-/**
- * `at` に `targetIds` を結んでできる結果地物が居る区間: 結合の主体のどれかが、その {@link mergeRunAt} の中で
- * 存在する間（集約地物を結んだ結果地物は、下位領域が居ない間は存在しない）。`index` は `histories` の索引。
- */
-export function mergeResultWindow(
-  histories: readonly FeatureHistory[],
-  targetIds: readonly FeatureId[],
-  at: TimePoint,
-  calendar: Calendar,
-  index: ExistenceIndex,
-  carryAcrossAbsence?: CarryAcrossAbsence,
-): readonly TimeInterval[] {
-  return mergeIntervals(
-    targetIds.flatMap((id) => {
-      const run = mergeRunAt(histories, id, at, calendar, carryAcrossAbsence);
-      return run === undefined ? [] : intersectIntervals(countedAsChildIntervals(index, id), [run], calendar);
-    }),
-    calendar,
-  );
 }
 
 /** 主体のうち、合体した年からの続きが終わった後に、また元の地物として現れるものと、その最初の年。 */
