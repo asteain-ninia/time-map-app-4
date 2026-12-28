@@ -6,7 +6,8 @@ import { ringHasNoArea, ringHasZeroLengthEdge, ringSelfIntersects } from '../geo
 import { storedCoordinate } from '../geo/seam';
 import { POLE_SIDE } from '../ring';
 import { vertexCoordKey } from '../vertex-weld';
-import type { GeoMultiPolygon } from '../geometry/types';
+import { toCell, toCellCoordinates } from '../geometry/quantize';
+import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import {
   hasOneCellWidth, isCalculable, subtractWorldLandSteps, worldAreaOfPlanar, type WorldSubtraction,
 } from './world-land';
@@ -20,6 +21,74 @@ interface Interior {
   readonly north: number;
 }
 const MARGIN = 1e-6;
+const MARGIN_CELLS = toCell(MARGIN);
+/** 近接の検査自体が重い輪は束ねない。結果の正しさを省略して高速化しない。 */
+const MAX_CLOSE_CANDIDATES = 250_000;
+
+/** 格子の点 p と線分 ab の距離が余裕幅以内か。距離の比較だけなので平方根も浮動小数の許容差も不要。 */
+function pointNearEdge(a: GeoRing[number], b: GeoRing[number], p: GeoRing[number]): boolean {
+  const dx = BigInt(b.lon - a.lon);
+  const dy = BigInt(b.lat - a.lat);
+  const x = BigInt(p.lon - a.lon);
+  const y = BigInt(p.lat - a.lat);
+  const length2 = dx * dx + dy * dy;
+  const along = x * dx + y * dy;
+  const margin2 = BigInt(MARGIN_CELLS) ** 2n;
+  if (along <= 0n) return x * x + y * y <= margin2;
+  if (along >= length2) return (x - dx) ** 2n + (y - dy) ** 2n <= margin2;
+  const cross = dx * y - dy * x;
+  return cross * cross <= margin2 * length2;
+}
+
+/**
+ * 交差しない輪の辺どうしの最短距離は、少なくともどちらかの端点で取れる。端点と、それを自身の端点として
+ * 持たない辺との距離が、すべて余裕幅より大きいことを確かめる。隣接辺の共通の端点だけを除くので、細い
+ * くびれ・鋭く折り返す先も対象。丸め後の組み直しでは半目盛り近い点を辺に乗せることがあるため、相手間で
+ * 使っている余裕幅（10目盛り）以内のものは逐次へ戻す。近接候補の列挙は短い方の座標範囲に絞る。
+ */
+function wellSeparatedRing(points: GeoRing): boolean {
+  if (points.length > MAX_CLOSE_CANDIDATES) return false;
+  const cells = toCellCoordinates(points);
+  const sorted = {
+    lon: cells.map((_, i) => i).sort((i, j) => cells[i]!.lon - cells[j]!.lon),
+    lat: cells.map((_, i) => i).sort((i, j) => cells[i]!.lat - cells[j]!.lat),
+  };
+  const range = (axis: 'lon' | 'lat', min: number, max: number): readonly [number, number] => {
+    const lower = (value: number): number => {
+      let lo = 0;
+      let hi = cells.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (cells[sorted[axis][mid]!]![axis] < value) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
+    return [lower(min), lower(max + 1)];
+  };
+  let examined = 0;
+  for (let i = 0; i < cells.length; i++) {
+    const j = (i + 1) % cells.length;
+    const a = cells[i]!, b = cells[j]!;
+    const west = Math.min(a.lon, b.lon) - MARGIN_CELLS;
+    const east = Math.max(a.lon, b.lon) + MARGIN_CELLS;
+    const south = Math.min(a.lat, b.lat) - MARGIN_CELLS;
+    const north = Math.max(a.lat, b.lat) + MARGIN_CELLS;
+    const [fromLon, toLon] = range('lon', west, east);
+    const [fromLat, toLat] = range('lat', south, north);
+    const useLon = toLon - fromLon <= toLat - fromLat;
+    const [from, to] = useLon ? [fromLon, toLon] : [fromLat, toLat];
+    for (let k = from; k < to; k++) {
+      if (++examined > MAX_CLOSE_CANDIDATES) return false;
+      const at = sorted[useLon ? 'lon' : 'lat'][k]!;
+      if (at === i || at === j) continue;
+      const p = cells[at]!;
+      if (p.lon < west || p.lon > east || p.lat < south || p.lat > north) continue;
+      if (pointNearEdge(a, b, p)) return false;
+    }
+  }
+  return true;
+}
 
 function* sequential(subject: WorldArea, clips: readonly WorldArea[]): Generator<void, WorldSubtraction, void> {
   let rest = subject;
@@ -52,7 +121,7 @@ function interiorClip(area: WorldArea): Interior | undefined {
     north = Math.max(north, p.lat);
   }
   if (west <= -180 + MARGIN || east >= 180 - MARGIN || east - west >= 180 ||
-      south <= -90 + MARGIN || north >= 90 - MARGIN) return undefined;
+      south <= -90 + MARGIN || north >= 90 - MARGIN || !wellSeparatedRing(points)) return undefined;
   return { area, west, east, south, north };
 }
 const separated = (a: Interior, b: Interior): boolean =>

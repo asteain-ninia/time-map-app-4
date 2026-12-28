@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { finishProcessSteps } from '../finish-steps';
 import { storedCoordinate } from '../geo/seam';
 import { POLE_SIDE } from '../ring';
-import { prepareGroupedLandCuts, prepareGroupedWorldCuts } from './grouped-subtraction';
+import { prepareGroupedLandCuts, prepareGroupedWorldCuts, subtractWorldLandGrouped } from './grouped-subtraction';
 import * as land from './world-land';
 import { circlingRing, ordinaryRing, WHOLE_WORLD_RING, type WorldArea } from './world-ring';
 
@@ -180,3 +180,81 @@ it('頂点の多い海岸線の束は小さく区切る', () => {
     spy.mockRestore();
   }
 });
+
+it('準備後に同じ目盛りへ丸まる別の実座標が渡されたら覚えを使わない', () => {
+  const subject = cap(true);
+  const clips = [box(-150, 25), box(0, 25), box(100, 25)];
+  const different = (area: WorldArea): WorldArea => area.map(({ outer, holes }) => ({
+    outer: { ...outer, points: outer.points.map((p, i) => i === 0 ? { ...p, lat: p.lat + 1e-9 } : p) }, holes,
+  }));
+  const changed = different(clips[0]!);
+  expect(storedCoordinate(changed[0]!.outer.points[0]!)).toEqual(clips[0]![0]!.outer.points[0]);
+  expect(prepare(subject, clips)!.next(subject, changed)).toBeUndefined();
+  const cache = prepare(subject, clips)!;
+  const first = cache.next(subject, clips[0]!);
+  if (first?.kind !== 'ok') throw Error('最初の差がない');
+  const changedHole = first.area.map(({ outer, holes }) => ({
+    outer, holes: holes.map((hole) => ({ ...hole, points: hole.points.map((p, i) => i === 0 ? { ...p, lat: p.lat + 1e-9 } : p) })),
+  }));
+  expect(cache.next(changedHole, clips[1]!)).toBeUndefined();
+  expect(cache.next(first.area, clips[1]!)).toBeUndefined();
+});
+
+it('細いくびれの近接検査は、向き・開始点・格子の余裕幅の境界によらず決まる', () => {
+  const subject = cap(true);
+  const withNeck = (ticks: number, reverse: boolean, start: number): WorldArea => {
+    const ring = [c(20, 20), c(30, 20), c(30, 30), c(26, 30), c(25, 20 + ticks / 1e7), c(24, 30), c(20, 30)];
+    if (reverse) ring.reverse();
+    return [{ outer: ordinaryRing([...ring.slice(start), ...ring.slice(0, start)]), holes: [] }];
+  };
+  for (const reverse of [false, true]) {
+    for (const start of [0, 2, 4, 6]) {
+      for (const ticks of [1, 2, 9, 10]) {
+        expect(prepare(subject, [box(-40, 30), withNeck(ticks, reverse, start), box(50, 30)])).toBeUndefined();
+      }
+      const clips = [box(-40, 30), withNeck(11, reverse, start), box(50, 30)];
+      const cache = prepare(subject, clips);
+      expect(cache).toBeDefined();
+      let before = subject;
+      for (const clip of clips) {
+        const single = land.subtractWorldLand(before, clip);
+        expect(cache!.next(before, clip)).toEqual(single);
+        if (single.kind !== 'ok') throw Error('差がない');
+        before = single.area;
+      }
+    }
+  }
+});
+
+it('審査の最初の三角形も含め、くびれの幅・極・始点を替えて逐次を反証する', () => {
+  let compared = 0;
+  let skipped = 0;
+  for (const sign of [1, -1]) {
+    const subject: WorldArea = [{ outer: circlingRing([c(0, 0)], sign === 1 ? POLE_SIDE.North : POLE_SIDE.South), holes: [] }];
+    for (const ticks of [1, 2, 5, 10, 11, 12, 20, 50]) {
+      for (let variant = 0; variant < 4; variant++) {
+        const raw = [[20, 20], [30, 20], [30, 30], [26, 30], [25, 20 + ticks / 1e7], [24, 30], [20, 30]] as const;
+        const neck = raw.map(([lon, lat]) => c(lon, sign * lat));
+        if (variant % 2 === 1) neck.reverse();
+        neck.push(...neck.splice(0, variant));
+        const triangle: WorldArea = [{ outer: ordinaryRing([c(-0.000001, sign * 20), c(10, sign * 21), c(10, sign * 21.1)]), holes: [] }];
+        const clips = [triangle, [{ outer: ordinaryRing(neck), holes: [] }], ...[40, 60, 80, 100, 120, 140].map((x) => box(x, sign * 30))];
+        const cache = prepare(subject, clips, 8);
+        if (ticks <= 10) expect(cache).toBeUndefined();
+        let before = subject;
+        for (const clip of clips) {
+          const single = land.subtractWorldLand(before, clip);
+          expect(single.kind).toBe('ok');
+          if (single.kind !== 'ok') throw Error('逐次で引けない');
+          if (cache !== undefined) expect(cache.next(before, clip)).toEqual(single);
+          before = single.area;
+        }
+        expect(subtractWorldLandGrouped(subject, clips, 8)).toEqual({ kind: 'ok', area: before });
+        if (cache === undefined) skipped++; else compared++;
+      }
+    }
+  }
+  expect(skipped).toBeGreaterThanOrEqual(32);
+  expect(compared).toBeGreaterThan(0);
+  console.log(JSON.stringify({ compared, skipped }));
+}, 60_000);

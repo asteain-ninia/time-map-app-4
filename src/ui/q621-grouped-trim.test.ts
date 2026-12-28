@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { createHistory, execute, redo, undo } from '../domain/command/index';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { storedCoordinate } from '../domain/geo/seam';
-import { withLeafShape } from '../domain/feature';
+import { FEATURE_KIND, withLeafShape } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { serialize } from '../domain/persistence/serialize';
 import * as land from '../domain/promotion/land';
@@ -13,7 +13,9 @@ import { createShape, createTerritoryRing, type PoleSide } from '../domain/ring'
 import * as grouped from '../domain/world-ring/grouped-subtraction';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { createLiveAddBinding } from './consistency-binding';
-import { Y, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
+import { featureByIdAt, verticesAt } from './live-lookup';
+import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
+import { F, Y, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
 type Coords = readonly (readonly [number, number])[];
 function shape(id: string, coords: Coords, side?: PoleSide) {
   const points = coords.map(([lon, lat], i) => {
@@ -29,7 +31,7 @@ function shape(id: string, coords: Coords, side?: PoleSide) {
   };
 }
 const square = (x: number, y: number): Coords => [[x, y], [x + 3, y], [x + 3, y + 4], [x, y + 4]];
-function run(seed: number, enabled: boolean, count = 12, coastSize = 3) {
+function run(seed: number, enabled: boolean, count = 12, coastSize = 3, material?: { readonly clips: readonly Coords[]; readonly coast: Coords }) {
   let hits = 0;
   let preparations = 0;
   let next = 0;
@@ -39,7 +41,7 @@ function run(seed: number, enabled: boolean, count = 12, coastSize = 3) {
   const build = land.buildLandShape;
   const trace = vi.spyOn(land, 'buildLandShape').mockImplementation((...args) => {
     const result = build(...args);
-    if (count === 12) intermediate.push(structuredClone(result));
+    if (count === 12 || material !== undefined) intermediate.push(structuredClone(result));
     return result;
   });
   const spy = vi.spyOn(grouped, 'prepareGroupedLandCuts').mockImplementation(function* (...args) {
@@ -62,7 +64,7 @@ function run(seed: number, enabled: boolean, count = 12, coastSize = 3) {
       const cols = count === 12 ? 6 : 12;
       const x = -150 + i % cols * (count === 12 ? 45 : 26);
       const y = sign * (18 + Math.floor(i / cols) * (count > 72 ? 8 : 10));
-      return shape('K' + String(i), square(x, y));
+      return shape('K' + String(i), material?.clips[i] ?? square(x, y));
     });
     const histories = keep.map((k, i) => hist(String(k.feature.id), [
       { year: 900, features: [k.feature], vertices: k.vertices },
@@ -73,11 +75,11 @@ function run(seed: number, enabled: boolean, count = 12, coastSize = 3) {
       }] : []),
     ]));
     const root = project(histories);
-    const coast: Coords = coastSize === 3 ? [[-120, sign * 4], [0, sign * 2], [120, sign * 6]] :
+    const coast: Coords = material?.coast ?? (coastSize === 3 ? [[-120, sign * 4], [0, sign * 2], [120, sign * 6]] :
       Array.from({ length: coastSize }, (_, i) => {
         const lon = -179 + i * 360 / coastSize;
         return [Math.round(lon * 1e6) / 1e6, Math.round(sign * (4 + 2 * Math.sin(lon)) * 1e6) / 1e6] as const;
-      });
+      }));
     const cap = shape('X', coast, north ? 'north' : 'south');
     const binding = createLiveAddBinding({
       getRoot: () => root,
@@ -218,4 +220,28 @@ it('合わせて全部覆うかの試算にも、同じ狭い隙間を残す差�
   expect(cached.record).toEqual(stock.record);
   expect(cached.preparations).toBe(2);
   expect(cached.hits).toBe(16);
+}, 60_000);
+
+// 独立審査で見つかった8面。K0を引いたあとにK1の細いくびれが組み直される。
+it('細いくびれを含む8面を実際に確定するとき、逐次と穴と採番が同じになる', () => {
+  const clips: readonly Coords[] = [
+    [[-0.000001, 20], [10, 21], [10, 21.1]],
+    [[20, 20], [30, 20.0000001], [30, 30], [26, 30], [25, 20.0000001], [24, 30], [20, 30]],
+    ...[40, 60, 80, 100, 120, 140].map((x) => square(x, 30)),
+  ];
+  const material = { clips, coast: [[0, 0]] as const };
+  const stock = run(2, false, 8, 1, material);
+  const cached = run(2, true, 8, 1, material);
+  const holes = (result: typeof stock) => {
+    const f = featureByIdAt(result.state, Y(1000), F('X'));
+    if (f?.kind !== FEATURE_KIND.Leaf) throw Error('面がない');
+    return resolveWorldArea(f.shape, verticesAt(result.state, Y(1000)))![0]!.holes.length;
+  };
+  console.log(JSON.stringify({ stockHoles: holes(stock), cachedHoles: holes(cached), stockIds: stock.allocations.length, cachedIds: cached.allocations.length, cachedHits: cached.hits }));
+  expect(holes(stock)).toBe(9);
+  expect(holes(cached)).toBe(9);
+  expect(cached.allocations).toEqual(stock.allocations);
+  expect(cached.intermediate).toEqual(stock.intermediate);
+  expect(cached.state).toEqual(stock.state);
+  expect(cached.hits).toBe(0);
 }, 60_000);
