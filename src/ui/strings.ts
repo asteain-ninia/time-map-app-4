@@ -172,10 +172,13 @@ export const PARENT_ABSENCE_STRINGS = {
    */
   parentEnds: (
     parentName: string,
-    ends: { readonly label: string; readonly that: string },
+    from: { readonly label: string; readonly that: string },
     reappears: { readonly label: string; readonly that: string } | null,
+    endsHere = true,
   ): string =>
-    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${ends.label}で終了して存在しなくなるため、${ends.that}も所属先にこの上位領域を指定している地物は最上位になります` +
+    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${from.label}` +
+    (endsHere ? 'で終了して存在しなくなるため、' : 'には存在しないため、') +
+    `${from.that}も所属先にこの上位領域を指定している地物は最上位になります` +
     (reappears === null ? '' : `。${reappears.label}に上位領域が再び存在するため、${reappears.that}も所属先にこの上位領域を指定している地物はその下位領域になります`),
 } as const;
 

@@ -7,6 +7,7 @@ import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/serialize';
 import { buildEmptyProject } from './file-ops/save-context';
 import { JUMP_MAX_CANDIDATES, jumpCandidates } from './discovery/jump-palette';
+import { LEDGER_ROW_HEIGHT } from './discovery/ledger';
 import { LEDGER_STRINGS } from './discovery/strings';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import type { SessionStore } from './state/store';
@@ -34,11 +35,11 @@ afterEach(() => {
 const latest = (): StoreApi<SessionStore<DomainProject>> =>
   captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>;
 
-function project(count = 2): DomainProject {
+function project(count = 2, commonName?: string): DomainProject {
   return { ...buildEmptyProject(), histories: Array.from({ length: count }, (_, i) => {
     const id = String.fromCharCode(97 + i);
     const t = leafTile(id, (i % 10) * 4, Math.floor(i / 10) * 4, 3, 3);
-    return history(id, [{ year: 1000, features: [withName(t.feature, `テスト${String(i)}`)], vertices: t.vertices }]);
+    return history(id, [{ year: 1000, features: [withName(t.feature, commonName ?? `テスト${String(i)}`)], vertices: t.vertices }]);
   }) };
 }
 async function setup(editable: boolean, count = 2): Promise<AppBench> {
@@ -79,6 +80,32 @@ describe('B523: 一覧の中のボタンはEnterで押せる', () => {
     expect(app.store.getState().selection.activeFeature).toBe(fid('b'));
     await app.key('Enter', { code: 'Enter' });
     expect(app.store.getState().selection.activeFeature).toBe(fid('b'));
+  });
+});
+
+describe('B1109: 地物一覧の両端にキーボードで移動する', () => {
+  it('選択した末尾の行が絞り込みで窓から外れても End でもう一度表示できる', async () => {
+    const app = await mountApp(latest, project(24, '港'));
+    await app.moveTo(1100);
+    const list = screen.getByTestId('ledger-scroller');
+    Object.defineProperty(list, 'clientHeight', { value: 4 * LEDGER_ROW_HEIGHT });
+    list.focus();
+    await app.key('End', { code: 'End' });
+    fireEvent.scroll(list);
+    const last = app.text('app-active-feature');
+    expect(list.scrollTop).toBe(20 * LEDGER_ROW_HEIGHT);
+    expect(list).toHaveAttribute('aria-activedescendant', `ledger-row-${last}`);
+    fireEvent.change(screen.getByTestId('unified-list-filter'), { target: { value: '港' } });
+    expect(list.scrollTop).toBe(0);
+    expect(app.has(`ledger-row-${last}`)).toBe(false);
+    expect(app.text('app-active-feature')).toBe(last);
+    list.focus();
+    await app.key('End', { code: 'End' });
+    expect(list.scrollTop).toBe(20 * LEDGER_ROW_HEIGHT);
+    fireEvent.scroll(list);
+    expect(list).toHaveAttribute('aria-activedescendant', `ledger-row-${last}`);
+    expect(list).toHaveFocus();
+    expect(app.text('app-active-feature')).toBe(last);
   });
 });
 
@@ -127,6 +154,25 @@ describe('B525: コマンドの検索結果の並び', () => {
       expect(result.candidates).toEqual(all.map((c) => ({ kind: 'command', commandId: c.id, label: c.label })));
     }
     expect(search('>無い')).toEqual({ candidates: [], truncated: 0 });
+  });
+});
+
+describe('B1105: 地物の検索でも矢印キーで選んだ候補までスクロールする', () => {
+  it('同名の地物から「ほかに」へ進み、1 行戻って選ぶ', async () => {
+    const app = await mountApp(latest, project(15, '港'));
+    await app.moveTo(1100);
+    const input = await palette(app, '港');
+    const items = screen.getAllByTestId(/^jump-palette-item-/);
+    expect(items).toHaveLength(JUMP_MAX_CANDIDATES + 1);
+    for (let i = 0; i < JUMP_MAX_CANDIDATES; i++) fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(scroll.mock.instances.at(-1)).toBe(screen.getByTestId('jump-palette-item-more'));
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    const last = items[JUMP_MAX_CANDIDATES - 1]!;
+    expect(scroll.mock.instances.at(-1)).toBe(last);
+    expect(input).toHaveFocus();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await app.flush();
+    expect(last.dataset.testid).toBe(`jump-palette-item-${app.text('app-active-feature')}`);
   });
 });
 

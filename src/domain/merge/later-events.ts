@@ -202,6 +202,37 @@ export function planMergeAbsenceCrossings(
   });
 }
 
+/** 結合で消える主体は土地を引き継ぐ間、下位領域として続く主体は所属を引き継ぐ間だけ数える。 */
+function resultStays(
+  index: ExistenceIndex,
+  leaving: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
+  ending: ReadonlySet<FeatureId>,
+) {
+  const occupiedInside = createOccupiedReader(index, leaving, ending, true);
+  const occupiedOutside = createOccupiedReader(index, leaving, ending, false);
+  const intervalsOf = (id: FeatureId) => intersectIntervals(
+    (ending.has(id) ? occupiedInside : occupiedOutside)(id),
+    leaving.get(id) ?? [],
+    index.calendar,
+  );
+  return { intervalsOf, occupiedOutside };
+}
+
+/** 上位領域の不在を知らせるのは、結果地物に土地がある年だけ。 */
+export function mergeResultWindow(
+  histories: readonly FeatureHistory[],
+  targetIds: readonly FeatureId[],
+  endingIds: readonly FeatureId[],
+  parentId: FeatureId,
+  at: TimePoint,
+  index: ExistenceIndex,
+  carryAcrossAbsence?: CarryAcrossAbsence,
+): readonly TimeInterval[] {
+  const { leaving } = planMergeLater(histories, targetIds, endingIds, parentId, at, index.calendar, carryAcrossAbsence);
+  const { intervalsOf } = resultStays(index, leaving, new Set(endingIds));
+  return mergeIntervals(targetIds.flatMap(intervalsOf), index.calendar);
+}
+
 /**
  * 集約地物を含む `targetIds` を `at` に合体（結合）するとき、より新しい年に起きること（先頭の決まり）。`endingIds` は、結合で
  * 消える主体（`mergeEndingTargets`）。結果地物の直轄領の形を作れない年があれば、その断りを返す。
@@ -225,16 +256,11 @@ export function planMergeLaterEvents(
   const reader = createResultReader(index, later.leaving, ending);
 
   const existsAt = (id: FeatureId, t: TimePoint): boolean => insideAny(t, existenceIntervals(index, id), calendar);
-  const occupiedInside = createOccupiedReader(index, later.leaving, ending, true);
-  const occupiedOutside = createOccupiedReader(index, later.leaving, ending, false);
+  const { intervalsOf, occupiedOutside } = resultStays(index, later.leaving, ending);
   // 主体ごとの、結果地物の中に存在する区間の終わり。
   const stays = targets.map((featureId) => ({
     featureId,
-    ends: intersectIntervals(
-      (ending.has(featureId) ? occupiedInside : occupiedOutside)(featureId),
-      later.leaving.get(featureId) ?? [],
-      calendar,
-    ).map((iv) => iv.end),
+    ends: intervalsOf(featureId).map((iv) => iv.end),
   }));
   // 下位領域として続く末端地物の、結果地物の中で終わる時点（結果地物の下の、ほかの地物の下へ移ってから終わることもある）。
   const endsBelow = (featureId: FeatureId): readonly TimePoint[] =>

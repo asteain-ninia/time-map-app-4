@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { parentExisting } from '../../domain/affiliation/decision';
+import { CARRY_ACROSS_ABSENCE } from '../../domain/affiliation/parent-carry';
 import { createBasicAttributes } from '../../domain/attributes';
 import { fid } from '../../domain/deletion/fixtures';
 import { isDirectDomainLeaf, type LeafFeature } from '../../domain/feature';
@@ -141,19 +142,26 @@ describe('国 A と「B 直轄領」の結合（B254）', () => {
     expectClean(after);
   });
 
-  it('「B 直轄領」が形を失って再び存在するときは、その年から元の B の直轄領に戻る（上位領域のある面と同じで、選択は出ない）', () => {
+  it('「B 直轄領」が形を失って再び存在するときは、選択を出し、初めの選択ではその年から元の B の直轄領に戻る（B1101）', () => {
     const root = project([
       ...nation('A', 0),
       ...nation('B', 5).slice(0, 2),
       rec('B直', [500, undefined, direct('B直', 6, 'B')], [1200, undefined, null], [1500, undefined, direct('B直', 6, 'B')]),
     ]);
-    expect(planMergeAbsenceCrossings(root.histories, [fid('A'), fid('B直')], [fid('A')], Y(1000), calendar)).toEqual([]);
-    const after = commitMerge(root, ['A', 'B直']);
+    expect(planMergeAbsenceCrossings(root.histories, [fid('A'), fid('B直')], [fid('A')], Y(1000), calendar)).toHaveLength(1);
+    const after = commitMerge(root, ['A', 'B直'], CARRY_ACROSS_ABSENCE.Stop);
     expect(landOf(after, 1100).columns).toEqual([[1, 2], [6, 7]]);
     expect(landOf(after, 1300).columns).toEqual([[1, 2]]);
     expect(landOf(after, 1500).columns).toEqual([[1, 2]]);
     expect(standing(after, 1500)).toEqual(['B^-', 'R^-', 'a^R', 'b^B', '直^B', '直^R']);
     expectClean(after);
+
+    const carried = commitMerge(root, ['A', 'B直'], CARRY_ACROSS_ABSENCE.Carry);
+    expect(landOf(carried, 1300).columns).toEqual([[1, 2]]);
+    expect(landOf(carried, 1500).ids).toHaveLength(1);
+    expect(landOf(carried, 1500).columns).toEqual([[1, 2], [6, 7]]);
+    expect(standing(carried, 1500)).toEqual(['B^-', 'R^-', 'a^R', 'b^B', '直^R']);
+    expectClean(carried);
   });
 
   // B977。U は、結合した年にはふつうの州で、1100〜1250 年だけ B の直轄領である。
@@ -234,14 +242,14 @@ describe('国 A と「B 直轄領」の結合（B254）', () => {
     ]);
   });
 
-  it('ふつうの州が形を失って再び存在するときは、選択を出さず、元の国 B の州に戻る。土地は失われない', () => {
+  it('ふつうの州が形を失って再び存在するときは、元の国 B の州に戻るか、結合した国の州にするかを選べる。土地は失われない（B1101）', () => {
     const root = project([
       ...nation('A', 0),
       ...nation('B', 5).slice(0, 2),
       turning([1100, undefined, null], [1250, undefined, tile('U', 6, 'B')]),
     ]);
-    expect(planMergeAbsenceCrossings(root.histories, [fid('A'), fid('U')], [fid('A')], Y(1000), calendar)).toEqual([]);
-    const after = commitMerge(root, ['A', 'U']);
+    expect(planMergeAbsenceCrossings(root.histories, [fid('A'), fid('U')], [fid('A')], Y(1000), calendar)).toHaveLength(1);
+    const after = commitMerge(root, ['A', 'U'], CARRY_ACROSS_ABSENCE.Stop);
     expect(standing(after, 1000)).toContain('U^R');
     expect(standing(after, 1100)).toEqual(['B^-', 'R^-', 'a^R', 'b^B', '直^R']);
     expect(standing(after, 1250)).toEqual(['B^-', 'R^-', 'U^B', 'a^R', 'b^B', '直^R']);
@@ -251,6 +259,12 @@ describe('国 A と「B 直轄領」の結合（B254）', () => {
     };
     expect(landsIn(after)).toEqual(landsIn(root));
     expectClean(after);
+
+    const carried = commitMerge(root, ['A', 'U'], CARRY_ACROSS_ABSENCE.Carry);
+    expect(standing(carried, 1100)).toEqual(['B^-', 'R^-', 'a^R', 'b^B', '直^R']);
+    expect(standing(carried, 1250)).toEqual(['B^-', 'R^-', 'U^R', 'a^R', 'b^B', '直^R']);
+    expect(landsIn(carried)).toEqual(landsIn(root));
+    expectClean(carried);
   });
 
   it('国 B が後の年に終わっても、B 直轄領だった土地は、できた国の直轄領に残る', () => {

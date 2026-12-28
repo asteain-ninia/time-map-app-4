@@ -14,7 +14,9 @@ import { createBasicAttributes } from '../../domain/attributes';
 import { fid } from '../../domain/deletion/fixtures';
 import { projectsEqual, type DomainProject } from '../../domain/persistence/index';
 import { featuresAt } from '../live-lookup';
-import { agg, commitMerge, direct, expectClean, project, rec, standing, tile, Y, type Histories } from './fixtures-commit-merge';
+import { mergeParentAbsenceNotice, parentAbsenceNotice } from '../shell/parent-absence-notice';
+import { agg, calendar, commitMerge, direct, expectClean, project, rec, standing, tile, Y, type Histories } from './fixtures-commit-merge';
+import { mergeAbsenceCrossingLines } from './merge-absence-crossing-notice';
 
 const { Stop, Carry } = CARRY_ACROSS_ABSENCE;
 
@@ -165,12 +167,12 @@ describe('存在しない期間のある国を結合する（B389）', () => {
 });
 
 describe('国と 1 枚の面の結合で、面が形を失って再び現れる（B558）', () => {
-  const make = (written: boolean, parent?: string): Histories => [
+  const make = (written: boolean, parent?: string, returnsUnder = parent): Histories => [
     ...kingdom(),
     ...(parent === undefined ? [] : [rec(parent, [500, undefined, agg(parent)]), rec('x', [500, undefined, tile('x', 8, parent)])]),
     written
-      ? rec('L', [500, 1200, tile('L', 1, parent)], [1500, undefined, tile('L', 1, parent)])
-      : rec('L', [500, undefined, tile('L', 1, parent)], [1200, undefined, null], [1500, undefined, tile('L', 1, parent)]),
+      ? rec('L', [500, 1200, tile('L', 1, parent)], [1500, undefined, tile('L', 1, returnsUnder)])
+      : rec('L', [500, undefined, tile('L', 1, parent)], [1200, undefined, null], [1500, undefined, tile('L', 1, returnsUnder)]),
   ];
 
   it('「元の地物に戻る」では、1500 年の面は最上位になる', () => {
@@ -184,9 +186,77 @@ describe('国と 1 枚の面の結合で、面が形を失って再び現れる�
     expect(standing(after, 1500)).toEqual(['L^P', 'P^-', 'R^-', 'k^R', 'x^P']);
   });
 
+  it('同じ国の州として再び現れる面も、結合した国の州にするか選べる（B1101）', () => {
+    const root = project(make(false, 'P'));
+    const targets = ['K', 'L'];
+    const lines = mergeAbsenceCrossingLines(root.histories, featuresAt(root, Y(1000)), targets.map(fid), Y(1000), calendar);
+    expect.soft(lines).toEqual([expect.stringContaining('1500年')]);
+    const after = commitMerge(root, targets, Carry);
+    expectClean(after);
+    expect(standing(after, 1200)).toEqual(['P^-', 'R^-', 'k^R', 'x^P']);
+    expect(standing(after, 1500)).toEqual(['L^R', 'P^-', 'R^-', 'k^R', 'x^P']);
+  });
+
+  it('州に終了年がある場合や、別の国の州として戻る場合は引き継がない（B1101）', () => {
+    for (const written of [true, false]) {
+      const root = project([
+        ...make(written, 'P', written ? 'P' : 'N'),
+        rec('N', [500, undefined, agg('N')]),
+        rec('n', [500, undefined, tile('n', 7, 'N')]),
+      ]);
+      const targets = ['K', 'L'];
+      expect(mergeAbsenceCrossingLines(root.histories, featuresAt(root, Y(1000)), targets.map(fid), Y(1000), calendar)).toEqual([]);
+      const after = commitMerge(root, targets, Carry);
+      expectClean(after);
+      expect(standing(after, 1500)).toContain(written ? 'L^P' : 'L^N');
+    }
+  });
+
   it('「結合後の地物に含める」では、1500 年の面も結合した国の州になる', () => {
     const after = commitMerge(project(make(false)), ['K', 'L'], Carry);
     expect(standing(after, 1500)).toEqual(['L^R', 'R^-', 'k^R']);
     expectClean(after);
+  });
+
+  it.each([Stop, Carry])('置き場が不在中に終わると、再び現れる結果が最上位になる場合だけ知らせる（B1100、%s）', (carry) => {
+    const root = project([
+      rec('K', [500, 1100, agg('K')]),
+      rec('k', [500, 1100, tile('k', 0, 'K')]),
+      rec('kd', [500, 1100, direct('kd', 2, 'K')]),
+      rec('L', [500, undefined, tile('L', 1)], [1200, undefined, null], [1500, undefined, tile('L', 1)]),
+      rec('P', [500, 1300, tile('P', 4)]),
+    ]);
+    const targets = ['K', 'L'];
+    const notice = mergeParentAbsenceNotice(root.histories, fid('P'), 'P', Y(1000), targets.map(fid), calendar, undefined, carry);
+    const moveNotice = parentAbsenceNotice(root.histories, fid('P'), 'P', Y(1000), [fid('L')], calendar, undefined, carry);
+    if (carry === Stop) expect.soft(moveNotice).toBeNull();
+    else expect.soft(moveNotice).toContain('1500年には存在しないため');
+    const after = commitMerge(root, targets, carry, parentExisting(fid('P')));
+    expectClean(after);
+    expect(standing(after, 1300)).toEqual([]);
+    if (carry === Stop) {
+      expect(standing(after, 1500)).toEqual(['L^-']);
+      expect(notice).toBeNull();
+    } else {
+      expect(standing(after, 1500)).toEqual(['L^R', 'R^-']);
+      // P が終わるのは 1300 年。結果が戻る年を終了年と言わない。
+      expect(notice).toContain('1500年には存在しないため');
+      expect(notice).toContain('最上位になります');
+    }
+  });
+
+  it('面がほかの国に移り、結合の結果が消えた年に置き場が終わっても予告しない（B1100）', () => {
+    const root = project([
+      rec('K', [500, 1100, agg('K')]),
+      rec('k', [500, 1100, tile('k', 0, 'K')]),
+      rec('L', [500, undefined, tile('L', 1)], [1200, undefined, tile('L', 1, 'N')]),
+      rec('N', [1200, undefined, agg('N')]),
+      rec('P', [500, 1300, tile('P', 4)]),
+    ]);
+    const targets = ['K', 'L'];
+    const after = commitMerge(root, targets, Carry, parentExisting(fid('P')));
+    expectClean(after);
+    expect(standing(after, 1300)).toEqual(['L^N', 'N^-']);
+    expect(mergeParentAbsenceNotice(root.histories, fid('P'), 'P', Y(1000), targets.map(fid), calendar, undefined, Carry)).toBeNull();
   });
 });
