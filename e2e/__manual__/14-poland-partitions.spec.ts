@@ -39,7 +39,7 @@ import { readSourceText } from '../../src/test-support/read-source-text';
 import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
 import { asFeatureId } from '../../src/domain/ids';
 import type { DomainProject } from '../../src/domain/persistence/index';
-import { timePointYear } from '../../src/domain/time/time-point';
+import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { REPARENT_STRINGS } from '../../src/ui/reparent/strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from '../../src/ui/shell/command-result-strings';
@@ -75,8 +75,8 @@ import {
   topLevelIdsAtTime,
   timeDigest,
 } from './sample';
-import { jumpYear, saveAsFromMenu } from './steps';
-import { whenText } from './when';
+import { jumpDay, jumpYear, saveAsFromMenu } from './steps';
+import { toTimePoint, whenText, type When } from './when';
 
 const SAMPLE_ID = '14-poland-partitions';
 const SAVED_FILE = '14-poland-partitions-after.gimoza';
@@ -88,10 +88,10 @@ const LANDS_NAME = '王冠領とリトアニア大公国';
 const LANDS_KIND = '共和国の領土';
 const PIECE_KIND = '分割領';
 const START = 1771;
-const FIRST = 1772;
-const SECOND = 1793;
-const THIRD = 1795;
-const WARSAW = 1807;
+const FIRST = timePointYearMonthDay(1772, 8, 5);
+const SECOND = timePointYearMonthDay(1793, 1, 23);
+const THIRD = timePointYearMonthDay(1795, 10, 24);
+const WARSAW = timePointYearMonthDay(1807, 7, 9);
 /** 録画の中で作る 3 国（集約地物）。 */
 const POWERS = {
   prussia: { name: 'プロイセン王国', kind: '王国' },
@@ -133,9 +133,9 @@ const SHARE_TOLERANCE = 0.01;
 const asWorld = (p: LonLat): WorldPos => ({ lon: p[0], lat: p[1] });
 
 /** 面の輪の座標。 */
-function ringsOf(project: DomainProject, year: number, feature: Feature): LonLat[][] {
+function ringsOf(project: DomainProject, year: When, feature: Feature): LonLat[][] {
   if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const store = verticesAt(project, timePointYear(year)).byId;
+  const store = verticesAt(project, toTimePoint(year)).byId;
   return feature.shape.rings.map((r) =>
     r.vertexIds.map((id): LonLat => {
       const c = store.get(id)?.coordinate;
@@ -158,7 +158,7 @@ function distanceToSegmentM(q: LonLat, a: LonLat, b: LonLat): number {
 }
 
 /** 面の、経度・緯度の平面での面積（`clicks.json` の比と同じ測り方。穴は無い）。 */
-function planarArea(project: DomainProject, year: number, feature: Feature): number {
+function planarArea(project: DomainProject, year: When, feature: Feature): number {
   return ringsOf(project, year, feature).reduce((sum, ring) => {
     let twice = 0;
     for (let i = 0; i < ring.length; i += 1) {
@@ -171,7 +171,7 @@ function planarArea(project: DomainProject, year: number, feature: Feature): num
 }
 
 /** その年の、その名前の地物（1 つに決まること）。 */
-function byName(project: DomainProject, year: number, name: string): Feature {
+function byName(project: DomainProject, year: When, name: string): Feature {
   const found = featuresAtTime(project, year).filter((f) => f.attributes.name === name);
   expect(found, `${whenText(year)}の ${name}`).toHaveLength(1);
   return found[0]!;
@@ -222,7 +222,7 @@ async function moveInto(
     await ctx.scrollUntilVisible(pick, page.getByTestId('reparent-options-body'));
     await ctx.click(pick, { label: `${target.name}を選ぶ` });
     const preview = [REPARENT_STRINGS.previewInto(1, target.name)];
-    if (how.autoRemoved !== undefined) preview.push(REPARENT_STRINGS.previewAutoRemoved(how.autoRemoved, 'この年'));
+    if (how.autoRemoved !== undefined) preview.push(REPARENT_STRINGS.previewAutoRemoved(how.autoRemoved, whenText(THIRD)));
     await confirmReparent(ctx, preview, { label: '下見を読んで確定', readMs: how.autoRemoved === undefined ? 1500 : 3500 });
   }
   await expect(page.getByTestId('statusbar-result')).toContainText(RESULT_STRINGS.done(COMMAND_LABEL_TEXT.affiliation));
@@ -295,7 +295,7 @@ recordScenario(SAMPLE_ID, {
     await expect(active).toHaveText('');
 
     // 2. 1772 年: 3 回分割し、3 片をそれぞれ新しい上位領域の下へ。
-    await jumpYear(ctx, FIRST, { label: `${whenText(FIRST)}へ` });
+    await jumpDay(ctx, FIRST, { label: `${whenText(FIRST)}へ` });
     await ctx.pause(1000);
     const first = {
       prussia: await splitOnce(ctx, '1772-prussia'),
@@ -309,7 +309,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(1500);
 
     // 3. 1793 年: 2 回分割し（ロシアの線では、既定の大きい東の片ではなく、西の片を残す）、既存の上位領域へ。
-    await jumpYear(ctx, SECOND, { label: `${whenText(SECOND)}へ` });
+    await jumpDay(ctx, SECOND, { label: `${whenText(SECOND)}へ` });
     await ctx.pause(1000);
     const second = {
       prussia: await splitOnce(ctx, '1793-prussia'),
@@ -321,7 +321,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(1500);
 
     // 4. 1795 年: 2 回分割し、残った面の名前と種別を書き換え、3 片を 3 国へ（最後に共和国が自動で消える）。
-    await jumpYear(ctx, THIRD, { label: `${whenText(THIRD)}へ` });
+    await jumpDay(ctx, THIRD, { label: `${whenText(THIRD)}へ` });
     await ctx.pause(1000);
     const third = {
       prussia: await splitOnce(ctx, '1795-prussia'),
@@ -343,7 +343,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(1500);
 
     // 5. 1807 年: プロイセンの第 2 次・第 3 次分割の片を結んで「ワルシャワ公国」にし、種別を入れる。
-    await jumpYear(ctx, WARSAW, { label: `${whenText(WARSAW)}へ` });
+    await jumpDay(ctx, WARSAW, { label: `${whenText(WARSAW)}へ` });
     await ctx.pause(1000);
     await clearSelectionByEscape(ctx);
     await pickTool(ctx, 'edit.merge', { label: '結ぶの道具' });
@@ -379,7 +379,11 @@ recordScenario(SAMPLE_ID, {
 
     // 6. 1771・1772・1793・1795・1807 年を見比べる。
     for (const year of [START, FIRST, SECOND, THIRD, WARSAW]) {
-      await jumpYear(ctx, year, { label: `${whenText(year)}を見る` });
+      if (typeof year === 'number') {
+        await jumpYear(ctx, year, { label: `${whenText(year)}を見る` });
+      } else {
+        await jumpDay(ctx, year, { label: `${whenText(year)}を見る` });
+      }
       await ctx.pause(2200);
     }
 
@@ -397,21 +401,21 @@ recordScenario(SAMPLE_ID, {
     // 集約地物は 4 つ: 共和国（1769〜1795 年）、3 国（1772 年から）。
     const aggregates = featuresAtTime(saved, FIRST).filter((f) => f.kind === FEATURE_KIND.Aggregate);
     expect(aggregates.map((f) => f.attributes.name).sort()).toEqual([COMMONWEALTH_NAME, ...Object.values(POWERS).map((p) => p.name)].sort());
-    expect(anchorSpans(saved, COMMONWEALTH).at(-1)?.[1] ?? null, '共和国の終わり').toBe(THIRD);
+    // 下位領域をすべて失った共和国の記録は切られず、その歴上点から存在しないことは読む側が決める。
     expect(featuresAtTime(saved, THIRD).map((f) => String(f.id))).not.toContain(COMMONWEALTH);
     const power = (p: Power) => byName(saved, FIRST, POWERS[p].name);
     for (const p of ['prussia', 'austria', 'russia'] as const) {
-      expect(anchorSpans(saved, String(power(p).id))[0]?.[0], `${POWERS[p].name}の始まり`).toBe(FIRST);
+      expect(anchorSpans(saved, String(power(p).id))[0]?.[0], `${POWERS[p].name}の始まり`).toBe(whenText(FIRST));
       expect(power(p).kindLabel).toBe(POWERS[p].kind);
     }
     // 元の地物の錨は 1769・1772・1793・1795 年に始まり、1795 年の錨は名前「第 3 次分割でロシアへ」、上位領域「ロシア帝国」。
-    expect(anchorSpans(saved, LANDS).map((s) => s[0])).toEqual([1769, FIRST, SECOND, THIRD]);
+    expect(anchorSpans(saved, LANDS).map((s) => s[0])).toEqual([1769, whenText(FIRST), whenText(SECOND), whenText(THIRD)]);
     const lands1795 = featureAtTime(saved, THIRD, LANDS);
     expect(lands1795.attributes.name).toBe(RUSSIA_1795);
     expect(lands1795.kindLabel).toBe(PIECE_KIND);
     expect(childIdsAtTime(saved, THIRD, asFeatureId(String(power('russia').id)))).toContain(LANDS);
     // 1795〜1806 年の面は 8 つ、1807 年の面は 7 つ（2 片がワルシャワ公国に）。
-    const leafNames = (year: number) =>
+    const leafNames = (year: When) =>
       featuresAtTime(saved, year)
         .filter((f) => f.kind === FEATURE_KIND.Leaf)
         .map((f) => f.attributes.name)
@@ -421,8 +425,20 @@ recordScenario(SAMPLE_ID, {
     expect(leafNames(WARSAW)).toEqual([...pieceNames.filter((n) => n !== cut('1793-prussia').label && n !== cut('1795-prussia').label), RUSSIA_1795, DUCHY.name].sort());
     // ワルシャワ公国は 1807 年から最上位で、種別「公国」。プロイセン王国の 1807 年の下位領域は第 1 次分割の片だけ。
     const duchy = byName(saved, WARSAW, DUCHY.name);
+    // 分割前日と当日の面数・共和国の存否。年だけを渡す誤りも検出する。
+    for (const [before, at, beforeCount, afterCount] of [
+      [timePointYearMonthDay(1772, 8, 4), FIRST, 1, 4],
+      [timePointYearMonthDay(1793, 1, 22), SECOND, 4, 6],
+      [timePointYearMonthDay(1795, 10, 23), THIRD, 6, 8],
+      [timePointYearMonthDay(1807, 7, 8), WARSAW, 8, 7],
+    ] as const) {
+      expect(leafNames(before)).toHaveLength(beforeCount);
+      expect(leafNames(at)).toHaveLength(afterCount);
+    }
+    expect(featuresAtTime(saved, timePointYearMonthDay(1795, 10, 23)).map((f) => String(f.id))).toContain(COMMONWEALTH);
+    expect(leafNames(timePointYearMonthDay(1807, 7, 8))).not.toContain(DUCHY.name);
     expect(duchy.kindLabel).toBe(DUCHY.kind);
-    expect(anchorSpans(saved, String(duchy.id))[0]?.[0]).toBe(WARSAW);
+    expect(anchorSpans(saved, String(duchy.id))[0]?.[0]).toBe(whenText(WARSAW));
     expect(topLevelIdsAtTime(saved, WARSAW)).toContain(String(duchy.id));
     expect(childIdsAtTime(saved, WARSAW, asFeatureId(String(power('prussia').id)))).toEqual([String(byName(saved, WARSAW, cut('1772-prussia').label).id)]);
     // 各片の上位領域。
@@ -444,7 +460,8 @@ recordScenario(SAMPLE_ID, {
     const total = planarArea(saved, START, featureAtTime(saved, START, LANDS));
     const shares: string[] = [];
     for (const c of CLICKS.cuts) {
-      const share = planarArea(saved, c.year, byName(saved, c.year, c.label)) / total;
+      const at = c.year === 1772 ? FIRST : c.year === 1793 ? SECOND : THIRD;
+      const share = planarArea(saved, at, byName(saved, at, c.label)) / total;
       shares.push(`${c.label} ${share.toFixed(4)}（${c.areaShareOf1771}）`);
       expect(Math.abs(share - c.areaShareOf1771), `${c.label}の面積の比`).toBeLessThan(SHARE_TOLERANCE);
     }
