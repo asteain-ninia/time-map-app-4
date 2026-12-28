@@ -16,7 +16,7 @@ import {
   type LeafFeature,
 } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { createHoleRing, createShape, createTerritoryRing, POLE_SIDE, type Ring } from '../ring';
@@ -106,6 +106,7 @@ const project = (histories: readonly FeatureHistory[]): DomainProject => ({
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
   histories,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 /** 国 P（集約地物）の下に州 H（左半分）と直轄領 D（右半分）。 */

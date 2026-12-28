@@ -234,14 +234,8 @@ export type SplitCheckResult =
        * All resulting pieces (HB3-5/19 n-way: an open cut crossing the boundary 2k
        * times yields k+1 pieces). `pieces.length >= 2`. The inheritance layer keeps one
        * piece (`smallestPieceIndex` seeds FR-93) and mints the rest as new features.
-       * Optional ONLY during the n-way consumer migration so hand-built 2-way test
-       * literals still compile; `checkSplittable`/`executeSplit` ALWAYS populate it.
        */
-      readonly pieces?: readonly SplitSide[];
-      /** 2-way alias = `pieces[0]` (kept while consumers migrate to `pieces`). */
-      readonly sideA: SplitSide;
-      /** 2-way alias = `pieces[1]` (kept while consumers migrate to `pieces`). */
-      readonly sideB: SplitSide;
+      readonly pieces: readonly SplitSide[];
       /**
        * 真のとき、開いた分断線を **延ばした先** でも面情報が切れている（B69 の残り。外周が自身に
        * 接する土地と、線の端が穴の中にある土地は、その土地の中だけ線の延長で切る 2 分割の経路を
@@ -1091,7 +1085,7 @@ function unwrapAnchoredRing(ring: readonly WorldCoordinate[], ref: number): Worl
  * Both conditions are required: (1) alone would accept a line that merely touches
  * the boundary twice without spanning it from outside to outside; (2) alone would
  * accept a line that starts inside and only exits once. Together they pin the
- * outside→through→outside transit FR-90 mandates. The post-op sideA/sideB
+ * outside→through→outside transit FR-90 mandates. The post-op pieces
  * non-empty check remains as defense-in-depth, but is no longer the sole gate.
  */
 function linePiercesFace(
@@ -1436,14 +1430,14 @@ function checkRebuiltSplit(target: Feature, store: VertexStore, line: KnifeLine)
   if ([face, loop].some((mp) => checkMultiPolygonInvariants(quantizeMultiPolygon(mp)).length > 0)) return undefined;
   const rebuilt = checkCirclingSplit(target as LeafFeature, store, line);
   if (rebuilt.status === SPLIT_CHECK_STATUS.Splittable) {
-    const pieces = (rebuilt.pieces ?? []).flatMap(({ world }) => (world === undefined ? [] : [world]));
+    const pieces = rebuilt.pieces.flatMap(({ world }) => (world === undefined ? [] : [world]));
     if (piecesKeepOutline(target as LeafFeature, store, pieces) && pieces.every(isRecordable)) return rebuilt;
   }
   if (line.kind !== KNIFE_LINE_KIND.Closed) return undefined;
   const flat = divideOnOneTurn(target as LeafFeature, store, loop[0]![0]!);
   if (!flat?.every((side) => hasOneCellWidth(side) && isRecordable(side))) return undefined;
   const sides = flat.map((world): SplitSide => ({ area: oneTurnRings(world), world }));
-  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, sideA: sides[0]!, sideB: sides[1]! };
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides };
 }
 
 /** 片を記録の形に書いて読み直しても同じ土地か。書けない片は、確定の段階で例外にせず、線を引いた所で断る。 */
@@ -1699,8 +1693,6 @@ export function checkDirectSplit(
   return {
     status: SPLIT_CHECK_STATUS.Splittable,
     pieces: sides,
-    sideA: sides[0]!,
-    sideB: sides[1]!,
     ...(cutsBeyondLine ? { cutsBeyondLine: true } : {}),
   };
 }
@@ -1725,8 +1717,6 @@ function splittableOutlines(outlines: readonly SplitOutline[]): SplitCheckResult
   return {
     status: SPLIT_CHECK_STATUS.Splittable,
     pieces,
-    sideA: pieces[0],
-    sideB: pieces[1],
     ...(cutsBeyondLine ? { cutsBeyondLine: true } : {}),
     outlines: parts,
   };
@@ -1752,7 +1742,7 @@ function checkSplitAroundWorld(leaf: LeafFeature, store: VertexStore, ring: Circ
   // B724: 下見用に 1 周で切る前の輪を見る。
   if (!divided.pieces.every(hasOneCellWidth)) return rejection(SPLIT_REJECT.TooThin);
   const [north, south] = divided.pieces.map((world): SplitSide => ({ area: flatOneTurn(world, 0), world }));
-  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: [north!, south!], sideA: north!, sideB: south! };
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: [north!, south!] };
 }
 
 /** {@link checkSplittable} の、世界を一周する輪郭を持つ面の版。線の読み方と断りは普通の面と同じ。 */
@@ -1785,7 +1775,7 @@ function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLi
     return splittableOutlines(largestFirst(outlines, ({ whole }) => whole));
   }
   const sides = divided.pieces.map(sideOfWorld);
-  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, sideA: sides[0]!, sideB: sides[1]! };
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides };
 }
 
 /**
@@ -1838,13 +1828,8 @@ export function everyOuterRingHasMinVertices(mp: GeoMultiPolygon): boolean {
 export interface SplitResult {
   /**
    * All resulting pieces (HB3-5/19 n-way: k+1 for 2k crossings). `pieces.length >= 2`.
-   * Optional ONLY during the consumer migration; `executeSplit` ALWAYS populates it.
    */
-  readonly pieces?: readonly SplitSide[];
-  /** 2-way alias = `pieces[0]` (kept while consumers migrate to `pieces`). */
-  readonly sideA: SplitSide;
-  /** 2-way alias = `pieces[1]` (kept while consumers migrate to `pieces`). */
-  readonly sideB: SplitSide;
+  readonly pieces: readonly SplitSide[];
   /** {@link SplitCheckResult} と同じ印（延ばした先でも切れている）。省略＝偽。 */
   readonly cutsBeyondLine?: boolean;
   /** {@link SplitCheckResult} の同じ欄に、切り口を付けたもの。島の行き先は `arrangeIslands` で変える。 */
@@ -2179,7 +2164,7 @@ export function executeSplit(
   // Mid-edge cut points are read off the pieces themselves (増分 8B の再手直し): every
   // new piece vertex lying on an original edge. Same seam-anchored system as
   // checkSplittable (R3): the reference is the target's outer-ring branch.
-  const pieces: readonly SplitSide[] = check.pieces ?? [check.sideA, check.sideB];
+  const pieces: readonly SplitSide[] = check.pieces;
   const resolvedMp = target.kind === FEATURE_KIND.Leaf ? resolveLeafShape(target.shape, store) : undefined;
   const refLon = resolvedMp === undefined ? 0 : referenceLonForMultiPolygon(resolvedMp);
   const edgeCutsOf = (sides: readonly SplitSide[]): readonly EdgeCutPoint[] => {
@@ -2192,8 +2177,6 @@ export function executeSplit(
   if (check.outlines === undefined) {
     return {
       pieces,
-      sideA: pieces[0] ?? check.sideA,
-      sideB: pieces[1] ?? check.sideB,
       ...(check.cutsBeyondLine === true ? { cutsBeyondLine: true } : {}),
       edgeCuts: edgeCutsOf(pieces),
     };
@@ -2207,7 +2190,7 @@ export function executeSplit(
 /** 引き継ぎ先を選ぶ前の片を組むときに、島を付ける側。既定の引き継ぎ先と同じ決まりを、地球の大きさで使う。 */
 const largerCutSide = (outlines: SplitOutlines): number => {
   const [sideA, sideB] = cutSides(outlines);
-  return largestPieceIndex({ sideA, sideB, edgeCuts: [] }, createGeoParams(40075, 0));
+  return largestPieceIndex({ pieces: [sideA, sideB], edgeCuts: [] }, createGeoParams(40075, 0));
 };
 
 /**
@@ -2226,7 +2209,7 @@ export function confirmedArea({ area, world }: SplitSide): GeoMultiPolygon {
  * inheritor can never disagree with the areas on screen (教訓 5.44). Pure.
  */
 export function pieceAreasKm2(result: SplitResult, geoParams: GeoParams): number[] {
-  return (result.pieces ?? [result.sideA, result.sideB]).map((piece) => sideAreaKm2(piece, geoParams));
+  return (result.pieces).map((piece) => sideAreaKm2(piece, geoParams));
 }
 
 /** 片や島 1 つの面積（km²）。 */
@@ -2284,22 +2267,9 @@ export function smallestPieceIndex(result: SplitResult, geoParams: GeoParams): n
 export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
   const [sideA, sideB] = result.outlines === undefined ? [] : cutSides(result.outlines);
   const areas = pieceAreasForOrdering(
-    sideA === undefined || sideB === undefined ? result : { sideA, sideB, edgeCuts: [] },
+    sideA === undefined || sideB === undefined ? result : { pieces: [sideA, sideB], edgeCuts: [] },
     geoParams,
   );
   const limit = Math.max(...areas) - equalAreaTolerance(areas);
   return areas.findIndex((area) => area >= limit);
-}
-
-/**
- * @deprecated 2-way preview hint (kept while consumers migrate to {@link smallestPieceIndex}).
- * Returns 'a' when `pieces[0]` is the smaller of the FIRST TWO pieces, else 'b'. The areas
- * come from {@link pieceAreasKm2} like every other piece-size question (教訓 5.44); `sideA` /
- * `sideB` are the aliases of `pieces[0]` / `pieces[1]`.
- */
-export function smallerSide(result: SplitResult, geoParams: GeoParams): 'a' | 'b' {
-  const areas = pieceAreasForOrdering(result, geoParams);
-  const [a, b] = areas;
-  // 同面積（B312 の幅以内）は先の片に寄せる（smallestPieceIndex と揃える）。
-  return (a ?? 0) <= (b ?? 0) + equalAreaTolerance(areas) ? 'a' : 'b';
 }

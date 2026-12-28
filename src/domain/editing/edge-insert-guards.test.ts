@@ -17,7 +17,7 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLeafFeature, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
@@ -59,6 +59,7 @@ const project = (histories: readonly FeatureHistory[]): DomainProject => ({
   histories: [...histories],
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 const divergencesOf = (histories: readonly FeatureHistory[]): readonly string[] =>

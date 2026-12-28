@@ -156,56 +156,28 @@ describe('FR-113 Phase 2 — emphasis 操作の純関数 (UI は委譲のみ)', 
   });
 });
 
-// 「強調中か」の述語は ONE でなければならない (教訓 5.29 単一判定).
-//
-// `individual[].emphasized` は 4 つ目の強調チャネルで、`resolveFeatureDisplay` は
-// それでも他を淡くし `isFilterInert` も非 inert と判定する。ところが `emphasisActive`
-// だけがそれを見ていなかったため、「画面は淡くなっているのに clearEmphasis は同一参照を
-// 返し、パネルの『強調をすべて解除』も disabled のまま」＝脱出口の無い状態が理論上作れた。
-// 以下は emphasisActive / clearEmphasis / isFilterInert が同じチャネル集合を見ることの固定。
-describe('強調中の述語は単一 — individual[].emphasized も同じ 4 チャネルに含む', () => {
-  const withOverrideEmphasis = (): FilterState => ({
-    ...DEFAULT_FILTER_STATE,
-    individual: new Map([[A, { hidden: false, emphasized: true }]]),
+// 「強調中か」の述語は 1 本 (教訓 5.29 単一判定)。`emphasisActive` が数えるものは
+// `clearEmphasis` が全部消し、`isFilterInert` も効いていると判定する。
+describe('強調中の述語は単一', () => {
+  const emphasized = [
+    setEmphasizedIds(DEFAULT_FILTER_STATE, [A]),
+    setKindEmphasized(DEFAULT_FILTER_STATE, FEATURE_KIND_AXIS.Line, true),
+    setKindLabelToggle(DEFAULT_FILTER_STATE, '州', KIND_LABEL_TOGGLE.Emphasize, true),
+    setEmphasizedDepth(DEFAULT_FILTER_STATE, 1),
+  ];
+
+  it('どの強調も isFilterInert と一致し、clearEmphasis で消える', () => {
+    for (const s of emphasized) {
+      expect(emphasisActive(s)).toBe(true);
+      expect(isFilterInert(s)).toBe(false);
+      expect(emphasisActive(clearEmphasis(s))).toBe(false);
+    }
+    expect(emphasisActive(clearEmphasis(DEFAULT_FILTER_STATE))).toBe(false);
   });
 
-  it('emphasisActive は individual[].emphasized を強調中と数える', () => {
-    expect(emphasisActive(withOverrideEmphasis())).toBe(true);
-  });
-
-  it('isFilterInert と emphasisActive が同じ状態で一致する (非 inert ⇔ 強調中)', () => {
-    const s = withOverrideEmphasis();
-    expect(isFilterInert(s)).toBe(false);
-    expect(emphasisActive(s)).toBe(true);
-  });
-
-  it('clearEmphasis はその旗も降ろし、個別非表示 (hidden) は温存する (脱出口の完全性)', () => {
-    const s: FilterState = {
-      ...DEFAULT_FILTER_STATE,
-      individual: new Map([
-        [A, { hidden: false, emphasized: true }],
-        [B, { hidden: true, emphasized: true }],
-      ]),
-    };
-    const cleared = clearEmphasis(s);
-    expect(emphasisActive(cleared)).toBe(false);
-    expect(cleared.individual.get(A)?.emphasized).toBe(false);
-    expect(cleared.individual.get(B)?.emphasized).toBe(false);
-    // 可視軸 (個別非表示) は別軸なので残る.
-    expect(cleared.individual.get(B)?.hidden).toBe(true);
-    // 入力は不変 (副作用なし).
-    expect(s.individual.get(A)?.emphasized).toBe(true);
-  });
-
-  it('emphasisActive(clearEmphasis(s)) は任意の状態で false (不変条件)', () => {
-    const states = [
-      DEFAULT_FILTER_STATE,
-      setEmphasizedIds(DEFAULT_FILTER_STATE, [A]),
-      setKindEmphasized(DEFAULT_FILTER_STATE, FEATURE_KIND_AXIS.Line, true),
-      setEmphasizedDepth(DEFAULT_FILTER_STATE, 1),
-      withOverrideEmphasis(),
-    ];
-    for (const s of states) expect(emphasisActive(clearEmphasis(s))).toBe(false);
+  it('clearEmphasis は個別非表示を残す', () => {
+    const s = setIndividualHidden(setEmphasizedIds(DEFAULT_FILTER_STATE, [A]), B, true);
+    expect(clearEmphasis(s).individual.get(B)?.hidden).toBe(true);
   });
 });
 

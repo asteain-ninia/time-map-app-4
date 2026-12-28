@@ -8,6 +8,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import {
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   singleAnchorHistory,
   squareLeaf,
 } from '../../domain/persistence/fixtures';
@@ -31,6 +32,7 @@ function project(ox: number): DomainProject {
     histories: [singleAnchorHistory('A', [leaf.feature], createVertexStore(leaf.vertices), 0)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

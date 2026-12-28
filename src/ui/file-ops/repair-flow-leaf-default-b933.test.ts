@@ -9,7 +9,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { aggregate, history, leafTile, randomHistories } from '../../domain/deletion/fixtures';
 import { createLeafFeature, type Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import {
   KEEP_LEAF_WITH_CHILDREN_NOTE,
   REPAIR_OPTION,
@@ -60,7 +60,7 @@ function polygon(id: string, corners: readonly (readonly [number, number])[], pa
 
 /** ファイルを開くときと同じようにそろえた記録と、修復の画面の行。 */
 function open(histories: readonly FeatureHistory[]): { readonly project: DomainProject; readonly rows: readonly RepairRow[] } {
-  const loaded: DomainProject = { histories: [...histories], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  const loaded: DomainProject = { histories: [...histories], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
   const { project } = alignOpenedProject(loaded, CAL);
   return { project, rows: buildRepairRows(checkRepairConsistency(project, CAL), { project, calendar: CAL }) };
 }

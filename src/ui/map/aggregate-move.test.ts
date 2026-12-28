@@ -23,6 +23,7 @@ import {
 } from './active-feature-handles';
 import { AGGREGATE_MOVE_BLOCK, aggregateMoveAt, aggregateMoveBlock } from './aggregate-move';
 import { buildEditSnapshot, buildMovingRings } from './edit-session-snapshot';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const DEFAULT_DISPLAY_CONTROL = {
   globalDepth: 0,
@@ -91,6 +92,7 @@ function project(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

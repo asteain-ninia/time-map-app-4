@@ -28,7 +28,7 @@ import {
   serialize,
   type DomainProject,
 } from '../../domain/persistence/index';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
@@ -62,6 +62,7 @@ function own(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -154,7 +155,7 @@ function noChildRows(p: DomainProject): Set<string> {
   return out;
 }
 
-/** 子 a が 1400 年で終わるのに、集約地物 F の錨が 1400 年で割られていない古いファイルの形。 */
+/** 子 a が 1400 年で終わるのに、集約地物 F の錨が 1400 年で割られていない形。 */
 function oldFile(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'F');
   const b = leafTile('b', 10, 0, 10, 10, 'F');
@@ -166,6 +167,7 @@ function oldFile(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

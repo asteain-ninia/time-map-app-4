@@ -24,6 +24,7 @@ import type { DomainProject } from '../domain/persistence/index';
 import {
   singleAnchorHistory,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   DEFAULT_BASEMAP,
 } from '../domain/persistence/fixtures';
 
@@ -37,13 +38,14 @@ const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
 /** A root holding ONE point feature A at TIME (present), or an empty root. */
 function rootWithA(present: boolean): DomainProject {
-  if (!present) return { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  if (!present) return { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
   const v = createVertex(asVertexId('A-v'), createCoordinate(1, 2));
   const feature = createPointFeature(A, createBasicAttributes('城A', 0, 100), COLOR, v.id);
   return {
     histories: [singleAnchorHistory('A', [feature], createVertexStore([v]))],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

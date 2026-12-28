@@ -20,9 +20,8 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createOpenKnifeLine } from './knife-line';
 import {
-  INHERITANCE_SIDE,
   assembleSplitProposal,
-  createInheritanceChoice,
+  createInheritanceChoiceAt,
 } from './proposal';
 import { executeSplit } from './split-geometry';
 import { freshIdPorts, squareLeaf } from './fixtures';
@@ -53,7 +52,7 @@ describe('U26 分割 — 世界シーム整列 (バグハント2回目 横展開
       target: feature,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: {
         attributes: createBasicAttributes('new-seam', 10, 90),
         color: createColorInfo(false, '#abc', '#def', '#123'),
@@ -79,7 +78,7 @@ describe('U26 分割 — 世界シーム整列 (バグハント2回目 横展開
       target: feature,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: {
         attributes: createBasicAttributes('new-seam', 10, 90),
         color: createColorInfo(false, '#abc', '#def', '#123'),
@@ -96,7 +95,7 @@ describe('U26 分割 — 世界シーム整列 (バグハント2回目 横展開
     const originalIds = feature.shape.rings.flatMap((r) => r.vertexIds);
     const cited = new Set([
       ...proposal.inheritorShape.rings.flatMap((r) => r.vertexIds),
-      ...proposal.newFeature.shape.rings.flatMap((r) => r.vertexIds),
+      ...proposal.newFeatures[0]!.shape.rings.flatMap((r) => r.vertexIds),
     ]);
     expect(originalIds.filter((id) => cited.has(id)).length).toBe(4);
     expect(proposal.vertexRemap.size).toBe(0);

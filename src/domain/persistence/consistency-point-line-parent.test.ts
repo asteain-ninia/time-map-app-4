@@ -22,6 +22,7 @@ import {
   CAL,
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   lineFeature,
   pointFeature,
   singleAnchorHistory,
@@ -52,6 +53,7 @@ function project(parent: 'point' | 'line' | 'none'): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -126,6 +128,7 @@ describe('読み込みの検査: 点情報・線情報を上位領域にして�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const before = checkConsistency(root, CAL).inconsistencies;
     expect(before.map((i) => `${i.detail ?? ''}:${String(i.atTime?.year)}`)).toEqual([

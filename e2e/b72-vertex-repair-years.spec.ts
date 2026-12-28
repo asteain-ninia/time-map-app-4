@@ -3,7 +3,7 @@
 //
 // 単体（`src/domain/persistence/repair.vertex-time.test.ts`）は修復の中身を、ここは
 // ファイルを開く → 修復の板 → 適用 → 年ごとの形、の経路を見る。
-// 食い違いは今のアプリの操作では作れない（古いファイルの形）ので、保存したファイルの
+// 食い違いは今のアプリの操作では作れないので、保存したファイルの
 // 地物を手で組んだ記録へ差し替えて開く。
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

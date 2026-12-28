@@ -20,8 +20,7 @@ import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { COLOR, freshIdPorts, unitSquare } from '../../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import {
-  INHERITANCE_SIDE,
-  createInheritanceChoice,
+  createInheritanceChoiceAt,
   toEditProposal,
 } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
@@ -36,6 +35,7 @@ import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 function emptyProject(): DomainRoot {
   return {
@@ -47,6 +47,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -74,7 +75,7 @@ function splitAtCutYear(): { root: DomainRoot; inheritorId: FeatureId; pieceId: 
     target: feature,
     store: store.byId,
     result,
-    choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+    choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: createBasicAttributes('片', CUT_YEAR, CUT_YEAR), color: COLOR },
     ids: freshIdPorts(),
   });
@@ -84,7 +85,7 @@ function splitAtCutYear(): { root: DomainRoot; inheritorId: FeatureId; pieceId: 
     throw new Error(`分割が確定しなかった: ${outcome.status}`);
   }
   root = outcome.state;
-  return { root, inheritorId: feature.id, pieceId: split.newFeature.id };
+  return { root, inheritorId: feature.id, pieceId: split.newFeatures[0]!.id };
 }
 
 describe('B135: 3000 年に分けた片を 3200 年に結ぶ', () => {

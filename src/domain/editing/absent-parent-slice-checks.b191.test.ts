@@ -21,6 +21,7 @@ import { judgeDeletion, type DeleteVerdict } from '../deletion/eligibility';
 import { shareCorners } from '../deletion/fixtures';
 
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -88,6 +89,7 @@ function project(extraAnchor = true): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

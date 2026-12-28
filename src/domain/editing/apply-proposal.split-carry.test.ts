@@ -28,7 +28,7 @@ import {
   executeSplit,
   largestPieceIndex,
 } from '../knife/split-geometry';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
@@ -79,6 +79,7 @@ const project = (histories: FeatureHistory[]): DomainProject => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 interface Placed {
@@ -231,7 +232,7 @@ describe('分割 — 一直線上の元の頂点を片に戻す（継ぎ目の�
     const store = createVertexStore(A_M_V);
     const check = checkSplittable(A_M, store, createOpenKnifeLine([c(5, -1), c(5, 11)]));
     if (check.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error('分けられない線');
-    const coords = (check.pieces ?? []).flatMap((p) => p.area.flat(2));
+    const coords = (check.pieces).flatMap((p) => p.area.flat(2));
     expect(coords.some((p) => p.lon === 10 && p.lat === 5)).toBe(true);
   });
 
@@ -239,7 +240,7 @@ describe('分割 — 一直線上の元の頂点を片に戻す（継ぎ目の�
     const store = createVertexStore(A_M_V);
     const result = executeSplit(A_M, store, createOpenKnifeLine([c(5, -1), c(5, 11)]));
     if (result === undefined) throw new Error('分けられない線');
-    const right = (result.pieces ?? []).find((p) => p.area.flat(2).some((q) => q.lon === 10));
+    const right = (result.pieces).find((p) => p.area.flat(2).some((q) => q.lon === 10));
     const ring = right!.area[0]![0]!;
     const i = ring.findIndex((q) => q.lon === 10 && q.lat === 5);
     expect(i).toBeGreaterThanOrEqual(0);

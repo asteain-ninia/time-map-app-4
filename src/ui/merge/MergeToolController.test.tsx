@@ -61,6 +61,7 @@ import { createAnchorEntry } from '../../domain/anchor-series';
 import { createAggregateFeature } from '../../domain/feature';
 import { asAnchorId } from '../../domain/ids';
 import { createVertexStore } from '../../domain/vertex';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
@@ -75,6 +76,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

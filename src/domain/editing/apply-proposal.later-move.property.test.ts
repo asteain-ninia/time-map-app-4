@@ -38,7 +38,7 @@ import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
@@ -170,6 +170,7 @@ const project = (histories: FeatureHistory[]): DomainProject => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 interface World {
@@ -596,7 +597,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         // も、座標が同じ頂点は新しい片と同じ id を参照する。新しい片は元の地物の終わりを継がない（B77）ので、元の
         // 地物が終わった後の年も、隣接する地物との共有を確認する。
         assertLaterAnchorsKeepCoordinates(root, after, t);
-        const pieces = proposal.newFeatures ?? [proposal.newFeature];
+        const pieces = proposal.newFeatures ?? [proposal.newFeatures[0]!];
         const owners = new Set<FeatureId>(pieces.map((f) => f.id));
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set(), times, null);

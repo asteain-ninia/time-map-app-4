@@ -6,7 +6,7 @@ import { getCalendar } from '../time/calendar';
 import { normalize } from '../time/normalized';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { INCONSISTENCY, checkConsistency, createSpatialOverlapProbe, distinctAnchorTimes } from './consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 
 const CAL = getCalendar('gregorian');
 
@@ -30,7 +30,7 @@ it('B58: pair differential matches full slices, including seam, changing parent,
   ];
   const ids = [...overlapHistories.map((h) => h.featureId), fid('absent')];
   for (const histories of [overlapHistories, [...overlapHistories].reverse()]) {
-    const report = checkConsistency({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP }, CAL);
+    const report = checkConsistency({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS }, CAL);
     const times = distinctAnchorTimes(histories, CAL);
     // 読み込みの検査が調べる時点: 錨の始まり 100・120 と、donor の終わり 140（d の頂点が欠ける）。
     expect(times.map((t) => t.year)).toEqual([100, 120, 140]);
@@ -101,7 +101,7 @@ it('B227: 接する組を除いても、年ごとの報告の順・地物・細�
       featureNames: ids.map(id => `leaf-${id}`), atTime: timePointYear(year), detail: 'same-time-spatial-conflict',
     })),
   ];
-  expect(checkConsistency({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP }, CAL)).toEqual({
+  expect(checkConsistency({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS }, CAL)).toEqual({
     ok: false,
     inconsistencies: [
       ...rows(0, [['b','c'], ['a','b'], ['x','y']]),

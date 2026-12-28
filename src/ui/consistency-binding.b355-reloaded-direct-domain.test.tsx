@@ -34,6 +34,7 @@ import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consi
 import type { DomainRoot } from './consistency-context';
 import { featuresAt, verticesAt } from './live-lookup';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -58,6 +59,7 @@ function material(): DomainRoot {
     histories: [hist('B', 0, [b.feature], b.vertices), hist('A', 0, [a.feature], a.vertices)],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   const t = Y(2500);
   const built = buildAffiliationProposalForTargets(featuresAt(root, t), [fid('A')], parentExisting(fid('B')), {

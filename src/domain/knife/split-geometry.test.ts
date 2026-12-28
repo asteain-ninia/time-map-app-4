@@ -14,14 +14,13 @@ import {
   executeSplit,
   largestPieceIndex,
   pieceAreasKm2,
-  smallerSide,
   smallestPieceIndex,
 } from './split-geometry';
 import {
   createClosedKnifeLine,
   createOpenKnifeLine,
 } from './knife-line';
-import { INHERITANCE_SIDE, assembleSplitProposal, createInheritanceChoice } from './proposal';
+import { assembleSplitProposal, createInheritanceChoiceAt } from './proposal';
 import {
   aggregate,
   freshIdPorts,
@@ -46,11 +45,11 @@ describe('checkSplittable — open line piercing a convex square (受け入れ�
     const res = checkSplittable(feature, store, line);
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
-      expect(res.sideA.area.length).toBeGreaterThanOrEqual(1);
-      expect(res.sideB.area.length).toBeGreaterThanOrEqual(1);
+      expect(res.pieces[0]!.area.length).toBeGreaterThanOrEqual(1);
+      expect(res.pieces[1]!.area.length).toBeGreaterThanOrEqual(1);
       // Both halves are ~half the area.
-      expect(multiPolygonAreaKm2(res.sideA.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
-      expect(multiPolygonAreaKm2(res.sideB.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
+      expect(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
+      expect(multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
     }
   });
 });
@@ -65,8 +64,8 @@ describe('checkSplittable — cut through existing vertices (FR-77 grid-snap; �
     const res = checkSplittable(feature, store, line);
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
-      expect(multiPolygonAreaKm2(res.sideA.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
-      expect(multiPolygonAreaKm2(res.sideB.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
+      expect(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
+      expect(multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
     }
   });
 
@@ -199,7 +198,7 @@ describe('checkSplittable — tilted / bent OPEN cut has NO phantom vertices (�
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
     const allowed = [...SQUARE_EDGES, ...drawnSegments(cutPts)];
-    for (const piece of res.pieces ?? []) {
+    for (const piece of res.pieces) {
       for (const poly of piece.area) {
         for (const ring of poly) {
           for (const v of ring) {
@@ -223,8 +222,8 @@ describe('checkSplittable — tilted / bent OPEN cut has NO phantom vertices (�
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
       expect(res.pieces?.length).toBe(2);
-      expect(multiPolygonAreaKm2(res.sideA.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
-      expect(multiPolygonAreaKm2(res.sideB.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
+      expect(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
+      expect(multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
     }
     assertNoPhantomVertices(res, [[2, -1], [8, 11]]);
   });
@@ -271,7 +270,7 @@ describe('checkSplittable — tilted / bent OPEN cut has NO phantom vertices (�
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
       expect(res.pieces?.length).toBe(2);
       // Both halves are exactly half (~equal area).
-      expect(Math.abs(multiPolygonAreaKm2(res.sideA.area, KNIFE_TEST_GEO) - multiPolygonAreaKm2(res.sideB.area, KNIFE_TEST_GEO))).toBeLessThan(1);
+      expect(Math.abs(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO) - multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO))).toBeLessThan(1);
     }
     assertNoPhantomVertices(res, cutPts);
   });
@@ -310,8 +309,8 @@ describe('checkSplittable — degenerate / looping OPEN cut', () => {
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
       expect(res.pieces?.length).toBe(2);
       // The notch piece is [2,8]×[0,5] (30 of the 100 unit-square's area, scaled).
-      const notchArea = Math.min(multiPolygonAreaKm2(res.sideA.area, KNIFE_TEST_GEO), multiPolygonAreaKm2(res.sideB.area, KNIFE_TEST_GEO));
-      const remainderArea = Math.max(multiPolygonAreaKm2(res.sideA.area, KNIFE_TEST_GEO), multiPolygonAreaKm2(res.sideB.area, KNIFE_TEST_GEO));
+      const notchArea = Math.min(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO), multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO));
+      const remainderArea = Math.max(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO), multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO));
       expect(notchArea).toBeGreaterThan(0);
       expect(remainderArea).toBeGreaterThan(notchArea);
     }
@@ -339,9 +338,7 @@ describe('checkSplittable — HB3-5/19 n-way: a comb cut crossing the boundary 2
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
       expect(res.pieces?.length).toBe(3);
-      // sideA/sideB aliases remain the first two pieces (back-compat during migration).
-      expect(res.sideA).toBe(res.pieces?.[0]);
-      expect(res.sideB).toBe(res.pieces?.[1]);
+
     }
   });
 
@@ -447,8 +444,8 @@ describe('checkSplittable — antimeridian seam alignment (R3; Codex seam-mismat
     const res = checkSplittable(feature, store, createOpenKnifeLine([c(180, -5), c(180, 15)]));
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
-      expect(multiPolygonAreaKm2(res.sideA.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
-      expect(multiPolygonAreaKm2(res.sideB.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
+      expect(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
+      expect(multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
     }
   });
 });
@@ -529,8 +526,8 @@ describe('closed-line split (受け入れ基準3 — interior vs exterior)', () 
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
       // Inside piece (intersection) is smaller than the remainder (difference).
-      const small = multiPolygonAreaKm2(res.sideA.area, KNIFE_TEST_GEO) < multiPolygonAreaKm2(res.sideB.area, KNIFE_TEST_GEO) ? res.sideA : res.sideB;
-      const big = multiPolygonAreaKm2(res.sideA.area, KNIFE_TEST_GEO) < multiPolygonAreaKm2(res.sideB.area, KNIFE_TEST_GEO) ? res.sideB : res.sideA;
+      const small = multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO) < multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO) ? res.pieces[0]! : res.pieces[1]!;
+      const big = multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO) < multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO) ? res.pieces[1]! : res.pieces[0]!;
       expect(multiPolygonAreaKm2(small.area, KNIFE_TEST_GEO)).toBeLessThan(multiPolygonAreaKm2(big.area, KNIFE_TEST_GEO));
     }
   });
@@ -544,8 +541,8 @@ describe('split through a hole — all pieces kept (FR-91 / 教訓5.1)', () => {
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
       // Each side has positive area (the hole removed area from both halves).
-      expect(multiPolygonAreaKm2(res.sideA.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
-      expect(multiPolygonAreaKm2(res.sideB.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
+      expect(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
+      expect(multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
     }
   });
 });
@@ -560,10 +557,10 @@ describe('split through a hole with an enclave + an untouched hole (FR-91 / 教�
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
       // Both sides have positive area and at least one piece each (片落とし禁止).
-      expect(res.sideA.area.length).toBeGreaterThanOrEqual(1);
-      expect(res.sideB.area.length).toBeGreaterThanOrEqual(1);
-      expect(multiPolygonAreaKm2(res.sideA.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
-      expect(multiPolygonAreaKm2(res.sideB.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
+      expect(res.pieces[0]!.area.length).toBeGreaterThanOrEqual(1);
+      expect(res.pieces[1]!.area.length).toBeGreaterThanOrEqual(1);
+      expect(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
+      expect(multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
     }
   });
 });
@@ -600,16 +597,16 @@ describe('executeSplit produces 共有辺途中切断点情報 (FR-95)', () => {
   });
 });
 
-describe('executeSplit / smallerSide', () => {
+describe('executeSplit / smallestPieceIndex', () => {
   it('re-validates and returns the same two sides (教訓5.26)', () => {
     const { feature, store } = unitSquare();
     const line = createOpenKnifeLine([c(3, -5), c(3, 15)]); // off-center → asymmetric
     const result = executeSplit(feature, store, line);
     expect(result).toBeDefined();
     if (result) {
-      const smaller = smallerSide(result, KNIFE_TEST_GEO);
-      const smallerArea = smaller === 'a' ? multiPolygonAreaKm2(result.sideA.area, KNIFE_TEST_GEO) : multiPolygonAreaKm2(result.sideB.area, KNIFE_TEST_GEO);
-      const otherArea = smaller === 'a' ? multiPolygonAreaKm2(result.sideB.area, KNIFE_TEST_GEO) : multiPolygonAreaKm2(result.sideA.area, KNIFE_TEST_GEO);
+      const smaller = smallestPieceIndex(result, KNIFE_TEST_GEO);
+      const smallerArea = smaller === 0 ? multiPolygonAreaKm2(result.pieces[0]!.area, KNIFE_TEST_GEO) : multiPolygonAreaKm2(result.pieces[1]!.area, KNIFE_TEST_GEO);
+      const otherArea = smaller === 0 ? multiPolygonAreaKm2(result.pieces[1]!.area, KNIFE_TEST_GEO) : multiPolygonAreaKm2(result.pieces[0]!.area, KNIFE_TEST_GEO);
       expect(smallerArea).toBeLessThanOrEqual(otherArea);
     }
   });
@@ -670,7 +667,7 @@ function splitProposalVertexIds(
     target: feature,
     store: store.byId,
     result,
-    choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+    choice: createInheritanceChoiceAt(0),
     nonInherited: {
       attributes: createBasicAttributes('新しい片', 0, 100),
       color: createColorInfo(false, '#abc', '#def', '#123'),
@@ -779,7 +776,7 @@ describe('分けるの線を世界の外から引いても、片は世界の中�
     const res = checkSplittable(feature, store, createOpenKnifeLine([c(5, 120), c(5, 70)]));
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
-    const lats = [res.sideA, res.sideB].flatMap((side) =>
+    const lats = [res.pieces[0]!, res.pieces[1]!].flatMap((side) =>
       side.area.flatMap((poly) => poly.flatMap((ring) => ring.map((p) => p.lat))),
     );
     expect(lats.length).toBeGreaterThan(0);
@@ -799,7 +796,7 @@ describe.each([0, 0.1, 0.3])(
       const res = executeSplit(feature, store, createOpenKnifeLine([c(-5, 35), c(15, 35)]));
       expect(res).toBeDefined();
       const geo = createGeoParams(40075, flattening);
-      const pieces = res!.pieces ?? [res!.sideA, res!.sideB];
+      const pieces = res!.pieces;
       const shown = pieceAreasKm2(res!, geo);
       expect(shown).toEqual(pieces.map((p) => multiPolygonAreaKm2(p.area, geo)));
       const largest = shown.indexOf(Math.max(...shown));
@@ -847,20 +844,19 @@ describe('B312: 同じ面積の片の既定は一直線上の頂点の位置で�
       // 経度3の縦切り: 西の片（幅3）より東の片（幅7）が大きい。
       const res = splitAt(3, 3);
       const geo = createGeoParams(equatorKm, 0);
-      const east = (res.pieces ?? [res.sideA, res.sideB]).findIndex((p) =>
+      const east = (res.pieces).findIndex((p) =>
         p.area.flat(2).every((v) => v.lon >= 3),
       );
       expect(east).toBeGreaterThanOrEqual(0);
       expect(largestPieceIndex(res, geo)).toBe(east);
       expect(smallestPieceIndex(res, geo)).toBe(1 - east);
-      expect(smallerSide(res, geo)).toBe(east === 0 ? 'b' : 'a');
     },
   );
 
   it('切り口を1目盛りずらした本物の僅差では、大きい方が既定のまま', () => {
     const res = splitAt(3, 5.0000001);
     const areas = pieceAreasKm2(res, KNIFE_TEST_GEO);
-    const west = (res.pieces ?? [res.sideA, res.sideB]).findIndex((p) =>
+    const west = (res.pieces).findIndex((p) =>
       p.area.flat(2).every((v) => v.lon <= 5.0000001),
     );
     expect(areas[west]!).toBeGreaterThan(areas[1 - west]!);

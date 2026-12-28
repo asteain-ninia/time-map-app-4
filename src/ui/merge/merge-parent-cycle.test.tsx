@@ -35,6 +35,7 @@ import { createLiveMergeBinding } from '../consistency-binding';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -67,6 +68,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

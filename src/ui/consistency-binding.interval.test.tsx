@@ -61,6 +61,7 @@ import { featureByIdAt, featuresAt } from './live-lookup';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { childIdsIn } from '../domain/hierarchy/fixtures-existence';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -114,6 +115,7 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
     autoColorDefault: true,
   },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 const anchorOf = (owner: string, year: number) => asAnchorId(`a-${owner}-${String(year)}`);
 const loadIssues = (root: DomainRoot): readonly string[] =>

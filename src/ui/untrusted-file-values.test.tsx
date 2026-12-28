@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FULL_WORLD_META } from '../domain/basemap/index';
 import { createColorInfo } from '../domain/attributes';
-import { singleAnchorHistory, squareLeaf } from '../domain/persistence/fixtures';
+import { singleAnchorHistory, squareLeaf, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import { createVertexStore } from '../domain/vertex';
 import { readSourceText } from '../test-support/read-source-text';
 import type { DomainRoot } from './consistency-context';
@@ -29,6 +29,7 @@ describe('ファイルの中の色の文字列', () => {
       histories: [singleAnchorHistory('a', [hostile], createVertexStore(vertices))],
       settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
       baseMap: { source: 's', meta: FULL_WORLD_META },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const store = createSessionStore<DomainRoot>({ initialDomain: root });
     const view = render(

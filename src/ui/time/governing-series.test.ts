@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { existenceIndexOf } from '../../domain/hierarchy/existence';
 import { asFeatureId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -18,7 +18,7 @@ import { existenceStatusAt } from '../property/existence-status';
 import { resolveGoverningSeries } from './governing-series';
 
 const calendar = getCalendar('gregorian');
-const base: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+const base: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 const child = asFeatureId('syn-nest-child-0');
 const parent = asFeatureId(SYNTHETIC_NEST_PARENT_ID);
 

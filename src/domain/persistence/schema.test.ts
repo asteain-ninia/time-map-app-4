@@ -352,6 +352,12 @@ describe('ui settings — semantic range/order enforcement (bug-hunt regression)
 
   // FR-13 グリッド ON/OFF: gridVisible is a REQUIRED boolean in the `ui` block (保存形式の
   // 後方互換は考えない。鍵の無い `ui` を「可視」と読み替える補完は持たない)。
+  it('ui の節が無いファイルは断る（保存は必ず書く）', () => {
+    const { ui: _omit, ...withoutUi } = serialize(richValidProject());
+    void _omit;
+    expect(manifestSchema.safeParse(withoutUi).success).toBe(false);
+  });
+
   it('rejects a ui block without gridVisible (no back-compat fill)', () => {
     const missing = manifestWithUi((ui) => {
       delete ui.project.gridVisible;

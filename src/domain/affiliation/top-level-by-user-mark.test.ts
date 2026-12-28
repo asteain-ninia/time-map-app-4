@@ -22,7 +22,7 @@ import {
 } from '../feature';
 import { asFeatureId } from '../ids';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory, squareLeaf } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory, squareLeaf } from '../persistence/fixtures';
 import { projectsEqual, serialize, type DomainProject } from '../persistence/serialize';
 // deserialize は persistence の内側専用（R8）。このテストが自分で書き出した保存形を読むときだけ使う。
 // eslint-disable-next-line no-restricted-imports
@@ -98,6 +98,7 @@ describe('利用者が最上位にした印（topLevelByUser）', () => {
       histories: [singleAnchorHistory('S', [chosen], createVertexStore(s.vertices))],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const manifest = JSON.parse(JSON.stringify(serialize(project))) as { histories: { entries: { anchor: { snapshot: { features: Record<string, unknown>[] } } }[] }[] };
     const parsed = parseManifest(manifest);
@@ -109,7 +110,7 @@ describe('利用者が最上位にした印（topLevelByUser）', () => {
     expect(isTopLevelByUser(loaded)).toBe(true);
     expect(projectsEqual(deserialize(parsed.manifest), project)).toBe(true);
 
-    // 印の無い保存形（印を入れる前のファイル）: 鍵が無ければ印なし。
+    // 鍵が無ければ印なし。
     const feature = manifest.histories[0]!.entries[0]!.anchor.snapshot.features[0]!;
     delete feature['topLevelByUser'];
     const parsedOld = parseManifest(manifest);

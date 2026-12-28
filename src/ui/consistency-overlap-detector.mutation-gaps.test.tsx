@@ -33,6 +33,7 @@ import { createVertex, type Vertex } from '../domain/vertex';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import type { DomainRoot, DomainRootAccess } from './consistency-context';
 import { introducedOverlapsDetector } from './consistency-overlap-detector';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const T = timePointYear(1000);
 
@@ -63,6 +64,7 @@ function root(histories: readonly FeatureHistory[]): DomainRoot {
     histories: [...histories],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

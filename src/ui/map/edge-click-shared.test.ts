@@ -18,6 +18,7 @@ import { asFeatureId, asRingId, asVertexId, type VertexId } from '../../domain/i
 import {
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   singleAnchorHistory,
 } from '../../domain/persistence/fixtures';
 import {
@@ -64,6 +65,7 @@ function sharedEdgeProject(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -80,6 +82,7 @@ function seamProject(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

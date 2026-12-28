@@ -31,7 +31,7 @@ import { COLOR, makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { recordsLeftWithoutExistence, childIdsIn } from '../hierarchy/fixtures-existence';
 import { checkConsistency } from '../persistence/consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { checkBeforeSave } from '../persistence/pre-save';
 import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-time';
@@ -60,7 +60,7 @@ function base(cGap?: { readonly end: number; readonly back: number }): DomainPro
       },
     };
   });
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 /** `year` に `targets` を既にある `parent` の下へ移す（所属変更。行き先が末端なら集約地物と直轄領に作り替わる）。 */

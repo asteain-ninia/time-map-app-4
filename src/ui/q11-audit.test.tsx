@@ -43,6 +43,7 @@ import { TOOL_ID } from './shell/tools';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { splitOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const cal = getCalendar('gregorian');
 const color = createColorInfo(true, '#101010', '#202020', '#303030');
@@ -53,6 +54,7 @@ const empty = (): DomainRoot => ({
   histories: [],
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 type Point = readonly [number, number];
 function add(root: DomainRoot, name: string, points: readonly Point[], ids = points.map((_, i) => name + String(i))) {
@@ -562,7 +564,7 @@ describe('動かしてから同年の吸着を行った角の古い年での分�
       nonInherited: { attributes: createBasicAttributes('片',1000,9999), color },
       ids: freshIdPorts(),
     });
-    const newPiece = proposal.newFeature.id;
+    const newPiece = proposal.newFeatures[0]!.id;
     const edit = toEditProposal(proposal,y(1000));
     for (const mode of ['new','old']) {
       let n = 0;

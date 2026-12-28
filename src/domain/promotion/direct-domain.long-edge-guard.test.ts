@@ -35,6 +35,7 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import {
   buildDirectDomainForLeaf,
 } from './promote';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const fakes = vi.hoisted(() => ({ reportNoLongEdges: false }));
 
@@ -112,6 +113,7 @@ function project(...items: { feature: LeafFeature; vertices: Vertex[] }[]): Doma
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

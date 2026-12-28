@@ -16,7 +16,7 @@ import { asFeatureId } from '../ids';
 import { createVertexStore, type Vertex } from '../vertex';
 
 import { checkConsistency } from './consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import type { FeatureHistory } from './serialize';
 
 type Tile = { feature: Feature; vertices: Vertex[] };
@@ -36,7 +36,7 @@ function grid(parentOf: (col: number, row: number) => string | undefined): Tile[
 const isCenter = (col: number, row: number) => col === 1 && row === 1;
 
 function project(histories: FeatureHistory[]) {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 function tileHistory(t: Tile, end?: number): FeatureHistory {

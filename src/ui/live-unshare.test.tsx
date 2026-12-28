@@ -22,7 +22,7 @@ import { EMPTY_SELECTION, replaceVertices, reresolveAfterStructureChange } from 
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import type { DomainProject } from '../domain/persistence/index';
-import { singleAnchorHistory, DEFAULT_SETTINGS, DEFAULT_BASEMAP } from '../domain/persistence/fixtures';
+import { singleAnchorHistory, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, DEFAULT_BASEMAP } from '../domain/persistence/fixtures';
 
 import { buildUnsharePlan, runUnshare, type UnsharePorts } from './live-unshare';
 import { clearLiveLookupCache, featuresAt, verticesAt } from './live-lookup';
@@ -58,6 +58,7 @@ function sharedVertexProject(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -78,6 +79,7 @@ function threeOwnerProject(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

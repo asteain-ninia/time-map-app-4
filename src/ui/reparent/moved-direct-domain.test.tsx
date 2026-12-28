@@ -30,6 +30,7 @@ import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { ANCHOR_INTERVAL_OP, type AnchorIntervalEditIntent } from '../property/contracts';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -60,6 +61,7 @@ const START: DomainProject = {
   ],
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 };
 
 function committed(result: ProcessResult<DomainRoot>): DomainRoot {

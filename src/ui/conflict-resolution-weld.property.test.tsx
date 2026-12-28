@@ -50,6 +50,7 @@ import { resolveAt } from '../domain/anchor-series';
 import { timePointYear } from '../domain/time/time-point';
 import type { AddSnapshot } from '../domain/add/index';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const NUM_RUNS = 120;
 const T = timePointYear(1000);
@@ -66,6 +67,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

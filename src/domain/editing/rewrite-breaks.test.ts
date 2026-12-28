@@ -11,7 +11,7 @@ import { createCoordinate } from '../coordinate';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
@@ -152,7 +152,7 @@ it('B368 — 前の年の重なりは存在する地物の断面で検査する'
   const d=make('D',createLeafFeature(asFeatureId('D'),createBasicAttributes('D',0,9999),COLOR,createShape([createTerritoryRing(asRingId('r-D'),ids('n0 d1 d2 n3'))]),{parentId:asFeatureId('P'),directDomain:true}),[v('n0',13,4),v('d1',16,4),v('d2',16,6),v('n3',13,6)]);
   const p=make('P',createAggregateFeature(asFeatureId('P'),createBasicAttributes('P',0,9999),COLOR),[],2000);
   const histories=[a,n,d,p];
-  expect(checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories},CAL).inconsistencies).toEqual([]);
+  expect(checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories, uiSettings: DEFAULT_UI_SETTINGS},CAL).inconsistencies).toEqual([]);
   const scope={spans:[{start:year(0),end:year(1000),bent:true}],changed:new Set([asFeatureId('A')]),region:undefined};
   expect(newBreakWithin([a,n],[changed,n],scope,CAL)).toBe(REWRITE_BREAK.Overlap);
   expect(newBreakWithin(histories,[changed,n,d,p],scope,CAL)).toBe(REWRITE_BREAK.Overlap);

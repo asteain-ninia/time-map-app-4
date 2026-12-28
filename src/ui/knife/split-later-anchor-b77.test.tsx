@@ -18,7 +18,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '.
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -104,6 +104,7 @@ function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, split
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   const at = timePointYear(splitYear);
   const target = featuresAt(root, at).find((f) => f.id === asFeatureId('P'));
@@ -126,7 +127,7 @@ function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, split
     store: store.byId,
     result,
     choice: createInheritanceChoiceAt(
-      (result.pieces ?? []).findIndex((piece) => piece.area.flat(2).every((q) => q.lat <= 10)),
+      (result.pieces).findIndex((piece) => piece.area.flat(2).every((q) => q.lat <= 10)),
     ),
     nonInherited: { attributes: createBasicAttributes('Q', 0, 9999), color: COLOR },
     ids,
@@ -140,7 +141,7 @@ function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, split
   const first = binding.startProcess(edit);
   let final = first;
   if (first.status === PROCESS_STATUS.ConflictsPending) {
-    const priorityId: FeatureId = priority === 'P' ? asFeatureId('P') : proposal.newFeature.id;
+    const priorityId: FeatureId = priority === 'P' ? asFeatureId('P') : proposal.newFeatures[0]!.id;
     final = applyToEnd(binding, edit)(
       first.conflicts.map((conflict) => ({
         conflictId: conflict.id,
@@ -154,7 +155,7 @@ function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, split
     final.status === PROCESS_STATUS.Committed
       ? featuresAt(final.state, timePointYear(year)).map((f) => String(f.id)).sort()
       : [];
-  return { first, final, pieceId: String(proposal.newFeature.id), present };
+  return { first, final, pieceId: String(proposal.newFeatures[0]!.id), present };
 }
 
 describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）', () => {
@@ -236,6 +237,7 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const at = timePointYear(1500);
     const target = featuresAt(root, at).find((f) => f.id === asFeatureId('P'));
@@ -258,7 +260,7 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
       store: store.byId,
       result,
       choice: createInheritanceChoiceAt(
-        (result.pieces ?? []).findIndex((piece) => piece.area.flat(2).every((q) => q.lon >= 10)),
+        (result.pieces).findIndex((piece) => piece.area.flat(2).every((q) => q.lon >= 10)),
       ),
       nonInherited: { attributes: createBasicAttributes('Q', 0, 9999), color: COLOR },
       ids,
@@ -275,12 +277,12 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
       first.conflicts.map((conflict) => ({
         conflictId: conflict.id,
         priorityFeatureId: asFeatureId('P'),
-        adjustFeatureId: proposal.newFeature.id,
+        adjustFeatureId: proposal.newFeatures[0]!.id,
       })),
     );
     if (final.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${final.status}`);
     const state = final.state;
-    const pieceId = String(proposal.newFeature.id);
+    const pieceId = String(proposal.newFeatures[0]!.id);
     const present = (year: number): string[] => featuresAt(state, timePointYear(year)).map((f) => String(f.id)).sort();
     const pieceLons = (year: number): number[] => {
       const piece = featuresAt(state, timePointYear(year)).find((f) => String(f.id) === pieceId);
@@ -358,6 +360,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolve(root, 2000);
     expect(result).toBeDefined();
@@ -377,6 +380,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolve(root, null);
     expect(result).toBeDefined();
@@ -423,6 +427,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1000, 'N', 'A');
     expect(result).toBeDefined();
@@ -444,6 +449,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1500, 'N', 'A');
     expect(result).toBeDefined();
@@ -476,6 +482,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1500, 'A', 'B', [2000]);
     expect(result).toBeDefined();
@@ -501,6 +508,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1500, 'A', 'B', [2000, 2500]);
     expect(result).toBeDefined();
@@ -523,6 +531,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1500, 'A', 'B', [2000]);
     expect(result).toBeDefined();
@@ -544,6 +553,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1500, 'A', 'B', [2000]);
     expect(result).toBeDefined();
@@ -569,6 +579,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1500, 'N', 'C', [1800, 2000]);
     expect(result).toBeDefined();
@@ -604,6 +615,7 @@ describe('新しい年に吸着した角を持つ面を古い年で分割する�
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
       snapMarks: [{ at: timePointYear(2000), from: asVertexId('a3'), to: asVertexId('b1') }],
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const at = timePointYear(1000);
     const target = featuresAt(root, at).find((f) => f.id === asFeatureId('A'));
@@ -626,7 +638,7 @@ describe('新しい年に吸着した角を持つ面を古い年で分割する�
       store: store.byId,
       result,
       choice: createInheritanceChoiceAt(
-        (result.pieces ?? []).findIndex((piece) => piece.area.flat(2).every((q) => q.lon >= 5)),
+        (result.pieces).findIndex((piece) => piece.area.flat(2).every((q) => q.lon >= 5)),
       ),
       nonInherited: { attributes: createBasicAttributes('Q', 0, 9999), color: COLOR },
       ids,
@@ -661,7 +673,7 @@ describe('新しい年に吸着した角を持つ面を古い年で分割する�
         return `${String(vid)}@${round(coord?.lon)},${round(coord?.lat)}`;
       });
     };
-    const pieceId = String(proposal.newFeature.id);
+    const pieceId = String(proposal.newFeatures[0]!.id);
     // 元 A を優先して削られた新しい片は、2000 年に B の角 b1 を共有する三角形。
     const piece2000 = cited(pieceId, 2000);
     expect(piece2000).toHaveLength(3);

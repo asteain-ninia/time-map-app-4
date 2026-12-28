@@ -67,9 +67,9 @@ function inspectRingFlaws(coordinates: readonly WorldCoordinate[], stopAtFirst: 
   const collinear = ringHasNoArea(coordinates, continuous) ? 1 : 0;
   if (stopAtFirst && collinear > 0) return { zeroLength, collinear, crossings: 0 };
   const measured = quantizeRing(continuous);
-  // どちらも predicates.ts の scanSelfCrossings を通る。確定時には全組の数が要るが、読み込み時の
-  // 通知では最初の組を見つければ結果が決まる。B643: 格子外の保存座標では、丸めた輪を従来どおり度で
-  // 比べる（B409）。
+  // どちらも predicates.ts の scanSelfCrossings を通る。確定では全組の数が要るが、
+  // 読み込みの知らせでは実在する最初の組を見つければ答えは決まる。
+  // B643: 格子外の保存座標では、丸めた輪を度で比べる（B409）。
   const crossings = stopAtFirst
     ? (ringSelfIntersects(measured, coordinates) ? 1 : 0)
     : ringSelfCrossingCount(measured, coordinates);

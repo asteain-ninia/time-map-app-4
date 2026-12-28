@@ -504,7 +504,7 @@ function sortedRingEdges(ring: GeoRing): SweepEdge[] {
  * (RBush による候補絞り込みは上位の責務) prohibits cross-shape candidate
  * narrowing, not an implementation detail inside one exact predicate. The exact
  * decision per pair is independent of the enumeration order. B643: on-grid rings use the same
- * cell-coordinate relation as ring-relation.ts; off-grid legacy rings retain
+ * cell-coordinate relation as ring-relation.ts; off-grid rings (hand-edited files) retain
  * the binary64 predicate. savedCoordinates may be supplied before seam alignment.
  *
  * Adjacent pairs are never lost to pruning: they share a vertex, so their lon
@@ -543,7 +543,7 @@ export function ringSelfCrossingCount(ring: GeoRing, savedCoordinates: GeoRing =
  * どの数で比べるかは、環の点が保存の目盛りの上にあるかで決まる。
  *   - 全部の点が目盛りの上にある環は、**目盛りの整数**で比べる。座標は目盛りの倍数を倍精度の数で
  *     持つので、目盛りの上で一直線の点も、倍精度の値としてはわずかに外れる（(0,0)(0.1,0.3)(0.3,0.9)）。
- *   - 目盛りの外の点（古いファイルの頂点）を含む環は、保存される値そのものである倍精度の値で比べる。
+ *   - 目盛りの外の点（手で書き換えたファイルなどの頂点）を含む環は、保存される値そのものである倍精度の値で比べる。
  *     目盛りへ丸めて一直線とは言わない。
  */
 export function ringIsCollinear(ring: GeoRing): boolean {
@@ -566,7 +566,7 @@ export function ringIsCollinear(ring: GeoRing): boolean {
  * 目盛りの上かどうかは **保存の座標**（`savedCoordinates`。面の追加では吸着先の座標）で決める。
  * 測る座標（`measuredRing`）は連続の経度で、±360 の足し算の丸めで目盛りから外れることがあるため、
  * 保存の座標が全部目盛りの上なら測る座標を目盛りへ寄せてから {@link ringIsCollinear} に渡す。
- * 目盛りの外の点（古い頂点）を含む輪は、保存される値そのものである測る座標をそのまま渡し、
+ * 目盛りの外の点（手で書き換えたファイルなどの頂点）を含む輪は、保存される値そのものである測る座標をそのまま渡し、
  * 目盛りへ丸めて一直線とは言わない。
  */
 export function ringHasNoArea(
@@ -582,7 +582,7 @@ function scanSelfCrossings(ring: GeoRing, savedCoordinates: GeoRing, found: () =
   const n = ring.length;
   if (n < 3) return false;
   // B643: 格子の上の座標はリング間の関係と同じ整数で比べる。周をそろえる前の
-  // 保存座標が格子外なら、古い頂点の位置を丸めて新しい接触を作らない。
+  // 保存座標が格子外なら、頂点の位置を丸めて新しい接触を作らない。
   const onGrid = savedCoordinates.every(isOnQuantizeGrid);
   const points = onGrid ? toCellCoordinates(ring) : ring;
   const edges = sortedRingEdges(points);

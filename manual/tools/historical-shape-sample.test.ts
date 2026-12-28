@@ -58,7 +58,7 @@ class Session {
     const t = year(at), target = this.leaf(id, at), store = verticesAt(this.root, t);
     const result = executeSplit(target, store, createOpenKnifeLine([...line]));
     if (result === undefined) throw new Error('分けられない線');
-    const pieces = summarizePieces((result.pieces ?? [result.sideA, result.sideB]).map(p => p.area));
+    const pieces = summarizePieces(result.pieces.map(p => p.area));
     const index = pieces.findIndex(p => p.direction === direction);
     if (pieces.length !== 2 || index < 0) throw new Error('継承先が見つからない');
     const proposal = assembleSplitProposal({

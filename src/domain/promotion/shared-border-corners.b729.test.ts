@@ -15,7 +15,7 @@ import { createAggregateFeature, createLeafFeature, FEATURE_KIND, isDirectDomain
 import { createIdGeneratorState } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, idToString, type FeatureId } from '../ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../persistence/consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { createHoleRing, createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
@@ -55,7 +55,7 @@ function area(id: FeatureId, forms: readonly (readonly [year: number, form: Form
   });
   return { featureId: id, series: { entries } };
 }
-const project = (...histories: readonly FeatureHistory[]): DomainProject => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP });
+const project = (...histories: readonly FeatureHistory[]): DomainProject => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS });
 
 /** 国 P を置き、`children` を順に P の下位領域として追加する。 */
 function addInto(parent: FeatureHistory, ...children: readonly FeatureHistory[]): DomainProject {

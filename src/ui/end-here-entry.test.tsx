@@ -10,7 +10,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { detectRecordsOutsideOwnSeries, type DomainProject } from '../domain/persistence/index';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, lineFeature, pointFeature } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, lineFeature, pointFeature } from '../domain/persistence/fixtures';
 import { planEnding } from '../domain/affiliation/interval-edit';
 import { createCoordinate } from '../domain/coordinate';
 import { createVertex, type Vertex } from '../domain/vertex';
@@ -76,6 +76,7 @@ function lodgedFile(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -197,6 +198,7 @@ function laterChildFile(extra: boolean): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -263,6 +265,7 @@ function futureRecordsFile(kind: LeafKind, scenario: 'later' | 'none' | 'gap' | 
     }],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -320,6 +323,7 @@ describe('B259: 国の存続期間を延ばした期間の歴史の錨を、一�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     expect(app.has('repair-dialog')).toBe(false);
     await app.moveTo(1500);
@@ -453,6 +457,7 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     expect(app.has('repair-dialog')).toBe(false);
     await app.moveTo(1200);
@@ -477,6 +482,7 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
       histories: [{ featureId: fid('a'), series: { entries: [rec(1000, '王国'), rec(1100, null), rec(1200, '新王国')] } }],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     expect(app.has('repair-dialog')).toBe(false);
     await app.moveTo(1200);

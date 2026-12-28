@@ -32,6 +32,7 @@ import {
 } from './drill';
 import { assembleDrillProposal, toEditProposal, type DrillEditProposal } from './proposal';
 import { aggregate, centralRegion, fid, freshIdPorts, squareLeaf, unitSquare } from './fixtures';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const NEW_PROPS = {
   attributes: createBasicAttributes('新地物', 1500, 1600),
@@ -316,7 +317,7 @@ describe('assembleDrillProposal — 直接組み立て (頂点束ね・教訓5.2
 
 // --- 穴の縁の突き合わせの確かめは、目盛りの外にある元の頂点で断らない ----------------------------
 //
-// 体が量子化の目盛りの外にある元の頂点（B148 の直しより前に保存したファイル）が、目盛りのちょうど境にあっても、
+// 体が量子化の目盛りの外にある元の頂点（手で書き換えたファイルなど）が、目盛りのちょうど境にあっても、
 // 穴の縁を 2 つの地物が同じ頂点で引いているかの確かめ（教訓 §5.94）が食い違いと読んで断ってはいけない。
 describe('目盛りの境にある元の頂点を持つ面にも穴あけできる', () => {
   it('外周に、目盛りのちょうど境の頂点（経度 2.83333335）を持つ面で、別の辺に接する穴をあけられる', () => {
@@ -408,6 +409,7 @@ describe('隣接地物と外周頂点を共有する末端の穴あけ (data整�
         autoColorDefault: true,
       },
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -519,6 +521,7 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
         autoColorDefault: true,
       },
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 

@@ -48,6 +48,7 @@ import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-aff
 import { deriveAnchorId } from '../anchor-id';
 import type { FeatureSnapshot } from './edit-flow';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -64,6 +65,7 @@ function projectOf(histories: readonly FeatureHistory[]): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -129,7 +131,6 @@ function splitAcrossBoundedNeighbour(): { readonly after: DomainProject; readonl
     inheritorFeatureId: a.feature.id,
     inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['e0', 'cut0', 'e1', 'a2'].map(asVertexId))]),
     newFeatures: [piece.feature],
-    newFeature: piece.feature,
     vertices: [cut0, ...piece.vertices],
     vertexRemap: new Map(),
     sharedEdgeCuts: [
@@ -207,7 +208,6 @@ const rows: readonly Row[] = [
         inheritorFeatureId: a.feature.id,
         inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['a0', 'a1', 'a2'].map(asVertexId))]),
         newFeatures: [piece.feature],
-        newFeature: piece.feature,
         vertices: [...a.vertices, ...piece.vertices],
         vertexRemap: new Map(),
         sharedEdgeCuts: [],
@@ -240,7 +240,6 @@ const rows: readonly Row[] = [
         inheritorFeatureId: a.feature.id,
         inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['sv-old', 'a1', 'a2'].map(asVertexId))]),
         newFeatures: [piece.feature],
-        newFeature: piece.feature,
         vertices: [svNew, ...piece.vertices.filter((x) => x.id !== svNew.id)],
         vertexRemap: new Map([[asVertexId('sv'), asVertexId('sv-old')]]),
         sharedEdgeCuts: [],

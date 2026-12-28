@@ -24,7 +24,7 @@ import {
 } from '../../domain/editing/drag-session';
 import { unwrapRingClosed } from '../../domain/geo/seam';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -48,6 +48,7 @@ function project(lons: readonly [number, number, number, number]): DomainProject
     histories: [singleAnchorHistory('A', [feature], createVertexStore(vertices), 0)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -127,6 +128,7 @@ function single(feature: Feature, points: readonly (readonly [string, number, nu
     histories: [singleAnchorHistory(String(feature.id), [feature], createVertexStore(vertices), 0)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

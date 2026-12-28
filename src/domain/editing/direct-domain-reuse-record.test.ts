@@ -43,6 +43,7 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 import { settleParentAfterAdd } from './settle-after-add';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const AUTO = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -104,6 +105,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

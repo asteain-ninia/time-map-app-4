@@ -27,6 +27,7 @@ import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const T = timePointYear(1000);
 const CAL = getCalendar('gregorian');
@@ -49,6 +50,7 @@ function emptyRoot(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

@@ -887,7 +887,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const enteringPrefix = useMemo((): string => {
     if (enteringResult === undefined) return '';
     const newPieces =
-      (enteringResult.pieces ?? [enteringResult.sideA, enteringResult.sideB]).length - 1;
+      enteringResult.pieces.length - 1;
     const beyond =
       enteringResult.cutsBeyondLine === true ? KNIFE_STRINGS.beyondLineShort : '';
     const shared = newPieces >= 2 ? KNIFE_STRINGS.sharedNameNote(newPieces) : '';
@@ -898,7 +898,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     knife.state.phase === KNIFE_PHASE.EnteringProperties ? knife.state.inheritIndex : undefined;
   const namedPiecesNote = useMemo((): string | null => {
     if (enteringResult === undefined) return null;
-    const pieces = enteringResult.pieces ?? [enteringResult.sideA, enteringResult.sideB];
+    const pieces = enteringResult.pieces;
     const named = summarizePieces(pieces.map(confirmedArea)).filter((_, i) => i !== inheritIndex);
     const only = named.length === 1 ? named[0] : undefined;
     return KNIFE_STRINGS.namedPiecesNote(
@@ -1375,12 +1375,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
       {/* 継承先選択モーダル (FR-93 / HB3-5/19 n-way: one button per piece). */}
       {choosing && knife.state.phase === KNIFE_PHASE.ChoosingInheritor && (
         <InheritorModal
-          pieces={(
-            knife.state.result.pieces ?? [
-              knife.state.result.sideA,
-              knife.state.result.sideB,
-            ]
-          ).map(confirmedArea)}
+          pieces={knife.state.result.pieces.map(confirmedArea)}
           smallestIndex={props.smallestIndex ?? 0}
           selectedIndex={knife.state.selectedIndex}
           areas={props.pieceAreas}

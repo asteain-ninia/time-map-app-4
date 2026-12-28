@@ -9,10 +9,15 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures-ui-settings';
 import type { UiSettings } from '../../domain/persistence/index';
 import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS, type ProjectSettings } from '../state/settings';
 
 import { fromPersistedUiSettings, toPersistedUiSettings } from './ui-settings-bridge';
+
+it('検査の材料の画面の設定は、新しいプロジェクトの既定と同じ値', () => {
+  expect(DEFAULT_UI_SETTINGS).toEqual(toPersistedUiSettings(DEFAULT_PROJECT_SETTINGS));
+});
 
 describe('ui-settings bridge — gridVisible persistence (FR-13)', () => {
   it('WRITE always outputs gridVisible (from the store value)', () => {

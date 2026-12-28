@@ -49,6 +49,7 @@ import type { AddSnapshot } from '../../domain/add/index';
 import { worldToScreen, screenToWorld, wrapTurnsForLonSpan } from '../../render';
 import type { Camera, Viewport } from '../../render';
 import type { DisplayControlInput } from '../../render/display-pipeline';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -62,6 +63,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

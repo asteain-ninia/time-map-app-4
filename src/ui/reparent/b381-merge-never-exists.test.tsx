@@ -21,7 +21,7 @@ import { asAnchorId, asRingId, asVertexId, type FeatureId } from '../../domain/i
 import { propertyInherit } from '../../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { neverExistingRecords } from '../../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { checkConsistency, manifestToProject, PARSE_OUTCOME, parseManifest, projectsEqual, serialize, type DomainProject } from '../../domain/persistence/index';
 import { collectRawIds, effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
@@ -63,6 +63,7 @@ function grid(): DomainProject {
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
     histories: tiles.map((t) => history(String(t.feature.id), [{ year: 0, features: [t.feature], vertices: t.vertices }])),
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -229,7 +230,7 @@ describe('B381 結合の後、どの年にも存在しない上位領域を残�
     if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error('保存した記録を組み立てられない');
     const written = manifestToProject(parsed.manifest);
     // 画面の表示設定は保存の直前に畳み込まれる。記録・形・設定はそれ以外同じ。
-    expect(projectsEqual(written, { ...after, ...(written.uiSettings === undefined ? {} : { uiSettings: written.uiSettings }) })).toBe(true);
+    expect(projectsEqual(written, { ...after, uiSettings: written.uiSettings })).toBe(true);
     app.api.next = async () => ({ ...loadedResponse(after), manifest });
     await app.key('o', { ctrlKey: true, code: 'KeyO' });
     await waitFor(() => expect(app.has('repair-dialog') || app.store.getState().domain !== after).toBe(true));

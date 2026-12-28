@@ -22,6 +22,7 @@ import { buildSnapshot } from './edit-flow';
 import { coord, fid, territory, vid } from './fixtures';
 import { moveVertexSet, planAggregateMove } from './move';
 import { checkVertexCoordinateInvariant } from '../vertex-coordinate-invariant';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const ATTRS = createBasicAttributes('test', 0, 9999);
@@ -77,6 +78,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

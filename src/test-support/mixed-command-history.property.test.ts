@@ -15,6 +15,7 @@ import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
 import type { DomainRoot } from '../ui/consistency-context';
 import { add, kinds, longKinds, prepare, type Kind, type Op } from './mixed-operations';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const opArb = fc.record({
   kind: fc.constantFrom(...kinds),
@@ -25,6 +26,7 @@ const empty = (): DomainRoot => ({
   histories: [],
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 type Snapshot = ReturnType<typeof serialize>;
 // Serialize makes a copy; clone separately so the test would detect mutation of

@@ -7,11 +7,12 @@ import { asVertexId } from '../ids';
 import { timePointYear } from '../time/time-point';
 import { createVertex } from '../vertex';
 import { checkConsistency, checkRepairConsistency, INCONSISTENCY } from './consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { isParsed, manifestToProject, parseManifest, serialize, type DomainProject } from './index';
 
 const projectOf = (histories: DomainProject['histories']): DomainProject => ({
   histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 function reopen(project: DomainProject): DomainProject {
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(project))));

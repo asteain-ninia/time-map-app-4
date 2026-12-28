@@ -36,6 +36,7 @@ import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
 import { freshIdPorts } from '../knife/fixtures';
 import { createGeoParams } from '../geo/geo-params';
 import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -49,6 +50,7 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -970,7 +972,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       ids: freshIdPorts(),
     });
     const split = applySplitProposal(movedWhole, toEditProposal(proposal, timePointYear(1500)), calendar);
-    const newId = String(proposal.newFeature.id);
+    const newId = String(proposal.newFeatures[0]!.id);
     // 1500 年の新しい片は四角。3000 年も四角のままで、元の面の動きに付いて行かない。
     expect(cited(split, newId, 1500)).toHaveLength(4);
     const at3000 = cited(split, newId, 3000).map((x) => x.split('@')[1]).sort();

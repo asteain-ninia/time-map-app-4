@@ -17,7 +17,7 @@
 // Metamorphic relations:
 //   - executeSplit re-runs checkSplittable: their sides are identical (idempotent
 //     re-validation, the "op == op" determinism contract),
-//   - smallerSide is consistent with the two side areas,
+//   - smallestPieceIndex is consistent with the two side areas,
 //   - split then merge-back (op then inverse-op): union area == original area
 //     (op . op^-1 == identity, up to quantization),
 //   - save -> load == identity: a JSON serialize/deserialize of the produced
@@ -44,7 +44,7 @@ import { buildForest } from '../hierarchy/forest';
 import { isMultiPolygonValid, type GeoMultiPolygon, union, isOk } from '../geometry/index';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { SPLIT_CHECK_STATUS, checkSplittable, executeSplit, smallestPieceIndex, type SplitSide } from '../knife/split-geometry';
-import { INHERITANCE_SIDE, createInheritanceChoiceAt, assembleSplitProposal, createInheritanceChoice } from '../knife/proposal';
+import { assembleSplitProposal, createInheritanceChoiceAt } from '../knife/proposal';
 import { MERGE_STATUS, buildMergeProposal } from '../merge/proposal';
 import { parentNone, parentCreate, parentExisting, propertyNew, propertyInherit } from '../merge/decision';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
@@ -65,6 +65,7 @@ import { quantizeCoordinate as quantizeCoordinate31004 } from '../geometry/index
 import { normalizeCoordinate as normalizeCoordinate31004 } from '../geo/index';
 import type { VertexId as VertexId31004 } from '../ids';
 import { unwrapRing as unwrapRing41001, alignMultiPolygon as alignMultiPolygon41001, referenceLonForMultiPolygon as referenceLonForMultiPolygon41001 } from '../geo/index';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -334,15 +335,15 @@ export function applySplit(world: World, cmd: { leafPick: number; frac: number }
   }
   expect(exec).toBeDefined();
   if (exec === undefined) return world;
-  expect(JSON.stringify(exec.sideA.area)).toBe(JSON.stringify(check.sideA.area));
-  expect(JSON.stringify(exec.sideB.area)).toBe(JSON.stringify(check.sideB.area));
+  expect(JSON.stringify(exec.pieces[0]!.area)).toBe(JSON.stringify(check.pieces[0]!.area));
+  expect(JSON.stringify(exec.pieces[1]!.area)).toBe(JSON.stringify(check.pieces[1]!.area));
 
   // Metamorphic op∘inverse-op (HB3-5/19 n-way): the SUM of every piece's filled area
   // ≈ the original filled area (片落とし禁止). A cut crossing a concave / multiply-split
   // leaf may now yield k+1 pieces, so we conserve area over ALL pieces, not just 2 sides.
   const beforeMp = resolveLeafShape(leaf.shape, world.store)!;
   const beforeArea = mpFilledArea(beforeMp);
-  const pieces = check.pieces ?? [check.sideA, check.sideB];
+  const pieces = check.pieces;
   if (beforeArea > 0) {
     const reArea = pieces.reduce((sum, p) => sum + mpFilledArea(p.area), 0);
     expect(Math.abs(reArea - beforeArea) / beforeArea).toBeLessThan(1e-3);
@@ -353,11 +354,9 @@ export function applySplit(world: World, cmd: { leafPick: number; frac: number }
     store: world.store.byId,
     result: {
       pieces,
-      sideA: check.sideA,
-      sideB: check.sideB,
       edgeCuts: exec.edgeCuts,
     },
-    choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+    choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: ATTRS, color: COLOR },
     ids: idPorts(),
   });
@@ -473,7 +472,7 @@ export function worldToProject(world: World): DomainProject {
     );
     return { featureId: f.id, series: { entries: [e0, e1] } };
   });
-  return { histories, settings: PROJECT_SETTINGS, baseMap: BASE_MAP };
+  return { histories, settings: PROJECT_SETTINGS, baseMap: BASE_MAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 /** save ∘ load through the REAL persistence path; returns the reloaded project. */
@@ -528,7 +527,7 @@ export const cmd1004Arb: fc.Arbitrary<Cmd1004> = fc.oneof(
 // propertyNew, and the per-op/JSON/persistence/undo/anchor invariants. They
 // NEVER exercise three live code paths:
 //
-//   (P1) INHERITANCE_SIDE.B splits — assembleSplitProposal swaps which side
+//   (P1) piece-index 1 splits — assembleSplitProposal swaps which side
 //        keeps the feature id (inheritSide := sideB, newSide := sideA). The
 //        vertex pool is built new-side-first vs A-first, so the seam-id reuse
 //        ordering differs; a defect there would surface only with side B.
@@ -605,13 +604,13 @@ export function applySplitOriented(
   expect(exec).toBeDefined();
   if (exec === undefined) return world;
   // Determinism: re-validation reproduces the sides exactly (op == op).
-  expect(JSON.stringify(exec.sideA.area)).toBe(JSON.stringify(check.sideA.area));
-  expect(JSON.stringify(exec.sideB.area)).toBe(JSON.stringify(check.sideB.area));
+  expect(JSON.stringify(exec.pieces[0]!.area)).toBe(JSON.stringify(check.pieces[0]!.area));
+  expect(JSON.stringify(exec.pieces[1]!.area)).toBe(JSON.stringify(check.pieces[1]!.area));
 
   // op ∘ inverse-op: union of the two sides ≈ the pre-split filled area, for
   // EITHER inheritance side (the union is side-choice-independent).
   const beforeArea = leafFilledArea(leaf, world.store);
-  const reunited = union(check.sideA.area, check.sideB.area);
+  const reunited = union(check.pieces[0]!.area, check.pieces[1]!.area);
   expect(isOk(reunited)).toBe(true);
   if (isOk(reunited) && beforeArea > 0) {
     const reArea = mpFilledArea(reunited.result);
@@ -621,15 +620,15 @@ export function applySplitOriented(
   const proposal = assembleSplitProposal({
     target: leaf,
     store: world.store.byId,
-    result: { sideA: check.sideA, sideB: check.sideB, edgeCuts: exec.edgeCuts },
-    choice: createInheritanceChoice(cmd.sideB ? INHERITANCE_SIDE.B : INHERITANCE_SIDE.A),
+    result: { pieces: [check.pieces[0]!, check.pieces[1]!], edgeCuts: exec.edgeCuts },
+    choice: createInheritanceChoiceAt(cmd.sideB ? 1 : 0),
     nonInherited: { attributes: ATTRS, color: COLOR },
     ids: idPorts(),
   });
   // The inheritor keeps the ORIGINAL feature id regardless of side choice.
   expect(proposal.inheritorFeatureId).toBe(leaf.id);
   const inheritor = withLeafShape(leaf, proposal.inheritorShape);
-  const newLeaf = proposal.newFeature;
+  const newLeaf = proposal.newFeatures[0]!;
 
   const nextFeatures = world.features.slice();
   nextFeatures[idx] = inheritor;
@@ -745,11 +744,11 @@ export const anchorCmdArb: fc.Arbitrary<AnchorCmd> = fc.oneof(
 //        onto itself, the source aggregate must vanish (deletedIds), and 派生集約 =
 //        子の和 must hold over the K+1 children. Two-kind targeting is never tested.
 //
-//   (M2) smallerSide-driven inheritance (FR-93): drive INHERITANCE_SIDE from
-//        `smallerSide(exec, KNIFE_TEST_GEO)` — the real preview the UI seeds — and assert the
+//   (M2) smallestPieceIndex-driven inheritance (FR-93): choose the piece index from
+//        `smallestPieceIndex(exec, KNIFE_TEST_GEO)` — the real preview the UI seeds — and assert the
 //        inheritor side's resolved filled area is ≤ the new feature's. Every earlier
 //        seed used a fixed/random side, never the area-derived preview, so a defect
-//        wiring smallerSide → inheritance choice would slip through.
+//        wiring smallestPieceIndex → inheritance choice would slip through.
 //
 //   (M3) Multi-segment ZIG-ZAG open cut (a W that crosses the outer boundary FOUR
 //        times): countBoundaryTransits must count ≥4 transits, and when accepted the
@@ -803,7 +802,7 @@ export function worldToProject21003(
     );
     return { featureId: f.id, series: { entries: [e0, e1] } };
   });
-  return { histories, settings: PROJECT_SETTINGS, baseMap: BASE_MAP };
+  return { histories, settings: PROJECT_SETTINGS, baseMap: BASE_MAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 // --- (M4) stateful model whose WORLD KEEPS AGGREGATES (forest battery) -------
@@ -919,8 +918,8 @@ export function forestSplit(world: ForestWorld, cmd: { leafPick: number; frac: n
   const proposal = assembleSplitProposal({
     target: leaf,
     store: world.store.byId,
-    result: { sideA: check.sideA, sideB: check.sideB, edgeCuts: exec.edgeCuts },
-    choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+    result: { pieces: [check.pieces[0]!, check.pieces[1]!], edgeCuts: exec.edgeCuts },
+    choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: ATTRS, color: COLOR },
     ids: idPorts(),
   });
@@ -928,7 +927,7 @@ export function forestSplit(world: ForestWorld, cmd: { leafPick: number; frac: n
   // (proposal.newFeature already carries the original's parentId).
   const inheritor = withLeafShape(leaf, proposal.inheritorShape);
   const nextFeatures = world.features.map((f) => (f.id === leaf.id ? inheritor : f));
-  nextFeatures.push(proposal.newFeature);
+  nextFeatures.push(proposal.newFeatures[0]!);
   const nextStore = createVertexStore([...world.store.byId.values(), ...proposal.vertices]);
   return { features: nextFeatures, store: nextStore };
 }
@@ -1141,12 +1140,12 @@ export const coupledCmdArb: fc.Arbitrary<CoupledCmd> = fc.oneof(
 //     no earlier seed combines.
 //
 // Earlier seeds drive the split inheritance side either FIXED, by a coin flip, or
-// (in seed=21003 §M2) by `smallerSide` in ISOLATION on a single op. They NEVER:
-//   - chain a smallerSide-DRIVEN split into a merge-BACK (FR-93 preview → op →
-//     inverse-op), so a defect wiring `smallerSide` → inheritance choice that only
+// (in seed=21003 §M2) by `smallestPieceIndex` in ISOLATION on a single op. They NEVER:
+//   - chain a smallestPieceIndex-DRIVEN split into a merge-BACK (FR-93 preview → op →
+//     inverse-op), so a defect wiring `smallestPieceIndex` → inheritance choice that only
 //     shows up when the chosen inheritor is later fed to a merge would slip through;
 //   - run a stateful model whose SPLIT cut is a random DIAGONAL (not axis-aligned)
-//     AND whose inheritance side is `smallerSide`-driven, with the full world
+//     AND whose inheritance side is `smallestPieceIndex`-driven, with the full world
 //     invariant battery + a REAL U14 persistence round-trip + an undo stack after
 //     EVERY op (seed=31001/31002 stateful cuts were vertical or H/V only);
 //   - assert the anchor-series op∘inverse-op relation `setEnd(x) ∘ setEnd(null)`
@@ -1155,14 +1154,14 @@ export const coupledCmdArb: fc.Arbitrary<CoupledCmd> = fc.oneof(
 //
 // This block opens those three:
 //
-//   (Y1) smallerSide-driven split → merge-back (op ∘ inverse-op): cut a holey leaf,
-//        choose the inheritor = `smallerSide(exec, KNIFE_TEST_GEO)`, assert the inheritor's resolved
+//   (Y1) smallestPieceIndex-driven split → merge-back (op ∘ inverse-op): cut a holey leaf,
+//        choose the inheritor = `smallestPieceIndex(exec, KNIFE_TEST_GEO)`, assert the inheritor's resolved
 //        filled area ≤ the new feature's (FR-93小さい方), then merge the two products
 //        back and assert the merged filled area == the original (no area lost across
-//        the smallerSide → split → merge round-trip). Both products' shapes must
+//        the smallestPieceIndex → split → merge round-trip). Both products' shapes must
 //        alternate + cite only finite, existing vertices, and the result leaf too.
 //
-//   (Y2) DIAGONAL-cut + smallerSide stateful model: SPLIT draws a random diagonal
+//   (Y2) DIAGONAL-cut + smallestPieceIndex stateful model: SPLIT draws a random diagonal
 //        line across the leaf bbox and inherits the smaller side; MERGE folds two
 //        leaves; UNDO pops the stack. After EVERY applied op the whole-world battery
 //        runs (alternation / valid MP / finite / dangling-free / unique ids), a REAL
@@ -1183,7 +1182,7 @@ export const coupledCmdArb: fc.Arbitrary<CoupledCmd> = fc.oneof(
 export const SEED_31003 = 31003;
 export const RUNS_31003 = 500;
 
-// --- (Y2) diagonal-cut + smallerSide stateful model -------------------------
+// --- (Y2) diagonal-cut + smallestPieceIndex stateful model -------------------------
 
 export type Cmd31003 =
   | {
@@ -1213,7 +1212,7 @@ export const cmd31003Arb: fc.Arbitrary<Cmd31003> = fc.oneof(
 /**
  * Split a chosen leaf with a random DIAGONAL line (enters left, exits right,
  * piercing offsets t0/t1 on the two vertical bbox edges), inheriting the
- * smallerSide. Distinct from applySplit (vertical) and applySplitOriented (H/V).
+ * smallestPieceIndex. Distinct from applySplit (vertical) and applySplitOriented (H/V).
  */
 export function applySplitDiagonal(
   world: World,
@@ -1243,14 +1242,14 @@ export function applySplitDiagonal(
   expect(exec).toBeDefined();
   if (exec === undefined) return world;
   // Determinism: re-validation reproduces the sides exactly (op == op).
-  expect(JSON.stringify(exec.sideA.area)).toBe(JSON.stringify(check.sideA.area));
-  expect(JSON.stringify(exec.sideB.area)).toBe(JSON.stringify(check.sideB.area));
+  expect(JSON.stringify(exec.pieces[0]!.area)).toBe(JSON.stringify(check.pieces[0]!.area));
+  expect(JSON.stringify(exec.pieces[1]!.area)).toBe(JSON.stringify(check.pieces[1]!.area));
 
   // op ∘ inverse-op (HB3-5/19 n-way): the SUM of every piece's filled area ≈ the
   // pre-split filled area (片落とし禁止). A diagonal cut across a previously-split
   // (concave) leaf may now yield k+1 pieces, so conserve area over ALL pieces.
   const beforeArea = leafFilledArea(leaf, world.store);
-  const pieces = check.pieces ?? [check.sideA, check.sideB];
+  const pieces = check.pieces;
   if (beforeArea > 0) {
     const reArea = pieces.reduce((sum, p) => sum + mpFilledArea(p.area), 0);
     expect(Math.abs(reArea - beforeArea) / beforeArea).toBeLessThan(1e-3);
@@ -1260,7 +1259,7 @@ export function applySplitDiagonal(
   const proposal = assembleSplitProposal({
     target: leaf,
     store: world.store.byId,
-    result: { pieces, sideA: check.sideA, sideB: check.sideB, edgeCuts: exec.edgeCuts },
+    result: { pieces, edgeCuts: exec.edgeCuts },
     choice: createInheritanceChoiceAt(smallestPieceIndex(exec, KNIFE_TEST_GEO)),
     nonInherited: { attributes: ATTRS, color: COLOR },
     ids: idPorts(),
@@ -1458,15 +1457,15 @@ export function selSplit(world: World, cmd: { leafPick: number; frac: number }):
   const proposal = assembleSplitProposal({
     target: leaf,
     store: world.store.byId,
-    result: { sideA: check.sideA, sideB: check.sideB, edgeCuts: exec.edgeCuts },
-    choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+    result: { pieces: [check.pieces[0]!, check.pieces[1]!], edgeCuts: exec.edgeCuts },
+    choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: ATTRS, color: COLOR },
     ids: idPorts(),
   });
   const inheritor = withLeafShape(leaf, proposal.inheritorShape);
   const nextFeatures = world.features.slice();
   nextFeatures[idx] = inheritor;
-  nextFeatures.push(proposal.newFeature);
+  nextFeatures.push(proposal.newFeatures[0]!);
   const nextStore = createVertexStore([...world.store.byId.values(), ...proposal.vertices]);
   return { next: { features: nextFeatures, store: nextStore }, remap: proposal.vertexRemap };
 }
@@ -1718,8 +1717,8 @@ export function seamApplySplit(world: World, cmd: SeamCmd): World {
   expect(exec).toBeDefined();
   if (exec === undefined) return world;
   // op == op.
-  expect(JSON.stringify(exec.sideA.area)).toBe(JSON.stringify(check.sideA.area));
-  expect(JSON.stringify(exec.sideB.area)).toBe(JSON.stringify(check.sideB.area));
+  expect(JSON.stringify(exec.pieces[0]!.area)).toBe(JSON.stringify(check.pieces[0]!.area));
+  expect(JSON.stringify(exec.pieces[1]!.area)).toBe(JSON.stringify(check.pieces[1]!.area));
   // op ∘ inverse-op: union recovers the pre-split area. Compute the pre-split area
   // from the SEAM-ALIGNED resolved shape: the raw resolved mp of a straddling leaf
   // is split across the ±360° fold, so its planar shoelace area is meaningless until
@@ -1729,7 +1728,7 @@ export function seamApplySplit(world: World, cmd: SeamCmd): World {
   );
   // HB3-5/19 n-way: conserve area over ALL pieces (a seam cut on a concave/evolved leaf
   // may yield k+1 pieces, not 2 sides).
-  const pieces = check.pieces ?? [check.sideA, check.sideB];
+  const pieces = check.pieces;
   if (beforeArea > 0) {
     const reArea = pieces.reduce((sum, p) => sum + mpFilled41001(p.area), 0);
     expect(Math.abs(reArea - beforeArea) / beforeArea).toBeLessThan(2e-3);
@@ -1738,8 +1737,8 @@ export function seamApplySplit(world: World, cmd: SeamCmd): World {
   const proposal = assembleSplitProposal({
     target: leaf,
     store: world.store.byId,
-    result: { pieces, sideA: check.sideA, sideB: check.sideB, edgeCuts: exec.edgeCuts },
-    choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+    result: { pieces, edgeCuts: exec.edgeCuts },
+    choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: ATTRS, color: COLOR },
     ids: idPorts(),
   });

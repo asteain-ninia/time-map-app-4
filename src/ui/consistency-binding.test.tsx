@@ -73,6 +73,7 @@ import { editRejectionMessage, ringShapeViolationsIntroduced } from './ring-hier
 import { formatTimePoint } from './timeline/time-display';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -86,6 +87,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -338,7 +340,6 @@ describe('createLiveAddBinding', () => {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newSide.feature.shape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: [...inheritor.vertices, ...newSide.vertices],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -734,9 +735,8 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
     const { createOpenKnifeLine } = await import('../domain/knife/knife-line');
     const { executeSplit } = await import('../domain/knife/split-geometry');
     const {
-      createInheritanceChoice,
+      createInheritanceChoiceAt,
       toEditProposal,
-      INHERITANCE_SIDE,
     } = await import('../domain/knife/proposal');
     const { createCoordinate } = await import('../domain/coordinate');
 
@@ -760,7 +760,7 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
       target: feature,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
@@ -778,7 +778,7 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
     if (outcome.status === PROCESS_STATUS.Committed) {
       root = outcome.state;
       const cmdResult = outcome.command.execute(root).result;
-      expect(cmdResult.created.has(split.newFeature.id)).toBe(true);
+      expect(cmdResult.created.has(split.newFeatures[0]!.id)).toBe(true);
       expect(cmdResult.survived.has(feature.id)).toBe(true);
     }
   });
@@ -808,7 +808,6 @@ describe('makeCommand finding5 — split created set includes the new feature', 
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: inheritorSub.feature.shape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: [...inheritor.vertices, ...newSide.vertices],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -1831,12 +1830,9 @@ describe('wired 編集→削除 / Delete key deletes the active feature (bughunt
 // silently DROPPING uiSettings:
 //   - the U06 difference write-back on conflict resolution
 //   - createDeleteFeatureCommandForRoot (:966, 全錨削除)
-// On a loaded project carrying a persisted palette (ocean), that drop made
-// paletteFromRoot fall back to DEFAULT_PALETTE (recolor-binding.ts の
-// paletteFromRoot) and, since readDomainPalette returns undefined for a
-// uiSettings-less root, the store mirror SKIPPED — so a later auto-recolor
-// painted with DEFAULT and a save wrote
-// "ocean 設定 + default 色" to disk. These FAIL on the pre-fix literals.
+// On a loaded project carrying a persisted palette (ocean), a later auto-recolor
+// then painted with the default palette and a save wrote "ocean 設定 + default 色"
+// to disk.
 const UI_OCEAN: UiSettings = {
   project: {
     ...DEFAULT_PROJECT_SETTINGS,
@@ -1864,7 +1860,7 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     expect(first.status).toBe(PROCESS_STATUS.Committed);
     if (first.status === PROCESS_STATUS.Committed) root = first.state;
     // The add preserved uiSettings (guarded by apply-proposal's own regression).
-    expect(root.uiSettings?.project.defaultPaletteTheme).toBe('ocean');
+    expect(root.uiSettings.project.defaultPaletteTheme).toBe('ocean');
 
     const b = squareLeaf('f-b', 'vb', 1, 1); // overlaps f-a → conflict + difference trim
     const proposal = createEditProposal(
@@ -1886,8 +1882,8 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     // the `{ histories, settings, baseMap }` literal). Red on the pre-fix code.
     const finalState = committed.command.execute(root).state;
     expect(finalState.uiSettings).toBeDefined();
-    expect(finalState.uiSettings?.project.defaultPaletteTheme).toBe('ocean');
-    expect(finalState.uiSettings?.project.customPalette).toEqual(['#112244', '#334466']);
+    expect(finalState.uiSettings.project.defaultPaletteTheme).toBe('ocean');
+    expect(finalState.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
   });
 
   it('全錨削除 (createDeleteFeatureCommandForRoot :966) keeps uiSettings — execute AND undo', () => {
@@ -1897,16 +1893,16 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(a.feature, a.vertices),
     });
-    expect(root.uiSettings?.project.defaultPaletteTheme).toBe('ocean');
+    expect(root.uiSettings.project.defaultPaletteTheme).toBe('ocean');
 
     const cmd = createDeleteFeatureCommandForRoot(root, a.feature.id);
     expect(cmd).not.toBeNull();
     // THE FIX: the whole-state-swap finalState must not drop uiSettings. Red on pre-fix.
     const out = cmd!.execute(root);
     expect(out.state.uiSettings).toBeDefined();
-    expect(out.state.uiSettings?.project.defaultPaletteTheme).toBe('ocean');
+    expect(out.state.uiSettings.project.defaultPaletteTheme).toBe('ocean');
     // Symmetric: undo restores the original root (uiSettings intact).
-    expect(cmd!.undo(out.state).state.uiSettings?.project.defaultPaletteTheme).toBe('ocean');
+    expect(cmd!.undo(out.state).state.uiSettings.project.defaultPaletteTheme).toBe('ocean');
   });
 });
 

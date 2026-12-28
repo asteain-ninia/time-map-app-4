@@ -24,7 +24,7 @@ import { createEditProposal } from '../consistency/types';
 import { createLineFeature, referencedVertexIds, type Feature } from '../feature';
 import { asFeatureId, asVertexId, type VertexId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/index';
 import { timePointYear } from '../time/time-point';
 import { createVertex, getVertex, type Vertex } from '../vertex';
@@ -69,6 +69,7 @@ const baseProject = (): DomainProject =>
     histories: [],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   });
 
 /** その年のその地物（居なければ undefined）と、その年の頂点表。 */

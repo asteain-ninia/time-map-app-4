@@ -34,6 +34,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { createShape } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
 import { featureByIdAt } from '../live-lookup';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -469,6 +470,7 @@ describe('ToolOptionBar — 合成ルートの繋ぎ方（App.tsx が渡す形�
         source: 's',
         meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
       },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const store = createSessionStore<DomainProject>({
       initialDomain: project,

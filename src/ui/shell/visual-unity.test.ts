@@ -179,8 +179,8 @@ describe('右クリックメニュー', () => {
     expect(decl(rows, 'border')).toBe('0');
   });
 
-  it('3 つの器はどれも窓の中へ収める 1 本を通す（押した位置へ直接置かない）', () => {
-    for (const file of ['shell/ContextMenu.tsx', 'map/MapContextMenu.tsx', 'timeline/RailContextMenu.tsx']) {
+  it('2 つの器はどちらも窓の中へ収める 1 本を通す（押した位置へ直接置かない）', () => {
+    for (const file of ['map/MapContextMenu.tsx', 'timeline/RailContextMenu.tsx']) {
       const source = readSourceText(resolve(uiRoot, file));
       expect(source, file).toContain('useMenuInWindow(');
       expect(source, file).toContain('style={placed.style}');

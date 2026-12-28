@@ -340,7 +340,7 @@ function dropFeatures(project: DomainProject, ids: readonly FeatureId[]): Domain
         }),
       },
     }));
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return { ...project, histories };
 }
 
@@ -368,7 +368,7 @@ function normalizeHistories(
       ? { featureId: h.featureId, series: normalizeSeries(h.series.entries, calendar) }
       : h,
   );
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return { ...project, histories };
 }
 
@@ -379,7 +379,7 @@ function dropHistories(project: DomainProject, ids: readonly FeatureId[]): Domai
   // ので、id が一致する歴史を全部落とすと、同じ id で **持ち主がちゃんと居る**重複した
   // 歴史まで巻き込んで地物が丸ごと失われていた（所有者の原則「削除以外でデータが勝手に
   // 消えるのは良くない」に反する）。判定は検出（`detectOrphanHistories`）と同じ述語。
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return {
     ...project,
     histories: project.histories.filter((h) => !(drop.has(h.featureId) && isOrphanHistory(h))),
@@ -405,7 +405,7 @@ function dropDuplicateOwnerHistories(
     seen.add(h.featureId);
     return true; // the first occurrence → keep.
   });
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return { ...project, histories };
 }
 
@@ -702,7 +702,7 @@ function materializeOrphanHistoriesWithReport(
   // 移し終えてもなお持ち主が居ない歴史は、もう中身が無い（あるいは中身が既に別の
   // 歴史を持っている）ので落とす。
   const remaining = lifted.histories.filter((h) => !isTarget(h));
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   const moved: DomainProject = { ...project, histories: remaining };
 
   // **消えた親を指す parentId を残さない**（裁定「子は最上位へ昇格」/ 決定 (1)）。
@@ -754,7 +754,7 @@ function moveRecordsToOwnSeries(
 ): { readonly project: DomainProject; readonly discarded: number } {
   const lifted = liftRecordsToOwnSeries(project.histories, calendar);
   if (lifted.histories === project.histories) return { project, discarded: 0 };
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return { project: { ...project, histories: lifted.histories }, discarded: lifted.discarded };
 }
 
@@ -792,7 +792,7 @@ export function autoRepairOnLoad(project: DomainProject, calendar: Calendar): Au
   const after = new Set<FeatureHistory>(lifted.histories);
   if (project.histories.some((h) => isOrphanHistory(h) && !after.has(h))) return unchanged;
   return {
-    // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+    // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
     project: { ...project, histories: lifted.histories },
     createdCount: lifted.createdIds.length,
     mergedCount: lifted.mergedIds.length,

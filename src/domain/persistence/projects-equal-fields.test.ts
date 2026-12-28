@@ -101,7 +101,7 @@ describe('projectsEqual は欄ごとの違いを見る', () => {
     }
   });
 
-  it('画面設定の各欄の違いと、節そのものの有無', () => {
+  it('画面設定の各欄の違い', () => {
     const base = baseProject();
     const changes: readonly Partial<UiSettings['project']>[] = [
       { projectName: 'h' },
@@ -126,22 +126,6 @@ describe('projectsEqual は欄ごとの違いを見る', () => {
       const uiSettings: UiSettings = { project: { ...UI_PROJECT, ...change } };
       expect(projectsEqual(base, { ...base, uiSettings }), JSON.stringify(change)).toBe(false);
     }
-    const withoutUi: DomainProject = {
-      histories: base.histories,
-      settings: base.settings,
-      baseMap: base.baseMap,
-      snapMarks: [{ at: timePointYear(10), from: asVertexId('v-from'), to: asVertexId('v-to') }],
-      selectionRenames: [
-        {
-          ownerFeatureId: asFeatureId('leaf-a'),
-          at: timePointYearMonth(10, 6),
-          from: asVertexId('v-from'),
-          to: asVertexId('v-to'),
-        },
-      ],
-    };
-    expect(projectsEqual(base, withoutUi)).toBe(false);
-    expect(projectsEqual(withoutUi, base)).toBe(false);
   });
 
   it('吸着の書き置きの各欄の違い', () => {

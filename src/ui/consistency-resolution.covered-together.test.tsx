@@ -25,7 +25,7 @@ import { createCoordinate } from '../domain/coordinate';
 import { createLeafFeature, FEATURE_KIND, type LeafFeature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -74,7 +74,7 @@ function history(id: string, anchors: readonly (readonly [number, ReturnType<typ
   };
 }
 
-const rootOf = (...histories: FeatureHistory[]): DomainRoot => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP });
+const rootOf = (...histories: FeatureHistory[]): DomainRoot => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS });
 
 /** `keep` を残して `trim` を削る 1 行。重なりは `from` から `until` まで続き、`slices` の年にどちらかの形が変わる。 */
 function row(keep: string, trim: string, from: number, slices: readonly number[] = [from], until: number | null = null): ResolutionRow {

@@ -73,6 +73,7 @@ import { PropertyDraftStatusStore } from '../property/draft-status';
 import { PropertyDraftConfirm } from '../property/PropertyDraftConfirm';
 import { Sidebar } from './Sidebar';
 import { buildSidebarContent } from './SidebarContent';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -87,6 +88,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

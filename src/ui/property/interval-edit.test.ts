@@ -30,7 +30,7 @@ import {
   detectRecordsOutsideOwnSeries,
   repairOptionsFor,
 } from '../../domain/persistence/index';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, pointFeature } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, pointFeature } from '../../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
@@ -184,7 +184,7 @@ function entry(seed: number, start: number, end: number | null = null): AnchorEn
 /** 系列 1 本だけの世界で、`year` 年に終わりを打つ錨を引く。 */
 function targetOf(series: AnchorSeries, year: number): ReturnType<typeof endHereTargetOf> {
   const history: FeatureHistory = { featureId: fid('own'), series };
-  const root: DomainProject = { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  const root: DomainProject = { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
   return endHereTargetOf(root, fid('own'), timePointYear(year), greg);
 }
 
@@ -229,7 +229,7 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
 
   it('どの年からも無くなった地物は、その年にはもう存在しないと言う（空の系列は読み込みの検査が止める）', () => {
     const empty: AnchorSeries = { entries: [] };
-    const none: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    const none: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     expect(endHereTargetOf(none, fid('own'), timePointYear(170), greg)).toEqual({
       kind: 'refused',
       message: goneAt(170),
@@ -238,6 +238,7 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
       histories: [{ featureId: fid('own'), series: empty }],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     expect(checkConsistency(project, CAL).inconsistencies.map((inc) => inc.detail)).toContain('INV-5');
   });
@@ -296,6 +297,7 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const conflicts = checkConsistency(project, CAL).inconsistencies.filter(
       (inc) => inc.kind === INCONSISTENCY.TimeConflict,
@@ -339,6 +341,7 @@ function nestedFile(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -373,6 +376,7 @@ function lodgedFile(ownSpans: ReadonlyArray<readonly [number, number | null]>): 
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

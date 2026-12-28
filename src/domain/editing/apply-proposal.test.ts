@@ -38,6 +38,7 @@ import type { SplitEditProposal } from '../knife/proposal';
 import type { DrillEditProposal } from '../drill/proposal';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -52,6 +53,7 @@ function emptyProject(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -162,7 +164,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: splitVertices,
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -207,7 +208,6 @@ describe('applySplitProposal', () => {
         inheritorFeatureId: asFeatureId('child'),
         inheritorShape: createShape([createTerritoryRing(asRingId('r-child-2'), ['c0', 'c1'].map(asVertexId))]),
         newFeatures: [newSide.feature],
-        newFeature: newSide.feature,
         vertices: [...child.vertices, ...newSide.vertices],
         vertexRemap: new Map(),
         sharedEdgeCuts: [],
@@ -284,7 +284,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: target.feature.id,
       inheritorShape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: [svNew, ...newSide.vertices.filter((v) => v.id !== svNew.id)],
       vertexRemap: new Map([[asVertexId('sv'), asVertexId('sv-new')]]),
       sharedEdgeCuts: [],
@@ -368,7 +367,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: target.feature.id,
       inheritorShape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: [cut0, ...newSide.vertices],
       vertexRemap: new Map(),
       sharedEdgeCuts: [
@@ -459,7 +457,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: target.feature.id,
       inheritorShape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: [cut3, cut7, ...newSide.vertices],
       vertexRemap: new Map(),
       // Listed REVERSED on purpose (cut7 first): the splice must order by edge parameter.
@@ -561,7 +558,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
       newFeatures: [newSideFeature],
-      newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -613,7 +609,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
       newFeatures: [newSideFeature],
-      newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -690,7 +685,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
       newFeatures: [newSideFeature],
-      newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -747,7 +741,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
       newFeatures: [newSideFeature],
-      newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],

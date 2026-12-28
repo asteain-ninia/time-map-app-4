@@ -12,6 +12,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { AGGREGATE_MOVE_BLOCK, aggregateMoveAt, aggregateMoveBlock } from '../map/aggregate-move';
 import { buildSyntheticAggregateMoveProject, SYNTHETIC_MOVE_IDS as IDS } from './synthetic-project';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 
@@ -25,6 +26,7 @@ function base(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

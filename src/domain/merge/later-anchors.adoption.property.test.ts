@@ -56,7 +56,7 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { existenceDiff, existenceIndexOf, existingSliceAt } from '../hierarchy/existence';
 import { recordsLeftWithoutExistence } from '../hierarchy/fixtures-existence';
 import { checkConsistency, NEVER_EXISTS_DETAIL } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-time';
 import { timePointYear } from '../time/time-point';
@@ -135,7 +135,7 @@ function buildWorld(r: () => number): DomainProject {
     if (parent === 'U') uKids.push(id);
   }
   if (uKids.length > 0) histories.push(ownHistory(aggregate('U'), [], renameAt()));
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 /**

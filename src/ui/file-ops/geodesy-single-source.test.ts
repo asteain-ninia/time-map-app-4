@@ -48,7 +48,7 @@ function geodesyValues(value: unknown, path = ''): Record<string, unknown> {
 /** 書き換えて読み込みの境界へ渡すための、生のマニフェストの形。 */
 interface RawManifest {
   settings: { project: Record<string, unknown> };
-  ui?: { project: Record<string, unknown> };
+  ui: { project: Record<string, unknown> };
 }
 
 const SQUARE_ID = 'sq';
@@ -111,27 +111,14 @@ describe('測地の値の置き場は ui.project の 1 か所だけ（B326）', 
   it('settings.project.geo が ui.project と違う値でも、E2E の観測の面積は ui.project の値で測る', () => {
     const raw = rawManifestOf(projectWithSquare());
     raw.settings.project['geo'] = { equatorKm: 20000, flattening: 0.5 };
-    raw.ui!.project['equatorLengthKm'] = 30000;
-    raw.ui!.project['flattening'] = 0.1;
+    raw.ui.project['equatorLengthKm'] = 30000;
+    raw.ui.project['flattening'] = 0.1;
 
     const project = load(raw);
     const report = leafReport(project, AT, { ids: [SQUARE_ID] });
 
     expect(report.entries[0]!.areaKm2).toBe(squareAreaKm2(project, 30000, 0.1));
     expect(report.entries[0]!.areaKm2).not.toBe(squareAreaKm2(project, 20000, 0.5));
-  });
-
-  it('ui の無いファイルは設定の既定で測る（settings.project.geo から値を移さない）', () => {
-    const raw = rawManifestOf(projectWithSquare());
-    raw.settings.project['geo'] = { equatorKm: 20000, flattening: 0.5 };
-    delete raw.ui;
-
-    const project = load(raw);
-    const report = leafReport(project, AT, { ids: [SQUARE_ID] });
-
-    expect(report.entries[0]!.areaKm2).toBe(
-      squareAreaKm2(project, DEFAULT_PROJECT_SETTINGS.equatorLengthKm, DEFAULT_PROJECT_SETTINGS.flattening),
-    );
   });
 
   it.each([
@@ -143,8 +130,8 @@ describe('測地の値の置き場は ui.project の 1 か所だけ（B326）', 
   ])('settings.project.geo（%s）は読むときに捨てて開き、保存し直すと書かない', (_label, geo) => {
     const raw = rawManifestOf(projectWithSquare());
     raw.settings.project['geo'] = geo;
-    raw.ui!.project['equatorLengthKm'] = 30000;
-    raw.ui!.project['flattening'] = 0.1;
+    raw.ui.project['equatorLengthKm'] = 30000;
+    raw.ui.project['flattening'] = 0.1;
 
     expect(geodesyValues(serialize(load(raw)))).toEqual({
       'ui.project.equatorLengthKm': 30000,
@@ -159,8 +146,8 @@ describe('測地の値の置き場は ui.project の 1 か所だけ（B326）', 
         fc.double({ min: FLATTENING_MIN, max: FLATTENING_MAX, noNaN: true }),
         (equatorLengthKm, flattening) => {
           const raw = rawManifestOf(buildEmptyProject());
-          raw.ui!.project['equatorLengthKm'] = equatorLengthKm;
-          raw.ui!.project['flattening'] = flattening;
+          raw.ui.project['equatorLengthKm'] = equatorLengthKm;
+          raw.ui.project['flattening'] = flattening;
 
           expect(geodesyValues(serialize(load(raw)))).toEqual({
             'ui.project.equatorLengthKm': equatorLengthKm,

@@ -337,7 +337,7 @@ export function buildKnifePrimitives(
     state.phase === KNIFE_PHASE.ChoosingInheritor ||
     state.phase === KNIFE_PHASE.EnteringProperties
   ) {
-    const pieces = state.result.pieces ?? [state.result.sideA, state.result.sideB];
+    const pieces = state.result.pieces;
     const inherit =
       state.phase === KNIFE_PHASE.ChoosingInheritor
         ? state.selectedIndex

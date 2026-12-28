@@ -242,7 +242,7 @@ recordScenario(SAMPLE_ID, {
     expect(featureAtYear(saved, ROME_ENDS, String(vatican!.id)), `${yearText(ROME_ENDS)}のバチカン市国`).toEqual(vatican);
     expect(coordinatesAt(ROME_ENDS, outer[0]!.vertexIds), `${yearText(ROME_ENDS)}のバチカン市国の頂点の位置`).toEqual(drawn);
     // 設定の 3 つの値。
-    expect(saved.uiSettings?.project).toMatchObject({
+    expect(saved.uiSettings.project).toMatchObject({
       zoomMax: Number(SETTINGS.zoomMax),
       equatorLengthKm: Number(SETTINGS.equatorLengthKm),
       flattening: Number(SETTINGS.flattening),

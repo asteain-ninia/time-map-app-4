@@ -1,7 +1,7 @@
 // アプリ側の設定ファイル（userData の JSON 1 枚）の読み書きを固定する。
 //
 // **守りたいのは「壊れていても起動を止めない」こと**（増分 6 の手直し / 決定 (2)）。
-// 初回はファイルが無いのがふつうで、それは異常ではない。古い版・新しい版・壊れた JSON も
+// 初回はファイルが無いのがふつうで、それは異常ではない。壊れた JSON や手で書き換えた値も
 // 既定へ倒す ―― 覚え書き 1 つのためにアプリが起動しないのは割に合わない。
 
 import { describe, expect, it } from 'vitest';
@@ -150,11 +150,10 @@ describe('自動保存の間隔と世代数（増分 8D）', () => {
     );
   });
 
-  it('世代数の下限は 2。下限を上げる前のファイルの 1 は 2 として読む（既定の 10 へ倒さない）', () => {
+  it('世代数の下限は 2。下限より小さい値は、ほかの範囲外の値と同じく既定で読む', () => {
     expect(BACKUP_GENERATIONS_RANGE.min).toBe(2);
-    expect(parseAppPrefs('{"backupGenerations":1}').backupGenerations).toBe(2);
     expect(parseAppPrefs('{"backupGenerations":2}').backupGenerations).toBe(2);
-    // 0 以下は壊れた値なので、これまでどおり既定。
+    expect(parseAppPrefs('{"backupGenerations":1}').backupGenerations).toBe(DEFAULT_APP_PREFS.backupGenerations);
     expect(parseAppPrefs('{"backupGenerations":0}').backupGenerations).toBe(DEFAULT_APP_PREFS.backupGenerations);
   });
 });

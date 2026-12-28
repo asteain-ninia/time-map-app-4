@@ -12,7 +12,7 @@ import { aggregate, anchorOf, fid, history, leafTile } from '../domain/deletion/
 import { DELETE_REJECT } from '../domain/deletion/eligibility';
 import { createLeafFeature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
@@ -76,7 +76,7 @@ function material(groups:number, variant:Variant, years:number, cols=100, rows=5
     const f=aggregate('N');
     histories.push({featureId:fid('N'),series:{entries:grids.map((_,k)=>createAnchorEntry(anchorOf('a-N-'+k,[f],[]),timePointYear(1000+k*100),null))}});
   }
-  return {settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories};
+  return {settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories, uiSettings: DEFAULT_UI_SETTINGS};
 }
 
 const target=fid('C-5-5');

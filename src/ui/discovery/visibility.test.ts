@@ -12,7 +12,6 @@ import {
   setIndividualHidden,
   setKindVisible,
   setOpacity,
-  type FilterState,
 } from './filter-state';
 import {
   DIM_OPACITY_FACTOR,
@@ -106,14 +105,6 @@ describe('isEmphasizedByOtherAxis — 個別集合を除いた強調チャネル
     const state = setEmphasizedDepth(DEFAULT_FILTER_STATE, 2);
     expect(isEmphasizedByOtherAxis(state, meta(A, 'leaf', 3))).toBe(true);
     expect(isEmphasizedByOtherAxis(state, meta(B, 'leaf', 1))).toBe(false);
-  });
-
-  it('individual[].emphasized も「別軸」(個別集合とは別チャネル)', () => {
-    const state: FilterState = {
-      ...DEFAULT_FILTER_STATE,
-      individual: new Map([[A, { hidden: false, emphasized: true }]]),
-    };
-    expect(isEmphasizedByOtherAxis(state, meta(A, 'point', null))).toBe(true);
   });
 
   it('強調判定は「個別集合 ∪ 別軸」— 二つの述語が同じ真実を分割している', () => {

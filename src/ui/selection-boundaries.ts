@@ -82,7 +82,7 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
     function add(time: TimePoint | null): void {
       if(time!==null)timeByDay.set(normalize(time,calendar),time);
     }
-    // 古い形式で他の錨に持ち主の記録がある形でも、実際にその地物を載せる錨だけを読む。
+    // ほかの地物の歴史の錨に持ち主の記録がある形でも、実際にその地物を載せる錨だけを読む。
     for (const history of root.histories) {
       const entries = history.series.entries;
       for (const [i,entry] of entries.entries()) {

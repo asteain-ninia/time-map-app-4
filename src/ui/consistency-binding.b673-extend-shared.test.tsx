@@ -43,6 +43,7 @@ import { ANCHOR_INTERVAL_OP, buildChangeStartIntent, buildSetEndIntent } from '.
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { splitOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(false, '#111111', '#222222', '#333333');
@@ -119,6 +120,7 @@ class Session {
       histories,
       settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
   private leafAt(when: When, id: string): LeafFeature {

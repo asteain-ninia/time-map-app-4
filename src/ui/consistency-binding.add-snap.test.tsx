@@ -31,9 +31,7 @@ import { createCoordinate } from '../domain/coordinate';
 import { freshIdPorts as knifeIds } from '../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import {
-  createInheritanceChoice,
   createInheritanceChoiceAt,
-  INHERITANCE_SIDE,
   toEditProposal as splitToEdit,
 } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
@@ -53,6 +51,7 @@ import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { formatTimePoint } from './timeline/time-display';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { splitOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -93,6 +92,7 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
     autoColorDefault: true,
   },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 // 甲（K）: 0 年の四角。3000 年に右上の角 k1 を内側へ動かす（乙と重ならない向き）。
@@ -420,11 +420,11 @@ describe('分けるの新しい片の角を共有する隣が、後の年に動�
       target: A.feature,
       store: store.byId,
       result: executeSplit(A.feature, store, createOpenKnifeLine([createCoordinate(4, -5), createCoordinate(4, 15)]))!,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.B),
+      choice: createInheritanceChoiceAt(1),
       nonInherited: { attributes: createBasicAttributes('片', 0, 9999), color: COLOR },
       ids: knifeIds(),
     });
-    const piece = split.newFeature.id;
+    const piece = split.newFeatures[0]!.id;
     const proposal = splitToEdit(split, timePointYear(1000));
     let n = 0;
     const binding = createLiveKnifeBinding({
@@ -470,7 +470,7 @@ describe('分けるの新しい片の角を共有する隣が、後の年に動�
       target: S.feature,
       store: store.byId,
       result: executeSplit(S.feature, store, createOpenKnifeLine([createCoordinate(5, -11), createCoordinate(5, 1)]))!,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: createBasicAttributes('片', 0, 9999), color: COLOR },
       ids: knifeIds(),
     });
@@ -559,7 +559,7 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
     const store = createVertexStore(P.vertices);
     const result = executeSplit(P.feature, store, createOpenKnifeLine([createCoordinate(-5, 10), createCoordinate(21, 10)]));
     if (result === undefined) throw new Error('分けられない線');
-    const south = (result.pieces ?? []).findIndex((piece) => piece.area.flat(2).every((point) => point.lat <= 10));
+    const south = (result.pieces).findIndex((piece) => piece.area.flat(2).every((point) => point.lat <= 10));
     expect(south).toBeGreaterThanOrEqual(0);
     const ids = knifeIds();
     const split = splitOnScreen(root, at, {
@@ -578,7 +578,7 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
       applyToEnd(binding, proposal)(
         first.conflicts.map((conflict) => ({
           conflictId: conflict.id,
-          priorityFeatureId: split.newFeature.id,
+          priorityFeatureId: split.newFeatures[0]!.id,
           adjustFeatureId: P.feature.id,
         })),
       ),

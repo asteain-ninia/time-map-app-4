@@ -55,6 +55,7 @@ import type { DomainRoot, DomainRootAccess } from './consistency-context';
 import { introducedOverlapsDetector } from './consistency-overlap-detector';
 import { clearLiveLookupCache } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const T = timePointYear(1000);
 
@@ -98,6 +99,7 @@ function world(later: number, others: number, moving: boolean, insideHole = fals
     ],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

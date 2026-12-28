@@ -26,13 +26,13 @@ const CONTEXT: DeleteTarget = {
 };
 const NONE: DeleteTarget = { kind: DELETE_TARGET_KIND.None };
 
-function renderButton(target: DeleteTarget, editable?: boolean) {
+function renderButton(target: DeleteTarget, editable = true) {
   const onConfirm = vi.fn();
   render(
     <DeleteFeatureButton
       target={target}
       onConfirm={onConfirm}
-      {...(editable === undefined ? {} : { editable })}
+      editable={editable}
     />,
   );
   return { onConfirm };
@@ -159,6 +159,7 @@ describe('読み込みの間（B120）', () => {
       <DeleteFeatureButton
         target={ACTIVE}
         onConfirm={onConfirm}
+        editable
         refuseOpen={refuseOpen}
         resolveImpact={() => {
           throw new Error('断るなら影響を数えない');

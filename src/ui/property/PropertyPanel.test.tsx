@@ -73,7 +73,7 @@ import { existenceIndexOf } from '../../domain/hierarchy/existence';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { createEditProposal } from '../../domain/consistency/types';
 import { applyEditProposal } from '../../domain/editing/apply-proposal';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { featuresAt } from '../live-lookup';
 import { resolveGoverningSeries } from '../time/governing-series';
@@ -1882,6 +1882,7 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 

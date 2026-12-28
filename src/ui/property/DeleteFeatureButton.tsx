@@ -48,13 +48,13 @@ export interface DeleteFeatureButtonProps {
    */
   readonly onConfirm: (featureId: FeatureId) => void;
   /**
-   * 編集の権限（教訓 5.13 / K-6）。**この入力が無かったせいで、表示専用モードでも「地物を削除」
-   * だけが押せていた**（N-03）。値を変える入力 10 個は全部 disabled なのに、最も取り返しのつかない
-   * 操作だけが権限チェックをすり抜けていた。呼び出し側は `permissions.ts` の `canEdit(mode)` を渡す
-   * （ここで独自のモード判定は書かない。コンポーネントごとに判定を書くと、見た目だけ非表示で
-   * ショートカットや右クリックが残る）。省略時は true（既存の呼び出しの意味を変えないため）。
+   * 編集の権限（教訓 5.13 / K-6）。**この入力が無かったせいで、表示専用モードでも
+   * 「地物を削除」だけが押せていた**（N-03）。値を変える入力 10 個は全部 disabled なのに、
+   * いちばん取り返しのつかない操作だけが関門を素通りしていた。呼び出し側は
+   * `permissions.ts` の `canEdit(mode)` を渡す — ここで独自のモード判定を書かない
+   * （部品ごとに判定を書くと、見た目だけ非表示でショートカットや右クリックが残る）。
    */
-  readonly editable?: boolean;
+  readonly editable: boolean;
   /**
    * 消す対象の名前（分かるときだけ）。確認ダイアログに「対象: ◯◯」として出る（A8）。
    * 名前を出さない確認は「何を消すのか」が分からないので確認の体をなさない。
@@ -99,7 +99,7 @@ function targetFeatureId(target: DeleteTarget): FeatureId | null {
 }
 
 export function DeleteFeatureButton(props: DeleteFeatureButtonProps): JSX.Element {
-  const { target, onConfirm, editable = true, featureName = null } = props;
+  const { target, onConfirm, editable, featureName = null } = props;
   const featureId = targetFeatureId(target);
   // 対象があること **かつ** 編集できること (FR-85 ＋ 教訓 5.13 / K-6)。
   const enabled = featureId !== null && editable;

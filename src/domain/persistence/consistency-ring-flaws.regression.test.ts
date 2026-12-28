@@ -8,7 +8,7 @@ import { grownFlaw, NO_FLAWS, ringCoordinates, ringFlaws } from '../geometry/rin
 import { createShape, createTerritoryRing, createHoleRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex } from '../vertex';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { checkConsistency, checkRepairConsistency, detectBrokenTerritoryRings, detectWorldCirclingRings, type DomainProject } from './index';
 import { checkBeforeSave } from './pre-save';
 
@@ -21,7 +21,7 @@ function shape(id: string, points: Points, ring = 'r') {
   return { features: [feature], vertices };
 }
 function project(...histories: DomainProject['histories']): DomainProject {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 const fold = [[0,0],[20,0],[20,2],[20,19],[20,18],[20,20],[0,20]] as const;
 const square = [[0,0],[20,0],[20,20],[0,20]] as const;

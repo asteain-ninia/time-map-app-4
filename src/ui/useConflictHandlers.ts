@@ -113,9 +113,9 @@ interface PausedConflict {
    * fr100: the PAUSED proposal's anchor time, stashed so the eventual modal commit
    * recolors at the SAME time the edit anchors at (コマンドの anchorTime — the view
    * time cannot drift while the modal owns input, but the proposal time is the
-   * truth). Optional only for backward shape-compat; every setter supplies it.
+   * truth).
    */
-  readonly anchorTime?: TimePoint;
+  readonly anchorTime: TimePoint;
   /**
    * The selection preference for the eventual commit (教訓 5.11). A direct add /
    * knife commit promotes the new feature / inheritor; a commit that went THROUGH
@@ -140,7 +140,7 @@ interface PausedConflict {
    * deletion at feature-history level, not per vertex), so the modal-commit path must
    * clear them explicitly, mirroring the DIRECT survive commit's
    * recordCommit → clearVertexSelection order. Absent for every other tool
-   * (backward-compatible — a conflict commit with no owner clears nothing).
+   * (a conflict commit with no owner clears nothing).
    */
   readonly clearVertexOwner?: FeatureId;
   /**
@@ -563,7 +563,7 @@ export function useConflictHandlers({
       // Forward the paused edit's selection preference so the modal commit promotes
       // the same feature a direct commit would (教訓 5.11; was being dropped).
       // fr100: recolor at the PAUSED proposal's anchor time (stashed on the conflict
-      // state) — the fallback current time covers only a legacy-shaped state.
+      // state). The current time is only for the `null` conflict state the type allows.
       const conflictAt = conflictState?.anchorTime ?? store.getState().currentTime;
       // 止まっていたのが **追加** なら、直接の確定と同じ処理を通す（上位領域を整えられなかったら
       // 通知する）。
