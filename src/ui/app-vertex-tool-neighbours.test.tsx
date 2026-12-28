@@ -57,25 +57,29 @@ it('隣の面情報の内部へ頂点を引くと、止めている辺が赤い�
   const app = await start([leafTile('a', 0, 0, 30, 30), leafTile('b', 50, -20, 30, 70)]);
   await app.click('feature-list-item-a');
   await app.click('tool-edit.vertex');
-  const strokes: string[] = [];
-  vi.spyOn(FakeContext2D.prototype, 'stroke').mockImplementation(function record(this: FakeContext2D) {
-    strokes.push(this.strokeStyle);
+  /** canvas ごとの、最後に消してから描いた線の色。古い内容の描き直しが後から来ても、いま出ている線だけを見られる。 */
+  const strokesOf = new Map<FakeContext2D, string[]>();
+  let drawn = 0;
+  vi.spyOn(FakeContext2D.prototype, 'clearRect').mockImplementation(function clear(this: FakeContext2D) {
+    strokesOf.set(this, []);
   });
+  vi.spyOn(FakeContext2D.prototype, 'stroke').mockImplementation(function record(this: FakeContext2D) {
+    drawn += 1;
+    strokesOf.set(this, [...(strokesOf.get(this) ?? []), this.strokeStyle]);
+  });
+  const redLines = (): number =>
+    [...strokesOf.values()].flat().filter((color) => color === SLIDE_HIGHLIGHT_STYLE.stroke).length;
   const layer = screen.getByTestId('map-input-layer');
-  /** 操作の後の描画フレームで描かれた線の色。 */
-  const drawnAfter = async (operate: () => void): Promise<readonly string[]> => {
-    strokes.length = 0;
-    act(operate);
-    // 描き直しは次の描画フレームまでまとめられるので、描かれるまで待つ。GitHub の PC では既定の 1 秒で足りないことがある。
-    await act(async () => { await vi.waitFor(() => { expect(strokes.length).toBeGreaterThan(0); }, 10_000); });
-    return [...strokes];
-  };
+  /** 描き直しは次の描画フレームまでまとめられるので、`check` が通るまで待つ。GitHub の PC では既定の 1 秒で足りないことがある。 */
+  const until = (check: () => void): Promise<void> => act(async () => { await vi.waitFor(check, 10_000); });
   const press = { button: 0, buttons: 1, pointerId: 1 };
   act(() => { fireEvent.pointerDown(layer, { ...press, ...clientOf(30, 30) }); });
-  expect(await drawnAfter(() => { fireEvent.pointerMove(layer, { ...press, ...clientOf(40, 20) }); }))
-    .not.toContain(SLIDE_HIGHLIGHT_STYLE.stroke);
-  expect(await drawnAfter(() => { fireEvent.pointerMove(layer, { ...press, ...clientOf(65, 15) }); }))
-    .toContain(SLIDE_HIGHLIGHT_STYLE.stroke);
-  expect(await drawnAfter(() => { fireEvent.pointerUp(layer, { button: 0, pointerId: 1, ...clientOf(65, 15) }); }))
-    .not.toContain(SLIDE_HIGHLIGHT_STYLE.stroke);
+  const before = drawn;
+  act(() => { fireEvent.pointerMove(layer, { ...press, ...clientOf(40, 20) }); });
+  await until(() => { expect(drawn).toBeGreaterThan(before); });
+  expect(redLines()).toBe(0);
+  act(() => { fireEvent.pointerMove(layer, { ...press, ...clientOf(65, 15) }); });
+  await until(() => { expect(redLines()).toBeGreaterThan(0); });
+  act(() => { fireEvent.pointerUp(layer, { button: 0, pointerId: 1, ...clientOf(65, 15) }); });
+  await until(() => { expect(redLines()).toBe(0); });
 });
