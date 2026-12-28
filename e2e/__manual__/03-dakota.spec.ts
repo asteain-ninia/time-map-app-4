@@ -67,6 +67,8 @@ const STATE_KIND = '州';
 const BEFORE = 1888;
 /** 2 つの州が同時にできた日。 */
 const SPLIT = timePointYearMonthDay(1889, 11, 2);
+/** 分割の前日。ダコタ準州が 1 つの面のまま残っていることを確かめる。 */
+const DAY_BEFORE_SPLIT = timePointYearMonthDay(1889, 11, 1);
 /** 1 年戻したときの歴上点（同じ月日）。 */
 const BACK = timePointYearMonthDay(BEFORE, 11, 2);
 /** 地図で押す点（南側＝現在のサウスダコタの中央付近と、北側＝現在のノースダコタの中央付近）。 */
@@ -284,8 +286,19 @@ recordScenario(SAMPLE_ID, {
     // 4. ノースダコタは 1889 年 11 月 2 日から、種別「州」、上位領域はアメリカ合衆国。
     const northSeries = saved.histories.find((h) => String(h.featureId) === north)?.series;
     expect(northSeries?.entries.map((e) => e.start), 'ノースダコタの錨の始まり').toEqual([SPLIT]);
-    // 分割の前の日は、まだダコタ準州が 1 つの面のまま。
-    expect(featuresAtTime(saved, timePointYearMonthDay(1889, 11, 1)).map((f) => String(f.id))).not.toContain(north);
+    // 分割の前の日は、ノースダコタが無く、ダコタ準州が元の名前・種別・上位領域で 1 つの面のまま残る。
+    // 準州が消えていても通らないよう、存在と形の両方を見る（形は始まりのファイルと比べる）。
+    expect(featuresAtTime(saved, DAY_BEFORE_SPLIT).map((f) => String(f.id))).not.toContain(north);
+    expect(values(featureAtTime(saved, DAY_BEFORE_SPLIT, DAKOTA))).toEqual({
+      name: DAKOTA_NAME,
+      kind: TERRITORY_KIND,
+      parent: USA,
+    });
+    expect(ringsOf(featureAtTime(saved, DAY_BEFORE_SPLIT, DAKOTA))).toHaveLength(1);
+    expect(
+      historicalShapeProblems(pristine, saved, DAY_BEFORE_SPLIT),
+      `${whenText(DAY_BEFORE_SPLIT)}の姿が始まりのファイルと同じ（共有境の細分のみ許す）`,
+    ).toEqual([]);
     expect(featuresAtTime(saved, BEFORE).map((f) => String(f.id))).not.toContain(north);
     expect(values(featureAtTime(saved, SPLIT, north))).toEqual({ name: NORTH_NAME, kind: STATE_KIND, parent: USA });
     // 5. 1889 年の合衆国の下位領域に、ノースダコタとサウスダコタがある。
