@@ -13,14 +13,16 @@
 //   準備（録画の外）: 始まりのファイルを作って開き、1927 年を表示し、地図をニューファンドランドに寄せてから
 //         ノバスコシアまで入るように 1 段引く。鍵を開ける。
 //   録画: 1927 年に地図でラブラドールを押し、島と一緒に 1 つの面が選ばれることと、名前・種別・上位領域を見せる
-//         → 1934 年に種別を「委員会統治」に → 1949 年に印を付け、所属変更でカナダの下へ（帰属）、種別を「州」に
-//         → 2001 年に名前を「ニューファンドランド・ラブラドール」に → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、錨の年と年ごとの名前・種別・所属と、形が変わっていないことを
+//         → 1934 年 2 月 16 日に種別を「委員会統治」に → 1949 年 3 月 31 日に印を付け、所属変更でカナダの下へ
+//           （帰属）、種別を「州」に → 2001 年 12 月 6 日に名前を「ニューファンドランド・ラブラドール」に
+//         → 名前を付けて保存。
+//   検査（録画の後）: 保存したファイルを読み直し、錨の始まりと歴上点ごとの名前・種別・所属と、形が変わっていないことを
 //         確かめる。
 
 import { expect } from '@playwright/test';
 
 import { asFeatureId } from '../../src/domain/ids';
+import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { REPARENT_STRINGS } from '../../src/ui/reparent/strings';
@@ -47,8 +49,8 @@ import {
   topLevelIdsAtTime,
   timeDigest,
 } from './sample';
-import { jumpYear, saveAsFromMenu } from './steps';
-import { whenText } from './when';
+import { jumpDay, saveAsFromMenu } from './steps';
+import { toTimePoint, whenText, type When } from './when';
 
 const SAMPLE_ID = '05-newfoundland';
 const SAVED_FILE = '05-newfoundland-after.gimoza';
@@ -64,9 +66,12 @@ const COMMISSION = '委員会統治';
 const PROVINCE = '州';
 const NEW_NAME = 'ニューファンドランド・ラブラドール';
 const Y1927 = 1927;
-const Y1934 = 1934;
-const Y1949 = 1949;
-const Y2001 = 2001;
+/** 自治が止まり、英国が任命した委員会が治め始めた日。 */
+const COMMISSION_FROM = timePointYearMonthDay(1934, 2, 16);
+/** カナダの 10 番目の州になった日。 */
+const JOINED = timePointYearMonthDay(1949, 3, 31);
+/** 州の名前が変わった日。 */
+const RENAMED = timePointYearMonthDay(2001, 12, 6);
 /** 地図で押す点（ラブラドールの内陸。境と海岸から十分に内側）。 */
 const IN_LABRADOR = { lon: -62.0, lat: 54.0 } as const;
 /** 準備で、地図に入っていることを確かめる点（ラブラドールの北の端・島の東の端・ノバスコシアの南の端）。 */
@@ -115,18 +120,18 @@ recordScenario(SAMPLE_ID, {
     await expect(page.getByTestId('parent-value')).toHaveText(PROPERTY_STRINGS.parentNone);
     await ctx.pause(1800);
 
-    // 2. 1934 年: 選んだまま、種別を「委員会統治」にする（この年に錨ができる）。
-    await jumpYear(ctx, Y1934, { label: '1934 年へ' });
+    // 2. 1934 年 2 月 16 日: 選んだまま、種別を「委員会統治」にする（その日に錨ができる）。
+    await jumpDay(ctx, COMMISSION_FROM, { label: '1934 年 2 月 16 日へ' });
     await expect(active).toHaveText(NEWFOUNDLAND);
     await ctx.pause(1000);
     await typeIntoProperty(ctx, 'kindLabel', COMMISSION, { label: '種別を委員会統治に' });
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(Y1934)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editKind), {
-      label: '1934 年に錨を作成して保存',
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(COMMISSION_FROM)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editKind), {
+      label: '1934 年 2 月 16 日に錨を作成して保存',
     });
     await ctx.pause(1800);
 
-    // 3. 1949 年: 印を付け、所属変更でカナダの下へ（帰属）。種別を「州」にする。
-    await jumpYear(ctx, Y1949, { label: '1949 年へ' });
+    // 3. 1949 年 3 月 31 日: 印を付け、所属変更でカナダの下へ（帰属）。種別を「州」にする。
+    await jumpDay(ctx, JOINED, { label: '1949 年 3 月 31 日へ' });
     await ctx.pause(1000);
     await markInLedger(ctx, NEWFOUNDLAND, 1, { label: 'ニューファンドランドに印を付ける' });
     await ctx.pause(600);
@@ -147,18 +152,18 @@ recordScenario(SAMPLE_ID, {
     await expect(page.getByTestId('parent-value')).toHaveText(CANADA_NAME);
     await ctx.pause(1500);
     await typeIntoProperty(ctx, 'kindLabel', PROVINCE, { label: '種別を州に' });
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(Y1949)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editKind), {
-      label: '1949 年の錨を上書き保存',
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(JOINED)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editKind), {
+      label: '1949 年 3 月 31 日の錨を上書き保存',
     });
     await ctx.pause(1800);
 
-    // 4. 2001 年: 名前を「ニューファンドランド・ラブラドール」にする（この年に錨ができる）。
-    await jumpYear(ctx, Y2001, { label: '2001 年へ' });
+    // 4. 2001 年 12 月 6 日: 名前を「ニューファンドランド・ラブラドール」にする（その日に錨ができる）。
+    await jumpDay(ctx, RENAMED, { label: '2001 年 12 月 6 日へ' });
     await expect(active).toHaveText(NEWFOUNDLAND);
     await ctx.pause(1000);
     await typeIntoProperty(ctx, 'name', NEW_NAME, { label: '名前を打つ' });
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(Y2001)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editName), {
-      label: '2001 年に錨を作成して保存',
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(RENAMED)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editName), {
+      label: '2001 年 12 月 6 日に錨を作成して保存',
     });
     await ctx.pause(2000);
     await ctx.press('Escape', { label: '選びを外す' });
@@ -170,38 +175,39 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(Y2001));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(RENAMED));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査）。
     expectSampleFileClean(report);
     // 地物は 3 つのまま。
     expect(saved.histories).toHaveLength(3);
-    // ニューファンドランドの錨は 1927・1934・1949・2001 年の 4 本。
+    // ニューファンドランドの錨は 1927 年と、1934・1949・2001 年の出来事の日の 4 本
+    // （1927 年の判断の日は資料で 3 月 1 日と 4 月 1 日の 2 通りあるので、年だけのまま）。
     const history = saved.histories.find((h) => h.featureId === NEWFOUNDLAND);
-    expect(history?.series.entries.map((e) => e.start.year)).toEqual([Y1927, Y1934, Y1949, Y2001]);
-    const nf = (year: number) => featuresAtTime(saved, year).find((f) => f.id === NEWFOUNDLAND);
-    const expected: readonly (readonly [number, string, string, boolean])[] = [
+    expect(history?.series.entries.map((e) => e.start)).toEqual([Y1927, COMMISSION_FROM, JOINED, RENAMED].map(toTimePoint));
+    const nf = (at: When) => featuresAtTime(saved, at).find((f) => f.id === NEWFOUNDLAND);
+    const expected: readonly (readonly [When, string, string, boolean])[] = [
       [Y1927, NEWFOUNDLAND_NAME, DOMINION, false],
-      [1933, NEWFOUNDLAND_NAME, DOMINION, false],
-      [Y1934, NEWFOUNDLAND_NAME, COMMISSION, false],
-      [1948, NEWFOUNDLAND_NAME, COMMISSION, false],
-      [Y1949, NEWFOUNDLAND_NAME, PROVINCE, true],
-      [2000, NEWFOUNDLAND_NAME, PROVINCE, true],
-      [Y2001, NEW_NAME, PROVINCE, true],
+      [timePointYearMonthDay(1934, 2, 15), NEWFOUNDLAND_NAME, DOMINION, false],
+      [COMMISSION_FROM, NEWFOUNDLAND_NAME, COMMISSION, false],
+      [timePointYearMonthDay(1949, 3, 30), NEWFOUNDLAND_NAME, COMMISSION, false],
+      [JOINED, NEWFOUNDLAND_NAME, PROVINCE, true],
+      [timePointYearMonthDay(2001, 12, 5), NEWFOUNDLAND_NAME, PROVINCE, true],
+      [RENAMED, NEW_NAME, PROVINCE, true],
     ];
-    for (const [year, name, kind, inCanada] of expected) {
-      expect(nf(year)?.attributes.name, `${String(year)} 年の名前`).toBe(name);
-      expect(nf(year)?.kindLabel, `${String(year)} 年の種別`).toBe(kind);
-      expect(topLevelIdsAtTime(saved, year).includes(NEWFOUNDLAND), `${String(year)} 年に最上位か`).toBe(!inCanada);
+    for (const [at, name, kind, inCanada] of expected) {
+      expect(nf(at)?.attributes.name, `${whenText(at)}の名前`).toBe(name);
+      expect(nf(at)?.kindLabel, `${whenText(at)}の種別`).toBe(kind);
+      expect(topLevelIdsAtTime(saved, at).includes(NEWFOUNDLAND), `${whenText(at)}に最上位か`).toBe(!inCanada);
     }
-    // カナダの下位領域: 1948 年はノバスコシアだけ、1949 年からニューファンドランドも。
-    expect(childIdsAtTime(saved, 1948, CANADA)).toEqual([NOVA_SCOTIA]);
-    expect(childIdsAtTime(saved, Y1949, CANADA)).toEqual([NEWFOUNDLAND, NOVA_SCOTIA].sort());
-    expect(childIdsAtTime(saved, Y2001, CANADA)).toEqual([NEWFOUNDLAND, NOVA_SCOTIA].sort());
+    // カナダの下位領域: 加わる前日はノバスコシアだけ、その日からニューファンドランドも。
+    expect(childIdsAtTime(saved, timePointYearMonthDay(1949, 3, 30), CANADA)).toEqual([NOVA_SCOTIA]);
+    expect(childIdsAtTime(saved, JOINED, CANADA)).toEqual([NEWFOUNDLAND, NOVA_SCOTIA].sort());
+    expect(childIdsAtTime(saved, RENAMED, CANADA)).toEqual([NEWFOUNDLAND, NOVA_SCOTIA].sort());
     // 1927 年は始まりのファイルと同じ姿。形はどの年も変わっていない（43 本の輪を持つ 1 つの面のまま）。
     expect(timeDigest(saved, Y1927), `${whenText(Y1927)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, Y1927));
-    for (const year of [Y1934, Y1949, Y2001]) {
-      expect(shapeDigest(saved, year), `${String(year)} 年の形が始まりのファイルと同じ`).toBe(shapeDigest(pristine, Y1927));
+    for (const at of [COMMISSION_FROM, JOINED, RENAMED]) {
+      expect(shapeDigest(saved, at), `${whenText(at)}の形が始まりのファイルと同じ`).toBe(shapeDigest(pristine, Y1927));
     }
   },
   // 通った回だけ、前後のファイルを manual/out/05-newfoundland.gimoza と 05-newfoundland-after.gimoza に写す。
