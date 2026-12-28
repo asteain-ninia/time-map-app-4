@@ -105,12 +105,12 @@ function splitP(root: DomainRoot): { state: DomainRoot; piece: string; conflicte
     result,
     // 南の片が P を継ぎ、北の片（北東の角 (20,20) を持つ）が新しくできた地物になる。
     choice: createInheritanceChoiceAt(
-      (result.pieces ?? []).findIndex((p) => p.area.flat(2).every((q) => q.lat <= 10)),
+      (result.pieces).findIndex((p) => p.area.flat(2).every((q) => q.lat <= 10)),
     ),
     nonInherited: { attributes: createBasicAttributes('新しい片', 0, 9999), color: COLOR },
     ids,
   });
-  const piece = String(proposal.newFeature.id);
+  const piece = String(proposal.newFeatures[0]!.id);
   const edit = toEditProposal(proposal, t);
   const binding = createLiveKnifeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
   let res = binding.startProcess(edit);
@@ -119,7 +119,7 @@ function splitP(root: DomainRoot): { state: DomainRoot; piece: string; conflicte
     res = applyToEnd(binding, edit)(
       res.conflicts.map((c) => ({
         conflictId: c.id,
-        priorityFeatureId: proposal.newFeature.id,
+        priorityFeatureId: proposal.newFeatures[0]!.id,
         adjustFeatureId: String(c.a.featureId) === piece ? c.b.featureId : c.a.featureId,
       })),
     );

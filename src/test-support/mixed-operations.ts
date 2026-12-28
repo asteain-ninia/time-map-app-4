@@ -18,7 +18,7 @@ import { createShape, createTerritoryRing, RING_KIND, withRingVertexIds } from '
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex } from '../domain/vertex';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { createInheritanceChoice, INHERITANCE_SIDE, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { DRILL_STATUS } from '../domain/drill/drill';
 import { toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
@@ -119,7 +119,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
         const divided = executeSplit(feature, store, line);
         if (divided === undefined) return undefined;
         const split = splitOnScreen(root, at, { target: feature, store: store.byId, result: divided,
-          choice: createInheritanceChoice(INHERITANCE_SIDE.A), nonInherited: properties, ids });
+          choice: createInheritanceChoiceAt(0), nonInherited: properties, ids });
         const planned = toSplitEditProposal(split, at);
         const binding = createLiveKnifeBinding(ids);
         return settle(binding.startProcess(planned), applyToEnd(binding, planned), split.newFeatures.map(f => f.id), step % 2 === 0);

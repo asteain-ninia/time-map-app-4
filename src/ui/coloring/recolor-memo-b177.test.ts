@@ -9,7 +9,7 @@ import { fid, history, leafTile } from '../../domain/deletion/fixtures';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
-import { createInheritanceChoice, INHERITANCE_SIDE, toEditProposal as toSplitEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import { MERGE_STATUS, parentNone, propertyNew, toMergeEditProposal } from '../../domain/merge/index';
 import { serialize, manifestToProject, checkConsistency, type DomainProject } from '../../domain/persistence/index';
@@ -155,7 +155,7 @@ function prepare(root:Root,year:number,kind:Kind,step:string,pick:number):Comman
     const divided=executeSplit(selected,store,line);
     if(divided===undefined)return undefined;
     const split=splitOnScreen(root, at, {target:selected,store:store.byId,result:divided,
-      choice:createInheritanceChoice(INHERITANCE_SIDE.A),nonInherited:properties,ids });
+      choice:createInheritanceChoiceAt(0),nonInherited:properties,ids });
     const proposal=toSplitEditProposal(split,at),binding=createLiveKnifeBinding(ids);
     return commit(binding.startProcess(proposal),applyToEnd(binding,proposal));
   }

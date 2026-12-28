@@ -332,7 +332,7 @@ describe('分ける — 後の錨で動く頂点は新しい片に使い回さ�
       [20, 10],
     ]);
     // 新しい片は (6,0)-(10,10) のまま。右の 2 角は新しい id（後の錨で動く s1・s2 を使い回さない）。
-    const piece = String(proposal.newFeature.id);
+    const piece = String(proposal.newFeatures[0]!.id);
     expect(coordsAt(after, piece, 1000).map(([lon]) => lon).sort((x, y) => x - y)).toEqual([6, 6, 10, 10]);
     const pieceIds = ringIdsAt(after, piece, 500);
     expect(pieceIds).not.toContain('s1');
@@ -1005,7 +1005,7 @@ describe('分ける — 参照の無い中間の錨を挟んでも付け替え�
       ]),
     ]);
     const { proposal, after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
-    const pieceIds = ringIdsAt(after, String(proposal.newFeature.id), 500);
+    const pieceIds = ringIdsAt(after, String(proposal.newFeatures[0]!.id), 500);
     const newS2 = ringIdsAt(after, 'L', 500).find((id) => id !== 's2' && pieceIds.includes(id));
     expect(newS2).toBeDefined();
     expect(ringIdsAt(after, 'L', 900)).toContain(newS2!);

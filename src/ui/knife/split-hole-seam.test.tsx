@@ -165,7 +165,7 @@ describe('増分 8B の再手直し — 穴を斜めに横切る線の切り口�
       const result = executeSplit(sea, store, createOpenKnifeLine([...slantedLine(i)]));
       expect(result, `線 ${String(i)} が通る`).toBeDefined();
       if (result === undefined) continue;
-      const nodes = nodesOf((result.pieces ?? []).map((p) => p.area));
+      const nodes = nodesOf((result.pieces).map((p) => p.area));
       for (const cut of result.edgeCuts) {
         if (String(cut.ringId) === 'sea-h') holeCuts += 1;
         if (!nodes.has(keyOf(cut.coordinate))) missing.push(`${String(i)}: ${keyOf(cut.coordinate)}`);

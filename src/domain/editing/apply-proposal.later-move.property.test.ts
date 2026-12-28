@@ -597,7 +597,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         // も、座標が同じ頂点は新しい片と同じ id を参照する。新しい片は元の地物の終わりを継がない（B77）ので、元の
         // 地物が終わった後の年も、隣接する地物との共有を確認する。
         assertLaterAnchorsKeepCoordinates(root, after, t);
-        const pieces = proposal.newFeatures ?? [proposal.newFeature];
+        const pieces = proposal.newFeatures ?? [proposal.newFeatures[0]!];
         const owners = new Set<FeatureId>(pieces.map((f) => f.id));
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set(), times, null);

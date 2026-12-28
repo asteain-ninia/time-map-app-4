@@ -160,7 +160,7 @@ class Session {
       store: store.byId,
       result,
       choice: createInheritanceChoiceAt(
-        (result.pieces ?? []).findIndex((p) =>
+        (result.pieces).findIndex((p) =>
           p.area.flat(2).every((q) => (inheritor === 'east' ? q.lon >= lon : q.lon <= lon)),
         ),
       ),

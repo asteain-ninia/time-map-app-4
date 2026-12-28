@@ -27,8 +27,7 @@ import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/edit-flow
 import { freshIdPorts as knifeIds } from '../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import {
-  createInheritanceChoice,
-  INHERITANCE_SIDE,
+  createInheritanceChoiceAt,
   toEditProposal as splitToEdit,
 } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
@@ -527,7 +526,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
       target: a,
       store: store.byId,
       result: executeSplit(a, store, line)!,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: attrs, color: COLOR },
       ids: knifeIds(),
     });
@@ -536,7 +535,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
     const result = binding.startProcess(proposal);
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     const presentAt = (year: number) =>
-      featuresAt(result.state, timePointYear(year)).some((f) => f.id === split.newFeature.id);
+      featuresAt(result.state, timePointYear(year)).some((f) => f.id === split.newFeatures[0]!.id);
     expect(presentAt(1000)).toBe(true);
     expect(presentAt(1500)).toBe(false);
     expect(loadIssues(result.state)).toEqual([]);

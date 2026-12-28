@@ -340,7 +340,6 @@ describe('createLiveAddBinding', () => {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newSide.feature.shape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: [...inheritor.vertices, ...newSide.vertices],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -736,9 +735,8 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
     const { createOpenKnifeLine } = await import('../domain/knife/knife-line');
     const { executeSplit } = await import('../domain/knife/split-geometry');
     const {
-      createInheritanceChoice,
+      createInheritanceChoiceAt,
       toEditProposal,
-      INHERITANCE_SIDE,
     } = await import('../domain/knife/proposal');
     const { createCoordinate } = await import('../domain/coordinate');
 
@@ -762,7 +760,7 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
       target: feature,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
@@ -780,7 +778,7 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
     if (outcome.status === PROCESS_STATUS.Committed) {
       root = outcome.state;
       const cmdResult = outcome.command.execute(root).result;
-      expect(cmdResult.created.has(split.newFeature.id)).toBe(true);
+      expect(cmdResult.created.has(split.newFeatures[0]!.id)).toBe(true);
       expect(cmdResult.survived.has(feature.id)).toBe(true);
     }
   });
@@ -810,7 +808,6 @@ describe('makeCommand finding5 — split created set includes the new feature', 
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: inheritorSub.feature.shape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: [...inheritor.vertices, ...newSide.vertices],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],

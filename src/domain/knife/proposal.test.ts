@@ -8,13 +8,11 @@ import { isAlternationValid, RING_KIND } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createOpenKnifeLine } from './knife-line';
 import {
-  INHERITANCE_SIDE,
   assembleSplitProposal,
-  createInheritanceChoice,
   createInheritanceChoiceAt,
   toEditProposal,
 } from './proposal';
-import { executeSplit, smallerSide, type SplitSide } from './split-geometry';
+import { executeSplit, smallestPieceIndex, type SplitSide } from './split-geometry';
 import {
   ATTRS,
   COLOR,
@@ -39,7 +37,7 @@ function setup() {
     target: feature,
     store: store.byId,
     result,
-    choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+    choice: createInheritanceChoiceAt(0),
     nonInherited: {
       attributes: createBasicAttributes('new-side', 10, 90),
       color: createColorInfo(false, '#abc', '#def', '#123'),
@@ -53,11 +51,11 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
   it('继承先 keeps the ORIGINAL feature id; non-inherited side is a NEW leaf', () => {
     const { feature, proposal } = setup();
     expect(proposal.inheritorFeatureId).toBe(feature.id);
-    expect(proposal.newFeature.id).not.toBe(feature.id);
-    expect(proposal.newFeature.kind).toBe(FEATURE_KIND.Leaf);
+    expect(proposal.newFeatures[0]!.id).not.toBe(feature.id);
+    expect(proposal.newFeatures[0]!.kind).toBe(FEATURE_KIND.Leaf);
     // Both features are touched (for symmetric notify; 教訓5.23).
     expect(proposal.touchedFeatureIds).toContain(feature.id);
-    expect(proposal.touchedFeatureIds).toContain(proposal.newFeature.id);
+    expect(proposal.touchedFeatureIds).toContain(proposal.newFeatures[0]!.id);
   });
 
   it('non-inherited side initially inherits the original feature parent (FR-44)', () => {
@@ -71,17 +69,17 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
       target: withParent,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
-    expect(proposal.newFeature.parentId).toBe(parentId);
+    expect(proposal.newFeatures[0]!.parentId).toBe(parentId);
   });
 
   it('rebuilt inheritor shape preserves ring-hierarchy alternation (FR-24)', () => {
     const { proposal } = setup();
     expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
-    expect(isAlternationValid(proposal.newFeature.shape)).toBe(true);
+    expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
   });
 
   it('mints vertices for both sides and includes them in the snapshot (教訓5.20)', () => {
@@ -101,7 +99,7 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
     // break (moving the seam on one feature would not move it on the other). With a shared vertex pool the seam ids are identical, so the
     // two sides' vertexId sets intersect on the seam nodes.
     const inhIds = new Set(proposal.inheritorShape.rings.flatMap((r) => r.vertexIds));
-    const newIds = new Set(proposal.newFeature.shape.rings.flatMap((r) => r.vertexIds));
+    const newIds = new Set(proposal.newFeatures[0]!.shape.rings.flatMap((r) => r.vertexIds));
     const shared = [...inhIds].filter((id) => newIds.has(id));
     // A convex vertical cut shares its two seam endpoints.
     expect(shared.length).toBeGreaterThanOrEqual(2);
@@ -122,7 +120,7 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
     const originalIds = feature.shape.rings.flatMap((r) => r.vertexIds);
     const cited = new Set([
       ...proposal.inheritorShape.rings.flatMap((r) => r.vertexIds),
-      ...proposal.newFeature.shape.rings.flatMap((r) => r.vertexIds),
+      ...proposal.newFeatures[0]!.shape.rings.flatMap((r) => r.vertexIds),
     ]);
     for (const id of originalIds) {
       expect(cited.has(id), `${id} は片のどれかが引く`).toBe(true);
@@ -148,7 +146,7 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
       target: feature,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
@@ -156,14 +154,14 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
       target: feature,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.B),
+      choice: createInheritanceChoiceAt(1),
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
     // The inheritor id is the same (original), but the new-side shapes differ.
     expect(proposalA.inheritorFeatureId).toBe(proposalB.inheritorFeatureId);
-    // smallerSide is a hint the UI seeds the choice with.
-    expect([INHERITANCE_SIDE.A, INHERITANCE_SIDE.B]).toContain(smallerSide(result, KNIFE_TEST_GEO));
+    // smallestPieceIndex is a hint the UI seeds the choice with.
+    expect([0, 1]).toContain(smallestPieceIndex(result, KNIFE_TEST_GEO));
   });
 });
 
@@ -179,7 +177,7 @@ describe('FR-91 ring reorganization — hole + enclave + untouched hole (受け�
       target: feature,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
@@ -189,7 +187,7 @@ describe('FR-91 ring reorganization — hole + enclave + untouched hole (受け�
   it('both sides keep a valid territory→hole→territory alternation (FR-24, via U07)', () => {
     const { proposal } = buildEnclaveProposal();
     expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
-    expect(isAlternationValid(proposal.newFeature.shape)).toBe(true);
+    expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
   });
 
   it('(a) the crossed hole halves merge into each side’s outer ring (no orphan hole-of-the-cut)', () => {
@@ -202,7 +200,7 @@ describe('FR-91 ring reorganization — hole + enclave + untouched hole (受け�
     // equals the cut seam). We check by counting: the untouched RIGHT hole lands
     // entirely on one side as a hole; the crossed LEFT hole does not survive as a
     // hole on either side.
-    const sides = [proposal.inheritorShape, proposal.newFeature.shape];
+    const sides = [proposal.inheritorShape, proposal.newFeatures[0]!.shape];
     const holeCounts = sides.map(
       (s) => s.rings.filter((r) => r.kind === RING_KIND.Hole).length,
     );
@@ -217,7 +215,7 @@ describe('FR-91 ring reorganization — hole + enclave + untouched hole (受け�
     // The enclave [4,8]² sat inside the destroyed left hole. After the split its
     // pieces must be top-level territories (parentRingId undefined) — promoted one
     // level (FR-91 (b)) — on whichever side(s) they land.
-    const sides = [proposal.inheritorShape, proposal.newFeature.shape];
+    const sides = [proposal.inheritorShape, proposal.newFeatures[0]!.shape];
     let enclaveTopLevelTerritories = 0;
     for (const s of sides) {
       for (const r of s.rings) {
@@ -231,14 +229,14 @@ describe('FR-91 ring reorganization — hole + enclave + untouched hole (受け�
     expect(enclaveTopLevelTerritories).toBeGreaterThanOrEqual(2);
     // No territory is parented to a hole that no longer exists (alternation holds).
     expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
-    expect(isAlternationValid(proposal.newFeature.shape)).toBe(true);
+    expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
   });
 
   it('(c) the untouched right hole keeps a parent territory on its side', () => {
     const { proposal } = buildEnclaveProposal();
     // The right hole [12,16]×[4,8] is on x>6 → lands on the RIGHT side intact, and
     // must be a hole ring parented to a territory that contains it (alternation).
-    const sides = [proposal.inheritorShape, proposal.newFeature.shape];
+    const sides = [proposal.inheritorShape, proposal.newFeatures[0]!.shape];
     const sideWithHole = sides.find(
       (s) => s.rings.some((r) => r.kind === RING_KIND.Hole),
     );
@@ -277,13 +275,13 @@ describe('bughunt2 — degenerate (<3 vertex) ring guard at proposal assembly (F
   it('rejects a proposal whose built shape carries a <3-vertex hole ring (no phantom territory)', () => {
     const { feature, store } = unitSquare('degh');
     const { sideA, sideB } = sideWithDegenerateHole();
-    const result = { sideA, sideB, edgeCuts: [] };
+    const result = { pieces: [sideA, sideB], edgeCuts: [] };
     expect(() =>
       assembleSplitProposal({
         target: feature,
         store: store.byId,
         result,
-        choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+        choice: createInheritanceChoiceAt(0),
         nonInherited: { attributes: ATTRS, color: COLOR },
         ids: freshIdPorts(),
       }),
@@ -295,13 +293,13 @@ describe('bughunt2 — degenerate (<3 vertex) ring guard at proposal assembly (F
     const { sideA, sideB } = sideWithDegenerateHole();
     // sideA carries the degenerate hole; inherit sideB so the bad ring lands on the
     // NEW-feature side — the guard must cover that side too, not just the inheritor.
-    const result = { sideA, sideB, edgeCuts: [] };
+    const result = { pieces: [sideA, sideB], edgeCuts: [] };
     expect(() =>
       assembleSplitProposal({
         target: feature,
         store: store.byId,
         result,
-        choice: createInheritanceChoice(INHERITANCE_SIDE.B),
+        choice: createInheritanceChoiceAt(1),
         nonInherited: { attributes: ATTRS, color: COLOR },
         ids: freshIdPorts(),
       }),
@@ -316,12 +314,12 @@ describe('bughunt2 — degenerate (<3 vertex) ring guard at proposal assembly (F
     const sideB: SplitSide = {
       area: [[[c(10, 0), c(20, 0), c(20, 10), c(10, 10)]]],
     };
-    const result = { sideA, sideB, edgeCuts: [] };
+    const result = { pieces: [sideA, sideB], edgeCuts: [] };
     const proposal = assembleSplitProposal({
       target: feature,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
@@ -350,7 +348,7 @@ describe('bughunt3 — out-of-range inheritIndex must NOT duplicate a piece (Son
     const proposal = assembleSplitProposal({
       target: feature,
       store: store.byId,
-      result: { pieces, sideA: pieces[0]!, sideB: pieces[1]!, edgeCuts: [] },
+      result: { pieces, edgeCuts: [] },
       choice: createInheritanceChoiceAt(99), // stale / out-of-range
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
@@ -372,7 +370,7 @@ describe('bughunt3 — out-of-range inheritIndex must NOT duplicate a piece (Son
     const proposal = assembleSplitProposal({
       target: feature,
       store: store.byId,
-      result: { pieces, sideA: pieces[0]!, sideB: pieces[1]!, edgeCuts: [] },
+      result: { pieces, edgeCuts: [] },
       choice: createInheritanceChoiceAt(2),
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
@@ -395,7 +393,7 @@ describe('FR-94 U13 adapter — one indivisible 2-feature proposal (受け入れ
       target: feature,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });

@@ -485,7 +485,7 @@ describe('KnifeToolController — inheritor modal + save → U13 (受け入れ�
     );
     fireEvent.submit(screen.getByTestId('add-property-form'));
     const proposal = h.startProcess.mock.calls[0]![0] as EditProposal<SplitEditProposal>;
-    expect(proposal.snapshot.newFeature.kindLabel).toBe('国');
+    expect(proposal.snapshot.newFeatures[0]!.kindLabel).toBe('国');
     h.unmount();
   });
 
@@ -2292,7 +2292,7 @@ describe('飛び地の行き先（B69）', () => {
     fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
     fireEvent.submit(screen.getByTestId('add-property-form'));
     const { snapshot } = h.startProcess.mock.calls[0]![0] as EditProposal<SplitEditProposal>;
-    const created = snapshot.newFeature as LeafFeature;
+    const created = snapshot.newFeatures[0]! as LeafFeature;
     expect(created.shape.rings).toHaveLength(2);
     h.unmount();
   });

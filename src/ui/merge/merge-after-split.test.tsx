@@ -20,8 +20,7 @@ import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { COLOR, freshIdPorts, unitSquare } from '../../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import {
-  INHERITANCE_SIDE,
-  createInheritanceChoice,
+  createInheritanceChoiceAt,
   toEditProposal,
 } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
@@ -76,7 +75,7 @@ function splitAtCutYear(): { root: DomainRoot; inheritorId: FeatureId; pieceId: 
     target: feature,
     store: store.byId,
     result,
-    choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+    choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: createBasicAttributes('片', CUT_YEAR, CUT_YEAR), color: COLOR },
     ids: freshIdPorts(),
   });
@@ -86,7 +85,7 @@ function splitAtCutYear(): { root: DomainRoot; inheritorId: FeatureId; pieceId: 
     throw new Error(`分割が確定しなかった: ${outcome.status}`);
   }
   root = outcome.state;
-  return { root, inheritorId: feature.id, pieceId: split.newFeature.id };
+  return { root, inheritorId: feature.id, pieceId: split.newFeatures[0]!.id };
 }
 
 describe('B135: 3000 年に分けた片を 3200 年に結ぶ', () => {

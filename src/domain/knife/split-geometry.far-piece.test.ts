@@ -38,7 +38,7 @@ const cutsOf = (cuts: readonly EdgeCutPoint[]): readonly string[] =>
 const split = (c: Country, kind: 'open' | 'closed', line: readonly Point[]) => {
   const knife = kind === 'open' ? createOpenKnifeLine(drawn(line)) : createClosedKnifeLine(drawn(line));
   const result = executeSplit(c.feature, c.vertices, knife);
-  return result && { pieces: (result.pieces ?? []).map((p) => areaOf(p.area)).sort(), cuts: cutsOf(result.edgeCuts) };
+  return result && { pieces: (result.pieces).map((p) => areaOf(p.area)).sort(), cuts: cutsOf(result.edgeCuts) };
 };
 const drill = (c: Country, region: readonly Point[]) => {
   const check = checkDrillable(c.feature, c.vertices, drawn(region));

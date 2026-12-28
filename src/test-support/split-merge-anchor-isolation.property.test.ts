@@ -10,7 +10,7 @@ import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures'
 import { FEATURE_KIND, referencedVertexIds, withAttributes, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type ShapeToolIdPorts, type VertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { createInheritanceChoice, INHERITANCE_SIDE, toEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { MERGE_STATUS, parentNone, propertyNew, toMergeEditProposal } from '../domain/merge/index';
 import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
@@ -416,9 +416,9 @@ function split(root: Root, id: FeatureId, year: number, step: number, horizontal
   const ids = idsFor(root, step);
   const proposal = splitOnScreen(root, y(year), {
     target, store: store.byId, result: divided,
-    choice: createInheritanceChoice(step % 2 === 0 ? INHERITANCE_SIDE.A : INHERITANCE_SIDE.B),
+    choice: createInheritanceChoiceAt(step % 2 === 0 ? 0 : 1),
     nonInherited: { attributes: createBasicAttributes('piece-' + step, year, year), color },
-    ids, 
+    ids,
   });
   const edit = toEditProposal(proposal, y(year));
   const binding = createLiveKnifeBinding(ids);
@@ -430,7 +430,7 @@ function merge(root: Root, targets: readonly FeatureId[], year: number, step: nu
     features: featuresAt(root, y(year)), vertices: verticesAt(root, y(year)), targetIds: targets,
     parentDecision: parentNone,
     propertyDecision: propertyNew({ attributes: createBasicAttributes('merge-' + step, year, year), color }),
-    ids, 
+    ids,
   });
   if (result.status !== MERGE_STATUS.Proposal) return undefined;
   const edit = toMergeEditProposal(result.proposal, y(year));

@@ -16,9 +16,8 @@ import {
   type SplitSide,
 } from './split-geometry';
 import {
-  INHERITANCE_SIDE,
   assembleSplitProposal,
-  createInheritanceChoice,
+  createInheritanceChoiceAt,
 } from './proposal';
 
 const ATTRS = createBasicAttributes('p', 0, 100);
@@ -200,7 +199,7 @@ describe('split invariants (fast-check; 受け入れ基準9)', () => {
           if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
 
           // (a) every outer ring of either side has ≥3 vertices.
-          for (const side of [res.sideA, res.sideB]) {
+          for (const side of [res.pieces[0]!, res.pieces[1]!]) {
             for (const poly of side.area) {
               expect(poly[0]!.length).toBeGreaterThanOrEqual(MIN_POLYGON_VERTICES);
             }
@@ -209,7 +208,7 @@ describe('split invariants (fast-check; 受け入れ基準9)', () => {
           // (c) area preservation (量子化許容): the two sides' filled-area sum equals
           //     the whole leaf's filled area (outer − holes + enclaves) to a small
           //     relative tolerance. This exercises FR-91 ring re-org area conservation.
-          const sum = sideShoelaceArea(res.sideA) + sideShoelaceArea(res.sideB);
+          const sum = sideShoelaceArea(res.pieces[0]!) + sideShoelaceArea(res.pieces[1]!);
           const whole = leafFilledArea(params);
           expect(Math.abs(sum - whole) / whole).toBeLessThan(1e-3);
 
@@ -217,13 +216,13 @@ describe('split invariants (fast-check; 受け入れ基準9)', () => {
           const proposal = assembleSplitProposal({
             target: feature,
             store: store.byId,
-            result: { sideA: res.sideA, sideB: res.sideB, edgeCuts: [] },
-            choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+            result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
+            choice: createInheritanceChoiceAt(0),
             nonInherited: { attributes: ATTRS, color: COLOR },
             ids: ids(),
           });
           expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
-          expect(isAlternationValid(proposal.newFeature.shape)).toBe(true);
+          expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
         },
       ),
       { numRuns: 80 },
@@ -254,13 +253,13 @@ describe('split invariants (fast-check; 受け入れ基準9)', () => {
         if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
 
         // (a) ≥3 vertices on every outer ring of either side.
-        for (const side of [res.sideA, res.sideB]) {
+        for (const side of [res.pieces[0]!, res.pieces[1]!]) {
           for (const poly of side.area) {
             expect(poly[0]!.length).toBeGreaterThanOrEqual(MIN_POLYGON_VERTICES);
           }
         }
         // (c) area preservation: inside + outside == whole filled area.
-        const sum = sideShoelaceArea(res.sideA) + sideShoelaceArea(res.sideB);
+        const sum = sideShoelaceArea(res.pieces[0]!) + sideShoelaceArea(res.pieces[1]!);
         const whole = leafFilledArea(params);
         expect(Math.abs(sum - whole) / whole).toBeLessThan(1e-3);
 
@@ -268,13 +267,13 @@ describe('split invariants (fast-check; 受け入れ基準9)', () => {
         const proposal = assembleSplitProposal({
           target: feature,
           store: store.byId,
-          result: { sideA: res.sideA, sideB: res.sideB, edgeCuts: [] },
-          choice: createInheritanceChoice(INHERITANCE_SIDE.B),
+          result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
+          choice: createInheritanceChoiceAt(1),
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: ids(),
         });
         expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
-        expect(isAlternationValid(proposal.newFeature.shape)).toBe(true);
+        expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
       }),
       { numRuns: 60 },
     );

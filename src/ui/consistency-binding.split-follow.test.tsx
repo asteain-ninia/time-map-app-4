@@ -98,7 +98,7 @@ describe('分けるの新しい片は、使い回した元の頂点が後の年�
     });
     const outcome = createLiveKnifeBinding({ getRoot: () => root }).startProcess(toEditProposal(proposal, year));
     if (outcome.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${outcome.status}`);
-    const piece = proposal.newFeature.id;
+    const piece = proposal.newFeatures[0]!.id;
     const pieceHistory = outcome.state.histories.find((h) => h.featureId === piece)!;
     expect(pieceHistory.series.entries.map((e) => e.start.year)).toEqual([2000]);
     const at3000 = resolveAt(pieceHistory.series, timePointYear(3000), CAL);

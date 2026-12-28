@@ -347,7 +347,7 @@ function carveAcrossBoundary(
       ? carveRebuilt(leaf, store, land, regionPts.map(quantizeCoordinate), failure)
       : rejection(reason);
   }
-  const [newRegion, holedOriginal] = [split.sideA.area, split.sideB.area];
+  const [newRegion, holedOriginal] = [split.pieces[0]!.area, split.pieces[1]!.area];
   if (newRegion.every(isRoundingSliver) || holedOriginal.every(isRoundingSliver)) return undivided();
   return {
     status: DRILL_CHECK_STATUS.Drillable,

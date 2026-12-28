@@ -131,7 +131,6 @@ function splitAcrossBoundedNeighbour(): { readonly after: DomainProject; readonl
     inheritorFeatureId: a.feature.id,
     inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['e0', 'cut0', 'e1', 'a2'].map(asVertexId))]),
     newFeatures: [piece.feature],
-    newFeature: piece.feature,
     vertices: [cut0, ...piece.vertices],
     vertexRemap: new Map(),
     sharedEdgeCuts: [
@@ -209,7 +208,6 @@ const rows: readonly Row[] = [
         inheritorFeatureId: a.feature.id,
         inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['a0', 'a1', 'a2'].map(asVertexId))]),
         newFeatures: [piece.feature],
-        newFeature: piece.feature,
         vertices: [...a.vertices, ...piece.vertices],
         vertexRemap: new Map(),
         sharedEdgeCuts: [],
@@ -242,7 +240,6 @@ const rows: readonly Row[] = [
         inheritorFeatureId: a.feature.id,
         inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['sv-old', 'a1', 'a2'].map(asVertexId))]),
         newFeatures: [piece.feature],
-        newFeature: piece.feature,
         vertices: [svNew, ...piece.vertices.filter((x) => x.id !== svNew.id)],
         vertexRemap: new Map([[asVertexId('sv'), asVertexId('sv-old')]]),
         sharedEdgeCuts: [],

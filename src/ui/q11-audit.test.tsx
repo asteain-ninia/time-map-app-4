@@ -564,7 +564,7 @@ describe('動かしてから同年の吸着を行った角の古い年での分�
       nonInherited: { attributes: createBasicAttributes('片',1000,9999), color },
       ids: freshIdPorts(),
     });
-    const newPiece = proposal.newFeature.id;
+    const newPiece = proposal.newFeatures[0]!.id;
     const edit = toEditProposal(proposal,y(1000));
     for (const mode of ['new','old']) {
       let n = 0;
