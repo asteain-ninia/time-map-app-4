@@ -55,6 +55,7 @@ import {
 import { subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import { withoutPassingPoints, worldAreaOfPlanar } from '../domain/world-ring/world-land';
 import { normalizedWorldAreaSteps } from '../domain/world-ring/world-area-ops';
+import { prepareGroupedLandCuts, type GroupedLandCuts } from '../domain/world-ring/grouped-subtraction';
 import { locateInWorldArea, WORLD_RING_KIND } from '../domain/world-ring/world-ring';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
@@ -464,6 +465,9 @@ export function applyResolutionAt(
     let bordered = state;
     const sharedBorders = sharedWithLaterFaces(priorities);
     const pairs: { dragged: VertexId; target: VertexId }[] = [];
+    const grouped = priorities.length < 8 ? undefined : yield* prepareGroupedLandCuts(
+      landOfShape(original.shape, store), priorities.map((priority) => landOfShape(priority.shape, store)),
+    );
     // 途中の輪には最後には残らない辺や角がある。同じ年の引き算が全部済んでから、まとめて追従させる。
     for (const priority of priorities) {
       yield;
@@ -486,7 +490,7 @@ export function applyResolutionAt(
       // （`snapWeldedCorners`）と、削った面の角を優先した面に入れる処理（`shareTrimmedCorners`）も、同じときに共有をやめる
       // （技術方針 §6.13）。存続期間の編集の確定は輪の検査を通らないので、ここで見る。
       yield;
-      const { restorable, subtracted } = yield* subtractKept(adjust, adjustArea, vertices, priority, priorityArea, store, withheld);
+      const { restorable, subtracted } = yield* subtractKept(adjust, adjustArea, vertices, priority, priorityArea, store, withheld, grouped);
       if (subtracted.kind === 'empty') {
         // 全域を失う年だけを切り落とす。止める年、次の錨の始まり、その錨の効く終わり、次の切れ目（優先した面の形が
         // 次に変わる年）のうち、最も早い年まで存在を消し、それより新しい記録は残す。次の切れ目で、面は切る前の形で
@@ -879,6 +883,7 @@ function* subtractKept(
   keptArea: Land,
   keptStore: VertexStore,
   withheld: ReadonlySet<VertexId>,
+  grouped?: GroupedLandCuts,
 ): Generator<void, { readonly restorable: readonly Vertex[]; readonly subtracted: LandResult }, void> {
   const off = offRings(referencedVertexBodies(kept, keptStore), adjust, adjustStore);
   const restorable = off.provenance.filter((v) => !withheld.has(v.id));
@@ -904,7 +909,7 @@ function* subtractKept(
     return { restorable, subtracted: { kind: 'ok', land } };
   }
   // 一周の輪が関わる計算は、両方の面の一直線上の頂点を全部戻す。戻さないと決めた点と、外から触れているだけの点を除く。
-  const cut = yield* subtractLandSteps(adjustArea, keptArea, []);
+  const cut = grouped?.next(adjustArea, keptArea) ?? (yield* subtractLandSteps(adjustArea, keptArea, []));
   if (cut.kind !== 'ok' || cut.land.kind === 'planar') return { restorable, subtracted: cut };
   const shape = withoutPassingPoints(cut.land.shape, [...adjustPoints, ...restorable.map((v) => v.coordinate)]);
   return { restorable, subtracted: { kind: 'ok', land: { kind: 'world', shape } } };
@@ -1056,6 +1061,7 @@ function* coveredTogetherAt(
   /** `start` 番目から順に引いて、全部覆われるか。どの始め方でも必ず残ると分かれば `'left'`。 */
   const coveredFrom = function* (start: number): Generator<void, boolean | 'left', void> {
     let rest: TrialFace = { feature: adjust, store: vertices, area };
+    const grouped = start === 0 ? yield* prepareGroupedLandCuts(area, others.map((kept) => kept.area)) : undefined;
     let remaining = total(others.map((kept) => kept.deg2));
     for (let i = 0; i < others.length; i += 1) {
       if (proof?.surelyLeft(rest.area, remaining) === true) return 'left';
@@ -1063,7 +1069,7 @@ function* coveredTogetherAt(
       const kept = others[(start + i) % others.length]!;
       remaining -= kept.deg2;
       if (!meets(rest.area, kept.feature.id, kept.area)) continue;
-      const { subtracted } = yield* subtractKept(rest.feature, rest.area, rest.store, kept.feature, kept.area, vertices, withheld);
+      const { subtracted } = yield* subtractKept(rest.feature, rest.area, rest.store, kept.feature, kept.area, vertices, withheld, grouped);
       if (subtracted.kind === 'empty') return true;
       const left = subtracted.kind === 'ok' ? yield* trialFace(adjust, subtracted.land) : undefined;
       if (left === undefined) return false;

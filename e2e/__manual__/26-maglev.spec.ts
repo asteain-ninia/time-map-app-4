@@ -24,7 +24,7 @@ import { expect } from '@playwright/test';
 
 import { FEATURE_KIND, type LineFeature } from '../../src/domain/feature';
 import type { DomainProject } from '../../src/domain/persistence/index';
-import { timePointYear } from '../../src/domain/time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { ADD_STRINGS } from '../../src/ui/add/strings';
 import { verticesAt } from '../../src/ui/live-lookup';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
@@ -43,8 +43,8 @@ import {
   readSavedSample,
   setListHeight,
 } from './sample';
-import { jumpYear, saveAsFromMenu, stepYear } from './steps';
-import { whenText } from './when';
+import { jumpDay, jumpYear, saveAsFromMenu, stepYear } from './steps';
+import { whenText, type When } from './when';
 
 const SAMPLE_ID = '26-maglev';
 const SAVED_FILE = '26-maglev-after.gimoza';
@@ -62,13 +62,13 @@ const NAGANO = { lon: 137.853073, lat: 35.520889 } as const;
 /** 品川〜名古屋の線を押す所（山梨と長野の間の辺の中点。実験線からも駅からも離れている）。 */
 const ON_LINE = { lon: (YAMANASHI.lon + NAGANO.lon) / 2, lat: (YAMANASHI.lat + NAGANO.lat) / 2 } as const;
 /** 品川〜名古屋の開始年の変更（順）。 */
-const TO_2027 = { from: 2025, to: 2027, memo: '\n2010年5月: 2027年（試算の結果）' } as const;
-const TO_2034 = { from: 2027, to: 2034, memo: '\n2024年3月: 2027年は実現できない。早くても2034年以降' } as const;
-const TO_2035 = { from: 2034, to: 2035, memo: '\n2025年10月: 2035年は試算用の仮の年。開業時期は未定' } as const;
+const TO_2027 = { from: 2025, to: 2027, memo: '\n2010年5月10日: 2027年（試算の結果）' } as const;
+const TO_2034 = { from: 2027, to: 2034, memo: '\n2024年3月29日: 2027年は実現できない。早くても2034年以降' } as const;
+const TO_2035 = { from: 2034, to: 2035, memo: '\n2025年10月29日: 2035年は試算用の仮の年。開業時期は未定' } as const;
 /** 名古屋〜大阪を描く年と、変更した後の開始年。 */
 const OSAKA_FIRST = 2045;
 const OSAKA_EARLIEST = 2037;
-const OSAKA_MEMO = '2010年5月: 2045年（試算の結果）\n2016年8月: 最大8年の前倒しを国が決定（早ければ2037年）';
+const OSAKA_MEMO = '2010年5月10日: 2045年（試算の結果）\n2016年8月2日: 最大8年の前倒しを国が決定（早ければ2037年）';
 /** 地図の真ん中と、地図に入れる幅・高さ（度）。線は東経 135.5〜139.8 度・北緯 34.6〜35.7 度。 */
 const VIEW = { center: { lon: 137.62, lat: 35.2 }, spanLon: 5, spanLat: 2 } as const;
 
@@ -150,15 +150,16 @@ recordScenario(SAMPLE_ID, {
     const { page } = ctx;
     const active = page.getByTestId('app-active-feature');
     const row = (id: string) => page.getByTestId(`feature-list-item-${id}`);
-    const jumpAndLook = async (year: number, ms: number, label = `${whenText(year)}へ`): Promise<void> => {
-      await jumpYear(ctx, year, { label });
+    const jumpAndLook = async (year: When, ms: number, label = `${whenText(year)}へ`): Promise<void> => {
+      if (typeof year === 'number') await jumpYear(ctx, year, { label });
+      else await jumpDay(ctx, year, { label });
       await ctx.pause(ms);
     };
 
     // 1. 時間を進めて、線が現れるのを見せる（最初の計画: 2025 年に開業）。
     ctx.mark(`${whenText(2012)}の姿`);
     await ctx.pause(1500);
-    await jumpAndLook(2013, 1500);
+    await jumpAndLook(timePointYearMonthDay(2013, 8, 29), 1500);
     await jumpAndLook(2024, 1500);
     await stepYear(ctx, 1, 2025, { label: `${whenText(2025)}へ進む` });
     await ctx.pause(2000);
@@ -248,6 +249,22 @@ recordScenario(SAMPLE_ID, {
     expect(shared).toHaveLength(1);
     expect(osaka.vertexIds[0]).toBe(shared[0]);
     expect(verticesAt(saved, timePointYear(OSAKA_EARLIEST)).byId.get(shared[0]!)?.coordinate).toEqual(NAGOYA);
+    // 実在の施設・計画上の点は、確認できた開始日の前日には存在せず当日に出る。
+    // 未確定の営業線の年はこの確認に含めない。
+    for (const [ids, beforeDate, startDate] of [
+      [['shinagawa'], timePointYearMonthDay(1872, 6, 11), timePointYearMonthDay(1872, 6, 12)],
+      [['nagoya'], timePointYearMonthDay(1886, 4, 30), timePointYearMonthDay(1886, 5, 1)],
+      [['osaka'], timePointYearMonthDay(1973, 11, 14), timePointYearMonthDay(1973, 11, 15)],
+      [['test-core'], timePointYearMonthDay(1997, 4, 2), timePointYearMonthDay(1997, 4, 3)],
+      [['test-west', 'test-east'], timePointYearMonthDay(2013, 8, 28), timePointYearMonthDay(2013, 8, 29)],
+      [['kanagawa', 'yamanashi', 'nagano', 'gifu'], timePointYearMonthDay(2014, 10, 16), timePointYearMonthDay(2014, 10, 17)],
+    ] as const) {
+      for (const id of ids) {
+        expect(anchorSpans(saved, id)).toEqual([[whenText(startDate), null]]);
+        expect(featuresAtTime(saved, beforeDate).map((f) => String(f.id))).not.toContain(id);
+        expect(featuresAtTime(saved, startDate).map((f) => String(f.id))).toContain(id);
+      }
+    }
     // ほかの地物は始まりのファイルと同じ。
     const rest = (p: DomainProject) => JSON.stringify(p.histories.filter((h) => ![TOKYO_NAGOYA.id, String(osaka.id)].includes(String(h.featureId))));
     expect(rest(saved)).toBe(rest(pristine));

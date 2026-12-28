@@ -1,4 +1,4 @@
-// マニュアルの見本 17「サウジアラビアとクウェートの中立地帯の分割（1970 年）」の録画（手本は `01-czechoslovakia.spec.ts`）。
+// マニュアルの見本 17「サウジアラビアとクウェートの中立地帯の分割（1969 年 12 月 18 日）」の録画（手本は `01-czechoslovakia.spec.ts`）。
 //
 // 録り直しは 2 行（下絵や `manual/samples/17-neutral-zone/sample.json`・`clicks.json` を替えた後も同じ。始まりの
 // ファイルは録るたびに生成器で作り直す）:
@@ -17,11 +17,11 @@
 // 筋書き（`manual/samples/17-neutral-zone/scenario.md`）:
 //   準備（録画の外）: 始まりのファイルを開き、1969 年を表示し、クウェートと中立地帯が入る縮尺にする（定義の
 //         「最大ズーム倍率」は 1000 倍）。鍵を開ける。
-//   録画: 1969 年に地図で中立地帯を選び、名前・種別・上位領域を見せる → 1970 年へ、中立地帯を分割して南の片を
+//   録画: 1969 年に地図で中立地帯を選び、名前・種別・上位領域を見せる → 1969 年 12 月 18 日へ、中立地帯を分割して南の片を
 //         「分割地帯の南半分」にする（北の片が中立地帯として残る）→ クウェートと北の片を結ぶ（クウェートの値を
 //         引き継ぐ）→ 南の片に印を付け、所属変更で新しい上位領域「サウジアラビア」を作って入れる → 1969 年と
-//         1970 年を見比べる → ファイル → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、1969 年は始まりのファイルと同じ、1970 年はクウェートと南の片の
+//         1969 年 12 月 18 日を見比べる → ファイル → 名前を付けて保存。
+//   検査（録画の後）: 保存したファイルを読み直し、1969 年は始まりのファイルと同じ、1969 年 12 月 18 日はクウェートと南の片の
 //         2 つの面で、南の片はサウジアラビアの下、切り口を 2 つの面が共有し、協定の点のそばを通る、
 //         データ整合性チェックの食い違いが 0。
 
@@ -36,7 +36,7 @@ import { asFeatureId } from '../../src/domain/ids';
 import type { DomainProject } from '../../src/domain/persistence/index';
 import { createGeoParams } from '../../src/domain/geo/geo-params';
 import { shapeAreaKm2 } from '../../src/domain/world-ring/recorded-shape';
-import { timePointYear } from '../../src/domain/time/time-point';
+import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { REPARENT_STRINGS } from '../../src/ui/reparent/strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from '../../src/ui/shell/command-result-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
@@ -70,8 +70,8 @@ import {
   topLevelIdsAtTime,
   timeDigest,
 } from './sample';
-import { saveAsFromMenu, stepYear } from './steps';
-import { whenText } from './when';
+import { jumpDay, saveAsFromMenu } from './steps';
+import { toTimePoint, whenText, type When } from './when';
 
 const SAMPLE_ID = '17-neutral-zone';
 const SAVED_FILE = '17-neutral-zone-after.gimoza';
@@ -85,8 +85,9 @@ const ZONE_KIND = '共同統治の中立地帯';
 /** 録画の中で付ける名前と種別。 */
 const SOUTH = { name: '分割地帯の南半分', kind: 'サウジアラビアの領土' } as const;
 const SAUDI = { name: 'サウジアラビア', kind: '王国' } as const;
-const BEFORE = 1969;
-const SPLIT = 1970;
+const BEFORE = timePointYearMonthDay(1969, 12, 17);
+const SPLIT = timePointYearMonthDay(1969, 12, 18);
+const START = timePointYearMonthDay(1922, 12, 2);
 /** 地図の真ん中（クウェートと中立地帯の全体。東経 46.5〜48.6 度・北緯 28.2〜30.1 度）。 */
 const VIEW_CENTER = { lon: 47.58, lat: 29.16 } as const;
 /** 打った点の位置のずれとして許す距離（度。押した位置が画面の 1 画素ほどずれる）。 */
@@ -117,9 +118,9 @@ const PICK = {
 } as const;
 
 /** 面の輪（領域も穴も）の座標。 */
-function ringsOf(project: DomainProject, year: number, feature: Feature): LonLat[][] {
+function ringsOf(project: DomainProject, year: When, feature: Feature): LonLat[][] {
   if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const store = verticesAt(project, timePointYear(year)).byId;
+  const store = verticesAt(project, toTimePoint(year)).byId;
   return feature.shape.rings.map((r) =>
     r.vertexIds.map((id): LonLat => {
       const c = store.get(id)?.coordinate;
@@ -168,16 +169,16 @@ function distanceToPathDeg(q: LonLat, path: readonly LonLat[]): number {
 }
 
 /** 面の地球の上の面積（km²。アプリの面積の欄と同じ関数・同じ設定の楕円体）。 */
-function areaKm2(project: DomainProject, year: number, feature: Feature): number {
+function areaKm2(project: DomainProject, year: When, feature: Feature): number {
   if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
   const settings = project.uiSettings.project;
   if (settings === undefined) throw new Error('設定が無い');
-  const store = verticesAt(project, timePointYear(year)).byId;
+  const store = verticesAt(project, toTimePoint(year)).byId;
   return shapeAreaKm2(feature.shape, (id) => store.get(id)?.coordinate, createGeoParams(settings.equatorLengthKm, settings.flattening));
 }
 
 /** その年の、その名前の地物（1 つに決まること）。 */
-function byName(project: DomainProject, year: number, name: string): Feature {
+function byName(project: DomainProject, year: When, name: string): Feature {
   const found = featuresAtTime(project, year).filter((f) => f.attributes.name === name);
   expect(found, `${whenText(year)}の ${name}`).toHaveLength(1);
   return found[0]!;
@@ -186,7 +187,7 @@ function byName(project: DomainProject, year: number, name: string): Feature {
 recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
   prepare: async (page, files) => {
-    await openSample(page, files, { sampleId: SAMPLE_ID, year: BEFORE });
+    await openSample(page, files, { sampleId: SAMPLE_ID, year: BEFORE.year });
     // 間引いた分断線と押す所を、始まりのファイルに照らして確かめる。
     const pristine = readProjectFile(sampleStartIn(files, SAMPLE_ID).pristinePath);
     const zone = ringsOf(pristine, BEFORE, featureAtTime(pristine, BEFORE, ZONE));
@@ -224,7 +225,8 @@ recordScenario(SAMPLE_ID, {
     const panelBody = page.getByTestId('property-panel-body');
     const ledger = page.getByTestId('ledger-scroller');
 
-    // 1. 1969 年の姿。地図で中立地帯を選び、名前・種別・上位領域（最上位）を見せる。
+    // 1. 1969 年 12 月 17 日の姿。地図で中立地帯を選び、名前・種別・上位領域（最上位）を見せる。
+    await jumpDay(ctx, BEFORE, { label: `${whenText(BEFORE)}へ` });
     ctx.mark(`${whenText(BEFORE)}の姿`);
     await ctx.pause(2000);
     await ctx.click(await ctx.mapPoint(PICK.zoneSouth), { label: '地図で中立地帯を選ぶ' });
@@ -240,8 +242,8 @@ recordScenario(SAMPLE_ID, {
     await expect(active).toHaveText('');
     await ctx.pause(600);
 
-    // 2. 1970 年: 協定の線で中立地帯を分割する。板が既定で選ぶ北の片（大きい方。札の方角は「北西」）が中立地帯として残る。
-    await stepYear(ctx, 1, SPLIT, { label: `${whenText(SPLIT)}へ` });
+    // 2. 1969 年 12 月 18 日: 協定の線で中立地帯を分割する。板が既定で選ぶ北の片（大きい方。札の方角は「北西」）が中立地帯として残る。
+    await jumpDay(ctx, SPLIT, { label: `${whenText(SPLIT)}へ` });
     await ctx.pause(1200);
     await splitFace(ctx, { pick: PICK.zoneSouth, points: CUT.points.map(asWorld), keep: 'default', value: SOUTH });
     const southId = await featureIdInLedger(ctx, SOUTH.name);
@@ -285,14 +287,14 @@ recordScenario(SAMPLE_ID, {
     await expect(page.getByTestId('parent-value')).toHaveText(SAUDI.name);
     await ctx.pause(2500);
 
-    // 5. 1969 年と 1970 年を見比べる。
+    // 5. 1969 年 12 月 17 日と 18 日を見比べる。
     await pickTool(ctx, 'edit.select', { label: '選択の道具に戻す（見比べ）' });
     await ctx.press('Escape');
     await expect(active).toHaveText('');
-    await stepYear(ctx, -1, BEFORE, { label: `${whenText(BEFORE)}へ戻る` });
+    await jumpDay(ctx, BEFORE, { label: `${whenText(BEFORE)}へ戻る` });
     await expect(ledger.getByText(ZONE_NAME, { exact: true })).toBeVisible();
     await ctx.pause(2500);
-    await stepYear(ctx, 1, SPLIT, { label: `${whenText(SPLIT)}へ進む` });
+    await jumpDay(ctx, SPLIT, { label: `${whenText(SPLIT)}へ進む` });
     await expect(ledger.getByText(SAUDI.name, { exact: true })).toBeVisible();
     await ctx.pause(2500);
 
@@ -305,38 +307,44 @@ recordScenario(SAMPLE_ID, {
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // データ整合性チェックの食い違い 0 ほか。
     expectSampleFileClean(report);
+    // サンプルの二つの面は協定による境界の成立日から。前日は両方未収録。
+    for (const id of [KUWAIT, ZONE]) {
+      expect(anchorSpans(pristine, id)).toEqual([[whenText(START), null]]);
+    }
+    expect(featuresAtTime(pristine, timePointYearMonthDay(1922, 12, 1))).toHaveLength(0);
+    expect(topLevelIdsAtTime(pristine, START)).toEqual([KUWAIT, ZONE].sort());
     // 1969 年は始まりのファイルと同じ（クウェートと中立地帯がどちらも最上位で、境の 45 点を同じ頂点で引く）。
     expect(timeDigest(saved, BEFORE), `${whenText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, BEFORE));
     expect(topLevelIdsAtTime(saved, BEFORE)).toEqual([KUWAIT, ZONE].sort());
-    const kuwait1969 = featureAtTime(saved, BEFORE, KUWAIT);
-    const zone1969 = featureAtTime(saved, BEFORE, ZONE);
-    if (kuwait1969.kind !== FEATURE_KIND.Leaf || zone1969.kind !== FEATURE_KIND.Leaf) throw new Error('面ではない');
-    const zoneIds = new Set(zone1969.shape.rings.flatMap((r) => r.vertexIds));
-    expect(kuwait1969.shape.rings.flatMap((r) => r.vertexIds).filter((id) => zoneIds.has(id)), '1969 年の北の境の共有頂点').toHaveLength(45);
-    // 1970 年: 面はクウェートと南の片の 2 つ。中立地帯は無い。
-    const leaves1970 = featuresAtTime(saved, SPLIT).filter((f) => f.kind === FEATURE_KIND.Leaf);
-    expect(leaves1970.map((f) => f.attributes.name).sort()).toEqual([KUWAIT_NAME, SOUTH.name].sort());
+    const kuwaitBeforeFeature = featureAtTime(saved, BEFORE, KUWAIT);
+    const zoneBeforeFeature = featureAtTime(saved, BEFORE, ZONE);
+    if (kuwaitBeforeFeature.kind !== FEATURE_KIND.Leaf || zoneBeforeFeature.kind !== FEATURE_KIND.Leaf) throw new Error('面ではない');
+    const zoneIds = new Set(zoneBeforeFeature.shape.rings.flatMap((r) => r.vertexIds));
+    expect(kuwaitBeforeFeature.shape.rings.flatMap((r) => r.vertexIds).filter((id) => zoneIds.has(id)), '1969 年 12 月 17 日の北の境の共有頂点').toHaveLength(45);
+    // 1969 年 12 月 18 日: 面はクウェートと南の片の 2 つ。中立地帯は無い。
+    const leavesAfter = featuresAtTime(saved, SPLIT).filter((f) => f.kind === FEATURE_KIND.Leaf);
+    expect(leavesAfter.map((f) => f.attributes.name).sort()).toEqual([KUWAIT_NAME, SOUTH.name].sort());
     expect(featuresAtTime(saved, SPLIT).map((f) => f.attributes.name)).not.toContain(ZONE_NAME);
-    const kuwait1970 = byName(saved, SPLIT, KUWAIT_NAME);
+    const kuwaitAfterFeature = byName(saved, SPLIT, KUWAIT_NAME);
     const south = byName(saved, SPLIT, SOUTH.name);
     const saudi = byName(saved, SPLIT, SAUDI.name);
-    expect(kuwait1970.kindLabel).toBe(KUWAIT_KIND);
-    // クウェートは最上位。南の片はサウジアラビアの下で、サウジアラビアは 1970 年からの集約地物（最上位）。
-    expect(topLevelIdsAtTime(saved, SPLIT)).toEqual([String(kuwait1970.id), String(saudi.id)].sort());
+    expect(kuwaitAfterFeature.kindLabel).toBe(KUWAIT_KIND);
+    // クウェートは最上位。南の片はサウジアラビアの下で、サウジアラビアは 1969 年 12 月 18 日からの集約地物（最上位）。
+    expect(topLevelIdsAtTime(saved, SPLIT)).toEqual([String(kuwaitAfterFeature.id), String(saudi.id)].sort());
     expect(saudi.kind).toBe(FEATURE_KIND.Aggregate);
     expect(saudi.kindLabel).toBe(SAUDI.kind);
-    expect(anchorSpans(saved, String(saudi.id)), 'サウジアラビアの錨').toEqual([[SPLIT, null]]);
+    expect(anchorSpans(saved, String(saudi.id)), 'サウジアラビアの錨').toEqual([[whenText(SPLIT), null]]);
     expect(childIdsAtTime(saved, SPLIT, asFeatureId(String(saudi.id)))).toEqual([String(south.id)]);
     expect(south.kindLabel).toBe(SOUTH.kind);
-    expect(anchorSpans(saved, String(south.id)), '南の片の錨').toEqual([[SPLIT, null]]);
+    expect(anchorSpans(saved, String(south.id)), '南の片の錨').toEqual([[whenText(SPLIT), null]]);
     // 残ったのは北の片（新しい地物の南の片は、分割の線より南）。
     const southRing = ringsOf(saved, SPLIT, south)[0]!;
     expect(southRing.reduce((s, p) => s + p[1], 0) / southRing.length, '南の片の頂点の緯度の平均').toBeLessThan(28.53);
     // 切り口: クウェートと南の片が共有する頂点は、どれも北緯 28.52〜28.54 度にあり、協定の点を結ぶ線のそば。
-    if (kuwait1970.kind !== FEATURE_KIND.Leaf || south.kind !== FEATURE_KIND.Leaf) throw new Error('面ではない');
+    if (kuwaitAfterFeature.kind !== FEATURE_KIND.Leaf || south.kind !== FEATURE_KIND.Leaf) throw new Error('面ではない');
     const southIds = new Set(south.shape.rings.flatMap((r) => r.vertexIds));
-    const seamIds = [...new Set(kuwait1970.shape.rings.flatMap((r) => r.vertexIds).filter((id) => southIds.has(id)))];
-    const store = verticesAt(saved, timePointYear(SPLIT)).byId;
+    const seamIds = [...new Set(kuwaitAfterFeature.shape.rings.flatMap((r) => r.vertexIds).filter((id) => southIds.has(id)))];
+    const store = verticesAt(saved, toTimePoint(SPLIT)).byId;
     const seam = seamIds.map((id): LonLat => {
       const c = store.get(id)!.coordinate;
       return [c.lon, c.lat];
@@ -350,11 +358,11 @@ recordScenario(SAMPLE_ID, {
       seamDeviation = Math.max(seamDeviation, distanceToPathDeg(p, CLICKS.points));
     }
     expect(seamDeviation, '切り口と協定の線のずれ（度）').toBeLessThan(CLICK_TOLERANCE_DEG);
-    // 面積（地球上）: 1969 年の 2 つの和は 1970 年の 2 つの和と同じ。南の片と、クウェートが増えた分は、
+    // 面積（地球上）: 1969 年の 2 つの和は 1969 年 12 月 18 日の 2 つの和と同じ。南の片と、クウェートが増えた分は、
     // 生成器の担当が shapely で測った値（clicks.json の areaKm2Approx）とおおよそ一致する。
-    const kuwaitBefore = areaKm2(saved, BEFORE, kuwait1969);
-    const zoneBefore = areaKm2(saved, BEFORE, zone1969);
-    const kuwaitAfter = areaKm2(saved, SPLIT, kuwait1970);
+    const kuwaitBefore = areaKm2(saved, BEFORE, kuwaitBeforeFeature);
+    const zoneBefore = areaKm2(saved, BEFORE, zoneBeforeFeature);
+    const kuwaitAfter = areaKm2(saved, SPLIT, kuwaitAfterFeature);
     const southAfter = areaKm2(saved, SPLIT, south);
     expect(Math.abs(kuwaitAfter + southAfter - (kuwaitBefore + zoneBefore)) / (kuwaitBefore + zoneBefore), '面積の和').toBeLessThan(0.001);
     expect(Math.abs(southAfter - CLICKS.areaKm2Approx.southHalf) / CLICKS.areaKm2Approx.southHalf, '南の片の面積').toBeLessThan(0.02);
@@ -362,8 +370,8 @@ recordScenario(SAMPLE_ID, {
     console.log(
       `[17-neutral-zone] 打った点 ${String(CUT.points.length)}（${String(CLICKS.points.length)} から間引き。間引きのずれ ${CUT.maxDeviationM.toFixed(1)} m）、` +
         `切り口と協定の線のずれの最大 ${(seamDeviation * 111).toFixed(2)} km ほど（${seamDeviation.toFixed(4)} 度）、協定の点 ${String(agreement.length)}、` +
-        `地球の上の面積: 1969 年 クウェート ${kuwaitBefore.toFixed(0)} km²・中立地帯 ${zoneBefore.toFixed(0)} km²、` +
-        `1970 年 クウェート ${kuwaitAfter.toFixed(0)} km²（増えた分 ${(kuwaitAfter - kuwaitBefore).toFixed(0)} km²）・南の片 ${southAfter.toFixed(0)} km²、` +
+        `地球の上の面積: 1969 年 12 月 17 日 クウェート ${kuwaitBefore.toFixed(0)} km²・中立地帯 ${zoneBefore.toFixed(0)} km²、` +
+        `1969 年 12 月 18 日 クウェート ${kuwaitAfter.toFixed(0)} km²（増えた分 ${(kuwaitAfter - kuwaitBefore).toFixed(0)} km²）・南の片 ${southAfter.toFixed(0)} km²、` +
         `地物 ${String(saved.histories.length)}（id: ${saved.histories.map((h) => String(h.featureId)).join(' ')}）`,
     );
   },
