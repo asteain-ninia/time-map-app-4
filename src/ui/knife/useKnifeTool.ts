@@ -433,7 +433,9 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
       }
       const inheritIndex = defaultInheritorIndex(result, resolveGeoParams());
       const unavoidable = result.outlines === undefined || result.outlines.originalPieces !== undefined ? result : arrangeIslands(result, inheritIndex, fixedCutsOnly(result.outlines));
-      const refusal = feature.kind === FEATURE_KIND.Leaf && result.outlines?.originalPieces === undefined ? cutRefusal?.(feature, unavoidable, inheritIndex) ?? null : null;
+      // 閉じた線・一周する線の島は割らないため、行き先を替えても切り口は変わらない。
+      // 開いた線と同じく、避けられない切り口は選択の板を開く前に確かめる。
+      const refusal = feature.kind === FEATURE_KIND.Leaf ? cutRefusal?.(feature, unavoidable, inheritIndex) ?? null : null;
       if (refusal !== null) {
         setMessage(refusal);
         return s;

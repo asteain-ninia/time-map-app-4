@@ -2329,6 +2329,39 @@ describe('飛び地の行き先（B69）', () => {
     h.unmount();
   });
 
+  it('閉じた線で変えられない切り口が拒否されたら、飛び地選択の画面を開かない', () => {
+    const cutRefusal = vi.fn((_target: LeafFeature, result: SplitResult) => {
+      expect(result.edgeCuts.length).toBeGreaterThan(0);
+      return '隣の面を壊すため。';
+    });
+    const h = mountKnife(committed, withIslands(), undefined, { cutRefusal });
+    activateKnife(h.store);
+    act(() => h.store.getState().updateCamera({ zoom: 20 }));
+    for (const [x, y] of [[5, 5], [-1, -10], [27, -10], [27, 5], [-1, 5], [-1, -10]] as const) clickInput(x, y);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(cutRefusal).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('knife-inheritor-dialog')).toBeNull();
+    expect(screen.getByTestId('knife-message')).toHaveTextContent('隣の面を壊すため。');
+    expect(h.startProcess).not.toHaveBeenCalled();
+    h.unmount();
+  });
+
+  it('閉じた線では確定で断っても「分断線で分割する」を選ぶ案内は出さない', () => {
+    const cutRefusal = vi.fn<() => string | null>()
+      .mockReturnValueOnce(null).mockReturnValue('隣の面を壊すため。');
+    const h = mountKnife(committed, withIslands(), undefined, { cutRefusal });
+    activateKnife(h.store);
+    act(() => h.store.getState().updateCamera({ zoom: 20 }));
+    for (const [x, y] of [[5, 5], [-1, -10], [27, -10], [27, 5], [-1, 5], [-1, -10]] as const) clickInput(x, y);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByTestId('knife-inheritor-refusal')).toHaveTextContent('隣の面を壊すため。');
+    expect(screen.getByTestId('knife-inheritor-refusal')).not.toHaveTextContent(KNIFE_STRINGS.islandsRefusalHint);
+    expect(h.startProcess).not.toHaveBeenCalled();
+    h.unmount();
+  });
+
   it('閉じた線で島だけを囲んだ場合、全部を同じ地物に入れると確定を断り、行き先を戻せる', () => {
     const h = mountKnife(committed, withIslands());
     activateKnife(h.store);
