@@ -187,3 +187,33 @@ test('飛び地の行き先を変えると、地図の下見がその場で変�
     await expect(page.getByTestId('add-property-form')).toBeVisible();
   });
 });
+
+test('閉じた線で囲んだ島だけを新しい地物に入れ、空の片を断り、別の島も移して保存できる（B69）', async () => {
+  await withApp(async (page) => {
+    const loop = [[-1, -30], [50, -30], [50, 40], [-1, 40]] as const;
+    await drawCut(page, loop);
+    await clickAt(page, loop[0]);
+    await expect(page.getByTestId('knife-cut-count')).toHaveText('4');
+    await page.getByTestId('knife-confirm-cut').click();
+    const dialog = page.getByTestId('knife-inheritor-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('li[data-testid^="knife-island-"]')).toHaveCount(7);
+    const place = (index: number, to: string) => page.getByTestId(`knife-island-${String(index)}-${to}`);
+    await expect(place(1, ISLAND_PLACE.New)).toHaveAttribute('aria-pressed', 'true');
+    await place(1, ISLAND_PLACE.Keep).click();
+    await expect(page.getByTestId('knife-inheritor-refusal')).toBeVisible();
+    await page.getByTestId('knife-confirm-inheritor').click();
+    await expect(dialog).toBeVisible();
+    await expect(page.getByTestId('add-property-form')).toHaveCount(0);
+    await place(1, ISLAND_PLACE.New).click();
+    await expect(page.getByTestId('knife-inheritor-refusal')).toHaveCount(0);
+    await place(2, ISLAND_PLACE.New).click();
+    await page.getByTestId('knife-confirm-inheritor').click();
+    await expect(page.getByTestId('add-property-form')).toBeVisible();
+    await page.getByTestId('add-name').fill('閉じた線の新しい地物');
+    await page.getByTestId('add-save').click();
+    await expect.poll(async () => (await leafReport(page, {
+      ids: ['A'], probes: [{ lon: -35, lat: 10 }, { lon: 25, lat: 10 }, { lon: -55, lat: -55 }, { lon: -35, lat: -55 }],
+    })).probeOwners.map((owner) => owner === 'A')).toEqual([true, false, false, true]);
+  });
+});

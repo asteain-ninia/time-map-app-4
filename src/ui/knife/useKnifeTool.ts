@@ -47,6 +47,8 @@ import {
   arrangeIslands,
   executeSplit,
   fixedCutsOnly,
+  islandArrangementProblem,
+  ISLAND_ARRANGEMENT_PROBLEM,
   idle,
   knifeGuideText,
   placeCutPoint,
@@ -56,7 +58,7 @@ import {
   showIsland as showIslandTx,
   type IslandPlace,
   selectTarget as selectTargetTx,
-  largestPieceIndex,
+  defaultInheritorIndex,
   startKnife,
   toEditProposal,
   undoLastCutPoint,
@@ -69,7 +71,7 @@ import { circlingProblem } from '../../domain/world-ring/circling-draft';
 import { shapeRejectionMessage } from '../add/strings';
 
 import { typedFieldsOf, type TypedFields } from '../add/add-draft-store';
-import { KNIFE_TARGET_GONE_MESSAGE, KNIFE_TOOL_TEXT } from './strings';
+import { KNIFE_STRINGS, KNIFE_TARGET_GONE_MESSAGE, KNIFE_TOOL_TEXT } from './strings';
 import { withReportHint } from '../strings';
 
 import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
@@ -86,6 +88,13 @@ import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../s
 export type StartSplitProcess<S> = (
   proposal: EditProposal<SplitEditProposal>,
 ) => ProcessResult<S>;
+
+/** 行き先を変えたために成立しなくなった分割の文。 */
+const arrangementRefusal = (result: SplitResult): string | null => {
+  const problem = islandArrangementProblem(result);
+  return problem === ISLAND_ARRANGEMENT_PROBLEM.Empty ? KNIFE_STRINGS.emptyIslandSide
+    : problem === ISLAND_ARRANGEMENT_PROBLEM.Thin ? KNIFE_STRINGS.thinIslandSide : null;
+};
 
 export interface UseKnifeToolOptions<S> {
   readonly resolveFeature: ResolveFeature;
@@ -422,9 +431,9 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
         setMessage(fresh.status === SPLIT_CHECK_STATUS.NotSplittable ? splitRefusalText(feature, s.line, fresh) : null);
         return s;
       }
-      const inheritIndex = largestPieceIndex(result, resolveGeoParams());
-      const unavoidable = result.outlines === undefined ? result : arrangeIslands(result, inheritIndex, fixedCutsOnly(result.outlines));
-      const refusal = feature.kind === FEATURE_KIND.Leaf ? cutRefusal?.(feature, unavoidable, inheritIndex) ?? null : null;
+      const inheritIndex = defaultInheritorIndex(result, resolveGeoParams());
+      const unavoidable = result.outlines === undefined || result.outlines.originalPieces !== undefined ? result : arrangeIslands(result, inheritIndex, fixedCutsOnly(result.outlines));
+      const refusal = feature.kind === FEATURE_KIND.Leaf && result.outlines?.originalPieces === undefined ? cutRefusal?.(feature, unavoidable, inheritIndex) ?? null : null;
       if (refusal !== null) {
         setMessage(refusal);
         return s;
@@ -456,9 +465,9 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   const choose = useCallback(
     (next: KnifeState) => {
       if (next.phase !== KNIFE_PHASE.ChoosingInheritor) return;
-      setMessage(null);
+      setMessage(arrangementRefusal(next.result));
       setInheritChosenByUser(
-        (next.result.islandPlaces?.size ?? 0) > 0 || next.selectedIndex !== largestPieceIndex(next.result, resolveGeoParams()),
+        (next.result.islandPlaces?.size ?? 0) > 0 || next.selectedIndex !== defaultInheritorIndex(next.result, resolveGeoParams()),
       );
       setState(next);
     },
@@ -474,7 +483,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   const followGeoParams = useCallback(
     (geoParams: GeoParams) => {
       if (state.phase !== KNIFE_PHASE.ChoosingInheritor || inheritChosenByUser) return;
-      const largest = largestPieceIndex(state.result, geoParams);
+      const largest = defaultInheritorIndex(state.result, geoParams);
       if (largest !== state.selectedIndex) {
         setState((s) => selectInheritorTx(s, largest));
       }
@@ -488,7 +497,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     if (state.phase !== KNIFE_PHASE.ChoosingInheritor) return;
     const { result, selectedIndex, targetId } = state;
     const feature = result.outlines === undefined ? undefined : resolveFeature(targetId);
-    const refusal = feature?.kind === FEATURE_KIND.Leaf ? cutRefusal?.(feature, result, selectedIndex) ?? null : null;
+    const refusal = arrangementRefusal(result) ?? (feature?.kind === FEATURE_KIND.Leaf ? cutRefusal?.(feature, result, selectedIndex) ?? null : null);
     setMessage(refusal);
     if (refusal === null) setState(confirmInheritorTx);
   }, [state, resolveFeature, cutRefusal]);

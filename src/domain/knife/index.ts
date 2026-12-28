@@ -32,6 +32,7 @@ export {
   executeSplit,
   confirmedArea,
   largestPieceIndex,
+  defaultInheritorIndex,
   smallestPieceIndex,
   pieceAreasKm2,
   splitsIntoManyPieces,
@@ -41,6 +42,8 @@ export { cutsBreakNeighbour } from './neighbour-cuts';
 
 export {
   INITIAL_PLACES,
+  ISLAND_ARRANGEMENT_PROBLEM,
+  islandArrangementProblem,
   ISLAND_PLACE,
   type IslandPlace,
   type IslandPlaces,

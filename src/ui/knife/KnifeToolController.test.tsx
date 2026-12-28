@@ -2329,6 +2329,36 @@ describe('飛び地の行き先（B69）', () => {
     h.unmount();
   });
 
+  it('閉じた線で島だけを囲んだ場合、全部を同じ地物に入れると確定を断り、行き先を戻せる', () => {
+    const h = mountKnife(committed, withIslands());
+    activateKnife(h.store);
+    act(() => h.store.getState().updateCamera({ zoom: 20 }));
+    for (const [x, y] of [[5, 5], [14, -10], [27, -10], [27, 15], [14, 15]] as const) clickInput(x, y);
+    expect(screen.getByTestId('knife-cut-count')).toHaveTextContent('4');
+    clickInput(14, -10);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+    expect(within(screen.getByTestId('knife-islands')).getAllByRole('group')).toHaveLength(3);
+    expect(screen.getByTestId('knife-island-1-new')).toHaveAttribute('aria-pressed', 'true');
+    // 継承先を切り替えても、未変更の飛び地は同じ幾何の側に残る。
+    fireEvent.click(screen.getByTestId('knife-choose-0'));
+    expect(screen.getByTestId('knife-island-1-keep')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('knife-choose-1'));
+    expect(screen.getByTestId('knife-island-1-new')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('knife-island-1-keep'));
+    expect(screen.getByTestId('knife-inheritor-refusal')).toHaveTextContent(KNIFE_STRINGS.emptyIslandSide);
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+    expect(h.startProcess).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('knife-island-1-new'));
+    expect(screen.queryByTestId('knife-inheritor-refusal')).toBeNull();
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByTestId('knife-props')).toBeInTheDocument();
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
+    h.unmount();
+  });
+
   it('飛び地の無い面では、一覧を出さない', () => {
     const h = mountKnife();
     toModal(h);

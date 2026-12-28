@@ -304,7 +304,7 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
         <footer className="knife-dialog__footer">
           {props.refusal !== undefined && props.refusal !== null && (
             <p className="knife-dialog__refusal" role="alert" data-testid="knife-inheritor-refusal">
-              {props.refusal} {KNIFE_STRINGS.islandsRefusalHint}
+              {props.refusal} {props.refusal !== KNIFE_STRINGS.emptyIslandSide && props.refusal !== KNIFE_STRINGS.thinIslandSide && KNIFE_STRINGS.islandsRefusalHint}
             </p>
           )}
           <button

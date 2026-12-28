@@ -86,7 +86,7 @@ import {
   type KnifeLineKind,
 } from './knife-line';
 import { circlingCut } from './circling-cut';
-import { arrangedPieces, cutSides, INITIAL_PLACES, largestFirst, splitResultOf, type IslandPlaces, type SplitOutline, type SplitOutlines } from './islands';
+import { arrangedPieces, cutSides, geometricOutlines, INITIAL_PLACES, largestFirst, splitResultOf, type IslandPlaces, type SplitOutline, type SplitOutlines } from './islands';
 import { SPLIT_REJECT_TEXT } from './messages';
 import { ringHasOneCellWidth } from './closed-split-width';
 import { interiorPoint } from './piece-summary';
@@ -1436,8 +1436,11 @@ function checkRebuiltSplit(target: Feature, store: VertexStore, line: KnifeLine)
   if (line.kind !== KNIFE_LINE_KIND.Closed) return undefined;
   const flat = divideOnOneTurn(target as LeafFeature, store, loop[0]![0]!);
   if (!flat?.every((side) => hasOneCellWidth(side) && isRecordable(side))) return undefined;
-  const sides = flat.map((world): SplitSide => ({ area: oneTurnRings(world), world }));
-  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides };
+  const sideOfWorld = (world: WorldArea): SplitSide => ({ area: oneTurnRings(world), world });
+  const sides: [SplitSide, SplitSide] = [sideOfWorld(flat[0]), sideOfWorld(flat[1])];
+  const original = resolveWorldArea((target as LeafFeature).shape, store);
+  const outlines = original === undefined ? undefined : geometricOutlines(original, sides, sideOfWorld, true);
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, ...(outlines === undefined ? {} : { outlines }) };
 }
 
 /** 片を記録の形に書いて読み直しても同じ土地か。書けない片は、確定の段階で例外にせず、線を引いた所で断る。 */
@@ -1690,9 +1693,13 @@ export function checkDirectSplit(
     })));
   }
   const sides = pieces.map(sideOf);
+  const closedOutlines = line.kind === KNIFE_LINE_KIND.Closed && sides.length === 2
+    ? geometricOutlines(worldAreaOfPlanar(targetMp), [sides[0]!, sides[1]!], (world) => sideOf(world.map(({ outer, holes }) => [outer.points, ...holes.map(({ points }) => points)])), true)
+    : undefined;
   return {
     status: SPLIT_CHECK_STATUS.Splittable,
     pieces: sides,
+    ...(closedOutlines === undefined ? {} : { outlines: closedOutlines }),
     ...(cutsBeyondLine ? { cutsBeyondLine: true } : {}),
   };
 }
@@ -1741,8 +1748,11 @@ function checkSplitAroundWorld(leaf: LeafFeature, store: VertexStore, ring: Circ
   if (!divided.ok) return rejection(REASON_OF_WORLD_FAILURE[divided.reason]);
   // B724: 下見用に 1 周で切る前の輪を見る。
   if (!divided.pieces.every(hasOneCellWidth)) return rejection(SPLIT_REJECT.TooThin);
-  const [north, south] = divided.pieces.map((world): SplitSide => ({ area: flatOneTurn(world, 0), world }));
-  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: [north!, south!] };
+  const sideOfWorld = (world: WorldArea): SplitSide => ({ area: flatOneTurn(world, 0), world });
+  const [north, south] = divided.pieces.map(sideOfWorld);
+  const pieces: [SplitSide, SplitSide] = [north!, south!];
+  const outlines = geometricOutlines(area, pieces, sideOfWorld);
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces, ...(outlines === undefined ? {} : { outlines }) };
 }
 
 /** {@link checkSplittable} の、世界を一周する輪郭を持つ面の版。線の読み方と断りは普通の面と同じ。 */
@@ -1775,7 +1785,8 @@ function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLi
     return splittableOutlines(largestFirst(outlines, ({ whole }) => whole));
   }
   const sides = divided.pieces.map(sideOfWorld);
-  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides };
+  const outlines = closed && sides.length === 2 ? geometricOutlines(area, [sides[0]!, sides[1]!], sideOfWorld, true) : undefined;
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, ...(outlines === undefined ? {} : { outlines }) };
 }
 
 /**
@@ -2183,7 +2194,9 @@ export function executeSplit(
   }
   const withCuts = (outline: SplitOutline): SplitOutline =>
     outline.halves === undefined ? outline : { ...outline, edgeCuts: edgeCutsOf(outline.halves) };
-  const outlines = { fixed: check.outlines.fixed.map(withCuts), islands: check.outlines.islands.map(withCuts) };
+  const outlines = check.outlines.originalPieces === undefined
+    ? { fixed: check.outlines.fixed.map(withCuts), islands: check.outlines.islands.map(withCuts) }
+    : { ...check.outlines, fixed: check.outlines.fixed.map((outline) => ({ ...outline, edgeCuts: edgeCutsOf(pieces) })) };
   return splitResultOf(outlines, largerCutSide(outlines), INITIAL_PLACES);
 }
 
@@ -2273,3 +2286,7 @@ export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): nu
   const limit = Math.max(...areas) - equalAreaTolerance(areas);
   return areas.findIndex((area) => area >= limit);
 }
+
+/** 閉じた線の外に残る飛び地がある場合は外側、それ以外はこれまでの面積の決まりを使う。 */
+export const defaultInheritorIndex = (result: SplitResult, geoParams: GeoParams): number =>
+  result.outlines?.defaultInheritIndex ?? largestPieceIndex(result, geoParams);
