@@ -21,7 +21,8 @@ import { mergeAbsenceCrossingLines } from './merge-absence-crossing-notice';
 const { Stop, Carry } = CARRY_ACROSS_ABSENCE;
 
 /**
- * 国の記録。存在しない期間 `gaps` を、`written` なら終了年で書き、そうでなければ書かない（下位領域が居ないので存在しない）。
+ * 国の記録。存在しない期間 `gaps` を、`written` なら終了年で書き、そうでなければ書かない（下位領域がないので
+ * 存在しない）。
  */
 function nation(id: string, written: boolean, gaps: readonly (readonly [number, number])[], parent?: string): Histories[number] {
   if (!written) return rec(id, [500, undefined, agg(id, parent)]);
@@ -43,7 +44,7 @@ const union = (written: boolean, parent?: string): Histories => [
 
 const YEARS = [500, 999, 1000, 1100, 1199, 1200, 1300, 1499, 1500, 1600, 1799, 1800, 1999, 2000, 2500];
 
-/** 終了年を書いた記録と、書かない記録で「元の地物に戻る」を選んだものが、どの年も同じ姿になる。 */
+/** 終了年を書いた記録と、書かない記録で「元の地物に戻る」を選んだものが、どの年も同じ状態になる。 */
 function expectSameAsWritten(
   make: (written: boolean) => Histories,
   targets: readonly string[],

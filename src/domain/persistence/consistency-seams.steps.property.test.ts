@@ -57,7 +57,7 @@ it('区切りながら進めた答えは、1 度に回した答えと件数・�
     seen.pauses += stepped.pauses;
     seen.mostPauses = Math.max(seen.mostPauses, stepped.pauses);
   }
-  // 材料が、どちらの形も線情報の組も含み、区切りが検出の途中に何度も入る大きさであること。
+  // テストデータが、どちらの形も線情報の組も含み、検出の途中で区切りが何度も入る大きさであること。
   expect(seen.same).toBeGreaterThan(1000);
   expect(seen.tJunction).toBeGreaterThan(1000);
   expect(seen.line).toBeGreaterThan(20);

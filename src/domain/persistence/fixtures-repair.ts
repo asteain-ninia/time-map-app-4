@@ -45,8 +45,8 @@ function hasNewInconsistency(before: readonly Inconsistency[], after: readonly I
 }
 
 /**
- * 修復を 1 行ぶん当てて、検査し直す。前からあった別の食い違いは「新しい」と数えないので、いくつもある
- * 食い違いを 1 行ずつ直していく確かめにも使える。
+ * 修復を 1 行ぶん適用して、検査し直す。前からあった別の食い違いは「新しい」と数えないので、
+ * いくつもある食い違いを 1 行ずつ直していく確認にも使える。
  */
 export function repairAndRecheck(
   project: DomainProject,

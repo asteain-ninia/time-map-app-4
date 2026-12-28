@@ -63,7 +63,9 @@ export type MergeLaterEvents =
     }
   | Extract<MergeDirectDomainPlan, { readonly kind: 'refused' }>;
 
-/** 結果地物の中の、主体と下位領域の居場所を記録から読む口。`memberIn` は、主体ごとの、結果地物に入っている区間。 */
+/**
+ * 結果地物の中の、主体と下位領域の所在を記録から読み取る関数。`memberIn` は、主体ごとの、結果地物に入っている区間。
+ */
 function createResultReader(
   index: ExistenceIndex,
   memberIn: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
@@ -92,8 +94,8 @@ function createResultReader(
   };
 
   /**
-   * `t` の直前に主体 `targetId` の下に居た土地。`ownLand` は、結果地物の直轄領に合わさる自分の土地（直轄領か、1 枚の面）が
-   * あったか。`children` は、ほかの地物（途中に別の主体を挟むものは、その主体の分）。
+   * `t` の直前に主体 `targetId` の下にあった土地。`ownLand` は、結果地物の直轄領に合わさる自分の土地（直轄領か、1
+   * 枚の面）があったかどうか。`children` は、ほかの地物（途中に別の主体を挟むものは、その主体の分）。
    */
   const landsBefore = (targetId: FeatureId, t: TimePoint): { readonly ownLand: boolean; readonly children: readonly FeatureId[] } => {
     const ending = endingIds.has(targetId);
@@ -108,7 +110,7 @@ function createResultReader(
     for (let parentId = queue.pop(); parentId !== undefined; parentId = queue.pop()) {
       for (const { childId, span } of index.pointingAt.get(parentId) ?? []) {
         if (walked.has(childId) || !justBefore(span.interval, t)) continue;
-        // 下位領域として続く末端地物の終わりは、その地物の分として言う（別の主体の下へ移った後も）。
+        // 下位領域として続く末端地物の終了は、その地物の分として扱う（別の主体の下へ移った後も）。
         const member = memberIn.get(childId);
         if (member !== undefined && (!endingIds.has(childId) || member.some((iv) => justBefore(iv, t)))) continue;
         walked.add(childId);
@@ -127,10 +129,11 @@ function createResultReader(
 }
 
 /**
- * 地物の記録が、合体の後も数えられる中身（自分の面か、存在する下位領域）を持つ区間を読む口。下位領域が主体なら、`inside`（結果地物に
- * 入っている間の主体を読むとき。その中身は結果地物の下へ移る）では、その主体も結果地物に入っている間だけ数える。そうでなければ、
- * 入っていない間だけ数える（入っている間は、書かれた上位領域の下に居ない）。間に挟まる集約地物も、同じ決まりで下まで
- * たどる（下位領域が一緒に合体した地物だけなら、確定でその集約地物も居なくなる）。
+ * 地物の記録が、合体の後も存在として数える中身（自分の面か、存在する下位領域）を持つ区間を読み取る関数。下位領域が
+ * 主体なら、`inside`（結果地物に入っている間の主体を読むとき。その中身は結果地物の下へ移る）では、その主体も
+ * 結果地物に入っている間だけ数える。そうでなければ、入っていない間だけ数える（入っている間は、記録された上位領域の
+ * 下にない）。間に挟まる集約地物も、同じ規則で下までたどる（下位領域が一緒に合体した地物だけなら、確定時にその
+ * 集約地物も存在しなくなる）。
  */
 function createOccupiedReader(
   index: ExistenceIndex,
@@ -171,9 +174,10 @@ export interface MergeAbsenceCrossing extends AbsenceCrossing {
 }
 
 /**
- * `at` に `targetIds` を合体（結合）するとき、記録が続いたまま形だけ無い期間を挟んで再び存在する主体と、その期間（主体の並び・
- * 古い順）。空でなければ、結合のダイアログが、再び存在する年から先も結果地物に含めるかを選ばせる（B389・B558）。
- * 元の地物として残しても、その年の下位領域が一緒に合体した地物だけで存在しない期間は、選択で変わる姿が無いので入れない。
+ * `at` で `targetIds` を合体（結合）するとき、記録が続いたまま形だけがない期間を挟んで再び存在する主体と、その期間の
+ * 一覧（主体の並び・古い順）。空でなければ、結合のダイアログで、再び存在する年から先も結果地物に含めるかを選ばせる
+ * （B389・B558）。元の地物として残しても、その年の下位領域が一緒に合体した地物だけで存在しない期間は、どちらを
+ * 選んでも結果が変わらないので含めない。
  */
 export function planMergeAbsenceCrossings(
   histories: readonly FeatureHistory[],
@@ -234,8 +238,9 @@ export function mergeResultWindow(
 }
 
 /**
- * 集約地物を含む `targetIds` を `at` に合体（結合）するとき、より新しい年に起きること（先頭の決まり）。`endingIds` は、結合で
- * 消える主体（`mergeEndingTargets`）。結果地物の直轄領の形を作れない年があれば、その断りを返す。
+ * 集約地物を含む `targetIds` を `at` に合体（結合）するとき、より新しい年に起きる変化を計画する（先頭の決まり）。
+ * `endingIds` は、結合で消える主体（`mergeEndingTargets`）。結果地物の直轄領の形を作れない年があれば、失敗理由を
+ * 返す。
  */
 export function planMergeLaterEvents(
   histories: readonly FeatureHistory[],
@@ -267,8 +272,9 @@ export function planMergeLaterEvents(
     occupiedOutside(featureId).flatMap(({ end: t }) =>
       t !== null && compare(t, at, calendar) > 0 && reader.inResultBefore(featureId, t) ? [t] : [],
     );
-  // 主体ごとの最後の終わりのうち、最も遅いもの。記録に書かれた終わり（`result-period.ts` の `mergeResultEndAt`）では数えない。
-  // 下位領域として続く末端地物は、形を失った年で記録の続きが切れても、再び存在する年からまた結果地物の下に居ることがある。
+  // 主体ごとの最後の終了時点のうち、最も遅いもの。記録に書かれた終了年（`result-period.ts` の `mergeResultEndAt`）
+  // では計算しない。下位領域として続く末端地物は、形を失った年で記録が途切れても、再び存在する年からまた結果地物の
+  // 下に入ることがある。
   const lastEnds = stays.flatMap(({ ends }) => ends.slice(-1));
   const end = lastEnds.reduce<TimePoint | null>(
     (a, b) => (a === null || b === null ? null : compare(a, b, calendar) >= 0 ? a : b),
@@ -296,8 +302,8 @@ export function planMergeLaterEvents(
   const returns = targets.flatMap((featureId) => {
     const stints = occupiedOutside(featureId);
     if (!ending.has(featureId)) {
-      // 下位領域として続く末端地物は、結果地物の中で終わった後の、外で現れる最初の年。結果地物の下に戻る年は、
-      // 所属の選択（{@link planMergeAbsenceCrossings}）が言うので入れない。
+      // 下位領域として続く末端地物が、結果地物の中で終了してから外で現れる最初の年。結果地物の下に戻る年は、
+      // 所属の選択の案内（{@link planMergeAbsenceCrossings}）がその年を表示するため含めない。
       const [firstEnd] = endsBelow(featureId);
       if (firstEnd === undefined) return [];
       const back = stints.find((iv) => compare(iv.start, firstEnd, calendar) >= 0 && !reader.inResultAt(featureId, iv.start));

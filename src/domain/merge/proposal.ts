@@ -125,15 +125,17 @@ export interface MergeProposal {
   /** 同一性を終了した (畳まれて消える) 地物の ID 集合 (FR-50)。 */
   readonly deletedIds: readonly FeatureId[];
   /**
-   * 所属が変わって存続する地物の ID 集合 (結果地物の下へ入る下位領域, 教訓 5.23)。下位領域を全て失った上位領域は、記録が
-   * 変わらないので入らない (消しもしない。その年に存在しないことは読む側が決める。`hierarchy/existence.ts`)。
+   * 所属が変わって存続する地物の ID 集合 (結果地物の下へ入る下位領域、教訓 5.23)。下位領域をすべて失った上位領域は、
+   * 記録が変わらないため含まない (削除もしない。その年に存在しないことは読み取り側が判定する。
+   * `hierarchy/existence.ts`)。
    */
   readonly survivedTouchedIds: readonly FeatureId[];
   /** 旧→新頂点対応写像 (FR-95) — 結合の確定が隣の引用の付け替えに使う。末端のみ結合で非空。 */
   readonly vertexRemap: VertexRemap;
   /**
-   * 結果地物の置き場（形を持つ末端）を集約地物 ＋ 直轄領に作り替えるときの、直轄領の名前（ダイアログの欄で付けた名前。
-   * B249。所有者の答え 2026-12-10。所属変更の `AffiliationProposal.directDomainNameOverride` と同じ）。無ければ既定の名前。
+   * 結果地物の配置先（形を持つ末端）を集約地物 ＋ 直轄領に作り替えるときの、直轄領の名前（ダイアログの欄で付けた
+   * 名前。B249。所有者の答え 2026-12-10。所属変更の `AffiliationProposal.directDomainNameOverride` と同じ）。無ければ
+   * 既定の名前。
    */
   readonly directDomainNameOverride?: string;
   /** プロパティの引き継ぎ元に選んだ結合対象（新しく入力したなら無い）。結果地物の直轄領の手本を選ぶのに使う（`result-direct-domain.ts`）。 */
@@ -219,9 +221,9 @@ interface RealizedParent {
 }
 
 /**
- * 結ぶの上位領域の決定で、**結果の地物を下位領域に得る既にある地物**（{@link realizeParent} が作る形と同じ。
- * 新しく作る上位領域なら、その置き場。最上位なら undefined）。自動で消える上位領域を数えるときに、これは
- * 空にならない（押す前の板の予告も同じ 1 本を使う）。
+ * 結合の上位領域の決定で、**結果の地物を下位領域として得る既存の地物**（{@link realizeParent} が作る形と
+ * 同じ。新しく作る上位領域なら、その配置先。最上位なら undefined）。自動で消える上位領域を数えるときに、
+ * これは空にならない（ボタンを押す前の予告表示も同じ処理を使う）。
  */
 export function mergeGainingParentId(decision: ParentDecision): FeatureId | undefined {
   switch (decision.kind) {
@@ -235,9 +237,9 @@ export function mergeGainingParentId(decision: ParentDecision): FeatureId | unde
 }
 
 /**
- * 上位領域決定を実体化する。`create` は新規集約地物を 1 つ生成する (本ユニットの最小
- * 要件)。再帰的な多段上位積み上げは U28 のサブフローを利用する想定だが、本 module は
- * 単段生成までを担い、生成集約の上位は `above` が `none`/`existing` の場合のみ解決する。
+ * 上位領域の決定を実体化する。`create` は新規集約地物を 1 つ生成する (本ユニットの最小要件)。
+ * 再帰的な多段の上位領域の生成は U28 のサブフローを利用する想定だが、本モジュールは単段生成までを
+ * 担当し、生成した集約地物の上位領域は `above` が `none`/`existing` の場合のみ解決する。
  */
 function realizeParent(
   decision: ParentDecision,
@@ -272,16 +274,16 @@ export interface BuildMergeProposalInput {
   readonly features: readonly Feature[];
   readonly vertices: VertexStore;
   /**
-   * 結合対象。`features` は対象時間の切り口 (その時間に存在する地物だけ) なので、
-   * 「対象時間に存在する」の判定はそこに居るかどうかで行う (precondition.ts)。
+   * 結合対象。`features` はその時間に存在する地物だけを含むため、「対象時間に存在する」の
+   * 判定はそこに含まれるかどうかで行う (precondition.ts)。
    */
   readonly targetIds: readonly FeatureId[];
   readonly parentDecision: ParentDecision;
   readonly propertyDecision: PropertyDecision;
   readonly ids: ShapeToolIdPorts;
   /**
-   * 元の頂点を結んだ国が使い回してよいかの判定（`createMergeVertexReuseCheck`）。省略時は常に
-   * 使い回す（後の錨が無い場面・テスト用）。
+   * 元の頂点を結合後の地物が使い回してよいかの判定（`createMergeVertexReuseCheck`）。省略時は常に
+   * 使い回す（より新しい年の歴史の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
   /** 断られた和を組み直してよいかを決める、隣の地物との境（`createNeighbourBorders`）。省略時は組み直さずに断る。 */
@@ -293,9 +295,9 @@ export interface BuildMergeProposalInput {
 }
 
 /**
- * 結合で **同一性を終える** 結ぶ対象（提案の `deletedIds` と同じ数え方）。末端のみの結合なら全部、集約地物を含む
- * 結合なら下位領域を持つもの（混在の末端は結果地物の下位領域として続く）。結合のダイアログの後の年の錨の一覧
- * （提案を作る前に数える）が使う。`features` は結合の年の地物。
+ * 結合で **同一性を終える** 結合対象（提案の `deletedIds` と同じ数え方）。末端地物のみの結合なら全部、集約地物を
+ * 含む結合なら下位領域を持つものが該当する（集約地物と混在する末端地物は結果地物の下位領域として続く）。結合
+ * ダイアログにおける、より新しい年の歴史の錨の一覧（提案を作る前に数える）で使う。`features` は結合の年の地物。
  */
 export function mergeEndingTargets(
   features: readonly Feature[],
@@ -331,9 +333,9 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
   const uniqueTargets = [...new Set(targetIds)];
   const mergeKind = classifyMerge(forest, uniqueTargets);
 
-  // 結果地物の上位領域の確定前検証 (候補の一覧と同じ述語, 教訓 5.26。B249)。ダイアログの候補に出ない地物
-  // (点情報・線情報・直轄領・結合対象の下位領域) を、ダイアログを通らない呼び出しでも上位領域にしない。新しく作る
-  // 上位領域を既にある地物の下に置くときは、その置き場を見る。
+  // 結果地物の上位領域の確定前検証（候補の一覧と同じ条件。教訓 5.26、B249）。ダイアログの候補に出ない地物
+  // （点情報・線情報・直轄領・結合対象の下位領域）を、ダイアログを通らない呼び出しでも上位領域にしない。新しく
+  // 作る上位領域を既存の地物の下に置くときは、その配置先を検証する。
   const gainingParentId = mergeGainingParentId(parentDecision);
   if (gainingParentId !== undefined) {
     const parentVerdict = mergeParentVerdict(forest, uniqueTargets, gainingParentId);
@@ -401,9 +403,10 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
 }
 
 /**
- * 結果地物の上位領域に選んだ `parentId` が末端地物なら、直轄領を試しに作り、作れなければ断りを返す（所属変更の提案と
- * 同じ 1 本。B274）。作った直轄領は使わない: 編集案の上位領域は末端地物のままで、集約地物 ＋ 直轄領への作り替えは確定
- * （`editing/apply-merge-proposal.ts` の手順 7c）がする。番号も捨てるので、呼び出し側の採番 `ids` は進めない。
+ * 結果地物の上位領域に選んだ `parentId` が末端地物なら、直轄領を試しに作成し、作成できなければ拒否の結果を返す
+ * （所属変更の提案と同じ処理。B274）。作成した直轄領は使用しない。編集案の上位領域は末端地物のままで、集約地物＋
+ * 直轄領への作り替えは確定処理（`editing/apply-merge-proposal.ts` の手順 7c）が行う。採番した番号も破棄するため、呼び
+ * 出し側の採番 `ids` は進めない。
  */
 function directDomainRefusalOf(proposal: MergeProposal, parentId: FeatureId): DirectDomainRefusal | undefined {
   const forest = buildForest(proposal.nextFeatures);
@@ -425,9 +428,10 @@ function trialIds(): ShapeToolIdPorts {
 }
 
 /**
- * 結果地物（集約地物）の直轄領 1 つにまとめる、合体した年の直轄領（消える主体の直轄領と、主体に選んだ別の国の直轄領）を
- * 試しに合わせ、作れなければ断りを返す。合わせた形は使わない: 後の年の記録も要るので、直轄領は確定が作る
- * （`result-direct-domain.ts`）。より新しい年の断りも、提案は合体した年の地物しか持たないので、確定とダイアログの予告が出す。
+ * 結果地物（集約地物）の直轄領 1 つにまとめる、合体した年の直轄領（消える主体の直轄領と、主体に選んだ別の国の直轄領）
+ * を試しに合成し、作れなければ拒否理由を返す。合成した形は使わない。より新しい年の記録も必要なので、直轄領は
+ * 確定処理で作る（`result-direct-domain.ts`）。提案は合体した年の地物しか持たないため、より新しい年の拒否理由も、
+ * 確定処理とダイアログの予告で出す。
  */
 function ownLandRefusalOf(
   forest: Forest,
@@ -506,12 +510,12 @@ function assembleLeafOnly(
     .concat(realizedParent.created)
     .concat(resultLeaf);
 
-  // 頂点ストア: 新規頂点を追加後、結果 after-state (nextFeatures) が実際に参照する頂点
-  // id へ剪定する。入力ストアには無関係地物の私有頂点が含まれるため、剪定しないと結果履歴の
-  // スナップショットへそれらが漏れ、後続の無関係な頂点移動が偽の VertexCoordinateDivergence
-  // を誘発する (第7波 データ整合)。真に共有される頂点 (union 境界・集約の子境界) は結果地物が
-  // 参照するため残り、無関係頂点だけが落ちる。写像の先の新頂点 body も
-  // 結果末端が参照するため保持される。
+  // 頂点ストア: 新規頂点を追加した後、結果の状態（nextFeatures）が実際に参照する頂点 id だけを
+  // 残すように不要な頂点を削除する。入力ストアには無関係な地物の固有頂点が含まれるため、
+  // 削除しないと結果履歴のスナップショットにそれらが混入し、後続の無関係な頂点移動が誤った
+  // VertexCoordinateDivergence を引き起こす（第7波 データ整合）。実際に共有される頂点（union 境界・
+  // 集約地物の下位境界）は結果地物が参照するため残り、無関係な頂点だけが削除される。対応付け先の
+  // 新頂点 body も結果の末端地物が参照するため保持される。
   const nextVertices = pruneVertexStore(addVertices(vertices, united.vertices), nextFeatures);
 
   const createdIds = [...realizedParent.createdIds, resultFeatureId];
@@ -543,8 +547,8 @@ function assembleAggregateResult(
   reusable: VertexReuseCheck,
   neighbours: NeighbourBorders | undefined,
 ): MergeProposalResult {
-  // 同一性を終了する側 = 対象のうち集約 (下位を結果集約へ移して消える)。
-  // 同一性を継続する側 = (a) 各集約の直接下位領域、(b) 混在の末端対象。
+  // 同一性を終了する側 = 対象のうち集約地物（下位領域を結果の集約地物へ移して消える）。同一性を
+  // 継続する側 = (a) 各集約地物の直接の下位領域、(b) 集約地物と混在する末端地物の対象。
   const deleted = new Set<FeatureId>();
   const continuingChildren: FeatureId[] = []; // 結果集約の下位になる ID (順序保持)。
 
@@ -586,9 +590,9 @@ function assembleAggregateResult(
     targetIds,
     resultFeatureId,
     nextFeatures,
-    // 集約結合は頂点を作り直さないが、入力ストアには無関係地物の私有頂点が含まれるため、
-    // 結果 after-state (nextFeatures) が参照する頂点へ剪定して結果履歴への漏洩を防ぐ
-    // (第7波 データ整合)。継続子 (集約の子末端) が参照する頂点は残る。
+    // 集約地物の結合は頂点を作り直さないが、入力ストアには無関係な地物の固有頂点が含まれるため、
+    // 結果の状態（nextFeatures）が参照する頂点だけを残して結果履歴への混入を防ぐ（第7波 データ
+    // 整合）。継続する下位領域（集約地物の子にあたる末端地物）が参照する頂点は残る。
     nextVertices: pruneVertexStore(vertices, nextFeatures),
     createdIds,
     deletedIds: [...deleted],
@@ -616,10 +620,10 @@ function addVertices(store: VertexStore, vertices: readonly Vertex[]): VertexSto
 // --- U13 連携 — MergeProposal → EditProposal<Snapshot> (FR-94, §2.1.5) -------
 
 /**
- * 編集案を U13 {@link EditProposal} へ適合する (FR-94 / §2.1.5)。錨を打つ地物は結果
- * 地物 (新規生成された結合結果)。結合の全工程が不透明スナップショットに乗るため、U13 は
- * これを 1 つの不可分アンドゥ単位として確定する。`anchorTime` は確定する時刻 (呼び出し
- * 側が供給)。
+ * 編集案を U13 {@link EditProposal} の形式に変換する（FR-94 / §2.1.5）。歴史の錨を打つ地物は
+ * 結果地物（新規生成された結合結果）。結合の全工程が不透明スナップショットに収まるため、U13
+ * はこれを 1 つの不可分なアンドゥ単位として確定する。`anchorTime` は確定する時刻（呼び出し側が
+ * 渡す）。
  */
 export function toMergeEditProposal(
   proposal: MergeProposal,

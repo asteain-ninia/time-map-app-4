@@ -55,7 +55,7 @@ const CUT_YEAR = 3000;
 const LATER_YEAR = 3200;
 
 /**
- * 0 年から続く正方形の国を 3000 年に縦に分け、確定した状態を返す。新しい片の飾りの年は、
+ * 0 年から続く正方形の国を 3000 年に縦に分割し、確定した状態を返す。新しい分割片の飾りの年は、
  * 名前を入れる欄（`AddPropertyForm`）が書くのと同じ「切った年 / 切った年」にする。
  */
 function splitAtCutYear(): { root: DomainRoot; inheritorId: FeatureId; pieceId: FeatureId } {

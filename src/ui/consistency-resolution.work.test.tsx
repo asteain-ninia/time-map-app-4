@@ -68,7 +68,10 @@ const T = timePointYear(1000);
 
 interface Work { times: number; longitudes: number; trims: number; allTimes: number; vertexTables: number }
 
-/** `root` へ `proposal` を確定し、重なりは `keeps` の地物を残して解決する。いちばん重い区切りの仕事と、年を比べた数の合計を返す。 */
+/**
+ * `root` へ `proposal` を確定し、重なりは `keeps` の地物を残して解決する。いちばん重い区切りの処理量と、年を比較した
+ * 回数の合計を返す。
+ */
 async function applyCounting(
   root: DomainRoot,
   proposal: ReturnType<typeof createEditProposal<ReturnType<typeof buildSnapshot>>>,

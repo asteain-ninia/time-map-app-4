@@ -43,7 +43,8 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
     expect(projectsEqual(project, restored)).toBe(true);
   });
 
-  // B213: 吸着の書き置きを保存ファイルの任意の節に持つ。年・頂点の id・並びの順まで往復し、projectsEqual が違いを見る。
+  // B213: 吸着の書き置きを保存ファイルの任意の節に持つ。年・頂点の id・並びの順まで保存と読み込みで往復し、
+  // projectsEqual が違いを検出する。
   it('吸着の書き置きの節が JSON の境界を往復する（無ければ書かない。projectsEqual が違いを見る）', () => {
     const base = richValidProject();
     const marks = [

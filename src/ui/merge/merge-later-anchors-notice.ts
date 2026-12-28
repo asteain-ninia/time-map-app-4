@@ -92,8 +92,9 @@ function inheritedLinesOf(laterChanges: readonly LaterChange[], end: TimePoint |
 }
 
 /**
- * `at` に `targetIds` を結合するときの、結合した年より新しい年について言うこと。`features` は結合の提案に渡すのと同じ、`at` の年の
- * 地物。`carryAcrossAbsence` は、存在しない期間の後の扱いの選択（選択を出していなければ渡さない）。
+ * `at` に `targetIds` を結合するときの、結合した年より新しい年についての予告メッセージ。`features` は結合の提案に
+ * 渡すのと同じ、`at` の年の地物。`carryAcrossAbsence` は存在しない期間の後の扱いの選択で、選択欄を表示していなければ
+ * 渡さない。
  */
 export function mergeLaterNotice(
   histories: readonly FeatureHistory[],

@@ -1,5 +1,6 @@
-// 単体の部品: 集約地物を含む合体（結合）を確定した記録から、合体した年より新しい年に起きたことを読む。予告の計画
-// （`later-events.ts`）は使わず、合体の前と後の記録を年ごとに比べるだけにする（性質テストが、予告と突き合わせる）。
+// 単体テスト用の部品: 集約地物を含む合体（結合）を確定した記録から、合体した年より新しい年に起きたことを読み取る。
+// 予告の計画（`later-events.ts`）は使わず、合体の前後の記録を年ごとに比較するだけにする（性質テストが、予告と突き
+// 合わせる）。
 
 import { existingSliceAt } from '../hierarchy/existence';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';

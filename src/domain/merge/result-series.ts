@@ -58,8 +58,8 @@ export interface MergeSeriesStep {
   /** その時点からの形（続いている主体のどれも土地を持たなければ undefined。結果地物はその間居ない）。 */
   readonly land: MergeSeriesLand | undefined;
   /**
-   * その時点の形の変化を結果地物が引き継ぐ主体。形は座標で比べる: ほかの合体（結合）などで頂点の番号だけが替わった主体は
-   * 入らない。結果地物の座標が前と同じ（番号だけを替えるために歴史の錨を作る）時点では、空。
+   * その時点の形の変化を結果地物が引き継ぐ主体。形は座標で比較する。ほかの合体（結合）などで頂点の番号だけが替わった
+   * 主体は入らない。結果地物の座標が前と同じ（番号だけを替えるために歴史の錨を作る）時点では空になる。
    */
   readonly changed: readonly FeatureId[];
   /** その時点に終わった主体。 */
@@ -155,8 +155,8 @@ interface KeyedPart {
 }
 
 /**
- * 比べる時だけ文字列にする鍵。鍵の文字列は頂点の数だけの数を書き出すので、時点ごとに全部を作ると合体の予告と確定が
- * 長く止まる（B537）。違う形の多くは `latSum` だけで見分ける。
+ * 比較するときだけ文字列化するキー。キーの文字列化では頂点数分の数値を書き出すため、時点ごとにすべて生成すると
+ * 合体の予告と確定が長く停止する（B537）。異なる形状の多くは `latSum` だけで見分ける。
  */
 interface LazyKey {
   readonly parts: readonly KeyedPart[];
@@ -204,9 +204,9 @@ function withRingIds(shape: Shape, idOf: (ring: Ring) => RingId): Shape {
 }
 
 /**
- * `next` の輪のうち、結果地物の 1 つ前の形 `previous` の輪と同じ種類で頂点を共有するものに、その輪の番号を使う（1 本ずつ）。
- * 頂点を持たない世界の全部の外周は、前の形の外周も世界の全部なら同じ番号にする。
- * 輪の番号が年ごとに替わると、画面で選んでいる角がその年をまたぐと外れる。
+ * `next` の輪のうち、結果地物の 1 つ前の形状 `previous` の輪と同じ種類で頂点を共有するものに、その輪の番号を使う（1
+ * 本ずつ）。頂点を持たない世界全体の外周は、前の形状の外周も世界全体なら同じ番号にする。輪の番号が年ごとに替わると、
+ * 画面で選んでいる角の選択がその年をまたぐと外れる。
  */
 function ringIdsFromPreviousYear(previous: Shape, next: Shape): Shape {
   const ringOf = new Map<VertexId, Ring[]>();
@@ -230,7 +230,7 @@ function ringIdsFromPreviousYear(previous: Shape, next: Shape): Shape {
   });
 }
 
-/** 今までに出た付け替えを古い順に当てる口。体が新しい番号の体と同じ点にある頂点だけを付け替える。 */
+/** これまでに出た付け替えを古い順に適用する関数。実体が新しい番号の実体と同じ点にある頂点だけを付け替える。 */
 function createNaming(): {
   readonly add: (remap: VertexRemap, vertices: readonly Vertex[]) => void;
   readonly rename: (record: LeafRecord) => LeafRecord;
@@ -305,8 +305,8 @@ export function directDomainHistoriesOf(
 }
 
 /**
- * 記録 `histories` から、主体のその時点の土地を読む口。`childFallback` が真なら、自分の土地が無い集約地物の下位領域 1 つを
- * `childOnly` に入れる（先頭の決まり）。偽なら空。
+ * 記録 `histories` から、主体のその時点の土地を読み取る関数。`childFallback` が真なら、自分の土地が無い集約地物の
+ * 下位領域 1 つを `childOnly` に入れる（先頭の決まり）。偽なら空。
  */
 export function createLandReader(
   histories: readonly FeatureHistory[],
@@ -381,9 +381,10 @@ function candidateTimes(
 }
 
 /**
- * より新しい時点 `t` の和で、主体の記録の頂点をそのまま使ってよいか。結果地物の形は主体の記録が変わる時点ごとに作るので、
- * その番号が後の年に別の座標で現れても食い違わない。作り直すのは、同じ点に別々の番号の頂点が重なっていて、どれかが後の
- * 錨に出てくるとき（1 つへ畳むと、別々に動く片方の番号だけが残る。`createMergeVertexReuseCheck` と同じ理由）。
+ * より新しい時点 `t` の和集合で、主体の記録の頂点をそのまま使ってよいかを判定する。結果地物の形は主体の記録が変わる
+ * 時点ごとに作るので、その番号がより新しい年に別の座標で現れても食い違わない。作り直すのは、同じ点に別々の番号の
+ * 頂点が重なっていて、どれかがより新しい年の錨に出てくるとき（1 つに統合すると、別々に動く片方の番号だけが残る。
+ * `createMergeVertexReuseCheck` と同じ理由）。
  */
 export function reusableAt(histories: readonly FeatureHistory[], t: TimePoint, calendar: Calendar): VertexReuseCheck {
   const notInLater = createVertexReuseCheck(histories, t, calendar);
@@ -492,7 +493,7 @@ export function walkMergedLand(input: MergedLandInput):
   return { kind: 'ok', steps, remaps };
 }
 
-/** 土地を読まずに、結合した年から続く主体と形が変わりうる時点を読む。予告と確定は同じ候補を見る。 */
+/** 形状を読まずに、結合した年から続く主体と形が変わりうる時点を取得する。予告と確定は同じ候補を使う。 */
 function seriesTiming(
   histories: readonly FeatureHistory[],
   targetIds: readonly FeatureId[],
@@ -558,7 +559,8 @@ export function previewMergeResultSeries(
   if (options.omitEmptyNotice === true && timing.candidates.length === 0 && timing.end === null) return undefined;
   const landOf = createLandReader(histories, calendar, true);
   const leaves = targetIds.flatMap((id) => landOf(id, at).leaves);
-  // 合体した年の和が出した仮の番号と、より新しい時点の番号が重ならないように、口は 1 つを使い続ける。
+  // 合体した年の和集合で割り当てた仮の番号と、より新しい時点の番号が重ならないように、同じ採番処理を
+  // 1 つ使い続ける。
   const ids = previewIds();
   const united = uniteLeafShapes(
     leaves.map((l) => l.feature),

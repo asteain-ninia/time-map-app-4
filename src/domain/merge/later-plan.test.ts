@@ -1,6 +1,6 @@
-// 合体の後の年の計画（later-anchors / later-events / result-direct-domain）を、
-// 記録を直接組んで確かめる。画面を通す検査では届かない境目（主体の終わりの言い方、
-// 手本の直轄領の選び方、作り直さずに移る場合など）を固定する。
+// 合体より新しい年の計画（later-anchors / later-events / result-direct-domain）を、記録を直接組んで
+// 確かめる。画面を通す検査では確認できない境界ケース（主体の終わりの表現、手本の直轄領の選び方、
+// 作り直さずに移る場合など）を固定する。
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo, withName } from '../attributes';
@@ -162,8 +162,8 @@ describe('planMergeLaterEvents: 主体の終わりと結果地物の終わり', 
   });
 
   it('先に外へ移った州は、主体が終わる年の土地に数えない', () => {
-    // Sa は 200 年に最上位へ移り、Sz は 300 年に B の下へ移る。A は 300 年に居なくなるが、
-    // その年に A の下に居た土地はどれも結果地物から外れない。
+    // Sa は 200 年に最上位へ移り、Sz は 300 年に B の下へ移る。A は 300 年に存在しなくなるが、その
+    // 年に A の下にあった土地はどれも結果地物から外れない。
     const histories = [
       hist('A', [[0, aggRec('A')]]),
       hist('B', [[0, aggRec('B')]]),
@@ -408,8 +408,8 @@ describe('planMergeLater: 結果地物の置き場', () => {
       hist('A', [[0, aggRec('A')]]),
       hist('L', [[0, aggRec('L', 'A')], [400, aggRec('L', 'A')], [500, aggRec('L', 'X')]]),
       hist('Sl', [[0, rect('Sl', 20, 10, 30, 20, { parent: 'L' })]]),
-      // G は H の直轄領。H の州が 50 年に終わって H は解散し、G は解散の年の直轄領として
-      // 最上位で読まれる。300 年に X の直轄領になる。
+      // G は H の直轄領。H の州が 50 年に終わって H は解散し、G は解散の年の直轄領として、最上位で
+      // 扱われる。300 年に X の直轄領になる。
       hist('G', [
         [0, rect('G', 40, 0, 50, 10, { parent: 'H', direct: true })],
         [300, rect('G', 40, 0, 50, 10, { parent: 'X', direct: true })],

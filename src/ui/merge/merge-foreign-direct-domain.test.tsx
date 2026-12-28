@@ -90,7 +90,8 @@ describe('国 A と「B 直轄領」の結合（B254）', () => {
     ]);
     const after = commitMerge(root, ['A', 'B直']);
     expect(standing(after, 1000)).toEqual(['B^-', 'R^-', 'a^R', 'b^B', '直^R']);
-    // 細い面は、先だけが A の直轄領の角のすぐ近くに来て、ほかでは離れている。だから 2 枚の輪になる。
+    // 細い面は、先端だけが A の直轄領の角のすぐ近くに来て、ほかでは離れている。そのため、2 枚の
+    // 輪になる。
     expect(landOf(after, 1000).ids).toHaveLength(1);
     expect(landOf(after, 1000).columns).toHaveLength(2);
     expectClean(after);
@@ -118,7 +119,7 @@ describe('国 A と「B 直轄領」の結合（B254）', () => {
     ]);
     const lines = mergeLaterNotice(root.histories, featuresAt(root, Y(1000)), [fid('A'), fid('B直')], Y(1000), calendar).inheritedLines;
     expect(lines).toEqual([
-      '1200年: 「leaf-B直」の形を、結合後の地物の直轄領が引き継ぎます。',
+      '1200年: 結合後の地物の直轄領が「leaf-B直」の形を引き継ぎます。',
       '1500年: 「leaf-B直」が終了し、結合後の地物から「leaf-B直」の部分が外れます。',
     ]);
     const after = commitMerge(root, ['A', 'B直']);
@@ -238,7 +239,7 @@ describe('国 A と「B 直轄領」の結合（B254）', () => {
       turning([1100, undefined, direct('U', 6, 'B')], [1250, undefined, tile('U', 6, 'B')]),
     ]);
     expect(mergeLaterNotice(root.histories, featuresAt(root, Y(1000)), [fid('A'), fid('U')], Y(1000), calendar).inheritedLines).toEqual([
-      '1100年: 「leaf-U」の形を、結合後の地物の直轄領が引き継ぎます。',
+      '1100年: 結合後の地物の直轄領が「leaf-U」の形を引き継ぎます。',
     ]);
   });
 

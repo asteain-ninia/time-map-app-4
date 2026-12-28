@@ -96,7 +96,7 @@ export const MSG_AFFILIATION_HIERARCHY =
 
 /** 上位領域 `name` の形（下位領域の和）の集合演算が断られた。移す地物と関係のない上位領域のこともある。 */
 export function msgAffiliationUnionRejected(name: string): string {
-  return `「${name}」の下位領域の形状を統合できないため、所属変更を確定できません。「${name}」の下位領域の形を修正してから、もう一度お試しください。`;
+  return `「${name}」の下位領域の形を統合できないため、所属変更を確定できません。形を修正してから、もう一度お試しください。`;
 }
 
 /**

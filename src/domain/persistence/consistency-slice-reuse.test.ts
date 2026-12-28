@@ -100,8 +100,8 @@ const CELL_VARIANTS: readonly CellVariant[] = [
 ];
 
 /**
- * 親。'c00' は面の下に面を置く形 (下位領域を持った末端地物。子が抜けると親はまた重なりの
- * 検査の対象に戻る)。c00 自身が 'c00' を選ぶと親子の輪になり、その断面は全部を調べる。
+ * 親。'c00' は面の下に面を置く形（下位領域を持った末端地物。子が抜けると親はまた重なりの検査の
+ * 対象に戻る）。c00 自身が 'c00' を選ぶと親子関係が輪になり、その時点は全部を調べる。
  */
 type ParentChoice = 'P' | 'Q' | 'c00' | 'none';
 
@@ -274,17 +274,18 @@ const describeInc = (i: Inconsistency): string =>
 const NEVER_EXISTS_DETAILS: ReadonlySet<string> = new Set(Object.values(NEVER_EXISTS_DETAIL));
 
 /**
- * 断面だけでは決まらない指摘か。上位領域がその断面に居ないとき、言うかどうか（どの年にも存在しない）は全部の年の
- * 記録で決まる（B191）。どの年にも存在しない記録（問 2 の段 Q2-3）も全部の年で決まる。切り出した断面では別の年が
- * 見えないので、比べる相手から外す（使い回すのは幾何の検査だけで、階層の検査は断面ごとに毎回回している）。
+ * 時点の切り出しだけでは決まらない指摘か。上位領域がその時点の切り出しにいないとき、指摘を出すかどうか（どの
+ * 年にも存在しない）は全部の年の記録で決まる（B191）。どの年にも存在しない記録（問 2 の段 Q2-3）も全部の年で
+ * 決まる。切り出した時点だけでは別の年が見えないので、比較対象から外す（使い回すのは幾何の検査だけで、階層の
+ * 検査は時点ごとに毎回実行している）。
  */
 const dependsOnOtherYears = (i: Inconsistency): boolean =>
   (i.kind === INCONSISTENCY.TreeTopology && i.detail === HIERARCHY_VIOLATION.DanglingParent) ||
   NEVER_EXISTS_DETAILS.has(i.detail ?? '');
 
 /**
- * 時刻 `t` の断面だけを切り出したプロジェクト。各履歴のその時刻に効いている錨を、`t` から
- * 始まる 1 本の錨にする。断面が 1 本なので、checkConsistency は使い回しをせずに全部を調べる。
+ * 時刻 `t` の時点だけを切り出したプロジェクト。各履歴のその時刻に有効な歴史の錨を、`t` から始まる 1
+ * つの歴史の錨にする。時点が 1 つなので、checkConsistency は結果を使い回さずに全部を調べる。
  */
 function sliceAlone(project: DomainProject, t: (typeof YEARS)[number]): DomainProject {
   const time = timePointYear(t);
@@ -340,7 +341,8 @@ describe('読み込みの検査 — 地物ごとに使い回しても、断面�
       }),
       { seed: 13702, numRuns: 120 },
     );
-    // 比べた世界に、後の年の幾何の傷と、断面ごとに変わる傷が実際に含まれていること (空振りでない)。
+    // 比べた世界に、より新しい年の幾何の不具合と、時点ごとに変わる不具合が実際に含まれていること
+    // （空振りでないこと）。
     expect(laterGeometry).toBeGreaterThan(100);
     expect(changedBetweenSlices).toBeGreaterThan(50);
   });
@@ -401,8 +403,9 @@ describe('読み込みの検査 — 調べ直すのは変わった所だけ (B13
     const cells: CellStep[][] = Array.from({ length: 9 }, () =>
       YEARS.map((): CellStep => ({ variant: 'keep', parent: 'P' })),
     );
-    // c00 は最初から右へずれて c10 に重なっている。0 年は c11 を下に持つので末端ではなく、
-    // 重なりの検査の対象外。100 年に c11 が P へ移ると、c00 は (錨も形もそのまま) 末端に戻る。
+    // c00 は最初から右へずれて c10 に重なっている。0 年は c11 を下に持つので末端地物ではなく、
+    // 重なりの検査の対象外。100 年に c11 が P へ移ると、c00 は（歴史の錨も形もそのまま）末端地物に
+    // 戻る。
     cells[0] = YEARS.map((_, k): CellStep => ({ variant: k === 0 ? 'shiftOwn' : 'keep', parent: 'P' }));
     cells[4] = YEARS.map((_, k): CellStep => ({ variant: 'keep', parent: k === 0 ? 'c00' : 'P' }));
     const report = checkConsistency(buildWorld({ cells, pUnderT: YEARS.map(() => false) }), CAL);

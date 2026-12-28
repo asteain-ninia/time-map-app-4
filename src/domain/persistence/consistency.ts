@@ -141,41 +141,43 @@ export const INCONSISTENCY = {
    */
   VertexCoordinateDivergence: 'vertex-coordinate-divergence',
   /**
-   * 頂点を共有できない組（線情報と面情報、点情報とほかの地物、点情報どうし）が同じ頂点 id を
-   * 引いている。共有頂点を作れるのは面情報どうしと線情報どうしだけ（FR-30）で、編集の道具はこの組を
-   * 作らない。手で書いたファイルや壊れたファイルを読み込みで見つけるための検査で、修復は持たない。
-   * 年をまたいで見る（頂点 id は年をまたいで同じ頂点を指し、後の年への引き継ぎも id で追うので、
-   * 別の年どうしでも同じ id なら連動する）。どの組かは `detail`（{@link FORBIDDEN_SHARED_VERTEX_DETAIL}）。
+   * 頂点を共有できない組（線情報と面情報、点情報とほかの地物、点情報どうし）が同じ頂点 id を参照している。
+   * 共有頂点を作れるのは面情報どうしと線情報どうしだけで（FR-30）、編集ツールはこの組を作成しない。手で
+   * 書いたファイルや壊れたファイルを読み込み時に見つけるための検査であり、修復機能は持たない。年をまたいで
+   * 検査する（頂点 id は年をまたいで同じ頂点を指し、より新しい年への引き継ぎも id で追うため、別の
+   * 年どうしでも同じ id なら連動する）。どの組かは `detail` に格納される
+   * （{@link FORBIDDEN_SHARED_VERTEX_DETAIL}）。
    */
   ForbiddenSharedVertex: 'forbidden-shared-vertex',
   /**
-   * 歴史の錨に、その系列の持ち主ではない地物が載っている（B58。決まり「錨には、その系列の持ち主の
-   * 地物だけが載る」、2026-12-10 の所有者の答え）。取り込みの道具が作る「上位領域の錨の中に下位領域が
-   * まとめて書かれた」形と、守りの枝が作りうる B238 の形を拾う。系列ごとに 1 件で、`featureIds` は
-   * ［持ち主, 載っている地物…］。持ち主の居ない系列は拾わない（{@link INCONSISTENCY.OrphanHistory} の担当）。
-   * 検出は {@link detectRecordsOutsideOwnSeries}。
+   * 歴史の錨に、その系列の持ち主ではない地物が載っている（B58。決まり「錨には、その系列の持ち主の地物だけが
+   * 載る」、2026-12-10 の所有者の回答）。取り込みの道具が作る「上位領域の錨の中に下位領域がまとめて書かれた」
+   * 形と、守りの枝が作りうる B238 の形を検出する。系列ごとに 1 件で、`featureIds` は［持ち主, 載っている地物
+   * …］。持ち主のいない系列は検出しない（{@link INCONSISTENCY.OrphanHistory} の対象）。検出は
+   * {@link detectRecordsOutsideOwnSeries}。
    */
   RecordOutsideOwnSeries: 'record-outside-own-series',
   /**
-   * 隣り合う面情報どうし（線情報どうし）が、見た目には境を共有しているのに共有頂点でつながっていない
-   * （座標が同じで id が違う頂点・T 字の継ぎ目）。片方の境を動かすと裂ける。地物の組と形ごとに 1 件で、
-   * `atTime` は最初に見つかった年。どの形かは `detail`（{@link UNSHARED_SEAM_DETAIL}）。検出は
-   * {@link detectUnsharedSeamInconsistencies}（`checkConsistency` の `notices`）。修復の関門には入れない（知らせるだけ）。
+   * 隣り合う面情報どうし（線情報どうし）が、見た目には境界を共有しているのに共有頂点でつながっていない（座標が同じで
+   * id が違う頂点・T 字の継ぎ目）。片方の境界を動かすと裂ける。地物の組と形ごとに 1 件で、`atTime` は最初に見つかった
+   * 年。どの形かは `detail`（{@link UNSHARED_SEAM_DETAIL}）。検出は {@link detectUnsharedSeamInconsistencies}
+   * （`checkConsistency` の `notices`）。修復の対象には含めない（通知のみ）。
    */
   UnsharedSeam: 'unshared-seam',
   /** B323: 保存済みの領土リングそのものの傷。修復ではなく知らせだけ。 */
   BrokenTerritoryRing: 'broken-territory-ring',
   /**
-   * B660: 普通の輪と記録されているのに、極を囲んで世界を一周する領土リング（隣り合う頂点を短いほうでつなぐと、一周して
-   * 戻ったときに経度が 360 度ずれる輪）。アプリはこの形を作成しない（FR-07）。手で書いたファイルや変換したファイルにだけ
-   * あり、塗り・当たり判定・面積が正しく出ない。一周と記録された輪（`circlingSide`。技術方針 §6.27）は正しく出るので
-   * 含めない。壊れた領土リングとは分けて、地物の名前と年つきで知らせる。修復ではなく知らせだけ。
+   * B660: 通常の輪と記録されているのに、極を囲んで世界を一周する領土リング（隣り合う頂点を短いほうでつなぐと、
+   * 一周して戻ったときに経度が 360 度ずれる輪）。アプリはこの形状を作成しない（FR-07）。手で書いたファイルや変換した
+   * ファイルにのみ存在し、塗り・当たり判定・面積が正しく出ない。一周と記録された輪（`circlingSide`。技術方針 §6.27）
+   * は正しく扱われるため含めない。壊れた領土リングとは区別して、地物の名前と年を添えて通知する。修復ではなく
+   * 通知のみ。
    */
   WorldCirclingRing: 'world-circling-ring',
   /**
-   * B420: 隣り合う頂点が同じ位置にある線情報（長さ 0 の辺。FR-32）。編集の確定はこの辺が新しくできることを断るが、手で書いた
-   * ファイルや、修復で頂点の位置をそろえた記録には残る。線が自分と交わること・離れた頂点が同じ位置にあることは傷ではないので
-   * 言わない。修復ではなく知らせだけ。
+   * B420: 隣り合う頂点が同じ位置にある線情報（長さ 0 の辺。FR-32）。編集の確定処理ではこの辺が新しくできることを
+   * 拒否するが、手で書いたファイルや、修復で頂点の位置をそろえた記録には残る。線が自分と交わることや、離れた頂点が
+   * 同じ位置にあることは問題ではないため通知しない。修復ではなく通知のみ。
    */
   LineZeroLengthEdge: 'line-zero-length-edge',
 } as const;
@@ -221,8 +223,8 @@ function namesOf(features: readonly Feature[], ids: readonly FeatureId[]): strin
   const byId = new Map<FeatureId, Feature>(features.map((f) => [f.id, f]));
   return ids.map((id) => {
     const feature = byId.get(id);
-    // 居る地物に名前が無ければ空（修復の画面が「名前のない地物」と言う）。
-    // その断面に居なければ id（画面側が「名前が分からない地物」と言う）。
+    // 存在する地物に名前が無ければ空文字を返す（修復画面が「名前のない地物」と表示する）。その
+    // 時点のデータに存在しなければ id を返す（画面側が「名前が分からない地物」と表示する）。
     return feature === undefined ? idToString(id) : (visibleFeatureName(feature) ?? '');
   });
 }
@@ -260,7 +262,7 @@ function detectMissingVertices(
   const out: Inconsistency[] = [];
   for (const [i, scope] of scopes.entries()) {
     const id = shapeIds[i];
-    // 異なる名前だけの錨も同じ正常な形番号に合流する。欠落した錨は毎回現在の名で報告する。
+    // 名前だけが異なる錨も、同じ正常な形状番号として扱う。欠落した錨は、毎回現在の名前で報告する。
     if (id !== undefined && memo?.cleanMissingScopes.has(id) === true) continue;
     const before = out.length;
     for (const feature of scope.features) {
@@ -285,8 +287,8 @@ function detectMissingVertices(
 // --- (b) tree topology (delegated to U08) -----------------------------------
 
 /**
- * その年の 2 つの断面。`existing` は存在する地物の断面（`hierarchy/existence.ts` の決まり）、`recorded` は記録の断面。
- * 全部の地物が存在する年は同じもの（`existing === recorded`）。
+ * その年の 2 つの状態。`existing` は存在する地物の状態（`hierarchy/existence.ts` の規則）、`recorded` は記録の状態。
+ * すべての地物が存在する年は同じもの（`existing === recorded`）。
  */
 interface YearSlices {
   readonly existing: Slice;
@@ -295,9 +297,9 @@ interface YearSlices {
 
 /** その年の 2 つの断面を組む（読み込みの検査と保存の前の確認が通る 1 本）。 */
 function slicesAt(histories: readonly FeatureHistory[], atTime: TimePoint, calendar: Calendar): YearSlices {
-  // 同じ持ち主の系列が 2 本ある記録は、修復で先の 1 本だけが残る。年ごとの検査も
-  // 画面・確定と同じく先の系列だけを見る（B361。2 本目の中だけの誤りは、修復で
-  // 消える記録の誤りとして行にしない。重複そのものの行は別の検出が言う）。
+  // 同じ持ち主の系列が 2 本ある記録は、修復で先の 1 本だけが残る。年ごとの検査も画面・確定処理と
+  // 同じく先の系列だけを見る（B361。2 本目の中だけの誤りは、修復で消える記録の誤りとして
+  // 報告しない。重複そのものの指摘は別の検査が報告する）。
   const recorded = recordedSliceAt(firstOwnerHistories(histories), atTime, calendar);
   return { existing: existingSlice(recorded), recorded };
 }
@@ -381,11 +383,11 @@ function detectPointLineParents(features: readonly Feature[], atTime: TimePoint)
 export const SHAPE_DETAIL_LEAF_WITH_CHILDREN = 'leaf-with-children';
 
 /**
- * 形の役割の検査。形の無い末端地物は、その年に存在する地物だけで見る。下位領域を持つ末端地物は記録の断面で見る
- * （上位領域の記録が末端地物の年の直轄領は存在しないが、その記録が上位領域を指していること自体が、上位領域が
- * 下位領域を持つ末端地物である印。仮決定 31 と B252・B253 の形。直し方の「分け残しを作る」もこの行に付く）。
- * 下位領域の居ない集約地物はその年に存在しないので、ここでは言わない（どの年にも存在しないものだけを
- * {@link neverExistingRecords} が言う）。
+ * 形の役割の検査。形の無い末端地物は、その年に存在する地物だけを対象にする。下位領域を持つ末端地物は記録上の
+ * 状態で検査する（上位領域の記録が末端地物の年の直轄領は存在しないが、その記録が上位領域を指していること
+ * 自体が、上位領域が下位領域を持つ末端地物である印。仮決定 31 と B252・B253 の形。直し方の「分け残しを作る」
+ * もこの行に付く）。下位領域がいない集約地物はその年に存在しないため、ここでは報告しない（どの年にも
+ * 存在しないものだけを {@link neverExistingRecords} が報告する）。
  */
 function detectShapePreservation(slices: YearSlices, atTime: TimePoint): Inconsistency[] {
   const { existing, recorded } = slices;
@@ -459,8 +461,8 @@ export function neverExistingRecords(
 ): NeverExistingRecord[] {
   const index = existenceIndexOf(histories, calendar);
   const out: NeverExistingRecord[] = [];
-  // 保存前の呼び出しは全系列の id を渡す。孤立した先の系列が退くと本物の親が
-  // 残る形では、まだ索引に無い親をもとに直轄領の不存在を言わない（B445）。
+  // 保存前の呼び出しでは全系列の id を渡す。孤立した先の系列が取り除かれると本物の親が残る場合、
+  // まだ索引にない親をもとに直轄領が存在しないと報告しない（B445）。
   let recoveringOwners: ReadonlySet<FeatureId> | undefined;
   for (const [featureId, spans] of index.spansOf) {
     const isAggregate = spans.some((s) => s.kind === FEATURE_KIND.Aggregate);
@@ -484,8 +486,8 @@ export function neverExistingRecords(
 }
 
 /**
- * 地物 `id` の名前。記録から引く順は {@link featureDisplayNameIn} の 1 本（名前のある記録のうち
- * 最も新しいもの。改名があれば改名後の名前で呼ぶ）。名前のある記録が無ければ id。
+ * 地物 `id` の名前。記録から取得する手順は {@link featureDisplayNameIn} に統一している（名前のある
+ * 記録のうち最も新しいもの。改名があれば改名後の名前を返す）。名前のある記録がなければ id を返す。
  */
 function recordedNameOf(
   histories: readonly FeatureHistory[],
@@ -522,9 +524,9 @@ function detectNeverExisting(
 // ring checks) and surface ANY violation as one RingHierarchyInvalid per leaf.
 
 /**
- * 環階層が壊れている末端地物の「生の結果」。地物の形と頂点の座標だけから決まる
- * (名前や色には一切依存しない) ので、形が同じ時刻断面のあいだで使い回せる —
- * 報告文 (Inconsistency) はここから断面ごとに組み立て直す。
+ * 環階層が壊れている末端地物の、整形前の結果。地物の形状と頂点の座標だけから決まる（名前や色には
+ * 一切依存しない）ので、形状が同じ時点間で再利用できる。報告文（Inconsistency）はここから時点ごとに
+ * 組み立て直す。
  */
 interface RingHierarchyFinding {
   readonly featureId: FeatureId;
@@ -658,8 +660,8 @@ function detectVertexDivergence(
 }
 
 /**
- * 食い違いの有無は、連結前の各錨の全頂点と順序で決まる。番号列が一致する正常な断面だけ省く。
- * 異常の断面は、その年の地物名と最初に食い違った順序で従来どおり行を組み立てる。
+ * 食い違いの有無は、連結前の各錨の全頂点と順序で決まる。番号の並びが一致する正常な時点だけを省く。
+ * 異常がある時点は、その年の地物名と最初に食い違った順序をもとに従来どおり報告行を組み立てる。
  */
 function detectVertexDivergenceRemembered(
   scopes: readonly SnapshotScope[],
@@ -802,8 +804,8 @@ function detectDuplicateOwnerHistories(
 // 異常も他の検査も報告名・順を含め従来どおり作り直す。
 
 /**
- * 一つの時刻断面で「形」だけから決まる検査結果。ここから断面ごとに Inconsistency を
- * 組み立て直すので、キャッシュ側は atTime も地物名も持たない。
+ * 1 つの時点で、形状だけから決まる検査結果。ここから時点ごとに Inconsistency を組み立て直すため、
+ * キャッシュ側は atTime も地物名も持たない。
  */
 interface SliceGeometry {
   readonly overlaps: readonly OverlapPair[];
@@ -811,14 +813,15 @@ interface SliceGeometry {
 }
 
 /**
- * 掃引 1 回ぶんの覚え書き。checkConsistency の呼び出しごとに作って外へは漏らさない
- * ので、この単位は純粋関数のままである (同じ入力なら同じ報告を返す)。
+ * 走査 1 回分の一時キャッシュ。checkConsistency の呼び出しごとに作成して外部へは公開しないため、
+ * この処理は純粋関数のままである（同じ入力なら同じ報告を返す）。
  */
 interface SweepMemo {
   /**
-   * 断面の 1 件の地物の並び → 錨の頂点表 → 形の番号。存在する地物の断面は、錨の地物を全部出す錨では錨の地物の
-   * 並びそのものを持つので、同じ錨が何本の断面から参照されても鍵は 1 度しか作らない（地物を絞った錨は毎回作り直す）。
-   * 地物の並びだけで引かない。隣の面の共有頂点を動かすと、並びは前の錨と同じもので頂点表だけが違う錨ができる。
+   * ある時点の 1 件における地物の並び → 錨の頂点表 → 形状番号 の対応表。存在する地物の一覧は、錨の全地物を
+   * 対象とする場合はその配列自体を使うため、同じ錨が複数の時点から参照されてもキーは 1 度しか作らない（地物を絞り
+   * 込んだ錨は毎回作り直す）。地物の並びだけでは引かない。隣の面の共有頂点を動かすと、地物の並びは直前の錨と同じで
+   * 頂点表だけが異なる錨ができるためである。
    */
   readonly shapeIdOfEntry: Map<readonly Feature[], Map<VertexStore, number>>;
   /** 形の鍵 → 形の番号。別の錨でも形が同じなら同じ番号になる (改名だけの錨がここで合流する)。 */
@@ -848,9 +851,9 @@ function createSweepMemo(): SweepMemo {
 }
 
 /**
- * 文字列を鍵に載せる形。長さを前置きするので、id にどんな文字 (区切りに使う文字を
- * 含む) が入っていても別の並びと取り違えることがない。手で書き換えた壊れたファイルも
- * 読み込みの対象なので、id が行儀よく英数字だとは仮定しない。
+ * 文字列をキーに組み込むための形式。長さを先頭に付けるため、id に区切り文字を含むどんな文字が
+ * 入っていても別の並びと取り違えない。手で書き換えた壊れたファイルも読み込み対象なので、id が
+ * 英数字だけとは仮定しない。
  */
 function keyText(value: string): string {
   return `${String(value.length)}:${value}`;
@@ -862,9 +865,9 @@ function keyNumber(value: number): string {
 }
 
 /**
- * 断面の 1 件（錨のうち、その年に存在する地物と錨の頂点表）の「形」を写した鍵。上のコメントの通り、幾何の検査が
- * 読む値だけを、地物の並び順・頂点表の並び順のまま並べる。存在しない地物は鍵を作る前に断面から落ちているので、
- * 鍵が同じ断面は、検査に渡す地物と頂点も同じ。
+ * ある時点の 1 件（錨のうち、その年に存在する地物と錨の頂点表）の形状を表すキー。上のコメントのとおり、
+ * 幾何検査が参照する値だけを地物の並び順・頂点表の並び順のまま並べる。存在しない地物はキーを作る前に
+ * 除外されているため、キーが同じであれば検査に渡す地物と頂点も同じになる。
  */
 function shapeKeyOf(entry: SliceEntry): string {
   const parts: string[] = [];
@@ -909,8 +912,8 @@ function shapeKeyOf(entry: SliceEntry): string {
 }
 
 /**
- * 断面の 1 件ぶんの「形の番号」。同じ錨なら 2 度目からは鍵を作らず、形が同じ別の錨
- * (属性だけ変えた錨) は同じ番号に合流する。
+ * ある時点の 1 件分の形状番号。同じ錨なら 2 度目以降はキーを作らず、形状が同じ別の錨（属性だけを
+ * 変更した錨）には同じ番号を割り当てる。
  */
 function shapeIdOf(entry: SliceEntry, memo: SweepMemo): number {
   let byVertices = memo.shapeIdOfEntry.get(entry.features);
@@ -1029,8 +1032,8 @@ function sameArea(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
 }
 
 /**
- * 「自分の面」の解決結果が同じか。解決できなかった同士は同じ理由なら同じとする。世界を一周する輪を持つ面は、平らな
- * 多角形にならないだけで重なりは調べるので、記録の形（`sameShape`）で比べる。
+ * 「自分の面」の解決結果が同じかどうかを判定する。解決できなかった場合は、理由が同じであれば同じとみなす。世界を
+ * 一周する輪を持つ面は平面の多角形にならないだけで重なりは調べるため、記録された形状（`sameShape`）で比較する。
  */
 function sameResolution(a: ShapeResolution, b: ShapeResolution | undefined, sameShape: () => boolean): boolean {
   if (b === undefined) return false;
@@ -1043,8 +1046,8 @@ function sameResolution(a: ShapeResolution, b: ShapeResolution | undefined, same
 }
 
 /**
- * 1 つの時刻断面の幾何の検査を、`previous` (最後に計算した断面) との差だけ調べて組み立てる。
- * `previous` が undefined なら全部を調べる (computeSliceGeometry と同じ結果)。
+ * 1 つの時点の幾何検査の結果を、`previous`（最後に計算した時点）との差分だけ調べて組み立てる。
+ * `previous` が undefined ならすべてを調べる（computeSliceGeometry と同じ結果）。
  */
 function computeSliceBasis(
   features: readonly Feature[],
@@ -1110,7 +1113,7 @@ function computeSliceBasis(
     if (feature.kind !== 'leaf') continue;
     let finding = ringOfLeaf.get(feature);
     if (finding === undefined) {
-      // `identical` は重複の無い断面 (base がある断面) でしか埋まらず、そのとき地物の並びと
+      // `identical` は重複のない時点（base がある時点）でしか設定されず、そのとき地物の並びと
       // forest の地物は同じオブジェクトなので、ここで引ける。
       const before = identical.has(feature) ? base?.ringOfLeaf.get(feature) : undefined;
       finding = before !== undefined ? before : ringHierarchyFindingOf(feature, vertices);
@@ -1131,10 +1134,10 @@ function computeSliceBasis(
 }
 
 /**
- * 形が前に見た断面と同じなら幾何の結果を使い回し、初めての形なら、最後に計算した断面との
- * 差だけを調べて覚える (B137)。`memo` が undefined のときは覚え書きを持たない断面 (＝掃引が
- * 1 本しかなく、使い回す相手がいない) なので、鍵を作らずそのまま計算する — 実データの
- * 689 地物では鍵作りに 80 ms ほどかかるので、得のない場面で払わせない。
+ * 形状が既出の時点と同じなら幾何の結果を再利用し、初めての形状なら最後に計算した時点との差分だけを
+ * 調べて保存する（B137）。`memo` が undefined のときはキャッシュを持たない（走査する時点が 1
+ * つだけで再利用先がない）ため、キーを作らずそのまま計算する。実データの 689 地物ではキー作成に 80
+ * ms ほどかかるので、効果のない場面ではそのコストを避ける。
  */
 function reuseOrComputeSliceGeometry(
   features: readonly Feature[],
@@ -1206,9 +1209,9 @@ function checkTimeSlice(
 ): Inconsistency[] {
   const slices = slicesAt(histories, atTime, calendar);
   const { entries, features } = slices.existing;
-  // 錨ごとの頂点表は分けたまま保持する。欠落は自分の表、食い違いは連結前の全表を調べる。
-  // 形番号は地物・参照・頂点の体・並びまで写している。同じ番号列なら連結後の表も同じなので、
-  // 幾何の控えが当たる断面では引数の頂点表を作る必要がない（B227）。
+  // 歴史の錨ごとの頂点表は分けたまま保持する。欠落は自身の表、食い違いは連結前の全表を調べる。
+  // 形状番号は地物・参照・頂点の本体・並びまで反映している。同じ番号の並びなら連結後の表も
+  // 同じなので、幾何のキャッシュがヒットする場合は引数に渡す頂点表を作る必要がない（B227）。
   const shapeIds = memo === undefined ? [] : entries.map((entry) => shapeIdOf(entry, memo));
   const sliceKey = shapeIds.join(',');
   const geometry = reuseOrComputeSliceGeometry(features, () => sliceVertexStore(slices.existing), sliceKey, memo);
@@ -1223,9 +1226,11 @@ function checkTimeSlice(
   ];
 }
 
-/** B445: 先の系列が孤立していれば、孤立の修復はそちらだけを除き本物の持ち主の系列を残す。
- * B361 の年の断面・生きている記録の判定は変えず、親が全く居ないという診断だけ本物を数える。
- * 通常の重複で後ろの系列にしか居ない別の地物は従来どおり数えない。 */
+/**
+ * B445: 先の系列が孤立していれば、孤立の修復はそちらだけを削除し、本来の持ち主の系列を残す。B361 の
+ * 年ごとの状態・有効な記録の判定は変えず、親が全く存在しないという診断だけ本来の系列を数える。
+ * 通常の重複で後ろの系列にしか存在しない別の地物は従来どおり数えない。
+ */
 function parentReferenceIds(
   histories: readonly FeatureHistory[], first: readonly FeatureHistory[], recordedIds: ReadonlySet<FeatureId>,
 ): ReadonlySet<FeatureId> {
@@ -1257,10 +1262,10 @@ export function checkHierarchyOverTime(
   atTimes?: readonly TimePoint[],
 ): Inconsistency[] {
   const out: Inconsistency[] = [];
-  // 「どの年にも居ないか」も断面と同じく先の系列だけで読む（B361）。2本目にだけ
-  // 居る上位領域を指す記録は、2本目を落とす修復の後で初めて行になる形にせず、
-  // 最初から行にする（修復で新しい行が増えると、修復の流れが止まる）。ただし先が孤立した系列なら
-  // その修復で本物が残る（B445）。
+  // 「どの年にも存在しないか」も時点の判定と同じく先の系列だけで調べる（B361）。2 本目にだけ
+  // 存在する上位領域を指す記録は、2 本目を削除する修復の後で初めて報告対象にするのではなく、
+  // 最初から報告対象にする（修復で新しい項目が増えると、修復の流れが止まるため）。ただし、先が
+  // 孤立した系列ならその修復で本物が残る（B445）。
   const first = firstOwnerHistories(histories);
   const everPresent = parentReferenceIds(histories, first, featureIdsInAnyAnchor(first));
   for (const atTime of atTimes ?? distinctAnchorTimes(histories, calendar)) {
@@ -1272,8 +1277,8 @@ export function checkHierarchyOverTime(
 }
 
 /**
- * 同じ断面（有効な地物・履歴順に重ねた頂点表）から、指定した末端 2 件だけを空間検査へ渡す。
- * U10 は小さい id の面と相手の経度写しを組ごとに比べるため、他の面の有無で判定は変わらない。
+ * 同じ時点（有効な地物・履歴順に重ねた頂点表）から、指定した末端 2 件だけを空間検査へ渡す。U10 は
+ * 小さい id の面と相手の経度写しを組ごとに比較するため、他の面の有無で判定は変わらない。
  */
 export function createSpatialOverlapProbe(
   histories: readonly FeatureHistory[],
@@ -1329,10 +1334,11 @@ function forbiddenSharingDetail(a: VertexOwnerKind, b: VertexOwnerKind): string 
 }
 
 //
-// 共有頂点を作れるのは面情報どうしと線情報どうしだけ（FR-30）。それ以外の組が同じ頂点 id を
-// 引いていれば、その組を 1 件ずつ報せる（頂点ごと・年ごとには出さない。同じ組が何百の頂点・
-// 何十の錨で重なっても 1 件）。名前は、記録から引く決まりの 1 本（`latestRecordedNames`）で、
-// 名前のある記録のうち最も新しいもの。組の並びは点・線・面の順（同じ種類どうしは id の順）。
+// 共有頂点を作れるのは面情報どうしと線情報どうしだけである（FR-30）。それ以外の組が同じ頂点 id を
+// 参照していれば、その組を 1 件ずつ報告する（頂点ごと・年ごとには出さない。同じ組が何百もの頂点・
+// 何十もの錨で重なっても 1 件とする）。名前は記録から取得する共通の規則（`latestRecordedNames`）に
+// 従い、名前のある記録のうち最も新しいものを使う。組の並びは点・線・面の順（同じ種類どうしは id の
+// 順）とする。
 
 function detectForbiddenSharedVertices(
   histories: readonly FeatureHistory[],
@@ -1407,8 +1413,8 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
 }
 
 /**
- * 修復の行だけの検査。ファイルを開くときと、修復の繰り返しで使う。知らせは、開いた記録で一度だけ数える
- * （`ui/file-ops/file-commands.ts` の `reportNoticesOf`）。
+ * 修復項目だけを対象とした検査。ファイルを開くときと、修復を繰り返すときに使う。通知件数は、開いた
+ * 記録に対して一度だけ数える（`ui/file-ops/file-commands.ts` の `reportNoticesOf`）。
  */
 export function checkRepairConsistency(project: DomainProject, calendar: Calendar): ConsistencyReport {
   return runConsistency(project, calendar, false);
@@ -1428,25 +1434,26 @@ function runConsistency(project: DomainProject, calendar: Calendar, includeNotic
   // Duplicate-owner histories: two timelines keyed by one featureId.
   inconsistencies.push(...detectDuplicateOwnerHistories(project.histories));
 
-  // 錨に、その系列の持ち主ではない地物が載っている（B58。系列ごとに 1 件）。開く流れは、見え方を変えない形なら
-  // この行を板に出す前に確かめずに揃える（`repair.ts` の `autoRepairOnLoad`）。揃えない形は板に出る。
+  // 歴史の錨に、その系列の持ち主ではない地物が含まれている（B58。系列ごとに 1 件）。読み込み処理では、見え方が
+  // 変わらない場合は画面に表示する前に確認せず自動修正する（`repair.ts` の `autoRepairOnLoad`）。
+  // 自動修正しない場合は画面に表示される。
   inconsistencies.push(...detectRecordsOutsideOwnSeries(project.histories));
 
   // 頂点を共有できない組（線情報と面情報、点情報とほかの地物。年をまたいで 1 組 1 件）。
   inconsistencies.push(...detectForbiddenSharedVertices(project.histories, calendar));
 
-  // どの年にも存在しない記録（年を持たない 1 行）。置き場の行の後に並べる（修復のダイアログは置き場の行を先に当てる）。
-  // 「どの年にも居ないか」は断面と同じく先の系列だけで読む（B361）。親の参照だけは
-  // 孤立した系列の修復で残る本物を数える（B445、上の checkHierarchyOverTime と同じ）。
+  // どの年にも存在しない記録（年を持たない 1 件）。置き場の項目の後に並べる（修復のダイアログは置き場の項目を先に
+  // 適用する）。「どの年にも存在しないか」は時点の判定と同じく先の系列だけで調べる（B361）。親の参照だけは孤立した
+  // 系列の修復で残る本物を数える（B445、上の checkHierarchyOverTime と同じ）。
   const first = firstOwnerHistories(project.histories);
   const recordedIds = featureIdsInAnyAnchor(first);
   const everPresent = parentReferenceIds(project.histories, first, recordedIds);
   inconsistencies.push(...detectNeverExisting(project.histories, calendar, recordedIds));
 
-  // (a)(b)(c)(d)(e)(g): per distinct anchor time-slice over the combined state.
-  // 覚え書きはこの呼び出しの中だけで生き、掃引が終われば捨てられる (呼び出しをまたいだ
-  // 状態は持たない = 同じ入力なら常に同じ報告)。断面が 1 本しかないなら使い回す相手が
-  // いないので、覚え書きを持たない (形の鍵を作るぶんだけ損になる)。
+  // (a)(b)(c)(d)(e)(g): per distinct anchor time-slice over the combined state. 一時
+  // キャッシュはこの呼び出しの中だけで有効で、走査が終われば破棄される（呼び出しをまたいだ状態は
+  // 持たないため、同じ入力なら常に同じ報告を返す）。時点が 1 つしかなく再利用先がない場合は、一時
+  // キャッシュを持たない（形状のキーを作る分だけコストが増えるため）。
   const times = distinctAnchorTimes(project.histories, calendar);
   const memo = times.length > 1 ? createSweepMemo() : undefined;
   for (const atTime of times) {
@@ -1479,8 +1486,8 @@ export function detectUnsharedSeamInconsistencies(
 }
 
 /**
- * {@link detectUnsharedSeamInconsistencies} を区切りながら進める形（答えは同じ）。最初の区切りまでに時刻の切り方
- * （`distinctAnchorTimes`）を作る。渡した記録を最後まで数え、途中で編集されても数え直さない。
+ * {@link detectUnsharedSeamInconsistencies} を段階的に進める版（結果は同じ）。最初の段階までに時刻の区切り
+ * （`distinctAnchorTimes`）を作成する。渡された記録を最後まで処理し、途中で編集されてもやり直さない。
  */
 export function* detectUnsharedSeamInconsistencySteps(
   histories: readonly FeatureHistory[],
@@ -1527,7 +1534,8 @@ export function detectTerritoryRingNotices(
         if (prior?.atTime !== undefined && compare(prior.atTime, entry.start, calendar) <= 0) continue;
         const coordinates = ringCoordinates(ring.vertexIds, vertices);
         if (coordinates === undefined) continue;
-        // 一周と記録された輪は、記録どおりに一周しなければ壊れた輪として知らせ、一周すれば普通の輪と同じ傷だけを知らせる。
+        // 一周すると記録された輪は、記録どおりに一周しなければ壊れた輪として報告し、一周すれば通常の輪と同じ
+        // 不備だけを報告する。
         const recorded = ring.circlingSide !== undefined;
         const flaws = recorded ? circlingRingFlaws(ring, coordinates) : undefined;
         const circling = !recorded && ringCirclesWorld(coordinates);
@@ -1567,7 +1575,10 @@ export function detectWorldCirclingRings(
 
 // --- 線情報の長さ 0 の辺（B420） ------------------------------------------
 
-/** 隣り合う頂点が同じ位置にある線情報を、地物ごとに 1 件、最初の歴史の錨の年で返す。判定は編集の確定の関門と同じ。 */
+/**
+ * 隣り合う頂点が同じ位置にある線情報を、地物ごとに 1 件、最初の歴史の錨の年で返す。判定は編集を確定する際のチェックと
+ * 同じ。
+ */
 export function detectLineZeroLengthEdges(
   histories: readonly FeatureHistory[], calendar: Calendar,
 ): Inconsistency[] {
@@ -1599,10 +1610,10 @@ export function detectLineZeroLengthEdges(
 export const RECORD_OUTSIDE_OWN_SERIES_DETAIL = 'record-outside-own-series';
 
 /**
- * 決まり「錨には、その系列の持ち主の地物だけが載る」の違反を、系列ごとに 1 件ずつ返す。`featureIds` は
- * ［持ち主, 載っている地物（最初に現れた順）…］。判定は揃える関数と同じ述語
- * （`affiliation/own-series.ts` の `guestIdsOf`）。持ち主の居ない系列（孤立した系列）は拾わない（その中身は
- * 「孤立した歴史」の行が扱う）。直し方は修復の「下位領域ごとの歴史の錨へ移す」。`checkConsistency` が呼ぶ。純粋。
+ * 決まり「錨には、その系列の持ち主の地物だけが載る」の違反を、系列ごとに 1 件ずつ返す。`featureIds` は［持ち主,
+ * 載っている地物（最初に現れた順）…］。判定には揃える関数と同じ述語（`affiliation/own-series.ts` の
+ * `guestIdsOf`）を使う。持ち主のいない系列（孤立した系列）は検出しない（その中身は「孤立した歴史」の行が扱う）。
+ * 直し方は修復の「下位領域ごとの歴史の錨へ移す」。`checkConsistency` から呼ばれる。純粋関数。
  */
 export function detectRecordsOutsideOwnSeries(histories: readonly FeatureHistory[]): Inconsistency[] {
   const out: Inconsistency[] = [];
