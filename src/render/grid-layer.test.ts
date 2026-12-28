@@ -27,6 +27,7 @@ import {
   emphasisIndexPeriod,
   estimateGridLabelWidthPx,
   gridLabelHalo,
+  gridLabelOpacity,
   labelStepForPitch,
   viewportLatSpan,
   viewportLonSpan,
@@ -294,9 +295,8 @@ describe('grid label placement is readable (V1 1-b / 1-c / 1-d / 1-e)', () => {
 
   it('every grid label carries a halo so it stays legible over terrain (1-e)', () => {
     expect(labels(prims).length).toBeGreaterThan(0);
-    // The halo alpha rides the SAME FR-109 gridOpacity as the text (one visual object),
-    // except on emphasized labels, which are opacity-independent like their lines.
-    const normalHalo = gridLabelHalo(DEFAULT_GRID_STYLE.opacity);
+    // 縁取りは文字と同じ不透明度にする。強調した線のラベルは、線と同じく不透明度の設定によらない。
+    const normalHalo = gridLabelHalo(gridLabelOpacity(DEFAULT_GRID_STYLE.opacity));
     for (const l of labels(prims)) {
       const expected = l.fill === DEFAULT_GRID_STYLE.emphasisColor ? GRID_LABEL_HALO : normalHalo;
       expect(l.halo).toBe(expected);
@@ -507,6 +507,18 @@ describe('the label halo obeys FR-109 gridOpacity (fix-forward LOW)', () => {
     const emph = labels(prims).filter((l) => l.fill === transparent.emphasisColor);
     expect(emph.length).toBeGreaterThan(0);
     for (const l of emph) expect(l.halo).toBe(GRID_LABEL_HALO);
+  });
+
+  it.each([[0.2, 0.4], [0.5, 1], [0.8, 1]])('不透明度の設定が %d のとき、線は設定のまま、文字と縁取りは %d で描く', (opacity, label) => {
+    const style = { ...DEFAULT_GRID_STYLE, opacity };
+    const prims = buildGridPrimitives(true, style, worldCamera, viewport);
+    const normal = labels(prims).filter((l) => l.fill !== style.emphasisColor);
+    expect(normal.length).toBeGreaterThan(0);
+    for (const l of normal) {
+      expect(l.fill).toBe(withOpacity(style.color, label));
+      expect(l.halo).toBe(gridLabelHalo(label));
+    }
+    expect(prims.some((p) => p.kind === 'gridline' && p.stroke === withOpacity(style.color, opacity))).toBe(true);
   });
 
   it('the halo fades proportionally so text + outline read as ONE object', () => {
