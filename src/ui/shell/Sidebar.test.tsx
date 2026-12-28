@@ -166,20 +166,41 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
   });
 
   it.each([
-    [0, []],
-    [10, [304]],
-  ] as const)('縮んで表示された境界は、縦に %i 動かすと %j を知らせる（B979）', (dy, expected) => {
+    // 全体 600 では、上段の上限が 294。
+    [600, [0], []],
+    [600, [10], []],
+    [600, [-10, 0], []],
+    [600, [-10], [284]],
+    [800, [10], [304]],
+  ] as const)('全体 %i で縮んで表示された境界は、縦に %j 動かすと %j を知らせる（B979）', (total, moves, expected) => {
     const heights: number[] = [];
     render(<Sidebar listHeight={600} onListHeightChange={(h) => { heights.push(h); }} />);
     const splitter = screen.getByTestId('sidebar-splitter');
     const box = (height: number) => () => new DOMRect(0, 0, 300, height);
-    vi.spyOn(screen.getByTestId('sidebar-panel-list'), 'getBoundingClientRect').mockImplementation(box(294));
-    vi.spyOn(splitter.parentElement!, 'getBoundingClientRect').mockImplementation(box(800));
+    const list = screen.getByTestId('sidebar-panel-list');
+    vi.spyOn(list, 'getBoundingClientRect').mockImplementation(box(294));
+    vi.spyOn(splitter.parentElement!, 'getBoundingClientRect').mockImplementation(box(total));
     splitter.setPointerCapture = vi.fn();
     splitter.hasPointerCapture = () => false;
     fireEvent.pointerDown(splitter, { pointerId: 1, clientX: 5, clientY: 300 });
-    fireEvent.pointerMove(splitter, { pointerId: 1, clientX: 6, clientY: 300 + dy });
-    fireEvent.pointerUp(splitter, { pointerId: 1, clientX: 6, clientY: 300 + dy });
+    for (const dy of moves) fireEvent.pointerMove(splitter, { pointerId: 1, clientX: 6, clientY: 300 + dy });
+    fireEvent.pointerUp(splitter, { pointerId: 1, clientX: 6, clientY: 300 + moves.at(-1)! });
     expect(heights).toEqual(expected);
+    expect(list.style.flex).toBe(`0 1 ${String(expected[0] ?? 600)}px`);
+  });
+
+  it('上限まで縮んだ境界を矢印で下げても、決めた高さを残す（B979）', () => {
+    const heights: number[] = [];
+    render(<Sidebar listHeight={600} onListHeightChange={(h) => { heights.push(h); }} />);
+    const splitter = screen.getByTestId('sidebar-splitter');
+    const list = screen.getByTestId('sidebar-panel-list');
+    vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 300, 294));
+    vi.spyOn(splitter.parentElement!, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 300, 600));
+    fireEvent.keyDown(splitter, { key: 'ArrowDown' });
+    fireEvent.keyDown(splitter, { key: 'End' });
+    expect(heights).toEqual([]);
+    expect(list.style.flex).toBe('0 1 600px');
+    fireEvent.keyDown(splitter, { key: 'ArrowUp' });
+    expect(heights).toHaveLength(1);
   });
 });

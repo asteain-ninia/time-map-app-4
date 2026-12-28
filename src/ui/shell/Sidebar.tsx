@@ -151,6 +151,8 @@ export function Sidebar(props: SidebarProps): JSX.Element {
   const dragRef = useRef<{
     readonly startY: number;
     readonly startHeight: number;
+    /** 掴む前に決めてあった高さ。境界が動かなければ、これに戻す。 */
+    readonly startTop: number | null;
     last: number | null;
   } | null>(null);
 
@@ -174,21 +176,21 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     (e: React.PointerEvent<HTMLDivElement>) => {
       const startHeight = currentTopHeight();
       if (startHeight <= 0) return;
-      dragRef.current = { startY: e.clientY, startHeight, last: null };
+      dragRef.current = { startY: e.clientY, startHeight, startTop: topHeight, last: null };
       e.currentTarget.setPointerCapture(e.pointerId);
       e.preventDefault();
     },
-    [currentTopHeight],
+    [currentTopHeight, topHeight],
   );
 
   const onSplitterPointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current;
       if (drag === null) return;
-      // 低いウィンドウでは決めた高さより縮めて表示している。縦に動かすまでは、縮んだ高さを決めた高さとして覚えない。
-      if (drag.last === null && e.clientY === drag.startY) return;
-      drag.last = Math.round(clampTop(drag.startHeight + (e.clientY - drag.startY)));
-      setTopHeight(drag.last);
+      // 低いウィンドウでは決めた高さより縮めて表示している。境界が動かなければ、縮んだ高さを決めた高さとして覚えない。
+      const height = Math.round(clampTop(drag.startHeight + (e.clientY - drag.startY)));
+      drag.last = height === Math.round(drag.startHeight) ? null : height;
+      setTopHeight(drag.last ?? drag.startTop);
     },
     [clampTop],
   );
@@ -248,6 +250,8 @@ export function Sidebar(props: SidebarProps): JSX.Element {
       e.preventDefault();
       e.stopPropagation();
       const height = Math.round(clampTop(next));
+      // ドラッグと同じ。境界が動かなければ、決めた高さを残す。
+      if (height === Math.round(currentTopHeight())) return;
       setTopHeight(height);
       onListHeightChange?.(height);
     },
