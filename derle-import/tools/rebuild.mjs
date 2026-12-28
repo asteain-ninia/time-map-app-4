@@ -84,6 +84,7 @@ await page.evaluate((target) => {
         edges: basePass.edges,
         polygons: basePass.polygons,
         types: basePass.types,
+        seamGroups: basePass.seamGroups,
         svgDoc: state.svgDoc,
         countryPolygons: countryPass,
         options: target === null
