@@ -10,7 +10,7 @@
       "id": "antarctic-region",
       "name": "南緯 60 度より南の地域",
       "kindLabel": "主張の対象の範囲",
-      "from": 1939,
+      "from": "1939-01-14",
       "memo": "領有の主張が重なる地域を、主張している国の組み合わせごとの区画に分けた。区画の境は各国の主張の範囲の縁で、どの主張が正しいかの判断ではない。"
     },
     {
@@ -19,7 +19,7 @@
       "name": "ニュージーランドが主張する区画",
       "kindLabel": "ニュージーランドの主張",
       "parent": "antarctic-region",
-      "from": 1939,
+      "from": "1939-01-14",
       "memo": "ニュージーランドの主張: 東経 160 度から西経 150 度、南緯 60 度より南（1923 年。ロス海属領）。",
       "outline": [
         [160, -90],
@@ -34,7 +34,7 @@
       "name": "どの国も主張していない区画",
       "kindLabel": "主張なし",
       "parent": "antarctic-region",
-      "from": 1939,
+      "from": "1939-01-14",
       "memo": "どの国も主張していない。範囲は、ニュージーランドの主張の東の端（西経 150 度）と、その東にある次の主張との間（マリーバードランドの大部分を含む）。",
       "outline": [
         [-150, -90],
@@ -49,7 +49,7 @@
       "name": "英国が主張する区画",
       "kindLabel": "英国の主張",
       "parent": "antarctic-region",
-      "from": 1939,
+      "from": "1939-01-14",
       "memo": "英国の主張: 西経 20 度から 80 度（1908 年と 1917 年の勅許状。フォークランド諸島属領）。勅許状の範囲は南緯 60 度より北へも続くが、この見本では南緯 60 度より南だけを扱う。",
       "outline": [
         [-80, -90],
@@ -64,7 +64,7 @@
       "name": "ノルウェーが主張する区画",
       "kindLabel": "ノルウェーの主張",
       "parent": "antarctic-region",
-      "from": 1939,
+      "from": "1939-01-14",
       "memo": "ノルウェーの主張: 西経 20 度から東経 45 度（1939-01-14。ドロンニング・モード・ランド）。1939 年の主張は北と南の限りを定めていないので、南緯 60 度から南極点までとしたのはこの見本の代用。2015 年に、南極点までの範囲も主張した。",
       "outline": [
         [-20, -90],
@@ -79,7 +79,7 @@
       "name": "オーストラリアが主張する区画（西）",
       "kindLabel": "オーストラリアの主張",
       "parent": "antarctic-region",
-      "from": 1939,
+      "from": "1939-01-14",
       "memo": "オーストラリアの主張: 東経 45 度から 160 度、南緯 60 度より南（1933 年）。フランスの主張するアデリーランドを除くので、東西の 2 つに分かれる。",
       "outline": [
         [45, -90],
@@ -94,7 +94,7 @@
       "name": "フランスが主張する区画",
       "kindLabel": "フランスの主張",
       "parent": "antarctic-region",
-      "from": 1939,
+      "from": "1939-01-14",
       "memo": "フランスの主張: 東経 136 度から 142 度、南極点まで（1840 年。アデリーランド）。北の端を南緯 60 度としたのは、ほかの主張に合わせた代用（要確認）。",
       "outline": [
         [136, -90],
@@ -109,7 +109,7 @@
       "name": "オーストラリアが主張する区画（東）",
       "kindLabel": "オーストラリアの主張",
       "parent": "antarctic-region",
-      "from": 1939,
+      "from": "1939-01-14",
       "memo": "オーストラリアの主張: 東経 45 度から 160 度、南緯 60 度より南（1933 年）。フランスの主張するアデリーランドを除くので、東西の 2 つに分かれる。",
       "outline": [
         [142, -90],
@@ -156,7 +156,7 @@
       "url": "https://en.wikipedia.org/wiki/Chilean_Antarctic_Territory"
     },
     {
-      "claim": "アルゼンチンの主張は、1942 年に西経 25 度から 68 度 34 分、1946-09-02 の法令 8944 で西経 25 度から 74 度に広がり、1957-02-28 の法令 2129 で繰り返した。どれも南緯 60 度より南",
+      "claim": "アルゼンチンの主張は、1942 年に西経 25 度から 68 度 34 分、1946-09-02 の地図規定の法令 8944 を節目に西経 25 度から 74 度の範囲を示した。1957-02-28 の法令 2191 に範囲が明記された。どれも南緯 60 度より南",
       "source": "Wikipedia 英語版「Argentine Antarctica」: \"between the meridians at 25° and 68° 34' W, south of 60° S\"、\"was extended between the meridians at 25° and 74° west longitude, south of 60° S\"、\"On 28 February 1957, Decree-Law No. 2129 repeated the claim between the meridians at 25° and 74° West\"",
       "url": "https://en.wikipedia.org/wiki/Argentine_Antarctica"
     },
@@ -166,19 +166,55 @@
       "url": "https://en.wikipedia.org/wiki/Territorial_claims_in_Antarctica"
     },
     {
-      "claim": "南極条約は 1959-12-01 に署名され、1961-06-23 に発効した。条約は主張を凍結し、新しい主張や範囲の拡大を止める（条約の第 4 条の原文は読んでいない）。条約の範囲は南緯 60 度より南",
+      "claim": "南極条約は 1959-12-01 に署名され、1961-06-23 に発効した。条約は主張を凍結し、新しい主張や範囲の拡大を止める（条約第4条）。条約の範囲は南緯 60 度より南",
       "source": "Wikipedia 英語版「Antarctic Treaty System」: \"The main treaty was opened for signature on 1 December 1959, and officially entered into force on 23 June 1961.\"、\"for the purposes of the treaty system, Antarctica is defined as all the land and ice shelves south of 60°S latitude\"。Wikipedia 英語版「Chilean Antarctic Territory」: \"freezing territorial disputes and preventing the construction of new claims or the expansion of existing ones\"。Wikipedia 英語版「British Antarctic Territory」: \"does not in itself either recognise or dispute any territorial claims\"",
       "url": "https://en.wikipedia.org/wiki/Antarctic_Treaty_System"
+    },
+    {
+      "claim": "ノルウェーの主張1939年1月14日",
+      "source": "ノルウェー極地研究所 Dronning Maud Land",
+      "url": "https://npolar.no/en/themes/dronning-maud-land/"
+    },
+    {
+      "claim": "チリの布告1747、1940年11月6日（1955年の公報掲載と区別）、西経53〜90度",
+      "source": "チリ国会図書館 法令原文",
+      "url": "https://www.bcn.cl/leychile/Navegar?idNorma=1122856&idVersion=1940-11-06"
+    },
+    {
+      "claim": "アルゼンチンの地図規定の法令8944、1946年9月2日（地図の表示の節目）",
+      "source": "リオネグロ州議会資料",
+      "url": "https://observatoriomalvinas.legisrn.gov.ar/2-de-septiembre-de-1946-mapa-bicontinental-argentino-por-decreto-n8944/"
+    },
+    {
+      "claim": "1946年の法令8944の規則の範囲、西経25度〜74度、1957年の法令で確定",
+      "source": "米州機構公開国際法講義資料（1999年）",
+      "url": "https://www.oas.org/es/sla/ddi/docs/publicaciones_digital_XXVI_curso_derecho_internacional_1999_Orlando_R_Rebagliati.pdf#page=5"
+    },
+    {
+      "claim": "1957年の法令2191第2条に西経25〜74度、南緯60度の範囲を明記",
+      "source": "アルゼンチン政府 法令原文",
+      "url": "https://www.argentina.gob.ar/normativa/nacional/decreto_ley-2191-1957-297138/actualizacion"
+    },
+    {
+      "claim": "南極条約の署名1959年12月1日・発効1961年6月23日・領有権主張の扱い（第4条）",
+      "source": "南極条約事務局 条約データベース・条約本文",
+      "url": "https://www.ats.aq/devAS/e/Meetings/Measure?id=1"
+    },
+    {
+      "claim": "南極条約第4条の新しい主張・拡大の禁止及び既存の主張を認否しない扱い",
+      "source": "南極条約事務局",
+      "url": "https://www.ats.aq/e/antarctictreaty.html"
     }
   ],
   "notes": [
     "書き方の型: 主張の範囲をそのまま面にすると重なる（末端地物は重なれない。FR-26）ので、南緯 60 度より南の全体を、主張している国の組み合わせごとの区画に分ける。区画どうしは重ならず、境は 1 本になる。どの国が主張しているかは、種別と作業メモに書く。",
     "全体は集約地物「南緯 60 度より南の地域」で、区画はその下位領域。深さ 0 では 1 つの範囲、深さ 1 では区画に見え、区画を全部合わせると全体になることが地図と一覧で分かる。",
     "主張が増えた年に、重なる所の区画を［✂ 分割］で切り分ける（録画）。元の区画は主張する国の組み合わせが変わらない側に残るので、名前も種別も書き換えなくてよい。",
-    "始まりは 1939 年（ノルウェーの主張の年）。この年の時点で、英国・ニュージーランド・フランス・オーストラリア・ノルウェーの主張は重ならない。それより古い年の姿は置かない。",
-    "アルゼンチンの 1942 年の主張（西経 25 度から 68 度 34 分）は省き、西経 74 度まで広がった 1946 年に区画を分ける。1942〜1945 年は、アルゼンチンの主張が区画に出ない。",
+    "始まりは 1939 年 1 月 14 日（ノルウェーの主張の日）。この年の時点で、英国・ニュージーランド・フランス・オーストラリア・ノルウェーの主張は重ならない。それより古い年の姿は置かない。",
+    "アルゼンチンの 1942 年の主張（西経 25 度から 68 度 34 分）は省き、地図規定の節目である 1946 年 9 月 2 日に西経 74 度までの区画を分ける（1957年の法令で範囲が明記された）。1942〜1945 年は、アルゼンチンの主張が区画に出ない。",
     "要確認: チリの 1940 年の布告は北の限りを書いていない（南緯 60 度は今の範囲）。ノルウェーとオーストラリアの境は、東経 45 度とする文と 44 度 38 分とする表がある（45 度にした）。",
     "南極大陸の面と南極条約の適用範囲は、見本 06 の題材なので置かない。米国とロシアが将来の主張の権利を残していることは、出典の本文で確かめられなかった（要確認）。",
-    "主張はどれも条約で凍結されていて、どの主張が正しいかはこの見本では示さない。"
+    "主張はどれも条約で凍結されていて、どの主張が正しいかはこの見本では示さない。",
+    "開始はその時点のモデルの全区画を収録した日で、他国の最初の主張の日を表すものではない。チリの布告日と後の公報掲載日、アルゼンチンの地図規定の法令日と後の領域法令を区別する。"
   ]
 }
