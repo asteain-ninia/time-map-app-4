@@ -126,7 +126,7 @@ export function withOpacity(color: string, opacity: number): string {
 //   ずらす量は、間引きで隣のために確保済みの間隔を消費しない範囲に制限する。
 // - 赤道ラベルと全経線ラベルの 2 つを 1 つの制約としてまとめて配置する。
 //   キャンバス端でのクランプによって両者が再び押しつぶされるのを防ぐ。
-// - すべての経緯線ラベルに、本文と同じ FR-109 の不透明度で縁取り（ハロー）を付ける。
+// - すべての経緯線ラベルに、文字と同じ不透明度（gridLabelOpacity）で縁取り（ハロー）を付ける。
 //   暗い背景や情報量の多いベースマップ上でも判読でき、gridOpacity が 0 のときは完全に消える。
 
 /**
@@ -136,15 +136,23 @@ export function withOpacity(color: string, opacity: number): string {
 export const MIN_LABEL_PITCH_PX = 48;
 
 /**
+ * 経緯線ラベルの文字と縁取りの不透明度。設定の「グリッド不透明度」の 2 倍（上限 1）にする。線と同じ値では、線は
+ * 見えても細い文字が読めない。設定が 0 なら線と同じく消える。
+ */
+export function gridLabelOpacity(gridOpacity: number): number {
+  return Math.min(1, Math.max(0, gridOpacity * 2));
+}
+
+/**
  * 完全に不透明な経緯線ラベルの下に描く縁取りの不透明度（HB3-26 のハロー表現、V1 1-e）。
- * 経緯線の文字は FR-109 の gridOpacity により細く半透明で描く仕様のため、茶色や緑のベースマップ
+ * 経緯線の文字は、FR-109 の gridOpacity が小さいと半透明になるため、茶色や緑のベースマップ
  * 上では見えにくくなる。ほぼ不透明な白を使うことで、通常のグレーと強調の赤のどちらでも
  * 読みやすくする。
  */
 const GRID_LABEL_HALO_ALPHA = 0.85;
 
 /**
- * 指定した FR-109 の `gridOpacity` における経緯線ラベルの縁取り色。
+ * 文字の不透明度（{@link gridLabelOpacity}）が `opacity` のときの、経緯線ラベルの縁取り色。
  *
  * 縁取りは文字と同じ不透明度に従う。ラベルは 1 つの視覚要素なので、経緯線を薄くしたら縁取りも同じく
  * 薄くする必要がある。縁取りを固定のほぼ不透明な白にすると、`gridOpacity = 0` で経緯線を完全に
@@ -371,7 +379,7 @@ function lineStyleFor(
 /** 強調種別に応じたラベルの色を返す。線と同じ判定を使う（受け入れ基準 8）。 */
 function labelColorFor(emphasis: GridEmphasis, style: GridStyle): string {
   return !drawsEmphasis(emphasis, style)
-    ? withOpacity(style.color, style.opacity)
+    ? withOpacity(style.color, gridLabelOpacity(style.opacity))
     : style.emphasisColor;
 }
 
@@ -381,7 +389,7 @@ function labelColorFor(emphasis: GridEmphasis, style: GridStyle): string {
  * 両方とも消える）。
  */
 function labelHaloFor(emphasis: GridEmphasis, style: GridStyle): string {
-  return !drawsEmphasis(emphasis, style) ? gridLabelHalo(style.opacity) : GRID_LABEL_HALO;
+  return !drawsEmphasis(emphasis, style) ? gridLabelHalo(gridLabelOpacity(style.opacity)) : GRID_LABEL_HALO;
 }
 
 /**
