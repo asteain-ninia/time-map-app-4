@@ -427,6 +427,8 @@ export interface AppPrefs {
   readonly showConflictGuide: boolean;
   /** 面情報の名前を、土地の形に合わせて大きく描くか（FR-86 / FR-110）。偽なら、同じ大きさで土地のまん中に描く。 */
   readonly fitNamesToArea: boolean;
+  /** 右サイドバーの境界を動かして決めた「地物一覧」の高さ（px）。動かしていなければ null（既定の割合）。 */
+  readonly sidebarListHeight: number | null;
 }
 
 /**
@@ -476,6 +478,7 @@ export const DEFAULT_APP_PREFS: AppPrefs = {
   undoStackSize: 100,
   showConflictGuide: true,
   fitNamesToArea: true,
+  sidebarListHeight: null,
 };
 
 export interface TimeMapApi {

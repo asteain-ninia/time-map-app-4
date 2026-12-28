@@ -643,6 +643,44 @@ test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3�
       await second.app.close();
     }
   });
+
+  test('B979: 右サイドバーの境界は、次の起動でも同じ位置にあり、低い窓では入る高さに縮む', { annotation: FRESH_LAUNCH }, async () => {
+    const listHeight = async (page: Page): Promise<number> =>
+      (await page.getByTestId('sidebar-panel-list').boundingBox())!.height;
+    let moved = 0;
+    const first = await launchApp();
+    try {
+      await resizeWindow(first.page, 1600, 1000);
+      const before = await listHeight(first.page);
+      const splitter = (await first.page.getByTestId('sidebar-splitter').boundingBox())!;
+      const x = splitter.x + splitter.width / 2;
+      const y = splitter.y + splitter.height / 2;
+      await first.page.mouse.move(x, y);
+      await first.page.mouse.down();
+      await first.page.mouse.move(x, y - 80, { steps: 4 });
+      await first.page.mouse.up();
+      await expect.poll(() => listHeight(first.page)).toBeLessThan(before - 70);
+      moved = await listHeight(first.page);
+    } finally {
+      await first.app.close();
+    }
+
+    const second = await launchApp({ keepSidebarSplit: true });
+    try {
+      await resizeWindow(second.page, 1600, 1000);
+      await expect.poll(async () => Math.abs((await listHeight(second.page)) - moved)).toBeLessThanOrEqual(1);
+      await resizeWindow(second.page, 1600, 600);
+      const sidebar = (await second.page.getByTestId('sidebar').boundingBox())!;
+      const properties = (await second.page.getByTestId('sidebar-panel-properties').boundingBox())!;
+      expect(await listHeight(second.page)).toBeLessThan(moved);
+      expect(properties.y + properties.height).toBeLessThanOrEqual(sidebar.y + sidebar.height + 1);
+      // 窓を戻すと、決めた位置に戻る。
+      await resizeWindow(second.page, 1600, 1000);
+      await expect.poll(async () => Math.abs((await listHeight(second.page)) - moved)).toBeLessThanOrEqual(1);
+    } finally {
+      await second.app.close();
+    }
+  });
 });
 
 test.describe('増分 6 — 逃げ道 2（束の吹き出し）と錨表の規模', () => {
