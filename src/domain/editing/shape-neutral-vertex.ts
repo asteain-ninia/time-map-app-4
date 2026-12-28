@@ -597,7 +597,7 @@ export function alignVertexNotation(
  *   利用者が足した頂点を引き継ぐときは `later` で後の錨だけを検査して書く。端が同じ錨を書き込み済みなら
  *   `laterMovedEdges` で、端を動かした後の錨に絞る。
  *
- * - 辺 a–b を途中の頂点で分けて引く錨には、`scope` が `all` のときだけ入れる（{@link insertIntoDividedEdges}）。
+ * - 辺 a–b を途中の頂点で分けて引く錨には、`scope` が `all` か `exact`（辺を正確に分ける年のみ）のときに入れる（{@link insertIntoDividedEdges}）。
  *
  * - `finish` は、頂点を入れた後の写しの仕上げ（2 点の一周の輪に残った長い辺を割る。`shared-edge-insert.ts`）。
  *
@@ -611,7 +611,7 @@ export function insertCollinearVertex(
   at: TimePoint,
   calendar: Calendar,
   takes: (feature: Feature) => boolean = () => true,
-  scope: 'all' | 'later' | 'laterMovedEdges' = 'all',
+  scope: 'all' | 'exact' | 'later' | 'laterMovedEdges' = 'all',
   finish: (snapshot: AnchorSnapshot, start: TimePoint) => AnchorSnapshot = (snapshot) => snapshot,
 ): ShapeNeutralResult {
   if (vertices.length === 0) return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover: LEFTOVER.None };
@@ -663,7 +663,9 @@ export function insertCollinearVertex(
   const carriesAt = ([p, q, , way]: HeldEdge, snap: AnchorSnapshot, v: Vertex): boolean => {
     const vp = getVertex(snap.vertices, p);
     const vq = getVertex(snap.vertices, q);
-    return vp !== undefined && vq !== undefined && liesMidWay(v.coordinate, vp.coordinate, vq.coordinate, way);
+    if (vp === undefined || vq === undefined) return false;
+    if (scope === 'exact') return way === undefined && isStrictEdgeSubdivision(vp.coordinate, vq.coordinate, [v.coordinate]);
+    return liesMidWay(v.coordinate, vp.coordinate, vq.coordinate, way);
   };
   // その錨が、v を途中に乗せる辺 a–b を参照するか。参照しない錨（v が辺の上に乗らない）は、その年に v の乗る辺を
   // 参照していないので対象に含めない。挿入先にも、ほかの錨を除外する要因にもしない（端の id を組で渡したとき、
@@ -695,7 +697,8 @@ export function insertCollinearVertex(
     scope === 'laterMovedEdges' ? endsMovedLater(entry) : compare(entry.start, at, calendar) > 0;
   const written = (next: readonly FeatureHistory[], leftover: Leftover): ShapeNeutralResult =>
     ({ histories: next, applied: true, notApplied: NOT_APPLIED.None, leftover });
-  if (scope !== 'all' && !histories.some(({ series }) =>
+  const laterOnly = scope === 'later' || scope === 'laterMovedEdges';
+  if (laterOnly && !histories.some(({ series }) =>
     series.entries.some((entry) => laterEntry(entry) && heldEdges(entry.anchor.snapshot, entry.start).length > 0),
   )) {
     return written(histories, LEFTOVER.None);
@@ -756,7 +759,7 @@ export function insertCollinearVertex(
     });
     return { next, bent, region: region.box(), leftover, changed };
   };
-  if (scope !== 'all') {
+  if (laterOnly) {
     const { next, leftover } = rewriteWithoutBreaks(aligned, rewriteAccepted, laterEntry, calendar);
     return written(next ?? histories, leftover);
   }
@@ -796,7 +799,7 @@ export function insertCollinearVertex(
   const { next, bent, region, leftover, changed } = trial;
   // 辺を途中の頂点で分けて引く錨へも入れる。
   const withDivided = (whole: readonly FeatureHistory[]): readonly FeatureHistory[] =>
-    insertIntoDividedEdges(whole, holdersOfEdge(histories, edgeFrom, takes), edgeFrom, [ends.a, ends.b], vertices, calendar, takes);
+    insertIntoDividedEdges(whole, holdersOfEdge(histories, edgeFrom, takes), edgeFrom, [ends.a, ends.b], vertices, calendar, takes, scope === 'exact');
   if (!changed) return written(withDivided(histories), leftover);
   const earlier = earlierYearsBreak(aligned, next, bent, region, at, calendar);
   if (earlier !== NOT_APPLIED.None) return notApplied(earlier);
@@ -858,6 +861,32 @@ function rewriteWithoutBreaks(
   return { next: undefined, leftover: trial.leftover };
 }
 
+/** 輪が a–b を途中の点で分けてまっすぐ結ぶとき、その部分の各辺の始まりの添字。 */
+function subdivisions(ids: readonly VertexId[], edge: CollinearEdge, store: VertexStore): ReadonlySet<number> {
+  const starts = new Set<number>();
+  if (edge.way === undefined) {
+    for (const [i, id] of ids.entries()) {
+      const opposite = edge.a.has(id) ? edge.b : edge.b.has(id) ? edge.a : undefined;
+      if (opposite === undefined) continue;
+      const start = getVertex(store, id);
+      if (start === undefined) continue;
+      const middle: WorldCoordinate[] = [];
+      for (let k = 1; k < ids.length; k += 1) {
+        const next = getVertex(store, ids[(i + k) % ids.length]!);
+        if (next === undefined) break;
+        if (opposite.has(next.id)) {
+          if (middle.length > 0 && isStrictEdgeSubdivision(start.coordinate, next.coordinate, middle)) {
+            for (let n = 0; n < k; n += 1) starts.add((i + n) % ids.length);
+          }
+          break;
+        }
+        middle.push(next.coordinate);
+      }
+    }
+  }
+  return starts;
+}
+
 /** どれかの錨で辺 a–b を引く地物。 */
 function holdersOfEdge(
   histories: readonly FeatureHistory[],
@@ -889,12 +918,12 @@ interface DividedEdge {
  * a と b が続けて並ばないので、両端の id では辺が見つからない。その年の輪の辺を座標で探し、頂点が途中に乗り、
  * 辺 a–b に沿うもの（{@link runsAlongEdge}。1 点で横切るだけの辺は除く）へ入れる。
  *
- * - 対象は、辺 a–b をどれかの錨で引く地物（`holders`）と、そこで見つけた分かれた辺を同じ両端の id で引く
- *   もの（境を共有する隣）だけ。たまたま同じ線の上を通る、頂点を共有しない地物には入れない。
+ * - 対象は、辺 a–b をどれかの錨で引く地物（`holders`）、a–b をまっすぐ分けて引く面と、そこで見つけた
+ *   分かれた辺を同じ両端の id で引く隣。たまたま同じ線の上を通る、頂点を共有しない地物には入れない。
  * - 頂点の id を別の座標で持つ錨と、それに年が重なる錨には入れない（{@link closeOverTime}。後の年に動く頂点）。
  * - 入れるとその年に新しい重なり・T 字ができる錨と、領土リングを壊す錨には入れない（{@link rewriteWithoutBreaks}）。
  *   辺 a–b をそのまま引く錨への挿入は、ここで外した錨の影響を受けない。
- * - 分かれた辺の端のごく近くの頂点は入れない（{@link almostSameSpot}）。
+ * - 両端の間がまっすぐなまま分かれていれば、どの年も分かれている面も含め、端に近くても正確に辺を分ける頂点を入れる。
  * - 辺が分かれている錨でも 1〜2 点で世界を一周する輪は見ない（入れた後に長い辺を割る仕上げが要る）。
  *
  * 純関数。入れる錨が無ければ同じ値を返す。
@@ -907,6 +936,7 @@ function insertIntoDividedEdges(
   vertices: readonly Vertex[],
   calendar: Calendar,
   takes: (feature: Feature) => boolean,
+  exactOnly: boolean,
 ): readonly FeatureHistory[] {
   const entries = histories.flatMap(({ series }) => series.entries.map(({ anchor, start }) => ({ snap: anchor.snapshot, start })));
   const endpoints = ends.map((coordinate) => ({ coordinate }));
@@ -916,7 +946,12 @@ function insertIntoDividedEdges(
       ? [p, q].every(({ coordinate }) =>
           ends.some((end) => samePointAcrossSeam(end, coordinate)) || liesMidWay(coordinate, ends[0], ends[1], way))
       : runsAlongEdge(vertex, endpoints, { start: p, end: q, way: undefined });
-  const dividedIn = (feature: Feature, { vertices: store }: AnchorSnapshot, start: TimePoint): readonly DividedEdge[] => {
+  // 隣が a–b の一部しか持たない場合も、同じ区間の両側に同じ頂点を入れる。面を調べる順にはよらない。
+  const cutKey = ({ p, q, vertex }: DividedEdge) => stringTupleKey([...[String(p), String(q)].sort(), String(vertex.id)]);
+  const straightCuts = new Set<string>();
+  const straightEnds = new Set<VertexId>();
+  const dividedIn = (feature: Feature, snap: AnchorSnapshot, start: TimePoint, mode: 'straight' | 'holder' | 'neighbour'): readonly DividedEdge[] => {
+    const store = snap.vertices;
     const out: DividedEdge[] = [];
     // 辺 a–b をそのまま引く地物は、両端の id で探す挿入が決める（入れなかったなら理由がある）。
     const whole = edgeFrom(start);
@@ -925,8 +960,11 @@ function insertIntoDividedEdges(
       if (circling && ids.length <= 2) continue;
       const missing = vertices.filter((v) => !ids.includes(v.id));
       if (missing.length === 0) continue;
+      const parts = mode === 'straight' ? subdivisions(ids, whole, store) : undefined;
+      if (parts?.size === 0) continue;
       const bodies = ids.map((id) => getVertex(store, id));
       for (let i = 0; i < (closed ? ids.length : ids.length - 1); i += 1) {
+        if (parts !== undefined && !parts.has(i)) continue;
         const p = bodies[i];
         const q = bodies[(i + 1) % ids.length];
         if (p === undefined || q === undefined) continue;
@@ -935,20 +973,39 @@ function insertIntoDividedEdges(
           if (lat < Math.min(p.coordinate.lat, q.coordinate.lat) - EDGE_LAT_SLACK) continue;
           if (lat > Math.max(p.coordinate.lat, q.coordinate.lat) + EDGE_LAT_SLACK) continue;
           if (!liesMidEdge(vertex.coordinate, p.coordinate, q.coordinate)) continue;
-          if (almostSameSpot(vertex, p) || almostSameSpot(vertex, q)) continue;
-          if (liesAlong(vertex, p, q, whole.way)) out.push({ p: p.id, q: q.id, vertex });
+          const edge = { p: p.id, q: q.id, vertex };
+          const close = almostSameSpot(vertex, p) || almostSameSpot(vertex, q);
+          if ((mode === 'neighbour' || (mode === 'holder' && close)) && !straightCuts.has(cutKey(edge))) continue;
+          if ((mode !== 'holder' || close || exactOnly) && !isStrictEdgeSubdivision(p.coordinate, q.coordinate, [vertex.coordinate])) continue;
+          if (!liesAlong(vertex, p, q, whole.way)) continue;
+          out.push(edge);
         }
       }
     }
     return out;
   };
 
+  // ある年は a–b 全体、別の年は一部だけを持つ面がある。先に区間を集め、各年の輪で同じ区間を探す。
+  for (const { snap, start } of entries) {
+    const edge = edgeFrom(start);
+    if (!storeHoldsAny(snap.vertices, edge.a) || !storeHoldsAny(snap.vertices, edge.b)) continue;
+    for (const f of snap.features) {
+      if (f.kind !== FEATURE_KIND.Leaf || !takes(f)) continue;
+      for (const cut of dividedIn(f, snap, start, 'straight')) {
+        straightCuts.add(cutKey(cut));
+        straightEnds.add(cut.p);
+        straightEnds.add(cut.q);
+      }
+    }
+  }
+
   // 辺 a–b を引く地物から始め、見つけた分かれた辺を同じ両端で引く隣へ広げる。
   const owners = new Set<FeatureId>();
   const divided = new Map<AnchorSnapshot, DividedEdge[]>();
   const pairs = new Set<string>();
   let found = new Set(holders);
-  while (found.size > 0) {
+  let first = true;
+  while (first || found.size > 0) {
     for (const id of found) owners.add(id);
     const fresh: DividedEdge[] = [];
     const seen = new Set<AnchorSnapshot>();
@@ -956,8 +1013,11 @@ function insertIntoDividedEdges(
       if (seen.has(snap)) continue;
       seen.add(snap);
       for (const f of snap.features) {
-        if (!found.has(f.id) || !takes(f)) continue;
-        for (const edge of dividedIn(f, snap, start)) {
+        const holder = found.has(f.id);
+        if (!holder && (!first || f.kind !== FEATURE_KIND.Leaf || !storeHoldsAny(snap.vertices, straightEnds))) continue;
+        if (!takes(f)) continue;
+        for (const edge of dividedIn(f, snap, start, holder ? 'holder' : 'neighbour')) {
+          owners.add(f.id);
           divided.set(snap, [...(divided.get(snap) ?? []), edge]);
           const key = stringTupleKey([String(edge.p), String(edge.q)].sort());
           if (!pairs.has(key)) fresh.push(edge);
@@ -965,6 +1025,7 @@ function insertIntoDividedEdges(
         }
       }
     }
+    first = false;
     found = new Set();
     for (const { p, q } of fresh) {
       const edge: CollinearEdge = { a: new Set([p]), b: new Set([q]) };

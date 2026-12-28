@@ -6,6 +6,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
+import { cellRingSignedAreaX2 } from '../domain/geo/planar-area';
+import { toCellCoordinates } from '../domain/geometry/quantize';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/index';
 import { applyToEnd } from '../test-support/apply-to-end';
@@ -46,6 +48,8 @@ function add(root: DomainRoot, id: string, year: number, ring: readonly Pt[], ke
 }
 const at = (root: DomainRoot, id: string, year: number): string[] =>
   shapesAt(root, Y(year)).get(id)![0]!.map((v) => `${v.id}@${String(v.lon)},${String(v.lat)}`);
+const areaX2 = (root: DomainRoot, id: string, year: number) =>
+  cellRingSignedAreaX2(toCellCoordinates(shapesAt(root, Y(year)).get(id)![0]!));
 const sound = (root: DomainRoot): void => {
   expect(issues(root)).toEqual([]);
   expect(checkConsistency(root, calendar).notices ?? []).toEqual([]);
@@ -343,16 +347,53 @@ describe('重なりの解決の後に残る第三の面', () => {
     expect(issues(after)).toEqual([]);
   });
 
-  it('削った面が隣の既存の角を引き継いだら、その角は、反対側で接する面にも入る', () => {
+  it.each(['全体', '南側', '全体から南側'])('直轄領と子が 1 目盛り隣に頂点を持つ年にも、切り口を両方に入れる（%s）', (span) => {
+    const edge: readonly Pt[] = [['a', 10, 0], ['b', 10, 10]];
+    const near: Pt = ['n', 10, 4.0000001];
+    const domain = (year: number, ring: readonly Pt[]): EntrySpec => ({
+      year, vertices: verts(ring), features: [leafOf('D', ring.map(([id]) => id), { parent: 'P', directDomain: true })],
+    });
+    const later: readonly Pt[] = [edge[0]!, ['d1', 20, 0], ['d2', 20, 10], edge[1]!];
+    const child = (year: number, full: boolean): EntrySpec => {
+      const ring: readonly Pt[] = [['c0', 0, 0], edge[0]!, near, ...(full ? [edge[1]!] : []), ['c3', 0, full ? 10 : near[2]]];
+      return {
+        year, end: year === 1000 && span === '全体から南側' ? 1200 : 1500, vertices: verts(ring),
+        features: [leafOf('C', ring.map(([id]) => id), { parent: 'P' })],
+      };
+    };
+    const root = project([
+      hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
+      hist('D', [domain(1000, [...later, near]), domain(1500, later)]),
+      hist('C', span === '全体から南側' ? [child(1000, true), child(1200, false)] : [child(1000, span === '全体')]),
+    ]);
+    const after = add(root, 'X', 1500, box('x', 2, 4, 15, 6), ['P', 'D', 'X']);
+    const cuts = at(after, 'X', 1500).filter((v) => /@10,[46]$/.test(v));
+    expect(cuts).toHaveLength(2);
+    for (const id of ['D', 'C']) {
+      for (const year of [1000, 1200]) {
+        const full = id === 'D' || span === '全体' || (span === '全体から南側' && year === 1000);
+        const expected = full ? cuts : cuts.filter((v) => v.endsWith('@10,4'));
+        expect(at(after, id, year)).toEqual(expect.arrayContaining([...expected, 'n@10,4.0000001']));
+        expect(areaX2(reopen(after), id, year)).toBe(areaX2(root, id, year));
+      }
+      expect(starts(after, id)).toEqual(starts(root, id));
+    }
+    sound(after);
+  });
+
+  it.each([19, 14.0000001, 14.0000003])('削った面が引き継いだ角は、反対側で接する面にも入る（東端 %s）', (east) => {
     // T の角 (14,6) は、1500 年までは P の角 p1 で、1500 年からは Q の南の辺の途中に来る。
     const later: readonly Pt[] = [['p0', 7, 6], ['q0', 11, 6], ['q3', 11, 8], ['r', 11, 13], ['p3', 7, 13]];
     const root = project([
       hist('P', [rec('P', 1000, box('p', 7, 6, 14, 13)), rec('P', 1500, later)]),
-      hist('Q', [rec('Q', 1500, box('q', 11, 6, 19, 8))]),
+      hist('Q', [rec('Q', 1500, box('q', 11, 6, east, 8))]),
     ]);
     const after = add(root, 'T', 900, [['t0', 6, 2], ['t1', 14, 2], ['t2', 14, 7], ['t3', 6, 8]], ['P', 'Q', 'T']);
     expect(at(after, 'T', 1500)).toContain('p1@14,6');
     expect(at(after, 'Q', 1500)).toContain('p1@14,6');
+    expect(at(after, 'Q', 1500)).toContain(`q1@${String(east)},6`);
+    expect(starts(after, 'Q')).toEqual(['1500']);
+    expect(areaX2(reopen(after), 'Q', 1500)).toBe(areaX2(root, 'Q', 1500));
     sound(after);
   });
 });

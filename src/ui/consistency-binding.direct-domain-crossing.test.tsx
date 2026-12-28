@@ -11,6 +11,7 @@
 import { describe, expect, it } from 'vitest';
 import { aggregate } from '../domain/deletion/fixtures';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
+import { manifestToProject, serialize } from '../domain/persistence/serialize';
 
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry } from '../domain/anchor-series';
@@ -486,6 +487,23 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
 });
 
 describe('直轄領と下位領域の境の途中に、前からある角が乗る（B729）', () => {
+  it('国の角に接する下位領域を追加しても面積は変わらず、開き直しても角を共有する', () => {
+    const root = project([history('P', 1600, face('P', box(0, 10, 0, 10), 1600))]);
+    const child = face('C', [[8, -2], [14, -4], [12, 2]], 1700, P);
+    const result = createLiveAddBinding(access(root)).startProcess(
+      createEditProposal(C, Y(1700), { ...child, sharedCandidateIds: new Map<never, never>() }),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(result.command.undo(result.state).state).toStrictEqual(root);
+    const reopened = manifestToProject(serialize(result.state));
+    expect(areaAt(reopened, P, 1650)).toBe(100);
+    expect(areaAt(reopened, directDomainId(reopened), 1700)).toBe(100);
+    expect(areaAt(reopened, C, 1700)).toBe(16);
+    expect(cited(reopened, C, 1700)).toContain('p1@10,0');
+    expect(seams(reopened)).toEqual([]);
+    expect(loadIssues(reopened)).toEqual([]);
+  });
+
   // 国の南の境は (6,0) で折れ、C の西の辺（経度 6）がその角を通って国の中へ入る。
   const parent = face('P', [[0, 0], [6, 0], [10, 4], [10, 10], [0, 10]], 1000);
 
