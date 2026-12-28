@@ -181,7 +181,8 @@ function apply(root: DomainProject, op: Op): DomainProject {
   } catch {
     return root; // 確定の関門が断る操作（その年に直轄領を作れない所属変更など）。
   }
-  // ここの確定は画面の関門を通らないので、関門が断る形（自分と交わる・長さ 0 の辺）もここで捨てる。
+  // ここの確定は画面の入力チェックを通らないので、本来そこで弾かれる形（自分と交わる・長さ 0 の辺）
+  // もここで捨てる。
   return problems(out).length === 0 && ringShapeViolationsIntroduced(root, out).length === 0 ? out : root;
 }
 
@@ -254,7 +255,8 @@ function check(w: { readonly targets: readonly Id[]; readonly at: number; readon
   for (const year of years) {
     for (const id of [...going]) if (recordAt(before, id, year) === undefined) going.delete(id);
     const subject = subjectLeavesAt(before, targets, going, year);
-    // 主体の後の年の下位領域は結果地物の下へ移るので、結果地物の土地はその下位領域と直轄領を合わせたもの。
+    // 主体のより新しい年の下位領域は結果地物の下へ移るので、結果地物の土地はその下位領域と直轄領を
+    // 合わせたもの。
     const own = leavesAt(after, 'RES1', year);
     expect(own.length > 0).toBe(subject.length > 0);
     if (subject.length === 0 && going.size > 0 && !seen.includes('no-land')) seen.push('no-land');

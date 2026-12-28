@@ -228,8 +228,8 @@ describe('孤立した歴史の修復 — 持ち主の居る同じ id の歴史�
     expect(defaultOption.id).toBe(REPAIR_OPTION.MaterializeOrphanHistory);
     const applied = repairAndRecheck(project, inc, defaultOption.id, CAL);
     expect(presentAnywhere(applied.project, 'P')).toBe(true);
-    // c は失われず、自分の系列を持つ（以前は最初の同 id 歴史＝持ち主の居る方の居候を
-    // 数えていたので、c を起こさないまま孤立した歴史ごと落としていた）。
+    // c は失われず、自分の系列を持つ（以前は同じ id の最初の歴史＝持ち主がいる方の居候を
+    // 数えていたため、c を起こさないまま孤立した歴史ごと削除していた）。
     expect(presentAnywhere(applied.project, 'c')).toBe(true);
     expect(applied.project.histories.some((h) => h.featureId === fid('c'))).toBe(true);
   });
@@ -247,8 +247,8 @@ function presentAt(project: DomainProject, id: string, year: number): Feature | 
 }
 
 /**
- * 持ち主 O の居ない歴史の 1000 年の錨に c・d が居る。c は 1200 年からの自分の年表も持つ
- * （反証 #2 の再現の形）。`renamedOwn` なら c の自分の年表の名前が違う（同じ年で食い違う）。
+ * 持ち主 O のいない歴史の 1000 年の錨に c・d がいる。c は 1200 年からの自分の年表も持つ（反証 #2 を
+ * 再現する形）。`renamedOwn` の場合、c の自分の年表の名前が異なる（同じ年で食い違う）。
  */
 function partlyOwnedProject(renamedOwn = false): DomainProject {
   const c1000 = leafTile('c', 0, 0, 10, 10, 'O');
@@ -310,9 +310,9 @@ describe('孤立した歴史の修復 — 一部の年だけ自分の年表を�
   });
 
   it('性質: 孤立した歴史の居候は、修復のあとも居た年に居る（自分の年表の有無・範囲によらない）', () => {
-    // 居候 c0..c3 が孤立した歴史の錨（年 starts）に居る。各居候は、ランダムな年から始まる
-    // 自分の年表を持つことも持たないこともある。既定の修復のあと、孤立した歴史に居た
-    // すべての年で、その居候がどこかに居ることを確かめる。
+    // 居候 c0..c3 が孤立した歴史の錨（年 starts）に含まれている。各居候は、ランダムな年から始まる
+    // 自分の年表を持つことも持たないこともある。既定の修復のあと、孤立した歴史に
+    // 含まれていたすべての年で、その居候がどこかに存在することを確かめる。
     const arb = fc.record({
       starts: fc.uniqueArray(fc.integer({ min: 0, max: 20 }), { minLength: 1, maxLength: 4 }),
       own: fc.array(fc.option(fc.integer({ min: 0, max: 25 }), { nil: undefined }), { minLength: 4, maxLength: 4 }),

@@ -337,7 +337,8 @@ describe('(e) 下位領域の和の中の穴（所有者の答え 2026-12-11 の
 
   /**
    * 直接の下位領域 4 つが、真ん中の空いた正方形を囲む集約地物。下位領域は [0,30]×[0,30] を、真ん中の
-   * [10,20]×[10,20] を除いて敷き詰める。和は、どの下位領域も自分で持たない穴を 1 つ持つ。
+   * [10,20]×[10,20] を除いて敷き詰める。これらを合わせた領域は、どの下位領域も持たない穴を 1 つ
+   * 持つ。
    */
   function projectWithInterChildGap(): DomainProject {
     // 上下の帯は、左右の四角の角 (10・20 の位置) も頂点に持ち、境を共有頂点でつなぐ。
@@ -464,15 +465,16 @@ describe('time-slice sweep inspects interval ENDs, not only starts (regression)'
   }
 
   it('a child that still points at the ended parent is top-level after the end (B191), not a dangling parent', () => {
-    // 上位領域が終わった後の年に、終わった上位領域を指して残る子は、その年は最上位と読む（B191。食い違いではない）。
+    // 上位領域が終わったより新しい年に、終わった上位領域を指して残る下位領域は、その年は最上位として扱う（B191。食い
+    // 違いではない）。
     const report = checkConsistency(projectWithPostEndDanglingParent(), CAL);
     expect(report.inconsistencies.filter((i) => i.kind === INCONSISTENCY.TreeTopology)).toEqual([]);
   });
 
   it('does not flag a direct domain whose parent is absent only after the parent end time (it simply does not exist then)', () => {
-    // 直轄領は上位領域の土地の残りなので、上位領域が終わった後の年には存在しない。存在しないだけで、食い違いでは
-    // ない（問 2 の段 Q2-3。所有者の答え 2026-12-11「自動の消滅は記録せず、表示のたびに読み取る」）。
-    // 上位領域（集約地物）は [0,150)、印のある直轄領は [0, 終わりなし]。150 年は始まりでなく終わりの境だけ。
+    // 直轄領は上位領域の土地の残りなので、上位領域が終わったより新しい年には存在しない。存在しないだけで、食い
+    // 違いではない（問 2 の段 Q2-3。所有者の答え 2026-12-11「自動の消滅は記録せず、表示のたびに読み取る」）。
+    // 上位領域（集約地物）は [0,150)、印のある直轄領は [0, 終わりなし]。150 年は始まりではなく終わりの境だけ。
     const domainBase = squareLeaf('pe-domain', '親 直轄領', 0, 0, 10);
     const domain = createLeafFeature(domainBase.feature.id, domainBase.feature.attributes, COLOR, domainBase.feature.shape, {
       parentId: asFeatureId('pe-agg'),
@@ -722,8 +724,8 @@ describe('duplicate-owner histories (one featureId, two timelines)', () => {
       baseMap: DEFAULT_BASEMAP,
       uiSettings: DEFAULT_UI_SETTINGS,
     };
-    // 2 本目は修復で丸ごと落ちる記録なので、その中だけの重なりは行にしない。
-    // 重複そのものの行は残る。
+    // 2 本目は修復で丸ごと削除される記録なので、その中だけの重なりは行にしない。重複そのものの行は
+    // 残る。
     expect(checkConsistency(project, CAL).inconsistencies.map((i) => i.kind)).toEqual([
       INCONSISTENCY.DuplicateOwnerHistory,
     ]);

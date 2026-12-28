@@ -1,9 +1,8 @@
-// 修復の選択肢の並び（U14「先頭が既定」）。修復ダイアログはどの行も最初の方法を選んだ
-// 状態から始める（増分 8D）ので、選択肢が 2 つ以上ある行の先頭が「捨てる」方法だと、
-// 何も触らずに［修復して開く］を押しただけで地物や歴史が消える。所有者の裁定
-// 「削除以外でデータが勝手に消えるのは良くない」に合わせ、捨てる方法（`Drop*`）は
-// 最後の手段として後ろに置く。ここでは不整合の種類と、選択肢を分ける細目の全部の
-// 組み合わせを回して、その並びを固定する。
+// 修復の選択肢の並び順（U14「先頭が既定」）。修復ダイアログはどの行も先頭の方法が選択された状態から
+// 始まる（増分 8D）ため、選択肢が 2 つ以上ある行の先頭が「捨てる」方法だと、何も触らずに［修復して
+// 開く］を押しただけで地物や歴史が消える。所有者の裁定「削除以外でデータが勝手に消えるのは
+// 良くない」に合わせ、捨てる方法（`Drop*`）は最後の手段として末尾に置く。ここでは不整合の種類と、
+// 選択肢を分ける細目の全組み合わせを試して、その並び順を固定する。
 import { describe, expect, it } from 'vitest';
 import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
 import { INCONSISTENCY, SHAPE_DETAIL_LEAF_WITH_CHILDREN, type Inconsistency } from './consistency';
@@ -76,7 +75,8 @@ describe('修復の選択肢の並び', () => {
       if (options.length !== 1) continue;
       single += 1;
       const key = `${inc.kind}/${inc.detail ?? '(細目なし)'}`;
-      // 形状保持規則の違反のうち子を持つ末端以外（形の無い末端など）も形が解けないので捨てるだけ。
+      // 形状保持規則の違反のうち、子を持つ末端地物以外（形のない末端地物など）も形が
+      // 求められないため、捨てるだけにする。
       const byNature =
         DROP_ONLY_BY_NATURE.has(inc.kind) ||
         (inc.kind === INCONSISTENCY.ShapePreservation && inc.detail !== SHAPE_DETAIL_LEAF_WITH_CHILDREN);

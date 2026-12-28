@@ -94,7 +94,7 @@ function nestedUnderTarget(): DomainProject {
 }
 
 /**
- * 連合 P（存在）の下に、下位領域が無くて存在しない国 R・Q と、隣り合う州 S・S2・S3 が居る。P の外に、隣り合う最上位の
+ * 連合 P（存在）の下に、下位領域がなくて存在しない国 R・Q と、隣り合う州 S・S2・S3 がある。P の外に、隣り合う最上位の
  * 末端地物 A・B。
  */
 function union(): DomainProject {
@@ -136,8 +136,8 @@ function reopen(root: DomainProject): DomainProject {
 }
 
 /**
- * 確定の後の記録 `next` について、3 つの検査の指摘が確定の前 `before` より増えず、保存して開き直しても同じ記録で、
- * 開いたときの指摘も増えない（開き直すと修復を聞かれる形を作らない。問 19）。
+ * 確定後の記録 `next` について、3 つの検査の指摘が確定前の `before` より増えず、保存して開き直しても同じ記録で、
+ * 開いたときの指摘も増えない（開き直すと修復を求められる状態を作らない。問 19）。
  */
 function expectNoNewComplaints(before: DomainProject, next: DomainProject): void {
   const was = said(before);
@@ -346,8 +346,8 @@ describe('合体（結合）: 置き場が後の年に終わる予告は、結�
     act(() => tool.hook.result.current.confirmWith(parentExisting(fid('R')), propertyInherit(fid('A'))));
     expect(tool.last()?.status).toBe(PROCESS_STATUS.Committed);
     const resultAt = (year: number) => featuresAt(tool.state(), Y(year)).find((f) => String(f.id).startsWith('RES'));
-    // 結ぶときに選んだ置き場は後の記録へも引き継がれるので、2350 年（R が終わる年）の
-    // 結果地物は R を指したまま、R が居ないため最上位と読む。予告の言い分けと合う。
+    // 結合時に選んだ配置先は以降の記録へも引き継がれるので、2350 年（R が終わる年）の結果地物は R
+    // を指したまま、R が存在しないため最上位として扱う。予告の表現と合う。
     expect(resultAt(2350)?.parentId).toBe(fid('R'));
     const at2350 = featuresAt(tool.state(), Y(2350));
     expect(at2350.some((f) => f.id === fid('R'))).toBe(false);

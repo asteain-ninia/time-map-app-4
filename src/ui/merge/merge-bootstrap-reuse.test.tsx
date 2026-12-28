@@ -1,6 +1,6 @@
-// 結合の道具の組み立て（`createMergeBootstrap`）が、主体の角の id を使い回すかを結合用の判定
-// （`createMergeVertexReuseCheck`）で決めることの検査（B515）。分割・穴あけの判定を渡すと、後の年に歴史の錨がある
-// 主体の角が作り直され、それより古い年で主体を動かしたとき、結合の結果の輪郭が一部だけ動く。
+// 結合ツールの初期化（`createMergeBootstrap`）で、主体の角の id を使い回すかを結合用の判定
+// （`createMergeVertexReuseCheck`）によって決めることの検査（B515）。分割・穴あけの判定を渡すと、より新しい年に
+// 歴史の錨がある主体の角が作り直され、それより古い年で主体を動かしたとき、結合の結果の輪郭が一部だけ動く。
 
 import { expect, it } from 'vitest';
 

@@ -455,8 +455,8 @@ describe('MergeOptionsDialog — 共有モーダル a11y (useModalKeydown, revie
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  // 範囲8・止める指摘（分ける道具と同じ形）: 覆いを押して焦点が body へ
-  // 移ると Escape が届かなかった。覆いを押したら焦点を画面へ戻す。
+  // 範囲8・止める指摘（分割ツールと同じ形）: 覆いを押して焦点が body へ移ると Escape が
+  // 届かなかった。覆いを押したら焦点を画面へ戻す。
   it('覆いを押すと焦点が画面へ戻り、Escape が効く', () => {
     const onCancel = vi.fn();
     renderDialog({ onCancel });

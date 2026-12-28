@@ -90,7 +90,8 @@ describe('国 A と「B 直轄領」の結合（B254）', () => {
     ]);
     const after = commitMerge(root, ['A', 'B直']);
     expect(standing(after, 1000)).toEqual(['B^-', 'R^-', 'a^R', 'b^B', '直^R']);
-    // 細い面は、先だけが A の直轄領の角のすぐ近くに来て、ほかでは離れている。だから 2 枚の輪になる。
+    // 細い面は、先端だけが A の直轄領の角のすぐ近くに来て、ほかでは離れている。そのため、2 枚の
+    // 輪になる。
     expect(landOf(after, 1000).ids).toHaveLength(1);
     expect(landOf(after, 1000).columns).toHaveLength(2);
     expectClean(after);

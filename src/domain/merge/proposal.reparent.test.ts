@@ -44,14 +44,14 @@ function makeIdPorts(): ShapeToolIdPorts {
 
 describe('U30 結合 — reparentByContainment 境界頂点の穴 (bughunt2 回帰)', () => {
   it('穴の先頭頂点が外環の境界線上に乗っても穴として正しく親付けされ交互階層が保たれる', () => {
-    // 20x20 の外環領土に 10x10 の穴。穴の頂点列は先頭 (0,5) が外環の左辺 (x=0) の上に
-    // 載るように並べてある (seam/共有辺で起こる「境界載り先頭頂点」を整数度で再現)。整数度
-    // 座標は量子化で不変なので境界載りはそのまま保たれる。
+    // 20x20 の外周の領土に 10x10 の穴がある。穴の頂点列は、先頭 (0,5) が外周の左辺 (x=0) の上に
+    // 乗るように並べてある（seam・共有辺で起こる「境界載り先頭頂点」を整数度で再現）。整数度の
+    // 座標は量子化しても変わらないため、境界上に乗った状態はそのまま保たれる。
     const outer = [c(0, 0), c(20, 0), c(20, 20), c(0, 20)];
     const hole = [c(0, 5), c(10, 5), c(10, 15), c(0, 15)];
 
-    // 前提の固定: 穴の先頭頂点は確かに外環の境界線上にある (Boundary, Inside ではない)。
-    // これが旧 inner[0] 単一頂点プローブを騙していた条件そのもの。
+    // 前提の確認: 穴の先頭頂点は外周の境界線上にある（Inside ではなく Boundary）。これが、旧
+    // inner[0] の 1 頂点だけで判定する処理に誤判定させていた条件である。
     expect(pointInPolygon(hole[0]!, [outer])).toBe(POINT_LOCATION.Boundary);
 
     // ドーナツ (外環 + 穴) を 1 ポリゴンとして渡す。整列はこの段の内部で共通アンカーへ
@@ -64,8 +64,8 @@ describe('U30 結合 — reparentByContainment 境界頂点の穴 (bughunt2 回�
     const territories = rings.filter((r) => r.kind === RING_KIND.Territory);
     const holes = rings.filter((r) => r.kind === RING_KIND.Hole);
 
-    // 修正前は穴が top-level 領土へ誤昇格して territories=2 / holes=0 になり、交互不変条件が
-    // 崩れていた。修正後はちょうど 領土 1 + 穴 1。
+    // 修正前は穴が top-level の領土へ誤って昇格して territories=2 / holes=0 になり、交互不変条件が
+    // 崩れていた。修正後はちょうど領土 1・穴 1 になる。
     expect(territories).toHaveLength(1);
     expect(holes).toHaveLength(1);
 
@@ -81,8 +81,9 @@ describe('U30 結合 — reparentByContainment 境界頂点の穴 (bughunt2 回�
   });
 
   it('境界堅牢化は正当な「親なし」判定を壊さない: 互いに素な 2 外環は両方 top-level 領土', () => {
-    // 包含関係のない 2 つの外環ピースは どちらも親を持たず 2 つの top-level 領土になる
-    // (飛び地, 片落とし禁止)。境界堅牢な述語が正当な非包含を保つことの確認。
+    // 包含関係のない 2 つの外周の領域は、どちらも親を持たず 2 つの top-level の領土になる（飛び地。
+    // 片方を落とさない）。境界上の判定に強い条件式が、包含関係にない状態を正しく保つことを
+    // 確認する。
     const pieceA = [c(0, 0), c(10, 0), c(10, 10), c(0, 10)];
     const pieceB = [c(50, 0), c(60, 0), c(60, 10), c(50, 10)];
     const mp: GeoMultiPolygon = [[pieceA], [pieceB]];

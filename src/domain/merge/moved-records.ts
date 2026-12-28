@@ -41,7 +41,7 @@ export interface MergeMove {
   readonly targetIds: readonly FeatureId[];
   /** 結合で消える主体（`mergeEndingTargets`）。 */
   readonly endingIds: readonly FeatureId[];
-  /** 結果地物を下位領域に得る既にある地物（新しく作る上位領域なら、その置き場。無ければ最上位）。 */
+  /** 結果地物を下位領域として得る既存の地物（新しく作る上位領域なら、その配置先。無ければ最上位）。 */
   readonly gainingId: FeatureId | undefined;
   readonly resultId: FeatureId;
   /** 形だけ無い期間を越えて再び現れる主体も、結果地物へ入れるか（結合のダイアログの選択）。 */
@@ -50,7 +50,7 @@ export interface MergeMove {
 
 /** {@link moveMergeRecords} の結果。 */
 export interface MovedMergeRecords {
-  /** 動かす前の記録（主体と置き場が、上位領域の終わった後の年の直轄領なら、ふつうの地物に直したもの）。 */
+  /** 移動前の記録（主体と置き場が、上位領域の終了より新しい年の直轄領なら、通常の地物に直したもの）。 */
   readonly before: readonly FeatureHistory[];
   /** 動かした後の記録（結果地物はまだ無い）。 */
   readonly after: readonly FeatureHistory[];
@@ -66,11 +66,11 @@ export function moveMergeRecords(
   at: TimePoint,
   calendar: Calendar,
 ): MovedMergeRecords {
-  // 結ぶ対象が直轄領なら、存在しなかった年の記録は結果地物の下に現れないように先に切る。
-  // 結合の後も続く結ぶ対象が解散の年の直轄領なら、その年の記録をふつうの地物にしてから書く（所属変更と同じ）。
-  // 結果地物の置き場 `gainingId` が解散の年の直轄領のときも同じ。解かずに下位領域を持たせると、終わった上位領域を指す
-  // 集約地物の記録になる。置き場がまた直轄領の記録で存在する年 `gainingReturnsAt` からは上位領域になれないので、
-  // 結果地物（新しく作る上位領域があれば、そのいちばん上）は、その年から最上位で続ける。
+  // 結合対象が直轄領なら、存在しなかった年の記録は結果地物の下に現れないように先に切る。結合の後も続く結合対象が
+  // 解散の年の直轄領なら、その年の記録を通常の地物にしてから書く（所属変更と同じ）。結果地物の配置先 `gainingId` が
+  // 解散の年の直轄領のときも同じ。直轄領を解除せずに下位領域を持たせると、終わった上位領域を指す集約地物の
+  // 記録になる。配置先が再び直轄領の記録で存在する年 `gainingReturnsAt` からは上位領域になれないので、結果地物
+  // （新しく作る上位領域があれば、そのいちばん上のもの）は、その年から最上位で続ける。
   const ending = new Set<FeatureId>(endingIds);
   const gainingReturnsAt =
     gainingId === undefined ? null : (dissolvedStayAt(histories, gainingId, at, calendar)?.stopsAt ?? null);
@@ -101,9 +101,9 @@ export function moveMergeRecords(
 }
 
 /**
- * 結合で消える地物を、行く末（`later-anchors.ts`）の居なくなる区間だけ自分の系列から切る（区間の外の錨は残る）。
- * 地物の記録は自分の系列にある（記録の置き場は 1 通り。B58）。持ち主の載る錨が残らなければ（中身の無い錨だけが
- * 残る形も。`ownerless-history.ts`、B270）系列ごと落とす。
+ * 結合で消える地物を、`later-anchors.ts` で存在しなくなる区間だけ自身の系列から削除する（区間の外の歴史の錨は
+ * 残る）。地物の記録は自身の系列に置く（記録の置き場は 1 通り。B58）。持ち主が含まれる錨が残らなければ（中身の
+ * 無い錨だけが残る場合も含む。`ownerless-history.ts`、B270）系列ごと削除する。
  */
 function cutMergeEndingTargets(
   histories: readonly FeatureHistory[],
@@ -125,10 +125,11 @@ function cutMergeEndingTargets(
 }
 
 /**
- * 合体で下位領域を失って、どの年にも存在しなくなった上位領域（その上も）を、記録ごと落とす（B381。所属変更と同じ 1 本）。
- * 確定の前に、記録の全部の年に存在していたものは、存在しなかった年の直轄領の記録に指されていても落とす（残すと、どの年にも
- * 存在しない国の記録を保存の前の確認が指摘する）。確定の前から存在しない年の記録も持つものは、指されていれば残す（B381）。
- * 確定（`editing/apply-merge-proposal.ts`）と予告（{@link planMergeParentChanges}）が使う。
+ * 合体で下位領域を失い、どの年にも存在しなくなった上位領域（そのさらに上位も含む）を、記録ごと削除する（B381。
+ * 所属変更と同じ処理）。確定前に記録の全年に存在していたものは、存在しなかった年の直轄領の記録から参照されていても
+ * 削除する（残すと、どの年にも存在しない国の記録が保存前の確認で指摘される）。確定前から存在しない年の記録も
+ * 持つものは、参照されていれば残す（B381）。確定（`editing/apply-merge-proposal.ts`）と予告
+ * （{@link planMergeParentChanges}）で使う。
  */
 export function dropParentsVacatedByMerge(
   before: readonly FeatureHistory[],
@@ -164,8 +165,9 @@ export interface MergeParentChanges {
   /** 下位領域を全て失って存在しなくなる上位領域。 */
   readonly emptied: readonly EmptiedParentPlan[];
   /**
-   * 結果地物の下へ移る国などの、記録を削除する歴史の錨。結果地物が 1 枚の面のまま続く年に国が存在しなければ、確定は
-   * その年の国の記録を切る（`editing/parent-settle.ts` の `planAbsentYearCuts`）。どの年にも存在しなくなる地物は `emptied` が言う。
+   * 結果地物の下へ移る国などの、記録を削除する歴史の錨。結果地物が 1 枚の面のまま続く年に国が存在しなければ、
+   * 確定処理はその年の国の記録を削除する（`editing/parent-settle.ts` の `planAbsentYearCuts`）。どの年にも
+   * 存在しなくなる地物は `emptied` で示す。
    */
   readonly removed: readonly RemovedRecord[];
 }
@@ -224,9 +226,9 @@ function recordsStartingIn(
 }
 
 /**
- * 予告が存在を数えるための、結果地物の代わりの記録（形は持たない）。末端地物どうしの合体なら、主体のうち最も遅い終わりまで
- * 続く末端地物。集約地物を含む合体なら、確定と同じ終了年（`mergeAggregateResultEndAt`）の集約地物と、その直轄領の居る年（消える主体が直轄領を持つか、1 枚の面に
- * 戻っている年。`result-direct-domain.ts`）。
+ * 予告処理で存在を数えるための、結果地物の仮の記録（形は持たない）。末端地物どうしの合体なら、主体のうち最も遅い
+ * 終了年まで続く末端地物。集約地物を含む合体なら、確定と同じ終了年（`mergeAggregateResultEndAt`）の集約地物と、その
+ * 直轄領が存在する年（消える主体が直轄領を持つか、1 枚の面に戻っている年。`result-direct-domain.ts`）。
  */
 function resultStandIns(
   { before, later }: MovedMergeRecords,

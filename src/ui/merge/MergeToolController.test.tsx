@@ -229,8 +229,9 @@ function mountMerge(
   const resolveFeatures = () => featuresAt(store.getState().domain, store.getState().currentTime);
   const resolveStore = () => verticesAt(store.getState().domain, store.getState().currentTime);
 
-  // 押した所の地物の口。本番の口（いま描かれている地物を選ぶ）は `map-pick-drawn.test.tsx` が見る。ここは最上位の面
-  // だけなので、押した所の面と同じになる。並びの違う組（横長の 2 面）は自分の口を渡す。
+  // 押した位置の地物を取得する処理。本番の処理（いま描画されている地物を選ぶ）は `map-pick-drawn.test.tsx` で
+  // 確認する。ここは最上位の面だけなので、押した位置の面と同じになる。並びの違う組（横長の 2 面）は独自の処理を
+  // 渡す。
 
   // HB3-15(c): the live shape resolver (the SAME live-lookup the App bootstrap uses).
   const resolveShapes: ResolveShapes = (id) =>
@@ -254,8 +255,8 @@ function mountMerge(
     });
   };
 
-  // オプションバー（設計書 §C.4）。本番の合成ルートでは `ToolOptionBar` が持っている
-  // 同じ帯を渡す（この道具は持たずに対象欄だけを押し込む）。
+  // オプションバー（設計書 §C.4）。本番の合成ルートでは `ToolOptionBar` が持っているのと同じものを
+  // 渡す（このツールは自身で持たず、対象欄だけを追加する）。
   const optionBar = new OptionBarStore();
 
   // **増分 5d: 確定の列はオプションバーの確定欄に出る**（地図の上には無い）。
@@ -731,8 +732,8 @@ describe('MergeToolController — バグハント第11波 (#6): focus guard on t
     h.unmount();
   });
 
-  // 増分 5 の手直し B1: Escape は道具を降りず、**対象を全部外す** ―― 結ぶ道具は
-  // 対象の集合そのものが下書きなので、階段は 1 段しか無い（設計書 §D.4）。
+  // 増分 5 の手直し B1: Escape は道具を終了せず、**対象を全部外す** ―― 結合ツールは対象の
+  // 集合そのものが下書きなので、戻る段階は 1 段しか無い（設計書 §D.4）。
   it('Escape from a NON-editable focus still clears the merge targets (no regression)', () => {
     const h = mountMerge();
     activateMerge(h.store);
@@ -910,8 +911,8 @@ describe('MergeToolController — オプションバーの対象欄（設計書 
   });
 
   it('帯を奪わない（`claim` しない）― 持ち主は ToolOptionBar のまま', () => {
-    // 押し込みの API は持ち主を見ない規約（`option-bar.ts` の claim 注記 3）。ここで
-    // `claim` すると帯が空へ戻り、`ToolOptionBar` が入れた道具名まで消える。
+    // 押し込みの API は呼び出し元を確認しない規約（`option-bar.ts` の claim 注記 3）。ここで
+    // `claim` するとバーが空になり、`ToolOptionBar` が入れたツール名まで消える。
     const h = mountMerge();
     activateMerge(h.store);
     clickInput(1, 1);

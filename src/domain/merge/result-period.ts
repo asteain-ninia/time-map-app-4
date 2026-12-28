@@ -21,15 +21,15 @@ import type { TimePoint } from '../time/time-point';
 /** {@link mergeRunAt} の区間と、その先。 */
 export interface MergeRun extends TimeInterval {
   /**
-   * 主体の記録を結果地物へ入れる終わり（この年から先の記録は、元の地物のまま残す）。形だけ無い期間で止めたときだけ `end` と
-   * 違い、`end` は存在しなくなる年、こちらは再び現れる年。
+   * 主体の記録を結果地物へ入れる終了年（この年以降の記録は、元の地物のまま残す）。形だけ無い期間で止めたときのみ
+   * `end` と異なる。`end` は存在しなくなる年であり、こちらは再び現れる年を指す。
    */
   readonly goneUntil: TimePoint | null;
 }
 
 /**
- * 主体 `featureId` の {@link mergeRunAt} の中にある、記録が続いたまま形だけ無い期間（下位領域が居ない間の国など。古い順）。
- * ここを越えて結果地物に入れるかどうかを、結合のダイアログで選ぶ（B389）。
+ * 主体 `featureId` の {@link mergeRunAt} の中にある、記録が続いたまま形だけ無い期間（下位領域がない間の国など。古い
+ * 順）。ここを越えて結果地物に含めるかどうかを、結合のダイアログで選ぶ（B389）。
  */
 export function mergeRunAbsences(
   histories: readonly FeatureHistory[],

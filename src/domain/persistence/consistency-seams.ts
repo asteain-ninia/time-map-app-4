@@ -316,9 +316,9 @@ class FindingSink {
 // --- 1. 座標が同じで id が違う頂点 ------------------------------------------------
 
 function* detectSameCoordinate(items: readonly Item[], sink: FindingSink, pace: Pace): Steps<void> {
-  // 大半の座標は1件だけか、隣や別年も同じ頂点 id を引いている。同じ id しかない
-  // 座標について地物ごとの Map/Set を作っても行は出ない。違う id がある所だけ
-  // 従来と同じ並びで地物・id の表へ展開する。
+  // 大半の座標は 1 件だけか、隣や別年も同じ頂点 id を参照している。同じ id しかない座標について
+  // 地物ごとの Map/Set を作っても結果は出ない。違う id がある箇所だけ従来と同じ並びで地物・id の
+  // 表へ展開する。
   interface Reference { readonly item: Item; readonly id: VertexId }
   interface CoordinateRefs {
     readonly first: Reference;
@@ -400,14 +400,16 @@ function cellOf(cx: number, cy: number): number {
 type OnTJunction = (item: Item, key: string, other: Item) => void;
 
 /**
- * `near` を渡すと、その範囲に掛かる頂点と辺だけを調べる。そのときは、同じ地物の錨が同じ座標で引く辺を 1 本にまとめ、
- * 升目へ入れるのも頂点と比べるのも 1 度で済ませる（歴史の錨の多い面情報は、動いていない辺を錨の数だけ持つ）。見つける
- * 組は同じだが、`found` を呼ぶ順は変わる。順で答えの変わる呼び手（{@link detectUnsharedSeams}）は `near` を渡さない。
+ * `near` を渡すと、その範囲に掛かる頂点と辺だけを調べる。そのときは、同じ地物の歴史の錨が同じ座標に持つ辺を 1
+ * 本にまとめ、グリッドへの登録も頂点との比較も 1 度で済ませる（歴史の錨の多い面情報は、動いていない辺を錨の数だけ
+ * 持つ）。検出される組は同じだが、`found` を呼ぶ順序は変わる。順序によって結果が変わる呼び出し元
+ * （{@link detectUnsharedSeams}）は `near` を渡さない。
  */
 function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pace, near?: SeamArea): Steps<void> {
   const areas = items.filter((i) => i.group === 'area');
-  // 升目 → 面情報ごとの辺。歴史の錨の多い面情報は、同じ升目に自分の辺を錨の数だけ持つ。自分の辺とは比べないので、
-  // 面情報ごとに分けておき、まとめて飛ばす（1 本ずつ飛ばすと、錨の数の 2 乗の手間になる）。
+  // グリッドのセル → 面情報ごとの辺。歴史の錨の多い面情報は、同じセルに自分の辺を錨の数だけ持つ。自分の辺とは
+  // 比較しないため、面情報ごとに分けておき、まとめてスキップする（1 本ずつスキップすると、錨の数の 2 乗の
+  // 計算量になる）。
   const grid = new Map<number, Map<FeatureId, Edge[]>>();
   const wide: { owner: FeatureId; edge: Edge; x0: number; x1: number; y0: number; y1: number }[] = [];
   let order = 0;
@@ -452,8 +454,8 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
         const y1 = Math.floor(edge.latMax / CELL_DEG);
         const cappedX1 = Math.min(x1, x0 + CELLS_AROUND - 1);
         if ((cappedX1 - x0 + 1) * (y1 - y0 + 1) > MAX_EDGE_CELLS) {
-          // 元の升目の範囲を覚えるだけにする。頂点の升目を問い合わせたときに
-          // 候補へ含めるので、範囲がどんなに広くても境の見逃しは無い。
+          // 元のグリッド範囲を保持するだけにする。頂点が属するセルを問い合わせたときに候補へ
+          // 含めるため、範囲がどんなに広くても境界の見逃しは無い。
           wide.push({ owner: item.feature.id, edge, x0, x1: cappedX1, y0, y1 });
           continue;
         }
@@ -471,8 +473,8 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
       }
     }
   }
-  // 広い辺と通常の升目の辺を、元と同じ地物・辺の順に戻す。広い辺が無い普通の
-  // 材料では Map を作り直さない。地物の組・最初の年が同じときの名前も変えない。
+  // 広い辺と通常のセルの辺を、元と同じ地物・辺の順序に戻す。広い辺が無い通常の入力では Map を作り
+  // 直さない。地物の組・最初の年が同じときの名前も変えない。
   const wideBuckets = wide.length === 0 ? undefined : new Map<number, ReadonlyMap<FeatureId, Edge[]> | undefined>();
   const bucketAt = (cx: number, cy: number): ReadonlyMap<FeatureId, Edge[]> | undefined => {
     const cell = cellOf(cx, cy);
@@ -511,8 +513,8 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
       let key: string | undefined;
       for (const [owner, edges] of bucket) {
         if (owner === item.feature.id) continue;
-        // 全域の検査では錨ごとの辺が連続している。相手がこの点を引くかの判定は
-        // 辺によらないので、同じ錨の辺を一度ずつ判定する必要はない。
+        // 全域の検査では歴史の錨ごとの辺が連続している。相手がその点を参照しているかの判定は
+        // 辺によらないため、同じ錨の辺を 1 つずつ判定する必要はない。
         let previousOther: Item | undefined;
         let eligible = false;
         for (const edge of edges) {
@@ -548,8 +550,8 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
 }
 
 /**
- * 境の継ぎ目（座標が同じで id が違う頂点・T 字の継ぎ目）を、地物の組と形ごとに 1 件ずつ返す。`times` は
- * 読み込みの検査の時刻の切り方（`distinctAnchorTimes`）。純粋。
+ * 境界の継ぎ目（座標が同じで id が違う頂点・T 字の継ぎ目）を、地物の組と形ごとに 1 件ずつ返す。`times`
+ * は読み込み検査での時刻の区切り方（`distinctAnchorTimes`）。純粋関数。
  */
 export function detectUnsharedSeams(
   histories: readonly FeatureHistory[],
@@ -560,9 +562,9 @@ export function detectUnsharedSeams(
 }
 
 /**
- * {@link detectUnsharedSeams} を区切りながら進める形。区切りごとの仕事は {@link WORK_PER_STEP} 件までで、次の 2 つ
- * だけは区切らずに 1 度で済ませる: 極端に長い辺の掛かる升目 1 つの辺の並べ直し、最後の並べ替え。
- * 渡した記録は書き換えない。途中で記録が別のものに替わっても、渡した記録を最後まで数える。
+ * {@link detectUnsharedSeams} を分割して進める版。1 回あたりの処理は {@link WORK_PER_STEP} 件までで、次の 2
+ * つだけは分割せずに 1 度で済ませる: 極端に長い辺が掛かるセル 1 つ分の辺の並べ直しと、最後のソート。渡した記録は
+ * 書き換えない。途中で記録が別のものに差し替わっても、最初に渡した記録を最後まで処理する。
  */
 export function* detectUnsharedSeamSteps(
   histories: readonly FeatureHistory[],
@@ -583,11 +585,11 @@ export function* detectUnsharedSeamSteps(
 }
 
 /**
- * T 字の継ぎ目を、`times` の年ごと・頂点の位置ごとに区別した鍵の集まりで返す。記録の書き換えの前後を比べて、新しく
- * できた T 字を見つけるのに使う（前後で同じ `times` を渡す）。{@link detectUnsharedSeams} は地物の組ごとに最初の年の
- * 1 件へまとめるので、別の年や辺の別の所に同じ組の T 字が前からあると、増えた分が見えない。位置は頂点 id ではなく
- * 座標の鍵で区別するので、id の付け替えは新しい T 字に数えない。`near` を渡すと、その範囲に掛かる頂点と辺だけを調べる
- * （書き換えた所の近くにしか新しい T 字ができないとき。範囲の外の T 字は返らない）。純粋。
+ * T 字の継ぎ目を、`times` の年ごと・頂点の位置ごとに区別したキーの集合として返す。記録の書き換えの前後を比較し、
+ * 新しくできた T 字を検出するために使う（前後で同じ `times` を渡す）。{@link detectUnsharedSeams} は地物の組ごとに
+ * 最初の年の 1 件へまとめるため、別の年や辺の別位置に同じ組の T 字が既にあると増加分が見えない。位置は頂点 id
+ * ではなく座標のキーで区別するため、id の付け替えは新しい T 字として数えない。`near` を渡すと、その範囲に掛かる頂点と
+ * 辺だけを調べる（書き換えた箇所の近くにしか新しい T 字ができない場合に使う。範囲外の T 字は返らない）。純粋関数。
  */
 export function tJunctionKeys(
   histories: readonly FeatureHistory[],

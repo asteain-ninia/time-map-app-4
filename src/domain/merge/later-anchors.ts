@@ -104,8 +104,9 @@ export interface MergeLaterPlan {
    */
   readonly carryPlans: readonly ParentCarryPlan[];
   /**
-   * 消える地物ごとの、結果地物の下へ移る下位領域（先頭の注記の決まり）。`childIds` は、`during`（消える地物の居なくなる
-   * 区間）のどこかで `fromId` を上位領域に指す記録を持つ地物。確定は、その記録を `during` の中だけ結果地物へ付け替える。
+   * 消える地物ごとの、結果地物の下へ移る下位領域（先頭の注記の決まり）。`childIds` は、`during`（消える地物が無くなる
+   * 区間）のどこかで `fromId` を上位領域として指す記録を持つ地物。確定時は、その記録を `during` の中だけ結果地物へ
+   * 付け替える。
    */
   readonly adoptions: readonly MergeAdoption[];
   /** 結ぶ対象ごとの、元の上位領域の下に居なくなる区間。 */
@@ -113,11 +114,11 @@ export interface MergeLaterPlan {
 }
 
 /**
- * 集約地物の結果地物に書く終了年: 結ぶ対象のうち最も遅い終了年（1 つでも終わらなければ null。所有者の答え 2026-12-11 の B77）。
- * 結合で消える地物の終わりは {@link mergeRunAt}。下位領域として続く末端地物は、形を失っても、再び存在する年からまた結果地物の
- * 下に居ることがあるので、引き継ぎの届く最後の期間（{@link MergeLaterPlan.carryPlans}）に存在し続ける終わりで数える。
- * 終了年が無くても、下位領域の居ない年に存在しないことは、読む側が決める（`hierarchy/existence.ts`）。
- * `histories` は {@link planMergeLater} に渡したのと同じ記録。
+ * 集約地物の結果地物に記録する終了年。結合対象のうち最も遅い終了年とする（1 つでも終了しなければ null。所有者の回答
+ * 2026-12-11 の B77）。結合で消える地物の終了年は {@link mergeRunAt}。下位領域として続く末端地物は、形を失っても再び
+ * 存在する年からまた結果地物の下に入ることがあるため、引き継ぎの届く最後の期間（{@link MergeLaterPlan.carryPlans}）で
+ * 存在し続ける終わりを基準に算出する。終了年がなくても、下位領域がない年に存在しないことは読み取り側が判定する
+ * （`hierarchy/existence.ts`）。`histories` は {@link planMergeLater} に渡したのと同じ記録。
  */
 export function mergeAggregateResultEndAt(
   histories: readonly FeatureHistory[],
@@ -166,10 +167,10 @@ export function movesWithParent(
 }
 
 /**
- * `at` に `targetIds` を結合し、結果地物を `gainingId`（結果地物を下位領域に得る既にある地物。新しく作る上位領域
- * なら、その置き場。無ければ最上位）の下に置くときの、後の年の錨の計画（先頭の注記）。`endingIds` は結合で消える
- * 結ぶ対象（`mergeEndingTargets`）。`histories` は **確定の前の記録**。確定（`applyMergeProposal`）と、結合の
- * ダイアログの予告が同じ 1 本を通る。
+ * `at` に `targetIds` を結合し、結果地物を `gainingId`（結果地物を下位領域として得る既存の地物。新しく作る
+ * 上位領域なら、その配置先。無ければ最上位）の下に置くときの、後の年の錨の計画（先頭の注記）。`endingIds` は
+ * 結合で消える結合対象（`mergeEndingTargets`）。`histories` は **確定の前の記録**。確定（`applyMergeProposal`）
+ * と結合のダイアログの予告は、同じ処理を通る。
  */
 export function planMergeLater(
   histories: readonly FeatureHistory[],
@@ -195,7 +196,8 @@ export function planMergeLater(
           at,
           calendar,
           undefined,
-          // 置き場が上位領域が終わった後の年の直轄領でも、結果地物はその直轄領が戻る年から最上位で続く。
+          // 配置先が、上位領域が終わった後の年の直轄領でも、結果地物はその直轄領が戻る年から最上位で
+          // 続く。
           { acrossDestinationReturn: true, ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }) },
         );
   const adoptions: MergeAdoption[] = fates.map((fate) => ({

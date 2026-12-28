@@ -115,8 +115,8 @@ export interface MergeOptionsDialogProps {
    */
   readonly directDomainPreview?: (gainingParentId: FeatureId) => DirectDomainPreview | null;
   /**
-   * 結合できないと分かっているときの断りの文（`mergeLaterNotice`。結合できるなら無い）。あれば［結合を実行］を押せず、確定した
-   * 後のことを言う文と直轄領の名前の欄は出さない。
+   * 結合できないと分かっているときのメッセージ（`mergeLaterNotice`。結合できるなら無い）。あれば［結合を実行］を
+   * 押せず、確定後の動作を説明する文と直轄領の名前の欄は表示しない。
    */
   readonly refusal?: string | undefined;
   /** 結果地物が引き継ぐ変化の行（`mergeLaterNotice`）。空なら欄ごと出さない。 */
@@ -192,7 +192,8 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const refusal = props.refusal;
   const inheritedLines = props.inheritedLines ?? [];
   const laterAnchorLines = props.laterAnchorLines ?? [];
-  // 消える地物が結合した年で終わることを言う 1 文。下の 2 つの欄のうち、後に出るほうに 1 回だけ出す。
+  // 消える地物が結合した年で終了することを知らせる 1 文。下の 2 つの欄のうち、後ろに出るほうに 1
+  // 回だけ表示する。
   const laterEnding = (
     <p className="merge-options-dialog__hint" data-testid="merge-later-anchors-ending">
       {MERGE_OPTIONS_STRINGS.laterAnchorsEnding(monthDayLabel(props.at))}
@@ -248,7 +249,8 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
       ? (props.parentAbsenceNotice?.(existingParentId) ?? null)
       : null;
 
-  // 根を歩く計算なので、新しく作る上位領域の名前を打つたびには数え直さない（得る地物が変わったときだけ）。
+  // ルートをたどる計算なので、新しく作る上位領域の名前を入力するたびには再計算しない（得る地物が
+  // 変わったときだけ再計算する）。
   const gainingParentId = mergeGainingParentId(parentDecision);
   const emptiedNotice = props.emptiedNotice;
   const emptiedLines = useMemo<readonly string[]>(

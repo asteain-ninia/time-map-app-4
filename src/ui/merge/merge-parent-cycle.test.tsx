@@ -176,7 +176,7 @@ describe('結合: 結果地物を置くと後の年に所属が輪になる上�
     expect(verticesAt(root, viewed).byId.has(direct.vertices[0]!.id)).toBe(false);
     expect(featuresAt(root, Y(3500)).map((f) => f.id)).toContain(fid('J1'));
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
-    // 確定の年には D は A の下に居ないので、置き場の候補には出る（候補を絞るのは確定の年の切り口だけ）。
+    // 確定の年には D は A の下にいないので、置き場の候補には出る（候補を絞るのは確定の年の時点だけ）。
     expect(allowedMergeParentCandidates(featuresAt(root, Y(3200)), [fid('A'), fid('G')]).map((c) => String(c.featureId))).toContain('D');
     // D は 3400 年から、結合する連合 A の下（州 Y の下位領域）に入る。
     expect(chainAt(root, 'D', 3200)).toEqual(['D']);
@@ -368,8 +368,8 @@ describe('B301: 末端地物を行き先にする結合', () => {
 
   it('B301: 結果地物の作り替え（手順 7b\'）で止まっても、置き場が結果地物の下に入る年があれば輪の案内を出す', () => {
     // B は 1000 年まで N の下、1000 年から C の下。0 年に C と D（末端どうし）を結合し、結果地物を B の下に置く。
-    // 1000 年から B は結果地物の下へ移るので、結果地物 → B → 結果地物の輪になる。
-    // 結果地物は 1000 年に下位領域 B を得るため集約地物へ作り替える段で止まるが、案内は形ではなく輪を言う。
+    // 1000 年から B は結果地物の下へ移るので、結果地物 → B → 結果地物の循環になる。結果地物は 1000 年に下位領域
+    // B を得るため集約地物へ作り替える段階で止まるが、案内には形ではなく循環を表示する。
     const bInN = leafTile('B', 30, 0, 10, 10, 'N');
     const bInC = leafTile('B', 30, 0, 10, 10, 'C');
     const cLeaf = leafTile('C', 0, 0, 10, 10);

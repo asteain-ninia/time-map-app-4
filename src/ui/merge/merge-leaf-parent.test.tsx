@@ -101,7 +101,8 @@ function kindAt(root: DomainProject, year: number, id: string): string | undefin
   return at(root, year, id)?.kind;
 }
 
-// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
+// その年の実効の上位領域を取得する（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き
+// 換えない）。
 function parentAt(root: DomainProject, year: number, id: string): string | undefined {
   const f = at(root, year, id);
   const p = f === undefined ? undefined : effectiveParentId(f, { has: (x) => at(root, year, String(x)) !== undefined });
@@ -236,7 +237,7 @@ function reopen(root: DomainProject): DomainProject {
   return manifestToProject(parsed.manifest);
 }
 
-/** 確定のあと、読み込みの検査・保存の前の検査が何も言わず、取り消し・やり直し・開き直しで戻ることを確かめる。 */
+/** 確定のあと、読み込みの検査・保存の前の検査で問題が出ず、取り消し・やり直し・開き直しで戻ることを確かめる。 */
 function expectSound(
   before: DomainProject,
   result: ProcessResult<DomainRoot>,
@@ -411,7 +412,8 @@ describe('形 4: P に後の年の錨がある', () => {
     const after = placeAndCompare(hist('P', [[0, null, [p.feature], p.vertices], [3500, null, [{ ...p.feature, attributes: { ...p.feature.attributes, name: '後の P' } }], p.vertices]]));
     expect(kindAt(after, 3600, 'P')).toBe('aggregate');
     expect(at(after, 3600, 'P')?.attributes.name).toBe('後の P');
-    // 直轄領の名前を空欄で確定すると、所属変更と同じく、P の後の年の改名に付いて行く（B303。所有者の答え 2026-12-11）。
+    // 直轄領の名前を空欄で確定すると、所属変更と同じく、P のより新しい年の改名に追従する（B303。所有者の答え
+    // 2026-12-11）。
     expect(directDomainNamesAt(after, 3600, 'P')).toEqual([defaultDirectDomainName('後の P')]);
     expect(directDomainNamesAt(after, 3200, 'P')).toEqual([defaultDirectDomainName(at(after, 2999, 'P')!.attributes.name)]);
   });
@@ -660,7 +662,10 @@ describe('結果地物に終わりがある（B77。結合の主体が全部あ�
 });
 
 describe('形 7: 結合で消える地物に後の年の錨があり（B218）、置き場に末端地物を選ぶ', () => {
-  /** 国 N（州 n1・n2）が 3500 年からの錨（名前を変えた）を持つ。`nEnd` を渡すと、N はその年に一度終わる（3500 年まで時間的飛び地）。 */
+  /**
+   * 国 N（州 n1・n2）が 3500 年からの歴史の錨（名前を変えた）を持つ。`nEnd` を渡すと、N はその年に一度終わる（3500
+   * 年まで時間的飛び地）。
+   */
   function nWithLater(nEnd: number | null = null): DomainProject {
     const nAgg = aggregate('N');
     return project([
@@ -830,7 +835,8 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
 });
 
 describe('B359: 確定の年より古い年から下位領域の記録を持つ末端地物を置き場にしても、古い年の記録は変わらない', () => {
-  // どちらの記録も、データ整合性チェックが食い違いを言う。読み込みで「そのまま残す」を選んだファイルにだけある。
+  // どちらの記録でも、データ整合性チェックが食い違いを報告する。読み込みで「そのまま残す」を選んだファイルにだけ
+  // 含まれる。
   const x = leafTile('X', 45, 5, 5, 5, 'P');
   const y = leafTile('Y', 80, 0, 5, 5, 'G');
   /** 確定の年より古い年に効く、地物ごとの記録（始まり・種類・所属・頂点の番号）。 */
