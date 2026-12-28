@@ -14,7 +14,7 @@ import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/propo
 import { executeSplit } from '../domain/knife/split-geometry';
 import { MERGE_STATUS, parentNone, propertyNew, toMergeEditProposal } from '../domain/merge/index';
 import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures-ui-settings';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/default-ui-settings';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult, type Resolution } from '../domain/consistency/index';
 import { getCalendar } from '../domain/time/calendar';

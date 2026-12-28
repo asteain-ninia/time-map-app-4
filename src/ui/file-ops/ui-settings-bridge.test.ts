@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures-ui-settings';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/default-ui-settings';
 import type { UiSettings } from '../../domain/persistence/index';
 import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS, type ProjectSettings } from '../state/settings';
 
