@@ -4,7 +4,8 @@
 
 import { effectiveEnd, resolveAt, withEntrySnapshot } from '../domain/anchor-series';
 import { finishProcessSteps, type Conflict, type Resolution, type ResolutionRow } from '../domain/consistency/index';
-import { asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../domain/ids';
+import { asRingId, asVertexId, stringTupleKey, type FeatureId, type RingId, type VertexId } from '../domain/ids';
+import type { VertexRun } from '../domain/geo/long-edge';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { reshapeInOwnHistory } from '../domain/editing/anchor-write';
 import { findHistoryIn } from '../domain/editing/containing-history';
@@ -79,6 +80,7 @@ import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-
 // --- U06 difference write-back (applyResolution) ----------------------------
 
 interface OriginalRing {
+  readonly id: RingId;
   readonly center: number;
   /** 保存上の同じ位置にある頂点を、輪に沿った経度の目盛りで区別する。 */
   readonly byPoint: ReadonlyMap<string, ReadonlyMap<number, Vertex>>;
@@ -98,7 +100,7 @@ function endsOf(adjust: LeafFeature, store: VertexStore, prior: readonly PriorRi
       group.set(toCell(point.lon), vertices[j]!);
       byPoint.set(key, group);
     });
-    const original = { center: ringLonExtentCenter(points), byPoint };
+    const original = { id: ring.id, center: ringLonExtentCenter(points), byPoint };
     for (const byLon of byPoint.values()) {
       if (byLon.size > 1) for (const v of byLon.values()) ends.set(v.id, original);
     }
@@ -417,7 +419,11 @@ export function applyResolutionAt(
   followedRings: FollowedRingChecks = new FollowedRingChecks(calendar),
 ): ((state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => DomainRoot | undefined) & {
   readonly steps: (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => TrimSteps;
+  readonly joinedRingAt: (id: FeatureId, at: TimePoint, ring: string) => VertexRun<VertexId> | undefined;
 } {
+  // 別の年の切り口を辺へ入れると頂点列は作り直される。検算した輪は地物・年・輪の番号で引く。
+  const joinedRings = new Map<string, VertexRun<VertexId>>();
+  const joinedKey = (id: FeatureId, at: TimePoint, ring: string) => stringTupleKey([id, timeKeyOf(at), ring]);
   const nextVertexId = access.nextVertexId;
   const nextRingId = access.nextRingId;
   const later = new LaterBodies(calendar);
@@ -448,6 +454,7 @@ export function applyResolutionAt(
     const directDomains = enclosingDirectDomains(byId, adjustId);
     const store = verticesOfAt(state, time, [original, ...priorities, ...directDomains]);
     let adjust: LeafFeature = original;
+    const joined = new Set<RingId>();
     let vertices = store;
     const restored: Vertex[] = [];
     let bordered = state;
@@ -522,7 +529,9 @@ export function applyResolutionAt(
         minted.add(id);
         return id;
       };
-      const built = shapeFromLand(subtracted.land, mintCorner, nextRingId, candidates, prior, endsOf(adjust, vertices, prior));
+      const ends = endsOf(adjust, vertices, prior);
+      for (const end of ends.values()) joined.add(end.id);
+      const built = shapeFromLand(subtracted.land, mintCorner, nextRingId, candidates, prior, ends);
       if (built === undefined) return undefined;
       // 保存して読み直した形の面積を確かめる。崩れた形を書くと偽の重なりが出て、やめるしかなくなる。
       if (!(yield* shapeKeepsLandSteps(built, subtracted.land))) return undefined;
@@ -550,6 +559,13 @@ export function applyResolutionAt(
     // 面が存在しなければ断る。
     const histories = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(trimmed), bodies, calendar);
     if (histories === undefined) return undefined;
+    // 東西の端をつないだ片は、元の輪の切れ目を通らない。全部引いて土地を検算した並びを、追従による移動の比較元にする。
+    for (const ring of trimmed.shape.rings) {
+      const key = joinedKey(adjustId, time, ring.id);
+      if (ring.circlingSide !== undefined || (!joined.has(ring.id) && !joinedRings.has(key))) continue;
+      const ids = ring.vertexIds;
+      joinedRings.set(key, { ids, coordinates: ids.map((id) => getVertex(vertices, id)!.coordinate) });
+    }
     // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
     const written: DomainRoot = { ...state, histories };
     const followed = followCitedVerticesAt(state, written, adjustId, time, calendar, later);
@@ -757,7 +773,7 @@ export function applyResolutionAt(
   return Object.assign(
     (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) =>
       finishProcessSteps(steps(state, conflict, resolution, rows)),
-    { steps },
+    { steps, joinedRingAt: (id: FeatureId, at: TimePoint, ring: string) => joinedRings.get(joinedKey(id, at, ring)) },
   );
 }
 
