@@ -7,7 +7,7 @@ import { expect } from '../../test-support/fast-expect';
 import fc from 'fast-check';
 import { changeStart, deleteAnchor, setEnd, type AnchorSeries } from '../anchor-series';
 import { type Command } from '../command/command';
-import { clearRedo, createHistory, execute, executeIfChanged, redo, undo, withLimit, type History } from '../command/history';
+import { createHistory, execute, redo, undo, withLimit, type History } from '../command/history';
 import { createCompositeCommand } from '../command/command';
 import { asAnchorId } from '../ids';
 import { timePointYear } from '../time/time-point';
@@ -41,7 +41,6 @@ import {
   mixedCommandsArb,
   mixedEditOpArb,
   mixedTimePointArb,
-  modelClearRedo,
   modelExecute,
   modelRedo,
   modelUndo,
@@ -73,31 +72,14 @@ describe('time-anchor + history undo/redo — seed 34002 mixed-granularity bound
           expectHistoryMatchesModel(history, model);
 
           for (const action of actions) {
-            if (action.t === 'edit' || action.t === 'editIfChanged') {
+            if (action.t === 'edit') {
               const before = history.state;
               const after = applyMixedEdit(before, action.op);
               if (after === undefined) {
-                // No-op / rejected mixed edit. For editIfChanged exercise the
-                // ghost-suppression path with an always-true isNoOp (教訓 5.24);
-                // it must leave both history AND model untouched.
-                if (action.t === 'editIfChanged') {
-                  const step = executeIfChanged(
-                    history,
-                    makeSeriesCommand(action.op.kind, before, before),
-                    () => true,
-                  );
-                  history = step.history;
-                }
                 expectHistoryMatchesModel(history, model);
                 continue;
               }
-              const cmd = makeSeriesCommand(action.op.kind, before, after);
-              if (action.t === 'edit') {
-                history = execute(history, cmd).history;
-              } else {
-                // Real change ⇒ isNoOp false ⇒ behaves exactly like execute.
-                history = executeIfChanged(history, cmd, () => false).history;
-              }
+              history = execute(history, makeSeriesCommand(action.op.kind, before, after)).history;
               model = modelExecute(model, viewSeries(before), viewSeries(after));
             } else if (action.t === 'undo') {
               history = undo(history).history;
@@ -105,9 +87,6 @@ describe('time-anchor + history undo/redo — seed 34002 mixed-granularity bound
             } else if (action.t === 'redo') {
               history = redo(history).history;
               model = modelRedo(model);
-            } else if (action.t === 'clearRedo') {
-              history = clearRedo(history);
-              model = modelClearRedo(model);
             } else {
               history = withLimit(history, action.limit);
               model = modelWithLimit(model, action.limit);
@@ -289,7 +268,7 @@ describe('time-anchor + history undo/redo — seed 34002 mixed-granularity bound
         (initial, limit, actions) => {
           let history: History<AnchorSeries> = createHistory(initial, limit);
           for (const action of actions) {
-            if (action.t === 'edit' || action.t === 'editIfChanged') {
+            if (action.t === 'edit') {
               const before = history.state;
               const after = applyMixedEdit(before, action.op);
               if (after === undefined) continue;
@@ -301,8 +280,6 @@ describe('time-anchor + history undo/redo — seed 34002 mixed-granularity bound
               history = undo(history).history;
             } else if (action.t === 'redo') {
               history = redo(history).history;
-            } else if (action.t === 'clearRedo') {
-              history = clearRedo(history);
             } else {
               history = withLimit(history, action.limit);
             }
@@ -607,7 +584,7 @@ describe('time-anchor + history undo/redo — seed 34004 stateful mixed-granular
         (initial, limit, actions) => {
           let history: History<AnchorSeries> = createHistory(initial, limit);
           for (const action of actions) {
-            if (action.t === 'edit' || action.t === 'editIfChanged') {
+            if (action.t === 'edit') {
               const before = history.state;
               const after = applyMixedEdit(before, action.op);
               if (after === undefined) continue;
@@ -619,8 +596,6 @@ describe('time-anchor + history undo/redo — seed 34004 stateful mixed-granular
               history = undo(history).history;
             } else if (action.t === 'redo') {
               history = redo(history).history;
-            } else if (action.t === 'clearRedo') {
-              history = clearRedo(history);
             } else {
               history = withLimit(history, action.limit);
             }

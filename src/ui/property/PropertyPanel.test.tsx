@@ -1531,7 +1531,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       target: { value: '打ちかけ' },
     });
     act(() => {
-      store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
     });
 
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
@@ -1545,7 +1545,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       target: { value: '打ちかけ' },
     });
     act(() => {
-      store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
     });
 
     fireEvent.click(screen.getByTestId('draft-discard-confirm-cancel'));
@@ -1561,7 +1561,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       target: { value: '打ちかけ' },
     });
     act(() => {
-      store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
     });
 
     fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
@@ -1630,7 +1630,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       target: { value: '打ちかけ' },
     });
     act(() => {
-      store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
     });
 
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
@@ -1838,7 +1838,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     const store = storeAt(timePointYear(1200));
     renderPanel(store);
     act(() => {
-      store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
     });
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
   });

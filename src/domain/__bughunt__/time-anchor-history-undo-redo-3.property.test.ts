@@ -6,7 +6,7 @@ import { describe, it } from 'vitest';
 import { expect } from '../../test-support/fast-expect';
 import fc from 'fast-check';
 import { changeStart } from '../anchor-series';
-import { createHistory, execute, executeIfChanged, undo } from '../command/history';
+import { createHistory, execute, undo } from '../command/history';
 import {
   NUM_RUNS_44001,
   type RichMixedModelState,
@@ -128,11 +128,8 @@ describe('time-anchor + history undo/redo — seed 44001 stateful rich+mixed bou
     );
   });
 
-  it('save→load checkpoint is an exact identity AND a history no-op for any reachable rich+mixed series (seed 44001)', () => {
-    // Independent (non-stateful) confirmation of the checkpoint law: after a
-    // random rich+mixed edit stream, serializing→reloading the series yields a
-    // structurally identical series, and pushing it through executeIfChanged with
-    // a content-derived no-op guard pushes NOTHING (the history is untouched).
+  it('save→load checkpoint is an exact identity for any reachable rich+mixed series (seed 44001)', () => {
+    // Independent confirmation of the checkpoint law after a random rich+mixed edit stream.
     fc.assert(
       fc.property(
         richMixedAnchorSeriesArb(),
@@ -149,18 +146,6 @@ describe('time-anchor + history undo/redo — seed 44001 stateful rich+mixed bou
           expect(viewSeries(reloaded)).toEqual(viewSeries(s));
           expectRingHierarchyValid(reloaded);
           expectAggregateForestValid(reloaded);
-
-          // Pushing the checkpoint through history must be a no-op.
-          let history = createHistory(s, 10);
-          const depthBefore = history.undoStack.length;
-          history = executeIfChanged(
-            history,
-            makeSeriesCommand('checkpoint', s, reloaded),
-            (cur) =>
-              JSON.stringify(viewSeries(reloaded)) === JSON.stringify(viewSeries(cur)),
-          ).history;
-          expect(history.undoStack.length).toBe(depthBefore);
-          expect(viewSeries(history.state)).toEqual(viewSeries(s));
         },
       ),
       { seed: SEED_44001, numRuns: NUM_RUNS_44001 },

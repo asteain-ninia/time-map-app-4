@@ -98,7 +98,7 @@ describe('useDraftTimeGate', () => {
 
     move(store, 3998);
     expect(onAsk).toHaveBeenCalledTimes(1);
-    store.getState().setCurrentTime(timePointYear(here), TIME_CHANGE_SOURCE.Slider, andThen);
+    store.getState().setCurrentTime(timePointYear(here), TIME_CHANGE_SOURCE.NumericJump, andThen);
     expect(andThen).not.toHaveBeenCalled();
     open = false;
     act(() => onAsk.mock.calls[0]![0]());
@@ -114,7 +114,7 @@ describe('useDraftTimeGate', () => {
     render(<Harness store={store} {...options({ onAsk })} />);
     const here = store.getState().currentTime.year;
 
-    store.getState().setCurrentTime(timePointYear(here), TIME_CHANGE_SOURCE.Slider, andThen);
+    store.getState().setCurrentTime(timePointYear(here), TIME_CHANGE_SOURCE.NumericJump, andThen);
 
     expect(onAsk).not.toHaveBeenCalled();
     expect(andThen).toHaveBeenCalledTimes(1);
@@ -186,10 +186,10 @@ describe('useDraftTimeGate', () => {
     render(<Harness store={store} {...options({ onAsk, isBoardOpen: () => open })} />);
     const ran: string[] = [];
 
-    store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.Slider, () => {
+    store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump, () => {
       ran.push('古い');
     });
-    store.getState().setCurrentTime(timePointYear(1800), TIME_CHANGE_SOURCE.Slider, () => {
+    store.getState().setCurrentTime(timePointYear(1800), TIME_CHANGE_SOURCE.NumericJump, () => {
       ran.push('新しい');
     });
     expect(onAsk).toHaveBeenCalledTimes(1);

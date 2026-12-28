@@ -356,7 +356,6 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
 
 describe('受け入れ基準 3: time-change re-validation', () => {
   const ALL_SOURCES: TimeChangeSource[] = [
-    TIME_CHANGE_SOURCE.Slider,
     TIME_CHANGE_SOURCE.NumericJump,
     TIME_CHANGE_SOURCE.AnchorSync,
     TIME_CHANGE_SOURCE.Playback,
@@ -384,7 +383,7 @@ describe('受け入れ基準 3: time-change re-validation', () => {
       activeFeature: f('A'),
       vertexSelection: { ownerFeatureId: f('A'), vertexIds: new Set([v('v1')]) },
     });
-    store.getState().setCurrentTime(timePointYear(100), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(100), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().activeFeature).toBe(f('A'));
     expect(store.getState().vertexSelection).toBeNull();
   });
@@ -416,7 +415,7 @@ describe('受け入れ基準 3: time-change re-validation', () => {
       vertexSelection: { ownerFeatureId: f('A'), vertexIds: new Set([v('v1'), v('v2')]) },
     });
 
-    store.getState().setCurrentTime(timePointYear(100), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(100), TIME_CHANGE_SOURCE.NumericJump);
     const vs = store.getState().vertexSelection;
     expect(vs).not.toBeNull();
     expect([...vs!.vertexIds]).toEqual([v('v1')]);
@@ -479,15 +478,15 @@ describe('受け入れ基準 3: time-change re-validation', () => {
 
   it('clamps an out-of-range time to the timeline bound (below min) before committing (finding)', () => {
     const store = makeStore();
-    // Undershoot the lower bound (0 -> -5000) on the slider path.
-    store.getState().setCurrentTime(timePointYear(-5000), TIME_CHANGE_SOURCE.Slider);
+    // Undershoot the lower bound (0 -> -5000) on the numeric-jump path.
+    store.getState().setCurrentTime(timePointYear(-5000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().currentTime).toEqual(timePointYear(0));
   });
 
   it('leaves an in-range time unchanged (clamp is a no-op on shipped paths)', () => {
     const store = makeStore();
     // 9000 is inside the default 0..10000 range -> committed verbatim.
-    store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().currentTime).toEqual(timePointYear(9000));
   });
 });
@@ -1033,7 +1032,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
   it('reflectLoadedProject re-derives the timeline range and clamps currentTime into it (finding)', () => {
     // Default range is 0..10000. Slide near the right end of the OLD range.
     const store = makeStore();
-    store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().currentTime).toEqual(timePointYear(9000));
 
     // Load a NEW project whose timeline is a NARROW, shifted range 0..100.
@@ -1087,7 +1086,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
         timelineMaxYear: 100,
       },
     });
-    store.getState().setCurrentTime(timePointYear(80), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(80), TIME_CHANGE_SOURCE.NumericJump);
     // Without a settings slice the kept settings still drive the
     // derived range, and the time starts at that range's beginning (B62).
     store.getState().reflectLoadedProject({ tag: 'd0' }, {});
@@ -1114,7 +1113,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     // Establish a known-good baseline the failed reflect must not perturb.
     store.getState().setProjectTimelineRangeYears(0, 100);
     store.getState().updateProjectSetting('zoomMax', 33);
-    store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.NumericJump);
     const before = store.getState();
     const domainBefore = before.domain;
     const projectSettingsBefore = before.projectSettings;
@@ -1191,7 +1190,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     store.getState().updateProjectSetting('zoomMax', 9999);
     expect(store.getState().projectDirty).toBe(true);
     // currentTime near the right end of the default 0..10000 range.
-    store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.NumericJump);
 
     store.getState().reflectLoadedProject(
       { tag: 'loaded' },
@@ -1234,7 +1233,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
   it('updateProjectSetting re-derives the timeline range and clamps currentTime when timelineMaxYear changes (finding)', () => {
     const store = makeStore();
     // Default range is 0..10000. Slide near the right end of the OLD range.
-    store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().timelineMax).toEqual(timePointYear(10000));
 
     // Narrow the upper bound via the live dialog path (repro: 10000 -> 100).
@@ -1254,7 +1253,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
 
   it('updateProjectSetting re-derives the range when timelineMinYear changes (finding)', () => {
     const store = makeStore();
-    store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.NumericJump);
 
     // Raise the lower bound past the current time.
     store.getState().updateProjectSetting('timelineMinYear', 200);
@@ -1267,14 +1266,14 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
 
   it('updateProjectSetting keeps an in-range currentTime unchanged on a timeline-key change', () => {
     const store = makeStore();
-    store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.NumericJump);
     store.getState().updateProjectSetting('timelineMaxYear', 100);
     expect(store.getState().currentTime).toEqual(timePointYear(50));
   });
 
   it('updateProjectSetting on a NON-timeline key leaves the timeline range and currentTime untouched', () => {
     const store = makeStore();
-    store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.NumericJump);
     const before = store.getState();
 
     store.getState().updateProjectSetting('equatorLengthKm', 50000);
@@ -1297,7 +1296,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
   it('updateProjectSetting rejects an inverted timeline range (min above current max) instead of clamping (finding)', () => {
     const store = makeStore();
     // Default range is 0..10000; slide currentTime into the OLD range.
-    store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.NumericJump);
     const before = store.getState();
 
     // Raise the lower bound ABOVE the current upper bound (10000) -> would invert.
@@ -1347,7 +1346,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     // Start from a known-CLEAN baseline so a stray projectDirty=true would be
     // visible, and put currentTime inside the OLD range (would be snapped if the
     // inverted derive ran). Default range is 0..10000.
-    store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.NumericJump);
     store.getState().markProjectSaved();
     const before = store.getState();
     expect(before.projectDirty).toBe(false);
@@ -1967,7 +1966,7 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
       },
     });
     // Existence keeps everything (default resolver); only the display heal can prune.
-    store.getState().setCurrentTime(t2, TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(t2, TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().selection.vertexIds.size).toBe(0);
     expect(store.getState().selection.vertexOwner).toBeNull();
   });

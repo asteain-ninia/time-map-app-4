@@ -32,7 +32,5 @@ export {
   execute,
   undo,
   redo,
-  clearRedo,
   withLimit,
-  executeIfChanged,
 } from './history';

@@ -87,7 +87,7 @@ function mount(series: AnchorSeries | null = null) {
   render(<Host />);
   name().focus();
   return {
-    goTo: (time: TimePoint) => act(() => store.getState().setCurrentTime(time, TIME_CHANGE_SOURCE.Slider)),
+    goTo: (time: TimePoint) => act(() => store.getState().setCurrentTime(time, TIME_CHANGE_SOURCE.NumericJump)),
     /** 取り消し・やり直しなどで、記録にある地物の姿が替わる。 */
     confirm: (at: typeof featureAt) => act(() => confirmFeature(at)),
     choose: (id: FeatureId) => act(() => store.getState().setActiveFeature(id)),

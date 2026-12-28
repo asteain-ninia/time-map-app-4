@@ -201,11 +201,11 @@ describe('EditProcessHost', () => {
 
   it('計算中に同じ粒度・年の別オブジェクトを書き込んでも結果を捨てない', () => {
     const t = setup(130);
-    t.store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.Slider);
+    t.store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.NumericJump);
     const before = t.store.getState().currentTime;
     t.start();
     expect(t.finished).not.toHaveBeenCalled();
-    act(() => t.store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.Slider));
+    act(() => t.store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.NumericJump));
     expect(t.store.getState().currentTime).toEqual(before);
     expect(t.store.getState().currentTime).not.toBe(before);
     expect(t.finished).not.toHaveBeenCalled();
@@ -217,9 +217,9 @@ describe('EditProcessHost', () => {
 
   it('計算の間は年を動かさず、理由を言う。設定の補正で動いたら古い結果を渡さない', () => {
     const t = setup(130);
-    t.store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.Slider);
+    t.store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.NumericJump);
     t.start();
-    act(() => t.store.getState().setCurrentTime(timePointYear(1200), TIME_CHANGE_SOURCE.Slider));
+    act(() => t.store.getState().setCurrentTime(timePointYear(1200), TIME_CHANGE_SOURCE.NumericJump));
     expect(t.store.getState().currentTime.year).toBe(1000);
     expect(text(t.status)).toBe(PROCESS_PROGRESS_STRINGS.busyEdit);
     // 再生は年を送るたびに来るので、止めるだけで言わない。

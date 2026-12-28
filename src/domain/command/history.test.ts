@@ -13,11 +13,9 @@ import {
 import {
   canRedo,
   canUndo,
-  clearRedo,
   createHistory,
   DEFAULT_HISTORY_LIMIT,
   execute,
-  executeIfChanged,
   redo,
   undo,
   withLimit,
@@ -150,15 +148,6 @@ describe('limit / oldest-eviction / redo clearing (受け入れ基準 2, FR-74)'
     expect(redo(h).history).toBe(h);
   });
 
-  it('clearRedo drops redo without touching undo or state', () => {
-    let h = createHistory(emptyState());
-    h = execute(h, addFeatureCommand(asFeatureId('f1'), 'A')).history;
-    h = undo(h).history;
-    const cleared = clearRedo(h);
-    expect(cleared.redoStack.length).toBe(0);
-    expect(cleared.undoStack.length).toBe(h.undoStack.length);
-    expect(cleared.state).toBe(h.state);
-  });
 });
 
 describe('composite is a single undo unit through history (受け入れ基準 3, FR-73/94)', () => {
@@ -181,36 +170,6 @@ describe('composite is a single undo unit through history (受け入れ基準 3,
 
     h = redo(h).history;
     expect(h.state.features).toEqual({ f1: { name: 'One' }, f2: { name: 'Two' } });
-  });
-});
-
-describe('no-op guard (教訓 5.24)', () => {
-  it('executeIfChanged skips the command and pushes nothing when baseline matches', () => {
-    let h = createHistory(emptyState());
-    h = execute(h, addFeatureCommand(asFeatureId('f1'), 'A')).history;
-    const before = h;
-
-    // baseline check derived from the same state source (here: name unchanged).
-    const step = executeIfChanged(
-      h,
-      addFeatureCommand(asFeatureId('f1'), 'A'),
-      (s) => s.features['f1']?.name === 'A',
-    );
-    expect(step.history).toBe(before); // no ghost entry pushed
-    expect(step.result.touched.size).toBe(0);
-    expect(step.history.undoStack.length).toBe(1);
-  });
-
-  it('executeIfChanged executes when the value actually changes', () => {
-    let h = createHistory(emptyState());
-    const step = executeIfChanged(
-      h,
-      addFeatureCommand(asFeatureId('f1'), 'A'),
-      (s) => s.features['f1']?.name === 'A',
-    );
-    expect(step.history.undoStack.length).toBe(1);
-    h = step.history;
-    expect(h.state.features['f1']).toEqual({ name: 'A' });
   });
 });
 

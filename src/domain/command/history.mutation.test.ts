@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import { createCommandResult } from './result';
 import { defineCommandKind, type Command } from './command';
 import {
-  clearRedo,
   createHistory,
   execute,
   redo,
@@ -51,8 +50,4 @@ describe('history 変異検査の穴', () => {
     expect(withLimit(createHistory(0), 2.9).limit).toBe(2);
   });
 
-  it('やり直しの列が空なら clearRedo は履歴そのものを作り直さない', () => {
-    const h = createHistory(0);
-    expect(clearRedo(h)).toBe(h);
-  });
 });

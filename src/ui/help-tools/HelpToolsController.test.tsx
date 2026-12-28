@@ -558,7 +558,7 @@ describe('BUG #8 — diagnostics count is reactive, not a frozen mount snapshot'
     // Scrub to a time BEFORE the feature's anchor (year 500 < 1000) → not yet
     // effective, so the live count must drop to 0.
     act(() => {
-      store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.NumericJump);
     });
     expect(screen.getByTestId('diagnostics-feature-count')).toHaveTextContent('0');
     // The current-time label also tracks the scrub.

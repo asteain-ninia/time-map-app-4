@@ -4871,7 +4871,7 @@ it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)
     if (mode === 'pinned') {
       await app.click('anchor-section-summary');
       await app.click('anchor-row-anchor-g-0');
-      act(() => app.store.getState().setCurrentTime(timePointYear(at), TIME_CHANGE_SOURCE.Slider));
+      act(() => app.store.getState().setCurrentTime(timePointYear(at), TIME_CHANGE_SOURCE.NumericJump));
       await app.flush();
       expect(screen.getByTestId('anchor-row-anchor-g-0')).toHaveAttribute('aria-selected', 'true');
     }

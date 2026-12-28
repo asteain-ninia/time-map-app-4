@@ -68,7 +68,7 @@ describe('年の欄は現在時刻に追従する（打ちかけが無いあい�
     const s = store();
     render(<Timeline store={s} />);
     act(() => {
-      s.getState().setCurrentTime(timePointYear(2500), TIME_CHANGE_SOURCE.Slider);
+      s.getState().setCurrentTime(timePointYear(2500), TIME_CHANGE_SOURCE.NumericJump);
     });
     expect(yearInput().value).toBe('2500');
     act(() => {
