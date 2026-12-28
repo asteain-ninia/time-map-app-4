@@ -13,7 +13,7 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { Sidebar, SIDEBAR_SECTION } from './Sidebar';
 import { REVEAL_SCROLLER, SidebarFocusStore } from './sidebar-focus';
@@ -163,5 +163,23 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
     expect(heights).toEqual([]);
     fireEvent.keyDown(screen.getByTestId('sidebar-splitter'), { key: 'Home' });
     expect(heights).toEqual([172]);
+  });
+
+  it.each([
+    [0, []],
+    [10, [304]],
+  ] as const)('縮んで表示された境界は、縦に %i 動かすと %j を知らせる（B979）', (dy, expected) => {
+    const heights: number[] = [];
+    render(<Sidebar listHeight={600} onListHeightChange={(h) => { heights.push(h); }} />);
+    const splitter = screen.getByTestId('sidebar-splitter');
+    const box = (height: number) => () => new DOMRect(0, 0, 300, height);
+    vi.spyOn(screen.getByTestId('sidebar-panel-list'), 'getBoundingClientRect').mockImplementation(box(294));
+    vi.spyOn(splitter.parentElement!, 'getBoundingClientRect').mockImplementation(box(800));
+    splitter.setPointerCapture = vi.fn();
+    splitter.hasPointerCapture = () => false;
+    fireEvent.pointerDown(splitter, { pointerId: 1, clientX: 5, clientY: 300 });
+    fireEvent.pointerMove(splitter, { pointerId: 1, clientX: 6, clientY: 300 + dy });
+    fireEvent.pointerUp(splitter, { pointerId: 1, clientX: 6, clientY: 300 + dy });
+    expect(heights).toEqual(expected);
   });
 });

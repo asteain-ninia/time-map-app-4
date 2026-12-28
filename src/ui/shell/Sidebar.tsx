@@ -185,6 +185,8 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     (e: React.PointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current;
       if (drag === null) return;
+      // 低いウィンドウでは決めた高さより縮めて表示している。縦に動かすまでは、縮んだ高さを決めた高さとして覚えない。
+      if (drag.last === null && e.clientY === drag.startY) return;
       drag.last = Math.round(clampTop(drag.startHeight + (e.clientY - drag.startY)));
       setTopHeight(drag.last);
     },
