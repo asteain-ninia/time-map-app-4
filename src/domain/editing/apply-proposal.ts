@@ -38,7 +38,8 @@ import {
   type MovedVertexCarry,
 } from './vertex-carry-forward';
 import { asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
-import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
+import { FEATURE_KIND, referencedVertexIds, toShapelessAggregate, withLeafShape, type Feature } from '../feature';
+import { soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { colorInfoEqual } from '../attributes';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { samePointAcrossSeam } from '../geo/seam';
@@ -126,10 +127,10 @@ import { carryVertexDeleteIntoLaterAnchors, deletedVertexCarries } from './verte
  */
 export function applyEditProposal(
   root: DomainProject,
-  proposal: EditProposal<FeatureSnapshot>,
+  input: EditProposal<FeatureSnapshot>,
   calendar: Calendar,
 ): DomainProject {
-  const stay = editStayOf(root, proposal, calendar);
+  const { proposal, stay } = recordedEdit(root, input, calendar);
   if (stay?.stopsByVertex !== undefined) {
     return applyByMovePeriod(root, proposal, stay, calendar, (state, part) => writeEditProposal(state, part, calendar));
   }
@@ -140,6 +141,33 @@ export function applyEditProposal(
   }, stay);
 }
 
+/** 直轄領だけの国では形の記録と属性の記録が別の系列にある。 */
+function recordedEdit(
+  root: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+  calendar: Calendar,
+): { proposal: EditProposal<FeatureSnapshot>; stay: CornerStay | undefined } {
+  const { featureId, anchorTime, snapshot } = proposal;
+  const { feature } = snapshot;
+  if (feature === undefined || feature.kind === FEATURE_KIND.Leaf) {
+    const single = soleDirectDomainAt(root.histories, featureId, anchorTime, calendar);
+    if (single !== undefined) {
+      const { domain, stopsAt } = single;
+      if (feature !== undefined && snapshot.vertices.length === 0 && feature.shape === domain.shape) {
+        return {
+          proposal: createEditProposal(featureId, anchorTime, { ...snapshot, feature: toShapelessAggregate(feature) }),
+          stay: undefined,
+        };
+      }
+      const shapeEdit = feature === undefined
+        ? { ...snapshot, deletedFeatureId: domain.id }
+        : { ...snapshot, feature: withLeafShape(domain, feature.shape) };
+      return { proposal: createEditProposal(domain.id, anchorTime, shapeEdit), stay: { stopsAt } };
+    }
+  }
+  return { proposal, stay: recordedStayOf(root, proposal, calendar) };
+}
+
 /**
  * 形の編集で、直した中身が止まる年。直した地物が解散の年の直轄領なら {@link dissolvedStayAt}、ほかの地物なら、
  * 動かした・削除した角と、頂点を追加した辺の両端で {@link cornerStayAt} を呼び出す。集約地物の移動では、動いた角を
@@ -147,6 +175,14 @@ export function applyEditProposal(
  * `root` は確定前の状態。
  */
 export function editStayOf(
+  root: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+  calendar: Calendar,
+): CornerStay | undefined {
+  return recordedEdit(root, proposal, calendar).stay;
+}
+
+function recordedStayOf(
   root: DomainProject,
   { featureId, anchorTime, snapshot }: EditProposal<FeatureSnapshot>,
   calendar: Calendar,

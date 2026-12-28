@@ -48,7 +48,7 @@ import { citedAnywhere, followHoldersByYear, newlyCited, shareResolvedCorners, v
 import { followRenumbered } from '../domain/editing/follow-renumbered';
 import { joinPlacedCorners } from '../domain/editing/join-placed-corners';
 import { existsDuring, newlyPlacedVertices, shareOnBorders } from '../domain/editing/share-on-borders';
-import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
+import { applyDrillProposal, applySplitProposal, carveTarget } from '../domain/editing/apply-carve-proposal';
 import { applyMergeProposal } from '../domain/editing/apply-merge-proposal';
 import {
   applyAffiliationProposal,
@@ -884,6 +884,7 @@ const editPortsFor =
 const editStay = (root: DomainRoot, proposal: EditProposal<FeatureSnapshot>): CornerStay | undefined => editStayOf(root, proposal, calendar);
 const ownStay = (root: DomainRoot, proposal: Pick<EditProposal<unknown>, 'featureId' | 'anchorTime'>): DissolvedStay | undefined =>
   dissolvedStayAt(root.histories, proposal.featureId, proposal.anchorTime, calendar);
+const carveStay: typeof ownStay = (root, proposal) => carveTarget(root, proposal.featureId, proposal.anchorTime, calendar).stay;
 
 export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
   assembleLiveBinding(access, editPorts(access, label), {
@@ -1030,7 +1031,7 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
     (proposal) => [proposal.snapshot.inheritorFeatureId, ...proposal.snapshot.newFeatures.map((f) => f.id)],
     (proposal) => proposal.snapshot.vertexRemap,
   );
-  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: ownStay });
+  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: carveStay });
 };
 
 /**
@@ -1063,7 +1064,7 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
     (proposal) => [proposal.snapshot.originalFeatureId, proposal.snapshot.newFeature.id],
     (proposal) => proposal.snapshot.vertexRemap,
   );
-  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: ownStay });
+  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: carveStay });
 };
 
 /**

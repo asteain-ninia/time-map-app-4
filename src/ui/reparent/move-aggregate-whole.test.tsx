@@ -231,7 +231,7 @@ describe('国（集約地物）を渡すと、国が残ったまま行き先の�
 
   it('別の国の州も一緒に渡すと、A と州が並んで行き先の下に入る', () => {
     const s = move(S1, ['A', 'Z'], parentExisting(fid('W')), 1000);
-    expect(rows(s, 1500, 'A', 'X', 'Z', 'E', 'W')).toEqual(['A＊→W', 'E＊→最上位', 'W＊→最上位', 'X→A', 'Z→W'].sort());
+    expect(rows(s, 1500, 'A', 'X', 'Z', 'E', 'W')).toEqual(['A＊→W', 'E→最上位', 'W＊→最上位', 'X→A', 'Z→W'].sort());
     expect(issues(s)).toEqual([]);
   });
 
@@ -257,7 +257,7 @@ describe('国を移した後の年: 州の出入りは記録どおりで、国�
     s = move(s, ['A'], parentExisting(fid('E')), 1000);
     expect(rows(s, 500, 'A', 'X', 'W')).toEqual(['A＊→最上位', 'W→最上位', 'X→A']);
     expect(rows(s, 1200, 'A', 'X', 'W', 'A 直轄領')).toEqual(['A 直轄領（直）→A', 'A＊→E', 'W→最上位', 'X→A'].sort());
-    expect(rows(s, 1600, 'A', 'X', 'W', 'A 直轄領')).toEqual(['A 直轄領（直）→A', 'A＊→E', 'W→最上位', 'X→Z'].sort());
+    expect(rows(s, 1600, 'A', 'X', 'W', 'A 直轄領')).toEqual(['A→E', 'W→最上位', 'X→Z'].sort());
     expect(rows(s, 1800, 'A', 'X', 'W', 'A 直轄領')).toEqual(['A 直轄領（直）→A', 'A＊→E', 'W→A', 'X→Z'].sort());
     expect(issues(s)).toEqual([]);
   });

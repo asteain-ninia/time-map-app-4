@@ -58,7 +58,7 @@ import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { snapshotBreaksRingHierarchy } from './edge-insert-guards';
 import { renameInSnapMarks, type SnapMark } from '../snap-mark';
 import { collectRawIds, lazyMint } from '../promotion/materialize-over-time';
-import { findHistoryIn } from './containing-history';
+import { findHistoryIn, recordInSeriesAt } from './containing-history';
 import { featurePresence, insideAny } from '../affiliation/series-intervals';
 import {
   anchorFor,
@@ -68,7 +68,8 @@ import {
   reshapeInOwnHistory,
   carryIntoLaterAnchors,
 } from './anchor-write';
-import { editDissolvedAt } from '../affiliation/dissolved-direct-domain';
+import { dissolvedStayAt, editDissolvedAt, type DissolvedStay } from '../affiliation/dissolved-direct-domain';
+import { soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { followPieceVertices } from './vertex-track-follow';
 import {
   remappedOldIds,
@@ -151,7 +152,10 @@ function applyCarve(
   calendar: Calendar,
 ): DomainProject {
   const { inheritorFeatureId, newFeatures, originKind } = proposed;
-  const carved = editDissolvedAt(root, inheritorFeatureId, anchorTime, calendar, (r) => writeCarve(r, proposed, anchorTime, calendar));
+  // 形を書き込む系列だけを替える。新しい面の所属と、元の地物として記す番号は国のもの。
+  const { owner, stay } = carveTarget(root, inheritorFeatureId, anchorTime, calendar);
+  const target = owner === inheritorFeatureId ? proposed : { ...proposed, inheritorFeatureId: owner };
+  const carved = editDissolvedAt(root, owner, anchorTime, calendar, (r) => writeCarve(r, target, anchorTime, calendar), stay);
   if (carved === root) return root;
   return withOrigins(
     root,
@@ -160,6 +164,32 @@ function applyCarve(
     anchorTime,
     calendar,
   );
+}
+
+/** 直轄領だけの国も、同じ土地の新しい錨があればそこで新しい片が終わる（FR-44・45）。
+ * 終了年だけなら片は続き、異なる土地との重なりは通常の競合解決に任せる。 */
+export function carveTarget(
+  root: DomainProject,
+  id: FeatureId,
+  time: TimePoint,
+  calendar: Calendar,
+): { owner: FeatureId; stay: DissolvedStay | undefined } {
+  const single = soleDirectDomainAt(root.histories, id, time, calendar);
+  if (single === undefined) return { owner: id, stay: dissolvedStayAt(root.histories, id, time, calendar) };
+  const { domain: { id: owner }, stopsAt } = single;
+  const series = findHistoryIn(root.histories, owner)?.history.series;
+  if (series !== undefined && stopsAt !== null) {
+    const land = (at: TimePoint) => {
+      const record = recordInSeriesAt(series, owner, at, calendar);
+      return record?.feature.kind === FEATURE_KIND.Leaf ? landOfShape(record.feature.shape, record.entry.anchor.snapshot.vertices) : undefined;
+    };
+    const before = land(time);
+    const later = land(stopsAt);
+    const country = findHistoryIn(root.histories, id)?.history.series;
+    if (country !== undefined && recordInSeriesAt(country, id, stopsAt, calendar)?.feature.kind === FEATURE_KIND.Aggregate &&
+      before !== undefined && later !== undefined && sameLand(before, later)) return { owner, stay: { stopsAt } };
+  }
+  return { owner, stay: undefined };
 }
 
 function writeCarve(

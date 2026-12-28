@@ -26,6 +26,7 @@ import {
   type Slice,
 } from '../domain/hierarchy/existence';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
+import { asSingleAreas } from '../domain/hierarchy/sole-direct-domain';
 import { alignMultiPolygon, LONGITUDE_PERIOD } from '../domain/geo/seam';
 import { pointInPolygon, POINT_LOCATION } from '../domain/geometry/predicates';
 import type { WorldCoordinate } from '../domain/coordinate';
@@ -97,7 +98,7 @@ function createLookupMemo<T>(
 // 作成する。記録上の全地物（その年に有効な歴史の錨に含まれる地物のすべて）は、存在する地物の一覧の元になる。
 // 所属変更と合体の行き先の候補は、ここから「存在しない集約地物」も拾う（`recordedFeaturesAt`）。
 const recordedMemo = createLookupMemo((root, time) => recordedSliceAt(firstOwnerHistories(root.histories), time, calendar));
-const sliceMemo = createLookupMemo((root, time) => existingSlice(recordedMemo.lookup(root, time)));
+const sliceMemo = createLookupMemo((root, time) => asSingleAreas(existingSlice(recordedMemo.lookup(root, time))));
 const verticesMemo = createLookupMemo((root, time) => sliceVertexStore(sliceMemo.lookup(root, time)));
 const vertexReader = createSliceVertexReader();
 

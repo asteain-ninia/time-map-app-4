@@ -7,7 +7,8 @@ import { finishProcessSteps, type Conflict, type Resolution, type ResolutionRow 
 import { asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { reshapeInOwnHistory } from '../domain/editing/anchor-write';
-import { findHistoryIn } from '../domain/editing/containing-history';
+import { featureRecordAtIn, findHistoryIn } from '../domain/editing/containing-history';
+import { soleDirectDomainAt } from '../domain/hierarchy/sole-direct-domain';
 import { LaterBodies } from '../domain/editing/later-bodies';
 import { followCitedVerticesAt, pairsPartingLater } from '../domain/editing/vertex-track-follow';
 import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
@@ -77,6 +78,12 @@ import { vertexNamesOver } from '../domain/snap-mark';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 
 // --- U06 difference write-back (applyResolution) ----------------------------
+
+/** 競合の相手は画面の国のまま、削る形の読み書きと期間の区切りは直轄領の系列で行う。 */
+function shapeOwnerAt({ histories }: DomainRoot, id: FeatureId, time: TimePoint): FeatureId {
+  if (featureRecordAtIn(histories, id, time, calendar)?.kind !== 'aggregate') return id;
+  return soleDirectDomainAt(histories, id, time, calendar)?.domain.id ?? id;
+}
 
 interface OriginalRing {
   readonly center: number;
@@ -220,7 +227,7 @@ function sourceForGapRetrim(
   const raw = featureByIdAt(original, time, adjustFeatureId);
   if (adjust?.kind !== 'leaf' || priority?.kind !== 'leaf' || raw?.kind !== 'leaf') return undefined;
   const priorityIds = new Set(referencedVertexIds(priority));
-  const rawSeries = findHistoryIn(original.histories, adjustFeatureId)?.history.series;
+  const rawSeries = findHistoryIn(original.histories, shapeOwnerAt(original, adjustFeatureId, time))?.history.series;
   if (rawSeries === undefined) return undefined;
   const sourceAt = resolveAt(rawSeries, time, calendar);
   if (sourceAt.kind !== 'present') return undefined;
@@ -288,7 +295,7 @@ function withShapeBeforeTrim(
     return live !== undefined && !samePointAcrossSeam(live.coordinate, v.coordinate);
   })) return undefined;
   const histories = reshapeInOwnHistory(
-    work.histories, adjust.id, time, withShapeOf(raw), bodies, calendar,
+    work.histories, shapeOwnerAt(work, adjust.id, time), time, withShapeOf(raw), bodies, calendar,
   );
   return histories === undefined ? undefined : { ...work, histories };
 }
@@ -445,6 +452,7 @@ export function applyResolutionAt(
     const byId = new Map(featuresAt(state, time).map((f) => [f.id, f]));
     const original = byId.get(adjustId);
     if (original?.kind !== 'leaf' || priorities.length === 0) return state;
+    const owner = shapeOwnerAt(state, adjustId, time);
     const directDomains = enclosingDirectDomains(byId, adjustId);
     const store = verticesOfAt(state, time, [original, ...priorities, ...directDomains]);
     let adjust: LeafFeature = original;
@@ -486,7 +494,7 @@ export function applyResolutionAt(
         const run = ownRunAt(state, adjustId, time, stop);
         if (run === undefined) return undefined;
         const until = nextSlice !== null && compareTime(time, nextSlice, calendar) < 0 ? earlierStop(run.until, nextSlice) : run.until;
-        return cutAdjustExistence(state, run.index, adjustId, [{ start: time, end: until }]);
+        return cutAdjustExistence(state, run.index, run.owner, [{ start: time, end: until }]);
       }
       if (subtracted.kind !== 'ok') return undefined;
       // HB3-10: 削った境界を、既にある頂点へ溶接する。候補は次の順に優先する。
@@ -538,7 +546,7 @@ export function applyResolutionAt(
       // 残す面どうしの共有辺にできた切り口は、次の引き算で削る面の輪から消えても両側で共有する。
       // 途中の形は辺を探すためだけに使い、追従させない。
       if (sharedBorders.has(priority.id)) {
-        const interim = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(adjust), built.vertices, calendar);
+        const interim = reshapeInOwnHistory(bordered.histories, owner, time, withShapeOf(adjust), built.vertices, calendar);
         if (interim === undefined) return undefined;
         bordered = yield* shareTrimmedCorners(bordered, { ...bordered, histories: interim }, adjustId, priority.id, time);
       }
@@ -548,19 +556,19 @@ export function applyResolutionAt(
     const bodies = referencedVertexBodies(trimmed, vertices);
     // 削る面自身の歴史の、その年の錨だけを書き換える（無ければ挿入する。より古い年の形は変えない。FR-55）。その年に
     // 面が存在しなければ断る。
-    const histories = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(trimmed), bodies, calendar);
+    const histories = reshapeInOwnHistory(bordered.histories, owner, time, withShapeOf(trimmed), bodies, calendar);
     if (histories === undefined) return undefined;
     // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
     const written: DomainRoot = { ...state, histories };
-    const followed = followCitedVerticesAt(state, written, adjustId, time, calendar, later);
+    const followed = followCitedVerticesAt(state, written, owner, time, calendar, later);
     followedRings.record(written, followed, trimmed, time);
     if (followed !== written) {
       if (sliding !== undefined) {
         for (const id of restoredMidEdgeMovingLater(state, time, trimmed, bodies, restored)) sliding.add(id);
       }
       if (onFollow) {
-        const prior = new Set(findHistoryIn(written.histories, adjustId)?.history.series.entries);
-        for (const entry of findHistoryIn(followed.histories, adjustId)?.history.series.entries ?? []) {
+        const prior = new Set(findHistoryIn(written.histories, owner)?.history.series.entries);
+        for (const entry of findHistoryIn(followed.histories, owner)?.history.series.entries ?? []) {
           if (!prior.has(entry) && compareTime(entry.start, time, calendar) > 0) onFollow(entry.start);
         }
       }
@@ -572,7 +580,7 @@ export function applyResolutionAt(
     // （付け替えは `breaksTrimmedRings` が守る）。
     const builtBodies = new Map(bodies.map((v) => [v.id, v.coordinate]));
     if (followed === written && zeroAreaRingKeys(trimmed, (id) => builtBodies.get(id)).size === 0) return snapped;
-    return dropNewlyZeroAreaRings(state, snapped, adjustId, time);
+    return dropNewlyZeroAreaRings(state, snapped, owner, time);
   };
   // 重なりが見つかった年に掛ける。後の年にだけ重なる相手は、押した年には居ない。削りは次の錨まで効くので、先に、削る面の
   // 系列を重なりの終わる年で割る（B153）。割らないと、もう重ならない年まで削れたままになる。終わる年は確定の検査が見つけた
@@ -646,7 +654,7 @@ export function applyResolutionAt(
         // 全部覆われた後の戻り方は、組ごとの削りに従う（B666）。
         if (covered === 'temporary') return undefined;
         if (covered) {
-          const cut = cutAdjustExistence(source, covered.index, adjustId, [{ start: time, end: covered.until }]);
+          const cut = cutAdjustExistence(source, covered.index, covered.owner, [{ start: time, end: covered.until }]);
           if (cut !== undefined) {
             work = yield* settleCoveredBorders(source, cut, together, adjustId, covered.years);
             continue;
@@ -771,8 +779,9 @@ function ownRunAt(
   adjustId: FeatureId,
   time: TimePoint,
   stop: TimePoint | null,
-): { readonly index: number; readonly until: TimePoint | null } | undefined {
-  const found = findHistoryIn(state.histories, adjustId);
+): { readonly index: number; readonly owner: FeatureId; readonly until: TimePoint | null } | undefined {
+  const owner = shapeOwnerAt(state, adjustId, time);
+  const found = findHistoryIn(state.histories, owner);
   if (found === undefined) return undefined;
   const entries = found.history.series.entries;
   const index = entries.findIndex((entry, i) => {
@@ -783,7 +792,7 @@ function ownRunAt(
   const bounds = [stop, entries[index + 1]?.start ?? null, effectiveEnd(entries, index, calendar)]
     .filter((bound): bound is TimePoint => bound !== null && compareTime(time, bound, calendar) < 0)
     .sort((a, b) => compareTime(a, b, calendar));
-  return { index: found.index, until: bounds[0] ?? null };
+  return { index: found.index, owner, until: bounds[0] ?? null };
 }
 
 /**
@@ -1047,6 +1056,7 @@ function* coveredTogetherAt(
 
 /** 合わせて全部覆われ続ける区間（{@link coveredThroughRun}）。 */
 interface CoveredRun {
+  readonly owner: FeatureId;
   /** 削る面の歴史の番号。 */
   readonly index: number;
   /** 区間の終わり。無ければ null。 */
@@ -2047,9 +2057,9 @@ function withAnchorsInside(
   // 1 度だけ数値に変換する。
   const startKeys = new Map<FeatureHistory, readonly number[]>();
   for (const time of times) {
-    const found = findHistoryIn(state.histories, adjustId);
+    const found = findHistoryIn(state.histories, shapeOwnerAt(state, adjustId, time));
     if (found === undefined) continue;
-    const stop = stopAt(found.history.featureId, time);
+    const stop = stopAt(adjustId, time);
     const from = keyOf(time);
     const until = stop === null ? Infinity : keyOf(stop);
     const { entries } = found.history.series;
@@ -2107,9 +2117,9 @@ function earlierStop(a: TimePoint | null, b: TimePoint | null): TimePoint | null
 function splitAtStops(state: DomainRoot, adjustId: FeatureId, times: readonly TimePoint[], stopOf: StopOf): DomainRoot {
   let work = state;
   for (const time of times) {
-    const found = findHistoryIn(work.histories, adjustId);
+    const found = findHistoryIn(work.histories, shapeOwnerAt(work, adjustId, time));
     if (found === undefined) continue;
-    const end = stopOf(found.history.featureId, time);
+    const end = stopOf(adjustId, time);
     if (end === null) continue;
     const split = splitSeriesAt(found.history.series, found.history.featureId, end, calendar);
     if (split === found.history.series) continue;
