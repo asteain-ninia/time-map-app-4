@@ -1,11 +1,4 @@
-// B148 の審査の手直し: 頂点が量子化の目盛りの外にあるファイル（手で書き換えたものなど）を動かすとき。
-//
-// 1. 一緒に動く頂点の形: 目盛りの外の吸着先へ複数の頂点を引くと、下書きが吸着先を目盛りに揃えていたので
-//    一緒に動く頂点は揃えた位置からの差で動き、確定で主の頂点だけが吸着先の体へ戻って間隔が縮んだ。
-//    吸着が効いている下書きは吸着先の体のまま持ち、揃えると一緒に動く形が崩れるときは揃えない。
-// 2. 確定の前の検査と記録: 長い辺の関門が「動かす前の座標 + 移動量」を見て、記録は目盛りに揃えた座標を
-//    持っていたので、揃えてちょうど 180 度になる辺を見逃した。関門は記録に入る体そのもので見る。
-
+// B148・B987: 目盛り上の頂点の移動と、計算途中の端数を保存に持ち込まないことを確かめる。
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../../domain/anchor';
@@ -32,15 +25,15 @@ const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVerte
 const ring = (id: string, ids: readonly string[]) => createShape([createTerritoryRing(asRingId(id), ids.map((x) => asVertexId(x)))]);
 const ctx = (root: DomainProject) => ({ getRoot: () => root, getTime: () => T });
 
-describe('目盛りの外の吸着先へ複数の頂点を引く（審査 1）', () => {
-  // 面 F の主の頂点 p (0,0) と一緒に動く頂点 c (1,1)。隣 N の頂点 t は目盛りの外の体 (1.00000004, 0)。
+describe('目盛り上の吸着先へ複数の頂点を引く', () => {
+  // 面 F の主の頂点 p (0,0) と一緒に動く頂点 c (1,1)。隣 N の頂点 t は目盛り上の体 (1.0000001, 0)。
   function root(): DomainProject {
     const f = createLeafFeature(asFeatureId('F'), ATTRS, COLOR, ring('F-r', ['p', 'c', 'f2']));
     const n = createLeafFeature(asFeatureId('N'), ATTRS, COLOR, ring('N-r', ['t', 'n1', 'n2']));
     return {
       histories: [
         singleAnchorHistory('F', [f], createVertexStore([v('p', 0, 0), v('c', 1, 1), v('f2', -1, 1)])),
-        singleAnchorHistory('N', [n], createVertexStore([v('t', 1.00000004, 0), v('n1', 2, -1), v('n2', 1, -1)])),
+        singleAnchorHistory('N', [n], createVertexStore([v('t', 1.0000001, 0), v('n1', 2, -1), v('n2', 1, -1)])),
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
@@ -60,26 +53,26 @@ describe('目盛りの外の吸着先へ複数の頂点を引く（審査 1）',
     );
     // 吸着が効いている間の下書きは吸着先の体に乗る（edit-session-adapter の applyMove）。
     return updateDrag(begun, {
-      preview: createCoordinate(1.00000004, 0),
+      preview: createCoordinate(1.0000001, 0),
       snap: { vertexId: asVertexId('t'), screenDistance: 1 },
     });
   }
 
   it('吸着が効いている下書きは、吸着先の体のまま（揃えない）', () => {
-    expect(snapped().preview).toEqual(createCoordinate(1.00000004, 0));
+    expect(snapped().preview).toEqual(createCoordinate(1.0000001, 0));
   });
 
   it('確定の材料で、主の頂点は吸着先の体に、一緒に動く頂点は同じだけ動いた所に来る', () => {
     const snapshot = buildEditSnapshot(ctx(root()), snapped());
     const moved = new Map(snapshot.vertices.map((x) => [String(x.id), x.coordinate]));
-    expect(moved.get('p')).toEqual(createCoordinate(1.00000004, 0));
-    expect(moved.get('c')).toEqual(createCoordinate(1.00000004 + 1, 1));
+    expect(moved.get('p')).toEqual(createCoordinate(1.0000001, 0));
+    expect(moved.get('c')).toEqual(createCoordinate(2.0000001, 1));
     expect(snapshot.sharePair).toEqual({ dragged: asVertexId('p'), target: asVertexId('t') });
   });
 });
 
 describe('確定の前の長い辺の検査は、記録に入る体で見る（審査 2）', () => {
-  // 国（集約地物）の下の州 L の三角形 A・B・C（目盛りの外の体）。A と C は外の隣 N とも共有して動かない。
+  // 国（集約地物）の下の州 L の三角形 A・B・C（目盛り上の体）。A と C は外の隣 N とも共有して動かない。
   function root(): DomainProject {
     const country = createAggregateFeature(asFeatureId('国'), ATTRS, COLOR);
     const l = createLeafFeature(asFeatureId('L'), ATTRS, COLOR, ring('L-r', ['A', 'B', 'C']), {
@@ -88,7 +81,7 @@ describe('確定の前の長い辺の検査は、記録に入る体で見る（�
     const n = createLeafFeature(asFeatureId('N'), ATTRS, COLOR, ring('N-r', ['A', 'C', 'n1']));
     const inside: readonly Feature[] = [country, l];
     const a = v('A', -0.0000001, 0);
-    const b = v('B', -0.00000004, 1);
+    const b = v('B', 0, 1);
     const c = v('C', -0.0000001, 2);
     return {
       histories: [
@@ -152,4 +145,28 @@ describe('確定の前の長い辺の検査は、記録に入る体で見る（�
     });
     expect(outcome).toEqual({ kind: RELEASE_OUTCOME.Refused, reason: EDIT_REFUSAL.LongDrag });
   });
+});
+
+it('B987: 周回をずらした吸着先の計算途中の端数を、伴う頂点の保存に持ち込まない', () => {
+  const f = createLeafFeature(asFeatureId('F'), ATTRS, COLOR, ring('F-r', ['p', 'c', 'f2']));
+  const n = createLeafFeature(asFeatureId('N'), ATTRS, COLOR, ring('N-r', ['t', 'n1', 'n2']));
+  const r: DomainProject = {
+    histories: [
+      singleAnchorHistory('F', [f], createVertexStore([v('p', -100, 0), v('c', -99.9, 1), v('f2', -101, 1)])),
+      singleAnchorHistory('N', [n], createVertexStore([v('t', -99.017753, 0), v('n1', -98, -1), v('n2', -99, -1)])),
+    ],
+    settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS,
+  };
+  const session = updateDrag(beginDrag({
+    tool: EDIT_TOOL.VertexMove, featureId: asFeatureId('F'), vertexId: asVertexId('p'),
+    companionVertexIds: new Set([asVertexId('c')]),
+  }, createCoordinate(260, 0)), {
+    preview: createCoordinate(-99.017753 + 360, 0),
+    snap: { vertexId: asVertexId('t'), screenDistance: 1 },
+  });
+  // 下書きの周回位置はそのまま、記録の体は同じ移動量の目盛り上の座標。
+  expect(session.preview.lon).toBe(-99.017753 + 360);
+  const moved = new Map(buildEditSnapshot(ctx(r), session).vertices.map(x => [String(x.id), x.coordinate]));
+  expect(moved.get('p')).toEqual(createCoordinate(-99.017753, 0));
+  expect(moved.get('c')).toEqual(createCoordinate(-98.917753, 1));
 });

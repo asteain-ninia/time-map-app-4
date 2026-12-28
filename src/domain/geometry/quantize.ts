@@ -80,8 +80,7 @@ export function quantizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
 
 /**
  * 座標が座標の格子上にあるか、つまり量子化しても 1 ビットも変化しないかを返す。
- * B148 以降、新規に記録される頂点は座標の格子上に揃う。偽になるのは、修正前に保存されたファイルの
- * 頂点と、それらを吸着で写した頂点である。
+ * 記録する頂点は格子の上に揃え、格子の外にある頂点を持つファイルは読み込みで断る（B987）。計算の途中の座標にも使う。
  */
 export function isOnQuantizeGrid(coord: WorldCoordinate): boolean {
   const q = quantizeCoordinate(coord);

@@ -9,7 +9,7 @@
 // 純粋（I/O・時計・乱数なし）。
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { foldedCoordinate, LONGITUDE_PERIOD } from '../geo/seam';
+import { storedCoordinate, LONGITUDE_PERIOD } from '../geo/seam';
 import { longEdgeSplitPoints, placedShortWay } from '../geo/long-edge';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { QUANTIZE_SCALE, quantizeScalar } from '../geometry/quantize';
@@ -166,6 +166,6 @@ export function recordedPoleSpan(stored: readonly WorldCoordinate[]): RecordedPo
     narrow: Math.abs(recorded.deg2 + opposite.deg2) < SAME_DEG2 ? null : isNarrow(recorded.deg2),
     flipped: withSweeps<{ readonly coordinate: WorldCoordinate; readonly index: number }>(
       indexed, opposite, (coordinate) => ({ coordinate, index: -1 }),
-    ).map(({ coordinate, index }) => (index < 0 ? foldedCoordinate(coordinate) : index)),
+    ).map(({ coordinate, index }) => (index < 0 ? storedCoordinate(coordinate) : index)),
   };
 }

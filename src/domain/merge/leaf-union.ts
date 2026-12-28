@@ -80,8 +80,7 @@ function unionAreas(
 /**
  * 末端地物群が引いている頂点を、量子化した座標の鍵 → 元の頂点（id と体）で引ける表にする
  * （B136。分割・穴あけの `buildExistingSeed` と同じ作法）。和の輪に同じ座標が出てきたら、新しい
- * id を採番せずにこの頂点をそのまま使う。先に出た id が勝つ。使い回すのは `reusable` が認める頂点で、体が量子化の
- * 目盛りの上にあるものだけ（`vertex-reuse.ts`）。同じ座標の古い頂点の組は、全部が使い回せるときだけ先の 1 つを種に
+ * id を採番せずにこの頂点をそのまま使う。先に出た id が勝つ。使い回すのは `reusable` が認める頂点だけ（`vertex-reuse.ts`）。同じ座標の古い頂点の組は、全部が使い回せるときだけ先の 1 つを種に
  * する（分割の `seedFromGroups` と同じ規則）。
  */
 function buildExistingSeed(cited: ReadonlyMap<VertexId, Vertex>, reusable: VertexReuseCheck): VertexSeed {

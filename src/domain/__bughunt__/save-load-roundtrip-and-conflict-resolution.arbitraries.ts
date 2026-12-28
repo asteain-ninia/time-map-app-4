@@ -55,6 +55,7 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, changeStart, deleteAnchor, setEnd, applyPastEdit, normalizeSeries, validateSeries, type AnchorSeries, type AnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
+import { quantizeCoordinate } from '../geometry/quantize';
 import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature, withColor, withParentId, type Feature, type LeafFeature, type LineFeature } from '../feature';
 import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { eachInOwnSeries } from '../deletion/fixtures';
@@ -567,10 +568,10 @@ export function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
       if (vids.length === 0) return project;
       const vid = vids[cmd.anchorIdx % vids.length]!;
       const cur = getVertex(store, vid)!;
-      const moved = withVertexCoordinate(cur, {
+      const moved = withVertexCoordinate(cur, quantizeCoordinate({
         lon: cur.coordinate.lon + cmd.dLon,
         lat: cur.coordinate.lat + cmd.dLat,
-      });
+      }));
       const newStore = setVertex(store, moved);
       const newEntries = entries.map((e, i) =>
         i === eIdx
@@ -1177,7 +1178,7 @@ export function applyStructCmd(
       if (res === undefined || res.kind !== 'feature') return { project, result: null };
       const mid = createVertex(
         newId,
-        createCoordinate((sCoord.lon + eCoord.lon) / 2, (sCoord.lat + eCoord.lat) / 2),
+        quantizeCoordinate(createCoordinate((sCoord.lon + eCoord.lon) / 2, (sCoord.lat + eCoord.lat) / 2)),
       );
       // 同じ辺を持つ面（共有辺で隣り合う面。別の系列にあっても）にも同じ頂点を入れる。重なりの競合解決で削った角を
       // 入れるのと同じ関数（`insertVertexIntoAreaEdge`）を使い、新しい錨は挿入せずに、その辺を同じ座標で持つすべての

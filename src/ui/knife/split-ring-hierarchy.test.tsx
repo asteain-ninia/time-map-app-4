@@ -278,15 +278,26 @@ it('古い小数の辺は、量子化で折れるなら同じ輪郭ではない'
 });
 
 it('継ぎ目で古い端の頂点が作り直された場合は、水平でも細分の例外にしない', () => {
-  const root = seedNeighbor(
-    squareLeaf(EAST, [c(177.00000001, 0), c(-178.00000001, 0), c(-178.00000001, 10), c(177.00000001, 10)]),
-    squareLeaf(WEST, [c(177.00000001, -10), c(-178.00000001, -10), c(-177, -11)]),
+  const initial = seedNeighbor(
+    squareLeaf(EAST, [c(177, 0), c(-178, 0), c(-178, 10), c(177, 10)]),
+    squareLeaf(WEST, [c(177, -10), c(-178, -10), c(-177, -11)]),
     squareLeaf('hole', [c(180, 1), c(178, -1), c(179, 0)]),
     [0, 1], [0, 1],
   );
+  expect(splitAlong(createHistory(initial), [c(179, -1), c(179, 11)]).outcome.status).toBe(PROCESS_STATUS.Committed);
+  const later = timePointYear(10);
+  // 将来の錨が古い番号を引くため、目盛り上でも新しい片の端は作り直す。
+  const root = { ...initial, histories: initial.histories.map(h => {
+    if (h.featureId !== EAST) return h;
+    const entry = h.series.entries[0]!;
+    return { ...h, series: { entries: [
+      withEntryEnd(entry, later),
+      createAnchorEntry(createAnchor(asAnchorId('east-later'), entry.anchor.snapshot), later),
+    ] } };
+  }) };
   expect(westViolations(root)).toEqual([crossing]);
   const { outcome, history } = splitAlong(createHistory(root), [c(179, -1), c(179, 11)]);
-  // 分割は西の既存頂点 east-v0 (177.00000001, 0) を新しい id と (177, 0) で置き換える。
+  // 分割は後の錨が引く端を新しい id にする。
   // 切り口 (179, 0) が直線上でも、既存頂点を保つ例外の対象ではない。
   expect(outcome).toMatchObject({
     status: PROCESS_STATUS.Rejected,

@@ -39,6 +39,7 @@ import {
 } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
+import { quantizeCoordinate } from '../geometry/quantize';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -445,10 +446,10 @@ function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
       if (vids.length === 0) return project;
       const vid = vids[cmd.anchorIdx % vids.length]!;
       const cur = getVertex(store, vid)!;
-      const moved = withVertexCoordinate(cur, {
+      const moved = withVertexCoordinate(cur, quantizeCoordinate({
         lon: cur.coordinate.lon + cmd.dLon,
         lat: cur.coordinate.lat + cmd.dLat,
-      });
+      }));
       const newStore = setVertex(store, moved);
       const newEntries = entries.map((e, i) =>
         i === eIdx

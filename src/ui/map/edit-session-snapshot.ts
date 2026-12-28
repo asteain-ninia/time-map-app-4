@@ -23,14 +23,12 @@ import {
 import { movingVertexIds } from '../../domain/editing/drag-session';
 import {
   anchorLonToRef,
-  foldedCoordinate,
   isRepresentativeRing,
   samePointAcrossSeam,
   storedCoordinate,
   unwrapRing,
   unwrapRingClosed,
 } from '../../domain/geo/seam';
-import { isOnQuantizeGrid } from '../../domain/geometry/quantize';
 import { getVertex, type VertexStore } from '../../domain/vertex';
 import { coordinatesEqual, createCoordinate } from '../../domain/coordinate';
 import type { WorldCoordinate } from '../../domain/coordinate';
@@ -51,33 +49,12 @@ import { aggregateMoveAt } from './aggregate-move';
  * 確定の検査が、押したときの周回の位置で動いた量を見るので、収めると「半周以上」と誤って判定する。リングは隣り合う頂点を
  * 近い側でつなぐので、保存する体だけを収めても形は変わらない。
  *
- * 収め方と揃え方は {@link storedCoordinate} を使う。`align` が偽なら、収めるだけにする（{@link foldedCoordinate}、
- * {@link alignsRigidly}）。
+ * 収め方と揃え方は {@link storedCoordinate} を使う。元の頂点も吸着先も格子の上にある（B987）。周回を移した
+ * 座標や移動量の計算途中の端数は、保存する体に持ち込まない。
  */
-function storedBody(vertex: Vertex, align: boolean): Vertex {
-  const stored = align ? storedCoordinate(vertex.coordinate) : foldedCoordinate(vertex.coordinate);
+function storedBody(vertex: Vertex): Vertex {
+  const stored = storedCoordinate(vertex.coordinate);
   return stored === vertex.coordinate ? vertex : withVertexCoordinate(vertex, stored);
-}
-
-/**
- * 動かす頂点を格子に揃えても、一緒に動く頂点の配置が崩れないかを判定する（B148）。動かす前の頂点と移動先がすべて
- * 格子の上にあれば、移動量は格子の間隔の整数倍になるため、揃えてもすべて同じ量だけ動く。1 つでも格子の外にあると、
- * 頂点ごとに丸めの向きが変わり、間隔が変わる。その場合は揃えず、「同じベクトルで動かす」（裁定 N725-10）を守る。動く
- * 頂点が 1 つなら、崩れる配置が無いので揃える。
- */
-function alignsRigidly(before: readonly Vertex[], destination: WorldCoordinate): boolean {
-  if (before.length <= 1) return true;
-  return isOnQuantizeGrid(destination) && before.every((v) => isOnQuantizeGrid(v.coordinate));
-}
-
-/** 動かす前の頂点の実体を返す（`moved` と同じ ID）。 */
-function bodiesBefore(store: VertexStore, moved: readonly Vertex[]): Vertex[] {
-  const out: Vertex[] = [];
-  for (const v of moved) {
-    const before = getVertex(store, v.id);
-    if (before !== undefined) out.push(before);
-  }
-  return out;
 }
 
 /**
@@ -89,9 +66,8 @@ function returnedToOwnPlace(before: WorldCoordinate, stored: WorldCoordinate): b
 }
 
 /**
- * 保存する頂点が、動かす前と同じ位置かを判定する。格子の外にある頂点が格子に揃うだけの差も、同じとみなす。ドラッグ
- * 全体で何も動かなかったかを調べるときにだけ使う。頂点ごとに使うと、差の小さい頂点だけが元の位置に残り、形が崩れる
- * （{@link alignsRigidly}）。
+ * 保存する頂点が、動かす前と同じ位置かを判定する。経度の表記だけが異なる場合も同じ場所とみなす。ドラッグ
+ * 全体で何も動かなかったかを調べるときに使う。
  */
 function staysInPlace(before: Vertex | undefined, stored: Vertex): boolean {
   return before !== undefined && samePointAcrossSeam(before.coordinate, stored.coordinate);
@@ -101,8 +77,8 @@ function staysInPlace(before: Vertex | undefined, stored: Vertex): boolean {
  * 確定する提案のデータを組み立てる。頂点の実体はここで経度を範囲 [-180, 180) に収め、座標の格子に
  * 揃える（{@link storedBody}）。
  */
-function storedSnapshot(input: Parameters<typeof buildSnapshot>[0], align = true): FeatureSnapshot {
-  return buildSnapshot({ ...input, vertices: input.vertices.map((v) => storedBody(v, align)) });
+function storedSnapshot(input: Parameters<typeof buildSnapshot>[0]): FeatureSnapshot {
+  return buildSnapshot({ ...input, vertices: input.vertices.map(storedBody) });
 }
 
 /**
@@ -118,12 +94,11 @@ function movedSnapshot(
   feature: Feature,
   moved: readonly Vertex[],
   store: VertexStore,
-  align: boolean,
   reservations: ReadonlyMap<VertexId, VertexId> | undefined,
   movedLonDeg: number,
   sharePair?: { readonly dragged: VertexId; readonly target: VertexId },
 ): FeatureSnapshot {
-  const stored = moved.map((v) => storedBody(v, align));
+  const stored = moved.map(storedBody);
   if (sharePair === undefined && stored.every((v) => staysInPlace(getVertex(store, v.id), v))) {
     return buildSnapshot({ vertices: [] });
   }
@@ -192,7 +167,6 @@ export function buildEditSnapshot(
       feature,
       moved,
       store,
-      alignsRigidly(bodiesBefore(store, moved), session.preview),
       session.target.movedVertexRenames,
       dragDelta(session).dLon,
       sharePair,
@@ -214,7 +188,6 @@ export function buildEditSnapshot(
             feature,
             moved,
             store,
-            alignsRigidly(bodiesBefore(store, moved), session.preview),
             session.target.movedVertexRenames,
             delta.dLon,
           );
@@ -224,7 +197,6 @@ export function buildEditSnapshot(
       feature,
       moved,
       store,
-      alignsRigidly(bodiesBefore(store, moved), session.preview),
       session.target.movedVertexRenames,
       delta.dLon,
     );
@@ -254,8 +226,7 @@ export function buildEditSnapshot(
     // `decideSharePairAtRelease` は頂点移動時と同じ方法で解決する。
     const sharePair = decideSharePairAtRelease(session);
     // 頂点を足した辺を隣の地物と共有していれば、隣のリングにも同じ頂点を入れる（`applyEditProposal`）。そのため、どの辺に
-    // どの頂点を足したかを渡す。格子の外にある吸着先に合わせるときは、格子へ揃えない。プレビューも吸着先の座標のままで、
-    // 確定も同じ位置に置くためである。
+    // どの頂点を足したかを渡す。吸着先の体は目盛りの上にあるので、確定も同じ位置になる。
     return storedSnapshot(
       {
         feature: result.feature,
@@ -263,7 +234,6 @@ export function buildEditSnapshot(
         sharePair,
         edgeInsert: { startVertexId, endVertexId, vertexId: newVertexId },
       },
-      session.snap === null || isOnQuantizeGrid(session.preview),
     );
   }
 
