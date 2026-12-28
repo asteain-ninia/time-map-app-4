@@ -4,7 +4,7 @@
 //
 // 次の見本の班へ: 年を動かすのは、隣の年なら `stepYear`（時間軸の［次へ ▶］［◀ 前へ］）、離れた年なら
 // `jumpYear`（年の欄に打って［ジャンプ］）、
-// 月日のある歴上点なら `jumpDay`。直す操作の前に `unlockEditing`（鍵を「直せる」へ）。最後の保存は
+// 月日のある歴上点なら `jumpDay`、月までなら `jumpMonth`。直す操作の前に `unlockEditing`（鍵を「直せる」へ）。最後の保存は
 // `saveAsFromMenu`（ファイル → 名前を付けて保存。行き先は `recordScenario` が一時の置き場へ向けてある）。
 
 import { expect, type Locator, type Page } from '@playwright/test';
@@ -46,24 +46,47 @@ export async function jumpYear(ctx: ScenarioContext, year: number, options?: Ste
 
 /**
  * 時間軸の年の欄に年を打ち、［月日 ▾］で月と日を打って［ジャンプ］を押す。月と日は、［未指定］を押して外してから
- * 打つ。年を先に打つのは、年だけを打ち直すと月日が外れるため。
+ * 打つ。年を打ち直したとき月日欄がどうなるかは前の状態で変わるため、月日は年を打った後に明示的に指定・未指定する。
  */
 export async function jumpDay(ctx: ScenarioContext, at: TimePoint, options?: StepOptions): Promise<void> {
-  if (at.granularity !== 'yearMonthDay') throw new Error('月日のある歴上点を渡す（年だけなら `jumpYear`）');
+  if (at.granularity !== 'yearMonthDay') throw new Error('月日のある歴上点を渡す（年だけなら `jumpYear`、月までなら `jumpMonth`）');
+  await jumpMonthOrDay(ctx, at, options);
+}
+
+/**
+ * 時間軸の年の欄に年を打ち、［月日 ▾］で月だけを打って［ジャンプ］を押す（日は［未指定］のまま）。
+ * 出典で月までしか分からない出来事に使う。
+ */
+export async function jumpMonth(ctx: ScenarioContext, at: TimePoint, options?: StepOptions): Promise<void> {
+  if (at.granularity !== 'yearMonth') throw new Error('月までの歴上点を渡す（年だけなら `jumpYear`、月日までなら `jumpDay`）');
+  await jumpMonthOrDay(ctx, at, options);
+}
+
+async function jumpMonthOrDay(ctx: ScenarioContext, at: TimePoint, options?: StepOptions): Promise<void> {
+  if (at.granularity === 'year') throw new Error('月のある歴上点を渡す');
   const { page } = ctx;
-  const { year, month, day } = at;
   const jump = jumpControls(page);
   const title = RAIL_STRINGS.jumpFieldTitle;
   const field = (label: string) => page.getByLabel(label, { exact: true });
-  await ctx.type(jump.year, String(year), options);
+  await ctx.type(jump.year, String(at.year), options);
   await ctx.click(page.getByTestId('rail-ymd-button'));
-  for (const [input, unset, value] of [
-    [RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), month],
-    [RAIL_STRINGS.jumpFieldDayLabel(title), RAIL_STRINGS.jumpFieldDayUnsetLabel(title), day],
-  ] as const) {
+  const fields: readonly (readonly [string, string, number])[] =
+    at.granularity === 'yearMonthDay'
+      ? [
+          [RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), at.month],
+          [RAIL_STRINGS.jumpFieldDayLabel(title), RAIL_STRINGS.jumpFieldDayUnsetLabel(title), at.day],
+        ]
+      : [[RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), at.month]];
+  for (const [input, unset, value] of fields) {
     const toggle = field(unset);
     if ((await toggle.getAttribute('aria-pressed')) === 'true') await ctx.click(toggle);
     await ctx.type(field(input), String(value));
+  }
+  if (at.granularity === 'yearMonth') {
+    // 前が月日の歴上点だと、年を打ち直しても日が残る（1958 年 2 月へ跳んで 2 月 4 日になった）。
+    // 日の［未指定］が押されていない（= 日が入っている）ときは押して外す。
+    const dayUnset = field(RAIL_STRINGS.jumpFieldDayUnsetLabel(title));
+    if ((await dayUnset.getAttribute('aria-pressed')) !== 'true') await ctx.click(dayUnset);
   }
   await ctx.click(jump.go);
   await expect(page.getByTestId('timeline-current')).toHaveText(whenText(at));

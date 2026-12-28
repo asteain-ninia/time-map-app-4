@@ -30,9 +30,10 @@ import { RING_KIND } from '../../src/domain/ring';
 import type { TimePoint } from '../../src/domain/time/time-point';
 import { loadTmapBytes } from '../../src/shell/io/load';
 import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
+import { RAIL_STRINGS } from '../../src/ui/timeline/rail-strings';
 import { formatTimePoint } from '../../src/ui/timeline/time-display';
 import { verifySampleBytes, type VerifyReport } from '../../manual/tools/verify';
-import { jumpToYear, loadProject, worldToClient, type WorldPos } from '../helpers';
+import { jumpControls, jumpToYear, loadProject, worldToClient, type WorldPos } from '../helpers';
 
 import type { ScenarioFiles } from './recorder';
 import { toTimePoint, whenText, type When } from './when';
@@ -96,13 +97,44 @@ export function generateSampleStart(files: ScenarioFiles, sampleId: string): Sam
 export interface OpenSampleOptions {
   /** `manual/samples/<id>/` の id。 */
   readonly sampleId: string;
-  /** 録画を始める年。 */
-  readonly year: number;
+  /**
+   * 録画を始める歴上点。年だけなら数、月・月日までなら `timePointYearMonth`・`timePointYearMonthDay`。
+   * 地物が年の途中から始まる見本は、その日まで進めてから開かないと一覧に地物が出ない（見本 21）。
+   */
+  readonly year: When;
   /**
    * 地図を合わせる地物。一覧のその行を押して（アプリが地物に合わせて表示範囲を動かす）、Esc で
    * 選択を解除する。その地物が `year` に存在し、一覧の最上位の行に表示されていること。
    */
   readonly frame?: FeatureId;
+}
+
+/** 準備（録画外）で月・月日までの歴上点へ進める。録画の中の同じ操作は `steps.ts` の `jumpDay`・`jumpMonth`。 */
+async function jumpToMonthOrDay(page: Page, at: TimePoint): Promise<void> {
+  if (at.granularity === 'year') throw new Error('月のある歴上点を渡す');
+  const jump = jumpControls(page);
+  const title = RAIL_STRINGS.jumpFieldTitle;
+  const field = (label: string) => page.getByLabel(label, { exact: true });
+  await jump.year.fill(String(at.year));
+  await page.getByTestId('rail-ymd-button').click();
+  const fields: readonly (readonly [string, string, number])[] =
+    at.granularity === 'yearMonthDay'
+      ? [
+          [RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), at.month],
+          [RAIL_STRINGS.jumpFieldDayLabel(title), RAIL_STRINGS.jumpFieldDayUnsetLabel(title), at.day],
+        ]
+      : [[RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), at.month]];
+  for (const [input, unset, value] of fields) {
+    const toggle = field(unset);
+    if ((await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click();
+    await field(input).fill(String(value));
+  }
+  if (at.granularity === 'yearMonth') {
+    const dayUnset = field(RAIL_STRINGS.jumpFieldDayUnsetLabel(title));
+    if ((await dayUnset.getAttribute('aria-pressed')) !== 'true') await dayUnset.click();
+  }
+  await jump.go.click();
+  await expect(page.getByTestId('timeline-current')).toHaveText(whenText(at));
 }
 
 /**
@@ -113,7 +145,11 @@ export async function openSample(page: Page, files: ScenarioFiles, options: Open
   const start = generateSampleStart(files, options.sampleId);
   expect(await loadProject(page, start.openedPath), `見本 ${options.sampleId} を開けたか`).toBe('loaded');
   await expect(page.getByTestId('app-identity-file')).toHaveText(basename(start.openedPath));
-  await jumpToYear(page, options.year);
+  if (typeof options.year === 'number') {
+    await jumpToYear(page, options.year);
+  } else {
+    await jumpToMonthOrDay(page, options.year);
+  }
   if (options.frame !== undefined) {
     await page.getByTestId(`feature-list-item-${options.frame}`).click();
     await expect(page.getByTestId('app-active-feature')).toHaveText(options.frame);
