@@ -22,7 +22,7 @@ import type { Shape } from './ring';
 import { toCell } from './geometry/quantize';
 import { ringLonExtentCenter, unwrapRingAnchored, unwrapRingClosed, samePointKey, storedCoordinate } from './geo/seam';
 import type { GeoMultiPolygon } from './geometry/types';
-import type { VertexId } from './ids';
+import type { RingId, VertexId } from './ids';
 import { createVertex, type Vertex } from './vertex';
 
 /**
@@ -58,6 +58,7 @@ export function ringRevisitsCoordinate(mp: GeoMultiPolygon): boolean {
 }
 
 interface OriginalRing {
+  readonly id: RingId;
   readonly center: number;
   /** 保存上の同じ位置にある頂点を、輪に沿った経度の目盛りで区別する。 */
   readonly byPoint: ReadonlyMap<string, ReadonlyMap<number, Vertex>>;
@@ -79,7 +80,7 @@ export function endsOf(shape: Shape, store: ReadonlyMap<VertexId, Vertex>): Ring
       group.set(toCell(point.lon), vertices[j]!);
       byPoint.set(key, group);
     });
-    const original = { center: ringLonExtentCenter(points), byPoint };
+    const original = { id: ring.id, center: ringLonExtentCenter(points), byPoint };
     for (const byLon of byPoint.values()) {
       if (byLon.size > 1) for (const v of byLon.values()) ends.set(v.id, original);
     }

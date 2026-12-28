@@ -25,8 +25,9 @@ import { createLiveAddBinding, createLiveEditBinding } from './consistency-bindi
 import type { DomainRoot } from './consistency-context';
 import { buildRepairRows } from './file-ops/repair-flow';
 import { conflictShapesFor, subtractRepairPeriods } from './file-ops/repair-overlap-subtract';
-import { Y, calendar, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
+import { Y, aggOf, calendar, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
+import { longEdgeViolationsIntroduced, RING_BREAK } from './ring-hierarchy-gate';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
 type Points = readonly (readonly [string, number, number])[];
@@ -177,6 +178,76 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
     const remaining = featureByIdAt(root, Y(1000), old.feature.id)!;
     expect(referencedVertexIds(remaining)).toContain(asVertexId('A4'));
     expect(referencedVertexIds(remaining)).not.toContain(asVertexId('A0'));
+  });
+
+  describe('両端の途中の頂点が残る台形（B1095）', () => {
+    for (const side of ['south', 'north'] as const) {
+      for (const direction of [1, -1]) {
+        const y = side === 'south' ? -1 : 1;
+        const point = (lon: number, lat: number) => [direction * lon, y * lat] as const;
+        it.each([
+          // 東端の表記、元の輪の始点、元の輪の逆順、一周の輪の西と東の折れ点
+          [-180, 0, false, 120, 120],
+          [180, 0, false, 120, 120],
+          [-180, 4, true, 120, 120],
+          [180, 4, true, 120, 120],
+          [-180, 1, false, 110, 140],
+          [180, 1, false, 110, 140],
+          [-180, 7, true, 110, 140],
+          [180, 7, true, 110, 140],
+        ] as const)(`${side}・東西 ${String(direction)}・東端 %i・始点 %i・逆順 %s・西 %i・東 %i`, (end, start, reverse, west, east) => {
+          const coast = [-180, -90, 0, 90, end];
+          const points = [...coast.map((x) => point(x, 70)), ...coast.reverse().map((x) => point(x, 90))];
+          const rotated = [...points.slice(start), ...points.slice(0, start)];
+          const old = face('A', reverse ? rotated.reverse() : rotated);
+          const kept = face('B', [point(0, 60), point(-west, 80), point(east, 80)], side);
+          const root = addKeeping(project([oneYear(old)]), kept, 'B');
+          expectSettled(root, kept, old);
+          const area = landAt(reopen(root), 'A')!;
+          expect(area).toMatchObject([{ outer: { kind: 'ordinary' }, holes: [] }]);
+          // 重なるのは中央の高さ 20 の長方形、両脇の台形、端の高さ 10 の長方形。
+          const width = west + east;
+          const overlap = width / 2 * 20 + width / 2 * 15 + (360 - width) * 10;
+          expect(worldAreaDeg2(area)).toBeCloseTo(360 * 20 - overlap, 6);
+          const ids = referencedVertexIds(featureByIdAt(root, Y(1000), old.feature.id)!);
+          for (const [id, lon, lat] of old.points) {
+            if (Math.abs(lon) === 90 && lat === y * 70) expect(ids).toContain(id);
+          }
+        });
+      }
+    }
+
+    it.each([90, 95])('元の輪の途中の点を東へ %i 度動かして本当に長くなる辺は断る', (delta) => {
+      const old = band(-70, -90);
+      const moved = face('A', old.points.map(([id, lon, lat]) => [id === 'A3' ? lon + delta - 360 : lon, lat]));
+      const violations = longEdgeViolationsIntroduced(project([oneYear(old)]), project([oneYear(moved)]), { movedLonDeg: delta });
+      expect(violations.map((v) => v.breaks)).toEqual([RING_BREAK.LongEdge]);
+    });
+  });
+
+  it.each([false, true])('一周の面も別の面で削り、より新しい年に切り口が変わる（上位領域 %s、B1130）', (grouped) => {
+    const entry = ({ feature, points }: Face, year: number) => ({
+      year, features: [grouped ? { ...feature, parentId: asFeatureId('P') } : feature], vertices: verts(points),
+    });
+    const other = face('C', box(-10, -68, 10, -58));
+    const root = project([
+      ...(grouped ? [hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }])] : []),
+      hist('A', [entry(band(-70, -90), 1000), entry(band(-75, -90), 1500)]),
+      hist('C', [entry(other, 1000)]),
+    ]);
+    expect(issues(root)).toEqual([]);
+    const added = face('B', [[0, -60], [-120, -80], [120, -80]], 'south');
+    const after = addKeepingAll(root, added, ['C', 'B']);
+    expect(issues(after)).toEqual([]);
+    const saved = reopen(after);
+    for (const [year, width, height] of [[1000, 240, 10], [1500, 180, 5]] as const) {
+      const area = landAt(saved, 'A', year)!;
+      // 経度 ±10 度の切り口は緯度が 3 分の 1 度単位になり、記録の目盛りに丸まる。
+      expect(worldAreaDeg2(area)).toBeCloseTo((width + 120) * height / 2, 5);
+      expect(worldOverlapDeg2(area, landAt(saved, 'B', year)!)).toBe(0);
+      expect(sameWorldLand(landAt(saved, 'C', year)!, landOf(other))).toBe(true);
+      if (grouped) expect(featureByIdAt(saved, Y(year), asFeatureId('P'))?.kind).toBe(FEATURE_KIND.Aggregate);
+    }
   });
 
   it('帯の中央を南北に取り除くと、両端はそれぞれ元の頂点を使う', () => {

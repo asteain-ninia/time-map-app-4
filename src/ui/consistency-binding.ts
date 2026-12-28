@@ -293,7 +293,9 @@ function checkConstraints(resultState: DomainRoot): readonly unknown[] {
  */
 export function bindPortsToProposal<Snapshot>(
   access: DomainRootAccess,
-  base: ConsistencyPorts<DomainRoot, Snapshot>,
+  base: ConsistencyPorts<DomainRoot, Snapshot> & {
+    checkConstraints: (state: DomainRoot, joinedRingAt?: LongEdgeHints['joinedRingAt']) => readonly unknown[];
+  },
   proposal: EditProposal<Snapshot>,
   spatialCache: TerminalShapeCache | undefined,
   detector: SpatialDetectorFor,
@@ -318,7 +320,7 @@ export function bindPortsToProposal<Snapshot>(
       return state;
     },
     checkConstraints: (state) => {
-      const violations = base.checkConstraints(state);
+      const violations = base.checkConstraints(state, trim.joinedRingAt);
       return violations.length > 0 ? violations : unalignedPoleViolations(access.getRoot(), state);
     },
     checkBeforeCommit: (finalState, trialState) => {
@@ -614,7 +616,8 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
     // 吸着した頂点は、より新しい年に吸着先と一緒に動く。吸着先がその年に遠くにあると、描いた年には正しい輪の辺が
     // 経度の差 180 度以上になり、世界を一周する輪として解釈される。編集と同じ検証で、重なりの検出より前に
     // 拒否する（技術方針 §6.8。重なりの検出はその輪を実際には無い重なりと判定するため）。
-    checkConstraints: (resultState) => longEdgeViolationsIntroduced(access.getRoot(), resultState),
+    checkConstraints: (resultState, joinedRingAt?: LongEdgeHints['joinedRingAt']) =>
+      longEdgeViolationsIntroduced(access.getRoot(), resultState, { joinedRingAt }),
     detectSpatial: (resultState) => {
       // detectSpatial needs the proposal time; the orchestrator only passes the
       // result state, so we re-derive the time from the latest add (the only
@@ -701,12 +704,12 @@ function editPorts(
     // 増分 8E（G-14）: 穴・飛び地の形を **この編集で新しく壊した** なら確定させない。
     // 頂点のドラッグ・辺からの頂点の追加・頂点の削除・面の移動は、どれもこの束ねを通る。
     // 以前は空を返していたので、穴の頂点を隣の穴の中へ入れた形がそのまま記録された。
-    checkConstraints: (resultState) => {
+    checkConstraints: (resultState, joinedRingAt?: LongEdgeHints['joinedRingAt']) => {
       // 経度の差が 180 度以上の辺を新しく作る確定は、ほかの検査より先に拒否する（B625・B626。技術方針 §6.8）。その
       // 辺は反対回りの辺として解釈されるため、後続の検査は実際には無い交差や重なりを検出してしまう。重なりの
       // 検出より前のこの段階で拒否すれば、競合解決の画面は表示されない。操作していない隣の地物も、
       // より新しい年の歴史の錨も、確定結果を編集前と比較して確認する。
-      const long = longEdgeViolationsIntroduced(access.getRoot(), resultState, longEdgeHints);
+      const long = longEdgeViolationsIntroduced(access.getRoot(), resultState, { ...longEdgeHints, joinedRingAt });
       if (long.length > 0) return long;
       // 追加した輪が参照する既存の頂点は、より新しい年に吸着先と同じ位置になる。吸着先がその年に遠くにあると、
       // 追加した輪の辺が 180 度以上になる。上の検査は編集前に無かった輪を対象外とするため、追加した地物と同じ方法で
@@ -984,8 +987,8 @@ function carvePortsFor<Snapshot>(
       ...(remapOf === undefined
         ? {}
         : {
-            checkConstraints: (resultState: DomainRoot) =>
-              longEdgeViolationsIntroduced(access.getRoot(), resultState, carveLongEdgeHints(remapOf(proposal))),
+            checkConstraints: (resultState: DomainRoot, joinedRingAt?: LongEdgeHints['joinedRingAt']) =>
+              longEdgeViolationsIntroduced(access.getRoot(), resultState, { ...carveLongEdgeHints(remapOf(proposal)), joinedRingAt }),
           }),
       checkBeforeCommit: (finalState) => {
         const before = access.getRoot();
