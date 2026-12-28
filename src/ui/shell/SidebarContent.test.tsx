@@ -1041,7 +1041,7 @@ describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 p
     // this test guards (a DOUBLE scan inside the area resolver) would make the delta 5.
     featuresAtCalls.count = 0;
     act(() => {
-      store.getState().setCurrentTime(timePointYear(1050), TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(timePointYear(1050), TIME_CHANGE_SOURCE.NumericJump);
     });
     // The area is unchanged (same shape at the new instant) but the row is still shown.
     expect(screen.getByTestId('area-value').textContent).not.toBe('');

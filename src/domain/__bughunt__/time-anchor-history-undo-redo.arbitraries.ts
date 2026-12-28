@@ -38,7 +38,7 @@ import { applyPastEdit } from '../anchor-series';
 import { makeAnchor } from '../anchor-series.arbitraries';
 import { type Command, type CommandOutcome, defineCommandKind } from '../command/command';
 import { createCommandResult } from '../command/result';
-import { canRedo, canUndo, clearRedo, execute, executeIfChanged, redo, undo, withLimit, type History } from '../command/history';
+import { canRedo, canUndo, execute, redo, undo, withLimit, type History } from '../command/history';
 import { createCompositeCommand } from '../command/command';
 import { getCalendar } from '../time/calendar';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
@@ -378,11 +378,8 @@ export function nonTargetEntriesEqual(
 //      verifies the history against an explicit REFERENCE MODEL of the expected
 //      undo/redo state stacks after every action (stateful / model-based).
 //
-//   2. executeIfChanged / clearRedo / withLimit are never touched by any prior
-//      suite. executeIfChanged must NOT push a ghost entry when the baseline is
-//      unchanged (教訓 5.24); clearRedo must drop only the redo branch; withLimit
-//      must retroactively trim the oldest undo entries. All three are folded
-//      into the action space here and checked against the reference model.
+//   2. withLimit must retroactively trim the oldest undo entries. The action
+//      is checked against the reference model.
 //
 //   3. Composite commands (createCompositeCommand) as a SINGLE indivisible undo
 //      unit (FR-73/FR-94) over a CHAIN of real series edits are never exercised
@@ -404,7 +401,7 @@ export const NUM_RUNS_24002 = 500;
 
 // --- reference model of a bounded dual-stack history ------------------------
 //
-// The model mirrors execute/undo/redo/withLimit/clearRedo over PLAIN state
+// The model mirrors execute/undo/redo/withLimit over PLAIN state
 // VALUES (the serialized series view), independent of the production History
 // implementation, so a divergence between the two is a real bug. The model
 // stores the undo stack as the sequence of (before -> after) state pairs and the
@@ -460,10 +457,6 @@ export function modelWithLimit(m: Model, limit: number): Model {
   return { ...m, limit: clamped, undo };
 }
 
-export function modelClearRedo(m: Model): Model {
-  return { ...m, redo: [] };
-}
-
 /** Assert the production history agrees with the model on the observable state,
  * the undo/redo depths, and the canUndo/canRedo gates. */
 export function expectHistoryMatchesModel(h: History<AnchorSeries>, m: Model): void {
@@ -478,20 +471,17 @@ export function expectHistoryMatchesModel(h: History<AnchorSeries>, m: Model): v
 // Action space for the bounded-history stateful driver.
 export type BoundedAction =
   | { readonly t: 'edit'; readonly op: EditOp }
-  | { readonly t: 'editIfChanged'; readonly op: EditOp }
   | { readonly t: 'undo' }
   | { readonly t: 'redo' }
-  | { readonly t: 'clearRedo' }
   | { readonly t: 'setLimit'; readonly limit: number };
 
 export const boundedActionArb: fc.Arbitrary<BoundedAction> = fc.oneof(
   editOpArb.map((op) => ({ t: 'edit' as const, op })),
-  editOpArb.map((op) => ({ t: 'editIfChanged' as const, op })),
+  editOpArb.map((op) => ({ t: 'edit' as const, op })), // Keep edits frequent.
   fc.constant({ t: 'undo' as const }),
   fc.constant({ t: 'undo' as const }), // weight undo/redo higher to drain stacks
   fc.constant({ t: 'redo' as const }),
   fc.constant({ t: 'redo' as const }),
-  fc.constant({ t: 'clearRedo' as const }),
   fc.record({ t: fc.constant('setLimit' as const), limit: fc.integer({ min: 1, max: 5 }) }),
 );
 
@@ -967,7 +957,7 @@ export const mixedActionArb: fc.Arbitrary<MixedAction> = fc.oneof(
 
 // ===========================================================================
 // SEED 24003 expansion suite — IN-PLACE past-edit replacement + algebraic laws
-// (idempotency / inverse / commutativity) + content-derived executeIfChanged.
+// (idempotency / inverse / commutativity).
 //
 // A NEW exploration distinct from the 4001/4002/4004/24001/24002 passes
 // (different seed 24003, different command-space + interactions). Structural
@@ -997,14 +987,6 @@ export const mixedActionArb: fc.Arbitrary<MixedAction> = fc.oneof(
 //        - COMMUTATIVITY of delete: deleting two DISTINCT ids in either order
 //          yields the structurally-identical series (delete is order-independent
 //          on the time axis; a normalization ordering bug would break this).
-//
-//   3. executeIfChanged with a REAL content-derived isNoOp. Prior suites pass
-//      only the constants () => true / () => false. Here isNoOp is derived from
-//      the SAME source as the resulting state (serialized-view equality of the
-//      command's post-state vs the current baseline — 教訓 5.24「baseline は
-//      フォーム同期と同一ソースから導出する」). A no-op edit (post == baseline)
-//      must push NO history entry; a real edit must push exactly one. This
-//      catches a ghost-entry regression that the always-false constant cannot.
 //
 // All series invariants (validateSeries), no NaN/Infinity, forest/selection
 // validity, and save∘load==identity are re-asserted after every reachable state.
@@ -1163,11 +1145,7 @@ export const pairActionArb: fc.Arbitrary<PairAction> = fc.oneof(
 //      undo unit carried a sub-year start/end change (e.g. a mis-keyed dedup on
 //      a same-year tie inside the replayed command) would surface only here.
 //
-//   2. editIfChanged with a content-derived isNoOp over MIXED edits, folded into
-//      the same trimming stream (教訓 5.24). A no-op mixed edit must push NO
-//      entry and must leave both the history AND the model untouched.
-//
-//   3. COMPOSITE branch divergence (FR-73/FR-74 together): execute a composite
+//   2. COMPOSITE branch divergence (FR-73/FR-74 together): execute a composite
 //      of N mixed edits as ONE undo unit, undo it (whole chain to redo), then
 //      execute a DIFFERENT composite from the pre-chain root. The second
 //      composite must DROP the redo branch entirely (the first composite can
@@ -1196,25 +1174,22 @@ export const SEED_34002 = 34002;
 export const NUM_RUNS_34002 = 700;
 
 // A bounded-history action space over MIXED-granularity edits, including the
-// ghost-suppressing editIfChanged path, undo/redo, clearRedo, and setLimit —
+// edit, undo/redo, and setLimit —
 // the full command surface driven against the reference model with a small,
 // constantly-trimming limit.
 export type MixedBoundedAction =
   | { readonly t: 'edit'; readonly op: MixedEditOp }
-  | { readonly t: 'editIfChanged'; readonly op: MixedEditOp }
   | { readonly t: 'undo' }
   | { readonly t: 'redo' }
-  | { readonly t: 'clearRedo' }
   | { readonly t: 'setLimit'; readonly limit: number };
 
 export const mixedBoundedActionArb: fc.Arbitrary<MixedBoundedAction> = fc.oneof(
   mixedEditOpArb.map((op) => ({ t: 'edit' as const, op })),
-  mixedEditOpArb.map((op) => ({ t: 'editIfChanged' as const, op })),
+  mixedEditOpArb.map((op) => ({ t: 'edit' as const, op })), // Keep edits frequent.
   fc.constant({ t: 'undo' as const }),
   fc.constant({ t: 'undo' as const }), // weight drain ops higher to churn stacks
   fc.constant({ t: 'redo' as const }),
   fc.constant({ t: 'redo' as const }),
-  fc.constant({ t: 'clearRedo' as const }),
   fc.record({ t: fc.constant('setLimit' as const), limit: fc.integer({ min: 1, max: 6 }) }),
 );
 
@@ -1230,7 +1205,7 @@ export const mixedBoundedActionArb: fc.Arbitrary<MixedBoundedAction> = fc.oneof(
 //   - check rich ring/hierarchy invariants on an UNBOUNDED history (4004).
 // NONE of them combine all three at once:
 //   (a) a real fast-check STATEFUL run (fc.commands + fc.modelRun) — the proper
-//       model-based generator, which interleaves edit/undo/redo/clearRedo/
+//       model-based generator, which interleaves edit/undo/redo/
 //       setLimit/composite in dependency order and SHRINKS the failing command
 //       sequence (fc.array cannot shrink an interdependent stream as tightly);
 //   (b) a SMALL undo-limit (1..3) so FR-74 trimming is the common case, with the
@@ -1316,39 +1291,6 @@ export class RichEditCommand implements RichFcCommand {
   }
 }
 
-export class RichEditIfChangedCommand implements RichFcCommand {
-  constructor(private readonly op: EditOp) {}
-  check(): boolean {
-    return true;
-  }
-  run(m: RichModelState, sut: RichSut): void {
-    const before = sut.history.state;
-    const after = applyRichEdit(before, this.op);
-    if (after === undefined) {
-      // Exercise the ghost-suppression path (教訓 5.24): an always-true isNoOp
-      // must leave BOTH history and model untouched, never pushing an entry.
-      sut.history = executeIfChanged(
-        sut.history,
-        makeSeriesCommand(this.op.kind, before, before),
-        () => true,
-      ).history;
-      reconcile(m, sut);
-      return;
-    }
-    // Real change ⇒ isNoOp false ⇒ behaves exactly like execute.
-    sut.history = executeIfChanged(
-      sut.history,
-      makeSeriesCommand(this.op.kind, before, after),
-      () => false,
-    ).history;
-    m.model = modelExecute(m.model, viewSeries(before), viewSeries(after));
-    reconcile(m, sut);
-  }
-  toString(): string {
-    return `richEditIfChanged(${JSON.stringify(this.op)})`;
-  }
-}
-
 export class RichCompositeCommand implements RichFcCommand {
   constructor(private readonly ops: readonly EditOp[]) {}
   check(): boolean {
@@ -1411,20 +1353,6 @@ export class RedoCommand implements RichFcCommand {
   }
 }
 
-export class ClearRedoCommand implements RichFcCommand {
-  check(): boolean {
-    return true;
-  }
-  run(m: RichModelState, sut: RichSut): void {
-    sut.history = clearRedo(sut.history);
-    m.model = modelClearRedo(m.model);
-    reconcile(m, sut);
-  }
-  toString(): string {
-    return 'clearRedo';
-  }
-}
-
 export class SetLimitCommand implements RichFcCommand {
   constructor(private readonly limit: number) {}
   check(): boolean {
@@ -1443,7 +1371,7 @@ export class SetLimitCommand implements RichFcCommand {
 export const richCommandsArb: fc.Arbitrary<Iterable<RichFcCommand>> = fc.commands(
   [
     editOpArb.map((op): RichFcCommand => new RichEditCommand(op)),
-    editOpArb.map((op): RichFcCommand => new RichEditIfChangedCommand(op)),
+    editOpArb.map((op): RichFcCommand => new RichEditCommand(op)), // Keep edits frequent.
     fc
       .array(editOpArb, { minLength: 1, maxLength: 4 })
       .map((ops): RichFcCommand => new RichCompositeCommand(ops)),
@@ -1451,7 +1379,6 @@ export const richCommandsArb: fc.Arbitrary<Iterable<RichFcCommand>> = fc.command
     fc.constant(new UndoCommand() as RichFcCommand), // weight undo to drain stacks
     fc.constant(new RedoCommand() as RichFcCommand),
     fc.constant(new RedoCommand() as RichFcCommand),
-    fc.constant(new ClearRedoCommand() as RichFcCommand),
     fc
       .integer({ min: 1, max: 4 })
       .map((n): RichFcCommand => new SetLimitCommand(n)),
@@ -1485,7 +1412,7 @@ export const richCommandsArb: fc.Arbitrary<Iterable<RichFcCommand>> = fc.command
 //          the calendar's day-level normalize (same-year dedup, sub-year
 //          overrun-shortening) is never on the trimming/undo/redo path.
 //      Here the fc.commands generator interleaves mixed-granularity edit /
-//      editIfChanged / undo / redo / clearRedo / setLimit / composite in
+//      undo / redo / setLimit / composite in
 //      dependency order over a constantly-trimming 1..3-limit history, and the
 //      production History is reconciled with an independent Model at every step.
 //      A trim/undo/redo bug whose dropped undo unit carried a SUB-YEAR start/end
@@ -1579,38 +1506,6 @@ export class MixedEditCommand implements MixedFcCommand {
   }
 }
 
-export class MixedEditIfChangedCommand implements MixedFcCommand {
-  constructor(private readonly op: MixedEditOp) {}
-  check(): boolean {
-    return true;
-  }
-  run(m: MixedModelState, sut: MixedSut): void {
-    const before = sut.history.state;
-    const after = applyMixedEdit(before, this.op);
-    if (after === undefined) {
-      // Ghost-suppression path (教訓 5.24): an always-true isNoOp must leave
-      // BOTH history and model untouched and push nothing.
-      sut.history = executeIfChanged(
-        sut.history,
-        makeSeriesCommand(this.op.kind, before, before),
-        () => true,
-      ).history;
-      reconcileMixed(m, sut);
-      return;
-    }
-    sut.history = executeIfChanged(
-      sut.history,
-      makeSeriesCommand(this.op.kind, before, after),
-      () => false,
-    ).history;
-    m.model = modelExecute(m.model, viewSeries(before), viewSeries(after));
-    reconcileMixed(m, sut);
-  }
-  toString(): string {
-    return `mixedEditIfChanged(${JSON.stringify(this.op)})`;
-  }
-}
-
 export class MixedCompositeCommand implements MixedFcCommand {
   constructor(private readonly ops: readonly MixedEditOp[]) {}
   check(): boolean {
@@ -1672,20 +1567,6 @@ export class MixedRedoCommand implements MixedFcCommand {
   }
 }
 
-export class MixedClearRedoCommand implements MixedFcCommand {
-  check(): boolean {
-    return true;
-  }
-  run(m: MixedModelState, sut: MixedSut): void {
-    sut.history = clearRedo(sut.history);
-    m.model = modelClearRedo(m.model);
-    reconcileMixed(m, sut);
-  }
-  toString(): string {
-    return 'clearRedo';
-  }
-}
-
 export class MixedSetLimitCommand implements MixedFcCommand {
   constructor(private readonly limit: number) {}
   check(): boolean {
@@ -1704,7 +1585,7 @@ export class MixedSetLimitCommand implements MixedFcCommand {
 export const mixedCommandsArb: fc.Arbitrary<Iterable<MixedFcCommand>> = fc.commands(
   [
     mixedEditOpArb.map((op): MixedFcCommand => new MixedEditCommand(op)),
-    mixedEditOpArb.map((op): MixedFcCommand => new MixedEditIfChangedCommand(op)),
+    mixedEditOpArb.map((op): MixedFcCommand => new MixedEditCommand(op)), // Keep edits frequent.
     fc
       .array(mixedEditOpArb, { minLength: 1, maxLength: 4 })
       .map((ops): MixedFcCommand => new MixedCompositeCommand(ops)),
@@ -1712,7 +1593,6 @@ export const mixedCommandsArb: fc.Arbitrary<Iterable<MixedFcCommand>> = fc.comma
     fc.constant(new MixedUndoCommand() as MixedFcCommand), // weight drain ops higher
     fc.constant(new MixedRedoCommand() as MixedFcCommand),
     fc.constant(new MixedRedoCommand() as MixedFcCommand),
-    fc.constant(new MixedClearRedoCommand() as MixedFcCommand),
     fc.integer({ min: 1, max: 4 }).map((n): MixedFcCommand => new MixedSetLimitCommand(n)),
   ],
   { maxCommands: 44 },
@@ -1737,18 +1617,15 @@ export const mixedCommandsArb: fc.Arbitrary<Iterable<MixedFcCommand>> = fc.comma
 //     untested everywhere else).
 //
 // New commands in the action space (interleaved/shrunk by fc.commands):
-//   (a) RichMixedEdit / RichMixedEditIfChanged — changeStart/setEnd/delete/
+//   (a) RichMixedEdit — changeStart/setEnd/delete/
 //       pastEdit where every time is drawn from mixedTimePointArb and every
 //       inserted/replaced snapshot is a RICH ring+aggregate forest.
 //   (b) RichMixedComposite — a CHAIN of rich+mixed edits as ONE undo unit.
 //   (c) CheckpointCommand — serialize the current rich series to JSON, reload
-//       it verbatim (NO re-normalize), assert structural identity, and push the
-//       reloaded series as a real history edit. A reloaded-but-identical series
-//       is a no-op (pushes nothing); a reloaded series that DIFFERS would be a
-//       persistence bug AND would diverge from the model. This exercises
-//       save∘load==identity AS A HISTORY TRANSITION (undo of a checkpoint that
-//       changed nothing is still a defined no-op against the model).
-//   (d) undo / redo / clearRedo / setLimit (small limit ⇒ FR-74 trimming common).
+//       it verbatim (NO re-normalize) and assert structural identity without
+//       changing the history. The other edit and undo/redo commands continue
+//       to exercise the state before and after the checkpoint.
+//   (d) undo / redo / setLimit (small limit ⇒ FR-74 trimming common).
 //
 // Reconciled after EVERY reachable state: production history == reference Model
 // (state + stack depths + canUndo/canRedo gates + limit); rich structural
@@ -1926,36 +1803,6 @@ export class RichMixedEditCommand implements RichMixedFcCommand {
   }
 }
 
-export class RichMixedEditIfChangedCommand implements RichMixedFcCommand {
-  constructor(private readonly op: MixedEditOp) {}
-  check(): boolean {
-    return true;
-  }
-  run(m: RichMixedModelState, sut: RichMixedSut): void {
-    const before = sut.history.state;
-    const after = applyRichMixedEdit(before, this.op);
-    if (after === undefined) {
-      sut.history = executeIfChanged(
-        sut.history,
-        makeSeriesCommand(this.op.kind, before, before),
-        () => true,
-      ).history;
-      reconcileRichMixed(m, sut);
-      return;
-    }
-    sut.history = executeIfChanged(
-      sut.history,
-      makeSeriesCommand(this.op.kind, before, after),
-      () => false,
-    ).history;
-    m.model = modelExecute(m.model, viewSeries(before), viewSeries(after));
-    reconcileRichMixed(m, sut);
-  }
-  toString(): string {
-    return `richMixedEditIfChanged(${JSON.stringify(this.op)})`;
-  }
-}
-
 export class RichMixedCompositeCommand implements RichMixedFcCommand {
   constructor(private readonly ops: readonly MixedEditOp[]) {}
   check(): boolean {
@@ -1994,21 +1841,9 @@ export class CheckpointCommand implements RichMixedFcCommand {
   run(m: RichMixedModelState, sut: RichMixedSut): void {
     const before = sut.history.state;
     const reloaded = checkpointReload(before);
-    // save∘load == identity: the reload MUST be structurally identical. If it is
-    // not, this expectation fails loudly (a persistence bug). When identical the
-    // checkpoint is a no-op against the history (no entry pushed) but we still
-    // push it through the real execute path with a content-derived no-op guard so
-    // the ghost-suppression contract (教訓 5.24) is exercised on a save→load step.
+    // save∘load == identity: the reload MUST be structurally identical.
+    // Loading a checkpoint for comparison does not execute an editing command.
     expect(viewSeries(reloaded)).toEqual(viewSeries(before));
-    const isNoOp = (cur: AnchorSeries) =>
-      JSON.stringify(viewSeries(reloaded)) === JSON.stringify(viewSeries(cur));
-    sut.history = executeIfChanged(
-      sut.history,
-      makeSeriesCommand('checkpoint', before, reloaded),
-      isNoOp,
-    ).history;
-    // The reloaded series is identical, so isNoOp is true and NOTHING is pushed:
-    // history and model are both unchanged.
     reconcileRichMixed(m, sut);
   }
   toString(): string {
@@ -2044,20 +1879,6 @@ export class RichMixedRedoCommand implements RichMixedFcCommand {
   }
 }
 
-export class RichMixedClearRedoCommand implements RichMixedFcCommand {
-  check(): boolean {
-    return true;
-  }
-  run(m: RichMixedModelState, sut: RichMixedSut): void {
-    sut.history = clearRedo(sut.history);
-    m.model = modelClearRedo(m.model);
-    reconcileRichMixed(m, sut);
-  }
-  toString(): string {
-    return 'clearRedo';
-  }
-}
-
 export class RichMixedSetLimitCommand implements RichMixedFcCommand {
   constructor(private readonly limit: number) {}
   check(): boolean {
@@ -2076,7 +1897,7 @@ export class RichMixedSetLimitCommand implements RichMixedFcCommand {
 export const richMixedCommandsArb: fc.Arbitrary<Iterable<RichMixedFcCommand>> = fc.commands(
   [
     mixedEditOpArb.map((op): RichMixedFcCommand => new RichMixedEditCommand(op)),
-    mixedEditOpArb.map((op): RichMixedFcCommand => new RichMixedEditIfChangedCommand(op)),
+    mixedEditOpArb.map((op): RichMixedFcCommand => new RichMixedEditCommand(op)), // Keep edits frequent.
     fc
       .array(mixedEditOpArb, { minLength: 1, maxLength: 4 })
       .map((ops): RichMixedFcCommand => new RichMixedCompositeCommand(ops)),
@@ -2085,7 +1906,6 @@ export const richMixedCommandsArb: fc.Arbitrary<Iterable<RichMixedFcCommand>> = 
     fc.constant(new RichMixedUndoCommand() as RichMixedFcCommand), // weight drains
     fc.constant(new RichMixedRedoCommand() as RichMixedFcCommand),
     fc.constant(new RichMixedRedoCommand() as RichMixedFcCommand),
-    fc.constant(new RichMixedClearRedoCommand() as RichMixedFcCommand),
     fc.integer({ min: 1, max: 4 }).map((n): RichMixedFcCommand => new RichMixedSetLimitCommand(n)),
   ],
   { maxCommands: 44 },

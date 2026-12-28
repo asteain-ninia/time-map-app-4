@@ -149,13 +149,13 @@ describe('session store wired with the live existence resolver (App.tsx wiring)'
     expect(store.getState().activeFeature).toBe(a.feature.id);
 
     // B26（2026-11-03 の所有者の裁定）: 存在する前の年へ動かしても選択は保つ（旧版は外していた）。
-    store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().activeFeature).toBe(a.feature.id);
 
     // 存在する年へ戻れば、選び直さずにそのまま選んだ状態で続く。
-    store.getState().setCurrentTime(timePointYear(2000), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(2000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().activeFeature).toBe(a.feature.id);
-    store.getState().setCurrentTime(timePointYear(3000), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(3000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().activeFeature).toBe(a.feature.id);
   });
 
@@ -177,7 +177,7 @@ describe('session store wired with the live existence resolver (App.tsx wiring)'
     store.getState().replaceVertexSelection(a.feature.id, [a.vertices[0]!.id, a.vertices[1]!.id]);
     expect(store.getState().selection.vertexIds.size).toBe(2);
 
-    store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().selection.vertexIds.size).toBe(0);
     expect(store.getState().selection.vertexOwner).toBeNull();
   });
@@ -212,14 +212,14 @@ describe('session store wired with the live existence resolver (App.tsx wiring)'
     expect(store.getState().selection.vertexIds).toEqual(new Set([movedId, a.vertices[1]!.id]));
 
     // 動かした年より古い年では、書き置きの対応で旧番号で選んだままになる。
-    store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().selection.vertexOwner).toBe(a.feature.id);
     expect(store.getState().selection.vertexIds).toEqual(
       new Set([a.vertices[0]!.id, a.vertices[1]!.id]),
     );
 
     // 戻れば新しい番号で選んだままになる。
-    store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().selection.vertexIds).toEqual(new Set([movedId, a.vertices[1]!.id]));
   });
 });
@@ -273,7 +273,7 @@ describe('年の移動で頂点の選択が別の頂点へ移らない（削除�
     const { root, featureId } = rootWithRingChangedAt2000();
     const store = storeAt1000(root);
     store.getState().replaceVertexSelection(featureId, [asVertexId('va-2')]);
-    store.getState().setCurrentTime(timePointYear(2000), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(2000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().selection.vertexOwner).toBe(featureId);
     expect(store.getState().selection.vertexIds).toEqual(new Set([asVertexId('va-2')]));
   });
@@ -282,7 +282,7 @@ describe('年の移動で頂点の選択が別の頂点へ移らない（削除�
     const { root, featureId } = rootWithRingChangedAt2000();
     const store = storeAt1000(root);
     store.getState().replaceVertexSelection(featureId, [asVertexId('va-1')]);
-    store.getState().setCurrentTime(timePointYear(2000), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(2000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().selection.vertexIds.size).toBe(0);
     expect(store.getState().selection.vertexOwner).toBeNull();
   });
@@ -367,7 +367,7 @@ describe('吸着の書き置きをたどるとき、その地物に当てはま�
     const { root, featureAId } = rootWithCrossSnaps();
     const store = storeAt(root, 1000);
     store.getState().replaceVertexSelection(featureAId, [asVertexId('va-3')]);
-    store.getState().setCurrentTime(timePointYear(3000), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(3000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().selection.vertexOwner).toBe(featureAId);
     expect(store.getState().selection.vertexIds).toEqual(new Set([asVertexId('vc-0')]));
   });
@@ -377,7 +377,7 @@ describe('吸着の書き置きをたどるとき、その地物に当てはま�
     const store = storeAt(root, 1000);
     store.getState().replaceVertexSelection(featureAId, [asVertexId('va-2'), asVertexId('va-3')]);
     for (const year of [3000, 1000, 3000, 1000]) {
-      store.getState().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.NumericJump);
       expect(store.getState().selection.vertexOwner).toBe(featureAId);
       expect(store.getState().selection.vertexIds).toEqual(new Set([
         asVertexId('va-2'), asVertexId(year === 3000 ? 'vc-0' : 'va-3'),
@@ -389,7 +389,7 @@ describe('吸着の書き置きをたどるとき、その地物に当てはま�
     const { root, featureAId } = rootWithCrossSnaps();
     const store = storeAt(root, 3000);
     store.getState().replaceVertexSelection(featureAId, [asVertexId('vc-0')]);
-    store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(1000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().selection.vertexOwner).toBe(featureAId);
     expect(store.getState().selection.vertexIds).toEqual(new Set([asVertexId('va-3')]));
   });

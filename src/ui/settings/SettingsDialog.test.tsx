@@ -223,7 +223,7 @@ describe('immediate reflection through the store subscription (FR-109 / FR-110)'
   it('a forward timeline-range shift confirms without throwing (finding bughunt2)', () => {
     const store = makeStore();
     // Park currentTime inside the OLD default range [0,10000].
-    store.getState().setCurrentTime(timePointYear(5000), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(5000), TIME_CHANGE_SOURCE.NumericJump);
     // Also change a NON-timeline key that sorts BEFORE the timeline keys, to prove the
     // pre-fix partial-application (equatorLengthKm is written, timelineMaxYear is not).
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);

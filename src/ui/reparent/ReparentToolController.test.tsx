@@ -178,7 +178,7 @@ function mountReparent(
   // Park the timeline at the leaves' anchor year so they are effective (the reparent
   // anchor time the controller reads = store.currentTime).
   act(() => {
-    store.getState().setCurrentTime(ANCHOR, TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(ANCHOR, TIME_CHANGE_SOURCE.NumericJump);
   });
 
   // The REAL live U13 affiliation binding (production pipeline; applyAffiliationProposal
@@ -773,7 +773,7 @@ describe('ReparentToolController bughunt-review: Ctrl+Z does NOT leak through th
       initial: { mode: EDIT_MODE.Edit, activeTool: null },
     });
     act(() => {
-      store.getState().setCurrentTime(ANCHOR, TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(ANCHOR, TIME_CHANGE_SOURCE.NumericJump);
     });
 
     const registry = new CommandRegistry();

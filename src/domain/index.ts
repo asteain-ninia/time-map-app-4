@@ -216,9 +216,7 @@ export {
   execute,
   undo,
   redo,
-  clearRedo,
   withLimit,
-  executeIfChanged,
 } from './command/index';
 
 export { polygonAreaKm2, shapeAreaKm2 } from './world-ring/recorded-shape';

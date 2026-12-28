@@ -10,7 +10,7 @@ import { changeStart, deleteAnchor, setEnd, type AnchorSeries } from '../anchor-
 import { applyPastEdit } from '../anchor-series';
 import { anchorSeriesArb, makeAnchor, makeSnapshot } from '../anchor-series.arbitraries';
 import { type Command } from '../command/command';
-import { canUndo, clearRedo, createHistory, execute, executeIfChanged, redo, undo, withLimit, type History } from '../command/history';
+import { canUndo, createHistory, execute, redo, undo, withLimit, type History } from '../command/history';
 import { createCompositeCommand } from '../command/command';
 import { asAnchorId } from '../ids';
 import { timePointYear } from '../time/time-point';
@@ -56,7 +56,6 @@ import {
   mixedActionArb,
   mixedAnchorSeriesArb,
   mixedEditOpArb,
-  modelClearRedo,
   modelExecute,
   modelRedo,
   modelUndo,
@@ -378,30 +377,14 @@ describe('time-anchor + history undo/redo — seed 24002 bounded-limit + model',
           expectHistoryMatchesModel(history, model);
 
           for (const action of actions) {
-            if (action.t === 'edit' || action.t === 'editIfChanged') {
+            if (action.t === 'edit') {
               const before = history.state;
               const after = applyEdit(before, action.op);
               if (after === undefined) {
-                // No-op / rejected. For editIfChanged we still call the real
-                // API with an always-true isNoOp so the ghost-suppression path
-                // (教訓 5.24) is exercised and must leave history untouched.
-                if (action.t === 'editIfChanged') {
-                  const step = executeIfChanged(
-                    history,
-                    makeSeriesCommand(action.op.kind, before, before),
-                    () => true,
-                  );
-                  history = step.history;
-                }
+                expectHistoryMatchesModel(history, model);
                 continue;
               }
-              const cmd = makeSeriesCommand(action.op.kind, before, after);
-              if (action.t === 'edit') {
-                history = execute(history, cmd).history;
-              } else {
-                // Real change ⇒ isNoOp false ⇒ behaves exactly like execute.
-                history = executeIfChanged(history, cmd, () => false).history;
-              }
+              history = execute(history, makeSeriesCommand(action.op.kind, before, after)).history;
               model = modelExecute(model, viewSeries(before), viewSeries(after));
             } else if (action.t === 'undo') {
               history = undo(history).history;
@@ -409,9 +392,6 @@ describe('time-anchor + history undo/redo — seed 24002 bounded-limit + model',
             } else if (action.t === 'redo') {
               history = redo(history).history;
               model = modelRedo(model);
-            } else if (action.t === 'clearRedo') {
-              history = clearRedo(history);
-              model = modelClearRedo(model);
             } else {
               history = withLimit(history, action.limit);
               model = modelWithLimit(model, action.limit);
@@ -527,45 +507,6 @@ describe('time-anchor + history undo/redo — seed 24002 bounded-limit + model',
     );
   });
 
-  it('clearRedo drops only the redo branch and never resurrects on redo (seed 24002)', () => {
-    fc.assert(
-      fc.property(
-        anchorSeriesArb(cal),
-        fc.array(editOpArb, { minLength: 1, maxLength: 10 }),
-        (initial, ops) => {
-          let history = createHistory(initial, 20);
-          const pushedStates: AnchorSeries[] = [];
-          for (const op of ops) {
-            const before = history.state;
-            const after = applyEdit(before, op);
-            if (after === undefined) continue;
-            history = execute(history, makeSeriesCommand(op.kind, before, after)).history;
-            pushedStates.push(after);
-          }
-          if (pushedStates.length === 0) return;
-          // Undo a few to populate the redo stack.
-          const undos = Math.min(pushedStates.length, 3);
-          for (let i = 0; i < undos; i += 1) history = undo(history).history;
-          expect(history.redoStack.length).toBe(undos);
-          const stateBeforeClear = history.state;
-          const undoDepth = history.undoStack.length;
-
-          history = clearRedo(history);
-          // Redo branch gone, undo branch + state untouched.
-          expect(history.redoStack.length).toBe(0);
-          expect(history.undoStack.length).toBe(undoDepth);
-          expect(viewSeries(history.state)).toEqual(viewSeries(stateBeforeClear));
-
-          // A redo now is a no-op — the cleared redo can never resurrect.
-          const afterRedo = redo(history).history;
-          expect(viewSeries(afterRedo.state)).toEqual(viewSeries(stateBeforeClear));
-          expect(afterRedo.redoStack.length).toBe(0);
-          assertStepInvariants(afterRedo.state);
-        },
-      ),
-      { seed: SEED_24002, numRuns: NUM_RUNS_24002 },
-    );
-  });
 });
 
 describe('time-anchor + history undo/redo — seed 4004 rich-snapshot expansion', () => {
@@ -1011,7 +952,7 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
     );
   });
 
-  it('executeIfChanged with a content-derived isNoOp pushes iff the edit really changes the series (seed 24003)', () => {
+  it('accepted edits are one undo unit and full undo returns to root (seed 24003)', () => {
     fc.assert(
       fc.property(
         anchorSeriesArb(cal),
@@ -1021,35 +962,16 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
           let history: History<AnchorSeries> = createHistory(initial, 50);
           for (const op of ops) {
             const before = history.state;
-            // Compute the candidate AFTER state. applyEdit returns undefined for a
-            // rejected/no-op edit; model that as a command that maps to `before`
-            // (a true no-op) so the content-derived isNoOp suppresses it.
-            const computed = applyEdit(before, op);
-            const after = computed ?? before;
-            const cmd = makeSeriesCommand(op.kind, before, after);
+            const after = applyEdit(before, op);
+            if (after === undefined) continue;
             const depthBefore = history.undoStack.length;
-
-            // isNoOp derived from the SAME source as the resulting state: the
-            // command's post-state view equals the current baseline view.
-            const step = executeIfChanged(history, cmd, (s) =>
-              JSON.stringify(viewSeries(after)) === JSON.stringify(viewSeries(s)),
-            );
-            history = step.history;
-
-            if (computed === undefined) {
-              // True no-op ⇒ NO ghost entry pushed (教訓 5.24).
-              expect(history.undoStack.length).toBe(depthBefore);
-              expect(viewSeries(history.state)).toEqual(viewSeries(before));
-            } else {
-              // Real change ⇒ exactly one entry pushed and state advanced.
-              expect(history.undoStack.length).toBe(depthBefore + 1);
-              expect(viewSeries(history.state)).toEqual(viewSeries(after));
-            }
+            history = execute(history, makeSeriesCommand(op.kind, before, after)).history;
+            expect(history.undoStack.length).toBe(depthBefore + 1);
+            expect(viewSeries(history.state)).toEqual(viewSeries(after));
             assertStepInvariants(history.state);
           }
 
-          // Undo everything pushed ⇒ back to root (history coherence under the
-          // ghost-suppressed stream).
+          // Undo everything pushed ⇒ back to root.
           while (canUndo(history)) {
             history = undo(history).history;
           }

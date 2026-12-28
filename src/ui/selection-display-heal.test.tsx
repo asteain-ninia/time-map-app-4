@@ -457,7 +457,7 @@ describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex f
     // Move time to year 60: leaf-c still EXISTS (revalidateForTime keeps it) but is now
     // agg-2's child → Omit at N=0 → its vertices vanish from owners. Without the display
     // heal on the TIME branch the stale selection lingers and the panel reads Unknown.
-    store.getState().setCurrentTime(timePointYear(60), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(60), TIME_CHANGE_SOURCE.NumericJump);
 
     const healed = store.getState().selection;
     expect(healed.vertexIds.size).toBe(0);
@@ -481,7 +481,7 @@ describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex f
     });
     const before = store.getState().selection;
     // year 20 is still in the top-level regime (< 50) → owner stays grabbable.
-    store.getState().setCurrentTime(timePointYear(20), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(20), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().selection).toBe(before); // idempotent — no false prune
   });
 

@@ -102,7 +102,7 @@ it('書類を 20 回替えても、前の書類の地物が回数に比例して
     remember();
     for (let i = 1; i <= 20; i += 1) {
       store.getState().reflectLoadedProject(projectWithSquare(`doc-${String(i)}`), {});
-      store.getState().setCurrentTime(YEAR, TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(YEAR, TIME_CHANGE_SOURCE.NumericJump);
       await flush();
       remember();
     }

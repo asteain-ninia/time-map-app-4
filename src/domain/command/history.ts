@@ -156,12 +156,6 @@ export function redo<S>(history: History<S>): HistoryStep<S> {
   };
 }
 
-/** `undoStack` と状態は変更せず、`redoStack` だけを空にする純粋関数である。 */
-export function clearRedo<S>(history: History<S>): History<S> {
-  if (history.redoStack.length === 0) return history;
-  return { ...history, redoStack: [] };
-}
-
 /**
  * `undoStack` の深さの上限を新しい値にした履歴を返す（FR-74「設定で変更可能」）。
  * 新しい上限が現在の `undoStack` の件数より小さい場合は、最も古い要素を即座に破棄する。
@@ -174,24 +168,4 @@ export function withLimit<S>(history: History<S>, limit: number): History<S> {
     limit: clamped,
     undoStack: trimUndoStack(history.undoStack, clamped),
   };
-}
-
-/**
- * 現在の基準値に対して実質的な変更がある場合にだけコマンドを実行する。
- * 教訓 5.24 のとおり、blur や Enter などの確定ハンドラーで変更のない空のエントリを履歴に
- * 積まないための関数である。
- *
- * `isNoOp` は呼び出し側が渡し、フォーム同期と同じ元データから導出する（教訓 5.24「baseline は
- * フォーム同期と同一ソースから導出する」）。`isNoOp` が真を返した場合は履歴を変更せず、
- * 空の結果を返す。コマンドは実行されず、履歴にも追加されない。
- */
-export function executeIfChanged<S>(
-  history: History<S>,
-  command: Command<S>,
-  isNoOp: (currentState: S) => boolean,
-): HistoryStep<S> {
-  if (isNoOp(history.state)) {
-    return { history, result: EMPTY_COMMAND_RESULT };
-  }
-  return execute(history, command);
 }

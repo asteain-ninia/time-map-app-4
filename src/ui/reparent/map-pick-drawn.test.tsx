@@ -84,7 +84,7 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
   }
   render(<Host />);
   const s = store.getState;
-  const moveTo = (year: number): void => act(() => s().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.Slider));
+  const moveTo = (year: number): void => act(() => s().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.NumericJump));
   moveTo(1500);
   act(() => s().setActiveTool(TOOL_ID.EditReparent));
   const shapesOf = (id: string) => (id === '' ? [] : featureShapesAt(s().domain, s().currentTime, fid(id)));

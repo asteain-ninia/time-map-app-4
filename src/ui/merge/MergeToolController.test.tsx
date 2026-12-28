@@ -207,7 +207,7 @@ function mountMerge(
   // Park the timeline at the leaves' anchor year so they are effective (the merge
   // anchor time the controller reads = store.currentTime).
   act(() => {
-    store.getState().setCurrentTime(ANCHOR, TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(ANCHOR, TIME_CHANGE_SOURCE.NumericJump);
   });
 
   // The SHARED id minter (the SAME factory App uses) over the live root, so merge-minted
@@ -459,7 +459,7 @@ const aggregateFeatureAtPoint: FeatureAtPoint = (p) => {
 
 function moveTimeTo(h: Harness, year: number): void {
   act(() => {
-    h.store.getState().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.Slider);
+    h.store.getState().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.NumericJump);
   });
 }
 
@@ -603,7 +603,7 @@ describe('MergeToolController bughunt-review: Ctrl+Z does NOT leak through the m
       initial: { mode: EDIT_MODE.Edit, activeTool: null },
     });
     act(() => {
-      store.getState().setCurrentTime(ANCHOR, TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(ANCHOR, TIME_CHANGE_SOURCE.NumericJump);
     });
 
     const registry = new CommandRegistry();

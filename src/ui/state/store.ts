@@ -139,7 +139,6 @@ import {
  * funnels through the same `setCurrentTime` and the same re-validation.
  */
 export const TIME_CHANGE_SOURCE = {
-  Slider: 'slider',
   NumericJump: 'numericJump',
   AnchorSync: 'anchorSync',
   Playback: 'playback',

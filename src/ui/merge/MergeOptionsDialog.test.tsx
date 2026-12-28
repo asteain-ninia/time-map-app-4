@@ -169,7 +169,7 @@ function mountMerge(laterNotice?: (targetIds: readonly FeatureId[]) => MergeLate
     initial: { mode: EDIT_MODE.Edit, activeTool: null },
   });
   act(() => {
-    store.getState().setCurrentTime(ANCHOR, TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(ANCHOR, TIME_CHANGE_SOURCE.NumericJump);
   });
 
   const mint = createSharedIdMint(() => store.getState().domain);
