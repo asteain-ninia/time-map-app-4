@@ -572,26 +572,31 @@ export function planParentCarry(
     for (let i = index + 1; i < entries.length; i += 1) {
       const entry = entries[i]!;
       if (hasGapAfter(entries, i - 1, calendar) || (until !== null && compare(entry.start, until, calendar) >= 0)) {
-        stopsAt = entry.start;
+        stopsAt ??= entry.start;
         break;
       }
       const selfHere = entry.anchor.snapshot.features.find((f) => f.id === targetId);
-      const parentId = selfHere?.parentId;
-      const topLevelByUserHere = selfHere !== undefined && isTopLevelByUser(selfHere);
+      // 空の錨には所属がない。同じ所属の記録が続けば空の期間を越え、続かなければ最初の空の錨で止まる。
+      if (selfHere === undefined) {
+        stopsAt ??= entry.start;
+        continue;
+      }
+      const parentId = selfHere.parentId;
+      const topLevelByUserHere = isTopLevelByUser(selfHere);
       const choseTopLevel = topLevelByUserHere && !previousTopLevelByUser;
-      if (selfHere !== undefined) previousTopLevelByUser = topLevelByUserHere;
+      previousTopLevelByUser = topLevelByUserHere;
       const unchanged =
         !choseTopLevel &&
         (parentId === oldParentId ||
           // 元の上位領域がその年に居ないので最上位になっている記録（旧記録の形）は、所属の続きとみなす（先頭の注記）。
           (parentId === undefined &&
             oldParentId !== undefined &&
-            selfHere !== undefined &&
             !insideAny(entry.start, existenceIntervals(existence, oldParentId), calendar)));
       if (!unchanged || destinationUnderTarget(targetId, entries, i, entry.start) !== null) {
-        stopsAt = entry.start;
+        stopsAt ??= entry.start;
         break;
       }
+      stopsAt = null;
       // 存在しない年の記録（下位領域が途切れている間の国など）にも書く。書かないと、下位領域が後で戻ったときに、
       // その年だけ元の上位領域の下に現れる。
       carried.push(entry.start);
