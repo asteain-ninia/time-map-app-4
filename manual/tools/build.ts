@@ -59,13 +59,14 @@ import {
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../../src/domain/ids';
 import type { DomainProject, FeatureHistory } from '../../src/domain/persistence/index';
 import { buildDirectDomainShape } from '../../src/domain/promotion/direct-domain';
-import { getCalendar } from '../../src/domain/time/calendar';
-import { timePointYear } from '../../src/domain/time/time-point';
+import { getCalendar, type Calendar } from '../../src/domain/time/calendar';
+import { isWithin } from '../../src/domain/time/normalized';
 import { createVertex, createVertexStore, type Vertex } from '../../src/domain/vertex';
 import { vertexCoordKey } from '../../src/domain/vertex-weld';
 import { convertedToCircling } from '../../src/domain/world-ring/circling-shape';
 import { REPLACED_BASEMAP_SOURCE } from '../../src/ui/file-ops/basemap-replace';
 import { buildEmptyProject } from '../../src/ui/file-ops/save-context';
+import { formatTimePoint } from '../../src/ui/timeline/time-display';
 
 import type { SampleDefinition, SampleFeature, SamplePart } from './definition';
 import { linesOf, pointOf, polygonsOf, selectFeatures, type GeoJsonCollection, type LonLatPolygon, type LonLatRing } from './geojson';
@@ -316,13 +317,13 @@ function linePath(feature: Extract<SampleFeature, { kind: 'line' }>, collections
 }
 
 /**
- * 集約地物の開始年に、下位領域が 1 つ以上あることを確かめる（定義の年の書き間違いを見つける）。より新しい年に
+ * 集約地物の始まりに、下位領域が 1 つ以上あることを確かめる（定義の書き間違いを見つける）。より新しい年に
  * 下位領域がなくなる区間はエラーにしない。アプリは、その区間の集約地物を存在しないものとして扱う（要件定義書
  * FR-35）。
  */
-function assertAggregateStartsWithChild(def: SampleDefinition, f: SampleFeature): void {
-  if (def.features.some((c) => c.parent === f.id && c.from <= f.from && (c.to === undefined || c.to > f.from))) return;
-  throw new SampleBuildError(`${f.id}（${f.name}）: 始まりの ${f.from} 年に下位領域が無い（集約地物の始まりは、いちばん早い下位領域の年に揃える）`);
+function assertAggregateStartsWithChild(def: SampleDefinition, f: SampleFeature, calendar: Calendar): void {
+  if (def.features.some((c) => c.parent === f.id && isWithin(f.from, c.from, c.to ?? null, calendar))) return;
+  throw new SampleBuildError(`${f.id}（${f.name}）: 始まりの ${formatTimePoint(f.from)}に下位領域が無い（集約地物の始まりは、いちばん早い下位領域の始まりに揃える）`);
 }
 
 /** 見本の定義と元データ（別名 → GeoJSON）から、プロジェクトを組み立てる。 */
@@ -340,7 +341,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
   const lineVertexByKey = new Map<string, Vertex>(); // 線どうしの共有頂点
   const built = new Map<string, { feature: Feature; vertices: Vertex[] }>();
 
-  const attrs = (f: SampleFeature) => createBasicAttributes(f.name, f.from, f.to ?? DECORATIVE_OPEN_END_YEAR);
+  const attrs = (f: SampleFeature) => createBasicAttributes(f.name, f.from.year, f.to?.year ?? DECORATIVE_OPEN_END_YEAR);
   // 面の仮の色（下で自動配色の計画か `colorIndex` の色に置き換える）。
   const areaPlaceholder = areaColor(colorAtIndex(DEFAULT_PALETTE, 0));
 
@@ -429,10 +430,9 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
     } else if (p !== undefined) {
       feature = { ...feature, color: areaColor(p.fillColor, p.selectedColor) };
     }
-    const end = f.to === undefined ? null : timePointYear(f.to);
-    if (feature.kind === FEATURE_KIND.Aggregate) assertAggregateStartsWithChild(def, f);
-    const anchor = createAnchor(asAnchorId(`a-${f.id}-${f.from}`), createAnchorSnapshot([feature], createVertexStore(b.vertices)));
-    const entry = createAnchorEntry(anchor, timePointYear(f.from), end);
+    if (feature.kind === FEATURE_KIND.Aggregate) assertAggregateStartsWithChild(def, f, calendar);
+    const anchor = createAnchor(asAnchorId(`a-${f.id}-${f.from.year}`), createAnchorSnapshot([feature], createVertexStore(b.vertices)));
+    const entry = createAnchorEntry(anchor, f.from, f.to ?? null);
     return { featureId: feature.id, series: normalizeSeries([entry], calendar) };
   });
 

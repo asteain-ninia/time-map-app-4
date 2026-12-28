@@ -44,7 +44,7 @@ import { asFeatureId, type VertexId } from '../../src/domain/ids';
 import type { DomainProject } from '../../src/domain/persistence/index';
 import { PIECE_DIRECTION } from '../../src/domain/knife/piece-summary';
 import { RING_KIND } from '../../src/domain/ring';
-import { timePointYear } from '../../src/domain/time/time-point';
+import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { verticesAt } from '../../src/ui/live-lookup';
 import { maxDeviationM, ringSelfCrosses, segmentsCross, thinPath, thinRing, type LonLat } from '../../manual/tools/thin';
 import { openDepthOptions, type WorldPos } from '../helpers';
@@ -52,11 +52,11 @@ import { drillHole, nameNewFeature, splitFace } from './edit-steps';
 import { recordScenario } from './recorder';
 import {
   anchorSpans,
-  childIdsAtYear,
+  childIdsAtTime,
   expectDrilledHoleShared,
   expectSampleFileClean,
-  featureAtYear,
-  featuresAtYear,
+  featureAtTime,
+  featuresAtTime,
   frameMapAt,
   openSample,
   publishSampleFiles,
@@ -65,7 +65,8 @@ import {
   sampleStartIn,
   setListHeight,
 } from './sample';
-import { jumpYear, moveMapTo, saveAsFromMenu, unlockEditing, yearText } from './steps';
+import { jumpDay, jumpYear, moveMapTo, saveAsFromMenu, unlockEditing } from './steps';
+import { toTimePoint, whenText, type When } from './when';
 
 const SAMPLE_ID = '09-brazil';
 const SAVED_FILE = '09-brazil-after.gimoza';
@@ -74,9 +75,9 @@ const GOIAS = 'goias';
 const MATO_GROSSO = 'mato-grosso';
 const CAPITAL = 'capital';
 const START = 1950;
-const CAPITAL_MOVED = 1960;
-const MS_SPLIT = 1977;
-const TO_SPLIT = 1988;
+const CAPITAL_MOVED = timePointYearMonthDay(1960, 4, 21);
+const MS_SPLIT = timePointYearMonthDay(1977, 10, 11);
+const TO_SPLIT = timePointYearMonthDay(1988, 10, 5);
 const NEW_FEATURES = {
   federalDistrict: { name: '連邦直轄区', kind: '連邦直轄区' },
   matoGrossoDoSul: { name: '南マットグロッソ', kind: '州' },
@@ -125,9 +126,9 @@ const CUT_VERTEX_CLEARANCE_M = 100;
 const asWorld = (p: LonLat): WorldPos => ({ lon: p[0], lat: p[1] });
 
 /** 面の輪（種類ごと）の座標。 */
-function ringsAt(project: DomainProject, year: number, feature: Feature, kind: (typeof RING_KIND)[keyof typeof RING_KIND]): LonLat[][] {
+function ringsAt(project: DomainProject, year: When, feature: Feature, kind: (typeof RING_KIND)[keyof typeof RING_KIND]): LonLat[][] {
   if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const store = verticesAt(project, timePointYear(year)).byId;
+  const store = verticesAt(project, toTimePoint(year)).byId;
   return feature.shape.rings
     .filter((r) => r.kind === kind)
     .map((r) =>
@@ -175,8 +176,8 @@ recordScenario(SAMPLE_ID, {
     await openSample(page, files, { sampleId: SAMPLE_ID, year: START });
     // 間引いた点が面の外へはみ出さないか、始まりのファイルに照らして確かめる。
     const pristine = readProjectFile(sampleStartIn(files, SAMPLE_ID).pristinePath);
-    const goias = ringsAt(pristine, START, featureAtYear(pristine, START, GOIAS), RING_KIND.Territory);
-    const matoGrosso = ringsAt(pristine, START, featureAtYear(pristine, START, MATO_GROSSO), RING_KIND.Territory);
+    const goias = ringsAt(pristine, START, featureAtTime(pristine, START, GOIAS), RING_KIND.Territory);
+    const matoGrosso = ringsAt(pristine, START, featureAtTime(pristine, START, MATO_GROSSO), RING_KIND.Territory);
     expect(DF_RING.points.length, '穴あけの点の数').toBeLessThanOrEqual(30);
     expect(ringSelfCrosses(DF_RING.points), '間引いた連邦直轄区の輪が自分と交わらない').toBe(false);
     for (const [i, p] of DF_RING.points.entries()) {
@@ -219,13 +220,13 @@ recordScenario(SAMPLE_ID, {
     const row = (id: string) => page.getByTestId(`feature-list-item-${id}`);
 
     // 1. 1950 年の姿（ブラジルの下にゴイアスとマットグロッソ、首都はリオデジャネイロ）。
-    ctx.mark(`${yearText(START)}の姿`);
+    ctx.mark(`${whenText(START)}の姿`);
     await ctx.pause(2000);
     await unlockEditing(ctx, { label: '鍵を開ける' });
     await ctx.pause(500);
 
     // 2. 1960 年: 首都の点をブラジリアへ動かす。
-    await jumpYear(ctx, CAPITAL_MOVED, { label: `${yearText(CAPITAL_MOVED)}へ` });
+    await jumpDay(ctx, CAPITAL_MOVED, { label: `${whenText(CAPITAL_MOVED)}へ` });
     await ctx.pause(800);
     // 選んでいない点は［✥ 移動］で引いても動かない（2026-12-10 に確かめた）。先に地図で押して選ぶ。
     await ctx.click(await ctx.mapPoint(RIO), { label: '地図で首都の点を選ぶ' });
@@ -250,7 +251,7 @@ recordScenario(SAMPLE_ID, {
     // 4. 1977 年: マットグロッソを分割する（北の片が元のまま）。
     await ctx.click(selectTool, { label: '選択の道具' });
     await ctx.press('Escape');
-    await jumpYear(ctx, MS_SPLIT, { label: `${yearText(MS_SPLIT)}へ` });
+    await jumpDay(ctx, MS_SPLIT, { label: `${whenText(MS_SPLIT)}へ` });
     await moveMapTo(ctx, VIEW.cutMatoGrosso.center, VIEW.cutMatoGrosso.pxPerDeg, 'マットグロッソの南へ動く');
     await splitFace(ctx, { pick: PICK.matoGrosso, points: CUTS[0]!.clicks.map(asWorld), keep: PIECE_DIRECTION.North, value: NEW_FEATURES.matoGrossoDoSul });
     await ctx.pause(1500);
@@ -258,7 +259,7 @@ recordScenario(SAMPLE_ID, {
     // 5. 1988 年: ゴイアスを分割する（南の片が元のまま）。
     await ctx.click(selectTool, { label: '選択の道具' });
     await ctx.press('Escape');
-    await jumpYear(ctx, TO_SPLIT, { label: `${yearText(TO_SPLIT)}へ` });
+    await jumpDay(ctx, TO_SPLIT, { label: `${whenText(TO_SPLIT)}へ` });
     await moveMapTo(ctx, VIEW.cutGoias.center, VIEW.cutGoias.pxPerDeg, 'ゴイアスの北へ動く');
     await splitFace(ctx, { pick: PICK.goiasNearCut, points: CUTS[1]!.clicks.map(asWorld), keep: PIECE_DIRECTION.South, value: NEW_FEATURES.tocantins });
     await ctx.pause(1500);
@@ -268,10 +269,10 @@ recordScenario(SAMPLE_ID, {
     await ctx.press('Escape');
     await moveMapTo(ctx, VIEW.after.center, VIEW.after.pxPerDeg, '全体へ戻る');
     await ctx.pause(1500);
-    await jumpYear(ctx, START, { label: `${yearText(START)}へ戻る` });
+    await jumpYear(ctx, START, { label: `${whenText(START)}へ戻る` });
     await expect(row(GOIAS)).toBeVisible();
     await ctx.pause(2500);
-    await jumpYear(ctx, TO_SPLIT, { label: `${yearText(TO_SPLIT)}へ進む` });
+    await jumpDay(ctx, TO_SPLIT, { label: `${whenText(TO_SPLIT)}へ進む` });
     await ctx.pause(2500);
 
     // 7. 保存する（ファイル → 名前を付けて保存）。
@@ -279,13 +280,13 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(TO_SPLIT));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(TO_SPLIT));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // 地物は 7 つ。新しい 3 つは名前で引く。
     expect(saved.histories).toHaveLength(7);
-    const byName = (year: number, name: string): Feature => {
-      const found = featuresAtYear(saved, year).filter((f) => f.attributes.name === name);
-      expect(found, `${yearText(year)}の ${name}`).toHaveLength(1);
+    const byName = (year: When, name: string): Feature => {
+      const found = featuresAtTime(saved, year).filter((f) => f.attributes.name === name);
+      expect(found, `${whenText(year)}の ${name}`).toHaveLength(1);
       return found[0]!;
     };
     const df = byName(CAPITAL_MOVED, NEW_FEATURES.federalDistrict.name);
@@ -299,23 +300,28 @@ recordScenario(SAMPLE_ID, {
       [ms, MS_SPLIT, NEW_FEATURES.matoGrossoDoSul],
       [to, TO_SPLIT, NEW_FEATURES.tocantins],
     ] as const) {
-      expect(anchorSpans(saved, String(f.id)), `${value.name}の錨`).toEqual([[year, null]]);
+      expect(anchorSpans(saved, String(f.id)), `${value.name}の錨`).toEqual([[whenText(year), null]]);
       expect(f.kindLabel).toBe(value.kind);
     }
-    expect(childIdsAtYear(saved, TO_SPLIT, asFeatureId(BRAZIL))).toEqual([GOIAS, MATO_GROSSO, String(df.id), String(ms.id), String(to.id)].sort());
+    expect(childIdsAtTime(saved, TO_SPLIT, asFeatureId(BRAZIL))).toEqual([GOIAS, MATO_GROSSO, String(df.id), String(ms.id), String(to.id)].sort());
+    // それぞれの前日には、まだその日に新しく作った地物が無い。
+    for (const [feature, before] of [[df, timePointYearMonthDay(1960, 4, 20)], [ms, timePointYearMonthDay(1977, 10, 10)], [to, timePointYearMonthDay(1988, 10, 4)]] as const) {
+      expect(featuresAtTime(saved, before).map(({ id }) => id)).not.toContain(feature.id);
+    }
     // 首都の点: 1950 年はリオデジャネイロ、1960 年はブラジリア（引いた先は経度・緯度から計算するので、ほぼその
     // 座標どおりになる）。
-    expect(anchorSpans(saved, CAPITAL).map((s) => s[0])).toEqual([START, CAPITAL_MOVED]);
-    const capitalAt = (year: number) => {
-      const f = featureAtYear(saved, year, CAPITAL);
+    expect(anchorSpans(saved, CAPITAL).map((s) => s[0])).toEqual([START, whenText(CAPITAL_MOVED)]);
+    const capitalAt = (year: When) => {
+      const f = featureAtTime(saved, year, CAPITAL);
       if (f.kind !== FEATURE_KIND.Point) throw new Error('首都が点情報ではない');
-      return verticesAt(saved, timePointYear(year)).byId.get(f.vertexId)!.coordinate;
+      return verticesAt(saved, toTimePoint(year)).byId.get(f.vertexId)!.coordinate;
     };
     expect(Math.hypot(capitalAt(START).lon - RIO.lon, capitalAt(START).lat - RIO.lat), "リオデジャネイロからのずれ（度）").toBeLessThan(1e-5);
+    expect(capitalAt(timePointYearMonthDay(1960, 4, 20))).toEqual(capitalAt(START));
     expect(Math.hypot(capitalAt(CAPITAL_MOVED).lon - BRASILIA.lon, capitalAt(CAPITAL_MOVED).lat - BRASILIA.lat), 'ブラジリアからのずれ（度）').toBeLessThan(0.1);
     // 連邦直轄区: 打った点の輪。ゴイアスの 1960 年の錨と 1988 年の分割の後の南の片に、連邦直轄区の外周と同じ頂点の穴がある。
     for (const year of [CAPITAL_MOVED, TO_SPLIT]) {
-      expect(expectDrilledHoleShared(saved, year, GOIAS, String(df.id)), `${yearText(year)}の穴の頂点`).toBe(DF_RING.points.length);
+      expect(expectDrilledHoleShared(saved, year, GOIAS, String(df.id)), `${whenText(year)}の穴の頂点`).toBe(DF_RING.points.length);
     }
     const dfRing = ringsAt(saved, CAPITAL_MOVED, df, RING_KIND.Territory);
     expect(dfRing).toHaveLength(1);
@@ -325,9 +331,9 @@ recordScenario(SAMPLE_ID, {
       maxDeviationM(dfRing[0]!, CLICKS.federalDistrict.points, true),
     );
     // 分割の後の境: 両側の片が頂点を共有し、端は三つの州の境の点のそば。Natural Earth の境とのずれを測る。
-    const seam = (year: number, a: Feature, b: Feature, cut: (typeof CUTS)[number]) => {
+    const seam = (year: When, a: Feature, b: Feature, cut: (typeof CUTS)[number]) => {
       if (a.kind !== FEATURE_KIND.Leaf || b.kind !== FEATURE_KIND.Leaf) throw new Error('片が面ではない');
-      const store = verticesAt(saved, timePointYear(year)).byId;
+      const store = verticesAt(saved, toTimePoint(year)).byId;
       const ring = a.shape.rings.find((r) => r.kind === RING_KIND.Territory)!.vertexIds;
       const other = new Set(b.shape.rings.flatMap((r) => r.vertexIds));
       // a の外周を、共有する頂点がひと続きになるように回して、切り口の線（共有する頂点の列）を取り出す。
@@ -338,31 +344,31 @@ recordScenario(SAMPLE_ID, {
         const c = store.get(id)!.coordinate;
         return [c.lon, c.lat];
       });
-      expect(coords.length, `${yearText(year)}の切り口の頂点`).toBeGreaterThanOrEqual(cut.thinned.points.length);
+      expect(coords.length, `${whenText(year)}の切り口の頂点`).toBeGreaterThanOrEqual(cut.thinned.points.length);
       const ends = [coords[0]!, coords[coords.length - 1]!];
       const near = (p: LonLat, q: LonLat) => Math.hypot(p[0] - q[0], p[1] - q[1]) < END_TOLERANCE_DEG;
       const first = cut.points[0]!;
       const last = cut.points[cut.points.length - 1]!;
       const forward = near(ends[0]!, first) && near(ends[1]!, last);
-      expect(forward || (near(ends[0]!, last) && near(ends[1]!, first)), `${yearText(year)}の切り口の端が境の端の点のそば`).toBe(true);
+      expect(forward || (near(ends[0]!, last) && near(ends[1]!, first)), `${whenText(year)}の切り口の端が境の端の点のそば`).toBe(true);
       const [atFirst, atLast] = forward ? ends : [ends[1]!, ends[0]!];
       return {
         deviationM: Math.max(maxDeviationM(cut.points, coords, false), maxDeviationM(coords, cut.points, false)),
         endOffsetsM: [distanceToSegmentM(atFirst!, first, first), distanceToSegmentM(atLast!, last, last)],
       };
     };
-    const msSeam = seam(MS_SPLIT, featureAtYear(saved, MS_SPLIT, MATO_GROSSO), ms, CUTS[0]!);
-    const toSeam = seam(TO_SPLIT, featureAtYear(saved, TO_SPLIT, GOIAS), to, CUTS[1]!);
+    const msSeam = seam(MS_SPLIT, featureAtTime(saved, MS_SPLIT, MATO_GROSSO), ms, CUTS[0]!);
+    const toSeam = seam(TO_SPLIT, featureAtTime(saved, TO_SPLIT, GOIAS), to, CUTS[1]!);
     // 元の地物が残ったのは北（マットグロッソ）と南（ゴイアス）の片。
     const meanLat = (rings: LonLat[][]) => rings[0]!.reduce((s, p) => s + p[1], 0) / rings[0]!.length;
-    expect(meanLat(ringsAt(saved, MS_SPLIT, featureAtYear(saved, MS_SPLIT, MATO_GROSSO), RING_KIND.Territory))).toBeGreaterThan(
+    expect(meanLat(ringsAt(saved, MS_SPLIT, featureAtTime(saved, MS_SPLIT, MATO_GROSSO), RING_KIND.Territory))).toBeGreaterThan(
       meanLat(ringsAt(saved, MS_SPLIT, ms, RING_KIND.Territory)),
     );
-    expect(meanLat(ringsAt(saved, TO_SPLIT, featureAtYear(saved, TO_SPLIT, GOIAS), RING_KIND.Territory))).toBeLessThan(
+    expect(meanLat(ringsAt(saved, TO_SPLIT, featureAtTime(saved, TO_SPLIT, GOIAS), RING_KIND.Territory))).toBeLessThan(
       meanLat(ringsAt(saved, TO_SPLIT, to, RING_KIND.Territory)),
     );
     // 1950 年は始まりのファイルと同じ。
-    expect(historicalShapeProblems(pristine, saved, START), `${yearText(START)}の姿が始まりのファイルと同じ（共有境の細分のみ許す）`).toEqual([]);
+    expect(historicalShapeProblems(pristine, saved, START), `${whenText(START)}の姿が始まりのファイルと同じ（共有境の細分のみ許す）`).toEqual([]);
     console.log(
       `[09-brazil] 打った点: 連邦直轄区 ${String(DF_RING.points.length)}（84 から）、分断線 ${String(CUTS[0]!.clicks.length)}（289 から）と ${String(CUTS[1]!.clicks.length)}（257 から）。` +
         `Natural Earth の境とのずれの最大: 連邦直轄区 ${(dfDeviation / 1000).toFixed(2)} km、` +

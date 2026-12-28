@@ -13,7 +13,7 @@ import { sameLandAcrossSeam } from '../../src/domain/promotion/subtract-across-s
 import type { Ring } from '../../src/domain/ring';
 import { getCalendar } from '../../src/domain/time/calendar';
 import { compare } from '../../src/domain/time/normalized';
-import { timePointYear } from '../../src/domain/time/time-point';
+import { timePointYear, type TimePoint } from '../../src/domain/time/time-point';
 import type { VertexStore } from '../../src/domain/vertex';
 import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
 
@@ -111,9 +111,8 @@ function compareRing(
 }
 
 /** 旧年以前の錨は増減させない。次の年の錨のために後の終わりを打つのは許す。 */
-function historicalAnchors(root: DomainProject, year: number): string {
+function historicalAnchors(root: DomainProject, at: TimePoint): string {
   const cal = getCalendar(root.settings.calendarId);
-  const at = timePointYear(year);
   const rows = root.histories.flatMap((h) => {
     const entries = h.series.entries.filter((e) => compare(e.start, at, cal) <= 0).map((e) => ({
       id: e.anchor.id,
@@ -126,13 +125,13 @@ function historicalAnchors(root: DomainProject, year: number): string {
 }
 
 /** 録画前後でより古い年の一致が崩れた理由。空なら、その年の全差分が共有境界の自動細分化で説明できる。 */
-export function historicalShapeProblems(before: DomainProject, after: DomainProject, year: number): string[] {
-  const t = timePointYear(year);
+export function historicalShapeProblems(before: DomainProject, after: DomainProject, when: number | TimePoint): string[] {
+  const t = typeof when === 'number' ? timePointYear(when) : when;
   const old = featuresAt(before, t);
   const now = featuresAt(after, t);
   const original = verticesAt(before, t);
   const saved = verticesAt(after, t);
-  if (historicalAnchors(before, year) !== historicalAnchors(after, year)) return ['古い年の錨が変わった'];
+  if (historicalAnchors(before, t) !== historicalAnchors(after, t)) return ['古い年の錨が変わった'];
   const oldIds = old.map((f) => f.id).sort();
   const newIds = now.map((f) => f.id).sort();
   if (!sameList(oldIds, newIds) || new Set(oldIds).size !== oldIds.length) return ['古い年の地物の集合が変わった'];

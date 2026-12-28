@@ -8,6 +8,8 @@
 //   node derle-import/tools/rebuild.mjs                        → derle-world-full.gimoza
 //   node derle-import/tools/rebuild.mjs --target-vertices=16500 → derle-world.gimoza
 //   node derle-import/tools/rebuild.mjs --out=試作.gimoza       → 名前を指定して書き出す
+//   node derle-import/tools/rebuild.mjs --svg=<パス> --out=試作.gimoza
+//     → 別の SVG から作る（パスは実行した場所から見る）。省くと `イラレ出界図BUR080809.svg` を使う
 //
 // 書き出したら整合性チェックを掛けること:
 //   npx vite-node derle-import/tools/diagnose-consistency.ts derle-world-full.gimoza
@@ -20,7 +22,6 @@ import { chromium } from 'playwright';
 const here = dirname(fileURLToPath(import.meta.url));
 const importDir = resolve(here, '..');
 const visualizer = resolve(importDir, '../../derle-map-visualizer/index.html');
-const sourceSvg = resolve(importDir, 'イラレ出界図BUR080809.svg');
 
 const argOf = (name) => {
   const hit = process.argv.slice(2).find((a) => a.startsWith(`--${name}=`));
@@ -30,6 +31,13 @@ const rawTarget = argOf('target-vertices');
 const targetVertices = rawTarget === null ? null : Number(rawTarget);
 if (targetVertices !== null && !(targetVertices > 0)) {
   console.error('--target-vertices には正の数を指定してください。');
+  process.exit(1);
+}
+const svgArg = argOf('svg');
+const sourceSvg = svgArg === null ? resolve(importDir, 'イラレ出界図BUR080809.svg') : resolve(svgArg);
+// 既定の出力名は元からある実データなので、別の SVG から作ったもので上書きしない。
+if (svgArg !== null && argOf('out') === null) {
+  console.error('--svg を指定するときは、--out で書き出す名前も指定してください。');
   process.exit(1);
 }
 const outName = argOf('out') ?? (targetVertices === null ? 'derle-world-full.gimoza' : 'derle-world.gimoza');
@@ -76,6 +84,7 @@ await page.evaluate((target) => {
         edges: basePass.edges,
         polygons: basePass.polygons,
         types: basePass.types,
+        seamGroups: basePass.seamGroups,
         svgDoc: state.svgDoc,
         countryPolygons: countryPass,
         options: target === null

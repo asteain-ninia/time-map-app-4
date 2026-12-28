@@ -56,10 +56,10 @@ import {
 import { recordScenario } from './recorder';
 import {
   anchorSpans,
-  childIdsAtYear,
+  childIdsAtTime,
   expectSampleFileClean,
-  featureAtYear,
-  featuresAtYear,
+  featureAtTime,
+  featuresAtTime,
   frameMapAt,
   openSample,
   publishSampleFiles,
@@ -67,10 +67,11 @@ import {
   readSavedSample,
   sampleStartIn,
   setListHeight,
-  topLevelIdsAtYear,
-  yearDigest,
+  topLevelIdsAtTime,
+  timeDigest,
 } from './sample';
-import { saveAsFromMenu, stepYear, yearText } from './steps';
+import { saveAsFromMenu, stepYear } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '17-neutral-zone';
 const SAVED_FILE = '17-neutral-zone-after.gimoza';
@@ -177,8 +178,8 @@ function areaKm2(project: DomainProject, year: number, feature: Feature): number
 
 /** その年の、その名前の地物（1 つに決まること）。 */
 function byName(project: DomainProject, year: number, name: string): Feature {
-  const found = featuresAtYear(project, year).filter((f) => f.attributes.name === name);
-  expect(found, `${yearText(year)}の ${name}`).toHaveLength(1);
+  const found = featuresAtTime(project, year).filter((f) => f.attributes.name === name);
+  expect(found, `${whenText(year)}の ${name}`).toHaveLength(1);
   return found[0]!;
 }
 
@@ -188,8 +189,8 @@ recordScenario(SAMPLE_ID, {
     await openSample(page, files, { sampleId: SAMPLE_ID, year: BEFORE });
     // 間引いた分断線と押す所を、始まりのファイルに照らして確かめる。
     const pristine = readProjectFile(sampleStartIn(files, SAMPLE_ID).pristinePath);
-    const zone = ringsOf(pristine, BEFORE, featureAtYear(pristine, BEFORE, ZONE));
-    const kuwait = ringsOf(pristine, BEFORE, featureAtYear(pristine, BEFORE, KUWAIT));
+    const zone = ringsOf(pristine, BEFORE, featureAtTime(pristine, BEFORE, ZONE));
+    const kuwait = ringsOf(pristine, BEFORE, featureAtTime(pristine, BEFORE, KUWAIT));
     const pts = CUT.points;
     expect(pts.length, '分断線の点の数').toBeLessThanOrEqual(30);
     expect(zone.some((r) => insideRing(pts[0]!, r)) || zone.some((r) => insideRing(pts[pts.length - 1]!, r)), '分断線の両端が面の外').toBe(false);
@@ -224,7 +225,7 @@ recordScenario(SAMPLE_ID, {
     const ledger = page.getByTestId('ledger-scroller');
 
     // 1. 1969 年の姿。地図で中立地帯を選び、名前・種別・上位領域（最上位）を見せる。
-    ctx.mark(`${yearText(BEFORE)}の姿`);
+    ctx.mark(`${whenText(BEFORE)}の姿`);
     await ctx.pause(2000);
     await ctx.click(await ctx.mapPoint(PICK.zoneSouth), { label: '地図で中立地帯を選ぶ' });
     await expect(active).toHaveText(ZONE);
@@ -240,7 +241,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(600);
 
     // 2. 1970 年: 協定の線で中立地帯を分割する。板が既定で選ぶ北の片（大きい方。札の方角は「北西」）が中立地帯として残る。
-    await stepYear(ctx, 1, SPLIT, { label: `${yearText(SPLIT)}へ` });
+    await stepYear(ctx, 1, SPLIT, { label: `${whenText(SPLIT)}へ` });
     await ctx.pause(1200);
     await splitFace(ctx, { pick: PICK.zoneSouth, points: CUT.points.map(asWorld), keep: 'default', value: SOUTH });
     const southId = await featureIdInLedger(ctx, SOUTH.name);
@@ -288,10 +289,10 @@ recordScenario(SAMPLE_ID, {
     await pickTool(ctx, 'edit.select', { label: '選択の道具に戻す（見比べ）' });
     await ctx.press('Escape');
     await expect(active).toHaveText('');
-    await stepYear(ctx, -1, BEFORE, { label: `${yearText(BEFORE)}へ戻る` });
+    await stepYear(ctx, -1, BEFORE, { label: `${whenText(BEFORE)}へ戻る` });
     await expect(ledger.getByText(ZONE_NAME, { exact: true })).toBeVisible();
     await ctx.pause(2500);
-    await stepYear(ctx, 1, SPLIT, { label: `${yearText(SPLIT)}へ進む` });
+    await stepYear(ctx, 1, SPLIT, { label: `${whenText(SPLIT)}へ進む` });
     await expect(ledger.getByText(SAUDI.name, { exact: true })).toBeVisible();
     await ctx.pause(2500);
 
@@ -300,32 +301,32 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(SPLIT));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(SPLIT));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // データ整合性チェックの食い違い 0 ほか。
     expectSampleFileClean(report);
     // 1969 年は始まりのファイルと同じ（クウェートと中立地帯がどちらも最上位で、境の 45 点を同じ頂点で引く）。
-    expect(yearDigest(saved, BEFORE), `${yearText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, BEFORE));
-    expect(topLevelIdsAtYear(saved, BEFORE)).toEqual([KUWAIT, ZONE].sort());
-    const kuwait1969 = featureAtYear(saved, BEFORE, KUWAIT);
-    const zone1969 = featureAtYear(saved, BEFORE, ZONE);
+    expect(timeDigest(saved, BEFORE), `${whenText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, BEFORE));
+    expect(topLevelIdsAtTime(saved, BEFORE)).toEqual([KUWAIT, ZONE].sort());
+    const kuwait1969 = featureAtTime(saved, BEFORE, KUWAIT);
+    const zone1969 = featureAtTime(saved, BEFORE, ZONE);
     if (kuwait1969.kind !== FEATURE_KIND.Leaf || zone1969.kind !== FEATURE_KIND.Leaf) throw new Error('面ではない');
     const zoneIds = new Set(zone1969.shape.rings.flatMap((r) => r.vertexIds));
     expect(kuwait1969.shape.rings.flatMap((r) => r.vertexIds).filter((id) => zoneIds.has(id)), '1969 年の北の境の共有頂点').toHaveLength(45);
     // 1970 年: 面はクウェートと南の片の 2 つ。中立地帯は無い。
-    const leaves1970 = featuresAtYear(saved, SPLIT).filter((f) => f.kind === FEATURE_KIND.Leaf);
+    const leaves1970 = featuresAtTime(saved, SPLIT).filter((f) => f.kind === FEATURE_KIND.Leaf);
     expect(leaves1970.map((f) => f.attributes.name).sort()).toEqual([KUWAIT_NAME, SOUTH.name].sort());
-    expect(featuresAtYear(saved, SPLIT).map((f) => f.attributes.name)).not.toContain(ZONE_NAME);
+    expect(featuresAtTime(saved, SPLIT).map((f) => f.attributes.name)).not.toContain(ZONE_NAME);
     const kuwait1970 = byName(saved, SPLIT, KUWAIT_NAME);
     const south = byName(saved, SPLIT, SOUTH.name);
     const saudi = byName(saved, SPLIT, SAUDI.name);
     expect(kuwait1970.kindLabel).toBe(KUWAIT_KIND);
     // クウェートは最上位。南の片はサウジアラビアの下で、サウジアラビアは 1970 年からの集約地物（最上位）。
-    expect(topLevelIdsAtYear(saved, SPLIT)).toEqual([String(kuwait1970.id), String(saudi.id)].sort());
+    expect(topLevelIdsAtTime(saved, SPLIT)).toEqual([String(kuwait1970.id), String(saudi.id)].sort());
     expect(saudi.kind).toBe(FEATURE_KIND.Aggregate);
     expect(saudi.kindLabel).toBe(SAUDI.kind);
     expect(anchorSpans(saved, String(saudi.id)), 'サウジアラビアの錨').toEqual([[SPLIT, null]]);
-    expect(childIdsAtYear(saved, SPLIT, asFeatureId(String(saudi.id)))).toEqual([String(south.id)]);
+    expect(childIdsAtTime(saved, SPLIT, asFeatureId(String(saudi.id)))).toEqual([String(south.id)]);
     expect(south.kindLabel).toBe(SOUTH.kind);
     expect(anchorSpans(saved, String(south.id)), '南の片の錨').toEqual([[SPLIT, null]]);
     // 残ったのは北の片（新しい地物の南の片は、分割の線より南）。

@@ -50,8 +50,8 @@ import {
   anchorSpans,
   expectDrilledHoleShared,
   expectSampleFileClean,
-  featureAtYear,
-  featuresAtYear,
+  featureAtTime,
+  featuresAtTime,
   frameMapAt,
   openSample,
   publishSampleFiles,
@@ -59,9 +59,10 @@ import {
   readSavedSample,
   sampleStartIn,
   setListHeight,
-  topLevelIdsAtYear,
+  topLevelIdsAtTime,
 } from './sample';
-import { jumpYear, moveMapTo, saveAsFromMenu, yearText } from './steps';
+import { jumpYear, moveMapTo, saveAsFromMenu } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '15-berlin';
 const SAVED_FILE = '15-berlin-after.gimoza';
@@ -134,7 +135,7 @@ function ringsOf(project: DomainProject, year: number, feature: Feature, kind?: 
 
 /** 線の頂点の座標。 */
 function lineOf(project: DomainProject, year: number, id: string): LonLat[] {
-  const f = featureAtYear(project, year, id);
+  const f = featureAtTime(project, year, id);
   if (f.kind !== FEATURE_KIND.Line) throw new Error(`${id} が線ではない`);
   const store = verticesAt(project, timePointYear(year)).byId;
   return f.vertexIds.map((v): LonLat => {
@@ -156,7 +157,7 @@ function insideRing(p: LonLat, ring: readonly LonLat[]): boolean {
 
 /** 面の内側か（領域の輪のどれかの内側で、穴の内側でない）。 */
 function insideFace(project: DomainProject, year: number, id: string, p: WorldPos): boolean {
-  const f = featureAtYear(project, year, id);
+  const f = featureAtTime(project, year, id);
   const q = asLonLat(p);
   return ringsOf(project, year, f, RING_KIND.Territory).some((r) => insideRing(q, r)) && !ringsOf(project, year, f, RING_KIND.Hole).some((r) => insideRing(q, r));
 }
@@ -187,8 +188,8 @@ function ringOnPlanetKm2(project: DomainProject, ring: readonly LonLat[]): numbe
 
 /** その年の、その名前の地物（1 つに決まること）。 */
 function byName(project: DomainProject, year: number, name: string): Feature {
-  const found = featuresAtYear(project, year).filter((f) => f.attributes.name === name);
-  expect(found, `${yearText(year)}の ${name}`).toHaveLength(1);
+  const found = featuresAtTime(project, year).filter((f) => f.attributes.name === name);
+  expect(found, `${whenText(year)}の ${name}`).toHaveLength(1);
   return found[0]!;
 }
 
@@ -238,7 +239,7 @@ recordScenario(SAMPLE_ID, {
     if (wallPick === undefined) throw new Error('壁を押す所を準備で決めていない');
 
     // 1. 1949 年の姿。地図で東ドイツを選び、名前と上位領域（最上位）を見せる。
-    ctx.mark(`${yearText(FOUNDED)}の姿`);
+    ctx.mark(`${whenText(FOUNDED)}の姿`);
     await ctx.pause(2000);
     await ctx.click(await ctx.mapPoint(PICK.gdr), { label: '地図で東ドイツを選ぶ' });
     await expect(active).toHaveText(GDR);
@@ -267,7 +268,7 @@ recordScenario(SAMPLE_ID, {
     await moveMapTo(ctx, VIEW.whole.center, wholeZoom, '全体へ戻る');
 
     // 3. 1957 年: 連邦共和国とザール保護領を結ぶ（連邦共和国を先に押して、その値を引き継ぐ）。
-    await jumpYear(ctx, SAAR_JOINS, { label: `${yearText(SAAR_JOINS)}へ` });
+    await jumpYear(ctx, SAAR_JOINS, { label: `${whenText(SAAR_JOINS)}へ` });
     await ctx.pause(1200);
     await mergeOnMap(ctx, {
       picks: [
@@ -283,27 +284,27 @@ recordScenario(SAMPLE_ID, {
     // 4. 1961 年: ベルリンへ寄って壁を見せ、1960 年へ戻って壁が無いことを見せる。
     await pickTool(ctx, 'edit.select', { label: '選択の道具に戻す（1961 年）' });
     await ctx.press('Escape');
-    await jumpYear(ctx, WALL_BUILT, { label: `${yearText(WALL_BUILT)}へ` });
+    await jumpYear(ctx, WALL_BUILT, { label: `${whenText(WALL_BUILT)}へ` });
     await expect(ledger.getByText(WALL_NAME, { exact: true })).toBeVisible();
     await moveMapTo(ctx, VIEW.berlin.center, berlinZoom, 'ベルリンへ寄って壁を見せる');
     await ctx.pause(2500);
-    await jumpYear(ctx, WALL_BUILT - 1, { label: `${yearText(WALL_BUILT - 1)}へ戻る` });
+    await jumpYear(ctx, WALL_BUILT - 1, { label: `${whenText(WALL_BUILT - 1)}へ戻る` });
     await expect(ledger.getByText(WALL_NAME, { exact: true })).toHaveCount(0);
     await ctx.pause(2500);
 
     // 5. 1990 年: 壁を選んで、1990 年に終わったことにする。
-    await jumpYear(ctx, REUNIFIED, { label: `${yearText(REUNIFIED)}へ` });
+    await jumpYear(ctx, REUNIFIED, { label: `${whenText(REUNIFIED)}へ` });
     await ctx.pause(1000);
     await ctx.click(await ctx.mapPoint(wallPick), { label: '地図で壁を選ぶ' });
     await expect(active).toHaveText(WALL);
     const endHere = page.getByTestId('end-here');
     await ctx.scrollUntilVisible(endHere, panelBody, { label: '選んだ地物の欄を巻く' });
-    await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(yearText(REUNIFIED)));
+    await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(whenText(REUNIFIED)));
     await ctx.pause(800);
     // 下位領域を持たない線は、確認の板を出さずにすぐ終わる（筋書きの「確認の画面」は出ない）。
     await ctx.click(endHere, { label: '終わったことにする' });
     await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
-    await expect(status).toContainText(PROPERTY_STRINGS.endHereDone(WALL_NAME, yearText(REUNIFIED)));
+    await expect(status).toContainText(PROPERTY_STRINGS.endHereDone(WALL_NAME, whenText(REUNIFIED)));
     await ctx.pause(2500);
     await ctx.press('Escape');
     await expect(ledger.getByText(WALL_NAME, { exact: true })).toHaveCount(0);
@@ -326,7 +327,7 @@ recordScenario(SAMPLE_ID, {
     await pickTool(ctx, 'edit.select', { label: '選択の道具に戻す（見比べ）' });
     await ctx.press('Escape');
     for (const year of [SAAR_JOINS - 1, SAAR_JOINS, WALL_BUILT, REUNIFIED - 1, REUNIFIED]) {
-      await jumpYear(ctx, year, { label: `${yearText(year)}を見る` });
+      await jumpYear(ctx, year, { label: `${whenText(year)}を見る` });
       await ctx.pause(2200);
     }
 
@@ -335,21 +336,21 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(REUNIFIED));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(REUNIFIED));
     const { report, saved } = readSavedSample(files, SAMPLE_ID);
     const westBerlin = byName(saved, FOUNDED, WEST_BERLIN.name);
     const wb = String(westBerlin.id);
     // データ整合性チェックの食い違い 0 ほか（形の検査は、同じ座標に別の頂点があっても落とす）。
     expectSampleFileClean(report);
     const leafNames = (year: number) =>
-      featuresAtYear(saved, year)
+      featuresAtTime(saved, year)
         .filter((f) => f.kind === FEATURE_KIND.Leaf)
         .map((f) => f.attributes.name)
         .sort();
     // 1949〜1956 年: 面は 4 つで、どれも最上位。
     for (const year of [FOUNDED, SAAR_JOINS - 1]) {
-      expect(leafNames(year), `${yearText(year)}の面`).toEqual([FRG_NAME, GDR_NAME, SAAR_NAME, WEST_BERLIN.name].sort());
-      expect(topLevelIdsAtYear(saved, year).length, `${yearText(year)}の最上位の数`).toBe(featuresAtYear(saved, year).filter((f) => f.kind === FEATURE_KIND.Leaf).length);
+      expect(leafNames(year), `${whenText(year)}の面`).toEqual([FRG_NAME, GDR_NAME, SAAR_NAME, WEST_BERLIN.name].sort());
+      expect(topLevelIdsAtTime(saved, year).length, `${whenText(year)}の最上位の数`).toBe(featuresAtTime(saved, year).filter((f) => f.kind === FEATURE_KIND.Leaf).length);
     }
     // 西ベルリン: 1949 年から、輪は 1 本で頂点は打った点の数、種別は「連合国の占領地区」。
     expect(anchorSpans(saved, wb)[0]?.[0]).toBe(FOUNDED);
@@ -359,7 +360,7 @@ recordScenario(SAMPLE_ID, {
     expect(wbRings[0]).toHaveLength(RING.points.length);
     // 東ドイツの 1949 年と 1989 年の姿に穴が 1 つあり、西ベルリンの外周と同じ頂点の輪。西ベルリンの頂点は打った点のそば。
     for (const year of [FOUNDED, REUNIFIED - 1]) {
-      expect(expectDrilledHoleShared(saved, year, GDR, wb), `${yearText(year)}の穴の頂点`).toBe(RING.points.length);
+      expect(expectDrilledHoleShared(saved, year, GDR, wb), `${whenText(year)}の穴の頂点`).toBe(RING.points.length);
     }
     for (const [i, p] of RING.points.entries()) {
       const nearest = Math.min(...wbRings[0]!.map((q) => Math.hypot(q[0] - p[0], q[1] - p[1])));
@@ -367,21 +368,21 @@ recordScenario(SAMPLE_ID, {
     }
     // 1957〜1989 年: 面は連邦共和国（ザールを含む）・東ドイツ・西ベルリンの 3 つ。ザールは無い。
     for (const year of [SAAR_JOINS, REUNIFIED - 1]) {
-      expect(leafNames(year), `${yearText(year)}の面`).toEqual([FRG_NAME, GDR_NAME, WEST_BERLIN.name].sort());
-      expect(insideFace(saved, year, String(byName(saved, year, FRG_NAME).id), PICK.saar), `${yearText(year)}の連邦共和国にザールが入る`).toBe(true);
+      expect(leafNames(year), `${whenText(year)}の面`).toEqual([FRG_NAME, GDR_NAME, WEST_BERLIN.name].sort());
+      expect(insideFace(saved, year, String(byName(saved, year, FRG_NAME).id), PICK.saar), `${whenText(year)}の連邦共和国にザールが入る`).toBe(true);
     }
-    expect(featuresAtYear(saved, SAAR_JOINS).map((f) => String(f.id))).not.toContain(SAAR);
+    expect(featuresAtTime(saved, SAAR_JOINS).map((f) => String(f.id))).not.toContain(SAAR);
     // 1990 年: 面は「ドイツ連邦共和国」の 1 つだけで、穴が無い。種別は「連邦共和国」。
     expect(leafNames(REUNIFIED)).toEqual([FRG_NAME]);
     const germany = byName(saved, REUNIFIED, FRG_NAME);
     expect(germany.kindLabel).toBe(FRG_KIND);
     expect(ringsOf(saved, REUNIFIED, germany, RING_KIND.Hole), '1990 年の穴').toHaveLength(0);
-    expect(topLevelIdsAtYear(saved, REUNIFIED)).toEqual([String(germany.id)]);
+    expect(topLevelIdsAtTime(saved, REUNIFIED)).toEqual([String(germany.id)]);
     // 壁: 1961 年から 1989 年まで（1990 年には無い）。頂点は 569。
-    expect(featuresAtYear(saved, WALL_BUILT - 1).map((f) => String(f.id))).not.toContain(WALL);
+    expect(featuresAtTime(saved, WALL_BUILT - 1).map((f) => String(f.id))).not.toContain(WALL);
     expect(lineOf(saved, WALL_BUILT, WALL)).toHaveLength(569);
     expect(lineOf(saved, REUNIFIED - 1, WALL)).toHaveLength(569);
-    expect(featuresAtYear(saved, REUNIFIED).map((f) => String(f.id))).not.toContain(WALL);
+    expect(featuresAtTime(saved, REUNIFIED).map((f) => String(f.id))).not.toContain(WALL);
     // 面積（地球の上）: 1989 年の 3 つの和と 1990 年の 1 つは同じ。
     const sum1989 = [FRG_NAME, GDR_NAME, WEST_BERLIN.name].reduce((s, n) => s + areaKm2(saved, REUNIFIED - 1, byName(saved, REUNIFIED - 1, n)), 0);
     const area1990 = areaKm2(saved, REUNIFIED, germany);

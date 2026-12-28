@@ -36,14 +36,15 @@ import { recordScenario, type ScenarioContext } from './recorder';
 import {
   anchorSpans,
   expectSampleFileClean,
-  featuresAtYear,
+  featuresAtTime,
   frameMapAt,
   openSample,
   publishSampleFiles,
   readSavedSample,
   setListHeight,
 } from './sample';
-import { jumpYear, saveAsFromMenu, stepYear, yearText } from './steps';
+import { jumpYear, saveAsFromMenu, stepYear } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '26-maglev';
 const SAVED_FILE = '26-maglev-after.gimoza';
@@ -106,23 +107,23 @@ async function typeStartYear(ctx: ScenarioContext, from: number, to: number): Pr
 async function postpone(ctx: ScenarioContext, change: { readonly from: number; readonly to: number; readonly memo: string }, kind?: string): Promise<void> {
   const { page } = ctx;
   const { from, to } = change;
-  await expect(page.getByTestId('timeline-current')).toHaveText(yearText(from));
+  await expect(page.getByTestId('timeline-current')).toHaveText(whenText(from));
   await expect(page.getByTestId('app-active-feature')).toHaveText(TOKYO_NAGOYA.id);
   if (kind !== undefined) await typeIntoProperty(ctx, 'kindLabel', kind, { label: '種別を未定に' });
-  await appendToMemo(ctx, change.memo, { label: `作業メモに書き足す（${yearText(to)}）`, delayMs: 35 });
+  await appendToMemo(ctx, change.memo, { label: `作業メモに書き足す（${whenText(to)}）`, delayMs: 35 });
   await ctx.pause(1200);
   // 表示中の年が開始年なので、新しい錨は作成されず、今の錨が上書きされる。
-  await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(from)), RESULT_STRINGS.done(kind === undefined ? COMMAND_LABEL_TEXT.editNote : COMMAND_LABEL_TEXT.edit), {
-    label: `作業メモを保存（${yearText(to)}）`,
+  await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(from)), RESULT_STRINGS.done(kind === undefined ? COMMAND_LABEL_TEXT.editNote : COMMAND_LABEL_TEXT.edit), {
+    label: `作業メモを保存（${whenText(to)}）`,
   });
-  await openInterval(ctx, yearText(to));
+  await openInterval(ctx, whenText(to));
   await typeStartYear(ctx, from, to);
-  await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelPlain, RESULT_STRINGS.done(COMMAND_LABEL_TEXT.interval), { label: `開始年を保存（${yearText(to)}）` });
+  await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelPlain, RESULT_STRINGS.done(COMMAND_LABEL_TEXT.interval), { label: `開始年を保存（${whenText(to)}）` });
   // 表示中の年より新しい年に始まるようになったので、線は地図から無くなる。選択は残る。
   await expect(page.getByTestId('property-absent')).toBeVisible();
   await expect(page.getByTestId(`feature-list-item-${TOKYO_NAGOYA.id}`)).toHaveCount(0);
   await ctx.pause(2000);
-  await jumpYear(ctx, to, { label: `${yearText(to)}へ` });
+  await jumpYear(ctx, to, { label: `${whenText(to)}へ` });
   await expect(page.getByTestId('app-active-feature')).toHaveText(TOKYO_NAGOYA.id);
   await expect(page.getByTestId('property-absent')).toHaveCount(0);
   await ctx.pause(1500);
@@ -130,7 +131,7 @@ async function postpone(ctx: ScenarioContext, change: { readonly from: number; r
 
 /** その年の、その名前の線（無ければ undefined）。 */
 function lineAt(project: DomainProject, year: number, name: string): LineFeature | undefined {
-  return featuresAtYear(project, year).find((f): f is LineFeature => f.kind === FEATURE_KIND.Line && f.attributes.name === name);
+  return featuresAtTime(project, year).find((f): f is LineFeature => f.kind === FEATURE_KIND.Line && f.attributes.name === name);
 }
 
 recordScenario(SAMPLE_ID, {
@@ -149,17 +150,17 @@ recordScenario(SAMPLE_ID, {
     const { page } = ctx;
     const active = page.getByTestId('app-active-feature');
     const row = (id: string) => page.getByTestId(`feature-list-item-${id}`);
-    const jumpAndLook = async (year: number, ms: number, label = `${yearText(year)}へ`): Promise<void> => {
+    const jumpAndLook = async (year: number, ms: number, label = `${whenText(year)}へ`): Promise<void> => {
       await jumpYear(ctx, year, { label });
       await ctx.pause(ms);
     };
 
     // 1. 時間を進めて、線が現れるのを見せる（最初の計画: 2025 年に開業）。
-    ctx.mark(`${yearText(2012)}の姿`);
+    ctx.mark(`${whenText(2012)}の姿`);
     await ctx.pause(1500);
     await jumpAndLook(2013, 1500);
     await jumpAndLook(2024, 1500);
-    await stepYear(ctx, 1, 2025, { label: `${yearText(2025)}へ進む` });
+    await stepYear(ctx, 1, 2025, { label: `${whenText(2025)}へ進む` });
     await ctx.pause(2000);
 
     // 2. 2010 年の発表: 品川〜名古屋の開始年を 2027 年にする。
@@ -192,14 +193,14 @@ recordScenario(SAMPLE_ID, {
     // 4. 2016 年の決定: 名古屋〜大阪の開始年を 2037 年にする。変更した後も 2045 年に線があるので、まとめて保存できる。
     await appendToMemo(ctx, OSAKA_MEMO, { label: '名古屋〜大阪の作業メモを書く', delayMs: 35 });
     await ctx.pause(1200);
-    await openInterval(ctx, yearText(OSAKA_EARLIEST));
+    await openInterval(ctx, whenText(OSAKA_EARLIEST));
     await typeStartYear(ctx, OSAKA_FIRST, OSAKA_EARLIEST);
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(OSAKA_FIRST)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.edit), { label: '作業メモと開始年を保存' });
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(OSAKA_FIRST)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.edit), { label: '作業メモと開始年を保存' });
     await expect(page.getByTestId('save-button')).toBeDisabled();
     await jumpAndLook(OSAKA_EARLIEST, 1800);
 
     // 5. 2024 年と 2025 年の発表: 品川〜名古屋の開始年を 2034 年、2035 年にする。
-    await jumpAndLook(TO_2034.from, 500, `${yearText(TO_2034.from)}へ戻る`);
+    await jumpAndLook(TO_2034.from, 500, `${whenText(TO_2034.from)}へ戻る`);
     await ctx.press('Escape');
     await expect(active).toHaveText('');
     await ctx.click(await ctx.mapPoint(ON_LINE), { label: '地図で品川〜名古屋をもう一度選ぶ' });
@@ -211,19 +212,19 @@ recordScenario(SAMPLE_ID, {
     await ctx.press('Escape', { label: '選びを外す（見比べ）' });
     await expect(active).toHaveText('');
     for (const year of [TO_2027.to, TO_2034.to]) {
-      await jumpAndLook(year, 1500, `${yearText(year)}を見る`);
+      await jumpAndLook(year, 1500, `${whenText(year)}を見る`);
       await expect(row(TOKYO_NAGOYA.id)).toHaveCount(0);
     }
-    await jumpAndLook(TO_2035.to, 1500, `${yearText(TO_2035.to)}を見る`);
+    await jumpAndLook(TO_2035.to, 1500, `${whenText(TO_2035.to)}を見る`);
     await expect(row(TOKYO_NAGOYA.id)).toHaveCount(1);
-    await jumpAndLook(OSAKA_EARLIEST, 2000, `${yearText(OSAKA_EARLIEST)}を見る`);
+    await jumpAndLook(OSAKA_EARLIEST, 2000, `${whenText(OSAKA_EARLIEST)}を見る`);
 
     // 7. 保存する（ファイル → 名前を付けて保存）。
     await saveAsFromMenu(ctx, SAVED_FILE, { label: '名前を付けて保存' });
     await ctx.pause(2000);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(OSAKA_EARLIEST));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(OSAKA_EARLIEST));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     expectSampleFileClean(report);
     // 歴史の錨は、開始年を何度変更しても 1 件ずつ。
@@ -232,7 +233,7 @@ recordScenario(SAMPLE_ID, {
     if (osaka === undefined) throw new Error('名古屋〜大阪の線が無い');
     expect(anchorSpans(saved, String(osaka.id))).toEqual([[OSAKA_EARLIEST, null]]);
     // 古い予定の年には線が残っていない。
-    for (const year of [TO_2027.from, TO_2027.to, TO_2034.to]) expect(lineAt(saved, year, TOKYO_NAGOYA.name), yearText(year)).toBeUndefined();
+    for (const year of [TO_2027.from, TO_2027.to, TO_2034.to]) expect(lineAt(saved, year, TOKYO_NAGOYA.name), whenText(year)).toBeUndefined();
     expect(lineAt(saved, OSAKA_EARLIEST - 1, NAGOYA_OSAKA.name)).toBeUndefined();
     // 名前・種別・作業メモ。
     const nagoya = lineAt(saved, TO_2035.to, TOKYO_NAGOYA.name)!;

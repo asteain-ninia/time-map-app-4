@@ -46,19 +46,20 @@ import { appendToMemo } from './memo-display';
 import { recordScenario, type ScenarioContext } from './recorder';
 import {
   anchorSpans,
-  childIdsAtYear,
+  childIdsAtTime,
   expectSampleFileClean,
-  featureAtYear,
+  featureAtTime,
   frameMapAt,
   openSample,
   publishSampleFiles,
   readSavedSample,
   setListHeight,
   shapeDigest,
-  topLevelIdsAtYear,
-  yearDigest,
+  topLevelIdsAtTime,
+  timeDigest,
 } from './sample';
-import { jumpYear, saveAsFromMenu, yearText } from './steps';
+import { jumpYear, saveAsFromMenu } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '24-bir-tawil';
 const SAVED_FILE = '24-bir-tawil-after.gimoza';
@@ -98,7 +99,7 @@ const VIEW_HEIGHT_DEG = 3;
 
 /** 一覧で地物に印を付け、［所属変更を確定］で「所属を変更」の画面を開く（ツールが［⇄ 所属］でなければ替える）。 */
 async function openReparentOf(ctx: ScenarioContext, id: string, name: string, year: number): Promise<void> {
-  const suffix = `（${name}・${yearText(year)}）`;
+  const suffix = `（${name}・${whenText(year)}）`;
   await markInLedger(ctx, id, 1, { label: `印を付ける${suffix}` });
   await ctx.pause(500);
   if ((await ctx.page.getByTestId('tool-edit.reparent').getAttribute('aria-pressed')) !== 'true') {
@@ -121,9 +122,9 @@ async function expectMoved(ctx: ScenarioContext, id: string): Promise<void> {
 async function moveUnder(ctx: ScenarioContext, id: string, name: string, parentId: string, parentName: string, year: number): Promise<void> {
   await openReparentOf(ctx, id, name, year);
   await ctx.click(ctx.page.getByTestId(`reparent-parent-existing-pick-item-${parentId}`), {
-    label: `${parentName}を選ぶ（${yearText(year)}）`,
+    label: `${parentName}を選ぶ（${whenText(year)}）`,
   });
-  await confirmReparent(ctx, [REPARENT_STRINGS.previewInto(1, parentName)], { label: `下見を読んで確定（${name}・${yearText(year)}）` });
+  await confirmReparent(ctx, [REPARENT_STRINGS.previewInto(1, parentName)], { label: `下見を読んで確定（${name}・${whenText(year)}）` });
   await expectMoved(ctx, id);
 }
 
@@ -156,7 +157,7 @@ recordScenario(SAMPLE_ID, {
     const parentValue = page.getByTestId('parent-value');
 
     // 1. 1899 年の姿。境は北緯 22 度線。一覧で 2 つの国の下を開き、2 つの土地がどちらの下にあるかを見せる。
-    ctx.mark(`${yearText(Y1899)}の姿`);
+    ctx.mark(`${whenText(Y1899)}の姿`);
     await ctx.pause(2500);
     await expandInLedger(ctx, EGYPT, { label: '一覧でエジプトの下を開く' });
     await ctx.pause(600);
@@ -164,16 +165,16 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2000);
 
     // 2. 1902 年: 行政上の境界。2 つの土地の上位領域を入れ替える。
-    await jumpYear(ctx, Y1902, { label: `${yearText(Y1902)}へ` });
+    await jumpYear(ctx, Y1902, { label: `${whenText(Y1902)}へ` });
     await ctx.pause(1000);
     await moveUnder(ctx, BIR_TAWIL, 'ビル・タウィール', EGYPT, EGYPT_NAME, Y1902);
     await moveUnder(ctx, HALAIB, 'ハラーイブ', SUDAN, SUDAN_NAME, Y1902);
-    await pickTool(ctx, 'edit.select', { label: `選択の道具に戻す（${yearText(Y1902)}）` });
+    await pickTool(ctx, 'edit.select', { label: `選択の道具に戻す（${whenText(Y1902)}）` });
     await expect(active).toHaveText(HALAIB);
     await ctx.pause(800);
 
     // 3. 1958 年: 主張の食い違い。ハラーイブは選ばれたまま。スーダンの下のまま、種別と作業メモだけを変える。
-    await jumpYear(ctx, Y1958, { label: `${yearText(Y1958)}へ` });
+    await jumpYear(ctx, Y1958, { label: `${whenText(Y1958)}へ` });
     await expect(active).toHaveText(HALAIB);
     await ctx.pause(800);
     await ctx.scrollUntilVisible(page.getByTestId('parent-row'), panelBody, { label: 'ハラーイブの上位領域を見せる' });
@@ -183,7 +184,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(500);
     await appendToMemo(ctx, DISPUTED.memo, { label: 'ハラーイブの作業メモに書き足す' });
     await ctx.pause(1500);
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1958)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.edit), {
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(Y1958)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.edit), {
       label: 'ハラーイブを保存',
     });
     await ctx.pause(1500);
@@ -192,16 +193,16 @@ recordScenario(SAMPLE_ID, {
     await openReparentOf(ctx, BIR_TAWIL, 'ビル・タウィール', Y1958);
     await ctx.click(page.getByTestId('reparent-parent-none'), { label: '最上位へ' });
     await expect(page.getByTestId('reparent-detach-confirm')).toBeVisible();
-    await confirmReparent(ctx, [REPARENT_STRINGS.previewNone(1)], { label: `下見を読んで確定（ビル・タウィール・${yearText(Y1958)}）` });
+    await confirmReparent(ctx, [REPARENT_STRINGS.previewNone(1)], { label: `下見を読んで確定（ビル・タウィール・${whenText(Y1958)}）` });
     await expectMoved(ctx, BIR_TAWIL);
-    await pickTool(ctx, 'edit.select', { label: `選択の道具に戻す（${yearText(Y1958)}）` });
+    await pickTool(ctx, 'edit.select', { label: `選択の道具に戻す（${whenText(Y1958)}）` });
     await expect(active).toHaveText(BIR_TAWIL);
     await expect(propertyField(ctx, 'kindLabel')).toHaveValue(ZONE_KIND);
     await typeIntoProperty(ctx, 'kindLabel', UNCLAIMED.kind, { label: '種別を無主地に' });
     await ctx.pause(500);
     await appendToMemo(ctx, UNCLAIMED.memo, { label: 'ビル・タウィールの作業メモに書き足す' });
     await ctx.pause(1500);
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(Y1958)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.edit), {
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(Y1958)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.edit), {
       label: 'ビル・タウィールを保存',
     });
     await ctx.pause(1000);
@@ -210,10 +211,10 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2000);
 
     // 5. 1995 年: エジプトがハラーイブの支配を強める。上位領域だけを変え、種別は「係争地」のまま。
-    await jumpYear(ctx, Y1995, { label: `${yearText(Y1995)}へ` });
+    await jumpYear(ctx, Y1995, { label: `${whenText(Y1995)}へ` });
     await ctx.pause(1000);
     await moveUnder(ctx, HALAIB, 'ハラーイブ', EGYPT, EGYPT_NAME, Y1995);
-    await pickTool(ctx, 'edit.select', { label: `選択の道具に戻す（${yearText(Y1995)}）` });
+    await pickTool(ctx, 'edit.select', { label: `選択の道具に戻す（${whenText(Y1995)}）` });
     await expect(active).toHaveText(HALAIB);
     await ctx.scrollUntilVisible(propertyField(ctx, 'kindLabel'), panelBody, { label: '種別は係争地のまま' });
     await expect(propertyField(ctx, 'kindLabel')).toHaveValue(DISPUTED.kind);
@@ -230,7 +231,7 @@ recordScenario(SAMPLE_ID, {
       expect(p.x > box.x && p.x < box.x + box.width && p.y > box.y && p.y < box.y + box.height, `${JSON.stringify(at)} が地図に入っている`).toBe(true);
     }
     for (const year of [Y1899, Y1902, Y1958, Y1995]) {
-      await jumpYear(ctx, year, { label: `見比べ: ${yearText(year)}` });
+      await jumpYear(ctx, year, { label: `見比べ: ${whenText(year)}` });
       await ctx.pause(2800);
     }
 
@@ -239,7 +240,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(Y1995));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(Y1995));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // 1. データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査。形の検査も 0 件）。
     expectSampleFileClean(report);
@@ -251,8 +252,8 @@ recordScenario(SAMPLE_ID, {
     expect(anchorSpans(saved, HALAIB).map(([start]) => start), 'ハラーイブの錨の開始の年').toEqual([Y1899, Y1902, Y1958, Y1995]);
     expect(anchorSpans(saved, BIR_TAWIL).map(([start]) => start), 'ビル・タウィールの錨の開始の年').toEqual([Y1899, Y1902, Y1958]);
     // 4. 年ごとの上位領域と種別。区間の終わりの年も見る。
-    const underEgypt = (year: number) => childIdsAtYear(saved, year, EGYPT);
-    const underSudan = (year: number) => childIdsAtYear(saved, year, SUDAN);
+    const underEgypt = (year: number) => childIdsAtTime(saved, year, EGYPT);
+    const underSudan = (year: number) => childIdsAtTime(saved, year, SUDAN);
     const sorted = (...ids: string[]) => ids.map(String).sort();
     for (const [years, egypt, sudan, halaibKind, birTawilKind] of [
       [[Y1899, Y1902 - 1], sorted(EGYPT_MAIN, HALAIB), sorted(SUDAN_MAIN, BIR_TAWIL), ZONE_KIND, ZONE_KIND],
@@ -261,25 +262,25 @@ recordScenario(SAMPLE_ID, {
       [[Y1995], sorted(EGYPT_MAIN, HALAIB), sorted(SUDAN_MAIN), DISPUTED.kind, UNCLAIMED.kind],
     ] as const) {
       for (const year of years) {
-        expect(underEgypt(year), `${yearText(year)}のエジプトの下位領域`).toEqual(egypt);
-        expect(underSudan(year), `${yearText(year)}のスーダンの下位領域`).toEqual(sudan);
-        expect(featureAtYear(saved, year, HALAIB).kindLabel, `${yearText(year)}のハラーイブの種別`).toBe(halaibKind);
-        expect(featureAtYear(saved, year, BIR_TAWIL).kindLabel, `${yearText(year)}のビル・タウィールの種別`).toBe(birTawilKind);
-        expect(topLevelIdsAtYear(saved, year)).toEqual(year < Y1958 ? sorted(EGYPT, SUDAN) : sorted(EGYPT, SUDAN, BIR_TAWIL));
+        expect(underEgypt(year), `${whenText(year)}のエジプトの下位領域`).toEqual(egypt);
+        expect(underSudan(year), `${whenText(year)}のスーダンの下位領域`).toEqual(sudan);
+        expect(featureAtTime(saved, year, HALAIB).kindLabel, `${whenText(year)}のハラーイブの種別`).toBe(halaibKind);
+        expect(featureAtTime(saved, year, BIR_TAWIL).kindLabel, `${whenText(year)}のビル・タウィールの種別`).toBe(birTawilKind);
+        expect(topLevelIdsAtTime(saved, year)).toEqual(year < Y1958 ? sorted(EGYPT, SUDAN) : sorted(EGYPT, SUDAN, BIR_TAWIL));
       }
     }
     // 5. 作業メモは、1957 年までは元の文、1958 年からは元の文＋書き足した文。
     for (const [id, addition] of [[HALAIB, DISPUTED.memo], [BIR_TAWIL, UNCLAIMED.memo]] as const) {
-      const original = featureAtYear(pristine, Y1899, id).detailDocument ?? '';
-      expect(featureAtYear(saved, Y1958 - 1, id).detailDocument).toBe(original);
-      expect(featureAtYear(saved, Y1995, id).detailDocument).toBe(original + addition);
+      const original = featureAtTime(pristine, Y1899, id).detailDocument ?? '';
+      expect(featureAtTime(saved, Y1958 - 1, id).detailDocument).toBe(original);
+      expect(featureAtTime(saved, Y1995, id).detailDocument).toBe(original + addition);
     }
     // 6. 1899 年は始まりのファイルと同じ。形は、どの年も始まりのファイルと同じ。
-    expect(yearDigest(saved, Y1899), '1899 年の姿が始まりのファイルと同じ').toBe(yearDigest(pristine, Y1899));
+    expect(timeDigest(saved, Y1899), '1899 年の姿が始まりのファイルと同じ').toBe(timeDigest(pristine, Y1899));
     for (const year of [Y1902, Y1958, Y1995]) {
-      expect(shapeDigest(saved, year), `${yearText(year)}の形が始まりのファイルと同じ`).toBe(shapeDigest(pristine, year));
+      expect(shapeDigest(saved, year), `${whenText(year)}の形が始まりのファイルと同じ`).toBe(shapeDigest(pristine, year));
     }
-    const km2 = (id: string) => areaKm2(saved, Y1995, featureAtYear(saved, Y1995, id)).toFixed(0);
+    const km2 = (id: string) => areaKm2(saved, Y1995, featureAtTime(saved, Y1995, id)).toFixed(0);
     console.log(`[24-bir-tawil] 地球の上の面積: ハラーイブ ${km2(HALAIB)} km²、ビル・タウィール ${km2(BIR_TAWIL)} km²`);
   },
   // 通った回だけ、前後のファイルを manual/out/24-bir-tawil.gimoza と 24-bir-tawil-after.gimoza に写す。
