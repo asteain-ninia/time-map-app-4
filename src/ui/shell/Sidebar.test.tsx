@@ -203,4 +203,22 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
     fireEvent.keyDown(splitter, { key: 'ArrowUp' });
     expect(heights).toHaveLength(1);
   });
+
+  it('下限まで縮んだ境界を上げる操作は、いちばん低い高さに決める（B979）', () => {
+    const heights: number[] = [];
+    render(<Sidebar listHeight={600} onListHeightChange={(h) => { heights.push(h); }} />);
+    const splitter = screen.getByTestId('sidebar-splitter');
+    const list = screen.getByTestId('sidebar-panel-list');
+    vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 300, 172));
+    vi.spyOn(splitter.parentElement!, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 300, 400));
+    splitter.setPointerCapture = vi.fn();
+    splitter.hasPointerCapture = () => false;
+    fireEvent.pointerDown(splitter, { pointerId: 1, clientX: 5, clientY: 300 });
+    fireEvent.pointerMove(splitter, { pointerId: 1, clientX: 5, clientY: 280 });
+    fireEvent.pointerUp(splitter, { pointerId: 1, clientX: 5, clientY: 280 });
+    fireEvent.keyDown(splitter, { key: 'ArrowUp' });
+    fireEvent.keyDown(splitter, { key: 'Home' });
+    expect(heights).toEqual([172, 172, 172]);
+    expect(list.style.flex).toBe('0 1 172px');
+  });
 });

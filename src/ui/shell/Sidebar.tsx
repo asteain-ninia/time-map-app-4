@@ -187,9 +187,11 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     (e: React.PointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current;
       if (drag === null) return;
-      // 低いウィンドウでは決めた高さより縮めて表示している。境界が動かなければ、縮んだ高さを決めた高さとして覚えない。
-      const height = Math.round(clampTop(drag.startHeight + (e.clientY - drag.startY)));
-      drag.last = height === Math.round(drag.startHeight) ? null : height;
+      // 低いウィンドウでは決めた高さより縮めて表示している。元の位置のままか、下げようとして上限で止まったときは、
+      // 縮んだ高さを決めた高さとして覚えない。上げようとして下限で止まったときは、いちばん低い高さに決めたとみなす。
+      const moved = e.clientY - drag.startY;
+      const height = Math.round(clampTop(drag.startHeight + moved));
+      drag.last = moved >= 0 && height === Math.round(drag.startHeight) ? null : height;
       setTopHeight(drag.last ?? drag.startTop);
     },
     [clampTop],
@@ -250,8 +252,9 @@ export function Sidebar(props: SidebarProps): JSX.Element {
       e.preventDefault();
       e.stopPropagation();
       const height = Math.round(clampTop(next));
-      // ドラッグと同じ。境界が動かなければ、決めた高さを残す。
-      if (height === Math.round(currentTopHeight())) return;
+      // ドラッグと同じ。下げようとして境界が動かなければ、決めた高さを残す。
+      const current = currentTopHeight();
+      if (next > current && height === Math.round(current)) return;
       setTopHeight(height);
       onListHeightChange?.(height);
     },
