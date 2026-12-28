@@ -35,17 +35,18 @@ import { timePointYear } from '../../src/domain/time/time-point';
 import { openReparentOptions, pickTool, propertyField, typeIntoProperty } from './edit-steps';
 import { recordScenario, type Point, type ScenarioContext } from './recorder';
 import {
-  childIdsAtYear,
+  childIdsAtTime,
   expectSampleFileClean,
-  featuresAtYear,
+  featuresAtTime,
   openSample,
   publishSampleFiles,
   readSavedSample,
   setListHeight,
-  topLevelIdsAtYear,
-  yearDigest,
+  topLevelIdsAtTime,
+  timeDigest,
 } from './sample';
-import { jumpYear, saveAsFromMenu, stepYear, yearText } from './steps';
+import { jumpYear, saveAsFromMenu, stepYear } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '02-alaska';
 /** 保存の名前。ダウンロードの「保存した後のファイル」（`manual/out/02-alaska-after.gimoza`）と同じ名前にした。 */
@@ -89,8 +90,8 @@ async function mapPointNear(ctx: ScenarioContext, at: { lon: number; lat: number
 
 /** その年のアラスカ（無ければ落とす）。 */
 function alaskaAt(project: DomainProject, year: number) {
-  const found = featuresAtYear(project, year).find((f) => f.id === ALASKA);
-  if (found === undefined) throw new Error(`${yearText(year)}にアラスカが居ない`);
+  const found = featuresAtTime(project, year).find((f) => f.id === ALASKA);
+  if (found === undefined) throw new Error(`${whenText(year)}にアラスカが居ない`);
   return found;
 }
 
@@ -191,7 +192,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(1500);
     await typeIntoProperty(ctx, 'name', ALASKA_NAME, { label: '名前をアラスカに' });
     await typeIntoProperty(ctx, 'kindLabel', SOLD_KIND, { label: '種別を管区に' });
-    await expect(saveButton).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(SOLD)));
+    await expect(saveButton).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(SOLD)));
     await ctx.pause(800);
     await ctx.click(saveButton, { label: '1867 年の錨を上書き保存' });
     await expect(page.getByTestId('save-no-change-note')).toBeVisible();
@@ -203,7 +204,7 @@ recordScenario(SAMPLE_ID, {
       await expect(active).toHaveText(ALASKA);
       await ctx.pause(800);
       await typeIntoProperty(ctx, 'kindLabel', kind, { label: `種別を${kind}に` });
-      await expect(saveButton).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(year)));
+      await expect(saveButton).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(year)));
       await ctx.pause(600);
       await ctx.click(saveButton, { label: `${String(year)} 年に錨を作成して保存` });
       await expect(page.getByTestId('save-no-change-note')).toBeVisible();
@@ -218,7 +219,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(STATEHOOD));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(STATEHOOD));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査）。
     expectSampleFileClean(report);
@@ -235,24 +236,24 @@ recordScenario(SAMPLE_ID, {
     expect(at(BEFORE)).toEqual({ name: RUSSIAN_AMERICA_NAME, kind: RUSSIAN_COLONY_KIND, parent: undefined });
     expect(at(SOLD)).toEqual({ name: ALASKA_NAME, kind: SOLD_KIND, parent: USA });
     for (const [year, kind] of LATER_KINDS) {
-      expect(at(year), `${yearText(year)}のアラスカ`).toEqual({ name: ALASKA_NAME, kind, parent: USA });
+      expect(at(year), `${whenText(year)}のアラスカ`).toEqual({ name: ALASKA_NAME, kind, parent: USA });
     }
     // 1866 年はアラスカが最上位で、アメリカ合衆国の下はオレゴンだけ。1867 年からはオレゴンとアラスカ。
-    expect(topLevelIdsAtYear(saved, BEFORE)).toEqual([ALASKA, USA].sort());
-    expect(childIdsAtYear(saved, BEFORE, USA)).toEqual([OREGON]);
+    expect(topLevelIdsAtTime(saved, BEFORE)).toEqual([ALASKA, USA].sort());
+    expect(childIdsAtTime(saved, BEFORE, USA)).toEqual([OREGON]);
     for (const year of [SOLD, ...LATER_KINDS.map(([y]) => y), 1970]) {
-      expect(childIdsAtYear(saved, year, USA), `${yearText(year)}の合衆国の下位領域`).toEqual([ALASKA, OREGON].sort());
+      expect(childIdsAtTime(saved, year, USA), `${whenText(year)}の合衆国の下位領域`).toEqual([ALASKA, OREGON].sort());
     }
     // アラスカの形は変わっていない（輪と頂点の数と座標が、始まりのファイルの 1866 年と同じ）。
     const original = alaskaShape(pristine, BEFORE);
     for (const year of ANCHOR_YEARS) {
       const shape = alaskaShape(saved, year);
-      expect(shape.rings, `${yearText(year)}の輪の数`).toBe(original.rings);
-      expect(shape.vertices, `${yearText(year)}の頂点の数`).toBe(original.vertices);
-      expect(shape.digest === original.digest, `${yearText(year)}の形が始まりのファイルと同じ`).toBe(true);
+      expect(shape.rings, `${whenText(year)}の輪の数`).toBe(original.rings);
+      expect(shape.vertices, `${whenText(year)}の頂点の数`).toBe(original.vertices);
+      expect(shape.digest === original.digest, `${whenText(year)}の形が始まりのファイルと同じ`).toBe(true);
     }
     // 1866 年は元のまま（年の姿が始まりのファイルと同じ）。
-    expect(yearDigest(saved, BEFORE), `${yearText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, BEFORE));
+    expect(timeDigest(saved, BEFORE), `${whenText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, BEFORE));
   },
   // 通った回だけ、前後のファイルを manual/out/02-alaska.gimoza と 02-alaska-after.gimoza に写す。
   publish: (files) => {

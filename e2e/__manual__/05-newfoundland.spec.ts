@@ -37,17 +37,18 @@ import {
 } from './edit-steps';
 import { recordScenario } from './recorder';
 import {
-  childIdsAtYear,
+  childIdsAtTime,
   expectSampleFileClean,
-  featuresAtYear,
+  featuresAtTime,
   openSample,
   publishSampleFiles,
   readSavedSample,
   shapeDigest,
-  topLevelIdsAtYear,
-  yearDigest,
+  topLevelIdsAtTime,
+  timeDigest,
 } from './sample';
-import { jumpYear, saveAsFromMenu, yearText } from './steps';
+import { jumpYear, saveAsFromMenu } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '05-newfoundland';
 const SAVED_FILE = '05-newfoundland-after.gimoza';
@@ -119,7 +120,7 @@ recordScenario(SAMPLE_ID, {
     await expect(active).toHaveText(NEWFOUNDLAND);
     await ctx.pause(1000);
     await typeIntoProperty(ctx, 'kindLabel', COMMISSION, { label: '種別を委員会統治に' });
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1934)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editKind), {
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(Y1934)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editKind), {
       label: '1934 年に錨を作成して保存',
     });
     await ctx.pause(1800);
@@ -146,7 +147,7 @@ recordScenario(SAMPLE_ID, {
     await expect(page.getByTestId('parent-value')).toHaveText(CANADA_NAME);
     await ctx.pause(1500);
     await typeIntoProperty(ctx, 'kindLabel', PROVINCE, { label: '種別を州に' });
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(Y1949)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editKind), {
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(Y1949)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editKind), {
       label: '1949 年の錨を上書き保存',
     });
     await ctx.pause(1800);
@@ -156,7 +157,7 @@ recordScenario(SAMPLE_ID, {
     await expect(active).toHaveText(NEWFOUNDLAND);
     await ctx.pause(1000);
     await typeIntoProperty(ctx, 'name', NEW_NAME, { label: '名前を打つ' });
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y2001)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editName), {
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(Y2001)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editName), {
       label: '2001 年に錨を作成して保存',
     });
     await ctx.pause(2000);
@@ -169,7 +170,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(Y2001));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(Y2001));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査）。
     expectSampleFileClean(report);
@@ -178,7 +179,7 @@ recordScenario(SAMPLE_ID, {
     // ニューファンドランドの錨は 1927・1934・1949・2001 年の 4 本。
     const history = saved.histories.find((h) => h.featureId === NEWFOUNDLAND);
     expect(history?.series.entries.map((e) => e.start.year)).toEqual([Y1927, Y1934, Y1949, Y2001]);
-    const nf = (year: number) => featuresAtYear(saved, year).find((f) => f.id === NEWFOUNDLAND);
+    const nf = (year: number) => featuresAtTime(saved, year).find((f) => f.id === NEWFOUNDLAND);
     const expected: readonly (readonly [number, string, string, boolean])[] = [
       [Y1927, NEWFOUNDLAND_NAME, DOMINION, false],
       [1933, NEWFOUNDLAND_NAME, DOMINION, false],
@@ -191,14 +192,14 @@ recordScenario(SAMPLE_ID, {
     for (const [year, name, kind, inCanada] of expected) {
       expect(nf(year)?.attributes.name, `${String(year)} 年の名前`).toBe(name);
       expect(nf(year)?.kindLabel, `${String(year)} 年の種別`).toBe(kind);
-      expect(topLevelIdsAtYear(saved, year).includes(NEWFOUNDLAND), `${String(year)} 年に最上位か`).toBe(!inCanada);
+      expect(topLevelIdsAtTime(saved, year).includes(NEWFOUNDLAND), `${String(year)} 年に最上位か`).toBe(!inCanada);
     }
     // カナダの下位領域: 1948 年はノバスコシアだけ、1949 年からニューファンドランドも。
-    expect(childIdsAtYear(saved, 1948, CANADA)).toEqual([NOVA_SCOTIA]);
-    expect(childIdsAtYear(saved, Y1949, CANADA)).toEqual([NEWFOUNDLAND, NOVA_SCOTIA].sort());
-    expect(childIdsAtYear(saved, Y2001, CANADA)).toEqual([NEWFOUNDLAND, NOVA_SCOTIA].sort());
+    expect(childIdsAtTime(saved, 1948, CANADA)).toEqual([NOVA_SCOTIA]);
+    expect(childIdsAtTime(saved, Y1949, CANADA)).toEqual([NEWFOUNDLAND, NOVA_SCOTIA].sort());
+    expect(childIdsAtTime(saved, Y2001, CANADA)).toEqual([NEWFOUNDLAND, NOVA_SCOTIA].sort());
     // 1927 年は始まりのファイルと同じ姿。形はどの年も変わっていない（43 本の輪を持つ 1 つの面のまま）。
-    expect(yearDigest(saved, Y1927), `${yearText(Y1927)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, Y1927));
+    expect(timeDigest(saved, Y1927), `${whenText(Y1927)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, Y1927));
     for (const year of [Y1934, Y1949, Y2001]) {
       expect(shapeDigest(saved, year), `${String(year)} 年の形が始まりのファイルと同じ`).toBe(shapeDigest(pristine, Y1927));
     }

@@ -26,14 +26,15 @@ import { recordScenario } from './recorder';
 import {
   anchorSpans,
   expectSampleFileClean,
-  featuresAtYear,
+  featuresAtTime,
   frameMapAt,
   openSample,
   publishSampleFiles,
   readSavedSample,
   setListHeight,
 } from './sample';
-import { jumpYear, saveAsFromMenu, stepYear, unlockEditing, yearText } from './steps';
+import { jumpYear, saveAsFromMenu, stepYear, unlockEditing } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '08-japan-capitals';
 const SAVED_FILE = '08-japan-capitals-after.gimoza';
@@ -78,20 +79,20 @@ recordScenario(SAMPLE_ID, {
     };
 
     // 1. 700 年の姿（藤原京だけ）。
-    ctx.mark(`${yearText(START)}の姿`);
+    ctx.mark(`${whenText(START)}の姿`);
     await expect(row('fujiwara')).toBeVisible();
     await ctx.pause(1500);
 
     // 2. 745 年へ。鍵を開け、平城京を選んで、この年に歴史の錨を作成。
-    await jumpYear(ctx, RETURN, { label: `${yearText(RETURN)}へ` });
+    await jumpYear(ctx, RETURN, { label: `${whenText(RETURN)}へ` });
     await ctx.pause(1000);
     await unlockEditing(ctx, { label: '鍵を開ける' });
     await ctx.pause(500);
     await selectOnMap(HEIJO, '地図で平城京を選ぶ');
     await ctx.pause(800);
     const createAnchor = page.getByTestId('create-anchor-here');
-    await expect(createAnchor).toHaveText(`${yearText(RETURN)}に錨を作成`);
-    await ctx.click(createAnchor, { label: `${yearText(RETURN)}に錨を作成` });
+    await expect(createAnchor).toHaveText(`${whenText(RETURN)}に錨を作成`);
+    await ctx.click(createAnchor, { label: `${whenText(RETURN)}に錨を作成` });
     await expect(page.getByTestId('ledger-anchors-heijo')).toHaveText('2本');
     await ctx.pause(1200);
 
@@ -103,7 +104,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.scrollUntilVisible(firstRow, panelBody);
     await ctx.pause(800);
     await ctx.click(firstRow, { label: '710 年の錨を選ぶ' });
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(710));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(710));
     const interval = (part: string) => page.getByTestId(`anchor-interval-${part}a-heijo-710`);
     await ctx.scrollUntilVisible(interval('summary-'), panelBody);
     await ctx.click(interval('summary-'), { label: '存続期間を編集を開く' });
@@ -114,34 +115,34 @@ recordScenario(SAMPLE_ID, {
     await ctx.scrollUntilVisible(endPart('year'), panelBody);
     await ctx.type(endPart('year'), String(BREAK), { label: `終わりに ${String(BREAK)} を入れる` });
     await ctx.click(page.getByTestId('save-button'), { label: '保存' });
-    await expect(firstRow).toContainText(`〜${yearText(BREAK)}`);
+    await expect(firstRow).toContainText(`〜${whenText(BREAK)}`);
     await ctx.pause(1500);
 
     // 4. 742 年: 平城京が無く、恭仁京がある。745 年: 平城京が再び現れる。
-    await jumpYear(ctx, MID_BREAK, { label: `${yearText(MID_BREAK)}へ` });
+    await jumpYear(ctx, MID_BREAK, { label: `${whenText(MID_BREAK)}へ` });
     await expect(row('kuni')).toBeVisible();
     await expect(row(HEIJO.id)).toHaveCount(0);
     await ctx.pause(2000);
-    await jumpYear(ctx, RETURN, { label: `${yearText(RETURN)}へ戻る` });
+    await jumpYear(ctx, RETURN, { label: `${whenText(RETURN)}へ戻る` });
     await expect(row(HEIJO.id)).toBeVisible();
     await ctx.pause(2000);
 
     // 5. 784 年で平城京を終わらせる（下位領域が無いので確認の板は出ず、押した時に終わる）。
-    await jumpYear(ctx, HEIJO_END, { label: `${yearText(HEIJO_END)}へ` });
+    await jumpYear(ctx, HEIJO_END, { label: `${whenText(HEIJO_END)}へ` });
     await ctx.pause(800);
     await selectOnMap(HEIJO, '地図で平城京を選ぶ（784 年）');
     const endHere = page.getByTestId('end-here');
     await ctx.scrollUntilVisible(endHere, panelBody);
-    await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(yearText(HEIJO_END)));
+    await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(whenText(HEIJO_END)));
     await ctx.pause(600);
-    await ctx.click(endHere, { label: `${yearText(HEIJO_END)}で終了する` });
-    await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDone(HEIJO.name, yearText(HEIJO_END)));
+    await ctx.click(endHere, { label: `${whenText(HEIJO_END)}で終了する` });
+    await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDone(HEIJO.name, whenText(HEIJO_END)));
     await expect(row(HEIJO.id)).toHaveCount(0);
     await ctx.pause(1800);
     await ctx.press('Escape');
 
     // 6. 1869 年へ。地図を東京まで引いて見せ、点の道具で東京を置く。
-    await jumpYear(ctx, TOKYO_YEAR, { label: `${yearText(TOKYO_YEAR)}へ` });
+    await jumpYear(ctx, TOKYO_YEAR, { label: `${whenText(TOKYO_YEAR)}へ` });
     await ctx.pause(800);
     // 京都の上でホイールを回して縮小し、東京が地図の右端から 80 画素以内に入るまで続ける（京都の位置は
     // 動かない）。
@@ -172,19 +173,19 @@ recordScenario(SAMPLE_ID, {
     await ctx.click(page.getByTestId('tool-edit.select'), { label: '選択の道具' });
     await selectOnMap(HEIAN, '地図で平安京を選ぶ');
     await ctx.scrollUntilVisible(endHere, panelBody);
-    await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(yearText(TOKYO_YEAR)));
+    await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(whenText(TOKYO_YEAR)));
     await ctx.pause(600);
-    await ctx.click(endHere, { label: `${yearText(TOKYO_YEAR)}で終了する（平安京）` });
-    await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDone(HEIAN.name, yearText(TOKYO_YEAR)));
+    await ctx.click(endHere, { label: `${whenText(TOKYO_YEAR)}で終了する（平安京）` });
+    await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDone(HEIAN.name, whenText(TOKYO_YEAR)));
     await ctx.pause(1500);
     await ctx.press('Escape');
     await expect(active).toHaveText('');
 
     // 8. 1868 年と 1869 年を行き来して、都が京都から東京へ移ったのを見せる。
-    await stepYear(ctx, -1, TOKYO_YEAR - 1, { label: `${yearText(TOKYO_YEAR - 1)}へ戻る` });
+    await stepYear(ctx, -1, TOKYO_YEAR - 1, { label: `${whenText(TOKYO_YEAR - 1)}へ戻る` });
     await expect(row(HEIAN.id)).toBeVisible();
     await ctx.pause(1800);
-    await stepYear(ctx, 1, TOKYO_YEAR, { label: `${yearText(TOKYO_YEAR)}へ進む` });
+    await stepYear(ctx, 1, TOKYO_YEAR, { label: `${whenText(TOKYO_YEAR)}へ進む` });
     await expect(row(HEIAN.id)).toHaveCount(0);
     await ctx.pause(1800);
 
@@ -193,7 +194,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(TOKYO_YEAR));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(TOKYO_YEAR));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     expectSampleFileClean(report);
     // 地物は 7 つ（始まりの 6 つと東京）。
@@ -212,16 +213,16 @@ recordScenario(SAMPLE_ID, {
       [HEIJO_END - 1, true],
       [HEIJO_END, false],
     ] as const) {
-      expect(featuresAtYear(saved, year).some((f) => String(f.id) === HEIJO.id), `${yearText(year)}に平城京が居るか`).toBe(present);
+      expect(featuresAtTime(saved, year).some((f) => String(f.id) === HEIJO.id), `${whenText(year)}に平城京が居るか`).toBe(present);
     }
     // 東京は 1869 年からで終了年なし。位置は皇居の座標（クリック位置は経度・緯度から計算するため、ほぼその
     // 座標どおりになる）。
-    const tokyo = featuresAtYear(saved, TOKYO_YEAR).find((f) => f.attributes.name === TOKYO_NAME);
+    const tokyo = featuresAtTime(saved, TOKYO_YEAR).find((f) => f.attributes.name === TOKYO_NAME);
     expect(tokyo, '東京の点').toBeDefined();
     expect(tokyo!.kindLabel).toBe(CAPITAL_KIND);
     expect(tokyo!.parentId).toBeUndefined();
     expect(anchorSpans(saved, String(tokyo!.id))).toEqual([[TOKYO_YEAR, null]]);
-    expect(featuresAtYear(saved, TOKYO_YEAR - 1).some((f) => f.id === tokyo!.id)).toBe(false);
+    expect(featuresAtTime(saved, TOKYO_YEAR - 1).some((f) => f.id === tokyo!.id)).toBe(false);
     if (tokyo!.kind !== 'point') throw new Error('東京が点情報ではない');
     const at = verticesAt(saved, timePointYear(TOKYO_YEAR)).byId.get(tokyo!.vertexId)?.coordinate;
     expect(at, '東京の点の座標').toBeDefined();
