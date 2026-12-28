@@ -47,7 +47,7 @@ for (const sign of [1, -1]) {
       if (await guide.isVisible()) await guide.click();
       await expect(page.getByTestId('conflict-rows').locator('li')).toHaveCount(12);
       for (const id of ids) {
-        const choice = dialog.getByTestId(new RegExp('^policy-.*-' + id + '$'));
+        const choice = page.getByTestId(new RegExp('^policy-.*-' + id + '$'));
         await expect(choice).toHaveCount(1);
         await dialog.getByTestId('policy-choice-option').filter({ has: choice }).click();
         await expect(choice).toBeChecked();
