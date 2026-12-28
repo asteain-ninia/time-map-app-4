@@ -180,6 +180,10 @@ function eyeActionOf(reason: HiddenReason | null, kindLabel: string): EyeAction 
   }
 }
 
+function ledgerRowId(featureId: FeatureId): string {
+  return `ledger-row-${idToString(featureId)}`;
+}
+
 /** 一覧の行 1 つぶんの見た目。**28px 固定**なので中身は 1 行に収める。 */
 function LedgerRowView(props: {
   readonly row: LedgerRow;
@@ -239,7 +243,7 @@ function LedgerRowView(props: {
   return (
     <div
       className="ledger__row"
-      id={`ledger-row-${id}`}
+      id={ledgerRowId(row.featureId)}
       role="treeitem"
       aria-selected={active}
       aria-expanded={row.hasChildren ? row.expanded : undefined}
@@ -462,6 +466,22 @@ export function InlineInput(props: {
       }}
     />
   );
+}
+
+// ボタンを取り除く直前なら、焦点がそこにあるかを確かめられる。取り除いた後では
+// 別の場所で焦点が外れた場合と区別できない。
+function LedgerButton({
+  onFocusedButtonRemoved,
+  ...props
+}: React.ComponentPropsWithoutRef<'button'> & { readonly onFocusedButtonRemoved: () => void }): JSX.Element {
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = ref.current;
+    return () => {
+      if (button === document.activeElement) onFocusedButtonRemoved();
+    };
+  }, [onFocusedButtonRemoved]);
+  return <button ref={ref} {...props} />;
 }
 
 export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
@@ -698,6 +718,10 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     editing === null || isHistory
       ? -1
       : built.rows.findIndex((r) => r.featureId === editing.featureId);
+  // 選択はその年に存在しなくても保つ。焦点の参照先は、窓内と編集中の行から決める。
+  const renderedRows = isHistory ? [] : renderedRowIndexes(win, editingIndex)
+    .map((at) => ({ at, row: built.rows[at]! }));
+  const activeRow = renderedRows.find(({ row }) => row.featureId === activeFeature)?.row;
 
   // 表示領域の高さを測る（レイアウトのある環境だけ実際の値が入る。jsdom では 0 のままなので
   // `ledgerWindow` が先頭数行を返す＝教訓 5.49）。
@@ -759,6 +783,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     readonly origin: HTMLElement;
     readonly loadNonce: number;
   } | null>(null);
+
+  const onFocusedButtonRemoved = useCallback((): void => {
+    // 矢印で窓の外へ移るときは、描画を待って行に直接移す。
+    if (pendingHistoryFocus.current === null) scrollerRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const historyButtonAt = useCallback((index: number): HTMLButtonElement | null =>
     scrollerRef.current?.querySelector<HTMLButtonElement>(`button[data-history-row-index="${String(index)}"]`) ?? null, []);
@@ -878,7 +907,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     ledger.tree,
   ]);
 
-  // 行を画面に入れる（**選んでいる地物が変わったときだけ**）。選んだ行が窓の外だと、
+  // 自動で行を画面に入れるのは選択が変わったときだけ。鍵盤での移動は moveTo でも扱う。
+  // 選んだ行が窓の外だと、
   // 何も動いていないように見えるので入れる。逆に
   // **行を組み直しただけでは動かさない**（2026-09-06、最終手直し）。旧版は依存に
   // `built.rows` を置いて毎回入れ直していたので、離れた行の 👁 を 1 つ押すだけで
@@ -1083,7 +1113,13 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     (index: number): void => {
       const row = built.rows[index];
       if (row === undefined) return;
-      scrollerRef.current?.focus();
+      const list = scrollerRef.current;
+      list?.focus();
+      // 絞り込みや手動スクロールで選択行が窓から外れても、Home・End や矢印で
+      // 同じ行へ移れるようにする。違う行なら選択が確定し、行が並び直してから送る。
+      if (list !== null && row.featureId === activeFeature) {
+        list.scrollTop = scrollTopForRow(index, list.scrollTop, list.clientHeight);
+      }
       selectRow(row.featureId);
     },
   );
@@ -1188,7 +1224,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           const row = built.rows[at];
           if (row === undefined || onRowContextMenu === undefined || target !== scrollerRef.current) return;
           e.preventDefault();
-          const el = document.getElementById(`ledger-row-${row.featureId as unknown as string}`);
+          const el = document.getElementById(ledgerRowId(row.featureId));
           const rect = (el ?? scrollerRef.current)?.getBoundingClientRect();
           onRowContextMenu(row.featureId, rect?.left ?? 0, (rect?.bottom ?? 0) - 4);
           return;
@@ -1337,7 +1373,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           {/* 通史の行にはチェック欄が無い。通史の絞り込みとは別の、現在時刻の行へ
               チェックを付けてしまわないよう、通史では出さない。 */}
           {!isHistory && (<>
-          <button
+          <LedgerButton
+            onFocusedButtonRemoved={onFocusedButtonRemoved}
             type="button"
             data-testid="ledger-marks-all"
             disabled={!editable || rowCount === 0}
@@ -1345,8 +1382,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
             onClick={() => markAllVisible(true)}
           >
             {LEDGER_STRINGS.markAllVisible}
-          </button>
-          <button
+          </LedgerButton>
+          <LedgerButton
+            onFocusedButtonRemoved={onFocusedButtonRemoved}
             type="button"
             data-testid="ledger-marks-none"
             disabled={!editable || rowCount === 0}
@@ -1354,15 +1392,16 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
             onClick={() => markAllVisible(false)}
           >
             {LEDGER_STRINGS.unmarkAllVisible}
-          </button>
+          </LedgerButton>
           </>)}
-          <button
+          <LedgerButton
+            onFocusedButtonRemoved={onFocusedButtonRemoved}
             type="button"
             data-testid="ledger-marks-clear"
             onClick={() => store.getState().clearFeatureMarks()}
           >
             {LEDGER_STRINGS.clearMarks}
-          </button>
+          </LedgerButton>
         </div>
       )}
 
@@ -1393,9 +1432,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         tabIndex={0}
         role="tree"
         aria-label={LEDGER_STRINGS.filterAria}
-        {...(activeFeature !== null && !isHistory
-          ? { 'aria-activedescendant': `ledger-row-${activeFeature as unknown as string}` }
-          : {})}
+        aria-activedescendant={activeRow && ledgerRowId(activeRow.featureId)}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         onKeyDown={(e) => {
           // 通史では、↓ は全体が見えている先頭の行へ、↑ はそのすぐ上の行へ移る（途中で切れて見えている行があれば、
@@ -1421,7 +1458,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                     className="ledger__row"
                     style={{ height: `${String(LEDGER_ROW_HEIGHT)}px` }}
                   >
-                    <button
+                    <LedgerButton
+                      onFocusedButtonRemoved={onFocusedButtonRemoved}
                       type="button"
                       className="ledger__name"
                       data-testid={`event-list-item-${row.anchorId}`}
@@ -1449,12 +1487,10 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                     >
                       {/* 省略された名前の全文（B942）。行の title は、押せない理由に使っている。 */}
                       <span className="ledger__name-text" title={row.label}>{row.label}</span>
-                    </button>
+                    </LedgerButton>
                   </div>
                 ))
-              : renderedRowIndexes(win, editingIndex)
-                  .map((at) => ({ at, row: built.rows[at]! }))
-                  .map(({ at, row }) => (
+              : renderedRows.map(({ at, row }) => (
                   <LedgerRowView
                     key={row.featureId as unknown as string}
                     row={row}
@@ -1463,7 +1499,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         ? null
                         : (at - win.startIndex) * LEDGER_ROW_HEIGHT
                     }
-                    active={activeFeature === row.featureId}
+                    active={activeRow === row}
                     marked={ledger.marked.has(row.featureId)}
                     markDisabledReason={editable ? null : LEDGER_STRINGS.markReadOnly}
                     onToggleMark={() => store.getState().toggleFeatureMark(row.featureId)}

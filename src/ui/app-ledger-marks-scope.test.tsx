@@ -2,6 +2,7 @@
 // 別のファイル・通史の一覧・同じ年のまま存在しなくなった地物で、食い違わないことを App 全体で確かめる。
 
 import { cleanup, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -67,6 +68,37 @@ function goTo(year: number): void {
 }
 
 describe('地物一覧のチェックの範囲', () => {
+  it.each([
+    ['list-mode-current', 'ledger-marks-none'],
+    ['list-mode-current', 'ledger-marks-clear'],
+    ['list-mode-history', 'ledger-marks-clear'],
+  ])('B1108: %s の %s を Enter で押してチェックがなくなっても一覧で続けられる', async (mode, button) => {
+    const app = await mountAt1100(project(tile('a', 0, '港'), tile('b', 50, '港')));
+    const user = userEvent.setup();
+    await app.click('feature-list-item-a');
+    await app.click('ledger-mark-a');
+    await app.click('ledger-mark-b');
+    await app.click(mode);
+    expect(marks()).toEqual(['a', 'b']);
+    const list = screen.getByTestId('ledger-scroller');
+    list.focus();
+    await user.tab({ shift: true });
+    if (button === 'ledger-marks-none') await user.tab({ shift: true });
+    expect(screen.getByTestId(button)).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await app.flush();
+    expect(marks()).toEqual([]);
+    expect(app.has('ledger-marks')).toBe(false);
+    expect(app.text('app-active-feature')).toBe('a');
+    expect(list).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    if (mode === 'list-mode-history') {
+      expect(screen.getByTestId('event-list-item-anchor-a-0')).toHaveFocus();
+    } else {
+      expect(app.text('app-active-feature')).toBe('b');
+    }
+  });
+
   it('別のファイルを開くと、同じ ID の地物があってもチェックは残らない', async () => {
     const app = await mountAt1100(project(tile('a', 0, 'A'), tile('b', 50, 'B')));
     await app.click('ledger-mark-a');
