@@ -13,6 +13,7 @@ import {
   restoreDroppedPointsAcross,
   ringCirclesWorld,
   subdivideLongEdges,
+  keepsLongitudeFrame,
 } from './long-edge';
 
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
@@ -181,5 +182,25 @@ describe('closingEdgeCirclesWorld / ringCirclesWorld（B660）', () => {
     ['頂点が 2 つの列', [[0, 0], [200, 0]]],
   ] as const)('保存されている輪: %s は世界を一周しない', (_name, points) => {
     expect(ringCirclesWorld(at(points))).toBe(false);
+  });
+});
+
+describe('keepsLongitudeFrame', () => {
+  // 東西の端まで届く帯。a〜e が北の辺、f〜j が南の辺で、a と e、f と j は同じ場所にある。
+  const band = {
+    ids: [...'abcdefghij'],
+    coordinates: ([[-180, -70], [-90, -70], [0, -70], [90, -70], [-180, -70], [-180, -90], [90, -90], [0, -90], [-90, -90], [-180, -90]] as const)
+      .map(([lon, lat]) => createCoordinate(lon, lat)),
+  };
+  const pick = (ids: string) => ({ ids: [...ids], coordinates: [...ids].map((id) => band.coordinates[band.ids.indexOf(id)] ?? createCoordinate(170, -75)) });
+
+  it.each([
+    ['始点だけを替えた輪', 'fghijabcde', true],
+    ['帯の途中を削った輪', 'bcdghi', true],
+    ['切れ目をまたいでつないだ輪', 'dexbig', false],
+    ['残った頂点が 1 つの輪', 'bxyz', false],
+    ['残った頂点が無い輪', 'xyz', false],
+  ])('%s', (_name, ids, expected) => {
+    expect(keepsLongitudeFrame(band, pick(ids))).toBe(expected);
   });
 });

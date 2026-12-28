@@ -5,7 +5,7 @@
 import { effectiveEnd, resolveAt, withEntrySnapshot } from '../domain/anchor-series';
 import { finishProcessSteps, type Conflict, type Resolution, type ResolutionRow } from '../domain/consistency/index';
 import { asRingId, asVertexId, stringTupleKey, type FeatureId, type RingId, type VertexId } from '../domain/ids';
-import type { VertexRun } from '../domain/geo/long-edge';
+import { keepsLongitudeFrame, type VertexRun } from '../domain/geo/long-edge';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { reshapeInOwnHistory } from '../domain/editing/anchor-write';
 import { findHistoryIn } from '../domain/editing/containing-history';
@@ -26,7 +26,7 @@ import { sameRecordedShape } from '../domain/shape-record';
 import { featureByIdAt, featuresAt, vertexBodiesAt, verticesAt, verticesOfAt } from './live-lookup';
 import { detectTerminalOverlaps, worldTerminal, type TerminalShape } from '../domain/spatial/index';
 import {
-  LONGITUDE_PERIOD, alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, ringLonExtentCenter, samePointAcrossSeam,
+  alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, ringLonExtentCenter, samePointAcrossSeam,
   unwrapRingAnchored, unwrapRingClosed,
 } from '../domain/geo/seam';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
@@ -73,7 +73,7 @@ import { liesMidEdge } from '../domain/knife/split-geometry';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { FollowedRingChecks } from './followed-ring-checks';
-import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
+import { ringShapeViolationsIntroduced, type JoinedRingAt } from './ring-hierarchy-gate';
 import { vertexNamesOver } from '../domain/snap-mark';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 
@@ -107,21 +107,10 @@ function endsOf(adjust: LeafFeature, store: VertexStore, prior: readonly PriorRi
   return ends;
 }
 
-/** 輪の始点を替えるだけなら、残った頂点の経度はどれも同じ周数だけずれる。
- * ずれが途中で変わるのは、削る前の切れ目をまたいでつなぎ直したとき。端に共通の頂点が無くても分かる。 */
-function crossesFormerCut(before: VertexRun<VertexId>, trimmed: VertexRun<VertexId>): boolean {
-  const original = unwrapRingClosed(before.coordinates);
-  const lons = new Map(before.ids.map((id, i) => [id, original[i]!.lon]));
-  const points = unwrapRingClosed(trimmed.coordinates);
-  let shift: number | undefined;
-  for (const [i, id] of trimmed.ids.entries()) {
-    const lon = lons.get(id);
-    if (lon === undefined) continue;
-    const turns = Math.round((points[i]!.lon - lon) / LONGITUDE_PERIOD);
-    if (shift !== undefined && turns !== shift) return true;
-    shift = turns;
-  }
-  return false;
+/** 削って土地を検算した輪の並びと、その年。 */
+interface JoinedRing {
+  readonly at: TimePoint;
+  readonly run: VertexRun<VertexId>;
 }
 
 /** 元の輪と同じ周で削った輪の経度を読む。途中の頂点が残ればそこで合わせ、無ければ輪の中央で合わせる。 */
@@ -435,11 +424,11 @@ export function applyResolutionAt(
   followedRings: FollowedRingChecks = new FollowedRingChecks(calendar),
 ): ((state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => DomainRoot | undefined) & {
   readonly steps: (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => TrimSteps;
-  readonly joinedRingAt: (id: FeatureId, at: TimePoint, ring: string) => VertexRun<VertexId> | undefined;
+  readonly joinedRingAt: JoinedRingAt;
 } {
-  // 別の年の切り口を辺へ入れると頂点列は作り直される。検算した輪は地物・年・輪の番号で引く。
-  const joinedRings = new Map<string, VertexRun<VertexId>>();
-  const joinedKey = (id: FeatureId, at: TimePoint, ring: string) => stringTupleKey([id, timeKeyOf(at), ring]);
+  // 別の年の切り口を辺へ入れると頂点列は作り直される。検算した輪は、地物と輪の番号で引き、年ごとに覚える。
+  const joinedRings = new Map<string, Map<number, JoinedRing>>();
+  const joinedOf = (id: FeatureId, ring: string) => joinedRings.get(stringTupleKey([id, ring]));
   const nextVertexId = access.nextVertexId;
   const nextRingId = access.nextRingId;
   const later = new LaterBodies(calendar);
@@ -576,16 +565,16 @@ export function applyResolutionAt(
     const originals = new Map(original.shape.rings.map((ring) => [ring.id, ring]));
     for (const ring of trimmed.shape.rings) {
       if (ring.circlingSide !== undefined) continue;
-      const key = joinedKey(adjustId, time, ring.id);
+      const joined = joinedOf(adjustId, ring.id) ?? new Map<number, JoinedRing>();
       const ids = ring.vertexIds;
       const run = { ids, coordinates: ids.map((id) => getVertex(vertices, id)!.coordinate) };
-      if (!joinedRings.has(key)) {
+      if (!joined.has(timeKeyOf(time))) {
         const old = originals.get(ring.id);
         if (old === undefined || old.circlingSide !== undefined) continue;
         const before = { ids: old.vertexIds, coordinates: old.vertexIds.map((id) => getVertex(store, id)!.coordinate) };
-        if (!crossesFormerCut(before, run)) continue;
+        if (keepsLongitudeFrame(before, run)) continue;
       }
-      joinedRings.set(key, run);
+      joinedRings.set(stringTupleKey([adjustId, ring.id]), joined.set(timeKeyOf(time), { at: time, run }));
     }
     // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
     const written: DomainRoot = { ...state, histories };
@@ -791,10 +780,18 @@ export function applyResolutionAt(
     }
     return yield* apply();
   };
+  const joinedRingAt: JoinedRingAt = (id, at, ring) => {
+    let latest: JoinedRing | undefined;
+    for (const joined of joinedOf(id, ring)?.values() ?? []) {
+      if (compareTime(joined.at, at, calendar) > 0) continue;
+      if (latest === undefined || compareTime(joined.at, latest.at, calendar) > 0) latest = joined;
+    }
+    return latest === undefined ? undefined : { run: latest.run, carried: compareTime(latest.at, at, calendar) !== 0 };
+  };
   return Object.assign(
     (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) =>
       finishProcessSteps(steps(state, conflict, resolution, rows)),
-    { steps, joinedRingAt: (id: FeatureId, at: TimePoint, ring: string) => joinedRings.get(joinedKey(id, at, ring)) },
+    { steps, joinedRingAt },
   );
 }
 

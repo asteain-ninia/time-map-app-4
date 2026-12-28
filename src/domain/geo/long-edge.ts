@@ -26,6 +26,7 @@ import { insertBoundaryVertices } from '../geometry/insert-boundary-vertices';
 import { isOnQuantizeGrid, QUANTIZE_SCALE, quantizeCoordinate, quantizeScalar, toCell } from '../geometry/quantize';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { gridInteriorParameter, type CellPoint } from './grid-edge';
+import { LONGITUDE_PERIOD, unwrapRingClosed } from './seam';
 
 /**
  * 1 辺で許される経度差の上限（度）。技術方針 §6.8 では「読み込み側は隣り合う頂点の経度差が 180 度を
@@ -198,6 +199,21 @@ function turnCells(coordinates: readonly WorldCoordinate[]): number {
 export interface VertexRun<Id> {
   readonly ids: readonly Id[];
   readonly coordinates: readonly WorldCoordinate[];
+}
+
+/**
+ * `before` を短いほうでつないだ連続の経度を、`after` の辺を測る枠に使えるか。輪の始点を替えるだけなら、残った頂点の
+ * 経度はどれも同じ周数だけずれる。ずれが途中で変わるのは、前の輪の切れ目をまたいでつなぎ直したときで、枠に載らない。
+ * 残った頂点が 2 つ未満なら見分けられないので、使えないと答える。
+ */
+export function keepsLongitudeFrame<Id>(before: VertexRun<Id>, after: VertexRun<Id>): boolean {
+  const original = unwrapRingClosed(before.coordinates);
+  const lons = new Map(before.ids.map((id, i) => [id, original[i]!.lon]));
+  const turns = unwrapRingClosed(after.coordinates).flatMap(({ lon }, i) => {
+    const was = lons.get(after.ids[i]!);
+    return was === undefined ? [] : [Math.round((lon - was) / LONGITUDE_PERIOD)];
+  });
+  return turns.length >= 2 && turns.every((turn) => turn === turns[0]);
 }
 
 /** {@link IntroducedLongEdgeHints.snapped} の中身。 */

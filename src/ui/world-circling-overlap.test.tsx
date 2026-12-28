@@ -230,7 +230,9 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
       }
     }
 
-    it.each([179, 180, 185])('つないだ辺が共有頂点への追従で %i 度になる', (span) => {
+    it.each([
+      [179, 1000], [180, 1000], [185, 1000], [179, 1200], [180, 1200], [185, 1200],
+    ])('つないだ辺が共有頂点への追従で %i 度になる（%i 年）', (span, year) => {
       const old = band(-70, -90);
       const kept = face('B', [[0, -60], [-120, -80], [120, -80]], 'south');
       const before = project([oneYear(old)]);
@@ -248,7 +250,7 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
         const v = getVertex(store, id)!;
         return id === asVertexId('B1') ? { ...v, coordinate: { lon: 120 + span - 360, lat: -80 } } : v;
       });
-      const followed = project([hist('A', [{ year: 1000, features: [feature], vertices }])]);
+      const followed = project([hist('A', [{ year, features: [feature], vertices }])]);
       const violations = longEdgeViolationsIntroduced(before, followed, { joinedRingAt: trim.joinedRingAt });
       expect(violations.map((v) => v.breaks)).toEqual(span < 180 ? [] : [RING_BREAK.LongEdge]);
     });
@@ -259,6 +261,33 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
       const violations = longEdgeViolationsIntroduced(project([oneYear(old)]), project([oneYear(moved)]), { movedLonDeg: delta });
       expect(violations.map((v) => v.breaks)).toEqual([RING_BREAK.LongEdge]);
     });
+  });
+
+  it.each([-82, -79])('より新しい年の形が、共有した頂点への追従だけで変わる（その年の角の緯度 %i）', (lat) => {
+    const placed = (dy: number) => face('A', [
+      [-180, -70], [-90, -70], [0, -70], [90, -70], [-180, -69],
+      [-180, -88], [90, -88], [0, -88], [-90, -88], [-180, -87],
+    ].map(([lon, y]) => [lon!, y! + dy] as const));
+    const keptAt = (y: number) => face('B', [[0, -60], [-120, -80], [-180, y], [120, -80]], 'south');
+    const entry = ({ feature, points }: Face, year: number) => ({ year, features: [feature], vertices: verts(points) });
+    const start = project([hist('A', [entry(placed(100), 1000)]), hist('B', [entry(keptAt(-81), 1000), entry(keptAt(lat), 1200)])]);
+    const moved = placed(0);
+    const binding = createLiveEditBinding(access(start), UI_COMMAND_LABEL.Edit);
+    const proposal = createEditProposal(moved.feature.id, Y(1000), {
+      feature: moved.feature, vertices: verts(moved.points), sharedCandidateIds: new Map(),
+    });
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(first.status);
+    const result = applyToEnd(binding, proposal)(first.conflicts.map(({ id }) => ({
+      conflictId: id, priorityFeatureId: asFeatureId('B'), adjustFeatureId: asFeatureId('A'),
+    })));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result).slice(0, 400));
+    expect(issues(result.state)).toEqual([]);
+    const saved = reopen(result.state);
+    for (const year of [1000, 1200]) {
+      expect(worldOverlapDeg2(landAt(saved, 'A', year)!, landAt(saved, 'B', year)!)).toBe(0);
+      expect(sameWorldLand(landAt(saved, 'B', year)!, landOf(keptAt(year === 1000 ? -81 : lat)))).toBe(true);
+    }
   });
 
   it.each([false, true])('一周の面も別の面で削り、より新しい年に切り口が変わる（上位領域 %s、B1130）', (grouped) => {
