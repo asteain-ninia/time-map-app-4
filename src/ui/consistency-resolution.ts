@@ -26,7 +26,7 @@ import { sameRecordedShape } from '../domain/shape-record';
 import { featureByIdAt, featuresAt, vertexBodiesAt, verticesAt, verticesOfAt } from './live-lookup';
 import { detectTerminalOverlaps, worldTerminal, type TerminalShape } from '../domain/spatial/index';
 import {
-  alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, ringLonExtentCenter, samePointAcrossSeam,
+  LONGITUDE_PERIOD, alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, ringLonExtentCenter, samePointAcrossSeam,
   unwrapRingAnchored, unwrapRingClosed,
 } from '../domain/geo/seam';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
@@ -80,7 +80,6 @@ import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-
 // --- U06 difference write-back (applyResolution) ----------------------------
 
 interface OriginalRing {
-  readonly id: RingId;
   readonly center: number;
   /** 保存上の同じ位置にある頂点を、輪に沿った経度の目盛りで区別する。 */
   readonly byPoint: ReadonlyMap<string, ReadonlyMap<number, Vertex>>;
@@ -100,12 +99,29 @@ function endsOf(adjust: LeafFeature, store: VertexStore, prior: readonly PriorRi
       group.set(toCell(point.lon), vertices[j]!);
       byPoint.set(key, group);
     });
-    const original = { id: ring.id, center: ringLonExtentCenter(points), byPoint };
+    const original = { center: ringLonExtentCenter(points), byPoint };
     for (const byLon of byPoint.values()) {
       if (byLon.size > 1) for (const v of byLon.values()) ends.set(v.id, original);
     }
   });
   return ends;
+}
+
+/** 輪の始点を替えるだけなら、残った頂点の経度はどれも同じ周数だけずれる。
+ * ずれが途中で変わるのは、削る前の切れ目をまたいでつなぎ直したとき。端に共通の頂点が無くても分かる。 */
+function crossesFormerCut(before: VertexRun<VertexId>, trimmed: VertexRun<VertexId>): boolean {
+  const original = unwrapRingClosed(before.coordinates);
+  const lons = new Map(before.ids.map((id, i) => [id, original[i]!.lon]));
+  const points = unwrapRingClosed(trimmed.coordinates);
+  let shift: number | undefined;
+  for (const [i, id] of trimmed.ids.entries()) {
+    const lon = lons.get(id);
+    if (lon === undefined) continue;
+    const turns = Math.round((points[i]!.lon - lon) / LONGITUDE_PERIOD);
+    if (shift !== undefined && turns !== shift) return true;
+    shift = turns;
+  }
+  return false;
 }
 
 /** 元の輪と同じ周で削った輪の経度を読む。途中の頂点が残ればそこで合わせ、無ければ輪の中央で合わせる。 */
@@ -454,7 +470,6 @@ export function applyResolutionAt(
     const directDomains = enclosingDirectDomains(byId, adjustId);
     const store = verticesOfAt(state, time, [original, ...priorities, ...directDomains]);
     let adjust: LeafFeature = original;
-    const joined = new Set<RingId>();
     let vertices = store;
     const restored: Vertex[] = [];
     let bordered = state;
@@ -529,9 +544,7 @@ export function applyResolutionAt(
         minted.add(id);
         return id;
       };
-      const ends = endsOf(adjust, vertices, prior);
-      for (const end of ends.values()) joined.add(end.id);
-      const built = shapeFromLand(subtracted.land, mintCorner, nextRingId, candidates, prior, ends);
+      const built = shapeFromLand(subtracted.land, mintCorner, nextRingId, candidates, prior, endsOf(adjust, vertices, prior));
       if (built === undefined) return undefined;
       // 保存して読み直した形の面積を確かめる。崩れた形を書くと偽の重なりが出て、やめるしかなくなる。
       if (!(yield* shapeKeepsLandSteps(built, subtracted.land))) return undefined;
@@ -560,11 +573,19 @@ export function applyResolutionAt(
     const histories = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(trimmed), bodies, calendar);
     if (histories === undefined) return undefined;
     // 東西の端をつないだ片は、元の輪の切れ目を通らない。全部引いて土地を検算した並びを、追従による移動の比較元にする。
+    const originals = new Map(original.shape.rings.map((ring) => [ring.id, ring]));
     for (const ring of trimmed.shape.rings) {
+      if (ring.circlingSide !== undefined) continue;
       const key = joinedKey(adjustId, time, ring.id);
-      if (ring.circlingSide !== undefined || (!joined.has(ring.id) && !joinedRings.has(key))) continue;
       const ids = ring.vertexIds;
-      joinedRings.set(key, { ids, coordinates: ids.map((id) => getVertex(vertices, id)!.coordinate) });
+      const run = { ids, coordinates: ids.map((id) => getVertex(vertices, id)!.coordinate) };
+      if (!joinedRings.has(key)) {
+        const old = originals.get(ring.id);
+        if (old === undefined || old.circlingSide !== undefined) continue;
+        const before = { ids: old.vertexIds, coordinates: old.vertexIds.map((id) => getVertex(store, id)!.coordinate) };
+        if (!crossesFormerCut(before, run)) continue;
+      }
+      joinedRings.set(key, run);
     }
     // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
     const written: DomainRoot = { ...state, histories };

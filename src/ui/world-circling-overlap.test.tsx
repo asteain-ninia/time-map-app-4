@@ -23,6 +23,7 @@ import { applyToEnd } from '../test-support/apply-to-end';
 import { buildConflictPreview, PREVIEW_COLORS } from './conflict/preview';
 import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { applyResolutionAt } from './consistency-resolution';
 import { buildRepairRows } from './file-ops/repair-flow';
 import { conflictShapesFor, subtractRepairPeriods } from './file-ops/repair-overlap-subtract';
 import { Y, aggOf, calendar, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
@@ -185,6 +186,18 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
       for (const direction of [1, -1]) {
         const y = side === 'south' ? -1 : 1;
         const point = (lon: number, lat: number) => [direction * lon, y * lat] as const;
+        it(`${side}・東西 ${String(direction)}・東西の辺の途中だけが重なる帯を削れる`, () => {
+          const old = face('A', [
+            point(-180, 70), point(-90, 70), point(0, 70), point(90, 70), point(-180, 69),
+            point(-180, 88), point(90, 88), point(0, 88), point(-90, 88), point(-180, 87),
+          ]);
+          const kept = face('B', [point(0, 60), point(-120, 80), point(120, 80)], side);
+          const root = addKeeping(project([oneYear(old)]), kept, 'B');
+          expectSettled(root, kept, old);
+          // 高さ 10 度の台形に、片側だけ張り出した三角形が加わる。
+          expect(worldAreaDeg2(landAt(reopen(root), 'A')!)).toBeCloseTo((240 + 120) * 10 / 2 + 90 * 1 / 2, 6);
+        });
+
         it.each([
           // 東端の表記、元の輪の始点、元の輪の逆順、一周の輪の西と東の折れ点
           [-180, 0, false, 120, 120],
@@ -216,6 +229,29 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
         });
       }
     }
+
+    it.each([179, 180, 185])('つないだ辺が共有頂点への追従で %i 度になる', (span) => {
+      const old = band(-70, -90);
+      const kept = face('B', [[0, -60], [-120, -80], [120, -80]], 'south');
+      const before = project([oneYear(old)]);
+      const { first } = begin(before, kept);
+      if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(first.status);
+      const conflict = first.conflicts[0]!;
+      const trim = applyResolutionAt(access(before), Y(1000));
+      const trimmed = trim(first.trialState, conflict, {
+        conflictId: conflict.id, priorityFeatureId: kept.feature.id, adjustFeatureId: old.feature.id,
+      })!;
+      const feature = featureByIdAt(trimmed, Y(1000), old.feature.id)!;
+      const store = verticesAt(trimmed, Y(1000));
+      // B と共有した東経 120 度から西経 120 度への辺で、西経側だけが東へ動いた形を、確定の直前の検査に渡す。
+      const vertices = referencedVertexIds(feature).map((id) => {
+        const v = getVertex(store, id)!;
+        return id === asVertexId('B1') ? { ...v, coordinate: { lon: 120 + span - 360, lat: -80 } } : v;
+      });
+      const followed = project([hist('A', [{ year: 1000, features: [feature], vertices }])]);
+      const violations = longEdgeViolationsIntroduced(before, followed, { joinedRingAt: trim.joinedRingAt });
+      expect(violations.map((v) => v.breaks)).toEqual(span < 180 ? [] : [RING_BREAK.LongEdge]);
+    });
 
     it.each([90, 95])('元の輪の途中の点を東へ %i 度動かして本当に長くなる辺は断る', (delta) => {
       const old = band(-70, -90);
