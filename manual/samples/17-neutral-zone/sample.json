@@ -1,26 +1,45 @@
 {
   "id": "17-neutral-zone",
-  "title": "サウジアラビアとクウェートの中立地帯の分割（1970 年）の直前",
+  "title": "サウジアラビアとクウェートの中立地帯の分割（1969 年 12 月 18 日）の直前",
   "projectName": "見本 17 中立地帯の分割",
-  "timeline": { "min": 1900, "max": 2000 },
+  "timeline": {
+    "min": 1900,
+    "max": 2000
+  },
   "zoomMax": 1000,
-  "sources": { "kn": "kuwait_neutral_zone_1922" },
+  "sources": {
+    "kn": "kuwait_neutral_zone_1922"
+  },
   "features": [
     {
       "kind": "area",
       "id": "kuwait",
       "name": "クウェート",
       "kindLabel": "首長国",
-      "from": 1922,
-      "parts": [{ "source": "kn", "where": { "name": "kuwait-1922" } }]
+      "from": "1922-12-02",
+      "parts": [
+        {
+          "source": "kn",
+          "where": {
+            "name": "kuwait-1922"
+          }
+        }
+      ]
     },
     {
       "kind": "area",
       "id": "neutral-zone",
       "name": "中立地帯",
       "kindLabel": "共同統治の中立地帯",
-      "from": 1922,
-      "parts": [{ "source": "kn", "where": { "name": "neutral-zone" } }]
+      "from": "1922-12-02",
+      "parts": [
+        {
+          "source": "kn",
+          "where": {
+            "name": "neutral-zone"
+          }
+        }
+      ]
     }
   ],
   "references": [
@@ -58,6 +77,16 @@
       "claim": "イラクとクウェートの境は 1932 年の線で、1992〜1993 年の国連の画定では細かな修正が加えられた",
       "source": "Wikipedia 英語版「Iraq–Kuwait border」: \"the United Kingdom confirmed that the border between Iraq and Kuwait would run along the Wadi al-Batin\"、\"the precise positioning of the northern straight line segments near Safwan remained imprecise\"、\"In July 1992 the matter of border demarcation was referred to the United Nations, which accurately mapped the boundary and then demarcated it on the ground\"、\"following the 1932 line with some minor adjustments\"",
       "url": "https://en.wikipedia.org/wiki/Iraq%E2%80%93Kuwait_border"
+    },
+    {
+      "claim": "1922年12月2日のウカイル協定による境界の画定。分割線の協定は1969年12月18日に発効、1970年1月25日にクウェート官報掲載。",
+      "source": "米国国務省 International Boundary Study No.103, pp.3–4,7",
+      "url": "https://library.law.fsu.edu/Digital-Collections/LimitsinSeas/pdf/ibs103.pdf"
+    },
+    {
+      "claim": "中立地帯の境界線を確定する補足協定は1969年12月18日に署名により発効（第3条）。",
+      "source": "国連条約集第1750巻 No.30549、62–63頁",
+      "url": "https://treaties.un.org/doc/Publication/UNTS/Volume%201750/v1750.pdf"
     }
   ],
   "notes": [
@@ -66,8 +95,8 @@
     "写した北の境（45 点）は、クウェートの町（セイフ宮殿の座標 東経 47.9784 度・北緯 29.3797 度で代用）から 54〜68 km（平均 58 km）にある。協定の文の「半径 40 マイル（64.4 km）の半円」より、平均で 6 km ほど町に近い。協定の北西の角（点 2）は町から 65.2 km で、円に合う。北の境を半径 64.4 km の円にすると、中立地帯は約 5,160 km² に減り、出典の 5,770 km² から離れる。そのため、地図の線のままにした。北の境の本当の位置は要確認。",
     "作成した中立地帯は約 5,760 km²。分割線（協定の座標）で切ると、北半分は約 3,270 km²、南半分は約 2,490 km² になる。両者の面積が等しいかは、出典で確かめていない（要確認）。",
     "クウェートの形は今のクウェート（Natural Earth）から中立地帯の北半分を除いたもの。イラクとの境は 1932 年の線を 1993 年に国連が細かな修正を加えて画定したものなので、1922〜1992 年の境とは細部が異なる（要確認）。",
-    "サウジアラビアは描かない。サウジアラビアの形は 1922 年から今までに、ほかの国との境で何度も変わったため。分割の後の南半分は、録画で所属変更の「新しい上位領域を作る」で集約地物「サウジアラビア」の下に入れる。この見本のファイルでは、サウジアラビアは 1970 年から現れるように見える（国そのものは 1932 年から。1922 年はナジュド・スルタン国）。",
-    "分割の年は 1970 年にした。分割線の協定は 1969 年 12 月 18 日に発効したが、クウェートの閣議での確認と公布は 1970 年 1 月、財産の割り振りの完了は 1970 年 5 月 20 日（IBS 103）。",
-    "クウェートは 1961 年まで英国の保護下にあった。種別はずっと「首長国」にした。"
+    "サウジアラビアは描かない。サウジアラビアの形は 1922 年から今までに、ほかの国との境で何度も変わったため。分割の後の南半分は、録画で所属変更の「新しい上位領域を作る」で集約地物「サウジアラビア」の下に入れる。この見本のファイルでは、サウジアラビアは 1969 年 12 月 18 日から現れるように見える（国そのものは 1932 年から。1922 年はナジュド・スルタン国）。",
+    "クウェートは 1961 年まで英国の保護下にあった。種別はずっと「首長国」にした。",
+    "見本の二つの面はウカイル協定で境界を定めた1922年12月2日から収録する（クウェートそのものの成立日ではない）。分割は補足協定が署名により発効した1969年12月18日に変更した。1970年1月18日の閣議確認、1月25日の公報掲載、5月20日までの財産配分は境界そのものの発効日ではない。"
   ]
 }

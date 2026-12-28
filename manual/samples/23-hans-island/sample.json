@@ -20,14 +20,14 @@
       "from": 1999,
       "parts": [{ "source": "countries50", "where": { "ADM0_A3": "GRL" } }]
     },
-    { "kind": "aggregate", "id": "canada", "name": "カナダ", "kindLabel": "連邦", "from": 1999 },
+    { "kind": "aggregate", "id": "canada", "name": "カナダ", "kindLabel": "連邦", "from": "1999-04-01" },
     {
       "kind": "area",
       "id": "nunavut",
       "name": "ヌナブト準州",
       "kindLabel": "準州",
       "parent": "canada",
-      "from": 1999,
+      "from": "1999-04-01",
       "colorIndex": 3,
       "parts": [{ "source": "states50", "where": { "iso_3166_2": "CA-NU" } }]
     },
@@ -77,12 +77,22 @@
       "claim": "地図の形の出典: ハンス島は Natural Earth v5.1.2 の ne_10m_admin_0_disputed_areas の BRK_A3 B21（NOTE_BRK \"Admin. by Denmark; Claimed by Canada\"。これは Natural Earth の編集上の判断であり、上記の出典からはどちらも統治していなかったと読み取れる）。グリーンランドは ne_50m_admin_0_countries の GRL、ヌナブト準州は ne_50m_admin_1_states_provinces の CA-NU",
       "source": "Natural Earth v5.1.2（manual/元データ.md）",
       "url": "https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson"
+    },
+    {
+      "claim": "ヌナブト準州は1999年4月1日にノースウエスト準州から分かれた。",
+      "source": "カナダ政府 Canadian Heritage, 2024 — Anniversaries of significance in Canada",
+      "url": "https://www.canada.ca/en/canadian-heritage/services/anniversaries-significance/2024.html"
+    },
+    {
+      "claim": "2022年6月14日にオタワで境界に関する合意に署名した。見本は署名日の合意を記録するもので、法的発効日とは区別する。",
+      "source": "カナダ外務省発表（2022年6月14日）",
+      "url": "https://www.canada.ca/en/global-affairs/news/2022/06/canada-and-the-kingdom-of-denmark-together-with-greenland-reach-historic-agreement-on-long-standing-boundary-disputes.html"
     }
   ],
   "notes": [
     "色: ヌナブト準州とハンス島は、自動配色ではグリーンランドと同じ色になる（離れていて隣接していないため）ので、定義の colorIndex で別の色にした。",
     "記述の型: どちらも統治していない係争地は、どの国の下にも入れない独立した面情報（最上位）にし、種別を「係争地」にする。決着したら分割し、それぞれの部分を所属変更で両国の下へ移す（録画）。決着した後の各部分は、種別から「係争地」を外す。",
-    "開始年は 1999 年にした（ヌナブト準州ができた年。それより前のノースウエスト準州の形は Natural Earth に無い）。争いは 1973 年から（作業メモとページに書く）。ヌナブト準州ができた日（1999-04-01）は出典で確かめていない（要確認）。",
+    "開始年は 1999 年にした（ヌナブト準州ができた年。それより前のノースウエスト準州の形は Natural Earth に無い）。争いは 1973 年から（作業メモとページに書く）。ヌナブト準州は1999-04-01に成立したことをカナダ政府資料で確認した。カナダの集約地物も見本ではその下位領域の開始に合わせる。他の地物は見本上の1999年だけとし、実際の成立日の意味ではない。",
     "Natural Earth のハンス島（17 頂点）は、出典の座標より東へ約 0.12 度（約 2 km）ずれている。島の中心は Natural Earth で西経 66.338 度・北緯 80.8265 度、Wikipedia の情報欄の座標（80°49′35″N 66°27′30″W）では西経 66.458 度・北緯 80.8264 度。形も 17 頂点に簡略化されており、実際の島とは異なる。録画の分割の線は、条約の点 T1〜T3 の並びの形のまま東へ 0.1124 度ずらし、Natural Earth の島で西側の部分が 40%（条約の割合）になる所に置いた（中心のずれ 0.1204 度だけずらすと西側の部分は 53% になる）。この線は「条約の線を、粗い島の形に合わせて置き直したもの」で、条約の線そのものではない（scenario.md とページに書く）。",
     "島の西側の部分は、ヌナブト準州（末端地物）の下ではなくカナダの下へ、東側の部分はグリーンランドの下ではなくデンマーク王国の下へ移す。末端地物の下へ入れると、その末端地物が集約地物になり、直轄領が自動でできる（FR-37）ので、見本の操作が増える。ページには、実際にはヌナブト準州とグリーンランドの一部になったと書く。",
     "グリーンランドとヌナブト準州は、軽くするため 50m の層から取った。ハンス島（10m の係争地の層）とは離れていて、重ならない。グリーンランドの種別「自治領」は、1979 年の自治と 2009 年の自治政府のどちらとも年を確かめていない（要確認）。",

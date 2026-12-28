@@ -18,8 +18,9 @@ import { expect } from '@playwright/test';
 import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
 import { OPS_FEATURES, OPS_SAMPLE_ID, OPS_YEAR, drawShape, openOpsBase, saveAsForCheck } from './ops';
 import { recordScenario } from './recorder';
-import { expectSampleFileClean, featuresAtYear, readSavedSample } from './sample';
-import { unlockEditing, yearText } from './steps';
+import { expectSampleFileClean, featuresAtTime, readSavedSample } from './sample';
+import { unlockEditing } from './steps';
+import { whenText } from './when';
 
 /** 面の 5 点（今のオーストリアの辺り。チェコ・スロバキア・ハンガリーの境から離した空いた陸）。 */
 const AREA = [
@@ -93,13 +94,13 @@ recordScenario('ops-draw', {
     await ctx.pause(1500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(OPS_YEAR));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(OPS_YEAR));
     await saveAsForCheck(page, files);
     const { report, saved, pristine } = readSavedSample(files, OPS_SAMPLE_ID);
     expectSampleFileClean(report);
     const byName = (features: readonly Feature[], name: string): Feature | undefined =>
       features.find((f) => f.attributes.name === name);
-    const now = featuresAtYear(saved, OPS_YEAR);
+    const now = featuresAtTime(saved, OPS_YEAR);
     const area = byName(now, AREA_NAME);
     expect(area?.kind, '描いた面').toBe(FEATURE_KIND.Leaf);
     if (area?.kind === FEATURE_KIND.Leaf) {
@@ -111,11 +112,11 @@ recordScenario('ops-draw', {
     if (line?.kind === FEATURE_KIND.Line) expect(line.vertexIds).toHaveLength(LINE.length);
     expect(byName(now, POINT_NAME)?.kind, '置いた点').toBe(FEATURE_KIND.Point);
     // 描いた 3 つは 1950 年から居る（前の年には居ない）。
-    const before = featuresAtYear(saved, OPS_YEAR - 1).map((f) => f.attributes.name);
-    for (const name of [AREA_NAME, LINE_NAME, POINT_NAME]) expect(before, `${name}は${yearText(OPS_YEAR - 1)}には居ない`).not.toContain(name);
+    const before = featuresAtTime(saved, OPS_YEAR - 1).map((f) => f.attributes.name);
+    for (const name of [AREA_NAME, LINE_NAME, POINT_NAME]) expect(before, `${name}は${whenText(OPS_YEAR - 1)}には居ない`).not.toContain(name);
     // 元の 3 つの国は変わっていない。
     const pick = (features: readonly Feature[]) =>
       JSON.stringify(features.filter((f) => (OPS_FEATURES as readonly string[]).includes(f.id)).sort((a, b) => a.id.localeCompare(b.id)));
-    expect(pick(now), '元の 3 つの国').toBe(pick(featuresAtYear(pristine, OPS_YEAR)));
+    expect(pick(now), '元の 3 つの国').toBe(pick(featuresAtTime(pristine, OPS_YEAR)));
   },
 });

@@ -9,13 +9,13 @@ import { asFeatureId } from '../domain/ids';
 import { checkConsistency, manifestToProject, projectsEqual, serialize, type DomainProject } from '../domain/persistence/index';
 import { featuresEqual } from '../domain/persistence/serialize';
 import { getCalendar } from '../domain/time/calendar';
-import { timePointYear } from '../domain/time/time-point';
+import { timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
-import { mountApp } from './fixtures-app-bench';
+import { mountApp, type AppBench } from './fixtures-app-bench';
 import { FEATURE_KIND } from '../domain/feature';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
-import type { SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
@@ -29,7 +29,14 @@ vi.mock('./state/store', async (importActual) => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const samplePath = 'manual/out/20-kashmir.gimoza';
-const y = timePointYear;
+const START = timePointYearMonthDay(1963, 3, 2);
+const SIMLA = timePointYearMonthDay(1972, 7, 2);
+const SIACHEN_CHANGE = timePointYearMonthDay(1984, 4, 13);
+async function moveToDate(app: AppBench, at: TimePoint): Promise<void> {
+  act(() => app.store.getState().setCurrentTime(at, TIME_CHANGE_SOURCE.NumericJump));
+  await app.flush();
+  expect(app.store.getState().currentTime).toEqual(at);
+}
 const JAMMU = asFeatureId('jammu-kashmir'), AZAD = asFeatureId('azad-kashmir'), GILGIT = asFeatureId('gilgit-baltistan'), SIACHEN = asFeatureId('siachen');
 
 async function openSample() {
@@ -39,17 +46,17 @@ async function openSample() {
   const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, original);
   return { file, original, app, root: () => app.store.getState().domain };
 }
-function ringIds(root: DomainProject, year: number, id: typeof JAMMU): readonly string[] {
-  const f = featureByIdAt(root, y(year), id);
+function ringIds(root: DomainProject, at: TimePoint, id: typeof JAMMU): readonly string[] {
+  const f = featureByIdAt(root, at, id);
   if (f?.kind !== FEATURE_KIND.Leaf) throw new Error(`${id} が面ではない`);
   return f.shape.rings.flatMap((r) => r.vertexIds.map(String));
 }
 
 it.skipIf(!existsSync(samplePath))('20 カシミールの1972年・1984年の作業メモが保存され以前の年は変わらない', async () => {
   const { file, original, app, root } = await openSample();
-  const agreement = '1972-07-02 のシムラ協定で、停戦線は実効支配線に改称された。';
-  const siachenText = '1984 年 4 月から、インド軍が氷河とサルトロ山脈の峠と高みを、パキスタン軍がサルトロ山脈のすぐ西の谷を押さえる。境は引かれていない。';
-  const write = async (id: typeof JAMMU, year: number, extra: string) => {
+  const agreement = '1972-07-02 に署名されたシムラ協定で、実効支配線を尊重することを取り決めた。';
+  const siachenText = '1984-04-13 の出来事を節目として、1984 年 4 月からシアチェン氷河では両国の実効支配が対峙する。境は確定していない。';
+  const write = async (id: typeof JAMMU, at: TimePoint, extra: string) => {
     await app.click(`feature-list-item-${id}`);
     expect(app.text('app-active-feature')).toBe(id);
     const details = screen.getByTestId('detail-document-section') as HTMLDetailsElement;
@@ -58,26 +65,38 @@ it.skipIf(!existsSync(samplePath))('20 カシミールの1972年・1984年の作
     const initialMemo = memo.value;
     act(() => { fireEvent.change(memo, { target: { value: initialMemo + extra } }); });
     await app.click('save-button');
-    expect(featureByIdAt(root(), y(year), id)!.detailDocument).toBe(initialMemo + extra);
+    expect(featureByIdAt(root(), at, id)!.detailDocument).toBe(initialMemo + extra);
     expect((screen.getByTestId('save-button') as HTMLButtonElement).disabled).toBe(true);
     await app.key('Escape');
   };
-  await app.moveTo(1972);
+  await moveToDate(app, SIMLA);
   await app.click('mode-view');
   for (const parent of ['india', 'pakistan']) if (screen.getByTestId(`ledger-row-${parent}`).getAttribute('aria-expanded') === 'false') await app.click(`ledger-expand-${parent}`);
-  for (const id of [JAMMU, AZAD, GILGIT]) await write(id, 1972, agreement);
-  await app.moveTo(1984);
-  await write(SIACHEN, 1984, siachenText);
+  for (const id of [JAMMU, AZAD, GILGIT]) await write(id, SIMLA, agreement);
+  await moveToDate(app, SIACHEN_CHANGE);
+  await write(SIACHEN, SIACHEN_CHANGE, siachenText);
   const saved = root();
-  const starts = (id: typeof JAMMU) => saved.histories.find((h) => h.featureId === id)?.series.entries.map((e) => e.start.year);
-  for (const id of [JAMMU, AZAD, GILGIT]) expect(starts(id)).toEqual([1963, 1972]);
-  expect(starts(SIACHEN)).toEqual([1963, 1984]);
-  const before = featuresAt(original, y(1963));
-  const after = featuresAt(saved, y(1963));
+  const starts = (id: typeof JAMMU) => saved.histories.find((h) => h.featureId === id)?.series.entries.map((e) => e.start);
+  for (const id of [JAMMU, AZAD, GILGIT]) expect(starts(id)).toEqual([START, SIMLA]);
+  expect(starts(SIACHEN)).toEqual([START, SIACHEN_CHANGE]);
+  const before = featuresAt(original, START);
+  const after = featuresAt(saved, START);
+  expect(before).toHaveLength(9);
   expect(after).toHaveLength(before.length);
   for (const f of before) expect(featuresEqual(f, after.find((g) => g.id === f.id)!)).toBe(true);
-  for (const year of [1963, 1972, 1984]) expect(verticesAt(saved, y(year)).byId).toEqual(verticesAt(original, y(year)).byId);
-  expect(featureByIdAt(saved, y(1984), SIACHEN)?.parentId).toBeUndefined();
+  for (const at of [START, SIMLA, SIACHEN_CHANGE]) {
+    expect(featuresAt(saved, at)).toHaveLength(9);
+    const originalVertices = verticesAt(original, at).byId;
+    expect(originalVertices.size).toBeGreaterThan(0);
+    expect(verticesAt(saved, at).byId).toEqual(originalVertices);
+  }
+  for (const id of [JAMMU, AZAD, GILGIT]) {
+    expect(featureByIdAt(saved, timePointYearMonthDay(1972, 7, 1), id)?.detailDocument)
+      .toBe(featureByIdAt(original, START, id)?.detailDocument);
+  }
+  expect(featureByIdAt(saved, timePointYearMonthDay(1984, 4, 12), SIACHEN)?.detailDocument)
+    .toBe(featureByIdAt(original, START, SIACHEN)?.detailDocument);
+  expect(featureByIdAt(saved, SIACHEN_CHANGE, SIACHEN)?.parentId).toBeUndefined();
   const reopened = loadTmapBytes('after.gimoza', buildTmap({ manifest: serialize(saved), baseMapImage: file.baseMapImage }));
   if (!reopened.ok) throw new Error(reopened.reason);
   const restored = manifestToProject(reopened.manifest);
@@ -89,7 +108,7 @@ it.skipIf(!existsSync(samplePath))('20 カシミールの停戦線（2 つの面
   const { original, app, root } = await openSample();
   const from = [74.66493, 34.688323] as const;
   const to = [74.68, 34.8] as const;
-  await app.moveTo(1963);
+  await moveToDate(app, START);
   await app.click('mode-view');
   await app.click('option-depth-button');
   fireEvent.change(screen.getByTestId('global-depth-slider'), { target: { value: '1' } });
@@ -105,10 +124,10 @@ it.skipIf(!existsSync(samplePath))('20 カシミールの停戦線（2 つの面
   }
   expect(scale()).toBeGreaterThan(280);
   const near = (at: readonly [number, number], root_: DomainProject) =>
-    [...verticesAt(root_, y(1963)).byId.values()].filter((v) => Math.hypot(v.coordinate.lon - at[0], v.coordinate.lat - at[1]) < 0.001).map((v) => String(v.id));
+    [...verticesAt(root_, START).byId.values()].filter((v) => Math.hypot(v.coordinate.lon - at[0], v.coordinate.lat - at[1]) < 0.001).map((v) => String(v.id));
   const [vertex, ...rest] = near(from, original);
   expect(rest).toEqual([]);
-  const holders = (root_: DomainProject, id: string) => [JAMMU, AZAD].map((f) => ringIds(root_, 1963, f).includes(id));
+  const holders = (root_: DomainProject, id: string) => [JAMMU, AZAD].map((f) => ringIds(root_, START, f).includes(id));
   expect(holders(original, vertex!)).toEqual([true, true]);
   await app.tap('map-input-layer', 74.85, 34.45);
   expect(app.text('app-active-feature')).toBe(JAMMU);

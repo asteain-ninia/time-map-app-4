@@ -119,6 +119,11 @@ export function isValidUndoStackSize(size: number): boolean {
   return isFiniteNumber(size) && Number.isInteger(size) && size >= UNDO_STACK_SIZE_MIN;
 }
 
+/** 右サイドバーの「地物一覧」の高さ（px）として読める値。画面に入りきらない分は、表示するときに縮める。 */
+export function isValidSidebarListHeight(px: number): boolean {
+  return Number.isInteger(px) && px > 0 && px <= 100_000;
+}
+
 /** A single zoom magnitude must be finite and inside the FR-10 boundary [0.1, 10000]. */
 export function isWithinZoomBoundary(v: number): boolean {
   return isFiniteNumber(v) && v >= ZOOM_LIMIT_FLOOR && v <= ZOOM_LIMIT_CEIL;

@@ -2709,6 +2709,14 @@ export function App(): JSX.Element {
   // row promotes it through the SAME store.setActiveFeature path the map uses, so
   // the property panel re-resolves to it automatically. The slot closures read the
   // domain / time fresh per call (never a stale capture, 教訓 5.6).
+  const sidebarListHeight = useStore(store, (s) => s.appSettings.sidebarListHeight);
+  const onSidebarListHeightChange = useCallback(
+    (height: number): void => {
+      const s = store.getState();
+      if (s.appSettings.sidebarListHeight !== height) s.updateAppSetting('sidebarListHeight', height);
+    },
+    [store],
+  );
   const sidebar = useMemo(
     () =>
       buildSidebarContent<DomainRoot>({
@@ -2791,6 +2799,11 @@ export function App(): JSX.Element {
     ],
   );
 
+  const sidebarWithHeight = useMemo(
+    () => ({ ...sidebar, listHeight: sidebarListHeight, onListHeightChange: onSidebarListHeightChange }),
+    [sidebar, sidebarListHeight, onSidebarListHeightChange],
+  );
+
   // 追加の確定で「新規の姿」が開いたら、**プロパティタブへ切り替える**（増分 3 / 設計書§C.2 の
   // 27）。一覧タブを見ている人には開いた瞬間が見えないため、既存の関数（`focusPropertyTab`。
   // 利用者がタブを押すのと同じ経路）を使って切り替える。
@@ -2868,7 +2881,7 @@ export function App(): JSX.Element {
       <AppShell
         store={store}
         registry={registry}
-        sidebar={sidebar}
+        sidebar={sidebarWithHeight}
         suspended={shortcutsSuspended}
         alwaysAllowedShortcuts={alwaysAllowedShortcuts}
         editablePassthroughBlocked={editablePassthroughBlocked}

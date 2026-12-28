@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path';
 
 import {
   isValidRenderFps,
+  isValidSidebarListHeight,
   isValidSnapDistancePx,
   isValidUndoStackSize,
   isValidVertexMarkerCap,
@@ -122,10 +123,11 @@ function numberOr(raw: unknown, valid: (n: number) => boolean, fallback: number)
   return typeof raw === 'number' && valid(raw) ? raw : fallback;
 }
 
-/** 設定画面の「アプリ全体設定」タブにある項目（1-3）。 */
+/** 設定画面の「アプリ全体設定」タブにある項目（1-3）と、右サイドバーの境界の位置。 */
 type AppSettingsPrefs = Pick<
   AppPrefs,
   'snapDistancePx' | 'renderFps' | 'vertexMarkerCap' | 'undoStackSize' | 'showConflictGuide' | 'fitNamesToArea'
+  | 'sidebarListHeight'
 >;
 
 /**
@@ -142,6 +144,10 @@ function appSettingsOf(record: Readonly<Record<string, unknown>>, base: AppSetti
     undoStackSize: numberOr(record['undoStackSize'], isValidUndoStackSize, base.undoStackSize),
     showConflictGuide: booleanOr(record['showConflictGuide'], base.showConflictGuide),
     fitNamesToArea: booleanOr(record['fitNamesToArea'], base.fitNamesToArea),
+    sidebarListHeight:
+      typeof record['sidebarListHeight'] === 'number' && isValidSidebarListHeight(record['sidebarListHeight'])
+        ? record['sidebarListHeight']
+        : base.sidebarListHeight,
   };
 }
 

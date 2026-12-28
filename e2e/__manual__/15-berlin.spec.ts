@@ -18,13 +18,15 @@
 // 筋書き（`manual/samples/15-berlin/scenario.md`）:
 //   準備（録画の外）: 始まりのファイルを開き、1949 年を表示し、東西ドイツの全体が入る縮尺にする（定義の「最大ズーム
 //         倍率」は 1000 倍）。鍵を開ける。
-//   録画: 1949 年に地図で東ドイツを選んで名前と上位領域を見せる → ベルリンへ寄り、穴あけで西ベルリンを作る → 全体へ
-//         戻る → 1957 年へ、連邦共和国とザールを結ぶ → 1961 年へ、ベルリンへ寄って壁を見せ、1960 年へ戻って壁が無い
-//         ことを見せる → 1990 年へ、壁を選んで 1990 年に終わったことにする → 全体へ戻り、連邦共和国・東ドイツ・
-//         西ベルリンを結ぶ → 1956・1957・1961・1989・1990 年を見比べる → ファイル → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、年ごとの面と上位領域、東ドイツの 1949 年の穴と西ベルリンの外周が同じ
-//         頂点の輪（穴あけは穴の縁を共有頂点にする）、1990 年は 1 つの面で穴が無い、壁は 1961〜1989 年、
-//         データ整合性チェックの食い違いが 0。
+//   録画: 1949 年 10 月 7 日（東ドイツの成立）へ、地図で東ドイツを選んで名前と上位領域を見せる → ベルリンへ寄り、
+//         穴あけで西ベルリンを作る → 全体へ戻る → 1957 年 1 月 1 日へ、連邦共和国とザールを結ぶ → 1961 年 8 月 13 日へ、
+//         ベルリンへ寄って壁を見せ、前日へ戻って壁が無いことを見せる → 1990 年 6 月 13 日（取り壊しの始まり）へ、
+//         壁を選んでその日に終わったことにする → 1990 年 10 月 3 日（再統一）へ、全体へ戻り、連邦共和国・
+//         東ドイツ・西ベルリンを結ぶ → 1956 年 12 月 31 日・1957 年 1 月 1 日・1961 年 8 月 13 日・1989 年 11 月 9 日・
+//         1990 年 10 月 3 日を見比べる → ファイル → 名前を付けて保存。
+//   検査（録画の後）: 保存したファイルを読み直し、歴上点ごとの面と上位領域、東ドイツの穴と西ベルリンの外周が同じ
+//         頂点の輪（穴あけは穴の縁を共有頂点にする）、再統一の日は 1 つの面で穴が無い、壁は 1961 年 8 月 13 日から
+//         1990 年 6 月 12 日まで、データ整合性チェックの食い違いが 0。
 
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +40,7 @@ import { RING_KIND } from '../../src/domain/ring';
 import { createGeoParams } from '../../src/domain/geo/geo-params';
 import { ringAreaKm2 } from '../../src/domain/geo/geodesy';
 import { shapeAreaKm2 } from '../../src/domain/world-ring/recorded-shape';
-import { timePointYear } from '../../src/domain/time/time-point';
+import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { COMMAND_LABEL_TEXT } from '../../src/ui/shell/command-result-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
 import { verticesAt } from '../../src/ui/live-lookup';
@@ -50,8 +52,8 @@ import {
   anchorSpans,
   expectDrilledHoleShared,
   expectSampleFileClean,
-  featureAtYear,
-  featuresAtYear,
+  featureAtTime,
+  featuresAtTime,
   frameMapAt,
   openSample,
   publishSampleFiles,
@@ -59,9 +61,10 @@ import {
   readSavedSample,
   sampleStartIn,
   setListHeight,
-  topLevelIdsAtYear,
+  topLevelIdsAtTime,
 } from './sample';
-import { jumpYear, moveMapTo, saveAsFromMenu, yearText } from './steps';
+import { jumpDay, moveMapTo, saveAsFromMenu } from './steps';
+import { toTimePoint, whenText, type When } from './when';
 
 const SAMPLE_ID = '15-berlin';
 const SAVED_FILE = '15-berlin-after.gimoza';
@@ -77,10 +80,16 @@ const WALL = 'wall';
 const WALL_NAME = 'ベルリンの壁';
 /** 録画の中で作る地物。 */
 const WEST_BERLIN = { name: '西ベルリン', kind: '連合国の占領地区' } as const;
-const FOUNDED = 1949;
-const SAAR_JOINS = 1957;
-const WALL_BUILT = 1961;
-const REUNIFIED = 1990;
+/** 東ドイツができた日。西ベルリンの穴あけもこの日にする（西ベルリン自体は 1948 年からある）。 */
+const FOUNDED = timePointYearMonthDay(1949, 10, 7);
+/** ザールが連邦共和国に加わった日。 */
+const SAAR_JOINS = timePointYearMonthDay(1957, 1, 1);
+/** 壁の建設が始まった日。線情報の始まりもこの日（`sample.json`）。 */
+const WALL_BUILT = timePointYearMonthDay(1961, 8, 13);
+/** 壁の取り壊しが始まった日。この日に線情報を終わらせる。 */
+const WALL_DEMOLISHED = timePointYearMonthDay(1990, 6, 13);
+/** 再統一の日。 */
+const REUNIFIED = timePointYearMonthDay(1990, 10, 3);
 /** 地図の寄せ方（真ん中と、1 度あたりの画素の求め方）。全体は東経 5.9〜15.0 度・北緯 47.3〜55.1 度。 */
 const VIEW = {
   whole: { center: { lon: 10.44, lat: 51.17 }, spanLon: 10.4, spanLat: 8.8 },
@@ -118,9 +127,9 @@ const asLonLat = (p: WorldPos): LonLat => [p.lon, p.lat];
 let wallPick: WorldPos | undefined;
 
 /** 面の輪（種類ごと）の座標。 */
-function ringsOf(project: DomainProject, year: number, feature: Feature, kind?: (typeof RING_KIND)[keyof typeof RING_KIND]): LonLat[][] {
+function ringsOf(project: DomainProject, at: When, feature: Feature, kind?: (typeof RING_KIND)[keyof typeof RING_KIND]): LonLat[][] {
   if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const store = verticesAt(project, timePointYear(year)).byId;
+  const store = verticesAt(project, toTimePoint(at)).byId;
   return feature.shape.rings
     .filter((r) => kind === undefined || r.kind === kind)
     .map((r) =>
@@ -133,10 +142,10 @@ function ringsOf(project: DomainProject, year: number, feature: Feature, kind?: 
 }
 
 /** 線の頂点の座標。 */
-function lineOf(project: DomainProject, year: number, id: string): LonLat[] {
-  const f = featureAtYear(project, year, id);
+function lineOf(project: DomainProject, at: When, id: string): LonLat[] {
+  const f = featureAtTime(project, at, id);
   if (f.kind !== FEATURE_KIND.Line) throw new Error(`${id} が線ではない`);
-  const store = verticesAt(project, timePointYear(year)).byId;
+  const store = verticesAt(project, toTimePoint(at)).byId;
   return f.vertexIds.map((v): LonLat => {
     const c = store.get(v)!.coordinate;
     return [c.lon, c.lat];
@@ -155,10 +164,10 @@ function insideRing(p: LonLat, ring: readonly LonLat[]): boolean {
 }
 
 /** 面の内側か（領域の輪のどれかの内側で、穴の内側でない）。 */
-function insideFace(project: DomainProject, year: number, id: string, p: WorldPos): boolean {
-  const f = featureAtYear(project, year, id);
+function insideFace(project: DomainProject, at: When, id: string, p: WorldPos): boolean {
+  const f = featureAtTime(project, at, id);
   const q = asLonLat(p);
-  return ringsOf(project, year, f, RING_KIND.Territory).some((r) => insideRing(q, r)) && !ringsOf(project, year, f, RING_KIND.Hole).some((r) => insideRing(q, r));
+  return ringsOf(project, at, f, RING_KIND.Territory).some((r) => insideRing(q, r)) && !ringsOf(project, at, f, RING_KIND.Hole).some((r) => insideRing(q, r));
 }
 
 /** 地図の大きさに合わせて、`span` の範囲が入る 1 度あたりの画素。 */
@@ -167,11 +176,11 @@ function fitPxPerDeg(map: { width: number; height: number }, view: { spanLon: nu
 }
 
 /** 面の地球の上の面積（km²。アプリの面積の欄と同じ関数・同じ設定の楕円体）。 */
-function areaKm2(project: DomainProject, year: number, feature: Feature): number {
+function areaKm2(project: DomainProject, at: When, feature: Feature): number {
   if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
   const settings = project.uiSettings.project;
   if (settings === undefined) throw new Error('設定が無い');
-  const store = verticesAt(project, timePointYear(year)).byId;
+  const store = verticesAt(project, toTimePoint(at)).byId;
   return shapeAreaKm2(feature.shape, (id) => store.get(id)?.coordinate, createGeoParams(settings.equatorLengthKm, settings.flattening));
 }
 
@@ -186,16 +195,16 @@ function ringOnPlanetKm2(project: DomainProject, ring: readonly LonLat[]): numbe
 }
 
 /** その年の、その名前の地物（1 つに決まること）。 */
-function byName(project: DomainProject, year: number, name: string): Feature {
-  const found = featuresAtYear(project, year).filter((f) => f.attributes.name === name);
-  expect(found, `${yearText(year)}の ${name}`).toHaveLength(1);
+function byName(project: DomainProject, at: When, name: string): Feature {
+  const found = featuresAtTime(project, at).filter((f) => f.attributes.name === name);
+  expect(found, `${whenText(at)}の ${name}`).toHaveLength(1);
   return found[0]!;
 }
 
 recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
   prepare: async (page, files) => {
-    await openSample(page, files, { sampleId: SAMPLE_ID, year: FOUNDED });
+    await openSample(page, files, { sampleId: SAMPLE_ID, year: FOUNDED.year });
     // 間引いた輪と押す所を、始まりのファイルに照らして確かめる。
     const pristine = readProjectFile(sampleStartIn(files, SAMPLE_ID).pristinePath);
     expect(RING.points.length, '穴あけの点の数').toBeLessThanOrEqual(30);
@@ -237,8 +246,9 @@ recordScenario(SAMPLE_ID, {
     const wholeZoom = fitPxPerDeg(mapBox, VIEW.whole);
     if (wallPick === undefined) throw new Error('壁を押す所を準備で決めていない');
 
-    // 1. 1949 年の姿。地図で東ドイツを選び、名前と上位領域（最上位）を見せる。
-    ctx.mark(`${yearText(FOUNDED)}の姿`);
+    // 1. 東ドイツができた日へ。地図で東ドイツを選び、名前と上位領域（最上位）を見せる。
+    await jumpDay(ctx, FOUNDED, { label: `${whenText(FOUNDED)}へ` });
+    ctx.mark(`${whenText(FOUNDED)}の姿`);
     await ctx.pause(2000);
     await ctx.click(await ctx.mapPoint(PICK.gdr), { label: '地図で東ドイツを選ぶ' });
     await expect(active).toHaveText(GDR);
@@ -266,8 +276,8 @@ recordScenario(SAMPLE_ID, {
     await expect(active).toHaveText('');
     await moveMapTo(ctx, VIEW.whole.center, wholeZoom, '全体へ戻る');
 
-    // 3. 1957 年: 連邦共和国とザール保護領を結ぶ（連邦共和国を先に押して、その値を引き継ぐ）。
-    await jumpYear(ctx, SAAR_JOINS, { label: `${yearText(SAAR_JOINS)}へ` });
+    // 3. 1957 年 1 月 1 日: 連邦共和国とザール保護領を結ぶ（連邦共和国を先に押して、その値を引き継ぐ）。
+    await jumpDay(ctx, SAAR_JOINS, { label: `${whenText(SAAR_JOINS)}へ` });
     await ctx.pause(1200);
     await mergeOnMap(ctx, {
       picks: [
@@ -280,39 +290,40 @@ recordScenario(SAMPLE_ID, {
     await expect(ledger.getByText(SAAR_NAME, { exact: true })).toHaveCount(0);
     await ctx.pause(2000);
 
-    // 4. 1961 年: ベルリンへ寄って壁を見せ、1960 年へ戻って壁が無いことを見せる。
-    await pickTool(ctx, 'edit.select', { label: '選択の道具に戻す（1961 年）' });
+    // 4. 1961 年 8 月 13 日: ベルリンへ寄って壁を見せ、前日へ戻って壁が無いことを見せる。
+    await pickTool(ctx, 'edit.select', { label: '選択の道具に戻す（1961 年 8 月 13 日）' });
     await ctx.press('Escape');
-    await jumpYear(ctx, WALL_BUILT, { label: `${yearText(WALL_BUILT)}へ` });
+    await jumpDay(ctx, WALL_BUILT, { label: `${whenText(WALL_BUILT)}へ` });
     await expect(ledger.getByText(WALL_NAME, { exact: true })).toBeVisible();
     await moveMapTo(ctx, VIEW.berlin.center, berlinZoom, 'ベルリンへ寄って壁を見せる');
     await ctx.pause(2500);
-    await jumpYear(ctx, WALL_BUILT - 1, { label: `${yearText(WALL_BUILT - 1)}へ戻る` });
+    await jumpDay(ctx, timePointYearMonthDay(1961, 8, 12), { label: '1961 年 8 月 12 日へ戻る' });
     await expect(ledger.getByText(WALL_NAME, { exact: true })).toHaveCount(0);
     await ctx.pause(2500);
 
-    // 5. 1990 年: 壁を選んで、1990 年に終わったことにする。
-    await jumpYear(ctx, REUNIFIED, { label: `${yearText(REUNIFIED)}へ` });
+    // 5. 1990 年 6 月 13 日: 壁を選んで、取り壊しが始まった日に終わったことにする。
+    await jumpDay(ctx, WALL_DEMOLISHED, { label: `${whenText(WALL_DEMOLISHED)}へ` });
     await ctx.pause(1000);
     await ctx.click(await ctx.mapPoint(wallPick), { label: '地図で壁を選ぶ' });
     await expect(active).toHaveText(WALL);
     const endHere = page.getByTestId('end-here');
     await ctx.scrollUntilVisible(endHere, panelBody, { label: '選んだ地物の欄を巻く' });
-    await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(yearText(REUNIFIED)));
+    await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(whenText(WALL_DEMOLISHED)));
     await ctx.pause(800);
     // 下位領域を持たない線は、確認の板を出さずにすぐ終わる（筋書きの「確認の画面」は出ない）。
     await ctx.click(endHere, { label: '終わったことにする' });
     await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
-    await expect(status).toContainText(PROPERTY_STRINGS.endHereDone(WALL_NAME, yearText(REUNIFIED)));
+    await expect(status).toContainText(PROPERTY_STRINGS.endHereDone(WALL_NAME, whenText(WALL_DEMOLISHED)));
     await ctx.pause(2500);
     await ctx.press('Escape');
     await expect(ledger.getByText(WALL_NAME, { exact: true })).toHaveCount(0);
 
-    // 6. 全体へ戻り、連邦共和国・東ドイツ・西ベルリンを結ぶ（連邦共和国の値を引き継ぐ）。
-    await moveMapTo(ctx, VIEW.whole.center, wholeZoom, '全体へ戻る（1990 年）');
+    // 6. 再統一の日へ進み、全体へ戻って連邦共和国・東ドイツ・西ベルリンを結ぶ（連邦共和国の値を引き継ぐ）。
+    await jumpDay(ctx, REUNIFIED, { label: `${whenText(REUNIFIED)}へ` });
+    await moveMapTo(ctx, VIEW.whole.center, wholeZoom, '全体へ戻る（1990 年 10 月 3 日）');
     await mergeOnMap(ctx, {
       picks: [
-        { at: PICK.frg, label: '地図で連邦共和国を押す（1990 年）' },
+        { at: PICK.frg, label: '地図で連邦共和国を押す（1990 年 10 月 3 日）' },
         { at: PICK.gdr, label: '地図で東ドイツを押す' },
         { at: PICK.westBerlin, label: '地図で西ベルリンを押す' },
       ],
@@ -322,11 +333,17 @@ recordScenario(SAMPLE_ID, {
     await expect(ledger.getByText(GDR_NAME, { exact: true })).toHaveCount(0);
     await ctx.pause(2000);
 
-    // 7. 1956・1957・1961・1989・1990 年を見比べる。
+    // 7. ザールの結合の前日と当日、壁の建設の日、壁が開いた日、再統一の日を見比べる。
     await pickTool(ctx, 'edit.select', { label: '選択の道具に戻す（見比べ）' });
     await ctx.press('Escape');
-    for (const year of [SAAR_JOINS - 1, SAAR_JOINS, WALL_BUILT, REUNIFIED - 1, REUNIFIED]) {
-      await jumpYear(ctx, year, { label: `${yearText(year)}を見る` });
+    for (const at of [
+      timePointYearMonthDay(1956, 12, 31),
+      SAAR_JOINS,
+      WALL_BUILT,
+      timePointYearMonthDay(1989, 11, 9),
+      REUNIFIED,
+    ]) {
+      await jumpDay(ctx, at, { label: `${whenText(at)}を見る` });
       await ctx.pause(2200);
     }
 
@@ -335,63 +352,64 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(REUNIFIED));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(REUNIFIED));
     const { report, saved } = readSavedSample(files, SAMPLE_ID);
     const westBerlin = byName(saved, FOUNDED, WEST_BERLIN.name);
     const wb = String(westBerlin.id);
     // データ整合性チェックの食い違い 0 ほか（形の検査は、同じ座標に別の頂点があっても落とす）。
     expectSampleFileClean(report);
-    const leafNames = (year: number) =>
-      featuresAtYear(saved, year)
+    const leafNames = (at: When) =>
+      featuresAtTime(saved, at)
         .filter((f) => f.kind === FEATURE_KIND.Leaf)
         .map((f) => f.attributes.name)
         .sort();
-    // 1949〜1956 年: 面は 4 つで、どれも最上位。
-    for (const year of [FOUNDED, SAAR_JOINS - 1]) {
-      expect(leafNames(year), `${yearText(year)}の面`).toEqual([FRG_NAME, GDR_NAME, SAAR_NAME, WEST_BERLIN.name].sort());
-      expect(topLevelIdsAtYear(saved, year).length, `${yearText(year)}の最上位の数`).toBe(featuresAtYear(saved, year).filter((f) => f.kind === FEATURE_KIND.Leaf).length);
+    // 東ドイツの成立の日からザールの結合の前日まで: 面は 4 つで、どれも最上位。
+    for (const at of [FOUNDED, timePointYearMonthDay(1956, 12, 31)]) {
+      expect(leafNames(at), `${whenText(at)}の面`).toEqual([FRG_NAME, GDR_NAME, SAAR_NAME, WEST_BERLIN.name].sort());
+      expect(topLevelIdsAtTime(saved, at).length, `${whenText(at)}の最上位の数`).toBe(featuresAtTime(saved, at).filter((f) => f.kind === FEATURE_KIND.Leaf).length);
     }
-    // 西ベルリン: 1949 年から、輪は 1 本で頂点は打った点の数、種別は「連合国の占領地区」。
-    expect(anchorSpans(saved, wb)[0]?.[0]).toBe(FOUNDED);
+    // 西ベルリン: 穴あけの日（東ドイツの成立の日）から、輪は 1 本で頂点は打った点の数、種別は「連合国の占領地区」。
+    expect(anchorSpans(saved, wb)[0]?.[0]).toBe(whenText(FOUNDED));
     expect(westBerlin.kindLabel).toBe(WEST_BERLIN.kind);
     const wbRings = ringsOf(saved, FOUNDED, westBerlin);
     expect(wbRings).toHaveLength(1);
     expect(wbRings[0]).toHaveLength(RING.points.length);
-    // 東ドイツの 1949 年と 1989 年の姿に穴が 1 つあり、西ベルリンの外周と同じ頂点の輪。西ベルリンの頂点は打った点のそば。
-    for (const year of [FOUNDED, REUNIFIED - 1]) {
-      expect(expectDrilledHoleShared(saved, year, GDR, wb), `${yearText(year)}の穴の頂点`).toBe(RING.points.length);
+    // 東ドイツの成立の日と再統一の前日の姿に穴が 1 つあり、西ベルリンの外周と同じ頂点の輪。西ベルリンの頂点は打った点のそば。
+    for (const at of [FOUNDED, timePointYearMonthDay(1990, 10, 2)]) {
+      expect(expectDrilledHoleShared(saved, at, GDR, wb), `${whenText(at)}の穴の頂点`).toBe(RING.points.length);
     }
     for (const [i, p] of RING.points.entries()) {
       const nearest = Math.min(...wbRings[0]!.map((q) => Math.hypot(q[0] - p[0], q[1] - p[1])));
       expect(nearest, `打った点 ${String(i)} と西ベルリンの頂点の距離（度）`).toBeLessThan(CLICK_TOLERANCE_DEG);
     }
-    // 1957〜1989 年: 面は連邦共和国（ザールを含む）・東ドイツ・西ベルリンの 3 つ。ザールは無い。
-    for (const year of [SAAR_JOINS, REUNIFIED - 1]) {
-      expect(leafNames(year), `${yearText(year)}の面`).toEqual([FRG_NAME, GDR_NAME, WEST_BERLIN.name].sort());
-      expect(insideFace(saved, year, String(byName(saved, year, FRG_NAME).id), PICK.saar), `${yearText(year)}の連邦共和国にザールが入る`).toBe(true);
+    // ザールの結合の日から再統一の前日まで: 面は連邦共和国（ザールを含む）・東ドイツ・西ベルリンの 3 つ。ザールは無い。
+    for (const at of [SAAR_JOINS, timePointYearMonthDay(1990, 10, 2)]) {
+      expect(leafNames(at), `${whenText(at)}の面`).toEqual([FRG_NAME, GDR_NAME, WEST_BERLIN.name].sort());
+      expect(insideFace(saved, at, String(byName(saved, at, FRG_NAME).id), PICK.saar), `${whenText(at)}の連邦共和国にザールが入る`).toBe(true);
     }
-    expect(featuresAtYear(saved, SAAR_JOINS).map((f) => String(f.id))).not.toContain(SAAR);
-    // 1990 年: 面は「ドイツ連邦共和国」の 1 つだけで、穴が無い。種別は「連邦共和国」。
+    expect(featuresAtTime(saved, SAAR_JOINS).map((f) => String(f.id))).not.toContain(SAAR);
+    // 再統一の日: 面は「ドイツ連邦共和国」の 1 つだけで、穴が無い。種別は「連邦共和国」。
     expect(leafNames(REUNIFIED)).toEqual([FRG_NAME]);
     const germany = byName(saved, REUNIFIED, FRG_NAME);
     expect(germany.kindLabel).toBe(FRG_KIND);
-    expect(ringsOf(saved, REUNIFIED, germany, RING_KIND.Hole), '1990 年の穴').toHaveLength(0);
-    expect(topLevelIdsAtYear(saved, REUNIFIED)).toEqual([String(germany.id)]);
-    // 壁: 1961 年から 1989 年まで（1990 年には無い）。頂点は 569。
-    expect(featuresAtYear(saved, WALL_BUILT - 1).map((f) => String(f.id))).not.toContain(WALL);
+    expect(ringsOf(saved, REUNIFIED, germany, RING_KIND.Hole), '再統一の日の穴').toHaveLength(0);
+    expect(topLevelIdsAtTime(saved, REUNIFIED)).toEqual([String(germany.id)]);
+    // 壁: 建設の日から取り壊しの始まる前日まで（前日と取り壊しの日には無い）。頂点は 569。
+    expect(featuresAtTime(saved, timePointYearMonthDay(1961, 8, 12)).map((f) => String(f.id))).not.toContain(WALL);
     expect(lineOf(saved, WALL_BUILT, WALL)).toHaveLength(569);
-    expect(lineOf(saved, REUNIFIED - 1, WALL)).toHaveLength(569);
-    expect(featuresAtYear(saved, REUNIFIED).map((f) => String(f.id))).not.toContain(WALL);
-    // 面積（地球の上）: 1989 年の 3 つの和と 1990 年の 1 つは同じ。
-    const sum1989 = [FRG_NAME, GDR_NAME, WEST_BERLIN.name].reduce((s, n) => s + areaKm2(saved, REUNIFIED - 1, byName(saved, REUNIFIED - 1, n)), 0);
+    expect(lineOf(saved, timePointYearMonthDay(1990, 6, 12), WALL)).toHaveLength(569);
+    expect(featuresAtTime(saved, WALL_DEMOLISHED).map((f) => String(f.id))).not.toContain(WALL);
+    // 面積（地球の上）: 再統一の前日の 3 つの和と再統一の日の 1 つは同じ。
+    const dayBefore = timePointYearMonthDay(1990, 10, 2);
+    const sumBefore = [FRG_NAME, GDR_NAME, WEST_BERLIN.name].reduce((s, n) => s + areaKm2(saved, dayBefore, byName(saved, dayBefore, n)), 0);
     const area1990 = areaKm2(saved, REUNIFIED, germany);
-    expect(Math.abs(area1990 - sum1989) / sum1989, '1989 年の和と 1990 年の面積').toBeLessThan(0.001);
+    expect(Math.abs(area1990 - sumBefore) / sumBefore, '再統一の前日の和と再統一の日の面積').toBeLessThan(0.001);
     const wbArea = areaKm2(saved, FOUNDED, westBerlin);
     const wall = lineOf(saved, WALL_BUILT, WALL);
     console.log(
       `[15-berlin] 打った点 ${String(RING.points.length)}（${String(CLICKS.points.length)} から間引き。間引きのずれ ${(RING.maxDeviationM / 1000).toFixed(2)} km）、` +
         `打った外周と壁の線のずれの最大 ${(Math.max(maxDeviationM(wall, wbRings[0]!, true), maxDeviationM(wbRings[0]!, wall, true)) / 1000).toFixed(2)} km、` +
-        `地球の上の面積: 西ベルリン ${wbArea.toFixed(1)} km²（元の 129 点の外周は同じ測り方で ${ringOnPlanetKm2(saved, CLICKS.points).toFixed(1)} km²。clicks.json の値は ${String(CLICKS.areaKm2)} km²）、1990 年のドイツ ${area1990.toFixed(0)} km²、` +
+        `地球の上の面積: 西ベルリン ${wbArea.toFixed(1)} km²（元の 129 点の外周は同じ測り方で ${ringOnPlanetKm2(saved, CLICKS.points).toFixed(1)} km²。clicks.json の値は ${String(CLICKS.areaKm2)} km²）、再統一の日のドイツ ${area1990.toFixed(0)} km²、` +
         `壁を押した所 ${JSON.stringify(wallPick)}`,
     );
   },
