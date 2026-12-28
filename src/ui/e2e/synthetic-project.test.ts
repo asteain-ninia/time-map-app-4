@@ -5,11 +5,13 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { isOnQuantizeGrid } from '../../domain/geometry/quantize';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { checkBeforeSave, isBlockingPreSaveProblem, preSaveConfirmLines } from '../../domain/persistence/pre-save';
 import {
   checkConsistency,
   detectRecordsOutsideOwnSeries,
+  serialize, parseManifest, PARSE_OUTCOME, manifestToProject, projectsEqual,
   type DomainProject,
 } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
@@ -37,7 +39,7 @@ function seriesOf(project: DomainProject, id: string) {
 
 describe('E2E の合成データは、どの組み立ても揃った形で、読み込みの検査を通る', () => {
   const cases: readonly [string, () => DomainProject][] = [
-    ['末端地物の並び', () => buildSyntheticProject(base, 20)],
+    ['末端地物の並び', () => buildSyntheticProject(base, 120)],
     ['錨だらけの下位領域', () => buildSyntheticAnchorProject(base, 30)],
     ['錨だらけの最上位の地物', () => buildSyntheticAnchorProject(base, 30, { asAggregateChild: false })],
     ['同じ年に並ぶ錨', () => buildSyntheticAnchorProject(base, 12, { withinOneYear: 12 })],
@@ -48,6 +50,12 @@ describe('E2E の合成データは、どの組み立ても揃った形で、読
     const project = build();
     expect(detectRecordsOutsideOwnSeries(project.histories)).toEqual([]);
     expect(checkConsistency(project, calendar).inconsistencies).toEqual([]);
+    for (const h of project.histories) for (const e of h.series.entries) for (const v of e.anchor.snapshot.vertices.byId.values()) {
+      expect(isOnQuantizeGrid(v.coordinate)).toBe(true);
+    }
+    const parsed = parseManifest(serialize(project));
+    expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);
+    if (parsed.outcome === PARSE_OUTCOME.Ok) expect(projectsEqual(project, manifestToProject(parsed.manifest))).toBe(true);
   });
 });
 

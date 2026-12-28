@@ -80,8 +80,8 @@ export function createInheritanceChoiceAt(inheritIndex: number): InheritanceChoi
  * 元の地物が引いている頂点から、片の輪を組むときの種を作る（B136）。分けた片の輪に同じ座標が出てきたら、
  * 新しい id を採番せずに元の頂点をそのまま使う。
  *
- * 使い回すのは、後ろの錨に一度も出てこない頂点だけ（`reusable`・`seedFromGroups`。`vertex-reuse.ts`）。同じ座標に
- * 重なる古い頂点が 2 つ以上あるときは、その全部が後ろの錨に出てこないときだけ先の 1 つを種にし
+ * 使い回すのは、後ろの錨に一度も出てこない頂点だけ（`reusable`・`seedFromGroups`。`vertex-reuse.ts`）。
+ * 同じ座標に重なる古い頂点が 2 つ以上あるときは、その全部が後ろの錨に出てこないときだけ先の 1 つを種にし
  * （後のほうは `buildRemap` で先のほうへ畳む）、1 つでも出てくるなら種にしない（全部が新しい id へ
  * 寄る。畳んだ先が後ろで動いていると、畳んだ元を引く後ろの錨の記録が壊れる ―― GPT の 3 回目の審査）。
  */

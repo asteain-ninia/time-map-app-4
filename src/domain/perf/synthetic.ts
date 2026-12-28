@@ -20,7 +20,7 @@
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, type AnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
+import { storedCoordinate } from '../geo/seam';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -116,10 +116,10 @@ function anchorCountFor(i: number, mean: number): number {
 
 function squareRingVertices(prefix: string, cx: number, cy: number, half: number) {
   return [
-    createVertex(asVertexId(`${prefix}-0`), createCoordinate(cx - half, cy - half)),
-    createVertex(asVertexId(`${prefix}-1`), createCoordinate(cx + half, cy - half)),
-    createVertex(asVertexId(`${prefix}-2`), createCoordinate(cx + half, cy + half)),
-    createVertex(asVertexId(`${prefix}-3`), createCoordinate(cx - half, cy + half)),
+    createVertex(asVertexId(`${prefix}-0`), storedCoordinate({ lon: cx - half, lat: cy - half })),
+    createVertex(asVertexId(`${prefix}-1`), storedCoordinate({ lon: cx + half, lat: cy - half })),
+    createVertex(asVertexId(`${prefix}-2`), storedCoordinate({ lon: cx + half, lat: cy + half })),
+    createVertex(asVertexId(`${prefix}-3`), storedCoordinate({ lon: cx - half, lat: cy + half })),
   ];
 }
 
@@ -239,7 +239,7 @@ export function generateSyntheticProject(
 
     if (r < cumPoint) {
       const id = `pt-${i}`;
-      const v = createVertex(asVertexId(`${id}-v`), createCoordinate(cell.cx, cell.cy));
+      const v = createVertex(asVertexId(`${id}-v`), storedCoordinate({ lon: cell.cx, lat: cell.cy }));
       const feature = createPointFeature(
         asFeatureId(id),
         createBasicAttributes(id, 0, 3000),
@@ -252,11 +252,11 @@ export function generateSyntheticProject(
       const id = `ln-${i}`;
       const a = createVertex(
         asVertexId(`${id}-a`),
-        createCoordinate(cell.cx - cell.half, cell.cy),
+        storedCoordinate({ lon: cell.cx - cell.half, lat: cell.cy }),
       );
       const b = createVertex(
         asVertexId(`${id}-b`),
-        createCoordinate(cell.cx + cell.half, cell.cy),
+        storedCoordinate({ lon: cell.cx + cell.half, lat: cell.cy }),
       );
       const feature = createLineFeature(
         asFeatureId(id),

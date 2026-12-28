@@ -7,8 +7,9 @@
 // といった形で記録が崩れうる（GPT の審査 1〜3 回目）。審査のたびに新しい形が出たので、条件を
 // 「後ろの錨のどれかがその id を引いていれば、座標が同じでも使い回さない」に倒した（司令塔の判断）。
 // こうすれば、後ろの錨に関わる頂点は直す前（全部を新しい id にしていた形）と同じ扱いになり、
-// 使い回すのは後ろの錨に一度も出てこない頂点だけになる。分割・穴あけの確定は、作り直した id のうち、続く側の地物だけが引く（新しい持ち主が引かない）ものを
-// 元の id に戻す（`editing/apply-carve-proposal.ts` の `keepOriginalVertexIds`。B368）。
+// 使い回すのは後ろの錨に一度も出てこない頂点だけになる。分割・穴あけの確定は、作り直した id のうち、
+// 続く側の地物だけが引く（新しい持ち主が引かない）ものを元の id に戻す
+// （`editing/apply-carve-proposal.ts` の `keepOriginalVertexIds`。B368）。
 
 import type { AnchorSeries } from './anchor-series';
 import type { WorldCoordinate } from './coordinate';
