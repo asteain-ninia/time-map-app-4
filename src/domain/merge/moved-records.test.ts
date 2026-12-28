@@ -106,7 +106,7 @@ describe('moveMergeRecords: 消える主体の記録を切る', () => {
 
 describe('moveMergeRecords: 解散の年の直轄領', () => {
   // 置き場 G は、40 年に終了した上位領域 O の直轄領で、80 年に O2 の直轄領として戻る。合体を行う 50
-  // 年時点では、解散した年の地物として存在する。
+  // 年には、上位領域が解散した後なので、通常の地物として存在する。
   function dissolvedGaining() {
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);

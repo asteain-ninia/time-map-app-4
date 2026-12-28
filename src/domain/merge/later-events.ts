@@ -303,7 +303,7 @@ export function planMergeLaterEvents(
     const stints = occupiedOutside(featureId);
     if (!ending.has(featureId)) {
       // 下位領域として続く末端地物が、結果地物の中で終了してから外で現れる最初の年。結果地物の下に戻る年は、
-      // 所属の選択（{@link planMergeAbsenceCrossings}）で決まるため含めない。
+      // 所属の選択の案内（{@link planMergeAbsenceCrossings}）がその年を表示するため含めない。
       const [firstEnd] = endsBelow(featureId);
       if (firstEnd === undefined) return [];
       const back = stints.find((iv) => compare(iv.start, firstEnd, calendar) >= 0 && !reader.inResultAt(featureId, iv.start));

@@ -181,7 +181,7 @@ function apply(root: DomainProject, op: Op): DomainProject {
   } catch {
     return root; // 確定の関門が断る操作（その年に直轄領を作れない所属変更など）。
   }
-  // ここの確定は画面の入力チェックを通らないので、本来そこで弾かれる形（自分と交わる・長さ 0 の辺）
+  // ここの確定は画面の確定時の検査を通らないので、本来そこで弾かれる形（自分と交わる・長さ 0 の辺）
   // もここで捨てる。
   return problems(out).length === 0 && ringShapeViolationsIntroduced(root, out).length === 0 ? out : root;
 }

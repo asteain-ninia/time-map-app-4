@@ -1104,7 +1104,7 @@ function* coveredThroughRun(
 /** {@link shapeChangesOf} の覚え。歴史は書き換えるたびに別の物になる。 */
 const shapeChangesCache = new WeakMap<FeatureHistory, readonly TimePoint[]>();
 
-/** 歴史を持つ要素について、記録の形が変わる年（現れる年・存在しなくなる年も入る。名前だけが変わる年は入らない）。 */
+/** 歴史の持ち主について、記録の形が変わる年（現れる年・存在しなくなる年も入る。名前だけが変わる年は入らない）。 */
 function shapeChangesOf(history: FeatureHistory): readonly TimePoint[] {
   const known = shapeChangesCache.get(history);
   if (known !== undefined) return known;
@@ -1502,8 +1502,8 @@ function snapWeldedCorners(
 
 /**
  * 面の土地の形・外接矩形と、仮の差し引き結果のキャッシュ（B454）。重なりが多いと、`shareTrimmedCorners` が
- * 解決ごとにすべての面を計算し直す。地物の記録と参照する頂点データが同じなら、キャッシュした形を使う。頂点データが 1
- * つでも変われば計算し直すため、結果は変わらない。
+ * 解決ごとにすべての面を計算し直す。地物の記録と頂点データが前と同じ参照なら、キャッシュした形を
+ * 使う。頂点データの参照が 1 つでも変われば計算し直すため、結果は変わらない。
  */
 interface ShapeBox { readonly minLon:number; readonly maxLon:number; readonly minLat:number; readonly maxLat:number }
 const shapeBoxCache=new WeakMap<LeafFeature,{bodies:readonly (Vertex|undefined)[];shape:GeoMultiPolygon|undefined;box:ShapeBox|undefined}>();
