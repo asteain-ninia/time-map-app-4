@@ -62,6 +62,7 @@ import type { ScreenToWorld, FeatureAtPoint, ResolveShapes } from '../shell/tool
 import { REPARENT_STRINGS } from './strings';
 import { REPARENT_CHOICE, type ReparentChoice } from './ReparentOptionsDialog';
 import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './useReparentTool';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
@@ -76,6 +77,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -802,6 +804,7 @@ describe('ReparentToolController bughunt-review: Ctrl+Z does NOT leak through th
               store={store}
               startProcess={live.startProcess}
               resolveFeatures={resolveFeatures}
+              resolveStore={() => verticesAt(store.getState().domain, store.getState().currentTime)}
               resolveReservedIds={() => collectRawIds(store.getState().domain)}
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}

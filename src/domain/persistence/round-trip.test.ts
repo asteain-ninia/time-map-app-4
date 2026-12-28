@@ -120,26 +120,12 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
     }
   });
 
-  it('restores a pre-alpha manifest (opacity keys absent) to fully opaque (後方互換 + 既定値)', () => {
-    const manifest = serialize(richValidProject());
-    const json = JSON.parse(JSON.stringify(manifest)) as {
+  it.each(['fillOpacity', 'selectedOpacity'])('色の %s が無いファイルは断る（保存は必ず書く）', (key) => {
+    const json = JSON.parse(JSON.stringify(serialize(richValidProject()))) as {
       histories: { entries: { anchor: { snapshot: { features: { color: Record<string, unknown> }[] } } }[] }[];
     };
-    // Simulate an older manifest: strip every opacity key from every color.
-    for (const h of json.histories)
-      for (const e of h.entries)
-        for (const f of e.anchor.snapshot.features) {
-          delete f.color['fillOpacity'];
-          delete f.color['selectedOpacity'];
-        }
-    const parsed = parseManifest(json);
-    expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);
-    if (parsed.outcome === PARSE_OUTCOME.Ok) {
-      const restored = deserialize(parsed.manifest);
-      const someFeature = restored.histories[0]!.series.entries[0]!.anchor.snapshot.features[0]!;
-      expect(someFeature.color.fillOpacity).toBe(1);
-      expect(someFeature.color.selectedOpacity).toBe(1);
-    }
+    delete json.histories[0]!.entries[0]!.anchor.snapshot.features[0]!.color[key];
+    expect(parseManifest(json).outcome).toBe(PARSE_OUTCOME.Invalid);
   });
 
   it('persists 作業メモ (FR-98, 欄名 detailDocument) verbatim through the JSON boundary', () => {
@@ -201,7 +187,7 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
   });
 
   it("collapses detailDocument:'' in a manifest to absent (canonical empty form, FR-98)", () => {
-    // A hand-crafted / legacy manifest may carry an EMPTY document string. The
+    // A hand-crafted manifest may carry an EMPTY document string. The
     // deserialize boundary must normalize it to absent (never a present-''), so
     // featuresEqual / round-trip identity have exactly one representation of
     //「文書なし」and exactOptionalPropertyTypes never sees present-undefined.
@@ -334,7 +320,7 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
       expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);
       if (parsed.outcome === PARSE_OUTCOME.Ok) {
         const restored = deserialize(parsed.manifest);
-        expect(restored.uiSettings?.project.gridVisible).toBe(gridVisible);
+        expect(restored.uiSettings.project.gridVisible).toBe(gridVisible);
         expect(projectsEqual(project, restored)).toBe(true);
       }
     }
@@ -352,15 +338,10 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
     expect(parseManifest(json).outcome).not.toBe(PARSE_OUTCOME.Ok);
   });
 
-  it('golden: a document-less project serializes byte-identically to the pre-FR98 manifest', () => {
-    // FR-98 claims「文書なしプロジェクトの出力は pre-FR98 manifest と byte 同等」
-    // (optional 追記・serializer は absent を書かない). This golden PINS that claim —
-    // and the manifest's key ORDER — as a literal string. The expected text was
-    // generated ONCE and verified byte-identical against the pre-FR98 serializer
-    // (commit 28b692a~1) on this exact project; any serializer change that reorders
-    // keys, adds a key to a doc-less feature, or alters number formatting fails here
-    // loudly instead of silently changing every .gimoza on disk. The project is built
-    // INLINE (not from shared fixtures) so fixture drift cannot move the golden.
+  it('golden: 文書の無いプロジェクトの保存の中身が、キーの順まで決めた文字列と一致する', () => {
+    // 保存の形（キーの順・書かない任意の欄・数の書き方）を文字列のまま固定する。キーの並べ替えや
+    // 新しいキーの追加があると、ここで落ちて気づける。材料は共有の fixtures を使わずここで組む
+    // （fixtures の変更でこの文字列が動かないようにするため）。
     const vertices = [
       createVertex(asVertexId('g-v0'), createCoordinate(0, 0)),
       createVertex(asVertexId('g-v1'), createCoordinate(10, 0)),
@@ -398,6 +379,27 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
       baseMap: {
         source: '@preset/equirectangular-world',
         meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
+      },
+      uiSettings: {
+        project: {
+          projectName: '',
+          projectDescription: '',
+          equatorLengthKm: 40075,
+          flattening: 0,
+          timelineMinYear: 0,
+          timelineMaxYear: 10000,
+          gridVisible: true,
+          gridSpacingDeg: 10,
+          gridColor: '#888888',
+          gridOpacity: 0.5,
+          baseMapId: '',
+          areaLabelOccupancyThreshold: 0.02,
+          newAreaAutoColorDefault: true,
+          defaultPaletteTheme: 'default',
+          customPalette: [],
+          zoomMin: 1,
+          zoomMax: 50,
+        },
       },
     };
 
@@ -505,6 +507,27 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
       "lonEast": 180,
       "latNorth": 90,
       "latSouth": -90
+    }
+  },
+  "ui": {
+    "project": {
+      "projectName": "",
+      "projectDescription": "",
+      "equatorLengthKm": 40075,
+      "flattening": 0,
+      "timelineMinYear": 0,
+      "timelineMaxYear": 10000,
+      "gridVisible": true,
+      "gridSpacingDeg": 10,
+      "gridColor": "#888888",
+      "gridOpacity": 0.5,
+      "baseMapId": "",
+      "areaLabelOccupancyThreshold": 0.02,
+      "newAreaAutoColorDefault": true,
+      "defaultPaletteTheme": "default",
+      "customPalette": [],
+      "zoomMin": 1,
+      "zoomMax": 50
     }
   }
 }`;

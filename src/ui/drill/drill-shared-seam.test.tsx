@@ -23,7 +23,7 @@ import {
   checkConsistency,
   detectUnsharedSeamInconsistencies,
 } from '../../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import {
   manifestToProject,
   parseManifest,
@@ -116,6 +116,7 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 /** 名前だけ変えた面（形と頂点は同じ）。 */

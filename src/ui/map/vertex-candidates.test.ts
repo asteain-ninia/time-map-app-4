@@ -21,6 +21,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import {
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   singleAnchorHistory,
   squareLeaf,
 } from '../../domain/persistence/fixtures';
@@ -79,6 +80,7 @@ function sharedProject(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

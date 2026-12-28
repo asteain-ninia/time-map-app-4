@@ -19,6 +19,7 @@ import { existenceIndexOf, existenceIntervals, existingSliceAt, recordedSliceAt 
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../domain/ids';
 import { checkConsistency, type Inconsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures-ui-settings';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
 import { manifestToProject, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -105,7 +106,8 @@ export function project(histories: readonly FeatureHistory[]): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  } as DomainRoot;
+    uiSettings: DEFAULT_UI_SETTINGS,
+  };
 }
 
 /** 読み込みの検査の結果を「種類/詳細[地物]@年」の文字列で。 */

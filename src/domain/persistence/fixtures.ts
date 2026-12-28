@@ -30,6 +30,9 @@ import type {
   FeatureHistory,
   ProjectSettings,
 } from './serialize';
+import { DEFAULT_UI_SETTINGS } from './fixtures-ui-settings';
+
+export { DEFAULT_UI_SETTINGS };
 
 export const CAL = getCalendar('gregorian');
 
@@ -195,6 +198,7 @@ export function richValidProject(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -268,6 +272,7 @@ export function projectArb(): fc.Arbitrary<DomainProject> {
         histories,
         settings: DEFAULT_SETTINGS,
         baseMap: DEFAULT_BASEMAP,
+        uiSettings: DEFAULT_UI_SETTINGS,
       } satisfies DomainProject;
     });
 }

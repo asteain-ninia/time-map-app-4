@@ -15,7 +15,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
@@ -71,6 +71,7 @@ const root: DomainRoot = {
   ],
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 };
 
 describe('分けるの新しい片は、使い回した元の頂点が後の年に隣から落ちただけなら付け替わらない（B203。分けるの束ね）', () => {

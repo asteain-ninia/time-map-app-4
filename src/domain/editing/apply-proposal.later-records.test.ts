@@ -52,6 +52,7 @@ import { createVertexStore, type Vertex } from '../vertex';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -121,6 +122,7 @@ function rawProject(nStarts: readonly number[] = [0]): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -1128,6 +1130,7 @@ describe('B160 の審査の手直し: 途切れて再び現れる地物・上位
       ],
       settings,
       baseMap,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     expect(issues(root)).toEqual([]);
     const plans = planParentCarry(root.histories, [fid('A')], toExisting('D'), y(50), calendar);
@@ -1166,6 +1169,7 @@ describe('B160 の審査の手直し: 途切れて再び現れる地物・上位
       ],
       settings,
       baseMap,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     expect(issues(root)).toEqual([]);
     const { next } = reparent(root, ['A'], parentExisting(fid('D')), 100);
@@ -1199,6 +1203,7 @@ describe('B160 の審査の手直し: 途切れて再び現れる地物・上位
       ],
       settings,
       baseMap,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     expect(issues(root)).toEqual([]);
     const { next, proposal } = reparent(root, ['A'], parentCreate({ name: 'K' }, parentExisting(fid('G'))), 100);

@@ -9,7 +9,7 @@ import { createLeafFeature, FEATURE_KIND } from '../../domain/feature';
 import { difference, intersection, isMultiPolygonEmpty, isOk, quantizeCoordinate, type GeoMultiPolygon } from '../../domain/geometry';
 import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import { checkConsistency, manifestToProject, parseManifest, PARSE_OUTCOME, projectsEqual, serialize, type DomainProject } from '../../domain/persistence';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { createShape, createTerritoryRing, RING_KIND } from '../../domain/ring';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createVertex, createVertexStore } from '../../domain/vertex';
@@ -26,7 +26,7 @@ const region=[c(15.4875,14.8125),c(14.745,15.555),c(12.95,13.025)];
 function area(mp:GeoMultiPolygon):number{return mp.reduce((a,p)=>a+p.reduce((b,r,i)=>{const n=Math.abs(r.reduce((s,x,j)=>{const y=r[(j+1)%r.length]!;return s+x.lon*y.lat-y.lon*x.lat;},0))/2;return b+(i===0?n:-n);},0),0);}
 function assertEqualLand(a:GeoMultiPolygon,b:GeoMultiPolygon){for(const [x,y] of [[a,b],[b,a]] as const){const d=difference(x,y);expect(isOk(d)).toBe(true);if(isOk(d))expect(isMultiPolygonEmpty(d.result)).toBe(true);}}
 function setup(points:readonly WorldCoordinate[],cut:readonly WorldCoordinate[]){
- const {feature,store}=squareLeaf('A',points);const root:DomainProject={settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[history('A',[{year:1000,features:[feature],vertices:[...store.byId.values()]}])]};
+ const {feature,store}=squareLeaf('A',points);const root:DomainProject={settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[history('A',[{year:1000,features:[feature],vertices:[...store.byId.values()]}])], uiSettings: DEFAULT_UI_SETTINGS};
  const chk=checkDrillable(feature,store,cut);expect(chk,JSON.stringify({points,cut,chk})).toMatchObject({status:DRILL_CHECK_STATUS.Drillable});if(chk.status!==DRILL_CHECK_STATUS.Drillable)throw Error('un-drillable');
  const ids=freshIdPorts();const res=drillOnScreen(root, {target:feature,store,region:cut,editBaseTime:Y(1200),newProperties:{attributes:ATTRS,color:COLOR},ids });if(res.status!==DRILL_STATUS.Drilled)throw Error(res.reason);
  const live=createLiveDrillBinding({getRoot:()=>root,...ids}).startProcess(toEditProposal(res.proposal,Y(1200)));
@@ -87,7 +87,7 @@ it('隣と斜辺を共有している場合、切り口2点は3面で同じIDに
   const {feature,store}=squareLeaf('A',boundary);
   const v=[...store.byId.values()];const d=createVertex(asVertexId('B-d'),c(20,20));
   const neighbour=createLeafFeature(asFeatureId('B'),ATTRS,COLOR,createShape([createTerritoryRing(asRingId('B-r'),[v[1]!.id,d.id,v[2]!.id])]));
-  const root:DomainProject={settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[history('A',[{year:1000,features:[feature],vertices:v}]),history('B',[{year:1000,features:[neighbour],vertices:[v[1]!,d,v[2]!]}])]};
+  const root:DomainProject={settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[history('A',[{year:1000,features:[feature],vertices:v}]),history('B',[{year:1000,features:[neighbour],vertices:[v[1]!,d,v[2]!]}])], uiSettings: DEFAULT_UI_SETTINGS};
   expect(checkConsistency(root,CAL).inconsistencies).toEqual([]);
   const ids=freshIdPorts(),drill=drillOnScreen(root, {target:feature,store:createVertexStore(v),region,editBaseTime:Y(1200),newProperties:{attributes:ATTRS,color:COLOR},ids});
   if(drill.status!==DRILL_STATUS.Drilled)throw Error(drill.reason);

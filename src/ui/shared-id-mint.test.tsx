@@ -9,6 +9,7 @@ import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { createSharedIdMint } from './tool-bootstraps';
 import {
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   DEFAULT_BASEMAP,
   singleAnchorHistory,
   squareLeaf,
@@ -22,6 +23,7 @@ function projectWithOneLeaf(): DomainProject {
     histories: [singleAnchorHistory('seed', [leaf.feature], createVertexStore(leaf.vertices))],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -94,6 +96,7 @@ describe('createSharedIdMint (finding 3: single generator + reservation set)', (
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const existingAfterCommit = collectRawIds(current);
     const batchB = [mint('v'), mint('f'), mint('r')];

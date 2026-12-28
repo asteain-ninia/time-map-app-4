@@ -21,7 +21,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
 import type { DomainProject } from '../../domain/persistence/index';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
 import { beginDrag, constrainSlide, EDIT_TOOL, type DragSession } from '../../domain/editing';
 
 import { createNeighboursQuery } from './slide-snap-neighbours';
@@ -72,6 +72,7 @@ function project(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

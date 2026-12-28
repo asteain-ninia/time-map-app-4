@@ -38,6 +38,7 @@ import { createEditProposal, PROCESS_STATUS, type RejectedResult } from '../doma
 import { createHistory, execute } from '../domain/command/history';
 import { featuresAt } from './live-lookup';
 import { RING_BREAK, RING_HIERARCHY_GATE_KIND, editRejectionMessage } from './ring-hierarchy-gate';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const T: TimePoint = timePointYear(1000);
@@ -52,6 +53,7 @@ function emptyProject(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

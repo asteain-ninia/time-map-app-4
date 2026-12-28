@@ -65,6 +65,7 @@ import { quantizeCoordinate as quantizeCoordinate31004 } from '../geometry/index
 import { normalizeCoordinate as normalizeCoordinate31004 } from '../geo/index';
 import type { VertexId as VertexId31004 } from '../ids';
 import { unwrapRing as unwrapRing41001, alignMultiPolygon as alignMultiPolygon41001, referenceLonForMultiPolygon as referenceLonForMultiPolygon41001 } from '../geo/index';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -473,7 +474,7 @@ export function worldToProject(world: World): DomainProject {
     );
     return { featureId: f.id, series: { entries: [e0, e1] } };
   });
-  return { histories, settings: PROJECT_SETTINGS, baseMap: BASE_MAP };
+  return { histories, settings: PROJECT_SETTINGS, baseMap: BASE_MAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 /** save ∘ load through the REAL persistence path; returns the reloaded project. */
@@ -803,7 +804,7 @@ export function worldToProject21003(
     );
     return { featureId: f.id, series: { entries: [e0, e1] } };
   });
-  return { histories, settings: PROJECT_SETTINGS, baseMap: BASE_MAP };
+  return { histories, settings: PROJECT_SETTINGS, baseMap: BASE_MAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 // --- (M4) stateful model whose WORLD KEEPS AGGREGATES (forest battery) -------

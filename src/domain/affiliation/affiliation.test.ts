@@ -48,7 +48,7 @@ import { MOVED_TARGET_DROP, planMovedTargets } from './moved-targets';
 import { leafDescendantIds } from '../hierarchy/forest';
 import { serialize, type DomainProject } from '../persistence/serialize';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
-import { singleAnchorHistory, DEFAULT_SETTINGS, DEFAULT_BASEMAP } from '../persistence/fixtures';
+import { singleAnchorHistory, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, DEFAULT_BASEMAP } from '../persistence/fixtures';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 // --- fixtures ---------------------------------------------------------------
@@ -58,8 +58,21 @@ const ATTRS = (name: string, s = 0, e = 100): ReturnType<typeof createBasicAttri
   createBasicAttributes(name, s, e);
 const COLOR = createColorInfo(true, '#111', '#222', '#333');
 
+/** {@link leaf} で置いた頂点（地物の id ごと）。同じ id は同じ場所に置く。 */
+const placed = new Map<string, ReturnType<typeof createVertex>[]>();
+
+/** 1 度四方の末端。id ごとに離れた場所へ置くので、ほかの末端と重ならない。 */
 function leaf(id: string, name = id, s = 0, e = 100, parent?: string): Feature {
-  const ring = createTerritoryRing(asRingId(`${id}-r`), [asVertexId(`${id}-v`)]);
+  let vertices = placed.get(id);
+  if (vertices === undefined) {
+    const lon = -170 + 2 * placed.size;
+    const corners = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
+    vertices = corners.map(([dx, dy], i) =>
+      createVertex(asVertexId(`${id}-v${i}`), createCoordinate(lon + dx, -60 + dy)),
+    );
+    placed.set(id, vertices);
+  }
+  const ring = createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id));
   const optional = parent === undefined ? {} : { parentId: fid(parent) };
   return createLeafFeature(fid(id), ATTRS(name, s, e), COLOR, createShape([ring]), optional);
 }
@@ -69,10 +82,7 @@ function agg(id: string, name = id, s = 0, e = 100, parent?: string): Feature {
   return createAggregateFeature(fid(id), ATTRS(name, s, e), COLOR, optional);
 }
 
-// --- 形状=和 検査用 (vertexStore あり): 矩形リングを持つ末端 + 頂点ストア ------
-//
-// 単一頂点リング (上の leaf) は退化形状なので、形状=和 検査では使えない。ここでは
-// 各末端に 4 頂点の矩形を与え、共有しない別座標に置くことで隙間なし検査を通す。
+// --- 場所を選んで置く末端 ---------------------------------------------------
 
 function squareLeaf(
   id: string,
@@ -100,7 +110,12 @@ let clock = 1;
 const now = (): number => clock++;
 
 function opts(extra: Partial<BuildProposalOptions> = {}): BuildProposalOptions {
-  return { idState: createIdGeneratorState(0, 0), now, ...extra };
+  return {
+    idState: createIdGeneratorState(0, 0),
+    now,
+    vertexStore: createVertexStore([...placed.values()].flat()),
+    ...extra,
+  };
 }
 
 /** 提案の次の状態のうち、記録には在るがその年に存在しない集約地物（下位領域が居ない）。 */
@@ -559,18 +574,19 @@ describe('新上位領域の種別制限: 点情報・線情報は親になれ�
     const pv = createVertex(asVertexId('P-v'), createCoordinate(50, 50));
     const point = createPointFeature(fid('P'), ATTRS('P'), COLOR, pv.id);
     const features = [point, agg('A'), leaf('a1', 'a1', 0, 100, 'A')];
-    const r = buildAffiliationProposal(features, fid('P'), parentExisting(fid('A')), opts());
+    const vertexStore = createVertexStore([pv, ...placed.get('a1')!]);
+    const r = buildAffiliationProposal(features, fid('P'), parentExisting(fid('A')), opts({ vertexStore }));
     expect(r.status).toBe('proposal');
   });
 
   describe('点情報・線情報だけを下位領域に持つ上位領域は作らない（FR-35・B577）', () => {
-    const { features } = pointLineFixture();
+    const { features, store } = pointLineFixture();
     const kindOf = (r: ReturnType<typeof buildAffiliationProposal>) =>
       r.status === AFFILIATION_STATUS.Rejected ? r.kind : r.status;
     const newKingdom = parentCreate({ name: '王国' }, parentNone);
 
     it.each([[['P']], [['Ln']], [['P', 'Ln']]])('%s だけで新しい上位領域を作ると、名前を挙げて断る', (ids) => {
-      const r = buildAffiliationProposalForTargets(features, ids.map(fid), newKingdom, opts());
+      const r = buildAffiliationProposalForTargets(features, ids.map(fid), newKingdom, opts({ vertexStore: store }));
       expect(kindOf(r)).toBe('no-land');
       if (r.status !== AFFILIATION_STATUS.Rejected) return;
       expect(r.message).toContain('「王国」');
@@ -578,50 +594,29 @@ describe('新上位領域の種別制限: 点情報・線情報は親になれ�
     });
 
     it('面情報が 1 つでも一緒なら作れる', () => {
-      expect(kindOf(buildAffiliationProposalForTargets(features, [fid('P'), fid('C')], newKingdom, opts()))).toBe('proposal');
+      expect(kindOf(buildAffiliationProposalForTargets(features, [fid('P'), fid('C')], newKingdom, opts({ vertexStore: store })))).toBe('proposal');
     });
 
     it('面情報の下位領域が無い既存の集約地物へは、点情報だけを移せない', () => {
       const withEmpty = [...features, agg('A')];
-      expect(kindOf(buildAffiliationProposal(withEmpty, fid('P'), parentExisting(fid('A')), opts()))).toBe('no-land');
-      expect(kindOf(buildAffiliationProposal(withEmpty, fid('C'), parentExisting(fid('A')), opts()))).toBe('proposal');
+      expect(kindOf(buildAffiliationProposal(withEmpty, fid('P'), parentExisting(fid('A')), opts({ vertexStore: store })))).toBe('no-land');
+      expect(kindOf(buildAffiliationProposal(withEmpty, fid('C'), parentExisting(fid('A')), opts({ vertexStore: store })))).toBe('proposal');
     });
 
     it('間に新しい上位領域を挟むときも、その上位領域に面情報が無ければ断る', () => {
       const country = [...features, agg('A'), leaf('a1', 'a1', 0, 100, 'A')];
       const between = parentCreate({ name: '州' }, parentExisting(fid('A')));
-      expect(kindOf(buildAffiliationProposal(country, fid('P'), between, opts()))).toBe('no-land');
+      const vertexStore = createVertexStore([...store.byId.values(), ...placed.get('a1')!]);
+      expect(kindOf(buildAffiliationProposal(country, fid('P'), between, opts({ vertexStore })))).toBe('no-land');
     });
 
     it('最上位へは、点情報だけでも移せる', () => {
-      const town = createPointFeature(fid('t'), ATTRS('t'), COLOR, asVertexId('t-v'), { parentId: fid('A') });
+      const tv = createVertex(asVertexId('t-v'), createCoordinate(50, 50));
+      const town = createPointFeature(fid('t'), ATTRS('t'), COLOR, tv.id, { parentId: fid('A') });
       const country = [agg('A'), leaf('a1', 'a1', 0, 100, 'A'), town];
-      expect(kindOf(buildAffiliationProposal(country, fid('t'), parentNone, opts()))).toBe('proposal');
+      const vertexStore = createVertexStore([tv, ...placed.get('a1')!]);
+      expect(kindOf(buildAffiliationProposal(country, fid('t'), parentNone, opts({ vertexStore })))).toBe('proposal');
     });
-  });
-});
-
-// --- fail-closed: 形状持ち末端が子を得るのに vertexStore 未供給なら拒否 (Codex fix 2) ---
-//
-// live UI (reparent bootstrap) は resolveStore を常時結線するが、export された
-// buildAffiliationProposal を頂点ストア無しで呼ぶと、FR-37 直轄領を生成できず旧 lossy
-// 変換 (形状破棄 = 元領域の沈黙消失) がそのまま起きる。既定は拒否 (fail-closed)。
-// 形状喪失が起きないケース (親が集約) は従来どおり位相のみで受理される。
-
-describe('fail-closed: vertexStore 無しの直轄化はデータ損失を防いで拒否', () => {
-  it('store 無しで leaf 親へ直轄化 → 旧 lossy (形状破棄) ではなく拒否', () => {
-    const features = [leaf('parent'), leaf('child')];
-    const r = buildAffiliationProposal(features, fid('child'), parentExisting(fid('parent')), opts());
-    expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
-    if (r.status === AFFILIATION_STATUS.Rejected) {
-      expect(r.kind).toBe('internal');
-    }
-  });
-
-  it('store 無しでも親が集約なら従来どおり受理 (形状喪失なし)', () => {
-    const features = [agg('A'), agg('B'), leaf('c', 'c', 0, 100, 'A')];
-    const r = buildAffiliationProposal(features, fid('c'), parentExisting(fid('B')), opts());
-    expect(r.status).toBe('proposal');
   });
 });
 
@@ -751,9 +746,9 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     expect(validateHierarchy(standingInSlice(p.nextFeatures)).ok).toBe(true);
   });
 
-  it('vertexStore 指定で確定後検証が形状=和・隙間なし検査まで実行する (基準 5 中核)', () => {
-    // 矩形末端 c を集約 B の下へ移す。vertexStore を渡すと validateHierarchy が
-    // checkAggregateShapes（形状=和・隙間なし）を実行する。単一の子なので隙間がなく、受理される。
+  it('確定後検証が形状=和・隙間なし検査まで実行する (基準 5 中核)', () => {
+    // 矩形末端 c を集約 B の下へ移す。validateHierarchy が
+    // checkAggregateShapes (形状=和・隙間なし) を実行する。単一子なので隙間なし → 受理。
     const A = squareLeaf('Ahost', 0, 0); // ダミー: 末端 c を一旦どこかに置く
     void A;
     const c = squareLeaf('c', 5, 5, 0, 100, 'A');
@@ -771,19 +766,13 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     expect(parentOf(p.nextFeatures, 'c')).toBe(fid('B'));
   });
 
-  it('vertexStore 指定で形状解決不能 (頂点欠落) を確定前に検出して拒否する', () => {
-    // c の頂点をストアに入れない → 形状解決失敗 → checkAggregateShapes が ShapeUnresolved を
-    // 出す。vertexStore を渡さない旧挙動では位相のみの検査で通ってしまうが、渡すと形状検査が
-    // 実行され 'hierarchy' で拒否されることを固定する。
+  it('形状解決不能 (頂点欠落) を確定前に検出して拒否する', () => {
+    // c の頂点をストアに入れない → 形状解決失敗 → checkAggregateShapes が
+    // ShapeUnresolved を出し、'hierarchy' で拒否する。
     const c = squareLeaf('c', 5, 5, 0, 100, 'A');
     const features = [agg('A'), agg('B'), c.feature];
     const emptyStore = createVertexStore([]); // c の頂点が無い。
 
-    // 形状検査なし (vertexStore 省略) では受理される (対比)。
-    const without = buildAffiliationProposal(features, fid('c'), parentExisting(fid('B')), opts());
-    expect(without.status).toBe('proposal');
-
-    // 形状検査あり (vertexStore 指定) では形状解決失敗で拒否される。
     const withStore = buildAffiliationProposal(
       features,
       fid('c'),
@@ -850,7 +839,7 @@ describe('受け入れ基準6: 結合との事前条件分離 (教訓5.27)', () 
 describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
   it('同一入力に同一結果 (純粋性)', () => {
     const features = [agg('A'), agg('B'), leaf('c', 'c', 0, 100, 'A')];
-    const o = (): BuildProposalOptions => ({ idState: createIdGeneratorState(0, 0), now: () => 5 });
+    const o = (): BuildProposalOptions => opts({ now: () => 5 });
     const r1 = expectProposal(buildAffiliationProposal(features, fid('c'), parentExisting(fid('B')), o()));
     const r2 = expectProposal(buildAffiliationProposal(features, fid('c'), parentExisting(fid('B')), o()));
     expect(r1.nextFeatures.map((f) => f.id)).toEqual(r2.nextFeatures.map((f) => f.id));
@@ -884,7 +873,7 @@ describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
           features,
           leafTarget,
           parentExisting(dest),
-          { idState: createIdGeneratorState(0, 0), now: () => 1 },
+          opts({ now: () => 1 }),
         );
         if (r.status !== 'proposal') return; // 存在期間等で合法でなければスキップ。
         expect(validateHierarchy(standingInSlice(r.proposal.nextFeatures)).ok).toBe(true);
@@ -906,7 +895,7 @@ describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
           features,
           leafId,
           parentExisting(leafId),
-          { idState: createIdGeneratorState(0, 0), now: () => 1 },
+          opts({ now: () => 1 }),
         );
         expect(selfR.status).toBe(AFFILIATION_STATUS.Rejected);
 
@@ -919,7 +908,7 @@ describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
             features,
             parentWithChild,
             parentExisting(child),
-            { idState: createIdGeneratorState(0, 0), now: () => 1 },
+            opts({ now: () => 1 }),
           );
           expect(cycleR.status).toBe(AFFILIATION_STATUS.Rejected);
         }
@@ -1033,6 +1022,7 @@ describe('所属変更の後の下位領域は、所属だけで決まる', () =
       histories: [singleAnchorHistory('snap', p.nextFeatures, createVertexStore([]))],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     // serialize → JSON → parseManifest (Zod 境界) で保存形を検証込みで取得。
     const json = JSON.parse(JSON.stringify(serialize(project)));

@@ -40,7 +40,7 @@ import {
   type VertexOwnerLookup,
 } from '../../domain/selection/index';
 import type { HitResult, SelectionState } from '../../domain/selection/index';
-import { singleAnchorHistory, DEFAULT_SETTINGS, DEFAULT_BASEMAP } from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, DEFAULT_BASEMAP } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { timePointYear } from '../../domain/time/time-point';
 import { EDIT_MODE, DEFAULT_DISPLAY_CONTROL, type EditMode, type ToolId } from '../state/session';
@@ -85,6 +85,7 @@ function borderShareProject(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

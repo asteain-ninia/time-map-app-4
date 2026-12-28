@@ -24,6 +24,7 @@ import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-
 import type { DomainRoot } from './consistency-context';
 import { editRejectionMessage } from './ring-hierarchy-gate';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -64,6 +65,7 @@ function emptyRoot(): DomainRoot {
     histories: [],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 function bindingFor(root: DomainRoot) {

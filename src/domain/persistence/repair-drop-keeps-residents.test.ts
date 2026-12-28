@@ -11,7 +11,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 import { INCONSISTENCY, type Inconsistency } from './consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { REPAIR_OPTION } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
 import type { DomainProject } from './serialize';
@@ -71,6 +71,7 @@ function aggregateWithChildren(): DomainProject {
     ], CAL),
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

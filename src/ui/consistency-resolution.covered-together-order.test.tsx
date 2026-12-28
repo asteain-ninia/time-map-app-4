@@ -15,7 +15,7 @@ import { difference, isOk, type GeoMultiPolygon } from '../domain/geometry/index
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -74,7 +74,7 @@ const country = (id: string): FeatureHistory => ({
   },
 });
 
-const rootOf = (...histories: FeatureHistory[]): DomainRoot => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP });
+const rootOf = (...histories: FeatureHistory[]): DomainRoot => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS });
 
 const portsOf = (root: DomainRoot) => {
   let n = 0;

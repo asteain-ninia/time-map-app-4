@@ -41,7 +41,7 @@ import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
 import { executeSplit } from '../knife/split-geometry';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/index';
 import { asAnchorId } from '../ids';
 
@@ -248,7 +248,7 @@ describe('buildAdjacencyFromLeaves — split A|B|C non-cut neighbour (critique M
       const entries = reuse && f.id === fid('B') ? [anchorAt(T, 'early'), anchorAt(LATER, 'later')] : [anchorAt(T, 'early')];
       return { featureId: f.id, series: normalizeSeries(entries, calendar) };
     };
-    const root: DomainProject = { histories: [A, B, C].map(history), settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    const root: DomainProject = { histories: [A, B, C].map(history), settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 
     const before = effectiveStateAt(root, T, calendar);
     const target = before.features.find((f) => f.id === fid('B'));

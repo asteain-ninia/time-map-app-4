@@ -36,6 +36,7 @@ import {
   repairOptionText,
 } from './repair-flow';
 import { REPAIR_STRINGS } from './strings';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
@@ -68,6 +69,7 @@ function projectWithMissingVertex(): DomainProject {
       source: '@preset/equirectangular-world',
       meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
     },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

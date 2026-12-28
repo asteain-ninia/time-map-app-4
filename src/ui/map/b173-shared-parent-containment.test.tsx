@@ -10,7 +10,7 @@ import { createHoleRing, createShape, createTerritoryRing } from '../../domain/r
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
 import { checkConsistency, type DomainProject } from '../../domain/persistence/index';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
 import { beginDrag, constrainSlide, constrainSetSlide, EDIT_TOOL, RELEASE_OUTCOME, type DragSession, type ParentContainment } from '../../domain/editing';
 import { PROCESS_STATUS } from '../../domain/consistency';
 import { wrapLonDeg } from '../../domain/geo/index';
@@ -57,7 +57,7 @@ function project(shift = 0, options: { readonly sharedEdgeInParent?: boolean; re
   return { settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, histories: [
     singleAnchorHistory('A', [leaf('A', outerA, holeA)], createVertexStore([...outerA, ...holeA]), 0),
     singleAnchorHistory('B', [leaf('B', outerB, holeB)], createVertexStore([...new Map([...outerB, ...holeB].map(v=>[v.id,v])).values()]), 0),
-  ] };
+  ], uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 describe('B173: 頂点を引くすべての穴の親領域で止める', () => {

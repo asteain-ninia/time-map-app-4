@@ -49,7 +49,7 @@ import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry'
 import { propertyInherit } from '../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/proposal';
 import { detectRecordsOutsideOwnSeries } from '../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
 import { collectRawIds, effectiveStateAt } from '../domain/promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -157,7 +157,7 @@ function buildWorld(plan: WorldPlan): DomainProject {
     if (kids.length === 0) return;
     histories.push(ownHistory(aggregate(id, parent), [], plan.renameLater[COLS * ROWS + k] === true, familyEnd(family)));
   });
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 // --- 操作 --------------------------------------------------------------------

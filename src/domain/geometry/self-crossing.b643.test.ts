@@ -9,7 +9,7 @@ import { squareLeaf } from '../drill/fixtures';
 import { createLeafFeature } from '../feature';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { checkConsistency, checkRepairConsistency, type DomainProject } from '../persistence';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import { checkBeforeSave } from '../persistence/pre-save';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
@@ -41,6 +41,7 @@ function project(points: typeof touching): DomainProject {
   return {
     histories: [history('A', [{ year: 1200, features: [feature], vertices }])],
     settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

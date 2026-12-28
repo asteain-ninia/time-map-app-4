@@ -1,8 +1,8 @@
 // fr96 回帰ロック — 右クリックコンテキストメニューの本結線 behavioural E2E.
 //
 // THE POINT (FR-96 / 教訓 5.7): the U36 composition + dispatch and the MapContextMenu
-// DYNAMIC render existed and were unit-tested, but until the App supplied
-// composeFor/onSelectItem a real right-click only ever opened the LEGACY 2-item menu.
+// render existed and were unit-tested, but until the App supplied composeFor/onSelectItem
+// a real right-click never reached them.
 // This spec proves the WHOLE flow in the REAL built Electron app:
 //
 //   1. 頂点右クリック → the dynamic menu offers「頂点を削除」→ clicking it deletes

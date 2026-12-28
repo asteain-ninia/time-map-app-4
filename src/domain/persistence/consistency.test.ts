@@ -21,6 +21,7 @@ import {
   CAL,
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   pointFeature,
   richValidProject,
   singleAnchorHistory,
@@ -113,6 +114,7 @@ describe('(a) missing vertex reference', () => {
       histories: [singleAnchorHistory('mv-leaf', [leaf.feature], verts)],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -167,6 +169,7 @@ describe('(b) tree topology + cycle safety (受け入れ基準10, 教訓5.28)', 
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -184,6 +187,7 @@ describe('(b) tree topology + cycle safety (受け入れ基準10, 教訓5.28)', 
       histories: [singleAnchorHistory('dp-leaf', [orphan], createVertexStore(leaf.vertices))],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TreeTopology);
     expect(inc).toBeDefined();
@@ -197,6 +201,7 @@ describe('(b) tree topology + cycle safety (受け入れ基準10, 教訓5.28)', 
       histories: [singleAnchorHistory('dp2-leaf', [orphan], createVertexStore(leaf.vertices))],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TreeTopology)!;
     const applied = repairAndRecheck(project, inc, 'detach-to-top-level', CAL);
@@ -218,6 +223,7 @@ describe('(c) shape-preservation rule', () => {
       histories: [singleAnchorHistory('el-1', [feature], createVertexStore([]))],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -237,6 +243,7 @@ describe('(c) shape-preservation rule', () => {
       histories: [singleAnchorHistory('ea-1', [agg], createVertexStore([]))],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.ShapePreservation);
     expect(inc).toBeDefined();
@@ -273,6 +280,7 @@ describe('(d) terminal exclusion / (g) anchor spatial overlap', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -358,6 +366,7 @@ describe('(e) 下位領域の和の中の穴（所有者の答え 2026-12-11 の
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -402,6 +411,7 @@ describe('(e) 下位領域の和の中の穴（所有者の答え 2026-12-11 の
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     expect(kindsOf(project)).toEqual([INCONSISTENCY.RecordOutsideOwnSeries]);
   });
@@ -449,6 +459,7 @@ describe('time-slice sweep inspects interval ENDs, not only starts (regression)'
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -497,6 +508,7 @@ describe('time-slice sweep inspects interval ENDs, not only starts (regression)'
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const found = checkConsistency(project, CAL).inconsistencies.filter((i) => i.kind === INCONSISTENCY.TreeTopology);
     expect(found).toEqual([]);
@@ -526,6 +538,7 @@ describe('(f) time conflict', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -585,7 +598,7 @@ describe('orphan history (zombie series, FR-106 拡張)', () => {
       featureId: asFeatureId('oh-ghost'),
       series: { entries: [createAnchorEntry(createAnchor(asAnchorId('oh-anc'), orphanSnap), timePointYear(0), null)] },
     };
-    return { histories: [real, orphan], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    return { histories: [real, orphan], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
   }
 
   it('detects a history whose owner feature is in no snapshot', () => {
@@ -639,6 +652,7 @@ describe('orphan history (zombie series, FR-106 拡張)', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const inc: Inconsistency = {
       kind: INCONSISTENCY.MissingVertexReference,
@@ -669,6 +683,7 @@ describe('duplicate-owner histories (one featureId, two timelines)', () => {
       histories: [earlyHistory, lateHistory],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -688,6 +703,7 @@ describe('duplicate-owner histories (one featureId, two timelines)', () => {
       histories: [singleAnchorHistory('solo', [leaf.feature], createVertexStore(leaf.vertices))],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     expect(find(checkConsistency(project, CAL), INCONSISTENCY.DuplicateOwnerHistory)).toBeUndefined();
   });
@@ -704,6 +720,7 @@ describe('duplicate-owner histories (one featureId, two timelines)', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     // 2 本目は修復で丸ごと落ちる記録なので、その中だけの重なりは行にしない。
     // 重複そのものの行は残る。
@@ -766,8 +783,8 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
     expect(applied.project.uiSettings).toBeDefined();
     expect(applied.project.uiSettings).toEqual(UI);
     // And specifically the fields the bug stripped (named for diagnosability).
-    expect(applied.project.uiSettings!.project.projectName).toBe('帝国年代記');
-    expect(applied.project.uiSettings!.project.customPalette).toEqual(['#112233', '#445566']);
+    expect(applied.project.uiSettings.project.projectName).toBe('帝国年代記');
+    expect(applied.project.uiSettings.project.customPalette).toEqual(['#112233', '#445566']);
   }
 
   it('survives a drop-feature repair (missing-vertex)', () => {
@@ -777,6 +794,7 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
       histories: [singleAnchorHistory('uir-mv', [leaf.feature], verts)],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.MissingVertexReference)!;
     const applied = repairAndRecheck(project, inc, repairOptionsFor(inc)[0]!.id, CAL);
@@ -791,6 +809,7 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
       histories: [singleAnchorHistory('uir-dp', [orphan], createVertexStore(leaf.vertices))],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TreeTopology)!;
     const applied = repairAndRecheck(project, inc, 'detach-to-top-level', CAL);
@@ -815,6 +834,7 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TimeConflict)!;
     const applied = repairAndRecheck(project, inc, 'normalize-series', CAL);
@@ -838,24 +858,12 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
       histories: [real, orphan],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.OrphanHistory)!;
     const applied = repairAndRecheck(project, inc, repairOptionsFor(inc)[0]!.id, CAL);
     expect(applied.resolved).toBe(true);
     expectUiPreserved(applied);
-  });
-
-  it('leaves a project WITHOUT uiSettings still without it (no spurious key)', () => {
-    const leaf = squareLeaf('uir-none', '欠損国', 0, 0);
-    const verts = createVertexStore(leaf.vertices.slice(0, 3));
-    const project: DomainProject = {
-      histories: [singleAnchorHistory('uir-none', [leaf.feature], verts)],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-    };
-    const inc = find(checkConsistency(project, CAL), INCONSISTENCY.MissingVertexReference)!;
-    const applied = repairAndRecheck(project, inc, repairOptionsFor(inc)[0]!.id, CAL);
-    expect(applied.project.uiSettings).toBeUndefined();
   });
 });
 
@@ -901,6 +909,7 @@ describe('bug-hunt: repairAndRecheck rejects a repair that introduces a NEW inco
       histories: [singleAnchorHistory('bh-agg', [agg, childFeature], store)],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -958,6 +967,7 @@ describe('bug-hunt: repairAndRecheck rejects a repair that introduces a NEW inco
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.MissingVertexReference)!;
     const applied = repairAndRecheck(

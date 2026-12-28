@@ -7,7 +7,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/index';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { INCONSISTENCY, type DomainProject, type FeatureHistory, type Inconsistency } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -67,7 +67,7 @@ function history(id: string, parts: readonly { coords: Coords; range: readonly [
   return { featureId: asFeatureId(id), series: { entries } };
 }
 function project(histories: readonly FeatureHistory[]): DomainProject {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 const overlap1000to1200: Inconsistency = {
   kind: INCONSISTENCY.TerminalExclusion,

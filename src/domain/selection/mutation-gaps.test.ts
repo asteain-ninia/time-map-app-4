@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/serialize';
 import { EMPTY_HIT, vertexHit, type HitResult } from './contracts';
 import { coord, fid, vid, vidSet } from './fixtures';
@@ -88,6 +88,7 @@ describe('選択用の書き置きが無い根はそのまま返す', () => {
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
     histories: [],
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 
   it('selectionRenames が無い', () => {

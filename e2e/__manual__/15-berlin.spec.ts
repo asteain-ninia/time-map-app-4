@@ -169,7 +169,7 @@ function fitPxPerDeg(map: { width: number; height: number }, view: { spanLon: nu
 /** 面の地球の上の面積（km²。アプリの面積の欄と同じ関数・同じ設定の楕円体）。 */
 function areaKm2(project: DomainProject, year: number, feature: Feature): number {
   if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const settings = project.uiSettings?.project;
+  const settings = project.uiSettings.project;
   if (settings === undefined) throw new Error('設定が無い');
   const store = verticesAt(project, timePointYear(year)).byId;
   return shapeAreaKm2(feature.shape, (id) => store.get(id)?.coordinate, createGeoParams(settings.equatorLengthKm, settings.flattening));
@@ -177,7 +177,7 @@ function areaKm2(project: DomainProject, year: number, feature: Feature): number
 
 /** 経度・緯度の輪の地球の上の面積（km²。保存したファイルの設定の楕円体で、アプリと同じ関数）。 */
 function ringOnPlanetKm2(project: DomainProject, ring: readonly LonLat[]): number {
-  const settings = project.uiSettings?.project;
+  const settings = project.uiSettings.project;
   if (settings === undefined) throw new Error('設定が無い');
   return ringAreaKm2(
     ring.map((p) => ({ lon: p[0], lat: p[1] })),

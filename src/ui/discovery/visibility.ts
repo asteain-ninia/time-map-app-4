@@ -92,7 +92,7 @@ function passesDepth(state: FilterState, meta: FeatureDisplayMeta): boolean {
 
 /**
  * Is the feature emphasized by a channel OTHER than the per-feature `emphasizedIds` set —
- * i.e. the 種別軸 / 深度軸 (or the legacy per-feature override flag)?
+ * i.e. the 種別軸 / 札 / 深度軸?
  *
  * This is the HALF of the emphasis judgement that the右クリック「この地物を強調」/「強調を
  * 解除」item CANNOT change: that item writes `emphasizedIds` only. The context menu asks
@@ -108,17 +108,14 @@ export function isEmphasizedByOtherAxis(
   if (state.emphasizedKinds.has(kindAxisOf(meta.kind))) return true;
   const label = meta.kindLabel ?? '';
   if (label.length > 0 && state.emphasizedKindLabels.has(label)) return true;
-  if (
+  return (
     state.emphasizedDepth !== null &&
     meta.depth !== null &&
     meta.depth >= state.emphasizedDepth
-  ) {
-    return true;
-  }
-  return state.individual.get(meta.id)?.emphasized === true;
+  );
 }
 
-/** Is the feature emphasized by ANY active emphasis (set / kind / depth / override)? */
+/** Is the feature emphasized by ANY active emphasis (set / kind / 札 / depth)? */
 function isEmphasized(state: FilterState, meta: FeatureDisplayMeta): boolean {
   return state.emphasizedIds.has(meta.id) || isEmphasizedByOtherAxis(state, meta);
 }

@@ -24,6 +24,7 @@ import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 export const B191_PARENT: FeatureId = asFeatureId('P');
 export const B191_CHILD: FeatureId = asFeatureId('C');
@@ -98,5 +99,6 @@ export function b191Root(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }

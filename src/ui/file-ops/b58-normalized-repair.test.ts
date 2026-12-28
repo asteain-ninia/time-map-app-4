@@ -3,7 +3,7 @@ import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtur
 import {
   checkConsistency, REPAIR_OPTION, parseManifest, manifestToProject, PARSE_OUTCOME, serialize,
 } from '../../domain/persistence';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, CAL } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, CAL } from '../../domain/persistence/fixtures';
 import { timePointYear } from '../../domain/time/time-point';
 import {
   addedInconsistencies, loadReadyReport, onlyNewKeepRows,
@@ -31,6 +31,7 @@ it('B58: 欠けた子を除外し、空の集約を明示的にそのまま残�
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(broken))));
   expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { aggregate, history, leafTile, fid } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, type Feature } from '../domain/feature';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import { checkConsistency, manifestToProject, parseManifest, PARSE_OUTCOME, serialize, type DomainProject } from '../domain/persistence/index';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { timePointYear } from '../domain/time/time-point';
@@ -37,6 +37,7 @@ function world(extraLevel = false): DomainProject {
         { year: 1400, feature: aggregate('U') },
       ]),
     ],
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

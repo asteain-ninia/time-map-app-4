@@ -18,7 +18,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '.
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -104,6 +104,7 @@ function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, split
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   const at = timePointYear(splitYear);
   const target = featuresAt(root, at).find((f) => f.id === asFeatureId('P'));
@@ -236,6 +237,7 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const at = timePointYear(1500);
     const target = featuresAt(root, at).find((f) => f.id === asFeatureId('P'));
@@ -358,6 +360,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolve(root, 2000);
     expect(result).toBeDefined();
@@ -377,6 +380,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolve(root, null);
     expect(result).toBeDefined();
@@ -423,6 +427,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1000, 'N', 'A');
     expect(result).toBeDefined();
@@ -444,6 +449,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1500, 'N', 'A');
     expect(result).toBeDefined();
@@ -476,6 +482,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1500, 'A', 'B', [2000]);
     expect(result).toBeDefined();
@@ -501,6 +508,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1500, 'A', 'B', [2000, 2500]);
     expect(result).toBeDefined();
@@ -523,6 +531,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1500, 'A', 'B', [2000]);
     expect(result).toBeDefined();
@@ -544,6 +553,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1500, 'A', 'B', [2000]);
     expect(result).toBeDefined();
@@ -569,6 +579,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const result = resolveAt(root, 1500, 'N', 'C', [1800, 2000]);
     expect(result).toBeDefined();
@@ -604,6 +615,7 @@ describe('新しい年に吸着した角を持つ面を古い年で分割する�
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
       snapMarks: [{ at: timePointYear(2000), from: asVertexId('a3'), to: asVertexId('b1') }],
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const at = timePointYear(1000);
     const target = featuresAt(root, at).find((f) => f.id === asFeatureId('A'));

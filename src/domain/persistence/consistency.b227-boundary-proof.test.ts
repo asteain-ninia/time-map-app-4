@@ -7,7 +7,7 @@ import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { createVertex } from '../vertex';
 import { checkRepairConsistency, INCONSISTENCY } from './consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { isParsed, manifestToProject, parseManifest, serialize, type DomainProject } from './index';
 afterEach(() => vi.restoreAllMocks());
 function tile(id: string, x: number) {
@@ -26,7 +26,8 @@ histories: [
         { year: 1100, features: [overlap.feature], vertices: overlap.vertices },
         { year: 1200, features: [b.feature], vertices: b.vertices },
       ] : [])]),
-    ], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP  
+    ], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
 };
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(p))));
   if (!isParsed(parsed)) throw Error('材料を読めません');

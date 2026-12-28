@@ -66,10 +66,8 @@ export function useContextMenuActions({
   // --- fr96 右クリックメニューの本結線 (FR-96 / FR-33) -------------------------
   //
   // The U36 composition (composeMenuFor) + dispatch (dispatchMenuItem) were live and
-  // unit-tested, and the MapContextMenu mount already carried the DYNAMIC render path
-  // (composeFor/onSelectItem additive props) — but the App never supplied them, so a
-  // right-click still opened the LEGACY 2-item static menu (教訓 5.7 ロジックはあるが
-  // UI から呼ばれない). This block supplies the live lookups + the intent router so
+  // unit-tested, but the App never supplied them to MapContextMenu (教訓 5.7 ロジックは
+  // あるが UI から呼ばれない). This block supplies the live lookups + the intent router so
   // the dynamic menu composes from the SAME truth the renderer / hit-test resolve
   // (resolveDisplayFor owners / sharedVertexIdsFor / featureByIdAt, 教訓 5.29) and
   // every offered item fires the SAME flow the UI-button path runs (教訓 5.6).

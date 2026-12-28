@@ -27,6 +27,7 @@ import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { maybeComposeAutoRecolor } from './recolor-binding';
 import { buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
 import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 // 変更するのは再配色の隣接入力を取得する処理だけ。対照でも同じ実際の maybeComposeAutoRecolor が、
 // 対象色・新しくできた面・より新しい年の錨・パレット・コマンド結果の処理を行う。対照は毎回前後の全
@@ -87,6 +88,7 @@ function initial():Root{
     })))),
     settings:{calendarId:'gregorian',gridSpacingDeg:10,snapDistancePx:50,autoColorDefault:true},
     baseMap:{source:'s',meta:{lonWest:-180,lonEast:180,latNorth:90,latSouth:-90}},
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 function idsFor(root:Root,step:string){

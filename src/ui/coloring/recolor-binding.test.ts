@@ -4,8 +4,8 @@
 // no App): the commit anchor time and roots are passed in.
 //
 // These fix the integration must-includes:
-//   (palette)   paletteFromRoot reads uiSettings.project (NOT root.settings) with a
-//               DEFAULT_PALETTE fallback when uiSettings is absent (critique HIGH).
+//   (palette)   paletteFromRoot reads uiSettings.project (NOT root.settings)
+//               (critique HIGH).
 //   (withColor) the port spreads {...root} so uiSettings/settings/baseMap survive a
 //               recolor write, writes from the anchor time (T-1 untouched), and is a
 //               safe no-op when the feature is not effective (not-found branch).
@@ -54,6 +54,7 @@ import {
   maybeComposeAutoRecolor,
   paletteFromRoot,
 } from './recolor-binding';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const T = timePointYear(200);
 const T_MINUS = timePointYear(100);
@@ -76,10 +77,8 @@ function uiSettingsWith(theme: string, palette: string[]): UiSettings {
   };
 }
 
-function rootWith(histories: FeatureHistory[], uiSettings?: UiSettings): DomainProject {
-  return uiSettings === undefined
-    ? { histories, settings: SETTINGS, baseMap: BASEMAP }
-    : { histories, settings: SETTINGS, baseMap: BASEMAP, uiSettings };
+function rootWith(histories: FeatureHistory[], uiSettings: UiSettings = DEFAULT_UI_SETTINGS): DomainProject {
+  return { histories, settings: SETTINGS, baseMap: BASEMAP, uiSettings };
 }
 
 /** ColorInfo with fill == selected == `fill` so a recolor is observable on either. */
@@ -137,7 +136,7 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('paletteFromRoot — reads uiSettings.project, not root.settings (critique HIGH)', () => {
-  it('falls back to DEFAULT_PALETTE when uiSettings is absent (new / pre-ui project)', () => {
+  it('the settings of a new project give DEFAULT_PALETTE', () => {
     const root = rootWith([]);
     expect(paletteFromRoot(root)).toEqual(DEFAULT_PALETTE);
   });

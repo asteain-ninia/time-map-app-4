@@ -405,11 +405,9 @@ export function App(): JSX.Element {
           }
           return ids;
         },
-        // 確定したルートの uiSettings からプロジェクト設定を読み込み、ストアへ反映する（設定パネルの
-        // ［保存］が取り消しの 1 手＝1-4、パレット＝FR-109 の追記）。ルートが uiSettings を持たなければ
-        // undefined とし、ストアの値をそのまま保つ。App がストアのために DomainProject.uiSettings を
-        // 読むのはここだけ。ui の項目を持たないルートは既定の設定とする（読み込み時と同じ規則。
-        // projectSettingsOfRoot を唯一の定義箇所とする）。
+        // 確定した根の uiSettings からプロジェクト設定を読み、店へ写し返させる（設定の板の［保存］が
+        // 取り消しの 1 手＝1-4、パレット＝FR-109 の追記）。App が店のために
+        // DomainProject.uiSettings を読むのはここだけ。
         readDomainProjectSettings: projectSettingsOfRoot,
       }),
     [],
@@ -3362,7 +3360,7 @@ export function App(): JSX.Element {
             </span>
             {/* BUGHUNT2 ROOT FIX — the FR-96 right-click context menu mount. Bridges
                 the live context-menu port (createLiveContextMenuPort in onMapMount) to
-                the U20 ContextMenu component, bound to the LIVE registry + session
+                the menu, bound to the LIVE registry + session
                 mode so each item's enabled state comes from the SAME resolveCommandEnabled
                 the menu bar / shortcuts use (教訓 5.13). Was unreachable: the port was
                 NOOP_CONTEXT_MENU_PORT, so right-click opened nothing. */}
@@ -3370,11 +3368,10 @@ export function App(): JSX.Element {
               store={store}
               registry={registry}
               bindOpener={bindContextMenuOpener}
-              // fr96 本結線 — the DYNAMIC path: compose the U36 model per request from
+              // fr96 本結線 — compose the U36 model per request from
               // the LIVE store + single-source lookups, and route a chosen item to its
               // existing flow (dispatchMenuItem → registry / runEditDelete / armEditTool
-              // / runUnshare). Supplying these flips the mount off the LEGACY 2-item
-              // static render (教訓 5.7 の完了トリガー).
+              // / runUnshare).
               composeFor={composeContextMenuFor}
               onSelectItem={onSelectMenuItem}
               // Codex F1a: menu-open suspension boundary (onDrawingChange 同型) — an

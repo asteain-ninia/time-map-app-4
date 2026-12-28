@@ -24,6 +24,7 @@ import { createVertex, createVertexStore } from '../../domain/vertex';
 import type { DomainProject } from '../../domain/persistence/serialize';
 
 import { projectStats } from './project-stats';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(false, '#111111', '#222222', '#333333');
 
@@ -87,6 +88,7 @@ function sampleProject(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: '', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

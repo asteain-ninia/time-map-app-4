@@ -20,7 +20,7 @@ import {
   type DomainProject,
   type FeatureHistory,
 } from './index';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from './fixtures';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -56,6 +56,7 @@ const project = (histories: FeatureHistory[]): DomainProject => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 const standing = (id: string, feature: Feature, corners: readonly Corner[], year = 0): FeatureHistory =>

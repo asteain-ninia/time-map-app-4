@@ -25,6 +25,7 @@ import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { APP_STRINGS } from '../shell/strings';
 import { aggregateMoveTrial, directAggregateMoveResult, editCommitNote, resolvedAggregateMoveResult } from './aggregate-move';
 import { applyToEnd } from '../../test-support/apply-to-end';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const T = timePointYear(1000);
@@ -86,6 +87,7 @@ const project = (
     autoColorDefault: true,
   },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 const G = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), COLOR);

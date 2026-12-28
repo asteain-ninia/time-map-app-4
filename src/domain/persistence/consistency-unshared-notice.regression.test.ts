@@ -1,7 +1,7 @@
 // B324: 知らせだけの境界を公開の整合性検査から読めるが、修復・保存の関門には混ぜない。
 import { expect, it } from 'vitest';
 import { history, leafTile } from '../deletion/fixtures';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { checkConsistency, checkRepairConsistency, detectUnsharedSeamInconsistencies, INCONSISTENCY, UNSHARED_SEAM_DETAIL, type DomainProject } from './index';
 import { createBasicAttributes, createColorInfo } from "../attributes";
 import { createLeafFeature } from "../feature";
@@ -12,7 +12,7 @@ import { timePointYear } from '../time/time-point';
 import { checkBeforeSave } from "./pre-save";
 
 const tile = (id: string,x:number,y:number,w:number,h:number) => leafTile(id,x,y,w,h);
-const rootOf = (...histories: DomainProject['histories']):DomainProject => ({histories,settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP});
+const rootOf = (...histories: DomainProject['histories']):DomainProject => ({histories,settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS});
 const entry = (id:string, f:ReturnType<typeof tile>,year=0,end?:number) => history(id,[{year,...(end === undefined ? {} : {end}),features:[f.feature],vertices:f.vertices}]);
 
 it('同じ座標別ID・T字・日付変更線を年と地物の組で知らせ、整合性の修復可否を変えない',()=>{

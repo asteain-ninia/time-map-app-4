@@ -43,6 +43,7 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod } from './aggregate-leaf-period';
 import { editFeatureInterval, emptyAggregateIntervals } from './interval-edit';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -134,6 +135,7 @@ function projectOf(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

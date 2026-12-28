@@ -34,7 +34,7 @@ import { makeIdPorts } from '../merge/fixtures';
 // eslint-disable-next-line no-restricted-imports
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
@@ -83,6 +83,7 @@ const project = (histories: FeatureHistory[]): DomainProject => ({
   histories: eachInOwnSeries(histories, CAL),
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 function historyOf(root: DomainProject, id: string): FeatureHistory {

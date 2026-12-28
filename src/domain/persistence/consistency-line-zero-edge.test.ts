@@ -6,7 +6,7 @@ import { createLineFeature } from '../feature';
 import { asFeatureId, asVertexId } from '../ids';
 import { timePointYear } from '../time/time-point';
 import { createVertex } from '../vertex';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { checkConsistency, checkRepairConsistency, type DomainProject } from './index';
 import { checkBeforeSave } from './pre-save';
 
@@ -18,7 +18,7 @@ function record(year: number, points: Points) {
   return { year, features: [feature], vertices };
 }
 const project = (...records: ReturnType<typeof record>[]): DomainProject =>
-  ({ histories: [history('L', records)], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP });
+  ({ histories: [history('L', records)], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS });
 const FINE: Points = [['a', 0, 0], ['b', 10, 0], ['c', 20, 0]];
 
 it.each([

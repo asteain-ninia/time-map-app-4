@@ -34,6 +34,7 @@ import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { buildSetEndIntent, intervalRejectionMessage } from './property/index';
 import { mergeOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const Y = timePointYear;
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -54,6 +55,7 @@ function flat(): DomainProject {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

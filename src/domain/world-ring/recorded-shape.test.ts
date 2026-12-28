@@ -20,7 +20,7 @@ import { KNIFE_LINE_KIND } from '../knife/knife-line';
 import { checkSplittable, executeSplit, SPLIT_REJECT } from '../knife/split-geometry';
 import { walkMergedLand } from '../merge/result-series';
 import { checkConsistency } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import { isPointInSolidFill } from '../ring-edit/auto-mode';
 import { addHole } from '../ring-edit/commands';
 import { createHoleRing, createShape, createTerritoryRing, type PoleSide } from '../ring';
@@ -171,6 +171,7 @@ describe('まだ計算できない所は断る', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     }, CAL);
     expect(report.inconsistencies).toEqual([]);
     const hierarchy = validateHierarchy([aggregate('N'), a.feature, b.feature], { vertexStore: storeOf(a, b) });

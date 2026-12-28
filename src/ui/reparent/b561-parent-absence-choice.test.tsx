@@ -18,6 +18,7 @@ import { createSessionStore } from '../state/store';
 import { useToolPreviewNotices } from '../useToolPreviewNotices';
 import type { ReparentCommitOptions } from './preview-decision';
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const cal = getCalendar('gregorian');
 const y = timePointYear;
@@ -50,6 +51,7 @@ function fixture(parentEnd = 2350, gap = true): DomainProject {
     ],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

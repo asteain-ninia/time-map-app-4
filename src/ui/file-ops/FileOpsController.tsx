@@ -55,7 +55,6 @@ import { registerE2eHarnessAction } from '../e2e/harness';
 import { describeCause } from '../discovery/errors';
 import { buildFileCommandPorts, cameraZoomRange, type FileOpsHost } from './bridge';
 import {
-  fromPersistedUiSettings,
   projectSettingsOfRoot,
   toPersistedUiSettings,
 } from './ui-settings-bridge';
@@ -1054,13 +1053,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 二重真実源 fix (the load half): hydrate the U16 store settings from the
         // loaded project's persisted UI settings so the panel / zoom clamp / label
         // threshold reflect THIS project, and a previous project's settings do not
-        // linger. A pre-`ui` manifest carries NO uiSettings — in that case we must
-        // hydrate the EXPLICIT DEFAULTS, NOT pass an empty patch (finding). passing
-        // `{}` makes the hydrate keep the CURRENT settings, and the domain swap does
-        // not touch the settings slices, so a previous project's edited zoom / grid /
-        // timeline settings would leak into the freshly-loaded old-format project. The
-        // new-project path likewise hydrates buildEmptyProject's default uiSettings;
-        // this is its load-half analog (教訓 5.2 全経路で破棄, 教訓 5.36 同時初期化).
+        // linger (教訓 5.2 全経路で破棄, 教訓 5.36 同時初期化). The new-project path likewise
+        // hydrates buildEmptyProject's default uiSettings.
         //
         // ATOMIC reflect (bughunt2): the domain swap and the settings hydrate run in
         // ONE store transition (reflectLoadedProject), not as two calls. The two-call
@@ -1471,17 +1465,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // (finding 4), AND resets the store settings to the new project's defaults so a
       // 新規 after editing settings clears the panel back to defaults rather than
       // carrying the previous project's settings (二重真実源 fix, the new-project
-      // half, 教訓 5.2 全経路で破棄). buildEmptyProject always carries default
-      // uiSettings, so the settings slice is always defined. As with the load path,
+      // half, 教訓 5.2 全経路で破棄). As with the load path,
       // the domain swap and the settings hydrate run in ONE rollback-safe transition
       // (bughunt2): the timeline is derived before any mutation.
       const empty = buildEmptyProject();
-      store.getState().reflectLoadedProject(
-        empty,
-        empty.uiSettings !== undefined
-          ? { projectSettings: fromPersistedUiSettings(empty.uiSettings) }
-          : {},
-      );
+      store.getState().reflectLoadedProject(empty, { projectSettings: projectSettingsOfRoot(empty) });
       // 文書が差し替わった（B197。reflectProject と同じ）。
       documentGenRef.current += 1;
       // 一覧の打ちかけは、差し替えが確定したここで理由文なしに消す。

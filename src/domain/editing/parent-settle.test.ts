@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../deletion/fixtures';
 import type { Feature } from '../feature';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -77,7 +77,7 @@ it('結合で消える直轄領は、置き場がより新しい年に 1 枚の�
     record('m', m, m.feature, 1200),
   ];
   const settled = materializeDestinationDirectDomain(
-    { histories: before, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP },
+    { histories: before, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS },
     after, fid('U'), new Set([fid('d'), fid('y')]), at, CAL,
     { promoted: false, avoidIds: new Set(['U', 'd', 'y', 'm']), operation: '結合' },
   );

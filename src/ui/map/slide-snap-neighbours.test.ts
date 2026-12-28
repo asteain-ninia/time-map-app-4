@@ -19,6 +19,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import {
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   squareLeaf,
   singleAnchorHistory,
 } from '../../domain/persistence/fixtures';
@@ -50,6 +51,7 @@ function twoLeafProject(): { root: DomainProject } {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   return { root };
 }
@@ -134,6 +136,7 @@ describe('createNeighboursQuery (HB3-20 slide/snap inputs)', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const query = createNeighboursQuery({
       getRoot: () => root,
@@ -165,6 +168,7 @@ describe('createNeighboursQuery (HB3-20 slide/snap inputs)', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const query = createNeighboursQuery({
       getRoot: () => root,
@@ -206,6 +210,7 @@ describe('createNeighboursQuery (HB3-20 slide/snap inputs)', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const query = createNeighboursQuery({
       getRoot: () => root,

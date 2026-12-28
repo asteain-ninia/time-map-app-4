@@ -5,7 +5,7 @@ import { history, leafTile } from '../../domain/deletion/fixtures';
 import { ANCHOR_EDIT_ITEM } from '../../domain/editing/anchor-edit';
 import { createLeafFeature, createPointFeature, type Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -46,7 +46,7 @@ describe('ほかの錨から写す表の「形」の値', () => {
     const recorded = history('A', [{ year: 1000, features: [feature], vertices }]);
     const geoParams = { equatorKm: 40_075, flattening: 0 };
     const area = featureAreaKm2At(
-      { histories: [recorded], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP },
+      { histories: [recorded], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS },
       timePointYear(1000), feature.id, geoParams,
     );
     expect(area).toBeGreaterThan(30_000_000);

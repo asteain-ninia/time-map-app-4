@@ -47,6 +47,7 @@ import {
   CAL,
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   richValidProject,
   singleAnchorHistory,
   squareLeaf,
@@ -358,7 +359,7 @@ function hierarchyShiftOverTimeProject(): DomainProject {
       CAL,
     ),
   };
-  return { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 /** leaf-c TOP-LEVEL (grabbable at N=0). The undo/commit tests swap to parentedRoot. */
@@ -370,6 +371,7 @@ function topLevelRoot(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -389,6 +391,7 @@ function parentedRoot(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -426,6 +429,7 @@ function sharedVertexProject(): DomainProject {
     histories: [singleAnchorHistory('leaf-d', [dAsChild, agg, leafE], verts, 0)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

@@ -19,7 +19,7 @@ import { alignMultiPolygon } from '../domain/geo/seam';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -74,7 +74,7 @@ function history(f: Face, start: number, end: number | null = null): FeatureHist
 }
 
 function rootOf(histories: readonly FeatureHistory[]): DomainRoot {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 function leafAt(root: DomainRoot, id: string, year: number): LeafFeature {

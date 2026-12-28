@@ -48,6 +48,7 @@ import { createHoleRing, createShape, createTerritoryRing } from '../../domain/r
 import {
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   singleAnchorHistory,
   squareLeaf,
 } from '../../domain/persistence/fixtures';
@@ -78,6 +79,7 @@ function squareProject(): DomainProject {
     histories: [singleAnchorHistory('leaf-a', [a.feature], createVertexStore(a.vertices), 0)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -460,6 +462,7 @@ function sharedEdgeProject(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -580,6 +583,7 @@ function holedProject(): DomainProject {
     histories: [singleAnchorHistory('holed', [feature], createVertexStore(vs), 0)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

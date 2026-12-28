@@ -7,7 +7,7 @@
 //   - 保存して開き直しても修復の板は出ない。親を描いた年と違う年に子を描いても同じ（2 回目の直しを戻させた形）。
 //
 // 単体（`src/ui/consistency-binding.b39-settle.test.tsx`）は確定の試し当てと読み込みの検査を、ここは実アプリの
-// 描く → 保存 → 開き直すの経路を見る。古いファイル（親が形を持ったまま子を持つ形）の修復は
+// 描く → 保存 → 開き直すの経路を見る。親が形を持ったまま子を持つファイルの修復は
 // `src/domain/persistence/repair-leaf-with-children-later.test.ts` が固定する。
 
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

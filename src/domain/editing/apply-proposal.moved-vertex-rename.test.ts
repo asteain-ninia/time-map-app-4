@@ -36,6 +36,7 @@ import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
 import { freshIdPorts } from '../knife/fixtures';
 import { createGeoParams } from '../geo/geo-params';
 import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -49,6 +50,7 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

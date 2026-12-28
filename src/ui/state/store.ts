@@ -1044,17 +1044,14 @@ export interface CreateSessionStoreOptions<S> {
    */
   readonly liveFeatureIds?: () => ReadonlySet<FeatureId>;
   /**
-   * 内部構造を隠したルート状態に保存されている UI 設定から、プロジェクト設定全体を読み取る
-   * （`uiSettings` を持たない場合は `undefined` を返す）。コマンドがルート状態へ書き込んだプロジェクト
-   * 設定の変更（設定パネルの［保存］＝バグ狩り 2026-11-08-3 の1-4、パレット＝FR-109 の追記）を、
-   * ストアのプロジェクト設定へ反映するために注入する（ストアは `S` の中身を直接参照しない。
-   * {@link domainEquals} と同じ設計）。`applyCommandResult` と `applyUndoRedoResult` の両方で
-   * 適用するため、確定・取り消し・やり直しの処理が対称になる（教訓 5.23）。時間軸の範囲が変わった
-   * 場合は、範囲と表示年も再計算する。値が同じなら何もしない（通常の編集ではメモリ割り当ても通知も
-   * 増えない）。`undefined` を返す場合（`uiSettings` がない場合）はストアの値をそのまま保つ。省略した
-   * 場合は反映しない。
+   * 不透明な根の保存される UI 設定から、プロジェクト設定の全体を読む。命令が根へ書いたプロジェクト設定の変更（設定の板の［保存］＝バグ狩り 2026-11-08-3 の
+   * 1-4、パレット＝FR-109 の追記）を、店のプロジェクト設定へ写し返すために注入する（店は `S` の中を
+   * 自分で見ない。{@link domainEquals} と同じ形）。applyCommandResult / applyUndoRedoResult の両方で
+   * 当てるので、確定・取り消し・やり直しが対称になる（教訓 5.23）。時間軸の範囲が変われば範囲と
+   * 表示年も導き直す。値が同じなら何もしない（普通の編集では割り当ても通知も増えない）。
+   * 省けば写し返しはしない。
    */
-  readonly readDomainProjectSettings?: (domain: S) => ProjectSettings | undefined;
+  readonly readDomainProjectSettings?: (domain: S) => ProjectSettings;
   /**
    * Calendar used ONLY to clamp `currentTime` into the timeline range on a
    * LOAD / NEW hydrate (the store does not resolve time itself). Defaults to the
@@ -1243,14 +1240,12 @@ export function createSessionStore<S>(
       savedProjectSettings !== null &&
       isProjectNoOp(savedProjectSettings, projectOverride ?? get().projectSettings);
 
-    // 命令がルートへ書いたプロジェクト設定（設定パネルの［保存］1-4・パレット FR-109 の追記）をストアへ
-    // 反映し直す。設定パネルの下書き・保存の上書き（toPersistedUiSettings）・時間軸が、記録と同じ設定を
-    // 読む（二重管理の解消）。変わっていなければ同じ参照を返す（注入が無い・ルートに uiSettings が
-    // 無い・値が同じ）ので、普通の編集・取り消し・やり直しでは割り当ても通知も増えない。
+    // 命令が根へ書いたプロジェクト設定（設定の板の［保存］1-4・パレット FR-109 の追記）を店へ写し返す。
+    // 設定の板の下書き・保存の上書き（toPersistedUiSettings）・時間軸が、記録と同じ設定を読む
+    // （二重真実源の解消）。変わっていなければ同じ参照を返す（注入が無い・値が同じ）ので、普通の編集・取り消し・やり直しでは割り当ても通知も増えない。
     const mirrorProjectSettingsFromDomain = (current: ProjectSettings, nextDomain: S): ProjectSettings => {
       if (readDomainProjectSettings === undefined) return current;
       const fromDomain = readDomainProjectSettings(nextDomain);
-      if (fromDomain === undefined) return current; // no uiSettings — settings stay store-owned
       return isProjectNoOp(current, fromDomain) ? current : fromDomain;
     };
     // 写し返しで時間軸の範囲が変わったら、範囲と表示年を計算し直す（`setProjectTimelineRangeYears`

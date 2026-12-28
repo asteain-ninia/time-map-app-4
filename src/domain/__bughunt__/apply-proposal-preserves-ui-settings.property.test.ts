@@ -181,16 +181,4 @@ describe('apply-proposal preserves uiSettings (FR-109/110 regression)', () => {
     expect(next.uiSettings).toEqual(UI_SETTINGS);
   });
 
-  it('a project WITHOUT uiSettings stays without it (no regression for pre-`ui` projects)', () => {
-    // Omit uiSettings entirely (exactOptionalPropertyTypes: never write `undefined`).
-    const root: DomainProject = {
-      histories: [],
-      settings: projectWithUi().settings,
-      baseMap: projectWithUi().baseMap,
-    };
-    const leaf = squareLeaf('f-x', ['x-1', 'x-2', 'x-3'], [0, 1, 2]);
-    const next = seedAdd(root, leaf, 1000);
-    expect(next.uiSettings).toBeUndefined();
-    expect(serialize(next).ui).toBeUndefined();
-  });
 });

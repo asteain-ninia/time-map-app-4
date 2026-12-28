@@ -17,7 +17,7 @@ import { coord, fid, territory, vid } from '../editing/fixtures';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
 import { asAnchorId } from '../ids';
 import { checkConsistency, INCONSISTENCY, type Inconsistency } from '../persistence/consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import {
   PARSE_OUTCOME,
   manifestToProject,
@@ -89,6 +89,7 @@ function world(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

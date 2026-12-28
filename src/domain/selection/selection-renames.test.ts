@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { asVertexId } from '../ids';
 import { timePointYear, timePointYearMonthDay } from '../time/time-point';
 import { createVertexStore } from '../vertex';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory, squareLeaf } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory, squareLeaf } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/serialize';
 import { pruneSelectionRenames } from './selection-renames';
 
@@ -15,6 +15,7 @@ const base:DomainProject={
   settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,
   histories:[singleAnchorHistory('A',[owner.feature],createVertexStore(owner.vertices))],
   selectionRenames:[rename],snapMarks:[snap],
+  uiSettings: DEFAULT_UI_SETTINGS,
 };
 describe('B465: 選択用の書き置きの保守的な後始末',()=>{
   it('同じ年に打ち消した枝を切っても形・吸着の書き置きは同じ',()=>{

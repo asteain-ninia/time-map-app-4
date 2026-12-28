@@ -22,7 +22,7 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();captured.stores.length=0;});
 
 function project(theme:string):DomainProject {
   const p=buildEmptyProject();
-  return {...p,uiSettings:{...p.uiSettings!,project:{...p.uiSettings!.project,defaultPaletteTheme:theme,customPalette:['#112244','#334466']}}};
+  return {...p,uiSettings:{...p.uiSettings!,project:{...p.uiSettings.project,defaultPaletteTheme:theme,customPalette:['#112244','#334466']}}};
 }
 async function boot(theme:string) {
   const saved:SaveRequest[]=[];
@@ -45,7 +45,7 @@ function change(el:HTMLElement,value:string) {
 }
 function expectTheme(app:AppBench,theme:string) {
   expect(app.store.getState().projectSettings.defaultPaletteTheme).toBe(theme);
-  expect(app.store.getState().domain.uiSettings?.project.defaultPaletteTheme).toBe(theme);
+  expect(app.store.getState().domain.uiSettings.project.defaultPaletteTheme).toBe(theme);
 }
 
 it.each(['ocean','海の色',''])('読み取りのみのファイルでも実際のテーマ %j を表示する',async theme=>{

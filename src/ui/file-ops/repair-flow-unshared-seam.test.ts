@@ -22,7 +22,7 @@ import {
   type FeatureHistory,
   type Inconsistency,
 } from '../../domain/persistence/index';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
@@ -96,6 +96,7 @@ describe('修復の板: 共有頂点でつながっていない境の行', () =>
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const inconsistencies = detectUnsharedSeamInconsistencies(root.histories, CAL);
     const report = { ok: inconsistencies.length === 0, inconsistencies };

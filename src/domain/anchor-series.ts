@@ -724,7 +724,7 @@ export function applyPastEdit(
     const updated = withEntrySnapshot(target, replacement.snapshot);
     // Place the explicitly-edited entry LAST so the duplicate-id dedup in
     // normalizeSeries (keep-last) lets it win, matching changeStart / setEnd. On
-    // a duplicate-AnchorId series (reachable only from corrupt / legacy / hand-
+    // a duplicate-AnchorId series (reachable only from corrupt / hand-
     // edited persistence, INV-6) the in-place `map` form would keep the edited
     // entry at the FIRST occurrence and the keep-last dedup would drop it,
     // silently retaining the UNEDITED later occurrence (bughunt2).
@@ -914,7 +914,7 @@ export function setEnd(
   // Build the new array with all other entries first and the explicitly-edited
   // entry LAST, so the duplicate-id dedup in normalizeSeries (keep-last) lets the
   // edited entry win. A duplicate-AnchorId series is only reachable from corrupt /
-  // legacy / hand-edited persistence (INV-6), but on such a series the in-place
+  // hand-edited persistence (INV-6), but on such a series the in-place
   // `map` form would keep the edited entry at the FIRST occurrence's position and
   // the keep-last dedup would then drop it, silently retaining the UNEDITED later
   // occurrence. Appending last mirrors changeStart and keeps the two guarded edit

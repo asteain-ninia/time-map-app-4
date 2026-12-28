@@ -8,7 +8,7 @@ import { aggregate, fid, history, leafTile } from '../deletion/fixtures';
 import { withAttributes, type Feature } from '../feature';
 import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { createIdGeneratorState } from '../id-generator';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
 import { collectRawIds } from '../promotion/materialize-over-time';
 import { timePointYear } from '../time/time-point';
@@ -26,6 +26,7 @@ const own = (id: string, ...rows: readonly Row[]): FeatureHistory =>
   })));
 const project = (...histories: readonly FeatureHistory[]): DomainProject => ({
   histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 const domain = (tile: Tile): Tile => ({ ...tile, feature: { ...tile.feature, directDomain: true as const } });
 

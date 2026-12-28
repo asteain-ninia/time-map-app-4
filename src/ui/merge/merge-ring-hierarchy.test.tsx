@@ -23,6 +23,7 @@ import { createVertex, createVertexStore, type Vertex } from '../../domain/verte
 import { createLiveMergeBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const Y = timePointYear;
 
@@ -50,6 +51,7 @@ function world(): DomainProject {
     histories: [hist('A', [a.feature], a.vertices), hist('B', [b.feature], b.vertices)],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

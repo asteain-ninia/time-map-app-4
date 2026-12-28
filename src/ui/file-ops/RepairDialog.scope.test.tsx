@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'vitest';
 
 import { resolveAt } from '../../domain/anchor-series';
 import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixtures';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { checkConsistency, INCONSISTENCY, REPAIR_OPTION, serialize, type DomainProject } from '../../domain/persistence/index';
 import { timePointYear } from '../../domain/time/time-point';
 
@@ -40,6 +40,7 @@ it.each([REPAIR_OPTION.DropTopologyFeature, REPAIR_OPTION.DetachToTopLevel])(
           { year: 1500, features: [aggregate('parent')], vertices: [] },
         ]),
       ],
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const before = serialize(project);
     const report = checkConsistency(project, CAL);
@@ -85,6 +86,7 @@ it('1500年に頂点が欠けた地物を除外すると、正常な過去の記
       { year: 1000, end: 1500, features: [tile.feature], vertices: tile.vertices },
       { year: 1500, features: [tile.feature], vertices: tile.vertices.slice(1) },
     ])],
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   const before = serialize(project);
   const report = checkConsistency(project, CAL);

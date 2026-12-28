@@ -36,14 +36,14 @@ describe('tmap ZIP round-trip', () => {
     expect(Object.keys(unzipSync(zip)).sort()).toEqual([BASEMAP_ENTRY, MANIFEST_ENTRY].sort());
   });
 
-  it('古いファイルの添付の領域は読み飛ばし、書き直すと残らない（後方互換は作らない）', () => {
+  it('ほかのエントリは読み飛ばし、書き直すと残らない', () => {
     const manifest = serialize(richValidProject());
-    const old = zipSync({
+    const withExtra = zipSync({
       [MANIFEST_ENTRY]: new TextEncoder().encode(JSON.stringify(manifest)),
       [BASEMAP_ENTRY]: baseMap,
       'assets/attachments/attach-1.png': new Uint8Array([9, 8, 7]),
     });
-    const read = readTmap(old);
+    const read = readTmap(withExtra);
     expect(read.ok).toBe(true);
     if (!read.ok) return;
     expect(read.contents.manifest).toEqual(manifest);
@@ -213,8 +213,8 @@ describe('読み込む ZIP の項目の名前', () => {
 // GPT-5.6 Sol レビュー #2 — 展開後「合計」サイズ上限(個別には通る複数エントリの合算 OOM 封鎖)。
 describe('readTmap total-size cap (Sol review #2)', () => {
   it('rejects when the SUMMED expanded size exceeds the total cap', () => {
-    // 本アプリが書き込まない余計なエントリも合計に数える（古いファイルの添付の領域など。読み飛ばす
-    // エントリでも展開コストがかかるので、上限から外さない）。
+    // 本アプリは書かない余計なエントリも合計に数える（
+    // 読み飛ばすエントリでも、展開の費用は掛かるので上限から外さない）。
     const bytes = zipSync({
       [MANIFEST_ENTRY]: new TextEncoder().encode('{"v":1}'),
       [BASEMAP_ENTRY]: new Uint8Array(40),

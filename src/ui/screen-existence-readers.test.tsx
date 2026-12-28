@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { createLeafFeature, FEATURE_KIND } from '../domain/feature';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
 import { getCalendar } from '../domain/time/calendar';
 import { normalize } from '../domain/time/normalized';
@@ -43,6 +43,7 @@ const rootOf = (histories: readonly FeatureHistory[]): DomainProject => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 /** 連合 U ＞ 国 N ＞ 州 A（1000 年〜）。`nEnd` があれば国 N だけをその年で終わらせる（U の歴史の錨は切らない）。 */

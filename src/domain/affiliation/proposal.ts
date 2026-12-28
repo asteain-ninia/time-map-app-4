@@ -330,12 +330,11 @@ export interface BuildProposalOptions {
   readonly newAggregateStart?: number;
   readonly newAggregateEnd?: number;
   /**
-   * U08 形状=和の検査用の頂点ストア (基準 5 / FR-35)。指定すると確定後の
-   * {@link validateHierarchy} で、集約地物の形（下位領域の和）が作れるかの検査が有効化される
+   * 確定の年の頂点ストア (基準 5 / FR-35)。直轄領の形を作るのと、確定後の {@link validateHierarchy} で
+   * 集約地物の形（下位領域の和）が作れるかを検査するのに使う
    * （和の中の穴は隙間と数えない。所有者の答え 2026-12-11 の問 6）。
-   * 省略時は位相検査 (最上位同値・循環・dangling・空集約) のみ (形状検査スキップ)。
    */
-  readonly vertexStore?: VertexStore;
+  readonly vertexStore: VertexStore;
   /**
    * 直轄領 (FR-37 の「分け残し」) の名前を、確定前に利用者が上書きした値 (G-4 / FR-37 must)。
    *
@@ -457,8 +456,7 @@ export function buildAffiliationProposalForTargets(
   // 生成し、下位領域として挿入する。これにより元の親領域が保存される。旧実装は末端地物から
   // 集約地物への変換で無条件に toShapelessAggregate が形状を破棄していたため、元形状 − 子の和が
   // 警告なしに地図から消えていた（実機データ損失級のバグ。checkAggregateShapes は元形状を
-  // 比較しないため検出できなかった）。頂点ストアが無い経路（位相のみ）では形状を解決できないため、
-  // 従来の動作（pre-FR-37）を行う。
+  // 比較しないため検出できなかった）。
   const dd = generateDirectDomains(reparented, realized.idState, options);
   if (dd.status === 'rejected') return dd.rejection;
 
@@ -466,8 +464,8 @@ export function buildAffiliationProposalForTargets(
   // 派生集約=子の和=元形状∪子の和 が保たれ、元領域は直轄領として存続)。判別は結果状態 (子を持つか) で行う (教訓 5.6)。
   const promoted = promoteParents(dd.features);
 
-  // 確定後の整合性の再検証 (U08; 基準 5 / FR-94, 教訓 5.22/5.26)。違反すれば確定せず拒否する。vertexStore を
-  // 渡すと、形状=和の検査 (和が作れるか) まで有効になる (基準 5 中核要件)。直轄領が参照する新規頂点を元ストアへ
+  // 確定後の整合性の再検証 (U08; 基準 5 / FR-94, 教訓 5.22/5.26)。違反すれば確定せず拒否する。
+  // 形状=和の検査 (和が作れるか) まで行う (基準 5 中核要件)。直轄領が参照する新規頂点を元ストアへ
   // 重ねた検証用ストアを渡す (そうしないと直轄領 leaf の形状が解決できず、生成したばかりの直轄領を ShapeUnresolved
   // として弾いてしまう)。確定前の状態にない上位領域を指していた記録（その上位領域が存在しない年の記録）は、
   // 確定前から書かれていた所属で、その年は読む側で最上位として扱う（B191）。所属変更はそのような所属を
@@ -479,23 +477,23 @@ export function buildAffiliationProposalForTargets(
   // 直轄領のために採番した頂点（上位領域の辺と下位領域の辺の交点）は、確定時に下位領域の辺にも挿入する。検査も
   // 挿入した状態で行う。挿入しないと、目盛りへ丸めた交点と下位領域のまっすぐな辺がわずかに重なり、和を
   // 作れないことがある（B641）。
-  const crossings = dd.newVertices.filter((v) => options.vertexStore?.byId.has(v.id) !== true);
+  const crossings = dd.newVertices.filter((v) => !options.vertexStore.byId.has(v.id));
   // 検査するのは、変更後の状態のその年に存在する地物。下位領域をすべて失った集約地物（とその上位領域）は、
   // 記録には残るがその年には存在しないため、検査には渡さない（渡すと、下位領域の無い集約地物として
   // 拒否される）。
   const standing = standingInSlice(promoted.features);
   const inSlice =
-    validationStore === undefined ? standing : withCrossingsOnEdges(standing, crossings, validationStore);
+    withCrossingsOnEdges(standing, crossings, validationStore);
   const validation = validateHierarchy(inSlice, {
     presentInSomeYear,
-    ...(validationStore !== undefined ? { vertexStore: validationStore } : {}),
+    vertexStore: validationStore,
   });
   if (!validation.ok) {
     const forest = buildForest(inSlice);
     // 和を作れなかった地物。違反した地物の下にある上位領域のことがある（入れ子の上位領域も、下位が作れなければ
     // 作れない）。
     const rejectedUnions = validation.violations.map(({ kind, featureIds }) => {
-      if (kind !== HIERARCHY_VIOLATION.ShapeUnresolved || validationStore === undefined) return undefined;
+      if (kind !== HIERARCHY_VIOLATION.ShapeUnresolved) return undefined;
       const area = resolveFeatureArea(forest, validationStore, featureIds[0]!);
       return area.status === 'failed' && area.reason.kind === SHAPE_RESOLUTION_FAILURE.UnionRejected
         ? forest.byId.get(area.reason.featureId)
@@ -583,7 +581,7 @@ type DirectDomainsResult =
  * 退化ガード: 差分が空 (子が親を完全被覆) なら直轄領を作らない (元領域の損失なし)。
  * 形状解決不能 ('unresolved'): 直轄領を作れないと元形状が沈黙裡に失われる
  * (checkAggregateShapes は元形状を比較しない) ため、データ損失を防いで確定を拒否する
- * (教訓 5.26)。頂点ストア未指定 (位相のみ経路) では FR-37 不可 → 従来動作 (pre-FR-37)。
+ * (教訓 5.26)。
  */
 function generateDirectDomains(
   features: readonly Feature[],
@@ -591,29 +589,6 @@ function generateDirectDomains(
   options: BuildProposalOptions,
 ): DirectDomainsResult {
   const store = options.vertexStore;
-  if (store === undefined) {
-    // 位相のみの経路（頂点ストア未供給）では FR-37 を適用できない。形状を持つ末端地物（非集約）が
-    // 子を持つ結果をこのまま確定すると、次の段階の promoteParents が旧来の lossy 変換（形状の
-    // 破棄による元領域の無言の消失。FR-37 が根治したデータ損失）を起こすため、fail-closed で
-    // 拒否する（Codex fix 2）。live UI（reparent bootstrap）は resolveStore を
-    // 常時接続しているためこの拒否には到達せず、export を直接呼び出す場合の保護策である。形状の
-    // 喪失が起きないケース（親が集約地物のみ）は、従来どおり位相のみで受理する。
-    const forest = buildForest(features);
-    const lossy = features.find(
-      (f) => f.kind !== FEATURE_KIND.Aggregate && directChildIds(forest, f.id).length > 0,
-    );
-    if (lossy !== undefined) {
-      return {
-        status: 'rejected',
-        rejection: reject('internal', MSG_AFFILIATION_INTERNAL, {
-          featureId: lossy.id,
-          stage: 'vertex-store-missing',
-        }),
-      };
-    }
-    return { status: 'ok', features, newVertices: [], createdDomainIds: [], idState };
-  }
-
   const forest = buildForest(features);
 
   // 採番衝突回避 (教訓 5.37): 既存 feature id + vertex id を予約集合に。
@@ -684,15 +659,13 @@ function generateDirectDomains(
 }
 
 /**
- * U08 形状検証用の頂点ストア。元ストアに直轄領の新規頂点を重ねる。新規頂点が無ければ元
- * ストアをそのまま返す（割り当てなし）。元ストアが無い（位相のみの）経路では undefined
- * のままにする。
+ * U08 形状検証用の頂点ストア: 元ストアに直轄領の新規頂点を重ねる。新規頂点が無ければ元
+ * ストアをそのまま返す (割当なし)。
  */
 function validationVertexStore(
-  base: VertexStore | undefined,
+  base: VertexStore,
   newVertices: readonly Vertex[],
-): VertexStore | undefined {
-  if (base === undefined) return undefined;
+): VertexStore {
   if (newVertices.length === 0) return base;
   return createVertexStore([...base.byId.values(), ...newVertices]);
 }
