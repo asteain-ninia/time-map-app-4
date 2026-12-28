@@ -9,20 +9,24 @@
 // `manual/out/04-mali-federation.gimoza` と `04-mali-federation-after.gimoza`。サイトは続けて `npm run manual:site`。
 //
 // 筋書き（`manual/samples/04-mali-federation/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを作って開き、1958 年を表示し、地図をフランス共同体に寄せる。鍵を開ける。
-//   録画: 1958 年に一覧でセネガル共和国を選んで種別と上位領域を見せる → 1959 年に 2 国に印を付け、所属変更で
-//         新しい上位領域「マリ連邦」をフランス共同体の下に作る → 1960 年にセネガルをフランス共同体の下へ移して
-//         種別を「共和国」に → スーダン共和国を最上位へ移し（マリ連邦が自動で消える）、名前を「マリ共和国」・
-//         種別を「共和国」に → 1959 年と 1960 年を見比べる → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、年ごとの所属・名前・種別と、形が変わっていないことを確かめる。
+//   準備（録画の外）: 始まりのファイルを作って開き、1958 年 11 月 25 日（2 国とも自治共和国になった後）を
+//         表示し、地図をフランス共同体に寄せる。鍵を開ける。
+//   録画: その日に一覧でセネガル共和国を選んで種別と上位領域を見せる → 1959 年 4 月 4 日に 2 国に印を付け、
+//         所属変更で新しい上位領域「マリ連邦」をフランス共同体の下に作る → 1960 年 8 月 20 日にセネガルを
+//         フランス共同体の下へ移して種別を「共和国」に → 1960 年 9 月 22 日にスーダン共和国を最上位へ移し
+//         （マリ連邦が自動で消える）、名前を「マリ共和国」・種別を「共和国」に
+//         → 1959 年 9 月 22 日と 1960 年 9 月 22 日を見比べる → 名前を付けて保存。
+//   検査（録画の後）: 保存したファイルを読み直し、歴上点ごとの所属・名前・種別と、形が変わっていないことを確かめる。
 
 import { expect } from '@playwright/test';
 
 import { asFeatureId } from '../../src/domain/ids';
+import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { REPARENT_STRINGS } from '../../src/ui/reparent/strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from '../../src/ui/shell/command-result-strings';
-import { leaveViewMode } from '../helpers';
+import { jumpControls, leaveViewMode } from '../helpers';
+import { RAIL_STRINGS } from '../../src/ui/timeline/rail-strings';
 import {
   confirmReparent,
   markInLedger,
@@ -44,8 +48,8 @@ import {
   topLevelIdsAtTime,
   timeDigest,
 } from './sample';
-import { saveAsFromMenu, stepYear } from './steps';
-import { whenText } from './when';
+import { jumpDay, saveAsFromMenu, stepYear } from './steps';
+import { whenText, type When } from './when';
 
 const SAMPLE_ID = '04-mali-federation';
 const SAVED_FILE = '04-mali-federation-after.gimoza';
@@ -62,16 +66,45 @@ const FEDERATION_KIND = '連邦';
 const MALI_NAME = 'マリ共和国';
 const REPUBLIC = '共和国';
 const AUTONOMOUS = '自治共和国';
-const Y1958 = 1958;
-const Y1959 = 1959;
-const Y1960 = 1960;
+/** セネガル共和国ができた日（スーダン共和国は前日）。録画の始まり。 */
+const START = timePointYearMonthDay(1958, 11, 25);
+/** マリ連邦が成立した日。 */
+const FEDERATION_FROM = timePointYearMonthDay(1959, 4, 4);
+/** セネガルが連邦から脱退した日。 */
+const SENEGAL_LEAVES = timePointYearMonthDay(1960, 8, 20);
+/** スーダン共和国がマリ共和国と改称し、共同体から脱退すると決めた日。 */
+const MALI_FROM = timePointYearMonthDay(1960, 9, 22);
+/** 1 年戻したときの歴上点（同じ月日）。 */
+const BACK = timePointYearMonthDay(1959, 9, 22);
 /** 地図で押す点（モプティの辺り。スーダン共和国の内陸で、境から十分に内側）。 */
 const IN_SUDAN = { lon: -4.0, lat: 15.0 } as const;
 
 recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
   prepare: async (page, files) => {
-    await openSample(page, files, { sampleId: SAMPLE_ID, year: Y1958, frame: COMMUNAUTE });
+    // 2 国の始まりは 1958 年 11 月なので、1958 年（年だけ）の表示ではまだ存在しない。
+    // 開いてから月日まで指定して 1958 年 11 月 25 日へ動かし、地図をフランス共同体に寄せる。
+    await openSample(page, files, { sampleId: SAMPLE_ID, year: 1958 });
+    const jump = jumpControls(page);
+    const title = RAIL_STRINGS.jumpFieldTitle;
+    await jump.year.fill('1958');
+    await page.getByTestId('rail-ymd-button').click();
+    for (const [input, unset, value] of [
+      [RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), '11'],
+      [RAIL_STRINGS.jumpFieldDayLabel(title), RAIL_STRINGS.jumpFieldDayUnsetLabel(title), '25'],
+    ] as const) {
+      const toggle = page.getByLabel(unset, { exact: true });
+      if ((await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click();
+      await page.getByLabel(input, { exact: true }).fill(value);
+    }
+    await jump.go.click();
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(START));
+    await page.getByTestId(`feature-list-item-${COMMUNAUTE}`).click();
+    await expect(page.getByTestId('app-active-feature')).toHaveText(COMMUNAUTE);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('app-active-feature')).toHaveText('');
+    await page.getByTestId('map-input-layer').click({ position: { x: 5, y: 5 } });
+    await expect(page.getByTestId('app-active-feature')).toHaveText('');
     // 筋書きの準備のとおり、鍵は録画の前に開ける。
     await leaveViewMode(page);
   },
@@ -82,10 +115,10 @@ recordScenario(SAMPLE_ID, {
     const panelBody = page.getByTestId('property-panel-body');
     const ledger = page.getByTestId('ledger-scroller');
 
-    // 1. 1958 年の姿。一覧でフランス共同体の下を開き、セネガル共和国を選んで、種別「自治共和国」と上位領域
+    // 1. 1958 年 11 月 25 日の姿。一覧でフランス共同体の下を開き、セネガル共和国を選んで、種別「自治共和国」と上位領域
     //    「フランス共同体」を見せる。地図ではセネガルは集約地物の面の中に描かれ、押すとフランス共同体が選ばれる
     //    （表示の深さ 0）ので、一覧から選ぶ。選ぶと地図がセネガルに寄る（アプリの動き）。
-    ctx.mark('1958 年の姿');
+    ctx.mark('1958 年 11 月 25 日の姿');
     await ctx.pause(2000);
     await ctx.click(page.getByTestId(`ledger-expand-${COMMUNAUTE}`), { label: '一覧で下位領域を開く' });
     await expect(row(SENEGAL)).toBeVisible();
@@ -107,8 +140,8 @@ recordScenario(SAMPLE_ID, {
     await expect(active).toHaveText('');
     await ctx.pause(600);
 
-    // 2. 1959 年: 2 国に印を付け、所属変更で新しい上位領域「マリ連邦」をフランス共同体の下に作る。
-    await stepYear(ctx, 1, Y1959, { label: '1959 年へ' });
+    // 2. 1959 年 4 月 4 日: 2 国に印を付け、所属変更で新しい上位領域「マリ連邦」をフランス共同体の下に作る。
+    await jumpDay(ctx, FEDERATION_FROM, { label: '1959 年 4 月 4 日へ' });
     await ctx.pause(1200);
     await markInLedger(ctx, SENEGAL, 1, { label: 'セネガル共和国に印を付ける' });
     await ctx.pause(400);
@@ -131,10 +164,10 @@ recordScenario(SAMPLE_ID, {
     await expect(ledger.getByText(FEDERATION_NAME, { exact: true })).toBeVisible();
     await ctx.pause(2500);
 
-    // 3. 1960 年: セネガルを連邦からフランス共同体の下へ移し（直轄化）、種別を「共和国」にする。
-    await stepYear(ctx, 1, Y1960, { label: '1960 年へ' });
+    // 3. 1960 年 8 月 20 日: セネガルを連邦からフランス共同体の下へ移し（直轄化）、種別を「共和国」にする。
+    await jumpDay(ctx, SENEGAL_LEAVES, { label: '1960 年 8 月 20 日へ' });
     await ctx.pause(1200);
-    await markInLedger(ctx, SENEGAL, 1, { label: 'セネガル共和国に印を付ける（1960 年）' });
+    await markInLedger(ctx, SENEGAL, 1, { label: 'セネガル共和国に印を付ける（1960 年 8 月）' });
     await ctx.pause(600);
     await openReparentOptions(ctx, { label: '所属変更を確定（セネガル）' });
     await expect(page.getByTestId('reparent-parent-existing')).toBeChecked();
@@ -151,13 +184,15 @@ recordScenario(SAMPLE_ID, {
     await expect(active).toHaveText(SENEGAL);
     await ctx.pause(600);
     await typeIntoProperty(ctx, 'kindLabel', REPUBLIC, { label: 'セネガルの種別を打つ' });
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(Y1960)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editKind), {
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(SENEGAL_LEAVES)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editKind), {
       label: 'セネガルの種別を保存',
     });
     await ctx.pause(1800);
 
-    // 4. 1960 年: スーダン共和国を最上位へ移し（独立。マリ連邦は下位領域を失って自動で消える）、
+    // 4. 1960 年 9 月 22 日: スーダン共和国を最上位へ移し（独立。マリ連邦は下位領域を失って自動で消える）、
     //    名前を「マリ共和国」、種別を「共和国」にする。
+    await jumpDay(ctx, MALI_FROM, { label: '1960 年 9 月 22 日へ' });
+    await ctx.pause(1200);
     await markInLedger(ctx, SUDAN, 1, { label: 'スーダン共和国に印を付ける' });
     await ctx.pause(600);
     await pickTool(ctx, 'edit.reparent', { label: '所属の道具（スーダン）' });
@@ -168,7 +203,7 @@ recordScenario(SAMPLE_ID, {
     await expect(page.getByTestId('reparent-detach-confirm')).toBeVisible();
     await confirmReparent(
       ctx,
-      [REPARENT_STRINGS.previewNone(1), REPARENT_STRINGS.previewAutoRemoved(FEDERATION_NAME, 'この年')],
+      [REPARENT_STRINGS.previewNone(1), REPARENT_STRINGS.previewAutoRemoved(FEDERATION_NAME, whenText(MALI_FROM))],
       { label: '下見を読んで確定（スーダン）', readMs: 3500 },
     );
     await expect(ledger.getByText(FEDERATION_NAME, { exact: true })).toHaveCount(0);
@@ -179,20 +214,20 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(800);
     await typeIntoProperty(ctx, 'name', MALI_NAME, { label: 'スーダンの名前を打つ' });
     await typeIntoProperty(ctx, 'kindLabel', REPUBLIC, { label: 'スーダンの種別を打つ' });
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(Y1960)), '実行しました', {
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(MALI_FROM)), '実行しました', {
       label: 'スーダンの名前と種別を保存',
     });
     await expect(row(SUDAN)).toContainText(MALI_NAME);
     await ctx.pause(2000);
-    await ctx.press('Escape', { label: '選びを外す（1960 年）' });
+    await ctx.press('Escape', { label: '選びを外す（1960 年 9 月）' });
     await expect(active).toHaveText('');
     await ctx.pause(800);
 
-    // 5. 1959 年と 1960 年を見比べる。1959 年にはマリ連邦があり、1960 年には無い。
-    await stepYear(ctx, -1, Y1959, { label: '1959 年へ戻る' });
+    // 5. 1 年前の同じ月日と見比べる。1959 年 9 月 22 日にはマリ連邦があり、1960 年 9 月 22 日には無い。
+    await stepYear(ctx, -1, BACK, { label: '1959 年 9 月 22 日へ戻る' });
     await expect(ledger.getByText(FEDERATION_NAME, { exact: true })).toBeVisible();
     await ctx.pause(2200);
-    await stepYear(ctx, 1, Y1960, { label: '1960 年へ進む' });
+    await stepYear(ctx, 1, MALI_FROM, { label: '1960 年 9 月 22 日へ進む' });
     await expect(ledger.getByText(FEDERATION_NAME, { exact: true })).toHaveCount(0);
     await ctx.pause(2200);
 
@@ -201,41 +236,52 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(Y1960));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(MALI_FROM));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査）。
     expectSampleFileClean(report);
-    const at = (year: number, id: string) => featuresAtTime(saved, year).find((f) => String(f.id) === id);
+    const at = (when: When, id: string) => featuresAtTime(saved, when).find((f) => String(f.id) === id);
     // 地物は 4 つ（始まりの 3 つ＋マリ連邦）。
     expect(saved.histories).toHaveLength(4);
-    const federation = featuresAtTime(saved, Y1959).find((f) => f.attributes.name === FEDERATION_NAME);
-    expect(federation, `${Y1959} 年にマリ連邦がある`).toBeDefined();
+    const federation = featuresAtTime(saved, FEDERATION_FROM).find((f) => f.attributes.name === FEDERATION_NAME);
+    expect(federation, `${whenText(FEDERATION_FROM)}にマリ連邦がある`).toBeDefined();
     const fedId = String(federation?.id);
-    // 1958 年は始まりのファイルと同じ姿。
-    expect(timeDigest(saved, Y1958), `${whenText(Y1958)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, Y1958));
-    // 1959 年: フランス共同体の下にマリ連邦、その下に 2 国（3 段）。
+    // 成立の前日は、2 国がフランス共同体の下にいるだけ。
+    const dayBeforeFederation = timePointYearMonthDay(1959, 4, 3);
+    expect(featuresAtTime(saved, dayBeforeFederation).map((f) => String(f.id))).not.toContain(fedId);
+    expect(childIdsAtTime(saved, dayBeforeFederation, COMMUNAUTE)).toEqual([SENEGAL, SUDAN].sort());
+    // 録画の始まり（1958 年 11 月 25 日）は始まりのファイルと同じ姿。
+    expect(timeDigest(saved, START), `${whenText(START)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, START));
+    // 1959 年 4 月 4 日: フランス共同体の下にマリ連邦、その下に 2 国（3 段）。
     expect(federation?.kind).toBe('aggregate');
     expect(federation?.kindLabel).toBe(FEDERATION_KIND);
-    expect(childIdsAtTime(saved, Y1959, COMMUNAUTE)).toEqual([fedId]);
-    expect(childIdsAtTime(saved, Y1959, asFeatureId(fedId))).toEqual([SENEGAL, SUDAN].sort());
-    expect(at(Y1959, SENEGAL)?.kindLabel).toBe(AUTONOMOUS);
-    // 1960 年: マリ連邦は無い。セネガルはフランス共同体の下で種別「共和国」、スーダン共和国は最上位で
-    // 名前「マリ共和国」・種別「共和国」。
-    for (const year of [Y1960, 1970]) {
-      expect(featuresAtTime(saved, year).map((f) => String(f.id)), `${year} 年にマリ連邦が無い`).not.toContain(fedId);
+    expect(childIdsAtTime(saved, FEDERATION_FROM, COMMUNAUTE)).toEqual([fedId]);
+    expect(childIdsAtTime(saved, FEDERATION_FROM, asFeatureId(fedId))).toEqual([SENEGAL, SUDAN].sort());
+    expect(at(FEDERATION_FROM, SENEGAL)?.kindLabel).toBe(AUTONOMOUS);
+    expect(at(FEDERATION_FROM, SUDAN)?.attributes.name, '連邦の成立日の名前は元のまま').toBe(SUDAN_NAME);
+    // 1960 年 8 月 20 日: セネガルはフランス共同体の下で種別「共和国」。連邦にはスーダン共和国だけが残る。
+    const dayBeforeLeaves = timePointYearMonthDay(1960, 8, 19);
+    expect(childIdsAtTime(saved, dayBeforeLeaves, asFeatureId(fedId))).toEqual([SENEGAL, SUDAN].sort());
+    expect(childIdsAtTime(saved, SENEGAL_LEAVES, COMMUNAUTE)).toEqual([SENEGAL, fedId].sort());
+    expect(childIdsAtTime(saved, SENEGAL_LEAVES, asFeatureId(fedId))).toEqual([SUDAN]);
+    expect(at(SENEGAL_LEAVES, SENEGAL)?.attributes.name).toBe(SENEGAL_NAME);
+    expect(at(SENEGAL_LEAVES, SENEGAL)?.kindLabel).toBe(REPUBLIC);
+    // 1960 年 9 月 22 日: マリ連邦は無い。スーダン共和国は最上位で名前「マリ共和国」・種別「共和国」。
+    const dayBeforeMali = timePointYearMonthDay(1960, 9, 21);
+    expect(featuresAtTime(saved, dayBeforeMali).map((f) => String(f.id))).toContain(fedId);
+    expect(at(dayBeforeMali, SUDAN)?.attributes.name).toBe(SUDAN_NAME);
+    for (const when of [MALI_FROM, 1970] as const) {
+      expect(featuresAtTime(saved, when).map((f) => String(f.id)), `${whenText(when)}にマリ連邦が無い`).not.toContain(fedId);
     }
-    expect(childIdsAtTime(saved, Y1960, COMMUNAUTE)).toEqual([SENEGAL]);
-    expect(topLevelIdsAtTime(saved, Y1960)).toEqual([COMMUNAUTE, SUDAN].sort());
-    expect(at(Y1960, SENEGAL)?.attributes.name).toBe(SENEGAL_NAME);
-    expect(at(Y1960, SENEGAL)?.kindLabel).toBe(REPUBLIC);
-    expect(at(Y1960, SUDAN)?.attributes.name).toBe(MALI_NAME);
-    expect(at(Y1960, SUDAN)?.kindLabel).toBe(REPUBLIC);
-    expect(at(Y1959, SUDAN)?.attributes.name, '1959 年の名前は元のまま').toBe(SUDAN_NAME);
+    expect(childIdsAtTime(saved, MALI_FROM, COMMUNAUTE)).toEqual([SENEGAL]);
+    expect(topLevelIdsAtTime(saved, MALI_FROM)).toEqual([COMMUNAUTE, SUDAN].sort());
+    expect(at(MALI_FROM, SUDAN)?.attributes.name).toBe(MALI_NAME);
+    expect(at(MALI_FROM, SUDAN)?.kindLabel).toBe(REPUBLIC);
     // フランス共同体は 1960 年の後も残る（セネガルが下にいる）。
     expect(childIdsAtTime(saved, 1970, COMMUNAUTE)).toEqual([SENEGAL]);
-    // 2 国の形は変わっていない（どの年も、始まりのファイルの 1958 年と同じ頂点と輪）。
-    for (const year of [Y1959, Y1960, 1970]) {
-      expect(shapeDigest(saved, year), `${year} 年の形が始まりのファイルと同じ`).toBe(shapeDigest(pristine, Y1958));
+    // 2 国の形は変わっていない（どの歴上点でも、始まりのファイルの 1958 年 11 月 25 日と同じ頂点と輪）。
+    for (const when of [FEDERATION_FROM, SENEGAL_LEAVES, MALI_FROM, 1970] as const) {
+      expect(shapeDigest(saved, when), `${whenText(when)}の形が始まりのファイルと同じ`).toBe(shapeDigest(pristine, START));
     }
   },
   // 通った回だけ、前後のファイルを manual/out/04-mali-federation.gimoza と 04-mali-federation-after.gimoza に写す。
