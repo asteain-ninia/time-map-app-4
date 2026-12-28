@@ -37,17 +37,18 @@ import { appendToMemo, closeDisplayMenu, openDisplayMenu, raiseDepthToOne, showM
 import { recordScenario, type ScenarioContext } from './recorder';
 import {
   anchorSpans,
-  childIdsAtYear,
+  childIdsAtTime,
   expectSampleFileClean,
-  featureAtYear,
-  featuresAtYear,
+  featureAtTime,
+  featuresAtTime,
   openSample,
   publishSampleFiles,
   readSavedSample,
   setListHeight,
-  yearDigest,
+  timeDigest,
 } from './sample';
-import { jumpYear, moveMapTo, saveAsFromMenu, unlockEditing, yearText } from './steps';
+import { jumpYear, moveMapTo, saveAsFromMenu, unlockEditing } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '22-antarctic-claims';
 const SAVED_FILE = '22-antarctic-claims-after.gimoza';
@@ -145,7 +146,7 @@ async function cutZone(ctx: ScenarioContext, year: number, cut: Cut): Promise<vo
   await appendToMemo(ctx, cut.memo, { label: `${cut.value.name}の作業メモを打つ`, delayMs: 30 });
   await ctx.pause(500);
   const save = page.getByTestId('save-button');
-  await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(year)));
+  await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(year)));
   await ctx.click(save, { label: '作業メモを保存' });
   await expect(save).toBeDisabled();
   await ctx.pause(800);
@@ -171,7 +172,7 @@ recordScenario(SAMPLE_ID, {
     const save = page.getByTestId('save-button');
 
     // 1. 1939 年の姿。深さ 0 では、南緯 60 度より南の全体が 1 つの範囲に見える。
-    ctx.mark(`${yearText(Y1939)}の姿`);
+    ctx.mark(`${whenText(Y1939)}の姿`);
     await ctx.pause(1500);
     await ctx.click(await ctx.mapPoint(at(-115)), { label: '地図で範囲の全体を選ぶ' });
     await expect(active).toHaveText(REGION);
@@ -206,20 +207,20 @@ recordScenario(SAMPLE_ID, {
 
     // 4. 1940 年と 1946 年に、増えた主張の範囲の縁の経線で区画を分割する。
     for (const year of [Y1940, Y1946] as const) {
-      await jumpYear(ctx, year, { label: `${yearText(year)}へ` });
+      await jumpYear(ctx, year, { label: `${whenText(year)}へ` });
       await ctx.pause(800);
       for (const cut of CUTS[year]) await cutZone(ctx, year, cut);
       await ctx.pause(1500);
     }
 
     // 5. 1961 年: 一覧で範囲の全体（上位領域）を選び、条約の文を 1 回だけ書き足す。選ぶと地図が全体に寄る。
-    await jumpYear(ctx, Y1961, { label: `${yearText(Y1961)}へ` });
+    await jumpYear(ctx, Y1961, { label: `${whenText(Y1961)}へ` });
     await revealInLedger(ctx, REGION);
     await ctx.click(page.getByTestId(`feature-list-item-${REGION}`), { label: '一覧で範囲の全体を選ぶ' });
     await expect(active).toHaveText(REGION);
     await appendToMemo(ctx, TREATY_ADDITION, { label: '全体の作業メモに書き足す', delayMs: 30 });
     await ctx.pause(600);
-    await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1961)));
+    await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(Y1961)));
     await ctx.click(save, { label: '1961 年に錨を作成して保存' });
     await expect(save).toBeDisabled();
     await ctx.pause(1200);
@@ -241,7 +242,7 @@ recordScenario(SAMPLE_ID, {
 
     // 7. 区画が増えていく年を見比べる。
     for (const year of [Y1939, Y1940, Y1946]) {
-      await jumpYear(ctx, year, { label: `${yearText(year)}を見る` });
+      await jumpYear(ctx, year, { label: `${whenText(year)}を見る` });
       await ctx.pause(2200);
     }
 
@@ -250,16 +251,16 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(Y1946));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(Y1946));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     expectSampleFileClean(report);
     // 1939 年は始まりのファイルと同じ。
-    expect(yearDigest(saved, Y1939), `${yearText(Y1939)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, Y1939));
+    expect(timeDigest(saved, Y1939), `${whenText(Y1939)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, Y1939));
     // 年ごとの面の数。どの区画も「南緯 60 度より南の地域」の下にある。
     for (const [year, count] of [[Y1939, 7], [Y1940, 9], [Y1946, 11], [Y1961, 11]] as const) {
-      const leaves = featuresAtYear(saved, year).filter((f) => f.kind === FEATURE_KIND.Leaf).map((f) => String(f.id)).sort();
-      expect(leaves, `${yearText(year)}の区画の数`).toHaveLength(count);
-      expect(childIdsAtYear(saved, year, REGION), `${yearText(year)}の下位領域`).toEqual(leaves);
+      const leaves = featuresAtTime(saved, year).filter((f) => f.kind === FEATURE_KIND.Leaf).map((f) => String(f.id)).sort();
+      expect(leaves, `${whenText(year)}の区画の数`).toHaveLength(count);
+      expect(childIdsAtTime(saved, year, REGION), `${whenText(year)}の下位領域`).toEqual(leaves);
     }
     const measured: string[] = [];
     const expectExtent = (year: number, name: string, extent: readonly [number, number]): void => {
@@ -269,8 +270,8 @@ recordScenario(SAMPLE_ID, {
     };
     for (const year of [Y1940, Y1946] as const) {
       for (const cut of CUTS[year]) {
-        const zone = featuresAtYear(saved, year).find((f) => f.attributes.name === cut.value.name);
-        if (zone === undefined) throw new Error(`${yearText(year)}に ${cut.value.name} が無い`);
+        const zone = featuresAtTime(saved, year).find((f) => f.attributes.name === cut.value.name);
+        if (zone === undefined) throw new Error(`${whenText(year)}に ${cut.value.name} が無い`);
         expect([zone.kindLabel, zone.detailDocument]).toEqual([cut.value.kind, cut.memo]);
         expect(anchorSpans(saved, String(zone.id))[0]?.[0], `${cut.value.name}の始まり`).toBe(year);
         expectExtent(year, cut.value.name, cut.extent);
@@ -282,9 +283,9 @@ recordScenario(SAMPLE_ID, {
     expectExtent(Y1946, '英国が主張する区画', [-25, -20]);
     // 条約の文は、全体の 1961 年の錨にだけある。
     expect(anchorSpans(saved, REGION).map(([s]) => s)).toContain(Y1961);
-    const memo = featureAtYear(pristine, Y1939, REGION).detailDocument ?? '';
-    expect(featureAtYear(saved, Y1946, REGION).detailDocument).toBe(memo);
-    expect(featureAtYear(saved, Y1961, REGION).detailDocument).toBe(memo + TREATY_ADDITION);
+    const memo = featureAtTime(pristine, Y1939, REGION).detailDocument ?? '';
+    expect(featureAtTime(saved, Y1946, REGION).detailDocument).toBe(memo);
+    expect(featureAtTime(saved, Y1961, REGION).detailDocument).toBe(memo + TREATY_ADDITION);
     console.log(`[22-antarctic-claims] 区画の西の端と東の端（度）: ${measured.join('、')}`);
   },
   // 通った回だけ、前後のファイルを manual/out/22-antarctic-claims.gimoza と 22-antarctic-claims-after.gimoza に写す。
@@ -295,8 +296,8 @@ recordScenario(SAMPLE_ID, {
 
 /** その年の、その名前の面の西の端と東の端（経度。180 度をまたぐ面には使わない）。 */
 function extentOf(project: DomainProject, year: number, name: string): readonly [number, number] {
-  const f = featuresAtYear(project, year).find((x) => x.attributes.name === name);
-  if (f?.kind !== FEATURE_KIND.Leaf) throw new Error(`${yearText(year)}に面 ${name} が無い`);
+  const f = featuresAtTime(project, year).find((x) => x.attributes.name === name);
+  if (f?.kind !== FEATURE_KIND.Leaf) throw new Error(`${whenText(year)}に面 ${name} が無い`);
   const { byId } = verticesAt(project, timePointYear(year));
   const lons = f.shape.rings.flatMap((r) => r.vertexIds.map((id) => byId.get(id)!.coordinate.lon));
   return [Math.min(...lons), Math.max(...lons)];

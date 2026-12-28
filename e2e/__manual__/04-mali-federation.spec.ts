@@ -34,17 +34,18 @@ import {
 } from './edit-steps';
 import { recordScenario } from './recorder';
 import {
-  childIdsAtYear,
+  childIdsAtTime,
   expectSampleFileClean,
-  featuresAtYear,
+  featuresAtTime,
   openSample,
   publishSampleFiles,
   readSavedSample,
   shapeDigest,
-  topLevelIdsAtYear,
-  yearDigest,
+  topLevelIdsAtTime,
+  timeDigest,
 } from './sample';
-import { saveAsFromMenu, stepYear, yearText } from './steps';
+import { saveAsFromMenu, stepYear } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '04-mali-federation';
 const SAVED_FILE = '04-mali-federation-after.gimoza';
@@ -150,7 +151,7 @@ recordScenario(SAMPLE_ID, {
     await expect(active).toHaveText(SENEGAL);
     await ctx.pause(600);
     await typeIntoProperty(ctx, 'kindLabel', REPUBLIC, { label: 'セネガルの種別を打つ' });
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(Y1960)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editKind), {
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(Y1960)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.editKind), {
       label: 'セネガルの種別を保存',
     });
     await ctx.pause(1800);
@@ -178,7 +179,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(800);
     await typeIntoProperty(ctx, 'name', MALI_NAME, { label: 'スーダンの名前を打つ' });
     await typeIntoProperty(ctx, 'kindLabel', REPUBLIC, { label: 'スーダンの種別を打つ' });
-    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(Y1960)), '実行しました', {
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(Y1960)), '実行しました', {
       label: 'スーダンの名前と種別を保存',
     });
     await expect(row(SUDAN)).toContainText(MALI_NAME);
@@ -200,38 +201,38 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(Y1960));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(Y1960));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査）。
     expectSampleFileClean(report);
-    const at = (year: number, id: string) => featuresAtYear(saved, year).find((f) => String(f.id) === id);
+    const at = (year: number, id: string) => featuresAtTime(saved, year).find((f) => String(f.id) === id);
     // 地物は 4 つ（始まりの 3 つ＋マリ連邦）。
     expect(saved.histories).toHaveLength(4);
-    const federation = featuresAtYear(saved, Y1959).find((f) => f.attributes.name === FEDERATION_NAME);
+    const federation = featuresAtTime(saved, Y1959).find((f) => f.attributes.name === FEDERATION_NAME);
     expect(federation, `${Y1959} 年にマリ連邦がある`).toBeDefined();
     const fedId = String(federation?.id);
     // 1958 年は始まりのファイルと同じ姿。
-    expect(yearDigest(saved, Y1958), `${yearText(Y1958)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, Y1958));
+    expect(timeDigest(saved, Y1958), `${whenText(Y1958)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, Y1958));
     // 1959 年: フランス共同体の下にマリ連邦、その下に 2 国（3 段）。
     expect(federation?.kind).toBe('aggregate');
     expect(federation?.kindLabel).toBe(FEDERATION_KIND);
-    expect(childIdsAtYear(saved, Y1959, COMMUNAUTE)).toEqual([fedId]);
-    expect(childIdsAtYear(saved, Y1959, asFeatureId(fedId))).toEqual([SENEGAL, SUDAN].sort());
+    expect(childIdsAtTime(saved, Y1959, COMMUNAUTE)).toEqual([fedId]);
+    expect(childIdsAtTime(saved, Y1959, asFeatureId(fedId))).toEqual([SENEGAL, SUDAN].sort());
     expect(at(Y1959, SENEGAL)?.kindLabel).toBe(AUTONOMOUS);
     // 1960 年: マリ連邦は無い。セネガルはフランス共同体の下で種別「共和国」、スーダン共和国は最上位で
     // 名前「マリ共和国」・種別「共和国」。
     for (const year of [Y1960, 1970]) {
-      expect(featuresAtYear(saved, year).map((f) => String(f.id)), `${year} 年にマリ連邦が無い`).not.toContain(fedId);
+      expect(featuresAtTime(saved, year).map((f) => String(f.id)), `${year} 年にマリ連邦が無い`).not.toContain(fedId);
     }
-    expect(childIdsAtYear(saved, Y1960, COMMUNAUTE)).toEqual([SENEGAL]);
-    expect(topLevelIdsAtYear(saved, Y1960)).toEqual([COMMUNAUTE, SUDAN].sort());
+    expect(childIdsAtTime(saved, Y1960, COMMUNAUTE)).toEqual([SENEGAL]);
+    expect(topLevelIdsAtTime(saved, Y1960)).toEqual([COMMUNAUTE, SUDAN].sort());
     expect(at(Y1960, SENEGAL)?.attributes.name).toBe(SENEGAL_NAME);
     expect(at(Y1960, SENEGAL)?.kindLabel).toBe(REPUBLIC);
     expect(at(Y1960, SUDAN)?.attributes.name).toBe(MALI_NAME);
     expect(at(Y1960, SUDAN)?.kindLabel).toBe(REPUBLIC);
     expect(at(Y1959, SUDAN)?.attributes.name, '1959 年の名前は元のまま').toBe(SUDAN_NAME);
     // フランス共同体は 1960 年の後も残る（セネガルが下にいる）。
-    expect(childIdsAtYear(saved, 1970, COMMUNAUTE)).toEqual([SENEGAL]);
+    expect(childIdsAtTime(saved, 1970, COMMUNAUTE)).toEqual([SENEGAL]);
     // 2 国の形は変わっていない（どの年も、始まりのファイルの 1958 年と同じ頂点と輪）。
     for (const year of [Y1959, Y1960, 1970]) {
       expect(shapeDigest(saved, year), `${year} 年の形が始まりのファイルと同じ`).toBe(shapeDigest(pristine, Y1958));

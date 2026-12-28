@@ -38,17 +38,18 @@ import { appendToMemo, raiseDepthToOne } from './memo-display';
 import { recordScenario } from './recorder';
 import {
   anchorSpans,
-  childIdsAtYear,
+  childIdsAtTime,
   expectSampleFileClean,
-  featuresAtYear,
+  featuresAtTime,
   openSample,
   publishSampleFiles,
   readSavedSample,
   setListHeight,
-  topLevelIdsAtYear,
-  yearDigest,
+  topLevelIdsAtTime,
+  timeDigest,
 } from './sample';
-import { saveAsFromMenu, stepYear, unlockEditing, yearText } from './steps';
+import { saveAsFromMenu, stepYear, unlockEditing } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '06-antarctica';
 const SAVED_FILE = '06-antarctica-after.gimoza';
@@ -165,7 +166,7 @@ recordScenario(SAMPLE_ID, {
     await appendToMemo(ctx, MEMO, { label: '作業メモを打つ' });
     await ctx.pause(800);
     const save = page.getByTestId('save-button');
-    await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(AFTER)));
+    await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(AFTER)));
     await ctx.click(save, { label: '錨を上書き保存' });
     await expect(save).toBeDisabled();
     await ctx.pause(1500);
@@ -186,22 +187,22 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(AFTER));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(AFTER));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     expectSampleFileClean(report);
     // 1961 年は 3 つ。最上位は適用範囲だけで、その下に大陸と海と棚氷。
-    const features = featuresAtYear(saved, AFTER);
+    const features = featuresAtTime(saved, AFTER);
     const named = (name: string) => {
       const found = features.find((f) => f.attributes.name === name);
-      if (found === undefined) throw new Error(`${yearText(AFTER)}に ${name} が無い`);
+      if (found === undefined) throw new Error(`${whenText(AFTER)}に ${name} が無い`);
       return found;
     };
     const region = named(REGION.name);
     const sea = named(SEA.name);
     const land = features.find((f) => f.id === ANTARCTICA);
     expect(features).toHaveLength(3);
-    expect(topLevelIdsAtYear(saved, AFTER)).toEqual([String(region.id)]);
-    expect(childIdsAtYear(saved, AFTER, region.id)).toEqual([String(ANTARCTICA), String(sea.id)].sort());
+    expect(topLevelIdsAtTime(saved, AFTER)).toEqual([String(region.id)]);
+    expect(childIdsAtTime(saved, AFTER, region.id)).toEqual([String(ANTARCTICA), String(sea.id)].sort());
     expect([region.kind, region.kindLabel, region.detailDocument]).toEqual([FEATURE_KIND.Aggregate, REGION.kind, MEMO]);
     for (const f of [region, sea]) expect(anchorSpans(saved, String(f.id))).toEqual([[AFTER, null]]);
     // 海の面は南緯 60 度の円で、穴の縁は大陸と島の輪郭と同じ頂点を引く。
@@ -212,7 +213,7 @@ recordScenario(SAMPLE_ID, {
     const ids = (rings: readonly Ring[]) => rings.flatMap((r) => r.vertexIds.map(String)).sort();
     expect(ids(sea.shape.rings.filter((r) => r.kind === RING_KIND.Hole)), '海の穴の縁と大陸の輪郭').toEqual(ids(land.shape.rings));
     // 1960 年の姿は始まりのファイルと同じ。
-    expect(yearDigest(saved, BEFORE), `${yearText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, BEFORE));
+    expect(timeDigest(saved, BEFORE), `${whenText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, BEFORE));
   },
   // 通った回だけ、前後のファイルを manual/out/06-antarctica.gimoza と 06-antarctica-after.gimoza に写す。
   publish: (files) => {

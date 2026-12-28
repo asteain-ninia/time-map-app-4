@@ -36,7 +36,8 @@ import {
   setListHeight,
   vertexDigest,
 } from './sample';
-import { jumpYear, saveAsFromMenu, unlockEditing, yearText } from './steps';
+import { jumpYear, saveAsFromMenu, unlockEditing } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '07-city-names';
 const SAVED_FILE = '07-city-names-after.gimoza';
@@ -124,7 +125,7 @@ recordScenario(SAMPLE_ID, {
       await ctx.scrollUntilVisible(name, panelBody);
       await ctx.pause(600);
       await ctx.type(name, step.name, { label: `${step.name}と打つ` });
-      await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(step.year)));
+      await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(step.year)));
       await ctx.click(save, { label: `${String(step.year)}年に錨を作成して保存` });
       await expect(save).toBeDisabled();
       await expect(name).toHaveValue(step.name);
@@ -154,7 +155,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(REVIEW));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(REVIEW));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査）。
     expectSampleFileClean(report);
@@ -176,7 +177,7 @@ recordScenario(SAMPLE_ID, {
     }
     // 点の位置は始まりのファイルと同じ。
     for (const year of [FIRST, 1703, REVIEW, 2000]) {
-      expect(vertexDigest(saved, year), `${yearText(year)}の点の位置`).toBe(vertexDigest(pristine, year));
+      expect(vertexDigest(saved, year), `${whenText(year)}の点の位置`).toBe(vertexDigest(pristine, year));
     }
   },
   // 通った回だけ、前後のファイルを manual/out/07-city-names.gimoza と 07-city-names-after.gimoza に写す。
