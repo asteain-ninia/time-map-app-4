@@ -1,5 +1,5 @@
-// 検査と計測の材料に入れる画面の設定。計測用の合成プロジェクト（`domain/perf/synthetic.ts`）は
-// 本体の入口からも読まれるので、fast-check を読む `fixtures.ts` とは分けて置く。
+// 保存形式の画面設定の既定値。合成プロジェクトの生成と検査の材料で共有する。
+// 検査専用の部品や fast-check には依存しない。
 
 import type { UiSettings } from './serialize';
 

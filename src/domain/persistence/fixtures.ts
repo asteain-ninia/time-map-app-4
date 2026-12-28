@@ -30,7 +30,7 @@ import type {
   FeatureHistory,
   ProjectSettings,
 } from './serialize';
-import { DEFAULT_UI_SETTINGS } from './fixtures-ui-settings';
+import { DEFAULT_UI_SETTINGS } from './default-ui-settings';
 
 export { DEFAULT_UI_SETTINGS };
 

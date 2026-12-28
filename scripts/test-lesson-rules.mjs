@@ -28,6 +28,26 @@ export const DEV_DEPENDENCY_FILES = [
   '**/*.arbitraries.ts',
 ];
 
+/** 検査のためだけにあるソース。本体からの参照を禁止する。 */
+export const TEST_ONLY_SOURCE_FILES = [
+  'src/**/*.test.{ts,tsx}',
+  'src/**/*.test-d.ts',
+  'src/**/__bughunt__/**',
+  'src/test-support/**',
+  'src/test-setup.ts',
+  'src/test-setup-dom.ts',
+  'src/**/fixtures*.{ts,tsx}',
+  'src/**/{arbitraries,*-arbitraries,*.arbitraries}.{ts,tsx}',
+  'src/render/fake-canvas.ts',
+];
+
+/** 計測用の入口は描画を検査する道具で、本体からは読まない。
+ *  計測側には FakeCanvasSurface を使う意図がある。domain/perf は除外せず検査する。 */
+export const MEASUREMENT_ONLY_SOURCE_FILES = [
+  'src/render/feature-benchmark.ts',
+  'src/render/perf/**',
+];
+
 /**
  * package.json に載らなくてよい読み込み先。`electron` は開発依存に置くのが通例で、本体側
  * （`src/shell/**`）が実行時に読むのはアプリに同梱された実行環境なので、依存宣言の検査から外す。

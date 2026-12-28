@@ -19,7 +19,7 @@ import { existenceIndexOf, existenceIntervals, existingSliceAt, recordedSliceAt 
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../domain/ids';
 import { checkConsistency, type Inconsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures-ui-settings';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/default-ui-settings';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
 import { manifestToProject, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';

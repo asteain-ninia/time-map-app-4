@@ -152,15 +152,6 @@ export {
   clampFps,
 } from './frame-scheduler';
 
-// U19: 合成データを用いた FPS および処理コストの計測ハーネス（NFR 5.1 / 5.2、受け入れ基準 5）。
-export {
-  type FrameMeasurement,
-  type BenchmarkReport,
-  generateSyntheticFeatures,
-  measureFrame,
-  runBenchmark,
-} from './feature-benchmark';
-
 // U23: 追加セッション中の仮表示描画。FR-78 の仮表示、面情報のクロージング線の半透明表示、
 // FR-17 の画面上の一定サイズ表示に対応する。純粋関数であり、U23 のドメイン状態から、
 // 確定済みの地物とは区別した宣言的な仮表示の描画要素を生成する。ここでは Canvas API を使用しない。

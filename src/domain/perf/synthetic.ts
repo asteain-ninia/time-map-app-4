@@ -33,7 +33,7 @@ import { createShape, createTerritoryRing, createHoleRing, type Ring } from '../
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures-ui-settings';
+import { DEFAULT_UI_SETTINGS } from '../persistence/default-ui-settings';
 import type { DomainProject, FeatureHistory, ProjectSettings } from '../persistence/serialize';
 import { PRESET_BASEMAP_ID, FULL_WORLD_META } from '../basemap/preset';
 

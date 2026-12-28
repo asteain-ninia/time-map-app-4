@@ -11,6 +11,8 @@ import {
 import {
   CORE_MODULES,
   DEV_DEPENDENCY_FILES,
+  TEST_ONLY_SOURCE_FILES,
+  MEASUREMENT_ONLY_SOURCE_FILES,
   EFFECTIVE_END_OWNER_FILE,
   GEODESY_OWNER_FILE,
   PLANAR_AREA_OWNER_FILE,
@@ -51,6 +53,29 @@ const layerBoundaries = {
           // shell (Electron main/preload) must not import ui or render.
           { target: './src/shell', from: './src/ui' },
           { target: './src/shell', from: './src/render' },
+        ],
+      },
+    ],
+  },
+};
+
+// 本体から検査部品・計測専用の入口を読まない（Q229）。
+// 読み込み先の解決されたパスで判定するため、相対パスの別表記や再エクスポートも逃さない。
+// 既存の層境界も引き続き適用する。
+const productionImportBoundary = {
+  files: ['src/**/*.{ts,tsx,js,mjs}'],
+  ignores: [...TEST_ONLY_SOURCE_FILES, ...MEASUREMENT_ONLY_SOURCE_FILES],
+  rules: {
+    'import/no-restricted-paths': [
+      'error',
+      {
+        zones: [
+          ...layerBoundaries.rules['import/no-restricted-paths'][1].zones,
+          ...[...TEST_ONLY_SOURCE_FILES, ...MEASUREMENT_ONLY_SOURCE_FILES].map((file) => ({
+            target: './src',
+            from: `./${file}`,
+            message: '本体から検査・計測専用の部品を読まない（Q229）。',
+          })),
         ],
       },
     ],
@@ -174,6 +199,7 @@ export default tseslint.config(
     },
     ...layerBoundaries,
   },
+  productionImportBoundary,
   persistenceBoundary,
   screenProposals,
   {
