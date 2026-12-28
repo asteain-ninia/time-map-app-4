@@ -30,7 +30,7 @@ import { createGeoParams } from '../../src/domain/geo/geo-params';
 import { ringAreaKm2 } from '../../src/domain/geo/geodesy';
 import { asFeatureId } from '../../src/domain/ids';
 import type { DomainProject } from '../../src/domain/persistence/index';
-import { timePointYear } from '../../src/domain/time/time-point';
+import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { verticesAt } from '../../src/ui/live-lookup';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
@@ -56,8 +56,8 @@ import {
   topLevelIdsAtTime,
   timeDigest,
 } from './sample';
-import { jumpYear, saveAsFromMenu } from './steps';
-import { whenText } from './when';
+import { jumpDay, jumpYear, saveAsFromMenu } from './steps';
+import { toTimePoint, whenText, type When } from './when';
 
 const SAMPLE_ID = '23-hans-island';
 const SAVED_FILE = '23-hans-island-after.gimoza';
@@ -77,7 +77,8 @@ const EAST_NAME = 'ハンス島（グリーンランド側）';
 const ISLAND_KIND = '島';
 const Y1999 = 1999;
 const Y2021 = 2021;
-const Y2022 = 2022;
+const Y2022 = timePointYearMonthDay(2022, 6, 14);
+const NUNAVUT_START = timePointYearMonthDay(1999, 4, 1);
 /** 島の真ん中（Natural Earth の島。出典の座標より東へ約 0.12 度ずれている。`sample.json` の notes）。 */
 const ISLAND_CENTER = { lon: -66.338, lat: 80.8265 } as const;
 /** 準備で寄せる縮尺（1 度あたりの画素）。定義の「最大ズーム倍率」10000 の少し手前。 */
@@ -111,11 +112,11 @@ function ringsOf(feature: Feature): string[][] {
 }
 
 /** その年のその面の面積（km²。アプリの面積の欄と同じ関数で、地球の上で測る）。 */
-function areaKm2(project: DomainProject, year: number, id: string): number {
-  const byId = verticesAt(project, timePointYear(year)).byId;
+function areaKm2(project: DomainProject, year: When, id: string): number {
+  const byId = verticesAt(project, toTimePoint(year)).byId;
   const at = (vid: string) => {
     const v = [...byId.values()].find((x) => String(x.id) === vid);
-    if (v === undefined) throw new Error(`${String(year)} 年に頂点 ${vid} が無い`);
+    if (v === undefined) throw new Error(`${whenText(year)}に頂点 ${vid} が無い`);
     return v.coordinate;
   };
   return ringsOf(featureAtTime(project, year, id)).reduce((sum, r) => sum + ringAreaKm2(r.map(at), EARTH), 0);
@@ -146,7 +147,8 @@ recordScenario(SAMPLE_ID, {
     const zoomNow = async (): Promise<number> => Number((await layer.getAttribute('data-zoom')) ?? '0');
 
     // 1. 1999 年の姿。島の上でホイールを回して縮め、海峡に島があることを見せてから、拡大の上限まで寄り直す。
-    ctx.mark(`${whenText(Y1999)}の姿`);
+    await jumpDay(ctx, NUNAVUT_START, { label: `${whenText(NUNAVUT_START)}へ` });
+    ctx.mark(`${whenText(NUNAVUT_START)}の姿`);
     await ctx.pause(1500);
     await ctx.glide(await ctx.mapPoint(ISLAND_CENTER), { label: '縮めて海峡を見せる' });
     for (let turn = 0; (await zoomNow()) > STRAIT_PX_PER_DEG; turn += 1) {
@@ -189,7 +191,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(500);
 
     // 3. 2022 年: ［✂ 分割］で島を選び、5 点で切る。東の片（大きい方）が「ハンス島」を引き継ぐ。
-    await jumpYear(ctx, Y2022, { label: `${whenText(Y2022)}へ` });
+    await jumpDay(ctx, Y2022, { label: `${whenText(Y2022)}へ` });
     await ctx.pause(1000);
     await pickTool(ctx, 'edit.knife', { label: '分割の道具' });
     await ctx.pause(600);
@@ -281,7 +283,7 @@ recordScenario(SAMPLE_ID, {
     await expect(row(HANS)).toHaveText(HANS_NAME);
     await expect(row(westRowId)).toHaveCount(0);
     await ctx.pause(2500);
-    await jumpYear(ctx, Y2022, { label: `${whenText(Y2022)}へ進む` });
+    await jumpDay(ctx, Y2022, { label: `${whenText(Y2022)}へ進む` });
     await expect(page.getByTestId('unified-list')).toContainText(EAST_NAME);
     await ctx.pause(2500);
 
@@ -301,7 +303,7 @@ recordScenario(SAMPLE_ID, {
     const west = ids.find((id) => !originals.includes(id));
     if (west === undefined) throw new Error('西の片が無い');
     // 3. 島（hans-island）の錨は 1999 年と 2022 年。1999 年は係争地で最上位、2022 年は東の片でデンマーク王国の下。
-    expect(anchorSpans(saved, HANS).map(([s]) => s), 'ハンス島の錨の開始の年').toEqual([Y1999, Y2022]);
+    expect(anchorSpans(saved, HANS).map(([s]) => s), 'ハンス島の錨の開始の年').toEqual([Y1999, whenText(Y2022)]);
     const values = (f: Feature) => ({
       name: f.attributes.name,
       kind: f.kindLabel,
@@ -312,8 +314,11 @@ recordScenario(SAMPLE_ID, {
     expect(ringsOf(featureAtTime(saved, Y1999, HANS))).toHaveLength(1);
     expect(topLevelIdsAtTime(saved, Y2021)).toContain(HANS);
     expect(values(featureAtTime(saved, Y2022, HANS))).toEqual({ name: EAST_NAME, kind: ISLAND_KIND, parent: DENMARK });
+    expect(anchorSpans(pristine, NUNAVUT)).toEqual([[whenText(NUNAVUT_START), null]]);
+    expect(anchorSpans(pristine, CANADA)).toEqual([[whenText(NUNAVUT_START), null]]);
+    expect(topLevelIdsAtTime(saved, timePointYearMonthDay(2022, 6, 13))).toContain(HANS);
     // 4. 西の片は 2022 年から、種別「島」、カナダの下。
-    expect(anchorSpans(saved, west).map(([s]) => s), '西の片の錨の開始の年').toEqual([Y2022]);
+    expect(anchorSpans(saved, west).map(([s]) => s), '西の片の錨の開始の年').toEqual([whenText(Y2022)]);
     expect(featuresAtTime(saved, Y2021).map((f) => String(f.id))).not.toContain(west);
     expect(values(featureAtTime(saved, Y2022, west))).toEqual({ name: WEST_NAME, kind: ISLAND_KIND, parent: CANADA });
     // 5. 東西の片は切り口の頂点を共有する。
@@ -333,7 +338,7 @@ recordScenario(SAMPLE_ID, {
     expect(childIdsAtTime(saved, Y2022, CANADA)).toEqual([NUNAVUT, west].sort());
     expect(childIdsAtTime(saved, Y2022, DENMARK)).toEqual([GREENLAND, HANS].sort());
     // 1999 年と 2021 年の姿は始まりのファイルと同じ。
-    for (const year of [Y1999, Y2021]) {
+    for (const year of [NUNAVUT_START, Y2021, timePointYearMonthDay(2022, 6, 13)]) {
       expect(timeDigest(saved, year), `${whenText(year)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, year));
     }
   },
