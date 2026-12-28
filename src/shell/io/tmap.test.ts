@@ -2,7 +2,7 @@
 // エントリパスの規約が 1 か所に集約されていること。添付画像の領域は持たない（FR-98 の改定〔
 // 2026-11-03〕で地物の資料の本文は本アプリの外が正本になった）。
 
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, Zip, ZipPassThrough, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { serialize } from '../../domain/persistence/serialize';
@@ -145,6 +145,51 @@ describe('readTmap rejects corrupt / incomplete inputs (受け入れ基準5)', (
     expect.soft(readTmap(bytes)).toMatchObject({ ok: false, reason: 'corrupt' });
     expect.soft(countFeaturesInTmap(bytes)).toBe(entry === MANIFEST_ENTRY ? null : 0);
     expect(Uint8Array.from(bytes)).toEqual(original);
+  });
+
+  it.each([
+    ['署名', 0],
+    ['圧縮方法', 8],
+    ['CRC', 14],
+    ['圧縮後の長さ', 18],
+    ['展開後の長さ', 22],
+    ['名前', 30],
+    ['末尾の一覧の長さ', -10],
+  ] as const)('ZIP の%sが壊れていたら、展開できても開かず、地物数も出さない', (_, offset) => {
+    const zip = buildTmap({ manifest: serialize(richValidProject()), baseMapImage: baseMap });
+    const at = offset < 0 ? zip.length + offset : offset;
+    zip[at] = zip[at]! ^ 1;
+    const original = zip.slice();
+    expect(readTmap(zip)).toMatchObject({ ok: false, reason: 'corrupt' });
+    expect(countFeaturesInTmap(zip)).toBeNull();
+    expect(zip).toEqual(original);
+  });
+
+  it('CRC と長さをデータの後に書いた ZIP も読み戻せる', () => {
+    const parts: Uint8Array[] = [];
+    const zip = new Zip((error, chunk) => {
+      if (error) throw error;
+      parts.push(chunk);
+    });
+    const manifest = { histories: [] };
+    for (const [name, data] of [
+      [MANIFEST_ENTRY, strToU8(JSON.stringify(manifest))],
+      [BASEMAP_ENTRY, baseMap],
+    ] as const) {
+      const entry = new ZipPassThrough(name);
+      zip.add(entry);
+      entry.push(data, true);
+    }
+    zip.end();
+    const bytes = Uint8Array.from(Buffer.concat(parts));
+    expect(readTmap(bytes)).toEqual({ ok: true, contents: { manifest, baseMapImage: baseMap } });
+    expect(countFeaturesInTmap(bytes)).toBe(0);
+
+    const descriptor = Buffer.from(bytes).indexOf(Buffer.from([0x50, 0x4b, 0x07, 0x08]));
+    expect(descriptor).toBeGreaterThan(0);
+    bytes[descriptor + 4] = bytes[descriptor + 4]! ^ 1;
+    expect(readTmap(bytes)).toMatchObject({ ok: false, reason: 'corrupt' });
+    expect(countFeaturesInTmap(bytes)).toBeNull();
   });
 
   it('returns corrupt when the manifest JSON is malformed', () => {
