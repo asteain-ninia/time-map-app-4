@@ -81,7 +81,10 @@ export function fromPersistedUiSettings(ui: UiSettings): ProjectSettings {
   };
 }
 
-/** 根（記録）が表すプロジェクト設定。店が命令の確定・取り消し・やり直しのたびに写し返すのもこれを通る。 */
+/**
+ * ルート（記録データ）が表すプロジェクト設定。ストアがコマンドの確定・取り消し・やり直しのたびに
+ * 設定を反映する際もこの関数を通る。
+ */
 export function projectSettingsOfRoot(root: Pick<DomainProject, 'uiSettings'>): ProjectSettings {
   return fromPersistedUiSettings(root.uiSettings);
 }

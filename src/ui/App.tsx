@@ -405,8 +405,8 @@ export function App(): JSX.Element {
           }
           return ids;
         },
-        // 確定した根の uiSettings からプロジェクト設定を読み、店へ写し返させる（設定の板の［保存］が
-        // 取り消しの 1 手＝1-4、パレット＝FR-109 の追記）。App が店のために
+        // 確定したルートの uiSettings からプロジェクト設定を読み込み、ストアへ反映する（設定パネルの
+        // ［保存］が取り消しの 1 手＝1-4、パレット＝FR-109 の追記）。App がストアのために
         // DomainProject.uiSettings を読むのはここだけ。
         readDomainProjectSettings: projectSettingsOfRoot,
       }),

@@ -659,8 +659,8 @@ function generateDirectDomains(
 }
 
 /**
- * U08 形状検証用の頂点ストア: 元ストアに直轄領の新規頂点を重ねる。新規頂点が無ければ元
- * ストアをそのまま返す (割当なし)。
+ * U08 形状検証用の頂点ストア。元ストアに直轄領の新規頂点を重ねる。新規頂点が無ければ元
+ * ストアをそのまま返す（割り当てなし）。
  */
 function validationVertexStore(
   base: VertexStore,

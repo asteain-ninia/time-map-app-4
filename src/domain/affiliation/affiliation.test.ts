@@ -747,8 +747,8 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
   });
 
   it('確定後検証が形状=和・隙間なし検査まで実行する (基準 5 中核)', () => {
-    // 矩形末端 c を集約 B の下へ移す。validateHierarchy が
-    // checkAggregateShapes (形状=和・隙間なし) を実行する。単一子なので隙間なし → 受理。
+    // 矩形末端 c を集約 B の下へ移す。validateHierarchy が checkAggregateShapes（形状=和・隙間なし）を
+    // 実行する。単一の子なので隙間がなく、受理される。
     const A = squareLeaf('Ahost', 0, 0); // ダミー: 末端 c を一旦どこかに置く
     void A;
     const c = squareLeaf('c', 5, 5, 0, 100, 'A');
