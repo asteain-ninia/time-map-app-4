@@ -1,6 +1,7 @@
-// B592: 所属変更の確認の画面で、何が起きるかの説明が、確定のボタンのすぐ上から動かないことを実寸で確かめる。
-// 上位領域の一覧が出ていても、1366×768 の窓では巻き取らずに説明を読める。800×600 でも確定と一覧の行を押せる。
-// jsdom は寸法を測れないので、CSS の宣言の検査（`src/ui/reparent/reparent-layout.test.tsx`）とは別に実窓で測る。
+// B592: 所属変更の確認画面で、何が起きるかの説明が確定ボタンのすぐ上から動かないことを実際のサイズで確かめる。
+// 上位領域の一覧が出ていても、1366×768 のウィンドウではスクロールせずに説明を読める。800×600 でも確定ボタンと
+// 一覧の行を押せる。jsdom は寸法を測れないので、CSS の宣言の検査（`src/ui/reparent/reparent-layout.test.tsx`）
+// とは別に実際のウィンドウで測る。
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -122,8 +123,8 @@ test('B592: 1366×768 で上位領域の一覧が出ていても、説明は巻�
     expect(foot.top - before.bottom).toBeLessThanOrEqual(24);
     expect(await frontAtCenter(page.getByTestId('reparent-options-confirm'))).toBe(true);
 
-    // 選ぶ部分が入り切らない形（新しい上位領域を、別の上位領域の下に作成する）にして、選ぶ部分だけが巻き取りになる
-    // ことを確かめる。入り切っていると、下の「巻き取っても動かない」は何も確かめない。
+    // 選ぶ部分が収まらない構成（新しい上位領域を別の上位領域の下に作成する）にして、選ぶ部分だけが
+    // スクロールすることを確かめる。収まっていると、下の「巻き取っても動かない」は何も確かめない。
     await page.getByTestId('reparent-parent-create').click();
     await page.getByTestId('reparent-parent-create-name').fill('新しい国');
     await page.getByTestId('reparent-create-terminal-under').click();

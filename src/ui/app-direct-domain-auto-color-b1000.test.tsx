@@ -44,7 +44,7 @@ const paint = (f: Feature, fill: string, name: string): Feature => ({
 });
 
 type Row = readonly [year: number, fill: string, end?: number | undefined, name?: string];
-// 国 P の下に、州 H と直轄領 D。H は P の 1 つの色と同じ赤なので、D が赤になると色がぶつかる。
+// 国 P の下に州 H と直轄領 D がある。H は P の 1 つの色と同じ赤なので、D が赤になると色が重複する。
 // 最上位の面 W は、国が終わって D と H が最上位になる年に隣り合う。
 const H = leafTile('H', 0, 0, 10, 10, 'P');
 const D = leafTile('D', 10, 0, 10, 10, 'P', [H]);

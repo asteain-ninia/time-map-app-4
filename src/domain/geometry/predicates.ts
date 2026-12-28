@@ -31,19 +31,16 @@ export const POINT_LOCATION = {
 
 export type PointLocation = (typeof POINT_LOCATION)[keyof typeof POINT_LOCATION];
 
-// B224: orient2d の展開の積は、座標が極小だと非正規化数まで小さくなって
-// 符号が 0 へ潰れることがある。尺度が大きく混ざる入力では、差の丸めと
-// 非正規化数の丸めが重なって符号が反転することもある（監査の反例:
-// a=(2^-1021-2^-1074, 3*2^-54)、b=(2^-1021, 3*2^-54+2^-105)、c=(0, 2^-106)
-// で本当の符号は負なのに orient2d は +2^-1074 を返す）。反転も潰れも、
-// 返る値が非正規化数の桁まで小さいときに限る（座標は createCoordinate で
-// 9e8 以下に限られ、相対誤差の分は orient2d の誤差境界が受け持つため、
-// 残る絶対誤差は非正規化数の桁だけ）。そこで |返り値| が 2^-1000 以上なら
-// そのまま使い、それ未満で極小の座標が混ざっていれば exactCrossingPoint と
-// 同じ整数の分解で符号を求め直す。通常の座標の経路には判定の費用を足さない。
-// 非ゼロの座標が全部 2^-350 以上なら、その格子は 2^-402 より細かくならず、
-// 差の積は 2^-804 の倍数で、非正規化数の境界 2^-1022 に余裕がある。
-// この境目は計算経路の選択で、「ほぼ一直線」の許容差ではない。
+// B224: orient2d の展開の積は、座標が極小だと非正規化数まで小さくなって符号が 0 に
+// 潰れることがある。スケールの大きく異なる値が混ざる入力では、差の丸めと非正規化数の丸めが重なって
+// 符号が反転することもある（監査の反例: a=(2^-1021-2^-1074, 3*2^-54)、b=(2^-1021, 3*2^-54+2^-105)、
+// c=(0, 2^-106) で本当の符号は負なのに orient2d は +2^-1074 を返す）。反転も潰れも、返り値が
+// 非正規化数の桁まで小さいときに限る（座標は createCoordinate で 9e8 以下に限られ、相対誤差は
+// orient2d の誤差境界で収まるため、残る絶対誤差は非正規化数の桁だけ）。そこで |返り値| が 2^-1000
+// 以上ならそのまま使い、それ未満で極小の座標が混ざっていれば exactCrossingPoint と同じ整数の分解で
+// 符号を求め直す。通常の座標の処理には判定コストを足さない。非ゼロの座標がすべて 2^-350 以上なら、
+// その格子は 2^-402 より細かくならず、差の積は 2^-804 の倍数で、非正規化数の境界 2^-1022 に
+// 余裕がある。この境目は計算経路の選択基準であり、「ほぼ一直線」の許容差ではない。
 const MIN_FAST_ORIENTATION_COORDINATE = 2 ** -350;
 function orientationNeedsExact(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate): boolean {
   const t = MIN_FAST_ORIENTATION_COORDINATE;
@@ -167,7 +164,10 @@ export function pointInCells(point: WorldCoordinate, polygon: GeoPolygon, edgesF
   return locateInPolygon(point, polygon, true, edgesFor);
 }
 
-/** 点の上を通るか、点から東への半直線と交わりうる辺の番号（始点の頂点の番号）の全部。undefined なら全部の辺を見る。 */
+/**
+ * 点の上を通るか、点から東への半直線と交わりうる辺の番号（始点の頂点の番号）の一覧。undefined ならすべての辺を
+ * 調べる。
+ */
 type EdgesFor = (ring: GeoRing, point: WorldCoordinate) => readonly number[] | undefined;
 
 function locateInPolygon(point: WorldCoordinate, polygon: GeoPolygon, bySign: boolean, edgesFor?: EdgesFor): PointLocation {
@@ -202,11 +202,6 @@ export function locatePointInMultiPolygon(point: WorldCoordinate, mp: GeoMultiPo
     if (location === POINT_LOCATION.Boundary) sawBoundary = true;
   }
   return sawBoundary ? POINT_LOCATION.Boundary : POINT_LOCATION.Outside;
-}
-
-/** Convenience boolean: strictly interior (not on boundary). */
-export function isPointStrictlyInside(point: WorldCoordinate, polygon: GeoPolygon): boolean {
-  return pointInPolygon(point, polygon) === POINT_LOCATION.Inside;
 }
 
 // --- segment intersection ---------------------------------------------------
@@ -367,8 +362,8 @@ export function segmentsIntersect(
 }
 
 /**
- * {@link segmentsIntersect} の、交点を求めない形。Proper のとき `point` は無い。交点は度の座標として作るので、目盛りの
- * 整数の線分（{@link pointInCells} と同じ座標）はこちらで比べる。
+ * {@link segmentsIntersect} の、交点を求めない版。Proper のとき `point` は無い。交点は度の座標として作るため、格子の
+ * 整数の線分（{@link pointInCells} と同じ座標）はこちらで比較する。
  */
 export function segmentRelation(
   p1: WorldCoordinate,
@@ -509,7 +504,7 @@ function sortedRingEdges(ring: GeoRing): SweepEdge[] {
  * (RBush による候補絞り込みは上位の責務) prohibits cross-shape candidate
  * narrowing, not an implementation detail inside one exact predicate. The exact
  * decision per pair is independent of the enumeration order. B643: on-grid rings use the same
- * cell-coordinate relation as ring-relation.ts; off-grid legacy rings retain
+ * cell-coordinate relation as ring-relation.ts; off-grid rings (hand-edited files) retain
  * the binary64 predicate. savedCoordinates may be supplied before seam alignment.
  *
  * Adjacent pairs are never lost to pruning: they share a vertex, so their lon
@@ -521,8 +516,9 @@ export function ringSelfIntersects(ring: GeoRing, savedCoordinates: GeoRing = ri
 }
 
 /**
- * 輪の中で交わっている辺の組の数（{@link ringSelfIntersects} が真と読む組を全部数える。判定は同じ 1 本）。
- * 「この編集で交差が増えたか」を比べるのに使う（もとから交差している輪の編集を止めない）。
+ * 輪の中で交わっている辺の組の数（{@link ringSelfIntersects} が真と判定する組をすべて数える。同じ
+ * 判定処理を使う）。「この編集で交差が増えたか」を比べるのに使う（もとから交差している輪の編集を
+ * 止めない）。
  */
 export function ringSelfCrossingCount(ring: GeoRing, savedCoordinates: GeoRing = ring): number {
   let count = 0;
@@ -547,7 +543,7 @@ export function ringSelfCrossingCount(ring: GeoRing, savedCoordinates: GeoRing =
  * どの数で比べるかは、環の点が保存の目盛りの上にあるかで決まる。
  *   - 全部の点が目盛りの上にある環は、**目盛りの整数**で比べる。座標は目盛りの倍数を倍精度の数で
  *     持つので、目盛りの上で一直線の点も、倍精度の値としてはわずかに外れる（(0,0)(0.1,0.3)(0.3,0.9)）。
- *   - 目盛りの外の点（古いファイルの頂点）を含む環は、保存される値そのものである倍精度の値で比べる。
+ *   - 目盛りの外の点（手で書き換えたファイルなどの頂点）を含む環は、保存される値そのものである倍精度の値で比べる。
  *     目盛りへ丸めて一直線とは言わない。
  */
 export function ringIsCollinear(ring: GeoRing): boolean {
@@ -570,7 +566,7 @@ export function ringIsCollinear(ring: GeoRing): boolean {
  * 目盛りの上かどうかは **保存の座標**（`savedCoordinates`。面の追加では吸着先の座標）で決める。
  * 測る座標（`measuredRing`）は連続の経度で、±360 の足し算の丸めで目盛りから外れることがあるため、
  * 保存の座標が全部目盛りの上なら測る座標を目盛りへ寄せてから {@link ringIsCollinear} に渡す。
- * 目盛りの外の点（古い頂点）を含む輪は、保存される値そのものである測る座標をそのまま渡し、
+ * 目盛りの外の点（手で書き換えたファイルなどの頂点）を含む輪は、保存される値そのものである測る座標をそのまま渡し、
  * 目盛りへ丸めて一直線とは言わない。
  */
 export function ringHasNoArea(
@@ -586,7 +582,7 @@ function scanSelfCrossings(ring: GeoRing, savedCoordinates: GeoRing, found: () =
   const n = ring.length;
   if (n < 3) return false;
   // B643: 格子の上の座標はリング間の関係と同じ整数で比べる。周をそろえる前の
-  // 保存座標が格子外なら、古い頂点の位置を丸めて新しい接触を作らない。
+  // 保存座標が格子外なら、頂点の位置を丸めて新しい接触を作らない。
   const onGrid = savedCoordinates.every(isOnQuantizeGrid);
   const points = onGrid ? toCellCoordinates(ring) : ring;
   const edges = sortedRingEdges(points);

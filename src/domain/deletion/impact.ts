@@ -1,13 +1,6 @@
-// U31 deletion — 「消す前に何が起きるかを見せる」ための説明器（設計書 §A.3 / §N-3）。
-//
-// 所有者の裁定（2026-09-03）は **削除＝その地物の錨をすべて消し、子は最上位へ昇格させる**
-// で、条件は「**消す前に影響を見せる**」ことである。判定関数（{@link judgeDeletion} /
-// {@link isDeletable} / {@link isReferencedInAnyYear}）は 1 度も呼ばれておらず（G-16）、
-// 画面には「よろしいですか？」しか出ていなかった。
-//
 // この module は **判定を説明へ翻訳する 1 か所**である。方針そのもの（掃除して消すか、
 // 参照があれば断るか）には触れない —— 数え上げた結果を返すだけなので、裁定がどちらへ
-// 転んでも画面を作り直さずに済む（§A.3 の「方針中立の UI 契約」）。
+// 転んでも画面を作り直さずに済む（設計書 §A.3 の「方針中立の UI 契約」）。
 //
 // 文言は持たない（`messages.ts` と UI 側の責務）。ここが返すのは **機械可読な数と ID** で、
 // 恒久文書へ数を書き写さない規約（開発ガイド §2.6）と同じ理由で、画面の文もこの結果から
@@ -49,7 +42,7 @@ export interface DeletionImpact {
   readonly ownsShape: boolean;
   /**
    * 対象とともに存在し、どこかの年で対象を実効の上位領域としている地物（＝削除で、**対象の下位領域である年だけ
-   * 最上位へ移る**下位領域）。全錨を横断して和を取る（教訓 5.21: 1 時点だけ見ない）。
+   * 最上位へ移る**下位領域）。すべての錨にわたって和集合を取る（教訓 5.21: 1 時点だけ見ない）。
    */
   readonly promotedChildIds: readonly FeatureId[];
   /** 掃除して消せるか（{@link judgeDeletion} の判定をそのまま持つ）。 */
@@ -89,13 +82,13 @@ export function describeDeletionImpact(
       if (f.id === targetId) continue;
       for (const v of referencedVertexIds(f)) otherVertexIds.add(v);
     }
-    // 記録の所属から候補を集める。ここでの並びを保ち、実効の所属を下で絞る（B259）。
-    // 列挙を再実装せず、判定と同じ関数を通す（単一の真実源）。
+    // 記録の所属から候補を集める。ここでの並びを保ち、後段で実効の所属によって絞り込む（B259）。
+    // 列挙を再実装せず、判定と同じ関数を使う（単一の真実源）。
     for (const id of childRefsInAnchor(features, targetId)) promoted.add(id);
   }
 
-  // 記録が指しているだけでは下位領域にならない。対象とその地物が、所属の記録の区間の中で一緒に存在する年が 1 つも
-  // 無い候補は、件数にも名前にも出さない（B259）。
+  // 記録が参照しているだけでは下位領域にならない。対象とその地物が、所属の記録の区間の中で一緒に存在する年が 1
+  // つもない候補は、件数にも名前にも含めない（B259）。
   if (promoted.size > 0) {
     const index = existenceIndexOf(before, calendar);
     const present = existenceIntervals(index, targetId);

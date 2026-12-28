@@ -82,8 +82,9 @@ describe('commandLabelJa（内部の英語を画面に出さない, U-1 / 教訓
   });
 
   it('中核の断りの文に入れる操作の名前（分割・穴あけ・結合・所属変更）は、画面のコマンドの名前と同じ語', () => {
-    // 中核は画面の文言の表を引けないので、同じ語を自分の文言の表に持つ（直轄領を作れない断りの「〜を確定しません
-    // でした」に入る）。片方だけ変えると、断りの文と取り消しの文で操作の呼び名が食い違う。
+    // 中核側は画面の文言表を参照できないため、同じ語を自身の文言表に持つ（直轄領を作れない際の「〜を
+    // 確定しませんでした」に使われる）。片方だけ変えると、拒否時の文言と取り消し時の文言で操作の呼び名が食い
+    // 違う。
     expect(MSG_SPLIT_OPERATION_NAME).toBe(commandLabelJa(UI_COMMAND_LABEL.Split));
     expect(MSG_DRILL_OPERATION_NAME).toBe(commandLabelJa(UI_COMMAND_LABEL.Drill));
     expect(MSG_MERGE_OPERATION_NAME).toBe(commandLabelJa(UI_COMMAND_LABEL.Merge));

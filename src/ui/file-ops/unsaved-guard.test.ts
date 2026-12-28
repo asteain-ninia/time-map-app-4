@@ -93,8 +93,9 @@ describe('runUnsavedGuard (the single async runner — 教訓 5.6 全経路同�
     expect(ok).toBe(true);
   });
 
-  // B202 (a): 書いている間（0.4〜1 秒）に入った編集は、保存が書けても未保存のまま残る。以前は保存の
-  // 成功だけを見て先へ進んだので、その編集は開く・新規・閉じるで聞かれずに消えていた。
+  // B202 (a): 書き込み中（0.4〜1 秒）に行われた編集は、保存処理が完了しても未保存のまま残る。以前は
+  // 保存の成功だけを見て先へ進んでいたため、その編集は開く・新規・閉じるの操作で確認されずに
+  // 消えていた。
   it('dirty + 保存 + save success でも、書いている間の編集で未保存なら、もう一度聞く', async () => {
     const promptUnsaved = vi
       .fn<() => Promise<UnsavedChoice>>()
@@ -119,7 +120,8 @@ describe('runUnsavedGuard (the single async runner — 教訓 5.6 全経路同�
     expect(ok).toBe(true);
   });
 
-  // B202 (b): 印は、走っている保存が落ち着いてから読む。書いている最中は印がディスクを表していない。
+  // B202 (b): 印は、実行中の保存が終わってから読み取る。書き込み中は、印がディスク上の状態を
+  // 反映していない。
   it('走っている保存が終わるまで待ってから印を読む', async () => {
     const order: string[] = [];
     let release!: () => void;

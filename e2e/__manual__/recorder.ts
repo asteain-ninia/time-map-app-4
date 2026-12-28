@@ -63,8 +63,8 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const MANUAL_VIDEO_DIR = resolve(process.env['MANUAL_VIDEO_DIR'] ?? join(projectRoot, 'manual', 'dist', 'videos'));
 
 /**
- * 操作の章の静止画の置き場（`.gitignore` 済み）。`MANUAL_STILL_DIR` で変えられる。動画を録れない操作
- * （OS の窓を通る操作）の節に、本物の画面を写して添える。
+ * 操作の章の静止画の保存先（`.gitignore` 済み）。`MANUAL_STILL_DIR` で変更できる。動画を録れない操作
+ * （OS のウィンドウを通る操作）のセクションに、実際の画面を写した静止画を添える。
  */
 export const MANUAL_STILL_DIR = resolve(process.env['MANUAL_STILL_DIR'] ?? join(projectRoot, 'manual', 'dist', 'stills'));
 
@@ -137,9 +137,10 @@ function isLocatorLike(value: unknown): value is object {
 }
 
 /**
- * ポインタの位置を示す輪。録画の間だけページに重ねる（OS のポインタは画面外描きに映らない）。
- * `pointer-events: none` なので `elementFromPoint` にもクリックにも当たらない。押している間は中が塗られる。
- * 窓の capture で聞くだけで、`preventDefault`・`stopPropagation` はしない。
+ * ポインタの位置を示す輪。録画中だけページに重ねる（OS のポインタはオフスクリーン描画に映らない）。
+ * `pointer-events: none` なので `elementFromPoint` にもクリックにも影響しない。押している間は内側が
+ * 塗りつぶされる。ウィンドウの capture フェーズで監視するだけで、`preventDefault`・`stopPropagation`
+ * はしない。
  */
 export const POINTER_RING_SCRIPT = `(() => {
   if (document.getElementById('manual-pointer-ring')) return;
@@ -191,7 +192,7 @@ export type Target = Locator | Point;
 
 /**
  * 区間の操作に付ける指定。`label` は動画の記録（`<名前>.json` の `operations`）に残る短い名前で、
- * ページの手順がこの名前で操作を指し、サイトの組み立てがその時刻を引く。
+ * ページの手順がこの名前で操作を参照し、サイトのビルドがその時刻を引く。
  */
 export interface StepOptions {
   readonly label?: string;
@@ -212,10 +213,10 @@ export interface ScenarioContext {
   /** キーを 1 つ押す（`Escape`・`Control+z` など。Playwright の `keyboard.press` の書き方）。 */
   press(key: string, options?: StepOptions): Promise<void>;
   /**
-   * `target` が `within`（巻ける欄）の中に収まって見えるまで、`within` の上でホイールを回す。
-   * 既に見えていれば何もしない。見えたら押せるので、続けて `click` する。
-   * visibility は通常 'whole'（全体）。'fit-or-center' は全体が収まらない長い入力欄だけ、
-   * 実際に押す中心が欄に見えれば止める。両指定とも収まる物は全体を出す。
+   * `target` が `within`（スクロール可能な領域）の中に収まって見えるまで、`within` の上でホイールを
+   * 回す。既に見えていれば何もしない。見えたらクリックできるので、続けて `click` する。visibility
+   * は通常 'whole'（全体）。'fit-or-center' は全体が収まらない長い入力欄に限り、実際にクリックする
+   * 中心が領域内に見えれば止める。どちらの指定でも、全体が収まる要素は全体を表示する。
    */
   scrollUntilVisible(target: Locator, within: Locator, options?: StepOptions & { readonly visibility?: ScrollVisibility }): Promise<void>;
   /** 地図の経緯度 → 窓の座標（地図の部品の属性を読むだけ。`e2e/helpers.ts` の `worldToClient`）。 */
@@ -249,19 +250,19 @@ export interface RecordingLog {
 }
 
 /**
- * 一時の置き場を作る親のフォルダ。**利用者の名前を含まない場所**にする。保存の確認（［上書き保存の確認］）は
- * 保存先の完全なパスを画面に出すので、OS の一時フォルダ（Windows では `C:\Users\<利用者>\AppData\Local\Temp`）の
- * 下だと、利用者のフォルダの名前が動画に映る（2026-12-11 の操作の章の保存の録画で、短い名前 `ASTEAI~1` が映った）。
- * 既定は Windows では `C:\gimoza-sample`、ほかでは OS の一時フォルダ（macOS は名前の無いランダムな場所、Linux は
- * `/tmp`）。`MANUAL_WORK_ROOT` で変えられる。
+ * 一時フォルダを作る親フォルダ。**利用者の名前を含まない場所**にする。保存の確認（［上書き保存の確認］）は保存先の
+ * フルパスを画面に表示するので、OS の一時フォルダ（Windows では `C:\Users\<利用者>\AppData\Local\Temp`）の下だと、
+ * 利用者のフォルダ名が動画に映る（2026-12-11 の操作の章の保存の録画で、短い名前 `ASTEAI~1` が映った）。既定は
+ * Windows では `C:\gimoza-sample`、ほかでは OS の一時フォルダ（macOS は名前の無いランダムな場所、Linux は
+ * `/tmp`）。`MANUAL_WORK_ROOT` で変更できる。
  */
 export function manualWorkRoot(): string {
   return resolve(process.env['MANUAL_WORK_ROOT'] ?? (process.platform === 'win32' ? 'C:\\gimoza-sample' : tmpdir()));
 }
 
 /**
- * 録画の 1 回ぶんの一時の置き場を作る（{@link manualWorkRoot} の下）。親に利用者のフォルダの名前が入っていれば、
- * 作らずに止まる（動画に映さない）。親を作れないときは `MANUAL_WORK_ROOT` で別の場所を指す。
+ * 録画の 1 回分の一時フォルダを作る（{@link manualWorkRoot} の下）。親に利用者のフォルダ名が含まれていれば、
+ * 作らずに停止する（動画に映さないため）。親フォルダを作れないときは `MANUAL_WORK_ROOT` で別の場所を指定する。
  */
 export function makeScenarioWorkDir(): string {
   const root = manualWorkRoot();
@@ -291,8 +292,8 @@ export interface ScenarioFiles {
 /** 1 本のシナリオ。 */
 export interface Scenario {
   /**
-   * 「名前を付けて保存」で書くファイルの名前（画面の題と状態行に出るので、読む人に通じる名前にする）。
-   * 既定は `<動画の名前>-saved.gimoza`。
+   * 「名前を付けて保存」で書き出すファイル名（画面のタイトルと状態行に表示されるので、読む人に伝わる
+   * 名前にする）。既定は `<動画の名前>-saved.gimoza`。
    */
   readonly savedFileName?: string;
   /** 録画の前の準備。`evaluate` や E2E の投入口を使ってよい。 */
@@ -302,16 +303,16 @@ export interface Scenario {
   /** 録画の後の検査。落ちたら動画を出さない。 */
   readonly verify: (page: Page, files: ScenarioFiles) => Promise<void>;
   /**
-   * 全部が通って動画を書き出した後に呼ぶ。見本の前後のファイルを `manual/out/` へ写すのに使う
-   * （`sample.ts` の `publishSampleFiles`）。落ちた回は呼ばない。
+   * すべて成功して動画を書き出した後に呼ぶ。見本の前後のファイルを `manual/out/` へコピーするのに
+   * 使う（`sample.ts` の `publishSampleFiles`）。失敗した回は呼ばない。
    */
   readonly publish?: (files: ScenarioFiles) => void;
 }
 
 /**
- * マニュアルの動画を 1 本録る test を作る。spec のファイルの一番上で呼ぶ。
- * 通った回だけ `MANUAL_VIDEO_DIR/<name>.webm` を書く。`MANUAL_STILLS=1` なら 2 秒おきの静止画
- * （`<name>-stills/`）も書く（見直し用）。
+ * マニュアルの動画を 1 本録画する test を作る。spec ファイルの先頭で呼ぶ。成功した回だけ
+ * `MANUAL_VIDEO_DIR/<name>.webm` を書き出す。`MANUAL_STILLS=1` なら 2 秒おきの静止画
+ * （`<name>-stills/`）も書き出す（確認用）。
  */
 export function recordScenario(name: string, scenario: Scenario): void {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error(`動画の名前は英小文字・数字・ハイフンだけにする: ${name}`);
@@ -407,7 +408,8 @@ async function jump(page: Page, to: Point): Promise<void> {
 async function resolvePoint(target: Target): Promise<Point> {
   if (!isLocatorLike(target)) return target as Point;
   const locator = target as Locator;
-  // 巻いて見せることはしない（入力なしに画面が跳ぶ）。見えていなければ止まって、巻き方を言う。
+  // スクロールして表示することはしない（入力なしに画面が移動する）。見えていなければ止まって、
+  // スクロール方法を案内する。
   const box = await locator.boundingBox();
   if (box === null) throw new Error('押す先が画面に無い');
   const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -444,8 +446,8 @@ async function scrollUntilVisible(
 
 async function glideTo(page: Page, to: Point, ms: number): Promise<void> {
   const from = pointerAt.get(page) ?? to;
-  // 位置は歩数ではなく経過時間で決める。1 歩は「`mouse.move` の往復＋待ち」で、往復の分だけ
-  // 歩数で割る形だと指定の倍ほどに延びた（2026-12-10 の実測: 2 秒の指定で 4.4 秒）。
+  // 位置はステップ数ではなく経過時間で決める。1 ステップは「`mouse.move` の往復＋待ち」で、往復の
+  // 分だけステップ数で割る形だと指定の倍ほどに延びた（2026-12-10 の実測: 2 秒の指定で 4.4 秒）。
   const started = Date.now();
   for (;;) {
     const t = ms <= 0 ? 1 : Math.min(1, (Date.now() - started) / ms);
@@ -515,10 +517,10 @@ function contextFor(page: Page, log: (op: RecordedOperation['op'], label: string
 }
 
 /**
- * Playwright が録画に使う同梱の ffmpeg（`npx playwright install ffmpeg` で入る。新しい依存ではない）の候補。
- * 置き場は Playwright の既定（`PLAYWRIGHT_BROWSERS_PATH` か利用者ごとの `ms-playwright`）で、版の新しい順。
- * 版によって持っている復号器が違う（2026-12-10 の実測: 1011 は VP8 を読めるが、1013 は VP9 だけで VP8 を読めない）
- * ので、どれか 1 つに決め打ちせず、上から試す。
+ * Playwright が録画に使う同梱の ffmpeg（`npx playwright install ffmpeg` で入る。新しい依存ではない）の候補。置き
+ * 場は Playwright の既定（`PLAYWRIGHT_BROWSERS_PATH` かユーザーごとの `ms-playwright`）で、新しいバージョン順。
+ * バージョンによって対応するデコーダーが違う（2026-12-10 の実測: 1011 は VP8 を読めるが、1013 は VP9 だけで VP8 を
+ * 読めない）ので、どれか 1 つに決め打ちせず、上から試す。
  */
 function bundledFfmpegCandidates(): string[] {
   const root =

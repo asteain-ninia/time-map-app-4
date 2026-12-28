@@ -104,8 +104,8 @@ async function endHere(page: Page, name: string, featureId: string): Promise<voi
 }
 
 /**
- * 開き直す。**修復の板・未保存の確認が出たら失敗にする**（出ると読み込みが返らない）。
- * 20 秒で見切り、出ている板を理由に書く。
+ * 開き直す。**修復ダイアログや未保存の確認が出たら失敗にする**（出ると読み込みが完了しない）。20
+ * 秒でタイムアウトとし、表示されているダイアログを理由として記録する。
  */
 async function reopenWithoutBoards(page: Page, path: string): Promise<LoadProjectOutcome> {
   const loading = loadProject(page, path);
@@ -126,7 +126,7 @@ async function reopenWithoutBoards(page: Page, path: string): Promise<LoadProjec
   return first === 'none' ? loading : first;
 }
 
-/** 開き直し、修復の板が出たら各行の先頭（既定）の方法を選んで適用する（板が出なければそのまま）。 */
+/** 開き直し、修復ダイアログが出たら各行の先頭（既定）の方法を選んで適用する（ダイアログが出なければそのまま）。 */
 async function reopenWithDefaultRepairs(page: Page, path: string): Promise<LoadProjectOutcome> {
   const loading = loadProject(page, path);
   const board = page.getByTestId('repair-dialog');
@@ -179,8 +179,8 @@ test.describe('A-1 — 集約地物を終わらせても、子が後の年に移
       await moveMarkedInto(page, OUTSIDER_ID);
       expect(await parentOf(page, childName(0), childId(0))).toBe(OUTSIDER_NAME);
 
-      // 1500 年に親を終わらせる。親の歴史の錨は 1000 年の 1 つだけなので、再び存在する年は無く、確認の「終了するもの」も
-      // ステータスバーもそれを言わない（下の 1700 年の検査）。
+      // 1500 年に親を終了する。親の歴史の錨は 1000 年の 1 つだけなので、再び存在する年は無く、確認の「終了するもの」
+      // もステータスバーもそれを表示しない（下の 1700 年の検査）。
       await jumpToYear(page, 1500);
       await selectRow(page, PARENT_NAME, PARENT_ID);
       await page.getByTestId('sidebar-tab-properties').click();
@@ -257,9 +257,9 @@ test.describe('B-6 — 印から来た対象でも、Escape を連打すれば�
     const { app, page } = await launchApp();
     try {
       await nested(page, 3, [1000], 1200);
-      // 右の欄から所属変更に入ると印は付けない（B385）ので、印から来た対象の形は
-      // 一覧で印を付けて道具から入って作る。選択も付けておき、Escape の階段が
-      // 選択を外す段まで進むことを見る。
+      // 右の欄から所属変更に入ると印は付けない（B385）ので、印から来た対象は一覧で印を付けて
+      // 道具から入って作る。選択も付けておき、Escape の段階的な解除が選択を外す段まで進むことを
+      // 確かめる。
       await markRow(page, childName(0), childId(0));
       await selectRow(page, childName(0), childId(0));
       await page.getByTestId('tool-edit.reparent').click();
@@ -414,8 +414,8 @@ test.describe('D5 — 集約地物の下位領域でレールの「この年に�
 test.describe('A-4 — 年をまたぐ所属の食い違いは、保存を止めずに聞く', () => {
   test('1 枚の面のまま下位領域を持つ年のある連邦を保存すると、保存の前に理由と次に開いたときの直し方が出て、開き直しの既定の修復で記録が消えない', async () => {
     await withSavePath(async ({ page }, savePath) => {
-      // 900〜1000 年は、1 枚の面のまま下位領域を持つ連邦。画面の編集では、確定が集約地物と直轄領に作り替えるので
-      // 作れない。合成データで直接載せる。
+      // 900〜1000 年は、1 枚の面のまま下位領域を持つ連邦。画面の編集では、確定時に集約地物と直轄領へ作り
+      // 替えられるので作れない。合成データで直接読み込ませる。
       await loadSyntheticNested(page, 2, [1000], { leafParentFrom: 900 });
       await enterEditMode(page);
       await jumpToYear(page, 1000);

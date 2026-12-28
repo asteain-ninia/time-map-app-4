@@ -32,6 +32,7 @@ import {
   tagRejectionOperation,
   violationKey,
 } from './ring-hierarchy-gate';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -93,6 +94,7 @@ function project(face: { feature: LeafFeature; vertices: Vertex[] }, anchor = 'a
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -221,9 +223,9 @@ describe('ringHierarchyViolationsIntroduced — もとから壊れていた面�
   });
 });
 
-// 増分 8E の再手直し（再検証 2-1）: 「親の外へ出る」違反の 2 種類（交わる・完全に外）は同じ組の
-// 違反と読む。外へ出ていた穴・飛び地を戻す途中（完全に外 → はみ出す）は止めず、悪化（はみ出す →
-// 完全に外）は引き続き断る。再検証の合成 synth2 の K1〜K4 をそのまま写した。
+// 増分 8E の再手直し（再検証 2-1）: 「親の外へ出る」違反の 2 種類（交わる・完全に外）は同じ種類の
+// 違反として扱う。外へ出ていた穴・飛び地を戻す途中（完全に外 → はみ出す）は止めず、悪化（はみ出す
+// →完全に外）は引き続き拒否する。再検証の合成 synth2 の K1〜K4 をそのまま写した。
 describe('ringHierarchyViolationsIntroduced — 外へ出ていた穴・飛び地を戻す途中', () => {
   type RingSpec = {
     readonly kind: 't' | 'h' | 'n';
@@ -601,8 +603,8 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
     expect(found.map((v) => v.breaks)).toEqual([RING_BREAK.SelfCross]);
   });
 
-  // B409 の残り: 目盛り（1e-7 度）の上で一直線に並ぶ輪は、倍精度の値ではわずかに外れるので
-  // 自己交差に数えられず、確定を通っていた。 (0,0)(0.1,0.3)(0.3,0.9) がその形。
+  // B409 の残り: 目盛り（1e-7 度）の上で一直線に並ぶ輪郭は、倍精度の値ではわずかに外れるため
+  // 自己交差として検出されず、確定処理を通っていた。(0,0)(0.1,0.3)(0.3,0.9) がその形である。
   const COLLINEAR_ON_GRID: readonly Pt[] = [
     [0, 0],
     [0.1, 0.3],
@@ -781,6 +783,7 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
         histories: [history(faceA, aVertices), history(faceB, bVertices)],
         settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
         baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+        uiSettings: DEFAULT_UI_SETTINGS,
       };
     };
     // 乙は (10,0)(10.1,0.3)(10.3,0.9) で一直線になる。甲は四角形のまま。

@@ -1,9 +1,10 @@
-// B191: 上位領域が存在しない年にも、下位領域の記録は上位領域を指したまま残る（所属を外す歴史の錨を書かない。
-// 所有者の答え 2026-12-10「読む側で最上位と読む。錨は増やさない」）。その上位領域が後の操作で **どの年からも**
-// 消えると、残った記録は「どの年にも存在しない上位領域」を指すことになる（読み込みの検査の dangling-parent。
-// 保存も止まる）。確定の最後の掃除（`affiliation/vanished-references.ts` の `scrubReferencesToVanished`。段階 3a）が
-// その参照を外す。上位領域がどの年からも消える操作の後に、壊れた参照が残らないことを、確定の束ねを通して確かめる。
-// 形 1・3 は、上位領域が存在しない年に分割した片が上位領域を指して残る形（段階 3 の分割の後始末で起きる）。
+// B191: 上位領域が存在しない年にも、下位領域の記録は上位領域を参照したまま残る（所属を外す歴史の錨を追加しない。
+// 所有者の答え 2026-12-10「読む側で最上位と読む。錨は増やさない」）。その上位領域がその後の操作で **どの年からも**
+// 消えると、残った記録は「どの年にも存在しない上位領域」を参照することになる（読み込み時の検査 dangling-parent に
+// 該当し、保存も止まる）。確定処理の最後のクリーンアップ（`affiliation/vanished-references.ts` の
+// `scrubReferencesToVanished`。段階 3a）がその参照を解除する。上位領域がどの年からも消える操作の後に壊れた参照が
+// 残らないことを、確定処理のバインディングを通して確認する。パターン 1・3 は、上位領域が存在しない年に分割した断片が
+// 上位領域を参照したまま残るケース（段階 3 の分割の後処理で発生する）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -40,6 +41,7 @@ import { applyResolutionAt } from './consistency-resolution';
 import { INCONSISTENCY } from '../domain/persistence/index';
 import { SUBTRACT_REJECTION, subtractRepairPeriods } from './file-ops/repair-overlap-subtract';
 import { mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -63,12 +65,14 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
 /**
- * 上位領域 P（集約地物）は `pSpans` の区間だけ居て、下位領域は C だけ。C は 1100 年から終わりなしで P を指す
- * 錨 1 本（`renamedAt` があれば、その年に名前だけ変わる錨がもう 1 本）。最上位の面 Q が C の東隣に居る。
+ * 上位領域 P（集約地物）は `pSpans` の区間だけ存在し、下位領域は C だけ。C は 1100 年から終了なしで P を指す
+ * 歴史の錨を 1 本持つ（`renamedAt` があれば、その年に名前だけ変わる歴史の錨がもう 1 本）。最上位の面 Q が C
+ * の東隣にある。
  */
 function world(pSpans: readonly (readonly [number, number | null])[], renamedAt?: number): DomainProject {
   const c = leafTile('C', 0, 0, 10, 10, 'P');
@@ -222,8 +226,8 @@ describe('B191: 上位領域がどの年からも消える操作で、記録が�
   });
 
   it('5: 1550 年に始まる X を、その年に Q と結ぶ（X が丸ごと消える。結合の確定の道）', () => {
-    // X は [1550, 1580) だけ居る末端地物。K は [1100, 1500)、L は 1600 年から居て、どちらも X を指す（X の居ない年
-    // なので、読む側は最上位と読む）。
+    // X は [1550, 1580) にだけ存在する末端地物。K は [1100, 1500)、L は 1600 年から存在し、どちらも X を指す（X の
+    // 存在しない年なので、読み取り側は最上位として扱う）。
     const k = leafTile('K', 30, 0, 10, 10, 'X');
     const l = leafTile('L', 40, 0, 10, 10, 'X');
     const x = leafTile('X', 10, 10, 10, 10);

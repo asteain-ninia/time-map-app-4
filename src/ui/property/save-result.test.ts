@@ -20,6 +20,7 @@ import { RESULT_STRINGS } from '../shell/command-result-strings';
 import { createUndoFrameLabels, soleTouchedFeatureName } from '../state/undo-frame-label';
 
 import { propertySaveResultText } from './save-result';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 
@@ -33,6 +34,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

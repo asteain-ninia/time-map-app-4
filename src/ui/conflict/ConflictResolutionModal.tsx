@@ -80,8 +80,8 @@ export interface ConflictResolutionModalProps<S> {
   /** Called on cancel (host abandons the paused edit, no domain change). */
   readonly onCancel?: (() => void) | undefined;
   /**
-   * 選んだ結果を記録する前に利用者へ見せる文（無ければ空）。あれば、この画面の上に確認を出し、［適用］と答えたときだけ
-   * `onCommitted` を呼ぶ（B576）。
+   * 選んだ結果を記録する前に利用者へ表示する文（無ければ空）。ある場合はこの画面の上に確認を表示し、［適用］が
+   * 選ばれたときだけ `onCommitted` を呼ぶ（B576）。
    */
   readonly noticeBeforeCommit?: ((result: ProcessResult<S>) => readonly string[]) | undefined;
   /** 記録の前の確認が出ている間、キーボードの持ち主を登録する。 */
@@ -89,9 +89,9 @@ export interface ConflictResolutionModalProps<S> {
   /** Called on commit (host closes the modal + records the single undo unit). `answered` は答えた全部の組。 */
   readonly onCommitted?: ((result: ProcessResult<S>, answered: readonly Conflict[]) => void) | undefined;
   /**
-   * 重なりの 2 件それぞれの、地図で塗られている色（増分 8E / V13 ③の色見本）。名前が空の
-   * 面どうしは呼び名が同じになりうるので、地図と同じ色で見分けられるようにする。
-   * 渡されない宿主（単体試験など）や色が引けない地物では色見本を出さない。
+   * 重なりの 2 件それぞれの、地図で塗られている色（増分 8E / V13 ③の色見本）。名前が空の面どうしは
+   * 呼び名が同じになりうるため、地図と同じ色で見分けられるようにする。渡されない呼び出し元（単体
+   * テストなど）や色を取得できない地物では色見本を表示しない。
    */
   readonly colorFor?:
     | ((conflict: Conflict, featureId: FeatureId, trialState: S) => string | undefined)
@@ -149,8 +149,9 @@ export function ConflictResolutionModal<S>(
   const cancel = useCallback(() => resolution.cancel(), [resolution]);
   const onKeyDown = useModalKeydown(dialogRef, cancel);
 
-  // 開いたときに板へ焦点を入れ（Esc / Tab を最初から受ける）、使い方の［閉じる］など押した
-  // ボタンが消えて焦点が body へ落ちたときも板へ戻す（バグ狩り 2026-11-08 の 2 回目 1-2）。
+  // 開いたときにモーダルへフォーカスを移し（Esc / Tab を最初から受け付ける）、使い方の［閉じる］
+  // など押したボタンが消えてフォーカスが body に落ちたときもモーダルへ戻す（バグ狩り 2026-11-08 の
+  // 2 回目 1-2）。
   useKeepFocusInModal(dialogRef);
 
   const focusedConflict = conflicts.find((c) => c.id === focusedId) ?? null;
@@ -465,8 +466,8 @@ function ParticipantSwatch(props: { readonly color: string | undefined }): JSX.E
 }
 
 /**
- * 番号札 1 個（増分 8E の手直し。設計適合 S2-4）。2 つの色見本で見分けられないときだけ出る。
- * 地図の下見にも同じ札が描かれるので、行・ラジオ・下見を札で突き合わせられる。
+ * 番号札 1 つ（増分 8E の手直し。設計適合 S2-4）。2 つの色見本で見分けられないときだけ表示される。
+ * 地図のプレビューにも同じ札が描かれるため、行・ラジオボタン・プレビューを札で対応づけられる。
  */
 function ParticipantTag(props: { readonly tag: string | undefined }): JSX.Element | null {
   if (props.tag === undefined) return null;
@@ -478,7 +479,7 @@ function ParticipantTag(props: { readonly tag: string | undefined }): JSX.Elemen
 }
 
 /**
- * その重なりの 2 件に番号札を付けるか、付けるなら各地物の札を返す口。色見本を出す宿主
+ * その重なりの 2 件に番号札を付けるか、付けるなら各地物の札を返す関数。色見本を出す呼び出し元
  * （`colorFor` あり）で、2 つの色見本が同じか近いときだけ付ける（`swatchesIndistinguishable`）。
  */
 function participantTagsFor(

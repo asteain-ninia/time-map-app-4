@@ -1,8 +1,7 @@
-// anchor-series.ts の変異検査（2026-12-27）で、既存の検査では落ちなかった
-// 挙動の変わる変異を落とすために足した検査。対象は、空の入力の正規化、
-// effectiveEnd の境界、hasGapAfter、長い系列の
-// positionAfter と createSeriesResolver の凍結、withUniqueAnchorId の採番、
-// setEnd / deleteAnchor の未知の id、並びの壊れた系列での隣の錨の選び方。
+// anchor-series.ts の変異検査（2026-12-27）で、既存のテストでは検出されなかった挙動の変わる変異を
+// 検出するために追加したテスト。対象は、空の入力の正規化、effectiveEnd の境界、hasGapAfter、長い
+// 系列の positionAfter と createSeriesResolver の凍結、withUniqueAnchorId の採番、setEnd /
+// deleteAnchor の未知の id、並びの壊れた系列での隣の錨の選び方。
 
 import { describe, expect, it } from 'vitest';
 
@@ -176,8 +175,8 @@ describe('setEnd / deleteAnchor: 未知の id', () => {
 
 describe('並びの壊れた系列での隣の錨の選び方', () => {
   it('deleteAnchor: 1 つ前の錨は、始まりが最も新しいもので、並びの順ではない', () => {
-    // 並びは [200 年（350 年で終わる）, 100 年（終わりなし）, 300 年（400 年で終わる）]。
-    // 300 年の錨を消すと、終わり 400 年は 1 つ前の 200 年の錨が引き継ぐ。
+    // 並びは [200 年（350 年で終わる）, 100 年（終了年なし）, 300 年（400 年で終わる）]。300 年の
+    // 歴史の錨を消すと、終了年 400 年は 1 つ前の 200 年の歴史の錨が引き継ぐ。
     const near = entry(2, 200, 350);
     const far = entry(1, 100, null);
     const target = entry(3, 300, 400);
@@ -191,9 +190,9 @@ describe('並びの壊れた系列での隣の錨の選び方', () => {
   });
 
   it('deleteAnchor: 始まりが同じ 1 つ前の錨が 2 本あれば、並びで先のものが引き継ぎ先になる', () => {
-    // 200 年の錨が 2 本（先は 150 年で終わって途切れ、後は 350 年で終わる）。
-    // 引き継ぎ先は先の錨で、途切れているので終わり 400 年は引き継がれない。
-    // 正規化で同じ始まりは後の錨が残るので、残る錨の終わりは 350 年のまま。
+    // 200 年の歴史の錨が 2 本ある（先は 150 年で終わって途切れ、後は 350 年で終わる）。引き継ぎ先は
+    // 先の錨で、途切れているため終了年 400 年は引き継がれない。正規化で同じ開始年は後の錨が
+    // 残るため、残る錨の終了年は 350 年のまま。
     const first = entry(2, 200, 150);
     const second = entry(4, 200, 350);
     const target = entry(3, 300, 400);

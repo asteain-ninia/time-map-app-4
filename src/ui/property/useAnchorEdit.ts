@@ -23,6 +23,7 @@ import type { SharedIdMint } from '../tool-bootstraps';
 import { ANCHOR_EDIT_STRINGS as S } from './anchor-edit-strings';
 import type { AnchorEditValueContext } from './anchor-edit-values';
 import { PROPERTY_TEXT } from './messages';
+import { selectedPropertyTarget } from './live-selection-target';
 import { confirmSidebarEdit, runAfterDrafts, type SidebarEditDeps } from './sidebar-edit';
 
 export interface AnchorEditDeps extends SidebarEditDeps {
@@ -118,8 +119,9 @@ export function useAnchorEdit({
   // 編集メニューのコマンド。表示中の時点に効いている、選択中の地物の歴史の錨を対象にする。
   useEffect(() => {
     const targetOf = () => {
-      const { selection, domain, currentTime } = store.getState();
-      const featureId = selection.activeFeature;
+      const live = store.getState();
+      const { domain, currentTime } = live;
+      const featureId = selectedPropertyTarget(live);
       const series = domain.histories.find((h) => h.featureId === featureId)?.series;
       const governing = series === undefined ? undefined : resolveAt(series, currentTime, calendar);
       return { featureId, series, entry: governing?.kind === 'present' ? governing.entry : undefined, currentTime };

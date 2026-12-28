@@ -84,13 +84,13 @@ export function createLiveExistenceResolver(
       }
       return citedVertices(owner).has(vertexId);
     },
-    // B26: どこかの年に存在するか（地図・一覧と同じ読み取り。`featureExistsAt` をどの年で引いても偽なら偽）。
-    // 歴史の錨が残っていても、どの年にも存在しない地物（下位領域が 1 つも無いままの集約地物など）は偽
-    // （問 2 の段 Q2-2）。編集・取り消しのあとに 1 回だけ読む（年の移動では読まない）。
+    // B26: どこかの年に存在するかを返す（地図や一覧と同じ判定。`featureExistsAt` をどの年で呼んでも偽なら
+    // 偽）。歴史の錨が残っていても、どの年にも存在しない地物（下位領域が 1 つも無いままの集約地物など）は偽
+    // （問 2 の段 Q2-2）。編集・取り消しのあとに 1 回だけ計算する（年の移動では再計算しない）。
     featureExistsInAnyYear: (featureId: FeatureId): boolean =>
       existenceIntervals(liveExistenceIndex(getRoot()), featureId).length > 0,
-    // 全ての境で一意にたどれた場合だけ、途中で元番号が別の角に使われても対応を優先する。
-    // 分からない境は undefined を返すので、元の番号・両端の規則を変えない。
+    // すべての境界で一意にたどれた場合だけ、途中で元の番号が別の角に使われても対応関係を優先する。
+    // たどれない境界は undefined を返すので、元の番号や両端の規則は変わらない。
     confirmedCornerForTimeMove: (owner, vertexId, fromTime, toTime) => {
       const root=getRoot();
       if(!root.selectionRenames?.length || !memo(root).markedOwners.has(owner))return undefined;

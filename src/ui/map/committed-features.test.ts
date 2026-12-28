@@ -15,6 +15,7 @@ import {
   CAL,
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   pointFeature,
   squareLeaf,
   singleAnchorHistory,
@@ -32,7 +33,7 @@ import type { FeatureHistory } from '../../domain/persistence/serialize';
 
 import type { DisplayControlInput } from '../../render/display-pipeline';
 import * as displayBridge from '../../render/display-bridge';
-import { NAME_ROLE } from '../../render/feature-layer';
+import { SELECTION_ROLE } from '../../render/feature-layer';
 import {
   DEFAULT_FILTER_STATE,
   FEATURE_KIND_AXIS,
@@ -78,6 +79,7 @@ function project(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -105,6 +107,7 @@ describe('buildCommittedFeatures', () => {
       histories: [singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0)],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     expect(buildCommittedFeatures(root, timePointYear(0), null, DISPLAY)[0]?.label).toBe('');
   });
@@ -152,6 +155,7 @@ describe('buildCommittedFeatures', () => {
       histories: [history],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
 
     const features = buildCommittedFeatures(root, timePointYear(0), null, DISPLAY);
@@ -183,6 +187,7 @@ describe('buildCommittedFeatures', () => {
       histories: [singleAnchorHistory('leaf-t', [translucent], createVertexStore(leaf.vertices), 0)],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const features = buildCommittedFeatures(root, timePointYear(0), null, DISPLAY);
     const area = features.find((f) => f.id === 'leaf-t');
@@ -213,6 +218,7 @@ describe('buildCommittedFeatures', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const features = buildCommittedFeatures(root, timePointYear(10), null, DISPLAY);
     const line = features.find((f) => f.id === 'seam-line');
@@ -244,6 +250,7 @@ describe('buildCommittedFeatures', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const features = buildCommittedFeatures(root, timePointYear(10), null, DISPLAY);
     // The 1-vertex line contributes NO drawable: not as a line, and not as anything.
@@ -267,6 +274,7 @@ describe('buildCommittedFeatures', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const features = buildCommittedFeatures(root, timePointYear(10), null, DISPLAY);
     const line = features.find((f) => f.id === 'two-line');
@@ -296,7 +304,7 @@ describe('buildCommittedFeatures', () => {
         featureId: asFeatureId('agg-1'),
         series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], CAL),
       };
-      return { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+      return { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     }
     const depth = (n: number): DisplayControlInput => ({
       globalDepth: n,
@@ -366,6 +374,7 @@ describe('buildCommittedFeatures', () => {
         ],
         settings: DEFAULT_SETTINGS,
         baseMap: DEFAULT_BASEMAP,
+        uiSettings: DEFAULT_UI_SETTINGS,
       };
     }
     const drawnAs = (id: string, selected: FeatureId | null, filter = DEFAULT_FILTER_STATE) =>
@@ -447,6 +456,7 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -464,9 +474,10 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
     // 選んだ面がいちばん上（列の最後）に、選択の色で描かれる。
     expect(ids[ids.length - 1]).toBe('sen');
     expect(areas[areas.length - 1]?.selected).toBe(true);
-    // 上へ積むものの中は、根に近いほど下。上へ積むのは選んだ地物そのものと、今の深さで描かれて
-    // いないので足した道筋の地物だけ（B128 で積むものの定義を変えた。今の深さで描かれている上位
-    // 領域は、選んでいないときの元の場所のまま描き、上へは積まない）。積むものは列の末尾に並ぶ。
+    // 手前に描くものの中は、ルートに近いほど下にする。手前に描くのは、選んだ地物そのものと、現在の
+    // 深さで描かれていないために追加した経路上の地物だけである（B128 で定義を変更した。現在の深さで
+    // 描かれている上位領域は、選んでいないときの元の順序のまま描き、手前には移さない）。手前に
+    // 描くものは描画リストの末尾に並ぶ。
     const drawnWithoutSelection = new Set(
       buildCommittedFeatures(nested(), timePointYear(0), null, atDepth(depth)).map((f) => f.id),
     );
@@ -488,38 +499,39 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
     if (ids.includes('fc')) expect(ids.indexOf('fc')).toBeLessThan(ids.indexOf('mali'));
   });
 
-  // B327: 名前の重なりを描画側で見分けるための印。
-  it('選んだ地物と、その上位領域・下位領域にだけ、名前の重なりで使う印が付く', () => {
+  // 名前の重なり（B327）と、選んだ面の輪郭の白い線に使う印。
+  it('選んだ地物と、その上位領域・下位領域にだけ印が付く', () => {
     const roles = (sel: FeatureId | null) =>
       Object.fromEntries(
         buildCommittedFeatures(nested(), timePointYear(0), sel, atDepth(2)).map((f) => [
           f.id,
-          f.kind === 'area' ? f.nameRole : null,
+          f.kind === 'area' ? f.selectionRole : null,
         ]),
       );
     expect(roles(asFeatureId('sen'))).toEqual({
-      sen: NAME_ROLE.Selected,
-      mali: NAME_ROLE.Ancestor,
-      fc: NAME_ROLE.Ancestor,
+      sen: SELECTION_ROLE.Selected,
+      mali: SELECTION_ROLE.Ancestor,
+      fc: SELECTION_ROLE.Ancestor,
       sud: undefined,
     });
     expect(roles(asFeatureId('mali'))).toEqual({
-      sen: NAME_ROLE.Descendant,
-      sud: NAME_ROLE.Descendant,
-      mali: NAME_ROLE.Selected,
-      fc: NAME_ROLE.Ancestor,
+      sen: SELECTION_ROLE.Descendant,
+      sud: SELECTION_ROLE.Descendant,
+      mali: SELECTION_ROLE.Selected,
+      fc: SELECTION_ROLE.Ancestor,
     });
     // いちばん上の地物を選んだときも付く。
     expect(roles(asFeatureId('fc'))).toEqual({
-      sen: NAME_ROLE.Descendant,
-      sud: NAME_ROLE.Descendant,
-      fc: NAME_ROLE.Selected,
+      sen: SELECTION_ROLE.Descendant,
+      sud: SELECTION_ROLE.Descendant,
+      fc: SELECTION_ROLE.Selected,
     });
     expect(roles(null)).toEqual({ sen: undefined, sud: undefined });
   });
 
-  // 名札の重なり（共同体と連邦の名札が同じ所に出る）は、上位領域と下の地物が一緒に描かれる
-  // ときだけ起きる。選んでいなければ、どの深さでも上位領域とその下の地物は一緒に描かれない。
+  // ラベルの重なり（共同体と連邦のラベルが同じ位置に出る）は、上位領域と下位の地物が一緒に
+  // 描かれるときだけ起きる。選んでいなければ、どの深さでも上位領域とその下位の地物は一緒に
+  // 描かれない。
   it.each([
     [0, ['fc']],
     [1, ['mali']],
@@ -720,9 +732,9 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
     );
   });
 
-  // FR-113 Phase 2 強調の視覚言語: 「強調したものが目立ち、それ以外が淡くなる」は減衰(opacity)
-  // だけで表現する。強調地物を selectedColor で塗り直すと、パネルで面を種別強調した瞬間に
-  // 全ての面が選択色になり「今どれが選択中か」が読めなくなる (FR-82 と衝突)。
+  // FR-113 Phase 2 強調の表示ルール: 「強調したものが目立ち、それ以外が淡くなる」は不透明度
+  // (opacity) の低下だけで表現する。強調地物を selectedColor で塗り直すと、パネルで面を種別強調した
+  // 瞬間に全ての面が選択色になり「今どれが選択中か」が分からなくなる (FR-82 と衝突)。
   it('FR-113 強調は他を淡くするだけで、強調地物を選択色に塗り替えない (FR-82 と混同しない)', () => {
     const root = project();
     const filter = setEmphasizedIds(DEFAULT_FILTER_STATE, ['leaf-1' as unknown as FeatureId]);

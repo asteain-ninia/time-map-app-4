@@ -92,11 +92,11 @@ test.describe('HB4-1 — 継承先モーダルの分断プレビュー(北半球
       await armAddAreaTool(page);
       const b = await addInputLayerBox(page);
       const cx = b.x + b.width / 2;
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ。固定 px（cy-200 / cy-70）
-      // だと三角形の頂点が地図セルの外へ出て、切断の上端クリックがナイフのガイド帯
-      // （地図セル上端 +12..48）に当たって落ちる。箱の高さから決める。
-      // 条件は 2 つ: ①面全体が赤道（既定カメラでは地図セルの中央）より北 ②切断の端点
-      // （top-30 / bottom+30）がガイド帯と確定ボタンの帯を避ける。
+      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ。固定 px（cy-200 / cy-70）だと
+      // 三角形の頂点が地図セルの外へ出て、切断の上端クリックがナイフのガイド帯（地図セル上端
+      // +12..48）に当たって失敗する。座標は地図セルの高さから計算する。条件は 2 つ: ①面全体が赤道
+      // （既定カメラでは地図セルの中央）より北 ②切断の端点（top-30 / bottom+30）がガイド帯と確定
+      // ボタンの帯を避ける。
       const bottom = Math.round(b.y + b.height * 0.46); // 底辺(南) — 赤道より北
       const top = Math.round(bottom - b.height * 0.22); // 頂点(北の尖り)
       // drawFace が頂点数 3 の一致確認 → 完了 → 保存 → 選択の再解決待ちまで行う。
@@ -181,9 +181,9 @@ test.describe('HB4-1 — 継承先モーダルの分断プレビュー(北半球
       // 北が上: 面は北半球に閉じている(lat > 0)ので -lat 空間の y はすべて負。
       // SVG は y-down なので、より北 (= より小さい y) が画面上側に来る。
       expect(Math.max(...ys)).toBeLessThan(0);
-      // CSS 反転が掛かっていたら二重反転で上下逆さになる(幾何だけでは検出不能)。
-      // インライン style だけでなく **合成後** の値を見るので、knife.css 経由の
-      // `.knife-preview { transform: scaleY(-1) }` も捕まる(レビュー指摘 #1)。
+      // CSS 反転が掛かっていたら二重反転で上下逆さになる(幾何だけでは検出不能)。インライン style
+      // だけでなく **合成後** の値を確認するので、knife.css 経由の
+      // `.knife-preview { transform: scaleY(-1) }` も検出できる(レビュー指摘 #1)。
       expect(
         isVerticallyFlipped(geom.transform),
         `preview <svg> computed transform "${geom.transform}" flips y (二重反転)`,

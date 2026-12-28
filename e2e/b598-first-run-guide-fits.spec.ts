@@ -1,6 +1,6 @@
-// B598: 800×600 の窓でも、最初の案内が窓の中（右サイドバーの列の中）に収まり、編集ロックを隠さないことを実寸で確かめる。
-// 入り切らない手順は案内の中で巻き取り、題名と［閉じる］は見えたまま残る。
-// CSS の宣言は `src/ui/shell/shell-layout.test.ts` が固定し、ここは実窓で測る（jsdom は寸法を測れない）。
+// B598: 800×600 のウィンドウでも、最初の案内がウィンドウの中（右サイドバーの列の中）に収まり、編集ロックを
+// 隠さないことを実際のサイズで確かめる。収まらない手順は案内の中でスクロールでき、題名と［閉じる］は見えたまま残る。
+// CSS の宣言は `src/ui/shell/shell-layout.test.ts` が固定し、ここは実際のウィンドウで測る（jsdom は寸法を測れない）。
 import { expect, test, type Locator } from '@playwright/test';
 
 import { launchApp, resizeWindow } from './helpers';
@@ -66,7 +66,8 @@ for (const size of [
       // 手順は案内の中で最後まで読める（入り切らないときは、手順だけを巻き取る）。
       const steps = guide.locator('ol');
       if (size.height === 600) {
-        // いちばん低い窓では手順が入り切らない。入り切っていると、下の巻き取りは何も確かめない。
+        // いちばん低いウィンドウでは手順が収まらない。収まっていると、下のスクロールの確認は何も
+        // 確かめない。
         expect(
           await steps.evaluate((el) => el.scrollHeight - el.clientHeight),
           `${label}: 手順が入り切っている`,

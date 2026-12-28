@@ -91,9 +91,9 @@ function daysToYearStart(calendar: Calendar, year: number): number {
 }
 
 /**
- * TimePoint をブランド付き整数表現に正規化する。未指定の月日は、単一の補完経路を通じて暦の既定値（1
- * 月 1 日）で補完する。負の年（紀元前）は天文学的な連続年数で扱う。
- * 渡される値は暦に対して有効であることを前提とする（`validate` を参照）。
+ * TimePoint をブランド付き整数表現に正規化する。未指定の月日は、共通の補完処理を通じて暦の既定値（1
+ * 月 1 日）で補完する。負の年（紀元前）は天文学的な連続年数で扱う。渡される値は暦に対して
+ * 有効であることを前提とする（`validate` を参照）。
  */
 export function normalize(point: TimePoint, calendar: Calendar): Normalized {
   const c: CompleteTimePoint = complete(point);
@@ -108,9 +108,8 @@ export function normalize(point: TimePoint, calendar: Calendar): Normalized {
 }
 
 /**
- * {@link normalize} の逆変換を行う。年・月・日がすべて確定した CompleteTimePoint を返す。
- * 元の未指定の粒度は意図的に復元できない。往復一致は補完後の完全な値に対して定義される（注意点:
- * 往復一致の基準は補完後の完全値）。
+ * {@link normalize} の逆変換を行う。年・月・日がすべて確定した CompleteTimePoint を返す。元の
+ * 未指定の粒度は意図的に復元できない。往復一致は補完後の完全な値に対して定義される。
  */
 export function denormalize(value: Normalized, calendar: Calendar): CompleteTimePoint {
   let remaining = value as number;

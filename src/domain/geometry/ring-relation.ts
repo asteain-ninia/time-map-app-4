@@ -10,7 +10,7 @@
 // 表現できるため、許容幅が不要になる。1 セルより細い重なりやはみ出しも、そのまま重なり・はみ
 // 出しとして判定する。
 //
-// 座標の格子に載っていない座標（古いファイルの頂点）は、集合演算の入口（./quantize）と同様に格子へ
+// 座標の格子に載っていない座標（手で書き換えたファイルなどの頂点）は、集合演算の入口（./quantize）と同様に格子へ
 // 丸めて判定する。
 //
 // 判定方法: リングの境界を相手の境界との接点で区間に分割する。
@@ -125,8 +125,9 @@ function edgeBlock(cells: GeoRing, from: number, until: number): EdgeBlock {
 }
 
 /**
- * 頂点の配列ごとの {@link EdgeBlock}。海岸線を多くの島と比べるとき、島ごとに海岸の全部を見ずに済ませる（B819）。配列が
- * 使われなくなれば一緒に捨てる。覚えた後に書き替えると古い答えになるので、配列を凍らせて、書き替えを例外にする。
+ * 頂点の配列ごとの {@link EdgeBlock}。海岸線を多くの島と比べるとき、島ごとに海岸全体を走査せずに済ませる（B819）。
+ * 配列が使われなくなれば一緒に破棄される。キャッシュ後に書き替えると結果が古くなるため、配列を凍結し、書き替え時に
+ * 例外が出るようにする。
  */
 const edgeBlocks = new WeakMap<GeoRing, EdgeBlock>();
 
@@ -153,7 +154,7 @@ function anyEdgeNear(cells: GeoRing, box: CellBox, visit: (index: number) => boo
   return cells.length <= MIN_BLOCK_EDGES ? scan(0, cells.length) : search(edgeBlocksOf(cells));
 }
 
-/** 点の上を通るか、点から東への半直線と交わりうる辺の番号。辺の少ないリングでは undefined（全部の辺を見る）。 */
+/** 点の上を通るか、点から東への半直線と交わりうる辺の番号。辺の少ないリングでは undefined（すべての辺を調べる）。 */
 function edgesEastOf(cells: GeoRing, { lon, lat }: WorldCoordinate): readonly number[] | undefined {
   if (cells.length <= MIN_BLOCK_EDGES) return undefined;
   const found: number[] = [];

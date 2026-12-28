@@ -35,7 +35,7 @@ export function installProcessErrorLog(
   });
 }
 
-/** 受け止められなかった例外を、日本語の題名と本文で `show` に知らせる。元の文は診断ログにだけ残る。 */
+/** 未捕捉の例外を、日本語の題名と本文で `show` に通知する。元の文は診断ログにだけ残る。 */
 export function installUncaughtExceptionNotice(
   source: { on(event: 'uncaughtException', listener: () => void): unknown },
   show: (title: string, message: string) => void,

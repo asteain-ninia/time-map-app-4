@@ -33,8 +33,9 @@ function mayBeTerminal(forest: Forest, id: FeatureId): boolean {
 export type TerminalGeometry = Omit<TerminalShape, 'id'>;
 
 /**
- * 世界を一周する輪を持つ面。候補を絞る範囲は、どの周に書かれた相手にも届くよう、東西 3 周分の四角にする。
- * 辺は半周未満に割る（日付変更線をまたぐ形を開く処理が、長い辺を短いほうへ読み替えないように）。
+ * 世界を一周する輪を持つ面。候補を絞る範囲は、どの周に描かれた相手も対象に入るよう、東西 3 周分の
+ * 矩形にする。辺は半周未満に分割する（日付変更線をまたぐ形を開く処理が、長い辺を短い辺として
+ * 解釈しないように）。
  */
 export function worldTerminal(world: WorldArea): TerminalGeometry | undefined {
   if (!world.every(({ outer, holes }) => [outer, ...holes].every(isReadableRing))) return undefined;
@@ -144,7 +145,8 @@ function extract(
     if (cache !== undefined && nextEntries !== undefined) {
       const prior = cache.entries.get(id);
       if (prior !== undefined && (untouched?.(id, feature) === true || cacheEntryStillValid(prior, feature, store))) {
-        // 記録が別の物なら、次の年に記録を引き比べるだけで済むよう、覚えの記録を今の物に替える。
+        // 地物オブジェクトが別のものなら、次の年で参照を比べるだけで済むよう、キャッシュの記録を
+        // 現在のものに差し替える。
         nextEntries.set(id, prior.feature === feature ? prior : { ...prior, feature });
         if (prior.geometry !== undefined) out.push({ id, ...prior.geometry });
         continue;
@@ -175,9 +177,9 @@ function extract(
 
 /**
  * 1 つの末端地物に対する解決結果のキャッシュ。解決時の地物と、その形状が参照した頂点を保持する。
- * どちらも不変なので、記録された形状と頂点の値が等しいかぎり、解決結果は有効である。
- * 点情報、線情報、解決不能、または空のため排他判定の形状を持たない場合は `geometry` を `undefined`
- * にし、再実行時に再解決せず省けるようにする。
+ * どちらも不変なので、記録された形状と頂点の値が等しいかぎり、解決結果は有効である。点情報、
+ * 線情報、解決不能、または空のため排他判定の形状を持たない場合は `geometry` を `undefined` にし、
+ * 再実行時に再解決せず省けるようにする。
  */
 interface CacheEntry {
   readonly feature: Feature;
@@ -211,9 +213,9 @@ function referencedVertexSnapshot(feature: Feature, store: VertexStore): VertexS
   for (const ring of (feature as LeafFeature).shape.rings) {
     for (const vid of ring.vertexIds) {
       const vertex = getVertex(store, vid);
-      // 欠落している頂点はマップに入れずに不在として記録する。
-      // 後の有効性確認も同じストアを調べるため、参照先の頂点が新しく現れるという実際の入力
-      // 変化がない限り、解決不能な末端地物は解決不能のまま維持される。
+      // 欠落している頂点はマップに入れず、存在しないことを表す。後の有効性確認も同じストアを
+      // 調べるため、参照先の頂点が新しく追加されるという実際の入力変化がない限り、解決不能な
+      // 末端地物は解決不能のまま維持される。
       if (vertex !== undefined) byId.set(vid, vertex);
     }
   }

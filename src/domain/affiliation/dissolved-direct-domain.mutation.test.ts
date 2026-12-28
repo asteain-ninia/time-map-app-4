@@ -17,6 +17,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 import { dissolvedStayAt, editDissolvedAt } from './dissolved-direct-domain';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -27,7 +28,7 @@ function entryOf(id: string, year: number, features: readonly Feature[], vertice
 
 /**
  * D の印の無い記録を `plain`（開始年〜終了年の並び）で置き、1900 年からは P の直轄領の記録にする。
- * 州 H が P の下に居るので、P は下位領域を持つ年だけ存在する。
+ * 州 H が P の下にあるので、P は下位領域を持つ年だけ存在する。
  */
 function material(plain: readonly (readonly [number, number | null])[]): readonly FeatureHistory[] {
   const h = leafTile('H', 0, 0, 10, 10, 'P');
@@ -110,6 +111,7 @@ function editMaterial(options: { readonly tailEnd?: number; readonly withW?: boo
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
     ...(options.snapMarks === undefined ? {} : { snapMarks: options.snapMarks }),
   };
 }
@@ -204,6 +206,7 @@ describe('editDissolvedAt — 止まる年から先の戻し方', () => {
       histories: root.histories,
       settings: root.settings,
       baseMap: root.baseMap,
+      uiSettings: DEFAULT_UI_SETTINGS,
     }));
     expect(after.snapMarks).toBeUndefined();
   });

@@ -25,16 +25,13 @@ export const OPACITY_MAX = 1;
 
 /**
  * The per-feature individual override. `null` (= absence in the map) means the
- * feature follows the kind + depth axes. Explicit values override those axes:
+ * feature follows the kind + depth axes:
  *   - `hidden: true` force-hides regardless of kind/depth (個別非表示).
- *   - `hidden: false` is a no-op flag kept for symmetry; visibility still needs
- *     kind/depth to pass. Use the map presence only to carry `emphasized`.
+ *   - `hidden: false` is a no-op; visibility still needs kind/depth to pass.
  */
 export interface IndividualOverride {
   /** Force this feature hidden irrespective of the kind/depth axes. */
   readonly hidden: boolean;
-  /** Emphasize this feature (others dim) — display-only (FR-113 強調). */
-  readonly emphasized: boolean;
 }
 
 /**
@@ -44,9 +41,9 @@ export interface IndividualOverride {
  *   - `kindVisible`     : per-kind-axis visibility (点 / 線 / 面).
  *   - `depthThreshold`  : show features whose derived depth ≤ this value;
  *                         `null` ⇒ no depth filter (all depths pass this axis).
- *   - `individual`      : per-feature overrides (force-hide / emphasize).
+ *   - `individual`      : per-feature overrides (force-hide).
  *   - `opacity`         : the display opacity applied to passing features.
- *   - `emphasisActive`  : true when ANY emphasis is in effect (set/kind/depth/override);
+ *   - `emphasisActive`  : true when ANY emphasis is in effect (set/kind/札/depth);
  *                         when true, non-emphasized features are dimmed.
  *   - `emphasizedKinds` : kind-axes to emphasize (others dim).
  *   - `emphasizedDepth` : emphasize features at/above this depth, or `null`.
@@ -69,8 +66,8 @@ export interface FilterState {
   /** その札を持つ地物を隠す。 */
   readonly hiddenKindLabels: ReadonlySet<string>;
   /**
-   * その札を持つ地物を薄くする。**不透明度は 0.25 固定**（設計書 §E.1 の V5(b)）で、
-   * 強調の減衰と同じ値を使う（`DIM_OPACITY_FACTOR`）。数値入力は出さない。
+   * そのラベルを持つ地物を薄くする。**不透明度は 0.25 固定**（設計書 §E.1 の V5(b)）で、強調の
+   * 減衰と同じ値を使う（`DIM_OPACITY_FACTOR`）。数値入力は出さない。
    */
   readonly dimmedKindLabels: ReadonlySet<string>;
   /** その札を持つ地物を目立たせる（ほかが淡くなる）。 */
@@ -197,8 +194,7 @@ export function setIndividualHidden(
   hidden: boolean,
 ): FilterState {
   const next = new Map(state.individual);
-  const prev = next.get(featureId);
-  next.set(featureId, { hidden, emphasized: prev?.emphasized ?? false });
+  next.set(featureId, { hidden });
   return { ...state, individual: next };
 }
 
@@ -221,8 +217,7 @@ export function setEmphasizedKinds(
 /**
  * Emphasize / un-emphasize ONE feature (FR-113 Phase 2 — 右クリック「この地物を強調」/
  * 「強調を解除」). `emphasizedIds` is THE per-feature emphasis channel the operation UI
- * writes (the {@link IndividualOverride.emphasized} flag is a legacy resolution input with
- * no writer — keeping ONE writable channel is what lets {@link emphasisActive} and
+ * writes (keeping ONE per-feature channel is what lets {@link emphasisActive} and
  * {@link reconcileToLiveFeatures} stay the single truth for「強調中か」).
  *
  * Identity-stable: a no-op write (emphasizing an already-emphasized feature, or clearing a
@@ -268,7 +263,7 @@ export function setEmphasizedDepth(
 }
 
 /**
- * Clear EVERY emphasis channel (set / kind / depth / per-feature override) — others stop
+ * Clear EVERY emphasis channel (set / kind / 札 / depth) — others stop
  * dimming. This is the panel's「強調をすべて解除」escape hatch: ONE action leaves the
  * dimmed-others mode no matter which channel got it there. It is the exact inverse of
  * {@link emphasisActive} — every channel that predicate counts is cleared here, so
@@ -280,23 +275,12 @@ export function setEmphasizedDepth(
  */
 export function clearEmphasis(state: FilterState): FilterState {
   if (!emphasisActive(state)) return state;
-  // Strip the override emphasis flag while PRESERVING each override's `hidden` (個別非表示 is
-  // the visibility axis and must survive「強調をすべて解除」).
-  let individual = state.individual;
-  for (const override of state.individual.values()) {
-    if (!override.emphasized) continue;
-    const next = new Map<FeatureId, IndividualOverride>();
-    for (const [id, o] of state.individual) next.set(id, { ...o, emphasized: false });
-    individual = next;
-    break;
-  }
   return {
     ...state,
     emphasizedKinds: new Set(),
     emphasizedKindLabels: new Set(),
     emphasizedDepth: null,
     emphasizedIds: new Set(),
-    individual,
   };
 }
 
@@ -354,17 +338,7 @@ export function emphasisActive(state: FilterState): boolean {
   if (state.emphasizedIds.size > 0) return true;
   if (state.emphasizedKinds.size > 0) return true;
   if (state.emphasizedKindLabels.size > 0) return true;
-  if (state.emphasizedDepth !== null) return true;
-  // The per-feature override flag is a FOURTH emphasis channel (a legacy resolution input
-  // with no writer today). It MUST be counted here: `resolveFeatureDisplay` dims others
-  // for it and `isFilterInert` treats it as non-inert, so leaving it out made「強調中か」
-  // two different predicates — a state that visibly dims others while `clearEmphasis` and
-  // the panel's「強調をすべて解除」button both consider it inert (no escape hatch). ONE
-  // predicate over ALL FOUR channels (教訓 5.29 単一判定).
-  for (const override of state.individual.values()) {
-    if (override.emphasized) return true;
-  }
-  return false;
+  return state.emphasizedDepth !== null;
 }
 
 /**
@@ -391,7 +365,7 @@ export function clearIndividualOverrides(state: FilterState): FilterState {
  * FilterState (全表示・不透明度1.0・強調なし) never regresses the hot draw path.
  *
  * Inert iff: opacity is full AND no depth axis AND every kind visible AND no
- * emphasis (set/kind/depth or per-feature) AND no per-feature force-hide.
+ * emphasis AND no per-feature force-hide.
  */
 export function isFilterInert(state: FilterState): boolean {
   if (state.opacity !== OPACITY_MAX) return false;
@@ -402,8 +376,8 @@ export function isFilterInert(state: FilterState): boolean {
   for (const axis of ALL_FEATURE_KIND_AXES) {
     if (!state.kindVisible[axis]) return false;
   }
-  // `emphasisActive` now covers ALL FOUR emphasis channels including the per-feature
-  // override flag, so the loop below only has to check the VISIBILITY axis (個別非表示).
+  // `emphasisActive` covers every emphasis channel, so the loop below only has to check the
+  // VISIBILITY axis (個別非表示).
   if (emphasisActive(state)) return false;
   for (const override of state.individual.values()) {
     if (override.hidden) return false;

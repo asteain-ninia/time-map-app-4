@@ -40,9 +40,9 @@ export interface VertexDivergence {
   /** 利用者が編集した地物の名前。 */
   readonly featureName: string;
   /**
-   * 食い違う頂点を引いている地物が、編集した地物の子孫なら、その名前（集約地物を延ばして、その
-   * 下位領域の頂点が食い違う形。B131 の審査 5）。子孫でなければ `null`（同じ上位領域の直轄領などは
-   * 「下位領域」と呼ばず、相手として言う。B419）。
+   * 食い違う頂点を参照している地物が、編集した地物の子孫ならその名前（集約地物を延ばして、その
+   * 下位領域の頂点が食い違うケース。B131 の審査 5）。子孫でなければ `null`（同じ上位領域の
+   * 直轄領などは「下位領域」と呼ばず、相手として表示する。B419）。
    */
   readonly partName: string | null;
   /** 同じ頂点を別の座標で持っている側の地物の名前。 */
@@ -77,7 +77,10 @@ function isDescendantAt(
   return walk.cycle.includes(ancestorId) || descendantIds(forest, ancestorId).includes(feature.id);
 }
 
-/** `at` に効いている `histories` の錨のうち、持ち主がその年に存在する（`existingOwners`）どれか 2 つが、`id` の頂点を別の座標で持っているか。 */
+/**
+ * `at` に適用されている `histories` の歴史の錨のうち、持ち主がその年に存在する（`existingOwners`）いずれか 2 つが、
+ * `id` の頂点を別の座標で持っているかどうかを判定する。
+ */
 function divergesAt(
   histories: readonly FeatureHistory[],
   at: TimePoint,
@@ -98,8 +101,9 @@ function divergesAt(
 }
 
 /**
- * 書き換えた系列（結果の側で確定済みと別のオブジェクト）と持ち主が `alsoSeed` にある系列と、それらのどこかの錨と
- * 頂点 id を共有する系列。結果の側と確定済みの側をそれぞれ返す。頂点の表は錨ごとに 1 度だけ見る。
+ * 次のいずれかに該当する系列を、結果側と確定済み側のそれぞれについて返す。(1) 書き換えた系列（結果側で
+ * 確定済みとは別のオブジェクト）、(2) 持ち主が `alsoSeed` に含まれる系列、(3) それらのいずれかの歴史の錨と頂点
+ * id を共有する系列。頂点の表は歴史の錨ごとに 1 度だけ参照する。
  */
 function historiesSharingVertices(
   committed: DomainRoot,
@@ -257,8 +261,9 @@ export function vertexDivergencesIntroduced(
         if (other === mine) continue;
         const ids = differingIds(mine, other);
         if (ids.length === 0) continue;
-        // その年に存在する持ち主どうしだけを比べる（開くときの検査と同じ範囲。`existence.ts` の決まり 5）。存在の断面は、
-        // 頂点の違う組が見つかった年にだけ作る（普通の編集や記録上の食い違いが無い年には作らない）。
+        // その年に存在する持ち主どうしだけを比較する（開くときの検査と同じ範囲。`existence.ts` の決まり 5）。存在する
+        // 持ち主の一覧は、頂点が異なる組が見つかった年にだけ作成する（通常の編集や記録上の食い違いがない年には
+        // 作成しない）。
         existingResultOwners ??= existingOwnersOf(result);
         if (!existingResultOwners.has(current.ownerId) || !existingResultOwners.has(peer.ownerId)) continue;
         existingCommittedOwners ??= existingOwnersOf(committed);

@@ -24,14 +24,14 @@ import { getVertex } from '../../../domain/vertex';
 import type { Camera as RenderCamera } from '../../../render/camera';
 import type { MountStore } from './shared';
 
-// HB3-9 描画観測フック（__E2E__）。不具合調査の教訓「Behavioral E2E standard」により、
-// 描画だけの不具合（ハンドルが描画されないなど）をポインター操作によるテストで検出できるよう、
-// 実際の描画を観測するテストが必要になる。合成された近道のテストでは検出できない。
-// そのため、(a) 現在のアクティブ地物 ID、(b) 現在のアクティブツール ID（ツールバーの aria-pressed
-// なツール）、(c) 直前に描画したフレームの種別ごとの描画要素数（handle / label / preview / shape /
-// point / line）、(d) 現在のツールプレビューの有無を反映する読み取り専用の window フックを
-// 公開する。これは状態の実体を持たず、ストアと直前に構成したフレームの内容をそのまま
-// 反映したものである（技術方針 2.5）。`frame` はホストの onFrameComposed で更新する。
+// HB3-9 描画観測フック（__E2E__）。不具合調査の教訓「Behavioral E2E standard」により、描画だけの
+// 不具合（ハンドルが描画されないなど）をポインター操作によるテストで検出できるよう、実際の描画を
+// 観測するテストが必要になる。これは、実操作を省いた簡略なテストでは検出できない。そのため、(a)
+// 現在のアクティブ地物 ID、(b) 現在のアクティブツール ID（ツールバーの aria-pressed なツール）、(c)
+// 直前に描画したフレームの種別ごとの描画要素数（handle / label / preview / shape / point / line）、
+// (d) 現在のツールプレビューの有無を反映する読み取り専用の window フックを公開する。これは状態の
+// 実体を持たず、ストアと直前に構成したフレームの内容をそのまま反映する（技術方針 2.5）。`frame` は
+// ホストの onFrameComposed で更新する。
 export type E2EFrameSummary = {
   handle: number;
   label: number;
@@ -85,22 +85,22 @@ export function createMountObservation(
   // HB-1 観測フックの取り付け先。`createAddHostPorts` は初回描画時にフックの初期値を設定するため
   // 同期的に `onCameraChange` を呼ぶ。そのため、レンダラー作成より先に解決しておく。
   // 未定義のままそのコールバック内で `hookTarget` を参照すると、TDZ の ReferenceError でマウントが
-  // クラッシュする。ポインターとホイールのリスナーは地図入力層に取り付ける（教訓 5.14）。
-  // まだ存在しない場合は防御的にキャンバスのマウント要素を代わりの値として使う。
+  // クラッシュする。ポインターとホイールのリスナーは地図入力層に取り付ける（教訓 5.14）。まだ
+  // 存在しない場合は、念のためキャンバスのマウント要素を代わりに使う。
   const inputLayer = el.parentElement?.querySelector<HTMLElement>(
     '[data-testid="map-input-layer"]',
   );
   const hookTarget: HTMLElement = inputLayer ?? el;
 
   // 地図セル（.map-area）。キャンバスのマウント要素、入力層、オーバーレイ層の祖先要素である。
-  // レビュー修正により、FR-111 のカーソル座標表示のフックは入力層ではなくここに取り付ける。
-  // ツールの入力ブリッジ（追加 / 切断 / 併合 / 再所属 / 測量）は入力層の兄弟要素として上に
-  // 重なっている。そのため、入力層に付けるとブリッジ上の移動が入力層に届かず、
-  // ブリッジに入った時点で入力層の `pointerleave` が発火し、測量（FR-16）や作図など座標が最も必要な
-  // モードで表示が消えてしまう。地図セルに付ければ、どの層の上の移動もバブリングして届き、
-  // `pointerleave` はポインターが実際に地図セルを出たときだけ発火する。
-  // これにより「地図の上か否か」を地図領域そのものに対して一度だけ判定でき、
-  // 新しいツールオーバーレイもツールごとの結線漏れなしに自動で対象になる（教訓 5.7 部分結線禁止）。
+  // レビュー修正により、FR-111 のカーソル座標表示のフックは入力層ではなくここに取り付ける。ツールの
+  // 入力ブリッジ（追加 / 切断 / 併合 / 再所属 / 測量）は入力層の兄弟要素として上に重なっている。
+  // そのため、入力層に付けるとブリッジ上の移動が入力層に届かず、ブリッジに入った時点で入力層の
+  // `pointerleave` が発火し、測量（FR-16）や作図など座標が最も必要なモードで表示が消えてしまう。
+  // 地図セルに付ければ、どの層の上の移動もバブリングして届き、`pointerleave` はポインターが実際に
+  // 地図セルを出たときだけ発火する。これにより「地図の上か否か」を地図領域そのものに対して一度だけ
+  // 判定でき、新しいツールオーバーレイも、ツールごとの接続漏れなく自動で対象になる（教訓 5.7
+  // 部分結線禁止）。
   const mapCell: HTMLElement = el.parentElement ?? hookTarget;
 
   /** 現在のカメラの移動量（pan）とズームを観測フックへ反映する。 */
@@ -112,21 +112,20 @@ export function createMountObservation(
     hookTarget.dataset['zoom'] = String(camera.zoom);
     // 根本修正（不具合調査: 分割ツールの固定円半径と閉線判定が初期 zoom のまま古い
     // 値になっていた）。描画カメラのすべての変更を U16 ストアのカメラ状態へ反映する（技術方針 2.5:
-    // カメラ状態はセッションストアが保持する）。初回描画時の FR-11 全体表示、
-    // サイズ 0 から計測後の再調整、writeCamera を通るすべてのパンやホイール操作について、
-    // これが唯一の反映経路である。これにより、store.camera を購読する側（U26 分割ツールの固定円
-    // 半径と閉線判定の zoom プロパティ）は常にレンダラーの実際の zoom を受け取る。
-    // 初回操作まで実際の全体表示の zoom とずれていた DEFAULT_CAMERA.zoom=1 の仮の値は参照しない
-    // （二重真実源を作らない、教訓 5.29）。ストアの Camera には panX / panY もあるため、
-    // 描画カメラが持つ 3 つの変換フィールドだけを更新する。
+    // カメラ状態はセッションストアが保持する）。初回描画時の FR-11 全体表示、サイズ 0 から計測後の
+    // 再調整、writeCamera を通るすべてのパンやホイール操作について、これが唯一の反映経路である。
+    // これにより、store.camera を購読する側（U26 分割ツールの固定円半径と閉線判定の zoom
+    // プロパティ）は常にレンダラーの実際の zoom を受け取る。初回操作まで実際の全体表示の zoom
+    // とずれていた DEFAULT_CAMERA.zoom=1 の仮の値は参照しない（状態の二重管理を避ける、教訓
+    // 5.29）。ストアの Camera には panX / panY もあるため、描画カメラが持つ 3 つの変換
+    // フィールドだけを更新する。
     const s = store.getState();
     const cur = s.camera;
     // カメラ変更 1 回につきストア更新は 1 回に抑える。`updateCamera` は同じ set() 内で `centerLon`
-    // をトップレベルの FR-12 の経度状態へも反映する（store.ts）。
-    // これにより、最も頻繁に呼ばれるパンやホイール操作で購読通知が updateCamera と setCenterLon の
-    // 2 回ではなく 1 回で済む。この条件分岐は centerLon の反映も兼ねる。
-    // カメラのフィールドが変わっていなければ centerLon（camera.centerLon と等しい）も
-    // 変わっていないため、書き込みは不要である。
+    // をトップレベルの FR-12 の経度状態へも反映する（store.ts）。これにより、最も頻繁に呼ばれる
+    // パンやホイール操作で購読通知が updateCamera と setCenterLon の 2 回ではなく 1 回で済む。この
+    // 条件分岐は centerLon の反映も兼ねる。カメラのフィールドが変わっていなければ centerLon
+    // （camera.centerLon と等しい）も変わっていないため、書き込みは不要である。
     if (
       cur.zoom !== camera.zoom ||
       cur.centerLon !== camera.centerLon ||
@@ -203,15 +202,14 @@ export function createMountObservation(
         return new Set(drawn.map((f) => f.id)).size;
       },
       /**
-       * FR-113 Phase 2: 描画された各地物の実際の塗り色を、地物 ID をキーとして返す。
-       * 地図描画と同じ buildCommittedFeatures（現在のフィルターを含む）と、レンダラー自身の
-       * `activeColor` 規則（強調時は `style.selectedColor`、それ以外は fill）で算出する。
-       * FR-113 の不透明度は文字列に反映済みであり、完全不透明なら `#rrggbb`、
-       * 薄くした状態なら `rgba(…)` になる。これにより、振る舞いを確認する E2E はストアではなく
-       * 実際の描画バッチから「強調した地物以外が淡くなる」ことを検証できる。
-       * また、`style.fill` の反映だけでは検出できない、強調した地物が選択色で塗り直される回帰も
-       * 検出できる。これは読み取り専用の観測であり、変換自体は Vitest で検証された純粋関数
-       * `drawnFeatureFills` が行う。
+       * FR-113 Phase 2: 描画された各地物の実際の塗り色を、地物 ID をキーとして返す。地図描画と同じ
+       * buildCommittedFeatures（現在のフィルターを含む）と、レンダラー自身の `activeColor` 規則
+       * （強調時は `style.selectedColor`、それ以外は fill）で算出する。FR-113 の不透明度は文字列に
+       * 反映済みであり、完全不透明なら `#rrggbb`、薄くした状態なら `rgba(…)` になる。これにより、
+       * 振る舞いを確認する E2E はストアではなく実際の描画バッチから「強調した地物以外が淡くなる」
+       * ことを検証できる。また、`style.fill` の反映だけでは検出できない、強調した地物が選択色で塗り
+       * 直される回帰も検出できる。これは読み取り専用の観測であり、変換自体は Vitest で検証された
+       * 純粋関数 `drawnFeatureFills` が行う。
        */
       getDrawnFeatureFills: (): Record<string, string> => {
         const s = store.getState();

@@ -43,7 +43,7 @@ export function isGridSpacing(spacing: number): spacing is GridSpacingDeg {
 
 /**
  * 任意の `spacing` を許可された間隔にする。許可された値ならそのまま返し、それ以外は既定の 10° を
- * 返す（近い値への丸めはしない）。有効な間隔の規則をこの関数に集約し、古い設定値から一覧外の間隔が
+ * 返す（近い値への丸めはしない）。有効な間隔の規則をこの関数に集約し、一覧外の設定値から一覧外の間隔が
  * 生じないようにする（教訓 5.18: 不正な値はそのまま保持せず、名前付きの既定値にする）。
  */
 export function coerceGridSpacing(spacing: number): GridSpacingDeg {

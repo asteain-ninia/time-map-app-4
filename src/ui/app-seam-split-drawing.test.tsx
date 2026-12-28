@@ -1,6 +1,6 @@
-// 日付変更線をまたぐ形を、［0度中心］で地図の左右の端に分けて打っても、［180度中心］で続けて打ったときと、下見も
-// 確定した結果も同じになること。隣り合う 2 点は、いつも短いほうでつなぐ。面・線の追加、輪郭の道具の飛び地と穴、
-// 穴あけ、分割の開いた線と閉じた線を、App の画面の配線で通す。
+// 日付変更線をまたぐ形を、［0度中心］で地図の左右の端に分けて打っても、［180度中心］で続けて打ったときと、
+// プレビューも確定結果も同じになることを確認する。隣り合う 2 点は、常に短いほうでつなぐ。面・線の追加、輪郭
+// ツールの飛び地と穴、穴あけ、分割の開いた線と閉じた線を、App の画面操作を通して確認する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -135,10 +135,12 @@ interface Drawing {
   readonly finish: (app: AppBench, onMap: (lon: number) => number) => Promise<void>;
 }
 
-/** jsdom は画面を実際には描かない。この検査では描画の待ち口だけを進める。
- * 1 フレームで予約済みのコールバックをまとめ、そこから新しく予約したものは
- * 次のタスクで呼ぶ。実際の App・描画スケジューラ・Canvas2D レンダラーはそのまま。
- * フレームの時刻だけ単調に進めるので、FPS の関門も素通りさせない。 */
+/**
+ * jsdom は画面を実際には描かない。この検査では描画の待機処理だけを進める。1 フレームで予約済みの
+ * コールバックをまとめ、そこから新しく予約されたものは次のタスクで呼ぶ。実際の App・描画
+ * スケジューラ・Canvas2D レンダラーはそのまま使う。フレームの時刻だけ単調に進めるため、FPS の
+ * 制限もそのまま働く。
+ */
 function installTestFrames(): () => void {
   const pending = new Map<number, FrameRequestCallback>();
   let handle = 0;
@@ -177,8 +179,10 @@ function installTestFrames(): () => void {
   };
 }
 
-/** ポインタの更新と、それに続く地図の描き直しを別々の描画フレームで通す。
- * 60ms の経過を待つのではなく、検査台の描画フレームを待つ。 */
+/**
+ * ポインタの更新と、それに続く地図の描き直しを別々の描画フレームで実行する。60ms の経過を
+ * 待つのではなく、テスト環境の描画フレームを待つ。
+ */
 async function waitForPaint(): Promise<void> {
   for (let i = 0; i < 2; i += 1) {
     await act(async () => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));

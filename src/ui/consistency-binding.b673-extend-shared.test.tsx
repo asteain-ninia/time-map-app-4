@@ -43,6 +43,7 @@ import { ANCHOR_INTERVAL_OP, buildChangeStartIntent, buildSetEndIntent } from '.
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { splitOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(false, '#111111', '#222222', '#333333');
@@ -73,7 +74,10 @@ function face(id: string, points: readonly (readonly [string, number, number])[]
   return { feature, vertices };
 }
 
-/** 四角 (w..e)×(s..n)。角の頂点の id は座標から決める（隣り合う四角は同じ角を同じ id で引く）。`own` の角は自分だけの id にする。 */
+/**
+ * 四角 (w..e)×(s..n)。角の頂点の id は座標から決める（隣り合う四角は同じ角を同じ id で参照する）。`own` の角は
+ * 自分だけの id にする。
+ */
 function box(id: string, w: number, e: number, s: number, n: number, name = id, own: readonly string[] = []): Face {
   const corner = (x: number, y: number): readonly [string, number, number] => {
     const shared = `g${String(x)}_${String(y)}`;
@@ -116,6 +120,7 @@ class Session {
       histories,
       settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
   private leafAt(when: When, id: string): LeafFeature {

@@ -29,8 +29,8 @@ import { recordedPoleSpan, type RecordedPoleSpan } from './pole-span';
 import { circlingRing, isReadableRing } from './world-ring';
 
 /**
- * 地図の端・極の行とみなす近さ（度）。ほかの形式から取り込んだ面では、右の端が 179.994 度だったり、角が丸めた点に
- * なっていたりする。
+ * 地図の端・極の行とみなす近さ（度）。ほかの形式から取り込んだ面では、右の端が 179.994 度だったり、角が丸められた
+ * 点になっていたりする。
  */
 const FRAME_REACH_DEG = 0.1;
 
@@ -61,7 +61,8 @@ function ringWithoutMapFrame(ring: Ring, coordinateOf: CoordinateOf, prefers: (i
   const fromPole = points.map(({ lat }) => (side === POLE_SIDE.North ? POLE_LAT - lat : POLE_LAT + lat));
   if (fromPole.some((deg) => 2 * POLE_LAT - deg <= FRAME_REACH_DEG)) return null;
 
-  // 極の行は 1 続き。その次の頂点から輪を並べ直すと、右か左の端・海岸線・反対の端・極の行の順になる。
+  // 極の行はひと続き。その次の頂点から輪を並べ直すと、右か左の端・海岸線・反対の端・極の行の
+  // 順になる。
   const inRow = fromPole.map((deg) => deg <= FRAME_REACH_DEG);
   const rowEnds = inRow.flatMap((here, i) => (here && !inRow[(i + 1) % n]! ? [i] : []));
   if (rowEnds.length !== 1) return null;
@@ -95,8 +96,9 @@ function ringWithoutMapFrame(ring: Ring, coordinateOf: CoordinateOf, prefers: (i
 }
 
 /**
- * 地図の端まで下ろした輪を、全部、一周の輪郭に変換した形。1 本も無ければ null。海岸線の頂点・輪の id・穴の親は変えない。
- * 左右の端の同じ位置にある 2 つの頂点は 1 つにする。`prefers` が真の頂点（ほかの地物も引く頂点）を残す。
+ * 地図の端まで下ろした輪をすべて一周の輪郭に変換した形。1 本も無ければ null。海岸線の頂点・輪の id・穴の親は
+ * 変えない。左右の端の同じ位置にある 2 つの頂点は 1 つにする。`prefers` が真の頂点（ほかの地物からも参照される頂点）
+ * を残す。
  */
 export function convertedToCircling(
   shape: Shape,
@@ -113,8 +115,8 @@ export function convertedToCircling(
 }
 
 /**
- * 土地になる側を反対にした形。輪が一周の領土 1 本だけの形でなければ null（ほかの輪が外周に収まらなくなる）。世界の全部の
- * 反対は土地が無いので、これも null。
+ * 土地になる側を反対にした形。輪が一周の領土 1 本だけの形でなければ null（ほかの輪が外周に収まらなくなる）。
+ * 世界全体の反対は土地が無いため、これも null。
  */
 export function flippedCircling(shape: Shape): Shape | null {
   const [ring, ...others] = shape.rings;
@@ -122,7 +124,10 @@ export function flippedCircling(shape: Shape): Shape | null {
   return createShape([withContour(ring, ring.vertexIds, oppositeSide(ring.circlingSide))]);
 }
 
-/** 普通の領土 1 本だけの形が、北極から南極まで届くなら、その土地の側。ほかの輪があれば、反対側で収まらないので null。 */
+/**
+ * 普通の領土 1 本だけの形が、北極から南極まで届くなら、その土地の側。ほかの輪があれば、反対側にすると収まらないので
+ * null。
+ */
 function poleSpanOf(shape: Shape, coordinateOf: CoordinateOf): RecordedPoleSpan | null {
   const [ring, ...others] = shape.rings;
   if (ring === undefined || others.length > 0 || ring.circlingSide !== undefined) return null;

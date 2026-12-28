@@ -19,9 +19,9 @@ export function useAppE2eHarness(
   store: ReturnType<typeof createSessionStore<DomainRoot>>,
   statusMessages?: Pick<StatusMessageStore, 'clear'>,
 ): void {
-  // 合成データの投入は実機の読み込み・新規と同じく、状態行を消してから反映する（B223）。
-  // 消さないと、反映で捨てた打ちかけの知らせ（noticeAfter）が前の文の後ろに続く。
-  // 捨てる知らせは反映後の effect で出るので、消すのは反映の前でよい。
+  // 合成データの投入は実機の読み込み・新規作成と同じく、ステータス行を消してから反映する（B223）。
+  // 消さないと、反映時に破棄した未処理の通知（noticeAfter）が前のメッセージの後ろに続く。破棄の
+  // 通知は反映後の effect で出るため、消去は反映の前でよい。
   const reflectSynthetic = useCallback(
     (project: DomainRoot) => {
       statusMessages?.clear();
@@ -29,10 +29,10 @@ export function useAppE2eHarness(
     },
     [store, statusMessages],
   );
-  // E2E 専用の規模観測（T-2）。受け入れ条件が実データの規模で書かれている（775 地物・
-  // 表示名の重複 12 件・2,230 頂点の地物・錨 689 件）のに、そのどれも画面からは数えられない
-  // ——一覧の行は名前しか運ばず、頂点数はどこにも出ない。ドメインの値をそのまま数える口を
-  // 1 つだけ開ける。E2E ブリッジが無い本番ビルドでは何も生えない（登録が no-op になる）。
+  // E2E 専用の規模観測（T-2）。受け入れ条件が実データの規模で書かれている（775 地物・表示名の重複
+  // 12 件・2,230 頂点の地物・錨 689 件）のに、そのどれも画面からは数えられない。一覧の行には
+  // 名前しか含まれず、頂点数はどこにも表示されないためである。ドメインの値をそのまま集計する口を 1
+  // つだけ設ける。E2E ブリッジが無い本番ビルドでは何も追加されない（登録が no-op になる）。
   useEffect(
     () =>
       registerE2eHarnessAction(globalThis, 'getProjectStats', () =>
@@ -41,10 +41,10 @@ export function useAppE2eHarness(
     [store],
   );
 
-  // 増分 4: **5,000 行の合成データ**の投入口（T-2）。受け入れ条件が「5,000 行で台帳の
-  // DOM ノードが 20 個以下」なので、その規模を実アプリで作れないと測れない。読み込みと
-  // 同じ 1 本（`reflectLoadedProject`）を通すので、載ったあとの画面は「開いたとき」と
-  // まったく同じ状態になる（一覧の絞り込み・束・選択も捨てられる）。
+  // 増分 4: **5,000 行の合成データ**の入口（T-2）。受け入れ条件が「5,000 行で台帳の DOM ノードが 20
+  // 個以下」なので、その規模を実アプリで作れないと測れない。読み込みと同じ処理
+  // （`reflectLoadedProject`）を通すので、読み込んだあとの画面は「開いたとき」とまったく同じ
+  // 状態になる（一覧の絞り込み・束・選択もリセットされる）。
   useEffect(
     () =>
       registerE2eHarnessAction(globalThis, 'loadSyntheticProject', (count) => {

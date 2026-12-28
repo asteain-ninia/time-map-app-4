@@ -72,8 +72,8 @@ import { isVertexDivergence } from './vertex-divergence-gate';
 export const RING_HIERARCHY_GATE_KIND = 'ring-hierarchy' as const;
 
 /**
- * 壊れ方の大づかみな分類（文の言い方を選ぶのに使う）。U07 の違反の種類と、違反した環が
- * 穴か飛び地かから決める。
+ * 壊れ方の大まかな分類（メッセージの文言を選ぶのに使う）。U07 の違反の種類と、違反した環が穴か飛び
+ * 地かによって決まる。
  */
 export const RING_BREAK = {
   /** 穴と穴が交わる・重なる。 */
@@ -88,6 +88,7 @@ export const RING_BREAK = {
   Other: 'other',
   /** 1 本の輪が自分自身と交わる（FR-32）。 */
   SelfCross: RING_FLAW_DETAIL.SelfCross,
+  Reversed: 'reversed-ring',
   /** 1 本の輪に長さ 0 の辺ができる（FR-32）。 */
   ZeroLengthEdge: RING_FLAW_DETAIL.ZeroLengthEdge,
   /** 1 本の輪の頂点が全部一直線に並んで、面積が無くなる（B409）。 */
@@ -152,6 +153,7 @@ const BREAK_PHRASE: Readonly<Record<RingBreak, string>> = {
   [RING_BREAK.EnclaveLeavesHole]: RING_BREAK_PHRASE_TEXT.enclaveLeavesHole,
   [RING_BREAK.Other]: RING_BREAK_PHRASE_TEXT.other,
   [RING_BREAK.SelfCross]: RING_BREAK_PHRASE_TEXT.selfCross,
+  [RING_BREAK.Reversed]: RING_BREAK_PHRASE_TEXT.reversed,
   [RING_BREAK.ZeroLengthEdge]: RING_BREAK_PHRASE_TEXT.zeroLengthEdge,
   [RING_BREAK.NoArea]: RING_BREAK_PHRASE_TEXT.noArea,
   [RING_BREAK.LineZeroLengthEdge]: RING_BREAK_PHRASE_TEXT.lineZeroLengthEdge,
@@ -172,9 +174,9 @@ function isLeaf(feature: { readonly kind: string }): feature is LeafFeature {
 }
 
 /**
- * 環が 2 つ以上ある面だけが、環どうしの関係（包含・交差・重なり）を持つ。外周 1 つだけの
- * 面は調べても違反が出ないので、ここで飛ばす（実データの大半はこれで、確定のたびに
- * 全頂点を引き直す費用を払わずに済む）。
+ * 環が 2 つ以上ある面だけが、環どうしの関係（包含・交差・重なり）を持つ。外周 1 つだけの面は
+ * 調べても違反が出ないため、ここでスキップする（実データの大半はこれに該当し、確定のたびに全頂点を
+ * 再取得するコストを避けられる）。
  */
 function hasRingRelations(feature: LeafFeature): boolean {
   return feature.shape.rings.length >= 2;

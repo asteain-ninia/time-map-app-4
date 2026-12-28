@@ -9,7 +9,7 @@
 // 純粋（I/O・時計・乱数なし）。
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { foldedCoordinate, LONGITUDE_PERIOD } from '../geo/seam';
+import { storedCoordinate, LONGITUDE_PERIOD } from '../geo/seam';
 import { longEdgeSplitPoints, placedShortWay } from '../geo/long-edge';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { QUANTIZE_SCALE, quantizeScalar } from '../geometry/quantize';
@@ -85,8 +85,8 @@ const sideOf = (deg2: number): SpanSide => (deg2 > 0 ? SPAN_SIDE.Left : SPAN_SID
 const isNarrow = (deg2: number): boolean => Math.abs(deg2) < WORLD_DEG2 / 2;
 
 /**
- * 極の点を、`sweeps` の向きを表す点へ置き替える。両隣の経線の上の極の点は、確定の手続き（`align-pole-corners.ts`）が、隣の
- * 面情報と共有する番号を選んで足すので、ここでは間の点だけを置く。
+ * 極の点を、`sweeps` の向きを表す点に置き換える。両隣の経線の上の極の点は、確定処理（`align-pole-corners.ts`）が、
+ * 隣の面情報と共有する番号を選んで足すので、ここでは間の点だけを置く。
  */
 function withSweeps<P extends Placed>(vertices: readonly P[], sweeps: Sweeps, added: (coordinate: WorldCoordinate) => P): P[] {
   const between = new Map<number, WorldCoordinate[]>();
@@ -166,6 +166,6 @@ export function recordedPoleSpan(stored: readonly WorldCoordinate[]): RecordedPo
     narrow: Math.abs(recorded.deg2 + opposite.deg2) < SAME_DEG2 ? null : isNarrow(recorded.deg2),
     flipped: withSweeps<{ readonly coordinate: WorldCoordinate; readonly index: number }>(
       indexed, opposite, (coordinate) => ({ coordinate, index: -1 }),
-    ).map(({ coordinate, index }) => (index < 0 ? foldedCoordinate(coordinate) : index)),
+    ).map(({ coordinate, index }) => (index < 0 ? storedCoordinate(coordinate) : index)),
   };
 }

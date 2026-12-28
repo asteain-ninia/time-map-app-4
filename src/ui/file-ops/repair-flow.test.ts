@@ -21,6 +21,7 @@ import {
 import {
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   singleAnchorHistory,
   squareLeaf,
 } from '../../domain/persistence/fixtures';
@@ -68,6 +69,7 @@ function projectWithMissingVertex(): DomainProject {
       source: '@preset/equirectangular-world',
       meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
     },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -143,9 +145,9 @@ describe('applyChosenRepairs (教訓 5.22 / 受け入れ基準 3)', () => {
   });
 });
 
-// 修復が狙った行を消しても、新しい食い違いを作ったなら「直った」と言わない（受け入れ基準 5）。
-// 集約地物のただ 1 つの下位領域が頂点を欠いていて、その下位領域を除外すると、集約地物はどの年にも
-// 存在しなくなる（修復の前には無かった行）。
+// 対象の行を修復して消しても、新たな食い違いが生じた場合は「直った」とみなさない（受け入れ基準
+// 5）。集約地物のただ 1 つの下位領域が頂点を欠いており、その下位領域を除外すると、集約地物はどの
+// 年にも存在しなくなる（修復前には無かった行）。
 describe('applyChosenRepairs — a repair that manufactures a NEW inconsistency is not Applied', () => {
   function aggregateWithMissingVertexChild(): DomainProject {
     const child = squareLeaf('bh-child', '子', 0, 0);
@@ -163,6 +165,7 @@ describe('applyChosenRepairs — a repair that manufactures a NEW inconsistency 
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 

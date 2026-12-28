@@ -22,6 +22,7 @@ import {
   CAL,
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   singleAnchorHistory,
 } from '../persistence/fixtures';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
@@ -64,6 +65,7 @@ const project = (histories: FeatureHistory[]): DomainProject => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 const twoHistories = (): DomainProject =>
@@ -393,9 +395,9 @@ describe('applyEditProposal — 辺に足した頂点を、その辺を共有す
   });
 
   it('共有先の id を隣が既にどこかで引いているなら、隣の記録は同じ値のまま（押した年に錨を立てず、後ろの錨も書き換えない）', () => {
-    // B は 0 年と 1000 年の錨のどちらでも t を別の所で引き、辺 s1–s2 も持つ。500 年に A の辺へ足して t に吸着させる。
-    // 並べる手順は並びに既にある id を飛ばすので、輪の中身だけ見ると守りが無くても同じになる。守りが無いと、
-    // 何も入らないのに B の 500 年に錨が増え、1000 年の錨が同じ中身の新しい値に替わる。
+    // B は 0 年と 1000 年の歴史の錨のどちらでも t を別の箇所で参照し、辺 s1–s2 も持つ。500 年に A の辺へ追加して t
+    // に吸着させる。並べる手順はすでに並びにある id を飛ばすため、輪の中身だけ見るとガードがなくても同じになる。
+    // ガードがないと、何も追加されないのに B の 500 年に歴史の錨が増え、1000 年の錨が同じ内容の新しい値に置き換わる。
     const t = v('t', 20, 5);
     const bWithT = leaf('B', ['s1', 'b1', 't', 'b2', 's2']);
     const root = project([

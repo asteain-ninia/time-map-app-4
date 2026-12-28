@@ -32,6 +32,7 @@ import { FEATURE_KIND_AXIS } from './axes';
 import { DisplayOptions } from './DisplayOptions';
 import { DIM_OPACITY_FACTOR } from './visibility';
 import { FILTER_STRINGS } from './strings';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 interface TestDomain {
   readonly tag: string;
@@ -53,6 +54,7 @@ function emptyProject(): DomainRoot {
       source: 's',
       meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
     },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

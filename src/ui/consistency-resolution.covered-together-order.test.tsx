@@ -1,6 +1,6 @@
-// 残すと選んだ複数の地物が合わせて全部覆う地物の存在を切るとき（B668）の、判定する年・行の並ぶ順番・境の後始末
-// （B679・B680・B681）。形を変える編集の確定（重なりの検出から［適用］まで）を本物の部品で通す。行の並ぶ順番を変える
-// 比較だけは、検出した重なりを並べ替えて削りへ直接渡す。
+// 残すと選んだ複数の地物が合わせて全部を覆う地物の存在を切るとき（B668）の、判定する年・行の並び順・境界の後始末
+// （B679・B680・B681）を確かめる。形を変える編集の確定（重なりの検出から［適用］まで）を実際の部品で通す。行の並び
+// 順を変える比較だけは、検出した重なりを並べ替えて削り処理へ直接渡す。
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
@@ -15,7 +15,7 @@ import { difference, isOk, type GeoMultiPolygon } from '../domain/geometry/index
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -74,7 +74,7 @@ const country = (id: string): FeatureHistory => ({
   },
 });
 
-const rootOf = (...histories: FeatureHistory[]): DomainRoot => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP });
+const rootOf = (...histories: FeatureHistory[]): DomainRoot => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS });
 
 const portsOf = (root: DomainRoot) => {
   let n = 0;
@@ -92,7 +92,10 @@ const rowOf = (conflict: Conflict, ranking: readonly string[]): ResolutionRow =>
   return { conflict, resolution: { conflictId: conflict.id, priorityFeatureId: keep.featureId, adjustFeatureId: trim.featureId } };
 };
 
-/** 地物 `target` の編集として頂点を動かす。重なりを聞かれた所で止まった結果（試しの状態と組）と、最後まで進める口を返す。 */
+/**
+ * 地物 `target` の編集として頂点を動かす。重なりの確認で止まった結果（試しの状態と組）と、最後まで進めるための関数を
+ * 返す。
+ */
 function moveVertices(
   root: DomainRoot,
   target: string,
@@ -148,8 +151,8 @@ const expectSound = (root: DomainRoot): void => {
 
 describe('残す側の地物が、同じ回の先の削りで、より新しい年に頂点の動きに付いて行くとき（B679）', () => {
   // 1500 年に国キュー（下位領域は K2 と X）を動かす。K2 は K1 へ張り出し、X は K1 と K2 にまたがる。K2 を残して K1 を
-  // 削ると、K1 は K2 の頂点 vm を引く。vm は、K2 が引かなくなった後の 1800 年に、ゼットの記録で別の点へ動く。K1 は
-  // それに付いて行き、1800 年からは X の土地の一部を覆わない。X を削る組の重なりは、1800 年には変わらない。
+  // 削ると、K1 は K2 の頂点 vm を参照する。vm は、K2 が参照しなくなった後の 1800 年に、ゼットの記録で別の点へ動く。K1
+  // はそれに追従し、1800 年からは X の土地の一部を覆わない。X を削る組の重なりは、1800 年には変わらない。
   const root = rootOf(
     country('Q'),
     faces('K1', [[1000, [[0, 0], [24, 0], [24, 20], [14, 20], [14, 5, 'b'], [10, 5, 'a'], [10, 20], [0, 20]]]]),
@@ -244,8 +247,9 @@ describe('より古い年の削りで丸めた角が、残す側どうしの境�
 });
 
 describe('合わせて覆って存在を切った後の、直轄領との境（B681）', () => {
-  // 国ピーの下位領域は X と、X の北の直轄領 D。1500 年に国キュー（下位領域は K1 と K2）を北へ 10 度動かすと、K1 と K2 が
-  // 合わせて X を覆い、北の辺が D の南の辺と重なる（両端の角は D の角と同じ位置に来るので、同じ頂点になる。原則 9）。X だけが引いていた D の角 c は K1 の辺、g は K2 の辺の途中に乗る。
+  // 国ピーの下位領域は X と、X の北の直轄領 D。1500 年に国キュー（下位領域は K1 と K2）を北へ 10 度動かすと、K1 と K2
+  // が合わせて X を覆い、北の辺が D の南の辺と重なる（両端の角は D の角と同じ位置に来るので、同じ頂点になる。原則
+  // 9）。X だけが参照していた D の角 c は K1 の辺、g は K2 の辺の途中に乗る。
   const D: readonly Corner[] = [[0, 10], [5, 10, 'c'], [25, 10, 'g'], [30, 10], [30, 20], [0, 20]];
   const worldOf = (domainYears: readonly number[]): DomainRoot => rootOf(
     country('P'),
@@ -377,7 +381,8 @@ describe('残す側が合わせて全部覆い続ける形を、種から作る�
       }
       if (cornersAt(committed, 'D', 1500).length < 6) released += 1;
     }
-    // 区間の途中で残す側の形が変わる形と、X だけが引いていた角を直轄領から外す形の、どちらも試していること。
+    // 区間の途中で残す側の形が変わるケースと、X だけが参照していた角を直轄領から外すケースの、どちらも
+    // 試していること。
     expect(changing).toBeGreaterThan(20);
     expect(released).toBeGreaterThan(5);
   });

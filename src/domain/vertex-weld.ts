@@ -100,23 +100,27 @@ export function resolveWeld(index: WeldIndex, coord: WorldCoordinate): Vertex | 
  *
  * 1 つのリングが同じ VertexId を 2 度使うことはできない（FR-32）。同じ座標へ 2 度目に来たら、新しい頂点を作る。別々の
  * リング（外周と穴、領土と飛び地）は、同じ頂点を使ってよい。
+ * 同じ場所に東端と西端の候補があるときは、`select` で輪の中の位置に合うほうを選ぶ。
  */
 export function weldRingVertices(
   coords: readonly WorldCoordinate[],
   index: WeldIndex,
   mintVertexId: () => VertexId,
+  select?: (candidate: Vertex, position: number) => Vertex,
 ): Vertex[] {
   const out: Vertex[] = [];
   const weldedInThisRing = new Set<VertexId>();
   for (const coord of coords) {
-    const existing = resolveWeld(index, coord);
+    const candidate = resolveWeld(index, coord);
+    const existing = candidate === undefined ? undefined : select?.(candidate, out.length) ?? candidate;
     if (existing !== undefined && !weldedInThisRing.has(existing.id)) {
       weldedInThisRing.add(existing.id);
       out.push(existing);
       continue;
     }
-    // 新しい頂点は、保存する形（代表の経度・格子の上）に直して作る。集合演算を連続した経度で行うと、190° のような値が
-    // 出る。直し方は、頂点を作る全部の経路が `storedCoordinate`（geo/seam.ts）を使う（B148、開発ガイド §5.44）。
+    // 新しい頂点は、保存する形（代表の経度・格子の上）に直して作る。集合演算を連続した経度で行うと、190° のような
+    // 値が出る。これを防ぐため、頂点を作るすべての処理が `storedCoordinate`（geo/seam.ts）を使う（B148、開発ガイド §
+    // 5.44）。
     out.push(createVertex(mintVertexId(), storedCoordinate(coord)));
   }
   return out;

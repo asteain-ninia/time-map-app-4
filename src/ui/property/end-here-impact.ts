@@ -36,8 +36,8 @@ export interface CascadedImpact {
   /** どの年にも存在しなくなるもの。`whole` でなければ、ほかの地物に影響が出るので記録は残る（B374）。 */
   readonly existsNowhere?: boolean;
   /**
-   * 下位領域が戻るので再び現れる年（途中の年だけ居なくなる形。F4）。戻らなければ省く。文には
-   * `formatTimePoint` で書き、画面の一番下の行は、これで古い順に並べる（F4 の再審査）。
+   * 下位領域が戻るため再び現れる年（途中の年だけ存在しない場合。F4）。戻らない場合は省略する。
+   * 文には `formatTimePoint` で出力し、画面の一番下の行ではこの年が古い順に並べる（F4 の再審査）。
    */
   readonly returnsAt?: TimePoint;
   /** 再び現れるときに形を持つ末端地物として現れるか（F4 の審査 3）。 */
@@ -47,9 +47,9 @@ export interface CascadedImpact {
 }
 
 /**
- * 終わらせる・存続期間の編集の確定が返す一緒に終わる集約地物（`CascadedEnd`）を、文にする材料へ写す。押す前の
- * ダイアログ・錨を消すダイアログ・確定した後の画面の一番下の行が、この 1 本を通す（F4 の審査。教訓 §5.44）。
- * `nameAt` はその地物のその年の名前（引けなければ空文字）。
+ * 終了操作や存続期間の編集を確定したときに返る、一緒に終わる集約地物（`CascadedEnd`）を、表示文を作るための
+ * データへ変換する。実行前のダイアログ、歴史の錨を消すダイアログ、確定後の画面の一番下の行のすべてで、この
+ * 関数を使う（F4 の審査。教訓 §5.44）。`nameAt` はその地物のその年の名前（取得できなければ空文字）。
  */
 export function cascadedImpactsFrom(
   cascaded: readonly CascadedEnd[],
@@ -65,9 +65,10 @@ export function cascadedImpactsFrom(
 }
 
 /**
- * 一緒に終わる集約地物に名前と年を付ける（B78）。「この年で終了する」の板・錨を消す板・
- * 重なりの解決の後の知らせがここを通る（教訓 5.44）。名前は仮決定 74 の 1 本
- * （{@link featureDisplayNameIn}。その年に居て名前が無ければ id、居なければ記録から引く）。
+ * 一緒に終わる集約地物に名前と年を付ける（B78）。「この年で終了する」のダイアログ、歴史の錨を消す
+ * ダイアログ、重なりの解決後の通知で、この関数を共通して使う（教訓 5.44）。名前は仮決定 74 の
+ * 共通関数（{@link featureDisplayNameIn}）で決める（その年に存在して名前が無ければ id、
+ * 存在しなければ記録から引く）。
  */
 export function cascadedImpactsOf(
   root: DomainRoot,
@@ -81,9 +82,9 @@ export function cascadedImpactsOf(
 }
 
 /**
- * 一緒に終わる集約地物の行。「この年で終了する」の板と錨を消す板が同じ 1 本を使う
- * （B78、教訓 5.44）。1 つの地物に切れ目がいくつもあると同じ文が並ぶので、同じ行はまとめる。
- * 後の年に再び現れるなら、終わる行のすぐ後にその年を言う（F4）。
+ * 一緒に終わる集約地物の行。「この年で終了する」の確認ダイアログと錨を消す確認ダイアログが同じ
+ * 関数を使う（B78、教訓 5.44）。1 つの地物に切れ目がいくつもあると同じ文が並ぶので、同じ
+ * 行はまとめる。より新しい年に再び現れるなら、終わる行のすぐ後にその年を表示する（F4）。
  */
 export function cascadedImpactLines(cascaded: readonly CascadedImpact[]): readonly string[] {
   return [
@@ -125,10 +126,10 @@ function namesBy<T>(items: readonly T[], key: (item: T) => string | null, name: 
 }
 
 /**
- * 確定した後の画面の一番下の行に続ける、一緒に終わった集約地物の文（終わる年ごと・記録も落ちるもの・
- * 後の年から始まる年ごと・再び現れる年と現れ方ごと）。押す前のダイアログと同じ材料（{@link cascadedImpactsFrom}）から作る。名前の引けないものは
- * 言わない。無ければ空文字（F4 の審査 2・3）。再び現れる文は、入力の順と現れ方によらず戻る年の古い順（同じ年なら
- * 集約地物として現れる文が先。F4 の再審査）。
+ * 確定後の画面の一番下の行に続けて表示する、一緒に終わった集約地物の文（終わる年ごと、記録も落ちるもの、より新しい
+ * 年から始まる年ごと、再び現れる年と現れ方ごと）。実行前のダイアログと同じデータ（{@link cascadedImpactsFrom}）から
+ * 作る。名前が引けないものは含めず、該当が無ければ空文字を返す（F4 の審査 2・3）。再び現れる文は、入力順や現れ
+ * 方によらず戻る年の古い順に並べる（同じ年なら集約地物として現れる文が先。F4 の再審査）。
  */
 export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar: Calendar): string {
   const join = (names: readonly string[]): string => names.join(PROPERTY_TEXT.nameSeparator);
@@ -169,8 +170,9 @@ export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar
 }
 
 /**
- * 確定した後の画面の一番下の行に続ける、どの年にも存在しなくなった集約地物の文（無ければ空文字。B572〜B575）。確定の前の記録 `before` と後の記録 `after` を比べて数えるので、道具によらない。`mergedAway` は、合体（結合）の
- * 対象に選ばれて 1 つになった地物（下位領域を失ったのではないので言わない）。
+ * 確定後の画面の一番下の行に続ける、どの年にも存在しなくなった集約地物の文言（なければ空文字。B572〜B575）。確定前の
+ * 記録 `before` と確定後の記録 `after` を比べて数えるため、道具によらない。`mergedAway` は、合体（結合）の対象に
+ * 選ばれて 1 つになった地物（下位領域を失ったわけではないので表示しない）。
  */
 export function goneAggregatesStatus(
   before: DomainRoot,
@@ -184,9 +186,9 @@ export function goneAggregatesStatus(
 }
 
 /**
- * 重なりの解決の結果 `after` を記録する前に言う、どの年にも存在しなくなる集約地物の行（無ければ空。B576）。解決する前の
- * 試しの記録 `trial` でもう無くなっているものは、止まっていた操作の確認が先に言っているので除く。`before`・`mergedAway` は
- * {@link goneAggregatesStatus} と同じ。
+ * 重なりの解決結果 `after` を記録する前に表示する、どの年にも存在しなくなる集約地物の行（なければ空。B576）。解決前の
+ * 試行記録 `trial` の時点で既に存在しないものは、中断していた操作の確認で先に表示しているため除く。`before`・
+ * `mergedAway` は{@link goneAggregatesStatus} と同じ。
  */
 export function goneByResolutionLines(
   before: DomainRoot,
@@ -203,9 +205,9 @@ export function goneByResolutionLines(
 }
 
 /**
- * 存続期間の編集で、編集した集約地物の延ばした期間のうち下位領域の居ない区間を末端地物にした文（区間ごとに 1 文。
- * 年の古い順。B74）。開始年を前へ動かした期間は下位領域ができた最初の年の形、終わりを後ろへ延ばした期間は
- * 直前の形を写したと言い、形をどの年で直せるかまで言う。無ければ空文字。
+ * 存続期間の編集で、編集した集約地物の延ばした期間のうち下位領域が存在しない区間を末端地物にした文言（区間ごとに
+ * 1 文。年の古い順。B74）。開始年をより古い年へ動かした期間は下位領域ができた最初の年の形、終了年をより新しい年へ
+ * 延ばした期間は直前の形をコピーした旨と、どの年で形を修正できるかまで示す。なければ空文字。
  */
 export function intervalLeafPeriodsStatus(leafPeriods: readonly LeafPeriod[], calendar: Calendar): string {
   return [...leafPeriods]
@@ -271,7 +273,7 @@ export function buildEndHereImpactView(input: {
   readonly returningPromotedCount?: number;
   /**
    * 下位領域を全て失って一緒に終わる集約地物（名前と年。手直し 3 回目 1-1）。`whole` はどの年にも
-   * 下位領域が居なくなって記録も落ちるもの（4 回目 #1）。
+   * 下位領域が存在しなくなって記録も削除されるもの（4 回目 #1）。
    */
   readonly cascaded?: readonly CascadedImpact[];
   /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色などの文（B380）。 */
@@ -344,8 +346,8 @@ export function buildEndHereImpactView(input: {
       },
       directDomainInputsGroup(input.directDomainLines ?? []),
     ],
-    // 実行ボタンは **素性欄のボタンと同じ文**（「1500年に終わったことにする」）。押した
-    // 部品と、出る板と、起きることが 1 本の線でつながる。
+    // 実行ボタンは **素性欄のボタンと同じ文**（「1500年に終わったことにする」）。操作したボタン、
+    // 表示されるダイアログ、実行される内容の表現を一致させる。
     confirmLabel: PROPERTY_STRINGS.endHereLabel(yearLabel),
     cancelLabel: PROPERTY_STRINGS.impactCancel,
     note: PROPERTY_STRINGS.impactUndoNote,

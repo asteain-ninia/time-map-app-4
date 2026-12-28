@@ -61,9 +61,9 @@ export interface SettingsStorePort {
   /** Current committed APP settings (the baseline). */
   readonly appSettings: AppSettings;
   /**
-   * 読み込み・新規で動く世代の印（店の `projectLoadNonce`）。変わったら、プロジェクト設定の下書きを
-   * いまの {@link projectSettings} で作り直す（B215）。前のプロジェクトの値を残すと、入力欄が前の値の
-   * まま出て、［保存］がその値を新しいプロジェクトへ入れる。
+   * 読み込み・新規で更新される世代の印（ストアの `projectLoadNonce`）。変わったら、プロジェクト設定の
+   * 下書きをいまの {@link projectSettings} で作り直す（B215）。前のプロジェクトの値を残すと、入力欄が
+   * 前の値のまま出て、［保存］がその値を新しいプロジェクトへ入れる。
    */
   readonly projectLoadNonce: number;
   /** U16: write ONE project setting (dirty-marks the project, notifies, 教訓 5.35). */
@@ -78,8 +78,9 @@ export interface SettingsStorePort {
    */
   setProjectTimelineRangeYears(minYear: number, maxYear: number): void;
   /**
-   * 読み込みの間なら真を返し、状態行で理由を言う（U16）。**確定の前に見る**: 店の書き込みは読み込みの間は
-   * 黙って断るので、見ないまま進むと、書けていないのに板が閉じて入力が消える。省略時は断らない。
+   * 読み込み中なら true を返し、状態行で理由を表示する（U16）。**確定の前に確認する**: ストアへの書き
+   * 込みは読み込み中は黙って拒否されるため、確認せずに進むと保存できていないのにダイアログが閉じて入力が
+   * 消える。省略時は拒否しない。
    */
   refuseEditDuringLoad?(): boolean;
   /**
@@ -97,15 +98,17 @@ export interface SettingsStorePort {
   commitProjectSettingsChange?(next: ProjectSettings): void;
   prepareProjectSettingsChange?(next: ProjectSettings): PreparedProjectSettingsChange | null;
   /**
-   * 選んで置いてある背景地図の画像があるか（バグ狩り 2026-11-08-4 の 1-4）。あれば［保存］は設定が
-   * 変わっていなくても {@link commitProjectSettingsChange} を呼び、画像の差し替えを同じ 1 手に入れる。
+   * 選択済みの背景地図の画像があるか（バグ狩り 2026-11-08-4 の 1-4）。あれば［保存］は設定が
+   * 変わっていなくても {@link commitProjectSettingsChange} を呼び、画像の差し替えを同じ 1 回の操作に
+   * 含める。
    */
   hasStagedBaseMap?(): boolean;
   /** 置いてある背景地図の画像を捨てる（［キャンセル］・閉じるとき）。 */
   discardStagedBaseMap?(): void;
   /**
-   * プロジェクトが替わって、プロジェクト設定の打ちかけを捨てたことを言う（B215）。打ちかけが無ければ
-   * 呼ばない。描く道具が打ちかけを捨てたときと同じく、状態行の「直前の結果」へ出す（B112）。
+   * プロジェクトが切り替わり、プロジェクト設定の入力途中の変更を破棄したことを伝える（B215）。変更が
+   * 無ければ呼ばない。描画ツールが入力途中の操作を破棄したときと同じく、状態行の「直前の結果」へ
+   * 表示する（B112）。
    */
   reportProjectDraftDiscarded?(): void;
 }
@@ -209,9 +212,9 @@ export function useSettingsDialog(
     setErrors((prev) => prev.filter(isAppSettingError));
     if (typed) store.reportProjectDraftDiscarded?.();
   }, [store, projectDraft]);
-  // B603: アプリ全体設定は、画面を開いている間にも有効な値が変わる（前に保存した値を書き込めず、店が
-  // ディスクの値へ戻したときなど）。変えていない欄は有効な値に合わせ、入力した欄は残す。合わせないと、
-  // 効いていない値が欄に残り、［保存］がそれを書く。
+  // B603: アプリ全体設定は、画面を開いている間にも有効な値が変わる（前に保存した値を書き込めず、
+  // ストアがディスクの値へ戻したときなど）。変更していない欄は有効な値に合わせ、入力した欄はそのまま
+  // 残す。合わせないと、有効でない値が欄に残り、［保存］を押したときにそれが書き込まれる。
   useEffect(() => {
     const seed = seedRef.current;
     if (seed.appliedApp === store.appSettings) return;
@@ -311,9 +314,9 @@ export function useSettingsDialog(
       };
     }
 
-    // 1-4: 取り消しの口があれば、変わったプロジェクト設定を全部まとめて 1 つの命令で確定する
-    // （パレットも時間軸の範囲も同じ 1 手）。鍵ごとに店へ書く経路は取り消しの履歴に載らず、直後の
-    // Ctrl+Z がその前の別の編集を黙って戻した。
+    // 1-4: 取り消しの関数があれば、変更されたプロジェクト設定をすべてまとめて 1 つの命令で確定する
+    // （パレットも時間軸の範囲も同じ 1 回の操作）。キーごとにストアへ書く経路は取り消し履歴に
+    // 載らず、直後の Ctrl+Z がその前の別の編集を黙って取り消してしまっていた。
     const commitProjectSettingsChange = store.commitProjectSettingsChange;
     const stagedBaseMap = store.hasStagedBaseMap?.() === true;
     if (approval !== undefined) {
@@ -348,8 +351,8 @@ export function useSettingsDialog(
     for (const key of changedApp) {
       writeApp(store, appV.value, key);
     }
-    // 確定した下書きは、このあとプロジェクトが替わっても打ちかけではない（B215）。比べるのは
-    // 下書きそのもの（検査で整えた値と比べると、整えただけの欄を打ちかけと読む）。
+    // 確定した下書きは、このあとプロジェクトが替わっても入力途中ではない（B215）。比べるのは
+    // 下書きそのもの（検査で整えた値と比べると、整えただけの欄を入力途中とみなす）。
     seedRef.current = { ...seedRef.current, settings: projectDraft, app: appDraft };
 
     setErrors([]); // A successful confirm clears the reason (教訓 5.12).
@@ -376,8 +379,8 @@ export function useSettingsDialog(
     store.discardStagedBaseMap?.();
   }, [store]);
 
-  // 比べる相手は、作ったとき・最後に確定したときの値。確定したあとも画面が開いたままの間
-  // （世代数の確認待ち）に、書き終えた値を数えない。確定・取りやめは必ず `setErrors` で描き直す。
+  // 比較対象は、作成時および最後に確定したときの値。確定後も画面が開いたままの間（世代数の
+  // 確認待ち）は、入力を終えた値を数えない。確定・取りやめでは必ず `setErrors` で再描画する。
   const hasDraft =
     changedProjectKeys(seedRef.current.settings, projectDraft).length > 0 ||
     changedAppKeys(seedRef.current.app, appDraft).length > 0;

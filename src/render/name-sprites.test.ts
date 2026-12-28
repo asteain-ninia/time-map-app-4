@@ -194,7 +194,8 @@ describe('Canvas2DMapRenderer の名前', () => {
   });
 
   it('日付変更線の向こうの周にも描き、画面の外の周には描かない', () => {
-    // 1 コマの時間の枠を使い切ると、残りの名前は次のコマに回る。遅い環境で数が変わらないように、時計を止める。
+    // 1 フレームの時間枠を使い切ると、残りの名前は次のフレームに回る。遅い環境で数が変わらないように、時刻を
+    // 固定する。
     const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
     const count = (centerLon: number, zoom: number): number => {
       const surface = new FakeCanvasSurface();
@@ -222,6 +223,28 @@ describe('名前の色', () => {
   it('灰色の面と、読めない色では、灰色にする', () => {
     expect(nameColors('#888888', '#cc3333').fill).toBe('hsl(0, 0%, 20%)');
     expect(nameColors('white', 'black').fill).toBe('hsl(0, 0%, 20%)');
+  });
+
+  it('とても暗い面では、明るい字と暗い縁取りに入れ替える', () => {
+    expect(nameColors('#101040', '#000000')).toEqual({ fill: 'hsl(240, 60%, 93%)', halo: 'hsl(240, 45%, 20%)' });
+    // 境は相対輝度 0.1 で、灰色では 89 と 90 の間にある。
+    expect(nameColors('#595959', '#000000').fill).toBe('hsl(0, 0%, 93%)');
+    expect(nameColors('#5a5a5a', '#000000').fill).toBe('hsl(0, 0%, 20%)');
+  });
+
+  it('暗い色でも、下絵が透けるほど薄く塗った面では入れ替えない', () => {
+    // 新しい地物の既定の不透明度 0.7 では入れ替える。
+    expect(nameColors('rgba(16, 16, 64, 0.7)', '#000000').fill).toBe('hsl(240, 60%, 93%)');
+    expect(nameColors('rgba(0, 100, 0, 0.7)', '#000000').fill).toBe('hsl(120, 60%, 93%)');
+    expect(nameColors('rgba(16, 16, 64, 0.5)', '#000000').fill).toBe('hsl(240, 45%, 20%)');
+    // 表示の不透明度を 0.3 にした面と、強調でほかより薄くなった面（0.7 の 0.25 倍）。
+    expect(nameColors('rgba(16, 16, 64, 0.3)', '#000000').fill).toBe('hsl(240, 45%, 20%)');
+    expect(nameColors('rgba(0, 0, 0, 0.175)', '#000000').fill).toBe('hsl(0, 0%, 20%)');
+  });
+
+  it('どちらの字も同じくらい見える境目では、書き出す（丸めた）色で比べる', () => {
+    expect(nameColors('rgba(30, 35, 240, 0.7)', '#000000').fill).toBe('hsl(239, 45%, 20%)');
+    expect(nameColors('rgba(20, 70, 160, 0.7)', '#000000').fill).toBe('hsl(219, 45%, 20%)');
   });
 });
 

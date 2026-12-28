@@ -41,15 +41,16 @@ interface Occurrence {
   readonly feature: Feature;
   readonly start: TimePoint;
   readonly end: TimePoint | null;
-  /** 写し元の系列で、この錨が実際に効く終わり（自分の終わりか、写し元の次の錨の始まりの早いほう）。 */
+  /** 写し元の系列で、この錨が実際に有効な終了年（自身の終了年か、写し元の次の錨の開始年のうち早いほう）。 */
   readonly effectiveEnd: TimePoint | null;
 }
 
 /**
- * 起こした系列の錨の終わり。写し元では、この錨の次の錨（地物が居ない錨）の始まりで地物が居なくなって
- * いても、起こした系列では次の写しが後の年に来るので、元の終わり（多くは「無し」）を写すと居ない年まで
- * 続いてしまう（B160 の審査: 途切れて再び現れる地物が、途切れなく続く記録に見えた）。写し元で効く終わりの
- * 後に次の写しが始まるなら、その終わりを明示の終わりとして打つ（＝途切れを残す）。続いているなら元の終わり。
+ * 生成した系列における錨の終了年。写し元では、この錨の次の錨（地物が存在しない錨）の開始年で地物が
+ * 消えていても、生成した系列では次の写しがより新しい年に来るため、元の終了年（多くは「無し」）をそのまま
+ * 写すと存在しない年まで続いてしまう（B160 の審査: 途切れて再び現れる地物が、途切れなく続く記録に見えた）。
+ * 写し元で有効な終了年より後に次の写しが始まるなら、その終了年を明示的な終了年として設定して途切れを残す。
+ * 続いているなら元の終了年を使う。
  */
 function endOfCopy(hit: Occurrence, next: Occurrence | undefined, calendar: Calendar): TimePoint | null {
   const eff = hit.effectiveEnd;
@@ -191,9 +192,9 @@ export function materializeOwnSeries(
     } else if (seriesCarriesAnyFeature({ entries })) {
       rebuilt.push({ featureId: history.featureId, series: { entries } });
     }
-    // （全部の錨が空になった歴史は落とす ―― 地物の載らない空の系列を残さない。
-    // 持ち主が居ないだけでは落とさない: まだ移していない地物が載っていることがある。
-    // 落としても、そこから起こした系列はその位置に入る。）
+    // （すべての歴史の錨が空になった歴史は削除する。地物の載らない空の系列は残さない。持ち主が
+    // 存在しないだけでは削除しない。まだ移動していない地物が載っている場合があるため。削除しても、
+    // そこから起こした系列はその位置に入る。）
     pushCreatedAfter(historyIndex);
   });
 

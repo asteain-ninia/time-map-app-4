@@ -165,7 +165,8 @@ describe('insertSeamsIntoFeature — 辺の途中へ頂点を入れる', () => {
     // 別名 n を別の所で引き、辺 a–b も持つ輪。守りがあれば入れず、同じ値を返す。
     const citesAlias = area('F', ['a', 'b', 'c', 'n', 'd']);
     expect(insertSeamsIntoFeature(citesAlias, EDGE, marks, [t], STORE, guarded)).toBe(citesAlias);
-    // 守りが無ければ t が入る（写しの間で答えが分かれていた入力。辺に足した頂点はこの守りを使う）。
+    // ガードが無ければ t が入る（写しの間で結果が分かれていた入力。辺に足した頂点はこのガードを
+    // 使う）。
     expect(idsOf(insertSeamsIntoFeature(citesAlias, EDGE, marks, [t], STORE))).toEqual([['a', 't', 'b', 'c', 'n', 'd']]);
     // 入れる id そのものを別の所で引く輪も、守りがあれば同じ値のまま。
     const citesTarget = area('F', ['a', 'b', 'c', 't', 'd']);

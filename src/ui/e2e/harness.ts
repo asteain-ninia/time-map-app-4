@@ -36,7 +36,7 @@ export type LoadProjectOutcome = 'loaded' | 'not-loaded' | 'busy';
 /** ハーネスが提供する操作の一覧。足すときはここに型を足し、所有する部品が登録する。 */
 export interface E2eHarnessActions {
   /**
-   * 絶対パスの .gimoza を、メニューの「開く」と同じ流れ（未保存ガード → 読込 → 修復判定 →
+   * 絶対パスの .gimoza を、メニューの「開く」と同じ流れ（未保存ガード → 読み込み → 修復判定 →
    * reflect → 保存先の昇格）で読み込む。所有者: ui/file-ops/FileOpsController。
    */
   readonly loadProject: (projectPath: string) => Promise<LoadProjectOutcome>;
@@ -104,10 +104,10 @@ export function isE2eHarnessEnabled(host: object): boolean {
 }
 
 /**
- * 観測の口を 1 つ登録し、解除関数を返す（門番なし。観測は常設）。
- * 解除は「自分が登録した関数がまだ載っているとき」だけ外す — 別の登録に
- * 置き換わっていれば触らない。古いマウントの後始末が新しいマウントの観測や
- * 同居する操作を消すことはない。最後の口が外れたらグローバルごと消す。
+ * 観測用の関数を 1 つ登録し、解除関数を返す（ガードなし。観測は常設）。解除は「自分が登録した
+ * 関数がまだ登録されているとき」だけ外す — 別の登録に置き換わっていれば触らない。古いマウントの
+ * 後始末が新しいマウントの観測や同居する操作を消すことはない。最後の関数が解除されたら
+ * グローバルごと削除する。
  */
 export function registerE2eObservation(
   host: object,
@@ -130,8 +130,8 @@ export function registerE2eObservation(
 }
 
 /**
- * 操作を 1 つ登録し、解除関数を返す。ブリッジが無ければ何もしない（解除も no-op）。
- * 置き場は観測と同じ `window.__E2E__` で、解除の規則も観測と同じ。
+ * 操作を 1 つ登録し、解除関数を返す。ブリッジが無ければ何もしない（解除も no-op）。登録先は観測と
+ * 同じ `window.__E2E__` で、解除の規則も観測と同じ。
  */
 export function registerE2eHarnessAction<K extends keyof E2eHarnessActions>(
   host: object,

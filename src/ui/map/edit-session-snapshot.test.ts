@@ -12,6 +12,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import {
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   lineFeature,
   squareLeaf,
   singleAnchorHistory,
@@ -44,6 +45,7 @@ describe('buildEditSnapshot — EDIT_TOOL.EdgeAdd (FR-87)', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const target: DragTarget = {
       tool: EDIT_TOOL.EdgeAdd,
@@ -81,6 +83,7 @@ describe('buildEditSnapshot — EDIT_TOOL.EdgeAdd (FR-87)', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const target: DragTarget = {
       tool: EDIT_TOOL.EdgeAdd,
@@ -118,6 +121,7 @@ describe('buildEditSnapshot — EDIT_TOOL.EdgeAdd (FR-87)', () => {
       histories: [singleAnchorHistory('F', [feature], vertices, 0)],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const target: DragTarget = {
       tool: EDIT_TOOL.EdgeAdd,
@@ -158,6 +162,7 @@ describe('buildEditSnapshot — EDIT_TOOL.EdgeAdd (FR-87)', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const target: DragTarget = {
       tool: EDIT_TOOL.EdgeAdd,
@@ -183,6 +188,7 @@ describe('buildEditSnapshot — EDIT_TOOL.EdgeAdd (FR-87)', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const target: DragTarget = {
       tool: EDIT_TOOL.EdgeAdd,
@@ -208,6 +214,7 @@ describe('buildEditSnapshot — 移動で新しい番号へ付け替える（頂
       histories: [singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0)],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -359,6 +366,7 @@ describe('buildEditSnapshot — 集約地物の移動で新しい番号へ付け
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 

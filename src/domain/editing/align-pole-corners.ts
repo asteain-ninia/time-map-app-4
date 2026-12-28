@@ -15,7 +15,7 @@ import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, pruneVertexStore, withLeafShape, type Feature, type LeafFeature } from '../feature';
-import { foldedCoordinate } from '../geo/seam';
+import { foldedCoordinate, storedCoordinate } from '../geo/seam';
 import { quantizeCoordinate } from '../geometry/quantize';
 import { ringCoordinates } from '../geometry/ring-flaws';
 import { asVertexId, stringTupleKey, type FeatureId, type VertexId } from '../ids';
@@ -106,7 +106,10 @@ function withSnapshots(project: DomainProject, replaced: ReadonlyMap<AnchorEntry
   return { ...project, histories };
 }
 
-/** そろっていない輪が、編集の前に、頂点 `i` の代わりに引いていた頂点。頂点の数か並びが変わった輪では、同じ番号の頂点だけを見る。 */
+/**
+ * そろっていない輪が、編集の前に、頂点 `i` の代わりに参照していた頂点。頂点の数か並びが変わった輪では、同じ番号の
+ * 頂点だけを見る。
+ */
 function priorVertices({ changed, feature, ring }: PoleRing, calendar: Calendar): readonly (Vertex | undefined)[] {
   const prior = snapshotAt(changed.priorHistory, changed.entry.start, calendar);
   const old = leafIn(prior, feature.id)?.shape.rings.find((r) => r.id === ring.id);
@@ -171,7 +174,10 @@ interface Slot {
   readonly taken: Set<VertexId>;
 }
 
-/** 場所ごとの頂点の番号を決める。同じ番号が、時間の重なるどの記録でもその場所にあるものを使い、無ければ採番する。 */
+/**
+ * 場所ごとの頂点の番号を決める。時間が重なるどの記録でも同じ場所に同じ番号があるならその番号を使い、無ければ新規に
+ * 採番する。
+ */
 function vertexIdsOf(
   slots: ReadonlyMap<string, Slot>,
   before: DomainProject,
@@ -244,7 +250,7 @@ export function alignPoleCorners(before: DomainProject, after: DomainProject, ca
     const times = new Map<string, number>();
     const ids = order.map((point): PlannedVertex => {
       if (typeof point === 'number') return ring.vertexIds[point]!;
-      const coordinate = foldedCoordinate(point);
+      const coordinate = storedCoordinate(point);
       const key = vertexCoordKey(coordinate);
       const nth = times.get(key) ?? 0;
       times.set(key, nth + 1);

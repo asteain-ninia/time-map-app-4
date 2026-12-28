@@ -85,10 +85,10 @@ import {
   type LedgerMode,
   type LedgerState,
 } from '../discovery/ledger-state';
-// 内部の `mode` の導出式（設計書 §D.1）。**道具の語彙と同じ場所**に置いてある
-// （道具を足すときに必ず触るファイルなので、式の更新を忘れにくい）。barrel
-// (`../shell/index`) ではなく module を直に読むのは、barrel が store を読む部品まで
-// 連れてきて輪になるためである。
+// 内部の `mode` の導出式（設計書 §D.1）。**ツールの定義と同じ場所**に置いてある（ツールを
+// 足すときに必ず触るファイルなので、式の更新を忘れにくい）。barrel (`../shell/index`) ではなく
+// モジュールを直接読み込むのは、barrel が store を読むモジュールまで引き込み、
+// 循環参照になるためである。
 import { modeForTool, toolShowsVertexHandles } from '../shell/tools';
 // 時刻を範囲に収める決まりは 1 か所（教訓 5.44）。barrel ではなく module を直に読む（上と同じ理由）。
 import { clampToRange } from '../timeline/time-display';
@@ -139,13 +139,12 @@ import {
  * funnels through the same `setCurrentTime` and the same re-validation.
  */
 export const TIME_CHANGE_SOURCE = {
-  Slider: 'slider',
   NumericJump: 'numericJump',
   AnchorSync: 'anchorSync',
   Playback: 'playback',
   /**
-   * 設定で表示年の範囲が変わり、いまの年が補正された。`setCurrentTime` を通らないので**関門へ
-   * 知らせるだけで止められない**（店の書き込みの出口が 1 か所で呼ぶ。B112）。
+   * 設定で表示年の範囲が変わり、現在の年が補正された。`setCurrentTime` を通らないため、**ゲートに
+   * 通知するだけで止められない**（ストアの書き込み処理の出口で 1 か所だけ呼ぶ。B112）。
    */
   RangeClamp: 'rangeClamp',
 } as const;
@@ -181,8 +180,9 @@ export interface SettingsChange {
  * this store never reaches into it (spec 依存: ルート状態を不変に受け渡す).
  */
 /**
- * 時刻の変更を差し止める関門。真を返すと差し止める。`andThen` は移動の続き（一覧の行の選択など）で、
- * 差し止めたら関門が預かる。`source` が `RangeClamp` のときは止められない（戻り値は読まない）。
+ * 時刻の変更を差し止める判定処理。真を返すと差し止める。`andThen` は移動の後続処理（一覧の行の
+ * 選択など）で、差し止めたらこの処理側で預かる。`source` が `RangeClamp` のときは止められない（戻り
+ * 値は参照しない）。
  */
 export type TimeChangeGate = (
   time: TimePoint,
@@ -191,13 +191,15 @@ export type TimeChangeGate = (
 ) => boolean;
 
 /** 破棄を承認したときだけ、捨てた内容を続きへ渡せる。 */
-/** 承認だけを先に取る入口は、後の確認まで描きかけを保持する。
- * approvedDiscard はその描きかけの同一性を確認した呼び手が、最終確定時だけ一度呼ぶ。 */
+/**
+ * 承認だけを先に取る入口は、後の確認まで描きかけを保持する。approvedDiscard はその描きかけの
+ * 同一性を確認した呼び出し元が、最終確定時に一度だけ呼ぶ。
+ */
 export type DraftContinuation = (discardedDraft?: string, approvedDiscard?: () => void) => void;
 
 /**
- * 操作の前に、道具の打ちかけを聞く関門。真を返すと `proceed` を預かる（［破棄する］で呼び、［続ける］
- * では呼ばない）。聞くまでもなければ偽。
+ * 操作の前に、ツールの未完了の入力があるかを確認する判定処理。真を返すと `proceed` を預かる
+ * （［破棄する］で呼び、［続ける］では呼ばない）。確認が不要なら偽を返す。
  */
 type DraftGateReason = 'select' | 'tool' | 'action' | 'lock';
 export type DraftGate = (proceed: DraftContinuation, retainTool: boolean, reason?: DraftGateReason, approvalOnly?: boolean) => boolean;
@@ -346,9 +348,9 @@ export interface SessionStoreState<S> {
    */
   readonly undoRedoNonce: number;
   /**
-   * ファイルの読み込みが動いているか（`docs/実装済み.md` の B120 の直し）。真の間は書類を変える操作を断る。
-   * 反映の出口（{@link SessionStoreActions.reflectLoadedProject}）で同じ書き込みの中で偽に戻るので、
-   * 反映のあとに走る処理は断られない。やめた・失敗したときは `FileOpsController` が戻す。
+   * ファイルの読み込みが進行中かどうか（`docs/実装済み.md` の B120 の修正）。真の間は文書を変更する操作を
+   * 拒否する。反映処理の出口（{@link SessionStoreActions.reflectLoadedProject}）で同じ書き込みの中で偽に
+   * 戻るため、反映後に実行される処理は拒否されない。中断・失敗したときは `FileOpsController` が戻す。
    */
   readonly documentLoadActive: boolean;
   /**
@@ -364,9 +366,9 @@ export interface SessionStoreState<S> {
   readonly projectSettings: ProjectSettings;
   readonly appSettings: AppSettings;
   /**
-   * アプリ全体設定をアプリ側の設定ファイルから読み終えたか（バグ狩り 2026-11-08-3 の 1-3）。
-   * 読み終わるまでは既定の値で動いている。初回起動のガイドは読み終わるまで出さない
-   * （「今後表示しない」を押した人に一瞬出さない）。立てるのは {@link SessionStoreActions.hydrateAppSettings} だけ。
+   * アプリ全体設定をアプリ側の設定ファイルから読み終えたか（バグ狩り 2026-11-08-3 の 1-3）。読み終わるまでは既定値で
+   * 動く。初回起動のガイドは読み終わるまで出さない（「今後表示しない」を押した人に一瞬表示されないようにするため）。
+   * true に設定するのは {@link SessionStoreActions.hydrateAppSettings} だけ。
    */
   readonly appSettingsHydrated: boolean;
   /**
@@ -414,11 +416,11 @@ export interface SessionStoreActions<S> {
     preference?: NextTargetPreference,
   ): void;
   /**
-   * 背景地図の画像のバイトが、取り消し・やり直し・差し替えの確定で入れ替わった（バグ狩り 2026-11-08-4
-   * の 1-4）。バイトは領域の外にあり、領域の比べ方（source / meta だけ）には映らないので、保存した
-   * ファイルと違うかもしれない印を立て、未保存にする。印は実際の保存・読み込み・新規だけが下ろす
-   * （`matchesSaved` が真のとき、つまり保存済みの参照・バイトへ戻ったときは下ろして計算し直す）。
-   * 領域の参照には触らない。
+   * 背景地図の画像のバイト列が、取り消し・やり直し・差し替えの確定で入れ替わったことを記録する（バグ
+   * 狩り 2026-11-08-4 の 1-4）。バイト列は領域の外にあり、領域の比較（source / meta だけ）には
+   * 反映されないため、未保存の可能性があるフラグを立てて未保存状態にする。フラグは実際の保存・読み
+   * 込み・新規だけが解除する（`matchesSaved` が真のとき、つまり保存済みの参照・バイト列へ戻ったときは
+   * 解除して計算し直す）。領域の参照には触らない。
    */
   markBaseMapBytesDirty(matchesSaved?: boolean): void;
 
@@ -470,29 +472,31 @@ export interface SessionStoreActions<S> {
 
   // time (every path goes through setCurrentTime -> re-validation)
   /**
-   * `andThen` は「年を動かして、続きをする」の続き（教訓 5.71）。年が動いたあと（同じ年なら
-   * そのまま）に走る。関門に止められたら走らず、関門が預かって［破棄する］と一緒に走らせる。
-   * 呼ぶ側は**続きをこの外へ書かない**（年だけ止まって続きが走る）。
+   * `andThen` は「年を変更してから実行する」後続処理（教訓 5.71）。年の変更後（同じ年ならそのまま）
+   * に実行される。差し止め判定に止められた場合は実行されず、判定側で預かって［破棄する］の操作と
+   * 同時に実行する。呼び出し側は**後続処理をこの関数の外に書かない**（年の変更だけ止まって
+   * 後続処理だけが実行されてしまう）。
    */
   setCurrentTime(time: TimePoint, source: TimeChangeSource, andThen?: () => void): void;
   /**
-   * 時刻の変更を差し止める関門を足す（`shell/useDraftTimeGate`。教訓 5.71 / 5.75）。関門が
-   * 真を返すと、その変更は無かったことになる（選択の洗い直しも走らない）。同じ時刻への
-   * 書き込みも通る（動きではないので、止めるのは預かっている移動の行き先を差し替えるときだけ）。
-   * 戻り値は取り外す関数。
+   * 時刻の変更を差し止める判定処理を追加する（`shell/useDraftTimeGate`。教訓 5.71 / 5.75）。
+   * 判定処理が真を返すと、その変更は無かったことになる（選択の洗い直しも実行されない）。同じ
+   * 時刻への書き込みも通る（移動ではないため、止めるのは預かっている移動の行き先を差し
+   * 替えるときだけ）。戻り値は解除用の関数。
    */
   addTimeChangeGate(gate: TimeChangeGate): () => void;
   /**
-   * 「別の地物を選んで、道具を替える」のように、道具の持ち替えと一緒にほかの状態も動かす処理を通す（B386）。
-   * 聞く価値のある下書きがあれば［破棄する］と答えられてから、無ければその場で走る。先に動かして戻す形では、
-   * 選択まで戻しきれない。
+   * 「別の地物を選んで、ツールを切り替える」のように、ツールの切り替えと一緒にほかの状態も変更する処理を通す
+   * （B386）。確認が必要な下書きがあれば［破棄する］が選ばれてから、無ければその場で実行する。先に
+   * 変更してから戻す方式では、選択まで戻しきれない。
    */
   runAfterDraftSettled(proceed: DraftContinuation, retainTool?: boolean, reason?: DraftGateReason, approvalOnly?: boolean): void;
   /** {@link runAfterDraftSettled} の関門を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
   addDraftGate(gate: DraftGate): () => void;
   /**
-   * 道具の「描きかけを捨てますか」の確認が開いているか（書くのは `shell/useDraftTimeGate`）。右サイドバーの
-   * 入力を捨てる前の確認は、これが閉じるまで出さない。道具の答えで選択が元へ戻れば、聞くまでもなくなる。
+   * ツールの「描きかけを捨てますか」の確認が開いているか（更新するのは `shell/useDraftTimeGate`）。右
+   * サイドバーの入力を捨てる前の確認は、これが閉じるまで表示しない。この確認への回答で選択が元へ戻れば、
+   * サイドバー側の確認は不要になる。
    */
   readonly draftConfirmOpen: boolean;
   setDraftConfirmOpen(open: boolean): void;
@@ -607,8 +611,9 @@ export interface SessionStoreActions<S> {
    */
   toggleLedgerExpanded(featureId: FeatureId, expandedNow: boolean): void;
   /**
-   * 指定の地物を開く（Ctrl+P / 右クリックから 1 件を見せるとき）。**利用者が自分で開いたものとは
-   * 別に覚える**（`LedgerState.revealed`）ので、絞り込みに当たらない子は出ない（バグ狩り 1-6）。
+   * 指定の地物を展開する（Ctrl+P / 右クリックから 1 件を表示するとき）。**利用者が自分で
+   * 展開したものとは別に記録する**（`LedgerState.revealed`）ので、絞り込み条件に合わない子項目は
+   * 表示されない（バグ狩り 1-6）。
    */
   expandLedgerPath(featureIds: Iterable<FeatureId>): void;
 
@@ -626,8 +631,9 @@ export interface SessionStoreActions<S> {
   // settings
   updateProjectSetting<K extends ProjectSettingKey>(key: K, value: ProjectSettings[K]): void;
   /**
-   * グリッドの見え方の **セッション限りの上書き**（FR-13 / K-6）。`null` で上書きを外す。
-   * 保存ファイルには書かず、未保存の印も立てない（{@link SessionState.gridVisibleOverride}）。
+   * グリッドの表示設定に対する **セッション限りの上書き**（FR-13 / K-6）。`null` で上書きを
+   * 解除する。保存ファイルには書かず、未保存フラグも立てない
+   * （{@link SessionState.gridVisibleOverride}）。
    */
   setGridVisibleOverride(next: boolean | null): void;
   /**
@@ -663,15 +669,17 @@ export interface SessionStoreActions<S> {
    */
   timeRangeMovesCurrentTime(minYear: number, maxYear: number): boolean;
   /**
-   * 利用者がアプリ全体設定を 1 つ変える（設定の板・ガイドの「今後表示しない」）。**プロジェクトは
-   * 未保存にならない**（1-3。置き場はアプリ側の設定ファイルで、書くのは `app-settings-sync`）。
-   * `lastSettingsChange` を立てるので、書き手はこれを見て書く。
+   * 利用者がアプリ全体設定を 1 つ変更する（設定パネル・ガイドの「今後表示しない」）。**
+   * プロジェクトは未保存にならない**（1-3。保存先はアプリ側の設定ファイルで、書き込みは
+   * `app-settings-sync` が行う）。`lastSettingsChange` を立てるので、書き込み処理はこれを見て書き
+   * 込む。
    */
   updateAppSetting<K extends AppSettingKey>(key: K, value: AppSettings[K]): void;
   /**
-   * アプリ側の設定ファイルから読んだ（または書けなかったのでディスクの値へ戻す）アプリ全体設定を
-   * 丸ごと入れる（1-3）。利用者の変更ではないので `lastSettingsChange` を立てず、書き戻しも
-   * 起きない。プロジェクトは未保存にならない。{@link SessionState.appSettingsHydrated} を立てる。
+   * アプリ側の設定ファイルから読み込んだ（または書き込めなかったのでディスクの値へ戻す）アプリ
+   * 全体設定を一括で反映する（1-3）。利用者の変更ではないので `lastSettingsChange` を立てず、書き
+   * 戻しも起きない。プロジェクトは未保存にならない。{@link SessionState.appSettingsHydrated} を
+   * 立てる。
    */
   hydrateAppSettings(settings: AppSettings): void;
   /**
@@ -698,10 +706,11 @@ export interface SessionStoreActions<S> {
   /** Clear the project-dirty flag (called after a save by the persistence unit). */
   markProjectSaved(): void;
   /**
-   * 保存が書き終わったが、書いている間に中身が変わっていた（2026-11-08 の 3 回目のバグ狩り 1-5 の
-   * 審査）。**書けた中身を未保存の印の基準にし直し**、いまの中身がそれと同じかで印を決め直す。
-   * 保存の途中で取り消して書く前の中身へ戻すと、取り消しの時点では基準（書く前）と同じなので印が
-   * 消える。基準を直さないと、ディスクは書いた中身なのに印が無いまま残り、自動保存も止まる。
+   * 保存の書き込み完了時に、書き込み中に内容が変わっていた場合の処理（2026-11-08 の 3 回目のバグ
+   * 狩り 1-5 の審査）。**書き込んだ内容を未保存フラグの基準に更新し**、現在の内容と一致するかで
+   * フラグを判定し直す。保存の途中で取り消して書き込み前の内容へ戻すと、取り消し時点では基準（書き
+   * 込み前）と同じなのでフラグが消える。基準を更新しないと、ディスクは書き込んだ内容なのに未保存
+   * フラグが消えたまま残り、自動保存も止まる。
    */
   markProjectWritten(written: {
     readonly domain: S;
@@ -1034,15 +1043,15 @@ export interface CreateSessionStoreOptions<S> {
    */
   readonly liveFeatureIds?: () => ReadonlySet<FeatureId>;
   /**
-   * 不透明な根の保存される UI 設定から、プロジェクト設定の全体を読む（根が uiSettings を持たなければ
-   * `undefined`）。命令が根へ書いたプロジェクト設定の変更（設定の板の［保存］＝バグ狩り 2026-11-08-3 の
-   * 1-4、パレット＝FR-109 の追記）を、店のプロジェクト設定へ写し返すために注入する（店は `S` の中を
-   * 自分で見ない。{@link domainEquals} と同じ形）。applyCommandResult / applyUndoRedoResult の両方で
-   * 当てるので、確定・取り消し・やり直しが対称になる（教訓 5.23）。時間軸の範囲が変われば範囲と
-   * 表示年も導き直す。値が同じなら何もしない（普通の編集では割り当ても通知も増えない）。
-   * `undefined` を返す根（uiSettings の無い根）では店の値のまま。省けば写し返しはしない。
+   * 内部構造を隠したルート状態に保存されている UI 設定から、プロジェクト設定全体を読み取る。
+   * コマンドがルート状態へ書き込んだプロジェクト設定の変更（設定パネルの［保存］＝バグ狩り
+   * 2026-11-08-3 の 1-4、パレット＝FR-109 の追記）を、ストアのプロジェクト設定へ反映するために
+   * 注入する（ストアは `S` の中身を直接参照しない。{@link domainEquals} と同じ設計）。
+   * `applyCommandResult` と `applyUndoRedoResult` の両方で適用するため、確定・取り消し・やり直しの
+   * 処理が対称になる（教訓 5.23）。時間軸の範囲が変わった場合は、範囲と表示年も再計算する。値が
+   * 同じなら何もしない（通常の編集ではメモリ割り当ても通知も増えない）。省略した場合は反映しない。
    */
-  readonly readDomainProjectSettings?: (domain: S) => ProjectSettings | undefined;
+  readonly readDomainProjectSettings?: (domain: S) => ProjectSettings;
   /**
    * Calendar used ONLY to clamp `currentTime` into the timeline range on a
    * LOAD / NEW hydrate (the store does not resolve time itself). Defaults to the
@@ -1050,10 +1059,11 @@ export interface CreateSessionStoreOptions<S> {
    */
   readonly calendar?: Calendar;
   /**
-   * 真なら `initialDomain` と初期のプロジェクト設定を、保存済み（未保存の印が付かない）の基準にする
-   * （B195）。起動直後の空のプロジェクトは［新規］と同じ中身なので、編集を取り消して戻れば印が消える
-   * べきだが、基準は読み込み・新規・保存でしか作られず、起動直後はどれも通らないので、取り消しても
-   * 印が残っていた。偽（既定）なら基準を作らず、一度も保存していない扱いで始める。
+   * 真なら `initialDomain` と初期のプロジェクト設定を、保存済み（未保存フラグが付かない）の
+   * 基準にする（B195）。起動直後の空のプロジェクトは［新規］と同じ内容なので、編集を取り消して戻れば
+   * フラグが消えるべきである。しかし基準は読み込み・新規・保存でしか作られず、起動直後はどれも
+   * 通らないため、取り消してもフラグが残っていた。偽（既定）なら基準を作らず、一度も保存していない
+   * 扱いで始める。
    */
   readonly initialDomainIsSaved?: boolean;
   /** Initial session overrides (mostly for tests). */
@@ -1232,16 +1242,15 @@ export function createSessionStore<S>(
 
     // 命令がルートへ書いたプロジェクト設定（設定パネルの［保存］1-4・パレット FR-109 の追記）をストアへ
     // 反映し直す。設定パネルの下書き・保存の上書き（toPersistedUiSettings）・時間軸が、記録と同じ設定を
-    // 読む（二重管理の解消）。変わっていなければ同じ参照を返す（注入が無い・ルートに uiSettings が
-    // 無い・値が同じ）ので、普通の編集・取り消し・やり直しでは割り当ても通知も増えない。
+    // 読む（二重管理の解消）。変わっていなければ同じ参照を返す（注入が無い・値が同じ）ので、普通の
+    // 編集・取り消し・やり直しでは割り当ても通知も増えない。
     const mirrorProjectSettingsFromDomain = (current: ProjectSettings, nextDomain: S): ProjectSettings => {
       if (readDomainProjectSettings === undefined) return current;
       const fromDomain = readDomainProjectSettings(nextDomain);
-      if (fromDomain === undefined) return current; // no uiSettings — settings stay store-owned
       return isProjectNoOp(current, fromDomain) ? current : fromDomain;
     };
-    // 写し返しで時間軸の範囲が変わったら、範囲と表示年を導き直す（`setProjectTimelineRangeYears` と
-    // 同じ 1 か所の導出。年が丸まれば店の出口の関門が知らせる＝B112）。変わらなければ空。
+    // 写し返しで時間軸の範囲が変わったら、範囲と表示年を計算し直す（`setProjectTimelineRangeYears`
+    // と同じ 1 か所の導出。年が丸まればストアの出口の関門が通知する＝B112）。変わらなければ空。
     const timelinePatchFor = (
       before: ProjectSettings,
       after: ProjectSettings,
@@ -1305,8 +1314,8 @@ export function createSessionStore<S>(
       const cur = get().filter;
       const next = reconcileToLiveFeatures(cur, live);
       if (next !== cur) commitFilter(next);
-      // 増分 4: 一覧の展開集合も id で鍵を持つので、同じ掃除を通す（教訓 5.5 / 5.11）。
-      // 掃除しないと、取り消しで同じ id が戻ったときに古い展開状態が別の地物へ付く。
+      // 増分 4: 一覧の展開集合も id をキーに持つので、同じ整理処理を通す（教訓 5.5 / 5.11）。
+      // 整理しないと、取り消しで同じ id が戻ったときに古い展開状態が別の地物へ付く。
       const curLedger = get().ledger;
       const nextLedger = reconcileLedgerToLive(curLedger, live);
       if (nextLedger !== curLedger) set({ ledger: nextLedger });
@@ -1476,10 +1485,10 @@ export function createSessionStore<S>(
       const candidates = preference?.undoVertexRenameCandidates;
       const forwardRenames = preference?.vertexRenames;
       const hasRenames = candidates !== undefined || (forwardRenames?.size ?? 0) > 0;
-      // B464・B529: 戻した／やり直した根で、表示中の年にその持ち主が引く番号が
-      // 残るなら保つ。無いときだけ、持ち主が引いている対応先が一つに決まれば
-      // 選び直す。別の年や地物だけが変わったとき、選択を付け替えてはいけない。
-      // 候補の根を読める画面では domain と選択を同じ set で知らせる。
+      // B464・B529: 元に戻した／やり直したルートで、表示中の年にその所有地物が参照している番号が
+      // 残るなら選択を保つ。残っていないときだけ、所有地物が参照している対応先が一つに決まれば選び
+      // 直す。別の年や地物だけが変わったときに、選択を付け替えてはいけない。候補のルートを読める
+      // 画面では domain と選択を同じ set で更新する。
       const resolveSelection = (resolver?: ExistenceResolver): SelectionState => {
         if (owner === null || !hasRenames || resolver === undefined) {
           return reresolveAfterStructureChange(previousSelection, result, preference);
@@ -2099,8 +2108,8 @@ export function createSessionStore<S>(
     setKindLabelToggle(kindLabel, toggle, on) {
       const cur = get().filter;
       const next = setKindLabelToggle(cur, kindLabel, toggle, on);
-      // 「隠す」は可視性を変えるので、同じ set() で選択の癒やしまで走らせる
-      // （commitFilter の漏斗。ほかの 2 つでは癒やしは空振りする）。
+      // 「隠す」は可視性を変えるので、同じ set() で選択状態の補正まで実行する（commitFilter に
+      // 集約する。ほかの 2 つでは補正が空振りする）。
       if (next !== cur) commitFilter(next);
     },
 
@@ -2184,9 +2193,9 @@ export function createSessionStore<S>(
     },
 
     /**
-     * 作図中の吸着の設定（増分 3）。**`projectDirty` を立てない・保存ファイルに書かない。**
-     * 許容値は {@link clampSnapTolerancePx} で必ず使える範囲へ収める（0 や NaN が入ると
-     * 「吸着が黙って死ぬ」形で現れ、原因が吸着の実装に見える）。
+     * 作図中の吸着の設定（増分 3）。**`projectDirty` を立てない・保存ファイルに書き込まない。**
+     * 許容値は {@link clampSnapTolerancePx} で必ず有効な範囲へ収める（0 や NaN が入ると「吸着が
+     * 黙って死ぬ」形で現れ、原因が吸着の実装に見える）。
      */
     setSnapSettings(patch) {
       const current = get().snapSettings;
@@ -2393,8 +2402,8 @@ export function createSessionStore<S>(
         filter: DEFAULT_FILTER_STATE,
         // 増分 4: 一覧のセッション状態も同じ扱い（教訓 5.2）。
         ledger: DEFAULT_LEDGER_STATE,
-        // 手直し B10: 一覧のスクロール位置は画面側の状態なので、読み込みでは
-        // 捨てられない。印を動かして「先頭へ戻れ」と一覧へ伝える。
+        // 手直し B10: 一覧のスクロール位置は画面側の状態なので、読み込みでは破棄されない。印を
+        // 更新して、先頭へ戻るよう一覧へ通知する。
         projectLoadNonce: get().projectLoadNonce + 1,
         // -- whole-slice settings swap (教訓 5.36) --
         ...(settings.projectSettings !== undefined
@@ -2436,7 +2445,8 @@ export function createSessionStore<S>(
     markProjectWritten(written) {
       savedDomain = written.domain;
       savedProjectSettings = written.projectSettings;
-      // 背景地図のバイトの印はここでは下ろさない（書いている間に差し替えたかは店から見えない）。
+      // 背景地図のバイト列の変更フラグはここでは解除しない（書き込み中に差し替えられたかはストア
+      // 側からは分からない）。
       const clean =
         domainEquals(get().domain, written.domain) &&
         settingsMatchSaved() &&

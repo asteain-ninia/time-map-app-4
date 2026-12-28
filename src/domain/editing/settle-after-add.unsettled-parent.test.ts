@@ -9,7 +9,7 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createAggregateFeature, createLeafFeature, FEATURE_KIND, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
@@ -69,6 +69,7 @@ describe('描いた年に国を作り替えられなくても、後の年の国�
           area(1100, 'C', [['c0', 6, -1], ['c1', 9, -1], ['c2', 9, 1], ['c3', 6, 1]], 'P'),
         ]),
       ],
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const settled = settleParentAfterAdd(root, C, Y(1100), CAL);
     const ofP = settled.histories.find((h) => h.featureId === P)!.series.entries.map((e) => {

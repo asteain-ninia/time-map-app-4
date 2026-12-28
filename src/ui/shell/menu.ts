@@ -182,18 +182,18 @@ export const STANDARD_MENUS: readonly MenuDef[] = [
     key: MENU_KEY.Tools,
     title: MENU_TITLES.tools,
     items: [
-      // 道具を鍵盤から構える打鍵（設計書 §I.2）。面の `Shift+F`（増分 3）と
-      // 単一キー V・N・L・P・R・K・D・H・J（B65）。対応表は `tools.ts` の
-      // `TOOL_KEY_COMMANDS` が 1 か所で持ち、メニューと keymap の両方へ届く
-      // （結合点 #10:「メニューには載っているのに実体が登録されていない」を作らない）。
+      // ツールをキーボードで選択するショートカット（設計書 §I.2）。面の `Shift+F`（増分 3）と単一
+      // キー V・N・L・P・R・K・D・H・J（B65）。対応表は `tools.ts` の `TOOL_KEY_COMMANDS` が 1 か
+      // 所で持ち、メニューと keymap の両方へ反映される（結合点 #10:「メニューには載っているのに
+      // 実体が登録されていない」を防ぐ）。
       ...TOOL_KEY_COMMANDS.map((c) => item(c.commandId, c.shortcut)),
       // 増分 8C: 「測る」を `U` で持つ／終える（設計書 §I.2。V15 の 1 手目）。
       item(COMMAND_ID.ToolsSurvey, { key: 'u' }),
       item(COMMAND_ID.ToolsSettings),
       // U41 (FR-113): feature search, registered through the same基盤 (教訓 5.30).
       item(COMMAND_ID.ToolsSearch, { key: 'f', ctrlOrMeta: true }),
-      // 増分 4 / 設計書 §C.2 の 26: 検索して移動（地物名・年・コマンドを 1 本で）。
-      // メニューと keymap の両方へ届くよう、ここ 1 か所で宣言する（結合点 #10）。
+      // 増分 4 / 設計書 §C.2 の 26: 検索して移動（地物名・年・コマンドをまとめて）。メニューと
+      // keymap の両方に反映されるよう、ここ 1 か所で宣言する（結合点 #10）。
       item(COMMAND_ID.ToolsJump, { key: 'p', ctrlOrMeta: true }),
       // 増分 4 の手直し B8: 一覧の改名をキーボードから実行できるようにする（設計書 §I.2）。**F2**
       // は一覧にフォーカスがあるときの改名と同じ動作で、フォーカスがどこにあっても効く。

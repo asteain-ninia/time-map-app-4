@@ -188,9 +188,9 @@ describe('基準1 末端→集約遷移・属性引き継ぎ・形状破棄 (FR-
   });
 
   it('toShapelessAggregate は詳細文書 (FR-98) を昇格後も保持する (確定ドロップ地点の回帰)', () => {
-    // 昇格 (identity 保存の constructor 再構築) は kindLabel/parentId と同じ任意共有
-    // フィールド運搬規律に乗らなければならない。文書を持つ leaf を昇格しても文書が
-    // 消えないこと (教訓 5.7/5.17: サイレントなデータ損失の禁止)。
+    // 昇格（identity を保持した constructor による再構築）は、kindLabel/parentId と同じく任意の共有
+    // フィールドを引き継ぐ規律に従う必要がある。文書を持つ leaf を昇格しても文書が消えないこと
+    // （教訓 5.7/5.17: サイレントなデータ損失の禁止）。
     const doc = '# 元末端の詳細文書\n\n昇格後も残る。';
     const { leaf } = rectLeaf('X', { lon0: 0, lat0: 0, lon1: 1, lat1: 1 }, '名', COLOR);
     const withDoc = withDetailDocument(leaf, doc);
@@ -339,7 +339,7 @@ describe('基準6 下位領域を全て失った集約地物は、その年に�
     createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 0, 100), COLOR);
 
   it('ただ 1 つの下位領域を P に取られた集約地物は、記録に残り、その年に存在しない', () => {
-    // 集約地物 G のただ 1 つの下位領域 C を、末端地物 P の下へ移す。P は集約地物になり、G は下位領域が居なくなる。
+    // 集約地物 G のただ 1 つの下位領域 C を、末端地物 P の下へ移す。P は集約地物になり、G には下位領域がなくなる。
     const parent = rectLeaf('P', { lon0: 0, lat0: 0, lon1: 10, lat1: 10 }, 'P', COLOR);
     const child = rectLeaf('C', { lon0: 0, lat0: 0, lon1: 5, lat1: 10 }, 'C', COLOR2, 'G');
     const a = affiliate(

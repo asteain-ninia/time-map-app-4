@@ -1,7 +1,7 @@
-// B85 第1項: 結合の確定にも、分割・穴あけと同じ穴・飛び地／形の関門を掛ける。
-// 結合本体（和）は不変条件検査で守られているが、重なり解決の削りや頂点の付け替えで
-// 壊れた面が確定へ届く道は関門が無いと素通りする。ここでは結果地物の形が壊れている
-// 提案を束ねへ渡し、確定せずに断ることを固定する（通常の結合は通り続ける）。
+// B85 第1項: 結合の確定にも、分割・穴あけと同じ穴・飛び地／形のチェックを行う。結合本体（和）は
+// 不変条件検査で守られているが、重なり解決の削りや頂点の付け替えで壊れた面が確定へ至る経路は
+// チェックが無いと素通りする。ここでは結果地物の形が壊れている提案を束ねへ渡し、確定せずに
+// 拒否することを検証する（通常の結合は通り続ける）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -23,6 +23,7 @@ import { createVertex, createVertexStore, type Vertex } from '../../domain/verte
 import { createLiveMergeBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const Y = timePointYear;
 
@@ -50,6 +51,7 @@ function world(): DomainProject {
     histories: [hist('A', [a.feature], a.vertices), hist('B', [b.feature], b.vertices)],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

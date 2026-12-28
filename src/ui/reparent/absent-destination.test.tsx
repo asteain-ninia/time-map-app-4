@@ -55,6 +55,7 @@ import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { reparentCarryNotice } from './carry-notice';
 import { REPARENT_FLOW, useReparentTool } from './useReparentTool';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -75,6 +76,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -113,8 +115,8 @@ function nested(): DomainProject {
 }
 
 /**
- * 連合 P（存在）の下に、1500 年から 2500 年まで下位領域が無くて存在しない国 R・Q と、州 S・S2 が居る。P の外に、
- * 最上位の末端地物 A と、国 T（州 TT）。
+ * 連合 P（存在）の下に、1500 年から 2500 年まで下位領域がなく存在しない国 R・Q と、州 S・S2 がある。P の外に、
+ * 最上位の末端地物 A と、国 T（州 TT）がある。
  */
 function union(): DomainProject {
   const f = leafTile('F', 0, 0, 5, 5, 'R');
@@ -182,8 +184,8 @@ function reopen(root: DomainProject): DomainProject {
 }
 
 /**
- * 確定の後の記録 `next` について、3 つの検査の指摘が確定の前 `before` より増えず、保存して開き直しても同じ記録で、
- * 開いたときの指摘も増えない（開き直すと修復を聞かれる形を作らない。問 19）。
+ * 確定後の記録 `next` について、3 つの検査の指摘が確定前 `before` より増えないこと、保存して開き直しても同じ
+ * 記録であり開いたときの指摘も増えないこと（開き直したときに修復を求められる状態を作らない。問 19）。
  */
 function expectNoNewComplaints(before: DomainProject, next: DomainProject): void {
   const was = said(before);
@@ -335,8 +337,8 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     const destination = { kind: CARRY_DESTINATION.Existing, parentId: fid('A') } as const;
     const carry = planParentCarry(root.histories, [fid('L')], destination, Y(1950), calendar);
     expect(planEmptiedParents(root.histories, carry, destination, Y(1950), calendar).map((p) => p.featureId)).toEqual([fid('N')]);
-    // N の記録は切らない（下位領域が無いので、1950 年から存在しないと読む）。連合 P の記録も
-    // 変わらない。P は 2000 年にも居る。
+    // N の記録は区切らない（下位領域がないため、1950 年から存在しないとして扱う）。連合 P の記録も
+    // 変わらない。P は 2000 年にも存在する。
     expect(next.histories.find((h) => h.featureId === fid('P'))).toBe(root.histories.find((h) => h.featureId === fid('P')));
     expect(at(next, 1950, 'N')).toBeUndefined();
     expect(idsAt(next, 1940).sort()).toEqual(['L', 'N', 'P']);

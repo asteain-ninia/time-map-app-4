@@ -54,9 +54,9 @@ import {
 } from './strings';
 
 /**
- * 数の欄の打ち込みを下書きの数へ（バグ狩り 2026-11-08-3 の 1-12）。**空は NaN** にする ――
+ * 数値欄の入力を下書きの数値に変換する（バグ狩り 2026-11-08-3 の 1-12）。**空は NaN** にする。
  * `Number('')` は 0 なので、以前は空にした欄が黙って 0 になり、欄によって前の値のまま通ったり、
- * 関係のない理由（最小と最大の順など）で断られたりした。NaN は検査で「その欄が空です」になる。
+ * 関係のない理由（最小と最大の順など）で拒否されたりした。NaN は検査で「その欄が空です」になる。
  */
 function numberFromInput(raw: string): number {
   return raw.trim() === '' ? Number.NaN : Number(raw);
@@ -92,12 +92,11 @@ export interface SettingsDialogProps {
   /** Close the dialog (host unmounts it). Called after confirm or cancel. */
   readonly onClose: () => void;
   /**
-   * K-6: プロジェクト設定を変更してよいか。shell の `canEdit(mode)`（唯一の権限判定,
-   * 教訓 5.13）をそのまま渡す。false =「読むだけ」: プロジェクト設定タブの部品は全部
-   * 無効になり、確定してもプロジェクト設定は 1 件も書かれない。アプリ全体設定
-   * （FR-110, 教訓 5.36 の区分で「プロジェクトに属さない」側）はこの値に関わらず変更
-   * できる。**必須**にしてあるのは、渡し忘れが黙って「編集可」へ倒れる（＝関門が消える）
-   * のを型で防ぐため。
+   * K-6: プロジェクト設定を変更してよいか。shell の `canEdit(mode)`（唯一の権限判定、教訓 5.13）
+   * をそのまま渡す。false =「読むだけ」となり、プロジェクト設定タブの部品はすべて無効化され、
+   * 確定してもプロジェクト設定は 1 件も書き込まれない。アプリ全体設定（FR-110、教訓 5.36 の区分で
+   * 「プロジェクトに属さない」側）はこの値に関わらず変更できる。**必須**にしてあるのは、渡し
+   * 忘れによって意図せず「編集可」になり、権限チェックが抜けるのを型で防ぐため。
    */
   readonly canEdit: boolean;
   /**
@@ -114,8 +113,8 @@ export interface SettingsDialogProps {
   readonly draftStatus?: Pick<SettingsDraftStatusStore, 'set'> | undefined;
   /**
    * このプロジェクト設定を保存すると、道具の描きかけを捨てることになるか（B492）。いま見ている年が
-   * 新しいタイムラインの範囲の外へ出て、かつ道具が「捨てますか」と聞く価値のある描きかけを持っている
-   * ときに真。真なら、保存する前にダイアログの中で聞く。渡さなければ聞かない。
+   * 新しいタイムラインの範囲の外へ出て、かつ道具が「捨てますか」と確認する価値のある描きかけを
+   * 持っているときに真。真なら、保存する前にダイアログの中で確認する。渡さなければ確認しない。
    */
   readonly drawingLostBySaving?: ((next: ProjectSettings) => boolean) | undefined;
   /** 設定の上に重ねる確認（世代の数を減らす確認）が出ているかを名乗る口。 */
@@ -126,8 +125,9 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   const { store, onClose, canEdit, onRequestBasemapReplace, backupPort, draftStatus } = props;
   const dialog = useSettingsDialog(store, canEdit);
   const backup = useBackupSettings(backupPort);
-  // 世代の数を減らす確認の間と、書き込みの応答を待つ間は、設定の画面の操作を受け付けない（閉じることも
-  // できない）。受け付けると、確認や書き込みが済んで画面が閉じるときに、間に入力した値が黙って消える。
+  // 世代の数を減らす確認の間と、書き込みの応答を待つ間は、設定画面の操作を受け付けない
+  // （閉じることもできない）。受け付けると、確認や書き込みが済んで画面が閉じるときに、その間に入力した
+  // 値が黙って消える。
   const locked = backup.pendingShrink !== null || backup.writing;
   const [tab, setTab] = useState<SettingsTab>(SETTINGS_TAB.Project);
 
@@ -165,8 +165,8 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     readonly revision: typeof revision;
   } | null>(null);
   const [propertyConsentNotice, setPropertyConsentNotice] = useState<string | null>(null);
-  // 道具の描きかけを捨ててよいかを聞いている最中か（B492）。右サイドバーの入力の確認より先に聞く（道具の確認が先、
-  // という既にある順に合わせる）。
+  // 道具の描きかけを捨ててよいかを確認している最中か（B492）。右サイドバーの入力の確認より先に確認する（道具の
+  // 確認が先、という既にある順に合わせる）。
   const [drawingConsent, setDrawingConsent] = useState(false);
   const keepDrawingRef = useRef<HTMLButtonElement>(null);
   const consentOpen = propertyConsent !== null || drawingConsent;
@@ -196,9 +196,9 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
         return;
       }
     }
-    // 増分 8D: 「保存とバックアップ」の下書きが打ちかけで変わっていれば、［保存］でも
-    // 一緒に書く（［適用］を押し忘れた変更を黙って捨てない）。値が範囲外ならその節を開いて
-    // 理由を出し、何も書かずに留まる。
+    // 増分 8D: 「保存とバックアップ」の下書きが未適用のまま変わっていれば、［保存］でも一緒に書き
+    // 込む（［適用］を押し忘れた変更を黙って捨てない）。値が範囲外ならそのセクションを開いて理由を
+    // 表示し、何も書き込まずに留まる。
     if (backup.dirty && backup.validate().length > 0) {
       setTab(SETTINGS_TAB.Backup);
       void backup.apply();
@@ -284,10 +284,10 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   useEffect(() => {
     dialogRef.current?.focus();
   }, []);
-  // 操作を止めると、ブラウザは押せなくなった部品から焦点を外す。止めたときも、また操作できるようになった
-  // ときも、焦点がどこにも無ければ設定の画面へ入れる（入れないと、Tab が後ろの画面の部品へ進み、Esc も
-  // 届かない）。確認で変更を選ぶと、止めたまま確認だけが消えるので、そのときも入れる。上に別の確認が出ていて
-  // 焦点を持っていれば、奪わない。
+  // 操作を止めると、ブラウザは押せなくなった部品からフォーカスを外す。止めたときも、また
+  // 操作できるようになったときも、フォーカスがどこにも無ければ設定画面へ入れる（入れないと、Tab が後ろの
+  // 画面の部品へ進み、Esc も届かない）。確認で変更を選ぶと、止めたまま確認だけが消えるので、そのときも
+  // 入れる。上に別の確認が出ていてフォーカスを持っていれば、奪わない。
   useEffect(() => {
     if (isFocusLost()) dialogRef.current?.focus();
   }, [locked, backup.pendingShrink]);
@@ -491,10 +491,9 @@ function ProjectTab(props: {
     set(key as never, numberFromInput(raw) as never);
   };
 
-  // K-6: このタブの部品は 1 つ残らずこの 1 変数から disabled を引く（教訓 5.13「部品
-  // ごとに個別判定を書くと、見た目だけ非表示で…操作が残る」）。個別に条件を書き分けて
-  // よいのは「結線が無い」ことによる無効（ベースマップの起動点）だけで、それも権限側
-  // の判定と OR で重ねる。
+  // K-6: このタブの部品は 1 つ残らずこの 1 つの変数で disabled を決める（教訓 5.13「部品ごとに
+  // 個別判定を書くと、見た目だけ非表示で…操作が残る」）。個別に条件を書き分けてよいのは「結線が
+  // 無い」ことによる無効（ベースマップの起動点）だけで、それも権限側の判定と OR で組み合わせる。
   const readOnly = !canEdit;
 
   return (
@@ -924,8 +923,9 @@ function BackupTab(props: {
 }): JSX.Element {
   const { backup, hidden, onApply } = props;
   const loading = backup.saved === null;
-  // 世代数を下げたのに、いま開いているファイルで消える数を出せない（どのファイルか分からない・
-  // このファイルでは消えない）。数は出せないが、ほかのファイルで消えることは先に言う。
+  // 世代数を下げたのに、いま開いているファイルで消える数を表示できない（どのファイルか
+  // 分からない・このファイルでは消えない）。数は出せないが、ほかのファイルで消えることは先に
+  // 伝える。
   const draftGenerations = Number.parseInt(backup.generationsDraft.trim(), 10);
   const loweredWithoutCount =
     backup.saved !== null &&

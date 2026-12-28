@@ -209,8 +209,8 @@ export function dispatchMenuItem(
     }
     case MENU_ITEM_KIND.CreateAnchorHere: {
       // FR-57 / 設計書 §D.3「この年に歴史の錨を作成」— プロパティ編集と同じ対象解決（対象地物 1 件）。
-      // 意図が運ぶのは相手の id だけで、「いま見ている年」も「錨があるか」も shell 側が
-      // 生きた値から決める（純粋な dispatch は時刻を知らない）。
+      // インテントが渡すのは対象の ID だけで、「いま表示している年」と「錨があるか」は shell 側が現在の
+      // 値から決める（純粋な dispatch は時刻を扱わない）。
       if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
       return { kind: FLOW_KIND.CreateAnchorHere, featureId: ft.featureId };
     }
@@ -229,8 +229,8 @@ export function dispatchMenuItem(
       };
     }
     case MENU_ITEM_KIND.Merge: {
-      // 結合(U30) — distinct from所属変更 (教訓 5.27). 押した地物を含む 2 件以上の印がある
-      // ときだけ有効で届き、道具はその印を対象にする（B479）。
+      // 結合 (U30) — distinct from 所属変更 (教訓 5.27). 押した地物を含む 2 件以上の
+      // 印があるときだけ有効になり、結合機能はその印を対象にする（B479）。
       if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
       return { kind: FLOW_KIND.Merge, seedFeatureId: ft.featureId };
     }
@@ -275,7 +275,7 @@ export function dispatchMenuItem(
     }
     case MENU_ITEM_KIND.MarkSubtree: {
       // 集約地物の全下位領域へ印をつける（FR-48 後半）。展開そのものはドメインの
-      // `leafDescendantIds` が行うので、意図が運ぶのは相手の id だけである。
+      // `leafDescendantIds` が行うため、インテントが渡すのは対象の ID だけである。
       if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
       return { kind: FLOW_KIND.MarkSubtree, featureId: ft.featureId };
     }

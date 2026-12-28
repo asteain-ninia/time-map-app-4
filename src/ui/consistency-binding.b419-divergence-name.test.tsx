@@ -19,6 +19,7 @@ import { createLiveIntervalBinding } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { buildChangeStartIntent } from './property/index';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 type Corner = readonly [lon: number, lat: number];
@@ -66,13 +67,14 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   histories,
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 describe('食い違いの断りの文の呼び名（B419）', () => {
   it('同じ上位領域の直轄領と食い違うときは「下位領域」と呼ばず、相手として言う', () => {
-    // C は 1000 年から集約地物で、直轄領 D（0〜10）を持つ。S は C の下位領域で 2000 年から
-    // 存在し、D と頂点 p・q を共有するが、p は (12,0) にある。S の開始を 1500 年へ動かすと
-    // 1500 年に D の p（10,0）と食い違うので断る。D は S の下位領域ではない。
+    // C は 1000 年から集約地物で、直轄領 D（0〜10）を持つ。S は C の下位領域で 2000 年から存在し、D
+    // と頂点 p・q を共有するが、p は (12,0) にある。S の開始年を 1500 年へ動かすと 1500 年に D の p
+    // （10,0）と食い違うため拒否される。D は S の下位領域ではない。
     const D_IDS = ['d0', 'p', 'q', 'd3'];
     const S_IDS = ['p', 's1', 's2', 'q'];
     const root = project([

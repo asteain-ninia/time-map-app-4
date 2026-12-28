@@ -16,7 +16,7 @@ async function openSettings(page:Page) {
 
 test('B605: 読み取りのみと編集の両方で非defaultテーマを表示し、別欄を保存しても値を保つ',async()=>{
   const p=buildEmptyProject();
-  const project={...p,uiSettings:{...p.uiSettings!,project:{...p.uiSettings!.project,defaultPaletteTheme:'ocean',customPalette:['#112244','#334466']}}};
+  const project={...p,uiSettings:{...p.uiSettings!,project:{...p.uiSettings.project,defaultPaletteTheme:'ocean',customPalette:['#112244','#334466']}}};
   const path=test.info().outputPath('ocean.gimoza');
   mkdirSync(dirname(path),{recursive:true});
   writeFileSync(path,buildTmap({manifest:serialize(project),baseMapImage:new Uint8Array()}));
@@ -50,7 +50,7 @@ test('B605: 読み取りのみと編集の両方で非defaultテーマを表示�
     if(!zip.ok) throw new Error(zip.message);
     const parsed=parseManifest(zip.contents.manifest);
     if(!isParsed(parsed))throw new Error('保存したファイルが読めない');
-    expect(manifestToProject(parsed.manifest).uiSettings?.project.defaultPaletteTheme).toBe('ocean');
+    expect(manifestToProject(parsed.manifest).uiSettings.project.defaultPaletteTheme).toBe('ocean');
     expect(await loadProject(page,path)).toBe('loaded');
     await openSettings(page);
     await expect(theme).toHaveValue('ocean');

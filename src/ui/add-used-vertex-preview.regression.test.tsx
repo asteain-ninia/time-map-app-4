@@ -1,5 +1,5 @@
-// 第67: 同じ共有頂点をもう一度使えないとき、押す前の案内と実際の断りを一致させる。
-// 本物の App の画面座標、吸着・入力層、オプションバーの表示を通す。
+// 第67: 同じ共有頂点をもう一度使えないとき、押す前の案内と実際の拒否を一致させる。実際の App の
+// 画面座標、吸着・入力層、オプションバーの表示を通す。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

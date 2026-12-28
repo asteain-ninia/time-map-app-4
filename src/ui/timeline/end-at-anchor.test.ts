@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
@@ -36,6 +36,7 @@ const rootOf = (histories: readonly FeatureHistory[]): DomainProject => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 describe('錨の時点で終わらせる（月日つきの錨）', () => {

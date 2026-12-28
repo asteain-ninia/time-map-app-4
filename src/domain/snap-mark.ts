@@ -36,15 +36,16 @@ export interface SnapMark {
   readonly from: VertexId;
   readonly to: VertexId;
   /**
-   * 省略は別の頂点への吸着、`null` は同じ角の呼び名の変更（年による制限なし）。
-   * 年が入るのは、分割・穴あけの後に元の地物の側だけが元の呼び名へ戻る記録（{@link renameInSnapMarks}）。
-   * `from` をこの年より前から持つか、最後に吸着した角が前に `to` だったときだけ当てる（{@link snapMarkApplies}）。
+   * 省略時は別の頂点への吸着、`null` の場合は同じ角の id の変更（年による制限なし）。年が入るのは、分割・穴あけの
+   * 後に元の地物の側だけが元の id に戻る記録（{@link renameInSnapMarks}）。`from` をこの年より古い時点から持つか、
+   * 最後に吸着した角が以前に `to` だったときだけ適用する（{@link snapMarkApplies}）。
    */
   readonly trackedBefore?: TimePoint | null;
   /**
-   * 吸着した角が、この年に吸着の前の頂点へ戻る記録。`from` は吸着先、`to` は戻る先で、`to` から離れて来た角にだけ当てる
-   * （{@link snapMarkApplies}）。もともと `from` を引く地物と、`from` へ直接吸着した地物は残る。別の頂点へ移る記録なので、
-   * `trackedBefore` は付けない。残すのは、直した中身が途中の年で止まる確定（`affiliation/dissolved-direct-domain.ts`）。
+   * 吸着した角が、この年に吸着前の頂点へ戻る記録。`from` は吸着先、`to` は戻る先で、`to` から離れた角にだけ適用する
+   * （{@link snapMarkApplies}）。もともと `from` を参照する地物と、`from` へ直接吸着した地物はそのまま残る。別の
+   * 頂点へ移る記録なので、`trackedBefore` は付けない。残すのは、変更内容が途中の年で止まる確定
+   * （`affiliation/dissolved-direct-domain.ts`）。
    */
   readonly undoesSnap?: true;
 }
@@ -139,7 +140,8 @@ export function snapMarkApplies(mark: SnapMark, name: TrackedName, calendar: Cal
 
 /** 書き置きを当てた後の来歴（{@link TrackedName}）。純粋。 */
 export function nameAfterMark(mark: SnapMark, name: TrackedName): TrackedName {
-  // 別の角へ移ったら、前の角の呼び名は捨てる。同じ角の呼び名だけを替えるときは、元の側に付いたと分かるように残す。
+  // 別の角へ移った場合は、元の角の id は破棄する。同じ角の id だけを変更する場合は、元の側に付いていたことが
+  // 分かるように残す。
   const passed = new Set([...name.passed, mark.from]);
   if (mark.trackedBefore === undefined) return { since: mark.at, former: new Set(), passed };
   return { since: name.since, former: new Set([...name.former, mark.from]), passed };
@@ -182,8 +184,8 @@ export function appendSnapMarks(
 ): readonly SnapMark[] {
   if (additions.length === 0) return marks ?? [];
   const list = marks ?? [];
-  // 同じ確定で足す何千件も同じ年の値を指す。時刻の正規化はこの呼出しの間、
-  // 同じ値の参照ごとに一度だけ行う（別の精度や別の年も既存の正規化で判定）。
+  // 同じ確定で追加される数千件が同じ年の値を指す。時刻の正規化はこの呼び出しの間、同じ値の
+  // 参照ごとに一度だけ行う（別の精度や別の年も既存の正規化で判定する）。
   const times = new Map<TimePoint, Normalized>();
   const atOf = (at: TimePoint): Normalized => {
     const held = times.get(at);
@@ -262,7 +264,7 @@ export function renameInSnapMarks(
   const toNew = (year: TimePoint): SnapMark => ({ at: year, from: pair.from, to: pair.to, trackedBefore: null });
   const toOriginal = (year: TimePoint): SnapMark => ({ at: year, from: pair.to, to: pair.from, trackedBefore: at });
 
-  // 変わらない書き置きはそのまま写し、変わる・足すものだけを、同じ書き置きが無いか確かめて入れる。
+  // 変更のない記録はそのままコピーし、変更または追加する記録だけ、重複がないか確認して追加する。
   let changed = false;
   let next: SnapMark[] = [];
   const put = (mark: SnapMark): void => {

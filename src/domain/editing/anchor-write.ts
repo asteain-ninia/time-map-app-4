@@ -58,12 +58,9 @@ export function withHistories(
   root: DomainProject,
   histories: readonly FeatureHistory[],
 ): DomainProject {
-  // Spread to preserve ALL of root's fields — including the optional
-  // DomainProject.uiSettings (FR-109/110). Rebuilding as an explicit
-  // { histories, settings, baseMap } literal silently DROPS uiSettings, so any
-  // committed edit/add/split on a loaded project that carries persisted UI
-  // settings would lose them on the next save. Mirrors repair.ts's deliberate
-  // spread; only `histories` is replaced.
+  // Spread to preserve ALL of root's fields, including the optional ones (snapMarks,
+  // origins …), which a field-by-field literal would silently drop. Only `histories`
+  // is replaced.
   return { ...root, histories };
 }
 
@@ -101,10 +98,11 @@ export function reshapeInOwnHistory(
       const base = snapshotOrEmpty(effective);
       const after = reshape(before);
       const features = base.features.map((f) => (f.id === featureId ? after : f));
-      // 書いた写しの地物が引く頂点だけを残す。`pool` は確定の頂点の全部で、新しくできた地物だけが引く頂点も入って
-      // いる。全部を焼き込むと、その頂点の写しが残り、後で新しくできた地物の側だけを動かしたときに食い違い、開くと
-      // 同じ頂点の座標の食い違いと言われる（第11波 データ整合 HIGH #1・#2。新しくできた地物の側と対称の剪定）。
-      // 切り口・外周の共有の頂点は書き換えた形も引くので残り、両側が同じ体を持つ。
+      // 書き出したスナップショットの地物が参照する頂点だけを残す。`pool` は確定時の全頂点で、新しく作成された
+      // 地物だけが参照する頂点も含まれている。すべてを書き込むと、その頂点のコピーが残り、あとで新しく作成した
+      // 地物の側だけを動かしたときに不整合が起き、開くと同じ頂点の座標が食い違っていると報告される（第11波 データ
+      // 整合 HIGH #1・#2。新しく作成した地物の側と対称の剪定）。切り口・外周の共有頂点は書き換えた形も参照するため
+      // 残り、両側が同じ座標データを持つ。
       const vertices = pruneVertexStore(createVertexStore([...base.vertices.byId.values(), ...pool]), features);
       return anchorFor(features, vertices, featureId, at);
     },
@@ -136,10 +134,11 @@ export function remapVertexStore(
   splitVertices: readonly Vertex[],
   features: readonly Feature[],
 ): VertexStore {
-  // 元の錨に無い id の体だけを足す（新しい id が体を持つように）。元の錨にある id の体はその錨の
-  // 記録のまま: `splitVertices` には座標の変わらない元の頂点の体も混じる（B136 で使い回すようになった）
-  // ので、上書きすると、後ろの錨でその頂点が別の座標へ動いている記録を分けた年の座標へ巻き戻して
-  // しまう（GPT の再審査 1。隣が共有する 2 点のうち片方だけ付け替える錨で、もう片方が戻った）。
+  // 元の錨にない id の頂点データだけを追加する（新しい id が頂点データを持つようにするため）。元の
+  // 錨にある id の頂点データはその錨の記録のままにする。`splitVertices` には座標の変わらない元の頂点
+  // データも混じる（B136 で使い回すようになった）ため、上書きすると、より新しい年の錨で別の座標へ
+  // 動いている記録を分けた年の座標へ巻き戻してしまう（GPT の再審査 1。隣が共有する 2 点のうち片方だけ
+  // 付け替える錨で、もう片方が戻った）。
   const byId = new Map(base.byId);
   for (const v of splitVertices) if (!byId.has(v.id)) byId.set(v.id, v);
   return pruneVertexStore({ byId }, features);
@@ -246,9 +245,10 @@ export function computeEditedFeatures(
 }
 
 /**
- * 編集の前の写しで `featureId` が引いていて、編集の後の写しのどの地物も引かない頂点の id（確定が頂点表から体を落とす頂点。
- * 通常編集の確定 `apply-proposal.ts` の `applyEditProposal` と、頂点の削除をより新しい年の歴史の錨へ引き継ぐ
- * `vertex-delete-carry.ts` が使う）。前からどの地物も引いていない体は数えない（この編集が作ったものではない）。
+ * 編集前のスナップショットで `featureId` が参照していて、編集後のスナップショットのどの地物も参照しない頂点の id
+ * （確定時に頂点表から座標データを削除する頂点。通常編集の確定 `apply-proposal.ts` の `applyEditProposal` と、頂点の
+ * 削除をより新しい年の歴史の錨へ引き継ぐ `vertex-delete-carry.ts` が使う）。以前からどの地物も参照していない座標
+ * データは数えない（この編集が作ったものではない）。
  */
 export function citationsDropped(
   before: readonly Feature[],

@@ -42,6 +42,7 @@ import { createVertex, createVertexStore, getVertex, type VertexStore } from '..
 
 import { buildUnsharePlan, createIdGeneratorState } from './live-unshare';
 import { ringHierarchyViolationsIntroduced, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const SEED = 3004;
 const NUM_RUNS = 150;
@@ -86,6 +87,7 @@ function baseProject(): DomainProject {
     ],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -288,7 +290,8 @@ function applyOp(root: DomainProject, op: Op, label: string): DomainProject {
     expect(res.created, `${label}: 共有解除は頂点を 1 つだけ作る`).toHaveLength(1);
     if (created === undefined) return res.root;
     const after = citers(res.root);
-    // 持ち主だけが新しい頂点を引き、ほかは元の頂点を引いたまま。引く回数の合計は変わらない。
+    // 持ち主だけが新しい頂点を参照し、ほかは元の頂点を参照したままになる。参照回数の合計は
+    // 変わらない。
     expect(after.get(created), `${label}: 新しい頂点を持ち主だけが引く`).toEqual([owner]);
     expect((after.get(vid) ?? []).length + 1, `${label}: 共有解除で引く回数が変わった`).toBe(owners.length);
     expect(after.get(vid) ?? [], `${label}: 持ち主が元の頂点を引いたまま`).not.toContain(owner);
@@ -351,7 +354,8 @@ function applyOp(root: DomainProject, op: Op, label: string): DomainProject {
     return root;
   }
   if (next === REFUSED) return root;
-  // 掴んだ頂点を引いていた地物は、どれも吸着先を引くようになり、掴んだ頂点はもう誰も引かない。
+  // つかんだ頂点を参照していた地物は、どれも吸着先を参照するようになり、つかんだ頂点はどの
+  // 地物からも参照されなくなる。
   const beforeCiters = citers(root).get(vid) ?? [];
   const afterCiters = citers(next);
   expect(afterCiters.has(vid), `${label}: 吸着の後も掴んだ頂点が残る`).toBe(false);

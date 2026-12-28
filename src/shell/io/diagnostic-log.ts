@@ -161,14 +161,13 @@ function coercePrimitiveString(value: unknown): string | undefined {
 }
 
 /**
- * 信頼できない入力値を正規化し、正しい形式の {@link DiagnosticLogRecord} を生成する。
- * レンダラーは信頼しないため、メインプロセス側で強制する（Codex MED-2）。
- * トップレベルと `context` のどちらも既知のキーだけを取り出し、未知のキーは除外する。
- * 文字列はプリミティブ値から変換したうえで公開している文字数上限まで切り詰める。
- * `recordedAtMs` は有限数のみ許可し、それ以外は 0 にする。
- * レンダラーが付けた `truncated` フラグも除外する。このフラグを付けられるのはメインプロセスの
- * {@link capDiagnosticLogLine} だけである。戻り値は新しく作ったプレーンオブジェクトであるため、
- * レンダラーからの値が未検証のまま保存されることはない。
+ * 信頼できない入力値を正規化し、正しい形式の {@link DiagnosticLogRecord} を生成する。レンダラーは
+ * 信頼しないため、メインプロセス側で正規化を必ず行う（Codex MED-2）。トップレベルと `context`
+ * のどちらも既知のキーだけを取り出し、未知のキーは除外する。文字列はプリミティブ値から
+ * 変換したうえで公開している文字数上限まで切り詰める。`recordedAtMs` は有限数のみ許可し、それ以外は
+ * 0 にする。レンダラーが付けた `truncated` フラグも除外する。このフラグを付けられるのは
+ * メインプロセスの {@link capDiagnosticLogLine} だけである。戻り値は新しく作った
+ * プレーンオブジェクトであるため、レンダラーからの値が未検証のまま保存されることはない。
  */
 export function normalizeDiagnosticLogRecord(input: unknown): DiagnosticLogRecord {
   const raw: Record<string, unknown> =
@@ -252,9 +251,8 @@ export function diagnosticLogDateKey(name: string): string | undefined {
 }
 
 /**
- * ディレクトリ内のファイル名一覧から、新しい順に最大 `keep` 世代を残して削除対象とする診断ログ
- * ファイル名を返す。ログ以外のファイルは無視する。新しい順に `keep` 件を残し、
- * それより古いものを返す。`keep <= 0` の場合はすべて削除対象にする。
+ * ディレクトリ内のファイル名一覧から、新しい順に最大 `keep` 世代を残し、それより古い削除対象の診断
+ * ログファイル名を返す。ログ以外のファイルは無視する。`keep <= 0` の場合はすべて削除対象にする。
  */
 export function selectDiagnosticLogsToDelete(names: readonly string[], keep: number): string[] {
   const logs = names
@@ -288,9 +286,9 @@ export async function appendDiagnosticLog(env: DiagnosticLogEnv, record: unknown
     if (size >= cap) return;
     await env.fs.mkdir(env.dir);
     if (size + utf8ByteLength(line) >= cap) {
-      // この行で上限に達するため、行と印の行 1 行をあわせて追記する。
-      // 以降の追記は上の `size >= cap` の判定で破棄されるため、フラグを持たなくても印の行は 1 日
-      // ファイルあたりちょうど 1 回だけ書かれる。
+      // この行で上限に達するため、この行と印の行をあわせて追記する。以降の追記は上の `size >= cap`
+      // の判定で破棄されるため、フラグを持たなくても印の行は 1 日のファイルあたりちょうど 1 回だけ
+      // 書かれる。
       const marker = formatDiagnosticLogLine({
         level: 'info',
         message: DIAGNOSTIC_LOG_FILE_CAP_MESSAGE,

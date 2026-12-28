@@ -47,6 +47,7 @@ import { createVertex, createVertexStore, type Vertex, type VertexStore } from '
 
 import { buildDirectDomainShape } from './direct-domain';
 import { buildDirectDomainForLeaf } from './promote';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -91,8 +92,8 @@ function westDenseWideRing(): GeoRing {
 }
 
 /**
- * 保存される経度へ畳む。`keepPlus180` は実データと同じく経度 180 をそのまま持つ形。アプリが
- * 作る頂点は -180 に畳まれるので、両方を確かめる。
+ * 保存される経度へ正規化する。`keepPlus180` は実データと同じく経度 180 をそのまま持つ形。アプリが
+ * 作る頂点は -180 に正規化されるので、両方を確かめる。
  */
 function storedLon(lon: number, keepPlus180: boolean): number {
   if (keepPlus180 && lon === 180) return 180;
@@ -217,6 +218,7 @@ function projectOf(...items: { feature: LeafFeature; vertices: Vertex[] }[]): Do
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -316,8 +318,8 @@ const CASES: readonly Case[] = [
     child: [-5, 5, -2, 8],
     expected: { territories: 2, holes: 2 },
   },
-  // 幅の広い外周の頂点が片側に密で、穴がその反対側にある形。周を頂点の平均で決めると、穴が別の
-  // 周へ行く。輪の検査まで「穴が外周の外」と言う。
+  // 幅の広い外周の頂点が片側に密集し、穴がその反対側にある形。周を頂点の平均で決めると、穴が別の
+  // 周に割り当てられる。輪の検査でも「穴が外周の外」と判定される。
   {
     name: '幅 300 度の外周の頂点が西に密で、穴と飛び地は東',
     parent: {
@@ -437,8 +439,8 @@ describe('B90 buildDirectDomainShape（組み立ての段だけ）', () => {
 });
 
 describe('B90 性質: 経度をずらしても、輪の階層と面積は変わらない', () => {
-  // 幅 w の外周を 4 つの区画に割り、穴と子を別々の区画に置く。ずらし幅には、東の端がちょうど
-  // 180 に接する値・西の端がちょうど -180 に接する値・区画の境が 180 に乗る値を必ず混ぜる。
+  // 幅 w の外周を 4 つの区画に割り、穴と子を別々の区画に置く。ずらし幅には、東の端がちょうど 180 に
+  // 接する値・西の端がちょうど -180 に接する値・区画の境が 180 に乗る値を必ず混ぜる。
   const arbitrary = fc
     .record({
       width: fc.integer({ min: 12, max: 75 }).map((n) => n * 4),

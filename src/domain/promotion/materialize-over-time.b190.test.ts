@@ -32,6 +32,7 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { effectiveStateAt, materializeDirectDomainOverTime } from './materialize-over-time';
 import { netLonLatArea } from './subtract-across-seam';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -92,6 +93,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -198,9 +200,9 @@ function withExistingDirectDomain(root: DomainProject): DomainProject {
 }
 
 /**
- * 読み込みの修復（使い回し無し）と追加の後始末（使い回し有り）の呼び方で確かめる。後始末は、使い回す直轄領が
- * 無い入力と、ある入力（{@link withExistingDirectDomain}）の両方（無い入力だけでは修復と同じ道をなぞるだけになる。
- * 2026-11-21 のお手紙の検査の穴）。
+ * 読み込みの修復（使い回し無し）と追加の後始末（使い回し有り）の呼び方で確かめる。後始末は、使い回す直轄領が無い
+ * 入力と、ある入力（{@link withExistingDirectDomain}）の両方で確認する（無い入力だけでは修復と同じ処理を
+ * 通るだけになる。2026-11-21 のお手紙の検査の穴）。
  */
 const WAYS = [
   { name: '読み込みの修復', options: {}, prepare: (root: DomainProject) => root },
@@ -325,7 +327,7 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の居る・�
     expect(startsOf(s, dd)).toEqual([1000]);
     expect(childrenOfAt(s, P, 1100)).toEqual(['C 改名', 'P 直轄領'].sort());
     // 入力には 1000・1100 年の「子を持つ末端」がある。作り替えでそれが消え、新しい不整合は増えない。900 年の
-    // C は、まだ存在しない P を指すので、その年は最上位と読む（B191。食い違いではない）。
+    // C は、まだ存在しない P を指すので、その年は最上位として扱う（B191。食い違いではない）。
     expect(loadIssues(root)).toEqual([
       'shape-preservation:leaf-with-children',
       'shape-preservation:leaf-with-children',
@@ -597,7 +599,7 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
 
   it('子の角の id が、鍵の中で仮に振る id と同じ接頭辞を持ち（手で書いたファイル）、1100 年に同じ座標の別の id へ付け替わる: 直轄領も 1100 年で割れ、その年から新しい id を引く（B214）', () => {
     // 鍵は直轄領を試しに作り、新しく振った点の id を鍵から外す。外す点を接頭辞で見分けていたので、同じ接頭辞の
-    // 本物の id は「新しく振った点」と読まれ、付け替わっても鍵が変わらなかった。
+    // 本物の id は「新しく振った点」と見なされ、付け替わっても鍵が変わらなかった。
     const fake = (n: number) => `\u0000minted:${String(n)}`;
     const child = (corner: string) => face('C', 'C', [[corner, 20, 20], ['c1', 30, 20], ['c2', 30, 30], ['c3', 20, 30]], P);
     const root = project([
@@ -621,7 +623,8 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
 
   it('親からはみ出す子（交点を新しく振る形）の、親の中の角の id が、鍵が振る仮の id と同じ文字列（1 つ目）で、1100 年に同じ座標のまま 2 つ目と同じ文字列へ付け替わる: 直轄領も 1100 年で割れる（B214。仮の id は本物の id を避けて振る）', () => {
     // 子は親の東の辺（lon=40）をまたぐ (35..45)×(10..20)。直轄領は交点 (40,10)・(40,20) を新しく振り、子の角
-    // (35,10)・(35,20) を子の id で引く。仮の id を本物の id と同じ文字列で振ると、本物の角が「振った点」と読まれる。
+    // (35,10)・(35,20) を子の id で引く。仮の id を本物の id と同じ文字列で振ると、本物の角が「振った点」と
+    // 見なされる。
     const fake = `\u0000minted:1`;
     const fake2 = `\u0000minted:2`;
     const child = (corner: string) => face('C', 'C', [[corner, 35, 10], ['c1', 45, 10], ['c2', 45, 20], ['c3', 35, 20]], P);
@@ -739,8 +742,8 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
   });
 
   it('親からはみ出す子の外の角が、1100 年に同じ直線の上を動く（(45,10) → (50,10)）: 直轄領は割れず（B208）、交点 (40,10) は子の 1100 年の錨にも入る（B324 の C-1）', () => {
-    // 1100 年の子の辺 c0–c1 は端 c1 が動いているので、辺に頂点を入れる確定の後ろへの引き継ぎ（端が動いていない錨だけ）
-    // では入らない。直轄領は割れないので、その年も 1000 年の交点を引く。
+    // 1100 年の子の辺 c0–c1 は端 c1 が動いているので、辺に頂点を入れる確定の後ろへの引き継ぎ（端が動いていない
+    // 歴史の錨だけ）では入らない。直轄領は割れないので、その年も 1000 年の交点を引く。
     const child = (east: number) =>
       face('C', 'C', [['c0', 35, 10], ['c1', east, 10], ['c2', 45, 20], ['c3', 35, 20]], P);
     const root = project([

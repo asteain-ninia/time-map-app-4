@@ -52,6 +52,7 @@ import { createVertexStore, type Vertex } from '../vertex';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -121,6 +122,7 @@ function rawProject(nStarts: readonly number[] = [0]): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -169,7 +171,8 @@ function standingAt(root: DomainProject, year: number): readonly Feature[] {
 }
 
 /** その年の親（最上位なら null、その年に存在しなければ 'absent'）。 */
-// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
+// その年に実際に有効な上位領域として取得する（上位領域がその年に存在しなければ最上位。B191。記録の所属は
+// 書き換えない）。
 function parentAt(root: DomainProject, id: string | FeatureId, year: number): string | null {
   const slice = standingAt(root, year);
   const f = slice.find((x) => x.id === (typeof id === 'string' ? fid(id) : id));
@@ -185,7 +188,9 @@ function rawParentAt(root: DomainProject, id: string, year: number): string | nu
   return f.parentId === undefined ? null : String(f.parentId);
 }
 
-/** その年に存在する地物の種類（存在しなければ undefined。下位領域の居ない集約地物は、記録があっても存在しない）。 */
+/**
+ * その年に存在する地物の種類（存在しなければ undefined。下位領域を持たない集約地物は、記録があっても存在しない）。
+ */
 function kindAt(root: DomainProject, id: string, year: number): string | undefined {
   return existingSliceAt(root.histories, y(year), calendar).features.find((x) => x.id === fid(id))?.kind;
 }
@@ -476,10 +481,10 @@ function directDomainBoxAt(root: DomainProject, parentId: string, year: number):
   return `${Math.min(...lons)}..${Math.max(...lons)} x ${Math.min(...lats)}..${Math.max(...lats)}`;
 }
 
-// 行き先が確定の年に形を持つ末端（州を持たない国へ割譲する形。確定で集約地物 ＋ 直轄領になる）でも、引き継ぎは
-// 行き先が集約地物のときと同じ所まで届く（所有者の答え 2026-11-22「具体的な例で使いやすい方を確かめて決める」）。
-// 行き先の後の記録で止めていた間は、行き先に後の記録が 1 つあるかどうか（上位領域の錨に写っただけの記録でも）で、
-// 移す地物の後の記録が元の所属へ戻るかどうかが変わっていた。
+// 行き先が確定の年に形を持つ末端地物（州を持たない国へ割譲する場合。確定で集約地物 ＋ 直轄領になる）でも、引き
+// 継ぎは行き先が集約地物のときと同じ範囲まで届く（所有者の答え 2026-11-22「具体的な例で使いやすい方を確かめて
+// 決める」）。行き先の後の記録で止めていた間は、行き先に後の記録が 1 つあるかどうか（上位領域の錨に写っただけの
+// 記録でも）で、移す地物の後の記録が元の所属へ戻るかどうかが変わっていた。
 describe('所属変更の引き継ぎ: 行き先が形を持つ末端', () => {
   it('行き先に後の記録（3400 年）があっても、移す地物の後の記録（3500 年）へ引き継ぐ', () => {
     const root = withNationD(project([0, 3500]), [0, 3400]);
@@ -548,7 +553,8 @@ describe('所属変更の引き継ぎ: 行き先が形を持つ末端', () => {
   });
 
   it('行き先の後の記録（3600 年）の形が解けなければ、その年と地物を持つ断りを投げて確定しない（何も書き換えない）', () => {
-    // 3600 年の D1 は、形が引く頂点を 1 つ失っている（壊れた記録。画面の操作からこうなる入力は見つかっていない）。
+    // 3600 年の D1 は、形が参照する頂点を 1 つ失っている（壊れた記録。画面の操作からこうなる入力は
+    // 見つかっていない）。
     const broken = leafTile('D1', 0, 40, 10, 10, 'D');
     const root = withNationD(project([0, 3500]), [0, 3600], {
       3600: { feature: broken.feature, vertices: broken.vertices.slice(0, 3) },
@@ -587,9 +593,10 @@ function ownSeries(
   };
 }
 
-// 下位領域を全部失った上位領域は、その年から終わる（空の殻を残さない）。ただし切るのは **集約地物として居る
-// 区間** だけ。同じ地物が後の年に形を持つ末端へ戻る記録（アプリ自身が作る。末端へ地物を移した後、その地物が
-// 去った年から行き先は末端へ戻る）まで切ると、所有者の記録が黙って消える（2026-11-22 の GPT の審査）。
+// 下位領域を全部失った上位領域は、その年で終了する（空の上位領域を残さない）。ただし打ち切るのは **
+// 集約地物として存在する区間** だけ。同じ地物がより新しい年に形を持つ末端地物へ戻る記録（アプリ自身が作る。
+// 末端地物へ地物を移した後、その地物が去った年から行き先は末端地物に戻る）まで打ち切ると、所有者の記録が
+// 気づかれないまま消える（2026-11-22 の GPT の審査）。
 describe('上位領域が下位領域を全て失っても、後の年に末端へ戻る記録は残す', () => {
   // N は州 P・Q を持つ。3500 年に Q が終わって P だけになり、3600 年に P が R へ移って N は形を持つ末端へ戻る。
   function nationThatRevertsToLeaf(destination: readonly FeatureHistory[]): DomainProject {
@@ -684,9 +691,10 @@ describe('上位領域が下位領域を全て失っても、後の年に末端�
 });
 
 
-// 引き継いだ先の年に、行き先が移す地物の下位（下位領域、またはその下）に居ると、互いを上位領域にする輪ができる
-// （提案の段の循環の検査は確定の年しか見ない）。その記録は「所属が本当に変わっている記録」なので、そこで止める
-// （2026-11-22 の GPT の審査。行き先が集約地物のときは B160 の直しから輪を確定できていた）。
+// 引き継ぎ先の年に、行き先が移す地物の下位（下位領域、またはさらにその下）にあると、互いを上位領域にし合う
+// 循環ができる（提案段階の循環チェックは確定の年しか見ない）。その記録は「所属が本当に変わっている記録」
+// なので、そこで引き継ぎを止める（2026-11-22 の GPT の審査。行き先が集約地物のときは B160 の修正以降、循環を
+// 確定できていた）。
 describe('所属変更の引き継ぎ: 後の年に行き先が移す地物の下に居るなら、そこで止める', () => {
   const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   const a0 = leafTile('A', 0, 0, 10, 10);
@@ -843,10 +851,11 @@ describe('所属変更の引き継ぎ: 後の年に行き先が移す地物の�
   });
 });
 
-// 行き先が確定の年には集約地物でも、後の年に形を持つ末端へ戻る記録を持つことがある（末端へ地物を移した後、
-// その地物が去った年から行き先は末端へ戻る。アプリ自身が作る形）。移した地物がその年にも行き先の下に居るなら、
-// その記録も集約地物 ＋ 直轄領に作り替える（確定の年に末端だった行き先と同じ扱い。2026-11-22 の GPT の再審査。
-// 直す前は「子を持つ末端」が残り、読み込みの検査が shape-preservation:leaf-with-children と言った）。
+// 行き先が確定の年には集約地物でも、より新しい年に形を持つ末端地物へ戻る記録を持つことがある（末端地物へ地物を
+// 移した後、その地物が去った年から行き先は末端地物に戻る。アプリ自身が作る形）。移した地物がその年にも行き先の
+// 下にあるなら、その記録も集約地物 ＋ 直轄領に作り替える（確定の年に末端地物だった行き先と同じ扱い。2026-11-22
+// の GPT の再審査。直す前は「子を持つ末端」が残り、読み込み時の検査で shape-preservation:leaf-with-children が
+// 報告されていた）。
 describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ', () => {
   /** その年の `parentId` の直轄領の id（無ければ null）。 */
   const directDomainIdAt = (root: DomainProject, parentId: string, year: number): string | null => {
@@ -952,8 +961,8 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
   }
 
   it('移す地物が別の上位領域の直轄領でも、行き先の直轄領として使い回さない（移した地物の形を書き換えない）', () => {
-    // C の直轄領 Dd（0..10 x 0..10。3200 年に現れる）を、その年に、後の年に末端へ戻る B へ移す。Dd のどの記録も
-    // 移した後は「B を上位領域にする直轄領」に見えるので、使い回す相手に選ばれやすい形。
+    // C の直轄領 Dd（0..10 x 0..10。3200 年に現れる）を、その年に、より新しい年に末端地物へ戻る B へ移す。Dd
+    // のどの記録も移した後は「B を上位領域にする直轄領」に見えるため、再利用の相手に選ばれやすい形。
     const c1 = leafTile('C1', 0, 20, 10, 10, 'C');
     const dd = leafTile('Dd', 0, 0, 10, 10, 'C');
     if (dd.feature.kind !== 'leaf') throw new Error('leaf');
@@ -989,8 +998,8 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
   });
 
   it('確定の年より前の記録には触らない（前の年に「子を持つ末端」の記録が残っていても、そのまま）', () => {
-    // B は 50〜100 年、形を持つ末端のまま Z を子に持つ（読み込みで「そのまま残す」を選んだ形）。Z は B の 0 年の
-    // 記録の途中（50 年）に現れるので、作り替えるなら B の 0 年の記録を 50 年で割ることになる。
+    // B は 50〜100 年、形を持つ末端地物のまま Z を子に持つ（読み込みで「そのまま残す」を選んだ形）。Z は B の 0
+    // 年の記録の途中（50 年）に現れるため、作り替える場合は B の 0 年の記録を 50 年で分割することになる。
     const a = leafTile('A', 0, 0, 10, 10);
     const z = leafTile('Z', 40, 0, 10, 10, 'B');
     const x = leafTile('X', 20, 0, 10, 10, 'B');
@@ -1052,7 +1061,8 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
   });
 });
 
-// 結ぶにも同じ形の写しがあった（§5.44）: 結果の地物の上位領域に後の記録があると、その年から子の並びに載らない。
+// 結ぶにも同じ形の箇所があった（§5.44）: 結果の地物の上位領域により新しい年の記録があると、その年から子の並びに
+// 載らない。
 describe('B160 の写し: 結ぶで上位領域に既存を選ぶ', () => {
   it('上位領域に後の記録（3500 年）があっても、その年の子の並びに結果の地物が載る', () => {
     const t = tiles();
@@ -1120,6 +1130,7 @@ describe('B160 の審査の手直し: 途切れて再び現れる地物・上位
       ],
       settings,
       baseMap,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     expect(issues(root)).toEqual([]);
     const plans = planParentCarry(root.histories, [fid('A')], toExisting('D'), y(50), calendar);
@@ -1158,6 +1169,7 @@ describe('B160 の審査の手直し: 途切れて再び現れる地物・上位
       ],
       settings,
       baseMap,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     expect(issues(root)).toEqual([]);
     const { next } = reparent(root, ['A'], parentExisting(fid('D')), 100);
@@ -1191,6 +1203,7 @@ describe('B160 の審査の手直し: 途切れて再び現れる地物・上位
       ],
       settings,
       baseMap,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     expect(issues(root)).toEqual([]);
     const { next, proposal } = reparent(root, ['A'], parentCreate({ name: 'K' }, parentExisting(fid('G'))), 100);
@@ -1237,7 +1250,8 @@ describe('B184: 利用者が所属変更で最上位にした記録は印で見�
     const { next } = reparent(before, ['P'], parentNone, 3200);
     expect(parentAt(next, 'P', 3200)).toBeNull();
     expect(markedAt(next, 'P', 3200)).toBe(true);
-    // 3400 年の記録は N が居ないので最上位だった（帳簿）。引き継いだので利用者の独立の続きになり、印が付く。
+    // 3400 年の記録は N が存在しないので最上位だった（帳簿）。引き継いだので利用者の独立の続きになり、印が
+    // 付く。
     expect(parentAt(next, 'P', 3400)).toBeNull();
     expect(markedAt(next, 'P', 3400)).toBe(true);
     // 終わらせたときに最上位になった Q には印が無い。
@@ -1316,9 +1330,9 @@ describe('B184: 利用者が所属変更で最上位にした記録は印で見�
   });
 });
 
-// 所属変更は選んだ地物そのものを移す（FR-48）。集約地物の歴史の錨は孫の出入りでは割れないので、確定の年の記録が効いて
-// いる間に行き先がその下へ入る年があると、互いを上位領域にする記録（読み込みの検査は tree-topology:cycle と言う）になる。
-// 止める所が無いので、確定は断る（`affiliation/parent-cycle-refusal.ts`）。
+// 所属変更は選んだ地物そのものを移す（FR-48）。集約地物の歴史の錨は孫の出入りでは割れないので、確定の年の記録が
+// 効いている間に行き先がその下へ入る年があると、互いを上位領域にする記録（読み込み時の検査で tree-topology:cycle
+// として報告される）になる。止める箇所が無いため、確定を拒否する（`affiliation/parent-cycle-refusal.ts`）。
 describe('所属変更の確定は、後の年に行き先が移す地物の下へ入る記録があり、止める歴史の錨が無ければ断る', () => {
   const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   /** 連合 F（国 A ＞ 州 X ＞ 郡 X1）と国 B（郡 C）。3400 年に B が州 X の下へ入る。どれも無期限。 */
@@ -1403,10 +1417,11 @@ describe('所属変更の確定は、後の年に行き先が移す地物の下�
 });
 
 
-// 下位領域を全て失った上位領域は、下位領域の居ない年だけ存在しない（記録は切らない）。その下に居た地物
-// （一緒に存在しなくなる集約地物も）が後の年に記録を持つと、その年から上位領域も再び存在する（B229）。所有者の答え（2026-11-22）「下位領域が戻る年に、消えた上位領域も戻す」: 上位領域の側に
-// 後の記録があるかどうかで、つながりが残るかどうかを変えない。戻った上位領域の姿（名前・色・種別ラベル）は、
-// その年に効いている記録のもの。
+// 下位領域を全て失った上位領域は、下位領域が存在しない年だけ存在しない（記録は打ち切らない）。その下にあった地物
+// （一緒に存在しなくなる集約地物も含む）がより新しい年に記録を持つと、その年から上位領域も再び存在する（B229）。
+// 所有者の答え（2026-11-22）「下位領域が戻る年に、消えた上位領域も戻す」: 上位領域の側により新しい年の
+// 記録があるかどうかで、つながりが残るかどうかを変えない。戻った上位領域の属性（名前・色・種別ラベル）は、その年に
+// 有効な記録のものを使う。
 describe('所属変更で空になって消えた上位領域は、下位領域が戻る年に戻る（B229）', () => {
   const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   /** 3400 年から州 X の下へ入る国 B（郡 C）。 */
@@ -1856,9 +1871,9 @@ describe('B229 の審査の手直し: 存在しなくなる上位領域の数え
       ]),
       ...nationD(),
     ]);
-    // 記録の断面には、下位領域の無い集約地物 Z が居る。提案は、その年に存在する地物だけを階層の検査に通す（Z は
-    // その年に存在しない）ので、Z の記録があっても関係の無い所属変更を断らない。Z の記録は、前からどの年にも存在しない
-    // 記録なので、確定は触らない（読み込みの検査が言う記録のまま）。
+    // 記録には、下位領域のない集約地物 Z が含まれている。提案では、その年に存在する地物だけを階層の検査に通す（Z
+    // はその年に存在しない）ので、Z の記録があっても関係のない所属変更を拒否しない。Z の記録は、前からどの年にも
+    // 存在しない記録なので、確定では変更しない（読み込み時の検査で報告される記録のまま）。
     expect(validateHierarchy(featuresAt(root, 3200)).ok).toBe(false);
     const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
     expect(aggregatesAbsentAfterMove(featuresAt(root, 3200), [fid('P')], fid('D'))).toEqual([]);
@@ -1918,7 +1933,7 @@ describe('B229 の審査の手直し: 存在しなくなる上位領域の数え
 
   it('移す地物 P が後の年に集約地物になり、消える国 A を下位領域に持つ。P が下位領域の居ない年だけ居なくなって戻る年にも、P は行き先 D の下', () => {
     // 3200 年に、最上位の P と、国 A の唯一の州 R を D へ移す。P は 3400 年から集約地物で A を下位領域に持ち、
-    // 3500 年に州 S が A に入る。A は 3200〜3500 年に居ないので、P も 3400〜3500 年は下位領域が居ない。
+    // 3500 年に州 S が A に入る。A は 3200〜3500 年に存在しないので、P も 3400〜3500 年は下位領域を持たない。
     const p = leafTile('P', 0, 0, 10, 10);
     const r = leafTile('R', 20, 0, 10, 10, 'A');
     const s = leafTile('S', 40, 0, 10, 10);

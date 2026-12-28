@@ -91,25 +91,25 @@ function createLookupMemo<T>(
   };
 }
 
-// その年の断面は、存在する地物の断面（`hierarchy/existence.ts`。問 2: 下位領域が 1 つも存在しない集約地物と、
+// その年の状態は、存在する地物の一覧とする（`hierarchy/existence.ts`。問 2: 下位領域が 1 つも存在しない集約地物と、
 // 上位領域の記録がその年に集約地物として無い直轄領は、記録があっても出さない。頂点も、存在する地物の歴史の錨の
-// 分だけ）。地物と頂点は同じ 1 回の組み立てから引き、頂点の表は `verticesAt` が呼ばれたときに初めて組む。
-// 記録の断面（その年に効いている歴史の錨に載っている地物の全部）は、存在する地物の断面の元。所属変更と合体の行き先の
-// 候補は、ここから「存在しない集約地物」も拾う（`recordedFeaturesAt`）。
+// 分だけにする）。地物と頂点は同じ 1 回の組み立てから取得し、頂点の表は `verticesAt` が呼ばれたときに初めて
+// 作成する。記録上の全地物（その年に有効な歴史の錨に含まれる地物のすべて）は、存在する地物の一覧の元になる。
+// 所属変更と合体の行き先の候補は、ここから「存在しない集約地物」も拾う（`recordedFeaturesAt`）。
 const recordedMemo = createLookupMemo((root, time) => recordedSliceAt(firstOwnerHistories(root.histories), time, calendar));
 const sliceMemo = createLookupMemo((root, time) => existingSlice(recordedMemo.lookup(root, time)));
 const verticesMemo = createLookupMemo((root, time) => sliceVertexStore(sliceMemo.lookup(root, time)));
 const vertexReader = createSliceVertexReader();
 
-// 存在する区間の索引（`hierarchy/existence.ts` の `existenceIndexOf`）は、記録 1 式（`root.histories` の配列）ごとに
-// 1 回だけ作る。地物ごとの区間の覚えは索引の物に付くので、右の欄・時間軸・押す前の確認が同じ記録で何度引いても、
-// 区間を解くのは地物ごとに 1 回になる。確定は新しい配列を作るので、古い索引を引くことはない。
+// 存在する区間の索引（`hierarchy/existence.ts` の `existenceIndexOf`）は、`root.histories` の配列ごとに 1 回だけ
+// 作成する。地物ごとの区間のキャッシュは索引オブジェクトに紐づくため、右の欄・時間軸・押す前の確認が同じ配列を
+// 何度参照しても、区間の算出は地物ごとに 1 回で済む。確定時には新しい配列を作るため、古い索引を参照することはない。
 const existenceIndexMemo = new WeakMap<DomainProject['histories'], ExistenceIndex>();
 
 /**
- * 記録 `root` の、存在する区間の索引。画面が「その地物がどの年に存在するか」を引く口はここ 1 本で、区間は
- * `existenceIntervals(liveExistenceIndex(root), featureId)` で引く（歴史の錨をじかに歩いて区間を数えない。問 2 の
- * 段 Q2-2。教訓 §5.114）。
+ * 記録 `root` の、存在する区間の索引。画面が「その地物がどの年に存在するか」を参照する関数はここに一本化し、
+ * 区間は `existenceIntervals(liveExistenceIndex(root), featureId)` で取得する（歴史の錨を直接走査して区間を
+ * 数えない。問 2 の段 Q2-2。教訓 §5.114）。
  */
 export function liveExistenceIndex(root: DomainProject, forCalendar: Calendar = calendar): ExistenceIndex {
   const known = existenceIndexMemo.get(root.histories);
@@ -167,7 +167,7 @@ function resolveAlignedLeafShape(
 ): GeoMultiPolygon | undefined {
   const resolved = resolveLeafShape(shape, vertices);
   if (resolved === undefined) return undefined;
-  // 破片ごとに、その破片自身の外周を基準に寄せる（飛び地は自分の周回を保つ＝片落とししない）。
+  // 各多角形について、その外周を基準に寄せる（飛び地は自分の周回を保つ＝片落とししない）。
   return resolved.map((polygon) => alignMultiPolygon([polygon])[0]!);
 }
 
@@ -339,10 +339,10 @@ export function verticesOfAt(root: DomainProject, time: TimePoint, features: rea
 }
 
 /**
- * その年の記録の断面の地物（その年に効いている歴史の錨に載っている地物の全部。系列の順）。`featuresAt` に出ない
- * 「その年に存在しない集約地物」（記録はあるが下位領域が居ない）を含む。所属変更と合体の行き先の候補と、その確定が
- * 読む地物を作るのにだけ使う（`hierarchy/existence.ts` の `absentAggregates`、`affiliation/candidates.ts` の
- * `featuresWithDestination`）。画面に出す断面は `featuresAt`。`featuresAt` と同じ覚えに乗る。
+ * その年の記録上の地物一覧（その年に有効な歴史の錨に含まれる地物のすべて。系列の順）。`featuresAt` に出ない「その
+ * 年に存在しない集約地物」（記録はあるが下位領域が無い）を含む。所属変更と合体の行き先の候補と、その確定時に
+ * 参照する地物を作るのにだけ使う（`hierarchy/existence.ts` の `absentAggregates`、`affiliation/candidates.ts` の
+ * `featuresWithDestination`）。画面に表示する一覧は `featuresAt`。`featuresAt` と同じキャッシュに乗る。
  */
 export function recordedFeaturesAt(root: DomainProject, time: TimePoint): readonly Feature[] {
   return recordedMemo.lookup(root, time).features;
@@ -370,8 +370,8 @@ export function featureByIdAt(
 }
 
 /**
- * その年にその地物が存在するか（{@link featureByIdAt} で引けるか）。選択の時刻の確かめ・右クリックの
- * 項目を押したときの確かめ・確定の前の時刻の確かめが、この 1 本で答える。
+ * その年にその地物が存在するか（{@link featureByIdAt} で取得できるか）。選択時の時刻確認・右
+ * クリックメニュー項目の実行時確認・確定前の時刻確認は、すべてこの関数で判定する。
  */
 export function featureExistsAt(root: DomainProject, time: TimePoint, featureId: FeatureId): boolean {
   return featureByIdAt(root, time, featureId) !== undefined;
@@ -471,8 +471,8 @@ export function leafShapeAt(
 }
 
 /**
- * 印を付けた地物と、結合・所属変更・分割で選んだ地物を強調するための、末端地物の形。平らな多角形で書けない、世界を一周する
- * 輪郭を持つ面も返す（{@link leafShapeAt} は返さない）。輪郭が読めなければ undefined。
+ * 印を付けた地物と、結合・所属変更・分割で選んだ地物を強調するための、末端地物の形状。平らな多角形で表現できない、
+ * 世界を一周する輪郭を持つ面も返す（{@link leafShapeAt} は返さない）。輪郭が読めなければ undefined。
  */
 export function leafTargetShapeAt(root: DomainProject, time: TimePoint, featureId: FeatureId): TargetShape | undefined {
   const feature = featureByIdAt(root, time, featureId);

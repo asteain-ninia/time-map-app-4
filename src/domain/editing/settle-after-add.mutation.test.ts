@@ -1,6 +1,6 @@
-// `settle-after-add.ts` の変異検査で落ちなかった分を固定する検査。
-// 足した面の居る年の境目、形が変わる年の直轄領の割り方、直轄領の下へ足した面の付け替え、
-// 解散の年の直轄領の中へ足した面の所属、`parentLeftLeafWithChildren` の見る年を確かめる。
+// `settle-after-add.ts` の変異検査で検出されなかった箇所を固定する検査。追加した面が存在する年の
+// 境目、形が変わる年の直轄領の割り方、直轄領の下へ追加した面の付け替え、解散年の直轄領の中へ
+// 追加した面の所属、`parentLeftLeafWithChildren` が参照する年を確認する。
 
 import { describe, expect, it } from 'vitest';
 
@@ -16,7 +16,7 @@ import {
   type LeafFeature,
 } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { createHoleRing, createShape, createTerritoryRing, POLE_SIDE, type Ring } from '../ring';
@@ -106,6 +106,7 @@ const project = (histories: readonly FeatureHistory[]): DomainProject => ({
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
   histories,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 /** 国 P（集約地物）の下に州 H（左半分）と直轄領 D（右半分）。 */

@@ -1,5 +1,5 @@
-// B702: 同じ座標にある点情報の本体と線の端のうち、等距離では手前に描く点を選ぶ。
-// 実画面で線の外側から点の印を押すので、画素の端数で線分の方だけが近くならない。
+// B702: 同じ座標にある点情報の本体と線の端のうち、等距離では手前に描く点を選ぶ。実画面で線の
+// 外側から点のマークをクリックするため、ピクセルの端数によって線分の方が近くなることはない。
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { test, expect } from '@playwright/test';

@@ -12,7 +12,7 @@ import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import { checkConsistency, serialize } from '../../domain/persistence';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { validateCandidate } from '../../domain/ring-edit';
 import { RING_VIOLATION } from '../../domain/ring-hierarchy';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
@@ -51,7 +51,7 @@ function seedNeighbor(
   const [sw, nw] = [wv[swIndex], wv[nwIndex]];
   const outer = createTerritoryRing(WEST_OUTER, [sw!.id, lo!.id, hi!.id, nw!.id]);
   const holeRing = createHoleRing(WEST_HOLE, [...hole.store.byId.keys()], outer.id);
-  const empty: DomainRoot = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  const empty: DomainRoot = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
   const withEast = applyAddProposal(empty, {
     featureId: east.feature.id,
     anchorTime: BEGIN,
@@ -128,8 +128,8 @@ it('東の分割で西の古い錨の穴がはみ出すなら、確定せず記�
   expect(before.redoStack).toHaveLength(1);
   const saved = JSON.stringify(serialize(before.state));
 
-  // 境の斜線の切り口は (12.00000015, 4.0000003) 付近から (12.0000001, 4.0000003) に
-  // 丸まる。西の外周にも入るので、合法だった穴の先端 (11, 2) が西の外周の外になる。
+  // 境界の斜線の切り口は (12.00000015, 4.0000003) 付近から (12.0000001, 4.0000003) に丸められる。
+  // 西の外周にも含まれるため、有効だった穴の先端 (11, 2) が西の外周の外になる。
   const { outcome, history } = split(before, 4.0000003);
   expect(outcome).toMatchObject({
     status: PROCESS_STATUS.Rejected,
@@ -278,15 +278,26 @@ it('古い小数の辺は、量子化で折れるなら同じ輪郭ではない'
 });
 
 it('継ぎ目で古い端の頂点が作り直された場合は、水平でも細分の例外にしない', () => {
-  const root = seedNeighbor(
-    squareLeaf(EAST, [c(177.00000001, 0), c(-178.00000001, 0), c(-178.00000001, 10), c(177.00000001, 10)]),
-    squareLeaf(WEST, [c(177.00000001, -10), c(-178.00000001, -10), c(-177, -11)]),
+  const initial = seedNeighbor(
+    squareLeaf(EAST, [c(177, 0), c(-178, 0), c(-178, 10), c(177, 10)]),
+    squareLeaf(WEST, [c(177, -10), c(-178, -10), c(-177, -11)]),
     squareLeaf('hole', [c(180, 1), c(178, -1), c(179, 0)]),
     [0, 1], [0, 1],
   );
+  expect(splitAlong(createHistory(initial), [c(179, -1), c(179, 11)]).outcome.status).toBe(PROCESS_STATUS.Committed);
+  const later = timePointYear(10);
+  // 将来の錨が古い番号を引くため、目盛り上でも新しい片の端は作り直す。
+  const root = { ...initial, histories: initial.histories.map(h => {
+    if (h.featureId !== EAST) return h;
+    const entry = h.series.entries[0]!;
+    return { ...h, series: { entries: [
+      withEntryEnd(entry, later),
+      createAnchorEntry(createAnchor(asAnchorId('east-later'), entry.anchor.snapshot), later),
+    ] } };
+  }) };
   expect(westViolations(root)).toEqual([crossing]);
   const { outcome, history } = splitAlong(createHistory(root), [c(179, -1), c(179, 11)]);
-  // 分割は西の既存頂点 east-v0 (177.00000001, 0) を新しい id と (177, 0) で置き換える。
+  // 分割は後の錨が引く端を新しい id にする。
   // 切り口 (179, 0) が直線上でも、既存頂点を保つ例外の対象ではない。
   expect(outcome).toMatchObject({
     status: PROCESS_STATUS.Rejected,

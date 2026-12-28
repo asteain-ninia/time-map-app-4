@@ -73,6 +73,7 @@ import { PropertyDraftStatusStore } from '../property/draft-status';
 import { PropertyDraftConfirm } from '../property/PropertyDraftConfirm';
 import { Sidebar } from './Sidebar';
 import { buildSidebarContent } from './SidebarContent';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -87,6 +88,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -1039,7 +1041,7 @@ describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 p
     // this test guards (a DOUBLE scan inside the area resolver) would make the delta 5.
     featuresAtCalls.count = 0;
     act(() => {
-      store.getState().setCurrentTime(timePointYear(1050), TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(timePointYear(1050), TIME_CHANGE_SOURCE.NumericJump);
     });
     // The area is unchanged (same shape at the new instant) but the row is still shown.
     expect(screen.getByTestId('area-value').textContent).not.toBe('');
@@ -1065,10 +1067,10 @@ describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 p
   });
 });
 
-// B415: 名前の入力の間、右の欄は隠れているだけである。その間に右の欄で
-// 「捨てる前に聞く」確認が立つと、隠れた器の中で開いてボタンに届かなかった。
-// 確認は右の欄の外で画面全体を覆って出るので、右の欄が隠れていても見えて押せる。
-// 選択解除の入口（askBeforeDeselect）から通して固定する。
+// B415: 名前の入力中、右の欄は非表示になっているだけである。その間に右の欄で「捨てる前に聞く」
+// 確認が開くと、非表示の要素の中で開いてボタンを押せなかった。確認は右の欄の外で画面全体を覆って
+// 表示されるため、右の欄が非表示でも見えて押せる。選択解除の入口（askBeforeDeselect）から通して
+// 検証する。
 describe('SidebarContent — 名前の入力中に立った捨てる確認（B415）', () => {
   it('右の欄が隠れていても確認は見え、答えても名前の入力と打ちかけは両方残る', async () => {
     const user = userEvent.setup();

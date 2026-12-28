@@ -129,7 +129,8 @@ recordScenario('ops-snap', {
     const czechBefore = featureVertexIds(pristine, OPS_YEAR, CZECH);
     const czechAfter = featureVertexIds(saved, OPS_YEAR, CZECH);
     const czechVertices = new Set(czechAfter);
-    // 引いた境の頂点は新しい番号になり、チェコの並びの同じ所に入る。ほかの頂点の並びは始まりと同じ。
+    // 動かした境界の頂点は新しい番号になり、チェコの頂点の並びの同じ位置に入る。ほかの頂点の並びは
+    // 開始時と同じ。
     const moveId = vertexIdNear(pristine, OPS_YEAR, MOVE);
     const movedId = renamedVertexId(czechBefore, czechAfter, moveId);
     expect(czechAfter, 'チェコの頂点の並び').toEqual(czechBefore.map((id) => (id === moveId ? movedId : id)));

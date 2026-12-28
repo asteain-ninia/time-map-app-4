@@ -54,8 +54,8 @@ export const PRE_SAVE_PROBLEM = {
   /** 1 枚の面（末端地物）が、その年に下位領域を持つ（聞く。B256）。 */
   LeafWithChildren: 'leaf-with-children',
   /**
-   * どの年にも存在しない記録（聞く）。どの年にも下位領域の無い集約地物と、どの年にも存在しない直轄領（直轄領なら
-   * `parentId` に記録が指す上位領域）。
+   * どの年にも存在しない記録（ユーザーに確認する）。どの年にも下位領域がない集約地物と、どの年にも存在しない
+   * 直轄領（直轄領なら `parentId` に記録が指す上位領域が入る）。
    */
   NeverExists: 'never-exists',
   /** その年の所属が輪になる・最上位の印が食い違う、など（聞く）。 */
@@ -68,13 +68,17 @@ export interface PreSaveProblem {
   readonly kind: PreSaveProblemKind;
   /** 持ち主の居ない系列ならその持ち主、親の食い違いならその子。 */
   readonly featureId: FeatureId;
-  /** 親を指しているとき（どの年にも居ない親・どの年にも存在しない直轄領の上位領域）だけ、指している先。 */
+  /**
+   * 親を参照しているとき（どの年にも存在しない親、またはどの年にも存在しない直轄領の上位領域）に限り、その
+   * 参照先を設定する。
+   */
   readonly parentId?: FeatureId;
   /** 年をまたぐ食い違い（聞く側）のときだけ、食い違っている年。 */
   readonly atTime?: TimePoint;
   /**
-   * 下位領域を持つ末端地物のときだけ: 直轄領を作れない形で、次に開くときの既定の修復が「そのまま残す」になるか
-   * （`repair.ts` の `leafWithChildrenCannotSettle`。ほかの問題の修復が先に当たって作れるようになることまでは見ない）。
+   * 下位領域を持つ末端地物のときだけ設定する。直轄領を作れず、次に開くときの既定の修復が「そのまま残す」
+   * になるかどうかを表す（`repair.ts` の `leafWithChildrenCannotSettle`。ほかの問題の修復が先に適用されて
+   * 作成できるようになることまでは考慮しない）。
    */
   readonly keptByDefault?: boolean;
 }
@@ -88,8 +92,8 @@ export function isBlockingPreSaveProblem(problem: PreSaveProblem): boolean {
 }
 
 /**
- * 保存しようとしている企画に、開き直すと地物が失われる形・修復を聞かれる形が混ざって
- * いないかを見る。見つからなければ空配列（空配列は真値＝「問題なし」）。
+ * 保存しようとしている企画に、開き直すと地物が失われる状態や修復の確認を求められる状態が
+ * 含まれていないかを確認する。見つからなければ空配列を返す（空配列は真値＝「問題なし」）。
  */
 export function checkBeforeSave(
   project: DomainProject,
@@ -124,15 +128,16 @@ export function checkBeforeSave(
     });
   }
 
-  // 年をまたぐ食い違い（読み込みの検査と同じ判定）。上の「どの年にも居ない親」は重ねて出さない。
-  // 同じ地物・同じ種類は最初の年だけ出す（年の数だけ並べない）。
+  // 年をまたぐ食い違い（読み込み時の検査と同じ判定）。上の「どの年にも存在しない親」は重複して
+  // 出さない。同じ地物・同じ種類は最初の年だけ出す（年の数だけ並べない）。
   const seenYearly = new Set<string>();
   for (const inc of checkHierarchyOverTime(project.histories, calendar)) {
     const head = inc.featureIds[0];
     if (head === undefined) continue;
     // どの年にも居ない親（読み込みの検査ではこれだけが dangling-parent）は、止める側で出している。
     if (inc.detail === HIERARCHY_VIOLATION.DanglingParent) continue;
-    // 形の無い末端は保存前の検査の範囲外（読み込みの修復に任せる）。下位領域を持つ末端は聞く（B256）。
+    // 形状のない末端地物は保存前の検査の対象外（読み込み時の修復に任せる）。下位領域を持つ末端地物は
+    // ユーザーに確認する（B256）。
     if (inc.kind === INCONSISTENCY.ShapePreservation && inc.detail !== SHAPE_DETAIL_LEAF_WITH_CHILDREN) continue;
     const kind =
       inc.detail === SHAPE_DETAIL_LEAF_WITH_CHILDREN

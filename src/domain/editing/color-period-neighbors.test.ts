@@ -244,8 +244,8 @@ function recordAt(histories: readonly FeatureHistory[], id: FeatureId, at: TimeP
 }
 
 /**
- * 地物ごとの、`at` から HORIZON までの年ごとの隣（「年:隣の id:色」）。見る期間の終わりを 1 年ずつ延ばし、
- * 隣り合う日数が増えた年に隣り合うと読む。
+ * 地物ごとの、`at` から HORIZON までの年ごとの隣り合う地物（「年:隣の id:色」）。対象期間の終わりを 1
+ * 年ずつ延ばし、隣り合う日数が増えた年に隣り合うと判定する。
  */
 function neighborsByYear(
   histories: readonly FeatureHistory[],

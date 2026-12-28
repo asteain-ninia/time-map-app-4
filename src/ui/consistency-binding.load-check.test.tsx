@@ -27,8 +27,7 @@ import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/edit-flow
 import { freshIdPorts as knifeIds } from '../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import {
-  createInheritanceChoice,
-  INHERITANCE_SIDE,
+  createInheritanceChoiceAt,
   toEditProposal as splitToEdit,
 } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
@@ -72,6 +71,7 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const timePointYearOf = (t: TimePoint): number => t.year;
@@ -140,6 +140,7 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
     autoColorDefault: true,
   },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 function bindingOf(root: DomainRoot) {
@@ -468,7 +469,8 @@ describe('吸着の付け替えは、頂点を引かない錨の先へも届く'
     ]);
     const after = snapped(root);
     expect(citedAt(after, 'A', 'A', 1000)).toContain('d@13,22');
-    // 2500 年の錨の s は動いていない（座標の引き継ぎで吸着先の座標になる）ので付け替わり、その年の吸着先の座標で持つ。
+    // 2500 年の歴史の錨の s は動いていない（座標の引き継ぎで吸着先の座標になる）ので付け替わり、その年の吸着先の
+    // 座標を保持する。
     expect(citedAt(after, 'A', 'A', 2500)).toContain('d@23,22');
     expect(after.histories.find((h) => h.featureId === asFeatureId('A'))!.series.entries).toHaveLength(2);
     expect(loadIssues(after).filter((k) => k === INCONSISTENCY.VertexCoordinateDivergence)).toEqual([]);
@@ -524,7 +526,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
       target: a,
       store: store.byId,
       result: executeSplit(a, store, line)!,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: attrs, color: COLOR },
       ids: knifeIds(),
     });
@@ -533,7 +535,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
     const result = binding.startProcess(proposal);
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     const presentAt = (year: number) =>
-      featuresAt(result.state, timePointYear(year)).some((f) => f.id === split.newFeature.id);
+      featuresAt(result.state, timePointYear(year)).some((f) => f.id === split.newFeatures[0]!.id);
     expect(presentAt(1000)).toBe(true);
     expect(presentAt(1500)).toBe(false);
     expect(loadIssues(result.state)).toEqual([]);

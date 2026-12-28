@@ -259,8 +259,8 @@ describe('ReparentOptionsDialog — 台帳と同じツリーから親を選ぶ�
   });
 
   it('地図で拾った初期値が使えない相手なら、理由の行を出して確定させない（探索 explore-t2-r1）', () => {
-    // ツリーの行は灰色で押せないが、地図で拾った上位領域は初期値として板へ入ってくる。
-    // 以前は理由の行が出ているのに［確定］が押せ、押すと断られて板が閉じなかった。
+    // ツリーの行は灰色で押せないが、地図で選択した上位領域は初期値としてダイアログへ入ってくる。
+    // 以前は理由の行が出ているのに［確定］が押せ、押すと拒否されてダイアログが閉じなかった。
     const h = mount({
       initialParentId: asFeatureId('agg'),
       eligibility: (id: FeatureId) => (id === asFeatureId('agg') ? '循環します' : null),
@@ -357,8 +357,8 @@ describe('ReparentOptionsDialog — 分け残し（直轄領）の名前（G-4 /
   });
 });
 
-// B219: 行き先がほかの年に持つ直轄領を確定が使い回すとき、空欄の名前はその直轄領の名前で、付けた名前はこの年からの
-// 改名になる（所有者の答え 2026-11-22）。
+// B219: 行き先がほかの年に持つ直轄領を確定時に再利用するとき、名前を空欄にするとその直轄領の名前になり、入力した
+// 名前はこの年からの改名になる（所有者の答え 2026-11-22）。
 describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B219）', () => {
   const reused = { reusedDirectDomainName: (id: FeatureId) => (id === asFeatureId('lone') ? '王領' : undefined) };
 
@@ -635,7 +635,8 @@ describe('ReparentOptionsDialog — 後の記録への引き継ぎの予告（B1
     notice.mockClear();
     fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部州' } });
     expect(notice).not.toHaveBeenCalled();
-    // 新しく作る上位領域を既にある上位領域の下に置くなら、その置き場も渡す（後の年の輪を見るのに使う）。
+    // 新しく作る上位領域を既存の上位領域の下に置くなら、その配置先も渡す（より新しい年の輪を確認するのに
+    // 使う）。
     notice.mockClear();
     fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
     fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
@@ -681,7 +682,7 @@ describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B2
   });
 });
 
-// 問 2 の段 Q2-11a: 記録はあるが下位領域が居なくて、その年に存在しない集約地物も、行き先の候補に出す（所有者の答え
+// 問 2 の段 Q2-11a: 記録はあるが下位領域がなく、その年に存在しない集約地物も、行き先の候補に出す（所有者の答え
 // 2026-12-11「出す。地図に居ないことが分かる添え書きを付ける」）。
 describe('ReparentOptionsDialog — その年に存在しない集約地物を行き先に選ぶ（問 2）', () => {
   const existing = world();
@@ -755,11 +756,11 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
   });
 });
 
-// B485（置き場の記録が増えることを予告が言う）は、固定文ではなく確定の試しの
-// 差分で言う形になったため、検査は b485-record-preview.test.tsx にある。
+// B485（置き場の記録が増えることを予告に表示する）は、固定文ではなく確定を試行した差分から表示する
+// 形になったため、検査は b485-record-preview.test.tsx にある。
 
-// B191: 上位領域がその年に存在しないとき、その下位領域は最上位と読む。確定はその年に居ない上位領域に記録を
-// 足さないので、予告も「元の上位領域」を言わない。
+// B191: 上位領域がその年に存在しないとき、その下位領域は最上位として扱う。確定処理はその年に存在しない
+// 上位領域に記録を追加しないため、予告表示にも「元の上位領域」は含めない。
 describe('ReparentOptionsDialog — その年に存在しない上位領域（B191）', () => {
   const featuresIn = (year: number) =>
     effectiveStateAt(b191Root(), timePointYear(year), getCalendar('gregorian')).features;

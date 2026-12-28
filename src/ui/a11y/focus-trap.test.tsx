@@ -132,8 +132,8 @@ describe('useKeepFocusInModal（焦点の引き戻し）', () => {
     expect(document.activeElement).toBe(screen.getByTestId('lower-dialog'));
   });
 
-  // 欄から欄へ焦点が移る途中は、焦点がどこにも無い。その間の描き直しで根へ入れると、ブラウザは次の欄へ
-  // 焦点を入れない。
+  // 入力欄から別の入力欄へフォーカスが移る途中は、フォーカスがどこにも無い。その間の再描画でルート
+  // 要素へフォーカスを移すと、ブラウザは次の欄へフォーカスを移さない。
   it('焦点がどこにも無い瞬間の描き直しでは戻さず、一拍置いてもどこにも無ければ戻す', () => {
     vi.useFakeTimers();
     try {
@@ -158,8 +158,8 @@ describe('useKeepFocusInModal（焦点の引き戻し）', () => {
     }
   });
 
-  // 押した［適用］が計算の間だけ押せなくなる形。ブラウザがフォーカスを外すのは描き直しの後なので、描き直した
-  // 時点では、押せなくなったボタンにまだ残っている。
+  // 押した［適用］が計算中だけ押せなくなる場合。ブラウザがフォーカスを外すのは再描画の後なので、再描画した
+  // 時点では、押せなくなったボタンにまだフォーカスが残っている。
   it.each(['button', 'fieldset'] as const)('フォーカスのあるボタンが押せなくなったら（%s）、自分の画面へ戻す', (disabled) => {
     const { rerender } = render(<KeepFocusHarness tick={0} />);
     const button = screen.getByTestId('lower-button');
@@ -168,8 +168,8 @@ describe('useKeepFocusInModal（焦点の引き戻し）', () => {
     expect(document.activeElement).toBe(screen.getByTestId('lower-dialog'));
   });
 
-  // 終了・入れ替えの確認が重なりの画面の上に出ている間、描き直しのたびに
-  // 重なりの画面が焦点を引き戻すと、確認のボタンへ鍵盤で届かなくなる。
+  // 終了・入れ替えの確認が重なっている画面の上に出ている間、再描画のたびに重なっている画面が
+  // フォーカスを引き戻すと、確認のボタンへキーボードで届かなくなる。
   it('上に出ている別の確認に焦点がある間は引き戻さない', () => {
     const { rerender } = render(
       <>

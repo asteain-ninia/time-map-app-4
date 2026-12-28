@@ -116,8 +116,8 @@ async function showListTab(page: Page): Promise<void> {
 }
 async function featureListCount(page: Page): Promise<number> {
   await showListTab(page);
-  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の真実源は
-  // `unified-list-count` の表示で、共通ヘルパ 1 本に寄せてある（helpers.listedFeatureCount）。
+  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の正本は `unified-list-count`
+  // の表示で、共通ヘルパー 1 つにまとめてある（helpers.listedFeatureCount）。
   return listedFeatureCount(page);
 }
 async function textOf(page: Page, testid: string): Promise<string> {
@@ -372,9 +372,9 @@ async function knifeFlow(page: Page): Promise<string> {
 }
 
 /**
- * 表示制御を開く（増分 4 / C7）。**一覧の下から オプションバーの「表示 ▾」へ移した。**
- * 旧: 一覧タブを押すと下のほうに固定パネルが在った（`offsetTop` 28,546px ＝ 63 画面ぶん
- * 下で、実装済みなのに誰も辿り着けなかった）。いまは 1 クリックで開く。
+ * 表示制御を開く（増分 4 / C7）。**一覧の下から オプションバーの「表示 ▾」へ移した。**旧: 一覧
+ * タブを押すと下のほうに固定パネルがあった（`offsetTop` 28,546px ＝ 63 画面分下で、実装済みなのに
+ * 誰も辿り着けなかった）。今は 1 クリックで開く。
  */
 async function revealFilterPanel(page: Page): Promise<void> {
   const button = page.getByTestId('option-display-button');
@@ -468,8 +468,8 @@ async function assertCancelReArms(
 }
 
 /**
- * Escape を **上限つきで連打**して、その道具を降りるまで押す（増分 5 の手直し B1）。
- * 返り値は実際に押した回数。上限に達しても降りなければ落とす。
+ * Escape を **上限つきで連打**して、その道具が解除されるまで押す（増分 5 の手直し B1）。返り値は
+ * 実際に押した回数。上限に達しても解除されなければテストを失敗させる。
  */
 async function pressEscapeUntilDisarmed(
   page: Page,

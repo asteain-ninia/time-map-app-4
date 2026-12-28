@@ -46,7 +46,8 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
   // B10 との重なり: 枠が履歴の名前を言うのは、次の Ctrl+Z が本当にそれを戻すときだけ。
   for (const { label, tool, count, holdsTarget } of [
     { label: '分割', tool: 'tool-edit.knife', count: 'knife-point-count', holdsTarget: false },
-    // 輪郭は面を掴んでいるあいだ、次の Ctrl+Z が面を離す（所有者の裁定）ので、名前を言うのは離したあと。
+    // 輪郭では、面を選択しているあいだ、次の Ctrl+Z で選択を解除する（所有者の裁定）ため、名前を
+    // 表示するのは解除したあとになる。
     { label: '穴・飛び地', tool: 'tool-edit.ring', count: 'ring-edit-vertex-count', holdsTarget: true },
     { label: '穴あけ', tool: 'tool-edit.drill', count: 'drill-vertex-count', holdsTarget: false },
   ] as const) {
@@ -149,8 +150,8 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
       await page.mouse.click(a.x, a.y);
       await expect(page.getByTestId('app-focus-owner')).toHaveText('tool-drawing');
       await expect(count).toHaveText('0');
-      // native のクリックを受けた点が DOM に載った瞬間、打鍵を同じ配線に届ける。
-      // 枠の文や大域の打鍵が切り替わるまで待つと、B391 の順番を検査できない。
+      // native のクリックを受けた点が DOM に反映された瞬間に、キー入力を同じ処理経路に届ける。枠の
+      // 文やグローバルなキー入力が切り替わるまで待つと、B391 の順番を検査できない。
       await count.evaluate((el) => {
         const observer = new MutationObserver(() => {
           if (el.textContent !== '1') return;

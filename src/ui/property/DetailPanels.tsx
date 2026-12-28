@@ -62,7 +62,7 @@ export function DetailPanels(props: DetailPanelsProps): JSX.Element {
     onClose,
   } = props;
 
-  // 現在時刻（結合点 #12）とプロジェクト設定を購読する。値そのものは使わず、変わったら描き直すだけ。
+  // 現在時刻（結合点 #12）とプロジェクト設定を購読する。値そのものは使わず、変更時に再描画するだけ。
   const live = props.liveStore ?? NO_LIVE_STORE;
   useSyncExternalStore(live.subscribe, () => live.getState().currentTime);
   useSyncExternalStore(live.subscribe, () => live.getState().projectSettings);

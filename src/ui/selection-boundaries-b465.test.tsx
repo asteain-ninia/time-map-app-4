@@ -37,6 +37,7 @@ import { EDIT_MODE } from './state/session';
 import { TOOL_ID } from './shell/tools';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { mergeOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const cal = getCalendar('gregorian');
 const color = createColorInfo(true, '#101010', '#202020', '#303030');
@@ -47,6 +48,7 @@ const empty = (): DomainRoot => ({
   histories: [],
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 type Point = readonly [number, number];
 function add(root: DomainRoot, name: string, points: readonly Point[], ids = points.map((_, i) => name + String(i))) {
@@ -129,7 +131,7 @@ function q27Selected(root:DomainRoot,from:number,to:number,id:ReturnType<typeof 
   const store=storeAt(root,from);
   store.getState().replaceVertexSelection(f('A'),[id]);
   expect([...store.getState().selection.vertexIds]).toEqual([id]);
-  store.getState().setCurrentTime(y(to),TIME_CHANGE_SOURCE.Slider);
+  store.getState().setCurrentTime(y(to),TIME_CHANGE_SOURCE.NumericJump);
   return [...store.getState().selection.vertexIds];
 }
 
@@ -249,7 +251,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     let root=detachCorners(sharedSquares(),2000,['A1']);
     const mark=root.selectionRenames![0]!;
     root=editCorner(root,'A',3000,mark.to,[2,1],v('q27-cleanup-moved'));
-    // 古いファイル等の重複した書き置きが残った根を、実際の錨削除の操作へ渡す。
+    // 重複した書き置きが残った根を、実際の錨削除の操作へ渡す。
     root={...root,selectionRenames:[mark,mark]};
     const anchor=root.histories.find(h=>h.featureId===f('A'))!.series.entries.find(e=>e.start.year===2000)!.anchor.id;
     const deleted=createLiveIntervalBinding({getRoot:()=>root}).start(buildDeleteAnchorIntent(f('A'),anchor));
@@ -317,7 +319,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     const timings=[];
     for(const year of [3000,1000,3000,1000,3000,1000]){
       const cpu=process.cpuUsage(), start=performance.now();
-      store.getState().setCurrentTime(y(year),TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(y(year),TIME_CHANGE_SOURCE.NumericJump);
       const elapsed=performance.now()-start, used=process.cpuUsage(cpu);
       timings.push({year,wall:elapsed,cpu:(used.user+used.system)/1000});
       expect(store.getState().selection.vertexIds).toEqual(new Set((year===3000?prior:first).map(v)));
@@ -346,9 +348,9 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     expect(checkConsistency(root,cal).ok).toBe(true);
     const store=storeAt(reload(root),1000);
     store.getState().replaceVertexSelection(f('A'),[v('A1')]);
-    store.getState().setCurrentTime(y(2700),TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(y(2700),TIME_CHANGE_SOURCE.NumericJump);
     expect([...store.getState().selection.vertexIds]).toEqual([v('C2')]);
-    store.getState().setCurrentTime(y(1000),TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(y(1000),TIME_CHANGE_SOURCE.NumericJump);
     expect([...store.getState().selection.vertexIds]).toEqual([v('A1')]);
   });
 
@@ -382,7 +384,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     ] as const){
       const store=storeAt(root,from);
       store.getState().replaceVertexSelection(f('A'),[v(old)]);
-      store.getState().setCurrentTime(y(to),TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(y(to),TIME_CHANGE_SOURCE.NumericJump);
       expect([...store.getState().selection.vertexIds]).toEqual(next);
     }
   });
@@ -415,8 +417,8 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     const deleted=createVertexDeleteBinding({getRoot:()=>root}).startProcess(createEditProposal(f('A'),y(2000),plan.snapshot));
     if(deleted.status!==PROCESS_STATUS.Committed)throw new Error(deleted.status);
     root=deleted.state;
-    // 角のある 1000 年の記録を、角を消した 2000 年より新しい 3000 年に置いた材料。開始年の変更ではほかの錨をまたげない
-    // （FR-58）ので、直に組む。
+    // 角のある 1000 年の記録を、角を消した 2000 年より新しい 3000 年に置いたテストデータ。開始年の変更ではほかの
+    // 歴史の錨をまたげない（FR-58）ため、直接組み立てる。
     root=reload({...root,histories:root.histories.map(h=>h.featureId!==f('A')?h:{...h,series:{entries:[
       ...h.series.entries.filter(e=>e.start.year!==1000),
       ...h.series.entries.filter(e=>e.start.year===1000).map(e=>({...e,start:y(3000)})),
@@ -426,13 +428,13 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     expect(referencedVertexIds(featureByIdAt(root,y(3500),f('A'))!)).toEqual(['A0',moved,'A1','A3']);
     const store=storeAt(root,2500);
     store.getState().replaceVertexSelection(f('A'),[v('A1')]);
-    store.getState().setCurrentTime(y(3500),TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(y(3500),TIME_CHANGE_SOURCE.NumericJump);
     expect([...store.getState().selection.vertexIds]).toEqual([v('A1')]);
-    store.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.NumericJump);
     expect([...store.getState().selection.vertexIds]).toEqual([v('A1')]);
-    store.getState().setCurrentTime(y(3500),TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(y(3500),TIME_CHANGE_SOURCE.NumericJump);
     store.getState().replaceVertexSelection(f('A'),[moved]);
-    store.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.NumericJump);
     expect([...store.getState().selection.vertexIds]).toEqual([]);
   });
 
@@ -471,7 +473,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
       for(const id of ['A1','A2'])expect(resolver.confirmedCornerForTimeMove?.(f('A'),v(id),y(500),y(2500))).toBeUndefined();
       const store=storeAt(root,500);
       store.getState().replaceVertexSelection(f('A'),[v('A1')]);
-      store.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.NumericJump);
       expect([...store.getState().selection.vertexIds]).toEqual([v('A1')]);
       return;
     }
@@ -483,14 +485,14 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     ] as const){
       const store=storeAt(root,from);
       store.getState().replaceVertexSelection(f(owner),[v(old)]);
-      store.getState().setCurrentTime(y(to),TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(y(to),TIME_CHANGE_SOURCE.NumericJump);
       expect([...store.getState().selection.vertexIds],`${owner} ${from}→${to} ${old}`).toEqual([v(next)]);
     }
     const multi=storeAt(root,500);
     multi.getState().replaceVertexSelection(f('A'),[v('A1'),v('A2')]);
-    multi.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.Slider);
+    multi.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.NumericJump);
     expect([...multi.getState().selection.vertexIds]).toEqual([moved,v('A1')]);
-    multi.getState().setCurrentTime(y(500),TIME_CHANGE_SOURCE.Slider);
+    multi.getState().setCurrentTime(y(500),TIME_CHANGE_SOURCE.NumericJump);
     expect([...multi.getState().selection.vertexIds]).toEqual([v('A1'),v('A2')]);
   });
 
@@ -543,7 +545,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     expect(resolver.sameCornerVertexId?.(f('A'),v('A1'),from,to)).toBe(v('X'));
     const store=storeAt(root,1000);
     store.getState().replaceVertexSelection(f('A'),[v('A1')]);
-    store.getState().setCurrentTime(to,TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(to,TIME_CHANGE_SOURCE.NumericJump);
     expect([...store.getState().selection.vertexIds]).toEqual([v('X')]);
   });
 
@@ -557,7 +559,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     expect(resolver.confirmedCornerForTimeMove?.(f('A'),v('A1'),y(1000),y(2700))).toBeUndefined();
     const store=storeAt(root,1000);
     store.getState().replaceVertexSelection(f('A'),[v('A1')]);
-    store.getState().setCurrentTime(y(2700),TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(y(2700),TIME_CHANGE_SOURCE.NumericJump);
     // Dまでは確かでも、それを曖昧な境を越えて運ばない。両端規則ではA1が残る。
     expect([...store.getState().selection.vertexIds]).toEqual([v('A1')]);
   });
@@ -573,7 +575,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     expect(resolver.confirmedCornerForTimeMove?.(f('A'),v('Z'),y(2200),y(2700))).toBeUndefined();
     const store=storeAt(root,2200);
     store.getState().replaceVertexSelection(f('A'),[v('Z')]);
-    store.getState().setCurrentTime(y(2700),TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(y(2700),TIME_CHANGE_SOURCE.NumericJump);
     expect([...store.getState().selection.vertexIds]).toEqual([]);
   });
 
@@ -590,7 +592,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     expect(resolver.confirmedCornerForTimeMove?.(f('A'),v('Z'),y(2200),y(2700))).toBeUndefined();
     const store=storeAt(root,2200);
     store.getState().replaceVertexSelection(f('A'),[v('Z')]);
-    store.getState().setCurrentTime(y(2700),TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(y(2700),TIME_CHANGE_SOURCE.NumericJump);
     expect([...store.getState().selection.vertexIds]).toEqual([]);
   });
 
@@ -680,7 +682,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     for(const [from,id] of periods)for(const [to,next] of periods){
       const store=storeAt(restored,from);
       store.getState().replaceVertexSelection(f('A'),[id]);
-      store.getState().setCurrentTime(y(to),TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(y(to),TIME_CHANGE_SOURCE.NumericJump);
       expect([...store.getState().selection.vertexIds],`${from}→${to}`).toEqual([next]);
     }
     expect(read.confirmedCornerForTimeMove?.(f('A'),v('A1'),y(500),y(1800))).toBe(second);
@@ -709,7 +711,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
       const saved=reload(root);
       const store=storeAt(saved,1000);
       store.getState().replaceVertexSelection(f('A'),[v('A1')]);
-      store.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.NumericJump);
       expect([...store.getState().selection.vertexIds]).toEqual([renamed]);
       const snapped=binding(root).startProcess(snapProposal(root,'A',2000,renamed,'A1'));
       if(snapped.status!==PROCESS_STATUS.Committed)throw new Error(snapped.status);
@@ -750,7 +752,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     expect(projectsEqual(undo(step.history).history.state,before)).toBe(true);
     const store=storeAt(reload(root),1000);
     store.getState().replaceVertexSelection(f('B'),[v('A1')]);
-    store.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.NumericJump);
     expect([...store.getState().selection.vertexIds]).toEqual([root.selectionRenames![0]!.to]);
   });
 

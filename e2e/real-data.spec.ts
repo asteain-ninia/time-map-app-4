@@ -37,9 +37,9 @@ const EXPECTED_FEATURE_COUNT = 775;
 const EXPECTED_LEAF_COUNT = 772;
 const EXPECTED_AGGREGATE_COUNT = 3;
 /**
- * 履歴 (錨列) の数と、錨の総数。ファイルの中は 689 本で、集約地物 3 件の錨の中に下位領域 86 件が書かれている。
- * 開く流れがその 86 件を下位領域ごとの歴史の錨へ揃えるので (B58)、開いた後は 775 本。どれも錨 1 件で、
- * すべて「0 年 → 継続中」。
+ * 履歴 (歴史の錨の列) の数と、錨の総数。ファイルの中は 689 本で、集約地物 3 件の錨の中に下位領域 86 件が
+ * 書かれている。開く処理がその 86 件を下位領域ごとの歴史の錨へ揃えるので (B58)、開いた後は 775 本。どれも錨 1
+ * 件で、すべて「0 年 → 継続中」。
  */
 const EXPECTED_HISTORY_COUNT = 775;
 const EXPECTED_ANCHOR_COUNT = 775;
@@ -69,8 +69,8 @@ test.describe('実データ (デーレ界) を E2E 専用の投入口で読み�
 
     const { app, page } = await launchAppWithProject(workingCopy);
     try {
-      // 読み込みが reflect まで通った証: 地物一覧の件数が実データどおり。サイドバーは
-      // 「一覧」「プロパティ」の排他タブなので、先に「一覧」を開く (他の spec と同じ作法)。
+      // 読み込みが reflect まで完了した確認: 地物一覧の件数が実データどおり。サイドバーは「一覧」
+      // 「プロパティ」の排他タブなので、先に「一覧」を開く（他の spec と同じ手順）。
       await page.getByTestId('sidebar-tab-list').click();
       await expect(page.getByTestId('unified-list-count')).toHaveText(
         `${EXPECTED_FEATURE_COUNT}件`,

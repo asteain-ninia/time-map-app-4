@@ -86,11 +86,11 @@ export interface MountRender {
   /** 有効なレンダラホスト。カメラの唯一の読み書き経路でもある。 */
   readonly ports: AddHostPorts;
   /**
-   * ストア購読による再描画と、ホスト自身の高頻度再描画の FPS 上限化を開始する。
-   * 分割前と同じ位置、すなわち入力側のリスナーとモード購読を登録した後に呼ぶこと。
-   * ここより前に `setRedrawRequester` を設定すると、マウント直後の `setZoomRange` による再クランプ
-   * 描画が同期描画から rAF での遅延描画へ変わってしまう。
-   * また、モード中断の購読を先にするストア購読の登録順も入れ替わる。
+   * ストア購読による再描画と、ホスト自身の高頻度再描画に対する FPS 上限の適用を開始する。分割前と
+   * 同じ位置、すなわち入力側のリスナーとモード購読を登録した後に呼ぶこと。ここより前に
+   * `setRedrawRequester` を設定すると、マウント直後の `setZoomRange` による再クランプ描画が
+   * 同期描画から rAF での遅延描画へ変わってしまう。また、モード中断の購読を先に行うストア購読の
+   * 登録順も入れ替わってしまう。
    */
   readonly startRedrawScheduling: () => void;
   /** 終了処理。購読解除、スケジューラ破棄、ホスト破棄、遅延接続の解除の順に行う。 */
@@ -150,11 +150,11 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     // FR-13 / FR-109 経緯線設定の即時反映。SettingsDialog の変更を次の再描画に反映するため、
     // プロジェクト設定（gridSpacingDeg / gridColor / gridOpacity）から最新の経緯線スタイルを
     // 導出する。以前はホストが DEFAULT_GRID_STYLE を固定で使っており、設定パネルの値が描画に
-    // 届いていなかった（不具合調査: グリッド設定が地図描画に反映されない）。
-    // 強調・線幅・ラベルフォントは利用者が設定できないため DEFAULT のままとし（受け入れ基準 8）、
-    // 上記 3 項目だけを上書きする。間隔は許可された値へ正規化し、古い設定値から一覧外の間隔が
-    // 生じないようにする（教訓 5.18、単一の coerce 規則）。
-    // 古いキャプチャを防ぐため、合成のたびに最新の値を読む（教訓 5.6）。
+    // 反映されていなかった（不具合調査: グリッド設定が地図描画に反映されない）。強調・
+    // 線幅・ラベルフォントは利用者が設定できないため DEFAULT のままとし（受け入れ基準 8）、上記 3
+    // 項目だけを上書きする。間隔は許可された値へ正規化し、古い設定値から一覧外の間隔が
+    // 生じないようにする（教訓 5.18、単一の coerce 規則）。古い値を参照し続けないよう、合成のたびに
+    // 最新の値を読む（教訓 5.6）。
     gridStyle: (): GridStyle => {
       const ps = store.getState().projectSettings;
       return {
@@ -167,10 +167,10 @@ export function createMountRender(options: MountRenderOptions): MountRender {
       };
     },
     // FR-13 経緯線の表示・非表示の即時反映。上部バーのトグルと SettingsDialog のチェックボックスを
-    // 次の再描画に反映するため、プロジェクト設定から最新の表示状態を取得する。
-    // 古いキャプチャを防ぐため、合成のたびに最新の値を読む（教訓 5.6 / 5.35）。
-    // 後続の設定購読が gridVisible の変化を監視するため、切り替え時に即座に再描画される
-    // （buildGridPrimitives(false,…) が明示的に空配列を返す。教訓 5.18）。
+    // 次の再描画に反映するため、プロジェクト設定から最新の表示状態を取得する。古い値を参照し
+    // 続けないよう、合成のたびに最新の値を読む（教訓 5.6 / 5.35）。後続の設定購読が gridVisible の
+    // 変化を監視するため、切り替え時に即座に再描画される（buildGridPrimitives(false,…) が明示的に
+    // 空配列を返す。教訓 5.18）。
     gridVisible: (): boolean => {
       // FR-13 / K-6: 上書き値があればそれを使い、無ければプロジェクト設定を使う。
       // 上書き値は上部バーのトグルが書き込むセッション限りの値で、保存ファイルには含まれない
@@ -290,9 +290,9 @@ export function createMountRender(options: MountRenderOptions): MountRender {
       );
     }))),
     // HB3-4 観測フック。編集モードで、作成中の形を描くドラッグセッションが進行中であるときだけ真を
-    // 返す。編集プレビューはツールオーバーレイではなく editHandles 層で合成されるため、
-    // オーバーレイ由来のプレビュー数には含まれない。動作検証 E2E および `__E2E__` フックで
-    // プレビューの生存を検証できるよう、フレームの `hasLivePreview` との論理和に含める。
+    // 返す。編集プレビューはツールオーバーレイではなく editHandles 層で合成されるため、オーバーレイ
+    // 由来のプレビュー数には含まれない。動作検証 E2E および `__E2E__` フックでプレビューが
+    // 表示中であることを検証できるよう、フレームの `hasLivePreview` との論理和に含める。
     editPreviewActive: () => {
       const s = store.getState();
       return (
@@ -399,15 +399,14 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     );
   };
 
-  // FR-110 描画更新頻度。設定された renderFps が実際に描画頻度の上限として機能するよう、
-  // ストア駆動のすべての再描画を U19 の再描画スケジューラ経由にする。
-  // 以前は FrameScheduler が存在したもののインスタンス化されておらず、renderFps は検証・クランプ・
-  // 永続化されるだけで描画ループに届いていない死んだ設定だった（教訓 5.7）。
-  // スケジューラは 1 フレーム内の N 回の要求を 1 回の描画にまとめ（受け入れ基準 5）、
-  // 1 フレームあたりの時間予算より短い間隔での描画を制限する。
-  // renderFps が変更されたときは後続の購読で検知し、`setFps` で上限を即座に更新する（FR-110 即時
-  // 反映）。単一 rAF による間引き規則は U19 にあり、ここでは接続だけを行う（規則を二重に
-  // 持たない）。
+  // FR-110 描画更新頻度。設定された renderFps が実際に描画頻度の上限として機能するよう、ストア
+  // 駆動のすべての再描画を U19 の再描画スケジューラ経由にする。以前は FrameScheduler が
+  // 存在したもののインスタンス化されておらず、renderFps は検証・クランプ・永続化されるだけで描画
+  // ループに反映されない、機能していない設定だった（教訓 5.7）。スケジューラは 1 フレーム内の N
+  // 回の要求を 1 回の描画にまとめ（受け入れ基準 5）、1 フレームあたりの許容時間より短い間隔での
+  // 描画を制限する。renderFps が変更されたときは後続の購読で検知し、`setFps` で上限を即座に更新する
+  // （FR-110 即時反映）。単一 rAF による間引き規則は U19 にあり、ここでは接続だけを行う（規則を
+  // 二重に持たない）。
   let renderFps = store.getState().appSettings.renderFps;
   const redrawScheduler = createRedrawScheduler({
     draw: () => ports.redraw(),
@@ -418,10 +417,10 @@ export function createMountRender(options: MountRenderOptions): MountRender {
   // 描画を完了させる（描画と状態を一致させる。『見える＝掴める』）。
   transients.flushRedraw = (): void => redrawScheduler.flush();
   // HB3-4: 他の高頻度再描画と同じ FPS 上限付きスケジューラへ、編集ドラッグ中のプレビュー再描画を
-  // 通す。これにより、ドラッグ中の移動ごとのプレビューもパンやズームと同様に集約・上限化され、
-  // 1 フレーム内の N 回の移動が 1 回の合成にまとまる（受け入れ基準 5）。
-  // セッションは `onPreview` 内で同期的に保存済みのため、遅延フレームでも最新のプレビューが読まれ、
-  // 更新の取りこぼしは起きない（教訓 5.6）。
+  // 通す。これにより、ドラッグ中の移動ごとのプレビューもパンやズームと同様に、1 フレーム内の N 回の
+  // 移動が 1 回の合成にまとまり、上限が適用される（受け入れ基準 5）。セッションは `onPreview` 内で
+  // 同期的に保存済みのため、遅延フレームでも最新のプレビューが読まれ、更新の取りこぼしは起きない
+  // （教訓 5.6）。
   transients.scheduleEditPreviewRedraw = (): void => redrawScheduler.request();
 
   // ストア購読は、入力側のモード中断購読の後で登録する（分割前と同じ登録順）。
@@ -489,11 +488,11 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     ports.dispose();
     rendererRef.current = null;
     // 教訓 5.2（全経路で破棄）: カメラを操作する実行関数は、破棄済みの `ports` をクロージャで
-    // 参照している。null に戻さないと、各コマンドの `canRun` が true のまま残る。
-    // その結果、表示 → 拡大 / 縮小 / 全体表示が有効な状態で表示され、破棄済みのホストに対して
-    // `readCamera` や `writeCamera` を呼んでしまう。ここで null に戻しておけば、
-    // 再マウントで再割り当てされるまで、これらのコマンドは無効な状態になる。
-    // setup はこのクリーンアップの後に実行されるため、再マウント時には再び値が設定される。
+    // 参照している。null に戻さないと、各コマンドの `canRun` が true のまま残る。その結果、表示 →
+    // 拡大 / 縮小 / 全体表示が有効な状態で表示され、破棄済みのホストに対して `readCamera` や
+    // `writeCamera` を呼んでしまう。ここで null に戻しておけば、再マウントで再割り当てされるまで、
+    // これらのコマンドは無効な状態になる。setup はこのクリーンアップの後に実行されるため、再
+    // マウント時には再び値が設定される。
     zoomMapRef.current = null;
     fitCameraToAllRef.current = null;
     fitCameraToFeatureRef.current = null;

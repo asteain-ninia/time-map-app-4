@@ -14,7 +14,6 @@ import {
   everyOuterRingHasMinVertices,
   largestPieceIndex,
   liesMidEdge,
-  smallerSide,
   smallestPieceIndex,
   SPLIT_CHECK_STATUS,
   SPLIT_REJECT,
@@ -31,7 +30,7 @@ function resultWithPieces(
   const sides = pieces.map((ring) => ({
     area: [[ring.map(([lon, lat]) => c(lon, lat))]],
   }));
-  return { pieces: sides, sideA: sides[0]!, sideB: sides[1]!, edgeCuts: [] };
+  return { pieces: sides, edgeCuts: [] };
 }
 
 // A big west piece and a small east piece.
@@ -94,7 +93,6 @@ describe('piece ordering — mutation gaps', () => {
   it('orders pieces by area and resolves equal areas to the first piece', () => {
     expect(smallestPieceIndex(bigSmall, EARTH)).toBe(1);
     expect(largestPieceIndex(bigSmall, EARTH)).toBe(0);
-    expect(smallerSide(bigSmall, EARTH)).toBe('b');
     const equal = resultWithPieces([
       [
         [0, 0],
@@ -109,7 +107,6 @@ describe('piece ordering — mutation gaps', () => {
         [5, 10],
       ],
     ]);
-    expect(smallerSide(equal, EARTH)).toBe('a');
     expect(smallestPieceIndex(equal, EARTH)).toBe(0);
     expect(largestPieceIndex(equal, EARTH)).toBe(0);
   });
@@ -125,7 +122,6 @@ describe('piece ordering — mutation gaps', () => {
     // (all equal, first piece wins) instead of remeasuring.
     expect(smallestPieceIndex(bigSmall, { equatorKm: 0, flattening: 0 })).toBe(0);
     expect(largestPieceIndex(bigSmall, { equatorKm: 0, flattening: 0 })).toBe(0);
-    expect(smallerSide(bigSmall, { equatorKm: 0, flattening: 0 })).toBe('a');
     // An infinite equator length overflows the areas and is not remeasured
     // either, so no piece is within the (infinite) limit.
     expect(

@@ -1,5 +1,5 @@
-// B29: 右サイドバーに未確定の入力があるまま記録が変わっても、入力した内容を、聞かずに・知らせずに捨てない。
-// App を丸ごと描いて、時間軸の右クリック・頂点の道具・元に戻すから記録を変える。
+// B29: 右サイドバーに未確定の入力があるまま記録が変わっても、入力した内容を確認も通知もせずに破棄しない。
+// App 全体を描画して、時間軸の右クリック・頂点のツール・元に戻す操作から記録を変える。
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -56,8 +56,8 @@ interface Span {
 }
 
 /**
- * b だけが居る書類を開き、`year` で b を選んで編集できるようにする。`neighbor` を渡すと、その期間に、b と同じ色で
- * 隣り合う面 c も居る。
+ * b だけが存在する書類を開き、`year` で b を選んで編集できるようにする。`neighbor` を渡すと、その期間に、b と同じ
+ * 色で隣り合う面 c も存在する。
  */
 async function editing(
   spans: readonly Span[], year: number, neighbor?: { readonly year: number; readonly end?: number },

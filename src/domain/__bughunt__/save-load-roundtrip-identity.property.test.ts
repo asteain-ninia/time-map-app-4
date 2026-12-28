@@ -39,6 +39,7 @@ import {
 } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
+import { quantizeCoordinate } from '../geometry/quantize';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -81,6 +82,7 @@ import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { resolveAt } from '../anchor-series';
 import { EMPTY_SELECTION, withActiveFeature } from '../selection/state';
 import { revalidateForTime, type ExistenceAtTime } from '../selection/reresolve';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const CAL = getCalendar('gregorian');
 // Determinism: seed pinned to 6004 for THIS file (overriding the suite-wide seed)
@@ -214,7 +216,7 @@ function projectArb(): fc.Arbitrary<DomainProject> {
         );
         return multiAnchorHistory(id, [lf], shifted, spec.years);
       });
-      return { histories, settings: SETTINGS, baseMap: BASEMAP };
+      return { histories, settings: SETTINGS, baseMap: BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     });
 }
 
@@ -444,10 +446,10 @@ function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
       if (vids.length === 0) return project;
       const vid = vids[cmd.anchorIdx % vids.length]!;
       const cur = getVertex(store, vid)!;
-      const moved = withVertexCoordinate(cur, {
+      const moved = withVertexCoordinate(cur, quantizeCoordinate({
         lon: cur.coordinate.lon + cmd.dLon,
         lat: cur.coordinate.lat + cmd.dLat,
-      });
+      }));
       const newStore = setVertex(store, moved);
       const newEntries = entries.map((e, i) =>
         i === eIdx
@@ -705,7 +707,7 @@ function richProjectArb(): fc.Arbitrary<DomainProject> {
         const { feature, vertices } = squareLeaf('plain0', place(), 0, 10);
         histories.push(multiAnchorHistory('plain0', [feature], vertices, spec.years));
       }
-      return { histories, settings: SETTINGS, baseMap: BASEMAP };
+      return { histories, settings: SETTINGS, baseMap: BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     });
 }
 

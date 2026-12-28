@@ -1,7 +1,7 @@
-// 頂点不変化 塊1b: 動かした頂点には新しい番号を発行し、編集年の錨で旧番号を
-// 引く地物を全部付け替え、後の錨へは付け替え方式の引き継ぎを当てる。
-// 後条件は不変条件検査（同じ番号の体はどの錨でも同じ座標）で、
-// 食い違いが増えていないことを見る。
+// 頂点不変化 塊1b: 動かした頂点には新しい番号を発行し、編集年の歴史の錨で旧番号を参照する
+// 地物をすべて付け替える。より新しい年の歴史の錨には付け替え方式の引き継ぎを適用する。後条件は
+// 不変条件検査（同じ番号の実体はどの歴史の錨でも同じ座標）で、食い違いが増えていないことを
+// 確認する。
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -36,6 +36,7 @@ import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
 import { freshIdPorts } from '../knife/fixtures';
 import { createGeoParams } from '../geo/geo-params';
 import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -49,6 +50,7 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -182,10 +184,10 @@ describe('塊1b: 移動で新しい番号へ付け替える確定', () => {
   });
 });
 
-// 後の年に動かした角へ前の年でつなぐ形（頂点審査の止める指摘1）。要件定義書
-// 「1000年に頂点を隣の面の角へ吸着してから3000年にその角を動かしても、逆の順でも、
-// 同じ記録になる」。動かす確定が新しい番号へ付け替えるため、後の年の動きが
-// 「同じ番号で座標が違う錨」として読めず、前の年でつないだ面が取り残されていた。
+// より新しい年に動かした角へ、より古い年でつなぐ形（頂点審査の止める指摘1）。要件定義書「1000年に
+// 頂点を隣の面の角へ吸着してから3000年にその角を動かしても、逆の順でも、同じ記録になる」。移動の
+// 確定で新しい番号へ付け替えるため、より新しい年の移動が「同じ番号で座標が違う錨」として読めず、
+// より古い年でつないだ面が取り残されていた。
 describe('後の年に付け替えて動かした角へ、前の年でつないだ面が付いて行く', () => {
   type Corner = readonly [id: string, lon: number, lat: number];
   const face = (name: string, list: readonly Corner[]): { feature: LeafFeature; vertices: Vertex[] } => ({
@@ -233,7 +235,8 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
   };
 
   /**
-   * `year` 年に面を結合する（画面の確定と同じ材料・同じ使い回しの判定で提案を作る）。番号の口は続けて結ぶときに使い回す。
+   * `year` 年に面を結合する（画面の確定と同じ入力・同じ使い回しの判定で提案を作成する）。番号の口は続けて結ぶときに
+   * 使い回す。
    */
   const mergeFaces = (
     root: DomainProject,
@@ -283,8 +286,8 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     return addFace(root, face('f-x', [['x0', 0, 45], ['x1', 30, 45], ['x2', 30, 65], ['x3', 0, 65]]), 1000);
   };
   /**
-   * {@link unshared} の境の角を、3000 年に a は (30,20) へ動かし、b はその角へ吸着した記録。2 つの角は一緒に動く。a が
-   * 1500 年にも角を引くので、1000 年の a と b の結合は、同じ点の 2 つの角を新しい番号にする。
+   * {@link unshared} の境の角を、3000 年に a は (30,20) へ動かし、b はその角へ吸着した記録。2 つの角は一緒に動く。a
+   * が 1500 年にも角を参照するので、1000 年の a と b の結合は、同じ点の 2 つの角を新しい番号に付け替える。
    */
   const unsharedMovedTogether = (): DomainProject => {
     const moved = moveCorner(renameFace(unshared(), 'f-a', 1500));
@@ -353,9 +356,9 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
   });
 
   it('新しい年→古い年の順で面を丸ごと動かすと、後の年の書き置きが全頂点ぶん揃う', () => {
-    // 付け替えが複数件ある確定でも、確定の年より新しい書き置きの旧番号は
-    // 全部この確定の新しい番号へ揃う（1 件ずつ列を回す形から表引きへ変えた
-    // ときの回帰検査。揃う範囲が 1 件に縮むと鎖が切れる）。
+    // 付け替えが複数件ある確定でも、確定の年より新しい書き置きの旧番号は全部この確定の新しい番号へ
+    // 揃う（1 件ずつ走査する方式から表引きへ変えたときの回帰検査。揃う範囲が 1 件に縮むと鎖が
+    // 切れる）。
     const moveWhole = (root: DomainProject, year: number, suffix: string, dLon: number): DomainProject => {
       const snap = snapshotAt(root, 'f-a', year);
       const feat = featureAt(root, 'f-a', year);
@@ -465,7 +468,8 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
   });
 
   it('同じ点の2つの角を1つにした結合: 片方が2500年に番号を変えずに動く記録では、後から追加した面もその動きに付いて行く', () => {
-    // 辺の追加と同時の移動などでは、角は番号を変えずに動く（技術方針 §6.13 の例外）。2500 年の n は結合の後も c を引く。
+    // 辺の追加と同時の移動などでは、角は番号を変えずに動く（技術方針 §6.13 の例外）。2500 年の n は結合の後も c を
+    // 参照する。
     const base = addFace(unshared(), face('f-n', [['c', 30, 30], ['n1', 25, 50], ['n2', 10, 50]]), 1000);
     const moved = applyEditProposal(
       base,
@@ -516,7 +520,8 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     });
   }
 
-  // 書き置きは「1 つになった年から同じ角」と読む。向きや年を見ずにたどると、1 つになる前の別の角へ、頂点や切り口が入る。
+  // 書き置きは「1 つになった年から同じ角」と解釈する。向きや年を考慮せずにたどると、1 つになる前の別の角へ頂点や切り
+  // 口が入る。
   describe('同じ点の2つの角を2000年の結合が1つにしても、1000年にはまだ別の角のまま', () => {
     const midpoint = (root: DomainProject, id: string, edge: readonly [string, string], at: readonly [number, number]): DomainProject => {
       const base = featureAt(root, id, 1000);
@@ -629,7 +634,8 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
   });
 
   it('結合の後の辺への追加: 1500年の結合が角の番号を替えても、1000年に辺へ足した頂点は1500年の辺にも居る（B461）', () => {
-    // 北の面 e は、b の角 c と同じ点に別の角 q を持つ。a が 3000 年にも c を引くので、b と e の結合は 2 つを新しい番号にする。
+    // 北の面 e は、b の角 c と同じ点に別の角 q を持つ。a が 3000 年にも c を参照するので、b と e の結合は 2 つを
+    // 新しい番号に付け替える。
     const north = face('f-e', [['q', 30, 30], ['b2', 60, 30], ['e2', 60, 60], ['e3', 30, 60]]);
     const { root: merged } = mergeFaces(renameFace(addFace(world(), north, 1000), 'f-a', 3000), ['f-b', 'f-e'], 1500);
     expect(cited(merged, 'f-a', 1500)).not.toContain('c@30,30');
@@ -880,8 +886,8 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
   });
 
   it('分割: 切り口を古い年の辺へ入れられない形でも、番号の替わった 3000 年の隣の辺には入る', () => {
-    // a の北の辺を、1500 年までは別の番号の角で接する e が、1500 年からは同じ番号を引く s が使う。1000 年の a の辺へ
-    // 切り口 (5,10) を入れると e とだけ食い違うので、切り口は分割した 2000 年から先の錨にだけ入る。
+    // a の北の辺を、1500 年までは別の番号の頂点で接する e が、1500 年からは同じ番号を参照する s が使う。1000 年の a
+    // の辺へ切り口 (5,10) を入れると e とだけ食い違うので、切り口は分割した 2000 年以降の錨にだけ入る。
     let root = emptyProject();
     root = addFace(root, face('f-a', [['a0', 0, 0], ['a1', 10, 0], ['a2', 10, 10], ['a3', 0, 10]]), 1000);
     root = addFace(root, face('f-e', [['e0', 0, 10], ['e1', 10, 10], ['e2', 10, 20], ['e3', 0, 20]]), 1000);
@@ -966,7 +972,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       ids: freshIdPorts(),
     });
     const split = applySplitProposal(movedWhole, toEditProposal(proposal, timePointYear(1500)), calendar);
-    const newId = String(proposal.newFeature.id);
+    const newId = String(proposal.newFeatures[0]!.id);
     // 1500 年の新しい片は四角。3000 年も四角のままで、元の面の動きに付いて行かない。
     expect(cited(split, newId, 1500)).toHaveLength(4);
     const at3000 = cited(split, newId, 3000).map((x) => x.split('@')[1]).sort();

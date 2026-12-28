@@ -33,8 +33,9 @@ export async function pickTool(ctx: ScenarioContext, toolId: string, options?: S
 }
 
 /**
- * 一覧の行を、一覧の見えている所へ出す（ホイールで送る）。一覧は見えている所の行しか描かない（`ledgerWindow`）ので、
- * 行がまだ描かれていなければ、一覧の頭まで戻してから、行が描かれるまで下へ送る。描かれたら、欄の中に収まるまで送る。
+ * 一覧の行を、一覧の表示範囲へ出す（ホイールでスクロールする）。一覧は表示範囲の行しか描画しない（`ledgerWindow`）
+ * ため、行がまだ描画されていなければ、一覧の先頭まで戻してから描画されるまで下へスクロールする。描画されたら、欄内に
+ * 収まるまでスクロールする。
  */
 export async function revealInLedger(ctx: ScenarioContext, featureId: string): Promise<void> {
   const { page } = ctx;
@@ -90,9 +91,9 @@ export async function openReparentOptions(ctx: ScenarioContext, options?: StepOp
 }
 
 /**
- * 板の下見の文（`expectedPreview`）を見せてから、［所属を変更］を押す。下見は確定の列のすぐ上に固定されていて、
- * 選ぶ部分（`reparent-options-body`）を送っても動かないので、ホイールは回さない。
- * 板が閉じて、状態行に結果が出るまで確かめる。
+ * 板のプレビュー文（`expectedPreview`）を見せてから、［所属を変更］を押す。プレビューは確定の列のすぐ上に
+ * 固定されていて、選択部分（`reparent-options-body`）をスクロールしても動かないため、ホイールは回さない。板が
+ * 閉じて、状態行に結果が出るまで確かめる。
  */
 export async function confirmReparent(
   ctx: ScenarioContext,
@@ -129,8 +130,8 @@ export async function typeIntoProperty(
 }
 
 /**
- * 欄の下の保存のボタン（［〔年〕の錨を上書き保存］か［〔年〕に錨を作って保存］）の文を確かめてから押す。
- * 状態行に `doneText` が出るまで確かめる。
+ * 欄の下の保存ボタン（［〔年〕の錨を上書き保存］か［〔年〕に錨を作って保存］）の文言を確認してから押す。
+ * 状態行に `doneText` が出るまで確認する。
  */
 export async function saveProperty(
   ctx: ScenarioContext,
@@ -152,7 +153,7 @@ export async function clickMapPoints(ctx: ScenarioContext, points: readonly Worl
   }
 }
 
-/** 確定の後に「空間的な重なりの解決」の画面が出ていないこと（出たら、すり替えずにそこで落ちる）。 */
+/** 確定後に「空間的な重なりの解決」の画面が出ていないこと（出た場合は、すり替えずにそこで失敗する）。 */
 export async function expectNoConflict(ctx: ScenarioContext): Promise<void> {
   await ctx.pause(300);
   await expect(ctx.page.getByTestId('conflict-modal-root'), '空間的な重なりの解決の画面が出ていない').toHaveCount(0);
@@ -204,9 +205,9 @@ export async function clearSelectionByEscape(ctx: ScenarioContext): Promise<void
 }
 
 /**
- * 分割: 道具の［✂ 分割］を押し、面を選び、分断線の点を打って［分断線を確定］を押す。板「継承先を選択」で
- * `keep` の方角の片を押して［引き継ぎ先を確定］を押し、新しい片に名前と種別を入れて保存する。
- * 板は 2 片に分かれたこと（選ぶ札が 2 つ）を確かめる。
+ * 分割: ツールの［✂ 分割］を押し、面を選び、分断線の点を打って［分断線を確定］を押す。ダイアログ
+ * 「継承先を選択」で `keep` の方角の片を押して［引き継ぎ先を確定］を押し、新しい片に名前と種別を入力して
+ * 保存する。ダイアログで 2 片に分かれたこと（選択肢が 2 つ）を確認する。
  */
 export async function splitFace(ctx: ScenarioContext, options: SplitFaceOptions): Promise<void> {
   const { page } = ctx;
@@ -257,8 +258,8 @@ export async function splitFace(ctx: ScenarioContext, options: SplitFaceOptions)
 }
 
 /**
- * 板「継承先を選択」の下見の絵の片の path（`M経度 -緯度 L… Z` の輪の並び。`InheritorModal.tsx` の `pathFor`）が
- * 点を含むか（偶奇の規則。穴も輪として数える）。
+ * ダイアログ「継承先を選択」のプレビューにある片の path（`M経度 -緯度 L… Z` の輪の並び。`InheritorModal.tsx` の
+ * `pathFor`）が点を含むか（偶奇規則。穴も輪として数える）。
  */
 function previewPathContains(d: string, at: WorldPos): boolean {
   let inside = false;
@@ -331,9 +332,9 @@ export interface MergeOnMapOptions {
 }
 
 /**
- * 結合: 道具の［∪ 結合］を押し、地図で対象を順に押して［結合を確定］を押す。板「結合結果の上位領域とプロパティを
- * 選択」で、上位領域「最上位（上位領域を持たない）」と、引き継ぎ元が最初に押した地物であることを見せてから
- * ［結合を実行］を押す。板の選び直しが要る見本は、この部品を使わずに spec の中で書く。
+ * 結合: ツールの［∪ 結合］を押し、地図で対象を順に押して［結合を確定］を押す。ダイアログ「結合結果の上位領域と
+ * プロパティを選択」で、上位領域「最上位（上位領域を持たない）」と、引き継ぎ元が最初に押した地物であることを
+ * 見せてから［結合を実行］を押す。ダイアログでの選び直しが必要な見本は、この関数を使わずに spec の中で書く。
  */
 export async function mergeOnMap(ctx: ScenarioContext, options: MergeOnMapOptions): Promise<void> {
   const { page } = ctx;

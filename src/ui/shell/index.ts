@@ -64,11 +64,6 @@ export {
 // --- operability primitives -------------------------------------------------
 export { Tooltip, type TooltipProps } from './Tooltip';
 export { DraggablePanel, type DraggablePanelProps } from './DraggablePanel';
-export {
-  ContextMenu,
-  type ContextMenuProps,
-  type ContextMenuItem,
-} from './ContextMenu';
 
 // --- hooks ------------------------------------------------------------------
 export { useShell, type ShellBinding } from './useShell';
@@ -81,7 +76,6 @@ export {
   type CommandId,
   type CommandHandler,
   CommandRegistry,
-  isCommandId,
 } from './commands';
 export {
   type Shortcut,

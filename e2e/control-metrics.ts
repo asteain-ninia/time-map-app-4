@@ -35,8 +35,8 @@ export interface ControlMetrics {
   /** 自分と祖先の `opacity` を掛けた値。 */
   opacity: number;
   /**
-   * 文字と実際の背景のコントラスト比（小数 1 桁）。中の文字ごとに、祖先の地と透明度を重ね合わせて計算した
-   * いちばん低い値。文字が無ければ null。
+   * 文字と実際の背景のコントラスト比（小数 1 桁）。中の文字ごとに、祖先の背景と透明度を重ね合わせて
+   * 計算したいちばん低い値。文字が無ければ null。
    */
   contrast: number | null;
 }
@@ -55,8 +55,9 @@ export interface HeadingMetrics {
 const ALLOWED_CONTROL_HEIGHTS = [24, 28, 32, 36, 40];
 
 /**
- * 揃えた高さに乗らないボタン（細い行の中で行の高さに従うもの、中身で高さが決まる選択肢）と、その下限。名指しに絞る（教訓 5.83）。
- * 所属の候補と状態行のボタンはここへ入れない ―― 揃えた高さに乗っているので、普通の検査で見る。
+ * 統一した高さに合わせないボタン（細い行の中で行の高さに従うもの、中身で高さが決まる選択肢）と、その下限。個別に
+ * 指定したものに絞る（教訓 5.83）。所属の候補と状態行のボタンはここへ入れない。統一した高さに合っているので、通常の
+ * 検査で確認する。
  */
 const ROW_BOUND_CONTROLS: readonly { readonly name: RegExp; readonly min: number }[] = [
   { name: /^ledger-(expand|kind|eye)-/, min: 16 },

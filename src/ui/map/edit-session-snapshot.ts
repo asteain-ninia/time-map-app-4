@@ -23,14 +23,12 @@ import {
 import { movingVertexIds } from '../../domain/editing/drag-session';
 import {
   anchorLonToRef,
-  foldedCoordinate,
   isRepresentativeRing,
   samePointAcrossSeam,
   storedCoordinate,
   unwrapRing,
   unwrapRingClosed,
 } from '../../domain/geo/seam';
-import { isOnQuantizeGrid } from '../../domain/geometry/quantize';
 import { getVertex, type VertexStore } from '../../domain/vertex';
 import { coordinatesEqual, createCoordinate } from '../../domain/coordinate';
 import type { WorldCoordinate } from '../../domain/coordinate';
@@ -51,57 +49,36 @@ import { aggregateMoveAt } from './aggregate-move';
  * 確定の検査が、押したときの周回の位置で動いた量を見るので、収めると「半周以上」と誤って判定する。リングは隣り合う頂点を
  * 近い側でつなぐので、保存する体だけを収めても形は変わらない。
  *
- * 収め方と揃え方は {@link storedCoordinate} を使う。`align` が偽なら、収めるだけにする（{@link foldedCoordinate}、
- * {@link alignsRigidly}）。
+ * 収め方と揃え方は {@link storedCoordinate} を使う。元の頂点も吸着先も格子の上にある（B987）。周回を移した
+ * 座標や移動量の計算途中の端数は、保存する体に持ち込まない。
  */
-function storedBody(vertex: Vertex, align: boolean): Vertex {
-  const stored = align ? storedCoordinate(vertex.coordinate) : foldedCoordinate(vertex.coordinate);
+function storedBody(vertex: Vertex): Vertex {
+  const stored = storedCoordinate(vertex.coordinate);
   return stored === vertex.coordinate ? vertex : withVertexCoordinate(vertex, stored);
 }
 
 /**
- * 動かす頂点を格子に揃えても、一緒に動く形が崩れないか（B148）。動かす前の体と移動先が全部格子の上にあれば、動く量は
- * 格子の間隔の整数倍なので、揃えても全部が同じだけ動く。1 つでも格子の外にあると、頂点ごとに丸めの向きが変わり、間隔が
- * 変わる。その場合は揃えず、「同じベクトルで動かす」（裁定 N725-10）を守る。動く頂点が 1 つなら、崩れる形が無いので揃える。
- */
-function alignsRigidly(before: readonly Vertex[], destination: WorldCoordinate): boolean {
-  if (before.length <= 1) return true;
-  return isOnQuantizeGrid(destination) && before.every((v) => isOnQuantizeGrid(v.coordinate));
-}
-
-/** 動かす前の頂点の実体を返す（`moved` と同じ ID）。 */
-function bodiesBefore(store: VertexStore, moved: readonly Vertex[]): Vertex[] {
-  const out: Vertex[] = [];
-  for (const v of moved) {
-    const before = getVertex(store, v.id);
-    if (before !== undefined) out.push(before);
-  }
-  return out;
-}
-
-/**
- * 保存する範囲の外の経度（180 など）で記録された頂点が、同じ場所に戻っただけか。保存する体は必ず [-180, 180) に収めるので、
- * ビットで比べると、いつも「動いた」になる。範囲の中の体は、ビットの比較で足りる。
+ * 保存する範囲の外の経度（180 など）で記録された頂点が、同じ場所に戻っただけかを判定する。保存する座標は必ず [-180,
+ * 180) に収めるので、ビットで比べると常に動いたと判定される。範囲内の座標は、ビットの比較で足りる。
  */
 function returnedToOwnPlace(before: WorldCoordinate, stored: WorldCoordinate): boolean {
   return !isRepresentativeRing([before]) && samePointAcrossSeam(before, stored);
 }
 
 /**
- * 保存する頂点が、動かす前と同じ位置かを判定する。格子の外にある頂点が格子に揃うだけの差も、同じとみなす。ドラッグ
- * 全体で何も動かなかったかを調べるときにだけ使う。頂点ごとに使うと、差の小さい頂点だけが元の位置に残り、形が崩れる
- * （{@link alignsRigidly}）。
+ * 保存する頂点が、動かす前と同じ位置かを判定する。経度の表記だけが異なる場合も同じ場所とみなす。ドラッグ
+ * 全体で何も動かなかったかを調べるときに使う。
  */
 function staysInPlace(before: Vertex | undefined, stored: Vertex): boolean {
   return before !== undefined && samePointAcrossSeam(before.coordinate, stored.coordinate);
 }
 
 /**
- * 確定する提案の材料を組み立てる。頂点の実体はここで経度を範囲 [-180, 180) に収め、
- * 座標の格子に揃える（{@link storedBody}）。
+ * 確定する提案のデータを組み立てる。頂点の実体はここで経度を範囲 [-180, 180) に収め、座標の格子に
+ * 揃える（{@link storedBody}）。
  */
-function storedSnapshot(input: Parameters<typeof buildSnapshot>[0], align = true): FeatureSnapshot {
-  return buildSnapshot({ ...input, vertices: input.vertices.map((v) => storedBody(v, align)) });
+function storedSnapshot(input: Parameters<typeof buildSnapshot>[0]): FeatureSnapshot {
+  return buildSnapshot({ ...input, vertices: input.vertices.map(storedBody) });
 }
 
 /**
@@ -117,12 +94,11 @@ function movedSnapshot(
   feature: Feature,
   moved: readonly Vertex[],
   store: VertexStore,
-  align: boolean,
   reservations: ReadonlyMap<VertexId, VertexId> | undefined,
   movedLonDeg: number,
   sharePair?: { readonly dragged: VertexId; readonly target: VertexId },
 ): FeatureSnapshot {
-  const stored = moved.map((v) => storedBody(v, align));
+  const stored = moved.map(storedBody);
   if (sharePair === undefined && stored.every((v) => staysInPlace(getVertex(store, v.id), v))) {
     return buildSnapshot({ vertices: [] });
   }
@@ -191,7 +167,6 @@ export function buildEditSnapshot(
       feature,
       moved,
       store,
-      alignsRigidly(bodiesBefore(store, moved), session.preview),
       session.target.movedVertexRenames,
       dragDelta(session).dLon,
       sharePair,
@@ -213,7 +188,6 @@ export function buildEditSnapshot(
             feature,
             moved,
             store,
-            alignsRigidly(bodiesBefore(store, moved), session.preview),
             session.target.movedVertexRenames,
             delta.dLon,
           );
@@ -223,7 +197,6 @@ export function buildEditSnapshot(
       feature,
       moved,
       store,
-      alignsRigidly(bodiesBefore(store, moved), session.preview),
       session.target.movedVertexRenames,
       delta.dLon,
     );
@@ -253,8 +226,7 @@ export function buildEditSnapshot(
     // `decideSharePairAtRelease` は頂点移動時と同じ方法で解決する。
     const sharePair = decideSharePairAtRelease(session);
     // 頂点を足した辺を隣の地物と共有していれば、隣のリングにも同じ頂点を入れる（`applyEditProposal`）。そのため、どの辺に
-    // どの頂点を足したかを渡す。格子の外にある吸着先に合わせるときは、格子へ揃えない。プレビューも吸着先の座標のままで、
-    // 確定も同じ位置に置くためである。
+    // どの頂点を足したかを渡す。吸着先の体は目盛りの上にあるので、確定も同じ位置になる。
     return storedSnapshot(
       {
         feature: result.feature,
@@ -262,7 +234,6 @@ export function buildEditSnapshot(
         sharePair,
         edgeInsert: { startVertexId, endVertexId, vertexId: newVertexId },
       },
-      session.snap === null || isOnQuantizeGrid(session.preview),
     );
   }
 
@@ -325,14 +296,14 @@ export function buildMovingRings(
       coordinates.push(v.coordinate);
       if (moving.has(id)) movingIndexes.push(coordinates.length - 1);
     }
-    // 連続した値に直すと末尾の桁に誤差が出るので、保存されている値に整数周を足したものに置き換える。検査が、記録と同じ
-    // 値で辺を測れるようにする（B148）。
+    // 連続した値に直すと末尾の桁に誤差が出るので、保存されている値に整数周を足したものに置き換える。検査で、記録と
+    // 同じ値を使って辺を測れるようにする（B148）。
     const unwrapped = closed ? unwrapRingClosed(coordinates) : unwrapRing(coordinates);
     const continuous = unwrapped.map((u, i) =>
       createCoordinate(anchorLonToRef(coordinates[i]!.lon, u.lon), coordinates[i]!.lat),
     );
-    // 動く頂点が 1 つも無いリングは、このドラッグでは形状が変わらない（教訓 5.18: 長さで決める）。
-    // 1 点の輪は世界を一周する円で、どこへ動かしても円のままなので、移動量で断らないように渡す。
+    // 動く頂点が 1 つも無いリングは、このドラッグでは形状が変わらない（教訓 5.18: 長さで決める）。1
+    // 点の輪は世界を一周する円で、どこへ動かしても円のままなので、移動量で除外しないように渡す。
     if (coordinates.length < (circling ? 1 : 2) || movingIndexes.length === 0) return;
     // 集約地物では、全頂点が動くリングも辺の長さは変わらない。
     if (aggregate !== undefined && movingIndexes.length === coordinates.length) return;

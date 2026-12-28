@@ -325,9 +325,9 @@ function sharedVerticesIn(
 // --- Item-set builders (出し分け規約, FR-96) ---------------------------------
 
 /**
- * 結合 (U30, FR-52)。結合の道具は 2 件以上の印をそのまま対象にするので、押した地物を含む
- * 2 件以上の印があるときだけ押せる（B479）。押した地物が印に入っていないときに押せるように
- * すると、押した地物を含まない結合が始まってしまう。
+ * 結合 (U30, FR-52)。結合機能は 2 件以上の印をそのまま対象にするため、押した地物を含む 2 件以上の
+ * 印があるときだけ操作できる（B479）。押した地物が印に入っていないときに操作できるようにすると、
+ * 押した地物を含まない結合が始まってしまう。
  */
 function mergeItemFor(featureId: FeatureId, marked: ReadonlySet<FeatureId>): ContextMenuItem {
   if (marked.size < 2) return disabledItem(MENU_ITEM_KIND.Merge, DISABLE_REASON.MergeNeedsMoreTargets);
@@ -505,9 +505,9 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
   // DISABLED with the reason instead of firing a no-op (出す=起きる, 教訓 5.6).
   const displayTargetId = displayControlFeatureId(target);
 
-  // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**読むだけでは出さない** ―― 印は「まとめて
-  // 直す相手」を集める操作なので、直せない局面で集めても行き先が無い（表示制御の
-  // 個別非表示・強調とはここが違う）。
+  // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**閲覧のみのときは表示しない**――印は「まとめて直す
+  // 相手」を集める操作なので、編集できない状態では集めても使い道がない（表示制御の個別非表示・
+  // 強調とはここが違う）。
   if (input.canEdit && displayTargetId !== null) {
     items.push(
       enabledItem(
@@ -521,8 +521,8 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
     ) {
       items.push(enabledItem(MENU_ITEM_KIND.MarkSubtree));
     }
-    // 印が 1 件以上あるときだけ、まとめて直す項目を出す（0 件で出すと押しても何も
-    // 起きない＝出す=起きる, 教訓 5.6）。
+    // 印が 1 件以上あるときだけ、まとめて直す項目を表示する（0 件で表示すると押しても何も起きない＝
+    // 出す=起きる, 教訓 5.6）。
     if (marked.size > 0) {
       items.push(enabledItem(MENU_ITEM_KIND.ReparentMarked));
       items.push(enabledItem(MENU_ITEM_KIND.BulkKindLabel));

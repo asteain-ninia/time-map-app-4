@@ -1,5 +1,6 @@
-// 乱数の操作列の検査が使う、1 手ぶんの確定。画面と同じ束ねで命令を作り、画面は描かない。
-// 新しい番号は手の番号（`step`）から作るので、同じ手を別の記録に当てても同じ番号になる。
+// 乱数の操作列の検査で使う、1 手ぶんの確定処理。画面と同じまとめ方で命令を組み立て、画面は
+// 描かない。新しい番号は手の番号（`step`）から作るため、同じ手を別の記録に適用しても同じ
+// 番号になる。
 
 import { parentCreate, parentNone } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
@@ -15,9 +16,10 @@ import { addHole, deleteHoleRing, RING_COMMAND_STATUS, RING_DELETE_OUTCOME } fro
 import { snapshotForLeaf } from '../domain/ring-edit/confirm';
 import { createShape, createTerritoryRing, RING_KIND, withRingVertexIds } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
+import { storedCoordinate } from '../domain/geo/seam';
 import { createVertex } from '../domain/vertex';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { createInheritanceChoice, INHERITANCE_SIDE, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { DRILL_STATUS } from '../domain/drill/drill';
 import { toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
@@ -118,7 +120,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
         const divided = executeSplit(feature, store, line);
         if (divided === undefined) return undefined;
         const split = splitOnScreen(root, at, { target: feature, store: store.byId, result: divided,
-          choice: createInheritanceChoice(INHERITANCE_SIDE.A), nonInherited: properties, ids });
+          choice: createInheritanceChoiceAt(0), nonInherited: properties, ids });
         const planned = toSplitEditProposal(split, at);
         const binding = createLiveKnifeBinding(ids);
         return settle(binding.startProcess(planned), applyToEnd(binding, planned), split.newFeatures.map(f => f.id), step % 2 === 0);
@@ -165,7 +167,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       const c = store.byId.get(ring.vertexIds[0]!)!.coordinate;
       const added = asFeatureId(`q16-over-${step}`);
       const corners = [[-2, -2], [3, -2], [3, 3], [-2, 3]].map(([dx, dy]) =>
-        createVertex(ids.nextVertexId(), createCoordinate(c.lon + dx!, c.lat + dy!)));
+        createVertex(ids.nextVertexId(), storedCoordinate(createCoordinate(c.lon + dx!, c.lat + dy!))));
       const face = createLeafFeature(added, createBasicAttributes(added, op.year, op.year), color,
         createShape([createTerritoryRing(ids.nextRingId(), corners.map(v => v.id))]));
       const planned = createEditProposal(added, y(op.year), { feature: face, vertices: corners, sharedCandidateIds: new Map() });
@@ -175,7 +177,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
     case 'move': {
       const from = ring.vertexIds[0]!;
       const c = store.byId.get(from)!.coordinate;
-      const next = createVertex(ids.nextVertexId(), createCoordinate(c.lon + 0.01, c.lat + 0.01));
+      const next = createVertex(ids.nextVertexId(), storedCoordinate(createCoordinate(c.lon + 0.01, c.lat + 0.01)));
       return committed(edit.startProcess(proposal({
         feature, vertices: [next], movedVertexRenames: new Map([[from, next.id]]),
       })));
@@ -184,7 +186,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       const [start, end] = ring.vertexIds;
       const a = store.byId.get(start!)!.coordinate;
       const b = store.byId.get(end!)!.coordinate;
-      const mid = createVertex(ids.nextVertexId(), createCoordinate((a.lon + b.lon) / 2, (a.lat + b.lat) / 2));
+      const mid = createVertex(ids.nextVertexId(), storedCoordinate(createCoordinate((a.lon + b.lon) / 2, (a.lat + b.lat) / 2)));
       const nextRing = withRingVertexIds(ring, [start!, mid.id, ...ring.vertexIds.slice(1)]);
       return committed(edit.startProcess(proposal({
         feature: withLeafShape(feature, createShape(feature.shape.rings.map(r => r.id === ring.id ? nextRing : r))),

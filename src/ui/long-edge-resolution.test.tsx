@@ -13,7 +13,7 @@ import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-p
 import { hasLongEdge } from '../domain/geo/long-edge';
 import { planarRingSignedAreaX2 } from '../domain/geo/planar-area';
 import { BOOLEAN_OP_STATUS, difference } from '../domain/geometry/boolean-ops';
-import { ringFlaws } from '../domain/geometry/ring-flaws';
+import { ringFlaws, ringOverlapsOwnWorldTurn } from '../domain/geometry/ring-flaws';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asAnchorId, asRingId, asVertexId } from '../domain/ids';
@@ -24,7 +24,7 @@ import type { DomainRoot } from './consistency-context';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { shapesAt } from './fixtures-edit-rig';
 import { F, Y, aggOf, hist, issues, leafOf, project, verts } from './fixtures-vanish-shape';
-import { FollowedLongEdges } from './followed-long-edges';
+import { FollowedRingChecks } from './followed-ring-checks';
 import { featuresAt, verticesAt } from './live-lookup';
 import { buildSetEndIntent } from './property/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
@@ -159,6 +159,109 @@ const kept = (at0: readonly Corner[], at2000: readonly Corner[]): FeatureHistory
 
 afterEach(() => vi.restoreAllMocks());
 
+function detachChild(early: readonly Corner[], late: readonly Corner[], band: readonly Corner[], child: readonly Corner[]) {
+  const root = project([
+    kept(early, late),
+    hist('P', [entry('P', 1000, band)]),
+    hist('L', [{ year: 1000, features: [leafOf('L', child.map((c) => c[0]), { parent: 'P' })], vertices: verts(child) }]),
+  ]);
+  const built = buildAffiliationProposalForTargets(featuresAt(root, Y(1000)), [F('L')], parentNone, {
+    idState: createIdGeneratorState(0, 0), now: () => 1, vertexStore: verticesAt(root, Y(1000)),
+  });
+  if (built.status !== 'proposal') throw new Error(built.status);
+  const binding = createLiveAffiliationBinding(accessTo(root));
+  const proposal = toAffiliationEditProposal(built.proposal, Y(1000));
+  return resolve(binding, proposal, binding.startProcess(proposal), (a, b) => ([a, b].includes('K') ? 'K' : 'L'));
+}
+
+describe('追従した輪が一周ずれた自分と重なる年を削り直す（B991）', () => {
+  const band = corners('x', '-160/0,-90/0,0/0,90/0,160/0,160/20,90/20,0/20,-90/20,-160/20');
+  const early = corners('k', '150/0,170/0,170/20,150/20');
+  const late = corners('k', '210/15,230/15,230/35,210/35');
+  const child = corners('l', '20/5,30/5,30/10,20/10');
+  const extendBand = () => extend(project([
+    hist('K', [entry('K', 1000, early), entry('K', 2000, late)]),
+    hist('X', [entry('X', 0, band, 900)]),
+  ]), null);
+
+  it('終了年を解除すると、2000 年は西側を削り、東端が元に戻る', () => {
+    const after = committed(extendBand());
+    for (const ring of shapesAt(after, Y(2000)).get('X')!) {
+      expect(ringOverlapsOwnWorldTurn(continuous(ring))).toBe(false);
+    }
+    expectTrimmed(after, band, [1000, 2000]);
+  });
+
+  it('追加でも、2000 年の重なりを取り除いて確定できる', () => {
+    expectTrimmed(committed(add(project([kept(early, late)]), band)), band, [1000, 2000]);
+  });
+
+  it('所属変更で面に戻った上位領域も、自分自身と重ならない', () => {
+    const after = committed(detachChild(early, late, band, child));
+    for (const ring of shapesAt(after, Y(2000)).get('P')!) {
+      expect(ringOverlapsOwnWorldTurn(continuous(ring))).toBe(false);
+    }
+    const [actual, expected] = areasAt(after, 2000, band, 'P', ['K', 'L']);
+    expect(actual).toBeCloseTo(expected, 3);
+  });
+
+  it('削り直せず一周ずれた自分との重なりが残れば確定しない', () => {
+    vi.spyOn(FollowedRingChecks.prototype, 'yearsOf').mockReturnValue([]);
+    expect(extendBand().status).toBe(PROCESS_STATUS.Rejected);
+  });
+});
+
+describe('角に追従して輪の向きや辺の交わり方が変わる年（B1070・B1071）', () => {
+  const box = corners('x', '0/0,40/0,40/20,0/20');
+  const hole = () => add(project([kept(
+    corners('k', '10/4,20/4,20/14,10/14'), corners('k', '22/12,22/4,16/4,16/12'),
+  )]), box);
+
+  it('穴が裏返る年は、外周と逆向きの穴を作り直す', () => {
+    const after = committed(hole());
+    for (const year of [1000, 2000]) {
+      const rings = shapesAt(after, Y(year)).get('X')!;
+      expect(rings).toHaveLength(2);
+      expect(planarRingSignedAreaX2(rings[0]!) * planarRingSignedAreaX2(rings[1]!)).toBeLessThan(0);
+    }
+    expectTrimmed(after, box, [1000, 2000]);
+  });
+
+  it('裏返った穴を戻せないときは確定しない', () => {
+    vi.spyOn(FollowedRingChecks.prototype, 'yearsOf').mockReturnValue([]);
+    expect(hole().status).toBe(PROCESS_STATUS.Rejected);
+  });
+
+  it.each([
+    ['穴が外周を越える', '10/4,20/4,20/14,10/14', '10/4,20/4,20/24,10/24', 1],
+    ['両側の飛び地が重なる', '15/0,25/0,25/20,15/20', '25/0,15/0,15/20,25/20', 2],
+  ] as const)('%s年はその年の相手の形で削り直す', (_, early, late, count) => {
+    const after = committed(add(project([kept(corners('k', early), corners('k', late))]), box));
+    expect(shapesAt(after, Y(1000)).get('X')).toHaveLength(2);
+    expect(shapesAt(after, Y(2000)).get('X')).toHaveLength(count);
+    expectTrimmed(after, box, [1000, 2000]);
+  });
+
+  it('所属変更で面に戻った上位領域の両側がねじれる年を削り直す', () => {
+    const after = committed(detachChild(
+      corners('k', '15/0,25/0,25/20,15/20'), corners('k', '7.25/10,12.25/10,12.25/-10,7.25/-10'),
+      box, corners('l', '1/16,3/16,3/18,1/18'),
+    ));
+    for (const ring of shapesAt(after, Y(2000)).get('P')!) expect(ringFlaws(ring).crossings).toBe(0);
+    const [actual, expected] = areasAt(after, 2000, box, 'P', ['K', 'L']);
+    expect(actual).toBeCloseTo(expected, 3);
+  });
+
+  it('別々の角が同じ経線に並んで外周がつぶれる年も削り直す（B1072）', () => {
+    const after = committed(detachChild(
+      corners('k', '30/0,45/0,45/20,30/20'), corners('k', '0/11,17/5,11/27,0/30'),
+      box, corners('l', '1/16,3/16,3/18,1/18'),
+    ));
+    const [actual, expected] = areasAt(after, 2000, box, 'P', ['K', 'L']);
+    expect(actual).toBeCloseTo(expected, 3);
+  });
+});
+
 describe('追従した辺が 180 度以上になる年は、解決の前の形から削り直して確定する（B626）', () => {
   it.each([90, 99])('追加: 2000 年の辺が 180 度未満（角の移動先 %i 度）なら、角に追従する', (to) => {
     const after = committed(add(project([kept(K, oneCorner(to))]), X));
@@ -249,18 +352,7 @@ describe('追従した辺が 180 度以上になる年は、解決の前の形�
 
   it.each([100, 140])('所属変更: 下位領域が全部離れて面に戻った P を削る（移動先 %i 度）', (to) => {
     const l: readonly Corner[] = [['l0', -80, 0], ['l1', -70, 0], ['l2', -70, 5], ['l3', -80, 5]];
-    const root = project([
-      kept(K5, twoCorners(to)),
-      hist('P', [entry('P', 1000, X)]),
-      hist('L', [{ year: 1000, features: [leafOf('L', l.map((c) => c[0]), { parent: 'P' })], vertices: verts(l) }]),
-    ]);
-    const built = buildAffiliationProposalForTargets(featuresAt(root, Y(1000)), [F('L')], parentNone, {
-      idState: createIdGeneratorState(0, 0), now: () => 1, vertexStore: verticesAt(root, Y(1000)),
-    });
-    if (built.status !== 'proposal') throw new Error(built.status);
-    const binding = createLiveAffiliationBinding(accessTo(root));
-    const proposal = toAffiliationEditProposal(built.proposal, Y(1000));
-    const after = committed(resolve(binding, proposal, binding.startProcess(proposal), (a, b) => ([a, b].includes('K') ? 'K' : 'L')));
+    const after = committed(detachChild(K5, twoCorners(to), X, l));
     expect(longEdges(after)).toEqual([]);
     expect(issues(after)).toEqual([]);
     for (const year of [1000, 2000]) {
@@ -271,8 +363,8 @@ describe('追従した辺が 180 度以上になる年は、解決の前の形�
 });
 
 describe('元の形へ戻せず長い辺が残る形は確定しない（B626）', () => {
-  // 元の形へ戻せない年が残ったときの守り。画面の操作からそうなる形は作れていないので、戻す年を答える所を止めて試す。
-  const withoutRetrim = (): void => { vi.spyOn(FollowedLongEdges.prototype, 'yearsOf').mockReturnValue([]); };
+  // 元の形へ戻せない年が残ったときの防御処理。画面操作からその状態は作れていないため、戻す年を返す処理を止めて試す。
+  const withoutRetrim = (): void => { vi.spyOn(FollowedRingChecks.prototype, 'yearsOf').mockReturnValue([]); };
 
   it.each([
     ['角 1 つが 140 度へ', K, oneCorner(140)], ['角 2 つが 100 度へ', K5, twoCorners(100)],
@@ -372,7 +464,7 @@ it('でたらめな形: 追加・終了の取り消し・頂点の移動のど�
 // K の角は日付変更線も越えて動く。残す地物は 1 つか 2 つ。追従で長い辺ができて元の形へ戻した年の X は、もとの X から残した
 // 地物を引いた土地の全部になる。長い辺ができない年の X は K の角に付いて動くので、面積は照合しない。
 it('でたらめな形: 元の形へ戻した年の X の面積が、残した地物をすべて引いた土地と一致する', () => {
-  const years = vi.spyOn(FollowedLongEdges.prototype, 'yearsOf');
+  const years = vi.spyOn(FollowedRingChecks.prototype, 'yearsOf');
   const problems: string[] = [];
   let checked = 0;
   let twoKept = 0;

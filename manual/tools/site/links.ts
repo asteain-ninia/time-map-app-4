@@ -85,8 +85,8 @@ export function startServer(root: string, basePath: string = BASE_PATH): Promise
     }
     const size = statSync(file).size;
     const type = CONTENT_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
-    // 範囲の要求に答える（GitHub Pages も答える）。答えないと、Chromium は動画の途中へ移れない
-    // （`seekable` が空になり、手順の時刻を押しても 0 秒に戻る）。
+    // Range リクエストに対応する（GitHub Pages も対応している）。対応しないと、Chromium は動画の
+    // 途中へ移動できない（`seekable` が空になり、手順の時刻を押しても 0 秒に戻る）。
     const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
     if (range !== null && (range[1] !== '' || range[2] !== '')) {
       const start = range[1] === '' ? Math.max(0, size - Number(range[2])) : Number(range[1]);
@@ -201,9 +201,9 @@ function isDocument(rel: string): boolean {
 }
 
 /**
- * `index.html` から辿れるページとスタイルシートを全部開き、リンクと `url()` を全部確かめる。
- * `root` は配っているフォルダ（辿れないファイルを見つけるのに使う）。`allowedExternal` は置いてよい外へのリンク
- * （ページ → URL。`buildSite` の `externalLinks`）で、そのページの `href` がその URL と同じときだけ通す。
+ * `index.html` から辿れるページとスタイルシートをすべて開き、リンクと `url()` をすべて確認する。`root` は公開
+ * フォルダ（辿れないファイルを見つけるのに使う）。`allowedExternal` は許可する外部リンク（ページ → URL。
+ * `buildSite` の `externalLinks`）で、そのページの `href` がその URL と同じときだけ通す。
  */
 export async function checkLinks(
   root: string,

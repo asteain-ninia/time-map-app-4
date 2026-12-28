@@ -25,7 +25,8 @@ const areaOf = (root: DomainRoot, id: string): number =>
   multiPolygonAreaKm2(resolveLeafShape((featureByIdAt(root, Y(1000), F(id)) as LeafFeature).shape, verticesAt(root, Y(1000)))!, createGeoParams(40000, 0));
 
 describe('頂点のすぐ横を通る分断線', () => {
-  // 並んだ国を、画面の同じ 2 点を押した線で順に分ける。2 つ目の線は、前の切り口から 1 目盛りずれて境を渡る。
+  // 並んだ国を、画面上の同じ 2 点を押した線で順に分割する。2 本目の線は、前の切り口から 1 目盛りずれて
+  // 境界をまたぐ。
   it.each<[string, Corners, readonly LonLat[]]>([
     ['2 つ目の国でずれる線', {
       o: [8.0959477, 8.8672776], p: [8.0556178, 7.2540827], a: [9.5155592, 8.6011004], b: [9.7414064, 6.8588499],

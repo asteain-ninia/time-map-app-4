@@ -11,7 +11,7 @@ import { aggregate, fid, leafTile } from '../../domain/deletion/fixtures';
 import { withAttributes, withParentId } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
-import { createInheritanceChoice, INHERITANCE_SIDE, toEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import { createLiveAddBinding, createLiveKnifeBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
@@ -150,9 +150,9 @@ describe('B557: 国の記録は、下位領域の出入りで変わらない', (
     };
     const split = splitOnScreen(before, at, {
       target, store: store.byId, result: divided,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: createBasicAttributes('new', 400, 400), color: target.color },
-      ids, 
+      ids,
     });
     const result = createLiveKnifeBinding(ids).startProcess(toEditProposal(split, at));
     expect(result.status).toBe(PROCESS_STATUS.Committed);

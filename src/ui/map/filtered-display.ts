@@ -182,7 +182,7 @@ export function computeFilteredDisplay(
     if (verdict.visible) visibleIds.add(shape.featureId);
   }
 
-  // 点情報と線情報: 階層の畳み込みは無く、面情報ではないため深さ軸は対象外で直接描画される。
+  // 点情報と線情報: 階層の集約は無く、面情報ではないため深さ軸は対象外となり、直接描画される。
   for (const feature of features) {
     if (feature.kind !== FEATURE_KIND.Point && feature.kind !== FEATURE_KIND.Line) {
       continue;

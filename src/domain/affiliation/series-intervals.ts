@@ -1,6 +1,6 @@
-// 年の区間（半開区間の列）の足し引きと、歴史の錨の系列を区間の境目で割る・切る道具。存続期間の編集・所属変更・
-// 存在の読み取り（`hierarchy/existence.ts`）が使う。存在するかどうかの決まりは持たないので、`hierarchy/existence.ts` も
-// `interval-edit.ts` も読み込まない（読み込むと循環する）。純粋。
+// 年の区間（半開区間の列）の加減算と、歴史の錨の系列を区間の境目で分割する・切り取るための関数群。存続期間の編集・
+// 所属変更・存在の読み取り（`hierarchy/existence.ts`）から使われる。存在するかどうかの規則は持たないため、
+// `hierarchy/existence.ts` も `interval-edit.ts` も読み込まない（読み込むと循環参照になる）。純粋関数。
 
 import { createAnchor } from '../anchor';
 import {
@@ -91,11 +91,12 @@ export function insideAny(t: TimePoint, intervals: readonly TimeInterval[], cale
 }
 
 /**
- * 系列を時刻 `t` で 2 つに割る（`t` に効いている錨が `t` より前に始まっていて、`shouldSplit` が真のときだけ）。
- * 後ろの片は前の片の写しで、**前の片の終わりを引き継ぐ**（終わりのある錨を割っても、後ろの片がその終わりより
- * 先へ続かない）。錨を同じ中身のまま割る所はどこもこれを使う（集約地物の空の区間を末端地物にする処理
- * `aggregate-leaf-period.ts`、競合の解決で削りを止める年 `ui/consistency-resolution.ts` など。開発ガイド §5.44）。
- * 時刻が暦に無いかは確かめない（呼び手は記録や検出から取った時刻を渡す）。割らなければ同じ系列を返す。
+ * 系列を時刻 `t` で 2 つに分割する（`t` で有効な歴史の錨が `t` より前に始まっていて、`shouldSplit` が
+ * 真のときだけ）。後半は前半のコピーで、**前半の終わりを引き継ぐ**（終わりのある錨を分割しても、後半がその
+ * 終わりより先へ続かない）。錨を同じ内容のまま分割する処理はすべてこれを使う（集約地物の空の区間を末端地物にする
+ * 処理 `aggregate-leaf-period.ts`、競合解決で削りを止める年 `ui/consistency-resolution.ts` など。開発ガイド §
+ * 5.44）。時刻が暦に無いかどうかは確認しない（呼び出し元は記録や検出から得た時刻を渡す）。分割しない場合は同じ
+ * 系列を返す。
  */
 export function splitSeriesAt(
   series: AnchorSeries,
@@ -135,9 +136,10 @@ export function splitSeriesAtTimes(
 // --- 区間を指定して居なくする ------------------------------------------------------
 
 /**
- * 系列の `cuts` の区間で、その地物を居なくする（錨を区間の境目で割り、区間の中の部分は落とす）。
- * 残る部分の最初の片は元の錨の id を保ち、2 つ目からの片は写しに一意な id を振る。残る片の
- * 終わりが元の効く終わりと違えば、明示の終わりを打つ（＝そこに途切れができる）。純粋。
+ * 系列の `cuts` の区間で、その地物を存在しない状態にする（歴史の錨を区間の境目で分割し、区間内の
+ * 部分を取り除く）。残る部分の最初の断片は元の錨の id を保ち、2 つ目以降はコピーに一意な id を
+ * 振る。残る部分の終わりが元の有効な終わりと異なる場合は、明示的に終わりを設定する（そこに
+ * 途切れができる）。純粋関数。
  */
 export function cutSeries(
   series: AnchorSeries,
@@ -153,8 +155,8 @@ export function cutSeries(
     pieces.forEach((piece, k) => {
       const sameEnd =
         piece.end === null ? end === null : end !== null && compare(piece.end, end, calendar) === 0;
-      // 終わりの無い錨は次の錨の始まりで区切られている。次の錨が切り取られて居なくなるなら、
-      // その始まりを明示の終わりとして打つ（打たないと、残る錨が先まで続いてしまう）。
+      // 終わりの無い歴史の錨は、次の錨の始まりで区切られている。次の錨が切り取られて無くなるなら、
+      // その始まりを明示的な終わりとして設定する（設定しないと、残る錨がその先まで続いてしまう）。
       const next = series.entries[i + 1];
       const nextSurvives = next !== undefined && !insideAny(next.start, cuts, calendar);
       const keepOwnEnd = sameEnd && (entry.end !== null || next === undefined || nextSurvives);
@@ -213,10 +215,10 @@ export function intersectIntervals(
 }
 
 /**
- * 編集の前 `before` と後 `after` で入れ替わった・増えた・消えた系列（**参照で比べる**。編集が触らなかった系列は同じ参照の
- * まま返る）。`after` にあって `before` に無い系列、続いて `before` にあって `after` に無い系列の順。編集の前後の系列を
- * 比べる所はどこもこれを使う（開発ガイド §5.44）。持ち主の id で引いて比べると、同じ地物の系列が 2 本ある記録で、
- * 触っていない系列まで入れ替わったと数える。
+ * 編集の前 `before` と後 `after` で入れ替わった・増えた・消えた系列を返す（**参照で比較する**。編集で変更されなかった
+ * 系列は同じ参照のまま返る）。順序は `after` にあって `before` にない系列、続いて `before` にあって `after` にない
+ * 系列。編集前後の系列を比較する箇所はすべてこれを使う（開発ガイド §5.44）。持ち主の id で引いて比較すると、同じ
+ * 地物の系列が 2 本ある記録で、変更していない系列まで入れ替わったと数えてしまう。
  */
 export function changedHistories(
   before: readonly FeatureHistory[],

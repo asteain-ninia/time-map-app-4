@@ -147,10 +147,10 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       // at level 0). half=150 keeps the FULL depth-6 chain (L5 half ≈ 29px, corners
       // still distinct); depth semantics unchanged.
       const DEPTH = 6;
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ（オプションバー 40px ＋
-      // 状態行 22→28px ＋ アプリバーの折り返し）。**要求した大きさをそのまま使わず、
-      // その箱で成り立つ最大値まで落とす** — こうしておけば、以後シェルの高さが動くたびに
-      // ここの数値を当て直さなくて済む（下限を割ったら fitHalf が落ちる）。
+      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ（オプションバー 40px ＋状態行 22→
+      // 28px ＋ アプリバーの折り返し）。**要求した大きさをそのまま使わず、その領域に収まる
+      // 最大値まで縮小する**。こうしておけば、以後シェルの高さが変わるたびにここの数値を修正せずに
+      // 済む（下限を割ったら fitHalf が失敗する）。
       const nestHalf = fitHalf(b, 150, {
         avoidTopChrome: false,
         min: 100,

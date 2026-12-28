@@ -12,11 +12,14 @@
 // 「板を出したのに名乗り忘れる」は、板を出す経路そのものに名乗りが埋まっているので
 // 起こらない。名乗り漏れが無いことは `modal-registration.test.tsx` が総当たりで見る。
 
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 
 /**
  * `open` が真の間だけ「板が出ている」と名乗る。閉じたとき・部品が外れたときは必ず
  * 取り消す（名乗りっぱなしで打鍵が永久に止まる事故を作らない）。
+ *
+ * 描画の確定と同時に伝える。遅らせると、板が画面に出てから伝わるまでの間に届いた入力が、板の裏の地図や道具に
+ * 効く（測量で押したまま Delete で板を開き、すぐ離すと点を打つ。B1047）。
  *
  * `onModalChange` を渡さない宿主（単体試験など）では何もしない。
  */
@@ -24,7 +27,7 @@ export function useModalRegistration(
   onModalChange: ((open: boolean) => void) | undefined,
   open: boolean,
 ): void {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (onModalChange === undefined || !open) return undefined;
     onModalChange(true);
     return () => {

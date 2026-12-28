@@ -48,13 +48,13 @@ export function remappedOldIds(remap: VertexRemap): VertexId[] {
 }
 
 /**
- * 1 つの錨の中で、旧→新の対応表にある id のうち **その錨での体の座標が新しい体と同じもの** だけを
- * 新しい id へ付け替える（座標が違えば、記録された歴史でその頂点が動いている ―― 付け替えると同じ
- * id の体が年ごとに食い違う）。`skip` の地物は触らない。分割の後ろの錨への引き継ぎ (a) と、結合の
- * 後ろの錨への引き継ぎが同じ 1 本を使う（§5.44）。決めるのは錨ごとで、前の錨で座標が違っていても
- * この錨で同じなら付け替える（新しい id の体は確定の年の 1 つの座標なので、食い違いは生まれない。
- * B144 の審査の指摘 3）。何も付け替えなければ `touched` は偽で、入力の地物と頂点表をそのまま返す。
- * 純関数。
+ * 1 つの錨の中で、旧→新の対応表にある id のうち **その錨での頂点データの座標が新しい頂点データと
+ * 同じもの** だけを新しい id へ付け替える（座標が違えば、記録された歴史でその頂点が動いているため、
+ * 付け替えると同じ id の頂点データが年ごとに食い違う）。`skip` の地物は触らない。分割でのより新しい
+ * 年の錨への引き継ぎ (a) と、結合でのより新しい年の錨への引き継ぎは同じ関数を使う（§5.44）。判定は
+ * 錨ごとに行い、より古い年の錨で座標が違っていてもこの錨で同じなら付け替える（新しい id の頂点
+ * データは確定年の 1 つの座標だけなので、食い違いは生まれない。B144 の審査の指摘 3）。何も付け
+ * 替えなければ `touched` は偽で、入力の地物と頂点表をそのまま返す。純関数。
  */
 export function repointSnapshotWhereUnmoved(
   snap: AnchorSnapshot,
@@ -72,8 +72,8 @@ export function repointSnapshotWhereUnmoved(
       const oldBody = getVertex(snap.vertices, id);
       const newBody = newBodies.get(to);
       if (oldBody === undefined || newBody === undefined) continue;
-      // 同じ点かは継ぎ目をまたいで見る（180 と -180 は同じ点。B344。後の年に面を動かして戻すと、後ろの錨の
-      // 体は同じ点の別の表記になる）。
+      // 同じ点かどうかは継ぎ目をまたいで判定する（180 と -180 は同じ点。B344。より新しい年に面情報を
+      // 動かして戻すと、より新しい年の錨の体は同じ点の別の表記になる）。
       if (samePointAcrossSeam(oldBody.coordinate, newBody.coordinate)) local.set(id, to);
     }
   }
@@ -159,7 +159,7 @@ export function everyFeature(): boolean {
 }
 
 /**
- * 面情報か。同じ座標の頂点への付け替えは面情報だけを付け替える（重なりの競合解決の {@link applyWeldSnap} と、
+ * 面情報か。同じ座標の頂点への付け替えは面情報のみを対象とする（重なりの競合解決の {@link applyWeldSnap} と、
  * 存続期間を延ばした期間の角 `extended-span-corners.ts`）。
  */
 export function isAreaFeature(feature: Feature): boolean {
@@ -167,8 +167,8 @@ export function isAreaFeature(feature: Feature): boolean {
 }
 
 /**
- * 吸着先が T より後ろで動く・吸着し直される列（{@link vertexTracksAfter}）。`before` は **確定の前の** 根（付け替えた
- * 錨は吸着した時の座標を持つので、確定の後から採ると汚れる）。
+ * 吸着先が時点 T より新しい年で動く・吸着し直される履歴の列（{@link vertexTracksAfter}）。`before` は **確定の前の**
+ * ルートデータ（付け替えた錨は吸着した時の座標を持つため、確定後から取得すると意図しない座標になる）。
  */
 export function snapTargetTracks(
   before: DomainProject,
@@ -187,10 +187,11 @@ export function snapTargetTracks(
 }
 
 /**
- * 吸着の付け替えの前半: T に効いている記録のうち `repoints` が選ぶ地物の掴んだ頂点を吸着先へ付け替え
- * （{@link applyVertexRemapToHistories}）、T より後ろの錨へも持ち込む（{@link carryShareIntoLaterAnchors}）。
- * 「頂点」の道具の吸着（{@link applyEditProposal}。掴んだ頂点は本当に動くので、T の錨が要る）が通る。重なりの競合解決の
- * 付け替え（{@link applyWeldSnap}）も、全部の年の錨へ付け替えられないときは同じこの 1 本を通る（開発ガイド §5.44）。
+ * 吸着の付け替えの前半: T で有効な記録のうち `repoints` が選ぶ地物の掴んだ頂点を吸着先へ付け替え
+ * （{@link applyVertexRemapToHistories}）、T より新しい年の歴史の錨にも反映する
+ * （{@link carryShareIntoLaterAnchors}）。「頂点」の道具による吸着（{@link applyEditProposal}。掴んだ頂点が実際に
+ * 動くため、T の歴史の錨が必要）が通る。重なりの競合解決の付け替え（{@link applyWeldSnap}）も、すべての年の歴史の錨へ
+ * 付け替えられないときはこの処理を通る（開発ガイド §5.44）。
  */
 export function repointAsSnap(
   histories: readonly FeatureHistory[],
@@ -211,8 +212,9 @@ export function repointAsSnap(
 }
 
 /**
- * たくさんの組 `pairs` を、1 組ずつ {@link repointAsSnap} と {@link finishSnap} に通したのと同じ記録にする。組の数だけ記録を
- * 写し直さないように、まとめて 1 度で書く。掴んだ頂点は組ごとに違い、どの組の吸着先でもないこと。`tracks` は {@link snapTargetTracks}。
+ * 複数の組 `pairs` を、1 組ずつ {@link repointAsSnap} と {@link finishSnap} に通したのと同じ記録にする。組の数だけ
+ * 記録を複製し直さないよう、まとめて 1 度で書き込む。掴んだ頂点は組ごとに異なり、どの組の吸着先でもないこと。`tracks`
+ * は {@link snapTargetTracks}。
  */
 export function repointAllAsSnaps(
   root: DomainProject,
@@ -226,7 +228,7 @@ export function repointAllAsSnaps(
   const bodies = [...new Map(pairs.map(({ targetBody }) => [targetBody.id, targetBody] as const)).values()];
   const remapped = applyVertexRemapToHistories(root.histories, remap, bodies, anchorTime, calendar, repoints);
   const carried = carryShareIntoLaterAnchors(remapped, pairs, anchorTime, calendar, repoints);
-  // 付け替えた頂点の行き先だけを追わせる。その面が前から持つほかの吸着先の頂点には触らない。
+  // 付け替えた頂点の移動先だけを追従させる。その面が元から持つほかの吸着先の頂点は変更しない。
   const followed = tracks.size === 0 ? carried : carried.map((history, h) => {
     const was = root.histories[h]!;
     if (was === history) return history;
@@ -246,10 +248,10 @@ export function repointAllAsSnaps(
 }
 
 /**
- * 吸着の付け替えの後半: 付け替えた記録を吸着先の T より後ろの動きに追わせ（{@link followVertexTracksAcross}。
- * 対象は `root` から変わった履歴）、`leaveMark` なら吸着の書き置きを残す（B213。所有者の答え 2026-11-22、案 A。
- * 前の年に掴んだ頂点へ吸着した地物を後から足したときも、後追い {@link vertexTracksAfter} がこの書き置きを読んで
- * 同じ記録にする）。{@link repointAsSnap} と組で使う。
+ * 吸着の付け替えの後半: 付け替えた記録を、吸着先の T より新しい年の動きに追従させる
+ * （{@link followVertexTracksAcross}。対象は `root` から変わった履歴）。`leaveMark` なら吸着マークを残す
+ * （B213。所有者の回答 2026-11-22、案 A。より古い年に掴んだ頂点へ吸着した地物を後から追加したときも、後追い処理
+ * {@link vertexTracksAfter} がこのマークを読んで同じ記録にする）。{@link repointAsSnap} と組で使う。
  */
 export function finishSnap(
   root: DomainProject,
@@ -310,7 +312,8 @@ export function applyWeldSnap(
   if (targetBody === undefined) return after;
   const snap: SnapRepoint = { pair, targetBody };
   const tracks = snapTargetTracks(before, snap, anchorTime, calendar);
-  // T だけを付け替えるとほかの面情報の歴史の錨が増えるなら、d を同じ座標で引く全部の年の歴史の錨で付け替える（B368）。
+  // T だけを付け替えるとほかの面情報の歴史の錨が増えるなら、d を同じ座標で参照するすべての年の歴史の錨で付け替える
+  // （B368）。
   const sidesPart = (after.snapMarks ?? []).some(
     (m) =>
       m.from === pair.target &&
@@ -350,8 +353,8 @@ interface ShareLanding {
   /** 掴んだ頂点を吸着先の座標へ置き直した、提案の頂点の一覧。 */
   readonly movedVertices: readonly Vertex[];
   /**
-   * 掴んだ頂点が、確定の前からその年の記録にある頂点か（辺に足したばかりの頂点は、ほかの記録が引いていないので
-   * 偽）。真なら吸着の書き置きを残す（B213）。
+   * 掴んだ頂点が、確定前からその年の記録にある頂点か（辺に追加したばかりの頂点は、ほかの記録が
+   * 参照していないので偽）。真なら吸着マークを残す（B213）。
    */
   readonly draggedExisted: boolean;
 }

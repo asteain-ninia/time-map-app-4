@@ -109,7 +109,10 @@ export interface HistoryDeletionOutcome {
   readonly survived: ReadonlySet<DomainId>;
 }
 
-/** `vertices` が、`features` の引く頂点だけを、引く順に 1 度ずつ持つか。重複して引く地物では、同じ中身でも偽になりうる。 */
+/**
+ * `vertices` が、`features` の参照する頂点だけを参照順に 1 度ずつ持つか。重複して参照する地物では、同じ内容でも
+ * 偽になりうる。
+ */
 function citesInStoreOrder(vertices: VertexStore, features: readonly Feature[]): boolean {
   const ids = vertices.byId.keys();
   for (const feature of features) {
@@ -119,8 +122,8 @@ function citesInStoreOrder(vertices: VertexStore, features: readonly Feature[]):
 }
 
 /**
- * 触らない錨。地物はそのままで、頂点の体だけを、地物が引くものにする（B40）。落とす頂点が無く並びも同じなら、
- * 元の錨をそのまま返す。
+ * 変更しない歴史の錨。地物はそのままで、頂点データだけを、地物が参照しているものだけにする（B40）。削除する
+ * 頂点がなく並びも同じなら、元の歴史の錨をそのまま返す。
  */
 function entryWithPrunedVertices(entry: AnchorEntry): AnchorEntry {
   const { features, vertices } = entry.anchor.snapshot;

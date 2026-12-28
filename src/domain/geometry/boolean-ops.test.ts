@@ -20,7 +20,6 @@ import {
 import { POINT_LOCATION, pointInPolygon } from './predicates';
 import { toCell } from './quantize';
 import {
-  countRings,
   EMPTY_MULTI_POLYGON,
   isMultiPolygonEmpty,
   type GeoMultiPolygon,
@@ -64,7 +63,7 @@ describe('boolean-ops: multiple pieces returned (acceptance criterion 1 / 教訓
     const result = ok(difference(outer, inner));
     // One polygon piece with an outer ring + one hole ring.
     expect(result).toHaveLength(1);
-    expect(countRings(result)).toBe(2);
+    expect(result.reduce((n, polygon) => n + polygon.length, 0)).toBe(2);
     expect(anyPieceContains(result, c(15, 15))).toBe(false); // inside the hole
     expect(anyPieceContains(result, c(2, 2))).toBe(true); // body
   });
@@ -231,10 +230,10 @@ describe('boolean-ops: defense layer never throws — always a typed rejection (
 });
 
 describe('boolean-ops: 一直線の輪は出口で捨てる（B409）', () => {
-  // 目盛りの上で一直線の 3 点（面積が無い片）。この出口は途中の計算・検算・
-  // 重なり検出・上位領域の組み立てにも使われるので、一直線の輪 1 本で全体を
-  // 断らず、面積の無い片だけを捨てて実のある答えを返す。直す前は一直線の片が
-  // 答えに残り、断る形（PR #152）では下のどれもが断りになっていた。
+  // 目盛りの上で一直線の 3 点（面積のない片）。この出口は途中の計算・検算・重なり検出・上位領域の
+  // 組み立てにも使われるため、一直線の輪 1 本で全体をエラーにせず、面積のない片だけを除外して有効な
+  // 結果を返す。修正前は一直線の片が結果に残り、エラーにする形（PR #152）では下のどれもが
+  // エラーになっていた。
   const collinear = [c(0, 0), c(0.1, 0.3), c(0.3, 0.9)];
   const land: GeoMultiPolygon = [[collinear], [rect(10, 10, 5, 5)]];
 
@@ -265,7 +264,7 @@ describe('boolean-ops: 一直線の輪は出口で捨てる（B409）', () => {
   it('一部を引いた差は、穴の開いた実のある面だけを返す', () => {
     const result = ok(difference(land, multiPolygonFromRing(rect(11, 11, 1, 1))));
     expect(result).toHaveLength(1);
-    expect(countRings(result)).toBe(2);
+    expect(result.reduce((n, polygon) => n + polygon.length, 0)).toBe(2);
     expect(anyPieceContains(result, c(11.5, 11.5))).toBe(false);
     expect(anyPieceContains(result, c(14, 14))).toBe(true);
   });
@@ -322,11 +321,10 @@ describe('boolean-ops: 目盛り以下の折り返し（とげ）は出口で先
   });
 
   it('目盛り 1 つの段差のある本物の角は落とさない', () => {
-    // 共有頂点 (5,5) の目盛り 1 つ西に打った点を通る分割の片の形。短い辺の
-    // 先は長い辺の線から目盛り以内にあるが、角の向きは大きく変わるので
-    // 折り返しではない。落とすと共有頂点が消えて切り口の判定が狂う
-    // （apply-proposal.split-near-shared-edge と、B36 の補正点を落として
-    // 確定が競合で止まった split-drill-parent-children が経路で固定する）。
+    // 共有頂点 (5,5) の目盛り 1 つ西に打った点を通る分割後の図形の形。短い辺の先は長い辺の線から
+    // 目盛り以内にあるが、角の向きは大きく変わるので折り返しではない。落とすと共有頂点が消えて切り
+    // 口の判定が狂う（apply-proposal.split-near-shared-edge と、B36 の補正点を落として確定が競合で
+    // 止まった split-drill-parent-children でこの経路を固定している）。
     const corner = [c(0, 0), c(4.9999999, 5), c(5, 5), c(4, 9), c(0, 9)];
     const far = multiPolygonFromRing([c(100, 100), c(101, 100), c(101, 101)]);
     const result = ok(difference(multiPolygonFromRing(corner), far));
@@ -482,7 +480,7 @@ describe('settledIntersection: intersection が断る形でも共通部分を答
   });
 
   it('細片の頂点が大きな片の斜めの辺の途中にちょうど乗るだけの答えは、断らずに返す（B637）', () => {
-    // 細片の頂点は、大きな片の辺の上に目盛りの整数ではちょうど乗るが、度の値では大きな片の内側へわずかに外れる。
+    // 細片の頂点は、目盛りの整数値では大きな片の辺の上にちょうど乗るが、度の値では内側へわずかに外れる。
     const case1 = [
       face([
         [712288260, 141795748], [712112353, 141802988], [711919220, 141956821], [711836473, 141734611],

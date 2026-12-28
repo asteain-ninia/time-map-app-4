@@ -20,8 +20,8 @@ export const PATTERN = {
 };
 
 /**
- * 画面の canvas で width×height の PNG を作り、ファイルへ書き出す。地は青、**左上だけ赤い印**
- * （非対称なので、切り落とし・裏返し・空の画像への置き換えを見分けられる）。
+ * 画面の canvas で width×height の PNG を作り、ファイルへ書き出す。背景は青、**左上だけ赤い印**
+ * （非対称なので、切り抜き・反転・空の画像への置き換えを見分けられる）。
  */
 export async function writePng(
   page: Page,

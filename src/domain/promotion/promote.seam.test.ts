@@ -101,8 +101,8 @@ describe('末端→集約遷移 — 世界シーム整列 (root cause A 横展�
 
     const proposal = affiliate(features, vertices, ['C1', 'C2']);
 
-    // 子の和が親全体を覆う ⇒ 直轄領 (差分) は空。整列が無いと childUnion が散らばり
-    // 差分に残渣が出て偽の直轄領が生まれる / 遷移が誤拒否される。
+    // 子の和が親全体を覆うとき、直轄領（差分）は空になる。整列がないと childUnion が散らばり、
+    // 差分に残渣が出て偽の直轄領が生まれたり、遷移が誤って拒否されたりする。
     expect(proposal.nextFeatures.filter(isDirectDomainLeaf)).toEqual([]);
     expect(proposal.createdIds).toEqual([]);
     // 下位領域は獲得 2 子のみ。
@@ -115,9 +115,10 @@ describe('末端→集約遷移 — 世界シーム整列 (root cause A 横展�
   });
 
   it('親の頂点列がシーム西側から始まり子が東フレームに整列しても直轄領を誤生成しない', () => {
-    // 親 P: 連続フレーム [170,190]×[0,10] だが頂点列を WEST (−170) から開始 (per-ring
-    // 独立 unwrap は先頭頂点アンカーなので親が ~−190..−170 フレーム、子の和が +170..+190
-    // フレームに着地し、差分が両者を別 turn で見て偽の直轄領を生む — Codex finding 2)。
+    // 親 P: 連続フレーム [170,190]×[0,10] だが、頂点列を WEST (−170) から開始している（per-ring
+    // 独立の unwrap は先頭頂点を基準にするため、親は ~−190..−170、子の和は +170..+190 の
+    // 範囲になる。その結果、差分処理が両者を別の turn として扱い、偽の直轄領を生む — Codex finding
+    // 2）。
     const parent = leafFromRing('P', [
       createCoordinate(-170, 0), // 先頭が西側
       createCoordinate(-170, 10),

@@ -41,6 +41,7 @@ import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import type { AddSnapshot } from '../domain/add/index';
 import type { WorldCoordinate } from '../domain/coordinate';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const time = timePointYear(1000);
@@ -55,6 +56,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

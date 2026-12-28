@@ -163,9 +163,8 @@ interface BuildSnapshotInput {
 }
 
 /**
- * この提案の確定で付け替わる頂点の旧番号→新番号（動いた頂点の付け替えと、
- * 吸着で共有になる主頂点）。選択状態を付け替えるために画面が読む。
- * 付け替えが無ければ undefined。
+ * この提案の確定で付け替わる頂点の旧番号→新番号の対応（移動した頂点の付け替えと、吸着で共有になる
+ * 主頂点）。選択状態を更新するために画面側で参照する。付け替えが無ければ undefined を返す。
  */
 export function vertexRenamesOfSnapshot(
   snapshot: FeatureSnapshot,
@@ -216,8 +215,8 @@ export const RELEASE_OUTCOME = {
 } as const;
 
 /**
- * 確定を断った理由（機械可読。文言は UI 層が持つ ―― 教訓 5.26 拒否理由は
- * 「テストできる値」と「通知の文」の両方を返す）。
+ * 確定を拒否した理由（機械可読。文言は UI 層で管理する ―― 教訓 5.26 拒否理由は「テストできる値」
+ * と「通知の文」の両方を返す）。
  */
 export const EDIT_REFUSAL = {
   /**
@@ -283,8 +282,8 @@ function longEdgeAfterMove(
   movingRings: readonly MovingRing[] | undefined,
 ): boolean {
   const { dLon, dLat } = dragDelta(session);
-  // 面を動かす 1 回の移動は、輪が渡されていても量を見る。集約地物では形の変わる輪だけが渡るので、
-  // 辺が短く収まっていても、形の変わらない下位領域は半周以上動いている。
+  // 面を動かす 1 回の移動では、輪が渡されていても移動量を確認する。集約地物では形の変わる輪だけが
+  // 渡るため、辺が短く収まっていても、形の変わらない下位領域は半周以上動いている。
   if (
     movingRings === undefined ||
     movingRings.length === 0 ||
@@ -293,17 +292,18 @@ function longEdgeAfterMove(
     if (Math.abs(dLon) >= MAX_EDGE_LON_SPAN_DEG) return true;
     if (movingRings === undefined || movingRings.length === 0) return false;
   }
-  // 動く頂点は **記録に入る体**（確定の材料の `vertices`。畳んで目盛りに揃えたもの）で測る。動かす前の座標に
-  // 移動量を足した値は、揃えると末尾がずれ、ちょうど 180 度になる辺を見逃す（B148 の審査）。体は畳んであり、
-  // どの周へ動いたかは、関門が動かした量（`movedLonDeg`）から読む。材料に無い頂点（輪の id が渡らない呼び出し）は
-  // 足した値で測る。
+  // 動く頂点は **記録に入る座標データ**（確定時の `vertices`。正規化して目盛りに揃えたもの）で測る。動かす前の
+  // 座標に移動量を足した値は、揃えると末尾がずれ、ちょうど 180 度になる辺を見逃す（B148 の審査）。座標データは
+  // 正規化してあり、どの周へ動いたかは、関門が動かした量（`movedLonDeg`）から読み取る。材料にない頂点（輪の id が
+  // 渡らない呼び出し）は移動量を足した値で測る。
   const bodies = new Map<VertexId, WorldCoordinate>(snapshot.vertices.map((v) => [v.id, v.coordinate]));
   for (const ring of movingRings) {
     if (ring.movingIndexes.length === 0) continue;
     const n = ring.coordinates.length;
     const moving = new Set<number>(ring.movingIndexes);
-    // 並びの番号には輪の添字を使う。動く頂点は、確定と同じに新しい番号（添字 + n）で運び、番号の対応で
-    // 「利用者が動かした頂点」と伝える（畳んだ経度が同じになる、ちょうど 1 周の移動も動かした量の周で読まれる）。
+    // 並びの番号には輪の添字を使う。移動する頂点は、確定処理と同様に新しい番号（添字 + n）で渡し、番号の
+    // 対応によって「利用者が動かした頂点」であることを伝える（畳んだ経度が同じになる、ちょうど 1 周の移動も
+    // 移動量の周として判定される）。
     const beforeIds = ring.coordinates.map((_, i) => i);
     const previousIdOf = new Map<number, number>();
     const afterIds: number[] = [];
@@ -315,8 +315,8 @@ function longEdgeAfterMove(
       afterIds.push(n + i);
       previousIdOf.set(n + i, i);
       const id = ring.vertexIds?.[i];
-      // 動いた頂点は新しい番号の体で運ばれる（頂点不変化）ので、輪の旧番号から
-      // 対応を通して引く。引けないと足した値で測り、ちょうど 180 度の辺を見逃す。
+      // 動いた頂点は新しい番号の体で渡される（頂点不変化）ので、輪の旧番号から対応を通して
+      // 取得する。取得できないと足した値で測り、ちょうど 180 度の辺を見逃す。
       const body =
         id === undefined ? undefined : bodies.get(snapshot.movedVertexRenames?.get(id) ?? id);
       return body ?? { lon: c.lon + dLon, lat: c.lat + dLat };
@@ -368,8 +368,8 @@ export interface MovingRing {
 }
 
 /**
- * 確定の手続きの呼び方。素の `ports` か、束ねが提案に結び直して走らせる `runProcess` か。
- * 束ねの `.ports` は `detectSpatial` が空なので、重なりを見たい経路は `runProcess` を渡す（教訓 5.101）。
+ * 確定処理の呼び出し方法。素の `ports` か、束ねが提案に結び直して実行する `runProcess` か。束ねの
+ * `.ports` は `detectSpatial` が空なので、重なりを検出したい経路は `runProcess` を渡す（教訓 5.101）。
  */
 export type ReleaseProcess<S> =
   | {
@@ -403,9 +403,9 @@ export interface ReleasePreparation {
   readonly forceChanged?: boolean;
   /**
    * 動かす前のリング（連続経度）と、そのうち動く頂点の添字（増分 3 の手直し 2 回目 / A5）。
-   * 渡されていれば **移動後の辺そのもの**を見る。渡されていなければ（単体テストや、
-   * リングを組み立てられない経路では）**1 回の移動量**で粗く見る ―― どちらも
-   * `domain/geo/long-edge.ts` の同じ述語を通す。
+   * 渡されていれば **移動後の辺そのもの**を判定する。渡されていなければ（単体テストや、リングを組み
+   * 立てられない経路では）**1 回の移動量**で粗く判定する。どちらも `domain/geo/long-edge.ts` の同じ
+   * 述語を通す。
    */
   readonly movingRings?: readonly MovingRing[];
 }
@@ -420,7 +420,10 @@ export type PreparedRelease =
         | { readonly kind: typeof RELEASE_OUTCOME.Refused; readonly reason: EditRefusalKind };
     };
 
-/** 離したものが変化か・確定の関門を通るかを見て、提案を組む。確定の手続きは呼び手が走らせる。純粋。 */
+/**
+ * ドラッグ終了時の内容が変化にあたるか、および確定の条件を満たすかを確認し、提案を作成する。
+ * 確定処理自体は呼び出し元が実行する。純粋。
+ */
 export function prepareRelease(input: ReleasePreparation): PreparedRelease {
   const changed = input.forceChanged === true || !isNoOp(input.session);
   // No-op guard: a zero-move drag with no forced change does nothing (教訓5.24).
@@ -430,8 +433,9 @@ export function prepareRelease(input: ReleasePreparation): PreparedRelease {
 
   const featureId = input.snapshot.deletedFeatureId ?? input.snapshot.feature?.id;
   if (featureId === undefined) {
-    // 空の写し: 編集の相手が見つからないか、動かした頂点が全部元の場所にある（B544）。確定するものが無いので、
-    // 断りの判定より先に見る（何も変わらない引きへ「半周以上」などの文を出さない。教訓5.18）。
+    // 空のスナップショット: 編集対象が見つからないか、移動した頂点がすべて元の位置にある（B544）。確定する
+    // 内容が無いため、拒否判定より先に確認する（何も変わらないドラッグに対して「半周以上」などの通知を
+    // 出さない。教訓5.18）。
     return { settled: { kind: RELEASE_OUTCOME.NoOp } };
   }
 

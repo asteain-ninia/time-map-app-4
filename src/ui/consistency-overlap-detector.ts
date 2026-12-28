@@ -1,5 +1,6 @@
-// 確定の重なりの検出（U10）: 形の変わった面の増えた重なりだけを、後の年の切れ目まで見る。前から在る重なりは
-// 挙げないので、重なりを残して開いた地図でも、形を変えない保存は止まらない（B1045）。確定の束ね（`consistency-binding.ts`）と存続期間の編集の束ねが使う。
+// 確定時の重なり検出（U10）: 形の変わった面で増えた重なりだけを、より新しい年の切れ目まで確認する。以前からある
+// 重なりは挙げないので、重なりを残して開いた地図でも、形を変えない保存は止まらない（B1045）。確定の結び付け処理
+// （`consistency-binding.ts`）と存続期間の編集の結び付け処理が使う。
 
 import {
   type EditProposal,
@@ -199,8 +200,9 @@ function laterSlices(
   for (const history of result.histories) {
     const prior = priorById.get(history.featureId);
     if (prior === history) continue;
-    // 錨そのものが同じでも、効いている区間が動いていれば、その区間は確定済みと違う（B131。存続期間の
-    // 編集は錨を作らず、開始・終わり・次の錨を動かすだけ）。区間まで同じ錨だけを飛ばす。
+    // 歴史の錨そのものが同じでも、有効な区間が動いていれば、その区間は確定済みと違う（B131。
+    // 存続期間の編集は歴史の錨を作らず、開始年・終了年・次の歴史の錨を動かすだけ）。区間まで同じ
+    // 歴史の錨だけをスキップする。
     const priorSpans = new Map<Anchor, TimeInterval>();
     prior?.series.entries.forEach((entry, i, entries) =>
       priorSpans.set(entry.anchor, { start: entry.start, end: effectiveEnd(entries, i, calendar) }),
@@ -215,9 +217,9 @@ function laterSlices(
       }
       reach.push(span);
     });
-    // 確定済みの側で効いていた区間のうち、結果に同じ形で残らなかったものも見る（B131 の GPT の審査 1）。
-    // 地物が存在しなくなる区間では、その地物は形の変わった面に入らないが、子が居なくなった上位領域が末端に
-    // 戻り（`changedFeatureIdsAt`）、その上位領域が後の年に重なることがある。
+    // 確定済みの側で有効だった区間のうち、結果に同じ形で残らなかったものも確認する（B131 の GPT の審査
+    // 1）。地物が存在しなくなる区間では、その地物は形の変わった面に入らないが、子がなくなった上位領域が
+    // 末端地物に戻り（`changedFeatureIdsAt`）、その上位領域が後の年に重なることがある。
     for (const [anchor, span] of priorSpans) if (!kept.has(anchor)) reach.push(span);
   }
   if (reach.length === 0) return [];
@@ -263,7 +265,7 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
         }
       };
       // 前の切れ目の形と重なり。どちらの形も変わっていない組は調べ直さない（実データの切れ目はほとんどが
-      // 遠くの地物の改名なので、切れ目ごとに全部の組を調べると確定が固まる）。
+      // 遠くの地物の改名なので、切れ目ごとに全部の組を調べると確定処理が固まる）。
       let previous: SliceOverlaps | undefined;
       let previousTime = anchor;
       const later = laterSlices(committed, resultState, anchor);
@@ -277,7 +279,8 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
         yield { stage: 'detect', slice: sliceProgress, part: 'scope' };
         const { at: time, reached } = slices[i]!;
         if (!reached) {
-          // 次に効く切れ目は書き換えた履歴の錨の始まりなので、静かな切れ目とは読まれず、全部を調べ直す。
+          // 次に効く切れ目は書き換えた履歴の錨の始まりなので、静かな切れ目とは判定されず、すべてを調べ
+          // 直す。
           closeExcept(new Set(), time);
           continue;
         }
@@ -320,7 +323,8 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
           const grown = difference(pair.overlap, was.overlap);
           // 比べられないなら止める側へ倒す（重なりを黙って通さない）。
           if (!isOk(grown)) return true;
-          // 一周の輪を持つ面が入る組は、2 つの重なりを別々に 1 周分へ切るので、同じ重なりでも丸めの片が残る。
+          // 一周の輪を持つ面が入る組は、2 つの重なりを別々に 1 周分へ切るので、同じ重なりでも丸め誤差による
+          // 細片が残る。
           return pair.world === true ? !grown.result.every(isRoundingSliver) : !isMultiPolygonEmpty(grown.result);
         });
         closeExcept(new Set(introduced.map((pair) => conflictIdFor(pair.a, pair.b))), time);
@@ -376,7 +380,10 @@ interface FoundOverlap {
   /** 重なりが増えている期間（途切れたら次の期間）。`until` はその年から重ならない。 */
   readonly spans: { readonly from: TimePoint; until: TimePoint | null }[];
   readonly slices: TimePoint[];
-  /** 増えた重なりが、どの切れ目でも座標の目盛りより細い片だけか（`板` に見せるのは最初の年の重なりなので、別に持つ）。 */
+  /**
+   * 増えた重なりが、どの切れ目でも座標の目盛りより細い片だけか（`板` に表示するのは最初の年の重なりなので、別に
+   * 保持する）。
+   */
   belowGrid: boolean;
 }
 
@@ -398,8 +405,9 @@ function sameIds(a: ReadonlySet<FeatureId>, b: ReadonlySet<FeatureId>): boolean 
 }
 
 /**
- * 切れ目 1 つの重なり（形の変わった面 `involved` を含む組）。形は覚え（`TerminalShapeCache`）から同じ
- * オブジェクトで返るので、前の切れ目と同一なら形も同じ。どちらの形も変わっていない組は前の結果を使う。
+ * 切れ目 1 つの重なり（形の変わった面 `involved` を含む組）。形はキャッシュ（`TerminalShapeCache`）
+ * から同じオブジェクトで返るので、前の切れ目と同一なら形も同じ。どちらの形も変わっていない組は前の
+ * 結果を使う。
  */
 function* overlapsAtSlice(
   terminals: readonly TerminalShape[],
@@ -453,9 +461,9 @@ function boxesMayTouch(a: BBox, b: BBox): boolean {
 }
 
 /**
- * 形を囲む矩形。重なりの検出（`spatial/overlap.ts`）と同じ {@link seamContinuousShape} で連続の経度に開いて
- * から囲む（§5.107）。保存の座標をそのまま囲むと、継ぎ目をまたぐ面は反対側の半周を囲んでしまい、
- * その面の本当の場所を「遠い」と読む。
+ * 形を囲む矩形。重なりの検出（`spatial/overlap.ts`）と同じ {@link seamContinuousShape} で連続した経度に
+ * 展開してから囲む（§5.107）。保存された座標をそのまま囲むと、継ぎ目をまたぐ面は反対側の半周を
+ * 囲んでしまい、その面本来の場所を「遠い」と判定してしまう。
  */
 function continuousBox(shape: GeoMultiPolygon): BBox | undefined {
   return seamContinuousShape(shape).bbox;
@@ -468,11 +476,10 @@ function leafBox(leaf: LeafFeature, store: VertexStore): BBox | undefined {
 }
 
 /**
- * 2 つの錨の同じ地物が、**形と所属** で同じか。形は面の輪（輪の種類・入れ子・引く頂点の並び）と、その頂点の
- * 座標。所属は上位領域（`parentId`）。名前や色だけを変えた記録は真。集約地物の下位領域の出入りは見ない（出入りする
- * 下位領域の側の記録も同じ切れ目で変わり、その所属の違いで偽になる）。
- * 重なり（末端の形と、どれが末端か）は、これが真の地物では変わらない。
- * 点と線は偽（呼ぶ側が種類ごとに扱う）。
+ * 2 つの歴史の錨で同じ地物の **形と所属** が同じか。形は面の輪（輪の種類・入れ子・参照する頂点の並び）とその頂点の
+ * 座標、所属は上位領域（`parentId`）。名前や色だけを変えた記録は真となる。集約地物の下位領域の出入りは確認しない
+ * （出入りする下位領域側の記録も同じ切れ目で変わり、その所属の違いで偽になるため）。これが真の地物では、重なり
+ * （末端地物の形と、どの地物が末端地物か）は変わらない。点情報と線情報は偽（呼び出し元が種類ごとに扱う）。
  */
 function sameShapeAndAffiliation(a: Feature, b: Feature, aStore: VertexStore, bStore: VertexStore): boolean {
   if (a.parentId !== b.parentId) return false;
@@ -538,7 +545,8 @@ function quietSliceTest(
         if (a !== undefined && b !== undefined && sameShapeAndAffiliation(a, b, beforeStore, nowStore)) continue;
         if (previous.involved.has(feature.id)) return false;
         if (feature.parentId !== undefined && previous.involved.has(feature.parentId)) return false;
-        // 子が来る・去ると親が末端かどうかが変わり、親の形の重なりが消える・現れる（子は遠くてもよい）。
+        // 子が加わる・離れると親が末端地物かどうかが変わり、親の形の重なりが消える・現れる（子の位置は
+        // 遠くてもよい）。
         if (a?.parentId !== b?.parentId) return false;
         // 集約地物の記録が始まる・終わると、記録の変わらない直轄領も存在し始める・存在しなくなる。
         if ((a?.kind === 'aggregate') !== (b?.kind === 'aggregate')) return false;

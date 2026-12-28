@@ -46,8 +46,8 @@ export type PointerButton = (typeof POINTER_BUTTON)[keyof typeof POINTER_BUTTON]
 
 /**
  * DOM の `PointerEvent.button` の値（0 が左、1 が中、2 が右）を {@link PointerButton} に分類する。
- * 呼び出し側が生の数値を直接比較しないよう、このファクトリ関数を経由させる（教訓 5.19）。
- * 未知の値は `Other` に写像する。
+ * 呼び出し側が生の数値を直接比較しないよう、このファクトリ関数を経由させる（教訓 5.19）。未知の値は
+ * `Other` に変換する。
  */
 export function pointerButtonFromCode(code: number): PointerButton {
   switch (code) {

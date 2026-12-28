@@ -43,8 +43,9 @@ function childName(index: number): string {
 }
 
 /**
- * 一覧で 1 行を **出す**。木の表示では集約地物の下位領域は畳まれていて DOM に居ないので、
- * 名前で絞り込んで先祖を自動で開かせる（増分 4 の「一致した子の先祖を自動で開く」）。
+ * 一覧に 1 行を **表示する**。ツリー表示では集約地物の下位領域は折りたたまれていて DOM に
+ * 存在しないため、名前で絞り込んで先祖を自動的に展開させる（増分 4 の「一致した子の先祖を自動で
+ * 開く」）。
  */
 async function revealRow(page: Page, name: string, featureId: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
@@ -91,8 +92,8 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
     try {
       await loadSyntheticNested(page, CHILD_COUNT);
       await enterEditMode(page);
-      // 合成データの錨は 1000 年から始まる。アプリは 0 年で開くので、**居る年へ動かす**
-      // ―― 動かさないと一覧は 0 件で、どの行も DOM に現れない。
+      // 合成データの歴史の錨は 1000 年から始まる。アプリは 0 年で開くので、**対象が存在する年へ
+      // 動かす**。動かさないと一覧は 0 件で、どの行も DOM に現れない。
       await jumpToYear(page, 1200);
 
       const before = await projectStats(page);
@@ -114,8 +115,8 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       await page.getByTestId('unified-list-filter').fill('合成州');
       expect(await listedFeatureCount(page)).toBe(CHILD_COUNT);
 
-      // 子は消えた親を指したままにならず、最上位になっている（裁定「子は最上位へ昇格」）。
-      // 以前は子の錨に親が居ないので掃除が届かず、消えた親を指したまま残っていた。
+      // 子は消えた親を指したままにならず、最上位になっている（裁定「子は最上位へ昇格」）。以前は
+      // 子の歴史の錨に親が存在せず、後処理が届かなかったため、消えた親を指したまま残っていた。
       await selectInLedger(page, childName(0), childId(0));
       await page.getByTestId('sidebar-tab-properties').click();
       await expect(page.getByTestId('parent-value')).toHaveText('最上位');
@@ -190,9 +191,9 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       await selectInLedger(page, PARENT_NAME, PARENT_ID);
       await deleteAllYears(page);
 
-      // 移した 2 件も、残っていた 4 件も、1 件も失われていない。
-      // 数は 6 州 ＋ 外の国 ＋ **分け残し（直轄領）1 件**である ―― 形を持つ末端が子を
-      // 得ると、FR-37 でその元形状が新しい末端へ移る（板の予告にもそう出ている）。
+      // 移した 2 件も、残っていた 4 件も、1 件も失われていない。数は 6 州 ＋ 外の国 ＋ **分け残し
+      // （直轄領）1 件**である。形を持つ末端地物が子を持つと、FR-37 でその元形状が新しい末端地物へ
+      // 移る（ダイアログの予告にもそう表示されている）。
       const after = await projectStats(page);
       expect(after.featureCount).toBe(CHILD_COUNT + 2);
       await page.getByTestId('sidebar-tab-list').click();
@@ -212,8 +213,8 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       await page.getByTestId('unified-list-filter').fill(OUTSIDER_NAME);
       await expect(page.getByTestId(`feature-list-item-${OUTSIDER_ID}`)).toBeVisible();
 
-      // 取り消すと、消す前の姿（元の集約地物が居る）へ戻る。全体差し替えの命令なので
-      // 構築時の根がそのまま戻る。
+      // 取り消すと、削除前の状態（元の集約地物が存在する状態）へ戻る。全体差し替えの操作なので
+      // 構築時のルートがそのまま戻る。
       await page.getByTestId('ledger-scroller').click({ position: { x: 5, y: 5 } });
       await page.keyboard.press('Control+z');
       await expect

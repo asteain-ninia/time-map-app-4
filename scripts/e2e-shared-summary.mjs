@@ -2,8 +2,8 @@
 // Playwright を動かさずに確かめられる（src/test-support/e2e-shared-summary.test.ts）。
 
 /**
- * 記録の文字列を集計する。`runId` の実行の分だけを数える（記録の置き場を変えて追記が残っていても、
- * 前の実行の閉じ忘れで今回を赤にしない）。
+ * ログの文字列を集計する。`runId` の実行分だけを集計する（ログの保存先を変えて追記が残っていても、
+ * 前の実行の閉じ忘れで今回を失敗にしない）。
  */
 export function summarizeLaunchLog(text, runId) {
   const records = text

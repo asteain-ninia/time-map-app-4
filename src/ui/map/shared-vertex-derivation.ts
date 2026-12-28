@@ -63,12 +63,11 @@ export function containersOf(features: readonly Feature[]): ContainerEntry[] {
   return entries;
 }
 
-// フレーム単位のキャッシュ（display-resolution-cache を参照）。
-// 共有頂点 ID の集合は解決結果バンドルの同一性に対する純粋関数である。
-// ドラッグ中は頂点座標のみが移動し、地物やコンテナの構成は変わらない。
-// そのため `resolveDisplayFor` の世代ごとに 1 回だけ導出し、同一世代のフレーム間で再利用する。
-// バンドルの同一性をキーとする WeakMap に保持するため、破棄された世代はガベージコレクションで
-// 回収される。
+// フレーム単位のキャッシュ（display-resolution-cache を参照）。共有頂点 ID の集合は、解決結果の
+// オブジェクトが同じであれば常に同じになる。ドラッグ中は頂点座標のみが移動し、地物やコンテナの
+// 構成は変わらない。そのため `resolveDisplayFor` の世代ごとに 1 回だけ計算し、同じ世代のフレーム
+// 間で再利用する。解決結果のオブジェクトをキーとする WeakMap に保持するため、破棄された世代は
+// ガベージコレクションで回収される。
 const sharedIdCache = new WeakMap<DisplayResolution, ReadonlySet<VertexId>>();
 
 /**

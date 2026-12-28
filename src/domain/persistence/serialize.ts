@@ -36,6 +36,7 @@ import {
   type ColorInfo,
 } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { quantizeScalar } from '../geometry/quantize';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -149,14 +150,12 @@ export interface DomainProject {
   readonly settings: ProjectSettings;
   readonly baseMap: BaseMapReference;
   /**
-   * The FULL UI session-settings surface (FR-109 / FR-110), when present. The U16
+   * The FULL UI project-settings surface (FR-109). The U16
    * store is the live truth for these; on save the file-ops bridge copies the
    * store slice in here so `serialize` persists it, and on load it hydrates the
-   * store from it. Optional: a project built without it (or loaded from a
-   * pre-`ui` manifest) simply has the store keep its defaults — the same as a new
-   * project. Carried as PLAIN data so the domain layer never imports UI types.
+   * store from it. Carried as PLAIN data so the domain layer never imports UI types.
    */
-  readonly uiSettings?: UiSettings;
+  readonly uiSettings: UiSettings;
   /**
    * 吸着の書き置き（B213。`domain/snap-mark.ts`）。年の昇順。吸着の確定が足し、後追いが読む。無ければ節そのものを
    * 書かない（吸着し直していない）。
@@ -172,8 +171,21 @@ export interface DomainProject {
 // serialize: domain → plain manifest value
 // ============================================================================
 
+/** 書く値は読み込みの目盛り検査で変わらない値にする（B987）。
+ *  通常の座標は 1 回で安定する。許容範囲内でも極端に大きな値では、倍精度の丸めで
+ *  もう一度揃える必要がある。量子化は単調なので、変わった後は同じ向きへ進み、安定する。
+ *  既に目盛り上にある値はそのまま返す。経度の表記も替えない。 */
+function persistedScalar(value: number): number {
+  let next = quantizeScalar(value);
+  while (!Object.is(value, next)) {
+    value = next;
+    next = quantizeScalar(value);
+  }
+  return value;
+}
+
 function serializeCoordinate(c: WorldCoordinate): PersistedCoordinate {
-  return { lon: c.lon, lat: c.lat };
+  return { lon: persistedScalar(c.lon), lat: persistedScalar(c.lat) };
 }
 
 function serializeVertex(v: Vertex): PersistedVertex {
@@ -384,17 +396,11 @@ export function serialize(project: DomainProject): Manifest {
     histories: project.histories.map(serializeHistory),
     settings: serializeSettings(project.settings),
     baseMap: cloneBaseMap(project.baseMap),
+    ui: cloneUiSettings(project.uiSettings),
   };
-  // exactOptionalPropertyTypes: only attach `ui` when the project carries the
-  // full UI settings, so a project without them serializes to a pre-`ui` manifest
-  // (round-trips back to no uiSettings) rather than writing `ui: undefined`.
-  const withUi =
-    project.uiSettings === undefined
-      ? base
-      : { ...base, ui: cloneUiSettings(project.uiSettings) };
   const withMarks = project.snapMarks === undefined || project.snapMarks.length === 0
-    ? withUi
-    : { ...withUi, snapMarks: project.snapMarks.map(serializeSnapMark) };
+    ? base
+    : { ...base, snapMarks: project.snapMarks.map(serializeSnapMark) };
   const withOrigins = project.origins === undefined || project.origins.length === 0
     ? withMarks
     : { ...withMarks, origins: project.origins.map((o) => ({
@@ -436,12 +442,8 @@ function deserializeAttributes(a: PersistedBasicAttributes): BasicAttributes {
 }
 
 function deserializeColor(c: PersistedColorInfo): ColorInfo {
-  // paletteTheme / fillOpacity / selectedOpacity are optional in older manifests;
-  // createColorInfo supplies their defaults (既定パレットテーマ FR-109 /
-  // DEFAULT_OPACITY U33) when a key is absent, so an older project restores to the
-  // same fully-opaque, default-themed look it had before these were persisted.
-  // Passing `undefined` for an absent optional re-selects the factory default
-  // (single source of the 既定値 rule, 教訓 5.30).
+  // paletteTheme だけは無いことがある（実データの生成器が書かない。schema.ts）。
+  // `undefined` を渡せば createColorInfo が既定のテーマにする（FR-109、教訓 5.30）。
   return createColorInfo(
     c.autoColorEnabled,
     c.fillColor,
@@ -498,7 +500,7 @@ function deserializeOptional(feature: PersistedFeature): {
   if (feature.kindLabel !== undefined) out.kindLabel = feature.kindLabel;
   if (feature.parentId !== undefined) out.parentId = asFeatureId(feature.parentId);
   // 作業メモ (FR-98): passed through to the domain constructors, whose shared
-  // buildCommon normalizes a legacy/hand-crafted '' to ABSENT (canonical empty
+  // buildCommon normalizes a hand-crafted '' to ABSENT (canonical empty
   // form) — so a manifest carrying `detailDocument: ''` loads identically to one
   // without the key, and present-'' vs absent can never diverge in featuresEqual.
   if (feature.detailDocument !== undefined) out.detailDocument = feature.detailDocument;
@@ -585,17 +587,11 @@ export function deserialize(manifest: Manifest): DomainProject {
     histories: manifest.histories.map(deserializeHistory),
     settings: deserializeSettings(manifest.settings),
     baseMap: cloneBaseMap(manifest.baseMap),
+    uiSettings: cloneUiSettings(manifest.ui),
   };
-  // exactOptionalPropertyTypes: only attach uiSettings when the manifest carried
-  // a `ui` block, so a pre-`ui` manifest restores to a project WITHOUT uiSettings
-  // (the load path then leaves the store at its defaults).
-  const withUi =
-    manifest.ui === undefined
-      ? base
-      : { ...base, uiSettings: cloneUiSettings(manifest.ui) };
   const withMarks = manifest.snapMarks === undefined
-    ? withUi
-    : { ...withUi, snapMarks: manifest.snapMarks.map(deserializeSnapMark) };
+    ? base
+    : { ...base, snapMarks: manifest.snapMarks.map(deserializeSnapMark) };
   const withOrigins = manifest.origins === undefined || manifest.origins.length === 0
     ? withMarks
     : { ...withMarks, origins: manifest.origins.map((o) => ({
@@ -716,7 +712,7 @@ function vertexStoresEqual(a: VertexStore, b: VertexStore): boolean {
   return true;
 }
 
-function snapshotsEqual(
+export function snapshotsEqual(
   a: { features: readonly Feature[]; vertices: VertexStore },
   b: { features: readonly Feature[]; vertices: VertexStore },
 ): boolean {
@@ -758,9 +754,8 @@ function settingsEqual(a: ProjectSettings, b: ProjectSettings): boolean {
   );
 }
 
-/** Structural equality of the full UI settings surface (present-or-absent aware). */
-function uiSettingsEqual(a: UiSettings | undefined, b: UiSettings | undefined): boolean {
-  if (a === undefined || b === undefined) return a === b;
+/** Structural equality of the full UI settings surface. */
+function uiSettingsEqual(a: UiSettings, b: UiSettings): boolean {
   const pa = a.project;
   const pb = b.project;
   if (

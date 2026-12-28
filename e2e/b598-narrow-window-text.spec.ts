@@ -52,8 +52,8 @@ for (const size of [
       const saved = page.getByTestId('statusbar-last-saved');
       await expect(saved).toContainText('自動保存は待機中');
       expect(await textOverflow(saved, '.statusbar__frame'), `${label}: 自動保存の文字`).toBeLessThanOrEqual(0.5);
-      // いちばん長い組（保存した時刻と、書けなかった断り書き）に替えて測る。2 行になるので、文字の箱の上下の余白が
-      // 1px 未満だけ行の外へ出る（文字の形は切れない）。
+      // いちばん長い組み合わせ（保存した時刻と、書けなかった断り書き）に替えて測る。2 行になるので、文字の
+      // ボックスの上下の余白が 1px 未満だけ行の外へはみ出す（字形は切れない）。
       await saved.evaluate((el, text) => {
         el.querySelector('.statusbar__saved-text')!.firstChild!.textContent = text.time;
         el.querySelector('.statusbar__saved-note')!.textContent = text.note;

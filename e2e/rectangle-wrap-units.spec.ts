@@ -22,7 +22,7 @@ for (const { lon, start, shortFinish, finish } of [
       manifest: serialize({
         ...empty,
         histories: [history('face', [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])],
-        uiSettings: { ...empty.uiSettings!, project: { ...empty.uiSettings!.project, zoomMin: 2, zoomMax: 2 } },
+        uiSettings: { ...empty.uiSettings!, project: { ...empty.uiSettings.project, zoomMin: 2, zoomMax: 2 } },
       }),
       baseMapImage: new Uint8Array(),
     }));

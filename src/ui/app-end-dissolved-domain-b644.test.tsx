@@ -7,7 +7,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import type { Feature } from '../domain/feature';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
 import { timePointYear } from '../domain/time/time-point';
@@ -57,6 +57,7 @@ function world(cut: boolean): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

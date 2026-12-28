@@ -1,5 +1,5 @@
-// 確認の画面の外（背後を覆う層）を押しても、Esc と Tab が画面に届き続けることの検査。
-// `user-event` は、ブラウザと同じく、押した所にフォーカスを受ける部品が無ければフォーカスを外す。
+// 確認画面の外（背後を覆う層）を押しても、Esc と Tab が画面に届き続けることの検査。`user-event`
+// は、ブラウザと同じく、押した場所にフォーカスを受け取れる要素がなければフォーカスを外す。
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

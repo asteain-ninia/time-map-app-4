@@ -1,4 +1,5 @@
-// B257: 月日つきの時点を見て編集すると、どの入口からでもその日の歴史の錨になる。App を丸ごと描いて、画面と同じ配線で見る。
+// B257: 月日つきの時点を見て編集すると、どの入口からでもその日の歴史の錨になる。App 全体を描画し、画面と同じ構成で
+// 確認する。
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

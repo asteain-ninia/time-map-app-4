@@ -26,6 +26,7 @@
 import { z } from 'zod';
 
 import { MAX_COORDINATE_MAGNITUDE } from '../coordinate';
+import { quantizeScalar } from '../geometry/quantize';
 import { MAX_DETAIL_DOCUMENT_LENGTH } from '../feature';
 import { ORIGIN_KIND } from '../feature-origin';
 import { POLE_SIDE } from '../ring';
@@ -49,14 +50,10 @@ import {
  * `version` is not exactly this value is treated as INCOMPATIBLE by the parse
  * entry point (warned / rejected, never migrated — spec §やらないこと).
  *
- * 値が `tmap/1` のままである理由（保存ファイルの拡張子を `.gimoza` に改めた後も
- * 据え置く）: この文字列はユーザーに見えない**内部の識別子**であり、既存の保存
- * ファイルのマニフェスト先頭に literal として書き込まれている。ここを `gimoza/1`
- * 等に変えると、上記のとおり version が完全一致しない manifest は INCOMPATIBLE
- * として拒否される（マイグレーションは仕様上やらない）ため、既に保存済みの
- * ファイルが一律で読めなくなるだけで、得られるものが無い。よって「アプリ名は
- * gimoza・`tmap` は開発時のコードネーム」という改名は拡張子と表示上の名前に留め、
- * このスキーマ版文字列は意図的に変更しない。
+ * 値の `tmap` は開発時のコードネームで、利用者には見えない**内部の識別子**である。
+ * 所有者の実データと、それを作る生成器（`derle-map-visualizer/gimoza.js`）も同じ
+ * 文字列を書くので、変えるなら両方を一緒に変える。変えるかどうかは決まっていない
+ * （現状.md の B3）。
  */
 export const SCHEMA_VERSION = 'tmap/1' as const;
 
@@ -132,17 +129,16 @@ export const colorInfoSchema = z
     autoColorEnabled: z.boolean(),
     fillColor: z.string(),
     // 通常表示色の透過度（アルファ）— part of the persisted style attribute (U33
-    // spec 行23-26 / AC1). Optional (key-absent) so a manifest written before this
-    // field existed still parses; the deserializer fills the default (DEFAULT_OPACITY).
-    fillOpacity: opacitySchema.optional(),
+    // spec 行23-26 / AC1).
+    fillOpacity: opacitySchema,
     selectedColor: z.string(),
     // 選択表示色の透過度（アルファ）— part of the persisted style attribute (U33
-    // spec 行23-26 / AC1). Optional + default-filled on restore, same as above.
-    selectedOpacity: opacitySchema.optional(),
+    // spec 行23-26 / AC1).
+    selectedOpacity: opacitySchema,
     borderColor: z.string(),
     // 使用パレット（テーマ名）— part of the persisted style attribute (FR-100 /
-    // U33 AC1). Optional (key-absent) so a manifest written before this field
-    // existed still parses; the deserializer fills the default theme (FR-109).
+    // U33 AC1). アプリは必ず書くが、実データの生成器（derle-map-visualizer）が
+    // 書かないので任意のまま。無ければ読み込みで既定のテーマにする（FR-109。B988）。
     paletteTheme: z.string().optional(),
   })
   .strict();
@@ -217,7 +213,7 @@ export const shapeSchema = z
   // longer names exactly one parent, and the indexById maps the structured ring
   // checks build collapse last-write-wins (the first ring's vertices/role are
   // silently dropped). Like the duplicate-vertex collapse, this destroys evidence
-  // BEFORE any consistency check can see it, so a corrupt / hand-edited / legacy
+  // BEFORE any consistency check can see it, so a corrupt / hand-edited
   // shape would load as a valid-looking but wrong feature. Reject any duplicate
   // id at this structural boundary, reporting the path of the offending later
   // ring (教訓 5.26 拒否理由は path 付き).
@@ -270,24 +266,19 @@ const featureCommon = {
   // deserialize boundary collapses a hand-crafted '' to absent (canonical empty form).
   detailDocument: z.string().max(MAX_DETAIL_DOCUMENT_LENGTH).optional(),
   // 参照名 (FR-98): 本アプリの外にある資料を指す名前 1 件。optional (key-absent)。
-  // 種別ラベルと同じく上限は持たない。リリース前なので版は上げない（所有者の裁定
-  // 2026-09-03「保存形式の後方互換は不要」。鍵の無いファイルは参照名なしとして読む）。
+  // 種別ラベルと同じく上限は持たない。
   referenceName: z.string().optional(),
   // 分け残し（直轄領）の印（FR-37 / 所有者の裁定 2026-09-07「名前で判定しない」）。
-  // 値は true だけ（印なしは鍵ごと書かない）。リリース前なので版は上げない
-  // （所有者の裁定 2026-09-03「保存形式の後方互換は不要」。印の無い古いファイルも
-  // そのまま読める ―― 印が無い＝分け残しとして扱わない、になるだけ）。
+  // 値は true だけ（印なしは鍵ごと書かない。印が無い＝分け残しとして扱わない）。
   directDomain: z.literal(true).optional(),
   // 利用者が直轄領に自分で名前を付けた印（B303 / 所有者の答え 2026-12-11）。値は true だけ。直轄領の印の無い記録に
-  // 書かれていても buildCommon が落とす。版は上げない（印の無いファイルは、全部の直轄領の名前を上位領域の名前に揃える
-  // 側として読む）。
+  // 書かれていても buildCommon が落とす。印の無い直轄領の名前は、上位領域の名前に揃える。
   directDomainNamedByUser: z.literal(true).optional(),
   // 利用者が直轄領の色を直した印（所有者の答え 2026-12-11「色も上位領域に付いて行く」）。名前の印と同じ規律。
   directDomainColorByUser: z.literal(true).optional(),
   // 利用者が所属変更で最上位にした印（B184 / 所有者の答え 2026-11-08）。値は true だけ
   // （印なしは鍵ごと書かない）。上位領域を持つ記録に書かれていても buildCommon が落とす。
-  // 版は上げない（印の無い古いファイルは、全部の最上位の記録を「上位領域が終わったので
-  // 外れた」として読む ―― 今までの動きのまま）。
+  // 印の無い最上位の記録は「上位領域が終わったので外れた」として読む。
   topLevelByUser: z.literal(true).optional(),
 };
 
@@ -416,12 +407,21 @@ export const anchorSnapshotSchema = z
   // last-write-wins on load — the first vertex's coordinate is irreversibly
   // dropped before any consistency check runs. The MissingVertexReference check
   // cannot recover it: the surviving (last) vertex still satisfies every
-  // reference, so a corrupt / legacy / hand-edited manifest loads silently with a
+  // reference, so a corrupt / hand-edited manifest loads silently with a
   // moved-or-dropped vertex and NO inconsistency reported. The store collapse is
   // the destruction of evidence; the only place to catch it is BEFORE load, at
   // this structural boundary. Reject any duplicate id, reporting the path of the
   // offending later entry (教訓 5.26 拒否理由は path 付き).
   .superRefine((snapshot, ctx) => {
+    // B987: 格子外の頂点を持つファイルは断る。座標一つずつに検査器を足さず、錨ごとの検査でまとめて見る。
+    // 目盛りの判定は保存と同じ丸めを使い、±180・±90・-0 の表記は変えない。
+    snapshot.vertices.forEach(({ coordinate }, i) => {
+      for (const axis of ['lon', 'lat'] as const) {
+        if (quantizeScalar(coordinate[axis]) !== coordinate[axis]) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['vertices', i, 'coordinate', axis] });
+        }
+      }
+    });
     addDuplicateIdIssues(
       snapshot.vertices,
       (vertex) => vertex.id,
@@ -464,7 +464,7 @@ export const featureHistorySchema = z
   // all locate the target via the FIRST entry matching the id). Two entries
   // sharing an id make those edits silently act on the earlier occurrence
   // regardless of which the user meant, and the later one is unreachable by id —
-  // a corrupt / legacy / hand-edited manifest would load that ambiguity silently.
+  // a corrupt / hand-edited manifest would load that ambiguity silently.
   // U09 normalizeSeries repairs it (keep-last) and validateSeries flags it, but a
   // file never re-normalized on load (deserializeHistory restores entries
   // verbatim) would slip through. Catch it at this structural boundary, reporting
@@ -520,7 +520,7 @@ const selectionRenameSchema = z.object({
  *
  * 測地の値（赤道長・扁平率）はここに **入れない**。置き場は `ui.project` の `equatorLengthKm`・
  * `flattening` の 1 か所だけで、面積・長さ・測る道具はその値で測る（範囲の検査も
- * `uiProjectSettingsSchema` がする）。`ui` の無いファイルは設定の既定で開く。
+ * `uiProjectSettingsSchema` がする）。
  *
  * 書き出しは `geo` を書かない。**読むときに `geo` があっても読み捨てる**（中身は見ないので、壊れた
  * 値でも開ける）。保存形式の後方互換は考えない決まりだが、所有者の実データを作る生成器
@@ -558,7 +558,7 @@ export const settingsSchema = z
 
 // --- UI settings (FR-109 / FR-110: the FULL session-settings surface) --------
 //
-// The legacy `settings` block above carries only the narrow calendar/grid/snap
+// The narrow `settings` block above carries only the calendar/grid/snap
 // subset the early domain modelled. The actual user-facing settings panel (U38)
 // owns a much richer PROJECT/APP settings surface (zoom limits, timeline bounds,
 // grid color/opacity, area-label threshold, palette, project name/description …)
@@ -573,10 +573,8 @@ export const settingsSchema = z
 // structural typing (the UI bridge passes the live store slice directly and
 // hydrates it back). Keep these fields in lock-step with `ui/state/settings.ts`.
 //
-// BACK-COMPAT (FR-104 / .optional() discipline): the whole `ui` block is OPTIONAL
-// so a manifest written before it existed still parses; on such a load the store
-// keeps its defaults (the same as a brand-new project), which is the correct
-// "no stored UI settings" behaviour.
+// The `ui` block is REQUIRED: every project carries its settings (a new project
+// starts from the defaults) and every save writes them.
 
 const colorHexSchema = z.string();
 
@@ -730,9 +728,8 @@ const manifestV1Body = {
   histories: z.array(featureHistorySchema),
   settings: settingsSchema,
   baseMap: baseMapReferenceSchema,
-  // The FULL UI session-settings surface (FR-109 / FR-110). Optional for
-  // back-compat: a pre-`ui` manifest omits it and the store keeps its defaults.
-  ui: uiSettingsSchema.optional(),
+  // 画面のプロジェクト設定は保存ファイルに必ず書く（FR-109）。
+  ui: uiSettingsSchema,
   // 吸着の書き置き（B213）。任意の節で、無ければ書き置きが無いだけ（吸着し直していない）。
   snapMarks: z.array(snapMarkSchema).optional(),
   selectionRenames: z.array(selectionRenameSchema).optional(),

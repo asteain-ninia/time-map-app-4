@@ -1,9 +1,9 @@
-// 実際の確定用の束ねを Node から呼び、画面や模擬の命令を通さずに記録を往復させる。
-// 間違っていても一貫している形はこの検査では見つけられない: 動かした頂点の書き置きの向きを
-// 逆にする、同じ年の書き置きを畳まない、全部の年の削除で書き置きを全部落とす、の3通りは通る。
-// 第53キューでは、常駐の履歴と、確定ごとに ZIP を開き直す記録を並べて走らせる。
-// 実際に記録を変える 20〜40 回を数え、対象の無い操作・取り消せる無変更は別の空いた区画の追加へ置き換える。
-// 画面でファイルを開き直しても取り消し履歴が保たれる、とは検査していない。常駐の履歴だけを全て往復させる。
+// 実際の確定用の束ねを Node から呼び出し、画面や模擬の命令を通さずに記録を往復させる。間違っていても
+// 一貫している状態（動かした頂点の書き置きの向きを逆にする、同じ年の書き置きをまとめない、全部の年の削除で
+// 書き置きを全部落とす、の 3 通り）はこの検査では検出できない。第 53 キューでは、常駐の履歴と、確定ごとに
+// ZIP を開き直す記録を並べて実行する。実際に記録を変える操作を 20〜40 回数え、対象のない操作や取り消せる
+// 無変更は、別の空いた区画の追加へ置き換える。画面でファイルを開き直しても取り消し履歴が保たれるかどうかは
+// 検査しておらず、常駐の履歴だけをすべて往復させる。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -15,6 +15,7 @@ import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
 import type { DomainRoot } from '../ui/consistency-context';
 import { add, kinds, longKinds, prepare, type Kind, type Op } from './mixed-operations';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const opArb = fc.record({
   kind: fc.constantFrom(...kinds),
@@ -25,6 +26,7 @@ const empty = (): DomainRoot => ({
   histories: [],
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 type Snapshot = ReturnType<typeof serialize>;
 // Serialize makes a copy; clone separately so the test would detect mutation of
@@ -78,8 +80,10 @@ function deletionMinimal<T>(items: readonly T[], fails: (candidate: readonly T[]
 
 type LongStats = { accepted: number; fallback: number; kinds: Set<Kind>; years: Set<number>; byKind: Map<Kind, number> };
 
-/** 直前のZIPを開いた別の根でも、同じ操作と確定可否を確かめる。
- * 常駐側だけに履歴を保つので、画面でファイルを開き直すとUndoが消える話とは区別する。 */
+/**
+ * 直前の ZIP を開いた別のルート（DomainRoot）でも、同じ操作と確定可否を確認する。常駐側だけに履歴を
+ * 保つため、画面でファイルを開き直すと Undo が消える話とは区別する。
+ */
 function fromReopened(root: DomainRoot, op: Op, step: number, expectedKind: Kind, expectedRecord: Snapshot): DomainRoot {
   const before = recorded(root);
   const chosen = prepare(root, op, step);

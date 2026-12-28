@@ -92,9 +92,9 @@ export interface ComposeInputArgs {
   readonly position: MenuPosition;
   readonly lookups: MenuLookups;
   /**
-   * セッションフィルターの地物ごとの強調集合（`store.filter.emphasizedIds`）である。
-   * 値を加工せずにそのまま渡す。描画処理が強調を解決するのと同じ値であるため、
-   * メニューの強調／強調解除項目が地図の表示と食い違わない（FR-113 Phase 2、教訓 5.29）。
+   * セッションフィルターの地物ごとの強調集合（`store.filter.emphasizedIds`）である。値を
+   * 加工せずにそのまま渡す。描画処理で強調を判定するのと同じ値であるため、メニューの強調／
+   * 強調解除項目が地図の表示と食い違わない（FR-113 Phase 2、教訓 5.29）。
    */
   readonly emphasizedFeatureIds: ReadonlySet<FeatureId>;
   /**

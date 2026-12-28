@@ -82,8 +82,8 @@ describe('store.ledger — 一覧のセッション状態', () => {
   });
 
   it('構造が変わったら、展開集合を生きている地物だけに掃除する（教訓 5.5 / 5.11）', () => {
-    // id で鍵を持つ集合なので、消えた id を残すと、取り消しで同じ id が戻ったときに
-    // 古い展開状態が **別の地物へ** 付く（filter の強調 id とまったく同じ罠）。
+    // id をキーにする集合なので、消えた id を残すと、取り消しで同じ id が戻ったときに古い展開状態が
+    // **別の地物へ** 付いてしまう（filter の強調 id とまったく同じ問題）。
     let live = new Set<FeatureId>([f('a'), f('b')]);
     const store = createSessionStore<TestDomain>({
       initialDomain: { tag: 'd0' },

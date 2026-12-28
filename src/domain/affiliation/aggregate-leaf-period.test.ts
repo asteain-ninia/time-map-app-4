@@ -43,6 +43,7 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod } from './aggregate-leaf-period';
 import { editFeatureInterval, emptyAggregateIntervals } from './interval-edit';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -56,7 +57,7 @@ const square = (w: number, s: number, e: number, n: number): readonly Pt[] => [
   [w, n],
 ];
 
-/** 同じ座標（経度 180 は -180 に畳む）には同じ頂点を返す頂点の置き場。隣り合う面の境が共有頂点になる。 */
+/** 同じ座標（経度 180 は -180 として扱う）には同じ頂点を返す頂点ストア。隣り合う面の境界が共有頂点になる。 */
 function vertexPool(prefix: string): (p: Pt) => Vertex {
   const byKey = new Map<string, Vertex>();
   return ([lon, lat]) => {
@@ -134,6 +135,7 @@ function projectOf(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -223,8 +225,8 @@ const periods = (ps: readonly { featureId: FeatureId; interval: { start: { year:
   ps.map((p) => `${String(p.featureId)}:${String(p.interval.start.year)}-${p.interval.end === null ? '' : String(p.interval.end.year)}/${p.source}@${String(p.shapeAt.year)}`);
 
 /**
- * 0 年に作った集約地物 F と、0 年から F の下に居る下位領域 a・b（自分の系列。隣どうしは頂点を共有）。
- * F は種別ラベル・作業メモ・参照名を持つ（全部の欄を写すかを見る）。
+ * 0 年に作成した集約地物 F と、0 年から F の下にある下位領域 a・b（各自の系列を持ち、隣どうしは頂点を
+ * 共有）。F は種別ラベル・作業メモ・参照名を持つ（すべての欄がコピーされるかを確認する）。
  */
 function federation(): readonly FeatureHistory[] {
   const vtx = vertexPool('p');
@@ -338,8 +340,8 @@ describe('B74-1 の 3〜5: 終わりを後ろへ延ばした期間（下位領�
     expect(result.restored.map((r) => String(r.featureId)).sort()).toEqual(['a', 'b']);
     expect(featureAt(result.histories, 'a', 1600)?.parentId).toBe(asFeatureId('agg'));
     expect(featureAt(result.histories, 'agg', 1600)?.kind).toBe(FEATURE_KIND.Aggregate);
-    // 写す形の年は 1700 年より前のいちばん遅い境目。B191 段階 4 以後は 1500 年で終わらせても
-    // 子の錨が割れないので境目は 1000 年になる（写す形そのものは下の輪郭の一致で固定する）。
+    // 写す形の年は 1700 年より前の最も遅い境目。B191 段階 4 以後は 1500 年で終わらせても子の錨が
+    // 分割されないので、境目は 1000 年になる（写す形そのものは下の輪郭の一致で固定する）。
     expect(periods(result.leafPeriods)).toEqual(['agg:1700-3500/preceding@1000']);
     expect(featureAt(result.histories, 'agg', 3000)?.kind).toBe(FEATURE_KIND.Leaf);
     expect(outlineAt(result.histories, 'agg', 3000)).toEqual(outlineAt(result.histories, 'agg', 1600));
@@ -354,7 +356,8 @@ describe('B74-1 の 3〜5: 終わりを後ろへ延ばした期間（下位領�
   });
 
   it('5 の途中の空: 後の錨で下位領域が入るまでの間（1500〜2000 年）は、直前の年の形の末端地物として続き、終わって再び現れる形にしない', () => {
-    // P は 1000〜1500 年に子 a（1500 年に終わる）、2000 年の歴史の錨から子 b（2000 年より前は居ない）。最初の錨の終わりを 2000 年へ延ばす。
+    // P は 1000〜1500 年に子 a（1500 年に終わる）を持ち、2000 年の歴史の錨から子 b（2000 年より前は存在しない）を
+    // 持つ。最初の錨の終了年を 2000 年へ延ばす。
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'P');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'P');
@@ -399,9 +402,9 @@ describe('B74-1 の 3〜5: 終わりを後ろへ延ばした期間（下位領�
   });
 
   /**
-   * B428: P（0〜500 年）の下位領域 a と、P を指す集約地物 c（下位領域 d）。
-   * a・d は 500 年に終わるので、500 年から c は下位領域の居ない空の記録になる。
-   * `cEnd` は c の記録の終わり（undefined は終わり無し）。
+   * B428: P（0〜500 年）の下位領域 a と、P を指す集約地物 c（下位領域 d）。a・d は 500 年に
+   * 終わるので、500 年から c は下位領域のない空の記録になる。`cEnd` は c の記録の終了年（undefined
+   * は終了年なし）。
    */
   function emptyChildPointing(cEnd?: number): readonly FeatureHistory[] {
     const vtx = vertexPool('p');
@@ -668,12 +671,12 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
 });
 
 describe('末端地物の期間へ集約地物の歴史の錨を広げる編集は断る（B74 の直し残し 6-d）', () => {
-  // 終了年を書いて延ばした期間の末端地物の歴史の錨を消すのだけは、その年が元の「存在しない」に戻るので通す（B259。
-  // `interval-edit.written-end.test.ts`）。
-  // B74 で、延ばした期間のうち下位領域の居ない区間は末端地物になる（所有者の答え 2026-12-10「下位領域ができた年から
-  // 集約地物」）。その後、同じ地物が末端地物として居た年へ集約地物の歴史の錨を広げる（開始年を前へ動かす・末端地物の
-  // 歴史の錨を消す・その開始年を後ろへ動かす）と、居る区間は
-  // 増えないので末端地物にする段を通らず、下位領域の無い集約地物が残っていた。断って理由を言う。
+  // 終了年を書いて延ばした期間の末端地物の歴史の錨を消す操作だけは、その年が元の「存在しない」に戻るので許可する
+  // （B259。`interval-edit.written-end.test.ts`）。B74 で、延ばした期間のうち下位領域が存在しない区間は
+  // 末端地物になる（所有者の答え 2026-12-10「下位領域ができた年から集約地物」）。その後、同じ地物が末端地物として
+  // 存在した年へ集約地物の歴史の錨を広げる（開始年をより古い年へ動かす・末端地物の歴史の錨を消す・その開始年をより
+  // 新しい年へ動かす）と、存在する区間は増えないため末端地物にする処理を通らず、下位領域の無い集約地物が残っていた。
+  // 拒否して理由を示す。
 
   /** F の `index` 番目の歴史の錨に、開始・終わり・削除の編集を当てる。 */
   function editAnchor(histories: readonly FeatureHistory[], index: number, op: 'start' | 'end' | 'delete', year: number | null = null) {
@@ -703,7 +706,9 @@ describe('末端地物の期間へ集約地物の歴史の錨を広げる編集�
     if (!r.ok) throw new Error(JSON.stringify(r.reason));
     return r.histories;
   }
-  /** 終わりの側: 下位領域が全部 500 年に終わる F の終わりを 900 年へ延ばした後（0 年の集約地物、500 年の末端地物）。 */
+  /**
+   * 終了年側: 下位領域がすべて 500 年に終わる F の終了年を 900 年へ延ばした後（0 年の集約地物、500 年の末端地物）。
+   */
   function endSide(): readonly FeatureHistory[] {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');

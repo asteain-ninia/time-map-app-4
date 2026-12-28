@@ -1,5 +1,6 @@
-// 面の作図のうち、世界を一周する輪郭（FR-07）と、北極から南極まで届く面の、土地の側に関わる操作。読み方は
-// `world-ring/circling-draft.ts` と `world-ring/pole-span.ts` の 1 本ずつで、線と点の作図には無い。
+// 面の作図のうち、世界を一周する輪郭（FR-07）と、北極から南極まで届く面における土地の側に関わる操作。
+// 解釈は `world-ring/circling-draft.ts` と `world-ring/pole-span.ts` の各 1 ファイルで行い、線と点の
+// 作図にはない。
 
 import type { WorldCoordinate } from '../coordinate';
 import { samePointAcrossSeam } from '../geo/seam';
@@ -31,7 +32,7 @@ export const circleWorld = (session: AddSession): AddSession => ({ ...session, c
 export const placedVertices = ({ vertices, firstPresses }: AddSession): readonly PlacedVertex[] =>
   withFirstCorner(vertices, firstPresses);
 
-/** 描いた形の点の並び。{@link placedVertices} から、面を閉じただけの最後の点を除く（{@link withoutClosingPoint}）。 */
+/** 描いた形の点の並び。{@link placedVertices} から、面を閉じただけの点を除く（{@link withoutClosingPoint}）。 */
 export const drawnVertices = (session: AddSession): readonly PlacedVertex[] =>
   session.tool === ADD_TOOL_KIND.Face ? withoutClosingPoint(placedVertices(session)) : placedVertices(session);
 
@@ -52,8 +53,8 @@ interface CornerSnap {
 }
 
 /**
- * 最初の点を押す。`near` は、最初の点の場所にある既存の頂点。最初の点がまだ共有していなければ、角がその頂点を使う
- * （1 つの輪は、同じ頂点を 2 回引かない。FR-32）。
+ * 最初の点を押す。`near` は、最初の点の位置にある既存の頂点。最初の点がまだ共有していなければ、角がその頂点を使う
+ * （1 つの輪は同じ頂点を 2 回参照しない。FR-32）。
  */
 export function pressFirst(session: AddSession, near: CornerSnap | null): AddSession {
   const first = session.vertices[0]!;

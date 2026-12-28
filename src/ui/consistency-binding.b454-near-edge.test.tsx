@@ -1,7 +1,7 @@
-// B454: 角の共有の試し引き算を、角を入れる辺の近くにある面だけに絞る直しの回帰検査。
-// 外接矩形の比べを壊すと（辺の始まりの点だけにする／経度を1周ずらした比べを外す）
-// どちらも「編集制約に違反しているため、確定できません」で断られる形を固定する。
-// 材料は審査側の乱数比較で出た最小形。
+// B454: 角の共有の試し引き算を、角を入れる辺の近くにある面だけに絞る修正の回帰検査。外接矩形の
+// 比較を壊すと（辺の始点だけにする／経度を 1 周ずらした比較を外す）、どちらも「編集制約に
+// 違反しているため、確定できません」で拒否されるケースを固定する。材料は審査側の乱数比較で出た
+// 最小形。
 
 import { describe, expect, it } from 'vitest';
 
@@ -20,6 +20,7 @@ import { createLiveEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 type Pt = readonly [number, number];
@@ -79,6 +80,7 @@ function project(histories: readonly FeatureHistory[]): DomainRoot {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

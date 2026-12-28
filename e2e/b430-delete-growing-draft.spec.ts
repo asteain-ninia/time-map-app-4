@@ -68,7 +68,8 @@ for (const mode of ['one-point', 'no-drawing', 'unheld-knife', 'unheld-select'] 
       await page.getByTestId('delete-impact-confirm').click();
       await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
       await expect(page.getByTestId('knife-draft-discard-confirm')).toHaveCount(0);
-      // 確認は画面を覆うので、答えるまで分断線を描き足すことも、一覧の別の行を押すこともできない。
+      // 確認ダイアログは画面を覆うため、応答するまで分断線を描き足すことも、一覧の別の行を
+      // クリックすることもできない。
       await expectCoveredByDraftConfirm(page, mode === 'unheld-select' ? 'map-input-layer' : 'knife-input-layer');
       await expectCoveredByDraftConfirm(page, 'feature-list-item-a');
       await expect(selected).toHaveText('b');

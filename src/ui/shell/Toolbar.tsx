@@ -77,8 +77,8 @@ export function Toolbar<S>(props: ToolbarProps<S>): JSX.Element {
                 shell.editable || tool === TOOL_ID.EditSelect
                   ? guide
                   : SHELL_TEXT.viewOnlyHint(guide);
-              // 「選択」は道具を外した状態（`activeTool === null`）でも押されて見える
-              // ―― 利用者から見れば同じ状態だからである（設計書 §D.4 の階段の最後）。
+              // 「選択」は道具を外した状態（`activeTool === null`）でも押された状態に見える。
+              // 利用者から見れば同じ状態だからである（設計書 §D.4 の階段の最後）。
               const pressed =
                 tool === TOOL_ID.EditSelect
                   ? shell.isSelectToolActive

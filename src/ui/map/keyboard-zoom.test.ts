@@ -25,8 +25,8 @@ describe('keyboardZoomFactor', () => {
   });
 
   it('is a whole number of wheel notches (the SAME multiplicative step the wheel uses)', () => {
-    // ホイール1ノッチ = 1.1 倍（PointerDispatcher の既定）。キーボード1押下はその整数乗
-    // であって、独自の倍率定数ではない（単一真実源）。
+    // ホイール 1 ノッチ = 1.1 倍（PointerDispatcher の既定）。キーボードの 1 回の押下はその
+    // 整数乗であって、独自の倍率定数ではない（同じ定数を 1 か所で管理する）。
     const notches = Math.log(keyboardZoomFactor('in')) / Math.log(1.1);
     expect(notches).toBeCloseTo(Math.round(notches), 12);
     expect(Math.round(notches)).toBeGreaterThanOrEqual(1);

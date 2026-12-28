@@ -21,6 +21,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import {
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   singleAnchorHistory,
 } from '../../domain/persistence/fixtures';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -126,10 +127,10 @@ describe('矩形選択の枠', () => {
     expect(rubberBandPrimitives(null, { camera, viewport })).toEqual([]);
   });
 
-  // 増分 8A の手直し（GPT #4）: 「枠は選択が判定に使う矩形そのもの」を、描画の計算の再現では
-  // なく **実際の矩形選択の結果**で確かめる。実の選択の口（`createLiveSelectionPort`）と実の
-  // 判定（`verticesInRectangle`）を通し、選ばれた頂点の集合が「描いた枠の内側（縁を含む）に
-  // ある頂点」とちょうど一致することを見る。
+  // 増分 8A の手直し（GPT #4）: 「枠は選択が判定に使う矩形そのもの」を、描画の計算の再現ではなく **
+  // 実際の矩形選択の結果**で確かめる。実際の選択ポート（`createLiveSelectionPort`）と実際の判定
+  // （`verticesInRectangle`）を通し、選ばれた頂点の集合が「描いた枠の内側（縁を含む）にある頂点」
+  // とちょうど一致することを確認する。
   describe('描いた枠と、実際に選ばれる頂点が一致する', () => {
     const T = timePointYear(0);
     function projectWith(points: readonly (readonly [string, number, number])[]): DomainProject {
@@ -146,6 +147,7 @@ describe('矩形選択の枠', () => {
         histories: [singleAnchorHistory('F', [feature], createVertexStore(vs), 0)],
         settings: DEFAULT_SETTINGS,
         baseMap: DEFAULT_BASEMAP,
+        uiSettings: DEFAULT_UI_SETTINGS,
       };
     }
 

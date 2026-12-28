@@ -17,11 +17,12 @@ import { emptiedNoticeLines } from '../reparent/carry-notice';
 import { actualLook, formatChanges } from '../reparent/record-deltas';
 
 /**
- * `at` に `targetIds` を結び、結果の地物を `gainingParentId`（`mergeGainingParentId` で決定から求めたもの）の
- * 下に置くときの予告の文（無ければ空）。1. 下位領域を全て失って `at` の年から存在しなくなる上位領域、2. どの年にも
- * 存在しなくなる上位領域と、記録が残るか、3. 後の年に存在しなくなる・再び存在する年（確定の年に存在しなくなるものが無くても、後の年にだけ存在しなくなる上位領域が
- * あれば言う。B242）、4. 国などの記録を削除する年（B259）。`features` は結ぶの提案に渡すのと同じ、`at` の年の地物（`live-lookup.ts` の `featuresAt`）。
- * `carryAcrossAbsence` は、存在しない期間の後の扱いの選択（選択を出していなければ渡さない）。
+ * `at` に `targetIds` を結合し、結果の地物を `gainingParentId`（`mergeGainingParentId` で決定から求めたもの）の下に
+ * 置くときの予告メッセージ（無ければ空）。次の内容を含む。1. 下位領域を全て失って `at` の年から存在しなくなる
+ * 上位領域、2. どの年にも存在しなくなる上位領域と記録が残るかどうか、3. より新しい年に存在しなくなる・再び存在する年
+ * （確定の年に存在しなくなるものが無くても、より新しい年にだけ存在しなくなる上位領域があれば表示する。B242）、4.
+ * 国などの記録を削除する年（B259）。`features` は結合の提案に渡すのと同じ、`at` の年の地物（`live-lookup.ts` の
+ * `featuresAt`）。`carryAcrossAbsence` は存在しない期間の後の扱いの選択で、選択欄を表示していなければ渡さない。
  */
 export function mergeEmptiedNotice(
   histories: readonly FeatureHistory[],

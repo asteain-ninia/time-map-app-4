@@ -38,6 +38,7 @@ import { createEditProposal, PROCESS_STATUS, type RejectedResult } from '../doma
 import { createHistory, execute } from '../domain/command/history';
 import { featuresAt } from './live-lookup';
 import { RING_BREAK, RING_HIERARCHY_GATE_KIND, editRejectionMessage } from './ring-hierarchy-gate';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const T: TimePoint = timePointYear(1000);
@@ -52,6 +53,7 @@ function emptyProject(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -672,9 +674,10 @@ describe('runEditDelete — より新しい年の記録にも効いた削除の�
   });
 });
 
-// バグ狩り 2026-11-08 の 4 回目 1-8: 線を 2 点未満にすると板は「この年からこの地物そのものが消えます」と
-// 言うが、後の年に錨があると、その年からまた現れる。消すのはその年から次の錨の前までなので、板が
-// 再び現れる年を言う。年は本物の確定（binding → 取り消し単位）の結果と一致しなければならない。
+// バグ狩り 2026-11-08 の 4 回目 1-8: 線を 2 点未満にするとパネルは「この年からこの地物そのものが
+// 消えます」と表示するが、後の年に錨があると、その年からまた現れる。消すのはその年から次の錨の
+// 前までなので、パネルには再び現れる年を表示する。年は実際の確定（binding → 取り消し単位）の結果と
+// 一致しなければならない。
 describe('reappearsAfterSliceDelete（形が成り立たなくなって消える地物が、後の年に再び現れる年）', () => {
   const calendar = getCalendar('gregorian');
   const LATER: TimePoint = timePointYear(2000);

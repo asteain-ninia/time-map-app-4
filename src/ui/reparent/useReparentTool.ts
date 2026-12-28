@@ -88,8 +88,8 @@ export interface ReparentPreviewTrial<S> {
 export interface UseReparentToolOptions<S> {
   readonly resolveFeatures: ResolveFeatures;
   /**
-   * その年の記録の断面の地物。渡すと、その年に存在しない集約地物を行き先（新しく作る上位領域の置き場も）に選んだ確定が
-   * 通る。渡さないホスト（単体の検査台）では、行き先は存在する地物だけ。
+   * その時点の記録に含まれる地物。これを渡すと、その年に存在しない集約地物を移動先（新しく作る上位領域の配置先も
+   * 含む）に選んだ確定処理が通る。渡さないホスト（単体テスト用の環境）では、移動先はその年に存在する地物だけになる。
    */
   readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   readonly anchorTime: ResolveAnchorTime;
@@ -99,8 +99,8 @@ export interface UseReparentToolOptions<S> {
    * 先をその年の記録で取り直すため、これを依存配列に入れる（合体の `useMergeTool` と同じ。B235）。
    */
   readonly liveRevision?: unknown;
-  /** Live-lookup of the vertices at the anchor time → enables the shape-gap check (基準 5). */
-  readonly resolveStore?: ResolveVertexStore;
+  /** Live-lookup of the vertices at the anchor time → 直轄領の形と形状の検査に使う (基準 5). */
+  readonly resolveStore: ResolveVertexStore;
   /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
   readonly resolveReservedIds: ResolveReservedIds;
   readonly startProcess: StartAffiliationProcess<S>;
@@ -115,8 +115,8 @@ export interface UseReparentToolOptions<S> {
     source: ReparentTargetSource,
   ) => void;
   /**
-   * 記録する前に確認が要るなら、確認を出して真を返す（B655）。真なら対象と行き先を選んだまま確定を押す前へ戻り、
-   * 答えが確定なら `commit` が走る。
+   * 記録する前に確認が要るなら、確認を表示して真を返す（B655）。真なら対象と行き先を選んだまま確定を押す前へ
+   * 戻り、答えが確定なら `commit` を実行する。
    */
   readonly askBeforeCommit?: (result: ProcessResult<S>, commit: () => void) => boolean;
   /**
@@ -202,8 +202,8 @@ export interface UseReparentToolState {
   /** 対象をどこから受け取ったか（地図で掴んだ／一覧の印を引き継いだ）。 */
   readonly targetSource: ReparentTargetSource;
   /**
-   * 選んだ地物のうち、移す地物（選んだ地物そのもの。居ないものと、一緒に選んだ地物の下に居るものは外す）。
-   * 予告文と「外した件数と理由」はここから作る。
+   * 選んだ地物のうち、移す地物（選んだ地物そのもの。存在しないものと、一緒に選んだ地物の下にあるものは
+   * 外す）。予告文と「外した件数と理由」はここから作る。
    */
   readonly plan: MovedTargetPlan;
   /** 先頭の対象（1 件のときの従来の読み方。0 件なら null）。 */
@@ -231,9 +231,9 @@ export interface UseReparentToolActions<S> {
   /** Arm the tool (idempotent; clears any stale transient, 教訓 5.2). */
   readonly start: () => void;
   /**
-   * 対象の集合を外から入れ替える（一覧の印・素性欄の親欄・右クリックの入口）。
-   * 空配列を渡すと手順 1 の頭へ戻る。**選びかけの上位領域は保つ**（対象が増減しても
-   * 「どこへ移すか」の答えは変わらないため）。
+   * 対象の集合を外部から入れ替える（一覧の印・素性欄の親欄・右クリックの入口）。空配列を渡すと手順
+   * 1 の先頭へ戻る。**選択中の上位領域は保持する**（対象が増減しても「どこへ移すか」の選択は
+   * 変わらないため）。
    */
   readonly setTargets: (
     featureIds: readonly FeatureId[],
@@ -335,7 +335,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   const [carriedChoice, setCarriedChoice] = useCarriedWithTargets<ReparentCarriedChoice>(targetIds);
   const targetId = targetIds[0] ?? null;
   // 選んだ行き先がいまの年に存在しなければ、まだ選んでいないのと同じに扱う（存在する年へ戻れば戻る）。下位領域が
-  // 居ないだけの集約地物は、その年の記録にあるので行き先にできる。
+  // 存在しないだけの集約地物は、その年の記録にあるので行き先にできる。
   const newParentId = useMemo(() => {
     if (pickedParentId === null) return null;
     const here = [...resolveFeatures(), ...(resolveRecordedFeatures?.() ?? [])];
@@ -452,9 +452,9 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   }, [targetIds]);
 
   /**
-   * 選んだ地物のうち、移す地物（確定の提案と同じ `planMovedTargets`）。行き先はダイアログで決まるので、すでに
-   * 行き先に居るかはここでは見ない。**確定の直前にもう 1 度引き直す**ので、ここは画面の予告のためだけの
-   * 値である（教訓 5.6: 判断は結果状態で）。
+   * 選んだ地物のうち、移動対象となる地物（確定の提案と同じ `planMovedTargets`）。行き先はダイアログで
+   * 決まるため、すでに行き先に属しているかはここでは確認しない。**確定の直前にもう 1 度再計算する**ので、
+   * ここは画面に表示する予告用の値である（教訓 5.6: 判断は結果状態で）。
    */
   const plan = useMemo(
     () => planMovedTargets(resolveFeatures(), targetIds, null),
@@ -469,7 +469,8 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     if (flow === REPARENT_FLOW.Idle) return false;
     if (targetIds.length === 0 || newParentId === null) return false;
     const forest = buildForest(resolveFeatures());
-    // 確定の提案と同じ洗い直しを通した、移す地物それぞれで見る（教訓 5.26）。すでに行き先の直下に居るものは移らない。
+    // 確定の提案と同じ処理を通した、移動対象の地物ごとに確認する（教訓 5.26）。すでに行き先の直下にあるものは
+    // 移動しない。
     const { movedIds } = planMovedTargets(resolveFeatures(), targetIds, parentExisting(newParentId));
     return movedIds.length > 0 && movedIds.every((id) => isLegalNewParent(forest, id, newParentId).ok);
     // resolveFeatures reads live; targetIds/newParentId are the reactive drivers. flow
@@ -512,8 +513,9 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         return REPARENT_STRINGS.noTargetsLeft;
       }
       const override = commitOptions?.directDomainNameOverride;
-      // 行き先がその年に存在しない集約地物なら、提案が読む地物に、その行き先と上の存在しない集約地物を足す
-      // （押す前の予告と同じ 1 本。`affiliation/candidates.ts` の注記）。対象の洗い直しは存在する地物だけで行う。
+      // 行き先がその年に存在しない集約地物なら、提案の処理が参照する地物に、その行き先とそれより上位の存在しない
+      // 集約地物を加える（押す前の予告と同じ処理。`affiliation/candidates.ts` の注記）。移動対象の選定は、その
+      // 年に存在する地物だけで行う。
       const recorded = resolveRecordedFeatures?.();
       const proposalFeatures =
         recorded === undefined ? features : featuresWithDestination(features, recorded, gainingParentId(decision));
@@ -521,7 +523,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         idState: createIdGeneratorState(),
         now: () => mintTime,
         reservedIds: resolveReservedIds(),
-        ...(resolveStore ? { vertexStore: resolveStore() } : {}),
+        vertexStore: resolveStore(),
         ...(override !== undefined && override !== '' ? { directDomainNameOverride: override } : {}),
         ...(commitOptions?.carryAcrossAbsence === undefined
           ? {}
@@ -542,8 +544,8 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       commitOptions?: ReparentCommitOptions,
     ): boolean => {
       if (refuseCommit?.() === true || consumedTargets.current === targets) return false;
-      // 根・時刻・構造上の決定が変わったら試しを採らない。名前・種別だけが変わった
-      // ときは新しい値で作り直す。同じ入力なら以前の試した命令そのものを使える。
+      // 根・時刻・構造上の決定が変わったら試行結果を採用しない。名前・種別だけが変わったときは
+      // 新しい値で再生成する。同じ入力なら以前に試行した命令をそのまま再利用できる。
       const trial = previewTrial.current;
       const valid = trial !== null && readPreviewRoot !== undefined &&
         trial.root === readPreviewRoot() && timePointKey(trial.time) === timePointKey(anchorTime()) &&
@@ -566,8 +568,9 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         // 確定を押す前へ戻るので、同じ対象をもう一度確定できるようにする。
         consumedTargets.current = null;
         setFlow(REPARENT_FLOW.PickParent);
-        // 選んでいた行き先は、地図で選んだのと同じ所へ戻す（上の帯・地図の強調・ダイアログの初期値が付いてくる）。
-        // 新しく作る・最上位へのときは空にし、地図で行き先を選び直したら既存から選ぶ枝が開くようにする。
+        // 選んでいた行き先は、地図で選んだときと同じ状態に戻す（上の帯・地図の強調表示・ダイアログの初期値も
+        // 連動する）。新規作成・最上位へ移動するときは空にし、地図で行き先を選び直したら既存から選ぶ分岐が
+        // 開くようにする。
         setPickedParentId(decision.kind === PARENT_DECISION.Existing ? decision.parentId : null);
         setCarriedChoice({ decision, ...commitOptions });
       };
@@ -628,7 +631,8 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       const proposal = prepareProposal(targetIds,decision,commitOptions,mintTime);
       if (typeof proposal === 'string') return null;
       const result = startProcess(proposal);
-      // 重なりの解決で止まる試しは覚えない（確定は試しを使わず、もう一度重なりを調べて解決の画面を開く）。
+      // 重なりの解決で停止する試行結果は保持しない（確定時は試行結果を使わず、もう一度重なりを調べて
+      // 解決画面を開く）。
       if (result.status === PROCESS_STATUS.ConflictsPending) return PREVIEW_NEEDS_OVERLAP_RESOLUTION;
       if (result.status !== PROCESS_STATUS.Committed) return null;
       if (readPreviewRoot !== undefined && root !== undefined) {

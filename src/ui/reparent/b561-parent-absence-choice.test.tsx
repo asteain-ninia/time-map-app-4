@@ -18,6 +18,7 @@ import { createSessionStore } from '../state/store';
 import { useToolPreviewNotices } from '../useToolPreviewNotices';
 import type { ReparentCommitOptions } from './preview-decision';
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const cal = getCalendar('gregorian');
 const y = timePointYear;
@@ -50,6 +51,7 @@ function fixture(parentEnd = 2350, gap = true): DomainProject {
     ],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -104,6 +106,34 @@ function mount(root: DomainProject) {
 
 describe('B561: 親の不在予告は形のない期間を越える選択と一致する', () => {
   const notice = '2350年で終了して存在しなくなるため';
+  it.each([false, true])('形を失って同じ国の州として戻る場合にも所属を選べる（B1101、引き継ぎ %s）', (carry) => {
+    const base = fixture();
+    const a = leafTile('A', -30, 0, 2, 2, 'Q');
+    const q = leafTile('QC', -20, 0, 2, 2, 'Q');
+    const h = mount({
+      ...base,
+      histories: [
+        ...base.histories.filter(({ featureId }) => featureId === fid('P') || featureId === fid('PC')),
+        history('Q', [entry('Q', 2000, null, aggregate('Q'))]),
+        history('QC', [entry('QC', 2000, null, q.feature, q.vertices)]),
+        history('A', [
+          entry('A', 2000, null, a.feature, a.vertices),
+          createAnchorEntry(anchorOf('A@2150', [], []), y(2150), null),
+          entry('A', 2250, null, a.feature, a.vertices),
+        ]),
+      ],
+    });
+    expect(screen.getByTestId('reparent-absence-stop')).toBeChecked();
+    expect(h.preview()).not.toContain(notice);
+    if (carry) {
+      fireEvent.click(screen.getByTestId('reparent-absence-carry'));
+      expect(h.preview()).toContain(notice);
+    }
+    const after = h.confirm();
+    expect(rawParent(after, 2100)).toBe(fid('P'));
+    expect(rawParent(after, 2250)).toBe(fid(carry ? 'P' : 'Q'));
+  });
+
   it('止める→越える→止めると予告も切り替わり、止める確定と一致する', () => {
     const h = mount(fixture());
     expect(screen.getByTestId('reparent-absence-stop')).toBeChecked();

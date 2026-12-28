@@ -86,7 +86,7 @@ function piecesOf(res: SplitCheckResult): GeoMultiPolygon[] {
   if (res.status !== SPLIT_CHECK_STATUS.Splittable) {
     throw new Error(`断られた: ${res.reason}`);
   }
-  return (res.pieces ?? [res.sideA, res.sideB]).map((s) => s.area);
+  return (res.pieces).map((s) => s.area);
 }
 
 /** 点がどの片の内側に入るか（どれにも入らなければ -1）。 */

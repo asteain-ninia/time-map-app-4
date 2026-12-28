@@ -23,6 +23,7 @@ import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -71,6 +72,7 @@ function project(histories: readonly FeatureHistory[]): DomainRoot {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -110,7 +112,8 @@ describe('上位領域が末端地物の年の直轄領の記録と重なる面�
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: N, adjustFeatureId: c.a.featureId === N ? c.b.featureId : c.a.featureId })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
-    // 直轄領 D の記録は削られずに残る（その年に存在しないので）。読み込みの検査も、存在しない D との重なりを言わない。
+    // 直轄領 D の記録は削られずに残る（その年に存在しないので）。読み込みの検査でも、存在しない D との重なりは
+    // 報告されない。
     expect(result.state.histories.some((h) => h.featureId === D)).toBe(true);
     expect(overlapRows(result.state)).toEqual([]);
   });

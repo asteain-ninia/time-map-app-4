@@ -42,9 +42,9 @@ import { lazyMint } from './materialize-over-time';
 import { midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
- * 削った面が `time` に引かなくなり、優先した面の辺の途中に乗る直轄領の頂点を落とす。
- * 落とし切れず、優先した面の辺の途中に残る年があるなら、優先した面にも同じ頂点を入れて T 字を防ぐ。
- * いずれも歴史の錨を割らない。純粋。
+ * 削った面が `time` に使わなくなり、優先した面の辺の途中に乗る直轄領の頂点を落とす。落とし切れず、
+ * 優先した面の辺の途中に残る年があるなら、優先した面にも同じ頂点を入れて T 字を防ぐ。いずれも
+ * 歴史の錨を分割しない。純粋。
  */
 export function dropReleasedDirectDomainVertices(
   before: DomainProject,
@@ -131,8 +131,8 @@ export function dropReleasedDirectDomainVertices(
 }
 
 /**
- * どこかの年に、`holds` の地物（直轄領）が引く頂点 `id` が、優先した面 `priorityId` の引いていない辺の途中に乗るか。
- * 年は、両方の歴史の錨の効く区間が重なるかで見る。
+ * どこかの年に、`holds` の地物（直轄領）が使う頂点 `id` が、優先した面 `priorityId` の使っていない辺の途中に乗るか。
+ * 年は、両方の歴史の錨の有効な区間が重なるかで見る。
  */
 function hangsOnPriority(
   histories: readonly FeatureHistory[],

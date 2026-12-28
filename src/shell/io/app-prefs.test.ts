@@ -1,7 +1,7 @@
 // アプリ側の設定ファイル（userData の JSON 1 枚）の読み書きを固定する。
 //
 // **守りたいのは「壊れていても起動を止めない」こと**（増分 6 の手直し / 決定 (2)）。
-// 初回はファイルが無いのがふつうで、それは異常ではない。古い版・新しい版・壊れた JSON も
+// 初回はファイルが無いのがふつうで、それは異常ではない。壊れた JSON や手で書き換えた値も
 // 既定へ倒す ―― 覚え書き 1 つのためにアプリが起動しないのは割に合わない。
 
 import { describe, expect, it } from 'vitest';
@@ -27,9 +27,9 @@ import {
 } from './app-prefs';
 
 /**
- * 記憶の中の fs（注入して物理ディスクに触らない）。書き込みは本物と同じ形（一時ファイルを
- * 開く → 書く → fsync → 閉じる → 名前の付け替え）で、`failWriteAfter` を渡すと、一時ファイルへ
- * その文字数だけ書いたところで失敗する（容量切れ・電源断の再現）。
+ * メモリ上の fs（注入して物理ディスクに触れない）。書き込みは本物と同じ手順（一時ファイルを開く →
+ * 書く → fsync → 閉じる → 名前の付け替え）で、`failWriteAfter` を渡すと、一時ファイルへその
+ * 文字数だけ書いたところで失敗する（容量切れ・電源断の再現）。
  */
 function memoryFs(
   initial: Record<string, string> = {},
@@ -150,11 +150,10 @@ describe('自動保存の間隔と世代数（増分 8D）', () => {
     );
   });
 
-  it('世代数の下限は 2。下限を上げる前のファイルの 1 は 2 として読む（既定の 10 へ倒さない）', () => {
+  it('世代数の下限は 2。下限より小さい値は、ほかの範囲外の値と同じく既定で読む', () => {
     expect(BACKUP_GENERATIONS_RANGE.min).toBe(2);
-    expect(parseAppPrefs('{"backupGenerations":1}').backupGenerations).toBe(2);
     expect(parseAppPrefs('{"backupGenerations":2}').backupGenerations).toBe(2);
-    // 0 以下は壊れた値なので、これまでどおり既定。
+    expect(parseAppPrefs('{"backupGenerations":1}').backupGenerations).toBe(DEFAULT_APP_PREFS.backupGenerations);
     expect(parseAppPrefs('{"backupGenerations":0}').backupGenerations).toBe(DEFAULT_APP_PREFS.backupGenerations);
   });
 });
@@ -212,7 +211,7 @@ describe('読み書き（失敗を例外にしない）', () => {
     const result = await writeAppPrefs(failing, { autoSaveIntervalMinutes: 30 });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toMatchObject({ code: 'ENOSPC' });
-    // 設定ファイルは書く前のまま（「値は変えていません」が事実）。読み直しても世代数は 50 で、
+    // 設定ファイルは書く前のまま（「値は変えていません」のとおり）。読み直しても世代数は 50 で、
     // 既定の 10 へは戻らない（戻ると次の保存で古い世代が確認なしに消える）。
     const fsAfter = failing.fs as ReturnType<typeof memoryFs>;
     expect(fsAfter.files.get(PATH)).toBe(before);
@@ -292,9 +291,9 @@ describe('設定ファイルが読めないときは、既定値で上書きし�
   });
 });
 
-// バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定（吸着の距離・描画の頻度・頂点の印の上限・
-// 取り消しの上限・重なりの板の使い方）がプロジェクトのファイルに入っていたので、新規・別の
-// ファイル・起動し直しで黙って変わった。置き場をこの 1 枚へ移す。
+// バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定（吸着の距離・描画の頻度・頂点の印の上限・取り消しの
+// 上限・重なりの板の使い方）がプロジェクトファイルに含まれていたため、新規作成・別ファイルの読み
+// 込み・再起動で意図せず変わっていた。保存先をこのファイルへ移す。
 describe('アプリ全体設定（1-3）', () => {
   it('既定は FR-110 / FR-74 / FR-118 の既定（50px・60FPS・2000・100・使い方を出す）', () => {
     expect(DEFAULT_APP_PREFS).toMatchObject({

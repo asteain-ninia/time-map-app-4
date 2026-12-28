@@ -24,8 +24,8 @@ export interface DraftOutline {
 }
 
 /**
- * `points` は連続の経度で置いた点、`cursor` は次に置く点。`closes` は、閉じて面になる形か（線情報なら偽）。`written` は、
- * 置いた点の並びから、確定すると記録する並びを読む（面の追加だけが、土地の側を選ぶために渡す）。
+ * `points` は連続する経度で置いた点、`cursor` は次に置く点。`closes` は、閉じて面になる形かどうか（線情報なら偽）。
+ * `written` は、置いた点の並びから、確定時に記録する並びを得る（面の追加だけが、土地の側を選ぶために渡す）。
  */
 export function draftOutline(
   points: Path,

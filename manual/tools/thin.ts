@@ -110,8 +110,9 @@ function thin(points: readonly LonLat[], closed: boolean, options: ThinOptions):
       douglasPeucker(ring, 0, last, tol, keep);
     }
     let indices = [...keep].sort((a, b) => a - b);
-    // 輪を間引くと、細く入り込んだ所（バチカンのサン・ピエトロ広場の口など）で辺が交わることがある。
-    // 交わる 2 辺のそれぞれで、元の列のいちばん遠い点を戻して、交わりが無くなるまで繰り返す。
+    // 輪を間引くと、細く入り込んだ所（バチカンのサン・ピエトロ広場の入り口など）で辺が
+    // 交わることがある。交わる 2 辺のそれぞれで、元の点列のうちいちばん遠い点を戻して、交わりが
+    // 無くなるまで繰り返す。
     if (closed) {
       const untangled = untangle(ring, indices);
       if (untangled === null) continue;
@@ -126,8 +127,8 @@ function thin(points: readonly LonLat[], closed: boolean, options: ThinOptions):
 }
 
 /**
- * 間引いた輪（`indices` は閉じる前の添え字）の辺の交わりを、元の点を戻してほどく。ほどけなければ null。
- * `ring` は閉じる点を末尾に繰り返した元の輪。
+ * 間引いた輪（`indices` は閉じる前の添え字）の辺の交差を、元の点を戻して解消する。解消できなければ
+ * null。`ring` は閉じる点を末尾に繰り返した元の輪。
  */
 function untangle(ring: readonly [number, number][], indices: readonly number[]): number[] | null {
   const keep = new Set(indices);

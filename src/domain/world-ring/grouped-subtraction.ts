@@ -1,4 +1,4 @@
-// B728 の計算部品。競合の解決・採番・記録の書き込みには結ばない。
+// B728 の純粋な差の計算。採番・記録の書き込みは呼び手が一件ずつ行う。
 // 一周する外周の内側に完全にある、互いに離れた普通の輪をまとめて引く。
 // 条件が証明できない面では、元の順で一件ずつ引く。純粋。
 import { finishProcessSteps } from '../finish-steps';
@@ -6,10 +6,19 @@ import { ringHasNoArea, ringHasZeroLengthEdge, ringSelfIntersects } from '../geo
 import { storedCoordinate } from '../geo/seam';
 import { POLE_SIDE } from '../ring';
 import { vertexCoordKey } from '../vertex-weld';
-import { hasOneCellWidth, isCalculable, subtractWorldLandSteps, type WorldSubtraction } from './world-land';
-import { isWholeWorldRing, WORLD_RING_KIND, type WorldArea, type WorldRing } from './world-ring';
+import type { GeoMultiPolygon } from '../geometry/types';
+import {
+  hasOneCellWidth, isCalculable, subtractWorldLandSteps, worldAreaOfPlanar, type WorldSubtraction,
+} from './world-land';
+import { circlingCourse, isWholeWorldRing, WORLD_RING_KIND, type WorldArea, type WorldRing } from './world-ring';
 
-type Interior = { readonly area: WorldArea; readonly west: number; readonly east: number; readonly south: number; readonly north: number };
+interface Interior {
+  readonly area: WorldArea;
+  readonly west: number;
+  readonly east: number;
+  readonly south: number;
+  readonly north: number;
+}
 const MARGIN = 1e-6;
 
 function* sequential(subject: WorldArea, clips: readonly WorldArea[]): Generator<void, WorldSubtraction, void> {
@@ -30,14 +39,20 @@ function interiorClip(area: WorldArea): Interior | undefined {
       piece.outer.kind !== WORLD_RING_KIND.Ordinary || !isCalculable(area) || !hasOneCellWidth(area)) return undefined;
   const points = piece.outer.points;
   if (ringHasNoArea(points, points) || ringHasZeroLengthEdge(points) || ringSelfIntersects(points)) return undefined;
-  let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
   for (const p of points) {
     const stored = storedCoordinate(p);
     if (p.lon !== stored.lon || p.lat !== stored.lat) return undefined;
-    west = Math.min(west, p.lon); east = Math.max(east, p.lon);
-    south = Math.min(south, p.lat); north = Math.max(north, p.lat);
+    west = Math.min(west, p.lon);
+    east = Math.max(east, p.lon);
+    south = Math.min(south, p.lat);
+    north = Math.max(north, p.lat);
   }
-  if (west <= -180 + MARGIN || east >= 180 - MARGIN || east - west >= 180 || south <= -90 + MARGIN || north >= 90 - MARGIN) return undefined;
+  if (west <= -180 + MARGIN || east >= 180 - MARGIN || east - west >= 180 ||
+      south <= -90 + MARGIN || north >= 90 - MARGIN) return undefined;
   return { area, west, east, south, north };
 }
 const separated = (a: Interior, b: Interior): boolean =>
@@ -63,30 +78,33 @@ const sameKeys = (a: readonly string[], b: readonly string[]): boolean =>
  * 元の外周から独立に引く。各結果が外周そのまま、引く輪と同じ頂点を持つ穴だけであることも確認する。
  * 条件外の材料（継ぎ目・接触・穴・斜めの海岸線との交差など）は元の順の引き算。時間の上限は保証しない。
  */
-export function* subtractWorldLandGroupedSteps(
+function* groupedInteriorSteps(
   subject: WorldArea,
   clips: readonly WorldArea[],
   maxClipsPerGroup: number,
-): Generator<void, WorldSubtraction, void> {
-  if (!Number.isSafeInteger(maxClipsPerGroup) || maxClipsPerGroup < 1) return { kind: 'rejected' };
+): Generator<void, WorldArea | undefined, void> {
+  if (!Number.isSafeInteger(maxClipsPerGroup) || maxClipsPerGroup < 1) return undefined;
   const piece = subject[0];
   if (subject.length !== 1 || piece === undefined || piece.holes.length !== 0 ||
       piece.outer.kind !== WORLD_RING_KIND.Circling || !isCalculable(subject) || clips.length < 2) {
-    return yield* sequential(subject, clips);
+    return undefined;
   }
   const outer = piece.outer;
   let edgeLat = outer.poleSide === POLE_SIDE.North ? -90 : 90;
-  for (const p of outer.points) edgeLat = outer.poleSide === POLE_SIDE.North ? Math.max(edgeLat, p.lat) : Math.min(edgeLat, p.lat);
+  for (const p of outer.points) {
+    edgeLat = outer.poleSide === POLE_SIDE.North ? Math.max(edgeLat, p.lat) : Math.min(edgeLat, p.lat);
+  }
   const prepared: Interior[] = [];
   let pairs = 0;
   for (const clip of clips) {
     const next = interiorClip(clip);
-    if (next === undefined ||
-        (!isWholeWorldRing(outer) && (outer.poleSide === POLE_SIDE.North ? next.south <= edgeLat + MARGIN : next.north >= edgeLat - MARGIN))) {
-      return yield* sequential(subject, clips);
+    if (next === undefined) return undefined;
+    if (!isWholeWorldRing(outer) &&
+        (outer.poleSide === POLE_SIDE.North ? next.south <= edgeLat + MARGIN : next.north >= edgeLat - MARGIN)) {
+      return undefined;
     }
     for (const prior of prepared) {
-      if (!separated(prior, next)) return yield* sequential(subject, clips);
+      if (!separated(prior, next)) return undefined;
       if ((pairs += 1) % 1024 === 0) yield;
     }
     prepared.push(next);
@@ -95,6 +113,7 @@ export function* subtractWorldLandGroupedSteps(
   // 経度順の範囲を少数ずつ引く。各範囲の穴は互いに離れているので、増え続ける穴を次の集合演算に渡さない。
   prepared.sort((a, b) => a.west - b.west || a.south - b.south);
   const holes: WorldRing[] = [];
+  let canonicalOuter: WorldRing | undefined;
   const ownKeys = ringKeys(outer);
   for (let i = 0; i < prepared.length; i += maxClipsPerGroup) {
     const group = prepared.slice(i, i + maxClipsPerGroup);
@@ -102,15 +121,144 @@ export function* subtractWorldLandGroupedSteps(
     const got = cut.kind === 'ok' && cut.area.length === 1 ? cut.area[0] : undefined;
     if (got === undefined || got.outer.kind !== WORLD_RING_KIND.Circling || got.outer.poleSide !== outer.poleSide ||
         !sameKeys(ringKeys(got.outer), ownKeys) || got.holes.length !== group.length ||
-        got.holes.some((hole) => hole.kind !== WORLD_RING_KIND.Ordinary)) return yield* sequential(subject, clips);
+        got.holes.some((hole) => hole.kind !== WORLD_RING_KIND.Ordinary)) return undefined;
     const expected = group.map(({ area }) => JSON.stringify(ringKeys(area[0]!.outer))).sort();
     const actual = got.holes.map((hole) => JSON.stringify(ringKeys(hole))).sort();
-    if (!sameKeys(expected, actual)) return yield* sequential(subject, clips);
+    if (!sameKeys(expected, actual)) return undefined;
+    if (canonicalOuter !== undefined && !rawRingEquals(canonicalOuter, got.outer)) return undefined;
+    canonicalOuter ??= got.outer;
     holes.push(...got.holes);
     yield;
   }
-  return { kind: 'ok', area: [{ outer, holes }] };
+  return [{ outer: canonicalOuter ?? outer, holes }];
 }
 
-export const subtractWorldLandGrouped = (subject: WorldArea, clips: readonly WorldArea[], maxClipsPerGroup: number): WorldSubtraction =>
-  finishProcessSteps(subtractWorldLandGroupedSteps(subject, clips, maxClipsPerGroup));
+/** 束で証明できなければ既存の逐次計算を使う。 */
+export function* subtractWorldLandGroupedSteps(
+  subject: WorldArea,
+  clips: readonly WorldArea[],
+  maxClipsPerGroup: number,
+): Generator<void, WorldSubtraction, void> {
+  if (!Number.isSafeInteger(maxClipsPerGroup) || maxClipsPerGroup < 1) return { kind: 'rejected' };
+  const grouped = yield* groupedInteriorSteps(subject, clips, maxClipsPerGroup);
+  return grouped === undefined ? yield* sequential(subject, clips) : { kind: 'ok', area: grouped };
+}
+
+/** 始点・向き・実際の座標まで比較する。格子の鍵だけを比較して記録を変えてはいけない。 */
+function rawRingEquals(a: WorldRing, b: WorldRing): boolean {
+  return a.kind === b.kind &&
+    (a.kind !== WORLD_RING_KIND.Circling || (b.kind === WORLD_RING_KIND.Circling && a.poleSide === b.poleSide)) &&
+    a.points.length === b.points.length &&
+    a.points.every((p, i) => Object.is(p.lon, b.points[i]!.lon) && Object.is(p.lat, b.points[i]!.lat));
+}
+
+function rawAreaEquals(a: WorldArea, b: WorldArea): boolean {
+  return a.length === b.length && a.every(({ outer, holes }, i) =>
+    rawRingEquals(outer, b[i]!.outer) && holes.length === b[i]!.holes.length &&
+    holes.every((hole, j) => rawRingEquals(hole, b[i]!.holes[j]!)));
+}
+
+/** 一回の同じ断面に限った差の覚え。次の入力が変わったら、その回の残りは一切使わない。 */
+export interface GroupedWorldCuts {
+  readonly next: (subject: WorldArea, clip: WorldArea) => WorldSubtraction | undefined;
+}
+
+/**
+ * 元の行順の途中結果を返す。離れた輪を西端、南端の順で並べる。同じ西端の輪は緯度方向に離れている。
+ * 外周と穴の座標は実際の集合演算で得たもの。前の行の書き込みが頂点・輪の順を変えた場合は
+ * 覚えを失効させ、以後は呼び手の元の差に戻る。年や別の解決の間で共有しない。
+ */
+export function* prepareGroupedWorldCuts(
+  subject: WorldArea,
+  clips: readonly WorldArea[],
+  maxClipsPerGroup = 8,
+): Generator<void, GroupedWorldCuts | undefined, void> {
+  if (clips.length < 2 || clips.length > 4096) return undefined;
+  const outer = subject[0]?.outer;
+  if (subject.length !== 1 || subject[0]!.holes.length !== 0 || outer?.kind !== WORLD_RING_KIND.Circling ||
+      !isCalculable(subject)) return undefined;
+  // 順に経度を進む海岸線なら、各経線で境界はただ一つ。穴と海岸線の間に別の交差が隠れない。
+  // 戻る入り江や目盛り外の入力では、実際の引き算の答えが独立と断定しない。
+  if (outer.points.some((p) => {
+    const stored = storedCoordinate(p);
+    return !Object.is(p.lon, stored.lon) || !Object.is(p.lat, stored.lat);
+  })) return undefined;
+  if (!isWholeWorldRing(outer)) {
+    const course = circlingCourse(outer);
+    if (course === undefined || !(course.slice(1).every((p, i) => p.lon > course[i]!.lon) ||
+        course.slice(1).every((p, i) => p.lon < course[i]!.lon))) return undefined;
+  }
+  const west = (ring: WorldRing): number => ring.points.reduce((x, p) => Math.min(x, p.lon), Infinity);
+  const south = (ring: WorldRing): number => ring.points.reduce((y, p) => Math.min(y, p.lat), Infinity);
+  const order = (a: WorldRing, b: WorldRing): number => west(a) - west(b) || south(a) - south(b);
+  const grouped = yield* groupedInteriorSteps(subject, clips, maxClipsPerGroup);
+  const piece = grouped?.[0];
+  if (piece === undefined) return undefined;
+  const byKey = new Map(piece.holes.map((hole) => [JSON.stringify(ringKeys(hole)), hole]));
+  const ordered = clips.map((clip) => byKey.get(JSON.stringify(ringKeys(clip[0]!.outer))));
+  if (ordered.some((hole) => hole === undefined)) return undefined;
+  // 集合演算の走査線は経度、同じ経度なら緯度の順に辺を確定し、RingOut.factory はその順に輪を作る。
+  // 離れた矩形の穴は互いに接続する辺を持たない。同じ西端なら緯度の範囲自体が離れている。
+  // 分けて求めた穴の向き・始点は集合演算の答えをそのまま使い、順もここで実際に確かめる。
+  for (let i = 1; i < piece.holes.length; i += 1) {
+    if (!(order(piece.holes[i - 1]!, piece.holes[i]!) < 0)) return undefined;
+  }
+  const rank = new Map(piece.holes.map((hole, i) => [hole, i]));
+  let at = 0;
+  let expected = subject;
+  let valid = true;
+  return {
+    next(before, clip) {
+      if (!valid || at >= clips.length || !rawAreaEquals(expected, before) || !rawAreaEquals(clips[at]!, clip)) {
+        valid = false;
+        return undefined;
+      }
+      const holes = [...(at === 0 ? [] : expected[0]!.holes), ordered[at]!]
+        .sort((a, b) => rank.get(a)! - rank.get(b)!);
+      expected = [{ outer: piece.outer, holes }];
+      at += 1;
+      return { kind: 'ok', area: expected };
+    },
+  };
+}
+
+export const subtractWorldLandGrouped = (
+  subject: WorldArea, clips: readonly WorldArea[], maxClipsPerGroup: number,
+): WorldSubtraction => finishProcessSteps(subtractWorldLandGroupedSteps(subject, clips, maxClipsPerGroup));
+
+/** 読み出した土地をここで球の輪郭にそろえる。幾何の外の記録や採番には触れない。 */
+type CutLand = { readonly kind: 'world'; readonly shape: WorldArea } |
+  { readonly kind: 'planar'; readonly shape: GeoMultiPolygon };
+const asWorld = (land: CutLand): WorldArea => land.kind === 'world' ? land.shape : worldAreaOfPlanar(land.shape);
+
+interface GroupedLandResult {
+  readonly kind: 'ok';
+  readonly land: { readonly kind: 'world'; readonly shape: WorldArea };
+}
+export interface GroupedLandCuts {
+  readonly next: (subject: CutLand, clip: CutLand) => GroupedLandResult | undefined;
+}
+
+/** 相手が少ない年は今までの計算のまま。まとまりは一断面限りで、新しい年・やり直しに持ち越さない。 */
+export function* prepareGroupedLandCuts(
+  subject: CutLand | undefined,
+  clips: readonly (CutLand | undefined)[],
+): Generator<void, GroupedLandCuts | undefined, void> {
+  if (subject?.kind !== 'world' || clips.length < 8 || clips.some((clip) => clip === undefined)) return undefined;
+  // 長い海岸線では一度の集合演算に渡す相手を減らす。5860 点の計測で 8 枚より 6 枚の束の停止が短かった。
+  // 実際の停止時間は計算の形と機械の負荷によって変わり、上限は保証しない。
+  const groupSize = (subject.shape[0]?.outer.points.length ?? 0) >= 2000 ? 6 : 8;
+  const cache = yield* prepareGroupedWorldCuts(subject.shape, clips.map((clip) => asWorld(clip!)), groupSize);
+  if (cache === undefined) return undefined;
+  let valid = true;
+  return {
+    next(before, clip) {
+      if (!valid || before.kind !== 'world') {
+        valid = false;
+        return undefined;
+      }
+      const result = cache.next(before.shape, asWorld(clip));
+      return result?.kind === 'ok' ? { kind: 'ok', land: { kind: 'world', shape: result.area } } : undefined;
+    },
+  };
+}

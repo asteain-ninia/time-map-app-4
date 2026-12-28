@@ -1,6 +1,7 @@
-// 書く側が引く年の断面（`effectiveStateAt`）は、記録の断面のまま（問 2 の段 Q2-1）。確定の途中の記録には、
-// 読み取りでは存在しない記録（末端地物の下へ移したばかりの直轄領など）がある。読み取りを通すと、その直轄領を下位領域に
-// 数えずに行き先の作り替えが空振りし、確定が「could not materialize the direct domain」で投げた（前後の比べで見つけた）。
+// 書く側が参照する年の状態（`effectiveStateAt`）は、記録された状態のままにする（問 2 の段 Q2-1）。確定の途中の
+// 記録には、読み取りでは存在しない記録（末端地物の下へ移したばかりの直轄領など）がある。読み取りを通すと、その
+// 直轄領を下位領域に数えずに行き先の作り替えが空振りし、確定処理が「could not materialize the direct domain」で例外を
+// 投げた（前後の比較で見つけた）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -14,7 +15,7 @@ import {
 } from '../editing/apply-affiliation-proposal';
 import { createLeafFeature, FEATURE_KIND, type Feature } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { timePointYear } from '../time/time-point';
 import type { Vertex } from '../vertex';
@@ -41,6 +42,7 @@ function world(): DomainProject {
     histories: [own(aggregate('B'), []), own(a.feature, a.vertices), own(d, tile.vertices), own(l.feature, l.vertices)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

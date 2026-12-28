@@ -149,9 +149,10 @@ function recordAt(
 }
 
 /**
- * `t` の年に、記録 `feature` を上位領域の下に居る下位領域に数えるか。集約地物の記録は、その地物がその年に存在するときだけ
- * 数える（下位領域が全部居ない年の集約地物は、記録が上位領域を指して残っていても、その下に居ない。存続期間の編集は
- * その記録を切らない。開発ガイド §5.114）。ほかの記録は、記録があれば数える。`existence` は、その記録の存在の索引。
+ * `t` の年に、記録 `feature` を上位領域の下に属する下位領域として数えるかどうか。集約地物の記録は、その地物がその年に
+ * 存在するときだけ数える（下位領域がすべて存在しない年の集約地物は、記録が上位領域を指して残っていても、その下には
+ * 属さない。存続期間の編集はその記録を切らない。開発ガイド §5.114）。ほかの記録は、記録があれば数える。`existence`
+ * は、その記録の存在の索引。
  */
 function countsAsChildAt(existence: ExistenceIndex, feature: Feature, t: TimePoint): boolean {
   return feature.kind !== FEATURE_KIND.Aggregate || insideAny(t, existenceIntervals(existence, feature.id), existence.calendar);
@@ -187,7 +188,7 @@ function underIntervals(history: FeatureHistory | undefined, existence: Existenc
   return merged;
 }
 
-/** 前の側で、上位領域の下に居る年が変わった下位領域と、その区間（居なくなった区間か、延びた区間）。 */
+/** 前の側で、上位領域の下に属する年が変わった下位領域と、その区間（属さなくなった区間か、延びた区間）。 */
 interface FrontChange {
   readonly childId: FeatureId;
   readonly intervals: readonly TimeInterval[];
@@ -255,9 +256,9 @@ function landPieceOf(feature: LeafFeature, store: VertexStore): LandPiece | unde
 }
 
 /**
- * `t` の年に `id`（`index` の記録。`existence` はその存在の索引）とその下にある末端地物の土地。`leafStays` を渡すと、それが真の末端地物は入れない
- * （編集の前の記録を辿って、編集の後に居なくなったものだけを集める。居る末端地物は、所属だけが変わったか最上位として
- * 残るもので、土地は空いていない）。
+ * `t` の年に `id`（`index` の記録。`existence` はその存在の索引）とその下にある末端地物の土地。`leafStays` を渡すと、
+ * それが真の末端地物は含めない（編集前の記録を辿って、編集後に存在しなくなったものだけを集める。残っている
+ * 末端地物は、所属だけが変わったか最上位として残るものであり、土地は空いていない）。
  */
 function landUnder(
   id: FeatureId,
@@ -327,7 +328,7 @@ type SpanPlan =
       readonly vertices: readonly Vertex[];
     }
   | {
-      /** 直轄領の記録を落とす（延びてきた下位領域が直轄領を覆い尽くす。上位領域は集約地物のまま）。 */
+      /** 直轄領の記録を削除する（延びてきた下位領域が直轄領を覆い尽くす場合。上位領域は集約地物のまま）。 */
       readonly kind: 'drop';
       readonly span: TimeInterval;
       readonly directDomainId: FeatureId;
@@ -393,10 +394,10 @@ function kidsAt(
 }
 
 /**
- * `t` の年に `parentId` を上位領域に書いている集約地物の記録のうち、編集の後に存在せず、編集の前にも存在しなかったもの
- * （この編集が触っていない記録）があるか。あれば、その年の `parentId` は 1 枚の面に戻さない（先頭の注記）。この編集で
- * 存在しなくなった集約地物の記録は数えない（1 枚の面に戻すときに切る。{@link cutAbsentAggregatesUnder}）。
- * `existedBefore`・`existence` は、編集の前と後の記録の存在の索引。
+ * `t` の年に `parentId` を上位領域に指定している集約地物の記録のうち、編集の後に存在せず、編集の前にも
+ * 存在しなかったもの（この編集で変更していない記録）があるか。あれば、その年の `parentId` は 1 枚の面に戻さない
+ * （先頭の注記）。この編集で存在しなくなった集約地物の記録は数えない（1 枚の面に戻すときに切る。
+ * {@link cutAbsentAggregatesUnder}）。`existedBefore` と `existence` は、編集の前と後の記録の存在索引。
  */
 function untouchedAggregatePointsAt(
   index: HistoryIndex,
@@ -451,8 +452,8 @@ function soleDirectDomainAt(
 }
 
 /**
- * `t` の年に `parentId` を上位領域として指す記録を、直轄領とそれ以外に分ける（上位領域の記録が無い年も答える）。その年に
- * 存在しない集約地物（{@link countsAsChildAt}）は入れない。`existence` は、記録 `index` の存在の索引。
+ * `t` の年に `parentId` を上位領域として参照する記録を、直轄領とそれ以外に分ける（上位領域の記録が無い年も返す）。
+ * その年に存在しない集約地物（{@link countsAsChildAt}）は含めない。`existence` は、記録 `index` の存在の索引。
  */
 function pointingAt(
   index: HistoryIndex,
@@ -524,9 +525,10 @@ function planSpan(
 ): SpanPlan | undefined {
   const { calendar } = existence;
   const t = span.start;
-  // 編集の前に上位領域が解散していた年（集約地物の記録が終わった後の年）には触らない。その年の下位領域は最上位と読まれて
-  // いて、上位領域の下に居なかった。直轄領だった面も、ふつうの最上位の地物として存在している（`hierarchy/existence.ts` の
-  // 決まり 3 の (c)）。触ると、その面の記録を落とし、終わらせた上位領域の記録を差し込む（B656）。
+  // 編集の前に上位領域が解散していた年（集約地物の記録が終わった後の年）は処理しない。その年の下位領域は最上位と
+  // 扱われていて、上位領域の下にいなかった。直轄領だった面も、ふつうの最上位の地物として存在している
+  // （`hierarchy/existence.ts` の決まり 3 の (c)）。処理すると、その面の記録を削除し、終わらせた上位領域の記録を
+  // 挿入してしまう（B656）。
   if (insideAny(t, dissolvedIntervalsOf(existedBefore, parentId), calendar)) return undefined;
   const now = kidsAt(after, parentId, t, existence);
   // 編集の前から直轄領だけを持つ集約地物だった年には触らない。
@@ -552,8 +554,8 @@ function planSpan(
     if (freed.length > known) return undefined;
     if (interval.end !== null && kidsAt(before, parentId, interval.end, existedBefore)?.others.length === 0) return undefined;
   }
-  // 返す土地が無く、直轄領もその年に上位領域の下に居ない（ほかの上位領域の下や最上位へ移した）なら、元の土地は外にあるので、
-  // 上位領域を 1 枚の面に戻さない（戻すと重なる）。
+  // 返す土地がなく、直轄領もその年に上位領域の下にいない（ほかの上位領域の下や最上位へ移した）なら、元の土地は
+  // 外にあるので、上位領域を 1 枚の面に戻さない（戻すと重なる）。
   if (onlyNeverUnder && now?.directDomains.length !== 1) return undefined;
   let recordedDomain = soleDirectDomainAt(after, now?.directDomains ?? [], t, calendar);
   // 下位領域が全域を覆っていて直轄領が無く、ほかの下位領域が残る年は、返す土地を新しい直轄領にする。
@@ -564,11 +566,12 @@ function planSpan(
   if (restoresLeaf) {
     // 直轄領が 2 つある年は今のまま触らない。
     if ((now?.directDomains.length ?? 0) !== 0) return undefined;
-    // この編集が触っていない集約地物の記録が上位領域を指して残る年も、1 枚の面に戻さない（その記録を切らない）。
+    // この編集で変更していない集約地物の記録が上位領域を指したまま残る年も、1 枚の面に戻さない（その記録を
+    // 切らない）。
     if (untouchedAggregatePointsAt(after, parentId, t, existedBefore, existence)) return undefined;
-    // 上位領域の記録が無い年に、上位領域を指す直轄領の記録だけが残るなら、その土地を 1 枚の面に合わせ、記録は落とす
-    // （残すと、後で上位領域をその年へ延ばしたときに、直轄領だけを持つ集約地物になって州の所が空く）。その年に上位領域を指す下位領域が残る年は
-    // 触らない（作り替え Q2-12a の側の仕事）。
+    // 上位領域の記録がない年に、上位領域を指す直轄領の記録だけが残るなら、その土地を 1 枚の面に合わせ、記録は削除する
+    // （残すと、後で上位領域をその年へ延ばしたときに、直轄領だけを持つ集約地物になって州の所が空く）。その年に
+    // 上位領域を指す下位領域が残る年は処理しない（作り替え Q2-12a 側の処理）。
     const pointing = now === undefined ? pointingAt(after, parentId, t, existence) : undefined;
     if (pointing !== undefined && (pointing.others.length > 0 || pointing.directDomains.length > 1)) return undefined;
     if (pointing?.directDomains.length === 1) {
@@ -583,7 +586,8 @@ function planSpan(
     neighbours: citedVertices(recordedShapesAt(neighbourIds, recordedDomain?.id, t, after, calendar)),
     leaving: citedVertices(freed),
   };
-  // 基準は、この年を含む居なくなった続きの始まりより前の 1 枚の面を、この年の頂点に合わせたもの。
+  // 基準は、この年を含むいなくなった連続区間の始まりより古い年の 1 枚の面を、この年の頂点に
+  // 合わせたもの。
   const lossStart = lossStartOf(losses, t, calendar);
   const recorded = lossStart === undefined ? undefined : latestLeafBefore(after, parentId, lossStart, calendar);
   const base = recorded === undefined ? undefined : fitShapeToYear(recorded, year, minted.at);
@@ -610,7 +614,8 @@ function planSpan(
     }
   }
   const returning = !isEmptyLand(freedLand);
-  // この編集が触っていない集約地物の記録が上位領域を指して残る年は、ほかの下位領域が残る年と同じに、集約地物のままにする。
+  // この編集で変更していない集約地物の記録が上位領域を指したまま残る年は、ほかの下位領域が残る年と同じように、
+  // 集約地物のままにする。
   const toLeaf = others.length === 0 && !untouchedAggregatePointsAt(after, parentId, t, existedBefore, existence);
   if (!returning && (!toLeaf || recordedDomain === undefined)) return undefined;
 
@@ -627,12 +632,12 @@ function planSpan(
     if (merged.kind !== 'ok') return undefined;
     land = merged.land;
   }
-  // 居なくなった州の土地が基準の面の中に無いか、境の丸めでできた細い片だけなら、何も返さない。
+  // いなくなった州の土地が基準の面の中にないか、境の丸めでできた細い断片だけなら、何も返さない。
   if (recordedDomain === undefined && sameLand(land, EMPTY_LAND)) return undefined;
   const leafOf = ({ shape, store }: RecordedShape): SpanPlan => {
     const plan = { kind: 'leaf' as const, span, ...(recordedDomain === undefined ? {} : { directDomainId: recordedDomain.id }), shape, vertices: verticesOfShape({ shape, store }) };
     if (now !== undefined || recorded === undefined) return plan;
-    // 国の記録がその年に無い（州より新しい年に始まる）なら、記録そのものを差し込む。名前・色などは編集の前のその年の
+    // 国の記録がその年にない（州より新しい年に始まる）なら、記録そのものを挿入する。名前・色などは編集の前のその年の
     // 記録（集約地物）から引き継ぐ。
     const self = recordAt(before, parentId, t, calendar)?.feature ?? recorded.feature;
     return { ...plan, insertFeature: createLeafFeature(parentId, self.attributes, self.color, shape, commonOptionalOf(self)) };
@@ -642,8 +647,8 @@ function planSpan(
     if (base !== undefined && baseLand !== undefined && sameLand(land, baseLand)) return leafOf(base);
     if (!returning) return leafOf(directDomain);
   }
-  // 使い回す頂点: 基準の 1 枚の面の頂点を先に置く（国の元の角が州の頂点の id にならず、隣との共有を保つ）。基準の外周との
-  // 交点（州がはみ出していた所の境）は、新しく採番する（B193 の交点と同じ）。
+  // 使い回す頂点: 基準の 1 枚の面の頂点を優先する（国の元の角が州の頂点の id にならず、隣との共有を保つ）。基準の
+  // 外周との交点（州がはみ出していた所の境）は、新しく採番する（B193 の交点と同じ）。
   const reuse = [
     ...baseVertices,
     ...ddVertices,
@@ -726,10 +731,10 @@ interface MintedVertices {
   readonly ids: ReadonlySet<VertexId>;
   readonly at: (place: WorldCoordinate) => Vertex;
   /**
-   * 地物 `ownerId`（`index` の記録を持つ）の `at` の年の形を組む。輪の id は、直轄領の形を書き換えるとき
-   * （`directDomain` がその地物）は、その年の輪のものを先に、次に、その地物がほかの年に持つ輪のものを使う。上位領域を
-   * 1 枚の面に戻すときは、上位領域がほかの年に持つ輪のものを先に、次に直轄領のものを使う（B683。頂点の削除は同じ地物の
-   * 記録の間だけで反映するので、書く先の地物の輪が先）。
+   * 地物 `ownerId`（`index` の記録を持つ）の `at` の年の形を組み立てる。輪の id は、直轄領の形を書き換えるとき
+   * （`directDomain` がその地物）は、その年の輪のものを優先し、次にその地物がほかの年に持つ輪のものを使う。上位領域を
+   * 1 枚の面に戻すときは、上位領域がほかの年に持つ輪のものを優先し、次に直轄領のものを使う（B683。頂点の削除は同じ
+   * 地物の記録の間だけで反映されるため、書き込み先の地物の輪を優先する）。
    */
   readonly build: (
     land: Land,
@@ -888,9 +893,9 @@ function insertRecords(series: AnchorSeries, ownerId: FeatureId, plans: readonly
 }
 
 /**
- * 上位領域 `parentId` の系列と直轄領の系列に、片ごとの記録を書く。上位領域を 1 枚の面に戻した片では、その上位領域を指す、
- * この編集で存在しなくなった集約地物の記録を切る（{@link cutAbsentAggregatesUnder}）。`existence` は、記録 `histories` の
- * 存在の索引、`existedBefore` は、編集の前の記録の存在の索引。
+ * 上位領域 `parentId` の系列と直轄領の系列に、区間ごとの記録を書く。上位領域を 1 枚の面に戻した区間では、その
+ * 上位領域を指す、この編集で存在しなくなった集約地物の記録を切る（{@link cutAbsentAggregatesUnder}）。`existence` は
+ * 記録 `histories` の存在索引、`existedBefore` は編集前の記録の存在索引。
  */
 function applyPlans(
   histories: readonly FeatureHistory[],
@@ -956,8 +961,8 @@ function applyPlans(
 }
 
 /**
- * 編集の前 `before` と後 `after` の記録を比べ、前の側の年に上位領域の下から居なくなった下位領域の土地を上位領域へ
- * 返す（先頭の注記）。何も無ければ `after` をそのまま返す。`avoidIds` は新しく生まれる角の採番で避ける、記録には無い id
+ * 編集の前 `before` と後 `after` の記録を比べ、より古い年に上位領域の下からいなくなった下位領域の土地を上位領域へ返す
+ * （先頭の注記）。何もなければ `after` をそのまま返す。`avoidIds` は新しく生まれる角の採番で避ける、記録にはない id
  * （吸着の書き置きが指す頂点。B213）。
  */
 export function returnLandToParents(
@@ -972,8 +977,8 @@ export function returnLandToParents(
   const mint = lazyMint({ histories: after }, avoidIds);
   const crossings: Crossing[] = [];
   const done = new Set<FeatureId>();
-  // 上位領域を 1 つずつ、下の段から書く。国を 1 枚の面に戻すと、その国はその年に存在するので、その上の連合は国を失わない。
-  // 記録を書いたら、その記録で居なくなった区間を数え直す。
+  // 上位領域を 1 つずつ、下位から書く。国を 1 枚の面に戻すと、その国はその年に存在するので、その上の連合は国を
+  // 失わない。記録を書いたら、その記録でいなくなった区間を数え直す。
   let current = after;
   let read: { readonly index: HistoryIndex; readonly existence: ExistenceIndex; readonly losses: ReadonlyMap<FeatureId, readonly FrontChange[]> } | undefined;
   for (;;) {
@@ -990,8 +995,8 @@ export function returnLandToParents(
     const absentDirectDomain = absentDirectDomainOf(current, parentId, mint, calendar);
     const written = rewriteFrontSpans(current, afterIndex, new Map([[parentId, losses.get(parentId)!]]), beforeIndex, existedBefore, existence, existedBefore, mint, (front) => {
       const { span } = front;
-      // 上位領域を指す集約地物の記録の境と、その集約地物が編集の前後に存在する年の境でも割る（1 枚の面に戻すかを、片の
-      // 始まりの年で決めるので。{@link untouchedAggregatePointsAt}）。
+      // 上位領域を指す集約地物の記録の境と、その集約地物が編集の前後に存在する年の境でも区切る（1 枚の面に
+      // 戻すかどうかを区間の始まりの年で決めるため。{@link untouchedAggregatePointsAt}）。
       for (const id of aggregatesPointingWithin(afterIndex, parentId, span, calendar)) {
         front.cutAt(afterIndex.get(id)?.series);
         front.cutAtEnds(existenceIntervals(existedBefore, id));
@@ -1000,7 +1005,8 @@ export function returnLandToParents(
       const outlineIds = new Set<VertexId>();
       for (const id of front.moved) addCitedIds(beforeIndex, id, span, calendar, outlineIds);
       for (const c of front.kids) addCitedIds(afterIndex, c, span, calendar, outlineIds);
-      // 境の頂点を引く隣の記録の境でも割る（隣の角が動いた・境に頂点が足された年から別の記録にする）。
+      // 境の頂点を参照する隣の記録の境でも区切る（隣の角が動いた年や境に頂点が足された年から別の
+      // 記録にする）。
       const recorded = latestLeafBefore(afterIndex, parentId, span.start, calendar);
       for (const ring of recorded?.shape.rings ?? []) for (const v of ring.vertexIds) outlineIds.add(v);
       const neighbourIds = leavesCitingWithin(outlineIds, span, parentId, afterIndex, calendar);
@@ -1052,8 +1058,9 @@ interface Crossing {
 }
 
 /**
- * 書いた形が引く、新しく採番した交点だけを、残る面の辺の途中にも入れる（技術方針 §6.24）。もとから片側だけが引いていた
- * 頂点は対象にしない。ほかの上位領域の形も全部書いてから入れる（後の記録が細分を上書きしないようにする）。
+ * 書いた形が参照する、新しく採番した交点だけを、残る面の辺の途中にも入れる（技術方針 §6.24）。もとから片側だけが
+ * 参照していた頂点は対象にしない。ほかの上位領域の形も全部書いてから入れる（後の記録が細分化を
+ * 上書きしないようにする）。
  */
 function shareCrossings(histories: readonly FeatureHistory[], crossings: readonly Crossing[], calendar: Calendar): readonly FeatureHistory[] {
   let out = histories;
@@ -1163,7 +1170,10 @@ function rewriteFrontSpans(
   return { histories, crossings };
 }
 
-/** 上位領域 `parentId` の 1 つの片で、延びてきた下位領域の所を直轄領から引く記録を決める（書かないなら undefined）。 */
+/**
+ * 上位領域 `parentId` の 1 つの区間で、延びてきた下位領域の部分を直轄領から引く記録を決める（書かないなら
+ * undefined）。
+ */
 function planCarve(
   parentId: FeatureId,
   span: TimeInterval,
@@ -1174,7 +1184,8 @@ function planCarve(
 ): SpanPlan | undefined {
   const { calendar } = existence;
   const t = span.start;
-  // 上位領域の記録が無い年も、直轄領の記録から引く（上位領域が戻ったときに、延びてきた下位領域と重ならない）。
+  // 上位領域の記録がない年も、直轄領の記録から引く（上位領域が戻ったときに、延びてきた下位領域と
+  // 重ならないようにするため）。
   const kids = recordAt(after, parentId, t, calendar) === undefined
     ? pointingAt(after, parentId, t, existence)
     : kidsAt(after, parentId, t, existence);

@@ -41,9 +41,8 @@ const ATTRS = new Set(UI_TEXT_ATTRIBUTES);
 const DISABLE = /eslint-disable-next-line\s+no-restricted-syntax/;
 
 /**
- * 「出さない」と決めた語（用語集で定義された語に置き換えた旧称など）。所有者が語を決めたら
- * 1 行ずつ足す。
- * 表の中にその語が残っていたら下の検査が赤くなる。
+ * 「出さない」と決めた語（用語集で定義された語に置き換えた旧称など）。所有者が語を決めたら 1 行ずつ
+ * 追加する。表の中にその語が残っていたら下の検査が失敗する。
  */
 const FORBIDDEN_TERMS: readonly { readonly term: string; readonly reason: string }[] = [
   {
@@ -125,7 +124,8 @@ const ALL_FILES = sourceFiles(srcRoot);
 
 describe('文言の表の外に、利用者に見える文字列を直書きしない（ソース走査）', () => {
   it('走査そのものが当たる（日本語の文字列・テンプレートの部品・JSX の本文・属性の直書き）', () => {
-    // 走査が何も拾えない壊れ方（文字の範囲の綴り違いなど）で、下の検査が黙って緑にならないように。
+    // 走査が何も検出できない不具合（文字範囲の書き誤りなど）で、下の検査が誤って
+    // 成功しないようにするための確認。
     const sample = [
       "const a = '日本語';",
       'const b = `${x}の島`;',
@@ -178,16 +178,16 @@ describe('文言の表の外に、利用者に見える文字列を直書きし�
   it('ESLint の設定が同じ規則（文字の範囲・表・除外）を読んでいる', () => {
     const config = readSourceText(join(repoRoot, 'eslint.config.js'));
     expect(config).toContain("from './scripts/ui-text-rule.mjs'");
-    // 同じ規則に、写しの禁止など別の条件を後ろへ足してよい（足すたびにこの検査を落とさない）。見るのは、
-    // 規則の条件の先頭が文言の表の条件であること。
+    // 同じ規則に、写しの禁止など別の条件を後ろへ追加してよい（追加するたびにこの検査を失敗させない）。
+    // 確認するのは、規則の条件の先頭が文言の表の条件であること。
     expect(config).toMatch(/'no-restricted-syntax': \[\s*'error',\s*\.\.\.uiTextRestrictedSyntax\(\)/);
     expect(config).toContain('ignores: [...UI_TEXT_TABLE_FILES, ...UI_TEXT_EXEMPT_FILES]');
     expect(UI_TEXT_TABLE_FILES.length).toBeGreaterThan(0);
   });
 
   it('`○○-strings.ts` / `○○-messages.ts` の表は何も読み込まない（読み込む側との import の輪を作らない）', () => {
-    // 表を読み込む module を表自身が読み込むと、どちらが先に評価されるかで
-    // 「初期化前の参照」になる（型の検査では見つからず、実行して初めて落ちる）。
+    // 表を読み込む module を表自身が読み込むと、評価順によって「初期化前の参照」エラーになる
+    // （型検査では見つからず、実行時に初めて失敗する）。
     const offenders: string[] = [];
     for (const file of ALL_FILES.filter((f) => /-(strings|messages)\.ts$/.test(f))) {
       const sf = ts.createSourceFile(file, readSourceText(join(repoRoot, file)), ts.ScriptTarget.Latest, true);

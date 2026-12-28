@@ -35,7 +35,7 @@ it.each([
   const project: DomainProject = {
     ...empty,
     histories: [history('face', [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])],
-    uiSettings: { ...empty.uiSettings!, project: { ...empty.uiSettings!.project, zoomMin: 2, zoomMax: 2 } },
+    uiSettings: { ...empty.uiSettings!, project: { ...empty.uiSettings.project, zoomMin: 2, zoomMax: 2 } },
   };
   const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
   await app.moveTo(1100);

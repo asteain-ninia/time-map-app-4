@@ -87,8 +87,8 @@ function unsavedDialog(page: Page) {
 }
 
 /**
- * main プロセスの標準エラーを集める（close ガードの判断は `console.warn` でここへ出る）。
- * 標準エラーの管はプロセスの外にあるので、アプリが終わったあとでも読める。
+ * main プロセスの標準エラー出力を集める（close ガードの判断は `console.warn` でここへ出る）。標準
+ * エラー出力のパイプはプロセスの外にあるので、アプリが終わったあとでも読める。
  */
 function collectMainLog(mainProcess: ChildProcess): () => string {
   const stderr = mainProcess.stderr;
@@ -211,8 +211,8 @@ test.describe('FR-107 終了確認ガード（close ブリッジ）', { annotati
       await commitOneFace(page); // 実編集 → projectDirty
       await expect(unsavedDialog(page)).toBeHidden();
 
-      // 開始したが commit しないナビゲーション（webContents.stop で中断）。旧実装なら
-      // これで rendererLoaded が恒久 false になり、次の close が確認を省略して閉じた。
+      // 開始したが commit しないナビゲーション（webContents.stop で中断）。旧実装ならこれで
+      // rendererLoaded が常に false のままになり、次の close で確認が省略されて閉じていた。
       await startAndAbortNavigation(app);
       // 元 document（App）は生き残っている（中断ナビは現 document を破棄しない）。
       await expect(page.getByTestId('app-shell')).toBeVisible();

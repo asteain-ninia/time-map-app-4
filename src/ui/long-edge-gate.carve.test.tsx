@@ -119,9 +119,9 @@ function ringOfNamed(root: DomainRoot, year: number, name: string): string {
 }
 
 /**
- * 三角形 A（a0・a1・a2）の角 a1 を、100 年に B の角 b0 へ吸着してある記録。B は 500 年から経度 `b0Later` 度の辺りに
- * あるので、A の 100 年からの角 b0 は、500 年から B と一緒にそこへ動く（A の 500 年の辺は 180 度未満）。50 年の A は
- * まだ a1 を持つ。
+ * 三角形 A（a0・a1・a2）の角 a1 を、100 年に B の角 b0 へ吸着させたデータ。B は 500 年から経度 `b0Later` 度の
+ * 辺りにあるので、100 年から A の角となっている b0 は、500 年から B と一緒にそこへ動く（A の 500 年の辺は 180
+ * 度未満）。50 年の A はまだ a1 を持つ。
  */
 function snappedTriangle(b0Later: number): DomainRoot {
   const a = [['a0', 0, 0], ['a1', 20, 0], ['a2', 9, 20]] as const;

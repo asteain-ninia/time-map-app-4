@@ -23,19 +23,19 @@
 import { validateImageDescriptor, MAX_BASE_MAP_IMAGE_BYTES } from '../../domain/basemap/index';
 
 /**
- * 許容されるベースマップ画像ファイルサイズの上限（バイト数、64 MB）。
- * この検査とメインプロセス側の読み込み前上限（ipc-handlers.handleOpenImage）が同じ上限を
- * 共有できるよう、ドメイン層から再エクスポートしている（単一真実源、教訓 5.29）。
- * シェル層がレンダラーや UI 層に依存せずに参照できるよう、値はドメイン層に置いている。
+ * 許容されるベースマップ画像ファイルサイズの上限（バイト数、64 MB）。この検査とメインプロセス側の
+ * 読み込み前上限（ipc-handlers.handleOpenImage）が同じ上限を共有できるよう、ドメイン層から再
+ * エクスポートしている（単一の情報源、教訓 5.29）。シェル層がレンダラーや UI 層に依存せずに
+ * 参照できるよう、値はドメイン層に置いている。
  */
 export { MAX_BASE_MAP_IMAGE_BYTES };
 
 /**
- * 許容されるデコード後の総ピクセル数（幅 × 高さ）の上限。
- * 受け入れる最大の全世界 2:1 正距円筒図法マップである 16384×8192 は RGBA で約 512 MB になり、
- * これがレンダラーが妥当に保持できる上限である。ドメイン層の軸ごとの上限 MAX_IMAGE_DIMENSION_PX
- * （32768）だけでは 32768×16384（RGBA で約 2 GB）を通してしまうため、総ピクセル数の上限によって
- * 軸ごとの上限では防げないデコード爆弾を防御する。
+ * 許容されるデコード後の総ピクセル数（幅 × 高さ）の上限。受け入れる最大の全世界 2:1 正距円筒図法
+ * マップである 16384×8192 は RGBA で約 512 MB になり、これがレンダラーが無理なく保持できる
+ * 上限である。ドメイン層の軸ごとの上限 MAX_IMAGE_DIMENSION_PX（32768）だけでは 32768×16384（RGBA
+ * で約 2 GB）を通してしまうため、総ピクセル数の上限によって、軸ごとの上限では防げないデコード爆弾を
+ * 防ぐ。
  */
 export const MAX_BASE_MAP_IMAGE_PIXELS = 16384 * 8192;
 
@@ -166,9 +166,9 @@ function checkedDimensions(
   dims: { widthPx: number; heightPx: number },
   mimeType: BaseMapImageMime,
 ): BaseMapImageCheck {
-  // 軸ごとの上限はドメイン自身の境界検証関数（MAX/MIN_IMAGE_DIMENSION_PX。
-  // ベースマップ差し替えフローでも使う単一真実源、教訓 §4）で検査する。
-  // ヘッダーから解析した値は常に有限の整数であるため、失敗し得るのは範囲検査のみである。
+  // 軸ごとの上限はドメイン自身の境界検証関数（MAX/MIN_IMAGE_DIMENSION_PX。ベースマップ差し替え
+  // フローでも使う単一の情報源、教訓 §4）で検査する。ヘッダーから解析した値は常に有限の
+  // 整数であるため、失敗し得るのは範囲検査のみである。
   const validated = validateImageDescriptor({
     widthPx: dims.widthPx,
     heightPx: dims.heightPx,

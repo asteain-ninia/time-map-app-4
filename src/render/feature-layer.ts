@@ -50,6 +50,7 @@ import type {
   PlacedNamePrimitive,
   PointPrimitive,
   PolygonShapePrimitive,
+  StrokeHalo,
   WorldShapeOutline,
 } from './map-renderer';
 import { nameColors } from './name-color';
@@ -61,10 +62,10 @@ import { MAX_WRAP_REPLICAS, screenToWorld, toWorldPoint } from './vtransform';
 // --- 単一の画面サイズ源（FR-17 / 教訓 5.30） --------------------------------
 
 /**
- * 画面座標で固定するすべてのサイズを保持する唯一の場所（FR-17 単一真実源）。
- * レンダラーはこれらをズーム倍率によらず一定に保つ。点の半径、折れ線および外周線の幅、
- * すべてのラベルのフォントはいずれも CSS px で表し、`camera.zoom` は掛けない。
- * 1 つの値を共有することで、種別ごとのずれを防ぐ（教訓 5.30 過少共有の戒め）。
+ * 画面座標で固定するすべてのサイズを保持する 1 か所（FR-17）。レンダラーはこれらをズーム
+ * 倍率によらず一定に保つ。点の半径、折れ線および外周線の幅、すべてのラベルのフォントはいずれも CSS
+ * px で表し、`camera.zoom` は掛けない。1 つの値を共有することで、種別ごとのずれを防ぐ（教訓 5.30
+ * 過少共有の戒め）。
  */
 export interface ScreenSizes {
   /** 点マーカーの半径（CSS px、FR-17 / FR-18）。 */
@@ -157,21 +158,21 @@ export interface EvaluatedLine {
 /** 地物の名前。 */
 type NamePrimitive = LabelPrimitive | PlacedNamePrimitive;
 
-/** 名前が重なるときの役割。選んだ地物の名前を残し、その上位領域と下位領域の名前を出さない。 */
-export const NAME_ROLE = {
+/** 選んだ地物から見た役割。選んだ面の輪郭に白い線を敷くときと、重なる名前のどれを残すかを決めるときに使う。 */
+export const SELECTION_ROLE = {
   Selected: 'selected',
   Ancestor: 'ancestor',
   Descendant: 'descendant',
 } as const;
 
-export type NameRole = (typeof NAME_ROLE)[keyof typeof NAME_ROLE];
+export type SelectionRole = (typeof SELECTION_ROLE)[keyof typeof SELECTION_ROLE];
 
 /**
- * 選択した時間における評価済みの面情報（末端地物または集約地物、FR-20 / FR-35）。
- * `shape` は単一の解決済み形状である（教訓 5.29）。末端地物では自身のリングであり、
- * 集約地物では U08 が導出した和集合である（互いに離れた複数の領域からなる場合がある。教訓 5.1。
- * 1 つも落とさずここに含める）。各要素は `[領土リング, ...穴リング]` の形をとり、
- * 飛び地は独立した要素（別の領土リング）になる。
+ * 選択した時間における評価済みの面情報（末端地物または集約地物、FR-20 / FR-35）。`shape` は
+ * 解決済みの 1 つの形状である（教訓 5.29）。末端地物では自身のリングであり、集約地物では U08 で
+ * 求めた和集合である（互いに離れた複数の領域からなる場合がある。教訓 5.1。1 つも落とさずここに
+ * 含める）。各要素は `[領土リング, ...穴リング]` の形をとり、飛び地は独立した要素（別の領土リング）
+ * になる。
  */
 export interface EvaluatedArea {
   readonly kind: 'area';
@@ -184,10 +185,10 @@ export interface EvaluatedArea {
   readonly world?: WorldArea;
   readonly style: FeatureStyle;
   readonly label: string;
-  /** 選択の色で描くか。強調された地物でも真になるので、選んだ地物かどうかは {@link nameRole} で見る。 */
+  /** 選択の色で描くか。強調された地物でも真になるので、選んだ地物かどうかは {@link selectionRole} で見る。 */
   readonly selected: boolean;
   /** 選んだ地物と、その上位領域・下位領域にだけある。 */
-  readonly nameRole?: NameRole;
+  readonly selectionRole?: SelectionRole;
 }
 
 export type EvaluatedFeature = EvaluatedPoint | EvaluatedLine | EvaluatedArea;
@@ -357,11 +358,11 @@ function computeShapeRect(shape: GeoMultiPolygon): WorldRect | undefined {
 }
 
 /**
- * 評価済み地物の形状が表示領域の矩形と交差するかどうかを返す（視野外クリッピング、
- * 受け入れ基準 5 / 教訓 5.3 操作対象は表示状態に限定）。
- * 形状を持たない地物（空の線情報・空の面情報）は表示対象にしない（教訓 5.18: クラッシュではなく非
- * 存在として扱う）。集約地物の派生形状は、U08 での解決後の外接矩形でクリッピングする（仕様の「視野
- * 外クリッピング」: 集約は U08 解決後の bbox）。
+ * 評価済み地物の形状が表示領域の矩形と交差するかどうかを返す（視野外クリッピング、受け入れ基準 5 /
+ * 教訓 5.3 操作対象は表示状態に限定）。形状を持たない地物（空の線情報・空の面情報）は
+ * 表示対象にしない（教訓 5.18: クラッシュさせず、無いものとして扱う）。集約地物の派生形状は、U08
+ * での解決後の外接矩形でクリッピングする（仕様の「視野外クリッピング」: 集約は U08 解決後の
+ * bbox）。
  */
 export function featureIntersectsViewport(feature: EvaluatedFeature, view: WorldRect): boolean {
   switch (feature.kind) {
@@ -384,10 +385,10 @@ export function featureIntersectsViewport(feature: EvaluatedFeature, view: World
  * クリッピング用の `WorldRect` を、現在のズーム倍率で世界座標の度数に換算した画面座標の余白分だけ
  * 広げる（Codex medium #4）。元の表示領域の矩形はピクセル中心の範囲そのものであるため、
  * `pointRadiusPx` の点、`strokeWidthPx` の線、または数 px はみ出して描画されるラベルは一部が
- * 見えていてもクリッピングされて突然消える可能性がある。
- * 画面固定の描画の最大の半幅（点の半径、線幅の半分、およびラベル用の小さな余裕）をズーム倍率で
- * 割った分だけ矩形を広げ、境界をまたぐ地物が完全に画面外へ出るまで描画されるようにする。
- * 純粋関数であり、`zoom <= 0` のときは矩形をそのまま返す（不正なフレームは上流で扱う）。
+ * 見えていてもクリッピングされて突然消える可能性がある。画面固定で描画される要素の最大の半幅（点の
+ * 半径、線幅の半分、およびラベル用の小さな余裕）をズーム倍率で割った分だけ矩形を広げ、境界をまたぐ
+ * 地物が完全に画面外へ出るまで描画されるようにする。純粋関数であり、`zoom <= 0` のときは
+ * 矩形をそのまま返す（不正なフレームは上流で扱う）。
  */
 export function inflateViewRect(
   view: WorldRect,
@@ -395,9 +396,9 @@ export function inflateViewRect(
   zoom: number,
 ): WorldRect {
   if (!Number.isFinite(zoom) || zoom <= 0) return view;
-  // いずれかの地物が基準点からはみ出して描画し得る画面固定の最大半幅。
-  // 点の半径、線幅の半分、および画面端のすぐ外側に基準点があるラベルを落とさないための大まかな
-  // ラベル幅の余裕を含める（FR-86 ラベル境界）。
+  // いずれかの地物が基準点からはみ出して描画される可能性がある、画面固定の最大の半幅。点の半径、
+  // 線幅の半分、および画面端のすぐ外側に基準点があるラベルを落とさないための大まかなラベル幅の
+  // 余裕を含める（FR-86 ラベル境界）。
   const LABEL_BOUND_PX = 64;
   const marginPx = Math.max(
     sizes.pointRadiusPx,
@@ -485,8 +486,8 @@ export function simplifyRing(ring: GeoRing, toleranceDeg: number): GeoRing {
   const last = ring[lastIndex]!;
   const kept: GeoRing[number][] = [first];
   let anchor = first;
-  // 内側の頂点だけを走査する。クロージング線を必ず保つため、末尾頂点はループの後で強制的に追加する
-  // （上の契約を参照）。
+  // 内側の頂点だけを走査する。閉じる線を必ず保つため、末尾頂点はループの後で強制的に追加する（上の
+  // 仕様を参照）。
   for (let i = 1; i < lastIndex; i += 1) {
     const c = ring[i]!;
     const dlon = c.lon - anchor.lon;
@@ -613,6 +614,13 @@ export function activeColor(style: FeatureStyle, selected: boolean): string {
 }
 
 /**
+ * 選択中の面の輪郭。塗りの色替えだけでは、下絵や隣の面と近い色のときに見分けにくいので、線を太くし、下に
+ * 白い線を敷く。色はデータなので変えない。幅は CSS px。
+ */
+const SELECTED_STROKE_EXTRA_PX = 1;
+const SELECTED_STROKE_HALO: StrokeHalo = { color: 'rgba(255, 255, 255, 0.9)', widthPx: 5.5 };
+
+/**
  * 地物の名前の文字色と縁取り色。面情報・線情報・点情報で共通にする。
  * 地物と同じ色にすると、面の上（HB3-26）でも海や同色の面の上（B595）でも読めないため、
  * 濃い文字に明るい縁取りを付ける。縁取りは描画側が文字の下に描く。
@@ -734,9 +742,9 @@ const ringWorldPointsCache = new WeakMap<GeoRing, Map<number, WorldPoint[]>>();
 
 /**
  * 元の `GeoRing` を LOD 許容誤差 `toleranceDeg` で変換した `WorldPoint[]` を返す。
- * `(ring, tolerance)` でキャッシュし、同じズーム区分で変更のないリングがフレームをまたいで同じ配列
- * 参照を再利用できるようにする。これによりレンダラーの `lonSpanCache` が当たる。
- * 返り値は `ringToWorldPoints(simplifyRing(ring, toleranceDeg))` と完全に同一である。
+ * `(ring, tolerance)` でキャッシュし、同じズーム区分で変更のないリングについては、
+ * フレームをまたいで同じ配列参照を再利用できるようにする。これによりレンダラーの `lonSpanCache` が
+ * ヒットする。返り値は `ringToWorldPoints(simplifyRing(ring, toleranceDeg))` と完全に同一である。
  */
 function simplifiedRingWorldPoints(ring: GeoRing, toleranceDeg: number): WorldPoint[] {
   let byTol = ringWorldPointsCache.get(ring);
@@ -791,8 +799,9 @@ interface WorldParts {
 const worldPartsCache = new WeakMap<WorldArea, Map<number, WorldParts>>();
 
 /**
- * 世界を一周する輪を持つ面を、許容誤差 `toleranceDeg` で簡略化して描く形に直す。塗りと枠線は同じ点を使う。
- * 海岸線は両端を残すので、周の境目は続いたままになる。極の線で切れた枠線は両端が大事なので、簡略化しない。
+ * 世界を一周する輪を持つ面を、許容誤差 `toleranceDeg` で簡略化して描画用の形に変換する。塗りと枠線は同じ
+ * 点を使う。海岸線は両端を残すので、周の境目は途切れない。極の線で切れた枠線は両端を残す必要があるため、
+ * 簡略化しない。
  */
 function worldParts(area: WorldArea, toleranceDeg: number): WorldParts {
   let byTol = worldPartsCache.get(area);
@@ -829,7 +838,10 @@ function worldParts(area: WorldArea, toleranceDeg: number): WorldParts {
   return parts;
 }
 
-/** 世界を一周する輪を持つ面を、簡略化せずに描く形に直す。道具の対象の強調が、面の塗りと同じ直し方で使う。 */
+/**
+ * 世界を一周する輪を持つ面を、簡略化せずに描画用の形に変換する。ツールの対象を強調表示するときに、面の塗りと
+ * 同じ変換を使う。
+ */
 export function worldShapeOutline(area: WorldArea): WorldShapeOutline {
   return worldParts(area, 0).outline;
 }
@@ -838,8 +850,8 @@ export function worldShapeOutline(area: WorldArea): WorldShapeOutline {
  * 1 つの面情報の描画要素を作成する（FR-20 / FR-21 / FR-86）。
  * すべての領土・穴・飛び地を含む形状全体を、単一の塗り色と線色を持つ 1 つの `PolygonShapePrimitive`
  * にまとめる。これによりレンダラーの even-odd 塗りが穴の透過と飛び地の独立を扱い、
- * リングごとの色分けや接続線は不要になる。通常時と選択時で構造は同じで、色だけが異なる（教訓 5.25 /
- * 5.29）。
+ * リングごとの色分けや接続線は不要になる。通常時と選択時で構造は同じで、色と輪郭の太さだけが異なる
+ * （教訓 5.25 / 5.29）。
  *
  * 続いて領土リングごと（外周と各飛び地）に、画面占有率がしきい値以上のときに限りラベルを追加する
  * （FR-86 リング単位）。穴リングは除外領域なのでラベルを付けない。土地の形に合わせて描くときは、地物ごとに
@@ -855,13 +867,16 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
   const world = f.world === undefined ? undefined : worldParts(f.world, tol);
 
   const color = activeColor(f.style, f.selected);
+  // 強調された面にも付けると、どれを選んでいるのかが見分けられない。
+  const picked = f.selectionRole === SELECTION_ROLE.Selected;
   const shapePrim: PolygonShapePrimitive = {
     kind: 'shape',
     pieces,
     ...(world === undefined ? {} : { world: world.outline }),
     fill: color,
     stroke: f.style.stroke,
-    strokeWidthPx: opts.sizes.strokeWidthPx,
+    strokeWidthPx: opts.sizes.strokeWidthPx + (picked ? SELECTED_STROKE_EXTRA_PX : 0),
+    ...(picked ? { strokeHalo: SELECTED_STROKE_HALO } : {}),
   };
   const out: DrawPrimitive[] = [shapePrim];
 
@@ -983,8 +998,8 @@ export function buildFeaturePrimitives(
 }
 
 /**
- * {@link buildFeaturePrimitivesWithVisible} の返り値。平坦な描画要素配列と、
- * 同じパスで行った周期考慮のビュークリッピングに残った地物数を保持する。
+ * {@link buildFeaturePrimitivesWithVisible} の返り値。平坦な描画要素の配列と、同じパスで行った
+ * 周期性を考慮したビュークリッピングに残った地物数を保持する。
  */
 export interface FeaturePrimitivesResult {
   /**
@@ -1035,24 +1050,24 @@ export function buildFeaturePrimitivesWithVisible(
   // 隠れないようにする。
   const primitives: DrawPrimitive[] = [];
   const labels: NamePrimitive[] = [];
-  const nameRoles = new Map<NamePrimitive, NameRole>();
+  const rolesOfNames = new Map<NamePrimitive, SelectionRole>();
 
   // 地物の本体描画要素を共有の出力配列へ直接追加し、ラベルは種別を問わず `labels` 配列へ回す。
   // ラベルは最後に出力するため、後続の塗りに隠れない。3 回の種別走査で振り分けを `emit` にまとめ、
   // 種別間で本体とラベルの分離が食い違わないようにする。
-  const emit = (prims: readonly DrawPrimitive[], role?: NameRole): void => {
+  const emit = (prims: readonly DrawPrimitive[], role?: SelectionRole): void => {
     for (const p of prims) {
       if (p.kind !== 'label' && p.kind !== 'placedName') {
         primitives.push(p);
         continue;
       }
       labels.push(p);
-      if (role !== undefined) nameRoles.set(p, role);
+      if (role !== undefined) rolesOfNames.set(p, role);
     }
   };
 
   for (const f of visible) {
-    if (f.kind === 'area') emit(buildAreaPrimitives(f, opts), f.nameRole);
+    if (f.kind === 'area') emit(buildAreaPrimitives(f, opts), f.selectionRole);
   }
   for (const f of visible) {
     if (f.kind === 'line') emit(buildLinePrimitives(f, opts));
@@ -1072,7 +1087,7 @@ export function buildFeaturePrimitivesWithVisible(
         assertNeverFeature(f);
     }
   }
-  for (const p of withoutCoveredNames(labels, nameRoles, opts.camera.zoom)) primitives.push(p);
+  for (const p of withoutCoveredNames(labels, rolesOfNames, opts.camera.zoom)) primitives.push(p);
 
   return {
     primitives,
@@ -1089,21 +1104,21 @@ export function buildFeaturePrimitivesWithVisible(
  */
 function withoutCoveredNames(
   labels: readonly NamePrimitive[],
-  roles: ReadonlyMap<NamePrimitive, NameRole>,
+  roles: ReadonlyMap<NamePrimitive, SelectionRole>,
   zoom: number,
 ): readonly NamePrimitive[] {
-  const selected = labels.filter((l) => roles.get(l) === NAME_ROLE.Selected);
+  const selected = labels.filter((l) => roles.get(l) === SELECTION_ROLE.Selected);
   const overlaps = (a: NamePrimitive, b: NamePrimitive): boolean =>
     a.kind === 'placedName'
       ? b.kind === 'placedName' && placedNamesOverlap(a, b, zoom)
       : b.kind === 'label' && centeredLabelsOverlap(a, b, zoom);
   const kept = labels.filter(
-    (l) => roles.get(l) !== NAME_ROLE.Descendant || !selected.some((s) => overlaps(s, l)),
+    (l) => roles.get(l) !== SELECTION_ROLE.Descendant || !selected.some((s) => overlaps(s, l)),
   );
-  const others = kept.filter((l) => roles.get(l) !== NAME_ROLE.Ancestor);
+  const others = kept.filter((l) => roles.get(l) !== SELECTION_ROLE.Ancestor);
   return kept.filter(
     (l) =>
-      roles.get(l) !== NAME_ROLE.Ancestor ||
+      roles.get(l) !== SELECTION_ROLE.Ancestor ||
       !(l.kind === 'placedName' ? others : selected).some((o) => overlaps(o, l)),
   );
 }

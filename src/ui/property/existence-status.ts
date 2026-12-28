@@ -115,8 +115,9 @@ export function absenceKindOf(status: ExistenceStatus): AbsenceKind | null {
 }
 
 /**
- * 存在しない年に、選んでいる地物を呼ぶときの記録（B26）。その年より古い最後の記録、無ければ最初の記録。右サイドバーの
- * 見出しと、年を動かしたときの文が使う（教訓 5.29）。どの錨にも載っていなければ undefined。
+ * 存在しない年に、選択中の地物の情報を参照するための記録（B26）。その年より古い最後の記録を使い、無ければ最初の記録を
+ * 使う。右サイドバーの見出しと、年を移動したときの表示文で使う（教訓 5.29）。どの歴史の錨にも含まれていなければ
+ * undefined。
  */
 export function featureSnapshotNear(
   series: AnchorSeries | null,
@@ -179,10 +180,11 @@ export type AnchorDeleteOutcome =
   | { readonly kind: 'changed'; readonly lost: readonly TimeInterval[]; readonly gained: readonly TimeInterval[] };
 
 /**
- * 錨を消す確定の空打ちの前後の記録 `before`・`after` から引く（素性欄の錨の表と時刻レールの右クリックの、錨を消す前の
- * 板が使う）。持ち主の載る錨が 1 本も残らない歴史は確定が丸ごと落とす（`domain/editing/ownerless-history.ts`。H4）ので、
- * 消した後に自分の歴史が無ければ、どの年にも存在しなくなる。`beforeIndex` は `before` の存在する区間の索引（画面は
- * 記録 1 式ごとに覚えた `liveExistenceIndex` を渡す。省略すると、その場で作る）。
+ * 錨を削除する確定処理のドライラン前後の記録 `before`・`after` から算出する（素性欄の錨の表と時刻レールの右
+ * クリックにある、錨の削除前の確認ダイアログが使う）。持ち主の載る錨が 1 本も残らない歴史は確定時に丸ごと削除される
+ * （`domain/editing/ownerless-history.ts`。H4）ため、削除後に自身の歴史がなければ、どの年にも存在しなくなる。
+ * `beforeIndex` は `before` の存在する区間の索引（画面側からは記録一式ごとに保持している `liveExistenceIndex` を
+ * 渡す。省略すると、その場で生成する）。
  */
 export function anchorDeleteOutcomeAcross(
   before: readonly FeatureHistory[],
@@ -222,8 +224,9 @@ export function anchorDeleteOutcomeAcross(
   const existsIn = existenceIntervals(afterIndex, featureId);
   const lost = mergeIntervals(subtractIntervals(existedIn, existsIn, calendar), calendar);
   const gained = mergeIntervals(subtractIntervals(existsIn, existedIn, calendar), calendar);
-  // 存在しない理由は、**消した年**で引く。`now.cause` は使わない: `ended` の理由は最後に存在しなくなった年のもので、
-  // その年と消した年のあいだに記録の途切れがあると、別の年の理由（「下位領域が存在しないので」）を言ってしまう。
+  // 存在しない理由は、**消した年**で取得する。`now.cause` は使わない。`ended` の理由は最後に存在しなくなった
+  // 年のもので、その年と消した年の間に記録の途切れがあると、別の年の理由（「下位領域が存在しないので」）を
+  // 返してしまう。
   const cause = recordedAbsenceCauseAt(afterIndex, featureId, deletedStart);
   if (lost.length === 0 && gained.length === 0) return { kind: 'unchanged', cause };
   if (existsIn.length === 0) return { kind: 'gone' };

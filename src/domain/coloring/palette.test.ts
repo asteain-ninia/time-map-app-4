@@ -8,7 +8,6 @@ import {
   samePalette,
   baseColorCount,
   colorAtIndex,
-  isBaseColorIndex,
 } from './palette';
 
 describe('palette: base colors', () => {
@@ -27,9 +26,6 @@ describe('palette: base colors', () => {
   it('createPalette keeps a non-empty custom set', () => {
     const p = createPalette('custom', ['#111111', '#222222']);
     expect(p.baseColors).toEqual(['#111111', '#222222']);
-    expect(isBaseColorIndex(p, 0)).toBe(true);
-    expect(isBaseColorIndex(p, 1)).toBe(true);
-    expect(isBaseColorIndex(p, 2)).toBe(false);
   });
 });
 
@@ -38,7 +34,6 @@ describe('palette: deterministic expansion beyond base colors (FR-101)', () => {
     const n = baseColorCount(DEFAULT_PALETTE);
     const derived = colorAtIndex(DEFAULT_PALETTE, n);
     expect(parseHex(derived)).not.toBeNull();
-    expect(isBaseColorIndex(DEFAULT_PALETTE, n)).toBe(false);
   });
 
   it('expansion is deterministic (same palette + index -> same color)', () => {

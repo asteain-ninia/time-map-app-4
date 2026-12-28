@@ -64,8 +64,9 @@ test.describe('増分 8E — G-21: ズームの上下限を理由つきで断る
       await hoverMapCenter(page);
       const note = page.getByTestId('map-zoom-limit-note');
       for (let i = 0; i < 80 && (await note.count()) === 0; i += 1) {
+        const before = await liveZoom(page);
         await page.mouse.wheel(0, -100);
-        await page.waitForTimeout(20);
+        await expect.poll(async () => (await liveZoom(page)) > before || (await note.count()) > 0).toBe(true);
       }
       await expect(note).toHaveText('拡大の上限（50倍）です');
       await expect(page.getByTestId('statusbar-result')).toContainText(
@@ -76,10 +77,10 @@ test.describe('増分 8E — G-21: ズームの上下限を理由つきで断る
     }
   });
 
-  // 増分 8E の手直し（GPT 重 2）: 消えた脇の文が、元の倍率へ戻っただけで復活しない。
-  // B88: 設定で狭めた上下限が地図の拡大縮小で守られるか、最小 > 最大を設定が断るかを 1 本の操作で見る。
-  // 探索 explore2-r4 は「読むだけ」の鍵を閉じたまま設定を開いていたので、プロジェクト設定の欄は
-  // 無効で入力が入らず、保存は何も変えずに閉じていた（それを「受け付けた」「狭めた」と記録していた）。
+  // 増分 8E の手直し（GPT 重 2）: 消えた脇の文が、元の倍率へ戻っただけで再表示されない。B88: 設定で
+  // 狭めた上下限が地図の拡大縮小で守られるか、最小 > 最大を設定で拒否できるかを一連の操作で確認する。
+  // 探索 explore2-r4 は「読むだけ」の状態のまま設定を開いていたため、プロジェクト設定の欄は無効で
+  // 入力できず、保存処理は何も変えずに閉じていた（それを「受け付けた」「狭めた」と記録していた）。
   test('設定で範囲を [0.5, 4] に狭めると拡大は 4 倍で止まり、最小 > 最大は理由つきで断られる', async () => {
     const { app, page } = await launchApp();
     try {
@@ -177,8 +178,9 @@ test.describe('増分 8E — G-21: ズームの上下限を理由つきで断る
       await page.mouse.wheel(0, 100);
       await expect(note).toHaveCount(0);
       // 1 ノッチ戻すと倍率は上限に戻るが、このノッチは断っていない（上限の手前から動いた）。
+      const belowLimit = await liveZoom(page);
       await page.mouse.wheel(0, -100);
-      await page.waitForTimeout(300);
+      await expect.poll(() => liveZoom(page)).toBeGreaterThan(belowLimit);
       await expect(note).toHaveCount(0);
     } finally {
       await app.close();

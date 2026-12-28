@@ -73,9 +73,9 @@ export function getVertex(store: VertexStore, id: VertexId): Vertex | undefined 
 }
 
 /**
- * 頂点の表 `store` と、頂点 id を鍵にした表 `byId` の両方にある id ごとに、`visit(表の値, 頂点の体)` を呼ぶ。
- * 小さいほうを歩く（同じ大きさなら頂点の表）ので、関係の無い頂点の照会が要らない。`visit` の中で `byId` から
- * 要素を消してよい（消した要素は、まだ呼んでいなければ呼ばない）。
+ * 頂点の表 `store` と、頂点 id をキーにした表 `byId` の両方にある id ごとに、`visit(表の値, 頂点の体)` を
+ * 呼ぶ。要素数が少ない方を走査する（同じ大きさなら頂点の表）ので、関係のない頂点を照会せずに済む。`visit` の
+ * 中で `byId` から要素を削除してよい（削除した要素に対しては、まだ `visit` を呼んでいなければ呼ばない）。
  */
 export function forEachHeldVertex<T>(
   store: VertexStore,

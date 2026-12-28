@@ -69,8 +69,8 @@ export const FLOW_KIND = {
   /** Open the property-edit UI for the target feature. */
   EditProperties: 'editProperties',
   /**
-   * いま見ている年に、姿を変えずに歴史の錨を 1 本作る（FR-57 / 設計書 §D.3）。
-   * 保存ボタンは値が同じなら何もしないので、この経路が別に要る。
+   * いま表示している年に、内容を変えずに歴史の錨を 1 件作成する（FR-57 / 設計書 §D.3）。保存
+   * ボタンは値が同じなら何もしないため、この経路が別に必要になる。
    */
   CreateAnchorHere: 'createAnchorHere',
   /** U11 unshare — the shared vertices to detach. FR-33. */
@@ -98,11 +98,11 @@ export const FLOW_KIND = {
    */
   SetFeatureEmphasis: 'setFeatureEmphasis',
   /**
-   * 対象の印（`markedFeatures`, 増分 7 / 設計書 §D.5）を 1 件つけ外しする。表示制御と
-   * 同じく **ドメインを触らない**（セッション限りの集合）が、**読むだけでは出さない**
-   * ―― 印は「まとめて直す相手」を選ぶ操作で、直せない局面で集めても行き先が無い。
-   * 1 つのフローで「対象に加える」「対象から外す」の 2 項目を担い、`marked` の値が
-   * どちらかを言う（強調のペアと同じ形）。
+   * 対象の印（`markedFeatures`, 増分 7 / 設計書 §D.5）を 1 件つけ外しする。表示制御と同じく **
+   * ドメインを変更しない**（セッション限りの集合）が、**閲覧のみのときは表示しない**。印は
+   * 「まとめて直す相手」を選ぶ操作であり、編集できない状態では対象を集めても使い
+   * 道がないためである。1 つのフローで「対象に加える」「対象から外す」の 2 項目を担い、`marked` の
+   * 値でどちらかを決める（強調のペアと同じ形式）。
    */
   SetFeatureMark: 'setFeatureMark',
   /**

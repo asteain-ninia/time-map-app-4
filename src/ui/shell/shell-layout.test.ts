@@ -37,8 +37,8 @@ import { ALL_TOOLS, TOOL_GROUPS } from './tools';
 // その違いは git の差分に現れないので、揃えないと複数行セレクタの照合が環境次第で外れる。
 const here = dirname(fileURLToPath(import.meta.url));
 const shellCss = readSourceText(resolve(here, 'shell.css'));
-// 測量の帯は自分の CSS を持つ（`ui/survey/survey.css`）。**折り返さないこと**は
-// アプリバーの高さが動かないための条件なので、置き場が別でもここで一緒に固定する。
+// 測量の帯の CSS は別ファイル（`ui/survey/survey.css`）にある。**折り返さないこと**はアプリバーの
+// 高さが変わらないための条件なので、配置先が別でもここで一緒に固定する。
 const surveyCss = readSourceText(resolve(here, '../survey/survey.css'));
 
 /**
@@ -131,9 +131,9 @@ describe('オプションバーの寸法契約（K-3, 設計書 §C.4 / §B.4）
     // 下限は **いま実際に載っている 2 部品**（吸着 ▾ と［1 つ戻す］）が並ぶ幅で決める
     // （増分 3 の手直し C1）。1 部品ぶん（72px）だと［1 つ戻す］が切り落とされた。
     expect(decl(ruleBody('.option-bar__settings'), 'min-width')).toBe('136px');
-    // 縮む役は「次の一手」が持つ。**0 でなければならない**（共有規則の `min-width: 0`
-    // をそのまま、または明示的に 0 で書く）。増分 4 の手直し E1 で、この枠は
-    // 「文 ＋ ボタン」の flex になったので、下限 0 をこの規則にも明示している。
+    // 縮小するのは「次の一手」である。**0 でなければならない**（共有規則の `min-width: 0`
+    // をそのまま、または明示的に 0 で書く）。増分 4 の手直し E1 で、この枠は「文 ＋ ボタン」の flex
+    // になったので、下限 0 をこの規則にも明示している。
     expect(decl(ruleBody('.option-bar__next'), 'min-width') ?? '0').toBe('0');
   });
 
@@ -238,9 +238,9 @@ describe('シェルの行割り（オプションバーは地図セルの外の�
   });
 
   it('列は minmax(0, 1fr) — 行の中身が列幅（＝地図セルの幅）に効かない', () => {
-    // `1fr` のままだと、折り返さない長い文字を持つ行が 1 本あるだけで列が窓幅を超えて
-    // 広がり、地図セルまで一緒に広がる（実測: 940px → 2,254px、上端 y も 121 → 72）。
-    // K-3 の機械検査（e2e/option-bar.spec.ts）が実際にこれを捕まえた。
+    // `1fr` のままだと、折り返さない長い文字列を含む行が 1 行あるだけで列がウィンドウ幅を超えて
+    // 広がり、地図セルまで一緒に広がる（実測: 940px → 2,254px、上端 y も 121 → 72）。K-3 の
+    // 自動検査（e2e/option-bar.spec.ts）が実際にこれを検出した。
     expect(decl(ruleBody('.app-shell'), 'grid-template-columns')).toBe('minmax(0, 1fr)');
     const optionRow = ruleBody('.app-shell__optionbar');
     expect(decl(optionRow, 'min-width')).toBe('0');
@@ -266,9 +266,9 @@ describe('シェルの行割り（オプションバーは地図セルの外の�
   });
 
   it('地図セルの中の入れ子は触っていない（T-3 の取り付け先が生きている）', () => {
-    // `.map-area` の中は canvas 取付要素・入力層・オーバーレイの 3 枚のままで、
-    // オプションバーはここに一切現れない（現れると onMapMount の querySelector が
-    // 兄弟を取り違え、data-zoom / data-pan-x / data-pan-y が静かに壊れる）。
+    // `.map-area` の中は canvas のマウント要素・入力層・オーバーレイの 3 つのままで、
+    // オプションバーはここには一切入らない（入ると onMapMount の querySelector が兄弟要素を取り
+    // 違え、data-zoom / data-pan-x / data-pan-y が気付かないうちに壊れる）。
     expect(decl(ruleBody('.map-area'), 'position')).toBe('absolute');
     expect(decl(ruleBody('.map-area__canvas-mount'), 'inset')).toBe('0');
     expect(decl(ruleBody('.map-area__input'), 'inset')).toBe('0');
@@ -314,8 +314,8 @@ describe('アプリバーの素性表示と主行の列（K-3 / B1 / B2）', () 
 
 describe('右パネルの上段は、中の器がスクロールする（教訓 5.61 / 5.62）', () => {
   it('上段（地物一覧）の器はスクロールしない', () => {
-    // 一覧は自分の中に `.ledger__scroller` を持つ。外にもう 1 つスクロールを作ると
-    // 「行は在るのに区画の外」になる（既定の窓で 1 行も見えなかった原因）。
+    // 一覧は内部に `.ledger__scroller` を持つ。外側にもう 1 つスクロール領域を作ると、行が
+    // 存在するのに表示領域の外に出てしまう（既定のウィンドウサイズで 1 行も見えなかった原因）。
     expect(
       decl(ruleBody(".sidebar__panel[data-testid='sidebar-panel-list'] > .sidebar__panel-body"), 'overflow-y'),
     ).toBe('hidden');
@@ -475,8 +475,8 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     const button = ruleBody('.toolbar button');
 
     const buttonCount = groupSizes.reduce((a, b) => a + b, 0);
-    // 道具 11 個（`ALL_TOOLS`）＋「測る」1 個。**数の真実源は tools.ts の側**なので、
-    // 道具を足したらこの検査が自動で広がる（＝足した瞬間に予算が赤くなる）。
+    // 道具 11 個（`ALL_TOOLS`）＋「測る」1 個。**数の正本は tools.ts 側**なので、道具を
+    // 追加するとこの検査の対象も自動で増える（＝追加した時点で予算超過により失敗する）。
     expect(buttonCount).toBe(ALL_TOOLS.length + 1);
 
     const padding = decl(toolbar, 'padding')?.split(' ') ?? [];
@@ -540,8 +540,8 @@ describe('設定欄の畳み「≫」（手直し D3 / 設計書 §B.4）', () =
   });
 
   it('パネルは `[hidden]` の打ち消しを併記している（教訓 5.56 / K-2）', () => {
-    // クラスの `display: flex` は属性セレクタの `[hidden] { display: none }` に勝つ。
-    // 打ち消しを書き忘れると、閉じているのに画面左上に居座って下のクリックを奪う。
+    // クラスの `display: flex` は属性セレクタの `[hidden] { display: none }` より優先される。
+    // 上書きを書き忘れると、閉じているのに画面左上に残ったままになり、背面のクリックを妨げる。
     expect(decl(ruleBody('.option-bar__overflow-panel[hidden]'), 'display')).toBe('none');
     const panel = ruleBody('.option-bar__overflow-panel');
     // 帯は `overflow: hidden` なので、`fixed` でないと下へ伸ばした瞬間に切れる。
@@ -559,8 +559,8 @@ describe('設定欄の畳み「≫」（手直し D3 / 設計書 §B.4）', () =
 
 describe('「◯◯ ▾」のパネルは帯の「折り返さない」を受け継がない（［表示］の板の種別の行）', () => {
   it('器の class が文の折り返しを戻す（設定欄は nowrap のまま）', () => {
-    // パネルは DOM では設定欄の子なので、ここが無いと設定欄の nowrap を受け継ぎ、
-    // ［表示］の板の案内の文が 1 行のまま 869px に延びた（板は 346px）。
+    // パネルは DOM 上では設定欄の子要素なので、この指定がないと設定欄の nowrap を継承し、［表示］の
+    // パネルの案内文が 1 行のまま 869px に伸びてしまう（パネル幅は 346px）。
     expect(decl(ruleBody('.option-popover__layer'), 'white-space')).toBe('normal');
   });
 
@@ -618,8 +618,8 @@ describe('時刻レールの寸法契約（設計書 §C.7。増分 6）', () =>
   });
 
   it('錨レーンと目盛りは同じ内寸を使う（印と目盛りがずれない）', () => {
-    // 「単位: 年」の余白を **両方の行が同じ変数で** 読む。別々の値になった瞬間に、
-    // 同じ軸の上で 2 つの写像が並ぶ。
+    // 「単位: 年」の余白を**両方の行が同じ変数から参照する**。別々の値になると、同じ軸の上に 2 つの
+    // 写像が並ぶことになる。
     expect(decl(ruleBody('.rail__lane-box'), 'margin-right')).toBe('var(--rail-unit-gutter)');
     expect(decl(ruleBody('.rail__ticks-unit'), 'flex')).toBe('0 0 var(--rail-unit-gutter)');
     // 余白はいちばん右のラベルのはみ出しを含む。それより長いラベルは `RailTicks` が同じ値まで左へ寄せる（B913）。
@@ -720,8 +720,8 @@ describe('地図セルの中に置く部品（設計書 §B.5 の台帳 #10〜#1
   });
 
   it('頂点の候補一覧は一時部品で、幅と高さは端で内側へ寄せる計算と同じ値', () => {
-    // 増分 8A で 1 行に座標と共有の相手を書くようにしたので 216 → 280px に広げた。
-    // 数は部品の定数から読む（CSS と部品の 2 か所に書いた数が割れたら落ちる）。
+    // 増分 8A で 1 行に座標と共有の相手を書くようにしたので、216 → 280px に広げた。幅の値は部品の
+    // 定数から読む（CSS と部品の 2 か所の値が食い違ったら失敗する）。
     const box = ruleBody('.vertex-candidates');
     expect(decl(box, 'position')).toBe('absolute');
     expect(px(decl(box, 'width'), '候補一覧の width')).toBe(VERTEX_CANDIDATE_WIDTH);

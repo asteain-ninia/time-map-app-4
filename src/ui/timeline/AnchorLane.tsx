@@ -81,8 +81,8 @@ export interface AnchorLaneProps {
   /** レーンの高さ（px）を控える（観測）。 */
   readonly onLaneHeight: (px: number) => void;
   /**
-   * 束の吹き出しを閉じる契機の指紋（共有の器の作法 4）。モード・道具・プロジェクト・
-   * 選択を 1 本の文字列に畳んだもの。**時刻は入れない**（再生中に毎コマ閉じてしまう）。
+   * 束の吹き出しを閉じる契機を判定する識別文字列（共有の器の作法 4）。モード・道具・プロジェクト・
+   * 選択を 1 つの文字列にまとめたもの。**時刻は入れない**（再生中に毎コマ閉じてしまう）。
    */
   readonly closeKey: string;
   /** 束の吹き出しの開閉を報せる（`focusOwner` の `popover` の導出。作法 5）。 */
@@ -168,10 +168,9 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
     setBundle(null);
   }, []);
 
-  // 閉じる契機（共有の器の作法 3・4・5 を hook 1 つで満たす）。
-  //   ・外の押下と Escape（`useDismissable`）
-  //   ・モード・道具・プロジェクト・選択が変わったとき（`closeKey`）
-  //   ・表示範囲と系列が変わったとき（下の指紋に畳んで渡す）
+  // 閉じる契機（共有の器の作法 3・4・5 を hook 1 つで満たす）。・外側の押下と Escape
+  // （`useDismissable`）・モード・道具・プロジェクト・選択が変わったとき（`closeKey`）・表示範囲と
+  // 系列が変わったとき（下の識別文字列にまとめて渡す）
   const viewKey = `${String(view.min as number)}|${String(view.max as number)}|${String(view.pixelLength)}`;
   useDismissable({
     open: bundle !== null,
@@ -279,9 +278,9 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
       ctx.fillRect(Math.max(0, seg.endPx - 1), midY - half, 2, half * 2);
     }
 
-    // ①-c 錨の名前の札（B124）。**帯に入るものだけ**を、印の右から帯の線の上に書く
-    // （28px のレーンには線の上下に文字の入る余白が無いので、線を札の下だけ切って文字を
-    // 載せる）。空状態の文がレーンに出ているあいだは書かない（文の下に名前が潜る）。
+    // ①-c 錨の名前のラベル（B124）。**帯に入るものだけ**を、印の右から帯の線の上に描画する（28px
+    // のレーンには線の上下に文字の入る余白が無いので、線をラベルの下だけ切って文字を載せる）。
+    // 空状態の文がレーンに出ているあいだは描画しない（文の下に名前が隠れる）。
     const markHalf = Math.min(5, Math.floor(height / 2) - 1);
     let labels: readonly LaneLabel[] = [];
     if (emptyText === null && names.length > 0) {

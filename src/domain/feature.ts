@@ -69,11 +69,11 @@ export interface FeatureCommon {
    */
   readonly detailDocument?: string;
   /**
-   * 参照名 (FR-98): 本アプリの外にある資料を指す名前を **1 件だけ**持つ自由な文字列。
-   * 資料の本文は外が正本で、本アプリは複製も保持もしない（名前を持つだけで、開きも
-   * 辿りもしない）。整合性の判定には関与しない。空文字は表せない状態で、作る経路と
-   * 書き換える経路の全部が {@link normalizeReferenceName} で absent へ揃える
-   * （detailDocument と同じ規律）。錨の写しごとに持つ点も名前・作業メモと同じ。
+   * 参照名 (FR-98): 本アプリの外にある資料を指す名前を **1 件だけ**持つ自由な文字列。資料の本文は
+   * 外が正本で、本アプリは複製も保持もしない（名前を持つだけで、開きも辿りもしない）。整合性の
+   * 判定には関与しない。空文字は扱わないため、作成・書き換えのすべての経路で
+   * {@link normalizeReferenceName} により absent へ揃える（detailDocument と同じ規則）。錨の
+   * 写しごとに持つ点も名前・作業メモと同じ。
    */
   readonly referenceName?: string;
   /**
@@ -124,8 +124,7 @@ export interface FeatureCommon {
    * 終わりを延ばす確認で「後の記録の所属へ早める（最上位）」を選んだとき）だけ。
    * 上位領域を持つ記録には立てられない（{@link withParentId} で親を書くと落ち、`buildCommon` は
    * 親と一緒に渡されても落とす）。値は `true` だけで、「印なし」は鍵ごと無い形に一本化する
-   * （`directDomain` と同じ規律）。印の無い記録は今までどおりに読む（印を入れる前のファイルは
-   * 全部の最上位の記録が印なし＝帳簿の最上位として扱われ、動きは変わらない）。
+   * （`directDomain` と同じ規律）。印の無い最上位の記録は、帳簿の最上位として扱う。
    */
   readonly topLevelByUser?: true;
 }
@@ -265,9 +264,9 @@ export function normalizeReferenceName(referenceName: string | undefined): strin
 }
 
 /**
- * Canonicalize a種別ラベル (FR-40): 参照名と同じ規則（前後の空白を落とし、空なら absent）。
- * {@link buildCommon}（構築と読み込み）と {@link withKindLabel}（書き換え）の両方が通る 1 本。
- * 空文字を absent へ落とす写しが UI 側に散っていた（§5.44）。
+ * 種別ラベルを正規化する (FR-40): 参照名と同じ規則（前後の空白を落とし、空なら absent）。
+ * {@link buildCommon}（構築と読み込み）と {@link withKindLabel}（書き換え）の両方で共通して使う。
+ * 空文字を absent に変換する同様の処理が UI 側に散在していた（§5.44）。
  */
 export function normalizeKindLabel(kindLabel: string | undefined): string | undefined {
   return normalizeShortLabel(kindLabel);
@@ -311,8 +310,8 @@ function buildCommon(
   if (optional.directDomain === true) common.directDomain = true;
   if (optional.directDomain === true && optional.directDomainNamedByUser === true) common.directDomainNamedByUser = true;
   if (optional.directDomain === true && optional.directDomainColorByUser === true) common.directDomainColorByUser = true;
-  // 「利用者が最上位にした」印は、上位領域を持つ記録には立てられない（最上位でないものに
-  // 「なぜ最上位か」は無い）。親と一緒に渡されたら落とす。
+  // 「利用者が最上位にした」印は、上位領域を持つ記録には付けられない（最上位でないものに「なぜ
+  // 最上位か」は無いため）。親と一緒に渡された場合は外す。
   if (optional.topLevelByUser === true && optional.parentId === undefined) common.topLevelByUser = true;
   return common;
 }
@@ -410,8 +409,8 @@ export function withoutDirectDomainMark<F extends Feature>(feature: F): F {
 }
 
 /**
- * 直轄領の記録に「利用者が名前を付けた」印（{@link FeatureCommon.directDomainNamedByUser}）を立てる・外す。直轄領でない
- * 記録はそのまま返す。純粋。
+ * 直轄領の記録に「利用者が名前を付けた」印（{@link FeatureCommon.directDomainNamedByUser}）を立てる・外す。
+ * 直轄領でない記録はそのまま返す。純粋関数。
  */
 export function withDirectDomainNamedByUser<F extends Feature>(feature: F, named: boolean): F {
   return withDirectDomainUserMark(feature, 'directDomainNamedByUser', named);
@@ -472,9 +471,9 @@ export function createAggregateFeature(
   color: ColorInfo,
   optional: OptionalCommonFields = {},
 ): AggregateFeature {
-  // 分け残しの印は末端にしか立たない（集約へ変わったらもう分け残しではない）。
-  // 末端→集約の作り直し（toShapelessAggregate）は任意欄を全部運ぶ
-  // ので、ここで落として「集約に印が残る」形を作れなくする。
+  // 分け残しの印は末端地物にしか付かない（集約地物に変わったらもう分け残しではない）。末端地物から
+  // 集約地物への変換（toShapelessAggregate）は任意項目をすべて引き継ぐため、ここでこの印を削除し、
+  // 集約地物に印が残らないようにする。
   const aggregateOptional: OptionalCommonFields =
     optional.directDomain === undefined
       ? optional
@@ -515,10 +514,11 @@ export function featureDisplayName(feature: Feature): string {
 }
 
 /**
- * 地物の名前の欄から、画面で呼べる名前を取り出す。見えない文字を落として空になる・
- * 内部 ID と同じ（検出が名前の欄に ID を入れてくることがある）なら null（＝名前が無い）。
- * 「名前があるか」の判定はこの 1 本で、記録から名前を引く側（`editing/containing-history.ts` の
- * `featureDisplayNameIn` / `latestRecordedNames`）も修復ダイアログもここを通る（教訓 5.44）。
+ * 地物の名前欄から、画面に表示できる名前を取り出す。不可視文字を取り除いて空になる場合や、内部 ID
+ * と同じ場合（検出処理が名前の欄に ID を入れることがある）は null（＝名前が無い）を返す。
+ * 「名前があるか」の判定はこの関数に集約しており、記録から名前を引く側
+ * （`editing/containing-history.ts` の `featureDisplayNameIn` / `latestRecordedNames`）も修復
+ * ダイアログもこの関数を使う（教訓 5.44）。
  */
 export function visibleFeatureName(feature: Pick<Feature, 'id' | 'attributes'>): string | null {
   const name = stripInvisibleThenTrim(feature.attributes.name);
@@ -540,9 +540,10 @@ export function isTopLevel(feature: Feature): boolean {
 // `undefined` to clear the optional field (re-deriving top-level for parentId).
 
 /**
- * 所属を書き換える（帳簿の経路）。`undefined` は「上位領域が終わった・消えた・その年に居ないので
- * 外す」の最上位で、**利用者が最上位にした印は立てない**。親を書くときも、前の記録に残っていた印は
- * 落とす（印は上位領域を持つ記録には存在できない）。利用者の所属変更は {@link withChosenParentId}。
+ * 所属を書き換える（内部処理用）。`undefined` は「上位領域が終了した・消えた・その年に
+ * 存在しないため外す」ことによる最上位であり、**利用者が最上位にした印は立てない**。親を
+ * 設定するときも、前の記録に残っていた印は削除する（この印は上位領域を持つ記録には存在できない）。
+ * 利用者の所属変更は {@link withChosenParentId} を使う。
  */
 export function withParentId<F extends Feature>(
   feature: F,
@@ -740,8 +741,9 @@ export function referencedVertexIds(feature: Feature): VertexId[] {
 }
 
 /**
- * 地物が引く頂点の体を、{@link referencedVertexIds} の順に `store` から引く。同じ id は最初の 1 度だけ入れ
- * （自分に 1 点で触れる輪・外周と穴が共有する頂点）、`store` に体の無い id は飛ばす。集約地物は何も引かない。
+ * 地物が参照する頂点の実体を、{@link referencedVertexIds} の順に `store` から取得する。同じ id は最初の 1
+ * 度だけ含め（1 点で自身に触れる輪や、外周と穴が共有する頂点）、`store` に実体のない id は読み飛ばす。
+ * 集約地物の場合は何も取得しない。
  */
 export function referencedVertexBodies(feature: Feature, store: VertexStore): Vertex[] {
   const out: Vertex[] = [];

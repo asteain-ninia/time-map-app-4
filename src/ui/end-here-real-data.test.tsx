@@ -106,9 +106,9 @@ describe.skipIf(!existsSync(realPath))('実データ — 王国を終わらせ�
     if (!built.ok) throw new Error(JSON.stringify(built.reason));
     const ended = built.finalState;
 
-    // 1700 年の親はハルナ君主国のまま。1600 年は最上位。王国は 1700 年にも居ない（再び現れない）。
-    // 復活裁定 5 のとおり、王国が居ない年の記録の parentId は王国を指したまま残り、実効の所属が
-    // 無しになる。所属は実効の所属（effectiveParentId）で見る。
+    // 1700 年の親はハルナ君主国のまま。1600 年は最上位。王国は 1700 年にも存在しない（再び
+    // 現れない）。復活裁定 5 のとおり、王国が存在しない年の記録の parentId は王国を指したまま残り、
+    // 実効の所属は無しになる。所属は実効の所属（effectiveParentId）で確認する。
     const seaAt = (year: number) => {
       const features = at(ended, year).features;
       const seaFeature = features.find((f) => f.id === sea!.id);

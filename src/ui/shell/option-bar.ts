@@ -87,8 +87,8 @@ export interface OptionBarState {
   /** {@link nextStep} が操作への断りか。枠に入り切らない断りは、全文を地図の上に出す（`ClippedNotice.tsx`）。 */
   readonly nextStepIsRefusal: boolean;
   /**
-   * 断りも知らせも出ていないときの案内（B594）。`nextStep` とは別に持つのは、断りや頂点の印の知らせが
-   * 引っ込んで `nextStep` が空へ戻ったときに、いまのツールの案内へ戻すため。
+   * 断りも知らせも出ていないときの案内（B594）。`nextStep` とは別に持つのは、断りや頂点の印の通知が
+   * 消えて `nextStep` が空に戻ったときに、いまのツールの案内へ戻すため。
    */
   readonly idleNextStep: string | null;
   /** 次の一手の枠に載せるボタン（0 個でよい）。 */
@@ -159,9 +159,9 @@ function commitEqual(
 }
 
 /**
- * オプションバーの内容を持つ極小 pub/sub。道具が押し込み、OptionBar 1 ノードだけが
- * 購読する。**変化しなかった呼び出しでは通知もスナップショットの差し替えもしない**
- * ので、毎フレーム同じ値を押し込んでも React は動かない。
+ * オプションバーの内容を保持する最小限の pub/sub。道具が値を設定し、OptionBar の 1 ノードだけが
+ * 購読する。**変化しなかった呼び出しでは通知もスナップショットの差し替えもしない**ので、毎フレーム
+ * 同じ値を設定しても React は更新されない。
  */
 export class OptionBarStore {
   private state: OptionBarState = EMPTY_STATE;
@@ -206,10 +206,10 @@ export class OptionBarStore {
   private generation = 0;
 
   /**
-   * 「代」が変わったことの報せ先（{@link subscribeOwner}）。**中身の購読とは別に持つ**
-   * ―― 中身の購読（{@link subscribe}）はスナップショットの同一性で再レンダーを決めるので、
-   * `reset()` が「既に空だった」と判断して同一性を保った場合に通知が飛ばない。押し込む側が
-   * 知りたいのは「**器が誰かに持ち直された**」ことそのものである。
+   * 所有者が切り替わったことの通知先（{@link subscribeOwner}）。**中身の購読とは別に持つ**――
+   * 中身の購読（{@link subscribe}）はスナップショットの同一性で再レンダーを決めるため、`reset()` が
+   * 「既に空だった」と判断して同一性を保った場合に通知されない。設定する側が知りたいのは「**
+   * 所有者が入れ替わった**」ことそのものである。
    */
   private readonly ownerListeners = new Set<() => void>();
 
@@ -293,8 +293,8 @@ export class OptionBarStore {
   }
 
   /**
-   * いまの「代」を読む（{@link generation} の注記）。押し込む側は押し込む直前に読み、
-   * 後片付けでもう一度読んで **一致するときだけ**空へ戻すこと。
+   * 現在の「代」を取得する（{@link generation} の注記）。値を設定する側は設定の直前に取得し、
+   * 後片付けでもう一度取得して **一致するときだけ**空に戻すこと。
    */
   epoch(): number {
     return this.generation;
@@ -436,8 +436,8 @@ export class OptionBarStore {
   registerOptionSlot(id: string, node: ReactNode): () => void {
     const token = Symbol(id);
     this.slotTokens.set(id, token);
-    // 並び順キーは **id につき 1 回だけ** 配る。2 回目以降（＝中身の更新）は最初の
-    // 番号をそのまま使うので、いったん外れてから戻ってきても元の場所へ戻る。
+    // 並び順キーは **id につき 1 回だけ** 割り当てる。2 回目以降（＝中身の更新）は最初の
+    // 番号をそのまま使うため、いったん外れてから戻ってきても元の場所に戻る。
     if (!this.slotOrder.has(id)) {
       this.slotOrder.set(id, this.nextSlotOrder);
       this.nextSlotOrder += 1;
@@ -447,8 +447,8 @@ export class OptionBarStore {
       // 自分の登録が今も載っているときだけ外す（印の同一性で見る）。
       if (this.slotTokens.get(id) !== token) return;
       this.slotTokens.delete(id);
-      // 並び順キーはここでは **捨てない**。捨てると、中身の更新（外す → 入れ直す）の
-      // たびに新しい番号をもらって末尾へ回り、部品が左右へ飛ぶ。
+      // 並び順キーはここでは **削除しない**。削除すると、中身の更新（外す → 入れ直す）のたびに
+      // 新しい番号が割り当てられて末尾へ移動し、部品が左右にずれてしまう。
       const current = this.state.slots;
       const remaining = current.filter((s) => s.id !== id);
       // reset() 等で既に消えていたら状態は動かさない（同一性を保つ）。
@@ -554,15 +554,14 @@ export class OptionBarStore {
 
   /** 道具を降りるときの一括クリア（教訓 5.2: 一時的 UI 状態は全経路で破棄する）。 */
   reset(): void {
-    // 印も一緒に捨てる。残すと、reset のあとに遅れて走った古い後片付けが
-    // 「自分のものが載っている」と誤判定しうる。
-    // 書いた人の印も捨てる。残すと、reset のあとに遅れて走った後片付けが
-    // 「自分が最後に書いた」と誤判定しうる（`slotTokens` と同じ理由）。
+    // 印と書いた人の印も一緒に削除する。残しておくと、reset のあとに遅れて走った古い後片付けが
+    // 「自分のものが載っている」「自分が最後に書いた」と誤判定するおそれがある（後者は `slotTokens`
+    // と同じ理由）。
     this.targetWriter = null;
     this.chromeWriter = null;
     this.slotTokens.clear();
-    // 並び順キーも捨てる。道具が替われば設定欄の顔ぶれも替わるので、前の道具が使った
-    // 番号を引きずると、次の道具の部品が「前の道具での順番」で並んでしまう。
+    // 並び順キーも削除する。道具が替われば設定欄の構成も替わるため、前の道具が使った番号が残ると、
+    // 次の道具の部品が「前の道具での順番」で並んでしまう。
     this.slotOrder.clear();
     this.nextSlotOrder = 0;
     // **常設の部品（表示 ▾）は落とさない。** 道具に属さないものを道具の都合で消すと、

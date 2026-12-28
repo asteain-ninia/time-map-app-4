@@ -47,6 +47,7 @@ import {
   CAL,
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   richValidProject,
   singleAnchorHistory,
   squareLeaf,
@@ -358,7 +359,7 @@ function hierarchyShiftOverTimeProject(): DomainProject {
       CAL,
     ),
   };
-  return { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 /** leaf-c TOP-LEVEL (grabbable at N=0). The undo/commit tests swap to parentedRoot. */
@@ -370,6 +371,7 @@ function topLevelRoot(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -389,6 +391,7 @@ function parentedRoot(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -426,6 +429,7 @@ function sharedVertexProject(): DomainProject {
     histories: [singleAnchorHistory('leaf-d', [dAsChild, agg, leafE], verts, 0)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -453,7 +457,7 @@ describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex f
     // Move time to year 60: leaf-c still EXISTS (revalidateForTime keeps it) but is now
     // agg-2's child → Omit at N=0 → its vertices vanish from owners. Without the display
     // heal on the TIME branch the stale selection lingers and the panel reads Unknown.
-    store.getState().setCurrentTime(timePointYear(60), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(60), TIME_CHANGE_SOURCE.NumericJump);
 
     const healed = store.getState().selection;
     expect(healed.vertexIds.size).toBe(0);
@@ -477,7 +481,7 @@ describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex f
     });
     const before = store.getState().selection;
     // year 20 is still in the top-level regime (< 50) → owner stays grabbable.
-    store.getState().setCurrentTime(timePointYear(20), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(20), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().selection).toBe(before); // idempotent — no false prune
   });
 
@@ -566,8 +570,8 @@ describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex f
       panelDecisionUnder(root, EXPANDED, store.getState().selection).kind,
     ).toBe(DISPLAY_KIND.ContextFeature);
 
-    // N=0: leaf-d は agg-3 に丸められ Omit、leaf-e は top-level のまま Real。共有頂点
-    // leaf-d-1 は leaf-e 経由で描画・選択可能 → 全落としせず、所有者を書き換えて保持。
+    // N=0: leaf-d は agg-3 に丸められ Omit、leaf-e は top-level のまま Real。共有頂点 leaf-d-1 は
+    // leaf-e 経由で描画・選択できるため、すべて除外せず、所有者を書き換えて保持する。
     store.getState().setGlobalDepth(0);
 
     const healed = store.getState().selection;

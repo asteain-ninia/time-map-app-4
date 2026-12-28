@@ -13,8 +13,8 @@ import type { Calendar } from '../time/calendar';
 import { cutDormantDirectDomainRecords } from './direct-domain-records';
 
 /**
- * 全部の系列の全部の錨のどこかに載っている地物の id。「どの年にも存在しない上位領域」（本当に壊れた参照）は
- * この集合で見る（読み込みの検査と保存の前の検査が同じ 1 本を使う）。
+ * すべての系列のすべての歴史の錨のいずれかに含まれる地物の id。「どの年にも存在しない上位領域」（本当に
+ * 壊れた参照）はこの集合で判定する（読み込み時の検査と保存前の検査で同じ関数を使う）。
  */
 export function featureIdsInAnyAnchor(histories: readonly FeatureHistory[]): ReadonlySet<FeatureId> {
   const ids = new Set<FeatureId>();
@@ -44,7 +44,7 @@ export function scrubReferences(
   return features.map((f) => scrubFeatureReferences(f, removed));
 }
 
-/** 入れ替わった（または無くなった）系列に載っていて、入れ替わった後の系列には載っていない地物。 */
+/** 入れ替わった（または無くなった）系列に含まれていて、入れ替わった後の系列には含まれていない地物。 */
 function candidatesOfVanish(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
@@ -106,9 +106,10 @@ export function scrubReferencesToVanished(
 }
 
 /**
- * どの年の錨にも居ない上位領域（`alive` に無い親）を指す記録を、全部の系列の全部の錨から、歴史・錨・地物の順に
- * 拾う（読み込みの検査の dangling-parent）。同じ組が何度載っても全部返すので、重複の落とし方は呼び手が決める
- * （保存の前の確認は組ごとに 1 件、修復は外す地物の id を並べるだけ）。純粋。
+ * どの年の歴史の錨にも含まれない上位領域（`alive` に無い親）を参照する記録を、すべての系列のすべての錨から、
+ * 歴史・錨・地物の順に抽出する（読み込み時の検査の dangling-parent）。同じ組が何度含まれていてもすべて
+ * 返すため、重複の除去方法は呼び出し元で決める（保存前の確認は組ごとに 1 件、修復は外す地物の id を
+ * 並べるだけ）。純粋関数。
  */
 export function recordsWithVanishedParent(
   histories: readonly FeatureHistory[],

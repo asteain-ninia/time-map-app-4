@@ -9,10 +9,15 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/default-ui-settings';
 import type { UiSettings } from '../../domain/persistence/index';
 import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS, type ProjectSettings } from '../state/settings';
 
 import { fromPersistedUiSettings, toPersistedUiSettings } from './ui-settings-bridge';
+
+it('検査の材料の画面の設定は、新しいプロジェクトの既定と同じ値', () => {
+  expect(DEFAULT_UI_SETTINGS).toEqual(toPersistedUiSettings(DEFAULT_PROJECT_SETTINGS));
+});
 
 describe('ui-settings bridge — gridVisible persistence (FR-13)', () => {
   it('WRITE always outputs gridVisible (from the store value)', () => {
@@ -32,7 +37,8 @@ describe('ui-settings bridge — gridVisible persistence (FR-13)', () => {
   });
 });
 
-// 新しい項目を片方の写しにだけ足すと型では落ちないことがある（取り違えも同じ）ため、値で確かめる。
+// 新しい項目を片方の写しにだけ足すと、型チェックでは検出できないことがある（取り違えも同じ）ため、
+// 値で検証する。
 describe('ui-settings bridge — プロジェクト設定の全項目が保存と読み込みで変わらない（FR-103・FR-109）', () => {
   const changed: ProjectSettings = {
     projectName: '出界',

@@ -1,5 +1,5 @@
-// 確定が重なりで止まったときの受け口（道具ごとに重なりの解決の板を開く）と、板の確定・取りやめ・道具の構え直しを
-// 持つ hook と、板を開いている間に App が持つ状態の型。組み立て（App.tsx）が 1 か所で呼ぶ。
+// 確定が重なりで止まったときの処理（ツールごとに重なりの解決パネルを開く）と、パネルの確定・キャンセル・ツールの
+// 初期化を持つ hook と、パネルを開いている間に App が保持する状態の型。App.tsx の 1 か所から呼び出す。
 
 import { ringEditNotInNewerText } from './ring-edit/newer-anchors';
 import {
@@ -70,14 +70,14 @@ interface PausedConflict {
   /** 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。 */
   readonly captureCurrent: () => () => boolean;
   /**
-   * 確定の途中で止まっているのが、いま構えている道具か。道具なら、ダイアログが閉じたら構え直して止まった局面を捨てる。
-   * 右の欄の存続期間の編集・頂点の削除・ドラッグなら構え直さない ―― そのとき道具が持っている描きかけは
-   * この確定と関係が無く、構え直すと黙って消えるか、持ち替えていないのに「捨てますか」と聞くことになる。
+   * 確定の途中で止まっているのが、いま使っている道具か。道具なら、ダイアログが閉じたら構え直して、止まった状態を
+   * 捨てる。右の欄の存続期間の編集・頂点の削除・ドラッグなら構え直さない。そのとき道具が持っている描きかけはこの
+   * 確定と関係がなく、構え直すと確認なしに消えるか、切り替えていないのに「捨てますか」と確認が表示されることになる。
    */
   readonly pausedTool: boolean;
   /**
-   * 止まっている確定が、道具で描いた形（図形・分断線・輪郭）から作られたか。終了と文書の
-   * 入れ替えの確認が、これで「描きかけ」と「重なりの解決を待っている変更」を言い分ける（B456）。
+   * 止まっている確定が、道具で描いた形（図形・分断線・輪郭）から作られたか。終了時や文書の入れ替え
+   * 時の確認では、この値を使って「描きかけ」と「重なりの解決を待っている変更」を区別する（B456）。
    */
   readonly drawnShape: boolean;
   /** 一覧の印を対象にした確定（所属変更・合体）。確定したら、直接の確定と同じく印を捨てる。 */
@@ -85,37 +85,37 @@ interface PausedConflict {
   /** 所属変更で移す地物。確定したら、直接の確定と同じく、地物一覧で移した先の上位領域の行を開く（B589）。 */
   readonly movedIds?: readonly FeatureId[];
   /**
-   * 合体（結合）の対象に選ばれて 1 つになった地物。確定した後の、どの年にも存在しなくなった集約地物の文で数えない
-   * （`RecordCommitOptions`）。
+   * 合体（結合）の対象に選ばれて 1 つに統合された地物。確定後に、どの年にも存在しなくなった集約地物についての
+   * 文では数えない（`RecordCommitOptions`）。
    */
   readonly mergedAwayIds?: readonly FeatureId[];
   /**
-   * 解決して確定したときに、解決の文の前に置く文（確定した根から作る）。省略すると `done`（「分割を実行しました。」）を
-   * 置く。渡すときは、重なりが無かったときの結果の文と揃え、`done` を置くか自分の文で言い換えるかを選ぶ（B85）。
+   * 解決して確定したときに、解決内容の文の前に付ける文（確定後のルートから生成する）。省略すると `done`（「分割を
+   * 実行しました。」）を使う。渡すときは、重なりがなかったときの結果の文に揃え、`done` をそのまま使うか独自の文に置き
+   * 換えるかを選ぶ（B85）。
    */
   readonly resolvedNote?: (after: DomainRoot, done: string) => string;
   /** 確定した命令がもう自動配色を含むか（右サイドバーの［保存］。記録するときに合わせ直さない）。 */
   readonly recolored?: boolean;
   /**
-   * 追加の保存の進み具合の間に頼まれて、行わなかった操作（B489）。ダイアログが閉じたら、適用でも
-   * キャンセルでも、結果の文の後ろへ続けて言う。
+   * 追加の保存処理の進行中に要求されたが、実行しなかった操作（B489）。ダイアログが閉じたら、
+   * 適用・キャンセルのどちらの場合も、結果の文の後ろに続けて表示する。
    */
   readonly unperformedRequest?: SaveNavigationKind;
   /**
-   * キャンセルしたとき・解決した結果が元の記録と同じだったときに、止まっていた道具を確定を押す前へ戻す口（B491。
-   * 所有者の裁定 2026-12-23。B519）。追加・分割・
-   * 穴あけは点を打つ局面へ、輪郭・結合・所属変更は対象を持ったままへ戻る。構え直すと描いたもの・選んだものが
-   * 全部消えるので、構え直すのは記録したときだけ。`text` は、戻ったときに状態行に出す文（何が残って
-   * いて次に何ができるか）。
+   * キャンセルしたとき、または解決した結果が元の記録と同じだったときに、停止していたツールを確定押下前の状態へ
+   * 戻す関数（B491。所有者の裁定 2026-12-23。B519）。追加・分割・穴あけは点を打つ状態へ、輪郭・結合・所属変更は
+   * 対象を選択した状態へ戻る。初期化すると描いたものや選んだものがすべて消えるため、初期化は記録したときだけ
+   * 行う。`text` は、戻ったときに状態行に表示する文（何が残っていて次に何ができるか）。
    */
   readonly resumeTool?: { readonly run: () => void; readonly text: (typeof RESUMED_TEXT)[keyof typeof RESUMED_TEXT] };
   /**
    * fr100: the PAUSED proposal's anchor time, stashed so the eventual modal commit
    * recolors at the SAME time the edit anchors at (コマンドの anchorTime — the view
    * time cannot drift while the modal owns input, but the proposal time is the
-   * truth). Optional only for backward shape-compat; every setter supplies it.
+   * truth).
    */
-  readonly anchorTime?: TimePoint;
+  readonly anchorTime: TimePoint;
   /**
    * The selection preference for the eventual commit (教訓 5.11). A direct add /
    * knife commit promotes the new feature / inheritor; a commit that went THROUGH
@@ -128,9 +128,9 @@ interface PausedConflict {
   /** 止まっていたのが頂点・地物の移動なら、解決した記録で番号が替わった頂点の対応。選んでいる頂点を選んだままにする。 */
   readonly vertexRenamesIn?: (after: DomainRoot) => ReadonlyMap<VertexId, VertexId> | undefined;
   /**
-   * 止まっていたのが頂点・地物の移動なら、動いた頂点の旧番号→新番号。確定したら
-   * 共有を外した直後の吸着の抑えも新しい番号へ付け替える（直接の確定と同じ。
-   * 付け替えないと、次の引きで元の相手へすぐ吸着し直す）。吸着で共有になった分は含めない。
+   * 止まっていたのが頂点・地物の移動なら、移動した頂点の旧番号から新番号への対応。確定したら、
+   * 共有を外した直後の吸着の抑制も新しい番号へ付け替える（直接の確定と同じ。付け替えないと、次に
+   * 動かしたときに元の相手へすぐ吸着し直す）。吸着で共有になった分は含めない。
    */
   readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId>;
   /**
@@ -140,7 +140,7 @@ interface PausedConflict {
    * deletion at feature-history level, not per vertex), so the modal-commit path must
    * clear them explicitly, mirroring the DIRECT survive commit's
    * recordCommit → clearVertexSelection order. Absent for every other tool
-   * (backward-compatible — a conflict commit with no owner clears nothing).
+   * (a conflict commit with no owner clears nothing).
    */
   readonly clearVertexOwner?: FeatureId;
   /**
@@ -159,8 +159,8 @@ interface PausedConflict {
 export type ConflictPending = PausedConflict & DraftFollowUp;
 
 /**
- * 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。
- * 重なりの解決の画面を開く入口の全部で使う（B468: この口が無いと、断られた選び方を覚える案内が出ない）。
+ * 適用を押した時点で基準を記録し、その後の変化だけを古いものとして扱うための関数。重なりの解決画面を
+ * 開くすべての入口で使う（B468: この関数がないと、拒否された選択を記憶する案内が出ない）。
  */
 export function captureCurrentFor(
   store: ReturnType<typeof createSessionStore<DomainRoot>>,
@@ -535,7 +535,10 @@ export function useConflictHandlers({
     [drillBootstrap, store],
   );
 
-  /** 何も記録せずに画面を閉じ、止まっていた操作を確定を押す前へ戻す。`why` は、やめたのか、変わらなかったのか。 */
+  /**
+   * 何も記録せずに画面を閉じ、止まっていた操作を確定ボタンを押す前の状態へ戻す。`why` は、取りやめたか、
+   * 変更がなかったかを示す。
+   */
   const closeWithoutRecording = useCallback((why: 'cancelled' | 'unchanged') => {
     // 増分 8E: 中止したことを状態行に表示する（中断していた頂点を追加ツールが「捨てました」と
     // 表示しなくなった代わり。`AddToolController` の draftSizeRef の注記）。中断していたツールが 1
@@ -551,7 +554,8 @@ export function useConflictHandlers({
 
   const recordResolved = useCallback(
     (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
-      // 削った結果が元の記録と同じなら、元に戻すの 1 回として積まない（B519）。どの操作の［適用］もここを通る。
+      // 削った結果が元の記録と同じなら、「元に戻す」の履歴 1 回分として積まない（B519）。どの操作の［適用］
+      // もここを通る。
       if (result.status === PROCESS_STATUS.Committed && sameRecords(store.getState().domain, result.state, false)) {
         closeWithoutRecording('unchanged');
         return;
@@ -559,7 +563,7 @@ export function useConflictHandlers({
       // Forward the paused edit's selection preference so the modal commit promotes
       // the same feature a direct commit would (教訓 5.11; was being dropped).
       // fr100: recolor at the PAUSED proposal's anchor time (stashed on the conflict
-      // state) — the fallback current time covers only a legacy-shaped state.
+      // state). The current time is only for the `null` conflict state the type allows.
       const conflictAt = conflictState?.anchorTime ?? store.getState().currentTime;
       // 止まっていたのが **追加** なら、直接の確定と同じ処理を通す（上位領域を整えられなかったら
       // 通知する）。
@@ -584,8 +588,8 @@ export function useConflictHandlers({
           mergedAwayIds: conflictState?.mergedAwayIds,
         });
       }
-      // 元に戻す枠は、利用者が最後に答えた「重なりの解消」を言う（設計書 §E.1 の V13）。
-      // 履歴の先頭が変わったときだけ。断られたときの先頭は別の操作である。
+      // 元に戻す枠には、利用者が最後に答えた「重なりの解消」を表示する（設計書 §E.1 の V13）。
+      // 履歴の先頭が変わったときだけ対象とし、拒否されたときの先頭は別の操作である。
       const topAfter = historyRef.current.undoStack.at(-1);
       if (topAfter !== undefined && topAfter !== topBefore) {
         undoFrameLabelsRef.current.rename(topAfter, RESOLVED_STRINGS.undoLabel);
@@ -610,7 +614,7 @@ export function useConflictHandlers({
       if (result.status === PROCESS_STATUS.Committed && conflictState !== null) {
         const resolvedText = conflictResolvedMessage(answered);
         const done = `${RESULT_STRINGS.done(commandLabelJa(result.command.label))}${SENTENCE_END}`;
-        // 上位領域を整えられなかった追加は、後ろの文が「地物を追加しました」から始まるので、操作の名前は置かない。
+        // 上位領域を整えられなかった追加は、後ろの文が「地物を追加しました」から始まるので、操作名は付けない。
         const head = addNote !== null ? '' : conflictState.resolvedNote?.(result.state, done) ?? done;
         const resolved = resolvedText === null ? null : `${head}${resolvedText}`;
         // 上位領域を整えられなかった追加（B39）は、解消の文の後ろに文を区切って足す。解消の文が無くても言う
@@ -648,9 +652,10 @@ export function useConflictHandlers({
 
   const onConflictCommitted = useCallback(
     (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
-      // 入力している地物が居なくなるなら、どの操作でも記録する前に聞く（B655・B737）。答えるまで道具は止めたままにし、
-      // ［元の場所に戻る］なら確定を押す前へ戻す。先に戻すと、確定したときに、描いた点を捨てるかをもう 1 度聞く。
-      // 入力そのものを記録する操作と、破棄してよいと既に答えた操作では聞かない（`DraftSettledReason`）。
+      // 入力中の地物が存在しなくなる場合は、どの操作でも記録する前に確認する（B655・B737）。回答があるまでツールは
+      // 停止したままにし、［元の場所に戻る］が選ばれたら確定押下前の状態へ戻す。先にツールを戻すと、確定したときに
+      // 描いた点を破棄するかをもう一度確認することになる。入力そのものを記録する操作と、破棄してよいとすでに回答した
+      // 操作では確認しない（`DraftSettledReason`）。
       if (result.status === PROCESS_STATUS.Committed && conflictState?.draftSettled === undefined) {
         const before = store.getState().domain;
         const commit = (): boolean => {

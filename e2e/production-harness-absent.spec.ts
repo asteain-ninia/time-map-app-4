@@ -61,14 +61,14 @@ test.describe('本番相当の起動では E2E 専用の口が露出しない (P
       });
 
       const exposed = await page.evaluate(() => {
-        // 観測と操作は同じ window.__E2E__ に同居する（B5）。観測は描画検証の
-        // 常設フックなので有無を問わず（T-2: 隠し観測は仕様として残す）、
-        // 操作の口が 1 つも生えていないことだけを見る。
+        // 観測と操作は同じ window.__E2E__ に同居する（B5）。観測は描画検証の常設フックなので有無を
+        // 問わず（T-2: 隠し観測は仕様として残す）、操作用のメソッドが 1 つも存在しないことだけを
+        // 確認する。
         const e2e = (globalThis as Record<string, unknown>)['__E2E__'] as
           | Record<string, unknown>
           | undefined;
-        // 観測の口の一覧（`src/ui/map/mount/observation.ts`）。これ以外のキーが
-        // 生えていたら、操作口の新設を見落としたか門番が壊れている。
+        // 観測用インターフェースの一覧（`src/ui/map/mount/observation.ts`）。これ以外のキーが
+        // 存在していたら、操作用インターフェースの新設を見落としたか、検査処理が壊れている。
         const observationKeys = [
           'getActiveFeature',
           'getActiveTool',

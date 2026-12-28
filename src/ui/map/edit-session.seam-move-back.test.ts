@@ -27,7 +27,7 @@ import { executeSplit } from '../../domain/knife/split-geometry';
 import { propertyInherit } from '../../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { checkConsistency } from '../../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { EMPTY_SELECTION, featureBodyHit } from '../../domain/selection';
@@ -70,6 +70,7 @@ function loaded(): DomainProject {
     histories: [one('W', [w0, a, b, c]), one('E', [a, e1, e2, b]), one('N', [c, b, n2, n3]), one('NE', [b, e2, ne2, n2])],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -170,7 +171,7 @@ function splitN(root: DomainProject): DomainProject {
     nextVertexId: () => asVertexId(`cut-v-${String((n += 1))}`),
     nextRingId: () => asRingId(`cut-r-${String((n += 1))}`),
   };
-  const west = (result.pieces ?? []).findIndex((p) => p.area.flat(2).every((q) => q.lon <= 175.37));
+  const west = (result.pieces).findIndex((p) => p.area.flat(2).every((q) => q.lon <= 175.37));
   const proposal = splitOnScreen(root, t, {
     target,
     store: store.byId,
@@ -179,7 +180,7 @@ function splitN(root: DomainProject): DomainProject {
     nonInherited: { attributes: createBasicAttributes('新しい片', 1000, 3000), color: COLOR },
     ids,
   });
-  const piece = String(proposal.newFeature.id);
+  const piece = String(proposal.newFeatures[0]!.id);
   const edit = toEditProposal(proposal, t);
   const binding = createLiveKnifeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
   let res = binding.startProcess(edit);
@@ -187,7 +188,7 @@ function splitN(root: DomainProject): DomainProject {
     res = applyToEnd(binding, edit)(
       res.conflicts.map((c) => ({
         conflictId: c.id,
-        priorityFeatureId: proposal.newFeature.id,
+        priorityFeatureId: proposal.newFeatures[0]!.id,
         adjustFeatureId: String(c.a.featureId) === piece ? c.b.featureId : c.a.featureId,
       })),
     );

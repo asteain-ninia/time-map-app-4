@@ -7,11 +7,12 @@ import { asVertexId } from '../ids';
 import { timePointYear } from '../time/time-point';
 import { createVertex } from '../vertex';
 import { checkConsistency, checkRepairConsistency, INCONSISTENCY } from './consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { isParsed, manifestToProject, parseManifest, serialize, type DomainProject } from './index';
 
 const projectOf = (histories: DomainProject['histories']): DomainProject => ({
   histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 function reopen(project: DomainProject): DomainProject {
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(project))));
@@ -54,14 +55,14 @@ describe('B227: 同一の形の正常な検査だけを再利用する', () => {
     expect(checkConsistency(p,CAL).inconsistencies).toEqual(rows);
   });
 
-  it('参照されない頂点も、最初の体との食い違いを発見順で報せる。格子内の揺れは正常のまま', () => {
+  it('参照されない頂点も、最初の体との食い違いを発見順で報せる。同じ目盛りの位置は正常のまま', () => {
     const a=leafTile('a',0,0,2,2), b=leafTile('b',10,0,2,2), c=leafTile('c',20,0,2,2);
     const u=asVertexId('unused : u'), v=asVertexId('unused , v');
     const body=(id:typeof u, lon:number)=>createVertex(id,createCoordinate(lon,50));
     const p=reopen(projectOf([
       history('a',[{year:0,features:[a.feature],vertices:[...a.vertices,body(u,0),body(v,0)]}]),
       history('b',[
-        {year:0,end:10,features:[b.feature],vertices:[...b.vertices,body(v,1e-9),body(u,-1e-9)]},
+        {year:0,end:10,features:[b.feature],vertices:[...b.vertices,body(v,0),body(u,0)]},
         {year:10,end:20,features:[name(b,'new b')],vertices:[...b.vertices,body(v,1),body(u,2)]},
         {year:20,features:[name(b,'restored b')],vertices:[...b.vertices,body(v,0),body(u,0)]},
       ]),

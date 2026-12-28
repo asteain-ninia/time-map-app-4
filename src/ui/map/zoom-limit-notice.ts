@@ -98,7 +98,7 @@ export interface ZoomLimitNote {
 
 /**
  * ボタン脇の文言を保持するストア（React の外の最小限の pub/sub。`StatusMessageStore` と同じ形式）。
- * 地図の結線（`onMapMount`）から値を更新し、ボタン脇のコンポーネントだけが購読する。
+ * 地図のマウント時（`onMapMount`）に値を更新し、ボタン脇のコンポーネントだけが購読する。
  */
 export class ZoomLimitNoteStore {
   private note: ZoomLimitNote | null = null;

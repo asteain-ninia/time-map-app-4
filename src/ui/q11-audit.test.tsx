@@ -43,6 +43,7 @@ import { TOOL_ID } from './shell/tools';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { splitOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const cal = getCalendar('gregorian');
 const color = createColorInfo(true, '#101010', '#202020', '#303030');
@@ -53,6 +54,7 @@ const empty = (): DomainRoot => ({
   histories: [],
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 type Point = readonly [number, number];
 function add(root: DomainRoot, name: string, points: readonly Point[], ids = points.map((_, i) => name + String(i))) {
@@ -169,12 +171,12 @@ describe('B463〜B465の原因と対照', () => {
       const store = storeAt(reload(after), from);
       store.getState().replaceVertexSelection(f('A'), [id]);
       expect([...store.getState().selection.vertexIds]).toEqual([id]);
-      store.getState().setCurrentTime(y(to), TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(y(to), TIME_CHANGE_SOURCE.NumericJump);
       expect([...store.getState().selection.vertexIds]).toEqual([from === 500 ? newId : v('A1')]);
       // 対照: 隣の面の変わらない番号は同じ年替えで選択が残る。
-      store.getState().setCurrentTime(y(from), TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(y(from), TIME_CHANGE_SOURCE.NumericJump);
       store.getState().replaceVertexSelection(f('B'), [v('A1')]);
-      store.getState().setCurrentTime(y(to), TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(y(to), TIME_CHANGE_SOURCE.NumericJump);
       expect([...store.getState().selection.vertexIds]).toEqual([v('A1')]);
     }
   });
@@ -201,9 +203,9 @@ describe('B463〜B465の原因と対照', () => {
     for(const [owner,later] of [['A',mark.to],['B',v('A1')]] as const){
       const store=storeAt(root,1100);
       store.getState().replaceVertexSelection(f(owner),[v('A1')]);
-      store.getState().setCurrentTime(y(1300),TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(y(1300),TIME_CHANGE_SOURCE.NumericJump);
       expect([...store.getState().selection.vertexIds]).toEqual([later]);
-      store.getState().setCurrentTime(y(1100),TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(y(1100),TIME_CHANGE_SOURCE.NumericJump);
       expect([...store.getState().selection.vertexIds]).toEqual([v('A1')]);
     }
   });
@@ -254,7 +256,7 @@ describe('B463〜B465の原因と対照', () => {
       const store=storeAt(restored,500);
       store.getState().replaceVertexSelection(f(owner),[v('A1')]);
       for (const year of [1500,2500,1500,500,2500,500]) {
-        store.getState().setCurrentTime(y(year),TIME_CHANGE_SOURCE.Slider);
+        store.getState().setCurrentTime(y(year),TIME_CHANGE_SOURCE.NumericJump);
         expect([...store.getState().selection.vertexIds]).toEqual([year>=start?newId:v('A1')]);
       }
     }
@@ -286,9 +288,9 @@ describe('B463〜B465の原因と対照', () => {
     for (const [owner,later] of [['A','moved-detached'],['B','A1']] as const) {
       const store=storeAt(restored,500);
       store.getState().replaceVertexSelection(f(owner),[v('A1')]);
-      store.getState().setCurrentTime(y(1500),TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(y(1500),TIME_CHANGE_SOURCE.NumericJump);
       expect([...store.getState().selection.vertexIds]).toEqual([v(later)]);
-      store.getState().setCurrentTime(y(500),TIME_CHANGE_SOURCE.Slider);
+      store.getState().setCurrentTime(y(500),TIME_CHANGE_SOURCE.NumericJump);
       expect([...store.getState().selection.vertexIds]).toEqual([v('A1')]);
     }
   });
@@ -316,7 +318,7 @@ describe('B463〜B465の原因と対照', () => {
     const ui = storeAt(split,500);
     ui.getState().replaceVertexSelection(f('A'),[v('A0')]);
     expect([...ui.getState().selection.vertexIds]).toEqual([v('A0')]);
-    ui.getState().setCurrentTime(y(1000),TIME_CHANGE_SOURCE.Slider);
+    ui.getState().setCurrentTime(y(1000),TIME_CHANGE_SOURCE.NumericJump);
     if (process.env.DOT_Q11_DIAGNOSTICS === '1') console.log('B465 split ordinary control', nextId, split.snapMarks, [...ui.getState().selection.vertexIds]);
     expect([...ui.getState().selection.vertexIds]).toEqual([v('A0')]);
   });
@@ -348,7 +350,7 @@ describe('B463〜B465の原因と対照', () => {
         const ui = storeAt(split,500);
         ui.getState().replaceVertexSelection(f('B'),[id]);
         for (const year of [1000,2000,500]) {
-          ui.getState().setCurrentTime(y(year),TIME_CHANGE_SOURCE.Slider);
+          ui.getState().setCurrentTime(y(year),TIME_CHANGE_SOURCE.NumericJump);
           expect([...ui.getState().selection.vertexIds]).toEqual([id]);
         }
       }
@@ -517,8 +519,8 @@ describe('輪の編集を実際の整合維持の束ねで検証', () => {
     commit(snapshotForLeaf(outside.feature,outside.vertices),1300);
     const outsideId = face(1300).shape.rings.find(r => r.kind === RING_KIND.Territory && r.id !== asRingId('A-r') && r.id !== innerId)!.id;
     addAndRemoveMidpoint(outsideId,1350);
-    // FR-24: 穴を消すと中の飛び地も消え、外の飛び地は残る。commit が取り消し・やり直し・保存後の一致を確かめる。
-    // 続きの順の削除に影響しないよう、確かめた後に元へ戻す。
+    // FR-24: 穴を消すと中の飛び地も消え、外の飛び地は残る。commit で取り消し・やり直し・保存後の一致を確かめる。
+    // その後の削除に影響しないよう、確かめた後に元へ戻す。
     const kept = { root, history };
     const cascade = deleteHoleRing(face(1400),holeId,verticesAt(root,y(1400)));
     if (cascade.kind !== RING_DELETE_OUTCOME.FeatureSurvives) throw new Error(cascade.kind);
@@ -562,7 +564,7 @@ describe('動かしてから同年の吸着を行った角の古い年での分�
       nonInherited: { attributes: createBasicAttributes('片',1000,9999), color },
       ids: freshIdPorts(),
     });
-    const newPiece = proposal.newFeature.id;
+    const newPiece = proposal.newFeatures[0]!.id;
     const edit = toEditProposal(proposal,y(1000));
     for (const mode of ['new','old']) {
       let n = 0;

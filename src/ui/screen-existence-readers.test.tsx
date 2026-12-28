@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { createLeafFeature, FEATURE_KIND } from '../domain/feature';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
 import { getCalendar } from '../domain/time/calendar';
 import { normalize } from '../domain/time/normalized';
@@ -43,6 +43,7 @@ const rootOf = (histories: readonly FeatureHistory[]): DomainProject => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 /** 連合 U ＞ 国 N ＞ 州 A（1000 年〜）。`nEnd` があれば国 N だけをその年で終わらせる（U の歴史の錨は切らない）。 */
@@ -261,9 +262,9 @@ describe('形が成り立たなくなって消える地物が再び現れる年�
   });
 });
 
-// 前の版との比べで見つけた: 形を無くした年の記録（地物の載っていない歴史の錨）の後、右の欄の「続く」の行と時間軸の
-// 存在の帯だけが「継続中」と言っていた（見出しは「終わっています」と言い、地図にも居ない）。読み手ごとに、錨が年を
-// 覆うことと地物が載っていることを違えて読んでいた（教訓 §5.114）。
+// 前の版との比較で見つかった問題: 形をなくした年の記録（地物の載っていない歴史の錨）の後、右の欄の「続く」の行と
+// 時間軸の存在の帯だけが「継続中」と表示していた（見出しは「終わっています」と表示し、地図にも存在しない）。
+// 参照箇所ごとに、歴史の錨が年を含むことと地物が載っていることを異なる基準で解釈していた（教訓 §5.114）。
 describe('形を無くした年の記録（地物の載っていない歴史の錨）でも、読み手は地図と同じ年を答える', () => {
   const a = leafTile('a', 0, 0, 10, 10);
   const shapeless = { anchor: anchorOf('a-250', [], []), start: y(250), end: null };
@@ -293,10 +294,10 @@ describe('形を無くした年の記録（地物の載っていない歴史の�
   });
 });
 
-// 審査の止める指摘 1-1: 歴史の錨を削除する前の確認は、削除の前からその年に存在しない地物について、歴史の錨の並びを
+// 審査で止める指摘 1-1: 歴史の錨を削除する前の確認では、削除前からその年に存在しない地物について、歴史の錨の並びを
 // 理由にした文（「1 つ前の記録はこの年より前に終わっている」「最初の記録なので」「どの年にも存在しなくなります」）を
-// 言っていた。削除の前後で存在する年が変わらないなら、変わらないことと、存在しない理由を言う。
-// 画面と同じ順（App の describeAnchorDelete: 確定の空打ち → `anchorDeleteOutcomeAcross` → `anchorDeleteImpactView`）で組む。
+// 表示していた。削除の前後で存在する年が変わらないなら、変わらないことと、存在しない理由を表示する。画面と同じ順（App
+// の describeAnchorDelete: 確定の空打ち → `anchorDeleteOutcomeAcross` → `anchorDeleteImpactView`）で組み立てる。
 describe('歴史の錨を削除する前の確認は、削除の前から存在しない年を、歴史の錨の並びのせいにしない', () => {
   /** 地物 `id` の `index` 番目の歴史の錨を削除する前の確認の、結果の行（「記録が 1 件消えます」の後ろ）。 */
   function deleteLines(root: DomainProject, id: string, index: number): readonly string[] {
@@ -376,10 +377,10 @@ describe('歴史の錨を削除する前の確認は、削除の前から存在�
   });
 });
 
-// 再審査の止める指摘 R1-1: 消した年に存在していた地物が存在しなくなる理由を、消した年ではなく、その前に存在しなくなった
-// 年から引いていた。集約地物 P の歴史の錨は 0〜50 年と 100 年〜。下位領域 C は 0〜10 年、D は 100 年〜（P は 0〜10 年と
-// 100 年〜に存在する）。100 年の錨を消すと、100 年に P の記録は無い（1 つ前の記録は 50 年で終わっている）。
-// 「下位領域が存在しないので」は 10〜50 年の理由で、100 年の理由ではない。
+// 再審査での差し戻し指摘 R1-1: 消した年に存在していた地物が存在しなくなる理由を、消した年ではなく、それより前に
+// 存在しなくなった年から取得していた。集約地物 P の歴史の錨は 0〜50 年と 100 年以降。下位領域 C は 0〜10 年、D は 100
+// 年以降に存在する（P は 0〜10 年と 100 年以降に存在する）。100 年の歴史の錨を消すと、100 年に P の記録はない（1 つ
+// 前の記録は 50 年で終わっている）。「下位領域が存在しないので」は 10〜50 年の理由であり、100 年の理由ではない。
 describe('歴史の錨を削除する前の確認は、存在しなくなる理由を、消した年で引く', () => {
   it('1 つ前の記録が先に終わっている年の錨: 前の年の理由（下位領域が存在しない）を言わず、「1 つ前の記録は終わっている」と言う', () => {
     const P = fid('P');

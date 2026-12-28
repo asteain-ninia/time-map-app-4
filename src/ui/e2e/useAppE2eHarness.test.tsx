@@ -1,10 +1,10 @@
-// E2E 専用の合成データ投入口 4 つは、実機の読み込み・新規と同じく状態行を消してから
-// 反映する（B223）。消さないと、反映で捨てた打ちかけの知らせが前の文の後ろに続く。
+// E2E 専用の合成データ投入用の 4 つの関数は、実機の読み込み・新規作成と同じく状態行をクリアしてから
+// 反映する（B223）。クリアしないと、反映時に破棄した入力途中の通知が前の文の後ろに続いてしまう。
 
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { timePointYear } from '../../domain/time/time-point';
 import { E2E_HARNESS_BRIDGE_KEY } from '../../shell/ipc/e2e-harness';
 import type { DomainRoot } from '../consistency-context';
@@ -21,7 +21,7 @@ describe('合成データの投入口は状態行を消してから反映する�
   it('投入口 4 つとも、前の文を残さない', () => {
     (globalThis as Record<string, unknown>)[E2E_HARNESS_BRIDGE_KEY] = { harness: true };
     const store = createSessionStore<DomainRoot>({
-      initialDomain: { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP },
+      initialDomain: { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS },
       initial: { currentTime: timePointYear(1000) },
     });
     const statusMessages = new StatusMessageStore();

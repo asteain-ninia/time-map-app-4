@@ -11,7 +11,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 import { INCONSISTENCY, type Inconsistency } from './consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { REPAIR_OPTION } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
 import type { DomainProject } from './serialize';
@@ -38,9 +38,9 @@ function ownParents(project: DomainProject, id: string): (string | undefined)[] 
 }
 
 /**
- * 上位領域 agg の下に下位領域 a・b、a の下に孫 a1 が居る（どれも自分の歴史の錨を持つ）。
- * agg の子の並びには x（最上位の地物）も載っていて、x は agg を指していない
- * （子の並びと親参照の食い違い → 行の対象は agg と x）。
+ * 上位領域 agg の下に下位領域 a・b、a の下に孫 a1 がある（どれも自分の歴史の錨を持つ）。agg の子の
+ * 並びには x（最上位の地物）も載っていて、x は agg を指していない（子の並びと親参照の食い違い →
+ * 行の対象は agg と x）。
  */
 function aggregateWithChildren(): DomainProject {
   const a1 = leafTile('a1', 0, 0, 10, 10, 'a');
@@ -71,6 +71,7 @@ function aggregateWithChildren(): DomainProject {
     ], CAL),
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

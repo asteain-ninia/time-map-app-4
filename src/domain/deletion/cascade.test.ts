@@ -89,7 +89,8 @@ describe('削除の連鎖は、確定の結果の記録から数える（B293）
     expect(cascadeOfDeleting(histories, 'a')).toEqual({ autoRemovedIds: [], partlyRemoved: [] });
   });
 
-  // 上位領域 P の下位領域が年ごとに入れ替わる形。`spans` は下位領域ごとの、P の下に居る区間（終わりの無い区間は null）。
+  // 上位領域 P の下位領域が年ごとに入れ替わる構成。`spans` は下位領域ごとの、P の下位領域である区間（終了がない区間は
+  // null）。
   function relay(spans: Readonly<Record<string, readonly (readonly [number, number | null])[]>>): FeatureHistory[] {
     const years = [...new Set(Object.values(spans).flatMap((list) => list.flatMap(([s, e]) => (e === null ? [s] : [s, e]))))].sort((x, y) => x - y);
     const out: FeatureHistory[] = [
@@ -134,7 +135,8 @@ describe('削除の連鎖は、確定の結果の記録から数える（B293）
     let auto = 0;
     let partly = 0;
     const sides = new Set<string>();
-    // でたらめな系列の境の年は 1000〜1550 年の 50 年刻みなので、25 年刻みの年で区間を見れば、どの区間にも当たる。
+    // ランダムに生成した系列の境界の年は 1000〜1550 年の 50 年刻みなので、25 年刻みの年で確認すればどの区間にも
+    // 該当する。
     const yearsIn = (intervals: ReturnType<typeof existenceIntervals>): number[] =>
       PROBE_YEARS.filter((year) => intervals.some((iv) => iv.start.year <= year && (iv.end === null || year < iv.end.year)));
     for (let seed = 1; seed <= 300; seed += 1) {
@@ -157,8 +159,9 @@ describe('削除の連鎖は、確定の結果の記録から数える（B293）
         const partlyIds = cascade.partlyRemoved.map((p) => p.featureId);
         const listed = new Set([...cascade.autoRemovedIds, ...partlyIds]);
         expect(listed.has(target)).toBe(false);
-        // 確定の後の記録に 1 つも載っていない集約地物は、全部「どの年にも居なくなる」に載る（でたらめな系列では、
-        // 自分の系列が落ちても、ほかの地物の系列に記録が残る集約地物がある。それは居続けるので数えない）。
+        // 確定後の記録に 1 つも含まれない集約地物は、すべて「どの年にも居なくなる」に含まれる（ランダムな
+        // 系列では、自身の系列が削除されても他の地物の系列に記録が残る集約地物がある。それは存在し続けるため
+        // 数えない）。
         const recordedAfter = new Set<FeatureId>();
         for (const h of out.histories) {
           for (const e of h.series.entries) for (const f of e.anchor.snapshot.features) recordedAfter.add(f.id);
@@ -173,7 +176,8 @@ describe('削除の連鎖は、確定の結果の記録から数える（B293）
           const now = existenceIntervals(existenceIndexOf(out.histories, calendar), id);
           const was = existenceIntervals(existenceIndexOf(histories, calendar), id);
           expect(now).not.toEqual(was);
-          // 居続ける年の側を、年を 1 つずつ見る別の数え方と比べる: 居なくなる年より古い年・新しい年に居続けるか。
+          // 存在し続ける年の側を、年を 1 つずつ確認する別の数え方と比較する: 存在しなくなる年より古い年・より
+          // 新しい年に存在し続けるか。
           const lostYears = yearsIn(was).filter((year) => !yearsIn(now).includes(year));
           const keptYears = yearsIn(now);
           const older = keptYears.some((year) => year < Math.min(...lostYears));

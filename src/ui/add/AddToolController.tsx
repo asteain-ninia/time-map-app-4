@@ -111,9 +111,9 @@ interface PendingDiscard {
 }
 
 /**
- * 板が預かっている操作の種類（預かっていなければ null）。預かるのは `proceed` を持つ板だけで、
- * 利用者自身の Escape で出た板と、選択を戻すだけの板は何も預かっていない。保存が先に終わって
- * 板が要らなくなったとき、預かっていた操作は行わず、行わなかったことを言う（B446・B489）。
+ * 板が保持している操作の種類（保持していなければ null）。保持するのは `proceed` を持つ板だけで、
+ * 利用者自身の Escape で開いた板と、選択を戻すだけの板は何も保持していない。保存が先に終わって板が
+ * 不要になったとき、保持していた操作は行わず、行わなかったことを通知する（B446・B489）。
  */
 function heldRequestKind(pending: PendingDiscard | null): SaveNavigationKind | null {
   if (pending === null || pending.proceed === undefined) return null;
@@ -439,7 +439,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 道具を持ち替える前の道具（「このままにする」で戻す先）。`activeKind` は面／線／点の
   // 3 値しか持たないので、戻すには `ToolId` そのものが要る。
   const prevToolRef = useRef<ToolId | null>(activeTool);
-  // 形を確定した後か（素性を入れている局面と、その保存が断られた局面）。捨てると、描いた形と打った内容を失う。
+  // 形を確定した後か（属性を入力している段階と、その保存が拒否された段階）。破棄すると、描いた形と入力した
+  // 内容を失う。
   const shapeConfirmed = add.phase === ADD_PHASE.PropertyForm || add.phase === ADD_PHASE.Rejected;
   // 素性欄の入力途中の内容（年の移動・読み込みで捨てたものを表示するときに参照する）。この状態から
   // 離れたらリセットする。
@@ -547,8 +548,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     const previousTool = prevToolRef.current;
     prevKindRef.current = activeKind;
     prevToolRef.current = activeTool;
-    // 追加の道具を降りるのと一緒に選択が動いたとき（右クリックの［分割］など。B386）、下の見張りに
-    // 「描きかけのまま一覧で別の地物を選んだ」と読ませない（読むと、押していないのに視点がその地物へ飛ぶ）。
+    // 追加のツールを終了するのと同時に選択が変わったとき（右クリックの［分割］など。B386）、下の監視処理に
+    // 「描きかけのまま一覧で別の地物を選んだ」と誤認させない（誤認すると、操作していないのに視点がその地物へ
+    // 移動してしまう）。
     if (activeKind === null) prevActiveRef.current = activeFeature;
     const lost = draftSizeRef.current;
     if (shapeConfirmedRef.current) {
@@ -671,11 +673,11 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 年の監視と**同じ理由**で、板が出ている間は基準を進めない（3 回目の修正）。進めると「続ける」
     // で選択を戻したときに板が開き直り、選択が往復する。
     if (pendingRef.current !== null) return;
-    // 描きかけがある間に選択を外しただけでは基準を進めない（B424）。進めると、同じ地物を
-    // 選び直したときに「別の地物を選んだ」と読んで聞く・捨てる。追加の道具は掴んでいる
-    // 地物が無いので、分割などの `held` の代わりに、最後に選んでいた地物を基準として残す。
-    // 描きかけが無いときは空へ進める（未選択で描き始めたのに、前に選んでいた地物だけ
-    // 特別扱いにならないため）。
+    // 描きかけがある間に選択を外しただけでは基準を更新しない（B424）。更新すると、同じ地物を選び
+    // 直したときに「別の地物を選んだ」と判定して確認・破棄してしまう。追加のツールには保持中の
+    // 地物が無いため、分割などの `held` の代わりに、最後に選んでいた地物を基準として残す。
+    // 描きかけが無いときは空に更新する（未選択で描き始めたのに、以前に選んでいた地物だけ
+    // 特別扱いにならないようにするため）。
     if (activeFeature === null) {
       if (!hasDraftNow) prevActiveRef.current = null;
       return;
@@ -849,10 +851,10 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     add.phase !== ADD_PHASE.Idle &&
     (add.phase !== ADD_PHASE.Drawing || (add.session?.vertices.length ?? 0) > 0);
   // 1 点目の描画が見えた直後の Ctrl+Z も、大域に届く前に道具へ渡す。
-  useReportDrawing('layout', onDrawingChange, ownsDrawingKeys);
+  useReportDrawing(onDrawingChange, ownsDrawingKeys);
 
-  // B405: 編集メニューの「元に戻す」の行き先。点を打っている最中で確認板が出て
-  // いない間だけ、Ctrl+Z と同じ点戻しを登録する（素性の局面では登録しない）。
+  // B405: 編集メニューの「元に戻す」の実行先。点を打っている最中で確認ダイアログが出ていない
+  // 間だけ、Ctrl+Z と同じ直前の点を取り消す処理を登録する（属性入力の段階では登録しない）。
   const onToolPointUndoChange = props.onToolPointUndoChange;
   const addPointUndo =
     add.phase === ADD_PHASE.Drawing &&
@@ -870,8 +872,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     ctrlKey: boolean;
   } | null>(null);
   const moveFrameRef = useRef<number | null>(null);
-  // 未処理の移動とは別に、地図上にいる最後のカーソルを覚える。
-  // Ctrlだけが変わってもこの位置の予告を解き直す。
+  // 未処理の移動とは別に、地図上の最後のカーソル位置を記憶する。Ctrl キーの状態だけが変わった
+  // 場合でも、この位置で予告を再計算する。
   const lastPointerRef = useRef<typeof pendingMoveRef.current>(null);
 
   const reachDegAt = useCallback(
@@ -901,8 +903,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       // **待機からの 1 点目で作図を始める**（D3）。`start` は写しも同じ入力の中で
       // 更新するので、続けて `placeAt` を呼んでよい。
       if (armed && activeKind !== null) add.start(activeKind);
-      // `Ctrl` を押している間は吸着を切る（設計書 §I.2 / C6）。押した瞬間の状態を
-      // 打鍵の購読ではなくイベント自身から読むので、焦点がどこにあっても食い違わない。
+      // `Ctrl` を押している間は吸着を切る（設計書 §I.2 / C6）。押した瞬間の状態をキー入力の
+      // 購読ではなくイベント自身から読むので、フォーカスがどこにあっても食い違わない。
       add.placeAt(screenToWorld(e.clientX, e.clientY), e.ctrlKey === true, reachDegAt(e.clientX, e.clientY), poleReachDegAt(e));
     },
     [add.phase, add.placeAt, add.start, armed, activeKind, screenToWorld, reachDegAt, poleReachDegAt],
@@ -1004,15 +1006,15 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 降りた瞬間に手放す。手放しは自分が持っているときだけ効くので、別の道具が先に
   // 持っていたら空振りする（増分 1 の申し送り「reset を誰がいつ呼ぶか」への答え）。
   useEffect(() => {
-    // 捨てる対象の描きかけが無くなったら確認は畳む（教訓 5.2: 一時状態は全経路で破棄する）。
-    // 待機へ戻ったときだけを見ていると、保存が重なりで止まった局面（描きかけに数えない。
-    // 上の `hasDraftNow`）で板が重なりの画面の裏に残る。その後の構え直しは待機を 1 度も
-    // 描かずに作図へ進むことがあり、記録が済んだ後まで板が残った（B493）。
+    // 捨てる対象の描きかけが無くなったら確認を閉じる（教訓 5.2: 一時状態は全経路で破棄する）。
+    // 待機へ戻ったときだけを見ていると、保存が重なりで止まった場面（描きかけに数えない。上の
+    // `hasDraftNow`）で確認表示が重なりの画面の裏に残る。その後のやり直しでは待機を 1 度も描かずに
+    // 作図へ進むことがあり、記録が済んだ後まで確認表示が残った（B493）。
     if (!hasDraftNow) setPendingDiscard(null);
   }, [hasDraftNow]);
 
   // **確認板は本物のモーダルとして報せる**（増分 5 の手直し A4 / バグ狩り #18）。
-  useReportModal('effect', props.onModalChange, pendingDiscard !== null);
+  useReportModal(props.onModalChange, pendingDiscard !== null);
 
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   // 下の 4 つの押し込みの依存に入っている ―― `claim()` / `reset()` は中身を空へ戻すので、
@@ -1035,9 +1037,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const setSnapSettings = useCallback(
     (patch: Partial<SnapSettings>): void => {
       store.getState().setSnapSettings(patch);
-      // 設定を変えた瞬間に予告を捨てる（教訓 5.5: 依存する状態は変化時に再検証する）。
-      // 切ったのに琥珀の輪が残ると「切ったのに効いている」と読める ―― そのときカーソルは
-      // ポップオーバーの上なので、次の移動まで自然には消えない。
+      // 設定を変えた瞬間に予告をクリアする（教訓 5.5: 依存する状態は変化時に再検証する）。
+      // 切ったのに琥珀の輪が残ると「切ったのに効いている」ように見える。そのときカーソルは
+      // ポップオーバーの上にあるため、次の移動まで自然には消えない。
       clearPreviewSnap();
       // キーボードで設定を変え、カーソルが地図に残っているなら次の移動を待たない。
       const last = lastPointerRef.current;
@@ -1053,8 +1055,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   }, [changeGridSnap, schedulePreview]);
   const gridSnap = add.session?.gridSnap;
 
-  // 設定欄（吸着 ▾）。差し込みは登録ごとの印で所有権を見るので、道具が入れ替わっても
-  // 生きている登録を巻き添えで消さない。
+  // 設定欄（吸着 ▾）。差し込みは登録ごとの識別子で所有権を確認するため、ツールが入れ替わっても
+  // 有効な登録を巻き添えで消さない。
   const onSnapPopoverOpenChange = props.onSnapPopoverOpenChange;
   useEffect(() => {
     if (optionBar === undefined || activeKind === null) return;
@@ -1095,7 +1097,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const inPropertyForm = add.phase === ADD_PHASE.PropertyForm;
   const draftVertexCount = add.draft?.vertices.length ?? 0;
   const session = add.session;
-  // 土地の側を選べる輪郭（一周の輪郭と、北極から南極まで届く面）なら、土地になっている側の文。
+  // 土地の側を選べる輪郭（一周の輪郭と、北極から南極まで届く面）なら、土地になっている側を示す
+  // 文言。
   const landSide = useMemo(() => {
     if (session === null) return null;
     const side = readCircling(session)?.ring.poleSide;
@@ -1141,8 +1144,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         ? [
             {
               id: 'complete',
-              // T-1: 役割は「作図を確定する」のまま。地図の上から帯へ引っ越しただけなので
-              // testid を持ち越す（実装計画 §3 の中身 8 が明示した付け替え 2 件の 1 件）。
+              // T-1: 役割は「作図を確定する」のまま。地図の上から帯へ移動しただけなので testid を
+              // 引き継ぐ（実装計画 §3 の中身 8 が明示した付け替え 2 件のうちの 1 件）。
               testId: 'add-complete',
               label: completeLabelFor(activeKind),
               disabled: !canComplete,
@@ -1172,9 +1175,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     landSide,
   ]);
 
-  // 設定欄に「記録する年」を出す（増分 3 の手直し C3 / W-2）。**何年の姿として記録されるかは
-  // 押す前に見えていなければならない**（G-8 で 0 年固定をやめたが、見せるのは素性欄の中だけ
-  // だった ―― 形を描いている間は分からない）。
+  // 設定欄に「記録する年」を表示する（増分 3 の手直し C3 / W-2）。**何年の姿として記録されるかは
+  // 押す前に見えていなければならない**（G-8 で 0 年固定をやめたが、表示するのは素性欄の
+  // 中だけだったため、形を描いている間は分からなかった）。
   useEffect(() => {
     if (optionBar === undefined || activeKind === null) return;
     return optionBar.registerOptionSlot(
@@ -1185,8 +1188,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     );
   }, [optionBar, optionBarEpoch, activeKind, currentTime]);
 
-  // ［1 つ戻す］は設定欄へ置く（設計書 §C.4 の確定欄は［確定］［キャンセル］の 2 つで
-  // 176px に収まる形なので、3 つ目を押し込むと文字が切れる）。打鍵 Ctrl+Z と同じ動作。
+  // ［1 つ戻す］は設定欄へ置く（設計書 §C.4 の確定欄は［確定］［キャンセル］の 2 つで 176px に
+  // 収まる設計のため、3 つ目を入れると文字が切れる）。Ctrl+Z のキー入力と同じ動作。
   useEffect(() => {
     if (optionBar === undefined || activeKind === null || !drawing) return;
     return optionBar.registerOptionSlot(
@@ -1234,7 +1237,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const runSaveDeferred = saveDeferred.run;
   const runSave = useCallback(
     (properties: NewFeatureProperties) => {
-      // 読み込みの間は素性の欄に留まる（確定の手続きで断ると、やめるしかない断りの画面へ移る。B120）。
+      // 読み込み中は素性の欄に留まる（確定の手続きで拒否すると、中止するしかない拒否画面へ移る。
+      // B120）。
       if (store.getState().refuseEditDuringLoad()) return;
       if (props.startProcessWithProgress === undefined) runSaveDeferred(() => save(properties));
       else save(properties);
@@ -1274,13 +1278,14 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const defaultParentId = useMemo<FeatureId | null>(() => {
     if (sessionTool === undefined || !parentSelectableFor(sessionTool)) return null;
     if (facesContaining === undefined || draft === null) return null;
-    // 一周の輪郭は、点が全部ある面の中にあっても、土地はその外へ広がりうる（1 点の円など）。既定を決めない。
-    // 左右の端がつながる面は、描いた範囲がそのまま土地なので、ほかの面と同じに決める（B665）。
+    // 一周の輪郭は、点がすべてある面の中にあっても、土地はその外へ広がりうる（1 点の円など）。そのため
+    // 既定値は決めない。左右の端がつながる面は、描いた範囲がそのまま土地なので、ほかの面と同じように決める
+    // （B665）。
     if (draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined && draft.joinedHoles === undefined) return null;
     const known = new Set<FeatureId>((parentCandidates ?? []).map((c) => c.featureId));
-    // `facesContaining` は内側から外側の順。候補一覧に居る（＝その年に選べる）
-    // いちばん内側のものを採る。
-    // 吸着した点は保存されている座標で引く（地図を 1 周送って描いても、親の角が親の線の上に載る）。
+    // `facesContaining` は内側から外側の順。候補一覧にある（＝その年に選べる）いちばん内側のものを
+    // 採用する。吸着した点は保存されている座標で参照する（地図を 1 周送って描いても、親の角が親の
+    // 線の上に乗る）。
     return facesContaining(draftLookupCoordinates(draft), joinedFaceShape(draft)).find((id) => known.has(id)) ?? null;
   }, [parentCandidates, facesContaining, draft, sessionTool]);
 

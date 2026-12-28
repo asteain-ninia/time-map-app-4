@@ -61,7 +61,7 @@ export function alwaysDrawnIds(
 ): ReadonlySet<FeatureId> {
   if (selectedId === null) return EMPTY;
   // 面情報の階層構造に含まれない場合（点情報・線情報）は、自身 1 件だけを必ず描く集合にする。
-  // 点情報と線情報は FR-42 の畳み込みを受けないため道筋は不要だが、重ね順を上げる規則（下の
+  // 点情報と線情報は FR-42 の畳み込みを受けないため経路は不要だが、重ね順を上げる規則（下の
   // {@link raiseAlwaysDrawn}）はそのまま適用したい。
   if (!forest.byId.has(selectedId)) return new Set([selectedId]);
   const walk = walkToRoot(forest, selectedId);
@@ -81,21 +81,21 @@ export interface SelectionPath {
    */
   readonly paintedWhenHidden: ReadonlySet<FeatureId>;
   /**
-   * 描画列のいちばん上へ積むもの（規則 3）。選択中の地物そのものと、追加した道筋の地物
-   * （{@link filled}・{@link outlined}）である。並びは根が下、選択中の地物が上。
-   * 元の位置に塗って描いている上位領域は含めない。
+   * 描画順のいちばん上に重ねるもの（規則 3）。選択中の地物そのものと、追加した階層経路の地物
+   * （{@link filled}・{@link outlined}）である。並び順は根が下、選択中の地物が上。元の位置に塗って
+   * 描いている上位領域は含めない。
    */
   readonly raisedIds: ReadonlySet<FeatureId>;
   /**
    * 深さで畳まれて描かれていない選択中の地物を、自身の形状で塗って追加するもの（0 件または 1 件）。
-   * クリックすれば当たり判定に掛かる。
+   * クリックすれば当たり判定の対象になる。
    */
   readonly filled: readonly ResolvedDisplayShape[];
   /** 塗らずに枠線だけで追加するもの。クリックしても当たり判定に掛からない。 */
   readonly outlined: readonly ResolvedDisplayShape[];
   /**
-   * 当たり判定が描画列のいちばん上として先に見る面（描画と同じ順で、後ろほど上）。
-   * 今の深さで描かれている選択中の地物そのものと {@link filled} が入る。枠線だけのものは入らない。
+   * 当たり判定が描画のいちばん上として先に調べる面（描画と同じ順で、後ろほど上）。今の深さで
+   * 描かれている選択中の地物そのものと {@link filled} が入る。枠線だけのものは入らない。
    */
   readonly hitOnTop: readonly ResolvedDisplayShape[];
 }

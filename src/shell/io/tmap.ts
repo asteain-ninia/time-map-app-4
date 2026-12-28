@@ -13,7 +13,7 @@
 //
 // マニフェストは UTF-8 の JSON テキストとして格納し、ベースマップ画像はそのまま格納する。
 // 添付ファイルの領域は持たない。FR-98 の改定（2026-11-03）により、地物の資料は本アプリの外が
-// 正本になった。古いファイルにほかのエントリが含まれていても読み込み時に無視し、
+// 正本になった。ほかのエントリが含まれていても読み込み時に無視し、
 // 次の保存時には書き戻さない。ただし、後述のサイズ上限には算入する。
 // `readTmap` は判別可能な結果型を返す。マニフェストは JSON を解析しただけの生の `unknown` のまま
 // 返し、ここではあえて検証しない。Zod による検証は、読み込みアダプターが `parseManifest` を通じて
@@ -99,7 +99,10 @@ interface TmapEntry {
   readonly data: Uint8Array;
 }
 
-/** 圧縮はいちばん軽い段にする。既定の段は時間が 2〜3 倍になり、ファイルは 1 割ほどしか小さくならない（B24）。 */
+/**
+ * 圧縮は最も軽いレベルにする。既定のレベルでは処理時間が 2〜3 倍になり、ファイルサイズは 1 割ほどしか
+ * 小さくならない（B24）。
+ */
 const DEFLATE_OPTIONS = { level: 1 } as const;
 
 /** マニフェストを先頭に並べる。`version` が先頭に来る順序は直列化処理によって保たれる。 */
@@ -120,10 +123,10 @@ const METHOD_DEFLATE = 8;
 const DOS_DATE = (1 << 5) | 1;
 
 /**
- * 圧縮済みのエントリを ZIP の形に並べる。CRC とサイズは、各エントリの前のヘッダーと末尾の一覧の
- * 両方に書く。読み込み側は展開の前に一覧のサイズを見て上限を確認する（{@link readTmap}）。
- * 展開後の合計は保存前に 1 GiB 以下と確認しているため（`validateSaveRequest`）、4 GiB を超える
- * ファイルのための形式（ZIP64）は使わない。
+ * 圧縮済みのエントリを ZIP 形式で並べる。CRC とサイズは、各エントリの前のヘッダーと末尾の一覧の
+ * 両方に書き込む。読み込み側は展開前に一覧のサイズで上限を確認する（{@link readTmap}）。展開後の
+ * 合計は保存前に 1 GiB 以下と確認しているため（`validateSaveRequest`）、4 GiB を超えるファイル
+ * 向けの形式（ZIP64）は使わない。
  */
 function packZip(entries: readonly TmapEntry[], deflated: readonly Uint8Array[]): Uint8Array {
   const parts = entries.map(({ name, data }, i) => ({
@@ -207,11 +210,38 @@ export async function buildTmapAsync(
   return packZip(entries, await Promise.all(entries.map(({ data }) => deflate(data))));
 }
 
-/**
- * unzipSync は CRC を照合しない。圧縮を解いても JSON として読める破損もあるので、
- * 使う項目だけ、展開した内容を末尾の一覧と照合する。項目の直前の CRC は空のことがある。
- */
-function matchesZipChecksums(bytes: Uint8Array, manifest: Uint8Array, image?: Uint8Array): boolean {
+/** 一覧と、項目の前（またはデータの直後）にある CRC・圧縮後の長さ・展開後の長さを照合する。 */
+function matchesZipEntry(view: DataView, at: number, directory: number, data: Uint8Array): boolean {
+  const local = view.getUint32(at + 42, true);
+  const nameStart = local + LOCAL_HEADER_BYTES;
+  if (nameStart > directory || view.getUint32(local, true) !== 0x04034b50) return false;
+  const flags = view.getUint16(at + 8, true);
+  if (view.getUint16(local + 6, true) !== flags ||
+      view.getUint16(local + 8, true) !== view.getUint16(at + 10, true)) return false;
+  const nameLength = view.getUint16(at + 28, true);
+  const bodyStart = nameStart + nameLength + view.getUint16(local + 28, true);
+  const compressed = view.getUint32(at + 20, true);
+  const bodyEnd = bodyStart + compressed;
+  if (bodyEnd > directory || view.getUint16(local + 26, true) !== nameLength) return false;
+  for (let i = 0; i < nameLength; i++) {
+    if (view.getUint8(nameStart + i) !== view.getUint8(at + CENTRAL_HEADER_BYTES + i)) return false;
+  }
+
+  const crc = view.getUint32(at + 16, true);
+  if (view.getUint32(at + 24, true) !== data.length || crc32(data) !== crc) return false;
+  const matches = (offset: number): boolean =>
+    offset + 12 <= directory &&
+    view.getUint32(offset, true) === crc &&
+    view.getUint32(offset + 4, true) === compressed &&
+    view.getUint32(offset + 8, true) === data.length;
+  if ((flags & 8) === 0) return matches(local + 14);
+  // データの後に書く形式では、3 つの値の前に署名が付くことがある。
+  return matches(bodyEnd) || (bodyEnd + 16 <= directory &&
+    view.getUint32(bodyEnd, true) === 0x08074b50 && matches(bodyEnd + 4));
+}
+
+/** unzipSync が照合しない項目のヘッダーと展開した内容を、使う項目だけ末尾の一覧と照合する。 */
+function matchesZipDirectory(bytes: Uint8Array, manifest: Uint8Array, image?: Uint8Array): boolean {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // 末尾のレコードには最大 65535 バイトのコメントが続く。
   const last = bytes.length - END_RECORD_BYTES;
@@ -223,10 +253,12 @@ function matchesZipChecksums(bytes: Uint8Array, manifest: Uint8Array, image?: Ui
   if (end < 0 || last - end > 0xffff) return false;
 
   const count = view.getUint16(end + 10, true);
-  let at = view.getUint32(end + 16, true);
-  let manifestCrc: number | undefined;
-  let imageCrc: number | undefined;
-  const decoder = new TextDecoder();
+  const directory = view.getUint32(end + 16, true);
+  if (directory + view.getUint32(end + 12, true) !== end || view.getUint16(end + 8, true) !== count) return false;
+  let at = directory;
+  let manifestAt: number | undefined;
+  let imageAt: number | undefined;
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   for (let i = 0; i < count; i++) {
     if (at + CENTRAL_HEADER_BYTES > end || view.getUint32(at, true) !== 0x02014b50) return false;
     const nameStart = at + CENTRAL_HEADER_BYTES;
@@ -234,11 +266,12 @@ function matchesZipChecksums(bytes: Uint8Array, manifest: Uint8Array, image?: Ui
     const next = nameEnd + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
     if (next > end) return false;
     const name = decoder.decode(bytes.subarray(nameStart, nameEnd));
-    if (name === MANIFEST_ENTRY) manifestCrc = view.getUint32(at + 16, true);
-    if (name === BASEMAP_ENTRY) imageCrc = view.getUint32(at + 16, true);
+    if (name === MANIFEST_ENTRY) manifestAt = at;
+    if (name === BASEMAP_ENTRY) imageAt = at;
     at = next;
   }
-  return manifestCrc === crc32(manifest) && (image === undefined || imageCrc === crc32(image));
+  return manifestAt !== undefined && matchesZipEntry(view, manifestAt, directory, manifest) &&
+    (image === undefined || (imageAt !== undefined && matchesZipEntry(view, imageAt, directory, image)));
 }
 
 /** 不正な UTF-8 を置換文字に変えると、名前や地物の番号が変わったまま読み込まれる。 */
@@ -248,10 +281,9 @@ function decodeManifest(bytes: Uint8Array): unknown {
 }
 
 /**
- * `.gimoza` のバイト列からマニフェストとベースマップ画像を取り出す（FR-103）。
- * 想定される失敗では例外を投げない。ZIP の破損、必須エントリの欠落、不正なマニフェスト JSON
- * はいずれも `ok: false` を持つ判別可能な結果として返す。
- * これにより、呼び出し側が拒否理由へ対応付けられる（受け入れ基準5）。
+ * `.gimoza` のバイト列からマニフェストとベースマップ画像を取り出す（FR-103）。想定される失敗では
+ * 例外を投げない。ZIP の破損、必須エントリの欠落、不正なマニフェスト JSON はいずれも `ok: false` を
+ * 持つ判別可能な結果として返す。これにより、呼び出し側が拒否理由へ対応付けられる（受け入れ基準5）。
  * マニフェストは生の `unknown` のまま返し、検証は解析の境界で行う。
  */
 export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapResult {
@@ -347,7 +379,7 @@ export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapRe
     };
   }
 
-  if (!matchesZipChecksums(bytes, manifestBytes, baseMapImage)) {
+  if (!matchesZipDirectory(bytes, manifestBytes, baseMapImage)) {
     return { ok: false, reason: 'corrupt', message: SHELL_IO_STRINGS.notReadableContainer };
   }
 
@@ -388,7 +420,7 @@ export function countFeaturesInTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}):
     return null;
   }
   if (manifestBytes === undefined || manifestBytes.length > maxEntry) return null;
-  if (!matchesZipChecksums(bytes, manifestBytes)) return null;
+  if (!matchesZipDirectory(bytes, manifestBytes)) return null;
   let manifest: unknown;
   try {
     manifest = decodeManifest(manifestBytes);

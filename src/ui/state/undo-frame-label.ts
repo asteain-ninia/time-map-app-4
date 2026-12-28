@@ -47,8 +47,8 @@ export function soleTouchedFeatureName(
   const [namedId, name] = [...found.entries()][0]!;
   if (name === null) return null;
   if (touched.size > 1) {
-    // 境の年では、編集で触った地物でも確定前後のどちらにもいないことがある（B392）。
-    // 名前を言えそうで、他にも id があるときだけ確かめる。別の年から名前は引かない。
+    // 境の年では、編集対象の地物でも確定前後のどちらにも存在しないことがある（B392）。名前を
+    // 取得できそうで、他にも id があるときだけ確認する。別の年から名前は取得しない。
     const others = new Set([...touched].filter((id) => id !== namedId));
     if (before.histories.some((history) => hasOtherTouchedFeature(history, others))) return null;
     if (before.histories !== after.histories && after.histories.some((history, index) =>
@@ -95,7 +95,7 @@ function hasOtherTouchedFeature(
 export interface UndoFrameLabels<S> {
   /** 確定したコマンドを、対象の名前（無ければ null）と一緒に覚える。 */
   remember(command: Command<S>, targetName: string | null): void;
-  /** 操作名の代わりに出す言葉を決める（重なりの解消のように、利用者が最後に答えたものを言うとき）。 */
+  /** 操作名の代わりに表示する文言を決める（重なりの解消のように、利用者が最後に答えた内容を表示するとき）。 */
   rename(command: Command<S>, text: string): void;
   /** このコマンドを言う言葉。覚えが無ければ操作名だけ。 */
   labelOf(command: Command<S> | undefined): string;

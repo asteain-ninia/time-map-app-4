@@ -17,7 +17,10 @@ export interface DraggablePanelProps {
   /** Stable id used for z-order / front-most tracking. */
   readonly id: string;
   readonly title: string;
-  /** 開いたときの置き場所。`'center'` は窓の中央で、利用者が引くまで、窓や中身の大きさが変わっても中央に置き直す。 */
+  /**
+   * 開いたときの配置位置。`'center'` はウィンドウの中央で、利用者がドラッグするまで、ウィンドウや中身の大きさが
+   * 変わっても中央に配置し直す。
+   */
   readonly initialPosition: Point | 'center';
   /** CSS z-index derived from the z-order model (front-most = highest). */
   readonly zIndex: number;
@@ -33,9 +36,10 @@ export function DraggablePanel(props: DraggablePanelProps): JSX.Element {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const centered = initialPosition === 'center';
-  // 利用者がパネルを引くまでは、パネルを丸ごと窓の中に置く（`fitPanelInViewport`）。引いた後は、引いた先を
-  // 見出しの一部が残る範囲で縛るだけにする（窓の端へ寄せて置く操作を邪魔しない）。見出しを押しただけでは
-  // 引いたうちに数えない ―― 数えると、その後に中身が増えたパネルの下端が窓の外へ出る。
+  // 利用者がパネルをドラッグするまでは、パネル全体をウィンドウ内に収める（`fitPanelInViewport`）。
+  // ドラッグした後は、移動先を見出しの一部が残る範囲に制限するだけにする（ウィンドウの端へ寄せて置く操作を
+  // 妨げない）。見出しを押しただけではドラッグした扱いにしない。ドラッグ扱いにすると、その後に中身が増えた
+  // パネルの下端がウィンドウの外へ出てしまう。
   const clamp = useCallback((p: Point, everMoved: boolean): Point => {
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     const panel = panelRef.current;
@@ -49,9 +53,9 @@ export function DraggablePanel(props: DraggablePanelProps): JSX.Element {
     return fitPanelInViewport(kept, size, viewport);
   }, [centered]);
   const drag = useDrag(initialPosition === 'center' ? { x: 0, y: 0 } : initialPosition, undefined, clamp);
-  // 最初の描画ではパネルの大きさがまだ測れない（`ref` が付く前）。描いた直後に測って、窓に入る位置へ置き直す
-  // （絵を出す前なので、ちらつかない）。置き直すと幅が変わって高さも変わりうるので、位置が落ち着くまで繰り返す
-  // （寄せるだけで広げないので、数回で止まる）。
+  // 最初の描画ではパネルの大きさがまだ測れない（`ref` が付く前）。描画直後に計測し、ウィンドウ内に収まる位置へ
+  // 配置し直す（画面に表示される前なので、ちらつかない）。位置を変えると幅が変わって高さも変わり得るため、
+  // 位置が変わらなくなるまで繰り返す（寄せるだけで広げないので、数回で止まる）。
   const [, setPlaced] = useState(0);
   useLayoutEffect(() => {
     if (drag.everMoved) return;

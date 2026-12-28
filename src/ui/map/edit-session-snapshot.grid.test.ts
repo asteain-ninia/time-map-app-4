@@ -21,7 +21,7 @@ import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/
 import { quantizeCoordinate } from '../../domain/geometry/quantize';
 import { buildForest } from '../../domain/hierarchy/forest';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { detectTerminalOverlaps } from '../../domain/spatial/overlap';
@@ -66,6 +66,7 @@ function twoPieces(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -148,6 +149,7 @@ describe('頂点のドラッグ・面の移動（B148）', () => {
       histories: [singleAnchorHistory('S', [leaf('S', square)], createVertexStore(square))],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     for (const half of [0.00000005, 0.00000015, 0.12345675]) {
       const session = updateDrag(

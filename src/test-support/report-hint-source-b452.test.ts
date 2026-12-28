@@ -1,5 +1,5 @@
-// B452: 報告の案内の文は中核と画面で同じ値を使う。値の一致だけでは、同じ文を
-// 再び直書きしても緑になるので、文言表を含む実装の文字列も走査する。
+// B452: 報告の案内文は中核と画面で同じ値を使う。値の一致を確認するだけでは、同じ文を再び
+// 直書きしてもテストが通ってしまうため、文言表を含む実装の文字列も走査する。
 import { readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

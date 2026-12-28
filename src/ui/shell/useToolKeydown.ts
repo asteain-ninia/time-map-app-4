@@ -36,10 +36,9 @@ export interface UseToolKeydownOptions {
   /** リスナーを付けるか。付けない局面では打鍵は大域へそのまま流れる。 */
   readonly active: boolean;
   /**
-   * 自分の確認の板が開いているかを、打鍵のたびに読む。
-   * null は「板の関門そのものを付けない」（結ぶ・所属変更・測る）。
-   * false と null は別物である: false でも、ほかの板・メニューと
-   * 日本語変換の最中は落ちる。
+   * 自分の確認ダイアログが開いているかを、キー入力のたびに確認する。null は「ダイアログによる判定を
+   * 行わない」（結ぶ・所属変更・測る）。false と null は別物である: false でも、ほかのダイアログや
+   * メニューが開いている間と日本語変換の最中はキー入力を無視する。
    */
   readonly confirmOpen: (() => boolean) | null;
   /** 文字の欄の中でも Escape を段へ渡すか。 */
@@ -47,14 +46,14 @@ export interface UseToolKeydownOptions {
   /** Escape の段。止めるかどうかは段が決める。 */
   readonly onEscape: (e: KeyboardEvent, ctx: ToolKeyContext) => void;
   /**
-   * Escape 以外の打鍵（追加・分割・穴あけの Enter、頂点を1つ戻す等）。
-   * 文字の欄の中の打鍵はここへ来ない。局面の条件は呼び手で見る。
+   * Escape 以外のキー入力（追加・分割・穴あけの Enter、頂点を1つ戻す等）。テキスト入力欄の中の
+   * 入力はここへ来ない。状態に応じた条件は呼び出し側で判定する。
    */
   readonly onOtherKey?: ((e: KeyboardEvent) => void) | undefined;
   /**
-   * 張り替えの依存配列。寄せる前に各道具が effect へ渡していたものを
-   * そのまま渡す。受け手を控えに逃がして張り替えを無くすと、登録の
-   * 順序が変わりうるので、張り替えの時点は変えない。
+   * 再登録の依存配列。共通化する前に各ツールが effect へ渡していたものをそのまま渡す。
+   * コールバックを退避して再登録をなくすと、登録の順序が変わりうるので、再登録のタイミングは
+   * 変えない。
    */
   readonly deps: DependencyList;
 }
@@ -110,8 +109,8 @@ export function useToolKeydown(options: UseToolKeydownOptions): void {
       }
       // 一覧の行の選択など、先に別の部品が使った Enter では確定しない。
       if (e.key === 'Enter' && e.defaultPrevented) return;
-      // Tab でオプションバーのボタン（［1 つ戻す］［キャンセル］など）へ移って押した Enter は、そのボタンを押す。
-      // マウスで押した後に焦点が残っているだけなら、作図の Enter（確定）として扱う。
+      // Tab でオプションバーのボタン（［1 つ戻す］［キャンセル］など）へ移動して押した Enter は、そのボタンを
+      // 押す。マウスで押した後にフォーカスが残っているだけなら、作図の Enter（確定）として扱う。
       if (e.key === 'Enter' && e.target instanceof Element) {
         const button = e.target.closest('.option-bar button');
         if (button !== null && button !== clickedButton.current) return;

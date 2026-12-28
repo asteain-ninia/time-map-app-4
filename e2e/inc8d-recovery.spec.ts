@@ -58,8 +58,8 @@ async function saveAndWaitForNewBackup(page: Page, target: string): Promise<void
   await expect
     .poll(() => backupsIn(dir, base).some((name) => !before.has(name)), { timeout: 15_000 })
     .toBe(true);
-  // 新しい世代ができた時点では、まだ古い世代の間引きと描画プロセスへの返事が終わっていない
-  // （`runBackup` は作ってから消す）。未保存の印が消える ＝ 保存の返事が届いた、まで待つ。
+  // 新しい世代ができた時点では、まだ古い世代の間引きとレンダラープロセスへの応答が終わっていない
+  // （`runBackup` は作ってから消す）。未保存の印が消える（保存の応答が届いた）まで待つ。
   await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);
 }
 
@@ -71,9 +71,9 @@ async function openSettings(page: Page): Promise<void> {
 }
 
 /**
- * プロジェクト名を変える（＝未保存の変更を作る）。面を描き足す形にすると、開いたファイルの
- * 面と重なって重なり解決の板が出ることがあるので、設定の名前で確実に汚す。世代ごとに違う
- * 名前を付けて、どの世代が戻ったかを見分ける印にもする。
+ * プロジェクト名を変える（＝未保存の変更を作る）。面を描き足す形にすると、開いたファイルの面と
+ * 重なって重なり解決のダイアログが出ることがあるので、設定の名前で確実に未保存状態にする。
+ * 世代ごとに違う名前を付けて、どの世代が復元されたかを見分ける印にもする。
  */
 async function renameProject(page: Page, name: string): Promise<void> {
   await enterEditMode(page);
@@ -94,9 +94,9 @@ async function projectName(page: Page): Promise<string> {
 }
 
 /**
- * 新規プロジェクトに面を 1 つ描き、名前を `firstName` にして名前を付けて保存（`target` へ）し、
- * 続けて `moreNames` の名前ごとに名前を変えて上書き保存する。世代は保存の数だけでき、
- * 古い順に `firstName`, ...`moreNames` の中身を持つ。
+ * 新規プロジェクトに面を 1 つ描き、名前を `firstName` にして `target` へ名前を付けて保存する。
+ * 続けて `moreNames` ごとに名前を変えて上書き保存する。世代は保存の数だけ作られ、古い順に
+ * `firstName`, ...`moreNames` の中身を持つ。
  */
 async function saveGenerations(
   page: Page,
@@ -214,7 +214,7 @@ test.describe('増分 8D: 復旧と設定（V14・V12 の④）', () => {
             'false',
           );
 
-          // 開いた直後の Ctrl+S は「名前を付けて保存」。上書きの確認は出ず、新しい行き先
+          // 開いた直後の Ctrl+S は「名前を付けて保存」。上書きの確認は出ず、新しい保存先
           // （restored.gimoza）ができ、世代も元のファイルも変わらない。
           await saveAndWaitForNewBackup(page, restoredTarget);
           await expect(page.getByTestId('statusbar-result')).toContainText(
@@ -419,24 +419,24 @@ test.describe('増分 8D: 復旧と設定（V14・V12 の④）', () => {
         entries['manifest.json'] = strToU8(JSON.stringify(manifest));
         writeFileSync(broken, zipSync(entries));
 
-        // 読み込みは修復ダイアログの答えを待つので、待たずに走らせておく（失敗しても
-        // 未処理の拒否で本当の原因が隠れないよう、結果を値として受ける）。
+        // 読み込みは修復ダイアログの回答を待つので、完了を待たずに実行しておく（失敗しても未処理の
+        // 拒否で本当の原因が隠れないよう、結果を値として受け取る）。
         const pending = loadProject(page, broken).then(
           (outcome) => outcome,
           (error: unknown) => `error: ${String(error)}`,
         );
         const dialog = page.getByTestId('repair-dialog');
         await expect(dialog).toBeVisible();
-        // 何が壊れていて何をするかが 1 行ずつ読める。直し方が 1 つの行（同じ地物の歴史の
-        // 重複 → 先頭だけ残す）にラジオは無い。
+        // 何が壊れていて何をするかが 1 行ずつ読める。直し方が 1 つの行（同じ地物の歴史の重複 →
+        // 先頭だけ残す）にはラジオボタンは無い。
         await expect(page.getByTestId('repair-fix-0')).toContainText('修復内容');
         await expect(page.getByTestId('repair-row-0').getByRole('radio')).toHaveCount(0);
-        // 手直し: 対象はどの地物の歴史かを言う（ID を名前の代わりに入れてくる種類でも、
-        // 「名前の分からない」とは言わない）。
+        // 手直し: 対象にはどの地物の歴史かを表示する（ID を名前の代わりに入れる種類でも、「名前の
+        // 分からない」とは表示しない）。
         await expect(page.getByTestId('repair-row-0')).toContainText('の歴史');
         await expect(dialog).not.toContainText('名称不明');
-        // 直し方が 2 つ以上ある行（重複のせいで連鎖して出る行）は、最初の方法が選ばれた
-        // 状態で始まる ―― 選び直さなくても押せる。
+        // 直し方が 2 つ以上ある行（重複のせいで連鎖して出る行）は、最初の方法が選ばれた状態で
+        // 始まる。選び直さなくても押せる。
         const groups = dialog.locator('fieldset.repair-row__options');
         await expect(dialog.getByRole('radio', { checked: true })).toHaveCount(await groups.count());
         // 内部の ID・項目名は出ない。

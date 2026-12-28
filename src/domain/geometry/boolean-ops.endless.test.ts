@@ -1,5 +1,5 @@
-// 計算ライブラリの走査が終わらない組でも、座標の目盛りの整数で計算し直して答えること（B510・B931・B932）。
-// ライブラリの見張りそのものの検査は、戻らない呼び出しを止められる polygon-clipping/polygon-clipping.test.ts にある。
+// 計算ライブラリの走査が終わらない組み合わせでも、座標の目盛りの整数で再計算して結果を返すこと（B510・B931・B932）。
+// ライブラリの監視自体のテストは、戻らない呼び出しを止められる polygon-clipping/polygon-clipping.test.ts にある。
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../coordinate';

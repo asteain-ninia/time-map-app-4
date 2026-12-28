@@ -26,7 +26,7 @@ import {
   type Inconsistency,
 } from '../../domain/persistence/index';
 import { SHAPE_DETAIL_LEAF_WITH_CHILDREN } from '../../domain/persistence/consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -43,7 +43,7 @@ const CAL = getCalendar('gregorian');
 const y = timePointYear;
 
 function project(histories: readonly FeatureHistory[]): DomainProject {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 function reopen(p: DomainProject): DomainProject {
@@ -93,9 +93,9 @@ function optionIdsOf(p: DomainProject): string[][] {
 }
 
 describe('効かない方法を既定にしない（B79）', () => {
-  // 「読み込みから除外」は出さない（所有者の裁定 2026-11-03「読み込みの修復で、下位領域をどの年にも持たない
-  // 集約地物の行: 『読み込みから除外』は要らない。選べるのは『そのまま残す』か『末端地物にする』」）。
-  // 「末端地物にする」は形の出どころが無いのでまだ無い（docs/現状.md の B151）。
+  // 「読み込みから除外」は表示しない（所有者の裁定 2026-11-03「読み込みの修復で、下位領域をどの年にも
+  // 持たない集約地物の行: 『読み込みから除外』は要らない。選べるのは『そのまま残す』か
+  // 『末端地物にする』」）。「末端地物にする」は形の出どころが無いため未実装（docs/現状.md の B151）。
   it('一度も子を持たない集約地物: 除外も出さず、選べるのは「そのまま残す」だけ（既定）', () => {
     expect(optionIdsOf(lonely())).toEqual([[REPAIR_OPTION.KeepEmptyAggregate]]);
   });

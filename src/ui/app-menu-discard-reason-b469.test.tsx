@@ -1,5 +1,6 @@
 // B469: 右クリックの項目を押して「未確定の変更を破棄しますか」が出たとき、理由の文が押した操作と合う。
-// 右サイドバーの入力の有無・押した場所（地図・一覧）・掴んでいるツールによらない。実際の App で見る。
+// 右サイドバーの入力の有無・押した場所（地図・一覧）・選択しているツールによらない。実際の App で
+// 確認する。
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

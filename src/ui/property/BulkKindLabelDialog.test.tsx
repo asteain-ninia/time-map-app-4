@@ -1,5 +1,5 @@
-// 種別ラベルをまとめて変える確認の、確定の処理中のフォーカス。処理中は確定ボタンが押せなくなるので、
-// フォーカスを画面へ戻さないと、Esc と Tab がこの画面に届かない。
+// 種別ラベルを一括変更する確認画面で、確定処理中のフォーカスを扱う。処理中は確定ボタンが
+// 押せなくなるので、フォーカスを画面へ戻さないと、Esc と Tab がこの画面に届かない。
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 

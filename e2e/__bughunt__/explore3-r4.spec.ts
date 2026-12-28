@@ -199,13 +199,13 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       // 第7工程: the nest is placed from the LIVE box via the shared scene solver —
       // the old centre anchor with half=250 dropped its bottom corners BELOW the
       // shorter map (timeline band) and its upper phases degraded from level 0.
-      // half=150 keeps the FULL depth-8 chain (L7 half ≈ 18px, corners distinct);
+      // half=150 keeps the FULL depth-8 chain (L7 half = 45px, corners distinct);
       // depth semantics unchanged.
       const DEPTH = 8;
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ（オプションバー 40px ＋
-      // 状態行 22→28px ＋ アプリバーの折り返し）。**要求した大きさをそのまま使わず、
-      // その箱で成り立つ最大値まで落とす** — こうしておけば、以後シェルの高さが動くたびに
-      // ここの数値を当て直さなくて済む（下限を割ったら fitHalf が落ちる）。
+      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ（オプションバー 40px ＋状態行 22→
+      // 28px ＋ アプリバーの折り返し）。**要求した大きさをそのまま使わず、その領域に収まる
+      // 最大値まで縮小する**。こうしておけば、以後シェルの高さが変わるたびにここの数値を修正せずに
+      // 済む（下限を割ったら fitHalf が失敗する）。
       const nestHalf = fitHalf(b, 150, {
         avoidTopChrome: false,
         min: 100,
@@ -218,6 +218,8 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
         avoidTopChrome: false, // pure-add phase — no tool guide mounts
         name: 'r4-nest',
       });
+      // 角どうしの隙間を、吸着の距離（12px）より広く取る。狭いと子の角が親の角へ吸着して親を覆い、直轄領が残らない。
+      const nestStep = Math.floor(nestHalf / 10);
       let half = nestHalf;
       let level = 0;
       let previousNestId = "";
@@ -241,7 +243,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
         // 厳密な入れ子なら最初の面の後、各段で子と分け残しの直轄領が1件ずつ増える。
         const expectedNestCount = countBeforeNest + 2 * level + 1;
         expect(list, 'nest-count including direct domains').toBe(expectedNestCount);
-        half = Math.round(half * 0.74);
+        half -= nestStep;
       }
       await shot(page, 'deep-nest');
       const reachedDepth = level;

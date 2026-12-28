@@ -34,9 +34,9 @@ export function DepthNumberInput(props: DepthNumberInputProps): JSX.Element {
     onCommit(depth);
   };
 
-  // 切られたときと、自分が渡したのではない値へ外から変わったとき（取り消し・
-  // 対象の切り替えなど）は下書きを捨てる。打ちかけが新しい値を覆い隠さないように。
-  // effect ではなく描画中の調整にする（古い下書きで 1 回描いてから消す形にしない）。
+  // 無効化されたときと、自身が渡した値以外の値へ外部から変わったとき（取り消し・対象の切り
+  // 替えなど）は下書きを破棄する。入力途中の値が新しい値を覆い隠さないようにするため。effect
+  // ではなく描画中の調整にする（古い下書きで 1 回描画してから消す形にしない）。
   const [prev, setPrev] = useState({ value, disabled });
   if (prev.value !== value || prev.disabled !== disabled) {
     setPrev({ value, disabled });

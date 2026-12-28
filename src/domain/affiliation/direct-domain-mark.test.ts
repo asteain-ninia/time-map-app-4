@@ -30,7 +30,7 @@ import { projectsEqual, serialize, type DomainProject } from '../persistence/ser
 // serialized itself — the same use as persistence/round-trip.test.ts.
 // eslint-disable-next-line no-restricted-imports
 import { deserialize } from '../persistence/serialize';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../persistence/fixtures';
 
 import { AFFILIATION_REJECT, allowedParentCandidates, isLegalNewParent } from './candidates';
 import { parentExisting } from './decision';
@@ -65,8 +65,8 @@ function square(
 }
 
 /**
- * 大きい末端 L の中へ小さい末端 S を入れる所属変更を組み、FR-37 で分け残しを生ませる。
- * 外に普通の末端 O（あとで「親にできるか」を試す相手）を置く。
+ * 大きい末端 L の中へ小さい末端 S を入れる所属変更を行い、FR-37 で分け残しを発生させる。外に普通の
+ * 末端 O（あとで「親にできるか」を試す相手）を置く。
  */
 function bornDirectDomain(): {
   readonly features: readonly Feature[];
@@ -145,8 +145,8 @@ describe('分け残し（直轄領）はデータの印で見分ける（所有�
     const { features, ddId } = bornDirectDomain();
     const dd = features.find((f) => f.id === ddId) as LeafFeature;
     const ddVertexIds = new Set(dd.shape.rings.flatMap((r) => r.vertexIds));
-    // 分け残しの頂点は所属変更の案が新しく作ったもの。ここでは往復だけを見るので、
-    // 形の頂点を合成で用意する（座標は何でもよい）。
+    // 分け残しの頂点は所属変更の案が新しく作ったもの。ここでは往復だけを確認するので、形の頂点を
+    // 合成で用意する（座標は何でもよい）。
     const vertices = [...ddVertexIds].map((vid, i) =>
       createVertex(vid, createCoordinate(i, i)),
     );
@@ -154,6 +154,7 @@ describe('分け残し（直轄領）はデータの印で見分ける（所有�
       histories: [singleAnchorHistory(ddId, [dd], createVertexStore(vertices))],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(project))));
     expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);

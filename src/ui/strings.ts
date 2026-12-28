@@ -66,6 +66,7 @@ export const RING_BREAK_PHRASE_TEXT = {
   enclaveLeavesHole: '穴の中の飛び地が穴からはみ出す',
   other: '穴・飛び地が外周や別の穴・飛び地と交わる',
   selfCross: '輪郭が自分自身と交わる',
+  reversed: '輪郭の向きが逆になる',
   zeroLengthEdge: '輪郭に長さ 0 の辺ができる',
   noArea: '頂点が一直線に並んで輪郭の面積がない',
   lineZeroLengthEdge: '線に長さ 0 の辺ができる',
@@ -171,10 +172,13 @@ export const PARENT_ABSENCE_STRINGS = {
    */
   parentEnds: (
     parentName: string,
-    ends: { readonly label: string; readonly that: string },
+    from: { readonly label: string; readonly that: string },
     reappears: { readonly label: string; readonly that: string } | null,
+    endsHere = true,
   ): string =>
-    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${ends.label}で終了して存在しなくなるため、${ends.that}も所属先にこの上位領域を指定している地物は最上位になります` +
+    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${from.label}` +
+    (endsHere ? 'で終了して存在しなくなるため、' : 'には存在しないため、') +
+    `${from.that}も所属先にこの上位領域を指定している地物は最上位になります` +
     (reappears === null ? '' : `。${reappears.label}に上位領域が再び存在するため、${reappears.that}も所属先にこの上位領域を指定している地物はその下位領域になります`),
 } as const;
 

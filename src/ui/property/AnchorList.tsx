@@ -104,7 +104,10 @@ export function visibleRange(
   return { start: Math.min(first, Math.max(0, end - (visibleRows + overscan * 2))), end };
 }
 
-/** 選んでいる歴史の錨の存続期間を直す口（B29）。打った内容は右サイドバーの下書きが持ち、［保存］で確定する。 */
+/**
+ * 選んでいる歴史の錨の存続期間を編集するインターフェース（B29）。入力した内容は右サイドバーの下書きに保持され、
+ * ［保存］で確定する。
+ */
 export interface IntervalEditing {
   readonly featureId: FeatureId;
   readonly draft: IntervalDraft;
@@ -112,9 +115,12 @@ export interface IntervalEditing {
   readonly onDraftChange: (next: IntervalDraft) => void;
   /** 確認の後に錨を消す。断られたら理由の文を `onRefused` へ渡す（長い計算では後から届く）。 */
   readonly onDeleteAnchor: (intent: ImmediateIntervalIntent, onRefused: (message: string) => void) => void;
-  /** ［この錨を削除］が断られた理由を、いつも見えている保存の列に出す。null は、出した理由を取り下げる。 */
+  /** ［この錨を削除］が拒否された理由を、常に表示されている保存の列に出す。null を渡すと表示中の理由を消す。 */
   readonly onDeleteRefusal: (message: string | null) => void;
-  /** 開始・終了の欄に入力した文字の履歴の印。変わったら履歴を捨てる（名前などの欄の印とは別の値）。 */
+  /**
+   * 開始・終了の欄に入力した文字の履歴を識別するキー。値が変わったら履歴を破棄する（名前などの欄の
+   * キーとは別の値）。
+   */
   readonly textHistoryKey: string;
   /** この錨にほかの錨の項目を写す確認の画面を開く。未配線ならボタンを出さない。 */
   readonly onEditItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
@@ -146,8 +152,8 @@ export interface AnchorListProps {
     deletedStart: TimePoint,
   ) => AnchorDeleteDescription;
   /**
-   * 「板が出ている」と名乗る口（司令塔の決定 (13)）。錨の削除の確認が出ている間、
-   * 背後で Ctrl+Z / Delete が走らないようにする。
+   * ダイアログが表示中であることを通知するコールバック（司令塔の決定 (13)）。錨の削除確認
+   * ダイアログが表示されている間、背後で Ctrl+Z / Delete が走らないようにする。
    */
   readonly onModalChange?: (open: boolean) => void;
   /**
@@ -178,8 +184,8 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
   const [expanded, setExpanded] = useState(false);
   const [scrollTop, setScrollTop] = useState(0);
   const listRef = useRef<HTMLUListElement | null>(null);
-  // いまのスクロール位置を effect から読むための写し。state を直接 dep に入れると
-  // 「利用者がスクロールするたびに自動スクロールが割り込む」ことになる（C1）。
+  // 現在のスクロール位置を effect から参照するための ref。state を直接 dep に入れると「利用者が
+  // スクロールするたびに自動スクロールが割り込む」ことになる（C1）。
   const scrollTopRef = useRef(0);
   scrollTopRef.current = scrollTop;
   // 差分の文は錨 ID を鍵に使い回す（§C.6: 見えている行だけ計算する）。行の並びが差し替わったら
@@ -426,8 +432,9 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
                 title={sentenceFor(indexInDataset)}
                 onClick={() => {
                   onSelectAnchor(entry);
-                  // マウスで押すとその行に焦点が移るので、枠へ戻す。戻さないと、
-                  // 押したあとの矢印で行が窓の外へ出た瞬間に焦点が body へ落ちる。
+                  // マウスでクリックするとその行にフォーカスが移るため、リストのコンテナへ戻す。
+                  // 戻さないと、クリック後に矢印キーで行が表示範囲の外へ出た瞬間にフォーカスが body
+                  // へ移ってしまう。
                   listRef.current?.focus();
                 }}
               >
@@ -524,7 +531,8 @@ export function anchorDeleteImpactView(
         ],
       },
       promotedChildrenGroup(promotedLines),
-      // 下位領域を全て失う集約地物が一緒に終わる・どの年にも存在しなくなるときは、押す前に言う（B78）。
+      // 下位領域を全て失う集約地物が一緒に終了する・どの年にも存在しなくなるときは、押す前に知らせる
+      // （B78）。
       {
         testId: 'cascaded',
         heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
@@ -601,9 +609,9 @@ export function anchorRowDomId(anchorId: AnchorId): string {
 }
 
 /**
- * 親の表示名をそのスナップショットから引く。**引けなければ根から引き直す**
- * （バグ狩り #5: 所属を変えた直後は新しい親が自分の錨のスナップショットに居ない）。
- * それでも引けなければ内部 id は出さない（U-1）。
+ * 親の表示名をそのスナップショットから取得する。**取得できなければ根から取得し直す**（バグ狩り #5:
+ * 所属を変えた直後は新しい親が自分の錨のスナップショットに含まれていない）。それでも
+ * 取得できなければ内部 id は出さない（U-1）。
  */
 function parentNameIn(
   snapshot: AnchorSnapshot,
@@ -649,9 +657,9 @@ function AnchorIntervalEditor(props: {
   const { featureId, draft, reading, onDraftChange, onDeleteRefusal } = editing;
   const anchorId = entry.anchor.id;
 
-  // 時刻レールの右クリック「この錨の開始年を変える」（設計書 §I.3）と、終了年の文の横の［存続期間を編集］。
-  // 欄を開いて、その年の入力欄へ焦点を置く ―― 年を変える操作そのものは、この欄が持っているものだけを使う
-  // （新しい操作を作らない）。
+  // 時刻レールの右クリック「この錨の開始年を変える」（設計書 §I.3）と、終了年の文の横の［存続期間を編集］
+  // から呼ばれる。欄を開いて該当する年の入力欄へフォーカスを移す。年を変更する操作自体は、この欄が持つ既存の
+  // 処理だけを使う（新しい操作は作らない）。
   const intervalRef = useRef<HTMLDetailsElement | null>(null);
   const signalN = props.openSignal?.n ?? 0;
   const signalField = props.openSignal?.field ?? 'start';
@@ -673,7 +681,8 @@ function AnchorIntervalEditor(props: {
       field.select();
       return;
     }
-    // 保存の前に［継続中にする］を押してあると、年の欄は入力できない。入力できるようにするボタンへ焦点を置く。
+    // 保存の前に［継続中にする］を押してあると、年の欄は入力できないため、再び入力できるようにするボタンへ
+    // フォーカスを移す。
     byTestId(`${head}-specify`)?.focus();
   }, [signalN, signalField, anchorId]);
 
@@ -683,8 +692,8 @@ function AnchorIntervalEditor(props: {
     if (changedAtMount && intervalRef.current !== null) openWithAncestors(intervalRef.current);
   }, [changedAtMount]);
 
-  // 断りはこの歴史の錨についての文なので、欄が閉じる（別の錨を選ぶ・別の地物を選ぶ）ときに取り下げる。長い計算の
-  // 後で届いた断りも、そのときには出さない。
+  // 拒否理由はこの歴史の錨に対するものなので、欄が閉じるとき（別の錨や別の地物を選んだとき）に消去する。
+  // 時間がかかる計算の後で届いた拒否理由も、その時点では表示しない。
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -751,8 +760,9 @@ function AnchorIntervalEditor(props: {
             cascaded: [],
             outcome: null,
           };
-          // 確定が必ず断る歴史の錨（消しても記録が変わらない・下位領域の無い集約地物になる・上位領域が
-          // この地物の下に居ることになる）は、板を開かずに、確定と同じ断りの文を出す。
+          // 確定時に必ず拒否される歴史の錨（消しても記録が変わらない・下位領域の無い集約地物になる・
+          // 上位領域がこの地物の下位になる）は、確認パネルを開かずに、確定時と同じ拒否の文言を
+          // 表示する。
           if (description.refusal !== undefined) {
             onDeleteRefusal(description.refusal);
             return;

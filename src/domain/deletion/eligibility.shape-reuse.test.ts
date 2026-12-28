@@ -29,8 +29,8 @@ vi.mock('../geometry/boolean-ops', async (importOriginal) => {
 const calendar = getCalendar('gregorian');
 
 /**
- * 3×3 の升目の集約地物 `grid` と、2 升の集約地物 `pair`。升 `t00` は、`years` の年ごとに錨を持つ
- * （`widths` があれば、その年の幅）。ほかの升は錨 1 枚。
+ * 3×3 のグリッドの集約地物 `grid` と、2 マスの集約地物 `pair`。マス `t00` は `years` の年ごとに
+ * 歴史の錨を持つ（`widths` があれば、その年の幅）。ほかのマスは錨 1 枚。
  */
 function world(years: readonly number[], widths?: readonly number[]): FeatureHistory[] {
   const histories: FeatureHistory[] = [];

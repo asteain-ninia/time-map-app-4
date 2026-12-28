@@ -5,7 +5,7 @@ import { storedCoordinate } from '../geo/seam';
 import { POLE_SIDE } from '../ring';
 import { vertexCoordKey } from '../vertex-weld';
 import { circlingRing, ordinaryRing, worldAreaDeg2, type WorldArea, pointsOf } from './world-ring';
-import { subtractWorldLandGroupedSteps } from './grouped-subtraction';
+import { prepareGroupedWorldCuts, subtractWorldLandGroupedSteps } from './grouped-subtraction';
 import * as land from './world-land';
 
 it.skipIf(process.env.Q196_BENCH !== '1')('B728 5860+855×36点、グループごとの最大停止時間と合計', () => {
@@ -29,9 +29,23 @@ it.skipIf(process.env.Q196_BENCH !== '1')('B728 5860+855×36点、グループ�
     }];
   });
   const selected = clips.slice(0, n);
+  const useCache = process.env.Q621_CACHE_BENCH === '1';
   const spy = vi.spyOn(land, 'subtractWorldLandSteps');
   try {
-    const steps = subtractWorldLandGroupedSteps(subject, selected, group);
+    function* run(): Generator<void, land.WorldSubtraction, void> {
+      if (!useCache) return yield* subtractWorldLandGroupedSteps(subject, selected, group);
+      const cache = yield* prepareGroupedWorldCuts(subject, selected, group);
+      if (!cache) throw Error('覚えを作れない');
+      let before = subject;
+      for (const clip of selected) {
+        const result = cache.next(before, clip);
+        if (result?.kind !== 'ok') throw Error('計測中に覚えが失効した');
+        before = result.area;
+        yield;
+      }
+      return { kind: 'ok', area: before };
+    }
+    const steps = run();
     let result;
     let max = 0;
     let k = 0;
@@ -44,7 +58,7 @@ it.skipIf(process.env.Q196_BENCH !== '1')('B728 5860+855×36点、グループ�
       if (spy.mock.calls.length > Math.ceil(n / group) + 2) throw Error('fallback: ' + spy.mock.calls.length);
     } while (!result.done);
     const ms = performance.now() - start;
-    console.log(JSON.stringify({ group, n, ms, max, k, calls: spy.mock.calls.length, status: result.value.kind }));
+    console.log(JSON.stringify({ group, n, useCache, ms, max, k, calls: spy.mock.calls.length, status: result.value.kind }));
     expect(result.value.kind).toBe('ok');
     if (result.value.kind !== 'ok') return;
     expect(result.value.area[0]!.holes).toHaveLength(n);

@@ -69,10 +69,10 @@ const SiteSchema = z.object({
 });
 
 /**
- * 操作の手順の 1 つ。動画の時刻は、動画の記録（録画の土台 `e2e/__manual__/recorder.ts` が動画の横に書く
- * `<動画の名前>.json`）の操作の名前で指す: `label` がその名前、`nth` は同じ名前が記録に 2 回以上あるときの
- * 何回目か（1 から）。録り直すと、時刻は新しい記録から引き直される。
- * 記録に名前の無い操作を指す手順だけは、`at` に動画の時刻（`m:ss`）を手で書く（録り直したら手で合わせる）。
+ * 操作の手順の 1 つ。動画の時刻は、操作ログ（録画スクリプト `e2e/__manual__/recorder.ts` が動画と同じ
+ * フォルダに出力する `<動画の名前>.json`）の操作名で指定する。`label` がその操作名で、`nth` は同じ名前が
+ * ログに 2 回以上あるときの何回目か（1 から）を表す。録り直すと、時刻は新しいログから取得し直される。ログに
+ * 名前のない操作を指す手順だけは、`at` に動画の時刻（`m:ss`）を手で書く（録り直したら手で合わせる）。
  */
 const stepSchema = z.union([
   z.object({ label: z.string().min(1), nth: z.number().int().min(1).optional(), text: z.string().min(1) }).strict(),
@@ -95,10 +95,10 @@ export interface TimedStep {
 const DownloadSchema = z.object({ label: z.string().min(1), file: z.string().min(1) });
 
 /**
- * 操作の章の節（`manual/site/operations.json`）。文は素の文字で書く（HTML は書けない）。
- * 動画のある節は手順に動画の時刻を書く。動画を録れない節（OS の窓を通る操作）は、`noVideo` に理由を書き、
- * 本物の画面の静止画（`still`。`manual/dist/stills/` の物）を添えられる。
- * `downloads` は、章の全部の節で使う練習用のファイル（ページの元の `{{operations-downloads}}` に差し込む）。
+ * 操作の章の節（`manual/site/operations.json`）。文はプレーンテキストで書く（HTML は書けない）。動画のある
+ * 節は手順に動画の時刻を書く。動画を録れない節（OS のウィンドウを使う操作）は、`noVideo` に理由を書き、
+ * 実際の画面の静止画（`still`。`manual/dist/stills/` のもの）を添えられる。`downloads` は、章の全部の節で
+ * 使う練習用のファイル（ページの元の `{{operations-downloads}}` に差し込む）。
  */
 export const OperationsSchema = z.object({
   sections: z
@@ -174,8 +174,8 @@ export const SamplePageSchema = z.object({
   /** ダウンロードが無いときに、その理由として出す文。 */
   downloadsNote: z.string().optional(),
   /**
-   * 出典。`url` はサイトの外へのリンクにする。外へのリンクを置くのはここだけで、リンクの確かめ（`links.ts`）は
-   * ここに書いた URL のほかを通さない。`text` の中に書いた URL は文字のまま出る。
+   * 出典。`url` は外部リンクにする。外部リンクを置くのはここだけで、リンク検査（`links.ts`）はここに書いた URL
+   * 以外は許可しない。`text` の中に書いた URL はそのまま文字列として表示される。
    */
   sources: z
     .array(
@@ -219,7 +219,7 @@ export interface BuildResult {
   readonly externalLinks: ReadonlyMap<string, readonly string[]>;
   /**
    * 手順の数と、そのうち時刻を手で書いた（`at`）手順の数（見本・節ごと）。手で書いた時刻は、録り直しても
-   * 動画の記録から引き直されない。
+   * 操作ログから取得し直されない。
    */
   readonly steps: { readonly total: number; readonly handTimed: ReadonlyMap<string, number> };
 }
@@ -253,9 +253,9 @@ function paragraphs(texts: readonly string[]): string {
 }
 
 /**
- * 手順の時刻を決める。`label` の手順は、動画の記録（`logPath`）のその名前の操作を始めた時刻（秒は切り捨てる）。
- * `at` の手順は、書いてある時刻。名前が記録に無い・何回目かが決まらない・前の手順より前の時刻になるときは、
- * 黙って合わせずに止まる（録り直しで操作の並びが変わったのに、ページが古いままのとき）。
+ * 手順の時刻を決める。`label` の手順は、操作ログ（`logPath`）でその名前の操作を開始した時刻（秒は切り捨てる）。
+ * `at` の手順は、書いてある時刻。名前がログにない・何回目かを特定できない・前の手順より前の時刻になるときは、
+ * 自動調整せずエラーで止める（録り直しで操作の並びが変わったのに、ページが古いままのとき）。
  */
 function timeSteps(steps: readonly Step[], logPath: string, where: string): TimedStep[] {
   let operations: z.infer<typeof RecordingLogSchema>['operations'] | null = null;
@@ -324,8 +324,8 @@ export function renderStepList(steps: readonly TimedStep[]): string {
 }
 
 /**
- * 操作の章の本文（`{{operations}}` に差し込む。目次と節）。動画と静止画のリンクはサイトの根のページからの相対。
- * `steps` は、動画のある節の、時刻が決まった手順（節の id → 手順）。
+ * 操作の章の本文（`{{operations}}` に差し込む。目次と節）。動画と静止画のリンクはサイトのルートページからの相対
+ * パス。`steps` は、動画のある節の、時刻が決まった手順（節の id → 手順）。
  */
 export function renderOperations(
   ops: Operations,
@@ -461,9 +461,9 @@ function writeInto(outDir: string, rel: string, text: string, written: string[])
 }
 
 /**
- * サイトを組み立てて `input.outDir` に置く。組み立ては隣の一時のフォルダ（`<outDir>.building-…`）で行い、最後まで
- * 通ったときだけ、前のサイトと入れ替える。入力（動画・記録・静止画・見本のファイル・ページの元）が足りない・形が
- * 違うなどで途中で止まったときは、前のサイトに触らない（一時のフォルダだけを消す）。
+ * サイトをビルドして `input.outDir` に置く。ビルドは隣の一時フォルダ（`<outDir>.building-…`）で行い、最後まで
+ * 通ったときだけ、前のサイトと入れ替える。入力（動画・記録・静止画・見本のファイル・ページの元）が足りない・形式が
+ * 違うなどで途中で止まったときは、前のサイトに触らない（一時フォルダだけを消す）。
  */
 export function buildSite(input: BuildInput): BuildResult {
   mkdirSync(dirname(input.outDir), { recursive: true });
@@ -502,8 +502,8 @@ function renameSiteDir(from: string, to: string): void {
 }
 
 /**
- * `to` を `from` の中身に入れ替える（`from` は無くなる）。前の `to` は、新しい物を置けてから消す。
- * 置けなかったら前の `to` を戻す。
+ * `to` を `from` の中身に入れ替える（`from` はなくなる）。前の `to` は、新しいものを配置できてから
+ * 消す。配置できなければ前の `to` を戻す。
  */
 function replaceDir(from: string, to: string): void {
   if (!existsSync(to)) {

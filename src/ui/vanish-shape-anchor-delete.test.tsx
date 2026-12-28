@@ -1,6 +1,7 @@
 // H4（バグ狩り 6 回目）: 頂点の削除で形を無くした地物の、前の錨を削除すると、どの年にも存在しなくなるのに
-// 中身の無い歴史の錨だけが残り、保存の前の検査が「持ち主の居ない歴史」として保存を止めていた。押す前の板は
-// 「どの年にも存在しなくなる」と言うので、確定もそのとおり、持ち主の載る錨が 1 本も無い歴史を丸ごと落とす。
+// 中身の無い歴史の錨だけが残り、保存前の検査が「持ち主の居ない歴史」として保存を止めていた。押す前の確認
+// ダイアログは「どの年にも存在しなくなる」と表示するので、確定時もそのとおり、持ち主が載る錨が 1 本も無い
+// 歴史を丸ごと削除する。
 import { describe, expect, it } from 'vitest';
 
 import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
@@ -36,7 +37,8 @@ describe('H4: 形を無くした地物の前の錨を削除すると、歴史ご
   it('例の形: 1000 年の錨を削除すると、A の歴史が残らず、検査も保存の前の確認も何も言わない', () => {
     const app = vanishedAt1200();
     const before = app.root;
-    // 押す前の板（錨の表と時刻レールの右クリックが同じ口を通る）は「どの年にも存在しなくなる」と言う。
+    // 操作前のパネル（錨の表と時刻レールの右クリックが同じ処理を通る）は「どの年にも存在しなくなる」と
+    // 表示する。
     const preview = previewAnchorIntervalForRoot(before, app.intervalIntent('A', 1000));
     expect(preview.ok).toBe(true);
     if (!preview.ok) return;

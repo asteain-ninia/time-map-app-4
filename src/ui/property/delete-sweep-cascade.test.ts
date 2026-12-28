@@ -60,6 +60,7 @@ import { buildVertexDeletePlan } from '../vertex-delete';
 
 import { buildDeleteAnchorIntent, buildEndHereIntent, endHereTargetOf } from './interval-edit';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -71,6 +72,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -115,7 +117,7 @@ function reopen(root: DomainProject): DomainProject {
   return manifestToProject(parsed.manifest);
 }
 
-/** 確定の後の確かめ: 読み込みの検査・保存の前の確認が何も言わず、保存して開き直しても同じ。 */
+/** 確定後の確認: 読み込み時の検査と保存前の確認で問題が出ず、保存して開き直しても同じ状態になる。 */
 function expectSaves(root: DomainProject): void {
   expect(incons(root)).toEqual([]);
   expect(preSave(root)).toEqual([]);
@@ -412,8 +414,9 @@ describe('F8 全部の年から削除の後に歴史の錨を削除しても、�
     expectSaves(after);
   });
 
-  // 次の 2 本は、上位領域 Q の歴史に 2000 年の中身の無い歴史の錨が残った形を手で組む。読み込みの検査は何も言わない形で、今の画面の操作では作れないが、区間を切った後に歴史を落とす判定が
-  // 持ち主の載る錨で見ていることを確かめる。
+  // 次の 2 本は、上位領域 Q の歴史に 2000 年の中身の無い歴史の錨が残った形を手で組む。読み込みの検査で
+  // エラーにならない形で、今の画面の操作では作れないが、区間を切った後に歴史を落とす判定が持ち主の載る錨で
+  // 判定していることを確かめる。
   /** 国 Q（州 E だけ。1000〜2000 年）。Q の歴史は 1000 年の錨と、2000 年の中身の無い錨。 */
   function qWithEmptyAnchor(): DomainProject {
     const tiles = ['A', 'B', 'C', 'D', 'E'].reduce<ReturnType<typeof leafTile>[]>((done, id, i) => [...done, leafTile(id, (i % 3) * 10, Math.floor(i / 3) * 10, 10, 10, undefined, done)], []);
@@ -449,8 +452,9 @@ describe('F8 全部の年から削除の後に歴史の錨を削除しても、�
 
 // --- F4 ------------------------------------------------------------------------------
 
-// F4: 連合 U ＞ 国 P（州 A・B）で、2999 年に B を P の外へ移してから A を全部の年から削除すると、P は 2999 年から
-//     下位領域を失って消える。U の下位領域が P だけなら、U も同じ年から存在しない。形を無くす・終わらせると同じ形になる。
+// F4: 連合 U ＞ 国 P（州 A・B）で、2999 年に B を P の外へ移してから A をすべての年から削除すると、P は 2999 年から
+// 下位領域を失って消える。U の下位領域が P だけなら、U も同じ年から存在しなくなる。形を無くす・終わらせる場合と同じ
+// 結果になる。
 
 /** U ＞ P（A・B）。`withQ` なら U ＞ Q（E・F）も。2999 年に B を `to` へ移し、`backAt` の年に B を P へ戻す。 */
 function nested(opts: {

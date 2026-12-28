@@ -1,12 +1,12 @@
 // B58: 重なりを 1 組だけ調べても、読み込みの全組の判定（`checkConsistency` の末端の排他の行）と同じになる。
-// 修復の流れ（`ui/file-ops/repair-flow.ts`）は、読み込みの検査が出した行の時点で、この 1 組の判定を使う。
+// 修復フロー（`ui/file-ops/repair-flow.ts`）は、読み込みの検査が出力した行の時点で、この 1 組の判定を使う。
 import { expect, it } from 'vitest';
 import { aggregate, fid, history, leafTile } from '../deletion/fixtures';
 import { getCalendar } from '../time/calendar';
 import { normalize } from '../time/normalized';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { INCONSISTENCY, checkConsistency, createSpatialOverlapProbe, distinctAnchorTimes } from './consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 
 const CAL = getCalendar('gregorian');
 
@@ -30,13 +30,13 @@ it('B58: pair differential matches full slices, including seam, changing parent,
   ];
   const ids = [...overlapHistories.map((h) => h.featureId), fid('absent')];
   for (const histories of [overlapHistories, [...overlapHistories].reverse()]) {
-    const report = checkConsistency({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP }, CAL);
+    const report = checkConsistency({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS }, CAL);
     const times = distinctAnchorTimes(histories, CAL);
     // 読み込みの検査が調べる時点: 錨の始まり 100・120 と、donor の終わり 140（d の頂点が欠ける）。
     expect(times.map((t) => t.year)).toEqual([100, 120, 140]);
-    // 修復の流れは、元の行の時点を今の記録で調べる。先の修復で錨が消えると、その時点は境目でなくなる。
-    // そこで境目のほか、境目の間（110・130 年）と最後の境目の後（150 年）の 1 組の判定も、直前の境目の
-    // 読み込みの検査と比べる。最初の境目より前（99 年）は、どの組も重ならない。
+    // 修復フローは、元の行の時点を現在の記録で調べる。それまでの修復で錨が消えると、その時点は
+    // 境界でなくなる。そこで境界のほか、境界の間（110・130 年）と最後の境界の後（150 年）の 1 組の
+    // 判定も、直前の境界の読み込み時の検査と比べる。最初の境界より前（99 年）は、どの組も重ならない。
     const probeTimes: [TimePoint, TimePoint | null][] = [
       [timePointYear(99), null],
       [timePointYearMonthDay(100, 1, 1), times[0]!],
@@ -76,8 +76,8 @@ it('B227: 接する組を除いても、年ごとの報告の順・地物・細�
   const x = leafTile('x', 178, 20, 4, 4);
   const y = leafTile('y', -179, 21, 4, 4);
   const z = leafTile('z', -175, 21, 4, 4, undefined, [y]);
-  // 並びは id 順ではない。b が一度離れて c に接し、元の場所に戻る。
-  // x と y は経度の継ぎ目を越えて重なり続け、y と z の共有境は接触だけ。
+  // 並びは id 順ではない。b が一度離れて c に接し、元の場所に戻る。x と y は経度の継ぎ目を越えて
+  // 重なり続け、y と z の共有する境界は接触だけ。
   const histories = [
     history('c', [{year:0, features:[c.feature], vertices:c.vertices}]),
     history('b', [
@@ -101,7 +101,7 @@ it('B227: 接する組を除いても、年ごとの報告の順・地物・細�
       featureNames: ids.map(id => `leaf-${id}`), atTime: timePointYear(year), detail: 'same-time-spatial-conflict',
     })),
   ];
-  expect(checkConsistency({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP }, CAL)).toEqual({
+  expect(checkConsistency({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS }, CAL)).toEqual({
     ok: false,
     inconsistencies: [
       ...rows(0, [['b','c'], ['a','b'], ['x','y']]),

@@ -1,5 +1,6 @@
-// 北極から南極まで届く線 2 本で囲む面（技術方針 §6.27）を、App の画面から追加し、土地の側を選ぶ。狭いほうが土地になり、
-// ［反対側にする］で変えられること、極をクリックした経度で結果が変わらないこと、元に戻す・保存して開き直すまで見る。
+// 北極から南極まで届く線 2 本で囲む面（技術方針 §6.27）を、App の画面から追加して土地の側を選ぶ。狭いほうが
+// 土地になり［反対側にする］で変えられること、極をクリックした経度で結果が変わらないこと、および元に戻す・保存して
+// 開き直す操作まで確認する。
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

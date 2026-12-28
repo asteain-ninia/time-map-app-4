@@ -66,7 +66,8 @@ export const FIELD_ROLE: Readonly<Record<Exclude<KeysOfUnion<Feature>, 'attribut
   color: ANCHOR_EDIT_ITEM.Color,
   kindLabel: ANCHOR_EDIT_ITEM.KindLabel,
   parentId: ANCHOR_EDIT_ITEM.Parent,
-  // 上位領域と一緒に写る。見比べは上位領域だけなので、この印だけが違う錨どうしは「同じ」になる（画面の表示も同じ）。
+  // 上位領域と一緒に写る。比較するのは上位領域だけなので、この印だけが違う錨どうしは「同じ」と判定される（画面の
+  // 表示も同じ）。
   topLevelByUser: ANCHOR_EDIT_ITEM.Parent,
   detailDocument: ANCHOR_EDIT_ITEM.DetailDocument,
   referenceName: ANCHOR_EDIT_ITEM.ReferenceName,
@@ -176,8 +177,8 @@ function recordOf(
 ): AnchorEditRecord | undefined {
   const feature = entry?.anchor.snapshot.features.find((f) => f.id === featureId);
   if (entry === undefined || feature === undefined) return undefined;
-  // B530: 上位領域が終わった後の年には、直轄領の印と所属を外した姿を表示する。
-  // 錨編集も、各錨の始まりの年で同じ姿を読む。記録そのものはまだ書き換えない。
+  // B530: 上位領域が終わった後の年には、直轄領の印と所属を外した状態を表示する。錨編集でも、各錨の
+  // 始まりの年で同じ状態を参照する。記録そのものはまだ書き換えない。
   const released = isDirectDomainLeaf(feature) && feature.parentId !== undefined &&
     isDissolvedAt(reading.histories, entry.start, reading.calendar)(feature.parentId);
   return { entry, feature: released ? withVanishedParentDetached(feature) : feature };

@@ -31,7 +31,6 @@ export {
   checkSplittable,
   executeSplit,
   confirmedArea,
-  smallerSide,
   largestPieceIndex,
   smallestPieceIndex,
   pieceAreasKm2,
@@ -64,10 +63,7 @@ export {
 } from './piece-summary';
 
 export {
-  INHERITANCE_SIDE,
-  type InheritanceSide,
   type InheritanceChoice,
-  createInheritanceChoice,
   createInheritanceChoiceAt,
   type SplitEditProposal,
   type SplitSharedEdgeCut,

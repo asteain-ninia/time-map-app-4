@@ -1,6 +1,6 @@
-// 見た目の点検の判定（e2e/control-metrics.ts の controlProblems）のうち、窓の外へ出た部品の扱い。
-// スクロールで届くかどうかは縦横を分けて見る（docs/現状.md の B103）: 縦に送れる欄の中に居ても、
-// 横にはみ出した部品は横に送れなければ届かない。
+// 見た目の点検の判定（e2e/control-metrics.ts の controlProblems）のうち、ウィンドウの外へ出た部品の
+// 扱い。スクロールで届くかどうかは縦横を分けて判定する（docs/現状.md の B103）: 縦に
+// スクロールできる領域内にあっても、横にはみ出した部品は横にスクロールできなければ届かない。
 import { describe, expect, it } from 'vitest';
 import { controlProblems, type ControlMetrics } from '../../e2e/control-metrics';
 

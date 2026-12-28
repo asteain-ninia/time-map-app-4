@@ -1,7 +1,7 @@
-// B203（横断レビューのお手紙 2026-11-21 の疑い 8）を、画面の［分割］と同じ確定の束ねで確かめる。分けるの新しい片が
-// 使い回した元の頂点を、隣が後の年に削られて落としただけなのに、片がその年から別の頂点へ付け替わると、片が触って
-// いない年に隣を削った三角と重なり、その年の重なりの板が出て確定できなかった。ドメインの検査は
-// `apply-proposal.split-carry.test.ts` の「B203」。
+// B203（横断レビューの報告 2026-11-21 の指摘 8）を、画面の［分割］と同じ確定のまとめ処理で確かめる。分割でできた
+// 新しい片が使い回した元の頂点を、隣がより新しい年に削られて落としただけなのに、片がその年から別の頂点へ付け
+// 替わると、片が触っていない年に隣を削った三角形と重なり、その年の重なりのダイアログが出て確定できなかった。
+// ドメインの検査は`apply-proposal.split-carry.test.ts` の「B203」。
 
 import { describe, expect, it } from 'vitest';
 
@@ -15,7 +15,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
@@ -54,7 +54,7 @@ function history(id: string, anchors: readonly (readonly [number, LeafFeature, r
 }
 
 // A（左）と N（右）は 0 年から辺 q–v–p を共有する。N は 3000 年に、三角 P に削られて v を落とし、p と q の間に P の
-// 頂点 y を引く（重なりの板で N を削った記録と同じ形）。
+// 頂点 y を参照する（重なりの板で N を削った記録と同じ形）。
 const Q = v('q', 10, 0);
 const P_ = v('p', 10, 10);
 const V = v('v', 10, 5);
@@ -71,6 +71,7 @@ const root: DomainRoot = {
   ],
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 };
 
 describe('分けるの新しい片は、使い回した元の頂点が後の年に隣から落ちただけなら付け替わらない（B203。分けるの束ね）', () => {
@@ -97,7 +98,7 @@ describe('分けるの新しい片は、使い回した元の頂点が後の年�
     });
     const outcome = createLiveKnifeBinding({ getRoot: () => root }).startProcess(toEditProposal(proposal, year));
     if (outcome.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${outcome.status}`);
-    const piece = proposal.newFeature.id;
+    const piece = proposal.newFeatures[0]!.id;
     const pieceHistory = outcome.state.histories.find((h) => h.featureId === piece)!;
     expect(pieceHistory.series.entries.map((e) => e.start.year)).toEqual([2000]);
     const at3000 = resolveAt(pieceHistory.series, timePointYear(3000), CAL);

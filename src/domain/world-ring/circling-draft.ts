@@ -7,10 +7,10 @@
 
 import type { WorldCoordinate } from '../coordinate';
 import { closingEdgeCirclesWorld, longEdgeSplitPoints, longEdgeStartIndexes, placedShortWay } from '../geo/long-edge';
-import { LONGITUDE_PERIOD, samePointAcrossSeam } from '../geo/seam';
+import { LONGITUDE_PERIOD, samePointAcrossSeam, unwrapRing } from '../geo/seam';
 import { quantizeCoordinate } from '../geometry/quantize';
 import { POLE_SIDE, type PoleSide } from '../ring';
-import { isPole } from './pole-corner';
+import { alignedOrder, isPole } from './pole-corner';
 import { circlingFlaws } from './recorded-shape';
 import { circlingRing, isReadableRing, worldAreaDeg2, type CirclingRing } from './world-ring';
 
@@ -104,7 +104,7 @@ export const oppositeSide = (side: PoleSide): PoleSide =>
   side === POLE_SIDE.North ? POLE_SIDE.South : POLE_SIDE.North;
 
 /**
- * 3 点以上で一周した輪の最初の点に `at` が `reachDeg` 度以内で重なるなら、最初の点を、最後の点から短いほうでつながる
+ * 3 点以上で一周した輪の最初の点に `at` が `reachDeg` 度以内で重なるなら、最初の点を、最後の点から短い方向でつながる
  * 周で返す。ここを押すのは輪を閉じる操作なので、点を足さない。
  */
 export function firstPointWithin(
@@ -129,22 +129,25 @@ export const VERTEX_REUSE = {
 export type VertexReuse = (typeof VERTEX_REUSE)[keyof typeof VERTEX_REUSE];
 
 /**
- * 連続の経度で並べた `points` の最後の点が吸着した頂点を、前の点が使っているか。`uses` は、その番号の点が使っているか。使って
- * いなければ null。間に極の点があれば、別の周と読む。極はどの経度でもあるので、極を通って同じ場所へ戻る線は、世界を回った線で
- * ありうる。どちらかは、後の点で決まる。
+ * 連続した経度で並べた `points` の最後の点が吸着した頂点を、それより前の点が使っているか。`uses` は、指定した番号の
+ * 点がその頂点を使っているかを返す。使っていなければ null。間に極の点があれば、別の周とみなす。極はどの経度にも
+ * 存在するため、極を通って同じ場所へ戻る線は、世界を一周した線である可能性がある。どちらかは、後続の点で決まる。
  */
 export function vertexReuseOf(points: readonly WorldCoordinate[], uses: (index: number) => boolean): VertexReuse | null {
   const last = points.length - 1;
   const used = points.flatMap((_, i) => (i < last && uses(i) ? [i] : []));
   if (used.length === 0) return null;
   const sameTurn = (i: number): boolean =>
-    Math.abs(points[i]!.lon - points[last]!.lon) < LONGITUDE_PERIOD / 2 && !points.slice(i + 1, last).some(isPole);
+    onSameTurn(points[i]!, points[last]!) && !points.slice(i + 1, last).some(isPole);
   return used.some(sameTurn) ? VERTEX_REUSE.SameTurn : VERTEX_REUSE.OtherTurn;
 }
 
+/** 同じ場所の 2 点が、連続した経度の上でも同じ周にあるか。 */
+const onSameTurn = (a: WorldCoordinate, b: WorldCoordinate): boolean => Math.abs(a.lon - b.lon) < LONGITUDE_PERIOD / 2;
+
 /**
- * 最初の点を押して輪を閉じたこと。`at` は、押したときの点の数。`corner` は、続けて点を置いたときに角になる点。null は、吸着を
- * 切って最初の点のすぐ横に置いた `at` 個目の点で、それより前に押した所を角にしない。
+ * 最初の点を押して輪を閉じた記録。`at` は、押したときの点の数。`corner` は、続けて点を置いたときに角になる点。null
+ * のときは、吸着を切って最初の点のすぐ横に置いた `at` 個目の点で、それより前に押した所を角にしない。
  */
 export interface FirstPress<P> {
   readonly at: number;
@@ -181,26 +184,57 @@ export function withFirstCorner<P extends Placed>(vertices: readonly P[], presse
   if (circlesAsDrawn(points)) return vertices;
   // 隣の点がもう最初の点と同じ場所にあれば、その点が角である。
   if ([press.at - 1, press.at].some((i) => samePointAcrossSeam(points[i]!, points[0]!))) return vertices;
-  let previous = points[press.at - 1]!;
-  const rest = [press.corner, ...vertices.slice(press.at)].map((v) => ({
-    ...v,
-    coordinate: (previous = placedShortWay(previous, v.coordinate)),
-  }));
-  return [...vertices.slice(0, press.at), ...rest];
+  return continueFrom(vertices.slice(0, press.at), [press.corner, ...vertices.slice(press.at)]);
+}
+
+/** 角を入れたり除いたりしたところから、置き直したときと同じ周でつなぐ。 */
+function continueFrom<P extends Placed>(head: readonly P[], rest: readonly P[]): readonly P[] {
+  let previous = head.at(-1)?.coordinate;
+  return [...head, ...rest.map((v) => ({ ...v, coordinate: (previous = placedShortWay(previous, v.coordinate)) }))];
 }
 
 /**
- * 最初の点と同じ場所にある最後の点を除いた並び。そこをもう一度クリックするのは輪を閉じる操作で、角が 2 つある形ではない。続けて
- * 点を置けば、その点は最後でなくなり、右の端の角になりうる。世界を一周する並びは {@link readCirclingDraft} が除く。
+ * 極を通って最初の点へ戻った後に続けて描いたとき、その点が左右の端の別の角かどうかを判定し直す。極を押した
+ * 経度によらず、確定時と同じく両隣の経線に極の点をそろえてから、最初の点と同じ周の点だけを除く。置いた点は
+ * 残しておくので、さらに点を置いて一周すれば、端の角として使える。
+ */
+function withoutPoleClosures<P extends Placed>(vertices: readonly P[]): readonly P[] {
+  const first = vertices[0]?.coordinate;
+  if (first === undefined || isPole(first)) return vertices;
+  const pole = vertices.findIndex((v) => isPole(v.coordinate));
+  if (pole < 0) return vertices;
+  const repeatsFirst = (i: number): boolean =>
+    i >= 3 && i > pole && i < vertices.length - 1 && samePointAcrossSeam(vertices[i]!.coordinate, first);
+  if (!vertices.some((_, i) => repeatsFirst(i))) return vertices;
+  const points = vertices.map((v) => v.coordinate);
+  const order = alignedOrder(points);
+  if (order === undefined) return vertices;
+  const indices = order === 'aligned' ? points.map((_, i) => i) : order;
+  const ring = unwrapRing(indices.map((p) => typeof p === 'number' ? points[p]! : p));
+  const start = ring[indices.indexOf(0)]!;
+  // 極の点は増減し、並びの始まりも変わる。極でない点は元の番号で引ける。
+  const closed = new Set<number>();
+  indices.forEach((index, i) => {
+    if (typeof index === 'number' && repeatsFirst(index) && onSameTurn(ring[i]!, start)) closed.add(index);
+  });
+  if (closed.size === 0) return vertices;
+  return continueFrom([], vertices.filter((_, i) => !closed.has(i)));
+}
+
+/**
+ * 輪を閉じるために最初の点と同じ場所に置いた点を除く。世界を一周する並びの末尾は {@link readCirclingDraft} が除く。
  */
 export function withoutClosingPoint<P extends Placed>(vertices: readonly P[]): readonly P[] {
   let count = vertices.length;
   while (count > 3 && samePointAcrossSeam(vertices[count - 1]!.coordinate, vertices[0]!.coordinate)) count -= 1;
-  return count === vertices.length || circlesAsDrawn(vertices.map((v) => v.coordinate)) ? vertices : vertices.slice(0, count);
+  if (count < vertices.length && circlesAsDrawn(vertices.map((v) => v.coordinate))) return vertices;
+  return withoutPoleClosures(count === vertices.length ? vertices : vertices.slice(0, count));
 }
 
 /** `next` は、次の点を置いた後の並び。次の点を除いた並びを返す。次の点が輪を閉じるなら、同じ場所に先に置いた点も除く。 */
 export function beforeNextPoint<P extends Placed>(next: readonly P[]): readonly P[] {
-  const placed = next.slice(0, -1);
-  return placed.length > 0 && samePointAcrossSeam(next.at(-1)!.coordinate, next[0]!.coordinate) ? withoutClosingPoint(placed) : placed;
+  if (next.length > 1 && samePointAcrossSeam(next.at(-1)!.coordinate, next[0]!.coordinate)) {
+    return withoutClosingPoint(next.slice(0, -1));
+  }
+  return withoutPoleClosures(next).slice(0, -1);
 }

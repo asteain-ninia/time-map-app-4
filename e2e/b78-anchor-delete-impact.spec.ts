@@ -1,5 +1,5 @@
-// B78: 錨を消す前の板が、一緒に無くなる集約地物を言う（素性欄の錨表・時刻レールの右クリック）。
-// 確定後の状態行の文も固定する。
+// B78: 錨を削除する前の確認ダイアログが、一緒に無くなる集約地物を表示する（素性欄の錨表・時刻
+// レールの右クリック）。確定後の状態行の文も固定する。
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -18,7 +18,10 @@ const FED = '第一連邦';
 const CHILD_ID = 'syn-nest-child-0';
 const CHILD_NAME = '合成州 01';
 
-/** 州 1 件だけの連邦を 1200 年に作り、その州を選ぶ。1200 年の錨を消すと連邦はどの年にも存在しなくなり、記録も落ちる。 */
+/**
+ * 州 1 件だけの連邦を 1200 年に作り、その州を選ぶ。1200 年の歴史の錨を削除すると、連邦はどの年にも存在しなくなり、
+ * 記録も削除される。
+ */
 async function loneFederation(page: Page): Promise<void> {
   await loadSyntheticNested(page, 3, [1000]);
   await enterEditMode(page);

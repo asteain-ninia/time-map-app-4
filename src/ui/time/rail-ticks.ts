@@ -31,8 +31,8 @@ export interface RailTick {
 }
 
 /**
- * 表示範囲に目盛りを打つ。刻みは 1/2/5 × 10^n の梯子から `targetTicks` 本に近いものを
- * 選ぶ（既存の規則をそのまま使う）。位置は錨の印と **同じ写像**（`dayToPixel`）で出す。
+ * 表示範囲に目盛りを打つ。間隔は 1/2/5 × 10^n の候補から `targetTicks` 本に近いものを選ぶ（既存の
+ * 規則をそのまま使う）。位置は錨の印と **同じ写像**（`dayToPixel`）で計算する。
  */
 export function railTicks(
   view: TimeBarView,

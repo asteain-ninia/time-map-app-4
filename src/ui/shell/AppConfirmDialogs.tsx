@@ -1,6 +1,6 @@
-// 確認の板 7 枚（地物の削除・頂点の削除・時刻レールの錨の削除・ほかの錨から項目を写す・この年で終了する・種別ラベルを一括設定・
-// 右サイドバーの入力を捨てる前の確認）を出す部品。板を開くかどうかと確定の口は組み立て（App.tsx）と素性欄が持ち、
-// ここは描くだけ。hook を持たない。
+// 確認ダイアログ 7 つ（地物の削除・頂点の削除・時刻レールの錨の削除・ほかの錨から項目を写す・この年で終了する・種別
+// ラベルを一括設定・右サイドバーの入力を捨てる前の確認）を表示するコンポーネント。開閉状態と確定のコールバックは
+// App.tsx と素性欄が持ち、このコンポーネントは描画だけを担う（hook を持たない）。
 
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { ImpactConfirmDialog } from './ImpactConfirmDialog';
@@ -42,10 +42,10 @@ export interface PendingVertexDelete {
   /** 削除する時点（いま見ている時点）。 */
   readonly at: TimePoint;
   /**
-   * この削除で **地物そのものが消えるか**（Fable #3 / バグ狩り #4）。以前は条件なしに
-   * 「この地物そのものが消えます」と出していたので、3 個ある頂点のうち 1 個を消す
-   * だけでも「消えます」と脅していた。押した瞬間にドメインの計画（`buildVertexDeletePlan`）
-   * を 1 度だけ引いて、実際に閾値を割るときだけ出す。
+   * この削除で **地物そのものが消えるか**（Fable #3 / バグ狩り #4）。以前は条件なしに「この
+   * 地物そのものが消えます」と表示していたため、3 個ある頂点のうち 1 個を消すだけでも「消えます」と
+   * 警告していた。押した瞬間にドメインの計画（`buildVertexDeletePlan`）を 1 度だけ取得し、実際に
+   * 閾値を下回るときだけ表示する。
    */
   readonly wholeFeature: boolean;
   readonly shapeKept: boolean;
@@ -55,8 +55,8 @@ export interface PendingVertexDelete {
    */
   readonly reappearsAt: TimePoint | null;
   /**
-   * 地物そのものが消えるとき、下位領域を全て失って自動で消える上位領域の予告の文（バグ狩り 6 回目の H2。
-   * `sliceDeleteEmptiedNotice`。確定と同じ計画から数える）。無ければ空。
+   * 地物そのものが消えるとき、下位領域を全て失って自動で消える上位領域の予告文（バグ狩り 6 回目の H2。
+   * `sliceDeleteEmptiedNotice`。確定と同じ計画から算出する）。無ければ空。
    */
   readonly emptiedNotice: readonly string[];
 }

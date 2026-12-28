@@ -1,7 +1,6 @@
-// 共有頂点の座標が食い違っている修復で、正とする版の選び方と、
-// 食い違いに関わらない歴史を触らないことを固定する。
-// 条件を反転・等号を外す変更を1つずつ試す検査（変異検査）で、既存の検査が
-// 落とせなかった所だけを足したもの。本体の動きは変えていない。
+// 共有頂点の座標が食い違っている場合の修復で、正とする版の選び方と、食い違いに関わらない歴史を
+// 変更しないことを固定する。条件の反転や等号の削除を 1 つずつ試す検査（変異検査）で、既存の検査が
+// 検出できなかった箇所だけを追加したもの。本体の挙動は変えていない。
 
 import { describe, expect, it } from 'vitest';
 
@@ -15,7 +14,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { checkConsistency, INCONSISTENCY } from './consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { REPAIR_OPTION } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
 import type { DomainProject, FeatureHistory } from './serialize';
@@ -53,6 +52,7 @@ const projectOf = (histories: readonly FeatureHistory[]): DomainProject => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 function repaired(project: DomainProject): DomainProject {

@@ -62,9 +62,9 @@ export function useToolDrawSinks(rendererRef: MutableRefObject<AddHostPorts | nu
     }),
     [],
   );
-  // U25: リング編集の仮表示オーバーレイ用の出力先。同じ単一のツールオーバーレイ枠（`drawKnife`）を
+  // U25: リング編集の仮表示オーバーレイ用の出力先。同じツールオーバーレイ枠（`drawKnife`）を
   // 共有する。リング編集・分割ツール・合体（結合）・所属変更は排他的なツールなので同時に
-  // 使われることはなく、作成中の形がないときやリセット時には `[]` を渡してオーバーレイを消去する
+  // 使われることはない。作成中の形がないときやリセット時には `[]` を渡してオーバーレイを消去する
   // （教訓 5.2 / 5.18）。
   const ringEditDrawSink: RingEditDrawSink = useMemo(
     () => ({
@@ -74,10 +74,10 @@ export function useToolDrawSinks(rendererRef: MutableRefObject<AddHostPorts | nu
     }),
     [],
   );
-  // U27: 穴あけの仮領域オーバーレイ用の出力先。同じ単一のツールオーバーレイ枠（`drawKnife`）を
-  // 共有する。穴あけ・リング編集・分割ツール・合体（結合）・所属変更は排他的なツールなので同時に
-  // 使われることはなく、領域が空のときやリセット時には `[]` を渡してオーバーレイを消去する
-  // （教訓 5.2 / 5.18）。
+  // U27: 穴あけの仮領域オーバーレイ用の出力先。同じツールオーバーレイ枠（`drawKnife`）を共有する。
+  // 穴あけ・リング編集・分割ツール・合体（結合）・所属変更は排他的なツールなので同時に
+  // 使われることはない。領域が空のときやリセット時には `[]` を渡してオーバーレイを消去する（教訓
+  // 5.2 / 5.18）。
   const drillDrawSink: DrillDrawSink = useMemo(
     () => ({
       drawDrill(primitives: readonly DrawPrimitive[]): void {

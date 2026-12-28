@@ -1,6 +1,6 @@
-// 修復の画面の「下位領域を持つ末端」の行の既定（B933）。先頭の方法をそのまま当てたときに、その行の問題が解ける。
-// 解けないときだけ「そのまま残す」が先頭になる。ほかの行の修復（記録の置き場の移動・系列の並べ直し・所属の輪の解除）が
-// 先に当たって解けるようになる形を、開いたままの記録だけで「解けない」と決めていた。
+// 修復画面の「下位領域を持つ末端」行における既定の動作（B933）。先頭の修復方法をそのまま適用すればその行の問題は
+// 解決し、解決できない場合だけ「そのまま残す」が先頭になる。以前は、ほかの行の修復（記録の置き場の移動・系列の並べ
+// 直し・所属の輪の解除）が先に適用されて解決できるケースを、開いた時点の記録だけで「解決できない」と判定していた。
 
 import { describe, expect, it } from 'vitest';
 
@@ -9,7 +9,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { aggregate, history, leafTile, randomHistories } from '../../domain/deletion/fixtures';
 import { createLeafFeature, type Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import {
   KEEP_LEAF_WITH_CHILDREN_NOTE,
   REPAIR_OPTION,
@@ -60,7 +60,7 @@ function polygon(id: string, corners: readonly (readonly [number, number])[], pa
 
 /** ファイルを開くときと同じようにそろえた記録と、修復の画面の行。 */
 function open(histories: readonly FeatureHistory[]): { readonly project: DomainProject; readonly rows: readonly RepairRow[] } {
-  const loaded: DomainProject = { histories: [...histories], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  const loaded: DomainProject = { histories: [...histories], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
   const { project } = alignOpenedProject(loaded, CAL);
   return { project, rows: buildRepairRows(checkRepairConsistency(project, CAL), { project, calendar: CAL }) };
 }

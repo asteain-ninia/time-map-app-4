@@ -1,4 +1,5 @@
-// B226: 形全体の覚えが外れた年も、同じ組の和だけを再利用する。時間でなく実際の和の呼出数を数える。
+// B226: 形全体のキャッシュが外れた年も、同じ組み合わせの和だけを再利用する。処理時間ではなく、
+// 実際の和の呼び出し回数を数える。
 import { describe, expect, it, vi } from 'vitest';
 
 import { createCoordinate } from '../coordinate';

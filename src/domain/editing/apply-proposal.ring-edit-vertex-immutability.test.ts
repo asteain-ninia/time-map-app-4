@@ -1,9 +1,9 @@
-// 頂点不変化 ring-edit: 穴・飛び地でも結論は外周と同じ。
-// 穴・飛び地の追加は、配置した点を新規採番し（既存の頂点へ吸着した点だけは、その頂点をそのまま引く。
-// `apply-proposal.ring-reuse.test.ts`）、削除はリングを外すだけなので、既存頂点の
-// 番号と座標は全履歴・全錨で不変。頂点引きと面の丸ごと移動はリング種別を
-// 問わず予約・付け替え・書き置きを通り、共有相手と後の錨も新しい番号へ付いて
-// 行き、編集年より古い錨は旧番号のまま残る。
+// 頂点不変化 ring-edit: 穴・飛び地でも結論は外周と同じ。穴・飛び地の追加は、配置した点を新規採番し
+// （既存の頂点へ吸着した点だけは、その頂点をそのまま参照する。
+// `apply-proposal.ring-reuse.test.ts`）、削除はリングを外すだけなので、既存頂点の番号と座標は
+// 全履歴・全歴史の錨で不変。頂点引きと面の丸ごと移動はリング種別を問わず予約・付け替え・書き置きを
+// 通る。これにより、共有相手とより新しい年の歴史の錨も新しい番号へ追従し、編集年より古い歴史の錨は
+// 旧番号のまま残る。
 
 import { describe, expect, it } from 'vitest';
 
@@ -36,6 +36,7 @@ import { resolveAt } from '../anchor-series';
 import type { AddSnapshot } from '../add/proposal';
 import type { DomainProject } from '../persistence/serialize';
 import { checkVertexCoordinateInvariant } from '../vertex-coordinate-invariant';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -49,6 +50,7 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

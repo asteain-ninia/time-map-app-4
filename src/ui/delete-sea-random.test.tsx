@@ -1,5 +1,5 @@
-// 世界を一周する海岸線の外側の海の削除（FR-24、技術方針 §6.27）を、乱数で作った形で確かめる。海岸線・湖・飛び地・反対の極の側の
-// 海を混ぜ、確定した土地の広さを、残るはずの湖と海の広さから出した答えと比べる。
+// 世界を一周する海岸線の外側の海の削除（FR-24、技術方針 §6.27）を、乱数で作った形で確かめる。海岸線・湖・飛び地・
+// 反対の極の側の海を混ぜ、確定した土地の広さを、残るはずの湖と海の広さから算出した値と比べる。
 import { describe, expect, it } from 'vitest';
 
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
@@ -15,6 +15,8 @@ import { verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
 const WORLD = 360 * 180;
+import { quantizeScalar } from '../domain/geometry/quantize';
+
 function randomOf(seed: number): (count: number) => number {
   let state = seed;
   return (count) => {
@@ -29,7 +31,7 @@ function coast(pick: (count: number) => number, lat: number): { readonly at: Lon
   const shift = pick(300) / 10 - 180;
   const at = Array.from({ length: Math.round(360 / step) }, (_, i): LonLat => [shift + i * step, lat + pick(9) - 4]);
   const below = at.reduce((sum, p, i) => sum + ((p[1] + at[(i + 1) % at.length]![1]) / 2 + 90) * step, 0);
-  return { at: at.map(([lon, y]) => [((lon + 540) % 360) - 180, y]), below };
+  return { at: at.map(([lon, y]) => [quantizeScalar(((lon + 540) % 360) - 180), y]), below };
 }
 /** 経度 `west` から 20 度の幅の四角。`inset` だけ内側へ縮める。 */
 const tile = (west: number, south: number, inset = 0): RingSpec =>

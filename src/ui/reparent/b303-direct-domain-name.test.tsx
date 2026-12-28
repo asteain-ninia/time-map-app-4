@@ -41,6 +41,7 @@ import { createLiveAffiliationBinding, createLiveEditBinding } from '../consiste
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import type { DomainRoot } from '../consistency-context';
 import { ANCHOR_INTERVAL_OP } from '../property/contracts';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -86,6 +87,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -293,7 +295,8 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
   });
 
   it('印を持ったまま別の上位領域の下へ移った直轄領（B254 の形）は、移った先の上位領域を改名すると、その名前に付いて行く', () => {
-    // 今の動きを固定する（決めてほしいこと）。D は P の直轄領として作った後、2000 年から Q の下に印を持ったまま居る。
+    // 現在の挙動を固定する（決定待ち）。D は P の直轄領として作成したあと、2000 年から Q の下に印を持ったまま
+    // 存在する。
     const D = asFeatureId('D');
     const Q = asFeatureId('Q');
     const dd = (parentId: FeatureId) => leaf('D', 'P 直轄領', ['p0', 'p1', 'p2', 'p3'], { parentId, directDomain: true });

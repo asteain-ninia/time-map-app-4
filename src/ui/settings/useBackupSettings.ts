@@ -64,10 +64,10 @@ export interface GenerationShrink {
 }
 
 /**
- * 世代数を下げたときの確認（増分 8D の再手直し・司令塔の決定 2-3）。**下げたら必ず出す** ――
- * 開いているファイルが無くて数が分からなくても、ほかのファイルの世代は次に保存したときに
- * 新しい数を超える分だけ消えるので、確認なしに消える経路を残さない。いま開いているファイルで
- * 消える数が分かれば `known` に入れる（数を添えて言う）。
+ * 世代数を下げたときの確認（増分 8D の再手直し・司令塔の決定 2-3）。**下げたら必ず出す**。
+ * 開いているファイルがなくて削除される数が分からなくても、ほかのファイルの世代は次に保存したときに
+ * 新しい数を超える分だけ消えるので、確認なしに消える経路を残さない。いま開いているファイルで消える
+ * 数が分かれば `known` に入れる（数を添えて表示する）。
  */
 export interface GenerationShrinkConfirm {
   /** 残す世代の数（下書きの値）。 */
@@ -88,7 +88,7 @@ export type BackupApplyOutcome =
   | 'needs-confirm'
   /** 書けなかった（理由は `writeError`。入力は残す）。 */
   | 'failed'
-  /** 答えが届く前に、頼んだ設定の画面がもう無くなっていた（呼んだ側は、いま出ている画面に触らない）。 */
+  /** 応答が届く前に、呼び出した設定画面がもう閉じていた（呼び出し側は、いま出ている画面に触らない）。 */
   | 'closed'
   /** 書き込み中なので落とした。 */
   | 'busy';
@@ -113,8 +113,8 @@ export interface UseBackupSettings {
   /** 下書きが保存してある値と違うか。 */
   readonly dirty: boolean;
   /**
-   * いまの下書きのまま書くと、次の保存で消える世代（世代数を下げたときだけ。消える数が 0 なら
-   * null）。欄の下に先に出す。
+   * いまの下書きのまま書き込むと、次の保存で消える世代（世代数を下げたときだけ。消える数が 0 なら
+   * null）。入力欄の下に事前に表示する。
    */
   readonly shrinkPreview: GenerationShrink | null;
   /** 確認を待っている「世代が消える」書き込み（［適用］／［保存］で、下げたら必ず出る）。 */
@@ -180,8 +180,8 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
   const [generations, setGenerations] = useState<GenerationCount>({ kind: 'loading' });
   // 閉じたあとに届いた応答で state を書かない（警告と、閉じた板の再描画を避ける）。
   const aliveRef = useRef(true);
-  // 下書きの版。打つたびに進む。書き込みの応答は、頼んだときから版が動いていなければだけ
-  // 下書きを書き替える（待っている間に打った値を消さない。GPT 指摘 4）。
+  // 下書きのバージョン。入力するたびに増える。書き込みの応答は、要求したときからバージョンが
+  // 変わっていないときだけ下書きを書き替える（待っている間に入力した値を消さない。GPT 指摘 4）。
   const draftVersionRef = useRef(0);
   // 書き込み中の印（state は描画の都合で遅れるので、二重の書き込みは ref で止める）。
   const writingRef = useRef(false);

@@ -1,5 +1,5 @@
 // split-merge-knife-geometry の検査 1/3。全体の説明と共有の生成器は split-merge-knife-geometry.arbitraries.ts。
-// ファイル単位でしか並列に分配されないので割ってある（開発ガイド §1.12）。
+// ファイル単位でしか並列に分配されないため分けている（開発ガイド §1.12）。
 
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
@@ -14,13 +14,13 @@ import { createVertex, createVertexStore, type Vertex, type VertexStore } from '
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { isMultiPolygonValid, type GeoMultiPolygon, union, isOk } from '../geometry/index';
 import { createClosedKnifeLine, createOpenKnifeLine } from '../knife/knife-line';
-import { SPLIT_CHECK_STATUS, checkSplittable, executeSplit, smallerSide } from '../knife/split-geometry';
-import { INHERITANCE_SIDE, assembleSplitProposal, createInheritanceChoice } from '../knife/proposal';
+import { SPLIT_CHECK_STATUS, checkSplittable, executeSplit, smallestPieceIndex } from '../knife/split-geometry';
+import { assembleSplitProposal, createInheritanceChoiceAt } from '../knife/proposal';
 import { MERGE_STATUS, buildMergeProposal } from '../merge/proposal';
 import { parentNone, parentCreate, parentExisting, propertyNew, propertyInherit } from '../merge/decision';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, normalizeSeries, isValidSeries } from '../anchor-series';
+import { createAnchorEntry, normalizeSeries, validateSeries } from '../anchor-series';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { asAnchorId } from '../ids';
@@ -112,7 +112,7 @@ describe('split geometry invariants (fast-check, seed=1001)', () => {
         expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
         if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
 
-        for (const side of [res.sideA, res.sideB]) {
+        for (const side of [res.pieces[0]!, res.pieces[1]!]) {
           // No NaN / Infinity.
           expect(everyCoordFinite(side.area)).toBe(true);
           // Valid multi-polygon: simple rings, holes contained, pieces disjoint.
@@ -122,7 +122,7 @@ describe('split geometry invariants (fast-check, seed=1001)', () => {
         }
 
         // Area preservation (quantization tolerance).
-        const sum = sideArea(res.sideA) + sideArea(res.sideB);
+        const sum = sideArea(res.pieces[0]!) + sideArea(res.pieces[1]!);
         const whole = filledArea(params);
         expect(Math.abs(sum - whole) / whole).toBeLessThan(1e-3);
 
@@ -130,13 +130,13 @@ describe('split geometry invariants (fast-check, seed=1001)', () => {
         const proposal = assembleSplitProposal({
           target: feature,
           store: store.byId,
-          result: { sideA: res.sideA, sideB: res.sideB, edgeCuts: [] },
-          choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+          result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
+          choice: createInheritanceChoiceAt(0),
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
         expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
-        expect(isAlternationValid(proposal.newFeature.shape)).toBe(true);
+        expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
         // Every minted vertex is finite.
         for (const v of proposal.vertices) {
           expect(Number.isFinite(v.coordinate.lon) && Number.isFinite(v.coordinate.lat)).toBe(true);
@@ -166,12 +166,12 @@ describe('split geometry invariants (fast-check, seed=1001)', () => {
           ]);
           const res = checkSplittable(feature, store, line);
           if (res.status !== SPLIT_CHECK_STATUS.Splittable) return; // non-pierce is fine.
-          for (const side of [res.sideA, res.sideB]) {
+          for (const side of [res.pieces[0]!, res.pieces[1]!]) {
             expect(everyCoordFinite(side.area)).toBe(true);
             expect(isMultiPolygonValid(side.area)).toBe(true);
             expect(sideArea(side)).toBeGreaterThan(0);
           }
-          const sum = sideArea(res.sideA) + sideArea(res.sideB);
+          const sum = sideArea(res.pieces[0]!) + sideArea(res.pieces[1]!);
           const whole = filledArea(params);
           expect(Math.abs(sum - whole) / whole).toBeLessThan(1e-3);
         },
@@ -194,12 +194,12 @@ describe('split geometry invariants (fast-check, seed=1001)', () => {
         const res = checkSplittable(feature, store, closed);
         expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
         if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
-        for (const side of [res.sideA, res.sideB]) {
+        for (const side of [res.pieces[0]!, res.pieces[1]!]) {
           expect(everyCoordFinite(side.area)).toBe(true);
           expect(isMultiPolygonValid(side.area)).toBe(true);
           expect(sideArea(side)).toBeGreaterThan(0);
         }
-        const sum = sideArea(res.sideA) + sideArea(res.sideB);
+        const sum = sideArea(res.pieces[0]!) + sideArea(res.pieces[1]!);
         const whole = filledArea(params);
         expect(Math.abs(sum - whole) / whole).toBeLessThan(1e-3);
       }),
@@ -212,8 +212,8 @@ describe('split geometry invariants (fast-check, seed=1001)', () => {
 // 2. Metamorphic: executeSplit == checkSplittable (idempotent re-validation)
 // ---------------------------------------------------------------------------
 
-describe('metamorphic: split determinism + smallerSide', () => {
-  it('executeSplit reproduces checkSplittable sides exactly; smallerSide is consistent', () => {
+describe('metamorphic: split determinism + smallestPieceIndex', () => {
+  it('executeSplit reproduces checkSplittable sides exactly; smallestPieceIndex is consistent', () => {
     fc.assert(
       fc.property(dim, dim, flags(), (w, h, f) => {
         const params = makeParams(w, h, f);
@@ -231,16 +231,16 @@ describe('metamorphic: split determinism + smallerSide', () => {
         expect(exec).toBeDefined();
         if (exec === undefined) return;
         // Re-validation is the identity: same sides, same areas.
-        expect(JSON.stringify(exec.sideA.area)).toBe(JSON.stringify(check.sideA.area));
-        expect(JSON.stringify(exec.sideB.area)).toBe(JSON.stringify(check.sideB.area));
-        expect(multiPolygonAreaKm2(exec.sideA.area, KNIFE_TEST_GEO)).toBe(multiPolygonAreaKm2(check.sideA.area, KNIFE_TEST_GEO));
-        expect(multiPolygonAreaKm2(exec.sideB.area, KNIFE_TEST_GEO)).toBe(multiPolygonAreaKm2(check.sideB.area, KNIFE_TEST_GEO));
-        // smallerSide names the side whose km2 is <= the other (同面積の幅 B312 以内は先の片)。
-        const smaller = smallerSide(exec, KNIFE_TEST_GEO);
-        const aK = multiPolygonAreaKm2(exec.sideA.area, KNIFE_TEST_GEO);
-        const bK = multiPolygonAreaKm2(exec.sideB.area, KNIFE_TEST_GEO);
+        expect(JSON.stringify(exec.pieces[0]!.area)).toBe(JSON.stringify(check.pieces[0]!.area));
+        expect(JSON.stringify(exec.pieces[1]!.area)).toBe(JSON.stringify(check.pieces[1]!.area));
+        expect(multiPolygonAreaKm2(exec.pieces[0]!.area, KNIFE_TEST_GEO)).toBe(multiPolygonAreaKm2(check.pieces[0]!.area, KNIFE_TEST_GEO));
+        expect(multiPolygonAreaKm2(exec.pieces[1]!.area, KNIFE_TEST_GEO)).toBe(multiPolygonAreaKm2(check.pieces[1]!.area, KNIFE_TEST_GEO));
+        // smallestPieceIndex names the side whose km2 is <= the other (同面積の幅 B312 以内は先の片)。
+        const smaller = smallestPieceIndex(exec, KNIFE_TEST_GEO);
+        const aK = multiPolygonAreaKm2(exec.pieces[0]!.area, KNIFE_TEST_GEO);
+        const bK = multiPolygonAreaKm2(exec.pieces[1]!.area, KNIFE_TEST_GEO);
         const tolerance = 1e-12 * (Math.abs(aK) + Math.abs(bK));
-        if (smaller === 'a') expect(aK).toBeLessThanOrEqual(bK + tolerance);
+        if (smaller === 0) expect(aK).toBeLessThanOrEqual(bK + tolerance);
         else expect(bK).toBeLessThanOrEqual(aK);
       }),
       { seed: SEED, numRuns: RUNS },
@@ -269,19 +269,19 @@ describe('metamorphic: split then merge-back (op . inverse-op == identity area)'
         const proposal = assembleSplitProposal({
           target: feature,
           store: store.byId,
-          result: { sideA: res.sideA, sideB: res.sideB, edgeCuts: [] },
-          choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+          result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
+          choice: createInheritanceChoiceAt(0),
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
         const inheritor = withLeafShape(feature, proposal.inheritorShape);
-        const newLeaf = proposal.newFeature;
+        const newLeaf = proposal.newFeatures[0]!;
 
         // The post-split vertex store contains all minted vertices.
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
         // Direct geometric inverse: union(sideA, sideB) == original filled area.
-        const merged = union(res.sideA.area, res.sideB.area);
+        const merged = union(res.pieces[0]!.area, res.pieces[1]!.area);
         expect(isOk(merged)).toBe(true);
         if (!isOk(merged)) return;
         expect(isMultiPolygonValid(merged.result)).toBe(true);
@@ -411,7 +411,7 @@ describe('save -> load identity (geometry round-trip, seed=1001)', () => {
         ]);
         const res = checkSplittable(feature, store, line);
         if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
-        for (const side of [res.sideA, res.sideB]) {
+        for (const side of [res.pieces[0]!, res.pieces[1]!]) {
           const saved = JSON.stringify(side.area);
           const loaded = JSON.parse(saved) as GeoMultiPolygon;
           // load(save(x)) == x structurally, and the reloaded value is still valid.
@@ -613,7 +613,7 @@ describe('seed=1004 — anchor series ascending / non-duplicate after normalize'
           );
           const series = normalizeSeries(entries, cal);
           // INV-1..5 hold on the normalized series (single source of the rule).
-          expect(isValidSeries(series, cal)).toBe(true);
+          expect(validateSeries(series, cal).ok).toBe(true);
           // Starts are strictly ascending and non-duplicate (昇順・非重複).
           const starts = series.entries.map((e) => (e.start as { year: number }).year);
           for (let i = 1; i < starts.length; i += 1) {
@@ -644,15 +644,15 @@ describe('seed=21001 — inheritance side B split (new code path)', () => {
         const proposal = assembleSplitProposal({
           target: feature,
           store: store.byId,
-          result: { sideA: res.sideA, sideB: res.sideB, edgeCuts: [] },
-          choice: createInheritanceChoice(INHERITANCE_SIDE.B),
+          result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
+          choice: createInheritanceChoiceAt(1),
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
         // Inheritor STILL keeps the original feature id (only the kept side flips).
         expect(proposal.inheritorFeatureId).toBe(feature.id);
         expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
-        expect(isAlternationValid(proposal.newFeature.shape)).toBe(true);
+        expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
         for (const v of proposal.vertices) {
           expect(Number.isFinite(v.coordinate.lon) && Number.isFinite(v.coordinate.lat)).toBe(true);
         }
@@ -662,12 +662,12 @@ describe('seed=21001 — inheritance side B split (new code path)', () => {
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
         const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const keptArea = leafFilledArea(inheritor, postStore);
-        const newArea = leafFilledArea(proposal.newFeature, postStore);
-        expect(Math.abs(keptArea - sideArea(res.sideB)) / Math.max(sideArea(res.sideB), 1e-6)).toBeLessThan(1e-3);
-        expect(Math.abs(newArea - sideArea(res.sideA)) / Math.max(sideArea(res.sideA), 1e-6)).toBeLessThan(1e-3);
+        const newArea = leafFilledArea(proposal.newFeatures[0]!, postStore);
+        expect(Math.abs(keptArea - sideArea(res.pieces[1]!)) / Math.max(sideArea(res.pieces[1]!), 1e-6)).toBeLessThan(1e-3);
+        expect(Math.abs(newArea - sideArea(res.pieces[0]!)) / Math.max(sideArea(res.pieces[0]!), 1e-6)).toBeLessThan(1e-3);
 
         // save -> load == identity on the produced inheritor + new shapes.
-        const snap = JSON.stringify({ a: inheritor.shape, b: proposal.newFeature.shape });
+        const snap = JSON.stringify({ a: inheritor.shape, b: proposal.newFeatures[0]!.shape });
         expect(JSON.stringify(JSON.parse(snap))).toBe(snap);
       }),
       { seed: SEED_21001, numRuns: RUNS_21001 },
@@ -702,13 +702,13 @@ describe('seed=21001 — merge propertyInherit carries the source feature proper
           const proposal = assembleSplitProposal({
             target: feature,
             store: store.byId,
-            result: { sideA: res.sideA, sideB: res.sideB, edgeCuts: [] },
-            choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+            result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
+            choice: createInheritanceChoiceAt(0),
             nonInherited: { attributes: otherAttrs, color: otherColor },
             ids: idPorts(),
           });
           const inheritor = withLeafShape(feature, proposal.inheritorShape);
-          const newLeaf = proposal.newFeature;
+          const newLeaf = proposal.newFeatures[0]!;
           const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
           const sourceId = inheritFromB ? newLeaf.id : inheritor.id;
@@ -761,13 +761,13 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
         const proposal = assembleSplitProposal({
           target: feature,
           store: store.byId,
-          result: { sideA: res.sideA, sideB: res.sideB, edgeCuts: [] },
-          choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+          result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
+          choice: createInheritanceChoiceAt(0),
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
         const inheritor = withLeafShape(feature, proposal.inheritorShape);
-        const newLeaf = proposal.newFeature;
+        const newLeaf = proposal.newFeatures[0]!;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
         const mergeRes = buildMergeProposal({
@@ -821,13 +821,13 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
         const proposal = assembleSplitProposal({
           target: feature,
           store: store.byId,
-          result: { sideA: res.sideA, sideB: res.sideB, edgeCuts: [] },
-          choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+          result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
+          choice: createInheritanceChoiceAt(0),
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
         const inheritor = withLeafShape(feature, proposal.inheritorShape);
-        const newLeaf = proposal.newFeature;
+        const newLeaf = proposal.newFeatures[0]!;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
         // An existing top-level aggregate to attach under.
@@ -885,13 +885,13 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       const proposal = assembleSplitProposal({
         target: feature,
         store: store.byId,
-        result: { sideA: res.sideA, sideB: res.sideB, edgeCuts: [] },
-        choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+        result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
+        choice: createInheritanceChoiceAt(0),
         nonInherited: { attributes: ATTRS, color: COLOR },
         ids: idPorts(),
       });
       const inheritor = withLeafShape(feature, proposal.inheritorShape);
-      const newLeaf = proposal.newFeature;
+      const newLeaf = proposal.newFeatures[0]!;
       const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
       return { inheritor, newLeaf, postStore };
     };
@@ -1207,13 +1207,13 @@ describe('seed=21002 — parentCreate above an existing top (realizeParent above
         const proposal = assembleSplitProposal({
           target: feature,
           store: store.byId,
-          result: { sideA: res.sideA, sideB: res.sideB, edgeCuts: [] },
-          choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+          result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
+          choice: createInheritanceChoiceAt(0),
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
         const inheritor = withLeafShape(feature, proposal.inheritorShape);
-        const newLeaf = proposal.newFeature;
+        const newLeaf = proposal.newFeatures[0]!;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
         // An existing top-level aggregate; the newly-created parent sits UNDER it.
@@ -1284,8 +1284,8 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
     const assertSeriesInvariants = (series: AnchorSeries) => {
       // INV-5 non-empty.
       expect(series.entries.length).toBeGreaterThanOrEqual(1);
-      // isValidSeries: the single source of the rule (INV-1..6).
-      expect(isValidSeries(series, cal)).toBe(true);
+      // validateSeries: the single source of the rule (INV-1..6).
+      expect(validateSeries(series, cal).ok).toBe(true);
       // 昇順・非重複: strictly-ascending, non-duplicate starts.
       const starts = series.entries.map((e) => (e.start as { year: number }).year);
       for (let i = 1; i < starts.length; i += 1) {
@@ -1440,13 +1440,13 @@ describe('seed=21002 — closed cut enclosing a hole: both sides valid + finite 
         // every invariant must hold.
         if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
 
-        for (const side of [res.sideA, res.sideB]) {
+        for (const side of [res.pieces[0]!, res.pieces[1]!]) {
           expect(everyCoordFinite(side.area)).toBe(true);
           expect(isMultiPolygonValid(side.area)).toBe(true);
           expect(sideArea(side)).toBeGreaterThan(0);
         }
         // Area preservation: the two filled sides sum to the donut's filled area.
-        const sum = sideArea(res.sideA) + sideArea(res.sideB);
+        const sum = sideArea(res.pieces[0]!) + sideArea(res.pieces[1]!);
         const whole = filledArea(params);
         expect(Math.abs(sum - whole) / whole).toBeLessThan(1e-3);
 
@@ -1454,18 +1454,18 @@ describe('seed=21002 — closed cut enclosing a hole: both sides valid + finite 
         const proposal = assembleSplitProposal({
           target: feature,
           store: store.byId,
-          result: { sideA: res.sideA, sideB: res.sideB, edgeCuts: [] },
-          choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+          result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
+          choice: createInheritanceChoiceAt(0),
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
         expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
-        expect(isAlternationValid(proposal.newFeature.shape)).toBe(true);
+        expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
         for (const v of proposal.vertices) {
           expect(Number.isFinite(v.coordinate.lon) && Number.isFinite(v.coordinate.lat)).toBe(true);
         }
         // save -> load == identity on each produced side.
-        for (const side of [res.sideA, res.sideB]) {
+        for (const side of [res.pieces[0]!, res.pieces[1]!]) {
           const saved = JSON.stringify(side.area);
           expect(JSON.stringify(JSON.parse(saved) as GeoMultiPolygon)).toBe(saved);
         }
@@ -1575,10 +1575,10 @@ describe('seed=21003 — MIXED merge (leaf + aggregate) flattens + keeps the lea
   });
 });
 
-// --- (M2) smallerSide-driven inheritance (FR-93 preview wiring) --------------
+// --- (M2) smallestPieceIndex-driven inheritance (FR-93 preview wiring) --------------
 
-describe('seed=21003 — smallerSide-driven inheritance keeps the SMALLER side as inheritor', () => {
-  it('choosing INHERITANCE_SIDE from smallerSide(exec, KNIFE_TEST_GEO) makes the inheritor area ≤ the new feature area', () => {
+describe('seed=21003 — smallestPieceIndex-driven inheritance keeps the SMALLER side as inheritor', () => {
+  it('choosing the piece index from smallestPieceIndex(exec, KNIFE_TEST_GEO) makes the inheritor area ≤ the new feature area', () => {
     fc.assert(
       fc.property(dim, dim, flags(), (w, h, f) => {
         const params = makeParams(w, h, f);
@@ -1591,21 +1591,19 @@ describe('seed=21003 — smallerSide-driven inheritance keeps the SMALLER side a
         if (exec === undefined) return;
 
         // The FR-93 preview hint — the real value the UI seeds the choice with.
-        const smaller = smallerSide(exec, KNIFE_TEST_GEO);
-        const choice = createInheritanceChoice(
-          smaller === 'a' ? INHERITANCE_SIDE.A : INHERITANCE_SIDE.B,
-        );
+        const smaller = smallestPieceIndex(exec, KNIFE_TEST_GEO);
+        const choice = createInheritanceChoiceAt(smaller);
         const proposal = assembleSplitProposal({
           target: feature,
           store: store.byId,
-          result: { sideA: exec.sideA, sideB: exec.sideB, edgeCuts: exec.edgeCuts },
+          result: { pieces: [exec.pieces[0]!, exec.pieces[1]!], edgeCuts: exec.edgeCuts },
           choice,
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
         const inheritor = withLeafShape(feature, proposal.inheritorShape);
-        const newLeaf = proposal.newFeature;
+        const newLeaf = proposal.newFeatures[0]!;
 
         // The inheritor (which kept the original id) must be the SMALLER side's
         // geometry — its filled area ≤ the new feature's (FR-93 小さい方を継承先に).
@@ -1615,13 +1613,13 @@ describe('seed=21003 — smallerSide-driven inheritance keeps the SMALLER side a
         const slack = Math.max(inhArea, newArea, 1) * 1e-3;
         expect(inhArea).toBeLessThanOrEqual(newArea + slack);
 
-        // The geometry sides agree with smallerSide's km2 verdict.
-        if (smaller === 'a') expect(multiPolygonAreaKm2(exec.sideA.area, KNIFE_TEST_GEO)).toBeLessThanOrEqual(multiPolygonAreaKm2(exec.sideB.area, KNIFE_TEST_GEO));
-        else expect(multiPolygonAreaKm2(exec.sideB.area, KNIFE_TEST_GEO)).toBeLessThanOrEqual(multiPolygonAreaKm2(exec.sideA.area, KNIFE_TEST_GEO));
+        // The geometry sides agree with smallestPieceIndex's km2 verdict.
+        if (smaller === 0) expect(multiPolygonAreaKm2(exec.pieces[0]!.area, KNIFE_TEST_GEO)).toBeLessThanOrEqual(multiPolygonAreaKm2(exec.pieces[1]!.area, KNIFE_TEST_GEO));
+        else expect(multiPolygonAreaKm2(exec.pieces[1]!.area, KNIFE_TEST_GEO)).toBeLessThanOrEqual(multiPolygonAreaKm2(exec.pieces[0]!.area, KNIFE_TEST_GEO));
 
         // Both rebuilt shapes alternate + finite vertices (sanity over the chosen side).
         expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
-        expect(isAlternationValid(proposal.newFeature.shape)).toBe(true);
+        expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
         for (const v of proposal.vertices) {
           expect(Number.isFinite(v.coordinate.lon) && Number.isFinite(v.coordinate.lat)).toBe(true);
         }
@@ -1662,7 +1660,7 @@ describe('seed=21003 — zig-zag (W) open cut: >2 boundary transits stay valid +
 
           // HB3-5/19 n-way: a 4-transit W cut now yields k+1 (= 3) pieces, not 2 sides.
           // Every piece must be valid + finite, and ALL pieces together conserve area.
-          const pieces = res.pieces ?? [res.sideA, res.sideB];
+          const pieces = res.pieces;
           for (const side of pieces) {
             expect(everyCoordFinite(side.area)).toBe(true);
             expect(isMultiPolygonValid(side.area)).toBe(true);
@@ -1675,8 +1673,8 @@ describe('seed=21003 — zig-zag (W) open cut: >2 boundary transits stay valid +
           const proposal = assembleSplitProposal({
             target: feature,
             store: store.byId,
-            result: { pieces, sideA: res.sideA, sideB: res.sideB, edgeCuts: [] },
-            choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+            result: { pieces, edgeCuts: [] },
+            choice: createInheritanceChoiceAt(0),
             nonInherited: { attributes: ATTRS, color: COLOR },
             ids: idPorts(),
           });
@@ -1729,13 +1727,13 @@ describe('seed=21003 — LeafOnly merge under an existing aggregate: direct chil
         const proposal = assembleSplitProposal({
           target: feature,
           store: store.byId,
-          result: { sideA: res.sideA, sideB: res.sideB, edgeCuts: [] },
-          choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+          result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
+          choice: createInheritanceChoiceAt(0),
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
         const inheritor = withLeafShape(feature, proposal.inheritorShape);
-        const newLeaf = proposal.newFeature;
+        const newLeaf = proposal.newFeatures[0]!;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
         const existingAggId = asFeatureId(`bh3-exist-${nextCounter()}`);
@@ -2007,5 +2005,5 @@ describe('seed=21004 — precondition is a hard guard (metamorphic: drop the rel
   });
 });
 
-// (R3) 飾りの開始年／終了年の閉区間の境界の検査は外した: 結合の前提は切り口に居るかどうかで
-// 決め、飾りの年は読まない (B135)。
+// (R3) 飾りの開始年／終了年の閉区間の境界の検査は外した: 結合の前提は切り口にあるかどうかで決め、
+// 飾りの年は参照しない (B135)。

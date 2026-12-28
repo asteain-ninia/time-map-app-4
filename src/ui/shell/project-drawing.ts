@@ -39,8 +39,8 @@ export function readProjectDrawing(store: object): object | null {
 
 /**
  * 重なりの画面で止まっている、描いた形を持たない変更（存続期間・頂点の削除・移動・結合・
- * 所属変更など）。終了と文書の入れ替えの確認だけが読む。描きかけと言うと、何も描いていない
- * 利用者に嘘をつくので分ける（B456）。
+ * 所属変更など）。終了と文書の入れ替えの確認だけが参照する。「描きかけ」と表示すると、何も
+ * 描いていない利用者に対して事実と異なるため分ける（B456）。
  */
 export function usePausedChange(store: object, read: () => object | null): void {
   useReader(pausedChangeReaders, store, read);
@@ -50,7 +50,10 @@ export function readPausedChange(store: object): object | null {
   return readFirst(pausedChangeReaders, store);
 }
 
-/** 面と頂点の移動・頂点の削除・存続期間の編集の、確定の計算が終わっていない変更（B490）。終了と文書の入れ替えの確認だけが読む。 */
+/**
+ * 面と頂点の移動・頂点の削除・存続期間の編集のうち、確定の計算が終わっていない変更（B490）。終了時と文書の入れ替え
+ * 時の確認でのみ参照する。
+ */
 export function useCalculatingEdit(store: object, read: () => object | null): void {
   useReader(calculatingEditReaders, store, read);
 }

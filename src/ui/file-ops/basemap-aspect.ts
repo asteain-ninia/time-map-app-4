@@ -65,8 +65,8 @@ export function aspectRatioLabel(widthPx: number, heightPx: number): string {
 }
 
 /**
- * 差し替えようとしている画像について、利用者に聞くべきことがあるか。2:1（許し幅の内）なら
- * null（聞かずに使う）。判定は `decideBasemapReplacement` の 1 本を通す。
+ * 差し替えようとしている画像について、利用者に確認すべきことがあるか。2:1（許容範囲内）なら null
+ * （確認せずに使う）。判定は `decideBasemapReplacement` だけを通す。
  */
 export function basemapAspectQuestion(dims: {
   readonly widthPx: number;
@@ -82,8 +82,8 @@ export function basemapAspectQuestion(dims: {
     case BASEMAP_OUTCOME.CorrectedAndAdopted:
       return { ...dims, ratioLabel, correctable: true, corrected: decision.dimensions };
     case BASEMAP_OUTCOME.FallbackToPreset:
-      // 画像として読めないものは手前の関門（バイト列の確認・試し読み）で断っている。
-      // ここまで来て寸法が不正と言われることは無いが、来たら聞かない（判断材料が無い）。
+      // 画像として読み込めないものは前段のチェック（バイト列の確認・試し読み）で弾いている。ここで
+      // 寸法が不正になることは無いが、該当した場合は確認しない（判断材料が無い）。
       if (decision.reason !== BASEMAP_FALLBACK_REASON.Uncorrectable) return null;
       return { ...dims, ratioLabel, correctable: false, corrected: null };
   }

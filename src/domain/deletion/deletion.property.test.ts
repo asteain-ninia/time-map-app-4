@@ -16,7 +16,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 import { deleteFeatureFromHistories } from './bundle';
-import { isDeletable, judgeDeletion } from './eligibility';
+import { DELETE_VERDICT, judgeDeletion } from './eligibility';
 import { ownSeriesOfSlices } from './fixtures';
 
 const calendar = getCalendar('gregorian');
@@ -39,7 +39,7 @@ describe('削除の性質: 削除の後は不変条件を満たし、参照が�
           const histories = ownSeriesOfSlices(calendar, { features: sample.features, vertices: verticesOf(sample) });
           const out = deleteFeatureFromHistories(histories, target, calendar);
           if (out === null) return true;
-          if (!isDeletable(judgeDeletion(histories, out.histories, target, calendar))) return true;
+          if (judgeDeletion(histories, out.histories, target, calendar).kind !== DELETE_VERDICT.Allowed) return true;
 
           // (a) 削除の後の、その年に存在する地物は不変条件を満たす。
           const slice = existingSliceAt(out.histories, timePointYear(1000), calendar);

@@ -1,7 +1,7 @@
 // B490: 存続期間の編集（右サイドバーの［保存］・「この年で終了する」・歴史の錨の削除）の確定の計算は、長ければ
-// 区切って進む。結果があとから届いても、記録・画面に残る入力・文は、止まらずに計算したときと同じになる。取りやめと
-// 断りでは、右サイドバーの未確定変更が残り、もう一度そのまま確定できる。
-// 重なりの解決で止まる道は `app-tools-conflict-cancel-b491.test.tsx` の「存続期間の編集」が見る。
+// 分割して進む。結果があとから届いても、記録・画面に残る入力・メッセージは、分割せずに計算したときと同じになる。
+// 取りやめや拒否のときは、右サイドバーの未確定変更が残り、もう一度そのまま確定できる。重なりの解決で止まる経路は
+// `app-tools-conflict-cancel-b491.test.tsx` の「存続期間の編集」で確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -68,7 +68,10 @@ function twoAnchors(): DomainProject {
   ] };
 }
 
-/** b の上位領域ピーは 1200 年で終わり、b は 1300 年まで残る。b の終わりを外す前に、上位領域が居ないことを確認される。 */
+/**
+ * b の上位領域ピーは 1200 年で終わり、b は 1300 年まで残る。b の終わりを外す前に、上位領域が存在しないことが
+ * 確認される。
+ */
 function parentAbsent(): DomainProject {
   const b = leafTile('b', 10, 0, 10, 10, 'p');
   const c = leafTile('c', 20, 0, 10, 10, 'p', [b]);
@@ -289,7 +292,8 @@ describe('B490: 存続期間の編集の計算を区切って進める', () => {
 
   it.each(COMMITS)('%s: 計算の間に記録が変わったら、記録せず、やり直すよう言う', async (_n, c) => {
     const { app, before, typed } = await calculating(c);
-    // 画面が操作を止めているので手では変えられない。ほかの口から変わった形を、店を直接書き換えて起こす。
+    // 画面が操作を止めているので手動では変えられない。別の経路から変更された状態を、ストアを直接書き
+    // 換えて再現する。
     const changed = { ...before };
     act(() => app.store.setState({ domain: changed }));
     await app.flush();

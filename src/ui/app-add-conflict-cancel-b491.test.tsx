@@ -1,6 +1,6 @@
 // B491: 重なりの解決の画面を［キャンセル］か Esc で閉じたら、点を打っている途中へ戻る（所有者の裁定 2026-12-23）。
-// 描いた点は残り、点を足す・最後の点を戻すができる。打った名前・種別・選んだ上位領域は、もう一度確定して
-// 名前の欄が開いたときに入れ直す。実際の App と確定の手続きで見る（差し替えるのは時計と描画の予約だけ）。
+// 描いた点は残り、点の追加・最後の点の取り消しができる。入力した名前・種別・選んだ上位領域は、もう一度確定して
+// 名前の欄が開いたときに入れ直す。実際の App と確定の手続きで確認する（差し替えるのは時計と描画の予約だけ）。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

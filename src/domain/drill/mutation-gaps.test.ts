@@ -1,7 +1,6 @@
-// 穴あけの変異検査で生き残った境目の固定。
-// 対象は drill-geometry.ts / proposal.ts の判定のうち、既存検査が
-// 「頂点が境界の上だけ」「片側だけ長い辺」「穴の縁の共有の確認」
-// 「触れた地物の並び」を通っていなかった所。
+// 穴あけの変異検査で検出されなかった境界条件の固定。対象は drill-geometry.ts / proposal.ts の
+// 判定のうち、既存の検査が「頂点が境界の上だけ」「片側だけ長い辺」「穴の縁の共有の確認」「触れた
+// 地物の並び」を通っていなかった箇所。
 
 import { describe, expect, it } from 'vitest';
 
@@ -90,9 +89,8 @@ describe('assembleDrillProposal — 穴の縁の共有の確認', () => {
   });
 
   it('目盛り1つ半ちょうど離れた点は、元の頂点と見なす', () => {
-    // 元の角が目盛りの外 (緯度 -0.5 目盛り) にあり、穴の縁の点が
-    // 目盛りの上 (緯度 1 目盛り) にあると、差はちょうど 1.5 目盛り。
-    // 境目は含む側で、共有の確認を通る。
+    // 元の角が目盛りの外 (緯度 -0.5 目盛り) にあり、穴の縁の点が目盛りの上 (緯度 1 目盛り)
+    // にあると、差はちょうど 1.5 目盛り。境界値を含む判定のため、共有の確認を通る。
     const assembleNear = (corner: WorldCoordinate, holed: WorldCoordinate[]) => {
       const { feature, store } = squareLeaf('sq', [corner, c(10, 0), c(10, 10), c(0, 10)]);
       return assembleDrillProposal({

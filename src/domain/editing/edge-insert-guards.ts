@@ -24,9 +24,10 @@ import type { TimePoint } from '../time/time-point';
 import { getVertex, type Vertex } from '../vertex';
 
 /**
- * `before` から `after` への書き換えで、どこかの錨の面情報の領土リングが、領土リングの検査に新しく違反するように
- * なったか。書き換えた系列の錨だけを見て、錨の開始の年に効いていた前の形がもともと違反していたなら数えない。
- * 系列の並びは同じであること（`insertVertexIntoAreaEdge` は系列ごとに写す）。純粋。
+ * `before` から `after` への書き換えで、いずれかの歴史の錨における面情報の領土リングが、領土リングの検査に新たに
+ * 違反するようになったかを判定する。書き換えた系列の錨だけを対象とし、錨の開始年に有効だった変更前の形がもともと
+ * 違反していた場合は数えない。書き換え前後で系列の並びが同じであることを前提とする（`insertVertexIntoAreaEdge`
+ * は系列ごとにコピーする）。純粋。
  */
 export function breaksRingHierarchy(
   before: readonly FeatureHistory[],
@@ -45,9 +46,9 @@ export function breaksRingHierarchy(
 }
 
 /**
- * 書き換えで新しく領土リングに違反した錨の、書き換える前の錨の集合（B383）。
- * 系列の並びと錨の並びが書き換え前後で同じであること（形を変えない頂点の部品は
- * 錨を挿さず系列ごとに写す）。壊れる錨だけを外して書き直すために使う。純粋。
+ * 書き換えによって新たに領土リングの検査に違反した歴史の錨について、書き換え前の錨の集合を返す
+ * （B383）。書き換え前後で系列の並びと錨の並びが同じであることを前提とする（形を変えない頂点の
+ * 処理は、錨を挿入せず系列ごとにコピーする）。違反する錨だけを外して書き直すために使う。純粋。
  */
 export function ringHierarchyBreakingEntries(
   before: readonly FeatureHistory[],
@@ -70,8 +71,8 @@ export function ringHierarchyBreakingEntries(
 }
 
 /**
- * 写し1枚の書き換えで、面情報の領土リングが新しく違反するようになったか（B383）。
- * もともと違反していた面情報は数えない。純粋。
+ * スナップショット 1 枚の書き換えで、面情報の領土リングが新たに違反するようになったかを判定する
+ * （B383）。もともと違反していた面情報は数えない。純粋。
  */
 export function snapshotBreaksRingHierarchy(
   before: AnchorSnapshot,
@@ -102,8 +103,8 @@ function entryBreaksRingHierarchy(
   const prevSnap = was.kind === 'present' ? was.entry.anchor.snapshot : undefined;
   if (prevSnap === snap) return false;
   if (prevSnap === undefined) {
-    // 前の形が無い錨は、書き換えた面情報が違反していれば新しく違反したものとして数える
-    // （従来の breaksRingHierarchy の読み方）。
+    // 変更前の形が無い歴史の錨は、書き換え後の面情報が違反していれば新たに違反したものとして数える
+    // （従来の breaksRingHierarchy と同じ扱い）。
     return snap.features.some(
       (f) => f.kind === FEATURE_KIND.Leaf && !validateRingHierarchy(f.shape, snap.vertices).valid,
     );

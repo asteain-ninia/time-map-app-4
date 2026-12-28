@@ -1,5 +1,5 @@
-// 右サイドバー・時間軸・状態行の細かい見た目を、実際の画面の寸法で確かめる。
-// 単体（jsdom）は寸法を持たないので、切れ・重なり・折り返しはここで見る。
+// 右サイドバー・時間軸・状態行の細かい見た目を、実際の画面の寸法で確かめる。単体テスト（jsdom）は
+// 寸法を持たないため、切れ・重なり・折り返しはここで確認する。
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -32,7 +32,7 @@ async function openLongYears(page: Page): Promise<void> {
   writeFileSync(path, buildTmap({
     manifest: serialize({
       ...empty,
-      uiSettings: { project: { ...empty.uiSettings!.project, timelineMinYear: -12000, timelineMaxYear: 13000 } },
+      uiSettings: { project: { ...empty.uiSettings.project, timelineMinYear: -12000, timelineMaxYear: 13000 } },
       histories: [
         history('a', [
           { year: -12000, end: -11000, features: [a.feature], vertices: a.vertices },

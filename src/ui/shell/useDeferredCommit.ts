@@ -46,8 +46,8 @@ export const defaultCommitScheduler: CommitScheduler = (run) => {
   };
   if (typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(start);
-    // 待っている間に窓が隠れると requestAnimationFrame が来ない。
-    // そのままでは保存・確定が永久に終わらないので、時間切れで進める。
+    // 待っている間にウィンドウが隠れると requestAnimationFrame が呼ばれない。そのままでは保存・
+    // 確定が永久に終わらないので、タイムアウトで処理を進める。
     setTimeout(start, 100);
     return;
   }
@@ -58,8 +58,8 @@ export interface DeferredCommit {
   /** 確定が走っている（進行表示を出し、確定ボタンを止める）。 */
   readonly busy: boolean;
   /**
-   * 確定を 1 コマ遅らせて走らせる。**走っている間に呼んでも 2 回目は走らない**
-   * （二重クリックの関門）。
+   * 確定を 1 フレーム遅らせて実行する。**実行中に呼んでも 2 回目は実行されない**（二重クリック
+   * 防止）。
    */
   readonly run: (task: () => void) => void;
 }
@@ -100,8 +100,8 @@ export function useDeferredCommit(options?: {
             task();
           } finally {
             runningRef.current = false;
-            // 走り終えた時点で部品ごと消えていることがある（板が閉じる）。消えた木へ
-            // 書き戻さない（教訓 5.2 全経路で捨てる）。
+            // 実行終了時点でコンポーネントがアンマウントされていることがある（板が閉じた場合）。
+            // アンマウント後に状態を更新しない（教訓 5.2 全経路で捨てる）。
             if (mountedRef.current) setBusy(false);
           }
         });

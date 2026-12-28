@@ -1,4 +1,4 @@
-// 差し引きの最後の確かめ。集合演算が退化した形で断られる場合を、演算の差し替えで再現する。
+// 差し引き処理の最終確認。退化した形状により集合演算が拒否される場合を、演算の差し替えで再現する。
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
@@ -7,14 +7,14 @@ import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/index';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { INCONSISTENCY, type DomainProject, type FeatureHistory, type Inconsistency } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { SUBTRACT_REJECTION, subtractRepairPeriods } from './repair-overlap-subtract';
 
-// 退化した形では共通部分や差分が計算できず断られる。その断られ方だけを差し替えて再現する。
+// 退化した形状では共通部分や差分を計算できずに拒否される。その拒否の挙動だけを差し替えて再現する。
 const degenerate = vi.hoisted(() => ({ intersection: false, difference: false }));
 vi.mock(import('../../domain/geometry/boolean-ops'), async (importOriginal) => {
   const geometry = await importOriginal();
@@ -67,7 +67,7 @@ function history(id: string, parts: readonly { coords: Coords; range: readonly [
   return { featureId: asFeatureId(id), series: { entries } };
 }
 function project(histories: readonly FeatureHistory[]): DomainProject {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 const overlap1000to1200: Inconsistency = {
   kind: INCONSISTENCY.TerminalExclusion,

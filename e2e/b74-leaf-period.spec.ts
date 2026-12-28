@@ -92,8 +92,8 @@ async function parentOf(page: Page, name: string, featureId: string): Promise<st
 }
 
 /**
- * ローマ帝国のいちばん古い歴史の錨の開始年を、素性欄の存続期間の欄で直す。開始年を前へ動かした錨は id を保った
- * まま末端地物になるので、2 回目もいちばん古い錨（同じ錨）を動かす。
+ * ローマ帝国のいちばん古い歴史の錨の開始年を、素性欄の存続期間の欄で変更する。開始年をより古い年へ動かした錨は
+ * id を保ったまま末端地物になるので、2 回目もいちばん古い錨（同じ錨）を動かす。
  */
 async function changeFirstAnchorStart(page: Page, parentId: string, year: number): Promise<void> {
   await selectRow(page, PARENT_NAME, parentId);
@@ -212,7 +212,8 @@ test.describe('B74 — 集約地物の開始年を前へ動かすと、延ばし
       await expect(page.getByTestId('statusbar-result')).toContainText(
         PROPERTY_STRINGS.intervalLeafPeriodFollowing('900年', '1000年'),
       );
-      // 950 年は、州 2 件を合わせた形の末端地物として一覧に出る。州はまだ居ない。1100 年は州の上位領域のまま。
+      // 950 年は、州 2 件を合わせた形の末端地物として一覧に出る。州はまだ存在しない。1100 年は州の
+      // 上位領域のまま。
       expect(await countListed(page, 950, PARENT_NAME)).toBe(1);
       expect(await countListed(page, 950, CHILD_NAMES[0])).toBe(0);
       const copied = await leafArea(page, parentId, 950);

@@ -8,7 +8,7 @@ import { grownFlaw, NO_FLAWS, ringCoordinates, ringFlaws } from '../geometry/rin
 import { createShape, createTerritoryRing, createHoleRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex } from '../vertex';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { checkConsistency, checkRepairConsistency, detectBrokenTerritoryRings, detectWorldCirclingRings, type DomainProject } from './index';
 import { checkBeforeSave } from './pre-save';
 
@@ -21,7 +21,7 @@ function shape(id: string, points: Points, ring = 'r') {
   return { features: [feature], vertices };
 }
 function project(...histories: DomainProject['histories']): DomainProject {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 const fold = [[0,0],[20,0],[20,2],[20,19],[20,18],[20,20],[0,20]] as const;
 const square = [[0,0],[20,0],[20,20],[0,20]] as const;
@@ -122,7 +122,7 @@ it('±180で同じ点を連続して引いた辺は、畳まれた値が別で�
   expect(detectBrokenTerritoryRings(p.histories,CAL).map(r=>r.detail)).toEqual(['zero-length-edge']);
 });
 
-// B660: 極を囲んで世界を一周する輪は、壊れた領土リングと分けて、地物の名前と年つきで知らせる。
+// B660: 極を囲んで世界を一周する輪は、壊れた領土リングとは区別し、地物の名前と年を添えて通知する。
 const circling = [[-150,-70],[-90,-65],[-30,-72],[30,-68],[90,-75],[150,-66]] as const;
 
 it.each([

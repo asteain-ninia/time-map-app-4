@@ -275,9 +275,9 @@ test.describe('#2 帳簿のために割られた記録のせいで、終わら�
 test.describe('自動保存 — 年をまたぐ食い違いを聞かずに書いたファイルも、開き直しの既定の修復で記録が消えない', () => {
   test('1 枚の面のまま下位領域を持つ年のある連邦を自動保存で書き、開き直して既定の修復を当てても、連邦と州の所属が残る', async () => {
     await withSavePath(async ({ app, page }, savePath) => {
-      // 900〜1000 年は、1 枚の面のまま下位領域を持つ連邦。画面の編集では、確定が集約地物と直轄領に作り替えるので
-      // 作れない。合成データで直接載せる。
-      // いったん手で保存する（保存の前の板で「このまま保存する」を選ぶ。名前を付けて保存を通るので、自動保存が動ける）。
+      // 900〜1000 年は、1 枚の面のまま下位領域を持つ連邦。画面の編集では、確定時に集約地物と直轄領へ作り
+      // 替えられるので作れない。合成データで直接読み込ませる。いったん手動で保存する（保存前のダイアログで「このまま
+      // 保存する」を選ぶ。名前を付けて保存を通るので、自動保存が動くようになる）。
       await loadSyntheticNested(page, 3, [1000], { leafParentFrom: 900 });
       await enterEditMode(page);
       await jumpToYear(page, 1000);
@@ -287,7 +287,8 @@ test.describe('自動保存 — 年をまたぐ食い違いを聞かずに書い
       await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
       const firstWrite = statSync(savePath).mtimeMs;
 
-      // 別の州の名前を変えて、自動保存に書かせる。自動保存は聞く相手が居ないので、食い違いを聞かずに書く。
+      // 別の州の名前を変えて、自動保存に書き込ませる。自動保存には確認する相手がいないので、食い違いを
+      // 確認せずに書き込む。
       await selectRow(page, childName(2), childId(2));
       await page.getByTestId('sidebar-tab-properties').click();
       await page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel).fill('改名した州');

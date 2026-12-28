@@ -92,8 +92,8 @@ import type { TimePoint } from '../../../domain/time/time-point';
 import type { MountDomainRoot, MountStore, MountTransients } from './shared';
 
 /**
- * 近くの地物を探す範囲の下限（画面 px）。吸着を切っていても（`snapDistancePx=0`）、エッジ滑りが先を見られる
- * ようにする。
+ * 近くの地物を探す範囲の下限（画面 px）。吸着を切っていても（`snapDistancePx=0`）、エッジ滑りで先の位置を
+ * 確認できるようにする。
  */
 const SLIDE_LOOKAHEAD_PX = 8;
 
@@ -183,8 +183,9 @@ export interface MountHitTestOptions {
   /** 右クリックメニューを開く React 側の関数。 */
   readonly contextMenuOpenerRef: MutableRefObject<ContextMenuOpener | null>;
   /**
-   * いまキーボードフォーカスを持っているもの（設計書 §D.1）。右クリックは、ダイアログなら捨てる。ツールが
-   * 作成中の形を持つなら、メニューは開くが選択は変えない。判定は `shell/focus-owner.ts` にある。
+   * 現在キーボードフォーカスがある対象（設計書 §D.1）。ダイアログにフォーカスがある場合、右クリックは
+   * 無視する。ツールが作成中の形を持つ場合は、メニューは開くが選択は変えない。判定は
+   * `shell/focus-owner.ts` にある。
    */
   readonly focusOwnerRef: MutableRefObject<FocusOwner>;
   /**
@@ -363,8 +364,8 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       const { camera } = ports.readCamera();
       if (!Number.isFinite(camera.zoom) || camera.zoom <= 0) return 0;
       const px = store.getState().appSettings.snapDistancePx;
-      // 吸着を切っていても（0px）、エッジ滑りのために最低限の先を見る。見ないと、速いドラッグで頂点が薄い隣の
-      // 領域を突き抜ける。同じ理由で、吸着の半径の上限（`snapRadiusPx`）では狭めない。
+      // 吸着を切っていても（0px）、エッジ滑りのために最低限の先まで探す。探さないと、速いドラッグで頂点が薄い
+      // 隣の領域を突き抜ける。同じ理由で、吸着の半径の上限（`snapRadiusPx`）では狭めない。
       const queryPx = Math.max(Number.isFinite(px) && px > 0 ? px : 0, SLIDE_LOOKAHEAD_PX);
       return queryPx / camera.zoom;
     },
@@ -596,8 +597,8 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       s.restoreSelection(promoteHitToSelection(s.selection, hit));
     },
     open: (request) => contextMenuOpenerRef.current?.open(request),
-    // ダイアログがキーボードフォーカスを持っている間は、右クリックを捨てる。ツールが作成中の形を持つだけなら、
-    // メニューは開き、選択だけを変えない（下の `promotes`。設計書 §I.3）。
+    // ダイアログがキーボードフォーカスを持っている間は、右クリックを無視する。ツールが作成中の形を
+    // 保持しているだけなら、メニューは開き、選択だけを変えない（下の `promotes`。設計書 §I.3）。
     suspended: () => suspendsContextMenu(focusOwnerRef.current),
     promotes: () => !hasPropertyDraft?.() && promotesOnContextMenu({ toolDrawing: toolDraftRef.current }),
     // 押した点に当たる測量の線（設計書 §E.1）。8px の許容値は、ドメイン側が `zoom` で度に直して測る。

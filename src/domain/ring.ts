@@ -60,8 +60,8 @@ export interface HoleRing extends RingContour {
 export type Ring = TerritoryRing | HoleRing;
 
 /**
- * 世界の全部を囲む外周か。海岸線が 1 本も無いので、頂点を持たない一周の輪で書く。最上位の領土で、極の側は北と書く
- * （どちらの側と書いても同じ土地なので、1 通りにする。`editing/whole-world-outline.ts`）。
+ * 世界全体を囲む外周かどうか。海岸線が 1 本もないため、頂点を持たない一周の輪で表す。最上位の領土であり、極の側は
+ * 北とする（どちらの側としても同じ土地なので 1 通りに統一している。`editing/whole-world-outline.ts`）。
  */
 export function isWholeWorldOutline(ring: Ring): boolean {
   return ring.kind === RING_KIND.Territory && ring.parentRingId === undefined &&
@@ -69,14 +69,17 @@ export function isWholeWorldOutline(ring: Ring): boolean {
 }
 
 /**
- * 頂点を減らした後の輪に要る、最低の頂点の数。一周の輪郭は 1 点から（1 点なら、その緯度の円）。頂点を消した輪を
- * 世界の全部（{@link isWholeWorldOutline}）と読まないので、0 にはならない。
+ * 頂点を減らした後の輪に最低限必要な頂点数。一周の輪郭は 1 点から（1 点なら、その緯度の円）。頂点を消した輪を
+ * 世界全体（{@link isWholeWorldOutline}）とはみなさないため、0 にはならない。
  */
 export function minRingVertexCount(ring: { readonly circlingSide?: PoleSide | undefined }): number {
   return ring.circlingSide === undefined ? 3 : 1;
 }
 
-/** 世界を一周する輪を持つ形か。平らな多角形に直せないので、{@link Shape} を平らに読む処理は先にこれを見る。 */
+/**
+ * 世界を一周する輪を持つ形かどうか。平面の多角形に変換できないため、{@link Shape} を平面として扱う処理では
+ * 先にこれを確認する。
+ */
 export function shapeCirclesWorld(shape: Shape): boolean {
   return shape.rings.some((ring) => ring.circlingSide !== undefined);
 }
@@ -137,22 +140,11 @@ export function withTerritoryRingVertexIds(
   return createTerritoryRing(ring.id, vertexIds, ring.parentRingId, ring.circlingSide);
 }
 
-export function withTerritoryRingParent(
-  ring: TerritoryRing,
-  parentRingId: RingId | undefined,
-): TerritoryRing {
-  return createTerritoryRing(ring.id, ring.vertexIds, parentRingId, ring.circlingSide);
-}
-
 export function withHoleRingVertexIds(
   ring: HoleRing,
   vertexIds: readonly VertexId[],
 ): HoleRing {
   return createHoleRing(ring.id, vertexIds, ring.parentRingId, ring.circlingSide);
-}
-
-export function withHoleRingParent(ring: HoleRing, parentRingId: RingId): HoleRing {
-  return createHoleRing(ring.id, ring.vertexIds, parentRingId, ring.circlingSide);
 }
 
 /** 輪の種類・id・親の輪・一周の側を保ち、頂点の並びだけを差し替える（種類を問わない口）。 */

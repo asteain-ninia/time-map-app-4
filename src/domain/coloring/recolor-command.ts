@@ -129,10 +129,9 @@ function touchedResult(changes: readonly ColorChange[]): CommandResult {
 }
 
 /**
- * 保持した色変更の集合から、純粋な再配色のサブコマンドを作成する。
- * 実行とやり直しでは `after` の色を、元に戻すでは `before` の色を同じポート経由で書き込むため、
- * 再計算や再生成のない決定的な再生になる。対象集合は実行・元に戻す・やり直しで対称になる
- * （教訓 5.23）。
+ * 保持した色変更の集合から、純粋な再配色のサブコマンドを作成する。実行とやり直しでは `after` の
+ * 色を、元に戻すでは `before` の色を同じポート経由で書き込むため、再計算や再生成を伴わず、常に同じ
+ * 結果で再生できる。対象集合は実行・元に戻す・やり直しで対称になる（教訓 5.23）。
  */
 function createColorChangeCommand<S>(
   port: FeatureColorPort<S>,
@@ -216,11 +215,11 @@ function planColorChanges<S>(
   for (const [id, on] of enabled) if (on) targets.add(id);
   for (const id of arrivedWithoutClash(port, stateAfterStructure, current, targets, arrived)) targets.delete(id);
 
-  // 手動配色（対象外）の節点は固定色の制約になる（教訓 5.13）。
-  // 自動配色の対象が手動配色の隣と同じ塗り色にならないよう、対象外の全節点の現在の塗り色を固定
-  // 色として渡す。`computeColorPlan` は、対象の実際の隣接節点だけを参照する。
-  // この処理がないと、パレットの先頭色が手動配色の隣の色と同じ自動配色地物が、
-  // 隣と同じ色になってしまう（FR-101 の自動／手動の衝突回避）。
+  // 手動配色（対象外）の節点は固定色の制約になる（教訓 5.13）。自動配色の対象が、手動配色の隣り合う
+  // 節点と同じ塗り色にならないよう、対象外の全節点の現在の塗り色を固定色として渡す。
+  // `computeColorPlan` は、対象の実際の隣接節点だけを参照する。この処理がないと、パレットの先頭色が
+  // 手動配色の隣り合う地物の色と同じだった場合に、自動配色の地物も隣と同じ色になってしまう（FR-101
+  // の自動／手動の衝突回避）。
   const pinnedFillByNode = new Map<FeatureId, string>();
   for (const id of current.nodes) {
     if (targets.has(id)) continue;
@@ -283,7 +282,7 @@ function sameIdSet(a: ReadonlySet<FeatureId>, b: ReadonlySet<FeatureId>): boolea
 
 /**
  * 対象に隣接する手動配色の面の固定色を返す。対象から遠い手動配色の面の色替えでは再配色を
- * 発火させない。
+ * 実行しない。
  */
 function pinnedFillsOf<S>(
   graph: AdjacencyGraph,
@@ -317,7 +316,7 @@ function samePinned(
   return true;
 }
 
-/** 再配色の入力のいずれかが変更前後で変わったかどうかを返す。変わった場合は再配色を発火させる。 */
+/** 再配色の入力のいずれかが変更前後で変わったかどうかを返す。変わった場合は再配色を実行する。 */
 function recolorInputChanged<S>(
   transition: AdjacencyTransition,
   palettes: PaletteTransition,
@@ -337,8 +336,8 @@ function recolorInputChanged<S>(
   if (previous === null || (previous !== transition.current && previous.signature !== transition.current.signature)) {
     return true;
   }
-  // グラフが等しいため、残りの確認対象は手動配色の隣の固定色だけである。
-  // 前後とも同じグラフで列挙できる。
+  // グラフが等しいため、残りの確認対象は隣り合う手動配色の面の固定色だけである。前後とも同じ
+  // グラフで列挙できる。
   return !samePinned(
     pinnedFillsOf(previous, beforeTargets, port, baseline),
     pinnedFillsOf(transition.current, afterTargets, port, afterStructure),

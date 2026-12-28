@@ -63,8 +63,8 @@ export function useDeselectCommand({ registry, store, statusMessageStore, proper
             return;
           case ESCAPE_STEP.ClearFeature: {
             const active = s.selection.activeFeature;
-            // B422: 道具の打ちかけを持ったまま選択を外すときは、右の欄の既存の確認を先に通す。
-            // ［元の場所に戻る］ではまだ何も動いていないので、選択・年月とも動かさない。
+            // B422: 道具の描きかけを持ったまま選択を外すときは、右の欄の既存の確認を先に通す。
+            // ［元の場所に戻る］ではまだ何も変更されていないので、選択も年月も変更しない。
             const drawingTool = isAddTool(s.activeTool) || s.activeTool === TOOL_ID.EditKnife ||
               s.activeTool === TOOL_ID.EditRing || s.activeTool === TOOL_ID.EditDrill;
             if (active !== null && drawingTool && toolDraftRef.current && propertyDraftStatus.get() === active) {

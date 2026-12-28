@@ -81,16 +81,16 @@ export interface EmptiedParentPlan {
   /** 居なくなる区間（確定の年から先。古い順で重ならない）。 */
   readonly lost: readonly TimeInterval[];
   /**
-   * 居なくなった後、下位領域が戻るので再び現れる年（古い順）。居なくなる区間が複数あれば、そのたびに戻る年を
-   * 並べる（B339）。戻らない区間については何も並べない。区間の終わりとは限らない（編集の前から居ない年を挟んで
-   * 戻る形では、戻る年は区間の終わりより後）。
+   * 存在しなくなった後、下位領域が戻るため再び現れる年（古い順）。存在しなくなる区間が複数あれば、そのたびに
+   * 戻る年を含める（B339）。戻らない区間については何も含めない。区間の終わりとは限らない（編集前から存在しない
+   * 年を挟んで戻る場合は、戻る年は区間の終わりより後になる）。
    */
   readonly returns: readonly TimePoint[];
   /** 確定の後、どの年にも存在しなくなるもの（{@link NOWHERE_RECORD}）。どこかの年に存在するなら無い。 */
   readonly nowhere?: NowhereRecord;
   /**
-   * 確定の後、`returns` の最初の年より前のどの年にも存在しないとき、その年（再び現れるのでなく、その年から始まる。
-   * B763）。`asLeaf` は、その年に形を持つ末端地物として現れるか。
+   * 確定後、`returns` の最初の年より前のどの年にも存在しないとき、その年（再び現れるのではなく、その年から始まる。
+   * B763）。`asLeaf` は、その年に形状を持つ末端地物として現れるかどうか。
    */
   readonly startsLater?: { readonly at: TimePoint; readonly asLeaf: boolean };
 }
@@ -105,9 +105,10 @@ export const NOWHERE_RECORD = {
 export type NowhereRecord = (typeof NOWHERE_RECORD)[keyof typeof NOWHERE_RECORD];
 
 /**
- * 確定の前の記録 `before` と、確定の後の記録の見込み `predicted` の間で、地物 `ids` が存在しなくなる計画。押す前の予告は
- * どれもこの 1 本を通す。`drop` は、確定がどの確定にも通る片付け（`settleVacatedAggregates`）の前に、自分で当てる片付け。
- * 落とした地物を指す所属の掃除は、落ちる記録を変えず時間がかかるので当てない。
+ * 確定前の記録 `before` と確定後の記録の見込み `predicted` の間で、地物 `ids` が存在しなくなる計画。操作前の
+ * 予告はすべてこの関数を通す。`drop` は、すべての確定処理で実行される共通の後処理（`settleVacatedAggregates`）の
+ * 前に、個別に適用する後処理である。削除した地物を指す所属の整理は、削除される記録を変更せず時間がかかるため
+ * 適用しない。
  */
 export function emptiedPlansBetween(
   before: readonly FeatureHistory[],
@@ -144,10 +145,11 @@ export function emptiedPlansBetween(
 }
 
 /**
- * 確定の前後の存在の差 `changes`（`hierarchy/existence.ts` の `existenceDiff`）を、存在しなくなる区間を持つ地物ごとの
- * 計画の形にする。`at`（確定の年）から存在しなくなるものは `emptiedAtStart`。再び現れる年は、その区間の後・次の区間の
- * 前に存在し始める年だけ（存在しないまま次の区間に入るなら、戻ったことにならない）。{@link emptiedPlansBetween} が
- * 使い、予告の文（`ui/reparent/carry-notice.ts` の `emptiedParentLines`）へ渡す形にする。
+ * 確定前後の存在状態の差分 `changes`（`hierarchy/existence.ts` の `existenceDiff`）を、存在しなくなる区間を持つ
+ * 地物ごとの計画の形式に変換する。`at`（確定の年）から存在しなくなるものは `emptiedAtStart` となる。再び現れる年は、
+ * その区間の後かつ次の区間の前に存在し始める年だけを含める（存在しないまま次の区間に入るなら、
+ * 戻ったとはみなさない）。{@link emptiedPlansBetween} が使用し、予告メッセージ（`ui/reparent/carry-notice.ts` の
+ * `emptiedParentLines`）へ渡す形式にする。
  */
 export function emptiedPlansOfChanges(
   changes: readonly ExistenceChange[],
@@ -224,9 +226,9 @@ export function planEmptiedParents(
 }
 
 /**
- * 引き継ぎの計画 `plans` が新しい所属を書く記録（確定の年から、引き継ぎが止まる年の手前まで）の所属だけを
- * `newParentId` へ差し替えた記録（{@link planEmptiedParents} が存在の差を取る相手）。確定の年に居ない移す地物は
- * 何も書かない。差し替える記録が無ければ `histories` を返す。
+ * 引き継ぎの計画 `plans` が新しい所属を書き込む記録（確定の年から、引き継ぎが止まる年の手前まで）の所属だけを
+ * `newParentId` へ差し替えた記録（{@link planEmptiedParents} が存在状態の差分を取る対象）。確定の年に存在しない
+ * 移動対象の地物については何も書き込まない。差し替える記録がなければ `histories` をそのまま返す。
  */
 export function recordsWithMovedParents(
   histories: readonly FeatureHistory[],
@@ -261,10 +263,10 @@ export function recordsWithMovedParents(
 }
 
 /**
- * 地物 `featureId` が区間 `lost` に居なくなると、下位領域が居ない間だけ居なくなる上位領域と、その区間（重なりの解決で
- * 削る面が全域を失う年。`ui/consistency-resolution.ts`）。
- * 見るのは、`lost` の中で `featureId` が指していた上位領域と、その上位領域（上へたどれる全部）で、編集の前には
- * 下位領域が居て、この編集で居なくなった年だけ。`histories` は **編集の前の記録**（所有者の答え 2026-11-22）。
+ * 地物 `featureId` が区間 `lost` に存在しなくなると、下位領域がいない間だけ存在しなくなる上位領域と、その区間
+ * （重なりの解決で削る面が全域を失う年。`ui/consistency-resolution.ts`）。対象となるのは、`lost` の中で `featureId`
+ * が指していた上位領域とその上位領域（上へたどれるすべて）のうち、編集前には下位領域が存在し、この編集で
+ * 存在しなくなった年だけである。`histories` は **編集の前の記録**（所有者の答え 2026-11-22）。
  */
 export function planIntervalEmptiedParents(
   histories: readonly FeatureHistory[],
@@ -280,7 +282,8 @@ export function planIntervalEmptiedParents(
   const watched = [...withAncestors(index, roots)];
   const pointing = new Map(watched.map((id) => [id, existingChildIntervals(index, id)]));
   // B191: 子が指し続けていても、親の記録が途切れている年は既に不在（板にも消滅年を出さない）。
-  // 形を持つ末端の記録も切らない。下位領域を持つ末端は壊れた記録で、切ると形ごと消える。
+  // 形状を持つ末端地物の記録も削除しない。下位領域を持つ末端地物は不正な記録であり、削除すると
+  // 形状ごと消えてしまう。
   const candidateOf = new Map(watched.map((id) => [
     id,
     intersectIntervals(
@@ -288,8 +291,8 @@ export function planIntervalEmptiedParents(
     ),
   ]));
 
-  // 一緒に居なくなる上位領域は、それ自身が居ない区間では下位領域に数えないので、変わらなくなるまで繰り返す
-  // （居ない区間は広がるだけなので止まる。上限は念のため）。
+  // 一緒に存在しなくなる上位領域は、それ自身が存在しない区間では下位領域に数えないので、変わらなくなるまで
+  // 繰り返す（存在しない区間は広がるだけなので停止する。上限は念のため）。
   const lostOf = new Map<FeatureId, readonly TimeInterval[]>(watched.map((id) => [id, []]));
   for (let round = 0; round <= watched.length; round += 1) {
     let changed = false;
@@ -316,9 +319,9 @@ export function planIntervalEmptiedParents(
 }
 
 /**
- * `featureId` を `at` に載せている記録の、`at` から効く終わりまでの区間。記録が無ければ undefined。確定が書き換える
- * 記録の範囲なので、その年に存在するかは問わない。記録は、結ぶの確定が
- * 結ぶ対象を消す・書き換えるときと同じ探し方（`findHistoryIn`）で引く。
+ * `featureId` を `at` に載せている記録の、`at` から有効期間の終わりまでの区間。記録が無ければ undefined。確定処理が
+ * 書き換える記録の範囲なので、その年に存在するかは問わない。記録は、結合の確定処理が結合対象を削除・書き
+ * 換えするときと同じ方法（`findHistoryIn`）で検索する。
  */
 export function recordWindowAt(
   histories: readonly FeatureHistory[],
@@ -335,8 +338,8 @@ export function recordWindowAt(
 }
 
 /**
- * `featureId` が、`intervals` と重なる記録で上位領域にしていた地物（見つけた順。重複なし）。結合で消える地物の居なくなる
- * 区間で、それを下位領域に持っていた上位領域を数える（重なりの解決の計画）。
+ * `featureId` が、`intervals` と重なる記録で上位領域にしていた地物（検出順、重複なし）。結合で消える地物が
+ * 存在しなくなる区間について、それを下位領域に持っていた上位領域を求める（重なりの解決計画）。
  */
 export function parentsWithin(
   histories: readonly FeatureHistory[],

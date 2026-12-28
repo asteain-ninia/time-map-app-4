@@ -1,5 +1,5 @@
-// 世界を一周する輪郭の計算を、種を固定した乱数の形で確かめる。
-// 点の内外は、計算の側と別の数え方（極まで上る経線が海岸線を横切る回数）を正解にする。
+// 世界を一周する輪郭の計算を、シードを固定したランダムな形状で確かめる。点の内外は、計算側とは別の
+// 判定方法（極まで上る経線が海岸線を横切る回数）を正解とする。
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
@@ -97,8 +97,8 @@ function shape(random: Random): WorldArea {
 // --- 正解の数え方 --------------------------------------------------------------
 
 /**
- * 点から北極まで上る経線が、輪を横切る回数の偶奇で内外を決める。辺は短いほうでつなぐ。極に 2 度以上触れる輪は、極の線に
- * 沿う辺も 1 本の辺と数え、地図の平面の多角形として読む。1 度だけ触れる輪は、極の点の経度を使わずに読む。
+ * 点から北極まで上る経線が、輪を横切る回数の偶奇で内外を決める。辺は短いほうでつなぐ。極に 2 度以上触れる輪は、極の
+ * 線に沿う辺も 1 本の辺と数え、地図の平面の多角形として扱う。1 度だけ触れる輪は、極の点の経度を使わずに扱う。
  */
 function insideRing(point: WorldCoordinate, given: WorldRing): boolean {
   const before = (i: number): WorldCoordinate => given.points[(i + given.points.length - 1) % given.points.length]!;

@@ -89,9 +89,9 @@ export const UI_COMMAND_LABEL = {
    */
   BulkKindLabel: 'bulkKindLabel',
   /**
-   * 地図の上で **頂点を引いて動かした**とき（1 つでも、選んだ複数でも。B138）。以前は形を変える
-   * 編集の束ねが既定の {@link UI_COMMAND_LABEL.Edit} に落ち、取り消すと「元に戻しました: 素性の変更」と
-   * 言っていた。
+   * 地図の上で **頂点をドラッグして動かした**とき（1 つでも、選んだ複数でも。B138）。以前は形を変える
+   * 編集をまとめた処理が既定の {@link UI_COMMAND_LABEL.Edit} になり、取り消すと「元に戻しました: 素性の
+   * 変更」と表示されていた。
    */
   VertexMove: 'vertexMove',
   /** ［動かす］で **面や集約地物を丸ごと動かした**とき（B138）。 */
@@ -109,10 +109,10 @@ export const UI_COMMAND_LABEL = {
 export type UiCommandLabel = (typeof UI_COMMAND_LABEL)[keyof typeof UI_COMMAND_LABEL];
 
 /**
- * `Command.label` → 画面に出す日本語。**キーは実際に埋められている値**であって、
- * 型やコメントの宣言ではない（§5.51: 値を見る）。UI 側は上の
- * {@link UI_COMMAND_LABEL} が全件、ドメイン側は各コマンド module の定数が全件で、
- * `command-result.test.ts` が **両方を走査して** 漏れが無いことを守る。
+ * `Command.label` から画面に出す日本語への対応表。**キーは実際に設定される値**であって、型や
+ * コメントの宣言ではない（§5.51: 値を見る）。UI 側は上の {@link UI_COMMAND_LABEL} が全件、ドメイン
+ * 側は各コマンド module の定数が全件で、`command-result.test.ts` が **両方を走査して** 漏れが
+ * 無いことを保証する。
  */
 const COMMAND_LABEL_JA: Readonly<Record<string, string>> = {
   // --- UI 側（内部の英語。UI_COMMAND_LABEL の全件がここに載る） ---
@@ -160,8 +160,8 @@ const COMMAND_LABEL_JA: Readonly<Record<string, string>> = {
 const FALLBACK_LABEL_JA = COMMAND_LABEL_TEXT.fallback;
 
 /**
- * `Command.label` を画面に出せる日本語にする。**内部の英語は絶対に外へ出さない**
- * （表に無ければ「編集」へ落とす）。
+ * `Command.label` を画面に表示できる日本語に変換する。**内部の英語は絶対に外へ出さない**（表に
+ * 無ければ「編集」にする）。
  */
 export function commandLabelJa(label: string | null | undefined): string {
   if (label === null || label === undefined) return FALLBACK_LABEL_JA;

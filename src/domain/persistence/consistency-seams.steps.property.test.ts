@@ -15,7 +15,7 @@ import {
   distinctAnchorTimes,
 } from './consistency';
 import { detectUnsharedSeams, detectUnsharedSeamSteps, UNSHARED_SEAM_DETAIL } from './consistency-seams';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { randomSeamHistories } from './fixtures-unshared-seams';
 
 const CAL = getCalendar('gregorian');
@@ -57,7 +57,7 @@ it('区切りながら進めた答えは、1 度に回した答えと件数・�
     seen.pauses += stepped.pauses;
     seen.mostPauses = Math.max(seen.mostPauses, stepped.pauses);
   }
-  // 材料が、どちらの形も線情報の組も含み、区切りが検出の途中に何度も入る大きさであること。
+  // テストデータが、どちらの形も線情報の組も含み、検出の途中で区切りが何度も入る大きさであること。
   expect(seen.same).toBeGreaterThan(1000);
   expect(seen.tJunction).toBeGreaterThan(1000);
   expect(seen.line).toBeGreaterThan(20);
@@ -69,7 +69,7 @@ it('読み込みの検査の知らせの行も、区切りながら数えた行�
     const histories = randomSeamHistories(seed, seed % 20 === 0);
     const rows = detectUnsharedSeamInconsistencies(histories, CAL);
     expect(stepThrough(detectUnsharedSeamInconsistencySteps(histories, CAL)).value).toEqual(rows);
-    const project = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    const project = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     const report = checkConsistency(project, CAL);
     expect((report.notices ?? []).filter((r) => r.kind === INCONSISTENCY.UnsharedSeam)).toEqual(rows);
     expect(rows.length).toBeGreaterThan(0);

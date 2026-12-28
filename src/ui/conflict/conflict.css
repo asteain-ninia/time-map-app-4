@@ -125,8 +125,8 @@
 }
 
 .conflict-row--focused {
-  border-color: #0d6efd;
-  box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.2);
+  border-color: var(--c-accent);
+  box-shadow: 0 0 0 2px var(--c-accent-weak);
 }
 
 .conflict-row--resolved {

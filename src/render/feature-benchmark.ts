@@ -123,8 +123,8 @@ export interface FrameMeasurement {
 
 /**
  * 指定された地物と設定で 1 フレーム分の構築と描画のコストを計測し、`iterations` 回で平均する。
- * 記録用の偽の描画先を使うため、画面なし環境で実行できる。
- * 決定的な描画要素数と平均所要時間（ms）を返す。
+ * 記録用の偽の描画先を使うため、画面なし環境で実行できる。毎回同じになる描画要素数と平均所要時間
+ * （ms）を返す。
  */
 export function measureFrame(
   features: readonly EvaluatedFeature[],

@@ -126,14 +126,22 @@ export function samePointAcrossSeam(a: WorldCoordinate, b: WorldCoordinate): boo
   return p.lon === q.lon && p.lat === q.lat;
 }
 
+// 同じ頂点の実体は、移動・境の共有・歴史の後追いで何度も読む。座標の参照を弱く持ち、同じ値の鍵だけを使い回す。
+// 読み込みや呼び手の座標も plain object なので、同じ参照でも値が変わっていれば計算し直す。
+const pointKeys = new WeakMap<WorldCoordinate, { readonly lon: number; readonly lat: number; readonly key: string }>();
+
 /**
  * 同じ点であれば同じ文字列になるキーを返す。内部で同じ {@link storedCoordinate} を通すため、
  * 2 つの座標のキーが一致することと {@link samePointAcrossSeam} が真を返すことは同値である。
  * 座標を文字列化して比較する場合や集合に格納する場合に、同じ点かどうかを判定するために使う。
  */
 export function samePointKey(coord: WorldCoordinate): string {
+  const cached = pointKeys.get(coord);
+  if (cached !== undefined && cached.lon === coord.lon && cached.lat === coord.lat) return cached.key;
   const p = storedCoordinate(coord);
-  return `${String(p.lon)},${String(p.lat)}`;
+  const key = `${String(p.lon)},${String(p.lat)}`;
+  pointKeys.set(coord, { lon: coord.lon, lat: coord.lat, key });
+  return key;
 }
 
 /**
@@ -141,7 +149,7 @@ export function samePointKey(coord: WorldCoordinate): string {
  * 処理）。すでに範囲内にある座標は折り返しの計算を通さず、同じ値を返す。
  *
  * 保存処理でこの関数を使うのは、座標の格子に揃えると形状が崩れる場合に限る（B148 の審査）。
- * 具体的には、修正前に保存されたファイルの座標の格子外の頂点を複数まとめて移動する場合や、
+ * 具体的には、座標の格子外の頂点（手で書き換えたファイルなど）を複数まとめて移動する場合や、
  * 座標の格子外の吸着先へ移動する場合である。格子に揃えると頂点ごとに丸めの向きが変わり、
  * 同時に移動する頂点同士の間隔が変わって、主の頂点だけが吸着先の実体に一致してしまう。
  */
@@ -546,13 +554,12 @@ export function alignMultiPolygon(
 }
 
 /**
- * 引く形を、`subject` のすべての周回で差演算できるように ±360° ずらした複製を作る（B108）。
- * 整列処理は基準 ±180° の窓の片側にしか配置しないため、窓の外へ出ている `subject` の片と重なる
- * 部分は 1 周ずれている。`subject` の経度範囲にかからない複製は作らない。
- * 日付変更線から遠い形では入力のままになり、演算結果も変わらない。
- * 2 つの形の中央の差は 360° 未満に揃っているため、複製は前後 1 周ずつで足りる。
- * `subject` を省略するとすべての複製を作る。穴は外周と同じだけ移動させる。
- * どの片も削除しない（教訓 5.1）。
+ * 差演算で引く側の形について、`subject` のすべての周回と演算できるよう ±360° ずらした複製を作る
+ * （B108）。整列処理は基準 ±180° の範囲の片側にしか配置しないため、その範囲外に出ている `subject`
+ * の片と重なる部分は 1 周ずれている。`subject` の経度範囲にかからない複製は作らない。日付変更線から
+ * 遠い形では入力のままになり、演算結果も変わらない。2 つの形の中央の差は 360° 未満に
+ * 揃っているため、複製は ±1 周ずつで足りる。`subject` を省略するとすべての複製を作る。穴は外周と
+ * 同じだけ移動させる。どの片も削除しない（教訓 5.1）。
  */
 export function replicateAcrossSeam(
   clip: readonly (readonly (readonly WorldCoordinate[])[])[],
@@ -636,7 +643,7 @@ export function commonLonFrame(
         if (c.lon > max) max = c.lon;
       }
       // 両端をそれぞれ座標の格子へ丸めてから幅を求める。開始位置と幅を別々に丸めると、
-      // 格子上にない座標（B148 より前に保存されたファイルの頂点）で接する片について、
+      // 格子上にない座標（手で書き換えたファイルなどの頂点）で接する片について、
       // 終端と開始位置が 1 格子分ずれる。
       const qMin = quantizeScalar(min);
       const width = quantizeScalar(quantizeScalar(max) - qMin);
@@ -649,9 +656,9 @@ export function commonLonFrame(
 }
 
 /**
- * 既に連続した経度の区間から、覆わない最も広い空白の真裏を選ぶ。
- * 視点合わせは集合演算とは違って座標を目盛りへ丸めず、点（幅0）と開いた線の範囲も扱う。
- * 区間の中身は覆われているので、区間の両端だけを点として扱ってはならない。
+ * 既に連続した経度の区間から、覆われていない最も広い空白の反対側を選ぶ。視点合わせは集合演算とは
+ * 違い、座標を目盛りへ丸めず、点（幅0）と開いた線の範囲も扱う。区間の中身は覆われているので、区間の
+ * 両端だけを点として扱ってはならない。
  */
 export function commonLonFrameForSpans(
   spans: readonly { readonly minLon: number; readonly maxLon: number }[],
@@ -674,8 +681,8 @@ function frameFromIntervals(
   if (intervals.length === 0) return { ref: 0, wraps: false };
   intervals.sort((a, b) => a.start - b.start || a.end - b.end);
 
-  // 区間を 3 周分並べて走査し、開始位置が 2 周目に入る隙間（覆わない区間）だけを拾う。
-  // 1 周目は、日付変更線をまたいで次の周回の先頭を覆う区間を先に反映させるためのものである。
+  // 区間を 3 周分並べて走査し、開始位置が 2 周目に入る隙間（覆われていない区間）だけを拾う。1
+  // 周目は、日付変更線をまたいで次の周回の先頭を覆う区間を先に反映させるためのものである。
   const first = intervals[0]!.start;
   let reach = first;
   let bestWidth = 0;

@@ -1,5 +1,5 @@
-// 形の先頭の片から経度で 180 度前後離れた片も、分割・穴あけができること（B551）。線や範囲と 1 周ずれた所に片が置かれて
-// 「貫通していません」「内部に収まっていません」と断られ、隣の面情報の辺へ渡す切り口も落ちていた。
+// 形の先頭の片から経度で 180 度前後離れた片も、分割・穴あけができること（B551）。線や範囲と 1 周ずれた位置に片が
+// 置かれて「貫通していません」「内部に収まっていません」と拒否され、隣の面情報の辺へ渡す切り口も欠落していた。
 import { describe, expect, it } from 'vitest';
 
 import { checkDrillable, DRILL_CHECK_STATUS } from '../drill/drill-geometry';
@@ -38,7 +38,7 @@ const cutsOf = (cuts: readonly EdgeCutPoint[]): readonly string[] =>
 const split = (c: Country, kind: 'open' | 'closed', line: readonly Point[]) => {
   const knife = kind === 'open' ? createOpenKnifeLine(drawn(line)) : createClosedKnifeLine(drawn(line));
   const result = executeSplit(c.feature, c.vertices, knife);
-  return result && { pieces: (result.pieces ?? []).map((p) => areaOf(p.area)).sort(), cuts: cutsOf(result.edgeCuts) };
+  return result && { pieces: (result.pieces).map((p) => areaOf(p.area)).sort(), cuts: cutsOf(result.edgeCuts) };
 };
 const drill = (c: Country, region: readonly Point[]) => {
   const check = checkDrillable(c.feature, c.vertices, drawn(region));
@@ -116,8 +116,8 @@ describe('先頭の片から半周離れた片の分割と穴あけ', () => {
   });
 
   it('いま線が触れている広い片から離れる向きには、面を揃え直さない', () => {
-    // 線の始まり（-104 度）は広い片（70〜270 度）の中なので、切れない線（FR-90）。線の側の周へ揃えると、広い片の
-    // 端が線から外れ、始まりが外に見えて島だけが切れる。
+    // 線の始点（-104 度）は広い断片（70〜270 度）の内側にあるため、分割できない線（FR-90）。線の側の周回へ
+    // 揃えると、広い断片の端が線から外れ、始点が外にあるように見えて島だけが分割される。
     const wide: readonly Point[] = [[70, -10], [130, -10], [-160, -10], [-90, -10], [-90, 28], [-160, 28], [130, 28], [70, 28]];
     const target = country(['島', box(-64, -55, 10, 40)], ['広', wide]);
     const line = createOpenKnifeLine(drawn([[-104, 25], [-77, 25], [-50, 32], [-22, 26], [143, -45]]));

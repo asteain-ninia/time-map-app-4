@@ -1,5 +1,6 @@
-// 所属が輪になっている壊れた記録（開くときの修復を通さずに渡された形）でも、存続期間の編集・全部の年からの削除・所属変更は、
-// 上位領域や下位領域を辿り続けて止まらなくなることがなく、投げずに、確定か理由つきの断りで終わる（教訓 5.28）。
+// 所属が循環している壊れた記録（開くときの修復を通さずに渡された形）でも、存続期間の編集・すべての年からの削除・
+// 所属変更は、上位領域や下位領域を辿り続けて止まらなくなることがなく、例外を投げずに確定か理由付きの拒否で終わる
+// （教訓 5.28）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -16,7 +17,10 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, buildEndHereIntent, buildSetEndIntent } from './property/index';
 import { startMove } from './reparent/fixtures-commit-move';
 
-/** S と U が互いを上位領域に指し、その下に州 x と国 P（州 y は 1500 年に独立、直轄領 D）がある。W は輪と関係の無い面。 */
+/**
+ * S と U が互いを上位領域として指し、その下に州 x と国 P（州 y は 1500 年に独立、直轄領 D）がある。W は循環と
+ * 関係のない面。
+ */
 function broken(): DomainProject {
   const x = leafTile('x', 0, 0, 10, 10, 'S');
   const y = leafTile('y', 20, 0, 10, 10, 'P');

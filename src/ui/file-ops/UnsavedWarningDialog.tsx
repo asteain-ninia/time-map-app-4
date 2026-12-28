@@ -21,10 +21,10 @@ import { UNSAVED_STRINGS } from './strings';
 
 export interface UnsavedWarningDialogProps {
   /**
-   * いまの保存先の絶対パス（null = 保存先が未確定）。**「保存して続行」がどのファイルへ
-   * 書くのかを、押す前に見せる**（A3）。この枝は 開く / 新規 / ドラッグ＆ドロップ / × /
-   * Alt+F4 / OS シャットダウン の 6 経路すべてが通るのに、これまで行き先を一度も
-   * 見せていなかった（上書き確認も素通りしていた）。
+   * 現在の保存先の絶対パス（null = 保存先が未確定）。**「保存して続行」がどのファイルへ書き
+   * 込むのかを、押す前に表示する**（A3）。この分岐は 開く / 新規 / ドラッグ＆ドロップ / × /Alt+F4
+   * / OS シャットダウン の 6 経路すべてが通るのに、これまで保存先を一度も表示していなかった（上書き
+   * 確認も素通りしていた）。
    */
   readonly savePath?: string | null;
   readonly replacement?: ReplacementPrompt;
@@ -72,9 +72,9 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
         id="unsaved-warning"
         title={title}
         initialPosition="center"
-        // 重なりの画面（conflict.css の 1000）より上に出す。同じ 1000 では後に
-        // 描かれる重なりの画面が当たり判定を受け、終了の確認が押せなかった。
-        // 背景地図の縦横比の確認（1100）よりも上（終了・入れ替えが最優先）。
+        // 重なりの画面（conflict.css の 1000）より上に表示する。同じ 1000 では後に描画される
+        // 重なりの画面がクリック判定を受け、終了の確認が押せなかった。背景地図の縦横比の確認
+        // （1100）よりも上（終了・入れ替えが最優先）。
         zIndex={zIndex ?? 1200}
         onClose={() => onChoose(UNSAVED_CHOICE.Cancel)}
       >

@@ -1,6 +1,6 @@
-// UI layer (shell): 作図の道具の画面部品と手順（use〜Tool）が組み立て（ホスト）から受け取る口のうち、
-// 道具をまたいで形が同じもの。以前は道具ごとに同じ定義が置かれていたので、ここに 1 つに寄せた。
-// 道具ごとの事情は各型の注記に残してある。指す側はこのファイルを直接指す（shell/index.ts には出さない）。
+// UI layer (shell): 作図の道具の画面部品と手順（use〜Tool）がホスト側から受け取るインターフェースのうち、
+// 道具をまたいで共通のもの。以前は道具ごとに同じ定義が置かれていたため、ここに 1 つにまとめた。道具ごとの
+// 事情は各型の注記に残してある。利用側はこのファイルを直接参照する（shell/index.ts からは公開しない）。
 
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { Feature } from '../../domain/feature';
@@ -60,9 +60,9 @@ export type ResolveFeature = (featureId: FeatureId) => Feature | undefined;
 export type ResolveFeatures = () => readonly Feature[];
 
 /**
- * その年の記録の断面の地物（host live-lookup `recordedFeaturesAt`）。`ResolveFeatures` には出ない「その年に存在しない
- * 集約地物」（記録はあるが下位領域が居ない）を含む。結ぶでは結果地物の、所属変更では行き先の候補に出すのに使う
- * （問 2 の段 Q2-11a）。
+ * その年時点の記録に含まれる地物一覧（host live-lookup `recordedFeaturesAt`）。`ResolveFeatures` には出ない「その年に
+ * 存在しない集約地物」（記録はあるが下位領域が存在しない）を含む。結ぶでは結果地物の候補、所属変更では移動先の候補に
+ * 出すのに使う（問 2 の段 Q2-11a）。
  */
 export type ResolveRecordedFeatures = () => readonly Feature[];
 

@@ -118,7 +118,10 @@ async function hiddenTargetBesideOther(
   return { target, other, cx, cy };
 }
 
-/** 対象を離し、選択は押した地物で、道具は持ったまま。状態行は年の話をせず、隠れたからと言う。 */
+/**
+ * 対象を解除し、選択はクリックした地物になり、ツールは選択したままになる。状態行は年には触れず、
+ * 隠れたことを理由として表示する。
+ */
 async function expectReleasedBecauseHidden(
   page: Page,
   c: ToolCase,

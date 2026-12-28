@@ -96,8 +96,8 @@ export function toggleExpanded(
 }
 
 /**
- * 選んだ地物を見せるために、その先祖を開く（Ctrl+P・絞り込みで消えた選択）。
- * 利用者が自分で開いたもの（`expanded`）には数えない（`LedgerState.revealed`）。
+ * 選択した地物を表示するために、その先祖を展開する（Ctrl+P・絞り込みで消えた選択）。利用者が自分で
+ * 展開したもの（`expanded`）には含めない（`LedgerState.revealed`）。
  */
 export function withRevealed(
   state: LedgerState,
@@ -146,9 +146,9 @@ export function clearMarked(state: LedgerState): LedgerState {
 }
 
 /**
- * 生きている地物だけを展開集合・印の集合に残す（教訓 5.5 / 5.11）。id で鍵を持つ集合
- * なので、削除・取り消しで消えた id を掃除しないと、取り消しで同じ id が戻ったときに
- * 古い状態が別の地物へ付く。変化が無ければ同じ参照を返す。
+ * 存在する地物だけを展開集合・印の集合に残す（教訓 5.5 / 5.11）。id をキーとする集合なので、削除・
+ * 取り消しで消えた id を取り除かないと、取り消しで同じ id が戻ったときに古い状態が別の地物へ付く。
+ * 変化が無ければ同じ参照を返す。
  */
 export function reconcileLedgerToLive(
   state: LedgerState,

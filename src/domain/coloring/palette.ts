@@ -25,7 +25,7 @@ export interface Palette {
 
 /**
  * 組み込みの既定パレット（FR-109 既定パレットテーマ）。基準色だけで四色割り当てが収まりやすいよう、
- * 見分けやすい地図向けの 6 色を選んでいる。
+ * 地図で見分けやすい 6 色を選んでいる。
  */
 export const DEFAULT_PALETTE_THEME: PaletteThemeId = 'default';
 
@@ -60,7 +60,8 @@ export function createPalette(
 
 /**
  * 2 つのパレットが同じかどうかを返す。テーマ名と基準色の並びが 1 つずつ一致していれば同じとする。
- * 色を連結した文字列で比較すると、区切り文字を含む色の並びを別のパレットと同一と誤認してしまう。
+ * 色を連結した文字列で比較すると、区切り文字を含む色の並びがある場合に、別のパレットを同一と
+ * 誤認してしまう。
  */
 export function samePalette(a: Palette, b: Palette): boolean {
   return (
@@ -98,12 +99,4 @@ export function colorAtIndex(palette: Palette, index: number): string {
   const step = Math.floor(index / baseCount);
   const base = palette.baseColors[baseIndex] ?? '#808080';
   return deriveColor(base, step);
-}
-
-/**
- * 論理番号が基準色を指すか、派生色を指すかを判定する。テストや UI で基準色と派生色を区別するのに
- * 使う（受け入れ基準2 不足時の派生色）。
- */
-export function isBaseColorIndex(palette: Palette, index: number): boolean {
-  return index >= 0 && index < palette.baseColors.length;
 }

@@ -69,13 +69,13 @@ export interface DraftTimeGateOptions<S> {
   /** 聞く価値のある下書きか（確定できる点数まで来ている）。 */
   readonly asks: boolean;
   /**
-   * 板を出す。**渡された `moveTime` を呼ぶと、頼まれていた年へ実際に動く**（「捨てる」と
-   * 答えられたときに呼ぶ）。［続ける］は何も呼ばない ―― 年はまだ動いていない。
+   * 板を出す。**渡された `moveTime` を呼ぶと、要求された年へ実際に移動する**（「捨てる」が
+   * 選ばれたときに呼ぶ）。［続ける］は何も呼ばない。年はその時点でまだ動いていない。
    */
   readonly onAsk: (moveTime: () => void) => void;
   /**
-   * 聞くまでもない下書きを捨てる（§D.4.1 の一線）。このあと年を動かし、{@link onMovedAfterDiscard}
-   * を呼ぶ。戻り値は捨てたものの文（無ければ空文字）。
+   * 確認が不要な下書きを破棄する（§D.4.1 の基準）。このあと年を動かし、{@link onMovedAfterDiscard}
+   * を呼ぶ。戻り値は破棄した内容の文言（無ければ空文字）。
    */
   readonly onDiscardSilently: () => string;
   /** 下書きを捨てて年が動いたあとに呼ぶ（捨てたものを状態行へ。移動の知らせの後ろに続く）。 */
@@ -97,8 +97,8 @@ export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
   }, [boardOpen, store]);
   // 「捨てる」と答えられたあとの移動を、自分の関門で止めないための印。
   const passingRef = useRef(false);
-  // 止めている移動（行き先と続き）。板が開いているあいだに次の移動を頼まれたら差し替える ――
-  // レールを引いている途中で板が開いても、行き先は離した位置である（元の年へ引き戻して離したなら
+  // 保留中の移動（移動先と後続処理）。板が開いているあいだに次の移動を要求されたら差し替える。
+  // レールを引いている途中で板が開いても、行き先は離した位置になる（元の年へ引き戻して離したなら
   // 動かない）。年の板でなければ読まれない。
   const heldRef = useRef<{
     readonly time: TimePoint;

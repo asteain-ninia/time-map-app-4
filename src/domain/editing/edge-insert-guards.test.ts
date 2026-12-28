@@ -17,7 +17,7 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLeafFeature, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
@@ -59,6 +59,7 @@ const project = (histories: readonly FeatureHistory[]): DomainProject => ({
   histories: [...histories],
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 const divergencesOf = (histories: readonly FeatureHistory[]): readonly string[] =>
@@ -76,8 +77,8 @@ function idsAt(histories: readonly FeatureHistory[], id: string, year: number): 
 
 describe('vertexMovesFrom: 後の錨が同じ点を別の表記で持つ頂点（経度 180 と -180）', () => {
   // P は経度 170〜180、Q は継ぎ目の向こうの -180〜-170。Q の角 q0 は P の辺 p1–p2（経度 180）の途中に乗る。
-  // 読み込んだ記録は経度 180 をそのまま持ち、Q の 3000 年の錨だけが同じ点を -180 と書いている
-  // （後の年に角を動かして元の位置へ戻した形）。
+  // 読み込んだ記録は経度 180 をそのまま持ち、Q の 3000 年の歴史の錨だけが同じ点を -180 と書いている（より
+  // 新しい年に角を動かして元の位置へ戻した形）。
   const P = leaf('P', ['p0', 'p1', 'p2', 'p3']);
   const Q = leaf('Q', ['q0', 'q1', 'q2', 'q3']);
   const P_V = [v('p0', 170, 0), v('p1', 180, 0), v('p2', 180, 10), v('p3', 170, 10)];

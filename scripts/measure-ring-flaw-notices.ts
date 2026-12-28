@@ -1,7 +1,6 @@
-// B323: 実データは使わず、隣接する面の頂点の項目数を実データ近くまで増やす。
-// 実行: npx vite-node scripts/measure-ring-flaw-notices.ts
-// 同じ材料で B324 までの検査 / B323も含む検査を交互に測る。
-// 実機や元の実データとの絶対時間比較ではない。ファイルの読み書きも無い。
+// B323: 実データは使わず、隣接する面の頂点の項目数を実データ近くまで増やす。実行: npx vite-node
+// scripts/measure-ring-flaw-notices.ts。同じ入力で B324 までの検査と B323 も含む検査を交互に
+// 計測する。実機や元の実データとの絶対時間比較ではない。ファイルの読み書きもない。
 import { createAnchor, createAnchorSnapshot } from '../src/domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../src/domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
@@ -16,6 +15,7 @@ import { createShape, createTerritoryRing } from '../src/domain/ring';
 import { getCalendar } from '../src/domain/time/calendar';
 import { timePointYear } from '../src/domain/time/time-point';
 import { createVertex, createVertexStore } from '../src/domain/vertex';
+import { DEFAULT_UI_SETTINGS } from '../src/domain/persistence/fixtures';
 
 const CAL = getCalendar('gregorian');
 const STYLE = createColorInfo(true, '#102030', '#405060', '#708090');
@@ -50,6 +50,7 @@ function build(count: number, anchors: number, segments: number): DomainProject 
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: PRESET_BASEMAP_ID, meta: FULL_WORLD_META },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -98,7 +99,7 @@ for (const [count, anchors, segments] of [[775,1,21],[689,3,8]] as const) {
   }));
 }
 
-// 交差が極端に多い古い輪。既定は安全な知らせの側だけ、全組を測り直すなら引数で指定する。
+// 交差が極端に多い古い輪。既定では安全な通知のみを対象とし、全組を測り直す場合は引数で指定する。
 const starN = 3001;
 const star = Array.from({length:starN},(_,i)=>{
   const a=2*Math.PI*((i*1500)%starN)/starN;

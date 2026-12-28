@@ -1,14 +1,17 @@
-// E2E の合成データ（`synthetic-project.ts`）が、記録の置き場の決まり「錨には、その系列の持ち主の地物だけが
-// 載る」（技術方針 §6.15）を満たすこと。E2E の投入口はファイルを開く流れ（開くときに揃える）を通らずに
-// `reflectLoadedProject` で載せるので、組み立てた時点で揃った形でなければならない（B58-3a）。
+// E2E の合成データ（`synthetic-project.ts`）が、記録の配置ルール「錨には、その系列の持ち主の地物だけが
+// 載る」（技術方針 §6.15）を満たすこと。E2E の投入処理はファイルを開く通常の流れ（開くときの整形処理）を
+// 通らずに `reflectLoadedProject` で反映するため、構築時点で条件を満たした形式でなければならない
+// （B58-3a）。
 
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { isOnQuantizeGrid } from '../../domain/geometry/quantize';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { checkBeforeSave, isBlockingPreSaveProblem, preSaveConfirmLines } from '../../domain/persistence/pre-save';
 import {
   checkConsistency,
   detectRecordsOutsideOwnSeries,
+  serialize, parseManifest, PARSE_OUTCOME, manifestToProject, projectsEqual,
   type DomainProject,
 } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
@@ -28,7 +31,7 @@ import {
 } from './synthetic-project';
 
 const calendar = getCalendar('gregorian');
-const base: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+const base: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 
 function seriesOf(project: DomainProject, id: string) {
   return project.histories.find((h) => String(h.featureId) === id)?.series;
@@ -36,7 +39,7 @@ function seriesOf(project: DomainProject, id: string) {
 
 describe('E2E の合成データは、どの組み立ても揃った形で、読み込みの検査を通る', () => {
   const cases: readonly [string, () => DomainProject][] = [
-    ['末端地物の並び', () => buildSyntheticProject(base, 20)],
+    ['末端地物の並び', () => buildSyntheticProject(base, 120)],
     ['錨だらけの下位領域', () => buildSyntheticAnchorProject(base, 30)],
     ['錨だらけの最上位の地物', () => buildSyntheticAnchorProject(base, 30, { asAggregateChild: false })],
     ['同じ年に並ぶ錨', () => buildSyntheticAnchorProject(base, 12, { withinOneYear: 12 })],
@@ -47,6 +50,12 @@ describe('E2E の合成データは、どの組み立ても揃った形で、読
     const project = build();
     expect(detectRecordsOutsideOwnSeries(project.histories)).toEqual([]);
     expect(checkConsistency(project, calendar).inconsistencies).toEqual([]);
+    for (const h of project.histories) for (const e of h.series.entries) for (const v of e.anchor.snapshot.vertices.byId.values()) {
+      expect(isOnQuantizeGrid(v.coordinate)).toBe(true);
+    }
+    const parsed = parseManifest(serialize(project));
+    expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);
+    if (parsed.outcome === PARSE_OUTCOME.Ok) expect(projectsEqual(project, manifestToProject(parsed.manifest))).toBe(true);
   });
 });
 

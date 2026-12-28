@@ -1,6 +1,6 @@
-// B492: 設定でタイムラインの範囲を狭めて、いま見ている年が範囲の外へ出るとき、道具が「捨てますか」と聞く価値の
-// ある描きかけを持っていたら、設定を保存する前に聞く（所有者の裁定 2026-12-23）。［設定に戻る］なら設定は変わらず、
-// 描きかけも残る。実際の App で見る。
+// B492: 設定でタイムラインの範囲を狭めて、いま見ている年が範囲の外へ出るとき、ツールに破棄の確認が必要な
+// 描きかけがあれば、設定を保存する前に確認する（所有者の裁定 2026-12-23）。［設定に戻る］を選ぶと設定は変わらず、
+// 描きかけも残る。実際の App で確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

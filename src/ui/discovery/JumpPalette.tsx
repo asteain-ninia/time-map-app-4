@@ -53,8 +53,8 @@ export interface JumpPaletteProps<S> {
   /** 年を移る口（B541）。省略すると店の `setCurrentTime` を直接呼ぶ。 */
   readonly onMoveTime?: MoveTime;
   /**
-   * 「ほかに n 件」を選んだときの行き先（手直し C3）。打った語を一覧の絞り込み欄へ
-   * 入れて、その区画へ焦点を移す。**DOM を名前で探さない**ための細い口である。
+   * 「ほかに n 件」を選んだときのコールバック（手直し C3）。入力した語を一覧の絞り込み欄へ入れて、
+   * その区画へフォーカスを移す。**DOM を名前で探さない**ための最小限のインターフェースである。
    */
   readonly onShowInList?: (query: string) => void;
 }
@@ -91,8 +91,8 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   /** 開くたびに 1 つ進む。コマンドの一覧を組み直す合図（手直し C1）。 */
   const [openNonce, setOpenNonce] = useState(0);
 
-  // 開くたびに空から始める（教訓 5.2: 一時的 UI 状態は全経路で捨てる）。変換中に外を押して閉じると
-  // 欄が消えて compositionend が来ないので、変換中の印もここで下ろす。
+  // 開くたびに空から始める（教訓 5.2: 一時的 UI 状態は全経路で捨てる）。変換中に外側をクリックして
+  // 閉じると欄が消えて compositionend が来ないので、変換中のフラグもここで解除する。
   useEffect(() => {
     if (!open) return;
     setQuery('');
@@ -132,8 +132,8 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     };
   }, [open, onClose, ime]);
 
-  // 道具・モードが変わったら閉じる（K-5: 一時的 UI 状態は全経路で捨てる）。開いたまま
-  // モードが変わると、並んでいる候補の可否が黙って変わってしまう。
+  // ツール・モードが変わったら閉じる（K-5: 一時的 UI 状態は全経路で捨てる）。開いたままモードが
+  // 変わると、並んでいる候補の可否が予告なく変わってしまう。
   const contextRef = useRef({ mode, activeTool });
   useEffect(() => {
     const prev = contextRef.current;
@@ -144,9 +144,9 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   }, [open, mode, activeTool, onClose]);
 
   /**
-   * 候補の母集団。**一覧とまったく同じ 1 本**（表示条件を通った地物だけ）で、
-   * 同名の見分けも台帳と同じ規則から作る（設計書 §C.2 の 26 の規則 3）。
-   * 開いているあいだだけ組む（閉じているのに毎フレーム組まない）。
+   * 候補の母集団。**一覧とまったく同じ 1 つの処理**（表示条件を通った地物だけ）で、同名の見分けも
+   * 台帳と同じ規則から作る（設計書 §C.2 の 26 の規則 3）。開いている間だけ組み立てる
+   * （閉じているのに毎フレーム組み立てない）。
    */
   const features = useMemo(() => {
     if (!open) return [];
@@ -216,13 +216,10 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     [query, features, commands, timelineMin, timelineMax],
   );
 
-  // B525: コマンド検索は件数で切らないので、鍵盤で選んだ行が表示範囲の外なら
-  // そこまで送る。入力欄の焦点を動かさず、地物検索の既存の動きも変えない。
-  const activeCommandRef = useRef<HTMLButtonElement | null>(null);
+  // 入力欄に焦点を残し、候補の種類にかかわらず矢印キーで選んだ行を見せる。
+  const activeCandidateRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
-    if (open && result.candidates[active]?.kind === JUMP_CANDIDATE_KIND.Command) {
-      activeCommandRef.current?.scrollIntoView?.({ block: 'nearest' });
-    }
+    activeCandidateRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [open, result, active]);
 
   const run = useCallback(
@@ -326,7 +323,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
             <li key={candidateKey(c)}>
               <button
                 type="button"
-                ref={c.kind === JUMP_CANDIDATE_KIND.Command && i === active ? activeCommandRef : undefined}
+                ref={i === active ? activeCandidateRef : undefined}
                 className="jump-palette__item"
                 data-testid={`jump-palette-item-${candidateKey(c)}`}
                 data-kind={c.kind}

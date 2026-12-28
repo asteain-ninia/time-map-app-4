@@ -221,8 +221,8 @@ describe('composeWithRecolor — result-state trigger (教訓 5.6 / 5.25)', () =
     expect(isCompositeCommand(cmd)).toBe(false);
   });
 
-  // 塗り直すかは、確定の前後の隣り合いだけで決まる（どの操作から来たかは見ない。教訓 5.6）。境の成立は上の
-  // 「wraps structure + recolor into one composite when adjacency changed」が見ている。
+  // 塗り直すかどうかは、確定前後の隣接関係だけで決まる（どの操作による変更かは見ない。教訓 5.6）。境界の
+  // 成立は上の「wraps structure + recolor into one composite when adjacency changed」で検証している。
   describe('隣り合いが変われば、どの変わり方でも塗り直しを足す', () => {
     const C = asFeatureId('C');
     // 元の色はパレットに無い色にする（パレットの色だと「ぶつからない色は保つ」が働いて、塗り直す色が無くなる）。
@@ -365,9 +365,10 @@ describe('composeWithRecolor — FR-100 type changes fire despite unchanged adja
   });
 });
 
-// バグ狩り 2026-11-08-4 の 1-6: 自動の配色の面が並ぶ所で 1 つを手で塗る・消すと、色がぶつかっていない
-// 面まで塗り直されていた（空いた色から順に詰め直していた）。FR-101「塗り直しは共有境界の成立・解消、
-// 分割、結合のときだけ」を守りつつ、塗り直すときも **ぶつかる面だけ** 変える。
+// バグ狩り 2026-11-08-4 の 1-6: 自動配色の面が並ぶ状態で 1 つを手動で塗ったり削除したりすると、
+// 色がぶつかっていない面まで塗り直されていた（空いた色から順に詰め直していた）。FR-101「塗り直しは
+// 共有境界の成立・解消、分割、結合のときだけ」を守りつつ、塗り直すときも **ぶつかる面だけ**
+// 変更する。
 describe('composeWithRecolor — 色がぶつかっていない面は塗り直さない（4 回目の 1-6）', () => {
   const IDS = ['A', 'B', 'C', 'D'].map((k) => asFeatureId(k));
   const [a, b, c, d] = IDS as [FeatureId, FeatureId, FeatureId, FeatureId];

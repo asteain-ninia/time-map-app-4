@@ -4,7 +4,7 @@
 // 触らずに押すと「解消できませんでした」になり、もう一度押すと読み込みが止まった。今は既定が
 // 「そのまま残す」で、押すと開き、記録は消えない（2026-11-08 からは除外も出さず、「そのまま残す」だけ。
 // 年を区切る直し方は問 2 の段 Q2-3 で無くなったので、外した理由の 1 行も出ない）。この形は今のアプリの操作では作れない
-// （古いファイルの形）ので、保存したファイルの中身を手で組んだ記録へ差し替えて開く。
+// ので、保存したファイルの中身を手で組んだ記録へ差し替えて開く。
 // 単体は `src/ui/file-ops/repair-flow-no-effect.test.ts`。
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -69,8 +69,8 @@ test.describe('B79 — 修復の板の既定に効かない方法を出さない
       const loading = loadProject(page, tampered).catch((e: unknown) => String(e));
       const board = page.getByTestId('repair-dialog');
       await expect(board).toBeVisible();
-      // 除外は無い（所有者の裁定 2026-11-03）。方法は「そのまま残す」1 つなので、選ばせずに「こう直します」の
-      // 1 行で言う（N-22）。外した方法が無いので、理由の 1 行は出ない。
+      // 除外はない（所有者の裁定 2026-11-03）。方法は「そのまま残す」の 1 つだけなので、選ばせずに「こう
+      // 直します」の 1 行で表示する（N-22）。外した方法がないので、理由の 1 行は出ない。
       await expect(page.getByTestId('repair-option-0-drop-shape-role-feature')).toHaveCount(0);
       await expect(page.getByTestId('repair-fix-0')).toContainText('そのまま残して読み込みます');
       await expect(page.getByTestId('repair-note-0')).toHaveCount(0);

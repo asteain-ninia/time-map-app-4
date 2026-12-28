@@ -87,8 +87,8 @@ export type SaveOutcome =
   | { readonly kind: typeof SAVE_OUTCOME.Unchanged };
 
 /**
- * 保存できたか（未保存ガードの「保存して続行」は成功したときだけ先へ進む）。書かなかった（中身が
- * ファイルと同じ）も成功に数える ―― ファイルはいまの中身を持っている。
+ * 保存できたか（未保存ガードの「保存して続行」は成功したときだけ先へ進む）。書き込まなかった場合
+ * （内容がファイルと同じ）も成功に含める ―― ファイルには現在の内容がすでに保存されている。
  */
 export function saveSucceeded(outcome: SaveOutcome): boolean {
   return outcome.kind === SAVE_OUTCOME.Saved || outcome.kind === SAVE_OUTCOME.Unchanged;
@@ -132,8 +132,8 @@ export interface FileCommandPorts {
    */
   readonly autoSave: () => Promise<SaveOutcome>;
   /**
-   * 頼まれてまだ終わっていない保存があるか（書いている最中か、列に並んでいる。B202 (c)）。その間は
-   * 「最後に書けた中身」が古いので、「変更はありません」の近道で保存を省かない。
+   * 要求されてまだ完了していない保存があるか（書き込み中か、待ち行列に並んでいる。B202 (c)）。その
+   * 間は「最後に保存できた内容」が古いため、「変更はありません」の判定で保存を省略しない。
    */
   readonly savePending: () => boolean;
   /** Load (main opens the open dialog). Resolves the transport result. */
@@ -149,8 +149,9 @@ export interface FileCommandPorts {
   /** 一覧の id で世代を開く（増分 8D）。保存先は確定しない。 */
   readonly openBackup: (id: string) => Promise<LoadTransport>;
   /**
-   * 「バックアップから開く」の 1 回が終わった（増分 8D の手直し）。主プロセスは一覧に出していた
-   * 世代を保存の間引きから外すのをやめる。やめた・開き終えた・失敗した、のどれでも呼ぶ。
+   * 「バックアップから開く」の 1 回分の操作が終了したときに呼ぶ（増分 8D の手直し）。
+   * メインプロセスは、一覧に表示していた世代を保存時の間引き対象から除外するのをやめる。
+   * キャンセル・読み込み完了・失敗のいずれの場合でも呼ぶ。
    */
   readonly endBackupChoice: () => void;
 
@@ -186,18 +187,19 @@ export interface FileCommandPorts {
 
   // -- reflect + notify ------------------------------------------------------
   /**
-   * Reflect a validated project into the domain (確定後のみ, 教訓 5.22).
-   * `info.repaired` は「修復ダイアログで直してから反映した」か（増分 8D の手直し: 世代から
-   * 開いて修復した内容はどのファイルにも無いので、未保存として扱う）。
+   * Reflect a validated project into the domain (確定後のみ, 教訓 5.22). `info.repaired` は、修復
+   * ダイアログで直してから反映したかどうかを表す（増分 8D の手直し: 世代から開いて修復した
+   * 内容はどのファイルにも保存されていないため、未保存として扱う）。
    */
   readonly reflectProject: (project: DomainProject, path: string, info?: ReflectInfo) => void;
   /** Show a Japanese rejection / failure notice (FR-115). */
   readonly notify: (message: string) => void;
-  /** 修復の板を通して読み込んだら、反映のあとで結果を知らせる。省略可（知らせる先を持たない試験の宿主）。 */
+  /** 修復ダイアログを通して読み込んだら、反映後に結果を通知する。省略可（通知先を持たないテスト用ホスト用）。 */
   readonly reportRepairOutcome?: (summary: RepairSummary) => void;
   /**
-   * 開くときに、上位領域の歴史の錨の中に書かれていた下位領域の記録を下位領域ごとの歴史の錨へ移したら、反映の
-   * あとで件数を知らせる（B58）。修復の知らせ（捨てた・残した）があれば、その後ろへ続ける。省略可。
+   * 開くときに、上位領域の歴史の錨の中に書かれていた下位領域の記録を下位領域ごとの歴史の錨へ移したら、
+   * 反映後に件数を通知する（B58）。修復の通知（破棄した件数・残した件数）があれば、その後ろへ続ける。
+   * 省略可。
    */
   readonly reportOwnSeriesMoved?: (count: number) => void;
   /** 修復の対象ではない境界を、開けた記録で1回だけ知らせる（B324）。数えるのは反映の後（{@link runAfterReflect}）。 */
@@ -205,11 +207,11 @@ export interface FileCommandPorts {
   /** B323: 開いた記録の、傷のある領土リングの件数を知らせる。数えるのは反映の直後。 */
   readonly reportBrokenTerritoryRings?: (count: number) => void;
   /**
-   * B660: 開いた記録の、普通の輪と記録されたまま世界を一周する領土リングを知らせる。壊れた領土リングの件数には入れず、どの地物の
-   * どの年の形かを渡す。数えるのは反映の直後。
+   * B660: 開いた記録のうち、普通の輪として記録されたまま世界を一周する領土リングを通知する。壊れた領土リングの
+   * 件数には含めず、どの地物のどの年の形かを渡す。数えるのは反映の直後。
    */
   readonly reportWorldCirclingRings?: (rings: readonly WorldCirclingRingNotice[]) => void;
-  /** B420: 開いた記録の、隣り合う頂点が同じ位置にある線情報の件数を知らせる。数えるのは反映の直後。 */
+  /** B420: 開いた記録の、隣り合う頂点が同じ位置にある線情報の件数を通知する。数えるのは反映の直後。 */
   readonly reportLineZeroLengthEdges?: (count: number) => void;
   /**
    * 反映した記録を数える時間のかかる計算を、画面に表示した後で区切りながら進め、終わったら結果を渡す（B324）。
@@ -220,7 +222,7 @@ export interface FileCommandPorts {
   readonly runAfterReflect?: <T extends object>(steps: Generator<void, T, void>, onFinished: (result: T) => void) => void;
 }
 
-/** 世界を一周する領土リングの知らせ 1 件（B660）。その輪を持つ地物の名前（空のこともある）と、その形の歴史の錨の年。 */
+/** 世界を一周する領土リングの通知 1 件（B660）。その輪を持つ地物の名前（空のこともある）と、その形の歴史の錨の年。 */
 export interface WorldCirclingRingNotice {
   readonly featureName: string;
   readonly at: TimePoint;
@@ -421,16 +423,16 @@ async function authorizeReplacement(
       current?.drawing === before?.drawing &&
       current?.drawingFields === before?.drawingFields &&
       current?.pausedChange === before?.pausedChange &&
-      // 計算は、読み込みが始まると取りやめになる（EditProcessHost）。確認で捨てると答えた
-      // 計算が消えただけなら「変わった」と数えない。記録まで済んだ・重なりで止まった場合は、
-      // 書類の中身と pausedChange の照合が中止する。
+      // 計算は、読み込みが始まると中止される（EditProcessHost）。確認で破棄すると答えた計算が
+      // 消えただけなら「変わった」と数えない。記録まで済んだ・重なりで止まった場合は、書類の中身と
+      // pausedChange の照合によって中止される。
       (current?.calculatingEdit === before?.calculatingEdit ||
         (before?.calculatingEdit != null && current?.calculatingEdit === null)) &&
       current?.propertyDraft === before?.propertyDraft &&
-      // 一覧の打ちかけは、OS の窓で焦点を失うと消える（FeatureLedger の
-      // onBlurAwayEdit）。確認で答えた打ちかけが消えただけなら「変わった」と
-      // 数えない。別の値・新しい打ちかけは今までどおり中止する
-      // （Claude 2026-12-23 18:06 止める指摘）。
+      // 一覧の入力途中の内容は、OS のウィンドウがフォーカスを失うと消える（FeatureLedger の
+      // onBlurAwayEdit）。確認に回答した入力途中の内容が消えただけなら「変わった」とは数えない。
+      // 別の値や新しい入力途中の内容になっていれば、従来どおり中止する（Claude 2026-12-23 18:06
+      // 止める指摘）。
       (current?.ledgerDraft === before?.ledgerDraft ||
         (before?.ledgerDraft != null && current?.ledgerDraft === null)) &&
       (purpose !== GUARD_PURPOSE.Quit || current?.settingsDraft === before?.settingsDraft) &&
@@ -488,8 +490,8 @@ export async function openBackupCommand(
   choose: (listing: BackupListing) => Promise<string | null>,
 ): Promise<void> {
   try {
-    // 一覧の打ちかけも先に聞く。世代の一覧の板が焦点を取ると、入力欄の
-    // 焦点外れで打ちかけが消えるため（所有者の決まり 2026-12-20）。
+    // 一覧の入力途中の内容も先に確認する。世代一覧のパネルがフォーカスを取得すると、入力欄から
+    // フォーカスが外れて入力途中の内容が消えるため（所有者の決まり 2026-12-20）。
     const snapshot = ports.readReplacement?.();
     const early = snapshot?.drawing != null || snapshot?.pausedChange != null || snapshot?.calculatingEdit != null || snapshot?.ledgerDraft != null;
     const beforeList = early ? await authorizeReplacement(ports) : undefined;
@@ -532,8 +534,8 @@ export async function newProjectCommand(
  * the caller may close the window.
  */
 export async function quitGuard(ports: FileCommandPorts): Promise<boolean> {
-  // 終了も入れ替えと同じ 1 枚の確認で下書きを数える。閉じる直前に
-  // 同一性をもう一度見る（確認のあとに変わっていたら中止して知らせる）。
+  // 終了時も、入れ替えと同じ1つの確認で下書きを対象に含める。閉じる直前にもう一度同一性を確認する
+  // （確認のあとに変わっていたら中止して通知する）。
   const authorized = await authorizeReplacement(ports, GUARD_PURPOSE.Quit);
   return authorized !== null && authorized();
 }
@@ -550,8 +552,8 @@ export function keptFeatureCount(kept: readonly Inconsistency[]): number {
 }
 
 /**
- * 修復して読み込んだあとの知らせ。修復した件数・捨てた記録の件数・そのまま残した件数を 1 回で渡す
- * （状態行は置き換えなので、分けると先の知らせが消える）。どれも 0 なら知らせない。
+ * 修復して読み込んだあとの通知。修復した件数・捨てた記録の件数・そのまま残した件数を1回で渡す
+ * （状態行は上書き表示のため、分けると先の通知が消える）。どれも0なら通知しない。
  */
 function reportOutcome(
   ports: FileCommandPorts,

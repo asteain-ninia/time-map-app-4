@@ -92,7 +92,7 @@ export function createLiveSelectionPort(
     },
     move(): void {
       // ドラッグ中のプレビュー更新はここでは行わない。ドラッグ編集は編集セッションのアダプターが
-      // 担当し、選択状態は解放時に U22 のリデューサーで確定する。
+      // 担当し、選択状態はポインターを離したときに U22 のリデューサーで確定する。
     },
     end(point: ScreenPoint, wasDrag: boolean): void {
       const press = pressed;

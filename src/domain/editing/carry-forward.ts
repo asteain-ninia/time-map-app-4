@@ -96,9 +96,9 @@ export type CarriedAttributeKey =
 const ALL_KEYS: readonly CarriedAttributeKey[] = Object.values(CARRIED_ATTRIBUTE);
 
 /**
- * 地物から引き継ぐ属性を取り出す。種別ラベル・参照名・作業メモは「無い」を空文字で表す（地物の側では
- * absent）。唯一の空の形にしておかないと、同じかどうかの判定が undefined と '' で食い違う
- * （教訓 5.18: 空文字も値である）。
+ * 地物から引き継ぐ属性を取り出す。種別ラベル・参照名・作業メモは「無い」を空文字で表す（地物側では
+ * absent）。空の表現を統一しておかないと、一致判定が undefined と '' で食い違う（教訓 5.18: 空文字も
+ * 値である）。
  */
 export function carriedAttributesOf(feature: Feature): CarriedAttributes {
   return {
@@ -159,8 +159,8 @@ function walkCarryForward(
     // 「T より後ろ」だけ。T ちょうどの錨は保存そのものが書いている。
     if (compare(entry.start, baseTime, calendar) <= 0) continue;
     const feature = featureIn(entry.anchor.snapshot, featureId);
-    // その地物がもう居ない錨から先は、この地物の話ではない。**黙って飛ばさず止める**
-    // （飛ばすと、いったん消えて再び現れた地物の姿を勝手に書き換えてしまう）。
+    // その地物がもう存在しない歴史の錨から先は、対象外とする。**黙って飛ばさず止める**（飛ばすと、
+    // いったん消えて再び現れた地物の状態を意図せず書き換えてしまう）。
     if (feature === null) return;
 
     const current = carriedAttributesOf(feature);
@@ -198,12 +198,12 @@ export function carryForwardTargets(
   return out;
 }
 
-// B59: 右の欄が入力の無い姿を予告するたび、同じ不変の系列を最後まで読んでいた。
-// 全属性（保存の対象）のどれかが変わる境目だけを覚える。空の錨も一つの姿とする。
-// 長い系列だけを対象にし、記録の全件が安全な整数の時刻で厳密に昇順であることを
-// 実際に確認する。並びを保証できない読み込み直後などの記録には従来の歩き方を使う。
-// 錨・写し・地物は不変の値。系列の編集や Undo/Redo は新しい配列（または元の配列）を
-// 渡す。resolveAt と同様、配列を凍結して書き換えによる古い答えを防ぐ。
+// B59: 右の欄が入力の無い状態を予告するたび、同じ不変の系列を最後まで読んでいたため、全属性（保存の
+// 対象）のどれかが変わる境目だけを記録する。空の錨も一つの状態として扱う。長い系列だけを対象にし、
+// 記録の全件が安全な整数の時刻で厳密に昇順であることを実際に確認する。並びを保証できない読み込み
+// 直後などの記録には従来の走査方法を使う。錨・写し・地物は不変の値であり、系列の編集や Undo/Redo
+// では新しい配列（または元の配列）を渡す。resolveAt と同様、配列を凍結して書き換えにより古い結果が
+// 返るのを防ぐ。
 const DIVERGENCE_INDEX_MIN_ENTRIES = 128;
 interface DivergenceIndex {
   readonly boundaries: readonly number[];
@@ -274,8 +274,8 @@ function indexedDivergingEntry(
   }
   if (index === null) return undefined;
 
-  // T ちょうどは保存そのものの対象。まず T より後ろの最初の錨を見つける。
-  // 予告の基準値がその錨の姿と異なる（または地物が居ない）なら、その錨が答え。
+  // T ちょうどは保存そのものの対象なので、まず T より新しい最初の歴史の錨を見つける。予告の
+  // 基準値がその錨の状態と異なる（または地物が存在しない）なら、その錨を返す。
   let low = 0;
   let high = entries.length;
   while (low < high) {
@@ -302,9 +302,8 @@ function indexedDivergingEntry(
 }
 
 /**
- * その保存の後、**この姿が続かなくなる最初の錨**（＝引き継ぎが止まった先で、実際に
- * 何かが変わる錨）。無ければ null（＝この先ずっと同じ姿）。画面の「この姿は 1500 年まで」
- * に使う。
+ * その保存の後、**この状態が続かなくなる最初の歴史の錨**（＝引き継ぎが止まった先で、実際に何かが
+ * 変わる錨）。無ければ null（＝この先ずっと同じ状態）。画面の「この姿は 1500 年まで」の表示に使う。
  */
 export function nextDivergingEntry(
   entries: readonly AnchorEntry[],

@@ -54,8 +54,7 @@ import {
 import { createClosedKnifeLine, createOpenKnifeLine, type KnifeLine } from './knife-line';
 import {
   assembleSplitProposal,
-  createInheritanceChoice,
-  INHERITANCE_SIDE,
+  createInheritanceChoiceAt,
 } from './proposal';
 import { ATTRS, COLOR, freshIdPorts, squareLeaf, unitSquare } from './fixtures';
 
@@ -89,14 +88,14 @@ function splitHalves(line: KnifeLine): { a: GeoMultiPolygon; b: GeoMultiPolygon 
     target: feature,
     store: store.byId,
     result,
-    choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+    choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: ATTRS, color: COLOR },
     ids: freshIdPorts(),
   });
   const vs = createVertexStore([...split.vertices]);
   const inheritor = withLeafShape(feature, split.inheritorShape);
   const a = resolveLeafShape(inheritor.shape, vs);
-  const b = resolveLeafShape(split.newFeature.shape, vs);
+  const b = resolveLeafShape(split.newFeatures[0]!.shape, vs);
   if (a === undefined || b === undefined) throw new Error('halves did not resolve');
   return { a, b };
 }
@@ -249,13 +248,13 @@ describe('split seam — screen-derived non-integer cuts coincide to the quantum
       target: feature,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
     const vs = createVertexStore([...split.vertices]);
     const a = resolveLeafShape(withLeafShape(feature, split.inheritorShape).shape, vs);
-    const b = resolveLeafShape(split.newFeature.shape, vs);
+    const b = resolveLeafShape(split.newFeatures[0]!.shape, vs);
     if (a === undefined || b === undefined) throw new Error('halves did not resolve');
     const seam = new Set(sharedSeamKeys(a, b));
     for (const cut of result.edgeCuts) {

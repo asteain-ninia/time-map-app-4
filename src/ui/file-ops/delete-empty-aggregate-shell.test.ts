@@ -28,7 +28,7 @@ import {
   serialize,
   type DomainProject,
 } from '../../domain/persistence/index';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
@@ -62,6 +62,7 @@ function own(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -126,8 +127,8 @@ function step(p: DomainProject, rnd: () => number): { next: DomainProject; label
 }
 
 /**
- * 害のある殻。境目の年ごとの、子の居ないまま画面に出る集約地物と、保存して開き直したときに検査が指摘するもの
- * （どの年にも存在しない集約地物の記録など）。
+ * 害のある殻。境目の年ごとに、子を持たないまま画面に表示される集約地物と、保存して開き直したときに検査が
+ * 指摘するもの（どの年にも存在しない集約地物の記録など）。
  */
 function harmfulShells(p: DomainProject): string[] {
   const out: string[] = [];
@@ -145,7 +146,7 @@ function harmfulShells(p: DomainProject): string[] {
   return out;
 }
 
-/** 子の居ない年の集約地物の記録（その年にこの集約地物を指す記録が 1 つも無い）。その年は存在しないと読む。 */
+/** 子を持たない年の集約地物の記録（その年にこの集約地物を指す記録が 1 つも無い）。その年は存在しないとみなす。 */
 function noChildRows(p: DomainProject): Set<string> {
   const out = new Set<string>();
   for (const r of recordsLeftWithoutExistence(p.histories, CAL)) {
@@ -154,7 +155,7 @@ function noChildRows(p: DomainProject): Set<string> {
   return out;
 }
 
-/** 子 a が 1400 年で終わるのに、集約地物 F の錨が 1400 年で割られていない古いファイルの形。 */
+/** 子 a が 1400 年で終わるのに、集約地物 F の錨が 1400 年で割られていない形。 */
 function oldFile(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'F');
   const b = leafTile('b', 10, 0, 10, 10, 'F');
@@ -166,6 +167,7 @@ function oldFile(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

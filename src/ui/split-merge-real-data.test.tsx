@@ -92,9 +92,9 @@ function coordsOf(f: Feature, store: VertexStore): string {
 }
 
 /**
- * `year` 年に始まる錨が増えた履歴を、その直前の状態と比べて分類する。
- * 「形か顔ぶれ」= 座標の並びが変わった地物か、新しく居る／居なくなった地物を含む。
- * 「id だけ」= 座標の並びが同じで頂点の id だけ違う（B136 の症状）。
+ * `year` 年に始まる歴史の錨が増えた履歴を、その直前の状態と比べて分類する。「形か顔ぶれ」は、座標の
+ * 並びが変わった地物か、新しく現れた／なくなった地物を含む場合。「id だけ」は、座標の並びが同じで
+ * 頂点の id だけが違う場合（B136 の症状）。
  */
 function classifyNewAnchors(before: DomainProject, after: DomainProject, year: number) {
   const shapeOrMembers: string[] = [];
@@ -180,8 +180,8 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
     // 01〜05/18、アゥサンザイーン山麓付近の領域26、？？？湾の島 41/42/47）が並んだ。
     expect(split.idsOnly).toEqual([]);
     expect(split.nothing).toEqual([]);
-    // 増えるのは、アルラーク国・新しい片 4 つの 5 本。切り口が共有辺の途中に入る隣（領域06）は、錨を増やさずに
-    // 前からの錨へ切り口が入る（形は変わらない。B368）。
+    // 増えるのは、アルラーク国と新しい 4 つの片の計 5 本。切り口が共有辺の途中に入る隣（領域06）は、錨を
+    // 増やさずに既存の錨へ切り口が入る（形は変わらない。B368）。
     expect(anchorCount(afterSplit) - anchorCount(root)).toBe(split.shapeOrMembers.length);
     expect(split.shapeOrMembers.length).toBe(5);
     expect(split.shapeOrMembers).toContain('アルラーク国');
@@ -211,9 +211,10 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
     // 01〜04/08 と、集約地物のデーレ共和国・ラヴィエンド・ウィル同君王国の 11 本が並んだ。
     expect(merge.idsOnly).toEqual([]);
     expect(merge.nothing).toEqual([]);
-    // 増えるのは、結んだ国の 1 本だけ。消える 2 国の履歴は 3200 年に錨を足さず、その年に効いていた錨に
-    // 3200 年の終わりを書いて終わる（結合で消える地物は、居なくなる区間だけ自分の系列から切る。B218）。
-    // 直す前は、2 国の履歴に中身の無い 3200 年の錨を足していたので、3 本増えていた。
+    // 増えるのは、結合した国の 1 本だけ。消える 2 国の履歴には 3200 年の歴史の錨を足さず、その年に
+    // 有効だった歴史の錨に 3200 年の終了年を書いて終わる（結合で消える地物は、なくなる区間だけ自分の
+    // 履歴から外す。B218）。修正前は、2 国の履歴に内容のない 3200 年の歴史の錨を足していたので、3
+    // 本増えていた。
     expect(anchorCount(afterMerge) - anchorCount(afterSplit)).toBe(merge.shapeOrMembers.length);
     expect(merge.shapeOrMembers.length).toBe(1);
     for (const gone of [ete, teren]) {

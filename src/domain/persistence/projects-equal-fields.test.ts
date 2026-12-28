@@ -1,9 +1,8 @@
-// プロジェクト同士の比べ（projectsEqual）が、設定・背景地図・画面設定・
-// 吸着の書き置き・選択対応のどの欄の違いも見落とさないことを固定する。
-// 条件を反転・等号を外す変更を1つずつ試す検査（変異検査）で、既存の検査が
-// 落とせなかった所だけを足したもの。本体の動きは変えていない。
-// ここが欄を見落とすと、保存と読み込みの往復でその欄が落ちても
-// 「同じ」と判定してしまい、往復の検査が素通りする。
+// プロジェクト同士の比較（projectsEqual）が、設定・背景地図・画面設定・吸着の書き置き・
+// 選択対応のどの欄の違いも見落とさないことを固定する。条件の反転や等号の削除を 1 つずつ試す検査
+// （変異検査）で、既存の検査が検出できなかった箇所だけを追加したもの。本体の挙動は変えていない。
+// ここが欄を見落とすと、保存と読み込みの往復でその欄が欠けても「同じ」と判定してしまい、往復の
+// 検査が素通りする。
 
 import { describe, expect, it } from 'vitest';
 
@@ -101,7 +100,7 @@ describe('projectsEqual は欄ごとの違いを見る', () => {
     }
   });
 
-  it('画面設定の各欄の違いと、節そのものの有無', () => {
+  it('画面設定の各欄の違い', () => {
     const base = baseProject();
     const changes: readonly Partial<UiSettings['project']>[] = [
       { projectName: 'h' },
@@ -126,22 +125,6 @@ describe('projectsEqual は欄ごとの違いを見る', () => {
       const uiSettings: UiSettings = { project: { ...UI_PROJECT, ...change } };
       expect(projectsEqual(base, { ...base, uiSettings }), JSON.stringify(change)).toBe(false);
     }
-    const withoutUi: DomainProject = {
-      histories: base.histories,
-      settings: base.settings,
-      baseMap: base.baseMap,
-      snapMarks: [{ at: timePointYear(10), from: asVertexId('v-from'), to: asVertexId('v-to') }],
-      selectionRenames: [
-        {
-          ownerFeatureId: asFeatureId('leaf-a'),
-          at: timePointYearMonth(10, 6),
-          from: asVertexId('v-from'),
-          to: asVertexId('v-to'),
-        },
-      ],
-    };
-    expect(projectsEqual(base, withoutUi)).toBe(false);
-    expect(projectsEqual(withoutUi, base)).toBe(false);
   });
 
   it('吸着の書き置きの各欄の違い', () => {

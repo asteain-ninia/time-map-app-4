@@ -245,7 +245,7 @@ function ringOnlyGainsMidEdge(
   return p === 0;
 }
 
-/** ドラッグの確定が、より新しい年の記録にも反映したこと。`added` は、辺への頂点の追加（それ以外は移動）。 */
+/** ドラッグの確定が、より新しい年の記録にも反映されたこと。`added` は、辺への頂点の追加（それ以外は移動）。 */
 export interface CarriedEdit {
   readonly from: TimePoint;
   readonly to: TimePoint;
@@ -291,8 +291,8 @@ export function resolvedVertexCarryForward(
     if (was?.kind !== FEATURE_KIND.Leaf || now?.kind !== FEATURE_KIND.Leaf) return true;
     const prior = verticesAt(before, at);
     const next = verticesAt(after, at);
-    // 吸着・辺への追加は頂点の番号・共有も意味を持つ。それ以外の移動だけ、解決のための
-    // 再採番で同じ輪郭に戻った形を反映なしと読む。
+    // 吸着・辺への追加は頂点の番号・共有も意味を持つ。それ以外の移動だけ、解決のための再採番で同じ
+    // 輪郭に戻った形を反映なしと見なす。
     return explicitTopologyEdit
       ? !sameLeafShape(was, prior, now, next)
       : !sameLeafCoordinates(was, prior, now, next);
@@ -300,9 +300,9 @@ export function resolvedVertexCarryForward(
 }
 
 /**
- * 頂点や面を移動して確定したときに添える文言。直接の確定と重なりの解決を通った確定が同じ関数を
- * 通るため、表示内容が揃う。`carried` は後の年の記録へ引き継いだ本数であり、
- * 引き継ぎが無ければ null。
+ * 頂点や面を移動して確定したときに添える文言。直接の確定と重なりの解決を経た確定が同じ関数を
+ * 通るため、表示内容が揃う。`carried` はより新しい年の記録へ引き継いだ本数であり、引き継ぎが
+ * 無ければ null。
  */
 export function editCommitNote(
   aggregate: AggregateMoveResult | null,

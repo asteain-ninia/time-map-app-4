@@ -34,10 +34,10 @@ export interface FeatureDisplayMeta {
   /** U08 derived hierarchy depth (最上位=0). `null` when undefined/not an area. */
   readonly depth: number | null;
   /**
-   * 種別（FR-40 の種別ラベル。「島国」「州」など利用者が付ける札）。増分 4 の
-   * 「表示 ▾」の 3 トグルが見る軸で、**点/線/面 の `kind` とは別物**である
-   * （設計書 §H.1 の用語表がそう書き分けている）。付いていなければ空文字、
-   * 呼び出し側が渡さなければ「札なし」と同じ扱いにする。
+   * 種別（FR-40 の種別ラベル。「島国」「州」など利用者が付けるラベル）。増分 4 の「表示 ▾」の 3
+   * つのトグルが判定に使う項目で、**点/線/面 の `kind` とは別物**である（設計書 §H.1 の用語表で
+   * 区別している）。付いていなければ空文字、呼び出し側が渡さなければ「ラベルなし」と同じ
+   * 扱いにする。
    */
   readonly kindLabel?: string;
 }
@@ -67,8 +67,8 @@ function passesKind(state: FilterState, meta: FeatureDisplayMeta): boolean {
 }
 
 /**
- * 種別（札）の「隠す」トグルを通るか（増分 4）。札が空の地物はどのトグルにも
- * 当たらない（教訓 5.18: 空かどうかは長さで決める）。
+ * 種別（ラベル）の「隠す」トグルを通過するか（増分 4）。ラベルが空の地物はどのトグルの
+ * 対象にもならない（教訓 5.18: 空かどうかは長さで判定する）。
  */
 function passesKindLabel(state: FilterState, meta: FeatureDisplayMeta): boolean {
   const label = meta.kindLabel ?? '';
@@ -92,7 +92,7 @@ function passesDepth(state: FilterState, meta: FeatureDisplayMeta): boolean {
 
 /**
  * Is the feature emphasized by a channel OTHER than the per-feature `emphasizedIds` set —
- * i.e. the 種別軸 / 深度軸 (or the legacy per-feature override flag)?
+ * i.e. the 種別軸 / 札 / 深度軸?
  *
  * This is the HALF of the emphasis judgement that the右クリック「この地物を強調」/「強調を
  * 解除」item CANNOT change: that item writes `emphasizedIds` only. The context menu asks
@@ -108,17 +108,14 @@ export function isEmphasizedByOtherAxis(
   if (state.emphasizedKinds.has(kindAxisOf(meta.kind))) return true;
   const label = meta.kindLabel ?? '';
   if (label.length > 0 && state.emphasizedKindLabels.has(label)) return true;
-  if (
+  return (
     state.emphasizedDepth !== null &&
     meta.depth !== null &&
     meta.depth >= state.emphasizedDepth
-  ) {
-    return true;
-  }
-  return state.individual.get(meta.id)?.emphasized === true;
+  );
 }
 
-/** Is the feature emphasized by ANY active emphasis (set / kind / depth / override)? */
+/** Is the feature emphasized by ANY active emphasis (set / kind / 札 / depth)? */
 function isEmphasized(state: FilterState, meta: FeatureDisplayMeta): boolean {
   return state.emphasizedIds.has(meta.id) || isEmphasizedByOtherAxis(state, meta);
 }
@@ -219,22 +216,3 @@ export function hiddenReasonOf(
   if (!passesDepth(state, meta)) return HIDDEN_REASON.Depth;
   return null;
 }
-
-/**
- * Resolve a whole batch and return only the VISIBLE features' resolutions, in
- * input order. This is the search母集合 / draw母集合 source (single judgement):
- * search.ts filters its candidates to ids appearing here.
- */
-export function resolveVisible(
-  state: FilterState,
-  features: readonly FeatureDisplayMeta[],
-  presentAtTime: (id: FeatureId) => boolean,
-): ResolvedFeatureDisplay[] {
-  const out: ResolvedFeatureDisplay[] = [];
-  for (const meta of features) {
-    const resolved = resolveFeatureDisplay(state, meta, presentAtTime(meta.id));
-    if (resolved.visible) out.push(resolved);
-  }
-  return out;
-}
-

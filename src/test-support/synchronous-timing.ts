@@ -19,9 +19,10 @@ export function sampleSynchronous(run: () => void): SynchronousSample {
   return { wallMs, cpuMs: (used.user + used.system) / 1000 };
 }
 
-/** 同じ処理を暖機・測定する。呼び手が毎回の入力と覚えの条件を揃える。
- * Windows のスレッド CPU 時計は粗いことがある。7 回なら 7 回を連続する 1 標本として測り、
- * 量子化の低い側を 1 回だけ拾う最小値ではなく、全処理の平均を読む。
+/**
+ * 同じ処理をウォームアップしたうえで測定する。呼び出し元が毎回の入力とキャッシュの条件を揃える。
+ * Windows のスレッド CPU クロックは粒度が粗いことがある。7 回なら 7 回を連続する 1 標本として
+ * 測定し、量子化の低い側を 1 回だけ拾う最小値ではなく、全処理の平均値を使う。
  */
 export function measureSynchronous(run: () => void, warmups: number, rounds: number): SynchronousSample {
   for (let i = 0; i < warmups; i++) run();
@@ -31,8 +32,8 @@ export function measureSynchronous(run: () => void, warmups: number, rounds: num
 }
 
 /**
- * もともとの時間の上限は変えない。実行待ちを含む経過時間と CPU の実行時間は
- * 同じ連続標本から読み、全回の費用を回数で割る。0・不正な CPU 時計は合格の根拠にしない。
+ * もともとの時間の上限は変えない。実行待ちを含む経過時間と CPU の実行時間は同じ連続サンプルから
+ * 取得し、全回の合計時間を回数で割る。0 や不正な CPU 時間は合格の根拠にしない。
  */
 export function averageSynchronousCost(sample: SynchronousSample, rounds: number): number {
   if (!Number.isSafeInteger(rounds) || rounds <= 0) return Infinity;

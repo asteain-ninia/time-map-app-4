@@ -23,8 +23,8 @@ import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
 /**
- * 名前の欄に打った名前・種別（B491）。確定が重なりで止まり、点を打つ局面へ戻るときに道具が持ち越す。名前の欄は
- * 局面が変わると外れるので、保存に渡された値から覚え、もう一度確定して欄が開いたら入れ直す。
+ * 名前欄に入力した名前・種別（B491）。確定が重なりで止まり、点を打つ状態へ戻るときにツールが引き継ぐ。名前欄は
+ * 状態が変わると閉じられるため、保存に渡された値から保持し、もう一度確定して欄が開いたら再入力する。
  */
 export interface TypedFields {
   readonly name: string;
@@ -48,8 +48,8 @@ export interface AddDraftPrompt {
   /** どの道具の確定か（面のときだけ親領域を聞く＝FR-77）。 */
   readonly tool: AddToolKind;
   /**
-   * 上位領域の候補（面のときだけ）。**その年に居る面をそのまま並べる（絞らない）**
-   * ―― 離れた場所にある子を持つ上位領域も選べる必要があるため（FR-77）。
+   * 上位領域の候補（面のときだけ）。**その年に存在する面をそのまま並べる（絞らない）**。離れた
+   * 場所にある子を持つ上位領域も選べる必要があるため（FR-77）。
    */
   readonly parentCandidates: readonly ParentCandidate[];
   /**
@@ -77,8 +77,8 @@ export interface AddDraftPrompt {
    */
   readonly showParent?: boolean;
   /**
-   * 名前・種別の欄の最初の中身（B491）。保存が重なりで止まった・断られた後に点を打つ局面へ戻り、
-   * もう一度確定して欄を開いたとき、前に打った内容を入れ直す。省略時は空。
+   * 名前・種別欄の初期値（B491）。保存が重なりで止まった場合や拒否された後に、点を打つ状態へ戻り、
+   * もう一度確定して欄を開いたとき、直前に入力した内容を入れ直す。省略時は空。
    */
   readonly initialName?: string;
   readonly initialKindLabel?: string;
@@ -109,8 +109,8 @@ export interface AddDraftPrompt {
 export type AddDraftListener = (prompt: AddDraftPrompt | null) => void;
 
 /**
- * 入力待ちを 1 つだけ持つ極小 pub/sub。**変化が無ければ通知しない**（同じ値を毎レンダー
- * 押し込んでも購読者は動かない ―― `useSyncExternalStore` は同一性で再レンダーを決める）。
+ * 入力待ちを 1 つだけ持つ極小の pub/sub。**変化が無ければ通知しない**（同じ値を毎レンダー渡しても
+ * 購読側は再レンダーされない。`useSyncExternalStore` は同一性で再レンダーを判定する）。
  */
 export class AddDraftStore {
   private prompt: AddDraftPrompt | null = null;
@@ -145,8 +145,8 @@ export class AddDraftStore {
   }
 
   /**
-   * 入力待ちを差し替える（`null` で「待っていない」へ戻す）。**中身が同じなら何もしない**
-   * ので、道具が毎レンダー同じ値を押し込んでも購読者は再レンダーしない。
+   * 入力待ちを差し替える（`null` で「待っていない」へ戻す）。**中身が同じなら何もしない**ので、
+   * ツールが毎レンダー同じ値を渡しても購読側は再レンダーされない。
    */
   set(next: AddDraftPrompt | null): void {
     if (samePrompt(this.prompt, next)) return;

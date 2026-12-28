@@ -109,8 +109,8 @@ test.describe('B114: 「選択」の動き', () => {
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(0);
 
       const before = await projectStats(page);
-      // 隅（頂点の上）と、上の辺の中点（頂点の足し口があった所）を順に押す。辺に頂点が足されるのは
-      // その面を選んでいるときなので、面を選び直してから押す。
+      // 隅（頂点の上）と、上の辺の中点（頂点を追加できる位置）を順にクリックする。辺に頂点が
+      // 追加されるのはその面を選んでいるときなので、面を選び直してからクリックする。
       const [ax, ay] = face.corners[0]!;
       const [bx, by] = face.corners[1]!;
       await page.mouse.click(ax, ay);
@@ -190,7 +190,8 @@ test.describe('B114: 「選択」の動き', () => {
       expect(await selectedVertexIds(page)).toEqual([]);
       await expect(page.getByTestId('app-active-vertex')).toHaveText('');
 
-      // 頂点が残っていれば Delete は頂点を消す。いまは地物の削除の確認へ進み、やめれば何も変わらない。
+      // 頂点が残っていれば Delete は頂点を削除する。この状態では地物の削除の確認へ進み、
+      // キャンセルすれば何も変わらない。
       const before = await projectStats(page);
       await page.keyboard.press('Delete');
       await expect(page.getByTestId('delete-impact')).toBeVisible();
@@ -257,8 +258,9 @@ test.describe('B114: 「選択」の動き', () => {
 });
 
 /**
- * 「選択」へ持ち替えたあと、見えない頂点が残っていないことを見る。残っていると Delete が頂点を消す
- * 板を出し、Escape に頂点を外すだけの段が余分に残る（B114 の検証で見つけた形）。
+ * 「選択」へ切り替えたあと、見えない頂点が残っていないことを確認する。残っていると Delete で頂点を
+ * 削除する確認画面が出て、Escape でも頂点の選択を外すだけの段階が余分に残る（B114 の検証で見つけた
+ * 挙動）。
  */
 async function expectNoHiddenVertexOnSelectTool(page: Page, faceId: string): Promise<void> {
   await page.getByTestId('tool-edit.select').click();

@@ -33,6 +33,7 @@ import { projectsEqual } from './serialize';
 import { checkConsistency, INCONSISTENCY, type Inconsistency } from './consistency';
 import { applyRepair, repairOptionsFor, REPAIR_OPTION } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
+import { DEFAULT_UI_SETTINGS } from './fixtures';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -47,6 +48,7 @@ function emptyProject(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -249,9 +251,9 @@ describe('FR-37 直轄領 materialisation repair — single anchor', () => {
   it('直轄領の地物の id は新しく、外周の輪は元の面の輪の id を引き継ぎ（B683）、下位領域の所の穴の輪は新しい id。頂点は同じ座標にある元の面と下位領域の頂点を使い、中に収まる下位領域では新しく振らない', () => {
     const { project } = leafWithChildProject();
     const idsBefore = rawIds(project);
-    // 元の頂点の座標（B39 の手直し 2 回目 / 検証 2-4: 分け残しは元の面の外周の頂点 id を座標の一致で
-    // 引き継ぐ ―― 隣との共有を切らない。B192（2026-11-08）からは子との境の頂点も子の id を引き継ぐので、
-    // 親の中に収まる子では新しく採番する頂点は無い）。
+    // 元の頂点の座標（B39 の修正 2 回目 / 検証 2-4: 分け残しは、隣との共有を切らないよう元の面の外周の頂点
+    // id を座標の一致で引き継ぐ。B192（2026-11-08）からは子との境の頂点も子の id を引き継ぐため、親の中に
+    // 収まる子では新しく採番する頂点はない）。
     const coordBefore = new Map<string, string>();
     for (const h of project.histories) {
       for (const e of h.series.entries) {

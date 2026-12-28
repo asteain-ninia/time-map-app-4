@@ -23,7 +23,7 @@ import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { createIdGeneratorState } from '../id-generator';
 import type { FeatureId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import { checkBeforeSave } from '../persistence/pre-save';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
@@ -41,8 +41,8 @@ const calendar = getCalendar('gregorian');
 const MOVE_YEAR = 1200;
 
 /**
- * 集約地物 P と子 a・b・c が、どれも 1000 年・1200 年に自分の歴史の錨を持つ（ファイルを開いた後の形。B58）。
- * 外に最上位の末端 Q と、関係の無い末端 Z を置く。
+ * 集約地物 P とその子 a・b・c が、いずれも 1000 年・1200 年に自身の歴史の錨を持つ（ファイルを読み込んだ後の
+ * 状態。B58）。ほかに最上位の末端地物 Q と、無関係な末端地物 Z を配置する。
  */
 function nestedRoot(): DomainProject {
   const entries = [1000, MOVE_YEAR].map((year) => {
@@ -80,7 +80,7 @@ function nestedRoot(): DomainProject {
       },
     },
   ];
-  return { histories: eachInOwnSeries(histories, calendar), settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories: eachInOwnSeries(histories, calendar), settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 /** その時刻に効いている地物と頂点（全系列の束）。 */
@@ -288,8 +288,9 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
 
 describe('集約地物の記録を落とすのは、どの年にも子が居ないときだけ', () => {
   /**
-   * 連邦 F の錨は 1100 年から（開始年を前へ直した形）。子 a・b は 1200 年から F の子
-   * （自分の系列）。関係の無い Z と W を置く。F の錨の始まりの時刻（1100 年）には子が居ない。
+   * 連邦 F の歴史の錨は 1100 年から始まる（開始年をより古い年へ変更した状態）。子 a・b は 1200
+   * 年から F の子となる（独立した系列）。無関係な Z と W を配置する。F の錨の開始時点（1100 年）
+   * には子が存在しない。
    */
   function federationStartedEarly(): DomainProject {
     const a = leafTile('a', 0, 0, 10, 10);
@@ -328,7 +329,7 @@ describe('集約地物の記録を落とすのは、どの年にも子が居な�
         },
       },
     ];
-    return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
   }
 
   it('区間の途中から子が居る連邦は、関係の無い地物を消しても消えない（反証 #3 H1b）', () => {
@@ -337,7 +338,8 @@ describe('集約地物の記録を落とすのは、どの年にも子が居な�
     expect(after.histories.some((h) => h.featureId === fid('F'))).toBe(true);
     expect(parentAt(after.histories, fid('a'), 1200)).toBe(fid('F'));
     expect(parentAt(after.histories, fid('b'), 1300)).toBe(fid('F'));
-    // 影響の一覧も「自動で消える」と言わず、判定も通す（削除の前からある形を削除のせいにしない）。
+    // 影響一覧でも「自動で消える」とは判定せず、チェックも通過する（削除前から存在する状態を削除が
+    // 原因とみなさない）。
     expect(cascadeOfDeleting(root.histories, fid('Z')).autoRemovedIds).not.toContain(fid('F'));
     expect(verdictOfDeleting(root.histories, fid('Z')).kind).toBe(DELETE_VERDICT.Allowed);
   });
@@ -396,6 +398,7 @@ it('一部の年から居なくなる集約地物は、上位領域を指した�
       history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
       history('c', [{ year: 1000, features: [c.feature], vertices: c.vertices }]),
     ],
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
   const after = deleteOrThrow(root, fid('b'));
@@ -432,7 +435,7 @@ describe('B308: 持ち主と錨の id に区切りの文字が入っても別の
       },
       { featureId: fid('T'), series: { entries: [entry('anchor-T', [target.feature], target.vertices)] } },
     ];
-    const out = deleteOrThrow({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP }, fid('T')).histories;
+    const out = deleteOrThrow({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS }, fid('T')).histories;
     const u = out
       .flatMap((h) => h.series.entries)
       .flatMap((e) => e.anchor.snapshot.features)
@@ -469,7 +472,7 @@ describe('B294: 年によって別の上位領域の唯一の下位領域であ�
       history('A', [{ year: 3000, features: [a.feature], vertices: a.vertices }]),
       history('B', [{ year: 3000, features: [b.feature], vertices: b.vertices }]),
     ];
-    const root: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    const root: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
 
     const after = deleteOrThrow(root, fid('T'));
@@ -507,7 +510,7 @@ describe('B361: 同じ持ち主の系列が 2 本あるとき、削除の判定�
       history('dup', [{ year: 1000, features: [dupSecond.feature], vertices: dupSecond.vertices }]),
       history('Z', [{ year: 1000, features: [z.feature], vertices: z.vertices }]),
     ];
-    const root: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    const root: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     const afterDup = deleteOrThrow(root, fid('dup'));
     expect(afterDup.histories.map((h) => h.featureId)).toEqual([fid('Z')]);
     const afterZ = deleteOrThrow(root, fid('Z'));

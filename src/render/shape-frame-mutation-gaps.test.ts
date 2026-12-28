@@ -72,6 +72,15 @@ describe('面の層: 使い回すかどうかの境目', () => {
     expect(reuseShift(last, zoomed, at(0, 1 + 2 / 256))).toBeNull();
   });
 
+  it('選んだ面の下に敷く白い線だけが変わっても使い回さない', () => {
+    const halo = (color: string, widthPx: number): PolygonShapePrimitive => ({ ...shape, strokeHalo: { color, widthPx } });
+    const white = halo('白', 5.5);
+    expect(reuseShift(frame([white]), CAMERA, frame([halo('白', 5.5)]))).toEqual({ dx: 0, dy: 0 });
+    for (const [before, after] of [[shape, white], [white, shape], [white, halo('赤', 5.5)], [white, halo('白', 8)]] as const) {
+      expect(reuseShift(frame([before]), CAMERA, frame([after]))).toBeNull();
+    }
+  });
+
   it('残る範囲にかかる面が片方にだけ増えた・消えたら使い回さない', () => {
     const other = square(5, 5, '別の色');
     expect(reuseShift(frame([shape]), CAMERA, frame([shape, other]))).toBeNull();

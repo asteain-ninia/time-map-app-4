@@ -69,8 +69,8 @@ export function SurveyControls<S>(props: SurveyControlsProps<S>): JSX.Element {
           if (survey.active) {
             store.getState().surveyDisable();
           } else {
-            // 測量を始めると道具が外れる。描きかけ・素性の入力があれば
-            // 先に聞き、［破棄する］と答えられて初めて始める（B406）。
+            // 測量を始めると道具が外れる。描きかけ・素性の入力があれば先に確認し、［破棄する］が
+            // 選ばれて初めて始める（B406）。
             store.getState().runAfterDraftSettled(() => store.getState().surveyEnable(), false, 'action');
           }
         }}
@@ -244,11 +244,10 @@ export function SurveyMeasurementPanel<S>(
 // --- 線の凡例（増分 8C / N-52）---------------------------------------------
 
 /**
- * 距離のラベルに、地図に描いている測量の線 1 本ぶんの見本を **下線として**引く。
- * 色・太さ・破線の刻みは描画と同じ `DEFAULT_SURVEY_STYLE` から取り（写しの値を持たない
- * ―― 教訓 5.29）、CSS の変数で渡す（線を描くのは `survey.css` の
- * `.survey-controls__legend`）。ラベルの文字はそのまま ―― 距離の観測
- * （`survey-*-distance` の文字列）も、読み取りの幅も変わらない。
+ * 距離のラベルに、地図に描いている測量の線 1 本ぶんの見本を **下線として**引く。色・太さ・破線
+ * パターンは描画と同じ `DEFAULT_SURVEY_STYLE` から取得し（値を複製しない。教訓 5.29）、CSS の変数で
+ * 渡す（線を描くのは `survey.css` の`.survey-controls__legend`）。ラベルの文字はそのままにする。
+ * 距離の観測（`survey-*-distance` の文字列）も、読み取りの幅も変わらない。
  */
 function LegendLabel(props: {
   readonly testId: string;

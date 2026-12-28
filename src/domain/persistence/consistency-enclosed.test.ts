@@ -1,7 +1,7 @@
-// 集約地物の中の、どの下位領域にも属さない所（囲まれた外国の土地・最上位の面・誰も居ない所）は隙間と数えない
-// （所有者の答え 2026-12-11 の問 6・仮決定 25。要件 FR-39 の書き直し）。集約地物の形は下位領域の和なので、和の中の穴は
-// 正しい記録として扱う。読み込みの検査（データ整合性チェック）・全部の年から削除の判定・所属変更の提案のどれも、
-// この形を食い違いと言わない（言うと、確定も保存も通るのに開き直すと修復を聞かれる。問 19）。
+// 集約地物の中の、どの下位領域にも属さない領域（囲まれた外国の土地・最上位の面・誰もいない場所）は隙間と数えない
+// （所有者の回答 2026-12-11 の問 6・仮決定 25。要件 FR-39 の書き直し）。集約地物の形は下位領域の和なので、和の中の
+// 穴は正しい記録として扱う。読み込み時の検査（データ整合性チェック）・全部の年からの削除の判定・所属変更の
+// 提案のいずれも、この形を食い違いと判定しない（判定すると、確定も保存も通るのに開き直すと修復を求められる。問 19）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -16,7 +16,7 @@ import { asFeatureId } from '../ids';
 import { createVertexStore, type Vertex } from '../vertex';
 
 import { checkConsistency } from './consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import type { FeatureHistory } from './serialize';
 
 type Tile = { feature: Feature; vertices: Vertex[] };
@@ -36,7 +36,7 @@ function grid(parentOf: (col: number, row: number) => string | undefined): Tile[
 const isCenter = (col: number, row: number) => col === 1 && row === 1;
 
 function project(histories: FeatureHistory[]) {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 function tileHistory(t: Tile, end?: number): FeatureHistory {

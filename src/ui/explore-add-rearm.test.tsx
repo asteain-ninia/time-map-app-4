@@ -1,4 +1,4 @@
-// 探索台本の構え直しで、案内なしに道具を押し直してよい場合と、確認が要る場合を実Appで区別する。
+// 探索台本の再設定で、案内なしにツールを押し直してよい場合と、確認が必要な場合を実 App で区別する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

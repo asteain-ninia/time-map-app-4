@@ -73,9 +73,9 @@ export {
   buttonFromButtonsMask,
 } from './PointerDispatcher';
 
-// U24 の完了トリガー配線: ポインター入力から U24 のドラッグセッション（`beginDrag` / `updateDrag` /
-// `confirmRelease`）を駆動する具体的な `EditSessionPort` 実装。
-// 確定処理が UI から到達可能になるようにする（受け入れ基準 9 / 教訓 5.7）。
+// U24 の完了トリガーの配線: ポインター入力から U24 のドラッグセッション（`beginDrag` / `updateDrag`
+// / `confirmRelease`）を駆動する具体的な `EditSessionPort` 実装。確定処理を UI から
+// 実行できるようにする（受け入れ基準 9 / 教訓 5.7）。
 export {
   type EditSessionAdapterDeps,
   createEditSessionPort,

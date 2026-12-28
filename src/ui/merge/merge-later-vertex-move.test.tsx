@@ -30,6 +30,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -52,6 +53,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -102,8 +104,8 @@ function idPorts(): ShapeToolIdPorts {
 }
 
 describe('後の年に動かした境の角と、それより前の年の結合', () => {
-  // 画面と同じ判定で、後の年の錨が同じ id を別の座標で持つ角 (10,10) だけを新しい id に作り直す（直す前は確定は
-  // 通るが、結果の地物の角が付いて行かず T00 との共有が 2500 年で切れていた）。
+  // 画面と同じ判定で、より新しい年の歴史の錨が同じ id を別の座標で持つ角 (10,10) だけを新しい id に作り直す
+  // （直す前は確定は通るが、結果の地物の角が追従せず、T00 との共有が 2500 年で切れていた）。
   it('2500 年に角を (10,12) へ動かした後で 2000 年に T10・T20 を結合しても確定し、結果の地物の 2500 年の角は (10,12) で T00 と共有する', () => {
     const t00 = leafTile('T00', 0, 0, 10, 10);
     const t10 = leafTile('T10', 10, 0, 10, 10, undefined, [t00]);

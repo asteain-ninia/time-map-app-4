@@ -59,7 +59,10 @@ const A: LeafFeature = createLeafFeature(asFeatureId('A'), ATTRIBUTES, COLOR, cr
 ]));
 const world = (): DomainRoot => project([hist('A', [{ year: 1000, features: [A], vertices: BODIES }])]);
 
-/** 画面の真似: 確定済みの根を 1 つ持ち、番号を通しで振る。重なりを聞かれたら、後から描いた・できた地物を残す。 */
+/**
+ * 画面の動作のシミュレーション: 確定済みのルートを 1 つ持ち、番号を通しで振る。重なりの解決を求められたら、後から
+ * 描いた地物や新しくできた地物を残す。
+ */
 class Session {
   root: DomainRoot;
   private n = 0;
@@ -161,8 +164,8 @@ class Session {
     return this.commit(createLiveDrillBinding(this.access), toDrillEditProposal(drilled.proposal, drilled.anchorTime));
   }
   /**
-   * その年の A の輪（種類と座標。輪の並び・始まりの頂点・回る向きによらない）。居なければ空。`bends` なら、まっすぐな
-   * 辺の途中の頂点を入れない。
+   * その年の A の輪（種類と座標。輪の並び・始まりの頂点・回る向きによらない）。存在しなければ空。`bends` なら、
+   * まっすぐな辺の途中の頂点を入れない。
    */
   rings(year: number, bends = false): string[] {
     const store = verticesAt(this.root, Y(year));
@@ -212,7 +215,8 @@ describe('重なりの解決で削られた年にも、頂点の削除を反映�
       ['穴の頂点を 1 つ削除する', ['h2'], 3],
       ['穴の頂点をまとめて削除して、穴をなくす', ['h0', 'h1', 'h2', 'h3'], 2],
     ] as const) {
-      // 輪ごとなくす削除を反映するのは、写しのまま残っている輪だけ。削られた飛び地は次の検査で見る。
+      // 輪ごとなくす削除を反映するのは、写しのまま残っている輪だけ。削られた飛び地は次の検査で
+      // 確認する。
       if (box === EXCLAVE_CORNER && ids === EXCLAVE) continue;
       it(`${trimmed}: ${what}。1300 年の追加と 1150 年の削除の、どちらが先でも同じ地図になる`, () => {
         const trimFirst = new Session().add('B', 1300, cornersOf(box)).remove(1150, ids);
@@ -342,7 +346,7 @@ describe('直轄領を区間ごとに作っても、輪の id が年をまたい
   }
 
   // 帯 S が本土を西（m0・m3）と東（m1・m2）に分ける。角を削除してから分けると、斜めの辺を帯が切って別の形になるので、
-  // 操作の順ではなく、同じ片が続く年に反映されるかを見る。
+  // 操作の順ではなく、同じ片が続く年に反映されるかを確認する。
   const solid = withLeafShape(A, createShape(A.shape.rings.filter((ring) => ring.id !== asRingId('r-hole'))));
   const strip = (s: Session): Session => s.add('S', 1000, cornersOf([17, -5, 19, 45]), 'A');
   const plain = (): Session => new Session(project([hist('A', [1000, 1300].map((year) => ({
@@ -366,7 +370,8 @@ describe('直轄領を区間ごとに作っても、輪の id が年をまたい
   }
 
   it('下位領域の開始年を後ろへ動かして国が 1 枚の面に戻った年にも、国の頂点の削除を反映する', () => {
-    // 直轄領になっている間に飛び地の角を動かすので、戻した面は、前の 1 枚の面の形をそのまま使えない。
+    // 直轄領になっている間に飛び地の角を動かすので、戻した面は、以前の 1 枚の面の形をそのまま
+    // 使えない。
     const back = (s: Session): Session => {
       s.move(String(s.leafAt(1150)!.id), 1100, bodiesAt(verts([['e2', 62, 12]])).filter((v) => s.leafAt(1150)!.shape.rings.some((r) => r.vertexIds.includes(v.id))));
       return s.changeStart('Y', 1000, 1500);
@@ -705,7 +710,10 @@ describe('より新しい年に描いた飛び地と、重なりの解決で切�
   const SHRUNK = ['m0', 'm1', 'k', 'm3'];
   const ISLAND = ['m2', 'x1', 'x2', 'x3', 'x4'];
   const CORNERS: readonly Corner[] = [[50, 40], [50, 50], [38, 50], [38, 38]];
-  /** `year` 年に、本土の角 m2 を内側の k に替え、m2 を角に使う飛び地を描く。飛び地のほかの角は `corners`。渡さなければ、それより前の年の本土と少し重なる。 */
+  /**
+   * `year` 年に、本土の角 m2 を内側の k に替え、m2 を角に使う飛び地を描く。飛び地のほかの角は `corners`。
+   * 渡さなければ、より古い年の本土と少し重なる。
+   */
   const drawIsland = (s: Session, corners = CORNERS, year = 1300): Session => {
     const bodies = verts([['m2', 40, 40], ['k', 20, 30], ...corners.map(([lon, lat], i): Named => [`x${String(i + 1)}`, lon, lat])]);
     const leaf = s.leafAt(year)!;
@@ -787,8 +795,8 @@ describe('より新しい年に描いた飛び地と、重なりの解決で切�
 });
 
 describe('分かれた形が、より新しい年の歴史の錨にも続くとき（B684）', () => {
-  // 1400 年に改名した記録を持つ A を、1200 年に追加した帯が東西に分ける。1200 年と 1400 年の記録は別々に組み直すので、
-  // 元の id を持たない西の片の id は、年ごとに違う。
+  // 1400 年に改名した記録を持つ A を、1200 年に追加した帯が東西に分ける。1200 年と 1400 年の記録は別々に組み
+  // 直すので、元の id を持たない西側の部分の id は、年ごとに違う。
   const cut = (): Session => {
     const plain = withLeafShape(A, createShape(A.shape.rings.filter((ring) => ring.id !== asRingId('r-hole'))));
     const bodies = BODIES.filter((v) => !String(v.id).startsWith('h'));
@@ -833,11 +841,11 @@ describe('分かれた形が、より新しい年の歴史の錨にも続くと�
 });
 
 describe('入力の順番を入れ替えても同じ地図になる（B682）', () => {
-  // 削る面情報を 2 つと、削除する頂点を種から選び、3 つの操作の並べ替えの全部で、全部の年の地図を比べる。
-  // 削除する頂点の両隣までの三角形に、削る面情報が掛かる形は入れない（削りでできた角のどれを残すかが順番で変わる）。輪が 2 つに
-  // 分かれる形も入れない。まっすぐな辺の途中の頂点は比べない
-  // （削りは、残す地物の辺にも、削った地物の角を頂点として入れる。土地は変わらない）。輪をまるごと削除するのは、
-  // 削る面情報がその輪に掛からないときだけ（より新しい年から輪ごとなくすのは、写しのまま残っている輪だけ）。
+  // 削る面情報を 2 つと、削除する頂点を種から選び、3 つの操作の並べ替えすべてで、すべての年の地図を比べる。削除する
+  // 頂点の両隣までの三角形に、削る面情報が掛かる形は入れない（削りでできた角のどれを残すかが順番で変わる）。輪が 2
+  // つに分かれる形も入れない。まっすぐな辺の途中の頂点は比べない（削りは、残す地物の辺にも、削った地物の角を
+  // 頂点として入れる。土地は変わらない）。輪をまるごと削除するのは、削る面情報がその輪に掛からないときだけ（より
+  // 新しい年から輪ごとなくすのは、写しのまま残っている輪だけ）。
   const PLACES: readonly (readonly Box[])[] = [
     [[30, 30, 45, 45], [35, 33, 45, 38], [20, 35, 30, 45], [-5, -5, 3, 3], [22, 22, 28, 28], [12, 12, 20, 20], [7, 7, 12, 25]],
     [[57, 7, 65, 15], [53, -5, 57, 4], [45, -5, 52, 3], [56.5, 3, 65, 6], [45, -5, 65, 5], [30, 5, 45, 9], [25, -5, 45, 4]],

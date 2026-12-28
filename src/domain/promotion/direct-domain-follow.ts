@@ -60,8 +60,8 @@ function lookInSeries(parent: AnchorSeries, parentId: FeatureId, at: TimePoint, 
 }
 
 /**
- * 上位領域 `parentId` の、年 `at` の名前と色（自分の系列から引く。その年に居なければ undefined）。所属変更のダイアログが
- * 使い回す直轄領の名前を見せる所（`affiliation/preview.ts`）も、この 1 本で引く。
+ * 上位領域 `parentId` の、年 `at` の名前と色（自分の系列から取得する。その年に存在しなければ undefined）。所属変更の
+ * ダイアログが使い回す直轄領の名前を表示する所（`affiliation/preview.ts`）も、この関数で取得する。
  */
 export function parentLookAt(
   histories: readonly FeatureHistory[],
@@ -133,8 +133,8 @@ interface Piece {
 }
 
 /**
- * 直轄領の系列 `series`（持ち主 `ddId`）の、上位領域 `parentId` の直轄領として揃える記録を、上位領域の名前・色に揃える。
- * `parentBefore` は編集の前の上位領域の系列、`changeYears` は上位領域の名前・色が変わりうる年（古い順）。
+ * 直轄領の系列 `series`（持ち主 `ddId`）のうち、上位領域 `parentId` の直轄領に該当する記録を、上位領域の名前・色に
+ * 揃える。`parentBefore` は編集前の上位領域の系列、`changeYears` は上位領域の名前・色が変わりうる年（古い順）。
  * 変わらなければ同じ値を返す。
  */
 function syncSeries(
@@ -230,8 +230,8 @@ function syncSeries(
 }
 
 /**
- * 上位領域 `parentIds` の直轄領の名前・色を、上位領域のその年の名前・色に揃えた記録（このモジュールの頭の注記）。`before` は
- * 編集の前の記録（自動の塗り分けの色を残すかを決める）。変わらなければ同じ値を返す。純粋。
+ * 上位領域 `parentIds` の直轄領の名前・色を、上位領域のその年の名前・色に揃えた記録（このモジュールの先頭の注記）。
+ * `before` は編集前の記録（自動の塗り分けの色を残すかを決める）。変わらなければ同じ値を返す。純粋。
  */
 export function syncDirectDomainLooks(
   histories: readonly FeatureHistory[],

@@ -35,6 +35,7 @@ import { createLiveMergeBinding } from '../consistency-binding';
 import { mergeLaterNotice } from './merge-later-anchors-notice';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -58,6 +59,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -88,7 +90,8 @@ function presentAt(root: DomainProject, year: number, ids: readonly string[]): s
   return ids.filter((id) => at.has(id));
 }
 
-// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
+// その年の実効の上位領域を取得する（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き
+// 換えない）。
 function parentAt(root: DomainProject, year: number, id: string): string | undefined {
   const byId = byIdAt(root, year);
   const f = byId.get(id);
@@ -541,7 +544,8 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
   });
 
   it('形を無くした年の中身の無い錨（地物が載っていない）は、後の年の錨に数えない。結合の後もその年に現れない（B287）', () => {
-    // 郡 L は 3000 年に形を無くした（頂点の削除・最後の外周の削除の確定が、L の載っていない 3000 年の錨を残す）。
+    // 郡 L は 3000 年に形を無くした（頂点の削除・最後の外周の削除の確定が、L が含まれない 3000 年の歴史の錨を
+    // 残す）。
     const l = leafTile('L', 0, 0, 10, 10);
     const m = leafTile('M', 10, 0, 10, 10, undefined, [l]);
     const root = project([
@@ -625,7 +629,7 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     expect(presentAt(next, 1400, ['RES1'])).toEqual([]);
     expect(presentAt(next, 1499, ['RES1'])).toEqual([]);
     // N・R が利用者の操作で終わった年からは、州は最上位のまま（所有者の答え 2026-12-11）。
-    // 結果地物の下位領域は戻らないので、結果地物も居ないまま。
+    // 結果地物の下位領域は戻らないので、結果地物も存在しないまま。
     expect(presentAt(next, 1500, ['RES1', 'N'])).toEqual([]);
     expect(parentAt(next, 1500, 'P')).toBeUndefined();
     expect(parentAt(next, 1800, 'S')).toBeUndefined();
@@ -742,8 +746,8 @@ describe('結合: 審査の指摘（消える地物が後の年の錨で指し�
   });
 
   it('時間的飛び地の後に戻る: 国 N が 3400 年に国 R の下へ戻り、R が戻るのは 3500 年なら、N は 3400〜3500 年だけ最上位になる', () => {
-    // N（郡 P）は 3300 年に一度終わり、3400 年に R の下へ戻る（R の 3400 年の錨は下位領域が加わっただけ）。R（郡 S）は
-    // 3450 年に一度終わり、3500 年に改名して戻る。3200 年の合体で、R は 3450 年まで居なくなる。
+    // N（郡 P）は 3300 年に一度終わり、3400 年に R の下へ戻る（R の 3400 年の錨は下位領域が加わっただけ）。R（郡 S）
+    // は 3450 年に一度終わり、3500 年に改名して戻る。3200 年の合体で、R は 3450 年まで存在しなくなる。
     const pN = leafTile('P', 0, 0, 10, 10, 'N');
     const sR = leafTile('S', 10, 0, 10, 10, 'R', [pN]);
     const root = project([
@@ -770,8 +774,8 @@ describe('結合: 審査の指摘（消える地物が後の年の錨で指し�
 
 describe('結合: 再審査の指摘（時間的飛び地を挟んで戻る結合の主体の下位領域）', () => {
   it('国 R が 3500 年に戻り、3600 年に R の下の上位領域 Q が消えるなら、R の 3600 年の一覧からも Q を外す', () => {
-    // 国 R（州 S）は 3300 年に一度終わり、3500 年に改名して S と戻る。3600 年に上位領域 Q が R の下に入り、国 X（郡 X1）が
-    // Q の下へ入る。3200 年に隣り合う X と R を結合して最上位に置く。
+    // 国 R（州 S）は 3300 年に一度終わり、3500 年に改名して S と戻る。3600 年に上位領域 Q が R の下に入り、国 X（郡
+    // X1）が Q の下へ入る。3200 年に隣り合う X と R を結合して最上位に置く。
     const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
     const sR = leafTile('S', 10, 0, 10, 10, 'R', [x1]);
     const root = project([

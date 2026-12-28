@@ -20,7 +20,7 @@ import {
   repairOptionsFor,
   type Inconsistency,
 } from '../../domain/persistence/index';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
@@ -75,6 +75,7 @@ describe('修復の板: 上位領域にかかわる行', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const rows = buildRepairRows(checkConsistency(project, CAL), { project, calendar: CAL });
     expect(rows.map((r) => r.inconsistency.detail)).toEqual([NEVER_EXISTS_DETAIL.DirectDomain]);

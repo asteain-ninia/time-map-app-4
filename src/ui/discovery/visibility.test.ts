@@ -12,13 +12,11 @@ import {
   setIndividualHidden,
   setKindVisible,
   setOpacity,
-  type FilterState,
 } from './filter-state';
 import {
   DIM_OPACITY_FACTOR,
   isEmphasizedByOtherAxis,
   resolveFeatureDisplay,
-  resolveVisible,
   type FeatureDisplayMeta,
 } from './visibility';
 
@@ -29,8 +27,6 @@ const C = asFeatureId('C');
 function meta(id: FeatureId, kind: FeatureDisplayMeta['kind'], depth: number | null): FeatureDisplayMeta {
   return { id, kind, depth };
 }
-
-const present = (): boolean => true;
 
 describe('resolveFeatureDisplay (受け入れ基準1, 単一の解決判定 教訓 5.29)', () => {
   it('visible at full opacity by default', () => {
@@ -87,16 +83,6 @@ describe('resolveFeatureDisplay (受け入れ基準1, 単一の解決判定 教�
   });
 });
 
-describe('resolveVisible (検索・描画母集合, 教訓 5.3)', () => {
-  const features = [meta(A, 'point', null), meta(B, 'leaf', 5), meta(C, 'line', null)];
-
-  it('returns only visible features in input order', () => {
-    const state: FilterState = setDepthThreshold(DEFAULT_FILTER_STATE, 1); // hides B (depth 5)
-    const visible = resolveVisible(state, features, present);
-    expect(visible.map((r) => r.featureId)).toEqual([A, C]);
-  });
-});
-
 // FR-113 Phase 2 — 「個別チャネル以外で強調されているか」の単一判定 (compose の無効化根拠).
 //
 // 右クリックの強調/強調解除項目が書けるのは `emphasizedIds` だけ。種別/深度軸で既に強調されて
@@ -119,14 +105,6 @@ describe('isEmphasizedByOtherAxis — 個別集合を除いた強調チャネル
     const state = setEmphasizedDepth(DEFAULT_FILTER_STATE, 2);
     expect(isEmphasizedByOtherAxis(state, meta(A, 'leaf', 3))).toBe(true);
     expect(isEmphasizedByOtherAxis(state, meta(B, 'leaf', 1))).toBe(false);
-  });
-
-  it('individual[].emphasized も「別軸」(個別集合とは別チャネル)', () => {
-    const state: FilterState = {
-      ...DEFAULT_FILTER_STATE,
-      individual: new Map([[A, { hidden: false, emphasized: true }]]),
-    };
-    expect(isEmphasizedByOtherAxis(state, meta(A, 'point', null))).toBe(true);
   });
 
   it('強調判定は「個別集合 ∪ 別軸」— 二つの述語が同じ真実を分割している', () => {

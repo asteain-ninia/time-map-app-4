@@ -73,7 +73,7 @@ function applyEdit(histories: readonly FeatureHistory[], edit: Edit): readonly F
   return result.ok ? result.histories : null;
 }
 
-/** どの歴史の錨にも、その歴史の持ち主のほかの地物が載っていない。載っていれば、最初の 1 件を言う。 */
+/** どの歴史の錨にも、その歴史の持ち主以外の地物が含まれていない。含まれていれば、最初の 1 件を返す。 */
 function firstGuest(histories: readonly FeatureHistory[]): string | null {
   for (const h of histories) {
     for (const e of h.series.entries) {

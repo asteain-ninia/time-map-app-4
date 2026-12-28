@@ -85,32 +85,30 @@ export interface LaunchedApp {
 /** {@link launchApp} の追加指定（既定は何も足さない）。 */
 export interface LaunchOptions {
   /**
-   * Electron へ追加で渡す起動引数。表示倍率を変えた検査
-   * （`--force-device-scale-factor=1.25`）のように、**起動時にしか効かない条件**を
-   * 試すために開けてある。既定の起動は 1 つも足さない。
+   * Electron へ追加で渡す起動引数。表示倍率を変えたテスト（`--force-device-scale-factor=1.25`）
+   * のように、**起動時にしか効かない条件**を試すために用意してある。既定の起動では何も追加しない。
    */
   readonly extraArgs?: readonly string[];
   /**
-   * 子プロセスへ足す環境変数。`E2E_SAVE_AS_PATH`（名前を付けて保存の行き先を
-   * ネイティブダイアログ抜きで決める E2E 専用の脱出口）のように、**起動時にしか
-   * 効かない条件**を渡すために開けてある。既定は何も足さない。
+   * 子プロセスに追加する環境変数。`E2E_SAVE_AS_PATH`（名前を付けて保存の保存先を
+   * ネイティブダイアログなしで指定する E2E 専用の手段）のように、**起動時にしか効かない条件**を
+   * 渡すために用意してある。既定では何も追加しない。
    */
   readonly extraEnv?: Readonly<Record<string, string>>;
   /**
-   * 初回起動のガイドを **畳まない**。ガイドそのものを見る検査（本番の初回起動で
-   * 本当に出るか・地図に重なっていないか）のために開けてある。既定は畳む。
+   * 初回起動のガイドを **閉じない**。ガイドそのものを確認するテスト（本番の初回起動で本当に出るか・
+   * 地図に重なっていないか）のために用意してある。既定では閉じる。
    */
   readonly keepFirstRunGuide?: boolean;
 }
 
 export async function launchApp(options: LaunchOptions = {}): Promise<LaunchedApp> {
-  // 初回起動のガイド（FR-118 / 設計書 §H.3。増分 6）は **既定で出る**。既定の設定で
-  // 起動するたびに出るので、**launchApp の 1 か所で畳む** ―― spec ごとに畳む形にすると、
-  // 次に spec を足した人が忘れて「板の外を押したのに何も起きない」で悩む（増分 5 の
-  // 「板を先に閉じる」の申し送りと同じ型）。**「今後表示しない」ではなく「閉じる」**を
-  // 押す ―― 設定を書くと、設定そのものを見る検査が汚れる。
-  // 既定はここで終わる（検査ごとに起動し直す）。使い回しは E2E_LAUNCH_MODE を指定したときだけ
-  // （e2e/shared-launch.ts、開発ガイド §1.12）。
+  // 初回起動のガイド（FR-118 / 設計書 §H.3。増分 6）は **既定で表示される**。既定の設定で
+  // 起動するたびに出るので、**launchApp の 1 か所で閉じる** ―― spec ごとに閉じる形にすると、次に
+  // spec を足した人が忘れて「ダイアログの外を押したのに何も起きない」で悩む（増分 5 の「板を先に
+  // 閉じる」の申し送りと同じ型）。**「今後表示しない」ではなく「閉じる」**を押す ―― 設定を
+  // 書くと、設定そのものを確認する検査に影響する。既定はここで終わる（検査ごとに起動し直す）。使い
+  // 回しは E2E_LAUNCH_MODE を指定したときだけ（e2e/shared-launch.ts、開発ガイド §1.12）。
   const childEnv = childEnvFor(options);
   if (launchMode() === 'fresh') {
     const launched = await startElectron(options, childEnv);
@@ -214,8 +212,8 @@ function settleBeforeInput(page: Page): void {
 }
 
 /**
- * 窓の中身の大きさを変え、レイアウトが落ち着くまで待つ。画面の倍率によっては、丸めで 1px ずれる
- * （1366 を頼んで 1367 になる）。
+ * ウィンドウの表示領域の大きさを変え、レイアウトが落ち着くまで待つ。画面の倍率によっては、丸めで
+ * 1px ずれる（1366 を指定して 1367 になる）。
  */
 export async function resizeWindow(
   app: ElectronApplication,
@@ -427,10 +425,10 @@ export async function armVertexTool(page: Page): Promise<void> {
 }
 
 /**
- * 鍵を閉める（＝読むだけへ戻る）。追加/ナイフの入力層 (地図セル全面の透明な層) が
- * 外れるのを best-effort で待つ — 残っていると以後のタイムライン・ツールバーの
- * クリックを奪う。待ちきれなくても失敗にはせず、外れたかどうかを返す (探索用の spec は
- * {@link returnToViewModeRecording} で記録する)。
+ * 編集モードを終了する（＝閲覧モードへ戻る）。追加/ナイフの入力レイヤー（地図領域全面の透明な層）が
+ * 外れるのを可能な範囲で待つ。残っていると以降のタイムラインやツールバーのクリックを奪うため、
+ * 待ちきれなくても失敗にはせず、外れたかどうかを返す（探索用の spec は
+ * {@link returnToViewModeRecording} で記録する）。
  */
 export async function returnToViewMode(page: Page): Promise<boolean> {
   const lock = page.getByTestId('mode-view');
@@ -510,9 +508,9 @@ export function squareCorners(cx: number, cy: number, half: number): readonly Sc
 }
 
 /**
- * 追加モードに入り、面ツール (tool-add.area) を **新しい描画セッションで** 構える。
- * ツールボタンはトグルなので、前の確定後にまだ押されたままなら一度外してから押し直す
- * (押されたまま続けると前のドラフトを引き継ぐ)。入力層が可視になるまで待って返る。
+ * 追加モードに入り、面ツール（tool-add.area）を **新しい描画セッションで** 選択する。ツールボタンは
+ * トグルなので、前の確定後にまだ押されたままなら一度解除してから押し直す（押されたまま続けると前の
+ * 下書きを引き継ぐ）。入力レイヤーが表示されるまで待ってから戻る。
  */
 export async function armAddAreaTool(page: Page): Promise<void> {
   await enterAddMode(page);
@@ -520,21 +518,22 @@ export async function armAddAreaTool(page: Page): Promise<void> {
   await expect(areaTool).toBeVisible();
   if ((await areaTool.getAttribute('aria-pressed')) === 'true') {
     await areaTool.click(); // deselect → 前のセッションを捨てる
-    // 確定をやめて作成中へ戻った面が残っていると、捨てるかを聞かれる。答えるまで画面を覆う。
+    // 確定をやめて作成中に戻った面が残っていると、破棄するかの確認が表示される。回答するまで
+    // 確認画面が画面を覆う。
     await answerDraftDiscardIfAsked(page, 'yes');
   }
   await areaTool.click(); // select → 新しい描画セッション
   await expect(areaTool).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('add-input-layer')).toBeVisible();
-  // ボタンが押された見た目と入力層は、描き始めの準備が済む前（data-phase が idle の間）にも出る。その間の
-  // カーソルの移動は受け取られず、もう一度動かすまで吸着の予告が出ない。
+  // ボタンが押された見た目と入力レイヤーは、描き始めの準備が済む前（data-phase が idle の間）にも
+  // 表示される。その間のカーソル移動は受け取られず、もう一度動かすまで吸着の予告が表示されない。
   await expect(page.getByTestId('add-tool')).toHaveAttribute('data-phase', 'drawing');
 }
 
 /**
- * 構え済みの追加ツールの入力層へ頂点を 1 つずつ実クリックで打つ (D23: 本物の
- * ポインタ入力)。入力層が可視であることを先に確かめる — 未マウントの層への最初の
- * クリックが落ちるのを防ぐ。
+ * 選択済みの追加ツールの入力レイヤーへ頂点を 1 つずつ実クリックで配置する（D23: 本物のポインタ
+ * 入力）。未マウントの層への最初のクリックが失われるのを防ぐため、入力レイヤーが
+ * 表示されていることを先に確認する。
  */
 export async function placeVertices(page: Page, points: ReadonlyArray<ScreenPoint>): Promise<void> {
   await expect(page.getByTestId('add-input-layer')).toBeVisible();
@@ -543,9 +542,9 @@ export async function placeVertices(page: Page, points: ReadonlyArray<ScreenPoin
 
 export interface DrawFaceOptions {
   /**
-   * 頂点を打ったあと、隠しマーカー add-vertex-count が頂点数と一致することを確かめる
-   * (既定 true)。クリックが 1 つでも落ちると「完了」は押せても形が変わるので、ここで
-   * 早く・分かりやすく落とす。
+   * 頂点を配置したあと、隠しマーカー add-vertex-count が頂点数と一致することを確認する（既定
+   * true）。クリックが 1 つでも抜けると「完了」は押せても形が変わるので、ここで早く分かりやすく
+   * テストを失敗させる。
    */
   readonly assertVertexCount?: boolean;
   /** 完了後・保存前に、プロパティフォームの上位領域 (add-parent) を option の index で選ぶ。 */
@@ -553,18 +552,17 @@ export interface DrawFaceOptions {
   /** 完了後・保存前に、プロパティフォームの名前 (add-name) を入れる。 */
   readonly name?: string;
   /**
-   * 保存後、選択が新しい地物へ再解決される (app-active-feature が非空になる, 教訓 5.11)
-   * のを待つ (既定 true)。`toHaveText(/\S/)` は expect のタイムアウト (15s) で確実に
-   * 失敗する — bare `toPass()` はタイムアウト 0 で test の締切まで回り続ける。
+   * 保存後、選択が新しい地物へ切り替わる（app-active-feature が非空になる、教訓 5.11）のを待つ
+   * （既定 true）。`toHaveText(/\S/)` は expect のタイムアウト（15s）で確実に失敗する。素の
+   * `toPass()` はタイムアウト 0 のため、テスト全体の期限まで回り続ける。
    */
   readonly waitForSelection?: boolean;
 }
 
 /**
- * 構え済みの面ツールへ頂点を打ち、完了 → (上位領域・名前) → 保存 まで通す。
- * 返り値は確定した地物の id (`waitForSelection: false` のときは '')。
- * 面ツールは呼び出し側が {@link armAddAreaTool} で構えておく (描画途中で再度構えると
- * ドラフトがリセットされるため、ここでは構えない)。
+ * 選択済みの面ツールへ頂点を配置し、完了 → (上位領域・名前) → 保存 まで実行する。返り値は確定した
+ * 地物の id（`waitForSelection: false` のときは ''）。面ツールは呼び出し側が {@link armAddAreaTool}
+ * で事前に選択しておく（描画途中で再度選択すると下書きがリセットされるため、ここでは選択しない）。
  */
 export async function drawFace(
   page: Page,
@@ -663,8 +661,8 @@ export async function tryCommitSquareFace(
   await complete.click();
   const form = page.getByTestId('add-property-form');
   const rejected = page.getByTestId('add-rejected');
-  // 形の関門は Drawing に留まり、add-message に理由を出す。
-  // プロパティフォームに進んだのか、理由を出して止まったのか、実際の反応を待つ。
+  // 形の検証で通らなかった場合は Drawing に留まり、add-message に理由を表示する。
+  // プロパティフォームに進んだか、理由を表示して止まったかの結果を待つ。
   await expect.poll(async () => (await form.isVisible()) ||
     (await rejected.isVisible()) ||
     ((await page.getByTestId('add-input-layer').isVisible()) && (await readMessage()) !== ''),
@@ -711,8 +709,8 @@ export async function tryCommitSquareFace(
 }
 
 /**
- * 正方形の面を 1 つ確定する。うまくいかない所は異常として書き留めて続ける（探索用）。
- * 重なりの解決を求められたときの片付けは、呼び出し側が渡す。
+ * 正方形の面を 1 つ確定する。失敗した箇所は異常として記録して続ける（探索用）。重なりの解決を
+ * 求められたときの処理は、呼び出し側が渡す。
  */
 export async function commitSquareFaceRecording(
   page: Page,
@@ -746,8 +744,9 @@ export async function commitSquareFaceRecording(
     record('add-rejected', `add rejected before save: ${m}`);
   }
   await page.getByTestId('add-save').click();
-  // 追加の保存は 1 コマ遅れて走る（B39 の直しで進行表示を掛けた）。素性欄が閉じる（＝保存が
-  // 走り終えて、確定したか重なりの板で止まった）のを待ってから板の有無を見る。
+  // 追加の保存は 1 フレーム遅れて実行される（B39 の修正で進行表示を入れた）。素性欄が閉じる（＝
+  // 保存が終わって、確定したか競合解決ダイアログで止まった）のを待ってから、ダイアログの有無を
+  // 確認する。
   await page
     .getByTestId('add-property-form')
     .waitFor({ state: 'detached', timeout: 8000 })
@@ -796,8 +795,8 @@ export function besideSquareX(
 }
 
 /**
- * 入力層の中央に既定サイズ (~240×240 px) の正方形の面を 1 つ確定する。
- * 「とにかく面が 1 つ要る」spec の入口。中心・4 隅・id を返す。
+ * 入力層の中央に既定サイズ (~240×240 px) の正方形の面を 1 つ作成して確定する。面が 1 つ必要な
+ * テスト（spec）向けのヘルパ。中心・4 隅・id を返す。
  */
 export async function commitOneFace(page: Page): Promise<CommittedFace> {
   await armAddAreaTool(page);
@@ -1004,7 +1003,7 @@ export async function requestYear(page: Page, year: number): Promise<void> {
   await jumpControls(page).go.click();
 }
 
-/** 直接ジャンプの年の欄とボタン（押したままの検査はボタンへ合図を直接送るので、部品を返す）。 */
+/** 直接ジャンプの年入力欄とボタンを返す（長押しのテストではボタンにイベントを直接送るため、要素そのものを返す）。 */
 export function jumpControls(page: Page): { readonly year: Locator; readonly go: Locator } {
   return {
     // 完全一致で拾うのは、未指定のトグル（「直接ジャンプ 月 未指定」等）を拾わないため。
@@ -1083,8 +1082,8 @@ export interface ProjectStats {
 }
 
 /**
- * いま開いているプロジェクトの規模を読む (T-2 の隠し観測)。一覧の行は名前しか運ばず、頂点数は
- * 画面のどこにも出ないので、実データの規模を受け入れ条件にするにはこの口が要る。
+ * いま開いているプロジェクトの規模を取得する (T-2 の隠し観測)。一覧の行には名前しか含まれず、
+ * 頂点数は画面に表示されないため、実データの規模を受け入れ条件にするにはこの関数が必要。
  */
 export async function projectStats(page: Page): Promise<ProjectStats> {
   await page.waitForFunction(
@@ -1230,9 +1229,9 @@ export async function confirmReparentDialogIfOpen(page: Page): Promise<boolean> 
 }
 
 /**
- * `count` 件の合成地物を載せる（増分 4）。受け入れ条件の「**5,000 行の合成データで
- * 台帳の DOM ノードが 20 個以下**」を実アプリで測るための投入口で、読み込みと同じ
- * 1 本（reflect）を通る。`E2E_TEST=1` のときだけ生える（本番では何も無い）。
+ * `count` 件の合成地物を読み込む（増分 4）。受け入れ条件の「**5,000 行の合成データで台帳の DOM
+ * ノードが 20 個以下**」を実アプリで測るための関数で、通常の読み込みと同じ処理（reflect）を通る。
+ * `E2E_TEST=1` のときだけ公開される（本番環境には存在しない）。
  */
 export async function loadSyntheticProject(page: Page, count: number): Promise<void> {
   await page.waitForFunction(
@@ -1257,8 +1256,8 @@ export async function loadSyntheticProject(page: Page, count: number): Promise<v
 
 
 /**
- * 1 段に並ぶ道具の `data-testid`（レールの順）。**「測る」は別の軸**（`survey-toggle`）
- * なので入っていない ―― 入れると「鍵で灰色になるか」の検査が測るまで巻き込む。
+ * 1 段に並ぶツールの `data-testid`（レールの順）。**「測る」は別の軸**（`survey-toggle`）なので
+ * 含めていない。含めると「鍵で灰色になるか」のテストが「測る」まで対象にしてしまう。
  */
 export const ALL_TOOL_TESTIDS: readonly string[] = ALL_TOOLS.map((t) => `tool-${t}`);
 
@@ -1504,8 +1503,8 @@ export async function vertexHandlePositions(page: Page): Promise<WorldPos[]> {
 }
 
 /**
- * 増分 8A の手直し（GPT #3）: いま見ている年の **確定済みの** 地物 `featureId` が引いている頂点を
- * id → 座標で読む（`__E2E__.getCommittedVertices`）。頂点の印には id が無いので、
+ * 増分 8A の手直し（GPT #3）: 現在表示中の年の **確定済みの** 地物 `featureId` が参照している頂点を
+ * id → 座標の対応で取得する（`__E2E__.getCommittedVertices`）。頂点のマーカーには id が無いため、
  * 「どの頂点が動いたか」を id で照合するときに使う。
  */
 export async function committedVertices(
@@ -1550,7 +1549,10 @@ export function changedVertexIds(
 /** 地図に描いている 1 つの面の形（`__E2E__.getDrawnFeatureShapes` の値の 1 つ）: 片 → 環 → [経度, 緯度]。 */
 type DrawnPieces = readonly (readonly (readonly number[])[])[][];
 
-/** 描いた座標を同じ点と読む幅（度）。描画は経度を連続に直すので、目盛り（1e-7 度）より細かい揺れが出る。 */
+/**
+ * 描いた座標を同じ点とみなす許容誤差（度）。描画時は経度を連続値に補正するため、丸めの単位（1e-7 度）より
+ * 小さい誤差が生じる。
+ */
 const DRAWN_EPS = 1e-6;
 
 function sameDrawnPoint(p: readonly number[], q: readonly number[]): boolean {
@@ -1570,8 +1572,8 @@ function onDrawnEdge(p: readonly number[], a: readonly number[], b: readonly num
 }
 
 /**
- * 環 `after` が、環 `before` の頂点を同じ巡りで全部残し、間に辺の途中の点だけを足した形なら、足した点を返す。
- * そうでなければ、何が違うかを言う文を返す。
+ * 環 `after` が、環 `before` の頂点を同じ順序ですべて残し、間に辺の途中の点だけを追加した形なら、追加した点を
+ * 返す。そうでなければ、相違点を説明する文字列を返す。
  */
 function midEdgeAdditions(
   before: readonly (readonly number[])[],
@@ -1752,8 +1754,9 @@ export async function readControlMetrics(
       return 0.2126 * channel(c[0]) + 0.7152 * channel(c[1]) + 0.0722 * channel(c[2]);
     };
     /**
-     * 要素の文字の色と地が画面でどんな色になるかを、根から順に重ねて計算する。各段の `opacity` はその段の
-     * 中身全体を 1 つ下の段の絵へ混ぜる（`background` の透明度と `opacity` の両方を効かせる）。
+     * 要素の文字の色と背景が画面上でどの色になるかを、ルート要素から順に合成して計算する。各階層の
+     * `opacity` はその中身全体を 1 つ下の階層の描画結果に合成する（`background` の透明度と `opacity` の
+     * 両方を反映する）。
      */
     const contrastOf = (el: Element): number => {
       const chain: Element[] = [];
@@ -1840,7 +1843,8 @@ export async function readControlMetrics(
         clipped: el.scrollWidth > el.clientWidth + 1,
         fontSize: cs.fontSize,
         border: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`,
-        radius: cs.borderTopLeftRadius,
+        // 四隅で見る。対のボタンは内側の角だけを 0 にして、つなげて見せる。
+        radius: cs.borderRadius,
         bg: cs.backgroundColor,
         color: cs.color,
         whiteSpace: cs.whiteSpace,
@@ -1874,8 +1878,8 @@ export async function readControlMetrics(
 }
 
 /**
- * いま見えている操作部品を **全部無効にしたとき** の測定（測ったらすぐ元へ戻す）。部品のクラスの色が土台の無効の
- * 色の組に勝っていないかを、その局面で無効になれない部品も含めて見る。
+ * 現在表示されている操作部品を **全部無効にしたとき** の測定（測定後はすぐ元に戻す）。各部品のクラスの色が基本の
+ * 無効時の配色を上書きしていないかを、その場面では無効にできない部品も含めて確認する。
  */
 export async function readControlMetricsAllDisabled(page: Page): Promise<ControlMetrics[]> {
   const MARK = 'data-probe-disabled';
@@ -1928,9 +1932,10 @@ export async function confirmDraftProjectSwitch(
 }
 
 /**
- * 右サイドバーの入力を捨てる前の確認が画面を覆っていて、背後の部品を押せないこと。部品の中心の
- * 最前面にある要素が確認の中（背面の板か本体）であることで見る。Playwright の `click` は覆われた
- * 部品を押せるようになるまで待って時間切れになるので、押して確かめない。
+ * 右サイドバーの入力を捨てる前の確認が画面を覆っていて、背後の部品を押せないことを確認する。部品の
+ * 中心で最前面にある要素が確認ダイアログ内（背面の要素または本体）にあるかどうかで判定する。
+ * Playwright の `click` は覆われた部品が押せるようになるまで待機してタイムアウトするため、
+ * クリックでは確認しない。
  */
 export async function expectCoveredByDraftConfirm(page: Page, behindTestId: string): Promise<void> {
   await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();

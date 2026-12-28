@@ -295,11 +295,11 @@ function createWindow(): void {
     // FR-114: ドメイン層の共有定数による最小サイズ 800×600。
     minWidth: MIN_WINDOW_WIDTH,
     minHeight: MIN_WINDOW_HEIGHT,
-    // HB3-24: OS ネイティブのメニューバーを隠す。アプリ独自のメニューバーを主な操作
-    // 面とするためである。なお win32 と linux では `wireApplicationMenu` がアプリケーション
-    // メニューを完全に削除するため、Alt キーで表示される対象が無く、このフラグは実質何もしない安全
-    // 策となる。一方 darwin では最小メニューが残るため引き続き有効であり、今後メニューを再導入した
-    // 場合にもネイティブのバーが一瞬表示されるのを防ぐ。
+    // HB3-24: OS ネイティブのメニューバーを隠す。アプリ独自のメニューバーを主に使うためである。なお
+    // win32 と linux では `wireApplicationMenu` がアプリケーションメニューを完全に削除するため、Alt
+    // キーで表示される対象が無く、このフラグは実質何もしない念のための設定となる。一方 darwin では
+    // 最小メニューが残るため引き続き有効であり、今後メニューを再導入した場合にもネイティブのバーが
+    // 一瞬表示されるのを防ぐ。
     autoHideMenuBar: true,
     show: false,
     // Electron 45 は、枠を持たない画面外描画のウィンドウを、画面の倍率が 1.25 のとき 2px 大きく作る。
@@ -332,11 +332,10 @@ function createWindow(): void {
     attachSmokeProbes(window);
   }
 
-  // FR-107: 未保存確認を通さずにウィンドウを閉じさせない。
-  // close イベントは既定で preventDefault し、レンダラーのガードが許可したときだけ 1 回限りで再
-  // close する（close-guard.ts）。リスナーはこの window インスタンスに閉じているため、
-  // activate によるウィンドウ再作成や開発時のリロードで多重登録されない。
-  // 'closed' イベントで dispose し、保留状態とタイマーを破棄する。
+  // FR-107: 未保存確認を通さずにウィンドウを閉じさせない。close イベントは既定で preventDefault
+  // し、レンダラーのガードが許可したときだけ 1 回限りで再び close する（close-guard.ts）。
+  // リスナーはこの window インスタンスに限定されるため、activate によるウィンドウ再作成や開発時の
+  // リロードで多重登録されない。'closed' イベントで dispose し、保留状態とタイマーを破棄する。
   const closeGuard = closeGuardHub.attach({
     requestGuard: (requestId) => {
       window.webContents.send(IPC_CHANNEL.CloseRequest, requestId);
@@ -347,20 +346,19 @@ function createWindow(): void {
     quitApp: () => {
       app.quit();
     },
-    // 物理的な生存状態だけを確認する。購読者が生きていて照会に応答できるかは、
-    // ここでは判定せず即時 ACK で確認する。close-guard.ts の ADR にある通り、
-    // 旧来の rendererLoaded という片方向ラッチは中断されたナビゲーションで恒久的に false となり、
-    // 確認なしで閉じる問題（fail-open）を生んだ。また did-finish-load 後の購読者不在によって
-    // 閉じられなくなる問題（fail-closed の停止）も生んだ。
-    // そのためここは、破棄済みまたはクラッシュ済みなら照会しても無駄なので即座に許可する用途に
-    // 限定する。
+    // レンダラーが破棄済みかクラッシュ済みかだけを確認する。購読側が動作して照会に応答できるかは、
+    // ここでは判定せず即時 ACK で確認する。close-guard.ts の ADR にある通り、旧来の rendererLoaded
+    // という片方向ラッチは、中断されたナビゲーションで恒久的に false となって確認なしで閉じる問題
+    // （fail-open）と、did-finish-load 後の購読者不在で閉じられなくなる問題（fail-closed の停止）を
+    // 引き起こした。そのためここは、破棄済みまたはクラッシュ済みなら照会しても無駄なため、即座に
+    // 許可する用途に限定する。
     rendererReachable: () =>
       !window.isDestroyed() &&
       !window.webContents.isDestroyed() &&
       !window.webContents.isCrashed(),
-    // 所見3 event.sender の検証。このウィンドウの webContents.id を返す。
-    // ハブは要求を送った先の id を記録し、この id から来た ACK と判定だけを受理する。
-    // 別 webContents からの詐称応答は無視する。
+    // 所見3 event.sender の検証。このウィンドウの webContents.id を返す。ハブは要求を送った先の id
+    // を記録し、この id から来た ACK と判定だけを受理する。別の webContents から偽装された応答は
+    // 無視する。
     senderId: () => window.webContents.id,
     // 所見1 HIGH: ACK タイムアウト（レンダラーのフリーズや購読者不在で ACK が返らない状態）のとき、
     // レンダラー不要のネイティブ確認ダイアログを表示する。
@@ -396,9 +394,8 @@ function createWindow(): void {
     }
   });
   // 照会中にナビゲーションや再読み込みでドキュメントの破棄が始まった場合、その照会の応答は
-  // 届かない。ガードは照会を中止して idle に戻し、自動では閉じない。
-  // これにより中断ナビゲーション時に確認なしで閉じる問題（fail-open）を防ぐ（所見1 の核心）。
-  // 照会中でなければ何もしない。
+  // 届かない。ガードは照会を中止して idle に戻し、自動では閉じない。これによりナビゲーション
+  // 中断時に確認なしで閉じる問題（fail-open）を防ぐ（所見1 の核心）。照会中でなければ何もしない。
   window.webContents.on('did-start-loading', () => {
     closeGuard.noteRendererReloading();
   });
@@ -426,10 +423,10 @@ function createWindow(): void {
     });
   }
 
-  // オフライン専用であり、開発時のみ開発サーバーを読み込み、それ以外はバンドル済みの HTML を
-  // 読み込む。外部 URL は一切読み込まない。Codex MED「dev URL」: 環境変数で指定された開発用 URL
-  // は、ループバックの http オリジンの場合だけ受け入れる（renderer-entry.ts）。
-  // 不正な ELECTRON_RENDERER_URL が、プリロードを有効にしたウィンドウをリモートオリジンに
+  // オフライン専用であり、開発時のみ開発サーバーを読み込み、それ以外はバンドル済みの HTML を読み
+  // 込む。外部 URL は一切読み込まない。Codex MED「dev URL」: 環境変数で指定された開発用 URL は、
+  // ループバックの http オリジンの場合だけ受け入れる（renderer-entry.ts）。不正な
+  // ELECTRON_RENDERER_URL が、プリロードを有効にしたウィンドウをリモートオリジンに
   // 向けないようにするためである。信頼できない値はバンドル済みのファイル読み込みに切り替える。
   const devServerUrl = isTrustedDevServerUrl(DEV_ENV.rendererUrl) ? DEV_ENV.rendererUrl : undefined;
 
@@ -485,25 +482,25 @@ let currentDocumentPath: string | undefined;
 /**
  * U15 送信元許可リスト（Codex MED）。自アプリのウィンドウに属する webContents の id の集合である。
  * invoke ハンドラーは、この集合に含まれる送信元からの要求だけを受け付け、DevTools や想定外の挿入
- * フレームなど他の webContents からの要求は無効として拒否する。
- * createWindow が作成時に追加し、'closed' 時に削除することで維持し、参照時にはその時点の内容を
- * 使う。
+ * フレームなど他の webContents からの要求は無効として拒否する。createWindow が作成時に id を
+ * 追加し、'closed' 時に削除する。参照時にはその時点の集合を使う。
  */
 const trustedSenderIds = new Set<number>();
 
 /**
- * UC1 round-2: 読み込み先の一時保留スロット（1 件分）。読み込みに成功すると、
+ * UC1 round-2: 読み込み先の一時的な保留場所（1 件分）。読み込みに成功すると、
  * {@link currentDocumentPath} を直接更新する代わりに `{ token, path, senderId }` をここへ保留する。
- * レンダラーが読み込みの確定時点でトークンを確定すると、保留中のパスが昇格する。
- * 修復の中断などで確定されなかった場合、次の読み込みで上書きされるまでここにとどまり、
- * {@link currentDocumentPath} を読む Save 処理から参照されることはない。
+ * レンダラーが読み込みの確定時点でトークンを確定すると、保留中のパスが {@link currentDocumentPath}
+ * に反映される。修復の中断などで確定されなかった場合、次の読み込みで
+ * 上書きされるまでここにとどまり、{@link currentDocumentPath} を読む Save 処理から
+ * 参照されることはない。
  */
 let pendingLoadPathEntry: PendingLoadEntry | undefined;
 
 /**
- * MED (save/load レース): 保存先を切り替えた読み込み確定の単調増加カウンタである。
- * 保存処理は開始時にこの値を記録し、書き込み中に値が増えていた場合は自身の `currentPath` の昇格を
- * 行わない。これにより、古い保存処理が、並行する読み込みで更新されたばかりの保存先を巻き戻すのを
+ * MED (save/load レース): 読み込み確定で保存先が切り替わるたびに増える単調増加カウンタである。
+ * 保存処理は開始時にこの値を記録し、書き込み中に値が増えていた場合は自身の `currentPath` を
+ * 更新しない。これにより、古い保存処理が、並行する読み込みで更新されたばかりの保存先を巻き戻すのを
  * 防ぐ。
  */
 let loadCommitCount = 0;
@@ -586,9 +583,9 @@ function wireIpc(): void {
     },
   };
 
-  // UC1 round-2: 保留中の読み込み先の保持オブジェクトと、読み込みごとのトークン生成元。
-  // 実際の `randomUUID` を使うことで確定トークンを推測不能にし、LoadResponse.commitToken を受け
-  // 取ったレンダラーだけが保存先を昇格できるようにする。
+  // UC1 round-2: 保留中の読み込み先の保持オブジェクトと、読み込みごとのトークン生成元。実際の
+  // `randomUUID` を使うことで確定トークンを推測不能にし、LoadResponse.commitToken を受け取った
+  // レンダラーだけが保存先を更新できるようにする。
   const pendingLoadPath: PendingLoadPathRef = {
     get: () => pendingLoadPathEntry,
     set: (entry) => {
@@ -629,13 +626,13 @@ function wireIpc(): void {
   void pruneDiagnosticLogs(logEnv);
 
   // 自動保存スケジューラは、同じ型付きチャネルを通じてレンダラーに保存を実行させる（実行中の
-  // manifest とアセットのバイト列をレンダラーが保持しているため）。
-  // 間隔は設定から読み込む（既定 5 分）。コードに置くのは既定値だけとする。
+  // manifest とアセットのバイト列をレンダラーが保持しているため）。間隔は設定から読み込む（既定 5
+  // 分）。コードに置くのは既定値だけとする。
   const scheduler = createAutoSaveScheduler(() => {
     const target = BrowserWindow.getAllWindows()[0];
     if (target !== undefined) {
-      // チャネル名はハードコードせず、単一の真実源となる契約から参照する。
-      // プリロードの購読側（onAutoSaveTick）も同じ定数を監視する。
+      // チャネル名はハードコードせず、1 か所で定義した契約から参照する。プリロードの購読側
+      // （onAutoSaveTick）も同じ定数を使う。
       target.webContents.send(IPC_CHANNEL.AutoSaveTick);
     }
   });
@@ -682,8 +679,8 @@ function wireIpc(): void {
       // runtime; bridge the variance here at the single wiring point.
       ipcMain.handle(channel, handler as Parameters<typeof ipcMain.handle>[1]);
     },
-    // 親ウィンドウを渡して OS のモーダルダイアログにする（B120）。
-    // 判定は ./native-dialogs に置き、ここでは実物の束縛だけを行う。
+    // 親ウィンドウを渡して OS のモーダルダイアログにする（B120）。判定は ./native-dialogs に置き、
+    // ここでは実際の実装を結び付けるだけにする。
     dialog: createNativeDialogs<BrowserWindow>({
       port: {
         showOpenDialog: (owner, request) =>
@@ -852,9 +849,9 @@ app.on('before-quit', () => {
   closeGuardHub.noteQuitRequested();
 });
 
-// before-quit ではまだ未保存確認が残っている。その順序は変えず、全窓の close が
-// 許可された後の will-quit で、主が受け取った設定書き込みだけを待つ。
-// E2E の終了許可や到達不能のレンダラーでも、受領済みの列は同じ扱いにする。
+// before-quit ではまだ未保存確認が残っている。その順序は変えず、すべてのウィンドウの close が
+// 許可された後の will-quit で、メインプロセスが受け取った設定書き込みだけを待つ。E2E の終了許可や
+// 到達不能のレンダラーでも、受領済みの書き込みは同じ扱いにする。
 app.on('will-quit', (event) => {
   if (prefsQuitPhase === 'released') return;
   if (prefsQuitPhase === 'waiting') {
