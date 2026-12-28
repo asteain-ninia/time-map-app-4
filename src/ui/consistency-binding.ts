@@ -1124,8 +1124,7 @@ export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (acces
     applyProposal: (current, proposal) => applyAffiliationProposal(current, proposal, calendar),
     checkTime: checkTimeOver,
     checkConstraints,
-    // 上位領域にする面の東端と西端が同じ位置で重なっていると、直轄領の外周が同じ頂点を 2 回参照する（B665）。輪の
-    // 傷の検査は行わない（もとから自己交差している面を上位領域にできなくなるため）。
+    // 同じ頂点の重複だけを調べ、元の面の自己交差を新しい直轄領の傷に数えない。
     checkBeforeCommit: (finalState) => vertexRevisitViolationsIntroduced(access.getRoot(), finalState),
     detectSpatial: () => [],
     applyResolution: () => undefined,

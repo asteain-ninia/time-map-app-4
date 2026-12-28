@@ -15,7 +15,7 @@ import { quantizeScalar } from '../geometry/quantize';
 import type { PoleSide } from '../ring';
 import { oppositeSide } from './circling-draft';
 import { normalizedWorldArea } from './world-area-ops';
-import { ordinaryRing, WORLD_RING_KIND, type WorldRing } from './world-ring';
+import { hasRepeatedPoint, ordinaryRing, WORLD_RING_KIND, type WorldRing } from './world-ring';
 
 /** 書き直した輪 1 つ。`circlingSide` が無ければ普通の輪。 */
 export interface JoinedRing<P> {
@@ -47,8 +47,7 @@ export function joinedOutline<P extends { readonly coordinate: WorldCoordinate }
   if (piece === undefined || others.length > 0) return null;
   const { outer, holes } = piece;
   if (outer.kind !== WORLD_RING_KIND.Circling || outer.points.length === 0) return null;
-  const keys = [outer, ...holes].flatMap(({ points }) => points.map(samePointKey));
-  if (new Set(keys).size < keys.length) return null;
+  if (hasRepeatedPoint(piece)) return null;
 
   const drawn = new Map<string, P>();
   for (const vertex of vertices) {

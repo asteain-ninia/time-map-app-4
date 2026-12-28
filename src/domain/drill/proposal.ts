@@ -36,6 +36,7 @@ import { wrapLonDeg } from '../geo/longitude';
 import { QUANTIZE_SCALE } from '../geometry/quantize';
 import { toSplitSharedEdgeCut, type SplitSharedEdgeCut } from '../knife/proposal';
 import { priorRingsOf } from '../promotion/ring-identity';
+import { endsOf } from '../vertex-weld';
 import {
   buildPieceShape,
   buildRemap,
@@ -266,7 +267,7 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
   const newKeys = new Set<string>(newPoints.map(pieceCoordKey));
   const corners = withSnappedVertices(groups, input.snappedVertexIds ?? [], store);
   const existing = buildDrillSeed(corners, newKeys, input.reusable ?? REUSE_ALWAYS);
-  const pool = createVertexPool();
+  const pool = createVertexPool(onWorld ? undefined : endsOf(target.shape, store.byId));
   const prior = priorRingsOf(target.shape, store.byId);
   const [builtHoled, builtNew] = 'world' in geometry
     ? [
@@ -283,7 +284,7 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
   // 地物だけが参照する頂点は id を変えないので、対応表に入れない。
   const sharedOldIds: VertexId[] = [];
   for (const [key, vertices] of corners) if (newKeys.has(key)) for (const v of vertices) sharedOldIds.push(v.id);
-  const vertexRemap = buildRemap(store.byId, sharedOldIds, [builtHoled.byCoord, builtNew.byCoord]);
+  const vertexRemap = buildRemap(store.byId, sharedOldIds, [builtHoled.byCoord, builtNew.byCoord], pool.byEnd);
   const sharedEdgeCuts = geometry.edgeCuts.map((cut) => toSplitSharedEdgeCut(target.id, cut));
   if (!holeEdgeIsShared(builtHoled, builtNew, groups, sharedEdgeCuts, pool.vertices, onWorld, () => outlineCrossesItself(target, store))) {
     return undefined;

@@ -30,6 +30,7 @@ import {
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import { priorRingsOf } from '../promotion/ring-identity';
+import { endsOf } from '../vertex-weld';
 import {
   buildPieceShape,
   buildRemap,
@@ -227,7 +228,8 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   // inheritor first so the seam ids it mints are reused (not re-minted) by the others.
   // 座標の変わらない元の頂点は id と体をそのまま使う（B136。穴あけと同じ作法）。ただし後ろの錨に
   // 出てくる頂点は除く（GPT の審査の指摘。`reusable`）。
-  const pool = createVertexPool();
+  // 一周につないだ土地を分けたときは、東西の端に当たる切り口も 1 つの頂点にする。
+  const pool = createVertexPool(inheritSide.world === undefined ? endsOf(target.shape, store) : undefined);
   const existing = buildExistingSeed(target, store, input.reusable ?? REUSE_ALWAYS);
   const build = ({ area, world }: SplitSide, prior?: ReturnType<typeof priorRingsOf>): BuiltPieceShape => {
     if (world === undefined) return buildPieceShape(area, ids, pool, existing, prior);
@@ -261,7 +263,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   const vertexRemap = buildRemap(store, targetVertexIds, [
     builtInherit.byCoord,
     ...builtNews.map((b) => b.byCoord),
-  ]);
+  ], pool.byEnd);
 
   // U07 / FR-24: the re-parented hierarchy on EVERY piece MUST satisfy the 領土→穴→領土→…
   // alternation. buildPieceShape builds it by containment so this holds by

@@ -28,7 +28,7 @@ import { applyToEnd } from '../../test-support/apply-to-end';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, project, starts } from '../fixtures-vanish-shape';
 import {
-  ALONG_COAST, box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, type Face, type Kinds, type LonLat, type RingSpec,
+  ALONG_COAST, box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { beginSplit, lineOf, split, trySplit } from './fixtures-split';
@@ -100,6 +100,37 @@ describe('世界の全部の面の分割（B660）', () => {
     const root = split(before, 'A', band, { closed: true });
     expectSound(root, before, 'A');
     expect(piecesAt(root, 'A')).toHaveLength(2);
+  });
+});
+
+describe('普通の輪の両端が重なる面の分割（B665）', () => {
+  it.each([0, 1])('海岸線に沿って分けると、東西の端にある切り口の頂点を共有する（引き継ぐ片 %i）', (inherit) => {
+    const before = project([oneYear(seamToSeam(-90))]);
+    const root = split(before, 'A', box(90, -75, 180, -70).at, { closed: true, inherit });
+    expectSound(root, before, 'A');
+    const ids = piecesAt(root, 'A').map((id) => idAt(root, id, [-180, -70]));
+    expect(ids[0]).toBeDefined();
+    expect(ids).toEqual([ids[0], ids[0]]);
+  });
+
+  it('開いた線で東西に分けたときは、それぞれの片に元の端が残る', () => {
+    const before = project([oneYear(seamToSeam(-90))]);
+    const root = split(before, 'A', [[10, -50], [10, -95]]);
+    expectSound(root, before, 'A');
+    expect(piecesAt(root, 'A').map((id) => idAt(root, id, [-180, -70])).sort()).toEqual(['0', '4']);
+  });
+
+  it.each([
+    ['南極まで届く面の中', -90, box(0, -88, 1, -87).at],
+    ['帯の東西の端をまたぐ範囲', -85, box(170, -81, 190, -78).at],
+    ['東西の端と海岸線をまたぐ範囲', -90, box(170, -75, 190, -65).at],
+  ] as const)('%s', (_, south, region) => {
+    const before = project([oneYear(seamToSeam(south))]);
+    for (const inherit of [0, 1]) {
+      const root = split(before, 'A', region, { closed: true, inherit });
+      expectSound(root, before, 'A');
+      expect(kindsOf(root, 'A').flat()).toContain(S);
+    }
   });
 });
 

@@ -69,6 +69,7 @@ import type { Ring, Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
+import { endsOf } from '../vertex-weld';
 import { createVertexStore, getVertex, type Vertex } from '../vertex';
 
 import { dissolvedStayAt, releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
@@ -234,7 +235,7 @@ function carveEntry(
   // 直轄領」が板に表示される。
   if (cut.kind === 'rejected') return { kind: 'untouched' };
   if (cut.kind === 'empty') return { kind: 'covered' };
-  const built = buildLandShape(cut.land, ports, reuse, prior);
+  const built = buildLandShape(cut.land, ports, reuse, prior, endsOf(dd.shape, ddStore.byId));
   if (built === undefined || !shapeKeepsLand(built, cut.land)) return { kind: 'untouched' };
   const known = new Set(reuse.map((v) => v.id));
   return {

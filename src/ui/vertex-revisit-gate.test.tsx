@@ -1,9 +1,8 @@
-// 確定の関門: 1 つの輪が同じ頂点を 2 回参照する形（FR-32）を、新しく作らない（B665）。
-// 東の端と西の端が同じ位置で重なる面を上位領域にして下位領域を追加すると、直轄領の組み立てが両端の頂点を同じ頂点に
-// まとめる。別の面情報をこの面の下位領域にする所属変更も同じ。分割・穴あけ・結合は、形を組む所
-// （`domain/vertex-weld.ts` の `ringRevisitsCoordinate`）で断る。
-
 import { describe, expect, it } from 'vitest';
+import { isDirectDomainLeaf, FEATURE_KIND } from '../domain/feature';
+import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
+import { sameWorldLand, worldOverlapDeg2 } from '../domain/world-ring/world-land';
+import { worldAreaDeg2 } from '../domain/world-ring/world-ring';
 import type { AddSnapshot } from '../domain/add/index';
 import { parentExisting } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
@@ -14,12 +13,12 @@ import { asRingId, asVertexId } from '../domain/ids';
 import { createLiveAddBinding, createLiveAffiliationBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { shapesAt } from './fixtures-edit-rig';
-import { F, Y, hist, leafOf, project, verts } from './fixtures-vanish-shape';
+import { F, Y, hist, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
 
 type Corner = readonly [id: string, lon: number, lat: number];
 
-/** 追加ツールで両端を経度 -180 度と +180 度に配置した面の、保存される形（+180 度は -180 度として記録される）。 */
+/** 両端とも -180 度で記録した普通の輪。 */
 const SEAM_TO_SEAM: Corner[] = [
   ['a0', -180, -70], ['a1', -90, -70], ['a2', 0, -70], ['a3', 90, -70], ['a4', -180, -70],
   ['a5', -180, -90], ['a6', 90, -90], ['a7', 0, -90], ['a8', -90, -90], ['a9', -180, -90],
@@ -37,7 +36,7 @@ const faceA = (corners: readonly Corner[], ring: readonly string[] = corners.map
   hist('A', [{ year: 0, features: [leafOf('A', ring)], vertices: verts(corners.filter((c) => ring.includes(c[0]))) }]);
 
 /** 面 A を上位領域にして、A の中に下位領域 B を追加する。 */
-function addChildUnder(root: DomainRoot): ProcessResult<DomainRoot> {
+function addChildUnder(root: DomainRoot, child = CHILD): ProcessResult<DomainRoot> {
   let n = 0;
   const binding = createLiveAddBinding({
     getRoot: () => root,
@@ -45,8 +44,8 @@ function addChildUnder(root: DomainRoot): ProcessResult<DomainRoot> {
     nextRingId: () => asRingId(`nr${String((n += 1))}`),
   });
   const snapshot: AddSnapshot = {
-    feature: leafOf('B', CHILD.map((c) => c[0]), { parent: 'A' }),
-    vertices: verts(CHILD),
+    feature: leafOf('B', child.map((c) => c[0]), { parent: 'A' }),
+    vertices: verts(child),
     sharedCandidateIds: new Map(),
   };
   return binding.startProcess(createEditProposal(F('B'), Y(100), snapshot));
@@ -77,12 +76,67 @@ const anyRingRevisits = (root: DomainRoot): boolean =>
   [...shapesAt(root, Y(100)).values()].some((rings) => rings.some((ring) => new Set(ring.map((v) => v.id)).size !== ring.length));
 
 describe('1 つの輪が同じ頂点を 2 回参照する形を、新しく作らない（B665）', () => {
-  it('東の端と西の端が同じ位置で重なる面を上位領域にする下位領域の追加は、確定しない', () => {
+  it('東の端と西の端が同じ位置で重なる面を上位領域にする下位領域の追加で一周の直轄領を作る', () => {
     const result = addChildUnder(project([faceA(SEAM_TO_SEAM)]));
-    expect(result.status).toBe(PROCESS_STATUS.Rejected);
-    if (result.status !== PROCESS_STATUS.Rejected) return;
-    expect(result.message).toContain('輪郭が同じ頂点を 2 回通る');
-    expect(result.message).toContain('この形を確定しませんでした');
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    expect(anyRingRevisits(result.state)).toBe(false);
+    const direct = featuresAt(result.state, Y(100)).filter((f) => f.kind === FEATURE_KIND.Leaf).find(isDirectDomainLeaf)!;
+    expect(direct.shape.rings[0]!.circlingSide).toBeDefined();
+    expect(worldAreaDeg2(resolveWorldArea(direct.shape, verticesAt(result.state, Y(100)))!)).toBe(7199);
+  });
+
+  it('地図の両端をまたぐ子を追加すると、両側から子の土地を引く', () => {
+    const result = addChildUnder(project([faceA(SEAM_TO_SEAM)]), [
+      ['b0', 175, -84], ['b1', -175, -84], ['b2', -175, -80], ['b3', 175, -80],
+    ]);
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    const direct = featuresAt(result.state, Y(100)).filter((f) => f.kind === FEATURE_KIND.Leaf).find(isDirectDomainLeaf)!;
+    expect(direct.shape.rings[0]!.circlingSide).toBeDefined();
+    expect(worldAreaDeg2(resolveWorldArea(direct.shape, verticesAt(result.state, Y(100)))!)).toBe(7160);
+    expect(new Set(direct.shape.rings[1]!.vertexIds)).toEqual(new Set(shapesAt(result.state, Y(100)).get('B')![0]!.map(({ id }) => id)));
+  });
+
+  it('子を引くと東西の端の辺の途中だけが重なる帯も、一周の直轄領になる', () => {
+    const band = SEAM_TO_SEAM.map(([id, lon, lat]): Corner => [id, lon, id === 'a5' ? -83 : Math.max(lat, -85)]);
+    const result = addChildUnder(project([faceA(band)]), [
+      ['b0', 170, -75], ['b1', -180, -75], ['b2', -180, -70], ['b3', 170, -70],
+    ]);
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    const direct = featuresAt(result.state, Y(100)).filter((f) => f.kind === FEATURE_KIND.Leaf).find(isDirectDomainLeaf)!;
+    expect(worldAreaDeg2(resolveWorldArea(direct.shape, verticesAt(result.state, Y(100)))!)).toBe(5260);
+    expect(direct.shape.rings.filter((r) => r.circlingSide !== undefined)).toHaveLength(2);
+  });
+
+  it('東西の端が海岸線で触れて離れ、南極の近くで重なる面も、子の分だけ狭くなる', () => {
+    const corners: Corner[] = [
+      ['a0', -180, -60], ['a1', -90, -70], ['a2', 0, -58], ['a3', 90, -68], ['a4', -180, -60],
+      ['d', 170, -75], ['e', -180, -80], ...SEAM_TO_SEAM.slice(5),
+    ];
+    const before = project([faceA(corners)]);
+    const result = addChildUnder(before);
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    const direct = featuresAt(result.state, Y(100)).filter((f) => f.kind === FEATURE_KIND.Leaf).find(isDirectDomainLeaf)!;
+    expect(worldAreaDeg2(resolveWorldArea(direct.shape, verticesAt(result.state, Y(100)))!)).toBe(9259);
+  });
+
+  it('両端が一点で接する親は、両端の頂点を直轄領に別々に引き継ぐ', () => {
+    const corners = SEAM_TO_SEAM.filter(([id]) => id !== 'a5' && id !== 'a9')
+      .map(([id, lon, lat]): Corner => [id, lon, lon === -180 ? -80 : Math.max(-89, lat)]);
+    const result = addChildUnder(project([faceA(corners)]));
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    const direct = featuresAt(result.state, Y(100)).filter((f) => f.kind === FEATURE_KIND.Leaf).find(isDirectDomainLeaf)!;
+    const ids = direct.shape.rings[0]!.vertexIds;
+    for (const [end, neighbor] of [['a0', 'a1'], ['a4', 'a3']] as const) {
+      const i = ids.indexOf(asVertexId(end));
+      expect(i, JSON.stringify(direct.shape)).toBeGreaterThanOrEqual(0);
+      expect([ids.at(i - 1), ids[(i + 1) % ids.length]]).toContain(asVertexId(neighbor));
+    }
+    expect(worldAreaDeg2(resolveWorldArea(direct.shape, verticesAt(result.state, Y(100)))!)).toBe(5129);
   });
 
   it('東の端を経度 179.99999 度で止めた面を上位領域にする下位領域の追加は、確定する', () => {
@@ -97,12 +151,14 @@ describe('1 つの輪が同じ頂点を 2 回参照する形を、新しく作�
     expect(result.status).toBe(PROCESS_STATUS.Committed);
   });
 
-  it('東の端と西の端が同じ位置で重なる面を上位領域にする所属変更は、確定しない', () => {
+  it('東の端と西の端が同じ位置で重なる面を上位領域にする所属変更で一周の直轄領を作る', () => {
     const result = moveUnder(project([faceA(SEAM_TO_SEAM), faceC]));
-    expect(result.status).toBe(PROCESS_STATUS.Rejected);
-    if (result.status !== PROCESS_STATUS.Rejected) return;
-    expect(result.message).toContain('輪郭が同じ頂点を 2 回通る');
-    expect(result.message).toContain('所属を変更しませんでした');
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    expect(anyRingRevisits(result.state)).toBe(false);
+    const direct = featuresAt(result.state, Y(100)).filter((f) => f.kind === FEATURE_KIND.Leaf).find(isDirectDomainLeaf)!;
+    expect(direct.shape.rings[0]!.circlingSide).toBeDefined();
+    expect(worldAreaDeg2(resolveWorldArea(direct.shape, verticesAt(result.state, Y(100)))!)).toBe(7200);
   });
 
   it('東の端を経度 179.99999 度で止めた面を上位領域にする所属変更は、確定する', () => {
@@ -110,6 +166,31 @@ describe('1 つの輪が同じ頂点を 2 回参照する形を、新しく作�
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) return;
     expect(anyRingRevisits(result.state)).toBe(false);
+  });
+
+  it('帯を上位領域にする所属変更の後、開き直して両端をまたぐ子を追加できる', () => {
+    const band = SEAM_TO_SEAM.map(([id, lon, lat]): Corner => [id, lon, Math.max(-85, lat)]);
+    const before = project([faceA(band), faceC]);
+    const moved = moveUnder(before);
+    expect(moved.status).toBe(PROCESS_STATUS.Committed);
+    if (moved.status !== PROCESS_STATUS.Committed) return;
+    const added = addChildUnder(reopen(moved.state), [
+      ['b0', 170, -84], ['b1', -170, -84], ['b2', -170, -80], ['b3', 170, -80],
+    ]);
+    expect(added.status).toBe(PROCESS_STATUS.Committed);
+    if (added.status !== PROCESS_STATUS.Committed) return;
+    const saved = reopen(added.state);
+    const leaves = featuresAt(saved, Y(100)).filter((f) => f.kind === FEATURE_KIND.Leaf);
+    const direct = leaves.find(isDirectDomainLeaf)!;
+    expect(direct.shape.rings.filter((r) => r.circlingSide !== undefined)).toHaveLength(2);
+    const store = verticesAt(saved, Y(100));
+    const rest = resolveWorldArea(direct.shape, store)!;
+    const child = resolveWorldArea(leaves.find((f) => f.id === F('B'))!.shape, store)!;
+    expect(worldAreaDeg2(rest)).toBe(5320);
+    expect(worldAreaDeg2(child)).toBe(80);
+    expect(worldOverlapDeg2(rest, child)).toBe(0);
+    const original = resolveWorldArea(leafOf('A', band.map(([id]) => id)).shape, verticesAt(before, Y(100)))!;
+    expect(sameWorldLand([...rest, ...child], original)).toBe(true);
   });
 
   it('もとから同じ頂点を 2 回参照している面を上位領域にする所属変更は、確定する（新しく増やしていない）', () => {

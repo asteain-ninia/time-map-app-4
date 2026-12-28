@@ -18,7 +18,8 @@ import { createShape, type Shape } from './ring';
 import type { VertexRemap } from './shared-vertex';
 import { createVertex, type Vertex } from './vertex';
 import { freshBodyCoordinate, type VertexSeed } from './vertex-reuse';
-import { vertexCoordKey } from './vertex-weld';
+import { storedCoordinateOnBranchOf } from './geo/seam';
+import { selectRingEnd, type RingEnds, vertexCoordKey } from './vertex-weld';
 import { shapeKeepsWorldLand } from './world-ring/world-land';
 import type { WorldArea } from './world-ring/world-ring';
 
@@ -46,19 +47,22 @@ export function pieceCoordKey(c: WorldCoordinate): string {
 }
 
 /**
- * 片が共有する頂点表。同じ座標の鍵は、どの片でも同じ頂点 id に解決する（Codex H2: 片ごとの表では、1 つの
+ * 片が共有する頂点表。元の普通の輪の両端を除き、同じ座標の鍵はどの片でも同じ頂点 id に解決する（片ごとの表では、1 つの
  * 継ぎ目の点に別々の id が採番され、id による共有が暗黙のうちに分断されていた）。頂点データは、最初に
  * 処理した片が 1 度だけ `vertices` へ追加する（片落とし禁止 教訓5.1。重複なし）。
  */
 export interface VertexPool {
   /** coordKey → minted VertexId, shared across every piece (seam identity). */
   readonly byKey: Map<string, VertexId>;
+  /** 同じ座標であっても、元の輪の東西の端は別の頂点として引き継ぐ。 */
+  readonly ends: RingEnds;
+  readonly byEnd: Map<VertexId, VertexId>;
   /** Every minted Vertex, each materialised once across all pieces. */
   readonly vertices: Vertex[];
 }
 
-export function createVertexPool(): VertexPool {
-  return { byKey: new Map(), vertices: [] };
+export function createVertexPool(ends: RingEnds = new Map()): VertexPool {
+  return { byKey: new Map(), ends, byEnd: new Map(), vertices: [] };
 }
 
 /**
@@ -105,34 +109,31 @@ export function pieceVertexIds(
   existing: VertexSeed,
   byCoord: Map<string, VertexId>,
 ): VertexId[] {
-  const out: VertexId[] = [];
-  for (const c of ring) {
+  const select = pool.ends.size > 0 ? selectRingEnd(ring, pool.ends) : undefined;
+  const used = new Set<VertexId>();
+  return ring.map((c, i) => {
     const key = pieceCoordKey(c);
-    let vid = pool.byKey.get(key);
-    if (vid === undefined) {
+    const original = existing.originals.get(key)?.[0];
+    const end = original && pool.ends.has(original.id) ? select?.(original, i) : undefined;
+    const known = end ? pool.byEnd.get(end.id) : pool.byKey.get(key);
+    let id = known;
+    if (id === undefined || used.has(id)) {
+      // B136・B344。再利用する頂点は体ごと、採番し直す頂点は経度の表記を引き継ぐ。
       const reuse = existing.reuse.get(key);
-      if (reuse !== undefined) {
-        // 座標の変わらない元の頂点は、id も実体もそのまま使う（B136）。新しい id に作り直すと、その
-        // 頂点を共有する隣接する地物をすべて新しい id へ付け替えることになり、形の変わらない
-        // 隣接地物に「頂点の id だけ違う歴史の錨」が作られてしまう。実体を元のままにするのは、隣の
-        // 錨が持つ実体と同じ座標を保つためである（量子化し直した実体を同じ id で入れると、
-        // 座標のばらつきとして検出される）。
-        vid = reuse.id;
-        pool.byKey.set(key, vid);
-        pool.vertices.push(reuse);
-      } else {
-        // First time this physical coordinate is seen on ANY piece: mint once.
-        vid = nextVertexId();
-        pool.byKey.set(key, vid);
-        // 畳んで目盛りに揃える（boolean 演算が出す 190° などの連続の値は保存しない。B148）。元の頂点と同じ
-        // 点なら、その経度の表記を保つ（B344。`freshBodyCoordinate`）。
-        pool.vertices.push(createVertex(vid, freshBodyCoordinate(existing, key, c)));
+      const candidate = reuse && (end ?? reuse);
+      const vertex = candidate && !used.has(candidate.id) ? candidate : createVertex(nextVertexId(),
+        end ? storedCoordinateOnBranchOf(c, end.coordinate) : freshBodyCoordinate(existing, key, c));
+      id = vertex.id;
+      pool.vertices.push(vertex);
+      if (known === undefined) {
+        if (end) pool.byEnd.set(end.id, id);
+        else pool.byKey.set(key, id);
       }
     }
-    byCoord.set(key, vid);
-    out.push(vid);
-  }
-  return out;
+    used.add(id);
+    byCoord.set(key, id);
+    return id;
+  });
 }
 
 /**
@@ -224,11 +225,17 @@ export function buildRemap(
   originalStore: ReadonlyMap<VertexId, Vertex>,
   targetVertexIds: Iterable<VertexId>,
   byCoordSides: readonly ReadonlyMap<string, VertexId>[],
+  byEnd?: ReadonlyMap<VertexId, VertexId>,
 ): VertexRemap {
   const remap = new Map<VertexId, VertexId>();
   for (const oldId of targetVertexIds) {
     const old = originalStore.get(oldId);
     if (old === undefined) continue;
+    const end = byEnd?.get(oldId);
+    if (end !== undefined) {
+      if (end !== oldId) remap.set(oldId, end);
+      continue;
+    }
     const key = pieceCoordKey(old.coordinate);
     for (const byCoord of byCoordSides) {
       const newId = byCoord.get(key);

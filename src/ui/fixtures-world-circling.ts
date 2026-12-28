@@ -37,6 +37,13 @@ export function face(id: string, outer: RingSpec, holes: readonly RingSpec[] = [
     vertices: verts([outer, ...holes, ...more].flatMap(({ at }) => at).map((p) => [idOf(p), p[0], p[1]] as const)),
   };
 }
+/** 両端を -180 度で記録した普通の輪。東西に別の頂点を持つ。 */
+export function seamToSeam(south: number): Face {
+  const lons = [-180, -90, 0, 90, -180];
+  const points = [...lons, ...[...lons].reverse()].map((lon, i) => [String(i), lon, i < 5 ? -70 : south] as const);
+  return { feature: leafOf('A', points.map(([id]) => id)), vertices: verts(points) };
+}
+
 export const N = 'north', S = 'south';
 export const circle = (lat: number, side: PoleSide): RingSpec => ({ at: [[0, lat], [120, lat], [-120, lat]], side });
 export const box = (west: number, south: number, east: number, north: number): RingSpec =>

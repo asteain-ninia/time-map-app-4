@@ -1,6 +1,3 @@
-// 東の端と西の端が同じ位置で重なる面（幅がちょうど 360 度の面）の穴あけ（B665）。穴をあけた後の外周が同じ座標を 2
-// 回持つと、頂点を組み立てる処理が両端を同じ頂点にまとめ、外周が同じ頂点を 2 回参照する（FR-32 に反する）。その
-// 形になる穴あけだけを拒否する。
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
@@ -11,13 +8,14 @@ import { createHoleRing, createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
 import { drillRegion, DRILL_STATUS } from './drill';
-import { checkDrillable, DRILL_CHECK_STATUS, DRILL_REJECT } from './drill-geometry';
-import { DRILL_REJECT_MESSAGE } from './messages';
+import { checkDrillable, DRILL_CHECK_STATUS } from './drill-geometry';
+import { resolveWorldArea } from '../world-ring/recorded-shape';
+import { worldAreaDeg2 } from '../world-ring/world-ring';
 
 type Point = readonly [number, number];
 const coords = (points: readonly Point[]): WorldCoordinate[] => points.map(([lon, lat]) => createCoordinate(lon, lat));
 
-/** 追加ツールで両端を経度 -180 度と +180 度に配置した面の、保存される形（+180 度は -180 度として記録される）。 */
+/** 両端とも -180 度で記録した普通の輪。 */
 const SEAM_TO_SEAM: readonly Point[] = [
   [-180, -70], [-90, -70], [0, -70], [90, -70], [-180, -70],
   [-180, -90], [90, -90], [0, -90], [-90, -90], [-180, -90],
@@ -36,15 +34,7 @@ const PLAIN: readonly Point[] = [[0, 0], [20, 0], [20, 20], [0, 20]];
 const INNER_SQUARE: readonly Point[] = [[0, -88], [1, -88], [1, -87], [0, -87]];
 
 describe('東の端と西の端が同じ位置で重なる面の穴あけ（B665）', () => {
-  it('穴をあけた後の外周が両端を持つので断る', () => {
-    const { feature, store } = squareLeaf('A', coords(SEAM_TO_SEAM));
-    const check = checkDrillable(feature, store, coords(INNER_SQUARE));
-    expect(check.status).toBe(DRILL_CHECK_STATUS.NotDrillable);
-    if (check.status !== DRILL_CHECK_STATUS.NotDrillable) return;
-    expect(check.reason).toBe(DRILL_REJECT.RingRevisitsCoordinate);
-  });
-
-  it('確定の入口も、理由の文をつけて断る', () => {
+  it('一周の外周が残り、くり抜いた土地と穴の縁を共有する', () => {
     const { feature, store } = squareLeaf('A', coords(SEAM_TO_SEAM));
     const result = drillRegion({
       target: feature,
@@ -54,10 +44,14 @@ describe('東の端と西の端が同じ位置で重なる面の穴あけ（B665
       newProperties: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
-    expect(result.status).toBe(DRILL_STATUS.Rejected);
-    if (result.status !== DRILL_STATUS.Rejected) return;
-    expect(result.message).toBe(DRILL_REJECT_MESSAGE[DRILL_REJECT.RingRevisitsCoordinate]);
-    expect(result.message).toContain('東の端と西の端が同じ位置で重なっている');
+    expect(result.status).toBe(DRILL_STATUS.Drilled);
+    if (result.status !== DRILL_STATUS.Drilled) return;
+    const { holedShape, newFeature, vertices } = result.proposal;
+    const saved = createVertexStore(vertices);
+    expect(holedShape.rings[0]!.circlingSide).toBeDefined();
+    expect(worldAreaDeg2(resolveWorldArea(holedShape, saved)!)).toBe(7199);
+    expect(worldAreaDeg2(resolveWorldArea(newFeature.shape, saved)!)).toBe(1);
+    expect(new Set(holedShape.rings[1]!.vertexIds)).toEqual(new Set(newFeature.shape.rings[0]!.vertexIds));
   });
 
   it.each([

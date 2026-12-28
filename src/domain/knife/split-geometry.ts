@@ -34,7 +34,6 @@ import {
 import { countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPoints, restoreDroppedPointsAcross } from '../geo/long-edge';
 import { buildWorldPieceShape, createVertexPool } from '../piece-vertices';
 import { EMPTY_VERTEX_SEED } from '../vertex-reuse';
-import { ringRevisitsCoordinate } from '../vertex-weld';
 import {
   checkMultiPolygonInvariants,
   cutWithBoundary,
@@ -75,7 +74,7 @@ import { continuousCorners, isPole, POLE_LAT } from '../world-ring/pole-corner';
 import { cutPath } from './drawn-cut';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { CIRCLING_PROBLEM, circlingProblem } from '../world-ring/circling-draft';
-import { hasOneCellWidth, isCalculable, worldAreaOfPlanar } from '../world-ring/world-land';
+import { hasOneCellWidth, isCalculable, joinedWorldArea, worldAreaOfPlanar } from '../world-ring/world-land';
 import { edgeLonSteps, oneTurnRings, WORLD_RING_KIND, worldAreaKm2, type CirclingRing, type WorldArea } from '../world-ring/world-ring';
 import { getVertex, type VertexStore } from '../vertex';
 import { multiPolygonBBox, type BBox } from '../spatial/bbox';
@@ -151,13 +150,6 @@ export const SPLIT_REJECT = {
   DrawnLongEdge: 'drawn-long-edge',
   /** 引いた分断線で北極の点と南極の点が隣り合い、どの経線に沿うかが決まらない。 */
   PolesAdjacent: 'poles-adjacent',
-  /**
-   * 分割してできた片の輪が、経度を畳むと同じ座標を 2 回持つ（B665）。そのまま頂点を組み立てると、1 つの輪が同じ頂点を
-   * 2 回参照する（FR-32 に反する）。東の端と西の端が同じ位置で重なる面（追加ツールで両端を経度 -180 度と +180 度に
-   * 配置した面など）で、結果の輪が両端を持ったままのときに該当する。結合と同じ関数で確かめる（`vertex-weld.ts` の
-   * `ringRevisitsCoordinate`。技術方針 §6.8）。
-   */
-  RingRevisitsCoordinate: 'ring-revisits-coordinate',
 } as const;
 
 export type SplitRejectKind = (typeof SPLIT_REJECT)[keyof typeof SPLIT_REJECT];
@@ -180,7 +172,6 @@ export const SPLIT_REJECT_MESSAGE: Readonly<Record<SplitRejectKind, string>> = {
     SPLIT_REJECT_TEXT.chordEmptiesSide,
   [SPLIT_REJECT.LongEdge]: SPLIT_REJECT_TEXT.longEdge,
   [SPLIT_REJECT.DrawnLongEdge]: SPLIT_REJECT_TEXT.drawnLongEdge,
-  [SPLIT_REJECT.RingRevisitsCoordinate]: SPLIT_REJECT_TEXT.ringRevisitsCoordinate,
 };
 
 /** The minimum vertex count for a valid terminal polygon outer ring (FR-44). */
@@ -1428,7 +1419,7 @@ function checkRebuiltSplit(target: Feature, store: VertexStore, line: KnifeLine)
   if (face === undefined) return undefined;
   const loop = line.kind === KNIFE_LINE_KIND.Closed ? [[unwrapRing([...line.points])]] : [];
   if ([face, loop].some((mp) => checkMultiPolygonInvariants(quantizeMultiPolygon(mp)).length > 0)) return undefined;
-  const rebuilt = checkCirclingSplit(target as LeafFeature, store, line);
+  const rebuilt = checkCirclingSplit(resolveWorldArea((target as LeafFeature).shape, store), line);
   if (rebuilt.status === SPLIT_CHECK_STATUS.Splittable) {
     const pieces = rebuilt.pieces.flatMap(({ world }) => (world === undefined ? [] : [world]));
     if (piecesKeepOutline(target as LeafFeature, store, pieces) && pieces.every(isRecordable)) return rebuilt;
@@ -1479,21 +1470,25 @@ export function checkDirectSplit(
   if (target.kind !== FEATURE_KIND.Leaf) {
     return rejection(SPLIT_REJECT.NotTerminal);
   }
-  if (shapeCirclesWorld(target.shape)) {
+  const leaf: LeafFeature = target;
+  const circles = shapeCirclesWorld(leaf.shape);
+  const resolvedMp = circles ? undefined : resolveLeafShape(leaf.shape, store);
+  const world = circles ? resolveWorldArea(leaf.shape, store) : resolvedMp && joinedWorldArea(resolvedMp);
+  if (world !== undefined) {
     const ring = circlingCut(line);
-    if (ring !== null) return checkSplitAroundWorld(target, store, ring);
+    if (ring !== null) return checkSplitAroundWorld(world, ring);
   }
   const minPoints = line.kind === KNIFE_LINE_KIND.Closed ? 3 : 2;
   if (isKnifeLineEmpty(line) || line.points.length < minPoints) {
     return rejection(SPLIT_REJECT.DegenerateLine);
   }
 
-  const leaf: LeafFeature = target;
-  if (shapeCirclesWorld(leaf.shape)) return checkCirclingSplit(leaf, store, line);
-  const resolvedMp = resolveLeafShape(leaf.shape, store);
-  if (resolvedMp === undefined) {
-    return rejection(SPLIT_REJECT.Unresolvable);
+  if (world !== undefined) {
+    const cut = checkCirclingSplit(world, line);
+    // 地図の切れ目から極までの線など、元の普通の輪なら切れる線もある。
+    if (circles || cut.status === SPLIT_CHECK_STATUS.Splittable) return cut;
   }
+  if (resolvedMp === undefined) return rejection(SPLIT_REJECT.Unresolvable);
 
   // R3 seam alignment: anchor BOTH the target rings AND the cut line onto ONE
   // common longitude branch (the target's outer-ring reference) before any
@@ -1678,9 +1673,6 @@ export function checkDirectSplit(
     pieces = outlines.flatMap(({ whole, halves }) => halves ?? [whole]);
   }
   if (pieces.some((p) => countLongEdgesInMultiPolygon(p) > 0)) return rejection(SPLIT_REJECT.LongEdge);
-  // 東の端と西の端が同じ位置で重なる面を、片が両端を持ったままになる線で切ると、片の輪が同じ頂点を 2 回参照する
-  // （B665）。両端が別々の片に入る分割（開いた分断線で東西に分ける形）は該当しない。
-  if (pieces.some(ringRevisitsCoordinate)) return rejection(SPLIT_REJECT.RingRevisitsCoordinate);
 
   if (outlines !== undefined) {
     return splittableOutlines(outlines.map(({ whole, halves, cutsBeyondLine: beyond }): SplitOutline => ({
@@ -1703,7 +1695,7 @@ export function checkDirectSplit(
  */
 const canStayWhole = ({ area, world }: SplitSide): boolean =>
   world?.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling) === true ||
-  (countLongEdgesInMultiPolygon(area) === 0 && !ringRevisitsCoordinate(area));
+  countLongEdgesInMultiPolygon(area) === 0;
 
 /**
  * 外周ごとに切った土地を、行き先を変えられる島と、いつも切る土地に分けて、最初の行き先で 2 つの片に組む。`outlines` は
@@ -1729,9 +1721,7 @@ const REASON_OF_WORLD_FAILURE = {
 } as const;
 
 /** {@link checkSplittable} の、世界を一周する分断線の版。片は北側・南側の順。 */
-function checkSplitAroundWorld(leaf: LeafFeature, store: VertexStore, ring: CirclingRing): SplitCheckResult {
-  const area = resolveWorldArea(leaf.shape, store);
-  if (area === undefined) return rejection(SPLIT_REJECT.Unresolvable);
+function checkSplitAroundWorld(area: WorldArea, ring: CirclingRing): SplitCheckResult {
   if (!isCalculable(area)) return rejection(SPLIT_REJECT.WorldCircling);
   const problem = circlingProblem(ring);
   if (problem !== null) {
@@ -1746,8 +1736,7 @@ function checkSplitAroundWorld(leaf: LeafFeature, store: VertexStore, ring: Circ
 }
 
 /** {@link checkSplittable} の、世界を一周する輪郭を持つ面の版。線の読み方と断りは普通の面と同じ。 */
-function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLine): SplitCheckResult {
-  const area = resolveWorldArea(leaf.shape, store);
+function checkCirclingSplit(area: WorldArea | undefined, line: KnifeLine): SplitCheckResult {
   if (area === undefined) return rejection(SPLIT_REJECT.Unresolvable);
   if (!isCalculable(area)) return rejection(SPLIT_REJECT.WorldCircling);
   const closed = line.kind === KNIFE_LINE_KIND.Closed;

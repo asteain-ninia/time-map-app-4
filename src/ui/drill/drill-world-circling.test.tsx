@@ -20,7 +20,7 @@ import { createLiveDrillBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, project, reopen, starts } from '../fixtures-vanish-shape';
 import {
-  ALONG_COAST, box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, type Face, type Kinds, type LonLat, type RingSpec,
+  ALONG_COAST, box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { createDrillBootstrap, createSharedIdMint } from '../tool-bootstraps';
@@ -58,6 +58,28 @@ function drill(...args: Parameters<typeof tryDrill>): DomainRoot {
 }
 const drawn = (region: readonly LonLat[]): WorldArea =>
   [{ outer: ordinaryRing(region.map(([lon, lat]) => createCoordinate(lon, lat))), holes: [] }];
+
+describe('普通の輪の両端が重なる面の穴あけ（B665）', () => {
+  it.each([[-180, -170], [170, 180], [-180, -90], [90, 180]])('経度 %i 度から %i 度まで海岸線を切り欠くと、東西の端にある切り口の頂点を共有する', (west, east) => {
+    const before = project([oneYear(seamToSeam(-90))]);
+    const root = drill(before, 'A', box(west, -75, east, -70).at);
+    expectSound(root, before, 'A');
+    const corner = idAt(root, 'A', [-180, -70]);
+    expect(corner).toBeDefined();
+    expect(idAt(root, 'NEW1', [-180, -70])).toBe(corner);
+  });
+
+  it.each([
+    ['南極まで届く面の中', -90, box(0, -88, 1, -87).at],
+    ['帯の東西の端をまたぐ範囲', -85, box(170, -81, 190, -78).at],
+    ['東西の端と海岸線をまたぐ範囲', -90, box(170, -75, 190, -65).at],
+  ] as const)('%s', (_, south, region) => {
+    const before = project([oneYear(seamToSeam(south))]);
+    const root = drill(before, 'A', region);
+    expectSound(root, before, 'A');
+    expect(kindsOf(root, 'A').flat()).toContain(S);
+  });
+});
 
 const CAP = circle(60, N);
 const ONE: RingSpec = { at: [[77, 60]], side: N };
