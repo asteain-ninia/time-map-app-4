@@ -150,4 +150,18 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
     expect(list.style.flex).toBe('0 1 172px');
     expect(list.getAttribute('style') ?? '').not.toBe(afterDown);
   });
+
+  it('前に決めた高さで表示し、動かし終えた高さを知らせる（B979）', () => {
+    const heights: number[] = [];
+    const onListHeightChange = (h: number): void => { heights.push(h); };
+    const { rerender } = render(<Sidebar listHeight={null} onListHeightChange={onListHeightChange} />);
+    const list = screen.getByTestId('sidebar-panel-list');
+    expect(list.style.flex).toBe('');
+    // 設定ファイルは起動の後に読み終わる。
+    rerender(<Sidebar listHeight={320} onListHeightChange={onListHeightChange} />);
+    expect(list.style.flex).toBe('0 1 320px');
+    expect(heights).toEqual([]);
+    fireEvent.keyDown(screen.getByTestId('sidebar-splitter'), { key: 'Home' });
+    expect(heights).toEqual([172]);
+  });
 });

@@ -23,7 +23,7 @@
 
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import {
   _electron as electron,
@@ -100,6 +100,21 @@ export interface LaunchOptions {
    * 地図に重なっていないか）のために用意してある。既定では閉じる。
    */
   readonly keepFirstRunGuide?: boolean;
+  /**
+   * 前の起動で動かした右サイドバーの境界の位置を残す（B979）。既定では起動の前に消す。境界を動かした検査の後に
+   * 同じワーカーで動く検査が、違う高さの画面で始まらないようにするため。
+   */
+  readonly keepSidebarSplit?: boolean;
+}
+
+/** 前の起動が設定ファイルに残した、右サイドバーの境界の位置を消す。 */
+function forgetSidebarSplit(): void {
+  const path = join(userDataDir, 'app-prefs.json');
+  if (!existsSync(path)) return;
+  // eslint-disable-next-line no-restricted-syntax -- アプリが書いた設定ファイル（JSON）で、ソースや CSS ではない。
+  const prefs = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+  delete prefs['sidebarListHeight'];
+  writeFileSync(path, JSON.stringify(prefs));
 }
 
 export async function launchApp(options: LaunchOptions = {}): Promise<LaunchedApp> {
@@ -162,6 +177,7 @@ function childEnvFor(options: LaunchOptions): Record<string, string> {
 }
 
 async function startElectron(options: LaunchOptions, childEnv: Record<string, string>): Promise<LaunchedApp> {
+  if (options.keepSidebarSplit !== true) forgetSidebarSplit();
   const app = await electron.launch({
     args: [
       '.',
