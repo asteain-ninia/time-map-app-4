@@ -25,7 +25,7 @@ import { propertyInherit } from '../../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { PARSE_OUTCOME, parseManifest } from '../../domain/persistence/boundary';
 import { checkConsistency, neverExistingRecords } from '../../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { manifestToProject, projectsEqual, serialize } from '../../domain/persistence/serialize';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
@@ -130,6 +130,7 @@ function world(fate: DirectDomainFate): { readonly root: DomainRoot; readonly xI
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   root = reparent(root, 2000, fid('R'), parentExisting(fid('T')));
   root = reparent(root, 2500, fid('T'), parentCreate({ name: 'X' }, parentNone));
@@ -190,6 +191,7 @@ describe('混在の合体（結合）で続く結ぶ対象が、後の年に、�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     root = reparent(root, 2000, fid('R'), parentExisting(fid('T')));
     const directDomainId = featuresAt(root, Y(2000)).find((f) => isDirectDomainLeaf(f) && f.parentId === fid('T'))?.id;
@@ -232,6 +234,7 @@ describe('結果地物の下へ移る国が、存在しない年の記録を削�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     root = reparent(root, 1200, fid('M'), parentExisting(fid('R')));
     root = reparent(root, 1500, fid('a'), parentNone);

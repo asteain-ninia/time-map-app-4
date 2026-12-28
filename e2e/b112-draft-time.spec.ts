@@ -332,7 +332,10 @@ async function setTimelineMax(page: Page, year: number): Promise<void> {
   await page.getByTestId('settings-save').click();
 }
 
-/** 設定を保存する前の「描きかけを捨てますか」に、［設定に戻る］では何も変わらないことを見てから、捨てると答える（B492）。 */
+/**
+ * 設定を保存する前の「描きかけを捨てますか」で、［設定に戻る］では何も変わらないことを確認してから、捨てるを選択する
+ * （B492）。
+ */
 async function answerSettingsDrawingConsent(page: Page, count: string, points: number): Promise<void> {
   const consent = page.getByTestId('settings-drawing-consent');
   await expect(consent).toBeVisible();

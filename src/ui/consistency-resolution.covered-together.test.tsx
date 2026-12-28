@@ -25,7 +25,7 @@ import { createCoordinate } from '../domain/coordinate';
 import { createLeafFeature, FEATURE_KIND, type LeafFeature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -74,7 +74,7 @@ function history(id: string, anchors: readonly (readonly [number, ReturnType<typ
   };
 }
 
-const rootOf = (...histories: FeatureHistory[]): DomainRoot => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP });
+const rootOf = (...histories: FeatureHistory[]): DomainRoot => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS });
 
 /** `keep` を残して `trim` を削る 1 行。重なりは `from` から `until` まで続き、`slices` の年にどちらかの形が変わる。 */
 function row(keep: string, trim: string, from: number, slices: readonly number[] = [from], until: number | null = null): ResolutionRow {
@@ -91,7 +91,7 @@ function row(keep: string, trim: string, from: number, slices: readonly number[]
   return { conflict, resolution: { conflictId: conflict.id, priorityFeatureId: a, adjustFeatureId: b } };
 }
 
-/** 行を並んだ順に当てる（確定の手続きの 1 回ぶん）。`together` が偽なら、ほかの行を知らせずに 1 行ずつ当てる。 */
+/** 行を並んだ順に適用する（確定手続きの 1 回分）。`together` が偽なら、ほかの行を考慮せずに 1 行ずつ適用する。 */
 function applyRows(root: DomainRoot, year: number, rows: readonly ResolutionRow[], together = true): DomainRoot | undefined {
   let n = 0;
   const apply = applyResolutionAt({
@@ -317,7 +317,8 @@ describe('合わせても全部は覆われない年・合わせて見ない組�
   });
 
   it('削る地物を残す側に選んだ行が、その地物を削る行の間に並ぶなら、合わせて見ない', () => {
-    // X は Y を削る側でもある。X を削る行の間でその行が当たると、Y は途中まで削られた X の形で削られる。
+    // X は Y を削る側でもある。X を削る行の間でその行が適用されると、Y は途中まで削られた X の形で
+    // 削られる。
     const root = rootOf(...KEPT, history('x', [[1500, X_COVERED]]), history('y', [[1000, tile('y', [12, 4, 18, 6])]]));
     const rows = [row('k1', 'x', 1500), row('x', 'y', 1500), row('k2', 'x', 1500), row('k3', 'x', 1500)];
     const result = applyRows(root, 1500, rows);
@@ -326,8 +327,8 @@ describe('合わせても全部は覆われない年・合わせて見ない組�
 });
 
 describe('2 回目からの質問で答えた組が加わって、初めて全部覆われる形（B668）', () => {
-  // 確定の手続きと削りは本物で、重なりの検出だけを作り物にする: K3 との重なりは、X が K1・K2 と重ならなくなってから
-  // 出る（最初の質問には出ない組）。
+  // 確定手続きと削り処理は実際のものを使い、重なりの検出だけをモックにする。K3 との重なりは、X が K1・K2 と
+  // 重ならなくなってから出る（最初の検出では出ない組）。
   const rows = [row('k1', 'x', 1500), row('k2', 'x', 1500), row('k3', 'x', 1500)];
   const at = timePointYear(1500);
   const overlaps = (state: DomainRoot, kept: string): boolean => {

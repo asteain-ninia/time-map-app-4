@@ -154,8 +154,8 @@ async function markSubtreeOf(
 }
 
 /**
- * 一覧を `needle` で絞り込み、**窓に出ている先頭 n 行**に印を付ける。返り値はその id。
- * 仮想スクロールなので「窓に出ている」ぶんだけを相手にする。
+ * 一覧を `needle` で絞り込み、**表示されている先頭 n 行**に印を付ける。返り値はその id。仮想
+ * スクロールのため、画面に表示されている行だけを対象にする。
  */
 async function markFirstN(page: Page, needle: string, n: number): Promise<string[]> {
   await filterList(page, needle);
@@ -289,7 +289,8 @@ test.describe('増分 7 の探索 — 実データのコピーで 60 州を組�
       const confirmBtn = page.getByTestId('reparent-options-confirm');
       await confirmBtn.click();
       if ((await page.getByTestId('reparent-commit-progress').count()) > 0) {
-        // 進行表示を読んだ直後に確定が終わると板ごと消えるので、待たずに読む（消えていれば二重適用の余地は無い）
+        // 進行表示を確認した直後に確定が終わるとパネルごと消えるので、待たずに確認する（消えていれば二重適用の
+        // 余地はない）。
         if (await confirmBtn.isEnabled({ timeout: 500 }).catch(() => false)) {
           findings.push({
             tag: '[異常] 確定中なのに確定ボタンがまだ押せる（二重に適用されうる）',
@@ -357,8 +358,8 @@ test.describe('増分 7 の探索 — 実データのコピーで 60 州を組�
         });
       }
 
-      // 再度連邦化（階層が壊れていなければ、同じ手順がもう一度通る）。いまは全部が
-      // 最上位に居るので、**一覧の窓に出ている先頭 n 行**へ印を付けて動かす。
+      // 再度連邦化する（階層が壊れていなければ、同じ手順がもう一度通る）。いまはすべて
+      // 最上位にあるため、**一覧に表示されている先頭 n 行**に印を付けて動かす。
       const sample = await markFirstN(page, '州', SAMPLE_SIZE);
       if (sample.length === 0) {
         findings.push({

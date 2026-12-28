@@ -73,6 +73,7 @@ import { editRejectionMessage, ringShapeViolationsIntroduced } from './ring-hier
 import { formatTimePoint } from './timeline/time-display';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -86,6 +87,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -338,7 +340,6 @@ describe('createLiveAddBinding', () => {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newSide.feature.shape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: [...inheritor.vertices, ...newSide.vertices],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -356,8 +357,9 @@ describe('createLiveAddBinding', () => {
   });
 
   it('穴あけでも、元の地物がその年に居なければ「内部エラー」でなく時刻の断りになる（B58-4b）', () => {
-    // 確定の口は時刻の関門より前に試しの確定を作る。穴あけの確定がその年に居ない地物で投げると、時刻の断りが
-    // 「内部エラー」の断りに変わる。分割の上の単体と対の形。
+    // 確定処理は、時刻チェックより前に試行用の確定結果を作成する。その年に存在しない地物に対する穴あけの
+    // 確定処理が例外を投げると、時刻チェックの拒否が「内部エラー」の拒否に変わってしまう。分割に関する単体
+    // テストと対になる構成。
     const original = squareLeaf('f-orig', 'vo', 0, 0);
     const root: DomainRoot = applyAddProposal(emptyProject(), {
       featureId: original.feature.id,
@@ -733,9 +735,8 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
     const { createOpenKnifeLine } = await import('../domain/knife/knife-line');
     const { executeSplit } = await import('../domain/knife/split-geometry');
     const {
-      createInheritanceChoice,
+      createInheritanceChoiceAt,
       toEditProposal,
-      INHERITANCE_SIDE,
     } = await import('../domain/knife/proposal');
     const { createCoordinate } = await import('../domain/coordinate');
 
@@ -759,7 +760,7 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
       target: feature,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
@@ -777,7 +778,7 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
     if (outcome.status === PROCESS_STATUS.Committed) {
       root = outcome.state;
       const cmdResult = outcome.command.execute(root).result;
-      expect(cmdResult.created.has(split.newFeature.id)).toBe(true);
+      expect(cmdResult.created.has(split.newFeatures[0]!.id)).toBe(true);
       expect(cmdResult.survived.has(feature.id)).toBe(true);
     }
   });
@@ -807,7 +808,6 @@ describe('makeCommand finding5 — split created set includes the new feature', 
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: inheritorSub.feature.shape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: [...inheritor.vertices, ...newSide.vertices],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -1453,9 +1453,9 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     }
   });
 
-  // 所有者の裁定 2026-09-07「直す」: 集約地物 P を消しても、P から外の集約地物 Q へ移した
-  // 子 a の行き先 Q は消えない（下位領域が居るかを Q の歴史の錨だけで見ると、Q まで落とす）。
-  // 取り消しは構築時の根をそのまま戻す（全体差し替えの命令）。
+  // 所有者の裁定 2026-09-07「直す」: 集約地物 P を削除しても、P から外の集約地物 Q へ移動した子 a
+  // の移動先 Q は削除されない（下位領域の有無を Q の歴史の錨だけで判定すると、Q まで
+  // 削除してしまう）。取り消し処理は構築時のルートをそのまま戻す（全体差し替えのコマンド）。
   it('keeps the destination aggregate of a moved child alive, and undo restores the root identity', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'Q');
     const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
@@ -1728,8 +1728,8 @@ describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 ov
     ).toEqual(timePointYear(1500));
   });
 
-  // 確定の手続きが切れ目を見始める年と、自動配色を合わせる年（FR-100）。隣り合いが変わる期間の始まりで、
-  // 動かした先の境（地物がもう居ない年など）ではない（B634）。
+  // 確定の手続きが切れ目を確認し始める年と、自動配色を合わせる年（FR-100）。隣り合いが変わる期間の
+  // 始まりであり、動かした先の境界（地物がもう存在しない年など）ではない（B634）。
   it.each<readonly [string, number | null, (id: FeatureId, anchor: AnchorId) => AnchorIntervalEditIntent, number]>([
     ['開始を早める → 新しい開始', null, (f, a) => buildChangeStartIntent(f, a, timePointYear(500)), 500],
     ['開始を遅らせる → 元の開始', null, (f, a) => buildChangeStartIntent(f, a, timePointYear(1500)), 1000],
@@ -1830,12 +1830,9 @@ describe('wired 編集→削除 / Delete key deletes the active feature (bughunt
 // silently DROPPING uiSettings:
 //   - the U06 difference write-back on conflict resolution
 //   - createDeleteFeatureCommandForRoot (:966, 全錨削除)
-// On a loaded project carrying a persisted palette (ocean), that drop made
-// paletteFromRoot fall back to DEFAULT_PALETTE (recolor-binding.ts の
-// paletteFromRoot) and, since readDomainPalette returns undefined for a
-// uiSettings-less root, the store mirror SKIPPED — so a later auto-recolor
-// painted with DEFAULT and a save wrote
-// "ocean 設定 + default 色" to disk. These FAIL on the pre-fix literals.
+// On a loaded project carrying a persisted palette (ocean), a later auto-recolor
+// then painted with the default palette and a save wrote "ocean 設定 + default 色"
+// to disk.
 const UI_OCEAN: UiSettings = {
   project: {
     ...DEFAULT_PROJECT_SETTINGS,
@@ -1863,7 +1860,7 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     expect(first.status).toBe(PROCESS_STATUS.Committed);
     if (first.status === PROCESS_STATUS.Committed) root = first.state;
     // The add preserved uiSettings (guarded by apply-proposal's own regression).
-    expect(root.uiSettings?.project.defaultPaletteTheme).toBe('ocean');
+    expect(root.uiSettings.project.defaultPaletteTheme).toBe('ocean');
 
     const b = squareLeaf('f-b', 'vb', 1, 1); // overlaps f-a → conflict + difference trim
     const proposal = createEditProposal(
@@ -1885,8 +1882,8 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     // the `{ histories, settings, baseMap }` literal). Red on the pre-fix code.
     const finalState = committed.command.execute(root).state;
     expect(finalState.uiSettings).toBeDefined();
-    expect(finalState.uiSettings?.project.defaultPaletteTheme).toBe('ocean');
-    expect(finalState.uiSettings?.project.customPalette).toEqual(['#112244', '#334466']);
+    expect(finalState.uiSettings.project.defaultPaletteTheme).toBe('ocean');
+    expect(finalState.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
   });
 
   it('全錨削除 (createDeleteFeatureCommandForRoot :966) keeps uiSettings — execute AND undo', () => {
@@ -1896,16 +1893,16 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(a.feature, a.vertices),
     });
-    expect(root.uiSettings?.project.defaultPaletteTheme).toBe('ocean');
+    expect(root.uiSettings.project.defaultPaletteTheme).toBe('ocean');
 
     const cmd = createDeleteFeatureCommandForRoot(root, a.feature.id);
     expect(cmd).not.toBeNull();
     // THE FIX: the whole-state-swap finalState must not drop uiSettings. Red on pre-fix.
     const out = cmd!.execute(root);
     expect(out.state.uiSettings).toBeDefined();
-    expect(out.state.uiSettings?.project.defaultPaletteTheme).toBe('ocean');
+    expect(out.state.uiSettings.project.defaultPaletteTheme).toBe('ocean');
     // Symmetric: undo restores the original root (uiSettings intact).
-    expect(cmd!.undo(out.state).state.uiSettings?.project.defaultPaletteTheme).toBe('ocean');
+    expect(cmd!.undo(out.state).state.uiSettings.project.defaultPaletteTheme).toBe('ocean');
   });
 });
 
@@ -2329,7 +2326,8 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     // The LEGITIMATE weld still fires: the L-shape's inner corner (4,4) cites the
     // PRIORITY's own vp-2 — so this is not a vacuous "welded nothing" pass.
     expect(adjIds).toContain('vp-2');
-    // f-by の北の辺の両端は、f-adj の新しい境に接するので共有する（要件定義書 §4.7 の原則 9）。離れた南の 2 つは引かない。
+    // f-by の北の辺の両端は、f-adj の新しい境に接するので共有する（要件定義書 §4.7 の原則 9）。離れた南の 2 つは
+    // 参照しない。
     for (const vid of ['vby-2', 'vby-3']) expect(adjIds).toContain(vid);
     for (const vid of ['vp-1', 'vby-1']) expect(adjIds).not.toContain(vid);
     // f-p の東の辺の途中 (4,2) も同じ頂点で持つ。北の辺の途中 (2,4) は、削りで作った角を共有する。
@@ -2524,9 +2522,10 @@ describe('applyResolutionsWithProgressFor — シーム跨ぎ重複の解決が�
   });
 });
 
-// GPT-5.6 Sol レビュー #3 — 多成分 adjust のシーム競合: 参照経度を第1片から取る方式だと
-// (第1片の平均が 0 付近のとき) ±180 窓の両端がシームを挟む operand を ~360° 離れたまま
-// にし、検出済み競合が again 解決不能になる。per-piece 参照で根治したことをロックする。
+// GPT-5.6 Sol レビュー #3 — 多成分 adjust の境界（±180° シーム）競合: 参照経度を第 1 片から取る
+// 方式だと、第 1 片の平均が 0° 付近のとき ±180° の範囲の両端が境界を挟む operand を約 360°
+// 離れたままにしてしまい、検出済みの競合が再び解決不能になる。片ごとの参照で修正したことをテストで
+// 確認する。
 describe('applyResolutionsWithProgressFor — 多成分 adjust のシーム跨ぎ片も解決できる (Sol review #3)', () => {
   const T = timePointYear(1000);
 
@@ -3083,7 +3082,8 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
       // 板は `message` をそのまま出すので、どの面の形かをここで言う。
       expect(result.message).toContain(RING_BREAK_PHRASE_TEXT.selfCross);
       expect(result.message).toContain('「隣の名」');
-      // 面を残す選び方なら確定する（上の検査）。板の中では「動かしてください」ではなく、選び方を変える手を言う（B468）。
+      // 面を残す選び方なら確定する（上の検査）。ダイアログの中では「動かしてください」ではなく、選び方を変える方法を
+      // 案内する（B468）。
       expect(result.message).toBe(
         RING_HIERARCHY_GATE_STRINGS.refusedInResolution(
           RING_BREAK_PHRASE_TEXT.selfCross,

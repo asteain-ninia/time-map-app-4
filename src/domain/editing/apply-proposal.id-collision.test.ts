@@ -27,6 +27,7 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -86,6 +87,7 @@ function project(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -280,8 +282,8 @@ describe('所属変更で後の年に新しく作る直轄領の id', () => {
   });
 
   it('確定の年に形を持つ末端の行き先（子が覆い尽くし、後の年に縮む）でも、消えた上位領域の id を使わない', () => {
-    // P は 3000 年から (0,0)-(10,10) の末端。A は 3500 年に P と同じ形で、4000 年に (0,0)-(5,5) へ縮む。確定の年は
-    // 直轄領が要らず（提案は直轄領を作らない）、4000 年からの直轄領は時刻 0 の採番で作る。
+    // P は 3000 年から (0,0)-(10,10) の末端地物。A は 3500 年に P と同じ形で、4000 年に (0,0)-(5,5) へ縮む。確定の
+    // 年は直轄領が不要で（提案は直轄領を作らない）、4000 年からの直轄領は時刻 0 の採番で作る。
     const base = project();
     const p = square('P', 0);
     const big = square('A', 0);

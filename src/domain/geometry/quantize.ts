@@ -65,12 +65,12 @@ export function quantizeScalar(value: number): number {
 /**
  * 座標の経度と緯度を座標の格子へ丸める。ここでは経度を単なる連続したスカラー値として扱う。
  * 日付変更線をまたぐ経度を連続した値に直す処理は上流の U05 の役割であり、U06 では経度を ±360°
- * ずらして折り返す処理は行わない（単一の真実源）。
+ * ずらして折り返す処理は行わない（役割を 1 か所にまとめるため）。
  */
 export function quantizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
   if (!Number.isFinite(coord.lon) || !Number.isFinite(coord.lat)) {
-    // 失敗を例外で明示する。NaN や Infinity の座標が黙って 0 に丸められ、集合演算に
-    // 混入してはならない（病的入力の落とし穴）。
+    // 異常時は例外を投げる。NaN や Infinity の座標が黙って 0 に丸められ、集合演算に
+    // 混入してはならない（不正入力による不具合を防ぐため）。
     throw new RangeError(
       `quantizeCoordinate: coordinates must be finite, got (${coord.lon}, ${coord.lat})`,
     );

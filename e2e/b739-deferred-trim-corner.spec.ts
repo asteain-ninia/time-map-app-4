@@ -1,5 +1,5 @@
-// B739: 1200 年で削り、1300 年の錨も削られるときの切り口の共有。
-// 実際のファイルを開き、頂点削除・重なりの板・頂点移動と年替えで確認する。
+// B739: 1200 年で削り、1300 年の錨も削られるときの切り口の共有。実際のファイルを開き、頂点削除・
+// 重なりのダイアログ・頂点移動と年の切り替えで確認する。
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
@@ -94,7 +94,8 @@ test('B739: 両年の切り口を同じ頂点にして、その角を動かす�
     const target = await worldToClient(page, { lon: 27, lat: 6.75 });
     await page.mouse.move(at.x, at.y); await page.mouse.down();
     await page.mouse.move(target.x, target.y, { steps: 8 }); await page.mouse.up();
-    // 実機のピクセル丸めがあるので目標の座標との完全一致ではなく、新しい共通頂点と連動した体で見る。
+    // 実機のピクセル丸めがあるので目標の座標との完全一致ではなく、新しい共通頂点と連動した状態で
+    // 確認する。
     const moved = async () => [...await committedVertices(page, CHILD)].find(([v, p]) =>
       !before.has(v) && Math.abs(p.lon - 27) < 1 && Math.abs(p.lat - 6.75) < 1);
     await expect.poll(moved).toBeDefined();

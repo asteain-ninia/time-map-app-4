@@ -24,8 +24,8 @@ const CHILD_COUNT = 5;
 const childId = (i: number): string => `syn-nest-child-${String(i)}`;
 
 /**
- * 一覧に出ている行の地物（`ledger-row-<id>` の id）を並べ替えて返す。最上位の並びは錨の中の順で決まり、
- * この検査が見たいのは「どの行が出ているか」なので、順は見ない。
+ * 一覧に表示されている行の地物（`ledger-row-<id>` の id）を並べ替えて返す。最上位の並び順は歴史の錨の
+ * 中の順序で決まり、この検査で確認するのは「どの行が出ているか」なので、順序は問わない。
  */
 async function listedRowIds(page: Page): Promise<string[]> {
   const ids = await page.evaluate(() =>
@@ -39,9 +39,10 @@ async function listedRowIds(page: Page): Promise<string[]> {
 const sorted = (ids: readonly string[]): string[] => [...ids].sort();
 
 /**
- * 行が `expected` になり、そのまま `holdMs` のあいだ変わらないことを見る。選んだ地物が行から消えたときに親を
- * 開く処理は、行を組み立てた**あと**に走る。開く前も、正しく開いた後も行は同じなので、一度一致した時点で
- * 止めると開く前の行を見て通りうる。しばらく見続けて、開いた後に兄弟が並ぶ形（直す前の動き）を拾う。
+ * 行が `expected` になり、そのまま `holdMs` のあいだ変わらないことを確認する。選んだ地物が行から消えたときに
+ * 親を開く処理は、行を組み立てた**あと**に実行される。開く前も正しく開いた後も行は同じなので、一度一致した
+ * 時点で止めると開く前の行を見て通過してしまう可能性がある。しばらく監視し続け、開いた後に兄弟が並ぶ状態
+ * （修正前の挙動）を検出する。
  */
 async function expectRowsToSettleOn(page: Page, expected: readonly string[], holdMs = 1000): Promise<void> {
   const want = sorted(expected);

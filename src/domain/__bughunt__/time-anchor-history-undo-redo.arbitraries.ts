@@ -199,8 +199,9 @@ export function viewSeries(s: AnchorSeries): unknown {
 }
 
 /**
- * {@link viewSeries} の、終わりを「実際に効く終わり」で読んだ形。次の錨の始まりで切れる錨は、その年を終わりに書いて
- * あっても書いていなくても同じ記録なので、同じに読む（`changeStart` はどちらで書いてあるかを区別しない）。
+ * {@link viewSeries} で、終了年を「実際に有効な終了年」として読んだ形。次の錨の開始年で切れる錨は、その年を
+ * 終了年として書いてあっても書いていなくても同じ記録なので、同じものとして読む（`changeStart` はどちらで
+ * 書いてあるかを区別しない）。
  */
 export function readSeries(s: AnchorSeries): unknown {
   return viewSeries({ entries: s.entries.map((e, i) => withEntryEnd(e, effectiveEnd(s.entries, i, cal))) });

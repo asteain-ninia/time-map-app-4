@@ -1,5 +1,5 @@
-// 状態行の元に戻す枠の言葉（B10）。戻す順番どおりに言うこと、次の Ctrl+Z が履歴を戻さないときは
-// 履歴の名前を言わないこと、対象が 1 つに定まらないときは名前を付けないことを固定する。
+// 状態行の元に戻す枠の文言（B10）。戻す順番どおりに表示すること、次の Ctrl+Z が履歴を戻さないときは
+// 履歴の名前を表示しないこと、対象が 1 つに定まらないときは名前を付けないことを固定する。
 
 import { describe, expect, it } from 'vitest';
 
@@ -26,6 +26,7 @@ import { featureByIdAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { COMMAND_LABEL_TEXT } from '../shell/command-result-strings';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './undo-frame-label';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 function command(label: string): Command<number> {
   const outcome = { state: 0, result: createCommandResult({}) };
@@ -129,6 +130,7 @@ describe('対象の名前を引く', () => {
         autoColorDefault: true,
       },
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 

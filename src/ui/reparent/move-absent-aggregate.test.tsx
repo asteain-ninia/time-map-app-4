@@ -71,7 +71,10 @@ function emptiedNation(others: DomainProject['histories']): DomainProject {
   return commitMove(project([nation(), always('A', a), ...others]), Y(1500), [fid('A')], parentNone);
 }
 
-/** その年に存在する地物の「id:種類^読まれる上位領域」（直轄領は「直轄領^上位領域」。新しく作られた集約地物は「新」。並べ替え済み）。 */
+/**
+ * その年に存在する地物を「id:種類^読まれる上位領域」の形式で並べ替えた配列（直轄領は「直轄領^上位領域」、新しく
+ * 作られた集約地物は「新」）。
+ */
 function standing(root: DomainProject, year: number): string[] {
   const features = featuresAt(root, Y(year));
   const ids = new Set(features.map((f) => f.id));

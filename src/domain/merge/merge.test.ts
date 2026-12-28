@@ -257,8 +257,8 @@ describe('受け入れ基準 2: 上位領域・プロパティ決定 (FR-52)', (
     const A = agg('A');
     const b = rectLeaf('b', 10, 0, 20, 10, 0, 100);
     const top = agg('top', 0, 100);
-    // 飾りの開始年／終了年が結合対象と重ならない集約地物。切り口 (features) に居るので
-    // その時間に存在する ―― 候補から隠してはいけない (B135: 飾りの年は読まない)。
+    // 飾りの開始年／終了年が結合対象と重ならない集約地物。その時点の切り口 (features) に
+    // 含まれているので存在する。候補から除外してはいけない (B135: 飾りの年は参照しない)。
     const odd = agg('odd', -500, -400);
     const features = featuresOf([child, b], [A, top, odd]);
 
@@ -302,8 +302,8 @@ describe('受け入れ基準 3: 事前条件 (開始前・確定前 同一述語
   });
 
   it('飾りの開始年／終了年は読まない: 切り口に居る対象は年の値に関わらず通る (B135)', () => {
-    // 分けてできた片は飾りの年が「切った年 / 切った年」(例 3000 / 3000) になる。切った年より
-    // 後の年の切り口に居るなら、錨がそう言っているのだから結べなければならない。
+    // 分割してできた片は、飾りの年が「切った年 / 切った年」(例 3000 / 3000) になる。切った年より
+    // 新しい年の切り口に含まれているなら、歴史の錨が有効なため結合できなければならない。
     const a = rectLeaf('a', 0, 0, 10, 10, 0, 9999);
     const b = rectLeaf('b', 10, 0, 20, 10, 3000, 3000);
     const features = featuresOf([a, b]);
@@ -427,10 +427,10 @@ describe('受け入れ基準 4: 非隣接末端は飛び地を持つ単一末端
 
 describe('受け入れ基準 5: 不可分 1 アンドゥ・共有頂点継続', () => {
   it('角で接する共有頂点は、結合後も元の id のまま結果地物が引き、remap は空 (FR-95 / B136)', () => {
-    // 末端 a (正方 [0,0]-[10,10]) と末端 b (正方 [10,10]-[20,20]) が角 (10,10) で接する。
-    // 両末端の領土リングは共有頂点 sc (10,10) を「同一 VertexId」で引用する (真に共有)。
-    // 角接合のため和の外周角として残る。座標の変わらない頂点は元の id と体のまま結果地物が
-    // 引く (B136。以前は新しい id へ作り直して remap で対応づけていた) ので、remap は空。
+    // 末端 a (正方形 [0,0]-[10,10]) と末端 b (正方形 [10,10]-[20,20]) が角 (10,10) で接する。
+    // 両末端の領土リングは共有頂点 sc (10,10) を「同一 VertexId」で参照する (真に共有)。
+    // 角接合のため和の外周角として残る。座標の変わらない頂点は、結果地物が元の id と体のまま
+    // 参照する (B136。以前は新しい id へ作り直して remap で対応づけていた) ため、remap は空になる。
     const sc = 'shared-corner' as unknown as VertexId; // (10,10)
     const va0 = createVertex('a-v0' as unknown as VertexId, createCoordinate(0, 0));
     const va1 = createVertex('a-v1' as unknown as VertexId, createCoordinate(10, 0));
@@ -502,8 +502,9 @@ describe('受け入れ基準 5 (U13 結合): 編集案の写像', () => {
     expect(editProposal.snapshot.nextFeatures).toBe(p.nextFeatures);
     expect(editProposal.snapshot.nextVertices).toBe(p.nextVertices);
 
-    // 載せた結果の不変条件: 元の地物は残らず、結果地物が 1 つ居て forest に組め、親はぶら下がらない。
-    // 末端どうしの結合なので、結果は下位領域を持たない末端地物（末端排他）。
+    // 適用した結果の不変条件: 元の地物は残らず、結果地物が 1 つ存在して forest として構成でき、
+    // 存在しない親を参照しない。末端どうしの結合なので、結果は下位領域を持たない末端地物になる
+    // （末端排他）。
     const next = p.nextFeatures;
     const byId = new Map(next.map((f) => [f.id, f] as const));
     for (const id of p.deletedIds) expect(byId.has(id)).toBe(false);

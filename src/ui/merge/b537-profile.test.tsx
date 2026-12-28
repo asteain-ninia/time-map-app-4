@@ -1,5 +1,5 @@
-// B537: 実際の結合の予告・提案・関門を通す。通常は小さい材料で回数と記録を固定し、
-// GIMOZA_B537_PROFILE=1 で各4,499頂点・10歴上点の測定をする（時間は機械に依るため表示だけ）。
+// B537: 実際の結合の予告・提案・関門を通す。通常は小さいデータで回数と記録を固定し、
+// GIMOZA_B537_PROFILE=1 で各 4,499 頂点・10 歴上点を測定する（実行時間は環境に依るため表示のみ）。
 import { describe, expect, it, vi } from 'vitest';
 
 import { parentNone } from '../../domain/affiliation/decision';

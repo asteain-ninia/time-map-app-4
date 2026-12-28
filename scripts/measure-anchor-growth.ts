@@ -165,9 +165,9 @@ function heading(title: string): void {
 // --- 統計（複数回の計測をまとめる） -----------------------------------------
 
 /**
- * 何回か測った時間のまとめ。標本数が 4 程度なので p95 は事実上「最大値」になる。
- * そのため報告は最小 / 中央 / 最大を主にし、p95 は参考として持つだけにする
- * （外部審査の指摘 12-2 の「中央値と p95、または最小/中央/最大」の後者を採る）。
+ * 複数回計測した時間の集計。標本数が 4 程度なので p95 は事実上「最大値」になる。そのため報告は最小
+ * / 中央 / 最大を主にし、p95 は参考値にとどめる（外部審査の指摘 12-2 の「中央値と p95、または最小/
+ * 中央/最大」の後者を採る）。
  */
 interface Stats {
   readonly n: number;
@@ -198,9 +198,9 @@ function span(s: Stats): string {
 // --- 計測順のシャッフル（実行順の偏りを消す） -------------------------------
 
 /**
- * 種を指定できる乱数（mulberry32）。同じ種なら同じ計測順を再現できる。
- * 単純な線形合同法だと、連続して取り出した 2 つ組に規則性が残り、
- * 3 つの筋書きを並べ替えると同じ順番が連続して出やすかったのでこちらにしてある。
+ * シードを指定できる乱数（mulberry32）。同じシードなら同じ計測順を再現できる。単純な
+ * 線形合同法だと、連続して取り出した 2 つ組に規則性が残り、3 つのシナリオを並べ替えると同じ順番が
+ * 連続して出やすかったため採用している。
  */
 function makeRng(seed: number): () => number {
   let state = seed >>> 0;
@@ -451,9 +451,9 @@ function effectiveFeature(
 }
 
 /**
- * 「名前を変える」属性編集を 1 回。アプリと同じ経路
- * （createEditProposal で編集案を組み、applyEditProposal で当てる）を通す。
- * 編集は地物自身の系列に書かれる（`findHistoryIn` が引く歴史）。
+ * 「名前を変える」属性編集を 1 回行う。アプリと同じ経路（createEditProposal で編集案を作成し、
+ * applyEditProposal で適用する）を通す。編集は地物自身の系列に記録される（`findHistoryIn` が
+ * 参照する歴史）。
  */
 function renameOnce(
   project: DomainProject,
@@ -715,9 +715,8 @@ function main(): void {
   const baseManifest = serialize(baseProject);
   const baseShape = shapeOf(baseManifest);
 
-  // 集約地物の錨 1 本ぶんの「manifest 上の実測バイト数」。
-  // 保存されるのは manifest の形なので、ドメイン側のオブジェクトではなく
-  // manifest の該当エントリをそのまま数える。
+  // 集約地物の歴史の錨 1 本分の「manifest 上の実測バイト数」。保存されるのは manifest の
+  // 形式なので、ドメイン側のオブジェクトではなく manifest の該当エントリをそのまま計測する。
   const ownerManifestHistory = baseManifest.histories.find(
     (h) => h.featureId === found.ownerHistoryFeatureId,
   );

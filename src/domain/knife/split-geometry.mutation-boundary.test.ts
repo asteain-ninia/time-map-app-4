@@ -37,7 +37,7 @@ it('穴の中で終わる線の延長は、全体の弦でなく曲がった刃�
     expect(result.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (result.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(result.reason);
     expect(result.cutsBeyondLine).toBe(true);
-    const pieces = (result.pieces ?? [result.sideA,result.sideB]).map(p => p.area);
+    const pieces = (result.pieces).map(p => p.area);
     const at = (lat: number) => pieces.findIndex(mp => mp.some(poly => pointInPolygon(createCoordinate(9.5,lat), poly) === POINT_LOCATION.Inside));
     expect(at(4.9)).toBeGreaterThanOrEqual(0);
     expect(at(5.1)).toBeGreaterThanOrEqual(0);

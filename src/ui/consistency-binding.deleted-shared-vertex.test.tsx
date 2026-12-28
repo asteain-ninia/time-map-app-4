@@ -1,8 +1,8 @@
-// B204（横断レビューのお手紙 2026-11-21 の疑い 9）: 2 つの面が共有する頂点を、片方の面から削除した年より後に、
-// もう片方がその頂点を動かす。削除した面の頂点表には、引かれなくなった体が残る（頂点の削除は引用を外すだけ）。
-// 動かす確定がその年に体を配るのは、その頂点を引いている記録だけだったので、残った体が古い座標のまま残り、
-// 開き直すと「同じ頂点の座標の食い違い」と言われ、画面ではその年の頂点表を 1 つにまとめるときに古い体が勝つと
-// 動かした頂点が元の位置に見えていた。
+// B204（横断レビュー 2026-11-21 の疑い 9）: 2 つの面が共有する頂点を、片方の面から削除した年より新しい年に、
+// もう片方がその頂点を動かすケース。削除した面の頂点表には、参照されなくなった実体が残る（頂点の削除は参照を
+// 外すだけ）。移動の確定がその年に実体を反映するのは、その頂点を参照している記録だけだったため、残った実体が
+// 古い座標のままになった。その結果、開き直すと「同じ頂点の座標の食い違い」と表示され、画面ではその年の頂点表を
+// 1 つにまとめるときに古い実体が優先されると、動かした頂点が元の位置に見えていた。
 
 import { describe, expect, it } from 'vitest';
 
@@ -24,6 +24,7 @@ import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { buildVertexDeletePlan } from './vertex-delete';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -65,6 +66,7 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
     autoColorDefault: true,
   },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 const access = (root: DomainRoot) => {
   let n = 0;

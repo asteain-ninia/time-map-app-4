@@ -19,8 +19,8 @@ import { anchorRowsOf } from './anchor-diff';
 import { AnchorSection } from './AnchorSection';
 
 const cal = getCalendar('gregorian');
-// 増分 2 で錨の一覧に足した 2 つ。行に添える「その年に何が変わったか」を作る相手と、
-// 既定でどのあたりの錨を出すかを決める現在時刻である（どちらも一覧側の検査で見るので、
+// 増分 2 で錨の一覧に足した 2 つ。行に添える「その年に何が変わったか」を作る処理と、
+// 既定でどのあたりの錨を表示するかを決める現在時刻である（どちらも一覧側の検査で確認するので、
 // ここでは最小の値を渡す）。
 const fid = asFeatureId('F');
 const now = timePointYear(1000);

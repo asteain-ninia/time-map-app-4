@@ -59,8 +59,8 @@ function keptRecords(recorded: readonly Feature[], existing: readonly Feature[])
 }
 
 /**
- * 記録 `histories` の全部の境目の年で、存在する地物の断面が記録の断面と違う所のうち、上の形で説明できないもの
- * （`年 id …` の文字列。無ければ空）。
+ * 記録 `histories` のすべての境目の年で、存在する地物のその年時点の一覧が記録の一覧と違う所のうち、上の形で
+ * 説明できないもの（`年 id …` の文字列。無ければ空）。
  */
 export function unexplainedSliceDifferences(histories: readonly FeatureHistory[], calendar: Calendar): string[] {
   let never: Set<string> | undefined;
@@ -107,7 +107,10 @@ export function unexplainedSliceDifferences(histories: readonly FeatureHistory[]
   return out;
 }
 
-/** 境目の年のどこかで、記録の断面にあるのに存在する地物の断面に無い地物（記録はあるのに存在しない年を持つ地物）。 */
+/**
+ * 境目の年のどこかで、記録のその年時点の一覧にあるのに存在する地物の一覧に無い地物（記録はあるのに存在しない年を持つ
+ * 地物）。
+ */
 export function featuresDroppedSomewhere(histories: readonly FeatureHistory[], calendar: Calendar): Set<FeatureId> {
   const dropped = new Set<FeatureId>();
   for (const t of distinctAnchorTimes(histories, calendar)) {

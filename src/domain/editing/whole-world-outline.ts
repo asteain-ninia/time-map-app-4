@@ -28,9 +28,9 @@ import { southIsOuter } from '../world-ring/world-area-ops';
 import { circlingRing, isReadableRing, worldRingsOverlap, type CirclingRing } from '../world-ring/world-ring';
 
 /**
- * 点が 0 個の外周が一周の穴を持つとき、その穴の線を外周に替えた形。ほかの穴は新しい外周に付け替え、線を替えた穴の中の
- * 飛び地は最上位の領土にする。輪の id と頂点は変えない。正しい書き方の形と、穴が読めないか重なっていて土地が決まらない形は、
- * 同じ参照のまま返す。
+ * 点が 0 個の外周が一周の穴を持つとき、その穴の線を外周に入れ替えた形。ほかの穴は新しい外周に付け替え、入れ替えた穴の
+ * 中の飛び地は最上位の領土にする。輪の id と頂点は変えない。すでに正しい形式の形と、穴が読めないか重なっていて土地が
+ * 決まらない形は、同じ参照のまま返す。
  */
 export function canonicalWholeWorld(shape: Shape, coordinateOf: (id: VertexId) => WorldCoordinate | undefined): Shape {
   const whole = shape.rings.find(isWholeWorldOutline);

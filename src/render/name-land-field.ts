@@ -27,14 +27,14 @@ export interface LandField extends DistanceGrid {
   readonly originY: number;
   /** 島の間の海を埋める前の土地。1 が土地。 */
   readonly land: Uint8Array;
-  /** 土地がますより細く、ますの間の距離があてにならない。置いた字は、境の線に対して確かめ直す。 */
+  /** 土地が格子のマスより細く、マス間の距離があてにならない。置いた字は、境界線に対して確認し直す。 */
   readonly thin?: boolean;
 }
 
 /** 格子のます目の数の目安（正方形のときの 1 辺）。細長い土地では、同じくらいの数のまま長い辺を細かくする。 */
 const GRID_CELLS = 64;
 const LONG_SIDE_CELLS = 256;
-/** 土地のいちばん太い所が、境からこのます数に満たない土地では、ますを細かくして塗り直す。 */
+/** 土地で最も太い所が、境界からこのマス数に満たない場合は、マスを細かくして塗り直す。 */
 const MIN_THICKNESS_CELLS = 2;
 /** 塗り直すときの、ます目の総数の上限。正方形なら 1 辺が約 256 ます。 */
 const MAX_TOTAL_CELLS = 70000;
@@ -123,9 +123,9 @@ function squaredDistance(mask: Uint8Array, width: number, height: number, target
 }
 
 /**
- * 輪（領土リングと穴リング）を格子に塗り、境からの距離を求める。
- * `gapDeg` より狭い海は埋めて、続いた土地として扱う。塗れる広さが無ければ null。
- * ますの大きさを土地の広がりだけで決めると、極を囲む幅 360 度の帯のような細長い土地が、ますの間に落ちて消える。
+ * 輪（領土リングと穴リング）を格子に塗り、境界からの距離を求める。`gapDeg` より狭い海は埋めて、続いた土地として
+ * 扱う。塗れる広さが無ければ null。マスの大きさを土地の広がりだけで決めると、極を囲む幅 360 度の帯のような
+ * 細長い土地が、マスの間に落ちて消える。
  */
 export function* buildLandField(rings: readonly (readonly PlanePoint[])[], gapDeg = 0): Generator<void, LandField | null> {
   let minX = Infinity;
@@ -168,8 +168,8 @@ export function* buildLandField(rings: readonly (readonly PlanePoint[])[], gapDe
 }
 
 /**
- * 境の線までの距離を、ますの数でなく座標で測り直す。
- * ますより細い土地は、ますの中心を通る所だけが塗られ、境まで半ますあるように見える。そのまま使うと、字が国の外へ出る。
+ * 境界線までの距離を、マス数ではなく座標で測り直す。マスより細い土地は、マスの中心を通る所だけが塗られ、境界まで半
+ * マスあるように見える。そのまま使うと、字が国の外へ出る。
  */
 function measureThinLand(rings: readonly (readonly PlanePoint[])[], field: LandField): LandField {
   const { width, height, cell, originX, originY } = field;

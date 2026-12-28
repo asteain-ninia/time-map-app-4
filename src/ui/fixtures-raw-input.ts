@@ -24,8 +24,9 @@ function withWindowEvent<T>(event: Event | undefined, run: () => T): T {
 }
 
 /**
- * `run` を `act` の外で動かし、その先で予約された実行（`setTimeout` や描画）が片付くまで `ms` ミリ秒待つ。
- * `act` は状態の更新を 1 回の描画にまとめるので、記録の変化だけが先に描かれる途中の画面が見えない。
+ * `run` を `act` の外で実行し、その中で予約された処理（`setTimeout` や描画）が完了するまで `ms` ミリ
+ * 秒待つ。`act` は状態の更新を 1 回の描画にまとめるため、記録の変化だけが先に描画される途中の状態が
+ * 見えない。
  */
 export async function settleOutsideAct(run: () => void, ms: number): Promise<void> {
   const flag = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined };

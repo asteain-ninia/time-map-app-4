@@ -33,9 +33,9 @@ export function useTextFocused(): boolean {
         return prev === now ? prev : now;
       });
     };
-    // `focusout` は次の焦点が入る **前** に飛ぶので、そのまま読むと一瞬 false になる。
-    // マイクロタスクへ逃がして「移った先」を読む（欄から欄へ移るあいだに持ち主が
-    // 地図へ戻ってしまうのを防ぐ）。
+    // `focusout` は次のフォーカスが当たる **前** に発生するので、そのまま読むと一瞬 false になる。
+    // マイクロタスクに遅延させて移動先のフォーカスを読む（入力欄から入力欄へ移るあいだにフォーカス
+    // 所有者が地図へ戻ってしまうのを防ぐ）。
     const onFocusOut = (): void => {
       queueMicrotask(update);
     };

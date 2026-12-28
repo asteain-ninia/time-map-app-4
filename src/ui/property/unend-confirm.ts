@@ -94,9 +94,9 @@ function rangeText(interval: TimeInterval): string {
 }
 
 /**
- * 確認の板の中身。`previewHistories` は空打ちの結果、`nameAt` は仮決定 74 の名前
- * （その年に居ればその年の呼び方、居なければ記録から、無ければ id）。
- * 材料が無ければ null。
+ * 確認ダイアログの内容。`previewHistories` はシミュレーション（試行）の結果、`nameAt` は仮決定 74
+ * の名前（その年に存在すればその年の呼び方、存在しなければ記録から、無ければ id）。必要なデータが
+ * 無ければ null。
  */
 export function buildUnendConfirmation(args: {
   readonly histories: readonly FeatureHistory[];
@@ -121,8 +121,8 @@ export function buildUnendConfirmation(args: {
 
   // d. の材料（後の記録の所属）も先に引く。a. は選んだ所属で数えるため。
   const later = laterDifferentParentOf(entries, index, intent.featureId, extended, calendar);
-  // 延ばした期間の所属。後の記録の所属へ早める選択ならそちら、無ければ元の所属。
-  // 最上位を選んだ（undefined）形では、選択肢の文が「最上位」と言っているので警告行は要らない。
+  // 延ばした期間の所属。より新しい記録の所属へ前倒しする選択ならそちら、そうでなければ元の所属。
+  // 最上位を選んだ（undefined）場合は、選択肢の文に「最上位」と表示しているため警告行は不要。
   const chosenParentId =
     intent.restoreParentChoice === RESTORE_PARENT_CHOICE.Later && later !== null
       ? later.parentId
@@ -198,7 +198,8 @@ export function buildUnendConfirmation(args: {
     }
   }
 
-  // c. 直轄領も戻る: 延ばした期間のうち、空打ちの前は直轄領でなく、後はこの地物の直轄領である区間。
+  // c. 直轄領も戻る: 延ばした期間のうち、シミュレーション前は直轄領ではなく、シミュレーション
+  // 後はこの地物の直轄領になる区間。
   const directDomainLines: string[] = [];
   for (const ddId of previewIndex.spansOf.keys()) {
     const { attached } = directDomainReading(previewIndex, ddId, intent.featureId);

@@ -30,7 +30,7 @@ import {
   detectRecordsOutsideOwnSeries,
   repairOptionsFor,
 } from '../../domain/persistence/index';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, pointFeature } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, pointFeature } from '../../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
@@ -184,7 +184,7 @@ function entry(seed: number, start: number, end: number | null = null): AnchorEn
 /** 系列 1 本だけの世界で、`year` 年に終わりを打つ錨を引く。 */
 function targetOf(series: AnchorSeries, year: number): ReturnType<typeof endHereTargetOf> {
   const history: FeatureHistory = { featureId: fid('own'), series };
-  const root: DomainProject = { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  const root: DomainProject = { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
   return endHereTargetOf(root, fid('own'), timePointYear(year), greg);
 }
 
@@ -229,7 +229,7 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
 
   it('どの年からも無くなった地物は、その年にはもう存在しないと言う（空の系列は読み込みの検査が止める）', () => {
     const empty: AnchorSeries = { entries: [] };
-    const none: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    const none: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     expect(endHereTargetOf(none, fid('own'), timePointYear(170), greg)).toEqual({
       kind: 'refused',
       message: goneAt(170),
@@ -238,6 +238,7 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
       histories: [{ featureId: fid('own'), series: empty }],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     expect(checkConsistency(project, CAL).inconsistencies.map((inc) => inc.detail)).toContain('INV-5');
   });
@@ -296,6 +297,7 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const conflicts = checkConsistency(project, CAL).inconsistencies.filter(
       (inc) => inc.kind === INCONSISTENCY.TimeConflict,
@@ -339,6 +341,7 @@ function nestedFile(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -373,6 +376,7 @@ function lodgedFile(ownSpans: ReadonlyArray<readonly [number, number | null]>): 
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -383,14 +387,14 @@ function opened(file: DomainProject): DomainProject {
   return root;
 }
 
-/** 素性欄に打ちかけがあるか（あれば打ちかけの板で聞き、答えた後に押した年の地物の有無を見直す）。 */
+/** 素性欄に未確定の入力があるか（ある場合は確認ダイアログを出し、回答後に押した年の地物の有無を見直す）。 */
 type DraftState = 'no-draft' | 'draft-answered';
 
 /**
  * 素性欄のボタンから確定までを、App（`endFeatureHere` → `runEndHereGuarded` → `endFeatureHereCore` →
- * `commitEndHere`）と同じ部品でつなぐ（App を描かずに確かめる。教訓 §5.41）。押す前の影響の板は飛ばす
- * （板が出るかは `planEnding` で別に見る）。状態行へ出た断りの文と、確定した後の根（確定しなければ null）を返す。
- * `existsAt` は入口が使う関数を差し替えて、番人を本当に通っているかを確かめるときだけ渡す。
+ * `commitEndHere`）と同じ部品でつなぐ（App を描画せずに確かめる。教訓 §5.41）。押す前の影響の板は飛ばす（板が
+ * 出るかは `planEnding` で別に見る）。状態行へ出た断りの文言と、確定した後のルート（確定しなければ null）を返す。
+ * `existsAt` は入口が使う関数を差し替えて、ガード処理を本当に通っているかを確かめるときだけ渡す。
  */
 function pressEndHere(
   root: DomainProject,
@@ -482,7 +486,8 @@ describe('下位領域の「この年で終了する」（B58: 開くときに�
   });
 
   it('打ちかけの板に答えた後は、入口の番人（existsAt）を通ってから確定へ進む', () => {
-    // 番人が「居ない」と答えれば確定へ進まず、番人の文が出る（番人を通らないテストなら、ここが通らない）。
+    // 番人が「居ない」と判定すれば確定へ進まず、そのメッセージが出る（番人を通らないテストなら、ここが
+    // 通らない）。
     const root = opened(nestedFile());
     expect(pressEndHere(root, fid('a'), 1500, 'draft-answered', () => false)).toEqual({
       status: [goneAt(1500)],

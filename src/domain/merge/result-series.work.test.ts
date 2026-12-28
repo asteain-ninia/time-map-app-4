@@ -1,5 +1,6 @@
-// 合体（結合）の結果地物の、より新しい年の形を比べる鍵を、時点ごとに作り直さないこと（B537）。
-// 形の鍵は頂点の数だけの数を文字列に書き出すので、時間ではなく、輪郭の鍵のために座標の鍵を作った数で見る。
+// 合体（結合）の結果地物の、より新しい年の形を比べるキーを、時点ごとに作り直さないこと（B537）。形のキーは
+// 頂点の数だけの数値を文字列に書き出すので、時間ではなく、輪郭のキーのために座標のキーを作った回数で
+// 確認する。
 import { describe, expect, it, vi } from 'vitest';
 
 const work = vi.hoisted(() => ({ keys: 0 }));
@@ -36,7 +37,9 @@ const landOf = (vertices: readonly Vertex[]): TargetLand => ({
 const moved = (east: number, north: number, suffix = '') => landOf(base.vertices.map((v) =>
   createVertex(asVertexId(`${String(v.id)}${suffix}`), createCoordinate(v.coordinate.lon + east, v.coordinate.lat + north))));
 
-/** 時点ごとの土地 `lands` を順に合わせ、形が変わった時点ごとの、形の変わった主体の数と、座標の鍵を作った数を返す。 */
+/**
+ * 時点ごとの土地 `lands` を順に合わせ、形が変わった時点ごとに、形が変わった主体の数と座標のキーを作った回数を返す。
+ */
 function walk(lands: readonly TargetLand[]) {
   const years = lands.map((_, i) => timePointYear(1900 + i));
   const landAt = new Map(years.map((t, i) => [t, [lands[i]!]]));

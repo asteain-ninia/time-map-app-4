@@ -58,8 +58,8 @@ const DATE_LINE_DECIMAL_TEXT = DATE_LINE_DEG.toFixed(DECIMAL_PLACES);
 // --- 代表値への正規化（単一の真実源: U04 wrapLonDeg） -----------------------
 
 /**
- * クリック位置の連続した経度を表示用に範囲 [-180, 180) に収める。処理は U04 に委譲する。
- * 境界の規約（+180 -> -180）を単一の真実源に保つためである。緯度は変更しない。
+ * クリック位置の連続した経度を表示用に範囲 [-180, 180) に収める。処理は U04 に委譲する。境界の規約
+ * （+180 -> -180）の定義を 1 か所に集約するためである。緯度は変更しない。
  */
 export function representativeLon(lon: number): number {
   return wrapLonDeg(lon);
@@ -69,8 +69,8 @@ export function representativeLon(lon: number): number {
 
 /**
  * 十進形式の緯度文字列（例: `北緯 35.689400°`）を返す。桁数は {@link DECIMAL_PLACES} に固定し、
- * 方位語は符号で決める。ちょうど 0 は北（正の側）として扱う。
- * 実行ごとに赤道の表示が切り替わらないようにするための安定した規約である。
+ * 方位の表記は符号で決める。ちょうど 0 は北（正の側）として扱う。実行ごとに赤道の表示が切り
+ * 替わらないようにするための安定した規約である。
  */
 export function formatLatDecimal(lat: number): string {
   if (!Number.isFinite(lat)) {
@@ -81,10 +81,9 @@ export function formatLatDecimal(lat: number): string {
 }
 
 /**
- * 十進形式の経度文字列（例: `東経 139.750000°`）を返す。
- * まず `representativeLon` で範囲 [-180, 180) に収める。
- * ちょうど 0 は同じ規約で東（正の側）として扱う。日付変更線（±180°、{@link DATE_LINE_DEG} を
- * 参照）には方位語を付けず、`180.000000°` のように表示する。
+ * 十進形式の経度文字列（例: `東経 139.750000°`）を返す。まず `representativeLon` で範囲 [-180,
+ * 180) に収める。ちょうど 0 は同じ規約で東（正の側）として扱う。日付変更線（±180°、
+ * {@link DATE_LINE_DEG} を参照）には方位の表記を付けず、`180.000000°` のように表示する。
  */
 export function formatLonDecimal(lon: number): string {
   if (!Number.isFinite(lon)) {
@@ -146,8 +145,8 @@ function formatDmsBody(parts: DmsParts): string {
 }
 
 /**
- * 度分秒形式の緯度文字列（例: `北緯 35°41′21.84″`）を返す。
- * 方位語は符号で決め、絶対値は丸めの繰り上がりを考慮して分解する。
+ * 度分秒形式の緯度文字列（例: `北緯 35°41′21.84″`）を返す。方位は符号で決め、絶対値は丸めの繰り
+ * 上がりを考慮して分解する。
  */
 export function formatLatDms(lat: number): string {
   if (!Number.isFinite(lat)) {
@@ -158,10 +157,9 @@ export function formatLatDms(lat: number): string {
 }
 
 /**
- * 度分秒形式の経度文字列（例: `東経 139°45′00.00″`）を返す。
- * まず範囲 [-180, 180) に収め、収めた後の符号で方位語を決める。
- * 日付変更線（±180°）には方位語を付けない。十進形式と同じ規則にして、2 行の表示が食い
- * 違わないようにしている。
+ * 度分秒形式の経度文字列（例: `東経 139°45′00.00″`）を返す。まず範囲 [-180, 180) に収め、収めた
+ * 後の符号で方位を決める。日付変更線（±180°）には方位を付けない。十進形式と同じ規則にして、2 行の
+ * 表示が食い違わないようにしている。
  */
 export function formatLonDms(lon: number): string {
   if (!Number.isFinite(lon)) {

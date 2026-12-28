@@ -119,8 +119,8 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
     }
   });
 
-  // 増分 5 の手直し D1（設計書 §C.1 の 4）。**鍵はアプリバーの右端の 96px 枠**に居る。
-  // レールに置いていたときは、鍵のぶんの高さが道具から奪われてレールが縦にあふれていた。
+  // 増分 5 の手直し D1（設計書 §C.1 の 4）。**鍵はアプリバーの右端の 96px 枠**にある。レールに
+  // 置いていたときは、鍵のぶんの高さで道具の領域が削られ、レールが縦にあふれていた。
   it('鍵はアプリバーの中にあり、左のレールには居ない（設計書 §C.1 の 4）', () => {
     render(<AppShell store={makeStore()} />);
     const lock = screen.getByTestId('mode-view');
@@ -187,9 +187,8 @@ describe('道具から mode を導出する（FR-75 の排他は導出で保つ 
   it('道具は 1 段で、追加の道具と編集の道具が同時に並ぶ（入れ替わらない）', () => {
     const store = makeStore(EDIT_MODE.Edit);
     render(<AppShell store={store} />);
-    // 旧版は「追加モードでは編集の道具が消える」ことを固定していた。1 段になった
-    // いまは **どちらも常に並ぶ** ―― これが「モードに入ってから道具を選ぶ」2 手を
-    // 1 手にした本体である。
+    // 旧版は「追加モードでは編集の道具が消える」ことを固定していた。1 段になった今は **どちらも常に
+    // 並ぶ**。これが「モードに入ってから道具を選ぶ」2 手を 1 手にした要点である。
     for (const tool of ALL_TOOLS) {
       expect(screen.getByTestId(`tool-${tool}`)).toBeInTheDocument();
     }
@@ -245,8 +244,8 @@ describe('view-only bulk disabling (教訓 5.13, 受け入れ基準 9)', () => {
   });
 
   it('鍵が閉じているあいだは、道具を構えようとしても構わない（K-6 の抜け道を塞ぐ）', () => {
-    // 画面のボタンは灰色だが、**ストアの口を直に叩いても**構えられないこと。
-    // ここが通ると、右クリックや打鍵の経路から編集の入口が開く。
+    // 画面のボタンは無効（灰色）だが、**ストアを直接操作しても**構えられないこと。ここが通ると、右
+    // クリックやキーボード操作の経路から編集の入口が開く。
     const store = makeStore(EDIT_MODE.View);
     render(<AppShell store={store} />);
     act(() => store.getState().setActiveTool(TOOL_ID.EditKnife));
@@ -339,8 +338,8 @@ describe('tooltips (FR-112, 受け入れ基準 6)', () => {
     expect(screen.getByTestId('mode-view')).toHaveTextContent(LOCK_LABELS.locked);
   });
 
-  // HB-16 / 設計書 §H.2: 鍵のボタンには吹き出しを付けない（ホバーの泡が押下を邪魔して
-  // いた）。道具のボタンには付ける。
+  // HB-16 / 設計書 §H.2: 鍵のボタンには吹き出しを付けない（ホバー時の表示が押下を妨げていた）。
+  // 道具のボタンには付ける。
   it('鍵には吹き出しの包みが無く、ネイティブの吹き出し（title）も付いていない', () => {
     render(<AppShell store={makeStore(EDIT_MODE.Edit)} />);
     const btn = screen.getByTestId('mode-view');

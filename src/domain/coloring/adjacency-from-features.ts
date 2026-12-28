@@ -66,9 +66,8 @@ export function buildAdjacencyFromLeaves(
 
   const edges: AdjacencyEdge[] = [];
   for (const refs of reverseIndex.values()) {
-    // この頂点を引用している重複のない末端地物 ID の一覧。
-    // 1 つの末端地物が複数リングから引用する場合があるため、自己辺や余計な辺ができないよう重複を
-    // 除く。
+    // この頂点を参照している末端地物 ID の一覧（重複なし）。1 つの末端地物が複数のリングから
+    // 参照する場合があるため、自己辺や余計な辺ができないよう重複を除く。
     const owners: FeatureId[] = [];
     const seen = new Set<FeatureId>();
     for (const ref of refs) {
@@ -78,8 +77,8 @@ export function buildAdjacencyFromLeaves(
       owners.push(owner);
     }
     if (owners.length < 2) continue;
-    // 同じ頂点を引用する末端地物のうち、同一階層のすべての組に無向辺を張る。
-    // 並べ替え・重複排除・自己辺の除去は buildAdjacencyGraph が行う。
+    // 同じ頂点を参照する末端地物のうち、同一階層のすべての組に無向辺を張る。並べ替え・重複排除・
+    // 自己辺の除去は buildAdjacencyGraph が行う。
     for (let i = 0; i < owners.length; i += 1) {
       for (let j = i + 1; j < owners.length; j += 1) {
         const a = owners[i];
@@ -94,7 +93,7 @@ export function buildAdjacencyFromLeaves(
 }
 
 /**
- * 和や差分の判定でも同じリングの引用表を使う。対象の頂点を限定しても、引用の抽出方法は変えない。
+ * 和や差分の判定でも同じリングの参照表を使う。対象の頂点を限定しても、参照の抽出方法は変えない。
  */
 function leafReverseIndex(leaves: readonly LeafFeature[], onlyVertices?: ReadonlySet<VertexId>) {
   const containers: ContainerEntry[] = [];
@@ -138,7 +137,7 @@ function safeUniqueLeaves(features: readonly Feature[]): { present: ReadonlySet<
 }
 
 /**
- * 名前・色・座標だけが変わり、同じ順序で同じ形状を持つ場合は、引用表を作らずに等しいと判定する。
+ * 名前・色・座標だけが変わり、同じ順序で同じ形状を持つ場合は、参照表を作らずに等しいと判定する。
  */
 function sameOrderedInputs(a: readonly Feature[], b: readonly Feature[]): boolean {
   if (a === b) return true;
@@ -154,13 +153,11 @@ function sameOrderedInputs(a: readonly Feature[], b: readonly Feature[]): boolea
 
 /**
  * B177: 変更後のグラフを使い、変更前のグラフを構築せずに前後の隣接関係が等しいかを判定する。
- * 節点集合が異なる場合は null を返す。節点集合が同じ場合、頂点の引用または実効的な上位領域が
- * 変わった末端地物に接する辺以外は変化しない。該当する変更前の引用だけを逆引きし、
- * 変更後のグラフの隣接先と照合する。辺の並べ替えや署名の作成は行わない。
- * 等しければ変更後のグラフを返し、異なれば null を返す。
- * ID に不整合がある場合は従来どおり変更前のグラフを構築して返す。
- * 前提として、current は buildAdjacencyFromLeaves(after) で作られたグラフであること（この関数内では
- * 検証しない）。
+ * 節点集合が異なる場合は null を返す。節点集合が同じ場合、頂点の参照または実効的な上位領域が
+ * 変わった末端地物に接する辺以外は変化しない。該当する変更前の参照だけを逆引きし、変更後のグラフの
+ * 隣接先と照合する。辺の並べ替えや署名の作成は行わない。等しければ変更後のグラフを返し、異なれば
+ * null を返す。ID に不整合がある場合は従来どおり変更前のグラフを構築して返す。前提として、current
+ * は buildAdjacencyFromLeaves(after) で作られたグラフであること（この関数内では検証しない）。
  */
 export function adjacencyBeforeFromDelta(
   before: readonly Feature[], after: readonly Feature[], current: AdjacencyGraph,

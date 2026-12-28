@@ -57,8 +57,8 @@ describe('resolveCommandEnabled (single shared judgement)', () => {
 });
 
 describe('その場改名は編集経路（2026-09-06、2 回目の手直し）', () => {
-  // ここに無かったので **読むだけでもメニューにも Ctrl+P の候補にも出て**、押して初めて
-  // 一覧の側が断っていた（「出るなら起きる」の違反）。
+  // ここに無かったため、**読むだけでもメニューや Ctrl+P の候補に表示され**、押して初めて一覧側で
+  // 拒否していた（「出るなら起きる」の違反）。
   it('list.rename は読むだけでは押せない', () => {
     expect(isEditingCommand(COMMAND_ID.ListRename)).toBe(true);
     expect(

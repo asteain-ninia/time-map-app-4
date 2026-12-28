@@ -1,5 +1,5 @@
-// 作図の道具（分割・結ぶ・所属変更・輪郭・穴あけ）の準備と、道具の確定の受け口（追加を含む）を持つ hook と、
-// 道具が掴める地物かの判定。組み立て（App.tsx）が 1 か所で呼ぶ。
+// 作図ツール（分割・結ぶ・所属変更・輪郭・穴あけ）の準備と、確定時の処理（追加を含む）を持つ hook と、
+// ツールが対象にできる地物かどうかの判定。App.tsx の 1 か所から呼び出す。
 
 import { useCallback, useMemo } from 'react';
 import { createSessionStore, type SessionStore } from './state/store';
@@ -74,7 +74,10 @@ export interface ToolHostDeps {
   readonly calendar: Calendar;
   readonly announceResult: (text: string) => void;
   readonly announceAfterResult: (text: string) => void;
-  /** いま描いているカメラと画面の大きさ（地図がまだ載っていなければ null）。結合と所属変更のクリックが、描かれている地物を引くのに使う。 */
+  /**
+   * いま描いているカメラと画面の大きさ（地図がまだ表示されていなければ null）。結合と所属変更のクリックが、
+   * 描かれている地物を取得するのに使う。
+   */
   readonly readCamera: () => { readonly camera: Camera; readonly viewport: Viewport } | null;
 }
 
@@ -111,9 +114,9 @@ export function useToolHost({
   announceAfterResult,
   readCamera,
 }: ToolHostDeps): ToolHost {
-  // 表示条件（種別・深さ・個別の非表示。FR-113）で隠れていない地物か。深さ 0 で上位領域にまとめて描いている末端地物は、
-  // 隠れていないと答える。選んだ地物へ地図を寄せる側（`useFocusCamera`）が、隠れていることを言い分けるのに読む。
-  // Reads the live root / time / displayControl / filter (never a stale capture).
+  // 表示条件（種別・深さ・個別の非表示。FR-113）で隠れていない地物かどうかを判定する。深さ 0 で上位領域にまとめて
+  // 描画している末端地物は、隠れていないと判定する。選んだ地物へ地図を移動する側（`useFocusCamera`）が、隠れている
+  // 場合を区別するために参照する。Reads the live root / time / displayControl / filter (never a stale capture).
   const isToolTargetVisible = useCallback(
     (featureId: FeatureId): boolean => {
       const s = store.getState();
@@ -291,8 +294,8 @@ export function useToolHost({
         { featureId: newFeatureId },
         store.getState().currentTime,
       );
-      // 上位領域を整えられなかったことを先に言う（B39。黙らない）。
-      // どの文の後にも、描いた輪郭を書き直したことを続ける（B665）。
+      // 上位領域を整えられなかったことを先に表示する（B39。無言で終わらせない）。どの文の後にも、
+      // 描いた輪郭を書き直した旨を続けて表示する（B665）。
       const sayNotes = (): void => {
         if (result.status === PROCESS_STATUS.Committed && committed?.endsJoined === true) announceAfterResult(APP_STRINGS.addedEndsJoined);
         if (depthNote !== null) announceAfterResult(depthNote);

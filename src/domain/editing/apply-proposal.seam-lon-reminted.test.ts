@@ -29,7 +29,7 @@ import { executeSplit } from '../knife/split-geometry';
 import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { checkConsistency } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
@@ -95,6 +95,7 @@ function project(seamLon: 180 | -180, later = true, northEast = false): DomainPr
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -113,8 +114,9 @@ function verticesAt(root: DomainProject, year: number): Vertex[] {
 }
 
 /**
- * 画面と同じく、後ろの錨に出てくる頂点を片に使い回さずに、N を `year` 年に経度 `lon` の線で分ける。
- * `inheritIndex` の片が N を継ぐ（どちらの片が経度 180 の頂点を引くかで、後ろの錨への引き継ぎの道が変わる）。
+ * 画面と同じく、より新しい年の歴史の錨に出てくる頂点を片に使い回さずに、N を `year` 年に経度 `lon` の線で
+ * 分割する。`inheritIndex` の片が N を継ぐ（どちらの片が経度 180 の頂点を参照するかで、
+ * より新しい年の歴史の錨への引き継ぎの経路が変わる）。
  */
 function splitN(root: DomainProject, year: number, lon: number, inheritIndex = 0): DomainProject {
   const t = timePointYear(year);
@@ -195,8 +197,8 @@ function expectOneSeamVertex(root: DomainProject, years: readonly number[], owne
 }
 
 describe('B344: 経度 180 ちょうどの頂点を共有する面を、前の年に分割する', () => {
-  // 片の並びの 0・1 のどちらが N を継いでも（新しくできた地物が経度 180 の頂点を引くか引かないか）同じ。
-  // W・E と、N の片のうち経度 180 の側の 3 つが引く。
+  // 片の並びの 0・1 のどちらが N を継いでも（新しくできた地物が経度 180 の頂点を参照するかしないか）
+  // 同じ。W・E と、N の片のうち経度 180 の側の 3 つが参照する。
   it.each([0, 1])('後の年に錨があっても、共有頂点を 1 つの id と 1 通りの座標で引き続ける（継ぐ片 %i）', (inheritIndex) => {
     expectOneSeamVertex(splitN(project(180), 1000, 175.37, inheritIndex), [1000, 1200, 2000], 3, '180');
   });

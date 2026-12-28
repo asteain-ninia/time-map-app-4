@@ -81,6 +81,7 @@ import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { resolveAt } from '../anchor-series';
 import { EMPTY_SELECTION, withActiveFeature } from '../selection/state';
 import { revalidateForTime, type ExistenceAtTime } from '../selection/reresolve';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const CAL = getCalendar('gregorian');
 // Determinism: seed pinned to 6004 for THIS file (overriding the suite-wide seed)
@@ -214,7 +215,7 @@ function projectArb(): fc.Arbitrary<DomainProject> {
         );
         return multiAnchorHistory(id, [lf], shifted, spec.years);
       });
-      return { histories, settings: SETTINGS, baseMap: BASEMAP };
+      return { histories, settings: SETTINGS, baseMap: BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     });
 }
 
@@ -705,7 +706,7 @@ function richProjectArb(): fc.Arbitrary<DomainProject> {
         const { feature, vertices } = squareLeaf('plain0', place(), 0, 10);
         histories.push(multiAnchorHistory('plain0', [feature], vertices, spec.years));
       }
-      return { histories, settings: SETTINGS, baseMap: BASEMAP };
+      return { histories, settings: SETTINGS, baseMap: BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
     });
 }
 

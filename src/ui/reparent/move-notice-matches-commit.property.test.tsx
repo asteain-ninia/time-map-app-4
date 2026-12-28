@@ -86,7 +86,7 @@ interface Planned {
   readonly target: Feature;
   /** 所属変更の行き先（形を無くすなら null）。 */
   readonly decision: ParentDecision | null;
-  /** 行き先（新しく作成するなら、その置き場）が、その年かより新しい年に末端地物の記録を持つか。 */
+  /** 行き先（新しく作成する場合は、その置き場）が、その年以降に末端地物の記録を持つかどうか。 */
   readonly intoLeaf: boolean;
 }
 
@@ -121,7 +121,10 @@ function committed(result: ProcessResult<DomainRoot>): DomainProject | null {
   return result.status === PROCESS_STATUS.Committed ? result.state : null;
 }
 
-/** 計画した確定を画面と同じ束ねで通す。提案が断られた・確定しなかった・重なりの解決で止まったら null。 */
+/**
+ * 計画した確定を画面と同じ処理の流れで通す。提案が却下された場合、確定しなかった場合、または重なりの
+ * 解決で止まった場合は null を返す。
+ */
 function commit(root: DomainProject, planned: Planned): DomainProject | null {
   let minted = 0;
   const access = {
@@ -186,8 +189,8 @@ const nowhereDone = (before: DomainProject, after: DomainProject): string[] =>
     .sort();
 
 /**
- * 系列の歴史の錨ごとの「開始→終わり 地物^所属」。`without` の地物を指す所属は外して書く
- * （同じ中身が途切れずに続く錨は 1 つにまとめる）。
+ * 系列の歴史の錨ごとの「開始→終わり 地物^所属」。`without` の地物を指す所属は除外して書く（同じ
+ * 内容が途切れずに続く歴史の錨は 1 つにまとめる）。
  */
 function recordText(history: DomainProject['histories'][number], without: ReadonlySet<FeatureId>): string {
   const rows: { from: number; to: number | null; text: string }[] = [];

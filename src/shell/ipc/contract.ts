@@ -40,11 +40,11 @@ export const IPC_CHANNEL = {
    */
   LoadDropped: 'tmap:load-dropped',
   /**
-   * FR-04 ベースマップ差し替え。メインプロセスが画像選択ダイアログ（PNG / JPEG）を開き、
-   * 選択されたファイルを読み込んで生のバイト列を返す。レンダラーはバイト列を検証して適用する
-   * （画像のみを差し替え、投影と範囲は維持する）。大きすぎる画像と読めない画像は、理由を返して
-   * レンダラーが知らせる（B929）。ダイアログの起動はメインプロセス側が担い（spec §やること:
-   * ダイアログ起動はメイン側）、レンダラーは `fs` に触れない（FR-02 サンドボックス）。
+   * FR-04 ベースマップ差し替え。メインプロセスが画像選択ダイアログ（PNG / JPEG）を開き、選択された
+   * ファイルを読み込んで生のバイト列を返す。レンダラーはバイト列を検証して適用する（画像のみを差し
+   * 替え、投影と範囲は維持する）。大きすぎる画像や読めない画像は、メインプロセスが理由を返し、
+   * レンダラーが通知する（B929）。ダイアログの起動はメインプロセス側が担い（spec §やること:
+   * ダイアログ起動はメイン側）、レンダラーは `fs` にアクセスしない（FR-02 サンドボックス）。
    */
   OpenImage: 'tmap:open-image',
   /**
@@ -67,22 +67,21 @@ export const IPC_CHANNEL = {
    */
   AppendLog: 'tmap:append-log',
   /**
-   * FR-107 close ブリッジ。メインプロセスからレンダラーへの一方向イベントである。
-   * ウィンドウの close 要求（× / Alt+F4 / タスクバー / OS シャットダウン）が届いたことを通知する。
-   * レンダラーは未保存確認ガード（quitGuard）を実行し、その判定結果を同じ `requestId` を付けて
+   * FR-107 close ブリッジ。メインプロセスからレンダラーへの一方向イベントである。ウィンドウの close
+   * 要求（× / Alt+F4 / タスクバー / OS シャットダウン）が届いたことを通知する。レンダラーは
+   * 未保存確認ガード（quitGuard）を実行し、その判定結果を同じ `requestId` を付けて
    * {@link IPC_CHANNEL.CloseResponse} で返す。メインプロセスは preventDefault して応答を待ち、
-   * 許可されたときだけ 1 回限りで再 close する（close-guard.ts）。
-   * `AutoSaveTick` と同じ `send`/`on` の一方向イベントであるため、`ipcMain.handle` による受信側は
-   * 持たない。
+   * 許可されたときだけ 1 回限りで再び close する（close-guard.ts）。`AutoSaveTick` と同じ `send`
+   * /`on` の一方向イベントであるため、`ipcMain.handle` による受信側は持たない。
    */
   CloseRequest: 'tmap:close-request',
   /**
    * FR-107 close ブリッジ。レンダラーからメインプロセスへ送る、1 件の close 要求に対する受領 ACK
-   * （`{ requestId }`）である。プリロードは CloseRequest を受け取った時点で、
-   * 判定より前に同期的にこれを送信する。ACK が届くことが、生存している購読者が存在することの
-   * 証拠になる。メインプロセスは短い ACK タイムアウトで購読者不在を検出し、その場合はネイティブの
-   * 確認ダイアログで利用者に尋ねる。自動では閉じない（close-guard.ts の ADR: 片方向の
-   * rendererLoaded ラッチによる fail-OPEN と fail-CLOSED の両方の問題を解消する仕組み）。
+   * （`{ requestId }`）である。プリロードは CloseRequest を受け取った時点で、判定より前に
+   * 同期的にこれを送信する。ACK が届くことで、有効な購読者が存在することを確認できる。
+   * メインプロセスは短い ACK タイムアウトで購読者不在を検出し、その場合はネイティブの確認
+   * ダイアログで利用者に確認する。自動では閉じない（close-guard.ts の ADR: 片方向の rendererLoaded
+   * ラッチによる fail-OPEN と fail-CLOSED の両方の問題を解消する仕組み）。
    */
   CloseAck: 'tmap:close-ack',
   /**
@@ -93,14 +92,13 @@ export const IPC_CHANNEL = {
    */
   CloseResponse: 'tmap:close-response',
   /**
-   * UC1 round-2 の保存先パス遅延昇格。レンダラーからメインプロセスへの `invoke` である。
-   * 読み込みが実際にドメインへ反映された確定時点（reflectProject 成功後）で、
-   * レンダラーはその読み込みの {@link LoadResponse.commitToken} を返し、この読み込み先を現在の保存
-   * 先へ昇格してよいことを通知する。メインプロセスはファイル読み取り成功だけでは `currentPath` を
-   * 更新せず、保留中のトークンと一致したときだけ昇格する（FR-107 の ACK 分離と同じ考え方）。
-   * これにより、「A を開く → 不整合な B を開く → 修復中止 → Ctrl+S」の操作で、
-   * 開くのを拒否した B.gimoza を A の内容で上書き破壊する経路を防ぐ（読み取り成功時の即時昇格を
-   * 廃止した）。
+   * UC1 round-2 の保存先パス遅延昇格。レンダラーからメインプロセスへの `invoke` である。読み込みが
+   * 実際にドメインへ反映された確定時点（reflectProject 成功後）で、レンダラーはその読み込みの
+   * {@link LoadResponse.commitToken} を返し、この読み込み先を現在の保存先へ昇格してよいことを
+   * 通知する。メインプロセスはファイル読み取り成功だけでは `currentPath` を更新せず、保留中の
+   * トークンと一致したときだけ昇格する（FR-107 の ACK 分離と同じ考え方）。これにより、「A を開く →
+   * 不整合な B を開く → 修復中止 → Ctrl+S」の操作で、開くのを拒否した B.gimoza を A の内容で
+   * 上書き破壊するのを防ぐ（読み取り成功時の即時昇格を廃止した）。
    */
   CommitLoadedPath: 'tmap:commit-loaded-path',
   /**
@@ -213,8 +211,8 @@ export type LoadResponse =
        * 保留する。レンダラーは確定時点（reflectProject 成功）で {@link TimeMapApi.commitLoadedPath}
        * を通じてこのトークンを返し、実際にドメインへ反映された読み込みに対してのみメインプロセスが
        * `currentPath` を `path` へ昇格させる。テストやフィクスチャでの `LoadResponse` 構築を
-       * 壊さないよう省略可能にしてある。省略時はレンダラーが確定処理をスキップし、
-       * 安全側として以前の保存先を維持する。
+       * 壊さないよう省略可能にしてある。省略時はレンダラーが確定処理をスキップし、安全のため以前の
+       * 保存先を維持する。
        */
       readonly commitToken?: string;
       /**
@@ -506,11 +504,11 @@ export interface TimeMapApi {
   readonly onAutoSaveTick: (listener: () => void) => Unsubscribe;
   /**
    * FR-107 終了確認ガードの起動経路。メインプロセスが close を preventDefault したうえでこの
-   * イベントを送るため、レンダラーは `runGuard()`（未保存確認の 3 択ガード）を実行し、
-   * その結果をプリロードが {@link IPC_CHANNEL.CloseResponse} でメインプロセスへ返す。
-   * `runGuard` が reject または throw した場合も、プリロードは `false`（閉じない）を返す。
-   * 例外によって閉じる方向へ倒さない（fail-closed）。戻り値の {@link Unsubscribe} でリスナを
-   * 解除し、アンマウント時の多重購読を防ぐ。
+   * イベントを送るため、レンダラーは `runGuard()`（未保存確認の 3 択ガード）を実行し、その結果を
+   * プリロードが {@link IPC_CHANNEL.CloseResponse} でメインプロセスへ返す。`runGuard` が reject
+   * または throw した場合も、プリロードは `false`（閉じない）を返す。例外が発生しても閉じる
+   * 判定にはしない（fail-closed）。戻り値の {@link Unsubscribe} でリスナを解除し、アンマウント時の
+   * 多重購読を防ぐ。
    */
   readonly onCloseRequest: (runGuard: () => Promise<boolean>) => Unsubscribe;
   /**

@@ -21,7 +21,7 @@ import { quantizeCoordinate } from '../geometry/quantize';
 import { buildForest } from '../hierarchy/forest';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies, INCONSISTENCY } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { detectTerminalOverlaps } from '../spatial/overlap';
@@ -495,9 +495,9 @@ describe('B368 S1 — 例外の形: 頂点の id が別の座標で記録にあ�
   });
 
   it('closeOverTime: 断られた錨と年が重なる候補を連ねて外し、空白の期間を挟んで重ならない候補は残す', () => {
-    // X は 0〜500 年で断られる。Z（0 年から）は X と重なって外れ、W（700 年から）は外れた Z と重なって外れる。
-    // U（600〜650 年）は X と重ならないが、外れた Z と重なるので外れる。V（600〜650 年）は Z と別の辺の材料で、
-    // 関係しないので答えに関わらない。
+    // X は 0〜500 年で拒否される。Z（0 年から）は X と重なって除外され、W（700 年から）は除外された Z と
+    // 重なって除外される。U（600〜650 年）は X と重ならないが、除外された Z と重なるので除外される。V（600〜650
+    // 年）は Z と別の辺のデータで、無関係なので結果に影響しない。
     const tag = (name: string) => leaf(name, [v(`${name}0`, 0, 0), v(`${name}1`, 1, 0), v(`${name}2`, 1, 1)]);
     const mk = (id: string, start: number, end?: number): FeatureHistory =>
       hist(id, [{ start, ...(end === undefined ? {} : { end }), feature: tag(id), vertices: [] }]);
@@ -633,8 +633,9 @@ describe('B368 S1 — 経度 ±180 と目盛りの外の体（教訓 §5.107）'
 });
 
 describe('B368 S1 — 斜めの辺（計画 §3.4。仮決定 42 の座標）', () => {
-  // 斜めの辺を共有する 2 面（A が西、B が東。共有辺 p–q は経度 ＋ 緯度 ＝ 30.3 の線の上）。どちらも 2500 年に名前だけ
-  // 変えた錨を持つ（`src/ui/drill/drill-shared-seam.test.tsx` の材料）。辺の途中の点は目盛りに揃えた体で入れる。
+  // 斜めの辺を共有する 2 面（A が西、B が東。共有辺 p–q は経度 ＋ 緯度 ＝ 30.3 の線上）。どちらも 2500 年に名前だけ
+  // 変えた歴史の錨を持つ（`src/ui/drill/drill-shared-seam.test.tsx` のテストデータ）。辺の途中の点は目盛りに揃えた
+  // 体で入れる。
   const A_V = [v('o', 10, 10), v('p', 15.9, 14.4), v('q', 14.25, 16.05)];
   const BD_V = [v('p', 15.9, 14.4), v('far', 20, 20), v('q', 14.25, 16.05)];
   const material = (): FeatureHistory[] => [
@@ -688,10 +689,9 @@ describe('B368 S1 — 斜めの辺（計画 §3.4。仮決定 42 の座標）', 
 
   it.each([
     { lon: 15.4875, lat: 14.8125, why: NOT_APPLIED.EarlierTJunction },
-    // (14.745, 15.555) は前は earlierOverlap だった。重なりと読まれていたのは
-    // 目盛りの上で一直線の面積の無い細片で、B409 で集合演算の出口がそれを
-    // 捨てるようになったため、本来の T 字として読まれるようになった。
-    // どちらでも部品は何も書かない。
+    // (14.745, 15.555) は以前は earlierOverlap と判定されていた。重なりと判定されていたのは目盛りの
+    // 上で一直線になる面積の無い細片で、B409 で集合演算の出力がそれを破棄するようになったため、
+    // 本来の T 字として判定されるようになった。どちらの場合も、この処理は何も書き込まない。
     { lon: 14.745, lat: 15.555, why: NOT_APPLIED.EarlierTJunction },
   ])('対照: B にだけ入れる（元の地物の錨に入らない形）と、($lon, $lat) では前の年に $why ができるので、部品は何も書かない', ({ lon, lat, why }) => {
     const hs = material();
@@ -702,8 +702,8 @@ describe('B368 S1 — 斜めの辺（計画 §3.4。仮決定 42 の座標）', 
 });
 
 describe('B368 — 斜めの辺で、前の年へ入れると新しい重なりができる頂点は入れない（進め役の仮決定。S3 の審査の止める指摘 V1・V4・V5）', () => {
-  // K の東の辺 a (10,0) – b (13,7) は斜め。1500 年に、辺の途中の点 (10+6/7, 2)・(10+12/7, 4) を目盛りに丸めて入れる。
-  // 丸めた点は辺の線からわずかに外へ出る。K の錨は 0 年の 1 本で、0 年から効く。
+  // K の東の辺 a (10,0) – b (13,7) は斜め。1500 年に、辺の途中の点 (10+6/7, 2)・(10+12/7, 4) を目盛りに丸めて
+  // 入れる。丸めた点は辺の線からわずかに外へ出る。K の歴史の錨は 0 年の 1 本で、0 年から適用される。
   const K_V = [v('k0', 0, 0), v('a', 10, 0), v('b', 13, 7), v('k3', 0, 7)];
   const onAB = (id: string, y: number): Vertex => createVertex(asVertexId(id), quantizeCoordinate(createCoordinate(10 + (3 * y) / 7, y)));
   const P2 = onAB('p2', 2);
@@ -790,7 +790,7 @@ it('B368 — 操作年に終わっていても、別の体の効く年に重な�
   const unblocked = insertCollinearVertex([eh,nh],SHARED,[M],Y(2000),CAL);
   expect(unblocked.leftover).toBe(LEFTOVER.None);
   expect(seamRows(unblocked.histories)).toEqual([]);
-  const invalid = checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[...unblocked.histories,gh]},CAL).inconsistencies;
+  const invalid = checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[...unblocked.histories,gh], uiSettings: DEFAULT_UI_SETTINGS},CAL).inconsistencies;
   expect(invalid).toContainEqual(expect.objectContaining({kind:INCONSISTENCY.VertexCoordinateDivergence,featureIds:[asFeatureId('E'),asFeatureId('G')],atTime:Y(0),detail:'vertex:m'}));
   // 500年で系列が区切られていれば、終了年と開始年が一致しても重なりではない。
   const bounded = hist('E',[{start:0,end:500,feature:E,vertices:E_V},{start:500,feature:E,vertices:E_V}]);
@@ -799,5 +799,5 @@ it('B368 — 操作年に終わっていても、別の体の効く年に重な�
   expect(ringOf(separated.histories,'E',0)).not.toContain('m');
   expect(ringOf(separated.histories,'E',1)).toContain('m');
   expect(seamRows(separated.histories)).toEqual([]);
-  expect(checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:separated.histories},CAL).inconsistencies).toEqual([]);
+  expect(checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:separated.histories, uiSettings: DEFAULT_UI_SETTINGS},CAL).inconsistencies).toEqual([]);
 });

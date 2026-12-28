@@ -64,9 +64,9 @@ const ALRUK: Target = {
 };
 
 /**
- * トランツィ湾（3000 年。島を穴に持つ湾＝外周 1 つと穴 4 つ）。増分 8B の手直し（B69）で
- * 「腕を 1 本だけ横切る短い線が、引いていない別の腕まで切る」を実データで固定するのに使う。
- * 内側の点は境界から 2.0° 離れている（探針 `bay.probe.test.ts`）。
+ * トランツィ湾（3000 年。島を穴に持つ湾＝外周 1 つと穴 4 つ）。増分 8B の手直し（B69）で「腕を 1
+ * 本だけ横切る短い線が、引いていない別の腕まで切る」現象を実データで再現・固定するのに使う。内側の
+ * 点は境界から 2.0° 離れている（調査用テスト `bay.probe.test.ts`）。
  */
 const TRANZI: Target = {
   name: 'トランツィ湾',
@@ -131,7 +131,7 @@ async function zoomTo(page: Page, target: Target): Promise<Affine> {
       const c0 = toScreen(m, (target.minLon + target.maxLon) / 2, (target.minLat + target.maxLat) / 2);
       await page.mouse.move(c0.x, c0.y);
       await page.mouse.wheel(0, 120);
-      await page.waitForTimeout(150);
+      await expect.poll(async () => Math.abs((await measureAffine(page)).ax) > Math.abs(m.ax) || (await page.getByTestId('map-zoom-limit-note').allTextContents()).some((text) => text.includes('縮小の下限'))).toBe(true);
       return measureAffine(page);
     }
     const width = b.x - a.x;
@@ -141,7 +141,7 @@ async function zoomTo(page: Page, target: Target): Promise<Affine> {
     const c = toScreen(m, (target.minLon + target.maxLon) / 2, (target.minLat + target.maxLat) / 2);
     await page.mouse.move(c.x, c.y);
     await page.mouse.wheel(0, -120);
-    await page.waitForTimeout(150);
+    await expect.poll(async () => Math.abs((await measureAffine(page)).ax) < Math.abs(m.ax) || (await page.getByTestId('map-zoom-limit-note').allTextContents()).some((text) => text.includes('拡大の上限'))).toBe(true);
   }
   return measureAffine(page);
 }
@@ -321,7 +321,7 @@ async function splitAlruk(
   expect(undone.entries[0]!.anchorStartYears).toEqual(original.anchorStartYears);
 }
 
-/** 実データを一時ディレクトリへ複写して開き、終わったら閉じて消す（正準ファイルは開かない）。 */
+/** 実データを一時ディレクトリへコピーして開き、終わったら閉じて消す（正準ファイルは開かない）。 */
 async function withRealDataCopy(
   prefix: string,
   body: (page: Page) => Promise<void>,
@@ -375,8 +375,9 @@ test.describe('増分 8B — V10 実データのアルラーク国を分割す�
   });
 
   // 増分 8B の手直し（B69 / GPT 重 3・反証 2-1）: 穴のある湾で、腕を 1 本だけ横切る短い線が
-  // 引いていない別の腕まで切らない。直す前は、線を遠い枠まで延ばした切り抜き形で切っていたので、
-  // 同じ緯度にある東の腕まで上下 2 つに割れていた（探針 `bay.probe.test.ts` で直す前と比べた）。
+  // 引いていない別の腕まで切らないようにする。修正前は、線を遠い枠まで延ばした切り抜き領域で
+  // 切っていたため、同じ緯度にある東の腕まで上下 2 つに割れていた（調査用テスト `bay.probe.test.ts`
+  // で修正前と比較した）。
   test('③ 穴のある湾の腕を 1 本だけ横切る線は、引いた所だけを切る（B69）', async () => {
     test.setTimeout(240_000);
     await withRealDataCopy('tmap-e2e-v10-bay-', async (page) => {

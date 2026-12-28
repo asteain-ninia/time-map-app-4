@@ -248,8 +248,8 @@ recordScenario(SAMPLE_ID, {
         expect(crossed, `${key} の辺 ${String(i)} が面の外周を横切る数`).toBe(outer ? 1 : 0);
         if (outer) {
           const nearest = Math.min(...face.flat().map((q) => distanceToSegmentM(q, pts[i]!, pts[i + 1]!)));
-          // 外の点と内の点を結ぶ線は、元の線が経ていた外周の頂点をちょうど通る（ファイルの頭の注釈）。ここでは、
-          // その頂点のほかに近い頂点が無いことまでは求めず、数を標準出力に書くだけにする。
+          // 外側の点と内側の点を結ぶ線は、元の線が通っていた外周の頂点をちょうど通る（ファイル先頭の注釈を
+          // 参照）。ここでは、その頂点のほかに近い頂点が無いことまでは求めず、数を標準出力に書くだけにする。
           console.log(`[14-poland-partitions] ${key} の辺 ${String(i)} と外周の頂点の距離 ${nearest.toFixed(0)} m（${String(CUT_VERTEX_CLEARANCE_M)} m 未満は頂点を通る）`);
         }
       }
@@ -285,7 +285,8 @@ recordScenario(SAMPLE_ID, {
     await expect(propertyField(ctx, 'name')).toHaveValue(LANDS_NAME);
     await expect(propertyField(ctx, 'kindLabel')).toHaveValue(LANDS_KIND);
     await ctx.pause(1500);
-    // 上位領域のある面の［上位領域］の行は、所属を外すボタンなどが並んで高いので、値の所だけを欄に入れる。
+    // 上位領域のある面の［上位領域］の行は、所属を外すボタンなどが並んで高さがあるため、値の部分だけを
+    // 欄内に収める。
     await ctx.scrollUntilVisible(page.getByTestId('parent-value'), panelBody, { label: '上位領域を見せる' });
     await expect(page.getByTestId('parent-value')).toHaveText(COMMONWEALTH_NAME);
     await ctx.pause(1800);
@@ -449,8 +450,8 @@ recordScenario(SAMPLE_ID, {
     const russiaShare = planarArea(saved, THIRD, lands1795) / total;
     shares.push(`${RUSSIA_1795} ${russiaShare.toFixed(4)}（${CLICKS.russia1795.areaShareOf1771}）`);
     expect(Math.abs(russiaShare - CLICKS.russia1795.areaShareOf1771)).toBeLessThan(SHARE_TOLERANCE);
-    // 各年の面の面積の和が 1771 年の面と同じ（重なりも隙間も無い。切り口の頂点の共有は、形の検査
-    // （expectSampleFileClean の同じ座標に別の頂点）が見る）。
+    // 各年の面の面積の和が 1771 年の面と同じ（重なりも隙間も無い。切り口の頂点の共有は、形状の検査
+    // （expectSampleFileClean の同じ座標に別の頂点）で確認する）。
     for (const year of [START, FIRST, SECOND, THIRD, 1806, WARSAW]) {
       const sum = featuresAtYear(saved, year)
         .filter((f) => f.kind === FEATURE_KIND.Leaf)

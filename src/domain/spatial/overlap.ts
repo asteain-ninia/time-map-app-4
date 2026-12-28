@@ -335,9 +335,9 @@ function shapeReachesRect(mp: GeoMultiPolygon, r: BBox): boolean {
     }
   }
   // P の境界が R に入っていないため、P∩R が空でないのは R が P の内部に完全に含まれる
-  // 場合だけである。R の 1 つの角を各断片の外周に対して調べれば判定できる（pointInPolygon を点と
-  // ポリゴンの内外判定の 1 か所での定義とする、教訓 5.30。
-  // 穴は無視するため安全側の過剰近似になる）。厳密な `outside` 以外の結果であれば組を残す。
+  // 場合だけである。R の 1 つの角を各断片の外周に対して調べれば判定できる（点とポリゴンの内外判定は
+  // pointInPolygon の 1 か所で定義する。教訓 5.30。穴は無視するため安全側の過剰近似になる）。厳密な
+  // `outside` 以外の結果であれば組を残す。
   const corner: WorldCoordinate = { lon: r.minX, lat: r.minY };
   for (const poly of mp) {
     const outer = poly[0];
@@ -373,9 +373,9 @@ export interface OverlapProgress {
 }
 
 /**
- * {@link detectTerminalOverlaps} を、集合演算 1 回ごとに区切って進めるジェネレーター版。
- * 大きな面では 1 つの年の切れ目だけで画面が止まって見えるため、確定の手続きはこの区切りで画面に
- * 処理を譲り、返された進みを表示する。
+ * {@link detectTerminalOverlaps} を、集合演算 1 回ごとに区切って進めるジェネレーター版。大きな
+ * 面では 1 つの年の切れ目だけで画面が止まって見えるため、確定の処理はこの区切りで画面に処理を譲り、
+ * 返された進捗を表示する。
  */
 export function* detectTerminalOverlapSteps(
   terminals: readonly TerminalShape[],
@@ -443,9 +443,9 @@ export function* detectTerminalOverlapSteps(
       // 自分自身（同じ地物 ID）は飛ばす。地物は自分自身と重ならず、自身の ±360° の複製も 1 周離れた
       // 同じ地物であるためである（排他検証から自己複製を除外）。
       if (b.id === a.id) continue;
-      // 正規の向きだけを処理する。各組を小さい方の ID の基点から処理する。
-      // これは参照実装の i<j の順序に対応し、A∩B の二重計上を避け、参照実装の判定の組み合わせ（A の
-      // 元の位置 × B の各周回）と一致させる。
+      // 正規の向きだけを処理する。各組を小さい方の ID の側から処理する。これは参照実装の i<j の
+      // 順序に対応し、A∩B の二重計上を避け、参照実装の判定の組み合わせ（A の元の位置 × B の
+      // 各周回）と一致させる。
       if (aKey > idToString(b.id)) continue;
       if (onlyInvolving !== undefined && !onlyInvolving.has(a.id) && !onlyInvolving.has(b.id)) {
         continue;
@@ -457,9 +457,9 @@ export function* detectTerminalOverlapSteps(
       // 軽量な除外判定。検索は境界を含むため、外接矩形が実際に交差するか確認する。
       if (!bboxesIntersect(a.bbox, b.bbox)) continue;
       const overlapBox = bboxOverlapRect(a.bbox, b.bbox);
-      // B227: 共通部分を囲む外接矩形が線か点であれば、共通部分に正の面積は無い。
-      // 座標の格子によるしきい値は設けず、幅と高さがともに正であれば、どんなに細くても従来どおり
-      // U06 に判断を任せる。
+      // B227: 共通部分を囲む外接矩形が線か点であれば、共通部分に正の面積はない。座標の
+      // 格子によるしきい値は設けず、幅と高さがともに正であれば、どんなに細くても従来どおり U06 で
+      // 判定する。
       if (overlapBox.minX >= overlapBox.maxX || overlapBox.minY >= overlapBox.maxY) continue;
       candidatePairs.push({ a, b, overlapBox });
     }
@@ -470,10 +470,10 @@ export function* detectTerminalOverlapSteps(
     const circles = a.world !== undefined || b.world !== undefined;
     const aShape = placedShape(a);
     const bShape = placedShape(b);
-    // コストの高い `polygon-clipping` 計算ライブラリの前に行う、正しさが保証された早期除外。
-    // A∩B は共通の外接矩形に含まれるため、どちらかの側がその矩形に届かなければ共通部分は確実に
-    // 空である（shapeReachesRect を参照）。この組を飛ばしても検出結果の出力は変わらず、
-    // 空の結果を返す計算ライブラリの呼び出しを避けられるだけである（完全不変）。
+    // コストの高い `polygon-clipping` 計算ライブラリの前に行う、正しさが保証された早期除外。A∩B は
+    // 共通の外接矩形に含まれるため、どちらか一方がその矩形に届かなければ共通部分は確実に空である
+    // （shapeReachesRect を参照）。この組を飛ばしても検出結果の出力は変わらず、空の結果を返す呼び
+    // 出しを避けられる（完全不変）。
     if (!shapeReachesRect(aShape, overlapBox) || !shapeReachesRect(bShape, overlapBox)) {
       continue;
     }
@@ -498,9 +498,9 @@ export function* detectTerminalOverlapSteps(
     }
     if (piece === undefined) continue; // 境界での接触または離れている状態なので重なりではない。
 
-    // この配置候補の断片を、組の累積中の重なり領域に追加する。
-    // B の各配置候補（元の位置と複製）がそれぞれの形状を寄与するため、どれ 1 つも落とさない
-    // （受け入れ基準 3 に基づく重なり領域全体の保持）。
+    // この配置候補の断片を、組の累積中の重なり領域に追加する。B の各配置候補（元の位置と複製）
+    // がそれぞれ重なり領域に寄与するため、どれも除外しない（受け入れ基準 3 に基づく重なり領域全体の
+    // 保持）。
     const key = pairKey(a.id, b.id);
     const prior = accumulated.get(key);
     accumulated.set(

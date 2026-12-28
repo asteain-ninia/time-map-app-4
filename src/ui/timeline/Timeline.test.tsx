@@ -106,8 +106,8 @@ describe('年の欄の Ctrl+Z（B507）', () => {
 });
 
 describe('中身 6 — 打ちかけの年入力が他経路の時刻変更で消えない', () => {
-  // 旧実装は現在時刻を `key` にして入力欄を **作り直して**いたので、再生・つまみ・
-  // 錨の選択で時刻が動くたびに打っている途中の数字が消えた。
+  // 旧実装は現在時刻を `key` にして入力欄を **作り直して**いたので、再生・つまみ操作・歴史の錨の
+  // 選択で時刻が動くたびに、入力中の数字が消えていた。
   it('打ちかけがあるあいだは追従しない', () => {
     const s = store();
     render(<Timeline store={s} />);
@@ -333,8 +333,8 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
   });
 
   it('月を先に入れてから年を打っても、見えている月で飛ぶ（2026-11-03 の所有者の裁定）', () => {
-    // 旧版は「年の欄を触ったら年の粒度へ戻す」（決定 (5)）が、この打ちかけの中で入れた月まで
-    // 落としていた。6 月と見えたまま 1400 年へ飛んでいた。
+    // 旧版は「年の欄を触ったら年の粒度へ戻す」（決定 (5)）の処理が、入力途中に入れた月まで
+    // 消していたため、6 月と表示されたまま 1400 年へ移動していた。
     const s = store();
     render(<Timeline store={s} />);
     enterMonth('6');
@@ -615,8 +615,8 @@ describe('B404 — 時間軸スライダーの打鍵', () => {
     render(<Timeline store={store()} />);
     fireEvent.keyDown(slider(), { key: 'ArrowRight' });
     expect(yearInput().value).toBe('1001');
-    // Alt+←（時間を戻す）は大域の割り当て。
-    // ここでも受けると、年が動いたうえで大域も効いて二重になる。
+    // Alt+←（時間を戻す）は大域のショートカット。ここでも処理すると、年が変わったうえで大域の
+    // 処理も動き、二重に実行される。
     fireEvent.keyDown(slider(), { key: 'ArrowLeft', altKey: true });
     fireEvent.keyDown(slider(), { key: 'ArrowUp', altKey: true });
     fireEvent.keyDown(slider(), { key: 'ArrowDown', altKey: true });

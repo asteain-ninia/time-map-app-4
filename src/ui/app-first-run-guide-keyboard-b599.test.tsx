@@ -49,7 +49,10 @@ const nameOf = (el: Element | null): string =>
 
 type User = ReturnType<typeof userEvent.setup>;
 
-/** Tab を押し続け、焦点が `testId` に届くまでに通った部品の名前を返す。届かなければ、通った順を添えて落とす。 */
+/**
+ * Tab を押し続け、フォーカスが `testId` に届くまでに通った部品の名前を返す。届かなければ、通った順を添えて
+ * テストを失敗させる。
+ */
 async function tabUntil(user: User, testId: string, limit: number): Promise<readonly string[]> {
   const seen: string[] = [];
   for (let i = 0; i < limit; i += 1) {
@@ -71,8 +74,8 @@ describe('B599: 最初の案内はキーボードだけで閉じられる', () =
     const path = await tabUntil(user, 'first-run-guide-dismiss', 300);
     // 同じ部品に 2 回止まっていない（途中で Tab を止める処理・焦点を戻す処理が無い）。
     expect(new Set(path).size, path.join(' → ')).toBe(path.length);
-    // 案内は画面のいちばん手前の層にあり、DOM の最後に並ぶので、ほかの部品を全部通った後に届く。
-    // 手前の順路は、メニュー → 右上の部品 → 編集ロック → オプションバー → 地図の右下 → 右サイドバー → 時間軸。
+    // 案内は画面の最前面にあり、DOM の最後に並ぶため、ほかの部品をすべて通った後にフォーカスが届く。その前の順番は、
+    // メニュー → 右上の部品 → 編集ロック → オプションバー → 地図の右下 → 右サイドバー → 時間軸。
     expect(path.indexOf('menu-file')).toBe(0);
     for (const before of ['mode-view', 'map-fit-all', 'sidebar-tab-properties', 'rail-jump']) {
       expect(path, before).toContain(before);

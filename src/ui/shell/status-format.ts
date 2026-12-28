@@ -22,8 +22,8 @@ export const APP_NAME = 'gimoza';
 export const UNSAVED_NEW_PROJECT = SHELL_TEXT.unsavedNewProject;
 
 /**
- * 読み込みは成功したのに保存先の確定に失敗したときに、ファイル名の代わりに出す文字。
- * 「（新規・未保存）」と区別する（読み込んだファイルが無かったことにされて見えるため）。
+ * 読み込みは成功したのに保存先の確定に失敗したときに、ファイル名の代わりに表示する文字列。
+ * 「（新規・未保存）」と区別する（読み込んだファイルがなかったように見えるのを防ぐため）。
  */
 export const DESTINATION_UNDETERMINED = SHELL_TEXT.destinationUndetermined;
 
@@ -63,8 +63,8 @@ export interface WindowTitleInput {
 }
 
 /**
- * ファイル名の段に出す文字（アプリバーとウィンドウタイトルの共通）。優先は
- * 保存先の名前 → 世代から復旧 → 取り下げ → 未保存の新規。
+ * ファイル名欄に表示する文字列（アプリバーとウィンドウタイトルで共通）。優先順位は、保存先の名前 →
+ * 世代から復旧 → 取り下げ → 未保存の新規。
  */
 export function fileSlotText(input: {
   readonly fileName: string | null;
@@ -113,9 +113,9 @@ export function buildWindowTitle(input: WindowTitleInput): string {
 export const METRES_PER_CSS_PX = 0.0254 / 96;
 
 /**
- * 縮尺の分母 N（1:N）。`zoom` は「CSS ピクセル / 度」（`render/camera.ts` の定義）。
- * 赤道での縮尺を返す（緯度が上がるほど実距離は縮むが、基準を 1 つに決めないと桁が読めない）。
- * 入力が病的なら null（＝画面には「—」を出す）。
+ * 縮尺の分母 N（1:N）。`zoom` は「CSS ピクセル / 度」（`render/camera.ts` の定義）。赤道での縮尺を
+ * 返す（緯度が上がるほど実距離は縮むが、基準を 1 つに決めないと値の桁が読み取れない）。入力が
+ * 異常値なら null（画面には「—」を表示する）。
  */
 export function scaleDenominator(zoomPxPerDeg: number, equatorLengthKm: number): number | null {
   if (!Number.isFinite(zoomPxPerDeg) || zoomPxPerDeg <= 0) return null;

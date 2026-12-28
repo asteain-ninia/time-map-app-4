@@ -24,14 +24,14 @@ import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Page } from '@playwright/test';
 
-import {
-  addInputLayerBox,
-  armAddAreaTool,
-  besideSquareX,
-  commitOneFace,
-  launchApp,
-  placeVertices,
-  returnToViewMode,
+import {
+  addInputLayerBox,
+  armAddAreaTool,
+  besideSquareX,
+  commitOneFace,
+  launchApp,
+  placeVertices,
+  returnToViewMode,
   DEFAULT_FACE_HALF,
   listedFeatureCount,
 } from './helpers';
@@ -54,8 +54,8 @@ async function showFeaturesTab(page: Page): Promise<void> {
 
 async function featureListCount(page: Page): Promise<number> {
   await showFeaturesTab(page);
-  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の真実源は
-  // `unified-list-count` の表示で、共通ヘルパ 1 本に寄せてある（helpers.listedFeatureCount）。
+  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の正本は `unified-list-count`
+  // の表示で、共通ヘルパー 1 本にまとめてある（helpers.listedFeatureCount）。
   return listedFeatureCount(page);
 }
 
@@ -106,9 +106,10 @@ test.describe('bughunt3 — グローバルショートカットはモーダル�
   });
 
   test('B141: 作図中に道具が受けない打鍵（U）を押すと、黙らずに断りの文を出す', async () => {
-    // 分けるの線を引いている最中に U を押しても、測る道具に入らず、状態行も変わらなかった。
-    // 止めた打鍵の理由を言う仕組みは、ダイアログと板のときにしか渡されていなかった。どの道具でも
-    // 同じ仕組みを通るので、ここでは追加の道具で確かめる（単体は focus-owner.test.ts）。
+    // 分割の線を引いている最中に U を押しても、計測ツールに入らず、ステータスバーも変わらなかった。
+    // 無効化したキー入力の理由を表示する仕組みは、ダイアログとパネルのときにしか
+    // 渡されていなかった。どのツールでも同じ仕組みを通るので、ここでは追加ツールで確認する（単体
+    // テストは focus-owner.test.ts）。
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
     try {

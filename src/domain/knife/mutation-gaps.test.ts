@@ -4,9 +4,7 @@ import { createCoordinate } from '../coordinate';
 import { asFeatureId } from '../ids';
 import { createOpenKnifeLine, KNIFE_LINE_KIND } from './knife-line';
 import {
-  INHERITANCE_SIDE,
   assembleSplitProposal,
-  createInheritanceChoice,
   createInheritanceChoiceAt,
   type SplitEditProposal,
 } from './proposal';
@@ -56,9 +54,10 @@ describe('knife session — mutation gaps', () => {
 
   it('backToDrawing works from entering-properties and is a no-op while drawing', () => {
     const result: SplitResult = {
-      pieces: [{ area: [[[c(0, 0), c(5, 0), c(5, 10), c(0, 10)]]] }],
-      sideA: { area: [[[c(0, 0), c(5, 0), c(5, 10), c(0, 10)]]] },
-      sideB: { area: [[[c(5, 0), c(10, 0), c(10, 10), c(5, 10)]]] },
+      pieces: [
+        { area: [[[c(0, 0), c(5, 0), c(5, 10), c(0, 10)]]] },
+        { area: [[[c(5, 0), c(10, 0), c(10, 10), c(5, 10)]]] },
+      ],
       edgeCuts: [],
     };
     const drawing = drawingWith([
@@ -103,26 +102,19 @@ function ringCoords(proposal: SplitEditProposal, shape: SplitEditProposal['inher
 }
 
 describe('knife proposal — mutation gaps', () => {
-  it('inheritance choice factories map side and index consistently', () => {
-    expect(createInheritanceChoice(INHERITANCE_SIDE.A)).toEqual({
-      inherit: INHERITANCE_SIDE.A,
+  it('inheritance choice factory retains the requested piece index', () => {
+    expect(createInheritanceChoiceAt(0)).toEqual({
       inheritIndex: 0,
     });
-    expect(createInheritanceChoice(INHERITANCE_SIDE.B)).toEqual({
-      inherit: INHERITANCE_SIDE.B,
+    expect(createInheritanceChoiceAt(1)).toEqual({
       inheritIndex: 1,
     });
-    expect(createInheritanceChoiceAt(0)).toEqual({
-      inherit: INHERITANCE_SIDE.A,
-      inheritIndex: 0,
-    });
     expect(createInheritanceChoiceAt(2)).toEqual({
-      inherit: INHERITANCE_SIDE.B,
       inheritIndex: 2,
     });
   });
 
-  it('a choice without inheritIndex derives the piece from the side', () => {
+  it('an explicit choice selects the requested piece', () => {
     const { feature, store, result } = splitResult();
     const base = {
       target: feature,
@@ -132,20 +124,20 @@ describe('knife proposal — mutation gaps', () => {
     };
     const byA = assembleSplitProposal({
       ...base,
-      choice: { inherit: INHERITANCE_SIDE.A },
+      choice: { inheritIndex: 0 },
       ids: freshIdPorts(),
     });
     const byB = assembleSplitProposal({
       ...base,
-      choice: { inherit: INHERITANCE_SIDE.B },
+      choice: { inheritIndex: 1 },
       ids: freshIdPorts(),
     });
     // The B inheritor is the piece that A leaves as the new feature, and vice versa.
     expect(ringCoords(byB, byB.inheritorShape)).toEqual(
-      ringCoords(byA, byA.newFeature.shape),
+      ringCoords(byA, byA.newFeatures[0]!.shape),
     );
     expect(ringCoords(byA, byA.inheritorShape)).toEqual(
-      ringCoords(byB, byB.newFeature.shape),
+      ringCoords(byB, byB.newFeatures[0]!.shape),
     );
     expect(ringCoords(byA, byA.inheritorShape)).not.toEqual(
       ringCoords(byB, byB.inheritorShape),
@@ -177,7 +169,7 @@ describe('knife proposal — mutation gaps', () => {
       target: feature,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
@@ -194,19 +186,17 @@ describe('knife proposal — mutation gaps', () => {
         { area: [[[c(0, 0), c(10, 0), c(0, 10)]]] },
         { area: [[[c(10, 0), c(10, 10), c(0, 10)]]] },
       ],
-      sideA: { area: [[[c(0, 0), c(10, 0), c(0, 10)]]] },
-      sideB: { area: [[[c(10, 0), c(10, 10), c(0, 10)]]] },
       edgeCuts: [],
     };
     const proposal = assembleSplitProposal({
       target: feature,
       store: store.byId,
       result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
     expect(proposal.inheritorShape.rings[0]?.vertexIds).toHaveLength(3);
-    expect(proposal.newFeature.shape.rings[0]?.vertexIds).toHaveLength(3);
+    expect(proposal.newFeatures[0]!.shape.rings[0]?.vertexIds).toHaveLength(3);
   });
 });

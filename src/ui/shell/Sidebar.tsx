@@ -37,10 +37,10 @@ export const SIDEBAR_SECTION = {
 
 export type SidebarSection = (typeof SIDEBAR_SECTION)[keyof typeof SIDEBAR_SECTION];
 
-// 上の区画（地物一覧）の既定の高さは **CSS が持つ**
-// （`.sidebar__panel[data-testid='sidebar-panel-list']` の `flex`）。
-// ここに同じ数を持つ定数を置いていたが、呼び出し元が 1 つも無く、CSS を直しても
-// こちらは古いまま残る形だったので消した（同じ寸法の真実源を 2 つ持たない）。
+// 上の区画（地物一覧）の既定の高さは **CSS で定義する**
+// （`.sidebar__panel[data-testid='sidebar-panel-list']` の `flex`）。ここに同じ数値の定数を
+// 置いていたが、呼び出し元が 1 つも無く、CSS を直しても古いまま残るため削除した（同じ寸法の定義元を
+// 2 つ持たない）。
 
 /**
  * 上段（地物一覧）がこれ以上小さくならない高さ（px）。
@@ -83,8 +83,8 @@ export interface SidebarProps {
   /** 下段（選んだ地物＝素性欄）の中身。 */
   readonly propertiesContent?: ReactNode;
   /**
-   * 「どの区画に注目させるか」の口（結合点 #3）。右クリックの「プロパティを編集」と
-   * 追加の確定がここを呼ぶ。渡さなければ寄せる要求は来ない（見出しを押す道は残る）。
+   * 「どの区画に注目させるか」を管理するストア（結合点 #3）。右クリックの「プロパティを編集」と
+   * 追加の確定がここを呼ぶ。渡さなければ移動の要求は来ない（見出しを押して開く手段は残る）。
    */
   readonly focusStore?: SidebarFocusStore;
   /** 最初に印が付いている区画。既定は「選んだ地物」。 */
@@ -113,9 +113,9 @@ export function Sidebar(props: SidebarProps): JSX.Element {
   const bodyRefs = useRef<Partial<Record<SidebarSection, HTMLDivElement | null>>>({});
 
   /**
-   * その区画へ寄せる（設計書 §I.3）。**先頭までスクロールし、印を移す。**
-   * 焦点そのものは区画の中身が持っている（素性欄の名前欄など）ので、ここでは触らない
-   * ―― 中身を知らない器が中身の焦点を決めると、中身を差し替えたときに黙って壊れる。
+   * その区画へスクロールする（設計書 §I.3）。**先頭までスクロールし、印を移す。**
+   * フォーカスそのものは区画の中身（素性欄の名前欄など）が持つため、ここでは触らない。中身を
+   * 知らないコンテナが中身のフォーカスを決めると、中身を差し替えたときに黙って壊れる。
    */
   const reveal = useCallback((section: SidebarFocusSection): void => {
     setFocused(section as SidebarSection);

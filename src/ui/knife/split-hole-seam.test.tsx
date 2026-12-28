@@ -36,6 +36,7 @@ import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { splitOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -68,6 +69,7 @@ function project(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -163,7 +165,7 @@ describe('増分 8B の再手直し — 穴を斜めに横切る線の切り口�
       const result = executeSplit(sea, store, createOpenKnifeLine([...slantedLine(i)]));
       expect(result, `線 ${String(i)} が通る`).toBeDefined();
       if (result === undefined) continue;
-      const nodes = nodesOf((result.pieces ?? []).map((p) => p.area));
+      const nodes = nodesOf((result.pieces).map((p) => p.area));
       for (const cut of result.edgeCuts) {
         if (String(cut.ringId) === 'sea-h') holeCuts += 1;
         if (!nodes.has(keyOf(cut.coordinate))) missing.push(`${String(i)}: ${keyOf(cut.coordinate)}`);

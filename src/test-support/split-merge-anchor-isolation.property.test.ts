@@ -10,10 +10,11 @@ import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures'
 import { FEATURE_KIND, referencedVertexIds, withAttributes, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type ShapeToolIdPorts, type VertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { createInheritanceChoice, INHERITANCE_SIDE, toEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { MERGE_STATUS, parentNone, propertyNew, toMergeEditProposal } from '../domain/merge/index';
 import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures-ui-settings';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult, type Resolution } from '../domain/consistency/index';
 import { getCalendar } from '../domain/time/calendar';
@@ -54,6 +55,7 @@ function rootOf(shared: boolean, shiftedFuture = false): Root {
     })),
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 function idsFor(root: Root, step: number): ShapeToolIdPorts & { getRoot: () => Root } {
@@ -414,9 +416,9 @@ function split(root: Root, id: FeatureId, year: number, step: number, horizontal
   const ids = idsFor(root, step);
   const proposal = splitOnScreen(root, y(year), {
     target, store: store.byId, result: divided,
-    choice: createInheritanceChoice(step % 2 === 0 ? INHERITANCE_SIDE.A : INHERITANCE_SIDE.B),
+    choice: createInheritanceChoiceAt(step % 2 === 0 ? 0 : 1),
     nonInherited: { attributes: createBasicAttributes('piece-' + step, year, year), color },
-    ids, 
+    ids,
   });
   const edit = toEditProposal(proposal, y(year));
   const binding = createLiveKnifeBinding(ids);
@@ -428,7 +430,7 @@ function merge(root: Root, targets: readonly FeatureId[], year: number, step: nu
     features: featuresAt(root, y(year)), vertices: verticesAt(root, y(year)), targetIds: targets,
     parentDecision: parentNone,
     propertyDecision: propertyNew({ attributes: createBasicAttributes('merge-' + step, year, year), color }),
-    ids, 
+    ids,
   });
   if (result.status !== MERGE_STATUS.Proposal) return undefined;
   const edit = toMergeEditProposal(result.proposal, y(year));
@@ -713,7 +715,8 @@ describe('実際の分割・結合を前後する年に行う列', () => {
 });
 
 it('年の重ならない地物が同じ両端の id で引く辺にも、共有する境の頂点は入る', () => {
-  // 1000 年の A と、A が終わった後の結合の結果地物が、南の同じ辺を引く。最後の 1500 年の分割の切り口が A にも入る。
+  // 1000 年の A と、A の終了後に結合してできた地物が、南側の同じ辺を持つ。最後の 1500 年の分割の切り口が A にも
+  // 入る。
   const steps = fc.sample(fc.array(stepArb, { minLength: 5, maxLength: 15 }), { seed: 61002, numRuns: 64 })[63]!;
   expect(walk(steps, true).sharedBorder).toBeGreaterThan(0);
 });
@@ -804,9 +807,9 @@ it('照合器が未編集の錨の消失・改名・中間頂点の誤追加・�
 });
 
 describe('関わらない地物に入ってよいのは、共有する境の途中の頂点だけ', () => {
-  // 南の S は 1000 年と 1200 年で、同じ境 (0,5)–(10,5) を別の id の頂点で引く。北は 1200 年に N から T へ替わる。1200 年に T を
-  // 縦に分けると、切り口 (5,5) は S の両方の年と、1000 年の S と境を共有する N に入る。N は T とも S の 1200 年とも頂点を
-  // 共有しない。
+  // 南の S は 1000 年と 1200 年で、同じ境 (0,5)–(10,5) を別の id の頂点で持つ。北は 1200 年に N から T へ替わる。
+  // 1200 年に T を縦に分けると、切り口 (5,5) は S の両方の年と、1000 年の S と境を共有する N に入る。N は T とも S の
+  // 1200 年とも頂点を共有しない。
   const v = (id: string, lon: number, lat: number) => createVertex(asVertexId(id), createCoordinate(lon, lat));
   const [p0, p1, p2, p3] = [v('p0', 0, 0), v('p1', 10, 0), v('p2', 10, 5), v('p3', 0, 5)];
   const [q2, q3] = [v('q2', 10, 5), v('q3', 0, 5)];

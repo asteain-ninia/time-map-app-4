@@ -115,10 +115,12 @@ export interface HelpToolsControllerProps {
    */
   readonly logger?: DiagnosticLogger;
   /**
-   * 設定の板の［保存］で変わったプロジェクト設定を、取り消しの 1 手になる命令として確定する口
-   * （バグ狩り 2026-11-08-3 の 1-4。パレットは FR-109 の追記の裁定で以前から 1 手だった）。App が
-   * recordCommand の漏斗へつなぐ。設定の板の店の口へ `commitProjectSettingsChange` として混ぜる。
-   * 無ければ板は従来の鍵ごとの書き込みへ落ちる（取り消しには載らない）。ここは渡すだけ。
+   * 設定画面の［保存］で変更されたプロジェクト設定を、1 回の取り消し単位になるコマンドとして
+   * 確定するためのコールバック（バグ狩り 2026-11-08-3 の 1-4。パレットは FR-109 の追記の裁定により
+   * 以前から 1 回の取り消し単位だった）。App が recordCommand の共通経路へ接続し、設定画面の
+   * ストアのインターフェースに `commitProjectSettingsChange` として組み込む。渡されない場合、
+   * 設定画面は従来のキーごとの書き込みにフォールバックする（取り消し履歴には残らない）。
+   * ここではそのまま受け渡すだけ。
    */
   readonly onPrepareProjectSettingsChange?: SettingsStorePort['prepareProjectSettingsChange'];
   /**
@@ -151,11 +153,10 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
   const { store, registry } = props;
   const [view, setView] = useState<HelpView>(HELP_VIEW.None);
 
-  // K-6「読むだけ」(教訓 5.13 / 所有者裁定): 設定を**開く**ことは全モードで許す（読むだけ
-  // でも設定は読めるべき）が、開いた先の**プロジェクト設定**（＝保存ファイルの中身）は
-  // 表示専用モードでは触らせない。判定は shell の canEdit(mode) 1 本をそのまま引く
-  // （ここで独自のモード判定を書かない）。live 購読なので、ダイアログを開いたままモードを
-  // 切り替えても追従する。
+  // K-6「読むだけ」(教訓 5.13 / 所有者裁定): 設定を**開く**ことは全モードで許可する（読むだけでも
+  // 設定は閲覧できるべき）が、開いた先の**プロジェクト設定**（＝保存ファイルの中身）は表示専用
+  // モードでは編集させない。判定は shell の canEdit(mode) をそのまま使う（ここで独自のモード判定を
+  // 書かない）。live 購読なので、ダイアログを開いたままモードを切り替えても追従する。
   const editable = useStore(store, (s) => canEdit(s.mode));
   // B215: 読み込み・新規作成時に再描画する。設定パネルへ渡す値は描画時点のストアのスナップショットなので、
   // 再描画しないと切り替え後のプロジェクトの値と世代を示す値がパネルへ届かない（「読むだけ」のまま切り
@@ -203,9 +204,10 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
     };
   }, [view, onModalOpenChange]);
 
-  // B180: 選んで置いた背景地図の画像は、設定を開いているあいだだけ地図に出る。設定がどの経路で
-  // 閉じても（［キャンセル］を通らない、読むだけでの［保存］・別の画面への切り替え・部品が外れる、でも）
-  // 置いたものをここ 1 か所で捨てる。［保存］で確定したあとは置き場が空なので、何も起きない。
+  // B180: 選択して配置した背景地図の画像は、設定を開いている間だけ地図に表示される。設定がどの経路で
+  // 閉じても（［キャンセル］を通らない、閲覧専用での［保存］、別の画面への切り替え、コンポーネントの
+  // アンマウントなど）、仮置きした画像はここ1か所で破棄する。［保存］で確定したあとは仮置きが空なので、
+  // 何も起きない。
   const basemapStaging = props.basemapStaging;
   useEffect(() => {
     if (view !== HELP_VIEW.Settings || basemapStaging === undefined) return undefined;

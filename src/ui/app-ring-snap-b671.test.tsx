@@ -1,5 +1,5 @@
-// B671: ［穴・飛び地］で配置する頂点は、近くにある面情報の頂点へ吸着し、確定すると同じ頂点を共有する
-// （要件定義書 原則 9・FR-30〜32。［面を追加］と同じ吸着・同じ共有）。App の道具を画面の入口から動かして確かめる。
+// B671: ［穴・飛び地］で配置する頂点は、近くにある面情報の頂点へ吸着し、確定すると同じ頂点を共有する（要件定義書
+// 原則 9・FR-30〜32。［面を追加］と同じ吸着・同じ共有）。App のツールを画面の入口から操作して確かめる。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -46,8 +46,8 @@ type Entry = { readonly year: number; readonly tile: Tile };
 type Point = readonly [number, number];
 
 /**
- * 地物ごとの歴史の錨（年と、その年の面）から書類を作る。自動配色は切る（頂点を共有して隣り合うと、同じ色の隣の地物が
- * 塗り直されて記録が変わる。ここでは、形の確定が隣の記録を変えないことを見る）。
+ * 地物ごとの歴史の錨（年と、その年の面）からプロジェクトデータを作る。自動配色は切る（頂点を共有して隣り合うと、同じ
+ * 色の隣の地物が塗り直されて記録が変わる。ここでは、形の確定が隣の記録を変えないことを確認する）。
  */
 function project(...features: readonly (readonly [string, readonly Entry[]])[]): DomainProject {
   const plain = (feature: Feature): Feature => ({ ...feature, color: withAutoColorEnabled(feature.color, false) });

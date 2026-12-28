@@ -261,8 +261,8 @@ for (const tool of TOOLS) {
         const stats = await projectStats(page);
         const undo = await page.getByTestId('app-can-undo').textContent();
         await pressAndPull(page, grip);
-        // 板の覆いが地図を隠すので、押下は板が開いた時点で終わる（年の補正より先）。補正が生きた押下に
-        // 当たる形は、`src/ui/map/mount/input.drag-year.test.tsx` が見る。
+        // パネルの背景カバーが地図を隠すので、押下はパネルが開いた時点で終わる（年の補正より先）。
+        // 有効な押下に補正が当たるケースは、`src/ui/map/mount/input.drag-year.test.tsx` で確認する。
         await openSettingsWhilePressed(page);
         await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.dragCancelledByBoard);
         await saveTimelineMaxWhilePressed(page, 1400);
@@ -310,8 +310,8 @@ for (const tool of TOOLS) {
         await page.keyboard.press('Control+s');
         await expect(page.getByTestId(STATUS)).toContainText('保存しました');
         const before = await committedVertices(page, faceId);
-        // 読み込みの遅いファイルの代わり（主プロセスの返事を遅らせる）。E2E は OS のダイアログを飛ばす
-        // ので焦点も動かず、読み込みの開始の取り消しだけが効く。
+        // 読み込みの遅いファイルの代わり（メインプロセスの応答を遅らせる）。E2E は OS のダイアログを
+        // 省略するのでフォーカスも動かず、読み込み開始の取り消しだけが効く。
         await delayFileLoads(app, 1500);
         const undo = await page.getByTestId('app-can-undo').textContent();
         await pressAndPull(page, grip);
@@ -323,8 +323,8 @@ for (const tool of TOOLS) {
         expect(await committedVertices(page, faceId)).toEqual(before);
         await expect(page.getByTestId('app-can-undo')).toHaveText(undo ?? '');
         await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.dragCancelledByProject);
-        // 開いたファイルは時間軸の始まりから見る（B62、2026-11-03 の所有者の裁定）。面は 1500 年に作ったので、
-        // その年へ移ってから、読み込んだ書類の形が保存した形のままかを見る。
+        // 開いたファイルは時間軸の始まりから表示する（B62、2026-11-03 の所有者の裁定）。面は 1500 年に
+        // 作ったので、その年へ移ってから、読み込んだデータの形が保存した形のままかを確認する。
         await jumpToYear(page, 1500);
         expect(await committedVertices(page, faceId)).toEqual(before);
       } finally {
@@ -689,9 +689,10 @@ test.describe('引いている最中の年 — 関門が要らない所', () => 
   });
 });
 
-// 離した知らせを取りこぼす（2026-11-01）。OS の窓の切り替えはオフスクリーンの窓では作れないので、
-// 実機で届くはずの合図の列を合成して地図の入力層へ送る。実機の `blur`・`buttons` の値そのものは
-// ここでは確かめていない（`docs/現状.md` の B121）。
+// ボタンを離した通知を取りこぼすケース（2026-11-01）。OS のウィンドウ切り替えは
+// オフスクリーンウィンドウでは再現できないため、実機で届くはずのイベント列を合成して地図の入力
+// レイヤーへ送る。実機の `blur`・`buttons` の値そのものはここでは確かめていない（`docs/現状.md` の
+// B121）。
 const INPUT_LAYER = 'map-input-layer';
 
 interface SyntheticPointer {

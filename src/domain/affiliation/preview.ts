@@ -65,7 +65,7 @@ export function aggregatesAbsentAfterMove(
   const after = standing(features.map((f) => (moved.has(f.id) ? withChosenParentId(f, gainingId) : f)));
   const gone = features.filter((f) => f.kind === FEATURE_KIND.Aggregate && before.has(f.id) && !after.has(f.id));
   if (gone.length <= 1) return gone.map((f) => f.id);
-  // 下から順に並べる: 編集の前に存在した下位領域が、移す地物か、もう並べた上位領域だけになったものから並べる。
+  // 下から順に並べる: 編集前に存在した下位領域が、移す地物か、すでに並べた上位領域だけになったものから並べる。
   const out: FeatureId[] = [];
   const settled = new Set<FeatureId>(moved);
   for (let changed = true; changed; ) {
@@ -100,9 +100,9 @@ export interface DirectDomainPreview {
 }
 
 /**
- * 所属変更の確定が使い回す、行き先 `ownerId` のほかの年の直轄領の、`at` から入る名前（B219）。確定と同じ
- * 1 本（`directDomainToReuse` で選び、`reusedDirectDomainRecordAt` で型を引く）を、確定と同じく編集の前の記録
- * `histories` に当てる。使い回す直轄領が無ければ undefined（確定は新しく作る）。
+ * 所属変更の確定が使い回す、行き先 `ownerId` のほかの年の直轄領の、`at` から入る名前（B219）。確定と同じ処理
+ * （`directDomainToReuse` で選び、`reusedDirectDomainRecordAt` で型を引く）を、確定と同じく編集前の記録
+ * `histories` に適用する。使い回す直轄領が無ければ undefined（確定は新しく作る）。
  */
 export function reusedDirectDomainName(
   histories: readonly FeatureHistory[],
@@ -115,8 +115,8 @@ export function reusedDirectDomainName(
   if (history === undefined) return undefined;
   const record = reusedDirectDomainRecordAt(history, ownerId, at, calendar);
   if (record === undefined) return undefined;
-  // 利用者が名前を付けていない直轄領は、行き先のその年の名前に付いて行く（B303。確定の最後の `syncDirectDomainLooks`
-  // と同じ決まり。上位領域の名前も同じ 1 本で引く）。
+  // 利用者が名前を付けていない直轄領は、行き先のその年の名前に追従する（B303。確定の最後の `syncDirectDomainLooks`
+  // と同じ規則。上位領域の名前も同じ処理で取得する）。
   if (record.directDomainNamedByUser === true) return record.attributes.name;
   const ownerName = parentLookAt(histories, ownerId, at, calendar)?.name;
   return ownerName === undefined ? record.attributes.name : defaultDirectDomainName(ownerName);

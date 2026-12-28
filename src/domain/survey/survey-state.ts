@@ -95,7 +95,8 @@ export function initialSurveyState(): SurveyState {
 }
 
 /**
- * 削除した線の記録を捨てる。無ければ同じ参照を返し、地物の編集のたびに測量の層を描き直さないようにする。
+ * 削除した線の記録を捨てる。無ければ同じ参照を返し、地物の編集のたびに測量レイヤーを描き
+ * 直さないようにする。
  */
 export function forgetRemovedSurveyLine(state: SurveyState): SurveyState {
   return state.removed === null ? state : { ...state, removed: null };
@@ -130,8 +131,8 @@ export function disableSurveyMode(state: SurveyState): SurveyState {
 // --- ポインター操作による遷移 -----------------------------------------------
 
 /**
- * クリック（同じ場所で押して離す操作）で点を置く。ドラッグは入力層がパンへ回す（教訓 5.8）。Idle なら始点を置き、
- * AwaitingEnd なら線を確定して Idle に戻る。測量モードがオフなら何もしない。緯度は ±90 度に収める
+ * クリック（同じ場所で押して離す操作）で点を置く。ドラッグは入力層がパン操作として処理する（教訓 5.8）。Idle なら
+ * 始点を置き、AwaitingEnd なら線を確定して Idle に戻る。測量モードがオフなら何もしない。緯度は ±90 度に収める
  * （{@link onWorldLatitude}）。
  */
 export function clickPoint(state: SurveyState, pressed: WorldCoordinate): SurveyState {
@@ -166,8 +167,8 @@ export function clickPoint(state: SurveyState, pressed: WorldCoordinate): Survey
 }
 
 /**
- * プレビューに使うカーソルの位置を更新する。作成中の形が無いか、測量モードがオフなら何もしない。何度も呼ばれるので、React の
- * 再描画を通さず、ストアを Canvas が購読する（仕様書 §4.1 / NFR 5.1）。
+ * プレビューに使うカーソルの位置を更新する。作成中の形が無いか、測量モードがオフなら何もしない。何度も呼ばれるので、
+ * React の再描画を通さず、Canvas がストアを購読する（仕様書 §4.1 / NFR 5.1）。
  */
 export function updateHover(state: SurveyState, point: WorldCoordinate): SurveyState {
   if (!state.active || state.draft === null) {
@@ -177,8 +178,9 @@ export function updateHover(state: SurveyState, point: WorldCoordinate): SurveyS
 }
 
 /**
- * 測量線の端点の緯度を ±90 度に収める（B143、所有者の回答）。地図の北端より上や南端より下を押すと、90 度を超える緯度に
- * なる。保存しない線なので、断らずに極で測る。カーソルの位置も同じに収め、置かれる位置とプレビューの先端をそろえる。
+ * 測量線の端点の緯度を ±90 度に収める（B143、所有者の回答）。地図の北端より上や南端より下を押すと、90 度を超える
+ * 緯度になる。保存しない線なので、断らずに極で測る。カーソルの位置も同じ範囲に収め、置かれる位置とプレビューの
+ * 先端をそろえる。
  */
 function onWorldLatitude(point: WorldCoordinate): WorldCoordinate {
   const lat = clampWorldLat(point.lat);
@@ -199,8 +201,8 @@ export function cancelDraft(state: SurveyState): SurveyState {
 // --- クリア（両方の状態枠を空にする） ---------------------------------------
 
 /**
- * 確定済みの線と作成中の形を全部消す（FR-15 クリアボタン）。`nextLineId` は戻さない。前の id を持つ購読者が、新しい線と
- * 取り違えないようにする。
+ * 確定済みの線と作成中の形をすべて消す（FR-15 クリアボタン）。`nextLineId` は戻さない。前の id を持つ購読者が、新しい
+ * 線と取り違えないようにする。
  */
 export function clearSurvey(state: SurveyState): SurveyState {
   return {

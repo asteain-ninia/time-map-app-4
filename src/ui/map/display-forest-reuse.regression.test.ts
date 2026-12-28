@@ -1,5 +1,5 @@
-// B490 第65: 表示設定だけが変わったとき、同じ地物配列から森を作り直さない。
-// 形・失敗・描く順はキャッシュ無しの解決を対照にする。
+// B490 第65: 表示設定だけが変わったとき、同じ地物配列から森を作り直さない。形・失敗・描く順は
+// キャッシュを使わない計算結果を比較対象にする。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -9,7 +9,7 @@ import { createAggregateFeature, createLeafFeature, referencedVertexIds, type Fe
 import * as forestModule from '../../domain/hierarchy/forest';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize, type DomainProject } from '../../domain/persistence';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { getCalendar } from '../../domain/time/calendar';
@@ -37,6 +37,7 @@ function project(pieces: readonly Piece[]): DomainProject {
     histories: pieces.map(({ feature, vertices }) =>
       history(String(feature.id), [{ year: 1000, features: [feature], vertices }])),
     settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

@@ -4,7 +4,7 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import { history } from '../../domain/deletion/fixtures';
 import { createLeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { serialize, type DomainProject } from '../../domain/persistence';
 import { createShape, createTerritoryRing, type PoleSide } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -30,7 +30,7 @@ function entry(id: string, name: string, year: number, points: Points, circlingS
 }
 
 function setup(histories: DomainProject['histories']) {
-  const project: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  const project: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
   const order: string[] = [];
   const load = async (path: string) => ({ ok: true as const, path, manifest: serialize(project), baseMapImage: new Uint8Array() });
   const reflectProject = vi.fn((p: DomainProject, path: string) => {

@@ -12,6 +12,7 @@ import { CommandRegistry } from '../shell/commands';
 import { createSessionStore } from '../state/store';
 
 import { JumpPalette } from './JumpPalette';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 function emptyProject(): DomainRoot {
   return {
@@ -23,6 +24,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

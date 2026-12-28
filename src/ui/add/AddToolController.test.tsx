@@ -162,8 +162,8 @@ function mountApp(
   let v = 0;
   let r = 0;
 
-  // 増分 3: 道具の帯（確定・やめる・1 つ戻す・吸着 ▾）は **オプションバー**へ、確定後の
-  // 素性入力は **素性欄の位置**へ移った。実アプリと同じ器を用意して結線ごと検査する。
+  // 増分 3: 道具のバー（確定・やめる・1 つ戻す・吸着 ▾）は **オプションバー**へ、確定後の素性入力は
+  // **素性欄の位置**へ移動した。実アプリと同じコンテナを用意し、接続を含めてテストする。
   const optionBar = new OptionBarStore();
   const addDraft = new AddDraftStore();
 
@@ -207,10 +207,10 @@ function mountApp(
 }
 
 /**
- * 描画フレームを手で進めるための差し替え（D9 の検査用）。実物の
- * `requestAnimationFrame` は待ち時間が読めないので、予約を貯めて {@link runFrames} で
- * 1 回だけ流す。レイアウトを持たない環境で寸法を測るのとは違い、これは
- * 「呼び出し回数」を数えるだけなので永久に緑にはならない（教訓 5.49）。
+ * 描画フレームを手動で進めるための差し替え（D9 の検査用）。実際の`requestAnimationFrame` は待ち
+ * 時間が読めないので、予約をためて {@link runFrames} で 1 回だけ実行する。レイアウトを持たない
+ * 環境で寸法を測るのとは違い、これは「呼び出し回数」を数えるだけなので常に成功することはない（教訓
+ * 5.49）。
  */
 let frameQueue: FrameRequestCallback[] = [];
 function installFrameStub(): void {
@@ -249,8 +249,8 @@ function pressEscape(): void {
 }
 
 /**
- * いま道具が居る局面（`data-phase`）。道具の器が消えていれば「素の状態」なので
- * {@link ADD_PHASE.Idle} を返す ―― どちらの形でも「作図は終わっている」である。
+ * 現在のツールの状態（`data-phase`）。ツールの要素が消えていれば初期状態なので
+ * {@link ADD_PHASE.Idle} を返す。どちらの場合も作図は終わっている。
  */
 function currentPhase(): string {
   return screen.queryByTestId('add-tool')?.getAttribute('data-phase') ?? ADD_PHASE.Idle;
@@ -401,8 +401,8 @@ describe('U23 integration: 全経路で破棄 (受け入れ基準 6, 教訓 5.2)
     // まだ捨てていない ―― 板が出て、打った 3 点はそのまま。
     expect(confirmShown()).toBe(true);
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
-    // ［破棄する］で初めて消える。捨てたあとは **待機**（道具は線を構えたまま、
-    // 頂点 0 個）なので、次の 1 点で線の作図が始まる（D3 と同じ形）。
+    // ［破棄する］で初めて消える。捨てたあとは **待機**（ツールは線を選んだまま、頂点 0 個）
+    // なので、次の 1 点で線の作図が始まる（D3 と同じ状態）。
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-yes')));
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
     clickMap(9, 9);
@@ -658,10 +658,10 @@ describe('U23 バグハント第11波 (#3/#6): focus guard on the drawing keydow
   });
 
   it('点を打っている局面では、関係の無い欄の中の Escape を道具が受けない（B401）', () => {
-    // 名前を打つ局面の Escape は道具が受ける（A2。下の素性入力の節）が、点を打っている
-    // 局面で右の欄や一覧の絞り込みの欄に入って Escape を押したときは、その欄から抜ける
-    // 打鍵であって、描きかけを捨てる打鍵ではない。分ける・穴あけは前からそうなっていて、
-    // 追加だけが受けていた（打ちかけのある欄では余計な確認、無い欄では知らせなしに消えた）。
+    // 名前を入力する場面の Escape はツールが受け取る（A2。下の素性入力の節）。一方、点を
+    // 配置している場面で右の欄や一覧の絞り込み欄に入って Escape を押したときは、その欄から抜ける
+    // 操作であり、描きかけを捨てる操作ではない。分割・穴あけは以前からそうなっていたが、追加だけが
+    // 受け取っていた（入力途中の内容がある欄では余計な確認が出て、ない欄では通知なしに消えた）。
     mountApp();
     drawTwoVertices();
     for (const input of [focusedInputWith({ type: 'text' }), focusedInputWith({ type: 'text', pristine: true })]) {
@@ -1002,8 +1002,9 @@ describe('U23 手直し D9: カーソル移動は 1 フレームに 1 回へま�
 });
 
 describe('確定したあとは、カーソルを追う仮の頂点と辺を地図に残さない', () => {
-  // ポインタが地図を出た所（確定のボタンは地図の外にある）。置いた頂点とは重ならない座標にして、
-  // 描画の束にこの座標が出てくるかどうかで、カーソルを追う下見が残っているかを見る。
+  // ポインタが地図から出た場所（確定のボタンは地図の外にある）。置いた頂点とは重ならない
+  // 座標にして、描画の束にこの座標が含まれるかどうかで、カーソルを追うプレビューが残っているかを
+  // 確認する。
   const EXIT = { clientX: 97, clientY: -13 };
   const mentionsExit = (primitives: readonly unknown[]): boolean =>
     JSON.stringify(primitives).includes('"lon":97');
@@ -1137,7 +1138,8 @@ describe('確定したあとは、カーソルを追う仮の頂点と辺を地�
 });
 
 describe('B338: 描いている途中でポインタが地図を出たら、カーソルを追う仮の頂点と辺を消し、戻ればまた出す（問 23）', () => {
-  // 地図の中のカーソルの位置。置いた頂点と重ならない座標にして、描画の束にこの座標が出るかで下見を見る。
+  // 地図の中のカーソルの位置。置いた頂点と重ならない座標にして、描画の束にこの座標が含まれるかどうかで
+  // プレビューを確認する。
   const CURSOR = { clientX: 61, clientY: 7 };
   const mentionsCursor = (primitives: readonly unknown[]): boolean =>
     JSON.stringify(primitives).includes('"lon":61');
@@ -1417,8 +1419,8 @@ describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
   });
 
   it('**板に答えるまで年は動かない**（2026-09-07 の手直し。教訓 5.71）', () => {
-    // 旧版は年が動いたあとに聞いていたので、板の後ろでは **もう新しい年の地図**が
-    // 見えていた（「続ける」で戻るので、画面が一度嘘をついてから訂正する形）。
+    // 旧版は年が変わったあとに確認していたので、板の後ろでは **もう新しい年の地図**が見えていた
+    // （「続ける」で戻るので、画面が一度誤った状態を表示してから訂正する形になっていた）。
     const h = mountApp();
     selectTool('tool-add.area');
     clickMap(0, 0);
@@ -1637,8 +1639,8 @@ function blurActive(): void {
 
 describe('U23 手直し A2: 素性を入力している局面でも Escape が効く', () => {
   it('欄の外から押した Escape は、その場で「やめる」（板は出ない）', () => {
-    // 形は確定済み・欄には何も打っていない局面。ここで形の確認をもう一度出すと、
-    // 欄を空にしただけの利用者が抜けられなくなる（設計書 §D.4 の階段は 1 段ずつ）。
+    // 形は確定済みで、欄には何も入力していない場面。ここで形の確認をもう一度出すと、欄を
+    // 空にしただけの利用者が抜けられなくなる（設計書 §D.4 の階段は 1 段ずつ）。
     mountApp();
     drawCompletableFace();
     completeIntoPropertyForm();
@@ -1787,9 +1789,9 @@ describe('U23 手直し A2: 素性を入力している局面でも Escape が�
   });
 
   it('年が動いて出た板は、従来どおり Escape ＝「このままにする」（年も戻る）', () => {
-    // 外で起きたことを取り消すのが Escape の意味なので、こちらは「捨てる」にしない。
-    // 自分の Escape で出した板（上の it）とは扱いが違う ―― 同じにすると、どちらかが
-    // 必ず壊れる（片方は永久に戻れない／片方は打ちかけが消える）。
+    // 外で起きたことを取り消すのが Escape の意味なので、こちらは「捨てる」にしない。自分の Escape
+    // で出した板（上の it）とは扱いが違う。同じにすると、どちらかが必ず壊れる（片方は永久に戻れない
+    // ／片方は入力途中の内容が消える）。
     const h = mountApp();
     drawCompletableFace();
     act(() => {
@@ -1811,8 +1813,8 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     expect(confirmShown()).toBe(true);
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
     expect(confirmShown()).toBe(false);
-    // 打ちかけは残り、道具も元（面）へ戻っている ―― 戻さないと「続ける」を選んだのに
-    // 描き続けられない。
+    // 入力途中の内容は残り、ツールも元（面）へ戻っている。戻さないと「続ける」を選んだのに描き
+    // 続けられない。
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
     expect(h.store.getState().activeTool).toBe(TOOL_ID.AddArea);
   });

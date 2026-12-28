@@ -10,7 +10,7 @@ import { createAnchorEntry } from '../domain/anchor-series';
 import { PROCESS_STATUS, createEditProposal, type Conflict } from '../domain/consistency/index';
 import { anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { asRingId, asVertexId } from '../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import { manifestToProject, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex } from '../domain/vertex';
@@ -29,7 +29,7 @@ const history = (id: string, tiles: readonly (readonly [year: number, tile: Tile
     ),
   },
 });
-const root = (histories: readonly FeatureHistory[]): DomainRoot => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP });
+const root = (histories: readonly FeatureHistory[]): DomainRoot => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS });
 const reopened = (state: DomainRoot): DomainRoot => manifestToProject(serialize(state));
 const withCorner = (t: Tile, index: number, lon: number, lat: number): Tile => ({
   feature: t.feature,

@@ -152,9 +152,9 @@ export interface MergeToolControllerProps<S> extends MergeDialogNotices {
   /** The features effective at the merge anchor time (live-lookup). */
   readonly resolveFeatures: ResolveFeatures;
   /**
-   * その年の記録の断面の地物（live-lookup の `recordedFeaturesAt`）。渡すと、その年に存在しない集約地物が、結果地物の
-   * 置き場の候補に添え書き付きで出て、選んで確定できる（問 2 の段 Q2-11a）。渡さないホスト（単体の検査台）では、候補は
-   * 存在する地物だけ。
+   * その年の時点での記録上の地物（live-lookup の `recordedFeaturesAt`）。渡すと、その年に存在しない集約地物が、
+   * 結果地物の置き場の候補に注記付きで表示され、選んで確定できる（問 2 の段 Q2-11a）。渡さないホスト（単体テスト
+   * 環境）では、候補は存在する地物だけになる。
    */
   readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   /** The vertex store effective at the merge anchor time (live-lookup). */
@@ -214,9 +214,9 @@ export interface MergeToolControllerProps<S> extends MergeDialogNotices {
    */
   readonly onModalChange?: ((open: boolean) => void) | undefined;
   /**
-   * 一覧で印を付けた地物（`markedFeatures`。増分 7 の手直し F）。**2 件以上あるときは
-   * それが対象になる** ―― 所属変更と同じ入口を結ぶ道具にも開ける。渡さないホストでは
-   * 従来どおり地図クリックだけで対象を拾う。
+   * 一覧で印を付けた地物（`markedFeatures`。増分 7 の手直し F）。**2 件以上あるときはそれが
+   * 対象になる** ―― 所属変更と同じ入口を使う結合ツールにも利用できる。渡さないホストでは
+   * 従来どおり地図のクリックだけで対象を選択する。
    */
   readonly markedFeatureIds?: readonly FeatureId[] | undefined;
 }
@@ -347,14 +347,13 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // merge flow is that single truth and we only mirror it up. Suspending across the
   // WHOLE non-Idle flow matches Add / Knife and also covers SELECTING.
   useReportDrawing(
-    'effect',
     props.onDrawingChange,
     merge.flow !== MERGE_FLOW.Idle && merge.targetIds.length > 0,
   );
 
   // **モーダルは別に報せる**（増分 5 の手直し A4）。FR-52 の選択板（`MergeOptionsDialog`）は
   // Escape / Tab しか自分では受けない本物のモーダルである。
-  useReportModal('effect', props.onModalChange, merge.flow === MERGE_FLOW.Choosing);
+  useReportModal(props.onModalChange, merge.flow === MERGE_FLOW.Choosing);
 
   // --- Keyboard: Escape→cancel (FR-78). Active while a session runs, EXCEPT while a modal
   // owns Esc: the FR-52 options dialog (Choosing) and the conflict dialog (ConflictPaused).

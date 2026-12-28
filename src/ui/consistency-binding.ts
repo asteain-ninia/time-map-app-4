@@ -32,7 +32,7 @@ import {
 import { asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { lazyMint } from '../domain/promotion/materialize-over-time';
 import type { VertexRemap } from '../domain/shared-vertex';
-import { dissolvedStayAt, keptFrom, type DissolvedStay } from '../domain/affiliation/dissolved-direct-domain';
+import { dissolvedStayAt, keptFrom, type CornerStay, type DissolvedStay } from '../domain/affiliation/dissolved-direct-domain';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
@@ -40,7 +40,7 @@ import type { DrillEditProposal } from '../domain/drill/index';
 import type { MergeProposal } from '../domain/merge/index';
 import type { FeatureSnapshot } from '../domain/editing/index';
 import { referencedVertexIds } from '../domain/feature';
-import { applyEditProposal, editStayOf } from '../domain/editing/apply-proposal';
+import { applyByMovePeriod, applyEditProposal, editStayOf } from '../domain/editing/apply-proposal';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { alignPoleCorners } from '../domain/editing/align-pole-corners';
 import { applyAnchorEdit, type AnchorEditSnapshot } from '../domain/editing/apply-anchor-edit';
@@ -136,22 +136,24 @@ export type CreateLiveEditBinding = (
 ) => LiveConsistencyBinding<FeatureSnapshot>;
 
 /**
- * 形を変える編集の束ね（{@link createLiveShapeEditBinding}）。**操作名は省略できない**（B138）。
- * 省略できた頃は、頂点の移動・面の移動・辺からの頂点の追加・頂点の削除が既定の「素性の変更」に
- * 落ち、確定と取り消しの文が何をしたかを言わなかった。形を変える編集は素性の変更ではない。
+ * 形を変える編集のバインディング（{@link createLiveShapeEditBinding}）。**操作名は省略できない**
+ * （B138）。省略できた頃は、頂点の移動・面の移動・辺からの頂点の追加・頂点の削除が既定の「素性の
+ * 変更」になってしまい、確定と取り消しの文面に何の操作をしたかが示されなかった。形を変える編集は
+ * 素性の変更ではない。
  */
 export type CreateLiveShapeEditBinding = (
   access: DomainRootAccess,
   label: UiCommandLabel,
   /**
-   * 輪郭を作り替える確定か（穴・飛び地の追加と削除、一周の輪郭の変換と反転）。真なら、確定の断りを追加・分割と同じ「この形を確定しませんでした
-   * （「○○」の△年の形）…」にする。吸着した頂点は、より新しい年に吸着先と同じ位置になるので、表示中の年には正しい輪が
-   * より新しい年で壊れることがあり、どの年の形かを言わないと修正できない（B671）。
+   * 輪郭を作り替える確定か（穴・飛び地の追加と削除、一周の輪郭の変換と反転）。真なら、確定を拒否する文言を追加・
+   * 分割と同じ「この形を確定しませんでした（「○○」の△年の形）…」にする。吸着した頂点はより新しい年に吸着先と同じ
+   * 位置になるため、表示中の年には正しい輪がより新しい年で壊れることがある。どの年の形かを示さないと修正できない
+   * （B671）。
    */
   createRefusal?: boolean,
   /**
-   * 置いた頂点を隣の境にも入れるか（既定は真。B198）。輪郭の変換と土地の側の入れ替えは、利用者でなくアプリが頂点を
-   * 足すので偽。
+   * 置いた頂点を隣の境界にも追加するか（既定は真。B198）。輪郭の変換と土地の側の入れ替えは、利用者ではなくアプリが
+   * 頂点を追加するため偽。
    */
   sharesOnBorders?: boolean,
 ) => LiveConsistencyBinding<FeatureSnapshot>;
@@ -200,11 +202,11 @@ export function runGuarded<S, Snapshot>(
 }
 
 /**
- * 全部の束ねが確定の手続きへ入る前に通す関門。断るなら理由の文を返す。読み込みの間の編集を断るのに使う
- * （`docs/現状.md` の B120 の直し）。**断りを「手続きが断った」として返す**ので、道具は普段の断りと同じ扱いで
- * 下書きを持ったまま文を出す。確定まで進ませて `App.recordCommand` で断ると、道具は通ったつもりで下書きを捨てる。
- * 束ねは道具ごとに作られて合成ルートの外にもあるので、渡し漏れが起きないようにここへ 1 つだけ置く。
- * 戻り値は取り外す関数。
+ * すべてのバインディングが確定処理に入る前に通すゲート。拒否する場合は理由のメッセージを返す。読み込み中の編集を
+ * 拒否するのに使う（`docs/現状.md` の B120 の修正）。**断りを「手続きが断った」として返す**ため、ツールは通常の
+ * 拒否と同じ扱いで下書きを保持したままメッセージを表示する。確定まで進めて `App.recordCommand` で拒否すると、
+ * ツールは成功したとみなして下書きを破棄する。バインディングはツールごとに作られて合成ルートの外にもあるため、
+ * 渡し漏れが起きないようここに 1 つだけ置く。戻り値は解除用の関数。
  */
 let processGate: (() => string | null) | null = null;
 export function setConsistencyProcessGate(gate: () => string | null): () => void {
@@ -353,8 +355,9 @@ export function bindPortsToProposal<Snapshot>(
 }
 
 /**
- * 重なりの解決で新しくできた境を、両側の面情報が同じ頂点で持つようにする（B815）。解決で面に付いた角は、別の
- * 面情報の境にも入れ、削った面の新しい境には、隣が前から持つ頂点を、隣が持つ年だけ入れる。
+ * 重なりの解決で新しくできた境界を、両側の面情報が同じ頂点で共有するようにする（B815）。解決で面に付いた
+ * 角は、別の面情報の境界にも追加する。削った面の新しい境界には、隣が以前から持つ頂点を、隣が持つ年だけ
+ * 追加する。
  */
 function connectAfterResolution(before: DomainRoot, trial: DomainRoot, after: DomainRoot, at: TimePoint): DomainRoot {
   const mint = lazyMint(after);
@@ -372,9 +375,9 @@ function connectAfterResolution(before: DomainRoot, trial: DomainRoot, after: Do
 }
 
 /**
- * 描いた面情報の境を、接している隣と同じ頂点で持つようにする（B815）。描いた頂点は、隣にも描いた年から入れ、隣が前から持つ
- * 頂点は、隣が持つ年だけ描いた面に入れる。描いた角のうち、同じ位置に角を持つ面と重なっていたので、重なりの解決の前には
- * つながなかったもの（{@link settleJoined}）は、解決の後もそこに残る隣の角とつなぐ。
+ * 描いた面情報の境界を、接している隣と同じ頂点で共有するようにする（B815）。描いた頂点は隣にも描いた年から追加し、
+ * 隣が以前から持つ頂点は隣が持つ年だけ描いた面に追加する。描いた角のうち、同じ位置に角を持つ面と重なっていたために
+ * 重なりの解決前にはつながなかったもの（{@link settleJoined}）は、解決後もそこに残る隣の角とつなぐ。
  */
 function connectDrawnFace(before: DomainRoot, resolved: DomainRoot, { featureId, anchorTime, snapshot }: EditProposal<AddSnapshot>): DomainRoot {
   if (snapshot.feature.kind !== 'leaf') return resolved;
@@ -492,25 +495,26 @@ export function createAccumulatingApplyWithProgress<Snapshot>(
 /** 道具ごとの束ねが {@link assembleLiveBinding} に渡す切り替え。 */
 interface LiveBindingOptions<Snapshot> {
   /**
-   * 提案ごとの口（分割・穴あけは、分けた片だけを見る形の関門を提案から作る）。省略すると束ねの口のまま。
-   * 返す `ports` は束ねの口のまま。
+   * 提案ごとのポート（分割・穴あけでは、分けた片だけを対象とする形状チェックを提案から作る）。省略すると
+   * バインディングのポートをそのまま使う。返す `ports` はバインディングのポートのまま。
    */
-  readonly portsFor?: (proposal: EditProposal<Snapshot>) => ConsistencyPorts<DomainRoot, Snapshot>;
+  readonly portsFor?: (proposal: EditProposal<Snapshot>, stay: CornerStay | undefined) => ConsistencyPorts<DomainRoot, Snapshot>;
   /**
-   * 確定の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合・錨編集・輪の追加と削除。{@link withRefusalMessage}）。
-   * 解決の画面の断りは、どの道具でも {@link resolutionRejectionMessage} の文。
+   * 確定を拒否する文言を「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合・錨編集・輪の追加と削除。
+   * {@link withRefusalMessage}）。解決画面での拒否文言は、どの道具でも {@link resolutionRejectionMessage} の文を
+   * 使う。
    */
   readonly createRefusal?: boolean;
   /** 確定の断りを「所属を変更しませんでした…」にする（所属変更）。 */
   readonly affiliationRefusal?: boolean;
   /**
-   * 確定が、直した地物（提案の `featureId`）の止まる年から先の記録を確定の前のまま残す束ね（編集・形を変える編集・分割・穴あけ。
-   * 上位領域が終わった後の年の直轄領を直す確定。`domain/affiliation/dissolved-direct-domain.ts` の `editDissolvedAt`）。
-   * 重なりの解決の削りも、同じ年で止める。止めないと、直した地物は止まる年から元の形に戻るのに、削った隣の面だけが削れたまま
-   * 残り、間の土地が空く。追加・結合・所属変更は渡さない（描いた面と結果地物は止まる年より先へ続くので、削りも続ける。
-   * 所属変更は形を変えない）。
+   * 確定処理において、編集した地物（提案の `featureId`）の止まる年から先の記録を確定前のまま残す設定。対象は編集・
+   * 形を変える編集・分割・穴あけ、および上位領域が終わったより新しい年の直轄領を直す確定
+   * （`domain/affiliation/dissolved-direct-domain.ts` の `editDissolvedAt`）。重なりの解決の削りも同じ年で止める。
+   * 止めないと、編集した地物は止まる年から元の形に戻るのに、削った隣の面だけが削れたまま残り、間の土地が空く。追加・
+   * 結合・所属変更は渡さない（描いた面と結果地物は止まる年より先へ続くので、削りも続ける。所属変更は形を変えない）。
    */
-  readonly stopsWhereEditedStays?: (root: DomainRoot, proposal: EditProposal<Snapshot>) => DissolvedStay | undefined;
+  readonly stopsWhereEditedStays?: (root: DomainRoot, proposal: EditProposal<Snapshot>) => CornerStay | undefined;
 }
 
 /** 直した中身が `stopsAt` の年で止まるなら、削りも同じ年で止める口。止まらなければ undefined。 */
@@ -534,12 +538,12 @@ function assembleLiveBinding<Snapshot>(
   options: LiveBindingOptions<Snapshot> = {},
 ): LiveConsistencyBinding<Snapshot> {
   const basePortsFor = options.portsFor ?? (() => ports);
-  // どの確定でも、この確定で新しく生まれる共有頂点の座標の食い違いは通さない（B426。
-  // 吸着を年の逆の順で確定すると、後の年に同じ頂点を別の座標で持つ記録ができ、開き直した
-  // ときの検査が言う）。存続期間の編集の関門（B131）と同じ判定を、確定する形にだけ掛ける
-  // （重なりの解決のあとの形を見る。形の関門が先に断る形では、そちらの理由を出す）。
-  const portsFor = (proposal: EditProposal<Snapshot>): ConsistencyPorts<DomainRoot, Snapshot> => {
-    const bound = basePortsFor(proposal);
+  // どの確定でも、この確定で新しく生まれる共有頂点の座標の食い違いは通さない（B426。吸着を年の逆の
+  // 順で確定すると、より新しい年に同じ頂点を別の座標で持つ記録ができ、開き直したときの検査が
+  // 検出する）。存続期間の編集のチェック（B131）と同じ判定を、確定する形にだけ掛ける（重なりの
+  // 解決のあとの形を見る。形のチェックが先に拒否する形では、そちらの理由を出す）。
+  const portsFor = (proposal: EditProposal<Snapshot>, stay: CornerStay | undefined): ConsistencyPorts<DomainRoot, Snapshot> => {
+    const bound = basePortsFor(proposal, stay);
     return {
       ...bound,
       checkBeforeCommit: (finalState, trialState) => {
@@ -553,27 +557,31 @@ function assembleLiveBinding<Snapshot>(
   };
   const spatialCache = createTerminalShapeCache();
   const detector = introducedOverlapsDetector(createTerminalShapeCache());
-  // 断りの文は、どの束ねでも `message` に入れて返す。画面の入口の多くは `message` をそのまま出すので、ここで
-  // 入れないと一般の制約違反の文だけになり、どの地物のどの年の何が理由かが伝わらない（B426 の審査）。
+  // 拒否時のメッセージは、どのバインディングでも `message` に入れて返す。画面の入口の多くは `message`
+  // をそのまま表示するため、ここで入れないと一般的な制約違反の文だけになり、どの地物のどの年の何が理由かが
+  // 伝わらない（B426 の審査）。
   const refusal =
     options.createRefusal === true ? EDIT_OPERATION.Create
     : options.affiliationRefusal === true ? EDIT_OPERATION.Affiliation
     : undefined;
   const finish = (result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> => withRefusalMessage(result, refusal);
-  const staysOf = (proposal: EditProposal<Snapshot>): TimePoint | null =>
-    options.stopsWhereEditedStays?.(access.getRoot(), proposal)?.stopsAt ?? null;
+  // 年が違う移動の削りは各競合の期間で止める。全体の期限を設けると、続く地物の削りまで戻ってしまう。
+  const staysOf = (proposal: EditProposal<Snapshot>): CornerStay | undefined =>
+    options.stopsWhereEditedStays?.(access.getRoot(), proposal);
   const boundTo = (proposal: EditProposal<Snapshot>): ConsistencyPorts<DomainRoot, Snapshot> => {
-    const stopsAt = staysOf(proposal);
-    return bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopWhereEditedStays(stopsAt), stopsAt);
+    const stay = staysOf(proposal);
+    const stopsAt = stay?.stopsAt ?? null;
+    return bindPortsToProposal(access, portsFor(proposal, stay), proposal, spatialCache, detector, stopWhereEditedStays(stopsAt), stopsAt);
   };
   return {
     ports,
     startProcessWithProgress: (proposal, request) =>
       runStepped(access, (root) => startProcessSteps(root, proposal, boundTo(proposal)), request, finish),
     applyResolutionsWithProgressFor: (proposal) => {
-      const stopsAt = staysOf(proposal);
+      const stay = staysOf(proposal);
+      const stopsAt = stay?.stopsAt ?? null;
       return createAccumulatingApplyWithProgress(
-        access, portsFor(proposal), proposal, spatialCache, detector, stopWhereEditedStays(stopsAt), forResolutionScreen, stopsAt,
+        access, portsFor(proposal, stay), proposal, spatialCache, detector, stopWhereEditedStays(stopsAt), forResolutionScreen, stopsAt,
       );
     },
     startProcess: (proposal) => finish(runGuarded(access.getRoot(), proposal, boundTo(proposal))),
@@ -604,8 +612,8 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
       ),
     checkTime: checkTimeOver,
     // 吸着した頂点は、より新しい年に吸着先と一緒に動く。吸着先がその年に遠くにあると、描いた年には正しい輪の辺が
-    // 経度の差 180 度以上になり、世界を一周する輪として読まれる。編集と同じ関門で、重なりの検出より前に断る
-    // （技術方針 §6.8。重なりの検出はその輪を実際には無い重なりと読む）。
+    // 経度の差 180 度以上になり、世界を一周する輪として解釈される。編集と同じ検証で、重なりの検出より前に
+    // 拒否する（技術方針 §6.8。重なりの検出はその輪を実際には無い重なりと判定するため）。
     checkConstraints: (resultState) => longEdgeViolationsIntroduced(access.getRoot(), resultState),
     detectSpatial: (resultState) => {
       // detectSpatial needs the proposal time; the orchestrator only passes the
@@ -614,11 +622,12 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
       void resultState;
       return [];
     },
-    // 吸着した頂点が後の年に吸着先と一緒に動く（所有者の裁定 2026-11-08）ので、描いた年には正しい輪が
-    // 後の年で自分と交わることがある。形を変える編集と同じ関門で、確定する形の新しい自己交差・長さ 0 の
-    // 辺を断る（先に吸着してから吸着先を動かす順では編集の関門が断るので、順番によらず同じ）。線も同じで、
-    // 吸着した 2 つの頂点が後の年に同じ点になる線はここで断る（B420 の残り。描いた年の隣の同じ点は
-    // `confirmShape` が先に断る）。既存の線の古い長さ 0 の辺は、編集の関門と同じく引き継いで通す。
+    // 吸着した頂点はより新しい年に吸着先と一緒に動く（所有者の裁定 2026-11-08）ため、描いた年には正しい
+    // 輪がより新しい年で自己交差することがある。形を変える編集と同じ検証で、確定する形に新しく生じる
+    // 自己交差や長さ 0 の辺を拒否する（先に吸着してから吸着先を動かす順では編集時の検証が拒否するため、
+    // 順番によらず同じ結果になる）。線も同様で、吸着した 2 つの頂点がより新しい年に同じ点になる線はここで
+    // 拒否する（B420 の残り。描いた年に隣り合う同じ点は`confirmShape` が先に拒否する）。既存の線に
+    // 元からある長さ 0 の辺は、編集時の検証と同じく引き継いで通す。
     checkBeforeCommit: (finalState) => editedShapeViolationsIntroduced(access.getRoot(), finalState),
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Add),
@@ -628,9 +637,9 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
     createRefusal: true,
     portsFor: (proposal) => ({
       ...ports,
-      // 試し当てで上位領域を整えられなくても、整えられない年から新しい面が重なりの解決で居なくなると、残った年では整う。
-      // 整っていない形が残るときだけ、解決の後の記録でもう一度整える（B930）。
-      // それでも、整っていない年をこの確定が新しく作るなら断る（要件定義書の原則 10）。
+      // 仮適用で上位領域を整合させられなくても、整合しない年から新しい面が重なりの解決でなくなれば、残った年では
+      // 整合する。整合していない形が残る場合だけ、解決後の記録でもう一度整合させる（B930）。それでも整合していない
+      // 年をこの確定が新しく作る場合は拒否する（要件定義書の原則 10）。
       settleBeforeCommit: (current, finalState) => {
         const settled = settleParentAfterResolution(finalState, proposal.featureId, proposal.anchorTime, calendar);
         refuseUnsettledParent(current, settled, proposal.featureId, proposal.anchorTime, calendar);
@@ -641,18 +650,19 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
 };
 
 /**
- * 道具の束ねが重なりの解決の画面へ返す結果（進み具合つきの適用と、そうでない適用の両方が通す）。断りは、どの道具でも
- * 同じ結び（残す地物の選び方を変えるか、キャンセルして形を直す）の文にする（{@link resolutionRejectionMessage}。B468）。
- * 確定の側の言い換え（追加・分割の「この形を確定しませんでした…」）は通さない。
+ * 各道具をまとめた処理が、重なりの解決の画面へ返す結果（進み具合つきの適用と、そうでない適用の両方が通る）。拒否の
+ * メッセージは、どの道具でも同じ結び（残す地物の選び方を変えるか、キャンセルして形を直す）の文にする
+ * （{@link resolutionRejectionMessage}。B468）。確定の側の言い換え（追加・分割の「この形を確定しませんでした…」）は
+ * 通さない。
  */
 function forResolutionScreen(result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> {
   return result.status === PROCESS_STATUS.Rejected ? { ...result, message: resolutionRejectionMessage(result) } : result;
 }
 
 /**
- * 確定の断りの `message` を、理由と地物と年を言う文にする（{@link editRejectionMessage}）。`operation` を渡すと、形の関門の
- * 文をその確定の言い方にする（追加・分ける・錨編集は「この形を確定しませんでした…」、所属変更は「所属を変更しませんでした…」）。
- * 渡さなければ、頂点・地物の移動の言い方。
+ * 確定の拒否時の `message` を、理由と地物と年を示す文にする（{@link editRejectionMessage}）。`operation` を渡すと、
+ * 形のチェックの文をその確定の言い方にする（追加・分ける・錨編集は「この形を確定しませんでした…」、所属変更は
+ * 「所属を変更しませんでした…」）。渡さなければ、頂点・地物の移動の言い方になる。
  */
 function withRefusalMessage(result: ProcessResult<DomainRoot>, operation?: EditOperation): ProcessResult<DomainRoot> {
   if (result.status !== PROCESS_STATUS.Rejected) return result;
@@ -692,32 +702,34 @@ function editPorts(
     // 頂点のドラッグ・辺からの頂点の追加・頂点の削除・面の移動は、どれもこの束ねを通る。
     // 以前は空を返していたので、穴の頂点を隣の穴の中へ入れた形がそのまま記録された。
     checkConstraints: (resultState) => {
-      // 経度の差が 180 度以上の辺を新しく作る確定は、ほかの検査より先に断る（B625・B626。技術方針 §6.8）。その辺は
-      // 反対回りの辺として読まれるので、後の検査は実際には無い交差や重なりを見る。重なりの検出より前のこの段で
-      // 断れば、重なりの解決の画面は出ない。掴んでいない隣の地物も、より新しい年の歴史の錨も、確定の結果を
-      // 編集の前と比べて見る。
+      // 経度の差が 180 度以上の辺を新しく作る確定は、ほかの検査より先に拒否する（B625・B626。技術方針 §6.8）。その
+      // 辺は反対回りの辺として解釈されるため、後続の検査は実際には無い交差や重なりを検出してしまう。重なりの
+      // 検出より前のこの段階で拒否すれば、競合解決の画面は表示されない。操作していない隣の地物も、
+      // より新しい年の歴史の錨も、確定結果を編集前と比較して確認する。
       const long = longEdgeViolationsIntroduced(access.getRoot(), resultState, longEdgeHints);
       if (long.length > 0) return long;
-      // 足した輪が参照する既存の頂点は、より新しい年に吸着先と同じ位置になる。吸着先がその年に遠くにあると、足した輪の
-      // 辺が 180 度以上になる。上の検査は編集の前に無かった輪を見ないので、追加した地物と同じ測り方で、足した輪を見る。
+      // 追加した輪が参照する既存の頂点は、より新しい年に吸着先と同じ位置になる。吸着先がその年に遠くにあると、
+      // 追加した輪の辺が 180 度以上になる。上の検査は編集前に無かった輪を対象外とするため、追加した地物と同じ方法で
+      // 追加した輪を検査する。
       if (ringAddedTo !== undefined) {
         const born = bornRingLongEdgeViolations(access.getRoot(), resultState, ringAddedTo);
         if (born.length > 0) return born;
       }
       const broken = ringHierarchyViolationsIntroduced(access.getRoot(), resultState);
       if (broken.length === 0) return [];
-      // 同じ面の輪そのものが交わっているなら、そちらを先に言う（穴がはみ出すのはその結果なので、
-      // 直すべきことは輪のほう）。ここで止まるので、形の検査はこの面のぶんだけ前に回す。
+      // 同じ面の輪そのものが交差しているなら、そちらを先に報告する（穴がはみ出すのはその
+      // 結果なので、直すべきなのは輪のほう）。ここで止まるので、形の検査はこの面だけ先に行う。
       const faces = new Set(broken.map((v) => v.featureId));
       return [
         ...ringShapeViolationsIntroduced(access.getRoot(), resultState).filter((v) => faces.has(v.featureId)),
         ...broken,
       ];
     },
-    // 1 本の輪の自己交差と、輪や線の長さ 0 の辺（FR-32。集約地物の移動で、不動の頂点を挟んで動く頂点が向こう側へ
-    // 越えると自己交差する）。新しくできたものだけを止める。**確定する形にだけ掛ける**（B127。所有者の
-    // 決定）: 重なりの板が出る引きでは解決のあとの形を見る。共有頂点を引かれた隣の輪郭が交わる形は
-    // 解決で消えることが多いので、板の前で断ると利用者は解決を選べない。解決のあとに残れば断る。
+    // 1 本の輪の自己交差と、輪や線の長さ 0 の辺（FR-32。集約地物の移動で、動かない頂点を挟んで移動した頂点が
+    // 向こう側へ越えると自己交差する）。新しく生じたものだけを止める。**確定する形にだけ適用する**（B127。
+    // 所有者の決定）: 重なりの解決画面が出るドラッグでは解決後の形を検査する。共有頂点を引っ張られた隣の輪郭が
+    // 交わる形は解決で解消されることが多いため、解決画面の前に拒否すると利用者は解決を選べなくなる。解決後にも
+    // 残る場合は拒否する。
     checkBeforeCommit: (finalState) => editedShapeViolationsIntroduced(access.getRoot(), finalState),
     detectSpatial: () => [],
     applyResolution: () => undefined,
@@ -755,8 +767,9 @@ function longEdgeHintsOf(snapshot: FeatureSnapshot): LongEdgeHints {
 }
 
 /**
- * 頂点 `candidates` のうち、この確定で面情報に新しく置かれ、ほかの面情報の境の途中に乗ったものを、編集した年から、その
- * 面情報にも入れる（B198・B690）。重なりの解決で居なくなった頂点を隣に残さないように、解決の後の記録に当てる。
+ * 頂点 `candidates` のうち、この確定で面情報に新しく配置され、ほかの面情報の境界の途中に位置するものを、編集した
+ * 年からその面情報にも追加する（B198・B690）。重なりの解決で消えた頂点を隣に残さないよう、解決後の記録に対して
+ * 適用する。
  */
 function shareVerticesOnBorders(
   before: DomainRoot,
@@ -764,19 +777,20 @@ function shareVerticesOnBorders(
   candidates: Iterable<VertexId>,
   anchorTime: TimePoint,
   only?: FeatureId,
+  until?: TimePoint | null,
 ): DomainRoot {
   const placed = newlyPlacedVertices(before.histories, after.histories, new Set(candidates), anchorTime, calendar, only);
   if (placed.length === 0) return after;
   const mint = lazyMint(after);
-  const histories = shareOnBorders(after.histories, placed, anchorTime, calendar, () => asVertexId(mint('v')));
+  const histories = shareOnBorders(after.histories, placed, anchorTime, calendar, () => asVertexId(mint('v')), undefined, until);
   return histories === after.histories ? after : { ...after, histories };
 }
 
 /**
- * 案 `applied` を試し当ての形に整え（`settle`）、利用者が置いた頂点のうち、隣の角とちょうど同じ位置に来たものを、その角と
- * 同じ頂点にする（原則 9）。提案の年に重なる面情報どうしの角は、重なりの解決に任せる（{@link joinPlacedCorners}）。
- * より新しい年だけの重なりでは、解決が付け替える角とは限らないので、つなぐ。
- * つなぐ角が無ければ、重なりは調べない。
+ * 提案 `applied` を仮適用の形に整え（`settle`）、利用者が配置した頂点のうち隣の角とちょうど同じ位置になったものを、
+ * その角と同じ頂点に統合する（原則 9）。提案の年に重なる面情報どうしの角は、重なりの解決に任せる
+ * （{@link joinPlacedCorners}）。より新しい年だけの重なりでは解決が付け替える角とは限らないため、ここでつなぐ。つなぐ
+ * 角が無ければ、重なりは調べない。
  */
 function settleJoined<Snapshot>(
   access: DomainRootAccess,
@@ -800,7 +814,10 @@ function settleJoined<Snapshot>(
   return joined === applied ? trial : settle(joined);
 }
 
-/** 形の編集の提案で、利用者が置いた頂点の番号（動かした頂点は付け替えの前の番号も、吸着した頂点は吸着先の番号も）。 */
+/**
+ * 形の編集の提案で、利用者が配置した頂点の番号（動かした頂点は付け替え前の番号も、吸着した頂点は吸着先の番号も
+ * 含む）。
+ */
 const placedVertexIdsOf = ({ vertices, movedVertexRenames, reusedVertices, sharePair }: FeatureSnapshot): readonly VertexId[] => [
   ...vertices.map((v) => v.id),
   ...(movedVertexRenames?.keys() ?? []),
@@ -815,7 +832,9 @@ const placedVertexIdsOf = ({ vertices, movedVertexRenames, reusedVertices, share
  *
  * 頂点の削除は、頂点を置かずに新しい境を作るので、形の変わった面の全部を見る。
  */
-function connectMovedFaces(before: DomainRoot, resolved: DomainRoot, { anchorTime, snapshot }: EditProposal<FeatureSnapshot>): DomainRoot {
+function connectMovedFaces(
+  before: DomainRoot, resolved: DomainRoot, { anchorTime, snapshot }: EditProposal<FeatureSnapshot>, until: TimePoint | null,
+): DomainRoot {
   const after = joinPlacedCorners(before, resolved, new Set(placedVertexIdsOf(snapshot)), anchorTime, calendar);
   // 隣の角とちょうど同じ位置に置いた頂点は、隣の頂点に替わっている（`joinPlacedCorners`）ので、位置でも探す。
   const was = new Map(before.histories.map((h) => [h.featureId, h] as const));
@@ -825,7 +844,7 @@ function connectMovedFaces(before: DomainRoot, resolved: DomainRoot, { anchorTim
   const placed = new Set(newlyPlacedVertices(before.histories, after.histories, candidates, anchorTime, calendar));
   const deleted = snapshot.vertexDelete !== undefined;
   if (placed.size === 0 && !deleted) return after;
-  const shared = shareVerticesOnBorders(before, after, candidates, anchorTime);
+  const shared = shareVerticesOnBorders(before, after, candidates, anchorTime, undefined, until);
   const exists = existsDuring(after.histories, calendar);
   let histories = shared.histories;
   for (const h of shared.histories) {
@@ -838,12 +857,12 @@ function connectMovedFaces(before: DomainRoot, resolved: DomainRoot, { anchorTim
 }
 
 /**
- * 編集の束ねの、提案ごとの口。長い辺の関門へ、その提案の手がかりを渡し（{@link longEdgeHintsOf}）、`sharesOnBorders` なら、
- * 置いた頂点を隣の境にも入れる（{@link shareVerticesOnBorders}）。
+ * 編集バインディングの提案ごとのポート。長い辺のチェックにその提案のヒントを渡し（{@link longEdgeHintsOf}）、
+ * `sharesOnBorders` なら、配置した頂点を隣接する境界にも入れる（{@link shareVerticesOnBorders}）。
  */
 const editPortsFor =
   (access: DomainRootAccess, label: string | undefined, sharesOnBorders = true) =>
-  (proposal: EditProposal<FeatureSnapshot>): ConsistencyPorts<DomainRoot, FeatureSnapshot> => ({
+  (proposal: EditProposal<FeatureSnapshot>, stay: CornerStay | undefined): ConsistencyPorts<DomainRoot, FeatureSnapshot> => ({
     ...editPorts(
       access,
       label,
@@ -853,14 +872,16 @@ const editPortsFor =
     ...(sharesOnBorders
       ? {
           applyProposal: (current: DomainRoot, p: EditProposal<FeatureSnapshot>): DomainRoot =>
-            settleJoined(access, current, applyEditProposal(current, p, calendar), p, new Set(placedVertexIdsOf(p.snapshot))),
-          settleBeforeCommit: (before: DomainRoot, finalState: DomainRoot) => connectMovedFaces(before, finalState, proposal),
+            applyByMovePeriod(applyEditProposal(current, p, calendar), p, stay, calendar, (state, part) =>
+              settleJoined(access, current, state, p, new Set(placedVertexIdsOf(part.snapshot)))),
+          settleBeforeCommit: (before: DomainRoot, finalState: DomainRoot) =>
+            applyByMovePeriod(finalState, proposal, stay, calendar, (state, part, until) => connectMovedFaces(before, state, part, until)),
         }
       : {}),
   });
 
 /** 直した中身が止まる年。確定が使う 1 本と同じものを、確定の前の根に当てて引く。 */
-const editStay = (root: DomainRoot, proposal: EditProposal<FeatureSnapshot>): DissolvedStay | undefined => editStayOf(root, proposal, calendar);
+const editStay = (root: DomainRoot, proposal: EditProposal<FeatureSnapshot>): CornerStay | undefined => editStayOf(root, proposal, calendar);
 const ownStay = (root: DomainRoot, proposal: Pick<EditProposal<unknown>, 'featureId' | 'anchorTime'>): DissolvedStay | undefined =>
   dissolvedStayAt(root.histories, proposal.featureId, proposal.anchorTime, calendar);
 
@@ -870,8 +891,8 @@ export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
   });
 
 /**
- * 形を変える編集の束ね（B97 の輪郭の道具、B98 の頂点のドラッグ・面の移動・辺からの頂点の追加）。
- * 手順と検出は編集の束ねと同じ。
+ * 形を変える編集のバインディング（B97 の輪郭のツール、B98 の頂点のドラッグ・面の移動・辺からの
+ * 頂点の追加）。手順と検出は編集バインディングと同じ。
  */
 export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label, createRefusal = false, sharesOnBorders = true) =>
   assembleLiveBinding(access, editPorts(access, label), {
@@ -879,8 +900,9 @@ export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, l
   });
 
 /**
- * 錨編集の束ね（歴史の錨の項目を隣の錨から写す）。形を変える編集と同じ関門・同じ検出で、書き込みだけが
- * `applyAnchorEdit`（選んだ錨の期間だけを書き換える）。上位領域を写すと直轄領ができることがあるので、所属変更の関門も通す。
+ * 錨編集のバインディング（歴史の錨の項目を隣の錨から写す）。形を変える編集と同じチェック・同じ検出で、書き込みだけが
+ * `applyAnchorEdit`（選んだ錨の期間だけを書き換える）。上位領域を写すと直轄領ができることがあるので、所属変更の
+ * チェックも通す。
  */
 export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsistencyBinding<AnchorEditSnapshot> => {
   const shape = editPorts(access, UI_COMMAND_LABEL.AnchorEdit);
@@ -907,8 +929,9 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
     createRefusal: true,
     portsFor: (proposal) => ({
       ...ports,
-      // 写した形の頂点だけを見る。隣と同じ位置の角は隣の頂点に替わっているので、番号でなく、この地物のどれかの歴史の錨が
-      // 頂点を持つ位置で選ぶ。重なりの解決で足した角は入らない。編集の前からその年に同じ位置にあった角も入らない。
+      // コピーした形の頂点だけを対象にする。隣と同じ位置の角は隣の頂点に置き換わっているため、番号ではなく、この
+      // 地物のいずれかの歴史の錨が頂点を持つ位置で判定する。重なりの解決で追加された角と、編集前からその年に同じ
+      // 位置にあった角は含めない。
       settleBeforeCommit: (before, finalState) => {
         const own = before.histories.find((h) => h.featureId === proposal.featureId)?.series.entries ?? [];
         const spots = own.flatMap(({ anchor }) => [...anchor.snapshot.vertices.byId.values()]);
@@ -920,10 +943,11 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
 };
 
 /**
- * 頂点の削除の束ね。App の `vertexDeleteBinding` と単体テストが **同じこの 1 本** を使う（検証の指摘 A1:
- * App だけが束ねを選んでいると、App が別の束ねへ戻っても単体テストは緑のままだった）。頂点を消すと形が
- * 広がることがある（凹みを埋める）ので、形を変える編集と同じ束ね（{@link createLiveShapeEditBinding}）で、
- * その編集が効く後の年の重なりまで見る。
+ * 頂点の削除のバインディング。App の `vertexDeleteBinding` と単体テストが **この同じ関数** を使う（検証の
+ * 指摘 A1: App だけがバインディングを選んでいると、App が別のバインディングへ戻っても単体テストは
+ * 成功のままだった）。頂点を消すと形が広がることがある（凹みを埋める）ので、形を変える編集と同じ
+ * バインディング（{@link createLiveShapeEditBinding}）で、その編集が影響するより新しい年の重なりまで
+ * 確認する。
  */
 export const createVertexDeleteBinding = (
   access: DomainRootAccess,
@@ -933,20 +957,19 @@ export const createVertexDeleteBinding = (
 
 
 /**
- * 分割・穴あけ・結合の提案ごとの口（B364・B85）。違うのは片の id の集め方と、長い辺の関門を結ぶかどうかなので、
- * そこだけを呼び手から受けて 1 本にする。関門は 3 つ:
- * (1) 新しい片が使い回した頂点がより新しい年に隣と一緒に動く場合（B154）も、切り口の
- *     丸めで隣の輪が折り返す場合（B855）も、確定する形で輪の傷の増加を調べる。
- * (2) 穴・飛び地の関門（B85）。共有辺の切り口を丸めると、隣の面や過去の錨でも外周が
- *     ずれて穴がはみ出すことがあるので、片に限らず、変わった錨だけを比べ、新しく
- *     できた違反だけを断る。穴あけは範囲の頂点が格子の上にある分だけ丸めのずれは
- *     小さいが、共有辺へ頂点を入れる・後の錨へ配る経路は分割と同じなので、同じ関門を掛ける。
- * (3) 長い辺の関門（B658。`remapOf` を渡す分割・穴あけだけ）。新しくできた地物が使い回した元の頂点は、より新しい年に
- *     吸着先と一緒に動く（B154）。吸着先がその年に遠くにあると、分けた年には正しい輪の辺が経度の差 180 度以上になり、
- *     世界を一周する輪として読まれる。地物の追加と同じ関門で、重なりの検出より前に断る（技術方針 §6.8）。隣の面情報の
- *     輪は、形を変えずに切り口が入り、角の番号が付け替わるので、番号の対応を関門へ渡す（{@link carveLongEdgeHints}）。
- *     結合には結ばない: 結果地物のより新しい年の形は、その年の主体の記録の形を合わせたもので、頂点の後追いでは
- *     作らない。合わせた形の長い辺は、形を組む所が断る（`domain/merge/leaf-union.ts`）。
+ * 分割・穴あけ・結合の提案ごとのポート（B364・B85）。違いは片の id の集め方と、長い辺のチェックを組み
+ * 込むかどうかだけなので、その部分だけを呼び出し元から受け取って 1 つの関数にまとめる。チェックは 3 つある。(1)
+ * 新しい片が使い回した頂点がより新しい年に隣と一緒に動く場合（B154）も、切り口の丸めで隣の輪が折り返す場合（B855）
+ * も、確定する形で輪の破損が増えていないかを調べる。(2) 穴・飛び地のチェック（B85）。共有辺の切り口を丸めると、隣の
+ * 面やより古い年の錨でも外周がずれて穴がはみ出すことがあるため、片に限らず、変更された錨だけを比べて新しくできた
+ * 違反だけを拒否する。穴あけは範囲の頂点が格子の上にある分だけ丸めのずれは小さいが、共有辺へ頂点を入れる処理やより
+ * 新しい年の錨へ反映する経路は分割と同じなので、同じチェックを適用する。(3) 長い辺のチェック（B658。`remapOf` を渡す
+ * 分割・穴あけだけ）。新しくできた地物が使い回した元の頂点は、より新しい年に吸着先と一緒に動く（B154）。吸着先がその
+ * 年に遠くにあると、分けた年には正しかった輪の辺が経度差 180 度以上になり、世界を一周する輪として解釈される。地物の
+ * 追加と同じチェックで、重なりの検出より前に拒否する（技術方針 §6.8）。隣の面情報の輪は、形を変えずに切り口が入り
+ * 角の番号が付け替わるので、番号の対応をチェックへ渡す（{@link carveLongEdgeHints}）。結合には適用しない。
+ * 結果地物のより新しい年の形は、その年の主体の記録の形を合わせたもので、頂点の追従では作らないためである。合わせた
+ * 形の長い辺は、形状を組み立てる処理が拒否する（`domain/merge/leaf-union.ts`）。
  */
 function carvePortsFor<Snapshot>(
   access: DomainRootAccess,
@@ -1069,10 +1092,10 @@ export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Merge),
   };
-  // B85 第1項: 結合にも分割・穴あけと同じ関門を掛ける。和そのものは不変条件検査で
-  // 守られているが、重なり解決の削り・隣への頂点付け替えで壊れた面が確定へ届く道は
-  // 関門が無いと素通りする。片は結果地物だけ（対象が元から持っていた違反が結果に
-  // 残れば新しく壊したと数える。分割片と同じ扱い）。
+  // B85 第1項: 結合にも分割・穴あけと同じ検証を行う。和そのものは不変条件検査で守られているが、
+  // 競合解決の削りや隣への頂点付け替えで壊れた面は、検証が無いとそのまま確定されてしまう。
+  // 検査対象の片は結果地物だけとする（対象が元から持っていた違反が結果に残れば、新しく壊したと
+  // 数える。分割片と同じ扱い）。
   const portsFor = carvePortsFor(access, ports, (proposal) => [proposal.snapshot.resultFeatureId]);
   return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
 };
@@ -1101,8 +1124,8 @@ export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (acces
     applyProposal: (current, proposal) => applyAffiliationProposal(current, proposal, calendar),
     checkTime: checkTimeOver,
     checkConstraints,
-    // 上位領域にする面の東の端と西の端が同じ位置で重なっていると、直轄領の外周が同じ頂点を 2 回参照する（B665）。
-    // 輪の傷の検査は通さない（もとから自己交差している面を上位領域にできなくなる）。
+    // 上位領域にする面の東端と西端が同じ位置で重なっていると、直轄領の外周が同じ頂点を 2 回参照する（B665）。輪の
+    // 傷の検査は行わない（もとから自己交差している面を上位領域にできなくなるため）。
     checkBeforeCommit: (finalState) => vertexRevisitViolationsIntroduced(access.getRoot(), finalState),
     detectSpatial: () => [],
     applyResolution: () => undefined,

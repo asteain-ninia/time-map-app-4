@@ -29,8 +29,8 @@ export interface RailYearDraftOptions {
    */
   readonly onJumpTime: (point: TimePoint, onMoved: () => void) => string | null;
   /**
-   * 打った文字が読めなかったときの断り（空欄・数字でない・月日が不正）。レールは 112px 固定で欄の下に出せないので、
-   * 状態行へ出す。
+   * 入力文字列を解釈できなかったときの拒否理由（空欄・数字でない・月日が不正）。レールは 112px 固定で欄の下に
+   * 表示できないため、状態行へ表示する。
    */
   readonly onRefuse: (message: string) => void;
   /** 読み込み・新規作成で動く世代の印。動いたら、年の欄の打ちかけを捨てる。 */
@@ -62,15 +62,16 @@ export interface RailYearDraft {
 export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
   const { currentTime, calendar, onJumpTime, onRefuse, projectLoadNonce } = options;
 
-  // 打ちかけが無いときだけ、現在の年に追従する。`key` で欄を作り直すと、再生などで時刻が動くたびに、打っている途中の
-  // 数字が消える（設計書 §D.7）。
+  // 入力途中の値がないときだけ、現在の年に追従する。`key` で入力欄を作り直すと、再生などで時刻が動くたびに、
+  // 入力途中の数字が消える（設計書 §D.7）。
   const [draft, setDraft] = useState<YmdDraft>(() => draftFromTimePoint(currentTime));
   const [dirty, setDirty] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [jumps, setJumps] = useState(0);
   /**
-   * この打ちかけで、どの欄を触ったか。年だけを触ったなら、年の粒度で移る。前に「月日 ▾」で指定した月日が欄に残って
-   * いても、引きずらない。月日も触ったなら、見えている月日で移る。打ちかけを現在時刻から作り直すたびに、両方とも下ろす。
+   * この入力で、どの欄を編集したか。年だけを編集したなら年の粒度で移動し、以前に「月日 ▾」で指定した月日が欄に
+   * 残っていても適用しない。月日も編集したなら表示されている月日で移動する。入力値を現在時刻から作り直すたびに、
+   * 両方のフラグを false に戻す。
    */
   const [touched, setTouched] = useState<{ readonly year: boolean; readonly ymd: boolean }>(
     UNTOUCHED,
@@ -94,7 +95,8 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
     },
   };
 
-  // 別の書類になったら、前の書類で打ちかけた年と断りは捨てる（B534）。下の追従が現在の年を入れ直す。
+  // 別の書類に切り替わったら、前の書類で入力途中だった年とエラー表示を破棄する（B534）。下の
+  // 追従処理によって現在の年が再設定される。
   useEffect(() => {
     setDirty(false);
     setRefusal(null);

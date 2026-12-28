@@ -65,6 +65,7 @@ import { buildVertexDeletePlan } from './vertex-delete';
 import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
 import { withOwnVertex } from '../test-support/own-vertex';
 import { drillOnScreen, splitOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -121,6 +122,7 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   histories,
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 /** 分割・穴あけの競合解決では、新しくできた地物（id が `k-`・`d-` で始まる）を優先する。 */
@@ -390,10 +392,10 @@ describe('B368 S2 — 経路 1・2 は寄せた後の動き: ほかの面情報�
 });
 
 describe('B368 S2 — 斜めの辺の切り口: 前の年へ入れると重なりができるなら、押した年に錨を立てる今までの書き方にする（進め役の仮決定。S3 の審査の V1・V3〜V5）', () => {
-  // K の東の辺 a (10,0) – b (13,7) は斜め。N は 1100 年（V4 では 1300 年）から K の東に居て、辺 a–b を同じ頂点で
-  // 共有する。W は前の年に K の東に居て、辺 a–b を同じ頂点では共有しない。1500 年に K を y=2 で分けると、切り口
-  // (10+6/7, 2) は目盛りに丸めて辺の線からわずかに外へ出る。前の年の K の錨（0 年から効く）に入れると、その年の W と
-  // 重なる。
+  // K の東の辺 a (10,0) – b (13,7) は斜め。N は 1100 年（V4 では 1300 年）から K の東にあり、辺 a–b を同じ頂点で
+  // 共有する。W はより古い年に K の東にあり、辺 a–b を同じ頂点では共有しない。1500 年に K を y=2 で分割すると、切り
+  // 口(10+6/7, 2) は目盛りに丸めて辺の線からわずかに外へ出る。より古い年の K の錨（0 年から有効）に入れると、その
+  // 年の W と重なる。
   const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 13, 7], ['k3', 0, 7]]);
   const N = face('N', [['a', 10, 0], ['n1', 20, 0], ['n2', 20, 7], ['b', 13, 7]]);
   const W1 = face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 13, 7]]);
@@ -1183,10 +1185,10 @@ describe('B368 S6 — 角の付け替え: 後の年に角が動く記録があ�
   });
 });
 
-// 作り直した角へ分けた年より後（2500 年）に寄った K の頂点 k0 と、その k0 へ前の年（500 年）に吸着した Q は、角の片方の側だけが
-// 動く 3000 年も別れない（S6 の審査の止める指摘）。3 つの操作（2000 年の穴あけ・分割、2500 年の K、500 年の Q）を、画面で
-// できるどの順に確定しても同じ。K がどちらの側に付くか（動く元の地物の側か、動かない新しい地物の側か）は、K の操作の時に角が
-// 2 つの側に分かれていたかで決まる。
+// 分けた年より後（2500 年）に作り直した角へ寄った K の頂点 k0 と、その k0 へ前の年（500 年）に吸着した Q は、角の
+// 片方の側だけが動く 3000 年も別れない（S6 の審査で止める指摘）。3 つの操作（2000 年の穴あけ・分割、2500 年の K、500
+// 年の Q）を、画面でできるどの順に確定しても同じになる。K がどちらの側に付くか（動く元の地物の側か、動かない新しい
+// 地物の側か）は、K の操作の時に角が 2 つの側に分かれていたかで決まる。
 describe('B368 S6 — 角の付け替え: 分けた年より後に角へ寄った頂点へ、前の年に吸着した面情報は、その頂点と別れない', () => {
   const ORDERS = [
     ['carve', 'k', 'q'],
@@ -1413,7 +1415,8 @@ describe('B368 S6 — 角の付け替え: 分けた年より後に角へ寄っ�
       const s = beforeResnap(21, 22);
       const steps = { carve, k: trimX, q: addN };
       for (const step of order) steps[step](s);
-      // 先に分けてあれば、H の 2500 年の角は、新しい片と共有する 3000 年に動かない頂点なので、x はその角に揃う。
+      // 先に分割してあれば、H の 2500 年の角は新しい片と共有されており、3000 年には動かない頂点なので、x はその
+      // 角に揃う。
       if (order.indexOf('carve') < order.indexOf('k')) {
         expectSharedCorner(s, true);
         return;

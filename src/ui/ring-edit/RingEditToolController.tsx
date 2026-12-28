@@ -134,14 +134,14 @@ export interface RingEditToolControllerProps<S> {
   /** 「吸着」の設定のパネルの開閉を伝える口（［面を追加］と同じ）。 */
   readonly onSnapPopoverOpenChange?: ((open: boolean) => void) | undefined;
   /**
-   * 最後の外周を消して地物がその年から消えるとき、後の年の記録で再び現れる年の表示（無ければ null）。
-   * 消すのはその年から次の錨の前までなので、後に錨があると「消えます」だけでは嘘になる（バグ狩り
-   * 2026-11-08 の 4 回目 1-8 と同じ形。ホストが根から引く）。
+   * 最後の外周を消して地物がその年から消えるとき、より新しい年の記録で再び現れる年の表示（無ければ
+   * null）。消すのはその年から次の錨の直前までなので、より新しい年に錨があると「消えます」だけでは
+   * 誤りになる（バグ狩り2026-11-08 の 4 回目 1-8 と同じケース。ホストが根から取得する）。
    */
   readonly describeReappearsAfterDelete?: ((featureId: FeatureId) => string | null) | undefined;
   /**
-   * 最後の外周を消して地物がその年から消えるとき、下位領域を全て失って自動で消える上位領域の予告の文（無ければ空。
-   * バグ狩り 6 回目の H2。頂点の削除の確認と同じ `sliceDeleteEmptiedNotice` をホストが根から引く）。
+   * 最後の外周を消して地物がその年から消えるとき、下位領域を全て失って自動で消える上位領域の予告文（無ければ空。
+   * バグ狩り 6 回目の H2。頂点の削除の確認と同じ `sliceDeleteEmptiedNotice` をホストが根から取得する）。
    */
   readonly describeEmptiedAfterDelete?: ((featureId: FeatureId) => readonly string[]) | undefined;
   /** The provisional ring-edit render sink (U17). Defaults to a no-op. */
@@ -196,8 +196,8 @@ export interface RingEditToolControllerProps<S> {
   /** 選択を動かすと聞く下書きを持っているかの変化を伝える口（B118。板のあいだ視点を止める）。 */
   readonly onDraftHeldChange?: ((held: boolean) => void) | undefined;
   /**
-   * いま Ctrl+Z で戻す相手（打った点）を道具が持っているか（B64）。対象を掴んだだけで点が無い
-   * あいだは偽を報せ、ホストが取り消し・やり直しを大域へ通す。
+   * いま Ctrl+Z で戻せる操作（配置した点）をツールが持っているか（B64）。対象を選択しただけで点が
+   * 無い間は false を返し、ホストが取り消し・やり直しを全体の処理へ渡す。
    */
   readonly onUndoPointChange?: ((hasPoint: boolean) => void) | undefined;
   /** いま Ctrl+Z で戻す相手の実行関数を宿主へ報せる口（B405。編集メニューの行き先）。 */
@@ -335,19 +335,19 @@ export function RingEditToolController<S>(
     drawSink.drawRingEdit(buildRingEditPrimitives(ring.draft, style, ring.draftBreak?.edges));
   }, [ring.draft, ring.draftBreak, drawSink, style]);
 
-  // B64: Ctrl+Z の相手を道具が持っているか。**面を掴んでいるあいだはいつも持っている**
-  // （2026-11-03 の所有者の裁定）: 頂点があれば 1 つ戻し、無ければ掴んだ面を離して選び直しへ
-  // 戻る。だから大域の取り消しへは通さない。穴を消す側で面を掴んでいるとき（下書きが無い）は
-  // 道具が受けないので、大域へ通す。
+  // B64: Ctrl+Z で戻す対象をツールが持っているか。**面を選択している間は常に持っている**
+  // （2026-11-03 の所有者の裁定）: 頂点があれば 1 つ戻し、無ければ選択を解除して選び直しへ戻る。
+  // そのため全体の取り消しへは渡さない。穴を削除するモードで面を選択しているとき（下書きが
+  // 無いとき）はツールで受け付けないため、全体の処理へ渡す。
   const ringHasUndoPoint = ring.draft !== null;
   const onUndoPointChange = props.onUndoPointChange;
   // 面を掴んだ直後の Ctrl+Z も大域へ漏らさない（B391）。
   useReportUndoPoint(onUndoPointChange, ringHasUndoPoint);
 
-  // B405: 編集メニューの「元に戻す」の行き先。頂点がある間だけ、Ctrl+Z と同じ
-  // 点戻しを登録する。頂点が無いときの Ctrl+Z（掴んだ面を離す。2026-11-03 の
-  // 裁定）は「戻す点」が無いのでメニューには載せない ―― その間のメニューは
-  // 地図全体を取り消す。確認板が出ている間と、競合で止まっている間も登録しない。
+  // B405: 編集メニューの「元に戻す」の実行先。頂点がある間だけ、Ctrl+Z と同じ頂点を戻す操作を
+  // 登録する。頂点が無いときの Ctrl+Z（掴んだ面を離す。2026-11-03 の裁定）は「戻す点」が無いので
+  // メニューには載せない ―― その間のメニューは地図全体を取り消す。確認ダイアログが出ている間と、
+  // 競合で止まっている間も登録しない。
   const onToolPointUndoChange = props.onToolPointUndoChange;
   const ringPointUndoOrNull =
     ring.draft !== null &&
@@ -444,7 +444,6 @@ export function RingEditToolController<S>(
   // handler (no double undo, H2) AND a stray global Delete cannot fire during a
   // ring-delete (H1). The flow is the single truth; we only mirror it up.
   useReportDrawing(
-    'layout',
     onDrawingChange,
     ring.flow !== RING_EDIT_FLOW.Idle && ring.targetId !== null,
     ring.targetId,
@@ -453,7 +452,7 @@ export function RingEditToolController<S>(
   // **モーダルは別に報せる**（増分 5 の手直し A4 と同じ規律）。この道具の本物のモーダルは
   // 「描きかけを捨てますか」の板だけである ―― 下書きを持っているだけなら Ctrl+S は
   // 通してよいが、確認の背後で保存が走ると何に答えたのか分からなくなる。
-  useReportModal('effect', props.onModalChange, ringGuard.pending !== null);
+  useReportModal(props.onModalChange, ringGuard.pending !== null);
 
   // --- Map-input handler: a LEFT click resolves the feature under it and routes to the
   // hook (target select / vertex place / ring delete). The controller owns the hit-test
@@ -477,8 +476,9 @@ export function RingEditToolController<S>(
     toggleSubMode();
     if (ringAdding && ringVertexCount > 0) onDraftDiscarded?.(ringVertexCount);
   }, [ringIsBoardOpen, ringAdding, ring.canConfirm, store, toggleSubMode, ringVertexCount, onDraftDiscarded]);
-  // 「吸着」の設定（［面を追加］と同じ店の設定・同じパネル）。設定を変えたら、その場で予告を捨てる
-  // （切ったのに琥珀の輪が残ると「切ったのに効いている」と読める。教訓 5.5）。
+  // 「吸着」の設定（［面を追加］と同じストアの設定・同じパネル）。設定を変えたら、その場で
+  // 予告表示を消す（切ったのに琥珀の輪が残ると「切ったのに効いている」と誤解されるため。教訓
+  // 5.5）。
   const snapSettings = useStore(store, (s) => s.snapSettings);
   const clearPreviewSnap = ring.clearPreviewSnap;
   const setSnapSettings = useCallback(
@@ -514,7 +514,8 @@ export function RingEditToolController<S>(
     // 毎回走る（`setCommit` は `onClick` を同一性で見るので常に「違う」になる）。
     [ringAdding, ring.canConfirm, ring.confirm, ring.cancel],
   );
-  // ［一周の輪郭にする］（頂点が 1〜2 個の間）か［反対側にする］（側を選べる一周の輪郭）。どちらも無い局面では出さない。
+  // ［一周の輪郭にする］（頂点が 1〜2 個の間）か［反対側にする］（側を選べる一周の輪郭）。どちらも使えない状態では
+  // 表示しない。
   const ringDraft = ring.draft;
   const circlingAction = useMemo(() => {
     if (ringDraft === null) return null;
@@ -589,8 +590,8 @@ export function RingEditToolController<S>(
       onSnapPopoverOpenChange,
     ],
   );
-  // 吸着の予告（「次の一手」欄）。断りの文があればそちらを出す（［面を追加］と同じ優先順）。吸着先がこの輪でもう
-  // 使った頂点なら、クリックすると断られることを先に言う。
+  // 吸着の予告（「次の一手」欄）。拒否の文言があればそちらを表示する（［面を追加］と同じ優先順）。吸着先がこの
+  // 輪ですでに使った頂点なら、クリックすると拒否されることをあらかじめ表示する。
   const featureNameOf = props.featureNameOf;
   const previewSnap = ring.draft?.previewSnap ?? null;
   const previewSnapUsed =
@@ -633,8 +634,8 @@ export function RingEditToolController<S>(
   // 空へ」と書くと、構えていない道具が構えている道具の押し込みを踏み消す。
   const ringStage =
     ring.targetId === null ? RING_EDIT_STRINGS.stage(1) : RING_EDIT_STRINGS.stage(2);
-  // 掴んだ対象が引けない・掴んでいなくて選んだ地物がその年に存在しないときは、上の帯と同じく
-  // 「（この年には存在しません）」と言う（B158）。
+  // 掴んだ対象を取得できない場合や、何も掴んでおらず選択した地物がその年に存在しない場合は、上の
+  // 帯と同じく「（この年には存在しません）」と表示する（B158）。
   const ringAbsentText = useAbsentTargetText(store, props.describeAbsent, ring.targetId);
   const liveRevision = useLiveRevision(store);
   const ringTargetName = useMemo(() => {
@@ -688,7 +689,8 @@ export function RingEditToolController<S>(
     ring.clearPreview();
   }, [ring]);
 
-  // カーソルを動かさずに `Ctrl` を押し離ししたら、同じ位置の予告を出し直す。確認の画面が出ている間は待つ。
+  // カーソルを動かさずに `Ctrl` を押したり離したりしたら、同じ位置の予告を再表示する。確認画面が出ている
+  // 間は待機する。
   useControlKeyWatch(
     ring.flow === RING_EDIT_FLOW.Drafting,
     (ctrlKey) => {

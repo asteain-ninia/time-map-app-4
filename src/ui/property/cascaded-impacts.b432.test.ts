@@ -13,6 +13,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
 import { cascadedImpactsOf } from './end-here-impact';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const Y = timePointYear;
 
@@ -20,8 +21,8 @@ function nameless(feature: Feature): Feature {
   return { ...feature, attributes: { ...feature.attributes, name: '' } };
 }
 
-// D は 1000 年から名前なしで居る。E は記録に居ない（どの年にも名前が無い形）。
-// F は 2000 年から名前つきで居る（1000 年には居ないが記録に名前がある形）。
+// D は 1000 年から名前なしで存在する。E は記録に存在しない（どの年にも名前が無いケース）。F は 2000
+// 年から名前つきで存在する（1000 年には存在しないが記録に名前があるケース）。
 const histories: FeatureHistory[] = [
   {
     featureId: fid('D'),
@@ -45,6 +46,7 @@ const root: DomainProject = {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 
 describe('cascadedImpactsOf（一緒に終わった知らせの名前）', () => {

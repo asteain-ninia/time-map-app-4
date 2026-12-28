@@ -21,7 +21,6 @@ import {
   childRefsInAnchor,
   DELETE_REJECT,
   DELETE_VERDICT,
-  isDeletable,
   isReferencedInAnyYear,
   judgeDeletion,
   type DeleteVerdict,
@@ -183,12 +182,12 @@ describe('judgeDeletion（削除の判定。全部の年を通して見る。FR-
   it('どの年でも、ほかの地物から参照されていない面は、無条件に削除できる', () => {
     const t = leafTile('solo', 0, 0, 10, 10);
     const histories = ownSeriesOfSlices(calendar, { features: [t.feature], vertices: t.vertices });
-    expect(isDeletable(judge(histories, fid('solo')))).toBe(true);
+    expect(judge(histories, fid('solo')).kind).toBe(DELETE_VERDICT.Allowed);
   });
 
   it('参照されている面も、削除の後に階層の不変条件が保たれるなら削除できる（再編許容）', () => {
     const histories = ownSeriesOfSlices(calendar, aggregateOfTwoLeaves());
-    expect(isDeletable(judge(histories, fid('a')))).toBe(true);
+    expect(judge(histories, fid('a')).kind).toBe(DELETE_VERDICT.Allowed);
   });
 
   it('ただ 1 つの下位領域を削除して上位領域が存在しなくなっても、「下位領域の無い集約地物」の違反にならない', () => {
@@ -228,11 +227,12 @@ describe('judgeDeletion（削除の判定。全部の年を通して見る。FR-
     expect(isReferencedInAnyYear(histories, fid('solo'), calendar)).toBe(true);
     const alone = ownSeriesOfSlices(calendar, { features: [solo1.feature], vertices: solo1.vertices });
     expect(isReferencedInAnyYear(alone, fid('solo'), calendar)).toBe(false);
-    expect(isDeletable(judge(histories, fid('solo')))).toBe(true);
+    expect(judge(histories, fid('solo')).kind).toBe(DELETE_VERDICT.Allowed);
   });
 
   it('下位領域に囲まれた下位領域を消しても、空いた所は隙間と数えないので消せる（所有者の答え 2026-12-11 の問 6）', () => {
-    // agg が 3×3 の升目を持ち、真ん中を消すと 8 枚が空いた所を囲む。空いた所は agg の土地ではないだけで、壊れていない。
+    // agg が 3×3 のグリッドを持ち、中央を削除すると周囲の 8 枚が空き領域を囲む。空き領域は agg の
+    // 領域ではないだけで、壊れてはいない。
     const { features, vertices, centerId } = aggregateRingWithCenter();
     const histories = ownSeriesOfSlices(calendar, { features, vertices });
     // 真ん中は agg の下位領域なので、削除の後の検査（手順 3）を通る。

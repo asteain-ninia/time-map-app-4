@@ -1,5 +1,6 @@
-// Q103: Q102 の入口の列を、月日・深い所属・時間の飛び地・穴と飛び地・180度の面に広げる。
-// jsdom の実 App と実 ZIP の往復。canvas・OS・IPC は検査台。GIMOZA_Q102_EXPLORE=1 で追加の種も動かす。
+// Q103: Q102 の入口の列を、月日・深い所属・時間の飛び地・穴と飛び地・180 度の面に広げる。jsdom の
+// 実際の App と実際の ZIP の読み書きを使う。canvas・OS・IPC はテスト環境で置き換える。
+// GIMOZA_Q102_EXPLORE=1 を指定すると追加のシードも実行する。
 import { act, cleanup, fireEvent, screen, waitFor as waitForDom } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -61,9 +62,10 @@ const tileOf = (id: string, tile: Tile, starts = times, end: TimePoint | null = 
 const group = (id: string, parent?: string) =>
   tileOf(id, { feature: aggregate(id, parent), vertices: [] });
 
-/** 連合 U → 国 N → 州 P → 郡 C/E。U は直轄領 UD も持つ。
- * G/J は1000年には下位が居て、1200年には存在せず、1300年に戻る。記録は空の集約として残る。
- * H は穴・穴内の飛び地・離れた飛び地を持ち、M1/M2 は180度をまたぐ共有境界を持つ。
+/**
+ * 連合 U → 国 N → 州 P → 郡 C/E。U は直轄領 UD も持つ。G/J は1000年には下位領域が存在し、1200
+ * 年には存在せず、1300年に戻る。記録は空の集約として残る。H は穴・穴内の飛び地・離れた飛び地を
+ * 持ち、M1/M2 は180度をまたぐ共有境界を持つ。
  */
 function fixture(): DomainProject {
   const c = leafTile('C', -55, 20, 12, 10, 'P');
@@ -350,10 +352,11 @@ async function operation(app: AppBench,op: Op,index:number): Promise<Outcome> {
   return {...result,region,dateRefusals,...(proof===undefined ? {} : {proof})};
 }
 
-/** FR-119 の選択項目、FR-58 の月日を含む隣の錨との境界。
- * ここでは C の所属・形は錨間で同じで、前後の名前は異なる。移動する日は他の錨・所属の境界をまたがない。
- * 名前だけの写しと日だけの移動では、触れた項目と FR-58 の直前の終了だけを除いて同じ区域も照合する。
- * 形・所属・削除・U13 では、頂点追加や所属の繰り越しが許される（FR-55 の例外、原則3/4）ため断定しない。
+/**
+ * FR-119 の選択項目と、FR-58 の月日を含む隣の歴史の錨との境界。ここでは C の所属・形は歴史の錨間で
+ * 同じで、前後の名前は異なる。移動する日は他の歴史の錨や所属の境界をまたがない。名前だけの写しと
+ * 日だけの移動では、変更した項目と FR-58 の直前の終了だけを除いて同じ区域も照合する。形・所属・削除・
+ * U13 では、頂点追加や所属の繰り越しが許されるため（FR-55 の例外、原則3/4）、断定しない。
  */
 function verifyAnchorScope(before: Manifest,after: Manifest,p: Proof): number {
   const original=entry(before,p.id,p.anchor), next=entry(after,p.id,p.anchor);
@@ -377,8 +380,8 @@ function verifyAnchorScope(before: Manifest,after: Manifest,p: Proof): number {
       if(p.kind==='day'&&h.featureId===p.id&&e===own.entries[i-1]&&e.end!==null){
         // FR-58: 既存の終了が移動先より後なら、直前の錨の終了を新しい開始に縮める。
         if(compare(e.end,original!.start,cal)===0||compare(e.end,expected.start,cal)>0){
-          // 続いている終わりは書かなくても次の開始まで効く。FR-58 はその有効終わりを決め、
-          // 原則1/2により明記と空欄の同じ有効終わりを区別しない。
+          // 続いている終了は書かなくても次の開始まで有効になる。FR-58 はその有効な終了を定め、原則
+          // 1/2により、明記したものと空欄のものが同じ有効な終了であれば区別しない。
           expect(actual?.end===null||actual?.end!==undefined&&compare(actual.end,expected.start,cal)===0, '直前の有効終わり').toBe(true);
           allowed.end=actual!.end;
         }

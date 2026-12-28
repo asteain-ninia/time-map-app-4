@@ -1,5 +1,5 @@
-// B260: 和を取る前に全ての面を同じ経度の枠へ置く。片（領土とその穴）は一緒に移す。
-// 一周する集まりでは写しを含む和を計算し、1周分の土地を検算する。切った形は計算専用で、記録には戻さない。
+// B260: 和を取る前にすべての面を同じ経度の範囲に揃える。片（領土とその穴）はまとめて移動する。一周する
+// 集まりでは複製を含む和を計算し、1周分の土地を検算する。切断した形は計算専用であり、記録には戻さない。
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { alignMultiPolygon, commonLonFrame, placeInLonFrame, replicateAcrossSeam } from '../geo/index';
 import { countLongEdgesInMultiPolygon, restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
@@ -10,7 +10,10 @@ export type PeriodicUnion =
   | {
       readonly kind: 'ok';
       readonly area: GeoMultiPolygon;
-      /** 断られた和を組み直したか（{@link rebuiltUnion}）。元の辺から 1 目盛りに満たない幅だけ外れた頂点が増えることがある。 */
+      /**
+       * 失敗した和の演算を組み直したか（{@link rebuiltUnion}）。元の辺から 1 目盛りに満たない幅だけずれた頂点が
+       * 増えることがある。
+       */
       readonly rebuilt?: true;
     }
   | { readonly kind: 'rejected' | 'unrepresentable' };
@@ -22,8 +25,8 @@ function fullUnion(pieces: readonly GeoPolygon[]) {
 }
 
 /**
- * {@link fullUnion} が断った面を、2 つずつ、座標の目盛りの整数で組み直して足す（B935）。針のような面が隣の面の角や辺にほぼ接する
- * ときに使う。広さと元の頂点の検算は `settledUnion` が 1 回ごとに行う。
+ * {@link fullUnion} が失敗した面を、2 つずつ座標の目盛りの整数で組み直して和を取る（B935）。針のような面が隣の面の
+ * 角や辺にほぼ接するときに使う。面積と元の頂点の検算は `settledUnion` が 1 回ごとに行う。
  */
 function rebuiltUnion(pieces: readonly GeoPolygon[]): BooleanOpResult {
   let out: BooleanOpResult = settledUnion([], pieces.slice(0, 1));

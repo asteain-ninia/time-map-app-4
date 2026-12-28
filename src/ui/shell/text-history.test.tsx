@@ -1,5 +1,6 @@
-// B499・B507: 文字と数値の欄の Ctrl+Z・Ctrl+Y。その欄に打った文字だけを戻し、ブラウザの文字の取り消し（別の欄まで
-// 戻す）はどこでも使わない。ブラウザの取り消しで実際に年の欄が戻ることは E2E（`text-undo-per-field.spec.ts`）で見る。
+// B499・B507: テキスト・数値の入力欄における Ctrl+Z・Ctrl+Y。その欄に入力した文字だけを戻し、ブラウザの取り消し（別の
+// 欄まで戻す）はどこでも使わない。ブラウザの取り消しで実際に年の欄が戻ることは E2E（`text-undo-per-field.spec.ts`）で
+// 確認する。
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

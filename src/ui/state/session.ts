@@ -206,8 +206,8 @@ export const DEFAULT_SNAP_SETTINGS: SnapSettings = {
 };
 
 /**
- * 許容値を使える範囲へ収める。**非有限値は既定へ落とす**（0 や NaN をそのまま通すと
- * 「吸着が黙って効かない」形で現れ、原因が吸着の実装に見える ―― 教訓 5.46）。
+ * 許容値を有効な範囲へ収める。**非有限値は既定値にする**（0 や NaN をそのまま通すと「吸着が黙って
+ * 効かない」形で現れ、原因が吸着の実装に見える ―― 教訓 5.46）。
  */
 export function clampSnapTolerancePx(raw: number): number {
   if (!Number.isFinite(raw)) return DEFAULT_SNAP_TOLERANCE_PX;

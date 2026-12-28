@@ -1,5 +1,6 @@
-// B538: 歴史の錨の行を選んでいても、同じ年の中の月日の移動で効く記録が替わるなら、捨てる前に聞く。
-// App を丸ごと描いて、錨の一覧・現在時点・右サイドバーを画面と同じ配線で見る。
+// B538: 歴史の錨の行を選んでいても、同じ年の中の月日の移動で有効になる記録が替わるなら、破棄する
+// 前に確認する。App 全体を描画して、歴史の錨の一覧・現在時点・右サイドバーを実際の画面と同じ接続で
+// 確認する。
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

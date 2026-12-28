@@ -17,9 +17,9 @@ import type { FeatureId } from '../../domain/ids';
 import { REPARENT_STRINGS } from './strings';
 
 /**
- * 分け残しが生まれる枝の予告の 1 行（反証 2-5 / B219）。`typed` は欄に入れた名前（前後の空白を落とす前でよい）。
- * `thisTime` は確定の時点を指す言い方（`formatThisTime`）。
- * 新しく作るなら入れた名前（空なら既定の名前）で言い、使い回すなら、名前を変えないときと変えるときで文を分ける。
+ * 分け残しが生じる場合の予告の 1 行（反証 2-5 / B219）。`typed` は欄に入れた名前（前後の空白を除去する
+ * 前でよい）。`thisTime` は確定の時点を指す表現（`formatThisTime`）。新しく作る場合は入力した名前（空なら既定の
+ * 名前）で表示し、使い回す場合は、名前を変えないときと変えるときで文言を分ける。
  */
 export function directDomainPreviewLine(preview: DirectDomainPreview, typed: string, thisTime: string): string {
   const name = typed.trim();

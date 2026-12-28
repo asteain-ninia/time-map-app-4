@@ -235,8 +235,8 @@ describe('edit-mode vertex drag drives U24 confirmRelease from the UI (受け入
     expect(outcomes).toHaveLength(0);
   });
 
-  // 増分 8A の手直し（設計書 §E.1 V9「ドラッグ中は Escape で元の位置へ」/ 設計適合 2-5）:
-  // Escape が呼ぶ口。取り消したあとに届く解放は何も確定しない。
+  // 増分 8A の手直し（設計書 §E.1 V9「ドラッグ中は Escape で元の位置へ」/ 設計適合 2-5）: Escape
+  // が呼ぶ処理。取り消したあとに届く解放では何も確定しない。
   it('cancelSelectEdit: ドラッグ中に取り消すと何も確定せず、そのあとの解放も確定しない', () => {
     const previews: (DragSession | null)[] = [];
     const { dispatcher, log, outcomes, selection } = setup(
@@ -265,8 +265,8 @@ describe('edit-mode vertex drag drives U24 confirmRelease from the UI (受け入
   });
 });
 
-// B98 / 教訓 5.101 — 本番は束ねの `.ports`（検出が空）ではなく、提案に結び直して走らせる
-// `runProcess` を渡す。解放のたびに組み上がった提案がそこへ届き、結果が onReleased に出る。
+// B98 / 教訓 5.101 — 本番は束ねの `.ports`（検出が空）ではなく、提案に結び直して実行する
+// `runProcess` を渡す。解放のたびに組み上がった提案がそこへ渡され、結果が onReleased に返る。
 describe('runProcess: 確定は束ねの startProcess へ流れる（教訓 5.101）', () => {
   function setupWithRunProcess(hit: HitResult, extra: { featureMoveAllowed?: () => boolean } = {}) {
     const proposals: { featureId: string; year: number }[] = [];
@@ -656,7 +656,8 @@ describe('edit-mode edge-handle drag drives an EdgeAdd session (FR-87)', () => {
   });
 
   // B174: 何も変わらなかった（押した位置へ戻して離した）ときは結果に地物が無いので、どの地物の辺を
-  // 引いたかは、確定に渡した局面から読む。線の辺なら「隣の地物の中へは引けない」の話をしない。
+  // 引いたかは、確定処理に渡した状態から確認する。線の辺なら「隣の地物の中へは引けない」の
+  // 処理はしない。
   it('B174: 押した位置へ戻して離すと、確定に渡した局面（辺の持ち主の地物）が結果と一緒に届く', () => {
     const received: { outcome: ReleaseOutcome<FakeState>; session: DragSession }[] = [];
     const { dispatcher, log } = edgeSetup({
@@ -721,9 +722,10 @@ describe('edit-mode edge-handle drag drives an EdgeAdd session (FR-87)', () => {
   });
 });
 
-// B138 — 1 本の編集の口が頂点の移動・面の移動・辺からの頂点の追加を確定する。操作名（確定と取り消しの
-// 文）は束ねを作るときに決まるので、本番は道具ごとに束ねを選ぶ（`startProcessFor`）。以前は 1 本の束ねで
-// 操作名を渡さず、どれも「素性の変更」と言っていた。
+// B138 — 1 つの編集処理が頂点の移動・面の移動・辺からの頂点の追加を確定する。操作名（確定と取り消しの
+// 表示文）はバインディングを作るときに決まるので、本番ではツールごとにバインディングを選ぶ
+// （`startProcessFor`）。以前は 1 つのバインディングで操作名を渡しておらず、どれも「素性の変更」と
+// 表示していた。
 describe('startProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', () => {
   function setupByTool(hit: HitResult, extra: ExtraDeps = {}) {
     const asked: string[] = [];
@@ -875,8 +877,8 @@ describe('押した時点で新しい番号を予約する（頂点不変化 塊
   });
 });
 
-// B490 — 確定の計算が画面へ譲っている間、離した位置の下書きを保つ。結果が届いたら、下書きを消すのと結果を渡すのを
-// 同じ実行で行う（形が一瞬元へ戻って見えない）。
+// B490 — 確定の計算が画面更新に制御を譲っている間、離した位置の下書きを保つ。結果が届いたら、下書きを消すのと
+// 結果を渡すのを同じ処理の中で行う（形が一瞬元へ戻って見えないようにする）。
 describe('startProcessFor: 計算の結果があとから届く', () => {
   const RESULT = {
     status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [], unresolvedConflictIds: [],

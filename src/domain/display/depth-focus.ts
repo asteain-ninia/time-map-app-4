@@ -247,10 +247,10 @@ export function buildDisplayDecisions(input: DisplayDecisionInput): DisplayDecis
     const depth = input.depths?.get(featureId) ?? derivedDepth(forest, featureId);
     const inRegion = focusActive && region.has(featureId);
     const threshold = inRegion ? focus.depth : globalThreshold;
-    // `ownsShape` は、この地物が子の持たない自身の形状を持つかどうかを表す。
-    // 純粋な集約地物は自身の形状を持たず（FR-35 により、その領域は子の和）、
-    // それ以外の種別は自身の形状を持つ。追加の入力を不要にするため、フォレスト自身が持つ地物
-    // マップから読み取る（単一真実源）。
+    // `ownsShape` は、この地物が自身の形状（子のものではない形状）を持つかどうかを表す。純粋な
+    // 集約地物は自身の形状を持たず（FR-35 により、その領域は子の和）、それ以外の種別は自身の形状を
+    // 持つ。追加の入力を不要にするため、フォレスト自身が持つ地物マップから読み取る（唯一の
+    // 情報源とする）。
     const ownsShape = forest.byId.get(featureId)?.kind !== FEATURE_KIND.Aggregate;
     const verdict = classifyAtThreshold(
       depth,

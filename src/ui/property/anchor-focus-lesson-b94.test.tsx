@@ -1,5 +1,5 @@
-// §5.87: jsdom だけでは畳んだ details の中でも focus が成功してしまう。
-// 欄が焦点を置く「その瞬間」の祖先を観測して、後から親が開いただけの成功と区別する。
+// §5.87: jsdom だけでは閉じた details の中でも focus が成功してしまう。欄がフォーカスを当てる
+// 「その瞬間」の祖先要素を確認して、後から親が開いただけの成功と区別する。
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 

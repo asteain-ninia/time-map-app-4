@@ -27,6 +27,7 @@ import { createVertex, createVertexStore, getVertex, type Vertex } from '../doma
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -72,6 +73,7 @@ function project(histories: readonly FeatureHistory[]): DomainRoot {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -204,9 +206,9 @@ describe('吸着して足した面の辺の途中に乗る隣の頂点を、足�
   });
 
   it('隣の頂点が、足した面の年に無く後の年にだけあるなら、その年から入れる（先に面を足して、後の年に隣の辺へ頂点を足したのと同じ。原則 3）', () => {
-    // N は 0 年は p–q をまっすぐ持ち、2000 年から v を足す。1000 年に足した面は v を引かず、2000 年に v が
-    // 足した面の辺の途中に乗る。先に足してから 2000 年に N の辺へ v を足す順（辺に頂点を足す確定）なら、
-    // 足した面も 2000 年から v を引く。どちらの順でも同じ記録になる。
+    // N は 0 年には辺 p–q をまっすぐ持ち、2000 年から v を足す。1000 年に足した面は v を引かず、2000 年に
+    // v が足した面の辺の途中に乗る。先に面を足してから 2000 年に N の辺へ v を足す順（辺に頂点を足す確定）
+    // なら、足した面も 2000 年から v を引く。どちらの順でも同じ記録になる。
     const straight = face('N', [['n0', 0, 0], ['q', 10, 0], ['p', 10, 10], ['n1', 0, 10]], 0);
     const root = project([history('N', [{ year: 0, face: straight }, { year: 2000, face: face('N', N_CORNERS, 0) }])]);
     const done = add(root, face('T', T_CORNERS, 1000), 1000);
@@ -229,8 +231,8 @@ describe('吸着して足した面の辺の途中に乗る隣の頂点を、足�
 
   it('両側の隣が辺の途中に同じ座標の別の頂点を持つなら、その座標には 1 つだけ入れる（長さ 0 の辺を作らない）', () => {
     // 西の N は途中に v(10,5)、東の M は途中に別の id の w(10,5) を持つ（同じ座標・別の id。読み込みの検査を
-    // 通る形）。M の上に p・q へ吸着して T を足し、重なりのダイアログで T を優先する。両方入れると T の輪に
-    // v–w の長さ 0 の辺ができ、確定が断られる（審査の指摘）。見つけた順の先の v だけを入れる。
+    // 通る形）。M の上に p・q へ吸着して T を足し、重なりのダイアログで T を優先する。両方入れると T の
+    // 輪郭に v–w の長さ 0 の辺ができ、確定が拒否される（審査の指摘）。先に見つかった v だけを入れる。
     const M = face('M', [['q', 10, 0], ['m0', 20, 0], ['m1', 20, 10], ['p', 10, 10], ['w', 10, 5]], 0);
     const root = project([history('N', [{ year: 0, face: face('N', N_CORNERS, 0) }]), history('M', [{ year: 0, face: M }])]);
     const T = face('T', T_CORNERS, 1000);

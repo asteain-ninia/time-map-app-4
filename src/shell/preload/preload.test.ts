@@ -1,7 +1,7 @@
-// U15 受け入れ基準4/6: 公開側（preload）両側テスト。preload が共有型どおりの API
-// 形状（save/saveAs/load/loadDropped など）を contextBridge 経由で
-// 公開し、各メソッドが共有契約のチャネル名で ipcRenderer.invoke を呼ぶこと。
-// チャネル名を変えると本テスト or 受信側テストの少なくとも一方が落ちる。
+// U15 受け入れ基準4/6: 公開側（preload）の両側テスト。preload が共有型どおりの API 形状
+// （save/saveAs/load/loadDropped など）を contextBridge 経由で公開し、各メソッドが共有契約の
+// チャネル名で ipcRenderer.invoke を呼ぶこと。チャネル名を変えると、本テストまたは受信側テストの
+// 少なくとも一方が失敗する。
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -220,9 +220,9 @@ describe('onAutoSaveTick subscribes to the one-way tick channel (FR-108 / 受け
   });
 });
 
-// FR-107 close ブリッジ（公開側）: main→renderer の CloseRequest を受け、レンダラの
-// 未保存確認ガードを走らせ、その判定を CloseResponse で **同じ requestId 付きで**
-// 返す往復。ここが繋がるまで × / Alt+F4 / OS シャットダウンは無条件に閉じていた。
+// FR-107 close ブリッジ（公開側）: main から renderer への CloseRequest を受け、レンダラの
+// 未保存確認ガードを実行し、その判定を **同じ requestId 付きで** CloseResponse として返す往復処理。
+// これが繋がるまでは、× ボタン / Alt+F4 / OS シャットダウンで無条件に閉じていた。
 describe('onCloseRequest bridges the FR-107 quit guard across the boundary', () => {
   /** Fire the wrapped ipcRenderer.on listener as main would (event, requestId). */
   function fireCloseRequest(requestId: string): void {
@@ -238,8 +238,8 @@ describe('onCloseRequest bridges the FR-107 quit guard across the boundary', () 
   });
 
   it('sends an immediate CloseAck (受領 ACK) with the SAME requestId, before the verdict', async () => {
-    // 所見1/2 根治の核心: 判定を走らせる前に「生きた購読者が居る」ことを即報せる。ACK は
-    // 判定より先に送られ、CloseResponse は後から来る（main が購読者不在を検出できる）。
+    // 所見 1/2 の根本修正の核心: 判定を実行する前に「生きた購読者がいる」ことを即座に通知する。ACK
+    // は判定より先に送られ、CloseResponse は後から来る（main が購読者不在を検出できる）。
     const api = buildApi();
     // 判定は解決させず宙吊りにして、ACK が verdict を待たずに送られることを示す.
     api.onCloseRequest(() => new Promise<boolean>(() => undefined));
@@ -320,9 +320,10 @@ describe('onCloseRequest bridges the FR-107 quit guard across the boundary', () 
     expect(removeListener).toHaveBeenCalledWith(IPC_CHANNEL.CloseRequest, wrapped);
   });
 
-  // 所見2 [MED] 複数 onCloseRequest 購読者の先勝ち防止. 2 回目の登録は 1 本目を解除して
-  // から貼る（latest-wins）ので、購読は常に最新の 1 本だけ。複数購読者が各自 ACK / 判定を
-  // 送って main が先着の allow:true で閉じる（未保存を握る購読者の判定が無視される）事故を封じる。
+  // 所見2 [MED] 複数の onCloseRequest 購読者による先勝ちを防ぐ。2 回目の登録時に 1 つ目を
+  // 解除してから登録する（latest-wins）ため、購読は常に最新の 1 つだけになる。複数の購読者が各自
+  // ACK や判定を送り、先着の allow:true によって main が閉じてしまう（未保存状態を持つ購読者の
+  // 判定が無視される）不具合を防ぐ。
   it('所見2: onCloseRequest は単一購読に制限する（2 回目の登録で 1 本目を解除 = latest-wins）', async () => {
     const api = buildApi();
     const first = vi.fn(() => Promise.resolve(true));
@@ -378,8 +379,8 @@ describe('E2E 専用ブリッジ（timeMapE2E）は main が旗を積んだと�
   });
 
   it('モジュール読み込み時（このテストの argv には旗が無い）は timeMapApi だけを公開している', () => {
-    // preload の top-level 副作用は import 時に 1 度だけ走る。beforeEach で mockClear される
-    // 前の履歴は読めないので、ここでは「旗なしで呼ぶと露出しない」を直接固定する。
+    // preload のトップレベルの副作用は import 時に 1 度だけ実行される。beforeEach で mockClear
+    // される前の履歴は読めないため、ここではフラグなしで呼ぶと公開されないことを直接確認する。
     const expose = vi.fn();
     exposeE2eHarnessIfRequested(process.argv, expose);
     expect(expose).not.toHaveBeenCalled();

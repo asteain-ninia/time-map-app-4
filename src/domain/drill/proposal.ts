@@ -60,8 +60,9 @@ import { outlineCrossesItself, type CirclingDrillGeometry, type DrillGeometry } 
 // ---------------------------------------------------------------------------
 
 /**
- * 元の地物の頂点 `groups` に、範囲の点が吸着した既存の頂点を足す（元の地物が同じ位置に頂点を持たないときだけ）。吸着した
- * 頂点も元の頂点と同じ判定で使い回すので、使い回せなければ、その頂点を引く隣の面も新しい頂点へ付け替わる。
+ * 元の地物の頂点 `groups` に、範囲の点が吸着した既存の頂点を足す（元の地物が同じ位置に頂点を持たないときだけ）。
+ * 吸着した頂点も元の頂点と同じ判定で使い回すので、使い回せなければ、その頂点を参照する隣の面も新しい頂点へ付け
+ * 替わる。
  */
 function withSnappedVertices(
   groups: ReadonlyMap<string, readonly Vertex[]>,
@@ -202,12 +203,12 @@ export interface DrillEditProposal {
   /** Every newly-minted vertex BOTH features reference (教訓5.20 依存データ). */
   readonly vertices: readonly Vertex[];
   /**
-   * 旧→新の頂点の対応表（分割と同じ材料。FR-95）。入るのは、新しくできた地物も引く元の頂点のうち、使い回さずに
-   * 新しい id にしたものだけ（{@link buildDrillSeed}）。範囲が元の地物の中に収まっていれば空。
+   * 旧→新の頂点の対応表（分割と同じデータ。FR-95）。入るのは、新しくできた地物も参照する元の頂点のうち、使い
+   * 回さずに新しい id にしたものだけ（{@link buildDrillSeed}）。範囲が元の地物の中に収まっていれば空。
    */
   readonly vertexRemap: VertexRemap;
   /**
-   * 範囲が元の外周・穴に接して、元の辺の途中にできた頂点（分割の切り口と同じ材料。FR-95）。その辺を共有する
+   * 範囲が元の外周・穴に接して、元の辺の途中にできた頂点（分割の切り口と同じもの。FR-95）。その辺を共有する
    * 隣の面情報の辺にも同じ頂点を入れる。範囲が元の地物の中に収まっていれば空。
    */
   readonly sharedEdgeCuts: readonly SplitSharedEdgeCut[];
@@ -256,8 +257,9 @@ export interface AssembleDrillInput {
 export function assembleDrillProposal(input: AssembleDrillInput): DrillEditProposal | undefined {
   const { target, store, geometry, newProperties, ids } = input;
 
-  // 2 つの形を、1 つの頂点の表から組む（分割の片と同じ 1 本）。穴の縁の座標は、元の地物の穴リングでも新しく
-  // できた地物の領土リングでも同じ頂点 id になる。元の地物を先に組む（穴に触れない外周の頂点は元の id のまま）。
+  // 2 つの形を、1 つの頂点の表から組み立てる（分割と同じ処理）。穴の縁の座標は、元の地物の穴リングでも
+  // 新しくできた地物の領土リングでも同じ頂点 id になる。元の地物を先に組み立てる（穴に触れない外周の頂点は元の
+  // id のまま）。
   const groups = groupVerticesByKey(target, store.byId);
   const onWorld = 'world' in geometry;
   const newPoints = 'world' in geometry ? pointsOf(geometry.world.newRegion) : geometry.newRegion.flat(2);
@@ -277,8 +279,8 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
       ];
   if (builtHoled === undefined || builtNew === undefined) return undefined;
 
-  // 新しくできた地物も引く元の頂点のうち、新しい id にしたものの対応（分割と同じ材料）。元の地物だけが引く
-  // 頂点は id を変えないので、対応に入れない。
+  // 新しくできた地物も参照する元の頂点のうち、新しい id にしたものの対応表（分割と同じデータ）。元の
+  // 地物だけが参照する頂点は id を変えないので、対応表に入れない。
   const sharedOldIds: VertexId[] = [];
   for (const [key, vertices] of corners) if (newKeys.has(key)) for (const v of vertices) sharedOldIds.push(v.id);
   const vertexRemap = buildRemap(store.byId, sharedOldIds, [builtHoled.byCoord, builtNew.byCoord]);

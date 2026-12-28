@@ -1,5 +1,5 @@
-// 取り消し・やり直しの履歴と、確定を履歴へ 1 手として記録する入口（recordCommand・recordCommit）、
-// 設定の変更の記録を持つ hook。組み立て（App.tsx）が 1 か所で呼ぶ。
+// 取り消し・やり直しの履歴と、確定を履歴に 1 件として記録する入口（recordCommand・recordCommit）、
+// 設定の変更履歴を持つ hook。組み立て（App.tsx）の 1 か所で呼び出す。
 
 import { useRef, useState, useCallback, type MutableRefObject, useEffect } from 'react';
 import {
@@ -33,7 +33,6 @@ import { RESULT_STRINGS, commandLabelJa } from '../shell/command-result';
 import { type ProcessResult, PROCESS_STATUS } from '../../domain/consistency/index';
 import type { ProjectSettings } from './settings';
 import { createProjectSettingsChangeCommand, type PreparedProjectSettingsChange } from '../settings/settings-command';
-import { toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
 import { createSessionStore } from './store';
 import type { DomainRoot } from '../consistency-context';
 import type { BasemapStaging } from '../file-ops/basemap-staging';
@@ -169,10 +168,10 @@ export function useEditHistory({
       redoPreferenceRef.current.remember(wrapped, preference);
       store.getState().applyCommandResult(step.history.state, step.result, preference);
       refreshUndoRedoEnabled();
-      // D1: 全編集経路がここを通るので、結果もここから 1 回だけ出す。`Command.label`
-      // （内部の英語）は `commandLabelJa` の写像表で出口 1 か所で日本語にする
-      // （開発ガイド §5.51 / `docs/実装済み.md` の B7）。対象の名前を運ぶのは別の作業なので、
-      // 名前を知っている呼び出し元（削除）だけが直後に自分の文言で上書きする。
+      // D1: 全編集経路がここを通るので、結果もここから 1 回だけ出力する。`Command.label`（内部の
+      // 英語）は `commandLabelJa` の対応表を使い、出力時の 1 か所で日本語にする（開発ガイド §5.51
+      // / `docs/実装済み.md` の B7）。対象の名前を渡すのは別の作業なので、名前を持つ呼び出し元
+      // （削除）だけが直後に自分の文言で上書きする。
       announceResult(RESULT_STRINGS.done(commandLabelJa(wrapped.label)));
       return true;
     },
@@ -189,7 +188,8 @@ export function useEditHistory({
       if (result.status !== PROCESS_STATUS.Committed) return '';
       const before = historyRef.current.state;
       if (!recordCommand(result.command, preference, anchorTime, anchorTime, recolored ? result.command : undefined)) return '';
-      // 確定の手続きを通る操作は、重なりの有無によらず全部ここで記録するので、無くなった上位領域はここで言う（B573・B575）。
+      // 確定の手続きを通る操作は、重なりの有無によらずすべてここで記録するので、無くなった上位領域はここで通知する
+      // （B573・B575）。
       const gone = goneAggregatesStatus(before, result.state, mergedAwayIds, getCalendar(before.settings.calendarId));
       if (gone !== '') announceAfterResult(gone);
       return gone;
@@ -197,13 +197,13 @@ export function useEditHistory({
     [recordCommand, announceAfterResult],
   );
 
-  // 設定の板の［保存］で変わったプロジェクト設定を、ほかの編集と同じ recordCommand の漏斗に通して
-  // 取り消しの 1 手にする（バグ狩り 2026-11-08-3 の 1-4。FR-73。以前はパレットだけが命令で、ほかの
-  // 鍵は店へ書くだけだったので、直後の Ctrl+Z がその前の別の編集を黙って戻した）。命令は設定を
-  // root.uiSettings.project へ書き、店は確定・取り消し・やり直しのたびに写し返す
+  // 設定画面の［保存］で変更されたプロジェクト設定を、ほかの編集と同じ recordCommand の経路に通して
+  // 取り消しの 1 手にする（バグ狩り 2026-11-08-3 の 1-4。FR-73。以前はパレットだけがコマンドで、
+  // ほかの項目はストアへ書くだけだったため、直後の Ctrl+Z がその前の別の編集を黙って戻していた）。
+  // コマンドは設定を root.uiSettings.project へ書き、ストアは確定・取り消し・やり直しのたびに反映する
   // （readDomainProjectSettings）。パレットが変われば maybeComposeAutoRecolor が塗り直しを同じ 1 手に
-  // 入れる（FR-109 の追記の裁定）。何も変わらなければ命令を作らない（教訓 5.24）。自動配色の隣接は
-  // いま見ている年で見る。
+  // 含める（FR-109 の追記の裁定）。何も変わらなければコマンドを作らない（教訓 5.24）。自動配色の
+  // 隣接はいま見ている年で判定する。
   const prepareProjectSettingsChange = useCallback(
     (next: ProjectSettings): PreparedProjectSettingsChange | null => {
       const before = store.getState();
@@ -214,15 +214,15 @@ export function useEditHistory({
       const calendar = getCalendar(before.domain.settings.calendarId);
       const nextBaseMap = staged === null ? undefined : { source: staged.source, meta: staged.meta };
       const command = createProjectSettingsChangeCommand(
-        before.domain, next, () => toPersistedUiSettings(before.projectSettings), nextBaseMap,
+        before.domain, next, nextBaseMap,
       );
       if (command === null) return null;
       const prepared = maybeComposeAutoRecolor(command, before.domain, before.currentTime);
       const time = clampToRange(
         before.currentTime, timePointYear(next.timelineMinYear), timePointYear(next.timelineMaxYear), calendar,
       );
-      // 保存すると右サイドバーの入力が失われるか（年が範囲へ寄る・自動配色で歴史の錨ができる）。
-      // 自動配色が動かなければ、設定の変更は地物に触らない。
+      // 保存すると右サイドバーの入力が失われるか（年が範囲内に収まる・自動配色で
+      // 歴史の錨ができる）。自動配色が動かなければ、設定の変更で地物は変わらない。
       const losesDraft = (): boolean => {
         if (draft === null) return false;
         const projected = prepared === command ? before.domain : prepared.execute(before.domain).state;
@@ -318,10 +318,10 @@ export function useUndoRedoCommands({
   // through the store and bumps the gate. `canRun` gates on stack availability so
   // an empty stack disables the menu item AND the shortcut together (FR-74).
   useEffect(() => {
-    // 取り消し・やり直しの 1 歩を店へ当てる。背景地図の差し替えは、設定の変更と同じ命令として履歴に
-    // 載る（バグ狩り 2026-11-08-4 の 1-4）ので、以前のように「いまの背景地図を接ぎ木して取り消せなく
-    // する」ことはしない。戻った根の背景地図の参照に合わせて、保存用・表示用の画像のバイトは
-    // FileOpsController の購読が合わせる。
+    // 取り消し・やり直しの 1 手をストアへ適用する。背景地図の差し替えは、設定の変更と同じ
+    // コマンドとして履歴に載る（バグ狩り 2026-11-08-4 の 1-4）ので、以前のように「いまの背景地図を
+    // 接ぎ木して取り消せなくする」ことはしない。復元されたルート状態の背景地図の参照に合わせて、
+    // 保存用・表示用の画像のバイトデータは FileOpsController の購読側が合わせる。
     const applyHistoryStep = (
       step: HistoryStep<DomainRoot>,
       preference: NextTargetPreference | undefined,
@@ -386,12 +386,12 @@ export function useUndoRedoCommands({
     };
     const reportHistoryRefusal = (reason: CommandRefusal, undo = false): void => {
       if (reason !== COMMAND_REFUSAL.ViewOnly) return;
-      // 鍵を開けると消した線の覚えがなくなる。まだ横のボタンで戻せるときだけ、そちらを案内する。
+      // 鍵を開けると消した線の記録がなくなる。まだ横のボタンで戻せるときだけ、そちらを案内する。
       const surveyAction = surveyRestoreActionRef.current;
       const hasRemovedSurveyLine = undo && store.getState().survey.removed !== null;
       const canRestoreSurveyLine = surveyAction !== null && statusMessageStore.get()?.action === surveyAction;
-      // 戻す物・やり直す物が無ければ、鍵を開けても戻せる物は無いので鍵の案内はしない。
-      // やり直しで測量の線の［戻す］が見えているときは、［戻す］と取り違えないよう分けて言う。
+      // 戻す対象・やり直す対象が無ければ、鍵を開けても戻せる対象は無いので鍵の案内はしない。やり
+      // 直しで測量の線の［戻す］が見えているときは、［戻す］と取り違えないよう分けて表示する。
       const nothingToStep = undo
         ? !historyCanUndo(historyRef.current) && !hasToolPointUndo()
         : !historyCanRedo(historyRef.current);

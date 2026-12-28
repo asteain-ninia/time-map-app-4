@@ -54,9 +54,9 @@ const SAVE_WHILE_TOOL_OWNS_KEYBOARD: ReadonlySet<CommandId> = new Set<CommandId>
 ]);
 
 /**
- * 道具が対象だけを掴んでいて戻す点が無いあいだに通すコマンド（B64）。保存の一式に **取り消し・
- * やり直し**を足したもの。ここで止めると打鍵が誰にも受けられず黙る（`App` の
- * `toolHoldsUndoPoint` の注記）。Delete は通さない（掴んだ対象を消してしまう）。
+ * 道具が対象だけを選択していて戻す点が無いあいだに通すコマンド（B64）。保存の一式に **取り
+ * 消し・やり直し**を足したもの。ここで止めるとキー入力がどこにも処理されず無反応になる（`App` の
+ * `toolHoldsUndoPoint` の注記）。Delete は通さない（選択した対象を消してしまう）。
  */
 const HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT: ReadonlySet<CommandId> = new Set<CommandId>([
   ...SAVE_WHILE_TOOL_OWNS_KEYBOARD,
@@ -167,8 +167,8 @@ export function useKeyboardHolders(
     if (target !== undefined) endHereDrawingTarget.current = { tool: TOOL_ID.EditDrill, id: target };
     else if (endHereDrawingTarget.current?.tool === TOOL_ID.EditDrill) endHereDrawingTarget.current = null;
   }, []);
-  // B64: 道具が Ctrl+Z で戻す点を持っているか。知らないあいだは「持っている」側に倒す（大域を
-  // 止めるのが今までの形で、二重の取り消しを起こさない）。
+  // B64: 道具が Ctrl+Z で戻す点を持っているか。不明なあいだは「持っている」とみなす（グローバルな
+  // 処理を止めるのが従来の動作で、二重の取り消しを起こさない）。
   const [knifeHasUndoPoint, setKnifeHasUndoPoint] = useState(true);
   const [ringHasUndoPoint, setRingHasUndoPoint] = useState(true);
   const [drillHasUndoPoint, setDrillHasUndoPoint] = useState(true);
@@ -325,8 +325,8 @@ export function useKeyboardOwnership({
    */
   const [menuBarOpen, setMenuBarOpen] = useState(false);
   const [railMenuOpen, setRailMenuOpen] = useState(false);
-  // 鍵盤を持っているのが「ダイアログ」なのか「道具」なのかを分けて数える（増分 3）。
-  // 止める理由が違えば、止めている間に通してよいものも違う。
+  // キーボード入力を受け付けているのが「ダイアログ」なのか「道具」なのかを分けて管理する（増分
+  // 3）。止める理由が違えば、止めている間に許可してよい操作も違う。
   const blockingDialogOpen =
     conflictState !== null ||
     helpModalOpen ||
@@ -335,15 +335,15 @@ export function useKeyboardOwnership({
     // 追加の「捨てますか」）。増分 5 の手直し A4。
     openToolModals.size > 0;
   const modalOwnsKeyboard = blockingDialogOpen || contextMenuOpen || menuBarOpen || railMenuOpen ||
-    // 増分 4: 「検索して移動」（Ctrl+P）が開いている間は、打鍵はその入力欄のもの。
-    // 開いたまま Ctrl+Z が背後へ抜けると、打っている最中に世界が巻き戻る（教訓 5.14）。
+    // 増分 4: 「検索して移動」（Ctrl+P）が開いている間は、キー入力はその入力欄で処理する。
+    // 開いたまま Ctrl+Z が背後に届くと、入力中に編集内容が取り消されてしまう（教訓 5.14）。
     jumpOpen;
-    // NOTE（司令塔の決定 (13)）: 板ごとの真偽値をここへ書き足すのはやめた。増分 7 で
-    // 足した板 5 枚（素性欄の削除・錨の削除・複数頂点の削除・輪郭の削除・まとめて種別）
-    // が **まるごと書き漏れて**いて、板の上で Delete を押すと板が 2 枚重なり、Ctrl+Z が
-    // 背後で走った。いまはどの板も `useModalRegistration` で自分から名乗り、
-    // `openToolModals` に載る。板を足す人が直すのは「その板へ `onModalChange` を配線する」
-    // 1 か所だけになる（`modal-registration.test.tsx` が名乗り漏れを総当たりで見る）。
+    // NOTE（司令塔の決定 (13)）: 板ごとの真偽値をここへ書き足すのはやめた。増分 7 で足した板 5 枚
+    // （素性欄の削除・錨の削除・複数頂点の削除・輪郭の削除・まとめて種別）が **まるごと書き漏れて**
+    // おり、板の上で Delete を押すと板が 2 枚重なり、Ctrl+Z が背後で実行された。いまはどの板も
+    // `useModalRegistration` で自ら登録し、`openToolModals` に反映される。板を足す人が直すのは
+    // 「その板へ `onModalChange` を接続する」1 か所だけになる（`modal-registration.test.tsx` が
+    // 登録漏れを総当たりで検査する）。
   const toolOwnsKeyboard =
     addDrawing ||
     knifeDrawing ||
@@ -369,9 +369,9 @@ export function useKeyboardOwnership({
     popoverOpen: openPopovers.size > 0,
     textFocused,
     toolDrawing: toolOwnsKeyboard,
-    // `none`（まだ誰も持っていない）は **地図が載る前**のためにある値である。
-    // 渡さないと `none` が永久に出ず、6 値のうち 1 つが死んだ語彙になる
-    // （増分 5 の手直し A4 / GPT の「`none` は mapReady を渡すか消す」）。
+    // `none`（まだどの要素も占有していない）は **地図が読み込まれる前**のためにある値である。
+    // 渡さないと `none` が永久に出ず、6 値のうち 1 つが使われない値になる（増分 5 の手直し A4 / GPT
+    // の「`none` は mapReady を渡すか消す」）。
     mapReady,
   });
   const shortcutsSuspended = suspendsShortcuts(focusOwner);
@@ -399,12 +399,11 @@ export function useKeyboardOwnership({
     (knifeDrawing && knifeHasUndoPoint) ||
     (ringEditDrawing && ringHasUndoPoint) ||
     (drillDrawing && drillHasUndoPoint);
-  // 分割・穴あけの名前入力段は、欄の中（下の `editablePassthroughBlocked`）と
-  // メニューでは大域の履歴を取り消す。欄の外でも同じにする: この段では点戻しの
-  // 登録が無く（`toolPointUndoAvailable` が偽）、名前入力段まで「戻す点あり」と
-  // 数える `toolHoldsUndoPoint` で止めると Ctrl+Z だけ何も起きなかった（B393、
-  // 所有者の答え 2026-12-23「イ」）。点を打っている間は登録があるので二重に
-  // 戻らない。追加・測量・輪郭が戻す点を持つ間は今までどおり止める。
+  // 分割・穴あけの名前入力段階は、入力欄の中（下の `editablePassthroughBlocked`）とメニューでは
+  // 全体の履歴を取り消す。入力欄の外でも同じにする。この段階では点の取り消しの登録が無く
+  // （`toolPointUndoAvailable` が偽）、名前入力段階まで「戻す点あり」と数える `toolHoldsUndoPoint`
+  // で止めると Ctrl+Z だけ何も起きなかった（B393、所有者の答え 2026-12-23「イ」）。点を打っている
+  // 間は登録があるので二重に戻らない。追加・測量・輪郭が戻す点を持つ間は今までどおり止める。
   const knifeOrDrillNameStage =
     (knifeDrawing || drillDrawing) &&
     !toolPointUndoAvailable &&
@@ -450,8 +449,8 @@ export function useKeyboardOwnership({
       const refusal = shortcutRefusalOf(focusOwnerRef.current, id, stroke, draftingToolsRef.current);
       if (refusal === null) return;
       const label = MENU_ITEM_LABELS[id];
-      // 止めた打鍵は何も変えていないので、直前の結果のボタン（「測量の線を消しました［戻す］」の
-      // ［戻す］）は残す（統合 8A〜8D の継ぎ目の検証 1-1）。
+      // 止めたキー入力は何も変更していないので、直前の結果のボタン（「測量の線を消しました
+      // ［戻す］」の［戻す］）は残す（統合 8A〜8D の継ぎ目の検証 1-1）。
       statusMessageStore.refusalKeepingAction(
         refusal === SHORTCUT_REFUSAL.Popover
           ? APP_STRINGS.shortcutBusyPopover(label)
@@ -499,8 +498,9 @@ export function useKeyboardOwnership({
     ...(surveyDrafting ? [DRAFTING_TOOL.Survey] : []),
   ];
   toolDraftRef.current = toolOwnsKeyboard;
-  // 確認の板が開いた瞬間を地図の入力へ知らせる（B114 の検証。押している最中の押下を畳む）。判定は
-  // 右クリックを止めるのと同じ 1 本。描画の確定と同時に走らせ、次のポインタの合図より必ず先に畳む。
+  // 確認の板が開いた瞬間を地図の入力へ通知する（B114 の検証。押下中の操作をキャンセルする）。判定は
+  // 右クリックを抑止するものと同じ 1 つを使う。描画の確定と同時に実行し、次のポインタイベントより
+  // 必ず先にキャンセルする。
   const boardHoldsInput = suspendsContextMenu(focusOwner);
   useLayoutEffect(() => {
     if (boardHoldsInput) boardOpenedRef.current?.();

@@ -1,5 +1,5 @@
-// B702: 点が手前に見えている本体を押しても、記録順によって奥の線が選ばれていた。
-// App の選択と読むだけの入口から、実際の地図入力を通す。
+// B702: 手前に表示されている点の本体をクリックしても、記録順によっては奥の線が選択されていた。App
+// の選択機能と閲覧専用の入口から、実際の地図入力を通して確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

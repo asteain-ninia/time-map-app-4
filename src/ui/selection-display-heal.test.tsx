@@ -47,6 +47,7 @@ import {
   CAL,
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   richValidProject,
   singleAnchorHistory,
   squareLeaf,
@@ -358,7 +359,7 @@ function hierarchyShiftOverTimeProject(): DomainProject {
       CAL,
     ),
   };
-  return { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 /** leaf-c TOP-LEVEL (grabbable at N=0). The undo/commit tests swap to parentedRoot. */
@@ -370,6 +371,7 @@ function topLevelRoot(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -389,6 +391,7 @@ function parentedRoot(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -426,6 +429,7 @@ function sharedVertexProject(): DomainProject {
     histories: [singleAnchorHistory('leaf-d', [dAsChild, agg, leafE], verts, 0)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -566,8 +570,8 @@ describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex f
       panelDecisionUnder(root, EXPANDED, store.getState().selection).kind,
     ).toBe(DISPLAY_KIND.ContextFeature);
 
-    // N=0: leaf-d は agg-3 に丸められ Omit、leaf-e は top-level のまま Real。共有頂点
-    // leaf-d-1 は leaf-e 経由で描画・選択可能 → 全落としせず、所有者を書き換えて保持。
+    // N=0: leaf-d は agg-3 に丸められ Omit、leaf-e は top-level のまま Real。共有頂点 leaf-d-1 は
+    // leaf-e 経由で描画・選択できるため、すべて除外せず、所有者を書き換えて保持する。
     store.getState().setGlobalDepth(0);
 
     const healed = store.getState().selection;

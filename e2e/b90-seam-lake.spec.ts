@@ -75,9 +75,9 @@ function savedDirectDomainRingKinds(path: string): readonly string[] {
 }
 
 /**
- * 開いたコピーへ上書き保存する。読み込んだ先への初回の上書きは確認の板が出る（V12）。
- * 書く中身がファイルと同じなら、書かずに「変更はありません」と言う（バグ狩り 2026-11-08-3 の 1-5）ので、
- * 開き直しただけの状態から押すときは `expectUnchanged` で、その文を待つ。
+ * 開いたコピーへ上書き保存する。読み込んだ先への初回の上書きでは確認ダイアログが出る（V12）。書き込む
+ * 内容がファイルと同じなら、書き込まずに「変更はありません」と表示する（バグ狩り 2026-11-08-3 の 1-5）。
+ * そのため、開き直しただけの状態から実行するときは `expectUnchanged` でその文を待つ。
  */
 async function saveOverCopy(page: Page, options: { expectUnchanged?: boolean } = {}): Promise<void> {
   // 入力欄の外へ焦点を移してから押す（教訓 5.54）。
@@ -139,8 +139,9 @@ test.describe('B90 — 実データのコピーで', () => {
       for (let i = 0; i < 30 && (await liveCamera(page)).zoom < 40; i += 1) {
         const at = await worldToClient(page, corners[0]!);
         await page.mouse.move(at.x, at.y);
+        const beforeZoom = (await liveCamera(page)).zoom;
         await page.mouse.wheel(0, -240);
-        await page.waitForTimeout(50);
+        await expect.poll(async () => (await liveCamera(page)).zoom).toBeGreaterThan(beforeZoom);
       }
       expect((await liveCamera(page)).zoom).toBeGreaterThanOrEqual(40);
       const points = await Promise.all(corners.map((p) => worldToClient(page, p)));
@@ -158,8 +159,9 @@ test.describe('B90 — 実データのコピーで', () => {
 
       await saveOverCopy(page);
 
-      // 面の中に描いた確定で、島は集約地物 ＋ 分け残しになっている（B39、2026-11-08）。開き直しても修復の
-      // 板は出ない（以前はここで板が出て「直轄領を生成」を選んでいた。分け残しの作り方は同じ 1 本）。
+      // 面の中に描いて確定したことで、島は集約地物 ＋ 分け残しになっている（B39、2026-11-08）。開き
+      // 直しても修復ダイアログは出ない（以前はここでダイアログが出て「直轄領を生成」を選んでいた。分け
+      // 残しの作り方は同じ 1 本）。
       const board = page.getByTestId('repair-dialog');
       expect(await loadProject(page, copy)).toBe('loaded');
       await expect(board).toHaveCount(0);

@@ -1,8 +1,8 @@
-// 「この年で終了する」の入口から画面の一番下の行までを、App を丸ごと描いて通す（B234）。
-// 部品を組み直した単体（`property/interval-edit.test.ts` の pressEndHere）では、App の配線
-// （素性欄のボタン → 入口の有無確認 → 影響の板 → 打ちかけの確認 → 確定 → 状態行）が外れても通る。
-// 影響の確認が打ちかけ（素性欄）の確認より先なのは B385 の決まり。打ちかけは影響の板の間も
-// 残り、板を承認した後に捨てるかどうかを聞かれる（聞かれずに消えることはない）。
+// 「この年で終了する」の入口から画面の一番下の行までを、App 全体を描画して通す（B234）。部品を組み
+// 直した単体テスト（`property/interval-edit.test.ts` の pressEndHere）では、App の配線（素性欄のボタン
+// → 入口の有無確認 → 影響のパネル → 入力中の内容の確認 → 確定 → 状態行）が外れても通る。影響の
+// 確認が入力中の内容（素性欄）の確認より先なのは B385 の決まり。入力中の内容は影響のパネルが出ている
+// 間も残り、承認した後に破棄するかどうか確認される（確認なしに消えることはない）。
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { detectRecordsOutsideOwnSeries, type DomainProject } from '../domain/persistence/index';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, lineFeature, pointFeature } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, lineFeature, pointFeature } from '../domain/persistence/fixtures';
 import { planEnding } from '../domain/affiliation/interval-edit';
 import { createCoordinate } from '../domain/coordinate';
 import { createVertex, type Vertex } from '../domain/vertex';
@@ -42,8 +42,8 @@ afterEach(() => {
 });
 
 /**
- * 州 A の自分の系列は 100〜150 年と 200 年からで、150〜200 年の記録は国 P の歴史の錨の中にある
- * （開く前のファイルの形。開く流れが地物ごとの歴史の錨へ揃える）。170 年に A を終わらせると、
+ * 州 A 自身の履歴は 100〜150 年と 200 年からで、150〜200 年の記録は国 P の歴史の錨の中にある（開く
+ * 前のファイルの形式で、開く処理が地物ごとの歴史の錨に揃える）。170 年に A を終わらせると、
  * 下位領域を失う P も一緒に終わる。
  */
 function lodgedFile(): DomainProject {
@@ -76,6 +76,7 @@ function lodgedFile(): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -111,8 +112,9 @@ describe('B234: 「終わったことにする」の入口から状態行まで�
     const before = app.store.getState().domain;
 
     await app.click('end-here');
-    // B385: 影響の確認が打ちかけの確認より先。入口の有無確認を通り、下位領域を失う
-    // 国 P の影響の板が出る。打ちかけは板の間も残り、答えるまでは何も終わらない。
+    // B385: 影響の確認が編集途中の確認より優先される。入口の条件チェックを通過すると、下位領域を
+    // 失う国 P の影響確認画面が表示される。編集途中の状態はその画面が出ている間も保持され、
+    // 回答するまで処理は終了しない。
     expect(app.has('end-here-impact')).toBe(true);
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
@@ -196,6 +198,7 @@ function laterChildFile(extra: boolean): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -262,6 +265,7 @@ function futureRecordsFile(kind: LeafKind, scenario: 'later' | 'none' | 'gap' | 
     }],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -319,6 +323,7 @@ describe('B259: 国の存続期間を延ばした期間の歴史の錨を、一�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     expect(app.has('repair-dialog')).toBe(false);
     await app.moveTo(1500);
@@ -452,6 +457,7 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     expect(app.has('repair-dialog')).toBe(false);
     await app.moveTo(1200);
@@ -476,6 +482,7 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
       histories: [{ featureId: fid('a'), series: { entries: [rec(1000, '王国'), rec(1100, null), rec(1200, '新王国')] } }],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     });
     expect(app.has('repair-dialog')).toBe(false);
     await app.moveTo(1200);

@@ -83,7 +83,7 @@ function worldOf(seed: number): DomainRoot {
   return { ...buildEmptyProject(), histories };
 }
 
-/** a の角（または全部）を b と c の中へ動かし、選び方を種から決めて、残った重なりにも答えながら解決する。 */
+/** a の角（または全部）を b と c の中へ動かし、選び方を乱数の種から決めて、残った重なりにも回答しながら解決する。 */
 function run(seed: number, withoutSpeedups: boolean): { readonly status: string; readonly record: string } {
   plain.on = withoutSpeedups;
   clearLiveLookupCache();

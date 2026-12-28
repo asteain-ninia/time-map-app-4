@@ -287,8 +287,8 @@ function orderedSelectedVertexIds(
 // --- the EditDelete run orchestration (single funnel, 教訓 5.13) --------------
 
 /**
- * 削除の提案が、より新しい年の記録にも効く範囲。効かなければ undefined（形が無くなる削除も）。`root` は記録する前の根。
- * 数えは確定と同じ 1 本を通るので、確定の手続きを通った提案にだけ使う。
+ * 削除の提案が、より新しい年の記録にも影響する範囲。影響しなければ undefined（形がなくなる削除も含む）。`root` は
+ * 記録前のルート。算出は確定時と同じ処理を通すため、確定処理を通過した提案にだけ使う。
  */
 function carriedForwardOf(
   root: DomainProject,
@@ -451,7 +451,8 @@ export function runEditDelete<S>(
       const carried = carriedForwardOf(ports.getRoot(), proposal);
       ports.recordCommit(result, { featureId: plan.featureId });
       ports.clearVertexSelection(plan.featureId);
-      // 記録の後に上書きする（「頂点の削除を実行しました」より、どの年まで効いたかを言う）。0 件なら何も言わない。
+      // 記録後にメッセージを上書きする（「頂点の削除を実行しました」ではなく、どの年まで影響したかを表示する）。0
+      // 件なら何も表示しない。
       if (carried !== undefined) ports.onCarriedForward?.(carried);
     });
     return;

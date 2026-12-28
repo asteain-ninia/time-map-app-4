@@ -101,8 +101,9 @@ async function renderWithLoadedProject(
     registry.dispatch(COMMAND_ID.FileOpen);
   });
   await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
-  // ここの検査は上書き保存の道筋を見るので、開いたあと何か変えた状態から始める（変更の無い上書き保存は
-  // 書かない ―― バグ狩り 2026-11-08-3 の 1-5。その検査は FileOpsController.test.tsx）。
+  // ここの検査では上書き保存の処理経路を確認するため、開いた後に何らかの変更を加えた状態から始める
+  // （変更の無い上書き保存では書き込みを行わない ―― バグ狩り 2026-11-08-3 の 1-5。その検査は
+  // FileOpsController.test.tsx）。
   await touch(store);
   return { store, registry, api };
 }
@@ -398,8 +399,8 @@ describe('保存の素性と結果をホストへ上げる（V12 の ①②③�
   });
 
   it('書き込みに失敗したら理由が状態行に出る（OS の警告ボックスではなく）', async () => {
-    // A5: **以前はここが「キャンセル」で failure を期待していた**。利用者がネイティブの
-    // 保存ダイアログを閉じただけで赤い「保存できませんでした」が出ていたということで、
+    // A5: **以前はここが「キャンセル」で failure を期待していた**。利用者がネイティブの保存
+    // ダイアログを閉じただけで赤い「保存できませんでした」が表示されていたことになり、
     // 検査そのものが誤った挙動を固定していた。失敗の検査は書き込み失敗で行う。
     const statusMessages = new StatusMessageStore();
     const alertSpy = vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
@@ -549,8 +550,8 @@ describe('上書き確認は排他（A1 / A2）— 確認したファイルと�
       registry.dispatch(COMMAND_ID.FileSave);
     });
     expect(screen.getByTestId('file-ops-backdrop')).toBeInTheDocument();
-    // 上書きの確認が出ている間は、背後を覆う層も重なりの画面（z-index 1000）より
-    // 上に敷く。そうしないと確認の板の外で重なりの画面を操作できてしまう。
+    // 上書きの確認が出ている間は、背後を覆う層も重なっている画面（z-index 1000）より上に配置する。
+    // そうしないと確認ダイアログの外側で、重なっている画面を操作できてしまう。
     expect(Number(screen.getByTestId('file-ops-backdrop').style.zIndex)).toBeGreaterThan(1000);
     // 押しても、フォーカスは画面の中に残る（Esc と Tab が届く。B955）。
     screen.getByTestId('overwrite-cancel').focus();
@@ -662,8 +663,8 @@ describe('未保存警告を出す 6 経路すべてが同じ上書き確認を�
 
   it('ドラッグ＆ドロップ', async () => {
     const { registry, api } = await dirtyLoaded();
-    // D&D はコントローラの露出したハンドラを直接叩く（実ブラウザでは app-shell の
-    // root にバインドされている。ここは同じハンドラを呼ぶ）。
+    // D&D はコントローラが公開しているハンドラを直接呼び出す（実ブラウザでは app-shell の root に
+    // バインドされている。ここでは同じハンドラを呼ぶ）。
     const dropzone = screen.getByTestId('file-ops-dropzone');
     await act(async () => {
       fireEvent.drop(dropzone, {

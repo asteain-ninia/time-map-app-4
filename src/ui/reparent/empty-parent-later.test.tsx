@@ -29,6 +29,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding } from '../consistency-binding';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -61,6 +62,7 @@ function project(histories: FeatureHistory[]): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -108,6 +110,7 @@ function union(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -160,9 +163,9 @@ describe('所属変更: 空になって消えた上位領域は、下位領域�
   });
 
   it('上位領域が居ない年にただ 1 つの下位領域を最上位へ移すと、上位領域は戻る年から居ない（B271）', () => {
-    // 集約地物 P は 1100〜1500 年と 1600 年から存在し、下位領域は州 C だけ。1550 年（P の居ない年）に
-    // C を最上位へ移す。P は 1600 年に下位領域を持たずに戻るので、その年から居なくなる。
-    // 押す前の板も同じ計画で「1600年から自動で消えます」と言う（carry-notice.test.tsx）。
+    // 集約地物 P は 1100〜1500 年と 1600 年から存在し、下位領域は州 C だけ。1550 年（P のいない年）に
+    // C を最上位へ移す。P は 1600 年に下位領域を持たずに戻るので、その年からいなくなる。押す前の
+    // パネルも同じ計画で「1600年から自動で消えます」と表示する（carry-notice.test.tsx）。
     const c = leafTile('C', 0, 0, 10, 10, 'P');
     const root = project([
       own('P', [
@@ -182,7 +185,7 @@ describe('所属変更: 空になって消えた上位領域は、下位領域�
 
   it('兄弟が終わって途中の年だけ空になる上位領域は、その間だけ居なくなり、下位領域が入る年に戻る（B271）', () => {
     // 国 P の州 A・B。B は 2000 年で終わり、州 S が 2500 年に P へ入る。1500 年に A を最上位へ移すと、
-    // P は 2000〜2500 年だけ下位領域が居ない（直す前は下位領域の無い集約地物がその間残っていた）。
+    // P は 2000〜2500 年だけ下位領域がない（直す前は下位領域のない集約地物がその間残っていた）。
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 20, 0, 10, 10, 'P');
     const sTop = leafTile('S', 40, 0, 10, 10);

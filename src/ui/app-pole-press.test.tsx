@@ -1,4 +1,5 @@
-// 地図の上の端より外と、端のすぐ近くを押すと北極、下の端は南極と読む。面の追加・穴と飛び地・分断線を App の画面から確かめる。
+// 地図の上端より外と上端のすぐ近くを押すと北極、下端は南極として扱う。面の追加・穴と飛び地・分断線を App の画面で
+// 確認する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

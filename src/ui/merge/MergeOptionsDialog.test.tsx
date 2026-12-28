@@ -57,6 +57,7 @@ import type { PropertyDecision } from '../../domain/merge/index';
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import { REPARENT_STRINGS } from '../reparent/strings';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
@@ -71,6 +72,7 @@ function emptyProject(): DomainRoot {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -453,8 +455,8 @@ describe('MergeOptionsDialog — 共有モーダル a11y (useModalKeydown, revie
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  // 範囲8・止める指摘（分ける道具と同じ形）: 覆いを押して焦点が body へ
-  // 移ると Escape が届かなかった。覆いを押したら焦点を画面へ戻す。
+  // 範囲8・止める指摘（分割ツールと同じ形）: 覆いを押して焦点が body へ移ると Escape が
+  // 届かなかった。覆いを押したら焦点を画面へ戻す。
   it('覆いを押すと焦点が画面へ戻り、Escape が効く', () => {
     const onCancel = vi.fn();
     renderDialog({ onCancel });

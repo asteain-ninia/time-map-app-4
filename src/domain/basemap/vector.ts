@@ -37,8 +37,8 @@ export const vectorBaseMapLayerSchema = z
   .strict();
 
 /**
- * ベクター背景地図。`viewBox` は、SVG ユーザー座標のどの矩形が世界矩形（経度 ±180、
- * 緯度 ±90）に対応するかを表す。この値だけで SVG 座標から画面座標への変換が決まる。
+ * ベクター背景地図。`viewBox` は、SVG ユーザー座標のどの矩形が世界座標の矩形（経度 ±180、緯度 ±
+ * 90）に対応するかを表す。この値だけで SVG 座標から画面座標への変換が決まる。
  */
 export const vectorBaseMapSchema = z
   .object({

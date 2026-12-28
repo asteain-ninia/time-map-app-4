@@ -147,8 +147,8 @@ function lineHandles(feature: LineFeature, store: VertexStore): EditHandles {
 }
 
 /**
- * 世界を一周する輪の辺の中点（頂点の順）。1 点の輪の辺と 2 点の輪の片方の辺は半周以上あるので、短いほうの真ん中に
- * 置くと海岸線から外れる。普通の輪と、ドラッグの途中などで一周しない輪は undefined。
+ * 世界を一周する輪の辺の中点（頂点の順）。1 点の輪の辺と 2 点の輪の片方の辺は半周以上あるため、短い方の中点に
+ * 置くと海岸線から外れる。通常の輪と、ドラッグの途中などで一周しない輪では undefined。
  */
 function circlingMidpoints(ring: Ring, store: VertexStore): readonly WorldCoordinate[] | undefined {
   if (ring.circlingSide === undefined) return undefined;

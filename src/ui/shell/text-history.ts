@@ -19,7 +19,10 @@ const KEY_ATTRIBUTE = 'data-text-history-key';
 const GROUP_ATTRIBUTE = 'data-text-history-group';
 /** 1 つの欄で覚えておく回数の上限。 */
 const MAX_STEPS = 200;
-/** カーソルを動かす打鍵。上下の矢印は数値を変える打鍵で、変わったときの `input` が区切るので含めない。 */
+/**
+ * カーソルを移動するキー。上下の矢印キーは数値を変更するキーであり、値が変わったときの `input` イベントで
+ * 履歴が区切られるため含めない。
+ */
 const CARET_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
@@ -68,7 +71,10 @@ function historyOf(field: TextField): FieldHistory {
   return fresh;
 }
 
-/** この欄が日本語の変換の途中か。打鍵に変換中の印が載らない環境でも分かるように、自分で覚えた値で答える。 */
+/**
+ * この欄が日本語の変換中かどうか。キー入力に変換中のフラグが載らない環境でも判定できるよう、保持している値で
+ * 返す。
+ */
 export function isComposingIn(field: TextField): boolean {
   return historyOf(field).composing;
 }
@@ -91,7 +97,8 @@ export function stepTextHistory(field: TextField, step: TextHistoryStep): boolea
   const history = historyOf(field);
   const [from, to] = step === 'undo' ? [history.undo, history.redo] : [history.redo, history.undo];
   let next = from.pop();
-  // 変換を取り消したときなど、打つ前と同じ姿は飛ばす。数値として読めない文字は値が空に見えるので、飛ばさない。
+  // 変換を取り消したときなど、入力前と同じ状態はスキップする。数値として解釈できない文字は値が空に見えるため、
+  // スキップしない。
   while (next !== undefined && next.value === field.value && !field.validity.badInput) next = from.pop();
   if (next === undefined) return false;
   to.push(stateOf(field));
@@ -107,8 +114,9 @@ export function stepTextHistory(field: TextField, step: TextHistoryStep): boolea
   }
   if (next.start !== null && next.end !== null) field.setSelectionRange(next.start, next.end);
   history.last = stateOf(field);
-  // 複数行の欄では、戻した所が見えるまで中身を送る。焦点を置き直すとブラウザがカーソルの所まで送る。
-  // 1 行の欄は焦点が外れると確定・取りやめをするものがあるので、置き直さない。
+  // 複数行の入力欄では、戻した位置が見えるまでスクロールする。フォーカスを設定し直すとブラウザが
+  // カーソル位置までスクロールする。1 行の入力欄はフォーカスが外れると確定・取りやめを
+  // 行うものがあるため、設定し直さない。
   if (field instanceof HTMLTextAreaElement && field.ownerDocument.activeElement === field) {
     field.blur();
     field.focus();
@@ -135,9 +143,10 @@ export function attachTextHistory(doc: Document): () => void {
   };
   const onBeforeInput = (e: InputEvent): void => {
     if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
-      // Ctrl+Z・Ctrl+Y は `useShortcuts` が先に受ける。ここへ来るのは、戻す文字の無い欄の Ctrl+Z・Ctrl+Y と、
-      // Alt+Backspace などの別の打鍵である。知らせの送り先（`e.target`）は使わない。Chromium は、フォーカスの
-      // ある欄でなく、ブラウザが戻そうとしている文字のある欄（前に打った別の欄）へ送る（crbug.com/326117120）。
+      // Ctrl+Z・Ctrl+Y は `useShortcuts` が先に処理する。ここに到達するのは、元に戻す履歴がない入力欄での
+      // Ctrl+Z・Ctrl+Y と、Alt+Backspace などの別のキー入力である。イベントの送信先（`e.target`）は使わない。
+      // Chromium は、フォーカスのある入力欄ではなく、ブラウザが元に戻そうとしている文字を含む入力欄（直前に
+      // 編集した別の欄）へイベントを送るためである（crbug.com/326117120）。
       e.preventDefault();
       const field = textFieldOf(doc.activeElement);
       if (field !== null && !isComposingIn(field)) stepTextHistory(field, e.inputType === 'historyUndo' ? 'undo' : 'redo');

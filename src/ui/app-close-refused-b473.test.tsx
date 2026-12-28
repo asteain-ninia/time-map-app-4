@@ -1,4 +1,5 @@
-// B473: ダイアログが答えを待っている間に窓を閉じようとして断られたら、理由を出す。App の配線で見る。
+// B473: ダイアログが応答を待っている間に窓を閉じようとして断られたら、理由を表示する。App の配線で
+// 確認する。
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

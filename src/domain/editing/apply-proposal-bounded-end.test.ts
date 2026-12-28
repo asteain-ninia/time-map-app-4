@@ -48,6 +48,7 @@ import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-aff
 import { deriveAnchorId } from '../anchor-id';
 import type { FeatureSnapshot } from './edit-flow';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -64,6 +65,7 @@ function projectOf(histories: readonly FeatureHistory[]): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -129,7 +131,6 @@ function splitAcrossBoundedNeighbour(): { readonly after: DomainProject; readonl
     inheritorFeatureId: a.feature.id,
     inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['e0', 'cut0', 'e1', 'a2'].map(asVertexId))]),
     newFeatures: [piece.feature],
-    newFeature: piece.feature,
     vertices: [cut0, ...piece.vertices],
     vertexRemap: new Map(),
     sharedEdgeCuts: [
@@ -207,7 +208,6 @@ const rows: readonly Row[] = [
         inheritorFeatureId: a.feature.id,
         inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['a0', 'a1', 'a2'].map(asVertexId))]),
         newFeatures: [piece.feature],
-        newFeature: piece.feature,
         vertices: [...a.vertices, ...piece.vertices],
         vertexRemap: new Map(),
         sharedEdgeCuts: [],
@@ -220,8 +220,9 @@ const rows: readonly Row[] = [
     site: 'applyVertexRemapToHistories（分ける: 隣の共有頂点を、前の年へ付け替えられないので分けた年に付け替える）',
     run: () => {
       const a = square('a', ['sv', 'a1', 'a2', 'a3'], 0, 0);
-      // n は sv と、同じ座標の別の頂点 sv-old を 1 つの輪で引く（壊れかけの記録）。sv を sv-old へ畳む付け替えは、前の年の
-      // 錨では同じ頂点が 2 度並ぶのでできず、分けた年に錨を挿す書き方になる（B368 の S6）。
+      // n は sv と、同じ座標の別の頂点 sv-old を 1 つの輪で参照する（壊れかけの記録）。sv を sv-old へ畳む付け
+      // 替えは、より古い年の歴史の錨では同じ頂点が 2 度並ぶためできず、分けた年に歴史の錨を挿入する書き方になる（B368
+      // の S6）。
       const n = square('n', ['n0', 'sv', 'n2', 'n3'], -10, 0);
       const twice = createLeafFeature(
         n.feature.id,
@@ -239,7 +240,6 @@ const rows: readonly Row[] = [
         inheritorFeatureId: a.feature.id,
         inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['sv-old', 'a1', 'a2'].map(asVertexId))]),
         newFeatures: [piece.feature],
-        newFeature: piece.feature,
         vertices: [svNew, ...piece.vertices.filter((x) => x.id !== svNew.id)],
         vertexRemap: new Map([[asVertexId('sv'), asVertexId('sv-old')]]),
         sharedEdgeCuts: [],

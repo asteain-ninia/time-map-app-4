@@ -69,17 +69,17 @@ export type StartMergeProcess<S> = (
 export interface UseMergeToolOptions<S> {
   readonly resolveFeatures: ResolveFeatures;
   /**
-   * その年の記録の断面の地物。渡すと、その年に存在しない集約地物が結果地物の置き場の候補に出て、選んだ確定が通る。
-   * 渡さないホスト（単体の検査台）では、置き場は存在する地物だけ。
+   * その年の記録上の地物。渡すと、その年に存在しない集約地物が結果地物の配置先の候補に現れ、選択して確定できる。
+   * 渡さないホスト（単体の検査環境）では、配置先は存在する地物だけになる。
    */
   readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   readonly resolveStore: ResolveVertexStore;
   readonly anchorTime: ResolveAnchorTime;
   /**
-   * `resolveFeatures` / `anchorTime` の答えが変わりうるときに変わる値（いま見ている時刻と
-   * 確定済みの記録）。資源の口は関数なので同一性では変化が伝わらない ―― 時間を動かして
-   * 対象の 1 つが居なくなったとき、確定の可否と理由を取り直すためにこれを依存に入れる
-   * (B135)。省略すると対象の集合が変わったときだけ取り直す。
+   * `resolveFeatures` / `anchorTime` の結果が変わりうるときに変化する値（いま見ている時刻と
+   * 確定済みの記録）。取得用の口は関数なので同一性では変化を検知できない。時刻を動かして対象の 1
+   * つが存在しなくなったとき、確定の可否と理由を取り直すためにこれを依存に加える (B135)。省略すると
+   * 対象の集合が変わったときだけ取り直す。
    */
   readonly liveRevision?: unknown;
   readonly ids: ShapeToolIdPorts;
@@ -88,7 +88,10 @@ export interface UseMergeToolOptions<S> {
    * 省略時は常に使い回す。
    */
   readonly reusableVertex?: () => VertexReuseCheck;
-  /** 断られた和を組み直してよいかを決める、主体の隣の地物との境（`createNeighbourBorders`）。省略時は組み直さずに断る。 */
+  /**
+   * 断られた和を組み直してよいかを判定するための、主体の隣接する地物との境界（`createNeighbourBorders`）。省略時は
+   * 組み直さずに断る。
+   */
   readonly neighbourBorders?: (targetIds: readonly FeatureId[]) => NeighbourBorders;
   readonly startProcess: StartMergeProcess<S>;
   /** 確定を局面ごと断るなら真を返す（読み込みの間。理由は呼ばれた側が状態行へ出す）。 */
@@ -204,8 +207,8 @@ export interface UseMergeToolActions {
   /** Drop every chosen target (stay armed). */
   readonly clearTargets: () => void;
   /**
-   * 対象の集合を外から入れ替える（一覧の印を引き継ぐ。増分 7 の手直し F）。
-   * 空配列なら「選び直し」の頭へ戻る。所属変更の `setTargets` と同じ形。
+   * 対象の集合を外から入れ替える（一覧の印を引き継ぐ。増分 7 の手直し F）。空配列なら「選び直し」の
+   * 先頭へ戻る。所属変更の `setTargets` と同じ形。
    */
   readonly setTargets: (featureIds: readonly FeatureId[]) => void;
   /**

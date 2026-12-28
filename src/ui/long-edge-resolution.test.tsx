@@ -207,7 +207,7 @@ describe('追従した輪が一周ずれた自分と重なる年を削り直す�
 
   it('削り直せず一周ずれた自分との重なりが残れば確定しない', () => {
     vi.spyOn(FollowedRingChecks.prototype, 'yearsOf').mockReturnValue([]);
-    expect(detachChild(early, late, band, child).status).toBe(PROCESS_STATUS.Rejected);
+    expect(extendBand().status).toBe(PROCESS_STATUS.Rejected);
   });
 });
 
@@ -363,7 +363,7 @@ describe('追従した辺が 180 度以上になる年は、解決の前の形�
 });
 
 describe('元の形へ戻せず長い辺が残る形は確定しない（B626）', () => {
-  // 元の形へ戻せない年が残ったときの守り。画面の操作からそうなる形は作れていないので、戻す年を答える所を止めて試す。
+  // 元の形へ戻せない年が残ったときの防御処理。画面操作からその状態は作れていないため、戻す年を返す処理を止めて試す。
   const withoutRetrim = (): void => { vi.spyOn(FollowedRingChecks.prototype, 'yearsOf').mockReturnValue([]); };
 
   it.each([

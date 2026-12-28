@@ -349,8 +349,8 @@ describe('組み立て', () => {
     }
 
     /**
-     * 本物の差し替え。負荷の高い Windows は、作ったばかりのフォルダの改名を一瞬断ることがある。ここで待ってやり直し、
-     * 製品のやり直しの回数に、注入していない拒否が混ざらないようにする。
+     * 本物の差し替え。負荷の高い Windows では、作成したばかりのフォルダのリネームが一時的に失敗することがある。ここで
+     * 待ってやり直し、製品の再試行回数に、テストで注入していないエラーが混ざらないようにする。
      */
     const renameForReal: typeof actualRename = (from, to) => {
       for (let tries = 0; ; tries += 1) {
@@ -526,7 +526,8 @@ describe('組み立て', () => {
     const sample = r.pages.get('samples/01-some.html') ?? '';
     expect(sample).toContain('src="../videos/v01.webm"');
     expect(sample).toContain('href="../files/01-some/01-some.gimoza" download');
-    // 手順の時刻は、動画の記録の同じ名前の操作の時刻（3.9 秒）の秒を切り捨てたもの。記録はサイトへ写さない
+    // 手順の時刻は、操作ログで同じ名前の操作の時刻（3.9 秒）の秒を切り捨てたもの。ログはサイトへ
+    // コピーしない
     expect(sample).toContain('<button type="button" class="seek" data-seek="3">0:03</button>');
     expect(r.steps).toEqual({ total: 1, handTimed: new Map() });
     expect(sample).toContain('href="../rec.html"');
@@ -649,7 +650,7 @@ describe('組み立て', () => {
 
 describe('追跡しているページの元', () => {
   it('全部のページの画面の名前が、アプリの文言の表にある', async () => {
-    // 動画と見本のファイルは、page.json が名指しする名前で空のものを置いて組み立てる。動画の記録は、手順が指す
+    // 動画と見本のファイルは、page.json が指定する名前で空のものを置いてビルドする。操作ログは、手順が指す
     // 操作の名前と回数を満たす仮のものを置く
     const root = tempDir();
     const samplesDir = join(repoRoot, 'manual', 'samples');

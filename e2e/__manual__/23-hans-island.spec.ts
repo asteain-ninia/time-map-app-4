@@ -84,8 +84,8 @@ const ISLAND_PX_PER_DEG = 9000;
 /** 録画の最初に縮めて、グリーンランドとエルズミーア島の間の海峡を見せる縮尺。 */
 const STRAIT_PX_PER_DEG = 250;
 /**
- * 分割の線の 5 点（`scenario.md` の「分割の線の座標」）。条約の点 T1〜T3 の並びの形のまま東へ 0.1124 度ずらし、
- * 西の片が条約の割合（40%）になる所に置き直したもの（条約の線そのものではない）。1 点目と 5 点目は島の外の海。
+ * 分割の線の 5 点（`scenario.md` の「分割の線の座標」）。条約の点 T1〜T3 の形状のまま東へ 0.1124 度ずらし、西の
+ * 片が条約の割合（40%）になる位置に置き直したもの（条約の線そのものではない）。1 点目と 5 点目は島の外の海。
  */
 const CUT = [
   { lon: -66.331344, lat: 80.819236 },
@@ -206,8 +206,8 @@ recordScenario(SAMPLE_ID, {
     const inheritor = page.getByTestId('knife-inheritor-dialog');
     await expect(inheritor).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('knife-rejected')).toHaveCount(0);
-    // 既定はいちばん大きい片。東の片であることを確かめる（札は「番号（方角・面積）」。並びは片の番号の順で、
-    // 既定の片が先頭とは限らない）。
+    // 既定はいちばん大きい片。東の片であることを確かめる（ラベルは「番号（方角・面積）」。並びは片の番号の
+    // 順で、既定の片が先頭とは限らない）。
     const choices = inheritor.locator('[data-testid^="knife-choose-"]');
     await expect(choices).toHaveCount(2);
     await expect(choices.and(page.locator('[aria-pressed="true"]'))).toContainText('東');

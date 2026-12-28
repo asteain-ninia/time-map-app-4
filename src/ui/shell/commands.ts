@@ -135,13 +135,6 @@ export const COMMAND_ID = {
 
 export type CommandId = (typeof COMMAND_ID)[keyof typeof COMMAND_ID];
 
-const ALL_COMMAND_IDS: ReadonlySet<string> = new Set(Object.values(COMMAND_ID));
-
-/** Type guard: is this string a known command id? */
-export function isCommandId(raw: string): raw is CommandId {
-  return ALL_COMMAND_IDS.has(raw);
-}
-
 /** 断られた理由の種類（分岐識別子は定数を経由する、教訓 5.19）。 */
 export const COMMAND_REFUSAL = {
   /** 登録されているが、いまの状態では動かせない（`canRun` が偽）。 */
@@ -186,9 +179,9 @@ export class CommandRegistry {
   private dispatchGate: ((id: CommandId) => boolean) | null = null;
 
   /**
-   * 実行の直前に通す関門を置く（真なら実行しない）。読み込みの間に編集のコマンドを断るのに使う
-   * （B120）。鍵盤・メニュー・右クリック・Ctrl+P は全部 {@link dispatch} を通るので、ここ 1 か所で閉じる。
-   * 理由を言うのは関門の側の仕事。戻り値は取り外す関数。
+   * 実行の直前に通すゲート関数を登録する（真を返すと実行しない）。読み込み中に編集コマンドを拒否するのに
+   * 使う（B120）。キーボード・メニュー・右クリック・Ctrl+P はすべて {@link dispatch} を通るため、ここ 1 か
+   * 所でまとめて制御できる。拒否理由の表示はゲート側で行う。戻り値は登録を解除する関数。
    */
   setDispatchGate(gate: (id: CommandId) => boolean): () => void {
     this.dispatchGate = gate;

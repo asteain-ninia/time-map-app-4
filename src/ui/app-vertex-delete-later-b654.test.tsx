@@ -1,5 +1,6 @@
-// B654: 形が残る頂点の削除が、同じ地物のより新しい年の歴史の錨にも効くことを、画面の入口から確かめる
-// （右サイドバーの保存で改名し、地図で頂点を押して Delete キーで削除する）。決まりは技術方針 §6.22。
+// B654: 形が残る頂点の削除が、同じ地物のより新しい年の歴史の錨にも反映されることを、画面の操作から
+// 確かめる（右サイドバーの保存で改名し、地図で頂点を押して Delete キーで削除する）。決まりは技術方針
+// §6.22。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';

@@ -16,8 +16,8 @@ export interface OpenedProject {
 
 export function alignOpenedProject(loaded: DomainProject, calendar: Calendar): OpenedProject {
   const auto = autoRepairOnLoad(loaded, calendar);
-  // 極に触れる輪郭は、極の点を両隣の頂点の経線の上に置いた形で記録する（技術方針 §6.27）。そろっていない輪は、ここで
-  // 1 度だけそろえる。世界の全部を囲む外周の書き方（`whole-world-outline.ts`）も同じ。
+  // 極に触れる輪郭は、極の点を両隣の頂点の経線の上に置いた形で記録する（技術方針 §6.27）。そろっていない輪郭は、
+  // ここで 1 度だけそろえる。世界全体を囲む外周の形式（`whole-world-outline.ts`）も同じ。
   const outlined = withCanonicalWholeWorld(auto.project);
   const project = alignPoleCorners({ ...outlined, histories: [] }, outlined, calendar);
   return { project, rewritten: project !== auto.project, moved: auto.createdCount + auto.mergedCount };

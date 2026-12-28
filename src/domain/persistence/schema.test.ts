@@ -125,8 +125,9 @@ describe('schema — logical completeness (受け入れ基準1, FR-103)', () => 
 
   it('settings.project.geo は読むときに捨てる（壊れた値でも開け、読んだ結果に残らない。B326）', () => {
     // 測地の値の置き場は `ui.project` の 1 か所だけで、`settings.project.geo` はアプリのどの計算も
-    // 読まない。実データの生成器がまだ書くので、断らずに捨てる（`ui.app` と同じ扱い）。中身は見ない
-    // ―― 以前はここで範囲を検査していたが、読まない値の検査でファイルが開けなくなるだけだった。
+    // 参照しない。実データの生成器がまだ出力するため、エラーにせず捨てる（`ui.app` と同じ扱い）。
+    // 中身は検査しない。以前はここで範囲を検査していたが、使わない値の検査でファイルが
+    // 開けなくなるだけだった。
     const manifest = serialize(richValidProject());
     expect('geo' in manifest.settings.project).toBe(false);
 
@@ -352,6 +353,12 @@ describe('ui settings — semantic range/order enforcement (bug-hunt regression)
 
   // FR-13 グリッド ON/OFF: gridVisible is a REQUIRED boolean in the `ui` block (保存形式の
   // 後方互換は考えない。鍵の無い `ui` を「可視」と読み替える補完は持たない)。
+  it('ui の節が無いファイルは断る（保存は必ず書く）', () => {
+    const { ui: _omit, ...withoutUi } = serialize(richValidProject());
+    void _omit;
+    expect(manifestSchema.safeParse(withoutUi).success).toBe(false);
+  });
+
   it('rejects a ui block without gridVisible (no back-compat fill)', () => {
     const missing = manifestWithUi((ui) => {
       delete ui.project.gridVisible;
@@ -518,9 +525,9 @@ describe('parse boundary — version handling (受け入れ基準3, FR-104)', ()
 });
 
 // バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定（`ui.app`）はプロジェクトのファイルに入れない
-// （アプリ側の設定ファイルへ移した）。書き出しは `ui.project` だけ。読むときに `ui.app` が
-// あっても読み捨てる ―― 実データを作る生成器（`derle-map-visualizer/gimoza.js`）がまだ書いて
-// いるので、断ると所有者の実データが開けなくなる。中身は見ない（範囲外でも通す）。
+// （アプリ側の設定ファイルへ移した）。書き出しは `ui.project` だけ。読み込み時に `ui.app`
+// があっても読み捨てる。実データを作る生成器（`derle-map-visualizer/gimoza.js`）がまだ
+// 出力しているため、拒否すると所有者の実データが開けなくなる。中身は見ない（範囲外でも通す）。
 describe('ui.app はプロジェクトのファイルに入れない（1-3）', () => {
   const withUi = () => ({
     ...richValidProject(),

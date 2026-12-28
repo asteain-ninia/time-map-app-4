@@ -6,7 +6,10 @@ import { STEP_UNIT } from '../src/ui/timeline/step';
 import { formatTimePoint } from '../src/ui/timeline/time-display';
 import { jumpControls, jumpToYear, launchApp } from './helpers';
 
-/** 読み上げの名前と役割を確かめ、読み上げ値を返す。値は属性で見る。支援技術の木の `valuetext` は、Chromium の版によって属性の値を映さない。 */
+/**
+ * 読み上げの名前と役割を確かめ、読み上げ値を返す。値は属性で確認する。アクセシビリティツリーの `valuetext` は、
+ * Chromium のバージョンによって属性の値を反映しない。
+ */
 async function sliderValueText(page: Page): Promise<string | null> {
   const cdp = await page.context().newCDPSession(page);
   try {

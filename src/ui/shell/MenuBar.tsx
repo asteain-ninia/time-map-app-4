@@ -46,8 +46,8 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
   const [itemFocusReq, setItemFocusReq] = useState<{ which: 'first' | 'last'; n: number } | null>(null);
 
   const openWithFocus = (key: string, which: 'first' | 'last'): void => {
-    // 先に上の段へフォーカスを移す。開いていたメニューの項目は消えるので、置いたままだとフォーカスが
-    // 画面のどこにも無くなり、F10 で来る前の場所も忘れる。
+    // 先にメニューバーの上段へフォーカスを移す。開いていたメニューの項目は消えるため、置いたままだと
+    // フォーカスが画面上のどこにも無くなり、F10 で移動してくる前の場所も失われる。
     focusTop(key);
     // 開いたままの同じメニューへ入るときも効くように、要求を毎回新しい値にする
     // （`openKey` が変わらないと effect が走らない）。
@@ -271,8 +271,9 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
                 const runnable = registry.isRunnable(it.commandId);
                 const enabled = resolveCommandEnabled(it.commandId, { runnable, mode });
                 const guide = TOOLTIPS[it.commandId] ?? it.label;
-                // 編集ロックを解除すれば使える項目だけが、その理由を言う（B588。解除しても対象が無くて
-                // 押せない項目には言わない）。「選択」は閲覧のみでもできるので、ツールバーと同じく言わない。
+                // 編集ロックを解除すれば使える項目だけが、その理由を表示する（B588。解除しても対象が無くて
+                // 押せない項目には表示しない）。「選択」は閲覧のみでもできるので、ツールバーと同じく
+                // 表示しない。
                 const tip =
                   runnable &&
                   isViewOnlyRefusal(it.commandId, mode) &&
@@ -292,8 +293,9 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
                         tabIndex={-1}
                         onClick={() => {
                           if (!enabled) return;
-                          // 項目を選んだら、先に上の段のボタンへ焦点を戻す。項目はこのあと消えるので、
-                          // 戻さないと焦点が失われ、板が開く場合も「開いた所」が無くなる。
+                          // 項目を選んだら、先にメニューバー上段のボタンへフォーカスを戻す。
+                          // 項目はこのあと消えるため、戻さないとフォーカスが失われ、ダイアログが開く
+                          // 場合も「開いた所」が無くなる。
                           focusTop(menu.key);
                           registry.dispatch(it.commandId);
                           setOpenKey(null);

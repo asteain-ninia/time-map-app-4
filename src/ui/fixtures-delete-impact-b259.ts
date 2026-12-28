@@ -1,12 +1,12 @@
-// B259: App と実機の確認で使う、実際の存続期間編集・全年削除で作る材料。
-// 実機のNode側では中核の確定処理を使い、App検査は画面側の命令を渡す。
+// B259: App と実機の確認で使う、実際の存続期間編集・全年削除で作るテストデータ。実機の Node 側では
+// 中核の確定処理を使い、App の検査では画面側の命令を渡す。
 import { changeStart, resolveAt } from '../domain/anchor-series';
 import { endHereAt } from '../domain/affiliation/dissolved-direct-domain';
 import { editFeatureInterval } from '../domain/affiliation/interval-edit';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { Feature } from '../domain/feature';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject } from '../domain/persistence/serialize';
 import { timePointYear as Y } from '../domain/time/time-point';
 
@@ -14,7 +14,7 @@ const withName = (feature: Feature, name: string): Feature =>
   ({ ...feature, attributes: { ...feature.attributes, name } });
 
 const rootOf = (histories: DomainProject['histories']): DomainProject =>
-  ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP });
+  ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS });
 
 function endAt(root: DomainProject, id: string, at: number): DomainProject {
   const target = root.histories.find((h) => h.featureId === fid(id))!;

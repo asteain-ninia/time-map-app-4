@@ -76,13 +76,13 @@ export interface ToolPreviewNotices {
   ) => string | null;
   readonly reusedDirectDomainNamesOf: (ownerId: FeatureId, targetIds: readonly FeatureId[]) => ReadonlySet<string>;
   readonly reusedDirectDomainNameOf: (ownerId: FeatureId, targetIds: readonly FeatureId[]) => string | undefined;
-  /** その年に居ない地物の名前を記録から引く（B432。所属変更の板の予告が空の名前へ落ちないため）。 */
+  /** その年に存在しない地物の名前を記録から引く（B432。所属変更の画面の予告が空の名前にならないようにするため）。 */
   readonly recordedNameOf: (featureId: FeatureId) => string | undefined;
 }
 
 /**
- * 後の年に居なくなる予告で行き先を呼ぶ名前。その年に居る地物は、名前が無ければ id で呼ぶ
- * （仮決定 74）。その年に存在しない集約地物（行き先の候補には出る）だけ、名前を記録から引く。
+ * より新しい年に存在しなくなる予告で行き先を呼ぶ名前。その年に存在する地物は、名前がなければ id を
+ * 使う（仮決定 74）。その年に存在しない集約地物（行き先の候補には出る）だけ、名前を記録から引く。
  */
 export function absenceParentName(
   histories: DomainRoot['histories'],
@@ -114,8 +114,9 @@ export function useToolPreviewNotices(
     [calendar],
   );
   /**
-   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。所属変更の板は、移す地物の新しい所属が効く区間
-   * （`parentAbsenceNotice`）、結ぶの板は、結果地物が居る区間（`mergeParentAbsenceNotice`）で数える。
+   * 選んだ上位領域がより新しい年に存在しなくなるときの予告の文（B146）。所属変更の画面は、移す地物の新しい
+   * 所属が効く区間（`parentAbsenceNotice`）、結合の画面は、結果地物が存在する区間
+   * （`mergeParentAbsenceNotice`）で数える。
    */
   const absenceNoticeWith = useCallback(
     (notice: typeof parentAbsenceNotice, parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence): string | null => {
@@ -152,14 +153,14 @@ export function useToolPreviewNotices(
   );
 
   /**
-   * 結ぶ対象を失って自動で消える上位領域と、それが再び現れる年の予告の文（結ぶの板が使う）。確定が
-   * 主体の記録を動かすのと同じ 1 本を通した記録との、存在の差から数える（`planMergeParentChanges`）。その年の地物は、
-   * 結ぶの提案に渡すのと同じもの（その年に存在する地物に、置き場がその年に存在しない集約地物ならそれと上の存在しない
-   * 集約地物を足す。`featuresWithDestination`）。
+   * 結ぶ対象を失って自動で消える上位領域と、それが再び現れる年を予告する文（結ぶのパネルで使用する）。確定処理で
+   * 対象の記録を更新するのと同じ処理を通した結果との、存在状態の差から算出する（`planMergeParentChanges`）。対象年の
+   * 地物は、結ぶの提案に渡すものと同じである。具体的には、その年に存在する地物に加え、移動先がその年に存在しない
+   * 集約地物であれば、その地物と上位の存在しない集約地物を含める（`featuresWithDestination`）。
    */
   /**
-   * 結ぶの板の、結果地物の置き場が集約地物と直轄領に変わる見込み（B249。板は所属変更の板と同じ文と直轄領の名前の欄を
-   * 出す）。確定と同じく確定の前の記録に当てる。
+   * 結合の画面の、結果地物の置き場が集約地物と直轄領に変わる見込み（B249。画面は所属変更の画面と同じ文と直轄領の
+   * 名前の欄を出す）。確定時と同じく、確定前の記録に対して計算する。
    */
   const mergeDirectDomainPreviewOf = useCallback(
     (targetIds: readonly FeatureId[], gainingParentId: FeatureId): DirectDomainPreview | null => {
@@ -201,8 +202,8 @@ export function useToolPreviewNotices(
   );
 
   /**
-   * 結合した年より新しい年についての行（結果地物が引き継ぐ変化と、結合で消える地物の後の年の錨。B218。結合のダイアログが
-   * 使う）。確定と同じ計画を、確定と同じく確定の前の記録に当てる。
+   * 結合した年より新しい年についての行（結果地物が引き継ぐ変化と、結合で消える地物のより新しい年の錨。B218。結合の
+   * ダイアログが使う）。確定と同じ計画を、確定時と同じく確定前の記録に対して計算する。
    */
   const mergeLaterNoticeOf = useCallback(
     (targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence): MergeLaterNotice => {
@@ -229,8 +230,8 @@ export function useToolPreviewNotices(
   );
 
   /**
-   * 移す地物の後の記録への引き継ぎの予告の文（B160。所属変更の板が使う）。年の計算は確定と同じ
-   * `planParentCarry` を、確定と同じく確定の前の記録に当てる。
+   * 移す地物の後続の記録への引き継ぎの予告の文（B160。所属変更の画面が使う）。年の計算には確定時と
+   * 同じ `planParentCarry` を使い、確定前の記録に対して適用する。
    */
   const reparentCarryNoticeOf = useCallback(
     (
@@ -288,7 +289,10 @@ export function useToolPreviewNotices(
     [store, calendar],
   );
 
-  /** 後の年に行き先が移す地物の下へ入るので確定できないときの、断りの文（所属変更の板が使う。確定と同じ判定）。 */
+  /**
+   * より新しい年に行き先が移す地物の下へ入るので確定できないことを知らせる文（所属変更の画面が使う。確定と同じ
+   * 判定）。
+   */
   const reparentCycleNoticeOf = useCallback(
     (
       destination: CarryDestination,

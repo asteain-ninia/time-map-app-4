@@ -121,10 +121,10 @@ export function collapseTest(features: readonly Feature[]): CollapseTest {
 }
 
 /**
- * 両端が (start,end) の id の組に向きを問わず合い、まだ切り口の入っていない辺の番号 i（辺は i → i+1。輪は最後→最初
- * も辺）。開いた線には最後→最初の辺が無いので、`closed = false` なら n-1 本だけを見る（無い辺に頂点を入れない）。
- * 1 点の輪は世界を一周する円で、自分へ戻る辺を 1 本持つ。2 点の輪は 2 本の辺が同じ組に合い、先の辺（短いほう）を返す。
- * 向きで選ぶのは {@link uncutEdgeIndexIn}。見つからなければ -1。純関数。
+ * 両端が (start,end) の id の組に向きを問わず一致し、まだ切り口の入っていない辺の番号 i を返す（辺は i → i+1。輪は
+ * 最後→最初も辺）。開いた線には最後→最初の辺がないため、`closed = false` なら n-1 本だけを調べる（存在しない辺に
+ * 頂点を入れない）。1 点の輪は世界を一周する円で、自分へ戻る辺を 1 本持つ。2 点の輪は 2 本の辺が同じ組に
+ * 一致するため、先の辺（短いほう）を返す。向きで選ぶのは {@link uncutEdgeIndexIn}。見つからなければ -1。純粋関数。
  */
 export function edgeIndexFor(
   ids: readonly VertexId[],
@@ -148,10 +148,10 @@ export function edgeIndexFor(
 }
 
 /**
- * 並び `ids` の `index`（辺の始まり）のすぐ後へ、切り口の id を全部入れる。順は、辺の始まりの頂点（`store` から
- * 引く）からの距離の近い順。既に並びにある切り口は飛ばす（当て直しても同じ）。1 回で入れるので、同じ辺の途中に
- * 頂点が 2 つ以上乗っても、全部が正しい順で入る。半周以上の辺は短いほうの距離では並ばないので、`way`（始まりからの
- * 進み方）の向きに進んだ経度で並べる。純関数。
+ * 配列 `ids` の `index`（辺の始点）のすぐ後に、切り口の id をすべて挿入する。順は、辺の始点の頂点（`store` から
+ * 取得する）からの距離が近い順。既に含まれている切り口はスキップする（再適用しても同じ結果になる）。1 回で
+ * 挿入するので、同じ辺の途中に頂点が 2 つ以上あっても、すべて正しい順で入る。半周以上の辺は短いほうの距離では
+ * 正しく並ばないため、`way`（始点からの進み方）の向きに進んだ経度で並べる。純関数。
  */
 export function spliceSeamsAfter(
   ids: readonly VertexId[],
@@ -192,8 +192,8 @@ export function squaredDistance(a: WorldCoordinate, b: WorldCoordinate): number 
 /** 辺 a–b を持つ輪・線の選び方（{@link hasUncutEdge} と {@link insertSeamsIntoFeature} で同じものを渡す）。 */
 export interface EdgeHolderOptions {
   /**
-   * 真なら面情報だけを相手にする。分割・穴あけの切り口が使う（分ける対象は面情報で、面情報は面情報とだけ頂点を共有する。
-   * FR-30）。省けば線情報と面情報。
+   * 真なら面情報だけを対象にする。分割・穴あけの切り口で使う（分ける対象は面情報で、面情報は面情報とだけ頂点を
+   * 共有するため。FR-30）。省略すると線情報と面情報を対象にする。
    */
   readonly areasOnly?: boolean;
   /**
@@ -210,8 +210,9 @@ export interface EdgeHolderOptions {
 /** {@link insertSeamsIntoFeature} の選び方。 */
 export interface SeamInsertOptions extends EdgeHolderOptions {
   /**
-   * 見つけた辺の両端（その輪・線が引く id）から、その辺へ入れる頂点を選び直す。省けば `seams` の全部。空を返した輪・線には
-   * 入れない。後ろの錨では端が動いていることがあるので、分割の切り口の持ち込みが、その錨の辺の上に乗るものだけを選ぶ（B145）。
+   * 見つけた辺の両端（その輪・線が参照する id）から、その辺へ入れる頂点を選び直す。省略すると `seams` の全部を使う。
+   * 空を返した輪・線には入れない。より新しい年の錨では端が動いていることがあるため、分割の切り口を反映する際は、その
+   * 錨の辺の上に乗るものだけを選ぶ（B145）。
    */
   readonly pick?: (edgeStart: VertexId, edgeEnd: VertexId) => readonly SeamInsertion[];
 }
@@ -247,8 +248,8 @@ function uncutEdgeIndexIn(
 }
 
 /**
- * 地物の輪・線に、頂点を入れる先になる辺 a–b（向きは問わない。まだ印 `marks` の頂点が入っていない辺）があるか。
- * `options` で相手を絞る。`store` は、辺の進み方（`edge.way`）で選ぶときに座標を引く。純関数。
+ * 地物の輪・線に、頂点を挿入できる辺 a–b（向きは問わない。まだ印 `marks` の頂点が入っていない辺）があるか。
+ * `options` で対象を絞る。`store` は、辺の進み方（`edge.way`）で選ぶときの座標参照に使う。純関数。
  */
 export function hasUncutEdge(
   feature: Feature,
@@ -311,8 +312,9 @@ export function insertSeamsIntoFeature(
 }
 
 /**
- * 1 つの錨の写しの、`takes` の地物へ {@link insertSeamsIntoFeature} を当てる。入れる頂点の体は、写しの頂点表に同じ id の体が
- * 無いときだけ足す（あれば、その錨の記録のまま）。頂点が 1 つも入らなければ同じ値を返す（体も足さない）。純関数。
+ * 1 つの歴史の錨の写しに含まれる、`takes` の地物に {@link insertSeamsIntoFeature} を適用する。追加する頂点の実体は、
+ * 写しの頂点表に同じ id の実体がないときだけ足す（既にあれば、その錨の記録をそのまま使う）。頂点が 1 つも
+ * 追加されなければ同じ値を返す（実体も足さない）。純粋関数。
  */
 export function insertSeamsIntoSnapshot(
   snap: AnchorSnapshot,
@@ -387,7 +389,10 @@ interface AnchorRef {
   readonly end: TimePoint | null;
 }
 
-/** 候補から、断られた錨と効く年が重なるものを外す。外した錨とも重なるものを、外すものが無くなるまで続けて外す。純関数。 */
+/**
+ * 候補から、却下された錨と有効な年が重なるものを除外する。除外した錨と重なるものも、除外対象がなくなるまで繰り返し
+ * 除外する。純関数。
+ */
 function withoutOverlapping(
   candidates: readonly AnchorRef[],
   refused: readonly AnchorRef[],
@@ -409,7 +414,7 @@ function withoutOverlapping(
 
 // --- 入れる --------------------------------------------------------------------------------------
 
-/** 錨の中の、頂点を入れる辺: 両端の id、その輪・線の並び、2 点以下の一周の輪なら始まりから終わりへの進み方。 */
+/** 錨の中の、頂点を挿入する辺: 両端の id、その輪・線の頂点列、2 点以下の一周の輪なら始点から終点への進み方。 */
 type HeldEdge = readonly [VertexId, VertexId, readonly VertexId[], EdgeWay | undefined];
 
 /** 半周以上の辺 a → b の終わりと、その辺の経度の範囲へ移した点 p（連続の経度）。 */
@@ -451,8 +456,8 @@ export const wayFrom = ({ a, way }: CollinearEdge, start: VertexId): EdgeWay | u
 export type EdgeOverTime = (start: TimePoint) => CollinearEdge;
 
 /**
- * `at` の年の辺 `edge` の両端を、書き置き `marks` でほかの年の呼び名に読み替える（`snap-mark.ts` の
- * {@link vertexNamesOver}）。錨ごとに、その錨の始まる年の呼び名で辺を探すために使う。純関数。
+ * `at` の年の辺 `edge` の両端を、印 `marks` に基づいてほかの年の名前に読み替える（`snap-mark.ts` の
+ * {@link vertexNamesOver}）。錨ごとに、その錨の開始年の名前で辺を探すために使う。純関数。
  */
 export function edgeOverTime(
   marks: readonly SnapMark[] | undefined,
@@ -490,13 +495,15 @@ export const NOT_APPLIED = {
   /** T の時点で辺の両端の体がどの錨にも無い（確かめられない）。 */
   Unverifiable: 'unverifiable',
   /**
-   * 前の年へ入れると、その年に新しい重なりができる（開くときのデータ整合性チェックと同じ判定）。**呼び手は、押した年
-   * （T）に錨を立てる今までの書き方にする**（進め役の仮決定 2026-12-11。原則 13・原則 10 を原則 1 より先にする）。
+   * より古い年へ挿入すると、その年に新しい重なりができる（開くときのデータ整合性チェックと同じ判定）。**呼び手は、
+   * 押した年（T）に錨を立てる今までの書き方にする**（進め役の仮決定 2026-12-11。原則 13・原則 10 を原則 1 より
+   * 先にする）。
    */
   EarlierOverlap: 'earlierOverlap',
   /**
-   * 前の年へ入れると、その年に前の版に無い T 字ができる（前の年に同じ境を別の id の頂点で持つ隣が居る）。呼び手は、
-   * `EarlierOverlap` と同じく押した年（T）に錨を立てる今までの書き方にする（進め役の決まり 2026-12-11。S2 の審査）。
+   * より古い年へ挿入すると、その年に前の版にない T 字ができる（より古い年に同じ境を別の id の頂点で持つ隣が
+   * 存在する）。呼び手は、`EarlierOverlap` と同じく押した年（T）に錨を立てる従来の方式にする（進め役の決まり
+   * 2026-12-11。S2 の審査）。
    */
   EarlierTJunction: 'earlierTJunction',
 } as const;
@@ -511,8 +518,8 @@ export interface ShapeNeutralResult {
   /** `applied` が偽の理由。真なら `none`。 */
   readonly notApplied: NotApplied;
   /**
-   * `tJunction` なら、T に効いている、辺 a–b を引く錨のどれかに入れられなかった頂点がある（計画 §2.2 の例外の形。
-   * データ整合性チェックの継ぎ目の検出が T 字と言う。計画 §6 の問い 2）。
+   * `tJunction` の場合、時点 T で有効な、辺 a–b を参照する錨のどれかに入れられなかった頂点がある（計画 §2.2 の
+   * 例外の形。データ整合性チェックの継ぎ目の検出で T 字として検出される。計画 §6 の問い 2）。
    */
   readonly leftover: Leftover;
 }
@@ -615,8 +622,9 @@ export function insertCollinearVertex(
   if (!vertices.every((v) => liesMidWay(v.coordinate, ends.a, ends.b, edgeFrom(at).way))) return notApplied(NOT_APPLIED.OffEdge);
   const insertedIds: ReadonlySet<VertexId> = new Set(vertices.map((v) => v.id));
 
-  // 錨の中の、辺 a–b を引く入れ物の辺（両端の id）。`takes` の地物だけ。頂点ごと・判定ごとに引くので覚えておく。
-  // 同じ写しを始まりの違う錨が持つことがあるので、写しと端の組で覚える。
+  // 錨の中で辺 a–b を参照する辺（両端の id）。`takes` の地物のみが対象。頂点ごと・判定ごとに参照するので
+  // キャッシュする。同じスナップショットを開始年の異なる錨が持つことがあるため、スナップショットと端点の組で
+  // キャッシュする。
   const heldMemo = new WeakMap<AnchorSnapshot, Map<CollinearEdge, readonly HeldEdge[]>>();
   const heldEdges = (snap: AnchorSnapshot, start: TimePoint): readonly HeldEdge[] => {
     const here = edgeFrom(start);
@@ -657,9 +665,10 @@ export function insertCollinearVertex(
     const vq = getVertex(snap.vertices, q);
     return vp !== undefined && vq !== undefined && liesMidWay(v.coordinate, vp.coordinate, vq.coordinate, way);
   };
-  // その錨が、v を途中に乗せる辺 a–b を引くか。引かない錨（v が辺の上に乗らない）は、その年は v の乗る辺を引いて
-  // いないので関係に数えない。入れる先にも、ほかの錨を外す種にもしない（端の id を組で渡したとき、付け替える前の
-  // id の端だけが動いた錨が、付け替えた後の id の辺を引く錨を外さない。S0・S1 の審査の §2.6）。
+  // その錨が、v を途中に乗せる辺 a–b を参照するか。参照しない錨（v が辺の上に乗らない）は、その年に v の乗る辺を
+  // 参照していないので対象に含めない。挿入先にも、ほかの錨を除外する要因にもしない（端の id を組で渡したとき、
+  // 付け替える前の id の端だけが動いた錨が、付け替えた後の id の辺を参照する錨を外さないようにするため。S0・S1 の
+  // 審査の §2.6）。
   const carries = (snap: AnchorSnapshot, start: TimePoint, v: Vertex): boolean =>
     heldEdges(snap, start).some((held) => carriesAt(held, snap, v));
   // その錨で頂点 v を入れてよいか（局所の条件）。
@@ -692,8 +701,8 @@ export function insertCollinearVertex(
     return written(histories, LEFTOVER.None);
   }
 
-  // 同じ点の別の表記で記録にある体は、入れる体の表記へ全部揃えてから決める（B357）。入れる錨が無ければ
-  // 下の返しで元の記録に戻す（表記だけ書き換えない）。
+  // 同じ点を別の表記で記録している体は、追加する体の表記へすべて揃えてから判定する（B357）。追加する
+  // 錨が無ければ、下の return で元の記録に戻す（表記だけ書き換えない）。
   const aligned = alignVertexNotation(histories, vertices);
 
   const perVertex = vertices.map((v) =>
@@ -709,7 +718,8 @@ export function insertCollinearVertex(
   const rewriteAccepted = (into: (entry: AnchorEntry) => boolean): Rewritten => {
     let leftover: Leftover = LEFTOVER.None;
     let changed = false;
-    // 頂点が辺の線からわずかに外れて入った錨（斜めの辺で目盛りに丸めた頂点）。前の年の重なりを調べるのはこれだけ。
+    // 頂点が辺の線からわずかに外れて挿入された錨（斜めの辺で目盛りに丸めた頂点）。より古い年の重なりを
+    // 調べるのはこれだけ。
     const bent = new Set<AnchorEntry>();
     // 書き換えた錨の、頂点を入れた辺と頂点の外接矩形（前の年を調べる地物を、この近くに絞る）。
     const region = new BoxBuilder();
@@ -718,8 +728,8 @@ export function insertCollinearVertex(
       const entries = history.series.entries.map((entry, e) => {
         const snap = entry.anchor.snapshot;
         const accepted = vertices.filter((_, k) => perVertex[k]![h]![e] === true);
-        // 入れる先から外した錨（端が動いた後の錨・領土リングを壊す錨。B383）も、
-        // 操作した年に効いていれば T 字が残るものとして数える。
+        // 挿入先から除外した錨（端が動いた後の錨・領土リングを壊す錨。B383）も、操作した年に
+        // 有効であれば T 字が残るものとして数える。
         const missed = vertices.some(
           (v, k) => carries(snap, entry.start, v) && (perVertex[k]![h]![e] !== true || !into(entry)),
         );
@@ -730,7 +740,8 @@ export function insertCollinearVertex(
         if (rewritten === snap) return entry;
         touched = true;
         const out = withEntrySnapshot(entry, finish(rewritten, entry.start));
-        // 頂点が辺の線にちょうど乗る（外積が 0）なら、その錨の形は少しも変わらないので、前の年の重なりを調べない。
+        // 頂点が辺の線にちょうど乗る（外積が 0）なら、その錨の形はまったく変わらないので、より古い年の重なりを
+        // 調べない。
         if (!accepted.every((v) => heldEdges(snap, entry.start).every((held) => exactlyOnLine(snap, held, v)))) bent.add(out);
         for (const [p, q] of heldEdges(snap, entry.start)) {
           region.add(getVertex(snap.vertices, p)?.coordinate);
@@ -757,11 +768,11 @@ export function insertCollinearVertex(
   );
   const baseInto = broken === REWRITE_BREAK.None ? () => true : (entry: AnchorEntry) => !endsMovedLater(entry);
   let trial = broken === REWRITE_BREAK.None ? everywhere : rewriteAccepted(baseInto);
-  // B383: 領土リングを新しく壊す錨には入れず、残りの年は縫う（壊れる年は T 字が残る。
-  // 外周に接する穴の辺にだけ切り口が入る形）。頂点が辺の線にちょうど乗る錨だけなら
-  // 形は変わらないので調べない。ただし操作年に効いている錨は外さない。外すと境が
-  // 揃わず重なりそのものが生まれ、穴のはみ出しを断る関門（B85）より先に競合解決の
-  // 板が出てしまう。操作年の分は両側へ入れて境を揃え、関門に断らせる。
+  // B383: 領土リングを新しく壊す錨には入れず、残りの年はつなぐ（壊れる年は T 字が残り、外周に接する
+  // 穴の辺にだけ切り口が入る形になる）。頂点が辺の線にちょうど乗る錨だけなら形は変わらないので
+  // 調べない。ただし、操作年で有効な錨は外さない。外すと境界が揃わず重なりそのものが生まれ、
+  // 穴のはみ出しを拒否する検査（B85）より先に競合解決の画面が出てしまう。操作年の分は両側へ入れて
+  // 境界を揃え、この検査で拒否する。
   const effectiveEntries = new Set<AnchorEntry>();
   for (const history of aligned) {
     history.series.entries.forEach((entry, e) => {
@@ -804,8 +815,9 @@ interface Rewritten {
 }
 
 /**
- * `candidate` の錨のうち、頂点を入れるとその錨の効く年に新しい重なり・T 字ができるものと、領土リングを新しく壊すもの
- * （B383）を外して入れる。どれにも入れられなければ `next` は undefined。`rewrite` は選んだ錨へ入れた結果を返す。純関数。
+ * `candidate` の錨のうち、頂点を挿入するとその錨が有効な年に新しい重なりや T 字ができるものと、領土リングを新しく
+ * 壊すもの（B383）を除外して挿入する。どれにも挿入できなければ `next` は undefined。`rewrite` は選択した錨へ挿入した
+ * 結果を返す。純関数。
  */
 function rewriteWithoutBreaks(
   before: readonly FeatureHistory[],
@@ -1069,8 +1081,8 @@ function earlierYearsBreak(
 }
 
 /**
- * 入れた錨のうち `spanOf` が区間を返すものの効く年に、新しい重なり・T 字ができるか。区間は錨の効く終わりまで（`until` が
- * 先ならそこまで）。`spanOf` の `old` は入れる前の錨。
+ * 入れた歴史の錨のうち `spanOf` が区間を返すものが有効な年に、新しい重なりや T 字ができるか。区間はその歴史の錨の
+ * 有効期間の終わりまで（`until` が先ならそこまで）。`spanOf` の `old` は入れる前の歴史の錨。
  */
 function breaksWithin(
   before: readonly FeatureHistory[],
@@ -1101,8 +1113,9 @@ function breaksWithin(
 }
 
 /**
- * T に効いている錨から、辺の両端（a の組・b の組のどれか）の座標を引く。どの写しでも同じ id の体は同じ座標。
- * どの錨にも両端がそろわなければ undefined（代わりの座標の引き方は呼び手が決める）。
+ * 時点 T で有効な錨から、辺の両端（a の組・b の組のいずれか）の座標を取得する。どの写しでも同じ id の体は
+ * 同じ座標になる。どの錨にも両端がそろわなければ undefined を返す（代わりの座標の取得方法は呼び出し元が
+ * 決める）。
  */
 export function edgeEndsAt(
   histories: readonly FeatureHistory[],
@@ -1130,8 +1143,9 @@ function firstBody(store: VertexStore, ids: ReadonlySet<VertexId>): Vertex | und
 }
 
 /**
- * 頂点表 `store` が `ids` のどれかを持つか。小さいほうを歩く（後ろの錨を全部見るので、関係の無い錨を
- * 地物を歩かずに飛ばすための前の篩。審査の指摘 4）。確定の手順（`apply-carve-proposal.ts`・`apply-merge-proposal.ts`）も同じ 1 本を使う。
+ * 頂点表 `store` が `ids` のどれかを持つか。要素数が少ないほうを走査する（後続の歴史の錨をすべて確認するため、
+ * 無関係な歴史の錨を地物の走査なしで飛ばす事前の絞り込み。審査の指摘 4）。確定の手順（`apply-carve-proposal.ts`・
+ * `apply-merge-proposal.ts`）も同じ関数を使う。
  */
 export function storeHoldsAny(store: VertexStore, ids: ReadonlySet<VertexId>): boolean {
   if (ids.size <= store.byId.size) {
@@ -1149,8 +1163,8 @@ function heldBodyDiffers(store: VertexStore, v: Vertex): boolean {
 }
 
 /**
- * 頂点 v が、錨の辺 (p, q) の線にちょうど乗るか（外積が 0。経度は p の側へ寄せてから測る）。乗れば、v を入れても
- * その錨の形は少しも変わらない。
+ * 頂点 v が、歴史の錨の辺 (p, q) の線上にぴったり乗るか（外積が 0。経度は p の側へ寄せてから測る）。乗るなら、v
+ * を入れてもその歴史の錨の形はまったく変わらない。
  */
 function exactlyOnLine(snap: AnchorSnapshot, [p, q, , way]: HeldEdge, v: Vertex): boolean {
   const vp = getVertex(snap.vertices, p);
@@ -1195,9 +1209,10 @@ export interface VertexRename {
 export interface RenameResult {
   readonly histories: readonly FeatureHistory[];
   /**
-   * 全部の年の錨へ入れた組（`from` の id → 付け替える前に `from` を引いていた全部の錨の区間。開始の年の昇順）。年によって
-   * 頂点の呼び名が変わるので、吸着したことの記録を同じ年の範囲で書き換えるのに使う（`snap-mark.ts` の
-   * `renameInSnapMarks`）。**ここに無い組は、何も書いていない**。呼び手は、押した年（T）に錨を立てる今までの書き方をする。
+   * すべての年の歴史の錨へ反映した組（`from` の id → 付け替える前に `from` を参照していたすべての歴史の錨の区間。
+   * 開始年の昇順）。年によって頂点の id が変わるため、吸着の記録を同じ年の範囲で書き換えるのに使う（`snap-mark.ts` の
+   * `renameInSnapMarks`）。**ここに無い組は、何も書いていない**。呼び出し側は、押した年（T）に歴史の錨を作成する
+   * 従来の処理を使う。
    */
   readonly spans: ReadonlyMap<VertexId, readonly RenamedSpan[]>;
 }
@@ -1274,8 +1289,8 @@ function renameDistinctTargets(
     readonly samePoint: boolean;
     readonly ok: boolean;
   }
-  // 付け替え先が同じ点の別の表記で記録にある錨は、表記を付け替え先へ揃えてから決める（B357）。
-  // 付け替える錨が無ければ元の記録に戻す（表記だけ書き換えない）。
+  // 付け替え先が同じ点の別の表記で記録されている歴史の錨は、表記を付け替え先に揃えてから判定する
+  // （B357）。付け替える歴史の錨が無ければ元の記録に戻す（表記だけ書き換えない）。
   const aligned = alignVertexNotation(histories, renames.map((r) => r.to));
   const byFrom = new Map(renames.map((r) => [r.from, r]));
   const byTo = new Map(renames.map((r) => [r.to.id, r]));
@@ -1394,7 +1409,8 @@ export function roleInRing(ring: Ring, v: VertexId, store: VertexStore): RingRol
     const a = getVertex(store, ids[(i + n - 1) % n]!)?.coordinate;
     const b = getVertex(store, ids[(i + 1) % n]!)?.coordinate;
     if (p === undefined || a === undefined || b === undefined) return 'corner';
-    // 消した後が 2 点以下になる一周の輪では、両隣を結ぶ辺が半周以上になりうるので、今の 2 本の辺の進みで見る。
+    // 削除後に 2 点以下になる世界を一周する輪では、両隣を結ぶ辺が半周以上になりうるため、現在の 2 本の辺の
+    // 向きで判定する。
     const steps = ring.circlingSide !== undefined && n <= 3 ? ringEdgeSteps(ids, true, store) : undefined;
     const way = steps === undefined ? undefined : wayOfStep(steps[(i + n - 1) % n]! + steps[i]!);
     if (!liesMidWay(p, a, b, way)) return 'corner';
@@ -1405,9 +1421,10 @@ export function roleInRing(ring: Ring, v: VertexId, store: VertexStore): RingRol
 
 
 /**
- * 一直線の頂点を、落とせる錨からまとめて落とす（計画 §2.2）。`takes` の対象外の地物も、その頂点を引くなら
- * 錨を残す側に数える。点・線、角、後の年に別の点へ動いた頂点を持つ錨と、効く年が重なる錨はそのまま残す。
- * 後の錨で同じ点の別の表記（経度 180 と -180）で記録にある体は、表記を今の体へ揃えてから落とす（B357）。
+ * 一直線上の頂点を、削除できる錨からまとめて削除する（計画 §2.2）。`takes` の対象外の地物も、その頂点を
+ * 参照するなら錨を残す条件に数える。点・線、角、より新しい年に別の点へ移動した頂点を持つ錨と、有効な年が
+ * 重なる錨はそのまま残す。より新しい年の錨で同じ点を別の表記（経度 180 と -180）で記録している体は、表記を
+ * 今の体へ揃えてから削除する（B357）。
  */
 export function dropCollinearVertex(
   histories: readonly FeatureHistory[],
@@ -1421,8 +1438,8 @@ export function dropCollinearVertex(
     return resolved.kind === 'present' ? [resolved.entry.anchor.snapshot.vertices] : [];
   }).map((store) => getVertex(store, id)).find((body) => body !== undefined);
   if (current === undefined) return histories;
-  // 後の錨で同じ点の別の表記で記録にある体は、今の体の表記へ揃えてから決める（B357）。
-  // 落とす錨が無ければ元の記録に戻す（表記だけ書き換えない）。
+  // より新しい年の錨で同じ点を別の表記で記録している体は、今の体の表記へ揃えてから判定する
+  // （B357）。削除する錨が無ければ元の記録に戻す（表記だけ書き換えない）。
   const aligned = alignVertexNotation(histories, [current]);
 
   const holders = new WeakMap<AnchorSnapshot, readonly Feature[]>();
@@ -1470,9 +1487,9 @@ export function dropCollinearVertex(
 }
 
 /**
- * 輪から一直線の頂点 `id` を外した輪（引いていなければ同じ輪）。外せない（{@link roleInRing} が途中と言わない・
- * 同じ頂点を 2 度引く輪）なら undefined。2 度引く輪を断るのはアプリがする片付けだけで、利用者がした削除
- * （`shared-vertex-delete.ts`）は全部の出どころが途中なら外す。
+ * 輪から一直線上に並ぶ頂点 `id` を外した輪を返す（含まれていなければ同じ輪）。外せない場合（{@link roleInRing}
+ * が途中と判定しない、または同じ頂点を 2 度参照する輪）は undefined。同じ頂点を 2 度参照する輪を除外するのは
+ * アプリ側の整理だけで、利用者による削除（`shared-vertex-delete.ts`）ではすべての参照元が途中なら外す。
  */
 function ringWithoutCollinearVertex(ring: Ring, id: VertexId, store: VertexStore): Ring | undefined {
   const ids = ring.vertexIds;
@@ -1483,9 +1500,10 @@ function ringWithoutCollinearVertex(ring: Ring, id: VertexId, store: VertexStore
 }
 
 /**
- * 錨の始まりと終わりを保つ書き換えが、効く年に新しく領土リングの検査に違反するか、新しい重なり・T 字を作るか。
- * 調べるのは、輪に出入りした頂点とその両隣の近くだけ（直轄領の頂点表は上位領域の全体に広がるので、頂点表の全部を範囲に
- * すると、上位領域の中の全部の下位領域を、全部の錨の切れ目で調べることになる。S4 の審査の §1.2）。
+ * 錨の開始年と終了年を保つ書き換えが、有効な年に新しく領土リングの検査に違反するか、または新しい重なり・T 字を
+ * 作るかを判定する。調べるのは、輪に追加・削除された頂点とその両隣の近くだけである（直轄領の頂点表は上位領域の全体に
+ * 広がるため、頂点表の全体を範囲にすると、上位領域内のすべての下位領域を、すべての錨の区切りで調べることになる。S4 の
+ * 審査の §1.2）。
  */
 export function breaksCollinearRewrite(
   before: readonly FeatureHistory[],
@@ -1498,8 +1516,9 @@ export function breaksCollinearRewrite(
 }
 
 /**
- * 錨の始まりと終わりを保つ書き換えの、調べる範囲（{@link RewriteScope}）: 写しが変わった錨の効く区間、形の変わった地物、
- * 輪（線）に出入りした頂点とその両隣の外接矩形。`before` と `after` は、履歴と歴史の錨の並びが同じ（錨の写しだけが違う）こと。
+ * 歴史の錨の開始年と終了年を保つ書き換えで、検査する範囲（{@link RewriteScope}）: スナップショットが変わった
+ * 歴史の錨の有効区間、形の変わった地物、輪（線）に追加・削除された頂点とその両隣の外接矩形。`before` と `after` は、
+ * 履歴と歴史の錨の並びが同じ（スナップショットだけが違う）であること。
  */
 export function rewriteScopeOf(
   before: readonly FeatureHistory[],
@@ -1531,8 +1550,8 @@ export function rewriteScopeOf(
 }
 
 /**
- * 写し `snap` の地物 `feature` の輪（線）の頂点のうち、`other` が引かないものと、その両隣の座標を `region` へ足す。
- * その全部が両隣を結ぶ線にちょうど乗る（出入りしても形が少しも変わらない）なら真。
+ * スナップショット `snap` の地物 `feature` の輪（線）の頂点のうち、`other` が参照しないものと、その両隣の座標を
+ * `region` に追加する。それらすべてが両隣を結ぶ線上にぴったり乗る（追加・削除しても形がまったく変わらない）なら真。
  */
 function addChangedEdges(
   region: BoxBuilder,

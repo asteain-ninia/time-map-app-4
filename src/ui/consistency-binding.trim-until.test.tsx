@@ -51,6 +51,7 @@ import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEdi
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -112,6 +113,7 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
     autoColorDefault: true,
   },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 const access = (root: DomainRoot) => {
   let n = 0;
@@ -297,9 +299,9 @@ describe('全部覆われて存在しなくなった面は、残した面が縮�
 
 describe('多くの相手の重なりが、別々の年に終わる（B153 の GPT の審査）', () => {
   it('1 回の解決で収まる: 9 つの相手が 1600〜2400 年に順に終わっても、確定できて、それぞれの終わりで削りが止まる', () => {
-    // A1〜A9 は 1500 年に始まり、1600〜2400 年に順に終わる。Ai は経度 [2i−1, 2i]・緯度 5〜15。
-    // 1000 年に経度 0〜20・緯度 0〜10 の Z を足し、全部の組で Ai を残して Z を削る。直す前は、1 つ目の解決が
-    // 1600 年に挿した戻しの錨で後の解決の削りが途切れ、検出のやり直しのたびに 1 つずつしか進まず、上限で断った。
+    // A1〜A9 は 1500 年に始まり、1600〜2400 年に順に終わる。Ai は経度 [2i−1, 2i]・緯度 5〜15。1000 年に経度 0〜
+    // 20・緯度 0〜10 の Z を足し、全部の組で Ai を残して Z を削る。修正前は、1 つ目の解決が 1600 年に挿入した
+    // 戻しの錨で後の解決の削りが途切れ、検出のやり直しのたびに 1 つずつしか進まず、上限に達して拒否されていた。
     const partners = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) =>
       history(`A${String(i)}`, [{ year: 1500, end: 1500 + 100 * i, lon: [2 * i - 1, 2 * i], lat: [5, 15] }]),
     );
@@ -414,7 +416,7 @@ describe('面の移動: 削った面は、重なりの終わる年で元の形�
 
   it('同じ面を 2 つの相手で削り、終わる年が違う: どちらの順に削っても、それぞれの終わりで削りが止まる', () => {
     // 動かした A（8〜13）に、東の相手が 1500〜1800 年（11〜20）、西の相手が 1500〜1600 年（6〜9）で重なる。
-    // 組は id の順に解くので、名前を入れ替えて、長く続く相手を先に削る順と後に削る順の両方を見る。
+    // 組は id の順に解くので、名前を入れ替えて、長く続く相手を先に削る順と後に削る順の両方を確認する。
     for (const [east, west] of [
       ['Y', 'Z'],
       ['Z', 'Y'],
@@ -482,7 +484,7 @@ describe('板の 2 行をまとめて当てる: 残す側の面が別の行で�
   };
 
   // 西の面と東の面の境は 1000 年に経度 10、3000 年からは別の角で書いた 15。1500 年に、両方に重なる Z（5〜20）を描く。
-  // 西の面とは Z を残し、東の面とは東の面を残す。組は id の順に並ぶので、名前を入れ替えて両方の順を見る。
+  // 西の面とは Z を残し、東の面とは東の面を残す。組は id の順に並ぶので、名前を入れ替えて両方の順を確認する。
   it.each([
     ['A', 'B'],
     ['B', 'A'],

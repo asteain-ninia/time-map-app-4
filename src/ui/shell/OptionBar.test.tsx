@@ -236,9 +236,9 @@ describe('OptionBar — 設定欄の畳み「≫」', () => {
   });
 
   it('入り切らないぶんが「≫」へ送られ、開くと同じ testid のまま押せる', () => {
-    // 帯の内寸 260px から「次の一手」に残す 160px を引いて、設定欄の予算は 100px。
-    // 部品は 60px ずつ、「≫」は 30px。前から詰めると 30 ＋ 6 ＋ 60 = 96 で 1 個しか
-    // 入らない（2 個目は 162px で入らない）。
+    // 帯の内寸 260px から「次の一手」に残す 160px を引くと、設定欄に使える幅は 100px。部品は 60px
+    // ずつ、「≫」は 30px。前から詰めると 30 ＋ 6 ＋ 60 = 96 で 1 個しか入らない（2 個目は 162px で
+    // 入らない）。
     restoreWidths = stubWidths({ bar: 260, slot: 60, button: 30 });
     const store = new OptionBarStore();
     render(<OptionBar store={store} />);

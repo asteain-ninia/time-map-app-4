@@ -38,9 +38,9 @@ import {
 import { SYNTHETIC_LOAD_LIMIT_MS } from '../scripts/test-lesson-rules.mjs';
 
 /**
- * いまの視点（ズームと平行移動）を 1 本の文字列で読む（2026-09-06、2 回目の手直し）。
- * 地図の入力層が `data-zoom` / `data-pan-x` / `data-pan-y` を名乗っているので、
- * 「視点が動いたか」はこの文字列が変わったかで見る。
+ * 現在の視点（ズームと平行移動）を 1 つの文字列として取得する（2026-09-06、2 回目の修正）。地図の
+ * 入力層に `data-zoom` / `data-pan-x` / `data-pan-y` 属性が付いているので、「視点が動いたか」はこの
+ * 文字列が変化したかどうかで判定する。
  */
 async function readCamera(page: Page): Promise<string> {
   return page.evaluate(() => {
@@ -216,9 +216,9 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // K-3（増分 4 の手直し F4）: **選んでも区画の寸法が動かない。** 下段の基準を
-  // 中身に依らない `1 1 0` にしてあるのはこのためで、動くとダブルクリックの 2 回目が
-  // 仕切りに当たってその場編集が開かない（実測で踏んだ）。窓の下限も一緒に見る。
+  // K-3（増分 4 の手直し F4）: **選択しても区画のサイズが変わらない。** 下段の基準を中身に依らない
+  // `1 1 0` にしてあるのはこのためで、サイズが変わるとダブルクリックの 2 回目が仕切りに当たってその
+  // 場編集が開かない（実測で発生した）。ウィンドウの下限もあわせて確認する。
   test('K-3: 地物を選んでも、右パネルの 2 区画の矩形が動かない', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -289,8 +289,8 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     test.setTimeout(180_000);
     const { app, page } = await launchApp();
     try {
-      // 載せる操作そのものに上限を置く（開発ガイド §5.60）。fixture の形を崩すと二乗の仕事に
-      // なり、テスト全体の時間切れまで何も言わないまま 3 分待つことになる。
+      // 読み込み操作そのものに時間上限を設ける（開発ガイド §5.60）。fixture の構造を崩すと計算量が
+      // 二乗になり、テスト全体のタイムアウトまで何のメッセージも出ないまま 3 分待つことになる。
       await withinLoadLimit(async () => {
         await loadSyntheticProject(page, 5000);
         // 件数の真実源は表示（DOM の行数ではない）。
@@ -309,7 +309,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
       await page.getByTestId('ledger-scroller').evaluate((el) => {
         el.scrollTop = 28 * 2000;
       });
-      await page.waitForTimeout(120);
+      await expect(page.getByTestId('ledger-row-syn-2000')).toHaveCount(1);
       expect(await ledgerDomRows(page)).toBeLessThanOrEqual(20);
       // スクロールした先の行が出ている（空の窓ではない）。
       expect(await ledgerDomRows(page)).toBeGreaterThan(0);
@@ -320,19 +320,18 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
       await page.getByTestId('ledger-scroller').evaluate((el) => {
         el.scrollTop = el.scrollHeight;
       });
-      await page.waitForTimeout(200);
+      await expect(page.getByTestId('ledger-row-syn-4999')).toHaveCount(1);
       // **`toBeVisible()` では測らない**（教訓 5.62 / 審査 T1）。同じファイルがその教訓を
       // 掲げているのに、ここだけが「先祖のスクロール範囲の外でも真になる」判定を使って
       // いた。末尾の行が **器と交差している**ことを矩形で見る。
-      const lastRowInside = await page.evaluate(() => {
+      await expect.poll(() => page.evaluate(() => {
         const row = document.querySelector('[data-testid="ledger-row-syn-4999"]');
         const scroller = document.querySelector('[data-testid="ledger-scroller"]');
         if (row === null || scroller === null) return -1;
         const r = row.getBoundingClientRect();
         const s = scroller.getBoundingClientRect();
         return Math.max(0, Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top));
-      });
-      expect(lastRowInside, '5,000 行目が一覧の器と交差していない').toBeGreaterThan(0);
+      }), { message: '5,000 行目が一覧の器と交差していない' }).toBeGreaterThan(0);
       await expect(page.getByTestId('feature-list-item-syn-4999')).toHaveText(/合成地物4999/);
       const rowHeight = await page
         .locator('[data-testid^="ledger-row-"]')
@@ -449,8 +448,9 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 増分 4 の手直し B11 / K-6。読むだけでも **理由が出る**（黙って何も起きない、が
-  // いちばん読めない）。理由には「次の一手」のボタンが添う（設計書 §H.5 / 手直し E1）。
+  // 増分 4 の手直し B11 / K-6。読むだけでも **理由が表示される**（何も起きずに無視される
+  // 状態がいちばん分かりにくい）。理由には「次の一手」のボタンが添えられる（設計書 §H.5 / 手直し
+  // E1）。
   test('読むだけでその場編集を試すと、理由と「鍵を直せるにする」ボタンが出る', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -592,8 +592,8 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
               hit === null
                 ? 'null'
                 : `${hit.tagName}#${hit.getAttribute('data-testid') ?? ''}.${String(hit.className)}`,
-            // 落ちたときに「何が前に出たのか」まで言えるようにする（覆っている犯人が
-            // 分からないと、次に踏んだ人が同じ調べ直しをすることになる）。
+            // 失敗したときに「何が前面に出ているか」まで表示できるようにする（覆っている要素が
+            // 分からないと、次に同じ問題に当たった人が調べ直すことになる）。
             stack: document
               .elementsFromPoint(i.left + i.width / 2, i.top + i.height / 2)
               .slice(0, 4)
@@ -611,15 +611,15 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
           m.barHeight,
           `${label}: 保存列が育っていない（筋書きが再現できていない）`,
         ).toBeGreaterThan(90);
-        // ②重なっていない。**1px 未満は端数**（本文と保存列は上下に並ぶ兄弟なので
-        // 境界は共有していて、`scrollIntoView` が端へ寄せると小数の丸めで 0.8px ほど
-        // 触れることがある）。旧版の壊れ方は「26px の欄が 103px の帯に丸ごと隠れる」
-        // なので、1px の閾値でも十分に捕まる。
+        // ②重なっていない。**1px 未満は端数**（本文と保存列は上下に並ぶ兄弟要素で境界を
+        // 共有しているため、`scrollIntoView` で端に寄せると小数の丸めで 0.8px ほど
+        // 触れることがある）。旧版の不具合は「26px の欄が 103px の帯に丸ごと隠れる」なので、1px の
+        // 閾値でも十分に検出できる。
         expect(m.coveredByBar, `${label}: 名前欄が保存列に覆われている`).toBeLessThan(1);
         expect(m.coveredByHead, `${label}: 名前欄が見出しに覆われている`).toBeLessThan(1);
-        // ③**本文には少なくとも 1 行ぶんの高さがある。** 覆われていなくても、本文の
-        // 取り分が 0 なら中身は 1px も出ない（実測でそうなった。器 178px ＝ 見出し 55 ＋
-        // 保存列 103 ＋ すき間 24 で本文 0px）。「覆われない」だけでは足りない。
+        // ③**本文には少なくとも 1 行分の高さがある。** 覆われていなくても、本文に割り当てられる
+        // 高さが 0 なら中身は 1px も表示されない（実測で発生。コンテナ 178px ＝ 見出し 55 ＋保存列
+        // 103 ＋ すき間 24 で本文 0px）。「覆われない」だけでは不十分。
         expect(
           m.bodyHeight,
           `${label}: 本文の取り分が名前欄 1 つぶんに足りない`,

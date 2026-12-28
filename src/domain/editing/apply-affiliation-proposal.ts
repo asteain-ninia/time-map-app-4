@@ -66,8 +66,9 @@ export interface AffiliationSnapshot {
   /** Continuing features whose parentId was repointed — rewritten in place. */
   readonly survivedTouchedIds: readonly FeatureId[];
   /**
-   * 利用者が所属変更のダイアログで付けた直轄領の名前（空欄なら無い。{@link AffiliationProposal.directDomainNameOverride}）。
-   * 手順 3c の作り替えが新しく書く直轄領の区間のうち、確定の年から後のものの名前にする（B219）。
+   * 利用者が所属変更のダイアログで付けた直轄領の名前（空欄なら無い。
+   * {@link AffiliationProposal.directDomainNameOverride}）。手順 3c で新しく書く直轄領の区間のうち、確定の年から
+   * 後のものの名前にする（B219）。
    */
   readonly directDomainNameOverride?: string;
   /** 形だけ無い期間を越える引き継ぎの選択（B389）。無ければ従来どおり越える。 */
@@ -128,9 +129,9 @@ function refuseParentCycle(
   if (cycle === null) return;
   const named = (id: FeatureId): { readonly id: FeatureId; readonly name: string } => {
     const feature = featureRecordAtIn(histories, id, anchorTime, calendar);
-    // 確定の年に居る地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（B432・仮決定 74）。
-    // 輪になる年の名前へ進まない。予告（`carry-notice.ts`）と同じ引き方で、
-    // 予告と確定の断りが同じ名前で呼ぶ。記録から引くのは確定の年に居ない地物だけ。
+    // 確定の年に存在する地物は、その年の名前（無ければ id）だけで呼ぶ（B432・仮決定 74）。輪になる
+    // 年の名前へ進まない。予告（`carry-notice.ts`）と同じ参照方法で、予告と確定時の拒否メッセージに
+    // 同じ名前を使う。記録から取得するのは確定の年に存在しない地物だけ。
     const name =
       feature !== undefined
         ? featureDisplayName(feature)
@@ -171,12 +172,12 @@ export function applyAffiliationProposal(
   const { snapshot, anchorTime } = proposal;
   const afterById = new Map<FeatureId, Feature>();
   for (const f of snapshot.nextFeatures) afterById.set(f.id, f);
-  // 後ろの記録への引き継ぎ（手順 3b）は、押す前の板と同じく **確定の前の記録** から数える
+  // 後ろの記録への引き継ぎ（手順 3b）は、確定を押す前の画面と同じく **確定の前の記録** から数える
   // （教訓 5.26: 予告と確定で数え方を分けない）。
   const createdSet = new Set<FeatureId>(snapshot.createdIds);
   const firstTarget = snapshot.targetIds[0];
   const newParentOfFirst = firstTarget === undefined ? undefined : afterById.get(firstTarget)?.parentId;
-  // 新しく作る上位領域の置き場は、新しく作ったものを上へたどって最初に当たる既にある上位領域（無ければ最上位）。
+  // 新しく作る上位領域の配置先は、新しく作ったものを上へたどって最初に当たる既存の上位領域（無ければ最上位）。
   let createdUnder = newParentOfFirst;
   const walked = new Set<FeatureId>();
   while (createdUnder !== undefined && createdSet.has(createdUnder) && !walked.has(createdUnder)) {
@@ -191,11 +192,11 @@ export function applyAffiliationProposal(
         : createdUnder === undefined
           ? { kind: CARRY_DESTINATION.Created }
           : { kind: CARRY_DESTINATION.Created, underId: createdUnder };
-  // 移す直轄領の、存在しなかった年（元の上位領域がまだ始まっていない年など）の記録は、移した先で面として現れないように、
-  // 先に切る。
-  // 解散の年の直轄領を移すなら、その年の記録をふつうの地物にしてから書く（上位領域が戻る年からは直轄領のまま）。
-  // 行き先（新しく作る上位領域なら、その置き場）が解散の年の直轄領のときも同じ。解かずに下位領域を持たせると、終わった上位領域を
-  // 指す集約地物の記録になる。行き先がまた直轄領の記録で存在する年からは、引き継ぎが止まる（`planParentCarry`）。
+  // 移す直轄領について、存在しなかった年（元の上位領域がまだ始まっていない年など）の記録は、移した先で面として
+  // 現れないように先に除く。解散の年の直轄領を移すなら、その年の記録を通常の地物にしてから書く（上位領域が戻る
+  // 年からは直轄領のまま）。行き先（新しく作る上位領域なら、その置き場）が解散の年の直轄領のときも同じ。直轄領のまま
+  // 下位領域を持たせると、終了した上位領域を指す集約地物の記録になる。行き先が再び直轄領の記録で存在する年からは、
+  // 引き継ぎが止まる（`planParentCarry`）。
   const destinationId = existingDestinationOf(destination);
   const destinationReturnsAt =
     destinationId === undefined ? null : (dissolvedStayAt(current.histories, destinationId, anchorTime, calendar)?.stopsAt ?? null);
@@ -233,8 +234,8 @@ export function applyAffiliationProposal(
       : { carryAcrossAbsence: snapshot.carryAcrossAbsence }),
     ...(snapshot.onlyUntil === undefined ? {} : { onlyUntil: snapshot.onlyUntil }),
   });
-  // 移す地物の確定の年の記録が効いている間に行き先がその下へ入るなら、互いを上位領域にする記録になるので確定しない。
-  // 行き先の作り替え（手順 3c）の断りより先に見る。
+  // 移す地物の確定の年の記録が有効な間に行き先がその下位へ入るなら、互いを上位領域とする記録になるため確定しない。
+  // 行き先の作り替え（手順 3c）の拒否判定より先に確認する。
   refuseParentCycle(root.histories, carryPlans, destination, anchorTime, calendar);
 
   // 1. 移す地物の後ろの記録へ新しい所属を引き継ぐ（規則と理由は下の手順 3b の注記）。
@@ -290,29 +291,28 @@ export function applyAffiliationProposal(
     ];
   }
 
-  // 3b. **移す地物の後ろの記録へ新しい所属を引き継ぐ**（B160。`affiliation/parent-carry.ts` の規則）。
-  // 手順 2 の書き込みは移す地物の次の記録の手前までしか効かないので、引き継がないと次の記録の年から
-  // 黙って元の所属へ戻る。所属が本当に変わる記録で止める。上位領域（元・行き先・新しく作ったもの）の記録は、
-  // 下位領域が出入りしても書き換えない。下位領域を全部失った上位領域の記録も終わらせない
-  // （その年に存在しないことは読む側が決める。新しく作った上位領域も同じ）。引き継ぎの書き込みそのものは手順 1 で
-  // 済ませてある。
+  // 3b. **移す地物の後ろの記録へ新しい所属を引き継ぐ**（B160。`affiliation/parent-carry.ts` の規則）。手順 2 の
+  // 書き込みは移す地物の次の記録の手前までしか反映されないため、引き継がないと次の記録の年からそのまま元の所属へ
+  // 戻る。所属が実際に変わる記録で引き継ぎを止める。上位領域（元・行き先・新しく作ったもの）の記録は、下位領域が
+  // 出入りしても書き換えない。下位領域を全部失った上位領域の記録も終わらせない（その年に存在しないことは読む側が
+  // 判定する。新しく作った上位領域も同じ）。引き継ぎの書き込み自体は手順 1 で済ませてある。
 
-  // 3c. 手順 3b で子の後の記録が行き先を指すようになってから、行き先の形を持つ末端を、確定の年から後の、子を持つ錨で
-  // 集約地物 ＋ 直轄領に作り替える（上の `promotedLeafIds` の注記）。行き先がほかの年に直轄領を持っていれば、
-  // それを使い回す（B219。所有者の裁定 2026-11-03「直轄領を 1 つに保つ」。追加の後始末と同じ決まりで選ぶ
-  // `directDomainToReuse`。新しい区間の名前・色はその直轄領の区間の直前の記録から取る）。持ったことが無ければ、
-  // 提案が作ったもの（id・名前・色）を型に新しく作る。所属変更のダイアログで名前を付けていれば、この確定が新しく書く
-  // 直轄領の区間のうち確定の年から後のもの全部をその名前にする（所有者の答え 2026-11-22「その年からの改名」）。編集の前から
-  // ある錨の名前・色は書き換えない（B219 の審査 3 回目の 1・2）。
-  // 作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を持つ末端を黙って
-  // 確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた
-  // 文の断りに変える（`affiliation/direct-domain-refusal.ts`）。
-  // 移す国・新しく作った上位領域が、下位領域を失って存在しない年の行き先は、末端のまま残す（作り替えの 1 本が、その年の
-  // 記録を先に切る。技術方針 §6.19）。
+  // 3c. 手順 3b で下位領域のより新しい年の記録が行き先を指すようになってから、形を持つ末端地物である行き先を、確定の
+  // 年以降で下位領域を持つ歴史の錨において集約地物と直轄領に作り替える（上の `promotedLeafIds` の注記）。行き
+  // 先がほかの年に直轄領を持っていれば、それを使い回す（B219。所有者の裁定 2026-11-03「直轄領を 1 つに保つ」。追加の
+  // 後始末と同じ規則で選ぶ `directDomainToReuse`。新しい区間の名前・色はその直轄領の区間の直前の記録から取る）。
+  // 直轄領を持ったことが無ければ、提案が作ったもの（id・名前・色）をもとに新しく作る。所属変更のダイアログで名前を
+  // 付けていれば、この確定が新しく書く直轄領の区間のうち確定の年以降のものすべてをその名前にする（所有者の答え
+  // 2026-11-22「その年からの改名」）。編集の前からある歴史の錨の名前・色は書き換えない（B219 の審査 3 回目の 1・2）。
+  // 作り替えられなければ（より新しい年の形が求められない・面積が保てない）、確定させない（形を持ったまま下位領域を
+  // 持つ末端地物を黙って確定しない）。エラーにどの年のどの地物の形かを持たせて投げ、画面側のエラー処理がその年と
+  // 名前を含めた拒否メッセージに変換する（`affiliation/direct-domain-refusal.ts`）。移す国や新しく作った上位領域が
+  // 下位領域を失って存在しない年では、行き先を末端地物のまま残す（作り替え処理が、その年の記録を先に除く。技術方針 §
+  // 6.19）。
   const movedIds = new Set<FeatureId>(snapshot.targetIds);
-  // 元の上位領域から離れた直轄領（直轄領そのものを選んで移した）は、ふつうの末端地物にする
-  // （B-2 の仮決定 30。印を持ったまま行き先の下に入ると、行き先の名前・色に揃えられて元の名前が黙って変わった）。
-  // 手順 3c の作り替え（行き先の直轄領の名前・色を揃える）より先に外す。
+  // 元の上位領域から離れた直轄領（直轄領そのものを選んで移した）は、通常の末端地物にする（B-2 の仮決定 30。
+  // 直轄領の印を持ったまま行き先の下に入ると、行き先の名前・色に揃えられて元の名前が黙って変わるため）。手順 3c
+  // の作り替え（行き先の直轄領の名前・色を揃える処理）より先に印を外す。
   histories = releaseMovedDirectDomains(root.histories, histories, movedIds, anchorTime, calendar);
   for (const leafId of promotedLeafIds) {
     const template = directDomainTemplateOf.get(leafId);
@@ -359,12 +359,12 @@ export function applyAffiliationProposal(
     });
   }
 
-  // 移す地物と新しく作った上位領域の所属は、行き先がその年に存在しなくても外さない（3600 年で終わる親の下へ無期限の
-  // 地物を 3500 年に移すと、3600 年からは読む側で最上位と読み、親が戻る年からまたその下位領域と読む。B191。所有者の
-  // 答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。
-  // 下位領域を失ってどの年にも存在しなくなった上位領域（その上も）は、記録ごと落とす（存続期間の編集・形を無くす
-  // 確定と同じ 1 本）。見るのは、移す地物が指していた上位領域と、どこかの年にその上位領域である地物だけ。落とした
-  // 上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
+  // 移す地物と新しく作った上位領域の所属は、行き先がその年に存在しなくても外さない（3600 年で終わる上位領域の下へ
+  // 無期限の地物を 3500 年に移すと、3600 年からは読み込み側で最上位として扱い、上位領域が再び存在する年からまたその
+  // 下位領域として扱う。B191。所有者の答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は
+  // 増やさない」）。下位領域を失ってどの年にも存在しなくなった上位領域（その上位も含む）は、記録ごと削除する
+  // （存続期間の編集・形を無くす確定と同じ処理）。対象とするのは、移す地物が参照していた上位領域と、どこかの
+  // 年にその上位領域である地物だけ。削除した上位領域を、ほかの年の記録が参照したまま残らないようにする（B191-3a）。
   histories = dropVacatedAggregates(
     root.histories,
     histories,
@@ -379,7 +379,8 @@ export function applyAffiliationProposal(
     snapshot.onlyUntil === undefined ? undefined : { start: anchorTime, end: snapshot.onlyUntil.until },
   );
   if (snapshot.onlyUntil === undefined) return withHistories(root, absorbed);
-  // 錨編集で写した錨は、すぐ前と中身が同じになっても消さない（B580 の決定）。移した地物の記録だけ、消す前のまま残す。
+  // 錨編集でコピーした歴史の錨は、直前の歴史の錨と内容が同じになっても消さない（B580 の決定）。移した地物の記録だけ、
+  // 削除する前のまま残す。
   const own = new Map(settled.filter((h) => movedIds.has(h.featureId)).map((h) => [h.featureId, h] as const));
   return withHistories(root, absorbed.map((h) => own.get(h.featureId) ?? h));
 }

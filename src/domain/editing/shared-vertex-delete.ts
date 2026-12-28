@@ -68,8 +68,8 @@ function withoutVertex(feature: LeafFeature, v: VertexId): LeafFeature {
 }
 
 /**
- * `at` の断面で、その頂点を引く面情報の輪の全部で両隣と一直線に並ぶ削除対象。隣が後の年から引く頂点も含める。
- * 同じ境の上の頂点をまとめて選んだときは、前の頂点を消した形で次を見る。
+ * `at` の時点で、その頂点を参照する面情報のすべての輪で両隣と一直線に並ぶ削除対象を返す。隣がより新しい年から
+ * 参照する頂点も含める。同じ境の上の頂点をまとめて選んだときは、前の頂点を消した形で次を確認する。
  */
 export function planCollinearDelete(
   histories: readonly FeatureHistory[],
@@ -116,7 +116,8 @@ function dropFromSnapshot(snapshot: AnchorSnapshot, vertexIds: readonly VertexId
 }
 
 /**
- * 削除の前の記録 `before` の年 `at` の断面で、頂点 `v` を引く面情報の輪の全部（2 つ以上）で、`v` が両隣と一直線に並ぶか。
+ * 削除前の記録 `before` の `at` の時点で、頂点 `v` を参照する面情報のすべての輪（2 つ以上）で、`v` が両隣と一直線に
+ * 並ぶか。
  */
 function sharedMidAt(before: readonly FeatureHistory[], v: VertexId, at: TimePoint, calendar: Calendar): boolean {
   const { features, store } = effectiveStateAt({ histories: before }, at, calendar);
@@ -191,10 +192,10 @@ function laterDropKeys(
 }
 
 /**
- * 一直線上の途中の頂点 `vertices`（{@link planCollinearDelete}）を、確定の後の記録 `histories` の、年 `at`
- * に効いている記録（無ければ `at` に錨を立てる。`makeAnchor` は錨の作り方）と、`at` より後ろの錨から外す（このモジュールの
- * 頭の注記）。後ろのどの錨から外すかは、削除の前の記録 `before` で決める（{@link laterDropKeys}）。変わらない系列は同じ値を
- * 返す。純粋。
+ * 一直線上の途中の頂点 `vertices`（{@link planCollinearDelete}）を、確定後の記録 `histories` から外す。対象は、年
+ * `at` に有効な記録（無ければ `makeAnchor` を使って `at` に歴史の錨を作成する）と、`at` より新しい年の歴史の錨（この
+ * モジュールの先頭のコメントを参照）である。より新しい年のどの歴史の錨から外すかは、削除前の記録 `before` で決める
+ * （{@link laterDropKeys}）。変更のない系列は元の値をそのまま返す。純粋関数。
  */
 export function dropSharedCollinearVertices(
   before: readonly FeatureHistory[],
@@ -272,9 +273,10 @@ export function findJunctionVertexDelete(
 }
 
 /**
- * 年 `at` の一直線上の途中の頂点 `v` を消すとき（{@link dropSharedCollinearVertices}）、年 `t` に
- * 効く記録のどれかから `v` が消えるか。`at` に効いていた記録（`at` で割って書き換える）と、`at` より後ろに始まる
- * {@link laterDropKeys} の記録が書き換わる。その記録の中で `v` が途中（角でない）なら消える。
+ * 年 `at` の一直線上の途中の頂点 `v` を削除するとき（{@link dropSharedCollinearVertices}）、年 `t` に有効な
+ * 記録のどれかから `v` が削除されるかを返す。書き換えられるのは、`at` に有効だった記録（`at` で分割して書き
+ * 換える）と、`at` より新しい年に始まる {@link laterDropKeys} の記録である。その記録の中で `v` が途中（角でない
+ * 位置）にあれば削除される。
  */
 function dropReaches(
   histories: readonly FeatureHistory[],

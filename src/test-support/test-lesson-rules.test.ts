@@ -207,8 +207,8 @@ function isFirstElement(node: ts.Expression): boolean {
 }
 
 /**
- * §5.44: 点の包含の述語に、配列の先頭の要素（またはそれを入れた変数）を渡している所。
- * 変数は同じ関数の中の `const p = x[0]` を追う（B109 の写しがこの形だった）。
+ * §5.44: 点の包含の述語に、配列の先頭の要素（またはそれを入れた変数）を渡している箇所。変数は同じ
+ * 関数内の `const p = x[0]` を追跡する（B109 の写しがこの形だった）。
  */
 function findFirstVertexProbes(file: string, text: string): Finding[] {
   const sf = parseSource(file, text);
@@ -631,7 +631,10 @@ describe('§5.44 その年の上位領域は effectiveParentId で読む（B191�
   });
 });
 
-/** 名前 `names` の関数を、名前のまま呼んでいる所（定義・再輸出・プロパティとしての呼び出しは拾わない）。 */
+/**
+ * 名前 `names` の関数を、名前のまま呼んでいる箇所（定義・再エクスポート・プロパティとしての呼び出しは
+ * 検出しない）。
+ */
 function callsTo(names: readonly string[]): (file: string, text: string) => Finding[] {
   return (file, text) => {
     const sf = parseSource(file, text);

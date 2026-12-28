@@ -23,7 +23,7 @@ import { createVertex } from '../vertex';
 import { asVertexId } from '../ids';
 
 import { checkConsistency, INCONSISTENCY, type Inconsistency } from './consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { resolveAt } from '../anchor-series';
 import { withAttributes, type Feature } from '../feature';
 import { createBasicAttributes } from '../attributes';
@@ -34,7 +34,7 @@ import type { DomainProject, FeatureHistory } from './serialize';
 
 const CAL = getCalendar('gregorian');
 
-/** 持ち主 P が錨から消え、子 a・b だけが残った古いファイルの形。外に Z が居る。 */
+/** 持ち主 P が錨から消え、子 a・b だけが残った形。外に Z が居る。 */
 function orphanProject(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'P');
   const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
@@ -59,7 +59,7 @@ function orphanProject(): DomainProject {
       },
     },
   ];
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 function orphanInc(project: DomainProject): Inconsistency {
@@ -148,6 +148,7 @@ describe('食い違う頂点を揃える修復 — 使われている版を正�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const inc = checkConsistency(project, CAL).inconsistencies.find(
       (i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence,
@@ -165,7 +166,7 @@ describe('食い違う頂点を揃える修復 — 使われている版を正�
 
 
 /**
- * 持ち主の居る歴史と、同じ持ち主 id の孤立した歴史が **同時に**ある古いファイルの形
+ * 持ち主の居る歴史と、同じ持ち主 id の孤立した歴史が **同時に**ある形
  * （実装係 1 が seed 36004 の解析で見つけた。増分 7 の手直し 項目 10）。
  *
  * 歴史は持ち主 id で引かれるので、「その id の歴史を落とす」「その id の歴史の居候を数える」
@@ -195,7 +196,7 @@ function duplicateWithOrphanProject(): DomainProject {
       },
     },
   ];
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 /** その地物がどこかの歴史の錨に居るか。 */
@@ -227,8 +228,8 @@ describe('孤立した歴史の修復 — 持ち主の居る同じ id の歴史�
     expect(defaultOption.id).toBe(REPAIR_OPTION.MaterializeOrphanHistory);
     const applied = repairAndRecheck(project, inc, defaultOption.id, CAL);
     expect(presentAnywhere(applied.project, 'P')).toBe(true);
-    // c は失われず、自分の系列を持つ（以前は最初の同 id 歴史＝持ち主の居る方の居候を
-    // 数えていたので、c を起こさないまま孤立した歴史ごと落としていた）。
+    // c は失われず、自分の系列を持つ（以前は同じ id の最初の歴史＝持ち主がいる方の居候を
+    // 数えていたため、c を起こさないまま孤立した歴史ごと削除していた）。
     expect(presentAnywhere(applied.project, 'c')).toBe(true);
     expect(applied.project.histories.some((h) => h.featureId === fid('c'))).toBe(true);
   });
@@ -246,8 +247,8 @@ function presentAt(project: DomainProject, id: string, year: number): Feature | 
 }
 
 /**
- * 持ち主 O の居ない歴史の 1000 年の錨に c・d が居る。c は 1200 年からの自分の年表も持つ
- * （反証 #2 の再現の形）。`renamedOwn` なら c の自分の年表の名前が違う（同じ年で食い違う）。
+ * 持ち主 O のいない歴史の 1000 年の錨に c・d がいる。c は 1200 年からの自分の年表も持つ（反証 #2 を
+ * 再現する形）。`renamedOwn` の場合、c の自分の年表の名前が異なる（同じ年で食い違う）。
  */
 function partlyOwnedProject(renamedOwn = false): DomainProject {
   const c1000 = leafTile('c', 0, 0, 10, 10, 'O');
@@ -279,6 +280,7 @@ function partlyOwnedProject(renamedOwn = false): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -308,9 +310,9 @@ describe('孤立した歴史の修復 — 一部の年だけ自分の年表を�
   });
 
   it('性質: 孤立した歴史の居候は、修復のあとも居た年に居る（自分の年表の有無・範囲によらない）', () => {
-    // 居候 c0..c3 が孤立した歴史の錨（年 starts）に居る。各居候は、ランダムな年から始まる
-    // 自分の年表を持つことも持たないこともある。既定の修復のあと、孤立した歴史に居た
-    // すべての年で、その居候がどこかに居ることを確かめる。
+    // 居候 c0..c3 が孤立した歴史の錨（年 starts）に含まれている。各居候は、ランダムな年から始まる
+    // 自分の年表を持つことも持たないこともある。既定の修復のあと、孤立した歴史に
+    // 含まれていたすべての年で、その居候がどこかに存在することを確かめる。
     const arb = fc.record({
       starts: fc.uniqueArray(fc.integer({ min: 0, max: 20 }), { minLength: 1, maxLength: 4 }),
       own: fc.array(fc.option(fc.integer({ min: 0, max: 25 }), { nil: undefined }), { minLength: 4, maxLength: 4 }),
@@ -342,7 +344,7 @@ describe('孤立した歴史の修復 — 一部の年だけ自分の年表を�
             },
           });
         });
-        const project: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+        const project: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
         const inc = orphanInc(project);
         const applied = applyRepairWithReport(project, inc, REPAIR_OPTION.MaterializeOrphanHistory, CAL);
         const sample = [...years, ...years.map((y) => y + 5), 1300];

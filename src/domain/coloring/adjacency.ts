@@ -85,11 +85,10 @@ export function buildAdjacencyGraph(
 }
 
 /**
- * 既に正規化したグラフの一部の隣接一覧を差し替える（B177）。
- * replacements は新規・消失・辺に影響した節点（消失は空の集合）すべてを含み、
- * 存続する節点については、その節点の変更後の完全な隣接先を持つ。
- * 変更された節点と接する節点だけ一覧を組み直す。前のグラフは変更しない。
- * 節点集合・隣接の並びと署名は全構築と同じ正規化を使う。
+ * 既に正規化したグラフの一部の隣接一覧を差し替える（B177）。replacements は新規・消失・辺に影響した
+ * 節点をすべて含み（消失した節点は空集合）、存続する節点については変更後の完全な隣接先を持つ。
+ * 変更された節点とそれに接する節点だけ、一覧を組み直す。元のグラフは変更しない。節点集合・隣接の
+ * 並び・署名は、全体の構築と同じ正規化を使う。
  */
 export function patchAdjacencyGraph(
   previous: AdjacencyGraph, nodes: Iterable<FeatureId>,
@@ -129,10 +128,10 @@ export function neighborsOf(graph: AdjacencyGraph, id: FeatureId): readonly Feat
 }
 
 /**
- * 正規化済みのグラフデータから、一意に比較できる署名を算出する。
- * 全構築と差分構築から 1 回だけ呼ばれ、結果はグラフの {@link AdjacencyGraph.signature}
- * にキャッシュされる。同じ節点集合と同じ共有境界を持つ 2 つのグラフは、挿入順にかかわらず同じ文字
- * 列になる。再配色の判定はこの結果状態キーで行う（教訓 5.6）。
+ * 正規化済みのグラフデータから、一意に比較できる署名を算出する。全構築と差分構築から 1 回だけ
+ * 呼ばれ、結果はグラフの {@link AdjacencyGraph.signature} にキャッシュされる。同じ節点集合と同じ
+ * 共有境界を持つ 2 つのグラフは、挿入順にかかわらず同じ文字列になる。再配色の判定はこの結果の状態を
+ * 表すキーで行う（教訓 5.6）。
  */
 function computeAdjacencySignature(
   nodes: readonly FeatureId[],

@@ -1,6 +1,6 @@
-// B490: 面の移動・頂点の移動・頂点の削除・存続期間の編集の最初の計算は区切って進み、その間も画面が応える。
-// 計算が長いときだけ進みの表示が出て、Esc で動かす前へ戻る。すぐ終わる計算では何も出ない。
-// 計算が終わった直後の入力は、前の画面のまま受けない。
+// B490: 面の移動・頂点の移動・頂点の削除・存続期間の編集の最初の計算は区切って進み、その間も画面が
+// 応答する。計算が長いときだけ進捗表示が出て、Esc で操作前の状態に戻る。すぐ終わる計算では何も出ない。
+// 計算が終わった直後の入力は、前の画面状態のままでは受け付けない。
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -92,6 +92,9 @@ for (const edit of EDITS) {
  *
  * 同じ頼み方で区切って進む処理は、編集のほかにもある（ファイルを開いた後の知らせの計算）。計算を始める操作の直前に呼び、次にマウスの
  * ボタンを離した後の区切りだけを数える。
+ *
+ * 速い PC では、計算が画面へ一度も譲らずに終わり、区切りが 1 つも無い。譲るかどうかは `performance.now` で決まるので、
+ * 計算の間だけ時計を 10 倍の速さで進める。
  */
 async function holdPaintAfterFinish(page: Page): Promise<{
   readonly finished: () => Promise<void>;
@@ -104,7 +107,17 @@ async function holdPaintAfterFinish(page: Page): Promise<{
     let starting = false; // 区切りを始める関数の中
     let continued = false; // いまの区切りが、次の区切りを頼んだ
     let committed = false; // 計算を始める操作が届いた
-    window.addEventListener('pointerup', () => { committed = true; }, { capture: true, once: true });
+    const now = performance.now.bind(performance);
+    window.addEventListener('pointerup', () => {
+      committed = true;
+      const from = now();
+      performance.now = () => from + (now() - from) * 10;
+    }, { capture: true, once: true });
+    const finish = (): void => {
+      document.body.dataset['calcFinished'] = 'true';
+      const ahead = performance.now() - now();
+      performance.now = () => now() + ahead; // 元の速さに戻す。時刻は戻さない。
+    };
     let held: (() => void)[] | null = null;
     const start = (run: () => void): void => {
       starting = true;
@@ -118,7 +131,7 @@ async function holdPaintAfterFinish(page: Page): Promise<{
         if (continued) {
           for (const send of held) send();
           held = null;
-        } else document.body.dataset['calcFinished'] = 'true';
+        } else finish();
       }
     };
     window.requestAnimationFrame = (run) => {

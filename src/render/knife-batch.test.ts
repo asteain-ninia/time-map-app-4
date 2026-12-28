@@ -229,8 +229,6 @@ describe('buildKnifePrimitives — 分割の下見（V10 / N-09: 片ごとの色
       { area: north, areaKm2: 2 },
       { area: south, areaKm2: 1 },
     ],
-    sideA: { area: north, areaKm2: 2 },
-    sideB: { area: south, areaKm2: 1 },
     edgeCuts: [],
   };
 
@@ -301,7 +299,7 @@ it('引き継ぎ先を選ぶ間、示している飛び地の切る前の輪郭�
   ]]];
   const [left, right, island] = [{ area: box(0) }, { area: box(4) }, { area: box(20) }];
   const result = {
-    pieces: [left, right], sideA: left, sideB: right, edgeCuts: [],
+    pieces: [left, right], edgeCuts: [],
     outlines: { fixed: [{ whole: { area: box(0) }, halves: [left, right] as const }], islands: [{ whole: island }] },
   };
   const state = (shownIsland: number | null): KnifeState => ({

@@ -51,37 +51,22 @@ import type { EdgeCutPoint, SplitResult, SplitSide } from './split-geometry';
 // 継承先選択 (spec §成果物 InheritanceChoice 相当)
 // ---------------------------------------------------------------------------
 
-export const INHERITANCE_SIDE = {
-  A: 'a',
-  B: 'b',
-} as const;
-
-export type InheritanceSide = (typeof INHERITANCE_SIDE)[keyof typeof INHERITANCE_SIDE];
-
 /**
  * Which PIECE keeps the original feature's identity (FR-93 / HB3-5/19 n-way). The
  * non-chosen pieces each become a new terminal feature. The UI seeds this from the
  * 小さい方 preview but the user confirms it (教訓5.3/5.4: UI 文脈を第一候補に, never a
  * fixed default).
  *
- * `inheritIndex` is the n-way selector (index into `SplitResult.pieces`). `inherit`
- * ('a'/'b') is the 2-way alias kept while consumers migrate; when `inheritIndex` is
- * absent the assembler derives it from `inherit` (A→0, B→1).
+ * `inheritIndex` selects the piece that retains the original identity.
  */
 export interface InheritanceChoice {
-  readonly inherit: InheritanceSide;
   /** n-way: index into `SplitResult.pieces` that keeps the original identity. */
-  readonly inheritIndex?: number;
-}
-
-/** 2-way factory (alias): pick side A (piece 0) or B (piece 1). */
-export function createInheritanceChoice(inherit: InheritanceSide): InheritanceChoice {
-  return { inherit, inheritIndex: inherit === INHERITANCE_SIDE.A ? 0 : 1 };
+  readonly inheritIndex: number;
 }
 
 /** n-way factory (HB3-5/19): pick the piece at `inheritIndex` to keep the original identity. */
 export function createInheritanceChoiceAt(inheritIndex: number): InheritanceChoice {
-  return { inherit: inheritIndex === 0 ? INHERITANCE_SIDE.A : INHERITANCE_SIDE.B, inheritIndex };
+  return { inheritIndex };
 }
 
 // ---------------------------------------------------------------------------
@@ -180,8 +165,6 @@ export interface SplitEditProposal {
    * inherits the original's parent + the shared U23 default properties.
    */
   readonly newFeatures: readonly LeafFeature[];
-  /** @deprecated 2-way alias = `newFeatures[0]` (kept while consumers migrate). */
-  readonly newFeature: LeafFeature;
   /** Every newly-minted vertex BOTH features reference (教訓5.20 依存データ). */
   readonly vertices: readonly Vertex[];
   /** 旧→新頂点対応写像 (FR-95) — the split confirm repoints every citation through it. */
@@ -207,15 +190,15 @@ export interface AssembleSplitInput {
   readonly nonInherited: NewFeatureProperties;
   readonly ids: ShapeToolIdPorts;
   /**
-   * 元の頂点を使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は使い
-   * 回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
+   * 元の頂点を再利用してよいかの判定（`createVertexReuseCheck`。より新しい年の歴史の錨に出てくる id
+   * は再利用しない）。省略時は常に再利用する（より新しい年の歴史の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
 }
 
 /**
  * Assemble the {@link SplitEditProposal} (spec §成果物 主関数 3). The継承先 side is
- * decided by `choice.inherit`; that side rebuilds the ORIGINAL feature's shape
+ * decided by `choice.inheritIndex`; that side rebuilds the ORIGINAL feature's shape
  * (same id / parent / attributes / anchors continue — FR-44), and the other side
  * becomes a NEW leaf feature carrying the U23 properties and the original's parent
  * (FR-44 と整合). All minted vertices from BOTH sides are bundled (教訓5.20), and the
@@ -225,18 +208,17 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   const { target, store, choice, nonInherited, ids } = input;
 
   // n-way piece selection (HB3-5/19): the inheritor keeps the original identity; every
-  // OTHER piece becomes a new feature. `pieces` falls back to the 2-way [sideA, sideB]
-  // for callers that build a result without the n-way `pieces` field.
-  const pieceCount = (input.result.pieces ?? [input.result.sideA, input.result.sideB]).length;
+  // OTHER piece becomes a new feature.
+  const pieceCount = input.result.pieces.length;
   // Resolve ONE effective index and reuse it for BOTH the inheritor pick AND the
   // non-inheritor filter. If they diverge (e.g. an out-of-range/stale UI index after a
   // re-cut produced fewer pieces), pieces[0] would become BOTH the inheritor shape and a
   // new feature — a phantom duplicate piece (Sonnet review HB3-5/19, 教訓5.7系の堅牢性).
-  const rawIndex = choice.inheritIndex ?? (choice.inherit === INHERITANCE_SIDE.A ? 0 : 1);
+  const rawIndex = choice.inheritIndex;
   const inheritIndex = rawIndex >= 0 && rawIndex < pieceCount ? rawIndex : 0;
   // 割れない島は引き継ぎ先に付くので（B69）、渡された結果の引き継ぎ先によらず、ここで決めた引き継ぎ先で組み直す。
   const result = arrangeIslands(input.result, inheritIndex);
-  const pieces = result.pieces ?? [result.sideA, result.sideB];
+  const pieces = result.pieces;
   const inheritSide = pieces[inheritIndex]!;
   const newSides = pieces.filter((_, i) => i !== inheritIndex);
 
@@ -313,7 +295,6 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
     inheritorFeatureId: target.id,
     inheritorShape,
     newFeatures,
-    newFeature: newFeatures[0]!,
     vertices: pool.vertices,
     vertexRemap,
     sharedEdgeCuts,
@@ -332,8 +313,8 @@ export function toSplitSharedEdgeCut(featureId: FeatureId, cut: EdgeCutPoint): S
     edgeStartIndex: cut.edgeStartIndex,
     edgeStartVertexId: cut.edgeStartVertexId,
     edgeEndVertexId: cut.edgeEndVertexId,
-    // 切り口は片の頂点と同じ保存の形で持つ（B113）。分割の幾何は連続の経度なので、継ぎ目の向こうの
-    // 切り口が片の頂点と突き合わず、確定が内部エラーで断られていた。
+    // 切り口は片の頂点と同じ保存形式で持つ（B113）。分割の幾何計算は連続した経度を使うため、継ぎ
+    // 目の向こうの切り口が片の頂点と一致せず、確定処理が内部エラーで拒否されていた。
     cutCoordinate: storedCoordinate(cut.coordinate),
   };
 }

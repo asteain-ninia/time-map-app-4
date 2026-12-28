@@ -1,5 +1,5 @@
-// B653: 日付変更線をまたぐ線情報を一覧で押すと、地図がその線へ寄る。［全体］も世界より広く表示しない。
-// 実際の App で、一覧と［全体］のボタンから確かめる。
+// B653: 日付変更線をまたぐ線情報を一覧でクリックすると、地図がその線にズームして表示される。［全体］も
+// 世界全体より広く表示しない。実際の App で、一覧と［全体］のボタンを使って確認する。
 
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

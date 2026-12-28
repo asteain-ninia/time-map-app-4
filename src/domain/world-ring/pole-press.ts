@@ -10,8 +10,8 @@ import { isWorldLatitude } from '../geo/latitude';
 import { isPole, POLE_LAT } from './pole-corner';
 
 /**
- * 押した点を極と読むなら、極の点。地図の外と、端から `reachDeg` 度以内を極と読む。`reachDeg` は頂点に吸着する近さで、
- * 頂点と同じ上限を持つ。0 なら、地図の外だけを極と読む。
+ * 押した点を極とみなすなら、極の点を返す。地図の外と、端から `reachDeg` 度以内を極とみなす。`reachDeg` は頂点に
+ * 吸着する距離のしきい値で、頂点と同じ上限を持つ。0 なら、地図の外だけを極とみなす。
  */
 export function pressedPole(point: WorldCoordinate, reachDeg: number): WorldCoordinate | undefined {
   const reach = Math.min(reachDeg, SNAP_MAX_WORLD_DEGREES);
@@ -21,8 +21,8 @@ export function pressedPole(point: WorldCoordinate, reachDeg: number): WorldCoor
 }
 
 /**
- * 面の輪郭の点として押した点を読む。地図の外は極で、吸着するのは極の頂点だけにする。地図の中では、既存の頂点への吸着が
- * 極より先である。`nearest` は、点のそばの既存の頂点を返す。
+ * 面の輪郭の点として押した点を解釈する。地図の外は極で、吸着するのは極の頂点だけにする。地図の中では、既存の頂点への
+ * 吸着を極より優先する。`nearest` は、点のそばの既存の頂点を返す。
  */
 export function readOutlinePress<Near extends { readonly coordinate: WorldCoordinate }>(
   raw: WorldCoordinate,

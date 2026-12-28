@@ -13,9 +13,8 @@
 //
 // PALETTE SOURCE (critique HIGH): DomainProject.settings is the narrow
 // geodesy/grid/snap surface and carries NO palette. The palette theme + custom
-// colours live in the OPTIONAL uiSettings.project (FR-109). paletteFromRoot reads
-// there with a DEFAULT_PALETTE fallback because uiSettings is undefined for new /
-// pre-ui-manifest projects — reading root.settings would not compile.
+// colours live in uiSettings.project (FR-109), and paletteFromRoot reads there —
+// reading root.settings would not compile.
 //
 // SINGLE UNDO UNIT / DETERMINISM: the heavy lifting (one composite, result-state
 // recolor trigger, before/after colour capture + replay, manual-colour
@@ -31,7 +30,6 @@ import {
   type Palette,
   type PaletteTransition,
   type PeriodRange,
-  DEFAULT_PALETTE,
   composeWithRecolor,
   createPalette,
 } from '../../domain/coloring';
@@ -56,13 +54,11 @@ export type DomainRoot = DomainProject;
 
 /**
  * Resolve the palette to colour from (FR-100 / FR-109). The theme + custom base
- * colours live in `uiSettings.project`; a project without persisted UI settings
- * (new document, or a pre-`ui` manifest) falls back to {@link DEFAULT_PALETTE}.
+ * colours live in `uiSettings.project`.
  * NEVER read from `root.settings` — that surface has no palette fields.
  */
 export function paletteFromRoot(root: DomainRoot): Palette {
-  const project = root.uiSettings?.project;
-  if (project === undefined) return DEFAULT_PALETTE;
+  const project = root.uiSettings.project;
   return createPalette(project.defaultPaletteTheme, project.customPalette);
 }
 
@@ -79,8 +75,7 @@ export function paletteFromRoot(root: DomainRoot): Palette {
  * in-place effective-entry swap would retro-pollute the colour before `time`). That
  * helper takes only a `ColorInfo` (never a whole Feature), so a foreign id or a
  * dangling reference cannot be smuggled in. The new root is `{ ...root, histories }`
- * so uiSettings/settings/baseMap all SURVIVE (a `{ histories, settings, baseMap }`
- * literal would silently drop uiSettings). When the feature is not effective at
+ * so every other field of the root SURVIVES. When the feature is not effective at
  * `time` the root is returned unchanged — colorOf reports `null` for exactly those,
  * so the planner never targets one, keeping plan and state in agreement.
  */
@@ -141,9 +136,9 @@ export function domainRootColorPort(
 }
 
 /**
- * `time` に居る地物を id で引く表を、根ごとに覚えて返す口を作る（純粋。根は変えない値なので、
- * 同じ根には同じ表を返す）。中身は `featuresAt(root, time)` の並びで、同じ id は先のものを取る
- * ―― `featureByIdAt`（live-lookup）の `find` と同じ答え。
+ * `time` に存在する地物を id で引くマップを、ルートごとにキャッシュして返す関数を作る（純粋関数。
+ * ルートは不変な値なので、同じルートには同じマップを返す）。中身は `featuresAt(root, time)` の
+ * 並びで、同じ id は先の要素を採用する（`featureByIdAt`（live-lookup）の `find` と同じ結果）。
  */
 function createFeatureByIdAt(time: TimePoint): (root: DomainRoot) => ReadonlyMap<FeatureId, Feature> {
   const memo = new WeakMap<DomainRoot, ReadonlyMap<FeatureId, Feature>>();
@@ -252,7 +247,10 @@ function facesShowingRecordedAutoColor(
   return new Set(turned.filter((f) => recorded.has(f.color)).map((f) => f.id));
 }
 
-/** この確定で `time` に居るようになった地物のうち、確定の前から（ほかの年に）記録のあるもの。`known` は確定の前に歴史のある地物。 */
+/**
+ * この確定で `time` に存在するようになった地物のうち、確定の前から（ほかの年に）記録があるもの。`known` は確定の
+ * 前から記録がある地物。
+ */
 function arrivedFeatures(
   known: ReadonlySet<FeatureId>,
   previous: readonly Feature[],
@@ -265,9 +263,9 @@ function arrivedFeatures(
 }
 
 /**
- * `arrived` の地物が新しく居るようになった期間の終わり: 確定の前の記録で、`time` より新しい年に最初に存在し始める年。
- * そういう年の無い地物（終わりを延ばした地物）は入らない（色が効く期間の全部が新しく居る期間）。開始年をより古い年へ
- * 変更した地物は、元の開始年が入る。
+ * `arrived` の地物が新しく存在するようになった期間の終わり。確定前の記録において、`time` より新しい年で最初に存在し
+ * 始める年を返す。そのような年が無い地物（終了年を延ばした地物）は含めない（色が効く期間のすべてが新しく存在する
+ * 期間になる）。開始年をより古い年へ変更した地物は、元の開始年が入る。
  */
 function arrivedUntil(
   baseline: DomainRoot,

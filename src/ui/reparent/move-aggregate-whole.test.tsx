@@ -41,6 +41,7 @@ import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog'
 import { REPARENT_STRINGS } from './strings';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -93,6 +94,7 @@ const START: DomainProject = {
   ],
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 };
 
 let seq = 0;
@@ -506,8 +508,9 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
     root = move(root, ['A'], parentExisting(fid(r)), 1500);
     root = move(root, ['E'], parentExisting(fid(r)), 1600);
     root = move(root, ['Z'], parentNone, 1200);
-    // 所属変更は、下位領域の居なくなった R の記録を切らない（1200〜1500 年は、下位領域の無い記録が続く）。合体は続く記録を
-    // 1 つの続きと読むので、R を 1100 年で終わらせ、1500 年からを時間的飛び地の後の記録にする。
+    // 所属変更は、下位領域のいなくなった R の記録を切らない（1200〜1500 年は、下位領域の無い記録が続く）。合体は続く
+    // 記録を 1 つの連続した区間として扱うので、R を 1100 年で終わらせ、1500 年からを時間的飛び地のより新しい年の
+    // 記録にする。
     const own = root.histories.find((h) => h.featureId === fid(r))!;
     const self = own.series.entries[0]!;
     root = withHistory(root, {
@@ -545,10 +548,10 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
   });
 
   it('所属変更でできた下位領域の居ない年を挟む国を合体すると、後の年にその国へ入るはずだった地物は結果地物の下に入る', () => {
-    // 上の検査と同じ手の列で、R を終了年で終わらせない。所属変更は、下位領域の居なくなった R の記録を切らないので、R の記録は
-    // 1200〜1500 年も続く（その間は存在しない）。合体は、結合で消える地物の続きを記録で数えるので、1500 年・1600 年の R の
-    // 記録も結合で消える地物の続きとして扱う（`docs/現状.md` の B259。所有者に聞く）。記録をその年で切っていた版では、
-    // R の記録が 1200 年で終わり、1600 年に E を下位領域に持つ R が再び存在した。
+    // 上の検査と同じ操作列で、R を終了年で終わらせない。所属変更は、下位領域がなくなった R の記録を切らないので、R の
+    // 記録は1200〜1500 年も続く（その間は存在しない）。合体は、結合で消える地物の続きを記録で数えるので、1500 年・
+    // 1600 年の R の記録も結合で消える地物の続きとして扱う（`docs/現状.md` の B259。所有者に確認する）。記録をその
+    // 年で切っていた版では、R の記録が 1200 年で終わり、1600 年に E を下位領域に持つ R が再び存在した。
     let root = move(START, ['W'], parentCreate({ name: 'V' }, parentNone), 0);
     const v = idNamed(root, 'V', 0);
     root = move(root, ['Z'], parentCreate({ name: 'R' }, parentExisting(fid(v))), 0);

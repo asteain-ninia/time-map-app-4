@@ -47,8 +47,8 @@ export interface InheritorModalProps {
   /** Escape: この画面だけを閉じ、引いた分断線へ戻る（設計書 §D.4 の 1 段）。 */
   readonly onBack: () => void;
   /**
-   * 片ごとの面積の文（素性欄と同じ丸め。V10 / N-09）。`pieces` と同じ並び。省略・null の
-   * 片は面積を言わない（番号と方角だけで呼ぶ）。
+   * 各片の面積の表示文字列（素性欄と同じ丸め。V10 / N-09）。`pieces` と同じ並び。省略・null の片は
+   * 面積を表示しない（番号と方角だけで示す）。
    */
   readonly areas?: readonly (string | null)[] | undefined;
   /**

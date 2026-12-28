@@ -65,9 +65,9 @@ export function SnapOptions(props: SnapOptionsProps): JSX.Element {
   // 離れたとき（blur）だけ**にして、打っている間は打った文字をそのまま残す。
   const [toleranceDraft, setToleranceDraft] = useState<string | null>(null);
 
-  // 打っている間: 文字はそのまま残す。**すでに使える範囲に収まっている数**のときだけ
-  // 設定へ流す（丸めが起きないので欄は書き換わらない）。範囲の外や数でない文字は
-  // 欄から離れるまで待つ。
+  // 入力中: 文字はそのまま残す。**すでに使える範囲に収まっている数**のときだけ設定へ反映する
+  // （丸めが起きないので欄は書き換わらない）。範囲外や数値でない文字は、入力欄からフォーカスが
+  // 外れるまで反映を待つ。
   const onToleranceInput = useCallback(
     (text: string): void => {
       setToleranceDraft(text);
@@ -79,9 +79,9 @@ export function SnapOptions(props: SnapOptionsProps): JSX.Element {
     [onChange],
   );
 
-  // 欄から離れたとき: ここで初めて範囲へ丸める。丸め方は `session.ts` の
-  // `clampSnapTolerancePx` 1 か所に任せる（教訓 5.29）。数として読めない（空欄など）
-  // ときは既定へ落とさず、いまの値へ戻す ―― 空欄にしただけで 12 に化けると驚く。
+  // 入力欄からフォーカスが外れたとき: ここで初めて範囲内へ丸める。丸め方は `session.ts` の
+  // `clampSnapTolerancePx` 1 か所に集約する（教訓 5.29）。数値として解釈できない（空欄など）ときは
+  // 既定値へ落とさず、現在の値へ戻す（空欄にしただけで 12 になると利用者が驚くため）。
   const onToleranceBlur = useCallback((): void => {
     const text = toleranceDraft;
     setToleranceDraft(null);

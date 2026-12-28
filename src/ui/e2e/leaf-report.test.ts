@@ -15,6 +15,7 @@ import { createVertex } from '../../domain/vertex';
 import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 
 import { leafReport } from './leaf-report';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#112233', '#ffb300', '#0d47a1');
 
@@ -28,6 +29,7 @@ function project(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

@@ -72,8 +72,9 @@ export interface KnifeStyle {
    */
   readonly closedFill: string;
   /**
-   * 分割の下見（V10 / N-09）で使う、片ごとの塗り色。継承先に選んでいる片は {@link inheritFill} を
-   * 使い、ほかの片はこの配列を順に使う。隣り合う片が同じ色にならないよう 4 色で循環させる。
+   * 分割プレビュー（V10 / N-09）で使う、分割後の各領域の塗り色。継承先に選んでいる領域は
+   * {@link inheritFill} を使い、ほかの領域はこの配列を順に使う。隣り合う領域が同じ色にならないよう
+   * 4 色で循環させる。
    */
   readonly pieceFills: readonly string[];
   /** 継承先（元の地物として残る片）の塗り。 */
@@ -248,9 +249,10 @@ const drawnShape = (side: SplitSide): TargetShape =>
   side.world === undefined ? confirmedArea(side) : { world: side.world, range: oneTurnRings(side.world) };
 
 /**
- * 分割の下見（V10 / N-09）。継承先の選択中および属性入力中、地図上に片ごとに異なる色で分割結果を
- * 描き、各片に番号札を配置する。穴は `shape` の偶奇規則でそのまま穴として描画される（FR-21）。
- * 番号と札の位置は、板の下見と共通の関数（`summarizePieces`）から取得する（教訓 5.29）。
+ * 分割プレビュー（V10 / N-09）。継承先の選択中および属性入力中、地図上に領域ごとに異なる色で
+ * 分割結果を描き、各領域に番号ラベルを配置する。穴は `shape` の偶奇規則でそのまま穴として描画される
+ * （FR-21）。番号とラベルの位置は、板の下見と共通の関数（`summarizePieces`）から取得する（教訓
+ * 5.29）。
  */
 function piecePreviewPrimitives(
   pieces: readonly SplitSide[],
@@ -335,7 +337,7 @@ export function buildKnifePrimitives(
     state.phase === KNIFE_PHASE.ChoosingInheritor ||
     state.phase === KNIFE_PHASE.EnteringProperties
   ) {
-    const pieces = state.result.pieces ?? [state.result.sideA, state.result.sideB];
+    const pieces = state.result.pieces;
     const inherit =
       state.phase === KNIFE_PHASE.ChoosingInheritor
         ? state.selectedIndex
@@ -365,7 +367,7 @@ export function buildKnifePrimitives(
       ...cutLinePrimitives(drawnCut(state.line), state.line.kind === KNIFE_LINE_KIND.Closed, style),
     );
     // 分断線を閉じたら固定円は不要になる。N-10 に従い、閉じたことが画面上で分かるように円を消して
-    // 囲みを塗る。
+    // 囲まれた領域を塗る。
     if (
       isFixedCircleVisible(state) &&
       state.line.kind !== KNIFE_LINE_KIND.Closed

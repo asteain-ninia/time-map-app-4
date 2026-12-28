@@ -67,8 +67,8 @@ function alreadyThere(feature: Feature, decision: ParentDecision | null, forest:
     case PARENT_DECISION.Existing:
       return effectiveParentId(feature, forest.byId) === decision.parentId;
     case PARENT_DECISION.None:
-      // 居ない上位領域を指したまま最上位と読む地物は、ここでは外さない: 「最上位へ」の確定で
-      // 記録の参照を外して印を付ける（引き継ぎがその印で止まる。先頭の注記）。
+      // 存在しない上位領域を指したまま最上位とみなされる地物は、ここでは除外しない: 「最上位へ」の
+      // 確定で記録の参照を外して印を付ける（引き継ぎがその印で止まる。先頭の注記）。
       return feature.parentId === undefined && isTopLevelByUser(feature);
     case PARENT_DECISION.Create:
       return false;
@@ -90,7 +90,10 @@ export function planMovedTargets(
 ): MovedTargetPlan {
   const forest = buildForest(features);
   const selected = new Set<FeatureId>(targetIds);
-  /** `feature` の上をたどって当たる、いちばん上の選んだ地物（所属が輪になった壊れた記録でも止まる。教訓 5.28）。 */
+  /**
+   * `feature` の上位領域をたどって見つかる、最も上位の選択された地物（所属が循環している壊れた記録でも停止する。
+   * 教訓 5.28）。
+   */
   const topSelectedAbove = (feature: Feature): FeatureId | undefined => {
     const seen = new Set<FeatureId>([feature.id]);
     let found: FeatureId | undefined;

@@ -66,11 +66,14 @@ import { followReusedVertices } from './vertex-track-follow';
 export interface AnchorEditSnapshot {
   readonly anchorId: AnchorId;
   readonly choices: AnchorEditChoices;
-  /** 上位領域を写して直轄領を新しく作るときの採番の時刻（同じ提案を当て直しても同じ番号にする）。 */
+  /** 上位領域をコピーして直轄領を新しく作るときの採番用時刻（同じ提案を再適用しても同じ番号にする）。 */
   readonly mintTime: number;
 }
 
-/** 上位領域を写せないとき（その年に存在しない・下位領域の下に入る・面情報の下位領域が無い）に投げる断り。`message` は画面に出す文。 */
+/**
+ * 上位領域をコピーできないとき（その年に存在しない・下位領域の配下に入る・面情報の下位領域が無い）に投げるエラー。
+ * `message` は画面に表示する文。
+ */
 export class AnchorEditParentRefusedError extends Error {
   constructor(message: string) {
     super(message);
@@ -123,7 +126,10 @@ function snapshotWith(entry: AnchorEntry, feature: Feature, bodies: readonly Ver
   );
 }
 
-/** 所属のほかの項目を、`at` に始まる錨へ書く。書いた錨は、隣の頂点の動きに付いて行く所で割れることがある。 */
+/**
+ * 所属以外の項目を、`at` に始まる歴史の錨へ書き込む。書き込んだ歴史の錨は、隣の頂点の動きに追従する処理で
+ * 分割されることがある。
+ */
 function writeOwnItems(
   root: DomainProject,
   featureId: FeatureId,
@@ -173,8 +179,8 @@ function writeOwnItems(
     i === pieces.length - 1 ? entry.end : null,
   ));
 
-  // 直轄領の名前・色を写したなら、利用者が付けた値かを、写した値と上位領域のその年の値から決め直す。見せるのは
-  // 選んだ錨だけ（ほかの錨へ値と印を運ばない）。
+  // 直轄領の名前・色をコピーしたなら、利用者が設定した値かどうかを、コピーした値と上位領域のその年の値から
+  // 判定し直す。対象は選んだ歴史の錨だけとする（ほかの歴史の錨へ値と印を引き継がない）。
   const marked = markDirectDomainEdits(before, { entries: spliced }, featureId, root.histories, at, calendar).entries;
   const series = { entries: [...before.entries.slice(0, index), ...marked, ...before.entries.slice(index + 1)] };
   const next = withSeries(root, featureId, series);
@@ -219,8 +225,8 @@ function writeParent(
 }
 
 /**
- * 錨編集を当てた記録。選んだ錨がもう無い・写す項目が残っていないなら、受け取った記録をそのまま返す。
- * 選んだ地物のほかの錨は、確定の前と同じ物のまま残す。
+ * 錨編集を適用した記録。選んだ歴史の錨がもう存在しない、またはコピーする項目が残っていない場合は、
+ * 受け取った記録をそのまま返す。選んだ地物のほかの歴史の錨は、確定前と同じまま残す。
  */
 export function applyAnchorEdit(
   root: DomainProject,
@@ -246,7 +252,10 @@ export function applyAnchorEdit(
   return withOtherAnchorsKept(next, featureId, before, index, calendar);
 }
 
-/** 選んだ地物の系列の、選んだ錨の期間の外を、確定の前の錨のままにする。選んだ錨の番号と終わりも保つ。 */
+/**
+ * 選んだ地物の系列のうち、選んだ歴史の錨の期間外を確定前の歴史の錨のままにする。選んだ歴史の錨の番号と
+ * 終端も保つ。
+ */
 function withOtherAnchorsKept(
   root: DomainProject,
   featureId: FeatureId,

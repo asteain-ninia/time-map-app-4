@@ -43,7 +43,7 @@ function transport(): LoadTransport {
   return { ok: true, path: '/tmp/real-copy.gimoza', parse: { outcome: PARSE_OUTCOME.Ok, manifest: res.manifest } };
 }
 
-/** その年の見え方: 地物 id → 中身と、参照する頂点の座標（全部の系列の頂点表を並びの順に重ねて後勝ち）。 */
+/** その年の見え方: 地物 id ごとの内容と、参照する頂点の座標（全系列の頂点表を並び順に重ね、後のものを優先する）。 */
 function visibleAt(histories: readonly FeatureHistory[], time: TimePoint): Map<string, string> {
   const features: Feature[] = [];
   const vertices = new Map<VertexId, Vertex>();
@@ -126,8 +126,8 @@ describe.skipIf(!existsSync(realPath))('実データを開く流れ — 下位�
   }, 60_000);
 });
 
-// 置き場の違反は読み込みの検査に入っている（B58 の段階 2 の後半）。実データの 4 ファイルは、開くときに確かめずに
-// 揃うので、置き場の行は修復のダイアログに出ない。
+// 置き場の違反は読み込みの検査に含まれている（B58 の段階 2 の後半）。実データの 4 ファイルは開くときに確認なしで
+// 揃うため、置き場の行は修復のダイアログに表示されない。
 const REAL_DATA_FILES = [
   'derle-world-full-2026-08-16.gimoza',
   'derle-world-2026-08-16.gimoza',

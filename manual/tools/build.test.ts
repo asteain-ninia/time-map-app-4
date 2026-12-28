@@ -102,7 +102,7 @@ describe('見本の生成器', () => {
 
   it('測地の値は地球の値を画面の設定と同じ 1 か所（ui.project）にだけ書く', () => {
     const { project } = buildSampleProject(def([area('a', ['A'])]), { s: TWO });
-    expect(project.uiSettings?.project).toMatchObject({ equatorLengthKm: 40075, flattening: 0 });
+    expect(project.uiSettings.project).toMatchObject({ equatorLengthKm: 40075, flattening: 0 });
     expect([EARTH_EQUATOR_LENGTH_KM, EARTH_FLATTENING]).toEqual([40075, 0]);
     // 保存ファイルのほかの場所に、赤道長や扁平率の写しを書かない（現状.md の B326）。
     const { ui, ...rest } = JSON.parse(JSON.stringify(serialize(project))) as { ui: { project: Record<string, unknown> } };
@@ -194,8 +194,8 @@ describe('見本の生成器', () => {
     const features = [area('a', ['A'])];
     const plain = buildSampleProject(parseSampleDefinition({ ...raw, features }), { s: TWO }).project;
     const raised = buildSampleProject(parseSampleDefinition({ ...raw, features, zoomMax: 1000 }), { s: TWO }).project;
-    expect(raised.uiSettings?.project.zoomMax).toBe(1000);
-    expect(plain.uiSettings?.project.zoomMax).not.toBe(1000);
+    expect(raised.uiSettings.project.zoomMax).toBe(1000);
+    expect(plain.uiSettings.project.zoomMax).not.toBe(1000);
     expect(verifySampleBytes(bytesOf(raised), raised).ok).toBe(true);
   });
 

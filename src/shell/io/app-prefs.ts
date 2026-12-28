@@ -83,7 +83,7 @@ export function appPrefsPath(userDataDir: string): string {
 
 /**
  * 読み込んだ文字列を設定として解釈する。未知の項目は破棄し、欠けている項目は既定値で補う。
- * 古い版と新しい版のファイルが混在しても、起動が止まらないようにするためである。
+ * 手で書き換えたファイルや一部が壊れたファイルでも、起動が止まらないようにするためである。
  */
 export function parseAppPrefs(text: string): AppPrefs {
   let value: unknown;
@@ -104,7 +104,7 @@ export function parseAppPrefs(text: string): AppPrefs {
       DEFAULT_APP_PREFS.autoSaveIntervalMinutes,
     ),
     backupGenerations: integerInRange(
-      raiseToGenerationsFloor(record['backupGenerations']),
+      record['backupGenerations'],
       BACKUP_GENERATIONS_RANGE,
       DEFAULT_APP_PREFS.backupGenerations,
     ),
@@ -143,21 +143,6 @@ function appSettingsOf(record: Readonly<Record<string, unknown>>, base: AppSetti
     showConflictGuide: booleanOr(record['showConflictGuide'], base.showConflictGuide),
     fitNamesToArea: booleanOr(record['fitNamesToArea'], base.fitNamesToArea),
   };
-}
-
-/**
- * 下限を 2 に引き上げる前のファイルには 1 が保存されている可能性がある（増分 8D の手直し）。
- * 1 は 2 として解釈する。既定値の 10 に戻すと、利用者が減らしたかった世代数が意図せず 5
- * 倍になるためである。0 以下、小数、文字列などの不正な値は従来どおり既定値に戻すため、
- * ここでは変換しない。
- */
-function raiseToGenerationsFloor(raw: unknown): unknown {
-  return typeof raw === 'number' &&
-    Number.isInteger(raw) &&
-    raw >= 1 &&
-    raw < BACKUP_GENERATIONS_RANGE.min
-    ? BACKUP_GENERATIONS_RANGE.min
-    : raw;
 }
 
 /**
@@ -206,8 +191,8 @@ const READ_RETRY_WAITS_MS = [100, 300] as const;
 /**
  * 設定ファイルの値を読む。存在しない場合と破損している場合は既定値とする。ほかのアプリ（ウイルス対策や
  * 同期のソフトなど）が使っていて読めない場合は、少し待って読み直し、それでも読めなければ例外を投げる。
- * 値が分からないことを「ファイルが無い」と同じに扱うと、書き込みがほかの項目を既定値で消し、保存が
- * 既定の世代数で古い世代を消す（B963）。
+ * 値が分からないことを「ファイルが無い」と同じに扱うと、書き込み時にほかの項目が既定値で上書きされ、
+ * 保存時に既定の世代数で古い世代が消えてしまう（B963）。
  */
 export async function readAppPrefs(env: AppPrefsEnv): Promise<AppPrefs> {
   const path = appPrefsPath(env.userDataDir);

@@ -142,9 +142,9 @@ describe('buildDisplayDecisions — global depth only (FR-42)', () => {
   it('N=1: depth-1 features are terminal; root2->leafC (a leaf) draws its own shape', () => {
     const forest = sampleForest();
     const d = buildDisplayDecisions({ forest, globalThreshold: 1 });
-    // root は展開されるので自身は描かれない (仕様 U34 §31「より深い階層の描画へ降りる」/
-    // 集約地物は自前の形状を持たず、その領域は子が担う — 親を描くと子を覆い、
-    // 描画集合を共有するヒットテストが子のクリックを奪う)。
+    // root は展開されるので自身は描画されない (仕様 U34 §31「より深い階層の描画へ降りる」/
+    // 集約地物は自前の形状を持たず、その領域は子が担う — 親を描画すると子を覆い、描画集合を
+    // 共有するヒットテストで子がクリックできなくなる)。
     expect(d.get(fid('root'))?.verdict).toBe(DISPLAY_VERDICT.Omitted);
     expect(d.get(fid('mid'))?.verdict).toBe(DISPLAY_VERDICT.Aggregate);
     expect(d.get(fid('mid'))?.rollUpTargetId).toBe(fid('mid'));

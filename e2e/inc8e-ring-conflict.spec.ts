@@ -368,8 +368,8 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       await expect(dialog).toBeVisible();
       await closeGuideIfShown(page);
       const row = page.getByTestId('conflict-rows').locator('li').first();
-      // 湾を残すと島が丸ごと無くなる。B77 の裁定で、優先しなかった側は全部無くなっても
-      // その年で切れて確定する（断られない）。
+      // 湾を残すと島が丸ごと無くなる。B77 の裁定で、優先しなかった側は全部無くなってもその年で
+      // 切れて確定する（拒否されない）。
       await keepFace(row, '湾');
       await page.getByTestId('conflict-apply').click();
       await expect(dialog).toHaveCount(0);

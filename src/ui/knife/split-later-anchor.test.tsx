@@ -21,7 +21,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids'
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -78,10 +78,14 @@ function rootWith(later: LeafFeature, laterVertices: readonly Vertex[]): DomainR
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
-/** 1200 年に P を y=10 で分け、競合解決のダイアログが出たら新しくできた地物を優先して解く（画面と同じ束ね）。 */
+/**
+ * 1200 年に P を y=10 で分割し、競合解決のダイアログが出たら新しくできた地物を優先して解決する（画面と同じ
+ * 確定処理）。
+ */
 function splitP(root: DomainRoot): { state: DomainRoot; piece: string; conflicted: boolean } {
   const t = timePointYear(1200);
   const target = featuresAt(root, t).find((f) => f.id === asFeatureId('P'));
@@ -101,12 +105,12 @@ function splitP(root: DomainRoot): { state: DomainRoot; piece: string; conflicte
     result,
     // 南の片が P を継ぎ、北の片（北東の角 (20,20) を持つ）が新しくできた地物になる。
     choice: createInheritanceChoiceAt(
-      (result.pieces ?? []).findIndex((p) => p.area.flat(2).every((q) => q.lat <= 10)),
+      (result.pieces).findIndex((p) => p.area.flat(2).every((q) => q.lat <= 10)),
     ),
     nonInherited: { attributes: createBasicAttributes('新しい片', 0, 9999), color: COLOR },
     ids,
   });
-  const piece = String(proposal.newFeature.id);
+  const piece = String(proposal.newFeatures[0]!.id);
   const edit = toEditProposal(proposal, t);
   const binding = createLiveKnifeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
   let res = binding.startProcess(edit);
@@ -115,7 +119,7 @@ function splitP(root: DomainRoot): { state: DomainRoot; piece: string; conflicte
     res = applyToEnd(binding, edit)(
       res.conflicts.map((c) => ({
         conflictId: c.id,
-        priorityFeatureId: proposal.newFeature.id,
+        priorityFeatureId: proposal.newFeatures[0]!.id,
         adjustFeatureId: String(c.a.featureId) === piece ? c.b.featureId : c.a.featureId,
       })),
     );
@@ -124,7 +128,10 @@ function splitP(root: DomainRoot): { state: DomainRoot; piece: string; conflicte
   return { state: res.state, piece, conflicted };
 }
 
-/** その年の末端の地物の頂点を座標ごとに集め、同じ座標を別の id で引いている所を挙げる（id での共有が切れている所）。 */
+/**
+ * その年の末端地物の頂点を座標ごとに集め、同じ座標を別の id で参照している箇所を挙げる（id での共有が切れている
+ * 箇所）。
+ */
 function sameSpotDifferentIds(root: DomainRoot, year: number): string[] {
   const t = timePointYear(year);
   const store = verticesAt(root, t);
@@ -174,7 +181,8 @@ describe('元の地物が後の年に歴史の錨を持っても、分割で新�
           expect(idAt(state, 'N', year, 20, 10), `${String(year)} 年`).toBeDefined();
           expect(idAt(state, 'N', year, 20, 10), `${String(year)} 年`).toBe(idAt(state, piece, year, 20, 10));
         }
-        // 1400 年から新しい地物は居ない。P は記録どおりの名前と形で戻る（切り口が東の辺に一直線に入るだけ）。
+        // 1400 年以降、新しい地物は存在しない。P は記録どおりの名前と形で戻る（切り口が東の辺に一直線に
+        // 入るだけ）。
         for (const year of [1400, 1450]) {
           const ids = featuresAt(state, timePointYear(year)).map((f) => String(f.id));
           expect(ids, `${String(year)} 年`).not.toContain(piece);

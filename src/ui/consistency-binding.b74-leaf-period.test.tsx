@@ -18,6 +18,7 @@ import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existe
 import { asAnchorId, asFeatureId, asRingId, asVertexId, idToString } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -78,6 +79,7 @@ const project = (histories: readonly FeatureHistory[], snapMarks?: readonly Snap
   histories,
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
   ...(snapMarks === undefined ? {} : { snapMarks }),
 });
 const loadIssues = (root: DomainRoot): readonly string[] =>
@@ -122,7 +124,7 @@ const leafVertexIds = (feature: Feature | undefined): readonly string[] => {
 };
 
 /**
- * 0 年に作った集約地物 F（ローマ帝国）と、0 年から F の下に居る下位領域 a（経度 0〜10）・b（10〜20）。a と b は境の
+ * 0 年に作った集約地物 F（ローマ帝国）と、0 年から F の下にある下位領域 a（経度 0〜10）・b（10〜20）。a と b は境の
  * 2 頂点を共有する。`extra` はほかの系列（重なる相手）。
  */
 function federation(extra: readonly FeatureHistory[] = [], snapMarks?: readonly SnapMark[]): DomainRoot {
@@ -194,7 +196,10 @@ describe('末端地物にした区間がほかの末端地物と重なると、�
   const withX = (): DomainRoot =>
     federation([history('x', [{ year: -500, end: 0, features: [leaf('x', xIds)], vertices: bodies(xIds, box(15, 25, 0, 10)) }])]);
 
-  /** 板で `priority` を残し `adjust` を削って確定した根。開き直しても検査が何も言わず、取り消し 1 回で戻ることも見る。 */
+  /**
+   * ダイアログで `priority` を残し `adjust` を削って確定したルート。開き直しても検査で何も指摘されず、取り消し 1 回で
+   * 戻ることも確認する。
+   */
   function resolvedKeeping(priority: string, adjust: string): { readonly root: DomainRoot; readonly after: DomainRoot } {
     const root = withX();
     expect(loadIssues(root)).toEqual([]);
@@ -243,8 +248,9 @@ describe('末端地物にした区間がほかの末端地物と重なると、�
 });
 
 describe('末端地物にした区間へ集約地物の歴史の錨を広げる編集は、確定の手続きが断り、理由の文で年を言う（B74 の直し残し 6-d）', () => {
-  // 最初の一手（開始を -100 年へ動かす）で -100〜0 年が末端地物になった後、すぐ次の一手で、0 年からの集約地物の
-  // 歴史の錨の開始を -50 年へ動かす。前は確定し、-50〜0 年が下位領域の無い集約地物になっていた。
+  // 最初の操作（開始年を -100 年へ動かす）で -100〜0 年が末端地物になった後、すぐ次の操作で、0 年からの
+  // 集約地物の歴史の錨の開始年を -50 年へ動かす。修正前は確定し、-50〜0 年が下位領域の無い
+  // 集約地物になっていた。
   it('集約地物の歴史の錨の開始を -50 年へ動かすと断り、記録は変わらない', () => {
     const first = bindingOf(federation()).start(moveFStartTo(-100));
     if (!first.ok || first.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');

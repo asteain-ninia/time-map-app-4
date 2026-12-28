@@ -29,8 +29,8 @@ export const DEV_DEPENDENCY_FILES = [
 ];
 
 /**
- * package.json に載らなくてよい読み込み先。`electron` は開発依存に置くのが作法で、本体側
- * （`src/shell/**`）が実行時に読むのはアプリに同梱された本物なので、依存の宣言の検査から外す。
+ * package.json に載らなくてよい読み込み先。`electron` は開発依存に置くのが通例で、本体側
+ * （`src/shell/**`）が実行時に読むのはアプリに同梱された実行環境なので、依存宣言の検査から外す。
  */
 export const CORE_MODULES = ['electron'];
 
@@ -72,8 +72,9 @@ export function rawTextReadRestrictedSyntax() {
 export const RING_NESTING_OWNER_FILE = 'src/domain/promotion/direct-domain.ts';
 
 /**
- * ESLint の no-restricted-syntax に渡す条件。入れ子の決め方の写しを、よく使われた名前で止める
- * （切る・結合・穴あけの 3 か所に写しがあり、穴あけの写しだけが古い判定のまま残って B109 になった）。
+ * ESLint の no-restricted-syntax に渡す条件。入れ子判定の重複実装を、よく使われる名前で禁止する
+ * （分割・結合・穴あけの 3 か所にコピーがあり、穴あけのものだけが古い判定のまま残って B109
+ * になった）。
  */
 export function ringNestingRestrictedSyntax() {
   const message =
@@ -87,13 +88,14 @@ export function ringNestingRestrictedSyntax() {
 
 // ---- §5.44 輪どうしの関係（収まる・重なる）の写しを作らない ----
 
-/** 輪が輪に収まるか・土地が重なるかを決める唯一の置き場。ここだけが同じ名前を定義できる。 */
+/** 輪が別の輪に収まるか・土地が重なるかを判定する唯一の定義場所。このファイルでのみ該当の名前を定義できる。 */
 export const RING_RELATION_OWNER_FILE = 'src/domain/geometry/ring-relation.ts';
 
 /**
- * ESLint の no-restricted-syntax に渡す条件。輪どうしの関係の写しを、使われてきた名前で止める（重なりの判定が
- * 集合演算の結果の検査と輪の入れ子の検査の 2 か所にあり、片方だけを直して B613 と B635 に分かれた）。
- * テストは後の段が規則を上書きするので、照合用の自前の関数を持てる。別の名前で書いた写しは拾えない。
+ * ESLint の no-restricted-syntax に渡す条件。輪どうしの関係の重複実装を、これまで使われてきた名前で禁止する
+ * （重なりの判定が集合演算の結果の検査と輪の入れ子の検査の 2 か所にあり、片方だけを直して B613 と B635 に
+ * 分かれた）。テストでは後の設定でルールを上書きするため、照合用の独自関数を持てる。別の名前で書いた
+ * 重複実装は検出できない。
  */
 export function ringRelationRestrictedSyntax() {
   const message =
@@ -117,9 +119,9 @@ const GEODESY_NAMES = 'ringAreaKm2|multiPolygonAreaKm2|lineLengthKm|equirectangu
 const RECORDED_AREA_NAMES = 'polygonAreaKm2|shapeAreaKm2';
 
 /**
- * ESLint の no-restricted-syntax に渡す条件。測り方の写しを、測地の関数の名前で止める
- * （刃物の片の面積に `multiPolygonAreaKm2` の写しが残っていて、面積を球の上で測る形に直すときに
- * 取り残されかけた。B325）。置き場のファイルでは、自分が持たないほうの名前だけを止める。
+ * ESLint の no-restricted-syntax に渡す条件。計測処理の重複実装を、測地関数の名前で禁止する（刃物の
+ * 片の面積に `multiPolygonAreaKm2` のコピーが残っており、面積を球面上で計測する形に直す際に取り
+ * 残されかけた。B325）。定義元のファイルでは、自身が持たないほうの名前だけを禁止する。
  */
 export function geodesyRestrictedSyntax(ownerFile) {
   const message =
@@ -134,14 +136,15 @@ export function geodesyRestrictedSyntax(ownerFile) {
   ];
 }
 
-/** 地図の座標（経度・緯度の平面）の上の輪の面積の唯一の置き場。ここだけが同じ名前を定義できる。 */
+/** 地図の座標（経度・緯度の平面）上の輪の面積を求める唯一の定義場所。このファイルでのみ該当の名前を定義できる。 */
 export const PLANAR_AREA_OWNER_FILE = 'src/domain/geo/planar-area.ts';
 
 /**
- * ESLint の no-restricted-syntax に渡す条件。平面の面積（靴紐公式）の写しを、使われてきた名前で止める
- * （同じ式が 5 つのファイルに写されていて、そのうち 2 つは同じ名前だった）。惑星の上の面積は上の
- * `geodesyRestrictedSyntax` が止める。テスト（`RAW_TEXT_READ_FILES`）は後の段が規則を丸ごと上書きする
- * ので止まらず、本体と別に面積を出す自前の関数を持てる。名前の無い式で書いた写しは拾えない。
+ * ESLint の no-restricted-syntax に渡す条件。平面の面積（靴紐公式）のコピーを、使われてきた名前で
+ * 検出して止める（同じ式が 5 つのファイルにコピーされており、そのうち 2 つは同じ名前だった）。
+ * 惑星上の面積は上の `geodesyRestrictedSyntax` が止める。テスト（`RAW_TEXT_READ_FILES`）は後の設定で
+ * 規則が丸ごと上書きされるため対象外となり、本体とは別に面積を求める自前の関数を持てる。名前の無い
+ * 式で書いたコピーは検出できない。
  */
 export function planarAreaRestrictedSyntax() {
   const message =
@@ -159,9 +162,9 @@ export function planarAreaRestrictedSyntax() {
 export const EFFECTIVE_END_OWNER_FILE = 'src/domain/anchor-series.ts';
 
 /**
- * ESLint の no-restricted-syntax に渡す条件。錨が実際に効く終わりの写しを、使われてきた名前で止める
- * （同じ本体の関数が 3 つのファイルに別の名前で写されていて、その置き場が読み込みの輪も作っていた）。
- * 名前の無い式で書いた写しは拾えない。
+ * ESLint の no-restricted-syntax に渡す条件。歴史の錨が実際に有効な終了年を求める処理のコピーを、
+ * 使われてきた名前で検出して止める（同じ本体の関数が 3 つのファイルに別名でコピーされており、その
+ * 配置が循環 import も生んでいた）。名前の無い式で書いたコピーは検出できない。
  */
 export function effectiveEndRestrictedSyntax() {
   const message =
@@ -191,8 +194,8 @@ export function reactWheelRestrictedSyntax() {
 const LOADING_STYLE_KEYS = '^(background|backgroundImage|borderImage|borderImageSource|listStyle|listStyleImage|mask|maskImage|content|cursor|filter)$';
 
 /**
- * `style` の、画像を読み込める欄へ値を渡すことの禁止（§5.126）。ファイルの中の文字列に
- * `url("file://相手のPC/…")` と書いてあると、表示しただけで相手の PC へ接続する。
+ * `style` のうち画像を読み込めるプロパティへ値を渡すことの禁止（§5.126）。ファイル内の文字列に
+ * `url("file://相手のPC/…")` と書かれていると、表示しただけで相手の PC へ接続してしまう。
  */
 export function loadingStyleRestrictedSyntax() {
   return [
@@ -205,9 +208,10 @@ export function loadingStyleRestrictedSyntax() {
 }
 
 /**
- * 点の包含の述語。輪の包含を「先頭の頂点 1 点」でこれに聞くと、先頭の頂点が縁に乗ったときに
- * 「中に無い」と読む（B109。bughunt2 でも結合と刃物で同じ形を直した）。輪どうしは
- * `ringStrictlyContains` を使う。走査は `src/test-support/test-lesson-rules.test.ts`。
+ * 点の包含判定を行う関数。輪の包含を「先頭の頂点 1 点」だけでこの関数に渡すと、先頭の頂点が境界に
+ * 乗ったときに「含まれない」と判定される（B109。bughunt2 でも結合と刃物で同じ問題を直した）。
+ * 輪どうしの判定には `ringStrictlyContains` を使う。走査は
+ * `src/test-support/test-lesson-rules.test.ts`。
  */
 export const POINT_CONTAINMENT_PREDICATES = ['pointInPolygon', 'pointInCells', 'locatePointInMultiPolygon'];
 /** 走査の例外の注記。直前の行に `// 1 点の判定: 理由` と書く。 */
@@ -311,10 +315,11 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
 // ---- §5.116 アプリが境へ出し入れする形を作らない頂点は、年を分けて持たない（B368） ----
 
 /**
- * 見ている年に歴史の錨を立てる書き込み（`anchor-series.ts` の `applyPastEdit`）を呼んでよいファイルと、その呼び出しの数。
- * アプリがする、形を作らない頂点（辺の途中に一直線に並ぶ頂点）の出入りと、同じ点の頂点の付け替えは、これで書かずに
- * `src/domain/editing/shape-neutral-vertex.ts` の部品で前後の年の既にある錨へ書く（§5.116。B368）。走査は
- * `src/test-support/test-lesson-rules.test.ts`。呼び出しが増えても減っても落ちるので、数と理由を実態に合わせる。
+ * 表示中の年に歴史の錨を作成する書き込み（`anchor-series.ts` の `applyPastEdit`）を呼んでよいファイルと、その呼び出し
+ * 回数。アプリが行う「形を作らない頂点（辺の途中に一直線に並ぶ頂点）の追加・削除」と「同じ位置の頂点の付け替え」は、
+ * この関数を使わず `src/domain/editing/shape-neutral-vertex.ts` を使って前後の年の既存の歴史の錨へ書き込む（§5.116。
+ * B368）。走査は `src/test-support/test-lesson-rules.test.ts` で行う。呼び出し回数が増えても減っても失敗するため、
+ * 数と理由を実態に合わせること。
  */
 export const PAST_EDIT_WRITE = 'applyPastEdit';
 export const PAST_EDIT_WRITE_FILES = {
@@ -359,12 +364,13 @@ export const PAST_EDIT_WRITE_FILES = {
 // ---- §5.114 その年に存在する地物は、記録から読み取る（問 2） ----
 
 /**
- * 「記録が載っている区間」を答える関数。下位領域が 1 つも存在しない集約地物と、上位領域の記録がその年に集約地物として
+ * 「記録が載っている区間」を返す関数。下位領域が 1 つも存在しない集約地物と、上位領域の記録がその年に集約地物として
  * 無い直轄領は、記録があっても存在しない（所有者の答え 2026-12-11。決まりは `src/domain/hierarchy/existence.ts`）。
- * 「その年に存在するか」「存在する区間」を問う所は `existenceIntervals`（断面は `existingSliceAt`）を使う。
- * 記録の区間で足りるのは、記録を書く・揃える・記録そのものを見せる所だけで、その理由を下に書く。走査は
- * `src/test-support/test-lesson-rules.test.ts`。一覧に無いファイルで呼ぶと落ち、一覧にあるのに呼ばなくなったファイルも
- * 落ちる（一覧を実態に合わせる）。名前で拾うので、同じ名前の別の関数（`parent-carry.ts` の中の `presenceOf`）も当たる。
+ * 「その年に存在するか」「存在する区間」を判定する所では `existenceIntervals`（特定時点の一覧は `existingSliceAt`）を
+ * 使う。記録の区間で足りるのは、記録を書く・揃える・記録そのものを表示する所だけで、その理由を下に書く。走査は
+ * `src/test-support/test-lesson-rules.test.ts`。一覧に無いファイルで呼ぶとテストが失敗し、一覧にあるのに
+ * 呼ばなくなったファイルも失敗する（一覧を実態に合わせる）。名前で検出するため、同じ名前の別の関数（`parent-carry.ts`
+ * の中の `presenceOf`）も対象になる。
  */
 export const RECORD_PRESENCE_READS = ['featurePresence', 'presenceOf'];
 export const RECORD_PRESENCE_READ_FILES = {
@@ -381,12 +387,12 @@ export const RECORD_PRESENCE_READ_FILES = {
 };
 
 /**
- * 画面（`src/ui`）と描画（`src/render`）の本体で、歴史の錨を 1 本ずつ `resolveAt` で引いてよいファイルと、その理由。
- * `resolveAt` を包んでその年の記録を返す `RAW_RESOLVE_AT_WRAPPERS` の呼び出しも同じく数える（包みを通って素通りしない）。
- * その年の地物と頂点は `ui/live-lookup.ts` の `featuresAt`・`verticesAt`（中核は `hierarchy/existence.ts` の
- * `existingSliceAt`）で引く。記録の錨そのものを引く所（書く先の錨・記録どうしの比べ・錨を見せる所）だけを並べる。
- * 走査は `src/test-support/test-lesson-rules.test.ts`。一覧に無いファイルで呼ぶと落ち、一覧にあるのに呼ばなくなった
- * ファイルも落ちる。
+ * 画面（`src/ui`）と描画（`src/render`）の本体で、歴史の錨を 1 本ずつ `resolveAt` で参照してよいファイルと、その
+ * 理由。`resolveAt` を包んでその年の記録を返す `RAW_RESOLVE_AT_WRAPPERS` の呼び出しも同じく数える（ラッパー経由で
+ * チェックをすり抜けないようにするため）。その年の地物と頂点は `ui/live-lookup.ts` の `featuresAt`・`verticesAt`
+ * （中核は `hierarchy/existence.ts` の `existingSliceAt`）で取得する。記録の錨そのものを扱う所（書き込み先の錨・
+ * 記録どうしの比較・錨を表示する所）だけを並べる。走査は `src/test-support/test-lesson-rules.test.ts`。一覧に無い
+ * ファイルで呼ぶとテストが失敗し、一覧にあるのに呼ばなくなったファイルも失敗する。
  */
 /** `resolveAt` と、それを包んでその年の記録を返す関数（`domain/editing/containing-history.ts`）。 */
 export const RAW_RESOLVE_AT_WRAPPERS = ['resolveAt', 'recordInSeriesAt', 'featureRecordAtIn'];
@@ -429,18 +435,18 @@ export const TEXT_QUERY_NAME_PATTERN =
 export const TEXT_LOCK_NOTE = '文言の固定:';
 
 /**
- * §5.39 の例外の注記。直前の行に `// キャストの例外: 理由` と書く。型を満たさない入力を
- * わざと渡す検査（読み込みの境界が壊れた入力を断るか、など）だけに使う。
+ * §5.39 の例外用コメント。直前の行に `// キャストの例外: 理由` と書く。型を満たさない入力を
+ * 意図的に渡すテスト（読み込み境界で壊れた入力を拒否できるか、など）にのみ使う。
  */
 export const CAST_NOTE = 'キャストの例外:';
 
 /**
- * 既存の違反の件数。増えたら赤。減らしたら赤にして、ここの数も下げさせる（下げ忘れると、
- * その分だけまた増やせてしまう）。
+ * 既存の違反の件数。増えたら失敗になる。減らした場合も失敗にして、ここの件数を下げるようにする
+ * （下げ忘れると、その分だけ違反を再び増やせてしまう）。
  */
 export const VIOLATION_LIMITS = {
   /** §5.64 テストの中で、要素を探す言葉に日本語を直書きしている所。 */
-  textQueryLiterals: 199,
+  textQueryLiterals: 196,
   /** §5.39 オブジェクトリテラルをドメイン型へキャストしている所。 */
   domainLiteralCasts: 35,
 };
@@ -463,9 +469,10 @@ export const SNAPSHOT_FILES = {
 // ---- A1 App の頂点の削除の束ね ----
 
 /**
- * App が頂点の削除に使う束ねは `createVertexDeleteBinding` 1 本（形を変える編集の束ね。凹みを埋める削除が
- * 後の年の面を覆う形を板で止める）。単体テストはこの関数を直接呼ぶので、App の結線だけを別の束ねへ
- * 戻しても単体では捕まらない（GPT の審査）。App の変数の初期化がこの関数を呼ぶことをソースの走査で見る。
+ * App が頂点の削除に使うバインディングは `createVertexDeleteBinding` 1 つ（形状を変更する編集の
+ * バインディング。凹みを埋める削除がより新しい年の面を覆う形状をダイアログで止める）。単体テストはこの
+ * 関数を直接呼ぶので、App の結線だけを別のバインディングへ戻しても単体テストでは検出できない（GPT の
+ * 審査）。App の変数の初期化がこの関数を呼ぶことをソースコードの走査で確認する。
  */
 export const VERTEX_DELETE_BINDING_WIRING = {
   file: 'src/ui/App.tsx',
@@ -478,8 +485,8 @@ export const VERTEX_DELETE_BINDING_WIRING = {
 // ---- §5.60 大規模データの E2E ----
 
 /**
- * 5,000 件の合成データを載せて一覧の件数に出るまでの上限（ミリ秒）。実測は単独で 0.3 秒弱、
- * 全件の E2E と単体を同時に回しても 0.4 秒弱。崩れた形（1 本の錨に全部詰める）は 10 分でも
- * 終わらないので、その間の十分に余裕のある値にする。
+ * 5,000 件の合成データを読み込んで一覧の件数に表示されるまでの上限（ミリ秒）。実測は単独で 0.3
+ * 秒弱、全件の E2E と単体テストを同時に実行しても 0.4 秒弱。問題のある形（1 本の錨に全部詰める）は
+ * 10 分でも終わらないので、その間の十分に余裕のある値にする。
  */
 export const SYNTHETIC_LOAD_LIMIT_MS = 30_000;

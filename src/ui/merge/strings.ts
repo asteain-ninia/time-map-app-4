@@ -100,7 +100,7 @@ export const MERGE_OPTIONS_STRINGS = {
   /** 集約地物を含む結合で、主体の直轄領の形が変わる年。 */
   inheritedDirectDomainChange: (name: string): string => `「${name}」の直轄領の形の変化を引き継ぎます。`,
   /** 集約地物を含む結合で、1 枚の面になっている主体の土地を、結果地物の直轄領に合わせる年。 */
-  inheritedLeafIntoDirectDomain: (name: string): string => `「${name}」の形を、結合後の地物の直轄領が引き継ぎます。`,
+  inheritedLeafIntoDirectDomain: (name: string): string => `結合後の地物の直轄領が「${name}」の形を引き継ぎます。`,
   inheritedPartEnds: (name: string): string => `「${name}」が終了し、結合後の地物から「${name}」の部分が外れます。`,
   inheritedResultEnds: '結合後の地物が終了します。',
   inheritedTargetReturns: (name: string, time: string): string =>

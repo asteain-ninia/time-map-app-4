@@ -131,9 +131,9 @@ export interface AppSettings {
    */
   readonly showConflictGuide: boolean;
   /**
-   * 初回起動の案内を出すか（FR-118 / 設計書 §H.3）。
-   * `showConflictGuide` と **まったく同じ性格** の設定である ―― 初回の手引きの
-   * 出し入れであって、保存ファイルの中身を変えない。
+   * 初回起動の案内を表示するか（FR-118 / 設計書 §H.3）。`showConflictGuide` と **まったく同じ性格
+   * ** の設定である ―― 初回の手引きの表示・非表示を切り替えるだけで、保存ファイルの中身は
+   * 変えない。
    */
   readonly showFirstRunGuide: boolean;
   /**

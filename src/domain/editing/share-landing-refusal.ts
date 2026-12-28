@@ -1,5 +1,5 @@
-// B483 / FR-32: 1本の輪・線が吸着させる2頂点をどちらも引いている。
-// 同じ番号を2度並べることになるので、確定を断って利用者に理由を言う。
+// B483 / FR-32: 1 本の輪・線が、吸着させる 2 頂点をどちらも参照している。同じ番号を 2
+// 度並べることになるため、確定を拒否して利用者に理由を表示する。
 import type { FeatureId, VertexId } from '../ids';
 
 export class ShareLandingCollapseError extends Error {

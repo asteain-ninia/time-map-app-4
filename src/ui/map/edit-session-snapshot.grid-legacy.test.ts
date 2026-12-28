@@ -1,4 +1,4 @@
-// B148 の審査の手直し: 直す前に保存したファイル（頂点が量子化の目盛りの外）を動かすとき。
+// B148 の審査の手直し: 頂点が量子化の目盛りの外にあるファイル（手で書き換えたものなど）を動かすとき。
 //
 // 1. 一緒に動く頂点の形: 目盛りの外の吸着先へ複数の頂点を引くと、下書きが吸着先を目盛りに揃えていたので
 //    一緒に動く頂点は揃えた位置からの差で動き、確定で主の頂点だけが吸着先の体へ戻って間隔が縮んだ。
@@ -17,7 +17,7 @@ import { EDIT_TOOL, beginDrag, updateDrag, type DragSession } from '../../domain
 import { confirmRelease, EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/edit-flow';
 import { hasLongEdge } from '../../domain/geo/long-edge';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -33,7 +33,7 @@ const ring = (id: string, ids: readonly string[]) => createShape([createTerritor
 const ctx = (root: DomainProject) => ({ getRoot: () => root, getTime: () => T });
 
 describe('目盛りの外の吸着先へ複数の頂点を引く（審査 1）', () => {
-  // 面 F の主の頂点 p (0,0) と一緒に動く頂点 c (1,1)。隣 N の頂点 t は直す前のファイルの体 (1.00000004, 0)。
+  // 面 F の主の頂点 p (0,0) と一緒に動く頂点 c (1,1)。隣 N の頂点 t は目盛りの外の体 (1.00000004, 0)。
   function root(): DomainProject {
     const f = createLeafFeature(asFeatureId('F'), ATTRS, COLOR, ring('F-r', ['p', 'c', 'f2']));
     const n = createLeafFeature(asFeatureId('N'), ATTRS, COLOR, ring('N-r', ['t', 'n1', 'n2']));
@@ -44,6 +44,7 @@ describe('目盛りの外の吸着先へ複数の頂点を引く（審査 1）',
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -78,7 +79,7 @@ describe('目盛りの外の吸着先へ複数の頂点を引く（審査 1）',
 });
 
 describe('確定の前の長い辺の検査は、記録に入る体で見る（審査 2）', () => {
-  // 国（集約地物）の下の州 L の三角形 A・B・C（直す前のファイルの体）。A と C は外の隣 N とも共有して動かない。
+  // 国（集約地物）の下の州 L の三角形 A・B・C（目盛りの外の体）。A と C は外の隣 N とも共有して動かない。
   function root(): DomainProject {
     const country = createAggregateFeature(asFeatureId('国'), ATTRS, COLOR);
     const l = createLeafFeature(asFeatureId('L'), ATTRS, COLOR, ring('L-r', ['A', 'B', 'C']), {
@@ -103,6 +104,7 @@ describe('確定の前の長い辺の検査は、記録に入る体で見る（�
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 

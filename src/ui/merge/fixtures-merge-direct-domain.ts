@@ -53,7 +53,9 @@ function rng(seed: number): () => number {
 
 type Point = readonly [number, number];
 
-/** ますの集まりの輪郭（外周は反時計回り、穴は時計回り。ますの角は全部残す）。角 1 点だけで接する集まりは undefined。 */
+/**
+ * マスの集まりの輪郭（外周は反時計回り、穴は時計回り。マスの角は全部残す）。角 1 点だけで接する集まりは undefined。
+ */
 function outlineOf(tiles: readonly number[]): readonly (readonly Point[])[] | undefined {
   const next = new Map<string, Point>();
   const edges = new Map<string, readonly [Point, Point]>();

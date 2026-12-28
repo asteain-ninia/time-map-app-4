@@ -92,7 +92,10 @@ export interface ConflictResolutionState<S> {
   readonly rejectionMessage: string | null;
   /** 断られた後の次の手（B468）。断られた選び方を覚えない場面（修復・行が変わった後など）は null。 */
   readonly retrySuggestion: RetrySuggestion | null;
-  /** ［まだ試していない選び方を表示］が、利用者が自分で選んだ残し方から残す地物を変えた行（重なりの id）。 */
+  /**
+   * ［まだ試していない選び方を表示］によって、利用者が自分で選んだ残し方から残す地物が変更された行（重なりの
+   * id）。
+   */
   readonly suggestedChanges: ReadonlySet<string>;
   /** The committed result when `phase === Committed` (the host closes + records). */
   readonly committed: ProcessResult<S> | null;
@@ -103,8 +106,8 @@ export interface ConflictResolutionState<S> {
 /** 断られた後の次の手（B468）。 */
 export interface RetrySuggestion {
   /**
-   * まだ断られていない選び方のうち、利用者が自分で選んだ残し方から変える行が最少のもの。null は、全部の選び方が
-   * 断られた。
+   * まだ断られていない選び方のうち、利用者が自分で選んだ残し方から変更する行が最少のもの。すべての選び方が
+   * 断られた場合は null。
    */
   readonly drafts: ResolutionDrafts | null;
   /** `drafts` が、利用者が自分で選んだ残し方から残す地物を変える行（重なりの id。行の順）。 */
@@ -160,8 +163,8 @@ export interface UseConflictResolutionOptions<S> {
 }
 
 /**
- * 断られたときにダイアログへ出す文。削った形が作れないときは、どの地物かを名前で言う（B130）。`guided` は、次に
- * どうするかを別の文で言う場面（{@link RetrySuggestion}）。そのときは何が起きたかだけを言う。
+ * 断られたときにダイアログへ出す文。削った形が作れないときは、どの地物かを名前で示す（B130）。`guided` は、
+ * 次にどうするかを別の文で案内する場面（{@link RetrySuggestion}）。そのときは何が起きたかだけを表示する。
  */
 function rejectionText(rejected: RejectedResult, rowCount: number, guided: boolean): string {
   if (rejected.kind === REJECTION_KIND.Internal) return withReportHint(rejected.message);
@@ -229,14 +232,15 @@ export function useConflictResolution<S>(
     /** 利用者が自分で選んで［適用］した、いちばん新しい残し方。案の基準。 */
     own: readonly RowChoice[] | null;
     /**
-     * 案を選択欄に置いてから、利用者が行を選び直していない。そのまま［適用］されたら `own` は替えない（案は
-     * 利用者の選び方ではない）。
+     * 案を選択欄に表示してから、利用者が行を選び直していないか。そのまま［適用］されたら `own` は変更しない
+     * （案は利用者の選び方ではない）。
      */
     suggestionPlaced: boolean;
   } | null>(null);
   // 残す地物を選んで［適用］した組（id ごとに最初に出た行。同じ止まった確定の間だけ持つ）。
   const answered = useRef<{ readonly pending: ConflictsPendingResult<S>; readonly rows: Map<string, Conflict> } | null>(null);
-  // 選択欄に置いた案。案が変えた行の印は、その行がまだ案のとおりに選ばれている間だけ出す（下の `suggestedChanges`）。
+  // 選択欄に反映した案。案が変更した行の印は、その行がまだ案のとおりに選ばれている間だけ表示する（下の
+  // `suggestedChanges`）。
   const [placedSuggestion, setPlacedSuggestion] = useState<RetrySuggestion | null>(null);
   // 記録する前の確認に答えるまで止めている結果。
   const [held, setHeld] = useState<{
@@ -263,8 +267,8 @@ export function useConflictResolution<S>(
   );
 
   const cancel = useCallback(() => {
-    // 確定した後はやめる道は無い（宿主が閉じる）。確定と取消しが両方届くと、
-    // 確定した編集を宿主が捨てる形になりうる。
+    // 確定した後は取り消せない（宿主が閉じる）。確定と取消しが両方届くと、確定した編集を宿主が
+    // 破棄してしまうおそれがある。
     if (phaseRef.current === MODAL_PHASE.Committed) return;
     // 適用が進んでいる間もやめられる（B490）。遅れて届いた結果は受け取らない。
     run.cancel();
@@ -397,9 +401,9 @@ export function useConflictResolution<S>(
           // policy set that produced the rejection is spent, so the Rejected modal
           // must not stay immediately re-applicable with the same (rejected) choices.
           setDrafts(EMPTY_DRAFTS);
-          // 時刻の断り・古い状況の結果は「選び方で断られた」と数えない。
-          // 内部エラーになった選び方は試した分として覚える。覚えないと、
-          // その選び方が「まだ試していない」としてまた置かれる。
+          // 時刻による拒否や古い状況に対する結果は「選び方で断られた」とは数えない。内部
+          // エラーになった選び方は、試したものとして記録する。記録しないと、その選び方が「まだ
+          // 試していない」として再び選択欄に置かれる。
           const guided = choices !== undefined && history.isCurrent() &&
             ((result.kind === REJECTION_KIND.ConstraintViolation && result.detail !== undefined) ||
               result.kind === REJECTION_KIND.ConvergenceFailure ||

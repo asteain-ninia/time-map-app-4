@@ -50,9 +50,9 @@ export const COMMAND_LABEL_TEXT = {
 /** 状態行に出す結果の定型文（「何をしたか」を過去形で言い切る）。 */
 export const RESULT_STRINGS = {
   /**
-   * 編集が通った。対象の名前が分かるときは添える。**「◯◯を行いました」の形にする**のは、
-   * 操作名が名詞（「素性の変更」「地物の削除」）だからで、「◯◯しました」と繋ぐと
-   * 「素性の変更しました」のような日本語にならない文になる。
+   * 編集が成功したときの文。対象の名前が分かるときは添える。**「◯◯を行いました」の形にする**
+   * のは、操作名が名詞（「素性の変更」「地物の削除」）だからで、「◯◯しました」と繋ぐと「素性の
+   * 変更しました」のような不自然な日本語になるため。
    */
   done: (labelJa: string, targetName?: string | null): string =>
     targetName === null || targetName === undefined || targetName === ''
@@ -63,7 +63,7 @@ export const RESULT_STRINGS = {
    * 取り消し・やり直しの文には付けない（操作名は変えた欄の名前のまま）。`at` は「この年」か、月日つきの時点。
    */
   anchorCreatedHere: (at: string): string => `${at}に歴史の錨を作成しました`,
-  /** 元に戻す枠と取り消しの文で言う「何の操作か」（「南ケナ州の素性の変更」）。名前が無ければ操作名だけ。 */
+  /** 元に戻す枠と取り消しの文に表示する「何の操作か」（例: 「南ケナ州の素性の変更」）。名前が無ければ操作名だけ。 */
   undoTarget: (labelJa: string, targetName: string | null): string =>
     targetName === null ? labelJa : `${targetName}の${labelJa}`,
   /** 取り消した。 */

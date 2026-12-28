@@ -70,8 +70,8 @@ function entryAt(year: number, features: readonly Feature[], coords?: Record<str
 }
 
 /**
- * 親の名前を引く口。**前と後で別**（B4 / GPT#11）。ここでは同じ表を両方に渡すが、
- * 別々に渡せることを型で固定しておく。
+ * 親の名前を取得する関数。**前と後で別**（B4 / GPT#11）。ここでは同じ表を両方に渡すが、別々に
+ * 渡せることを型で固定しておく。
  */
 const nameOfIn = (id: ReturnType<typeof asFeatureId>): string =>
   id === parent ? 'デーレ共和国' : '別の地物';
@@ -252,7 +252,7 @@ describe('shapeChanged', () => {
   });
 
   // 記録の中の同じ点は、表記が 2 通り・末尾の桁が 2 通りある（開発ガイド §5.107）。体の書き方だけが違う錨に
-  // 「形が変わった」と出さない。
+  // 「形が変わった」と表示しない。
   const snapOf = (lon: number, lat: number) =>
     createAnchorSnapshot([], createVertexStore([createVertex(v1, { lon, lat })]));
 
@@ -276,9 +276,9 @@ describe('shapeChanged', () => {
 
 describe('diffSentence — 行に添える日本語', () => {
   it('値を変えずに作った錨には、そのための文が出る（Ctrl+K / B1）', () => {
-    // 比べる語彙が保存の対象と同じ広さになったので、ここに残るのは本当に
-    // 「値を変えずに作った錨」だけである。「変化はありません」では何を記録したのか
-    // 分からないので、記録したことそのものを言う。
+    // 比べる語彙が保存の対象と同じ広さになったので、ここに残るのは本当に「値を変えずに作った錨」
+    // だけである。「変化はありません」では何を記録したのか分からないので、記録したことそのものを
+    // 表示する。
     const before = entryAt(0, [pointNamed('A')]);
     const after = entryAt(1200, [pointNamed('A')]);
     expect(diffSentence(before, after, child, nameOf)).toBe(ANCHOR_DIFF_STRINGS.noChange('この年'));
@@ -305,9 +305,9 @@ describe('diffSentence — 行に添える日本語', () => {
   });
 });
 
-// 増分 2 の手直し B1 — 比べる語彙は「保存の対象」と同じ広さでなければならない
-// （バグ狩り #1 / GPT#3 / 設計 B4）。旧版は見た目・詳細文書・リング構成を見ていなかった
-// ので、それだけを直して作った錨が子の錨表から消え、行の文も嘘をついた。
+// 増分 2 の手直し B1 — 比較する項目は「保存の対象」と同じ広さでなければならない（バグ狩り #1 /
+// GPT#3 / 設計 B4）。旧版は見た目・詳細文書・リング構成を見ていなかったので、それだけを直して作った
+// 錨が子の錨表から消え、行の表示内容も誤っていた。
 describe('changesBetween — 保存の対象を全部見る（B1）', () => {
   it('見た目だけを直した錨も変化として拾う', () => {
     const recolored = withColor(

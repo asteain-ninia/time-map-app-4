@@ -112,8 +112,8 @@ export interface FeatureLedgerProps<S> {
    */
   readonly onResult?: (message: string) => void;
   /**
-   * 絞り込み欄へ焦点を入れてほしい、という要求の口（Ctrl+F ＝「地物を検索」の行き先。
-   * E-6）。**DOM を名前で探さない**ための細い口である（結合点 #3 の反省）。
+   * 絞り込み欄へフォーカスを移す要求の受け口（Ctrl+F ＝「地物を検索」の行き先。E-6）。**DOM を
+   * 名前で探さない**ための最小限のインターフェースである（結合点 #3 の反省）。
    */
   readonly filterFocus?: LedgerFilterFocusStore;
   /**
@@ -122,15 +122,15 @@ export interface FeatureLedgerProps<S> {
    */
   readonly commands?: LedgerCommandStore;
   /**
-   * 一覧の行を右クリックした（設計書 §I.3 の「台帳の行」。増分 5 からの送り）。
-   * 合成ルートが **地図と同じ右クリックの器**（`ContextMenuRequest`）へ流す ――
-   * 組み立ても発火も 1 本のままにするため、ここは座標と相手を渡すだけである。
-   * 未配線ならブラウザの既定のメニューが出る（従来どおり）。
+   * 一覧の行を右クリックしたときのコールバック（設計書 §I.3 の「台帳の行」。増分 5 からの持ち
+   * 越し）。合成ルートが **地図と同じ右クリックの仕組み**（`ContextMenuRequest`）へ渡す。メニューの
+   * 組み立ても実行も 1 本に統一するため、ここは座標と対象を渡すだけである。未設定ならブラウザの
+   * 既定のメニューが表示される（従来どおり）。
    */
   readonly onRowContextMenu?: (featureId: FeatureId, clientX: number, clientY: number) => void;
   /**
-   * その場編集の打ちかけを文書の入れ替え前の確認へ入れる口（所有者の決まり
-   * 2026-12-20）。合成ルートが持ち、ファイル操作の側と共有する。
+   * その場編集の入力途中の状態を、文書の入れ替え前の確認に反映するためのインターフェース（所有者の
+   * 決まり2026-12-20）。合成ルートが保持し、ファイル操作の側と共有する。
    */
   readonly draftStatus?: LedgerDraftStatusStore;
   /** 状態行。通史の行から年を動かせなかった理由を出す。 */
@@ -180,6 +180,10 @@ function eyeActionOf(reason: HiddenReason | null, kindLabel: string): EyeAction 
   }
 }
 
+function ledgerRowId(featureId: FeatureId): string {
+  return `ledger-row-${idToString(featureId)}`;
+}
+
 /** 一覧の行 1 つぶんの見た目。**28px 固定**なので中身は 1 行に収める。 */
 function LedgerRowView(props: {
   readonly row: LedgerRow;
@@ -191,9 +195,9 @@ function LedgerRowView(props: {
   /** 印をつけ外しする。 */
   readonly onToggleMark: () => void;
   /**
-   * 印を付けられない理由（`null` なら付けられる）。**読むだけのときは付けられない**
-   * （司令塔の決定 (11)）―― 印は「まとめて直す相手」なので、直せない状態で立てても
-   * 次にできることが無い。灰色にするだけでなく理由を出す（教訓 5.26）。
+   * 印を付けられない理由（`null` なら付けられる）。**読み取り専用のときは付けられない**（司令塔の
+   * 決定 (11)）―― 印は「まとめて直す相手」なので、直せない状態で付けても次にできることが無い。
+   * 灰色にするだけでなく理由を表示する（教訓 5.26）。
    */
   readonly markDisabledReason: string | null;
   /** 行を右クリックした（設計書 §I.3 の「台帳の行」。増分 5 からの送り）。 */
@@ -201,8 +205,8 @@ function LedgerRowView(props: {
   /** その場編集の欄と、その最初の値。編集していなければ null。 */
   readonly editing: { readonly field: 'name' | 'kindLabel'; readonly initialValue: string } | null;
   /**
-   * 行を押した。`markToggle` が真なら **選ぶのではなく印をつけ外しする**
-   * （Ctrl/⌘ ＋クリック。設計書 §C.5 の「☐ 対象チェック（Ctrl+クリック）」/ V8）。
+   * 行をクリックした。`markToggle` が真なら **選ぶのではなく印を付け外しする**（Ctrl/⌘ ＋クリック。
+   * 設計書 §C.5 の「☐ 対象チェック（Ctrl+クリック）」/ V8）。
    */
   readonly onSelect: (markToggle: boolean) => void;
   readonly onToggleExpand: () => void;
@@ -239,7 +243,7 @@ function LedgerRowView(props: {
   return (
     <div
       className="ledger__row"
-      id={`ledger-row-${id}`}
+      id={ledgerRowId(row.featureId)}
       role="treeitem"
       aria-selected={active}
       aria-expanded={row.hasChildren ? row.expanded : undefined}
@@ -256,8 +260,8 @@ function LedgerRowView(props: {
         props.onContextMenu === undefined
           ? undefined
           : (e) => {
-              // 台帳の行の右クリック（設計書 §I.3。増分 5 からの送り）。ブラウザの
-              // 既定のメニューは出さず、地図と **同じ 1 本**の組み立て・発火を通す。
+              // 台帳の行の右クリック（設計書 §I.3。増分 5 からの引き継ぎ）。ブラウザの既定の
+              // メニューは出さず、地図と **同じ 1 本**のメニュー組み立て・実行処理を通す。
               e.preventDefault();
               props.onContextMenu?.(e.clientX, e.clientY);
             }
@@ -274,8 +278,8 @@ function LedgerRowView(props: {
         data-testid={`ledger-mark-${id}`}
         aria-label={LEDGER_STRINGS.markAria(row.name)}
         checked={marked}
-        // 一覧は Tab の止まり所を 1 つにして、行の中は矢印で動く（WAI-ARIA の木の作法。
-        // バグ狩り 2026-11-08 の 3 回目 1-6）。行の部品は Tab の輪に入れない。
+        // 一覧は Tab キーのフォーカス停止位置を 1 つにし、行の中は矢印キーで移動する（WAI-ARIA の
+        // ツリー操作の慣例。バグ狩り 2026-11-08 の 3 回目 1-6）。行の要素は Tab 順序に含めない。
         tabIndex={-1}
         disabled={markDisabledReason !== null}
         title={markDisabledReason ?? undefined}
@@ -464,6 +468,22 @@ export function InlineInput(props: {
   );
 }
 
+// ボタンを取り除く直前なら、焦点がそこにあるかを確かめられる。取り除いた後では
+// 別の場所で焦点が外れた場合と区別できない。
+function LedgerButton({
+  onFocusedButtonRemoved,
+  ...props
+}: React.ComponentPropsWithoutRef<'button'> & { readonly onFocusedButtonRemoved: () => void }): JSX.Element {
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = ref.current;
+    return () => {
+      if (button === document.activeElement) onFocusedButtonRemoved();
+    };
+  }, [onFocusedButtonRemoved]);
+  return <button ref={ref} {...props} />;
+}
+
 export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   const {
     store,
@@ -545,8 +565,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     const time = getTime();
     const all = featuresAt(root, time);
     const resolution = resolveDisplayFor(root, time, displayControl);
-    // 隠れている理由は **描画・当たり判定と同じ 1 本**（教訓 5.29）。まとめて 1 周で出す
-    // （1 件ずつ問い合わせると件数の二乗になる）。
+    // 隠れている理由の判定は **描画・当たり判定と同じ 1 つの処理**（教訓 5.29）。まとめて 1 回の
+    // 走査で求める（1 件ずつ問い合わせると件数の二乗になる）。
     const hiddenReasons = hiddenReasonsUnderFilter(resolution, filter, all);
     // 代表点は **重複名のものだけ**（実データで 12 件）。全件やると毎回 5 万頂点を走る。
     const dup = duplicateNamedIds(all);
@@ -615,9 +635,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       readonly hidden: boolean;
       readonly start: TimePoint;
     }[] = [];
-    // 同じ年の錨がいくつも並ぶので、**年ごとに 1 回だけ**解いて使い回す（教訓 5.30）。
-    // 錨 1 本ごとに解き直すと、実データ（履歴 689 本 × 地物 775 件）で 50 万回級の
-    // 判定になる ―― 通史の一覧を開いただけで固まる。
+    // 同じ年の歴史の錨がいくつも並ぶので、**年ごとに 1 回だけ**判定して使い回す（教訓 5.30）。
+    // 歴史の錨 1 本ごとに判定し直すと、実データ（履歴 689 本 × 地物 775 件）で 50 万回級の
+    // 判定になり、通史の一覧を開いただけで固まる。
     const hiddenCache = new Map<string, ReadonlyMap<FeatureId, unknown>>();
     const hiddenAt = (at: TimePoint): ReadonlyMap<FeatureId, unknown> => {
       const key = formatTimePoint(at);
@@ -698,8 +718,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     editing === null || isHistory
       ? -1
       : built.rows.findIndex((r) => r.featureId === editing.featureId);
+  // 選択はその年に存在しなくても保つ。焦点の参照先は、窓内と編集中の行から決める。
+  const renderedRows = isHistory ? [] : renderedRowIndexes(win, editingIndex)
+    .map((at) => ({ at, row: built.rows[at]! }));
+  const activeRow = renderedRows.find(({ row }) => row.featureId === activeFeature)?.row;
 
-  // 窓の高さを測る（レイアウトのある環境だけ本当の値が入る。jsdom では 0 のままなので
+  // 表示領域の高さを測る（レイアウトのある環境だけ実際の値が入る。jsdom では 0 のままなので
   // `ledgerWindow` が先頭数行を返す＝教訓 5.49）。
   useLayoutEffect(() => {
     const el = scrollerRef.current;
@@ -759,6 +783,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     readonly origin: HTMLElement;
     readonly loadNonce: number;
   } | null>(null);
+
+  const onFocusedButtonRemoved = useCallback((): void => {
+    // 矢印で窓の外へ移るときは、描画を待って行に直接移す。
+    if (pendingHistoryFocus.current === null) scrollerRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const historyButtonAt = useCallback((index: number): HTMLButtonElement | null =>
     scrollerRef.current?.querySelector<HTMLButtonElement>(`button[data-history-row-index="${String(index)}"]`) ?? null, []);
@@ -878,7 +907,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     ledger.tree,
   ]);
 
-  // 行を画面に入れる（**選んでいる地物が変わったときだけ**）。選んだ行が窓の外だと、
+  // 自動で行を画面に入れるのは選択が変わったときだけ。鍵盤での移動は moveTo でも扱う。
+  // 選んだ行が窓の外だと、
   // 何も動いていないように見えるので入れる。逆に
   // **行を組み直しただけでは動かさない**（2026-09-06、最終手直し）。旧版は依存に
   // `built.rows` を置いて毎回入れ直していたので、離れた行の 👁 を 1 つ押すだけで
@@ -942,8 +972,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         onRefusal?.(LEDGER_STRINGS.editRefusedViewOnly, unlockAction());
         return;
       }
-      // 選択は存在しない年にも残る。入力欄を開いてから破棄するのでなく、その年の
-      // 地物の有無を確かめ、一覧の保存時と同じ理由で先に断る（B687）。
+      // 選択は存在しない年にも残る。入力欄を開いてから破棄するのではなく、その年の地物の有無を
+      // 確認し、一覧の保存時と同じ理由で先に止める（B687）。
       const time = getTime();
       const feature = featureByIdAt(getRoot(), time, featureId);
       if (feature === undefined) {
@@ -956,8 +986,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         focusEditInput();
         return;
       }
-      // 入力欄は行の中に出るので、行が一覧に無ければ先に出す（B687）。窓の外の行は、編集中は描き続け、
-      // 入力欄が焦点を取るときにブラウザがそこまでスクロールする。
+      // 入力欄は行の中に出るので、行が一覧に無ければ先に表示する（B687）。表示領域外の行は、編集中は
+      // 描画し続け、入力欄がフォーカスを取得するときにブラウザがそこまでスクロールする。
       if (currentIds.has(featureId)) {
         if (s.ledger.mode === LEDGER_MODE.History) s.setLedgerMode(LEDGER_MODE.Current);
         if (!built.rows.some((r) => r.featureId === featureId)) openPathTo(featureId);
@@ -999,8 +1029,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     draftStatus?.setOpen(false);
   }, [draftStatus]);
 
-  // 確認の板が閉じたら、残した打ちかけの欄へ焦点を戻す（［キャンセル］で
-  // 入力中の名前を残す、の続き。板が焦点を取ったまま終わらせない）。
+  // 確認ダイアログが閉じたら、残した入力中の欄へフォーカスを戻す（［キャンセル］で入力中の名前を
+  // 残す、の続き。ダイアログがフォーカスを持ったまま終わらせない）。
   useEffect(() => {
     if (draftStatus === undefined) return;
     return draftStatus.subscribeRelease(() => {
@@ -1008,9 +1038,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     });
   }, [draftStatus, focusEditInput]);
 
-  // 文書が差し替わったら、打ちかけは理由文なしで消す（確認で自分から捨てると
-  // 答えた直後に、下の文脈変化の理由文を出さない。同じ id の地物が新しい文書にも
-  // 居て文脈変化の判定が発火しない形でも、旧文書の打ちかけを残さない）。
+  // 文書が差し替わったら、入力中の内容は理由文なしで消す（確認で自分から捨てると答えた直後に、下の
+  // 文脈変化の理由文を表示しない。同じ id の地物が新しい文書にも存在して文脈変化の判定が発火しない
+  // 場合でも、旧文書の入力中の内容を残さない）。
   useEffect(() => {
     if (draftStatus === undefined) return;
     return draftStatus.subscribeDiscard(() => {
@@ -1083,7 +1113,13 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     (index: number): void => {
       const row = built.rows[index];
       if (row === undefined) return;
-      scrollerRef.current?.focus();
+      const list = scrollerRef.current;
+      list?.focus();
+      // 絞り込みや手動スクロールで選択行が窓から外れても、Home・End や矢印で
+      // 同じ行へ移れるようにする。違う行なら選択が確定し、行が並び直してから送る。
+      if (list !== null && row.featureId === activeFeature) {
+        list.scrollTop = scrollTopForRow(index, list.scrollTop, list.clientHeight);
+      }
       selectRow(row.featureId);
     },
   );
@@ -1170,9 +1206,10 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           selectRow(row.featureId);
           return;
         }
-        // 行の部品は Tab の輪から外したので（1-6）、押せなくなる操作の鍵盤の口をここに置く。
-        // 空白 = 対象の印の切り替え（木の作法で空白は「選ぶ」）。メニューの鍵・Shift+F10 = 行の
-        // 右クリックと同じメニュー（隠す・種別・改名などはそこから届く）。
+        // 行の部品は Tab キーの移動順から外したので（1-6）、押せなくなる操作のキーボード
+        // 処理をここに置く。スペースキー = 対象の印の切り替え（ツリー操作の慣習でスペースキーは
+        // 「選ぶ」）。メニューキー・Shift+F10 = 行の右クリックと同じメニュー（隠す・種別・
+        // 改名などはそこから操作できる）。
         case ' ': {
           const row = built.rows[at];
           // 行の中のボタンが焦点を持つときは、そのボタンの空白（押す）を奪わない。
@@ -1187,7 +1224,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           const row = built.rows[at];
           if (row === undefined || onRowContextMenu === undefined || target !== scrollerRef.current) return;
           e.preventDefault();
-          const el = document.getElementById(`ledger-row-${row.featureId as unknown as string}`);
+          const el = document.getElementById(ledgerRowId(row.featureId));
           const rect = (el ?? scrollerRef.current)?.getBoundingClientRect();
           onRowContextMenu(row.featureId, rect?.left ?? 0, (rect?.bottom ?? 0) - 4);
           return;
@@ -1336,7 +1373,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           {/* 通史の行にはチェック欄が無い。通史の絞り込みとは別の、現在時刻の行へ
               チェックを付けてしまわないよう、通史では出さない。 */}
           {!isHistory && (<>
-          <button
+          <LedgerButton
+            onFocusedButtonRemoved={onFocusedButtonRemoved}
             type="button"
             data-testid="ledger-marks-all"
             disabled={!editable || rowCount === 0}
@@ -1344,8 +1382,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
             onClick={() => markAllVisible(true)}
           >
             {LEDGER_STRINGS.markAllVisible}
-          </button>
-          <button
+          </LedgerButton>
+          <LedgerButton
+            onFocusedButtonRemoved={onFocusedButtonRemoved}
             type="button"
             data-testid="ledger-marks-none"
             disabled={!editable || rowCount === 0}
@@ -1353,15 +1392,16 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
             onClick={() => markAllVisible(false)}
           >
             {LEDGER_STRINGS.unmarkAllVisible}
-          </button>
+          </LedgerButton>
           </>)}
-          <button
+          <LedgerButton
+            onFocusedButtonRemoved={onFocusedButtonRemoved}
             type="button"
             data-testid="ledger-marks-clear"
             onClick={() => store.getState().clearFeatureMarks()}
           >
             {LEDGER_STRINGS.clearMarks}
-          </button>
+          </LedgerButton>
         </div>
       )}
 
@@ -1392,13 +1432,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         tabIndex={0}
         role="tree"
         aria-label={LEDGER_STRINGS.filterAria}
-        {...(activeFeature !== null && !isHistory
-          ? { 'aria-activedescendant': `ledger-row-${activeFeature as unknown as string}` }
-          : {})}
+        aria-activedescendant={activeRow && ledgerRowId(activeRow.featureId)}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         onKeyDown={(e) => {
           // 通史では、↓ は全体が見えている先頭の行へ、↑ はそのすぐ上の行へ移る（途中で切れて見えている行があれば、
-          // その行）。行の中の矢印は、行が先に受ける。画面の拡大率による 1px 未満の端数は、行の境目とみなす。
+          // その行）。行の中の矢印キー操作は、行側で先に処理する。画面の拡大率による 1px 未満の端数は、行の
+          // 境界とみなす。
           if (e.target !== e.currentTarget) return;
           const firstVisible = Math.max(0, Math.ceil((e.currentTarget.scrollTop - 1) / LEDGER_ROW_HEIGHT));
           historyArrow(e, e.key === 'ArrowUp' ? firstVisible : firstVisible - 1);
@@ -1419,7 +1458,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                     className="ledger__row"
                     style={{ height: `${String(LEDGER_ROW_HEIGHT)}px` }}
                   >
-                    <button
+                    <LedgerButton
+                      onFocusedButtonRemoved={onFocusedButtonRemoved}
                       type="button"
                       className="ledger__name"
                       data-testid={`event-list-item-${row.anchorId}`}
@@ -1447,12 +1487,10 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                     >
                       {/* 省略された名前の全文（B942）。行の title は、押せない理由に使っている。 */}
                       <span className="ledger__name-text" title={row.label}>{row.label}</span>
-                    </button>
+                    </LedgerButton>
                   </div>
                 ))
-              : renderedRowIndexes(win, editingIndex)
-                  .map((at) => ({ at, row: built.rows[at]! }))
-                  .map(({ at, row }) => (
+              : renderedRows.map(({ at, row }) => (
                   <LedgerRowView
                     key={row.featureId as unknown as string}
                     row={row}
@@ -1461,7 +1499,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         ? null
                         : (at - win.startIndex) * LEDGER_ROW_HEIGHT
                     }
-                    active={activeFeature === row.featureId}
+                    active={activeRow === row}
                     marked={ledger.marked.has(row.featureId)}
                     markDisabledReason={editable ? null : LEDGER_STRINGS.markReadOnly}
                     onToggleMark={() => store.getState().toggleFeatureMark(row.featureId)}
@@ -1506,11 +1544,10 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                       );
                     }}
                     onBlurAwayEdit={(next) => {
-                      // メニューバーや確認の板へ焦点が移っただけでは捨てない
-                      // （所有者の決まり 2026-12-20）。ファイルを開く確認は
-                      // この打ちかけを数えて出すので、確認が焦点を取る前に
-                      // 捨ててしまうと、数えるもの自体が無くなる。板が出て
-                      // いる間（hold）も同じ。
+                      // メニューバーや確認ダイアログへフォーカスが移っただけでは破棄しない
+                      // （所有者の決まり 2026-12-20）。ファイルを開く確認は入力途中の編集内容を
+                      // 数えて表示するので、確認ダイアログにフォーカスが移る前に破棄してしまうと、
+                      // 数える対象が無くなる。ダイアログが表示されている間（hold）も同じ。
                       if (draftStatus?.isHeld()) return;
                       if (
                         next instanceof Element &&

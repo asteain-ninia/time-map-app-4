@@ -18,7 +18,6 @@ import {
   formatTimePoint,
   isWithinRange,
   formatYear,
-  fromYearLabel,
   granularityNote,
   toYearLabel,
 } from './time-display';
@@ -26,12 +25,12 @@ import {
 const cal = getCalendar('gregorian');
 
 describe('紀元前 (BC) display', () => {
-  it('formats negative years as 紀元前 and round-trips through the label', () => {
+  it('formats negative years as 紀元前 and decomposes the display label', () => {
     expect(formatYear(-100)).toBe('紀元前100年');
     expect(formatYear(100)).toBe('100年');
     expect(formatYear(0)).toBe('0年');
     for (const y of [-2024, -1, 0, 1, 2024]) {
-      expect(fromYearLabel(toYearLabel(y))).toBe(y);
+      expect(toYearLabel(y)).toEqual({ isBce: y < 0, magnitude: Math.abs(y) });
     }
   });
 
@@ -61,8 +60,8 @@ describe('clampToRange (U02 比較のみ)', () => {
   it('clamps below min and above max, passes through in-range values', () => {
     const min = timePointYear(0);
     const max = timePointYear(100);
-    // 端へ寄せるときは **境界の値をそのまま返す**（月日を補わない, U-14）。y/m/d へ
-    // 展開して返すと、範囲外へ送った瞬間に現在時刻へ「1月1日」が生える。
+    // 端へ寄せるときは **境界の値をそのまま返す**（月日を補わない, U-14）。y/m/d へ展開して返すと、
+    // 範囲外へ送った瞬間に現在時刻へ「1月1日」が追加される。
     expect(clampToRange(timePointYear(-50), min, max, cal)).toEqual(min);
     expect(clampToRange(timePointYear(200), min, max, cal)).toEqual(max);
     const inside = timePointYearMonthDay(50, 6, 15);
@@ -78,8 +77,8 @@ describe('clampToRange (U02 比較のみ)', () => {
 });
 
 describe('isWithinRange（2026-09-06、2 回目の手直し）', () => {
-  // 「範囲外なら黙って端へ丸める」をやめて「範囲外だと先に言う」ための述語。
-  // 丸めそのものは `clampToRange` が担い、比較は同じ 1 本を使う（教訓 5.13）。
+  // 「範囲外なら黙って端へ丸める」のをやめ、「範囲外だと先に示す」ための述語。丸めそのものは
+  // `clampToRange` が担い、比較は同じものを使う（教訓 5.13）。
   const min = timePointYear(0);
   const max = timePointYear(1000);
 

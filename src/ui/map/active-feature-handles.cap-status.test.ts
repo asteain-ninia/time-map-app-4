@@ -14,6 +14,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import {
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   singleAnchorHistory,
 } from '../../domain/persistence/fixtures';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -71,6 +72,7 @@ function ringProject(n: number, cx = 0, cy = 0, r = 30): DomainProject {
     histories: [singleAnchorHistory('ring', [feature], createVertexStore(vertices), 0)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

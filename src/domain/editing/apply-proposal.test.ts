@@ -32,12 +32,13 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { changeStart, createAnchorEntry, normalizeSeries, resolveAt, setEnd } from '../anchor-series';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
-import { isValidSeries } from '../anchor-series';
+import { validateSeries } from '../anchor-series';
 import type { AddSnapshot } from '../add/proposal';
 import type { SplitEditProposal } from '../knife/proposal';
 import type { DrillEditProposal } from '../drill/proposal';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -52,6 +53,7 @@ function emptyProject(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -99,7 +101,7 @@ describe('applyAddProposal', () => {
     expect(entry.end).toBeNull();
     expect(entry.anchor.snapshot.features[0]).toBe(feature);
     expect(entry.anchor.snapshot.vertices.byId.size).toBe(3);
-    expect(isValidSeries(history.series, calendar)).toBe(true);
+    expect(validateSeries(history.series, calendar).ok).toBe(true);
   });
 
   it('preserves other histories and is idempotent on re-application', () => {
@@ -162,7 +164,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: splitVertices,
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -179,7 +180,7 @@ describe('applySplitProposal', () => {
     expect(newHistory).toBeDefined();
 
     // Inheritor: a past-edit inserted a new anchor at year 500 with the new shape.
-    expect(isValidSeries(inhHistory.series, calendar)).toBe(true);
+    expect(validateSeries(inhHistory.series, calendar).ok).toBe(true);
     const at500 = inhHistory.series.entries.find((e) => e.start.year === 500)!;
     expect(at500).toBeDefined();
     const inhFeature = at500.anchor.snapshot.features.find(
@@ -196,7 +197,7 @@ describe('applySplitProposal', () => {
     // New feature: a single anchor at year 500.
     expect(newHistory.series.entries).toHaveLength(1);
     expect(newHistory.series.entries[0]!.start.year).toBe(500);
-    expect(isValidSeries(newHistory.series, calendar)).toBe(true);
+    expect(validateSeries(newHistory.series, calendar).ok).toBe(true);
   });
 
   describe('その年に居ない地物の分割・穴あけ', () => {
@@ -207,7 +208,6 @@ describe('applySplitProposal', () => {
         inheritorFeatureId: asFeatureId('child'),
         inheritorShape: createShape([createTerritoryRing(asRingId('r-child-2'), ['c0', 'c1'].map(asVertexId))]),
         newFeatures: [newSide.feature],
-        newFeature: newSide.feature,
         vertices: [...child.vertices, ...newSide.vertices],
         vertexRemap: new Map(),
         sharedEdgeCuts: [],
@@ -230,8 +230,9 @@ describe('applySplitProposal', () => {
       };
     }
 
-    // 確定の口は時刻の関門より前に試しの確定を作るので、その年に居ない地物の提案でも投げない（関門が「その年には
-    // 居ない」と断る。`ui/consistency-binding.test.tsx` の時刻の断りの単体）。何も書かずにそのまま返す。
+    // 確定処理は時刻の関門より前に試しの確定を作るため、その年に存在しない地物の提案でも例外を投げない（関門が
+    // 「その年には居ない」と拒否する。`ui/consistency-binding.test.tsx` の時刻の拒否の単体テスト）。何も
+    // 書かずにそのまま返す。
     it('分割・穴あけ: その年に居ない地物（自分の歴史が後の年から）なら、何も書かずにそのまま返す', () => {
       const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
       const root: DomainProject = {
@@ -283,7 +284,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: target.feature.id,
       inheritorShape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: [svNew, ...newSide.vertices.filter((v) => v.id !== svNew.id)],
       vertexRemap: new Map([[asVertexId('sv'), asVertexId('sv-new')]]),
       sharedEdgeCuts: [],
@@ -367,7 +367,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: target.feature.id,
       inheritorShape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: [cut0, ...newSide.vertices],
       vertexRemap: new Map(),
       sharedEdgeCuts: [
@@ -458,7 +457,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: target.feature.id,
       inheritorShape,
       newFeatures: [newSide.feature],
-      newFeature: newSide.feature,
       vertices: [cut3, cut7, ...newSide.vertices],
       vertexRemap: new Map(),
       // Listed REVERSED on purpose (cut7 first): the splice must order by edge parameter.
@@ -543,8 +541,8 @@ describe('applySplitProposal', () => {
       snapshot: { feature: inheritor.feature, vertices: inheritor.vertices, sharedCandidateIds: new Map() },
     });
 
-    // 新地物 f-new は共有 cut 境界 vi-1 を cite し、加えて自分の私的頂点 vn-1, vn-2 を持つ.
-    // 継承地物の新形状は vi-1(共有), vi-2, vi-3(非共有) を cite する.
+    // 新地物 f-new は共有の分断線境界 vi-1 を参照し、加えて固有の頂点 vn-1, vn-2 を持つ。継承地物の
+    // 新形状は vi-1（共有）、vi-2、vi-3（非共有）を参照する。
     const vn1 = createVertex(asVertexId('vn-1'), { lon: 10, lat: 0 });
     const vn2 = createVertex(asVertexId('vn-2'), { lon: 11, lat: 0 });
     const newSideFeature = createLeafFeature(
@@ -560,7 +558,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
       newFeatures: [newSideFeature],
-      newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -612,7 +609,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
       newFeatures: [newSideFeature],
-      newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -624,8 +620,8 @@ describe('applySplitProposal', () => {
       calendar,
     );
 
-    // 継承地物 f-inh の 500 スナップショットから、その非共有頂点 vi-3 を通常の形状編集で移動する
-    // （id 列は不変、body だけ移動 = 同 id・新座標）.
+    // 継承地物 f-inh の 500 年のスナップショットから、その非共有頂点 vi-3 を通常の形状編集で
+    // 移動する（id の並びは不変で、body だけ移動 = 同じ id・新しい座標）。
     const inhHist = next.histories.find((h) => h.featureId === inheritor.feature.id)!;
     const oSnap = inhHist.series.entries.find((e) => e.start.year === 500)!.anchor.snapshot;
     const oFeat = oSnap.features.find((f) => f.id === inheritor.feature.id)!;
@@ -689,7 +685,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
       newFeatures: [newSideFeature],
-      newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -746,7 +741,6 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: inheritor.feature.id,
       inheritorShape: newInheritorShape,
       newFeatures: [newSideFeature],
-      newFeature: newSideFeature,
       vertices: [...inheritor.vertices, vn1, vn2],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
@@ -758,8 +752,8 @@ describe('applySplitProposal', () => {
       calendar,
     );
 
-    // 新地物 f-new の 500 スナップショットから、その私的頂点 vn-1 を通常の形状編集で移動する
-    // （id 列は不変、body だけ移動 = 同 id・新座標）.
+    // 新地物 f-new の 500 年のスナップショットから、その固有の頂点 vn-1 を通常の形状編集で移動する
+    // （id の並びは不変で、body だけ移動 = 同じ id・新しい座標）。
     const nfHist = next.histories.find((h) => h.featureId === newSideFeature.id)!;
     const nSnap = nfHist.series.entries.find((e) => e.start.year === 500)!.anchor.snapshot;
     const nFeat = nSnap.features.find((f) => f.id === newSideFeature.id)!;
@@ -1085,9 +1079,10 @@ describe('applyMergeProposal', () => {
 // --- 増分 2 の手直し: 保存の意味論 -------------------------------------------
 
 describe('applyEditProposal — 保存した属性を前へ引き継ぐ（A1 / 反証 F1）', () => {
-  // 子の後の年に錨があると、その錨には直す前の **旧名** が書かれている。引き継ぎが無いと「1000 年で改名 →
-  // 2000 年で旧名に戻る」が起きる（直す前は、下位領域が上位領域の錨の中に書かれていて、兄弟を直すたびに立つ
-  // 上位領域の錨がこの形を作った。いまは記録の置き場が 1 通り（B58）で、材料も子ごとの歴史の錨に写す）。
+  // 子のより新しい年に歴史の錨があると、その錨には直す前の **旧名** が書かれている。引き継ぎが無いと「1000
+  // 年で改名 → 2000 年で旧名に戻る」が起きる（直す前は、下位領域が上位領域の錨の中に書かれていて、
+  // 兄弟地物を直すたびに作られる上位領域の錨がこの形になっていた。いまは記録の置き場が 1 通り（B58）で、
+  // データも子ごとの歴史の錨に写す）。
   function aggregateProject(): {
     root: DomainProject;
     childA: ReturnType<typeof asFeatureId>;
@@ -1226,7 +1221,7 @@ describe('applyEditProposal — 錨 ID の衝突で錨が黙って消えない�
     save(1000, 'もう一度 1000 年');
 
     expect(root.histories[0]!.series.entries.map((e) => e.start.year)).toEqual([0, 1000, 1500, 2000]);
-    expect(isValidSeries(root.histories[0]!.series, calendar)).toBe(true);
+    expect(validateSeries(root.histories[0]!.series, calendar).ok).toBe(true);
   });
 });
 
@@ -1270,7 +1265,7 @@ describe('applyEditProposal after changeStart (anchor id collision)', () => {
     // 50〜100 年の存続区間（移動済アンカー）が残り、100 年に新アンカーが挿入される.
     expect(series.entries.map((e) => e.start)).toEqual([timePointYear(50), timePointYear(100)]);
     expect(resolveAt(series, timePointYear(60), calendar).kind).toBe('present');
-    expect(isValidSeries(series, calendar)).toBe(true);
+    expect(validateSeries(series, calendar).ok).toBe(true);
     const at100 = resolveAt(series, timePointYear(100), calendar);
     expect(at100.kind).toBe('present');
     if (at100.kind === 'present') {
@@ -1318,6 +1313,6 @@ describe('applyEditProposal inside a bounded existence interval', () => {
     expect(resolveAt(series, timePointYear(150), calendar).kind).toBe('present');
     expect(resolveAt(series, timePointYear(200), calendar).kind).toBe('absent');
     expect(resolveAt(series, timePointYear(300), calendar).kind).toBe('absent');
-    expect(isValidSeries(series, calendar)).toBe(true);
+    expect(validateSeries(series, calendar).ok).toBe(true);
   });
 });

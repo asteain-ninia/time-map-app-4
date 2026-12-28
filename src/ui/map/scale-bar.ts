@@ -25,7 +25,7 @@ export interface ScaleBar {
 
 /**
  * 赤道上の 1 度あたりの m から縮尺バーを決める。`zoomPxPerDeg` は `render/camera.ts` の定義（CSS
- * ピクセル / 度）に従う。解釈できない入力では数値を捏造せず `null` を返す（呼び出し側はバーを
+ * ピクセル / 度）に従う。解釈できない入力では適当な数値を返さず `null` を返す（呼び出し側はバーを
  * 表示しない）。
  */
 export function chooseScaleBar(

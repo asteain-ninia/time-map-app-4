@@ -117,8 +117,8 @@ describe('素性欄のフォームは親が持つ値を映すだけ（制御さ�
 
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith({ name: '羽柴領' });
-    // 親が値を渡し直していないので、入力欄は元のまま。**自分では覚えない**ことが
-    // 「制御されている」ということである（覚えていたら親の下書きと二重になる）。
+    // 親が値を渡し直していないので、入力欄は元のまま。**自分では状態を保持しない**ことが
+    // 「制御されている」ということである（保持していたら親の下書きと二重になる）。
     expect(nameInput().value).toBe('織田領');
   });
 
@@ -183,8 +183,8 @@ describe('初期表示に何を出すか（裁定 §N-5 の (A)）', () => {
     expect(advanced).toContainElement(end);
   });
 
-  // A7 / GPT#8: 保存の対象は名前・種別ラベル・見た目・詳細文書の 4 つ **だけ** と
-  // 契約したのに、この 2 欄は入力欄で、触ると現在年に新しい錨が立っていた。
+  // A7 / GPT#8: 保存の対象は名前・種別ラベル・見た目・詳細文書の 4 つ **だけ** と取り決めたのに、
+  // この 2 欄は入力欄で、操作すると現在年に新しい錨が作成されていた。
   it('飾りの年は入力欄ではなく読み取り専用の表示である（保存の対象に混ざらない）', () => {
     renderForm();
     expect(screen.queryByLabelText(PROPERTY_STRINGS.startYearLabel)).not.toBeInTheDocument();

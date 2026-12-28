@@ -242,7 +242,8 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
 
           // 残した記録は、今までどおり指摘される。d は上位領域の記録の無い年にだけ書いた直轄領なので、数えない。
           const excused = [...kept, fid('d')];
-          // 末端地物の編集なら、同じ国にいるほかの末端地物も、存在する区間と形が変わらない（所属は変わりうる）。
+          // 末端地物の編集なら、同じ国に属するほかの末端地物も、存在する区間と形が変わらない（所属は
+          // 変わりうる）。
           if (LEAVES.some((id) => intent.featureId === fid(id))) {
             for (const id of LEAVES.map(fid)) {
               if (touched.has(id) || !before.histories.some((h) => h.featureId === id)) continue;
@@ -275,8 +276,9 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
           }
           const dropped = before.histories.filter((h) =>
             !left.has(h.featureId) && [...COUNTRIES, UNION].some((id) => h.featureId === fid(id))).length;
-          // 空の記録の残る上位領域を片付けたことで、存在しなかった直轄領が現れない。空の記録の無い上位領域は、最後の下位領域と
-          // 一緒に記録が切れ、指していた直轄領がふつうの面になる（B381 の残りに書いた形）ので数えない。
+          // 空の記録が残る上位領域を片付けたことで、存在しなかった直轄領が現れることはない。空の記録の無い
+          // 上位領域は、最後の下位領域と一緒に記録が切れ、指していた直轄領が通常の面になる（B381 の残りに書いた形）
+          // ので数えない。
           if (hasShell(before, plan.hidden) && !touched.has(fid(COUNTRIES[plan.hidden - 1]!)) && !touched.has(fid('d')) && existenceIntervals(beforeIndex, fid('d')).length === 0) {
             expect(existenceIntervals(afterIndex, fid('d'))).toEqual([]);
           }
@@ -316,7 +318,8 @@ describe('存続期間の編集の往復は、編集した地物のほかの記�
           : [buildChangeStartIntent(own.featureId, entry.anchor.id, at), buildChangeStartIntent(own.featureId, entry.anchor.id, entry.start)];
         if (trip === '終了年を書いて消す' ? entry.end !== null || at.year <= entry.start.year : at.year <= entry.start.year) return;
         const indexOf = (root: DomainProject) => existenceIndexOf(root.histories, CAL);
-        // 編集する歴史の錨が、自分の下位領域の居ない年も覆う国は、終了年・開始年の編集でその年が 1 枚の面になる（B74）ので数えない。
+        // 編集する歴史の錨が、下位領域の存在しない年も覆う国は、終了年・開始年の編集でその年が 1 枚の面になる（B74）
+        // ので数えない。
         const stay = existenceIntervals(indexOf(before), own.featureId);
         const until = entry.end?.year ?? own.series.entries[own.series.entries.indexOf(entry) + 1]?.start.year ?? Infinity;
         if (!stay.some((s) => s.start.year <= entry.start.year && (s.end?.year ?? Infinity) >= until)) return;

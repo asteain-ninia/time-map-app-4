@@ -104,8 +104,9 @@ async function checkCamera(
 }
 
 /**
- * メニューの命令を押す。既定では先に「読むだけ」へ戻す。`unlocked` を付けると逆に鍵を開けてから押す
- * （プロジェクト設定のように、読むだけでは欄が無効になる板を開くとき。K-6）。
+ * メニューの項目を押す。既定では先に「読むだけ」へ戻す。`unlocked` を付けると、逆にロックを
+ * 解除してから押す（プロジェクト設定のように、「読むだけ」では欄が無効になるパネルを開くとき。
+ * K-6）。
  */
 async function clickMenuCommand(
   page: Page,
@@ -136,7 +137,7 @@ async function clickMenuCommand(
   return true;
 }
 
-/** 設定の［プロジェクト］の、ズームの下限と上限の欄。入れるときと読み返すときで同じ探し方を使う。 */
+/** 設定の［プロジェクト］にある、ズームの下限と上限の欄。入力するときと読み取るときで同じ方法で探す。 */
 function zoomLimitInputs(page: Page): { minInput: Locator; maxInput: Locator } {
   return {
     minInput: page.locator('input[aria-label*="最小"][aria-label*="ズーム"]').first(),

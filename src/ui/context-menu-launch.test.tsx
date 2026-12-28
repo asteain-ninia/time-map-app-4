@@ -24,6 +24,7 @@ import type { DomainProject } from '../domain/persistence/index';
 import {
   singleAnchorHistory,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   DEFAULT_BASEMAP,
 } from '../domain/persistence/fixtures';
 
@@ -37,13 +38,14 @@ const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
 /** A root holding ONE point feature A at TIME (present), or an empty root. */
 function rootWithA(present: boolean): DomainProject {
-  if (!present) return { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  if (!present) return { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
   const v = createVertex(asVertexId('A-v'), createCoordinate(1, 2));
   const feature = createPointFeature(A, createBasicAttributes('城A', 0, 100), COLOR, v.id);
   return {
     histories: [singleAnchorHistory('A', [feature], createVertexStore([v]))],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -231,9 +233,9 @@ describe('launchMenuItem — FR-113 Phase 2 強調 (SetFeatureEmphasis, 個別�
 });
 
 // FR-57 / 設計書 §D.3 — 右クリックの「この年に歴史の錨を作成」。App 側は「対象を選んでから既存の
-// コマンド 1 本を投げる」だけなので、この継ぎ目の仕事は「対象の id をポートへ渡す」ことに尽きる。
-// 押せるかどうか（その年に錨があるか・年ちょうどか・読むだけでないか）は 1 か所（コマンドの
-// canRun と権限の関門）が決めるので、ここでは 2 つ目の判定をしない（教訓 5.13）。
+// コマンド 1 本を呼び出す」だけなので、この接続部の役割は「対象の id をポートへ渡す」ことに尽きる。
+// 押せるかどうか（その年に錨があるか・年ちょうどか・読み取り専用でないか）は 1 か所（コマンドの
+// canRun と権限チェック）で決めるので、ここでは二重の判定をしない（教訓 5.13）。
 describe('launchMenuItem — FR-57 この年に歴史の錨を作成 (CreateAnchorHere)', () => {
   /** modelForA に「この年に歴史の錨を作成」を足したもの（メニューを開いた時点で凍る）。 */
   const modelWithCreateAnchor = (): ContextMenuModel => {

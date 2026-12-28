@@ -67,8 +67,8 @@ export function sampleStartIn(files: ScenarioFiles, sampleId: string): SampleSta
 }
 
 /**
- * 見本の始まりのファイルを作り直す（`manual/tools/cli.ts` を `--out` で一時の置き場へ向ける）。
- * 生成器は書いた物を自分で読み直して検査し、通らなければ終了コード 1 で止まる。
+ * 見本の初期ファイルを作り直す（`manual/tools/cli.ts` を `--out` で一時的な出力先へ向ける）。
+ * 生成器は出力した内容を自分で読み直して検査し、通らなければ終了コード 1 で止まる。
  */
 export function generateSampleStart(files: ScenarioFiles, sampleId: string): SampleStart {
   const start = sampleStartIn(files, sampleId);
@@ -97,15 +97,15 @@ export interface OpenSampleOptions {
   /** 録画を始める年。 */
   readonly year: number;
   /**
-   * 地図を寄せる地物。一覧のその行を押して（アプリが地物に合わせて寄る）、Esc で選びを外す。
-   * その地物が `year` に居て、一覧の最上位の行に出ていること。
+   * 地図を合わせる地物。一覧のその行を押して（アプリが地物に合わせて表示範囲を動かす）、Esc で
+   * 選択を解除する。その地物が `year` に存在し、一覧の最上位の行に表示されていること。
    */
   readonly frame?: FeatureId;
 }
 
 /**
- * 準備（録画の外）: 見本の始まりのファイルを作り、写しを開いて、年と地図を合わせる。
- * 開くのはメニューの「開く」と同じ流れ（E2E の投入口 `loadProject`。ネイティブの窓を出さない）。
+ * 準備（録画外）: 見本の初期ファイルを作り、コピーを開いて、年と地図を合わせる。開くのはメニューの
+ * 「開く」と同じ流れ（E2E 用の `loadProject`。ネイティブのダイアログを出さない）。
  */
 export async function openSample(page: Page, files: ScenarioFiles, options: OpenSampleOptions): Promise<SampleStart> {
   const start = generateSampleStart(files, options.sampleId);
@@ -117,7 +117,8 @@ export async function openSample(page: Page, files: ScenarioFiles, options: Open
     await expect(page.getByTestId('app-active-feature')).toHaveText(options.frame);
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('app-active-feature')).toHaveText('');
-    // 一覧の行に残る焦点の枠を外す（地図の左上の隅を押す。寄せた地物から遠く、何も選ばれない）。
+    // 一覧の行に残るフォーカス枠を外す（地図の左上の隅を押す。表示を合わせた地物から遠く、何も
+    // 選択されない）。
     await page.getByTestId('map-input-layer').click({ position: { x: 5, y: 5 } });
     await expect(page.getByTestId('app-active-feature')).toHaveText('');
   }
@@ -125,9 +126,9 @@ export async function openSample(page: Page, files: ScenarioFiles, options: Open
 }
 
 /**
- * 準備（録画の外）: 右の欄の「地物一覧」と「選んだ地物」の境を引いて、一覧の高さを `listHeightPx` にする。
- * 鍵を開けると「選んだ地物」の下に保存の列が出て、欄の中が 100px ほどしか見えなくなるので、
- * 一覧の行が少ない見本では先に一覧を縮めておく。
+ * 準備（録画の外）: 右の欄の「地物一覧」と「選んだ地物」の境界をドラッグして、一覧の高さを `listHeightPx`
+ * にする。鍵を開けると「選んだ地物」の下に保存の列が出て、欄の中が 100px ほどしか見えなくなるので、一覧の
+ * 行が少ない見本では先に一覧を縮めておく。
  */
 export async function setListHeight(page: Page, listHeightPx: number): Promise<void> {
   const list = await page.getByTestId('sidebar-panel-list').boundingBox();
@@ -144,10 +145,11 @@ export async function setListHeight(page: Page, listHeightPx: number): Promise<v
 }
 
 /**
- * 準備（録画の外）: 地図を `center` に寄せ、1 度あたり `pxPerDeg` 画素ほどの縮尺にする。地図の上でホイールを回して
- * 寄り（離れ）、最後に `center` を地図の真ん中へ引いて動かす（「選択」の道具のまま、地物の無い所でも面の内側でも
- * 引けば地図が動く）。縮尺は設定の「最大ズーム倍率」で止まるので、細かく寄る見本は定義の `zoomMax` を上げておく。
- * 戻り値は寄せた後の縮尺（1 度あたりの画素）。ホイールの 1 回ぶんで縮尺が段で変わるので、`pxPerDeg` ちょうどにはならない。
+ * 準備（録画の外）: 地図を `center` に移動し、1 度あたり `pxPerDeg` 画素ほどの縮尺にする。地図の上でホイールを回して
+ * 拡大（縮小）し、最後に `center` を地図の中央へドラッグして移動する（「選択」ツールのまま、地物のない所でも面の
+ * 内側でもドラッグすれば地図が移動する）。縮尺は設定の「最大ズーム倍率」で止まるので、細かく拡大する見本は定義の
+ * `zoomMax` を上げておく。戻り値は調整後の縮尺（1 度あたりの画素数）。ホイールの 1 回分で縮尺が段階的に変わるので、
+ * `pxPerDeg` ちょうどにはならない。
  */
 export async function frameMapAt(page: Page, center: WorldPos, pxPerDeg: number): Promise<number> {
   const layer = page.getByTestId('map-input-layer');
@@ -218,9 +220,10 @@ export function readSavedSample(files: ScenarioFiles, sampleId: string): SavedSa
 }
 
 /**
- * 保存したファイルを、アプリが開くときと同じ順の検査に通す（`manual/tools/verify.ts`）。
- * データ整合性チェックの食い違い 0・開くときの揃え直し 0・持ち主でない記録 0・生成器の形の検査 0・下絵が関門を通る。
- * 形の検査は「同じ座標に別の id の頂点」も言うので、穴あけの穴の縁と新しい地物の外周が同じ頂点を引くことも、ここで見る。
+ * 保存したファイルを、アプリが開くときと同じ順の検査に通す（`manual/tools/verify.ts`）。確認項目は、データ整合性
+ * チェックの食い違い 0・開くときの揃え直し 0・持ち主でない記録 0・生成器の形状検査 0・下絵が関門を通ること。
+ * 形状検査は「同じ座標に別の id の頂点」も検出するので、穴あけの穴の縁と新しい地物の外周が同じ頂点を参照することも、
+ * ここで確認する。
  */
 export function expectSampleFileClean(report: VerifyReport): void {
   expect(report.loadError, '読み込み').toBeUndefined();
@@ -267,7 +270,7 @@ export function anchorSpans(project: DomainProject, id: string): [number, number
   return history.series.entries.map((e) => [e.start.year, e.end === null ? null : e.end.year]);
 }
 
-/** その年の最上位の地物の id（その年に居ない上位領域を指す記録は最上位と読む）。整列して返す。 */
+/** その年の最上位の地物の id（その年に存在しない上位領域を指す記録は最上位として扱う）。整列して返す。 */
 export function topLevelIdsAtYear(project: DomainProject, year: number): string[] {
   const features = featuresAtYear(project, year);
   const present = new Set(features.map((f) => f.id));
@@ -288,8 +291,8 @@ export function childIdsAtYear(project: DomainProject, year: number, parent: Fea
 }
 
 /**
- * その年の形だけの要約（頂点の座標と、面ごとの輪の頂点の並び）。名前・種別・上位領域が変わる年どうしで、
- * 形が変わっていないことを比べるのに使う。
+ * その年の形状だけの要約（頂点の座標と、面ごとの輪の頂点の並び）。名前・種別・上位領域が変わる年同士で、
+ * 形状が変わっていないことを比較するのに使う。
  */
 export function shapeDigest(project: DomainProject, year: number): string {
   const rings = featuresAt(project, timePointYear(year))
@@ -299,16 +302,16 @@ export function shapeDigest(project: DomainProject, year: number): string {
 }
 
 /**
- * その年の頂点の座標だけの要約。地物の値（作業メモや名前）が変わる年どうしで、頂点の位置が変わっていない
- * ことを比べるのに使う。
+ * その年の頂点の座標だけの要約。地物の値（作業メモや名前）が変わる年同士で、頂点の位置が
+ * 変わっていないことを比較するのに使う。
  */
 export function vertexDigest(project: DomainProject, year: number): string {
   return JSON.stringify(vertexRows(project, year));
 }
 
 /**
- * その年の姿の要約（居る地物の全部の値と、その年の頂点の座標）。2 つのファイルで同じ年の要約が等しければ、
- * その年の地図と一覧は同じに見える。Map と Set は鍵で整列して並べる。
+ * その年の状態の要約（存在する地物の全部の値と、その年の頂点の座標）。2 つのファイルで同じ年の要約が
+ * 等しければ、その年の地図と一覧は同じに見える。Map と Set はキーで整列して並べる。
  */
 export function yearDigest(project: DomainProject, year: number): string {
   const features = [...featuresAt(project, timePointYear(year))].sort((a, b) => String(a.id).localeCompare(String(b.id)));

@@ -16,7 +16,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { checkConsistency, INCONSISTENCY } from './consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { REPAIR_OPTION } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
 import type { DomainProject, FeatureHistory } from './serialize';
@@ -95,6 +95,7 @@ const projectOf = (histories: readonly FeatureHistory[]): DomainProject => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 function repaired(project: DomainProject): DomainProject {
@@ -339,8 +340,8 @@ describe('頂点を揃える修復は、同じ点の別の表記（経度 180 �
     ['F が先', true],
     ['G が先', false],
   ])('本当に動かした記録が正で、表記だけを書き換えた後の錨は巻き戻しの根拠にならない（%s）', (_n, fFirst) => {
-    // F は 1500 年に a1 を (179, 0) へ動かした。G の 2000 年の錨は、動く前の a1 を -180 と書いているだけ
-    // （G の 1000 年の錨は同じ点を 180 と書いている。動かしてはいない）。
+    // F は 1500 年に a1 を (179, 0) へ動かした。G の 2000 年の歴史の錨は、動く前の a1 を -180 と
+    // 書いているだけ（G の 1000 年の歴史の錨は同じ点を 180 と書いている。動かしてはいない）。
     const f = history('F', [entry('F', FS([180, 0]), 1000, 1500), entry('F', FS([179, 0]), 1500)]);
     const g = history('G', [entry('G', GS([180, 0]), 1000, 2000), entry('G', GS([-180, 0]), 2000)]);
     const out = repaired(projectOf(fFirst ? [f, g] : [g, f]));

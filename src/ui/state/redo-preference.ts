@@ -40,12 +40,10 @@ export interface RedoPreferenceRegistry<S> {
    */
   preferenceForNextRedo(history: History<S>): CommitPreference | undefined;
   /**
-   * 取り消しで渡す選択の付け替え。確定が頂点を新しい番号へ付け替えた
-   * （頂点の移動・吸着）操作を取り消すと、選んでいる頂点は新しい番号のままでは
-   * 存在しないので選択が外れ、同じ操作をやり直しても選んでいた頂点のうち
-   * 付け替わった分だけ動かなくなる。付け替えを逆向き（新しい番号→旧番号）に
-   * して渡し、選択を旧番号で保つ。付け替えの無い確定・取り消す操作が無いときは
-   * `undefined`。
+   * 取り消し時に渡す選択の付け替え情報。頂点の番号を新しく付け替える確定操作（頂点の移動・吸着）を
+   * 取り消すと、新しい番号のままでは頂点が存在しないため選択が外れ、同じ操作をやり直しても付け
+   * 替わった頂点だけ動かなくなる。そこで付け替えを逆向き（新しい番号→旧番号）にして渡し、選択を
+   * 旧番号で保つ。付け替えがない確定や、取り消す操作がないときは `undefined`。
    */
   preferenceForNextUndo(history: History<S>): CommitPreference | undefined;
 }

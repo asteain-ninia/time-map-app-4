@@ -37,8 +37,8 @@ import {
 import type { MountStore } from './mount/shared';
 
 /**
- * カメラの読み書きインタフェース。実際のレンダラに接続されており、描画と同じ 1 本を使用する
- * （教訓 5.29）。
+ * カメラの読み書きインタフェース。実際のレンダラに接続されており、描画と同じものを使用する（教訓
+ * 5.29）。
  */
 type CameraPorts = Pick<AddHostPorts, 'readCamera' | 'writeCamera' | 'effectiveZoomRange'>;
 
@@ -110,8 +110,8 @@ export function HandleCapNotice(props: HandleCapNoticeProps): null {
     cameraRef,
   ]);
 
-  // ［拡大］の処理。印が表示される位置まで、その地物の頂点を基準点にして動かないようにしながら
-  // 拡大する（handle-cap.ts）。関数の参照を固定する（帯は渡された値の同一性でボタンの差し替えを
+  // ［拡大］の処理。その地物の頂点が動かないように基準点とし、印が表示される位置まで拡大する
+  // （handle-cap.ts）。関数の参照は固定する（通知バーは渡された値の同一性でボタンの差し替えを
   // 判断する）。処理の中では、ボタンを押した時点のストアを読む（教訓 5.6）。
   const zoomUntilShown = useCallback((): void => {
     const ports = cameraRef.current;

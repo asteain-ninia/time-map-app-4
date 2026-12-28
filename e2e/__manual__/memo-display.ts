@@ -39,9 +39,9 @@ function distanceToSegment(p: WorldPos, [a, b]: Segment): number {
 }
 
 /**
- * 録画の外: `year` 年の面情報（末端地物）`leafId` の内側で、輪の辺からいちばん離れた点を選ぶ（輪の外接矩形を
- * 60×60 に刻んだ格子の点から。内側かどうかは輪の全部の辺との交差の数の偶奇で見る）。地図で面を押す所に使う。
- * `clearanceDeg` は、いちばん近い辺までの度。経度の 180 度のまたぎは見ない。
+ * 録画対象外: `year` 年の面情報（末端地物）`leafId` の内側で、輪の辺から最も離れた点を選ぶ（輪の外接矩形を 60
+ * ×60 に分割した格子点から選び、内側かどうかは輪のすべての辺との交差数の偶奇で判定する）。地図で面を押す
+ * 処理に使う。`clearanceDeg` は最も近い辺までの距離（度）。経度 180 度のまたぎは考慮しない。
  */
 export function deepInsidePoint(project: DomainProject, year: number, leafId: string): InsidePick {
   const time = timePointYear(year);
@@ -82,9 +82,9 @@ export function deepInsidePoint(project: DomainProject, year: number, leafId: st
 }
 
 /**
- * 「選んだ地物」の作業メモの末尾に `text` を書き足す（鍵を開けて地物を選んでいること）。節が畳まれていれば見出しを
- * 押して開き、欄を押して Ctrl+End で末尾へ動かしてから 1 文字ずつ打つ。打った後の欄が「元の文＋`text`」であることを
- * 確かめる。`options.label` は欄を押す操作に付く。
+ * 「選んだ地物」の作業メモの末尾に `text` を追記する（鍵を開けて地物を選んでいること）。セクションが
+ * 折りたたまれていれば見出しを押して開き、入力欄をクリックして Ctrl+End で末尾へ移動してから 1 文字ずつ入力する。
+ * 入力後の内容が「元の文＋`text`」であることを確認する。`options.label` は入力欄をクリックする操作に付く。
  */
 export async function appendToMemo(
   ctx: ScenarioContext,
@@ -112,9 +112,10 @@ export async function appendToMemo(
 }
 
 /**
- * 「選んだ地物」の作業メモの節を開き（畳まれていれば見出しを押す）、見出しが欄の上の端に来るまで欄をホイールで送って、
- * 作業メモをできるだけ多く見せる。長い作業メモは欄に収まらないので、`scrollUntilVisible` で本文の全部を
- * 見せようとすると止まる。`options.label` は最初の入力（見出しへ送るか、見出しを押す）に付く。
+ * 「選んだ地物」の作業メモのセクションを開き（折りたたまれていれば見出しを押す）、見出しが欄の上端に来るまで
+ * ホイールでスクロールして、作業メモをできるだけ多く見せる。長い作業メモは欄に収まらないので、`scrollUntilVisible` で
+ * 本文全体を表示しようとすると止まる。`options.label` は最初の入力（見出しへのスクロール、または見出しの押下）に
+ * 付く。
  */
 export async function showMemo(ctx: ScenarioContext, options?: StepOptions): Promise<void> {
   const { page } = ctx;
@@ -181,9 +182,9 @@ const TOGGLE_TEXT: Readonly<Record<KindLabelToggleName, string>> = {
 };
 
 /**
- * 開いている［表示 ▾］の「種別ごとの見え方」で、種別 `kindLabel` の行の［非表示］などを押す。行が見えている所に
- * 無ければ、先に中をホイールで送る。押す前に、ボタンが板の横の幅に収まっていることを確かめる（B340: 行が板より
- * 広がってボタンが板の右の外に隠れた）。押した後のボタンが `on`（押されている）かどうかを確かめる。
+ * 開いている［表示 ▾］の「種別ごとの見え方」で、種別 `kindLabel` の行の［非表示］などを押す。行が表示範囲に
+ * 無ければ、先に中をホイールでスクロールする。押す前に、ボタンがパネルの横幅に収まっていることを確認する（B340:
+ * 行がパネルより広がってボタンが右の外側に隠れた）。押した後のボタンが `on`（押された状態）かどうかを確認する。
  */
 export async function toggleKindLabel(
   ctx: ScenarioContext,

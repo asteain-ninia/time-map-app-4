@@ -31,6 +31,7 @@ import {
   CAL,
   DEFAULT_BASEMAP,
   DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
   singleAnchorHistory,
   squareVertices,
 } from './fixtures';
@@ -79,6 +80,7 @@ function projectWithOrphanHole(): DomainProject {
     histories: [singleAnchorHistory('oh-1', [feature], verts)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -126,6 +128,7 @@ describe('load-time consistency wires ring-hierarchy validation (bug-hunt regres
       histories: [singleAnchorHistory('vh-1', [feature], verts)],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const report = checkConsistency(project, CAL);
     expect(find(report, INCONSISTENCY.RingHierarchyInvalid)).toBeUndefined();

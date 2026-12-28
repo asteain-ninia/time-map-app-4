@@ -16,8 +16,8 @@ import type { ExistenceStatus } from './existence-status';
 import { PROPERTY_STRINGS } from './messages';
 
 /**
- * 「0年 → 2000年、3000年 → 継続中」のように穴を隠さず 1 行にする。`intervals` はその地物が存在する区間（古い順）。
- * どの年にも存在しなければ `undefined`（行ごと出さない）。
+ * 「0年 → 2000年、3000年 → 継続中」のように、存在しない期間を隠さず 1 行にする。`intervals` はその地物が存在する
+ * 区間（古い順）。どの年にも存在しなければ `undefined` を返す（行ごと表示しない）。
  */
 export function existenceLabelOf(intervals: readonly TimeInterval[]): string | undefined {
   if (intervals.length === 0) return undefined;
@@ -30,9 +30,10 @@ export function existenceLabelOf(intervals: readonly TimeInterval[]): string | u
 }
 
 /**
- * 選んでいる地物が、いま見ている年に存在しない理由の文（右の欄の見出しの下）。存在する年と、状態が分からないときは
- * null。終了年で終わった・最初の歴史の錨より前、は今までの文。歴史の錨はあるのに読み取りで存在しない年
- * （`cause` がある）は、理由を言う文にする（終了年が書かれていないのに「終わっています」と言わない）。
+ * 選択中の地物が、いま見ている年に存在しない理由の文言（右の欄の見出しの下に表示する）。存在する年と、状態が
+ * 分からないときは null。終了年で終わった場合や最初の歴史の錨より前の場合は従来どおりの文言とする。
+ * 歴史の錨はあるのに読み取りで存在しない年（`cause` がある）は、理由を示す文言にする（終了年が書かれていないのに
+ * 「終わっています」とは表示しない）。
  */
 export function absentStateText(status: ExistenceStatus): string | null {
   switch (status.kind) {
@@ -67,8 +68,9 @@ export function absentStateText(status: ExistenceStatus): string | null {
 }
 
 /**
- * 存在する年に、いま居る区間がいつ終わるかの文（［○年で終了する］の隣）。終わりが無ければ null。
- * 終了年で終わるなら「○年で終わります」、終了年が無いまま読み取りで存在しなくなるなら理由を言う。
+ * 存在する年に、現在の区間がいつ終わるかの文言（［○年で終了する］の隣）。終わりがなければ null。
+ * 終了年で終わるなら「○年で終わります」、終了年がないまま読み取りで存在しなくなるなら理由を
+ * 表示する。
  */
 export function upcomingEndText(status: ExistenceStatus): string | null {
   if (status.kind !== 'present' || status.endsAt === null) return null;

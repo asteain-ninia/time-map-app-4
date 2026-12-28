@@ -122,9 +122,9 @@ function targetLeaf(): { feature: LeafFeature; store: VertexStore } {
 }
 
 /**
- * 経度 −170°〜170° に広がる横長の面 (緯度は [0,20])。途中に頂点があるので 1 辺はどれも
- * 90 度以下 ―― この面自体は保存できる。だが穴をあけると、集合演算が一直線上に並ぶ途中の
- * 頂点を落とすので、穴と関係の無い外周が「1 本で 340 度」に化ける (N-51)。
+ * 経度 −170°〜170° に広がる横長の面 (緯度は [0,20])。途中に頂点があるので 1 辺はどれも 90
+ * 度以下で、この面自体は保存できる。だが穴をあけると、集合演算が一直線上に並ぶ途中の頂点を
+ * 削除するため、穴と無関係な外周が「1 本で 340 度」になってしまう (N-51)。
  */
 function wideTargetLeaf(): { feature: LeafFeature; store: VertexStore } {
   return leafFrom([
@@ -742,8 +742,8 @@ describe('DrillToolController — rejection surfaces the domain message (教訓 
 
 describe('DrillToolController — 集合演算が消した頂点を挿し直し、横長の面にも穴をあけられる (N-51・B273)', () => {
   it('横長の面にも穴をあけられる（集合演算が消した外周の頂点を挿し直す。B273）', () => {
-    // 集合演算は穴と関係の無い外周の途中の頂点を消し、「1 本で 340 度」の辺にする。元の頂点を
-    // 挿し直すので長い辺は残らず、断られずに確定へ進む。
+    // 集合演算は穴と関係のない外周の途中の頂点を消し、「1 本で 340 度」の辺にする。元の頂点を挿入し
+    // 直すので長い辺は残らず、拒否されずに確定へ進む。
     const h = mountDrill(committed, wideTargetLeaf());
     activateDrill(h.store);
     clickInput(5, 5); // 対象の面を選ぶ (頂点は置かれない)
@@ -763,8 +763,8 @@ describe('DrillToolController — 集合演算が消した頂点を挿し直し�
 
 describe('DrillToolController — フォームの入力を落とさない', () => {
   it('種別ラベルを入れると新しい地物に載る', () => {
-    // 中継が `attributes` と `color` の 2 つだけを取り出していたため、利用者がフォームへ
-    // 入れた種別ラベルが黙って捨てられていた。追加の道具と同じく丸ごと渡す形に揃えた。
+    // 中継処理が `attributes` と `color` の 2 つだけを取り出していたため、利用者がフォームに
+    // 入力した種別ラベルが破棄されていた。追加ツールと同じく、すべてそのまま渡すように揃えた。
     const h = mountDrill();
     activateDrill(h.store);
     selectAndDrawRegion();

@@ -34,9 +34,9 @@ export interface RailTicksProps {
   /** つまみを動かした（割合を確定する）。 */
   readonly onFraction: (fraction: number) => void;
   /**
-   * 矢印キーで 1 目盛りぶん動かす（2026-09-07 の手直し）。`input[type=range]` の
-   * 既定の 1 歩（`step`）は割合なので、**年の切り下げで消えて何も起きなかった** ――
-   * 送りのボタンと同じ「単位 1 つ」を動かす。
+   * 矢印キーで 1 目盛りぶん動かす（2026-09-07 の手直し）。`input[type=range]` の既定の増分
+   * （`step`）は割合なので、**年の切り下げで変化が無くなり何も起きなかった** ―― 送りボタンと同じ
+   * 「単位 1 つ」を動かす。
    */
   readonly onArrowStep: (direction: -1 | 1) => void;
 }
@@ -105,8 +105,9 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
           onPointerDown={onDragStart}
           onChange={(e) => onFraction(Number(e.target.value))}
           onKeyDown={(e) => {
-            // Alt+← は大域の割り当て（時間を戻す）なので、Alt と押した矢印は
-            // ここでは受けない。受けると年が動いたうえで大域も効く（B404）。
+            // Alt+← はグローバルなショートカット（時間を戻す）なので、Alt と一緒に押された
+            // 矢印はここでは処理しない。処理すると年が動いたうえでグローバルなショートカットも動く
+            // （B404）。
             if (e.altKey) return;
             // 矢印は「単位 1 つ」。既定の 1 歩（割合 0.0001）は年に届かず、
             // value が現在時刻から作り直されて元に戻っていた。

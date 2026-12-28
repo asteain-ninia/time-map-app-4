@@ -1,5 +1,5 @@
-// B496: 所属変更・合体（結合）で下位領域を失って消える上位領域の、そのまた上位領域にも、下位領域の無い歴史の錨だけを
-// 残さない。片付けは `affiliation/vacated-aggregates.ts` の `dropVacatedAggregates` 1 本。
+// B496: 所属変更・合体（結合）で下位領域を失って消える上位領域の、さらに上位の領域にも、下位領域の無い歴史の錨だけを
+// 残さない。不要な錨の削除は `affiliation/vacated-aggregates.ts` の `dropVacatedAggregates` に一本化している。
 
 import { describe, expect, it } from 'vitest';
 
@@ -14,7 +14,7 @@ import { asRingId, asVertexId } from '../ids';
 import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { neverExistingRecords } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
 import { collectRawIds } from '../promotion/materialize-over-time';
 import { timePointYear } from '../time/time-point';
@@ -29,6 +29,7 @@ const project = (histories: readonly FeatureHistory[]): DomainProject => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 const leaf = (id: string, specs: readonly { year: number; end?: number; tile: ReturnType<typeof leafTile> }[]): FeatureHistory =>
   history(id, specs.map(({ year, end, tile }) => ({ year, ...(end === undefined ? {} : { end }), features: [tile.feature], vertices: tile.vertices })));

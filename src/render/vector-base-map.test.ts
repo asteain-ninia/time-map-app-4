@@ -144,8 +144,8 @@ describe('bakeVectorBaseMap — 焼き付けの手順', () => {
   });
 
   it('継ぎ目をまたぐ矩形では、矩形にかかる周ごとにパスを塗る', () => {
-    // 経度 100〜260 を 320px に焼く（1 度 = 2px）。SVG の絵は -180〜180 の 1 周ぶんしか無いので、
-    // 180 より東（画像の x = 160 より右）は、次の周の -180〜-100 の絵で埋める。
+    // 経度 100〜260 を 320px に描画する（1 度 = 2px）。SVG の画像は -180〜180 の 1 周分しか
+    // 無いので、180 より東（画像の x = 160 より右）は、次の周の -180〜-100 の画像で埋める。
     const { target, rec } = fakeTarget();
     const prepared = prepareVectorBaseMap(MAP, (d) => ({ d }));
     bakeVectorBaseMap(target, prepared, { lonWest: 100, lonEast: 260, latNorth: 90, latSouth: -90 }, 320, 360);

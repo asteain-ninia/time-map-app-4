@@ -1,4 +1,5 @@
-// 分割・結合・穴あけの画面と同じ確定入口で、検算を毎回行う版と読み直しの一致で省く版を比べる。
+// 分割・結合・穴あけの画面と同じ確定処理の入口で、検算を毎回行う版と、読み直した結果が一致すれば
+// 省く版を比べる。
 import { describe, expect, it, vi } from 'vitest';
 
 import { parentNone } from '../domain/affiliation/decision';

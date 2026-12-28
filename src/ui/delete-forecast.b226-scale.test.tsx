@@ -1,6 +1,6 @@
-// B226 の実際の削除影響一覧の入口を、同じ根で控えあり/無しにして比べる。
-// 通常は小さい材料で和の回数・答えを固定する。GIMOZA_B226_BENCH=1 で 5,000 面×10錨も計測する。
-// 時計は機械によって変わるので閾値に使わない。
+// B226 の実際の削除影響一覧の入口を、同じルートで控えあり／なしにして比較する。通常は小さいデータで
+// 和集合の計算回数と結果を固定する。GIMOZA_B226_BENCH=1 で 5,000 面×10 錨も計測する。実行時間は
+// 環境に依存するため閾値に使わない。
 import { performance } from 'node:perf_hooks';
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ import { aggregate, anchorOf, fid, history, leafTile } from '../domain/deletion/
 import { DELETE_REJECT } from '../domain/deletion/eligibility';
 import { createLeafFeature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
@@ -76,7 +76,7 @@ function material(groups:number, variant:Variant, years:number, cols=100, rows=5
     const f=aggregate('N');
     histories.push({featureId:fid('N'),series:{entries:grids.map((_,k)=>createAnchorEntry(anchorOf('a-N-'+k,[f],[]),timePointYear(1000+k*100),null))}});
   }
-  return {settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories};
+  return {settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories, uiSettings: DEFAULT_UI_SETTINGS};
 }
 
 const target=fid('C-5-5');
@@ -114,8 +114,8 @@ describe('B226: 実際の削除影響一覧と途中の和',()=>{
     const old=measure(root,true),next=measure(root,false);
     expect(next.forecast).toEqual(old.forecast);
     expect(next.view).toEqual(old.view);
-    // judgeDeletion は削除の前との差ではなく、削除後の全断面の違反を列挙する。
-    // 対象と関係のない上位領域の既存の違反を省くことは、この一覧の答えを変えてしまう。
+    // judgeDeletion は削除の前との差ではなく、削除後の全時点の違反を列挙する。対象と関係のない
+    // 上位領域の既存の違反を省くことは、この一覧の結果を変えてしまう。
     expect(next.forecast.impact.verdict).toEqual({
       kind:'rejected',reason:DELETE_REJECT.ReorganizationImpossible,
       featureIds:[target,...Array.from({length:5},()=>fid('other'))],

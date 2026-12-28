@@ -57,8 +57,8 @@ export type DeleteVerdict =
 
 /** 1 つの歴史の錨の地物のうち、`targetId` を上位領域に指しているもの（`targetId` の下位領域）。 */
 export function childRefsInAnchor(features: readonly Feature[], targetId: FeatureId): readonly FeatureId[] {
-  // 自分の系列の錨は通常 1 地物だけ（B58）。参照は記録そのものから読み、同じ錨に親が
-  // 居なくても数える。0・1 件では id の重複も並べ替えも起きないので、森を組む必要がない。
+  // 自分の系列の錨は通常 1 地物だけ（B58）。参照は記録そのものから読み込み、同じ錨に親がなくても
+  // 数える。0・1 件では ID の重複も並べ替えも起きないため、フォレストを構築する必要がない。
   if (features.length <= 1) {
     const feature = features[0];
     return feature?.parentId === targetId ? [feature.id] : [];
@@ -116,9 +116,10 @@ export function judgeDeletion(
   targetId: FeatureId,
   calendar: Calendar,
 ): DeleteVerdict {
-  // 削除の前にどこかの年の記録に載っている地物（対象を除く）。断面に居ない上位領域を指す記録は、その上位領域が
-  // ここに入っていれば壊れた所属と言わない（その年は読む側で最上位と読む。B191）。対象そのものを指す記録は
-  // 削除が外すはずなので、外れていなければ言う。
+  // 削除前にいずれかの年の記録に載っている地物（削除対象を除く）の集合。その年のスナップショットに存在しない
+  // 上位領域を指す記録であっても、その上位領域がこの集合に入っていれば、壊れた所属とはみなさない（その年は読み
+  // 込み側で最上位として扱う。B191）。削除対象そのものを指す記録は削除処理で外れるはずなので、外れていなければ
+  // 報告する。
   const presentInSomeYear = new Set<FeatureId>();
   let existsSomewhere = false;
   for (const h of before) {
@@ -137,7 +138,7 @@ export function judgeDeletion(
   }
 
   const violating: FeatureId[] = [];
-  // 形の検査は、時刻をまたいで下位領域の形が同じ集約地物の判定を使い回す（調べる範囲は同じ）。
+  // 形の検査は、時刻をまたいで下位領域の形が同じ集約地物の判定を再利用する（調べる範囲は同じ）。
   // 束は時刻ごとに 1 つあり、ほとんどの集約地物は隣の時刻と形が変わらない。
   const aggregateShapeMemo = createAggregateShapeMemo();
   for (const slice of existingSlicesAtStarts(after, calendar)) {
@@ -156,9 +157,4 @@ export function judgeDeletion(
     };
   }
   return { kind: DELETE_VERDICT.Allowed };
-}
-
-/** True iff the verdict permits deletion. */
-export function isDeletable(verdict: DeleteVerdict): boolean {
-  return verdict.kind === DELETE_VERDICT.Allowed;
 }

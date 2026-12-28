@@ -33,8 +33,8 @@ export function isWorldLatitude(lat: number): boolean {
 }
 
 /**
- * 緯度を世界の範囲へ切り詰める。記録に残らない値だけに使い、頂点の座標には使わない。
- * カメラの中心緯度を切り詰める `render/camera.ts` の `clampLat` と、測量の端点を範囲内に収める
+ * 緯度を世界の範囲へ切り詰める。記録に残らない値だけに使い、頂点の座標には使わない。カメラの
+ * 中心緯度を切り詰める `render/camera.ts` の `clampLat` と、測量の端点を範囲内に収める
  * `domain/survey/survey-state.ts` がこの関数を呼ぶ。境界の値（±90）はこのモジュールで 1 か所だけ
  * 定義する。
  */

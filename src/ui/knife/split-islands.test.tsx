@@ -1,5 +1,5 @@
-// 飛び地のある国を線で分け、画面と同じ束ねで確定する（B69）。線が通らない島も、行き先を変えた島も、隣と頂点を共有したまま、
-// 隣のより新しい年の歴史の錨と上位領域が正しく続くことを見る。
+// 飛び地のある国を線で分割し、画面と同じ確定処理で確定する（B69）。線が通らない島も、行き先を変えた島も、隣と頂点を
+// 共有したまま、隣のより新しい年の歴史の錨と上位領域が正しく続くことを確認する。
 import { describe, expect, it } from 'vitest';
 
 import { type LeafFeature, referencedVertexIds } from '../../domain/feature';
@@ -20,7 +20,10 @@ const KEPT = verts([['k0', 30, 2], ['k1', 33, 2], ['k2', 33, 9], ['k3', 30, 9]])
 
 const CHILD = verts([['s0', -20, 0], ['s1', -15, 0], ['s2', -15, 10], ['s3', -20, 10]]);
 
-/** 本土と 2 つの島を持つ国（上位領域 P の下。`directDomain` なら、子を持つ P の直轄領。`renamed` なら 1400 年に名前だけ変える）と、それぞれの島の東の辺を共有する隣。隣は 1400 年に東の辺を動かす。 */
+/**
+ * 本土と 2 つの島を持つ国（上位領域 P の下。`directDomain` なら、下位領域を持つ P の直轄領。`renamed` なら 1400 年に
+ * 名前だけ変える）と、それぞれの島の東の辺を共有する隣の地物。隣の地物は 1400 年に東の辺を動かす。
+ */
 function world({ directDomain = false, renamed = false } = {}): DomainRoot {
   const country: LeafFeature = {
     ...leafOf('国', RINGS.本土, { parent: 'P', directDomain }),

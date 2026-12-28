@@ -1,5 +1,5 @@
-// 世界の全部を土地に持つ面（B660）を、App の画面から作って編集する。結合・元に戻す・保存と開き直し・選択・［穴・飛び地］・
-// ［ほかの錨から項目を写す］を通し、確定のたびに不整合の検査を見る。
+// 世界の全部を土地に持つ面（B660）を、App の画面から作って編集する。結合・元に戻す・保存と開き直し・選択・［穴・飛び
+// 地］・［ほかの錨から項目を写す］を通し、確定のたびに不整合の検査を確認する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

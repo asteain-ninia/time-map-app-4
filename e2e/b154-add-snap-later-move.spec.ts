@@ -147,7 +147,8 @@ test.describe('B154 — 追加で吸着した角が後の年に動いても、�
       await page.getByTestId('add-complete').click();
       await page.getByTestId('add-name').fill('乙');
       await page.getByTestId('add-save').click();
-      // 直す前は 3000 年に甲の角が乙へ食い込んで板が出た。今は乙の角も一緒に動くので、共有した辺が傾くだけで重ならない。
+      // 修正前は 3000 年に甲の角が乙へ食い込んで競合解決の画面が表示された。今は乙の角も一緒に動くので、共有した辺が
+      // 傾くだけで重ならない。
       await expect(page.getByTestId('add-property-form')).toHaveCount(0);
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
       const idB = (await page.getByTestId('app-active-feature').innerText()).trim();
@@ -156,7 +157,8 @@ test.describe('B154 — 追加で吸着した角が後の年に動いても、�
       expect(byId(bAt2000, corner.id)).toEqual(corner);
       expect(byId(bAt2000, lowerRight.id)).toEqual(lowerRight);
       await jumpToYear(page, 3000);
-      // 3000 年の甲の角は動いたまま（元の位置に戻って見えない）。乙も同じ id を動いた座標で引く。右下の角は動かない。
+      // 3000 年の甲の角は動いたまま（元の位置に戻って見えない）。乙も同じ id で取得すると動いた座標になる。右下の角は
+      // 動かない。
       expect(byId(await verts(page, idA), corner.id)).toEqual(moved);
       const bAt3000 = await verts(page, idB);
       expect(byId(bAt3000, corner.id)).toEqual(moved);

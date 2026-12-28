@@ -97,8 +97,8 @@ export function ownRingsOf(entries: readonly AnchorEntry[], id: FeatureId): read
 }
 
 /**
- * 地物の自分の記録 `records` の輪を、`at` に近い年から並べる: `at` 以前の記録を新しい順に、次に `at` より後の記録を古い順に。
- * 始まりが同じ記録（この編集で組み直した記録と、その前の記録）は、並びで後のものが先。
+ * 地物自身の記録 `records` の輪を、`at` に近い年から並べる: `at` 以前の記録を新しい順に、次に `at` より後の記録を古い
+ * 順に。始まりが同じ記録（この編集で組み直した記録と、その前の記録）は、並びで後ろのものを優先する。
  */
 export function ownRingsAround(records: readonly RingsAt[], at: TimePoint, calendar: Calendar): readonly PriorRing[] {
   const sorted = records
@@ -112,8 +112,8 @@ export function ownRingsAround(records: readonly RingsAt[], at: TimePoint, calen
 }
 
 /**
- * 組み直す前の輪の候補 `groups` を、前の組から先に当てる 1 つの並びにする。前の組の輪を引き継いだ輪は、後の組を見ない。
- * 同じ id の輪が 2 つ以上あれば（同じ輪の、別の年の形）、先に出てきた 1 つだけを使う。
+ * 組み直す前の輪の候補 `groups` を、前の組から順に割り当てる 1 つの並びにする。前の組の輪を引き継いだ輪は、後の組は
+ * 参照しない。同じ id の輪が 2 つ以上あれば（同じ輪の別の年の形）、先に出てきた 1 つだけを使う。
  */
 export function ringsInOrder(...groups: readonly (readonly PriorRing[])[]): readonly PriorRing[] {
   const seen = new Set<RingId>();
@@ -130,13 +130,16 @@ export function ringsInOrder(...groups: readonly (readonly PriorRing[])[]): read
 const insideOf = ({ coords, circling }: RawRing): Land =>
   circling === undefined ? { kind: 'planar', shape: [[coords]] } : { kind: 'world', shape: [{ outer: circling, holes: [] }] };
 
-/** 組み直した輪が、ほかの年の輪が囲む所 `other` と重なる所を囲むか。`other` が読めなければ、重ならないと答える。 */
+/**
+ * 組み直した輪が、ほかの年の輪の領域 `other` と重なる範囲を囲むか。`other` が読めなければ、重ならないものとして
+ * 扱う。
+ */
 const enclosesSameLand = (ring: RawRing, other: Land | undefined): boolean =>
   other !== undefined && landsShareLand(insideOf(ring), other);
 
 /**
- * 組み直した輪 `raws`（どれも新しい id を持つ）に、組み直す前の輪 `prior` の id を残す（このモジュールの頭の決まり）。
- * 入れ子に組む前に掛けるので、親の輪の参照は付いてくる。並びは変えない。
+ * 組み直した輪 `raws`（どれも新しい id を持つ）に、組み直す前の輪 `prior` の id を引き継ぐ（このモジュールの先頭の
+ * 規約）。入れ子に組む前に適用するので、親の輪の参照も保たれる。並び順は変えない。
  */
 export function keepRingIds(raws: readonly RawRing[], prior: readonly PriorRing[]): readonly RawRing[] {
   const priorAt = new Map<string, number[]>();
@@ -174,7 +177,8 @@ export function keepRingIds(raws: readonly RawRing[], prior: readonly PriorRing[
     if (kept.has(link.raw) || taken.has(id)) continue;
     if (otherYear !== undefined) {
       const ring = raws[link.raw]!;
-      // 頂点の組が同じ普通の輪は、囲む所も同じとみなす。一周の輪は、同じ頂点でも囲む極が反対のことがある。
+      // 頂点の組が同じ通常の輪は、囲む範囲も同じとみなす。一周の輪は、同じ頂点でも囲む極が
+      // 反対になることがある。
       const sameLand = link.same && ring.circling === undefined && !otherYear.circling;
       if (!sameLand && !enclosesSameLand(ring, otherYear.inside())) continue;
     }

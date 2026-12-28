@@ -34,8 +34,6 @@ const fakeResult: SplitResult = {
     { area: [[[c(5, 0), c(7, 0), c(7, 10), c(5, 10)]]] },
     { area: [[[c(7, 0), c(10, 0), c(10, 10), c(7, 10)]]] },
   ],
-  sideA: { area: [[[c(0, 0), c(5, 0), c(5, 10), c(0, 10)]]] },
-  sideB: { area: [[[c(5, 0), c(7, 0), c(7, 10), c(5, 10)]]] },
   edgeCuts: [],
 };
 

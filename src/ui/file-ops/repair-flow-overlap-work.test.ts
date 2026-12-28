@@ -8,7 +8,7 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, CAL } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, CAL } from '../../domain/persistence/fixtures';
 import { INCONSISTENCY, REPAIR_OPTION, checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -47,7 +47,8 @@ function history(id: string, lon: number, lat: number, start: number): FeatureHi
 }
 
 function fixture(manyDates: boolean) {
-  // 互いには離れた組。背景の重なりを残す選択にして、修復で次の行に進んでも高価な組が残る。
+  // 互いに離れた組。背景の重なりを残す選択にし、修復で次の行に進んでも処理負荷の高い組が
+  // 残るようにする。
   const background = Array.from({ length: BACKGROUND_PAIRS }, (_, i) => [
     history(`keep-${i}-a`, -80 + i * 4, -8, 0),
     history(`keep-${i}-b`, -79.5 + i * 4, -7.7, 0),
@@ -65,6 +66,7 @@ function fixture(manyDates: boolean) {
     histories: [...background, ...groups.flatMap(({ a, b, c }) => [a, b, c])],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   return { project, after: [...background, ...groups.flatMap(({ a, c }) => [a, c])] };
 }

@@ -29,8 +29,8 @@ function autoLines(root: DomainRoot, target: string): readonly string[] {
 }
 
 /**
- * 上位領域 P の下位領域が年ごとに入れ替わる根。`spans` は下位領域ごとの、P の下に居る区間（終わりの無い区間は
- * null）。P の記録は、下位領域の顔ぶれが変わる年ごとに書く。
+ * 上位領域 P の下位領域が年ごとに入れ替わるルートデータ。`spans` は下位領域ごとに P に所属する区間
+ * （終わりのない区間はnull）。P の記録は、下位領域の構成が変わる年ごとに作成する。
  */
 function relay(spans: Readonly<Record<string, readonly (readonly [number, number | null])[]>>): DomainRoot {
   const ids = Object.keys(spans);

@@ -208,8 +208,9 @@ test.describe('増分 3 の手直し — 実アプリで固定する', () => {
         const value = await select.inputValue();
         await page.getByTestId('add-name').fill(name);
         await page.getByTestId('add-save').click();
-        // 保存は 1 コマ遅れて走る（B39 の進行表示）。素性欄が閉じる（＝保存が走り終えた）のを
-        // 待たないと、次の手（最後の Ctrl+S）が子の確定より先に走り、保存ファイルに子が居ない。
+        // 保存は 1 フレーム遅れて実行される（B39 の進行表示）。素性欄が閉じる（＝保存が完了する）
+        // のを待たないと、次の操作（最後の Ctrl+S）が子の確定より先に実行され、保存ファイルに子が
+        // 含まれない。
         await expect(page.getByTestId('add-property-form')).toHaveCount(0);
         await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
         return { value, options };
@@ -252,8 +253,8 @@ test.describe('増分 3 の手直し — 実アプリで固定する', () => {
     }
 
     // 1 人目の確定で親は集約地物 ＋ 直轄領になる（B39。所有者の裁定 2026-11-03）。直轄領は上位領域の候補に
-    // 出ないので、2 人目の既定も親のまま。開き直しても修復を聞かれないことと、平らな形は
-    // `e2e/b39-nest-flat.spec.ts` が固定する。ここでは既定と書き出しの側までを固定する。
+    // 出ないので、2 人目の既定も親のまま。開き直しても修復の確認が出ないことと、平らな形は
+    // `e2e/b39-nest-flat.spec.ts` が固定する。ここでは既定と書き出しの側までを確認する。
   });
 
   test('D1: 作図中に年を動かすと確認が出て、答えるまで年は動かない', async () => {
@@ -284,9 +285,9 @@ test.describe('増分 3 の手直し — 実アプリで固定する', () => {
         '移動しました',
       );
 
-      // 「続ける」＝下書きを残す（年はもう戻っているので何も起きない）。**板は閉じた
-      // ままでなければならない** ―― 年を戻したこと自体を見張りが新しい変化と読むと、
-      // 板が開き直って年が 0 ⇄ 1500 を往復し、「捨てる」以外に抜け道が無くなる（実測 r2d）。
+      // 「続ける」＝下書きを残す（年はもう戻っているので何も起きない）。**確認画面は
+      // 閉じたままでなければならない** ―― 年を戻したこと自体を監視処理が新しい変化と判定すると、
+      // 確認画面が開き直って年が 0 ⇄ 1500 を往復し、「捨てる」以外に抜け道が無くなる（実測 r2d）。
       await page.getByTestId('add-draft-discard-no').click();
       await expect(confirm).toBeHidden();
       await expect(page.getByTestId('timeline-current')).toHaveText('0年');

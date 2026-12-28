@@ -18,6 +18,7 @@ import { serialize, manifestToProject, projectsEqual, parseManifest, PARSE_OUTCO
 import { featureByIdAt, verticesAt } from '../src/ui/live-lookup';
 import type { DomainRoot } from '../src/ui/consistency-context';
 import type { FeatureSnapshot } from '../src/domain/editing/edit-flow';
+import { DEFAULT_UI_SETTINGS } from '../src/domain/persistence/fixtures';
 
 const cal = getCalendar('gregorian');
 const featureId = asFeatureId('P');
@@ -28,6 +29,7 @@ const empty = (): DomainRoot => ({
   histories: [],
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 function sample(size: number): DomainRoot {

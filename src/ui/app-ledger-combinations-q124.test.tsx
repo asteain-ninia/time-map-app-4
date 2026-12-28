@@ -73,6 +73,72 @@ async function deleteRow(app: AppBench, id: string) {
 }
 
 describe('第124: 一覧の組合せ探索', () => {
+  it('B1107: 存在しない期間と年による上位領域の変更をまたいで、一覧は実際にある選択行だけを指す', async () => {
+    const west = leafTile('a', 0, 0, 4, 4, 'w');
+    const east = leafTile('a', 0, 0, 4, 4, 'e');
+    const b = leafTile('b', 10, 0, 4, 4);
+    const app = await setup({ ...buildEmptyProject(), histories: [
+      history('w', [{ year: 1000, features: [withName(aggregate('w'), '西')], vertices: [] }]),
+      history('e', [{ year: 1000, features: [withName(aggregate('e'), '東')], vertices: [] }]),
+      history('a', [
+        { year: 1000, end: 1200, features: [withName(west.feature, '港')], vertices: west.vertices },
+        { year: 1300, features: [withName(east.feature, '新港')], vertices: east.vertices },
+      ]),
+      history('b', [{ year: 1000, features: [withName(b.feature, '港')], vertices: b.vertices }]),
+    ] });
+    await app.click('list-shape-tree');
+    await filter(app, '港');
+    await app.click('feature-list-item-a');
+    await app.click('ledger-mark-a');
+    await app.click('ledger-mark-b');
+    const list = screen.getByTestId('ledger-scroller');
+    list.focus();
+    expect(list).toHaveAttribute('aria-activedescendant', 'ledger-row-a');
+    expect(app.text('parent-value')).toBe('西');
+    expect(app.store.getState().ledger.marked.size).toBe(2);
+    await app.moveTo(1250);
+    expect(selected(app)).toBe('a');
+    expect(app.has('property-absent')).toBe(true);
+    expect([...app.store.getState().ledger.marked]).toEqual(['b']);
+    expect(app.has('ledger-row-a')).toBe(false);
+    expect(list).not.toHaveAttribute('aria-activedescendant');
+    await app.moveTo(1350);
+    expect(selected(app)).toBe('a');
+    expect(app.text('property-title-name')).toBe('新港');
+    expect(app.text('parent-value')).toBe('東');
+    expect(list).toHaveAttribute('aria-activedescendant', 'ledger-row-a');
+    expect(screen.getByTestId('ledger-row-a')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('ledger-mark-a')).not.toBeChecked();
+    expect(screen.getByTestId('ledger-mark-b')).toBeChecked();
+    expect(list).toHaveFocus();
+  });
+
+  it('B1106: 通史で焦点のある行が改名の取り消しで消えても、矢印で残った行へ移れる', async () => {
+    const app = await setup();
+    await app.moveTo(1000);
+    await app.click('feature-list-item-a');
+    fireEvent.doubleClick(screen.getByTestId('feature-list-item-a'));
+    const input = screen.getByTestId('ledger-name-input-a');
+    fireEvent.change(input, { target: { value: 'ビー' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await app.flush();
+    await app.click('list-mode-history');
+    await filter(app, 'ビー');
+    expect(historyRows()).toEqual(['anchor-a-0', 'anchor-b-0']);
+    await app.key('ArrowDown', { code: 'ArrowDown' });
+    expect(screen.getByTestId('event-list-item-anchor-a-0')).toHaveFocus();
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(historyRows()).toEqual(['anchor-b-0']);
+    expect(selected(app)).toBe('a');
+    expect(screen.getByTestId('ledger-scroller')).toHaveFocus();
+    await app.key('ArrowDown', { code: 'ArrowDown' });
+    expect(screen.getByTestId('event-list-item-anchor-b-0')).toHaveFocus();
+    expect(selected(app)).toBe('a');
+    await app.key('y', { ctrlKey: true, code: 'KeyY' });
+    expect(historyRows()).toEqual(['anchor-a-0', 'anchor-b-0']);
+    expect(screen.getByTestId('event-list-item-anchor-b-0')).toHaveFocus();
+  });
+
   it('現在時刻の名前・種別を年替えと階層・一覧の切替で照合する', async () => {
     const app = await setup();
     const before = serialize(state(app));

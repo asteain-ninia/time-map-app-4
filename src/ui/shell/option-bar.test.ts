@@ -125,8 +125,8 @@ describe('OptionBarStore — registerOptionSlot（設定欄の差し込み口）
     store.registerOptionSlot('depth', 'depth-v1');
     expect(store.get().slots.map((s) => s.id)).toEqual(['snap', 'depth']);
 
-    // 増分 3 で直した: 差し替えても **並び順は最初に入れた場所のまま**（末尾へ回さない）。
-    // 回すと、中身が更新されるたびに設定欄の部品が左右へ飛ぶ。
+    // 増分 3 で修正: 差し替えても **並び順は最初に入れた場所のまま**（末尾へ移動しない）。末尾へ
+    // 移動すると、中身が更新されるたびに設定欄の部品の位置が左右に変わる。
     store.registerOptionSlot('snap', 'snap-v2');
     const slots = store.get().slots;
     expect(slots.map((s) => s.id)).toEqual(['snap', 'depth']);
@@ -172,9 +172,8 @@ describe('OptionBarStore — registerOptionSlot（設定欄の差し込み口）
   });
 
   it('同じ id・同じ node の登録し直しでは通知が飛ばず、スナップショットも据え置かれる', () => {
-    // 道具が毎レンダー同じ部品を押し込んでも、購読者（OptionBar）を動かさないこと。
-    // ここで通知すると `useSyncExternalStore` が再レンダーし、描画中に登録する経路では
-    // 無限ループになる。
+    // 道具が毎レンダー同じ部品を登録しても、購読者（OptionBar）を更新しないこと。ここで通知すると
+    // `useSyncExternalStore` が再レンダーし、描画中に登録する経路では無限ループになる。
     const store = new OptionBarStore();
     const node = 'snap-node';
     const listener = vi.fn();
@@ -269,11 +268,12 @@ describe('OptionBarStore.registerOptionSlot — 並び順（増分 3 で見つ�
     expect(store.get().slots[0]?.node).toBe('A2');
   });
 
-  // ここから下が **実際に起きる順序**。上の 2 本は「外さずに登録し直す」しか見ていないので、
-  // 並び順キーが無くても（配列の中でその場で差し替えるだけでも）緑になってしまう。
-  // 本物の経路では、同じ effect の依存が変わると React は「後片付け → 再実行」の順に走らせる。
-  // つまり登録し直す瞬間には古い後片付けが**先に**スロットを外し終えていて、新しい登録から
-  // 見ると配列にその id は載っていない。だから「その場で差し替える」分岐は一度も通らない。
+  // ここから下が **実際に起きる順序**。上の 2 件は「外さずに登録し直す」場合しか
+  // 検証していないため、並び順キーがなくても（配列内でその場で差し替えるだけでも）テストが
+  // 通ってしまう。実際の経路では、同じ effect の依存値が変わると React はクリーンアップのあとに
+  // 再実行する。そのため再登録の時点では古いクリーンアップが**先に**スロットを外し終えており、
+  // 新しい登録の時点では配列にその id が含まれていない。したがって「その場で差し替える」分岐は
+  // 一度も通らない。
 
   it('外してから登録し直しても、元の場所へ戻る（後片付けを挟む本物の順序）', () => {
     const store = new OptionBarStore();

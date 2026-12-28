@@ -1,5 +1,5 @@
-// 重なりの解決の削りの守り — 点の打ち直しが効かない形を、読み直しの面積の検算が確定前に断る。
-// いまの実装では断りに届く形を作れないので、打ち直しを差し替える（§5.41）。
+// 重なりの解決における削りの保護 — 点の打ち直しが効かない形は、読み直し時の面積検算で確定前に
+// 拒否する。現在の実装では拒否される形を作れないため、打ち直し処理を差し替える（§5.41）。
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -16,6 +16,7 @@ import { createVertex } from '../domain/vertex';
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 vi.mock('../domain/geo/long-edge', async (importOriginal) => {
   const real = await importOriginal<typeof import('../domain/geo/long-edge')>();
@@ -58,6 +59,7 @@ describe('打ち直しが効かないとき', () => {
         autoColorDefault: true,
       },
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     let n = 0;
     const binding = createLiveAddBinding({

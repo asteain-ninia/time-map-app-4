@@ -159,7 +159,8 @@ function checkSequence(steps: readonly Step[], seen: Seen): void {
         const again = prepare(other, step, i);
         expect(again === undefined).toBe(done === undefined);
         if (done === undefined || again === undefined) return;
-        // 聞かれる重なり（地物の組と年）も同じ。記録の結果が同じでも、開き直すと聞かれる年が増える壊れ方がある（B639）。
+        // 競合解決を求められる重なり（地物の組と年）も同じ。記録の結果が同じでも、開き直すと確認される年が増える
+        // 不具合がある（B639）。
         expect(again.asked).toEqual(done.asked);
         if ((done.asked?.length ?? 0) > 0) seen.resolved++;
         // 自動配色は確定の入口が足すので、足す前どうしを比べる。

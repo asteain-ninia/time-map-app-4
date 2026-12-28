@@ -34,12 +34,12 @@ export interface MergeCandidate {
 }
 
 /**
- * `candidateId` が結合の結果地物の上位領域になれるか (FR-52)。結合対象のそれぞれについて、所属変更の候補と同じ
- * 述語 {@link isLegalNewParent} を当て、最初に断られた理由を返す (結果地物は結合対象の全部を引き継ぐので、
- * どの対象にとっても合法な上位領域でなければならない)。`forest` は対象時間の切り口から組んだもの。
- * `descendantsOf` は結合対象ごとの下位領域の集合 (一覧を算出するときに一度だけ数えて渡す。省略時は内部で数える)。
- * 候補の一覧 ({@link allowedMergeParentCandidates}) と提案の組み立ての確定前検証 (`proposal.ts`) が同じ 1 本を
- * 使う (教訓 5.26)。
+ * `candidateId` が結合の結果地物の上位領域になれるかを判定する (FR-52)。結合対象のそれぞれに、所属変更の候補と
+ * 同じ述語 {@link isLegalNewParent} を適用し、最初に不可となった理由を返す (結果地物は結合対象のすべてを引き
+ * 継ぐため、どの対象にとっても有効な上位領域でなければならない)。`forest` は対象時間の時点から組み立てたもの。
+ * `descendantsOf` は結合対象ごとの下位領域の集合 (一覧の算出時に一度だけ求めて渡す。省略時は内部で求める)。
+ * 候補一覧 ({@link allowedMergeParentCandidates}) と提案作成時の確定前検証 (`proposal.ts`) が同じ関数を使う (教訓
+ * 5.26)。
  */
 export function mergeParentVerdict(
   forest: Forest,
@@ -57,8 +57,8 @@ export function mergeParentVerdict(
 /** 親候補 1 件: 候補と、その年に存在するか。 */
 export interface MergeParentCandidate extends MergeCandidate {
   /**
-   * その年に存在しない集約地物か（記録はあるが下位領域が居ない。地図・一覧には出ない）。選んで確定すると結果地物を
-   * 下位領域に得るので、合体した年から存在する。
+   * その年に存在しない集約地物かどうか（記録はあるが下位領域が存在しない。地図・一覧には表示されない）。選んで
+   * 確定すると結果地物を下位領域に持つため、合体した年から存在する。
    */
   readonly absent: boolean;
 }
@@ -96,10 +96,10 @@ export function allowedMergeParentCandidates(
 }
 
 /**
- * プロパティ引き継ぎ元候補列挙 (公開する主関数の一つ): 結合対象のうちプロパティ引き
- * 継ぎ元として選べる地物を列挙する (FR-52)。結合対象すべてが引き継ぎ元になりうる
- * (末端・集約・継続下位を問わない: プロパティは名称・色・種別ラベル・存在期間であり
- * 種別に依らない)。対象集合に存在しない ID は除外する。
+ * プロパティ引き継ぎ元の候補列挙（公開する主関数の 1 つ）: 結合対象のうちプロパティ引き継ぎ元として
+ * 選べる地物を列挙する (FR-52)。結合対象はすべて引き継ぎ元になりうる（末端・集約・継続下位を
+ * 問わない。プロパティは名称・色・種別ラベル・存在期間であり、種別に依らない）。対象集合に
+ * 存在しない ID は除外する。
  */
 export function propertyInheritCandidates(
   features: readonly Feature[],

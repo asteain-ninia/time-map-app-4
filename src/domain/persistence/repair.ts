@@ -83,9 +83,10 @@ export const REPAIR_OPTION = {
    */
   MaterializeDirectDomain: 'materialize-direct-domain',
   /**
-   * 形状保持規則違反（子を持つ末端）→ **そのまま残して読み込む**（記録を何も変えない。2026-10-04、
-   * B39 の再検証 3-1）。分け残しを作る修復で解けない形（幾何が解けない・面積が合わない）でも、
-   * 読み込みを止めず、親を消さずに開ける道を残す。読み込んだあとに件数を知らせる。
+   * 形状保持規則違反（子を持つ末端地物）→ **そのまま残して読み込む**（記録を何も変えない。
+   * 2026-10-04、B39 の再検証 3-1）。分け残しを作る修復で解決できない場合（幾何が解けない・面積が
+   * 合わない）でも、読み込みを止めず、親を消さずに開けるようにする。読み込んだあとに件数を
+   * 通知する。
    */
   KeepLeafWithChildren: 'keep-leaf-with-children',
   /**
@@ -105,8 +106,8 @@ export const REPAIR_OPTION = {
    */
   KeepDirectDomainWithoutParent: 'keep-direct-domain-without-parent',
   /**
-   * 共有頂点でつながっていない境（座標が同じで id が違う頂点・T 字の継ぎ目）→ **そのまま残して読み込む**
-   * （記録を何も変えない）。直し方の所有者の答えが無いので、知らせるだけの選択肢 1 つにしてある。
+   * 共有頂点でつながっていない境界（座標が同じで id が違う頂点・T 字の継ぎ目）→ **そのまま残して読み込む
+   * **（記録を何も変えない）。直し方について所有者の答えが無いため、知らせるだけの選択肢 1 つにしてある。
    */
   KeepUnsharedSeam: 'keep-unshared-seam',
   /** リング階層不整合（穴の親不在・包含/交差違反など）→ 当該地物を除外する。 */
@@ -118,9 +119,9 @@ export const REPAIR_OPTION = {
   /** 孤立した歴史（所有地物が全スナップショットに不在）→ 当該歴史を除外する。 */
   DropOrphanHistory: 'drop-orphan-history',
   /**
-   * 孤立した歴史 → **中に居る地物ごとに系列を起こす**（中身を捨てない救済。司令塔の決定 (3)）。
-   * 持ち主が居なくなった歴史でも、その錨には子や孫の記録がそのまま残っていることが多い。
-   * 中身を捨てると実データで数十件の地物が丸ごと消えるので、こちらを既定にする。
+   * 孤立した歴史 → **中に含まれる地物ごとに系列を作成する**（中身を捨てない救済。司令塔の決定
+   * (3)）。持ち主がなくなった歴史でも、その錨には子や孫の記録がそのまま残っていることが多い。中身を
+   * 捨てると実データで数十件の地物が丸ごと消えるので、こちらを既定にする。
    */
   MaterializeOrphanHistory: 'materialize-orphan-history',
   /** 同一地物を所有する重複した歴史 → 先頭のみ残し、重複分を除外する。 */
@@ -128,10 +129,10 @@ export const REPAIR_OPTION = {
   /** 共有頂点の座標が同じ年の記録どうしで食い違う → その年の間だけ、正とする版へ揃える（B72）。 */
   ReconcileVertexCoordinate: 'reconcile-vertex-coordinate',
   /**
-   * 系列の持ち主ではない地物が錨に載っている（B58）→ **その地物ごとの系列へ移す**（選択肢 1 つで既定）。
-   * 同じ年の記録がその地物の系列にもあって中身が食い違うときは、そちらを残し、上位領域の歴史の錨の中の記録は
-   * 捨てる。本体は揃える関数（`affiliation/own-series.ts` の `liftRecordsToOwnSeries`）。
-   * 開くときに板を出さずに当てる選択肢（{@link AUTO_APPLY_REPAIR_OPTIONS}）。
+   * 系列の持ち主ではない地物が錨に含まれている（B58）→ **その地物ごとの系列へ移す**（選択肢 1 つで既定）。
+   * 同じ年の記録がその地物の系列にもあって内容が食い違うときは、そちらを残し、上位領域の歴史の錨の中の記録は
+   * 捨てる。本体は `affiliation/own-series.ts` の `liftRecordsToOwnSeries`。開くときに確認画面を出さずに
+   * 自動適用する選択肢（{@link AUTO_APPLY_REPAIR_OPTIONS}）。
    */
   MoveRecordsToOwnSeries: 'move-records-to-own-series',
 } as const;
@@ -164,7 +165,7 @@ const LABELS: Readonly<Record<RepairOptionId, string>> = {
   [REPAIR_OPTION.DropOverlappingFeature]: PERSISTENCE_MESSAGES.repairDropOverlappingFeature,
   [REPAIR_OPTION.NormalizeSeries]: PERSISTENCE_MESSAGES.repairNormalizeSeries,
   [REPAIR_OPTION.DropOrphanHistory]:
-    // 「空のタイムライン」と呼んでいたが、持ち主が居ないだけで中には地物の記録が残っている
+    // 「空のタイムライン」と呼んでいたが、持ち主がいないだけで中には地物の記録が残っている
     // （中身のある歴史を「空」と言うのは事実と違う）。本体の取り込みで言い直した。
     PERSISTENCE_MESSAGES.repairDropOrphanHistory,
   [REPAIR_OPTION.MaterializeOrphanHistory]:
@@ -190,10 +191,10 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
     case INCONSISTENCY.MissingVertexReference:
       return [opt(REPAIR_OPTION.DropFeatureWithMissingVertex)];
     case INCONSISTENCY.TreeTopology:
-      // dangling-parent は、指す上位領域がどの年にも存在しない形だけになった（その年だけ存在しない形は食い違いで
-      // ない。B191）ので、全部の年で最上位にする。
-      // どの年にも存在しない直轄領は、そのまま残すのを既定にする（記録を消さない）。最上位にする方法は出さない
-      // （直轄領は上位領域の土地の残りで、最上位の直轄領は無い）。
+      // dangling-parent は、指す上位領域がどの年にも存在しない場合だけになった（その年だけ存在しない場合は食い
+      // 違いではない。B191）。そのため、全部の年で最上位にする。どの年にも存在しない直轄領は、そのまま残すのを
+      // 既定とする（記録を消さない）。また、最上位にする方法は提示しない（直轄領は上位領域の土地の残りであり、
+      // 最上位の直轄領は存在しないため）。
       if (inc.detail === NEVER_EXISTS_DETAIL.DirectDomain) {
         return [opt(REPAIR_OPTION.KeepDirectDomainWithoutParent), opt(REPAIR_OPTION.DropTopologyFeature)];
       }
@@ -217,9 +218,9 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
         ];
       }
       // どの年にも下位領域の無い集約地物は「そのまま残す」だけ（所有者の裁定 2026-11-03「読み込みから除外は
-      // 要らない。選べるのは『そのまま残す』か『末端地物にする』」。末端地物にするは、形の出どころが決まって
-      // いない。`docs/現状.md` の B151）。下位領域の居ない年だけの集約地物は、その年に存在しないだけなので行に
-      // ならない（問 2）。
+      // 要らない。選べるのは『そのまま残す』か『末端地物にする』」。「末端地物にする」は、形の出どころが
+      // 決まっていない。`docs/現状.md` の B151）。下位領域が無い年だけの集約地物は、その年に
+      // 存在しないだけなので行にならない（問 2）。
       if (inc.detail === NEVER_EXISTS_DETAIL.Aggregate) {
         return [opt(REPAIR_OPTION.KeepEmptyAggregate)];
       }
@@ -251,8 +252,8 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
     case INCONSISTENCY.VertexCoordinateDivergence:
       return [opt(REPAIR_OPTION.ReconcileVertexCoordinate)];
     case INCONSISTENCY.ForbiddenSharedVertex:
-      // 頂点を共有できない組（線情報と面情報、点情報とほかの地物）は、報せるだけで直し方を持たない
-      // （2026-12-10 の所有者の決定）。
+      // 頂点を共有できない組み合わせ（線情報と面情報、点情報とほかの地物）は、知らせるだけで直し
+      // 方は無い（2026-12-10 の所有者の決定）。
       return [];
     case INCONSISTENCY.RecordOutsideOwnSeries:
       return [opt(REPAIR_OPTION.MoveRecordsToOwnSeries)];
@@ -323,8 +324,8 @@ function dropFeatures(project: DomainProject, ids: readonly FeatureId[]): Domain
           // clear a parentId that points at a dropped feature, else a dangling 上位領域参照
           // remains and the repaired project still fails validation.
           const kept = before.features.filter((f) => !drop.has(f.id));
-          // 地物を除いた錨では、除いた地物だけが引いていた頂点の体も一緒に除く（B40。削除と同じ
-          // 規則）。地物を除いていない錨の表には触らない。
+          // 地物を除外した歴史の錨では、除外した地物だけが参照していた頂点の本体も一緒に削除する
+          // （B40。削除と同じ規則）。地物を除外していない錨の頂点表は変更しない。
           const vertices =
             kept.length === before.features.length
               ? before.vertices
@@ -340,7 +341,7 @@ function dropFeatures(project: DomainProject, ids: readonly FeatureId[]): Domain
         }),
       },
     }));
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return { ...project, histories };
 }
 
@@ -368,7 +369,7 @@ function normalizeHistories(
       ? { featureId: h.featureId, series: normalizeSeries(h.series.entries, calendar) }
       : h,
   );
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return { ...project, histories };
 }
 
@@ -379,7 +380,7 @@ function dropHistories(project: DomainProject, ids: readonly FeatureId[]): Domai
   // ので、id が一致する歴史を全部落とすと、同じ id で **持ち主がちゃんと居る**重複した
   // 歴史まで巻き込んで地物が丸ごと失われていた（所有者の原則「削除以外でデータが勝手に
   // 消えるのは良くない」に反する）。判定は検出（`detectOrphanHistories`）と同じ述語。
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return {
     ...project,
     histories: project.histories.filter((h) => !(drop.has(h.featureId) && isOrphanHistory(h))),
@@ -405,7 +406,7 @@ function dropDuplicateOwnerHistories(
     seen.add(h.featureId);
     return true; // the first occurrence → keep.
   });
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return { ...project, histories };
 }
 
@@ -658,10 +659,10 @@ function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[]): Domai
 // remains, so an imperfect materialisation can never corrupt or lose data (教訓 5.22 / 5.26).
 
 /**
- * 子を持つ末端の修復: 末端が子を持つ全部の錨で、集約地物 ＋ 直轄領に作り替える。本体は面の中に
- * 下位領域を描いた確定の後始末（B39）と共有する 1 本（`promotion/materialize-over-time.ts`。開発ガイド
- * §5.44）。修復は直轄領を使い回さず、毎回新しく作る（いままでどおり）。形が解けない・面積が保てない
- * ときは入力をそのまま返すので、再検査が「解消できなかった」と報せる。
+ * 子を持つ末端地物の修復。末端地物が子を持つすべての歴史の錨で、集約地物と直轄領に作り替える。本体は、
+ * 面の中に下位領域を描いた確定の後始末（B39）と共有する関数（`promotion/materialize-over-time.ts`。
+ * 開発ガイド§5.44）。修復は直轄領を使い回さず、毎回新しく作成する（従来どおり）。形状を解決できない
+ * 場合や面積を保てない場合は入力をそのまま返すため、再検査で「解消できなかった」と表示される。
  */
 function materializeDirectDomain(
   input: DomainProject,
@@ -674,11 +675,11 @@ function materializeDirectDomain(
 }
 
 /**
- * 孤立した歴史（持ち主が全スナップショットに不在）の中に残っている地物を、地物ごとの
- * 歴史へ移す（司令塔の決定 (3)）。移し終えて空になった歴史は落とし、居なくなった持ち主を指す所属を外す。
- * 中身を捨てない救済。自分の系列を持たない地物は系列を起こし、既に持つ地物は、その系列が覆っていない年の
- * 記録を足す。移す本体は揃える関数と共有する 1 本（`affiliation/own-series.ts` の `moveRecordsOutOf`）。
- * 揃える関数と違い、移した錨を畳まない。純粋。
+ * 孤立した歴史（持ち主が全スナップショットに不在）の中に残っている地物を、地物ごとの歴史へ移す（司令塔の
+ * 決定 (3)）。移し終えて空になった歴史は削除し、存在しなくなった持ち主を指す所属を外す。中身を捨てない
+ * 救済処理。自分の系列を持たない地物は系列を新規作成し、既に持つ地物は、その系列が覆っていない年の記録を
+ * 足す。移す処理の本体は揃える関数と共有する同じ関数（`affiliation/own-series.ts` の
+ * `moveRecordsOutOf`）。揃える関数と違い、移した歴史の錨を畳まない。純粋関数。
  */
 function materializeOrphanHistories(
   project: DomainProject,
@@ -693,16 +694,16 @@ function materializeOrphanHistoriesWithReport(
   ownerIds: readonly FeatureId[],
   calendar: Calendar,
 ): { readonly project: DomainProject; readonly discarded: number } {
-  // 写し元は **行の持ち主 id の、孤立した方の歴史だけ**（項目 10。持ち主の居る同 id の歴史を読まない）。
-  // 移す本体は揃える関数と同じ 1 本（`moveRecordsOutOf`）。揃える関数は孤立した歴史を写し元にしないので、
-  // ここでは写し元を孤立した歴史に絞って呼ぶ。
+  // 写し元は **行の持ち主 id の、孤立した方の歴史だけ**（項目 10。持ち主のいる同 id の歴史は読まない）。
+  // 移す処理の本体は揃える関数と同じ関数（`moveRecordsOutOf`）。揃える関数は孤立した歴史を写し
+  // 元にしないため、ここでは写し元を孤立した歴史に絞って呼び出す。
   const owners = new Set<FeatureId>(ownerIds);
   const isTarget = (h: FeatureHistory): boolean => owners.has(h.featureId) && isOrphanHistory(h);
   const lifted = moveRecordsOutOf(project.histories, isTarget, calendar);
-  // 移し終えてもなお持ち主が居ない歴史は、もう中身が無い（あるいは中身が既に別の
-  // 歴史を持っている）ので落とす。
+  // 移し終えてもなお持ち主が存在しない歴史は、中身が無いか、中身が既に別の歴史を持っているため
+  // 削除する。
   const remaining = lifted.histories.filter((h) => !isTarget(h));
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   const moved: DomainProject = { ...project, histories: remaining };
 
   // **消えた親を指す parentId を残さない**（裁定「子は最上位へ昇格」/ 決定 (1)）。
@@ -719,9 +720,9 @@ function materializeOrphanHistoriesWithReport(
 }
 
 /**
- * {@link applyRepair} と同じ修復を当て、**捨てた記録の件数**も返す（修復の報告に出す）。
- * 件数が出るのはいまのところ「各地物に自分の年表を作って残す」だけ（同じ年に自分の系列の
- * 記録と食い違う孤立した歴史の記録は、自分の系列の側を正として捨てる）。
+ * {@link applyRepair} と同じ修復を適用し、**捨てた記録の件数**も返す（修復の報告に表示する）。
+ * 件数が出るのはいまのところ「各地物に自分の年表を作って残す」だけ（同じ年に自分の系列の記録と食い
+ * 違う孤立した歴史の記録は、自分の系列の側を正として捨てる）。
  */
 /** 記録を何も変えずに「そのまま残す」選択肢（読み込みの流れが、その行を残したまま開く）。 */
 export const KEEP_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOptionId>([
@@ -743,10 +744,9 @@ export const AUTO_APPLY_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<Re
 ]);
 
 /**
- * 系列の持ち主ではない地物を、その地物ごとの系列へ移す（B58）。**どの行に当てても、全部の系列を 1 度に
- * 揃える**（プロジェクト全体に効く）。行ごとに写し元を絞ると、先に当てた行で
- * 捨てる記録が、後の行で起こす地物の錨に隠れて増えうる。本体は揃える関数 1 本（`liftRecordsToOwnSeries`）。
- * 純粋。
+ * 系列の持ち主ではない地物を、その地物ごとの系列へ移す（B58）。**どの行に適用しても、すべての系列を 1 度に
+ * 揃える**（プロジェクト全体に効く）。行ごとに写し元を絞ると、先に適用した行で捨てる記録が、後の行で
+ * 作成する地物の錨に隠れて増えうる。処理の本体は揃える関数（`liftRecordsToOwnSeries`）。純粋関数。
  */
 function moveRecordsToOwnSeries(
   project: DomainProject,
@@ -754,7 +754,7 @@ function moveRecordsToOwnSeries(
 ): { readonly project: DomainProject; readonly discarded: number } {
   const lifted = liftRecordsToOwnSeries(project.histories, calendar);
   if (lifted.histories === project.histories) return { project, discarded: 0 };
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return { project: { ...project, histories: lifted.histories }, discarded: lifted.discarded };
 }
 
@@ -792,7 +792,7 @@ export function autoRepairOnLoad(project: DomainProject, calendar: Calendar): Au
   const after = new Set<FeatureHistory>(lifted.histories);
   if (project.histories.some((h) => isOrphanHistory(h) && !after.has(h))) return unchanged;
   return {
-    // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+    // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
     project: { ...project, histories: lifted.histories },
     createdCount: lifted.createdIds.length,
     mergedCount: lifted.mergedIds.length,
@@ -886,7 +886,7 @@ function withTriedOptionsMoved(
   const drops = settled.options.filter((o) => isDropOption(o.id));
   return {
     options: [...fresh, ...retried, ...drops],
-    // 残りが除外だけと言うのは、除外が本当に残っているときだけ（どの年にも下位領域の無い集約地物の行には
+    // 残りが除外だけとするのは、除外が本当に残っているときだけ（どの年にも下位領域の無い集約地物の行には
     // 除外が無い）。
     note:
       fresh.length > 0 || drops.length === 0

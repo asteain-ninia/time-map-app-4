@@ -30,8 +30,9 @@ export const MAP_FOCUS_ONLY_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId
  * 「持つ／終える」の切り替えは、押しっぱなしだと回数の偶奇で最後の状態が毎回変わる。
  */
 export const NO_REPEAT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
-  // Escape は 1 回の打鍵で 1 段だけ戻る（B491）。ダイアログを閉じた Escape の繰り返しが届いて、選択を外し、
-  // 道具まで降ろすと、戻ったばかりの対象が消える。道具の側の段は `useToolKeydown.ts` が同じ規則で止める。
+  // Escape は 1 回の打鍵で 1 段だけ戻る（B491）。ダイアログを閉じた Escape の繰り返し入力が届いて選択を
+  // 外し、道具まで解除されると、戻ったばかりの対象が消えてしまう。道具側の段階は `useToolKeydown.ts` が同じ
+  // 規則で止める。
   COMMAND_ID.EditDeselect,
   COMMAND_ID.ToolsSurvey,
   // 閲覧のみと編集可能の切り替え（Ctrl+L）。
@@ -47,8 +48,8 @@ export const NO_REPEAT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.FileSaveAs,
   // F10 で元の場所へ戻った直後の繰り返しが、もう一度メニューバーへ移す。
   COMMAND_ID.ViewFocusMenuBar,
-  // 道具の単一キーも押しっぱなしで繰り返さない（B65）。構えるだけなので繰り返しても
-  // 状態は変わらないが、描きかけを捨てる確認の板が出たあとに繰り返しが届く形を作らない。
+  // 道具の単一キーも押しっぱなしで繰り返さない（B65）。道具を選択するだけなので繰り返しても状態は
+  // 変わらないが、描きかけを捨てる確認ダイアログが出たあとに繰り返し入力が届かないようにする。
   ...TOOL_KEY_COMMANDS.filter((c) => c.mapFocusOnly).map((c) => c.commandId),
 ]);
 
@@ -64,9 +65,9 @@ const NO_REPEAT_WHILE_SUSPENDED_COMMANDS: ReadonlySet<CommandId> = new Set<Comma
 ]);
 
 /**
- * 押しっぱなし（`KeyboardEvent.repeat`）の打鍵を捨てるか。「押しっぱなしで繰り返さない」の規則は
- * ここ 1 か所（上の 2 つの集合）にある。`suspended` は道具が鍵盤を持っているあいだ（`useShortcuts` の
- * `suspended`）。
+ * 押しっぱなし（`KeyboardEvent.repeat`）の打鍵を無視するか。「押しっぱなしで繰り返さない」の
+ * 規則はここ 1 か所（上の 2 つの集合）にまとめている。`suspended` は道具がキーボード入力を受け
+ * 持っているあいだ（`useShortcuts` の `suspended`）。
  */
 export function refusesKeyRepeat(id: CommandId, suspended: boolean): boolean {
   return NO_REPEAT_COMMANDS.has(id) || (suspended && NO_REPEAT_WHILE_SUSPENDED_COMMANDS.has(id));

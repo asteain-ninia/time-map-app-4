@@ -33,6 +33,7 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 import { formatConflictTime } from './conflict/model';
 import { featuresAt, verticesAt } from './live-lookup';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -85,6 +86,7 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
     autoColorDefault: true,
   },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 function bindingOf(root: DomainRoot) {
@@ -284,8 +286,9 @@ describe('後の年にだけ生じる重なり', () => {
   });
 
   it('前の切れ目で形の変わった面から遠くても、引き継ぎで書き換えた面の重なりは見逃さない', () => {
-    // A と K は頂点 u を、A と N は頂点 s を引く。A は 1300 年に遠くへ移り、s も u も引かなくなる。N は 1500 年から
-    // 現れる。s と u を動かすと、1300 年からの形の変わった面は K だけで、1500 年の N は K から遠いが X に重なる。
+    // A と K は頂点 u を、A と N は頂点 s を参照する。A は 1300 年に遠くへ移り、s も u も参照しなくなる。N は 1500
+    // 年から現れる。s と u を動かすと、1300 年から形が変わった面は K だけで、1500 年の N は K から遠いが X に
+    // 重なる。
     const named = (id: string, ids: readonly string[]) =>
       createLeafFeature(
         asFeatureId(id),

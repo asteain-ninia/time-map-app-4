@@ -121,9 +121,9 @@ export const SPLIT_REJECT = {
   SelfIntersectingCut: 'self-intersecting-cut',
   /**
    * n 分割の途中で、ある切片 (境界→内部→境界の一続き) の内側の代表点が、それまでに
-   * 切ってできたどの片の内部にも入らなかった (V10 / N-08 の場面 (a))。
-   * 以前は {@link SPLIT_REJECT.SelfIntersectingCut} と同じ理由コードを使い回していたので、
-   * どちらで断られたかを測れなかった。
+   * 切ってできたどの片の内部にも入らなかった (V10 / N-08 の場面 (a))。以前は
+   * {@link SPLIT_REJECT.SelfIntersectingCut} と同じ理由コードを使い回していたので、どちらで
+   * 断られたかを判別できなかった。
    */
   ChordOutsidePieces: 'chord-outside-pieces',
   /**
@@ -146,7 +146,7 @@ export const SPLIT_REJECT = {
   LongEdge: 'long-edge',
   /**
    * 引いた分断線に、保存できない長さの辺がある。点は打つたびに短いほうへ置かれる (`placedShortWay`) ので、
-   * 当たるのはちょうど 180 度の辺と、世界を一周する閉じた線の閉じる辺である。
+   * 該当するのはちょうど 180 度の辺と、世界を一周する閉じた線の閉じる辺である。
    */
   DrawnLongEdge: 'drawn-long-edge',
   /** 引いた分断線で北極の点と南極の点が隣り合い、どの経線に沿うかが決まらない。 */
@@ -154,8 +154,8 @@ export const SPLIT_REJECT = {
   /**
    * 分割してできた片の輪が、経度を畳むと同じ座標を 2 回持つ（B665）。そのまま頂点を組み立てると、1 つの輪が同じ頂点を
    * 2 回参照する（FR-32 に反する）。東の端と西の端が同じ位置で重なる面（追加ツールで両端を経度 -180 度と +180 度に
-   * 配置した面など）で、結果の輪が両端を持ったままのときに当たる。結合と同じ 1 本で確かめる
-   * （`vertex-weld.ts` の `ringRevisitsCoordinate`。技術方針 §6.8）。
+   * 配置した面など）で、結果の輪が両端を持ったままのときに該当する。結合と同じ関数で確かめる（`vertex-weld.ts` の
+   * `ringRevisitsCoordinate`。技術方針 §6.8）。
    */
   RingRevisitsCoordinate: 'ring-revisits-coordinate',
 } as const;
@@ -234,18 +234,12 @@ export type SplitCheckResult =
        * All resulting pieces (HB3-5/19 n-way: an open cut crossing the boundary 2k
        * times yields k+1 pieces). `pieces.length >= 2`. The inheritance layer keeps one
        * piece (`smallestPieceIndex` seeds FR-93) and mints the rest as new features.
-       * Optional ONLY during the n-way consumer migration so hand-built 2-way test
-       * literals still compile; `checkSplittable`/`executeSplit` ALWAYS populate it.
        */
-      readonly pieces?: readonly SplitSide[];
-      /** 2-way alias = `pieces[0]` (kept while consumers migrate to `pieces`). */
-      readonly sideA: SplitSide;
-      /** 2-way alias = `pieces[1]` (kept while consumers migrate to `pieces`). */
-      readonly sideB: SplitSide;
+      readonly pieces: readonly SplitSide[];
       /**
-       * 真のとき、開いた分断線を **延ばした先** でも面が切れている（B69 の残り。外周が自分に接する
-       * 土地と、線の端が穴の中にある土地は、その土地の中だけ、線の延長で切る 2 分割の経路を通る）。
-       * 画面は確定の前にこれを言う。省略＝偽。
+       * 真のとき、開いた分断線を **延ばした先** でも面情報が切れている（B69 の残り。外周が自身に
+       * 接する土地と、線の端が穴の中にある土地は、その土地の中だけ線の延長で切る 2 分割の経路を
+       * 通る）。画面では確定前にこの内容を表示する。省略時は偽。
        */
       readonly cutsBeyondLine?: boolean;
       /** 外周が 2 つ以上ある面を開いた線で分けたときの、外周ごとの土地。`pieces` はここから組む。 */
@@ -485,8 +479,9 @@ export function alignFaceToDrawing(
 }
 
 /**
- * 描いた列を、面の経度の範囲にかかる全部の周へ写す。どの周の座標で打っても、面のどの端にかかっても、地図の上で
- * 見えているとおりに面と比べるため（B551・B552）。面は動かさず、線の側を写す。元の周（ずらさない列）に近い順。
+ * 描いた点の列を、面の経度の範囲にかかる全部の周へ写す。どの周の座標で打っても、面のどの端にかかっても、地図の
+ * 上で見えているとおりに面と比べるため（B551・B552）。面は動かさず、線の側を写す。元の周（ずらさない列）に近い
+ * 順に返す。
  */
 function drawingOnEveryTurn(drawn: readonly WorldCoordinate[], mp: GeoMultiPolygon): (readonly WorldCoordinate[])[] {
   const box = multiPolygonBBox(mp);
@@ -838,9 +833,10 @@ const RING_SPOT_TOLERANCE = 2 / QUANTIZE_SCALE;
 
 /**
  * 点 `p` が辺 a→b の **途中**（両端を除く）に、切り口を記録するとき（{@link computeEdgeCuts} の
- * 判定）と同じ幅 {@link RING_SPOT_TOLERANCE} で乗っているか。経度は `p` の周へ寄せて比べる
- * （辺が経度 ±180 をまたいでも同じ答え）。分割の切り口を後ろの錨の隣の辺へ入れてよいかの判定に使う
- * （B145。端がその錨で動いて切り口が辺から外れたなら入れない）。純関数。
+ * 判定）と同じ許容幅 {@link RING_SPOT_TOLERANCE} で乗っているかどうか。経度は `p` の周囲に寄せて
+ * 比較する（辺が経度 ±180 をまたいでも同じ結果になる）。分割の切り口をより新しい年の歴史の錨の隣の
+ * 辺へ入れてよいかの判定に使う（B145。端がその錨で動いて切り口が辺から外れた場合は入れない）。
+ * 純粋関数。
  */
 export function liesMidEdge(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): boolean {
   const a2 = createCoordinate(anchorLonToRef(a.lon, p.lon), a.lat);
@@ -1047,10 +1043,10 @@ function leftOfChords(
 // ---------------------------------------------------------------------------
 
 /**
- * 刃物の線を連続の経度にして、先頭の頂点を `ref` の周へ置く（Codex M-antimeridian）。線は開いた
+ * 分断線を連続の経度にして、先頭の頂点を `ref` の周へ置く（Codex M-antimeridian）。線は開いた
  * 列なので閉じた輪の展開（`unwrapRingAnchored`）を使わない。面の整列は `alignMultiPolygon` が
- * 片ごとに行う（輪を 1 本ずつ先頭の頂点で寄せると、幅の広い面の穴が別の周へ行って埋まる）。
- * 線は面から離れた所で始まることも、面の両端にかかることもあるので、面とは全部の周の写しで比べる
+ * 片ごとに行う（輪を 1 本ずつ先頭の頂点で寄せると、幅の広い面の穴が別の周へ行って埋まる）。線は
+ * 面から離れた所で始まることも、面の両端にかかることもあるので、面とは全部の周の写しで比べる
  * （{@link drawingOnEveryTurn}）。
  */
 function unwrapAnchoredRing(ring: readonly WorldCoordinate[], ref: number): WorldCoordinate[] {
@@ -1089,7 +1085,7 @@ function unwrapAnchoredRing(ring: readonly WorldCoordinate[], ref: number): Worl
  * Both conditions are required: (1) alone would accept a line that merely touches
  * the boundary twice without spanning it from outside to outside; (2) alone would
  * accept a line that starts inside and only exits once. Together they pin the
- * outside→through→outside transit FR-90 mandates. The post-op sideA/sideB
+ * outside→through→outside transit FR-90 mandates. The post-op pieces
  * non-empty check remains as defense-in-depth, but is no longer the sole gate.
  */
 function linePiercesFace(
@@ -1106,8 +1102,8 @@ function linePiercesFace(
 }
 
 /**
- * 線の両端が面の外にあるか。1 点の判定で、輪の包含ではない。端は、線が切る周だけでなく全部の周で見る。切る周だけで見ると、
- * 地図の上では国の中にある端が、国のどこを横切ったかによって外と読まれる。
+ * 線の両端が面の外にあるか。1 点の判定で、輪の包含ではない。端は、線が切る周だけでなく全部の周で見る。切る周だけで
+ * 見ると、地図の上では国の中にある端が、国のどこを横切ったかによって外と判定される。
  */
 function endsOutsideFace(turns: readonly (readonly WorldCoordinate[])[], mp: GeoMultiPolygon): boolean {
   const outside = (p: WorldCoordinate | undefined): boolean =>
@@ -1169,8 +1165,8 @@ function cutByBlade(mp: GeoMultiPolygon, blade: GeoMultiPolygon, kind: KnifeLine
   let [inside, outside] = cutWithBoundary(mp, blade);
   let rebuilt = false;
   if (kind === KNIFE_LINE_KIND.Open && (!isOk(inside) || !isOk(outside))) {
-    // 交点の丸めで戻した点が自己交差を作ることがある。片方だけを替えず、開いた刃の
-    // 従来の 2 片を作り直す。両方とも通常の U06 の検査を通る必要がある。
+    // 交点の丸めで戻した点が自己交差を作ることがある。片方だけを替えず、開いた分断線の従来の 2 片を
+    // 作り直す。両方とも通常の U06 の検査を通る必要がある。
     [inside, outside] = [intersection(mp, blade), difference(mp, blade)];
     rebuilt = true;
   }
@@ -1198,7 +1194,7 @@ type FarFrameResult =
 function cutByFarFrame(linePts: readonly WorldCoordinate[], mp: GeoMultiPolygon): FarFrameResult {
   // 切る枠の大きさは面の外周の外接矩形から決める（頂点の無い面は貫けない）。穴は外周の中にあるので、正しい
   // 形では穴を含めても同じ矩形になる。穴が外周の外へ出る壊れた記録では、矩形が変わると延長の線が辺と交わる
-  // 点の丸めが 1 目盛り動くので、外周だけを見る今の答えを保つ（どちらを正とするかは決めていない）。
+  // 点の丸めが 1 目盛り動くので、外周だけを見る現在の結果を保つ（どちらを正とするかは決めていない）。
   const box = multiPolygonBBox(mp.map((poly) => poly.slice(0, 1)));
   if (box === undefined) return { ok: false, reason: SPLIT_REJECT.DoesNotPierce };
 
@@ -1265,10 +1261,10 @@ interface DividedOutline {
 }
 
 /**
- * 外周が 2 つ以上ある面を、外周ごとに、線を描いた所だけで切る（B69）。線を延ばすのは、線の端が穴の中にある土地と、外周が
- * 自分に接する土地と、切片で分けると片どうしの端が合わない土地の中だけである。線が通らない土地は、切らずに元の形のまま返す。
- * 線が通ったのに切れない土地が 1 つでもあれば、面の全体を断る。`InvalidShape` は組み直して求め直すので、ほかの理由で断る土地が
- * 無いときだけ返す。土地は {@link largestFirst} の順で返す。
+ * 外周が 2 つ以上ある面情報を、外周ごとに、線を描いた所だけで切る（B69）。線を延長するのは、線の端が穴の中にある
+ * 土地、外周が自身に接する土地、切片で分けると片どうしの端が合わない土地の中だけである。線が通らない土地は、切らずに
+ * 元の形のまま返す。線が通ったのに切れない土地が 1 つでもあれば、面全体の分割を拒否する。`InvalidShape` は組み直して
+ * 求め直すため、ほかの理由で拒否する土地がないときだけ返す。土地は {@link largestFirst} の順で返す。
  */
 function cutEachOutline(
   linePts: readonly WorldCoordinate[],
@@ -1423,9 +1419,9 @@ function throughCorners(target: Feature, store: VertexStore, line: KnifeLine): K
 }
 
 /**
- * 片が作れずに断られた分割を、世界を一周する面と同じ計算（{@link checkCirclingSplit}）で求める。穴あけの
- * `carveByLoop` と同じく、断られた演算を目盛りの整数で組み直す。面か閉じた線がもともと壊れているとき、分けられないとき、
- * 2 つの片が切り口の同じ点を引かないとき、片を記録の形に書けないときは undefined。
+ * 片が作れずに拒否された分割を、世界を一周する面情報と同じ計算（{@link checkCirclingSplit}）で求める。穴あけの
+ * `carveByLoop` と同じく、拒否された演算を目盛りの整数で組み直す。面情報または閉じた線がもともと壊れているとき、
+ * 分けられないとき、2 つの片が切り口の同じ点を参照しないとき、片を記録用の形式に変換できないときは undefined を返す。
  */
 function checkRebuiltSplit(target: Feature, store: VertexStore, line: KnifeLine): SplitCheckResult | undefined {
   const face = target.kind === FEATURE_KIND.Leaf ? resolveLeafShape(target.shape, store) : undefined;
@@ -1434,14 +1430,14 @@ function checkRebuiltSplit(target: Feature, store: VertexStore, line: KnifeLine)
   if ([face, loop].some((mp) => checkMultiPolygonInvariants(quantizeMultiPolygon(mp)).length > 0)) return undefined;
   const rebuilt = checkCirclingSplit(target as LeafFeature, store, line);
   if (rebuilt.status === SPLIT_CHECK_STATUS.Splittable) {
-    const pieces = (rebuilt.pieces ?? []).flatMap(({ world }) => (world === undefined ? [] : [world]));
+    const pieces = rebuilt.pieces.flatMap(({ world }) => (world === undefined ? [] : [world]));
     if (piecesKeepOutline(target as LeafFeature, store, pieces) && pieces.every(isRecordable)) return rebuilt;
   }
   if (line.kind !== KNIFE_LINE_KIND.Closed) return undefined;
   const flat = divideOnOneTurn(target as LeafFeature, store, loop[0]![0]!);
   if (!flat?.every((side) => hasOneCellWidth(side) && isRecordable(side))) return undefined;
   const sides = flat.map((world): SplitSide => ({ area: oneTurnRings(world), world }));
-  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, sideA: sides[0]!, sideB: sides[1]! };
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides };
 }
 
 /** 片を記録の形に書いて読み直しても同じ土地か。書けない片は、確定の段階で例外にせず、線を引いた所で断る。 */
@@ -1453,9 +1449,10 @@ function isRecordable(piece: WorldArea): boolean {
 }
 
 /**
- * 面を、閉じた線 `points` の内側と外側（この順。土地が無い側は空）に、目盛りの整数だけで分ける。`divideByLoop` は、東西の
- * 周の写しで交点の丸めが違うと、縁を輪につなげずに断る。面と線を合わせて世界の 1 周に収まるときは写しが要らないので、
- * 写しを作らずに求める。1 周に収まらないか、2 つの片の境が元の輪郭と合わなければ undefined。穴あけも使う。
+ * 面を、閉じた線 `points` の内側と外側（この順。土地が無い側は空）に、目盛りの整数だけで分ける。`divideByLoop` は、
+ * 東西の周の写しで交点の丸めが違うと、縁を輪につなげずに断る。面と線を合わせて世界の 1 周に収まるときは写しが
+ * 要らないので、写しを作らずに求める。1 周に収まらないか、2 つの片の境が元の輪郭と合わなければ undefined。穴あけでも
+ * 使う。
  */
 export function divideOnOneTurn(target: LeafFeature, store: VertexStore, points: readonly WorldCoordinate[]): readonly [WorldArea, WorldArea] | undefined {
   const resolved = resolveLeafShape(target.shape, store);
@@ -1608,7 +1605,8 @@ export function checkDirectSplit(
   } else {
     let sides: TwoSides | undefined;
     if (line.kind === KNIFE_LINE_KIND.Closed) {
-      // 面に触れる全部の周の線をまとめて 1 つの刃にする。触れない写しは、演算の入力を変えないよう入れない。
+      // 面に触れる全部の周の線をまとめて 1 つの分断線にする。触れない写しは、演算の入力を変えないよう
+      // 入れない。
       const loops = turns.filter((loop) => targetMp.some((piece) => drawingMeetsPiece(loop, true, piece)));
       if (loops.length === 0) return rejection(SPLIT_REJECT.DoesNotPierce);
       sides = cutByBlade(targetMp, loops.map((loop) => [loop]), line.kind);
@@ -1641,16 +1639,16 @@ export function checkDirectSplit(
     }
   }
 
-  // 集合演算が消した一直線上の途中の頂点を、元の面と線の点から全部の片へ挿し直す（合体（結合）・穴あけと
-  // 同じ 1 本）。長い辺の有無によらず戻すので、下見の片も確定の片と同じ頂点を持つ。切り口の点が、隣と
-  // 共有する一直線上の頂点の 1〜2 目盛り横に来ても、その頂点を戻す（戻さないと隣との共有が切れる）。
-  // 南極点の行で世界を一周する面では、消えると長い辺になる（B272）。
+  // 集合演算で消えた一直線上の途中の頂点を、元の面と線の点からすべての片へ挿入し直す（合体（結合）・
+  // 穴あけと同じ処理）。長い辺の有無にかかわらず戻すので、下見の片も確定時の片と同じ頂点を持つ。切り口の
+  // 点が、隣と共有する一直線上の頂点の 1〜2 目盛り横にずれても、その頂点を戻す（戻さないと隣との共有が
+  // 切れる）。南極点の行で世界を一周する面では、消えると長い辺になる（B272）。
   pieces = restoreDroppedPointsAcross(pieces, [...cutArea.flat(2), ...linePts]);
 
-  // 弦を歩く片と、上で従来の 2 片に戻した場合は、開いた刃の従来の補正も共通の検査の前に行う。
-  // 切り口の点が格子の外の交点を丸めた点で終わるため、元の頂点が片の辺にちょうどは乗らない
-  // ことがある。辺から 2 目盛り以内で、両端からはその幅より離れた、どの片にも無い元の頂点を
-  // 戻す（B277。判定の本体は `restoreDroppedPoints` の許容値の形で、合体・穴あけと同じ 1 本）。
+  // 弦を歩く片と、上で従来の 2 片に戻した場合は、開いた刃の従来の補正も共通の検査の前に行う。切り
+  // 口の点が格子の外の交点を丸めた点で終わるため、元の頂点が片の辺にちょうどは乗らないことがある。
+  // 辺から 2 目盛り以内で、両端からはその幅より離れた、どの片にもない元の頂点を戻す（B277。判定の
+  // 本体は `restoreDroppedPoints` の許容値の形で、合体・穴あけと同じ処理）。
   if (useLegacyRestoration) {
     const restored = restoreDroppedPointsAcross(pieces, cutArea.flat(2), {
       toleranceCells: 2,
@@ -1668,12 +1666,11 @@ export function checkDirectSplit(
     pieces = restored;
   }
 
-  // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
-  // なるので、確定させずにここで断る。ここに届くのは、挿し直しても残る長い辺。ここで見るのは
-  // `targetMp` / `linePts` と同じ **連続経度** の系 (R3 で 1 本の枝へ寄せた後) の値である。
-  // 代表値 ([-180,180) へ畳んだ値) に
-  // 掛けると、正常な日付変更線またぎ (179° → −179°) が 358° と出て誤爆する。述語は
-  // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。
+  // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形になるので、
+  // 確定させずにここで断る。ここに到達するのは、挿し直しても残る長い辺である。ここで調べるのは
+  // `targetMp` / `linePts` と同じ **連続経度** の系 (R3 で 1 本の枝へ寄せた後) の値である。代表値
+  // ([-180,180) へ畳んだ値) に掛けると、正常な日付変更線またぎ (179° → −179°) が 358° と出て
+  // 誤検出される。述語は `domain/geo/long-edge.ts` の関数だけを呼ぶ (教訓 5.29 単一真実源)。
   if (outlines !== undefined) {
     let next = 0;
     outlines = shareCutPoints(outlines.map((outline) =>
@@ -1682,7 +1679,7 @@ export function checkDirectSplit(
   }
   if (pieces.some((p) => countLongEdgesInMultiPolygon(p) > 0)) return rejection(SPLIT_REJECT.LongEdge);
   // 東の端と西の端が同じ位置で重なる面を、片が両端を持ったままになる線で切ると、片の輪が同じ頂点を 2 回参照する
-  // （B665）。両端が別々の片に入る分割（開いた分断線で東西に分ける形）は当たらない。
+  // （B665）。両端が別々の片に入る分割（開いた分断線で東西に分ける形）は該当しない。
   if (pieces.some(ringRevisitsCoordinate)) return rejection(SPLIT_REJECT.RingRevisitsCoordinate);
 
   if (outlines !== undefined) {
@@ -1696,8 +1693,6 @@ export function checkDirectSplit(
   return {
     status: SPLIT_CHECK_STATUS.Splittable,
     pieces: sides,
-    sideA: sides[0]!,
-    sideB: sides[1]!,
     ...(cutsBeyondLine ? { cutsBeyondLine: true } : {}),
   };
 }
@@ -1722,8 +1717,6 @@ function splittableOutlines(outlines: readonly SplitOutline[]): SplitCheckResult
   return {
     status: SPLIT_CHECK_STATUS.Splittable,
     pieces,
-    sideA: pieces[0],
-    sideB: pieces[1],
     ...(cutsBeyondLine ? { cutsBeyondLine: true } : {}),
     outlines: parts,
   };
@@ -1749,7 +1742,7 @@ function checkSplitAroundWorld(leaf: LeafFeature, store: VertexStore, ring: Circ
   // B724: 下見用に 1 周で切る前の輪を見る。
   if (!divided.pieces.every(hasOneCellWidth)) return rejection(SPLIT_REJECT.TooThin);
   const [north, south] = divided.pieces.map((world): SplitSide => ({ area: flatOneTurn(world, 0), world }));
-  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: [north!, south!], sideA: north!, sideB: south! };
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: [north!, south!] };
 }
 
 /** {@link checkSplittable} の、世界を一周する輪郭を持つ面の版。線の読み方と断りは普通の面と同じ。 */
@@ -1774,14 +1767,15 @@ function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLi
       whole: sideOfWorld([whole]),
       ...(halves === undefined ? {} : { halves: [sideOfWorld(halves[0]), sideOfWorld(halves[1])] as const }),
     }));
-    // 線が通ったのに切れない土地（中で同じ道を折り返すなど）があれば、普通の面と同じく全体を断る。
+    // 線が通ったのに切れない領域（中で同じ経路を折り返すなど）があれば、通常の面と同様に全体を
+    // 拒否する。
     if (outlines.some(({ whole, halves }) => halves === undefined && splitIntoChords(points, whole.area).length > 0)) {
       return rejection(SPLIT_REJECT.DoesNotPierce);
     }
     return splittableOutlines(largestFirst(outlines, ({ whole }) => whole));
   }
   const sides = divided.pieces.map(sideOfWorld);
-  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, sideA: sides[0]!, sideB: sides[1]! };
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides };
 }
 
 /**
@@ -1834,13 +1828,8 @@ export function everyOuterRingHasMinVertices(mp: GeoMultiPolygon): boolean {
 export interface SplitResult {
   /**
    * All resulting pieces (HB3-5/19 n-way: k+1 for 2k crossings). `pieces.length >= 2`.
-   * Optional ONLY during the consumer migration; `executeSplit` ALWAYS populates it.
    */
-  readonly pieces?: readonly SplitSide[];
-  /** 2-way alias = `pieces[0]` (kept while consumers migrate to `pieces`). */
-  readonly sideA: SplitSide;
-  /** 2-way alias = `pieces[1]` (kept while consumers migrate to `pieces`). */
-  readonly sideB: SplitSide;
+  readonly pieces: readonly SplitSide[];
   /** {@link SplitCheckResult} と同じ印（延ばした先でも切れている）。省略＝偽。 */
   readonly cutsBeyondLine?: boolean;
   /** {@link SplitCheckResult} の同じ欄に、切り口を付けたもの。島の行き先は `arrangeIslands` で変える。 */
@@ -1857,8 +1846,8 @@ export interface SplitResult {
 }
 
 /**
- * 座標の鍵。経度を畳まず、目盛りへも揃えない。面の基準の経度へ寄せた連続の座標どうしを比べる所で使う
- * （±180 へ畳む `samePointKey`・`vertexCoordKey` を使うと、一周する面の両端が同じ鍵になる）。
+ * 座標のキー。経度を畳まず、目盛りへも揃えない。面の基準の経度へ寄せた連続の座標どうしを比べる所で
+ * 使う（±180 へ畳む `samePointKey`・`vertexCoordKey` を使うと、一周する面の両端が同じキーになる）。
  */
 function continuousCoordKey(p: WorldCoordinate): string {
   return `${p.lon},${p.lat}`;
@@ -2046,7 +2035,10 @@ export function computeEdgeCuts(
   return cuts;
 }
 
-/** 辺の鍵。同じ両端の辺が東回りと西回りの 2 本あるので、進みは鍵の小さいほうの端から測る。1 周する辺は向きを区別しない。 */
+/**
+ * 辺のキー。同じ両端の辺が東回りと西回りの 2 本あるので、進みはキーの小さいほうの端から測る。1 周する辺は向きを
+ * 区別しない。
+ */
 function edgeKeyOf(a: WorldCoordinate, b: WorldCoordinate, step: number): string {
   const [from, to] = [samePointKey(a), samePointKey(b)];
   return from === to ? `${from} ${String(Math.abs(step))}` : from < to ? `${from} ${to} ${String(step)}` : `${to} ${from} ${String(-step)}`;
@@ -2111,8 +2103,8 @@ export function piecesKeepOutline(target: LeafFeature, store: VertexStore, piece
 }
 
 /**
- * {@link computeEdgeCuts} の、世界を一周する輪郭を持つ面の版。1〜2 点で一周する輪は半周以上の辺を持つので、辺の進み方を
- * 読んで比べる。その辺を割る点も片の頂点なので、切り口と同じに隣へ渡る。穴あけも同じ 1 本を使う。
+ * {@link computeEdgeCuts} の、世界を一周する輪郭を持つ面向けの版。1〜2 点で一周する輪は半周以上の辺を持つので、辺の
+ * 進み方を調べて比較する。その辺を分割する点も片の頂点なので、切り口と同様に隣へ渡る。穴あけでも同じ関数を使う。
  */
 export function computeCirclingEdgeCuts(
   target: LeafFeature,
@@ -2132,7 +2124,8 @@ export function computeCirclingEdgeCuts(
       return { ringId: ring.id, index, startId, endId, start, end };
     });
   });
-  // 切り口の線の上の辺は両側の片が引く。引く片が 1 つだけの辺の端が、元の海岸線の上の点である。
+  // 切り口の線の上の辺は両側の片が参照する。参照する片が 1 つだけの辺の端点が、元の海岸線上の
+  // 点である。
   const onCoast = new Map<string, WorldCoordinate>();
   for (const { count, ends } of edgeUses(pieces).values()) if (count === 1) for (const p of ends) onCoast.set(samePointKey(p), p);
   const cuts: EdgeCutPoint[] = [];
@@ -2171,7 +2164,7 @@ export function executeSplit(
   // Mid-edge cut points are read off the pieces themselves (増分 8B の再手直し): every
   // new piece vertex lying on an original edge. Same seam-anchored system as
   // checkSplittable (R3): the reference is the target's outer-ring branch.
-  const pieces: readonly SplitSide[] = check.pieces ?? [check.sideA, check.sideB];
+  const pieces: readonly SplitSide[] = check.pieces;
   const resolvedMp = target.kind === FEATURE_KIND.Leaf ? resolveLeafShape(target.shape, store) : undefined;
   const refLon = resolvedMp === undefined ? 0 : referenceLonForMultiPolygon(resolvedMp);
   const edgeCutsOf = (sides: readonly SplitSide[]): readonly EdgeCutPoint[] => {
@@ -2184,8 +2177,6 @@ export function executeSplit(
   if (check.outlines === undefined) {
     return {
       pieces,
-      sideA: pieces[0] ?? check.sideA,
-      sideB: pieces[1] ?? check.sideB,
       ...(check.cutsBeyondLine === true ? { cutsBeyondLine: true } : {}),
       edgeCuts: edgeCutsOf(pieces),
     };
@@ -2199,7 +2190,7 @@ export function executeSplit(
 /** 引き継ぎ先を選ぶ前の片を組むときに、島を付ける側。既定の引き継ぎ先と同じ決まりを、地球の大きさで使う。 */
 const largerCutSide = (outlines: SplitOutlines): number => {
   const [sideA, sideB] = cutSides(outlines);
-  return largestPieceIndex({ sideA, sideB, edgeCuts: [] }, createGeoParams(40075, 0));
+  return largestPieceIndex({ pieces: [sideA, sideB], edgeCuts: [] }, createGeoParams(40075, 0));
 };
 
 /**
@@ -2218,7 +2209,7 @@ export function confirmedArea({ area, world }: SplitSide): GeoMultiPolygon {
  * inheritor can never disagree with the areas on screen (教訓 5.44). Pure.
  */
 export function pieceAreasKm2(result: SplitResult, geoParams: GeoParams): number[] {
-  return (result.pieces ?? [result.sideA, result.sideB]).map((piece) => sideAreaKm2(piece, geoParams));
+  return (result.pieces).map((piece) => sideAreaKm2(piece, geoParams));
 }
 
 /** 片や島 1 つの面積（km²）。 */
@@ -2226,10 +2217,10 @@ export const sideAreaKm2 = (side: SplitSide, geoParams: GeoParams): number =>
   side.world === undefined ? multiPolygonAreaKm2(confirmedArea(side), geoParams) : worldAreaKm2(side.world, geoParams);
 
 /**
- * 面積の差がこの相対幅以内なら同面積として扱う（B312）。面積計算が保証する精度
- * （数値積分の許容誤差と同値）で、一直線上の頂点の戻り方で足し算の順が変わって
- * 生じる最後の桁の入れ替わりを飲み、座標の目盛り1つ分の本物の差は飲まない。
- * 幅の基準は片の面積の合計（穴の引き算の誤差は外周の大きさで決まるため）。
+ * 面積の差がこの相対幅以内なら同面積として扱う（B312）。面積計算が保証する精度（数値積分の
+ * 許容誤差と同値）で、一直線上の頂点の戻り方で足し算の順が変わって生じる最後の桁の入れ替わりを
+ * 吸収し、座標の目盛り 1 つ分の本物の差は吸収しない。幅の基準は片の面積の合計（穴の引き算の誤差は
+ * 外周の大きさで決まるため）。
  */
 const EQUAL_AREA_RELATIVE_TOLERANCE = 1e-12;
 
@@ -2238,11 +2229,10 @@ function equalAreaTolerance(areas: readonly number[]): number {
 }
 
 /**
- * 片の大小を決めるための面積。ふつうは {@link pieceAreasKm2} そのもの
- * （教訓 5.44）。赤道長が極端だと面積が無限大に溢れる・0 に潰れて大小が
- * 決まらなくなる（先読み審査の範囲4・軽い指摘1）ので、そのときだけ赤道長を
- * 地球の大きさに置き換えて測り直す。面積は赤道長の 2 乗に比例し、扁平率は
- * そのままなので、片どうしの比と大小は変わらない。
+ * 片の大小を決めるための面積。ふつうは {@link pieceAreasKm2} そのもの（教訓 5.44）。赤道長が
+ * 極端だと、面積が無限大に溢れたり 0 に潰れたりして大小が決まらなくなるため（先読み審査の範囲4・
+ * 軽い指摘1）、そのときだけ赤道長を地球の大きさに置き換えて測り直す。面積は赤道長の 2 乗に比例し、
+ * 扁平率はそのままなので、片どうしの比と大小は変わらない。
  */
 function pieceAreasForOrdering(result: SplitResult, geoParams: GeoParams): number[] {
   const areas = pieceAreasKm2(result, geoParams);
@@ -2277,22 +2267,9 @@ export function smallestPieceIndex(result: SplitResult, geoParams: GeoParams): n
 export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
   const [sideA, sideB] = result.outlines === undefined ? [] : cutSides(result.outlines);
   const areas = pieceAreasForOrdering(
-    sideA === undefined || sideB === undefined ? result : { sideA, sideB, edgeCuts: [] },
+    sideA === undefined || sideB === undefined ? result : { pieces: [sideA, sideB], edgeCuts: [] },
     geoParams,
   );
   const limit = Math.max(...areas) - equalAreaTolerance(areas);
   return areas.findIndex((area) => area >= limit);
-}
-
-/**
- * @deprecated 2-way preview hint (kept while consumers migrate to {@link smallestPieceIndex}).
- * Returns 'a' when `pieces[0]` is the smaller of the FIRST TWO pieces, else 'b'. The areas
- * come from {@link pieceAreasKm2} like every other piece-size question (教訓 5.44); `sideA` /
- * `sideB` are the aliases of `pieces[0]` / `pieces[1]`.
- */
-export function smallerSide(result: SplitResult, geoParams: GeoParams): 'a' | 'b' {
-  const areas = pieceAreasForOrdering(result, geoParams);
-  const [a, b] = areas;
-  // 同面積（B312 の幅以内）は先の片に寄せる（smallestPieceIndex と揃える）。
-  return (a ?? 0) <= (b ?? 0) + equalAreaTolerance(areas) ? 'a' : 'b';
 }

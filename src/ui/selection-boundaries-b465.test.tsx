@@ -37,6 +37,7 @@ import { EDIT_MODE } from './state/session';
 import { TOOL_ID } from './shell/tools';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { mergeOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const cal = getCalendar('gregorian');
 const color = createColorInfo(true, '#101010', '#202020', '#303030');
@@ -47,6 +48,7 @@ const empty = (): DomainRoot => ({
   histories: [],
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 type Point = readonly [number, number];
 function add(root: DomainRoot, name: string, points: readonly Point[], ids = points.map((_, i) => name + String(i))) {
@@ -249,7 +251,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     let root=detachCorners(sharedSquares(),2000,['A1']);
     const mark=root.selectionRenames![0]!;
     root=editCorner(root,'A',3000,mark.to,[2,1],v('q27-cleanup-moved'));
-    // 古いファイル等の重複した書き置きが残った根を、実際の錨削除の操作へ渡す。
+    // 重複した書き置きが残った根を、実際の錨削除の操作へ渡す。
     root={...root,selectionRenames:[mark,mark]};
     const anchor=root.histories.find(h=>h.featureId===f('A'))!.series.entries.find(e=>e.start.year===2000)!.anchor.id;
     const deleted=createLiveIntervalBinding({getRoot:()=>root}).start(buildDeleteAnchorIntent(f('A'),anchor));
@@ -415,8 +417,8 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     const deleted=createVertexDeleteBinding({getRoot:()=>root}).startProcess(createEditProposal(f('A'),y(2000),plan.snapshot));
     if(deleted.status!==PROCESS_STATUS.Committed)throw new Error(deleted.status);
     root=deleted.state;
-    // 角のある 1000 年の記録を、角を消した 2000 年より新しい 3000 年に置いた材料。開始年の変更ではほかの錨をまたげない
-    // （FR-58）ので、直に組む。
+    // 角のある 1000 年の記録を、角を消した 2000 年より新しい 3000 年に置いたテストデータ。開始年の変更ではほかの
+    // 歴史の錨をまたげない（FR-58）ため、直接組み立てる。
     root=reload({...root,histories:root.histories.map(h=>h.featureId!==f('A')?h:{...h,series:{entries:[
       ...h.series.entries.filter(e=>e.start.year!==1000),
       ...h.series.entries.filter(e=>e.start.year===1000).map(e=>({...e,start:y(3000)})),

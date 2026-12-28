@@ -1,5 +1,5 @@
 // 打った点を、直前の点から短いほうでつながる周へ置く決まり（FR-07）。点を打つ道具と、カーソルを追う点の描画が
-// 同じ 1 本を呼ぶ。
+// 同じ処理を呼び出す。
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../coordinate';

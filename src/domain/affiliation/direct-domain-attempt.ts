@@ -49,8 +49,8 @@ export interface DirectDomainRefusal {
 export type DirectDomainAttempt = Exclude<DirectDomainForLeafResult, { readonly kind: 'unresolved' }> | DirectDomainRefusal;
 
 /**
- * `leaf`（`forest` で下位領域を持つ末端地物）の直轄領を作る。`operation` は断りの文に入れる操作の名前、
- * `nameOverride` は直轄領に付ける名前。
+ * `leaf`（`forest` で下位領域を持つ末端地物）の直轄領を作成する。`operation` は拒否時のメッセージに
+ * 含める操作名、`nameOverride` は直轄領に付ける名前。
  */
 export function attemptDirectDomain(
   leaf: LeafFeature,
@@ -72,9 +72,9 @@ export function attemptDirectDomain(
   });
   if (stage === 'world-circling') return refuse('world-circling', MSG_AFFILIATION_WORLD_CIRCLING);
   if (stage === 'long-edge') return refuse('long-edge', MSG_AFFILIATION_LONG_EDGE);
-  // 面情報の頂点が別の面情報の辺の途中に乗っている形（T 字）なら、その原因と直し方を言う（B198。目盛りへ丸めた
-  // 頂点が相手の辺から外れ、残りの面積が合わない）。元の形が解けないなど、T 字が原因でない段では言わない。
-  // 断りの種別は段のまま。
+  // 面情報の頂点が別の面情報の辺の途中に乗っている形（T 字）なら、その原因と直し方を示す（B198。目盛りへ丸めた
+  // 頂点が相手の辺から外れ、残りの面積が合わない）。元の形が解けないなど、T 字が原因でない段階では示さない。
+  // 拒否の種別は段階のままにする。
   const contact = stageMayComeFromMidEdge(stage) ? findMidEdgeContact(leaf, forest, childIds, store) : undefined;
   const message = (fallback: string): string =>
     contact === undefined

@@ -98,14 +98,16 @@ test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', { tag: '@visu
       try {
         await page.setViewportSize(size);
         await expect(page.getByTestId('first-run-guide')).toBeVisible();
-        // 時刻レールの畳みは窓の resize を受けて変わるので、窓を変えた直後は古い段のことがある。畳みの前は
-        // 操作列の部品が窓の外へ出る（docs/現状.md の B116）。**段を名指しして待つ**。そのあとは待たずに測る。
+        // 時刻レールの畳みはウィンドウの resize を受けて変わるので、ウィンドウの大きさを変えた直後は古い
+        // 段のことがある。畳みの前は操作列の部品がウィンドウの外へ出る（docs/現状.md の B116）。**段を指定して
+        // 待つ**。そのあとは待たずに測る。
         await expect(page.getByTestId('rail-controls')).toHaveAttribute('data-fold', railFoldOf(size.width));
         await expectUnified(page, `${label} ガイド`);
         await page.getByTestId('first-run-guide-close').click();
         await expectUnified(page, `${label} 空の画面`);
 
-        // 起動直後は読むだけで、道具のレールが無効で並ぶ。無効の検査が空振りしていないことも見る。
+        // 起動直後は読み取り専用で、道具のレールが無効の状態で並ぶ。無効の検査が
+        // 空振りしていないことも確認する。
         const { controls } = await readControlMetrics(page);
         const disabledTools = controls.filter((c) => c.disabled && (c.testid ?? '').startsWith('tool-'));
         expect(disabledTools.length, `${label}: 無効の道具の数`).toBeGreaterThanOrEqual(10);
@@ -268,8 +270,8 @@ test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', { tag: '@visu
         let disabledItems = 0;
         for (const menu of ['file', 'edit', 'view', 'tools', 'help']) {
           await page.getByTestId(`menu-${menu}`).click();
-          // `click()` ではなく当たりを直接見る ―― Playwright の click は overflow: hidden の帯を
-          // 中でスクロールしてから押すので、切れていても通る（教訓 5.105）。
+          // `click()` ではなく当たり判定を直接確認する。Playwright の click は overflow: hidden の
+          // 帯を中でスクロールしてから押すので、切れていても通る（教訓 5.105）。
           const seen = await page.getByTestId(`menu-items-${menu}`).evaluate((list) => {
             const box = list.getBoundingClientRect();
             const first = list.querySelector('button')?.getBoundingClientRect();
@@ -380,8 +382,9 @@ test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', { tag: '@visu
           expect(seen.rows.length, `${where}: 項目の数`).toBeGreaterThan(3);
           for (const row of seen.rows) {
             expect(row.hit, `${where}: 項目の中心に当たる`).toBe(true);
-            // 行は器の幅いっぱいで、箱の地を持たない（幅 41〜174px の白い箱の積み重ねにしない）
-            // 文の長さで決まる幅は端数の丸めが揃わないので、0.05px までの差は許す。
+            // 行はコンテナの幅いっぱいに広がり、背景色を持たない（幅 41〜174px の白い箱の積み
+            // 重ねにしない）。文の長さで決まる幅は端数の丸めが揃わないため、0.05px までの差は
+            // 許容する。
             expect(row.w, `${where}: 項目の幅`).toBeCloseTo(seen.inner, 1);
             expect(row.fillsRow, `${where}: 項目の左右の縁`).toBe(true);
             expect(row.bg, `${where}: 項目の地`).toBe('rgba(0, 0, 0, 0)');
@@ -404,7 +407,8 @@ test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', { tag: '@visu
         const menu = page.getByTestId('context-menu');
         await expect(menu).toBeVisible();
         const before = await menu.evaluate((list) => list.getBoundingClientRect().height);
-        // 開いたまま窓を縮める（最小の窓より低い状態は実際には作れないので、器の高さで確かめる）
+        // 開いたままウィンドウを縮小する（最小のウィンドウより低い状態は実際には作れないため、
+        // コンテナの高さで確認する）。
         await menu.evaluate((list) => {
           list.style.maxHeight = '100px';
         });

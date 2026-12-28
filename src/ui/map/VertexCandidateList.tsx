@@ -42,9 +42,9 @@ export interface VertexCandidateListProps {
   /** 候補を 1 つ選択したときに呼ばれ、その頂点を選択状態にする。 */
   readonly onPick: (featureId: FeatureId, vertexId: VertexId) => void;
   /**
-   * 開閉状態の通知。App はこれをもとにキーボードフォーカスの所有権 `popover` を導出する。
-   * 開いたときは true、閉じたときやコンポーネントがアンマウントされたときは false が必ず届く。
-   * 登録が残ったままキーボード操作が戻らなくなる状態を防ぐ。
+   * 開閉状態の通知。App はこれをもとにキーボードフォーカスの所有権 `popover` を決める。開いたときは
+   * true、閉じたときやコンポーネントがアンマウントされたときは false が必ず届く。登録が残ったまま
+   * キーボード操作が戻らなくなる状態を防ぐ。
    */
   readonly onOpenChange?: (open: boolean) => void;
 }
@@ -125,8 +125,8 @@ export function VertexCandidateList(props: VertexCandidateListProps): JSX.Elemen
               data-testid={`vertex-candidate-${String(row.vertexId)}`}
               // 観測用の属性で、選ぶと選択対象になる地物を示す。正規の状態としては使わない。
               data-feature-id={String(row.featureId)}
-              // 行にポインタが乗っている間またはフォーカスがある間、地図上でその頂点をリングで囲む
-              // （設計適合 2-3）。
+              // 行にポインターが乗っている間またはフォーカスがある間、地図上でその頂点をリングで
+              // 囲む（設計適合 2-3）。
               onPointerEnter={() => store.setHover(row.coordinate)}
               onPointerLeave={() => store.setHover(null)}
               onFocus={() => store.setHover(row.coordinate)}

@@ -45,9 +45,9 @@ export interface ParentTreePickerProps {
   /** 添え書きの中で、見ている時点を指す言い方（`formatThisTime`）。 */
   readonly thisTime: string;
   /**
-   * 候補として選べるか。**null なら選べる／文字列なら断りの理由**（画面に出す）。
-   * 判定そのものはドメインの `isLegalNewParent` を呼び出し側が回す（教訓 5.26: 候補の
-   * 絞り込みと確定前検証は同じ述語）。
+   * 候補として選べるか。**null なら選べる／文字列なら断りの理由**（画面に出す）。判定そのものは
+   * ドメインの `isLegalNewParent` を呼び出し側が実行する（教訓 5.26: 候補の絞り込みと確定前検証は
+   * 同じ述語）。
    */
   readonly eligibility: (featureId: FeatureId) => string | null;
   /** いま選んでいる候補。 */
@@ -73,9 +73,9 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
 
   const forest = useMemo(() => buildForest(features), [features]);
 
-  // 台帳の材料。**隠れている・錨の本数・代表点は親選びには要らない**ので空で渡す ――
-  // 同名の見分けは 2 段目（階層のみち）まででほぼ足りる（3 段目の座標が要るのは
-  // 「親も同じ 10 件」で、そこは台帳の仕事である）。
+  // 台帳に渡すデータ。**隠れているか・歴史の錨の本数・代表点は上位領域の選択には不要**なため空で
+  // 渡す。同名の見分けは 2 段目（階層のパス）まででほぼ足りる（3 段目の座標が要るのは「親も同じ 10
+  // 件」の場合で、そこは台帳の役割）。
   const ledgerFeatures = useMemo<readonly LedgerFeature[]>(
     () =>
       features.map((f) => ({
@@ -160,8 +160,8 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
               {visible.map((row) => {
                 const reason = eligibility(row.featureId);
                 const selectable = reason === null;
-                // 子要素の札がボタンの札に優先する。断る理由を先頭にして、
-                // 選べない行では省略前の名前・識別・種別を理由と同じ札にまとめる。
+                // 子要素のツールチップ（title）がボタンのものに優先する。断る理由を先頭にして、
+                // 選べない行では省略前の名前・識別・種別を理由と同じツールチップにまとめる。
                 const disabledTitle = selectable ? undefined :
                   [reason, row.name, row.qualifier, row.kindLabel].filter(Boolean).join('\n');
                 const isOpen = row.expanded;

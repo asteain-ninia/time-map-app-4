@@ -22,9 +22,9 @@ import RBush from 'rbush';
 import type { BBox } from './bbox';
 
 /**
- * インデックスに格納する 1 件の要素。外接矩形と、呼び出し側が扱う不透明な参照（地物 ID、
- * または日付変更線の処理に使う `{ref, turns}` の複製タグ）を持つ。
- * RBush が要求する `{minX,minY,maxX,maxY}` の形式に `ref` を加えたものである。
+ * インデックスに格納する 1 件の要素。外接矩形と、呼び出し側が扱う参照（地物 ID、または日付変更線の
+ * 処理に使う `{ref, turns}` の複製タグ。インデックス側では中身を解釈しない）を持つ。RBush が
+ * 要求する `{minX,minY,maxX,maxY}` の形式に `ref` を加えたものである。
  */
 export interface IndexEntry<Ref> extends BBox {
   readonly ref: Ref;
@@ -32,8 +32,8 @@ export interface IndexEntry<Ref> extends BBox {
 
 /**
  * RBush の薄い型付きラッパー。要素型を {@link IndexEntry} に固定し、`toBBox` を上書きしなくても
- * RBush 既定の `{minX,minY,maxX,maxY}` アクセサが動くようにしている。
- * `Ref` はインデックスから見て不透明である。
+ * RBush 既定の `{minX,minY,maxX,maxY}` アクセサが動くようにしている。`Ref` の中身はインデックス
+ * 側では解釈しない。
  */
 export class SpatialIndex<Ref> {
   private readonly tree: RBush<IndexEntry<Ref>>;
@@ -138,16 +138,16 @@ export class SpatialIndex<Ref> {
 
   /**
    * 現在インデックスにある要素の件数を O(1) で返す。`tree.all()` の長さを取る方法では呼び出しごとに
-   * 全 n 件がコピーされ、ベンチマークなどの高頻度な経路で件数を取得する際の負荷が大きいため、
-   * 各変更時に更新される {@link count} をそのまま読む。
+   * 全 n 件がコピーされ、ベンチマークなど頻繁に呼ばれる処理での負荷が大きいため、各変更時に
+   * 更新される {@link count} をそのまま読む。
    */
   size(): number {
     return this.count;
   }
 
   /**
-   * `entry` をその `ref` の下で補助インデックス {@link byRef} に記録する。
-   * 木へ追加するすべてのメソッド（`bulkLoad` / `insert`）から呼び出し、両方の構造を一致させる。
+   * `entry` をその `ref` をキーにして補助インデックス {@link byRef} に記録する。木へ
+   * 追加するすべてのメソッド（`bulkLoad` / `insert`）から呼び出し、両方の構造を一致させる。
    * {@link removeRef} はこれを読んで削除対象を O(k) で見つける。
    */
   private track(entry: IndexEntry<Ref>): void {

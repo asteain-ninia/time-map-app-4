@@ -1,6 +1,6 @@
-// B191: 上位領域 P が存在しない年にも、記録は P を指したまま残る。P が削除の連鎖（下位領域を全て失う）でどの年
-// からも消えたとき、P の存在しない年の記録が P を指して残らない（削除の確定の最後の掃除が外す）ことを、画面の確定の
-// 束ね（consistency-binding）と全部の年からの削除を通して確かめる。
+// B191: 上位領域 P が存在しない年にも、記録は P を指したまま残る。下位領域を全て失ったことによる連鎖削除で P がどの
+// 年からも消えたとき、P が存在しない年の記録が P を指したまま残らないことを、画面側の確定処理
+// （consistency-binding）とすべての年からの削除を通して確かめる。この不要な参照は削除確定時の最後の後処理で外す。
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry } from '../domain/anchor-series';
@@ -28,6 +28,7 @@ import type { Vertex } from '../domain/vertex';
 import { createLiveAffiliationBinding, createLiveKnifeBinding } from './consistency-binding';
 import { featuresAt, verticesAt } from './live-lookup';
 import { splitOnScreen } from '../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -51,6 +52,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

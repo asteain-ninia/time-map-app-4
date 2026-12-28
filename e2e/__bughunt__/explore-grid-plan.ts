@@ -1,5 +1,5 @@
-// 探索用の格子の置き場。実在する面の外接矩形を保守的に避け、世界座標で固定する。
-// 製品の重なり判定を置き換えるものではなく、台本の材料を確実に分離するだけ。
+// 探索用の格子の配置。実在する面の外接矩形を保守的に避け、世界座標で固定する。製品の重なり判定を
+// 置き換えるものではなく、テスト台本で使う対象を確実に分離するためのもの。
 export interface WorldPos { readonly lon: number; readonly lat: number }
 export interface WorldRect { readonly west: number; readonly east: number; readonly south: number; readonly north: number }
 export interface GridSpec { readonly cols: number; readonly rows: number; readonly half: number; readonly stepX: number; readonly stepY: number }
@@ -60,7 +60,7 @@ export function findFreeGridRegion(
   occupied: readonly WorldRect[], metrics: GridMetrics, near: WorldPos,
 ): WorldRect {
   const aspect = metrics.width / metrics.height;
-  // 世界の帯の内側に、後から格子を置く余裕のある矩形を探す。全面を覆う資料なら無理をしない。
+  // 世界の範囲の内側に、後から格子を置く余裕のある矩形を探す。全面を覆う資料なら無理に探さない。
   for (const halfHeight of [50, 40, 30, 24, 18, 12, 8, 5, 3, 2]) {
     const halfWidth = halfHeight * aspect;
     let best: WorldRect | undefined;

@@ -50,17 +50,21 @@ export interface AnchorLaneBinding {
    * スナップショットの中の、選んでいる地物の名前を引く。無ければ空文字。
    */
   readonly names: readonly string[];
-  /** 描いている系列（選んでいる地物の自分の系列）。編集時刻バッジが「この年に錨があるか」を見る。 */
+  /**
+   * 描画している系列（選択中の地物自身の系列）。編集時刻バッジが「この年に歴史の錨があるか」を
+   * 判定するために使う。
+   */
   readonly governingSeries: AnchorSeries | null;
   /**
-   * 存在する区間の索引（記録 1 式ごと。`liveExistenceIndex`）。存在の帯（`source.runs`）と、見出しの「もう終わって
-   * いる」（`existenceStatusAt`）が同じ読み取りから決める。地物を選んでいない・根が無いときは null。
+   * 存在する区間の索引（記録 1 式ごと。`liveExistenceIndex`）。存在の帯（`source.runs`）と、見出しの「もう
+   * 終わっている」（`existenceStatusAt`）が同じ読み取り結果から判定する。地物を選んでいない・ルートが無いときは
+   * null。
    */
   readonly existenceIndex: ExistenceIndex | null;
   /**
-   * `at` の年に効いている歴史の錨 1 本の規模（保存ファイルが何 KB 増えるかの材料）。右の欄と同じ値。
-   * 値ではなく引く口で渡す ―― 素材は年を動かしても作り直さないので、値で持つと選んだ年の規模のまま残る
-   * （B315）。
+   * `at` の年に有効な歴史の錨 1 本のサイズ（保存ファイルが何 KB 増えるかの目安）。右の欄と同じ値。
+   * 値ではなく取得関数で渡す ―― 素材は年を動かしても作り直さないので、値で持つと選んだ年のサイズのまま
+   * 残る（B315）。
    */
   readonly snapshotSizeAt: (at: TimePoint) => AnchorSnapshotSize | null;
   /** 選んでいる地物の id（無ければ null）。 */
@@ -92,8 +96,8 @@ export function useAnchorLane<S>(
   getRoot?: () => DomainProject,
 ): AnchorLaneBinding {
   const activeFeature = useStore(store, (s) => s.activeFeature);
-  // 世代の見張り。**値そのものは `getRoot()` から取る**が、`recordCommand` で根が
-  // 差し替わったことを知るための依存としてここを購読する（教訓 5.5）。
+  // 世代の監視。**値そのものは `getRoot()` から取る**が、`recordCommand` でルートが差し
+  // 替わったことを検知するための依存としてここを購読する（教訓 5.5）。
   const generation = useStore(store, (s) => s.domain);
 
   const costs = useRef({
@@ -183,9 +187,9 @@ export function useAnchorLane<S>(
   }, [resolved.source, view]);
 
   /**
-   * 「歴史の節目が 0 年にしかない」（設計書 §H.4 の空状態。**実データがまさにこれ**）。
-   * 0 年に決め打ちせず、**時間軸の左端と同じ日か**で見る ―― 時間軸の下限は設定で
-   * 動かせるので、数を焼き付けると設定を変えた瞬間に嘘になる。
+   * 「歴史の節目が 0 年にしかない」状態（設計書 §H.4 の空状態。**実データがまさにこれ**）。0 年と
+   * 決め打ちせず、**時間軸の左端と同じ日か**で判定する。時間軸の下限は設定で変更できるため、数値を
+   * ハードコードすると設定変更時に不整合が起きる。
    */
   const onlyOrigin = useMemo(() => {
     if (resolved.source.starts.length !== 1) return false;

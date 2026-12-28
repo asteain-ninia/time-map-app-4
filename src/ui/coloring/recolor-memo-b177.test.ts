@@ -9,7 +9,7 @@ import { fid, history, leafTile } from '../../domain/deletion/fixtures';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
-import { createInheritanceChoice, INHERITANCE_SIDE, toEditProposal as toSplitEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import { MERGE_STATUS, parentNone, propertyNew, toMergeEditProposal } from '../../domain/merge/index';
 import { serialize, manifestToProject, checkConsistency, type DomainProject } from '../../domain/persistence/index';
@@ -27,10 +27,11 @@ import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { maybeComposeAutoRecolor } from './recolor-binding';
 import { buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
 import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
-// 変更するのは再配色の隣接入力を得る口だけ。対照でも同じ実 maybeComposeAutoRecolor が
-// 対象色・新生の面・後の錨・パレット・コマンドの結果の処理を担当する。
-// 対照は毎回前後の全グラフを組み立てる。
+// 変更するのは再配色の隣接入力を取得する処理だけ。対照でも同じ実際の maybeComposeAutoRecolor が、
+// 対象色・新しくできた面・より新しい年の錨・パレット・コマンド結果の処理を行う。対照は毎回前後の全
+// グラフを組み立てる。
 const mode=vi.hoisted(()=>({full:false,bench:false,checked:0,warm:0,cold:0,colorsChanged:0}));
 vi.mock('../../domain/coloring/adjacency-from-features', async (importOriginal)=>{
   const actual=await importOriginal<typeof import('../../domain/coloring/adjacency-from-features')>();
@@ -87,6 +88,7 @@ function initial():Root{
     })))),
     settings:{calendarId:'gregorian',gridSpacingDeg:10,snapDistancePx:50,autoColorDefault:true},
     baseMap:{source:'s',meta:{lonWest:-180,lonEast:180,latNorth:90,latSouth:-90}},
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 function idsFor(root:Root,step:string){
@@ -153,7 +155,7 @@ function prepare(root:Root,year:number,kind:Kind,step:string,pick:number):Comman
     const divided=executeSplit(selected,store,line);
     if(divided===undefined)return undefined;
     const split=splitOnScreen(root, at, {target:selected,store:store.byId,result:divided,
-      choice:createInheritanceChoice(INHERITANCE_SIDE.A),nonInherited:properties,ids });
+      choice:createInheritanceChoiceAt(0),nonInherited:properties,ids });
     const proposal=toSplitEditProposal(split,at),binding=createLiveKnifeBinding(ids);
     return commit(binding.startProcess(proposal),applyToEnd(binding,proposal));
   }
@@ -288,7 +290,8 @@ if(process.env.GIMOZA_Q101_BENCH==='1'){
         for(const operation of ['rename','delete'] as const){
           const times={stock:[] as number[],memo:[] as number[]};
           let before=base;
-          // 初回のグラフ構築を済ませた確定列。元からの根・時刻の地物解決は各計測の前に同じように温める。
+          // 初回のグラフ構築を済ませた確定列。元からのルートと時刻の地物解決は、各計測の前に同じように
+          // ウォームアップする。
           mode.full=false;
           maybeComposeAutoRecolor(swap(base,base),base,at);
           for(let i=0;i<16;i++){

@@ -1,11 +1,9 @@
-// MapContextMenu tests (FR-96 本結線): the DYNAMIC composeFor/onSelectItem render +
-// the LEGACY (App-compat) static render.
+// MapContextMenu tests (FR-96 本結線): the composeFor/onSelectItem render.
 //
-// The dynamic path renders the U36 composed items with their own enabled/disable
-// reason, fires onSelectItem(itemKind, model) on an enabled click, keeps a disabled
-// item inert, appends the 表示専用モード切替 view command, and opens NOTHING for a
-// NO_MENU. The legacy path (no composeFor) is the pre-existing 2-item static render so
-// the current App call is unchanged.
+// The menu renders the U36 composed items with their own enabled/disable reason, fires
+// onSelectItem(itemKind, model) on an enabled click, keeps a disabled item inert,
+// appends the 表示専用モード切替 view command, and shows only the view commands for a
+// NO_MENU.
 
 /// <reference types="@testing-library/jest-dom" />
 
@@ -86,8 +84,8 @@ function renderAndOpen(
       bindOpener={(o) => {
         opener = o;
       }}
-      {...(props.composeFor ? { composeFor: props.composeFor } : {})}
-      {...(props.onSelectItem ? { onSelectItem: props.onSelectItem } : {})}
+      composeFor={props.composeFor ?? (() => NO_MENU)}
+      onSelectItem={props.onSelectItem ?? vi.fn()}
       {...(props.onOpenChange ? { onOpenChange: props.onOpenChange } : {})}
       {...(props.surveyItemsFor ? { surveyItemsFor: props.surveyItemsFor } : {})}
       {...(props.onRemoveSurveyLine ? { onRemoveSurveyLine: props.onRemoveSurveyLine } : {})}
@@ -103,7 +101,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('MapContextMenu — DYNAMIC path (composeFor)', () => {
+describe('MapContextMenu — 組み立てた項目', () => {
   it('renders the composed items + a trailing view command', () => {
     renderAndOpen({ composeFor: () => leafModel, onSelectItem: vi.fn() });
     const menu = screen.getByTestId('context-menu');
@@ -183,10 +181,10 @@ describe('MapContextMenu — DYNAMIC path (composeFor)', () => {
   });
 
   it('**選んでいなくても「見る」側の項目が並ぶ**（増分 5 の手直し E3 / バグ狩り #20）', () => {
-    // 設計書 §I.3 の原則①「右クリックはいつでも開ける ―― 中身が変わるだけ」。旧版は
-    // 何も選んでいない・作図中の右クリックで **項目が 1 個しかない板**が出ていた。
-    // 地物に依らない見る操作（全体表示・拡大・縮小）はどの局面でも意味があるので、
-    // 常に並べる。可否はメニューバーと同じ 1 本（`resolveCommandEnabled`）を通す。
+    // 設計書 §I.3 の原則①「右クリックはいつでも開ける ―― 中身が変わるだけ」。旧版は何も
+    // 選んでいないとき・作図中の右クリックで **項目が 1 個しかないメニュー**が出ていた。地物に
+    // 依存しない表示操作（全体表示・拡大・縮小）はどの状態でも意味があるので、常に並べる。可否は
+    // メニューバーと同じ処理（`resolveCommandEnabled`）で判定する。
     renderAndOpen({ composeFor: () => NO_MENU, onSelectItem: vi.fn() });
     const menu = screen.getByTestId('context-menu');
     for (const id of [
@@ -201,7 +199,7 @@ describe('MapContextMenu — DYNAMIC path (composeFor)', () => {
 });
 
 describe('MapContextMenu — 閉じたあとの焦点', () => {
-  /** 地図の外の部品（オプションバーの欄など）に焦点がある状態でメニューを開き、項目を押して閉じる。 */
+  /** 地図の外の部品（オプションバーの欄など）にフォーカスがある状態でメニューを開き、項目をクリックして閉じる。 */
   async function openFromOutsideButtonAndPick(request: ContextMenuRequest): Promise<HTMLButtonElement> {
     const outside = document.createElement('button');
     document.body.appendChild(outside);
@@ -256,8 +254,9 @@ describe('MapContextMenu — 測量の線の項目（増分 8C）', () => {
     expect(menu.querySelectorAll('[data-testid="context-menu-item"]')[0]).toBe(surveyButtons[0]);
   });
 
-  // 増分 8C の手直し（反証 #1）: 線に当たった右クリックは地物を昇格しないので、地物の項目を
-  // 組むと **押していない、いま選んでいる別の地物** が相手になる。線の項目と見る側の項目だけにする。
+  // 増分 8C の手直し（反証 #1）: 線に当たった右クリックは地物を昇格しないので、地物の項目を組み
+  // 立てると **押していない、いま選んでいる別の地物** が対象になる。線の項目と見る側の
+  // 項目だけにする。
   it('線に当たった要求では地物の項目を組まない（composeFor を呼ばず、見る側の項目は残る）', () => {
     const composeFor = vi.fn(() => leafModel);
     renderAndOpen(
@@ -316,8 +315,9 @@ describe('MapContextMenu — 測量の線の項目（増分 8C）', () => {
   });
 });
 
-// 項目を二重クリックすると、2 回目が閉じたあとの地図に落ちて測量の始点が置かれた（反証 #4）。止めるのは
-// 閉じた画面の見張り（`a11y/closed-screen-press.ts`）で、ここではメニューがその見張りに掛かることを見る。
+// 項目をダブルクリックすると、2 回目が閉じたあとの地図に届いて測量の始点が置かれた（反証 #4）。これを
+// 止めるのは `a11y/closed-screen-press.ts` の処理で、ここではメニューがその制御の対象になっていることを
+// 確認する。
 describe('MapContextMenu — 項目の二重クリックの 2 回目を地図へ落とさない', () => {
   it('2 回目は地図に届かず、次の普通の 1 回は届く', () => {
     const uninstall = installClosedScreenPressGuard(window);
@@ -353,16 +353,5 @@ describe('MapContextMenu — 項目の二重クリックの 2 回目を地図へ
       uninstall();
       map.remove();
     }
-  });
-});
-
-describe('MapContextMenu — LEGACY path (no composeFor, App-compat)', () => {
-  it('renders the static 削除 + 表示専用モード切替 via the shell ContextMenu', () => {
-    renderAndOpen({});
-    const menu = screen.getByTestId('context-menu');
-    expect(menu.querySelector(`[data-command="${COMMAND_ID.EditDelete}"]`)).not.toBeNull();
-    expect(menu.querySelector(`[data-command="${COMMAND_ID.ViewToggleViewMode}"]`)).not.toBeNull();
-    // No dynamic domain-item buttons in the legacy render.
-    expect(menu.querySelector('[data-item-kind]')).toBeNull();
   });
 });

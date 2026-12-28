@@ -564,8 +564,8 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
     );
   });
   it('does not jump at the antipode (B331)', () => {
-    // 反対側ちょうどでは極を通る子午線の半分を返すので、そのすぐ外でも
-    // 赤道沿いの弧の長さ（半赤道）へ跳ばない。地球の扁平率では差が約 34 km。
+    // ちょうど反対側の点では極を通る子午線の半分を返すため、そのすぐ外側でも赤道沿いの弧の長さ
+    // （半赤道）へ不連続に変化しない。地球の扁平率では差が約 34 km。
     for (const flattening of [0.0034, 0.05, 0.5]) {
       const gp = createGeoParams(40075, flattening);
       const halfMeridian = lineLengthKm([c(0, -90), c(0, 90)], gp);
@@ -593,9 +593,9 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
     }
   });
   it('exact antipodes with latitude are half a meridian, whichever way round', () => {
-    // 範囲4審査の止める指摘: 緯度のあるちょうど反対側の2点で、弧の向きを出す
-    // 引き算の桁落ちにより、大円距離が数十〜数百 km と大きく短く出ていた
-    // （逆向きでは正しい値になる組もあった）。正しい値は半子午線（約 20,004 km）。
+    // 範囲4審査で進行を止める指摘: 緯度があるちょうど反対側の 2 点で、弧の向きを求める引き算の
+    // 桁落ちにより、大円距離が数十〜数百 km と大幅に短く計算されていた（逆向きでは正しい値になる
+    // 組もあった）。正しい値は半子午線（約 20,004 km）。
     const gp = createGeoParams(40075, 1 / 298.257);
     const halfMeridian = lineLengthKm([c(0, -90), c(0, 90)], gp);
     for (const [lonA, latA, lonB, latB] of [
@@ -608,8 +608,8 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
       expect(Math.abs(greatCircleDistanceKm(c(lonB, latB), c(lonA, latA), gp) - halfMeridian))
         .toBeLessThan(0.5);
     }
-    // 緯度・経度を刻んで反対側の組を多数回す（1度刻みの総当たりで
-    // 32,580組中3,254組が 0.5 km を超えて外れていた）。
+    // 緯度・経度を刻んで反対側の組を多数検証する（1 度刻みの総当たりで 32,580 組中 3,254 組が 0.5
+    // km を超えてずれていた）。
     let violations = 0;
     let worst = 0;
     for (let lat = -89; lat <= 89; lat += 1) {
@@ -633,10 +633,10 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
       }
     }
   });
-  // B337: 扁平率が 1 に近いと、子午線曲率半径の山が極のごく近く（幅は極半径と
-  // 赤道半径の比の程度）に寄り、数値積分が拾いきれず極から極までの距離が
-  // 小さく出ていた。離心率の二乗も 1 に丸まり、面積が NaN / Infinity になった。
-  // 期待値は、媒介変数表示の子午線の弧長と帯の面積の式を高精度で積分した値。
+  // B337: 扁平率が 1 に近いと、子午線曲率半径のピークが極のごく近く（幅は極半径と赤道半径の比の
+  // 程度）に寄り、数値積分が捉えきれず極から極までの距離が小さく計算されていた。離心率の二乗も 1 に
+  // 丸まり、面積が NaN / Infinity になった。期待値は、媒介変数表示の子午線の弧長と帯の面積の式を
+  // 高精度で積分した値。
   it.each([
     // [扁平率, 半子午線, 赤道から極への斜めの線, 緯度 80 度で極を越える大円,
     //  緯度 89.999999 度で極を越える大円, 全面積, 緯度 80 度より極側の面積]

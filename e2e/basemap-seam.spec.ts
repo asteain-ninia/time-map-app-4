@@ -67,8 +67,9 @@ test('中心経度 180 で、継ぎ目の両側の背景の絵がつながる', 
     for (let i = 0; i < 40 && (await liveCamera(page)).zoom < 40; i += 1) {
       const at = await worldToClient(page, { lon: (await liveCamera(page)).centerLon, lat: LAT });
       await page.mouse.move(at.x, at.y);
+      const beforeZoom = (await liveCamera(page)).zoom;
       await page.mouse.wheel(0, -240);
-      await page.waitForTimeout(50);
+      await expect.poll(async () => (await liveCamera(page)).zoom).toBeGreaterThan(beforeZoom);
     }
     expect((await liveCamera(page)).zoom).toBeGreaterThanOrEqual(40);
     await page.waitForTimeout(300);

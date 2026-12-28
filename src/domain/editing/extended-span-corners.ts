@@ -36,9 +36,9 @@ interface CornerSlice {
   readonly start: TimePoint;
   readonly end: TimePoint | null;
   /**
-   * 延びた向き。`older` は開始を古い年へ動かした分（この歴史の錨の id は、この期間の隣の id より新しい）。
-   * `newer` は終了を新しい年へ延ばした分（この歴史の錨の id のほうが古い）。`copy` は錨編集で形を写す期間
-   * （`entry` は写し元。{@link copiedCornerTargets}）。
+   * 延長された向き。`older` は開始をより古い年へ動かした分（この歴史の錨の id は、この期間の隣の id より
+   * 新しい）。`newer` は終了をより新しい年へ延ばした分（この歴史の錨の id のほうが古い）。`copy` は錨の
+   * 編集で形をコピーする期間（`entry` はコピー元。{@link copiedCornerTargets}）。
    */
   readonly side: 'older' | 'newer' | 'copy';
 }
@@ -54,8 +54,9 @@ const earlier = (a: TimePoint, b: TimePoint, calendar: Calendar): TimePoint => (
 const later = (a: TimePoint, b: TimePoint, calendar: Calendar): TimePoint => (compareTime(a, b, calendar) >= 0 ? a : b);
 
 /**
- * 編集の前後で同じ歴史の錨（id で突き合わせる）の効く期間を比べ、延びた部分を返す。編集で新しくできた歴史の錨と、
- * 編集の前に無かった履歴は数えない（その形は編集が作ったもので、ここで揃える「前からあった角」ではない）。
+ * 編集の前後で同じ歴史の錨（id で照合する）の有効な期間を比較し、延長された部分を返す。編集で新しく作成された
+ * 歴史の錨と、編集前に無かった履歴は対象外とする（その形は編集で作成されたものであり、ここで揃える
+ * 「以前からあった角」ではないため）。
  */
 function grownSlices(
   before: readonly FeatureHistory[],
@@ -244,7 +245,10 @@ function weldable(pairs: readonly CornerPair[], before: readonly FeatureHistory[
   return pairs.filter((p) => !refused.has(rootOf(p.from)));
 }
 
-/** 2 つの面情報が、位置 `key` の角を別々の頂点で引いている年があるか。頂点の番号が年で替わっていても分かる。 */
+/**
+ * 2 つの面情報が、位置 `key` の角を別々の頂点で参照している年があるかを判定する。頂点の番号が年によって
+ * 変わっていても判定できる。
+ */
 function drawnApart(
   a: FeatureHistory,
   b: FeatureHistory,

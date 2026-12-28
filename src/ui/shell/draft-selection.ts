@@ -2,9 +2,9 @@ import type { FeatureId } from '../../domain/ids';
 import { EDIT_MODE, type EditMode, type ToolId } from '../state/session';
 
 /**
- * 選択を外すだけなら、その道具の打ちかけは手放さない。道具が掴んでいる地物（`held`）を
- * 選び直すのも同じで、選択が動いたとは読まない（B424。選択を外すと基準が空へ進むので、
- * 掴んでいる地物と比べないと選び直しが「別の地物を選んだ」に見える）。
+ * 選択を外すだけなら、その道具の作業中の状態は解除しない。道具が保持している地物（`held`）を選び
+ * 直す場合も同じで、選択が変わったとはみなさない（B424。選択を外すと基準が空になるため、
+ * 保持している地物と比べないと選び直しが「別の地物を選んだ」と誤判定される）。
  */
 export function selectionDisplacesDrawing(
   previous: FeatureId | null,
@@ -31,8 +31,8 @@ export function shouldAnnounceUnconfirmedDrawingExit(
 }
 
 /**
- * 影響の確認を待つ間に、描きかけが別のものに替わったか。もとから無かった描きかけが現れた形も
- * 替わった側に数える。承認していない描きかけを失わせないために断る。
+ * 影響の確認を待つ間に、描きかけが別のものに替わったか。もとから無かった描きかけが新しく現れた
+ * 場合も替わったとみなす。承認していない描きかけを失わせないために処理を断る。
  */
 export function drawingReplacedWhileWaiting(
   before: object | null,

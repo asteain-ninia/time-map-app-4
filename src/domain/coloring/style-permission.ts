@@ -23,10 +23,10 @@ import { withAutoColorEnabled, withFillColor, withSelectedColor } from '../attri
 import { FEATURE_KIND, type FeatureKind } from '../feature';
 
 /**
- * 境界色・自動配色・使用パレットが地図に効く種類の地物か（B586）。面情報だけが真。点情報と線情報は通常表示色と
- * 選択表示色だけで描き、隣接関係を数えないので、この 3 つを変更しても地図は変わらない。自動配色が色を決めることも
- * ないので、許可が付いていても色の値を編集できる。集約地物の色も今は自動配色が決めないが、欄はほかの面情報と同じに出す
- * （国どうしを塗り分けるかは B587 で決める）。
+ * 境界色・自動配色・使用パレットが地図に反映される種類の地物かどうか（B586）。面情報だけが真。点情報と線情報は
+ * 通常表示色と選択表示色だけで描き、隣接関係を扱わないので、この 3 つを変更しても地図は変わらない。自動配色が色を
+ * 決めることもないので、許可が付いていても色の値を編集できる。集約地物の色も今は自動配色が決めないが、欄はほかの
+ * 面情報と同じように表示する（国どうしを塗り分けるかは B587 で決める）。
  */
 export function usesAreaStyle(kind: FeatureKind): boolean {
   return kind === FEATURE_KIND.Leaf || kind === FEATURE_KIND.Aggregate;

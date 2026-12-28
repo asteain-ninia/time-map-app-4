@@ -12,9 +12,7 @@ import {
   createHoleRing,
   createShape,
   createTerritoryRing,
-  withHoleRingParent,
   withRingVertexIds,
-  withTerritoryRingParent,
   type PoleSide,
   type Ring,
 } from '../ring';
@@ -23,7 +21,7 @@ import { sameRecordedShape } from '../shape-record';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { isParsed, parseManifest } from './boundary';
 import { checkConsistency, detectTerritoryRingNotices } from './consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { deserialize, projectsEqual, serialize, type DomainProject } from './serialize';
 
 type Points = readonly (readonly [number, number])[];
@@ -58,6 +56,7 @@ const projectOf = (...specs: Spec[]): DomainProject => {
     histories: [history('A', [{ year: 0, features: [feature], vertices }])],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 };
 const box = (west: number, south: number, east: number, north: number): Points =>
@@ -165,7 +164,7 @@ describe('比べと組み直し', () => {
     const hole = createHoleRing(asRingId('h'), [asVertexId('a')], asRingId('t'), 'south');
     for (const ring of [
       withRingVertexIds(outer, []), withRingVertexIds(hole, []),
-      withTerritoryRingParent(outer, undefined), withHoleRingParent(hole, asRingId('x')),
+      createTerritoryRing(outer.id, outer.vertexIds, undefined, outer.circlingSide), createHoleRing(hole.id, hole.vertexIds, asRingId('x'), hole.circlingSide),
     ]) expect(ring.circlingSide).toBe('south');
     // 穴を消すと、中の飛び地も吸収される。外周を消すと、穴の中の飛び地が最上位へ上がる。
     const { feature } = record(...NESTED);

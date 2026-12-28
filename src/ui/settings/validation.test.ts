@@ -73,9 +73,10 @@ describe('validateProjectSettings (FR-109, 受け入れ基準 7 / 8)', () => {
     expect(validateProjectSettings(projectOf({ timelineMinYear: -3000, timelineMaxYear: 0 })).ok).toBe(true);
   });
 
-  // 第6波バグハント HIGH/data-loss: 書込側(この検証)は yearSchema(読込側)と同じ境界
-  // (整数・±MAX_YEAR=±1,000,000)で拒否しないと、フォームが受理した年が .gimoza に保存され
-  // 次回ロードで manifest 全体が Invalid 拒否=自分の正当ファイルが二度と開けない(書込⊄読込)。
+  // 第6波バグハント HIGH/data-loss: 書込側（この検証）は yearSchema（読込側）と同じ境界（整数・±
+  // MAX_YEAR=±1,000,000）で拒否する必要がある。そうしないと、フォームが受理した年が .gimoza に
+  // 保存され、次回読み込み時に manifest 全体が Invalid として拒否されるため、正当なファイルが二度と
+  // 開けなくなる（書込⊄読込）。
   it('rejects a timeline year beyond ±MAX_YEAR (書込⊆読込: 保存ファイルの再ロード不能を防ぐ)', () => {
     const overMax = validateProjectSettings(projectOf({ timelineMinYear: 0, timelineMaxYear: 1_000_001 }));
     expect(errorFields(overMax)).toContain('timelineMaxYear');
@@ -256,9 +257,9 @@ describe('draft→commit diff / no-op guard (教訓 5.24, 受け入れ基準 6)'
   });
 });
 
-// バグ狩り 2026-11-08-3 の 1-12: 欄を空にして［保存］すると、欄によって黙って前の値（0）に
-// 戻ったり、関係のない理由（最小と最大の順・0 より大きく）で断られたりした。空の欄は
-// NaN として下書きに入り、どの欄でも「その欄が空です」と言って断る（ほかの理由は出さない）。
+// バグ狩り 2026-11-08-3 の 1-12: 欄を空にして［保存］すると、欄によって通知なく前の値（0）に
+// 戻ったり、関係のない理由（最小と最大の順・0 より大きく）で拒否されたりした。空の欄は NaN として
+// 下書きに入り、どの欄でも「その欄が空です」と表示して拒否する（ほかの理由は出さない）。
 describe('空の欄は、どの欄でも「空です」と言って断る（1-12）', () => {
   const projectNumeric = [
     'equatorLengthKm',

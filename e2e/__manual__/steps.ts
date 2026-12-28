@@ -63,9 +63,10 @@ export async function saveAsFromMenu(ctx: ScenarioContext, savedFileName: string
 }
 
 /**
- * 地図を `center` へ寄せ、1 度あたり `pxPerDeg` 画素ほどにする（区間の中。ホイールと引く操作だけ）。
- * 寄せる所が地図の外なら地図の真ん中で離れて入れ、寄せる所を真ん中へ引き、真ん中でホイールを回す。
- * 「選択」の道具で行う（面の上を引いても地図が動く）。準備（録画の外）で寄せるのは `sample.ts` の `frameMapAt`。
+ * 地図を `center` へ移動し、1 度あたり `pxPerDeg` 画素ほどの縮尺にする（区間の中。ホイールとドラッグ操作だけ）。
+ * 移動先が地図の外なら地図の中央で縮小して表示範囲に入れ、移動先を中央へドラッグし、中央でホイールを回す。
+ * 「選択」ツールで行う（面の上をドラッグしても地図が移動する）。準備（録画の外）で移動するのは `sample.ts` の
+ * `frameMapAt`。
  */
 export async function moveMapTo(ctx: ScenarioContext, center: WorldPos, pxPerDeg: number, label: string): Promise<void> {
   const { page } = ctx;

@@ -89,9 +89,10 @@ export interface ReparentOptionsDialogProps {
   /** その年に存在する地物の全件（対象と予告を数える元。名前の解決にも使う）。 */
   readonly features: readonly Feature[];
   /**
-   * その年の記録の断面の地物（`features` に、その年に存在しない集約地物＝記録はあるが下位領域が居ないもの、などを
-   * 足した全部。系列の順）。存在しない集約地物は、行き先の候補の木に添え書き付きで足す（問 2 の段 Q2-11a）。選ぶと、
-   * 予告は確定と同じ地物（`featuresWithDestination`）で数える。渡さなければ、候補は存在する地物だけ。
+   * その年の記録に含まれる地物の一覧（`features` に、その年に存在しない集約地物＝記録はあるが下位領域がいないもの、
+   * などを加えた全部。系列の順）。存在しない集約地物は、行き先の候補ツリーに注記付きで追加する（問 2 の段 Q2-11a）。
+   * 選ぶと、予告の内容は確定時と同じ地物（`featuresWithDestination`）で計算する。渡さなければ、候補は存在する
+   * 地物だけになる。
    */
   readonly recordedFeatures?: readonly Feature[] | undefined;
   /** 洗い直し済みの対象（予告文と件数はここから作る）。 */
@@ -103,8 +104,8 @@ export interface ReparentOptionsDialogProps {
   /** 重なりの解決をやめて戻ったとき、前に確定した選択を入れ直す（B491）。無ければ空のまま。 */
   readonly carried?: ReparentCarriedChoice | null;
   /**
-   * 候補として選べるか（null = 選べる／文字列 = 断りの理由）。ドメインの
-   * `isLegalNewParent` を呼び出し側が回した結果を渡す（教訓 5.26）。
+   * 候補として選べるか（null = 選べる／文字列 = 断りの理由）。ドメインの `isLegalNewParent` を呼び
+   * 出し側が呼び出した結果を渡す（教訓 5.26）。
    */
   readonly eligibility: (featureId: FeatureId) => string | null;
   /** B466: 同じ提案を本番の束ねで試して、前後の記録を比較した文。 */
@@ -126,8 +127,8 @@ export interface ReparentOptionsDialogProps {
   /** 「板が出ている」と名乗る口（司令塔の決定 (13)）。 */
   readonly onModalChange?: (open: boolean) => void;
   /**
-   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。
-   * 年の計算は確定と同じ（ホストが渡す）。
+   * 選んだ上位領域がより新しい年に存在しなくなるときの予告メッセージ（B146）。
+   * 存在しなくならなければ null。年の計算は確定時と同じ（呼び出し側が渡す）。
    */
   readonly parentAbsenceNotice?: (
     parentId: FeatureId,
@@ -146,7 +147,10 @@ export interface ReparentOptionsDialogProps {
     carryAcrossAbsence?: CarryAcrossAbsence,
     removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
   ) => readonly string[];
-  /** 下位領域を全て失って、どの年にも存在しなくなる・後の年から始まる集約地物と、その文（B576・B763。`carry-notice.ts`）。引数は `carryNotice` と同じ。 */
+  /**
+   * 下位領域をすべて失って、どの年にも存在しなくなる・より新しい年から始まる集約地物と、そのメッセージ（B576・B763。
+   * `carry-notice.ts`）。引数は `carryNotice` と同じ。
+   */
   readonly emptiedNotice?: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
@@ -154,8 +158,8 @@ export interface ReparentOptionsDialogProps {
     carryAcrossAbsence?: CarryAcrossAbsence,
   ) => ReparentEmptiedNotice;
   /**
-   * 引き継ぎが形だけ無い期間を越える所の知らせ（B389）。空でないときだけ
-   * 「再び現れた後の所属」の選択を出す。年の計算は確定と同じ（ホストが渡す）。
+   * 引き継ぎが、形状だけが存在しない期間をまたぐ場合の通知（B389）。空でないときだけ「再び現れた
+   * 後の所属」の選択肢を出す。年の計算は確定時と同じ（呼び出し側が渡す）。
    */
   readonly absenceCrossingNotice?: (
     destination: CarryDestination,
@@ -163,8 +167,8 @@ export interface ReparentOptionsDialogProps {
     features: readonly Feature[],
   ) => readonly string[];
   /**
-   * 後の年に行き先が移す地物の下へ入るので確定できないときの、断りの文（確定できるなら null）。年の計算は確定と同じ
-   * （ホストが根から作って渡す）。`carryAcrossAbsence` は「再び現れた後の所属」の選択。
+   * より新しい年に移動先が移動対象の地物の下へ入るため確定できないときの、拒否の文言（確定できるなら null）。年の
+   * 計算は確定処理と同じ（ホストが根から作って渡す）。`carryAcrossAbsence` は「再び現れた後の所属」の選択。
    */
   readonly cycleNotice?: (
     destination: CarryDestination,
@@ -265,8 +269,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     (featureId: FeatureId | null): string | null => {
       if (featureId === null) return null;
       const f = candidateFeatures.find((x) => x.id === featureId);
-      // その年に居る地物は、名前が無ければ id で呼ぶ（仮決定 74。一覧・地図と同じ）。
-      // 記録から引くのは、その年に居ない地物（存在しない集約地物の候補・候補に居ない行き先）だけ。
+      // その年に存在する地物は、名前が無ければ id で呼ぶ（仮決定 74。一覧・地図と同じ）。記録から
+      // 引くのは、その年に存在しない地物（存在しない集約地物の候補・候補にない行き先）だけ。
       if (f !== undefined && !absentIds.has(featureId)) return featureDisplayName(f);
       return recordedNameOf?.(featureId) ?? (f === undefined ? null : featureDisplayName(f));
     },
@@ -325,8 +329,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   /** 下位領域を得る既にある地物（行き先。新しく作る枝なら、その置き場）。 */
   const gainingId = decisionShape === null ? undefined : gainingParentId(decisionShape);
   /**
-   * 予告を数える地物。確定（`useReparentTool` の `driveProposal`）と同じ 1 本で、行き先がその年に存在しない集約地物なら、
-   * その行き先と上の存在しない集約地物を足す（教訓 5.26）。
+   * 予告の計算に使う地物。確定処理（`useReparentTool` の `driveProposal`）と同じ処理を使い、行き先がその年に
+   * 存在しない集約地物なら、その行き先と上位の存在しない集約地物を足す（教訓 5.26）。
    */
   const decisionFeatures = useMemo(
     () => (recordedFeatures === undefined ? features : featuresWithDestination(features, recordedFeatures, gainingId)),
@@ -334,7 +338,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   );
 
   /**
-   * 選んだ行き先へ実際に移す地物と、すでにそこに居るので移さない地物。確定の提案と同じ 1 本（`planMovedTargets`）で
+   * 選んだ行き先へ実際に移す地物と、すでにそこにあるので移さない地物。確定の提案と同じ処理（`planMovedTargets`）で
    * 数える（教訓 5.26）。行き先が決まらない間は、対象の全部を移す地物とみなす。
    */
   const { movedIds, alreadyThereIds } = useMemo(() => {
@@ -381,16 +385,17 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   }, [choice, existingParentId, terminalParentId, eligibility, nameOf]);
 
   /**
-   * 後の記録への引き継ぎの予告（B160）。根を歩く計算なので、新しく作る上位領域の名前を打つたびには
-   * 数え直さない（行き先が変わったときだけ。行き先は決定から作り、中身を文字にして比べる）。新しく作る
-   * 上位領域を既にある上位領域の下に置くなら、その置き場も行き先に入る。
+   * より新しい年の記録への引き継ぎの予告（B160）。根をたどる計算のため、新しく作る上位領域の名前を
+   * 入力するたびには再計算しない（移動先が変わったときだけ再計算する。移動先は決定内容から作り、中身を
+   * 文字列化して比較する）。新しく作る上位領域を既存の上位領域の下に置くなら、その配置先も移動先に
+   * 含まれる。
    */
   const carryNotice = props.carryNotice;
   const carryDestinationKey =
     decisionShape === null || (choice === REPARENT_CHOICE.Existing && ineligibleLine !== null)
       ? null
       : JSON.stringify(carryDestinationOfDecision(decisionShape));
-  /** 後の年に行き先が移す地物の下へ入るので確定できない、という断り（確定と同じ判定・同じ文）。 */
+  /** より新しい年に行き先が移す地物の下へ入るので確定できない、という断りの文（確定と同じ判定・同じ文）。 */
   const cycleNotice = props.cycleNotice;
   const cycleLineOf = useCallback((carry: CarryAcrossAbsence): string | null => {
     if (cycleNotice === undefined || carryDestinationKey === null) return null;
@@ -401,7 +406,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const refusalLine = ineligibleLine ?? cycleLine;
   const absenceCrossingNotice = props.absenceCrossingNotice;
   const absenceCrossingLines = useMemo<readonly string[]>(() => {
-    // 止めても避けられない断りがあるときだけ、選択を出さない。越えるときだけの断りなら、止めるを選び直せるように残す。
+    // 止めても避けられない断りがあるときだけ、選択肢を表示しない。越えるときだけの断りなら、止めるを選び直せるように
+    // 残す。
     if (absenceCrossingNotice === undefined || carryDestinationKey === null || cycleLineOf(CARRY_ACROSS_ABSENCE.Stop) !== null)
       return [];
     return absenceCrossingNotice(
@@ -412,8 +418,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   }, [absenceCrossingNotice, carryDestinationKey, cycleLineOf, movedIds, decisionFeatures]);
 
   const recordPreview = props.recordPreview;
-  // 上位領域の名前・種別は表示だけに使う。直轄領名の区分は記録の本数にも影響する。
-  // 行き先・復活後の扱い・記録/時刻・名前の区分を変えたときだけ試しを作る。
+  // 上位領域の名前・種別は表示だけに使う。直轄領名の区分は記録の本数にも影響する。行き先・復活後の
+  // 扱い・記録/時刻・名前の区分を変えたときだけ試行する。
   const knownDirectNames = useMemo(() => directDomain === null ? undefined
     : props.reusedDirectDomainNames?.(directDomain.ownerId, movedIds),
     [directDomain, movedIds, props.reusedDirectDomainNames, props.recordPreviewRevision]);
@@ -456,8 +462,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const previewPending=previewRequest!==null && previewResult?.request!==previewRequest;
   const recordLines=useMemo<readonly string[]>(()=>{
     if(previewRequest===null)return [];
-    // 名前を入れる前でも試しの差分はある。確定用の decision は null のまま、
-    // 表示にだけ「新しく作る上位領域」を当てる（B485）。仮の内部名は表示しない。
+    // 名前を入れる前でも試しの差分はある。確定用の decision は null のまま、表示にだけ「新しく作る
+    // 上位領域」を適用する（B485）。仮の内部名は表示しない。
     const shownDecision=decision??(decisionShape?.kind==='create'
       ? {...decisionShape,spec:{name:REPARENT_TEXT.newAggregateWithoutName}}:null);
     if(shownDecision===null)return [];
@@ -472,7 +478,10 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     return lines??[REPARENT_STRINGS.previewRecordsUnavailable];
   },[previewRequest,previewPending,previewResult,decision,decisionShape,directDomainName,carryForPreview]);
 
-  /** 試した確定で実際に起きること（B469）。試しが済むまでと、試せないときは null で、記録の前の見込みを言う。 */
+  /**
+   * 試行した確定処理で実際に起きること（B469）。試行が終わるまでと試行できないときは null となり、記録前の
+   * 見込みを表示する。
+   */
   const presented=previewPending ? null : previewResult?.presentation ?? null;
   const outcome=previewRequest!==null && presented!==null && 'outcome' in presented ? presented.outcome : null;
   const removedRecords=outcome?.removedRecords;
@@ -614,7 +623,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     lines.push(...recordLines);
     // 移す地物の後の記録にも新しい所属を入れる範囲と、止まる年を言う（B160。素性の欄の予告と同じ作法）。
     lines.push(...carryLines);
-    // 行き先（新しく作る枝なら、その置き場）が後の年に居なくなるなら、確定すると最上位になることを先に言う（B146）。
+    // 移動先（新しく作る枝なら、その配置先）がより新しい年に存在しなくなる場合、確定すると
+    // 最上位になることをあらかじめ表示する（B146）。
     if (parentAbsenceLine !== null) lines.push(parentAbsenceLine);
     lines.push(REPARENT_STRINGS.previewUndo);
     return lines;

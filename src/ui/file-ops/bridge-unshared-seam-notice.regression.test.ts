@@ -1,7 +1,7 @@
 // B324: 通知の口をファイルコマンド・宿主の両側へつなぐ。D&D / バックアップも同じ順で1回。
 import { expect, it, vi } from 'vitest';
 import { history, leafTile } from '../../domain/deletion/fixtures';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { checkConsistency, serialize, type DomainProject } from '../../domain/persistence';
 import { buildFileCommandPorts, type FileOpsHost } from './bridge';
 import { dropLoadCommand, openBackupCommand, openCommand } from './file-commands';
@@ -11,7 +11,7 @@ function setup(){
   const project:DomainProject={histories:[
     history('A',[{year:0,features:[a.feature],vertices:a.vertices}]),
     history('B',[{year:0,features:[b.feature],vertices:b.vertices}]),
-  ], settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP};
+  ], settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS};
   const order:string[]=[];
   const load=async(path:string)=>({ok:true as const,path,manifest:serialize(project),baseMapImage:new Uint8Array()});
   const reflectProject=vi.fn((p:DomainProject,path:string,info?:{repaired:boolean})=>{
@@ -83,7 +83,7 @@ it('開くときの検査は、共有頂点でつながっていない境を数�
   const project:DomainProject={histories:[
     history('A',[{year:0,features:[a.feature],vertices:a.vertices}]),
     history('B',[{year:0,features:[b.feature],vertices:b.vertices}]),
-  ],settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP};
+  ],settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS};
   // 同じ材料を、検査の同期の口は 1 件の知らせとして数える。
   expect(checkConsistency(project,CAL).notices).toHaveLength(1);
   expect(ports.checkConsistency(project,CAL)).toEqual({ok:true,inconsistencies:[]});
@@ -95,7 +95,7 @@ it('境が無ければ、予約の口が進めた後も知らせない',async()=
   const clean:DomainProject={histories:[
     history('A',[{year:0,features:[a.feature],vertices:a.vertices}]),
     history('B',[{year:0,features:[b.feature],vertices:b.vertices}]),
-  ],settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP};
+  ],settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS};
   const ran=vi.fn();
   const ports=buildFileCommandPorts({...host,
     api:{...host.api,load:async()=>({ok:true as const,path:'clean.gimoza',manifest:serialize(clean),baseMapImage:new Uint8Array()})},

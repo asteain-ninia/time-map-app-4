@@ -20,8 +20,9 @@ const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
 /**
- * 子 C を持つ親 P。`spans` の区間だけ居る（[3400,3600) と [3700,∞) など）。A は 3000 年から無期限。
- * `aParentFrom` を渡すと、A はその年から P の下の記録を持つ（引き継ぎはそこで止まる）。
+ * 子 C を持つ親 P。`spans` の区間だけ存在する（[3400,3600) と [3700,∞) など）。A は 3000 年から
+ * 無期限。`aParentFrom` を渡すと、A はその年から P の下に属する記録を持つ（引き継ぎはそこで
+ * 止まる）。
  */
 function histories(
   spans: readonly (readonly [number | TimePoint, number | TimePoint | null])[],
@@ -94,9 +95,9 @@ describe('parentAbsenceNotice', () => {
   });
 
   it('引き継ぎが止まる年に親が再び現れる形でも、再び現れる年を言う（B395）', () => {
-    // P は 3600〜3700 年居ない。A は 3700 年から P の下の記録を持つので、
-    // 3500 年に A を P の下へ移す引き継ぎは 3700 年で止まる。確定すると
-    // A は 3600 年から最上位と読まれ、3700 年から P の下に戻る。
+    // P は 3600〜3700 年に存在しない。A は 3700 年から P の下に属する記録を持つため、3500 年に A を
+    // P の下へ移す引き継ぎは 3700 年で止まる。確定すると A は 3600 年から最上位として扱われ、3700
+    // 年から P の下に戻る。
     const text = parentAbsenceNotice(
       histories([[3400, 3600], [3700, null]], 3700),
       asFeatureId('P'),

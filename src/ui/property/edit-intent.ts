@@ -68,9 +68,9 @@ export function sameTextValues(a: PropertyEditValues, b: PropertyEditValues): bo
 }
 
 /**
- * 打ちかけの値を、新しい確定値の上へ移す。元にした値（`from`）から変えた項目だけを残し、変えていない項目は
- * 新しい確定値（`to`）に合わせる。変えていない項目まで残すと、保存したときに自動配色などの変更を古い値で
- * 上書きする。
+ * 入力途中の値を、新しい確定値へ移す。元にした値（`from`）から変更した項目だけを残し、変更していない項目は
+ * 新しい確定値（`to`）に合わせる。変更していない項目まで残すと、保存したときに自動配色などの変更を古い値で
+ * 上書きしてしまう。
  */
 export function rebasePropertyValues(
   draft: PropertyEditValues,
@@ -111,10 +111,11 @@ export function valuesFromFeature(feature: Feature): PropertyEditValues {
  * field-by-field drift cannot creep in.
  */
 export function isNoOpEdit(feature: Feature, next: PropertyEditValues): boolean {
-  // 種別ラベル・参照名・作業メモも保存の対象なので、no-op 判定に必ず含める（設計書 §C.6）。
-  // 1 つだけ直したときに「何も起きない」ようでは、保存の対象と宣言した意味が無い。
-  // 種別・参照名は保存の経路が正規化する（前後の空白を落とし、空なら付いていない）ので、同じ正規化を
-  // 通して比べる。生の文字で比べると、空白だけを打った保存が何も変えないコマンドを積む（§5.24）。
+  // 種別ラベル・参照名・作業メモも保存の対象なので、no-op 判定に必ず含める（設計書 §C.6）。1 つだけ
+  // 直したときに「何も起きない」ようでは、保存の対象と宣言した意味が無い。種別ラベル・参照名は
+  // 保存処理が正規化する（前後の空白を除き、空なら未設定扱いになる）ので、同じ正規化を通して比べる。
+  // 生の文字で比べると、空白だけを入力して保存したときに何も変えないコマンドが履歴に追加されてしまう
+  // （§5.24）。
   if ((feature.kindLabel ?? '') !== (normalizeKindLabel(next.kindLabel) ?? '')) return false;
   if ((feature.referenceName ?? '') !== (normalizeReferenceName(next.referenceName) ?? '')) return false;
   if ((feature.detailDocument ?? '') !== next.detailDocument) return false;

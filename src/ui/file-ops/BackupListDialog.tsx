@@ -30,15 +30,15 @@ export interface BackupListDialogProps {
   /** 主プロセスが返した一覧（基準が無ければ `basis: 'none'`。行は新しい順）。 */
   readonly listing: BackupListing;
   /**
-   * 後から数えた地物数（id → 数。読めなければ null）。一覧に数が入っていない行だけを見る。
-   * 無い行は数えている途中なので「…」を出す。
+   * 後から数えた地物数（id → 数。読めなければ null）。一覧に数が入っていない行だけを参照する。無い
+   * 行はカウント中のため「…」を表示する。
    */
   readonly featureCounts?: ReadonlyMap<string, number | null> | undefined;
   /** 行を押したらその id、やめたら null。 */
   readonly onChoose: (id: string | null) => void;
   /**
-   * 基準が無いときの［元のファイルを選択…］（主プロセスの「開く」ダイアログで選ばせる）。
-   * 無ければボタンを出さない。
+   * 基準が無いときの［元のファイルを選択…］（主プロセスの「開く」ダイアログで選択させる）。
+   * 未指定ならボタンを表示しない。
    */
   readonly onPickSource?: (() => void) | undefined;
   /** 元のファイルを選んでいる最中（ボタンを止める）。 */
@@ -52,8 +52,8 @@ export interface BackupListDialogProps {
 const NO_ENTRIES: readonly BackupEntry[] = [];
 
 /**
- * ファイルの大きさを読める形にする（「820 KB」「1.3 MB」）。1,024 で割る（OS の表示と同じ）。
- * ロケールに依らない（`toLocaleString` を使わない。status-format.ts の方針と同じ）。
+ * ファイルのサイズを読みやすい形式にする（「820 KB」「1.3 MB」）。1,024 で割る（OS の表示と同じ）。
+ * ロケールに依存しない（`toLocaleString` を使わない。status-format.ts の方針と同じ）。
  */
 export function formatByteSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '—';
@@ -86,8 +86,9 @@ export function BackupListDialog(props: BackupListDialogProps): JSX.Element {
   // ［元のファイルを選択…］は選んでいる間は押せなくなり、フォーカスを失う。
   useKeepFocusInModal(rootRef);
 
-  // 開いたら焦点は先頭の行（いちばん新しい世代）へ。基準が無ければ［元のファイルを選択…］へ。
-  // どちらも無ければ板そのものへ。元のファイルを選んで一覧が差し替わったときも同じ。
+  // 開いたらフォーカスを先頭の行（いちばん新しい世代）へ移す。基準が無ければ［元のファイルを選択
+  // …］へ、どちらも無ければダイアログ自体へ移す。元のファイルを選んで一覧が差し替わったときも
+  // 同じ。
   useEffect(() => {
     const first = rootRef.current?.querySelector<HTMLButtonElement>(
       '[data-testid="backup-row"], [data-testid="backup-pick-source"]',

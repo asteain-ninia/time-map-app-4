@@ -110,7 +110,10 @@ function camerasFor(area: WorldArea): Camera[] {
   return out;
 }
 
-/** 画素の中心ごとに、塗られた印と、土地の内外・海岸線からの距離（画素）を渡し、`ok` が偽の画素を集める。 */
+/**
+ * 画素の中心ごとに、塗られたかどうかのフラグと、土地の内外・海岸線からの距離（画素）を渡し、`ok` が偽の
+ * 画素を集める。
+ */
 function wrongPixels(
   cells: readonly string[], shown: Case, camera: Camera,
   ok: (cell: string, inside: boolean, fromCoast: number) => boolean,

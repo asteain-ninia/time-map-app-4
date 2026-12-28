@@ -6,8 +6,7 @@
 //      target-only confirmNone builds a parentNone proposal (the target ends up 親なし).
 //   B. buildAffiliationProposal was called WITHOUT a vertexStore, so the post-reparent
 //      形状=和・隙間なし check (checkAggregateShapes via validateHierarchy) was silently
-//      skipped. Asserts a gap-creating reparent is now CAUGHT (Rejected) WHEN resolveStore
-//      is wired, and slips through (proposal built → startProcess called) when it is NOT.
+//      skipped. Asserts a reparent whose shape cannot resolve is CAUGHT (Rejected).
 //   C. pick() captured a stale targetId in the Rejected / ConflictPaused state, so the
 //      first click after a rejection was mistreated as a NEW-PARENT pick. Asserts the
 //      post-rejection click is a FRESH TARGET pick.
@@ -42,6 +41,10 @@ const COLOR = createColorInfo(true, '#111', '#222', '#333');
 const ANCHOR = timePointYear(50);
 const fid = (s: string): FeatureId => asFeatureId(s);
 
+/** {@link squareLeaf} で置いた頂点（id ごと）。 */
+const placed = new Map<string, Vertex>();
+const placedStore = (): VertexStore => createVertexStore([...placed.values()]);
+
 /** A unit-square leaf at (ox,oy)..(ox+1,oy+1) + its 4 vertices (real geometry for 形状検査). */
 function squareLeaf(
   id: string,
@@ -57,6 +60,7 @@ function squareLeaf(
     createCoordinate(ox, oy + 1),
   ];
   const vertices = vids.map((vid, i) => createVertex(vid, coords[i]!));
+  for (const v of vertices) placed.set(v.id, v);
   const ring = createTerritoryRing(asRingId(`${id}-r`), vids);
   const optional = parent === undefined ? {} : { parentId: fid(parent) };
   const feature = createLeafFeature(fid(id), createBasicAttributes(id, 0, 100), COLOR, createShape([ring]), optional);
@@ -113,6 +117,7 @@ const REJECTED: ProcessResult<unknown> = {
 function mount(opts: {
   features: readonly Feature[];
   startProcess: StartAffiliationProcess<unknown>;
+  /** 省くと、{@link squareLeaf} で置いた頂点の全部。 */
   resolveStore?: VertexStore;
   /** 確定の年の切り口には居ない（別の年にだけ居る）地物の id。 */
   idsInOtherYears?: readonly string[];
@@ -123,7 +128,7 @@ function mount(opts: {
       resolveReservedIds: () => new Set([...opts.features.map((f) => f.id as string), ...(opts.idsInOtherYears ?? [])]),
       anchorTime: () => ANCHOR,
       startProcess: opts.startProcess,
-      ...(opts.resolveStore ? { resolveStore: () => opts.resolveStore! } : {}),
+      resolveStore: () => opts.resolveStore ?? placedStore(),
     }),
   );
 }
@@ -174,12 +179,11 @@ describe('useReparentTool — bughunt 欠落配線', () => {
   });
 
   // --- BUG B: vertexStore threads the post-reparent 形状=和 check ------------
-  describe('B. vertexStore enables the post-reparent 形状=和・隙間なし check', () => {
+  describe('B. resolveStore threads the post-reparent 形状=和・隙間なし check', () => {
     // Mirror the domain test (affiliation.test.ts「形状解決不能 (頂点欠落)」): reparent leaf
     // `c` under aggregate `B`, but with an EMPTY vertexStore (c's vertices missing). The
-    // 形状=和 check then fails to resolve c's shape (ShapeUnresolved) → 'hierarchy' reject —
-    // but ONLY when a vertexStore is threaded. Without it the check is skipped and the same
-    // reparent commits. This proves the hook actually wires resolveStore → buildAffiliation-
+    // 形状=和 check then fails to resolve c's shape (ShapeUnresolved) → 'hierarchy' reject.
+    // This proves the hook actually wires resolveStore → buildAffiliation-
     // Proposal's vertexStore (the bughunt wiring gap).
     function shapeScenario(): { features: Feature[]; emptyStore: VertexStore } {
       const c = squareLeaf('c', 5, 5, 'A'); // c starts under A; we move it to B
@@ -188,7 +192,7 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       return { features, emptyStore };
     }
 
-    it('WITH resolveStore: a reparent whose shape cannot resolve is REJECTED (check runs)', () => {
+    it('a reparent whose shape cannot resolve is REJECTED (check runs)', () => {
       const { features, emptyStore } = shapeScenario();
       const probe = commitProbe(COMMITTED);
       const { result } = mount({ features, startProcess: probe.startProcess, resolveStore: emptyStore });
@@ -200,18 +204,6 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       expect(result.current.flow).toBe(REPARENT_FLOW.Rejected);
       expect(result.current.message).not.toBeNull();
       expect(probe.callCount()).toBe(0);
-    });
-
-    it('WITHOUT resolveStore: the SAME reparent slips through (shape check skipped)', () => {
-      const { features } = shapeScenario();
-      const probe = commitProbe(COMMITTED);
-      const { result } = mount({ features, startProcess: probe.startProcess });
-      act(() => result.current.start());
-      act(() => result.current.pick(fid('c')));
-      act(() => result.current.pick(fid('B')));
-      act(() => result.current.confirm());
-      // No vertexStore → topological-only check passes → proposal built → U13 driven.
-      expect(probe.callCount()).toBe(1);
     });
   });
 
@@ -300,7 +292,7 @@ describe('B466: 確認の試しと確定の一致',()=>{
     const child=squareLeaf('child',0,0,'A');
     const features=[child.feature,agg('A'),squareLeaf('sib',2,0,'A').feature];
     const {result}=renderHook(()=>useReparentTool<unknown>({
-      resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),anchorTime:()=>ANCHOR,
+      resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),resolveStore:placedStore,anchorTime:()=>ANCHOR,
       startProcess:probe.startProcess,readPreviewRoot:()=>root,onCommitted,
     }));
     act(()=>{result.current.start();result.current.pick(fid('child'));});
@@ -320,7 +312,7 @@ describe('B466: 確認の試しと確定の一致',()=>{
     const child=squareLeaf('child',0,0,'A');
     const features=[child.feature,agg('A'),squareLeaf('sib',2,0,'A').feature];
     const {result}=renderHook(()=>useReparentTool<unknown>({
-      resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),anchorTime:()=>ANCHOR,
+      resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),resolveStore:placedStore,anchorTime:()=>ANCHOR,
       startProcess:probe.startProcess,readPreviewRoot:()=>root,onCommitted,
     }));
     act(()=>{result.current.start();result.current.pick(fid('child'));});
@@ -343,7 +335,7 @@ describe('Q25: 構造試行の境界と確定',()=>{
     const onCommitted=vi.fn();
     const features=[squareLeaf('child',0,0,'A').feature,agg('A'),squareLeaf('sib',2,0,'A').feature];
     const {result}=renderHook(()=>useReparentTool<unknown>({
-      resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),anchorTime:readTime,
+      resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),resolveStore:placedStore,anchorTime:readTime,
       startProcess,readPreviewRoot:()=>root,onCommitted,
     }));
     act(()=>{result.current.start();result.current.pick(fid('child'));});
@@ -376,7 +368,7 @@ describe('Q25: 構造試行の境界と確定',()=>{
     const probe=commitProbe(CONFLICTS_PENDING),root={},onConflicts=vi.fn();
     const features=[squareLeaf('child',0,0,'A').feature,agg('A'),squareLeaf('sib',2,0,'A').feature];
     const {result}=renderHook(()=>useReparentTool<unknown>({
-      resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),anchorTime:()=>ANCHOR,
+      resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),resolveStore:placedStore,anchorTime:()=>ANCHOR,
       startProcess:probe.startProcess,readPreviewRoot:()=>root,onConflicts,
     }));
     act(()=>{result.current.start();result.current.pick(fid('child'));});

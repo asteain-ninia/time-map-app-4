@@ -62,8 +62,8 @@ export function relativeHref(from: string, to: string): string {
 }
 
 /**
- * 画面の名前は全角の角かっこ ［ ］ で囲んで書く（ページの中の決まりはこの 1 つだけ）。
- * かっこの中身が画面の名前で、組み立ての道具が文言の表と突き合わせる（`names.ts`）。
+ * 画面の名前は全角の角かっこ ［ ］ で囲んで書く（ページの中の決まりはこの 1 つだけ）。かっこの
+ * 中身が画面の名前で、ビルドツールが文言の表と照合する（`names.ts`）。
  */
 export const SCREEN_NAME_PATTERN = /［([^［］<>]*)］/gu;
 
@@ -78,9 +78,9 @@ export function markScreenNames(html: string): string {
 }
 
 /**
- * ヘッダのフォントの切り替え。`site.js` が出して、押した方を `html` の `data-font` に当てる。
- * スクリプトが動かないときは `hidden` のまま隠れ、ページは asteain で読める。
- * 文字はサイトの文なので、画面の名前の印 ［ ］ で囲まない。
+ * ヘッダのフォントの切り替え。`site.js` が表示し、押された方を `html` の `data-font` に設定する。
+ * スクリプトが動かないときは `hidden` のまま隠れ、ページは asteain で読める。文字はサイトの
+ * 文なので、画面の名前の印 ［ ］ で囲まない。
  */
 export const FONT_SWITCH = `      <div class="font-switch switch-buttons" role="group" aria-label="フォント" hidden>
         <span>フォント</span>

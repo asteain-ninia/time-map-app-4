@@ -1,5 +1,5 @@
-// 第70: 止まったカーソルのCtrl・確定拒否後・格子の予告を押した結果と合わせる。
-// 本物の App の画面座標、吸着・入力層、オプションバーの表示を通す。
+// 第70: 止まったカーソルの Ctrl、確定拒否後、格子のプレビューを、押した結果と一致させる。実際の App
+// の画面座標、吸着・入力層、オプションバーの表示を通す。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -237,8 +237,8 @@ it('固定seedの連続操作で、確定拒否の文以外の予告と実際の
   let accepted = 0, refused = 0, comparisons = 0, confirmedRefusals = 0;
   const rejection = (s: string) => s === refusal || s === ADD_STRINGS.outsideWorldRefused ||
     s.includes('配置できません');
-  // それぞれの配置前には必ず移動、以後にキー・設定・取り消しを混ぜる。
-  // 確定の断りは「次の場所の予告」ではないため、点を置いて寿命を終えるまで別枠で扱う。
+  // それぞれの配置前には必ず移動し、その後にキー・設定・取り消しを混ぜる。確定の拒否は「次の場所の
+  // 予告」ではないため、点を置いて寿命を終えるまで別枠で扱う。
   for (let i = 0; i < 12; i++) {
     if (app.has('add-cancel')) await app.click('add-cancel');
     ctrl = false; await ctrlKey(app, false);

@@ -109,9 +109,9 @@ function vertexIdsOf(shape: Shapes, features: readonly string[]): string[] {
 }
 
 /**
- * `features` の頂点（地物間で共有するものは 1 つに数える）のうち、`movedIds`（引く前の番号）が
- * 全部同じ量だけ動き、残りは動いていないことを座標で見る。動かした頂点には新しい番号が
- * 発行されるので、引いた後の番号では追わない。引いた量を返す。
+ * `features` の頂点（地物間で共有するものは 1 つに数える）のうち、`movedIds`（ドラッグ前の番号）
+ * がすべて同じ量だけ移動し、残りは動いていないことを座標で確認する。動かした頂点には新しい番号が
+ * 発行されるので、ドラッグ後の番号では追わない。移動量を返す。
  */
 function expectMovedBySameVector(
   before: Shapes,
@@ -243,8 +243,8 @@ test.describe('［動かす］で集約地物を引く', () => {
       // 形を持たない連邦・地方と、隣の国・西の国には増えない。
       const afterMove = await projectStats(page);
       expect(afterMove.anchorCount).toBe(stats.anchorCount + 3);
-      // 1500 年の錨へ引き継いだことも言う（1500 年に錨を持つのは州 C だけ。州 A・州 B の 1200 年の錨は
-      // そのまま後の年へ続く）。
+      // 1500 年の錨へ引き継いだことも表示する（1500 年に錨を持つのは州 C だけ。州 A・州 B の 1200 年の
+      // 錨はそのままより新しい年へ続く）。
       await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.moveAggregateDone(3, 3));
       await expect(page.getByTestId(STATUS)).toContainText(
         APP_STRINGS.vertexCarriedForward('1200年', '1500年', 1),
@@ -417,7 +417,8 @@ test.describe('［動かす］で集約地物を引く', () => {
       }
       await page.getByTestId('conflict-apply').click();
       await expect(dialog).toHaveCount(0);
-      // 実際の結果の数と、直接の確定と同じ引き継ぎの文を言う（州 B は板で削られたので動かした数に入らない）。
+      // 実際の結果の数と、直接の確定と同じ引き継ぎの文を表示する（州 B はダイアログで削られたので動かした数に
+      // 入らない）。
       await expect(page.getByTestId(STATUS)).toContainText(
         `${APP_STRINGS.moveAggregateDone(2, 3)}${APP_STRINGS.moveAggregateTrimmed(1)}`,
       );

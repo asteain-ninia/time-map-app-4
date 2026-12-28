@@ -1,5 +1,5 @@
-// マニュアルの見本 25（アッピア街道の延伸）の操作を、生成した見本のファイルで App の配線に通す。
-// 見本のファイル（`npm run manual:sample -- 25-roman-road`）が無ければ飛ばす。
+// マニュアルの見本 25（アッピア街道の延伸）の操作を、生成した見本のファイルで App を通して
+// 検証する。見本のファイル（`npm run manual:sample -- 25-roman-road`）が無ければスキップする。
 import { existsSync, readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';

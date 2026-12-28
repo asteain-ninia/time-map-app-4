@@ -1,5 +1,5 @@
-// B460・B544: 経度 180 で記録された頂点を引いて元の場所で離すと、保存する体は -180 に畳まれるが、同じ場所なので
-// 動いていない。継ぎ目から離れた同じ形で離したときと同じく、記録は 1 つも変わらないこと。
+// B460・B544: 経度 180 で記録された頂点をドラッグして元の場所で離すと、保存する値は -180 に正規化されるが、同じ
+// 場所なので動いていない。継ぎ目から離れた同じ形で離したときと同じく、記録は 1 つも変わらないこと。
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -8,7 +8,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { RELEASE_OUTCOME } from '../../domain/editing';
 import { createLeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { EMPTY_SELECTION, vertexHit } from '../../domain/selection';
@@ -42,6 +42,7 @@ function loaded(border: number, east: number): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

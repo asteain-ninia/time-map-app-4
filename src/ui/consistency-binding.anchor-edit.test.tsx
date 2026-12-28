@@ -20,6 +20,7 @@ import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import { createLiveAnchorEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { alignOpenedProject } from './file-ops/align-opened-project';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(false, '#101010', '#202020', '#303030');
@@ -62,6 +63,7 @@ const rootOf = (...histories: DomainRoot['histories']): DomainRoot => ({
   histories,
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 function bindingFor(root: DomainRoot) {
@@ -265,7 +267,10 @@ describe('錨編集: 写した形の角と隣の角（B841）', () => {
   const SHARED = ['a@0,0', 'u@10,0', 'v@10,10', 'd@0,10'];
   const APART = ['a@0,0', 'b@10,0', 'c@10,10', 'd@0,10'];
 
-  /** x の 1300 年へ写し、x のほかの錨と隣が同じ物のままで、取り消し・やり直し・開き直しで記録が変わらないことを見る。 */
+  /**
+   * x の 1300 年へ写し、x のほかの歴史の錨と隣が同じままで、取り消し・やり直し・開き直しで記録が変わらないことを
+   * 確認する。
+   */
   function copyShape(root: DomainRoot, from: 'older' | 'newer' = 'older') {
     clean(root);
     const result = edit(root, 'x', 1300, { shape: from });

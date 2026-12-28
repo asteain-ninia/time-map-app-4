@@ -1,8 +1,8 @@
-// Codex perf MED 根治の等価性ロック — ringSelfIntersects / sharesEdgeOnSameSide
-// の列挙をソートスイープへ置き換えたが、ペアごとの厳密判定は不変のはず。ここで
-// 「旧ナイーブ全対列挙のリファレンス実装」と結果一致することをプロパティで固定する
-// (列挙順だけが変わり結果集合は不変、の証明)。加えて 10 万頂点級の単純リングが
-// 実用時間で完走する性能スモークを置く (「10万頂点で固まる」の再発ロック)。
+// Codex perf MED 修正の等価性確認。ringSelfIntersects / sharesEdgeOnSameSide の列挙を
+// ソートスイープへ置き換えたが、ペアごとの厳密判定は不変であるはずである。ここで「旧ナイーブ
+// 全対列挙のリファレンス実装」と結果が一致することをプロパティテストで検証し、列挙順だけが変わって
+// 結果集合は不変であることを保証する。加えて、10 万頂点級の単純リングが実用時間で完走する性能
+// テストを置き、「10万頂点で固まる」問題の再発を防ぐ。
 
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
@@ -166,7 +166,8 @@ describe('B490: 離れた辺を飛ばしても、点の内外と、輪が輪の�
     };
     const innerArb = fc.array(fc.record({ lon: fc.integer({ min: -3, max: 3 }), lat: fc.integer({ min: -3, max: 3 }) }),
       { minLength: 3, maxLength: 5 }) as fc.Arbitrary<GeoRing>;
-    // 外周は自分と交わらない輪に限る（呼び手が先に確かめる）。同じ所を 2 度通る外周では、交差しても外へ出ないことがある。
+    // 外周は自分と交わらない輪に限る（呼び出し元が先に確かめる）。同じ所を 2 度通る外周では、交差しても外へ
+    // 出ないことがある。
     const outerArb = fc.array(smallCoordArb, { minLength: 3, maxLength: 7 })
       .filter((ring) => !naiveRingSelfIntersects(ring as GeoRing)) as fc.Arbitrary<GeoRing>;
     fc.assert(fc.property(outerArb, innerArb, (outer, inner) => {

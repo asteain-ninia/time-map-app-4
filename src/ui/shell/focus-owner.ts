@@ -103,8 +103,9 @@ export function promotesOnContextMenu(input: Pick<FocusOwnerInput, 'toolDrawing'
 }
 
 /**
- * 止めた理由を利用者へ出すか。ダイアログ・板・道具の下書きが受け取っているときに出す。何を言うか（言わないか）は、
- * {@link shortcutRefusalOf} が打鍵ごとに決める。道具が自分で受ける打鍵には出さない（B141）。
+ * 操作を止めた理由を利用者に表示するかどうか。ダイアログ・板・道具の下書きが入力を受け取っているときに表示する。
+ * 何を表示するか（表示しないか）は、{@link shortcutRefusalOf} がキー入力ごとに決める。道具が自分で処理するキー
+ * 入力には表示しない（B141）。
  */
 export function explainsRefusal(owner: FocusOwner): boolean {
   return (

@@ -54,7 +54,7 @@ export type IpcRegistrar = (
 
 /**
  * Electron の `IpcMainInvokeEvent` のうち、使う部分。送信元の `webContents` の ID を、問い合わせたウィンドウと
- * 比べる。別の `webContents` が、requestId をかたって終了を操作するのを防ぐ。
+ * 比べる。別の `webContents` が requestId になりすまして終了を操作するのを防ぐ。
  */
 interface IpcSenderEvent {
   readonly sender: { readonly id: number };
@@ -65,8 +65,8 @@ interface IpcSenderEvent {
  */
 export interface DialogPort {
   /**
-   * 「名前を付けて保存」のダイアログを開く。キャンセルなら `undefined`。`defaultPath` は、世代から開いた後の保存だけが
-   * 渡す。既定のファイル名を元のファイルの名前にする（設計書 §E.1）。
+   * 「名前を付けて保存」のダイアログを開く。キャンセルなら `undefined`。`defaultPath` は、世代から開いた後の
+   * 保存でのみ渡す。既定のファイル名を元のファイル名にする（設計書 §E.1）。
    */
   showSaveDialog: (defaultPath?: string) => Promise<string | undefined>;
   /** 「開く」ダイアログを開く。キャンセル時は `undefined` を返す。 */
@@ -81,13 +81,13 @@ export interface DialogPort {
 export interface ReadFilePort {
   readFile: (path: string) => Promise<Uint8Array>;
   /**
-   * ファイルを読まずにバイト数を取る（`stat`）。大きすぎる画像を、読み込んで IPC で渡す前に断るために使う（FR-04）。
-   * 例外はハンドラが受ける。
+   * ファイルを読まずにバイト数を取得する（`stat`）。大きすぎる画像を読み込んで IPC で渡す前に拒否するために使う
+   * （FR-04）。例外はハンドラが捕捉する。
    */
   statSize: (path: string) => Promise<number>;
   /**
-   * ファイルの大きさと更新時刻を取る。世代の地物数を「パス・大きさ・更新時刻」で覚え、2 回目からはファイルを読まない。
-   * 渡さなければ、大きさだけで覚える。
+   * ファイルの大きさと更新時刻を取得する。世代の地物数を「パス・大きさ・更新時刻」で記憶し、2 回目からはファイルを
+   * 読まない。渡さなければ、大きさだけで記憶する。
    */
   statInfo?: ((path: string) => Promise<BackupFileStat>) | undefined;
 }
@@ -99,9 +99,9 @@ export interface CurrentPathRef {
 }
 
 /**
- * 確定を待っている読み込み先。読み込みが成功しただけでは保存先を変えず、`{ token, path }` をここに置いて、`token` を
+ * 確定を待っている読み込み先。読み込みが成功しただけでは保存先を変えず、`{ token, path }` をここに保持し、`token` を
  * レンダラーへ返す。レンダラーが読み込みを反映し終えてトークンを返したときに、{@link handleCommitLoadedPath} が
- * `currentPath` を変える。`senderId` は、同じウィンドウからの確定かを確かめるために持つ。
+ * `currentPath` を変更する。`senderId` は、同じウィンドウからの確定かを確かめるために持つ。
  */
 export interface PendingLoadEntry {
   readonly token: string;
@@ -125,9 +125,9 @@ export interface PendingLoadPathRef {
 }
 
 /**
- * 読み込みの確定で保存先が変わるたび（{@link handleCommitLoadedPath}）に増やす番号。保存は、始めたときと終わったときで
- * この値が同じときだけ、`currentPath` を自分の保存先へ変える。違えば、保存の途中で別のファイルを開いたので、保存先を
- * 前のファイルへ戻さない。レンダラーの `onSaved` の検査と対になる。
+ * 読み込みの確定で保存先が変わるたび（{@link handleCommitLoadedPath}）に増やす番号。保存処理は、開始時と終了時でこの
+ * 値が同じときだけ、`currentPath` を自分の保存先へ変更する。異なる場合は、保存の途中で別のファイルを
+ * 開いたことになるため、保存先を元のファイルへ戻さない。レンダラーの `onSaved` の検査と対になる。
  */
 export interface LoadCommitCounterRef {
   /** 現在の読み込み確定カウンタを返す。保存処理は開始時にこの値を取得する。 */
@@ -223,8 +223,8 @@ export interface IpcDeps {
    */
   readonly acceptCloseAck: (payload: unknown, senderId: number) => void;
   /**
-   * 送信元がこのアプリのウィンドウの `webContents` なら `true`。すべての invoke ハンドラで調べ、違えば、例外を投げずに
-   * キャンセルや何もしない応答を返す。呼び出し側（単体テストも）が必ず決めるよう、必須にしている。
+   * 送信元がこのアプリのウィンドウの `webContents` なら `true`。すべての invoke ハンドラで検証し、一致しない場合は
+   * 例外を投げずにキャンセルや何もしない応答を返す。呼び出し側（単体テストを含む）が必ず指定するよう必須にしている。
    */
   readonly isTrustedSender: (senderId: number) => boolean;
 }
@@ -315,8 +315,8 @@ function askSaveTarget(deps: IpcDeps): Promise<string | undefined> {
 }
 
 /**
- * 保存の失敗を応答に変える。画面には日本語の理由だけを渡し（FR-115）、元のエラーの文は診断ログに残す。
- * 保存の応答を遅らせないため、ログの書き込みは待たない。
+ * 保存の失敗を応答に変える。画面には日本語の理由だけを渡し（FR-115）、元のエラーメッセージは診断ログに
+ * 残す。保存の応答を遅らせないため、ログの書き込みは待たない。
  */
 function saveWriteFailed(deps: IpcDeps, error: unknown): SaveResponse {
   void handleAppendLog(deps, {
@@ -435,8 +435,8 @@ async function readAndParse(
   senderId?: number,
   restore?: IssuedBackup,
 ): Promise<LoadResponse> {
-  // 世代のファイル（`<名前>.bak.<時刻>-<連番>`）を、ドラッグ＆ドロップや「開く」で直接開いたときも、一覧から開いたときと
-  // 同じに扱う。保存先にすると、次の Ctrl+S が世代のファイルを上書きする。
+  // 世代のファイル（`<名前>.bak.<時刻>-<連番>`）を、ドラッグ＆ドロップや「開く」で直接開いたときも、一覧から
+  // 開いたときと同じに扱う。保存先にすると、次の Ctrl+S で世代のファイルが上書きされてしまう。
   const asBackup = restore ?? backupFromFileName(deps, path);
   const sourcePath = asBackup?.sourcePath ?? path;
   if (restore === undefined) {
@@ -464,15 +464,17 @@ async function readAndParse(
   }
   const response = loadTmapBytes(path, bytes);
   if (!response.ok) return response.reason === 'cancelled' ? response : { ...response, file: failedFile() };
-  // ここでは保存先を変えない。この後、レンダラーが修復の確認（FR-106）でやめたり、反映に失敗したりすると、前の
-  // プロジェクトが開いたまま残る。先に変えると、次の Ctrl+S が、前のプロジェクトの内容で、開かなかったファイルを上書き
-  // する。だからパスをトークンと一緒に置き、レンダラーは反映するとき（`reflectProject`）にだけ `CommitLoadedPath` を呼ぶ。
+  // ここでは保存先を変えない。この後、レンダラーが修復の確認（FR-106）で中止したり、反映に失敗したりすると、前の
+  // プロジェクトが開いたまま残る。先に変えてしまうと、次の Ctrl+S で前のプロジェクトの内容が、開かなかったファイルに
+  // 上書きされてしまう。そのためパスをトークンと一緒に保持し、レンダラーは反映するとき（`reflectProject`）にだけ
+  // `CommitLoadedPath` を呼ぶ。
   const token = deps.newLoadToken();
   if (asBackup === undefined) {
     deps.pendingLoadPath.set({ token, path, senderId });
     return { ...response, commitToken: token };
   }
-  // 世代から開いた読み込みは、確定しても保存先にしない。元のファイルのパスを置き、どのファイルのいつの世代かを画面へ返す。
+  // 世代から開いた読み込みは、確定しても保存先にしない。元のファイルのパスを保持し、どのファイルのいつの世代かを
+  // 画面へ返す。
   deps.pendingLoadPath.set({ token, path, senderId, restoredFrom: asBackup.sourcePath });
   return {
     ...response,
@@ -629,9 +631,9 @@ export function handleForgetSaveTarget(deps: IpcDeps): void {
 }
 
 /**
- * 一覧で選んだ世代を開く。`id` は直前の {@link handleListBackups} が付けたものだけを受け付け、パスとしては読まない。
- * 読み込む直前にファイルがあるかを確かめ、無ければ理由を返す。読み込みの検査は通常と同じで、トークンに「世代から
- * 開いた」印を付ける。終わったら一覧の表を空にする。
+ * 一覧で選んだ世代を開く。`id` は直前の {@link handleListBackups} が割り当てたものだけを受け付け、パスとしては
+ * 扱わない。読み込む直前にファイルの存在を確認し、無ければ理由を返す。読み込み時の検査は通常と同じで、トークンに
+ * 「世代から開いた」印を付ける。完了したら一覧の表を空にする。
  */
 export async function handleOpenBackup(
   deps: IpcDeps,
@@ -678,7 +680,8 @@ export function handleCommitLoadedPath(
       // 別のファイルを開いたため、世代から復元した元のファイルの記録を破棄する。
       deps.restoredSource.set(undefined);
     } else {
-      // 世代から開いた読み込みは、保存先を未確定に戻す。世代のパスにすると、次の Ctrl+S が世代を上書きする。
+      // 世代から開いた読み込みは、保存先を未確定に戻す。世代のパスを保存先にすると、次の Ctrl+S で世代が
+      // 上書きされてしまう。
       deps.currentPath.set(undefined);
       deps.restoredSource.set(pending.restoredFrom);
     }
@@ -729,8 +732,8 @@ export function autoSaveConfigOf(prefs: AppPrefs): AutoSaveConfig {
 }
 
 /**
- * 起動したときに、保存してあった設定を自動保存に当て、当てた値を返す。無いと、変えた間隔と世代数が再起動で既定値に戻る。
- * 設定ファイルを読めなければ何も適用せず undefined を返す。次の保存でもう一度読む（B963）。
+ * 起動時に、保存してあった設定を自動保存に適用し、適用した値を返す。これが無いと、変更した間隔と世代数が再起動で
+ * 既定値に戻る。設定ファイルを読めなければ何も適用せず undefined を返す。次の保存でもう一度読む（B963）。
  */
 export async function restoreAutoSaveConfig(deps: IpcDeps): Promise<AutoSaveConfig | undefined> {
   let prefs: AppPrefs;
@@ -745,8 +748,8 @@ export async function restoreAutoSaveConfig(deps: IpcDeps): Promise<AutoSaveConf
 }
 
 /**
- * 診断ログを 1 件、JSONL ファイルに足す（FR-117 / FR-02）。失敗しても例外は無視する。エラーを記録する処理が、新しい
- * エラーを出さないようにする。
+ * 診断ログを 1 件、JSONL ファイルに追記する（FR-117 / FR-02）。失敗しても例外は無視する。エラーを記録する処理が
+ * 新しいエラーを発生させないようにするためである。
  */
 export async function handleAppendLog(
   deps: IpcDeps,
@@ -836,8 +839,8 @@ const REFUSED_PREFS_WRITE: AppPrefsWriteResult = {
  * （受け入れ基準4）。
  */
 export function registerIpcHandlers(deps: IpcDeps): void {
-  // すべての invoke ハンドラで送信元を調べる。信用しない送信元には、例外を投げずに、チャネルごとの断りの値を返す。
-  // 拒否すると、プリロードの失敗に見えて原因を探しにくい。
+  // すべての invoke ハンドラで送信元を確認する。信頼できない送信元には、例外を投げずに、チャネルごとの拒否用の値を
+  // 返す。拒否すると、プリロードの失敗に見えて原因を探しにくい。
   const trusted = (event: IpcSenderEvent): boolean => deps.isTrustedSender(event.sender.id);
   const REFUSED = { ok: false, reason: 'cancelled' } as const;
 

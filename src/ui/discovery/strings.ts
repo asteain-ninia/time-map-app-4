@@ -211,8 +211,6 @@ export const LEDGER_STRINGS = {
   anchorCountTitle: (n: number): string => `歴史の錨 ${String(n)} 本`,
   /** 重複名の見分け（3 段）。 */
   qualifierParent: (parentName: string): string => `〈${parentName}〉`,
-  /** 上の書式の開き括弧。段の判定にも使うので 1 か所に置く。 */
-  qualifierParentOpen: '〈',
   pathSeparator: ' › ',
   noParent: '最上位',
   /** 短い座標（行が 28px なので 6 桁は入らない）。 */

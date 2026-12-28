@@ -1,8 +1,8 @@
-// 直轄領の記録と一緒に無くなる **利用者の入力**（名前・色・種別ラベル・作業メモ・参照名）を数える 1 本（B380・B762）。
-// 下位領域の開始年をより新しい年へ動かす・歴史の錨を削除すると、その年の上位領域は 1 枚の面に戻り、直轄領の記録は
-// 落ちる（`promotion/return-land.ts`）。上位領域が 1 枚の面の年に終わると、その後の直轄領はどの年にも存在しなくなり、
-// 系列ごと落ちる（`vacated-aggregates.ts` の `dropVacatedDirectDomains`）。押す前の確認が、確定と同じ空打ちの前後の
-// 記録を渡して使う。純粋。
+// 直轄領の記録と一緒に消える **利用者の入力**（名前・色・種別ラベル・作業メモ・参照名）を算出する処理（B380・B762）。
+// 下位領域の開始年をより新しい年へ動かしたり歴史の錨を削除したりすると、その年の上位領域は 1 枚の面に戻り、直轄領の
+// 記録は削除される（`promotion/return-land.ts`）。上位領域が 1 枚の面の年に終わると、その後の直轄領はどの年にも
+// 存在しなくなり、系列ごと削除される（`vacated-aggregates.ts` の `dropVacatedDirectDomains`）。実行前の確認では、
+// 確定時と同じドライランの前後の記録を渡して使用する。純粋関数。
 
 import { effectiveEnd } from '../anchor-series';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
@@ -43,8 +43,9 @@ export interface DirectDomainName {
 }
 
 /**
- * 利用者が直轄領 `feature` に付けた入力。名前と色は、上位領域に合わせて自動で付くので、利用者が付けた印のあるものだけ
- * （`promotion/direct-domain-follow.ts`）。種別ラベル・作業メモ・参照名は自動では付かないので、あれば利用者の入力。
+ * 利用者が直轄領 `feature` に設定した入力を返す。名前と色は上位領域に合わせて自動設定されるため、利用者が付けた
+ * フラグのあるものだけを対象とする（`promotion/direct-domain-follow.ts`）。種別ラベル・作業メモ・参照名は
+ * 自動設定されないため、値があれば利用者の入力として扱う。
  */
 function userInputsOf(feature: Feature): readonly DirectDomainInput[] {
   return [

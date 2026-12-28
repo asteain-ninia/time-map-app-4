@@ -16,7 +16,7 @@ import { createCoordinate } from '../coordinate';
 import { createLeafFeature, FEATURE_KIND } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { followsOverwrittenSnap, nameAfterMark, renameInSnapMarks, snapMarkApplies, type SnapMark, type TrackedName } from '../snap-mark';
@@ -64,7 +64,7 @@ const rings = (hs: readonly FeatureHistory[], id: string): string[] =>
   });
 
 const issues = (hs: readonly FeatureHistory[]): string[] =>
-  checkConsistency({ histories: hs, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP }, CAL).inconsistencies.map(
+  checkConsistency({ histories: hs, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS }, CAL).inconsistencies.map(
     (i) => `${i.kind}:${String(i.detail)}`,
   );
 const seams = (hs: readonly FeatureHistory[]): string[] =>
@@ -195,7 +195,7 @@ describe('B368 S6 — 付け替えられない錨（付け替えると記録が�
 });
 
 describe('B368 S6 — 目盛りの外の体と、経度 180・-180（教訓 §5.107）', () => {
-  it('前の版のファイルの、目盛りの外の体を持つ錨も同じ点と読んで替え、どの錨も e の体を持つ', () => {
+  it('目盛りの外の体を持つ錨も同じ点と読んで替え、どの錨も e の体を持つ', () => {
     const off = v('d', 10.00000002, 10);
     const r = rename([hist('A', [[0, 1000, A(off)], [1000, null, A(off)]]), hist('C', [[0, null, C(off)]])]);
     expect(r.applied).toBe(true);

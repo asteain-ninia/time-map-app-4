@@ -1,5 +1,6 @@
-// M7（anchor-write.ts・anchor-series.ts の変異検査）で、既存の検査で落ちなかった境目を固定する。
-// 条件を反転する・境の等号を外す変更178件のうち、広い範囲の検査でも落ちなかったものが対象。
+// M7（anchor-write.ts・anchor-series.ts の変異検査）で、既存の検査で検出できなかった境界条件を
+// 固定する。条件の反転や境界の等号の削除といった変更 178 件のうち、広い範囲の検査でも
+// 検出できなかったものが対象。
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorSnapshot } from '../anchor';

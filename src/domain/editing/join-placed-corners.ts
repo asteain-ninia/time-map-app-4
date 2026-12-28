@@ -120,9 +120,10 @@ export function joinPlacedCorners(
 }
 
 /**
- * 提案 `snapshot` を確定した記録 `committed` で、番号が替わった頂点の、古い番号→今の番号。動かした頂点と吸着した頂点の対応
- * （{@link vertexRenamesOfSnapshot}）に、確定の中で同じ位置の隣の頂点に替わった分（{@link joinPlacedCorners} と重なりの
- * 解決）を足したもの。画面が、選んでいる頂点を選んだままにするために読む。替わったものが無ければ undefined。
+ * 提案 `snapshot` を確定した記録 `committed` で、番号が替わった頂点の古い番号→新しい番号の対応。動かした頂点と
+ * 吸着した頂点の対応（{@link vertexRenamesOfSnapshot}）に、確定の中で同じ位置の隣の頂点に置き換わった分
+ * （{@link joinPlacedCorners} と重なりの解決）を加えたもの。UI で選択中の頂点の選択を維持するために参照する。変更が
+ * 無ければ undefined。
  */
 export function vertexRenamesOfCommit(
   snapshot: FeatureSnapshot,
@@ -167,7 +168,10 @@ function spansAtSpots(histories: DomainProject['histories'], spots: ReadonlyMap<
   return out;
 }
 
-/** 組ごとの、`at` より新しい歴史の錨のうち、置いた頂点と隣の頂点が同じ年に同じ位置に別々にある、置いた頂点の側の最初の錨の年。 */
+/**
+ * 頂点の組ごとに、`at` より新しい歴史の錨のうち、置いた頂点と隣の頂点が同じ年に同じ位置へ別々に存在する最初の錨の年
+ * （置いた頂点の側）。
+ */
 function apartYears(
   histories: DomainProject['histories'],
   wanted: readonly { readonly pair: JoinedPair['pair']; readonly spot: string }[],

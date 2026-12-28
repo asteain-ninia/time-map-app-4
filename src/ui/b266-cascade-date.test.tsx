@@ -5,7 +5,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { createLeafFeature, type Feature } from '../domain/feature';
 import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
 import { mountApp } from './fixtures-app-bench';
@@ -53,6 +53,7 @@ it.each(['mixed-year', 'mixed-day', 'ordinary-day'] as const)('B266 actual End H
       own('C', [[at(2500), c.feature, c.vertices]]),
     ],
     settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
   const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world);
@@ -116,6 +117,7 @@ it('B266: 一緒に終わる集約地物が、末端地物として再び現れ�
       own('C', [[y(2500), c.feature, c.vertices]]),
     ],
     settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
   const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world);
@@ -178,6 +180,7 @@ it.each(['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] as
         ...(returns ? [own('G', [[y(5000), aggregate('G'), []]]), own('H', [[y(5000), h.feature, h.vertices]])] : []),
       ],
       settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
     const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world);
@@ -213,7 +216,8 @@ it.each(['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] as
       'aggregate', undefined, undefined, undefined, 'leaf', 'aggregate', 'aggregate', returns ? 'leaf' : 'aggregate',
     ]);
     expect(after.histories.find(h => h.featureId === fid('D'))?.series.entries.map(entry => entry.start.year)).toEqual(
-      // 下位領域や上位領域が居なくなっても記録は切らず、歴史の錨も増えない（その年に存在しないことは上で見た）。
+      // 下位領域や上位領域が存在しなくなっても記録は切らず、歴史の錨も増えない（その年に存在しないことは上で
+      // 確認済み）。
       [1000, ...(emptyRecord ? [2000] : []), 3000, 4000, ...(returns ? [5000] : [])],
     );
     if (returns) expect(dAt(after, 5000)?.parentId).toBe(fid('G'));

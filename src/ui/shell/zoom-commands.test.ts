@@ -75,14 +75,14 @@ describe('view.zoomIn / view.zoomOut の導線', () => {
     for (const commandId of ZOOM_COMMANDS) expect(isEditingCommand(commandId)).toBe(false);
   });
 
-  // 表示ラベルと実打鍵の一致 (レビュー MEDIUM). `formatShortcut` は KEY_DISPLAY で
-  // '=' → '+' に写すので、拡大は **「Ctrl++」と表示される**。ところが chord は shift を
-  // 含まない `mod+=` なので、ユーザーがラベル通りに Ctrl+Shift+= を打つと chord は
-  // `mod+shift+=`（Playwright/US 配列では `mod+shift++`）になり未登録＝無反応だった。
-  // JIS 配列では `=` が Shift+「-」でしか入れられないため `mod+=` は **原理的に発生し得ず**、
-  // 「拡大だけキーボードから実行不可能」という非対称な穴になっていた（縮小 Ctrl+- は
-  // 無修飾キーなので動く）。表示ラベルから素直に導かれる打鍵の**全て**が拡大に解決する
-  // ことを固定する（別名は extraShortcuts で登録＝宣言の単一真実源のまま, 教訓 5.33）。
+  // 表示ラベルと実際のキー入力の一致（レビュー MEDIUM）。`formatShortcut` は KEY_DISPLAY で '=' →
+  // '+' に変換するため、拡大は **「Ctrl++」と表示される**。ところが chord は shift を含まない
+  // `mod+=` なので、ユーザーがラベル通りに Ctrl+Shift+= を押すと chord は `mod+shift+=`
+  // （Playwright/US 配列では `mod+shift++`）となり、未登録のため無反応だった。JIS 配列では `=` を
+  // Shift+「-」でしか入力できないため `mod+=` は **原理的に発生し得ず**、「拡大だけキーボードから
+  // 実行不可能」という非対称な不具合になっていた（縮小 Ctrl+- は無修飾キーなので動く）。表示
+  // ラベルから素直に考えられるキー入力の**全て**が拡大として解決されることを固定する（別名は
+  // extraShortcuts で登録し、宣言は単一の情報源のまま維持する。教訓 5.33）。
   it('accept every keystroke the「Ctrl++」ラベル implies (shift 有無 / = と + の両方)', () => {
     const keymap = buildDefaultKeymap();
     const view = STANDARD_MENUS.find((m) => m.key === MENU_KEY.View)!;
@@ -91,8 +91,8 @@ describe('view.zoomIn / view.zoomOut の導線', () => {
     // ラベルは実際に「Ctrl++」（'=' が '+' として表示される）.
     expect(formatShortcut(zoomIn.shortcut!, 'other')).toBe('Ctrl++');
 
-    // そのラベルを読んだユーザーが打ちうる 4 通り（'+' は Shift+= として届く配列も、
-    // JIS のように shift 付き '=' として届く配列もある）— すべて拡大でなければならない.
+    // そのラベルを読んだユーザーが押しうる 4 通り（'+' は Shift+= として届く配列も、JIS のように
+    // shift 付き '=' として届く配列もある）は、すべて拡大として扱われなければならない。
     for (const chord of [
       { key: '=', ctrlOrMeta: true, shift: false, alt: false },
       { key: '=', ctrlOrMeta: true, shift: true, alt: false },

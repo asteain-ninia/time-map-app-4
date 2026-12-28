@@ -1,10 +1,11 @@
-// E2E の合成データ（`synthetic-project.ts`）が、記録の置き場の決まり「錨には、その系列の持ち主の地物だけが
-// 載る」（技術方針 §6.15）を満たすこと。E2E の投入口はファイルを開く流れ（開くときに揃える）を通らずに
-// `reflectLoadedProject` で載せるので、組み立てた時点で揃った形でなければならない（B58-3a）。
+// E2E の合成データ（`synthetic-project.ts`）が、記録の配置ルール「錨には、その系列の持ち主の地物だけが
+// 載る」（技術方針 §6.15）を満たすこと。E2E の投入処理はファイルを開く通常の流れ（開くときの整形処理）を
+// 通らずに `reflectLoadedProject` で反映するため、構築時点で条件を満たした形式でなければならない
+// （B58-3a）。
 
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { checkBeforeSave, isBlockingPreSaveProblem, preSaveConfirmLines } from '../../domain/persistence/pre-save';
 import {
   checkConsistency,
@@ -28,7 +29,7 @@ import {
 } from './synthetic-project';
 
 const calendar = getCalendar('gregorian');
-const base: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+const base: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 
 function seriesOf(project: DomainProject, id: string) {
   return project.histories.find((h) => String(h.featureId) === id)?.series;

@@ -104,8 +104,8 @@ export function useRailView<S>(
   }, []);
 
   /**
-   * 窓を時間軸の中へ収める。**幅は変えない**（寄せるだけ）。時間軸より広い窓は
-   * 端に合わせず全体表示に畳む ―― 何も無いところを見続けても意味がない。
+   * 表示範囲を時間軸の中へ収める。**幅は変えない**（移動させるだけ）。時間軸より広い場合は端に
+   * 合わせず全体表示にする。何もない領域を表示し続けても意味がないため。
    */
   const clampWindow = useCallback(
     (min: number, max: number): RailWindow | null => {
@@ -216,9 +216,9 @@ export function useRailView<S>(
 }
 
 /**
- * 位置から復元した時刻は **年に丸める**（設計書 §O の B-4 / 増分 2 の中身 1c）。
- * 1px が数年に当たる軸では、位置から出した月日に意味が無い。編集時刻は現在時刻に
- * 一本化されているので、丸めずに置くと月日つきの錨が保存ファイルに増える。
+ * 位置から復元した時刻は **年に丸める**（設計書 §O の B-4 / 増分 2 の中身 1c）。1px が数年に当たる
+ * 軸では、位置から算出した月日に意味がない。編集時刻は現在時刻に一本化されているため、丸めずに
+ * 置くと月日つきの歴史の錨が保存ファイルに増える。
  */
 function roundToYear(day: number, calendar: Calendar): TimePoint {
   const complete = denormalize(Math.round(day) as Normalized, calendar);

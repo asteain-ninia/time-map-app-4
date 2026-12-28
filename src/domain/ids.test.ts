@@ -1,5 +1,5 @@
-// id の道具の検査。stringTupleKey は、区切りの文字を含む id の組でも境目が 1 通りに
-// 決まること（B308: 区切りでつなぐだけだと別の組が同じ鍵になった）。
+// id ヘルパーの検査。stringTupleKey は、区切り文字を含む id の組でも境目が 1 通りに決まること
+// （B308: 区切り文字でつなぐだけだと別の組が同じキーになった）。
 
 import { describe, expect, it } from 'vitest';
 

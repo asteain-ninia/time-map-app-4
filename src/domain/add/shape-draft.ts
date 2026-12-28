@@ -60,7 +60,7 @@ export type ShapeDraft =
       readonly circlingSide?: PoleSide;
       /**
        * 左右の端がつながる面を、一周の輪郭に書き直したときの、外周の中の穴（B665）。`vertices` は、外周の点の後ろに、
-       * 穴の点を順に並べたもの。書き直していなければ無い（穴が無い書き直しは、空の並び）。
+       * 穴の点を順に並べたもの。書き直していない場合は設定しない（書き直して穴が無い場合は空配列）。
        */
       readonly joinedHoles?: readonly DraftHole[];
     };
@@ -200,10 +200,10 @@ export function confirmShape(session: AddSession): ConfirmResult {
     };
   }
 
-  // 線の隣り合う点が同じ点なら長さ 0 の辺になる（FR-32。B420）。同じ共有頂点へ吸着した形だけでなく、
-  // 吸着せずに直前の点と同じ点へもう一度打った形・別の頂点へ吸着して同じ点になった形も断る。
-  // 比べる座標は保存される座標（吸着した点は吸着先の座標）で、経度の継ぎ目と目盛りは関門と同じ物差し。
-  // 始点へ戻って閉じる線は隣り合わないので通る。
+  // 線の隣り合う点が同じ点なら長さ 0 の辺になる（FR-32。B420）。同じ共有頂点へ吸着した場合だけでなく、
+  // 吸着せずに直前の点と同じ点へもう一度置いた場合・別の頂点へ吸着して同じ点になった場合も拒否する。
+  // 比較する座標は保存される座標（吸着した点は吸着先の座標）で、経度の継ぎ目と目盛りは関門と同じ基準を
+  // 使う。始点へ戻って閉じる線は隣り合わないため許可する。
   if (session.tool === ADD_TOOL_KIND.Line && session.vertices.some((vertex, i) => {
     if (i === 0) return false;
     const previous = session.vertices[i - 1]!;
@@ -253,8 +253,8 @@ export function confirmShape(session: AddSession): ConfirmResult {
     }
   }
 
-  // N-51: 1 辺で経度 180 度以上を渡る形は保存形式が表現できない（技術方針 §6.8）ので、
-  // ここで止める。面は閉じる辺も数える。点は辺を持たないので素通りする。
+  // N-51: 1 辺で経度 180 度以上を渡る形は保存形式が表現できない（技術方針 §6.8）ため、ここで
+  // 止める。面は閉じる辺も数える。点は辺を持たないためそのまま通す。
   const longEdges = longEdgeStartIndexes(
     ring,
     isClosedTool(session.tool),

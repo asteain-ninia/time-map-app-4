@@ -12,7 +12,7 @@ import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import { checkConsistency, serialize } from '../../domain/persistence';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { validateCandidate } from '../../domain/ring-edit';
 import { RING_VIOLATION } from '../../domain/ring-hierarchy';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
@@ -51,7 +51,7 @@ function seedNeighbor(
   const [sw, nw] = [wv[swIndex], wv[nwIndex]];
   const outer = createTerritoryRing(WEST_OUTER, [sw!.id, lo!.id, hi!.id, nw!.id]);
   const holeRing = createHoleRing(WEST_HOLE, [...hole.store.byId.keys()], outer.id);
-  const empty: DomainRoot = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  const empty: DomainRoot = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
   const withEast = applyAddProposal(empty, {
     featureId: east.feature.id,
     anchorTime: BEGIN,
@@ -128,8 +128,8 @@ it('東の分割で西の古い錨の穴がはみ出すなら、確定せず記�
   expect(before.redoStack).toHaveLength(1);
   const saved = JSON.stringify(serialize(before.state));
 
-  // 境の斜線の切り口は (12.00000015, 4.0000003) 付近から (12.0000001, 4.0000003) に
-  // 丸まる。西の外周にも入るので、合法だった穴の先端 (11, 2) が西の外周の外になる。
+  // 境界の斜線の切り口は (12.00000015, 4.0000003) 付近から (12.0000001, 4.0000003) に丸められる。
+  // 西の外周にも含まれるため、有効だった穴の先端 (11, 2) が西の外周の外になる。
   const { outcome, history } = split(before, 4.0000003);
   expect(outcome).toMatchObject({
     status: PROCESS_STATUS.Rejected,

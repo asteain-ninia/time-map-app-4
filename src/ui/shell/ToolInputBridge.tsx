@@ -31,8 +31,8 @@ export interface ToolCameraPassthrough {
 }
 
 /**
- * 車輪と左以外のポインタをカメラへ素通しする受け手を作る。
- * 左ボタンは道具の入力なので、カメラへは渡さない。
+ * マウスホイールと左ボタン以外のポインタをカメラへ素通しする受け手を作る。左ボタンはツールの
+ * 入力なので、カメラへは渡さない。
  */
 export function useToolCameraPassthrough(
   mapCameraInput: MapCameraInput,

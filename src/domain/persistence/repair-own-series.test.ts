@@ -20,7 +20,7 @@ import { timePointYear } from '../time/time-point';
 import type { Vertex } from '../vertex';
 
 import { checkConsistency, detectRecordsOutsideOwnSeries, INCONSISTENCY, type Inconsistency } from './consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
 import { PERSISTENCE_MESSAGES } from './messages';
 import {
   applyRepairWithReport,
@@ -39,8 +39,8 @@ function entry(id: string, year: number, features: readonly Feature[], vertices:
 }
 
 /**
- * 実データの形: 集約地物 3 件（A・B・C）が、それぞれ自分の錨に下位領域 3 件を書いている。A は錨 2 本
- * （1200 年に下位領域の名前が 1 つ変わる）。ほかに最上位の末端地物 Z。
+ * 実データの形: 集約地物 3 件（A・B・C）が、それぞれ自分の歴史の錨に下位領域 3 件を書いている。A は
+ * 歴史の錨が 2 つ（1200 年に下位領域の名前が 1 つ変わる）。ほかに最上位の末端地物 Z がある。
  */
 function nestedProject(): DomainProject {
   const histories: FeatureHistory[] = [];
@@ -57,7 +57,7 @@ function nestedProject(): DomainProject {
   });
   const z = leafTile('Z', 0, 500, 10, 10);
   histories.push({ featureId: fid('Z'), series: { entries: [entry('Z-1000', 1000, [z.feature], z.vertices)] } });
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 describe('記録の置き場の検出（B58）', () => {
@@ -126,7 +126,8 @@ describe('記録の置き場の修復（B58）', () => {
     expect(applied.project.histories.map((h) => String(h.featureId))).toEqual([
       'A', 'A0', 'A1', 'A2', 'B', 'B0', 'B1', 'B2', 'C', 'C0', 'C1', 'C2', 'Z',
     ]);
-    // 残りの行に当てても何も変わらない（板が行ごとに当てても、結果は全体を 1 度揃えたものと同じ）。
+    // 残りの行に適用しても何も変わらない（ダイアログで行ごとに適用しても、結果は全体を 1
+    // 度揃えたものと同じ）。
     for (const inc of [rows[0]!, rows[2]!]) {
       const again = repairAndRecheck(applied.project, inc, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
       expect(again.project).toBe(applied.project);
@@ -153,6 +154,7 @@ describe('記録の置き場の修復（B58）', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const inc = detectRecordsOutsideOwnSeries(project.histories)[0]!;
     const done = applyRepairWithReport(project, inc, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
@@ -180,8 +182,9 @@ function recordAt(project: DomainProject, id: string, year: number): Feature | u
 }
 
 /**
- * c の自分の系列: 100〜150 年と、300 年からの c の載っていない錨（自分の系列を持たない g が載っている）。
- * `holder` の系列の錨が 150 年から c を載せている（終わり無し）。`orphan` なら holder は持ち主の居ない系列。
+ * c の自分の系列: 100〜150 年と、300 年からの c が載っていない錨（自分の系列を持たない g が載っている）。
+ * `holder` の系列の錨が 150 年から c を載せている（終わりなし）。`orphan` の場合、holder は持ち主のいない
+ * 系列。
  */
 function shadowedProject(orphan: boolean): DomainProject {
   const p = leafTile('P', 100, 0, 10, 10);
@@ -212,6 +215,7 @@ function shadowedProject(orphan: boolean): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -262,6 +266,7 @@ function orphanCarrierProject(alsoInP: boolean): DomainProject {
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -320,6 +325,7 @@ describe('開くときに確かめずに当てる修復（autoRepairOnLoad）', 
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const done = autoRepairOnLoad(project, CAL);
     expect(done.project).toBe(project);
@@ -327,8 +333,9 @@ describe('開くときに確かめずに当てる修復（autoRepairOnLoad）', 
   });
 
   it('下位領域の自分の系列の後の年の錨に、自分の系列を持つ別の地物だけが載っている形も揃え、どちらも記録の年に居続ける', () => {
-    // P の 180 年からの錨に c。c の自分の系列は 100〜180 年に c、180 年からの錨には c が無く g だけ。g は自分の系列を
-    // 100〜180 年に持つ。揃えると、c は P の錨の記録を、g は c の錨の記録を、それぞれ自分の系列の 180 年へ足す。
+    // P の 180 年からの歴史の錨に c がある。c 自身の履歴は 100〜180 年に c、180 年からの歴史の錨には c がなく g
+    // だけがある。g は自身の履歴を 100〜180 年に持つ。これらを揃えると、c は P の歴史の錨の記録を、g は c の
+    // 歴史の錨の記録を、それぞれ自身の履歴の 180 年へ追加する。
     const p = leafTile('P', 100, 0, 10, 10);
     const c = leafTile('c', 0, 0, 10, 10);
     const g = leafTile('g', 50, 0, 10, 10);
@@ -356,6 +363,7 @@ describe('開くときに確かめずに当てる修復（autoRepairOnLoad）', 
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const done = autoRepairOnLoad(project, CAL);
     expect(done.project).not.toBe(project);

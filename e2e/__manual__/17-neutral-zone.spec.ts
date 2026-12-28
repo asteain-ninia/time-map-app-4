@@ -169,7 +169,7 @@ function distanceToPathDeg(q: LonLat, path: readonly LonLat[]): number {
 /** 面の地球の上の面積（km²。アプリの面積の欄と同じ関数・同じ設定の楕円体）。 */
 function areaKm2(project: DomainProject, year: number, feature: Feature): number {
   if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const settings = project.uiSettings?.project;
+  const settings = project.uiSettings.project;
   if (settings === undefined) throw new Error('設定が無い');
   const store = verticesAt(project, timePointYear(year)).byId;
   return shapeAreaKm2(feature.shape, (id) => store.get(id)?.coordinate, createGeoParams(settings.equatorLengthKm, settings.flattening));
@@ -349,8 +349,8 @@ recordScenario(SAMPLE_ID, {
       seamDeviation = Math.max(seamDeviation, distanceToPathDeg(p, CLICKS.points));
     }
     expect(seamDeviation, '切り口と協定の線のずれ（度）').toBeLessThan(CLICK_TOLERANCE_DEG);
-    // 面積（地球の上）: 1969 年の 2 つの和は 1970 年の 2 つの和と同じ。南の片と、クウェートが増えた分は、
-    // 生成器の班が shapely で測った値（clicks.json の areaKm2Approx）とおよそ合う。
+    // 面積（地球上）: 1969 年の 2 つの和は 1970 年の 2 つの和と同じ。南の片と、クウェートが増えた分は、
+    // 生成器の担当が shapely で測った値（clicks.json の areaKm2Approx）とおおよそ一致する。
     const kuwaitBefore = areaKm2(saved, BEFORE, kuwait1969);
     const zoneBefore = areaKm2(saved, BEFORE, zone1969);
     const kuwaitAfter = areaKm2(saved, SPLIT, kuwait1970);

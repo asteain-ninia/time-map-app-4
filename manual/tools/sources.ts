@@ -57,8 +57,8 @@ export const DATASETS = {
   /** 見本 15 のベルリンの壁の線（ベルリン州の 1989 年の壁の位置から。作り方は `berlin-wall.py`）。 */
   berlin_wall_1989: tracked('berlin-wall-1989.geojson', '78e2c721ffa37069164c849df648e144710d4edf6e8dabe3e6d57e776e684071'),
   /**
-   * 見本 24 のエジプトとスーダン（境の 2 つの土地を除いた物）と、その 2 つの土地。Natural Earth の国の層と係争地の層
-   * から、境の頂点がそろうように組んだ。作り方は `egypt-sudan.py`。
+   * 見本 24 のエジプトとスーダン（境界の 2 つの土地を除いたもの）と、その 2 つの土地。Natural Earth の国と係争地の
+   * 層から、境界の頂点が一致するように作成した。作り方は `egypt-sudan.py`。
    */
   egypt_sudan_1899: tracked('egypt-sudan-1899.geojson', '6333ccebae70fdaee4171269bdf735c64a1ffe83e5a92315c043cdbf7d214b88'),
   // 係争地の見本（20- から）が使う層。
@@ -88,8 +88,8 @@ export function readTrackedDataset(ds: Extract<SourceDataset, { kind: 'tracked' 
 }
 
 /**
- * データを読む。追跡している物は `manual/data/` から読む。取り寄せる物は置き場から読み、無ければ取り寄せて置く。
- * どれも SHA-256 を照合し、違えば例外を投げる。
+ * データを読み込む。追跡しているものは `manual/data/` から読み込む。取得するものは保存先から読み込み、無ければ
+ * 取得して保存する。いずれも SHA-256 を照合し、一致しなければ例外を投げる。
  */
 export async function ensureDataset(key: DatasetKey, cacheDir: string): Promise<Uint8Array> {
   const ds: SourceDataset = DATASETS[key];

@@ -1,5 +1,5 @@
-// 記録された世界を一周する輪（技術方針 §6.27）の面積と内外の値、平らな多角形を前提にする計算がこの輪を断ること、
-// 輪を作り直す所が極の側を保つこと。
+// 記録された世界を一周する輪（技術方針 §6.27）の面積と内外の値、平面の多角形を前提にする計算がこの輪を
+// 拒否すること、輪を作り直す処理が極の側を保つこと。
 import { describe, expect, it } from 'vitest';
 
 import { parentExisting } from '../affiliation/decision';
@@ -20,7 +20,7 @@ import { KNIFE_LINE_KIND } from '../knife/knife-line';
 import { checkSplittable, executeSplit, SPLIT_REJECT } from '../knife/split-geometry';
 import { walkMergedLand } from '../merge/result-series';
 import { checkConsistency } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import { isPointInSolidFill } from '../ring-edit/auto-mode';
 import { addHole } from '../ring-edit/commands';
 import { createHoleRing, createShape, createTerritoryRing, type PoleSide } from '../ring';
@@ -171,6 +171,7 @@ describe('まだ計算できない所は断る', () => {
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
     }, CAL);
     expect(report.inconsistencies).toEqual([]);
     const hierarchy = validateHierarchy([aggregate('N'), a.feature, b.feature], { vertexStore: storeOf(a, b) });

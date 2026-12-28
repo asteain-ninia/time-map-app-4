@@ -1,6 +1,6 @@
-// マニュアルの見本 22 と 06 の筋書きを、App の配線に通す。22 は極まで届く分断線での分割、06 は南緯 60 度の円の面と、
-// 重なりの解決・所属変更。22 の始まりは `manual/samples/22-antarctic-claims/sample.json` から組む（元データの層を
-// 使わない見本なので、取り寄せが要らない）。06 の大陸は小さく作る。地図の縮尺と実マウスの操作は録画が確かめる。
+// マニュアルの見本 22 と 06 のシナリオを、App を通して検証する。22 は極まで届く分断線での分割、06 は南緯 60 度の円の
+// 面と、重なりの解決・所属変更を扱う。22 の初期状態は `manual/samples/22-antarctic-claims/sample.json` から組む（元
+// データの層を使わない見本なので、取得が不要）。06 の大陸は小さく作る。地図の縮尺と実マウスの操作は録画で検証する。
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -138,7 +138,7 @@ it('見本 06: 南緯 60 度の円で描いた面から大陸を除き、2 つ�
   expect(region.kind).toBe(FEATURE_KIND.Aggregate);
   expect([land.parentId, sea.parentId]).toEqual([region.id, region.id]);
   if (land.kind !== FEATURE_KIND.Leaf || sea.kind !== FEATURE_KIND.Leaf) throw new Error('面ではない');
-  // 大陸は、地図の端の辺が無い一周の輪郭のまま。海の面の穴の縁は、大陸の海岸線と同じ頂点を引く。
+  // 大陸は、地図の端の辺が無い一周の輪郭のまま。海の面の穴の縁は、大陸の海岸線と同じ頂点を使う。
   expect(land.shape.rings.map((r) => r.circlingSide)).toEqual([POLE_SIDE.South]);
   expect(new Set(sea.shape.rings[1]!.vertexIds)).toEqual(new Set(land.shape.rings[0]!.vertexIds));
   expect(featuresAt(rootOf(app), timePointYear(1960)).map((f) => f.parentId)).toEqual([undefined]);

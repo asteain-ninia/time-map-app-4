@@ -14,9 +14,9 @@
 // 出し直す。`pointerdown` を `preventDefault` すると `mousedown` が来なくなるので、伝わるのを止めるだけにする。
 
 /**
- * 押下を受ける「画面」。覆いの無い吹き出し（`role="dialog"`）とメニューも、押すと閉じて 2 回目が下に落ちるので数える。
- * `data-press-screen` は、これらの役割を持たないまま押すと消えるもの（設定の画面の中で入れ替わる問い・初回の
- * ガイド・時間軸でまとまった歴史の錨の一覧）が名乗る印。
+ * 押下を受ける「画面」。オーバーレイの無いポップオーバー（`role="dialog"`）とメニューも、押すと閉じて 2 回目の操作が
+ * 背後に通るため対象に含める。`data-press-screen` は、これらの role を持たないまま押すと閉じる要素（設定画面内で切り
+ * 替わる確認・初回ガイド・時間軸でまとまった歴史の錨の一覧）に付ける属性。
  */
 const SCREEN_SELECTOR = '[aria-modal="true"], [role="dialog"], [role="menu"], [data-press-screen]';
 
@@ -56,8 +56,8 @@ export function installClosedScreenPressGuard(view: Window): () => void {
     swallowing = false;
     refused = false;
     held = null;
-    // 預かるのは、すぐ後に `mousedown` が続くマウスだけ。指とペンの `mousedown` は離した後に来るか、来ないので、
-    // 預かると押している間の操作が効かず、出し直すと押しっぱなしのままになる。
+    // 対象にするのは、直後に `mousedown` が続くマウス操作だけ。タッチやペンでは `mousedown` が離した後に来るか
+    // 発生しないため、保留すると押下中の操作が効かず、再表示した際に押されたままの状態になる。
     if (e.pointerType !== 'mouse' || e.target === null || !screenGone()) return;
     held = { event: e, target: e.target };
     e.stopImmediatePropagation();
@@ -67,9 +67,9 @@ export function installClosedScreenPressGuard(view: Window): () => void {
     const waiting = held;
     held = null;
     if (waiting === null) {
-      // `pointerdown` を届けた押下は、最後まで届ける。その `pointerdown` で吹き出しが閉じることがあるので、
-      // 画面が消えたかをここで見直すと、押下だけが届いて離しが届かない。
-      // 止めた押下の途中で別のボタンを押したときは `pointerdown` が来ないので、同じ押下として止める。
+      // `pointerdown` を通した押下は、最後まで通す。その `pointerdown` でポップオーバーが
+      // 閉じることがあるため、画面が消えたかをここで再判定すると、押下だけが届いて解放が届かなくなる。
+      // 止めた押下の途中で別のボタンを押した場合は `pointerdown` が発生しないため、同じ押下として止める。
       if (swallowing || refused) stop(e);
       else pressed = screenOf(e.target);
       return;

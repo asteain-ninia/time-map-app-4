@@ -218,8 +218,8 @@ export function checkAggregateShapes(
   memo?: AggregateShapeMemo,
 ): HierarchyViolation[] {
   const out: HierarchyViolation[] = [];
-  // 地物ごとの面を 1 回の検査の間だけ覚える。集約地物の面は下位領域の面の和なので、覚えないと入れ子の祖先ごとに
-  // 下の木を解決し直す。森と頂点表はこの間変わらないので、覚えた面は正しい。
+  // 地物ごとの面を 1 回の検査の間だけ保持する。集約地物の面は下位領域の面の和なので、保持しないと入れ子の
+  // 祖先ごとに配下の階層を計算し直す。親子構造と頂点表はこの間変わらないので、保持した面は正しい。
   const areaCache = new Map<FeatureId, ShapeResolution>();
   const signatures = memo === undefined ? undefined : createSignatureReader(forest, store, memo);
   for (const id of forest.orderedIds) {
@@ -237,8 +237,9 @@ export function checkAggregateShapes(
         verdict = remembered.verdict;
         memo.hits += 1;
       } else {
-        // 平らな森で A→B→A と戻る形では、直前の控えだけでなく一つ前の控えも比べる。
-        // 木の控えは祖先から子を共有しているため、別の時刻の木をさらに保持することはしない。
+        // 平らな親子構造で A→B→A と戻る形では、直前のキャッシュだけでなく 1 つ前のキャッシュも
+        // 比べる。木構造のキャッシュは祖先から子を共有しているため、別の時点の木構造をさらに
+        // 保持することはしない。
         const older = signature.kind === 'flat' ? memo.previousFlat.get(id) : undefined;
         if (older !== undefined && signature.kind === 'flat' && sameValues(older.signature.values, signature.values)) {
           verdict = older.verdict;
@@ -282,7 +283,7 @@ function aggregateShapeVerdict(
   unions?: ValidationUnionMemo,
 ): AggregateShapeVerdict {
   const childAreas = resolveChildAreas(forest, store, childIds, areaCache);
-  // 世界を一周する輪を持つ下位領域は、平らな和では確かめられないだけで、記録の壊れではない。
+  // 世界を一周する輪を持つ下位領域は、平面の和では確かめられないだけで、データの破損ではない。
   if (childAreas === 'world-circling') return AGGREGATE_SHAPE_VERDICT.Resolved;
   if (childAreas === undefined) return AGGREGATE_SHAPE_VERDICT.Unresolved;
   const placed = placeInLonFrame(childAreas, commonLonFrame(childAreas));
@@ -415,7 +416,10 @@ function sameValues(a: OwnAreaSignature, b: OwnAreaSignature): boolean {
   return true;
 }
 
-/** 森の親子が一対多に揃っているときだけ控えを木で共有する。壊れた手組みの森は従来の経路を保つ。 */
+/**
+ * 親子関係が一対多に揃っているときだけ、キャッシュを木構造で共有する。整合性の崩れた手組みの
+ * 親子構造では従来の処理を使う。
+ */
 function hasTreeChildren(forest: Forest): boolean {
   const seen = new Set<FeatureId>();
   for (const [parent, children] of forest.childrenOf) {
@@ -428,7 +432,10 @@ function hasTreeChildren(forest: Forest): boolean {
   return true;
 }
 
-/** 値の同じ部分木を比べる。id やオブジェクトの同一性だけでは決めず、比べた組はこの時刻だけ使い回す。 */
+/**
+ * 値が同じ部分木どうしを比べる。id やオブジェクトの同一性だけでは判断せず、比べた結果は同じ時点の
+ * 検査中だけ使い回す。
+ */
 function createTreeComparison(): (a: readonly AreaNode[], b: readonly AreaNode[]) => boolean {
   const pairs = new Map<AreaNode, Map<AreaNode, boolean>>();
   const remember = (a: AreaNode, b: AreaNode, same: boolean): void => {
@@ -465,15 +472,15 @@ function createTreeComparison(): (a: readonly AreaNode[], b: readonly AreaNode[]
 }
 
 function createSignatureReader(forest: Forest, store: VertexStore, memo: AggregateShapeMemo) {
-  // 深い枝が無い森では、従来の平らな控えも各末端を1回ずつしか読まない。
-  // 5,000 件が1つの集約地物の下にある通常の負荷を、新たな木の控えで増やさない。
+  // 入れ子の無い親子構造では、従来の平らなキャッシュでも各末端を 1 回ずつしか読まない。5,000 件が 1
+  // つの集約地物の下にある通常の負荷を、新たな木構造のキャッシュで増やさない。
   const nested = [...forest.childrenOf.values()].some((children) =>
     children.some((child) => directChildIds(forest, child).length > 0));
   const tree = nested && hasTreeChildren(forest);
   const current = new Map<FeatureId, AreaNode>();
   const sameChildren = createTreeComparison();
-  // checkAggregateShapes は輪に達する地物を飛ばす。正しい親子表なら、その子孫も輪にならない。
-  // 深い木にも再帰せず、下から 1 度ずつ作る。
+  // checkAggregateShapes は循環参照に達する地物を飛ばす。正しい親子表なら、その子孫も循環しない。
+  // 深い木構造でも再帰せず、下から 1 度ずつ作る。
   const getNode = (id: FeatureId): AreaNode => {
     const stack: { id: FeatureId; expanded: boolean }[] = [{ id, expanded: false }];
     while (stack.length > 0) {
@@ -647,7 +654,7 @@ export interface ValidateOptions {
   /** Treat a 0-child declared aggregate as a violation (default: true). */
   readonly flagEmptyAggregates?: boolean;
   /**
-   * 形状=和 の検査の判定を、同じ覚えを渡した前の呼び出しから使い回す
+   * 形状=和 の検査の判定を、同じキャッシュを渡した前の呼び出しから使い回す
    * （{@link createAggregateShapeMemo}。違反の中身と順序は変わらない）。
    */
   readonly aggregateShapeMemo?: AggregateShapeMemo;

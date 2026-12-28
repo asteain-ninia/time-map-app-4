@@ -33,6 +33,7 @@ import { createShape, createTerritoryRing, createHoleRing, type Ring } from '../
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures-ui-settings';
 import type { DomainProject, FeatureHistory, ProjectSettings } from '../persistence/serialize';
 import { PRESET_BASEMAP_ID, FULL_WORLD_META } from '../basemap/preset';
 
@@ -289,9 +290,9 @@ export function generateSyntheticProject(
         leafCells.set(id, cell);
         continue;
       }
-      // Rebuild the child leaves WITH the aggregate as parent, in their own cells.
-      // 錨には、その系列の持ち主の地物だけが載る（B58。技術方針 §6.15）ので、子は自分の系列を
-      // 持ったまま（錨の本数も同じ）親を指す形に作り直す。
+      // Rebuild the child leaves WITH the aggregate as parent, in their own cells. 歴史の錨には、
+      // その系列を所有する地物だけが含まれる（B58。技術方針 §6.15）ので、子は自分の系列を
+      // 持ったまま（歴史の錨の数も同じ）親を指す形に作り直す。
       for (const childId of freeChildren) {
         const childCell = leafCells.get(childId)!;
         const built = buildLeaf(childId, childCell, false, false);
@@ -318,6 +319,7 @@ export function generateSyntheticProject(
     histories,
     settings: SETTINGS,
     baseMap: { source: PRESET_BASEMAP_ID, meta: FULL_WORLD_META },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

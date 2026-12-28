@@ -165,8 +165,8 @@ export interface UseAddToolOptions<S> {
    */
   readonly terminalsAt?: ((coordinate: WorldCoordinate) => readonly AddTerminalHit[]) | undefined;
   /**
-   * 既存の頂点の、いまの記録での座標（無ければ null）。打った後に記録が変わって（編集メニューの「元に戻す」など）、
-   * 吸着先の頂点が消えた・動いたかを、保存のときに確かめる。渡さなければ確かめない。
+   * 既存の頂点の、現在の記録における座標（無ければ null）。点を打った後に記録が変わって（編集メニューの「元に戻す」
+   * など）、吸着先の頂点が消えたか動いたかを、保存時に確認する。渡さなければ確認しない。
    */
   readonly vertexBodyOf?: ((vertexId: VertexId) => WorldCoordinate | null) | undefined;
 }
@@ -218,8 +218,9 @@ export interface AddProximityCandidate extends ProximityCandidate {
 }
 
 /**
- * 打った後に消えた・動いた頂点との共有を外す（その頂点は、打った場所に新しく作る）。外さずに保存すると、吸着した
- * 時の座標で隣の頂点を動かし直す ―― 取り消したはずの移動が戻り、同じ頂点の座標が年ごとに食い違う。
+ * 点を打った後に消えた・動いた頂点との共有を外す（その頂点は、打った場所に新しく作る）。外さずに保存すると、
+ * 吸着した時の座標で隣の頂点を動かし直してしまう。その結果、取り消したはずの移動が戻り、同じ頂点の座標が年ごとに
+ * 食い違う。
  */
 function withLiveShares(
   draft: ShapeDraft,
@@ -254,15 +255,16 @@ export interface UseAddToolState {
   readonly saving: boolean;
   readonly progress: ProcessProgress | null;
   /**
-   * 点を打つ局面へ戻ったときに持ち越している、前に打った名前・種別・上位領域（B491）。もう一度確定して
-   * 名前の欄が開いたら入れ直す。持ち越していなければ null。
+   * 点を打つ状態へ戻ったときに引き継いでいる、直前に入力した名前・種別・上位領域（B491）。もう
+   * 一度確定して名前欄が開いたら入れ直す。引き継いでいなければ null。
    */
   readonly carriedFields: AddCarriedFields | null;
 }
 
 /**
- * 保存が重なりで止まった・断られた後に、点を打つ局面へ戻るとき持ち越す入力（B491）。名前の欄は
- * 局面が変わると外れるので、保存に渡された値をここで覚える。描きかけを捨てたら一緒に捨てる。
+ * 保存が重なりで止まった後や断られた後に、点を打つ段階へ戻るとき持ち越す入力（B491）。名前の欄は
+ * 段階が変わると画面から外れるため、保存に渡された値をここで保持する。描きかけを捨てたら一緒に
+ * 捨てる。
  */
 export interface AddCarriedFields extends TypedFields {
   /** 保存のときに選ばれていた上位領域（選んでいなければ未選択のまま）。 */
@@ -289,8 +291,8 @@ export interface UseAddToolActions {
   /** 一周の輪郭か、北極から南極まで届く面の土地を、反対側にする。 */
   flipLandSide(): void;
   /**
-   * 吸着の予告だけを消す（カーソルの位置はそのまま）。**吸着の設定を変えた瞬間**に呼ぶ:
-   * 設定を切ったのに琥珀の輪が残り続けると「切ったのに効いている」と読める（そのときは
+   * 吸着のプレビューだけを消す（カーソルの位置はそのまま）。**吸着の設定を変えた瞬間**に呼ぶ。
+   * 設定を切ったのに琥珀の輪が残り続けると「切ったのに効いている」ように見える（そのときは
    * カーソルがポップオーバーの上にあるので、次の移動まで消えない）。教訓 5.5。
    */
   clearPreviewSnap(): void;
@@ -307,8 +309,8 @@ export interface UseAddToolActions {
   /** Toggle grid snap on/off (FR-78). */
   toggleGridSnap(on: boolean): void;
   /**
-   * Set the face parent selection (FR-77). `byUser` は、利用者が名前の欄で選んだか（既定を入れただけなら偽）。
-   * 点を打つ局面へ戻るときに持ち越すのは、利用者が選んだ分だけ（B491。形を直すと既定は変わりうる）。
+   * Set the face parent selection (FR-77). `byUser` は、利用者が名前の欄で選んだか（既定値を入れただけなら
+   * 偽）。点を打つ段階へ戻るときに持ち越すのは、利用者が選んだ分だけ（B491。形を直すと既定値は変わりうる）。
    */
   chooseParent(parent: ParentSelection, byUser?: boolean): void;
   /**
@@ -378,14 +380,14 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   // カーソルの位置について最後に出した文が、断りでなく入れ子の案内か（{@link preview}）。
   const [hoverIsGuide, setHoverIsGuide] = useState(false);
 
-  // クリック 1 回ぶんの判断（吸着 → FR-29 の関門）を **状態更新関数の外**で済ませるための
-  // 写し。断りの文を出すには「置けなかった」ことを状態更新の外へ伝える必要があるが、
-  // 更新関数の中で `setMessage` を呼ぶのは副作用の置き場として正しくない（React 18 の
-  // 厳格モードは更新関数を 2 回呼ぶ）。
+  // クリック 1 回分の判定（吸着 → FR-29 のチェック）を **状態更新関数の外**で済ませるための参照。
+  // 拒否のメッセージを出すには「置けなかった」ことを状態更新の外へ伝える必要があるが、更新関数の
+  // 中で `setMessage` を呼ぶのは副作用を実行する場所として正しくない（React 18 の厳格モードは
+  // 更新関数を 2 回呼ぶ）。
   const sessionRef = useRef<AddSession | null>(null);
   sessionRef.current = session;
   // カーソル移動は描画フレームまで遅れて届く（`AddToolController` の間引き）。確定より前に
-  // 予約された移動が確定の後に届いても、下見を戻さないために局面を写しで読む。
+  // 予約された移動が確定の後に届いても、プレビューを戻さないために現在の段階を ref で読む。
   const phaseRef = useRef<AddPhase>(phase);
   phaseRef.current = phase;
 
@@ -453,7 +455,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const touching = current.tool === ADD_TOOL_KIND.Face
         ? (terminalsAt?.(proximity?.bodyCoordinate ?? resolved.coordinate) ?? [])
         : [];
-      // 境界は断らない。内側は、置いた頂点の全部とこの点に共通する末端地物があるときだけ許す。
+      // 境界は拒否しない。内側は、置いたすべての頂点とこの点に共通する末端地物があるときだけ
+      // 許可する。
       const inside = touching.find((hit) => hit.onBoundary !== true);
       const around = inside === undefined ? undefined : terminalAroundAll(current, touching);
       const refusal = inside !== undefined && around === undefined ? hoverName(inside, false) : null;
@@ -516,8 +519,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const { resolved, proximity, nestingIn, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
       const previewSnap: PreviewSnap | null = proximity === null
         ? null : { coordinate: proximity.coordinate, sharedCandidateId: proximity.featureId };
-      // 拒否は通常の吸着予告に優先。許可された共有頂点では従来どおり吸着予告、
-      // それ以外の許可された内側では入れ子の予告を使う。
+      // 拒否の通知は通常の吸着予告に優先する。許可された共有頂点では従来どおり吸着予告を、それ
+      // 以外の許可された内側では入れ子の予告を使う。
       const hoverNotice = refusal ?? (proximity === null && nestingIn !== undefined ? hoverName(nestingIn, true) : null);
       setMessage((currentMessage) => (messageSticky ? currentMessage : hoverNotice));
       setHoverIsGuide(refusal === null);
@@ -610,8 +613,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       setMessage(null);
       setMessageSticky(false);
       setPhase(ADD_PHASE.PropertyForm);
-      // カーソルを追う辺・仮の頂点・琥珀の輪は「次に置く点」の下見なので、確定したら捨てる。
-      // 残すと、確定のボタンへ向かったポインタが地図を出た所への辺が、保存まで地図に残る。
+      // カーソルを追う辺・仮の頂点・琥珀の輪は「次に置く点」のプレビューなので、確定したら捨てる。
+      // 残すと、確定ボタンへ向かったポインタが地図を出た位置までの辺が、保存まで地図に残る。
       return clearPreview(current);
     });
   }, []);
@@ -726,12 +729,13 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     phaseRef.current = ADD_PHASE.Drawing;
     setDraft(null);
     setCarriedFields(pausedFieldsRef.current);
-    // 上位領域の選択は持ち越しの側だけに残し、描きかけからは外す。形を直すと既定の上位領域は変わりうる。
-    // 残したままだと、次に開いた欄が「最上位」を見せているのに、前の既定の面を上位領域にして保存する。
+    // 上位領域の選択は持ち越し用だけに残し、描きかけのデータからは外す。形を直すと既定の上位領域は
+    // 変わりうる。残したままだと、次に開いた欄が「最上位」を表示しているのに、以前の既定の面を
+    // 上位領域として保存してしまう。
     parentChosenByUserRef.current = false;
     setSession((current) => (current === null ? current : setParentSelection(current, PARENT_UNSET)));
-    // 断られた理由は、直す手がかりなので次の操作まで残す（確定を断った理由と同じ扱い。K-7）。
-    // 重なりで止まった側は文を持っていない。
+    // 拒否された理由は、修正の手がかりになるため次の操作まで残す（確定を拒否した理由と同じ扱い。
+    // K-7）。重なりで止まった場合はメッセージを持たない。
     if (from === ADD_PHASE.ConflictPaused) {
       setMessage(null);
       setMessageSticky(false);
@@ -817,9 +821,9 @@ function rejectionToMessage(rejection: ShapeRejection): string {
 }
 
 /**
- * カーソルが面の内側に乗っているときの予告（増分 3 の手直し B3）。入れ子になるなら
- * 「このまま全部内側に打つと〜の中の領域になります」、そうでなければ**押したら断られる**
- * ことを先に言う。文言は押したあとの断り文と同じ 1 か所から作る（食い違わせない）。
+ * カーソルが面の内側にあるときに表示する案内文（増分 3 の手直し B3）。入れ子になるなら「このまま
+ * 全部内側に打つと〜の中の領域になります」、そうでなければ**押したら断られる**ことを事前に
+ * 表示する。文言は操作後の拒否メッセージと同じ箇所で生成し、内容が食い違わないようにする。
  */
 function hoverName(hit: AddTerminalHit, nesting: boolean): string {
   const where = hit.where ?? (hit.name === null || hit.name === '' ? null : ADD_TEXT.quotedName(hit.name));

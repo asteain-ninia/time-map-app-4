@@ -266,8 +266,8 @@ export interface CreateAddHostPortsOptions {
    */
   readonly baseMap: () => BaseMapInput;
   /**
-   * 利用者の画像を検査で断ったか復号できず、同梱の地図に替えたことを、バイト列ごとに 1 回だけ知らせる（B897）。
-   * バイト列が空のときは知らせない。
+   * 利用者の画像を検査で拒否したか復号できず、同梱の地図に替えたことを、バイト列ごとに 1 回だけ通知する
+   * （B897）。バイト列が空のときは通知しない。
    */
   readonly onBaseMapUnusable?: (bytes: Uint8Array) => void;
   /**
@@ -711,7 +711,8 @@ export function createAddHostPorts(
       gridEnabled: options.gridVisible(),
     });
     renderer.drawBatch({ primitives });
-    // 頂点や面を引いているあいだは、名前の計算を止めて操作に譲る。離したあとの描画で続きを進める。
+    // 頂点や面をドラッグしている間は、名前の計算を止めて操作を優先する。離したあとの描画で続きを
+    // 進める。
     names.endFrame(editing);
     // HB3-9 観測フック: summarise the frame ACTUALLY drawn (per-kind primitive counts +
     // the tool-overlay/preview count) so a behavioural E2E can assert handles appear on
@@ -974,7 +975,8 @@ export function createAddHostPorts(
   const ensureBaseMap = (): void => {
     const read = options.baseMap;
     const desired = desiredBaseMap(read);
-    // 検査で断った画像は、すでに同梱の地図を描いていれば下で何もせずに戻るので、その前に知らせる。
+    // 検査で拒否した画像は、すでに同梱の地図を描画していれば下の処理で何もせずに戻るため、その前に
+    // 通知する。
     if (
       desired.input.bytes.length > 0 &&
       desired.resolved.kind !== DISPLAYED_BASEMAP.User &&

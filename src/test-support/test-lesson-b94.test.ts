@@ -43,8 +43,8 @@ function emptyFallbacks(source: ts.SourceFile): string[] {
   }).map((node) => location(source, node));
 }
 
-// §5.44 の実例から、既に集約した処理で、名前を手掛かりに機械で止められるもの。
-// 関数を呼ぶ・読み込む・結果を同じ名前の変数で受ける形は定義ではない。
+// §5.44 の実例のうち、既に集約した処理で、名前を手掛かりに自動で検出して防げるもの。関数を呼ぶ・
+// 読み込む・結果を同じ名前の変数で受ける記述は定義とみなさない。
 const sharedOwners: Readonly<Record<string, string>> = {
   moveRecordsOutOf: 'src/domain/affiliation/own-series.ts',
   missingAlwaysDrawnDecisions: 'src/ui/map/always-drawn.ts',
@@ -121,8 +121,8 @@ describe('§5.44 集約した処理の同名定義をもう一度つくらない
   });
 });
 
-// §5.73: 素性を入力する既知の三道具は、今は useToolKeydown の共通入口に集まっている。
-// その入口の逃げ道を false に戻さない。道具の段の中身は同じとは限らない。
+// §5.73: 素性を入力する既知の 3 つの道具は、現在は useToolKeydown の共通入口に集約されている。その
+// 入口の回避処理を false に戻さない。各道具の段の中身は同じとは限らない。
 const editableEscapeTools = [
   'src/ui/add/AddToolController.tsx',
   'src/ui/knife/KnifeToolController.tsx',
@@ -179,7 +179,7 @@ describe('§5.73 素性入力中の Escape は共通の道具の入口で受け�
   });
 });
 
-// §5.81: ホイールの登録で、同じブロックの関数かインライン関数の第 1 引数に
+// §5.81: ホイールイベントの登録で、同じブロック内の関数またはインライン関数が第 1 引数に対して
 // preventDefault を呼んでいる場合だけを止める（他の関数に渡しただけのものは推測しない）。
 type WheelHandler = ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration;
 
@@ -276,8 +276,8 @@ describe('§5.81 preventDefault するネイティブホイールは passive:fal
   });
 });
 
-// §5.67: 道具は自分が触らなかった選択まで消す SessionStore の clearSelection を
-// 直に使わない。自分の対象だけを消す reparent.clearSelection 等は別の操作。
+// §5.67: ツールは、自分が触れていない選択まで消してしまう SessionStore の clearSelection を
+// 直接使わない。自分の対象だけを消す reparent.clearSelection などは別の操作。
 function sessionSelectionClears(source: ts.SourceFile): string[] {
   const finds: string[] = [];
   for (const node of nodes(source)) {
@@ -354,8 +354,9 @@ function scanProduction(): RepoScan {
   return result;
 }
 
-// §5.101: 確定の束ねの `.ports` は重なりの検出が空なので、`ports:` へそのまま渡さない（展開して渡す形も）。
-// 地図の描画の `render.ports` はカメラなどの入口で、確定とは関係しない。変数へ受けてから渡す形は拾わない。
+// §5.101: 確定処理の束ねの `.ports` は重なり検出が空のため、`ports:` へそのまま渡さない（展開して渡す形も
+// 同様）。地図描画用の `render.ports` はカメラなどの入口であり、確定処理とは関係しない。変数に代入してから
+// 渡す記述は検出対象外。
 function bundledPortsPassed(source: ts.SourceFile): string[] {
   const isBundled = (value: ts.Expression): boolean => {
     const target = unwrap(value);
@@ -387,8 +388,8 @@ describe('§5.101 束ねの ports を確定の入口へそのまま渡さない'
   });
 });
 
-// §5.88 の元の再発例だけ（explore-r1/r2）を止める。任意で出る継承先の板は、
-// クリック直後の isVisible では読めない。ほかの板・他の手順の待機要否はこの検査から推測しない。
+// §5.88 の元の再発例（explore-r1/r2）だけを防ぐ。任意で表示される継承先の板は、クリック直後の
+// isVisible では判定できない。ほかの板や手順で待機が必要かどうかは、この検査から推測しない。
 function memberCall(expression: ts.Node, variable: string, name: string): ts.CallExpression | undefined {
   return ts.isCallExpression(expression) && ts.isPropertyAccessExpression(expression.expression) &&
     expression.expression.name.text === name && ts.isIdentifier(expression.expression.expression) &&
@@ -462,8 +463,8 @@ describe('§5.88 探索の分割後の任意の継承先の板を待つ', () => 
   );
 });
 
-// §5.45: 輪の関係の計算は格子の目盛りで行うと決めている。この置き場に
-// 度で交点を作る述語を持ち込まない。ほかの幾何処理の座標の由来はこの検査で判定しない。
+// §5.45: 輪の関係の計算は格子の目盛りで行うと決めている。この場所に度で交点を作る述語を持ち
+// 込まない。ほかの幾何処理の座標の由来はこの検査で判定しない。
 function degreePredicatesImported(source: ts.SourceFile): string[] {
   const forbidden = new Set(['segmentsIntersect', 'pointInPolygon']);
   const findings: string[] = [];

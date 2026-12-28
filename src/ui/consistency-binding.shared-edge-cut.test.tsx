@@ -19,7 +19,7 @@ import { alignMultiPolygon } from '../domain/geo/seam';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -74,7 +74,7 @@ function history(f: Face, start: number, end: number | null = null): FeatureHist
 }
 
 function rootOf(histories: readonly FeatureHistory[]): DomainRoot {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 function leafAt(root: DomainRoot, id: string, year: number): LeafFeature {
@@ -127,7 +127,7 @@ const tJunctions = (root: DomainRoot): readonly string[] =>
   );
 
 describe('B440: 2 つの面の境をまたいで重ねた面を優先すると、3 つの面が集まる所は 1 つの頂点になる', () => {
-  // 甲と乙は斜めの境 (-30.1,-26)–(-22.2,-9) を共有頂点でつないでいる。丙は 1000 年から離れた所に居て、1500 年に
+  // 甲と乙は斜めの境 (-30.1,-26)–(-22.2,-9) を共有頂点でつないでいる。丙は 1000 年から離れた所にあり、1500 年に
   // 面の移動で甲と乙の境をまたぐ所へ動かす。重なりは丙×甲と丙×乙の 2 行で、どちらも丙を残す。
   const kou = face('甲', [[-42, -26], [-30.1, -26, 's'], [-22.2, -9, 't'], [-42, -9]]);
   const otsu = face('乙', [[-30.1, -26, 's'], [-9, -26], [-9, -9], [-22.2, -9, 't']]);
@@ -151,7 +151,8 @@ describe('B440: 2 つの面の境をまたいで重ねた面を優先すると�
       rounds.push(result.conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort().join('×')).sort());
       result = apply(
         result.conflicts.map((c) => {
-          // 丙の居る行は丙を残す。丙の居ない行（動かしていない面どうし）が出たら、先の面を残して進める。
+          // 丙が含まれる行は丙を残す。丙が含まれない行（動かしていない面どうし）が出たら、先の面を残して
+          // 進める。
           const keep = c.b.featureId === hei.feature.id ? c.b : c.a;
           const trim = keep === c.a ? c.b : c.a;
           return { conflictId: c.id, priorityFeatureId: keep.featureId, adjustFeatureId: trim.featureId };
@@ -170,7 +171,8 @@ describe('B440: 2 つの面の境をまたいで重ねた面を優先すると�
     const { state } = moveOver();
     const ids = (id: string): ReadonlySet<VertexId> => new Set(cornersAt(state, id, 1500).map((v) => v.id));
     const [a, b, c] = [ids('甲'), ids('乙'), ids('丙')];
-    // 丙の元の角は甲か乙の内側にあるので、3 つとも引く頂点は、丙の境が甲と乙の境を横切る所の 1 つだけ。
+    // 丙の元の角は甲か乙の内側にあるので、3 つすべてが参照する頂点は、丙の境が甲と乙の境を横切る所の 1
+    // つだけ。
     expect([...a].filter((v) => b.has(v) && c.has(v))).toHaveLength(1);
     expect(nearPairsAt(state, ['甲', '乙', '丙'], 1500)).toEqual([]);
     expect(tJunctions(state)).toEqual([]);

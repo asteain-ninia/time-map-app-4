@@ -55,6 +55,7 @@ import type { DomainRoot, DomainRootAccess } from './consistency-context';
 import { introducedOverlapsDetector } from './consistency-overlap-detector';
 import { clearLiveLookupCache } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const T = timePointYear(1000);
 
@@ -67,7 +68,10 @@ function hotTile(): { feature: LeafFeature; vertices: Vertex[] } {
   return { feature: withLeafShape(feature, createShape([territory!, hole])), vertices: [...outer.vertices, ...inner.vertices] };
 }
 
-/** 形は同じで名前だけ違う記録（`moving` なら、年ごとに右上の角も違う）を、後の年に `later` 本持つ系列。穴が 1 つある。 */
+/**
+ * 形は同じで名前だけ違う記録（`moving` なら、年ごとに右上の角も違う）を、より新しい年に `later` 本持つ系列。穴が 1
+ * つある。
+ */
 function hotHistory(later: number, moving: boolean): FeatureHistory {
   const tile = hotTile();
   const entries = Array.from({ length: later + 1 }, (_, i) => {
@@ -95,6 +99,7 @@ function world(later: number, others: number, moving: boolean, insideHole = fals
     ],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

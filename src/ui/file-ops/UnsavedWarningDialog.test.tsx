@@ -119,11 +119,10 @@ describe('UnsavedWarningDialog 終了の確認（B35 の残り）', () => {
     expect(screen.getByTestId('unsaved-discard')).toHaveTextContent('保存せずに終了');
   });
 
-  // 重なりの画面（conflict.css、z-index 1000）が開いている間に終了・入れ替えの
-  // 確認が出ても、同じ高さでは後に描かれる重なりの画面が当たり判定を受けて
-  // ［作成中の形を破棄して終了］も［キャンセル］も押せなかった。続く上書き・
-  // 保存前の確認も含め、重なりの画面（1000）と背景地図の縦横比の確認（1100）
-  // より上に出す。
+  // 重なりの画面（conflict.css、z-index 1000）が開いている間に終了・入れ替えの確認が出ても、同じ
+  // 重なり順では後から描画される重なりの画面が操作を受け付けてしまい、［作成中の形を破棄して終了］
+  // も［キャンセル］も押せなかった。続く上書き・保存前の確認も含め、重なりの画面（1000）と
+  // 背景地図の縦横比の確認（1100）より前面に表示する。
   it('終了・入れ替えの確認と上書き・保存前の確認は重なりの画面より上に出る', () => {
     const { unmount } = render(<UnsavedWarningDialog onChoose={() => {}} />);
     expect(Number(screen.getByTestId('panel-unsaved-warning').style.zIndex)).toBeGreaterThan(1100);

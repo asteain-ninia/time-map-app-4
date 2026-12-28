@@ -406,7 +406,8 @@ describe('隣の地物との関係は、確定した年とより新しい年で�
   });
 
   it('より新しい年にだけ居る隣と重なるようになる削除は、頂点の移動と同じに、重なりの解決で止まる', () => {
-    // d は甲の側へ入り込んだ角。甲から d を削除すると、甲は乙の出っ張り（q・d・p の三角）を覆う。乙は 1300 年から居る。
+    // d は甲の側へ入り込んだ角。甲から d を削除すると、甲は乙の出っ張り（q・d・p の三角形）を覆う。乙は 1300 年から
+    // 存在する。
     const W = verts([
       ['h0', 0, 0], ['q', 10, 0], ['d', 9, 5], ['p', 10, 10], ['h3', 0, 10],
       ['d1', 20, 0], ['d2', 20, 10],
@@ -495,7 +496,8 @@ describe('より新しい年の形だけが壊れる削除', () => {
     expect(app.deleteVertices('A', 1100, ['v']).status).toContain(PROCESS_STATUS.Rejected);
     expect(app.root).toBe(base);
 
-    // 画面が状態行に出す文は、どの地物のどの年の形かを言う（頂点の削除の言い方。画面と同じ組み立てを通す）。
+    // 画面が状態行に表示するメッセージは、どの地物のどの年の形かを示す（頂点の削除の表現を使い、画面と同じ
+    // 組み立て処理を通す）。
     const plan = buildVertexDeletePlan(
       { getRoot: () => base, getTime: () => timePointYear(1100) },
       { ownerFeatureId: asFeatureId('A'), vertexIds: new Set([asVertexId('v')]) },

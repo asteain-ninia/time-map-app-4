@@ -28,6 +28,7 @@ import { createVertex, getVertex, type Vertex } from '../vertex';
 import { applyEditProposal } from './apply-proposal';
 import { applyAddProposal } from './apply-add-proposal';
 import type { FeatureSnapshot } from './edit-flow';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -42,6 +43,7 @@ function emptyProject(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -90,7 +92,10 @@ function moveAt(root: DomainProject, owner: string, year: number, bodies: readon
   return applyEditProposal(root, createEditProposal(feature.id, timePointYear(year), snapshot), calendar);
 }
 
-/** その年に効いている姿のまま、地物 `owner` の頂点 `dragged` を引いて `target` へ吸着させる確定（離した場所は吸着先そのものではない）。 */
+/**
+ * その年に有効な状態のまま、地物 `owner` の頂点 `dragged` をドラッグして `target` へ吸着させる操作（離した位置は
+ * 吸着先そのものではない）。
+ */
 function snapAt(root: DomainProject, owner: string, year: number, dragged: string, target: string): DomainProject {
   const feature = featureAt(root, owner, year);
   const body = vertexAt(root, owner, year, dragged);
@@ -150,12 +155,13 @@ function citedAt(root: DomainProject, owner: string, year: number): readonly str
 const issues = (root: DomainProject): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
 
-// 線情報どうしの形（共有頂点を作れるのは、面情報どうしと線情報どうしだけ。面情報どうしは下の describe）。
-// 線 A の頂点 d が吸着先。線 E の e、線 F の f は、d を後の年に吸着し直す先。
+// 線情報どうしのケース（共有頂点を作れるのは、面情報どうしと線情報どうしだけ。面情報どうしは下の
+// describe）。線 A の頂点 d が吸着先。線 E の e、線 F の f は、d をより新しい年に吸着し直す先。
 const A = line('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 10]]);
 const E = line('E', [['e', 12, 12], ['e1', 30, 12]]);
 const F = line('F', [['f', 13, 14], ['f1', 30, 30]]);
-// 線 L: 1000 年に追加の道具で d へ吸着して足す。線 X: 0 年から居て、1000 年に自分の頂点 x を「頂点」の道具で d へ吸着する。
+// 線 L: 1000 年に追加ツールで d へ吸着して追加する。線 X: 0 年から存在し、1000 年に自分の頂点 x を「頂点」ツールで d
+// へ吸着する。
 const L = line('L', [['d', 10, 10], ['l1', 10, 30]]);
 const X = line('X', [['x', 9, 9], ['x1', -10, 30]]);
 const world = (): DomainProject => add(add(add(add(emptyProject(), 0, A), 0, E), 0, F), 0, X);
@@ -232,13 +238,13 @@ describe('B213 の約束の範囲: 吸着と吸着し直しを年の順に行う
   }
 
   it('(c) 吸着した線を足したあとの、年の順の操作は確定がそのまま付け替える（吸着したことの記録を読まない）。(a)(b) の forward と同じ記録', () => {
-    // L を足してから、2000 年 d→e、3000 年 e を動かす。後追いは L を足した確定の中でしか読まれないので、記録の
-    // 有無で結果が変わらない（記録を外した根でも同じ）。
+    // L を足してから、2000 年に d→e、3000 年に e を動かす。後追いは L を足した確定処理の中でしか
+    // 読まれないので、記録の有無で結果が変わらない（記録を外したルートでも同じ）。
     const withMarks = moveAt(snapAt(add(world(), 1000, L), 'A', 2000, 'd', 'e'), 'E', 3000, [v('e', 15, 12)]);
     const s1 = add(world(), 1000, L);
     const snapped = snapAt(s1, 'A', 2000, 'd', 'e');
     const withoutMarks = moveAt(
-      { histories: snapped.histories, settings: snapped.settings, baseMap: snapped.baseMap },
+      { histories: snapped.histories, settings: snapped.settings, baseMap: snapped.baseMap, uiSettings: DEFAULT_UI_SETTINGS },
       'E',
       3000,
       [v('e', 15, 12)],
@@ -339,7 +345,7 @@ describe('B213 の約束の範囲（面情報どうし）: 吸着と吸着し直
     const snapped = snapAt(add(faceWorld(), 1000, FB), 'A', 2000, 'd', 'e');
     const withMarks = moveAt(snapped, 'E', 3000, [v('e', 12, 11)]);
     const withoutMarks = moveAt(
-      { histories: snapped.histories, settings: snapped.settings, baseMap: snapped.baseMap },
+      { histories: snapped.histories, settings: snapped.settings, baseMap: snapped.baseMap, uiSettings: DEFAULT_UI_SETTINGS },
       'E',
       3000,
       [v('e', 12, 11)],

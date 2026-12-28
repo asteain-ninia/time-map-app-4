@@ -53,8 +53,8 @@ export function OverwriteConfirmDialog(props: OverwriteConfirmDialogProps): JSX.
         id="overwrite-confirm"
         title={OVERWRITE_STRINGS.title}
         initialPosition="center"
-        // 終了・入れ替えの確認に続いて出るので、同じ高さ（1200）で重なりの
-        // 画面（1000）より上に出す。未保存の変更の確認は、この画面が出る前に閉じている。
+        // 終了・入れ替えの確認に続いて表示されるので、同じ重なり順（1200）で重なりの画面（1000）
+        // より上に出す。未保存の変更の確認は、この画面が出る前に閉じている。
         zIndex={zIndex ?? 1200}
         onClose={cancel}
       >

@@ -149,7 +149,8 @@ it.each([1000,1200])('B466: 所属変更の年%iで新設・変更・除去の�
   const after=app.store.getState().domain;
   const actual=affiliationRecordPreview(before,after,CAL);
   expect(actual).not.toBeNull();
-  // 上位領域がどの年にも存在しなくなるとき（1200 年から始まる記録しか無い）は、記録の削除もその 1 文で言い、「記録を削除します」を重ねない（B576）。
+  // 上位領域がどの年にも存在しなくなるとき（1200 年から始まる記録しか無い）は、記録の削除もその 1 文で表示し、
+  // 「記録を削除します」を重ねない（B576）。
   const gone='「agg-p」から1200年の記録を削除します。';
   if(start===1200){
     expect(actual).toContain(gone);

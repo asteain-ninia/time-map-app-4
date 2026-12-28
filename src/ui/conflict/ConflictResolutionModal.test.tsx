@@ -521,12 +521,11 @@ describe('キャンセルと一時状態の破棄 (受け入れ基準 7, 教訓 
 
 describe('確定後の onCommitted 再生成でも二重確定しない (回帰: phase ゲート, 教訓 5.2)', () => {
   // 回帰防止: App の onConflictCommitted は conflictState を deps に持つため、確定
-  // (setConflictState 経由) の前後で識別子が変わり、ConflictResolutionModal の
-  // onCommitted プロップ → useConflictResolution.apply が再生成される。apply は
-  // phase!==Resolving で硬くゲートし、onCommitted を呼ぶ前に Committed へ遷移する
-  // ので、再生成された apply は二度と確定できない。ここではモーダルを実際に確定
-  // させた後、新しい onCommitted 参照で再レンダーし、apply ボタンが無効のままで
-  // apply も onCommitted も一度しか呼ばれないことを固定する。
+  // （setConflictState 経由）の前後で識別子が変わり、ConflictResolutionModal の onCommitted
+  // プロップ → useConflictResolution.apply が再生成される。apply は phase !== Resolving で制限し、
+  // onCommitted を呼ぶ前に Committed へ遷移するので、再生成された apply は二度と確定できない。
+  // ここではモーダルを実際に確定させた後、新しい onCommitted 参照で再レンダーし、apply ボタンが
+  // 無効のままで apply も onCommitted も一度しか呼ばれないことを検証する。
   it('確定後に onCommitted を差し替えて再レンダーしても再確定できない', async () => {
     const user = userEvent.setup();
     const apply = vi.fn<(r: readonly Resolution[]) => ProcessResult<unknown>>(
@@ -895,8 +894,8 @@ describe('一つの行だけを反転しても解けない重なり', () => {
     type State = { readonly prefix?: FeatureId; readonly final?: boolean };
     const root: State = {};
     const proposal = createEditProposal(FA, timePointYear(800), {});
-    // 実在の地図の代わりに U13 が削る順を固定した材料: c1でAを残すと、
-    // その中間状態ではc2の両側が断られる。c1をBにすれば通る。
+    // 実在の地図の代わりに、U13 が削る順を固定したテストデータ: c1 で A を残すと、その中間状態では
+    // c2 の両側が拒否される。c1 を B にすれば通る。
     const ports: ConsistencyPorts<State, object> = {
       applyProposal: () => ({}),
       checkTime: () => ({ ok: true }),
@@ -924,7 +923,8 @@ describe('一つの行だけを反転しても解けない重なり', () => {
     await user.click(screen.getByTestId('conflict-apply'));
     expect(screen.getByTestId('conflict-rejection')).toBeInTheDocument();
     expect(onCommitted).not.toHaveBeenCalled();
-    // 2 行目はどちらを残しても断られた。まだ試していない組で、自分で選んだ残し方に最も近いのは 1 行目を変える組。
+    // 2 行目はどちらを残しても拒否された。まだ試していない組で、自分で選んだ残し方に最も近いのは 1 行目を変える
+    // 組。
     expect(screen.getByTestId('conflict-retry-guide')).toHaveTextContent(ACTION_STRINGS.retryNext(['名前-a／名前-b']));
     // 先の行まで選び直す案。ボタンを押しても確定しない。
     await user.click(screen.getByTestId('conflict-retry-untried'));
@@ -1016,7 +1016,8 @@ describe('選び直し案は同じ試行に限る', () => {
     const second = screen.getByTestId('conflict-rejection');
     expect(second).toHaveTextContent(REJECTION_TEXT.untrimmableFact('名前-b', '名前-a'));
     expect(second).toHaveTextContent(ACTION_STRINGS.retryNone(2));
-    // 「名前-a を残す側に選ぶか」は、その選び方がもう断られているので言わない（案内の無い場面の文は出さない）。
+    // 「名前-a を残す側に選ぶか」は、その選び方がすでに拒否されているため表示しない（案内のない場面の文は
+    // 出さない）。
     expect(second).not.toHaveTextContent(REJECTION_TEXT.untrimmable('名前-b', '名前-a', 1));
     expect(apply).toHaveBeenCalledTimes(2);
   });

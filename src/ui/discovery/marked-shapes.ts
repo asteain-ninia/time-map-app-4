@@ -38,8 +38,8 @@ export interface MarkedDrawInputs {
 const EMPTY: MarkedDrawInputs = { markedShapes: [], markedPoints: [], markedLines: [] };
 
 /**
- * 印を付けた地物を地図に出すための形を、種別ごとの解き方で解く。
- * 居ない地物は黙って飛ばす（`undefined` は「出すものが無い」＝教訓 5.18）。
+ * 印を付けた地物を地図に表示するための形状を、種別ごとの処理で求める。存在しない地物はスキップする
+ * （`undefined` は「出すものが無い」＝教訓 5.18）。
  */
 export function markedDrawInputs(
   root: DomainProject,
@@ -89,7 +89,7 @@ export function markedDrawInputs(
   return { markedShapes: shapes, markedPoints: points, markedLines: lines };
 }
 
-/** 地物 1 件の、その年の面の形（集約地物なら、その下の末端地物それぞれの形。点・線・居ない地物は空）。 */
+/** 地物 1 件の、その年の面の形状（集約地物なら、その下の末端地物それぞれの形状。点・線・存在しない地物は空）。 */
 export function featureShapesAt(root: DomainProject, time: TimePoint, featureId: FeatureId): readonly TargetShape[] {
   return markedDrawInputs(root, time, [featureId]).markedShapes.filter((s): s is TargetShape => s !== undefined);
 }

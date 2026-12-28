@@ -1,6 +1,6 @@
-// 地図と一覧の右クリックメニューの組み立て（composeContextMenuFor）と、メニューの項目が呼ぶ操作のうち
-// 頂点の共有の解除・道具を構える・右サイドバーのプロパティを開く・その年に歴史の錨があるかを持つ hook。
-// 組み立て（App.tsx）が 1 か所で呼ぶ。
+// 地図と一覧の右クリックメニューを組み立てる関数（composeContextMenuFor）と、メニュー項目が呼ぶ操作
+// （頂点の共有解除、道具の選択、右サイドバーのプロパティ表示）およびその年に歴史の錨があるかの判定を
+// 持つ hook。App.tsx が 1 か所で呼ぶ。
 
 import { useRef, useCallback } from 'react';
 import { type IdGeneratorState, createIdGeneratorState } from '../domain/id-generator';
@@ -66,10 +66,8 @@ export function useContextMenuActions({
   // --- fr96 右クリックメニューの本結線 (FR-96 / FR-33) -------------------------
   //
   // The U36 composition (composeMenuFor) + dispatch (dispatchMenuItem) were live and
-  // unit-tested, and the MapContextMenu mount already carried the DYNAMIC render path
-  // (composeFor/onSelectItem additive props) — but the App never supplied them, so a
-  // right-click still opened the LEGACY 2-item static menu (教訓 5.7 ロジックはあるが
-  // UI から呼ばれない). This block supplies the live lookups + the intent router so
+  // unit-tested, but the App never supplied them to MapContextMenu (教訓 5.7 ロジックは
+  // あるが UI から呼ばれない). This block supplies the live lookups + the intent router so
   // the dynamic menu composes from the SAME truth the renderer / hit-test resolve
   // (resolveDisplayFor owners / sharedVertexIdsFor / featureByIdAt, 教訓 5.29) and
   // every offered item fires the SAME flow the UI-button path runs (教訓 5.6).
@@ -150,9 +148,9 @@ export function useContextMenuActions({
   );
 
   /**
-   * 右クリックした地物を選んで、道具を替える（分割 / 所属変更 / 結合。地図と一覧の共通の 1 本）。聞く価値の
-   * ある描きかけがあれば、［破棄する］と答えられるまで選択も道具も動かさない（B386）。既にその道具を構えているときは、
-   * 掴んでいる前の対象を離すために、`reArmActiveTool` と同じくいったん外して構え直す。
+   * 右クリックした地物を選んで、道具を替える（分割 / 所属変更 / 結合。地図と一覧の共通の処理）。確認が必要な
+   * 描きかけがあれば、［破棄する］が選ばれるまで選択も道具も動かさない（B386）。既にその道具を構えているときは、
+   * 保持している前の対象を解除するため、`reArmActiveTool` と同じくいったん外してから構え直す。
    */
   const armEditToolOn = useCallback(
     (tool: ToolId, featureId: FeatureId, discardApproved = false): void => {
@@ -203,8 +201,8 @@ export function useContextMenuActions({
   //     FR-30 marker draws and the FR-33 unshare detaches — no drift, 教訓 5.29).
   const composeContextMenuFor = useCallback(
     (request: ContextMenuRequest): ContextMenuModel | NoMenu => {
-      // B706: 空白で既存の選択は動かさないが、その地物の操作も出さない (§I.3)。
-      // 表示操作と道具の確定・取り消しは MapContextMenu が別に載せる。
+      // B706: 空白をクリックしても既存の選択は動かさないが、その地物の操作も出さない (§I.3)。
+      // 表示操作と道具の確定・取り消しは MapContextMenu が別途追加する。
       if (request.hit.kind === HIT_KIND.Empty) return NO_MENU;
       const s = store.getState();
       const resolution = resolveDisplayFor(s.domain, s.currentTime, s.displayControl);
@@ -250,8 +248,8 @@ export function useContextMenuActions({
           );
           return refusal === null ? null : END_HERE_DISABLE_REASON[refusal];
         },
-        // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**右クリックした瞬間の集合**を模型が
-        // 運ぶので、「選んだ n 件をまとめて…」は出したときと同じ相手に発火する。
+        // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**右クリックした瞬間の集合**をモデルが
+        // 保持しているため、「選んだ n 件をまとめて…」は表示したときと同じ対象に対して実行される。
         markedFeatureIds: s.ledger.marked,
         monthDay: monthDayLabel(s.currentTime) ?? undefined,
       });

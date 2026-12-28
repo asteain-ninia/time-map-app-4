@@ -1,5 +1,6 @@
-// 修復の板で「そのまま残す」を選ぶと、子を持つ末端のまま（記録を変えずに）読み込める
-// （2026-10-04、B39 の再検証 3-1。分け残しを作る修復で解けない形でも、親を消さずに開ける道）。
+// 修復のダイアログで「そのまま残す」を選ぶと、子を持つ末端地物のまま（記録を変えずに）読み込める
+// （2026-10-04、B39 の再検証 3-1。分け残しを作る修復で解消できない形でも、親を消さずに開ける
+// 手段）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -40,6 +41,7 @@ import {
   type RepairChoices,
 } from './repair-flow';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -80,6 +82,7 @@ describe('修復の板の「そのまま残す」', () => {
         autoColorDefault: true,
       },
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
     const rows = buildRepairRows(checkConsistency(project, CAL));
     expect(rows).toHaveLength(1);
@@ -141,8 +144,8 @@ function rect(id: string, x0: number, y0: number, x1: number, y1: number, ids: r
 }
 
 /**
- * 再検証の重 3 の形: 0 年に親（100×100）、100 年に親の中へ子、子を 300 年で終わらせる、500 年に
- * 親の東の帯（20×100）を手放し、隣 Q がその帯を受け取る。
+ * 再検証の重 3 の形: 0 年に親（100×100）を置き、100 年に親の中へ子を追加し、300 年で子を終了させ、
+ * 500 年に親の東の帯（20×100）を手放して隣 Q に渡す。
  */
 function heavy3Project(): DomainProject {
   const p0 = rect('P', 0, 0, 100, 100, ['p0', 'p1', 'p2', 'p3']);
@@ -165,6 +168,7 @@ function heavy3Project(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -284,10 +288,10 @@ describe('勧められるまま押して記録が消えない（ガード）', (
   });
 });
 
-// 古いファイルの「子が途中で終わる」形を、板の流れ（行・既定・適用）で開く（2026-11-08。B39 の直しで
-// アプリの操作ではこの形のファイルを作れなくなったので、実アプリの E2E `b39-nest-flat` の 3 本目を外した。
-// その代わりに、同じ見方を板の流れの関数で固定する。審査 review-b39 の指摘 3）。
-describe('古いファイル: 子が途中で終わる形（1000 年に親・1100 年に子・1200 年に子が終わる）', () => {
+// 「子が途中で終わる」形を、ダイアログの流れ（行・既定・適用）で開く（2026-11-08。B39 の
+// 修正でアプリの操作ではこの形のファイルを作れなくなったため、実アプリの E2E `b39-nest-flat` の 3 本目を
+// 外した。代わりに同じ検証をダイアログの流れの関数で固定する。審査 review-b39 の指摘 3）。
+describe('子が途中で終わる形（1000 年に親・1100 年に子・1200 年に子が終わる）', () => {
   const oldFile = (): DomainProject => ({
     ...heavy3Project(),
     histories: [

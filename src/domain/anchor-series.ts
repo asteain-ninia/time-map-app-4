@@ -126,9 +126,9 @@ export type RejectReason =
    */
   | { readonly code: 'endBeyondNextEnd' }
   /**
-   * 開始を、同じ系列のほかの錨の開始と同じ時点か、それをまたいだ所へ動かそうとした（FR-58）。通すと、錨の順が入れ替わる
-   * か、ほかの錨を置き換えて消す。`anchorStart` はぶつかる隣の錨の開始、`side` はその錨が 1 つ古い（older）か 1 つ
-   * 新しい（newer）か。
+   * 開始を、同じ系列のほかの錨の開始と同じ時点か、それをまたいだ時点へ動かそうとした（FR-58）。許可すると、錨の順序が
+   * 入れ替わるか、ほかの錨を置き換えて消してしまう。`anchorStart` は衝突する隣の錨の開始、`side` はその錨が 1 つ古い
+   * （older）か 1 つ新しい（newer）かを表す。
    */
   | {
       readonly code: 'startCrossesAnchor';
@@ -153,37 +153,38 @@ export type RejectReason =
    */
   | { readonly code: 'invalidTime'; readonly error: TimeValidationError }
   /**
-   * 集約地物の存続期間を延ばした期間のうち、下位領域の居ない区間を末端地物にしようとしたが、写す形（隣の年の
-   * 下位領域を合わせた形）が作れない（B74。`affiliation/aggregate-leaf-period.ts`）。
+   * 集約地物の存続期間を延ばした期間のうち、下位領域が存在しない区間を末端地物にしようとしたが、コピーする形
+   * （隣の年の下位領域を合わせた形）を作れない（B74。`affiliation/aggregate-leaf-period.ts`）。
    */
   | { readonly code: 'leafPeriodShapeUnresolved' }
   /**
-   * 集約地物の開始年を前へ動かした期間のうち、下位領域の居ない区間を末端地物にしようとしたが、写す形の元になる
-   * 後の下位領域（`featureIds`）がその区間にすでに地物として居る（写すと自分の下位領域とそっくり重なる。B74 の
-   * 質問 b、README の B-2 の仮決定 4）。
+   * 集約地物の開始年をより古い年へ動かした期間のうち、下位領域が存在しない区間を末端地物にしようとしたが、
+   * コピー元となるより新しい年の下位領域（`featureIds`）がその区間にすでに地物として存在する（コピーすると
+   * 自分の下位領域と完全に重なる。B74 の質問 b、README の B-2 の仮決定 4）。
    */
   | { readonly code: 'leafPeriodChildrenPresent'; readonly featureIds: readonly FeatureId[] }
   /**
-   * 集約地物の終わりを外す・後ろへ延ばした期間のうち、下位領域を戻した後に残る下位領域の居ない区間を末端地物に
-   * しようとしたが、写す形の元になる元の下位領域（`featureIds`）が、その区間にほかの上位領域の下や最上位としてまだ
-   * 居る（B74。始まりの側と同じく断る。進め役の決定 2026-12-11）。
+   * 集約地物の終了年を外す・より新しい年へ延ばした期間のうち、下位領域を戻した後に残る下位領域が存在しない区間を
+   * 末端地物にしようとしたが、コピー元となる元の下位領域（`featureIds`）が、その区間にほかの上位領域の配下や
+   * 最上位としてまだ存在する（B74。開始年側と同じく拒否する。進め役の決定 2026-12-11）。
    */
   | { readonly code: 'leafPeriodFormerChildrenPresent'; readonly featureIds: readonly FeatureId[] }
   /**
-   * 存続期間の編集で、集約地物の歴史の錨が、同じ地物が集約地物ではなかった年（末端地物の期間・居なかった年）へ広がり、
-   * そこに下位領域が居ない（`affiliation/interval-edit.ts` の `editFeatureInterval`）。`from` は、
+   * 存続期間の編集で、集約地物の歴史の錨が、同じ地物が集約地物ではなかった年（末端地物の期間・存在しなかった年）へ
+   * 広がり、そこに下位領域が存在しない（`affiliation/interval-edit.ts` の `editFeatureInterval`）。`from` は、
    * 下位領域の無い集約地物になる最初の年。
    */
   | { readonly code: 'aggregateWithoutChildren'; readonly from: TimePoint }
   /**
-   * 集約地物の存続期間を延ばした期間の、末端地物の歴史の錨（`at` 年から）を削除すると、その年からこの地物は存在しなくなるが、
-   * 形が、下位領域を合わせて写したときの形と違う（`affiliation/aggregate-leaf-period.ts` の `copiesFormerChildren`）。
+   * 集約地物の存続期間を延ばした期間の、末端地物の歴史の錨（`at` 年から）を削除すると、その年からこの地物は
+   * 存在しなくなるが、形が下位領域を合わせてコピーしたときの形と異なる（`affiliation/aggregate-leaf-period.ts` の
+   * `copiesFormerChildren`）。
    */
   | { readonly code: 'extendedShapeDiffers'; readonly at: TimePoint }
   /**
-   * 存続期間の編集で、この地物の上位領域になる地物（`parentId`）が、同じ年にこの地物の下（下位領域、またはその下）に
-   * 居ることになる（B346。互いを上位領域にする記録を作らない。`affiliation/interval-parent-cycle.ts`）。`at` はそうなる
-   * 最初の年、`parentName` はその年の `parentId` の表示名。
+   * 存続期間の編集で、この地物の上位領域になる地物（`parentId`）が、同じ年にこの地物の配下（下位領域、
+   * またはさらにその配下）に属することになる（B346。互いを上位領域にする記録を作らない。
+   * `affiliation/interval-parent-cycle.ts`）。`at` はそうなる最初の年、`parentName` はその年の `parentId` の表示名。
    */
   | {
       readonly code: 'parentBelowSelf';
@@ -192,15 +193,17 @@ export type RejectReason =
       readonly parentName: string;
     }
   /**
-   * 存続期間の編集で、上位領域の歴史の錨の開始年を後ろへ動かすと、前の年も下位領域が居るので上位領域を集約地物に戻す
-   * ことになり、動かした歴史の錨が、そのためにアプリが割った歴史の錨と同じ中身になる（問 2 の段 Q2-12a。記録は変わらず、
-   * 同じ中身の歴史の錨が 1 本増えるだけ。原則 1「アプリは歴史の錨を増やさない」）。`at` は動かした先の年。
+   * 存続期間の編集で、上位領域の歴史の錨の開始年をより新しい年へ動かすと、前の年にも下位領域が存在するため上位領域を
+   * 集約地物に戻すことになる。その結果、動かした歴史の錨が、戻すためにアプリが分割した歴史の錨と同じ内容になる（問 2
+   * の段 Q2-12a。記録は変わらず、同じ内容の歴史の錨が 1 本増えるだけ。原則 1「アプリは歴史の錨を増やさない」）。`at`
+   * は動かした先の年。
    */
   | { readonly code: 'startChangesNothing'; readonly at: TimePoint }
   /**
-   * 存続期間の編集で、上位領域（`parentId`）が、その年に末端地物（1 枚の面）なのに下位領域に指されることになり、その年の
-   * 上位領域を集約地物 ＋ 直轄領に作り替えられない（問 2 の段 Q2-12a。`affiliation/leaf-parent-settle.ts`）。形が解けない
-   * ときと、上位領域を指すのが直轄領だけのとき。`at` は作り替えられない最初の年、`parentName` はその年の上位領域の表示名。
+   * 存続期間の編集で、上位領域（`parentId`）が、その年に末端地物（1 枚の面）であるにもかかわらず下位領域から
+   * 参照されることになり、その年の上位領域を集約地物 ＋ 直轄領に変換できない（問 2 の段 Q2-12a。
+   * `affiliation/leaf-parent-settle.ts`）。形が求められないときと、上位領域を参照するのが直轄領だけのときが該当する。
+   * `at` は変換できない最初の年、`parentName` はその年の上位領域の表示名。
    */
   | {
       readonly code: 'parentLeafWithChildren';
@@ -318,11 +321,6 @@ export function validateSeries(series: AnchorSeries, calendar: Calendar): Valida
   }
 
   return violations.length === 0 ? { ok: true } : { ok: false, violations };
-}
-
-/** Convenience predicate over {@link validateSeries}. */
-export function isValidSeries(series: AnchorSeries, calendar: Calendar): boolean {
-  return validateSeries(series, calendar).ok;
 }
 
 // --- Normalization (§5.6 / §6: the entry point for invariant recovery) ------
@@ -495,9 +493,10 @@ function remember(
   perCalendar.set(calendar, answer);
 }
 
-// B490: 長い系列が「正規化しても何も変わらない」と確かめられたかの覚え（始まりが安全な整数で真に昇順・id が一意・
-// 自分の終わりが始まりより後で次の始まりを越えない）。`startOrders` より強い条件で、同じ始まりが並ぶ系列は入らない。
-// 後の年ごとに 1 本ずつ書く所（重なりの解決）で、書くたびに全部の錨を並べ直さずに済ませる。持つのは真偽だけ。
+// B490: 長い系列が「正規化しても何も変わらない」と確認できたかどうかの記録（始まりが安全な整数で真に昇順・id が
+// 一意・自分の終わりが始まりより後で次の始まりを越えない）。`startOrders` より強い条件で、同じ始まりが並ぶ系列は
+// 含まれない。後の年ごとに 1 本ずつ書き込む処理（重なりの解決）で、書き込むたびにすべての錨を並べ直すのを
+// 避けるために使う。保持するのは真偽値だけ。
 const normalProofs = new WeakMap<readonly AnchorEntry[], WeakMap<Calendar, boolean>>();
 
 /** {@link normalizeSeries} を通しても何も変わらないか。短い系列の判定はその場限り。 */
@@ -577,8 +576,8 @@ export function resolveAt(
 }
 
 /**
- * `time` より後に始まる最初の錨の番号（無ければ錨の数）。正規化しても変わらないと確かめられた長い系列だけに答え、短い系列・
- * 並びの壊れた系列は undefined（呼び手が全部の錨を見る）。
+ * `time` より後に始まる最初の錨の番号（無ければ錨の数）。正規化しても変わらないと確認できた長い系列の場合だけ値を
+ * 返し、短い系列や並びが壊れた系列では undefined を返す（呼び出し側ですべての錨を確認する）。
  */
 export function positionAfter({ entries }: AnchorSeries, time: TimePoint, calendar: Calendar): number | undefined {
   if (entries.length < ORDER_PROOF_MIN_ENTRIES || !isProvenNormal(entries, calendar)) return undefined;
@@ -709,9 +708,10 @@ export function applyPastEdit(
 
   if (isProvenNormal(series.entries, calendar)) return editNormalSeries(series.entries, baseTime, makeAnchor, calendar);
 
-  // 同じ年に始まる錨が 2 つある壊れた系列（INV-1 の破れ。開くときの検査が「時間の矛盾」にする）では、**後ろの**錨を
-  // 書き換える。その年に見えている錨（resolveAt の `effectiveEntry`）と、修復で残る錨（normalizeSeries の keep-last）が
-  // 後ろの錨なので、前の錨を土台にすると、見えていない形を書き換え、その年の地物が前の錨に無ければ呼び手が投げる。
+  // 同じ年に始まる錨が 2 つある壊れた系列（INV-1 違反。開くときの検査で「時間の矛盾」として扱う）では、**後ろの**錨を
+  // 書き換える。その年に表示されている錨（resolveAt の `effectiveEntry`）と、修復で残る錨（normalizeSeries の
+  // keep-last）がどちらも後ろの錨のため、前の錨を元にすると見えていない形を書き換えてしまい、その年の地物が前の錨に
+  // 無ければ呼び出し側で例外が発生する。
   let existingIndex = -1;
   series.entries.forEach((e, i) => {
     if (compare(e.start, baseTime, calendar) === 0) existingIndex = i;
@@ -724,7 +724,7 @@ export function applyPastEdit(
     const updated = withEntrySnapshot(target, replacement.snapshot);
     // Place the explicitly-edited entry LAST so the duplicate-id dedup in
     // normalizeSeries (keep-last) lets it win, matching changeStart / setEnd. On
-    // a duplicate-AnchorId series (reachable only from corrupt / legacy / hand-
+    // a duplicate-AnchorId series (reachable only from corrupt / hand-
     // edited persistence, INV-6) the in-place `map` form would keep the edited
     // entry at the FIRST occurrence and the keep-last dedup would drop it,
     // silently retaining the UNEDITED later occurrence (bughunt2).
@@ -750,9 +750,10 @@ export function applyPastEdit(
 }
 
 /**
- * {@link applyPastEdit} の、正規化しても変わらないと分かっている系列の書き方。替わるのは `baseTime` の錨 1 本
- * （と、挿したときに終わりが切られる 1 つ前の錨）だけなので、並べ直さずに配列の写しへ書く。答えは、書いた後に
- * {@link normalizeSeries} を通したものと同じで、書いた後の系列も正規化しても変わらない。
+ * {@link applyPastEdit} のうち、正規化しても変わらないと分かっている系列向けの更新処理。変わるのは `baseTime`
+ * の錨 1 本（と、挿入したときに終わりが切り詰められる 1 つ前の錨）だけなので、並べ直さずに配列のコピーへ書き
+ * 込む。戻り値は、書き込んだ後に {@link normalizeSeries} を通したものと同じであり、書き込み後の系列も
+ * 正規化しても変わらない。
  */
 function editNormalSeries(
   entries: readonly AnchorEntry[],
@@ -770,7 +771,8 @@ function editNormalSeries(
     const olderEnds = older === undefined ? null : older.end;
     const present = older !== undefined && (olderEnds === null || compare(baseTime, olderEnds, calendar) < 0);
     const anchor = withUniqueAnchorId(entries, makeAnchor(present ? { kind: 'present', entry: older } : ABSENT));
-    // 効いている錨の終わりを引き継ぎ、その錨は書く年で切る（終わりの無い錨には終わりを書き込まない）。
+    // 効いている錨の終わりを引き継ぎ、その錨は書き込む年で終了させる（終わりの無い錨には終わりを書き
+    // 込まない）。
     next.splice(index + 1, 0, createAnchorEntry(anchor, baseTime, present ? olderEnds : null));
     if (present && olderEnds !== null) next[index] = withEntryEnd(older, baseTime);
   }
@@ -912,7 +914,7 @@ export function setEnd(
   // Build the new array with all other entries first and the explicitly-edited
   // entry LAST, so the duplicate-id dedup in normalizeSeries (keep-last) lets the
   // edited entry win. A duplicate-AnchorId series is only reachable from corrupt /
-  // legacy / hand-edited persistence (INV-6), but on such a series the in-place
+  // hand-edited persistence (INV-6), but on such a series the in-place
   // `map` form would keep the edited entry at the FIRST occurrence's position and
   // the keep-last dedup would then drop it, silently retaining the UNEDITED later
   // occurrence. Appending last mirrors changeStart and keeps the two guarded edit
@@ -981,8 +983,8 @@ export function deleteAnchor(
 
 /**
  * 錨 `index` を外した並び。**外した錨の終わりは、途切れずに続いていた 1 つ前の錨が引き継ぐ**（B175。所有者の裁定
- * 2026-11-08）: 外した錨が覆っていた年は 1 つ前の姿に戻り、地物がいつ終わるかは変わらない。1 つ前の錨が先に終わって
- * いる（隙間がある）なら、その終わりはそのまま（外した錨の区間は居なくなる）。正規化はしない。
+ * 2026-11-08）。外した錨が覆っていた年は 1 つ前の状態に戻り、地物がいつ終わるかは変わらない。1 つ前の錨が先に
+ * 終わっている（隙間がある）なら、その終わりはそのままになり、外した錨の区間は存在しなくなる。正規化はしない。
  */
 function withoutEntry(
   entries: readonly AnchorEntry[],

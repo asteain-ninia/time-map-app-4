@@ -22,6 +22,7 @@ import { createVertex, getVertex, type Vertex } from '../vertex';
 import { applyEditProposal } from './apply-proposal';
 import { applyAddProposal } from './apply-add-proposal';
 import type { FeatureSnapshot } from './edit-flow';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -38,6 +39,7 @@ function emptyProject(): DomainProject {
       autoColorDefault: true,
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -191,7 +193,8 @@ describe('吸着で共有に変わる確定（B100）', () => {
     expect(idsOf(next, 'B', LATER)).not.toContain('s');
     expect(bodyIn(next, 'B', LATER, 'd')).toEqual({ lon: 14, lat: 23 });
     expect(bodyIn(next, 'D', LATER, 'd')).toEqual({ lon: 14, lat: 23 });
-    // A は 1000 年の錨しか無く 1500 年をまたいで続くので、1500 年で割って先は d を動いた座標で持つ。手前は吸着した時の座標。
+    // A は 1000 年の歴史の錨しか無く 1500 年をまたいで続くので、1500 年で分割し、1500 年以降は d を動いた座標で持つ。
+    // より古い年は吸着した時の座標。
     expect(idsOf(next, 'A', T)).toContain('d');
     expect(bodyIn(next, 'A', T, 'd')).toEqual(D_CORNER);
     expect(idsOf(next, 'A', LATER)).toContain('d');

@@ -113,8 +113,8 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
       const before = await projectStats(page);
       await enterEditMode(page);
 
-      // デーレ共和国の下位領域（ファイルの中では上位領域の歴史の錨の中に書かれた 86 件のうちの 3 件。開く流れが
-      // 下位領域ごとの歴史の錨へ揃えるので、開いた後は自分の歴史の錨を持つ。B58）。
+      // デーレ共和国の下位領域（ファイル内では上位領域の歴史の錨の中に書かれた 86 件のうちの 3 件。ファイルを
+      // 開く処理で下位領域ごとの歴史の錨へ揃えるため、開いた後は自身の歴史の錨を持つ。B58）。
       const targets = ['アアウェン州', '南ケナ州', '北ケナ州'];
       const renamed = new Map<string, string>();
 
@@ -177,8 +177,9 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
         `[観察] 錨の総数 ${String(before.anchorCount)} → ${String(after.anchorCount)}（3 件 × 3 年の改名後）`,
       );
 
-      // ④ 集約地物の下位領域で「この年に歴史の錨を作成」を押したとき、画面のどこが変わるか。
-      // 開くときに揃えた（B58）ので、記録はその下位領域自身の歴史の錨に増え、錨表に 1 行増える。
+      // ④ 集約地物の下位領域で「この年に歴史の錨を作成」を押したとき、画面のどこが変わるかを
+      // 確認する。ファイルを開くときに揃えたため（B58）、記録はその下位領域自身の歴史の錨に
+      // 追加され、歴史の錨の一覧表に 1 行増える。
       await selectByName(page, renamed.get(targets[0]!) ?? targets[0]!);
       await jumpToYear(page, 4000);
       await page.getByTestId('sidebar-tab-properties').click();
@@ -191,8 +192,8 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
       // 開発ガイド §5.54: フォーカスを外す手で選択が動いていないことを見る。
       await expect(page.getByTestId('app-active-feature')).toHaveText(activeBeforeCtrlK ?? '');
       await page.keyboard.press('Control+k');
-      // 記録は下位領域自身の歴史の錨に増える（B58）。錨表の行が 1 増え、状態行は上位領域の年表に作ったとは
-      // 言わない（上位領域の名前を出さない）。
+      // 記録は下位領域自身の歴史の錨に追加される（B58）。歴史の錨の一覧表の行が 1 増え、状態行には
+      // 上位領域の年表に作成したとは表示されない（上位領域の名前を出さない）。
       await page.getByTestId('sidebar-tab-properties').click();
       await expect
         .poll(async () => page.locator('[data-testid^="anchor-row-"]').count(), { timeout: 15_000 })
@@ -217,7 +218,8 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
           '[粗] 集約地物の下位領域で Ctrl+K を押しても、素性欄のどこも変わらないように見える',
         );
       }
-      // 別の年へ移って同じ子を見直すと、行の数はどうなるか（錨の一覧が現在時刻に依っていないかの確かめ）。
+      // 別の年へ移って同じ下位領域を確認したとき、行の数がどうなるかを見る（歴史の錨の一覧が現在時刻に
+      // 依存していないかの確認）。
       await jumpToYear(page, 5000);
       await page.getByTestId('sidebar-tab-properties').click();
       const rowsAt5000 = await page.locator('[data-testid^="anchor-row-"]').count();

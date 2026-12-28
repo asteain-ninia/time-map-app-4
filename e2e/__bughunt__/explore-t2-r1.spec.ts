@@ -313,8 +313,8 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         avoidTopChrome: false, // 入れ子を積むのは純粋な追加モード（上部ガイドは出ない）
         name: 't2-nest',
       });
-      // 巣は中央、世界の帯も中央 — 左右に残るレーンの幅は同じ。ここに入る half なら
-      // 巣と重ならず、日付変更線もまたがない（またぐと反対の端の図形と world 座標で
+      // 入れ子の図形は中央、世界の範囲も中央にあり、左右に残るレーンの幅は同じ。ここに収まる half
+      // なら入れ子の図形と重ならず、日付変更線もまたがない（またぐと反対の端の図形と世界座標で
       // 重なって conflict になる）。
       const laneRoom = Math.floor(
         (nest.cx - nestHalf - 20 - (worldBand(b).left + SCENE_MARGIN)) / 2,
@@ -951,10 +951,9 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       expect(box).not.toBeNull();
       const b = box!;
 
-      // Big parent.
-      // UI 再設計 増分 1: 地図セルが縦に縮み、half=180 では下の 2 隅がツールの帯に乗って
-      // 親そのものが確定しなくなっていた。箱から解いた大きさに落とす（子は同じ比で
-      // 縮めるので「親の内側にきちんと収まる子」という位相は不変）。
+      // Big parent. UI 再設計 増分 1: 地図セルが縦に縮み、half=180 では下の 2 隅がツールバーに
+      // 重なり、親そのものが確定しなくなっていた。領域から算出した大きさに縮小する（子は同じ比で
+      // 縮めるので「親の内側にきちんと収まる子」という位置関係は不変）。
       const naHalf = fitHalf(b, 180, { avoidTopChrome: false, min: 80, name: 'na-parent' });
       const naScene = placeSquareScene(b, {
         fx: 0.5,

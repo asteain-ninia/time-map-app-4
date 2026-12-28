@@ -15,7 +15,7 @@ import { createAggregateFeature, createLeafFeature, FEATURE_KIND, isDirectDomain
 import { createIdGeneratorState } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, idToString, type FeatureId } from '../ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../persistence/consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { createHoleRing, createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
@@ -55,7 +55,7 @@ function area(id: FeatureId, forms: readonly (readonly [year: number, form: Form
   });
   return { featureId: id, series: { entries } };
 }
-const project = (...histories: readonly FeatureHistory[]): DomainProject => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP });
+const project = (...histories: readonly FeatureHistory[]): DomainProject => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS });
 
 /** 国 P を置き、`children` を順に P の下位領域として追加する。 */
 function addInto(parent: FeatureHistory, ...children: readonly FeatureHistory[]): DomainProject {
@@ -251,7 +251,8 @@ describe('所属は年ごとに見る', () => {
   });
 
   it('同じ形で続く前の歴史の錨にも国の角を入れ、歴史の錨は増やさない', () => {
-    // 境へ入れる頂点は、同じ辺を持つ前の歴史の錨にも入れる（所有者の答え 2026-12-11。技術方針 §6.24）。形は変わらない。
+    // 境へ入れる頂点は、同じ辺を持つより古い年の歴史の錨にも入れる（所有者の答え 2026-12-11。技術方針 §6.24）。形は
+    // 変わらない。
     const bent = area(P, [[1600, { outer: [[0, 0], [6, 0], [10, 4], [10, 10], [0, 10]] }]]);
     const same: Form = { outer: [[6, -3], [12, -3], [12, 5], [6, 5]] };
     const free = area(B, [[1600, same]]).series.entries[0]!;

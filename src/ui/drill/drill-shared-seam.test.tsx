@@ -23,7 +23,7 @@ import {
   checkConsistency,
   detectUnsharedSeamInconsistencies,
 } from '../../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import {
   manifestToProject,
   parseManifest,
@@ -116,6 +116,7 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   histories,
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 /** 名前だけ変えた面（形と頂点は同じ）。 */
@@ -124,7 +125,10 @@ const renamed = (face: Face, name: string): Face => ({
   vertices: face.vertices,
 });
 
-/** 画面の真似: 確定済みの根を 1 つ持ち、id を通しで振る。競合解決のダイアログが出たら編集した側を優先して解く。 */
+/**
+ * 画面の模擬: 確定済みのルートを 1 つ持ち、id を連番で割り当てる。競合解決のダイアログが出たら編集した側を優先して
+ * 解決する。
+ */
 class Session {
   root: DomainRoot;
   /** 最後の確定で競合解決のダイアログが出たか。 */
@@ -320,9 +324,10 @@ describe('穴あけの穴リングと、新しくできた地物の領土リン�
 
   it('元の地物が後の年に歴史の錨を持つとき、その年の元の地物が新しくできた地物に削られても、穴の頂点は年で別の頂点にならない', () => {
     const t = tile('T', 0, 0, 40, 20);
-    // 2500 年の錨は名前を変え、南西の角だけ (-2,0) へ動かす。あける前の形と幾何同一だと B77 の裁定
-    // （2026-12-22）で新しい地物は 2500 年で終わり、後の年の穴の共有を見られないため、形を少し変えて
-    // 質問で決める経路にする（形同一で終わる方は `split-later-anchor-b77.test.tsx` が見る）。
+    // 2500 年の歴史の錨は名前を変え、南西の角だけ (-2,0) へ動かす。穴あけ前の形と幾何学的に同一だと
+    // B77 の裁定（2026-12-22）で新しい地物は 2500 年で終わり、より新しい年の穴の共有を確認できない。
+    // そのため、形を少し変えて確認で決める経路にする（同一の形で終わる方は
+    // `split-later-anchor-b77.test.tsx` で確認する）。
     const later = renamed(tile('T', 0, 0, 40, 20, { [cornerId(0, 0)]: c(-2, 0) }), '改名後の T');
     const s = new Session(project([history([[0, t], [2500, later]])]));
     const made = s.drill(2000, 'T', [c(10, 5), c(30, 5), c(30, 15), c(10, 15)]);
@@ -362,13 +367,15 @@ describe('穴が元の地物の外周の角・辺に接するときは、隣の�
     expect(onEdge).toBeDefined();
     expect(s.idAt(1200, 'A', 10, 2)).toBe(onEdge);
     expect(s.idAt(1200, 'B', 10, 2)).toBe(onEdge);
-    // 穴あけより前の年も、隣と元の地物は同じ頂点を一直線に引く（形は変わらない）。隣の歴史の錨は増えない（B368）。
+    // 穴あけより古い年も、隣と元の地物は同じ頂点を一直線上で参照する（形は変わらない）。隣の歴史の錨は増えない
+    // （B368）。
     expect(s.idAt(1000, 'B', 10, 2)).toBe(onEdge);
     expect(s.idAt(1000, 'A', 10, 2)).toBe(onEdge);
     expect(s.anchorStarts('B')).toEqual([0]);
     expect(s.seams()).toEqual([]);
     expect(s.issues()).toEqual([]);
-    // 後の年にその頂点を隣の側へ動かすと、隣も付いて来る（重なりの競合解決のダイアログは出ない）。
+    // より新しい年にその頂点を隣の側へ動かすと、隣も追従する（重なりの競合解決ダイアログは
+    // 表示されない）。
     s.moveVertex(2000, 'A', onEdge!, c(11, 3));
     expect(s.conflicted).toBe(false);
     expect(s.idAt(2000, 'B', 11, 3)).toBe(onEdge);
@@ -392,9 +399,10 @@ describe('穴が元の地物の外周の角・辺に接するときは、隣の�
 
   it('後の年に歴史の錨を持つ面情報に、外周の辺に沿う穴をあけても、元の地物の頂点は年で別の頂点にならない（B318）', () => {
     const a = tile('A', 0, 0, 10, 10);
-    // 2500 年の錨は名前を変え、北西の角だけ (-2,10) へ動かす。あける前の形と幾何同一だと B77 の裁定
-    // （2026-12-22）で新しい地物は 2500 年で終わり、後の年の共有を見られないため、形を少し変えて
-    // 質問で決める経路にする（南の辺は変えないので、穴の両端の共有の見どころはそのまま）。
+    // 2500 年の歴史の錨は名前を変え、北西の角だけ (-2,10) へ動かす。穴あけ前の形と幾何学的に
+    // 同一だと B77 の裁定（2026-12-22）で新しい地物は 2500 年で終わり、より新しい年の共有を
+    // 確認できない。そのため、形を少し変えて確認で決める経路にする（南の辺は変えないので、穴の
+    // 両端の共有を確認したい点はそのまま）。
     const later = renamed(tile('A', 0, 0, 10, 10, { [cornerId(0, 10)]: c(-2, 10) }), '改名後の A');
     const s = new Session(project([history([[0, a], [2500, later]])]));
     const made = s.drill(1200, 'A', [c(2, 0), c(8, 0), c(5, 6)]);
@@ -467,7 +475,8 @@ describe('穴が元の地物の外周の角・辺に接するときは、隣の�
       ]),
     );
     const made = s.drill(2000, 'T', [c(20, 0), c(14, 8), c(10, 2)]);
-    // あけた年は、3 つの面が同じ（新しい）頂点で角を引く。後の年に動く元の頂点は、新しくできた地物に使い回さない。
+    // 穴あけをした年は、3 つの面が同じ新しい頂点を角として参照する。より新しい年に動く元の頂点は、新しくできた
+    // 地物に使い回さない。
     const corner = s.idAt(2000, made, 20, 0);
     expect(corner).toBeDefined();
     expect(corner).not.toBe(cornerId(20, 0));

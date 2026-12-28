@@ -118,9 +118,10 @@ export interface TargetRun {
 }
 
 /**
- * 結合の後も続く主体（末端地物）が、結果地物の下に居て、別の国の直轄領と記録されている区間。合体した年にはふつうの州で、後の年に
- * 直轄領へ変わる面も入る。その逆の年は、ふつうの下位領域のまま続くので入れない。`carryPlans` は、続く主体の引き継ぎの計画
- * （`later-anchors.ts` の `planMergeLater`）。上位領域が終わった後の年の直轄領はふつうの面なので、入れない。
+ * 結合の後も続く主体（末端地物）が、結果地物の下にあり、別の国の直轄領と記録されている区間。合体した年には通常の
+ * 州で、より新しい年に直轄領へ変わる面も入る。その逆の年は、通常の下位領域のまま続くので入れない。`carryPlans` は、
+ * 続く主体の引き継ぎの計画（`later-anchors.ts` の `planMergeLater`）。上位領域が終わったより新しい年の直轄領は通常の
+ * 面なので、入れない。
  */
 export function directDomainTargetRuns(
   histories: readonly FeatureHistory[],
@@ -195,7 +196,10 @@ function modelRecords(
   return records.filter((r) => r.targetId === model?.targetId && r.feature.id === model.feature.id);
 }
 
-/** 時点 `t` の直轄領の、形のほかの中身。`models` は手本の記録（古い順。直前に効いていた記録、無ければ最初の記録を写す）。 */
+/**
+ * 時点 `t` の直轄領の、形状以外の内容。`models` は手本の記録（古い順。直前まで有効だった記録、無ければ最初の記録を
+ * コピーする）。
+ */
 function dressedAt(
   models: readonly DirectDomainRecord[],
   id: FeatureId,
@@ -219,8 +223,8 @@ function dressedAt(
 }
 
 /**
- * 直轄領 `id` が、`life` のどこかで `targets` の直轄領でない記録を持つか（時間的飛び地の後に戻った主体の下に居る・ほかの
- * 上位領域へ移っている）。持つなら、同じ番号を結果地物の直轄領に使えない。
+ * 直轄領 `id` が、`life` のどこかで `targets` の直轄領ではない記録を持つかどうか（時間的飛び地の後に戻った主体の
+ * 下にある、または別の上位領域へ移っている）。持つ場合は、同じ ID を結果地物の直轄領に使えない。
  */
 function busyElsewhere(
   histories: readonly FeatureHistory[],
@@ -363,8 +367,9 @@ export interface DirectDomainStep {
 }
 
 /**
- * 集約地物を含む合体（結合）を `at` に確定する前の下見（結合のダイアログ）: 結果地物の直轄領の形が変わる、`at` より新しい時点
- * （古い順）。形を作れない時点があれば、その断り。主体の直轄領がそのまま移るときも、確定と同じ土地をたどって読む。
+ * 集約地物を含む合体（結合）を `at` に確定する前の下見（結合のダイアログ用）。結果地物の直轄領の形が変わる、`at` より
+ * 新しい時点を古い順で返す。形を作れない時点があれば、その失敗理由を返す。主体の直轄領がそのまま移るときも、確定時と
+ * 同じ土地をたどって読み込む。
  */
 export function previewMergeDirectDomain(
   histories: readonly FeatureHistory[],

@@ -11,6 +11,7 @@ import { createEditProposal, PROCESS_STATUS, REJECTION_KIND, type ProcessResult 
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, withAttributes, withLeafShape, type LeafFeature, type Feature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures-ui-settings';
 import { serialize, checkConsistency } from '../domain/persistence/index';
 import { addHole, deleteHoleRing, RING_COMMAND_STATUS, RING_DELETE_OUTCOME } from '../domain/ring-edit/commands';
 import { snapshotForLeaf } from '../domain/ring-edit/confirm';
@@ -43,6 +44,7 @@ const empty = (): DomainRoot => ({
   histories: [],
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  uiSettings: DEFAULT_UI_SETTINGS,
 });
 type Snapshot = ReturnType<typeof serialize>;
 // Serialize makes a copy; clone separately so the test would detect mutation of
@@ -185,8 +187,8 @@ function prepare(root: DomainRoot, op: Op, step: number): Prepared | undefined {
   }
 }
 
-// 年だけを生成するので、比較は年の大小で行う。月日・他の暦は別の検査の対象。
-// 頂点表の余分な体ではなく、錨の地物が実際に引く体を独立の写しにする。
+// 年だけを生成するため、比較は年の大小で行う。月日や他の暦は別のテストの対象。頂点表の余分な
+// エントリではなく、歴史の錨の地物が実際に参照するエントリを独立したコピーにする。
 type RawEntry = {
   owner: FeatureId;
   id: string;
@@ -258,8 +260,8 @@ function expectedFuture(old: RawEntry[], active: RawEntry, future: RawEntry, op:
     });
     if (inserted) return { category: 'edge-carry', physical: { ...future.feature, shape } };
   }
-  // 技術方針 §6.22（B654）: 削除した頂点を、同じ位置に持つ写しからも外す。その頂点を別の位置に持つ錨と、
-  // 外すと輪が 3 点未満になる錨から先は止まる。頂点を引いていない錨は飛ばす。
+  // 技術方針 §6.22（B654）: 削除した頂点を、同じ位置に持つコピーからも外す。その頂点を別の位置に持つ
+  // 歴史の錨と、外すと輪が 3 点未満になる歴史の錨から先は止める。頂点を参照していない歴史の錨は飛ばす。
   if (op.kind === 'deleteVertex' && same(coordinateOf(future, b!), q)) {
     const ringOf = (e: RawEntry) => e.feature.kind === FEATURE_KIND.Leaf
       ? e.feature.shape.rings.find(r => r.id === ring.id && r.vertexIds.includes(b!)) : undefined;
@@ -294,8 +296,8 @@ function inspect(before: DomainRoot, after: DomainRoot, old: RawEntry[], op: Op,
       if (other) selected.add(other.id);
     }
   }
-  // 所属・期間・削除では関係する上位領域は記録変更の対象となりうる。
-  // どの年の上位でもたどる（過去と将来の親が異なることがある）。
+  // 所属・期間・削除では関係する上位領域は記録変更の対象となりうる。どの年の上位領域でもたどる
+  // （より古い年とより新しい年で親が異なることがある）。
   const related = new Set(selected);
   if (structural) {
     for (let changed = true; changed;) {
@@ -368,10 +370,11 @@ function inspect(before: DomainRoot, after: DomainRoot, old: RawEntry[], op: Op,
         const inherited = atYear(updated, e.owner, e.start);
         const oldNext = old.find(x => x.owner === e.owner && x.start > e.start)?.start ?? Infinity;
         const newNext = inherited ? updated.find(x => x.owner === e.owner && x.start > inherited.start)?.start ?? Infinity : -Infinity;
-        // 所属変更の前から、すぐ前の錨と所属も含めて同じ中身だった錨（同じ頂点を 1040 年・1030 年の順に削除してから
-        // 1035 年に所属変更する形）は、所属変更の年から先なので新しい所属の写しになり、所属変更の年の錨と同じ中身に
-        // なって消える。この錨だけは、所属の外の中身（名前・座標・輪・色）で比べる。利用者が別の所属を書いた錨は、
-        // すぐ前の錨と所属が違うので、今までどおり所属も含めて比べる（消えたら structural-lost）。
+        // 所属変更の前から、直前の歴史の錨と所属も含めて同じ内容だった歴史の錨は、所属変更の年から先なので新しい
+        // 所属のコピーになり、所属変更の年の歴史の錨と同じ内容になって消える（同じ頂点を 1040 年・1030 年の順に
+        // 削除してから 1035 年に所属変更する場合など）。この歴史の錨だけは、所属以外の内容（名前・座標・輪・色）で
+        // 比べる。利用者が別の所属を指定した歴史の錨は、直前の歴史の錨と所属が違うため、従来どおり所属も含めて
+        // 比べる（消えたら structural-lost）。
         const prior = old.filter(x => x.owner === e.owner && x.start < e.start).at(-1);
         const repeated = prior !== undefined && same(e.physical, prior.physical);
         const sameContent = inherited !== undefined && (repeated

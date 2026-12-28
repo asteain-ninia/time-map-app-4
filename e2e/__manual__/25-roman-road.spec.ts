@@ -74,8 +74,8 @@ const VIEW_CENTER = { lon: 15.2, lat: 41.2 } as const;
 const VIEW_WIDTH_DEG = 6.6;
 const VIEW_HEIGHT_DEG = 2.6;
 /**
- * トラヤヌス街道を描くときの真ん中と縮尺（1 度あたりの画素）。カヌシウムとウェヌシアは約 0.36 度しか離れていないので、
- * 吸着の範囲（50 画素）に入らない縮尺まで寄る（`moveMapTo` は 1.2 倍までの違いを許す）。
+ * トラヤヌス街道を描くときの中心と縮尺（1 度あたりの画素数）。カヌシウムとウェヌシアは約 0.36 度しか
+ * 離れていないため、吸着の範囲（50 画素）に入らない縮尺まで拡大する（`moveMapTo` は 1.2 倍までの誤差を許容する）。
  */
 const TRAIANA_CENTER = { lon: 16.36, lat: 40.9 } as const;
 const TRAIANA_ZOOM = 200;
@@ -111,7 +111,7 @@ function expectPath(project: DomainProject, year: number, id: string, points: re
 
 /** 線の長さ（km。アプリの長さの欄と同じ関数・同じ設定の楕円体）。 */
 function lengthKm(project: DomainProject, year: number, id: string): number {
-  const settings = project.uiSettings?.project;
+  const settings = project.uiSettings.project;
   if (settings === undefined) throw new Error('設定が無い');
   return lineLengthKm(lineOf(project, year, id), createGeoParams(settings.equatorLengthKm, settings.flattening));
 }

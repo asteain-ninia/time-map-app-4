@@ -71,9 +71,7 @@ export {
   createHoleRing,
   createShape,
   withTerritoryRingVertexIds,
-  withTerritoryRingParent,
   withHoleRingVertexIds,
-  withHoleRingParent,
   withRingVertexIds,
   isTopLevelRing,
   isAlternationValid,
@@ -154,7 +152,6 @@ export {
   withEntryEnd,
   withEntrySnapshot,
   validateSeries,
-  isValidSeries,
   normalizeSeries,
   resolveAt,
   applyPastEdit,
@@ -262,7 +259,6 @@ export {
   type GeoMultiPolygon,
   EMPTY_MULTI_POLYGON,
   isMultiPolygonEmpty,
-  countRings,
   QUANTIZE_SCALE,
   quantizeScalar,
   quantizeCoordinate,
@@ -273,7 +269,6 @@ export {
   POINT_LOCATION,
   type PointLocation,
   pointInPolygon,
-  isPointStrictlyInside,
   SEGMENT_RELATION,
   type SegmentRelation,
   type SegmentIntersection,
@@ -699,7 +694,6 @@ export {
   childRefsInAnchor,
   isReferencedInAnyYear,
   judgeDeletion,
-  isDeletable,
   type DeletionImpact,
   describeDeletionImpact,
   REMAINING_SIDE,
@@ -714,10 +708,11 @@ export {
   type DeleteTarget,
 } from './deletion/index';
 
-// U26: ナイフツール (分割) — 分断線値、分割可能検証 + 2 分割実行 (面ブーリアンは U06 へ委譲)、
-// 継承先選択 + 不可分編集案組み立て (U13 受け渡し / U11 共有頂点継続の対応写像生成)、対象選択→
-// 分断線入力→継承先選択→非継承側プロパティ入力の状態機械、日本語ガイド文。全て pure domain
-// (技術方針 2.13)。集約地物は分割対象から除外 (FR-44 / 教訓5.25)。
+// U26: ナイフツール (分割)。分断線の値、分割可否の検証、2 分割の実行 (面のブーリアン演算は U06 へ
+// 委譲)、継承先の選択、不可分な編集案の組み立て (U13 への受け渡し / U11 の共有頂点を継続するための
+// 対応写像の生成)、対象選択→分断線入力→継承先選択→非継承側プロパティ入力のステートマシン、日本語
+// ガイド文を含む。すべて pure domain (技術方針 2.13)。集約地物は分割対象から除外する (FR-44 / 教訓
+// 5.25)。
 export {
   KNIFE_LINE_KIND,
   type KnifeLineKind,
@@ -739,13 +734,9 @@ export {
   type SplitResult,
   checkSplittable,
   executeSplit,
-  smallerSide,
   smallestPieceIndex,
   pieceAreasKm2,
-  INHERITANCE_SIDE,
-  type InheritanceSide,
   type InheritanceChoice,
-  createInheritanceChoice,
   createInheritanceChoiceAt,
   type SplitEditProposal,
   type AssembleSplitInput,
@@ -841,11 +832,11 @@ export {
   buildDirectDomainShape,
 } from './promotion/index';
 
-// U27: 穴あけによる新地物生成 (FR-45)。末端地物内部の指定領域を新しい独立した末端地物
-// として生成し、同時に元末端地物へ対応する穴を形成する純粋コマンド。妥当性検証 + U06 差
-// 演算による穴形成 + 新地物生成 + 上位領域の初期継承 + U13 への不可分編集案受け渡し。集約
-// 地物は対象外 (FR-35 / 教訓5.25)、必ず新地物を 1 つ生成し対概念の形状編集 (U25) と別経路
-// (FR-23 / 教訓2.10)。全て pure domain (技術方針 2.13)。
+// U27: 穴あけによる新地物の生成 (FR-45)。末端地物内部の指定領域を新しい独立した末端地物として
+// 生成し、同時に元の末端地物に対応する穴を作る純粋なコマンド。妥当性検証、U06 の差演算による穴の
+// 作成、新地物の生成、上位領域の初期継承、U13 への不可分な編集案の受け渡しを行う。集約地物は対象外
+// (FR-35 / 教訓5.25) で、必ず新地物を 1 つ生成するため、対になる形状編集 (U25) とは別経路 (FR-23 /
+// 教訓2.10)。すべて pure domain (技術方針 2.13)。
 export {
   DRILL_REJECT,
   type DrillRejectKind,
@@ -974,7 +965,6 @@ export {
   createPalette,
   baseColorCount,
   colorAtIndex,
-  isBaseColorIndex,
   type AdjacencyEdge,
   type AdjacencyGraph,
   buildAdjacencyGraph,

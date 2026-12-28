@@ -62,7 +62,8 @@ describe(`affiliation — picker ⇔ confirm single-source (seed=${SEED3})`, () 
         const target = pick(allIds, targetWhich);
         if (target === undefined) return;
 
-        // 集約地物も、選んだ地物そのものが移るので、候補（対象 1 件の候補の集合）と確定は同じ対象を見る。
+        // 集約地物も選んだ地物そのものが移動するため、候補（対象 1 件の候補の集合）と確定処理は同じ対象を
+        // 参照する。
         const candidates = allowedParentCandidates(forest, target);
         const listed = new Set(candidates.map((c) => c.featureId));
 

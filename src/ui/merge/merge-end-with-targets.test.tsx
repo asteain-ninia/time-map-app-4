@@ -55,6 +55,7 @@ import { featuresAt, verticesAt } from '../live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
+import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -81,6 +82,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -89,7 +91,7 @@ function renamed(feature: Feature, name: string): Feature {
   return { ...feature, attributes: { ...feature.attributes, name } };
 }
 
-/** 帯の縦の境 `x` 度の 2 頂点（下・上）。10 度角は左右の境の頂点をここから引くので、隣と共有頂点でつながる。 */
+/** 帯の縦の境 `x` 度の 2 頂点（下・上）。10 度角は左右の境の頂点をここから参照するので、隣と共有頂点でつながる。 */
 function seamAt(x: number): { vertices: Vertex[] } {
   return {
     vertices: [
@@ -147,7 +149,8 @@ function featureAt(root: DomainProject, id: string, year: number): Feature | und
   return featuresAt(root, Y(year)).find((f) => f.id === fid(id));
 }
 
-// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
+// その年の実効の上位領域を取得する（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き
+// 換えない）。
 function parentAt(root: DomainProject, id: string, year: number): string | undefined {
   const slice = featuresAt(root, Y(year));
   const f = slice.find((x) => x.id === fid(id));

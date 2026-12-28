@@ -67,24 +67,23 @@ import { resolveFilteredDisplay, type FilteredDisplay } from './filtered-display
 /**
  * 永続化された塗りの不透明度（FR-97 / U33 / HB3-13）を、レンダラーが塗りつぶしに使う CSS 色文字列へ
  * 反映する。レンダラーは描画要素ごとに 1 つの色文字列を受け取るため、透過度も塗りの色を解決する同じ
- * 場所で焼き込む（単一真実源、教訓 §4）。これは `grid-layer` がグリッド色に不透明度を反映する方式と
- * 同じである。不透明（1）の色は `#rrggbb` 形式のまま残し、半透明の場合だけ `rgba(...)` に変換する
- * （例: HB3-13 の新規地物既定値 0.7）。
+ * 場所で反映する（単一の情報源、教訓 §4）。これは `grid-layer` がグリッド色に不透明度を反映する
+ * 方式と同じである。不透明（1）の色は `#rrggbb` 形式のまま残し、半透明の場合だけ `rgba(...)` に
+ * 変換する（例: HB3-13 の新規地物既定値 0.7）。
  */
 function withAlpha(color: string, opacity: number): string {
   return opacity >= 1 ? color : withOpacity(color, opacity);
 }
 
 /**
- * ドメインの `ColorInfo`（FR-100/101）を U19 の描画用 `FeatureStyle` に対応付け、
- * FR-113 の表示不透明度（`filterOpacity`、既定値はフィルタ無しの 1）を反映する。
- * `withOpacity` は `#rrggbb` 文字列しか書き換えず、すでに `rgba(…)` になっている塗り（永続化された
- * `fillOpacity` がある場合）に適用しても何もしないため、FR-113 の不透明度は焼き込む前に各チャネルの
- * 不透明度へ掛け合わせる。元の不透明度同士を掛けることで、永続化された不透明度とフィルタの不
- * 透明度を正しく合成できる。`filterOpacity === 1` のときは全チャネルが以前と完全に同じ値（fill =
+ * ドメインの `ColorInfo`（FR-100/101）を U19 の描画用 `FeatureStyle` に対応付け、FR-113 の
+ * 表示不透明度（`filterOpacity`、既定値はフィルタ無しの 1）を反映する。`withOpacity` は `#rrggbb`
+ * 文字列しか書き換えず、すでに `rgba(…)` になっている塗り（永続化された `fillOpacity` がある場合）
+ * に適用しても何もしないため、FR-113 の不透明度は色文字列へ反映する前に各チャネルの不透明度へ掛け
+ * 合わせる。元の不透明度同士を掛けることで、永続化された不透明度とフィルタの不透明度を正しく
+ * 合成できる。`filterOpacity === 1` のときは全チャネルが以前と完全に同じ値（fill =
  * withAlpha(fillColor, fillOpacity)、stroke = borderColor、selectedColor = withAlpha(selectedColor,
- * selectedOpacity)）になる。そのため、既定時やフィルタ無効時の描画はバイト単位で変わらない（性能
- * 上の鉄則である完全短絡）。
+ * selectedOpacity)）になる。そのため、既定時やフィルタ無効時の描画はバイト単位で変わらない。
  */
 function styleOf(color: ColorInfo, filterOpacity = 1): FeatureStyle {
   return {
@@ -128,8 +127,8 @@ function buildAreas(
   const presentationFor: PresentationFor = (shape) => {
     const feature = areaFeaturesById.get(shape.featureId);
     const verdict = filtered === null ? undefined : filtered.displayById.get(shape.featureId);
-    // FR-113 の不透明度（フィルタ無しや完全不透明で表示される場合は既定値の 1）。
-    // 強調が有効なとき、判定結果ですでに非強調の地物は淡くされている（visibility.ts）。
+    // FR-113 の不透明度（フィルタ無しや完全不透明で表示される場合は既定値の 1）。強調が有効なとき、
+    // 判定結果ですでに非強調の地物の不透明度は下げられている（visibility.ts）。
     const opacity = drawnOpacity(verdict);
     const style = feature ? styleOf(feature.color, opacity) : FALLBACK_STYLE;
     const selected = shape.featureId === selectedId;
@@ -236,8 +235,8 @@ export function buildCommittedFeatures(
       entry.control === displayControl &&
       entry.filter === filter
     ) {
-      // 最もよく当たる最新世代（カメラ移動のみのフレームごとに参照される）が最後に追い
-      // 出されるよう、最近使った順の先頭へ移動する。
+      // 最もキャッシュヒットしやすい最新の世代（カメラ移動のみのフレームごとに参照される）が最後に
+      // 追い出されるよう、最近使った順の先頭へ移動する。
       if (i !== outputCache.length - 1) {
         outputCache.splice(i, 1);
         outputCache.push(entry);
@@ -281,11 +280,11 @@ interface OutputCacheEntry {
   readonly value: EvaluatedFeature[];
 }
 
-// 構築済み描画バッチに対する上限付きの小さな LRU キャッシュ。
-// 容量 2 は、現実的に交互に参照される 2 世代（毎フレームレンダラーに渡される最新世代
-// `(root, time, selectedId, displayControl)` と、選択切り替えやヘルプ検索コーパス読み込みなどの一時
-// 的な世代）を吸収し、メモリが無制限に増えるのを防ぐ。古い世代はストアの参照が更新されるため二度と
-// 問い合わせられず、容量を大きくしてもメモリを保持するだけになる。
+// 構築済み描画バッチに対する上限付きの小さな LRU キャッシュ。容量 2 は、現実的に交互に参照される 2
+// 世代（毎フレームレンダラーに渡される最新世代 `(root, time, selectedId, displayControl)` と、
+// 選択切り替えやヘルプ検索コーパス読み込みなどの一時的な世代）を吸収し、メモリが無制限に増えるのを
+// 防ぐ。古い世代はストアの参照が更新されるため二度と参照されず、容量を大きくしてもメモリを
+// 保持するだけになる。
 const OUTPUT_CACHE_CAPACITY = 2;
 const outputCache: OutputCacheEntry[] = [];
 
@@ -300,9 +299,9 @@ export function clearCommittedFeaturesCache(): void {
 }
 
 /**
- * `(root, time, selectedId, displayControl)` に対する確定済み地物の描画バッチを構築する。
- * 出力キャッシュ導入前に `buildCommittedFeatures` が直接実行していた計算そのものである。
- * キャッシュを通さない結果が必要なテスト向けに公開しており、本番コードはキャッシュ付きの
+ * `(root, time, selectedId, displayControl)` に対する確定済み地物の描画バッチを構築する。出力
+ * キャッシュ導入前に `buildCommittedFeatures` が直接実行していた計算そのものである。キャッシュを
+ * 通さない結果が必要なテスト向けに公開しており、本番コードはキャッシュ付きの
  * {@link buildCommittedFeatures} を使う。
  */
 export function computeCommittedFeatures(
@@ -340,10 +339,10 @@ export function computeCommittedFeatures(
   const filtered = resolveFilteredDisplay(resolution, filter);
   const path = selectionPathFor(resolution, selectedId, filtered === null ? null : filtered.visibleIds);
 
-  // 面情報を U34 に通す（集約形状・深さ・フォーカスを適用する）。
-  // 表示用の ID 索引には、世代ごとに 1 度だけ構築された選択状態非依存の `areaFeaturesById` を使う。
-  // これにより、選択切り替え時は軽い形状ごとの表示変換だけが再実行され、全面情報の O(n) Map 構築は
-  // 走らない（bughunt3）。
+  // 面情報に U34 を適用する（集約形状・深さ・フォーカス）。表示用の ID 索引には、世代ごとに 1
+  // 度だけ構築された、選択状態に依存しない `areaFeaturesById` を使う。これにより、選択切り替え時は
+  // 軽い形状ごとの表示変換だけが再実行され、すべての面情報に対する O(n) の Map 構築は実行されない
+  // （bughunt3）。
   const out: EvaluatedFeature[] = buildAreas(
     resolved,
     areaFeaturesById,
@@ -382,9 +381,8 @@ export function computeCommittedFeatures(
   // 点情報と線情報は直接出力する。階層の集約（自身の面積）を持たないため、面積パイプラインに通すと
   // 空の形状になり描画されない。
   for (const feature of features) {
-    // FR-113 の除外処理と不透明度。非表示の点情報・線情報は描画バッチから落とし、
-    // 描画・当たり判定・検索の対象から外す（教訓 5.29）。表示されるものの不透明度はスタイルに
-    // 反映する。
+    // FR-113 の除外処理と不透明度。非表示の点情報・線情報は描画バッチから除外し、描画・当たり判定・
+    // 検索の対象から外す（教訓 5.29）。表示されるものの不透明度はスタイルに反映する。
     let filterOpacity = 1;
     if (filtered !== null) {
       const verdict = filtered.displayById.get(feature.id);
@@ -394,10 +392,11 @@ export function computeCommittedFeatures(
       }
       filterOpacity = drawnOpacity(verdict);
     }
-    // 強調色を使うのは FR-82 の選択だけである。FR-113 の強調は、他の地物を淡くすること（以下の
-    // `style` に反映する判定の不透明度）で表し、強調された地物を選択色で塗り替えることはしない。
-    // Phase 2 で種別強調（点/線）がパネルから操作可能になったため、選択色で塗り替えると強調
-    // 種別のすべての点情報・線情報が選択中と区別できなくなる。上の面情報の経路と同じ規則である。
+    // 強調色を使うのは FR-82 の選択だけである。FR-113 の強調は、他の地物の不透明度を下げること
+    // （以下の `style` に反映する判定の不透明度）で表し、強調された地物を選択色で塗り
+    // 替えることはしない。Phase 2 で種別強調（点/線）がパネルから操作可能になったため、選択色で塗り
+    // 替えると強調種別のすべての点情報・線情報が選択中と区別できなくなる。上の面情報の経路と同じ
+    // 規則である。
     const selected = feature.id === selectedId;
     const style = styleOf(feature.color, filterOpacity);
     const label = labelOf(feature);
@@ -427,22 +426,20 @@ export function computeCommittedFeatures(
           }
           raw.push({ lon: v.coordinate.lon, lat: v.coordinate.lat });
         }
-        // 線情報が正しい折れ線になるには、解決済みの頂点が 2 つ以上必要である（FR-19）。
-        // 1 頂点の線（破損データの読み込みや編集途中の一時状態）はレンダラー（`buildLinePrimitives`
-        // は `points.length≥2` が必要）では何も描画されない。
-        // そのため、ここでも `EvaluatedLine` として出力してはならない。
-        // 出力すると、当たり判定が見えない 1 頂点を選択候補にしてしまう（clip ⊇ draw ⊇ hit 違反）。
-        // 「2頂点未満は描かない」規則は、当たり判定と共有するドメインの単一の述語
-        // `isDrawableLineVertexCount` で定義する（教訓 5.30）。
+        // 線情報が正しい折れ線になるには、解決済みの頂点が 2 つ以上必要である（FR-19）。1 頂点の線
+        // （破損データの読み込みや編集途中の一時状態）はレンダラー（`buildLinePrimitives` は
+        // `points.length≥2` が必要）で何も描画されない。そのため、ここでも `EvaluatedLine` として
+        // 出力してはならない。出力すると、当たり判定で描画されない 1 頂点が選択候補になってしまう
+        // （clip ⊇ draw ⊇ hit 違反）。「2頂点未満は描かない」規則は、当たり判定と共有するドメインの
+        // 述語 `isDrawableLineVertexCount` で定義する（教訓 5.30）。
         if (!resolvable || !isDrawableLineVertexCount(raw.length)) break;
         // HB-14 / FR-07: 日付変更線をまたぐ線情報は、保存された代表値 [179, -179] のままではなく、
-        // 連続した経度として扱う必要がある。描画層の連続した経度の規約は、`EvaluatedLine.points`
-        // （feature-layer）に対して「U05 wrap-展開 already applied」を要求している。
-        // この処理を行わないと折れ線の外接矩形が約 358° に広がって線分が遠回りで描画され、
-        // 日付変更線付近を拡大したときに欠落や誤描画が起きる。
-        // ±360° の周回数を数えて経度を連続した値に直す処理の単一真実源は、U04 の
-        // `unwrapLonSequence` である（技術方針 R3）。ここでは規則を独自に実装せず、
-        // この関数に委譲する。緯度は折り返さない。
+        // 連続した経度として扱う必要がある。連続した経度に関する描画層の規約では、
+        // `EvaluatedLine.points`（feature-layer）が「U05 wrap-展開 already applied」であることを
+        // 前提としている。この処理を行わないと折れ線の外接矩形が約 358° に広がって線分が遠回りで
+        // 描画され、日付変更線付近を拡大したときに欠落や誤描画が起きる。±360° の周回数を数えて
+        // 経度を連続した値に直す処理の正本は、U04 の `unwrapLonSequence` である（技術方針 R3）。
+        // ここでは規則を独自に実装せず、この関数を呼び出す。緯度は折り返さない。
         const unwrappedLons = unwrapLonSequence(raw.map((p) => p.lon));
         const points = raw.map((p, i) => ({ lon: unwrappedLons[i]!, lat: p.lat }));
         const line: EvaluatedLine = {
@@ -479,13 +476,13 @@ export function computeCommittedFeatures(
     }
   }
 
-  // ③**重ね順**: 選んだ地物そのものと、足した道筋の地物（塗ったもの・枠線だけのもの）を描画列の
-  // 最後（＝いちばん上）へまとめて重ねる。その中では、FR-113 の導出（階層深度・親子関係）どおり
-  // 上位領域が下、選んだ地物がいちばん上（設計書 §D.6 の「重ね順の 1 行決め」。並べ方は
-  // `raiseAlwaysDrawn`）。今の深さで描かれている上位領域は元の場所のまま ―― 積むと「この地物の
-  // 上下だけ見る」と全体の深さが違うとき、描かれている横の地物を覆う（B128）。
-  // 積むものが 1 つも無ければ、`raiseAlwaysDrawn` は **同じ配列をそのまま返す**
-  // （並べ替えの費用も、新しい配列の割り当ても発生しない）。
+  // ③**重ね順**: 選んだ地物そのものと、追加した階層経路の地物（塗ったもの・枠線だけのもの）を
+  // 描画列の最後（＝いちばん上）へまとめて重ねる。その中では、FR-113 の導出（階層深度・親子関係）
+  // どおり上位領域が下、選んだ地物がいちばん上になる（設計書 §D.6 の「重ね順の 1 行決め」。並べ
+  // 方は`raiseAlwaysDrawn`）。今の深さで描かれている上位領域は元の位置のままにする。上に重ねると、
+  // 「この地物の上下だけ見る」の指定と全体の深さが違うとき、描かれている周囲の地物を
+  // 覆ってしまうためである（B128）。重ねるものが 1 つも無ければ、`raiseAlwaysDrawn` は **同じ
+  // 配列をそのまま返す**（並べ替えのコストも、新しい配列の割り当ても発生しない）。
   return raiseAlwaysDrawn(out, path.raisedIds, (f) => f.id as unknown as FeatureId) as
     EvaluatedFeature[];
 }

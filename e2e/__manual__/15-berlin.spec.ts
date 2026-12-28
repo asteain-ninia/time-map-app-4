@@ -112,8 +112,8 @@ const asWorld = (p: LonLat): WorldPos => ({ lon: p[0], lat: p[1] });
 const asLonLat = (p: WorldPos): LonLat => [p.lon, p.lat];
 
 /**
- * 壁を地図で押す所（準備で、始まりのファイルの壁の頂点から、間引いた西ベルリンの輪から最も離れた点を選ぶ。
- * 輪の近くを押すと、面の方が選ばれうる）。
+ * 壁を地図上で押す地点（準備で、始まりのファイルの壁の頂点のうち、間引いた西ベルリンの輪郭から最も離れた
+ * 点を選ぶ。輪郭の近くを押すと、面の方が選ばれる可能性がある）。
  */
 let wallPick: WorldPos | undefined;
 
@@ -169,7 +169,7 @@ function fitPxPerDeg(map: { width: number; height: number }, view: { spanLon: nu
 /** 面の地球の上の面積（km²。アプリの面積の欄と同じ関数・同じ設定の楕円体）。 */
 function areaKm2(project: DomainProject, year: number, feature: Feature): number {
   if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const settings = project.uiSettings?.project;
+  const settings = project.uiSettings.project;
   if (settings === undefined) throw new Error('設定が無い');
   const store = verticesAt(project, timePointYear(year)).byId;
   return shapeAreaKm2(feature.shape, (id) => store.get(id)?.coordinate, createGeoParams(settings.equatorLengthKm, settings.flattening));
@@ -177,7 +177,7 @@ function areaKm2(project: DomainProject, year: number, feature: Feature): number
 
 /** 経度・緯度の輪の地球の上の面積（km²。保存したファイルの設定の楕円体で、アプリと同じ関数）。 */
 function ringOnPlanetKm2(project: DomainProject, ring: readonly LonLat[]): number {
-  const settings = project.uiSettings?.project;
+  const settings = project.uiSettings.project;
   if (settings === undefined) throw new Error('設定が無い');
   return ringAreaKm2(
     ring.map((p) => ({ lon: p[0], lat: p[1] })),
@@ -231,7 +231,8 @@ recordScenario(SAMPLE_ID, {
     const status = page.getByTestId('statusbar-result');
     const mapBox = await page.getByTestId('map-input-layer').boundingBox();
     if (mapBox === null) throw new Error('地図が無い');
-    // 寄る縮尺は、定義の「最大ズーム倍率」（1000）より少し下に抑える（上限に当てると、状態行に「これ以上は拡大できません」と出る）。
+    // 拡大する縮尺は、定義の「最大ズーム倍率」（1000）より少し下に抑える（上限に達すると、状態行に「これ以上は
+    // 拡大できません」と出る）。
     const berlinZoom = Math.min(fitPxPerDeg(mapBox, VIEW.berlin), 850);
     const wholeZoom = fitPxPerDeg(mapBox, VIEW.whole);
     if (wallPick === undefined) throw new Error('壁を押す所を準備で決めていない');

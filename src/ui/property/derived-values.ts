@@ -1,5 +1,5 @@
-// 地物の、記録から計算して出す値（面積・長さ・輪郭の種類・上位領域の名前）。右サイドバーと詳細パネルが同じ関数を使う
-// （FR-20・FR-19・FR-07・FR-99）。純粋。出せない値は `undefined` を返し、画面は行ごと出さない。
+// 記録から計算して求める地物の値（面積・長さ・輪郭の種類・上位領域の名前）。右サイドバーと詳細パネルが同じ関数を使う
+// （FR-20・FR-19・FR-07・FR-99）。純粋関数。計算できない値は `undefined` を返し、画面ではその行ごと表示しない。
 
 import { resolveAt } from '../../domain/anchor-series';
 import type { WorldCoordinate } from '../../domain/coordinate';

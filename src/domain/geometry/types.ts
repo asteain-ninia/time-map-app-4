@@ -56,10 +56,3 @@ export function countValues(mp: GeoMultiPolygon): number {
   }
   return n;
 }
-
-/** すべてのポリゴン片に含まれるリングの総数（外周と穴の合計）。 */
-export function countRings(mp: GeoMultiPolygon): number {
-  let n = 0;
-  for (const poly of mp) n += poly.length;
-  return n;
-}

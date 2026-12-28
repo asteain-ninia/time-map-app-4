@@ -2,9 +2,9 @@
 //（B112・B134）。輪郭・穴あけが使う。残しておくと、見えない面に点を打ち、確定を押すと素性入力まで進んだり
 //（穴あけ）、何も記録されず状態行にも何も出なかったりする（輪郭）。
 //
-// 輪郭・穴あけは対象の id を自分で持つ。年や記録が変わったら引き直す。引く関数は描いているかの関門も
-// 通すので（隠した面は選んでいるあいだだけ描く。B134）、選択と表示条件も鍵に入れる。頂点を打つたびの
-// 再描画では引き直さない。
+// 輪郭・穴あけは対象の id を自分で持つ。年や記録が変わったら再取得する。取得する関数は
+// 描画されているかの判定も行うので（隠した面は選んでいるあいだだけ描く。B134）、選択と表示条件も
+// 依存配列に入れる。頂点を打つたびの再描画では再取得しない。
 
 import { useEffect, useMemo } from 'react';
 import { useStore } from 'zustand';
@@ -65,7 +65,8 @@ export function useReleaseGoneTarget<S>({
   const present = useTargetStillThere(store, targetId, resolveFeature);
   // 道具を降りるコミットでは見ない（読み込みで対象が消えても、手放したとは言わない）。
   const watchesTarget = guard.armed && watching;
-  // 板のあいだは待つ（［続ける］で選択が戻り、また描かれる）。板が閉じたら見直すので、`board` も鍵に入れる。
+  // 板が開いているあいだは待つ（［続ける］で選択が戻り、また描かれる）。板が閉じたら見直すので、`board` も
+  // 依存配列に入れる。
   const { isBoardOpen, pending: board } = guard;
   useEffect(() => {
     if (!watchesTarget || present || targetId === null || isBoardOpen()) return;

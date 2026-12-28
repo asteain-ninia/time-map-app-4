@@ -70,8 +70,8 @@ describe('B4 App real add+conflict path', () => {
     expect(stages.size).toBeGreaterThan(1);
     expect(app.has('conflict-dialog')).toBe(true);
     expect(app.has('add-save-busy')).toBe(false);
-    // 範囲6・止める3: 保存済みの文書でも、重なり画面で止まっている確定は
-    // 終了確認で数える。キャンセルでは閉じず、画面もそのまま。
+    // 範囲6・止める3: 保存済みの文書でも、重なり画面で止まっている確定処理は終了確認の対象に
+    // 含める。キャンセルしても閉じず、画面もそのまま残る。
     const askClose = async (): Promise<() => boolean | undefined> => {
       let result: boolean | undefined;
       act(() => { void harness.close!().then((v) => { result = v; }); });
@@ -112,8 +112,8 @@ describe('B4 App real add+conflict path', () => {
     expect(resolutionStages.size).toBeGreaterThan(1);
     expect([...resolutionStages].some(s => s.includes('解消しています'))).toBe(true);
     expect(app.has('conflict-dialog')).toBe(false);
-    // 完了後は登録が消え、選択が新しい地物へ移っても捨てる確認は出ず、
-    // 状態行は解消の文のまま（道具側の述語は変えていない）。
+    // 完了後は登録が消え、選択が新しい地物へ移っても破棄の確認は出ない。状態行には解消を示す文が
+    // 表示されたままになる（ツール側の述語は変えていない）。
     expect(readProjectDrawing(app.store)).toBeNull();
     expect(app.store.getState().activeFeature).not.toBeNull();
     expect(app.has('add-draft-discard-confirm')).toBe(false);

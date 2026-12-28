@@ -45,15 +45,15 @@ export interface AppShellProps<S> {
    */
   readonly topBar?: ReactNode;
   /**
-   * アプリバーの素性表示スロット（設計書 §H.6: 世界名・ファイル名・未保存の印）。メニューの
-   * 右隣・`topBar` の左に置く。`topBar` と同じくメニューバー行の中の通常フロー要素なので、
-   * 地図には一切重ならない。
+   * アプリバーの識別情報表示スロット（設計書 §H.6: 世界名・ファイル名・未保存の印）。メニューの
+   * 右隣・`topBar` の左に置く。`topBar` と同じくメニューバー行の中の通常フロー要素なので、地図には
+   * 一切重ならない。
    */
   readonly appIdentity?: ReactNode;
   /**
-   * オプションバー行のスロット（設計書 §C.4）。アプリバーの下・主行の上に積む **地図セルの
-   * 外のシェル行** なので、`mapOverlay` と違って地図セルの DOM の入れ子（結合点 #1 / T-3）に
-   * 触れず、地図のクリックを奪うこともない（K-2 / K-4）。空なら行は潰れる（`topBar` と同じ）。
+   * オプションバー行のスロット（設計書 §C.4）。アプリバーの下・主行の上に配置する **地図セルの外の
+   * シェル行** なので、`mapOverlay` と違って地図セルの DOM の入れ子（結合点 #1 / T-3）を変更せず、
+   * 地図のクリックを妨げることもない（K-2 / K-4）。空なら行は潰れる（`topBar` と同じ）。
    */
   readonly optionBar?: ReactNode;
   /** Bottom timeline slot (U21 mounts the Timeline here). */
@@ -96,8 +96,8 @@ export interface AppShellProps<S> {
    */
   readonly onSuspendedShortcut?: ((id: CommandId, stroke: ToolKeyStroke) => void) | undefined;
   /**
-   * つまみに焦点があって止めた打鍵の理由を伝える口。
-   * 板・ダイアログ・道具が止めている間は呼ばれない。
+   * スライダーにフォーカスがあるために止めたキー入力の理由を伝えるコールバック。
+   * パネル・ダイアログ・ツールが止めている間は呼ばれない。
    */
   readonly onSliderShortcut?: ((id: CommandId) => void) | undefined;
   /**

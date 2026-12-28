@@ -46,7 +46,7 @@ export function isE2eHarnessArgv(argv: readonly string[]): boolean {
 
 /**
  * レンダラー側。グローバル（window）にプリロードが公開した E2E ブリッジがあれば返す。
- * `harness: true` でないなど形が異なるものは、存在しないものとして扱う。
+ * `harness: true` でないなど形式が異なるものは、存在しないものとして扱う。
  */
 export function readE2eHarnessBridge(host: object): E2eHarnessBridge | null {
   const candidate = (host as Record<string, unknown>)[E2E_HARNESS_BRIDGE_KEY];

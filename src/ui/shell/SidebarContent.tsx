@@ -33,10 +33,7 @@ import { createGeoParams } from '../../domain/geo/geo-params';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import { originEventsOf } from '../../domain/feature-origin';
 import type { DomainProject } from '../../domain/persistence/index';
-import {
-  ownerLookupFromMap,
-  type VertexOwnerLookup,
-} from '../../domain/selection';
+import type { VertexOwnerLookup } from '../../domain/selection';
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 
@@ -47,8 +44,7 @@ import { FeatureLedger, type LedgerQuickEdit } from '../discovery/FeatureLedger'
 import type { LedgerDraftStatusStore } from '../discovery/ledger-draft-status';
 import type { LedgerCommandStore } from '../discovery/ledger-commands';
 import type { LedgerFilterFocusStore } from '../discovery/ledger-focus';
-import { resolveDisplayFor } from '../map/display-resolution-cache';
-import { vertexOwnersUnderFilter } from '../map/filtered-display';
+import { propertyOwnerLookup } from '../property/live-selection-target';
 import { featureAreaKm2At, featureLengthKmAt, featureOutlineAt } from '../property/derived-values';
 import type { OutlineEdit } from '../property/outline-text';
 import type { MoveTime, SessionStore } from '../state/store';
@@ -197,8 +193,8 @@ export interface SidebarContentDeps<S> {
    */
   readonly focusStore?: SidebarFocusStore;
   /**
-   * 拒否理由の共通枠（オプションバーの「次の一手」＋状態行）へ出す口（G-20 / G-23）。
-   * 一覧のその場編集がドメインに断られたとき、**理由を画面に出す**ためだけに使う。
+   * 拒否理由の共通枠（オプションバーの「次の一手」＋状態行）へ表示するコールバック（G-20 / G-23）。
+   * 一覧のインライン編集がドメインに拒否されたとき、**理由を画面に出す**ためだけに使う。
    */
   readonly onRefusal?: (
     message: string | null,
@@ -295,10 +291,10 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
   // 素性欄（選んでいる地物の姿）。**組み立て方は 1 か所だけ**にする ―― 2 か所へ書き写すと、
   // あとで受け渡すものを増やしたときに片方だけ直し忘れる（教訓 5.44 の型）。
   /**
-   * 一覧のその場編集（名前・種別）。**素性欄の保存とまったく同じ 1 本**を通す
-   * （教訓 5.29 / 5.30: 保存の行き先を決める規則を 2 つ持たない）。行き先は
-   * `decideEditPlan`、書き込みは `editDispatch`、値の組み立ては `buildEditIntent` で、
-   * どれも素性欄が使っているものである。断られたら**理由を文字で返す**（G-23）。
+   * 一覧のその場編集（名前・種別）。**プロパティ欄の保存とまったく同じ処理**を通す（教訓 5.29 /
+   * 5.30: 保存の行き先を決める規則を 2 つ持たない）。行き先は `decideEditPlan`、書き込みは
+   * `editDispatch`、値の組み立ては `buildEditIntent` で、どれもプロパティ欄が使っているものである。
+   * 断られたら**理由を文字列で返す**（G-23）。
    */
   const quickEdit: LedgerQuickEdit = (featureId, patch) => {
     // **素性欄の打ちかけを黙って上書きしない**（増分 4 の手直し B11 / N-04 の趣旨）。
@@ -527,9 +523,7 @@ function PropertyPanelHost<S>(props: {
   // time FRESH through getRoot / getTime — `domain` / `currentTime` gate the closure).
   const ownerLookup = useMemo<VertexOwnerLookup>(
     () =>
-      ownerLookupFromMap(
-        vertexOwnersUnderFilter(resolveDisplayFor(getRoot(), getTime(), displayControl), filter),
-      ),
+      propertyOwnerLookup(getRoot(), getTime(), displayControl, filter),
     [getRoot, getTime, domain, currentTime, displayControl, filter],
   );
 
@@ -583,7 +577,7 @@ function PropertyPanelHost<S>(props: {
     [getRoot, getTime, calendar, domain, currentTime],
   );
 
-  // 記録を引き直すのは確定した記録が替わったときだけ（年を動かしても、読む文は変わらない）。
+  // 記録を再取得するのは確定した記録が変わったときだけ（年を動かしても、読む文は変わらない）。
   const resolveOrigins = useCallback(
     (featureId: FeatureId) => originEventsOf(getRoot(), featureId, calendar),
     [getRoot, calendar, domain],

@@ -57,14 +57,6 @@ export function daysPerTick(speed: number, year: number, calendar: Calendar): nu
   return (speed * daysInYear(calendar, year)) / TICKS_PER_SECOND;
 }
 
-/**
- * Days advanced over a whole real-time second at the given speed. Used by tests
- * to assert "1 秒あたり進行量 == speed * daysInYear" (定義どおり, 二重適用なし).
- */
-export function daysPerSecond(speed: number, year: number, calendar: Calendar): number {
-  return daysPerTick(speed, year, calendar) * TICKS_PER_SECOND;
-}
-
 /** The accumulator carried across ticks so fractional day increments are not lost. */
 export interface PlaybackAccumulator {
   /** Sub-day remainder carried from the previous tick (always in [0, 1)). */

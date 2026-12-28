@@ -18,7 +18,10 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type VertexStore } from '../vertex';
 
-/** 頂点 1 つの、最後に持つ錨の座標と、その錨の位置・違う座標で持つ最後の錨の位置（どちらも後ろから数えた番号）。 */
+/**
+ * 1 つの頂点が最後に持つ錨の座標と、その錨の位置および異なる座標で持つ最後の錨の位置（どちらも末尾から数えた
+ * 番号）。
+ */
 interface LastBody {
   readonly coordinate: WorldCoordinate;
   readonly held: number;
@@ -27,7 +30,7 @@ interface LastBody {
 
 interface IndexedSeries {
   readonly entries: readonly AnchorEntry[];
-  /** 索引を作る手間（頂点の体の数）と、索引を作らずに歩いた手間。歩いた手間が追い付いたら索引を作る。 */
+  /** 索引を作るコスト（頂点の体の数）と、索引を作らずに走査したコスト。走査したコストが追い付いたら索引を作る。 */
   readonly cost: number;
   spent: number;
   bodies?: ReadonlyMap<VertexId, LastBody>;
@@ -65,8 +68,8 @@ function lastBodiesOf(entries: readonly AnchorEntry[]): ReadonlyMap<VertexId, La
 }
 
 /**
- * 1 回の確定の計算の間だけ使う索引。引いた系列の配列を持つので、確定の計算が終わったら捨てる（元に戻す履歴に
- * 持たせない）。
+ * 1 回の確定の計算の間だけ使う索引。参照した系列の配列を保持するため、計算が終わったら破棄する（元に戻す
+ * 履歴には保持しない）。
  */
 export class LaterBodies {
   private readonly byLastEntry = new WeakMap<AnchorEntry, IndexedSeries>();

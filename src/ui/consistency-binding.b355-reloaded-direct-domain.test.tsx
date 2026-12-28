@@ -34,6 +34,7 @@ import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consi
 import type { DomainRoot } from './consistency-context';
 import { featuresAt, verticesAt } from './live-lookup';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
+import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -58,6 +59,7 @@ function material(): DomainRoot {
     histories: [hist('B', 0, [b.feature], b.vertices), hist('A', 0, [a.feature], a.vertices)],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    uiSettings: DEFAULT_UI_SETTINGS,
   };
   const t = Y(2500);
   const built = buildAffiliationProposalForTargets(featuresAt(root, t), [fid('A')], parentExisting(fid('B')), {
@@ -98,7 +100,7 @@ function startInterval(root: DomainRoot, intent: AnchorIntervalEditIntent) {
   }).start(intent);
 }
 
-/** 画面と同じ道（存続期間の編集の束ね）で確定した記録。押す前の空打ちは確定と同じ記録を返す。 */
+/** 画面と同じ経路（存続期間の編集をまとめた処理）で確定した記録。実行前のドライランは確定と同じ記録を返す。 */
 function commitInterval(root: DomainRoot, intent: AnchorIntervalEditIntent): DomainRoot {
   const started = startInterval(root, intent);
   if (!started.ok) throw new Error(`組み立てが断った: ${started.reason.code}`);

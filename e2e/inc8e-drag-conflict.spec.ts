@@ -319,9 +319,9 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
         aVertexIds.has(id),
       );
       expect(sharedIds, 'B の 2 頂点が A の右辺の 2 頂点に吸着して共有になっている').toHaveLength(2);
-      // 第三の面「D」。共有頂点の真上の通り道には触れず、B の上の辺が持ち上がると横切る所。
-      // 引いた先 (x, y-110) から D のどの角も吸着の距離（既定 50px）より遠くに置く ――
-      // 吸着すると共有頂点が D の頂点へ溶接され、別の形になる（次の検査）。
+      // 3 つ目の面「D」。共有頂点の真上の移動経路には触れず、B の上の辺が持ち上がると横切る位置に
+      // 置く。引いた先 (x, y-110) は D のどの角からも吸着距離（既定 50px）より離しておく。
+      // 吸着すると共有頂点が D の頂点と統合され、別の形になる（次の検査）。
       const dId = await face(page, rect(aTopRight[0] + 90, aTopRight[1] - 60, 20, 20), 'D');
       const before = await drawnShapes(page);
 
@@ -438,8 +438,8 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const islandId = await face(page, rect(cx, cy, 30, 25), '島');
       const before = await drawnShapes(page);
 
-      // 湾を選び、穴の左上の頂点を右へ引く。通り道（y = cy-60）は島に触れないが、
-      // 穴の左の辺が島を横切り、湾が島を覆う。
+      // 湾を選び、穴の左上の頂点を右へ引く。移動経路（y = cy-60）は島に触れないが、穴の左の辺が島を
+      // 横切り、湾が島を覆う。
       await selectWithTool(page, cx + 150, cy + 110, bayId, 'tool-edit.vertex');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(8);
       await drag(page, cx - 80, cy - 60, cx + 20, cy - 60);
@@ -545,9 +545,9 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const statsBefore = await projectStats(page);
       const undoBefore = await page.getByTestId('app-can-undo').textContent();
 
-      // 共有している右上の頂点を、B の上を回して、B の右上の角の外まで引く。B の左下からの辺が右辺を横切って
-      // B の輪郭が交わり、A は B に重なる。B の中を通して引くと、頂点は B の動かない右辺で止まる（FR-28）。
-      // 引いた先は、B の右上の角から約 73px 離れていて、吸着しない。
+      // 共有している右上の頂点を、B の上側を回して B の右上の角の外まで引く。B の左下からの辺が右辺を
+      // 横切って B の輪郭が交わり、A は B に重なる。B の中を通して引くと、頂点は B の動かない右辺で止まる
+      // （FR-28）。引いた先は B の右上の角から約 73px 離れていて、吸着しない。
       await selectWithTool(page, aCx, cy, aId, 'tool-edit.vertex');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(4);
       await drag(page, aTopRight[0], aTopRight[1], aTopRight[0] + 2 * half + 70, aTopRight[1] - 20);
@@ -698,8 +698,9 @@ test.describe('B98 — 実データのコピーで', () => {
       const [zx, zy] = toScreen(nearest.lon, nearest.lat);
       await page.mouse.move(zx, zy);
       for (let i = 0; i < 40 && (await liveCamera(page)).zoom < 50; i += 1) {
+        const beforeZoom = (await liveCamera(page)).zoom;
         await page.mouse.wheel(0, -240);
-        await page.waitForTimeout(50);
+        await expect.poll(async () => (await liveCamera(page)).zoom).toBeGreaterThan(beforeZoom);
       }
       expect((await liveCamera(page)).zoom).toBeGreaterThanOrEqual(50);
       const zoomedToScreen = await worldToScreen(page);
@@ -722,7 +723,7 @@ test.describe('B98 — 実データのコピーで', () => {
       const [mx, my] = (await worldToScreen(page))(96.6, 57.37);
 
       // 面の移動: 隣と接している国を 10px ずらすと重なるので、板で止まる。共有頂点を引かれた隣の輪郭が
-      // 交わっていても、解決のあとの形を見るので板の前では断らない（B127）。
+      // 交わっていても、解決のあとの形を確認するため板の前では拒否しない（B127）。
       await page.getByTestId('tool-edit.move').click();
       started = Date.now();
       await drag(page, mx, my, mx + 10, my);
@@ -735,7 +736,7 @@ test.describe('B98 — 実データのコピーで', () => {
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
       expect(await drawnShapes(page)).toEqual(before);
       // 待ち時間は記録するだけ（`knife-v10-real.spec.ts` の B97 と同じ）。混んだ全件ゲートでは
-      // 単独の 2〜3 倍かかることがあり、しきい値を置くと検出ではなく混み具合で赤くなる。
+      // 単独の 2〜3 倍かかることがあり、しきい値を置くと検出ではなく混み具合で失敗する。
     } finally {
       await app.close();
       rmSync(dir, { recursive: true, force: true });

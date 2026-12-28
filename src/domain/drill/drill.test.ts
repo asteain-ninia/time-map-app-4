@@ -32,6 +32,7 @@ import {
 } from './drill';
 import { assembleDrillProposal, toEditProposal, type DrillEditProposal } from './proposal';
 import { aggregate, centralRegion, fid, freshIdPorts, squareLeaf, unitSquare } from './fixtures';
+import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const NEW_PROPS = {
   attributes: createBasicAttributes('新地物', 1500, 1600),
@@ -303,7 +304,7 @@ describe('assembleDrillProposal — 直接組み立て (頂点束ね・教訓5.2
     const { store } = unitSquare();
     const proposal = assembleDrillProposal({ target: feature, store, geometry: geo, newProperties: NEW_PROPS, ids })!;
     // Vertices for both sides are bundled (片落とし禁止 / 教訓5.20): 外周の 4 つ（元の頂点）と、穴の縁の 4 つ。
-    // 穴の縁の頂点は、元の地物の穴リングと新しくできた地物の領土リングが同じ ID で引く（B281）。
+    // 穴の縁の頂点は、元の地物の穴リングと新しくできた地物の領土リングが同じ ID で参照する（B281）。
     expect(proposal.vertices).toHaveLength(8);
     const holeRing = proposal.holedShape.rings.find((r) => r.kind === RING_KIND.Hole);
     expect([...(holeRing?.vertexIds ?? [])].sort()).toEqual([...proposal.newFeature.shape.rings[0]!.vertexIds].sort());
@@ -316,7 +317,7 @@ describe('assembleDrillProposal — 直接組み立て (頂点束ね・教訓5.2
 
 // --- 穴の縁の突き合わせの確かめは、目盛りの外にある元の頂点で断らない ----------------------------
 //
-// 体が量子化の目盛りの外にある元の頂点（B148 の直しより前に保存したファイル）が、目盛りのちょうど境にあっても、
+// 体が量子化の目盛りの外にある元の頂点（手で書き換えたファイルなど）が、目盛りのちょうど境にあっても、
 // 穴の縁を 2 つの地物が同じ頂点で引いているかの確かめ（教訓 §5.94）が食い違いと読んで断ってはいけない。
 describe('目盛りの境にある元の頂点を持つ面にも穴あけできる', () => {
   it('外周に、目盛りのちょうど境の頂点（経度 2.83333335）を持つ面で、別の辺に接する穴をあけられる', () => {
@@ -408,6 +409,7 @@ describe('隣接地物と外周頂点を共有する末端の穴あけ (data整�
         autoColorDefault: true,
       },
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -519,6 +521,7 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
         autoColorDefault: true,
       },
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+      uiSettings: DEFAULT_UI_SETTINGS,
     };
   }
 
@@ -614,7 +617,8 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
     const { root, res, target } = drilledProject();
     const nf = res.proposal.newFeature;
 
-    // 新しくできた地物が引く頂点は全部、穴のあいた元の地物も引く（穴の縁。中に収まる穴なので私的な頂点は無い）。
+    // 新しくできた地物が参照する頂点はすべて、穴のあいた元の地物も参照する（穴の縁。中に収まる穴なので、
+    // 共有されない頂点はない）。
     const holedCited = new Set(
       res.proposal.holedShape.rings.flatMap((r) => r.vertexIds.map((v) => v as string)),
     );
@@ -680,7 +684,8 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
     expect(mSnap.vertices.byId.get(movedId)!.coordinate.lon).toBeCloseTo(4.2);
     expect(mSnap.vertices.byId.get(movedId)!.coordinate.lat).toBeCloseTo(4.2);
 
-    // 元の地物の穴リングも同じ頂点を引くので、同じ座標へ動く（穴と新しい地物の間に隙間も重なりもできない）.
+    // 元の地物の穴リングも同じ頂点を参照するので、同じ座標へ動く（穴と新しい地物の間に隙間も
+    // 重なりもできない）。
     const oHist = next.histories.find((h) => h.featureId === target.id)!;
     const oSnap = oHist.series.entries.find((e) => e.start.year === 1500)!.anchor.snapshot;
     expect(oSnap.vertices.byId.get(movedId)!.coordinate.lon).toBeCloseTo(4.2);

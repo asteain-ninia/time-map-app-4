@@ -40,8 +40,9 @@ export interface MenuLaunchPorts {
   readonly getRoot: () => DomainProject;
   readonly getTime: () => TimePoint;
   /**
-   * 地物をすべての年から削除（影響のダイアログから）。**メニューが出した地物**の id を渡す ―― 道具が描きかけを
-   * 持っているあいだの右クリックは選択を動かさないので、いまの選択を消すと、押していない地物が相手になる。
+   * 地物をすべての年から削除する（影響ダイアログから）。**メニューを開いた対象の地物**の id を渡す。ツールに
+   * 描きかけがあるあいだの右クリックは選択を動かさないため、現在の選択を消すと、右クリックしていない地物が
+   * 削除対象になる。
    */
   readonly deleteFeature: (featureId: FeatureId) => void;
   /** The runEditDelete vertex branch, fed the intent's own payload (FR-88). */
@@ -63,8 +64,9 @@ export interface MenuLaunchPorts {
    */
   readonly createAnchorHere?: ((featureId: FeatureId) => void) | undefined;
   /**
-   * メニューが出した地物を選んで、道具を替える（分割→knife / 所属変更→reparent / 結合→merge）。描きかけがあるあいだの
-   * 右クリックは選択を動かさないので、いまの選択に任せると、押していない地物が選ばれたまま道具だけが替わる（B386）。
+   * メニューを開いた対象の地物を選んで、ツールを切り替える（分割→knife / 所属変更→reparent / 結合→merge）。
+   * 描きかけがあるあいだの右クリックは選択を動かさないため、現在の選択のままにすると、右クリックしていない地物が
+   * 選ばれたままツールだけが切り替わる（B386）。
    */
   readonly armEditTool: (tool: ToolId, featureId: FeatureId) => void;
   /** The FR-33 live unshare launcher (ONE composite undo unit + selection remap). */
@@ -88,9 +90,9 @@ export interface MenuLaunchPorts {
   readonly setFeatureEmphasized: (featureId: FeatureId, emphasized: boolean) => void;
   /**
    * 対象の印（`markedFeatures`, 増分 7 / 設計書 §D.5）を 1 件つけ外しする
-   * （store.toggleFeatureMark）。表示状態と同じくドメインを触らないので生存の関門は
-   * 要らない（消えた id はストアの掃除が外す）。省略可 ―― 繋いでいない呼び出し側では
-   * 何もしない正直な空実装になる。
+   * （store.toggleFeatureMark）。表示状態と同じくドメインデータを変更しないので存在チェックは不要
+   * （消えた id はストアのクリーンアップ処理で除外する）。省略可 ―― 接続していない呼び出し側では
+   * 何も行わない空の実装になる。
    */
   readonly setFeatureMarked?: ((featureId: FeatureId, marked: boolean) => void) | undefined;
   /** 集約地物の全下位領域に印をつける（FR-48 後半 / 増分 7 の中身 3）。 */
@@ -135,11 +137,11 @@ export function launchMenuItem(
       return;
     }
     case FLOW_KIND.CreateAnchorHere:
-      // FR-57「この年に歴史の錨を作成」— 生きた対象かどうかの検査はここでは行わない。App 側は
-      // 対象を選んでから既存コマンドを投げ、そのコマンドの `canRun`（現在時刻に錨が無いか／
-      // 年ちょうどか）と権限の関門が 1 か所で決める（教訓 5.13）。消えた対象は
-      // createAnchorHere の中で「その時刻に居ない」ため何も起きない（幽霊の取り消しを作らない、
-      // 教訓 5.24）。ポートが繋がっていなければ何もしない。
+      // FR-57「この年に歴史の錨を作成」— 有効な対象かどうかの検査はここでは行わない。App 側は
+      // 対象を選んでから既存コマンドを実行し、そのコマンドの `canRun`（現在時刻に錨が無いか／
+      // 年ちょうどか）と権限チェックが 1 か所で判定する（教訓 5.13）。消えた対象は createAnchorHere
+      // の中で「その時刻に存在しない」ため何も起きない（無効な取り消し履歴を作らない、教訓 5.24）。
+      // ポートが接続されていなければ何もしない。
       ports.createAnchorHere?.(intent.featureId);
       return;
     case FLOW_KIND.Split:
@@ -190,7 +192,7 @@ export function launchMenuItem(
   }
 }
 
-/** 道具を替えるのと一緒に選択も移すので、プロパティと同じく、もう居ない地物なら何もしない。 */
+/** ツールの切り替えと同時に選択も移すので、プロパティと同じく、すでに存在しない地物なら何もしない。 */
 function armToolOnLive(tool: ToolId, featureId: FeatureId, ports: MenuLaunchPorts): void {
   if (!featureExistsAt(ports.getRoot(), ports.getTime(), featureId)) return;
   ports.armEditTool(tool, featureId);

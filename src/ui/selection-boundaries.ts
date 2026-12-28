@@ -82,7 +82,7 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
     function add(time: TimePoint | null): void {
       if(time!==null)timeByDay.set(normalize(time,calendar),time);
     }
-    // 古い形式で他の錨に持ち主の記録がある形でも、実際にその地物を載せる錨だけを読む。
+    // ほかの地物の歴史の錨に持ち主の記録がある形でも、実際にその地物を載せる錨だけを読む。
     for (const history of root.histories) {
       const entries = history.series.entries;
       for (const [i,entry] of entries.entries()) {
@@ -108,8 +108,8 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
     return held;
   }
 
-  // 後年の吸着の鍵が古い名のままのとき、共有解除の境から現在の境の直前まで、
-  // 既に証明した表を逆の推測なしにつなぐ。先に必要な表は古い順に作るため再帰の深さは増えない。
+  // 後年の吸着のキーが古い名のままのとき、共有解除の境から現在の境の直前まで、既に証明した表を逆の
+  // 推測なしにつなぐ。先に必要な表は古い順に作るため再帰の深さは増えない。
   let builtPrefix=0;
   function ensureBefore(day:Normalized):void{
     const list=boundaries(),end=positionByDay.get(day)!;
@@ -173,8 +173,8 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
     return table;
   }
 
-  // 同じ番号が境の両側に居ても、ほかの角の入り・去りが説明できないと、
-  // その番号が元の角へ戻ったのかを証明できない。実際の引用と明示された対応だけで見る。
+  // 同じ番号が境の両側にあっても、ほかの角の出入りが説明できなければ、その番号が元の角へ
+  // 戻ったのかを証明できない。実際の引用と明示された対応だけで見る。
   function unexplained(day:Normalized):boolean{
     const table=atBoundary(day);
     for(const id of table.before)if(!table.after.has(id)&&!table.forward.has(id))return true;

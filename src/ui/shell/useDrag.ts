@@ -36,9 +36,9 @@ export function useDrag(
   initial: Point,
   onClick?: () => void,
   /**
-   * 位置を窓の中などに収める関数（4 回目の 1-9）。引いている間も、離したあとも、窓の大きさが
-   * 変わったときも、この関数を通した位置を使う（掴んだまま戻すと元の動きに付いてくる）。
-   * `everMoved` は、利用者が一度でも引いたか（{@link UseDragResult.everMoved}）。
+   * 位置をウィンドウの中などに収める関数（4 回目の 1-9）。ドラッグ中も、離したあとも、ウィンドウの
+   * 大きさが変わったときも、この関数を通した位置を使う（掴んだまま戻すと元の動きに付いてくる）。
+   * `everMoved` は、利用者が一度でもドラッグしたかを表す（{@link UseDragResult.everMoved}）。
    */
   clamp?: (position: Point, everMoved: boolean) => Point,
 ): UseDragResult {

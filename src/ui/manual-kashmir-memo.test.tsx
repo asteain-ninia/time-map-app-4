@@ -1,5 +1,6 @@
-// B434: 生成した実際の見本を App の配線に通す。jsdom のため、巻く位置・実マウス録画は別の検査。
-// 見本のファイル（`npm run manual:sample -- 20-kashmir`）が無ければ飛ばす。
+// B434: 生成した実際の見本を App を通して検証する。jsdom 環境のため、巻く位置の確認と実マウス操作の
+// 録画は別のテストで行う。見本のファイル（`npm run manual:sample -- 20-kashmir`）が無ければ
+// スキップする。
 import { existsSync, readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';

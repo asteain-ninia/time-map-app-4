@@ -117,8 +117,8 @@ export interface ParentContainment {
   /** B173: 同じ頂点を引くほかの穴・飛び地の親輪。同じ移動が全ての親領域に収まる必要がある。 */
   readonly additional?: readonly ParentContainment[];
   /**
-   * つかんだ頂点が `p` にあるときの、親の形。親の輪にも動く頂点があるときだけ渡す。{@link polygon} は引いた先での
-   * 形なので、壁の手前で止めた頂点をそれと比べると、親の外と読まれて始点まで戻ってしまう。
+   * つかんだ頂点が `p` にあるときの、親の形状。親の輪郭にも動く頂点があるときだけ渡す。{@link polygon} はドラッグ
+   * 先の形状なので、壁の手前で止めた頂点をそれと比べると、親の外側と判定されて始点まで戻ってしまう。
    */
   readonly regionWithVertexAt?: (p: WorldCoordinate) => GeoPolygon;
 }
@@ -206,14 +206,15 @@ function fromHalfCells(p: WorldCoordinate): WorldCoordinate {
 }
 
 /**
- * 面を半目盛りの座標に直した控え。面の配列そのものを鍵にするので、渡した後で中身を書き換えないことを前提にする
- * （書き換えると、前の形で答える）。形が変わるときは新しい配列を渡す。
+ * 面情報を半目盛りの座標に変換したキャッシュ。面の配列そのものをキーにするため、渡した後で中身を書き
+ * 換えないことを前提にする（書き換えると、変更前の形を返してしまう）。形が変わるときは新しい配列を渡す。
  */
 const polygonCells = new WeakMap<GeoPolygon, GeoPolygon>();
 
 /**
- * `p` が面の内側・境界・外側のどれか。目盛りの整数で決める（B938）。度の値で決めると、斜めの辺にちょうど載っている
- * 頂点の多くが内側か外側に読まれ、面の中や親の外から始まる動きとして扱われる。確定の検査も目盛りの整数で比べる。
+ * `p` が面の内側・境界・外側のどれかを返す。判定は目盛りの整数値で行う（B938）。度の値で判定すると、斜めの
+ * 辺にちょうど載っている頂点の多くが内側か外側と判定され、面の中や親の外側から始まる動きとして扱われてしまう。
+ * 確定時の検査も目盛りの整数値で比較する。
  */
 function locate(p: WorldCoordinate, polygon: GeoPolygon): PointLocation {
   let cells = polygonCells.get(polygon);
@@ -229,7 +230,10 @@ function sideOf(a: WorldCoordinate, b: WorldCoordinate, p: WorldCoordinate): num
   return orientationSign(halfCells(a), halfCells(b), halfCells(p));
 }
 
-/** 目盛りの整数で交わると分かっている 2 本の交点。度の値では交わらないと読まれる形（頂点のすぐ脇）は、比で求める。 */
+/**
+ * 目盛りの整数値で交わると分かっている 2 本の交点を返す。度の値では交わらないと判定される場合（頂点のすぐ脇など）は、
+ * 比で求める。
+ */
 function crossingPoint(p1: WorldCoordinate, p2: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): WorldCoordinate {
   const { point } = segmentsIntersect(p1, p2, a, b);
   if (point !== undefined) return point;
@@ -260,8 +264,8 @@ function crossingParameter(
   a: WorldCoordinate,
   b: WorldCoordinate,
 ): number | undefined {
-  // ふれあいか交差かは、目盛りの整数で決める（B938）。度の値で決めると、目盛りの上では辺にちょうど載っている始点が
-  // 端数で辺の向こう側に読まれ、始点でのふれあいが交差になって、そこから動けない。
+  // 接触か交差かは、目盛りの整数値で判定する（B938）。度の値で判定すると、目盛りの上では辺にちょうど載っている
+  // 始点が端数によって辺の向こう側と判定され、始点での接触が交差扱いになってそこから動けなくなる。
   const [s, e, p, q] = [halfCells(start), halfCells(target), halfCells(a), halfCells(b)];
   const { relation, point: touch } = segmentRelation(s, e, p, q);
   const isInteriorEndpoint = relation === SEGMENT_RELATION.Endpoint;
@@ -317,7 +321,8 @@ function firstContact(
   edges: readonly BoundaryEdge[],
 ): Contact | undefined {
   let best: Contact | undefined;
-  // 区間を囲む四角の外にある辺は、計算せずに飛ばす。長い引きでは、離れた面の辺が何万本も渡る。
+  // 区間を囲む矩形の外にある辺は、計算せずにスキップする。長いドラッグでは、離れた面の辺が何万本も
+  // 渡されるためである。
   const west = Math.min(start.lon, target.lon) - BOX_PAD, east = Math.max(start.lon, target.lon) + BOX_PAD;
   const south = Math.min(start.lat, target.lat) - BOX_PAD, north = Math.max(start.lat, target.lat) + BOX_PAD;
   for (const edge of edges) {
@@ -394,8 +399,9 @@ function reachNear(from: WorldCoordinate, p: WorldCoordinate, passage: Passage):
 }
 
 /**
- * 辺 `edge` に沿って滑る先 `p` にいちばん近い目盛りの点。辺の直線の、`side`（{@link orientationSign} の符号）と
- * 同じ側か直線の上の点だけを採る。`side` が 0 なら側は見ない。途中の辺は呼び手が見る。
+ * 辺 `edge` に沿って滑る先 `p` に最も近い目盛りの点を返す。辺の直線に対して、`side`（{@link orientationSign} の
+ * 符号）と同じ側、または直線上の点だけを選ぶ。`side` が 0 なら側は考慮しない。途中の辺との判定は呼び出し元が
+ * 行う。
  */
 function besideEdge(
   p: WorldCoordinate,
@@ -407,8 +413,9 @@ function besideEdge(
 }
 
 /**
- * 辺 `edge` に沿って滑る目標。合法な点（{@link besideEdge}）が無ければ、合法かを見ない点を返す。滑った先が次の
- * 壁の中になる形で、呼び手がそこへ向かう途中の最初の壁で切る。ここで諦めると、壁まで滑れるのに手前で留まる。
+ * 辺 `edge` に沿って滑る目標の点を返す。合法な点（{@link besideEdge}）が無ければ、合法性を考慮しない点を返す。
+ * 滑った先が次の壁の中になる場合は、呼び出し元がそこへ向かう途中の最初の壁で止める。ここで打ち切ると、壁まで
+ * 滑れるのに手前で止まってしまう。
  */
 function slideGoal(
   p: WorldCoordinate,
@@ -420,8 +427,9 @@ function slideGoal(
 }
 
 /**
- * 記録の丸めで、辺のほんの向こう側に読まれる点 `p` を、`p` にいちばん近い合法な目盛りの点へ戻す。どの側から来たか
- * 分かるのは、`rings` の辺のうち丸めの幅の中にあるものが 1 本だけのときなので、角や細い面では undefined。
+ * 記録の丸めによって、辺のわずかに向こう側と判定される点 `p` を、`p` に最も近い合法な目盛りの点へ戻す。どの側から
+ * 来たか分かるのは、`rings` の辺のうち丸めの幅の中にあるものが 1 本だけのときなので、角や細い面では undefined を
+ * 返す。
  */
 function returnAcross(
   p: WorldCoordinate,
@@ -537,10 +545,10 @@ function clipSlideLeg(
 }
 
 /**
- * 始点 `pos` から、動き `motion` の辺 `edge` に沿う成分だけ滑らせた先。滑った先が候補の内側なら（凹み）、または
- * ほとんど動かないなら undefined（留まる）。滑りの途中にある別の候補は横切らない（B163）。
- * `owner` は、始点が丸めでそのほんの内側に読まれている候補。どの側から来たか分かれば外へ戻してから滑り、
- * 分からなければ（角・細い面）、その候補の中だけは見ずに、丸めの付け替えをしないで滑る。
+ * 始点 `pos` から、動き `motion` のうち辺 `edge` に沿う成分だけ滑らせた先を返す。滑った先が候補の内側になる場合
+ * （凹み）や、ほとんど動かない場合は undefined（留まる）を返す。滑りの途中にある別の候補は横切らない（B163）。
+ * `owner` は、始点が丸めによってわずかに内側と判定されている候補である。どの側から来たか分かれば外へ戻してから
+ * 滑り、分からなければ（角や細い面）、その候補の内部だけは判定せず、丸めの付け替えをしないで滑る。
  */
 function slideAlongEdge(
   pos: WorldCoordinate,
@@ -566,8 +574,9 @@ function slideAlongEdge(
 }
 
 /**
- * 始点 `pos` が載っている辺に沿って滑らせた先と、その辺。角に載っていれば、載っている辺を全部試して、いちばん長く
- * 滑れるものを採る。1 本だけ試すと、もう 1 本に沿って動けるのに、角に留まる。`edge` はいちばん近い辺。
+ * 始点 `pos` が載っている辺に沿って滑らせた先と、その辺を返す。角に載っていれば、載っている辺をすべて試して、最も
+ * 長く滑れるものを選ぶ。1 本だけ試すと、もう 1 本の辺に沿って動ける場合でも角に留まってしまう。`edge` は最も近い
+ * 辺である。
  */
 function slideFromContact(
   pos: WorldCoordinate,
@@ -591,9 +600,9 @@ export interface SlideInput {
   readonly start: WorldCoordinate;
   /**
    * ドラッグの前に頂点があった位置（`start` と同じ周の経度）。`start` は押した点で、頂点から数 px ずれる。頂点が
-   * 動くのはこちらからなので、渡されていれば、こちらを始点にする。押した点から測ると、隣の境に載った頂点では、
-   * 押した点が隣の内側や親の外になって動けず（B871）、隣の角に載った頂点では、離れる向きに引いても、押した点からの
-   * 線が隣の角の手前の辺に当たって、角で止まる。
+   * 動くのはこちらからなので、渡されていれば、この位置を始点にする。押した点から測ると、隣の境界に載った頂点では、
+   * 押した点が隣の内側や親の外側になって動けない（B871）。また、隣の角に載った頂点では、離れる向きに
+   * ドラッグしても、押した点からの線が隣の角の手前の辺に当たって角で止まってしまう。
    */
   readonly origin?: WorldCoordinate;
   /** The raw proposed target this frame (cursor world position). */
@@ -677,7 +686,8 @@ function constrainWithinParent(
     // contained in the preview regions; preserve the moving-ring fallback.
     const checkPath = isSafe(pos);
     const crossing = checkPath ? firstContact(pos, target, edges) : undefined;
-    // 途中の交差が無くても、親の境から境へ、親の外（穴の中を含む）だけを通ることがある。中点で見る。
+    // 途中の交差が無くても、親の境界から境界へ、親の外側（穴の中を含む）だけを通ることがある。
+    // そのため中点で判定する。
     const throughOutside = checkPath && crossing === undefined &&
       isOutsideContainment(add(pos, { lon: motion.lon / 2, lat: motion.lat / 2 }), containment);
     // The proposed target stays inside the parent(s) and outside the other terminals:
@@ -694,8 +704,9 @@ function constrainWithinParent(
     // The motion exits the parent region: find the first parent-boundary crossing
     // and slide the remainder tangentially along that edge.
     const contact = crossing ?? firstContact(pos, target, edges);
-    // 親の境にちょうど載った始点から外（親の穴の中を含む）へ向かう形。始点でのふれあいは交差に数えないので、
-    // 最初の交差は穴の反対側の辺になる。そこへは進めず、載っている辺に沿う成分だけを残す。
+    // 親の境界にちょうど載った始点から外側（親の穴の中を含む）へ向かう場合。始点での接触は交差に
+    // 数えないため、最初の交差は穴の反対側の辺になる。そこへは進めないので、載っている辺に沿う成分だけを
+    // 残す。
     const riding = nearestEdge(pos, edges);
     if (riding !== undefined && isSafe(pos) && distanceToSegment(pos, riding.a, riding.b) <= ROUNDED_START_TOL &&
       isOutsideContainment(add(pos, { lon: (motion.lon * (contact?.t ?? 1)) / 2, lat: (motion.lat * (contact?.t ?? 1)) / 2 }), containment)) {
@@ -854,8 +865,8 @@ function leavesFromRoundedStart(
 }
 
 /**
- * 記録されている頂点の位置を、ドラッグの始点として返す。丸めで隣のほんの内側か親のほんの外に読まれるなら、
- * 来た側の合法な点へ戻す。戻せなければ undefined。
+ * 記録されている頂点の位置を、ドラッグの始点として返す。丸めによって隣のわずかに内側か、親のわずかに外側と
+ * 判定されるなら、来た側の合法な点へ戻す。戻せなければ undefined を返す。
  */
 function recordedStart(
   origin: WorldCoordinate,
@@ -917,7 +928,8 @@ export function constrainSlide(input: SlideInput): SlideResult {
         break;
       }
       if (edge === undefined) break; // no edge to slide along → cannot move safely.
-      // 持ち主は始点がそのほんの内側なので、滑りの途中で横切るかを見ない。当たったと言うのは実際に滑ったときだけ。
+      // 持ち主は始点がそのわずかに内側にあるため、滑りの途中で横切るかを確認しない。当たったと判定するのは実際に
+      // 滑ったときだけ。
       const slid = slideFromContact(pos, motion, edge, passage, startInside);
       if (slid === undefined) break;
       collided = true;
@@ -928,16 +940,17 @@ export function constrainSlide(input: SlideInput): SlideResult {
 
     // FRESH CROSSING: earliest crossing (Proper or interior Endpoint) of the moved segment.
     const contact = firstContact(pos, target, edges);
-    // 最初の交差まで（無ければ目的地まで）の脚。交差は始点でのふれあいを拾わないので、始点が候補の
-    // 境界の上でそのまま内側へ向かう形は、この脚の中点で見る（B163。`legEntersCandidate`）。
-    // 交差があるときの脚の終点は、下の fresh-crossing の `contactPoint` と同じ値（同じ投影）。
+    // 最初の交差まで（無ければ目的地まで）の区間。交差判定は始点での接触を検出しないので、始点が
+    // 候補の境界上にありそのまま内側へ向かう場合は、この区間の中点で判定する（B163。
+    // `legEntersCandidate`）。交差があるときの区間の終点は、下の fresh-crossing の `contactPoint`
+    // と同じ値（同じ投影）。
     const legEnd =
       contact === undefined
         ? target
         : projectOntoEdge(add(pos, { lon: motion.lon * contact.t, lat: motion.lat * contact.t }), contact.edge);
     const entered = legEntersCandidate(pos, legEnd, candidates);
-    // 内側へ向かう始点（境界の上）、または交差の無いまま目的地が内側（頂点のすぐ手前から入る形）:
-    // 隣の中へは入れず、始点に近い辺に沿う成分だけを残す。
+    // 境界上から内側へ向かう始点、または交差が無いまま目的地が内側に入る場合（頂点のすぐ手前から
+    // 入る場合）は、隣の中へは入れず、始点に近い辺に沿う成分だけを残す。
     const penetrated = entered ?? (contact === undefined ? isInsideAnyCandidate(target, candidates) : undefined);
     if (penetrated !== undefined) {
       const edge = nearestEdge(pos, edges, penetrated.featureId);
@@ -1211,8 +1224,8 @@ function isOutsideContainmentAt(
 const ZERO_OFFSET = { lon: 0, lat: 0 } as const;
 
 /**
- * 短いほうへ畳んだ移動量 `delta` を、利用者が引いた経度の量 `pulledLon` の周へ戻す。壁・面・親と比べるときは、途中も着いた先も
- * これで測る。畳んだまま比べると、東へ 250 度引いた先が西へ 110 度の位置と読まれる（B984）。
+ * 短いほうへ畳んだ移動量 `delta` を、利用者がドラッグした経度の量 `pulledLon` の周へ戻す。壁・面・親と比べるときは、
+ * 途中も到達先もこれで測る。畳んだまま比べると、東へ 250 度ドラッグした先が西へ 110 度の位置と判定される（B984）。
  */
 const onPulledTurn = (delta: { readonly dLon: number; readonly dLat: number }, pulledLon: number): { lon: number; lat: number } =>
   ({ lon: delta.dLon + Math.round((pulledLon - delta.dLon) / LONGITUDE_PERIOD) * LONGITUDE_PERIOD, lat: delta.dLat });
@@ -1257,9 +1270,9 @@ function movedPointLegal(
 }
 
 /**
- * 一緒に動く頂点の区間 from→to の途中が、面の中も親の外も通らないか（B872）。境界の上から境界の上へ、面の中だけを
- * 通る区間は、辺との交差も、着いた先の判定も見つけない。途中に動かない辺との交差が無い区間を渡すので、中点で見る。
- * 親も動くときは、半分だけ動いた形と比べる。
+ * 一緒に動く頂点の区間 from→to の途中が、面の中も親の外側も通らないかを判定する（B872）。境界上から境界上へ、面の
+ * 中だけを通る区間は、辺との交差判定でも到達先の判定でも検出できない。途中に動かない辺との交差が無い区間を
+ * 渡すので、中点で判定する。親も動くときは、半分だけ動いた形状と比べる。
  */
 function movedLegLegal(
   from: WorldCoordinate,

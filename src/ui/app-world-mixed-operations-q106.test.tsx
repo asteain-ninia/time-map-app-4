@@ -137,9 +137,10 @@ function fixture(m:Material):DomainProject {
   ]};
 }
 
-/** 台形の符号付き積分。製品の輪展開・面積・ブーリアン演算を呼ばない。
- * 一周する輪は移動量を独立して ±360 に補い、北側/南側の長方形から海岸線の積分を引く。
- * 普通の輪は閉曲線の積分。極に角を持つ普通の輪はこの台本では作らない。
+/**
+ * 台形の符号付き積分。製品の輪展開・面積・ブーリアン演算を呼ばない。一周する輪は移動量を独立して ±
+ * 360 に補い、北側/南側の長方形から海岸線の積分を引く。普通の輪は閉曲線の積分。極に角を持つ普通の
+ * 輪はこのテストでは作らない。
  */
 function ringArea(ring:Ring,coordinates:ReadonlyMap<string,Vertex>):number{
   const points=ring.vertexIds.map(id=>{const v=coordinates.get(id);if(v===undefined)throw Error('missing '+id);return v.coordinate;});
@@ -454,8 +455,8 @@ async function runDirect(seed:number):Promise<void>{
     const oldParent=before.histories.find(h=>h.featureId==='P')!.entries.find(e=>e.anchor.id==='a-P-900')!;
     expect(after.histories.find(h=>h.featureId==='P')!.entries.find(e=>e.anchor.id==='a-P-900')).toEqual(oldParent);
     movedStart ||= kind==='start'; ended ||= kind==='end';
-    // 技術方針6.23: 開始を後ろへ動かした年だけ、元の一枚の面に含まれた土地を返す。
-    // 終了年より後は FR-39 の通り消えた子の土地は上位領域から外れる。
+    // 技術方針6.23: 開始を後ろへ動かした年だけ、元の一枚の面に含まれた土地を返す。終了年より後は、
+    // FR-39 の通り消えた子の土地が上位領域から外れる。
     for(const year of [1100,1200,1249,1250,1279,1280,1400,1449,1450,1500,1700]){
       const gap=movedStart&&year>=1250&&year<1280, gone=ended&&year>=1450;
       checkArea(root(app),year,year<1200||gap?initial:initial+extra-(gone?mergedArea:0));

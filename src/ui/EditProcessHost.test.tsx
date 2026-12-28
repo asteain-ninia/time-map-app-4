@@ -1,5 +1,5 @@
-// B490: 面と頂点の移動・頂点の削除の、最初の確定の計算。すぐ終わる計算では何も出さず、長い計算では Esc で取りやめられ、
-// 計算の間のほかの操作は断り、前提が変われば古い結果を渡さない。
+// B490: 面と頂点の移動・頂点の削除における、最初の確定の計算。すぐ終わる計算では何も表示せず、長い計算では Esc で
+// 中止できる。また、計算中はほかの操作を受け付けず、前提が変われば古い結果を渡さない。
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
