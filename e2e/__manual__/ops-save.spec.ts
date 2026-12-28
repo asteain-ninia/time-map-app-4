@@ -22,9 +22,10 @@ import { OVERWRITE_STRINGS } from '../../src/ui/file-ops/strings';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { CZECH, OPS_SAMPLE_ID, OPS_YEAR, openOpsBase } from './ops';
 import { recordScenario } from './recorder';
-import { expectSampleFileClean, featuresAtYear, readProjectFile, readSavedSample, sampleStartIn, yearDigest } from './sample';
+import { expectSampleFileClean, featuresAtTime, readProjectFile, readSavedSample, sampleStartIn, timeDigest } from './sample';
 import { propertyField } from './edit-steps';
-import { saveAsFromMenu, unlockEditing, yearText } from './steps';
+import { saveAsFromMenu, unlockEditing } from './steps';
+import { whenText } from './when';
 import { verifySampleBytes } from '../../manual/tools/verify';
 
 const IN_CZECH = { lon: 15.5, lat: 49.8 } as const;
@@ -57,7 +58,7 @@ recordScenario('ops-save', {
     await expect(kind).toHaveValue(OLD_KIND);
     await ctx.type(kind, NEW_KIND, { label: '種別を打ち替える' });
     const save = page.getByTestId('save-button');
-    await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(OPS_YEAR)));
+    await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(OPS_YEAR)));
     await ctx.click(save, { label: `${String(OPS_YEAR)}年に錨を作成して保存` });
     await expect(save).toBeDisabled();
     await expect(dirty).toBeVisible();
@@ -94,15 +95,15 @@ recordScenario('ops-save', {
     const openedPath = sampleStartIn(files, OPS_SAMPLE_ID).openedPath;
     expectSampleFileClean(verifySampleBytes(readFileSync(openedPath), undefined));
     const overwritten = readProjectFile(openedPath);
-    const kindAt = (p: typeof saved, year: number) => featuresAtYear(p, year).find((f) => f.id === CZECH)?.kindLabel;
+    const kindAt = (p: typeof saved, year: number) => featuresAtTime(p, year).find((f) => f.id === CZECH)?.kindLabel;
     for (const [what, p] of [
       ['上書き保存したファイル', overwritten],
       ['名前を付けて保存したファイル', saved],
     ] as const) {
-      expect(kindAt(p, OPS_YEAR - 1), `${what}の${yearText(OPS_YEAR - 1)}の種別`).toBe(OLD_KIND);
-      expect(kindAt(p, OPS_YEAR), `${what}の${yearText(OPS_YEAR)}の種別`).toBe(NEW_KIND);
-      expect(yearDigest(p, OPS_YEAR - 1), `${what}の${yearText(OPS_YEAR - 1)}の姿`).toBe(yearDigest(pristine, OPS_YEAR - 1));
+      expect(kindAt(p, OPS_YEAR - 1), `${what}の${whenText(OPS_YEAR - 1)}の種別`).toBe(OLD_KIND);
+      expect(kindAt(p, OPS_YEAR), `${what}の${whenText(OPS_YEAR)}の種別`).toBe(NEW_KIND);
+      expect(timeDigest(p, OPS_YEAR - 1), `${what}の${whenText(OPS_YEAR - 1)}の姿`).toBe(timeDigest(pristine, OPS_YEAR - 1));
     }
-    expect(yearDigest(overwritten, OPS_YEAR), '2 つのファイルの 1950 年の姿').toBe(yearDigest(saved, OPS_YEAR));
+    expect(timeDigest(overwritten, OPS_YEAR), '2 つのファイルの 1950 年の姿').toBe(timeDigest(saved, OPS_YEAR));
   },
 });

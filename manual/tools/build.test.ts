@@ -255,9 +255,34 @@ describe('見本の生成器', () => {
     expect(report).toMatchObject({ ok: true, inconsistencies: [], autoRealigned: 0, roundTripEqual: true });
   });
 
+  it('月日つきの始まりと終わりをそのまま歴史の錨に書き、同じ年の歴史の錨も別々に検査する', () => {
+    const d = def([
+      { kind: 'aggregate', id: 'u', name: '連邦', from: '1950-03-01' },
+      area('a', ['A'], { parent: 'u', from: '1950-03-01', to: '1950-11-02' }),
+      area('b', ['B'], { parent: 'u', from: '1950-11' }),
+    ]);
+    const { project } = buildSampleProject(d, { s: TWO });
+    const spans = Object.fromEntries(project.histories.map((h) => [h.featureId, h.series.entries.map((e) => [e.start, e.end])]));
+    const march = { granularity: 'yearMonthDay', year: 1950, month: 3, day: 1 };
+    expect(spans).toEqual({
+      u: [[march, null]],
+      a: [[march, { granularity: 'yearMonthDay', year: 1950, month: 11, day: 2 }]],
+      b: [[{ granularity: 'yearMonth', year: 1950, month: 11 }, null]],
+    });
+    expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
+  });
+
+  it.each(['1950-02-30', '1950-13', '1950/3/1', '1950'])('暦に無い日付と書き方の違う日付（%s）を断る', (from) => {
+    expect(() => def([area('a', ['A'], { from })])).toThrow(/歴上点「/);
+  });
+
+  it('同じ年の中でも、終わりが始まりより新しくない地物を断る', () => {
+    expect(() => def([area('a', ['A'], { from: '1950-11-02', to: '1950-03-01' })])).toThrow(/新しく/);
+  });
+
   it('いちばん早い下位領域より前に始まる集約地物を断る', () => {
     const d = def([{ kind: 'aggregate', id: 'u', name: '連邦', from: 1940 }, area('a', ['A'], { parent: 'u' })]);
-    expect(() => buildSampleProject(d, { s: TWO })).toThrow(/1940 年に下位領域が無い/);
+    expect(() => buildSampleProject(d, { s: TWO })).toThrow(/1940年に下位領域が無い/);
   });
 
   it('自分と交わる輪を断る（アプリの読み込みの検査は見ない。B323）', () => {

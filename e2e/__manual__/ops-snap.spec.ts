@@ -22,8 +22,9 @@ import { verticesAt } from '../../src/ui/live-lookup';
 import { CZECH, OPS_SAMPLE_ID, OPS_YEAR, featureVertexIds, openOpsBase, renamedVertexId, saveAsForCheck, vertexIdNear } from './ops';
 import { pickTool } from './edit-steps';
 import { recordScenario } from './recorder';
-import { expectSampleFileClean, featuresAtYear, readSavedSample, yearDigest } from './sample';
-import { unlockEditing, yearText } from './steps';
+import { expectSampleFileClean, featuresAtTime, readSavedSample, timeDigest } from './sample';
+import { unlockEditing } from './steps';
+import { whenText } from './when';
 
 /** チェコの南の境の頂点（Natural Earth 1:110m。西から東へ並ぶ、隣どうしの 4 つ）。 */
 const BORDER = [
@@ -118,11 +119,11 @@ recordScenario('ops-snap', {
     await ctx.pause(1500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(OPS_YEAR));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(OPS_YEAR));
     await saveAsForCheck(page, files);
     const { report, saved, pristine } = readSavedSample(files, OPS_SAMPLE_ID);
     expectSampleFileClean(report);
-    const added = featuresAtYear(saved, OPS_YEAR).find((f) => f.attributes.name === NAME);
+    const added = featuresAtTime(saved, OPS_YEAR).find((f) => f.attributes.name === NAME);
     expect(added, '描いた面').toBeDefined();
     const addedVertices = featureVertexIds(saved, OPS_YEAR, added!.id);
     expect(addedVertices, '描いた面の頂点の数').toHaveLength(BORDER.length + SOUTH.length);
@@ -152,6 +153,6 @@ recordScenario('ops-snap', {
       expect(coordOf(now, id), `動かしていない境の頂点 ${id}`).toEqual(coordOf(before, id));
     }
     // 1949 年の姿は始まりと同じ（頂点の座標も含めて比べる）。
-    expect(yearDigest(saved, OPS_YEAR - 1), `${yearText(OPS_YEAR - 1)}の姿`).toBe(yearDigest(pristine, OPS_YEAR - 1));
+    expect(timeDigest(saved, OPS_YEAR - 1), `${whenText(OPS_YEAR - 1)}の姿`).toBe(timeDigest(pristine, OPS_YEAR - 1));
   },
 });

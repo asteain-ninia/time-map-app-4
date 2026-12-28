@@ -533,6 +533,13 @@ test.describe('増分 6 — 地図セルの中の 3 部品（設計書 §B.5 の
       );
       expect(under).toBe('map-input-layer');
 
+      // 横の線と縦の線を、両方描く。
+      const ruleSides = await page.getByTestId('map-scale-bar-rule').evaluate((el) => {
+        const style = getComputedStyle(el);
+        return [style.borderLeftWidth, style.borderBottomWidth].map(parseFloat);
+      });
+      for (const width of ruleSides) expect(width).toBeGreaterThan(1);
+
       // ズームは押せて、実際に倍率が動く（コマンドの登録簿を通る＝メニューと同じ 1 本）。
       const layer = page.getByTestId('map-input-layer');
       const before = Number(await layer.getAttribute('data-zoom'));

@@ -1,13 +1,38 @@
 // 見本の定義（`manual/samples/<見本の id>/sample.json`）の形と、読み込みの検査。
 //
-// 定義は「どの元データのどの地物を、どの地物にし、どう束ね、何年から存在させるか」だけを書く。
+// 定義は「どの元データのどの地物を、どの地物にし、どう束ね、いつから存在させるか」だけを書く。
 // 座標・頂点 id・色・歴史の錨の組み立ては生成器（build.ts）がアプリの関数で行う。
 
 import { z } from 'zod';
 
+import { getCalendar } from '../../src/domain/time/calendar';
+import { compare } from '../../src/domain/time/normalized';
+import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../../src/domain/time/time-point';
+import { validate } from '../../src/domain/time/validate';
+
 import { isDatasetKey } from './sources';
 
 const year = z.number().int();
+
+const CALENDAR = getCalendar('gregorian');
+
+/**
+ * 歴上点。年だけなら数（`1889`、紀元前は負の数）、月日まで分かるなら文字列（`"1889-11-02"`、月までなら
+ * `"1889-11"`）で書く。出典で確かめられない月日は書かず、年だけにする。
+ */
+const when = z.union([year, z.string()]).transform((raw, ctx): TimePoint => {
+  if (typeof raw === 'number') return timePointYear(raw);
+  const m = /^(-?\d{1,7})-(\d{2})(?:-(\d{2}))?$/.exec(raw);
+  if (m !== null) {
+    const point =
+      m[3] === undefined
+        ? timePointYearMonth(Number(m[1]), Number(m[2]))
+        : timePointYearMonthDay(Number(m[1]), Number(m[2]), Number(m[3]));
+    if (validate(point, CALENDAR).ok) return point;
+  }
+  ctx.addIssue({ code: z.ZodIssueCode.custom, message: `歴上点「${raw}」は、年の数か、暦にある "年-月" か "年-月-日" で書く` });
+  return z.NEVER;
+});
 
 /** 元データの地物の選び方: 属性の値が一致するもの（値の配列なら、どれかに一致するもの）。 */
 const whereSchema = z.record(z.string(), z.union([z.string(), z.number(), z.array(z.union([z.string(), z.number()]))]));
@@ -30,10 +55,10 @@ const partSchema = z
 const common = {
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, '地物の id は小文字の英数字とハイフン'),
   name: z.string().min(1),
-  /** 存在の始まりの年（歴史の錨の開始）。 */
-  from: year,
-  /** 存在の終わりの年（歴史の錨の終了。書かなければ続く）。 */
-  to: year.optional(),
+  /** 存在の始まり（歴史の錨の開始）。 */
+  from: when,
+  /** 存在の終わり（歴史の錨の終了。書かなければ続く）。 */
+  to: when.optional(),
   /** 上位領域（集約地物）の id。 */
   parent: z.string().optional(),
   kindLabel: z.string().optional(),
@@ -141,8 +166,8 @@ export const sampleDefinitionSchema = z
     for (const [i, f] of d.features.entries()) {
       if (ids.has(f.id)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i, 'id'], message: `id ${f.id} が重複` });
       ids.add(f.id);
-      if (f.to !== undefined && f.to <= f.from) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i, 'to'], message: 'to は from より後' });
+      if (f.to !== undefined && compare(f.to, f.from, CALENDAR) <= 0) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i, 'to'], message: 'to は from より新しく' });
       }
     }
     for (const [i, f] of d.features.entries()) {
