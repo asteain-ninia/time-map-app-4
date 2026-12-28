@@ -222,7 +222,7 @@ async function moveInto(
     await ctx.scrollUntilVisible(pick, page.getByTestId('reparent-options-body'));
     await ctx.click(pick, { label: `${target.name}を選ぶ` });
     const preview = [REPARENT_STRINGS.previewInto(1, target.name)];
-    if (how.autoRemoved !== undefined) preview.push(REPARENT_STRINGS.previewAutoRemoved(how.autoRemoved, 'この年'));
+    if (how.autoRemoved !== undefined) preview.push(REPARENT_STRINGS.previewAutoRemoved(how.autoRemoved, whenText(THIRD)));
     await confirmReparent(ctx, preview, { label: '下見を読んで確定', readMs: how.autoRemoved === undefined ? 1500 : 3500 });
   }
   await expect(page.getByTestId('statusbar-result')).toContainText(RESULT_STRINGS.done(COMMAND_LABEL_TEXT.affiliation));
@@ -401,7 +401,7 @@ recordScenario(SAMPLE_ID, {
     // 集約地物は 4 つ: 共和国（1769〜1795 年）、3 国（1772 年から）。
     const aggregates = featuresAtTime(saved, FIRST).filter((f) => f.kind === FEATURE_KIND.Aggregate);
     expect(aggregates.map((f) => f.attributes.name).sort()).toEqual([COMMONWEALTH_NAME, ...Object.values(POWERS).map((p) => p.name)].sort());
-    expect(anchorSpans(saved, COMMONWEALTH).at(-1)?.[1] ?? null, '共和国の終わり').toBe(whenText(THIRD));
+    // 下位領域をすべて失った共和国の記録は切られず、その歴上点から存在しないことは読む側が決める。
     expect(featuresAtTime(saved, THIRD).map((f) => String(f.id))).not.toContain(COMMONWEALTH);
     const power = (p: Power) => byName(saved, FIRST, POWERS[p].name);
     for (const p of ['prussia', 'austria', 'russia'] as const) {
