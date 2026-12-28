@@ -580,11 +580,20 @@ export class Canvas2DMapRenderer implements MapRenderer {
     ctx.fillStyle = p.fill;
     // even-odd 規則により、入れ子の深さが奇数の穴は透過し、偶数の飛び地は再び塗られる（FR-21）。
     ctx.fill('evenodd');
-    if (p.stroke !== undefined && p.strokeWidthPx !== undefined) {
-      ctx.lineWidth = p.strokeWidthPx; // 画面上の固定サイズ（FR-17）。
-      ctx.strokeStyle = p.stroke;
+    this.strokeShape(ctx, p);
+  }
+
+  /** 今のパスに面の枠線を引く。下に敷く線があれば先に引く。線幅は画面上の固定サイズ（FR-17）。 */
+  private strokeShape(ctx: CanvasRenderingContext2D, p: PolygonShapePrimitive): void {
+    if (p.stroke === undefined || p.strokeWidthPx === undefined) return;
+    if (p.strokeHalo !== undefined) {
+      ctx.lineWidth = p.strokeHalo.widthPx;
+      ctx.strokeStyle = p.strokeHalo.color;
       ctx.stroke();
     }
+    ctx.lineWidth = p.strokeWidthPx;
+    ctx.strokeStyle = p.stroke;
+    ctx.stroke();
   }
 
   /**
@@ -636,9 +645,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
         if (closed) ctx.closePath();
       }
     }
-    ctx.lineWidth = p.strokeWidthPx; // 画面上の固定サイズ（FR-17）。
-    ctx.strokeStyle = p.stroke;
-    ctx.stroke();
+    this.strokeShape(ctx, p);
   }
 
   private drawLabel(p: LabelPrimitive, lonOffset: number): void {

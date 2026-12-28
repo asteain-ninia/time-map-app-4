@@ -168,7 +168,9 @@ function sameShape(a: PolygonShapePrimitive, b: PolygonShapePrimitive): boolean 
     a.world === b.world &&
     a.fill === b.fill &&
     a.stroke === b.stroke &&
-    a.strokeWidthPx === b.strokeWidthPx
+    a.strokeWidthPx === b.strokeWidthPx &&
+    a.strokeHalo?.color === b.strokeHalo?.color &&
+    a.strokeHalo?.widthPx === b.strokeHalo?.widthPx
   );
 }
 
@@ -215,7 +217,7 @@ function turnsOver(
 
 /** 線が頂点からはみ出し得る幅。CSS ピクセル単位。 */
 function strokeReachPx(shape: PolygonShapePrimitive): number {
-  return ((shape.strokeWidthPx ?? 0) / 2) * MITER_LIMIT + 1;
+  return (Math.max(shape.strokeWidthPx ?? 0, shape.strokeHalo?.widthPx ?? 0) / 2) * MITER_LIMIT + 1;
 }
 
 /** 面のいずれかの周回が、線の太さを含めて `rect` にかかるかを判定する。 */

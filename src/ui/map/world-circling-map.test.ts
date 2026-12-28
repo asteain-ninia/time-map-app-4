@@ -221,32 +221,67 @@ describe('一周の輪を持つ面を、確定した地図の入口から描く'
   const camera: Camera = { centerLon: 0, centerLat: 0.013, zoom: 0.19 };
 
   // 集約地物 N にまとまった下位領域 A と、下位領域を選んだときに枠だけで描く N は、別の経路で形を
-  // 求める。
+  // 求める。S は極まで塗る面で、選んだときに敷く白い線が、塗りの道筋（極の縁）へ回り込まないことを確かめる。
   it.each([
     [false, null, ['A', 'S']],
     [false, 'A', ['A', 'S']],
+    [false, 'S', ['A', 'S']],
     [true, null, ['N', 'S']],
     [true, 'A', ['A', 'N', 'S']],
     [true, 'N', ['N', 'S']],
+    [true, 'S', ['N', 'S']],
   ] as const)('海岸線の輪郭が描画まで届き、極と経度の端に線を引かない（集約地物 %s・選択 %s）', (aggregated, selected, circlingIds) => {
     const features = buildCommittedFeatures(world(aggregated), T, selected === null ? null : F(selected), DEFAULT_DISPLAY_CONTROL);
     expect(features.flatMap((f) => (f.kind === 'area' && f.world !== undefined ? [f.id] : [])).sort()).toEqual(circlingIds);
-    const shapes = buildFeaturePrimitives(features, {
-      camera, viewport: VIEWPORT, sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS, lod: false,
-    }).filter((p) => p.kind === 'shape');
-    expect(shapes.filter((p) => p.world !== undefined)).toHaveLength(circlingIds.length);
-    const { plain, draw } = rendererPair(VIEWPORT);
-    draw(camera, shapes);
+    /** `scale` 倍の細かさの升目に描き、画素ごとに、輪郭の線があるか・選択中の面の輪郭の下に敷く白い線があるかを返す。 */
+    const drawn = (scale: number) => {
+      const viewport: Viewport = { widthCss: VIEWPORT.widthCss * scale, heightCss: VIEWPORT.heightCss * scale, devicePixelRatio: 1 };
+      const scaled: Camera = { ...camera, zoom: camera.zoom * scale };
+      const shapes = buildFeaturePrimitives(features, {
+        camera: scaled, viewport, sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS, lod: false,
+      }).filter((p) => p.kind === 'shape');
+      expect(shapes.filter((p) => p.world !== undefined)).toHaveLength(circlingIds.length);
+      const { plain, draw } = rendererPair(viewport);
+      draw(scaled, shapes);
+      const halos = new Set(shapes.flatMap((p) => (p.strokeHalo === undefined ? [] : [`stroke:${p.strokeHalo.color}`])));
+      const strokes = plain.cells.map((cell) => cell.split('|').filter((mark) => mark.startsWith('stroke:')));
+      return {
+        viewport,
+        camera: scaled,
+        outline: strokes.map((marks) => marks.some((mark) => !halos.has(mark))),
+        halo: strokes.map((marks) => marks.some((mark) => halos.has(mark))),
+      };
+    };
+
+    // 輪郭の線。線がある緯度: 穴 75、北の海岸 50〜60、普通の面 0〜20、南の海岸 -60。画素 1 つは約 5 度。
+    const coarse = drawn(1);
     const stray: string[] = [];
-    for (let y = 0; y < VIEWPORT.heightCss; y += 1) {
-      for (let x = 0; x < VIEWPORT.widthCss; x += 1) {
-        if (!plain.cells[y * VIEWPORT.widthCss + x]!.includes('|stroke:')) continue;
-        const { lat } = screenToWorld({ x: x + 0.5, y: y + 0.5 }, camera, VIEWPORT);
-        // 線がある緯度: 穴 75、北の海岸 50〜60、普通の面 0〜20、南の海岸 -60。画素 1 つは約 5 度。
+    for (let y = 0; y < coarse.viewport.heightCss; y += 1) {
+      for (let x = 0; x < coarse.viewport.widthCss; x += 1) {
+        if (!coarse.outline[y * coarse.viewport.widthCss + x]!) continue;
+        const { lat } = screenToWorld({ x: x + 0.5, y: y + 0.5 }, coarse.camera, coarse.viewport);
         if (![[75, 75], [50, 60], [0, 20], [-60, -60]].some(([lo, hi]) => lat > lo! - 8 && lat < hi! + 8)) stray.push(`${String(x)},${String(y)} ${lat.toFixed(1)}`);
       }
     }
     expect(stray).toEqual([]);
+
+    // 白い線は輪郭と同じ道筋に引く。幅が 5.5px あり、上の升目では海岸線から約 14 度まで広がるので、4 倍の細かさの升目で、
+    // 輪郭の線から 3 画素以内にだけあることを見る（同じ道筋なら、画素の中心どうしで 2.75 + 0.71 画素以内に収まる）。
+    const fine = drawn(4);
+    const { widthCss: w, heightCss: h } = fine.viewport;
+    const apart: string[] = [];
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (!fine.halo[y * w + x]!) continue;
+        let near = false;
+        for (let ny = Math.max(0, y - 3); ny <= Math.min(h - 1, y + 3) && !near; ny += 1) {
+          for (let nx = Math.max(0, x - 3); nx <= Math.min(w - 1, x + 3) && !near; nx += 1) near = fine.outline[ny * w + nx]!;
+        }
+        if (!near) apart.push(`${String(x)},${String(y)}`);
+      }
+    }
+    expect(apart).toEqual([]);
+    expect(fine.halo.includes(true)).toBe(selected !== null);
   });
 
   it('入力が同じなら、選択中の下位領域の形も毎回同じ参照を渡す（毎フレーム計算し直さない）', () => {

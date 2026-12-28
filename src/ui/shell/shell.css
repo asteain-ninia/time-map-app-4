@@ -28,6 +28,11 @@
   --c-accent-weak: #dceaf7;
   /* 薄い青の地に置く青い文字（--c-accent のままだと比 4.2）。 */
   --c-accent-text: #1f4d80;
+  /* 暗い帯（上の段・状態行）の上で使う色。薄い字は帯との比 4.6、明るい青は 5.4。 */
+  --c-chrome-muted: #9aa5b4;
+  --c-accent-on-chrome: #8ab4e8;
+  /* 送り棒。罫線より 1 段濃くして、続きがあることを伝える（白との比 3.2）。 */
+  --c-scroll-thumb: #868f9d;
   /* 無効の色の組（文字・地・枠）。文字と地のコントラスト比は 5.1。 */
   --c-disabled-text: var(--c-text-muted);
   --c-disabled-bg: var(--c-panel);
@@ -70,6 +75,12 @@ body {
   color: var(--c-text);
   font-family: 'Segoe UI', Meiryo, 'Meiryo UI', system-ui, sans-serif;
   font-size: 13px;
+}
+
+/* 送り棒は青みの灰色にする（既定の濃い灰は、細い罫線でまとめた画面の中で重い）。
+ * **幅は変えない** ―― 細くすると中身の幅が変わり、欄の寸法の見積りがずれる。 */
+html {
+  scrollbar-color: var(--c-scroll-thumb) transparent;
 }
 
 #app-shell {
@@ -121,6 +132,55 @@ body {
 
 :where(button:hover:not(:disabled)) {
   border-color: var(--c-accent);
+}
+
+/* キーボードの焦点の輪は強調の青 1 色にそろえる（ブラウザ既定の橙は、鍵やドラッグ中の橙と紛れる）。
+ * 目盛りの軸（range）は、つまみの側に輪を出す規則が別にあるので入れない。 */
+:where(button, select, textarea, [tabindex], input:not([type='range'])):focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 1px;
+}
+
+/* 文字の入力欄と選択欄は、輪を枠線に重ねる。欄は器の端に接することが多く、外へ出すと器の
+ * `overflow: hidden` に切られて、輪が右と下にしか出ない。 */
+:where(select, textarea, input:not([type='range'], [type='checkbox'], [type='radio'], [type='color'])):focus-visible {
+  outline-offset: -1px;
+}
+
+/* 器いっぱいに置いたボタンと、器の幅いっぱいのメニューの行は、同じ理由で輪を内側に引く。 */
+.ledger button:focus-visible,
+.rail__controls button:focus-visible,
+.sidebar__panel-title:focus-visible,
+.menubar__item:focus-visible,
+.context-menu__item:focus-visible {
+  outline-offset: -2px;
+}
+
+/* 青い地の内側では青い輪が見えないので、白い輪を青い地で縁取る。 */
+.ledger__name[aria-pressed='true']:focus-visible,
+.ledger__mode[aria-pressed='true']:focus-visible,
+.rail__controls button[aria-pressed='true']:focus-visible {
+  outline-color: var(--c-surface);
+  outline-offset: -4px;
+}
+
+/* 一覧の行の名前は低い（18px）ので、字に重ならないように細く引く。 */
+.ledger__name[aria-pressed='true']:focus-visible {
+  outline-width: 1px;
+  outline-offset: -2px;
+}
+
+/* 暗い帯の上では、青い輪は帯との比が 2.2 しかないので明るい字の色にする。 */
+.app-shell__lock-button:focus-visible,
+.menubar__menu > button:focus-visible,
+.longitude-shift :focus-visible,
+.statusbar__action:focus-visible {
+  outline-color: var(--c-chrome-text);
+}
+
+/* メニューの見出しは帯の高さいっぱいなので、外へ出すと上下が切れる。 */
+.menubar__menu > button:focus-visible {
+  outline-offset: -2px;
 }
 
 /* 「押されている」の青はこの 1 色（N-24。もう 1 色の `#1565c0` は消した）。 */
@@ -957,11 +1017,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   min-width: 0;
   font: inherit;
   font-size: var(--font-size-body);
+  font-weight: 600;
   text-align: left;
   padding: 4px 10px;
   background: transparent;
   border: 0;
-  border-left: 3px solid transparent;
+  border-radius: 0;
   color: var(--c-text-muted);
   cursor: pointer;
   overflow: hidden;
@@ -969,10 +1030,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   text-overflow: ellipsis;
 }
 
-/* いまどちらを見ればよいかの印（排他タブの「選ばれている」ではない）。 */
+/* いまどちらを見ればよいかの印（排他タブの「選ばれている」ではない）。
+ * 左の線は影で引く（枠線で引くと、ボタンの角丸で線の上下が内側へ曲がる）。 */
 .sidebar__panel-title[aria-pressed='true'] {
   color: var(--c-accent);
-  border-left-color: var(--c-accent);
+  box-shadow: inset 3px 0 0 var(--c-accent);
   background: var(--c-surface);
 }
 
@@ -1239,13 +1301,19 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: #fff;
 }
 
+/* 種別の枠は 56px まで。名前が長い行では名前を先に通し、種別の側から 2 字と「…」の幅まで縮める
+ * （右寄せなので、右端の本数と目の列はそろったまま）。縮む比を名前よりずっと大きくしないと、種別に
+ * 余りがあるうちに名前も 1px 未満だけ縮み、それだけで名前に「…」が出る。
+ * 左の余白は、選んだ行の青い地と種別を離すため。 */
 .ledger__kind {
-  flex: 0 0 56px;
-  width: 56px;
+  flex: 0 10000 auto;
+  max-width: 56px;
+  min-width: 32px;
+  margin-left: 2px;
   font: inherit;
   font-size: 10px;
   text-align: right;
-  padding: 0 2px;
+  padding: 0 0 0 2px;
   background: transparent;
   border: 0;
   color: var(--c-text-muted);
@@ -1825,6 +1893,17 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   text-overflow: ellipsis;
 }
 
+/* 世界名を主、ファイル名を従に見せる（同じ太さ・同じ色だと 1 つの名前に読める）。 */
+.app-identity__world {
+  font-weight: 600;
+}
+
+/* 世界名があるとき、ファイル名は薄くし、欄が足りなければ先に縮める（ファイル名だけのときは薄くしない）。 */
+.app-identity__world + .app-identity__file {
+  flex-shrink: 3;
+  color: var(--c-chrome-muted);
+}
+
 .app-identity__world::after {
   content: '—';
   margin-left: 6px;
@@ -2395,9 +2474,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: var(--c-border-strong);
 }
 
+/* 字は線（高さ 5px）と、今の年の印（高さ 7px）の下に置く。印が字を貫かない。
+ * これより下げると、下の操作の列の見出しに見える。 */
 .rail__tick-label {
-  margin-top: 1px;
+  margin-top: 2px;
   font-size: 10px;
+  line-height: 12px;
   color: var(--c-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2436,39 +2518,51 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border: none;
 }
 
-/* 再生ヘッド（つまみ）。細い縦線 1 本。**表示範囲の外に居るときは淡くする**
+/* 再生ヘッド（つまみ）。下向きのくさび。高さは目盛りの字の上までにする（18px だと、今の年が
+ * 目盛りの年ちょうどのときに字を縦に貫いて、年が読めなかった）。**つまみの幅は 2px のまま**、左右は影で
+ * 太らせる ―― 幅を変えると、年と位置の対応がずれる。**表示範囲の外に居るときは淡くする**
  * （`data-playhead-outside` は値を偽らないための印）。 */
+.rail__ticks {
+  --playhead: var(--c-accent);
+  --playhead-wedge: 1px -1px 0 var(--playhead), -1px -1px 0 var(--playhead), 2px -2px 0 var(--playhead),
+    -2px -2px 0 var(--playhead), 3px -3px 0 var(--playhead), -3px -3px 0 var(--playhead),
+    4px -4px 0 var(--playhead), -4px -4px 0 var(--playhead);
+}
+
+.rail__ticks[data-playhead-outside='true'] {
+  --playhead: var(--c-text-muted);
+}
+
 .rail__slider::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
   width: 2px;
-  height: 18px;
+  height: 7px;
   border: none;
-  border-radius: 1px;
-  background: var(--c-accent);
+  background: var(--playhead);
+  box-shadow: var(--playhead-wedge);
 }
 
 .rail__slider::-moz-range-thumb {
   width: 2px;
-  height: 18px;
+  height: 7px;
   border: none;
-  border-radius: 1px;
-  background: var(--c-accent);
+  border-radius: 0;
+  background: var(--playhead);
+  box-shadow: var(--playhead-wedge);
 }
 
 .rail__ticks[data-playhead-outside='true'] .rail__slider::-webkit-slider-thumb {
-  background: var(--c-text-muted);
   opacity: 0.5;
 }
 
 .rail__ticks[data-playhead-outside='true'] .rail__slider::-moz-range-thumb {
-  background: var(--c-text-muted);
   opacity: 0.5;
 }
 
 .rail__slider:focus-visible::-webkit-slider-thumb {
   outline: 2px solid var(--c-accent);
-  outline-offset: 1px;
+  outline-offset: 6px;
 }
 
 /* 「単位: 年」は消さない（U-27）。軸の外の余白に置く。 */
@@ -2477,7 +2571,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: flex;
   align-items: flex-start;
   justify-content: flex-end;
+  /* 目盛りの字と同じ高さに書く（字の箱の上端が 8px）。 */
+  padding-top: 6px;
   font-size: 10px;
+  line-height: 14px;
   color: var(--c-text-muted);
 }
 
@@ -2525,7 +2622,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .rail__year-input {
   width: 64px;
-  min-height: 26px;
+  min-height: var(--control-h-lg);
+  /* 下を 2px 多くして、字の高さを隣のボタンにそろえる。 */
+  padding: 0 4px 2px;
   font: inherit;
   font-variant-numeric: tabular-nums;
 }
@@ -2599,7 +2698,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .rail__unit select,
 .rail__playback select {
-  min-height: 26px;
+  min-height: var(--control-h-lg);
   font: inherit;
 }
 
@@ -2613,7 +2712,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-height: var(--control-h);
+  /* 列の高さ（32px）にそろえる。送りと再生のボタン・年の欄・選択欄も同じ高さ。 */
+  min-height: var(--control-h-lg);
   min-width: 52px;
   padding: 2px 6px;
   font: inherit;
@@ -2635,6 +2735,46 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .rail__button:hover {
   border-color: var(--c-accent);
+}
+
+/* 対のボタン（◀100｜100▶、◀10｜10▶、前へ｜次へ、◀錨｜錨▶）は 1 つの部品に見せる。
+ * すき間 0 で角丸どうしが接すると、継ぎ目に枠線 2 本とくびれが見えるので、内側の角丸を消して
+ * 枠線を 1 本に重ねる。まとまりの幅（`rail-fold.ts` の `RAIL_GROUP_WIDTH`）とボタンの幅は変えない。 */
+.rail__group--step100 > button:has(+ button),
+.rail__group--step10 > button:has(+ button),
+.rail__group--step1 > button:has(+ button),
+.rail__anchor-jump > button:has(+ button) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.rail__group--step100 > button + button,
+.rail__group--step10 > button + button,
+.rail__group--step1 > button + button,
+.rail__anchor-jump > button + button {
+  margin-left: -1px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+/* ボタンはまとまりの枠いっぱいに広げる。枠のほうが中身より広く、余りが右に出て、まとまりの間の
+ * 空きがふぞろいだった（送りと再生のボタンは幅が決まっているので入れない）。 */
+.rail__group--step100 > button,
+.rail__group--step10 > button,
+.rail__anchor-jump > button,
+.rail__ymd > button {
+  flex: 1 1 0;
+}
+
+.rail__year > button,
+.rail__zoom > button:last-of-type {
+  flex: 1 1 auto;
+}
+
+/* 重ねた枠線のうち、マウスを載せた側の青い枠を前に出す。 */
+.rail__group > button:hover:not(:disabled) {
+  position: relative;
+  z-index: 1;
 }
 
 /* 「≫」と「拡大 ▾」のポップオーバー。**`[hidden]` の打ち消しを必ず書く**
@@ -2775,6 +2915,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   .ledger__kind {
     flex: 0 0 68px;
     width: 68px;
+    max-width: 68px;
   }
 }
 
@@ -2886,9 +3027,13 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  * 入り切らないときは手順だけを巻き取る（題名と、閉じるボタンの列は残す）。 */
 .first-run-guide {
   position: absolute;
-  right: 12px;
+  /* 上端は一覧の絞り込み欄と切替の行のすぐ下（列の上端から 98px）に固定する。下端で留めて中身の高さだけ
+   * 上へ伸ばすと、上端の位置が中身しだいになり、下の欄の文を字の途中で隠していた。板は欄いっぱいに広げる
+   * （左右は欄の内側いっぱい。すき間を空けると、下の見出しの青い印が板の左にのぞく）。 */
+  top: calc(var(--shell-appbar-h) + var(--shell-optionbar-h) + 98px);
+  right: 1px;
   bottom: calc(var(--shell-status-h) + var(--shell-timeline-h) + 12px);
-  width: calc(var(--shell-sidebar-w) - 24px);
+  width: calc(var(--shell-sidebar-w) - 2px);
   max-height: calc(100% - var(--shell-appbar-h) - var(--shell-optionbar-h) - var(--shell-timeline-h) - var(--shell-status-h) - 24px);
   display: flex;
   flex-direction: column;
@@ -2897,6 +3042,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .first-run-guide__panel {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -3143,6 +3289,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
    * padding only, plus a small right margin off the window edge. */
   padding: 0 10px 0 0;
   font-size: 12px;
+  /* 暗い帯の上の無効の色の組（白い箱の無効の組のままだと、有効と同じ明るい箱に見える）。 */
+  --c-disabled-text: var(--c-chrome-muted);
+  --c-disabled-bg: transparent;
+  --c-disabled-border: rgba(255, 255, 255, 0.14);
 }
 
 .longitude-shift__readout {
@@ -3174,10 +3324,17 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   margin: 0;
   padding: 0 4px;
   font: inherit;
-  background: var(--c-surface);
-  color: var(--c-text);
-  border: 1px solid var(--c-border);
-  border-radius: 3px;
+  /* 帯のボタンと同じ暗い作り。補助の欄が、白い箱だと上の段でいちばん目立つ。 */
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--c-chrome-text);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: var(--radius);
+  color-scheme: dark;
+}
+
+.longitude-shift__absolute input[type='number']::placeholder {
+  color: var(--c-chrome-text);
+  opacity: 0.8;
 }
 
 /* The relative-jog slider: keep it compact (a wide slider would dominate the bar) and
@@ -3186,23 +3343,43 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   width: 120px;
   height: 18px;
   margin: 0;
+  /* 溝とつまみは自前で描く。既定の描き方だと、つまみを明るい青にしたとき溝の残り側が暗い灰になり、
+   * 帯に溶ける。 */
+  appearance: none;
+  background: transparent;
 }
 
-/* Compact buttons for the上部バー (相対ジョグ ◀▶ + presets). */
+.longitude-shift input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.longitude-shift input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--c-accent-on-chrome);
+}
+
+/* Compact buttons for the上部バー (相対ジョグ ◀▶ + presets).
+ * 同じ帯の鍵（`.app-shell__lock-button`）と同じ作りにする。真っ白な箱だと、暗い帯の中でここだけ浮く。 */
 .longitude-shift button {
   font: inherit;
   font-size: var(--font-size-body);
   padding: 2px 8px;
-  background: var(--c-surface);
-  color: var(--c-text);
-  border: 1px solid var(--c-border-strong);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--c-chrome-text);
+  border: 1px solid rgba(255, 255, 255, 0.3);
   border-radius: var(--radius);
   cursor: pointer;
   white-space: nowrap;
 }
 
-.longitude-shift button:hover {
-  border-color: var(--c-accent);
+.longitude-shift button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 /* 中心経度の畳み（増分 5a / 設計書 §B.4 の畳み表）。**窓幅だけで決まる** ―― 選択状態・
@@ -3224,6 +3401,21 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   /* 素性表示も詰める（V12 の合格条件「開いているファイルが見える」は守る）。 */
   .app-shell {
     --shell-identity-w: 160px;
+  }
+}
+
+/* つまみとプリセットを落とす幅（上の 1179px 以下）では、空いた分だけ素性表示を広げる。 */
+@media (min-width: 1020px) and (max-width: 1179px) {
+  .app-shell {
+    --shell-identity-w: 300px;
+  }
+}
+
+/* 幅の広い窓では素性表示を広げる（右に空きがあるのに、世界名とファイル名が両方切れていた）。
+ * **窓幅だけで決まる**ので、中身の長さでは幅が動かない（K-3 / B1）。 */
+@media (min-width: 1440px) {
+  .app-shell {
+    --shell-identity-w: 400px;
   }
 }
 
@@ -3542,8 +3734,33 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   pointer-events: auto;
   background: var(--c-surface);
   border: 1px solid var(--c-border-strong);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-  padding: 12px;
+  /* 器はほかの板と同じ（角丸・影・内側の余白）。 */
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-dialog);
+  padding: var(--dialog-pad);
+}
+
+/* 断る板の中身は、削除の確認と同じ並びにする（文の下に 12px、ボタンは 32px で右寄せ、間は 8px）。 */
+.add-tool > [data-testid='add-conflict-paused'] {
+  margin: 0;
+}
+
+.add-tool > [data-testid='add-rejected'] {
+  text-align: right;
+}
+
+.add-tool > [data-testid='add-rejected'] > p {
+  margin: 0 0 12px;
+  text-align: left;
+}
+
+.add-tool > [data-testid='add-rejected'] > button {
+  min-height: var(--control-h-lg);
+  padding: 2px 16px;
+}
+
+.add-tool > [data-testid='add-rejected'] > button + button {
+  margin-left: 8px;
 }
 
 /* --- 「描きかけを捨てますか」の確認板（設計書 §D.4.1 の 3 / §B.5 の台帳 #8）--------

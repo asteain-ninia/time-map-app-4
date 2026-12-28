@@ -30,7 +30,7 @@ import {
   simplifyRing,
   viewportWorldRect,
   LOD_LEVEL,
-  NAME_ROLE,
+  SELECTION_ROLE,
 } from './feature-layer';
 import type {
   LabelPrimitive,
@@ -155,6 +155,21 @@ describe('受け入れ基準 2: hole透過 + 飛び地独立 (FR-21)', () => {
     expect(s.pieces.length).toBe(2); // two independent territory pieces
     expect(s.fill).toBe(STYLE.fill); // identical fill — 飛び地 is not recolored
     expect(s.stroke).toBe(STYLE.stroke);
+  });
+
+  it('白い線と太い輪郭は選んだ面にだけ付き、選択の色で塗る強調の面には付かない', () => {
+    const plain: EvaluatedArea = {
+      kind: 'area', id: 'a', shape: [[squareRing(0, 0, 20)]], style: STYLE, label: '', selected: false,
+    };
+    const drawn = (f: EvaluatedArea) => shapes(buildFeaturePrimitives([f], opts()))[0]!;
+    const base = drawn(plain);
+    const emphasized = drawn({ ...plain, selected: true });
+    const picked = drawn({ ...plain, selected: true, selectionRole: SELECTION_ROLE.Selected });
+    expect(emphasized.fill).toBe(STYLE.selectedColor);
+    expect(emphasized.strokeHalo).toBeUndefined();
+    expect(emphasized.strokeWidthPx).toBe(base.strokeWidthPx);
+    expect(picked.strokeHalo).toBeDefined();
+    expect(picked.strokeWidthPx).toBeGreaterThan(base.strokeWidthPx!);
   });
 
   it('selected state changes only the COLOR, never the ring structure (教訓 5.25)', () => {
@@ -318,43 +333,43 @@ describe('B327: 選んだ地物の名前と重なる上位領域・下位領域�
   });
   const names = (fs: EvaluatedFeature[], over: Partial<BuildOptions> = {}): string[] =>
     labels(buildFeaturePrimitives(fs, opts(over))).map((l) => l.text);
-  const state = area('州', { selected: true, nameRole: NAME_ROLE.Selected });
+  const state = area('州', { selected: true, selectionRole: SELECTION_ROLE.Selected });
 
   it('同じ位置に重なる上位領域の名前は消え、選んだ地物の名前が残る（描く順によらない）', () => {
-    const nation = area('国', { nameRole: NAME_ROLE.Ancestor });
+    const nation = area('国', { selectionRole: SELECTION_ROLE.Ancestor });
     expect(names([nation, state])).toEqual(['州']);
     expect(names([state, nation])).toEqual(['州']);
   });
 
   it('重なる片の名前だけを消し、離れた飛び地の名前は残す', () => {
-    const nation = area('国', { shape: [[squareRing(0, 0, 20)], [squareRing(28, 0, 10)]], nameRole: NAME_ROLE.Ancestor });
+    const nation = area('国', { shape: [[squareRing(0, 0, 20)], [squareRing(28, 0, 10)]], selectionRole: SELECTION_ROLE.Ancestor });
     const drawn = labels(buildFeaturePrimitives([nation, state], opts()));
     expect(drawn.map((l) => [l.text, l.at.lon])).toEqual([['国', 28], ['州', 0]]);
   });
 
   it('離れていれば両方出す。拡大して離れたときも両方出す', () => {
     // 中心どうしは 2 度ずれている。名前は 12px の高さ・1 字ずつ。
-    const nation = area('国', { shape: [[squareRing(2, 0, 20)]], nameRole: NAME_ROLE.Ancestor });
+    const nation = area('国', { shape: [[squareRing(2, 0, 20)]], selectionRole: SELECTION_ROLE.Ancestor });
     expect(names([nation, state], { camera: { ...CAM, zoom: 4 } })).toEqual(['州']);
     expect(names([nation, state], { camera: { ...CAM, zoom: 10 } })).toEqual(['国', '州']);
   });
 
   it('世界 1 周ぶんずれて記録された同じ場所の名前も、重なりとみなす', () => {
-    const nation = area('国', { shape: [[squareRing(360, 0, 20)]], nameRole: NAME_ROLE.Ancestor });
+    const nation = area('国', { shape: [[squareRing(360, 0, 20)]], selectionRole: SELECTION_ROLE.Ancestor });
     expect(names([nation, state])).toEqual(['州']);
   });
 
   it('選んだ地物の名前が出ていなければ、上位領域の名前は残す', () => {
-    const nation = area('国', { nameRole: NAME_ROLE.Ancestor });
-    const small = area('州', { shape: [[squareRing(0, 0, 0.5)]], selected: true, nameRole: NAME_ROLE.Selected });
+    const nation = area('国', { selectionRole: SELECTION_ROLE.Ancestor });
+    const small = area('州', { shape: [[squareRing(0, 0, 0.5)]], selected: true, selectionRole: SELECTION_ROLE.Selected });
     expect(names([nation, small])).toEqual(['国']);
     expect(names([nation, { ...state, label: '' }])).toEqual(['国']);
   });
 
   it('上位領域を選んだときは、重なる下位領域の名前だけを消す', () => {
-    const nation = area('国', { selected: true, nameRole: NAME_ROLE.Selected });
-    const under = area('州', { nameRole: NAME_ROLE.Descendant });
-    const away = area('島', { shape: [[squareRing(28, 0, 10)]], nameRole: NAME_ROLE.Descendant });
+    const nation = area('国', { selected: true, selectionRole: SELECTION_ROLE.Selected });
+    const under = area('州', { selectionRole: SELECTION_ROLE.Descendant });
+    const away = area('島', { shape: [[squareRing(28, 0, 10)]], selectionRole: SELECTION_ROLE.Descendant });
     expect(names([under, away, nation])).toEqual(['島', '国']);
     expect(names([under, { ...nation, label: '' }])).toEqual(['州']);
   });
@@ -954,8 +969,8 @@ describe('土地の形に合わせた面情報の名前', () => {
   });
 
   it('上位領域の名前は、選んだ地物か、ほかの面の名前と重なるときに出さない', () => {
-    const nation = land('国', { nameRole: NAME_ROLE.Ancestor });
-    const state = land('州', { selected: true, nameRole: NAME_ROLE.Selected });
+    const nation = land('国', { selectionRole: SELECTION_ROLE.Ancestor });
+    const state = land('州', { selected: true, selectionRole: SELECTION_ROLE.Selected });
     const shown = (names: Record<string, PlacedName>): string[] =>
       placedNames(build([nation, state, land('隣')], names)).map((p) => Object.keys(names).find((k) => names[k] === p.name)!);
     expect(shown({ 国: placed(0, 4), 州: placed(1, 2), 隣: placed(15, 2) })).toEqual(['州', '隣']);
@@ -964,9 +979,9 @@ describe('土地の形に合わせた面情報の名前', () => {
   });
 
   it('選んだ上位領域の名前を残し、それと重なる下位領域の名前を出さない。消した名前は、その上の領域の名前を隠さない', () => {
-    const union = land('連邦', { nameRole: NAME_ROLE.Ancestor });
-    const nation = land('国', { selected: true, nameRole: NAME_ROLE.Selected });
-    const state = land('州', { nameRole: NAME_ROLE.Descendant });
+    const union = land('連邦', { selectionRole: SELECTION_ROLE.Ancestor });
+    const nation = land('国', { selected: true, selectionRole: SELECTION_ROLE.Selected });
+    const state = land('州', { selectionRole: SELECTION_ROLE.Descendant });
     const shown = (names: Record<string, PlacedName>): string[] =>
       placedNames(build([union, nation, state], names)).map((p) => Object.keys(names).find((k) => names[k] === p.name)!);
     expect(shown({ 連邦: placed(-15, 2), 国: placed(0, 4), 州: placed(1, 2) })).toEqual(['連邦', '国']);

@@ -215,6 +215,56 @@
   margin-bottom: 10px;
 }
 
+/* プロジェクト設定の欄は、見出しの列（固定幅）と欄の列の 2 列に並べて、欄の左端をそろえる（B949 イ）。
+ * 見出しの直後に欄を続けると、見出しの長さで欄の左端が行ごとにずれていた。列より長い見出しは 2 行に折る。
+ * 升目つきの行（升目が先、見出しが後）は、升目を欄の列の左端にそろえる。 */
+.settings-section--project {
+  --settings-label-w: 168px;
+}
+
+.settings-section--project > label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: calc(var(--settings-label-w) + 8px);
+}
+
+.settings-section--project > label:not(:has(input[type='checkbox'])),
+.settings-section--project > .settings-field--basemap {
+  display: grid;
+  grid-template-columns: var(--settings-label-w) minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+}
+
+.settings-section--project > label:not(:has(input[type='checkbox'])) > :where(input, select, textarea),
+.settings-section--project > .settings-field--basemap > button {
+  margin-left: 0;
+  justify-self: start;
+}
+
+/* 説明の欄は幅いっぱい・3 行分にして、見出しは欄の 1 行目にそろえる。 */
+.settings-section--project > label:not(:has(input[type='checkbox'])):has(textarea) {
+  align-items: start;
+}
+
+.settings-section--project > label:not(:has(input[type='checkbox'])) > textarea {
+  justify-self: stretch;
+  width: 100%;
+  min-height: 56px;
+}
+
+.settings-section--project > .settings-field--basemap {
+  margin-bottom: 10px;
+}
+
+/* ベースマップの下の説明は 2 列をまたぎ、ほかの説明と同じ薄い字にする。 */
+.settings-section--project > .settings-field--basemap > .settings-field__note {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+  color: var(--c-text-muted);
+}
+
 .settings-section__hint {
   font-size: 13px;
   color: var(--c-text-muted);
