@@ -58,9 +58,10 @@ export function seedFromGroups(
 ): VertexSeed {
   const seed = new Map<string, Vertex>();
   for (const [key, vertices] of byKey) {
-    // 体が量子化の目盛りの上にあるものだけを使い回す。目盛りの外の体を使い回すと、分けた片が「角は目盛りの外、切り口は目盛りの上」の混ざった形に
-    // なり、切り口の辺の中点に頂点を足したとき 2 片の間に細い重なりが検出された（探索 explore-r1）。
-    // アプリは目盛りの上にしか保存しないが、読み込みは揃えないので、手で書き換えたファイルなどでは目盛りの外にありうる。
+    // 実体が量子化の目盛りの上にあるものだけを使い回す。目盛りの外の実体を使い回すと、分割した片が
+    // 「角は目盛りの外、切り口は目盛りの上」の混ざった形になり、切り口の辺の中点に頂点を足したとき
+    // 2 片の間に細い重なりが検出された（探索 explore-r1）。アプリは目盛りの上にしか保存しないが、
+    // 読み込み時は揃えないので、手で書き換えたファイルなどでは目盛りの外にありうる。
     if (vertices.every((v) => reusable(v, vertices.length === 1) && isOnQuantizeGrid(v.coordinate))) seed.set(key, vertices[0]!);
   }
   return { reuse: seed, originals: byKey };

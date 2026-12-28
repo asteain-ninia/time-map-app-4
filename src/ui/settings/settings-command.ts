@@ -13,7 +13,7 @@
 // `maybeComposeAutoRecolor` がパレットの移り変わりを見て、塗り直しを同じ 1 手に入れる（以前の
 // パレットの命令と同じ）。
 //
-// 純粋で店に依存しない: 根と新しい設定を受け取る。
+// 純粋関数で、ストアに依存しない。ルートと新しい設定を受け取る。
 
 import {
   EMPTY_COMMAND_RESULT,
@@ -48,7 +48,7 @@ const SETTINGS_COMMIT_KIND = defineCommandKind('project-settings-change');
  * @param next        変更後のプロジェクト設定の全体（設定の板の検査済みの下書き）。
  *
  * 操作名は、変わったのがパレットの 2 項目だけなら「配色の変更」、ほかの鍵を含めば「設定の変更」。
- * 取り消しの戻り先は元の根そのもの。
+ * 取り消しの戻り先は元のルートそのもの。
  */
 export function createProjectSettingsChangeCommand(
   root: DomainRoot,
@@ -56,9 +56,9 @@ export function createProjectSettingsChangeCommand(
   baseMap?: BaseMapReference,
 ): Command<DomainRoot> | null {
   const changed = changedProjectKeys(fromPersistedUiSettings(root.uiSettings), next);
-  // 背景地図の差し替え（バグ狩り 2026-11-08-4 の 1-4）。設定の鍵が変わらなくても命令を作る。命令が
-  // 持つのは背景地図の参照（source と meta）だけで、画像のバイトは持たない（教訓 5.20。バイトは
-  // `BasemapStaging` の対応表が参照ごとに 1 つ持つ）。
+  // 背景地図の差し替え（バグ狩り 2026-11-08-4 の 1-4）。設定のキーが変わらなくても命令を作る。
+  // 命令が持つのは背景地図の参照（source と meta）だけで、画像のバイトは持たない（教訓 5.20。
+  // バイトは `BasemapStaging` の対応表が参照ごとに 1 つ持つ）。
   const baseMapChanged = baseMap !== undefined;
   if (changed.length === 0 && !baseMapChanged) return null;
   const label =
@@ -72,6 +72,7 @@ export function createProjectSettingsChangeCommand(
     ...(changed.length === 0 ? {} : { uiSettings: toPersistedUiSettings(next) }),
     ...(baseMap !== undefined ? { baseMap } : {}),
   };
-  // 取り消しの戻り先は元の根そのもの。設定の変更は地物の形に触らないので、結果は空（選択の直しは何もしない）。
+  // 取り消しの戻り先は元のルートそのもの。設定の変更は地物の形状を変更しないため、結果は空とする
+  // （選択状態の修正は何もしない）。
   return createStateSwapCommand(SETTINGS_COMMIT_KIND, label, root, finalState, EMPTY_COMMAND_RESULT);
 }

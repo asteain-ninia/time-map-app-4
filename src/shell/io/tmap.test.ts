@@ -213,8 +213,8 @@ describe('読み込む ZIP の項目の名前', () => {
 // GPT-5.6 Sol レビュー #2 — 展開後「合計」サイズ上限(個別には通る複数エントリの合算 OOM 封鎖)。
 describe('readTmap total-size cap (Sol review #2)', () => {
   it('rejects when the SUMMED expanded size exceeds the total cap', () => {
-    // 本アプリは書かない余計なエントリも合計に数える（
-    // 読み飛ばすエントリでも、展開の費用は掛かるので上限から外さない）。
+    // 本アプリが書き込まない余計なエントリも合計に数える（読み飛ばすエントリでも展開コストが
+    // かかるので、上限から外さない）。
     const bytes = zipSync({
       [MANIFEST_ENTRY]: new TextEncoder().encode('{"v":1}'),
       [BASEMAP_ENTRY]: new Uint8Array(40),
