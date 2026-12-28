@@ -255,6 +255,33 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
       expect(violations.map((v) => v.breaks)).toEqual(span < 180 ? [] : [RING_BREAK.LongEdge]);
     });
 
+    it('元の頂点が 1 つしか残らない輪も、つないだ後に辺が 2 本とも反対回りになれば断る', () => {
+      const old = band(-70, -90);
+      const kept = face('B', [[0, -60], [100, -60], [140, -80], [-140, -80], [-100, -60]], 'south');
+      const before = project([oneYear(old)]);
+      const { first } = begin(before, kept);
+      if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(first.status);
+      const conflict = first.conflicts[0]!;
+      const trim = applyResolutionAt(access(before), Y(1000));
+      const trimmed = trim(first.trialState, conflict, {
+        conflictId: conflict.id, priorityFeatureId: kept.feature.id, adjustFeatureId: old.feature.id,
+      })!;
+      const feature = featureByIdAt(trimmed, Y(1000), old.feature.id)!;
+      const store = verticesAt(trimmed, Y(1000));
+      expect(referencedVertexIds(feature).filter((id) => old.points.some(([v]) => v === id))).toHaveLength(1);
+      const check = (moves: Readonly<Record<string, number>>) => {
+        const vertices = referencedVertexIds(feature).map((id) => {
+          const v = getVertex(store, id)!;
+          return id in moves ? { ...v, coordinate: { lon: moves[id]!, lat: -80 } } : v;
+        });
+        const followed = project([hist('A', [{ year: 1000, features: [feature], vertices }])]);
+        return longEdgeViolationsIntroduced(before, followed, { joinedRingAt: trim.joinedRingAt }).map((v) => v.breaks);
+      };
+      expect(check({})).toEqual([]);
+      // 西経 120 度から東経 55 度へ西回りに 185 度、そこから西経 120 度へ東回りに 185 度。
+      expect(check({ B3: 55, B2: -120 })).toEqual([RING_BREAK.LongEdge]);
+    });
+
     it.each([90, 95])('元の輪の途中の点を東へ %i 度動かして本当に長くなる辺は断る', (delta) => {
       const old = band(-70, -90);
       const moved = face('A', old.points.map(([id, lon, lat]) => [id === 'A3' ? lon + delta - 360 : lon, lat]));
@@ -288,6 +315,31 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
       expect(worldOverlapDeg2(landAt(saved, 'A', year)!, landAt(saved, 'B', year)!)).toBe(0);
       expect(sameWorldLand(landAt(saved, 'B', year)!, landOf(keptAt(year === 1000 ? -81 : lat)))).toBe(true);
     }
+  });
+
+  it('面の全体を動かして頂点の番号が全部替わっても、残す面が無くなった年の形は動かしたまま残る', () => {
+    const placed = (dy: number, prefix: string) => {
+      const points = band(-70 + dy, -88 + dy).points.map(([id, lon, lat], i) => [`${prefix}${id}`, lon, i === 4 || i === 9 ? lat + 1 : lat] as const);
+      return { feature: leafOf('A', points.map(([id]) => id)), points };
+    };
+    const [old, moved] = [placed(30, ''), placed(0, 'm')];
+    const kept = face('B', [[0, -60], [-120, -80], [-180, -81], [120, -80]], 'south');
+    const start = project([oneYear(old), hist('B', [{ year: 1000, end: 1200, features: [kept.feature], vertices: verts(kept.points) }])]);
+    const binding = createLiveEditBinding(access(start), UI_COMMAND_LABEL.Edit);
+    const proposal = createEditProposal(moved.feature.id, Y(1000), {
+      feature: moved.feature, vertices: verts(moved.points), sharedCandidateIds: new Map(),
+      movedVertexRenames: new Map(moved.points.map(([id], i) => [asVertexId(old.points[i]![0]), asVertexId(id)])),
+    });
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(first.status);
+    const result = applyToEnd(binding, proposal)(first.conflicts.map(({ id }) => ({
+      conflictId: id, priorityFeatureId: asFeatureId('B'), adjustFeatureId: asFeatureId('A'),
+    })));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result).slice(0, 400));
+    const saved = reopen(result.state);
+    expect(worldOverlapDeg2(landAt(saved, 'A')!, landAt(saved, 'B')!)).toBe(0);
+    expect(landAt(saved, 'B', 1200)).toBeUndefined();
+    expect(sameWorldLand(landAt(saved, 'A', 1200)!, landOf(moved))).toBe(true);
   });
 
   it.each([false, true])('一周の面も別の面で削り、より新しい年に切り口が変わる（上位領域 %s、B1130）', (grouped) => {

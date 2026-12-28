@@ -743,7 +743,7 @@ export function longEdgeViolationsIntroduced(
         if (oldRun.circling !== circling || hints.flipped === feature.id) return !circling && hasLongEdge(unwrapRingClosed(coordinates), true);
         const joined = hints.joinedRingAt?.(feature.id, at, key);
         // その年に削っていない輪も、削った年の輪の頂点に付いて動いたものなら、元の輪の枠には載らない。
-        if (joined !== undefined && !(joined.carried && keepsLongitudeFrame({ ids: oldIds, coordinates: oldCoordinates }, { ids, coordinates }))) {
+        if (joined !== undefined && !(joined.carried && keepsLongitudeFrame({ ids: oldIds, coordinates: oldCoordinates }, { ids, coordinates }, hints))) {
           // 元の切れ目で 1 周離れていた点も、新しい輪の上では同じ周にある。つないだ辺と、その後の移動を分けて測る。
           return hasLongEdge(unwrapRingClosed(joined.run.coordinates), true) ||
             introducedLongEdgeStartIndexes(joined.run, { ids, coordinates }, true).length > 0;

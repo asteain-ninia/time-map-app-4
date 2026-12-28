@@ -204,14 +204,22 @@ export interface VertexRun<Id> {
 /**
  * `before` を短いほうでつないだ連続の経度を、`after` の辺を測る枠に使えるか。輪の始点を替えるだけなら、残った頂点の
  * 経度はどれも同じ周数だけずれる。ずれが途中で変わるのは、前の輪の切れ目をまたいでつなぎ直したときで、枠に載らない。
- * 残った頂点が 2 つ未満なら見分けられないので、使えないと答える。
+ * 残った頂点が 2 つ未満なら見分けられないので、使えないと答える。利用者が動かして番号の替わった頂点は、前の番号と
+ * 動かした経度の量（`hints`）で突き合わせる。
  */
-export function keepsLongitudeFrame<Id>(before: VertexRun<Id>, after: VertexRun<Id>): boolean {
+export function keepsLongitudeFrame<Id>(
+  before: VertexRun<Id>,
+  after: VertexRun<Id>,
+  hints: Pick<IntroducedLongEdgeHints<Id>, 'previousIdOf' | 'movedLonDeg'> = {},
+): boolean {
   const original = unwrapRingClosed(before.coordinates);
   const lons = new Map(before.ids.map((id, i) => [id, original[i]!.lon]));
   const turns = unwrapRingClosed(after.coordinates).flatMap(({ lon }, i) => {
-    const was = lons.get(after.ids[i]!);
-    return was === undefined ? [] : [Math.round((lon - was) / LONGITUDE_PERIOD)];
+    const id = after.ids[i]!;
+    const previousId = hints.previousIdOf?.get(id);
+    const was = lons.get(previousId ?? id);
+    const moved = previousId === undefined ? 0 : hints.movedLonDeg ?? 0;
+    return was === undefined ? [] : [Math.round((lon - was - moved) / LONGITUDE_PERIOD)];
   });
   return turns.length >= 2 && turns.every((turn) => turn === turns[0]);
 }

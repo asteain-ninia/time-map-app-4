@@ -203,4 +203,17 @@ describe('keepsLongitudeFrame', () => {
   ])('%s', (_name, ids, expected) => {
     expect(keepsLongitudeFrame(band, pick(ids))).toBe(expected);
   });
+
+  it('動かして番号の替わった頂点は、前の番号と動かした経度の量で突き合わせる', () => {
+    const renamed = (movedLonDeg: number, ids: string) => ({
+      ids: [...ids].map((id) => `${id}2`),
+      coordinates: pick(ids).coordinates.map(({ lon, lat }) => createCoordinate(((lon + movedLonDeg + 540) % 360) - 180, lat)),
+    });
+    const previousIdOf = new Map(band.ids.map((id) => [`${id}2`, id]));
+    expect(keepsLongitudeFrame(band, renamed(0, 'abcdefghij'))).toBe(false);
+    for (const movedLonDeg of [0, 100, 180, 200, -200]) {
+      expect(keepsLongitudeFrame(band, renamed(movedLonDeg, 'abcdefghij'), { previousIdOf, movedLonDeg })).toBe(true);
+      expect(keepsLongitudeFrame(band, renamed(movedLonDeg, 'dexbig'), { previousIdOf, movedLonDeg })).toBe(false);
+    }
+  });
 });
