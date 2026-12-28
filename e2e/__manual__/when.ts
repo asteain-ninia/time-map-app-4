@@ -1,4 +1,4 @@
-// 見本の操作と検査で使う歴上点。年だけの所は数のまま書き、月日のある所は `timePointYearMonthDay` で書く。
+// 見本の操作と検査で使う歴上点。年だけの所は数のまま書き、月までの所は `timePointYearMonth`、月日のある所は `timePointYearMonthDay` で書く。
 
 import { timePointYear, type TimePoint } from '../../src/domain/time/time-point';
 import { formatTimePoint } from '../../src/ui/timeline/time-display';
