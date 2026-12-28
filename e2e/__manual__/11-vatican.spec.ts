@@ -31,7 +31,7 @@ import { readSourceText } from '../../src/test-support/read-source-text';
 import { FEATURE_KIND } from '../../src/domain/feature';
 import { asFeatureId, type VertexId } from '../../src/domain/ids';
 import { RING_KIND } from '../../src/domain/ring';
-import { timePointYear } from '../../src/domain/time/time-point';
+import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { createGeoParams } from '../../src/domain/geo/geo-params';
 import { ringAreaKm2 } from '../../src/domain/geo/geodesy';
 import { verticesAt } from '../../src/ui/live-lookup';
@@ -52,8 +52,8 @@ import {
   topLevelIdsAtTime,
   timeDigest,
 } from './sample';
-import { jumpYear, saveAsFromMenu, stepYear, unlockEditing } from './steps';
-import { whenText } from './when';
+import { jumpDay, jumpYear, saveAsFromMenu, stepYear, unlockEditing } from './steps';
+import { toTimePoint, whenText, type When } from './when';
 
 const SAMPLE_ID = '11-vatican';
 const SAVED_FILE = '11-vatican-after.gimoza';
@@ -62,7 +62,7 @@ const ROME = 'rome-province';
 const VATICAN_NAME = 'バチカン市国';
 const VATICAN_KIND = '国';
 const BEFORE = 1928;
-const AFTER = 1929;
+const AFTER = timePointYearMonthDay(1929, 6, 7);
 /** ローマ県（とイタリア王国）の終了年（定義の `to`。1934 年にはもう居ない）。 */
 const ROME_ENDS = 1934;
 /** 設定の画面で入れる値（最大ズーム倍率は入れられる上限、赤道長と扁平率は地球の楕円体 GRS80/WGS84）。 */
@@ -125,7 +125,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(800);
 
     // 3. 1929 年へ。バチカンの上でホイールを回し、拡大の上限まで寄る（ポインタの下の所は動かない）。
-    await stepYear(ctx, 1, AFTER, { label: `${whenText(AFTER)}へ` });
+    await jumpDay(ctx, AFTER, { label: `${whenText(AFTER)}へ` });
     await ctx.pause(1000);
     await ctx.glide(await ctx.mapPoint(VATICAN_CENTER), { label: 'バチカンの上で拡大の上限まで寄る' });
     const layer = page.getByTestId('map-input-layer');
@@ -213,13 +213,14 @@ recordScenario(SAMPLE_ID, {
     // データ整合性チェックの食い違い 0 ほか（形の検査は、同じ座標に別の頂点があっても落とす）。
     expectSampleFileClean(report);
     expect(vatican!.kindLabel).toBe(VATICAN_KIND);
-    expect(anchorSpans(saved, String(vatican!.id))).toEqual([[AFTER, null]]);
+    expect(anchorSpans(saved, String(vatican!.id))).toEqual([[whenText(AFTER), null]]);
+    expect(featuresAtTime(saved, timePointYearMonthDay(1929, 6, 6)).map(({ id }) => id)).not.toContain(vatican!.id);
     expect(topLevelIdsAtTime(saved, AFTER)).toEqual([ITALY, String(vatican!.id)].sort());
     // ローマ県の錨は 1928〜1928 年（穴なし）と 1929〜1933 年（穴あり。1934 年に終わる。定義の `to`）。穴あけでできた
     // バチカン市国は、ローマ県の終了年を引き継がない。
     expect(anchorSpans(saved, ROME)).toEqual([
-      [BEFORE, AFTER],
-      [AFTER, ROME_ENDS],
+      [BEFORE, whenText(AFTER)],
+      [whenText(AFTER), ROME_ENDS],
     ]);
     // 1929 年と 1933 年: ローマ県の穴は、バチカン市国の外周と同じ頂点の輪（穴あけは穴の縁を共有頂点にする）。
     for (const year of [AFTER, ROME_ENDS - 1]) {
@@ -230,8 +231,8 @@ recordScenario(SAMPLE_ID, {
     expect(topLevelIdsAtTime(saved, ROME_ENDS)).toEqual([String(vatican!.id)]);
     if (vatican!.kind !== FEATURE_KIND.Leaf) throw new Error('バチカン市国が面ではない');
     const outer = vatican!.shape.rings.filter((r) => r.kind === RING_KIND.Territory);
-    const coordinatesAt = (year: number, ids: readonly VertexId[]): LonLat[] => {
-      const store = verticesAt(saved, timePointYear(year)).byId;
+    const coordinatesAt = (year: When, ids: readonly VertexId[]): LonLat[] => {
+      const store = verticesAt(saved, toTimePoint(year)).byId;
       return ids.map((id): LonLat => {
         const c = store.get(id)?.coordinate;
         if (c === undefined) throw new Error(`${whenText(year)}に頂点 ${String(id)} が無い`);
