@@ -2,8 +2,13 @@
   "id": "07-city-names",
   "title": "都市の名前の移り変わり（ビザンティオンとサンクトペテルブルク）",
   "projectName": "見本 07 都市の名前",
-  "timeline": { "min": -700, "max": 2000 },
-  "sources": { "places": "ne_10m_populated_places_simple" },
+  "timeline": {
+    "min": -700,
+    "max": 2000
+  },
+  "sources": {
+    "places": "ne_10m_populated_places_simple"
+  },
   "features": [
     {
       "kind": "point",
@@ -11,7 +16,13 @@
       "name": "ビザンティオン",
       "kindLabel": "都市",
       "from": -667,
-      "at": { "source": "places", "where": { "name": "Istanbul", "adm0_a3": "TUR" } }
+      "at": {
+        "source": "places",
+        "where": {
+          "name": "Istanbul",
+          "adm0_a3": "TUR"
+        }
+      }
     },
     {
       "kind": "point",
@@ -19,7 +30,13 @@
       "name": "サンクトペテルブルク",
       "kindLabel": "都市",
       "from": 1703,
-      "at": { "source": "places", "where": { "name": "St.  Petersburg", "adm0_a3": "RUS" } }
+      "at": {
+        "source": "places",
+        "where": {
+          "name": "St.  Petersburg",
+          "adm0_a3": "RUS"
+        }
+      }
     }
   ],
   "references": [
@@ -39,24 +56,29 @@
       "url": "https://en.wikipedia.org/wiki/Constantinople"
     },
     {
-      "claim": "1930-03-28 に正式な名前がイスタンブールになった",
-      "source": "Wikipedia 英語版「Istanbul」: \"The name Constantinople, which remained in use for 1600 years, was officially changed as İstanbul on 28 March 1930\"",
-      "url": "https://en.wikipedia.org/wiki/Istanbul"
-    },
-    {
       "claim": "サンクトペテルブルクは 1703 年に建設された",
       "source": "Wikipedia 英語版「Saint Petersburg」: \"The city was founded by Tsar Peter the Great on 27 May 1703 on the site of a captured Swedish fortress, and was named after the apostle Saint Peter.\"",
       "url": "https://en.wikipedia.org/wiki/Saint_Petersburg"
     },
     {
-      "claim": "1914〜1924 年はペトログラード、1924〜1991 年はレニングラード",
-      "source": "Wikipedia 英語版「Saint Petersburg」: \"The city was named Petrograd (Петроград) from 1914 to 1924 and Leningrad (Ленинград) from 1924 to 1991\"",
-      "url": "https://en.wikipedia.org/wiki/Saint_Petersburg"
+      "claim": "1914年8月31日（旧暦8月18日）の改名",
+      "source": "ペトログラード地区図書館「地区の歴史」",
+      "url": "https://www.cbs.aptrg.gov.spb.ru/web/guest/ps-history"
     },
     {
-      "claim": "1991 年に元の名前サンクトペテルブルクに戻った",
-      "source": "Wikipedia 英語版「Saint Petersburg」: \"On 6 September 1991, the original name, Sankt-Peterburg, was returned by a citywide referendum.\"",
-      "url": "https://en.wikipedia.org/wiki/Saint_Petersburg"
+      "claim": "1924年1月26日の改名・1991年9月6日の法令による旧名復帰（6月12日は住民投票）",
+      "source": "サンクトペテルブルク市公式：レニングラード改名展、地区の歴史",
+      "url": "https://www.gov.spb.ru/gov/otrasl/c_culture/news/254040/"
+    },
+    {
+      "claim": "1991年6月12日投票、9月6日法令による改名承認",
+      "source": "サンクトペテルブルク市公式：地区のお知らせ",
+      "url": "https://www.gov.spb.ru/gov/terr/reg_petrograd/vnimaniyu-zhitelej/"
+    },
+    {
+      "claim": "1930年3月28日のトルコ郵便法（名の使用の統一。1929年には既に国際郵便機関への通知）",
+      "source": "トルコ大国民議会刊行物、35頁",
+      "url": "https://cdn.tbmm.gov.tr/TbmmWeb/Yayinlar/Dosya/5130d920-8665-4070-8bc8-94d5eca6798c.pdf#page=35"
     }
   ],
   "notes": [
@@ -65,6 +87,7 @@
     "330 年に付いた名前は初め「新しいローマ」で、コンスタンティノープル（コンスタンティヌスの町）が通り名として定着した。見本では 330 年からコンスタンティノープルにした。",
     "オスマン帝国の時代の改まった呼び名コスタンティニイェはコンスタンティノープルのアラビア語の形なので、見本では 1930 年までコンスタンティノープルのまま続けた（簡略化した）。",
     "1453 年のオスマン帝国の征服や国の移り変わりは、この見本では扱わない（点の名前だけを見る）。",
-    "サンクトペテルブルクの名前が戻った日は、同じ記事の中に 1991-09-06 と 1991-10-01 の 2 通りがある。年はどちらも 1991 年なので見本には影響しない。"
+    "330年（ユリウス暦）・1703年は指示に従い年だけ。1914年は旧暦8月18日ではなく新暦8月31日を用いる。1991年は住民投票の日ではなく9月6日の法令による改名承認日を用いる。",
+    "1930年3月28日は郵便法による表記統一の節目として扱う。イスタンブールという名がそれ以前に使われていなかったという意味ではない。"
   ]
 }
