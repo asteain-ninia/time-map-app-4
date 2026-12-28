@@ -169,6 +169,17 @@ export const sampleDefinitionSchema = z
       if (f.to !== undefined && compare(f.to, f.from, CALENDAR) <= 0) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i, 'to'], message: 'to は from より新しく' });
       }
+      // 時間軸の上限は max 年の初め。max 年の途中から始まる地物は、表示できる歴上点が無い。
+      // （from の書き方が誤っているときは、ここでは何も言わない。上の when の検査が断る。）
+      const fromMonth = 'month' in f.from ? f.from.month : 1;
+      const fromDay = 'day' in f.from ? f.from.day : 1;
+      if (f.from.year > d.timeline.max || (f.from.year === d.timeline.max && (fromMonth > 1 || fromDay > 1))) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['features', i, 'from'],
+          message: `from は時間軸の上限（${d.timeline.max} 年の初め）より新しくできない`,
+        });
+      }
     }
     for (const [i, f] of d.features.entries()) {
       if (f.parent !== undefined) {
