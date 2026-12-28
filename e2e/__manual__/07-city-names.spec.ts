@@ -22,6 +22,7 @@
 
 import { expect } from '@playwright/test';
 
+import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { asFeatureId, type FeatureId } from '../../src/domain/ids';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
@@ -29,6 +30,7 @@ import { propertyField } from './edit-steps';
 import { recordScenario, type ScenarioContext } from './recorder';
 import {
   expectSampleFileClean,
+  featureAtTime,
   frameMapAt,
   openSample,
   publishSampleFiles,
@@ -36,7 +38,8 @@ import {
   setListHeight,
   vertexDigest,
 } from './sample';
-import { jumpYear, saveAsFromMenu, unlockEditing, yearText } from './steps';
+import { jumpDay, jumpYear, saveAsFromMenu, unlockEditing } from './steps';
+import { toTimePoint, whenText, type When } from './when';
 
 const SAMPLE_ID = '07-city-names';
 const SAVED_FILE = '07-city-names-after.gimoza';
@@ -46,27 +49,27 @@ const PETERSBURG = asFeatureId('st-petersburg');
 /** 始まりの年（ビザンティオンの建設。紀元前 667 年）。 */
 const FIRST = -667;
 /** 名前を書き換える順（年の早い順）。 */
-const RENAMES: readonly { readonly year: number; readonly id: FeatureId; readonly name: string }[] = [
+const RENAMES: readonly { readonly year: When; readonly id: FeatureId; readonly name: string }[] = [
   { year: 330, id: BYZANTION, name: 'コンスタンティノープル' },
-  { year: 1914, id: PETERSBURG, name: 'ペトログラード' },
-  { year: 1924, id: PETERSBURG, name: 'レニングラード' },
-  { year: 1930, id: BYZANTION, name: 'イスタンブール' },
-  { year: 1991, id: PETERSBURG, name: 'サンクトペテルブルク' },
+  { year: timePointYearMonthDay(1914, 8, 31), id: PETERSBURG, name: 'ペトログラード' },
+  { year: timePointYearMonthDay(1924, 1, 26), id: PETERSBURG, name: 'レニングラード' },
+  { year: timePointYearMonthDay(1930, 3, 28), id: BYZANTION, name: 'イスタンブール' },
+  { year: timePointYearMonthDay(1991, 9, 6), id: PETERSBURG, name: 'サンクトペテルブルク' },
 ];
 /** 最後に名前と歴史の錨を見せる年。 */
 const REVIEW = 1950;
 /** 保存した後の錨（始まりの年と名前）。 */
-const EXPECTED_ANCHORS: Readonly<Record<string, readonly (readonly [number, string])[]>> = {
+const EXPECTED_ANCHORS: Readonly<Record<string, readonly (readonly [When, string])[]>> = {
   [BYZANTION]: [
     [FIRST, 'ビザンティオン'],
     [330, 'コンスタンティノープル'],
-    [1930, 'イスタンブール'],
+    [timePointYearMonthDay(1930, 3, 28), 'イスタンブール'],
   ],
   [PETERSBURG]: [
     [1703, 'サンクトペテルブルク'],
-    [1914, 'ペトログラード'],
-    [1924, 'レニングラード'],
-    [1991, 'サンクトペテルブルク'],
+    [timePointYearMonthDay(1914, 8, 31), 'ペトログラード'],
+    [timePointYearMonthDay(1924, 1, 26), 'レニングラード'],
+    [timePointYearMonthDay(1991, 9, 6), 'サンクトペテルブルク'],
   ],
 };
 /** 点の位置（Natural Earth の都市の点。地図で押す所）。 */
@@ -118,14 +121,18 @@ recordScenario(SAMPLE_ID, {
 
     // 3. 年の早い順に、年へ移って点を選び、名前を書き換えて［N年に錨を作って保存］。
     for (const step of RENAMES) {
-      await jumpYear(ctx, step.year, { label: `${String(step.year)} 年へ` });
+      if (typeof step.year === 'number') {
+        await jumpYear(ctx, step.year, { label: `${String(step.year)} 年へ` });
+      } else {
+        await jumpDay(ctx, step.year, { label: `${whenText(step.year)}へ` });
+      }
       await ctx.pause(800);
       await selectPoint(ctx, step.id, `${step.name}にする点を選ぶ`);
       await ctx.scrollUntilVisible(name, panelBody);
       await ctx.pause(600);
       await ctx.type(name, step.name, { label: `${step.name}と打つ` });
-      await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(step.year)));
-      await ctx.click(save, { label: `${String(step.year)}年に錨を作成して保存` });
+      await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(step.year)));
+      await ctx.click(save, { label: `${whenText(step.year)}に錨を作成して保存` });
       await expect(save).toBeDisabled();
       await expect(name).toHaveValue(step.name);
       await ctx.pause(1200);
@@ -154,7 +161,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(REVIEW));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(REVIEW));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査）。
     expectSampleFileClean(report);
@@ -165,18 +172,30 @@ recordScenario(SAMPLE_ID, {
       // 錨の始まりの年と名前。
       const got = entries.map((e) => {
         const f = e.anchor.snapshot.features.find((x) => x.id === history.featureId);
-        return [e.start.year, f?.attributes.name] as const;
+        return [e.start, f?.attributes.name] as const;
       });
-      expect(got, `${String(history.featureId)} の錨`).toEqual(EXPECTED_ANCHORS[history.featureId]);
+      expect(got, `${String(history.featureId)} の錨`).toEqual(EXPECTED_ANCHORS[history.featureId]!.map(([at, name]) => [toTimePoint(at), name]));
       // どの錨にも終わりは無い（最後の錨は継続中）。
       expect(
         entries.map((e) => e.end),
         `${String(history.featureId)} の錨の終わり`,
       ).toEqual(entries.map(() => null));
     }
+    // 改名の前日には旧名が残る。新しい日には新しい名が出る。
+    for (const [id, before, at, oldName, newName] of [
+      [PETERSBURG, timePointYearMonthDay(1914, 8, 30), timePointYearMonthDay(1914, 8, 31), 'サンクトペテルブルク', 'ペトログラード'],
+      [PETERSBURG, timePointYearMonthDay(1924, 1, 25), timePointYearMonthDay(1924, 1, 26), 'ペトログラード', 'レニングラード'],
+      [BYZANTION, timePointYearMonthDay(1930, 3, 27), timePointYearMonthDay(1930, 3, 28), 'コンスタンティノープル', 'イスタンブール'],
+      [PETERSBURG, timePointYearMonthDay(1991, 9, 5), timePointYearMonthDay(1991, 9, 6), 'レニングラード', 'サンクトペテルブルク'],
+    ] as const) {
+      expect(featureAtTime(saved, before, id).attributes.name).toBe(oldName);
+      expect(featureAtTime(saved, at, id).attributes.name).toBe(newName);
+      expect(vertexDigest(saved, before)).toBe(vertexDigest(pristine, before));
+      expect(vertexDigest(saved, at)).toBe(vertexDigest(pristine, at));
+    }
     // 点の位置は始まりのファイルと同じ。
     for (const year of [FIRST, 1703, REVIEW, 2000]) {
-      expect(vertexDigest(saved, year), `${yearText(year)}の点の位置`).toBe(vertexDigest(pristine, year));
+      expect(vertexDigest(saved, year), `${whenText(year)}の点の位置`).toBe(vertexDigest(pristine, year));
     }
   },
   // 通った回だけ、前後のファイルを manual/out/07-city-names.gimoza と 07-city-names-after.gimoza に写す。

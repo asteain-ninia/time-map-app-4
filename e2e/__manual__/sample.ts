@@ -7,8 +7,8 @@
 //     ファイルを使わないので、下絵や `sample.json` を替えた後も、録り直しはビルドと録画の 1 行で済む。
 //   - 検査: `readSavedSample(files)` で保存したファイルを読み、`expectSampleFileClean` でアプリが開くときと
 //     同じ順の検査（データ整合性チェックの食い違い 0 ほか）を通す。穴あけをした見本は `expectDrilledHoleShared` で、
-//     穴と新しい地物の外周が同じ頂点を引くことを見る。年ごとの姿は `featuresAtYear`・
-//     `topLevelIdsAtYear`・`childIdsAtYear` で読み、変わっていないはずの年は `yearDigest` を始まりのファイルと
+//     穴と新しい地物の外周が同じ頂点を引くことを見る。歴上点ごとの姿は `featuresAtTime`・
+//     `topLevelIdsAtTime`・`childIdsAtTime` で読み、変わっていないはずの年は `timeDigest` を始まりのファイルと
 //     比べる。
 //   - 書き出し: `publish: (files) => publishSampleFiles(files, id)` で、通った回だけ、その回の始まりの
 //     ファイルを `manual/out/<id>.gimoza` に、保存した後のファイルを `manual/out/<id>-after.gimoza` に写す
@@ -27,13 +27,16 @@ import { effectiveParentId } from '../../src/domain/hierarchy/effective-parent';
 import type { FeatureId, VertexId } from '../../src/domain/ids';
 import { manifestToProject, type DomainProject } from '../../src/domain/persistence/index';
 import { RING_KIND } from '../../src/domain/ring';
-import { timePointYear } from '../../src/domain/time/time-point';
+import type { TimePoint } from '../../src/domain/time/time-point';
 import { loadTmapBytes } from '../../src/shell/io/load';
 import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
+import { RAIL_STRINGS } from '../../src/ui/timeline/rail-strings';
+import { formatTimePoint } from '../../src/ui/timeline/time-display';
 import { verifySampleBytes, type VerifyReport } from '../../manual/tools/verify';
-import { jumpToYear, loadProject, worldToClient, type WorldPos } from '../helpers';
+import { jumpControls, jumpToYear, loadProject, worldToClient, type WorldPos } from '../helpers';
 
 import type { ScenarioFiles } from './recorder';
+import { toTimePoint, whenText, type When } from './when';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -94,13 +97,44 @@ export function generateSampleStart(files: ScenarioFiles, sampleId: string): Sam
 export interface OpenSampleOptions {
   /** `manual/samples/<id>/` の id。 */
   readonly sampleId: string;
-  /** 録画を始める年。 */
-  readonly year: number;
+  /**
+   * 録画を始める歴上点。年だけなら数、月・月日までなら `timePointYearMonth`・`timePointYearMonthDay`。
+   * 地物が年の途中から始まる見本は、その日まで進めてから開かないと一覧に地物が出ない（見本 21）。
+   */
+  readonly year: When;
   /**
    * 地図を合わせる地物。一覧のその行を押して（アプリが地物に合わせて表示範囲を動かす）、Esc で
    * 選択を解除する。その地物が `year` に存在し、一覧の最上位の行に表示されていること。
    */
   readonly frame?: FeatureId;
+}
+
+/** 準備（録画外）で月・月日までの歴上点へ進める。録画の中の同じ操作は `steps.ts` の `jumpDay`・`jumpMonth`。 */
+async function jumpToMonthOrDay(page: Page, at: TimePoint): Promise<void> {
+  if (at.granularity === 'year') throw new Error('月のある歴上点を渡す');
+  const jump = jumpControls(page);
+  const title = RAIL_STRINGS.jumpFieldTitle;
+  const field = (label: string) => page.getByLabel(label, { exact: true });
+  await jump.year.fill(String(at.year));
+  await page.getByTestId('rail-ymd-button').click();
+  const fields: readonly (readonly [string, string, number])[] =
+    at.granularity === 'yearMonthDay'
+      ? [
+          [RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), at.month],
+          [RAIL_STRINGS.jumpFieldDayLabel(title), RAIL_STRINGS.jumpFieldDayUnsetLabel(title), at.day],
+        ]
+      : [[RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), at.month]];
+  for (const [input, unset, value] of fields) {
+    const toggle = field(unset);
+    if ((await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click();
+    await field(input).fill(String(value));
+  }
+  if (at.granularity === 'yearMonth') {
+    const dayUnset = field(RAIL_STRINGS.jumpFieldDayUnsetLabel(title));
+    if ((await dayUnset.getAttribute('aria-pressed')) !== 'true') await dayUnset.click();
+  }
+  await jump.go.click();
+  await expect(page.getByTestId('timeline-current')).toHaveText(whenText(at));
 }
 
 /**
@@ -111,7 +145,11 @@ export async function openSample(page: Page, files: ScenarioFiles, options: Open
   const start = generateSampleStart(files, options.sampleId);
   expect(await loadProject(page, start.openedPath), `見本 ${options.sampleId} を開けたか`).toBe('loaded');
   await expect(page.getByTestId('app-identity-file')).toHaveText(basename(start.openedPath));
-  await jumpToYear(page, options.year);
+  if (typeof options.year === 'number') {
+    await jumpToYear(page, options.year);
+  } else {
+    await jumpToMonthOrDay(page, options.year);
+  }
   if (options.frame !== undefined) {
     await page.getByTestId(`feature-list-item-${options.frame}`).click();
     await expect(page.getByTestId('app-active-feature')).toHaveText(options.frame);
@@ -238,41 +276,46 @@ export function expectSampleFileClean(report: VerifyReport): void {
  * 穴あけの検査: 元の面のその年の穴が 1 つで、新しい地物の外周（1 本）と同じ頂点 id の輪であること（穴あけは穴の縁を
  * 共有頂点にする。B281）。共有する頂点の数（= 新しい地物の外周の頂点の数）を返す。
  */
-export function expectDrilledHoleShared(project: DomainProject, year: number, sourceId: string, newId: string): number {
-  const source = featureAtYear(project, year, sourceId);
-  const created = featureAtYear(project, year, newId);
+export function expectDrilledHoleShared(project: DomainProject, at: When, sourceId: string, newId: string): number {
+  const source = featureAtTime(project, at, sourceId);
+  const created = featureAtTime(project, at, newId);
   if (source.kind !== FEATURE_KIND.Leaf || created.kind !== FEATURE_KIND.Leaf) throw new Error(`${sourceId} か ${newId} が面ではない`);
   const holes = source.shape.rings.filter((r) => r.kind === RING_KIND.Hole);
   const outer = created.shape.rings.filter((r) => r.kind === RING_KIND.Territory);
-  expect(holes, `${String(year)} 年の ${sourceId} の穴`).toHaveLength(1);
-  expect(outer, `${String(year)} 年の ${newId} の外周`).toHaveLength(1);
+  expect(holes, `${whenText(at)}の ${sourceId} の穴`).toHaveLength(1);
+  expect(outer, `${whenText(at)}の ${newId} の外周`).toHaveLength(1);
   const sorted = (ids: readonly VertexId[]) => ids.map(String).sort();
   expect(sorted(holes[0]!.vertexIds), `${sourceId} の穴と ${newId} の外周が同じ頂点を引く`).toEqual(sorted(outer[0]!.vertexIds));
   return outer[0]!.vertexIds.length;
 }
 
-/** その年に居る地物（アプリの地図と一覧が使うのと同じ引き方）。 */
-export function featuresAtYear(project: DomainProject, year: number): readonly Feature[] {
-  return featuresAt(project, timePointYear(year));
+/** その歴上点に存在する地物（アプリの地図と一覧が使うのと同じ引き方）。 */
+export function featuresAtTime(project: DomainProject, at: When): readonly Feature[] {
+  return featuresAt(project, toTimePoint(at));
 }
 
-/** その年に居る地物 1 つ（居なければ落とす）。 */
-export function featureAtYear(project: DomainProject, year: number, id: string): Feature {
-  const found = featuresAtYear(project, year).find((f) => String(f.id) === id);
-  if (found === undefined) throw new Error(`${String(year)} 年に ${id} が居ない`);
+/** その歴上点に存在する地物 1 つ（存在しなければ落とす）。 */
+export function featureAtTime(project: DomainProject, at: When, id: string): Feature {
+  const found = featuresAtTime(project, at).find((f) => String(f.id) === id);
+  if (found === undefined) throw new Error(`${whenText(at)}に ${id} が存在しない`);
   return found;
 }
 
-/** その地物の歴史の錨の［始まりの年, 終わりの年（終わりが空なら null）］の並び。 */
-export function anchorSpans(project: DomainProject, id: string): [number, number | null][] {
-  const history = project.histories.find((h) => String(h.featureId) === id);
-  if (history === undefined) throw new Error(`${id} の歴史が無い`);
-  return history.series.entries.map((e) => [e.start.year, e.end === null ? null : e.end.year]);
+/** 年だけの歴上点は年の数、月日のある歴上点は「1889年11月2日」。 */
+function spanEnd(at: TimePoint): number | string {
+  return at.granularity === 'year' ? at.year : formatTimePoint(at);
 }
 
-/** その年の最上位の地物の id（その年に存在しない上位領域を指す記録は最上位として扱う）。整列して返す。 */
-export function topLevelIdsAtYear(project: DomainProject, year: number): string[] {
-  const features = featuresAtYear(project, year);
+/** その地物の歴史の錨の［始まり, 終わり（終わりが空なら null）］の並び。 */
+export function anchorSpans(project: DomainProject, id: string): [number | string, number | string | null][] {
+  const history = project.histories.find((h) => String(h.featureId) === id);
+  if (history === undefined) throw new Error(`${id} の歴史が無い`);
+  return history.series.entries.map((e) => [spanEnd(e.start), e.end === null ? null : spanEnd(e.end)]);
+}
+
+/** その歴上点の最上位の地物の id（その歴上点に存在しない上位領域を指す記録は最上位として扱う）。整列して返す。 */
+export function topLevelIdsAtTime(project: DomainProject, at: When): string[] {
+  const features = featuresAtTime(project, at);
   const present = new Set(features.map((f) => f.id));
   return features
     .filter((f) => effectiveParentId(f, present) === undefined)
@@ -280,9 +323,9 @@ export function topLevelIdsAtYear(project: DomainProject, year: number): string[
     .sort();
 }
 
-/** その年に `parent` を上位領域とする地物の id。整列して返す。 */
-export function childIdsAtYear(project: DomainProject, year: number, parent: FeatureId): string[] {
-  const features = featuresAtYear(project, year);
+/** その歴上点に `parent` を上位領域とする地物の id。整列して返す。 */
+export function childIdsAtTime(project: DomainProject, at: When, parent: FeatureId): string[] {
+  const features = featuresAtTime(project, at);
   const present = new Set(features.map((f) => f.id));
   return features
     .filter((f) => effectiveParentId(f, present) === parent)
@@ -291,36 +334,36 @@ export function childIdsAtYear(project: DomainProject, year: number, parent: Fea
 }
 
 /**
- * その年の形状だけの要約（頂点の座標と、面ごとの輪の頂点の並び）。名前・種別・上位領域が変わる年同士で、
+ * その歴上点の形状だけの要約（頂点の座標と、面ごとの輪の頂点の並び）。名前・種別・上位領域が変わる年同士で、
  * 形状が変わっていないことを比較するのに使う。
  */
-export function shapeDigest(project: DomainProject, year: number): string {
-  const rings = featuresAt(project, timePointYear(year))
+export function shapeDigest(project: DomainProject, at: When): string {
+  const rings = featuresAt(project, toTimePoint(at))
     .flatMap((f) => (f.kind === 'leaf' ? [[String(f.id), f.shape] as const] : []))
     .sort((a, b) => a[0].localeCompare(b[0]));
-  return JSON.stringify({ vertices: vertexRows(project, year), rings }, digestReplacer);
+  return JSON.stringify({ vertices: vertexRows(project, at), rings }, digestReplacer);
 }
 
 /**
- * その年の頂点の座標だけの要約。地物の値（作業メモや名前）が変わる年同士で、頂点の位置が
+ * その歴上点の頂点の座標だけの要約。地物の値（作業メモや名前）が変わる年同士で、頂点の位置が
  * 変わっていないことを比較するのに使う。
  */
-export function vertexDigest(project: DomainProject, year: number): string {
-  return JSON.stringify(vertexRows(project, year));
+export function vertexDigest(project: DomainProject, at: When): string {
+  return JSON.stringify(vertexRows(project, at));
 }
 
 /**
- * その年の状態の要約（存在する地物の全部の値と、その年の頂点の座標）。2 つのファイルで同じ年の要約が
- * 等しければ、その年の地図と一覧は同じに見える。Map と Set はキーで整列して並べる。
+ * その歴上点の状態の要約（存在する地物の全部の値と、その歴上点の頂点の座標）。2 つのファイルで同じ年の要約が
+ * 等しければ、その歴上点の地図と一覧は同じに見える。Map と Set はキーで整列して並べる。
  */
-export function yearDigest(project: DomainProject, year: number): string {
-  const features = [...featuresAt(project, timePointYear(year))].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  return JSON.stringify({ features, vertices: vertexRows(project, year) }, digestReplacer);
+export function timeDigest(project: DomainProject, at: When): string {
+  const features = [...featuresAt(project, toTimePoint(at))].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  return JSON.stringify({ features, vertices: vertexRows(project, at) }, digestReplacer);
 }
 
-/** その年の頂点の id と座標（id の順）。 */
-function vertexRows(project: DomainProject, year: number): (readonly [string, number, number])[] {
-  return [...verticesAt(project, timePointYear(year)).byId.values()]
+/** その歴上点の頂点の id と座標（id の順）。 */
+function vertexRows(project: DomainProject, at: When): (readonly [string, number, number])[] {
+  return [...verticesAt(project, toTimePoint(at)).byId.values()]
     .map((v) => [String(v.id), v.coordinate.lon, v.coordinate.lat] as const)
     .sort((a, b) => a[0].localeCompare(b[0]));
 }

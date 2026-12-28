@@ -38,10 +38,11 @@ export function MapViewControls<S>(props: MapViewControlsProps<S>): JSX.Element 
   const { store, registry } = props;
   // 60Hz で更新されるズーム値は、この末端のコンポーネントだけで購読する（技術方針 2.3）。
   const zoom = useStore(store, (s) => s.camera.zoom);
+  const centerLat = useStore(store, (s) => s.camera.centerLat);
   const equatorLengthKm = useStore(store, (s) => s.projectSettings.equatorLengthKm);
   // コマンドレジストリは React の状態管理外にあるため購読せず、実行可能かどうかはクリック直前に
   // 確認する。
-  const bar = chooseScaleBar(zoom, equatorLengthKm);
+  const bar = chooseScaleBar(zoom, equatorLengthKm, centerLat);
 
   return (
     <>
@@ -78,7 +79,7 @@ export function MapViewControls<S>(props: MapViewControlsProps<S>): JSX.Element 
         </button>
       </div>
 
-      {/* #11 縮尺バー。`pointer-events: none` でクリックを受け付けない。
+      {/* #11 縮尺バー。横の線と縦の線は、同じ距離を表す。`pointer-events: none` でクリックを受け付けない。
           縮尺を計算できないズームではバー自体を非表示にする（「—」を描くと物差しとして
           嘘になるため）。 */}
       {bar !== null && (
@@ -88,7 +89,12 @@ export function MapViewControls<S>(props: MapViewControlsProps<S>): JSX.Element 
           </span>
           <span
             className="map-scale-bar__rule"
-            style={{ width: `${String(Math.round(bar.pixels))}px` }}
+            data-testid="map-scale-bar-rule"
+            data-horizontal={bar.width !== null}
+            style={{
+              width: `${String(Math.round(bar.width ?? 0))}px`,
+              height: `${String(Math.round(bar.height))}px`,
+            }}
           />
         </div>
       )}

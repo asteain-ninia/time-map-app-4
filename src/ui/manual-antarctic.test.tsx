@@ -1,7 +1,7 @@
 // マニュアルの見本 22 と 06 のシナリオを、App を通して検証する。22 は極まで届く分断線での分割、06 は南緯 60 度の円の
 // 面と、重なりの解決・所属変更を扱う。22 の初期状態は `manual/samples/22-antarctic-claims/sample.json` から組む（元
 // データの層を使わない見本なので、取得が不要）。06 の大陸は小さく作る。地図の縮尺と実マウスの操作は録画で検証する。
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -13,10 +13,10 @@ import { FEATURE_KIND } from '../domain/feature';
 import { checkConsistency, type DomainProject } from '../domain/persistence';
 import { POLE_SIDE } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
-import { timePointYear } from '../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { featuresAt, verticesAt } from './live-lookup';
-import type { SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
@@ -39,9 +39,8 @@ async function saveNew(app: AppBench, name: string): Promise<void> {
   await app.click('add-save');
 }
 
-/** その年の面の、名前 → 西の端と東の端（経度。整数に丸める）。 */
-function zones(root: DomainProject, year: number): Record<string, readonly [number, number]> {
-  const at = timePointYear(year);
+/** その歴上点の面の、名前 → 西の端と東の端（経度。整数に丸める）。 */
+function zones(root: DomainProject, at: TimePoint): Record<string, readonly [number, number]> {
   const byId = verticesAt(root, at).byId;
   return Object.fromEntries(featuresAt(root, at).flatMap((f) => {
     if (f.kind !== FEATURE_KIND.Leaf) return [];
@@ -50,21 +49,30 @@ function zones(root: DomainProject, year: number): Record<string, readonly [numb
   }));
 }
 
+const START = timePointYearMonthDay(1939, 1, 14);
+const CHILE = timePointYearMonthDay(1940, 11, 6);
+const ARGENTINA = timePointYearMonthDay(1946, 9, 2);
+async function moveToDate(app: AppBench, at: TimePoint): Promise<void> {
+  act(() => app.store.getState().setCurrentTime(at, TIME_CHANGE_SOURCE.NumericJump));
+  await app.flush();
+  expect(app.store.getState().currentTime).toEqual(at);
+}
+
 it('見本 22: 1940 年と 1946 年に、主張の重なる所の区画を極まで切り分けられる', async () => {
   const app = await open(claims);
   await app.click('option-depth-button');
   fireEvent.change(screen.getByTestId('global-depth-slider'), { target: { value: '1' } });
   await app.click('option-depth-button');
-  await app.moveTo(1940);
+  await moveToDate(app, CHILE);
   await app.click('mode-view');
-  // 年・分断線の経度・残す側の経度・新しい片の名前（録画と同じ順）。
-  for (const [year, lon, keep, name] of [
-    [1940, -90, -120, 'チリ'],
-    [1940, -53, -40, '英国・チリ'],
-    [1946, -74, -77, '3 か国'],
-    [1946, -25, -22, '英国・アルゼンチン'],
+  // 歴上点・分断線の経度・残す側の経度・新しい片の名前（録画と同じ順）。
+  for (const [at, lon, keep, name] of [
+    [CHILE, -90, -120, 'チリ'],
+    [CHILE, -53, -40, '英国・チリ'],
+    [ARGENTINA, -74, -77, '3 か国'],
+    [ARGENTINA, -25, -22, '英国・アルゼンチン'],
   ] as const) {
-    await app.moveTo(year);
+    await moveToDate(app, at);
     await app.click('tool-edit.select');
     await app.key('Escape');
     await app.click('tool-edit.knife');
@@ -88,13 +96,18 @@ it('見本 22: 1940 年と 1946 年に、主張の重なる所の区画を極ま
     'オーストラリアが主張する区画（東）': [142, 160],
   };
   const [none, britain] = ['どの国も主張していない区画', '英国が主張する区画'];
-  expect(zones(rootOf(app), 1939)).toEqual({ ...unchanged, [none]: [-150, -80], [britain]: [-80, -20] });
-  expect(zones(rootOf(app), 1940)).toEqual({ ...unchanged, [none]: [-150, -90], チリ: [-90, -80], '英国・チリ': [-80, -53], [britain]: [-53, -20] });
-  expect(zones(rootOf(app), 1946)).toEqual({
+  const initialZones = { ...unchanged, [none]: [-150, -80], [britain]: [-80, -20] };
+  const afterChile = { ...unchanged, [none]: [-150, -90], チリ: [-90, -80], '英国・チリ': [-80, -53], [britain]: [-53, -20] };
+  expect(zones(rootOf(app), timePointYearMonthDay(1939, 1, 13))).toEqual({});
+  expect(zones(rootOf(app), START)).toEqual(initialZones);
+  expect(zones(rootOf(app), timePointYearMonthDay(1940, 11, 5))).toEqual(initialZones);
+  expect(zones(rootOf(app), CHILE)).toEqual(afterChile);
+  expect(zones(rootOf(app), timePointYearMonthDay(1946, 9, 1))).toEqual(afterChile);
+  expect(zones(rootOf(app), ARGENTINA)).toEqual({
     ...unchanged, [none]: [-150, -90], チリ: [-90, -80], '英国・チリ': [-80, -74], '3 か国': [-74, -53], '英国・アルゼンチン': [-53, -25], [britain]: [-25, -20],
   });
   // 新しい片も、範囲の全体を表す上位領域の下に入る。
-  const leaves = featuresAt(rootOf(app), timePointYear(1946)).filter((f) => f.kind === FEATURE_KIND.Leaf);
+  const leaves = featuresAt(rootOf(app), ARGENTINA).filter((f) => f.kind === FEATURE_KIND.Leaf);
   expect(new Set(leaves.map((f) => String(f.parentId)))).toEqual(new Set(['antarctic-region']));
   expectClean(rootOf(app));
 }, 60_000);

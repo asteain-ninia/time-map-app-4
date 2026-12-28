@@ -1,6 +1,6 @@
 // 生成器が自分で掛ける形の検査。アプリの読み込みの検査（データ整合性チェック）が見ない形を断る。
 //
-// 見るもの（歴史の錨の開始年ごとに、その年に居る地物で）:
+// 見るもの（歴史の錨の始まりごとに、その歴上点に存在する地物で）:
 // - 座標が同じで id が違う頂点（面どうし・線どうし）。アプリの共有頂点は id で決まるので、座標が同じだけの
 //   2 点は境を動かすと裂ける。
 // - T 字の継ぎ目: ある面の頂点が、別の面の辺のちょうど途中に乗っている（境の片側にしか無い頂点）。
@@ -16,7 +16,8 @@ import { QUANTIZE_SCALE, ringHasZeroLengthEdge, ringSelfIntersects } from '../..
 import type { VertexId } from '../../src/domain/ids';
 import type { DomainProject } from '../../src/domain/persistence/index';
 import { getCalendar } from '../../src/domain/time/calendar';
-import { timePointYear, type TimePoint } from '../../src/domain/time/time-point';
+import { sortUniqueTimes } from '../../src/domain/time/normalized';
+import type { TimePoint } from '../../src/domain/time/time-point';
 import type { Vertex, VertexStore } from '../../src/domain/vertex';
 import { vertexCoordKey } from '../../src/domain/vertex-weld';
 import { circlingCourse, circlingRing, developedRing } from '../../src/domain/world-ring/world-ring';
@@ -35,7 +36,7 @@ export type TopologyProblemKind = (typeof TOPOLOGY_PROBLEM)[keyof typeof TOPOLOG
 
 export interface TopologyProblem {
   readonly kind: TopologyProblemKind;
-  readonly year: number;
+  readonly at: TimePoint;
   readonly featureIds: readonly string[];
   readonly detail: string;
 }
@@ -49,14 +50,13 @@ const CELL = 5_000_000; // 空間の升目（格子 0.5 度）
 const TURN = 360 * QUANTIZE_SCALE;
 const toInt = (v: number): number => Math.round(v * QUANTIZE_SCALE);
 
-/** 歴史の錨の開始年（年ちょうどの錨だけ。見本の生成器は年ちょうどの錨しか作らない）。 */
-function anchorYears(project: DomainProject): number[] {
-  const years = new Set<number>();
-  for (const h of project.histories) for (const e of h.series.entries) years.add(e.start.year);
-  return [...years].sort((a, b) => a - b);
+/** 歴史の錨の始まりの歴上点（月日の違う歴史の錨は、同じ年でも別に数える）。 */
+function anchorStarts(project: DomainProject): TimePoint[] {
+  const starts = project.histories.flatMap((h) => h.series.entries.map((e) => e.start));
+  return sortUniqueTimes(starts, getCalendar(project.settings.calendarId));
 }
 
-/** その年に存在する地物（アプリの年の断面と同じ読み取り。`src/domain/hierarchy/existence.ts`）。 */
+/** その歴上点に存在する地物（アプリの断面と同じ読み取り。`src/domain/hierarchy/existence.ts`）。 */
 function presentAt(project: DomainProject, at: TimePoint): Present[] {
   const calendar = getCalendar(project.settings.calendarId);
   const out: Present[] = [];
@@ -69,17 +69,16 @@ function presentAt(project: DomainProject, at: TimePoint): Present[] {
 /** プロジェクトの形を検査し、見つけた問題を全部返す（空なら通る）。 */
 export function checkSampleTopology(project: DomainProject): TopologyProblem[] {
   const problems: TopologyProblem[] = [];
-  for (const year of anchorYears(project)) {
-    const present = presentAt(project, timePointYear(year));
-    problems.push(...checkSlice(present, year));
+  for (const at of anchorStarts(project)) {
+    problems.push(...checkSlice(presentAt(project, at), at));
   }
   return problems;
 }
 
-function checkSlice(present: readonly Present[], year: number): TopologyProblem[] {
+function checkSlice(present: readonly Present[], at: TimePoint): TopologyProblem[] {
   const problems: TopologyProblem[] = [];
   const push = (kind: TopologyProblemKind, featureIds: readonly string[], detail: string) =>
-    problems.push({ kind, year, featureIds, detail });
+    problems.push({ kind, at, featureIds, detail });
 
   // 面どうし・線どうしで、座標の鍵 → 頂点 id
   const idsByKey = { area: new Map<string, Map<VertexId, string>>(), line: new Map<string, Map<VertexId, string>>() };

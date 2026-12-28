@@ -19,7 +19,8 @@ import { HUNGARY, OPS_SAMPLE_ID, openOpsBase, saveAsForCheck } from './ops';
 import { recordScenario } from './recorder';
 import { expectSampleFileClean, readSavedSample, shapeDigest } from './sample';
 import { propertyField } from './edit-steps';
-import { jumpYear, unlockEditing, yearText } from './steps';
+import { jumpYear, unlockEditing } from './steps';
+import { whenText } from './when';
 
 /** ハンガリーの内側。 */
 const IN_HUNGARY = { lon: 19.0, lat: 47.2 } as const;
@@ -54,7 +55,7 @@ recordScenario('ops-anchor', {
     await expect(name).toHaveValue(OLD_NAME);
     await ctx.type(name, NEW_NAME, { label: '名前を打ち替える' });
     const save = page.getByTestId('save-button');
-    await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(CHANGED)));
+    await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(CHANGED)));
     await ctx.pause(800);
     await ctx.click(save, { label: `${String(CHANGED)}年に錨を作成して保存` });
     await expect(save).toBeDisabled();
@@ -62,11 +63,11 @@ recordScenario('ops-anchor', {
 
     // 時間軸の［◀錨］［錨▶］で、錨から錨へ移る。
     await ctx.click(page.getByTestId('rail-prev-anchor'), { label: '前の歴史の錨へ' });
-    await expect(current).toHaveText(yearText(FIRST));
+    await expect(current).toHaveText(whenText(FIRST));
     await expect(name).toHaveValue(OLD_NAME);
     await ctx.pause(2500);
     await ctx.click(page.getByTestId('rail-next-anchor'), { label: '次の歴史の錨へ' });
-    await expect(current).toHaveText(yearText(CHANGED));
+    await expect(current).toHaveText(whenText(CHANGED));
     await expect(name).toHaveValue(NEW_NAME);
     await ctx.pause(2500);
 
@@ -75,7 +76,7 @@ recordScenario('ops-anchor', {
     await ctx.pause(1200);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(CHANGED));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(CHANGED));
     await saveAsForCheck(page, files);
     const { report, saved, pristine } = readSavedSample(files, OPS_SAMPLE_ID);
     expectSampleFileClean(report);
@@ -90,7 +91,7 @@ recordScenario('ops-anchor', {
     ]);
     // 形は変えていない。
     for (const year of [FIRST, CHANGED - 1, CHANGED, 2000]) {
-      expect(shapeDigest(saved, year), `${yearText(year)}の形`).toBe(shapeDigest(pristine, year));
+      expect(shapeDigest(saved, year), `${whenText(year)}の形`).toBe(shapeDigest(pristine, year));
     }
   },
 });
