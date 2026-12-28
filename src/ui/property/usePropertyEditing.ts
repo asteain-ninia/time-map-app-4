@@ -61,6 +61,7 @@ import { removedAnchorChangesText } from './removed-anchor-changes';
 import { directDomainInputLines, directDomainInputsGroup } from './direct-domain-inputs-impact';
 import { promotedChildrenGroup, promotedChildrenLines } from './promoted-children-impact';
 import { PROPERTY_TEXT } from './messages';
+import { selectedPropertyTarget } from './live-selection-target';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureDisplayName } from '../../domain/feature';
 import { propertyEditLabel } from './edit-label';
@@ -270,7 +271,7 @@ export function usePropertyEditDispatch({
         return;
       }
       statusMessageStore.failure(
-        createAnchorRefusalFor(store.getState().selection.activeFeature) ??
+        createAnchorRefusalFor(selectedPropertyTarget(store.getState())) ??
           EDIT_PLAN_STRINGS.createAnchorHereNoTarget,
       );
     },
@@ -434,13 +435,13 @@ export function usePropertyEditDispatch({
     registry.register(COMMAND_ID.EditCreateAnchorHere, {
       run: () => {
         const live = store.getState();
-        const featureId = live.selection.activeFeature;
+        const featureId = selectedPropertyTarget(live);
         if (featureId === null) return;
         requestCreateAnchorHere(featureId, live.currentTime);
       },
       // 可否は `createAnchorRefusalFor` 1 本に寄せた（増分 2 の手直し A5）。ここに
       // 2 つ目の判定を書かない（教訓 5.30）。
-      canRun: () => createAnchorRefusalFor(store.getState().selection.activeFeature) === null,
+      canRun: () => createAnchorRefusalFor(selectedPropertyTarget(store.getState())) === null,
       // **黙って終わらせない。** 鍵盤（Ctrl+K）から断られたときも、素性欄のボタンや
       // 右クリックと同じ文が状態行に出る（バグ狩り #2 / 反証 F5）。
       onRefused: reportCreateAnchorRefusal,

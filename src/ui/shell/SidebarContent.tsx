@@ -33,10 +33,7 @@ import { createGeoParams } from '../../domain/geo/geo-params';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import { originEventsOf } from '../../domain/feature-origin';
 import type { DomainProject } from '../../domain/persistence/index';
-import {
-  ownerLookupFromMap,
-  type VertexOwnerLookup,
-} from '../../domain/selection';
+import type { VertexOwnerLookup } from '../../domain/selection';
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 
@@ -47,8 +44,7 @@ import { FeatureLedger, type LedgerQuickEdit } from '../discovery/FeatureLedger'
 import type { LedgerDraftStatusStore } from '../discovery/ledger-draft-status';
 import type { LedgerCommandStore } from '../discovery/ledger-commands';
 import type { LedgerFilterFocusStore } from '../discovery/ledger-focus';
-import { resolveDisplayFor } from '../map/display-resolution-cache';
-import { vertexOwnersUnderFilter } from '../map/filtered-display';
+import { propertyOwnerLookup } from '../property/live-selection-target';
 import { featureAreaKm2At, featureLengthKmAt, featureOutlineAt } from '../property/derived-values';
 import type { OutlineEdit } from '../property/outline-text';
 import type { MoveTime, SessionStore } from '../state/store';
@@ -527,9 +523,7 @@ function PropertyPanelHost<S>(props: {
   // time FRESH through getRoot / getTime — `domain` / `currentTime` gate the closure).
   const ownerLookup = useMemo<VertexOwnerLookup>(
     () =>
-      ownerLookupFromMap(
-        vertexOwnersUnderFilter(resolveDisplayFor(getRoot(), getTime(), displayControl), filter),
-      ),
+      propertyOwnerLookup(getRoot(), getTime(), displayControl, filter),
     [getRoot, getTime, domain, currentTime, displayControl, filter],
   );
 
