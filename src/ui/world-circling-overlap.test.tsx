@@ -208,6 +208,41 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
     expect(referencedVertexIds(remaining)).toEqual(expect.arrayContaining(['A0', 'A1']));
     expect(referencedVertexIds(remaining)).not.toContain(asVertexId('A4'));
   });
+
+  it.each([
+    ['西側を先に', [-79, -61], [45, 63]],
+    ['東側を先に', [45, 63], [-79, -61]],
+  ] as const)('続けて 2 回取り除いて両端がつながっても、削らない隣の面と境の頂点を共有したままにする: %s', (_, first, second) => {
+    const old = face('A', [
+      ...[-180, -100, -20, 60, 140, -180].map((lon) => [lon, -25] as const),
+      ...[-180, 140, 60, -20, -100, -180].map((lon) => [lon, -45] as const),
+    ]);
+    const neighbour = (id: string, ids: readonly [string, string], [west, east]: readonly [number, number]) => {
+      const north = [[`${id}2`, east, -15], [`${id}3`, west, -15]] as const;
+      const own = old.points.filter(([v]) => ids.includes(v));
+      const f = (year: number, top: number) => ({
+        year, features: [leafOf(id, [...ids, `${id}2`, `${id}3`])], vertices: verts([...own, ...north.map(([v, lon]) => [v, lon, top] as const)]),
+      });
+      return hist(id, [f(1000, -15), f(1200, -10)]);
+    };
+    const start = project([oneYear(old), neighbour('W', ['A0', 'A1'], [-180, -100]), neighbour('E', ['A4', 'A5'], [140, -180])]);
+    const shared = (root: DomainRoot, id: string, year: number): number => {
+      const ids = (name: string) => referencedVertexIds(featureByIdAt(root, Y(year), asFeatureId(name))!);
+      return ids(id).filter((v) => ids('A').includes(v)).length;
+    };
+    const root = [first, second].reduce((before, [west, east], i) => {
+      const id = `B${String(i)}`;
+      return addKeeping(before, face(id, box(west, -50, east, -20)), id);
+    }, start);
+    expect(issues(root)).toEqual([]);
+    expect(worldAreaDeg2(landAt(reopen(root), 'A')!)).toBeCloseTo((360 - 36) * 20, 6);
+    for (const year of [1000, 1200]) {
+      for (const id of ['W', 'E']) {
+        expect(shared(root, id, year), `${id} ${String(year)}`).toBe(2);
+        expect(sameWorldLand(landAt(root, id, year)!, landAt(start, id, year)!)).toBe(true);
+      }
+    }
+  });
 });
 
 const CAP = OLD[0]![1];

@@ -1242,9 +1242,12 @@ interface CornerBefore {
  * ガイド §5.107）。d の輪が削りで丸ごと消え、e の角が別の輪の続きなら組にしない（2 つの輪が 1 点で接し、その点を別々の id で
  * 持つ形）。当てはまる d が 2 つ以上あるときも組にしない。
  *
- * 削る前から e だった角の続きも組にしない。これは角ごとに見る。面情報全体で「前から e を引いていたか」を見ると、点で接する
- * 飛び地の輪が e を引いているだけで、d を使うほかの面情報が付け替わらない。d が、同じダイアログで前の相手を削ったときに入った
+ * 削る前から e だった角の続きも組にしない。これは角の両側の辺ごとに見る。面情報全体で「前から e を引いていたか」を見ると、点で
+ * 接する飛び地の輪が e を引いているだけで、d を使うほかの面情報が付け替わらない。d が、同じダイアログで前の相手を削ったときに入った
  * 頂点でも、同じに扱う。
+ *
+ * 置き換わる先は、削る面が別の番号で同じ点に持っていた頂点のこともある。日付変更線の両側に 1 つずつ頂点を持つ帯は、
+ * 削った後に両側の片がつながると、片方の頂点だけが残る。残らなかったほうを共有していた面も付け替える（B665）。
  */
 function weldedCorners(
   adjust: LeafFeature,
@@ -1256,13 +1259,12 @@ function weldedCorners(
   const bodyOf = new Map(trimmedBodies.map((v) => [v.id, v]));
   const now = new Set(referencedVertexIds(trimmed));
   const partner = new Set(referencedVertexIds(priority));
-  // 削る前の角を座標の鍵で引けるようにする。削った形から消えた角（d の候補）と、相手の頂点で削る前から引いていた角
-  // （e が前から e だったかを見る）の両方。
+  const own = new Set(referencedVertexIds(adjust));
+  // 削る前の角を座標の鍵で引けるようにする。削った形から消えた角は d の候補で、残った角は、e が前から e だったかを見る。
   const cornersByKey = new Map<string, CornerBefore[]>();
   for (const ring of adjust.shape.rings) {
     const ids = ring.vertexIds;
     ids.forEach((id, j) => {
-      if (now.has(id) && !partner.has(id)) return;
       const body = getVertex(store, id);
       if (body === undefined) return;
       const sides = [ids[(j - 1 + ids.length) % ids.length]!, ids[(j + 1) % ids.length]!]
@@ -1283,7 +1285,7 @@ function weldedCorners(
   for (const ring of trimmed.shape.rings) {
     const ids = ring.vertexIds;
     ids.forEach((target, i) => {
-      if (!partner.has(target)) return;
+      if (!partner.has(target) && !own.has(target)) return;
       const body = bodyOf.get(target);
       if (body === undefined) return;
       const corners = cornersByKey.get(vertexCoordKey(body.coordinate));
@@ -1291,9 +1293,10 @@ function weldedCorners(
       const neighbours = [ids[(i - 1 + ids.length) % ids.length]!, ids[(i + 1) % ids.length]!]
         .map((n) => bodyOf.get(n))
         .filter((n): n is Vertex => n !== undefined);
-      const continuing = corners.filter((c) => neighbours.some((n) => continues(c, n)));
-      if (continuing.some((c) => c.id === target)) return;
-      const matched = new Set(continuing.filter((c) => !now.has(c.id)).map((c) => c.id));
+      // 前から e だった角の続きの辺は除き、残った辺が続いている d を探す。
+      const before = corners.filter((c) => c.id === target);
+      const joined = neighbours.filter((n) => !before.some((c) => continues(c, n)));
+      const matched = new Set(corners.filter((c) => !now.has(c.id) && joined.some((n) => continues(c, n))).map((c) => c.id));
       if (matched.size === 1) out.set([...matched][0]!, target);
     });
   }
