@@ -447,7 +447,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       return undefined;
     }
     return {
-      islands: islandRows.map((row, i) => ({ ...row, place: placeOf(outlines.islands[i]!, i, knifeState.result.islandPlaces ?? INITIAL_PLACES) })),
+      islands: islandRows.map((row, i) => ({ ...row, place: placeOf(outlines.islands[i]!, i, knifeState.result.islandPlaces ?? INITIAL_PLACES, knifeState.selectedIndex) })),
+      geometric: outlines.geometric === true,
       shownIsland: knifeState.shownIsland,
       onPlace: placeIsland,
       onShow: showIsland,

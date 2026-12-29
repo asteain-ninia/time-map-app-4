@@ -198,11 +198,11 @@ export interface ReparentToolControllerProps<S> {
   /**
    * **外から 3 択の板を開かせる要求**（素性欄の親欄の 3 ボタン。増分 7 の中身 3b）。
    *
-   * `nonce` が変わるたびに、`choice` の枝で板を開く ―― 同じ枝を続けて押しても開き直せる
-   * ように、値ではなく回数で駆動する。null なら何もしない。
+   * `nonce` が変わるたびに、その地物1件を対象にする。choice が null なら右クリックの単体操作で
+   * 道具だけを構え、それ以外は右の欄から指定された枝で板を開く。要求自体が null なら何もしない。
    */
   readonly openOptionsRequest?:
-    | { readonly nonce: number; readonly choice: ReparentChoice; readonly featureId: FeatureId }
+    | { readonly nonce: number; readonly choice: ReparentChoice | null; readonly featureId: FeatureId }
     | null
     | undefined;
   /**
@@ -265,6 +265,10 @@ export interface ReparentToolControllerProps<S> {
   readonly onTargetGone?: ((targetId: FeatureId) => void) | undefined;
 }
 
+function isExplicitSingleSource(source: ReparentTargetSource): boolean {
+  return source === REPARENT_TARGET_SOURCE.Property || source === REPARENT_TARGET_SOURCE.ContextMenu;
+}
+
 export function ReparentToolController<S>(
   props: ReparentToolControllerProps<S>,
 ): JSX.Element | null {
@@ -274,18 +278,18 @@ export function ReparentToolController<S>(
   const resolveRecordedFeatures = props.resolveRecordedFeatures;
   const resolveReservedIds = props.resolveReservedIds;
   const mapCameraInput = props.mapCameraInput ?? NOOP_MAP_CAMERA_INPUT;
-  // 右の欄から開いているあいだに見た印の組み合わせ。対象を外した（Escape・［選択を解除］）あと、
-  // 出所が右欄でなくなったことをきっかけに同じ印を対象へ引き継ぎ直すと、対象が印の地物へ自動的に
+  // 右の欄・右クリックから単体操作をしているあいだに見た印の組み合わせ。対象を外した（Escape・［選択を解除］）あと、
+  // 出所が単体操作でなくなったことをきっかけに同じ印を対象へ引き継ぎ直すと、対象が印の地物へ自動的に
   // 替わる。印の組み合わせが変わるか、ツールを選び直すまでは引き継がない。
-  const markedKeySeenFromPropertyRef = useRef<string | null>(null);
+  const markedKeySeenFromSingleRef = useRef<string | null>(null);
   const hostOnCommitted = props.onCommitted;
   const onCommitted = useCallback(
     (result: ProcessResult<S>, snapshot: AffiliationSnapshot, source: ReparentTargetSource) => {
-      // 右の欄からの確定が完了したら、見た印の組み合わせを破棄する。確定で選び直しへ戻るので、
+      // 単体操作の確定が完了したら、見た印の組み合わせを破棄する。確定で選び直しへ戻るので、
       // 残っている印がそのまま次の対象になる（Escape で対象を外したときとは違い、ここは作業の
       // 節目である）。
-      if (source === REPARENT_TARGET_SOURCE.Property) {
-        markedKeySeenFromPropertyRef.current = null;
+      if (isExplicitSingleSource(source)) {
+        markedKeySeenFromSingleRef.current = null;
       }
       (hostOnCommitted ?? NOOP_COMMITTED)(result, snapshot, source);
     },
@@ -425,20 +429,20 @@ export function ReparentToolController<S>(
   const targetSourceNow = reparent.targetSource;
   useEffect(() => {
     if (!isReparentActive) {
-      markedKeySeenFromPropertyRef.current = null;
+      markedKeySeenFromSingleRef.current = null;
       return;
     }
-    // 右の欄から 1 件だけを対象にしている間は、印を対象へ引き継がない（B385）。
-    // 印は印として残り、一覧で付け替えても対象は右欄の 1 件のまま。
-    if (targetSourceNow === REPARENT_TARGET_SOURCE.Property) {
-      markedKeySeenFromPropertyRef.current = markedKey;
+    // 右の欄・右クリックから 1 件だけを対象にしている間は、印を対象へ引き継がない（B385・B1119）。
+    // 印は印として残り、一覧で付け替えても対象は単体操作の 1 件のまま。
+    if (isExplicitSingleSource(targetSourceNow)) {
+      markedKeySeenFromSingleRef.current = markedKey;
       return;
     }
     if (markedIds === undefined) return;
-    if (markedKeySeenFromPropertyRef.current === markedKey) return;
-    // 印の組み合わせが変わったら、右の欄で見た組み合わせは不要になる。保持したままだと、印がその
+    if (markedKeySeenFromSingleRef.current === markedKey) return;
+    // 印の組み合わせが変わったら、単体操作で見た組み合わせは不要になる。保持したままだと、印がその
     // 組み合わせへ戻ったときに引き継ぎを止めてしまい、外した地物が対象に残る。
-    markedKeySeenFromPropertyRef.current = null;
+    markedKeySeenFromSingleRef.current = null;
     if (markedIds.length === 0) {
       // **印を全部外したら道具も対象を離す**（司令塔の決定 (6)）。逆ではない ――
       // 道具側の Escape では印を消さない（印は一覧のものだから）。
@@ -449,8 +453,7 @@ export function ReparentToolController<S>(
     // markedKey は配列の同一性ではなく中身で見る（一覧は毎回新しい配列を作る）。
   }, [isReparentActive, markedKey, targetSourceNow]);
 
-  // 素性欄の親欄から「この枝でダイアログを開く」要求（増分 7 の中身 3b）。対象はその地物 1 件だけを
-  // 出所 `property` で渡す（B385: 一覧の印は触らない）。
+  // 右の欄または右クリックから「この地物1件を対象にする」要求（B385・B1119）。一覧の印は触らない。
   const openOptionsRequest = props.openOptionsRequest ?? null;
   const lastOpenNonceRef = useRef<number>(-1);
   useEffect(() => {
@@ -458,7 +461,8 @@ export function ReparentToolController<S>(
     if (openOptionsRequest.nonce === lastOpenNonceRef.current) return;
     lastOpenNonceRef.current = openOptionsRequest.nonce;
     if (!isReparentActive) return;
-    setTargets([openOptionsRequest.featureId], REPARENT_TARGET_SOURCE.Property);
+    setTargets([openOptionsRequest.featureId], openOptionsRequest.choice === null
+      ? REPARENT_TARGET_SOURCE.ContextMenu : REPARENT_TARGET_SOURCE.Property);
     setOptionsChoice(openOptionsRequest.choice);
   }, [openOptionsRequest, isReparentActive, setTargets]);
 

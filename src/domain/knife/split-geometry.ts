@@ -89,6 +89,7 @@ import { arrangedPieces, cutSides, INITIAL_PLACES, largestFirst, splitResultOf, 
 import { SPLIT_REJECT_TEXT } from './messages';
 import { ringHasOneCellWidth } from './closed-split-width';
 import { interiorPoint } from './piece-summary';
+import { untouchedIslands } from './untouched-islands';
 import { divideByCirclingLine, divideCirclingFace, flatOneTurn, WORLD_SPLIT_FAILURE } from './split-world';
 
 // ---------------------------------------------------------------------------
@@ -2148,8 +2149,24 @@ export function executeSplit(
   store: VertexStore,
   line: KnifeLine,
 ): SplitResult | undefined {
+  return prepareSplit(target, store, line).result;
+}
+
+/** 同じ同期処理の中で検査した幾何結果をそのまま使う。 */
+export function prepareSplit(target: Feature, store: VertexStore, line: KnifeLine):
+  | { readonly check: Extract<SplitCheckResult, { status: typeof SPLIT_CHECK_STATUS.NotSplittable }>; readonly result: undefined }
+  | { readonly check: Extract<SplitCheckResult, { status: typeof SPLIT_CHECK_STATUS.Splittable }>; readonly result: SplitResult } {
   const check = checkSplittable(target, store, line);
-  if (check.status !== SPLIT_CHECK_STATUS.Splittable) return undefined;
+  if (check.status !== SPLIT_CHECK_STATUS.Splittable) return { check, result: undefined };
+  const result=splitFromCheck(target,store,check);
+  if(target.kind!==FEATURE_KIND.Leaf||line.kind!==KNIFE_LINE_KIND.Closed||line.points.some(isPole)) return {check,result};
+  const points=snapCutLine(unwrapRing([...line.points]),true);
+  const outlines=untouchedIslands(target,store,line,result,points);
+  const worldPreviewCenter=shapeCirclesWorld(target.shape)?(circlingCut(line)===null?ringLonExtentCenter(points):0):undefined;
+  return {check,result:outlines===undefined?result:{...result,outlines:{...outlines,...(worldPreviewCenter===undefined?{}:{worldPreviewCenter})},islandPlaces:INITIAL_PLACES}};
+}
+
+function splitFromCheck(target: Feature,store: VertexStore,check: Extract<SplitCheckResult, { status: typeof SPLIT_CHECK_STATUS.Splittable }>): SplitResult {
   // Mid-edge cut points are read off the pieces themselves (増分 8B の再手直し): every
   // new piece vertex lying on an original edge. Same seam-anchored system as
   // checkSplittable (R3): the reference is the target's outer-ring branch.
@@ -2262,3 +2279,6 @@ export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): nu
   const limit = Math.max(...areas) - equalAreaTolerance(areas);
   return areas.findIndex((area) => area >= limit);
 }
+
+/** 選択していないときの既定の継承先は、閉じた線では元の演算結果と同じ。 */
+export const defaultInheritorIndex = largestPieceIndex;

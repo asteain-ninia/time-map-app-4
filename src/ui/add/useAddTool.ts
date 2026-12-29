@@ -14,6 +14,10 @@ import {
   PARENT_UNSET,
   UNDO_RESULT,
   assembleAddProposal,
+  draftLookupCoordinates,
+  joinedFaceShape,
+  chosenParentOf,
+  parentSelectableFor,
   canCircleWorld,
   canConfirm,
   circleWorld,
@@ -57,6 +61,9 @@ import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
+import { croppedProposal, cropToParent } from '../../domain/add/crop';
+import type { WorldArea } from '../../domain/world-ring/world-ring';
+import type { AddSnapPorts } from './snap-ports';
 import { typedFieldsOf, type TypedFields } from './add-draft-store';
 import { ADD_STRINGS, ADD_TEXT, shapeRejectionMessage } from './strings';
 import { withReportHint } from '../strings';
@@ -67,6 +74,7 @@ export interface AddCommittedInfo {
   readonly sharedVertexCount: number;
   /** 左右の端がつながる面を、一周の輪郭に書き直したか（B665）。 */
   readonly endsJoined: boolean;
+  readonly cropped?: true;
 }
 
 // --- The U13 adapter (the layer-crossing contract; 教訓 5.33) ----------------
@@ -100,6 +108,9 @@ export type AddPhase = (typeof ADD_PHASE)[keyof typeof ADD_PHASE];
 // --- Hook options -----------------------------------------------------------
 
 export interface UseAddToolOptions<S> {
+  readonly parentCandidates?: readonly ParentCandidate[] | undefined;
+  readonly facesContaining?: AddSnapPorts['facesContaining'] | undefined;
+  readonly parentLand?: AddSnapPorts['parentLand'] | undefined;
   /** The current timeline time = the anchor start (教訓 5.15 / 5.16). */
   readonly currentTime: TimePoint;
   /** The project grid spacing (FR-13) for grid snap. */
@@ -225,6 +236,8 @@ export interface UseAddToolState {
   readonly session: AddSession | null;
   /** The confirmed shape draft awaiting save (phase PropertyForm), else null. */
   readonly draft: ShapeDraft | null;
+  readonly defaultParentId: FeatureId | null;
+  readonly croppedArea: WorldArea | undefined;
   /** The Japanese rejection message (phase Rejected), else null. */
   readonly message: string | null;
   /** {@link message} が断りか。上位領域の内側だと知らせる案内（まだ何も断っていない）だけが false。 */
@@ -329,6 +342,9 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     resolveProximity,
     terminalsAt,
     vertexBodyOf,
+    parentCandidates,
+    facesContaining,
+    parentLand,
   } = options;
 
   const [session, setSession] = useState<AddSession | null>(null);
@@ -563,6 +579,10 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
 
   const chooseParent = useCallback((parent: ParentSelection, byUser = false) => {
     parentChosenByUserRef.current = byUser;
+    if (byUser && phaseRef.current === ADD_PHASE.PropertyForm) {
+      setMessage(null);
+      setMessageSticky(false);
+    }
     setSession((current) => (current === null ? current : setParentSelection(current, parent)));
   }, []);
 
@@ -595,6 +615,24 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     });
   }, []);
 
+  // 置いた点をすべて含み、土地が重なる面のうち選べるいちばん内側のもの。
+  // 一周の輪郭は点だけでは土地の側を決められない。左右の端をつないだ面は描いた土地で判定できる。
+  const defaultParentId = useMemo(() => {
+    if (draft === null || !parentSelectableFor(draft.kind) || facesContaining === undefined) return null;
+    if (draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined && draft.joinedHoles === undefined) return null;
+    const known = new Set((parentCandidates ?? []).map((c) => c.featureId));
+    return facesContaining(draftLookupCoordinates(draft), joinedFaceShape(draft)).find((id) => known.has(id)) ?? null;
+  }, [parentCandidates, facesContaining, draft]);
+
+  // 持ち越した選択を含め、描いた所の上位領域以外を選んだら元の形を使う。
+  const selected = session === null ? undefined : chosenParentOf(session.parent);
+  const crop = useMemo(() => {
+    if (draft === null || defaultParentId === null || selected !== defaultParentId || parentLand === undefined) return undefined;
+    return cropToParent(draft, parentLand(defaultParentId));
+  }, [draft, defaultParentId, selected, parentLand, parentCandidates]);
+  const cropMessage = crop?.kind === 'empty' ? ADD_STRINGS.noParentLand
+    : crop?.kind === 'failed' ? ADD_STRINGS.cropFailed : null;
+
   // SAVE trigger (教訓 5.7): assemble the indivisible proposal and run U13. Branch
   // on the discriminated result (受け入れ基準 2).
   const save = useCallback(
@@ -604,9 +642,10 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       if (current === null || confirmedDraft === null || saveRun.current !== null) return;
       if (startProcessWithProgress !== undefined && (sessionRef.current !== current ||
         draftRef.current !== confirmedDraft || phaseRef.current !== ADD_PHASE.PropertyForm)) return;
+      if (crop !== undefined && crop.kind !== 'cropped') return;
       // 包含は親選択の既定値を決める材料で、所属の必須条件ではない。
       // 集約の実領域は子の和なので、離れた下位領域の保存を妨げない。
-      const proposal = assembleAddProposal({
+      const original = assembleAddProposal({
         draft: vertexBodyOf === undefined ? confirmedDraft : withLiveShares(confirmedDraft, vertexBodyOf),
         properties,
         parent: current.parent,
@@ -614,6 +653,13 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         ids,
         nextRingId,
       });
+      const proposal = crop === undefined ? original
+        : croppedProposal(original, crop.area, { nextVertexId: ids.nextVertexId, nextRingId });
+      if (proposal === undefined) {
+        setMessage(ADD_STRINGS.cropFailed);
+        setMessageSticky(true);
+        return;
+      }
       // 止まった・断られたときに点を打つ局面へ戻れるよう、渡された入力を覚える（B491）。
       const typed: AddCarriedFields = {
         ...typedFieldsOf(properties),
@@ -627,6 +673,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
             onCommitted(result, proposal.featureId, {
               sharedVertexCount: proposal.snapshot.sharedCandidateIds.size,
               endsJoined: proposal.snapshot.endsJoined === true,
+              ...(proposal.snapshot.cropped ? { cropped: true } : {}),
             });
             discard();
             break;
@@ -677,6 +724,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     [
       session,
       draft,
+      crop,
       currentTime,
       ids,
       nextRingId,
@@ -726,8 +774,10 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     phase,
     session,
     draft,
-    message,
-    messageIsRefusal: message !== null && (messageSticky || !hoverIsGuide),
+    defaultParentId,
+    croppedArea: crop?.kind === 'cropped' ? crop.area : crop === undefined ? undefined : [],
+    message: cropMessage ?? message,
+    messageIsRefusal: cropMessage !== null || (message !== null && (messageSticky || !hoverIsGuide)),
     canComplete,
     saving,
     progress,

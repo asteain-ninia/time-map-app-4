@@ -67,11 +67,11 @@ import type { StoreApi } from 'zustand/vanilla';
 import { resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { PaletteThemeId } from '../../domain/coloring';
-import { FEATURE_KIND, type Feature } from '../../domain/feature';
+import type { Feature } from '../../domain/feature';
 import type { OriginEvent } from '../../domain/feature-origin';
 import { existenceIntervals } from '../../domain/hierarchy/existence';
 import { stringTupleKey, type AnchorId, type FeatureId } from '../../domain/ids';
-import { ownerLookupFromMap, type VertexOwnerLookup } from '../../domain/selection';
+import type { VertexOwnerLookup } from '../../domain/selection';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare as compareNormalizedTime } from '../../domain/time/normalized';
 import { dissolvedStayIn } from '../../domain/affiliation/dissolved-direct-domain';
@@ -88,22 +88,15 @@ import { useRowTimeMove } from '../timeline/useRowTimeMove';
 import { DELETE_TARGET_KIND } from '../../domain/deletion';
 import type { OutlineState } from '../../domain/world-ring/circling-shape';
 
-import { anchorRowsOf, type AnchorRow } from './anchor-diff';
-import { absentStateText, existenceLabelOf, upcomingEndText } from './existence-label';
-import { parentNameOf, shownFeatureName } from './derived-values';
-import { originText } from './origin-text';
+import { existenceLabelOf, upcomingEndText } from './existence-label';
+import { shownFeatureName } from './derived-values';
 import { OriginRow } from './OriginRow';
 import { useNamedOverlayRegistry } from '../a11y/index';
 
 import { AnchorSection, type IntervalEditorSignal } from './AnchorSection';
 import type { AnchorStartEditStore } from './anchor-start-edit';
 import { BasicInfoForm } from './BasicInfoForm';
-import {
-  absenceKindOf,
-  existenceStatusAt,
-  featureSnapshotNear,
-  type ExistenceStatus,
-} from './existence-status';
+import { absenceKindOf } from './existence-status';
 import { DeleteFeatureButton } from './DeleteFeatureButton';
 import type { DeleteImpactView } from './delete-impact';
 import { DetailDocumentSection } from './DetailDocumentSection';
@@ -111,9 +104,9 @@ import type {
   AnchorIntervalEditDispatch,
   AnchorIntervalEditIntent,
   AnchorSeriesLookup,
+  CreatedAnchorSelection,
   EditDispatch,
   FeatureLookup,
-  GoverningAnchorSeries,
   ImmediateIntervalIntent,
   PropertyEditIntent,
   PropertyEditValues,
@@ -145,10 +138,11 @@ import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureK
 import type { DeselectApproval, DraftChangeGuard, PropertyDraftStatusStore, SettingsDraftProbe } from './draft-status';
 import type { OutlineEdit } from './outline-text';
 import { usePanelScroll } from './usePanelScroll';
+import { usePropertyReadModel } from './usePropertyReadModel';
+import { usePropertySaveMessage } from './usePropertySaveMessage';
 import {
   DISPLAY_KIND,
   decideDisplay,
-  targetFeatureIdOf,
 } from './selection-display';
 
 export interface PropertyPanelProps<S> {
@@ -202,6 +196,7 @@ export interface PropertyPanelProps<S> {
    * そこで 1 回だけ行われる、教訓 5.13 / 5.30）。未配線ならボタンを出さない。
    */
   readonly onCreateAnchorHere?: (featureId: FeatureId) => void;
+  readonly createdAnchorSelection?: CreatedAnchorSelection | null;
   /** 選んでいる歴史の錨に、ほかの錨の項目を写す確認画面を開くコールバック。未設定ならボタンを出さない。 */
   readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
   /**
@@ -272,6 +267,8 @@ interface DraftOrigin {
   readonly then?: ((discard: () => void) => boolean | void) | undefined;
   /** 真なら、続ける手が通ったときだけ入力を捨てる（断られたら入力を残す。B423）。 */
   readonly keepDraftIfRefused?: boolean | undefined;
+  /** 範囲を補正する前の確認。取りやめても入力の時点へ移動せず、いまの場所で続ける。 */
+  readonly keepInPlace?: boolean | undefined;
   /** 返事の時点で確認する。偽なら入力を残し、続ける手も走らせない。 */
   readonly validateBeforeDiscard?: (() => boolean) | undefined;
   /** ［元の場所に戻る］と答えたときに走らせる手。 */
@@ -363,167 +360,39 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   /** 本文（見出しと保存の列のあいだ）。ふだんはここがスクロールする。 */
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
-  // Raw selection inputs (教訓 5.10): each is read from the store's mirror of
-  // U22's truth. The display judgment evaluates these raw values directly.
-  const activeFeatureId = useStore(store, (s) => s.selection.activeFeature);
-  const vertexIds = useStore(store, (s) => s.selection.vertexIds);
-  const mode = useStore(store, (s) => s.mode);
-  const currentTime = useStore(store, (s) => s.currentTime);
-  const timelineMin = useStore(store, (s) => s.timelineMin);
-  const timelineMax = useStore(store, (s) => s.timelineMax);
-  const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
-  // The committed domain root (F1). Subscribed here so the panel re-renders on a
-  // committed-domain swap AND so the memos below can key on it — an edit swaps the
-  // root but leaves the selection + the current time unchanged, and the production
-  // lookups have a STABLE identity across that swap (教訓 5.5).
-  const domain = useStore(store, (s) => s.domain);
-
-  const ownerLookup = useMemo(
-    () => props.ownerLookup ?? ownerLookupFromMap(new Map()),
-    [props.ownerLookup],
-  );
-
-  const decision = useMemo(
-    () => decideDisplay({ activeFeatureId, vertexIds, ownerLookup }),
-    [activeFeatureId, vertexIds, ownerLookup],
-  );
-
-  const targetFeatureId = targetFeatureIdOf(decision);
-
-  // Memoize the resolved feature by the target feature ID (教訓 5.2 / 5.12), with
-  // `currentTime` AND `domain` as deps: the production FeatureLookup resolves
-  // `featuresAt(getRoot(), getTime())` but its object identity is stable across both
-  // a time move and a committed-domain swap, so without these deps the panel froze
-  // at the selection-time snapshot (bughunt 第12波 #1 / A9 = BH1-01).
-  const feature = useMemo(
-    () => (targetFeatureId !== null ? featureLookup.featureAt(targetFeatureId) : null),
-    [featureLookup, targetFeatureId, currentTime, domain],
-  );
-
-  // その地物の歴史の錨（自分の系列。記録の置き場は下位領域も自分の系列だけ＝技術方針 §6.15）。`domain` が
-  // 依存配列に含まれるのは上と同じ理由（存続期間の編集は根を差し替えるが、選択も時刻も変更しない。教訓
-  // 5.5）。
-  const ownSeries = useMemo<AnchorSeries | null>(
-    () => (targetFeatureId !== null ? anchorLookup.anchorSeriesOf(targetFeatureId) : null),
-    [anchorLookup, targetFeatureId, domain],
-  );
-
-  // 保存の行き先の判定に使う系列と、その年の錨の規模（設計書 §C.6 / 裁定 §N-15）。ホストが
-  // コールバックを設定していなければ自分の系列で代用し、規模は示さない（honest stub）。
-  const governing = useMemo<GoverningAnchorSeries | null>(() => {
-    if (targetFeatureId === null) return null;
-    const resolved = anchorLookup.governingSeriesOf?.(targetFeatureId, currentTime) ?? null;
-    if (resolved !== null) return resolved;
-    if (ownSeries === null) return null;
-    return { series: ownSeries, effectiveSize: null };
-  }, [anchorLookup, targetFeatureId, currentTime, domain, ownSeries]);
-
-  // 錨の一覧に出す系列。**キーは `governing` ではなく `governing.series`**（2026-09-07、増分 6 の
-  // 実測で判明）。`governingSeriesOf(featureId, currentTime)` は **時刻を引数に取る**ので毎回新しい
-  // オブジェクトを返す。オブジェクトをキーにすると、時刻を動かすだけで下の行の組み立てが走る。中の
-  // `series` はドメインが差し替わったときだけ新しい参照になるので、そちらをキーにする。実測: 5 万錨を
-  // 選んだまま 1 年送ると 1 フレームが 3ms → 31ms になっていた。
-  const governingSeries = governing?.series ?? null;
-  const displaySeries = useMemo<AnchorSeries | null>(
-    () => governingSeries ?? ownSeries,
-    [governingSeries, ownSeries],
-  );
-  // 存在する区間の索引（記録 1 式ごと。地図・一覧と同じ読み取り処理）。集約地物の存在は下位領域の歴史の錨で
-  // 決まるため、キーは自分の系列ではなく `domain` とする（下位領域を終わらせただけでも見出しと「続く」の行が
-  // 変わる）。地物を選んでいないあいだは参照しない（確定のたびに索引を作らない）。
-  const hasTarget = targetFeatureId !== null;
-  const existenceIndex = useMemo(
-    () => (hasTarget ? anchorLookup.existenceIndex() : null),
-    [anchorLookup, domain, hasTarget],
-  );
-  // **いま見ている年に、選んでいる地物がどういう状態か**（司令塔の決定 (12) / 設計適合
-  // 指摘 5・GPT #5・バグ狩り 2-3）。終わらせた年（以後）に選択を保ったまま「○○年で
-  // 終わっています」と読めるようにする。時刻レールの見出しも同じ 1 本から決める。
-  const existence = useMemo<ExistenceStatus>(
-    () => existenceStatusAt(existenceIndex, targetFeatureId, currentTime),
-    [existenceIndex, targetFeatureId, currentTime],
-  );
-  /** 存在しない年に、理由を言う文（存在する年・状態が分からないときは null）。 */
-  const absentState = useMemo(() => absentStateText(existence), [existence]);
-  /** 居ない年に見出しへ出す名前（その年より前の最後の姿、無ければ最初の姿）。 */
-  const absentName = useMemo<string | null>(() => {
-    if (feature !== null) return null;
-    const found = featureSnapshotNear(displaySeries, targetFeatureId, currentTime, calendar);
-    return found === undefined ? null : shownFeatureName(found);
-  }, [feature, displaySeries, targetFeatureId, currentTime, calendar]);
-
-  const anchorRows = useMemo<readonly AnchorRow[]>(() => {
-    if (displaySeries === null || targetFeatureId === null) return [];
-    return anchorRowsOf(displaySeries.entries);
-  }, [displaySeries, targetFeatureId]);
-
-  // FR-20 / FR-35: the DERIVED area (km²). KEYED TO THE TARGET ID, NOT the resolved
-  // `feature` OBJECT, so a structural edit that keeps the id still re-derives (教訓 5.3).
-  const { resolveAreaKm2 } = props;
-  const areaKm2 = useMemo<number | undefined>(() => {
-    if (targetFeatureId === null || resolveAreaKm2 === undefined) return undefined;
-    return resolveAreaKm2(targetFeatureId);
-  }, [targetFeatureId, resolveAreaKm2]);
-
-  // FR-19 must（G-1 / R1）: 線の長さ。面積とまったく同じ鍵（対象 id ＋ ホストの
-  // 解決関数の参照）で memo する。
-  //
-  // **線のときだけ呼ぶ。** 面や点でも呼ぶと、長さの解決が毎回もう 1 回
-  // `featuresAt`（O(履歴 × 錨)）を走らせる ―― 面積の側が「1 回だけ」を守っている
-  // 意味が無くなる（`SidebarContent.test.tsx` の「featuresAt を 1 回だけ」が
-  // これを固定している）。線かどうかは既に解決済みの `feature` から分かる。
-  const { resolveLengthKm } = props;
-  const isLine = feature !== null && feature.kind === FEATURE_KIND.Line;
-  const lengthKm = useMemo<number | undefined>(() => {
-    if (targetFeatureId === null || resolveLengthKm === undefined || !isLine) {
-      return undefined;
-    }
-    return resolveLengthKm(targetFeatureId);
-  }, [targetFeatureId, resolveLengthKm, isLine]);
-
-  const { resolveOutline, onEditOutline } = props;
-  const outline = useMemo(
-    () => (targetFeatureId === null ? undefined : resolveOutline?.(targetFeatureId)),
-    [targetFeatureId, resolveOutline],
-  );
-
-  const { resolveOrigins } = props;
-  const originLines = useMemo(
-    () => (targetFeatureId === null ? [] : (resolveOrigins?.(targetFeatureId) ?? []).map(originText)),
-    [targetFeatureId, resolveOrigins],
-  );
-
-  /**
-   * 上位領域（親）の表示名（`docs/実装済み.md` の B27 / 設計書 §C.6）。**取得できないときは
-   * `undefined`** にして行ごと表示しない。無い値を捏造しない（honest absence）。
-   */
-  const parentName = useMemo<string | null | undefined>(() => {
-    if (feature === null) return undefined;
-    return parentNameOf(feature, featureLookup.featureAt);
-  }, [feature, featureLookup, currentTime, domain]);
-
-  /**
-   * 錨表の差分の文が「親が変わった」を出すときの代替の参照先（バグ狩り #5）。錨の
-   * スナップショットから取得できなかったときだけ、**親欄と同じ参照元**（根の live-lookup）で取得し
-   * 直す。所属を変えた直後の新しい親は、移した地物の錨には含まれていないので「別の地物」と
-   * 出ていた。
-   */
-  const resolveParentName = useCallback(
-    (featureId: FeatureId): string | null => {
-      const f = featureLookup.featureAt(featureId);
-      return f === null ? null : shownFeatureName(f);
-    },
-    [featureLookup],
-  );
+  const reading = usePropertyReadModel(props);
+  const {
+    mode, currentTime, timelineMin, timelineMax, projectLoadNonce, domain,
+    decision, targetFeatureId, feature, ownSeries, governing, displaySeries, existenceIndex,
+    existence, absentState, absentName, anchorRows,
+    areaKm2, lengthKm, outline, originLines, parentName, resolveParentName,
+  } = reading;
+  const { onEditOutline } = props;
 
   // The edit-target anchor is local UI文脈 (教訓 5.4). Keyed by feature so it is
   // discarded when the target feature changes (教訓 5.2).
-  const [selectedAnchorId, setSelectedAnchorId] = useState<AnchorId | null>(null);
+  const [storedAnchorId, setSelectedAnchorId] = useState<AnchorId | null>(null);
   const [anchorKey, setAnchorKey] = useState<FeatureId | null>(null);
-  if (anchorKey !== targetFeatureId) {
-    setAnchorKey(targetFeatureId);
-    setSelectedAnchorId(null);
-  }
+  const creation = props.createdAnchorSelection ?? null;
+  const [seenCreation, setSeenCreation] = useState<CreatedAnchorSelection | null>(null);
+  const storedAnchorExists = useMemo(
+    () => storedAnchorId !== null && displaySeries?.entries.some((entry) => entry.anchor.id === storedAnchorId) === true,
+    [displaySeries, storedAnchorId],
+  );
+  // 明示的に古い錨を選んでいた場合だけ、作成確定の合図で選び直す。もともと実効錨に追従していたなら、
+  // 作った時点では新しい錨に追従しており、以後の年移動も追従し続ける（B591）。
+  // 合図は一度だけ、対象と時点が同じで実在する錨に限って使う。
+  // 時点を動かすだけなら明示選択は残す。消えた錨の選択は忘れ、Undo で番号が戻っても復活させない。
+  const retainedId = anchorKey === targetFeatureId && storedAnchorExists ? storedAnchorId : null;
+  const createdId = retainedId !== null && creation !== null && creation !== seenCreation &&
+    creation.featureId === targetFeatureId && creation.projectLoadNonce === projectLoadNonce &&
+    compareNormalizedTime(creation.at, currentTime, calendar) === 0 &&
+    displaySeries?.entries.some((entry) => entry.anchor.id === creation.anchorId) === true
+      ? creation.anchorId : null;
+  const selectedAnchorId = createdId ?? retainedId;
+  if (seenCreation !== creation) setSeenCreation(creation);
+  if (anchorKey !== targetFeatureId) setAnchorKey(targetFeatureId);
+  if (storedAnchorId !== selectedAnchorId) setSelectedAnchorId(selectedAnchorId);
 
   // 錨表で目立たせる錨: 利用者が明示的に選んだもの、無ければ現在時刻で実効なもの。
   // **編集時刻はこれではなく現在時刻である**（増分 2）。ここは「どの行に印を付けるか」
@@ -657,27 +526,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // で上書きされる。
   const [autoColorWentManual, setAutoColorWentManual] = useState(false);
   const markAutoColorWentManual = useCallback(() => setAutoColorWentManual(true), []);
-  // 教訓 5.12: the save-failure / validation message is dedicated state. It is
-  // cleared by ONLY four契機 — a same-operation re-save attempt, an explicit
-  // dismiss, a妥当値での再保存成功, or 別の書類の読み込み・新規作成（B534）.
-  // 値を箱に入れるのは、同じ文で続けて断られたときも、文の所まで送り直すため（B735）。
-  const [messageBox, setMessageBox] = useState<{ readonly text: string } | null>(null);
-  const message = messageBox?.text ?? null;
-  const setMessage = useCallback((text: string | null): void => setMessageBox(text === null ? null : { text }), []);
-  useEffect(() => setMessage(null), [setMessage, projectLoadNonce]);
-  // 高さの低いウィンドウでは、メッセージが増えた分だけ保存欄が表示範囲の外へ出ることがある。メッセージを
-  // 表示したときに、その位置までスクロールする。
-  const messageRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (messageBox !== null) messageRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [messageBox]);
-  /** ［この錨を削除］の断り。取り下げるのは自分が出した文だけにし、保存の断りは残す。 */
-  const deleteRefusalRef = useRef<string | null>(null);
-  const showDeleteRefusal = useCallback((text: string | null): void => {
-    const shown = deleteRefusalRef.current;
-    deleteRefusalRef.current = text;
-    setMessageBox((current) => (text !== null ? { text } : current?.text === shown ? null : current));
-  }, []);
+  const { message, setMessage, messageRef, showDeleteRefusal } = usePropertySaveMessage(projectLoadNonce);
   // N-04: 打ちかけを捨てる前の確認。null なら確認は出ていない。
   const [pendingDiscard, setPendingDiscard] = useState<DraftOrigin | null>(null);
   // ［元の場所に戻る］と答えた戻り先。戻った最初の描画で、入力をいまの確定値の上へ移す。
@@ -717,7 +566,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    * 変更された欄をすべて返す。
    */
   const lostOnReturn = useMemo(() => {
-    if (pendingDiscard === null) return [];
+    if (pendingDiscard === null || pendingDiscard.keepInPlace) return [];
     const series = anchorLookup.anchorSeriesOf(pendingDiscard.featureId);
     const anchorId = propertyEditorAnchorId(series, pendingDiscard.selectedAnchorId, pendingDiscard.time, calendar);
     return anchorId === draft.interval?.anchorId
@@ -1037,6 +886,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         ...seed.origin,
         then: proceed,
         keepDraftIfRefused: options?.keepDraftIfRefused,
+        keepInPlace: options?.keepInPlace,
         validateBeforeDiscard: options?.validateBeforeDiscard,
         onKept: options?.onKept,
       });
@@ -1064,6 +914,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    */
   // 戻り先の時点を引ける口があれば、別の時点でも判定する（B156）。無ければ同じ時点だけ。
   const returnTime = pendingDiscard?.time;
+  // B1122: 不在年でも自分の錨があれば戻れるが、全期間の記録が消えた地物には戻れない。
+  const absentRecordGone = pendingDiscard?.absent === true &&
+    !anchorLookup.anchorSeriesOf(pendingDiscard.featureId)?.entries.length;
   const keepUnavailable =
     pendingDiscard === null || returnTime === undefined || pendingDiscard.absent
       ? false
@@ -1074,15 +927,16 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           compareNormalizedTime(returnTime, currentTime, calendar) === 0;
   const originOutsideTimeline = returnTime !== undefined &&
     clampToRange(returnTime, timelineMin, timelineMax, calendar) !== returnTime;
-  const keepInPlace = pendingDiscard?.deselectApproval !== undefined;
+  const keepInPlace = pendingDiscard?.deselectApproval !== undefined || pendingDiscard?.keepInPlace === true;
   // 入力途中にプロジェクトを開き直したら、戻り先はもう存在しない（B32）。新しいプロジェクトに同じ
   // id の地物があっても、それは入力していた地物ではない。
   const projectLoadedSinceDraft =
     pendingDiscard !== null && pendingDiscard.projectLoadNonce !== projectLoadNonce;
   const keepUnavailableReason = projectLoadedSinceDraft
     ? PROPERTY_STRINGS.draftDiscardKeepProjectLoaded
-    : keepInPlace ? null : keepUnavailable
-      ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
+    : keepInPlace ? null : absentRecordGone
+      ? PROPERTY_STRINGS.draftDiscardKeepRecordGone
+      : keepUnavailable ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
       : originOutsideTimeline ? PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline : null;
 
   /** 打ちかけを続けるために、打っていた場所へ戻る。 */
@@ -1092,7 +946,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     // 存続期間の欄を開こうとして年を移した途中なら、開くのもやめる。
     setIntervalEditorSignal(null);
     origin?.onKept?.();
-    if (origin === null || origin.projectLoadNonce !== projectLoadNonce) return;
+    if (origin === null || origin.projectLoadNonce !== projectLoadNonce || origin.keepInPlace) return;
     setResuming(origin);
     if (returnTime === undefined || origin.deselectApproval !== undefined) return;
     (onMoveTime ?? store.getState().setCurrentTime)(returnTime, TIME_CHANGE_SOURCE.AnchorSync, () => {

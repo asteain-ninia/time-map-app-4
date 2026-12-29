@@ -10,6 +10,8 @@ import { timePointYearMonthDay } from '../../domain/time/time-point';
 import {
   buildEditIntent,
   isNoOpEdit,
+  propertyValuesEqual,
+  sameTextValues,
   rebasePropertyValues,
   valuesFromFeature,
 } from './edit-intent';
@@ -31,6 +33,19 @@ describe('edit-intent (教訓 5.24 / 5.15)', () => {
       ...to, name: '入力中', fillOpacity: 0.5, borderColor: '#666666',
     });
     expect(rebasePropertyValues(from, from, to)).toEqual(to);
+  });
+
+  it('B1123: 種別・参照名の前後だけの空白は保存されず、再基準化で古い値を復活させない', () => {
+    const from = { ...valuesFromFeature(feature), kindLabel: '州', referenceName: '出典' };
+    const draft = { ...from, kindLabel: ' 州 ', referenceName: '出典　' };
+    expect(propertyValuesEqual(from, draft)).toBe(true);
+    expect(sameTextValues(from, draft)).toBe(false); // 文字の履歴では生の文字を比べる。
+    const to = { ...from, kindLabel: '国', referenceName: '新しい出典' };
+    expect(rebasePropertyValues({ ...draft, name: '入力' }, from, to)).toEqual({ ...to, name: '入力' });
+    expect(propertyValuesEqual(from, { ...from, name: from.name + ' ' })).toBe(false);
+    expect(propertyValuesEqual(from, { ...from, detailDocument: ' ' })).toBe(false);
+    expect(propertyValuesEqual(from, { ...from, kindLabel: '' })).toBe(false);
+    expect(propertyValuesEqual(from, { ...from, referenceName: '別の出典' })).toBe(false);
   });
 
   it('valuesFromFeature projects every basic + color field', () => {

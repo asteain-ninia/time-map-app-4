@@ -20,7 +20,7 @@
 // プリセットを代わりの値として使う（既存規約 読込失敗→プリセット）。
 // フレームワーク非依存の純粋なバイト解析であり、DOM を使わずに node 上で単体テストできる。
 
-import { validateImageDescriptor, MAX_BASE_MAP_IMAGE_BYTES } from '../../domain/basemap/index';
+import { validateImageDescriptor, MAX_BASE_MAP_IMAGE_BYTES, fitsBaseMapPixelLimit } from '../../domain/basemap/index';
 
 /**
  * 許容されるベースマップ画像ファイルサイズの上限（バイト数、64 MB）。この検査とメインプロセス側の
@@ -37,7 +37,7 @@ export { MAX_BASE_MAP_IMAGE_BYTES };
  * で約 2 GB）を通してしまうため、総ピクセル数の上限によって、軸ごとの上限では防げないデコード爆弾を
  * 防ぐ。
  */
-export const MAX_BASE_MAP_IMAGE_PIXELS = 16384 * 8192;
+export { MAX_BASE_MAP_IMAGE_PIXELS } from '../../domain/basemap/index';
 
 /** 検査がバイト列を拒否した理由（テスト可能な判定結果。UI 上には表示しない）。 */
 export const BASE_MAP_IMAGE_REJECTION = {
@@ -177,7 +177,7 @@ function checkedDimensions(
   if (!validated.ok) {
     return { ok: false, reason: BASE_MAP_IMAGE_REJECTION.BadDimensions };
   }
-  if (dims.widthPx * dims.heightPx > MAX_BASE_MAP_IMAGE_PIXELS) {
+  if (!fitsBaseMapPixelLimit(dims.widthPx, dims.heightPx)) {
     return { ok: false, reason: BASE_MAP_IMAGE_REJECTION.BadDimensions };
   }
   return { ok: true, mimeType, widthPx: dims.widthPx, heightPx: dims.heightPx };

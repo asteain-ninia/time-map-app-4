@@ -36,6 +36,7 @@ import {
   revalidateAfterEdit,
   toggleVertex,
   withActiveFeature,
+  selectActiveFeature,
   withoutVertexSet,
 } from '../../domain/selection';
 import {
@@ -1628,31 +1629,8 @@ export function createSessionStore<S>(
 
     // -- selection (every mutation flows through U22's truth + builders) ------
     setActiveFeature(featureId) {
-      // 第10波 #2: setActiveFeature is called DIRECTLY by the panel / detail /
-      // search / help-tools promotion paths (SidebarContent / App / HelpTools
-      // Controller) — bypassing the U22 reducer's FeatureBody branch and
-      // promoteHitToSelection, both of which掃除 the vertex set. If we only
-      // re-applied withActiveFeature here, a vertex selection owned by a
-      // DIFFERENT feature would linger, and runEditDelete reads vertexOwner /
-      // vertexIds FIRST — so picking feature A from a panel while a vertex of
-      // feature B is still selected, then pressing Delete, would delete B's
-      // vertex (a feature the user did NOT pick). We heal the asymmetry ONCE at
-      // this single setter (the callers stay untouched): when the new active
-      // feature is NOT the current vertex owner we ALSO run U22's withoutVertex
-      // Set (re-using the same rule the reducer applies, 単一真実源 — we
-      // re-implement nothing). Re-selecting the SAME feature (activeFeature ==
-      // owner) PRESERVES the vertex selection so a panel re-click of the owner
-      // does not wipe a live vertex edit. Keying off the vertex OWNER (not the
-      // previous activeFeature) also heals a stale activeFeature=A / vertexOwner=B
-      // 食い違い. The reArmActiveTool restoreSelection path does not go through
-      // here, so it is unaffected.
-      const s = get();
-      const withFeature = withActiveFeature(s.selection, featureId);
-      const cleaned =
-        featureId !== s.selection.vertexOwner
-          ? withoutVertexSet(withFeature)
-          : withFeature;
-      set(selectionPatch(cleaned));
+      // 第10波 #2・明示された次の操作対象への昇格と同じ扱い。別の所有者の頂点を Delete の対象に残さない。
+      set(selectionPatch(selectActiveFeature(get().selection, featureId)));
     },
 
     replaceVertexSelection(ownerFeatureId, vertexIds) {

@@ -1031,6 +1031,19 @@ describe('保存とバックアップ（増分 8D）', () => {
     await waitFor(() => expect(port.writes).toEqual([{ backupGenerations: 5 }]));
   });
 
+  it.each(['1','0','-1','2.5'])('第247 G4: 範囲外/整数でない世代数 %s は削除を予告しない',async value=>{
+    const port=fakePort({}, {basis:'none'});
+    await openBackupTab(port);
+    fireEvent.change(screen.getByTestId('settings-backup-generations'),{target:{value}});
+    expect(screen.queryByTestId('settings-backup-shrink-preview')).toBeNull();
+    expect(screen.queryByTestId('settings-backup-shrink-generic')).toBeNull();
+    fireEvent.click(screen.getByTestId('settings-backup-apply'));
+    await waitFor(()=>expect(screen.getByTestId('settings-backup-generations-error')).toBeInTheDocument());
+    expect(port.writes).toEqual([]);
+    fireEvent.change(screen.getByTestId('settings-backup-generations'),{target:{value:'2'}});
+    expect(screen.getByTestId('settings-backup-shrink-generic')).toBeInTheDocument();
+  });
+
   it('上げたときは確認を挟まない', async () => {
     const port = fakePort({}, { basis: 'none' });
     await openBackupTab(port);

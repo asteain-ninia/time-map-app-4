@@ -47,6 +47,7 @@ export const APP_STRINGS = {
   addedWithSharedVertices: (count: number): string => `地物を追加しました${sharedVerticesNote(count)}`,
   /** B665: 左右の端まで描いた面を、一周の輪郭に書き直したこと。追加の結果の文の後ろに続ける。 */
   addedEndsJoined: '地図の左右の端がつながるため、一周の輪郭にしました',
+  addedCropped: '上位領域の土地だけを下位領域にしました。',
   /** B589: 選択を外すと、いまの深さでは見えなくなる下位領域。 */
   addedHiddenByDepth: (depth: number): string =>
     `選択を外すと下位領域は見えなくなります。地図の上にある「深さ」を ${String(depth)} にすると常に表示されます。`,

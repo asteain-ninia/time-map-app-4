@@ -48,6 +48,7 @@ import {
 import { SHELL_MAIN_STRINGS } from './strings';
 import { SHELL_IO_STRINGS } from '../io/strings';
 import type { SaveEnv } from '../io/save';
+import { backupName } from '../io/backup';
 
 const baseMap = new Uint8Array([1, 2, 3]);
 
@@ -251,6 +252,30 @@ describe('B612: 保存はできてバックアップが作れなかったとき'
     expect(deps.appendDiagnosticLog).toHaveBeenCalledWith(expect.objectContaining({
       message: SHELL_MAIN_STRINGS.logBackupNotPruned,
       context: { cause: 'EBUSY' },
+    }));
+  });
+
+  it('B1129: 超過世代の一部だけ削除できなくても、保存の成功と診断ログだけを返す', async () => {
+    const { deps, disk } = makeDeps({ maxGenerations: 2 });
+    const base = 'new.gimoza';
+    const olds = Array.from({ length: 5 }, (_, i) => `/d/${backupName(base, i+1, 0)}`);
+    for (const path of olds) disk.set(path, new Uint8Array([1]));
+    const fs = deps.saveEnv.backupFs;
+    const remove = vi.fn(async (path: string) => {
+      if (path === olds[0]) throw new Error('EBUSY');
+      if (path === olds[2]) throw new Error('EROFS');
+      await fs.remove(path);
+    });
+    const patched = { ...deps, saveEnv: { ...deps.saveEnv, backupFs: { ...fs, remove } } };
+    expect(await handleSave(patched, makeSaveReq())).toEqual({ ok: true, path: '/d/new.gimoza' });
+    expect(remove.mock.calls.map(([path]) => path)).toEqual(olds.slice(0, 4));
+    const fresh = `/d/${backupName(base, 1000, 0)}`;
+    expect([...disk.keys()].sort()).toEqual(['/d/new.gimoza', fresh, olds[0]!, olds[2]!, olds[4]!].sort());
+    expect(disk.get(fresh)).toEqual(disk.get('/d/new.gimoza'));
+    expect(deps.appendDiagnosticLog).toHaveBeenCalledTimes(1);
+    expect(deps.appendDiagnosticLog).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'warning', message: SHELL_MAIN_STRINGS.logBackupNotPruned,
+      context: { cause: 'EBUSY / EROFS' },
     }));
   });
 
