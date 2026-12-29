@@ -384,6 +384,16 @@ describe('B327: 選んだ地物の名前と重なる上位領域・下位領域�
     expect(at(7, 1.6)).toEqual(['州']);
   });
 
+  it('2 行に分けた上位領域の名前は、選んでいない下位領域の名前とも重ねない（B949）', () => {
+    const label = '山'.repeat(22);
+    const at = (lat: number): string[] => names([
+      area('国', { label, shape: [[squareRing(0, 30, 10)]], selectionRole: SELECTION_ROLE.Ancestor }),
+      area('乙', { shape: [[squareRing(0, 30 + lat, 10)]] }), state,
+    ], { camera: { centerLon: 0, centerLat: 15, zoom: 10 } });
+    expect(at(-1.3)).toEqual(['乙', '州']);
+    expect(at(-2.5)).toEqual([label, '乙', '州']);
+  });
+
   it('1 行の名前も、描くフォントで測った幅で重なりを調べる（B949）', () => {
     // 国は 6 字ずつの 2 行、州は 10 字の 1 行。中心は 11 度＝110px 離れている。
     const nationName = '山'.repeat(22);

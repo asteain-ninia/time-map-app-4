@@ -30,9 +30,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** 面情報 1 つだけの書類。`starts` の時点ごとに記録を持つ。 */
-function world(starts: readonly TimePoint[]): DomainProject {
+/** 面情報 1 つだけの書類。`starts` の時点ごとに記録を持ち、`narrowed` 番目の記録だけ東の側が短い。 */
+function world(starts: readonly TimePoint[], narrowed?: number): DomainProject {
   const tile = leafTile('a', 0, 0, 10, 10);
+  const narrow = leafTile('a', 0, 0, 9, 10);
   return {
     histories: [
       {
@@ -41,8 +42,8 @@ function world(starts: readonly TimePoint[]): DomainProject {
           entries: starts.map((start, i) => ({
             anchor: anchorOf(
               `a-${String(i)}`,
-              [{ ...tile.feature, attributes: { ...tile.feature.attributes, name: `名前${String(i)}` } }],
-              tile.vertices,
+              [{ ...(i === narrowed ? narrow : tile).feature, attributes: { ...tile.feature.attributes, name: `名前${String(i)}` } }],
+              (i === narrowed ? narrow : tile).vertices,
             ),
             start,
             end: null,
@@ -56,8 +57,8 @@ function world(starts: readonly TimePoint[]): DomainProject {
   };
 }
 
-async function openAt(starts: readonly TimePoint[], at: TimePoint): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world(starts));
+async function openAt(starts: readonly TimePoint[], at: TimePoint, narrowed?: number): Promise<AppBench> {
+  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world(starts, narrowed));
   act(() => app.store.getState().setProjectTimelineRangeYears(-1000, 10000));
   act(() => app.store.getState().setCurrentTime(at, TIME_CHANGE_SOURCE.NumericJump));
   await app.flush();
@@ -111,12 +112,17 @@ describe('追加・分割・穴あけの、記録する年と年代の文（B540
       expect(app.text('add-property-form')).not.toContain('終了');
     });
 
-    it(`${tool}の保存前に、改名の日で終了することと続ける手順を知らせる（B254）`, async () => {
+    it(`${tool}の保存前に、改名の日で終了することを知らせる（B254）`, async () => {
       const app = await openAt([Y(-500), JULY_15], Y(1000));
       await enter(app);
-      expect(app.text('add-form-body')).toMatch(
-        /新しい地物は1200年7月15日で終了.*元の地物の1200年7月15日の歴史の錨.*［ほかの錨から項目を写す］.*1 つ古い錨の形.*新しい地物.*［継続中にする］/,
-      );
+      expect(app.text('add-form-body')).toContain('新しい地物は1200年7月15日で終了');
+      expect(app.text('add-form-body')).not.toContain('もっと早く終了することがあります');
+    });
+
+    it(`${tool}の保存前に、途中の年の形が違えば、もっと早く終わりうることも知らせる（B254）`, async () => {
+      const app = await openAt([Y(-500), Y(1100), JULY_15], Y(1000), 1);
+      await enter(app);
+      expect(app.text('add-form-body')).toMatch(/新しい地物は1200年7月15日で終了.*もっと早く終了することがあります/);
     });
   }
 });

@@ -112,13 +112,13 @@ export function applySplitProposal(
   );
 }
 
-/** 途中に不在期間があると、終了と同じ形に戻る錨の開始は異なる。 */
+/** 元の地物が、いまと同じ形に戻る（か、存在しなくなる）時点。同じ形に戻る歴史の錨が無ければ null。 */
 function identicalLaterEnd(
   root: DomainProject,
   featureId: FeatureId,
   anchorTime: TimePoint,
   calendar: Calendar,
-): { readonly end: TimePoint; readonly identicalStart: TimePoint } | null {
+): TimePoint | null {
   const found = findHistoryIn(root.histories, featureId);
   if (found === undefined) return null;
   const at = resolveAt(found.history.series, anchorTime, calendar);
@@ -143,26 +143,23 @@ function identicalLaterEnd(
   // 形同一の錨より前に元の地物が存在しなくなる年があれば、そこで終わる。終わりを付けた形も空の歴史の錨も同様に
   // 扱う。対象は自身の履歴だけにする。ほかの履歴に残る古いコピーによって、不在期間が
   // 埋まらないようにするためである。
-  const presentUntil =
-    featurePresence([found.history], featureId, calendar).find((iv) =>
-      insideAny(anchorTime, [iv], calendar),
-    )?.end ?? null;
-  const end = presentUntil !== null && compareTime(presentUntil, identicalStart, calendar) < 0
-    ? presentUntil
-    : identicalStart;
-  return { end, identicalStart };
+  const until = presentUntil(found.history, anchorTime, calendar);
+  return until !== null && compareTime(until, identicalStart, calendar) < 0 ? until : identicalStart;
+}
+
+/** 時点 `at` から続けて存在する期間の終わり。終わりが無いか、その時点に存在しなければ null。 */
+function presentUntil(history: FeatureHistory, at: TimePoint, calendar: Calendar): TimePoint | null {
+  return featurePresence([history], history.featureId, calendar).find((iv) => insideAny(at, [iv], calendar))?.end ?? null;
 }
 
 /** 分割・穴あけでできる地物が、途中の年で終わるときの予告。 */
 export interface CarveEnd {
   readonly end: TimePoint;
-  /** 終わる時点より古い年に、元の地物の別の記録がある。その年からの重なりの解決しだいで、もっと早く終わる。 */
-  readonly mayEndEarlier: boolean;
   /**
-   * 1 つ古い錨の形を写すと続けられる、元の地物の錨の開始。間に別の記録があれば null（1 つ古い形が、いま分ける形とは
-   * 違うので、写すと関係のない土地まで変わる）。
+   * 終わる時点より古い年に、元の地物の別の記録があるか、元の地物が存在しない期間がある。その年からの重なりの
+   * 解決しだいで、もっと早く終わる。
    */
-  readonly continueFrom: TimePoint | null;
+  readonly mayEndEarlier: boolean;
 }
 
 /**
@@ -180,19 +177,15 @@ export function carveEndOf(
     ? root
     : { ...root, histories: releaseDissolvedAt(root.histories, [featureId], anchorTime, calendar) };
   const later = identicalLaterEnd(read, featureId, anchorTime, calendar);
-  const entries = findHistoryIn(read.histories, featureId)?.history.series.entries ?? [];
-  const recordedBefore = (until: TimePoint): boolean =>
-    entries.some((e) => compareTime(e.start, anchorTime, calendar) > 0 && compareTime(e.start, until, calendar) < 0);
   const stopsAt = stay?.stopsAt ?? null;
-  if (stopsAt !== null && (later === null || compareTime(stopsAt, later.end, calendar) <= 0)) {
-    return { end: stopsAt, mayEndEarlier: recordedBefore(stopsAt), continueFrom: null };
-  }
-  if (later === null) return null;
-  return {
-    end: later.end,
-    mayEndEarlier: recordedBefore(later.end),
-    continueFrom: recordedBefore(later.identicalStart) ? null : later.identicalStart,
-  };
+  const end = stopsAt !== null && (later === null || compareTime(stopsAt, later, calendar) <= 0) ? stopsAt : later;
+  if (end === null) return null;
+  const own = findHistoryIn(read.histories, featureId)?.history;
+  const changes = own === undefined ? [] : [...own.series.entries.map((e) => e.start), presentUntil(own, anchorTime, calendar)];
+  const mayEndEarlier = changes.some(
+    (time) => time !== null && compareTime(time, anchorTime, calendar) > 0 && compareTime(time, end, calendar) < 0,
+  );
+  return { end, mayEndEarlier };
 }
 
 /**
@@ -309,7 +302,7 @@ function writeCarve(
     const newHistory: FeatureHistory = {
       featureId: nf.id,
       series: followPieceVertices(
-        singleAnchorSeries(newAnchor, anchorTime, later?.end ?? null),
+        singleAnchorSeries(newAnchor, anchorTime, later ?? null),
         nf.id,
         root,
         snapshot.inheritorFeatureId,

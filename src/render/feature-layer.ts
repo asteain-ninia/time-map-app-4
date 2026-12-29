@@ -1124,7 +1124,7 @@ export function buildFeaturePrimitivesWithVisible(
  * 選んだ地物の名前と重なる、上位領域と下位領域の名前を取り除く。領土リングごとに見るので、重ならない飛び地の
  * 名前は残る。選んだ地物の名前が出ていないとき（小さすぎるなど）は、どちらも残す。
  *
- * 土地の形に合わせた上位領域の名前は、国の全体に広がって下位領域の名前に重なるので、選んだ地物に限らず、
+ * 土地の形に合わせた名前と 2 行に分けた名前は、上位領域の名前が広がって下位領域の名前に重なりやすいので、選んだ地物に限らず、
  * ほかの面の名前と重なるときに取り除く。取り除いた下位領域の名前との重なりは数えない。
  */
 function withoutCoveredNames(
@@ -1145,7 +1145,7 @@ function withoutCoveredNames(
   return kept.filter(
     (l) =>
       roles.get(l) !== SELECTION_ROLE.Ancestor ||
-      !(l.kind === 'placedName' ? others : selected).some((o) => overlaps(o, l)),
+      !(l.kind === 'placedName' || l.wrapped !== undefined ? others : selected).some((o) => overlaps(o, l)),
   );
 }
 

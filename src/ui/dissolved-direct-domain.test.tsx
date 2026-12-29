@@ -22,7 +22,6 @@ import { createCoordinate } from '../domain/coordinate';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
 import { DRILL_STATUS } from '../domain/drill/drill';
 import { toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
-import { ANCHOR_EDIT_CELL, ANCHOR_EDIT_ITEM, ANCHOR_EDIT_SOURCE, anchorEditTable } from '../domain/editing/anchor-edit';
 import { carveEndOf } from '../domain/editing/apply-carve-proposal';
 import { reportVertexCarryForward } from '../domain/editing/apply-proposal';
 import { aggregateMoveAt } from './map/aggregate-move';
@@ -2017,40 +2016,41 @@ describe('分割・穴あけでできる地物の終わりの予告（B254）', 
   const changing = (west: number, east: number): DomainRoot =>
     project([hist('W', [{ year: 1000, ...state('W') }, { year: 1200, ...narrowed(west, east) }, { year: 1400, ...state('W') }])]);
 
-  it.each<readonly [string, DomainRoot, string, number, number | null, number | null]>([
-    ['国が戻る年より新しい年に同じ形の錨がある', withDomain(true, domainAgain(2000)), 'D', 1750, 1900, null],
-    ['国が戻り、ほかに錨が無い', world(true), 'D', 1750, 1900, null],
-    ['国が戻る年より古い年に同じ形の錨がある', withDomain(true, domainAgain(1800)), 'D', 1750, 1800, 1800],
-    ['国が戻らず、同じ形の錨がある', withDomain(false, domainAgain(1800)), 'D', 1750, 1800, 1800],
-    ['国が戻らず、ほかに錨が無い', world(false), 'D', 1750, null, null],
-    ['途中が集約地物', project([hist('W', [{ year: 1000, ...state('W') }, { year: 1300, ...aggregateOf('W') }, { year: 1500, ...state('W') }])]), 'W', 1100, 1500, null],
-    ['途中の錨が空', project([hist('W', [{ year: 1000, ...state('W') }, { year: 1200, features: [], vertices: [] }, { year: 1400, ...state('W') }])]), 'W', 1100, 1200, null],
-    ['途中で終わっていて、空の錨は無い', project([hist('W', [{ year: 1000, end: 1200, ...state('W') }, { year: 1400, ...state('W') }])]), 'W', 1100, 1200, 1400],
-    ['途中で東の側だけに縮む', changing(27, 30), 'W', 1100, 1400, null],
-  ])('%s: 予告は確定の結果と一致し、案内する錨には形を写せる', (_name, root, id, year, end, continueFrom) => {
-    const notice = carveEndOf(root, F(id), Y(year), calendar);
-    expect(notice?.end.year ?? null).toBe(end);
-    expect(notice?.continueFrom?.year ?? null).toBe(continueFrom);
+  it.each<readonly [string, DomainRoot, string, number, number | null, boolean]>([
+    ['国が戻る年より新しい年に同じ形の錨がある', withDomain(true, domainAgain(2000)), 'D', 1750, 1900, false],
+    ['国が戻り、ほかに錨が無い', world(true), 'D', 1750, 1900, false],
+    ['国が戻る年より古い年に同じ形の錨がある', withDomain(true, domainAgain(1800)), 'D', 1750, 1800, false],
+    ['国が戻らず、同じ形の錨がある', withDomain(false, domainAgain(1800)), 'D', 1750, 1800, false],
+    ['国が戻らず、ほかに錨が無い', world(false), 'D', 1750, null, false],
+    ['途中が集約地物', project([hist('W', [{ year: 1000, ...state('W') }, { year: 1300, ...aggregateOf('W') }, { year: 1500, ...state('W') }])]), 'W', 1100, 1500, true],
+    ['途中の錨が空', project([hist('W', [{ year: 1000, ...state('W') }, { year: 1200, features: [], vertices: [] }, { year: 1400, ...state('W') }])]), 'W', 1100, 1200, false],
+    ['途中で終わっていて、空の錨は無い', project([hist('W', [{ year: 1000, end: 1200, ...state('W') }, { year: 1400, ...state('W') }])]), 'W', 1100, 1200, false],
+    ['途中で東の側だけに縮む', changing(27, 30), 'W', 1100, 1400, true],
+  ])('%s: 予告は確定の結果と一致する', (_name, root, id, year, end, mayEndEarlier) => {
+    expect(carveEndOf(root, F(id), Y(year), calendar)).toEqual(end === null ? null : { end: Y(end), mayEndEarlier });
     const lon = id === 'D' ? 13 : 23;
     const region = id === 'D' ? undefined : ([[24, 4], [26, 4], [26, 6], [24, 6]] as const);
-    for (const after of [split(root, id, year, lon), drill(root, id, year, region)]) {
-      expect(endOf(root, after)).toBe(end);
-      if (continueFrom === null) continue;
-      const { series } = after.histories.find((h) => h.featureId === F(id))!;
-      const entry = series.entries.find((e) => e.start.year === continueFrom)!;
-      const table = anchorEditTable(series, F(id), entry.anchor.id, { histories: after.histories, calendar })!;
-      expect(table.rows.find((r) => r.item === ANCHOR_EDIT_ITEM.Shape)!.cells[ANCHOR_EDIT_SOURCE.Older]).toBe(ANCHOR_EDIT_CELL.Differs);
-    }
+    for (const after of [split(root, id, year, lon), drill(root, id, year, region)]) expect(endOf(root, after)).toBe(end);
   });
 
   it('終わる年までの間に元の地物の別の記録があれば、重なりの解決しだいで早く終わりうると分かる', () => {
     const root = changing(20, 29);
-    expect(carveEndOf(root, F('W'), Y(1100), calendar)).toEqual({ end: Y(1400), mayEndEarlier: true, continueFrom: null });
+    expect(carveEndOf(root, F('W'), Y(1100), calendar)).toEqual({ end: Y(1400), mayEndEarlier: true });
     const region = [[24, 4], [26, 4], [26, 6], [24, 6]] as const;
     const ends = (keeps: 'piece' | 'original') =>
       [split(root, 'W', 1100, 23, keeps), drill(root, 'W', 1100, region, '穴の地物', keeps)].map((after) => endOf(root, after));
     expect(ends('piece')).toEqual([1400, 1400]);
     expect(ends('original')).toEqual([1200, 1200]);
-    expect(carveEndOf(root, F('W'), Y(1250), calendar)?.mayEndEarlier ?? false).toBe(false);
+  });
+
+  it('国が戻る年までに元の地物が存在しない期間があれば、重なりの解決しだいで早く終わりうると分かる', () => {
+    const base = world(true);
+    const other = { features: [leafOf('D', ['q', 'e1', 'e2', 'p'], { parent: 'P', directDomain: true })], vertices: verts([['q', 10, 0], ['e1', 18, 0], ['e2', 18, 10], ['p', 10, 10]]) };
+    const root: DomainRoot = { ...base, histories: [
+      ...base.histories.map((h) => (h.featureId === F('D') ? hist('D', [{ ...domainAgain(1000), end: 1800 }, { year: 1900, ...other }]) : h)),
+      hist('X', [{ year: 1800, end: 1900, features: [leafOf('X', RINGS.D)], vertices: held(RINGS.D) }]),
+    ] };
+    expect(issues(root)).toEqual([]);
+    expect(carveEndOf(root, F('D'), Y(1750), calendar)).toEqual({ end: Y(1900), mayEndEarlier: true });
   });
 });
