@@ -497,3 +497,91 @@ describe('設定の取り消し・やり直しで右の欄の入力が失われ�
     expect(nameInput()).toHaveValue(TYPED);
   });
 });
+
+describe('B1118: 同じ年への補正と、続けて範囲を狭める履歴', () => {
+  async function prepareNarrowing(app: AppBench, command: typeof COMMAND_ID.EditUndo | typeof COMMAND_ID.EditRedo): Promise<void> {
+    if (command === COMMAND_ID.EditUndo) {
+      for (const max of [1100, 1500, 3000]) await saveMaxYear(app, max);
+    } else {
+      for (const max of [3000, 1500, 1100]) await saveMaxYear(app, max);
+      await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+      await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+    }
+    expect(maxYear(app)).toBe(3000);
+    await moveTo(app, timePointYearMonth(1500, 6));
+    await typeName(app);
+  }
+
+  it.each([COMMAND_ID.EditUndo, COMMAND_ID.EditRedo] as const)('同じ錨で6月から年ちょうどに補正した後も、次の補正を取りやめられる（%s）', async (command) => {
+    const app = await mount(timePointYear(1050));
+    await prepareNarrowing(app, command);
+    await runCommand(app, 'edit', command);
+    expect(maxYear(app)).toBe(1500);
+    expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(nameInput()).toHaveValue(TYPED);
+    const before = app.store.getState().domain;
+    const beforeSelection = app.store.getState().selection;
+    await runCommand(app, 'edit', command);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(maxYear(app)).toBe(1500);
+    expect(app.store.getState().domain).toBe(before);
+    expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeEnabled();
+    await app.click('draft-discard-confirm-cancel');
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(maxYear(app)).toBe(1500);
+    expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().selection).toEqual(beforeSelection);
+    expect(nameInput()).toHaveValue(TYPED);
+    await runCommand(app, 'edit', command);
+    await app.click('draft-discard-confirm-confirm');
+    expect(maxYear(app)).toBe(1100);
+    expect(app.store.getState().currentTime).toEqual(timePointYear(1100));
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(nameInput()).toHaveValue('エー');
+  });
+
+  it('確認を開いた後に入力だけが更新された場合、前の回答で新しい入力を消さない', async () => {
+    const app = await mount(timePointYear(1050));
+    await prepareNarrowing(app, COMMAND_ID.EditUndo);
+    await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+    const before = app.store.getState().domain;
+    await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    // 通常は全面の確認が入力を遮る。遅れて届いた入力更新を模擬し、古い回答で消さないことだけを検査する。
+    act(() => fireEvent.change(nameInput(), { target: { value: '新しい未確定の入力' } }));
+    await app.flush();
+    await app.click('draft-discard-confirm-confirm');
+    expect(app.store.getState().domain).toBe(before);
+    expect(maxYear(app)).toBe(1500);
+    expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(nameInput()).toHaveValue('新しい未確定の入力');
+    await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+    await app.click('draft-discard-confirm-confirm');
+    expect(maxYear(app)).toBe(1100);
+    expect(nameInput()).toHaveValue('エー');
+  });
+
+  it.each([COMMAND_ID.EditUndo, COMMAND_ID.EditRedo] as const)('同年3月の錨から年ちょうどに補正する前にも確認する（%s）', async (command) => {
+    const app = await mount(timePointYear(1050), { later: timePointYearMonth(1500, 3) });
+    await prepareNarrowing(app, command);
+    const before = app.store.getState().domain;
+    await runCommand(app, 'edit', command);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(maxYear(app)).toBe(3000);
+    expect(app.store.getState().currentTime).toEqual(timePointYearMonth(1500, 6));
+    expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeEnabled();
+    await app.click('draft-discard-confirm-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().currentTime).toEqual(timePointYearMonth(1500, 6));
+    expect(nameInput()).toHaveValue(TYPED);
+    await runCommand(app, 'edit', command);
+    await app.click('draft-discard-confirm-confirm');
+    expect(maxYear(app)).toBe(1500);
+    expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(nameInput()).toHaveValue('エー');
+  });
+});

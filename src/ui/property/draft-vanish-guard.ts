@@ -67,15 +67,18 @@ export function createDraftVanishGuard(deps: DraftVanishGuardDeps): AskBeforeDra
       propertyDraftStatus.readSettingsDraftProbe(), after, settings, before.currentTime, calendar,
     );
     if (!losesInNewRange && !vanishesAt(before.domain, after, owner, before.currentTime)) return false;
+    const draftRevision = propertyDraftStatus.readReplacementDraft();
     return propertyDraftStatus.askBeforeChange(owner, commit, {
       keepDraftIfRefused: true,
+      keepInPlace: losesInNewRange,
       onKept,
       validateBeforeDiscard: () => {
         let changed = false;
         const current = deferredIntentStillCurrent(before, store.getState(), () => { changed = true; }, calendar);
-        if (!current) onKept?.();
+        if (losesInNewRange && propertyDraftStatus.readReplacementDraft() !== draftRevision) changed = true;
+        if (!current || changed) onKept?.();
         if (changed) statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
-        return current;
+        return current && !changed;
       },
     });
   };
