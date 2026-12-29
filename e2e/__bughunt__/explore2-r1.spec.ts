@@ -40,6 +40,9 @@ import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
+import { RAIL_STRINGS } from '../../src/ui/timeline/rail-strings';
+import { PROJECT_FIELD_STRINGS } from '../../src/ui/settings/strings';
+
 import {
   launchApp,
   leaveViewMode,
@@ -140,8 +143,8 @@ async function clickMenuCommand(
 /** 設定の［プロジェクト］にある、ズームの下限と上限の欄。入力するときと読み取るときで同じ方法で探す。 */
 function zoomLimitInputs(page: Page): { minInput: Locator; maxInput: Locator } {
   return {
-    minInput: page.locator('input[aria-label*="最小"][aria-label*="ズーム"]').first(),
-    maxInput: page.locator('input[aria-label*="最大"][aria-label*="ズーム"]').first(),
+    minInput: page.locator(`input[aria-label="${PROJECT_FIELD_STRINGS.zoomMin}"]`).first(),
+    maxInput: page.locator(`input[aria-label="${PROJECT_FIELD_STRINGS.zoomMax}"]`).first(),
   };
 }
 
@@ -361,9 +364,9 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
         await shot(page, 'settings-open');
         // Project tab holds the zoom-limit inputs.
         await page.getByTestId('settings-tab-project').click().catch(() => undefined);
-        const zoomMin = page.getByLabel('最小ズーム倍率').or(page.locator('input[aria-label*="最小ズーム"]'));
-        const zoomMax = page.getByLabel('最大ズーム倍率').or(page.locator('input[aria-label*="最大ズーム"]'));
-        // Fall back to nth number inputs if labels differ; query by aria-label text.
+        const zoomMin = page.getByLabel(PROJECT_FIELD_STRINGS.zoomMin).or(page.locator(`input[aria-label="${PROJECT_FIELD_STRINGS.zoomMin}"]`));
+        const zoomMax = page.getByLabel(PROJECT_FIELD_STRINGS.zoomMax).or(page.locator(`input[aria-label="${PROJECT_FIELD_STRINGS.zoomMax}"]`));
+        // 同じ欄を aria-label で直接引ける場合は、読み直しと同じ方法を使う。
         const { minInput, maxInput } = zoomLimitInputs(page);
         const useMin = (await minInput.count()) > 0 ? minInput : zoomMin;
         const useMax = (await maxInput.count()) > 0 ? maxInput : zoomMax;
@@ -503,8 +506,8 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       // 4. TIME-MOVE + UNDO 連打 (rapid) — gate time + undo identity.
       // =====================================================================
       await returnToViewModeRecording(page, record);
-      const fwd = page.getByRole('button', { name: '1年後へ進む' });
-      const back = page.getByRole('button', { name: '1年前へ戻る' });
+      const fwd = page.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(1, RAIL_STRINGS.unitYear) });
+      const back = page.getByRole('button', { name: RAIL_STRINGS.stepBackLabel(1, RAIL_STRINGS.unitYear) });
       const cur = page.getByTestId('timeline-current');
       const t0 = ((await cur.textContent()) ?? '').trim();
       if (/NaN|Infinity|undefined/.test(t0)) record('timeline-current-malformed', `t0="${t0}"`);
