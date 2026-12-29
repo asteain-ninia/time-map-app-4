@@ -255,9 +255,41 @@ describe('見本の生成器', () => {
     expect(report).toMatchObject({ ok: true, inconsistencies: [], autoRealigned: 0, roundTripEqual: true });
   });
 
+  it('月日つきの始まりと終わりをそのまま歴史の錨に書き、同じ年の歴史の錨も別々に検査する', () => {
+    const d = def([
+      { kind: 'aggregate', id: 'u', name: '連邦', from: '1950-03-01' },
+      area('a', ['A'], { parent: 'u', from: '1950-03-01', to: '1950-11-02' }),
+      area('b', ['B'], { parent: 'u', from: '1950-11' }),
+    ]);
+    const { project } = buildSampleProject(d, { s: TWO });
+    const spans = Object.fromEntries(project.histories.map((h) => [h.featureId, h.series.entries.map((e) => [e.start, e.end])]));
+    const march = { granularity: 'yearMonthDay', year: 1950, month: 3, day: 1 };
+    expect(spans).toEqual({
+      u: [[march, null]],
+      a: [[march, { granularity: 'yearMonthDay', year: 1950, month: 11, day: 2 }]],
+      b: [[{ granularity: 'yearMonth', year: 1950, month: 11 }, null]],
+    });
+    expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
+  });
+
+  it.each(['1950-02-30', '1950-13', '1950/3/1', '1950'])('暦に無い日付と書き方の違う日付（%s）を断る', (from) => {
+    expect(() => def([area('a', ['A'], { from })])).toThrow(/歴上点「/);
+  });
+
+  it('同じ年の中でも、終わりが始まりより新しくない地物を断る', () => {
+    expect(() => def([area('a', ['A'], { from: '1950-11-02', to: '1950-03-01' })])).toThrow(/新しく/);
+  });
+
+  it('時間軸の上限の年の途中から始まる地物を断り、上限の年の初めから始まる地物は通す', () => {
+    // def の timeline は max 2000。上限は 2000 年の初めなので、2000-11-02 から始まる地物は表示できない。
+    expect(() => def([area('a', ['A'], { from: '2000-11-02' })])).toThrow(/時間軸の上限/);
+    expect(() => def([area('a', ['A'], { from: 2001 })])).toThrow(/時間軸の上限/);
+    expect(() => def([area('a', ['A'], { from: '2000-01-01' })])).not.toThrow();
+  });
+
   it('いちばん早い下位領域より前に始まる集約地物を断る', () => {
     const d = def([{ kind: 'aggregate', id: 'u', name: '連邦', from: 1940 }, area('a', ['A'], { parent: 'u' })]);
-    expect(() => buildSampleProject(d, { s: TWO })).toThrow(/1940 年に下位領域が無い/);
+    expect(() => buildSampleProject(d, { s: TWO })).toThrow(/1940年に下位領域が無い/);
   });
 
   it('自分と交わる輪を断る（アプリの読み込みの検査は見ない。B323）', () => {
@@ -323,6 +355,24 @@ describe('生成器の形の検査（わざと壊した入力）', () => {
     const { project } = buildSampleProject(def([area('a', ['A']), area('b', ['B'])]), { s: c });
     const problems = checkSampleTopology(project);
     expect(problems.map((p) => p.kind)).toEqual([TOPOLOGY_PROBLEM.TJunction]);
+    expect(problems[0]!.featureIds).toEqual(['a', 'b']);
+    expect(verifySampleBytes(bytesOf(project), project).ok).toBe(false);
+  });
+
+  it('同じ年の中で月日の時点でだけ並ぶ面の T 字の継ぎ目を拾う', () => {
+    // a は 1950 年の初めから、b は 1950 年 6 月 1 日から。1950 年の初めの断面には b が居ないので、
+    // 年単位でだけ見ると継ぎ目は見つからない。6 月 1 日の断面で見つかることを確かめる。
+    const c = collection(
+      polygonFeature('A', [[[0, 0], [10, 0], [10, 5], [10, 10], [0, 10]]]),
+      polygonFeature('B', [square(10, 0, 20, 10)]),
+    );
+    const { project } = buildSampleProject(
+      def([area('a', ['A']), area('b', ['B'], { from: '1950-06-01' })]),
+      { s: c },
+    );
+    const problems = checkSampleTopology(project);
+    expect(problems.map((p) => p.kind)).toEqual([TOPOLOGY_PROBLEM.TJunction]);
+    expect(problems[0]!.at).toEqual({ granularity: 'yearMonthDay', year: 1950, month: 6, day: 1 });
     expect(problems[0]!.featureIds).toEqual(['a', 'b']);
     expect(verifySampleBytes(bytesOf(project), project).ok).toBe(false);
   });

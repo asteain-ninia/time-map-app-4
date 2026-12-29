@@ -12,6 +12,9 @@
 改行コードだけが違い、揃えると内容が完全一致することを確認済み）。どちらを読み込んでも結果は同じなので、
 取り違えを気にする必要はない。
 
+**2026-12-29 版だけは元が違う**。Affinity の正本 `正本出界図.af` を、`../derle-map-visualizer` の
+`tools/af-to-svg.mjs` で SVG に書き出し、そこから作った。その SVG はここには置いていない。
+
 ## ファイル
 
 | ファイル | 内容 | git 追跡 |
@@ -20,6 +23,8 @@
 | `derle-world-full.gimoza` | フル解像度。**正準データ** | しない |
 | `derle-world.gimoza` | 間引き版。ベンチ・軽量編集用 | しない |
 | `derle-world-full-2026-08-16.gimoza` / `derle-world-2026-08-16.gimoza` | 新しいパイプラインで作り直したもの。**上の 2 つは上書きしていない**（アプリで編集している可能性があるため）。中身を確かめて問題なければ差し替える | しない |
+| `derle-world-full-2026-12-29.gimoza` / `derle-world-2026-12-29.gimoza` | 正本出界図.af から作ったもの（フル版 / 間引き版 16500）。地物 772（2026-08-16 版は 775）。試験はまだ 2026-08-16 版を読む | しない |
+| `compare-ids-2026-08-16-to-2026-12-29.json` | 2026-08-16 版の id から 2026-12-29 版の id への対応表。変わるものだけを載せる。値が `null` のものは、対応する面が無い | しない |
 | `world-rect.json` | SVG 内の世界矩形（座標変換の値。現在は visualizer が SVG から直読するため参照用） | する |
 | `borders.json` / `borders-states.json` | 旧パイプラインの中間データ（2026-08-09 の抽出結果。再生成には不要） | しない |
 | `basemap-vector.json` / `basemap.png` | 背景地図の資産（`.gimoza` に同梱されるので単体では不要） | しない |
@@ -49,13 +54,24 @@ node derle-import/tools/rebuild.mjs                         # フル版
 node derle-import/tools/rebuild.mjs --target-vertices=16500 # 間引き版
 ```
 
+この 2 つは `derle-world-full.gimoza` と `derle-world.gimoza` を上書きする。残すときは `--out=<名前>` で別の名前にする。
+
+正本出界図.af から作るときは、先に `../derle-map-visualizer` で SVG に書き出し、`--svg` で渡す
+（`--svg` を使うときは `--out` も要る）:
+
+```
+node ../derle-map-visualizer/tools/af-to-svg.mjs <入力.af> <出力.svg>
+node derle-import/tools/rebuild.mjs --svg=<出力.svg> --out=<名前>.gimoza
+```
+
 ## 検証
 
-**作り直した新しいファイル（`-2026-08-16` 付き）を検査すること。**
-下のコマンドの `-2026-08-16` を外すと 2026-08-09 版のほうを検査してしまい、
+**作り直した新しいファイル（日付付き）を検査すること。**
+下のコマンドの日付を外すと 2026-08-09 版のほうを検査してしまい、
 新版を確かめたつもりで旧版に「問題なし」と出る。
 
-整合性チェック（両 `.gimoza` とも `ok=true` / 不整合 0 であること）:
+整合性チェック（出るのは `record-outside-own-series` の 3 件だけであること。生成器が下位領域ごとの歴史の錨を
+作らないため、集約 3 つに 1 件ずつ出る。アプリは開くときに自動でそろえる）:
 
 ```
 npx vite-node derle-import/tools/diagnose-consistency.ts derle-world-full-2026-08-16.gimoza

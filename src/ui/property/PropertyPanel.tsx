@@ -93,7 +93,7 @@ import { absentStateText, existenceLabelOf, upcomingEndText } from './existence-
 import { parentNameOf, shownFeatureName } from './derived-values';
 import { originText } from './origin-text';
 import { OriginRow } from './OriginRow';
-import { useModalChannels } from '../a11y/index';
+import { useNamedOverlayRegistry } from '../a11y/index';
 
 import { AnchorSection, type IntervalEditorSignal } from './AnchorSection';
 import type { AnchorStartEditStore } from './anchor-start-edit';
@@ -953,7 +953,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    * (13)）。素性欄は「すべての年から削除」の確認と「錨を削除」の確認の 2 つを持つので、真偽値を 2
    * つ OR する形にするとモーダルが増えるたびに書き足しが必要になる。
    */
-  const propertyModals = useModalChannels();
+  const propertyModals = useNamedOverlayRegistry();
   const { onModalChange } = props;
   const propertyModalOpen = propertyModals.anyOpen;
   useLayoutEffect(() => {

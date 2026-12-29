@@ -306,6 +306,17 @@ describe('アプリ全体設定（1-3）', () => {
     });
   });
 
+  it('右サイドバーの境界の位置（B979）: 正の整数だけを読み、ほかは「動かしていない」とみなす', () => {
+    expect(parseAppPrefs('{"sidebarListHeight":320}').sidebarListHeight).toBe(320);
+    for (const bad of ['0', '-5', '12.5', '"320"', '1e9', 'null']) {
+      expect(parseAppPrefs(`{"sidebarListHeight":${bad}}`).sidebarListHeight, bad).toBeNull();
+    }
+    const moved = mergeAppPrefs(DEFAULT_APP_PREFS, { sidebarListHeight: 320 });
+    expect(moved.sidebarListHeight).toBe(320);
+    // ほかの設定を書いても消えない。
+    expect(mergeAppPrefs(moved, { renderFps: 30 }).sidebarListHeight).toBe(320);
+  });
+
   it('書いた値を読み戻せる', () => {
     const text = JSON.stringify({
       snapDistancePx: 12,

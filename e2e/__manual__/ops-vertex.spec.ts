@@ -15,8 +15,9 @@ import { expect } from '@playwright/test';
 
 import { CZECH, OPS_SAMPLE_ID, OPS_YEAR, featureVertexIds, openOpsBase, renamedVertexId, saveAsForCheck, vertexIdNear } from './ops';
 import { recordScenario } from './recorder';
-import { expectSampleFileClean, readSavedSample, yearDigest } from './sample';
-import { unlockEditing, yearText } from './steps';
+import { expectSampleFileClean, readSavedSample, timeDigest } from './sample';
+import { unlockEditing } from './steps';
+import { whenText } from './when';
 import { pickTool } from './edit-steps';
 import { timePointYear } from '../../src/domain/time/time-point';
 import { verticesAt } from '../../src/ui/live-lookup';
@@ -80,7 +81,7 @@ recordScenario('ops-vertex', {
     await ctx.pause(1500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(OPS_YEAR));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(OPS_YEAR));
     await saveAsForCheck(page, files);
     const { report, saved, pristine } = readSavedSample(files, OPS_SAMPLE_ID);
     expectSampleFileClean(report);
@@ -104,6 +105,6 @@ recordScenario('ops-vertex', {
     expect(moved?.coordinate.lon ?? 0, '引いた頂点の経度').toBeLessThan(MOVE.lon - 0.5);
     expect(Math.abs((moved?.coordinate.lat ?? 0) - MOVE.lat), '引いた頂点の緯度').toBeLessThan(0.2);
     // 前の年の姿は変わっていない（直したのは見ている 1950 年から。頂点の座標も含めて比べる）。
-    expect(yearDigest(saved, OPS_YEAR - 1), `${yearText(OPS_YEAR - 1)}の姿`).toBe(yearDigest(pristine, OPS_YEAR - 1));
+    expect(timeDigest(saved, OPS_YEAR - 1), `${whenText(OPS_YEAR - 1)}の姿`).toBe(timeDigest(pristine, OPS_YEAR - 1));
   },
 });
