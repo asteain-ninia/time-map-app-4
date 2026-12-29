@@ -207,6 +207,23 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
     expect(store.getState().activeFeature).toBe(f('M'));
   });
 
+  it.each([
+    ['分割', createCommandResult({ survived: [f('A'), f('B'), v('bv')], created: [f('A2')] })],
+    ['合体', createCommandResult({ survived: [f('B'), v('bv')], created: [f('A')], deleted: [f('C'), f('D')] })],
+    ['輪の削除', createCommandResult({ survived: [f('A'), f('B'), v('bv')], deleted: [v('av')] })],
+    ['所属変更', createCommandResult({ survived: [f('A'), f('B'), v('bv')] })],
+  ] as const)('B1117: %s の確定で次の操作対象が替われば、別の地物の頂点を外す', (_, result) => {
+    const store = makeStore(undefined, {
+      ...VERTEX_TOOL, activeFeature: f('B'),
+      vertexSelection: { ownerFeatureId: f('B'), vertexIds: new Set([v('bv')]) },
+    });
+    store.getState().applyCommandResult({ tag: 'd1' }, result, { featureId: f('A') });
+    const next = store.getState();
+    expect(next.activeFeature).toBe(f('A'));
+    expect(next.selection.vertexOwner).toBeNull();
+    expect(next.vertexSelection).toBeNull();
+  });
+
   it('promotes a preferred created vertex set (教訓 5.11), keying off created/touched', () => {
     const store = makeStore(undefined, { ...VERTEX_TOOL, activeFeature: null });
     // A split creates new vertices nv1/nv2 on the surviving feature S.
