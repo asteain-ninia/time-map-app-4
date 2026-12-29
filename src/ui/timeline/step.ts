@@ -1,6 +1,6 @@
 // UI layer (U21 / timeline): pure step (前進/後退) arithmetic.
 //
-// Step always moves the current time by exactly 1 unit (year/month/day),
+// Step moves the current time by the requested number of units (year/month/day),
 // FR-68. The arithmetic itself (month-end, year boundary, leap year, BC
 // boundary) is delegated to U02: we complete any unspecified month/day via the
 // calendar default (1月1日, NOT `month || 1` — 教訓 5.18), normalize, add the
@@ -76,7 +76,7 @@ function atGranularity(c: CompleteTimePoint, granularity: TimeGranularity): Time
 }
 
 /**
- * Advances `point` by exactly one `unit` in `direction`. Month/day that are
+ * Advances `point` by `amount` units in `direction`, clamping only at the destination. Month/day that are
  * unspecified are completed to the calendar default first (1月1日) via U02's
  * single completion path so the arithmetic (month-end, year/BC boundary, leap
  * year) is always exact and routed through U02 — never recomputed in the UI.
@@ -90,7 +90,7 @@ function atGranularity(c: CompleteTimePoint, granularity: TimeGranularity): Time
  * only the fields the granularity exposes are emitted (未指定 は捏造しない,
  * 教訓 5.18).
  *
- * - day:   add/subtract one day via U02 normalize/denormalize (handles month-
+ * - day:   add/subtract days via U02 normalize/denormalize (handles month-
  *          end, year and BC boundaries, leap years exactly); result is y/m/d.
  * - month: shift the month, carrying into the year; clamp the day to the new
  *          month's length using U02's daysInMonth (no UI day table).
@@ -102,7 +102,10 @@ export function stepTimePoint(
   unit: StepUnit,
   direction: StepDirection,
   calendar: Calendar,
+  amount = 1,
 ): TimePoint {
+  if (amount === 0) return point;
+  const distance = direction * amount;
   const c: CompleteTimePoint = complete(point);
   const resultGranularity = maxGranularity(
     point.granularity,
@@ -111,7 +114,7 @@ export function stepTimePoint(
 
   if (unit === STEP_UNIT.Day) {
     const n = normalize(timePointYearMonthDay(c.year, c.month, c.day), calendar);
-    const next = ((n as number) + direction) as Normalized;
+    const next = ((n as number) + distance) as Normalized;
     const d = denormalize(next, calendar);
     return atGranularity(d, resultGranularity);
   }
@@ -119,7 +122,7 @@ export function stepTimePoint(
   if (unit === STEP_UNIT.Month) {
     const months = monthsPerYear(calendar);
     // month is 1-based; convert to 0-based index for modular arithmetic.
-    const idx = c.month - 1 + direction;
+    const idx = c.month - 1 + distance;
     const yearShift = Math.floor(idx / months);
     const newMonth = ((idx % months) + months) % months + 1;
     const newYear = c.year + yearShift;
@@ -129,7 +132,7 @@ export function stepTimePoint(
   }
 
   // unit === Year
-  const newYear = c.year + direction;
+  const newYear = c.year + distance;
   const maxDay = daysInMonth(calendar, newYear, c.month);
   const newDay = c.day > maxDay ? maxDay : c.day;
   return atGranularity({ year: newYear, month: c.month, day: newDay }, resultGranularity);
