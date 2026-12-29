@@ -821,16 +821,22 @@ interface Rewritten {
  * `candidate` の錨のうち、頂点を挿入するとその錨が有効な年に新しい重なりや T 字ができるものと、領土リングを新しく
  * 壊すもの（B383）を除外して挿入する。どれにも挿入できなければ `next` は undefined。`rewrite` は選択した錨へ挿入した
  * 結果を返す。純関数。
+ *
+ * `canReduce` を渡すと、壊れる錨は、除外する前に、入れる頂点を減らして試す（`rewrite` の第 2 引数が真になる）。同じ年に
+ * 減らせる錨と減らせない錨があれば、減らせるほうだけを先に減らす。減らした側まで一緒に除外しないためである。
  */
 function rewriteWithoutBreaks(
   before: readonly FeatureHistory[],
-  rewrite: (into: (entry: AnchorEntry) => boolean) => Rewritten,
+  rewrite: (into: (entry: AnchorEntry) => boolean, reduced: (entry: AnchorEntry) => boolean) => Rewritten,
   candidate: (entry: AnchorEntry) => boolean,
   calendar: Calendar,
+  canReduce: (entry: AnchorEntry) => boolean = () => false,
 ): { readonly next: readonly FeatureHistory[] | undefined; readonly leftover: Leftover } {
   const rejected = new Set<AnchorEntry>();
+  const reduced = new Set<AnchorEntry>();
   const canRewrite = (entry: AnchorEntry): boolean => !rejected.has(entry) && candidate(entry);
-  let trial = rewrite(canRewrite);
+  const isReduced = (entry: AnchorEntry): boolean => reduced.has(entry);
+  let trial = rewrite(canRewrite, isReduced);
   while (trial.changed) {
     const { next, bent, region, leftover } = trial;
     // 頂点が辺の線にちょうど乗る錨だけなら形は変わらないので、領土リングは調べない。
@@ -841,9 +847,8 @@ function rewriteWithoutBreaks(
     ) {
       return { next, leftover };
     }
-    for (const entry of ringBreaking) rejected.add(entry);
     // 新しい食い違いが生じる期間の錨を外し、残りの組み合わせでも境が揃うかを確かめる。
-    const previousSize = rejected.size;
+    const breaking = new Set<AnchorEntry>(ringBreaking);
     next.forEach((history, h) => {
       if (history === before[h]) return;
       history.series.entries.forEach((entry, e) => {
@@ -852,11 +857,17 @@ function rewriteWithoutBreaks(
         const broken = breaksWithin(before, next, bent, region, calendar, (one) =>
           one === entry ? { start: entry.start } : undefined,
         );
-        if (broken !== REWRITE_BREAK.None) rejected.add(old);
+        if (broken !== REWRITE_BREAK.None) breaking.add(old);
       });
     });
-    if (rejected.size === previousSize) break;
-    trial = rewrite(canRewrite);
+    const reducible = [...breaking].filter((entry) => !reduced.has(entry) && !rejected.has(entry) && canReduce(entry));
+    if (reducible.length > 0) for (const entry of reducible) reduced.add(entry);
+    else {
+      const previousSize = rejected.size;
+      for (const entry of breaking) rejected.add(entry);
+      if (rejected.size === previousSize) break;
+    }
+    trial = rewrite(canRewrite, isReduced);
   }
   return { next: undefined, leftover: trial.leftover };
 }
@@ -992,6 +1003,8 @@ function insertIntoDividedEdges(
 
   const owners = new Set<FeatureId>();
   const divided = new Map<AnchorSnapshot, DividedEdge[]>();
+  /** まっすぐ分けて引く年だけからたどって加えた辺。これが元で境が壊れる錨では、これだけを外す。 */
+  const reachedFromStraight = new Set<DividedEdge>();
   /**
    * 地物 `from` の全部の年の分かれた辺を調べ、同じ両端で引く隣へ広げる。`writes` を満たす辺だけを `divided` に入れる。
    * 入れない辺からも隣へ広げる（その隣が、別の年に同じ両端のまっすぐな辺を持つことがある）。
@@ -1051,7 +1064,11 @@ function insertIntoDividedEdges(
   }
 
   // まっすぐ分けて引く年しか無い面からたどれる辺には、形を変えずに入る頂点だけを入れる。別の年の斜めの辺は動かさない。
-  if (straightCuts.size > 0) spread(starts, splitsExactly);
+  if (straightCuts.size > 0) {
+    const reachedFirst = new Set([...divided.values()].flat());
+    spread(starts, splitsExactly);
+    for (const edge of [...divided.values()].flat()) if (!reachedFirst.has(edge)) reachedFromStraight.add(edge);
+  }
   if (divided.size === 0) return histories;
 
   const perVertex = vertices.map((v) => {
@@ -1063,7 +1080,7 @@ function insertIntoDividedEdges(
       calendar,
     );
   });
-  const rewrite = (into: (entry: AnchorEntry) => boolean): Rewritten => {
+  const rewrite = (into: (entry: AnchorEntry) => boolean, reduced: (entry: AnchorEntry) => boolean): Rewritten => {
     const bent = new Set<AnchorEntry>();
     const region = new BoxBuilder();
     let changed = false;
@@ -1071,7 +1088,8 @@ function insertIntoDividedEdges(
       let touched = false;
       const rewritten = history.series.entries.map((entry, e) => {
         const snap = entry.anchor.snapshot;
-        const edges = divided.get(snap)?.filter(({ vertex }) => perVertex[vertices.indexOf(vertex)]![h]![e] === true) ?? [];
+        const edges = divided.get(snap)?.filter((edge) =>
+          perVertex[vertices.indexOf(edge.vertex)]![h]![e] === true && !(reduced(entry) && reachedFromStraight.has(edge))) ?? [];
         if (edges.length === 0 || !into(entry)) return entry;
         let out = snap;
         const done = new Set<string>();
@@ -1101,7 +1119,9 @@ function insertIntoDividedEdges(
     });
     return { next, bent, region: region.box(), leftover: LEFTOVER.None, changed };
   };
-  return rewriteWithoutBreaks(histories, rewrite, () => true, calendar).next ?? histories;
+  const canReduce = ({ anchor }: AnchorEntry): boolean =>
+    divided.get(anchor.snapshot)?.some((edge) => reachedFromStraight.has(edge)) === true;
+  return rewriteWithoutBreaks(histories, rewrite, () => true, calendar, canReduce).next ?? histories;
 }
 
 const NO_VERTICES: ReadonlySet<VertexId> = new Set();

@@ -424,14 +424,51 @@ describe('重なりの解決の後に残る第三の面', () => {
       const saved = reopen(after);
       expect(at(saved, 'C', 900)).toEqual(at(root, 'C', 900));
       expect(areaX2(saved, 'C', 900)).toBe(areaX2(root, 'C', 900));
-      if (!sameIds) {
-        const cuts = at(after, 'X', 1500).filter((v) => /@10,[46]$/.test(v));
-        expect(cuts).toHaveLength(2);
-        expect(at(saved, 'B', 800)).toEqual(expect.arrayContaining(cuts));
-      }
+      const cuts = at(after, 'X', 1500).filter((v) => /@10,[46]$/.test(v));
+      expect(cuts).toHaveLength(2);
+      expect(at(saved, 'B', 800)).toEqual(expect.arrayContaining(cuts));
       sound(after);
     },
   );
+
+  /** 1000 年は途中の頂点 `mid` で分かれ、1500 年からはまっすぐな境を持つ直轄領 D と、1500 年に終わる子 C。C は、`whole` なら境の全体、偽なら `mid` より北だけを持つ。 */
+  const dividedBorder = (b: Pt, mid: Pt, whole = false): DomainRoot => {
+    const a: Pt = ['a', 10, 0];
+    const later: readonly Pt[] = [a, ['d1', 20, 0], ['d2', 20, 10], b];
+    const domain = (year: number, ring: readonly Pt[]): EntrySpec => ({
+      year, vertices: verts(ring), features: [leafOf('D', ring.map(([id]) => id), { parent: 'P', directDomain: true })],
+    });
+    const west: readonly Pt[] = [['c0', 0, whole ? 0 : mid[2]], ...(whole ? [a] : []), mid, b, ['c3', 0, 10]];
+    return project([
+      hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
+      hist('D', [domain(1000, [...later, mid]), domain(1500, later)]),
+      hist('C', [{ year: 1000, end: 1500, vertices: verts(west), features: [leafOf('C', west.map(([id]) => id), { parent: 'P' })] }]),
+    ]);
+  };
+
+  it.each([false, true])('端に近い切り口が別の面との境を壊す年にも、もう一方の切り口は両側に入れる（別の面 %s）', (withZ) => {
+    const root = dividedBorder(['b', 10, 10], ['n', 10, 4.0000001]);
+    const Z: readonly Pt[] = [['z0', 0, 0], ['z1', 9, 0], ['n', 10, 4.0000001]];
+    const before: DomainRoot = withZ ? { ...root, histories: [...root.histories, hist('Z', [{ ...rec('Z', 1000, Z), end: 1500 }])] } : root;
+    const after = add(before, 'X', 1500, box('x', 2, 4, 15, 6), ['P', 'D', 'X']);
+    const upper = at(after, 'X', 1500).find((v) => v.endsWith('@10,6'))!;
+    for (const id of ['D', 'C']) {
+      expect(at(after, id, 1000)).toContain(upper);
+      expect(areaX2(after, id, 1000)).toBe(areaX2(before, id, 1000));
+      expect(starts(after, id)).toEqual(starts(before, id));
+    }
+    expect(at(after, 'D', 1000).some((v) => v.endsWith('@10,4'))).toBe(!withZ);
+    sound(after);
+  });
+
+  it('斜めの境の線から丸めの分だけ外れる切り口も、途中の頂点で分かれた古い年の両側に入れる', () => {
+    const root = dividedBorder(['b', 11.0000001, 10], ['n', 10.8000001, 8], true);
+    const after = add(root, 'X', 1500, box('x', 2, 4, 15, 6), ['P', 'D', 'X']);
+    const cuts = at(after, 'X', 1500).filter((v) => /@10\.\d+,[46]$/.test(v));
+    expect(cuts).toHaveLength(2);
+    for (const id of ['D', 'C']) expect(at(after, id, 1000)).toEqual(expect.arrayContaining(cuts));
+    sound(after);
+  });
 
   it.each(['全体', '南側', '全体から南側'])('直轄領と子が 1 目盛り隣に頂点を持つ年にも、切り口を両方に入れる（%s）', (span) => {
     const edge: readonly Pt[] = [['a', 10, 0], ['b', 10, 10]];
