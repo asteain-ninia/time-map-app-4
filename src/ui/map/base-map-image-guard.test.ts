@@ -11,6 +11,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MAX_IMAGE_DIMENSION_PX } from '../../domain/basemap/index';
+import { basemapAspectQuestion } from '../file-ops/basemap-aspect';
 
 import {
   BASE_MAP_IMAGE_REJECTION,
@@ -127,6 +128,19 @@ describe('checkBaseMapImageBytes (S7 decode-bomb guard)', () => {
       ok: false,
       reason: BASE_MAP_IMAGE_REJECTION.BadDimensions,
     });
+  });
+
+  it('第247 G2: 元画像の関門を通った10000×10000は補正後だけが上限外',()=>{
+    const original=checkBaseMapImageBytes(pngBytes(10000,10000));
+    expect(original.ok).toBe(true);
+    if(!original.ok) return;
+    expect(basemapAspectQuestion(original)?.correctable).toBe(false);
+    expect(checkBaseMapImageBytes(pngBytes(20000,10000))).toEqual({ok:false,reason:BASE_MAP_IMAGE_REJECTION.BadDimensions});
+    const boundary=checkBaseMapImageBytes(pngBytes(8192,8192));
+    expect(boundary.ok).toBe(true);
+    if(!boundary.ok) return;
+    expect(basemapAspectQuestion(boundary)?.corrected).toEqual({widthPx:16384,heightPx:8192});
+    expect(checkBaseMapImageBytes(pngBytes(16384,8192)).ok).toBe(true);
   });
 
   it('rejects a total pixel count above MAX_BASE_MAP_IMAGE_PIXELS (per-axis OK, surface bomb)', () => {
