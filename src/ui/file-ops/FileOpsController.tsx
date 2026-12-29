@@ -36,7 +36,6 @@ import { featureDisplayName } from '../../domain/feature';
 import type { TimePoint } from '../../domain/time/time-point';
 import { formatTimePoint } from '../timeline/time-display';
 import type {
-  BackupListing,
   LoadResponse,
   RestoredFrom,
   SaveRequest,
@@ -50,7 +49,6 @@ import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { runBackgroundSteps } from '../shell/process-progress';
 import { fileNameOf } from '../shell/status-format';
 import type { StatusMessageStore } from '../shell/status-message';
-import { registerE2eHarnessAction } from '../e2e/harness';
 
 import { describeCause } from '../discovery/errors';
 import { buildFileCommandPorts, cameraZoomRange, type FileOpsHost } from './bridge';
@@ -83,14 +81,10 @@ import {
   type SaveContext,
   type SaveStatus,
 } from './save-context';
-import { dropLoadCommand } from './file-commands';
-import { basemapReplaceResultText, runBasemapReplace } from './basemap-replace';
 import { BasemapStaging } from './basemap-staging';
 // 増分 8E（G-10）: 背景地図の縦横比を聞く板と、その置き場・補正。
 import {
-  BASEMAP_ASPECT_STRINGS,
   BasemapAspectPromptStore,
-  padImageToTarget,
 } from './basemap-aspect';
 import { BasemapAspectDialog } from './BasemapAspectDialog';
 import { UnsavedWarningDialog } from './UnsavedWarningDialog';
@@ -98,7 +92,7 @@ import { OverwriteConfirmDialog } from './OverwriteConfirmDialog';
 import { PreSaveConfirmDialog } from './PreSaveConfirmDialog';
 import { RepairDialog } from './RepairDialog';
 import { BackupListDialog } from './BackupListDialog';
-import { CLOSE_REFUSED_STRINGS, FILE_DROP_STRINGS, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
+import { CLOSE_REFUSED_STRINGS, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import type { RepairChoices, TriedRepair } from './repair-flow';
 import { buildRepairNamer, type RepairNamer } from './repair-names';
 import { readCalculatingEdit, readPausedChange, readProjectDrawing } from '../shell/project-drawing';
@@ -108,6 +102,10 @@ import type { LedgerDraftStatusStore } from '../discovery/ledger-draft-status';
 import { LOG_LEVEL, type DiagnosticLogger } from '../discovery/log';
 import type { SettingsDraftStatusStore } from '../settings/settings-draft-status';
 import type { ReplacementPrompt, UnsavedChoice } from './unsaved-guard';
+import { useFileOperationLatch } from './useFileOperationLatch';
+import { useBackupListPrompt } from './useBackupListPrompt';
+import { useBasemapReplaceRegistration } from './useBasemapReplaceRegistration';
+import { useExternalFileLoadEntries } from './useExternalFileLoadEntries';
 
 /** Supply the camera clamp range to U17 (the renderer host). */
 export type SupplyZoomRange = (range: ZoomRange) => void;
@@ -272,12 +270,6 @@ interface PendingUnsaved {
 interface PendingOverwrite {
   readonly savePath: string;
   readonly resolve: (confirmed: boolean) => void;
-}
-
-/** 世代の一覧の板（並べる一覧 + 選んだ id か null を返す口）。増分 8D。 */
-interface PendingBackupList {
-  readonly listing: BackupListing;
-  readonly resolve: (id: string | null) => void;
 }
 
 /** 保存の前の確認（年をまたぐ所属の食い違い）の板。 */
@@ -726,54 +718,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     store.getState().markProjectWritten(snapshot);
   }, [store]);
 
-  // 破壊的置換フローを相互排他するためのフラグ（5th bughunt #1/#2/#3 — 並行実行によるデータ損失・UX
-  // 不具合の修正）。「開く」「新規」「D&D」「終了ガード」は、未保存警告（FR-107）や修復（FR-106）
-  // モーダルを await する間、単一の pendingUnsaved / pendingRepair スロットとストアへの反映を
-  // 占有する。直列化しないと、最初のフローがモーダルで中断中に 2 つ目のフローが実行され、次の 3 つの
-  // 不具合が起きる。#1 [HIGH/data-loss] load A の修復ダイアログ表示中に load B（問題なし）がストアへ
-  // 反映された後、A の修復完了処理がクロージャに保持していた古いプロジェクトで B を上書きし、読み
-  // 込んだばかりの B が無言で失われる。#2 [data-loss] 2 つ目の load の promptUnsaved が単一の
-  // pendingUnsaved スロットを上書きし、1 つ目の resolver が解決できなくなる（await が永久に終わらず
-  // フローがリークする）。#3 [ux] 開く／新規の promptUnsaved 中断中に自動保存の定期処理が走り、
-  // レンダラー内警告と同時にネイティブの Save-As ダイアログが開く。これらの破壊的置換フローを 1 つの
-  // フラグで相互排他して防ぐ（教訓 5.6 同一フロー）。フラグが立っている間の破壊的処理はスキップし
-  // （no-op。後続の再実行で再試行可能）、自動保存の定期処理はフラグを立てないが実行を見送る（下の
-  // 購読を参照）。保存同士（保存 A→保存 B）は、このフラグではなく bridge の saveChain がキューで
-  // 直列化する（編集内容の消失防止の担当）ため、ここでは制限しない（制限すると保存 B が破棄され、
-  // 交互実行の挙動が壊れる。教訓 5.24 責務の単一化）。このフラグは ref（React state を経由しない）
-  // のため、再描画なしで非同期処理を制御できる。finally で必ず解放するため、例外発生や中断でも
-  // ファイル操作全体が動かなくなることはない（教訓 5.2）。
-  const opInFlightRef = useRef(false);
-  const onLoadActivityRef = useRef(props.onLoadActivity);
-  onLoadActivityRef.current = props.onLoadActivity;
-  const loadActiveRef = useRef(false);
-  const noteLoadStarted = useCallback((): void => {
-    loadActiveRef.current = true;
-    store.getState().setDocumentLoadActive(true);
-    onLoadActivityRef.current?.(true);
-  }, [store]);
-  const runExclusive = useCallback(
-    async <T,>(op: () => Promise<T>): Promise<T | undefined> => {
-      if (opInFlightRef.current) return undefined;
-      opInFlightRef.current = true;
-      try {
-        return await op();
-      } finally {
-        opInFlightRef.current = false;
-        if (loadActiveRef.current) {
-          loadActiveRef.current = false;
-          store.getState().setDocumentLoadActive(false);
-          onLoadActivityRef.current?.(false);
-        }
-        // UC1: the TOTAL discard point for a staged asset capture. Every load entry
-        // (開く / D&D) runs through here, so whatever path the flow took — reflected
-        // (already promoted), 修復中止, 二度目も Unresolved, reject, cancel, or a throw —
-        // no un-committed bytes survive the operation (教訓 5.2 全経路で破棄). A flow that
-        // promoted has already cleared the stage, so this is then a no-op.
-        discardPendingAssets();
-      }
-    },
-    [discardPendingAssets, store],
+  const { opInFlightRef, noteLoadStarted, runExclusive } = useFileOperationLatch(
+    store, props.onLoadActivity, discardPendingAssets,
   );
 
   const [pendingUnsaved, setPendingUnsaved] = useState<PendingUnsaved | null>(null);
@@ -783,15 +729,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     () => (pendingRepair === null ? undefined : { project: pendingRepair.project, calendar, tried: pendingRepair.tried }),
     [pendingRepair, calendar],
   );
-  const [pendingBackupList, setPendingBackupList] = useState<PendingBackupList | null>(null);
-  // 増分 8D の手直し: 一覧の地物数は、一覧画面を表示したあとで 1 行ずつ埋める（id → 地物数。
-  // 読めなければ null）。`backupListGenRef` は一覧画面の世代番号で、閉じた画面や元のファイルを選び
-  // 直した画面に古い地物数を書き込まないようにするためのもの。
-  const [backupFeatureCounts, setBackupFeatureCounts] = useState<ReadonlyMap<string, number | null>>(
-    () => new Map(),
-  );
-  const [pickingBackupSource, setPickingBackupSource] = useState(false);
-  const backupListGenRef = useRef(0);
+  const { pendingBackupList, backupFeatureCounts, pickingBackupSource, promptBackupList, pickBackupSource } =
+    useBackupListPrompt(api);
   const [pendingOverwrite, setPendingOverwrite] = useState<PendingOverwrite | null>(null);
   const [pendingPreSave, setPendingPreSave] = useState<PendingPreSave | null>(null);
   // 保存前の確認ダイアログが応答を待っている間は、自動保存の実行をスキップする（統合ブランチの継ぎ
@@ -1303,74 +1242,6 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     }
   }, []);
 
-  /**
-   * 一覧の地物数を 1 行ずつ数えて埋める（増分 8D の手直し）。一覧そのものは中身を読まずに先に
-   * 表示されているため、ここで新しい順に 1 つずつメインプロセスへ依頼する。一覧画面が閉じた場合や
-   * 一覧が差し替わった（世代番号が進んだ）場合は処理を止める。
-   */
-  const fillBackupFeatureCounts = useCallback(
-    async (listing: BackupListing, gen: number): Promise<void> => {
-      if (api === null || listing.basis !== 'file') return;
-      for (const entry of listing.entries) {
-        if (entry.featureCount !== undefined) continue;
-        let count: number | null;
-        try {
-          count = await api.countBackupFeatures(entry.id);
-        } catch {
-          count = null;
-        }
-        if (backupListGenRef.current !== gen) return;
-        setBackupFeatureCounts((prev) => new Map(prev).set(entry.id, count));
-      }
-    },
-    [api],
-  );
-
-  /** 世代の一覧の板を出し、選ばれた id（やめたら null）を待つ（増分 8D）。 */
-  const promptBackupList = useCallback(
-    (listing: BackupListing) =>
-      new Promise<string | null>((resolve) => {
-        backupListGenRef.current += 1;
-        const gen = backupListGenRef.current;
-        setBackupFeatureCounts(new Map());
-        setPickingBackupSource(false);
-        setPendingBackupList({
-          listing,
-          resolve: (id) => {
-            backupListGenRef.current += 1;
-            setPendingBackupList(null);
-            resolve(id);
-          },
-        });
-        void fillBackupFeatureCounts(listing, gen);
-      }),
-    [fillBackupFeatureCounts],
-  );
-
-  /**
-   * 基準が無いときの［元のファイルを選択…］（増分 8D の手直し）。メインプロセスの「開く」
-   * ダイアログで元のファイルを選択させ、その隣の世代で一覧を差し替える（保存先は変えない）。
-   * キャンセルされたらそのままにする。
-   */
-  const pickBackupSource = useCallback(async (): Promise<void> => {
-    if (api === null) return;
-    const genAtStart = backupListGenRef.current;
-    setPickingBackupSource(true);
-    let listing: BackupListing;
-    try {
-      listing = await api.listBackups({ pickSource: true });
-    } catch {
-      listing = { basis: 'none' };
-    }
-    if (backupListGenRef.current !== genAtStart) return; // 選んでいる間に板が閉じた
-    backupListGenRef.current += 1;
-    const gen = backupListGenRef.current;
-    setPickingBackupSource(false);
-    setBackupFeatureCounts(new Map());
-    setPendingBackupList((prev) => (prev === null ? prev : { ...prev, listing }));
-    void fillBackupFeatureCounts(listing, gen);
-  }, [api, fillBackupFeatureCounts]);
-
   const promptOverwrite = useCallback(
     (savePath: string) =>
       new Promise<boolean>((resolve) => {
@@ -1661,63 +1532,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     return typeof cleanup === 'function' ? cleanup : undefined;
   }, [ports, registerWindowClose, runExclusive, aspectPrompt]);
 
-  // --- FR-04 base-map差し替え runner registration ---------------------------
-  //
-  // Register the replace RUNNER with the host (the settings dialog's差し替えボタン
-  // triggers it). The controller is the natural owner: it holds BOTH the retained
-  // SAVE bytes (loadedAssetsRef, re-shipped by buildSaveRequest → assets/basemap.img)
-  // and the DISPLAY push (onBaseMapImageChangeRef → App.handleBaseMapImageChange →
-  // 即時再描画), plus the store domain + the U15 IPC api — the exact set a replacement
-  // must update in lock-step (単一真実源 — no divergent bytes copy). The pure decision
-  // (pick → guard → decode-probe → keep meta / mark source) lives in {@link runBasemapReplace};
-  // here we only wire the live effect ports. No-op when the IPC bridge is absent (jsdom).
-  //
-  // F1 (concurrency): the WHOLE replace runs through `runExclusive` (the SAME file-ops
-  // mutex as 開く/新規/D&D/終了ガード), so it is serialized against load/save/new and can
-  // NEVER interleave with an in-flight destructive flow. Without this, a replace firing
-  // while a load's 修復/未保存 dialog is suspended would overwrite the load's captured
-  // asset bytes (loadedAssetsRef) + display push, so the final reflect left domain(B) but
-  // save/display bytes(R) — 資産とドメインの取り違え, next save writing R into B. A replace
-  // that lands while the latch is held is dropped (no-op; the button re-dispatches).
-  const registerBasemapReplace = props.registerBasemapReplace;
-  useEffect(() => {
-    if (api === null || registerBasemapReplace === undefined) return undefined;
-    const run = (): Promise<void> =>
-      runExclusive(() => {
-        // 選択開始の印。処理が終わる前に設定が閉じられたら（discard）、終わっても登録されない。排他
-        // ロックを取ってから付ける（続けて 2 回押したとき、破棄される 2 回目が 1 回目の印を無効にしない。
-        // B611）。
-        const ticket = staging.begin();
-        return runBasemapReplace({
-          // main opens the image dialog + reads the file; renderer gets the bytes or the reason.
-          pickImage: () => api.openImage(),
-          getBaseMap: () => store.getState().domain.baseMap,
-          applyReplacement: ({ source, meta, bytes }) =>
-            // バグ狩り 2026-11-08-4 の 1-4: 選んだ画像は **ここでは何も書き換えず、一時保持するだけ**
-            // にする。設定画面の［保存］で、設定の変更と同じ 1 つの命令に入れて確定する（取り消しで
-            // 戻る）。［キャンセル］は一時保持したものを破棄する。確定後の保存用・表示用の
-            // バイトデータは、下の購読処理がルートの背景地図の参照から取得して合わせる（取り
-            // 消し・やり直しでも同じ）。
-            staging.stage({ source, meta, bytes }, ticket),
-          // FR-115: a rejected image surfaces its日本語 reason on the existing alert sink.
-          notify: (message: string) => {
-            if (typeof globalThis.alert === 'function') globalThis.alert(message);
-          },
-          // 増分 8E（G-10）: 2:1 でない画像は板で聞く。補正は余白を足して 2:1 にする。
-          confirmAspect: aspectPrompt.ask,
-          correctImage: padImageToTarget,
-          correctFailedNotice: BASEMAP_ASPECT_STRINGS.correctFailed,
-        });
-      }).then((outcome) => {
-        // 増分 8E: 差し替えの結末を状態行へ（何が起きたか。補正したか・そのまま使ったか）。
-        const result = outcome === undefined ? null : basemapReplaceResultText(outcome);
-        if (result === null) return;
-        if (result.tone === 'success') statusMessagesRef.current?.success(result.text);
-        else statusMessagesRef.current?.notice(result.text);
-      });
-    const cleanup = registerBasemapReplace(run);
-    return typeof cleanup === 'function' ? cleanup : undefined;
-  }, [api, store, registerBasemapReplace, runExclusive, aspectPrompt]);
+  useBasemapReplaceRegistration(
+    api, store, props.registerBasemapReplace, runExclusive, aspectPrompt, staging, statusMessagesRef,
+  );
 
   // --- supply the camera clamp range to U17 on every settings change (FR-10) -
   useEffect(() => {
@@ -1730,70 +1547,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     return store.subscribe(push);
   }, [store, supplyZoomRange]);
 
-  // --- D&D load entry: SAME flow as the menu load (教訓 5.6) -----------------
-  // dragover MUST preventDefault so the bound element is a valid drop target; drop
-  // extracts the dropped absolute path (preload の pathForDroppedFile) and joins the
-  // common load flow. These are the handlers the host binds onto a pointer-active
-  // layer (FR-105) — the overlay container is pointer-events:none and can never be
-  // the real drop target in a browser hit-test (教訓 5.14).
-  const onDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-  }, []);
-  const onDrop = useCallback(
-    (e: React.DragEvent, blockingDialogOpen = false) => {
-      e.preventDefault();
-      if (ports === null) return;
-      const file = e.dataTransfer.files[0];
-      if (api === null || file === undefined) return;
-      const droppedPath = api.pathForDroppedFile(file);
-      if (droppedPath === '') return;
-      // 保存前の確認も、ほかのダイアログも、閉じた後に開く操作として予約しない（B210 / B416）。
-      if (blockingDialogOpen || preSaveWaitingRef.current) {
-        statusMessagesRef.current?.failure(FILE_DROP_STRINGS.blockedByDialog);
-        return;
-      }
-      // Same mutex as the menu load (5th bughunt #1): a drop during an in-flight op is
-      // dropped, never interleaved with a repair / unsaved dialog already in progress.
-      void runExclusive(() => dropLoadCommand(ports, droppedPath));
-    },
-    [api, ports, runExclusive],
+  const { onDragOver, onDrop } = useExternalFileLoadEntries(
+    api, ports, store, registerDropTarget, runExclusive, preSaveWaitingRef, statusMessagesRef,
   );
-
-  // --- register the D&D handlers with the host (FR-105) ---------------------
-  // The host binds them onto the app root over the map area, which DOES receive
-  // pointer / drop events (unlike the overlay container). Drop events bubble up
-  // from the map input layer to that root, so a real-browser drop reaches the same
-  // load flow as the ファイル menu (教訓 5.6 同一フロー). Re-registers whenever the
-  // handlers change (i.e. when `ports` becomes live).
-  useEffect(() => {
-    if (registerDropTarget === undefined) return undefined;
-    const cleanup = registerDropTarget({ onDragOver, onDrop });
-    return typeof cleanup === 'function' ? cleanup : undefined;
-  }, [registerDropTarget, onDragOver, onDrop]);
-
-  // --- E2E 専用の投入口 window.__E2E__.loadProject(path) -------------
-  // Playwright がネイティブダイアログ無しで実データ（.gimoza）を読み込むための口
-  // preload が E2E ブリッジを公開している
-  // （= main が E2E_TEST=1 で旗を積んだ）ときだけ登録され、本番ビルドでは何も生えない
-  // （src/shell/ipc/e2e-harness.ts / src/ui/e2e/harness.ts）。
-  // 経路は D&D と同一: `dropLoadCommand` を同じ相互排他ラッチの中で走らせるので、未保存
-  // ガード（FR-107）→ 読込 → 修復判定（FR-106）→ reflect → 保存先の昇格（commitLoadedPath）
-  // まで、メニューの「開く」と同じ流れを通る（教訓 5.6 同一フロー）。ここは path の出どころが
-  // ドロップしたファイルではなく引数だという違いしかない。
-  // 戻り値はテストが完了を待つための印: 'loaded'（ドメインが差し替わった）/ 'not-loaded'
-  // （拒否・修復中止・失敗で現状維持）/ 'busy'（別の file 操作が進行中で落とされた）。
-  useEffect(() => {
-    if (ports === null) return undefined;
-    return registerE2eHarnessAction(globalThis, 'loadProject', async (projectPath) => {
-      const before = store.getState().domain;
-      const ran = await runExclusive(async () => {
-        await dropLoadCommand(ports, projectPath);
-        return true;
-      });
-      if (ran === undefined) return 'busy';
-      return store.getState().domain !== before ? 'loaded' : 'not-loaded';
-    });
-  }, [ports, runExclusive, store]);
 
   // bughunt3 (H1): mirror "a file-ops modal is open" up to the host so it suspends the
   // global shortcut dispatcher while the 未保存警告 / 修復 dialog owns the keyboard. The
