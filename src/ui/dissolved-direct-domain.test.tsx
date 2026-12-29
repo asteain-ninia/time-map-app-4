@@ -1352,7 +1352,7 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
   it.each([
     ['直轄領', true],
     ['ふつうの面', false],
-  ])('%s: 角を吸着した後、その角と同じ位置へ吸着せずに面を描くと、別の頂点のまま並ぶ。先に描くか、吸着して描けば、頂点は 1 つ（B974）', (_label, direct) => {
+  ])('%s: 吸着と描く順によらず、角が同じ位置にある年は頂点が 1 つ（B974）', (_label, direct) => {
     const one = (id: 'D' | 'H', year: number) => hist(id, [{ year, ...state(id) }]);
     const start = direct ? bare : project(bare.histories.filter((h) => h.featureId !== F('P'))
       .map((h) => (h.featureId === F('D') ? one('D', 1000) : h.featureId === F('H') ? one('H', 0) : h)));
@@ -1377,7 +1377,9 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     // 分割の有無と切る場所によらない。
     for (const lon of [null, 14, 17]) {
       const last = run([...steps(lon), unsnapped]);
-      for (const year of apart) expect(on(last, year, 20, 10).sort(), `${String(lon)} ${String(year)}`).toEqual(['d2', 'k3']);
+      for (const year of apart) expect(on(last, year, 20, 10), `${String(lon)} ${String(year)}`).toEqual(['d2']);
+      expect(on(last, 1800, 20, 10)).toEqual(['k3']);
+      expect(issues(last)).toEqual([]);
       for (const list of [[unsnapped, ...steps(lon)], [snapped, ...steps(lon)], [...steps(lon), snapped]]) {
         const r = run(list);
         for (const year of apart) expect(on(r, year, 20, 10), `${String(lon)} ${String(year)}`).toEqual(['d2']);

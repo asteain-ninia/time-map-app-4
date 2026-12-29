@@ -11,13 +11,14 @@ import { FEATURE_KIND, referencedVertexIds, type LeafFeature } from '../feature'
 import { samePointKey } from '../geo/seam';
 import type { VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
+import type { SnapMark } from '../snap-mark';
 import type { Calendar } from '../time/calendar';
 import { compare, sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type Vertex } from '../vertex';
 import { remapVertexStore } from './anchor-write';
 import { BoxBuilder, nearRegion } from './rewrite-breaks';
-import { placementsOf, splitAt, type ExistsDuring, type Placement } from './share-on-borders';
+import { movementTimes, placementsOf, splitAt, type ExistsDuring, type Placement } from './share-on-borders';
 import { collapsesOnRepoint } from './shape-neutral-vertex';
 import { repointThroughRemap } from './vertex-repoint';
 
@@ -28,9 +29,8 @@ interface Renumbered { readonly from: TimePoint; readonly body: Vertex }
  * 頂点 `ids` のうち、`before` から `after` への確定で面情報に入ったものを、`at` より新しい年に同じ位置の頂点へ替える。
  *
  * 替えるのは、`before` からその頂点を持つ隣が居らず、同じ位置に別の番号の頂点が 1 つだけある年から。替える年で歴史の錨を
- * 分ける。次の頂点には替えない。
+ * 分ける。替えた頂点が別の位置へ動く年からは元の番号に戻す。次の頂点には替えない。
  * - `at` の年に、または今の頂点を持つ隣が居る年に、別の頂点として同じ位置にあるもの（番号が替わったのではなく、別々の頂点）。
- * - その後の年に別の位置へ動くもの（`docs/現状.md` の B974）。
  * - 同じ輪が既に引いているもの（FR-32）。
  */
 export function followRenumbered(
@@ -40,6 +40,7 @@ export function followRenumbered(
   at: TimePoint,
   calendar: Calendar,
   exists: ExistsDuring,
+  marks: readonly SnapMark[] = [],
 ): readonly FeatureHistory[] {
   if (ids.size === 0) return after;
   const old = new Map(before.map((h) => [h.featureId, h] as const));
@@ -56,7 +57,7 @@ export function followRenumbered(
     }
   }
   if (entered.size === 0) return after;
-  const plans = renumberedOver(before, after, entered, at, calendar, exists);
+  const plans = renumberedOver(before, after, entered, at, calendar, exists, marks);
   if (plans.size === 0) return after;
   return after.map((history, h) => sites[h]!.reduce((work, site) => rewritten(work, site, plans, calendar, exists), history));
 }
@@ -125,6 +126,7 @@ function renumberedOver(
   at: TimePoint,
   calendar: Calendar,
   exists: ExistsDuring,
+  marks: readonly SnapMark[],
 ): ReadonlyMap<string, readonly Renumbered[]> {
   const region = new BoxBuilder();
   for (const { body } of entered.values()) region.add(body.coordinate);
@@ -148,6 +150,7 @@ function renumberedOver(
   const out = new Map<string, readonly Renumbered[]>();
   if (others.size === 0) return out;
   const placements = placementsOf(after, others, at, calendar, exists);
+  const changes = movementTimes(after, placements, marks, at, calendar);
   const kept = placementsOf(before, new Set([...entered.values()].flatMap(({ body: { id } }) => (others.has(id) ? [id] : []))), at, calendar, exists);
   const until = (p: TimeInterval, t: TimePoint): boolean => p.end === null || compare(t, p.end, calendar) < 0;
   const covers = (p: TimeInterval, t: TimePoint): boolean => compare(p.start, t, calendar) <= 0 && until(p, t);
@@ -167,14 +170,16 @@ function renumberedOver(
     if (holders.every((x) => x.id === id || x.list.length === 0 || apart.has(x.id))) continue;
     const steps: Renumbered[] = [];
     let now = own;
-    const times = sortUniqueTimes([since, ...[...holders.flatMap(({ list }) => list), ...entering.flatMap(({ spans }) => spans)].flatMap((p) => [p.start, ...(p.end === null ? [] : [p.end])])], calendar);
+    let stop: TimePoint | null = null;
+    const moves = holders.flatMap((x) => changes.get(x.id) ?? []);
+    const times = sortUniqueTimes([since, ...moves, ...[...holders.flatMap(({ list }) => list), ...entering.flatMap(({ spans }) => spans)].flatMap((p) => [p.start, ...(p.end === null ? [] : [p.end])])], calendar);
     for (const t of times) {
       if (compare(t, at, calendar) <= 0 || compare(t, since, calendar) < 0) continue;
       const held = holders.filter(({ list }) => list.some((p) => covers(p, t)));
       if (held.some((x) => x.id === now.id)) for (const x of held) if (x.id !== now.id) apart.add(x.id);
       const only = held.length === 1 && !apart.has(held[0]!.id) ? held[0]! : undefined;
-      const moves = only !== undefined && only.id !== id && !placements.get(only.id)!.every((p) => here(p) || !until(p, t));
-      let next = only === undefined || moves ? now : only.id === id ? own : only.list.find((p) => covers(p, t))!.body;
+      const retained = stop !== null && compare(t, stop, calendar) >= 0 ? own : now;
+      let next = only === undefined ? retained : only.id === id ? own : only.list.find((p) => covers(p, t))!.body;
       // この確定で同じ頂点になった面は、全部一緒に替える。替えられない面が 1 つでもある年は、どれも替えない。
       if (next.id !== id && entering.some((x) => x.spans.some((p) => covers(p, t)) && refuses(x, next.id))) {
         next = own;
@@ -182,6 +187,7 @@ function renumberedOver(
       }
       if (next.id === now.id) continue;
       now = next;
+      stop = now === own ? null : changes.get(now.id)?.find((year) => compare(year, t, calendar) > 0) ?? null;
       steps.push({ from: t, body: now });
     }
     if (steps.length > 0) out.set(place, steps);

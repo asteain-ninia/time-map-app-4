@@ -415,6 +415,7 @@ export function applyResolutionAt(
   anchorTime: TimePoint,
   stopOf?: StopOf,
   followedRings: FollowedRingChecks = new FollowedRingChecks(calendar),
+  withheldByFace?: Map<FeatureId, Set<VertexId>>,
 ): ((state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => DomainRoot | undefined) & {
   readonly steps: (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => TrimSteps;
 } {
@@ -743,7 +744,14 @@ export function applyResolutionAt(
       const sliding = new Set<VertexId>();
       const work = yield* resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding, together);
       if (work === undefined || sliding.size === 0 || !breaksTrimmedRings(state, work)) return work;
-      return (yield* resolveWith(state, conflict, resolution, sliding, undefined, together)) ?? work;
+      const retried = yield* resolveWith(state, conflict, resolution, sliding, undefined, together);
+      // 削り直しで外した頂点は、確定の直前に境をつなぐときにも戻さない（B310）。
+      if (retried !== undefined && withheldByFace !== undefined) {
+        const skipped = withheldByFace.get(id) ?? new Set<VertexId>();
+        for (const vertex of sliding) skipped.add(vertex);
+        withheldByFace.set(id, skipped);
+      }
+      return retried ?? work;
     };
     if (rows && group && group.rows[0]!.resolution === resolution) {
       const result = yield* apply(group);

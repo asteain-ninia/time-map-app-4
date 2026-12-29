@@ -2,13 +2,14 @@
 // する（B198・B690）。形の編集（頂点・面の移動、辺への頂点の追加、穴・飛び地の追加）と錨編集の、確定の直前に通る。
 //
 // **入れるのは、編集した年から**（所有者の決定 2026-12-27）。編集した年に相手の歴史の錨が無ければ 1 本増える。古い年の
-// 歴史の錨には入れない。分割・穴あけ・重なりの解決でアプリが入れる頂点は、歴史の錨を増やさずに古い年へさかのぼる別の
+// 歴史の錨には入れない。分割・穴あけ・重なりの解決でアプリが入れる位置の変わらない頂点は、古い年へさかのぼる別の
 // 決まり（FR-55。`shared-edge-insert.ts` の `insertVertexIntoAreaEdge`）なので、ここを通さない。
 //
-// より新しい年の相手の歴史の錨には、その錨の効く期間に頂点が同じ位置にあるときだけ入れる。純粋。
+// 頂点が別の位置へ動く年で相手の歴史の錨を分け、その手前まで共有する。純粋。
 
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { intersectIntervals, overlapsAny, splitSeriesAt, type TimeInterval } from '../affiliation/series-intervals';
+import { timePointKey } from '../anchor-id';
 import { effectiveEnd, withEntrySnapshot } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
@@ -19,6 +20,7 @@ import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from '../promotion/mid-edge-contact';
 import type { Ring } from '../ring';
+import type { SnapMark } from '../snap-mark';
 import type { Calendar } from '../time/calendar';
 import { compare, intervalsOverlap, sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -28,6 +30,7 @@ import { wayOfShortRingEdge } from './edge-way';
 import { BoxBuilder, nearRegion } from './rewrite-breaks';
 import { leavesAt, shortRingFinish } from './shared-edge-insert';
 import { almostSameSpot, breaksCollinearRewrite, insertSeamsIntoSnapshot, runsAlongEdge, squaredDistance } from './shape-neutral-vertex';
+import { vertexTracksAfter } from './vertex-track-follow';
 
 /**
  * `candidates` のうち、確定によって面情報に新しく配置された頂点: `at` の年に `after` の面情報が参照しており、同じ
@@ -63,7 +66,7 @@ export function newlyPlacedVertices(
  * 複数あれば、その全部に入れる。
  *
  * - 相手の角のすぐそば（{@link almostSameSpot}）には入れない。目盛りほどの長さの辺ができる。
- * - 頂点が相手の歴史の錨の効く期間に別の位置へ動くなら、その歴史の錨には入れない（1 つの頂点が同じ年に 2 つの位置を持つ）。
+ * - 頂点が動く年と、編集が止まる年のうち、古い方の手前まで入れる。
  * - 頂点を持つ面情報の別の輪（穴の縁の頂点が乗る自分の外周など）には、ほかの面情報にも入るときだけ入れる。
  * - 1〜2 点で世界を一周する輪に入れて割った点も、同じ境を持つ面へ続けて入れる。
  * - 入れると、新しい重なり・境の途中に乗る別の頂点・領土リングの破れができる頂点は、入れない。
@@ -78,17 +81,52 @@ export function shareOnBorders<T extends readonly FeatureHistory[]>(
   mint: () => VertexId,
   exists: ExistsDuring = existsDuring(histories, calendar),
   until: TimePoint | null = null,
+  marks: readonly SnapMark[] = [],
 ): T | readonly FeatureHistory[] {
   if (placed.length === 0) return histories;
-  const { split, shared } = insertEverywhere(histories, placed, at, calendar, mint, exists, until);
+  const positions = placementsOf(histories, new Set(placed), at, calendar, exists);
+  const moves = movementTimes(histories, positions, marks, at, calendar);
+  // 同じ期間の頂点はまとめて配る。境から離れて戻る場合も、位置が変わるたびにその年の境で判定する。
+  const groups = new Map<string, TimeInterval & { vertices: Map<VertexId, readonly Placement[]> }>();
+  for (const [id, times] of moves) {
+    const list = positions.get(id)!;
+    const starts = [at, ...times.filter((t) => until === null || compare(t, until, calendar) < 0)];
+    for (const [i, start] of starts.entries()) {
+      const end = starts[i + 1] ?? until;
+      const here = starts.length === 1 ? list : list.filter((p) => intervalsOverlap(start, end, p.start, p.end, calendar));
+      if (!here.some((p) => p.faces.length > 0)) continue;
+      const key = timePointKey(start) + '/' + (end === null ? '' : timePointKey(end));
+      const group = groups.get(key) ?? { start, end, vertices: new Map<VertexId, readonly Placement[]>() };
+      group.vertices.set(id, here);
+      groups.set(key, group);
+    }
+  }
+  let work: readonly FeatureHistory[] = histories;
+  for (const { start, end, vertices } of groups.values()) {
+    work = shareGroup(work, vertices, start, calendar, mint, exists, end);
+  }
+  return work;
+}
+
+/** 同じ年で共有を終える頂点をまとめて入れ、形と境のつながりを検査する。 */
+function shareGroup(
+  histories: readonly FeatureHistory[],
+  positions: ReadonlyMap<VertexId, readonly Placement[]>,
+  at: TimePoint,
+  calendar: Calendar,
+  mint: () => VertexId,
+  exists: ExistsDuring,
+  until: TimePoint | null,
+): readonly FeatureHistory[] {
+  const { split, shared } = insertEverywhere(histories, positions, at, calendar, mint, exists, until);
   if (shared.every((h, i) => h === histories[i])) return histories;
   if (!breaksCollinearRewrite(split, shared, calendar)) return shared;
   // 入れられない頂点だけを除く。頂点の多い面の移動でも試す回数が増えないように、半分ずつに分けて絞る。
-  if (placed.length === 1) return histories;
+  if (positions.size === 1) return histories;
+  const placed = [...positions];
   const half = Math.ceil(placed.length / 2);
-  const first = shareOnBorders<readonly FeatureHistory[]>(histories, placed.slice(0, half), at, calendar, mint, exists, until);
-  const both = shareOnBorders(first, placed.slice(half), at, calendar, mint, exists, until);
-  return both === histories ? histories : both;
+  const first = shareGroup(histories, new Map(placed.slice(0, half)), at, calendar, mint, exists, until);
+  return shareGroup(first, new Map(placed.slice(half)), at, calendar, mint, exists, until);
 }
 
 /** 地物の記録が効く期間 `[start, end)` のうち、その地物が存在する期間。 */
@@ -108,6 +146,60 @@ export interface Placement {
   readonly end: TimePoint | null;
   readonly body: Vertex;
   readonly faces: readonly { readonly id: FeatureId; readonly neighbours: readonly Vertex[] }[];
+}
+
+/** 記録の順によらず、実際に面が頂点を持つ最も古い期間を選ぶ。 */
+export function firstHeld(list: readonly Placement[], calendar: Calendar): Placement | undefined {
+  let first: Placement | undefined;
+  for (const p of list) {
+    if (p.faces.length > 0 && (first === undefined || compare(p.start, first.start, calendar) < 0)) first = p;
+  }
+  return first;
+}
+
+/** 同じ位置のまま番号だけが替わる年を除き、位置が変わる年を古い順に返す。 */
+export function positionChanges(
+  base: WorldCoordinate,
+  from: TimePoint,
+  ordered: readonly { readonly start: TimePoint; readonly coordinate: WorldCoordinate }[],
+  calendar: Calendar,
+): readonly TimePoint[] {
+  const changes: TimePoint[] = [];
+  let point = base;
+  for (const { start, coordinate } of ordered) {
+    if (samePointAcrossSeam(point, coordinate) || compare(start, from, calendar) <= 0) continue;
+    changes.push(start);
+    point = coordinate;
+  }
+  return changes;
+}
+
+/** 同じ番号の座標の変化と、地図で動かして番号が替わるときの記録の両方を見る。 */
+export function movementTimes(
+  histories: readonly FeatureHistory[],
+  positions: ReadonlyMap<VertexId, readonly Placement[]>,
+  marks: readonly SnapMark[],
+  at: TimePoint,
+  calendar: Calendar,
+): ReadonlyMap<VertexId, readonly TimePoint[]> {
+  const changes = new Map<VertexId, readonly TimePoint[]>();
+  const renamed = new Set(marks.filter((m) => positions.has(m.from) && compare(m.at, at, calendar) > 0).map((m) => m.from));
+  const targets = new Map<VertexId, WorldCoordinate>();
+  for (const [id, list] of positions) {
+    const first = firstHeld(list, calendar);
+    if (first === undefined) continue;
+    const point = first.body.coordinate;
+    const ordered = list.map(({ start, body }) => ({ start, coordinate: body.coordinate }))
+      .sort((a, b) => compare(a.start, b.start, calendar));
+    const from = compare(first.start, at, calendar) < 0 ? at : first.start;
+    changes.set(id, positionChanges(point, from, ordered, calendar));
+    if (renamed.has(id)) targets.set(id, point);
+  }
+  for (const [id, track] of vertexTracksAfter(histories, marks, targets, at, calendar)) {
+    const moves = positionChanges(track.base, at, track.moves, calendar);
+    changes.set(id, sortUniqueTimes([...changes.get(id)!, ...moves], calendar));
+  }
+  return changes;
 }
 
 /** 頂点 `ids` の体がある期間（`at` より古い期間は除く）。 */
@@ -322,7 +414,7 @@ function splitForReceiving(history: FeatureHistory, at: TimePoint, calendar: Cal
  */
 function insertEverywhere(
   histories: readonly FeatureHistory[],
-  placed: readonly VertexId[],
+  initial: ReadonlyMap<VertexId, readonly Placement[]>,
   at: TimePoint,
   calendar: Calendar,
   mint: () => VertexId,
@@ -331,9 +423,8 @@ function insertEverywhere(
 ): { readonly split: readonly FeatureHistory[]; readonly shared: readonly FeatureHistory[] } {
   const split = [...histories];
   const shared = [...histories];
-  let adding: ReadonlySet<VertexId> = new Set(placed);
-  while (adding.size > 0) {
-    const placements = placementsOf(shared, adding, at, calendar, exists);
+  let placements = initial;
+  while (placements.size > 0) {
     const region = new BoxBuilder();
     const spots = sortSpots(placements);
     for (const spot of spots) region.add(spot.at);
@@ -396,7 +487,7 @@ function insertEverywhere(
                 if (!toOwnRings) given.set(id, [...(given.get(id) ?? []), { start: entry.start, end }]);
               }
             }
-            for (const id of referencedVertexIds(faceIn(snap))) if (!cited.has(id) && !adding.has(id)) next.add(id);
+            for (const id of referencedVertexIds(faceIn(snap))) if (!cited.has(id) && !placements.has(id)) next.add(id);
           }
           if (snap === entry.anchor.snapshot) return;
           if (shared[h] === original) split[h] = shared[h] = parted;
@@ -410,7 +501,8 @@ function insertEverywhere(
       const held = placements.get(id)!.filter((p) => p.faces.length > 0);
       if (spans.some((span) => outlasts(span, held, calendar))) next.add(id);
     }
-    adding = next;
+    if (next.size === 0) break;
+    placements = placementsOf(shared, next, at, calendar, exists);
   }
   // 分けた所に頂点が入らなかったら、分けない。
   histories.forEach((original, h) => {
