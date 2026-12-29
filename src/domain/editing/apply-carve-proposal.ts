@@ -68,7 +68,7 @@ import {
   reshapeInOwnHistory,
   carryIntoLaterAnchors,
 } from './anchor-write';
-import { editDissolvedAt } from '../affiliation/dissolved-direct-domain';
+import { dissolvedStayAt, editDissolvedAt, releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import { followPieceVertices } from './vertex-track-follow';
 import {
   remappedOldIds,
@@ -112,8 +112,8 @@ export function applySplitProposal(
   );
 }
 
-/** 分割・穴あけの確定と予告で使う。途中に不在期間があると、終了と同じ形に戻る錨の開始は異なる。 */
-export function identicalLaterEnd(
+/** 途中に不在期間があると、終了と同じ形に戻る錨の開始は異なる。 */
+function identicalLaterEnd(
   root: DomainProject,
   featureId: FeatureId,
   anchorTime: TimePoint,
@@ -151,6 +151,39 @@ export function identicalLaterEnd(
     ? presentUntil
     : identicalStart;
   return { end, identicalStart };
+}
+
+/** 分割・穴あけでできる地物が、途中の年で終わるときの予告。 */
+export interface CarveEnd {
+  readonly end: TimePoint;
+  /** 1 つ古い錨の形を写すと続けられる、元の地物の錨の開始。写せる形が無ければ null。 */
+  readonly continueFrom: TimePoint | null;
+}
+
+/**
+ * 分割・穴あけでできる地物が終わる時点。終わりを持たなければ null。解散した国の直轄領は、確定と同じく
+ * ふつうの地物に戻した記録で調べ、直轄領に戻る年で区切る（{@link editDissolvedAt}）。
+ */
+export function carveEndOf(
+  root: DomainProject,
+  featureId: FeatureId,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): CarveEnd | null {
+  const stay = dissolvedStayAt(root.histories, featureId, anchorTime, calendar);
+  const read = stay === undefined
+    ? root
+    : { ...root, histories: releaseDissolvedAt(root.histories, [featureId], anchorTime, calendar) };
+  const later = identicalLaterEnd(read, featureId, anchorTime, calendar);
+  const stopsAt = stay?.stopsAt ?? null;
+  if (stopsAt !== null && (later === null || compareTime(stopsAt, later.end, calendar) <= 0)) {
+    return { end: stopsAt, continueFrom: null };
+  }
+  if (later === null) return null;
+  const entries = findHistoryIn(read.histories, featureId)?.history.series.entries ?? [];
+  const older = entries[entries.findIndex((e) => compareTime(e.start, later.identicalStart, calendar) === 0) - 1];
+  const copyable = older?.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Leaf) === true;
+  return { end: later.end, continueFrom: copyable ? later.identicalStart : null };
 }
 
 /**

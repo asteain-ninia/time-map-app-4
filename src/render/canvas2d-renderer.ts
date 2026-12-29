@@ -24,7 +24,7 @@ import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
 import type { Camera, Viewport, ZoomRange } from './camera';
 import { clampZoom, DEFAULT_ZOOM_RANGE } from './camera';
-import { labelExtentPx, MAX_LABEL_WIDTH_PX, wrapFixedLabel, type WrapLabel, type WrappedLabel } from './label-extent';
+import { labelExtentPx, MAX_LABEL_WIDTH_PX, measureFixedLabel, type MeasuredLabel, type MeasureLabel } from './label-extent';
 import type {
   BaseMapPrimitive,
   DrawPrimitive,
@@ -118,6 +118,9 @@ const DEFAULT_VIEWPORT: Viewport = {
  */
 const DEFAULT_TEXT_ALIGN: CanvasTextAlign = 'left';
 const DEFAULT_TEXT_BASELINE: CanvasTextBaseline = 'alphabetic';
+
+/** 覚えておく名前の寸法の数。1 画面に描く名前の数より十分に多くし、描くたびに消えて測り直すことを防ぐ。 */
+const MAX_MEASURED_LABELS = 65536;
 
 function labelFont(fontPx: number): string {
   return `${fontPx}px sans-serif`;
@@ -652,18 +655,19 @@ export class Canvas2DMapRenderer implements MapRenderer {
     this.strokeShape(ctx, p);
   }
 
-  // パンやズームのたびに同じ名前を測り直さない。1 行の結果も残す。
-  private readonly labelWraps = new Map<string, WrappedLabel | undefined>();
-  readonly wrapLabel: WrapLabel = (text, fontPx) => {
+  // パンやズームのたびに同じ名前を測り直さない。測るのは画面に描く名前だけ。
+  private readonly measuredLabels = new Map<string, MeasuredLabel>();
+  readonly measureLabel: MeasureLabel = (text, fontPx) => {
     const key = `${fontPx}:${text}`;
-    if (this.labelWraps.has(key)) return this.labelWraps.get(key);
+    const known = this.measuredLabels.get(key);
+    if (known !== undefined) return known;
     const ctx = this.ctx;
     ctx.font = labelFont(fontPx);
     const measure = typeof ctx.measureText === 'function' ? (s: string) => ctx.measureText(s).width : undefined;
-    const wrapped = wrapFixedLabel(text, fontPx, measure);
-    if (this.labelWraps.size >= 8192) this.labelWraps.clear();
-    this.labelWraps.set(key, wrapped);
-    return wrapped;
+    const measured = measureFixedLabel(text, fontPx, measure);
+    if (this.measuredLabels.size >= MAX_MEASURED_LABELS) this.measuredLabels.clear();
+    this.measuredLabels.set(key, measured);
+    return measured;
   };
 
   private drawLabel(p: LabelPrimitive, lonOffset: number): void {

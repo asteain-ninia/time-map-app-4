@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeContext2D } from '../../render/fake-canvas';
 import { circlingRing, oneTurnRings, type WorldArea } from '../../domain/world-ring/world-ring';
 import { NamePlanner } from '../../render/name-planner';
-import type { EvaluatedArea } from '../../render/feature-layer';
+import type { EvaluatedArea, EvaluatedFeature } from '../../render/feature-layer';
 
 import { hostPortsOptions } from './fixtures';
 import { createAddHostPorts, type FrameSummary } from './host-ports';
@@ -66,7 +66,29 @@ describe('面情報の名前の切り替え', () => {
     expect(ctx.fillTexts.slice(-2).map((t) => t.text)).toEqual([label.slice(0, 12), label.slice(12)]);
     measureText.mockClear();
     ports.redraw();
-    expect(measureText).not.toHaveBeenCalled();
+    expect(measureText).toHaveBeenCalledTimes(0);
+    ports.dispose();
+  });
+
+  it('名前の違う点が 1 万件あっても、画面の外の名前は測らず、画面の中の名前は 1 回だけ測る（B949）', () => {
+    const measureText = vi.fn((s: string) => ({ width: s.length * 11 }));
+    Object.assign(ctx, { measureText });
+    const points = (lonOf: (i: number) => number): EvaluatedFeature[] => Array.from({ length: 10_000 }, (_, i) => ({
+      kind: 'point', id: `p${String(i)}`, at: { lon: lonOf(i), lat: 0 }, style: LAND.style, label: `点${String(i)}`, selected: false,
+    }));
+    let features: EvaluatedFeature[] = [];
+    const ports = createAddHostPorts(document.createElement('div'), hostPortsOptions({
+      committedFeatures: () => features, gridVisible: () => false, fitNamesToArea: () => false,
+    }));
+    ports.writeCamera({ centerLon: 0, centerLat: 0, zoom: 50 });
+    features = points(() => 100);
+    ports.redraw();
+    expect(measureText).toHaveBeenCalledTimes(0);
+    features = points((i) => i / 10_000);
+    ports.redraw();
+    expect(measureText).toHaveBeenCalledTimes(10_000);
+    ports.redraw();
+    expect(measureText).toHaveBeenCalledTimes(10_000);
     ports.dispose();
   });
 

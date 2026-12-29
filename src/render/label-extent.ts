@@ -6,7 +6,7 @@
 
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
-import { LINE_PITCH, splitGlyphs, textWidth, wrapName } from './name-lines';
+import { LINE_PITCH, textWidth, wrapName } from './name-lines';
 
 /** 1 行の幅の上限（CSS px）。折り返しても超える行は、描画時に横に縮める。 */
 export const MAX_LABEL_WIDTH_PX = 240;
@@ -18,20 +18,32 @@ export interface WrappedLabel {
   readonly pitchPx: number;
 }
 
-export type WrapLabel = (text: string, fontPx: number) => WrappedLabel | undefined;
+/** 一定の大きさで書く名前の寸法。`wrapped` は、2 行に分けるときだけある。 */
+export interface MeasuredLabel {
+  /** 描いた文字の幅（CSS px）。2 行なら長いほうの行。 */
+  readonly widthPx: number;
+  readonly wrapped?: WrappedLabel;
+}
+
+export type MeasureLabel = (text: string, fontPx: number) => MeasuredLabel;
 
 /** 描画するフォントで測る。Canvas を使わずに組み立てるときは字幅から見積もる。 */
-export function wrapFixedLabel(
+export function measureFixedLabel(
   text: string,
   fontPx: number,
   measure = (s: string): number => textWidth(s) * fontPx,
-): WrappedLabel | undefined {
-  if (measure(text) <= MAX_LABEL_WIDTH_PX) return undefined;
-  const lines = wrapName(text, 'fixed')[0];
-  if (!lines) return undefined;
+): MeasuredLabel {
+  const oneLinePx = measure(text);
+  const lines = oneLinePx <= MAX_LABEL_WIDTH_PX ? undefined : wrapName(text, 'fixed')[0];
+  if (!lines) return { widthPx: Math.min(MAX_LABEL_WIDTH_PX, oneLinePx) };
   const widthPx = Math.min(MAX_LABEL_WIDTH_PX, Math.max(...lines.map(measure)));
   const pitchPx = LINE_PITCH * fontPx;
-  return { lines, widthPx, heightPx: fontPx + pitchPx, pitchPx };
+  return { widthPx, wrapped: { lines, widthPx, heightPx: fontPx + pitchPx, pitchPx } };
+}
+
+/** 2 行になりうる名前の、高さの上限（CSS px）。測らずに答える。1 行に必ず収まる名前は 0。 */
+export function wrappedHeightBoundPx(text: string, fontPx: number): number {
+  return text.length * fontPx > MAX_LABEL_WIDTH_PX ? (1 + LINE_PITCH) * fontPx : 0;
 }
 
 /** 縁取りが文字の外側へはみ出す分の余白（CSS px）。 */
@@ -65,20 +77,6 @@ export function labelExtentPx(label: {
   }
 }
 
-/** 半角文字 1 字の幅の見積もり（フォントサイズに対する比）。 */
-const HALF_WIDTH_RATIO = 0.6;
-
-/**
- * 名前どうしの重なりを調べるときの幅の見積もり（CSS px）。{@link labelWidthBoundPx} は上限なので、半角の名前では
- * 実際の 2 倍近くになり、離れている名前まで重なっていると判定してしまう。
- */
-function labelWidthEstimatePx({ text, fontPx, wrapped }: CenteredLabel): number {
-  if (wrapped) return wrapped.widthPx;
-  let width = 0;
-  for (const ch of splitGlyphs(text)) width += ch.codePointAt(0)! < 0x2000 ? fontPx * HALF_WIDTH_RATIO : fontPx;
-  return Math.min(MAX_LABEL_WIDTH_PX, width);
-}
-
 /** 位置を中心に書く名前（面情報の名前）。 */
 interface CenteredLabel {
   readonly wrapped?: WrappedLabel;
@@ -89,14 +87,15 @@ interface CenteredLabel {
 
 /**
  * 中心揃えの 2 つの名前が、倍率 `zoom`（1 度あたりの CSS px）の画面で重なるかを返す。
- * 同じ場所は経度が 360 度の倍数だけずれていても同じとみなす。
+ * 同じ場所は経度が 360 度の倍数だけずれていても同じとみなす。幅は、描くときと同じ測り方 `measure` で求める。
+ * {@link labelWidthBoundPx} は上限なので、半角の名前では離れている名前まで重なっていると判定してしまう。
  */
-export function centeredLabelsOverlap(a: CenteredLabel, b: CenteredLabel, zoom: number): boolean {
+export function centeredLabelsOverlap(a: CenteredLabel, b: CenteredLabel, zoom: number, measure: MeasureLabel): boolean {
   const lon = a.at.lon - b.at.lon;
   const dx = Math.abs(lon - Math.round(lon / LONGITUDE_PERIOD) * LONGITUDE_PERIOD) * zoom;
   const dy = Math.abs(a.at.lat - b.at.lat) * zoom;
   return (
-    dx < (labelWidthEstimatePx(a) + labelWidthEstimatePx(b)) / 2 &&
+    dx < (measure(a.text, a.fontPx).widthPx + measure(b.text, b.fontPx).widthPx) / 2 &&
     dy < ((a.wrapped?.heightPx ?? a.fontPx) + (b.wrapped?.heightPx ?? b.fontPx)) / 2
   );
 }

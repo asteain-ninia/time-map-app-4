@@ -32,7 +32,7 @@ import {
 import type { Camera, Viewport } from '../../render/camera';
 import { NamePlanner } from '../../render/name-planner';
 import type { PlacedName } from '../../render/name-placement';
-import type { WrapLabel } from '../../render/label-extent';
+import type { MeasureLabel } from '../../render/label-extent';
 import { initialCamera } from '../../render/vtransform';
 import { loadPresetBaseMap, PRESET_BASEMAP_META } from '../map/base-map-asset';
 import {
@@ -457,7 +457,7 @@ export interface FrameInputs {
   readonly thresholds: LabelThresholds;
   /** 面情報の名前の置き方。無ければ、同じ大きさの名前を領土リングのまん中に描く。 */
   readonly placeAreaName: ((area: EvaluatedArea, minFontDeg: number) => PlacedName | null) | null;
-  readonly wrapLabel?: WrapLabel;
+  readonly measureLabel?: MeasureLabel;
   /**
    * Graticule style (FR-13 / FR-109 間隔・色・不透明度). The composition root supplies
    * the live project setting so a panel change reflects in the draw (単一真実源, 教訓 5.29).
@@ -525,7 +525,7 @@ export function composeFrameWithCount(inputs: FrameInputs): ComposedFrame {
       viewport: inputs.viewport,
       sizes: DEFAULT_SCREEN_SIZES,
       thresholds: inputs.thresholds,
-      wrapLabel: inputs.wrapLabel,
+      measureLabel: inputs.measureLabel,
       ...(inputs.placeAreaName === null ? {} : { placeAreaName: inputs.placeAreaName }),
     });
     primitives.push(...built.primitives);
@@ -705,7 +705,7 @@ export function createAddHostPorts(
       camera,
       viewport,
       thresholds: options.labelThresholds(),
-      wrapLabel: renderer.wrapLabel,
+      measureLabel: renderer.measureLabel,
       placeAreaName: options.fitNamesToArea()
         ? (area, minFontDeg) => names.placementOf({ id: area.id, shape: area.shape, name: area.label,
           ...(area.world === undefined ? {} : { world: area.world }) }, minFontDeg)

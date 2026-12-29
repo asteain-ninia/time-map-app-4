@@ -31,7 +31,7 @@ import {
 } from './reparent/carry-notice';
 import { featureDisplayNameIn, latestRecordedNames } from '../domain/editing/containing-history';
 import { idToString } from '../domain/ids';
-import { identicalLaterEnd } from '../domain/editing/apply-carve-proposal';
+import { carveEndOf } from '../domain/editing/apply-carve-proposal';
 import { formatTimePoint } from './timeline/time-display';
 import { ADD_STRINGS } from './add/strings';
 
@@ -347,10 +347,10 @@ export function useToolPreviewNotices(
   const carveEndNoticeOf = useCallback(
     (targetId: FeatureId): string | null => {
       const { domain, currentTime } = store.getState();
-      const later = identicalLaterEnd(domain, targetId, currentTime, calendar);
-      return later === null
-        ? null
-        : ADD_STRINGS.carveEndNotice(formatTimePoint(later.end), formatTimePoint(later.identicalStart));
+      const carved = carveEndOf(domain, targetId, currentTime, calendar);
+      if (carved === null) return null;
+      const end = ADD_STRINGS.carveEndNotice(formatTimePoint(carved.end));
+      return carved.continueFrom === null ? end : end + ADD_STRINGS.carveContinueHint(formatTimePoint(carved.continueFrom));
     },
     [store, calendar],
   );

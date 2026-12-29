@@ -35,7 +35,7 @@ describe('B949: 同じ大きさの名前の折り返し', () => {
       style: { fill: '#123', stroke: '#456', selectedColor: '#abc' },
     }], {
       camera, viewport: VP, sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS,
-      wrapLabel: r.wrapLabel,
+      measureLabel: r.measureLabel,
     });
     r.drawBatch({ primitives });
     return surface.ctx;

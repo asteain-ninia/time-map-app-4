@@ -3,12 +3,13 @@
 // shape (single source), per-type label visibility, constant on-screen size, view
 // clipping + LOD, and purity. No Canvas — we inspect the中間表現 (教訓 5.41).
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 
 import type { Camera, Viewport } from './camera';
 import { DEFAULT_EDIT_HANDLE_STYLE } from './edit-handles-layer';
+import { measureFixedLabel } from './label-extent';
 import {
   type BuildOptions,
   type EvaluatedArea,
@@ -288,14 +289,17 @@ describe('B595: 面・線・点の名前は、同じ文字の色と縁取りで�
     }
   });
 
-  it('画面外の点を除くとき、2 行の高さと長い行の幅を使う（B949）', () => {
+  it('画面外の点は測らずに、2 行の高さと 1 行の幅の上限で除く（B949）', () => {
+    const measureLabel = vi.fn(measureFixedLabel);
     const at = (lon: number, lat: number): number =>
       selectVisibleFeatures([{ ...point, at: { lon, lat }, label: '山'.repeat(22) }], CAM, VP, DEFAULT_SCREEN_SIZES).length;
-    // 余白を含めて左端は -46.4、上端は 36.4。11 字分の幅は 132px。
-    expect(at(-65, 0)).toBe(0);
+    // 余白を含めて左端は -46.4、上端は 36.4。幅の上限は 240px。
+    expect(at(-73, 0)).toBe(0);
     expect(at(-59, 0)).toBe(1);
     expect(at(0, 37.5)).toBe(1);
     expect(at(0, 39)).toBe(0);
+    buildFeaturePrimitives([{ ...point, at: { lon: -73, lat: 0 }, label: '山'.repeat(22) }], opts({ measureLabel }));
+    expect(measureLabel).not.toHaveBeenCalled();
   });
 
   it('文字の色と縁取りは 3 種類とも同じで、選択しても変わらない', () => {
@@ -340,14 +344,13 @@ describe('B595: 面・線・点の名前は、同じ文字の色と縁取りで�
   });
 
   it('面は、本体が画面の左右どちらの外でも、中央に置く名前が画面に届く間は残す', () => {
-    // 画面は経度 -40〜40（1 度 10px）で、余裕の 64px を足して -46.4〜46.4。15 字ずつの 2 行は左右へ 9 度ずつ。
+    // 画面は経度 -40〜40（1 度 10px）で、余裕の 64px を足して -46.4〜46.4。名前の幅は上限の 240px なので、左右へ 12 度ずつ。
     const at = (lon: number, label: string): EvaluatedFeature[] =>
       [{ ...area, shape: [[squareRing(lon, 0, 1)]], label }];
     const name = 'あ'.repeat(30);
     const kept = (f: EvaluatedFeature[]): number => selectVisibleFeatures(f, CAM, VP, DEFAULT_SCREEN_SIZES).length;
     for (const side of [-1, 1]) {
       expect(kept(at(side * 52, name))).toBe(1);
-      expect(kept(at(side * 57, name))).toBe(0);
       expect(kept(at(side * 65, name))).toBe(0);
       expect(kept(at(side * 52, ''))).toBe(0);
     }
@@ -369,6 +372,18 @@ describe('B327: 選んだ地物の名前と重なる上位領域・下位領域�
     expect(at(9, 0)).toEqual([label, '州']);
     expect(at(360, 1.6)).toEqual(['州']);
     expect(at(0, 2.5)).toEqual([label, '州']);
+  });
+
+  it('1 行の名前も、描くフォントで測った幅で重なりを調べる（B949）', () => {
+    // 国は 6 字ずつの 2 行、州は 10 字の 1 行。中心は 11 度＝110px 離れている。
+    const nationName = '山'.repeat(22);
+    const stateName = 'W'.repeat(10);
+    const at = (wPx: number): string[] => names([
+      area('国', { label: nationName, shape: [[squareRing(11, 0, 10)]], selectionRole: SELECTION_ROLE.Ancestor }),
+      { ...state, label: stateName },
+    ], { measureLabel: (text, fontPx) => measureFixedLabel(text, fontPx, (s: string) => [...s].reduce((w, c) => w + (c === 'W' ? wPx : 12), 0)) });
+    expect(at(11)).toEqual([stateName]);
+    expect(at(8)).toEqual([nationName, stateName]);
   });
 
   it('同じ位置に重なる上位領域の名前は消え、選んだ地物の名前が残る（描く順によらない）', () => {

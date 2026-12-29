@@ -42,7 +42,13 @@ import {
 } from '../domain/world-ring/world-ring';
 
 import type { Camera, Viewport } from './camera';
-import { centeredLabelsOverlap, labelWidthBoundPx, wrapFixedLabel, type WrapLabel } from './label-extent';
+import {
+  centeredLabelsOverlap,
+  labelWidthBoundPx,
+  measureFixedLabel,
+  wrappedHeightBoundPx,
+  type MeasureLabel,
+} from './label-extent';
 import type {
   DrawPrimitive,
   LabelPrimitive,
@@ -575,7 +581,8 @@ export function ringCentroid(ring: GeoRing): WorldPoint {
 
 /** {@link buildFeaturePrimitives} に渡す、フレームごとの共通入力をまとめたオプション。 */
 export interface BuildOptions {
-  readonly wrapLabel?: WrapLabel | undefined;
+  /** 一定の大きさで書く名前を、描くときと同じフォントで測る。省くと字幅から見積もる。 */
+  readonly measureLabel?: MeasureLabel | undefined;
   readonly camera: Camera;
   readonly viewport: Viewport;
   readonly sizes: ScreenSizes;
@@ -642,7 +649,7 @@ function pointLabelOffsetPx(sizes: ScreenSizes): number {
 
 function fixedName(text: string, opts: BuildOptions): Omit<LabelPrimitive, 'kind' | 'at'> {
   const fontPx = opts.sizes.labelFontPx;
-  const wrapped = (opts.wrapLabel ?? wrapFixedLabel)(text, fontPx);
+  const { wrapped } = (opts.measureLabel ?? measureFixedLabel)(text, fontPx);
   return { text, fontPx, fill: LABEL_FILL, halo: LABEL_HALO, ...(wrapped && { wrapped }) };
 }
 
@@ -946,12 +953,11 @@ export function selectVisibleFeatures(
   sizes: ScreenSizes,
   clip = true,
   fitNames = false,
-  wrapLabel: WrapLabel = wrapFixedLabel,
 ): readonly EvaluatedFeature[] {
   if (!clip) return features;
   const view = clipViewRect(camera, viewport, sizes);
   return features.filter(
-    (f) => featureIntersectsViewport(f, view) || nameReachesViewport(f, view, sizes, camera.zoom, fitNames, wrapLabel),
+    (f) => featureIntersectsViewport(f, view) || nameReachesViewport(f, view, sizes, camera.zoom, fitNames),
   );
 }
 
@@ -966,14 +972,13 @@ function nameReachesViewport(
   sizes: ScreenSizes,
   zoom: number,
   fitNames: boolean,
-  wrapLabel: WrapLabel,
 ): boolean {
   if (f.kind === 'line' || f.label === '' || !Number.isFinite(zoom) || zoom <= 0) return false;
   const body = f.kind === 'point' ? pointRect(f.at) : shapeRect(f.shape);
   if (body === undefined) return false;
-  const wrapped = wrapLabel(f.label, sizes.labelFontPx);
-  const width = labelWidthBoundPx(f.label, sizes.labelFontPx, wrapped);
-  const halfHeight = (wrapped?.heightPx ?? 0) / (2 * zoom);
+  // 画面の外の名前は数が多いので測らず、上限の寸法で比べる。
+  const width = labelWidthBoundPx(f.label, sizes.labelFontPx);
+  const halfHeight = wrappedHeightBoundPx(f.label, sizes.labelFontPx) / (2 * zoom);
   const left = f.kind === 'area' ? width / 2 : 0;
   const right = f.kind === 'area' ? width / 2 : width + pointLabelOffsetPx(sizes);
   if (worldRectIntersectsViewWrapped(
@@ -1060,7 +1065,6 @@ export function buildFeaturePrimitivesWithVisible(
     opts.sizes,
     clip,
     opts.placeAreaName !== undefined,
-    opts.wrapLabel,
   );
 
   // レイヤー契約の帯順（面情報 → 線情報 → 点情報、最後にすべてのラベル）で 1 つの出力配列に直接
@@ -1108,7 +1112,7 @@ export function buildFeaturePrimitivesWithVisible(
         assertNeverFeature(f);
     }
   }
-  for (const p of withoutCoveredNames(labels, rolesOfNames, opts.camera.zoom)) primitives.push(p);
+  for (const p of withoutCoveredNames(labels, rolesOfNames, opts.camera.zoom, opts.measureLabel ?? measureFixedLabel)) primitives.push(p);
 
   return {
     primitives,
@@ -1127,12 +1131,13 @@ function withoutCoveredNames(
   labels: readonly NamePrimitive[],
   roles: ReadonlyMap<NamePrimitive, SelectionRole>,
   zoom: number,
+  measure: MeasureLabel,
 ): readonly NamePrimitive[] {
   const selected = labels.filter((l) => roles.get(l) === SELECTION_ROLE.Selected);
   const overlaps = (a: NamePrimitive, b: NamePrimitive): boolean =>
     a.kind === 'placedName'
       ? b.kind === 'placedName' && placedNamesOverlap(a, b, zoom)
-      : b.kind === 'label' && centeredLabelsOverlap(a, b, zoom);
+      : b.kind === 'label' && centeredLabelsOverlap(a, b, zoom, measure);
   const kept = labels.filter(
     (l) => roles.get(l) !== SELECTION_ROLE.Descendant || !selected.some((s) => overlaps(s, l)),
   );
