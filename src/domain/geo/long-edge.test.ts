@@ -237,4 +237,19 @@ describe('keepsLongitudeFrame', () => {
     expect(keepsLongitudeFrame(band, after, { snapped: { id: 't', previousId: 'a', landing } })).toBe(false);
     expect(keepsLongitudeFrame(band, after, { snapped: { id: 't', previousId: 'a', landing: createCoordinate(landing.lon, -60) } })).toBe(true);
   });
+
+  it('吸着先の面では、掴んだ頂点の前の番号が輪に無いので、吸着先の頂点を元の番号のまま突き合わせる', () => {
+    const after = pick('abxyz');
+    const snapped = { id: 'a', previousId: 'q', landing: after.coordinates[0]! };
+    expect(keepsLongitudeFrame(band, after, { snapped, movedLonDeg: 200 })).toBe(true);
+  });
+
+  it('吸着した頂点も、動かした経度の量を引いて突き合わせる', () => {
+    const at = (lon: number, lat: number) => createCoordinate(((lon + 540) % 360) - 180, lat);
+    const before = { ids: ['a', 'b', 'c'], coordinates: [at(-100, 0), at(-90, 0), at(-90, 10)] };
+    const after = { ids: ['t', 'b2', 'c2'], coordinates: [at(100, 0), at(110, 0), at(110, 10)] };
+    const previousIdOf = new Map([['b2', 'b'], ['c2', 'c']]);
+    const snapped = { id: 't', previousId: 'a', landing: after.coordinates[0]! };
+    expect(keepsLongitudeFrame(before, after, { previousIdOf, snapped, movedLonDeg: 200 })).toBe(true);
+  });
 });

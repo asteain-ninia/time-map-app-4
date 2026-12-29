@@ -216,7 +216,9 @@ export function keepsLongitudeFrame<Id>(
   const lons = new Map(before.ids.map((id, i) => [id, original[i]!.lon]));
   const turns = unwrapRingClosed(after.coordinates).flatMap(({ lon }, i) => {
     const id = after.ids[i]!;
-    const previousId = previousIdIn(after, i, hints);
+    // 吸着先の面では、掴んだ頂点の前の番号が輪に無い。前からある番号のまま、動いていない頂点として突き合わせる。
+    const dragged = previousIdIn(after, i, hints);
+    const previousId = dragged !== undefined && lons.has(dragged) ? dragged : undefined;
     const was = lons.get(previousId ?? id);
     const moved = previousId === undefined ? 0 : hints.movedLonDeg ?? 0;
     return was === undefined ? [] : [Math.round((lon - was - moved) / LONGITUDE_PERIOD)];
