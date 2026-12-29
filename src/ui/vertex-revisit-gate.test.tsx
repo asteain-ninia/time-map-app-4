@@ -38,7 +38,7 @@ const faceA = (corners: readonly Corner[], ring: readonly string[] = corners.map
   hist('A', [{ year: 0, features: [leafOf('A', ring)], vertices: verts(corners.filter((c) => ring.includes(c[0]))) }]);
 
 /** 面 A を上位領域にして、A の中に下位領域 B を追加する。 */
-function addChildUnder(root: DomainRoot, child = CHILD): ProcessResult<DomainRoot> {
+function addChildUnder(root: DomainRoot, child = CHILD, id = 'B', year = 100): ProcessResult<DomainRoot> {
   let n = 0;
   const binding = createLiveAddBinding({
     getRoot: () => root,
@@ -46,11 +46,11 @@ function addChildUnder(root: DomainRoot, child = CHILD): ProcessResult<DomainRoo
     nextRingId: () => asRingId(`nr${String((n += 1))}`),
   });
   const snapshot: AddSnapshot = {
-    feature: leafOf('B', child.map((c) => c[0]), { parent: 'A' }),
+    feature: leafOf(id, child.map((c) => c[0]), { parent: 'A' }),
     vertices: verts(child),
     sharedCandidateIds: new Map(),
   };
-  return binding.startProcess(createEditProposal(F('B'), Y(100), snapshot));
+  return binding.startProcess(createEditProposal(F(id), Y(year), snapshot));
 }
 
 /** 面 A から離れた所にある面 C。 */
@@ -77,7 +77,91 @@ function moveUnder(root: DomainRoot): ProcessResult<DomainRoot> {
 const anyRingRevisits = (root: DomainRoot): boolean =>
   [...shapesAt(root, Y(100)).values()].some((rings) => rings.some((ring) => new Set(ring.map((v) => v.id)).size !== ring.length));
 
+function delayChild(root: DomainRoot): DomainRoot {
+  const anchor = root.histories.find((h) => h.featureId === F('B'))!.series.entries[0]!.anchor;
+  let n = 0;
+  const started = createLiveIntervalBinding({
+    getRoot: () => root,
+    nextVertexId: () => asVertexId(`iv${String(++n)}`),
+    nextRingId: () => asRingId(`ir${String(++n)}`),
+  }).start(buildChangeStartIntent(F('B'), anchor.id, Y(200)));
+  if (!started.ok) throw new Error(started.reason.code);
+  if (started.result.status !== PROCESS_STATUS.Committed) throw new Error(started.result.status);
+  return reopen(started.result.state);
+}
+
 describe('1 つの輪が同じ頂点を 2 回参照する形を、新しく作らない（B665）', () => {
+  it.each(['追加', '所属変更', '直轄領への追加', '国がない年の直轄領への追加'])('%sで帯を一周につないでも隣と同じ頂点を引く', (operation) => {
+    for (const ends of [['a4'], ['a0'], ['a0', 'a4']]) {
+      const neighbours = ends.map((end) => {
+        const east = end === 'a4';
+        const id = east ? 'E' : 'W';
+        const corners: Corner[] = [[end, -180, -70], [id + '1', east ? 170 : -170, -70], [id + '2', east ? 170 : -170, -60]];
+        return hist(id, [{ year: 0, features: [leafOf(id, corners.map(([v]) => v))], vertices: verts(corners) }]);
+      });
+      const parents = operation === '直轄領への追加' ? [
+        hist('A', [{ year: 0, features: [aggOf('A')], vertices: [] }]),
+        hist('D', [{ year: 0, features: [leafOf('D', SEAM_TO_SEAM.map(([v]) => v), { parent: 'A', directDomain: true })], vertices: verts(SEAM_TO_SEAM) }]),
+      ] : operation === '国がない年の直轄領への追加' ? [
+        hist('P', [{ year: 0, end: 50, features: [aggOf('P')], vertices: [] }]),
+        hist('A', [{ year: 0, features: [leafOf('A', SEAM_TO_SEAM.map(([v]) => v), { parent: 'P', directDomain: true })], vertices: verts(SEAM_TO_SEAM) }]),
+      ] : [faceA(SEAM_TO_SEAM)];
+      const root = project([...parents, ...neighbours, faceC]);
+      const result = operation === '所属変更' ? moveUnder(root) : addChildUnder(root, CHILD.slice(0, 3));
+      if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+      const saved = reopen(result.state);
+      expect(shapesAt(saved, Y(0))).toEqual(shapesAt(root, Y(0)));
+      const direct = featuresAt(saved, Y(100)).filter((f) => f.kind === FEATURE_KIND.Leaf).find(isDirectDomainLeaf)!;
+      const ids = direct.shape.rings.flatMap((r) => r.vertexIds);
+      for (const end of ends) {
+        const id = shapesAt(saved, Y(100)).get(end === 'a4' ? 'E' : 'W')![0]![0]!.id;
+        if (ends.length === 1) expect(id).toBe(end);
+        expect(ids).toContain(id);
+      }
+      expect(anyRingRevisits(saved)).toBe(false);
+    }
+  });
+
+  it.each(['追加', '所属変更'])('%sより新しい年から東端を共有する隣の番号も残す', (operation) => {
+    const shifted = SEAM_TO_SEAM.map(([id, lon, lat]): Corner => [id, lon + 37, lat]);
+    const neighbour: Corner[] = [['a4', -143, -70], ['n1', -153, -70], ['n2', -153, -60]];
+    const root = project([faceA(shifted), faceC, hist('N', [
+      { year: 150, features: [leafOf('N', neighbour.map(([id]) => id))], vertices: verts(neighbour) },
+    ])]);
+    const result = operation === '追加' ? addChildUnder(root) : moveUnder(root);
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const saved = reopen(result.state);
+    const direct = featuresAt(saved, Y(150)).filter((f) => f.kind === FEATURE_KIND.Leaf).find(isDirectDomainLeaf)!;
+    expect(direct.shape.rings.flatMap((r) => r.vertexIds)).toContain('a4');
+    expect(shapesAt(saved, Y(150)).get('N')).toEqual(shapesAt(root, Y(150)).get('N'));
+  });
+
+  it('隣の同じ輪が両端を使い、片方へ付け替えられないときは共有を外して確定しない', () => {
+    const north = SEAM_TO_SEAM.map(([id, lon, lat]): Corner =>
+      lat === -70 ? [id, lon, lat] : ['n' + id, lon, -60]);
+    const root = project([faceA(SEAM_TO_SEAM), faceC, hist('N', [
+      { year: 150, features: [leafOf('N', north.map(([id]) => id))], vertices: verts(north) },
+    ])]);
+    expect(addChildUnder(root).status).toBe(PROCESS_STATUS.Rejected);
+    expect(moveUnder(root).status).toBe(PROCESS_STATUS.Rejected);
+  });
+
+  it.each(['追加', '所属変更', '辺の途中だけ重なる帯'])('%sのときも湾をまたぐ追加で親の土地を広げない', (operation) => {
+    const partial = operation === '辺の途中だけ重なる帯';
+    const bay = SEAM_TO_SEAM.map(([id, lon, lat]): Corner => [id, lon,
+      id === 'a2' ? -80 : partial && id === 'a4' ? -71 : partial && id === 'a5' ? -88 : Math.max(-89, lat)]);
+    let root = project([faceA(bay), faceC]);
+    if (!partial) {
+      const first = operation === '追加' ? addChildUnder(root) : moveUnder(root);
+      if (first.status !== PROCESS_STATUS.Committed) throw new Error(first.status);
+      root = reopen(first.state);
+    }
+    const added = addChildUnder(root, [
+      ['e0', -45, -85], ['e1', 45, -85], ['e2', 45, -76], ['e3', -45, -76],
+    ], 'E', 200);
+    expect(added.status).toBe(PROCESS_STATUS.Rejected);
+  });
+
   it.each([-90, -89])('湾をまたぐ子を追加して上位領域を広げる形は確定しない（南端 %i 度）', (south) => {
     const bay = SEAM_TO_SEAM.map(([id, lon, lat]): Corner => [id, lon, id === 'a2' ? -80 : Math.max(south, lat)]);
     const direct = leafOf('D', bay.map(([id]) => id), { parent: 'A', directDomain: true });
@@ -99,19 +183,31 @@ describe('1 つの輪が同じ頂点を 2 回参照する形を、新しく作�
     const added = addChildUnder(project([faceA(coast)]));
     if (added.status !== PROCESS_STATUS.Committed) throw new Error(added.status);
     const root = reopen(added.state);
-    const anchor = root.histories.find((h) => h.featureId === F('B'))!.series.entries[0]!.anchor;
-    let n = 0;
-    const started = createLiveIntervalBinding({
-      getRoot: () => root,
-      nextVertexId: () => asVertexId(`iv${String(++n)}`),
-      nextRingId: () => asRingId(`ir${String(++n)}`),
-    }).start(buildChangeStartIntent(F('B'), anchor.id, Y(200)));
-    if (!started.ok) throw new Error(started.reason.code);
-    if (started.result.status !== PROCESS_STATUS.Committed) throw new Error(started.result.status);
-    const saved = reopen(started.result.state);
+    const saved = delayChild(root);
     expect(shapesAt(saved, Y(100)).get('A')).toEqual(shapesAt(root, Y(0)).get('A'));
     expect(anyRingRevisits(saved)).toBe(false);
     expect(shapesAt(saved, Y(200)).get('B')).toEqual(shapesAt(root, Y(100)).get('B'));
+  });
+
+  it('土地を返す年に東西の端がどちらも別の位置で使われていれば、両端に別々の新しい番号を振る', () => {
+    // B が全域を覆う。輪の始点をずらして、返す土地にも元の端の位置に頂点がないようにする。
+    const child = SEAM_TO_SEAM.map(([id, lon, lat]): Corner => ['b' + id, lon + 45, lat]);
+    const apart: Corner[] = [['a0', 0, 0], ['a4', 10, 0], ['c2', 10, 10]];
+    const root = project([
+      hist('A', [
+        { year: 0, features: [leafOf('A', SEAM_TO_SEAM.map(([v]) => v))], vertices: verts(SEAM_TO_SEAM) },
+        { year: 100, features: [aggOf('A')], vertices: [] },
+      ]),
+      hist('B', [{ year: 100, features: [leafOf('B', child.map(([v]) => v), { parent: 'A' })], vertices: verts(child) }]),
+      hist('C', [{ year: 100, features: [leafOf('C', apart.map(([v]) => v))], vertices: verts(apart) }]),
+    ]);
+    const saved = delayChild(root);
+    const ring = shapesAt(saved, Y(100)).get('A')![0]!;
+    expect(ring.map(({ lon, lat }) => [lon, lat])).toEqual(SEAM_TO_SEAM.map(([, lon, lat]) => [lon, lat]));
+    const ends = [ring[0]!.id, ring[4]!.id];
+    expect(new Set(ends).size).toBe(2);
+    for (const id of ends) expect(['a0', 'a4']).not.toContain(id);
+    expect(shapesAt(saved, Y(100)).get('C')).toEqual(shapesAt(root, Y(100)).get('C'));
   });
 
   it('東の端と西の端が同じ位置で重なる面を上位領域にする下位領域の追加で一周の直轄領を作る', () => {

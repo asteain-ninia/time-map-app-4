@@ -60,6 +60,19 @@ const drawn = (region: readonly LonLat[]): WorldArea =>
   [{ outer: ordinaryRing(region.map(([lon, lat]) => createCoordinate(lon, lat))), holes: [] }];
 
 describe('普通の輪の両端が重なる面の穴あけ（B665）', () => {
+  it('穴をあける帯に同じ形の錨があっても、海岸線と両端を一緒に切れる', () => {
+    const a = seamToSeam(-85);
+    const before = project([hist('A', [1000, 1500].map((year) => ({ year, features: [a.feature], vertices: a.vertices })))]);
+    const root = reopen(drill(before, 'A', box(170, -75, 190, -65).at, 1200));
+    expect(issues(root)).toEqual([]);
+    expect(piecesAt(root, 'A', 1200)).toHaveLength(2);
+    expect(piecesAt(root, 'A', 1500)).toEqual(['A']);
+    for (const year of [1000, 1200, 1500]) {
+      const pieces = piecesAt(root, 'A', year).flatMap((id) => landAt(root, id, year)!);
+      expect(sameWorldLand(pieces, landAt(before, 'A', year)!)).toBe(true);
+    }
+  });
+
   it.each([[-180, -170], [170, 180]])('隣と両端を共有し、片側だけを切り欠くと、切り口の南端を共有する（%i〜%i 度）', (west, east) => {
     const before = project([oneYear(seamToSeam(-90)), oneYear(coastNeighbour(true))]);
     const root = reopen(drill(before, 'A', box(west, -75, east, -70).at));

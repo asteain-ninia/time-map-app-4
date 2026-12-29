@@ -63,7 +63,7 @@ export interface VertexPool {
   readonly byEnd: Map<VertexId, VertexId>;
   /** 一周につなぐとき、片端だけを共有する隣の番号を優先する。 */
   readonly sharedEnd?: ReadonlyMap<string, Vertex>;
-  /** 隣も東西両方の頂点を使う場合に、片を元の輪と同じ経度の範囲に戻すための土地。 */
+  /** 東西両方の頂点を残す場合に、片を元の輪と同じ経度の範囲に戻すための土地。 */
   readonly original?: GeoMultiPolygon;
   /** Every minted Vertex, each materialised once across all pieces. */
   readonly vertices: Vertex[];
@@ -73,8 +73,8 @@ export function createVertexPool(ends: RingEnds = new Map()): VertexPool {
   return { byKey: new Map(), ends, byEnd: new Map(), vertices: [] };
 }
 
-/** 一周につないだ輪では切り口も 1 つの頂点にする。ただし、両端とも共有する境では、
- * 片方に寄せると隣の輪が同じ頂点を 2 回通るので、元の普通の輪の両端を保つ。 */
+/** 一周につないだ輪では切り口も 1 つの頂点にする。隣の面や元の面のより新しい錨に
+ * 両端が残るときは、付け替えで同じ頂点を 2 回通らないように元の輪の両端を保つ。 */
 export function createCarvePool(
   target: LeafFeature,
   store: ReadonlyMap<VertexId, Vertex>,
@@ -83,8 +83,8 @@ export function createCarvePool(
 ): VertexPool {
   const ends = endsOf(target.shape, store);
   if (!onWorld) return createVertexPool(ends);
-  if (!ends.size || !reusable?.sharedWithOthers) return createVertexPool();
-  const shared = reusable.sharedWithOthers(target.id, new Set(ends.keys()));
+  if (!ends.size || !reusable?.retainedEnds) return createVertexPool();
+  const shared = reusable.retainedEnds(target.id, new Set(ends.keys()));
   const sharedEnd = new Map<string, Vertex>();
   for (const id of shared) {
     const vertex = store.get(id)!;

@@ -104,6 +104,24 @@ describe('世界の全部の面の分割（B660）', () => {
 });
 
 describe('普通の輪の両端が重なる面の分割（B665）', () => {
+  it.each([[0, false], [1, false], [0, true], [1, true]] as const)(
+    '分割する帯に同じ形の錨がある（引き継ぐ片 %i、隣あり %s）', (inherit, neighbour) => {
+      const a = seamToSeam(-85);
+      const before = project([hist('A', [1000, 1500].map((year) =>
+        ({ year, features: [a.feature], vertices: a.vertices }))), ...(neighbour ? [oneYear(coastNeighbour(false))] : [])]);
+      const root = reopen(split(before, 'A', [[0, -81], [2, -81], [1, -80]], { closed: true, inherit, year: 1200 }));
+      expect(issues(root)).toEqual([]);
+      expect(piecesAt(root, 'A', 1200)).toHaveLength(2);
+      expect(piecesAt(root, 'A', 1500)).toEqual(['A']);
+      for (const year of [1000, 1200, 1500]) {
+        const pieces = piecesAt(root, 'A', year);
+        expect(sameWorldLand(pieces.flatMap((id) => landAt(root, id, year)!), landAt(before, 'A', year)!)).toBe(true);
+        const ids = (id: string) => referencedVertexIds(featureByIdAt(root, Y(year), F(id))!);
+        if (neighbour) expect(pieces.flatMap(ids)).toEqual(expect.arrayContaining(ids('C').slice(0, 2)));
+      }
+    },
+  );
+
   it('両端を共有する面を 1 点の分断線で南北に分ける', () => {
     const before = project([oneYear(seamToSeam(-90)), oneYear(coastNeighbour(true))]);
     const root = reopen(split(before, 'A', [[0, -78]], { closed: true }));

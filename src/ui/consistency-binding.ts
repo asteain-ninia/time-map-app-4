@@ -645,7 +645,7 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
       // 年をこの確定が新しく作る場合は拒否する（要件定義書の原則 10）。
       settleBeforeCommit: (current, finalState) => {
         const settled = settleParentAfterResolution(finalState, proposal.featureId, proposal.anchorTime, calendar);
-        refuseUnsettledParent(current, settled, proposal.featureId, proposal.anchorTime, calendar);
+        refuseUnsettledParent(current, settled, proposal.featureId, proposal.anchorTime, calendar, proposal.snapshot.vertices);
         return connectDrawnFace(current, settled, proposal);
       },
     }),
