@@ -223,3 +223,34 @@ test('閉じた線で囲んだ島だけを新しい地物に入れ、空の片�
     }).toEqual(['A', 'new', 'new', 'A']);
   });
 });
+
+test('閉じた線に触れた大きい島は行き先を選べず、離れた島だけを移せる（B69）', async () => {
+  await withApp(async (page) => {
+    const loop = [[-70, -30], [20, -30], [20, 40], [-70, 40]] as const;
+    await drawCut(page, loop);
+    await clickAt(page, loop[0]);
+    await expect(page.getByTestId('knife-cut-count')).toHaveText('4');
+    await page.getByTestId('knife-confirm-cut').click();
+    await expect(page.getByTestId('knife-inheritor-dialog')).toBeVisible();
+    const rows = page.locator('li[data-testid^="knife-island-"]');
+    // 本土と南の5つの島は切られない。大きい飛び地は刃が通るので並ばない。
+    await expect(rows).toHaveCount(6);
+    const place = (i: number, to: string) => page.getByTestId(`knife-island-${String(i)}-${to}`);
+    await expect(page.getByTestId('knife-choose-0')).toHaveAttribute('aria-pressed', 'true');
+    await expect(place(0, ISLAND_PLACE.Keep)).toHaveAttribute('aria-pressed', 'true');
+    await expect(place(1, ISLAND_PLACE.New)).toHaveAttribute('aria-pressed', 'true');
+    await place(1, ISLAND_PLACE.Keep).click();
+    await page.getByTestId('knife-confirm-inheritor').click();
+    await expect(page.getByTestId('add-property-form')).toBeVisible();
+    await page.getByTestId('add-name').fill('外側');
+    await page.getByTestId('add-save').click();
+    await expect.poll(async () => {
+      const report = await leafReport(page, {
+        ids: ['A'], names: ['外側'],
+        probes: [{lon:-35,lat:10},{lon:15,lat:10},{lon:25,lat:10},{lon:-55,lat:-55},{lon:-35,lat:-55}],
+      });
+      const created = report.entries.find(({name})=>name==='外側')?.id;
+      return report.probeOwners.map(owner=>owner==='A'?'A':created!==undefined&&owner===created?'new':null);
+    }).toEqual(['A','A','new','A','new']);
+  });
+});

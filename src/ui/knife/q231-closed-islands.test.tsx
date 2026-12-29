@@ -1,5 +1,6 @@
 // 閉じた線・一周する線に切られなかった島は、既定の側を保ちつつ個別に移せる（B69）。
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import type { LeafFeature } from '../../domain/feature';
 import { createCoordinate } from '../../domain/coordinate';
 import { createVertex } from '../../domain/vertex';
@@ -24,6 +25,50 @@ const resultOf = (f: ReturnType<typeof face>, line: readonly LonLat[]) => {
 };
 const owners = (result: ReturnType<typeof resultOf>, p: LonLat) =>
   result.pieces.flatMap((side, i) => locateInWorldArea(createCoordinate(...p), side.world ?? worldAreaOfPlanar(side.area)) === POINT_LOCATION.Inside ? [i] : []);
+// master c1e962d2 の実確定・再読込から採った既定の継承先と保存内容。
+const master: Readonly<Record<string,readonly [number,string]>> = {
+  "merged": [1, "4f53bbe17f71653c4296f1487e9c2edfe539ec8ece124790ab1d71a9d74efc53"],
+  "mergedhole/0": [1, "bc3be63e5c27dd1ebc5e42953702208027b341cae13d2c8aaa405d1078ea10ed"],
+  "mergedhole/150": [1, "944414812a6d426b87ff71e7ebf5f9052723f57f1c5034a1b0144c423f6a29a9"],
+  "mergedhole/-160": [1, "83f1ea7021bbb28093624af0918a4ad2da28d9451fa5ea6cc48dff05be8c630b"],
+  "inherit": [0, "400d0c2c881ed9953660e4e3378eb38ff0bf427434d07b40d5f8d11a952bf9eb"],
+  "circlemerge": [1, "aacdcf07e4d511605fe51c2fd6aed3330a9d3f4da51615778568d1d4218028ad"],
+  "connected/0": [1, "5f3e8d772cfae7c478bddf33a2c3547b172792ab25ea0f5762106f579783a2ba"],
+  "shared/0": [1, "ffb162816deb7289c957b2e6f0119778d1fa3aa17cdb6435c6fd51a6c30a7301"],
+  "connected/160": [1, "a126413f5ff7896328e3651b3120460e20c750f3c273050b053c5f66da54fd80"],
+  "shared/160": [1, "51e6d8f065843b4e4d48c51e0df740813ff48791db4fcda6aa31233690781b55"],
+  "connected/170": [1, "a4c0bb8c92ae6f81c0d2b3f584006cae19d5ba7414e40e89c5a1c5e1b5abd94e"],
+  "shared/170": [1, "ae90279cf66aa57c5be6ae25697a888e814f5ae74381719859d8902b598785c0"],
+  "wide": [0, "d3a769d7fa0abab243a17e40878401780ca20114f68971fc8bf01293fb57d239"],
+  "worldclosed": [1, "47b59b7496480136fd2e5a613102a4711f06034657d56b9824a9dd075a49d6e5"],
+  "worldround": [0, "c5c786b3c3bdcdeb8440d01e0912642a97ecc57a4ef5ba6329a10702ce01457a"],
+  "nearhole": [1, "9fbf0a254166162e6e7abdad14f50d0d8fbc974eab5b04e9bdcc05a89d3e1e53"],
+  "near/-2/-2": [1, "9fc1f2e0d22a3f83d62d7ef3cb8eb87e52ee02cb736feccacf7633b7c07509eb"],
+  "near/-2/-1": [1, "e11ffe3e1056e0c6a9b5e3019e946614d08c67e022d293a29dcfb81649efdbdc"],
+  "near/-1/-1": [1, "f08e2ea1dceb72b377b1b648d8ef16b8fde793cbb8ae207199f711560f7a4223"],
+  "near/1/0": [1, "f971dbac77962ddd7008e5ac9de6a2b9b2ae9dc516feb0d0e4b9420476f07a82"],
+  "near/2/0": [1, "20f9e8f5b9b4043f40a9c5432d97215dc8abcb29220f80ac44ce3e6152180793"],
+  "history": [1, "19473d893a07ed5dfcc0b148afd678aa09becef44829b203b163903dbdb5741c"],
+};
+function expectMaster(key:string,f:ReturnType<typeof face>,line:readonly LonLat[],root=project([oneYear(f)])) {
+  const result=executeSplit(featureByIdAt(root,Y(1000),F('A'))!,verticesAt(root,Y(1000)),lineOf(line,true))!;
+  expect(result).toBeDefined();
+  const inherit=largestPieceIndex(result,createGeoParams(40075,0));
+  expect(inherit,key).toBe(master[key]![0]);
+  const first=beginSplit(root,'A',line,{closed:true,inherit}).first;
+  expect(first.status,key).toBe(PROCESS_STATUS.Committed);
+  if(first.status!==PROCESS_STATUS.Committed) throw Error(first.status);
+  const undo=first.command.undo(first.state).state;
+  expect(serialize(undo),key).toEqual(serialize(root));
+  expect(serialize(first.command.redo(undo).state),key).toEqual(serialize(first.state));
+  const after=reopen(first.state);
+  expect(createHash('sha256').update(JSON.stringify(serialize(after))).digest('hex'),key).toBe(master[key]![1]);
+  const a=landAt(after,'A')!,b=landAt(after,'NEW1')!;
+  expect(sameWorldLand([...a,...b],landAt(root,'A')!),key).toBe(true);
+  expect(worldOverlapDeg2(a,b),key).toBe(0);
+  expect([issues(after),preSave(after)],key).toEqual([[],[]]);
+  return result;
+}
 describe('B69 閉じた分断線の飛び地', () => {
   it('囲んだ島と外の島を、独立に動かせる', () => {
     const f = face('A', box(0, 0, 20, 20), [], [box(24, 2, 28, 6), box(30, 22, 33, 25)]);
@@ -83,6 +128,7 @@ describe('B69 確定後の穴・直轄領・後の年', () => {
     const f = make();
     const before = project([parent, child, hist('A', [{year: 1000, end: 1400, features: [f.feature], vertices: f.vertices},
       {year: 1400, features: [{...f.feature, attributes:{...f.feature.attributes, name: '後の名前'}}], vertices: f.vertices}])]);
+    expectMaster('history',f,line,before);
     const after = split(before, 'A', line, {closed: true, inherit: 1, places: new Map([[1, ISLAND_PLACE.New]])});
     expect(ownerAt(after, [31, 23])).toEqual(['NEW1']);
     expect(ownerAt(after, [31, 23], 1400)).toEqual(['A']);
@@ -145,25 +191,13 @@ it('途中の一直線の頂点も含め、切られない島の輪と穴をそ�
   expect(arrangeIslands(moved, 1, new Map()).pieces).toStrictEqual(result.pieces);
 });
 
-it('辺を共有する2つの飛び地を別々に選び、確定しても土地を保存する', () => {
+it('辺を共有し、演算結果で一つになった飛び地は別々に選べない', () => {
   const f = face('A', box(0, 0, 20, 20), [], [box(24, 2, 28, 6), box(28, 2, 32, 6)]);
   const line = [[10, -5], [40, -5], [40, 10], [10, 10]] as const;
-  const result = resultOf(f, line);
-  expect(result.outlines?.islands).toHaveLength(2);
-  expect(owners(result, [26, 4])).toEqual([0]);
-  expect(owners(result, [30, 4])).toEqual([0]);
-  const moved = arrangeIslands(result, 1, new Map([[0, ISLAND_PLACE.Keep]]));
-  expect(owners(moved, [26, 4])).toEqual([1]);
-  expect(owners(moved, [30, 4])).toEqual([0]);
-  const before = project([oneYear(f)]);
-  const after = split(before, 'A', line, {closed: true, inherit: 1, places: new Map([[0, ISLAND_PLACE.Keep]])});
-  const a = landAt(after, 'A')!, b = landAt(after, 'NEW1')!;
-  expect(sameWorldLand([...a, ...b], landAt(before, 'A')!)).toBe(true);
-  expect(worldOverlapDeg2(a, b)).toBe(0);
-  expect(locateInWorldArea(createCoordinate(26, 4), a)).toBe(POINT_LOCATION.Inside);
-  expect(locateInWorldArea(createCoordinate(30, 4), a)).toBe(POINT_LOCATION.Outside);
-  expect(locateInWorldArea(createCoordinate(30, 4), b)).toBe(POINT_LOCATION.Inside);
-  expect([issues(after), preSave(reopen(after))]).toEqual([[], []]);
+  const result = expectMaster('merged',f,line);
+  expect(result.outlines?.islands ?? []).toHaveLength(0);
+  expect(owners(result,[26,4])).toEqual([0]);
+  expect(owners(result,[30,4])).toEqual([0]);
 });
 
 it('幅のある島だけを移した薄い片は拒否される', () => {
@@ -177,72 +211,49 @@ it('幅のある島だけを移した薄い片は拒否される', () => {
   expect(islandArrangementProblem(moved)).toBe(ISLAND_ARRANGEMENT_PROBLEM.Thin);
 });
 
-it.each([0, 150, -160])('接辺する島・切られる島・穴を区別する（経度移動 %i 度）', (shift) => {
-  const rect = (w: number, s: number, e: number, n: number) => box(w + shift, s, e + shift, n);
-  // 一方の島は本土ではなく、隣の島との共有辺を通る。3番目の島には切り口があるので一覧に入れない。
-  const f = face('A', rect(0, 0, 20, 20), [rect(2, 2, 4, 4)],
-    [rect(24, 2, 28, 6), rect(28, 2, 32, 6), rect(35, 8, 38, 12)]);
-  const line = [[10 + shift, -5], [40 + shift, -5], [40 + shift, 10], [10 + shift, 10]] as const;
-  const root = project([oneYear(f)]);
-  const result = resultOf(f, line);
-  expect(result.outlines?.islands).toHaveLength(2);
-  expect(defaultInheritorIndex(result, createGeoParams(40075, 0))).toBe(1);
-  for (const i of [0, 1]) {
-    const after = split(root, 'A', line, {closed: true, inherit: 1, places: new Map([[i, ISLAND_PLACE.Keep]])});
-    const a = landAt(after, 'A')!, b = landAt(after, 'NEW1')!;
-    expect(sameWorldLand([...a, ...b], landAt(root, 'A')!)).toBe(true);
-    expect(worldOverlapDeg2(a, b)).toBe(0);
-    expect([issues(after), preSave(reopen(after))]).toEqual([[], []]);
-    const at = (p: LonLat) => locateInWorldArea(createCoordinate(...p), a);
-    // 番号と場所を対応させる。日付変更線をまたぐと大きさが同じ島の並びは入れ替わりうる。
-    const chosen = result.outlines!.islands[i]!.whole;
-    const chosenLand = chosen.world ?? worldAreaOfPlanar(chosen.area);
-    for (const p of [[26 + shift, 4], [30 + shift, 4]] as const) {
-      const selected = locateInWorldArea(createCoordinate(...p), chosenLand) === POINT_LOCATION.Inside;
-      expect(at(p)).toBe(selected ? POINT_LOCATION.Inside : POINT_LOCATION.Outside);
-      expect(locateInWorldArea(createCoordinate(...p), b)).toBe(selected ? POINT_LOCATION.Outside : POINT_LOCATION.Inside);
-    }
-    expect(at([3 + shift, 3])).not.toBe(POINT_LOCATION.Inside);
-    expect(at([36 + shift, 11])).toBe(POINT_LOCATION.Inside);
-    expect(at([36 + shift, 9])).not.toBe(POINT_LOCATION.Inside);
-  }
+it.each([0, 150, -160])('結合された島・刃が触れる島を選ばず穴を保つ（経度移動 %i 度）', (shift) => {
+  const rect=(w:number,s:number,e:number,n:number)=>box(w+shift,s,e+shift,n);
+  const f=face('A',rect(0,0,20,20),[rect(2,2,4,4)],[rect(24,2,28,6),rect(28,2,32,6),rect(35,8,38,12)]);
+  const line=[[10+shift,-5],[40+shift,-5],[40+shift,10],[10+shift,10]] as const;
+  const result=expectMaster(`mergedhole/${shift}`,f,line);
+  expect(result.outlines?.islands ?? []).toHaveLength(0);
+  expect(owners(result,[26+shift,4])).toEqual([0]);
+  expect(owners(result,[30+shift,4])).toEqual([0]);
+  expect(owners(result,[36+shift,11])).toEqual([1]);
+  expect(owners(result,[36+shift,9])).toEqual([0]);
+  expect(owners(result,[3+shift,3])).toEqual([]);
 });
 
-it('飛び地の面積で、切った部分の大小を逆転させない', () => {
-  const f = face('A', box(0, 0, 20, 20), [], [box(24, 0, 64, 20)]);
-  const result = resultOf(f, [[15, -1], [65, -1], [65, 21], [15, 21]]);
+it('飛び地も含めたmasterの面積で既定の引き継ぎ先を決める', () => {
+  const f=face('A',box(0,0,20,20),[],[box(24,0,64,20)]);
+  const line=[[15,-1],[65,-1],[65,21],[15,21]] as const;
+  const result=expectMaster('inherit',f,line);
   expect(result.outlines?.islands).toHaveLength(1);
-  expect(defaultInheritorIndex(result, createGeoParams(40075, 0))).toBe(1);
-  expect(owners(result, [40, 10])).toEqual([0]);
+  expect(defaultInheritorIndex(result,createGeoParams(40075,0))).toBe(0);
+  expect(owners(result,[40,10])).toEqual([0]);
+  const moved=arrangeIslands(result,0,new Map([[0,ISLAND_PLACE.New]]));
+  expect(owners(moved,[40,10])).toEqual([1]);
+  expect(defaultInheritorIndex(moved,createGeoParams(40075,0))).toBe(0);
 });
 
-it('一周線の外周に接する2つの島をそれぞれ扱える', () => {
-  const f = face('A', circle(20, N), [], [box(0, -30, 10, -20), box(10, -30, 20, -20)]);
-  const line = [[0, 50], [120, 50], [240, 50]] as const;
-  const result = resultOf(f, line);
-  expect(result.outlines?.islands).toHaveLength(2);
-  const moved = arrangeIslands(result, 0, new Map([[0, ISLAND_PLACE.Keep]]));
-  expect(owners(moved, [5, -25])).toEqual([0]);
-  expect(owners(moved, [15, -25])).toEqual([1]);
+it('一周する分断線でも結合された島は個別に選べない', () => {
+  const f=face('A',circle(20,N),[],[box(0,-30,10,-20),box(10,-30,20,-20)]);
+  const line=[[0,50],[120,50],[240,50]] as const;
+  const result=expectMaster('circlemerge',f,line);
+  expect(result.outlines?.islands ?? []).toHaveLength(0);
+  expect(owners(result,[5,-25])).toEqual([1]);
+  expect(owners(result,[15,-25])).toEqual([1]);
 });
 
-it.each([0, 160, 170])('切られた本土と接する島だけを選べる（経度移動 %i 度）', (shift) => {
-  const rect = (w: number, s: number, e: number, n: number) => box(w + shift, s, e + shift, n);
-  const f = face('A', rect(0, 0, 20, 20), [rect(14, 2, 16, 4)], [rect(20, 2, 24, 6)]);
-  const line = [[10 + shift, -5], [29 + shift, -5], [29 + shift, 10], [10 + shift, 10]] as const;
-  const result = resultOf(f, line);
-  expect(result.outlines?.islands).toHaveLength(1);
-  expect(owners(result, [22 + shift, 4])).toEqual([0]);
-  expect(defaultInheritorIndex(result, createGeoParams(40075, 0))).toBe(1);
-  const root = project([oneYear(f)]);
-  const after = split(root, 'A', line, {closed: true, inherit: 1, places: new Map([[0, ISLAND_PLACE.Keep]])});
-  const a = landAt(after, 'A')!, b = landAt(after, 'NEW1')!;
-  expect(sameWorldLand([...a, ...b], landAt(root, 'A')!)).toBe(true);
-  expect(worldOverlapDeg2(a, b)).toBe(0);
-  expect(locateInWorldArea(createCoordinate(22 + shift, 4), a)).toBe(POINT_LOCATION.Inside);
-  expect(locateInWorldArea(createCoordinate(19 + shift, 4), b)).toBe(POINT_LOCATION.Inside);
-  expect(locateInWorldArea(createCoordinate(15 + shift, 3), b)).toBe(POINT_LOCATION.Outside);
-  expect([issues(after), preSave(reopen(after))]).toEqual([[], []]);
+it.each([0,160,170])('切られた本土と結合された島は選べない（経度移動 %i 度）',(shift)=>{
+  const rect=(w:number,s:number,e:number,n:number)=>box(w+shift,s,e+shift,n);
+  const f=face('A',rect(0,0,20,20),[rect(14,2,16,4)],[rect(20,2,24,6)]);
+  const line=[[10+shift,-5],[29+shift,-5],[29+shift,10],[10+shift,10]] as const;
+  const result=expectMaster(`connected/${shift}`,f,line);
+  expect(result.outlines?.islands ?? []).toHaveLength(0);
+  expect(owners(result,[22+shift,4])).toEqual([0]);
+  expect(owners(result,[19+shift,4])).toEqual([0]);
+  expect(owners(result,[15+shift,3])).toEqual([]);
 });
 
 it('幅1目盛りの切り残しも、切られなかった島と取り違えない', () => {
@@ -256,23 +267,16 @@ it('幅1目盛りの切り残しも、切られなかった島と取り違えな
 
 
 describe('B69 接辺する外周を元のまま分ける', () => {
-  it('東西に広い本土は、接する島を数えず切った土地の広さで引き継ぎ先を決める', () => {
-    const f = face('A', { at: [[90, 0], [110, 0], [170, 0], [-110, 0], [-70, 0], [-70, 20], [-170, 20], [90, 20]] },
-      [], [box(90, -10, 110, 0)]);
-    const line = [[85, -15], [-175, -15], [-65, -15], [-65, 9.5], [-175, 9.5], [85, 9.5]] as const;
-    const result = resultOf(f, line);
-    expect(result.outlines?.islands).toHaveLength(1);
-    const geo = createGeoParams(40075, 0);
-    const [inside, outside] = pieceAreasKm2(result, geo);
-    expect(inside).toBeGreaterThan(outside!); // 飛び地を含めた表示では内側が広い。
-    expect(defaultInheritorIndex(result, geo)).toBe(1); // 切った土地だけでは外側が広い。
-    expect(owners(result, [100, -5])).toEqual([0]);
-    const before = project([oneYear(f)]);
-    const after = split(before, 'A', line, { closed: true, inherit: 1, places: new Map([[0, ISLAND_PLACE.Keep]]) });
-    const a = landAt(after, 'A')!, b = landAt(after, 'NEW1')!;
-    expect(locateInWorldArea(createCoordinate(100, -5), a)).toBe(POINT_LOCATION.Inside);
-    expect(locateInWorldArea(createCoordinate(100, -5), b)).toBe(POINT_LOCATION.Outside);
-    expect(sameWorldLand([...a, ...b], landAt(before, 'A')!)).toBe(true);
+  it('東西に広い本土も、結合された島を含むmasterの面積と継承先を保つ',()=>{
+    const f=face('A',{at:[[90,0],[110,0],[170,0],[-110,0],[-70,0],[-70,20],[-170,20],[90,20]]},[],[box(90,-10,110,0)]);
+    const line=[[85,-15],[-175,-15],[-65,-15],[-65,9.5],[-175,9.5],[85,9.5]] as const;
+    const result=expectMaster('wide',f,line);
+    expect(result.outlines?.islands ?? []).toHaveLength(0);
+    const geo=createGeoParams(40075,0);
+    const [inside,outside]=pieceAreasKm2(result,geo);
+    expect(inside).toBeGreaterThan(outside!);
+    expect(defaultInheritorIndex(result,geo)).toBe(0);
+    expect(owners(result,[100,-5])).toEqual([0]);
   });
 
   it.each([0, 160, 170])('共有辺の切り口が島にも入り、開き直して動かしても隙間ができない（経度移動 %i 度）', (shift) => {
@@ -280,7 +284,8 @@ describe('B69 接辺する外周を元のまま分ける', () => {
       [], [box(20 + shift, 2, 24 + shift, 6)]);
     const line = [[10 + shift, -1], [20 + shift, -1], [20 + shift, 4], [10 + shift, 4]] as const;
     const before = project([oneYear(f)]);
-    const first = beginSplit(before, 'A', line, { closed: true, inherit: 1, places: new Map([[0, ISLAND_PLACE.New]]) }).first;
+    expect(expectMaster(`shared/${shift}`,f,line,before).outlines?.islands ?? []).toHaveLength(0);
+    const first = beginSplit(before, 'A', line, { closed: true, inherit: 1 }).first;
     expect(first.status).toBe(PROCESS_STATUS.Committed);
     if (first.status !== PROCESS_STATUS.Committed) throw Error(first.status);
     const undone = first.command.undo(first.state).state;
@@ -311,40 +316,32 @@ describe('B69 接辺する外周を元のまま分ける', () => {
 });
 
 describe('B69 一周する本土と普通の島の共有辺', () => {
-  it.each(['closed', 'round'] as const)('%s の切り口を島と両側の共有頂点にする', (kind) => {
-    const f = face('A', { at: [[0, 20], [20, 20], [30, 20], [120, 20], [-120, 20]], side: N },
-      [], [box(20, 10, 30, 20), box(40, -30, 45, -25)]);
-    const line = kind === 'closed' ? [[15, 20], [25, 20], [25, 30], [15, 30]] as const :
-      [[0, 30], [25, 20], [120, 30], [240, 30]] as const;
-    const before = project([oneYear(f)]);
-    const result = resultOf(f, line);
-    const index = result.outlines!.islands.findIndex(({ whole }) =>
-      locateInWorldArea(createCoordinate(25, 15), whole.world!) === POINT_LOCATION.Inside);
-    expect(index).toBeGreaterThanOrEqual(0);
-    const root = reopen(split(before, 'A', line, { closed: true, inherit: 1, places: new Map([[index, ISLAND_PLACE.New]]) }));
-    const id = idAt(root, 'A', [25, 20]);
-    expect(id).toBeDefined();
-    expect(idAt(root, 'NEW1', [25, 20])).toBe(id);
-    const { byId } = verticesAt(root, Y(1000));
-    const island = (featureByIdAt(root, Y(1000), F('NEW1')) as LeafFeature).shape.rings.find(({ vertexIds }) =>
-      vertexIds.some((v) => byId.get(v)?.coordinate.lat === 10));
-    expect(island?.vertexIds).toContain(asVertexId(id!));
-    const selected = featureByIdAt(root, Y(1000), F('A'))!;
-    const vertex = createVertex(asVertexId('move-circle-cut'), createCoordinate(25, 21));
-    let n = 0;
-    const binding = createLiveShapeEditBinding({ getRoot: () => root,
-      nextVertexId: () => asVertexId(`wv${++n}`), nextRingId: () => asRingId(`wr${++n}`) }, UI_COMMAND_LABEL.Edit);
-    const moved = binding.startProcess(createEditProposal(selected.id, Y(1000), {
-      feature: selected, vertices: [vertex], movedVertexRenames: new Map([[asVertexId(id!), vertex.id]]),
-    }));
-    expect(moved.status).toBe(PROCESS_STATUS.Committed);
-    if (moved.status !== PROCESS_STATUS.Committed) throw Error(moved.status);
-    const after = reopen(moved.state);
-    const lands = ['A', 'NEW1'].map((owner) => landAt(after, owner)!);
-    expect(lands.filter((land) => locateInWorldArea(createCoordinate(24.5, 20.25), land) === POINT_LOCATION.Inside)).toHaveLength(1);
-    expect(idAt(after, 'A', [25, 21])).toBe(idAt(after, 'NEW1', [25, 21]));
-    expect(worldOverlapDeg2(lands[0]!, lands[1]!)).toBe(0);
-    expect([issues(after), preSave(after)]).toEqual([[], []]);
+  it.each(['closed','round'] as const)('%s で刃に触れる島は選ばず、遠い島だけを移せる',(kind)=>{
+    const f=face('A',{at:[[0,20],[20,20],[30,20],[120,20],[-120,20]],side:N},[],[box(20,10,30,20),box(40,-30,45,-25)]);
+    const line=kind==='closed'?[[15,20],[25,20],[25,30],[15,30]] as const:[[0,30],[25,20],[120,30],[240,30]] as const;
+    const before=project([oneYear(f)]);
+    const result=expectMaster(`world${kind}`,f,line,before);
+    const choices=result.outlines?.islands ?? [];
+    expect(choices).toHaveLength(1);
+    expect(locateInWorldArea(createCoordinate(42,-27),choices[0]!.whole.world!)).toBe(POINT_LOCATION.Inside);
+    expect(locateInWorldArea(createCoordinate(25,15),choices[0]!.whole.world!)).toBe(POINT_LOCATION.Outside);
+    const beforeChoice=beginSplit(before,'A',line,{closed:true,inherit:1}).first;
+    expect(beforeChoice.status).toBe(PROCESS_STATUS.Committed);
+    if(beforeChoice.status!==PROCESS_STATUS.Committed) return;
+    const control=reopen(beforeChoice.state);
+    const first=beginSplit(before,'A',line,{closed:true,inherit:1,places:new Map([[0,ISLAND_PLACE.New]])}).first;
+    expect(first.status).toBe(PROCESS_STATUS.Committed);
+    if(first.status!==PROCESS_STATUS.Committed) return;
+    const undone=first.command.undo(first.state).state;
+    expect(serialize(undone)).toEqual(serialize(before));
+    expect(serialize(first.command.redo(undone).state)).toEqual(serialize(first.state));
+    const root=reopen(first.state);
+    expect(locateInWorldArea(createCoordinate(42,-27),landAt(root,'NEW1')!)).toBe(POINT_LOCATION.Inside);
+    expect(sameWorldLand([...landAt(root,'A')!,...landAt(root,'NEW1')!],landAt(before,'A')!)).toBe(true);
+    expect(worldOverlapDeg2(landAt(root,'A')!,landAt(root,'NEW1')!)).toBe(0);
+    // 遠い島を移しても、切り口にある実頂点の番号はmasterの既定と同じ（両地物に参照される場合も含む）。
+    for(const owner of ['A','NEW1']) expect(idAt(root,owner,[25,20])).toBe(idAt(control,owner,[25,20]));
+    expect([issues(root),preSave(root)]).toEqual([[],[]]);
   });
 });
 
@@ -368,15 +365,12 @@ it.each([1, 2])('共有していない %i 目盛りの隙間を、切り口の�
   expect(ring?.vertexIds.some((v) => byId.get(v)?.coordinate.lon === 20)).toBe(false);
 });
 
-it('共有辺から1目盛り離れた島の穴には、切り口の点を挿さない', () => {
-  const f = face('A', box(20, -5, 24, 10), [box(20.0000001, -3, 22, 8)], [box(0, 0, 20, 20)]);
-  const line = [[10, -1], [20, -1], [20, 4], [10, 4]] as const;
-  const result = resultOf(f, line);
-  expect(result.outlines?.islands).toHaveLength(1);
-  const island = result.outlines!.islands[0]!.whole.area[0]!;
-  expect(island[0]).toContainEqual(createCoordinate(20, 4));
-  const lake = box(20.0000001, -3, 22, 8).at.map(([lon, lat]) => createCoordinate(lon, lat));
-  expect(island[1]).toEqual(lake);
+it('刃に触れる島を選ばず、共有辺近くの穴をmasterのとおり保つ',()=>{
+  const f=face('A',box(20,-5,24,10),[box(20.0000001,-3,22,8)],[box(0,0,20,20)]);
+  const line=[[10,-1],[20,-1],[20,4],[10,4]] as const;
+  const result=expectMaster('nearhole',f,line);
+  expect(result.outlines?.islands ?? []).toHaveLength(0);
+  expect(owners(result,[21,0])).toEqual([]);
 });
 
 
@@ -385,11 +379,10 @@ it.each([[-2, -2], [-2, -1], [-1, -1], [1, 0], [2, 0]])(
     const f = face('A', { at: [[0, 0], [20, 0], [20, 2], [20, 6], [20, 20], [0, 20]] }, [], [box(20, 2, 24, 6)]);
     const x = 20 + dx / 1e7;
     const line = [[10, -2], [x, -1], [x, 6 + dy / 1e7], [10, 4]] as const;
-    const result = resultOf(f, line);
+    const result = expectMaster(`near/${dx}/${dy}`,f,line);
     if (dx < 0) {
-      // 刃は共有辺に届いていない。元の接辺に刃の角を挿さない。
-      expect(result.outlines?.islands).toHaveLength(1);
-      expect(result.outlines!.islands[0]!.whole.area[0]![0]).toEqual(box(20, 2, 24, 6).at.map(([lon, lat]) => createCoordinate(lon, lat)));
+      // 刃は共有辺に届いていなくても、演算結果で一体のものを選択しない。
+      expect(result.outlines?.islands ?? []).toHaveLength(0);
     } else {
       // 島の幅1〜2目盛りの正の面積を持つ切片も、広い本土の切片と同じ側に残る。
       expect(result.pieces[0]!.area.flat(2)).toContainEqual(createCoordinate(x, 2));
@@ -405,3 +398,46 @@ it.each([[-2, -2], [-2, -1], [-1, -1], [1, 0], [2, 0]])(
     expect(worldOverlapDeg2(a, b)).toBe(0);
     expect([issues(after), preSave(after)]).toEqual([[], []]);
   });
+
+it.each([false,true])('刃から離れた島を移しても、別の隣地物と同じ頂点番号を使う（一周輪=%s）',polar=>{
+  const south=polar?-30:2;
+  const island=box(24,south,28,south+4);
+  const f=face('A',polar?circle(20,N):box(0,0,20,20),[],[island]);
+  const neighbour=face('B',box(28,south,32,south+4));
+  const line=polar?[[10,30],[19,30],[19,40],[10,40]] as const:[[10,-5],[19,-5],[19,10],[10,10]] as const;
+  const before=project([oneYear(f),oneYear(neighbour)]);
+  const result=executeSplit(f.feature,verticesAt(before,Y(1000)),lineOf(line,true))!;
+  expect(result.outlines?.islands).toHaveLength(1);
+  const sharedPoints=[[28,south],[28,south+4]] as const;
+  const previous=sharedPoints.map(p=>idAt(before,'B',p));
+  expect(previous.every(id=>id!==undefined)).toBe(true);
+  for(const [i,p] of sharedPoints.entries()) expect(idAt(before,'A',p)).toBe(previous[i]);
+  const first=beginSplit(before,'A',line,{closed:true,inherit:1,places:new Map([[0,ISLAND_PLACE.New]])}).first;
+  expect(first.status).toBe(PROCESS_STATUS.Committed);
+  if(first.status!==PROCESS_STATUS.Committed) throw Error(first.status);
+  const undone=first.command.undo(first.state).state;
+  expect(serialize(undone)).toEqual(serialize(before));
+  expect(serialize(first.command.redo(undone).state)).toEqual(serialize(first.state));
+  const root=reopen(first.state);
+  for(const [i,p] of sharedPoints.entries()){
+    expect(idAt(root,'B',p)).toBe(previous[i]);
+    expect(idAt(root,'NEW1',p)).toBe(previous[i]);
+    expect(idAt(root,'A',p)).toBeUndefined();
+  }
+  expect(root.histories.find(({featureId})=>featureId===F('B'))).toEqual(before.histories.find(({featureId})=>featureId===F('B')));
+  const a=landAt(root,'A')!,b=landAt(root,'NEW1')!;
+  expect(locateInWorldArea(createCoordinate(26,south+2),b)).toBe(POINT_LOCATION.Inside);
+  expect(locateInWorldArea(createCoordinate(26,south+2),a)).toBe(POINT_LOCATION.Outside);
+  expect(sameWorldLand([...a,...b],landAt(before,'A')!)).toBe(true);
+  expect(worldOverlapDeg2(a,b)).toBe(0);
+  expect([issues(root),preSave(root)]).toEqual([[],[]]);
+});
+
+it('元の頂点が目盛り外なら、演算で同じ番号のセルへ丸められても島を選ばない',()=>{
+  const line=[[10,-5],[19,-5],[19,10],[10,10]] as const;
+  const regular=resultOf(face('A',box(0,0,20,20),[],[box(24,2,28,6)]),line);
+  expect(regular.outlines?.islands).toHaveLength(1);
+  const offGrid=resultOf(face('A',box(0,0,20,20),[],[box(24.0000000001,2,28,6)]),line);
+  expect(offGrid).toBeDefined();
+  expect(offGrid.outlines?.islands ?? []).toHaveLength(0);
+});

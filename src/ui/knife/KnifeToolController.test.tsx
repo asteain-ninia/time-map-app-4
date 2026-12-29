@@ -2372,29 +2372,28 @@ describe('飛び地の行き先（B69）', () => {
     h.unmount();
   });
 
-  it('閉じた線で囲んだ接辺する飛び地を、別々の行で選び直せる', () => {
-    const h = mountKnife(committed, withIslands([[0, 0, 20], [24, 2, 4], [28, 2, 4]]));
+  it('閉じた線で結合された島と刃に触れる島は一覧に出ず、離れた島だけを選べる', () => {
+    const h = mountKnife(committed, withIslands([[0, 0, 20], [24, 2, 4], [28, 2, 4], [38, 8, 4], [45, 2, 3]]));
     activateKnife(h.store);
     act(() => h.store.getState().updateCamera({ zoom: 20 }));
     for (const [x, y] of [[5, 5], [10, -5], [40, -5], [40, 10], [10, 10], [10, -5]] as const) clickInput(x, y);
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
     expect(screen.getByTestId('knife-choose-1')).toHaveAttribute('aria-pressed', 'true');
-    expect(within(screen.getByTestId('knife-islands')).getAllByRole('group')).toHaveLength(2);
-    expect(screen.getByTestId('knife-island-0-new')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('knife-island-1-new')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByTestId('knife-island-0-keep'));
+    expect(within(screen.getByTestId('knife-islands')).getAllByRole('group')).toHaveLength(1);
     expect(screen.getByTestId('knife-island-0-keep')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('knife-island-1-new')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByTestId('knife-island-0-cut')).toBeNull();
+    fireEvent.click(screen.getByTestId('knife-island-0-new'));
+    expect(screen.getByTestId('knife-island-0-new')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
     fireEvent.submit(screen.getByTestId('add-property-form'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
     const { snapshot } = h.startProcess.mock.calls[0]![0] as EditProposal<SplitEditProposal>;
     const cites = (rings: LeafFeature['shape']['rings'], id: string) => rings.some(({ vertexIds }) => vertexIds.includes(asVertexId(id)));
-    // 選んだ西の島だけが継承側へ移る。選んでいない東の島は新しい地物に残る。
-    expect(cites(snapshot.inheritorShape.rings, 'iv-1-0')).toBe(true);
-    expect(cites(snapshot.newFeatures[0]!.shape.rings, 'iv-1-0')).toBe(false);
-    expect(cites(snapshot.inheritorShape.rings, 'iv-2-1')).toBe(false);
-    expect(cites(snapshot.newFeatures[0]!.shape.rings, 'iv-2-1')).toBe(true);
+    // 結合された島はmasterの側に残り、離れた島だけを移す。
+    for (const id of ['iv-1-0','iv-2-1','iv-4-0']) {
+      expect(cites(snapshot.inheritorShape.rings,id)).toBe(false);
+      expect(cites(snapshot.newFeatures[0]!.shape.rings,id)).toBe(true);
+    }
     h.unmount();
   });
 
