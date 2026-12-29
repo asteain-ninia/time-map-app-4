@@ -48,6 +48,7 @@ import {
   withParentId,
 } from '../feature';
 import { quantizedEqual } from '../geometry/index';
+import { buildForest } from '../hierarchy/forest';
 import { asRingId, asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
@@ -64,7 +65,9 @@ import {
 } from '../promotion/materialize-over-time';
 import { shareCornersOnBorder, shareDirectDomainCrossings } from '../promotion/direct-domain-crossings';
 import { ownRingsAround, ownRingsOf, priorRingsOf, ringsAt, ringsInOrder, type RingsAt } from '../promotion/ring-identity';
-import { buildLandShape, landOfShape, landsShareLand, shapeKeepsLand, subtractLand } from '../promotion/land';
+import { buildLandShape, landOfFeature, landOfShape, landsShareLand, shapeKeepsLand, subtractLand } from '../promotion/land';
+import { resolveWorldArea } from '../world-ring/recorded-shape';
+import { worldLandWithinRoundingOf, worldOverlapDeg2 } from '../world-ring/world-land';
 import type { Ring, Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -544,6 +547,30 @@ export function refuseUnsettledParent(
       compare(failedAt, at, calendar) === 0,
     );
   }
+  refuseExpansionAcrossEnds(before, after, childId, at, calendar);
+}
+
+/** 東西の端をつなぎ直すときも、描いた年に上位領域の中を分ける追加で土地を広げない（FR-29）。
+ * 直轄領を削る場合も、ほかの下位領域を含む元の土地と比べる。離れた土地を所属させる追加は許す。 */
+function refuseExpansionAcrossEnds(
+  before: DomainProject,
+  after: DomainProject,
+  childId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): void {
+  const child = featureRecordAtIn(after.histories, childId, at, calendar);
+  if (child?.kind !== FEATURE_KIND.Leaf || child.parentId === undefined) return;
+  const parentId = child.parentId;
+  const { features, store } = effectiveStateAt(before, at, calendar);
+  const parent = features.find((f) => f.id === parentId);
+  if (!parent || !features.some((f) => f.kind === FEATURE_KIND.Leaf &&
+    (f.id === parentId || (f.parentId === parentId && isDirectDomainLeaf(f))) &&
+    endsOf(f.shape, store.byId).size > 0)) return;
+  const original = landOfFeature(buildForest(features), store, parentId)?.world();
+  const drawn = resolveWorldArea(child.shape, effectiveStateAt(after, at, calendar).store);
+  if (original && drawn && (worldOverlapDeg2(original, drawn) === 0 || worldLandWithinRoundingOf(drawn, original))) return;
+  throw new AffiliationDirectDomainError(parentId, featureDisplayName(parent), at, 'area-mismatch', undefined, MSG_ADD_OPERATION_NAME, true);
 }
 
 /**

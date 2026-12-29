@@ -30,12 +30,11 @@ import {
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import { priorRingsOf } from '../promotion/ring-identity';
-import { endsOf } from '../vertex-weld';
 import {
   buildPieceShape,
   buildRemap,
   buildWorldPieceShape,
-  createVertexPool,
+  createCarvePool,
   groupVerticesByKey,
   type BuiltPieceShape,
 } from '../piece-vertices';
@@ -228,8 +227,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   // inheritor first so the seam ids it mints are reused (not re-minted) by the others.
   // 座標の変わらない元の頂点は id と体をそのまま使う（B136。穴あけと同じ作法）。ただし後ろの錨に
   // 出てくる頂点は除く（GPT の審査の指摘。`reusable`）。
-  // 一周につないだ土地を分けたときは、東西の端に当たる切り口も 1 つの頂点にする。
-  const pool = createVertexPool(inheritSide.world === undefined ? endsOf(target.shape, store) : undefined);
+  const pool = createCarvePool(target, store, inheritSide.world !== undefined, input.reusable);
   const existing = buildExistingSeed(target, store, input.reusable ?? REUSE_ALWAYS);
   const build = ({ area, world }: SplitSide, prior?: ReturnType<typeof priorRingsOf>): BuiltPieceShape => {
     if (world === undefined) return buildPieceShape(area, ids, pool, existing, prior);

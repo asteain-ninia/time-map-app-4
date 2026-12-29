@@ -34,6 +34,25 @@ const PLAIN: readonly Point[] = [[0, 0], [20, 0], [20, 20], [0, 20]];
 const INNER_SQUARE: readonly Point[] = [[0, -88], [1, -88], [1, -87], [0, -87]];
 
 describe('東の端と西の端が同じ位置で重なる面の穴あけ（B665）', () => {
+  it('1 点だけで接する両端は、元の番号と隣り合う頂点を保つ', () => {
+    const { feature, store } = squareLeaf('A', coords([
+      [-180, -80], [-90, -70], [0, -70], [90, -70], [180, -80], [90, -89], [0, -89], [-90, -89],
+    ]));
+    const result = drillRegion({
+      target: feature, store, region: coords(INNER_SQUARE), editBaseTime: timePointYear(100),
+      newProperties: { attributes: ATTRS, color: COLOR }, ids: freshIdPorts(),
+    });
+    if (result.status !== DRILL_STATUS.Drilled) throw new Error(result.reason);
+    const { holedShape, vertexRemap } = result.proposal;
+    const ids = holedShape.rings[0]!.vertexIds;
+    for (const [end, neighbour] of [['A-v0', 'A-v1'], ['A-v4', 'A-v3']] as const) {
+      const i = ids.indexOf(asVertexId(end));
+      expect(i).toBeGreaterThanOrEqual(0);
+      expect([ids.at(i - 1), ids[(i + 1) % ids.length]]).toContain(neighbour);
+      expect(vertexRemap.has(asVertexId(end))).toBe(false);
+    }
+  });
+
   it('一周の外周が残り、くり抜いた土地と穴の縁を共有する', () => {
     const { feature, store } = squareLeaf('A', coords(SEAM_TO_SEAM));
     const result = drillRegion({

@@ -13,8 +13,10 @@ import { asRingId, asVertexId } from '../domain/ids';
 import { createLiveAddBinding, createLiveAffiliationBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { shapesAt } from './fixtures-edit-rig';
-import { F, Y, hist, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
+import { F, Y, aggOf, hist, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
+import { createLiveIntervalBinding } from './consistency-interval-binding';
+import { buildChangeStartIntent } from './property/index';
 
 type Corner = readonly [id: string, lon: number, lat: number];
 
@@ -76,6 +78,42 @@ const anyRingRevisits = (root: DomainRoot): boolean =>
   [...shapesAt(root, Y(100)).values()].some((rings) => rings.some((ring) => new Set(ring.map((v) => v.id)).size !== ring.length));
 
 describe('1 つの輪が同じ頂点を 2 回参照する形を、新しく作らない（B665）', () => {
+  it.each([-90, -89])('湾をまたぐ子を追加して上位領域を広げる形は確定しない（南端 %i 度）', (south) => {
+    const bay = SEAM_TO_SEAM.map(([id, lon, lat]): Corner => [id, lon, id === 'a2' ? -80 : Math.max(south, lat)]);
+    const direct = leafOf('D', bay.map(([id]) => id), { parent: 'A', directDomain: true });
+    const grouped = project([
+      hist('A', [{ year: 0, features: [aggOf('A')], vertices: [] }]),
+      hist('D', [{ year: 0, features: [direct], vertices: verts(bay) }]),
+    ]);
+    for (const root of [grouped, project([faceA(bay)])]) {
+      const added = addChildUnder(root, [
+        ['b0', -45, -85], ['b1', 45, -85], ['b2', 45, -76], ['b3', -45, -76],
+      ]);
+      expect(added.status).toBe(PROCESS_STATUS.Rejected);
+      expect(addChildUnder(root, APART).status).toBe(PROCESS_STATUS.Committed);
+    }
+  });
+
+  it.each([-90, -89])('子の開始年を新しくすると、親の東西の端が別々の頂点に戻る（南端 %i 度）', (south) => {
+    const coast = SEAM_TO_SEAM.map(([id, lon, lat]): Corner => [id, lon, Math.max(south, lat)]);
+    const added = addChildUnder(project([faceA(coast)]));
+    if (added.status !== PROCESS_STATUS.Committed) throw new Error(added.status);
+    const root = reopen(added.state);
+    const anchor = root.histories.find((h) => h.featureId === F('B'))!.series.entries[0]!.anchor;
+    let n = 0;
+    const started = createLiveIntervalBinding({
+      getRoot: () => root,
+      nextVertexId: () => asVertexId(`iv${String(++n)}`),
+      nextRingId: () => asRingId(`ir${String(++n)}`),
+    }).start(buildChangeStartIntent(F('B'), anchor.id, Y(200)));
+    if (!started.ok) throw new Error(started.reason.code);
+    if (started.result.status !== PROCESS_STATUS.Committed) throw new Error(started.result.status);
+    const saved = reopen(started.result.state);
+    expect(shapesAt(saved, Y(100)).get('A')).toEqual(shapesAt(root, Y(0)).get('A'));
+    expect(anyRingRevisits(saved)).toBe(false);
+    expect(shapesAt(saved, Y(200)).get('B')).toEqual(shapesAt(root, Y(100)).get('B'));
+  });
+
   it('東の端と西の端が同じ位置で重なる面を上位領域にする下位領域の追加で一周の直轄領を作る', () => {
     const result = addChildUnder(project([faceA(SEAM_TO_SEAM)]));
     expect(result.status).toBe(PROCESS_STATUS.Committed);

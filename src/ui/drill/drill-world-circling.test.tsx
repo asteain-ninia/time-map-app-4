@@ -10,7 +10,7 @@ import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
 import { DRILL_REJECT, DRILL_STATUS, toEditProposal } from '../../domain/drill/index';
-import type { LeafFeature } from '../../domain/feature';
+import { referencedVertexIds, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createVertexStore } from '../../domain/vertex';
 import { isCalculable, sameWorldLand } from '../../domain/world-ring/world-land';
@@ -20,7 +20,7 @@ import { createLiveDrillBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, project, reopen, starts } from '../fixtures-vanish-shape';
 import {
-  ALONG_COAST, box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, type Face, type Kinds, type LonLat, type RingSpec,
+  ALONG_COAST, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { createDrillBootstrap, createSharedIdMint } from '../tool-bootstraps';
@@ -60,6 +60,62 @@ const drawn = (region: readonly LonLat[]): WorldArea =>
   [{ outer: ordinaryRing(region.map(([lon, lat]) => createCoordinate(lon, lat))), holes: [] }];
 
 describe('普通の輪の両端が重なる面の穴あけ（B665）', () => {
+  it.each([[-180, -170], [170, 180]])('隣と両端を共有し、片側だけを切り欠くと、切り口の南端を共有する（%i〜%i 度）', (west, east) => {
+    const before = project([oneYear(seamToSeam(-90)), oneYear(coastNeighbour(true))]);
+    const root = reopen(drill(before, 'A', box(west, -75, east, -70).at));
+    expectSound(root, before, 'A');
+    const corner = idAt(root, 'A', [-180, -75]);
+    expect(corner).toBeDefined();
+    expect(idAt(root, 'NEW1', [-180, -75])).toBe(corner);
+  });
+
+  it.each([false, true])('東西の端と海岸線を一緒に切ると、隣も切り口を共有する（両端を共有 %s）', (both) => {
+    const before = project([oneYear(seamToSeam(-90)), oneYear(coastNeighbour(both))]);
+    const root = reopen(drill(before, 'A', box(170, -75, 190, -65).at));
+    expectSound(root, before, 'A');
+    for (const lon of both ? [170, -170] : [170]) {
+      const corner = idAt(root, 'C', [lon, -70]);
+      expect(corner).toBeDefined();
+      for (const id of ['A', 'NEW1']) expect(idAt(root, id, [lon, -70])).toBe(corner);
+    }
+    const ids = referencedVertexIds(featureByIdAt(root, Y(1000), F('NEW1'))!);
+    expect(ids).toEqual(expect.arrayContaining(both ? ['0', '4'] : ['4']));
+  });
+
+  it.each([false, true])('帯の内側で東西をまたいで穴をあけても、別の年の境を保つ（両端を共有 %s）', (both) => {
+    const c = coastNeighbour(both);
+    const before = project([oneYear(seamToSeam(-85)), hist('C', [1000, 1500].map((year) =>
+      ({ year, features: [c.feature], vertices: c.vertices })))]);
+    const root = reopen(drill(before, 'A', box(170, -81, 190, -78).at, 1200));
+    expect(issues(root)).toEqual([]);
+    expect(starts(root, 'C')).toEqual(['1000', '1500']);
+    for (const year of [1000, 1200, 1500]) {
+      const ids = (id: string) => referencedVertexIds(featureByIdAt(root, Y(year), F(id))!);
+      expect(ids('A')).toEqual(expect.arrayContaining(ids('C').slice(0, both ? 5 : 2)));
+      const pieces = piecesAt(root, 'A', year).flatMap((id) => landAt(root, id, year)!);
+      expect(sameWorldLand(pieces, landAt(before, 'A', year)!)).toBe(true);
+    }
+  });
+
+  it.each([box(120, -75, 145, -65), box(0, -88, 1, -87)])('両端とも隣と共有したまま穴をあける（%j）', ({ at }) => {
+    const before = project([oneYear(seamToSeam(-90)), oneYear(coastNeighbour(true))]);
+    const root = reopen(drill(before, 'A', at));
+    expectSound(root, before, 'A');
+    for (const id of ['A', 'C']) {
+      expect(referencedVertexIds(featureByIdAt(root, Y(1000), F(id))!)).toEqual(expect.arrayContaining(['0', '4']));
+    }
+  });
+
+  it.each([box(120, -75, 145, -65), box(0, -88, 1, -87)])('切り口から離れた東端も隣と共有し続ける（%j）', ({ at }) => {
+    const before = project([oneYear(seamToSeam(-90)), oneYear(coastNeighbour(false))]);
+    expect(issues(before)).toEqual([]);
+    const root = reopen(drill(before, 'A', at));
+    expectSound(root, before, 'A');
+    const corner = idAt(root, 'C', [-180, -70]);
+    expect(corner).toBeDefined();
+    expect(idAt(root, 'A', [-180, -70])).toBe(corner);
+  });
+
   it.each([[-180, -170], [170, 180], [-180, -90], [90, 180]])('経度 %i 度から %i 度まで海岸線を切り欠くと、東西の端にある切り口の頂点を共有する', (west, east) => {
     const before = project([oneYear(seamToSeam(-90))]);
     const root = drill(before, 'A', box(west, -75, east, -70).at);

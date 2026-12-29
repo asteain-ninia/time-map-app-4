@@ -26,9 +26,9 @@ import type { WorldArea } from '../../domain/world-ring/world-ring';
 
 import { applyToEnd } from '../../test-support/apply-to-end';
 import type { DomainRoot } from '../consistency-context';
-import { F, Y, aggOf, hist, issues, project, starts } from '../fixtures-vanish-shape';
+import { F, Y, aggOf, hist, issues, project, reopen, starts } from '../fixtures-vanish-shape';
 import {
-  ALONG_COAST, box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, type Face, type Kinds, type LonLat, type RingSpec,
+  ALONG_COAST, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { beginSplit, lineOf, split, trySplit } from './fixtures-split';
@@ -104,6 +104,41 @@ describe('世界の全部の面の分割（B660）', () => {
 });
 
 describe('普通の輪の両端が重なる面の分割（B665）', () => {
+  it('両端を共有する面を 1 点の分断線で南北に分ける', () => {
+    const before = project([oneYear(seamToSeam(-90)), oneYear(coastNeighbour(true))]);
+    const root = reopen(split(before, 'A', [[0, -78]], { closed: true }));
+    expectSound(root, before, 'A');
+    const corners = piecesAt(root, 'A').map((id) => referencedVertexIds(featureByIdAt(root, Y(1000), F(id))!));
+    expect(corners.flat()).toEqual(expect.arrayContaining(['0', '4']));
+    const store = verticesAt(root, Y(1000));
+    const cut = corners.map((ids) => ids.filter((id) => store.byId.get(id)!.coordinate.lat === -78));
+    expect(cut[0]!.length).toBeGreaterThan(1);
+    expect(new Set(cut[0])).toEqual(new Set(cut[1]));
+  });
+
+  it.each([[0, false], [1, false], [0, true], [1, true]] as const)('隣に分割の年の錨を増やさない（引き継ぐ片 %i、両端を共有 %s）', (inherit, both) => {
+    const c = coastNeighbour(both);
+    const before = project([oneYear(seamToSeam(-85)), hist('C', [1000, 1500].map((year) =>
+      ({ year, features: [c.feature], vertices: c.vertices })))]);
+    const root = reopen(split(before, 'A', box(0, -81, 1, -80).at, { closed: true, inherit, year: 1200 }));
+    expect(issues(root)).toEqual([]);
+    expect(starts(root, 'C')).toEqual(['1000', '1500']);
+    for (const year of [1000, 1200, 1500]) {
+      const ids = (id: string) => referencedVertexIds(featureByIdAt(root, Y(year), F(id))!);
+      expect(piecesAt(root, 'A', year).flatMap(ids)).toEqual(expect.arrayContaining(ids('C').slice(0, both ? 5 : 2)));
+    }
+  });
+
+  it.each([0, 1])('両端とも隣と共有したまま内側を分割できる（引き継ぐ片 %i）', (inherit) => {
+    const before = project([oneYear(seamToSeam(-90)), oneYear(coastNeighbour(true))]);
+    expect(issues(before)).toEqual([]);
+    const root = reopen(split(before, 'A', box(0, -88, 1, -87).at, { closed: true, inherit }));
+    expectSound(root, before, 'A');
+    const ids = (id: string) => referencedVertexIds(featureByIdAt(root, Y(1000), F(id))!);
+    expect(ids('C')).toEqual(expect.arrayContaining(['0', '4']));
+    expect(piecesAt(root, 'A').flatMap(ids)).toEqual(expect.arrayContaining(['0', '4']));
+  });
+
   it.each([0, 1])('海岸線に沿って分けると、東西の端にある切り口の頂点を共有する（引き継ぐ片 %i）', (inherit) => {
     const before = project([oneYear(seamToSeam(-90))]);
     const root = split(before, 'A', box(90, -75, 180, -70).at, { closed: true, inherit });

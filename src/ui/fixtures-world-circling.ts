@@ -44,6 +44,14 @@ export function seamToSeam(south: number): Face {
   return { feature: leafOf('A', points.map(([id]) => id)), vertices: verts(points) };
 }
 
+/** 南緯 70 度の海岸を、東側だけ、または東西の端を含めて全部共有する隣。 */
+export function coastNeighbour(both: boolean): Face {
+  const coast = seamToSeam(-90).vertices.slice(both ? 0 : 3, 5);
+  const north = [...coast].reverse().map(({ id, coordinate }) => [`n${id}`, coordinate.lon, -55] as const);
+  const vertices = [...coast, ...verts(north)];
+  return { feature: leafOf('C', vertices.map(({ id }) => id)), vertices };
+}
+
 export const N = 'north', S = 'south';
 export const circle = (lat: number, side: PoleSide): RingSpec => ({ at: [[0, lat], [120, lat], [-120, lat]], side });
 export const box = (west: number, south: number, east: number, north: number): RingSpec =>

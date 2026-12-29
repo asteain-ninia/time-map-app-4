@@ -10,6 +10,10 @@
 
 import { type WorldCoordinate } from './coordinate';
 import type { LeafFeature } from './feature';
+import { restoreDroppedPoints, subdivideLongEdges } from './geo/long-edge';
+import { intersection, isOk } from './geometry/index';
+import { toCell } from './geometry/quantize';
+import { resolveLeafShape } from './hierarchy/resolve-shape';
 import type { GeoMultiPolygon } from './geometry/types';
 import type { RingId, VertexId } from './ids';
 import { nestPolygonRings, nestWorldRings } from './promotion/direct-domain';
@@ -17,11 +21,11 @@ import type { PriorRing } from './promotion/ring-identity';
 import { createShape, type Shape } from './ring';
 import type { VertexRemap } from './shared-vertex';
 import { createVertex, type Vertex } from './vertex';
-import { freshBodyCoordinate, type VertexSeed } from './vertex-reuse';
-import { storedCoordinateOnBranchOf } from './geo/seam';
-import { selectRingEnd, type RingEnds, vertexCoordKey } from './vertex-weld';
+import { freshBodyCoordinate, type VertexReuseCheck, type VertexSeed } from './vertex-reuse';
+import { alignMultiPolygon, referenceLonForMultiPolygon, storedCoordinateOnBranchOf } from './geo/seam';
+import { endsOf, selectRingEnd, type RingEnds, vertexCoordKey } from './vertex-weld';
 import { shapeKeepsWorldLand } from './world-ring/world-land';
-import type { WorldArea } from './world-ring/world-ring';
+import { operandArea, pointsOf, type WorldArea } from './world-ring/world-ring';
 
 /** 片の輪を組むのに要る採番の口。 */
 export interface PieceIdPorts {
@@ -57,12 +61,39 @@ export interface VertexPool {
   /** 同じ座標であっても、元の輪の東西の端は別の頂点として引き継ぐ。 */
   readonly ends: RingEnds;
   readonly byEnd: Map<VertexId, VertexId>;
+  /** 一周につなぐとき、片端だけを共有する隣の番号を優先する。 */
+  readonly sharedEnd?: ReadonlyMap<string, Vertex>;
+  /** 隣も東西両方の頂点を使う場合に、片を元の輪と同じ経度の範囲に戻すための土地。 */
+  readonly original?: GeoMultiPolygon;
   /** Every minted Vertex, each materialised once across all pieces. */
   readonly vertices: Vertex[];
 }
 
 export function createVertexPool(ends: RingEnds = new Map()): VertexPool {
   return { byKey: new Map(), ends, byEnd: new Map(), vertices: [] };
+}
+
+/** 一周につないだ輪では切り口も 1 つの頂点にする。ただし、両端とも共有する境では、
+ * 片方に寄せると隣の輪が同じ頂点を 2 回通るので、元の普通の輪の両端を保つ。 */
+export function createCarvePool(
+  target: LeafFeature,
+  store: ReadonlyMap<VertexId, Vertex>,
+  onWorld: boolean,
+  reusable?: VertexReuseCheck,
+): VertexPool {
+  const ends = endsOf(target.shape, store);
+  if (!onWorld) return createVertexPool(ends);
+  if (!ends.size || !reusable?.sharedWithOthers) return createVertexPool();
+  const shared = reusable.sharedWithOthers(target.id, new Set(ends.keys()));
+  const sharedEnd = new Map<string, Vertex>();
+  for (const id of shared) {
+    const vertex = store.get(id)!;
+    sharedEnd.set(pieceCoordKey(vertex.coordinate), vertex);
+  }
+  if (sharedEnd.size === shared.size) return { ...createVertexPool(), sharedEnd };
+  const original = resolveLeafShape(target.shape, { byId: store });
+  if (!original) return createVertexPool();
+  return { ...createVertexPool(ends), original: alignMultiPolygon(original, referenceLonForMultiPolygon(original)) };
 }
 
 /**
@@ -115,19 +146,21 @@ export function pieceVertexIds(
     const key = pieceCoordKey(c);
     const original = existing.originals.get(key)?.[0];
     const end = original && pool.ends.has(original.id) ? select?.(original, i) : undefined;
-    const known = end ? pool.byEnd.get(end.id) : pool.byKey.get(key);
+    // 元の経度の範囲へ戻した切り口には、新しくできる東端と西端もある。片どうしで同じ側を共有する。
+    const poolKey = pool.original && !original ? `${key}/${String(toCell(c.lon))}` : key;
+    const known = end ? pool.byEnd.get(end.id) : pool.byKey.get(poolKey);
     let id = known;
     if (id === undefined || used.has(id)) {
       // B136・B344。再利用する頂点は体ごと、採番し直す頂点は経度の表記を引き継ぐ。
       const reuse = existing.reuse.get(key);
-      const candidate = reuse && (end ?? reuse);
+      const candidate = reuse && (end ?? pool.sharedEnd?.get(key) ?? reuse);
       const vertex = candidate && !used.has(candidate.id) ? candidate : createVertex(nextVertexId(),
         end ? storedCoordinateOnBranchOf(c, end.coordinate) : freshBodyCoordinate(existing, key, c));
       id = vertex.id;
       pool.vertices.push(vertex);
       if (known === undefined) {
         if (end) pool.byEnd.set(end.id, id);
-        else pool.byKey.set(key, id);
+        else pool.byKey.set(poolKey, id);
       }
     }
     used.add(id);
@@ -197,6 +230,19 @@ export function buildWorldPieceShape(
   existing: VertexSeed,
   prior: readonly PriorRing[] = [],
 ): BuiltPieceShape | undefined {
+  if (pool.original) {
+    const corners = pool.original.flat(2);
+    let west = Infinity, east = -Infinity;
+    for (const { lon } of corners) {
+      west = Math.min(west, lon);
+      east = Math.max(east, lon);
+    }
+    const clipped = intersection(pool.original, operandArea(area, west, east));
+    if (!isOk(clipped) || !clipped.result.length) return undefined;
+    const planar = subdivideLongEdges(restoreDroppedPoints(clipped.result, [...corners, ...pointsOf(area)]));
+    const built = buildPieceShape(planar, ids, pool, existing, prior);
+    return shapeKeepsWorldLand(built.shape, pool.vertices, area) ? built : undefined;
+  }
   const byCoord = new Map<string, VertexId>();
   const rings = nestWorldRings(
     area,

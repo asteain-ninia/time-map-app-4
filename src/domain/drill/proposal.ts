@@ -36,12 +36,11 @@ import { wrapLonDeg } from '../geo/longitude';
 import { QUANTIZE_SCALE } from '../geometry/quantize';
 import { toSplitSharedEdgeCut, type SplitSharedEdgeCut } from '../knife/proposal';
 import { priorRingsOf } from '../promotion/ring-identity';
-import { endsOf } from '../vertex-weld';
 import {
   buildPieceShape,
   buildRemap,
   buildWorldPieceShape,
-  createVertexPool,
+  createCarvePool,
   groupVerticesByKey,
   pieceCoordKey,
   type BuiltPieceShape,
@@ -267,7 +266,7 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
   const newKeys = new Set<string>(newPoints.map(pieceCoordKey));
   const corners = withSnappedVertices(groups, input.snappedVertexIds ?? [], store);
   const existing = buildDrillSeed(corners, newKeys, input.reusable ?? REUSE_ALWAYS);
-  const pool = createVertexPool(onWorld ? undefined : endsOf(target.shape, store.byId));
+  const pool = createCarvePool(target, store.byId, onWorld, input.reusable);
   const prior = priorRingsOf(target.shape, store.byId);
   const [builtHoled, builtNew] = 'world' in geometry
     ? [
@@ -280,8 +279,7 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
       ];
   if (builtHoled === undefined || builtNew === undefined) return undefined;
 
-  // 新しくできた地物も参照する元の頂点のうち、新しい id にしたものの対応表（分割と同じデータ）。元の
-  // 地物だけが参照する頂点は id を変えないので、対応表に入れない。
+  // 切り口から離れた端は共有中の番号をそのまま使う。新しい面の角だけ付け替えが要る。
   const sharedOldIds: VertexId[] = [];
   for (const [key, vertices] of corners) if (newKeys.has(key)) for (const v of vertices) sharedOldIds.push(v.id);
   const vertexRemap = buildRemap(store.byId, sharedOldIds, [builtHoled.byCoord, builtNew.byCoord], pool.byEnd);
