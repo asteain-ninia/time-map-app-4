@@ -26,7 +26,7 @@ import {
   withoutLastPoint,
   type KnifeLine,
 } from './knife-line';
-import { arrangeIslands, INITIAL_PLACES, withIslandPlace, type IslandPlace } from './islands';
+import { arrangeIslands, INITIAL_PLACES, islandArrangementProblem, withIslandPlace, type IslandPlace } from './islands';
 import type { SplitResult } from './split-geometry';
 import type { WorldCoordinate } from '../coordinate';
 
@@ -227,7 +227,7 @@ export function placeIsland(state: KnifeState, island: number, place: IslandPlac
   if (state.phase !== KNIFE_PHASE.ChoosingInheritor) return state;
   const { outlines, islandPlaces = INITIAL_PLACES } = state.result;
   if (outlines === undefined) return state;
-  const places = withIslandPlace(outlines, islandPlaces, island, place);
+  const places = withIslandPlace(outlines, islandPlaces, island, place, state.selectedIndex);
   return places === islandPlaces ? state : { ...state, result: arrangeIslands(state.result, state.selectedIndex, places) };
 }
 
@@ -242,7 +242,7 @@ export function showIsland(state: KnifeState, island: number | null): KnifeState
  * The完了トリガー the UI must call (教訓5.7). No-op unless in ChoosingInheritor.
  */
 export function confirmInheritor(state: KnifeState): KnifeState {
-  if (state.phase !== KNIFE_PHASE.ChoosingInheritor) return state;
+  if (state.phase !== KNIFE_PHASE.ChoosingInheritor || islandArrangementProblem(state.result) !== null) return state;
   return {
     phase: KNIFE_PHASE.EnteringProperties,
     targetId: state.targetId,

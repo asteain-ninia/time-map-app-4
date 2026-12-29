@@ -7,6 +7,7 @@
 // 形と名前が同じなら計算し直さない。
 
 import type { GeoMultiPolygon } from '../domain/geometry/types';
+import { WORLD_RING_KIND, type WorldArea } from '../domain/world-ring/world-ring';
 
 import { GLYPH_CLEARANCE } from './name-curve';
 import { isBlankName, splitGlyphs } from './name-lines';
@@ -22,6 +23,7 @@ const MAX_REMEMBERED = 3000;
 export interface NameRequest {
   readonly id: string;
   readonly shape: GeoMultiPolygon;
+  readonly world?: WorldArea;
   readonly name: string;
 }
 
@@ -52,6 +54,7 @@ interface Shown {
 interface Wanted {
   readonly key: string;
   readonly shape: GeoMultiPolygon;
+  readonly world?: WorldArea;
   readonly name: string;
   readonly minFontDeg: number;
   /** 置ける字の大きさの目安（度）。大きいものから計算する。 */
@@ -102,6 +105,18 @@ function shapeFacts(shape: GeoMultiPolygon): ShapeFacts {
   return facts;
 }
 
+// 同じ座標の範囲でも、一周の片と普通の片では穴の扱いが違う。形と同様に初回だけ調べる。
+const worldKeys = new WeakMap<WorldArea, string>();
+function worldKindKey(world: WorldArea | undefined): string {
+  if (world === undefined) return '';
+  const known = worldKeys.get(world);
+  if (known !== undefined) return known;
+  const key = world.map(({ outer, holes }) => [outer, ...holes].map((ring) =>
+    ring.kind === WORLD_RING_KIND.Circling ? ring.poleSide : ring.kind).join(',')).join(';');
+  worldKeys.set(world, key);
+  return key;
+}
+
 export class NamePlanner {
   /** 結果。使った順に並べ、古いものから捨てる。 */
   private readonly results = new Map<string, Result>();
@@ -127,10 +142,10 @@ export class NamePlanner {
    * 名前の置き方を返す。字が `minFontDeg` に届かない土地と、まだ計算していない土地では null。
    * 形が変わって計算し直しているあいだは、同じ地物の同じ名前の、直前の置き方を返す。
    */
-  placementOf({ id, shape, name }: NameRequest, minFontDeg: number): PlacedName | null {
+  placementOf({ id, shape, name, world }: NameRequest, minFontDeg: number): PlacedName | null {
     const { fingerprint, fontLimitDeg } = shapeFacts(shape);
     if (isBlankName(name) || fontLimitDeg < minFontDeg) return null;
-    const key = `${fingerprint}/${name}`;
+    const key = `${fingerprint}/${worldKindKey(world)}/${name}`;
     const result = this.results.get(key);
     // 置けなかった土地は、前より小さい字を許すときだけ計算し直す。
     if (
@@ -151,6 +166,7 @@ export class NamePlanner {
     this.wanted.set(key, {
       key,
       shape,
+      ...(world === undefined ? {} : { world }),
       name,
       minFontDeg,
       roughFontDeg: Math.min(fontLimitDeg, (4 * fontLimitDeg) / splitGlyphs(name).length),
@@ -201,7 +217,7 @@ export class NamePlanner {
       if (this.current === null) {
         const item = this.queue.pop();
         if (item === undefined) break;
-        this.current = { item, steps: placeName(item.shape, item.name, item.minFontDeg) };
+        this.current = { item, steps: placeName(item.shape, item.name, item.minFontDeg, item.world) };
       }
       const step = this.current.steps.next();
       if (step.done !== true) continue;

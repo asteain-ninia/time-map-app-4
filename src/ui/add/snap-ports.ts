@@ -8,6 +8,9 @@ import { ADD_TOOL_KIND, type AddToolKind, type joinedFaceShape } from '../../dom
 import { FEATURE_KIND, visibleFeatureName, type Feature, type FeatureKind } from '../../domain/feature';
 import { ringHasNoArea } from '../../domain/geometry/index';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
+import { buildForest } from '../../domain/hierarchy/forest';
+import { resolveFeatureWorldArea } from '../../domain/world-ring/feature-world-area';
+import type { WorldArea } from '../../domain/world-ring/world-ring';
 import { HIT_KIND } from '../../domain/selection/index';
 import { detectTerminalOverlaps, type TerminalShape } from '../../domain/spatial/overlap';
 import { terminalShapeOf, type TerminalGeometry } from '../../domain/spatial/terminals';
@@ -90,6 +93,7 @@ export interface AddSnapPorts {
    * ここで親候補そのものを制限しないのは、離れた下位領域も選べるようにするため。
    */
   readonly facesContaining: FacesContaining;
+  readonly parentLand: (id: FeatureId) => WorldArea | undefined;
 }
 
 /**
@@ -285,6 +289,10 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     resolveProximity,
     vertexBodyOf,
     facesContaining,
+    parentLand: (id) => {
+      const { root, time } = readContext();
+      return resolveFeatureWorldArea(buildForest(featuresAt(root, time)), verticesAt(root, time), id);
+    },
     terminalsAt: (coordinate) => terminalHitsAt(coordinate).map((hit) => ({
       featureId: hit.featureId,
       name: featureNameOf(hit.featureId),

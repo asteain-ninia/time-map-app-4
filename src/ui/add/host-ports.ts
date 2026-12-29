@@ -703,7 +703,8 @@ export function createAddHostPorts(
       viewport,
       thresholds: options.labelThresholds(),
       placeAreaName: options.fitNamesToArea()
-        ? (area, minFontDeg) => names.placementOf({ id: area.id, shape: area.shape, name: area.label }, minFontDeg)
+        ? (area, minFontDeg) => names.placementOf({ id: area.id, shape: area.shape, name: area.label,
+          ...(area.world === undefined ? {} : { world: area.world }) }, minFontDeg)
         : null,
       grid: options.gridStyle(),
       // FR-13 ON/OFF: read the live gridVisible setting so a toggle reflects on the

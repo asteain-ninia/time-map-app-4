@@ -298,6 +298,7 @@ export function useToolHost({
       // 描いた輪郭を書き直した旨を続けて表示する（B665）。
       const sayNotes = (): void => {
         if (result.status === PROCESS_STATUS.Committed && committed?.endsJoined === true) announceAfterResult(APP_STRINGS.addedEndsJoined);
+        if (result.status === PROCESS_STATUS.Committed && committed?.cropped === true) announceAfterResult(APP_STRINGS.addedCropped);
         if (depthNote !== null) announceAfterResult(depthNote);
       };
       if (notSettled !== null) {

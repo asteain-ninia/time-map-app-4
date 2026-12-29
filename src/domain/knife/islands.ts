@@ -1,14 +1,17 @@
-// 外周が 2 つ以上ある面を開いた分断線で分けたときの、島ごとの行き先（B69）。
+// 外周が 2 つ以上ある面を分断線で分けたときの、島ごとの行き先（B69）。
 //
-// 線を描いた所だけを切る。線が通った島は線の左側と右側に分かれ、通らない島は割れずに元の地物に残る。引き継ぎ先を選ぶ
-// 画面で、島ごとに行き先を変えられる。片の形と切り口は、いつもここで組み直した結果（`SplitResult.pieces`・`edgeCuts`）を
+// 線を描いた所だけを切る。開いた線が通らない島は元の地物に残り、閉じた線・一周する線では元の幾何の側に入る。
+// 引き継ぎ先を選ぶ画面で、島ごとに行き先を変えられる。片の形と切り口は、いつもここで組み直した結果（`SplitResult.pieces`・`edgeCuts`）を
 // 読む。純粋。
 
 import { wrapLonDeg } from '../geo/longitude';
 import { cellRingSignedAreaX2 } from '../geo/planar-area';
 import { QUANTIZE_SCALE, toCell, toCellCoordinates } from '../geometry/quantize';
 import type { GeoRing } from '../geometry/types';
-import { developedRing, WORLD_RING_KIND } from '../world-ring/world-ring';
+import { developedRing, oneTurnRings, WORLD_RING_KIND } from '../world-ring/world-ring';
+import { hasOneCellWidth } from '../world-ring/world-land';
+import { ringHasOneCellWidth } from './closed-split-width';
+import { flatOneTurn } from './split-world';
 import type { EdgeCutPoint, SplitResult, SplitSide } from './split-geometry';
 
 /** 外周 1 つ分の土地。 */
@@ -17,6 +20,10 @@ export interface SplitOutline {
   readonly whole: SplitSide;
   /** 線が通った所の、線の左側と右側。線が通らなければ無い。 */
   readonly halves?: readonly [SplitSide, SplitSide];
+  /** 閉じた線・一周する線で、切られなかった島が初めに属する側。 */
+  readonly defaultSide?: 0 | 1;
+  /** 幾何の結果の中の、元の構成要素の順番。 */
+  readonly outputIndex?: number;
   /** 切り口。`checkSplittable` では付けず、`executeSplit` が付ける。 */
   readonly edgeCuts?: readonly EdgeCutPoint[];
   /** 線を延ばした先でも切れているか。省略＝偽。 */
@@ -24,10 +31,16 @@ export interface SplitOutline {
 }
 
 export interface SplitOutlines {
-  /** いつも線で切る土地。切った外周のうち {@link largestFirst} の先頭が入るので、どちらの片も空にならない。 */
+  /** いつも線で切る土地。開いた線では {@link largestFirst} の先頭が入る。閉じた線・一周する線では空の場合もある。 */
   readonly fixed: readonly SplitOutline[];
   /** 行き先を変えられる島。{@link largestFirst} の順。 */
   readonly islands: readonly SplitOutline[];
+  /** 閉じた線・一周する線。 */
+  readonly geometric?: true;
+  /** 既定では演算結果そのものを返す。島の行き先を変えるときも切り口は変えない。 */
+  readonly original?: ArrangedPieces;
+  /** 世界の輪の片を選び直したときだけ、従来と同じ周に下見を描くための経度。 */
+  readonly worldPreviewCenter?: number;
 }
 
 const MAP_WEST_CELL = toCell(-180);
@@ -99,22 +112,23 @@ export type IslandPlace = (typeof ISLAND_PLACE)[keyof typeof ISLAND_PLACE];
 export type IslandPlaces = ReadonlyMap<number, IslandPlace>;
 export const INITIAL_PLACES: IslandPlaces = new Map();
 
-/** 島の最初の行き先。線が通った島は切り、通らない島は元の地物に残す。 */
-const initialPlace = ({ halves }: SplitOutline): IslandPlace => (halves === undefined ? ISLAND_PLACE.Keep : ISLAND_PLACE.Cut);
+/** 島の最初の行き先。開いた線が通った島は切り、通らない島は元へ。閉じた線・一周する線では最初の幾何の側へ。 */
+const initialPlace = ({ halves, defaultSide }: SplitOutline, inheritIndex: number): IslandPlace =>
+  halves !== undefined ? ISLAND_PLACE.Cut : defaultSide === undefined || defaultSide === inheritIndex ? ISLAND_PLACE.Keep : ISLAND_PLACE.New;
 
-/** 島が選べる行き先。最初の行き先を先頭に置く。 */
+/** 島が選べる行き先。線で割らない島には「分断線で分割する」を出さない。 */
 export const placesFor = (island: SplitOutline): readonly IslandPlace[] =>
   island.halves === undefined ? [ISLAND_PLACE.Keep, ISLAND_PLACE.New] : [ISLAND_PLACE.Cut, ISLAND_PLACE.Keep, ISLAND_PLACE.New];
 
-export const placeOf = (island: SplitOutline, index: number, places: IslandPlaces): IslandPlace =>
-  places.get(index) ?? initialPlace(island);
+export const placeOf = (island: SplitOutline, index: number, places: IslandPlaces, inheritIndex = 0): IslandPlace =>
+  places.get(index) ?? initialPlace(island, inheritIndex);
 
 /** 島の行き先を変える。最初の行き先へ戻した島は `places` に残さない。 */
-export function withIslandPlace(outlines: SplitOutlines, places: IslandPlaces, index: number, place: IslandPlace): IslandPlaces {
+export function withIslandPlace(outlines: SplitOutlines, places: IslandPlaces, index: number, place: IslandPlace, inheritIndex = 0): IslandPlaces {
   const island = outlines.islands[index];
-  if (island === undefined || !placesFor(island).includes(place) || placeOf(island, index, places) === place) return places;
+  if (island === undefined || !placesFor(island).includes(place) || placeOf(island, index, places, inheritIndex) === place) return places;
   const next = new Map(places);
-  if (place === initialPlace(island)) next.delete(index);
+  if (place === initialPlace(island, inheritIndex)) next.delete(index);
   else next.set(index, place);
   return next;
 }
@@ -130,8 +144,9 @@ function joined(sides: readonly SplitSide[]): SplitSide {
 export const fixedCutsOnly = ({ islands }: SplitOutlines): IslandPlaces =>
   new Map(islands.flatMap(({ halves }, i) => (halves === undefined ? [] : [[i, ISLAND_PLACE.Keep] as const])));
 
-/** 線が切った所だけの、線の左側と右側。既定の引き継ぎ先は、島の行き先によらず、この 2 つの大きさで決める。 */
-export function cutSides({ fixed, islands }: SplitOutlines): readonly [SplitSide, SplitSide] {
+/** 面積の大小は線で切った土地だけで決める。切り口がなければ元の幾何の片を比べる。 */
+export function cutSides({ fixed, islands, original }: SplitOutlines): readonly [SplitSide, SplitSide] {
+  if (original !== undefined) return original.pieces;
   const halves = [...fixed, ...islands].flatMap((outline) => (outline.halves === undefined ? [] : [outline.halves]));
   return [joined(halves.map(([left]) => left)), joined(halves.map(([, right]) => right))];
 }
@@ -145,13 +160,35 @@ export interface ArrangedPieces {
 
 /** 島を行き先へ入れて片を組む。`inheritIndex` は、元の地物として残す片。 */
 export function arrangedPieces(
-  { fixed, islands }: SplitOutlines,
+  { fixed, islands, original, worldPreviewCenter }: SplitOutlines,
   inheritIndex: number,
   places: IslandPlaces,
 ): ArrangedPieces {
+  if (original !== undefined) {
+    // 元の片の順と参照を保ち、行き先を明示して変えた構成要素だけを取り出す。
+    const moves = islands.flatMap((island,i) => {
+      const place=placeOf(island,i,places,inheritIndex);
+      const to=place===ISLAND_PLACE.Keep?inheritIndex:1-inheritIndex;
+      return island.defaultSide===undefined||island.outputIndex===undefined||to===island.defaultSide
+        ? [] : [{from:island.defaultSide,to,index:island.outputIndex}];
+    });
+    if (moves.length===0) return original;
+    const moveSide=(sideIndex:0|1):SplitSide=>{
+      const side=original.pieces[sideIndex];
+      const leaving=new Set(moves.filter(m=>m.from===sideIndex).map(m=>m.index));
+      const incoming=moves.filter(m=>m.to===sideIndex);
+      if(side.world!==undefined) {
+        const world=[...side.world.filter((_,i)=>!leaving.has(i)),...incoming.map(m=>original.pieces[m.from].world![m.index]!)];
+        // 保存に使う世界の輪は元の構成要素そのもの。平面の area は下見だけなので、既存の周の描き方を使う。
+        return {world,area:worldPreviewCenter===undefined?oneTurnRings(world):flatOneTurn(world,worldPreviewCenter)};
+      }
+      return {area:[...side.area.filter((_,i)=>!leaving.has(i)),...incoming.map(m=>original.pieces[m.from].area[m.index]!)]};
+    };
+    return {...original,pieces:[moveSide(0),moveSide(1)]};
+  }
   const placed = [
     ...fixed.map((outline) => ({ outline, place: ISLAND_PLACE.Cut as IslandPlace })),
-    ...islands.map((outline, i) => ({ outline, place: placeOf(outline, i, places) })),
+    ...islands.map((outline, i) => ({ outline, place: placeOf(outline, i, places, inheritIndex) })),
   ];
   const sideAt = (index: 0 | 1): SplitSide =>
     joined(placed.flatMap(({ outline: { whole, halves }, place }) => {
@@ -177,3 +214,14 @@ export function splitResultOf(outlines: SplitOutlines, inheritIndex: number, pla
  */
 export const arrangeIslands = (result: SplitResult, inheritIndex: number, places = result.islandPlaces ?? INITIAL_PLACES): SplitResult =>
   result.outlines === undefined ? result : splitResultOf(result.outlines, inheritIndex, places);
+
+/** 行き先を変えた結果の確定可否。B724 の幅の検査も、閉じた線・一周する線では選び直した片にかける。 */
+export const ISLAND_ARRANGEMENT_PROBLEM = { Empty: 'empty', Thin: 'thin' } as const;
+export type IslandArrangementProblem = (typeof ISLAND_ARRANGEMENT_PROBLEM)[keyof typeof ISLAND_ARRANGEMENT_PROBLEM];
+export function islandArrangementProblem(result: SplitResult): IslandArrangementProblem | null {
+  if (result.pieces.some((side) => (side.world ?? side.area).length === 0)) return ISLAND_ARRANGEMENT_PROBLEM.Empty;
+  if (result.outlines?.geometric === true && result.pieces.some((side) =>
+    side.world !== undefined ? !hasOneCellWidth(side.world) : !side.area.some(([outer]) => ringHasOneCellWidth(outer ?? [])),
+  )) return ISLAND_ARRANGEMENT_PROBLEM.Thin;
+  return null;
+}

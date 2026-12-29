@@ -99,6 +99,12 @@ describe('縮尺（設計書 §C.8。分母の定義は §L.1 の未解決事項
     expect(formatScale(null)).toBe('—');
   });
 
+  it('第247 G3: 小さい縮尺は小数点以下を区切らず、浮動小数の余分な桁も表示しない',()=>{
+    expect(formatScale(scaleDenominator(10000,1.09))).toBe('1:1.14');
+    expect(formatScale(0.00123456)).toBe('1:0.00123');
+    expect(formatScale(1234.567)).toBe('1:1,230');
+  });
+
   it('有効数字 3 桁に丸めて 3 桁区切りにする', () => {
     expect(formatScale(12345678)).toBe('1:12,300,000');
     expect(formatScale(999)).toBe('1:999');
