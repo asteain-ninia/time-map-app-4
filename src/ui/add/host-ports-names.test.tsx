@@ -3,6 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FakeContext2D } from '../../render/fake-canvas';
+import { circlingRing, oneTurnRings, type WorldArea } from '../../domain/world-ring/world-ring';
+import { NamePlanner } from '../../render/name-planner';
 import type { EvaluatedArea } from '../../render/feature-layer';
 
 import { hostPortsOptions } from './fixtures';
@@ -102,4 +104,26 @@ describe('面情報の名前の切り替え', () => {
     vi.runAllTimers();
     expect(ctx.clearRects).toBe(before);
   });
+});
+
+it('B1126: 一周する面は範囲だけでなく世界の輪の情報も名前の予約に渡す', () => {
+  const world: WorldArea = [{
+    outer: circlingRing([{ lon: 100, lat: -55 }], 'south'),
+    holes: [circlingRing([{ lon: -120, lat: -70 }], 'south')],
+  }];
+  const shape = oneTurnRings(world);
+  const request = vi.spyOn(NamePlanner.prototype, 'placementOf');
+  const ports = createAddHostPorts(document.createElement('div'), hostPortsOptions({
+    committedFeatures: () => [{ ...LAND, shape, world, label: '南極国' }],
+    fitNamesToArea: () => true,
+    gridVisible: () => false,
+  }));
+  try {
+    ports.writeCamera({ centerLon: 0, centerLat: -62.5, zoom: 50 });
+    vi.runAllTimers();
+    expect(request).toHaveBeenCalled();
+    expect(request.mock.calls.some(([r]) => r.world === world && r.shape === shape)).toBe(true);
+  } finally {
+    ports.dispose();
+  }
 });

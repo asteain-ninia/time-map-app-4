@@ -54,7 +54,7 @@ import type {
   WorldShapeOutline,
 } from './map-renderer';
 import { nameColors } from './name-color';
-import { cappedName, placedNamesOverlap, type PlacedName } from './name-placement';
+import { cappedName, namePlacementBounds, placedNamesOverlap, type PlacedName } from './name-placement';
 import { visibleLengthPx, visibleRingAreaPx, type WorldRect } from './visible-extent';
 import type { WorldPoint } from './vtransform';
 import { MAX_WRAP_REPLICAS, screenToWorld, toWorldPoint } from './vtransform';
@@ -945,12 +945,13 @@ export function selectVisibleFeatures(
   viewport: Viewport,
   sizes: ScreenSizes,
   clip = true,
+  fitNames = false,
   wrapLabel: WrapLabel = wrapFixedLabel,
 ): readonly EvaluatedFeature[] {
   if (!clip) return features;
   const view = clipViewRect(camera, viewport, sizes);
   return features.filter(
-    (f) => featureIntersectsViewport(f, view) || nameReachesViewport(f, view, sizes, camera.zoom, wrapLabel),
+    (f) => featureIntersectsViewport(f, view) || nameReachesViewport(f, view, sizes, camera.zoom, fitNames, wrapLabel),
   );
 }
 
@@ -964,6 +965,7 @@ function nameReachesViewport(
   view: WorldRect,
   sizes: ScreenSizes,
   zoom: number,
+  fitNames: boolean,
   wrapLabel: WrapLabel,
 ): boolean {
   if (f.kind === 'line' || f.label === '' || !Number.isFinite(zoom) || zoom <= 0) return false;
@@ -974,7 +976,7 @@ function nameReachesViewport(
   const halfHeight = (wrapped?.heightPx ?? 0) / (2 * zoom);
   const left = f.kind === 'area' ? width / 2 : 0;
   const right = f.kind === 'area' ? width / 2 : width + pointLabelOffsetPx(sizes);
-  return worldRectIntersectsViewWrapped(
+  if (worldRectIntersectsViewWrapped(
     {
       minLon: body.minLon - left / zoom,
       maxLon: body.maxLon + right / zoom,
@@ -982,7 +984,17 @@ function nameReachesViewport(
       maxLat: body.maxLat + halfHeight,
     },
     view,
-  );
+  )) return true;
+  // 土地に合わせた名前は日付変更線をまたぐ島を同じ周に寄せて置く。本体の矩形からは
+  // 落ちる島の間も、名前の候補の範囲として残す。置き方自体はここでは計算しない。
+  if (!fitNames || f.kind !== 'area' || f.shape.length < 2) return false;
+  const bounds = namePlacementBounds(f.shape);
+  if (bounds === undefined) return false;
+  const margin = 2 * PLACED_NAME_MAX_FONT_PX / zoom;
+  return worldRectIntersectsViewWrapped({
+    minLon: bounds.minX - margin, maxLon: bounds.maxX + margin,
+    minLat: -bounds.maxY - margin, maxLat: -bounds.minY + margin,
+  }, view);
 }
 
 /**
@@ -1047,6 +1059,7 @@ export function buildFeaturePrimitivesWithVisible(
     opts.viewport,
     opts.sizes,
     clip,
+    opts.placeAreaName !== undefined,
     opts.wrapLabel,
   );
 
