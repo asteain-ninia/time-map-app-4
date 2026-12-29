@@ -394,7 +394,17 @@ export async function runBackup(
     created = true;
     // 2) 新しいバックアップを作成した後でのみ、古い超過分を削除する（教訓 5.22: 先に削除して途中で
     // 異常終了した場合に、世代数が期待より少なくならないようにする）。
-    for (const name of toDelete) await fs.remove(joinPath(dir, name));
+    // 消せない世代があっても、ほかの超過分の間引きは続ける（B1129）。
+    // 作成済みの世代はそのまま、失敗の理由は既存の診断ログの経路にまとめて渡す。
+    const failures: string[] = [];
+    for (const name of toDelete) {
+      try {
+        await fs.remove(joinPath(dir, name));
+      } catch (error) {
+        failures.push(reasonOf(error));
+      }
+    }
+    if (failures.length > 0) return { ok: false, created, message: failures.join(' / ') };
     return { ok: true, createdName: newName, deletedNames: toDelete };
   } catch (error) {
     return { ok: false, created, message: reasonOf(error) };
