@@ -34,6 +34,7 @@ export function AddToolControllerWithParents(
     | 'vertexBodyOf'
     | 'featureNameOf'
     | 'facesContaining'
+    | 'parentLand'
   > & {
     readonly readCamera: () => {
       readonly camera: RenderCameraInput;
@@ -68,6 +69,7 @@ export function AddToolControllerWithParents(
       vertexBodyOf={snapPorts.vertexBodyOf}
       featureNameOf={snapPorts.featureNameOf}
       facesContaining={snapPorts.facesContaining}
+      parentLand={snapPorts.parentLand}
     />
   );
 }

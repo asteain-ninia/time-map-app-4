@@ -164,6 +164,8 @@ export interface SettingsDialogActions {
    * non-UI caller / test can observe it (教訓 5.26).
    */
   confirm(approval?: PreparedProjectSettingsChange): ConfirmResult;
+  /** 描きかけの確認より前に、書き込まず値の検査だけをする。 */
+  validateBeforeConsent(): boolean;
   /** Discard the draft: reset to baseline + clear errors (教訓 5.2 全経路で破棄). */
   cancel(): void;
 }
@@ -252,6 +254,20 @@ export function useSettingsDialog(
     (changedProject.length > 0 || store.hasStagedBaseMap?.() === true) &&
     store.refuseEditDuringLoad?.() === true;
 
+  const validateEditable = useCallback(() => {
+    const projectV = validateProjectSettings(projectDraft);
+    const appV = validateAppSettings(appDraft);
+    const errors = [...(projectV.ok ? [] : projectV.errors), ...(appV.ok ? [] : appV.errors)];
+    return { projectV, appV, errors };
+  }, [projectDraft, appDraft]);
+  const validateBeforeConsent = useCallback(() => {
+    // 読むだけではプロジェクト設定を検証しない（K-6、confirm と同じ）。
+    if (!canEdit) return true;
+    const { errors } = validateEditable();
+    setErrors(errors);
+    return errors.length === 0;
+  }, [canEdit, validateEditable]);
+
   const confirm = useCallback((approval?: PreparedProjectSettingsChange): ConfirmResult => {
     const refused: ConfirmResult = { status: CONFIRM_STATUS.Rejected, changedProject: [], changedApp: [], errors: [] };
     if (approval !== undefined && !canEdit) return refused;
@@ -289,13 +305,8 @@ export function useSettingsDialog(
     }
 
     // Re-validate at the confirm entry with the SAME pure functions (教訓 5.26).
-    const projectV = validateProjectSettings(projectDraft);
-    const appV = validateAppSettings(appDraft);
+    const { projectV, appV, errors: all } = validateEditable();
     if (!projectV.ok || !appV.ok) {
-      const all = [
-        ...(projectV.ok ? [] : projectV.errors),
-        ...(appV.ok ? [] : appV.errors),
-      ];
       setErrors(all); // Replaces the previous reason on re-confirm (教訓 5.12).
       return { status: CONFIRM_STATUS.Rejected, changedProject: [], changedApp: [], errors: all };
     }
@@ -361,7 +372,7 @@ export function useSettingsDialog(
         ? CONFIRM_STATUS.NoOp
         : CONFIRM_STATUS.Applied;
     return { status, changedProject, changedApp, errors: [] };
-  }, [projectDraft, appDraft, store, canEdit]);
+  }, [projectDraft, appDraft, store, canEdit, validateEditable]);
 
   const cancel = useCallback(() => {
     // Discard the transient draft on the cancel path (教訓 5.2). Re-seed from the
@@ -385,7 +396,7 @@ export function useSettingsDialog(
     changedProjectKeys(seedRef.current.settings, projectDraft).length > 0 ||
     changedAppKeys(seedRef.current.app, appDraft).length > 0;
 
-  return { projectDraft, appDraft, errors, hasDraft, setProjectField, setAppField, confirm, cancel };
+  return { projectDraft, appDraft, errors, hasDraft, setProjectField, setAppField, confirm, validateBeforeConsent, cancel };
 }
 
 /** 読み込みの間に確定を断ったときに板へ出す理由。 */

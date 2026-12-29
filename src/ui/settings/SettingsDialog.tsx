@@ -208,10 +208,12 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     // いて、聞いても答えが 1 つしか無い。［設定に戻る］なら何も確定せず、描きかけも設定の入力も残る。
     // 右サイドバーの入力の確認（下の `property-consent`）はこの後に聞く。そこまで進んだ後（`approval`）は、
     // ここはもう答え済み。
-    if (canEdit && approval === undefined && !discardDrawing &&
-        props.drawingLostBySaving?.(dialog.projectDraft) === true) {
-      setDrawingConsent(true);
-      return;
+    if (canEdit && approval === undefined && !discardDrawing) {
+      if (!dialog.validateBeforeConsent()) return;
+      if (props.drawingLostBySaving?.(dialog.projectDraft) === true) {
+        setDrawingConsent(true);
+        return;
+      }
     }
     const result = dialog.confirm(approval?.prepared);
     if (result.status === 'property-consent' && result.prepared !== undefined) {
@@ -923,16 +925,6 @@ function BackupTab(props: {
 }): JSX.Element {
   const { backup, hidden, onApply } = props;
   const loading = backup.saved === null;
-  // 世代数を下げたのに、いま開いているファイルで消える数を表示できない（どのファイルか
-  // 分からない・このファイルでは消えない）。数は出せないが、ほかのファイルで消えることは先に
-  // 伝える。
-  const draftGenerations = Number.parseInt(backup.generationsDraft.trim(), 10);
-  const loweredWithoutCount =
-    backup.saved !== null &&
-    backup.shrinkPreview === null &&
-    backup.pendingShrink === null &&
-    Number.isInteger(draftGenerations) &&
-    draftGenerations < backup.saved.backupGenerations;
   const errorFor = (field: 'autoSaveIntervalMinutes' | 'backupGenerations'): string | undefined =>
     backup.errors.find((e) => e.field === field)?.message;
   const intervalError = errorFor('autoSaveIntervalMinutes');
@@ -1003,7 +995,7 @@ function BackupTab(props: {
           )}
         </p>
       )}
-      {loweredWithoutCount && (
+      {backup.loweredWithoutCount && (
         <p className="settings-section__hint" data-testid="settings-backup-shrink-generic">
           {BACKUP_SETTINGS_STRINGS.shrinkGeneric}
         </p>

@@ -22,6 +22,8 @@ export type SaveNavigationKind = 'tool' | 'time' | 'lock' | 'other';
 export const poleSideName = (side: PoleSide): string => (side === POLE_SIDE.North ? '北極側' : '南極側');
 
 export const ADD_STRINGS = {
+  noParentLand: '描いた範囲に上位領域の土地がないため、追加できません。上位領域を選び直してください。',
+  cropFailed: '上位領域との境界を計算できないため、追加できません。描く範囲を変更してください。',
   // 確定欄（176px）のラベル。**設計書 §C.4 の語**に揃える（増分 3 の手直し C1）。
   // 実測で［面を閉じて確定］＋［追加をキャンセル］は 176px からはみ出していた。
   // 欄の名前が「確定」なので、ラベルに「確定」を繰り返さず、その道具で何が起きるかだけを言う。

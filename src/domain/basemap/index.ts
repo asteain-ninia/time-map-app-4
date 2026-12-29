@@ -11,6 +11,8 @@ export {
   MAX_IMAGE_DIMENSION_PX,
   MIN_IMAGE_DIMENSION_PX,
   MAX_BASE_MAP_IMAGE_BYTES,
+  MAX_BASE_MAP_IMAGE_PIXELS,
+  fitsBaseMapPixelLimit,
   type ValidatedImageDescriptor,
   IMAGE_VALIDATION_ERROR,
   type ImageValidationError,

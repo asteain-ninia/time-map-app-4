@@ -209,3 +209,42 @@ describe('B492: 描きかけを捨てることになる設定の保存は、保�
     expect(maxYear(app)).toBe(1100);
   });
 });
+
+describe('第247 G1: 拒否される設定は描きかけを捨てる確認より先に断る',()=>{
+  it('年の範囲を狭めても別の入力が不正なら、描きかけを捨てる確認は出さない',async()=>{
+    const app=await mount();
+    await drawFacePoints(app,3);
+    await app.click('menu-tools');
+    const command=screen.getByTestId('menu-items-tools').querySelector('[data-command="tools.settings"]');
+    act(()=>fireEvent.click(command!));
+    await app.flush();
+    await app.click('settings-tab-project');
+    act(()=>{
+      fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear),{target:{value:'1100'}});
+      fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm),{target:{value:'0'}});
+    });
+    await app.click('settings-save');
+    expect(app.has('settings-drawing-consent')).toBe(false);
+    expect(app.has('settings-errors')).toBe(true);
+    expect(maxYear(app)).toBe(10000);
+    expect(app.text('add-vertex-count')).toBe('3');
+    // 値を直したときは通常の確認に進み、そこで戻ることもできる。
+    act(()=>fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm),{target:{value:'40075'}}));
+    await app.click('settings-save');
+    expect(app.has('settings-drawing-consent')).toBe(true);
+    await app.click('settings-drawing-keep');
+    expect(app.text('add-vertex-count')).toBe('3');
+    expect(maxYear(app)).toBe(10000);
+  });
+  it.each([-9999999,9999999])('範囲外の最大年 %i は理由を出し、描きかけを保つ',async year=>{
+    const app=await mount();
+    await drawFacePoints(app,3);
+    await saveMaxYear(app,year);
+    expect(app.has('settings-drawing-consent')).toBe(false);
+    expect(app.has('settings-errors')).toBe(true);
+    expect(maxYear(app)).toBe(10000);
+    expect(app.store.getState().currentTime.year).toBe(1500);
+    expect(app.text('add-vertex-count')).toBe('3');
+    expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear)).toHaveValue(year);
+  });
+});
