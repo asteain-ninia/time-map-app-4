@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { serialize } from '../../domain/persistence/serialize';
 import { richValidProject } from '../../domain/persistence/fixtures';
 import { nodeFsOps } from './atomic';
-import { describeBackups } from './backup';
+import { backupName, describeBackups } from './backup';
 import { saveTmap, type SaveEnv } from './save';
 import { deflateInThreadPool } from './tmap';
 
@@ -64,4 +64,40 @@ it('まだ無いファイルへ保存するときは、保存した内容の世�
   const target = join(dir, 'new.gimoza');
   expect((await saveTmap(env, target, contents, 10)).ok).toBe(true);
   expect(await describeBackups(inspect, join, dir, 'new.gimoza')).toHaveLength(1);
+});
+
+it('B1129: 正本と新しい世代は書き込まれ、消せる超過世代だけが実ファイルから消える', async () => {
+  const base = 'world.gimoza';
+  const target = join(dir, base);
+  const olds = Array.from({ length: 5 }, (_, i) => backupName(base, 1000 + i, 0));
+  expect((await saveTmap({ ...env, now: () => 1000 }, target, contents, 10)).ok).toBe(true);
+  const original = await readFile(target);
+  for (const name of olds.slice(1)) await copyFile(target, join(dir, name));
+  const other = 'other.gimoza';
+  await writeFile(join(dir, other), 'another file');
+
+  const blocked = join(dir, olds[0]!);
+  const saveEnv = {
+    ...env,
+    now: () => 2000,
+    backupFs: {
+      ...env.backupFs,
+      remove: async (path: string) => {
+        // OS の使用中エラーだけ注入する。他のコピー・削除・書き込みは実ファイルで行う。
+        if (path === blocked) throw new Error('EBUSY');
+        await env.backupFs.remove(path);
+      },
+    },
+  };
+  const saved = await saveTmap(saveEnv, target, { ...contents, baseMapImage: new Uint8Array([6, 7]) }, 2);
+  expect(saved.ok).toBe(true);
+  if (!saved.ok) return;
+  expect(saved.backup).toEqual({ ok: false, created: true, message: 'EBUSY' });
+  const fresh = backupName(base, 2000, 0);
+  expect((await readdir(dir)).sort()).toEqual([base, other, olds[0]!, olds[4]!, fresh].sort());
+  expect(await readFile(join(dir, fresh))).toEqual(await readFile(target));
+  expect(await readFile(target)).not.toEqual(original);
+  expect(await readFile(blocked)).toEqual(original);
+  expect(await readFile(join(dir, olds[4]!))).toEqual(original);
+  expect(await readFile(join(dir, other))).toEqual(Buffer.from('another file'));
 });

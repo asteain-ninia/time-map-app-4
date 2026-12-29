@@ -204,6 +204,55 @@ describe('runBackup (受け入れ基準3 / 教訓5.22 create-then-prune)', () =>
     expect(dir.files.has(backupName(BASE, 2000, 0))).toBe(true);
   });
 
+  it('B1129: 消せない世代が複数あっても残りの超過分を消し、保護中の世代は残す', async () => {
+    const olds = Array.from({ length: 6 }, (_, i) => backupName(BASE, 1000 + i, 0));
+    const fresh = backupName(BASE, 2000, 0);
+    const other = backupName('other.gimoza', 1000, 0);
+    const custom = `${BASE}.bak.2024-10`;
+    const dir: FakeDir = { files: new Set([BASE, ...olds, other, custom]), ops: [] };
+    const real = makeBackupFs(dir);
+    const fs: BackupFsOps = { ...real, remove: async (path) => {
+      const name = basename(path);
+      if (name === olds[0] || name === olds[2]) {
+        dir.ops.push(`failed ${path}`);
+        throw new Error(name === olds[0] ? 'EBUSY' : 'EROFS');
+      }
+      await real.remove(path);
+    } };
+    expect(await runBackup(fs, join, '/d', BASE, 2000, 2, new Set([olds[1]!])))
+      .toEqual({ ok: false, created: true, message: 'EBUSY / EROFS' });
+    expect(dir.files).toEqual(new Set([BASE, olds[0], olds[1], olds[2], olds[5], fresh, other, custom]));
+    expect(dir.ops).toEqual([
+      `copy /d/${BASE} -> /d/${fresh}`,
+      `failed /d/${olds[0]}`, `failed /d/${olds[2]}`,
+      `remove /d/${olds[3]}`, `remove /d/${olds[4]}`,
+    ]);
+  });
+
+  it('B1129: 一番古い世代が使用中でも次の保存で増え続けず、解除すれば上限に戻る', async () => {
+    const locked = backupName(BASE, 1000, 0);
+    const dir: FakeDir = { files: new Set([BASE, locked, backupName(BASE, 1001, 0), backupName(BASE, 1002, 0)]), ops: [] };
+    const real = makeBackupFs(dir);
+    let blocked = true;
+    const fs: BackupFsOps = { ...real, remove: async (path) => {
+      if (blocked && basename(path) === locked) throw new Error('EBUSY');
+      await real.remove(path);
+    } };
+    for (let ts = 2000; ts < 2005; ts += 1) {
+      expect(await runBackup(fs, join, '/d', BASE, ts, 2))
+        .toEqual({ ok: false, created: true, message: 'EBUSY' });
+      expect(dir.files.size).toBe(4); // 正本と、上限2世代＋消せない1世代
+      expect(dir.files.has(backupName(BASE, ts, 0))).toBe(true);
+      expect(dir.files.has(locked)).toBe(true);
+    }
+    blocked = false;
+    expect(await runBackup(fs, join, '/d', BASE, 2005, 2)).toEqual({
+      ok: true, createdName: backupName(BASE, 2005, 0),
+      deletedNames: [locked, backupName(BASE, 2003, 0)],
+    });
+    expect(dir.files).toEqual(new Set([BASE, backupName(BASE, 2004, 0), backupName(BASE, 2005, 0)]));
+  });
+
   it('initial save with 0 prior backups is valid (教訓5.18)', async () => {
     const dir: FakeDir = { files: new Set([BASE]), ops: [] };
     const result = await runBackup(makeBackupFs(dir), join, '/d', BASE, 1, 10);
