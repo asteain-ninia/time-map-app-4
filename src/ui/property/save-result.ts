@@ -2,7 +2,7 @@
 // （`edit-label.ts`）、錨が増えたかどうかは文に表示されていなかった。保存前後の **ルート** を
 // 比べて、その年の錨が新しく作られたときだけ、結果の文の後ろに「この年に錨を作りました」を続ける。
 // 取り消し時の文は操作名だけにする（変えない）。
-import type { FeatureId } from '../../domain/ids';
+import type { AnchorId, FeatureId } from '../../domain/ids';
 import { findHistoryIn } from '../../domain/editing/containing-history';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
@@ -22,9 +22,18 @@ export function anchorStartsAt(
   at: TimePoint,
   calendar: Calendar,
 ): boolean {
+  return anchorIdStartingAt(root, featureId, at, calendar) !== null;
+}
+
+/** 指定地物のその時刻にちょうど始まる錨の番号（なければ null）。 */
+export function anchorIdStartingAt(
+  root: DomainProject,
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): AnchorId | null {
   const found = findHistoryIn(root.histories, featureId);
-  if (found === undefined) return false;
-  return found.history.series.entries.some((e) => compareTimePoints(e.start, at, calendar) === 0);
+  return found?.history.series.entries.find((e) => compareTimePoints(e.start, at, calendar) === 0)?.anchor.id ?? null;
 }
 
 export interface PropertySaveResultInput {

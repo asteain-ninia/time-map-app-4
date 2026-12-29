@@ -2241,15 +2241,6 @@ export function App(): JSX.Element {
     readonly featureId: FeatureId;
   } | null>(null);
   const reparentOpenNonceRef = useRef(0);
-  const enterReparentFor = useCallback(
-    (featureId: FeatureId, choice: ReparentChoice): void => {
-      // 一覧の印は外さない（B385）: 対象は要求に載せて道具へ渡し、その 1 件だけを移す。
-      armEditTool(TOOL_ID.EditReparent);
-      reparentOpenNonceRef.current += 1;
-      setReparentOpenRequest({ nonce: reparentOpenNonceRef.current, choice, featureId });
-    },
-    [armEditTool],
-  );
 
   /**
    * 「すべての年から削除」の前に見せる影響の一覧（設計書 §A.3 / 増分 7 の中身 6）。
@@ -2273,8 +2264,8 @@ export function App(): JSX.Element {
   // 上の漏斗から呼べるようにする（宣言の順を入れ替えずに済ませる）。
   resolveDeleteImpactRef.current = resolveDeleteImpactFor;
 
-  /** B385: メニューから選択・道具を動かす前に両方の確認を済ませる。 */
-  const selectMenuFeature = useCallback((featureId: FeatureId, tool?: ToolId): void => {
+  /** B385/B1187: メニュー・右欄から選択・道具を動かす前に両方の確認を済ませる。 */
+  const selectMenuFeature = useCallback((featureId: FeatureId, tool?: ToolId, reparentChoice: ReparentChoice | null = null): void => {
     const before = store.getState();
     if (before.refuseEditDuringLoad()) return;
     const dirtyFeature = propertyDraftStatus.get();
@@ -2284,7 +2275,7 @@ export function App(): JSX.Element {
           // B1119: 単体の右クリックは、一覧のチェックとは別にその地物だけを対象にする。
           // 描きかけと素性の確認を通り、実際に道具を構えた手から要求を渡す。
           reparentOpenNonceRef.current += 1;
-          setReparentOpenRequest({ nonce: reparentOpenNonceRef.current, choice: null, featureId });
+          setReparentOpenRequest({ nonce: reparentOpenNonceRef.current, choice: reparentChoice, featureId });
         } : undefined);
       } else {
         store.getState().setActiveFeature(featureId);
@@ -2325,6 +2316,14 @@ export function App(): JSX.Element {
       synchronous = false;
     } else askProperty();
   }, [store, propertyDraftStatus, calendar, statusMessageStore, focusPropertyTab, armEditToolOn]);
+
+  const enterReparentFor = useCallback(
+    (featureId: FeatureId, choice: ReparentChoice): void => {
+      // 右クリックと同様に、実際に構えた後でその1件の要求を届ける。一覧の印は外さない。
+      selectMenuFeature(featureId, TOOL_ID.EditReparent, choice);
+    },
+    [selectMenuFeature],
+  );
 
   const onSelectMenuItem = useCallback(
     (itemKind: MenuItemKind, model: ContextMenuModel): void => {
@@ -2610,6 +2609,8 @@ export function App(): JSX.Element {
     describeAbsentTarget,
     requestCreateAnchorHere,
     propertyEditDispatch,
+    createdAnchorSelection,
+    createAnchorRefusalFor,
   } = usePropertyEditDispatch({
     store,
     sharedMint,
@@ -2748,6 +2749,7 @@ export function App(): JSX.Element {
         // その地物を選び直す（素性欄が出している地物と選択は同じはずだが、
         // 頃合いの差で食い違うのを防ぐ）。
         onCreateAnchorHere: requestCreateAnchorHere,
+        createdAnchorSelection,
         onEditAnchorItems: requestAnchorEdit,
         onEditOutline: editOutline,
         // 素性欄の中の板（錨の削除の確認）も鍵盤の持ち主として名乗る（決定 (13)）。
@@ -2787,6 +2789,7 @@ export function App(): JSX.Element {
     [
       store,
       requestCreateAnchorHere,
+      createdAnchorSelection,
       requestAnchorEdit,
       editOutline,
       calendar,
@@ -2938,6 +2941,7 @@ export function App(): JSX.Element {
             // 既存の経路（錨表と同じ影響の画面・存続期間の欄）へ渡すだけ。
             onMenuOpenChange={setRailMenuOpen}
             onRequestCreateAnchor={requestCreateAnchorHere}
+            createAnchorRefusalFor={createAnchorRefusalFor}
             onRequestAnchorDelete={requestRailAnchorDelete}
             onRequestAnchorStartEdit={requestRailAnchorStartEdit}
             onRequestAnchorItemsEdit={requestRailAnchorItemsEdit}
