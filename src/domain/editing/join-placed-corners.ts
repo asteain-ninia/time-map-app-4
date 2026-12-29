@@ -4,7 +4,7 @@
 // つなぐのは、その操作で新しくその位置に置いた頂点と、前からそこにある隣の頂点だけ。前から同じ位置に別々にある頂点どうしは
 // つながない（利用者が共有解除（FR-33）で分けた頂点を、勝手につなぎ直さない）。純粋。
 
-import { splitSeriesAt, type TimeInterval } from '../affiliation/series-intervals';
+import { splitSeriesAtTimes, type TimeInterval } from '../affiliation/series-intervals';
 import { effectiveEnd } from '../anchor-series';
 import { FEATURE_KIND, referencedVertexIds } from '../feature';
 import { samePointKey } from '../geo/seam';
@@ -48,7 +48,7 @@ export function joinPlacedCorners(
   calendar: Calendar,
   overlaps: (a: FeatureId, b: FeatureId) => boolean = () => false,
 ): DomainProject {
-  const placed = new Set(newlyPlacedVertices(before.histories, after.histories, candidates, at, calendar));
+  const placed = newlyPlacedVertices(before.histories, after.histories, candidates, at, calendar);
   if (placed.size === 0) return after;
   const leaves = leavesAt(after.histories, at, calendar);
   const exists = existsDuring(after.histories, calendar);
@@ -116,15 +116,21 @@ export function joinPlacedCorners(
   }
   if (pairs.length === 0) return after;
   // 付け替える前に元の角を残す。置いた角が既にその位置を離れた記録は分けない。
-  const bounded = pairs.filter((p) => p.until !== null);
-  const histories = bounded.length === 0 ? after.histories : after.histories.map((history) => {
-    let series = history.series;
-    for (const { pair, targetBody, until } of bounded) {
-      series = splitSeriesAt(series, history.featureId, until!, calendar, ({ anchor }) => {
-        const v = getVertex(anchor.snapshot.vertices, pair.dragged);
-        return v !== undefined && samePointKey(v.coordinate) === samePointKey(targetBody.coordinate);
-      });
-    }
+  const ends = new Map<VertexId, TimePoint>();
+  for (const { pair, until } of pairs) if (until !== null) ends.set(pair.dragged, until);
+  const histories = ends.size === 0 ? after.histories : after.histories.map((history) => {
+    const cuts = new Set<TimePoint>();
+    history.series.entries.forEach(({ anchor, start }, i) => {
+      const end = effectiveEnd(history.series.entries, i, calendar);
+      for (const [id, v] of anchor.snapshot.vertices.byId) {
+        const until = ends.get(id);
+        if (until === undefined || cuts.has(until) || compare(start, until, calendar) >= 0) continue;
+        if (end !== null && compare(until, end, calendar) >= 0) continue;
+        if (samePointKey(v.coordinate) === spotOf.get(id)) cuts.add(until);
+      }
+    });
+    if (cuts.size === 0) return history;
+    const series = splitSeriesAtTimes(history.series, history.featureId, sortUniqueTimes([...cuts], calendar), calendar);
     return series === history.series ? history : { ...history, series };
   });
   return repointAllAsSnaps({ ...after, histories }, pairs, tracks, at, calendar, isAreaFeature);

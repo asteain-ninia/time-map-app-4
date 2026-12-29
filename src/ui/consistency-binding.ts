@@ -393,7 +393,8 @@ function connectDrawnFace(before: DomainRoot, resolved: DomainRoot, { featureId,
   const cited = new Set(referencedVertexIds(snapshot.feature));
   const after = joinPlacedCorners(before, resolved, cited, anchorTime, calendar);
   const drawn = vertexIdsAtSpots(after.histories, featureId, snapshot.vertices.filter((v) => cited.has(v.id)));
-  const shared = shareVerticesOnBorders(before, after, drawn, anchorTime, featureId);
+  const placed = newlyPlacedVertices(before.histories, after.histories, drawn, anchorTime, calendar, featureId);
+  const shared = shareVerticesOnBorders(after, placed, anchorTime);
   const known = citedAnywhere(before.histories);
   const borrowed = new Set(shared.histories.filter((h) => h.featureId === featureId)
     .flatMap((h) => [...citedAnywhere([h])].filter((id) => known.has(id) && !drawn.has(id))));
@@ -779,20 +780,17 @@ function longEdgeHintsOf(snapshot: FeatureSnapshot): LongEdgeHints {
 }
 
 /**
- * 頂点 `candidates` のうち、この確定で面情報に新しく配置され、ほかの面情報の境界の途中に位置するものを、編集した
+ * この確定で面情報に新しく配置された頂点のうち、ほかの面情報の境界の途中に位置するものを、編集した
  * 年からその面情報にも追加する（B198・B690）。重なりの解決で消えた頂点を隣に残さないよう、解決後の記録に対して
  * 適用する。
  */
 function shareVerticesOnBorders(
-  before: DomainRoot,
   after: DomainRoot,
-  candidates: Iterable<VertexId>,
+  placed: ReadonlyMap<VertexId, ReadonlySet<FeatureId>>,
   anchorTime: TimePoint,
-  only?: FeatureId,
   until?: TimePoint | null,
 ): DomainRoot {
-  const placed = newlyPlacedVertices(before.histories, after.histories, new Set(candidates), anchorTime, calendar, only);
-  if (placed.length === 0) return after;
+  if (placed.size === 0) return after;
   const mint = lazyMint(after);
   const histories = shareOnBorders(after.histories, placed, anchorTime, calendar, () => asVertexId(mint('v')), undefined, until, after.snapMarks);
   return histories === after.histories ? after : { ...after, histories };
@@ -855,10 +853,10 @@ function connectMovedFaces(
   const spots = [...snapshot.vertices, ...(snapshot.reusedVertices ?? [])];
   const atSpots = changed.flatMap((h) => [...vertexIdsAtSpots([h], h.featureId, spots)]);
   const candidates = new Set([...placedVertexIdsOf(snapshot), ...atSpots]);
-  const placed = new Set(newlyPlacedVertices(before.histories, after.histories, candidates, anchorTime, calendar));
+  const placed = newlyPlacedVertices(before.histories, after.histories, candidates, anchorTime, calendar);
   const deleted = snapshot.vertexDelete !== undefined;
   if (placed.size === 0 && !deleted) return after;
-  const shared = shareVerticesOnBorders(before, after, candidates, anchorTime, undefined, until);
+  const shared = shareVerticesOnBorders(after, placed, anchorTime, until);
   const exists = existsDuring(after.histories, calendar);
   let histories = shared.histories;
   for (const h of shared.histories) {
@@ -868,7 +866,7 @@ function connectMovedFaces(
     });
   }
   // 隣の角が離れた後は元の番号に戻る。描いた角と同じく、その位置に置いたすべての番号を追う。
-  const entered = new Set([...placed, ...atSpots, ...newlyCited(shared.histories, histories).keys()]);
+  const entered = new Set([...placed.keys(), ...atSpots, ...newlyCited(shared.histories, histories).keys()]);
   histories = followRenumbered(before.histories, histories, entered, anchorTime, calendar, exists, after.snapMarks);
   return histories === shared.histories ? shared : { ...shared, histories };
 }
@@ -952,8 +950,9 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
       settleBeforeCommit: (before, finalState) => {
         const own = before.histories.find((h) => h.featureId === proposal.featureId)?.series.entries ?? [];
         const spots = own.flatMap(({ anchor }) => [...anchor.snapshot.vertices.byId.values()]);
-        const candidates = [...vertexIdsAtSpots(finalState.histories, proposal.featureId, spots)];
-        return shareVerticesOnBorders(before, finalState, candidates, proposal.anchorTime, proposal.featureId);
+        const candidates = vertexIdsAtSpots(finalState.histories, proposal.featureId, spots);
+        const placed = newlyPlacedVertices(before.histories, finalState.histories, candidates, proposal.anchorTime, calendar, proposal.featureId);
+        return shareVerticesOnBorders(finalState, placed, proposal.anchorTime);
       },
     }),
   });

@@ -35,7 +35,7 @@ import { vertexTracksAfter } from './vertex-track-follow';
 /**
  * `candidates` のうち、確定によって面情報に新しく配置された頂点: `at` の年に `after` の面情報が参照しており、同じ
  * 面情報が `before` ではその位置に頂点を持たなかったもの（同じ位置で番号だけが替わった角は、配置した頂点に
- * 数えない）。面情報 `only` を渡すと、その面情報だけを対象にする。
+ * 数えない）。頂点ごとに配置した面情報を返す。`only` を渡すと、その面情報だけを対象にする。
  */
 export function newlyPlacedVertices(
   before: readonly FeatureHistory[],
@@ -44,11 +44,11 @@ export function newlyPlacedVertices(
   at: TimePoint,
   calendar: Calendar,
   only?: FeatureId,
-): readonly VertexId[] {
-  const placed = new Set<VertexId>();
+): ReadonlyMap<VertexId, ReadonlySet<FeatureId>> {
+  const placed = new Map<VertexId, Set<FeatureId>>();
   for (const { feature, store } of leavesAt(after, at, calendar)) {
     if (only !== undefined && feature.id !== only) continue;
-    const ids = referencedVertexIds(feature).filter((id) => candidates.has(id) && !placed.has(id));
+    const ids = referencedVertexIds(feature).filter((id) => candidates.has(id));
     if (ids.length === 0) continue;
     const old = leavesAt(before.filter((h) => h.featureId === feature.id), at, calendar).find((f) => f.feature.id === feature.id);
     const spotOf = (s: VertexStore, id: VertexId): string => {
@@ -56,9 +56,9 @@ export function newlyPlacedVertices(
       return body === undefined ? '' : samePointKey(body.coordinate);
     };
     const taken = new Set(old === undefined ? [] : referencedVertexIds(old.feature).map((id) => spotOf(old.store, id)));
-    for (const id of ids) if (!taken.has(spotOf(store, id))) placed.add(id);
+    for (const id of ids) if (!taken.has(spotOf(store, id))) placed.set(id, (placed.get(id) ?? new Set()).add(feature.id));
   }
-  return [...placed];
+  return placed;
 }
 
 /**
@@ -75,7 +75,7 @@ export function newlyPlacedVertices(
  */
 export function shareOnBorders<T extends readonly FeatureHistory[]>(
   histories: T,
-  placed: readonly VertexId[],
+  placed: ReadonlyMap<VertexId, ReadonlySet<FeatureId>>,
   at: TimePoint,
   calendar: Calendar,
   mint: () => VertexId,
@@ -83,8 +83,8 @@ export function shareOnBorders<T extends readonly FeatureHistory[]>(
   until: TimePoint | null = null,
   marks: readonly SnapMark[] = [],
 ): T | readonly FeatureHistory[] {
-  if (placed.length === 0) return histories;
-  const positions = placementsOf(histories, new Set(placed), at, calendar, exists);
+  if (placed.size === 0) return histories;
+  const positions = placementsOf(histories, new Set(placed.keys()), at, calendar, exists);
   const moves = movementTimes(histories, positions, marks, at, calendar);
   // 同じ期間の頂点はまとめて配る。境から離れて戻る場合も、位置が変わるたびにその年の境で判定する。
   const groups = new Map<string, TimeInterval & { vertices: Map<VertexId, readonly Placement[]> }>();
@@ -94,10 +94,12 @@ export function shareOnBorders<T extends readonly FeatureHistory[]>(
     for (const [i, start] of starts.entries()) {
       const end = starts[i + 1] ?? until;
       const here = starts.length === 1 ? list : list.filter((p) => intervalsOverlap(start, end, p.start, p.end, calendar));
-      if (!here.some((p) => p.faces.length > 0)) continue;
+      // 移った位置では、配置した面が引いている期間だけを配る。元の持ち主だけでは別の境をつながない。
+      const sources = i === 0 ? here : here.map((p) => ({ ...p, faces: p.faces.filter((f) => placed.get(id)!.has(f.id)) }));
+      if (!sources.some((p) => p.faces.length > 0)) continue;
       const key = timePointKey(start) + '/' + (end === null ? '' : timePointKey(end));
       const group = groups.get(key) ?? { start, end, vertices: new Map<VertexId, readonly Placement[]>() };
-      group.vertices.set(id, here);
+      group.vertices.set(id, sources);
       groups.set(key, group);
     }
   }

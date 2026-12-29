@@ -5,7 +5,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { shareOnBorders } from '../domain/editing/share-on-borders';
+import { newlyCited, shareResolvedCorners } from '../domain/editing/connect-new-borders';
+import { existsDuring, shareOnBorders } from '../domain/editing/share-on-borders';
 import { asVertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 
@@ -17,8 +18,11 @@ const rec = (id: string, year: number, ring: readonly Pt[]): EntrySpec => ({
 });
 const B: readonly Pt[] = [['b1', 12, -5], ['b2', 20, -5], ['b3', 20, 15], ['b4', 12, 15]];
 const touching = (lat: number, lon = 12): readonly Pt[] => [['a1', 0, 0], ['p', lon, lat], ['a4', 0, 10]];
-const share = (histories: readonly FeatureHistory[], placed = ['p']): readonly FeatureHistory[] =>
-  shareOnBorders(histories, placed.map(asVertexId), Y(1000), calendar, () => asVertexId('x'));
+const share = (histories: readonly FeatureHistory[], placed = ['p']): readonly FeatureHistory[] => {
+  const holders = newlyCited([], histories);
+  const sources = new Map(placed.map(asVertexId).map((id) => [id, holders.get(id)!]));
+  return shareOnBorders(histories, sources, Y(1000), calendar, () => asVertexId('x'));
+};
 const ringsOf = (histories: readonly FeatureHistory[], i: number): readonly (readonly string[])[] =>
   histories[i]!.series.entries.map(({ anchor }) => {
     const [feature] = anchor.snapshot.features;
@@ -26,6 +30,16 @@ const ringsOf = (histories: readonly FeatureHistory[], i: number): readonly (rea
   });
 
 describe('置いた頂点を隣の境へ入れる', () => {
+  it('削った面が持たなくなった角を、その年の別の面の境に配らない', () => {
+    const a = hist('A', [rec('A', 1000, touching(2)), rec('A', 1500, touching(2).map(([v, x, y]) => [v === 'p' ? 'q' : v, x, y]))]);
+    const neighbour = (x: number): readonly Pt[] => [['p', x, 2], ['n1', x - 1, 4], ['n2', x - 1, 0]];
+    const n = hist('N', [rec('N', 1000, [['p', 12, 2], ['n1', 13, 0], ['n2', 13, 4]]), rec('N', 1500, neighbour(32))]);
+    const b = hist('B', [rec('B', 1000, B.map(([v, x, y]) => [v, x + 20, y]))]);
+    const histories = [a, n, b];
+    const after = shareResolvedCorners(histories, newlyCited([n, b], histories), Y(1000), calendar, () => asVertexId('x'), existsDuring(histories, calendar));
+    expect(after[2]).toEqual(b);
+  });
+
   it('隣の角から目盛り 3 つ以内には入れず、4 つ離れていれば入れる', () => {
     const at = (cells: number) => [hist('A', [rec('A', 1000, touching(-5 + cells * 1e-7))]), hist('B', [rec('B', 1000, B)])];
     const near = at(3);

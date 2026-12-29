@@ -11,6 +11,7 @@
 
 import { overlapsAny, type TimeInterval } from '../affiliation/series-intervals';
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
+import { timePointKey } from '../anchor-id';
 import { applyPastEdit, effectiveEnd, resolveAt, withEntrySnapshot } from '../anchor-series';
 import { FEATURE_KIND, pruneVertexStore, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { samePointAcrossSeam, samePointKey } from '../geo/seam';
@@ -89,6 +90,7 @@ export function shareResolvedCorners(
 ): readonly FeatureHistory[] {
   let work = histories;
   const placements = new Map<VertexId, readonly Placement[]>();
+  const moving = new Map<string, { from: TimePoint; corners: Map<VertexId, ReadonlySet<FeatureId>> }>();
   const positions = placementsOf(histories, new Set(corners.keys()), at, calendar, exists);
   const moves = movementTimes(histories, positions, marks, at, calendar);
   for (const [id, list] of positions) {
@@ -99,8 +101,14 @@ export function shareResolvedCorners(
       placements.set(id, added);
     } else {
       const from = compare(first.start, at, calendar) > 0 ? first.start : at;
-      work = shareOnBorders(work, [id], from, calendar, mint, exists, null, marks);
+      const key = timePointKey(from);
+      const group = moving.get(key) ?? { from, corners: new Map<VertexId, ReadonlySet<FeatureId>>() };
+      group.corners.set(id, corners.get(id)!);
+      moving.set(key, group);
     }
+  }
+  for (const group of moving.values()) {
+    work = shareOnBorders(work, group.corners, group.from, calendar, mint, exists, null, marks);
   }
   const spots = sortSpots(placements);
   const region = new BoxBuilder();

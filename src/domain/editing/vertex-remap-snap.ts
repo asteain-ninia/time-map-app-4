@@ -24,7 +24,7 @@ import {
 } from './shape-neutral-vertex';
 import { repointThroughRemap } from './vertex-repoint';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { appendSnapMark, appendSnapMarks, renameInSnapMarks } from '../snap-mark';
+import { appendSnapMark, appendSnapMarks, renameInSnapMarks, type SnapMark } from '../snap-mark';
 import { vertexCoordKey } from '../vertex-weld';
 import {
   anchorFor,
@@ -242,7 +242,19 @@ export function repointAllAsSnaps(
     }
     return followVertexTracksAcross([was], [history], own, anchorTime, calendar)[0]!;
   });
-  const marks = pairs.filter((p) => p.leaveMark).map(({ pair }) => ({ at: anchorTime, from: pair.dragged, to: pair.target }));
+  const marks: SnapMark[] = [];
+  for (const { pair, leaveMark, until } of pairs) {
+    if (!leaveMark) continue;
+    marks.push({ at: anchorTime, from: pair.dragged, to: pair.target });
+    if (until === null) continue;
+    // 同じ年の番号変更も先に効くので、共有を終える年の吸着先の番号から戻す。
+    let from = pair.target;
+    for (const move of tracks.get(pair.target)?.moves ?? []) {
+      if (compareTime(move.start, until, calendar) > 0) break;
+      from = move.id;
+    }
+    if (from !== pair.dragged) marks.push({ at: until, from, to: pair.dragged, undoesSnap: true });
+  }
   const next = withHistories(root, followed);
   return marks.length === 0 ? next : { ...next, snapMarks: appendSnapMarks(next.snapMarks, marks, calendar) };
 }
