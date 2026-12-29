@@ -23,7 +23,7 @@ import { cutEmptiedParents } from '../domain/editing/parent-settle';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
 import { sameRecordedShape } from '../domain/shape-record';
-import { featureByIdAt, featuresAt, vertexBodiesAt, verticesAt, verticesOfAt } from './live-lookup';
+import { featureByIdAt, featuresAt, existingFeaturesAt, vertexBodiesAt, verticesAt, verticesOfAt } from './live-lookup';
 import { detectTerminalOverlaps, worldTerminal, type TerminalShape } from '../domain/spatial/index';
 import {
   alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, ringLonExtentCenter, samePointAcrossSeam,
@@ -79,6 +79,11 @@ import { vertexNamesOver } from '../domain/snap-mark';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 
 // --- U06 difference write-back (applyResolution) ----------------------------
+
+function conflictFeatureAt(root: DomainRoot, time: TimePoint, id: FeatureId) {
+  // 先の行で最後の州を切っても、残る行は検出時の直轄領の番号を指す。
+  return featureByIdAt(root, time, id) ?? existingFeaturesAt(root, time).find(f => f.id === id);
+}
 
 /** 競合の相手は画面の国のまま、削る形の読み書きと期間の区切りは直轄領の系列で行う。 */
 function shapeOwnerAt({ histories }: DomainRoot, id: FeatureId, time: TimePoint): FeatureId {
@@ -223,9 +228,9 @@ function sourceForGapRetrim(
 ): DomainRoot | undefined {
   if (cutCorners.size === 0) return undefined;
   const { adjustFeatureId, priorityFeatureId } = resolution;
-  const adjust = featureByIdAt(work, time, adjustFeatureId);
-  const priority = featureByIdAt(work, time, priorityFeatureId);
-  const raw = featureByIdAt(original, time, adjustFeatureId);
+  const adjust = conflictFeatureAt(work, time, adjustFeatureId);
+  const priority = conflictFeatureAt(work, time, priorityFeatureId);
+  const raw = conflictFeatureAt(original, time, adjustFeatureId);
   if (adjust?.kind !== 'leaf' || priority?.kind !== 'leaf' || raw?.kind !== 'leaf') return undefined;
   const priorityIds = new Set(referencedVertexIds(priority));
   const rawSeries = findHistoryIn(original.histories, shapeOwnerAt(original, adjustFeatureId, time))?.history.series;
@@ -313,9 +318,9 @@ function sourceForBrokenRings(
   adjustId: FeatureId,
   time: TimePoint,
 ): DomainRoot | undefined {
-  const adjust = featureByIdAt(work, time, adjustId);
+  const adjust = conflictFeatureAt(work, time, adjustId);
   if (adjust?.kind !== 'leaf' || adjust.shape.rings.length < 2) return undefined;
-  const raw = featureByIdAt(original, time, adjustId);
+  const raw = conflictFeatureAt(original, time, adjustId);
   if (raw?.kind !== 'leaf' || raw === adjust) return undefined;
   const rawVertices = verticesAt(original, time);
   if (validateRingHierarchy(adjust.shape, verticesAt(work, time)).valid) return undefined;
@@ -330,8 +335,8 @@ function sourceBeforeTrim(
   adjustId: FeatureId,
   time: TimePoint,
 ): DomainRoot | undefined {
-  const adjust = featureByIdAt(work, time, adjustId);
-  const raw = featureByIdAt(original, time, adjustId);
+  const adjust = conflictFeatureAt(work, time, adjustId);
+  const raw = conflictFeatureAt(original, time, adjustId);
   if (adjust?.kind !== 'leaf' || raw?.kind !== 'leaf') return undefined;
   return withShapeBeforeTrim(work, adjust, raw, verticesAt(original, time), time);
 }
@@ -450,8 +455,8 @@ export function applyResolutionAt(
     nextSlice: TimePoint | null = null,
   ): TrimSteps {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
-    const byId = new Map(featuresAt(state, time).map((f) => [f.id, f]));
-    const original = byId.get(adjustId);
+    const original = conflictFeatureAt(state, time, adjustId);
+    const byId = new Map(existingFeaturesAt(state, time).map(f => [f.id, f]));
     if (original?.kind !== 'leaf' || priorities.length === 0) return state;
     const owner = shapeOwnerAt(state, adjustId, time);
     const directDomains = enclosingDirectDomains(byId, adjustId);
@@ -616,7 +621,7 @@ export function applyResolutionAt(
     const track = together ? onFollow : undefined;
     for (const { time, slices, nextSlice, followed } of years) {
       yield;
-      const adjust = featureByIdAt(work, time, adjustId);
+      const adjust = conflictFeatureAt(work, time, adjustId);
       if (adjust === undefined) continue;
       const partners = [];
       let stop: TimePoint | null = null;
@@ -627,7 +632,7 @@ export function applyResolutionAt(
         if (!slice && !holdsAt(pair.time, time)) continue;
         const end = stopAt(adjustId, time);
         if (!slice && end !== null && compareTime(time, end, calendar) >= 0) continue;
-        const kept = featureByIdAt(work, time, choice.priorityFeatureId);
+        const kept = conflictFeatureAt(work, time, choice.priorityFeatureId);
         if (kept?.kind !== 'leaf' || adjust.kind !== 'leaf') {
           if (slice) return undefined;
           continue;
@@ -704,10 +709,10 @@ export function applyResolutionAt(
       for (const { kept, corners: cutCorners } of partners) {
         const shared = yield* shareTrimmedCorners(source, bordered, adjustId, kept.id, time);
         if (shared !== bordered) {
-          const beforePriority = featureByIdAt(bordered, time, kept.id);
-          const afterPriority = featureByIdAt(shared, time, kept.id);
-          const beforeAdjust = featureByIdAt(source, time, adjustId);
-          const afterAdjust = featureByIdAt(shared, time, adjustId);
+          const beforePriority = conflictFeatureAt(bordered, time, kept.id);
+          const afterPriority = conflictFeatureAt(shared, time, kept.id);
+          const beforeAdjust = conflictFeatureAt(source, time, adjustId);
+          const afterAdjust = conflictFeatureAt(shared, time, adjustId);
           if (beforePriority?.kind === 'leaf' && afterPriority?.kind === 'leaf' && beforeAdjust?.kind === 'leaf' && afterAdjust?.kind === 'leaf') {
             const beforePriorityIds = new Set(referencedVertexIds(beforePriority));
             const beforeAdjustIds = new Set(referencedVertexIds(beforeAdjust));
@@ -1006,10 +1011,10 @@ function* coveredTogetherAt(
   time: TimePoint,
   withheld: ReadonlySet<VertexId>,
 ): Generator<void, boolean, void> {
-  const adjust = featureByIdAt(state, time, adjustId);
+  const adjust = conflictFeatureAt(state, time, adjustId);
   if (adjust?.kind !== 'leaf') return false;
   const vertices = verticesOfAt(state, time, [
-    adjust, ...together.rows.flatMap(({ resolution }) => featureByIdAt(state, time, resolution.priorityFeatureId) ?? []),
+    adjust, ...together.rows.flatMap(({ resolution }) => conflictFeatureAt(state, time, resolution.priorityFeatureId) ?? []),
   ]);
   const area = landOfShape(adjust.shape, vertices);
   if (area === undefined) return false;
@@ -1017,7 +1022,7 @@ function* coveredTogetherAt(
   const present: { readonly feature: LeafFeature; readonly area: Land }[] = [];
   for (const { conflict, resolution } of together.rows) {
     if (!holdsAt(conflict.time, time)) continue;
-    const kept = featureByIdAt(state, time, resolution.priorityFeatureId);
+    const kept = conflictFeatureAt(state, time, resolution.priorityFeatureId);
     if (kept === undefined) continue;
     const keptArea = kept.kind === 'leaf' ? landOfShape(kept.shape, vertices) : undefined;
     if (kept.kind !== 'leaf' || keptArea === undefined) return false;
@@ -1165,7 +1170,7 @@ function* settleCoveredBorders(
   let work = cut;
   for (const time of years) {
     const corners = [...keptIds].flatMap((id) => {
-      const kept = featureByIdAt(work, time, id);
+      const kept = conflictFeatureAt(work, time, id);
       return kept?.kind === 'leaf' ? referencedVertexBodies(kept, verticesOfAt(work, time, [kept])) : [];
     });
     work = yield* shareCutBorderCorners(before, work, adjustId, keptIds, time, corners);
@@ -1435,7 +1440,7 @@ function dropNewlyZeroAreaRings(
     const store = entry.anchor.snapshot.vertices;
     const zero = zeroAreaRingKeys(self, (id) => getVertex(store, id)?.coordinate);
     if (zero.size === 0) return;
-    const beforeFeature = featureByIdAt(before, entry.start, adjustId);
+    const beforeFeature = conflictFeatureAt(before, entry.start, adjustId);
     const beforeKeys = new Set(
       beforeFeature?.kind === 'leaf'
         ? zeroAreaRingKeys(beforeFeature, (id) => getVertex(verticesAt(before, entry.start), id)?.coordinate).values()
@@ -1624,9 +1629,9 @@ function* shareTrimmedCorners(
   priorityId: FeatureId,
   time: TimePoint,
 ): Generator<void, DomainRoot, void> {
-  const old = featureByIdAt(before, time, adjustId);
-  const initial = featureByIdAt(trimmed, time, adjustId);
-  const other = featureByIdAt(trimmed, time, priorityId);
+  const old = conflictFeatureAt(before, time, adjustId);
+  const initial = conflictFeatureAt(trimmed, time, adjustId);
+  const other = conflictFeatureAt(trimmed, time, priorityId);
   if (old?.kind !== 'leaf' || initial?.kind !== 'leaf' || other?.kind !== 'leaf') return trimmed;
   const oldStore = verticesOfAt(before, time, [old]), initialStore = verticesOfAt(trimmed, time, [initial, other]);
   const oldLand = landOfShape(old.shape, oldStore);
@@ -1717,7 +1722,7 @@ function* shareTrimmedCorners(
   const overlapsPriority=new Map<FeatureId,boolean>();
   const breaksDifference=(before:DomainRoot,after:DomainRoot,edge:{startVertexId:VertexId;endVertexId:VertexId}):boolean=>{
     const shapeOf=(root:DomainRoot,id:FeatureId)=>{
-      const feature=featureByIdAt(root,time,id);
+      const feature=conflictFeatureAt(root,time,id);
       return feature?.kind==='leaf'?shapeAndBoxOf(feature,verticesOfAt(root,time,[feature])):undefined;
     };
     const priorityBeforeEntry=shapeOf(before,priorityId);
@@ -1788,7 +1793,7 @@ function* shareTrimmedCorners(
   for (;;) {
     const anchors = anchorsOf(work);
     for (let turn = 0; ; turn += 1) {
-      const now = work === trimmed ? other : featureByIdAt(work, time, priorityId);
+      const now = work === trimmed ? other : conflictFeatureAt(work, time, priorityId);
       if (now === undefined) return work;
       const cited = new Set(referencedVertexIds(now));
       const corners = new Set<VertexId>();
@@ -1847,8 +1852,11 @@ function* insertCornersIntoEdgesOf(
   let work = root;
   const mint = lazyMint(root);
   const tried = new Set<VertexId>();
+  // 最後の州を切ると直轄領が国の形になる。辺を持つ記録の番号で挿入前後を比べる。
+  const owner = shapeOwnerAt(root, targetId, time);
+  const targetAt = (state: DomainRoot) => existingFeaturesAt(state, time).find(f => f.id === owner);
   for (;;) {
-    const target = featureByIdAt(work, time, targetId);
+    const target = targetAt(work);
     if (target?.kind !== 'leaf') return work;
     const cited = new Set(referencedVertexIds(target));
     const store = vertexBodiesAt(work, time, [...cited, ...corners]);
@@ -1889,7 +1897,7 @@ function* insertCornersIntoEdgesOf(
       const together = tryInsertAreaVerticesTogether(work.histories, edge, found.vertices, time, calendar, work.snapMarks);
       if (together !== undefined) {
         const proposed = { ...work, histories: together };
-        const inserted = featureByIdAt(proposed, time, targetId);
+        const inserted = targetAt(proposed);
         const ids = new Set(inserted === undefined ? [] : referencedVertexIds(inserted));
         const reached = !togetherAtTime || found.vertices.every((vertex) => ids.has(vertex.id));
         if (reached && !breaksTrimmedRings(work, proposed) && breaks?.(work, proposed, edge) !== true) {
@@ -1910,8 +1918,8 @@ function* insertCornersIntoEdgesOf(
 
 /** 削った面の、削る前の面が引いていなかった頂点（切り口の交点と、溶接で当たった優先した面の頂点）。 */
 function newCornersOf(before: DomainRoot, trimmed: DomainRoot, adjustId: FeatureId, time: TimePoint): readonly Vertex[] {
-  const old = featureByIdAt(before, time, adjustId);
-  const now = featureByIdAt(trimmed, time, adjustId);
+  const old = conflictFeatureAt(before, time, adjustId);
+  const now = conflictFeatureAt(trimmed, time, adjustId);
   if (old?.kind !== 'leaf' || now?.kind !== 'leaf') return [];
   const oldIds = new Set(referencedVertexIds(old));
   return referencedVertexBodies(now, verticesOfAt(trimmed, time, [now])).filter((v) => !oldIds.has(v.id));
@@ -1943,7 +1951,7 @@ function* shareCutBorderCorners(
   time: TimePoint,
   corners: readonly Vertex[],
 ): Generator<void, DomainRoot, void> {
-  const old = featureByIdAt(before, time, adjustId);
+  const old = conflictFeatureAt(before, time, adjustId);
   if (old?.kind !== 'leaf' || corners.length === 0) return trimmed;
   // 削る前の辺ごとに、その途中に乗る切り口を集める。頂点の多い面で遅くならないよう、切り口の緯度の範囲と重ならない
   // 辺は先に除外する（緯度は周をまたがない）。

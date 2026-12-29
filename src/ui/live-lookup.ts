@@ -98,7 +98,13 @@ function createLookupMemo<T>(
 // 作成する。記録上の全地物（その年に有効な歴史の錨に含まれる地物のすべて）は、存在する地物の一覧の元になる。
 // 所属変更と合体の行き先の候補は、ここから「存在しない集約地物」も拾う（`recordedFeaturesAt`）。
 const recordedMemo = createLookupMemo((root, time) => recordedSliceAt(firstOwnerHistories(root.histories), time, calendar));
-const sliceMemo = createLookupMemo((root, time) => asSingleAreas(existingSlice(recordedMemo.lookup(root, time))));
+const existingMemo = createLookupMemo((root, time) => existingSlice(recordedMemo.lookup(root, time)));
+const sliceMemo = createLookupMemo((root, time) => asSingleAreas(existingMemo.lookup(root, time)));
+
+/** 修復や重なりの解決では、直轄領と国を合わせる前の番号でも形を引く。 */
+export function existingFeaturesAt(root: DomainProject, time: TimePoint): readonly Feature[] {
+  return existingMemo.lookup(root, time).features;
+}
 const verticesMemo = createLookupMemo((root, time) => sliceVertexStore(sliceMemo.lookup(root, time)));
 const vertexReader = createSliceVertexReader();
 
@@ -352,6 +358,7 @@ export function recordedFeaturesAt(root: DomainProject, time: TimePoint): readon
 /** テスト用: (root, time) の覚えを捨てる。 */
 export function clearLiveLookupCache(): void {
   recordedMemo.clear();
+  existingMemo.clear();
   sliceMemo.clear();
   verticesMemo.clear();
   vertexReader.clear();

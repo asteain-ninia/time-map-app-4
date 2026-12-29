@@ -1,10 +1,12 @@
 import { FEATURE_KIND, isDirectDomainLeaf, type AggregateFeature, type Feature, type LeafFeature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
+import type { VertexStore } from '../vertex';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { compare, isWithin } from '../time/normalized';
-import { existenceIndexOf, existingSliceAt, type Slice } from './existence';
+import { subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
+import { directDomainReading, existenceIndexOf, existenceIntervals, existingChildIntervals, existingSliceAt, type ExistenceIndex, type Slice } from './existence';
 
 /** 存在する下位領域が直轄領 1 つだけの国。存在しない州の記録は数えない。 */
 function soleDomains(features: readonly Feature[]): Map<FeatureId, LeafFeature> {
@@ -20,32 +22,46 @@ function soleDomains(features: readonly Feature[]): Map<FeatureId, LeafFeature> 
   return domains;
 }
 
+/** 地図で独立した地物として見える期間。解散した年や通常の面だった年はそのまま残す。 */
+export function displayedIntervals(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
+  const present = existenceIntervals(index, id);
+  const parents = new Set((index.spansOf.get(id) ?? []).flatMap(s => s.directDomainOf ?? []));
+  if (parents.size === 0) return present;
+  const hidden = [...parents].flatMap(parent => {
+    const { attached } = directDomainReading(index, id, parent);
+    const others = existingChildIntervals(index, parent).filter(c => c.childId !== id).map(c => c.interval);
+    return subtractIntervals(attached, others, index.calendar);
+  });
+  return subtractIntervals(present, hidden, index.calendar);
+}
+
 /** 形の編集先。国の属性と直轄領自身の名前・色はそれぞれの記録に残す。 */
 export function soleDirectDomainAt(
   histories: readonly FeatureHistory[],
   id: FeatureId,
   time: TimePoint,
   calendar: Calendar,
-): { readonly domain: LeafFeature; readonly stopsAt: TimePoint | null } | undefined {
+): { readonly domain: LeafFeature; readonly vertices: VertexStore; readonly stopsAt: TimePoint | null } | undefined {
   const index = existenceIndexOf(histories, calendar);
   const current = (owner: FeatureId) => index.spansOf.get(owner)?.find(
     s => isWithin(time, s.interval.start, s.interval.end, calendar),
   );
   const country = current(id);
   if (country?.kind !== FEATURE_KIND.Aggregate) return undefined;
-  const { features } = existingSliceAt(histories, time, calendar);
+  const { features, entries } = existingSliceAt(histories, time, calendar);
   const domain = soleDomains(features).get(id);
   if (domain === undefined) return undefined;
   // どちらかの錨が替われば、画面で編集した国の記録もそこまで。
   const a = country.interval.end;
   const b = current(domain.id)?.interval.end ?? null;
-  return { domain, stopsAt: a === null || (b !== null && compare(b, a, calendar) < 0) ? b : a };
+  const vertices = entries.find(e => e.features.includes(domain))!.vertices;
+  return { domain, vertices, stopsAt: a === null || (b !== null && compare(b, a, calendar) < 0) ? b : a };
 }
 
 // 同じ国と形からは同じ地物を返す。別の年の断面と参照で比べる箇所でも、編集と区別できる。
 const copies = new WeakMap<AggregateFeature, WeakMap<LeafFeature, LeafFeature>>();
 
-function singleArea(country: AggregateFeature, domain: LeafFeature): LeafFeature {
+export function singleArea(country: AggregateFeature, domain: LeafFeature): LeafFeature {
   let byDomain = copies.get(country);
   if (byDomain === undefined) copies.set(country, (byDomain = new WeakMap()));
   let leaf = byDomain.get(domain);

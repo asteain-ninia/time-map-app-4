@@ -27,7 +27,7 @@ import type { TimePoint } from '../domain/time/time-point';
 import { getVertex, type Vertex } from '../domain/vertex';
 import type { TimeInterval } from '../domain/affiliation/series-intervals';
 import { type DomainRoot, calendar } from './consistency-context';
-import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
+import { featureByIdAt, existingFeaturesAt, liveExistenceIndex } from './live-lookup';
 
 /**
  * 確定が作った、共有頂点の座標の食い違い（確定で断る理由）。存続期間の編集（B131）と、
@@ -69,7 +69,7 @@ function isDescendantAt(
   ancestorId: FeatureId,
 ): boolean {
   if (feature.id === ancestorId) return false;
-  const forest = buildForest(featuresAt(result, at));
+  const forest = buildForest(existingFeaturesAt(result, at));
   const walk = walkToRoot(forest, feature.id);
   if (!walk.cyclic) return walk.chain.includes(ancestorId);
   // 輪があるとき `walkToRoot` の答えは輪の中身だけで、輪へ入るまでの道に居た

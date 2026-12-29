@@ -43,6 +43,8 @@ import { referencedVertexIds } from '../domain/feature';
 import { applyByMovePeriod, applyEditProposal, editStayOf } from '../domain/editing/apply-proposal';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { alignPoleCorners } from '../domain/editing/align-pole-corners';
+import { soleDirectDomainAt } from '../domain/hierarchy/sole-direct-domain';
+import { anchorEditTable } from '../domain/editing/anchor-edit';
 import { applyAnchorEdit, type AnchorEditSnapshot } from '../domain/editing/apply-anchor-edit';
 import { citedAnywhere, followHoldersByYear, newlyCited, shareResolvedCorners, vertexIdsAtSpots } from '../domain/editing/connect-new-borders';
 import { followRenumbered } from '../domain/editing/follow-renumbered';
@@ -59,7 +61,7 @@ import { compare as compareTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { validate as validateTimePoint } from '../domain/time/validate';
 import { FEATURE_KIND } from '../domain/feature';
-import { featureByIdAt, featureExistsAt } from './live-lookup';
+import { existingFeaturesAt, featureByIdAt, featureExistsAt } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { createTerminalShapeCache, type TerminalShapeCache } from '../domain/spatial/index';
 import {
@@ -911,8 +913,10 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
     ...shape,
     applyProposal: (current, proposal) => applyAnchorEdit(current, proposal, calendar),
     checkTime: (current, proposal) => {
-      const checked = checkTimeOverExisting(current, proposal);
-      if (checked.ok || featureExistsAt(current, proposal.anchorTime, proposal.featureId)) return checked;
+      // 州のある年に選んだ直轄領の錨は、国と一枚で表示する年にも編集できる。
+      const checked = checkTimeOver(current, proposal);
+      if (!checked.ok || existingFeaturesAt(current, proposal.anchorTime)
+        .some(f => f.id === proposal.featureId)) return checked;
       // 存在しない年の地物は、存在する地物の一覧からは引けないので、選んだ歴史の錨の記録から引く。
       const entry = current.histories.find((h) => h.featureId === proposal.featureId)?.series.entries
         .find((e) => e.anchor.id === proposal.snapshot.anchorId);
@@ -930,14 +934,18 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
     createRefusal: true,
     portsFor: (proposal) => ({
       ...ports,
-      // コピーした形の頂点だけを対象にする。隣と同じ位置の角は隣の頂点に置き換わっているため、番号ではなく、この
-      // 地物のいずれかの歴史の錨が頂点を持つ位置で判定する。重なりの解決で追加された角と、編集前からその年に同じ
-      // 位置にあった角は含めない。
+      // 形を写した位置だけを隣の境に入れる。国の形の持ち主は年ごとに異なる。
       settleBeforeCommit: (before, finalState) => {
-        const own = before.histories.find((h) => h.featureId === proposal.featureId)?.series.entries ?? [];
-        const spots = own.flatMap(({ anchor }) => [...anchor.snapshot.vertices.byId.values()]);
-        const candidates = [...vertexIdsAtSpots(finalState.histories, proposal.featureId, spots)];
-        return shareVerticesOnBorders(before, finalState, candidates, proposal.anchorTime, proposal.featureId);
+        const { featureId, anchorTime, snapshot } = proposal;
+        const series = before.histories.find(h => h.featureId === featureId)?.series;
+        if (!series || !snapshot.choices.shape) return finalState;
+        const table = anchorEditTable(series, featureId, snapshot.anchorId, { histories: before.histories, calendar });
+        const source = table?.sources[snapshot.choices.shape];
+        if (!source) return finalState;
+        const owner = soleDirectDomainAt(before.histories, featureId, anchorTime, calendar)?.domain.id ?? featureId;
+        const spots = [...source.entry.anchor.snapshot.vertices.byId.values()];
+        const candidates = vertexIdsAtSpots(finalState.histories, owner, spots);
+        return shareVerticesOnBorders(before, finalState, candidates, anchorTime, owner);
       },
     }),
   });
