@@ -51,6 +51,9 @@ import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
+import { RAIL_STRINGS } from '../../src/ui/timeline/rail-strings';
+import { APP_FIELD_STRINGS, PROJECT_FIELD_STRINGS } from '../../src/ui/settings/strings';
+
 import {
   launchApp,
   enterEditMode,
@@ -408,8 +411,8 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
         await page.getByTestId('settings-tab-project').click().catch(() => undefined);
         await shot(page, 'settings-open');
 
-        const minInput = page.locator('input[aria-label*="最小"][aria-label*="ズーム"]').first();
-        const maxInput = page.locator('input[aria-label*="最大"][aria-label*="ズーム"]').first();
+        const minInput = page.locator(`input[aria-label="${PROJECT_FIELD_STRINGS.zoomMin}"]`).first();
+        const maxInput = page.locator(`input[aria-label="${PROJECT_FIELD_STRINGS.zoomMax}"]`).first();
         const haveInputs = (await minInput.count()) > 0 && (await maxInput.count()) > 0;
         // 前提: 欄が押せる。押せないなら別の所見にして、その先の判定は出さない（§5.100）。
         const inputsEnabled = haveInputs && (await minInput.isEnabled().catch(() => false));
@@ -442,16 +445,16 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
           }
 
           // --- POSITIVE: valid clamp + narrow timeline + APP-tab snap distance.
-          const m2 = page.locator('input[aria-label*="最小"][aria-label*="ズーム"]').first();
-          const x2 = page.locator('input[aria-label*="最大"][aria-label*="ズーム"]').first();
+          const m2 = page.locator(`input[aria-label="${PROJECT_FIELD_STRINGS.zoomMin}"]`).first();
+          const x2 = page.locator(`input[aria-label="${PROJECT_FIELD_STRINGS.zoomMax}"]`).first();
           const TIGHT_MIN = 0.5;
           const TIGHT_MAX = 4;
           const typedTight =
             (await fillChecked(m2, String(TIGHT_MIN), 'zoomMin')) &&
             (await fillChecked(x2, String(TIGHT_MAX), 'zoomMax'));
           // Narrow the timeline year range (poke a different field than r1).
-          const minYear = page.locator('input[aria-label*="開始"], input[aria-label*="最小"][aria-label*="年"]').first();
-          const maxYear = page.locator('input[aria-label*="終了"], input[aria-label*="最大"][aria-label*="年"]').first();
+          const minYear = page.locator(`input[aria-label="${PROJECT_FIELD_STRINGS.timelineMinYear}"]`).first();
+          const maxYear = page.locator(`input[aria-label="${PROJECT_FIELD_STRINGS.timelineMaxYear}"]`).first();
           if ((await minYear.count()) > 0) await minYear.fill('-500').catch(() => undefined);
           if ((await maxYear.count()) > 0) await maxYear.fill('2500').catch(() => undefined);
 
@@ -459,7 +462,8 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
           const appTab = page.getByTestId('settings-tab-app');
           if (await appTab.isVisible().catch(() => false)) {
             await appTab.click().catch(() => undefined);
-            const snap = page.locator('input[aria-label*="スナップ"]').first();
+            // 現在の欄は「スナップ」でなく文言表の吸着許容範囲。
+            const snap = page.locator(`input[aria-label="${APP_FIELD_STRINGS.snapDistancePx}"]`).first();
             if ((await snap.count()) > 0) {
               await snap.fill('12').catch(() => undefined);
             }
@@ -489,9 +493,10 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       // =====================================================================
       await returnToViewMode(page);
       const timeBefore = (await diagFields(page)).time;
-      const unitSelect = page.getByRole('combobox', { name: 'ステップ単位' });
-      const back = page.getByRole('button', { name: /前へ戻る/ });
-      const fwd = page.getByRole('button', { name: /後へ進む/ });
+      const unitSelect = page.getByRole('combobox', { name: RAIL_STRINGS.unitAriaLabel });
+      // 従来と同じ送り名の末尾で探す。単位はループで変わる。
+      const back = page.getByRole('button', { name: new RegExp(RAIL_STRINGS.stepBackLabel(1, '').slice(1)) });
+      const fwd = page.getByRole('button', { name: new RegExp(RAIL_STRINGS.stepForwardLabel(1, '').slice(1)) });
 
       for (const unit of ['月', '日'] as const) {
         if (await unitSelect.isVisible().catch(() => false)) {

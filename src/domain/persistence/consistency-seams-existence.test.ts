@@ -80,6 +80,5 @@ it('B324: 600乱数材料、実在する断面だけの年別検査と完全一�
     count+=expected.length;
     expect(detectUnsharedSeams(histories,distinctAnchorTimes(histories,calendar),calendar),'seed '+seed).toEqual(expected);
   }
-  expect(count).toBeGreaterThan(1500);
-  console.log('B324 expected findings',count);
+  expect(count).toBe(7240); // 固定した600材料で、比較対象が減っても緑にならないようにする。
 });

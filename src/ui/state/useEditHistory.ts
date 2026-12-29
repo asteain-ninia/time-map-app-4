@@ -20,14 +20,11 @@ import {
 } from './undo-frame-label';
 import type { Command } from '../../domain/command/index';
 import type { NextTargetPreference } from '../../domain/selection';
-import { timePointYear, type TimePoint } from '../../domain/time/time-point';
+import type { TimePoint } from '../../domain/time/time-point';
 import { getCalendar } from '../../domain/time/calendar';
-import { clampToRange } from '../timeline/time-display';
-import { featureByIdAt } from '../live-lookup';
-import { resolveGoverningSeries } from '../time/governing-series';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import type { PropertyDraftStatusStore } from '../property/draft-status';
-import type { AskBeforeDraftOwnerVanishes } from '../property/draft-vanish-guard';
+import { settingsDraftWouldLose, type AskBeforeDraftOwnerVanishes } from '../property/draft-vanish-guard';
 import { maybeComposeAutoRecolor } from '../coloring/recolor-binding';
 import { RESULT_STRINGS, commandLabelJa } from '../shell/command-result';
 import { type ProcessResult, PROCESS_STATUS } from '../../domain/consistency/index';
@@ -218,22 +215,10 @@ export function useEditHistory({
       );
       if (command === null) return null;
       const prepared = maybeComposeAutoRecolor(command, before.domain, before.currentTime);
-      const time = clampToRange(
-        before.currentTime, timePointYear(next.timelineMinYear), timePointYear(next.timelineMaxYear), calendar,
-      );
-      // 保存すると右サイドバーの入力が失われるか（年が範囲内に収まる・自動配色で
-      // 歴史の錨ができる）。自動配色が動かなければ、設定の変更で地物は変わらない。
-      const losesDraft = (): boolean => {
-        if (draft === null) return false;
-        const projected = prepared === command ? before.domain : prepared.execute(before.domain).state;
-        return draft.wouldLose(
-          featureByIdAt(projected, time, draft.featureId) ?? null,
-          resolveGoverningSeries(projected, draft.featureId, time, calendar)?.series ??
-            projected.histories.find((entry) => entry.featureId === draft.featureId)?.series ?? null,
-          time,
-        );
-      };
-      const needsPropertyConsent = losesDraft();
+      // 設定の適用で右サイドバーの入力が失われるかは、取り消し・やり直しと同じ判定を使う。
+      // 自動配色が動かなければ、設定の変更で地物は変わらない。
+      const projected = draft === null || prepared === command ? before.domain : prepared.execute(before.domain).state;
+      const needsPropertyConsent = settingsDraftWouldLose(draft, projected, next, before.currentTime, calendar);
       let used = false;
       return {
         needsPropertyConsent,
@@ -332,7 +317,7 @@ export function useUndoRedoCommands({
       store.getState().applyUndoRedoResult(history.state, result, preference);
       refreshUndoRedoEnabled();
     };
-    // 入力している地物が居なくなる 1 歩は、当てる前に聞く（B555）。
+    // 入力中の地物が居なくなる（B555）、または範囲補正で入力先が変わる 1 歩は、当てる前に聞く（B1118）。
     const stepAfterAsking = (step: HistoryStep<DomainRoot>, apply: () => void): void => {
       const commit = (): boolean => { apply(); return true; };
       if (!askBeforeDraftOwnerVanishes(step.history.state, commit)) commit();

@@ -93,7 +93,7 @@ import { absentStateText, existenceLabelOf, upcomingEndText } from './existence-
 import { parentNameOf, shownFeatureName } from './derived-values';
 import { originText } from './origin-text';
 import { OriginRow } from './OriginRow';
-import { useModalChannels } from '../a11y/index';
+import { useNamedOverlayRegistry } from '../a11y/index';
 
 import { AnchorSection, type IntervalEditorSignal } from './AnchorSection';
 import type { AnchorStartEditStore } from './anchor-start-edit';
@@ -272,6 +272,8 @@ interface DraftOrigin {
   readonly then?: ((discard: () => void) => boolean | void) | undefined;
   /** 真なら、続ける手が通ったときだけ入力を捨てる（断られたら入力を残す。B423）。 */
   readonly keepDraftIfRefused?: boolean | undefined;
+  /** 範囲を補正する前の確認。取りやめても入力の時点へ移動せず、いまの場所で続ける。 */
+  readonly keepInPlace?: boolean | undefined;
   /** 返事の時点で確認する。偽なら入力を残し、続ける手も走らせない。 */
   readonly validateBeforeDiscard?: (() => boolean) | undefined;
   /** ［元の場所に戻る］と答えたときに走らせる手。 */
@@ -717,7 +719,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    * 変更された欄をすべて返す。
    */
   const lostOnReturn = useMemo(() => {
-    if (pendingDiscard === null) return [];
+    if (pendingDiscard === null || pendingDiscard.keepInPlace) return [];
     const series = anchorLookup.anchorSeriesOf(pendingDiscard.featureId);
     const anchorId = propertyEditorAnchorId(series, pendingDiscard.selectedAnchorId, pendingDiscard.time, calendar);
     return anchorId === draft.interval?.anchorId
@@ -953,7 +955,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    * (13)）。素性欄は「すべての年から削除」の確認と「錨を削除」の確認の 2 つを持つので、真偽値を 2
    * つ OR する形にするとモーダルが増えるたびに書き足しが必要になる。
    */
-  const propertyModals = useModalChannels();
+  const propertyModals = useNamedOverlayRegistry();
   const { onModalChange } = props;
   const propertyModalOpen = propertyModals.anyOpen;
   useLayoutEffect(() => {
@@ -1037,6 +1039,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         ...seed.origin,
         then: proceed,
         keepDraftIfRefused: options?.keepDraftIfRefused,
+        keepInPlace: options?.keepInPlace,
         validateBeforeDiscard: options?.validateBeforeDiscard,
         onKept: options?.onKept,
       });
@@ -1064,6 +1067,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    */
   // 戻り先の時点を引ける口があれば、別の時点でも判定する（B156）。無ければ同じ時点だけ。
   const returnTime = pendingDiscard?.time;
+  // B1122: 不在年でも自分の錨があれば戻れるが、全期間の記録が消えた地物には戻れない。
+  const absentRecordGone = pendingDiscard?.absent === true &&
+    !anchorLookup.anchorSeriesOf(pendingDiscard.featureId)?.entries.length;
   const keepUnavailable =
     pendingDiscard === null || returnTime === undefined || pendingDiscard.absent
       ? false
@@ -1074,15 +1080,16 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           compareNormalizedTime(returnTime, currentTime, calendar) === 0;
   const originOutsideTimeline = returnTime !== undefined &&
     clampToRange(returnTime, timelineMin, timelineMax, calendar) !== returnTime;
-  const keepInPlace = pendingDiscard?.deselectApproval !== undefined;
+  const keepInPlace = pendingDiscard?.deselectApproval !== undefined || pendingDiscard?.keepInPlace === true;
   // 入力途中にプロジェクトを開き直したら、戻り先はもう存在しない（B32）。新しいプロジェクトに同じ
   // id の地物があっても、それは入力していた地物ではない。
   const projectLoadedSinceDraft =
     pendingDiscard !== null && pendingDiscard.projectLoadNonce !== projectLoadNonce;
   const keepUnavailableReason = projectLoadedSinceDraft
     ? PROPERTY_STRINGS.draftDiscardKeepProjectLoaded
-    : keepInPlace ? null : keepUnavailable
-      ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
+    : keepInPlace ? null : absentRecordGone
+      ? PROPERTY_STRINGS.draftDiscardKeepRecordGone
+      : keepUnavailable ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
       : originOutsideTimeline ? PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline : null;
 
   /** 打ちかけを続けるために、打っていた場所へ戻る。 */
@@ -1092,7 +1099,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     // 存続期間の欄を開こうとして年を移した途中なら、開くのもやめる。
     setIntervalEditorSignal(null);
     origin?.onKept?.();
-    if (origin === null || origin.projectLoadNonce !== projectLoadNonce) return;
+    if (origin === null || origin.projectLoadNonce !== projectLoadNonce || origin.keepInPlace) return;
     setResuming(origin);
     if (returnTime === undefined || origin.deselectApproval !== undefined) return;
     (onMoveTime ?? store.getState().setCurrentTime)(returnTime, TIME_CHANGE_SOURCE.AnchorSync, () => {
