@@ -259,7 +259,7 @@ export interface UseAddToolActions {
    * `Ctrl` を押している間）。グリッドへの吸着は切らない
    * ―― 切っているのは「他の地物に吸い寄せられること」だけである。
    *
-   * `reachDeg` は、最初の点を再度押したとみなす近さ（度）。吸着を一時停止している場合は別の点として扱う。
+   * `reachDeg` は、世界を一周した輪のときだけ、最初の点を再度押したとみなす近さ（度）。吸着を一時停止している場合は別の点として扱う。
    * `poleReach` は、面の点を極と読む、地図の端からの近さ（度）。
    */
   placeAt(raw: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number, poleReach?: number): void;
