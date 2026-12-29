@@ -67,6 +67,13 @@ export const MIN_IMAGE_DIMENSION_PX = 2;
  */
 export const MAX_BASE_MAP_IMAGE_BYTES = 64 * 1024 * 1024;
 
+/** デコード後の最大総画素数。補正前の関門と補正後の寸法判定で共有する。 */
+export const MAX_BASE_MAP_IMAGE_PIXELS = 16384 * 8192;
+
+export function fitsBaseMapPixelLimit(widthPx: number, heightPx: number): boolean {
+  return widthPx * heightPx <= MAX_BASE_MAP_IMAGE_PIXELS;
+}
+
 /**
  * 境界検証を通過したベースマップ画像の記述子である（FR-116 / NFR 5.5）。
  * 幅と高さは有限かつ正で、許容範囲内の整数ピクセル値である。
@@ -152,16 +159,23 @@ export function isFormatAdequate(descriptor: ValidatedImageDescriptor): boolean 
  * 2:1 に近い場合に真を返す。目標値からのずれが `MAX_CORRECTABLE_ASPECT_FACTOR` を超える画像は正距
  * 円筒図法の世界地図とは解釈できないため、補正不可とする。
  *
+ * 補正後の総画素数・軸の寸法もデコード可能な範囲に収まる必要がある。
  * ずれは `factor = max(ratio/target, target/ratio)` で対称に測る。
  * そのため 8:1 の横長画像も 1:4 の縦長画像も同じ基準で判定される。
  */
 export function isCorrectable(descriptor: ValidatedImageDescriptor): boolean {
+  return correctionProblem(descriptor) === null;
+}
+
+function correctionProblem(descriptor: ValidatedImageDescriptor):
+  typeof BASEMAP_FALLBACK_REASON.Uncorrectable | typeof BASEMAP_FALLBACK_REASON.CorrectionTooLarge | null {
   const ratio = aspectRatio(descriptor);
-  const factor = Math.max(
-    ratio / EQUIRECTANGULAR_ASPECT,
-    EQUIRECTANGULAR_ASPECT / ratio,
-  );
-  return factor <= MAX_CORRECTABLE_ASPECT_FACTOR;
+  const factor = Math.max(ratio / EQUIRECTANGULAR_ASPECT, EQUIRECTANGULAR_ASPECT / ratio);
+  if (factor > MAX_CORRECTABLE_ASPECT_FACTOR) return BASEMAP_FALLBACK_REASON.Uncorrectable;
+  const dimensions = correctedDimensions(descriptor);
+  return validateImageDescriptor({ ...descriptor, ...dimensions }).ok &&
+    fitsBaseMapPixelLimit(dimensions.widthPx, dimensions.heightPx)
+    ? null : BASEMAP_FALLBACK_REASON.CorrectionTooLarge;
 }
 
 /**
@@ -219,6 +233,8 @@ export const BASEMAP_FALLBACK_REASON = {
   InvalidImage: 'invalidImage',
   /** 縦横比が 2:1 から離れすぎており、正距円筒図法として解釈できない。 */
   Uncorrectable: 'uncorrectable',
+  /** 余白を足した後の寸法がデコードの上限を超える。 */
+  CorrectionTooLarge: 'correctionTooLarge',
 } as const;
 
 export type BasemapFallbackReason =
@@ -282,7 +298,8 @@ export function decideBasemapReplacement(
       registerCopy: true,
     };
   }
-  if (isCorrectable(descriptor)) {
+  const problem = correctionProblem(descriptor);
+  if (problem === null) {
     return {
       outcome: BASEMAP_OUTCOME.CorrectedAndAdopted,
       source: descriptor.source,
@@ -292,7 +309,7 @@ export function decideBasemapReplacement(
   }
   return {
     outcome: BASEMAP_OUTCOME.FallbackToPreset,
-    reason: BASEMAP_FALLBACK_REASON.Uncorrectable,
+    reason: problem,
     registerCopy: false,
   };
 }
