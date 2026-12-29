@@ -14,6 +14,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { APP_FIELD_STRINGS } from '../src/ui/settings/strings';
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
 
 import {
@@ -116,8 +117,8 @@ test.describe('増分 6 — 時刻レールの寸法（設計書 §C.7 / §B.4�
           `窓幅 ${String(width)}px で操作列からこぼれた`,
         ).toEqual([]);
         // **±1 の送り・年入力・再生はどの段でも残る**（§B.4）。
-        await expect(page.getByRole('button', { name: '1年後へ進む' })).toBeVisible();
-        await expect(page.getByLabel('直接ジャンプ 年', { exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(1, RAIL_STRINGS.unitYear) })).toBeVisible();
+        await expect(page.getByLabel(RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle), { exact: true })).toBeVisible();
         await expect(page.getByTestId('timeline-playback')).toBeVisible();
       }
       // **広げたら戻る**（教訓 5.69 の検出: 狭くする側だけ見るとこの欠陥は通る）。
@@ -186,11 +187,11 @@ test.describe('増分 6 — 時刻レールの寸法（設計書 §C.7 / §B.4�
       const width = async (): Promise<number> =>
         Math.round((await page.getByTestId('timeline-playback').boundingBox())!.width);
       const stopped = await width();
-      await page.getByRole('button', { name: '再生' }).click();
-      await expect(page.getByRole('button', { name: '一時停止' })).toBeVisible();
+      await page.getByRole('button', { name: RAIL_STRINGS.playLabel }).click();
+      await expect(page.getByRole('button', { name: RAIL_STRINGS.pauseLabel })).toBeVisible();
       expect(await width(), '再生を押すと再生の区画の幅が変わった').toBe(stopped);
       expect(await overflowingChildren(page, 'rail-controls')).toEqual([]);
-      await page.getByRole('button', { name: '一時停止' }).click();
+      await page.getByRole('button', { name: RAIL_STRINGS.pauseLabel }).click();
     } finally {
       await app.close();
     }
@@ -356,9 +357,9 @@ test.describe('増分 6 — 規模（設計書 §F.2 の受け入れ条件）', 
       await page.locator('[data-testid^="feature-list-item-"]').first().click();
       const before = await railLaneStats(page);
 
-      await page.getByRole('button', { name: '再生' }).click();
+      await page.getByRole('button', { name: RAIL_STRINGS.playLabel }).click();
       await page.waitForTimeout(1200);
-      await page.getByRole('button', { name: '一時停止' }).click();
+      await page.getByRole('button', { name: RAIL_STRINGS.pauseLabel }).click();
 
       const after = await railLaneStats(page);
       expect(after.aggregateCount, '再生で再集計が走った').toBe(before.aggregateCount);
@@ -427,7 +428,7 @@ test.describe('増分 6 — 鍵盤と断り（中身 3・4・7）', () => {
     try {
       await page.getByTestId('map-input-layer').click({ position: { x: 5, y: 5 } });
       await page.keyboard.press('Control+g');
-      const field = page.getByLabel('直接ジャンプ 年', { exact: true });
+      const field = page.getByLabel(RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle), { exact: true });
       await expect(field).toBeFocused();
       await field.fill('1234');
       await field.press('Enter');
@@ -479,15 +480,15 @@ test.describe('増分 6 — 鍵盤と断り（中身 3・4・7）', () => {
     try {
       await page.getByTestId('map-input-layer').click({ position: { x: 5, y: 5 } });
       await page.keyboard.press(' ');
-      await expect(page.getByRole('button', { name: '一時停止' })).toBeVisible();
+      await expect(page.getByRole('button', { name: RAIL_STRINGS.pauseLabel })).toBeVisible();
       await page.keyboard.press(' ');
-      await expect(page.getByRole('button', { name: '再生' })).toBeVisible();
+      await expect(page.getByRole('button', { name: RAIL_STRINGS.playLabel })).toBeVisible();
 
       // ボタンに焦点があるときの空白は **そのボタンが受ける**（1 回で 2 つ起きない）。
       const zoomFit = page.getByTestId('rail-zoom-fit');
       await zoomFit.focus();
       await page.keyboard.press(' ');
-      await expect(page.getByRole('button', { name: '再生' })).toBeVisible();
+      await expect(page.getByRole('button', { name: RAIL_STRINGS.playLabel })).toBeVisible();
     } finally {
       await app.close();
     }
@@ -496,9 +497,9 @@ test.describe('増分 6 — 鍵盤と断り（中身 3・4・7）', () => {
   test('範囲外の年は丸めず、状態行に理由が出る（中身 7）', async () => {
     const { app, page } = await launchApp();
     try {
-      const field = page.getByLabel('直接ジャンプ 年', { exact: true });
+      const field = page.getByLabel(RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle), { exact: true });
       await field.fill('20000');
-      await page.getByRole('button', { name: 'ジャンプ', exact: true }).click();
+      await page.getByRole('button', { name: RAIL_STRINGS.jumpLabel, exact: true }).click();
       await expect(page.getByTestId('timeline-current')).toHaveText('0年');
       await expect(page.getByTestId('statusbar-result')).toContainText(
         RAIL_STRINGS.outOfRange('20000年', '0年', '10000年'),
@@ -533,6 +534,13 @@ test.describe('増分 6 — 地図セルの中の 3 部品（設計書 §B.5 の
       );
       expect(under).toBe('map-input-layer');
 
+      // 横の線と縦の線を、両方描く。
+      const ruleSides = await page.getByTestId('map-scale-bar-rule').evaluate((el) => {
+        const style = getComputedStyle(el);
+        return [style.borderLeftWidth, style.borderBottomWidth].map(parseFloat);
+      });
+      for (const width of ruleSides) expect(width).toBeGreaterThan(1);
+
       // ズームは押せて、実際に倍率が動く（コマンドの登録簿を通る＝メニューと同じ 1 本）。
       const layer = page.getByTestId('map-input-layer');
       const before = Number(await layer.getAttribute('data-zoom'));
@@ -560,7 +568,7 @@ test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3�
         .locator('[data-command="tools.settings"]')
         .click();
       await expect(page.getByTestId('settings-dialog')).toBeVisible();
-      await expect(page.getByLabel('起動時に使い方の案内を表示する')).toBeChecked();
+      await expect(page.getByLabel(APP_FIELD_STRINGS.showFirstRunGuide)).toBeChecked();
     } finally {
       await app.close();
     }
@@ -625,13 +633,51 @@ test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3�
         .click();
       await expect(second.page.getByTestId('settings-dialog')).toBeVisible();
       await second.page.getByTestId('settings-tab-app').click();
-      const box = second.page.getByLabel('起動時に使い方の案内を表示する');
+      const box = second.page.getByLabel(APP_FIELD_STRINGS.showFirstRunGuide);
       await expect(box).not.toBeChecked();
       // **入口として生きている**: 入れ直すと、また出るようになる。
       // （ここで戻しておかないと、同じワーカーの後続のテストにも出なくなる。）
       await box.check();
       await second.page.getByTestId('settings-save').click();
       await expect(second.page.getByTestId('first-run-guide')).toBeVisible();
+    } finally {
+      await second.app.close();
+    }
+  });
+
+  test('B979: 右サイドバーの境界は、次の起動でも同じ位置にあり、低い窓では入る高さに縮む', { annotation: FRESH_LAUNCH }, async () => {
+    const listHeight = async (page: Page): Promise<number> =>
+      (await page.getByTestId('sidebar-panel-list').boundingBox())!.height;
+    let moved = 0;
+    const first = await launchApp();
+    try {
+      await resizeWindow(first.page, 1600, 1000);
+      const before = await listHeight(first.page);
+      const splitter = (await first.page.getByTestId('sidebar-splitter').boundingBox())!;
+      const x = splitter.x + splitter.width / 2;
+      const y = splitter.y + splitter.height / 2;
+      await first.page.mouse.move(x, y);
+      await first.page.mouse.down();
+      await first.page.mouse.move(x, y - 80, { steps: 4 });
+      await first.page.mouse.up();
+      await expect.poll(() => listHeight(first.page)).toBeLessThan(before - 70);
+      moved = await listHeight(first.page);
+    } finally {
+      await first.app.close();
+    }
+
+    const second = await launchApp({ keepSidebarSplit: true });
+    try {
+      await resizeWindow(second.page, 1600, 1000);
+      await expect.poll(async () => Math.abs((await listHeight(second.page)) - moved)).toBeLessThanOrEqual(1);
+      await resizeWindow(second.page, 1600, 600);
+      const sidebar = (await second.page.getByTestId('sidebar').boundingBox())!;
+      const properties = (await second.page.getByTestId('sidebar-panel-properties').boundingBox())!;
+      expect(await listHeight(second.page)).toBeLessThan(moved);
+      expect(properties.y + properties.height).toBeLessThanOrEqual(sidebar.y + sidebar.height + 1);
+      // 窓を戻すと、決めた位置に戻る。
+      await resizeWindow(second.page, 1600, 1000);
+      await expect.poll(async () => Math.abs((await listHeight(second.page)) - moved)).toBeLessThanOrEqual(1);
     } finally {
       await second.app.close();
     }
@@ -916,7 +962,7 @@ test.describe('増分 6 の手直し — 地図の 3 部品・目盛り・読み
     const { app, page } = await launchApp();
     try {
       await jumpToYear(page, 1200);
-      await page.getByLabel('時間軸スライダー').focus();
+      await page.getByLabel(RAIL_STRINGS.sliderLabel).focus();
       await page.keyboard.press('ArrowRight');
       await expect(page.getByTestId('timeline-current')).toContainText('1201年');
       await page.keyboard.press('ArrowLeft');

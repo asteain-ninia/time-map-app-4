@@ -4,7 +4,8 @@
 
 import { effectiveEnd, resolveAt, withEntrySnapshot } from '../domain/anchor-series';
 import { finishProcessSteps, type Conflict, type Resolution, type ResolutionRow } from '../domain/consistency/index';
-import { asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../domain/ids';
+import { asRingId, asVertexId, stringTupleKey, type FeatureId, type RingId, type VertexId } from '../domain/ids';
+import { keepsLongitudeFrame, type VertexRun } from '../domain/geo/long-edge';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { reshapeInOwnHistory } from '../domain/editing/anchor-write';
 import { findHistoryIn } from '../domain/editing/containing-history';
@@ -54,6 +55,7 @@ import {
 import { subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import { withoutPassingPoints, worldAreaOfPlanar } from '../domain/world-ring/world-land';
 import { normalizedWorldAreaSteps } from '../domain/world-ring/world-area-ops';
+import { prepareGroupedLandCuts, type GroupedLandCuts } from '../domain/world-ring/grouped-subtraction';
 import { locateInWorldArea, WORLD_RING_KIND } from '../domain/world-ring/world-ring';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
@@ -72,7 +74,7 @@ import { liesMidEdge } from '../domain/knife/split-geometry';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { FollowedRingChecks } from './followed-ring-checks';
-import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
+import { ringShapeViolationsIntroduced, type JoinedRingAt } from './ring-hierarchy-gate';
 import { vertexNamesOver } from '../domain/snap-mark';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 
@@ -104,6 +106,12 @@ function endsOf(adjust: LeafFeature, store: VertexStore, prior: readonly PriorRi
     }
   });
   return ends;
+}
+
+/** 削って土地を検算した輪の並びと、その年。 */
+interface JoinedRing {
+  readonly at: TimePoint;
+  readonly run: VertexRun<VertexId>;
 }
 
 /** 元の輪と同じ周で削った輪の経度を読む。途中の頂点が残ればそこで合わせ、無ければ輪の中央で合わせる。 */
@@ -417,7 +425,11 @@ export function applyResolutionAt(
   followedRings: FollowedRingChecks = new FollowedRingChecks(calendar),
 ): ((state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => DomainRoot | undefined) & {
   readonly steps: (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => TrimSteps;
+  readonly joinedRingAt: JoinedRingAt;
 } {
+  // 別の年の切り口を辺へ入れると頂点列は作り直される。検算した輪は、地物と輪の番号で引き、年ごとに覚える。
+  const joinedRings = new Map<string, Map<number, JoinedRing>>();
+  const joinedOf = (id: FeatureId, ring: string) => joinedRings.get(stringTupleKey([id, ring]));
   const nextVertexId = access.nextVertexId;
   const nextRingId = access.nextRingId;
   const later = new LaterBodies(calendar);
@@ -453,6 +465,9 @@ export function applyResolutionAt(
     let bordered = state;
     const sharedBorders = sharedWithLaterFaces(priorities);
     const pairs: { dragged: VertexId; target: VertexId }[] = [];
+    const grouped = priorities.length < 8 ? undefined : yield* prepareGroupedLandCuts(
+      landOfShape(original.shape, store), priorities.map((priority) => landOfShape(priority.shape, store)),
+    );
     // 途中の輪には最後には残らない辺や角がある。同じ年の引き算が全部済んでから、まとめて追従させる。
     for (const priority of priorities) {
       yield;
@@ -475,7 +490,7 @@ export function applyResolutionAt(
       // （`snapWeldedCorners`）と、削った面の角を優先した面に入れる処理（`shareTrimmedCorners`）も、同じときに共有をやめる
       // （技術方針 §6.13）。存続期間の編集の確定は輪の検査を通らないので、ここで見る。
       yield;
-      const { restorable, subtracted } = yield* subtractKept(adjust, adjustArea, vertices, priority, priorityArea, store, withheld);
+      const { restorable, subtracted } = yield* subtractKept(adjust, adjustArea, vertices, priority, priorityArea, store, withheld, grouped);
       if (subtracted.kind === 'empty') {
         // 全域を失う年だけを切り落とす。止める年、次の錨の始まり、その錨の効く終わり、次の切れ目（優先した面の形が
         // 次に変わる年）のうち、最も早い年まで存在を消し、それより新しい記録は残す。次の切れ目で、面は切る前の形で
@@ -550,6 +565,21 @@ export function applyResolutionAt(
     // 面が存在しなければ断る。
     const histories = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(trimmed), bodies, calendar);
     if (histories === undefined) return undefined;
+    // 東西の端をつないだ片は、元の輪の切れ目を通らない。全部引いて土地を検算した並びを、追従による移動の比較元にする。
+    const originals = new Map(original.shape.rings.map((ring) => [ring.id, ring]));
+    for (const ring of trimmed.shape.rings) {
+      if (ring.circlingSide !== undefined) continue;
+      const joined = joinedOf(adjustId, ring.id) ?? new Map<number, JoinedRing>();
+      const ids = ring.vertexIds;
+      const run = { ids, coordinates: ids.map((id) => getVertex(vertices, id)!.coordinate) };
+      if (!joined.has(timeKeyOf(time))) {
+        const old = originals.get(ring.id);
+        if (old === undefined || old.circlingSide !== undefined) continue;
+        const before = { ids: old.vertexIds, coordinates: old.vertexIds.map((id) => getVertex(store, id)!.coordinate) };
+        if (keepsLongitudeFrame(before, run)) continue;
+      }
+      joinedRings.set(stringTupleKey([adjustId, ring.id]), joined.set(timeKeyOf(time), { at: time, run }));
+    }
     // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
     const written: DomainRoot = { ...state, histories };
     const followed = followCitedVerticesAt(state, written, adjustId, time, calendar, later);
@@ -754,10 +784,18 @@ export function applyResolutionAt(
     }
     return yield* apply();
   };
+  const joinedRingAt: JoinedRingAt = (id, at, ring) => {
+    let latest: JoinedRing | undefined;
+    for (const joined of joinedOf(id, ring)?.values() ?? []) {
+      if (compareTime(joined.at, at, calendar) > 0) continue;
+      if (latest === undefined || compareTime(joined.at, latest.at, calendar) > 0) latest = joined;
+    }
+    return latest === undefined ? undefined : { run: latest.run, carried: compareTime(latest.at, at, calendar) !== 0 };
+  };
   return Object.assign(
     (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) =>
       finishProcessSteps(steps(state, conflict, resolution, rows)),
-    { steps },
+    { steps, joinedRingAt },
   );
 }
 
@@ -845,6 +883,7 @@ function* subtractKept(
   keptArea: Land,
   keptStore: VertexStore,
   withheld: ReadonlySet<VertexId>,
+  grouped?: GroupedLandCuts,
 ): Generator<void, { readonly restorable: readonly Vertex[]; readonly subtracted: LandResult }, void> {
   const off = offRings(referencedVertexBodies(kept, keptStore), adjust, adjustStore);
   const restorable = off.provenance.filter((v) => !withheld.has(v.id));
@@ -870,7 +909,7 @@ function* subtractKept(
     return { restorable, subtracted: { kind: 'ok', land } };
   }
   // 一周の輪が関わる計算は、両方の面の一直線上の頂点を全部戻す。戻さないと決めた点と、外から触れているだけの点を除く。
-  const cut = yield* subtractLandSteps(adjustArea, keptArea, []);
+  const cut = grouped?.next(adjustArea, keptArea) ?? (yield* subtractLandSteps(adjustArea, keptArea, []));
   if (cut.kind !== 'ok' || cut.land.kind === 'planar') return { restorable, subtracted: cut };
   const shape = withoutPassingPoints(cut.land.shape, [...adjustPoints, ...restorable.map((v) => v.coordinate)]);
   return { restorable, subtracted: { kind: 'ok', land: { kind: 'world', shape } } };
@@ -1022,6 +1061,7 @@ function* coveredTogetherAt(
   /** `start` 番目から順に引いて、全部覆われるか。どの始め方でも必ず残ると分かれば `'left'`。 */
   const coveredFrom = function* (start: number): Generator<void, boolean | 'left', void> {
     let rest: TrialFace = { feature: adjust, store: vertices, area };
+    const grouped = start === 0 ? yield* prepareGroupedLandCuts(area, others.map((kept) => kept.area)) : undefined;
     let remaining = total(others.map((kept) => kept.deg2));
     for (let i = 0; i < others.length; i += 1) {
       if (proof?.surelyLeft(rest.area, remaining) === true) return 'left';
@@ -1029,7 +1069,7 @@ function* coveredTogetherAt(
       const kept = others[(start + i) % others.length]!;
       remaining -= kept.deg2;
       if (!meets(rest.area, kept.feature.id, kept.area)) continue;
-      const { subtracted } = yield* subtractKept(rest.feature, rest.area, rest.store, kept.feature, kept.area, vertices, withheld);
+      const { subtracted } = yield* subtractKept(rest.feature, rest.area, rest.store, kept.feature, kept.area, vertices, withheld, grouped);
       if (subtracted.kind === 'empty') return true;
       const left = subtracted.kind === 'ok' ? yield* trialFace(adjust, subtracted.land) : undefined;
       if (left === undefined) return false;

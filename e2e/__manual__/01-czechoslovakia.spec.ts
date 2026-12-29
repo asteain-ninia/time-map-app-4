@@ -23,17 +23,18 @@ import { asFeatureId } from '../../src/domain/ids';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
 import { recordScenario } from './recorder';
 import {
-  childIdsAtYear,
+  childIdsAtTime,
   expectSampleFileClean,
-  featuresAtYear,
+  featuresAtTime,
   openSample,
   publishSampleFiles,
   readSavedSample,
   setListHeight,
-  topLevelIdsAtYear,
-  yearDigest,
+  topLevelIdsAtTime,
+  timeDigest,
 } from './sample';
-import { saveAsFromMenu, stepYear, unlockEditing, yearText } from './steps';
+import { saveAsFromMenu, stepYear, unlockEditing } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '01-czechoslovakia';
 const SAVED_FILE = '01-czechoslovakia-1993.gimoza';
@@ -94,11 +95,11 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(1000);
     const endHere = page.getByTestId('end-here');
     await ctx.scrollUntilVisible(endHere, page.getByTestId('property-panel-body'), { label: '選んだ地物の欄を巻く' });
-    await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(yearText(AFTER)));
+    await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(whenText(AFTER)));
     await ctx.pause(600);
     await ctx.click(endHere, { label: '終わったことにする' });
     const board = page.getByTestId('end-here-impact');
-    await expect(board).toContainText(PROPERTY_STRINGS.endHereImpactTitle(CZECHOSLOVAKIA_NAME, yearText(AFTER)));
+    await expect(board).toContainText(PROPERTY_STRINGS.endHereImpactTitle(CZECHOSLOVAKIA_NAME, whenText(AFTER)));
     await expect(page.getByTestId('end-here-impact-promoted')).toContainText(
       PROPERTY_STRINGS.endHereImpactPromoted(2, `${CZECH_NAME}・${SLOVAKIA_NAME}`, 'この年'),
     );
@@ -106,7 +107,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.click(page.getByTestId('end-here-impact-confirm'), { label: '確認の板で答える' });
     await expect(board).toHaveCount(0);
     await expect(page.getByTestId('statusbar-result')).toContainText(
-      PROPERTY_STRINGS.endHereDone(CZECHOSLOVAKIA_NAME, yearText(AFTER)),
+      PROPERTY_STRINGS.endHereDone(CZECHOSLOVAKIA_NAME, whenText(AFTER)),
     );
     await ctx.pause(1500);
 
@@ -148,20 +149,20 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(AFTER));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(AFTER));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査）。
     expectSampleFileClean(report);
     // チェコスロバキアは 1992 年に居て、1993 年から居ない（1993 年に終わった）。
-    const ids = (year: number) => featuresAtYear(saved, year).map((f) => String(f.id));
+    const ids = (year: number) => featuresAtTime(saved, year).map((f) => String(f.id));
     expect(ids(BEFORE)).toContain(CZECHOSLOVAKIA);
     expect(ids(AFTER)).not.toContain(CZECHOSLOVAKIA);
     expect(ids(2000), '終わった後に戻っていない').not.toContain(CZECHOSLOVAKIA);
     // 1993 年はチェコとスロバキアが最上位。
-    expect(topLevelIdsAtYear(saved, AFTER)).toEqual([CZECH, SLOVAKIA].sort());
+    expect(topLevelIdsAtTime(saved, AFTER)).toEqual([CZECH, SLOVAKIA].sort());
     // 1992 年は元のまま（2 つはチェコスロバキアの下にあり、年の姿が始まりのファイルと同じ）。
-    expect(childIdsAtYear(saved, BEFORE, CZECHOSLOVAKIA)).toEqual([CZECH, SLOVAKIA].sort());
-    expect(yearDigest(saved, BEFORE), `${yearText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, BEFORE));
+    expect(childIdsAtTime(saved, BEFORE, CZECHOSLOVAKIA)).toEqual([CZECH, SLOVAKIA].sort());
+    expect(timeDigest(saved, BEFORE), `${whenText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, BEFORE));
   },
   // 通った回だけ、前後のファイルを manual/out/01-czechoslovakia.gimoza と 01-czechoslovakia-after.gimoza に写す。
   publish: (files) => {

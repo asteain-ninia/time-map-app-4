@@ -41,6 +41,7 @@ export function appSettingsFromPrefs(prefs: AppPrefs): AppSettings {
     showConflictGuide: prefs.showConflictGuide,
     showFirstRunGuide: prefs.showFirstRunGuide,
     fitNamesToArea: prefs.fitNamesToArea,
+    sidebarListHeight: prefs.sidebarListHeight,
   };
 }
 
@@ -54,6 +55,7 @@ export function appPrefsPatchOf(settings: AppSettings): Pick<AppPrefs, AppSettin
     showConflictGuide: settings.showConflictGuide,
     showFirstRunGuide: settings.showFirstRunGuide,
     fitNamesToArea: settings.fitNamesToArea,
+    sidebarListHeight: settings.sidebarListHeight,
   };
 }
 

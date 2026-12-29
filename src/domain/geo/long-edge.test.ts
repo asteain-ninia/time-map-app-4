@@ -13,6 +13,7 @@ import {
   restoreDroppedPointsAcross,
   ringCirclesWorld,
   subdivideLongEdges,
+  keepsLongitudeFrame,
 } from './long-edge';
 
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
@@ -181,5 +182,74 @@ describe('closingEdgeCirclesWorld / ringCirclesWorld（B660）', () => {
     ['頂点が 2 つの列', [[0, 0], [200, 0]]],
   ] as const)('保存されている輪: %s は世界を一周しない', (_name, points) => {
     expect(ringCirclesWorld(at(points))).toBe(false);
+  });
+});
+
+describe('keepsLongitudeFrame', () => {
+  // 東西の端まで届く帯。a〜e が北の辺、f〜j が南の辺で、a と e、f と j は同じ場所にある。
+  const band = {
+    ids: [...'abcdefghij'],
+    coordinates: ([[-180, -70], [-90, -70], [0, -70], [90, -70], [-180, -70], [-180, -90], [90, -90], [0, -90], [-90, -90], [-180, -90]] as const)
+      .map(([lon, lat]) => createCoordinate(lon, lat)),
+  };
+  const pick = (ids: string) => ({ ids: [...ids], coordinates: [...ids].map((id) => band.coordinates[band.ids.indexOf(id)] ?? createCoordinate(170, -75)) });
+
+  it.each([
+    ['始点だけを替えた輪', 'fghijabcde', true],
+    ['帯の途中を削った輪', 'bcdghi', true],
+    ['切れ目をまたいでつないだ輪', 'dexbig', false],
+    ['残った頂点が 1 つの輪', 'bxyz', false],
+    ['残った頂点が無い輪', 'xyz', false],
+  ])('%s', (_name, ids, expected) => {
+    expect(keepsLongitudeFrame(band, pick(ids))).toBe(expected);
+  });
+
+  it('動かして番号の替わった頂点は、前の番号と動かした経度の量で突き合わせる', () => {
+    const renamed = (movedLonDeg: number, ids: string) => ({
+      ids: [...ids].map((id) => `${id}2`),
+      coordinates: pick(ids).coordinates.map(({ lon, lat }) => createCoordinate(((lon + movedLonDeg + 540) % 360) - 180, lat)),
+    });
+    const previousIdOf = new Map(band.ids.map((id) => [`${id}2`, id]));
+    expect(keepsLongitudeFrame(band, renamed(0, 'abcdefghij'))).toBe(false);
+    for (const movedLonDeg of [0, 100, 180, 200, -200]) {
+      expect(keepsLongitudeFrame(band, renamed(movedLonDeg, 'abcdefghij'), { previousIdOf, movedLonDeg })).toBe(true);
+      expect(keepsLongitudeFrame(band, renamed(movedLonDeg, 'dexbig'), { previousIdOf, movedLonDeg })).toBe(false);
+    }
+  });
+
+  it.each([
+    ['動かした点が、残った点に対して半周より多く東へ離れた輪', 0, 200, false],
+    ['動かした点が、残った点の西から東へ移った輪', -100, 200, true],
+  ])('動かした量を引いて比べる: %s', (_name, lon, movedLonDeg, expected) => {
+    const run = (q: string, west: number) => ({
+      ids: ['p', q, 'r'],
+      coordinates: [createCoordinate(0, 0), createCoordinate(((west + 540) % 360) - 180, 0), createCoordinate(0, 10)],
+    });
+    const hints = { previousIdOf: new Map([['q2', 'q']]), movedLonDeg };
+    expect(keepsLongitudeFrame(run('q', lon + (expected ? 0 : 100)), run('q2', lon + (expected ? 0 : 100) + movedLonDeg), hints)).toBe(expected);
+  });
+
+  it('吸着して番号の替わった頂点は、離した座標にあるときだけ、掴んだ頂点として突き合わせる', () => {
+    // 切れ目の西の端の a を掴んで t に吸着させ、東の端の側（d・e）とつないだ輪。
+    const after = { ids: ['d', 'e', 'x', 't'], coordinates: pick('dexa').coordinates };
+    const landing = after.coordinates[3]!;
+    expect(keepsLongitudeFrame(band, after)).toBe(true);
+    expect(keepsLongitudeFrame(band, after, { snapped: { id: 't', previousId: 'a', landing } })).toBe(false);
+    expect(keepsLongitudeFrame(band, after, { snapped: { id: 't', previousId: 'a', landing: createCoordinate(landing.lon, -60) } })).toBe(true);
+  });
+
+  it('吸着先の面では、掴んだ頂点の前の番号が輪に無いので、吸着先の頂点を元の番号のまま突き合わせる', () => {
+    const after = pick('abxyz');
+    const snapped = { id: 'a', previousId: 'q', landing: after.coordinates[0]! };
+    expect(keepsLongitudeFrame(band, after, { snapped, movedLonDeg: 200 })).toBe(true);
+  });
+
+  it('吸着した頂点も、動かした経度の量を引いて突き合わせる', () => {
+    const at = (lon: number, lat: number) => createCoordinate(((lon + 540) % 360) - 180, lat);
+    const before = { ids: ['a', 'b', 'c'], coordinates: [at(-100, 0), at(-90, 0), at(-90, 10)] };
+    const after = { ids: ['t', 'b2', 'c2'], coordinates: [at(100, 0), at(110, 0), at(110, 10)] };
+    const previousIdOf = new Map([['b2', 'b'], ['c2', 'c']]);
+    const snapped = { id: 't', previousId: 'a', landing: after.coordinates[0]! };
+    expect(keepsLongitudeFrame(before, after, { previousIdOf, snapped, movedLonDeg: 200 })).toBe(true);
   });
 });
