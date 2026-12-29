@@ -949,6 +949,11 @@ function insertIntoDividedEdges(
   // 隣が a–b の一部しか持たない場合も、同じ区間の両側に同じ頂点を入れる。面を調べる順にはよらない。
   const cutKey = ({ p, q, vertex }: DividedEdge) => stringTupleKey([...[String(p), String(q)].sort(), String(vertex.id)]);
   const straightCuts = new Set<string>();
+  const pairKey = (p: VertexId, q: VertexId): string => stringTupleKey([String(p), String(q)].sort());
+  /** 分ける辺（両端の頂点の組）。 */
+  const pairs = new Set<string>();
+  /** a–b をそのまま引く面と、まっすぐ分けて引く面。 */
+  const first = new Set(holders);
   let found = new Set(holders);
   const dividedIn = (feature: Feature, snap: AnchorSnapshot, start: TimePoint, mode: 'straight' | 'holder'): readonly DividedEdge[] => {
     const store = snap.vertices;
@@ -976,7 +981,9 @@ function insertIntoDividedEdges(
           const edge = { p: p.id, q: q.id, vertex };
           const close = almostSameSpot(vertex, p) || almostSameSpot(vertex, q);
           if (mode === 'holder' && close && !straightCuts.has(cutKey(edge))) continue;
-          if ((mode === 'straight' || close || exactOnly) && !isStrictEdgeSubdivision(p.coordinate, q.coordinate, [vertex.coordinate])) continue;
+          // 区間を共有する相手として見つかった隣の、別の年の辺は、形を変えずに入るときだけ分ける。
+          const own = first.has(feature.id) || pairs.has(pairKey(p.id, q.id));
+          if ((mode === 'straight' || close || exactOnly || !own) && !isStrictEdgeSubdivision(p.coordinate, q.coordinate, [vertex.coordinate])) continue;
           if (!liesAlong(vertex, p, q, whole.way)) continue;
           out.push(edge);
         }
@@ -994,6 +1001,7 @@ function insertIntoDividedEdges(
       for (const cut of dividedIn(f, snap, start, 'straight')) {
         straightCuts.add(cutKey(cut));
         found.add(f.id);
+        first.add(f.id);
       }
     }
   }
@@ -1001,7 +1009,6 @@ function insertIntoDividedEdges(
   // a–b をそのまま引く面とまっすぐ分けて引く面から始める。隣も全ての年を調べる番になってから owners に入れる。
   const owners = new Set<FeatureId>();
   const divided = new Map<AnchorSnapshot, DividedEdge[]>();
-  const pairs = new Set<string>();
   while (found.size > 0) {
     for (const id of found) owners.add(id);
     const fresh: DividedEdge[] = [];
@@ -1013,7 +1020,7 @@ function insertIntoDividedEdges(
         if (!found.has(f.id) || !takes(f)) continue;
         for (const edge of dividedIn(f, snap, start, 'holder')) {
           divided.set(snap, [...(divided.get(snap) ?? []), edge]);
-          const key = stringTupleKey([String(edge.p), String(edge.q)].sort());
+          const key = pairKey(edge.p, edge.q);
           if (!pairs.has(key)) fresh.push(edge);
           pairs.add(key);
         }

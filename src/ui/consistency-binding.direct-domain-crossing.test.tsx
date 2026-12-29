@@ -533,6 +533,32 @@ describe('直轄領と下位領域の境の途中に、前からある角が乗�
     expect(areaAt(saved, C, 1700)).toBeCloseTo(16, 10);
   });
 
+  it.each([0, 1, 2])('隣がより古い年に一周する輪を持っていても、国の角はどの年にも入る（輪の始まり %i）', (turn) => {
+    const cap = [['w0', 60, 0], ['w1', 180, 0], ['w2', -60, 0]] as const;
+    const ringed = faceWithIds('N', [...cap.slice(turn), ...cap.slice(0, turn)], 900);
+    const N900 = { ...ringed, feature: withLeafShape(ringed.feature, createShape([
+      createTerritoryRing(asRingId('r-N'), ringed.vertices.map((v) => v.id), undefined, 'north')])) };
+    const merge = (owner: string, pieces: readonly (readonly [number, number | undefined, Face])[]): FeatureHistory => ({
+      featureId: asFeatureId(owner),
+      series: { entries: pieces.map(([year, end, piece]) => createAnchorEntry(
+        createAnchor(asAnchorId(`a-${owner}-${String(year)}`), { features: [piece.feature], vertices: createVertexStore(piece.vertices) }),
+        Y(year), end === undefined ? undefined : Y(end))) },
+    });
+    const root = project([
+      history('P', 1500, face('P', [[0, 0], [10, 10], [-10, 10]], 1500)),
+      merge('N', [[900, 1000, N900], [1000, 1500, faceWithIds('N', [['w2', -10, 0], ['c1', 4, 0], ['n3', 4, 5], ['n4', -10, 5]], 1000)]]),
+      merge('C', [
+        [1000, 1500, faceWithIds('C', [['c3', -10, -5], ['c4', 10, -5], ['w0', 10, 0], ['c1', 4, 0], ['w2', -10, 0]], 1000)],
+        [1500, undefined, faceWithIds('C', [['c3', -10, -5], ['c4', 10, -5], ['w0', 10, 0], ['w2', -10, 0]], 1500)],
+      ]),
+    ]);
+    const saved = manifestToProject(serialize(reparentUnder(root, [C], P, 1700)));
+    expect(cited(saved, C, 1700)).toContain('p0@0,0');
+    for (const id of [C, asFeatureId('N')]) expect(cited(saved, id, 1000)).toContain('p0@0,0');
+    expect(seams(saved)).toEqual([]);
+    expect(loadIssues(saved)).toEqual([]);
+  });
+
   it('国の角に接する下位領域を追加しても面積は変わらず、開き直しても角を共有する', () => {
     const root = project([history('P', 1600, face('P', box(0, 10, 0, 10), 1600))]);
     const child = face('C', [[8, -2], [14, -4], [12, 2]], 1700, P);
