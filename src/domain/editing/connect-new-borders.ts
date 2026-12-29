@@ -284,7 +284,12 @@ export function followHoldersByYear(
         const here = shared.get(id);
         if (here === undefined && cited.has(id) && droppable.has(id)) next = withoutCollinear(next, faceId, id);
         if (here === undefined || cited.has(id)) continue;
-        entering.push({ body: here.find((p) => p.faces.length > 0)!.body, neighbours: here.flatMap((p) => p.faces.flatMap((f) => f.neighbours)) });
+        const faces = here.flatMap((p) => p.faces);
+        entering.push({
+          body: here.find((p) => p.faces.length > 0)!.body,
+          neighbours: faces.flatMap((f) => f.neighbours),
+          exactContact: faces.some((f) => f.directDomain),
+        });
       }
       const together = entering.length < 2 ? undefined : insertTogether(next, faceId, entering, (f) => f.id === faceId);
       return together?.snap ?? entering.reduce((s, v) => insertInto(s, faceId, v), next);
@@ -422,10 +427,10 @@ function wasLooseAt(old: FeatureHistory | undefined, body: Vertex, t: TimePoint,
   return features.filter(isArea).some((f) => f.id === old.featureId && f.shape.rings.some((r) => borderEdgeUnder(body, [], r, vertices) >= 0));
 }
 
-function insertInto(snap: AnchorSnapshot, faceId: FeatureId, { body, neighbours }: MidEdgeVertex): AnchorSnapshot {
+function insertInto(snap: AnchorSnapshot, faceId: FeatureId, { body, neighbours, exactContact }: MidEdgeVertex): AnchorSnapshot {
   const face = faceIn(snap, faceId)!;
   for (const ring of face.shape.rings) {
-    const i = borderEdgeUnder(body, neighbours, ring, snap.vertices);
+    const i = borderEdgeUnder(body, neighbours, ring, snap.vertices, undefined, exactContact);
     if (i < 0) continue;
     const way = wayOfShortRingEdge(ring, i, snap.vertices);
     // 1〜2 点で世界を一周する輪は、頂点を足すと半周以上の辺が残る。分割点は面ごとに決まらないため、

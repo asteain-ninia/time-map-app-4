@@ -347,6 +347,34 @@ describe('重なりの解決の後に残る第三の面', () => {
     expect(issues(after)).toEqual([]);
   });
 
+  it('分かれた辺の一部を共有する子が、別の年に持つ長い辺にも切り口を入れる', () => {
+    const a: Pt = ['a', 10, 0];
+    const n: Pt = ['n', 10, 8];
+    const east: readonly Pt[] = [a, ['d1', 20, 0], ['d2', 20, 10], ['b', 10, 10]];
+    const domain = (year: number, ring: readonly Pt[]): EntrySpec => ({
+      year, vertices: verts(ring), features: [leafOf('D', ring.map(([id]) => id), { parent: 'P', directDomain: true })],
+    });
+    const west: readonly Pt[] = [['c0', 0, 0], a, n, ['c3', 0, 8]];
+    const root = project([
+      hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
+      hist('D', [domain(1000, [...east, n]), domain(1500, east)]),
+      hist('C', [
+        { ...rec('C', 900, box('c', 0, 0, 10, 9)), end: 1000 },
+        { year: 1000, end: 1500, vertices: verts(west), features: [leafOf('C', west.map(([id]) => id), { parent: 'P' })] },
+      ]),
+    ]);
+    const after = add(root, 'X', 1500, box('x', 2, 4, 15, 6), ['P', 'D', 'X']);
+    const cuts = at(after, 'X', 1500).filter((v) => /@10,[46]$/.test(v));
+    expect(cuts).toHaveLength(2);
+    const saved = reopen(after);
+    for (const [id, year] of [['D', 1000], ['C', 1000], ['C', 900]] as const) {
+      expect(at(saved, id, year)).toEqual(expect.arrayContaining(cuts));
+      expect(areaX2(saved, id, year)).toBe(areaX2(root, id, year));
+      expect(starts(saved, id)).toEqual(starts(root, id));
+    }
+    sound(after);
+  });
+
   it.each(['全体', '南側', '全体から南側'])('直轄領と子が 1 目盛り隣に頂点を持つ年にも、切り口を両方に入れる（%s）', (span) => {
     const edge: readonly Pt[] = [['a', 10, 0], ['b', 10, 10]];
     const near: Pt = ['n', 10, 4.0000001];

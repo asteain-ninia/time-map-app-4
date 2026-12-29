@@ -26,7 +26,7 @@ import {
 } from '../domain/consistency/index';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createIdGeneratorState } from '../domain/id-generator';
-import { createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../domain/feature';
+import { createLeafFeature, isDirectDomainLeaf, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { alignMultiPolygon } from '../domain/geo/index';
 import { buildForest } from '../domain/hierarchy/forest';
 import { resolveFeatureArea } from '../domain/hierarchy/resolve-shape';
@@ -487,6 +487,52 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
 });
 
 describe('直轄領と下位領域の境の途中に、前からある角が乗る（B729）', () => {
+  it.each([1, 2, 3])('所属変更で、別の領土が %i 頂点で一周しても三角形の辺に国の角を入れる', (count) => {
+    const child = face('C', [[8, -2], [14, -4], [12, 2]], 1600);
+    const cap = [-120, 0, 120].slice(0, count).map((lon, i) => createVertex(asVertexId(`n${String(i)}`), { lon, lat: 60 }));
+    const ring = createTerritoryRing(asRingId('cap'), cap.map((v) => v.id), undefined, 'north');
+    const root = project([
+      history('P', 1600, face('P', box(0, 10, 0, 10), 1600)),
+      history('C', 1600, {
+        feature: withLeafShape(child.feature, createShape([...child.feature.shape.rings, ring])),
+        vertices: [...child.vertices, ...cap],
+      }),
+    ]);
+    const saved = manifestToProject(serialize(reparentUnder(root, [C], P, 1700)));
+    expect(cited(saved, C, 1700)).toEqual(['c0@8,-2', 'c1@14,-4', 'c2@12,2', 'p1@10,0', ...cited(root, C, 1600).slice(-count)]);
+    const moved = at(saved, 1700).find((f) => f.id === C);
+    expect(moved?.kind === 'leaf' && moved.shape.rings[1]).toEqual(ring);
+    expect(seams(saved)).toEqual([]);
+    expect(loadIssues(saved)).toEqual([]);
+  });
+
+  it('国の角から 1 目盛り離れた下位領域は、追加を確定して開き直しても辺が曲がらない', () => {
+    const root = project([history('P', 1600, face('P', box(0, 10, 0, 10), 1600))]);
+    const child = face('C', [[8, -2.0000001], [14, -4], [12, 1.9999999]], 1700, P);
+    const result = createLiveAddBinding(access(root)).startProcess(
+      createEditProposal(C, Y(1700), { ...child, sharedCandidateIds: new Map<never, never>() }),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(result.command.undo(result.state).state).toStrictEqual(root);
+    for (const state of [result.state, manifestToProject(serialize(result.state))]) {
+      expect(areaAt(state, C, 1700)).toBeCloseTo(15.9999998, 10);
+      expect(cited(state, C, 1700)).toEqual(['c0@8,-2.0000001', 'c1@14,-4', 'c2@12,1.9999999']);
+      expect(areaAt(state, directDomainId(state), 1700)).toBe(100);
+    }
+  });
+
+  it('隣の角も同時に調べるときは、辺に乗る隣の角だけを入れ、辺から外れる国の角は入れない', () => {
+    const root = project([
+      history('P', 1600, face('P', box(0, 10, 0, 10), 1600)),
+      history('N', 1600, face('N', [[11, -3.0000001], [10, -5], [12, -5]], 1600)),
+    ]);
+    const child = face('C', [[8, -2.0000001], [14, -4.0000001], [12, 1.9999999]], 1700, P);
+    const saved = manifestToProject(serialize(add(root, child, 1700)));
+    expect(cited(saved, C, 1700)).toContain('n0@11,-3.0000001');
+    expect(cited(saved, C, 1700)).not.toContain('p1@10,0');
+    expect(areaAt(saved, C, 1700)).toBeCloseTo(16, 10);
+  });
+
   it('国の角に接する下位領域を追加しても面積は変わらず、開き直しても角を共有する', () => {
     const root = project([history('P', 1600, face('P', box(0, 10, 0, 10), 1600))]);
     const child = face('C', [[8, -2], [14, -4], [12, 2]], 1700, P);

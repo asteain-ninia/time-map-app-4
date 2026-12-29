@@ -188,6 +188,16 @@ describe('国の角が、下位領域の辺の途中に乗る', () => {
     expect(root.histories.find((h) => h.featureId === A)?.series.entries).toHaveLength(2);
   });
 
+  it('別の年に辺が途中で折れて接点から外れても、正確に接する年の共有を保つ', () => {
+    const root = addInto(area(P, [[1600, { outer: box(0, 0, 10, 10) }]]), area(A, [
+      [1700, { outer: [[8, -2], [14, -4], [12, 2]] }],
+      [1800, { outer: [[8, -2], [14, -4], [12, 2], [11, 0.9999999]] }],
+    ], P));
+    expect(cited(root, 1700, A)).toEqual(['A0', 'A1', 'A2', 'P1']);
+    expect(cited(root, 1800, A)).toEqual(['A0', 'A1', 'A2', 'A3']);
+    expect(root.histories.find((h) => h.featureId === A)?.series.entries).toHaveLength(2);
+  });
+
   it.each([12, 8.0000001, 8.0000003])('国が広がる年に兄弟の境の分け方が変わっても、どちらの年の交点も共有する（東端 %s）', (east) => {
     const first = area(A, [
       [1600, { outer: [[2, 2], [14, 2], [14, 5], [8, 5, 'west'], [2, 5]] }],
