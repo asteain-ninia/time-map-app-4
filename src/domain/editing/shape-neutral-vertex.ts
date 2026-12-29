@@ -1045,9 +1045,9 @@ function insertIntoDividedEdges(
     }
   };
   // a–b をそのまま引く年のある面からたどる。斜めの境に目盛りへ丸めて置いた頂点は、辺をちょうど分けなくても入れる。
-  // a–b をちょうど分ける頂点が、別の年の辺をちょうど分けないなら、その年の境は a–b とは別の線なので入れない。
-  const splitsBorder = new Set(vertices.filter((v) => isStrictEdgeSubdivision(ends[0], ends[1], [v.coordinate])));
-  spread(holders, (edge, store) => (!exactOnly && !splitsBorder.has(edge.vertex)) || splitsExactly(edge, store));
+  // 別の年の境が目盛りの分だけ斜めでも入れる。入れないと、後でその年の形を分割したときに、より新しい年の境が共有頂点で
+  // つながらない。
+  spread(holders, (edge, store) => !exactOnly || splitsExactly(edge, store));
 
   // ある年は a–b 全体、別の年は一部だけを持つ面がある。先に区間を集め、各年の輪で同じ区間を探す。
   const starts = new Set(holders);

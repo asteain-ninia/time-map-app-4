@@ -5,18 +5,25 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { createBasicAttributes } from '../domain/attributes';
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
+import { createCoordinate } from '../domain/coordinate';
+import type { LeafFeature } from '../domain/feature';
 import { cellRingSignedAreaX2 } from '../domain/geo/planar-area';
 import { toCellCoordinates } from '../domain/geometry/quantize';
 import { asRingId, asVertexId } from '../domain/ids';
+import { createOpenKnifeLine } from '../domain/knife/knife-line';
+import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
+import { executeSplit } from '../domain/knife/split-geometry';
 import { checkConsistency } from '../domain/persistence/index';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { splitOnScreen } from '../test-support/screen-proposals';
 
-import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-binding';
+import { createLiveAddBinding, createLiveKnifeBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createEditRig, shapesAt } from './fixtures-edit-rig';
 import { F, Y, aggOf, calendar, hist, issues, leafOf, project, reopen, starts, verts, type EntrySpec } from './fixtures-vanish-shape';
-import { featuresAt } from './live-lookup';
+import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { TOOL_ID } from './shell/tools';
 
@@ -45,6 +52,25 @@ function add(root: DomainRoot, id: string, year: number, ring: readonly Pt[], ke
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result));
   expect(result.command.undo(result.state).state).toBe(root);
   return result.state;
+}
+/** `id` を線で分け、南側を `id` に残して、残りを面 N にする。 */
+function splitLeaf(root: DomainRoot, id: string, year: number, line: readonly (readonly [number, number])[]): DomainRoot {
+  const target = featuresAt(root, Y(year)).find((f) => f.id === F(id)) as LeafFeature;
+  const store = verticesAt(root, Y(year));
+  const result = executeSplit(target, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat))))!;
+  const southernmost = (piece: (typeof result.pieces)[number]) => Math.min(...piece.area.flat(2).map(({ lat }) => lat));
+  const keeps = southernmost(result.pieces[0]!) < southernmost(result.pieces[1]!) ? 0 : 1;
+  let n = 0;
+  const ids = {
+    nextFeatureId: () => F('N'), nextVertexId: () => asVertexId(`s-${String((n += 1))}`), nextRingId: () => asRingId(`s-${String((n += 1))}`),
+  };
+  const proposal = splitOnScreen(root, Y(year), {
+    target, store: store.byId, result, choice: createInheritanceChoiceAt(keeps),
+    nonInherited: { attributes: createBasicAttributes('N', 0, 1), color: target.color }, ids,
+  });
+  const done = createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toEditProposal(proposal, Y(year)));
+  if (done.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(done));
+  return done.state;
 }
 const at = (root: DomainRoot, id: string, year: number): string[] =>
   shapesAt(root, Y(year)).get(id)![0]!.map((v) => `${v.id}@${String(v.lon)},${String(v.lat)}`);
@@ -375,29 +401,6 @@ describe('重なりの解決の後に残る第三の面', () => {
     sound(after);
   });
 
-  it('分かれた辺の一部を共有する子が、別の年に斜めの長い辺を持つなら、その辺から外れる切り口は入れない', () => {
-    const a: Pt = ['a', 10, 0];
-    const n: Pt = ['n', 10, 8];
-    const east: readonly Pt[] = [a, ['d1', 20, 0], ['d2', 20, 10], ['b', 10, 10]];
-    const domain = (year: number, ring: readonly Pt[]): EntrySpec => ({
-      year, vertices: verts(ring), features: [leafOf('D', ring.map(([id]) => id), { parent: 'P', directDomain: true })],
-    });
-    const west: readonly Pt[] = [['c0', 0, 0], a, n, ['c3', 0, 8]];
-    const slanted: readonly Pt[] = [['e0', 0, 0], ['e1', 10, 0], ['e2', 10.0000001, 9], ['e3', 0, 9]];
-    const root = project([
-      hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
-      hist('D', [domain(1000, [...east, n]), domain(1500, east)]),
-      hist('C', [
-        { ...rec('C', 900, slanted), end: 1000 },
-        { year: 1000, end: 1500, vertices: verts(west), features: [leafOf('C', west.map(([id]) => id), { parent: 'P' })] },
-      ]),
-    ]);
-    const after = add(root, 'X', 1500, box('x', 2, 4, 15, 6), ['P', 'D', 'X']);
-    expect(at(after, 'C', 900)).toEqual(at(root, 'C', 900));
-    expect(at(after, 'C', 1000)).toEqual(expect.arrayContaining(at(after, 'X', 1500).filter((v) => /@10,[46]$/.test(v))));
-    sound(after);
-  });
-
   // 1000 年の境は切り口の 1 目盛り隣で分かれる。900 年の子は、別の id か同じ id の両端を持つ斜めの辺を引く。
   it.each([['境の全体', true, false], ['境の一部で、両端の id が同じ', false, true]] as const)(
     '切り口の隣で分かれた境でも、別の年の斜めの辺は変えず、その先のまっすぐな辺には入れる（子は%s）', (_name, full, sameIds) => {
@@ -458,6 +461,18 @@ describe('重なりの解決の後に残る第三の面', () => {
       expect(starts(after, id)).toEqual(starts(before, id));
     }
     expect(at(after, 'D', 1000).some((v) => v.endsWith('@10,4'))).toBe(!withZ);
+    sound(after);
+  });
+
+  it('古い年の境が 1 目盛りだけ斜めでも、その年の形を分割した後に、より新しい年の境を共有する', () => {
+    const root = dividedBorder(['b', 10, 10], ['n', 9.9999999, 4.0000001]);
+    const added = reopen(add(root, 'X', 1500, box('x', 2, 4, 15, 6), ['P', 'D', 'X']));
+    const upper = at(added, 'X', 1500).find((v) => v.endsWith('@10,6'))!;
+    for (const id of ['D', 'C']) expect(at(added, id, 1000)).toContain(upper);
+    const after = splitLeaf(added, 'C', 1100, [[-1, 7.1], [11, 5.9]]);
+    const shared = ['D', 'N', 'X'].map((id) => at(after, id, 1500).find((v) => v.endsWith('@10,6')));
+    expect(shared[0]).toBeDefined();
+    expect(shared).toEqual([shared[0], shared[0], shared[0]]);
     sound(after);
   });
 
