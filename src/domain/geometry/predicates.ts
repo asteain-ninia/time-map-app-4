@@ -272,7 +272,7 @@ const EXPONENT_BIAS_BITS = 1075;
 const GRID_PER_DEGREE = BigInt(QUANTIZE_SCALE);
 
 /** 分数 numerator / denominator（denominator > 0）を、いちばん近い整数へ丸める（半分は +∞ 側。`Math.round` と同じ向き）。 */
-function roundRatio(numerator: bigint, denominator: bigint): bigint {
+export function roundRatio(numerator: bigint, denominator: bigint): bigint {
   const doubled = 2n * numerator + denominator;
   const divisor = 2n * denominator;
   const truncated = doubled / divisor;

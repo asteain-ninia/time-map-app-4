@@ -212,8 +212,14 @@ test('閉じた線で囲んだ島だけを新しい地物に入れ、空の片�
     await expect(page.getByTestId('add-property-form')).toBeVisible();
     await page.getByTestId('add-name').fill('閉じた線の新しい地物');
     await page.getByTestId('add-save').click();
-    await expect.poll(async () => (await leafReport(page, {
-      ids: ['A'], probes: [{ lon: -35, lat: 10 }, { lon: 25, lat: 10 }, { lon: -55, lat: -55 }, { lon: -35, lat: -55 }],
-    })).probeOwners.map((owner) => owner === 'A')).toEqual([true, false, false, true]);
+    await expect.poll(async () => {
+      const report = await leafReport(page, {
+        ids: ['A'], names: ['閉じた線の新しい地物'],
+        probes: [{ lon: -35, lat: 10 }, { lon: 25, lat: 10 }, { lon: -55, lat: -55 }, { lon: -35, lat: -55 }],
+      });
+      const created = report.entries.find(({ name }) => name === '閉じた線の新しい地物')?.id;
+      return report.probeOwners.map((owner) => owner === 'A' ? 'A'
+        : created !== undefined && owner === created ? 'new' : null);
+    }).toEqual(['A', 'new', 'new', 'A']);
   });
 });

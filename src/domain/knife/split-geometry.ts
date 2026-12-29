@@ -1262,6 +1262,8 @@ interface DividedOutline {
   readonly halves?: readonly [GeoMultiPolygon, GeoMultiPolygon];
   readonly cutsBeyondLine?: boolean;
   readonly defaultSide?: 0 | 1;
+  /** この外周を切った閉じた刃の実在する辺。 */
+  readonly cuttingEdges?: readonly BoundaryEdge[];
 }
 
 /**
@@ -1354,7 +1356,8 @@ function cutEachClosedOutline(
       if (divided.inside.length + divided.outside.length === 0) return undefined;
       outlines.push({ whole, defaultSide: divided.inside.length === 0 ? 1 : 0 });
     } else {
-      outlines.push({ whole, halves: [divided.inside, divided.outside] });
+      outlines.push({ whole, halves: [divided.inside, divided.outside], cuttingEdges: candidates.flatMap(({ loop }) =>
+        loop.map((p, i): BoundaryEdge => [p, loop[(i + 1) % loop.length]!])) });
     }
   }
   return outlines;
@@ -1373,7 +1376,7 @@ function shareCutPoints(outlines: readonly DividedOutline[], geometric = false):
       (halves ?? []).flat().flatMap((polygon) => polygon.flatMap((ring) =>
         ring.map((p, i): BoundaryEdge => [p, ring[(i + 1) % ring.length]!]))),
       new Set(pointsOf([whole]).map(samePointKey))));
-    const shared = sharedCutPointsByOutline(edges, boundaryAdded);
+    const shared = sharedCutPointsByOutline(edges, boundaryAdded, outlines.map(({ cuttingEdges }) => cuttingEdges ?? []));
     const withPoints = (area: GeoMultiPolygon, points: readonly OnEdge[]): GeoMultiPolygon =>
       points.length === 0 ? area : area.map((polygon) => polygon.map((ring) => {
         const known = new Set(ring.map(continuousCoordKey));
