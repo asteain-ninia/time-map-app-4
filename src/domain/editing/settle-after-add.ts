@@ -47,8 +47,10 @@ import {
   referencedVertexBodies,
   withParentId,
 } from '../feature';
+import { LONGITUDE_PERIOD, unwrapRingClosed } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import { POINT_LOCATION } from '../geometry/predicates';
+import { toCell } from '../geometry/quantize';
 import { buildForest } from '../hierarchy/forest';
 import { asRingId, asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -555,8 +557,14 @@ export function refuseUnsettledParent(
   refuseParentExpansion(before, after, childId, at, calendar, placed);
 }
 
-/** 内側か境界に頂点を置いて土地を分ける追加では、描いた年の上位領域を広げない（FR-29）。
- * 交点が入る前の頂点で判定し、土地はほかの下位領域も含めて比べる。 */
+/** 輪をたどった経度の幅が 1 周に届き、東の端と西の端が同じ経線に並ぶか。 */
+function reachesBothEnds(ring: Ring, byId: ReadonlyMap<VertexId, Vertex>): boolean {
+  const cells = unwrapRingClosed(ring.vertexIds.flatMap((id) => byId.get(id)?.coordinate ?? [])).map((c) => toCell(c.lon));
+  return Math.max(...cells) - Math.min(...cells) >= toCell(LONGITUDE_PERIOD);
+}
+
+/** 東西の端の両方に届く上位領域と、世界を一周する直轄領を持つ上位領域では、内側か境界に頂点を置いて土地を分ける追加で、
+ * 描いた年の土地を広げない（FR-29）。交点が入る前の頂点で判定し、土地はほかの下位領域も含めて比べる。 */
 function refuseParentExpansion(
   before: DomainProject,
   after: DomainProject,
@@ -570,7 +578,9 @@ function refuseParentExpansion(
   const parentId = child.parentId;
   const { features, store } = effectiveStateAt(before, at, calendar);
   const parent = features.find((f) => f.id === parentId);
-  if (!parent) return;
+  if (!parent || !features.some((f) => f.kind === FEATURE_KIND.Leaf &&
+    (f.id === parentId || (f.parentId === parentId && isDirectDomainLeaf(f))) &&
+    f.shape.rings.some((ring) => ring.circlingSide !== undefined || reachesBothEnds(ring, store.byId)))) return;
   const original = leafWorldAreas(buildForest(features), store, [parentId])?.flat();
   if (original && placed.some((v) => locateInWorldArea(v.coordinate, original) === POINT_LOCATION.Outside)) return;
   const settled = effectiveStateAt(after, at, calendar);
