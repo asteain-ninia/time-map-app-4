@@ -47,6 +47,8 @@ import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Page, type Locator } from '@playwright/test';
 
+import { LONGITUDE_SHIFT_TEXT } from '../../src/ui/map/strings';
+
 import {
   launchApp,
   leaveViewMode,
@@ -383,7 +385,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         if (r0 === null) record('lon-readout-malformed', `initial readout="${r0text}"`);
 
         // Drag the 経度シフト slider right then left.
-        const slider: Locator = page.getByRole('slider', { name: '経度シフト' });
+        const slider: Locator = page.getByRole('slider', { name: LONGITUDE_SHIFT_TEXT.sliderAriaLabel });
         if (await slider.isVisible().catch(() => false)) {
           const sbox = await slider.boundingBox();
           if (sbox) {
@@ -405,8 +407,8 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         await shot(page, 'lon-slider');
 
         // ◀/▶ shift buttons.
-        const shiftRight = page.getByRole('button', { name: '右へシフト' });
-        const shiftLeft = page.getByRole('button', { name: '左へシフト' });
+        const shiftRight = page.getByRole('button', { name: LONGITUDE_SHIFT_TEXT.shiftRightAriaLabel });
+        const shiftLeft = page.getByRole('button', { name: LONGITUDE_SHIFT_TEXT.shiftLeftAriaLabel });
         for (let i = 0; i < 3; i += 1) await shiftRight.click().catch(() => undefined);
         for (let i = 0; i < 3; i += 1) await shiftLeft.click().catch(() => undefined);
         await page.waitForTimeout(60);
@@ -415,8 +417,8 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         await checkCamera(page, 'after-lon-buttons');
 
         // Preset round-trip A -> B -> A should restore the readout (metamorphic).
-        const presetA = page.getByRole('button', { name: '0度中心', exact: true });
-        const presetB = page.getByRole('button', { name: '180度中心', exact: true });
+        const presetA = page.getByRole('button', { name: LONGITUDE_SHIFT_TEXT.presetPrimeMeridian, exact: true });
+        const presetB = page.getByRole('button', { name: LONGITUDE_SHIFT_TEXT.presetPacific, exact: true });
         if ((await presetA.count()) > 0 && (await presetB.count()) > 0) {
           await presetA.click().catch(() => undefined);
           await page.waitForTimeout(60);

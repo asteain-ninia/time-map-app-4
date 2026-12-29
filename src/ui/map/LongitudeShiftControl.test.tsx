@@ -9,6 +9,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { LONGITUDE_SHIFT_TEXT } from './strings';
+
 import { CENTER_LON_PRESET } from '../../domain/basemap/index';
 
 import { LongitudeShiftControl } from './LongitudeShiftControl';
@@ -35,9 +37,9 @@ describe('LongitudeShiftControl', () => {
     render(
       <LongitudeShiftControl centerLon={0} onShift={onShift} onPreset={vi.fn()} onSetCenter={vi.fn()} />,
     );
-    await user.click(screen.getByLabelText('右へシフト'));
+    await user.click(screen.getByLabelText(LONGITUDE_SHIFT_TEXT.shiftRightAriaLabel));
     expect(onShift).toHaveBeenCalledWith(1);
-    await user.click(screen.getByLabelText('左へシフト'));
+    await user.click(screen.getByLabelText(LONGITUDE_SHIFT_TEXT.shiftLeftAriaLabel));
     expect(onShift).toHaveBeenCalledWith(-1);
   });
 
@@ -46,7 +48,7 @@ describe('LongitudeShiftControl', () => {
     render(
       <LongitudeShiftControl centerLon={0} onShift={onShift} onPreset={vi.fn()} onSetCenter={vi.fn()} />,
     );
-    fireEvent.change(screen.getByLabelText('経度シフト'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText(LONGITUDE_SHIFT_TEXT.sliderAriaLabel), { target: { value: '3' } });
     expect(onShift).toHaveBeenCalledWith(3);
   });
 
@@ -55,7 +57,7 @@ describe('LongitudeShiftControl', () => {
     render(
       <LongitudeShiftControl centerLon={0} onShift={onShift} onPreset={vi.fn()} onSetCenter={vi.fn()} />,
     );
-    const slider = screen.getByLabelText('経度シフト');
+    const slider = screen.getByLabelText(LONGITUDE_SHIFT_TEXT.sliderAriaLabel);
     // A native drag emits several change events with ABSOLUTE thumb positions.
     fireEvent.change(slider, { target: { value: '2' } });
     fireEvent.change(slider, { target: { value: '5' } });
@@ -74,7 +76,7 @@ describe('LongitudeShiftControl', () => {
     render(
       <LongitudeShiftControl centerLon={0} onShift={onShift} onPreset={vi.fn()} onSetCenter={vi.fn()} />,
     );
-    const slider = screen.getByLabelText('経度シフト') as HTMLInputElement;
+    const slider = screen.getByLabelText(LONGITUDE_SHIFT_TEXT.sliderAriaLabel) as HTMLInputElement;
     fireEvent.change(slider, { target: { value: '6' } });
     expect(slider.value).toBe('6');
     fireEvent.pointerUp(slider);
@@ -90,8 +92,10 @@ describe('LongitudeShiftControl', () => {
     );
     // 2026-07-12 実機FB: labels are the longitude values themselves (「0度中心」/
     // 「180度中心」— デーレ世界に地球の地名は使わない)。Match on the stable prefix.
+    // 文言の固定: 2026-07-12 裁定の数値によるプリセット名を固定する。
     await user.click(screen.getByText(/^0度中心/));
     expect(onPreset).toHaveBeenCalledWith(CENTER_LON_PRESET.PrimeMeridian);
+    // 文言の固定: 2026-07-12 裁定の数値によるプリセット名を固定する。
     await user.click(screen.getByText(/^180度中心/));
     expect(onPreset).toHaveBeenCalledWith(CENTER_LON_PRESET.Pacific);
   });
@@ -104,7 +108,7 @@ describe('LongitudeShiftControl', () => {
     );
     const input = screen.getByTestId('center-lon-absolute-input') as HTMLInputElement;
     await user.type(input, '135.5');
-    await user.click(screen.getByLabelText('指定経度へ移動'));
+    await user.click(screen.getByLabelText(LONGITUDE_SHIFT_TEXT.absoluteCommitAriaLabel));
     expect(onSetCenter).toHaveBeenCalledWith(135.5);
     // The draft clears after a commit: the readout stays the only truth.
     expect(input.value).toBe('');
@@ -128,7 +132,7 @@ describe('LongitudeShiftControl', () => {
     render(
       <LongitudeShiftControl centerLon={0} onShift={vi.fn()} onPreset={vi.fn()} onSetCenter={onSetCenter} />,
     );
-    const button = screen.getByLabelText('指定経度へ移動') as HTMLButtonElement;
+    const button = screen.getByLabelText(LONGITUDE_SHIFT_TEXT.absoluteCommitAriaLabel) as HTMLButtonElement;
     // Empty draft: the commit button is disabled and Enter is a no-op.
     expect(button.disabled).toBe(true);
     await user.type(screen.getByTestId('center-lon-absolute-input'), '{Enter}');
