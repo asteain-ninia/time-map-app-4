@@ -18,6 +18,8 @@
 
 import { test, expect } from '@playwright/test';
 
+import { LONGITUDE_SHIFT_TEXT } from '../src/ui/map/strings';
+
 import { launchApp } from './helpers';
 
 test.describe('FR-12: 経度シフト control is mounted and moves the live camera', () => {
@@ -53,7 +55,7 @@ test.describe('FR-12: 経度シフト control is mounted and moves the live came
 
       // A real ▶ (右へシフト) click shifts the continuous center east. The control
       // writes the renderer camera, which mirrors centerLon back into the hook.
-      await page.getByRole('button', { name: '右へシフト' }).click();
+      await page.getByRole('button', { name: LONGITUDE_SHIFT_TEXT.shiftRightAriaLabel }).click();
 
       await expect
         .poll(async () => Number(await inputLayer.getAttribute('data-pan-x')))
@@ -62,7 +64,7 @@ test.describe('FR-12: 経度シフト control is mounted and moves the live came
       expect(Number.isFinite(afterLon)).toBe(true);
 
       // The ◀ (左へシフト) button reverses the direction (op∘逆op trends back).
-      await page.getByRole('button', { name: '左へシフト' }).click();
+      await page.getByRole('button', { name: LONGITUDE_SHIFT_TEXT.shiftLeftAriaLabel }).click();
       await expect
         .poll(async () => Number(await inputLayer.getAttribute('data-pan-x')))
         .toBeLessThan(afterLon);
@@ -79,7 +81,7 @@ test.describe('FR-12: 経度シフト control is mounted and moves the live came
       await expect(inputLayer).toHaveAttribute('data-pan-x', /.+/);
 
       // The Pacific-centered preset sets the continuous center to 180°.
-      await page.getByRole('button', { name: '180度中心', exact: true }).click();
+      await page.getByRole('button', { name: LONGITUDE_SHIFT_TEXT.presetPacific, exact: true }).click();
       await expect
         .poll(async () => Number(await inputLayer.getAttribute('data-pan-x')))
         .toBeCloseTo(180, 3);
@@ -87,7 +89,7 @@ test.describe('FR-12: 経度シフト control is mounted and moves the live came
       await expect(readout).toContainText('180°');
 
       // The 0度中心 preset returns it to 0° (metamorphic round-trip).
-      await page.getByRole('button', { name: '0度中心', exact: true }).click();
+      await page.getByRole('button', { name: LONGITUDE_SHIFT_TEXT.presetPrimeMeridian, exact: true }).click();
       await expect
         .poll(async () => Number(await inputLayer.getAttribute('data-pan-x')))
         .toBeCloseTo(0, 3);
@@ -108,7 +110,7 @@ test.describe('FR-12: 経度シフト control is mounted and moves the live came
       // center jumps to exactly that longitude (same writeCamera path as a preset).
       const absolute = page.getByTestId('center-lon-absolute-input');
       await absolute.fill('90');
-      await page.getByRole('button', { name: '指定経度へ移動' }).click();
+      await page.getByRole('button', { name: LONGITUDE_SHIFT_TEXT.absoluteCommitAriaLabel }).click();
       await expect
         .poll(async () => Number(await inputLayer.getAttribute('data-pan-x')))
         .toBeCloseTo(90, 3);

@@ -50,12 +50,12 @@ function store() {
 }
 
 function yearInput(): HTMLInputElement {
-  return screen.getByLabelText('直接ジャンプ 年') as HTMLInputElement;
+  return screen.getByLabelText(RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle)) as HTMLInputElement;
 }
 
 function jump(year: string): void {
   fireEvent.change(yearInput(), { target: { value: year } });
-  fireEvent.click(screen.getByRole('button', { name: 'ジャンプ' }));
+  fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.jumpLabel }));
 }
 
 describe('年の欄は現在時刻に追従する（打ちかけが無いあいだ）', () => {
@@ -372,7 +372,7 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
       s.getState().setCurrentTime(timePointYear(0), TIME_CHANGE_SOURCE.NumericJump);
     });
     render(<Timeline store={s} statusMessages={messageStore} />);
-    const back = screen.getByRole('button', { name: '10年前へ戻る' });
+    const back = screen.getByRole('button', { name: RAIL_STRINGS.stepBackLabel(10, RAIL_STRINGS.unitYear) });
     fireEvent.pointerDown(back);
     fireEvent.pointerUp(back);
     expect(s.getState().currentTime.year).toBe(0);
@@ -395,14 +395,14 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     });
     // 再生を始める → 3000 年が 1 回だけ積まれる。
     act(() => {
-      fireEvent.click(screen.getByRole('button', { name: '再生' }));
+      fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.playLabel }));
     });
     // 再生で年が進む（1 コマぶんを手で作る）。
     act(() => {
       s.getState().setCurrentTime(timePointYear(3015), TIME_CHANGE_SOURCE.Playback);
     });
     act(() => {
-      fireEvent.click(screen.getByRole('button', { name: '一時停止' }));
+      fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.pauseLabel }));
     });
     act(() => {
       registry.dispatch(COMMAND_ID.TimeBack);
@@ -418,7 +418,7 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     });
     render(<Timeline store={s} statusMessages={messageStore} />);
     // 1280px の窓では 100 年送りは「≫」の中なので、行に出ている 10 年送りで見る。
-    const forward = screen.getByRole('button', { name: '10年後へ進む' });
+    const forward = screen.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(10, RAIL_STRINGS.unitYear) });
     fireEvent.pointerDown(forward);
     fireEvent.pointerUp(forward);
     expect(s.getState().currentTime.year).toBe(10000);
@@ -554,11 +554,15 @@ describe('錨レーンの空状態（§B.4 / §H.4）', () => {
 describe('U-8 / HB-13 — ±1 の送りと再生の文字と読み上げ名は据え置く', () => {
   it('可視テキスト「前へ」「次へ」「再生」と読み上げ名が残っている', () => {
     render(<Timeline store={store()} />);
+    // 文言の固定: U-8 / HB-13 の読み上げ名自体を据え置く裁定。
     const forward = screen.getByRole('button', { name: '1年後へ進む' });
     expect(forward.textContent).toContain('次へ');
+    // 文言の固定: U-8 / HB-13 の読み上げ名自体を据え置く裁定。
     expect(screen.getByRole('button', { name: '1年前へ戻る' }).textContent).toContain('前へ');
+    // 文言の固定: U-8 / HB-13 の読み上げ名自体を据え置く裁定。
     expect(screen.getByRole('button', { name: '再生' }).textContent).toContain('再生');
     // 「ステップ単位」の select も残す。
+    // 文言の固定: U-8 / HB-13 の読み上げ名自体を据え置く裁定。
     expect(screen.getByRole('combobox', { name: 'ステップ単位' })).toBeInTheDocument();
   });
 
@@ -566,12 +570,12 @@ describe('U-8 / HB-13 — ±1 の送りと再生の文字と読み上げ名は�
     // 単位を「月」にしたのに読み上げ名が「10年次へ進む」のままだと、**画面が嘘をつく**。
     const s = store();
     render(<Timeline store={s} />);
-    expect(screen.getByRole('button', { name: '10年後へ進む' })).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('combobox', { name: 'ステップ単位' }), {
+    expect(screen.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(10, RAIL_STRINGS.unitYear) })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: RAIL_STRINGS.unitAriaLabel }), {
       target: { value: 'month' },
     });
-    expect(screen.getByRole('button', { name: '10月後へ進む' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '1月前へ戻る' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(10, RAIL_STRINGS.unitMonth) })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: RAIL_STRINGS.stepBackLabel(1, RAIL_STRINGS.unitMonth) })).toBeInTheDocument();
   });
 
   it('「単位: 年」は消さない（U-27）。目盛りの器の中にある', () => {

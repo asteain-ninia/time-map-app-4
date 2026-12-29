@@ -18,6 +18,8 @@
 
 import { test, expect, type Page } from '@playwright/test';
 
+import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
+
 import {
   addInputLayerBox,
   armAddAreaTool,
@@ -45,7 +47,7 @@ test.describe('FR-01 — 時間軸に沿った状態再現が live shell で成�
       // Step forward by 1 年 (the default step unit). The forward button is the
       // ▶ control (aria-label「1年次へ進む」, HB-13 visible label); a press→release
       // fires one step (FR-68).
-      await page.getByRole('button', { name: '1年後へ進む' }).click();
+      await page.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(1, RAIL_STRINGS.unitYear) }).click();
 
       // The current time advanced — the time axis genuinely moved through the
       // live binding (not a no-op).
@@ -70,7 +72,7 @@ test.describe('FR-01 — 時間軸に沿った状態再現が live shell で成�
       const t0 = (await current.textContent())?.trim() ?? '';
       expect(t0).not.toBe('');
 
-      const forward = page.getByRole('button', { name: '1年後へ進む' });
+      const forward = page.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(1, RAIL_STRINGS.unitYear) });
       await forward.click();
       // The forward step genuinely moved the time (sanity: not a no-op).
       await expect(async () => {
@@ -78,7 +80,7 @@ test.describe('FR-01 — 時間軸に沿った状態再現が live shell で成�
         expect(t1).not.toBe(t0);
       }).toPass();
 
-      await page.getByRole('button', { name: '1年前へ戻る' }).click();
+      await page.getByRole('button', { name: RAIL_STRINGS.stepBackLabel(1, RAIL_STRINGS.unitYear) }).click();
       // op∘逆op = 恒等 at the display level: back to the exact original string.
       await expect(async () => {
         const t2 = (await current.textContent())?.trim() ?? '';
@@ -93,7 +95,7 @@ test.describe('FR-01 — 時間軸に沿った状態再現が live shell で成�
     const { app, page } = await launchApp();
     try {
       await expect(page.getByTestId('map-canvas-mount')).toBeAttached();
-      const forward = page.getByRole('button', { name: '1年後へ進む' });
+      const forward = page.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(1, RAIL_STRINGS.unitYear) });
       await expect(forward).toBeVisible();
       await forward.click();
       // The Canvas mount survives the re-render driven by the time move (the draw
@@ -131,7 +133,7 @@ test.describe('FR-02 — オフライン完結: レンダラは外部発信し�
         await page.mouse.up();
       }
       // Move the time axis too if the timeline is wired (any lazy egress fires).
-      const forward = page.getByRole('button', { name: '1年後へ進む' });
+      const forward = page.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(1, RAIL_STRINGS.unitYear) });
       if ((await forward.count()) > 0) await forward.click();
       await page.waitForTimeout(300);
       expect(external).toEqual([]);
