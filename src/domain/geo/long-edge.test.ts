@@ -216,4 +216,25 @@ describe('keepsLongitudeFrame', () => {
       expect(keepsLongitudeFrame(band, renamed(movedLonDeg, 'dexbig'), { previousIdOf, movedLonDeg })).toBe(false);
     }
   });
+
+  it.each([
+    ['動かした点が、残った点に対して半周より多く東へ離れた輪', 0, 200, false],
+    ['動かした点が、残った点の西から東へ移った輪', -100, 200, true],
+  ])('動かした量を引いて比べる: %s', (_name, lon, movedLonDeg, expected) => {
+    const run = (q: string, west: number) => ({
+      ids: ['p', q, 'r'],
+      coordinates: [createCoordinate(0, 0), createCoordinate(((west + 540) % 360) - 180, 0), createCoordinate(0, 10)],
+    });
+    const hints = { previousIdOf: new Map([['q2', 'q']]), movedLonDeg };
+    expect(keepsLongitudeFrame(run('q', lon + (expected ? 0 : 100)), run('q2', lon + (expected ? 0 : 100) + movedLonDeg), hints)).toBe(expected);
+  });
+
+  it('吸着して番号の替わった頂点は、離した座標にあるときだけ、掴んだ頂点として突き合わせる', () => {
+    // 切れ目の西の端の a を掴んで t に吸着させ、東の端の側（d・e）とつないだ輪。
+    const after = { ids: ['d', 'e', 'x', 't'], coordinates: pick('dexa').coordinates };
+    const landing = after.coordinates[3]!;
+    expect(keepsLongitudeFrame(band, after)).toBe(true);
+    expect(keepsLongitudeFrame(band, after, { snapped: { id: 't', previousId: 'a', landing } })).toBe(false);
+    expect(keepsLongitudeFrame(band, after, { snapped: { id: 't', previousId: 'a', landing: createCoordinate(landing.lon, -60) } })).toBe(true);
+  });
 });
