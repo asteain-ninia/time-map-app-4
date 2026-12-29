@@ -42,7 +42,7 @@ async function open(faces: readonly Face[] = []): Promise<AppBench> {
   return app;
 }
 async function draw(app: AppBench, points: readonly LonLat[], name = '国 A'): Promise<void> {
-  await app.click('tool-add.area');
+  if (!app.has('add-input-layer')) await app.click('tool-add.area');
   for (const [lon, lat] of points) await app.tap('add-input-layer', lon, lat);
   await app.key('Enter', { code: 'Enter' });
   act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: name } }); });
@@ -203,6 +203,37 @@ describe('地図の左右の端まで描いた面（B665）', () => {
         expect(parentOf(app)).toBe('W');
         expectSound(app);
       });
+
+    it('一周する国の中に帯を描いたら、湖を除いて保存し、両端の接続と切り取りを知らせる', async () => {
+      const app = await open([face('W', { at: line(-10), side: S }, [box(30, -45, 60, -35)])]);
+      await draw(app, BAND);
+      expect(parentOf(app)).toBe('W');
+      expect(worldLandDeg2(landAt(root(app), leafNamed(app, '国 A').id)!)).toBeCloseTo(360 * 20 - 300);
+      expect(said()).toContain(APP_STRINGS.addedCropped);
+      expect(said()).toContain(APP_STRINGS.addedEndsJoined);
+      expectSound(app);
+    });
+
+    it('湖を除いた帯と州の重なりを解決し、取り消してやり直せる', async () => {
+      const app = await open([face('W', { at: line(-10), side: S }, [box(30, -45, 60, -35)])]);
+      await draw(app, box(-65, -55, -35, -40).at, '州');
+      const before = root(app);
+      await draw(app, BAND);
+      expect(app.has('conflict-dialog')).toBe(true);
+      act(() => { fireEvent.click(document.querySelector('[data-testid="conflict-dialog"] [data-testid^="policy-"]')!); });
+      await app.flush();
+      await app.click('conflict-apply');
+      expect(app.has('conflict-dialog')).toBe(false);
+      expect(parentOf(app)).toBe('W');
+      expect(said()).toContain(APP_STRINGS.addedCropped);
+      expect(said()).toContain(APP_STRINGS.addedEndsJoined);
+      expectSound(app);
+      const after = root(app);
+      await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+      expect(projectsEqual(root(app), before)).toBe(true);
+      await app.key('y', { ctrlKey: true, code: 'KeyY' });
+      expect(projectsEqual(root(app), after)).toBe(true);
+    });
 
     it('海岸線だけを含み、極を含まない帯の国は入らず、重なりの解決を出す', async () => {
       const app = await open([face('W', { at: line(-20), side: S }, [{ at: line(-80), side: S }])]);
