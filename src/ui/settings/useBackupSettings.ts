@@ -117,6 +117,8 @@ export interface UseBackupSettings {
    * null）。入力欄の下に事前に表示する。
    */
   readonly shrinkPreview: GenerationShrink | null;
+  /** 範囲内の世代数を下げたが、現在のファイルで消える数を出せない。 */
+  readonly loweredWithoutCount: boolean;
   /** 確認を待っている「世代が消える」書き込み（［適用］／［保存］で、下げたら必ず出る）。 */
   readonly pendingShrink: GenerationShrinkConfirm | null;
   /**
@@ -249,6 +251,9 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
 
   const draftGenerations = parseIntegerIn(generationsDraft, BACKUP_GENERATIONS_RANGE);
   const shrinkPreview = draftGenerations === null ? null : shrinkFor(draftGenerations);
+  // 有効な下書きのときだけ、ほかのファイルでは世代が消えうることを先に伝える。
+  const loweredWithoutCount = saved !== null && draftGenerations !== null &&
+    draftGenerations < saved.backupGenerations && shrinkPreview === null && pendingShrink === null;
 
   const validate = useCallback((): readonly BackupSettingsField[] => {
     const result = validateBackupDraft(intervalDraft, generationsDraft);
@@ -347,6 +352,7 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
     generations,
     dirty,
     shrinkPreview,
+    loweredWithoutCount,
     pendingShrink,
     apply,
     cancelShrink,

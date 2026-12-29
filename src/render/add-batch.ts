@@ -35,7 +35,7 @@ import {
 } from '../domain/add/index';
 import type { WorldCoordinate } from '../domain/coordinate';
 import { samePointAcrossSeam } from '../domain/geo/seam';
-import { circlingCoast, isReadableRing, oneTurnRings, type CirclingRing } from '../domain/world-ring/world-ring';
+import { circlingCoast, isReadableRing, oneTurnRings, pointsOf, type CirclingRing, type WorldArea } from '../domain/world-ring/world-ring';
 
 import { draftOutline, type DraftOutline } from './draft-outline';
 import { worldShapeOutline } from './feature-layer';
@@ -293,8 +293,19 @@ export function snapRingPrimitive(at: WorldCoordinate, style: SnapRingStyle): Dr
 export function buildAddPrimitives(
   drawn: AddSession | null,
   style: AddStyle = DEFAULT_ADD_STYLE,
+  cropped?: WorldArea,
 ): DrawPrimitive[] {
   if (drawn === null) return [];
+  if (cropped !== undefined) {
+    if (cropped.length === 0) return [];
+    return [
+      {
+        kind: 'shape', pieces: oneTurnRings(cropped), world: worldShapeOutline(cropped),
+        fill: style.draftFill, stroke: style.edgeStroke, strokeWidthPx: style.edgeWidthPx,
+      },
+      ...markerPrimitives({ corners: pointsOf(cropped) }, style, style.markerFill),
+    ];
+  }
   // 最初の点を押した所の角（B665）は、カーソルの点を置いた後の形で決める。
   const session = drawnToward(drawn, drawn.preview);
   const circling = drawableCircling(session);

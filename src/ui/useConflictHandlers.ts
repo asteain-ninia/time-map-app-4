@@ -151,6 +151,7 @@ interface PausedConflict {
   readonly addedFeatureId?: FeatureId;
   /** 止まっている追加が、左右の端がつながる形を一周の輪郭に書き直したものなら、その地物。確定したら、直接の確定と同じく知らせる（B665）。 */
   readonly endsJoinedIn?: FeatureId;
+  readonly croppedIn?: FeatureId;
   /** 追加・分割・穴あけ・結合で新しくできる地物。解決した後、どの年にも無ければ結果の文で言う（B738）。 */
   readonly createdIds?: readonly FeatureId[];
 }
@@ -395,6 +396,7 @@ export function useConflictHandlers({
         // 板を通った確定も、追加の確定と同じ入口を通す。
         addedFeatureId: proposal.featureId,
         ...(proposal.snapshot.endsJoined === true ? { endsJoinedIn: proposal.featureId } : {}),
+        ...(proposal.snapshot.cropped === true ? { croppedIn: proposal.featureId } : {}),
         createdIds: [proposal.featureId],
         ...(unperformed !== undefined ? { unperformedRequest: unperformed } : {}),
         ...(resumeDrawing !== undefined
@@ -632,6 +634,10 @@ export function useConflictHandlers({
       if (result.status === PROCESS_STATUS.Committed && conflictState?.endsJoinedIn !== undefined &&
           featureByIdAt(result.state, conflictAt, conflictState.endsJoinedIn) !== undefined) {
         statusMessageStoreRef.current?.noticeAfter(APP_STRINGS.addedEndsJoined);
+      }
+      if (result.status === PROCESS_STATUS.Committed && conflictState?.croppedIn !== undefined &&
+          featureByIdAt(result.state, conflictAt, conflictState.croppedIn) !== undefined) {
+        statusMessageStoreRef.current?.noticeAfter(APP_STRINGS.addedCropped);
       }
       if (addDepthNote !== null) statusMessageStoreRef.current?.noticeAfter(addDepthNote);
       announceUnperformedRequest(conflictState);

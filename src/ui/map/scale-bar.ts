@@ -6,6 +6,8 @@
 //
 // フレームワーク非依存の純粋な処理であるため、Node のテストで検証できる（教訓 5.41）。
 
+import { groupIntegerDigits } from '../number-format';
+
 /** 目盛りの梯子（1/2/5 × 10^n）。地図の縮尺バーの慣用。 */
 const LADDER = [1, 2, 5];
 
@@ -79,15 +81,12 @@ export function chooseScaleBar(
 export function formatDistance(metres: number): string {
   if (metres >= 1000) {
     const km = metres / 1000;
-    return `${groupDigits(km)} km`;
+    return `${groupIntegerDigits(roundDistance(km))} km`;
   }
-  return `${groupDigits(metres)} m`;
+  return `${groupIntegerDigits(roundDistance(metres))} m`;
 }
 
-function groupDigits(value: number): string {
+function roundDistance(value: number): number {
   // 1 未満を小数第 2 位で丸めると、極端に小さい惑星で拡大したときに「0 m」になる。上位 2 桁を残す。
-  const rounded = value < 1 ? Number(value.toPrecision(2)) : Math.round(value * 100) / 100;
-  const [int, frac] = String(rounded).split('.');
-  const grouped = (int ?? '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return frac === undefined ? grouped : `${grouped}.${frac}`;
+  return value < 1 ? Number(value.toPrecision(2)) : Math.round(value * 100) / 100;
 }

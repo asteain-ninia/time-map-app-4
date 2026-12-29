@@ -75,7 +75,9 @@ function AspectPanel(props: { readonly store: BasemapAspectPromptStore }): JSX.E
         <p className="basemap-aspect-dialog__question" data-testid="basemap-aspect-question">
           {question.correctable
             ? BASEMAP_ASPECT_STRINGS.question(question.ratioLabel)
-            : BASEMAP_ASPECT_STRINGS.questionUncorrectable(question.ratioLabel)}
+            : question.correctionTooLarge === true
+              ? BASEMAP_ASPECT_STRINGS.questionCorrectionTooLarge(question.ratioLabel)
+              : BASEMAP_ASPECT_STRINGS.questionUncorrectable(question.ratioLabel)}
         </p>
         <p className="basemap-aspect-dialog__explain">
           {question.correctable
