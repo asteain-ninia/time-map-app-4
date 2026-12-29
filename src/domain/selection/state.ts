@@ -219,6 +219,12 @@ export function withActiveFeature(
   return { ...state, activeFeature };
 }
 
+/** 操作対象の地物を選び直す。別の地物の頂点は操作対象から外し、同じ所有者の頂点は保つ。 */
+export function selectActiveFeature(state: SelectionState, activeFeature: ActiveFeature): SelectionState {
+  const next = withActiveFeature(state, activeFeature);
+  return activeFeature === state.vertexOwner ? next : withoutVertexSet(next);
+}
+
 /** 一時的なポインタ操作状態を置き換える。 */
 export function withTransient(
   state: SelectionState,

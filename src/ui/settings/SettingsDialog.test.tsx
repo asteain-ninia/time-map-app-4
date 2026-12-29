@@ -28,7 +28,7 @@ import {
   validateBackupDraft,
 } from './useBackupSettings';
 import { APP_STRINGS } from '../shell/strings';
-import { APP_FIELD_STRINGS, BACKUP_SETTINGS_STRINGS, PROJECT_FIELD_STRINGS } from './strings';
+import { APP_FIELD_STRINGS, BACKUP_SETTINGS_STRINGS, PROJECT_FIELD_STRINGS, SETTINGS_DIALOG_TEXT } from './strings';
 import { type SettingsStorePort, useSettingsDialog, CONFIRM_STATUS } from './useSettingsDialog';
 import { REJECTION } from './validation';
 
@@ -92,9 +92,9 @@ describe('SettingsDialog rendering (FR-109 / FR-110, 受け入れ基準 3)', () 
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
     fireEvent.click(screen.getByTestId('settings-tab-app'));
-    expect(screen.getByLabelText('頂点を移動するときの吸着の許容範囲 (px)')).toBeInTheDocument();
-    expect(screen.getByLabelText('描画更新頻度 (FPS)')).toBeInTheDocument();
-    expect(screen.getByLabelText('全頂点マーカー表示上限')).toBeInTheDocument();
+    expect(screen.getByLabelText(APP_FIELD_STRINGS.snapDistancePx)).toBeInTheDocument();
+    expect(screen.getByLabelText(APP_FIELD_STRINGS.renderFps)).toBeInTheDocument();
+    expect(screen.getByLabelText(APP_FIELD_STRINGS.vertexMarkerCap)).toBeInTheDocument();
   });
 });
 
@@ -167,7 +167,7 @@ describe('confirm routes to the correct scope (受け入れ基準 3 / 教訓 5.3
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
 
-    fireEvent.change(screen.getByLabelText('赤道長 (km)'), { target: { value: '12345' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm), { target: { value: '12345' } });
     fireEvent.click(screen.getByTestId('settings-save'));
 
     const s = store.getState();
@@ -187,7 +187,7 @@ describe('confirm routes to the correct scope (受け入れ基準 3 / 教訓 5.3
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
 
     fireEvent.click(screen.getByTestId('settings-tab-app'));
-    fireEvent.change(screen.getByLabelText('頂点を移動するときの吸着の許容範囲 (px)'), { target: { value: '80' } });
+    fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.snapDistancePx), { target: { value: '80' } });
     fireEvent.click(screen.getByTestId('settings-save'));
 
     const s = store.getState();
@@ -204,7 +204,7 @@ describe('immediate reflection through the store subscription (FR-109 / FR-110)'
     store.subscribe((s) => seen.push(s.projectSettings.gridOpacity));
 
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
-    fireEvent.change(screen.getByLabelText('グリッド不透明度'), { target: { value: '0.2' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.gridOpacity), { target: { value: '0.2' } });
     fireEvent.click(screen.getByTestId('settings-save'));
 
     expect(seen).toContain(0.2);
@@ -228,10 +228,10 @@ describe('immediate reflection through the store subscription (FR-109 / FR-110)'
     // pre-fix partial-application (equatorLengthKm is written, timelineMaxYear is not).
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
 
-    fireEvent.change(screen.getByLabelText('赤道長 (km)'), { target: { value: '12345' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm), { target: { value: '12345' } });
     // Shift the whole window forward: both bounds valid (20000 < 30000).
-    fireEvent.change(screen.getByLabelText('時間軸の最小年'), { target: { value: '20000' } });
-    fireEvent.change(screen.getByLabelText('時間軸の最大年'), { target: { value: '30000' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMinYear), { target: { value: '20000' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear), { target: { value: '30000' } });
 
     // Pre-fix this click threw an uncaught error escaping the handler; it must not now.
     expect(() => fireEvent.click(screen.getByTestId('settings-save'))).not.toThrow();
@@ -273,7 +273,7 @@ describe('immediate reflection through the store subscription (FR-109 / FR-110)'
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
     fireEvent.click(screen.getByTestId('settings-tab-app'));
-    fireEvent.change(screen.getByLabelText('描画更新頻度 (FPS)'), { target: { value: '30' } });
+    fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.renderFps), { target: { value: '30' } });
     fireEvent.click(screen.getByTestId('settings-save'));
     expect(store.getState().appSettings.renderFps).toBe(30);
   });
@@ -285,7 +285,7 @@ describe('validation + rejection (FR-115, 教訓 5.12 / 5.26, 受け入れ基準
     const onClose = vi.fn();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={onClose} />);
     fireEvent.click(screen.getByTestId('settings-tab-app'));
-    fireEvent.change(screen.getByLabelText('描画更新頻度 (FPS)'), { target: { value: '120' } });
+    fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.renderFps), { target: { value: '120' } });
     fireEvent.click(screen.getByTestId('settings-save'));
 
     expect(screen.getByTestId('settings-errors')).toHaveTextContent(REJECTION.fpsRange);
@@ -296,8 +296,8 @@ describe('validation + rejection (FR-115, 教訓 5.12 / 5.26, 受け入れ基準
   it('rejects min >= max year (FR-66) with the Japanese reason', () => {
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
-    fireEvent.change(screen.getByLabelText('時間軸の最小年'), { target: { value: '100' } });
-    fireEvent.change(screen.getByLabelText('時間軸の最大年'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMinYear), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear), { target: { value: '50' } });
     fireEvent.click(screen.getByTestId('settings-save'));
     expect(screen.getByTestId('settings-errors')).toHaveTextContent(REJECTION.timelineOrder);
   });
@@ -305,12 +305,12 @@ describe('validation + rejection (FR-115, 教訓 5.12 / 5.26, 受け入れ基準
   it('the rejection message is NOT cleared by an unrelated edit (教訓 5.12)', () => {
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
-    fireEvent.change(screen.getByLabelText('赤道長 (km)'), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm), { target: { value: '0' } });
     fireEvent.click(screen.getByTestId('settings-save'));
     expect(screen.getByTestId('settings-errors')).toBeInTheDocument();
 
     // An unrelated edit must NOT erase the reason.
-    fireEvent.change(screen.getByLabelText('プロジェクト名'), { target: { value: 'abc' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.projectName), { target: { value: 'abc' } });
     expect(screen.queryByTestId('settings-errors')).toBeInTheDocument();
   });
 });
@@ -378,7 +378,7 @@ describe('draft discard + no-op guard (教訓 5.2 / 5.24, 受け入れ基準 6)'
   it('cancel discards the draft: re-opening shows the committed value', () => {
     const store = makeStore();
     const { unmount } = render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
-    fireEvent.change(screen.getByLabelText('赤道長 (km)'), { target: { value: '99999' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm), { target: { value: '99999' } });
     fireEvent.click(screen.getByTestId('settings-cancel'));
     expect(store.getState().projectSettings.equatorLengthKm).toBe(
       DEFAULT_PROJECT_SETTINGS.equatorLengthKm,
@@ -387,7 +387,7 @@ describe('draft discard + no-op guard (教訓 5.2 / 5.24, 受け入れ基準 6)'
 
     // Re-open: the draft is fresh from the committed value (no leak, 教訓 5.2).
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
-    expect(screen.getByLabelText('赤道長 (km)')).toHaveValue(
+    expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm)).toHaveValue(
       DEFAULT_PROJECT_SETTINGS.equatorLengthKm,
     );
   });
@@ -396,7 +396,7 @@ describe('draft discard + no-op guard (教訓 5.2 / 5.24, 受け入れ基準 6)'
     const store = makeStore();
     const onClose = vi.fn();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={onClose} />);
-    fireEvent.change(screen.getByLabelText('赤道長 (km)'), { target: { value: '777' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm), { target: { value: '777' } });
     fireEvent.click(screen.getByTestId('settings-backdrop'));
     expect(store.getState().projectSettings.equatorLengthKm).toBe(
       DEFAULT_PROJECT_SETTINGS.equatorLengthKm,
@@ -714,7 +714,7 @@ describe('K-6「読むだけ」ではプロジェクト設定に触れない（�
     render(<SettingsDialog store={portFrom(store)} canEdit={false} onClose={() => {}} />);
     expect(screen.getByTestId('settings-palette-add')).toBeDisabled();
     expect(screen.getByTestId('settings-palette-remove-0')).toBeDisabled();
-    expect(screen.getByLabelText('カスタムパレット色 1')).toBeDisabled();
+    expect(screen.getByLabelText(SETTINGS_DIALOG_TEXT.customPaletteColorLabel('1'))).toBeDisabled();
   });
 
   it('ベースマップの差し替えは、結線があっても無効で、押しても起動しない', () => {

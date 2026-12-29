@@ -355,15 +355,12 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
    * 「その向きへ進みたい」なので **端で止めるほうが素直**である。旧版は端を越えると
    * 何も起きず、100 年送りが 9950 年で無反応になった（そこから 10000 年へ行く手が無い）。
    *
-   * `amount` ぶんの送りは `stepTimePoint` を `amount` 回まわす（月・日は暦の繰り上がりが
-   * あるので回数で送る ―― 計算は U02 の 1 本に任せる）。
+   * `amount` ぶんの送りは一度に計算する。途中の短い月では日を切り詰めず、着いた月だけで
+   * そろえる（暦の長さの計算は U02 の 1 本に任せる）。
    */
   const step = useCallback(
     (unit: StepUnit, direction: StepDirection, amount: number) => {
-      let next = t.currentTime;
-      for (let i = 0; i < amount; i += 1) {
-        next = stepTimePoint(next, unit, direction, t.calendar);
-      }
+      const next = stepTimePoint(t.currentTime, unit, direction, t.calendar, amount);
       if (t.outOfRangeMessage(next) !== null) {
         const edge = direction < 0 ? t.timelineMin : t.timelineMax;
         // **すでに端に居るなら動かないし、動いたとも言わない**（2026-09-07 の最終
