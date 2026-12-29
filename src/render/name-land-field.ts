@@ -9,6 +9,12 @@ export interface PlanePoint {
   readonly y: number;
 }
 
+/** 領土リングと穴。周を合わせた穴は外周の左右にはみ出すことがあるので、外周との積を取って引く。 */
+export interface LandFieldPart {
+  readonly rings: readonly (readonly PlanePoint[])[];
+  readonly holesMayOverhang?: boolean;
+}
+
 /** 数の格子。`cell` は 1 ますの幅（度）。 */
 export interface DistanceGrid {
   readonly width: number;
@@ -71,6 +77,23 @@ function rasterize(rings: readonly (readonly PlanePoint[])[], grid: Grid): Uint8
   return land;
 }
 
+/** 通常の土地は従来の偶奇塗り。一周の片では外周の内側だけから、周を合わせた穴を引く。 */
+function rasterizeParts(parts: readonly LandFieldPart[], grid: Grid): Uint8Array {
+  const ordinary = parts.filter((part) => !part.holesMayOverhang).flatMap((part) => part.rings);
+  const land = ordinary.length === 0 ? new Uint8Array(grid.width * grid.height) : rasterize(ordinary, grid);
+  for (const part of parts) {
+    if (!part.holesMayOverhang) continue;
+    const [outer, ...holes] = part.rings;
+    if (outer === undefined) continue;
+    const inside = rasterize([outer], grid);
+    const excluded = rasterize(holes, grid);
+    for (let i = 0; i < land.length; i += 1) {
+      if (inside[i] === 1 && excluded[i] === 0) land[i] = 1;
+    }
+  }
+  return land;
+}
+
 /** 値が `target` のますまでの距離の 2 乗（ます単位）を、全部のますについて求める。 */
 function squaredDistance(mask: Uint8Array, width: number, height: number, target: 0 | 1): Float64Array {
   const far = 1e12;
@@ -127,13 +150,14 @@ function squaredDistance(mask: Uint8Array, width: number, height: number, target
  * 扱う。塗れる広さが無ければ null。マスの大きさを土地の広がりだけで決めると、極を囲む幅 360 度の帯のような
  * 細長い土地が、マスの間に落ちて消える。
  */
-export function* buildLandField(rings: readonly (readonly PlanePoint[])[], gapDeg = 0): Generator<void, LandField | null> {
+export function* buildLandField(parts: readonly LandFieldPart[], gapDeg = 0): Generator<void, LandField | null> {
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
-  for (const ring of rings) {
-    for (const p of ring) {
+  // はみ出した穴のコピーは、格子の範囲に含めない。
+  for (const part of parts) {
+    for (const p of part.rings[0] ?? []) {
       minX = Math.min(minX, p.x);
       maxX = Math.max(maxX, p.x);
       minY = Math.min(minY, p.y);
@@ -155,15 +179,15 @@ export function* buildLandField(rings: readonly (readonly PlanePoint[])[], gapDe
     };
   };
   let grid = gridOf(Math.max(spanX, spanY) / cells);
-  let field = paint(rings, grid, gapDeg);
+  let field = paint(parts, grid, gapDeg);
   while (field.max < MIN_THICKNESS_CELLS * grid.cell) {
     grid = gridOf(grid.cell / 2);
     if (grid.width * grid.height > MAX_TOTAL_CELLS) break;
     yield;
-    field = paint(rings, grid, gapDeg);
+    field = paint(parts, grid, gapDeg);
   }
   // 海を埋めた土地では、埋めた所にも境の線が残るので測り直せない。
-  if (gapDeg === 0 && field.max < MIN_THICKNESS_CELLS * field.cell) field = measureThinLand(rings, field);
+  if (gapDeg === 0 && field.max < MIN_THICKNESS_CELLS * field.cell) field = measureThinLand(parts.flatMap((part) => part.rings), field);
   return field.max > 0 ? field : null;
 }
 
@@ -202,9 +226,9 @@ function measureThinLand(rings: readonly (readonly PlanePoint[])[], field: LandF
 }
 
 /** 決めた大きさのますで塗り、境からの距離を求める。 */
-function paint(rings: readonly (readonly PlanePoint[])[], grid: Grid, gapDeg: number): LandField {
+function paint(parts: readonly LandFieldPart[], grid: Grid, gapDeg: number): LandField {
   const { width, height, cell, originX, originY } = grid;
-  const land = rasterize(rings, grid);
+  const land = rasterizeParts(parts, grid);
 
   let filled = land;
   if (gapDeg > 0) {

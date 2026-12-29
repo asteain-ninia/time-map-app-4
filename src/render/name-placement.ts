@@ -6,9 +6,10 @@
 // 計算は 1 件で数 ms から数十 ms かかる。呼び出し側が細かく区切って進められるよう、`yield` で区切る
 // ジェネレーターにしてある。結果は倍率に左右されない（字の大きさを度で返す）。
 
-import { LONGITUDE_PERIOD } from '../domain/geo/seam';
+import { LONGITUDE_PERIOD, wholeTurnsOver } from '../domain/geo/seam';
 import { planarRingSignedAreaX2 } from '../domain/geo/planar-area';
-import type { GeoMultiPolygon, GeoPolygon } from '../domain/geometry/types';
+import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../domain/geometry/types';
+import { operandArea, WORLD_RING_KIND, type WorldArea, type WorldPiece } from '../domain/world-ring/world-ring';
 
 import { findCurvedLine, GLYPH_CLEARANCE, type CurvedLine } from './name-curve';
 import {
@@ -18,6 +19,7 @@ import {
   isSlenderOrBent,
   type DistanceGrid,
   type LandField,
+  type LandFieldPart,
   type PlanePoint,
 } from './name-land-field';
 import { glyphShift, glyphWidth, isBlankName, splitGlyphs, textWidth, verticalCells, wrapName } from './name-lines';
@@ -367,18 +369,18 @@ function* placeInLand(field: LandField, name: string): Generator<void, Candidate
 }
 
 /** どの字も、中心と上下左右の端が土地の中にあるか。 */
-function staysOnLand({ font, glyphs }: Candidate, rings: Land['rings']): boolean {
-  const onLand = (x: number, y: number): boolean => {
+function staysOnLand({ font, glyphs }: Candidate, lands: readonly Land[]): boolean {
+  const inRing = (ring: readonly PlanePoint[], x: number, y: number): boolean => {
     let odd = false;
-    for (const ring of rings) {
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-        const p = ring[i]!;
-        const q = ring[j]!;
-        if (p.y > y !== q.y > y && x < p.x + ((q.x - p.x) * (y - p.y)) / (q.y - p.y)) odd = !odd;
-      }
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+      const p = ring[i]!;
+      const q = ring[j]!;
+      if (p.y > y !== q.y > y && x < p.x + ((q.x - p.x) * (y - p.y)) / (q.y - p.y)) odd = !odd;
     }
     return odd;
   };
+  const onLand = (x: number, y: number): boolean => lands.some(({ rings: [outer, ...holes] }) =>
+    outer !== undefined && inRing(outer, x, y) && !holes.some((hole) => inRing(hole, x, y)));
   const reach = GLYPH_REACH * font;
   return glyphs.every(({ x, y }) =>
     [[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]].every(([dx, dy]) => onLand(x + dx!, y + dy!)));
@@ -473,48 +475,115 @@ export function cappedName(name: PlacedName, shrink: number): PlacedName {
   return capped;
 }
 
-/** 1 つの土地（領土リングと穴）。経度は、いちばん大きい土地に近い周へそろえてある。 */
-interface Land {
-  readonly rings: readonly (readonly PlanePoint[])[];
+/** 形の各片の面積と範囲。名前の置き方・描く候補の両方で同じ周へ寄せる。 */
+interface LandBounds {
   readonly area: number;
   readonly minX: number;
   readonly maxX: number;
   readonly minY: number;
   readonly maxY: number;
 }
+interface LandFacts extends LandBounds {
+  readonly index: number;
+}
 
-function toLand(piece: GeoPolygon, turns: number): Land | null {
+interface Land extends LandBounds, LandFieldPart {}
+
+const boundsCache = new WeakMap<GeoMultiPolygon, readonly LandFacts[]>();
+const nameBoundsCache = new WeakMap<GeoMultiPolygon, LandBounds>();
+
+function pieceBounds(piece: GeoPolygon, index: number): LandFacts | null {
   const outer = piece[0];
   if (outer === undefined || outer.length < 3) return null;
-  const rings = piece.map((ring) => ring.map((c) => ({ x: c.lon + turns * LONGITUDE_PERIOD, y: -c.lat })));
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
-  for (const p of rings[0]!) {
-    minX = Math.min(minX, p.x);
-    maxX = Math.max(maxX, p.x);
-    minY = Math.min(minY, p.y);
-    maxY = Math.max(maxY, p.y);
+  for (const { lon, lat } of outer) {
+    minX = Math.min(minX, lon);
+    maxX = Math.max(maxX, lon);
+    minY = Math.min(minY, -lat);
+    maxY = Math.max(maxY, -lat);
   }
-  return { rings, area: Math.abs(planarRingSignedAreaX2(outer)) / 2, minX, maxX, minY, maxY };
+  // 画面の平面で測った、穴を引いた土地の面積。輪の向きに依存しない。
+  const area = Math.max(0, piece.reduce((sum, ring, i) =>
+    sum + (i === 0 ? 1 : -1) * Math.abs(planarRingSignedAreaX2(ring)) / 2, 0));
+  return { index, area, minX, maxX, minY, maxY };
+}
+
+function alignedBounds(shape: GeoMultiPolygon): readonly LandFacts[] {
+  const known = boundsCache.get(shape);
+  if (known !== undefined) return known;
+  const own = shape.map(pieceBounds).filter((bounds): bounds is LandFacts => bounds !== null);
+  own.sort((a, b) => b.area - a.area);
+  const main = own[0];
+  const aligned = main === undefined ? [] : own.map((land) => {
+    const delta = Math.round((main.minX + main.maxX - land.minX - land.maxX) / (2 * LONGITUDE_PERIOD)) * LONGITUDE_PERIOD;
+    return { ...land, minX: land.minX + delta, maxX: land.maxX + delta };
+  });
+  boundsCache.set(shape, aligned);
+  return aligned;
+}
+
+/** 名前の置き場が収まる範囲（島を同じ周へ寄せた状態）。実際に名前を計算せず、描画の候補を残すために使う。 */
+export function namePlacementBounds(shape: GeoMultiPolygon): LandBounds | undefined {
+  const known = nameBoundsCache.get(shape);
+  if (known !== undefined) return known;
+  const lands = alignedBounds(shape);
+  if (lands.length === 0) return undefined;
+  const main = lands[0]!;
+  const joined = lands.filter((land) => land === main || meetsAtSeam(main, land));
+  // 群島にまとめる余地が無ければ、主な土地と日付変更線でつながる片だけが候補になる。
+  const candidates = joined.reduce((sum, land) => sum + land.area, 0) >=
+    ARCHIPELAGO_RATIO * lands.reduce((sum, land) => sum + land.area, 0) ? joined : lands;
+  const bounds = candidates.slice(1).reduce<LandBounds>((r, b) => ({
+    area: r.area + b.area, minX: Math.min(r.minX, b.minX), maxX: Math.max(r.maxX, b.maxX),
+    minY: Math.min(r.minY, b.minY), maxY: Math.max(r.maxY, b.maxY),
+  }), main);
+  nameBoundsCache.set(shape, bounds);
+  return bounds;
+}
+
+function longitudeRange(ring: GeoRing): { west: number; east: number } {
+  let west = Infinity;
+  let east = -Infinity;
+  for (const { lon } of ring) {
+    west = Math.min(west, lon);
+    east = Math.max(east, lon);
+  }
+  return { west, east };
+}
+
+/** 一周の外周に掛かる穴を、必要な周だけ戻す。外周からはみ出す穴は塗るときに引く。 */
+function toLand(piece: GeoPolygon, bounds: LandFacts, world: WorldPiece | undefined): Land {
+  const outer = piece[0]!;
+  const { west, east } = longitudeRange(outer);
+  const delta = bounds.minX - west;
+  const points = (ring: GeoRing, extra = 0): readonly PlanePoint[] =>
+    ring.map((c) => ({ x: c.lon + delta + extra, y: -c.lat }));
+  const periodicHoles = world?.outer.kind === WORLD_RING_KIND.Circling && piece.length > 1;
+  if (periodicHoles) {
+    const holes = piece.slice(1).flatMap((ring) => {
+      const range = longitudeRange(ring);
+      return wholeTurnsOver(range.west, range.east, west, east)
+        .filter((shift) => range.east + shift > west && range.west + shift < east)
+        .map((shift) => points(ring, shift));
+    });
+    return { ...bounds, rings: [points(outer), ...holes], holesMayOverhang: true };
+  }
+  // 世界の輪を持つ地物に含まれる普通の片でも、穴の周の決定は既存の領域演算と同じにする。
+  const aligned = world?.outer.kind === WORLD_RING_KIND.Ordinary && piece.length > 1
+    ? operandArea([world], (west + east) / 2, (west + east) / 2)[0] ?? piece : piece;
+  return { ...bounds, rings: aligned.map((ring) => points(ring)) };
 }
 
 /** 大きい順に並べた土地。日付変更線の向こうにある土地は、いちばん大きい土地の側へ寄せる。 */
-function landsOf(shape: GeoMultiPolygon): readonly Land[] {
-  const own = shape.map((piece) => ({ piece, land: toLand(piece, 0) })).filter((v) => v.land !== null);
-  own.sort((a, b) => b.land!.area - a.land!.area);
-  const main = own[0]?.land;
-  if (main === undefined || main === null) return [];
-  return own.map(({ piece, land }) => {
-    const away = (main.minX + main.maxX - land!.minX - land!.maxX) / 2;
-    const turns = Math.round(away / LONGITUDE_PERIOD);
-    return turns === 0 ? land! : toLand(piece, turns)!;
-  });
+function landsOf(shape: GeoMultiPolygon, world: WorldArea | undefined): readonly Land[] {
+  return alignedBounds(shape).map((bounds) => toLand(shape[bounds.index]!, bounds, world?.[bounds.index]));
 }
 
 /** 東西の端が同じ経度で接している土地か（日付変更線で切って記録した土地）。 */
-function meetsAtSeam(a: Land, b: Land): boolean {
+function meetsAtSeam(a: LandBounds, b: LandBounds): boolean {
   const touches = Math.abs(a.maxX - b.minX) < SEAM_TOUCH_DEG || Math.abs(b.maxX - a.minX) < SEAM_TOUCH_DEG;
   return touches && a.minY < b.maxY && b.minY < a.maxY;
 }
@@ -551,15 +620,16 @@ function nearbyIslands(lands: readonly Land[], reach: number): readonly Land[] {
  * 小さい島の集まりでは、近い島をまとめて、島の並びに沿わせる。
  * どう置いても字が `minFontDeg` に届かないと分かった時点で、計算をやめて `tooSmall` を返す。
  */
-export function* placeName(shape: GeoMultiPolygon, name: string, minFontDeg = 0): Generator<void, NamePlacement> {
-  const lands = landsOf(shape);
+export function* placeName(
+  shape: GeoMultiPolygon, name: string, minFontDeg = 0, world?: WorldArea,
+): Generator<void, NamePlacement> {
+  const lands = landsOf(shape, world);
   const main = lands[0];
   if (main === undefined || isBlankName(name)) return { kind: 'tooSmall', largestFontDeg: 0 };
 
   // 切れ目の東西の端は同じ経度なので、隙間を埋めなくても格子の上でつながる。埋めると、ほかの国の入る穴まで消える。
   const joined = lands.filter((land) => land === main || meetsAtSeam(main, land));
-  const rings = joined.flatMap((land) => land.rings);
-  const field = yield* buildLandField(rings);
+  const field = yield* buildLandField(joined);
   yield;
   const total = lands.reduce((sum, land) => sum + land.area, 0);
   const joinedArea = joined.reduce((sum, land) => sum + land.area, 0);
@@ -568,7 +638,7 @@ export function* placeName(shape: GeoMultiPolygon, name: string, minFontDeg = 0)
   if (joinedArea < ARCHIPELAGO_RATIO * total) {
     const reach = ARCHIPELAGO_GAP_RATIO * spanOf(lands);
     const islands = nearbyIslands(lands, reach);
-    const sea = yield* buildLandField(islands.flatMap((land) => land.rings), reach);
+    const sea = yield* buildLandField(islands, reach);
     yield;
     if (sea !== null) {
       const largestFontDeg = Math.max(largestInLand, sea.max / GLYPH_CLEARANCE);
@@ -581,7 +651,7 @@ export function* placeName(shape: GeoMultiPolygon, name: string, minFontDeg = 0)
   // 島の並びに置けなかったので、上限はいちばん大きい土地だけで決まる。
   if (field === null || largestInLand < minFontDeg) return { kind: 'tooSmall', largestFontDeg: largestInLand };
   const placed = yield* placeInLand(field, name);
-  return placed === null || (field.thin === true && !staysOnLand(placed, rings))
+  return placed === null || (field.thin === true && !staysOnLand(placed, joined))
     ? { kind: 'tooSmall', largestFontDeg: 0 }
     : { kind: 'placed', name: centered(placed), largestFontDeg: largestInLand };
 }
