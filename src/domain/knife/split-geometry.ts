@@ -63,12 +63,14 @@ import { createGeoParams } from '../geo/geo-params';
 import { multiPolygonAreaKm2 } from '../geo/geodesy';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { toCell } from '../geometry/quantize';
+import { cellRingStrictlyContains, toCellRing } from '../geometry/ring-relation';
+import { insertBoundaryVertices } from '../geometry/insert-boundary-vertices';
 import type { GeoParams } from '../geo/geo-params';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { asRingId, asVertexId, type RingId, type VertexId } from '../ids';
 import { ringEdgeSteps } from '../editing/edge-way';
-import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { shapeCirclesWorld } from '../ring';
+import { leafShapePieces, resolveLeafShape } from '../hierarchy/resolve-shape';
+import { createShape, shapeCirclesWorld } from '../ring';
 import { samePointKey } from '../geo/seam';
 import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
 import { continuousCorners, isPole, POLE_LAT } from '../world-ring/pole-corner';
@@ -86,9 +88,10 @@ import {
   type KnifeLineKind,
 } from './knife-line';
 import { circlingCut } from './circling-cut';
-import { arrangedPieces, cutSides, geometricOutlines, INITIAL_PLACES, largestFirst, splitResultOf, type IslandPlaces, type SplitOutline, type SplitOutlines } from './islands';
+import { arrangedPieces, cutSides, INITIAL_PLACES, largestFirst, splitResultOf, type IslandPlaces, type SplitOutline, type SplitOutlines } from './islands';
 import { SPLIT_REJECT_TEXT } from './messages';
 import { ringHasOneCellWidth } from './closed-split-width';
+import { newBoundaryPoints, sharedCutPointsByOutline, sharedPointsOnEdge, type BoundaryEdge, type OnEdge } from './shared-cut-points';
 import { interiorPoint } from './piece-summary';
 import { divideByCirclingLine, divideCirclingFace, flatOneTurn, WORLD_SPLIT_FAILURE } from './split-world';
 
@@ -242,7 +245,7 @@ export type SplitCheckResult =
        * 通る）。画面では確定前にこの内容を表示する。省略時は偽。
        */
       readonly cutsBeyondLine?: boolean;
-      /** 外周が 2 つ以上ある面を開いた線で分けたときの、外周ごとの土地。`pieces` はここから組む。 */
+      /** 外周が 2 つ以上ある面を分けたときの、外周ごとの土地。`pieces` はここから組む。 */
       readonly outlines?: SplitOutlines;
     }
   | {
@@ -1258,6 +1261,7 @@ interface DividedOutline {
   readonly whole: GeoMultiPolygon;
   readonly halves?: readonly [GeoMultiPolygon, GeoMultiPolygon];
   readonly cutsBeyondLine?: boolean;
+  readonly defaultSide?: 0 | 1;
 }
 
 /**
@@ -1316,12 +1320,73 @@ function cutEachOutline(
   return { ok: true, outlines, restoresNearby };
 }
 
+/** 閉じた線では外周ごとに内側・外側を計算する。刃に触れない土地は差を求めず元の外周を保つ。 */
+function cutEachClosedOutline(
+  turns: readonly (readonly WorldCoordinate[])[],
+  mp: GeoMultiPolygon,
+  cut = (whole: GeoMultiPolygon, blade: GeoMultiPolygon) => cutByBlade(whole, blade, KNIFE_LINE_KIND.Closed),
+): readonly DividedOutline[] | undefined {
+  const blades = turns.map((loop) => ({ loop, box: multiPolygonBBox([[loop]]), cells: toCellRing(loop) }));
+  // 自己交差した刃を「囲まれた」だけで通さない。従来と同じ集合演算の検査へ渡す。
+  const simple = turns.length > 0 && turns.every((loop) => checkMultiPolygonInvariants([[loop]]).length === 0);
+  const outlines: DividedOutline[] = [];
+  for (const polygon of mp) {
+    const whole = [polygon];
+    const box = multiPolygonBBox(whole);
+    const candidates = blades.filter(({ box: bladeBox }) => {
+      return box !== undefined && bladeBox !== undefined && box.minX <= bladeBox.maxX && box.maxX >= bladeBox.minX &&
+        box.minY <= bladeBox.maxY && box.maxY >= bladeBox.minY;
+    });
+    if (candidates.length === 0) {
+      outlines.push({ whole, defaultSide: 1 });
+      continue;
+    }
+    // 外周が刃の内側に面積を持って収まるとき、穴を含めて全部が内側。接触も整数で証明する。
+    if (simple && polygon[0] !== undefined &&
+      candidates.some(({ cells }) => cellRingStrictlyContains(cells, toCellRing(polygon[0]!))) &&
+      checkMultiPolygonInvariants(whole).length === 0) {
+      outlines.push({ whole, defaultSide: 0 });
+      continue;
+    }
+    const divided = cut(whole, candidates.map(({ loop }) => [loop]));
+    if (divided === undefined) return undefined;
+    if (divided.inside.length === 0 || divided.outside.length === 0) {
+      if (divided.inside.length + divided.outside.length === 0) return undefined;
+      outlines.push({ whole, defaultSide: divided.inside.length === 0 ? 1 : 0 });
+    } else {
+      outlines.push({ whole, halves: [divided.inside, divided.outside] });
+    }
+  }
+  return outlines;
+}
+
 /**
  * 辺を共有して接する土地へ、ほかの土地の切り口の点を挿す。行き先が分かれても、接する辺の頂点が両側でそろう。接していなければ、
  * どの形も変えない。
  */
-function shareCutPoints(outlines: readonly DividedOutline[]): readonly DividedOutline[] {
+function shareCutPoints(outlines: readonly DividedOutline[], geometric = false): readonly DividedOutline[] {
   const pointsOf = (areas: readonly GeoMultiPolygon[]): WorldCoordinate[] => areas.flat(3);
+  if (geometric) {
+    const edges = outlines.map(({ whole }) => whole.flatMap((polygon) => polygon.flatMap((ring) =>
+      ring.map((p, i): BoundaryEdge => [p, ring[(i + 1) % ring.length]!]))));
+    const boundaryAdded = outlines.map(({ whole, halves }) => newBoundaryPoints(
+      (halves ?? []).flat().flatMap((polygon) => polygon.flatMap((ring) =>
+        ring.map((p, i): BoundaryEdge => [p, ring[(i + 1) % ring.length]!]))),
+      new Set(pointsOf([whole]).map(samePointKey))));
+    const shared = sharedCutPointsByOutline(edges, boundaryAdded);
+    const withPoints = (area: GeoMultiPolygon, points: readonly OnEdge[]): GeoMultiPolygon =>
+      points.length === 0 ? area : area.map((polygon) => polygon.map((ring) => {
+        const known = new Set(ring.map(continuousCoordKey));
+        return insertBoundaryVertices(ring, (a, b) => sharedPointsOnEdge(a, b, points).filter(({ coordinate }) => !known.has(continuousCoordKey(coordinate))));
+      }));
+    return outlines.map((outline, i) => ({
+      ...outline,
+      whole: withPoints(outline.whole, shared[i]!),
+      ...(outline.halves === undefined ? {} : {
+        halves: [withPoints(outline.halves[0], shared[i]!), withPoints(outline.halves[1], shared[i]!)] as const,
+      }),
+    }));
+  }
   const added = outlines.map(({ whole, halves }) => {
     const known = new Set(pointsOf([whole]).map(continuousCoordKey));
     return pointsOf(halves ?? []).filter((p) => !known.has(continuousCoordKey(p)));
@@ -1434,13 +1499,48 @@ function checkRebuiltSplit(target: Feature, store: VertexStore, line: KnifeLine)
     if (piecesKeepOutline(target as LeafFeature, store, pieces) && pieces.every(isRecordable)) return rebuilt;
   }
   if (line.kind !== KNIFE_LINE_KIND.Closed) return undefined;
+  if (face.length > 1) {
+    // 組み直しでも外周単位を保つ。全体を集合演算に渡すと、接する島が再び一つになる。
+    const points = quantizeRing(loop[0]![0]!);
+    const aligned = quantizeMultiPolygon(alignMultiPolygon(face, ringLonExtentCenter(points)));
+    const sourceRings = leafShapePieces((target as LeafFeature).shape);
+    if (sourceRings === undefined || sourceRings.length !== aligned.length) return undefined;
+    const outlines = cutEachClosedOutline(drawingOnEveryTurn(points, aligned), aligned, (whole, blade) => {
+      const inside = settledIntersection(whole, blade);
+      const outside = settledDifference(whole, blade);
+      if (!isOk(inside) || !isOk(outside)) return undefined;
+      const [a, b] = restoreDroppedPointsAcross([inside.result, outside.result], [whole, blade, inside.result, outside.result].flat(3));
+      return { inside: a!, outside: b!, rebuilt: true };
+    });
+    if (outlines === undefined) return undefined;
+    const sideOfWorld = (mp: GeoMultiPolygon): SplitSide => {
+      const world = worldAreaOfPlanar(mp);
+      return { area: oneTurnRings(world), world };
+    };
+    const shared = shareCutPoints(outlines, true);
+    // 元の接辺も半片の境と同じく内部になるため、全体の境の集合とは比べられない。元の記録の
+    // 外周・穴の組ごとに、同じ段階で同じ輪郭検算を行う。元の順は alignMultiPolygon から変えていない。
+    for (const [index, { whole, halves }] of shared.entries()) {
+      const source = { ...(target as LeafFeature), shape: createShape(sourceRings[index]!) };
+      const parts = (halves ?? [whole]).map(worldAreaOfPlanar);
+      if (!parts.every((part) => isCalculable(part) && isRecordable(part)) || !piecesKeepOutline(source, store, parts)) return undefined;
+    }
+    const all = shared.flatMap(({ whole, halves }) => (halves ?? [whole]).flat());
+    if (checkMultiPolygonInvariants(all).length > 0) return undefined;
+    const result = splittableOutlines(shared.map(({ whole, halves, defaultSide }) => ({
+      whole: sideOfWorld(whole),
+      ...(halves === undefined ? {} : { halves: [sideOfWorld(halves[0]), sideOfWorld(halves[1])] as const }),
+      ...(defaultSide === undefined ? {} : { defaultSide }),
+    })), true);
+    if (result.status !== SPLIT_CHECK_STATUS.Splittable) return undefined;
+    const pieces = result.pieces.flatMap(({ world }) => world === undefined ? [] : [world]);
+    return pieces.every((side) => isCalculable(side) && isRecordable(side)) ? result : undefined;
+  }
   const flat = divideOnOneTurn(target as LeafFeature, store, loop[0]![0]!);
   if (!flat?.every((side) => hasOneCellWidth(side) && isRecordable(side))) return undefined;
   const sideOfWorld = (world: WorldArea): SplitSide => ({ area: oneTurnRings(world), world });
   const sides: [SplitSide, SplitSide] = [sideOfWorld(flat[0]), sideOfWorld(flat[1])];
-  const original = resolveWorldArea((target as LeafFeature).shape, store);
-  const outlines = original === undefined ? undefined : geometricOutlines(original, sides, sideOfWorld);
-  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, ...(outlines === undefined ? {} : { outlines }) };
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides };
 }
 
 /** 片を記録の形に書いて読み直しても同じ土地か。書けない片は、確定の段階で例外にせず、線を引いた所で断る。 */
@@ -1551,9 +1651,9 @@ export function checkDirectSplit(
 
   // HB3-5/19 n-way split scope: the chord path is taken for an OPEN cut on a face of ONE
   // polygon whose outer ring is simple (holes allowed — see below); a cut crossing the
-  // outer boundary 2k times yields k+1 pieces. Every CLOSED cut and every pinched-outer
-  // face goes through the single-clip 2-way path; an OPEN cut on a multi-region (exclave)
-  // face is cut outline by outline into two sides (`cutEachOutline`). targetMp +
+  // outer boundary 2k times yields k+1 pieces. A CLOSED cut or a pinched-outer
+  // face goes through a two-sided clip. A multi-region face is cut outline by outline:
+  // `cutEachOutline` for open lines, `cutEachClosedOutline` for closed lines. targetMp +
   // linePts are already seam-anchored to ONE branch above (R3) so the chord planar geometry
   // is correct across the antimeridian.
   //
@@ -1605,6 +1705,10 @@ export function checkDirectSplit(
     ({ outlines, restoresNearby: useLegacyRestoration } = cut);
     pieces = outlines.flatMap(({ halves }) => halves ?? []);
     cutArea = outlines.flatMap(({ whole, halves }) => (halves === undefined ? [] : whole));
+  } else if (line.kind === KNIFE_LINE_KIND.Closed && targetMp.length > 1) {
+    outlines = cutEachClosedOutline(turns, targetMp);
+    if (outlines === undefined) return rejection(SPLIT_REJECT.InvalidShape);
+    pieces = outlines.flatMap(({ halves }) => halves ?? []);
   } else {
     let sides: TwoSides | undefined;
     if (line.kind === KNIFE_LINE_KIND.Closed) {
@@ -1677,7 +1781,7 @@ export function checkDirectSplit(
   if (outlines !== undefined) {
     let next = 0;
     outlines = shareCutPoints(outlines.map((outline) =>
-      outline.halves === undefined ? outline : { ...outline, halves: [pieces[next++]!, pieces[next++]!] }));
+      outline.halves === undefined ? outline : { ...outline, halves: [pieces[next++]!, pieces[next++]!] }), line.kind === KNIFE_LINE_KIND.Closed);
     pieces = outlines.flatMap(({ whole, halves }) => halves ?? [whole]);
   }
   if (pieces.some((p) => countLongEdgesInMultiPolygon(p) > 0)) return rejection(SPLIT_REJECT.LongEdge);
@@ -1686,20 +1790,17 @@ export function checkDirectSplit(
   if (pieces.some(ringRevisitsCoordinate)) return rejection(SPLIT_REJECT.RingRevisitsCoordinate);
 
   if (outlines !== undefined) {
-    return splittableOutlines(outlines.map(({ whole, halves, cutsBeyondLine: beyond }): SplitOutline => ({
+    return splittableOutlines(outlines.map(({ whole, halves, defaultSide, cutsBeyondLine: beyond }): SplitOutline => ({
       whole: sideOf(whole),
       ...(halves === undefined ? {} : { halves: [sideOf(halves[0]), sideOf(halves[1])] as const }),
+      ...(defaultSide === undefined ? {} : { defaultSide }),
       ...(beyond === true ? { cutsBeyondLine: true } : {}),
-    })));
+    })), line.kind === KNIFE_LINE_KIND.Closed);
   }
   const sides = pieces.map(sideOf);
-  const closedOutlines = line.kind === KNIFE_LINE_KIND.Closed && sides.length === 2
-    ? geometricOutlines(worldAreaOfPlanar(targetMp), [sides[0]!, sides[1]!], (world) => sideOf(world.map(({ outer, holes }) => [outer.points, ...holes.map(({ points }) => points)])))
-    : undefined;
   return {
     status: SPLIT_CHECK_STATUS.Splittable,
     pieces: sides,
-    ...(closedOutlines === undefined ? {} : { outlines: closedOutlines }),
     ...(cutsBeyondLine ? { cutsBeyondLine: true } : {}),
   };
 }
@@ -1716,16 +1817,23 @@ const canStayWhole = ({ area, world }: SplitSide): boolean =>
  * 外周ごとに切った土地を、行き先を変えられる島と、いつも切る土地に分けて、最初の行き先で 2 つの片に組む。`outlines` は
  * {@link largestFirst} の順で渡す。
  */
-function splittableOutlines(outlines: readonly SplitOutline[]): SplitCheckResult {
+function splittableOutlines(outlines: readonly SplitOutline[], geometric = false): SplitCheckResult {
   const main = outlines.find(({ halves }) => halves !== undefined);
-  const isFixed = (it: SplitOutline): boolean => it === main || (it.halves !== undefined && !canStayWhole(it.whole));
-  const parts: SplitOutlines = { fixed: outlines.filter(isFixed), islands: outlines.filter((it) => !isFixed(it)) };
+  const isFixed = (it: SplitOutline): boolean => geometric ? it.halves !== undefined : it === main || (it.halves !== undefined && !canStayWhole(it.whole));
+  const parts: SplitOutlines = { fixed: outlines.filter(isFixed), islands: geometric ? largestFirst(outlines.filter((it) => !isFixed(it)), ({ whole }) => whole) : outlines.filter((it) => !isFixed(it)), ...(geometric ? { geometric: true } : {}) };
   const { pieces, cutsBeyondLine } = arrangedPieces(parts, largerCutSide(parts), INITIAL_PLACES);
+  if (geometric) {
+    if (pieces.some(({ area, world }) => world === undefined && checkMultiPolygonInvariants(area).length > 0)) return rejection(SPLIT_REJECT.InvalidShape);
+    if (pieces.some(({ area, world }) => (world ?? area).length === 0)) return rejection(SPLIT_REJECT.DoesNotPierce);
+    if (pieces.some(({ area, world }) => world === undefined ? !area.some(([outer]) => ringHasOneCellWidth(outer ?? [])) : !hasOneCellWidth(world))) {
+      return rejection(SPLIT_REJECT.TooThin);
+    }
+  }
   return {
     status: SPLIT_CHECK_STATUS.Splittable,
     pieces,
     ...(cutsBeyondLine ? { cutsBeyondLine: true } : {}),
-    outlines: parts,
+    ...(!geometric || parts.islands.length > 0 ? { outlines: parts } : {}),
   };
 }
 
@@ -1749,10 +1857,12 @@ function checkSplitAroundWorld(leaf: LeafFeature, store: VertexStore, ring: Circ
   // B724: 下見用に 1 周で切る前の輪を見る。
   if (!divided.pieces.every(hasOneCellWidth)) return rejection(SPLIT_REJECT.TooThin);
   const sideOfWorld = (world: WorldArea): SplitSide => ({ area: flatOneTurn(world, 0), world });
-  const [north, south] = divided.pieces.map(sideOfWorld);
-  const pieces: [SplitSide, SplitSide] = [north!, south!];
-  const outlines = geometricOutlines(area, pieces, sideOfWorld);
-  return { status: SPLIT_CHECK_STATUS.Splittable, pieces, ...(outlines === undefined ? {} : { outlines }) };
+  if (divided.outlines !== undefined) return splittableOutlines(divided.outlines.map(({ whole, halves, defaultSide }) => ({
+    whole: sideOfWorld([whole]),
+    ...(halves === undefined ? {} : { halves: [sideOfWorld(halves[0]), sideOfWorld(halves[1])] as const }),
+    ...(defaultSide === undefined ? {} : { defaultSide }),
+  })), true);
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: divided.pieces.map(sideOfWorld) };
 }
 
 /** {@link checkSplittable} の、世界を一周する輪郭を持つ面の版。線の読み方と断りは普通の面と同じ。 */
@@ -1773,20 +1883,19 @@ function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLi
   if (closed && !divided.pieces.every(hasOneCellWidth)) return rejection(SPLIT_REJECT.TooThin);
   const sideOfWorld = (world: WorldArea): SplitSide => ({ area: flatOneTurn(world, center), world });
   if (divided.outlines !== undefined) {
-    const outlines = divided.outlines.map(({ whole, halves }): SplitOutline => ({
+    const outlines = divided.outlines.map(({ whole, halves, defaultSide }): SplitOutline => ({
       whole: sideOfWorld([whole]),
       ...(halves === undefined ? {} : { halves: [sideOfWorld(halves[0]), sideOfWorld(halves[1])] as const }),
+      ...(defaultSide === undefined ? {} : { defaultSide }),
     }));
     // 線が通ったのに切れない領域（中で同じ経路を折り返すなど）があれば、通常の面と同様に全体を
     // 拒否する。
-    if (outlines.some(({ whole, halves }) => halves === undefined && splitIntoChords(points, whole.area).length > 0)) {
+    if (!closed && outlines.some(({ whole, halves }) => halves === undefined && splitIntoChords(points, whole.area).length > 0)) {
       return rejection(SPLIT_REJECT.DoesNotPierce);
     }
-    return splittableOutlines(largestFirst(outlines, ({ whole }) => whole));
+    return splittableOutlines(largestFirst(outlines, ({ whole }) => whole), closed);
   }
-  const sides = divided.pieces.map(sideOfWorld);
-  const outlines = closed && sides.length === 2 ? geometricOutlines(area, [sides[0]!, sides[1]!], sideOfWorld) : undefined;
-  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, ...(outlines === undefined ? {} : { outlines }) };
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: divided.pieces.map(sideOfWorld) };
 }
 
 /**
@@ -2170,8 +2279,21 @@ export function executeSplit(
   store: VertexStore,
   line: KnifeLine,
 ): SplitResult | undefined {
+  return prepareSplit(target, store, line).result;
+}
+
+/** 確定の同じ同期処理では検査結果を使って切り口を読む。面・頂点・線を取り直す前の二重計算は行わない。 */
+export function prepareSplit(target: Feature, store: VertexStore, line: KnifeLine):
+  | { readonly check: Extract<SplitCheckResult, { status: typeof SPLIT_CHECK_STATUS.NotSplittable }>; readonly result: undefined }
+  | { readonly check: Extract<SplitCheckResult, { status: typeof SPLIT_CHECK_STATUS.Splittable }>; readonly result: SplitResult } {
   const check = checkSplittable(target, store, line);
-  if (check.status !== SPLIT_CHECK_STATUS.Splittable) return undefined;
+  return check.status === SPLIT_CHECK_STATUS.Splittable
+    ? { check, result: splitFromCheck(target, store, check) }
+    : { check, result: undefined };
+}
+
+function splitFromCheck(target: Feature, store: VertexStore,
+  check: Extract<SplitCheckResult, { status: typeof SPLIT_CHECK_STATUS.Splittable }>): SplitResult {
   // Mid-edge cut points are read off the pieces themselves (増分 8B の再手直し): every
   // new piece vertex lying on an original edge. Same seam-anchored system as
   // checkSplittable (R3): the reference is the target's outer-ring branch.
@@ -2194,9 +2316,9 @@ export function executeSplit(
   }
   const withCuts = (outline: SplitOutline): SplitOutline =>
     outline.halves === undefined ? outline : { ...outline, edgeCuts: edgeCutsOf(outline.halves) };
-  const outlines = check.outlines.originalPieces === undefined
-    ? { fixed: check.outlines.fixed.map(withCuts), islands: check.outlines.islands.map(withCuts) }
-    : { ...check.outlines, fixed: check.outlines.fixed.map((outline) => ({ ...outline, edgeCuts: edgeCutsOf(pieces) })) };
+  const outlines = check.outlines.geometric === true
+    ? { ...check.outlines, fixed: check.outlines.fixed.map((outline, i) => i === 0 ? { ...outline, edgeCuts: edgeCutsOf(pieces) } : outline) }
+    : { fixed: check.outlines.fixed.map(withCuts), islands: check.outlines.islands.map(withCuts) };
   return splitResultOf(outlines, largerCutSide(outlines), INITIAL_PLACES);
 }
 

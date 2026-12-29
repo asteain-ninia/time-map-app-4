@@ -2388,6 +2388,13 @@ describe('飛び地の行き先（B69）', () => {
     fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
     fireEvent.submit(screen.getByTestId('add-property-form'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
+    const { snapshot } = h.startProcess.mock.calls[0]![0] as EditProposal<SplitEditProposal>;
+    const cites = (rings: LeafFeature['shape']['rings'], id: string) => rings.some(({ vertexIds }) => vertexIds.includes(asVertexId(id)));
+    // 選んだ西の島だけが継承側へ移る。選んでいない東の島は新しい地物に残る。
+    expect(cites(snapshot.inheritorShape.rings, 'iv-1-0')).toBe(true);
+    expect(cites(snapshot.newFeatures[0]!.shape.rings, 'iv-1-0')).toBe(false);
+    expect(cites(snapshot.inheritorShape.rings, 'iv-2-1')).toBe(false);
+    expect(cites(snapshot.newFeatures[0]!.shape.rings, 'iv-2-1')).toBe(true);
     h.unmount();
   });
 

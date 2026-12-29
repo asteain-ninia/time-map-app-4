@@ -8,17 +8,20 @@
 // 純粋。線と線の交点・片のたどり直しは `world-ring/world-area-ops.ts` の 1 本に任せる。
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { anchorLonToRef, LONGITUDE_PERIOD, wholeTurnsOver } from '../geo/seam';
+import { anchorLonToRef, LONGITUDE_PERIOD, samePointKey, wholeTurnsOver } from '../geo/seam';
 import { BOOLEAN_OP, isOk, settledIntersection } from '../geometry/boolean-ops';
 import { POINT_LOCATION, SEGMENT_RELATION, segmentsIntersect } from '../geometry/predicates';
-import { quantizeCoordinate } from '../geometry/quantize';
+import { QUANTIZE_SCALE, quantizeCoordinate } from '../geometry/quantize';
+import { multiPolygonBBox } from '../spatial/bbox';
 import type { GeoMultiPolygon } from '../geometry/types';
 import { areasMatchWithinRounding } from '../promotion/subtract-across-seam';
 import { combineWorldAreas, divideWorldArea, normalizedWorldArea, WORLD_AREA_FAILURE } from '../world-ring/world-area-ops';
-import { POLE_LAT } from '../world-ring/pole-corner';
+import { POLE_LAT, alongMeridian, isPole } from '../world-ring/pole-corner';
 import { isCalculable, withoutPassingPoints, worldPerimeter } from '../world-ring/world-land';
 import {
   circlingLabelPoint,
+  developedRing,
+  edgeLonSteps,
   locateInWorldArea,
   oneTurnRings,
   operandArea,
@@ -26,11 +29,15 @@ import {
   pointsOf,
   WORLD_RING_KIND,
   worldAreaDeg2,
+  worldAreaLatRange,
   type CirclingRing,
   type WorldArea,
   type WorldPiece,
+  type WorldRing,
 } from '../world-ring/world-ring';
 import { interiorPoint } from './piece-summary';
+import { insertBoundaryVertices } from '../geometry/insert-boundary-vertices';
+import { newBoundaryPoints, sharedCutPointsByOutline, sharedPointsOnEdge, type BoundaryEdge, type OnEdge } from './shared-cut-points';
 
 export const WORLD_SPLIT_FAILURE = {
   NotDivided: 'not-divided',
@@ -43,15 +50,16 @@ export type WorldSplit =
   | {
       readonly ok: true;
       readonly pieces: readonly WorldArea[];
-      /** 外周が 2 つ以上の面を開いた線で分けたときの、外周ごとの土地。`pieces` は線が切った所だけになる。 */
+      /** 外周が 2 つ以上の面を分けたときの、外周ごとの土地。開いた線の `pieces` は線が切った所だけになる。 */
       readonly outlines?: readonly WorldOutline[];
     }
   | { readonly ok: false; readonly reason: WorldSplitFailure };
 
-/** 外周 1 つ分の土地と、線が通ったときの、線の左側と右側。 */
+/** 外周 1 つ分の土地と、線が通ったときの 2 つの側。幾何で側が決まる線では割らない島の側も持つ。 */
 interface WorldOutline {
   readonly whole: WorldPiece;
   readonly halves?: readonly [WorldArea, WorldArea];
+  readonly defaultSide?: 0 | 1;
 }
 
 const failed = (reason: WorldSplitFailure): WorldSplit => ({ ok: false, reason });
@@ -184,10 +192,10 @@ function divideManyPieces(area: WorldArea, points: readonly WorldCoordinate[]): 
 }
 
 /**
- * 面 `area` を、普通の閉じた線の内側と外側（この順）に分ける。どちらかに土地が無ければ `NotDivided`。穴あけも使う。
+ * 面 `area` を、普通の閉じた線の内側と外側（この順）に分ける。土地がない側は空。
  * 差は組み直して求めることがあるので（`combineWorldAreas`）、内側と外側の広さの和が元の面と合うかを確かめる。
  */
-export function divideByLoop(area: WorldArea, points: readonly WorldCoordinate[]): WorldSplit {
+function cutLoop(area: WorldArea, points: readonly WorldCoordinate[]): WorldSplit {
   const loop: WorldArea = [{ outer: ordinaryRing(points), holes: [] }];
   const inside = combineWorldAreas(BOOLEAN_OP.Intersection, area, loop);
   const outside = combineWorldAreas(BOOLEAN_OP.Difference, area, loop);
@@ -199,28 +207,131 @@ export function divideByLoop(area: WorldArea, points: readonly WorldCoordinate[]
   if (!areasMatchWithinRounding(worldAreaDeg2(whole.area), sum, worldPerimeter(area) + worldPerimeter(loop))) {
     return failed(WORLD_SPLIT_FAILURE.Calculation);
   }
-  if (inside.area.length === 0 || outside.area.length === 0) return failed(WORLD_SPLIT_FAILURE.NotDivided);
   return { ok: true, pieces: [inside.area, outside.area] };
+}
+
+export function divideByLoop(area: WorldArea, points: readonly WorldCoordinate[]): WorldSplit {
+  const cut = cutLoop(area, points);
+  return cut.ok && cut.pieces.some((side) => side.length === 0) ? failed(WORLD_SPLIT_FAILURE.NotDivided) : cut;
+}
+
+/** 輪の実在する辺を連続経度で返す。1〜2 点の一周の辺も、極に向かう経線も元の記録から読む。 */
+function realEdges(ring: WorldRing): readonly (BoundaryEdge | undefined)[] {
+  const steps = edgeLonSteps(ring.points, ring.kind === WORLD_RING_KIND.Circling);
+  if (steps === undefined) return [];
+  return ring.points.map((p, i) => {
+    const q = ring.points[(i + 1) % ring.points.length]!;
+    if (isPole(p) || isPole(q)) return alongMeridian(p, q);
+    return [p, createCoordinate(p.lon + steps[i]! / QUANTIZE_SCALE, q.lat)] as const;
+  });
+}
+
+/** 分断線の新しい点を、接する別の外周の実在する辺にも戻す。極の線など展開上だけの辺には挿さない。 */
+function shareWorldCutPoints(outlines: readonly WorldOutline[]): readonly WorldOutline[] {
+  const added = outlines.map(({ whole, halves }) => {
+    const known = new Set(pointsOf([whole]).map(samePointKey));
+    return newBoundaryPoints((halves?.flat() ?? []).flatMap(({ outer, holes }) =>
+      [outer, ...holes].flatMap((ring) => realEdges(ring).filter((edge): edge is BoundaryEdge => edge !== undefined))), known);
+  });
+  if (added.every((points) => points.length === 0)) return outlines;
+  const boundaries = outlines.map(({ whole }) => [whole.outer, ...whole.holes].flatMap((ring) =>
+    realEdges(ring).filter((edge): edge is BoundaryEdge => edge !== undefined)));
+  const shared = sharedCutPointsByOutline(boundaries, added);
+  const insert = (ring: WorldRing, candidates: readonly OnEdge[]): WorldRing => {
+    if (candidates.length === 0) return ring;
+    const edges = realEdges(ring);
+    const known = new Set(ring.points.map(samePointKey));
+    const points = insertBoundaryVertices(ring.points, (_p, _q, i) => {
+      const edge = edges[i];
+      return edge === undefined ? [] : sharedPointsOnEdge(edge[0], edge[1], candidates)
+        .filter(({ coordinate }) => !known.has(samePointKey(coordinate)));
+    });
+    return points === ring.points ? ring : { ...ring, points };
+  };
+  const share = (piece: WorldPiece, candidates: readonly OnEdge[]): WorldPiece => ({
+    outer: insert(piece.outer, candidates), holes: piece.holes.map((hole) => insert(hole, candidates)),
+  });
+  return outlines.map((outline, i) => {
+    const candidates = shared[i]!;
+    if (candidates.length === 0) return outline;
+    const whole = share(outline.whole, candidates);
+    const halves = outline.halves === undefined ? undefined :
+      [outline.halves[0].map((piece) => share(piece, candidates)), outline.halves[1].map((piece) => share(piece, candidates))] as const;
+    return { ...outline, whole, ...(halves === undefined ? {} : { halves }) };
+  });
+}
+
+/** 外周ごとに切り、全部入った外周と切った外周を区別したまま両側に組む。 */
+function divideGeometricOutlines(area: WorldArea, cut: (whole: WorldPiece) => WorldSplit): WorldSplit {
+  const outlines: WorldOutline[] = [];
+  for (const whole of area) {
+    const divided = cut(whole);
+    if (!divided.ok) return divided;
+    const [inside, outside] = divided.pieces;
+    if (inside === undefined || outside === undefined || inside.length + outside.length === 0) return failed(WORLD_SPLIT_FAILURE.Calculation);
+    if (inside.length === 0 || outside.length === 0) {
+      outlines.push({ whole, defaultSide: inside.length === 0 ? 1 : 0 });
+    } else {
+      outlines.push({ whole, halves: [inside, outside] });
+    }
+  }
+  const shared = shareWorldCutPoints(outlines);
+  const pieces = ([0, 1] as const).map((side) => shared.flatMap(({ whole, halves, defaultSide }) => halves?.[side] ?? (defaultSide === side ? [whole] : [])));
+  if (!pieces.every(isCalculable)) return failed(WORLD_SPLIT_FAILURE.Calculation);
+  if (pieces.some((side) => side.length === 0)) return failed(WORLD_SPLIT_FAILURE.NotDivided);
+  return { ok: true, pieces, outlines: shared };
+}
+
+/** 普通の閉じた線の外接矩形にかからない外周は計算に渡さない。 */
+function cutClosedOutlines(area: WorldArea, points: readonly WorldCoordinate[]): WorldSplit {
+  const box = multiPolygonBBox([[points]]);
+  return divideGeometricOutlines(area, (whole) => {
+    const land = worldAreaLatRange([whole]);
+    const outside = { ok: true, pieces: [[], [whole]] } as const;
+    if (box !== undefined && land !== undefined) {
+      if (land.north < box.minY || land.south > box.maxY) return outside;
+      if (whole.outer.kind === WORLD_RING_KIND.Ordinary) {
+        const bounds = multiPolygonBBox([[developedRing(whole.outer)]]);
+        if (bounds !== undefined && wholeTurnsOver(bounds.minX, bounds.maxX, box.minX, box.maxX).length === 0) return outside;
+      }
+    }
+    return cutLoop([whole], points);
+  });
 }
 
 /**
  * 面 `area` を、世界を一周する線の北側と南側（この順）に分ける。`north` は、北側を内側にした線の輪。片側に土地が無ければ
  * `NotDivided`。線がどの土地も切らなくても、両側に土地があれば分ける。
  */
-export function divideByCirclingLine(area: WorldArea, north: CirclingRing): WorldSplit {
+function cutByCirclingLine(area: WorldArea, north: CirclingRing): WorldSplit {
   const divided = divideWorldArea(area, north);
   const parts = divided.ok || divided.reason !== WORLD_AREA_FAILURE.NotDivided ? divided : normalizedWorldArea(area);
   if (!parts.ok) return failed(WORLD_SPLIT_FAILURE.Calculation);
   const northOfLine: WorldArea = [{ outer: north, holes: [] }];
   const isNorth = (piece: WorldPiece): boolean => locateInWorldArea(pointWithin(piece), northOfLine) === POINT_LOCATION.Inside;
   const pieces = [parts.area.filter(isNorth), parts.area.filter((piece) => !isNorth(piece))];
-  return pieces.some((piece) => piece.length === 0) ? failed(WORLD_SPLIT_FAILURE.NotDivided) : { ok: true, pieces };
+  return { ok: true, pieces };
+}
+
+export function divideByCirclingLine(area: WorldArea, north: CirclingRing): WorldSplit {
+  if (area.length < 2) {
+    const divided = cutByCirclingLine(area, north);
+    return divided.ok && divided.pieces.some((side) => side.length === 0) ? failed(WORLD_SPLIT_FAILURE.NotDivided) : divided;
+  }
+  const southLat = Math.min(...north.points.map(({ lat }) => lat));
+  const northLat = Math.max(...north.points.map(({ lat }) => lat));
+  return divideGeometricOutlines(area, (whole) => {
+    const range = worldAreaLatRange([whole]);
+    if (range !== undefined && range.south > northLat) return { ok: true, pieces: [[whole], []] };
+    if (range !== undefined && range.north < southLat) return { ok: true, pieces: [[], [whole]] };
+    return cutByCirclingLine([whole], north);
+  });
 }
 
 /** 面 `area` を分断線で分ける。 */
 export function divideCirclingFace(area: WorldArea, cut: WorldCut): WorldSplit {
   const { points, closed } = cut;
-  if (closed) return divideByLoop(area, points);
+  if (closed) return area.length > 1 ? cutClosedOutlines(area, points) : divideByLoop(area, points);
   if (passesPoleTwice(points, area) || crossesItselfInside(points, area)) return failed(WORLD_SPLIT_FAILURE.SelfCrossing);
   const endsOutside = isOutside(points[0]!, area) && isOutside(points[points.length - 1]!, area);
   if (area.length > 1) return endsOutside ? divideManyPieces(area, points) : failed(WORLD_SPLIT_FAILURE.NotDivided);

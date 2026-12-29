@@ -34,18 +34,16 @@ import { getVertex, type Vertex, type VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import {
   KNIFE_PHASE,
-  SPLIT_CHECK_STATUS,
   assembleSplitProposal,
   backToDrawing,
   cancelKnife,
-  checkSplittable,
   splitRefusalText,
   clickInsideCircle as clickInsideCircleTx,
   confirmCut,
   confirmInheritor as confirmInheritorTx,
   createInheritanceChoiceAt,
   arrangeIslands,
-  executeSplit,
+  prepareSplit,
   fixedCutsOnly,
   islandArrangementProblem,
   ISLAND_ARRANGEMENT_PROBLEM,
@@ -198,7 +196,7 @@ export interface UseKnifeToolActions {
   clickInsideCircle(point: WorldCoordinate, insideCircle: boolean): void;
   /** 最後の頂点取り消し (FR-78). */
   undoCutPoint(): void;
-  /** CONFIRM the cut (= 分割可能検証 + executeSplit; 教訓 5.7 完了トリガー). */
+  /** CONFIRM the cut (= 分割可能検証 + prepareSplit; 教訓 5.7 完了トリガー). */
   confirmCut(): void;
   /** Highlight a継承先 piece by INDEX (FR-93 / HB3-5/19 n-way). */
   selectInheritor(index: number): void;
@@ -419,20 +417,13 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
         setMessage(KNIFE_TOOL_TEXT.shapeUnresolvable);
         return s;
       }
-      const check = checkSplittable(feature, store, s.line);
-      if (check.status !== SPLIT_CHECK_STATUS.Splittable) {
+      const { check, result } = prepareSplit(feature, store, s.line);
+      if (result === undefined) {
         setMessage(splitRefusalText(feature, s.line, check));
         return s; // stay in DrawingCut (教訓 5.22).
       }
-      const result = executeSplit(feature, store, s.line);
-      if (result === undefined) {
-        // Re-validation failed at execute time — surface a fresh message (教訓 5.26).
-        const fresh = checkSplittable(feature, store, s.line);
-        setMessage(fresh.status === SPLIT_CHECK_STATUS.NotSplittable ? splitRefusalText(feature, s.line, fresh) : null);
-        return s;
-      }
       const inheritIndex = defaultInheritorIndex(result, resolveGeoParams());
-      const unavoidable = result.outlines === undefined || result.outlines.originalPieces !== undefined ? result : arrangeIslands(result, inheritIndex, fixedCutsOnly(result.outlines));
+      const unavoidable = result.outlines === undefined || result.outlines.geometric === true ? result : arrangeIslands(result, inheritIndex, fixedCutsOnly(result.outlines));
       // 閉じた線・一周する線の島は割らないため、行き先を替えても切り口は変わらない。
       // 開いた線と同じく、避けられない切り口は選択の板を開く前に確かめる。
       const refusal = feature.kind === FEATURE_KIND.Leaf ? cutRefusal?.(feature, unavoidable, inheritIndex) ?? null : null;
