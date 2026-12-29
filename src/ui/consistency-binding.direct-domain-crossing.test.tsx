@@ -555,6 +555,7 @@ describe('直轄領と下位領域の境の途中に、前からある角が乗�
     const saved = manifestToProject(serialize(reparentUnder(root, [C], P, 1700)));
     expect(cited(saved, C, 1700)).toContain('p0@0,0');
     for (const id of [C, asFeatureId('N')]) expect(cited(saved, id, 1000)).toContain('p0@0,0');
+    expect(cited(saved, asFeatureId('N'), 900)).toContain('p0@0,0');
     expect(seams(saved)).toEqual([]);
     expect(loadIssues(saved)).toEqual([]);
   });

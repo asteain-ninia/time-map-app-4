@@ -950,11 +950,11 @@ function insertIntoDividedEdges(
   const cutKey = ({ p, q, vertex }: DividedEdge) => stringTupleKey([...[String(p), String(q)].sort(), String(vertex.id)]);
   const straightCuts = new Set<string>();
   const pairKey = (p: VertexId, q: VertexId): string => stringTupleKey([String(p), String(q)].sort());
-  /** 分ける辺（両端の頂点の組）。 */
-  const pairs = new Set<string>();
-  /** a–b をそのまま引く面と、まっすぐ分けて引く面。 */
-  const first = new Set(holders);
-  let found = new Set(holders);
+  /** 頂点が辺をちょうど分け、入れても形が少しも変わらないか。 */
+  const splitsExactly = ({ p, q, vertex }: DividedEdge, store: VertexStore): boolean => {
+    const [from, to] = [getVertex(store, p), getVertex(store, q)];
+    return from !== undefined && to !== undefined && isStrictEdgeSubdivision(from.coordinate, to.coordinate, [vertex.coordinate]);
+  };
   const dividedIn = (feature: Feature, snap: AnchorSnapshot, start: TimePoint, mode: 'straight' | 'holder'): readonly DividedEdge[] => {
     const store = snap.vertices;
     const out: DividedEdge[] = [];
@@ -981,9 +981,7 @@ function insertIntoDividedEdges(
           const edge = { p: p.id, q: q.id, vertex };
           const close = almostSameSpot(vertex, p) || almostSameSpot(vertex, q);
           if (mode === 'holder' && close && !straightCuts.has(cutKey(edge))) continue;
-          // 区間を共有する相手として見つかった隣の、別の年の辺は、形を変えずに入るときだけ分ける。
-          const own = first.has(feature.id) || pairs.has(pairKey(p.id, q.id));
-          if ((mode === 'straight' || close || exactOnly || !own) && !isStrictEdgeSubdivision(p.coordinate, q.coordinate, [vertex.coordinate])) continue;
+          if ((mode === 'straight' || close) && !splitsExactly(edge, store)) continue;
           if (!liesAlong(vertex, p, q, whole.way)) continue;
           out.push(edge);
         }
@@ -992,7 +990,54 @@ function insertIntoDividedEdges(
     return out;
   };
 
+  const owners = new Set<FeatureId>();
+  const divided = new Map<AnchorSnapshot, DividedEdge[]>();
+  /**
+   * 地物 `from` の全部の年の分かれた辺を調べ、同じ両端で引く隣へ広げる。`writes` を満たす辺だけを `divided` に入れる。
+   * 入れない辺からも隣へ広げる（その隣が、別の年に同じ両端のまっすぐな辺を持つことがある）。
+   */
+  const spread = (from: ReadonlySet<FeatureId>, writes: (edge: DividedEdge, store: VertexStore) => boolean): void => {
+    const visited = new Set<FeatureId>();
+    const pairs = new Set<string>();
+    let found = new Set(from);
+    while (found.size > 0) {
+      for (const id of found) {
+        visited.add(id);
+        owners.add(id);
+      }
+      const fresh: DividedEdge[] = [];
+      const seen = new Set<AnchorSnapshot>();
+      for (const { snap, start } of entries) {
+        if (seen.has(snap)) continue;
+        seen.add(snap);
+        for (const f of snap.features) {
+          if (!found.has(f.id) || !takes(f)) continue;
+          for (const edge of dividedIn(f, snap, start, 'holder')) {
+            const cuts = divided.get(snap) ?? [];
+            if (writes(edge, snap.vertices) && !cuts.some((cut) => cutKey(cut) === cutKey(edge))) divided.set(snap, [...cuts, edge]);
+            const key = pairKey(edge.p, edge.q);
+            if (!pairs.has(key)) fresh.push(edge);
+            pairs.add(key);
+          }
+        }
+      }
+      found = new Set();
+      for (const { p, q } of fresh) {
+        const edge: CollinearEdge = { a: new Set([p]), b: new Set([q]) };
+        for (const { snap } of entries) {
+          if (!snap.vertices.byId.has(p) || !snap.vertices.byId.has(q)) continue;
+          for (const f of snap.features) if (!visited.has(f.id) && takes(f) && hasUncutEdge(f, edge, NO_VERTICES)) found.add(f.id);
+        }
+      }
+    }
+  };
+  // a–b をそのまま引く年のある面からたどる。斜めの境に目盛りへ丸めて置いた頂点は、辺をちょうど分けなくても入れる。
+  // a–b をちょうど分ける頂点が、別の年の辺をちょうど分けないなら、その年の境は a–b とは別の線なので入れない。
+  const splitsBorder = new Set(vertices.filter((v) => isStrictEdgeSubdivision(ends[0], ends[1], [v.coordinate])));
+  spread(holders, (edge, store) => (!exactOnly && !splitsBorder.has(edge.vertex)) || splitsExactly(edge, store));
+
   // ある年は a–b 全体、別の年は一部だけを持つ面がある。先に区間を集め、各年の輪で同じ区間を探す。
+  const starts = new Set(holders);
   for (const { snap, start } of entries) {
     const edge = edgeFrom(start);
     if (!storeHoldsAny(snap.vertices, edge.a) || !storeHoldsAny(snap.vertices, edge.b)) continue;
@@ -1000,41 +1045,13 @@ function insertIntoDividedEdges(
       if (f.kind !== FEATURE_KIND.Leaf || !takes(f)) continue;
       for (const cut of dividedIn(f, snap, start, 'straight')) {
         straightCuts.add(cutKey(cut));
-        found.add(f.id);
-        first.add(f.id);
+        starts.add(f.id);
       }
     }
   }
 
-  // a–b をそのまま引く面とまっすぐ分けて引く面から始める。隣も全ての年を調べる番になってから owners に入れる。
-  const owners = new Set<FeatureId>();
-  const divided = new Map<AnchorSnapshot, DividedEdge[]>();
-  while (found.size > 0) {
-    for (const id of found) owners.add(id);
-    const fresh: DividedEdge[] = [];
-    const seen = new Set<AnchorSnapshot>();
-    for (const { snap, start } of entries) {
-      if (seen.has(snap)) continue;
-      seen.add(snap);
-      for (const f of snap.features) {
-        if (!found.has(f.id) || !takes(f)) continue;
-        for (const edge of dividedIn(f, snap, start, 'holder')) {
-          divided.set(snap, [...(divided.get(snap) ?? []), edge]);
-          const key = pairKey(edge.p, edge.q);
-          if (!pairs.has(key)) fresh.push(edge);
-          pairs.add(key);
-        }
-      }
-    }
-    found = new Set();
-    for (const { p, q } of fresh) {
-      const edge: CollinearEdge = { a: new Set([p]), b: new Set([q]) };
-      for (const { snap } of entries) {
-        if (!snap.vertices.byId.has(p) || !snap.vertices.byId.has(q)) continue;
-        for (const f of snap.features) if (!owners.has(f.id) && takes(f) && hasUncutEdge(f, edge, NO_VERTICES)) found.add(f.id);
-      }
-    }
-  }
+  // まっすぐ分けて引く年しか無い面からたどれる辺には、形を変えずに入る頂点だけを入れる。別の年の斜めの辺は動かさない。
+  if (straightCuts.size > 0) spread(starts, splitsExactly);
   if (divided.size === 0) return histories;
 
   const perVertex = vertices.map((v) => {
