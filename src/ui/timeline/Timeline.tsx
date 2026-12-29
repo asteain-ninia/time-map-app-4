@@ -118,6 +118,8 @@ export interface TimelineProps<S> {
    * 渡さなければ押せる形で出し、押したときの可否は合成ルートの 1 か所が決める。
    */
   readonly endAtAnchorRefusal?: (entry: AnchorEntry) => string | null;
+  /** 作成操作と同じ可否の判定。右クリックした年に地物が存在しない場合など。 */
+  readonly createAnchorRefusalFor?: (featureId: FeatureId | null, at: TimePoint) => string | null;
 }
 
 export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
@@ -138,6 +140,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     onRequestAnchorItemsEdit,
     onRequestEndAtAnchor,
     endAtAnchorRefusal,
+    createAnchorRefusalFor,
   } = props;
   const t = useTimeline(store);
   // 4 回目の 1-10: 再生が端で始められない・端で止まったときの理由を状態行に表示する（送りボタンの
@@ -713,9 +716,10 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       anchorAtYear:
         lane.governingSeries?.entries.some((e) => compare(e.start, at, t.calendar) === 0) ??
         false,
+      createRefusal: createAnchorRefusalFor?.(lane.featureId, at) ?? null,
       canScrollRight: rail.canScrollRight,
     });
-  }, [railMenu, editable, lane, t.calendar, railEndRefusal, rail.canScrollRight]);
+  }, [railMenu, editable, lane, t.calendar, railEndRefusal, rail.canScrollRight, createAnchorRefusalFor]);
   const onRailMenuSelect = useCallback(
     (id: RailMenuItemId) => {
       const request = railMenu;

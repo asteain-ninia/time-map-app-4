@@ -111,6 +111,7 @@ import type {
   AnchorIntervalEditDispatch,
   AnchorIntervalEditIntent,
   AnchorSeriesLookup,
+  CreatedAnchorSelection,
   EditDispatch,
   FeatureLookup,
   GoverningAnchorSeries,
@@ -202,6 +203,7 @@ export interface PropertyPanelProps<S> {
    * そこで 1 回だけ行われる、教訓 5.13 / 5.30）。未配線ならボタンを出さない。
    */
   readonly onCreateAnchorHere?: (featureId: FeatureId) => void;
+  readonly createdAnchorSelection?: CreatedAnchorSelection | null;
   /** 選んでいる歴史の錨に、ほかの錨の項目を写す確認画面を開くコールバック。未設定ならボタンを出さない。 */
   readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
   /**
@@ -520,12 +522,28 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   // The edit-target anchor is local UI文脈 (教訓 5.4). Keyed by feature so it is
   // discarded when the target feature changes (教訓 5.2).
-  const [selectedAnchorId, setSelectedAnchorId] = useState<AnchorId | null>(null);
+  const [storedAnchorId, setSelectedAnchorId] = useState<AnchorId | null>(null);
   const [anchorKey, setAnchorKey] = useState<FeatureId | null>(null);
-  if (anchorKey !== targetFeatureId) {
-    setAnchorKey(targetFeatureId);
-    setSelectedAnchorId(null);
-  }
+  const creation = props.createdAnchorSelection ?? null;
+  const [seenCreation, setSeenCreation] = useState<CreatedAnchorSelection | null>(null);
+  const storedAnchorExists = useMemo(
+    () => storedAnchorId !== null && displaySeries?.entries.some((entry) => entry.anchor.id === storedAnchorId) === true,
+    [displaySeries, storedAnchorId],
+  );
+  // 明示的に古い錨を選んでいた場合だけ、作成確定の合図で選び直す。もともと実効錨に追従していたなら、
+  // 作った時点では新しい錨に追従しており、以後の年移動も追従し続ける（B591）。
+  // 合図は一度だけ、対象と時点が同じで実在する錨に限って使う。
+  // 時点を動かすだけなら明示選択は残す。消えた錨の選択は忘れ、Undo で番号が戻っても復活させない。
+  const retainedId = anchorKey === targetFeatureId && storedAnchorExists ? storedAnchorId : null;
+  const createdId = retainedId !== null && creation !== null && creation !== seenCreation &&
+    creation.featureId === targetFeatureId && creation.projectLoadNonce === projectLoadNonce &&
+    compareNormalizedTime(creation.at, currentTime, calendar) === 0 &&
+    displaySeries?.entries.some((entry) => entry.anchor.id === creation.anchorId) === true
+      ? creation.anchorId : null;
+  const selectedAnchorId = createdId ?? retainedId;
+  if (seenCreation !== creation) setSeenCreation(creation);
+  if (anchorKey !== targetFeatureId) setAnchorKey(targetFeatureId);
+  if (storedAnchorId !== selectedAnchorId) setSelectedAnchorId(selectedAnchorId);
 
   // 錨表で目立たせる錨: 利用者が明示的に選んだもの、無ければ現在時刻で実効なもの。
   // **編集時刻はこれではなく現在時刻である**（増分 2）。ここは「どの行に印を付けるか」
