@@ -6,7 +6,7 @@
 
 export { useModalKeydown, useKeepFocusInModal, useRestoreFocusOnClose, wrapTabInside, isFocusLost } from './focus-trap';
 export { useModalRegistration } from './useModalRegistration';
-export { useModalChannels, type ModalChannels } from './useModalChannels';
+export { useNamedOverlayRegistry, type NamedOverlayRegistry } from './useNamedOverlayRegistry';
 export { nextTabForArrow } from './tablist';
 export { installClosedScreenPressGuard } from './closed-screen-press';
 export { installHeldPressGuard } from './held-press';

@@ -23,6 +23,9 @@ import { tmpdir } from 'node:os';
 import { test, expect, type Page } from '@playwright/test';
 import { unzipSync, strFromU8 } from 'fflate';
 
+import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
+import { PROPERTY_STRINGS } from '../src/ui/property/messages';
+
 import { RESULT_STRINGS } from '../src/ui/shell/command-result-strings';
 
 import { commitOneFace, enterEditMode, jumpToYear, launchApp } from './helpers';
@@ -64,7 +67,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await faceSelectedInEditMode(page);
 
       // 0 年に錨が 1 本だけある状態から始める（追加は既定の 0 年で確定する）。
-      const nameInput = page.getByTestId('basic-info').getByLabel('名前');
+      const nameInput = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel);
       await nameInput.fill('もとの国');
       await page.getByTestId('save-button').click();
       await expect(page.getByTestId('save-message')).toHaveCount(0);
@@ -106,7 +109,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
     const { app, page } = await launchApp();
     try {
       await faceSelectedInEditMode(page);
-      const nameInput = page.getByTestId('basic-info').getByLabel('名前');
+      const nameInput = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel);
 
       await jumpToYear(page, 1200);
       await showProperties(page);
@@ -170,7 +173,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await faceSelectedInEditMode(page);
 
       // **スライダーを 1 回触るだけで「5080年12月31日」になっていた**（設計書 §O の B-4）。
-      const slider = page.getByLabel('時間軸スライダー');
+      const slider = page.getByLabel(RAIL_STRINGS.sliderLabel);
       await slider.fill('0.5');
       await expect(page.getByTestId('timeline-current')).toHaveText(/^\d+年$/);
       await slider.fill('0.137');
@@ -178,7 +181,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
 
       // その年で保存する（錨が 1 本増える）。
       await showProperties(page);
-      const nameInput = page.getByTestId('basic-info').getByLabel('名前');
+      const nameInput = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel);
       // A6: 値を変えるまで押せない。名前を直してから可否を見る。
       await nameInput.fill('スライダーで移った年');
       await expect(page.getByTestId('save-button')).toBeEnabled();
@@ -260,21 +263,21 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await faceSelectedInEditMode(page);
 
       // 直接ジャンプで月日まで指定する（レール由来ではないので月日が残る経路）。
-      await page.getByLabel('直接ジャンプ 年', { exact: true }).fill('1200');
+      await page.getByLabel(RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle), { exact: true }).fill('1200');
       // **月日は「月日 ▾」の中にある**（増分 6。時刻レールは 112px 固定なので、
       // 月日の 4 部品は行に並べず畳んである）。
       await page.getByTestId('rail-ymd-button').click();
       await expect(page.getByTestId('rail-ymd-panel')).toBeVisible();
       // 月を「未指定」から「指定」へ切り替えてから入れる（月日を勝手に補わない形なので
       // 、入力欄は既定では使えない）。
-      await page.getByLabel('直接ジャンプ 月 未指定', { exact: true }).click();
-      await page.getByLabel('直接ジャンプ 月', { exact: true }).fill('6');
-      await page.getByRole('button', { name: 'ジャンプ', exact: true }).click();
+      await page.getByLabel(RAIL_STRINGS.jumpFieldMonthUnsetLabel(RAIL_STRINGS.jumpFieldTitle), { exact: true }).click();
+      await page.getByLabel(RAIL_STRINGS.jumpFieldMonthLabel(RAIL_STRINGS.jumpFieldTitle), { exact: true }).fill('6');
+      await page.getByRole('button', { name: RAIL_STRINGS.jumpLabel, exact: true }).click();
       await expect(page.getByTestId('timeline-current')).toHaveText('1200年6月');
 
       await showProperties(page);
       const before = await anchorRowCount(page);
-      await page.getByTestId('basic-info').getByLabel('名前').fill('六月からの名前');
+      await page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel).fill('六月からの名前');
       await expect(page.getByTestId('save-button')).toHaveText(/^1200年6月に錨を作成して保存/);
       await page.getByTestId('save-button').click();
       await expect.poll(async () => anchorRowCount(page), { timeout: 10_000 }).toBe(before + 1);
@@ -290,7 +293,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
     const { app, page } = await launchApp();
     try {
       await faceSelectedInEditMode(page);
-      const nameInput = page.getByTestId('basic-info').getByLabel('名前');
+      const nameInput = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel);
       await nameInput.fill('打ちかけの名前');
 
       await jumpToYear(page, 1200);
@@ -332,7 +335,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
     const { app, page } = await launchApp();
     try {
       await faceSelectedInEditMode(page);
-      const nameInput = page.getByTestId('basic-info').getByLabel('名前');
+      const nameInput = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel);
 
       // 2000 年と 3000 年に「同じ姿のまま」の錨を作る（Ctrl+K の代わりに素性欄の入口）。
       for (const year of [2000, 3000]) {

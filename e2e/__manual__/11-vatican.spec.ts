@@ -63,7 +63,7 @@ const VATICAN_NAME = 'バチカン市国';
 const VATICAN_KIND = '国';
 const BEFORE = 1928;
 const AFTER = timePointYearMonthDay(1929, 6, 7);
-/** ローマ県（とイタリア王国）の終了年（定義の `to`。1934 年にはもう居ない）。 */
+/** ローマ県の終了年（定義の `to`。1934 年にはもう居ない）。 */
 const ROME_ENDS = 1934;
 /** 設定の画面で入れる値（最大ズーム倍率は入れられる上限、赤道長と扁平率は地球の楕円体 GRS80/WGS84）。 */
 const SETTINGS = { zoomMax: '10000', equatorLengthKm: '40075.017', flattening: '0.0033528' } as const;
@@ -226,7 +226,8 @@ recordScenario(SAMPLE_ID, {
     for (const year of [AFTER, ROME_ENDS - 1]) {
       expect(expectDrilledHoleShared(saved, year, ROME, String(vatican!.id)), `${whenText(year)}の穴の頂点`).toBe(CLICKS.points.length);
     }
-    // 1934 年: ローマ県とイタリア王国は終わり、居るのは最上位のバチカン市国だけ。
+    // 1934 年: ローマ県は終わる。イタリア王国の記録は続くが、下位領域が無いので存在せず、最上位のバチカン市国だけが表示される。
+    expect(anchorSpans(saved, ITALY)).toEqual([[BEFORE, null]]);
     expect(featuresAtTime(saved, ROME_ENDS).map((f) => String(f.id)), `${whenText(ROME_ENDS)}に居る地物`).toEqual([String(vatican!.id)]);
     expect(topLevelIdsAtTime(saved, ROME_ENDS)).toEqual([String(vatican!.id)]);
     if (vatican!.kind !== FEATURE_KIND.Leaf) throw new Error('バチカン市国が面ではない');
