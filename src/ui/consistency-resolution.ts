@@ -4,7 +4,8 @@
 
 import { effectiveEnd, resolveAt, withEntrySnapshot } from '../domain/anchor-series';
 import { finishProcessSteps, type Conflict, type Resolution, type ResolutionRow } from '../domain/consistency/index';
-import { asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../domain/ids';
+import { asRingId, asVertexId, stringTupleKey, type FeatureId, type RingId, type VertexId } from '../domain/ids';
+import { keepsLongitudeFrame, type VertexRun } from '../domain/geo/long-edge';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { reshapeInOwnHistory } from '../domain/editing/anchor-write';
 import { findHistoryIn } from '../domain/editing/containing-history';
@@ -73,7 +74,7 @@ import { liesMidEdge } from '../domain/knife/split-geometry';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { FollowedRingChecks } from './followed-ring-checks';
-import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
+import { ringShapeViolationsIntroduced, type JoinedRingAt } from './ring-hierarchy-gate';
 import { vertexNamesOver } from '../domain/snap-mark';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 
@@ -105,6 +106,12 @@ function endsOf(adjust: LeafFeature, store: VertexStore, prior: readonly PriorRi
     }
   });
   return ends;
+}
+
+/** 削って土地を検算した輪の並びと、その年。 */
+interface JoinedRing {
+  readonly at: TimePoint;
+  readonly run: VertexRun<VertexId>;
 }
 
 /** 元の輪と同じ周で削った輪の経度を読む。途中の頂点が残ればそこで合わせ、無ければ輪の中央で合わせる。 */
@@ -419,7 +426,11 @@ export function applyResolutionAt(
   withheldByFace?: Map<FeatureId, Set<VertexId>>,
 ): ((state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => DomainRoot | undefined) & {
   readonly steps: (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => TrimSteps;
+  readonly joinedRingAt: JoinedRingAt;
 } {
+  // 別の年の切り口を辺へ入れると頂点列は作り直される。検算した輪は、地物と輪の番号で引き、年ごとに覚える。
+  const joinedRings = new Map<string, Map<number, JoinedRing>>();
+  const joinedOf = (id: FeatureId, ring: string) => joinedRings.get(stringTupleKey([id, ring]));
   const nextVertexId = access.nextVertexId;
   const nextRingId = access.nextRingId;
   const later = new LaterBodies(calendar);
@@ -555,6 +566,21 @@ export function applyResolutionAt(
     // 面が存在しなければ断る。
     const histories = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(trimmed), bodies, calendar);
     if (histories === undefined) return undefined;
+    // 東西の端をつないだ片は、元の輪の切れ目を通らない。全部引いて土地を検算した並びを、追従による移動の比較元にする。
+    const originals = new Map(original.shape.rings.map((ring) => [ring.id, ring]));
+    for (const ring of trimmed.shape.rings) {
+      if (ring.circlingSide !== undefined) continue;
+      const joined = joinedOf(adjustId, ring.id) ?? new Map<number, JoinedRing>();
+      const ids = ring.vertexIds;
+      const run = { ids, coordinates: ids.map((id) => getVertex(vertices, id)!.coordinate) };
+      if (!joined.has(timeKeyOf(time))) {
+        const old = originals.get(ring.id);
+        if (old === undefined || old.circlingSide !== undefined) continue;
+        const before = { ids: old.vertexIds, coordinates: old.vertexIds.map((id) => getVertex(store, id)!.coordinate) };
+        if (keepsLongitudeFrame(before, run)) continue;
+      }
+      joinedRings.set(stringTupleKey([adjustId, ring.id]), joined.set(timeKeyOf(time), { at: time, run }));
+    }
     // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
     const written: DomainRoot = { ...state, histories };
     const followed = followCitedVerticesAt(state, written, adjustId, time, calendar, later);
@@ -766,10 +792,18 @@ export function applyResolutionAt(
     }
     return yield* apply();
   };
+  const joinedRingAt: JoinedRingAt = (id, at, ring) => {
+    let latest: JoinedRing | undefined;
+    for (const joined of joinedOf(id, ring)?.values() ?? []) {
+      if (compareTime(joined.at, at, calendar) > 0) continue;
+      if (latest === undefined || compareTime(joined.at, latest.at, calendar) > 0) latest = joined;
+    }
+    return latest === undefined ? undefined : { run: latest.run, carried: compareTime(latest.at, at, calendar) !== 0 };
+  };
   return Object.assign(
     (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) =>
       finishProcessSteps(steps(state, conflict, resolution, rows)),
-    { steps },
+    { steps, joinedRingAt },
   );
 }
 
