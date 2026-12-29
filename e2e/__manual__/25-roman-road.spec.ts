@@ -31,16 +31,17 @@ import { recordScenario, type ScenarioContext } from './recorder';
 import {
   anchorSpans,
   expectSampleFileClean,
-  featureAtYear,
-  featuresAtYear,
+  featureAtTime,
+  featuresAtTime,
   frameMapAt,
   openSample,
   publishSampleFiles,
   readSavedSample,
   setListHeight,
-  yearDigest,
+  timeDigest,
 } from './sample';
-import { jumpYear, moveMapTo, saveAsFromMenu, unlockEditing, yearText } from './steps';
+import { jumpYear, moveMapTo, saveAsFromMenu, unlockEditing } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '25-roman-road';
 const SAVED_FILE = '25-roman-road-after.gimoza';
@@ -95,7 +96,7 @@ async function dragVertex(ctx: ScenarioContext, from: WorldPos, to: WorldPos, re
 
 /** 線の頂点の座標。 */
 function lineOf(project: DomainProject, year: number, id: string): WorldPos[] {
-  const f = featureAtYear(project, year, id);
+  const f = featureAtTime(project, year, id);
   if (f.kind !== FEATURE_KIND.Line) throw new Error(`${id} が線ではない`);
   const store = verticesAt(project, timePointYear(year)).byId;
   return f.vertexIds.map((v) => store.get(v)!.coordinate);
@@ -103,9 +104,9 @@ function lineOf(project: DomainProject, year: number, id: string): WorldPos[] {
 
 function expectPath(project: DomainProject, year: number, id: string, points: readonly WorldPos[]): void {
   const got = lineOf(project, year, id);
-  expect(got, `${yearText(year)}の ${id} の頂点の数`).toHaveLength(points.length);
+  expect(got, `${whenText(year)}の ${id} の頂点の数`).toHaveLength(points.length);
   for (const [i, p] of points.entries()) {
-    expect(Math.hypot(got[i]!.lon - p.lon, got[i]!.lat - p.lat), `${yearText(year)}の ${id} の頂点 ${String(i)} のずれ（度）`).toBeLessThan(CLICK_TOLERANCE_DEG);
+    expect(Math.hypot(got[i]!.lon - p.lon, got[i]!.lat - p.lat), `${whenText(year)}の ${id} の頂点 ${String(i)} のずれ（度）`).toBeLessThan(CLICK_TOLERANCE_DEG);
   }
 }
 
@@ -136,7 +137,7 @@ recordScenario(SAMPLE_ID, {
     const wholeZoom = Math.min(mapBox.width / VIEW_WIDTH_DEG, mapBox.height / VIEW_HEIGHT_DEG);
 
     // 1. 紀元前 312 年の姿。鍵を開け、街道を選んで長さを見せる。
-    ctx.mark(`${yearText(BUILT)}の姿`);
+    ctx.mark(`${whenText(BUILT)}の姿`);
     await ctx.pause(2500);
     await unlockEditing(ctx, { label: '鍵を開ける' });
     await ctx.pause(600);
@@ -147,7 +148,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2000);
 
     // 2. 紀元前 291 年: ウェヌシアまで。端の頂点を動かし、辺の中点をカプアとベネウェントゥムへ。
-    await jumpYear(ctx, TO_VENUSIA, { label: `${yearText(TO_VENUSIA)}へ` });
+    await jumpYear(ctx, TO_VENUSIA, { label: `${whenText(TO_VENUSIA)}へ` });
     await ctx.pause(1200);
     await pickTool(ctx, 'edit.vertex', { label: '頂点の道具' });
     await ctx.pause(1500);
@@ -156,13 +157,13 @@ recordScenario(SAMPLE_ID, {
     await dragVertex(ctx, middle(CAPUA, VENUSIA), BENEVENTUM, COMMAND_LABEL_TEXT.vertexAdd, '辺の中点をベネウェントゥムへ');
 
     // 3. 紀元前 281 年: タレントゥムまで。
-    await jumpYear(ctx, TO_TARENTUM, { label: `${yearText(TO_TARENTUM)}へ` });
+    await jumpYear(ctx, TO_TARENTUM, { label: `${whenText(TO_TARENTUM)}へ` });
     await ctx.pause(1000);
     await dragVertex(ctx, VENUSIA, TARENTUM, COMMAND_LABEL_TEXT.vertexMove, '端の頂点をウェヌシアからタレントゥムへ');
     await dragVertex(ctx, middle(BENEVENTUM, TARENTUM), VENUSIA, COMMAND_LABEL_TEXT.vertexAdd, '辺の中点をウェヌシアへ');
 
     // 4. 紀元前 264 年: ブルンディシウムまで。
-    await jumpYear(ctx, TO_BRUNDISIUM, { label: `${yearText(TO_BRUNDISIUM)}へ` });
+    await jumpYear(ctx, TO_BRUNDISIUM, { label: `${whenText(TO_BRUNDISIUM)}へ` });
     await ctx.pause(1000);
     await dragVertex(ctx, TARENTUM, BRUNDISIUM, COMMAND_LABEL_TEXT.vertexMove, '端の頂点をタレントゥムからブルンディシウムへ');
     await dragVertex(ctx, middle(VENUSIA, BRUNDISIUM), TARENTUM, COMMAND_LABEL_TEXT.vertexAdd, '辺の中点をタレントゥムへ');
@@ -171,7 +172,7 @@ recordScenario(SAMPLE_ID, {
     // 5. 109 年: トラヤヌス街道を別の線情報で追加する。両端はアッピア街道の頂点に吸着する。
     await ctx.press('Escape', { label: '選びを外す' });
     await expect(active).toHaveText('');
-    await jumpYear(ctx, TRAJAN, { label: `${yearText(TRAJAN)}へ` });
+    await jumpYear(ctx, TRAJAN, { label: `${whenText(TRAJAN)}へ` });
     await pickTool(ctx, 'edit.select');
     await moveMapTo(ctx, TRAIANA_CENTER, TRAIANA_ZOOM, 'ベネウェントゥムより東へ寄る');
     await drawShape(ctx, 'add.line', [BENEVENTUM, CANUSIUM, BARIUM, BRUNDISIUM], {
@@ -191,7 +192,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.click(await ctx.mapPoint(APPIA_PICK), { label: 'アッピア街道を選ぶ' });
     await expect(active).toHaveText(APPIA);
     for (const year of [BUILT, TO_VENUSIA, TO_TARENTUM, TO_BRUNDISIUM, TRAJAN]) {
-      await jumpYear(ctx, year, { label: `見比べ: ${yearText(year)}` });
+      await jumpYear(ctx, year, { label: `見比べ: ${whenText(year)}` });
       await ctx.scrollUntilVisible(lengthRow, panelBody);
       await ctx.pause(2000);
     }
@@ -201,11 +202,11 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(TRAJAN));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(TRAJAN));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     expectSampleFileClean(report);
     // 地物は点 8 つと線 2 本。
-    const now = featuresAtYear(saved, TRAJAN);
+    const now = featuresAtTime(saved, TRAJAN);
     expect(now.filter((f) => f.kind === FEATURE_KIND.Point), '点の数').toHaveLength(8);
     expect(now.filter((f) => f.kind === FEATURE_KIND.Line), '線の数').toHaveLength(2);
     // アッピア街道: 延びた年ごとに歴史の錨があり、次に延びる年の 1 つ古い年まで形が続く。
@@ -214,20 +215,20 @@ recordScenario(SAMPLE_ID, {
     for (const year of [TO_VENUSIA, TO_TARENTUM - 1]) expectPath(saved, year, APPIA, PATH_VENUSIA);
     for (const year of [TO_TARENTUM, TO_BRUNDISIUM - 1]) expectPath(saved, year, APPIA, PATH_TARENTUM);
     for (const year of [TO_BRUNDISIUM, TRAJAN]) expectPath(saved, year, APPIA, PATH_BRUNDISIUM);
-    expect(yearDigest(saved, BUILT), `${yearText(BUILT)}の姿`).toBe(yearDigest(pristine, BUILT));
+    expect(timeDigest(saved, BUILT), `${whenText(BUILT)}の姿`).toBe(timeDigest(pristine, BUILT));
     // トラヤヌス街道: 109 年から。両端はアッピア街道の頂点と同じ。
     const traiana = now.find((f) => f.attributes.name === TRAIANA.name);
     if (traiana === undefined) throw new Error('トラヤヌス街道が無い');
     const id = String(traiana.id);
     expect(traiana.kindLabel).toBe(TRAIANA.kind);
-    expect(featuresAtYear(saved, TRAJAN - 1).map((f) => String(f.id))).not.toContain(id);
+    expect(featuresAtTime(saved, TRAJAN - 1).map((f) => String(f.id))).not.toContain(id);
     expectPath(saved, TRAJAN, id, [BENEVENTUM, CANUSIUM, BARIUM, BRUNDISIUM]);
     const appiaIds = featureVertexIds(saved, TRAJAN, APPIA);
     const traianaIds = featureVertexIds(saved, TRAJAN, id);
     expect([traianaIds[0], traianaIds[3]], '共有頂点').toEqual([appiaIds[4], appiaIds[7]]);
     console.log(
       `[25-roman-road] アッピア街道の長さ: ${[BUILT, TO_VENUSIA, TO_TARENTUM, TO_BRUNDISIUM]
-        .map((year) => `${yearText(year)} ${lengthKm(saved, year, APPIA).toFixed(1)} km`)
+        .map((year) => `${whenText(year)} ${lengthKm(saved, year, APPIA).toFixed(1)} km`)
         .join('、')}、トラヤヌス街道 ${lengthKm(saved, TRAJAN, id).toFixed(1)} km`,
     );
   },

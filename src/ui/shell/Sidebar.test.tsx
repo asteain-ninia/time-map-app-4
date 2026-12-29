@@ -13,7 +13,7 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { Sidebar, SIDEBAR_SECTION } from './Sidebar';
 import { REVEAL_SCROLLER, SidebarFocusStore } from './sidebar-focus';
@@ -149,5 +149,76 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
     // 窓が低くなったら CSS の下限まで縮む（B501）。縮まない `0 0` だと下の区画が枠の外へ出る。
     expect(list.style.flex).toBe('0 1 172px');
     expect(list.getAttribute('style') ?? '').not.toBe(afterDown);
+  });
+
+  it('前に決めた高さで表示し、動かし終えた高さを知らせる（B979）', () => {
+    const heights: number[] = [];
+    const onListHeightChange = (h: number): void => { heights.push(h); };
+    const { rerender } = render(<Sidebar listHeight={null} onListHeightChange={onListHeightChange} />);
+    const list = screen.getByTestId('sidebar-panel-list');
+    expect(list.style.flex).toBe('');
+    // 設定ファイルは起動の後に読み終わる。
+    rerender(<Sidebar listHeight={320} onListHeightChange={onListHeightChange} />);
+    expect(list.style.flex).toBe('0 1 320px');
+    expect(heights).toEqual([]);
+    fireEvent.keyDown(screen.getByTestId('sidebar-splitter'), { key: 'Home' });
+    expect(heights).toEqual([172]);
+  });
+
+  it.each([
+    // 全体 600 では、上段の上限が 294。
+    [600, [0], []],
+    [600, [10], []],
+    [600, [-10, 0], []],
+    [600, [-10], [284]],
+    [800, [10], [304]],
+  ] as const)('全体 %i で縮んで表示された境界は、縦に %j 動かすと %j を知らせる（B979）', (total, moves, expected) => {
+    const heights: number[] = [];
+    render(<Sidebar listHeight={600} onListHeightChange={(h) => { heights.push(h); }} />);
+    const splitter = screen.getByTestId('sidebar-splitter');
+    const box = (height: number) => () => new DOMRect(0, 0, 300, height);
+    const list = screen.getByTestId('sidebar-panel-list');
+    vi.spyOn(list, 'getBoundingClientRect').mockImplementation(box(294));
+    vi.spyOn(splitter.parentElement!, 'getBoundingClientRect').mockImplementation(box(total));
+    splitter.setPointerCapture = vi.fn();
+    splitter.hasPointerCapture = () => false;
+    fireEvent.pointerDown(splitter, { pointerId: 1, clientX: 5, clientY: 300 });
+    for (const dy of moves) fireEvent.pointerMove(splitter, { pointerId: 1, clientX: 6, clientY: 300 + dy });
+    fireEvent.pointerUp(splitter, { pointerId: 1, clientX: 6, clientY: 300 + moves.at(-1)! });
+    expect(heights).toEqual(expected);
+    expect(list.style.flex).toBe(`0 1 ${String(expected[0] ?? 600)}px`);
+  });
+
+  it('上限まで縮んだ境界を矢印で下げても、決めた高さを残す（B979）', () => {
+    const heights: number[] = [];
+    render(<Sidebar listHeight={600} onListHeightChange={(h) => { heights.push(h); }} />);
+    const splitter = screen.getByTestId('sidebar-splitter');
+    const list = screen.getByTestId('sidebar-panel-list');
+    vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 300, 294));
+    vi.spyOn(splitter.parentElement!, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 300, 600));
+    fireEvent.keyDown(splitter, { key: 'ArrowDown' });
+    fireEvent.keyDown(splitter, { key: 'End' });
+    expect(heights).toEqual([]);
+    expect(list.style.flex).toBe('0 1 600px');
+    fireEvent.keyDown(splitter, { key: 'ArrowUp' });
+    expect(heights).toHaveLength(1);
+  });
+
+  it('下限まで縮んだ境界を上げる操作は、いちばん低い高さに決める（B979）', () => {
+    const heights: number[] = [];
+    render(<Sidebar listHeight={600} onListHeightChange={(h) => { heights.push(h); }} />);
+    const splitter = screen.getByTestId('sidebar-splitter');
+    const list = screen.getByTestId('sidebar-panel-list');
+    vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 300, 172));
+    vi.spyOn(splitter.parentElement!, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 300, 400));
+    splitter.setPointerCapture = vi.fn();
+    splitter.hasPointerCapture = () => false;
+    fireEvent.pointerDown(splitter, { pointerId: 1, clientX: 5, clientY: 300 });
+    fireEvent.pointerMove(splitter, { pointerId: 1, clientX: 5, clientY: 280 });
+    fireEvent.pointerUp(splitter, { pointerId: 1, clientX: 5, clientY: 280 });
+    fireEvent.keyDown(splitter, { key: 'ArrowUp' });
+    fireEvent.keyDown(splitter, { key: 'Home' });
+    expect(heights).toEqual([172, 172, 172]);
+    expect(list.style.flex).toBe('0 1 172px');
   });
 });

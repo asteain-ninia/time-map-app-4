@@ -26,6 +26,7 @@ import { insertBoundaryVertices } from '../geometry/insert-boundary-vertices';
 import { isOnQuantizeGrid, QUANTIZE_SCALE, quantizeCoordinate, quantizeScalar, toCell } from '../geometry/quantize';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { gridInteriorParameter, type CellPoint } from './grid-edge';
+import { LONGITUDE_PERIOD, unwrapRingClosed } from './seam';
 
 /**
  * 1 辺で許される経度差の上限（度）。技術方針 §6.8 では「読み込み側は隣り合う頂点の経度差が 180 度を
@@ -200,6 +201,29 @@ export interface VertexRun<Id> {
   readonly coordinates: readonly WorldCoordinate[];
 }
 
+/**
+ * `before` を短いほうでつないだ連続の経度を、`after` の辺を測る枠に使えるか。輪の始点を替えるだけなら、残った頂点の
+ * 経度はどれも同じ周数だけずれる。ずれが途中で変わるのは、前の輪の切れ目をまたいでつなぎ直したときで、枠に載らない。
+ * 残った頂点が 2 つ未満なら見分けられないので、使えないと答える。利用者が動かして番号の替わった頂点は、
+ * {@link previousIdIn} の前の番号と、動かした経度の量（`hints`）で突き合わせる。
+ */
+export function keepsLongitudeFrame<Id>(
+  before: VertexRun<Id>,
+  after: VertexRun<Id>,
+  hints: Pick<IntroducedLongEdgeHints<Id>, 'previousIdOf' | 'movedLonDeg' | 'snapped'> = {},
+): boolean {
+  const original = unwrapRingClosed(before.coordinates);
+  const lons = new Map(before.ids.map((id, i) => [id, original[i]!.lon]));
+  const turns = unwrapRingClosed(after.coordinates).flatMap(({ lon }, i) => {
+    const id = after.ids[i]!;
+    const previousId = previousIdIn(after, i, hints);
+    const was = lons.get(previousId ?? id);
+    const moved = previousId === undefined ? 0 : hints.movedLonDeg ?? 0;
+    return was === undefined ? [] : [Math.round((lon - was - moved) / LONGITUDE_PERIOD)];
+  });
+  return turns.length >= 2 && turns.every((turn) => turn === turns[0]);
+}
+
 /** {@link IntroducedLongEdgeHints.snapped} の中身。 */
 export interface SnappedVertexHint<Id> {
   /** 吸着先の番号（後の並びでの番号）。 */
@@ -238,6 +262,19 @@ export interface IntroducedLongEdgeHints<Id> {
 /** 2 つの座標が、量子化の目盛りの上で同じ点か。経度は 1 周の違いを同じと読む（180 度と -180 度は同じ点）。 */
 function samePointOnGrid(a: WorldCoordinate, b: WorldCoordinate): boolean {
   return toCell(a.lat) === toCell(b.lat) && (toCell(a.lon) - toCell(b.lon)) % TURN_CELLS === 0;
+}
+
+/** 後の並びの `i` 番目の頂点の、利用者が動かす前の番号（番号の付け替えか、離した座標にある吸着先）。無ければ undefined。 */
+function previousIdIn<Id>(
+  after: VertexRun<Id>,
+  i: number,
+  { previousIdOf, snapped }: Pick<IntroducedLongEdgeHints<Id>, 'previousIdOf' | 'snapped'>,
+): Id | undefined {
+  const id = after.ids[i]!;
+  const renamed = previousIdOf?.get(id);
+  if (renamed !== undefined) return renamed;
+  if (snapped === undefined || id !== snapped.id) return undefined;
+  return samePointOnGrid(after.coordinates[i]!, snapped.landing) ? snapped.previousId : undefined;
 }
 
 /**
@@ -288,20 +325,12 @@ export function introducedLongEdgeStartIndexes<Id>(
 
   const afterLon = after.coordinates.map((c) => toCell(c.lon));
   const movedHint = hints.movedLonDeg === undefined ? undefined : hints.movedLonDeg * QUANTIZE_SCALE;
-  const snapped = hints.snapped;
-  /** 後の頂点 `j` の、利用者が動かす前の番号（番号の付け替えか、離した座標にある吸着先）。無ければ undefined。 */
-  const previousIdAt = (id: Id, j: number): Id | undefined => {
-    const renamed = hints.previousIdOf?.get(id);
-    if (renamed !== undefined) return renamed;
-    if (snapped === undefined || id !== snapped.id) return undefined;
-    return samePointOnGrid(after.coordinates[j]!, snapped.landing) ? snapped.previousId : undefined;
-  };
   /** 後の頂点ごとの、前の並びでの添字（前に無ければ -1）と、動いた量。 */
   const matched: number[] = [];
   const moved: number[] = [];
   const anchors: number[] = [];
   after.ids.forEach((id, j) => {
-    const previousId = previousIdAt(id, j);
+    const previousId = previousIdIn(after, j, hints);
     const from = previousId === undefined ? undefined : beforeIndex.get(previousId);
     const i = from ?? beforeIndex.get(id) ?? -1;
     matched.push(i);

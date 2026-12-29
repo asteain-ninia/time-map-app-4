@@ -28,7 +28,7 @@ import { expect, test } from '@playwright/test';
 import { FEATURE_KIND } from '../../src/domain/feature';
 import { asFeatureId } from '../../src/domain/ids';
 import type { DomainProject } from '../../src/domain/persistence/index';
-import { timePointYear } from '../../src/domain/time/time-point';
+import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { verticesAt } from '../../src/ui/live-lookup';
 import type { WorldPos } from '../helpers';
@@ -37,17 +37,18 @@ import { appendToMemo, closeDisplayMenu, openDisplayMenu, raiseDepthToOne, showM
 import { recordScenario, type ScenarioContext } from './recorder';
 import {
   anchorSpans,
-  childIdsAtYear,
+  childIdsAtTime,
   expectSampleFileClean,
-  featureAtYear,
-  featuresAtYear,
+  featureAtTime,
+  featuresAtTime,
   openSample,
   publishSampleFiles,
   readSavedSample,
   setListHeight,
-  yearDigest,
+  timeDigest,
 } from './sample';
-import { jumpYear, moveMapTo, saveAsFromMenu, unlockEditing, yearText } from './steps';
+import { jumpDay, moveMapTo, saveAsFromMenu, unlockEditing } from './steps';
+import { toTimePoint, whenText, type When } from './when';
 
 const SAMPLE_ID = '22-antarctic-claims';
 const SAVED_FILE = '22-antarctic-claims-after.gimoza';
@@ -56,10 +57,13 @@ const REGION = asFeatureId('antarctic-region');
 const REGION_NAME = '南緯 60 度より南の地域';
 const UNCLAIMED = asFeatureId('unclaimed');
 const BRITAIN = asFeatureId('britain');
-const Y1939 = 1939;
 const Y1940 = 1940;
 const Y1946 = 1946;
-const Y1961 = 1961;
+const START = timePointYearMonthDay(1939, 1, 14);
+const CHILE = timePointYearMonthDay(1940, 11, 6);
+const ARGENTINA = timePointYearMonthDay(1946, 9, 2);
+const TREATY = timePointYearMonthDay(1961, 6, 23);
+const CUT_DATES = { [Y1940]: CHILE, [Y1946]: ARGENTINA } as const;
 /** 1961 年に、全体の作業メモの末尾へ書き足す文。 */
 const TREATY_ADDITION =
   '1961-06-23 に南極条約が発効し、主張は凍結された（新しい主張と、主張を広げることを認めない。今ある主張を認めることも否むこともしない）。';
@@ -108,7 +112,7 @@ const CUTS: Readonly<Record<typeof Y1940 | typeof Y1946, readonly Cut[]>> = {
       keepLon: -77,
       newLon: -63,
       value: { name: '英国・チリ・アルゼンチンが主張する区画', kind: '英国・チリ・アルゼンチンの主張' },
-      memo: '英国（西経 20 度から 80 度）・チリ（西経 53 度から 90 度）・アルゼンチン（西経 25 度から 74 度。1946-09-02 の法令 8944）の主張が重なる。',
+      memo: '英国（西経 20 度から 80 度）・チリ（西経 53 度から 90 度）・アルゼンチン（西経 25 度から 74 度。1946-09-02 の地図規定の法令 8944）の主張が重なる。',
       extent: [-74, -53],
     },
     {
@@ -116,7 +120,7 @@ const CUTS: Readonly<Record<typeof Y1940 | typeof Y1946, readonly Cut[]>> = {
       keepLon: -22.5,
       newLon: -40,
       value: { name: '英国とアルゼンチンが主張する区画', kind: '英国・アルゼンチンの主張' },
-      memo: '英国（西経 20 度から 80 度）と、アルゼンチン（西経 25 度から 74 度。1946-09-02 の法令 8944）の主張が重なる。',
+      memo: '英国（西経 20 度から 80 度）と、アルゼンチン（西経 25 度から 74 度。1946-09-02 の地図規定の法令 8944）の主張が重なる。',
       extent: [-53, -25],
     },
   ],
@@ -127,7 +131,7 @@ const CHILE_KINDS = [CUTS[Y1940][0]!, CUTS[Y1940][1]!, CUTS[Y1946][0]!].map((c) 
 const at = (lon: number): WorldPos => ({ lon, lat: PICK_LAT });
 
 /** 分割を 1 回して、新しい区画の作業メモを入れ、その年の錨に保存する。 */
-async function cutZone(ctx: ScenarioContext, year: number, cut: Cut): Promise<void> {
+async function cutZone(ctx: ScenarioContext, year: When, cut: Cut): Promise<void> {
   const { page } = ctx;
   const active = page.getByTestId('app-active-feature');
   await splitFace(ctx, {
@@ -145,7 +149,7 @@ async function cutZone(ctx: ScenarioContext, year: number, cut: Cut): Promise<vo
   await appendToMemo(ctx, cut.memo, { label: `${cut.value.name}の作業メモを打つ`, delayMs: 30 });
   await ctx.pause(500);
   const save = page.getByTestId('save-button');
-  await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(year)));
+  await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(year)));
   await ctx.click(save, { label: '作業メモを保存' });
   await expect(save).toBeDisabled();
   await ctx.pause(800);
@@ -158,7 +162,7 @@ recordScenario(SAMPLE_ID, {
   prepare: async (page, files) => {
     // 分割が 4 回あるので、録画の project の上限（5 分）を広げる。
     test.setTimeout(900_000);
-    await openSample(page, files, { sampleId: SAMPLE_ID, year: Y1939 });
+    await openSample(page, files, { sampleId: SAMPLE_ID, year: START });
     // 一覧は 3 行ほどでよい。「選んだ地物」の欄を広くしておく。
     await setListHeight(page, 190);
   },
@@ -171,7 +175,7 @@ recordScenario(SAMPLE_ID, {
     const save = page.getByTestId('save-button');
 
     // 1. 1939 年の姿。深さ 0 では、南緯 60 度より南の全体が 1 つの範囲に見える。
-    ctx.mark(`${yearText(Y1939)}の姿`);
+    ctx.mark(`${whenText(START)}の姿`);
     await ctx.pause(1500);
     await ctx.click(await ctx.mapPoint(at(-115)), { label: '地図で範囲の全体を選ぶ' });
     await expect(active).toHaveText(REGION);
@@ -206,21 +210,21 @@ recordScenario(SAMPLE_ID, {
 
     // 4. 1940 年と 1946 年に、増えた主張の範囲の縁の経線で区画を分割する。
     for (const year of [Y1940, Y1946] as const) {
-      await jumpYear(ctx, year, { label: `${yearText(year)}へ` });
+      await jumpDay(ctx, CUT_DATES[year], { label: `${whenText(CUT_DATES[year])}へ` });
       await ctx.pause(800);
-      for (const cut of CUTS[year]) await cutZone(ctx, year, cut);
+      for (const cut of CUTS[year]) await cutZone(ctx, CUT_DATES[year], cut);
       await ctx.pause(1500);
     }
 
     // 5. 1961 年: 一覧で範囲の全体（上位領域）を選び、条約の文を 1 回だけ書き足す。選ぶと地図が全体に寄る。
-    await jumpYear(ctx, Y1961, { label: `${yearText(Y1961)}へ` });
+    await jumpDay(ctx, TREATY, { label: `${whenText(TREATY)}へ` });
     await revealInLedger(ctx, REGION);
     await ctx.click(page.getByTestId(`feature-list-item-${REGION}`), { label: '一覧で範囲の全体を選ぶ' });
     await expect(active).toHaveText(REGION);
     await appendToMemo(ctx, TREATY_ADDITION, { label: '全体の作業メモに書き足す', delayMs: 30 });
     await ctx.pause(600);
-    await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1961)));
-    await ctx.click(save, { label: '1961 年に錨を作成して保存' });
+    await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(TREATY)));
+    await ctx.click(save, { label: '1961年6月23日に錨を作成して保存' });
     await expect(save).toBeDisabled();
     await ctx.pause(1200);
     // 選んだ地物は表示の条件から外れても描かれるので、見え方を変える前に選びを外す。
@@ -240,8 +244,8 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(600);
 
     // 7. 区画が増えていく年を見比べる。
-    for (const year of [Y1939, Y1940, Y1946]) {
-      await jumpYear(ctx, year, { label: `${yearText(year)}を見る` });
+    for (const year of [START, CHILE, ARGENTINA]) {
+      await jumpDay(ctx, year, { label: `${whenText(year)}を見る` });
       await ctx.pause(2200);
     }
 
@@ -250,41 +254,49 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(Y1946));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(ARGENTINA));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     expectSampleFileClean(report);
     // 1939 年は始まりのファイルと同じ。
-    expect(yearDigest(saved, Y1939), `${yearText(Y1939)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, Y1939));
+    expect(timeDigest(saved, START), `${whenText(START)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, START));
     // 年ごとの面の数。どの区画も「南緯 60 度より南の地域」の下にある。
-    for (const [year, count] of [[Y1939, 7], [Y1940, 9], [Y1946, 11], [Y1961, 11]] as const) {
-      const leaves = featuresAtYear(saved, year).filter((f) => f.kind === FEATURE_KIND.Leaf).map((f) => String(f.id)).sort();
-      expect(leaves, `${yearText(year)}の区画の数`).toHaveLength(count);
-      expect(childIdsAtYear(saved, year, REGION), `${yearText(year)}の下位領域`).toEqual(leaves);
+    for (const [year, count] of [[START, 7], [CHILE, 9], [ARGENTINA, 11], [TREATY, 11]] as const) {
+      const leaves = featuresAtTime(saved, year).filter((f) => f.kind === FEATURE_KIND.Leaf).map((f) => String(f.id)).sort();
+      expect(leaves, `${whenText(year)}の区画の数`).toHaveLength(count);
+      expect(childIdsAtTime(saved, year, REGION), `${whenText(year)}の下位領域`).toEqual(leaves);
+    }
+    expect(featuresAtTime(saved, timePointYearMonthDay(1939, 1, 13))).toHaveLength(0);
+    for (const history of pristine.histories) expect(anchorSpans(pristine, String(history.featureId))).toEqual([[whenText(START), null]]);
+    // 分割の前日には新しい区画はまだ存在しない。
+    for (const [beforeDate, count] of [[timePointYearMonthDay(1940, 11, 5), 7], [timePointYearMonthDay(1946, 9, 1), 9]] as const) {
+      expect(featuresAtTime(saved, beforeDate).filter((f) => f.kind === FEATURE_KIND.Leaf)).toHaveLength(count);
     }
     const measured: string[] = [];
-    const expectExtent = (year: number, name: string, extent: readonly [number, number]): void => {
+    const expectExtent = (year: When, name: string, extent: readonly [number, number]): void => {
       const got = extentOf(saved, year, name);
-      measured.push(`${String(year)} ${name} ${got.map((x) => x.toFixed(2)).join('〜')}`);
+      measured.push(`${whenText(year)} ${name} ${got.map((x) => x.toFixed(2)).join('〜')}`);
       for (const i of [0, 1] as const) expect(Math.abs(got[i] - extent[i]), `${name}の端 ${String(extent[i])} 度`).toBeLessThan(LON_TOLERANCE);
     };
     for (const year of [Y1940, Y1946] as const) {
       for (const cut of CUTS[year]) {
-        const zone = featuresAtYear(saved, year).find((f) => f.attributes.name === cut.value.name);
-        if (zone === undefined) throw new Error(`${yearText(year)}に ${cut.value.name} が無い`);
+        const at = CUT_DATES[year];
+        const zone = featuresAtTime(saved, at).find((f) => f.attributes.name === cut.value.name);
+        if (zone === undefined) throw new Error(`${whenText(at)}に ${cut.value.name} が無い`);
         expect([zone.kindLabel, zone.detailDocument]).toEqual([cut.value.kind, cut.memo]);
-        expect(anchorSpans(saved, String(zone.id))[0]?.[0], `${cut.value.name}の始まり`).toBe(year);
-        expectExtent(year, cut.value.name, cut.extent);
+        expect(anchorSpans(saved, String(zone.id))[0]?.[0], `${cut.value.name}の始まり`).toBe(whenText(at));
+        expectExtent(at, cut.value.name, cut.extent);
       }
     }
     // 元の区画は、主張する国の組み合わせが変わらない側に残る。
-    expectExtent(Y1946, 'どの国も主張していない区画', [-150, -90]);
-    expectExtent(Y1946, '英国とチリが主張する区画', [-80, -74]);
-    expectExtent(Y1946, '英国が主張する区画', [-25, -20]);
+    expectExtent(ARGENTINA, 'どの国も主張していない区画', [-150, -90]);
+    expectExtent(ARGENTINA, '英国とチリが主張する区画', [-80, -74]);
+    expectExtent(ARGENTINA, '英国が主張する区画', [-25, -20]);
     // 条約の文は、全体の 1961 年の錨にだけある。
-    expect(anchorSpans(saved, REGION).map(([s]) => s)).toContain(Y1961);
-    const memo = featureAtYear(pristine, Y1939, REGION).detailDocument ?? '';
-    expect(featureAtYear(saved, Y1946, REGION).detailDocument).toBe(memo);
-    expect(featureAtYear(saved, Y1961, REGION).detailDocument).toBe(memo + TREATY_ADDITION);
+    expect(anchorSpans(saved, REGION).map(([s]) => s)).toContain(whenText(TREATY));
+    const memo = featureAtTime(pristine, START, REGION).detailDocument ?? '';
+    expect(featureAtTime(saved, ARGENTINA, REGION).detailDocument).toBe(memo);
+    expect(featureAtTime(saved, timePointYearMonthDay(1961, 6, 22), REGION).detailDocument).toBe(memo);
+    expect(featureAtTime(saved, TREATY, REGION).detailDocument).toBe(memo + TREATY_ADDITION);
     console.log(`[22-antarctic-claims] 区画の西の端と東の端（度）: ${measured.join('、')}`);
   },
   // 通った回だけ、前後のファイルを manual/out/22-antarctic-claims.gimoza と 22-antarctic-claims-after.gimoza に写す。
@@ -294,10 +306,10 @@ recordScenario(SAMPLE_ID, {
 });
 
 /** その年の、その名前の面の西の端と東の端（経度。180 度をまたぐ面には使わない）。 */
-function extentOf(project: DomainProject, year: number, name: string): readonly [number, number] {
-  const f = featuresAtYear(project, year).find((x) => x.attributes.name === name);
-  if (f?.kind !== FEATURE_KIND.Leaf) throw new Error(`${yearText(year)}に面 ${name} が無い`);
-  const { byId } = verticesAt(project, timePointYear(year));
+function extentOf(project: DomainProject, year: When, name: string): readonly [number, number] {
+  const f = featuresAtTime(project, year).find((x) => x.attributes.name === name);
+  if (f?.kind !== FEATURE_KIND.Leaf) throw new Error(`${whenText(year)}に面 ${name} が無い`);
+  const { byId } = verticesAt(project, toTimePoint(year));
   const lons = f.shape.rings.flatMap((r) => r.vertexIds.map((id) => byId.get(id)!.coordinate.lon));
   return [Math.min(...lons), Math.max(...lons)];
 }

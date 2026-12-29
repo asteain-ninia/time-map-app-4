@@ -3130,13 +3130,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .map-scale-bar {
   position: absolute;
-  left: 50%;
-  transform: translateX(-70%);
+  right: 50%;
   bottom: 16px;
   height: 20px;
   display: flex;
   align-items: center;
-  gap: 6px;
   padding: 0 6px;
   background: rgb(255 255 255 / 78%);
   border-radius: var(--radius);
@@ -3144,16 +3142,23 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: var(--c-text);
 }
 
-/* 左端を中央に置いているので、使える幅は地図の右半分だけになる。物差しが長い倍率でも、距離を折り返さない。 */
+/* 線の角を地図の中央に固定し、距離はその左に置く。線の長さが変わっても、距離の位置は動かない。 */
 .map-scale-bar__label {
   white-space: nowrap;
 }
 
+/* 縦の線（左の辺）と横の線（下の辺）。白い縁で、濃い色の地図の上でも見分けられるようにする。 */
 .map-scale-bar__rule {
-  flex: none;
-  height: 6px;
-  border: 1px solid var(--c-text);
-  border-top: none;
+  position: absolute;
+  left: calc(100% + 6px);
+  bottom: 0;
+  box-sizing: border-box;
+  border-left: 2px solid var(--c-text);
+  filter: drop-shadow(0 0 1px rgb(255 255 255)) drop-shadow(0 0 1px rgb(255 255 255));
+}
+
+.map-scale-bar__rule[data-horizontal='true'] {
+  border-bottom: 2px solid var(--c-text);
 }
 
 /* 帯の枠に入り切らない断りの全文（B734）。地図の上の端に重ね、押下は地図へ通す。帯の高さは変えない。

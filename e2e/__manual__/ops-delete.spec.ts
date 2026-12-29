@@ -15,8 +15,9 @@ import { expect } from '@playwright/test';
 
 import { CZECH, HUNGARY, OPS_SAMPLE_ID, OPS_YEAR, SLOVAKIA, openOpsBase, saveAsForCheck } from './ops';
 import { recordScenario } from './recorder';
-import { expectSampleFileClean, featuresAtYear, readSavedSample } from './sample';
-import { jumpYear, unlockEditing, yearText } from './steps';
+import { expectSampleFileClean, featuresAtTime, readSavedSample } from './sample';
+import { jumpYear, unlockEditing } from './steps';
+import { whenText } from './when';
 
 /** スロバキアの内側（バンスカー・ビストリツァの辺り）。 */
 const IN_SLOVAKIA = { lon: 19.2, lat: 48.7 } as const;
@@ -54,18 +55,18 @@ recordScenario('ops-delete', {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(EARLIER));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(EARLIER));
     await saveAsForCheck(page, files);
     const { report, saved, pristine } = readSavedSample(files, OPS_SAMPLE_ID);
     expectSampleFileClean(report);
     for (const year of [1900, EARLIER, OPS_YEAR, 2000]) {
-      const ids = featuresAtYear(saved, year)
+      const ids = featuresAtTime(saved, year)
         .map((f) => String(f.id))
         .sort();
-      expect(ids, `${yearText(year)}の地物`).toEqual([CZECH, HUNGARY].sort());
+      expect(ids, `${whenText(year)}の地物`).toEqual([CZECH, HUNGARY].sort());
       const keep = (p: typeof saved) =>
-        JSON.stringify(featuresAtYear(p, year).filter((f) => f.id !== SLOVAKIA).sort((a, b) => a.id.localeCompare(b.id)));
-      expect(keep(saved), `${yearText(year)}のチェコとハンガリー`).toBe(keep(pristine));
+        JSON.stringify(featuresAtTime(p, year).filter((f) => f.id !== SLOVAKIA).sort((a, b) => a.id.localeCompare(b.id)));
+      expect(keep(saved), `${whenText(year)}のチェコとハンガリー`).toBe(keep(pristine));
     }
   },
 });

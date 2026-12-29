@@ -59,7 +59,7 @@ const layerBoundaries = {
   },
 };
 
-// 本体から検査部品・計測専用の入口を読まない（Q229）。
+// 本体から検査部品・計測専用の入口を読まない。
 // 読み込み先の解決されたパスで判定するため、相対パスの別表記や再エクスポートも逃さない。
 // 既存の層境界も引き続き適用する。
 const productionImportBoundary = {
@@ -74,7 +74,7 @@ const productionImportBoundary = {
           ...[...TEST_ONLY_SOURCE_FILES, ...MEASUREMENT_ONLY_SOURCE_FILES].map((file) => ({
             target: './src',
             from: `./${file}`,
-            message: '本体から検査・計測専用の部品を読まない（Q229）。',
+            message: '本体から検査・計測専用の部品を読まない。',
           })),
         ],
       },

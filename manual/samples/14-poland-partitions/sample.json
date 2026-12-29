@@ -2,8 +2,13 @@
   "id": "14-poland-partitions",
   "title": "ポーランドの分割（1772・1793・1795 年）の直前",
   "projectName": "見本 14 ポーランドの分割",
-  "timeline": { "min": 1760, "max": 1820 },
-  "sources": { "cliopatria": "cliopatria_plc_1771" },
+  "timeline": {
+    "min": 1760,
+    "max": 1820
+  },
+  "sources": {
+    "cliopatria": "cliopatria_plc_1771"
+  },
   "features": [
     {
       "kind": "aggregate",
@@ -19,7 +24,21 @@
       "kindLabel": "共和国の領土",
       "parent": "commonwealth",
       "from": 1769,
-      "parts": [{ "source": "cliopatria", "where": { "Name": "Polish-Lithuanian Commonwealth", "FromYear": 1769 }, "omit": [[20.368, 49.2169]] }]
+      "parts": [
+        {
+          "source": "cliopatria",
+          "where": {
+            "Name": "Polish-Lithuanian Commonwealth",
+            "FromYear": 1769
+          },
+          "omit": [
+            [
+              20.368,
+              49.2169
+            ]
+          ]
+        }
+      ]
     }
   ],
   "references": [
@@ -29,9 +48,9 @@
       "url": "https://en.wikipedia.org/wiki/Partitions_of_Poland"
     },
     {
-      "claim": "第 1 次分割は 1772 年（2 月にウィーンで合意に署名、9 月 22 日に批准）。共和国は領土の約 30% を失った",
-      "source": "Wikipedia 英語版「Partitions of Poland」: \"In February 1772, the agreement of partition was signed in Vienna.\"、批准は \"on 22 September 1772\"、\"By this partition, the Polish–Lithuanian Commonwealth lost about 30% of its territory and half of its population\"",
-      "url": "https://en.wikipedia.org/wiki/Partitions_of_Poland"
+      "claim": "第 1 次分割は1772年8月5日に条約が署名され、共和国の議会による批准は1773年9月。共和国は領土の約30%を失った。",
+      "source": "ポーランド国立教育プラットフォーム（1772年の条約と1773年9月の批准）",
+      "url": "https://zpe.gov.pl/a/poczatki-wladzy-ostatniego-krola-w-rzeczypospolitej/D3Yhku2c4"
     },
     {
       "claim": "第 1 次分割で、プロイセンは王領プロイセンの大部分（グダニスクを除く）とクヤヴィの一部（トルンを除く）を、オーストリアはクラクフの町を除くガリツィア全体などを、ロシアはおよそドヴィナ川とドニエプル川の線より東（ポーランド領リヴォニアを含む）を取った",
@@ -40,8 +59,8 @@
     },
     {
       "claim": "第 2 次分割は 1793 年 1 月 23 日の条約で、オーストリアは加わらず、ロシアとプロイセンが取った",
-      "source": "Wikipedia 英語版「Partitions of Poland」: \"the partition treaty was signed during the Grodno Sejm on 23 January 1793 (without Austria)\"、\"Russia and Prussia helped themselves to enough land so that only one-third of the 1772 population remained in Poland.\"",
-      "url": "https://en.wikipedia.org/wiki/Partitions_of_Poland"
+      "source": "ポーランド国立教育プラットフォーム（1793年1月23日のサンクトペテルブルク条約）",
+      "url": "https://zpe.gov.pl/a/reakcja-na-reformy-sejmu-wielkiego-targowica-i-ii-rozbior-polski/DsEiiR8nL"
     },
     {
       "claim": "第 3 次分割は 1795 年 10 月 24 日の条約で、残りを 3 国で分け、共和国は無くなった。プロイセンはワルシャワを、オーストリアはルブリンとクラクフを、ロシアはヴィリニュスを取った",
@@ -62,6 +81,26 @@
       "claim": "共和国の 1769〜1771 年の形と、分断線の元にした後の年の形",
       "source": "Cliopatria v0.2.2（Seshat Global History Databank、CC BY 4.0）の行「Polish-Lithuanian Commonwealth」（1769〜1771・1772〜1774・1792〜1793 年）、「Kingdom of Prussia」「Habsburg Monarchy」（1796 年）。境は約 0.07 度（約 8 km）に平滑化してある",
       "url": "https://github.com/Seshat-Global-History-Databank/cliopatria/tree/v0.2.2"
+    },
+    {
+      "claim": "第1次分割条約署名1772年8月5日",
+      "source": "ポーランド国立教育プラットフォーム（年表）",
+      "url": "https://zpe.gov.pl/a/wprowadzenie/DBeycArWp"
+    },
+    {
+      "claim": "第2次分割条約署名1793年1月23日（サンクトペテルブルク）",
+      "source": "ポーランド国立教育プラットフォーム（第2次分割）",
+      "url": "https://zpe.gov.pl/a/reakcja-na-reformy-sejmu-wielkiego-targowica-i-ii-rozbior-polski/DsEiiR8nL"
+    },
+    {
+      "claim": "第3次分割へのプロイセンの参加1795年10月24日（1月3日はロシア・オーストリア間の条約）",
+      "source": "ポーランド国立教育プラットフォーム（第3次分割）",
+      "url": "https://zpe.gov.pl/a/przeczytaj/DoyCfBoBH?contrast=2"
+    },
+    {
+      "claim": "ワルシャワ公国設立のティルジット条約1807年7月9日",
+      "source": "ポーランド中央統計局「Historia Polski w liczbach」77頁",
+      "url": "https://stat.gov.pl/download/gfx/portalinformacyjny/pl/defaultaktualnosci/5501/34/1/1/historia_polski_w_liczbach_tom_czwarty_statystyka_polski.pdf#page=77"
     }
   ],
   "notes": [
@@ -71,6 +110,7 @@
     "Cliopatria は王冠領とリトアニア大公国を分けていないので、面は 1 つにした。",
     "グダニスクとトルンは 1793 年まで共和国に残ったが、見本では 1772 年のプロイセンの断片に入る（分割の分断線は、町を輪で囲んで残せない）。Cliopatria の 1772 年の行では、グダニスクのまわりが別の小さな多角形になっている。",
     "Cliopatria は第 2 次分割を 1792〜1793 年の行に入れているが、条約は 1793 年 1 月 23 日なので、見本では 1793 年に分ける。",
-    "ポーランド領リヴォニアの東の端（ダウガフピルスのあたり）は、Cliopatria の平滑化で面の外にわずかに出る（要確認）。"
+    "ポーランド領リヴォニアの東の端（ダウガフピルスのあたり）は、Cliopatria の平滑化で面の外にわずかに出る（要確認）。",
+    "見本の操作は分割・設立に関する条約の署名日を節目として行う。実際の占領・批准・国王の退位等がその日すべてに起きたという意味ではない。1769年は形を採用した資料の基準年で、月日は付けない。"
   ]
 }
