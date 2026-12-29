@@ -101,7 +101,10 @@ const recordedMemo = createLookupMemo((root, time) => recordedSliceAt(firstOwner
 const existingMemo = createLookupMemo((root, time) => existingSlice(recordedMemo.lookup(root, time)));
 const sliceMemo = createLookupMemo((root, time) => asSingleAreas(existingMemo.lookup(root, time)));
 
-/** 修復や重なりの解決では、直轄領と国を合わせる前の番号でも形を引く。 */
+/**
+ * その年に存在する地物を、直轄領だけになった国も集約地物と直轄領に分けたまま返す。国と直轄領の記録を別々に書き換える
+ * 合体・所属変更と、直轄領の番号でも形を引く修復・重なりの解決に使う。
+ */
 export function existingFeaturesAt(root: DomainProject, time: TimePoint): readonly Feature[] {
   return existingMemo.lookup(root, time).features;
 }

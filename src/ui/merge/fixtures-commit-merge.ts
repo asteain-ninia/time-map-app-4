@@ -27,7 +27,7 @@ import type { Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { buildEmptyProject } from '../file-ops/save-context';
-import { featuresAt, verticesAt } from '../live-lookup';
+import { existingFeaturesAt, featuresAt, verticesAt } from '../live-lookup';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 export const calendar = getCalendar('gregorian');
@@ -54,7 +54,7 @@ export function commitMerge(
     nextRingId: () => asRingId(next('merged-r')),
   };
   const built = mergeOnScreen(root, at, {
-    features: featuresAt(root, at),
+    features: existingFeaturesAt(root, at),
     vertices: verticesAt(root, at),
     targetIds: targetIds.map(fid),
     parentDecision: decision,

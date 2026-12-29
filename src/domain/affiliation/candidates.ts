@@ -162,7 +162,8 @@ export function destinationCandidateFeatures(
  * 確定と押す前の予告が読む、その年の地物: 記録の断面 `recorded`（その年に効いている歴史の錨に載っている地物の全部。
  * `existing` はその一部）のうち、存在する地物 `existing` と、行き先 `destinationId`（下位領域を得る既にある地物。新しく
  * 作る上位領域なら、その置き場）と、そこから記録の所属を上へたどって当たる存在しない集約地物。行き先が存在する地物・
- * 最上位（undefined）なら、`existing` をそのまま返す（今までと同じ地物を渡す）。
+ * 最上位（undefined）なら、`existing` をそのまま返す（今までと同じ地物を渡す）。存在する地物は番号で照らし、`existing` の
+ * ものを返す（解散した国の直轄領のように、記録を読み替えた写しが渡ることがある）。
  *
  * 並びは記録の断面の順のまま返す（下位領域の並びは、渡した地物の並びで決まる）。
  */
@@ -182,8 +183,8 @@ export function featuresWithDestination(
     id = feature.parentId;
   }
   if (chain.size === 0) return existing;
-  const kept = new Set<Feature>(existing);
-  return recorded.filter((f) => kept.has(f) || chain.has(f));
+  const existingById = new Map<FeatureId, Feature>(existing.map((f) => [f.id, f] as const));
+  return recorded.flatMap((f) => existingById.get(f.id) ?? (chain.has(f) ? f : []));
 }
 
 /** 許可候補一覧の 1 件: 候補 ID とその表示名 (UI ピッカー用)。 */

@@ -41,6 +41,7 @@ import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation
 
 import { absentAggregates } from '../../domain/hierarchy/existence';
 import { buildForest } from '../../domain/hierarchy/forest';
+import { displayedFeatures } from '../../domain/hierarchy/sole-direct-domain';
 import {
   affiliationRejectMessage,
   destinationCandidateFeatures,
@@ -358,7 +359,7 @@ export function ReparentToolController<S>(
       reparent.start();
       // 選択している地物を、所属を変更する対象にする（B590）。一覧の印があれば印の地物に、右サイドバーの［上位領域］の
       // ボタンから来たときはその地物に、下で入れ替わる。
-      const target = initialTargetOf(store.getState(), (id) => resolveFeatures().find((f) => f.id === id));
+      const target = initialTargetOf(store.getState(), (id) => displayedFeatures(resolveFeatures()).find((f) => f.id === id));
       if (target !== null) reparent.setTargets([target.id]);
     } else {
       reparent.resetForSwitch();
@@ -481,7 +482,7 @@ export function ReparentToolController<S>(
   const heldTargetIds = reparent.targetIds;
   const absentTargetIds = useMemo(() => {
     if (heldTargetIds.length === 0) return heldTargetIds;
-    const here = new Set(resolveFeatures().map((f) => f.id));
+    const here = new Set(displayedFeatures(resolveFeatures()).map((f) => f.id));
     return heldTargetIds.filter((id) => !here.has(id));
   }, [heldTargetIds, resolveFeatures, liveRevision]);
   const watchesTargets =
@@ -730,7 +731,7 @@ export function ReparentToolController<S>(
   );
   const reparentTargetName = useMemo(() => {
     if (reparent.targetId === null) return reparentAbsentText;
-    const features = resolveFeatures();
+    const features = displayedFeatures(resolveFeatures());
     // **全件を名乗る**（反証 2-2）。旧版は先頭 1 件しか出していなかったので、3 件を
     // まとめて動かしているのに帯には 1 件ぶんの名前しか出ず、何件を相手にしているのかが
     // 画面のどこにも出ていなかった。

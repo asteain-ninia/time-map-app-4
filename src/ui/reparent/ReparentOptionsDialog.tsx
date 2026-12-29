@@ -49,6 +49,7 @@ import { featureDisplayName, isDirectDomainLeaf, type Feature } from '../../doma
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { absentAggregates } from '../../domain/hierarchy/existence';
 import { buildForest, directChildIds, walkToRoot } from '../../domain/hierarchy/forest';
+import { displayedFeatures } from '../../domain/hierarchy/sole-direct-domain';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import { defaultDirectDomainName } from '../../domain/promotion/direct-domain';
@@ -260,8 +261,10 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     () => (recordedFeatures === undefined ? NO_FEATURES : absentAggregates(recordedFeatures)),
     [recordedFeatures],
   );
+  /** 名前・種類・下位領域の数を地図と同じに見せるための地物。確定の見込みは、記録の形の `features` から計算する。 */
+  const shownFeatures = useMemo(() => displayedFeatures(features), [features]);
   /** 行き先の候補の母集団（存在する地物の後ろに、存在しない集約地物）。 */
-  const candidateFeatures = useMemo(() => destinationCandidateFeatures(features, absent), [features, absent]);
+  const candidateFeatures = useMemo(() => destinationCandidateFeatures(shownFeatures, absent), [shownFeatures, absent]);
   const absentIds = useMemo<ReadonlySet<FeatureId>>(() => new Set(absent.map((f) => f.id)), [absent]);
 
   const recordedNameOf = props.recordedNameOf;
@@ -278,7 +281,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   );
 
   /** 一覧を閉じている間に出す、選択中の上位領域（オプションバーの対象欄と同じ書き方）。 */
-  const pickedFeature = features.find((f) => f.id === existingParentId);
+  const pickedFeature = shownFeatures.find((f) => f.id === existingParentId);
   const pickedText = pickedFeature === undefined ? (nameOf(existingParentId) ?? '') : describeOptionBarTarget(pickedFeature);
 
   const onDestinationChange = props.onDestinationChange;
@@ -518,9 +521,9 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   );
 
   // 木と後の年の不在の説明も、名前だけを直した描画では数え直さない。
-  const previewForest=useMemo(()=>buildForest(features),[features]);
-  const previewDestinationForest=useMemo(()=>features===decisionFeatures?previewForest:buildForest(decisionFeatures),
-    [features,decisionFeatures,previewForest]);
+  const previewForest=useMemo(()=>buildForest(shownFeatures),[shownFeatures]);
+  const previewDestinationForest=useMemo(()=>shownFeatures===decisionFeatures?previewForest:buildForest(decisionFeatures),
+    [shownFeatures,decisionFeatures,previewForest]);
   const parentAbsenceNotice=props.parentAbsenceNotice;
   const parentAbsenceLine=useMemo(()=>
     gainingId!==undefined && refusalLine===null && movedIds.length>0

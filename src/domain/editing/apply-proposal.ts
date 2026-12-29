@@ -873,12 +873,12 @@ function proposalVertexCarries(
  */
 export function reportVertexCarryForward(
   root: DomainProject,
-  proposal: EditProposal<FeatureSnapshot>,
+  input: EditProposal<FeatureSnapshot>,
   calendar: Calendar,
   stillChanged: (featureId: FeatureId, start: TimePoint) => boolean = () => true,
 ): VertexCarryForwardReport {
+  const { proposal, stay } = recordedEdit(root, input, calendar);
   const { snapshot, featureId, anchorTime } = proposal;
-  const stay = editStayOf(root, proposal, calendar);
   const found = findHistoryIn(root.histories, featureId);
   if (found === undefined) return NO_VERTEX_CARRY_FORWARD;
   const effectiveBefore = resolveAt(found.history.series, anchorTime, calendar);

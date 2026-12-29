@@ -12,11 +12,9 @@ import { dissolvedStayAt, releaseDissolvedAt } from '../affiliation/dissolved-di
 import {
   FEATURE_KIND,
   featureDisplayName,
-  toShapelessAggregate,
   type Feature,
   type LeafFeature,
 } from '../feature';
-import { soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { createVertexStore } from '../vertex';
 import { createEditProposal, type EditProposal } from '../consistency/types';
 import { absorbRepeatedAnchorsAfterEdit } from '../affiliation/absorb-repeated-anchors';
@@ -216,24 +214,15 @@ export function applyAffiliationProposal(
   // 修復・追加の後始末と同じ 1 本（`materializeDirectDomainOverTime`）に、子の形が変わる年ごとに作り替えさせる。
   // 見分けは種類の変化（確定の前は末端、提案の後は集約地物）。子が覆い尽くして直轄領の要らない形も同じ道を通る。
   const promotedLeafIds = new Set<FeatureId>();
-  const existingDomains = new Set<FeatureId>();
   for (const id of snapshot.survivedTouchedIds) {
-    const after = afterById.get(id);
-    const before = featureRecordAtIn(root.histories, id, anchorTime, calendar);
-    if (before?.kind === FEATURE_KIND.Leaf && after?.kind === FEATURE_KIND.Aggregate) promotedLeafIds.add(id);
-    if (before?.kind !== FEATURE_KIND.Aggregate || after === undefined) continue;
-    // 直轄領だけの国は、所属の記録では既に集約地物。国を移すときは形を写さず、
-    // 州を迎えるときは提案の仮の直轄領を作らずに、記録にある直轄領をそのまま使う。
-    const domain = soleDirectDomainAt(root.histories, id, anchorTime, calendar);
-    if (domain === undefined) continue;
-    existingDomains.add(id);
-    if (after.kind === FEATURE_KIND.Leaf) afterById.set(id, toShapelessAggregate(after));
+    if (afterById.get(id)?.kind !== FEATURE_KIND.Aggregate) continue;
+    if (featureRecordAtIn(root.histories, id, anchorTime, calendar)?.kind === FEATURE_KIND.Leaf) promotedLeafIds.add(id);
   }
   const directDomainTemplateOf = new Map<FeatureId, LeafFeature>();
   for (const id of snapshot.createdIds) {
     const created = afterById.get(id);
     if (created?.kind !== FEATURE_KIND.Leaf || created.directDomain !== true) continue;
-    if (created.parentId !== undefined && (promotedLeafIds.has(created.parentId) || existingDomains.has(created.parentId))) {
+    if (created.parentId !== undefined && promotedLeafIds.has(created.parentId)) {
       directDomainTemplateOf.set(created.parentId, created);
     }
   }
@@ -258,7 +247,7 @@ export function applyAffiliationProposal(
   // survives as the separate FR-37 直轄領 created in step 3), so its stale shape vertices
   // are pruned; no new vertices ride into a survived feature.
   for (const survivedId of snapshot.survivedTouchedIds) {
-    if (promotedLeafIds.has(survivedId) || (existingDomains.has(survivedId) && survivedId === destinationId)) continue;
+    if (promotedLeafIds.has(survivedId)) continue; // 手順 3c で年ごとに作り替える。
     const after = afterById.get(survivedId);
     if (after === undefined) continue; // defensive: lifecycle set out of sync.
     histories = rewriteFeatureSnapshotAtTime(

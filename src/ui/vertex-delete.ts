@@ -22,7 +22,8 @@ import { applyEditProposal, reportVertexDeleteCarry } from '../domain/editing/ap
 import { deleteVertices } from '../domain/editing/index';
 import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/index';
 import { FEATURE_KIND, featureDisplayName, referencedVertexIds, type Feature } from '../domain/feature';
-import { existenceIntervals } from '../domain/hierarchy/existence';
+import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
+import { soleDirectDomainAt } from '../domain/hierarchy/sole-direct-domain';
 import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
@@ -30,7 +31,7 @@ import type { Calendar } from '../domain/time/calendar';
 import { compare } from '../domain/time/normalized';
 import { findJunctionVertexDelete, planCollinearDelete } from '../domain/editing/shared-vertex-delete';
 import { getCalendar } from '../domain/time/calendar';
-import { featureByIdAt, featuresAt, liveExistenceIndex, verticesAt } from './live-lookup';
+import { existingFeaturesAt, featureByIdAt, featuresAt, liveExistenceIndex, verticesAt } from './live-lookup';
 import { sameLeafShape } from './same-records';
 import { APP_STRINGS } from './shell/strings';
 import { cascadedImpactLines, type CascadedImpact } from './property/end-here-impact';
@@ -98,6 +99,10 @@ export type VertexDeletePlan =
       readonly message: string;
     };
 
+/** `at` の年の写しから地物を外す確定の提案。 */
+const sliceDeleteProposal = (featureId: FeatureId, at: TimePoint): EditProposal<FeatureSnapshot> =>
+  createEditProposal(featureId, at, buildSnapshot({ vertices: [], deletedFeatureId: featureId }));
+
 /**
  * **形が成り立たなくなってその年から地物が消えるとき、後の年の記録で再び現れる年**（バグ狩り
  * 2026-11-08 の 4 回目 1-8）。
@@ -115,7 +120,8 @@ export type VertexDeletePlan =
  *
  * 「再び現れる」のは、その年から先で **最初に存在する年**（地図・一覧と同じ読み取り。`existenceIntervals`）。残る
  * 記録の始まりの年に存在しない地物（上位領域がその年に集約地物として存在しない直轄領）は、存在するようになる年を
- * 言い、残る記録のどの年にも存在しなければ null。純粋。
+ * 言い、残る記録のどの年にも存在しなければ null。直轄領だけになった国では、確定が直轄領の記録を書き換え、国と直轄領の
+ * どちらかの次の錨で止まるので、確定した後の記録から国が次に存在する年を引く。純粋。
  */
 export function reappearsAfterSliceDelete(
   root: DomainProject,
@@ -123,6 +129,11 @@ export function reappearsAfterSliceDelete(
   at: TimePoint,
   calendar: Calendar,
 ): TimePoint | null {
+  if (soleDirectDomainAt(root.histories, featureId, at, calendar) !== undefined) {
+    const { histories } = applyEditProposal(root, sliceDeleteProposal(featureId, at), calendar);
+    const rest = existenceIntervals(existenceIndexOf(histories, calendar), featureId);
+    return rest.find(({ start }) => compare(start, at, calendar) > 0)?.start ?? null;
+  }
   let kept: TimePoint | null = null;
   for (const entry of root.histories.find((h) => h.featureId === featureId)?.series.entries ?? []) {
     if (compare(entry.start, at, calendar) <= 0) continue;
@@ -158,7 +169,7 @@ export function sliceDeleteEmptiedNotice(
   at: TimePoint,
   calendar: Calendar,
 ): readonly string[] {
-  const vanish = createEditProposal(featureId, at, buildSnapshot({ vertices: [], deletedFeatureId: featureId }));
+  const vanish = sliceDeleteProposal(featureId, at);
   const plans = emptiedPlansAfterVanish(
     root.histories,
     () => applyEditProposal(root, vanish, calendar).histories,
@@ -243,7 +254,9 @@ export function buildVertexDeletePlan(
   // 選んだ面情報では途中・ほかの面情報では角の点は、選んだ面情報からだけ消すと境が共有頂点でつながらなくなるので断る
   // （仮決定 28）。面情報ごと消す削除（上の delete-feature）は境を残さないので、ここまで来たときだけ見る（再審査の低い指摘 1 の (b)）。
   const calendar = getCalendar(root.settings.calendarId);
-  const junction = findJunctionVertexDelete(root.histories, feature0.id, deleted, time, calendar);
+  // 直轄領だけになった国の形は、直轄領の記録にある。
+  const holder = soleDirectDomainAt(root.histories, feature0.id, time, calendar)?.domain.id ?? feature0.id;
+  const junction = findJunctionVertexDelete(root.histories, holder, deleted, time, calendar);
   if (junction !== undefined) {
     return {
       kind: 'refused',
@@ -265,7 +278,7 @@ export function buildVertexDeletePlan(
     kind: 'survive',
     featureId: current.id,
     snapshot: buildSnapshot({ feature: current, vertices: [], vertexDelete: { vertexIds: deleted } }),
-    shapeKept: planCollinearDelete(root.histories, feature0.id, deleted, time, calendar).length === deleted.length,
+    shapeKept: planCollinearDelete(root.histories, holder, deleted, time, calendar).length === deleted.length,
   };
 }
 
@@ -298,7 +311,7 @@ function carriedForwardOf(
   // 重なりの解決で元の形に戻った記録は、削除が効いたと数えない（B580）。
   const stillChanged = (id: FeatureId, at: TimePoint): boolean => {
     if (resolved === undefined) return true;
-    const [was, now] = [featureByIdAt(root, at, id), featureByIdAt(resolved, at, id)];
+    const [was, now] = [root, resolved].map((state) => existingFeaturesAt(state, at).find((f) => f.id === id));
     return was?.kind !== FEATURE_KIND.Leaf || now?.kind !== FEATURE_KIND.Leaf ||
       !sameLeafShape(was, verticesAt(root, at), now, verticesAt(resolved, at));
   };

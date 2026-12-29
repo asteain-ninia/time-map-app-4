@@ -72,18 +72,34 @@ export function singleArea(country: AggregateFeature, domain: LeafFeature): Leaf
   return leaf;
 }
 
-/** 国の名前・色・所属のまま直轄領の形を使う。頂点は直轄領の錨の位置に残し、表の重ね順を保つ。 */
-export function asSingleAreas(slice: Slice): Slice {
-  const domains = soleDomains(slice.features);
-  if (domains.size === 0) return slice;
+/** 1 枚の面として見せる国は末端地物に、その直轄領は undefined に替える対応。 */
+function singleAreaReplacements(features: readonly Feature[]): ReadonlyMap<Feature, Feature | undefined> {
+  const domains = soleDomains(features);
   const replacements = new Map<Feature, Feature | undefined>();
-  for (const f of slice.features) {
+  if (domains.size === 0) return replacements;
+  for (const f of features) {
     if (f.kind !== FEATURE_KIND.Aggregate) continue;
     const domain = domains.get(f.id);
     if (domain === undefined) continue;
     replacements.set(f, singleArea(f, domain));
     replacements.set(domain, undefined);
   }
+  return replacements;
+}
+
+/**
+ * 地物 `features` を、地図に出る形（直轄領だけの国は 1 枚の面）で返す。合体と所属変更は記録の形の地物を扱うので、対象に
+ * できるかの判定と、名前・種類・一覧の表示にだけ使う。
+ */
+export function displayedFeatures(features: readonly Feature[]): readonly Feature[] {
+  const replacements = singleAreaReplacements(features);
+  if (replacements.size === 0) return features;
+  return features.flatMap(f => replacements.has(f) ? replacements.get(f) ?? [] : f);
+}
+
+/** 国の名前・色・所属のまま直轄領の形を使う。頂点は直轄領の錨の位置に残し、表の重ね順を保つ。 */
+export function asSingleAreas(slice: Slice): Slice {
+  const replacements = singleAreaReplacements(slice.features);
   if (replacements.size === 0) return slice;
   const entries = slice.entries.map(entry => {
     if (!entry.features.some(f => replacements.has(f))) return entry;

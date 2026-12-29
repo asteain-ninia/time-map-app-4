@@ -44,7 +44,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding, createLiveMergeBinding } from '../consistency-binding';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
-import { featuresAt, verticesAt } from '../live-lookup';
+import { existingFeaturesAt, featuresAt, verticesAt } from '../live-lookup';
 
 import { cascadedDoneStatus, cascadedImpactLines, cascadedImpactsFrom } from './end-here-impact';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, buildEndHereIntent, buildSetEndIntent, endHereTargetOf } from './interval-edit';
@@ -150,7 +150,7 @@ let seq = 0;
 /** 所属変更（画面と同じく対象を末端へ畳む）。 */
 function reparent(root: DomainProject, year: number, targets: readonly string[], decision: ParentDecision): DomainProject {
   const t = Y(year);
-  const features = featuresAt(root, t);
+  const features = existingFeaturesAt(root, t);
   const r = buildAffiliationProposalForTargets(features, targets.map(fid), decision, {
     idState: createIdGeneratorState(),
     now: () => 1,

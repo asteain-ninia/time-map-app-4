@@ -34,7 +34,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createLiveAffiliationBinding, createLiveEditBinding, createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
-import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
+import { existingFeaturesAt, featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
 import { reparentCarryNotice } from './carry-notice';
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
@@ -108,7 +108,7 @@ function tryMove(
 ): { readonly state?: DomainRoot; readonly refused?: string } {
   const t = Y(year);
   const built = buildAffiliationProposalForTargets(
-    featuresWithDestination(featuresAt(root, t), recordedFeaturesAt(root, t), gainingParentId(decision)),
+    featuresWithDestination(existingFeaturesAt(root, t), recordedFeaturesAt(root, t), gainingParentId(decision)),
     ids.map(fid),
     decision,
     {
@@ -283,7 +283,7 @@ describe('国を移した後の年: 州の出入りは記録どおりで、国�
     render(
       <ReparentOptionsDialog
         at={time}
-        features={featuresAt(root, time)}
+        features={existingFeaturesAt(root, time)}
         recordedFeatures={recordedFeaturesAt(root, time)}
         plan={{ movedIds: [fid('A')], dropped: [] }}
         initialChoice={REPARENT_CHOICE.Existing}
@@ -454,7 +454,7 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
       nextRingId: () => asRingId(`mr-${String((n += 1))}`),
     };
     const built = mergeOnScreen(before, t, {
-      features: featuresAt(before, t),
+      features: existingFeaturesAt(before, t),
       vertices: verticesAt(before, t),
       targetIds: [fid('A'), fid(other)],
       parentDecision: parentNone,
