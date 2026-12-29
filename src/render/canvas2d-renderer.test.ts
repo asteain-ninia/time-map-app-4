@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { Camera, Viewport } from './camera';
 import { Canvas2DMapRenderer } from './canvas2d-renderer';
 import { FakeCanvasSurface } from './fake-canvas';
+import { buildFeaturePrimitives, DEFAULT_LABEL_THRESHOLDS, DEFAULT_SCREEN_SIZES } from './feature-layer';
 import { MAX_LABEL_WIDTH_PX } from './label-extent';
 import type { RenderBatch } from './map-renderer';
 import { zoomStepAtCursor } from './vtransform';
@@ -21,6 +22,47 @@ function makeRenderer(camera: Camera, viewport: Viewport = VP): {
   const r = new Canvas2DMapRenderer(surface, { camera, viewport });
   return { r, surface };
 }
+
+describe('B949: 同じ大きさの名前の折り返し', () => {
+  function draw(text: string, width: number, lon = 0) {
+    const camera = { centerLon: 0, centerLat: 0, zoom: 10 };
+    const { r, surface } = makeRenderer(camera);
+    Object.assign(surface.ctx, {
+      measureText: (s: string) => ({ width: s === text ? width : s.length * 12 }),
+    });
+    const primitives = buildFeaturePrimitives([{
+      kind: 'point', id: 'p', at: { lon, lat: 0 }, label: text, selected: false,
+      style: { fill: '#123', stroke: '#456', selectedColor: '#abc' },
+    }], {
+      camera, viewport: VP, sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS,
+      wrapLabel: r.wrapLabel,
+    });
+    r.drawBatch({ primitives });
+    return surface.ctx;
+  }
+
+  it('実測幅が 240px なら座標も字も変えず、超えたら上下に振り分ける', () => {
+    const text = 'i'.repeat(50);
+    const single = draw(text, 240).fillTexts;
+    expect(single).toHaveLength(1);
+    expect(single[0]).toMatchObject({ text, y: 300 });
+    const two = draw(text, 240.1);
+    expect(two.fillTexts.map((p) => p.text)).toEqual([text.slice(0, 25), text.slice(25)]);
+    expect(two.fillTexts.map((p) => p.x)).toEqual([single[0]!.x, single[0]!.x]);
+    expect(two.fillTexts[0]!.y).toBeLessThan(300);
+    expect(two.fillTexts[0]!.y + two.fillTexts[1]!.y).toBeCloseTo(600);
+    expect(two.strokeTexts).toEqual(two.fillTexts);
+    expect(two.fillTexts.map((p) => p.maxWidth)).toEqual([240, 240]);
+  });
+
+  it('周回した描画位置から長い行が届くときだけ複製を描く', () => {
+    const text = '海'.repeat(22);
+    // 届かないときも元の位置には描くので、1 周ずらした位置のものだけを数える。
+    const copies = (lon: number) => draw(text, 264, lon).fillTexts.filter((p) => p.x < 0);
+    expect(copies(307)).toHaveLength(2);
+    expect(copies(304)).toHaveLength(0);
+  });
+});
 
 describe('FR-17: point radius is constant on screen across zoom', () => {
   it('keeps the arc radius fixed while the position moves with zoom', () => {

@@ -173,6 +173,8 @@ export const ADD_STRINGS = {
   snapToleranceUnit: 'px',
   gridSnapLabel: 'グリッド',
 
+  carveEndNotice: (end: string, anchor: string): string =>
+    `新しい地物は${end}で終了します。続けるには、元の地物の${anchor}の歴史の錨へ［ほかの錨から項目を写す］で 1 つ古い錨の形を写し、新しい地物の［継続中にする］で終了年を解除してください。`,
   /** G-8: 年代は「いま見ている年」を継ぐ。何年に記録されるかを押す前に見せる。 */
   eraFromCurrent: (year: string): string => `年代: ${year}（表示中の年から存在する地物として記録します）`,
 } as const;

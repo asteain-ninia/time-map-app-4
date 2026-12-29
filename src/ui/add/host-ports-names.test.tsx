@@ -38,12 +38,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function mount(setting: { fit: boolean; dragging: boolean }) {
+function mount(setting: { fit: boolean; dragging: boolean }, land = LAND) {
   const frames: FrameSummary[] = [];
   const ports = createAddHostPorts(
     document.createElement('div'),
     hostPortsOptions({
-      committedFeatures: () => [LAND],
+      committedFeatures: () => [land],
       gridVisible: () => false,
       fitNamesToArea: () => setting.fit,
       editPreviewActive: () => setting.dragging,
@@ -55,6 +55,19 @@ function mount(setting: { fit: boolean; dragging: boolean }) {
 const drawnText = (): string => ctx.fillTexts.map((t) => t.text).join('');
 
 describe('面情報の名前の切り替え', () => {
+  it('一定の大きさでは描画用の字で幅を測り、再描画でも同じ 2 行を使う（B949）', () => {
+    const label = 'W'.repeat(24);
+    const measureText = vi.fn((s: string) => ({ width: s.length * 11 }));
+    Object.assign(ctx, { measureText });
+    const { ports, labelCount } = mount({ fit: false, dragging: false }, { ...LAND, label });
+    expect(labelCount()).toBe(1);
+    expect(ctx.fillTexts.slice(-2).map((t) => t.text)).toEqual([label.slice(0, 12), label.slice(12)]);
+    measureText.mockClear();
+    ports.redraw();
+    expect(measureText).not.toHaveBeenCalled();
+    ports.dispose();
+  });
+
   it('入れると、計算が終わってから 1 字ずつ描き、切ると 1 つの名前をまん中に描く', () => {
     const setting = { fit: true, dragging: false };
     const { ports, labelCount } = mount(setting);

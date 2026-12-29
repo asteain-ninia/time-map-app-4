@@ -42,7 +42,7 @@ import {
 } from '../domain/world-ring/world-ring';
 
 import type { Camera, Viewport } from './camera';
-import { centeredLabelsOverlap, labelWidthBoundPx } from './label-extent';
+import { centeredLabelsOverlap, labelWidthBoundPx, wrapFixedLabel, type WrapLabel } from './label-extent';
 import type {
   DrawPrimitive,
   LabelPrimitive,
@@ -575,6 +575,7 @@ export function ringCentroid(ring: GeoRing): WorldPoint {
 
 /** {@link buildFeaturePrimitives} に渡す、フレームごとの共通入力をまとめたオプション。 */
 export interface BuildOptions {
+  readonly wrapLabel?: WrapLabel | undefined;
   readonly camera: Camera;
   readonly viewport: Viewport;
   readonly sizes: ScreenSizes;
@@ -639,6 +640,12 @@ function pointLabelOffsetPx(sizes: ScreenSizes): number {
   return sizes.pointRadiusPx + POINT_LABEL_GAP_PX;
 }
 
+function fixedName(text: string, opts: BuildOptions): Omit<LabelPrimitive, 'kind' | 'at'> {
+  const fontPx = opts.sizes.labelFontPx;
+  const wrapped = (opts.wrapLabel ?? wrapFixedLabel)(text, fontPx);
+  return { text, fontPx, fill: LABEL_FILL, halo: LABEL_HALO, ...(wrapped && { wrapped }) };
+}
+
 /**
  * 1 つの点情報の描画要素を作成する。印と条件付きのラベルを、ラベルが上になるよう印、
  * ラベルの順に並べる。ラベルは文字列が空でなく、かつ点情報のラベル表示のしきい値を満たす場合だけ
@@ -660,10 +667,7 @@ function buildPointPrimitives(
     out.push({
       kind: 'label',
       at: f.at,
-      text: f.label,
-      fontPx: opts.sizes.labelFontPx,
-      fill: LABEL_FILL,
-      halo: LABEL_HALO,
+      ...fixedName(f.label, opts),
       offsetPx: { x: pointLabelOffsetPx(opts.sizes), y: 0 },
       baseline: 'middle',
     } satisfies LabelPrimitive);
@@ -695,10 +699,7 @@ function buildLinePrimitives(f: EvaluatedLine, opts: BuildOptions): DrawPrimitiv
     out.push({
       kind: 'label',
       at: mid,
-      text: f.label,
-      fontPx: opts.sizes.labelFontPx,
-      fill: LABEL_FILL,
-      halo: LABEL_HALO,
+      ...fixedName(f.label, opts),
     } satisfies LabelPrimitive);
   }
   return out;
@@ -904,10 +905,7 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
         out.push({
           kind: 'label',
           at: world?.labelAt[i] ?? ringCentroid(territory),
-          text: f.label,
-          fontPx: opts.sizes.labelFontPx,
-          fill: LABEL_FILL,
-          halo: LABEL_HALO,
+          ...fixedName(f.label, opts),
           align: 'center',
           baseline: 'middle',
         } satisfies LabelPrimitive);
@@ -947,11 +945,12 @@ export function selectVisibleFeatures(
   viewport: Viewport,
   sizes: ScreenSizes,
   clip = true,
+  wrapLabel: WrapLabel = wrapFixedLabel,
 ): readonly EvaluatedFeature[] {
   if (!clip) return features;
   const view = clipViewRect(camera, viewport, sizes);
   return features.filter(
-    (f) => featureIntersectsViewport(f, view) || nameReachesViewport(f, view, sizes, camera.zoom),
+    (f) => featureIntersectsViewport(f, view) || nameReachesViewport(f, view, sizes, camera.zoom, wrapLabel),
   );
 }
 
@@ -965,15 +964,23 @@ function nameReachesViewport(
   view: WorldRect,
   sizes: ScreenSizes,
   zoom: number,
+  wrapLabel: WrapLabel,
 ): boolean {
   if (f.kind === 'line' || f.label === '' || !Number.isFinite(zoom) || zoom <= 0) return false;
   const body = f.kind === 'point' ? pointRect(f.at) : shapeRect(f.shape);
   if (body === undefined) return false;
-  const width = labelWidthBoundPx(f.label, sizes.labelFontPx);
+  const wrapped = wrapLabel(f.label, sizes.labelFontPx);
+  const width = labelWidthBoundPx(f.label, sizes.labelFontPx, wrapped);
+  const halfHeight = (wrapped?.heightPx ?? 0) / (2 * zoom);
   const left = f.kind === 'area' ? width / 2 : 0;
   const right = f.kind === 'area' ? width / 2 : width + pointLabelOffsetPx(sizes);
   return worldRectIntersectsViewWrapped(
-    { ...body, minLon: body.minLon - left / zoom, maxLon: body.maxLon + right / zoom },
+    {
+      minLon: body.minLon - left / zoom,
+      maxLon: body.maxLon + right / zoom,
+      minLat: body.minLat - halfHeight,
+      maxLat: body.maxLat + halfHeight,
+    },
     view,
   );
 }
@@ -1040,6 +1047,7 @@ export function buildFeaturePrimitivesWithVisible(
     opts.viewport,
     opts.sizes,
     clip,
+    opts.wrapLabel,
   );
 
   // レイヤー契約の帯順（面情報 → 線情報 → 点情報、最後にすべてのラベル）で 1 つの出力配列に直接

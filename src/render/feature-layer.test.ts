@@ -272,6 +272,32 @@ describe('B595: 面・線・点の名前は、同じ文字の色と縁取りで�
   };
   const labelOf = (f: EvaluatedFeature): LabelPrimitive => labels(buildFeaturePrimitives([f], opts()))[0]!;
 
+  it('点・線・面とも 240px まで 1 行、超えたら語の切れ目で 2 行にする（B949）', () => {
+    for (const f of [point, line, area]) {
+      expect(labelOf({ ...f, label: '山'.repeat(20) }).wrapped).toBeUndefined();
+      const first = '山'.repeat(13);
+      const last = 'アルドニア王国連邦';
+      expect(labelOf({ ...f, label: first + last }).wrapped?.lines).toEqual([first, last]);
+    }
+  });
+
+  it('区切りのない英数字や結合文字も見た目の 1 字を保って分ける（B949）', () => {
+    for (const glyph of ['A', '葛\u{E0100}', '👩‍🚀']) {
+      const half = glyph.repeat(40);
+      expect(labelOf({ ...point, label: half + half }).wrapped?.lines).toEqual([half, half]);
+    }
+  });
+
+  it('画面外の点を除くとき、2 行の高さと長い行の幅を使う（B949）', () => {
+    const at = (lon: number, lat: number): number =>
+      selectVisibleFeatures([{ ...point, at: { lon, lat }, label: '山'.repeat(22) }], CAM, VP, DEFAULT_SCREEN_SIZES).length;
+    // 余白を含めて左端は -46.4、上端は 36.4。11 字分の幅は 132px。
+    expect(at(-65, 0)).toBe(0);
+    expect(at(-59, 0)).toBe(1);
+    expect(at(0, 37.5)).toBe(1);
+    expect(at(0, 39)).toBe(0);
+  });
+
   it('文字の色と縁取りは 3 種類とも同じで、選択しても変わらない', () => {
     const base = labelOf(area);
     expect(base.halo).toBeDefined();
@@ -314,13 +340,14 @@ describe('B595: 面・線・点の名前は、同じ文字の色と縁取りで�
   });
 
   it('面は、本体が画面の左右どちらの外でも、中央に置く名前が画面に届く間は残す', () => {
-    // 画面は経度 -40〜40（1 度 10px）で、余裕の 64px を足して -46.4〜46.4。名前の幅は上限の 240px なので、左右へ 12 度ずつ。
+    // 画面は経度 -40〜40（1 度 10px）で、余裕の 64px を足して -46.4〜46.4。15 字ずつの 2 行は左右へ 9 度ずつ。
     const at = (lon: number, label: string): EvaluatedFeature[] =>
       [{ ...area, shape: [[squareRing(lon, 0, 1)]], label }];
     const name = 'あ'.repeat(30);
     const kept = (f: EvaluatedFeature[]): number => selectVisibleFeatures(f, CAM, VP, DEFAULT_SCREEN_SIZES).length;
     for (const side of [-1, 1]) {
       expect(kept(at(side * 52, name))).toBe(1);
+      expect(kept(at(side * 57, name))).toBe(0);
       expect(kept(at(side * 65, name))).toBe(0);
       expect(kept(at(side * 52, ''))).toBe(0);
     }
@@ -334,6 +361,15 @@ describe('B327: 選んだ地物の名前と重なる上位領域・下位領域�
   const names = (fs: EvaluatedFeature[], over: Partial<BuildOptions> = {}): string[] =>
     labels(buildFeaturePrimitives(fs, opts(over))).map((l) => l.text);
   const state = area('州', { selected: true, selectionRole: SELECTION_ROLE.Selected });
+
+  it('2 行の名前は左右の重なりが狭くなり、上下の重なりが広がる（B949）', () => {
+    const label = '山'.repeat(22);
+    const at = (lon: number, lat: number): string[] =>
+      names([area('国', { label, shape: [[squareRing(lon, lat, 10)]], selectionRole: SELECTION_ROLE.Ancestor }), state]);
+    expect(at(9, 0)).toEqual([label, '州']);
+    expect(at(360, 1.6)).toEqual(['州']);
+    expect(at(0, 2.5)).toEqual([label, '州']);
+  });
 
   it('同じ位置に重なる上位領域の名前は消え、選んだ地物の名前が残る（描く順によらない）', () => {
     const nation = area('国', { selectionRole: SELECTION_ROLE.Ancestor });

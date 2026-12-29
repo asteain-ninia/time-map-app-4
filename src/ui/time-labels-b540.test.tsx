@@ -84,8 +84,7 @@ describe('追加・分割・穴あけの、記録する年と年代の文（B540
     expect(app.text('add-era')).toBe(`年代: ${label}（表示中の年から存在する地物として記録します）`);
   });
 
-  it.each(CASES)('分割: %s', async (label, at) => {
-    const app = await openAt([Y(-500)], at);
+  async function split(app: AppBench): Promise<void> {
     await app.click('tool-edit.knife');
     await app.tap('knife-input-layer', 5, 5);
     await app.tap('knife-input-layer', 5, -5);
@@ -94,18 +93,32 @@ describe('追加・分割・穴あけの、記録する年と年代の文（B540
     for (let i = 0; i < 20 && !app.has('knife-confirm-inheritor'); i += 1) await app.flush();
     await app.click('knife-confirm-inheritor');
     await app.flush();
-    expect(app.text('add-era')).toBe(`年代: ${label}（表示中の年から存在する地物として記録します）`);
-  });
+  }
 
-  it.each(CASES)('穴あけ: %s', async (label, at) => {
-    const app = await openAt([Y(-500)], at);
+  async function drill(app: AppBench): Promise<void> {
     await app.click('tool-edit.drill');
     await app.tap('drill-input-layer', 5, 5);
     for (const [lon, lat] of [[3, 3], [7, 3], [7, 7]] as const) await app.tap('drill-input-layer', lon, lat);
     await app.click('drill-confirm');
     await app.flush();
-    expect(app.text('add-era')).toBe(`年代: ${label}（表示中の年から存在する地物として記録します）`);
-  });
+  }
+
+  for (const [tool, enter] of [['分割', split], ['穴あけ', drill]] as const) {
+    it.each(CASES)(`${tool}: %s`, async (label, at) => {
+      const app = await openAt([Y(-500)], at);
+      await enter(app);
+      expect(app.text('add-era')).toBe(`年代: ${label}（表示中の年から存在する地物として記録します）`);
+      expect(app.text('add-property-form')).not.toContain('終了');
+    });
+
+    it(`${tool}の保存前に、改名の日で終了することと続ける手順を知らせる（B254）`, async () => {
+      const app = await openAt([Y(-500), JULY_15], Y(1000));
+      await enter(app);
+      expect(app.text('add-form-body')).toMatch(
+        /新しい地物は1200年7月15日で終了.*元の地物の1200年7月15日の歴史の錨.*［ほかの錨から項目を写す］.*1 つ古い錨の形.*新しい地物.*［継続中にする］/,
+      );
+    });
+  }
 });
 
 describe('頂点の移動を後の記録へも反映した知らせ（B540）', () => {

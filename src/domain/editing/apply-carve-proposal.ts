@@ -112,6 +112,47 @@ export function applySplitProposal(
   );
 }
 
+/** 分割・穴あけの確定と予告で使う。途中に不在期間があると、終了と同じ形に戻る錨の開始は異なる。 */
+export function identicalLaterEnd(
+  root: DomainProject,
+  featureId: FeatureId,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): { readonly end: TimePoint; readonly identicalStart: TimePoint } | null {
+  const found = findHistoryIn(root.histories, featureId);
+  if (found === undefined) return null;
+  const at = resolveAt(found.history.series, anchorTime, calendar);
+  if (at.kind !== 'present') return null;
+  const base = at.entry.anchor.snapshot.features.find((f) => f.id === featureId);
+  if (base?.kind !== FEATURE_KIND.Leaf) return null;
+  const baseShape = landOfShape(base.shape, at.entry.anchor.snapshot.vertices);
+  if (baseShape === undefined) return null;
+  const entries = found.history.series.entries;
+  let identicalStart: TimePoint | null = null;
+  for (const entry of entries) {
+    if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;
+    const later = entry.anchor.snapshot.features.find((f) => f.id === featureId);
+    if (later?.kind !== FEATURE_KIND.Leaf) continue;
+    const shape = landOfShape(later.shape, entry.anchor.snapshot.vertices);
+    if (shape !== undefined && sameLand(baseShape, shape)) {
+      identicalStart = entry.start;
+      break;
+    }
+  }
+  if (identicalStart === null) return null;
+  // 形同一の錨より前に元の地物が存在しなくなる年があれば、そこで終わる。終わりを付けた形も空の歴史の錨も同様に
+  // 扱う。対象は自身の履歴だけにする。ほかの履歴に残る古いコピーによって、不在期間が
+  // 埋まらないようにするためである。
+  const presentUntil =
+    featurePresence([found.history], featureId, calendar).find((iv) =>
+      insideAny(anchorTime, [iv], calendar),
+    )?.end ?? null;
+  const end = presentUntil !== null && compareTime(presentUntil, identicalStart, calendar) < 0
+    ? presentUntil
+    : identicalStart;
+  return { end, identicalStart };
+}
+
 /**
  * 分割・穴あけを確定するための入力データ（{@link applyCarve}）。1 つの面情報の形を変更し（分割の継承先・穴をあけた
  * 元の地物）、同じ年に新しい地物を作る。2 つの形は 1 つの頂点表から組まれており（`piece-vertices.ts`）、境界線の
@@ -217,39 +258,7 @@ function writeCarve(
   // 例外: 元の地物が、分ける前と幾何同一の形の錨を後の年に持つなら、その年には統一されていた記録なので、新しくできた
   // 地物はその年で終わる（名前・色・所属だけが違う錨も形同一とみなす）。後の年の錨は書き換えず、競合の質問も出さない。
   // その錨より前に元の地物が居なくなる年があれば、終わりはその年に合わせる。形の違う後の錨は、競合の質問で決める。
-  const identicalLaterEnd = ((): TimePoint | null => {
-    const found = findHistoryIn(root.histories, snapshot.inheritorFeatureId);
-    if (found === undefined) return null;
-    const at = resolveAt(found.history.series, anchorTime, calendar);
-    if (at.kind !== 'present') return null;
-    const base = at.entry.anchor.snapshot.features.find((f) => f.id === snapshot.inheritorFeatureId);
-    if (base?.kind !== FEATURE_KIND.Leaf) return null;
-    const baseShape = landOfShape(base.shape, at.entry.anchor.snapshot.vertices);
-    if (baseShape === undefined) return null;
-    const entries = found.history.series.entries;
-    let identicalStart: TimePoint | null = null;
-    for (const entry of entries) {
-      if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;
-      const later = entry.anchor.snapshot.features.find((f) => f.id === snapshot.inheritorFeatureId);
-      if (later?.kind !== FEATURE_KIND.Leaf) continue;
-      const shape = landOfShape(later.shape, entry.anchor.snapshot.vertices);
-      if (shape !== undefined && sameLand(baseShape, shape)) {
-        identicalStart = entry.start;
-        break;
-      }
-    }
-    if (identicalStart === null) return null;
-    // 形同一の錨より前に元の地物が存在しなくなる年があれば、そこで終わる。終わりを付けた形も空の歴史の錨も同様に
-    // 扱う。対象は自身の履歴だけにする。ほかの履歴に残る古いコピーによって、不在期間が
-    // 埋まらないようにするためである。
-    const presentUntil =
-      featurePresence([found.history], snapshot.inheritorFeatureId, calendar).find((iv) =>
-        insideAny(anchorTime, [iv], calendar),
-      )?.end ?? null;
-    return presentUntil !== null && compareTime(presentUntil, identicalStart, calendar) < 0
-      ? presentUntil
-      : identicalStart;
-  })();
+  const later = identicalLaterEnd(root, snapshot.inheritorFeatureId, anchorTime, calendar);
   for (const nf of snapshot.newFeatures) {
     // 新しい地物の頂点表には、その地物が参照する頂点だけを残す。すべてを入れると、参照していない頂点のコピーが残り、
     // 後で元の地物や別の片の頂点を動かしたときに座標が食い違って、開いた際に `VertexCoordinateDivergence` になる。
@@ -258,7 +267,7 @@ function writeCarve(
     const newHistory: FeatureHistory = {
       featureId: nf.id,
       series: followPieceVertices(
-        singleAnchorSeries(newAnchor, anchorTime, identicalLaterEnd),
+        singleAnchorSeries(newAnchor, anchorTime, later?.end ?? null),
         nf.id,
         root,
         snapshot.inheritorFeatureId,

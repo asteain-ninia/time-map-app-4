@@ -24,7 +24,7 @@ import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
 import type { Camera, Viewport, ZoomRange } from './camera';
 import { clampZoom, DEFAULT_ZOOM_RANGE } from './camera';
-import { labelExtentPx, MAX_LABEL_WIDTH_PX } from './label-extent';
+import { labelExtentPx, MAX_LABEL_WIDTH_PX, wrapFixedLabel, type WrapLabel, type WrappedLabel } from './label-extent';
 import type {
   BaseMapPrimitive,
   DrawPrimitive,
@@ -118,6 +118,10 @@ const DEFAULT_VIEWPORT: Viewport = {
  */
 const DEFAULT_TEXT_ALIGN: CanvasTextAlign = 'left';
 const DEFAULT_TEXT_BASELINE: CanvasTextBaseline = 'alphabetic';
+
+function labelFont(fontPx: number): string {
+  return `${fontPx}px sans-serif`;
+}
 
 export class Canvas2DMapRenderer implements MapRenderer {
   private readonly ctx: CanvasRenderingContext2D;
@@ -648,6 +652,20 @@ export class Canvas2DMapRenderer implements MapRenderer {
     this.strokeShape(ctx, p);
   }
 
+  // パンやズームのたびに同じ名前を測り直さない。1 行の結果も残す。
+  private readonly labelWraps = new Map<string, WrappedLabel | undefined>();
+  readonly wrapLabel: WrapLabel = (text, fontPx) => {
+    const key = `${fontPx}:${text}`;
+    if (this.labelWraps.has(key)) return this.labelWraps.get(key);
+    const ctx = this.ctx;
+    ctx.font = labelFont(fontPx);
+    const measure = typeof ctx.measureText === 'function' ? (s: string) => ctx.measureText(s).width : undefined;
+    const wrapped = wrapFixedLabel(text, fontPx, measure);
+    if (this.labelWraps.size >= 8192) this.labelWraps.clear();
+    this.labelWraps.set(key, wrapped);
+    return wrapped;
+  };
+
   private drawLabel(p: LabelPrimitive, lonOffset: number): void {
     const anchor = this.project(p.at, lonOffset);
     // V1 判読性。画面座標での位置ずらしは投影後に適用し、ズーム倍率を掛けない（`fontPx` と同じく
@@ -657,26 +675,29 @@ export class Canvas2DMapRenderer implements MapRenderer {
     const ctx = this.ctx;
     // `fontPx` は画面上の固定サイズ（FR-17）である。フォントは CSS ピクセルで指定し、
     // ズーム倍率を掛けない。
-    ctx.font = `${p.fontPx}px sans-serif`;
+    ctx.font = labelFont(p.fontPx);
     // V1 判読性。Canvas の既定値に暗黙で依存せず、テキストの基準位置を明示的に設定する。経線の下に
     // 中央揃えで置くラベルや、緯線から持ち上げるラベルでは、`align` や `baseline` の指定が
     // 必要になる。未指定時は Canvas の既定値を使うため、既存のラベルは従来どおり描画される。
     ctx.textAlign = p.align ?? DEFAULT_TEXT_ALIGN;
     ctx.textBaseline = p.baseline ?? DEFAULT_TEXT_BASELINE;
+    const lines = p.wrapped?.lines ?? [p.text];
+    const pitch = p.wrapped?.pitchPx ?? 0;
+    const top = y - pitch / 2;
     // HB3-26。背景と同じ色の上でも文字が読めるよう、対照色の縁取りを先に描いてから本体を重ねる。
     // 角が尖らないよう丸い結合（`round`）を使う。
     if (p.halo !== undefined) {
       ctx.lineJoin = 'round';
       ctx.lineWidth = Math.max(2, p.fontPx / 5);
       ctx.strokeStyle = p.halo;
-      ctx.strokeText(p.text, x, y, MAX_LABEL_WIDTH_PX);
+      lines.forEach((line, i) => ctx.strokeText(line, x, top + i * pitch, MAX_LABEL_WIDTH_PX));
       // HB3-26 レビュー修正。縁取りで設定した `'round'` が後続の線や次フレームのポリゴン境界・
       // 経緯線に影響しないよう、既定の `'miter'` に戻す。このレンダラーは各描画で `lineWidth` と
       // `strokeStyle` は設定するが、`lineJoin` は設定しないためである。
       ctx.lineJoin = 'miter';
     }
     ctx.fillStyle = p.fill;
-    ctx.fillText(p.text, x, y, MAX_LABEL_WIDTH_PX);
+    lines.forEach((line, i) => ctx.fillText(line, x, top + i * pitch, MAX_LABEL_WIDTH_PX));
     // Canvas のテキスト既定値を復元する（直前の `lineJoin` 復元と同じ扱い）。指定された `align` や
     // `baseline` が次のラベルや次フレームへ残ると、既定値に依存するすべてのラベルの配置が意図せず
     // 変わってしまう。
