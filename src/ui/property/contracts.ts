@@ -69,6 +69,14 @@ export interface AnchorSeriesLookup {
   existenceIndex(): ExistenceIndex;
 }
 
+/** 錨作成（素性の保存を含む）が確定したときだけ、右欄へ渡す一度限りの選択の合図。 */
+export interface CreatedAnchorSelection {
+  readonly featureId: FeatureId;
+  readonly anchorId: AnchorId;
+  readonly at: TimePoint;
+  readonly projectLoadNonce: number;
+}
+
 /** {@link AnchorSeriesLookup.governingSeriesOf} の結果。 */
 export interface GoverningAnchorSeries {
   /** 編集が書き込まれる系列（その地物の自分の系列）。 */

@@ -13,6 +13,7 @@
 
 import { FLOW_KIND, type FlowKind } from './contracts';
 import { CONTEXT_MENU_ITEM_MESSAGES } from './item-messages';
+import { MSG_MERGE_NOT_AREA } from '../merge/messages';
 
 export const MENU_ITEM_KIND = {
   /** 共通: 削除 (地物全体) → U31. Offered only when NO vertex is selected. */
@@ -132,6 +133,8 @@ export const DISABLE_REASON = {
   MergeNeedsMoreTargets: 'mergeNeedsMoreTargets',
   /** 2 件以上の印はあるが、押した地物がその中に無い（B479）。 */
   MergeTargetNotMarked: 'mergeTargetNotMarked',
+  /** 結合対象の印に点情報または線情報が含まれる。 */
+  MergeNotArea: 'mergeNotArea',
   /**
    * FR-113 Phase 2: the target is ALREADY emphasized by the 種別/深度 axis, so toggling its
    * per-feature 強調 membership would change nothing on screen (出す≠起きる). The item is
@@ -159,6 +162,7 @@ export const DISABLE_REASON_MESSAGE: Readonly<Record<DisableReason, string>> = {
   [DISABLE_REASON.MergeNeedsMoreTargets]:
     CONTEXT_MENU_ITEM_MESSAGES.disabledMergeNeedsMoreTargets,
   [DISABLE_REASON.MergeTargetNotMarked]: CONTEXT_MENU_ITEM_MESSAGES.disabledMergeTargetNotMarked,
+  [DISABLE_REASON.MergeNotArea]: MSG_MERGE_NOT_AREA,
   [DISABLE_REASON.FeatureAlreadyHidden]: CONTEXT_MENU_ITEM_MESSAGES.disabledFeatureAlreadyHidden,
   [DISABLE_REASON.EmphasisFromOtherAxis]:
     CONTEXT_MENU_ITEM_MESSAGES.disabledEmphasisFromOtherAxis,
