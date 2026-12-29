@@ -1064,6 +1064,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    */
   // 戻り先の時点を引ける口があれば、別の時点でも判定する（B156）。無ければ同じ時点だけ。
   const returnTime = pendingDiscard?.time;
+  // B1122: 不在年でも自分の錨があれば戻れるが、全期間の記録が消えた地物には戻れない。
+  const absentRecordGone = pendingDiscard?.absent === true &&
+    !anchorLookup.anchorSeriesOf(pendingDiscard.featureId)?.entries.length;
   const keepUnavailable =
     pendingDiscard === null || returnTime === undefined || pendingDiscard.absent
       ? false
@@ -1081,8 +1084,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     pendingDiscard !== null && pendingDiscard.projectLoadNonce !== projectLoadNonce;
   const keepUnavailableReason = projectLoadedSinceDraft
     ? PROPERTY_STRINGS.draftDiscardKeepProjectLoaded
-    : keepInPlace ? null : keepUnavailable
-      ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
+    : keepInPlace ? null : absentRecordGone
+      ? PROPERTY_STRINGS.draftDiscardKeepRecordGone
+      : keepUnavailable ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
       : originOutsideTimeline ? PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline : null;
 
   /** 打ちかけを続けるために、打っていた場所へ戻る。 */
