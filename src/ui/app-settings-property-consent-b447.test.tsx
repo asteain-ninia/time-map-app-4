@@ -453,36 +453,47 @@ describe('［元の場所に戻る］を選ぶと、入力した項目が残る'
   });
 });
 
-describe('［元の場所に戻る］を選べない理由を言う場面', () => {
-  /** 確認が戻れない理由を言い、捨てるだけを選べて、捨てれば閉じる。 */
-  async function expectOnlyDiscard(app: AppBench, reason: string): Promise<void> {
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeDisabled();
-    expect(app.text('draft-discard-confirm-cancel-blocked')).toBe(reason);
-    await app.click('draft-discard-confirm-confirm');
-    expect(app.has('draft-discard-confirm')).toBe(false);
-  }
-
-  it('設定の変更を「元に戻す」で範囲が狭まり、入力していた年が外へ出たとき（B417）', async () => {
+describe('設定の取り消し・やり直しで右の欄の入力が失われるとき（B1118）', () => {
+  it.each([
+    ['元に戻す', COMMAND_ID.EditUndo, 3000],
+    ['やり直す', COMMAND_ID.EditRedo, FULL_MAX],
+  ] as const)('%s で範囲が狭まる前に聞き、断れば元の場所と入力を残す', async (_, command, beforeMax) => {
     const app = await mount(timePointYear(1050));
     await saveMaxYear(app, 1100);
-    await saveMaxYear(app, 3000);
+    if (command === COMMAND_ID.EditUndo) await saveMaxYear(app, beforeMax);
+    else await runCommand(app, 'edit', COMMAND_ID.EditUndo);
     await moveTo(app, timePointYear(1500));
     await typeName(app);
-    await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+    const before = app.store.getState().domain;
+
+    await runCommand(app, 'edit', command);
+    expect(maxYear(app)).toBe(beforeMax);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeEnabled();
+    await app.click('draft-discard-confirm-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
+    expect(nameInput()).toHaveValue(TYPED);
+
+    await runCommand(app, 'edit', command);
+    await app.click('draft-discard-confirm-confirm');
     expect(maxYear(app)).toBe(1100);
-    await expectOnlyDiscard(app, PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline);
+    expect(app.store.getState().currentTime).toEqual(timePointYear(1100));
+    expect(app.has('draft-discard-confirm')).toBe(false);
     expect(nameInput()).toHaveValue('エー');
   });
 
-  it('設定の変更を「やり直す」で範囲が狭まり、入力していた年が外へ出たとき（B417）', async () => {
+  it.each([COMMAND_ID.EditUndo, COMMAND_ID.EditRedo])('範囲内に居るときは聞かず入力を保つ（%s）', async (command) => {
     const app = await mount(timePointYear(1050));
     await saveMaxYear(app, 1100);
-    await runCommand(app, 'edit', COMMAND_ID.EditUndo);
-    await moveTo(app, timePointYear(1500));
+    if (command === COMMAND_ID.EditUndo) await saveMaxYear(app, 3000);
+    else await runCommand(app, 'edit', COMMAND_ID.EditUndo);
     await typeName(app);
-    await runCommand(app, 'edit', COMMAND_ID.EditRedo);
+
+    await runCommand(app, 'edit', command);
     expect(maxYear(app)).toBe(1100);
-    await expectOnlyDiscard(app, PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline);
+    expect(app.store.getState().currentTime).toEqual(timePointYear(1050));
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(nameInput()).toHaveValue(TYPED);
   });
 });

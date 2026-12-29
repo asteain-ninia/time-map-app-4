@@ -20,6 +20,7 @@ import type { VertexOwnerLookup } from './contracts';
 import {
   discardTransient,
   withActiveFeature,
+  selectActiveFeature,
   withVertexSet,
   withoutVertexSet,
   type SelectionState,
@@ -99,7 +100,7 @@ export function reresolveAfterStructureChange(
     preference.featureId !== undefined &&
     survivesResult(preference.featureId, result)
   ) {
-    next = withActiveFeature(next, preference.featureId);
+    next = selectActiveFeature(next, preference.featureId);
   }
 
   if (preference.vertexSelection !== undefined) {

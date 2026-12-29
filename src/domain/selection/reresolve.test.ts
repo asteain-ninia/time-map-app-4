@@ -69,6 +69,32 @@ describe('structure-change re-resolution (教訓 5.11)', () => {
     expect(next.activeFeature).toBe(fid('C')); // not blanket-cleared (教訓 5.11).
   });
 
+  it.each(['created', 'survived'] as const)(
+    'clears the previous vertex owner when promoting a different %s feature (B1117)',
+    (kind) => {
+      const state = withVertexSet(withActiveFeature(EMPTY_SELECTION, fid('B')), fid('B'), vidSet('B-v0'));
+      const result = createCommandResult({
+        created: kind === 'created' ? dom(fid('A')) : dom(),
+        survived: kind === 'survived' ? dom(fid('A'), fid('B'), vid('B-v0')) : dom(fid('B'), vid('B-v0')),
+      });
+      const next = reresolveAfterStructureChange(state, result, { featureId: fid('A') });
+      expect(next.activeFeature).toBe(fid('A'));
+      expect(next.vertexOwner).toBeNull();
+      expect(next.vertexIds.size).toBe(0);
+    },
+  );
+
+  it('preserves the vertices of the promoted owner, including renames (B1117)', () => {
+    const state = withVertexSet(withActiveFeature(EMPTY_SELECTION, fid('A')), fid('A'), vidSet('A-v0'));
+    const result = createCommandResult({ survived: dom(fid('A')), deleted: dom(vid('A-v0')), created: dom(vid('A-v1')) });
+    const next = reresolveAfterStructureChange(state, result, {
+      featureId: fid('A'), vertexRenames: new Map([[vid('A-v0'), vid('A-v1')]]),
+    });
+    expect(next.activeFeature).toBe(fid('A'));
+    expect(next.vertexOwner).toBe(fid('A'));
+    expect(next.vertexIds).toEqual(vidSet('A-v1'));
+  });
+
   it('promotes a kept split half as the next vertex selection', () => {
     // Split a feature; keep half A2's vertices selected.
     const state = withActiveFeature(EMPTY_SELECTION, fid('A'));
