@@ -24,11 +24,16 @@ function makeRenderer(camera: Camera, viewport: Viewport = VP): {
 }
 
 describe('B949: 同じ大きさの名前の折り返し', () => {
+  const measuredFonts = new Set<string>();
   function draw(text: string, width: number, lon = 0) {
+    measuredFonts.clear();
     const camera = { centerLon: 0, centerLat: 0, zoom: 10 };
     const { r, surface } = makeRenderer(camera);
     Object.assign(surface.ctx, {
-      measureText: (s: string) => ({ width: s === text ? width : s.length * 12 }),
+      measureText(this: { readonly font: string }, s: string) {
+        measuredFonts.add(this.font);
+        return { width: s === text ? width : s.length * 12 };
+      },
     });
     const primitives = buildFeaturePrimitives([{
       kind: 'point', id: 'p', at: { lon, lat: 0 }, label: text, selected: false,
@@ -52,6 +57,7 @@ describe('B949: 同じ大きさの名前の折り返し', () => {
     expect(two.fillTexts[0]!.y).toBeLessThan(300);
     expect(two.fillTexts[0]!.y + two.fillTexts[1]!.y).toBeCloseTo(600);
     expect(two.strokeTexts).toEqual(two.fillTexts);
+    expect([...measuredFonts]).toEqual([...new Set(two.fonts)]);
     expect(two.fillTexts.map((p) => p.maxWidth)).toEqual([240, 240]);
   });
 

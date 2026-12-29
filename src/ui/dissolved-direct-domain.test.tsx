@@ -2006,6 +2006,16 @@ describe('分割・穴あけでできる地物の終わりの予告（B254）', 
   const withDomain = (returns: boolean, ...extra: Parameters<typeof hist>[1][number][]): DomainRoot =>
     ({ ...world(returns), histories: world(returns).histories.map((h) => (h.featureId === F('D') ? hist('D', [domainAgain(1000), ...extra]) : h)) });
   const aggregateOf = (id: string) => ({ features: [aggOf(id)], vertices: [] });
+  /** W の西の端を `west`、東の端を `east` にした記録。端が元の位置なら元の頂点を使う。 */
+  const narrowed = (west: number, east: number) => {
+    const ring = [
+      ...(west === 20 ? [['d1', 20, 0]] : [['x1', west, 0]]), ...(east === 30 ? [['w1', 30, 0], ['w2', 30, 10]] : [['y1', east, 0], ['y2', east, 10]]),
+      ...(west === 20 ? [['d2', 20, 10]] : [['x2', west, 10]]),
+    ] as [string, number, number][];
+    return { features: [leafOf('W', ring.map(([v]) => v))], vertices: verts(ring) };
+  };
+  const changing = (west: number, east: number): DomainRoot =>
+    project([hist('W', [{ year: 1000, ...state('W') }, { year: 1200, ...narrowed(west, east) }, { year: 1400, ...state('W') }])]);
 
   it.each<readonly [string, DomainRoot, string, number, number | null, number | null]>([
     ['国が戻る年より新しい年に同じ形の錨がある', withDomain(true, domainAgain(2000)), 'D', 1750, 1900, null],
@@ -2016,6 +2026,7 @@ describe('分割・穴あけでできる地物の終わりの予告（B254）', 
     ['途中が集約地物', project([hist('W', [{ year: 1000, ...state('W') }, { year: 1300, ...aggregateOf('W') }, { year: 1500, ...state('W') }])]), 'W', 1100, 1500, null],
     ['途中の錨が空', project([hist('W', [{ year: 1000, ...state('W') }, { year: 1200, features: [], vertices: [] }, { year: 1400, ...state('W') }])]), 'W', 1100, 1200, null],
     ['途中で終わっていて、空の錨は無い', project([hist('W', [{ year: 1000, end: 1200, ...state('W') }, { year: 1400, ...state('W') }])]), 'W', 1100, 1200, 1400],
+    ['途中で東の側だけに縮む', changing(27, 30), 'W', 1100, 1400, null],
   ])('%s: 予告は確定の結果と一致し、案内する錨には形を写せる', (_name, root, id, year, end, continueFrom) => {
     const notice = carveEndOf(root, F(id), Y(year), calendar);
     expect(notice?.end.year ?? null).toBe(end);
@@ -2030,5 +2041,16 @@ describe('分割・穴あけでできる地物の終わりの予告（B254）', 
       const table = anchorEditTable(series, F(id), entry.anchor.id, { histories: after.histories, calendar })!;
       expect(table.rows.find((r) => r.item === ANCHOR_EDIT_ITEM.Shape)!.cells[ANCHOR_EDIT_SOURCE.Older]).toBe(ANCHOR_EDIT_CELL.Differs);
     }
+  });
+
+  it('終わる年までの間に元の地物の別の記録があれば、重なりの解決しだいで早く終わりうると分かる', () => {
+    const root = changing(20, 29);
+    expect(carveEndOf(root, F('W'), Y(1100), calendar)).toEqual({ end: Y(1400), mayEndEarlier: true, continueFrom: null });
+    const region = [[24, 4], [26, 4], [26, 6], [24, 6]] as const;
+    const ends = (keeps: 'piece' | 'original') =>
+      [split(root, 'W', 1100, 23, keeps), drill(root, 'W', 1100, region, '穴の地物', keeps)].map((after) => endOf(root, after));
+    expect(ends('piece')).toEqual([1400, 1400]);
+    expect(ends('original')).toEqual([1200, 1200]);
+    expect(carveEndOf(root, F('W'), Y(1250), calendar)?.mayEndEarlier ?? false).toBe(false);
   });
 });

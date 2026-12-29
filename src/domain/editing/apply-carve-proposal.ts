@@ -156,7 +156,12 @@ function identicalLaterEnd(
 /** 分割・穴あけでできる地物が、途中の年で終わるときの予告。 */
 export interface CarveEnd {
   readonly end: TimePoint;
-  /** 1 つ古い錨の形を写すと続けられる、元の地物の錨の開始。写せる形が無ければ null。 */
+  /** 終わる時点より古い年に、元の地物の別の記録がある。その年からの重なりの解決しだいで、もっと早く終わる。 */
+  readonly mayEndEarlier: boolean;
+  /**
+   * 1 つ古い錨の形を写すと続けられる、元の地物の錨の開始。間に別の記録があれば null（1 つ古い形が、いま分ける形とは
+   * 違うので、写すと関係のない土地まで変わる）。
+   */
   readonly continueFrom: TimePoint | null;
 }
 
@@ -175,15 +180,19 @@ export function carveEndOf(
     ? root
     : { ...root, histories: releaseDissolvedAt(root.histories, [featureId], anchorTime, calendar) };
   const later = identicalLaterEnd(read, featureId, anchorTime, calendar);
+  const entries = findHistoryIn(read.histories, featureId)?.history.series.entries ?? [];
+  const recordedBefore = (until: TimePoint): boolean =>
+    entries.some((e) => compareTime(e.start, anchorTime, calendar) > 0 && compareTime(e.start, until, calendar) < 0);
   const stopsAt = stay?.stopsAt ?? null;
   if (stopsAt !== null && (later === null || compareTime(stopsAt, later.end, calendar) <= 0)) {
-    return { end: stopsAt, continueFrom: null };
+    return { end: stopsAt, mayEndEarlier: recordedBefore(stopsAt), continueFrom: null };
   }
   if (later === null) return null;
-  const entries = findHistoryIn(read.histories, featureId)?.history.series.entries ?? [];
-  const older = entries[entries.findIndex((e) => compareTime(e.start, later.identicalStart, calendar) === 0) - 1];
-  const copyable = older?.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Leaf) === true;
-  return { end: later.end, continueFrom: copyable ? later.identicalStart : null };
+  return {
+    end: later.end,
+    mayEndEarlier: recordedBefore(later.end),
+    continueFrom: recordedBefore(later.identicalStart) ? null : later.identicalStart,
+  };
 }
 
 /**

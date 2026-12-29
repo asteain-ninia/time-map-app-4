@@ -176,6 +176,7 @@ export const ADD_STRINGS = {
   gridSnapLabel: 'グリッド',
 
   carveEndNotice: (end: string): string => `新しい地物は${end}で終了します。`,
+  carveMayEndEarlier: 'より古い年で重なりが見つかったときは、その解決のしかたによって、もっと早く終了することがあります。',
   carveContinueHint: (anchor: string): string =>
     `続けるには、元の地物の${anchor}の歴史の錨へ［ほかの錨から項目を写す］で 1 つ古い錨の形を写し、新しい地物の［継続中にする］で終了年を解除してください。`,
   /** G-8: 年代は「いま見ている年」を継ぐ。何年に記録されるかを押す前に見せる。 */

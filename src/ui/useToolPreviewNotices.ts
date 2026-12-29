@@ -349,7 +349,7 @@ export function useToolPreviewNotices(
       const { domain, currentTime } = store.getState();
       const carved = carveEndOf(domain, targetId, currentTime, calendar);
       if (carved === null) return null;
-      const end = ADD_STRINGS.carveEndNotice(formatTimePoint(carved.end));
+      const end = ADD_STRINGS.carveEndNotice(formatTimePoint(carved.end)) + (carved.mayEndEarlier ? ADD_STRINGS.carveMayEndEarlier : '');
       return carved.continueFrom === null ? end : end + ADD_STRINGS.carveContinueHint(formatTimePoint(carved.continueFrom));
     },
     [store, calendar],

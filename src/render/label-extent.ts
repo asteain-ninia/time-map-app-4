@@ -13,7 +13,9 @@ export const MAX_LABEL_WIDTH_PX = 240;
 
 export interface WrappedLabel {
   readonly lines: readonly string[];
+  /** 長いほうの行の幅。 */
   readonly widthPx: number;
+  readonly lineWidthsPx: readonly number[];
   readonly heightPx: number;
   readonly pitchPx: number;
 }
@@ -36,9 +38,10 @@ export function measureFixedLabel(
   const oneLinePx = measure(text);
   const lines = oneLinePx <= MAX_LABEL_WIDTH_PX ? undefined : wrapName(text, 'fixed')[0];
   if (!lines) return { widthPx: Math.min(MAX_LABEL_WIDTH_PX, oneLinePx) };
-  const widthPx = Math.min(MAX_LABEL_WIDTH_PX, Math.max(...lines.map(measure)));
+  const lineWidthsPx = lines.map((line) => Math.min(MAX_LABEL_WIDTH_PX, measure(line)));
+  const widthPx = Math.max(...lineWidthsPx);
   const pitchPx = LINE_PITCH * fontPx;
-  return { widthPx, wrapped: { lines, widthPx, heightPx: fontPx + pitchPx, pitchPx } };
+  return { widthPx, wrapped: { lines, widthPx, lineWidthsPx, heightPx: fontPx + pitchPx, pitchPx } };
 }
 
 /** 2 行になりうる名前の、高さの上限（CSS px）。測らずに答える。1 行に必ず収まる名前は 0。 */
@@ -85,17 +88,26 @@ interface CenteredLabel {
   readonly fontPx: number;
 }
 
+/** 名前の行ごとの幅と、中心からの縦の位置（CSS px。下が正）。 */
+function rowsOf(label: CenteredLabel, measure: MeasureLabel): readonly { readonly widthPx: number; readonly y: number }[] {
+  const { wrapped } = label;
+  if (wrapped === undefined) return [{ widthPx: measure(label.text, label.fontPx).widthPx, y: 0 }];
+  return wrapped.lineWidthsPx.map((widthPx, i) => ({ widthPx, y: (i - (wrapped.lines.length - 1) / 2) * wrapped.pitchPx }));
+}
+
 /**
  * 中心揃えの 2 つの名前が、倍率 `zoom`（1 度あたりの CSS px）の画面で重なるかを返す。
  * 同じ場所は経度が 360 度の倍数だけずれていても同じとみなす。幅は、描くときと同じ測り方 `measure` で求める。
+ * 2 行の名前は行ごとに比べる（短い行の横の空きは、重なりに数えない）。
  * {@link labelWidthBoundPx} は上限なので、半角の名前では離れている名前まで重なっていると判定してしまう。
  */
 export function centeredLabelsOverlap(a: CenteredLabel, b: CenteredLabel, zoom: number, measure: MeasureLabel): boolean {
   const lon = a.at.lon - b.at.lon;
   const dx = Math.abs(lon - Math.round(lon / LONGITUDE_PERIOD) * LONGITUDE_PERIOD) * zoom;
-  const dy = Math.abs(a.at.lat - b.at.lat) * zoom;
-  return (
-    dx < (measure(a.text, a.fontPx).widthPx + measure(b.text, b.fontPx).widthPx) / 2 &&
-    dy < ((a.wrapped?.heightPx ?? a.fontPx) + (b.wrapped?.heightPx ?? b.fontPx)) / 2
+  const dy = (b.at.lat - a.at.lat) * zoom;
+  if (Math.abs(dy) >= ((a.wrapped?.heightPx ?? a.fontPx) + (b.wrapped?.heightPx ?? b.fontPx)) / 2) return false;
+  const others = rowsOf(b, measure);
+  return rowsOf(a, measure).some((p) =>
+    others.some((q) => dx < (p.widthPx + q.widthPx) / 2 && Math.abs(dy + p.y - q.y) < (a.fontPx + b.fontPx) / 2),
   );
 }
