@@ -627,3 +627,114 @@ describe('B404 — 時間軸スライダーの打鍵', () => {
     expect(yearInput().value).toBe('1001');
   });
 });
+
+describe('B1124（第245 D1）: まとめて送るときは着いた月でだけ日をそろえる', () => {
+  it.each([
+    [2001, 5, 31, 1, 2002, 3, 31],
+    [2002, 3, 31, -1, 2001, 5, 31],
+    [2001, 4, 30, 1, 2002, 2, 28],
+    [2001, 1, 31, -1, 2000, 3, 31],
+  ] as const)('10か月送り %i年%i月%i日 × %i', (year, month, day, direction, endYear, endMonth, endDay) => {
+    const s = store();
+    act(() => s.getState().setCurrentTime(timePointYearMonthDay(year, month, day), TIME_CHANGE_SOURCE.NumericJump));
+    render(<Timeline store={s} />);
+    fireEvent.change(screen.getByRole('combobox', { name: RAIL_STRINGS.unitAriaLabel }), { target: { value: 'month' } });
+    const label = direction === 1 ? RAIL_STRINGS.stepForwardLabel : RAIL_STRINGS.stepBackLabel;
+    const button = screen.getByRole('button', { name: label(10, RAIL_STRINGS.unitMonth) });
+    fireEvent.pointerDown(button);
+    fireEvent.pointerUp(button);
+    expect(s.getState().currentTime).toEqual(timePointYearMonthDay(endYear, endMonth, endDay));
+  });
+
+  it.each([
+    ['month', RAIL_STRINGS.unitMonth, 1, 2009, 9, 30],
+    ['month', RAIL_STRINGS.unitMonth, -1, 1993, 1, 31],
+    ['day', RAIL_STRINGS.unitDay, 1, 2001, 9, 8],
+  ] as const)('100単位ボタンでも送り先だけを計算する（%s, %s, %i）', (unit, label, direction, y, m, d) => {
+    Object.defineProperty(window, 'innerWidth', { value: 1600, configurable: true });
+    const s = store();
+    act(() => s.getState().setCurrentTime(timePointYearMonthDay(2001, 5, 31), TIME_CHANGE_SOURCE.NumericJump));
+    render(<Timeline store={s} />);
+    fireEvent.change(screen.getByRole('combobox', { name: RAIL_STRINGS.unitAriaLabel }), { target: { value: unit } });
+    const buttonLabel = direction === 1 ? RAIL_STRINGS.stepForwardLabel : RAIL_STRINGS.stepBackLabel;
+    const button = screen.getByRole('button', { name: buttonLabel(100, label) });
+    fireEvent.pointerDown(button);
+    fireEvent.pointerUp(button);
+    expect(s.getState().currentTime).toEqual(timePointYearMonthDay(y, m, d));
+  });
+
+  it.each([
+    [1904, 1, 2004, 29],
+    [2004, -1, 1904, 29],
+    [2000, -1, 1900, 28],
+    [2000, 1, 2100, 28],
+  ] as const)('100年送り %i年2月29日 × %i', (year, direction, endYear, endDay) => {
+    const s = store();
+    const registry = new CommandRegistry();
+    act(() => s.getState().setCurrentTime(timePointYearMonthDay(year, 2, 29), TIME_CHANGE_SOURCE.NumericJump));
+    render(<Timeline store={s} registry={registry} />);
+    act(() => registry.dispatch(direction === 1 ? COMMAND_ID.TimeStepForward100 : COMMAND_ID.TimeStepBack100));
+    expect(s.getState().currentTime).toEqual(timePointYearMonthDay(endYear, 2, endDay));
+  });
+});
+
+describe('B1125（第245 D3）: 年だけ書き直したときの月日の見え方', () => {
+  function openFromDay(year: number, month: number, day: number, nextYear: string) {
+    const s = store();
+    act(() => s.getState().setCurrentTime(timePointYearMonthDay(year, month, day), TIME_CHANGE_SOURCE.NumericJump));
+    render(<Timeline store={s} />);
+    fireEvent.change(yearInput(), { target: { value: nextYear } });
+    fireEvent.click(screen.getByTestId('rail-ymd-button'));
+    const monthInput = screen.getByLabelText(RAIL_STRINGS.jumpFieldMonthLabel(RAIL_STRINGS.jumpFieldTitle));
+    const dayInput = screen.getByLabelText(RAIL_STRINGS.jumpFieldDayLabel(RAIL_STRINGS.jumpFieldTitle));
+    const monthToggle = screen.getByLabelText(RAIL_STRINGS.jumpFieldMonthUnsetLabel(RAIL_STRINGS.jumpFieldTitle));
+    const dayToggle = screen.getByLabelText(RAIL_STRINGS.jumpFieldDayUnsetLabel(RAIL_STRINGS.jumpFieldTitle));
+    return { s, monthInput, dayInput, monthToggle, dayToggle };
+  }
+
+  it.each([[1200, 6, 15, '1400'], [2000, 2, 29, '2001']] as const)(
+    '%i年%i月%i日から年だけ変えたとき、数字は残して月日を未指定として表示する',
+    (year, month, day, nextYear) => {
+      const { s, monthInput, dayInput, monthToggle, dayToggle } = openFromDay(year, month, day, nextYear);
+      expect(monthInput).toHaveValue(month);
+      expect(dayInput).toHaveValue(day);
+      expect(monthToggle).toHaveTextContent(RAIL_STRINGS.ymdUnspecified);
+      expect(dayToggle).toHaveTextContent(RAIL_STRINGS.ymdUnspecified);
+      expect(monthInput).toBeDisabled();
+      expect(dayInput).toBeDisabled();
+      expect(dayToggle).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.jumpLabel }));
+      expect(s.getState().currentTime).toEqual(timePointYear(Number(nextYear)));
+    },
+  );
+
+  it('残った数字を月だけ指定し直したら、日まで勝手に指定しない', () => {
+    const { s, monthInput, dayInput, monthToggle, dayToggle } = openFromDay(1200, 6, 15, '1400');
+    fireEvent.click(monthToggle);
+    expect(monthInput).toBeEnabled();
+    expect(monthInput).toHaveValue(6);
+    expect(dayInput).toBeDisabled();
+    expect(dayToggle).toHaveTextContent(RAIL_STRINGS.ymdUnspecified);
+    expect(dayInput).toHaveValue(15);
+    fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.jumpLabel }));
+    expect(s.getState().currentTime).toEqual({ granularity: 'yearMonth', year: 1400, month: 6 });
+  });
+
+  it('明示して月を指定し直した後なら、次に年を打ち直しても月の指定を保つ', () => {
+    const { s, monthToggle, dayToggle } = openFromDay(1200, 6, 15, '1400');
+    fireEvent.click(monthToggle);
+    fireEvent.change(yearInput(), { target: { value: '1500' } });
+    expect(monthToggle).toHaveTextContent(RAIL_STRINGS.ymdSpecified);
+    expect(dayToggle).toHaveTextContent(RAIL_STRINGS.ymdUnspecified);
+    fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.jumpLabel }));
+    expect(s.getState().currentTime).toEqual({ granularity: 'yearMonth', year: 1500, month: 6 });
+  });
+
+  it('月・日を明示して指定し直した場合は、前の数字で移動できる', () => {
+    const { s, monthToggle, dayToggle } = openFromDay(1200, 6, 15, '1400');
+    fireEvent.click(monthToggle);
+    fireEvent.click(dayToggle);
+    fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.jumpLabel }));
+    expect(s.getState().currentTime).toEqual(timePointYearMonthDay(1400, 6, 15));
+  });
+});

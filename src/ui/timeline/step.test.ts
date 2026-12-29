@@ -180,3 +180,56 @@ describe('stepTimePoint granularity promotion is display-only, not a value chang
     expect(normalize(back, cal)).toBe(normalize(start, cal));
   });
 });
+
+describe('B1124（第245 D1）: まとめ送りの独立した暦の検算', () => {
+  it('暦年0をまたぐ順逆・月末・400年のうるう年を UTC Date の暦と照合する', () => {
+    const utc = (y: number, m: number, d: number): Date => {
+      const date = new Date(0);
+      date.setUTCFullYear(y, m - 1, d);
+      return date;
+    };
+    let comparisons = 0;
+    for (const y of [-400, -100, -4, -1, 0, 1, 4, 100, 1900, 1904, 2000, 2001, 2004, 2100]) {
+      for (let m = 1; m <= 12; m += 1) {
+        const last = utc(y, m + 1, 0).getUTCDate();
+        for (const d of [1, 15, last]) {
+          const start = timePointYearMonthDay(y, m, d);
+          for (const unit of [STEP_UNIT.Day, STEP_UNIT.Month, STEP_UNIT.Year]) {
+            for (const amount of [1, 10, 100]) {
+              for (const direction of [-1, 1] as const) {
+                let expected: Date;
+                if (unit === STEP_UNIT.Day) {
+                  expected = utc(y, m, d);
+                  expected.setUTCDate(expected.getUTCDate() + direction * amount);
+                } else {
+                  // Date の月の持ち上がりを利用し、最初は必ず1日に置く。
+                  expected = utc(y + (unit === STEP_UNIT.Year ? direction * amount : 0),
+                    m + (unit === STEP_UNIT.Month ? direction * amount : 0), 1);
+                  const endDay = utc(expected.getUTCFullYear(), expected.getUTCMonth() + 2, 0).getUTCDate();
+                  expected.setUTCDate(Math.min(endDay, d));
+                }
+                expect(stepTimePoint(start, unit, direction, cal, amount)).toEqual(
+                  timePointYearMonthDay(expected.getUTCFullYear(), expected.getUTCMonth() + 1, expected.getUTCDate()),
+                );
+                comparisons += 1;
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(comparisons).toBe(9072);
+  });
+
+  it('年・月だけの精度、日送りの精度昇格、独立した1回の送りを保つ', () => {
+    expect(stepTimePoint(timePointYear(0), STEP_UNIT.Year, -1, cal, 100)).toEqual(timePointYear(-100));
+    expect(stepTimePoint(timePointYear(0), STEP_UNIT.Month, -1, cal, 10)).toEqual(timePointYearMonth(-1, 3));
+    expect(stepTimePoint(timePointYearMonth(1, 1), STEP_UNIT.Year, -1, cal, 10)).toEqual(timePointYearMonth(-9, 1));
+    expect(stepTimePoint(timePointYearMonth(2000, 2), STEP_UNIT.Day, 1, cal, 100)).toEqual(timePointYearMonthDay(2000, 5, 11));
+    expect(stepTimePoint(timePointYear(0), STEP_UNIT.Day, 1, cal, 0)).toEqual(timePointYear(0));
+    const may = timePointYearMonthDay(2001, 5, 31);
+    const june = stepTimePoint(may, STEP_UNIT.Month, 1, cal);
+    expect(june).toEqual(timePointYearMonthDay(2001, 6, 30));
+    expect(stepTimePoint(june, STEP_UNIT.Month, 1, cal)).toEqual(timePointYearMonthDay(2001, 7, 30));
+  });
+});
