@@ -50,6 +50,7 @@ import {
 } from './consistency-binding';
 import type { AddIdPorts } from '../domain/add/index';
 import type { StartAddProcessWithProgress } from './add/useAddTool';
+import type { StartEditProcess } from './EditProcessHost';
 import type { ApplyResolutionsWithProgress } from './conflict/useConflictResolution';
 import type { VertexStore } from '../domain/vertex';
 import type { Feature, LeafFeature } from '../domain/feature';
@@ -67,11 +68,10 @@ import {
 } from '../domain/knife/index';
 import { mergeReuseAt, pieceReuseAt, type VertexReuseCheck } from '../domain/vertex-reuse';
 import type {
-  ResolveCurrent as RingResolveCurrent,
   StartRingEditProcess,
 } from './ring-edit/index';
-import { confirmRingEdit, type RingIdPorts } from '../domain/ring-edit/index';
-import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
+import { prepareRingEdit, type RingIdPorts } from '../domain/ring-edit/index';
+import { RELEASE_OUTCOME, type FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
 import type {
   StartDrillProcess,
 } from './drill/index';
@@ -286,7 +286,6 @@ export interface RingEditBootstrap<S> {
   readonly ids: RingIdPorts;
   readonly resolveFeature: ResolveFeature;
   readonly resolveStore: ResolveVertexStore;
-  readonly current: RingResolveCurrent<S>;
   readonly featureAtPoint: FeatureAtPoint;
   readonly startProcess: StartRingEditProcess<S>;
   /** 重なりで止まった提案の［適用］を、区切って進める関数。 */
@@ -300,6 +299,7 @@ export function createRingEditBootstrap(
   getTime: () => TimePoint,
   mint: SharedIdMint,
   isVisibleTarget: (featureId: FeatureId) => boolean,
+  startEditProcess: StartEditProcess,
 ): RingEditBootstrap<DomainRoot> {
   const ids: RingIdPorts = {
     nextRingId: () => asRingId(mint('r')),
@@ -346,16 +346,15 @@ export function createRingEditBootstrap(
     if (after.shape.rings.some(isWholeWorldOutline) && !before.some(isWholeWorldOutline)) return liveDelete;
     return after.shape.rings.length >= before.length ? liveAdd : liveDelete;
   };
-  // 追加も削除も必ず変更になるので、変更ありとして渡す。バインディングの `ports` は重なりの検出が空なので
-  // 渡さない。`startProcess` が提案に結び直す。
-  const startProcess: StartRingEditProcess<DomainRoot> = (snapshot, anchorTime, current) =>
-    confirmRingEdit<DomainRoot>({
-      snapshot,
-      anchorTime,
-      current,
-      runProcess: (proposal) => bindingFor(snapshot).startProcess(proposal),
-      changed: true,
-    });
+  const startProcess: StartRingEditProcess<DomainRoot> = (snapshot, anchorTime, onFinished) => {
+    const { proposal, settled } = prepareRingEdit(snapshot, anchorTime);
+    if (settled !== undefined) {
+      onFinished(settled);
+      return;
+    }
+    startEditProcess(bindingFor(snapshot), proposal, (result) =>
+      onFinished(result === undefined ? undefined : { kind: RELEASE_OUTCOME.Processed, result, proposal }));
+  };
   const applyResolutionsWithProgressFor = (
     proposal: EditProposal<RingFeatureSnapshot>,
   ): ApplyResolutionsWithProgress<DomainRoot> => bindingFor(proposal.snapshot).applyResolutionsWithProgressFor(proposal);
@@ -364,7 +363,6 @@ export function createRingEditBootstrap(
     ids,
     resolveFeature,
     resolveStore,
-    current: () => getRoot(),
     featureAtPoint,
     startProcess,
     applyResolutionsWithProgressFor,

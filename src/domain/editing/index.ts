@@ -51,8 +51,6 @@ export {
   EDIT_REFUSAL,
   type EditRefusalKind,
   type MovingRing,
-  type ReleaseProcess,
-  confirmRelease,
   prepareRelease,
   buildSnapshot,
 } from './edit-flow';

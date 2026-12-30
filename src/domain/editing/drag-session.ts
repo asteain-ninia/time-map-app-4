@@ -180,8 +180,8 @@ export function dragDelta(session: DragSession): { readonly dLon: number; readon
 }
 
 /**
- * ドラッグの状態を破棄する。確定・取り消し・ツールやモードの切り替えのどれもここを通る。確定は
- * {@link confirmRelease} が行う。
+ * ドラッグの状態を破棄する。確定・取り消し・ツールやモードの切り替えのどれもここを通る。確定の
+ * 提案は `prepareRelease` が作る。
  */
 export function discardDrag(): null {
   return null;

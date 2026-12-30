@@ -1,5 +1,5 @@
 // U40 と U24 の間で、編集ドラッグの終わりに、変更後の {@link FeatureSnapshot} を作る
-// 純粋関数（受け入れ基準9 / 教訓 5.7 / 5.29）。U24 の `confirmRelease` が、これを U13 へ渡す。
+// 純粋関数（受け入れ基準9 / 教訓 5.7 / 5.29）。U24 の `prepareRelease` が、これを U13 へ渡す提案にする。
 // React やストアには依存せず、ルートと時刻は呼び出し側が渡す。
 //
 // 移動で変わるのは頂点の体だけなので、`feature` は確定済みのまま、`vertices` に新しい座標を入れる
@@ -91,7 +91,7 @@ function storedSnapshot(input: Parameters<typeof buildSnapshot>[0]): FeatureSnap
  * 吸着した主頂点（`sharePair.dragged`）は、吸着先の番号へ付け替わるので新しい番号を使わない。
  * 地物の記録は旧番号のまま渡し、付け替えは確定が全履歴に行う。
  *
- * 1 つも動かず、吸着も無ければ、空のスナップショットを返す。`confirmRelease` は何もしないので、
+ * 1 つも動かず、吸着も無ければ、空のスナップショットを返す。`prepareRelease` は提案を作らないので、
  * 「元に戻す」の 1 手も歴史の錨もできない。
  */
 function movedSnapshot(
@@ -142,7 +142,7 @@ export interface EditSnapshotContext {
  * - EdgeAdd: 押した辺の `preview` の位置に頂点を足し、地物の ID の並びにも加える（FR-87）。
  *
  * その年に地物・頂点・辺を解決できないか、どの頂点も動かなければ、空のスナップショットを返す。
- * `confirmRelease` は何もしない。
+ * `prepareRelease` は提案を作らない。
  */
 export function buildEditSnapshot(
   ctx: EditSnapshotContext,

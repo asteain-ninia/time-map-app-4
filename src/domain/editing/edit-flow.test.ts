@@ -5,7 +5,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  confirmRelease,
   decideSharePairAtRelease,
   buildSnapshot,
   RELEASE_OUTCOME,
@@ -13,6 +12,7 @@ import {
   type FeatureSnapshot,
   type MovingRing,
 } from './edit-flow';
+import { confirmRelease } from '../../test-support/confirm-release';
 import { createVertex } from '../vertex';
 import { beginDrag, updateDrag, EDIT_TOOL, type DragTarget } from './drag-session';
 import { coord, fid, line, vid, rid } from './fixtures';

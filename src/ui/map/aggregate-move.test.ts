@@ -9,7 +9,7 @@ import { createAnchor } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { beginDrag, EDIT_TOOL, updateDrag } from '../../domain/editing/drag-session';
-import { confirmRelease, EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/edit-flow';
+import { prepareRelease, EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/edit-flow';
 import { coord, fid, territory, vid } from '../../domain/editing/fixtures';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../../domain/feature';
 import { asAnchorId } from '../../domain/ids';
@@ -140,17 +140,13 @@ describe('確定の材料', () => {
   it('不動の頂点から伸びる辺が半周以上になる引きは断る', () => {
     const root = project();
     const moving = session(200, 0);
-    const outcome = confirmRelease({
+    const { settled } = prepareRelease({
       session: moving,
       anchorTime: T,
       snapshot: buildEditSnapshot({ getRoot: () => root, getTime: () => T }, moving),
-      current: root,
       movingRings: buildMovingRings({ getRoot: () => root, getTime: () => T }, moving),
-      runProcess: () => {
-        throw new Error('断るので手続きへ進まない');
-      },
     });
-    expect(outcome).toEqual({ kind: RELEASE_OUTCOME.Refused, reason: EDIT_REFUSAL.LongDrag });
+    expect(settled).toEqual({ kind: RELEASE_OUTCOME.Refused, reason: EDIT_REFUSAL.LongDrag });
   });
 });
 

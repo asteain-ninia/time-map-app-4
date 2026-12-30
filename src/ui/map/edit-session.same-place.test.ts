@@ -8,7 +8,8 @@ import { createAggregateFeature, createLineFeature, createPointFeature, type Fea
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
-import { EDIT_TOOL, RELEASE_OUTCOME, beginDrag, confirmRelease, updateDrag, type DragTarget } from '../../domain/editing';
+import { EDIT_TOOL, RELEASE_OUTCOME, beginDrag, updateDrag, type DragTarget } from '../../domain/editing';
+import { confirmRelease } from '../../test-support/confirm-release';
 import { asFeatureId, asVertexId, type VertexId } from '../../domain/ids';
 import { createLiveShapeEditBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';

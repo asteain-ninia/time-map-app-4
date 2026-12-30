@@ -3,7 +3,7 @@
 // 画面を描画せずに実行する。押す場所と離す場所はワールド座標で渡す。単体テストでのみ使用する。
 
 import type { AddHostPorts } from './add/host-ports';
-import { createVertexDeleteBinding, type LiveConsistencyBinding } from './consistency-binding';
+import { createVertexDeleteBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { F, project } from './fixtures-vanish-shape';
 import { createLiveExistenceResolver } from './live-existence';
@@ -16,6 +16,7 @@ import { editRejectionMessage } from './ring-hierarchy-gate';
 import { createSessionStore } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
 import { createSharedIdMint } from './tool-bootstraps';
+import { startAtOnce } from '../test-support/start-at-once';
 import { runEditDelete } from './vertex-delete';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import type { Command } from '../domain/command/command';
@@ -144,9 +145,7 @@ export function createEditRig(histories: readonly FeatureHistory[], options: Edi
     openEditConflictRef: ref(() => {
       outcome = 'conflict';
     }),
-    // 画面は区切りごとに譲りながら進める。試験は同じ束ねを 1 回で最後まで走らせる。
-    startEditProcess: (binding, proposal, onFinished) =>
-      onFinished((binding as LiveConsistencyBinding<typeof proposal.snapshot>).startProcess(proposal)),
+    startEditProcess: startAtOnce,
     announceEdgeAddUnmovedRef: ref(() => {
       outcome = 'unmoved';
     }),
