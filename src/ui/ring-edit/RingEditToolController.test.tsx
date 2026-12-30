@@ -181,6 +181,7 @@ function mountRing(
     <>
       <OptionBar store={optionBar} />
       <RingEditToolController<S>
+        onCommitted={() => {}}
         optionBar={optionBar}
         store={store}
         startProcess={startProcess}

@@ -11,7 +11,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
 import {
-  NOOP_COMMITTED,
   type ScreenToWorld,
   type FeatureAtPoint,
   type ResolveLeafShape,
@@ -137,7 +136,7 @@ export interface KnifeToolControllerProps<S> {
   /** ホイールと中ボタンを、地図の移動・拡大へ渡す。渡さないと、分割の間は地図を動かせない。 */
   readonly mapCameraInput?: MapCameraInput | undefined;
   /** 確定した。 */
-  readonly onCommitted?: ((result: ProcessResult<S>, snapshot: SplitEditProposal) => void) | undefined;
+  readonly onCommitted: (result: ProcessResult<S>, snapshot: SplitEditProposal) => void;
   /** 重なりが見つかった。解決の画面を出す。 */
   readonly onConflicts?:
     | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>, resume: () => void) => void)
@@ -209,7 +208,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const zoom = useStore(store, (s) => s.camera.zoom);
   const snapSettings = useStore(store, (s) => s.snapSettings);
 
-  const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
+  const onCommitted = props.onCommitted;
 
   const { promoteTargetSelection, unpromoteOwnTarget, forgetOwnPromotion } = useTargetPromotion(store);
 

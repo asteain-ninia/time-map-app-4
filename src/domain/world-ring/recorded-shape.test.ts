@@ -22,7 +22,8 @@ import { walkMergedLand } from '../merge/result-series';
 import { checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import { isPointInSolidFill } from '../ring-edit/auto-mode';
-import { addHole } from '../ring-edit/commands';
+import { RING_ADD_MODE } from '../ring-edit/auto-mode';
+import { addRing } from '../ring-edit/commands';
 import { createHoleRing, createShape, createTerritoryRing, type PoleSide } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
@@ -245,9 +246,9 @@ describe('輪を作り直しても、極の側を保つ', () => {
 
   it('穴を追加するとき、極の側の点を一周の輪の中と読む', () => {
     const north = face('A', CIRCLE_60, 'north');
-    const added = addHole(north.feature, box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })), north.store, idPorts());
+    const added = addRing(north.feature, RING_ADD_MODE.Hole, box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })), north.store, idPorts());
     expect(added.status).toBe('ok');
-    const outside = addHole(north.feature, box(0, 20, 10, 30).map(([lon, lat]) => ({ lon, lat })), north.store, idPorts());
+    const outside = addRing(north.feature, RING_ADD_MODE.Hole, box(0, 20, 10, 30).map(([lon, lat]) => ({ lon, lat })), north.store, idPorts());
     expect(outside.status).toBe('rejected');
   });
 });

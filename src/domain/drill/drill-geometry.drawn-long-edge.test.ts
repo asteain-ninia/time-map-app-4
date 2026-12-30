@@ -3,7 +3,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { LeafFeature } from '../feature';
-import { addHole, RING_COMMAND_STATUS } from '../ring-edit/commands';
+import { RING_ADD_MODE } from '../ring-edit/auto-mode';
+import { addRing, RING_COMMAND_STATUS } from '../ring-edit/commands';
 import { drawn, idPorts, leaf, store, territory } from '../ring-edit/fixtures';
 import type { VertexStore } from '../vertex';
 import { checkDrillable, DRILL_CHECK_STATUS, DRILL_REJECT, type DrillCheckResult } from './drill-geometry';
@@ -54,9 +55,9 @@ describe('打った 2 点の経度の差が 180 度を超える穴あけ', () =>
     const result = drill(target, APART);
     expect(result.status).toBe(DRILL_CHECK_STATUS.Drillable);
     expect(result).toEqual(drill(target, CONTINUOUS));
-    const hole = addHole(target.feature, drawn(APART), target.vertices, idPorts());
+    const hole = addRing(target.feature, RING_ADD_MODE.Hole, drawn(APART), target.vertices, idPorts());
     expect(hole.status).toBe(RING_COMMAND_STATUS.Ok);
-    expect(hole).toEqual(addHole(target.feature, drawn(CONTINUOUS), target.vertices, idPorts()));
+    expect(hole).toEqual(addRing(target.feature, RING_ADD_MODE.Hole, drawn(CONTINUOUS), target.vertices, idPorts()));
   });
 
   it.each<[string, readonly Point[]]>([

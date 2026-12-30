@@ -45,7 +45,7 @@ import { projectsEqual } from '../domain/persistence/serialize';
 import { defaultDirectDomainName } from '../domain/promotion/direct-domain';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
-import { addEnclave } from '../domain/ring-edit';
+import { addRing, RING_ADD_MODE } from '../domain/ring-edit';
 import { createVertex, createVertexStore, getVertex } from '../domain/vertex';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
@@ -2476,7 +2476,7 @@ describe('B252・B259　直轄領だけになった国', () => {
   it.each([...newer.filter(([record]) => record !== '国の改名と州の加入'), ['国が 1 枚の面へ戻る年', backToLeaf] as const])('%sの歴史の錨に飛び地が入らないことを知らせる', (_record, build) => {
     const before = build();
     const target = leafAt(before, 'P', 1300);
-    const drawn = addEnclave(target, [[40, 0], [45, 0], [45, 5]].map(([lon, lat]) => createCoordinate(lon!, lat!)), ids, verticesAt(before, Y(1300)));
+    const drawn = addRing(target, RING_ADD_MODE.Enclave, [[40, 0], [45, 0], [45, 5]].map(([lon, lat]) => createCoordinate(lon!, lat!)), verticesAt(before, Y(1300)), ids);
     if (drawn.status !== 'ok') throw new Error(drawn.status);
     const after = committed(before, createLiveShapeEditBinding(accessOf(before), UI_COMMAND_LABEL.RingAdd).startProcess(
       createEditProposal(F('P'), Y(1300), { feature: drawn.feature, vertices: [...drawn.vertices] })));

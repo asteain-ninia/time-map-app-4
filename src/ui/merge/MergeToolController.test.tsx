@@ -30,7 +30,7 @@ import { EDIT_MODE } from '../state/session';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { TOOL_ID } from '../shell/tools';
-import { AppShell } from '../shell';
+import { AppShellForTest } from '../shell/fixtures-app-shell';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
@@ -595,13 +595,14 @@ describe('MergeToolController bughunt-review: Ctrl+Z does NOT leak through the m
     function Host(): JSX.Element {
       const [mergeDrawing, setMergeDrawing] = useState(false);
       return (
-        <AppShell
+        <AppShellForTest
           store={store}
           registry={registry}
           suspended={mergeDrawing}
           optionBar={<OptionBar store={optionBar} />}
           overlay={
             <MergeToolController<DomainRoot>
+              onCommitted={() => {}}
               neighbourBorders={() => () => true}
               store={store}
               optionBar={optionBar}

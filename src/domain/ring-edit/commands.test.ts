@@ -9,8 +9,6 @@ import {
   RING_COMMAND_STATUS,
   RING_DELETE_OUTCOME,
   RING_REJECT,
-  addEnclave,
-  addHole,
   addRing,
   deleteHoleRing,
   deleteTerritoryRing,
@@ -26,12 +24,12 @@ import {
   vid,
 } from './fixtures';
 
-describe('addHole (FR-22 穴作成 / FR-23 no new feature)', () => {
+describe('addRing: 穴 (FR-22 穴作成 / FR-23 no new feature)', () => {
   it('adds a hole ring inside the enclosing territory and stays single-feature', () => {
     const { feature, vertices } = squareLeaf();
     const ids = idPorts('h');
     const verts = [coord(40, 40), coord(60, 40), coord(50, 60)];
-    const res = addHole(feature, verts, vertices, ids);
+    const res = addRing(feature, RING_ADD_MODE.Hole, verts, vertices, ids);
     expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
     if (res.status !== RING_COMMAND_STATUS.Ok) return;
     // The leaf gained exactly one hole ring; the feature id is unchanged (no new地物).
@@ -44,7 +42,7 @@ describe('addHole (FR-22 穴作成 / FR-23 no new feature)', () => {
 
   it('rejects < 3 vertices (FR-22 最低3点)', () => {
     const { feature, vertices } = squareLeaf();
-    const res = addHole(feature, [coord(40, 40), coord(60, 40)], vertices, idPorts());
+    const res = addRing(feature, RING_ADD_MODE.Hole, [coord(40, 40), coord(60, 40)], vertices, idPorts());
     expect(res.status).toBe(RING_COMMAND_STATUS.Rejected);
     if (res.status === RING_COMMAND_STATUS.Rejected) {
       expect(res.reason).toBe(RING_REJECT.TooFewVertices);
@@ -53,7 +51,7 @@ describe('addHole (FR-22 穴作成 / FR-23 no new feature)', () => {
 
   it('rejects a hole whose first vertex is in no territory', () => {
     const { feature, vertices } = squareLeaf();
-    const res = addHole(feature, [coord(200, 200), coord(210, 200), coord(205, 210)], vertices, idPorts());
+    const res = addRing(feature, RING_ADD_MODE.Hole, [coord(200, 200), coord(210, 200), coord(205, 210)], vertices, idPorts());
     expect(res.status).toBe(RING_COMMAND_STATUS.Rejected);
     if (res.status === RING_COMMAND_STATUS.Rejected) {
       expect(res.reason).toBe(RING_REJECT.NoEnclosingTerritory);
@@ -64,7 +62,7 @@ describe('addHole (FR-22 穴作成 / FR-23 no new feature)', () => {
     const { feature, vertices: base } = squareLeaf();
     // Hole vertices reach outside T0 (x=140) → not contained → HierarchyInvalid.
     const verts = [coord(40, 40), coord(140, 40), coord(90, 60)];
-    const res = addHole(feature, verts, base, idPorts());
+    const res = addRing(feature, RING_ADD_MODE.Hole, verts, base, idPorts());
     expect(res.status).toBe(RING_COMMAND_STATUS.Rejected);
     if (res.status === RING_COMMAND_STATUS.Rejected) {
       expect(res.reason).toBe(RING_REJECT.HierarchyInvalid);
@@ -73,12 +71,12 @@ describe('addHole (FR-22 穴作成 / FR-23 no new feature)', () => {
   });
 });
 
-describe('addEnclave (FR-22 飛び地作成 — mirror of addHole)', () => {
+describe('addRing: 飛び地 (FR-22 飛び地作成 — 穴の対)', () => {
   it('adds a separate top-level territory ring; feature count unchanged', () => {
     const { feature, vertices } = squareLeaf();
     const ids = idPorts('e');
     const verts = [coord(200, 0), coord(300, 0), coord(250, 100)];
-    const res = addEnclave(feature, verts, ids, vertices);
+    const res = addRing(feature, RING_ADD_MODE.Enclave, verts, vertices, ids);
     expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
     if (res.status !== RING_COMMAND_STATUS.Ok) return;
     const territories = res.feature.shape.rings.filter((r) => r.kind === RING_KIND.Territory);
@@ -92,7 +90,7 @@ describe('addEnclave (FR-22 飛び地作成 — mirror of addHole)', () => {
     const { feature, vertices } = squareLeaf();
     // Overlaps T0 (shares the (0,0)-(100,100) area).
     const verts = [coord(50, 50), coord(150, 50), coord(100, 150)];
-    const res = addEnclave(feature, verts, idPorts(), vertices);
+    const res = addRing(feature, RING_ADD_MODE.Enclave, verts, vertices, idPorts());
     expect(res.status).toBe(RING_COMMAND_STATUS.Rejected);
     if (res.status === RING_COMMAND_STATUS.Rejected) {
       expect(res.reason).toBe(RING_REJECT.HierarchyInvalid);
@@ -107,7 +105,7 @@ describe('addEnclave (FR-22 飛び地作成 — mirror of addHole)', () => {
     const { feature, vertices } = squareWithHoleLeaf();
     // Strictly inside H0 ([40,60]²) — the hole void, i.e. NOT solid fill (enclave mode).
     const verts = [coord(45, 45), coord(55, 45), coord(50, 55)];
-    const res = addEnclave(feature, verts, idPorts('e'), vertices);
+    const res = addRing(feature, RING_ADD_MODE.Enclave, verts, vertices, idPorts('e'));
     expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
     if (res.status !== RING_COMMAND_STATUS.Ok) return;
     const territories = res.feature.shape.rings.filter((r) => r.kind === RING_KIND.Territory);
@@ -129,7 +127,7 @@ describe('addEnclave (FR-22 飛び地作成 — mirror of addHole)', () => {
     // (45,45) is inside H0 ([40,60]²); the other two are far outside it, overlapping
     // T0's solid fill.
     const verts = [coord(45, 45), coord(95, 45), coord(45, 95)];
-    const res = addEnclave(feature, verts, idPorts('e'), vertices);
+    const res = addRing(feature, RING_ADD_MODE.Enclave, verts, vertices, idPorts('e'));
     expect(res.status).toBe(RING_COMMAND_STATUS.Rejected);
     if (res.status !== RING_COMMAND_STATUS.Rejected) return;
     expect(res.reason).toBe(RING_REJECT.HierarchyInvalid);
@@ -139,7 +137,7 @@ describe('addEnclave (FR-22 飛び地作成 — mirror of addHole)', () => {
   it('keeps an enclave drawn clear of the face at top level (no parent)', () => {
     const { feature, vertices } = squareWithHoleLeaf();
     const verts = [coord(200, 0), coord(300, 0), coord(250, 100)];
-    const res = addEnclave(feature, verts, idPorts('e'), vertices);
+    const res = addRing(feature, RING_ADD_MODE.Enclave, verts, vertices, idPorts('e'));
     expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
     if (res.status !== RING_COMMAND_STATUS.Ok) return;
     const added = res.feature.shape.rings
@@ -169,7 +167,7 @@ describe('FR-89 — hole/enclave vertices are NOT excluded from the edit基盤',
 
   it('an added enclave ring contributes its vertices to the same set', () => {
     const { feature, vertices } = squareLeaf();
-    const res = addEnclave(feature, [coord(200, 0), coord(300, 0), coord(250, 100)], idPorts('e'), vertices);
+    const res = addRing(feature, RING_ADD_MODE.Enclave, [coord(200, 0), coord(300, 0), coord(250, 100)], vertices, idPorts('e'));
     expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
     if (res.status !== RING_COMMAND_STATUS.Ok) return;
     const ids = featureVertexIds(res.feature);
@@ -192,7 +190,7 @@ describe('validateCandidate — shared real-time / pre-commit gate (教訓 5.26)
     const live = validateCandidate(shape, store);
     expect(live.valid).toBe(false);
     // The command path produces the identical rejection value.
-    const cmd = addHole(feature, drafted, vertices, idPorts('h'));
+    const cmd = addRing(feature, RING_ADD_MODE.Hole, drafted, vertices, idPorts('h'));
     expect(cmd.status).toBe(RING_COMMAND_STATUS.Rejected);
     if (cmd.status === RING_COMMAND_STATUS.Rejected) {
       expect(cmd.validation).toEqual(live);
@@ -219,7 +217,7 @@ describe('delete — hole ring vs territory ring (FR-24 mirror pair)', () => {
   it('deleteTerritoryRing on an enclave keeps the face (other territory remains)', () => {
     const { feature, vertices: base } = squareLeaf();
     const ids = idPorts('e');
-    const withEnclave = addEnclave(feature, [coord(200, 0), coord(300, 0), coord(250, 100)], ids, base);
+    const withEnclave = addRing(feature, RING_ADD_MODE.Enclave, [coord(200, 0), coord(300, 0), coord(250, 100)], base, ids);
     expect(withEnclave.status).toBe(RING_COMMAND_STATUS.Ok);
     if (withEnclave.status !== RING_COMMAND_STATUS.Ok) return;
     const enclaveRing = withEnclave.feature.shape.rings.find((r) => r.id !== rid('T0'));
@@ -255,11 +253,11 @@ describe('delete — hole ring vs territory ring (FR-24 mirror pair)', () => {
 // 値がそのまま来る)。だから日付変更線をまたぐリングは 175° → 185° のように来るのであって、
 // 175° → −175° にはならない。代表値へ畳んでから数えると後者に見えて誤爆する。
 
-describe('addHole / addEnclave — 1 辺で経度 180 度以上を渡るリングは断る (N-51)', () => {
+describe('addRing — 1 辺で経度 180 度以上を渡るリングは断る (N-51)', () => {
   it('1 辺で 340 度を渡る穴は断られる', () => {
     const { feature, vertices } = squareLeaf();
     // (-170,50) → (170,50) の 1 辺で 340 度。頂点を採番する前に断られる。
-    const res = addHole(feature, [coord(-170, 50), coord(170, 50), coord(0, 80)], vertices, idPorts());
+    const res = addRing(feature, RING_ADD_MODE.Hole, [coord(-170, 50), coord(170, 50), coord(0, 80)], vertices, idPorts());
     expect(res.status).toBe(RING_COMMAND_STATUS.Rejected);
     if (res.status === RING_COMMAND_STATUS.Rejected) {
       expect(res.reason).toBe(RING_REJECT.LongEdge);
@@ -268,11 +266,12 @@ describe('addHole / addEnclave — 1 辺で経度 180 度以上を渡るリン�
 
   it('1 辺で 340 度を渡る飛び地も断られる (対概念を漏らさない)', () => {
     const { feature, vertices } = squareLeaf();
-    const res = addEnclave(
+    const res = addRing(
       feature,
+      RING_ADD_MODE.Enclave,
       [coord(-170, -50), coord(170, -50), coord(0, -80)],
-      idPorts(),
       vertices,
+      idPorts(),
     );
     expect(res.status).toBe(RING_COMMAND_STATUS.Rejected);
     if (res.status === RING_COMMAND_STATUS.Rejected) {
@@ -283,11 +282,12 @@ describe('addHole / addEnclave — 1 辺で経度 180 度以上を渡るリン�
   it('先頭へ戻る閉じる辺が 340 度でも断られる', () => {
     const { feature, vertices } = squareLeaf();
     // 各辺は短いが、最後の頂点 (170) から先頭 (-170) へ戻る閉じる辺が 340 度。
-    const res = addEnclave(
+    const res = addRing(
       feature,
+      RING_ADD_MODE.Enclave,
       [coord(-170, -50), coord(-150, -50), coord(150, -60), coord(170, -50)],
-      idPorts(),
       vertices,
+      idPorts(),
     );
     expect(res.status).toBe(RING_COMMAND_STATUS.Rejected);
     if (res.status === RING_COMMAND_STATUS.Rejected) {
@@ -298,8 +298,9 @@ describe('addHole / addEnclave — 1 辺で経度 180 度以上を渡るリン�
   it('閉じる辺だけが 180 度でも断られる', () => {
     const { feature, vertices } = squareLeaf();
     // 置いた辺はどれも 60 度で、最後の頂点 (180) から先頭 (0) へ戻る閉じる辺だけが 180 度。
-    const res = addHole(
+    const res = addRing(
       feature,
+      RING_ADD_MODE.Hole,
       [coord(0, -50), coord(60, -40), coord(120, -50), coord(180, -40)],
       vertices,
       idPorts(),
@@ -314,11 +315,12 @@ describe('addHole / addEnclave — 1 辺で経度 180 度以上を渡るリン�
     const { feature, vertices } = squareLeaf();
     // 画面は横に無限に続くので、日付変更線 (180 度) をまたいで描いたリングの経度は
     // 175 → 185 と連続して届く。1 辺はどれも 10 度なので、これは断ってはいけない。
-    const res = addEnclave(
+    const res = addRing(
       feature,
+      RING_ADD_MODE.Enclave,
       [coord(175, 0), coord(185, 0), coord(185, 10), coord(175, 10)],
-      idPorts(),
       vertices,
+      idPorts(),
     );
     expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
   });
@@ -353,7 +355,7 @@ describe('既存の頂点へ吸着した点（B671。FR-30〜32）', () => {
 
   it('吸着していなければ、使い回す頂点は無い（同じ座標でも採番する）', () => {
     const { feature, vertices } = squareLeaf();
-    const res = addEnclave(feature, [coord(120, 10), coord(100, 0), coord(120, -10)], idPorts('e'), vertices);
+    const res = addRing(feature, RING_ADD_MODE.Enclave, [coord(120, 10), coord(100, 0), coord(120, -10)], vertices, idPorts('e'));
     expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
     if (res.status !== RING_COMMAND_STATUS.Ok) return;
     expect(res.reusedVertices).toEqual([]);
@@ -364,11 +366,12 @@ describe('既存の頂点へ吸着した点（B671。FR-30〜32）', () => {
     const { feature, vertices } = squareLeaf();
     const moved = { vertexId: vid('b'), bodyCoordinate: coord(101, 1) };
     const gone = { vertexId: vid('zz'), bodyCoordinate: coord(120, -10) };
-    const res = addEnclave(
+    const res = addRing(
       feature,
+      RING_ADD_MODE.Enclave,
       [coord(120, 10), coord(101, 1), coord(120, -10)],
-      idPorts('e'),
       vertices,
+      idPorts('e'),
       [null, moved, gone],
     );
     expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
@@ -384,11 +387,12 @@ describe('既存の頂点へ吸着した点（B671。FR-30〜32）', () => {
   it('吸着先が同じ点にあれば、表記が違っても共有し、体はいまの記録の表記のままにする（経度 180 と -180）', () => {
     const { feature, vertices } = squareLeaf();
     const store = addVertices(vertices, ['s', 180, 50]);
-    const res = addEnclave(
+    const res = addRing(
       feature,
+      RING_ADD_MODE.Enclave,
       [coord(170, 60), coord(180, 50), coord(170, 40)],
-      idPorts('e'),
       store,
+      idPorts('e'),
       [null, { vertexId: vid('s'), bodyCoordinate: coord(-180, 50) }, null],
     );
     expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
@@ -401,11 +405,12 @@ describe('既存の頂点へ吸着した点（B671。FR-30〜32）', () => {
     const { feature, vertices } = squareWithHoleLeaf();
     // 穴の中に、穴の中の頂点として使える既存の頂点 p (50,50) がある（別の面の頂点）。配置した座標は 360 度先。
     const store = addVertices(vertices, ['p', 50, 50]);
-    const res = addEnclave(
+    const res = addRing(
       feature,
+      RING_ADD_MODE.Enclave,
       [coord(410, 50), coord(415, 45), coord(415, 55)],
-      idPorts('e'),
       store,
+      idPorts('e'),
       [{ vertexId: vid('p'), bodyCoordinate: coord(50, 50) }, null, null],
     );
     expect(res.status).toBe(RING_COMMAND_STATUS.Ok);

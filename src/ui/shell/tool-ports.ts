@@ -27,10 +27,6 @@ export type ResolveLeafShape = (featureId: FeatureId) => TargetShape | undefined
 /** 地物の、確定の年の形。集約地物は、下の末端の形を並べて返す。存在しないか面でなければ空。 */
 export type ResolveShapes = (featureId: FeatureId) => readonly TargetShape[];
 
-/** ホストが `onCommitted` を渡さないときの既定。 */
-export const NOOP_COMMITTED = (): void => {
-};
-
 /** 地物を id から引く。末端かどうかはツールの側で確かめる。 */
 export type ResolveFeature = (featureId: FeatureId) => Feature | undefined;
 

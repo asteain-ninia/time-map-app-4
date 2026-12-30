@@ -45,7 +45,7 @@ import { useState } from 'react';
 import { createSessionStore, type SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
 import { TOOL_ID } from '../shell/tools';
-import { AppShell } from '../shell';
+import { AppShellForTest } from '../shell/fixtures-app-shell';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 
 import { OptionBar } from '../shell/OptionBar';
@@ -167,7 +167,7 @@ function mountApp(
   const addDraft = new AddDraftStore();
 
   render(
-    <AppShell
+    <AppShellForTest
       store={store}
       optionBar={<OptionBar store={optionBar} />}
       sidebar={{ propertiesContent: <AddDraftForm store={addDraft} /> }}
@@ -548,7 +548,7 @@ describe('U23 bughunt3 (H2): Ctrl+Z does NOT double-fire while drawing', () => {
     function Host(): JSX.Element {
       const [addDrawing, setAddDrawing] = useState(false);
       return (
-        <AppShell
+        <AppShellForTest
           store={store}
           registry={registry}
           suspended={addDrawing}

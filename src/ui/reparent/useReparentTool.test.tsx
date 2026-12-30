@@ -122,6 +122,7 @@ function mount(opts: {
 }) {
   return renderHook(() =>
     useReparentTool<unknown>({
+      onCommitted: () => {},
       resolveFeatures: () => opts.features,
       resolveReservedIds: () => new Set([...opts.features.map((f) => f.id as string), ...(opts.idsInOtherYears ?? [])]),
       anchorTime: () => ANCHOR,
@@ -366,6 +367,7 @@ describe('Q25: 構造試行の境界と確定',()=>{
     const probe=commitProbe(CONFLICTS_PENDING),root={},onConflicts=vi.fn();
     const features=[squareLeaf('child',0,0,'A').feature,agg('A'),squareLeaf('sib',2,0,'A').feature];
     const {result}=renderHook(()=>useReparentTool<unknown>({
+      onCommitted: () => {},
       resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),resolveStore:placedStore,anchorTime:()=>ANCHOR,
       startProcess:probe.startProcess,readPreviewRoot:()=>root,onConflicts,
     }));

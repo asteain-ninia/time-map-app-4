@@ -82,7 +82,7 @@ export interface UseReparentToolOptions<S> {
   /** 読み込みの間など、確定を断るなら真を返す。理由は、呼ばれた側がステータスバーに出す。 */
   readonly refuseCommit?: () => boolean;
   /** 確定した結果を、ホストに渡す。 */
-  readonly onCommitted?: (
+  readonly onCommitted: (
     result: ProcessResult<S>,
     snapshot: AffiliationSnapshot,
     source: ReparentTargetSource,
@@ -425,7 +425,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         case PROCESS_STATUS.Committed: {
           const commit = (): void => {
             consumedTargets.current = targets;
-            onCommitted?.(processResult, editProposal.snapshot, source);
+            onCommitted(processResult, editProposal.snapshot, source);
             reset(REPARENT_FLOW.PickTarget);
           };
           if (askBeforeCommit?.(processResult, commit) === true) resume();

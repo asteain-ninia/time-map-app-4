@@ -10,7 +10,8 @@ import {
 } from '../consistency/types';
 import { RELEASE_OUTCOME, type FeatureSnapshot } from '../editing/edit-flow';
 import { timePointYear } from '../time/time-point';
-import { RING_COMMAND_STATUS, addHole, deleteTerritoryRing, RING_DELETE_OUTCOME } from './commands';
+import { RING_ADD_MODE } from './auto-mode';
+import { RING_COMMAND_STATUS, addRing, deleteTerritoryRing, RING_DELETE_OUTCOME } from './commands';
 import {
   confirmRingEdit,
   snapshotForDeletedFeature,
@@ -48,7 +49,7 @@ function passThroughPorts(): ConsistencyPorts<TestState, FeatureSnapshot> {
 describe('confirmRingEdit — drives the single pipeline (FR-61)', () => {
   it('a real change commits as ONE command, recording the anchor time', () => {
     const { feature, vertices } = squareLeaf();
-    const res = addHole(feature, [coord(40, 40), coord(60, 40), coord(50, 60)], vertices, idPorts());
+    const res = addRing(feature, RING_ADD_MODE.Hole, [coord(40, 40), coord(60, 40), coord(50, 60)], vertices, idPorts());
     expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
     if (res.status !== RING_COMMAND_STATUS.Ok) return;
 
@@ -82,7 +83,7 @@ describe('confirmRingEdit — drives the single pipeline (FR-61)', () => {
 
   it('the committed command round-trips (1 undo restores, 1 redo re-applies)', () => {
     const { feature, vertices } = squareLeaf();
-    const res = addHole(feature, [coord(40, 40), coord(60, 40), coord(50, 60)], vertices, idPorts());
+    const res = addRing(feature, RING_ADD_MODE.Hole, [coord(40, 40), coord(60, 40), coord(50, 60)], vertices, idPorts());
     if (res.status !== RING_COMMAND_STATUS.Ok) throw new Error('expected ok');
     const baseline: TestState = { snapshot: null, trace: [] };
     const outcome = confirmRingEdit<TestState>({

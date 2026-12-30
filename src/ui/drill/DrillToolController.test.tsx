@@ -203,6 +203,7 @@ function mountDrill(
       <OptionBar store={optionBar} />
       <AddDraftForm store={addDraft} />
       <DrillToolController<S>
+        onCommitted={() => {}}
         optionBar={optionBar}
         store={store}
         addDraft={addDraft}

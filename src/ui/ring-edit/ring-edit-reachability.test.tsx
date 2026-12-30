@@ -193,6 +193,7 @@ function mountRing(withEnclave = false, west = 0, turn = 0): Harness {
     <>
       <OptionBar store={optionBar} />
       <RingEditToolController<S>
+        onCommitted={() => {}}
         optionBar={optionBar}
         store={store}
         startProcess={startProcess}

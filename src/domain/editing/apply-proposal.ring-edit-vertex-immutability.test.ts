@@ -20,10 +20,11 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../feature';
 import { createHoleRing, createShape, createTerritoryRing, RING_KIND } from '../ring';
+import { RING_ADD_MODE } from '../ring-edit/auto-mode';
 import {
   RING_COMMAND_STATUS,
   RING_DELETE_OUTCOME,
-  addHole,
+  addRing,
   deleteHoleRing,
   deleteTerritoryRing,
 } from '../ring-edit/commands';
@@ -277,8 +278,9 @@ describe('ring-edit 頂点不変化', () => {
     const project = world();
     const base = featureAt(project, 'f-a', 1000);
     const store = snapshotAt(project, 'f-a', 1000).vertices;
-    const res = addHole(
+    const res = addRing(
       base,
+      RING_ADD_MODE.Hole,
       [createCoordinate(2, 32), createCoordinate(8, 32), createCoordinate(5, 38)],
       store,
       idPorts('new-hole'),

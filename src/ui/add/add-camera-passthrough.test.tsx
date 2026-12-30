@@ -32,7 +32,7 @@ import { timePointYearMonthDay } from '../../domain/time/time-point';
 
 import { createSessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
-import { AppShell } from '../shell';
+import { AppShellForTest } from '../shell/fixtures-app-shell';
 import type { MapCameraInput } from '../map/index';
 
 import { AddToolController, type AddDrawSink } from './AddToolController';
@@ -72,7 +72,7 @@ function mountWithCamera(): {
   let v = 0;
   let r = 0;
   render(
-    <AppShell
+    <AppShellForTest
       store={store}
       overlay={
         <AddToolController<S>

@@ -82,7 +82,7 @@ import type {
 import { EDIT_MODE, type EditMode } from '../state/session';
 import { createSessionStore, type SessionStore } from '../state/store';
 
-import { AppShell } from './AppShell';
+import { AppShellForTest } from './fixtures-app-shell';
 import { CommandRegistry, COMMAND_ID, type CommandId } from './commands';
 import { canEdit, resolveCommandEnabled } from './permissions';
 import { MENU_ITEM_LABELS } from './strings';
@@ -246,7 +246,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     canChange: (mode) => {
       const registry = new CommandRegistry();
       registry.register(COMMAND_ID.EditDelete, { run: vi.fn() });
-      render(<AppShell store={sessionStore(mode)} registry={registry} />);
+      render(<AppShellForTest store={sessionStore(mode)} registry={registry} />);
       fireEvent.click(screen.getByTestId('menu-edit'));
       const item = screen
         .getByTestId('menu-items-edit')
@@ -262,7 +262,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
       // 出ているかどうかではなく **押して構えられるか** を見る ―― 「出るなら起きる」
       // の逆で、「出ていても起きない」ことをここで固定する。
       const store = sessionStore(mode);
-      render(<AppShell store={store} />);
+      render(<AppShellForTest store={store} />);
       const knife = screen.getByTestId(`tool-${TOOL_ID.EditKnife}`) as HTMLButtonElement;
       if (knife.disabled) return false;
       fireEvent.click(knife);
@@ -275,7 +275,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
       const registry = new CommandRegistry();
       const run = vi.fn();
       registry.register(COMMAND_ID.EditUndo, { run });
-      render(<AppShell store={sessionStore(mode)} registry={registry} />);
+      render(<AppShellForTest store={sessionStore(mode)} registry={registry} />);
       fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
       return run.mock.calls.length > 0;
     },
@@ -326,7 +326,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
       // レールに並ぶので、「在るか」ではなく「構えられるか」を見る。構えられれば
       // 内部の mode は add になる（設計書 §D.1 の導出式）。
       const store = sessionStore(mode);
-      render(<AppShell store={store} />);
+      render(<AppShellForTest store={store} />);
       const area = screen.getByTestId(`tool-${TOOL_ID.AddArea}`) as HTMLButtonElement;
       if (area.disabled) return false;
       fireEvent.click(area);
@@ -475,7 +475,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
       const registry = new CommandRegistry();
       const run = vi.fn();
       registry.register(COMMAND_ID.ListRename, { run });
-      render(<AppShell store={sessionStore(mode)} registry={registry} />);
+      render(<AppShellForTest store={sessionStore(mode)} registry={registry} />);
       fireEvent.keyDown(window, { key: 'F2' });
       return run.mock.calls.length > 0;
     },
@@ -545,7 +545,7 @@ const ALLOWED_PATHS: readonly AllowedPath[] = [
       const registry = new CommandRegistry();
       const run = vi.fn();
       registry.register(COMMAND_ID.ToolsSurvey, { run });
-      render(<AppShell store={sessionStore(mode)} registry={registry} />);
+      render(<AppShellForTest store={sessionStore(mode)} registry={registry} />);
       fireEvent.keyDown(window, { key: 'u' });
       return (
         run.mock.calls.length === 1 &&

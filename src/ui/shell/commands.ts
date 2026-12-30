@@ -117,10 +117,6 @@ export class CommandRegistry {
     this.handlers.delete(id);
   }
 
-  isRegistered(id: CommandId): boolean {
-    return this.handlers.has(id);
-  }
-
   /**
    * 登録されていて、`canRun` も通るか。閲覧モードかどうかは見ない（`resolveCommandEnabled` が
    * 見る）。

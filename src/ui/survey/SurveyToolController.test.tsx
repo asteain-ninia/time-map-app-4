@@ -16,14 +16,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { EMPTY_HIT } from '../../domain/selection';
 import type { DrawPrimitive } from '../../render/map-renderer';
 import { NOOP_MAP_CAMERA_INPUT, type MapCameraInput } from '../map/index';
-import {
-  EMPTY_HIT_TESTER,
-  NOOP_ADD_PORT,
-  NOOP_CONTEXT_MENU_PORT,
-  NOOP_SELECTION_PORT,
-} from '../map/ports';
+import { NOOP_ADD_PORT } from '../map/ports';
 import { POINTER_BUTTON } from '../map/dispatch';
 import { PointerDispatcher } from '../map/PointerDispatcher';
 import type { Camera, Viewport } from '../../render';
@@ -326,10 +322,10 @@ describe('SurveyToolController — 単発ムーブのパン (Codex F2, real disp
           camera = c;
         },
       },
-      hitTester: EMPTY_HIT_TESTER,
-      selection: NOOP_SELECTION_PORT,
+      hitTester: { hitTest: () => EMPTY_HIT },
+      selection: { start: () => {}, move: () => {}, end: () => {}, cancel: () => {} },
       add: NOOP_ADD_PORT,
-      contextMenu: NOOP_CONTEXT_MENU_PORT,
+      contextMenu: { request: () => {} },
     });
     // The App's MapCameraInput wiring, with an identity client→surface transform
     // (the test has no real map rect): beginPan re-tags the sample as MIDDLE so the

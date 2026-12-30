@@ -90,6 +90,7 @@ describe('後の年に候補がない結合の予告', () => {
       getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId,
     }).startProcess);
     const tool = renderHook(() => useMergeTool<DomainRoot>({
+      onCommitted: () => {},
       resolveFeatures: () => featuresAt(root, at), resolveStore: () => verticesAt(root, at),
       anchorTime: () => at, ids, startProcess,
     }));

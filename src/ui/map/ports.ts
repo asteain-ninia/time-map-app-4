@@ -1,7 +1,7 @@
 // ディスパッチャが外の機能を呼ぶ口の型。テストでは偽の実装を渡す。
 
 import type { Camera, ScreenPoint, Viewport } from '../../render';
-import { EMPTY_HIT, type HitResult } from '../../domain/selection';
+import type { HitResult } from '../../domain/selection';
 
 /** カメラの読み書き。`read` は呼んだ時点の値を返す。書くと、React を通さずに地図が描き直される。 */
 export interface CameraPort {
@@ -81,27 +81,8 @@ export const NO_MODIFIERS: PointerModifiers = {
 
 // --- 何もしない実装（使わない口に渡す） ---
 
-/** いつも何にも当たらない。 */
-export const EMPTY_HIT_TESTER: HitTester = {
-  hitTest(): HitResult {
-    return EMPTY_HIT;
-  },
-};
-
-/** 何もしない選択ポートである。選択処理は別の箇所が所有する。 */
-export const NOOP_SELECTION_PORT: SelectionPort = {
-  start(): void {},
-  move(): void {},
-  end(): void {},
-  cancel(): void {},
-};
-
 export const NOOP_ADD_PORT: AddPort = {
   press(): void {},
-};
-
-export const NOOP_CONTEXT_MENU_PORT: ContextMenuPort = {
-  request(): void {},
 };
 
 // --- ツールの入力の層から、カメラの操作を渡す口 ---

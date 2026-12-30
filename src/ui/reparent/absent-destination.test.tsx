@@ -171,6 +171,7 @@ function mountTool(initial: DomainProject, year: number) {
   const binding = createLiveAffiliationBinding({ getRoot: () => root });
   const hook = renderHook(() =>
     useReparentTool<DomainRoot>({
+      onCommitted: () => {},
       resolveFeatures: () => featuresAt(root, Y(year)),
       resolveRecordedFeatures: () => recordedFeaturesAt(root, Y(year)),
       resolveStore: () => verticesAt(root, Y(year)),

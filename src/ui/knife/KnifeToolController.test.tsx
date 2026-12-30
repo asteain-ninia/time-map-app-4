@@ -256,7 +256,7 @@ function mountKnife(
           : {})}
         {...(onDrawingChange ? { onDrawingChange } : {})}
         {...(extra.onTargetGone ? { onTargetGone: extra.onTargetGone } : {})}
-        {...(extra.onCommitted ? { onCommitted: extra.onCommitted } : {})}
+        onCommitted={extra.onCommitted ?? (() => {})}
         {...(extra.onConflicts ? { onConflicts: extra.onConflicts } : {})}
       />
     </>,
@@ -1289,6 +1289,7 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
         <OptionBar store={optionBar} />
         <AddDraftForm store={addDraft} />
         <KnifeToolController<S>
+          onCommitted={() => {}}
           cutRefusal={undefined}
           store={store}
           optionBar={optionBar}
@@ -1441,6 +1442,7 @@ describe('KnifeToolController — a wheel-notch zoom change does NOT re-render o
       <>
         <SiblingOverlay />
         <KnifeToolController<S>
+          onCommitted={() => {}}
           cutRefusal={undefined}
           store={store}
           startProcess={startProcess}

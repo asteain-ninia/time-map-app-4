@@ -10,7 +10,7 @@ import { useShell } from './useShell';
 
 export interface LockButtonProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
-  readonly onSetLocked?: ((locked: boolean) => void) | undefined;
+  readonly onSetLocked: (locked: boolean) => void;
 }
 
 export function LockButton<S>(props: LockButtonProps<S>): JSX.Element {
@@ -22,7 +22,7 @@ export function LockButton<S>(props: LockButtonProps<S>): JSX.Element {
       className="app-shell__lock-button"
       data-testid="mode-view"
       aria-pressed={shell.locked}
-      onClick={() => (props.onSetLocked ?? shell.setLocked)(!shell.locked)}
+      onClick={() => props.onSetLocked(!shell.locked)}
     >
       {shell.locked ? LOCK_LABELS.locked : LOCK_LABELS.unlocked}
     </button>

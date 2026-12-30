@@ -10,7 +10,7 @@ import { createSessionStore, type SessionStore } from '../state/store';
 import { EDIT_MODE, type EditMode } from '../state/session';
 import type { StoreApi } from 'zustand/vanilla';
 
-import { AppShell } from './AppShell';
+import { AppShellForTest } from './fixtures-app-shell';
 import { CommandRegistry, COMMAND_ID } from './commands';
 import { ALL_TOOLS, TOOL_ID } from './tools';
 import { SHELL_TEXT, TOOLTIPS } from './strings';
@@ -30,7 +30,7 @@ function pressedTools(): string[] {
 
 describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
   it('places menubar, toolbar, map area, sidebar, timeline slot, status bar', () => {
-    render(<AppShell store={makeStore()} timeline={<div data-testid="tl" />} />);
+    render(<AppShellForTest store={makeStore()} timeline={<div data-testid="tl" />} />);
     expect(screen.getByTestId('menubar')).toBeInTheDocument();
     expect(screen.getByTestId('toolbar')).toBeInTheDocument();
     expect(screen.getByTestId('map-area')).toBeInTheDocument();
@@ -48,7 +48,7 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
     // full-shell .app-shell__overlay (inset:0) put it over the timeline, where it
     // intercepted the 1年次へ進む button and broke the FR-01 / FR-02 e2e flows.
     render(
-      <AppShell
+      <AppShellForTest
         store={makeStore()}
         mapOverlay={<div data-testid="map-widget" />}
       />,
@@ -68,7 +68,7 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
     // A2 (ユーザー要望「経度シフトを上部表示に」): the top bar is a NORMAL shell row, NOT a
     // map overlay — so it can never sit over the map input layer / steal its clicks the
     // way the old .map-area__overlay 経度シフト panel did (教訓 5.14 / HB-15 / 8d1ce75).
-    render(<AppShell store={makeStore()} topBar={<div data-testid="top-widget" />} />);
+    render(<AppShellForTest store={makeStore()} topBar={<div data-testid="top-widget" />} />);
     const widget = screen.getByTestId('top-widget');
     expect(widget).toBeInTheDocument();
     // It lives in the top-bar row…
@@ -82,7 +82,7 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
   });
 
   it('omits the top-bar row when no topBar slot is provided (collapses)', () => {
-    render(<AppShell store={makeStore()} />);
+    render(<AppShellForTest store={makeStore()} />);
     expect(screen.queryByTestId('app-shell-topbar')).not.toBeInTheDocument();
   });
 
@@ -91,7 +91,7 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
     // 中には入らない。中に入れると (a) 地図の入力層を覆ってクリックを奪う (K-2 の 3 度の事故)
     // (b) onMapMount の querySelector が前提にする入れ子を崩して data-zoom / data-pan-x /
     // data-pan-y が **例外も警告も出さずに** 壊れる (T-3 / 結合点 #1)。
-    render(<AppShell store={makeStore()} optionBar={<div data-testid="option-widget" />} />);
+    render(<AppShellForTest store={makeStore()} optionBar={<div data-testid="option-widget" />} />);
     const widget = screen.getByTestId('option-widget');
     expect(screen.getByTestId('app-shell-optionbar')).toContainElement(widget);
     expect(screen.getByTestId('map-area')).not.toContainElement(widget);
@@ -102,12 +102,12 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
   });
 
   it('omits the option-bar row when no optionBar slot is provided (collapses)', () => {
-    render(<AppShell store={makeStore()} />);
+    render(<AppShellForTest store={makeStore()} />);
     expect(screen.queryByTestId('app-shell-optionbar')).not.toBeInTheDocument();
   });
 
   it('sidebar has the two sections (一覧 / プロパティ, HB6 統合)', () => {
-    render(<AppShell store={makeStore()} />);
+    render(<AppShellForTest store={makeStore()} />);
     expect(screen.getByTestId('sidebar-tab-list')).toBeInTheDocument();
     expect(screen.getByTestId('sidebar-tab-properties')).toBeInTheDocument();
   });
@@ -115,7 +115,7 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
   // 増分 5 の手直し D1（設計書 §C.1 の 4）。**鍵はアプリバーの右端の 96px 枠**にある。レールに
   // 置いていたときは、鍵のぶんの高さで道具の領域が削られ、レールが縦にあふれていた。
   it('鍵はアプリバーの中にあり、左のレールには居ない（設計書 §C.1 の 4）', () => {
-    render(<AppShell store={makeStore()} />);
+    render(<AppShellForTest store={makeStore()} />);
     const lock = screen.getByTestId('mode-view');
     const frame = screen.getByTestId('app-shell-lock');
     // 器は鍵の **直接の親**（E2E もこの入れ子を読む）。
@@ -127,7 +127,7 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
 
   // 手直し D1: レールに並ぶのは **道具 12 個（ALL_TOOLS の 11 個 ＋ 測る）だけ**。
   it('レールに並ぶボタンは道具 12 個だけ（鍵は混ざらない）', () => {
-    render(<AppShell store={makeStore()} />);
+    render(<AppShellForTest store={makeStore()} />);
     const rail = screen.getByTestId('toolbar');
     const buttons = rail.querySelectorAll('button');
     expect(buttons).toHaveLength(ALL_TOOLS.length + 1);
@@ -138,7 +138,7 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
   // 手直し D4（設計書 §D.1 の「鍵盤の持ち主」）。メニューの開閉を呼び出し側へ通す口。
   it('メニューの開閉が onMenuOpenChange で外へ伝わる', () => {
     const onMenuOpenChange = vi.fn();
-    render(<AppShell store={makeStore()} onMenuOpenChange={onMenuOpenChange} />);
+    render(<AppShellForTest store={makeStore()} onMenuOpenChange={onMenuOpenChange} />);
     // 取り付け直後は「閉じている」が 1 回流れる。
     expect(onMenuOpenChange).toHaveBeenLastCalledWith(false);
 
@@ -161,7 +161,7 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
 describe('道具から mode を導出する（FR-75 の排他は導出で保つ / 設計書 §D.1）', () => {
   it('面の道具を持つと mode が add になり、「選択」の道具へ戻すと edit になる', () => {
     const store = makeStore(EDIT_MODE.Edit);
-    render(<AppShell store={store} />);
+    render(<AppShellForTest store={store} />);
 
     fireEvent.click(screen.getByTestId(`tool-${TOOL_ID.AddArea}`));
     expect(store.getState().mode).toBe(EDIT_MODE.Add);
@@ -179,7 +179,7 @@ describe('道具から mode を導出する（FR-75 の排他は導出で保つ 
 
   it('道具は 1 段で、追加の道具と編集の道具が同時に並ぶ（入れ替わらない）', () => {
     const store = makeStore(EDIT_MODE.Edit);
-    render(<AppShell store={store} />);
+    render(<AppShellForTest store={store} />);
     // 旧版は「追加モードでは編集の道具が消える」ことを固定していた。1 段になった今は **どちらも常に
     // 並ぶ**。これが「モードに入ってから道具を選ぶ」2 手を 1 手にした要点である。
     for (const tool of ALL_TOOLS) {
@@ -193,7 +193,7 @@ describe('道具から mode を導出する（FR-75 の排他は導出で保つ 
 
   it('道具を持ち替えても、押されている道具はちょうど 1 つ', () => {
     const store = makeStore(EDIT_MODE.Edit);
-    render(<AppShell store={store} />);
+    render(<AppShellForTest store={store} />);
 
     fireEvent.click(screen.getByTestId(`tool-${TOOL_ID.AddPoint}`));
     expect(store.getState().activeTool).toBe(TOOL_ID.AddPoint);
@@ -219,7 +219,7 @@ describe('view-only bulk disabling (教訓 5.13, 受け入れ基準 9)', () => {
     // （どこへ行ったか分からなくなるより、押せない理由が見えるほうがよい）。だから
     // 「出ているか」ではなく「押せるか」を見る。
     const store = makeStore(EDIT_MODE.View);
-    render(<AppShell store={store} />);
+    render(<AppShellForTest store={store} />);
     for (const tool of ALL_TOOLS) {
       expect(
         (screen.getByTestId(`tool-${tool}`) as HTMLButtonElement).disabled,
@@ -240,7 +240,7 @@ describe('view-only bulk disabling (教訓 5.13, 受け入れ基準 9)', () => {
     // 画面のボタンは無効（灰色）だが、**ストアを直接操作しても**構えられないこと。ここが通ると、右
     // クリックやキーボード操作の経路から編集の入口が開く。
     const store = makeStore(EDIT_MODE.View);
-    render(<AppShell store={store} />);
+    render(<AppShellForTest store={store} />);
     act(() => store.getState().setActiveTool(TOOL_ID.EditKnife));
     expect(store.getState().activeTool).toBeNull();
     expect(store.getState().mode).toBe(EDIT_MODE.View);
@@ -250,7 +250,7 @@ describe('view-only bulk disabling (教訓 5.13, 受け入れ基準 9)', () => {
     const store = makeStore(EDIT_MODE.View);
     const registry = new CommandRegistry();
     registry.register(COMMAND_ID.EditDelete, { run: vi.fn() });
-    render(<AppShell store={store} registry={registry} />);
+    render(<AppShellForTest store={store} registry={registry} />);
 
     fireEvent.click(screen.getByTestId('menu-edit'));
     const item = screen.getByTestId('menu-items-edit').querySelector(
@@ -270,7 +270,7 @@ describe('view-only bulk disabling (教訓 5.13, 受け入れ基準 9)', () => {
     const store = makeStore(EDIT_MODE.View);
     const registry = new CommandRegistry();
     registry.register(COMMAND_ID.FileOpen, { run: vi.fn() });
-    render(<AppShell store={store} registry={registry} />);
+    render(<AppShellForTest store={store} registry={registry} />);
     fireEvent.click(screen.getByTestId('menu-file'));
     const item = screen.getByTestId('menu-items-file').querySelector(
       `[data-command="${COMMAND_ID.FileOpen}"]`,
@@ -281,7 +281,7 @@ describe('view-only bulk disabling (教訓 5.13, 受け入れ基準 9)', () => {
 
 describe('tooltips (FR-112, 受け入れ基準 6)', () => {
   it('shows a Japanese guide tooltip on a tool button hover', () => {
-    render(<AppShell store={makeStore(EDIT_MODE.Add)} />);
+    render(<AppShellForTest store={makeStore(EDIT_MODE.Add)} />);
     const wrapper = screen
       .getByTestId(`tool-${TOOL_ID.AddPoint}`)
       .closest('.tooltip') as HTMLElement;
@@ -302,7 +302,7 @@ describe('tooltips (FR-112, 受け入れ基準 6)', () => {
   // B588: 起動した直後は「閲覧のみ」なので、最初に触る灰色のツールがこの形になる。
   it('閲覧のみの間、使えないツールの吹き出しは理由と編集ロックの解除を言い、解除すると元の説明に戻る', () => {
     const store = makeStore(EDIT_MODE.View);
-    render(<AppShell store={store} />);
+    render(<AppShellForTest store={store} />);
     const tipOf = (testId: string): string =>
       screen.getByTestId(testId).closest('.tooltip')?.querySelector('[role="tooltip"]')?.textContent ?? '';
     for (const tool of ALL_TOOLS) {
@@ -326,7 +326,7 @@ describe('tooltips (FR-112, 受け入れ基準 6)', () => {
   // HB-16 / 設計書 §H.2: 鍵のボタンには吹き出しを付けない（ホバー時の表示が押下を妨げていた）。
   // 道具のボタンには付ける。
   it('鍵を置く枠の中にも吹き出しの包みが無い', () => {
-    render(<AppShell store={makeStore(EDIT_MODE.Edit)} />);
+    render(<AppShellForTest store={makeStore(EDIT_MODE.Edit)} />);
     // 枠そのものにも泡は無い（鍵はレールからアプリバーの 96px 枠へ移った＝手直し D1。
     // testid `mode-view` は役割が同じなので据え置き＝T-1）。
     const frame = screen.getByTestId('app-shell-lock');
@@ -341,7 +341,7 @@ describe('shortcut wiring (FR-112, 受け入れ基準 7/9)', () => {
     const registry = new CommandRegistry();
     const run = vi.fn();
     registry.register(COMMAND_ID.EditUndo, { run });
-    render(<AppShell store={store} registry={registry} />);
+    render(<AppShellForTest store={store} registry={registry} />);
 
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     expect(run).toHaveBeenCalledTimes(1);
@@ -352,14 +352,14 @@ describe('shortcut wiring (FR-112, 受け入れ基準 7/9)', () => {
     const registry = new CommandRegistry();
     const run = vi.fn();
     registry.register(COMMAND_ID.EditUndo, { run });
-    render(<AppShell store={store} registry={registry} />);
+    render(<AppShellForTest store={store} registry={registry} />);
 
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     expect(run).not.toHaveBeenCalled();
   });
 
   it('an unregistered shortcut never throws', () => {
-    render(<AppShell store={makeStore(EDIT_MODE.Edit)} />);
+    render(<AppShellForTest store={makeStore(EDIT_MODE.Edit)} />);
     expect(() => fireEvent.keyDown(window, { key: 's', ctrlKey: true })).not.toThrow();
   });
 
@@ -372,7 +372,7 @@ describe('shortcut wiring (FR-112, 受け入れ基準 7/9)', () => {
     const registry = new CommandRegistry();
     const run = vi.fn();
     registry.register(COMMAND_ID.EditUndo, { run });
-    render(<AppShell store={store} registry={registry} suspended />);
+    render(<AppShellForTest store={store} registry={registry} suspended />);
 
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     expect(run).not.toHaveBeenCalled();
@@ -382,7 +382,7 @@ describe('shortcut wiring (FR-112, 受け入れ基準 7/9)', () => {
 describe('map input layer (教訓 5.14, 受け入れ基準 8)', () => {
   it('the empty overlay does not cover the map input layer (pointer-events:none)', () => {
     render(
-      <AppShell store={makeStore()} overlay={<div data-testid="ov-content" />} />,
+      <AppShellForTest store={makeStore()} overlay={<div data-testid="ov-content" />} />,
     );
     const overlay = screen.getByTestId('app-shell-overlay');
     // The overlay container itself does not capture input; its children do.

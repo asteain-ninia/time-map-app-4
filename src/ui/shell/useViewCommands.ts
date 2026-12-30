@@ -2,7 +2,6 @@
 
 import { useEffect } from 'react';
 import { COMMAND_ID } from './commands';
-import { setShellLocked } from './useShell';
 import { EDIT_MODE } from '../state/session';
 import type { MutableRefObject } from 'react';
 import { createSessionStore } from '../state/store';
@@ -14,7 +13,7 @@ export interface ViewCommandsDeps {
   readonly registry: CommandRegistry;
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly fitCameraToAllRef: MutableRefObject<(() => void) | null>;
-  readonly onSetLocked?: ((locked: boolean) => void) | undefined;
+  readonly onSetLocked: (locked: boolean) => void;
   readonly zoomMapRef: MutableRefObject<((direction: ZoomDirection) => void) | null>;
 }
 
@@ -27,11 +26,7 @@ export function useViewCommands({
 }: ViewCommandsDeps): void {
   useEffect(() => {
     registry.register(COMMAND_ID.ViewToggleViewMode, {
-      run: () => {
-        const locked = store.getState().mode !== EDIT_MODE.View;
-        if (onSetLocked !== undefined) onSetLocked(locked);
-        else setShellLocked(store, locked);
-      },
+      run: () => onSetLocked(store.getState().mode !== EDIT_MODE.View),
     });
     return () => {
       registry.unregister(COMMAND_ID.ViewToggleViewMode);

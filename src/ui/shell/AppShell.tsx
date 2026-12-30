@@ -58,7 +58,7 @@ export interface AppShellProps<S> {
   readonly onSliderShortcut?: ((id: CommandId) => void) | undefined;
   /** メニューが開閉したことの通知。開いている間はメニューがキーボードを受け取る。 */
   readonly onMenuOpenChange?: (open: boolean) => void;
-  readonly onSetLocked?: ((locked: boolean) => void) | undefined;
+  readonly onSetLocked: (locked: boolean) => void;
 }
 
 export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
