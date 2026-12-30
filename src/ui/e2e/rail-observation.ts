@@ -1,16 +1,7 @@
-// E2E 専用の **観測** 口のうち、時刻レールが持つぶんの登録簿（増分 6 の中身 8）。
-//
-// **なぜ登録簿を挟むのか**: `window.__E2E__` を生やすのは地図のマウント
-// （`ui/map/mount/observation.ts`）1 か所だけで、そこは地図の mount/unmount のたびに
-// **オブジェクトごと差し替え・削除する**。レーンが自分で `window.__E2E__.getAnchorLaneStats`
-// を足すと、次の差し替えで黙って消える（`ui/e2e/harness.ts` の見出しが「同じ罠」として
-// 名指ししている形そのもの）。そこで **書き手は 1 つのまま**にして、レールはこの登録簿へ
-// 置き、観測フックはここから読む。
-//
-// 本番ビルドでも読み込まれるが、ここに置くのは関数の入れ物だけで、`window` には何も
-// 生やさない（生やすかどうかは観測フック側が E2E ブリッジの有無で決める）。
+// 時間軸の観測の置き場。時間軸はここに値を置き、`window.__E2E__` へ登録するのは
+// `ui/map/mount/observation.ts` が行う。
 
-/** 錨レーンの規模と費用（受け入れ条件 §F.2 をそのまま測れる形）。 */
+/** 歴史の帯の大きさと、計算の回数。 */
 export interface AnchorLaneStats {
   /** レーンが描いている地物の id（選択が無ければ空文字）。 */
   readonly featureId: string;
@@ -24,13 +15,13 @@ export interface AnchorLaneStats {
   readonly markCount: number;
   /** 件数 2 以上の列の数（密度帯）。 */
   readonly denseCount: number;
-  /** 描く図形の数。**軸の画素数を超えない**（受け入れ条件）。 */
+  /** 描いた図形の数。幅の画素数を超えないこと。 */
   readonly shapeCount: number;
   /** いちばん混んでいる列の件数。 */
   readonly maxCount: number;
   /** 直近の再集計にかかった時間（ms）。受け入れ条件は 16ms 以内。 */
   readonly lastAggregateMs: number;
-  /** 再集計した回数。**再生中に増えないこと**（規則 4）を数える。 */
+  /** 数え直した回数。再生中に増えないこと。 */
   readonly aggregateCount: number;
   /** 素材（系列を引いて正規化する側）を組み直した回数。選択が変わったときだけ増える。 */
   readonly sourceCount: number;
@@ -60,7 +51,7 @@ export interface RailViewSnapshot {
   readonly editTime: string;
 }
 
-/** 錨レーンに描いた名前の札 1 枚（B124。canvas の中身は DOM に無いので観測で読む）。 */
+/** 歴史の帯に描いた名前。canvas の中身は読めないので、ここから読む。 */
 export interface AnchorLaneLabelSnapshot {
   /** 札の左端（レーンの左端からの px）。 */
   readonly x: number;

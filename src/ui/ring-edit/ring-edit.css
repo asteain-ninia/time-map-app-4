@@ -1,18 +1,12 @@
-/* U25 — ring-edit (穴 / 飛び地 の追加・削除) chrome styles (FR-22 / FR-24, 教訓 5.14
-   input layers). Mirrors merge.css / knife.css: the scaffold is MAP-ANCHORED
-   (AppShell mapOverlay — 第6工程: the old full-shell shell-grid mirror collapsed its
-   empty auto rows and covered the 上部バー/timeline bands) so its input bridge
-   covers ONLY the central map cell (sharing the canvas' exact client
-   rect so "clicked here ⇒ acted here" cannot diverge), and only the interactive
-   children take pointer events. */
+/* 穴と飛び地を追加・削除するツール。地図と同じ枠に重ねる。クリックの位置を地図の枠で
+   計算するので、枠がずれてはいけない。 */
 .ring-edit-tool {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
-/* The transparent map-input bridge: fills the map cell exactly (the scaffold is inset:0 of .map-area) while a session runs and captures pointer events, forwarding them
-   to the hook. Removed the moment the session ends (教訓 5.14). */
+/* 入力を受ける層。地図をちょうど覆う。 */
 .ring-edit-tool__input {
   position: absolute;
   inset: 0;
@@ -23,11 +17,6 @@
   background: transparent;
 }
 
-/* **確定の列は地図から降ろした**（増分 5d でオプションバーの確定欄 176px へ移した／
-   設計書 §B.5 の台帳 #4）。この道具の `__controls` クラスは **どの JSX からも参照
-   されなくなった**ので規則ごと消した ―― 使われない `pointer-events: auto` の規則を
-   残すと、次に誰かが「まだ地図に確定ボタンがある」と読む（教訓 5.7 の逆＝実体の無い
-   記述を残さない）。 */
 .ring-edit-tool__grid {
   display: flex;
   align-items: center;

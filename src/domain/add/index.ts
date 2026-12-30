@@ -1,10 +1,4 @@
-// U23 — add-tool domain barrel (FR-76 / FR-77 / FR-78).
-//
-// The pure, framework-free core of the add-tool flow: the add-session state
-// machine, shape-draft validation, click-snap priority resolution, face
-// parent-candidate enumeration, and the indivisible edit-proposal assembly for
-// U13. All Vitest-runnable in plain Node (spec §実装方針「層分離」). The UI
-// (ui/add) drives these; the render layer (render/add-batch) draws the session.
+// 追加ツールの公開窓口。
 
 export {
   ADD_TOOL_KIND,

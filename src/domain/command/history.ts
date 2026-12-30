@@ -1,27 +1,13 @@
-// 2 つのスタックによる「元に戻す / やり直す」履歴（FR-73 / FR-74 / FR-94）。
-// 不変の値と純粋な操作として実装する。各操作は現在の履歴の値を受け取り、新しい履歴の値を返す。
-// 元の値は変更しないため、テストで操作前後の状態を直接比較できる（受け入れ基準 1 / 2 / 3、
-// 技術方針 2.6）。
-//
-// メモリ使用量: 履歴はコマンドと現在のルート状態だけを保持する。
-// コマンドは構造を共有した状態や可逆操作のデータを保持する。
-// エントリごとに状態全体を深くコピーすることはない（技術方針 リスク R4 / NFR 5.2）。
-// 各コマンドの実装で Immer の構造共有を使うため、5,000 オブジェクト規模でもスタックの負荷を低く
-// 抑えられる。
+// 元に戻す・やり直すの履歴。どの関数も、渡された履歴を変えずに新しい履歴を返す。
 
 import type { Command, CommandOutcome } from './command';
 import type { CommandResult } from './result';
 import { EMPTY_COMMAND_RESULT } from './result';
 
-/** `undoStack` の深さの上限の既定値（FR-74）。{@link createHistory} で変更できる。 */
+/** 元に戻せる回数の既定値。 */
 export const DEFAULT_HISTORY_LIMIT = 100;
 
-/**
- * 不変の 2 スタック履歴の値。`state` は現在のドメイン状態のルートである。
- * `undoStack` は適用済みのコマンドを古い順から新しい順で保持する。
- * `redoStack` は取り消されて再適用を待つコマンドを保持する。
- * `limit` は `undoStack` の深さの上限である。
- */
+/** 履歴。`undoStack` は古い順。 */
 export interface History<S> {
   readonly state: S;
   readonly undoStack: ReadonlyArray<Command<S>>;
@@ -36,11 +22,7 @@ export interface HistoryStep<S> {
   readonly result: CommandResult;
 }
 
-/**
- * `initialState` をルートとする新しい履歴を作成する。`limit` のデフォルト値は
- * {@link DEFAULT_HISTORY_LIMIT} であり、設定を変更できる（FR-74「設定変更可」）。
- * `limit` が 1 未満の場合は 1 に補正する。
- */
+/** 新しい履歴を作る。`limit` が 1 未満なら 1 にする。 */
 export function createHistory<S>(
   initialState: S,
   limit: number = DEFAULT_HISTORY_LIMIT,
@@ -53,26 +35,17 @@ export function createHistory<S>(
   };
 }
 
-/**
- * 元に戻すコマンドが 1 件以上ある場合に真を返す。FR-74 のメニューやショートカットの有効化判定に
- * 使う。
- */
+/** 元に戻せる操作があるか。 */
 export function canUndo<S>(history: History<S>): boolean {
   return history.undoStack.length > 0;
 }
 
-/**
- * やり直すコマンドが 1 件以上ある場合に真を返す。FR-74 のメニューやショートカットの有効化判定に
- * 使う。
- */
+/** やり直せる操作があるか。 */
 export function canRedo<S>(history: History<S>): boolean {
   return history.redoStack.length > 0;
 }
 
-/**
- * `undoStack` が `limit` を超えないように、最も古い側から要素を取り除く（FR-74「上限到達時は最古の
- * 操作から破棄する」）。追加処理で使う純粋な補助関数である。
- */
+/** 上限を超えた分を、古いものから捨てる。 */
 function trimUndoStack<S>(
   stack: ReadonlyArray<Command<S>>,
   limit: number,
@@ -82,13 +55,7 @@ function trimUndoStack<S>(
   return stack.slice(stack.length - limit);
 }
 
-/**
- * 新しいコマンドを実行し、1 つの取り消し単位として追加する。
- * 現在の状態にコマンドを適用して `undoStack` に積み、上限を超えた場合は最も古い要素から破棄する。
- * あわせて `redoStack` をすべて空にする（FR-74「新しい編集操作実行時はリドゥスタックを全破棄」）。
- * 合成コマンドは 1 件のエントリとして積まれるため、分割できない 1 つの取り消し単位になる（FR-73 /
- * FR-94）。
- */
+/** コマンドを実行して履歴に積む。やり直しの分は捨てる。 */
 export function execute<S>(
   history: History<S>,
   command: Command<S>,
@@ -102,18 +69,14 @@ export function execute<S>(
     history: {
       state: outcome.state,
       undoStack,
-      redoStack: [], // 新しい編集操作を実行すると `redoStack` をすべて破棄する（FR-74）。
+      redoStack: [], // 新しい編集操作を実行すると `redoStack` をすべて破棄する。
       limit: history.limit,
     },
     result: outcome.result,
   };
 }
 
-/**
- * 直前のコマンドを取り消す。コマンドを `undoStack` から取り出して状態を戻し、`redoStack` に積む。
- * `undoStack` が空の場合は何もしない。同じ履歴の値と空の結果を返すため、呼び出し側は
- * {@link canUndo} で実行可否を判定できる（FR-74）。
- */
+/** 直前の操作を元に戻す。無ければ、同じ履歴を返す。 */
 export function undo<S>(history: History<S>): HistoryStep<S> {
   const command = history.undoStack[history.undoStack.length - 1];
   if (command === undefined) {
@@ -131,11 +94,7 @@ export function undo<S>(history: History<S>): HistoryStep<S> {
   };
 }
 
-/**
- * 直前に取り消したコマンドをやり直す。コマンドを `redoStack` から取り出して状態を再適用し、
- * `undoStack` に積み直す。`redo` はコマンドが保持している、最初の実行で採番した ID を復元する
- * （教訓 5.20）。`redoStack` が空の場合は何もしない（FR-74）。
- */
+/** 直前に戻した操作をやり直す。無ければ、同じ履歴を返す。 */
 export function redo<S>(history: History<S>): HistoryStep<S> {
   const command = history.redoStack[history.redoStack.length - 1];
   if (command === undefined) {
@@ -156,11 +115,7 @@ export function redo<S>(history: History<S>): HistoryStep<S> {
   };
 }
 
-/**
- * `undoStack` の深さの上限を新しい値にした履歴を返す（FR-74「設定で変更可能」）。
- * 新しい上限が現在の `undoStack` の件数より小さい場合は、最も古い要素を即座に破棄する。
- * `limit` が 1 未満の場合は 1 に補正する。
- */
+/** 元に戻せる回数の上限を変える。超えた分は古いものから捨てる。`limit` が 1 未満なら1 にする。 */
 export function withLimit<S>(history: History<S>, limit: number): History<S> {
   const clamped = Math.max(1, Math.floor(limit));
   return {

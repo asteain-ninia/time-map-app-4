@@ -1,8 +1,4 @@
-// U26 — knife tool (分割) public barrel. Pure domain layer (技術方針 2.13):
-// the cut-line value, the分割可能検証 + 2 分割実行 geometry (delegating face boolean
-// ops to U06), the継承先選択 + 編集案組み立て for U13, the interaction state machine,
-// and the日本語ガイド文. Render / UI consume these; the dependency direction stays
-// inward to domain (no render/ui/shell imports here).
+// ナイフツール（分割）の公開窓口。
 
 export {
   KNIFE_LINE_KIND,

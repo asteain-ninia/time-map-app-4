@@ -1,5 +1,5 @@
-// 閉じた分断線・一周する分断線の選択肢（B69）。
-// 切る計算は呼ばない。元の輪と、確定済みの幾何の片の輪が完全に対応するときだけ、その片を移せる。
+// 閉じた分断線・一周する分断線の選択肢。切る計算は呼ばない。元の輪と、確定済みの幾何の片の輪が
+// 完全に対応するときだけ、その片を移せる。
 import type { WorldCoordinate } from '../coordinate';
 import type { LeafFeature } from '../feature';
 import { SEGMENT_RELATION, segmentRelation } from '../geometry/predicates';
@@ -68,7 +68,7 @@ function pieceKey(piece: WorldPiece): string | undefined {
   return JSON.stringify([outer,holes.sort()]);
 }
 
-/** masterの結果そのものの構成要素と一意に対応する、刃に触れない元の外周を列挙する。 */
+/** 分割の結果の片と 1 対 1 で対応し、分断線に触れない、元の面の外周の一覧。 */
 export function untouchedIslands(target: LeafFeature,store: VertexStore,line: KnifeLine,result: SplitResult,points: readonly WorldCoordinate[]): SplitOutlines | undefined {
   if(line.kind!==KNIFE_LINE_KIND.Closed||result.pieces.length!==2||result.outlines!==undefined) return undefined;
   const source=resolveWorldArea(target.shape,store);

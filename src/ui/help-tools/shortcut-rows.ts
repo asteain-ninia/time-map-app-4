@@ -1,4 +1,4 @@
-// ショートカット一覧の行を組む。1 つの操作を 1 行にし、キーの無いツールも行にする（B593）。
+// ショートカット一覧の行を組む。1 つの操作を 1 行にし、キーの無いツールも行にする。
 
 import {
   ALL_TOOLS,
@@ -36,9 +36,8 @@ function keylessRowsAfter(commandId: string): readonly ShortcutRow[] {
 }
 
 /**
- * 並びはメニューの順。同じ表示になるキーは 1 つだけ出す（N-35）。拡大は、US 配列と JIS 配列の
- * 両方で Ctrl++ を受けるために `=` と `+` × Shift の有無の 4 通りを登録しているが、表示では `=` も
- * `+` も「+」になる。減らすのは表示だけで、登録しているキーは減らさない。
+ * メニューの順に並べ、同じ表示になるキーは 1 つだけ出す。拡大は US 配列と JIS 配列のために
+ * 4 通り登録してあるが、どれも「+」と出る。
  */
 export function shortcutRows(platform: Platform): readonly ShortcutRow[] {
   const keysById = new Map<string, { readonly label: string; readonly keys: Set<string> }>();

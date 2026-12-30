@@ -1,19 +1,8 @@
-// UI layer (settings): 設定の板の［保存］でのプロジェクト設定の変更を、取り消しの 1 手になる命令にする
-// （バグ狩り 2026-11-08-3 の 1-4）。
+// ［保存］で変わったプロジェクト設定を、1 回分の「元に戻す」にする。ストアへ直接書くと履歴に
+// 載らず、直後の Ctrl+Z が、その前の別の編集を戻してしまう。
 //
-// **なぜ要るのか**: パレットの変更は所有者の裁定（FR-109 の追記）で 1 手で戻せる命令になっていたが、
-// プロジェクト名・時間軸の範囲・ズームの上下限などは店へ鍵ごとに書くだけで、取り消しの履歴に載って
-// いなかった。だから設定を変えた直後の Ctrl+Z は設定を戻さず、その前の別の編集（地物の改名など）を
-// 黙って戻した。FR-73「すべての編集操作」に揃えて、［保存］1 回で変わったプロジェクト設定を全部、
-// 1 つの命令で `root.uiSettings.project` へ書く。店は命令の確定・取り消し・やり直しのたびに
-// `root.uiSettings.project` を写し返す（`store.ts` の `readDomainProjectSettings`）ので、設定の板・
-// 保存・時間軸の範囲が記録と一緒に動く。
-//
-// 自動配色: パレットが変わっていれば、確定の漏斗（`state/useEditHistory.ts` の `recordCommand`）の
-// `maybeComposeAutoRecolor` がパレットの移り変わりを見て、塗り直しを同じ 1 手に入れる（以前の
-// パレットの命令と同じ）。
-//
-// 純粋関数で、ストアに依存しない。ルートと新しい設定を受け取る。
+// 設定は `root.uiSettings.project` に書く。ストアは、確定・元に戻す・やり直しのたびに、
+// そこから写す。パレットが変わっていれば、`recordCommand` が塗り直しも同じ 1 回に入れる。
 
 import {
   EMPTY_COMMAND_RESULT,
@@ -28,7 +17,6 @@ import { isPaletteSettingKey, type ProjectSettings } from '../state/settings';
 
 import { changedProjectKeys } from './diff';
 
-/** 命令が入れ替える根（`recolor-binding` の DomainRoot と同じ）。 */
 export type DomainRoot = DomainProject;
 
 /** 検査済みの設定から用意した一度限りの記録。返事より先に何も書かない。 */
@@ -42,13 +30,13 @@ export interface PreparedProjectSettingsChange {
 const SETTINGS_COMMIT_KIND = defineCommandKind('project-settings-change');
 
 /**
- * プロジェクト設定の変更の命令を作る。何も変わらなければ `null`（空の 1 手を積まない。教訓 5.24）。
+ * プロジェクト設定を変えるコマンドを作る。何も変わらなければ `null`。
  *
- * @param root        変更を当てる根（取り消しの戻り先）。
- * @param next        変更後のプロジェクト設定の全体（設定の板の検査済みの下書き）。
+ * @param root 変える前のプロジェクト（元に戻す先）。
  *
- * 操作名は、変わったのがカスタムの基準色だけなら「配色の変更」、ほかの鍵を含めば「設定の変更」。
- * 取り消しの戻り先は元のルートそのもの。
+ * @param next 変えた後の、検査済みのプロジェクト設定の全部。
+ *
+ * 操作の名前は、変わったのが基準色だけなら「配色の変更」、ほかも含めば「設定の変更」。
  */
 export function createProjectSettingsChangeCommand(
   root: DomainRoot,
@@ -56,9 +44,8 @@ export function createProjectSettingsChangeCommand(
   baseMap?: BaseMapReference,
 ): Command<DomainRoot> | null {
   const changed = changedProjectKeys(fromPersistedUiSettings(root.uiSettings), next);
-  // 背景地図の差し替え（バグ狩り 2026-11-08-4 の 1-4）。設定のキーが変わらなくても命令を作る。
-  // 命令が持つのは背景地図の参照（source と meta）だけで、画像のバイトは持たない（教訓 5.20。
-  // バイトは `BasemapStaging` の対応表が参照ごとに 1 つ持つ）。
+  // 背景地図の差し替え。設定が変わらなくてもコマンドを作る。持つのは参照だけで、画像のデータは
+  // `BasemapStaging` にある。
   const baseMapChanged = baseMap !== undefined;
   if (changed.length === 0 && !baseMapChanged) return null;
   const label =
@@ -72,7 +59,6 @@ export function createProjectSettingsChangeCommand(
     ...(changed.length === 0 ? {} : { uiSettings: toPersistedUiSettings(next) }),
     ...(baseMap !== undefined ? { baseMap } : {}),
   };
-  // 取り消しの戻り先は元のルートそのもの。設定の変更は地物の形状を変更しないため、結果は空とする
-  // （選択状態の修正は何もしない）。
+  // 地物の形は変えないので、結果は空にする。
   return createStateSwapCommand(SETTINGS_COMMIT_KIND, label, root, finalState, EMPTY_COMMAND_RESULT);
 }

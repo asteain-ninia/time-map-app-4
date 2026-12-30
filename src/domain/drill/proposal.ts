@@ -1,29 +1,9 @@
-// U27 — 穴あけ編集案組み立て (FR-45 / FR-94 / FR-59 / FR-57).
+// 穴あけの計算の結果を、1 つの編集案に組み立てる。元の地物は id・所属・属性を保って形だけが変わり、
+// 新しい末端地物は元の地物の上位領域を継ぐ。
 //
-// Pure domain logic that turns a geometric {@link DrillGeometry} + the新地物の初期
-// プロパティ into ONE indivisible {@link DrillEditProposal} for U13 (spec §実装方針 /
-// FR-59 完全状態の一体編集). The proposal bundles, as a single value:
-//   - the元末端地物への穴形成: the SAME feature id / parent / attributes / anchors の
-//     同一性を保ったまま形状だけが「穴を含む形状」へ変化 (FR-45 同一性保持),
-//   - the新独立末端地物: a fresh id, the carved region as its領土リング, and上位領域を
-//     元末端地物から初期継承 (FR-45 上位領域の初期継承),
-//   - every newly-minted vertex BOTH features reference (教訓5.20 依存データも保存),
-//   - the touched feature ids for symmetric notify (教訓5.23).
-//
-// **穴の縁は、2 つの地物が同じ頂点で引く**（B281。分割の切り口と同じ決まり）。穴のあいた元の地物の形と、新しく
-// できた地物の形は、1 つの頂点の表から組む（`piece-vertices.ts`。分割と同じ 1 本）。範囲が元の地物の外周に内側
-// から接するときは、その角・辺を共有する隣の面情報とも同じ頂点を引くように、分割と同じ材料（旧→新の対応表と、
-// 元の辺の途中の切り口）を編集案に載せる。
-//
-// 対概念分離 (教訓2.10 / 5.25 / 5.30): this assembler ALWAYS yields BOTH a holed
-// original AND a new feature — it has NO path that produces "形状編集のみ" (that is
-// U25's job, FR-23). The new feature id is minted exactly once; redo replays the
-// recorded id rather than re-minting (教訓5.20) — the id lives in the returned
-// snapshot as plain data.
-//
-// 集約地物は受け取らない (FR-35 / 教訓5.25): assembly takes a {@link DrillGeometry},
-// which is only produced for a leaf target by `drill-geometry`'s gate, AND the
-// `target` field is typed as {@link LeafFeature}.
+// 穴の縁は、2 つの地物が同じ頂点を使う。2 つの形を 1 つの頂点の表から組む（`piece-vertices.ts`。
+// 分割と同じ）。範囲が元の外周に内側から接するときは、その角や辺を共有する隣の面情報も同じ頂点を
+// 使うように、頂点の対応表と切り口を編集案に載せる。
 
 import {
   createLeafFeature,
@@ -55,14 +35,10 @@ import { isPoleLineFill } from '../world-ring/pole-corner';
 import { pointsOf } from '../world-ring/world-ring';
 import { outlineCrossesItself, type CirclingDrillGeometry, type DrillGeometry } from './drill-geometry';
 
-// ---------------------------------------------------------------------------
-// 形を組むときの種（元の頂点のどれを、id と体のまま使うか）
-// ---------------------------------------------------------------------------
-
 /**
- * 元の地物の頂点 `groups` に、範囲の点が吸着した既存の頂点を足す（元の地物が同じ位置に頂点を持たないときだけ）。
- * 吸着した頂点も元の頂点と同じ判定で使い回すので、使い回せなければ、その頂点を参照する隣の面も新しい頂点へ付け
- * 替わる。
+ * 元の地物の頂点 `groups` に、範囲の点が吸着した既存の頂点を足す（元の地物が同じ位置に頂点を
+ * 持たないときだけ）。吸着した頂点も元の頂点と同じ判定で使い回すので、使い回せなければ、
+ * その頂点を使う隣の面も新しい頂点へ付け替わる。
  */
 function withSnappedVertices(
   groups: ReadonlyMap<string, readonly Vertex[]>,
@@ -80,16 +56,14 @@ function withSnappedVertices(
 }
 
 /**
- * 穴あけの 2 つの形（穴のあいた元の地物・新しくできた地物）を組むときの種。
+ * 穴あけの 2 つの形を組むときに、元の頂点のどれをそのまま使うかを決める。`newKeys` は、
+ * 新しい地物の形に出てくる座標のキー。
  *
- * - **元の地物だけが引く頂点**（新しくできた地物の形に出てこない座標。穴に触れない外周など）は、元の頂点の id と
- *   体をそのまま使う。元の地物は同じ地物のまま続くので、後の年の記録に出てくる頂点でも付け替えない（隣の面情報
- *   との共有も、形の変わらない隣の歴史の錨も、そのまま）。同じ座標に元の頂点が 2 つ以上あれば、先の 1 つ。
- * - **新しくできた地物も引く頂点**（範囲が元の外周の角に重なる・元の頂点が範囲の辺に乗る）は、分割で新しい片が
- *   元の頂点を使い回すときと同じ判定に通す（{@link seedFromGroups}。後ろの錨に出てこないものだけ）。
- *   使い回さない座標には新しい id を採番し、元の頂点からの対応を {@link buildRemap} が作る。
- *
- * `newKeys` は新しくできた地物の形に出てくる座標の鍵。純粋。
+ * - 元の地物だけが使う頂点（穴に触れない外周など）は、そのまま使う。元の地物は続くので、
+ *   後の年の記録に出てくる頂点でも付け替えない。同じ座標に 2 つ以上あれば、先の 1 つ
+ * - 新しい地物も使う頂点（範囲が元の外周の角に重なる・元の頂点が範囲の辺に乗る）は、
+ *   分割と同じ判定に通す（{@link seedFromGroups}）。使い回さない座標には新しい id
+ *   を付け、元の頂点からの対応を {@link buildRemap} が作る
  */
 function buildDrillSeed(
   groups: ReadonlyMap<string, readonly Vertex[]>,
@@ -109,9 +83,7 @@ function buildDrillSeed(
 /** 2 つの頂点を、目盛り 1 つの内で同じ点と見る幅（度。{@link holeEdgeIsShared}）。 */
 const NEAR_DEG = 1.5 / QUANTIZE_SCALE;
 
-/**
- * 極の線の途中の点（{@link isPoleLineFill}）。
- */
+/** 極の線の途中の点（{@link isPoleLineFill}）。 */
 function poleLineFills(shapes: readonly Shape[], vertices: readonly Vertex[]): ReadonlySet<VertexId> {
   const at = new Map(vertices.map(({ id, coordinate }) => [id, coordinate]));
   return new Set(shapes.flatMap(({ rings }) => rings.flatMap(({ vertexIds }) => vertexIds.filter((id, i) =>
@@ -119,23 +91,21 @@ function poleLineFills(shapes: readonly Shape[], vertices: readonly Vertex[]): R
 }
 
 /**
- * **穴の縁を 2 つの地物が同じ頂点で引いていること**を確かめる（教訓 §5.94: 共有する点は 1 つの出どころから作り、
- * 突き合わせる）。2 つの形は別々の集合演算の結果を同じ頂点の表に通して組むので、同じ点の座標が目盛り 1 つでも
- * 食い違うと、黙って別々の頂点になる。食い違うのは、面か範囲に幅が目盛り数個しかない部分があるときで、集合演算が
- * 折り返しを片方の形からだけ取り除くか、切り口の 2 点の片方だけを残す（B384）。
+ * 穴の縁を 2 つの地物が同じ頂点で結んでいるかを確かめる。2 つの形は別々の集合演算の結果なので、
+ * 面か範囲に幅が目盛り数個しかない部分があると、同じ点の座標が食い違い、黙って別々の頂点になる。
  *
- * - 元の地物の形だけにある座標は、元の頂点（穴に触れない外周など）か、範囲が元の辺に外から接しただけの点で
- *   なければならない。接しただけの点は、元の辺の途中の切り口で、新しくできた地物の頂点が目盛り 1 つの内に無い。
- *   輪郭が自分と交わる面（`crossesItself`）では認めない。集合演算が交わりをほどいてできた頂点と見分けられず、通すと
- *   範囲と関係の無い所の形が変わる。
- * - 新しくできた地物の形だけにある座標は、元の外周・穴の上の点（元の頂点か、元の辺の途中の切り口）でなければ
- *   ならない（範囲の辺が元の外周に沿う所。そこには元の地物の境が残らない）。
- * - 土地を `world` に持つ計算（`onWorld`）の結果では、極の線の途中の点（{@link poleLineFills}）は突き合わせない。
+ * - 元の地物の形だけにある座標は、元の頂点か、範囲が元の辺に外から接しただけの
+ *   点でなければならない。接しただけの点は、新しい地物の頂点が目盛り 1 つの内に無い
+ *   切り口である。
+ *   輪郭が自分と交わる面（`crossesItself`）では認めない。集合演算が交わりをほどいた頂点と
+ * 見分けられず、範囲と関係の無い所の形が変わる
+ * - 新しい地物の形だけにある座標は、元の外周・穴の上の点でなければならない（範囲の辺が元の外周に
+ *   沿う所）
+ * - 土地を `world` に持つ計算（`onWorld`）の結果では、極の線の途中の
+ *   点（{@link poleLineFills}）は突き合わせない
  *
- * 「元の頂点か」は、鍵が同じか、元の頂点の体と目盛り 1 つの内で同じ点かで見る。体が量子化の目盛りの外にある
- * 元の頂点（B148 の直しより前に保存したファイル）が目盛りのちょうど境にあり、日付変更線をまたぐ面を連続した経度に
- * 直して計算すると、末尾の桁がずれて、元の頂点の鍵と隣の目盛りに分かれることがある。その頂点は穴の縁ではなく
- * 元の外周の点なので、断らない（形を組む側は、新しい頂点に作り直す）。
+ * 元の頂点かどうかは、キーが同じか、目盛り 1 つの内で同じ点かで見る。目盛りの境にある座標は、
+ * 連続した経度に直して計算すると末尾の桁がずれ、隣の目盛りに分かれることがある。
  */
 function holeEdgeIsShared(
   holed: BuiltPieceShape,
@@ -177,89 +147,53 @@ function holeEdgeIsShared(
   return true;
 }
 
-// ---------------------------------------------------------------------------
-// DrillEditProposal (spec §成果物)
-// ---------------------------------------------------------------------------
-
-/**
- * The indivisible 穴あけ編集案 for U13 (spec §実装方針 / FR-94). Carries the
- * 元末端地物への穴形成 + 新独立末端地物の生成 + 新頂点 as ONE value; U13 confirms ALL of
- * it as a single undo unit (FR-73 / FR-94). 部分確定禁止 (FR-59): every field applies
- * together.
- */
+/** 穴あけの編集案。全部の欄をまとめて、1 回で元に戻せる操作として確定する。 */
 export interface DrillEditProposal {
-  /** The original feature kept whole (SAME id; only its shape changes — FR-45). */
   readonly originalFeatureId: FeatureId;
-  /** The元末端地物's new shape: the original area with the region as a穴 (FR-45). */
   readonly holedShape: Shape;
-  /** The newly-created独立末端地物 (fresh id; FR-45). */
   readonly newFeature: LeafFeature;
-  /**
-   * The上位領域 the new feature initially inherited from the original末端地物 (FR-45).
-   * `undefined` ⇔ the original was top-level, so the new feature is also top-level
-   * (FR-39「最上位フラグ真＝親なし」の同値を満たす; 教訓5.18 「親なし」を明示状態として扱う).
-   */
+  /** 新しい地物が継いだ上位領域。最上位なら `undefined`。 */
   readonly inheritedParentId: FeatureId | undefined;
-  /** Every newly-minted vertex BOTH features reference (教訓5.20 依存データ). */
+  /** 新しく作った頂点。2 つの地物のどちらの分も入る。 */
   readonly vertices: readonly Vertex[];
   /**
-   * 旧→新の頂点の対応表（分割と同じデータ。FR-95）。入るのは、新しくできた地物も参照する元の頂点のうち、使い
-   * 回さずに新しい id にしたものだけ（{@link buildDrillSeed}）。範囲が元の地物の中に収まっていれば空。
+   * 旧→新の頂点の対応表。新しい地物も使う元の頂点のうち、使い回さずに新しいid にしたものだけが
+   * 入る（{@link buildDrillSeed}）。範囲が元の地物の中に収まっていれば空。
    */
   readonly vertexRemap: VertexRemap;
   /**
-   * 範囲が元の外周・穴に接して、元の辺の途中にできた頂点（分割の切り口と同じもの。FR-95）。その辺を共有する
-   * 隣の面情報の辺にも同じ頂点を入れる。範囲が元の地物の中に収まっていれば空。
+   * 範囲が元の外周・穴に接して、元の辺の途中にできた頂点。その辺を共有する隣の面情報にも同じ
+   * 頂点を入れる。範囲が元の地物の中に収まっていれば空。
    */
   readonly sharedEdgeCuts: readonly SplitSharedEdgeCut[];
-  /** Feature ids the command touches (原末端 + 新規 + 継承親); symmetric notify (教訓5.23). */
   readonly touchedFeatureIds: readonly FeatureId[];
 }
 
 export interface AssembleDrillInput {
-  /** The original target leaf feature (its identity continues on the holed side). */
   readonly target: LeafFeature;
-  /**
-   * The vertex store BEFORE the drill (for reusing the target's UNCHANGED outer
-   * boundary vertex ids on the holed side — 共有継続 / data整合 Option 1). Mirrors
-   * {@link AssembleSplitInput}'s `store`.
-   */
+  /** 穴をあける前の頂点の表。 */
   readonly store: VertexStore;
-  /** The geometry computed by `drill-geometry` (holed original + carved region). */
   readonly geometry: DrillGeometry | CirclingDrillGeometry;
-  /** The new feature's initial properties (from U23's add入力フロー). */
   readonly newProperties: NewFeatureProperties;
   readonly ids: ShapeToolIdPorts;
   /** 範囲の点が吸着した既存の頂点（{@link withSnappedVertices}）。 */
   readonly snappedVertexIds?: readonly VertexId[];
   /**
-   * 元の頂点を新しくできた地物が使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は使い
-   * 回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
+   * 元の頂点を新しい地物が使い回してよいかの判定（`createVertexReuseCheck`）。省略すると、
+   * いつも使い回す。
    */
   readonly reusable?: VertexReuseCheck;
 }
 
 /**
- * Assemble the {@link DrillEditProposal} (spec §成果物 主関数). The holed side rebuilds
- * the ORIGINAL feature's shape (same id / parent / attributes / anchors continue —
- * FR-45 同一性保持); the carved region becomes a NEW leaf feature carrying the U23
- * properties and the original's parent (FR-45 上位領域初期継承). All minted vertices
- * from BOTH sides are bundled (教訓5.20). 2 つの形は 1 つの頂点の表から組むので、穴の縁の頂点は両方が同じ
- * id で引く（B281）。
- *
- * 上位領域の初期継承 (FR-45 / 受け入れ基準2): the new feature's parent is the
- * original's `parentId`. When the original is top-level (parentId absent), the new
- * feature is top-level too — we treat "親なし" as an explicit state (教訓5.18), never
- * a falsy short-circuit, so「最上位⇔親なし」(FR-39) holds for the new feature.
- *
- * 計算の結果を記録に書けない（土地を `world` に持つ結果だけ）か、穴の縁を共有できなければ undefined を返す（穴あけを断る）。
+ * 穴あけの編集案を組み立てる。計算の結果を記録に書けないか（土地を `world` に持つ結果だけ）、
+ * 穴の縁を共有できなければ undefined を返す。
  */
 export function assembleDrillProposal(input: AssembleDrillInput): DrillEditProposal | undefined {
   const { target, store, geometry, newProperties, ids } = input;
 
-  // 2 つの形を、1 つの頂点の表から組み立てる（分割と同じ処理）。穴の縁の座標は、元の地物の穴リングでも
-  // 新しくできた地物の領土リングでも同じ頂点 id になる。元の地物を先に組み立てる（穴に触れない外周の頂点は元の
-  // id のまま）。
+  // 2 つの形を 1 つの頂点の表から組む。元の地物を先に組み、穴に触れない外周の頂点を元の
+  // id のままにする。
   const groups = groupVerticesByKey(target, store.byId);
   const onWorld = 'world' in geometry;
   const newPoints = 'world' in geometry ? pointsOf(geometry.world.newRegion) : geometry.newRegion.flat(2);
@@ -288,9 +222,7 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
     return undefined;
   }
 
-  // 上位領域の初期継承 (FR-45): the new feature's parent == the original's parent.
-  // 記録の生の所属を写す（その年に上位領域が存在しなくても。B191 の計画の D8。
-  // `editing/raw-parent-on-write.b191.test.ts`）。
+  // 上位領域がその年に存在しなくても、記録された所属をそのまま写す。
   const inheritedParentId = target.parentId;
 
   const newFeatureId = ids.nextFeatureId();
@@ -303,10 +235,7 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
     optional,
   );
 
-  // U07 / FR-24: BOTH rebuilt shapes MUST satisfy the領土→穴→領土→… alternation.
-  // buildPieceShape builds it by containment so this holds by construction; we
-  // assert it (教訓5.26: 確定前に同じサービスで検証) so a future change that breaks
-  // alternation fails loudly rather than committing a broken shape (U07 validator).
+  // 領土と穴が交互になっていない形を確定させない。
   if (!isAlternationValid(builtHoled.shape) || !isAlternationValid(builtNew.shape)) {
     throw new Error('drill produced an invalid ring hierarchy (FR-24 alternation)');
   }
@@ -323,7 +252,6 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
   };
 }
 
-/** Touched ids: the original末端 + the new feature + the継承親 (if any), de-duplicated. */
 function touchedIds(
   originalId: FeatureId,
   newId: FeatureId,
@@ -334,19 +262,9 @@ function touchedIds(
   return [...set];
 }
 
-// ---------------------------------------------------------------------------
-// U13 wiring — adapt DrillEditProposal → EditProposal<Snapshot> (FR-94)
-// ---------------------------------------------------------------------------
-
 /**
- * Adapt a {@link DrillEditProposal} into a U13 {@link EditProposal} (FR-94). The
- * anchored feature is the原末端地物 (its identity continues; FR-45 同一性保持); the
- * complete drill (穴形成 + 新地物生成 + 頂点) rides as the opaque snapshot (the proposal itself;
- * U13 never reads inside it, the host's `applyProposal` port unpacks it) so U13 confirms ALL of it
- * as ONE indivisible undo unit. `anchorTime` is the編集基準時刻
- * (現在選択時刻) the edit confirms at (supplied by the caller — UI 文脈優先 / FR-57;
- * U13/U09 record it as the feature's history anchor downstream, 同時刻があれば更新・
- * なければ新規追加 — spec §編集基準時刻).
+ * 穴あけの編集案を、確定の手続きに渡す形に直す。編集案の全体を 1 つの値として渡すので、
+ * 1 回で元に戻せる。`anchorTime` は編集する時点。
  */
 export function toEditProposal(
   proposal: DrillEditProposal,

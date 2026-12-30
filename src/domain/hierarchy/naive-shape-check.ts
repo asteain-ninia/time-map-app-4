@@ -1,12 +1,8 @@
-// 集約地物の形の検査（`checkAggregateShapes`）の素直な組み方。`*.test.ts` だけが読む。
+// 集約地物の形の検査（`checkAggregateShapes`）を、単純に書いたもの。テストだけが使い、
+// 本体と同じ違反を返すことを確かめる。下位領域を並びの順に 1 つずつ足し、前の結果は使い回さない。
 //
-// 集約地物ごとに、下位領域の面を並びの順に 1 つずつ足して和を作る（足すたびにそれまでの和の全体を
-// 集合演算に通す）。和が作れなければ ShapeUnresolved。和の中の穴は隙間と数えない（所有者の答え
-// 2026-12-11 の問 6）。前の検査の結果は使い回さない。本体の検査を速くしても同じ違反を返すことを、
-// これと突き合わせて見る（`validate.reference.test.ts`、`deletion/eligibility.reference.test.ts`）。
-//
-// 足すたびに整列の基準経度を取り直すので、下位領域の全体が経度 210 度を超える集約地物では、並びに
-// よって和の形が変わる（B231。本体は基準を集約地物ごとに 1 つ決める）。突き合わせはそれより狭い入力で行う。
+// 足すたびに基準の経度を取り直すので、下位領域の全体が経度 210 度を超えると、並びで形が変わる。
+// それより狭い入力で比べる。
 
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
 import { subdivideLongEdges } from '../geo/long-edge';

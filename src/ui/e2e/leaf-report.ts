@@ -1,14 +1,7 @@
-// 末端地物の中身を E2E から表示と独立に読むための観測（T-2「隠し観測は足す一方」）。
+// 末端地物の中身を、表示とは別に E2E から読む。一覧の件数や文だけを見ていると、分割で面が欠けたり
+// 重なったり、元の id や歴史が替わったりしても気づけない。
 //
-// なぜ要るか（増分 8B の手直し / GPT 審査の重 2）: 分割の E2E は、一覧の件数や板の文といった
-// **表示** だけを見ていたので、片が 1 つ欠けても・元の地物の id や年表が入れ替わっても・片どうしが
-// 重なっても通ってしまった。ここでは **ドメインの値** をそのまま返す ―― 地物の id・名前・種別・色・
-// 錨列の開始年・面積、片どうしの重なりの面積、指定した点がどの地物の内側にあるか。
-//
-// **純関数にしてある**（教訓 5.41: E2E で検証できない範囲は純関数化して単体テストで補う）。
-// 登録は `useAppE2eHarness.ts`（App.tsx が呼ぶ）が行い、E2E ブリッジがあるときだけ window に生える（本番では何も出ない）。
-// 面積と重なりは U06 の集合演算と、画面と同じ測地の値（`ui.project` の赤道長・扁平率。無ければ設定の
-// 既定）で測る（表示の座標変換を通らない）。
+// 面積は、右サイドバーと同じ赤道長と扁平率で測る。登録は `useAppE2eHarness.ts` が行う。
 
 import type { ColorInfo } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
@@ -57,8 +50,8 @@ export interface LeafReport {
 }
 
 /**
- * 点が面の内側か判定する。**保存された座標のまま判定しない**（B90）。経度 180 の頂点は -180 に折り
- * 返されているため、輪郭を連続した座標へ戻し、点は 1 周分前後させた場合も確認する。
+ * 点が面の内側にあるか。経度 180 の頂点は -180 で保存されているので、輪をつながった経度に直し、
+ * 点は 1 周ずらした所でも調べる。
  */
 function insideAny(mp: GeoMultiPolygon, lon: number, lat: number): boolean {
   return mp.some((poly) => {
@@ -79,7 +72,7 @@ export function leafReport(
   const ids = new Set(query.ids ?? []);
   const names = new Set(query.names ?? []);
   const store = verticesAt(project, time);
-  // 右の欄の面積・測る道具と同じ値で測る（店の `projectSettings` は根からこの関数で写される）。
+  // 右サイドバーの面積や、測るツールと同じ値で測る。
   const { equatorLengthKm, flattening } = projectSettingsOfRoot(project);
   const geo = createGeoParams(equatorLengthKm, flattening);
   const leaves = featuresAt(project, time).filter(
@@ -110,9 +103,8 @@ export function leafReport(
       const a = shapes[i];
       const b = shapes[j];
       if (a === undefined || b === undefined) continue;
-      // 2 つの面を同じ枝へ揃えてから重ねる（折り返したままだと継ぎ目に接する面が世界を覆う）。±360
-      // ずらした複製とも比較する。揃えるだけだと、幅の広い面の継ぎ目の反対側の重なりを検出できない
-      // （教訓 5.109）。
+      // 2 つの面の経度をそろえてから重ねる。幅の広い面は、日付変更線の反対側でも重なるので、
+      // ±360 ずらしたものとも比べる。
       const ref = referenceLonForMultiPolygon(a);
       const parts = commonPartsAcrossSeam(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
       if (parts === undefined) continue;

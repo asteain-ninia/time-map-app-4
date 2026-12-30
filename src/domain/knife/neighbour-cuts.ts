@@ -1,8 +1,9 @@
-// 分割の切り口を隣の地物の辺へ入れると、隣の輪郭が壊れるかを、線を引いた所で見る。
+// 分割の切り口を隣の地物の辺に入れると、隣の輪郭が壊れるかを調べる。
 //
-// 切り口は、隣と共有する辺の上の点を目盛りへ丸めたものである。角から 1〜2 目盛りの所を切ると、丸めた点が辺の線から
-// 外れ、隣の角のもう一方の辺をわずかに越えるので、隣の輪郭が自分自身と交わる。確定の検査はこれを断る。
-// ここで見るのは押した年の、同じ頂点で辺を共有する隣だけで、断るかを決めるのは確定の検査である。
+// 切り口は、隣と共有する辺の上の点を目盛りに丸めたものである。角から 1〜2 目盛りの所を切ると、
+// 丸めた点が隣の角のもう一方の辺を越え、隣の輪郭が自分と交わることがある。線を引いたときに
+// 知らせるための検査で、見るのはその年に同じ頂点で辺を共有する隣だけである。断るかどうかは、
+// 確定の検査が決める。
 
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, type Feature } from '../feature';
@@ -12,7 +13,10 @@ import type { FeatureId } from '../ids';
 import type { VertexStore } from '../vertex';
 import type { EdgeCutPoint } from './split-geometry';
 
-/** `features` のうち `targetId` でない面情報の輪郭に、切り口 `cuts` を入れると新しい傷ができるものがあるか。純粋。 */
+/**
+ * `features` のうち `targetId` でない面情報に、切り口 `cuts` を入れると輪郭が新しく
+ * 壊れるものがあるか。
+ */
 export function cutsBreakNeighbour(
   features: readonly Feature[],
   store: VertexStore,

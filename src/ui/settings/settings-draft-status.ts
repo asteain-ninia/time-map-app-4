@@ -1,9 +1,8 @@
-// 設定の画面が「変えたのに［保存］していない値」を抱えていることを、終了の確認へ知らせる細い口（B447）。
+// 設定の画面に、変えて［保存］していない値があることを、終了の確認へ知らせる。知らせないと、
+// ウィンドウを閉じるときに黙って消える。
 //
-// 設定の画面の下書きは画面の部品の中にだけあるので、知らせないと、窓を閉じるときに聞かれずに消える。
-// 右の欄・一覧の打ちかけの口（`property/draft-status.ts`・`discovery/ledger-draft-status.ts`）と同じく、
-// 入力値は渡さず「同一性」だけを渡す。値が変わるたびに新しいものになるので、確認のあとに変われば
-// 確認の答えを使い回さない（`file-commands.ts` の `authorizeReplacement`）。
+// 値そのものは渡さず、変わるたびに新しくなる印だけを渡す。確認の後に変わったら、もう一度聞くため
+// （`file-commands.ts` の `authorizeReplacement`）。
 
 export class SettingsDraftStatusStore {
   private draft: object | null = null;

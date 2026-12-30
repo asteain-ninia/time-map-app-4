@@ -22,7 +22,7 @@ export type LandCrop =
   | { readonly kind: 'cropped'; readonly area: WorldArea }
   | { readonly kind: 'empty' | 'failed' };
 
-/** FR-29。穴あけの divideByLoop と同じ共通部分。国の土地が全部残る場合は差が空でもよい。 */
+/** 描いた面を、上位領域の土地と重なる所だけに切り取る。上位領域の土地が全部入っても断らない。 */
 export function cropToParent(draft: ShapeDraft, parent: WorldArea | undefined): LandCrop | undefined {
   if (parent === undefined) return { kind: 'failed' };
   const joined = joinedFaceShape(draft);

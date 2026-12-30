@@ -1,12 +1,10 @@
-// 北極と南極の両方に 1 度ずつ触れる輪郭（北極から南極まで届く線 2 本で囲む土地）の、土地の側（技術方針 §6.27）。
+// 北極と南極の両方に 1 度ずつ触れる輪（2 本の線で囲む土地）の、土地の側（技術方針 §6.27）。
 //
-// 点の並びだけでは、2 本の線のどちらの間が土地かが決まらない。記録された輪は、極の線に並ぶ点の進む向きで側を表す
-// （`pole-corner.ts`）。ここは、その向きを選んで極の点を書き直す。2 本の線の頂点は変えない。
-//   - 作図では、地図の平面の上の面積が狭いほうを土地にする。利用者が選んだ側があれば、その側にする。
-//   - 側は、線を引いた向きの左右で持つ。頂点を足しても、選んだ土地は反対側へ移らない。
-//   - 2 つの側が同じ面積の形は、狭いほうが決まらない。
-//
-// 純粋（I/O・時計・乱数なし）。
+// 点の並びだけでは、2 本の線のどちら側が土地か決まらない。記録した輪は、極の線の点が進む向きで側を
+// 表す（`pole-corner.ts`）。ここでは、その向きを選んで極の点を書き直す。線の頂点は変えない。
+//   - 描くときは、地図の上の面積が狭いほうを土地にする。利用者が選んだ側があれば、それにする。
+//   - 側は、線を引いた向きの左右で持つ。点を足しても、反対側へ移らない。
+//   - 両側が同じ面積なら、狭いほうは決まらない。
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { storedCoordinate, LONGITUDE_PERIOD } from '../geo/seam';
@@ -29,7 +27,7 @@ interface Placed {
   readonly coordinate: WorldCoordinate;
 }
 
-/** 極の線 2 つを進む経度（度。東が正）と、そのときの土地の面積（度の 2 乗。並びの向きの左が土地なら正）。 */
+/** 2 つの極の線を進む経度（度。東が正）と、土地の面積（度の 2 乗。並びの向きの左が土地なら正）。 */
 interface Sweeps {
   readonly runs: readonly (readonly number[])[];
   readonly first: number;
@@ -37,7 +35,7 @@ interface Sweeps {
   readonly deg2: number;
 }
 
-/** 両方の極に 1 度ずつ触れる輪の、極の線の進み方の 1 つ。`sweep` を渡せば、1 つ目の極の線をその経度だけ進む。 */
+/** 極の線の進み方の 1 つ。`sweep` を渡せば、1 つ目の極の線をその経度だけ進む。 */
 function sweepsOf(points: readonly WorldCoordinate[], sweep?: number): Sweeps | null {
   const lats = new Set(points.filter(isPole).map((p) => p.lat));
   if (lats.size !== 2) return null;
@@ -64,7 +62,10 @@ function sweepsOf(points: readonly WorldCoordinate[], sweep?: number): Sweeps | 
   return { runs: cut.runs, first, second, deg2: planarRingSignedAreaX2(ring) / 2 };
 }
 
-/** 土地を `side` の側に取る進み方。極の線をどちらの極でも 1 周ずつ逆へずらすと、土地の広さが地図 1 枚分変わる。 */
+/**
+ * 土地を `side` の側にする進み方。両方の極の線を 1 周ずつ逆へずらすと、土地の広さが地図
+ * 1 枚分変わる。
+ */
 function turnedTo(points: readonly WorldCoordinate[], sweeps: Sweeps, side: SpanSide): Sweeps | null {
   const left = ((sweeps.deg2 % WORLD_DEG2) + WORLD_DEG2) % WORLD_DEG2;
   // どちらの側にも土地が無い（2 本の線が重なる）形は、側を選べない。
@@ -85,8 +86,8 @@ const sideOf = (deg2: number): SpanSide => (deg2 > 0 ? SPAN_SIDE.Left : SPAN_SID
 const isNarrow = (deg2: number): boolean => Math.abs(deg2) < WORLD_DEG2 / 2;
 
 /**
- * 極の点を、`sweeps` の向きを表す点に置き換える。両隣の経線の上の極の点は、確定処理（`align-pole-corners.ts`）が、
- * 隣の面情報と共有する番号を選んで足すので、ここでは間の点だけを置く。
+ * 極の点を、`sweeps` の向きを表す点に置き換える。ここでは間の点だけを置く。両隣の経線の上の
+ * 点は、確定のときに足す（`align-pole-corners.ts`）。隣の面と共有する番号を選ぶため。
  */
 function withSweeps<P extends Placed>(vertices: readonly P[], sweeps: Sweeps, added: (coordinate: WorldCoordinate) => P): P[] {
   const between = new Map<number, WorldCoordinate[]>();
@@ -96,8 +97,8 @@ function withSweeps<P extends Placed>(vertices: readonly P[], sweeps: Sweeps, ad
     const from = vertices[(run[0]! + n - 1) % n]!.coordinate.lon;
     const sweep = j === 0 ? sweeps.first : sweeps.second;
     const pole = vertices[run[0]!]!.coordinate.lat;
-    // 1 周に 1 目盛り足りない線も、丸めた後に半周の辺が残らないように割る。
-    // 短い線にも、極に触れたことを示す点を 1 つ置く。
+    // 1 周に 1 目盛り足りない線でも、丸めて半周の辺が残らないように分ける。短い線にも、
+    // 極に触れた印として点を 1 つ置く。
     const split = longEdgeSplitPoints(createCoordinate(from, pole), createCoordinate(from + sweep, pole));
     between.set(run[0]!, split.length > 0 ? split : [createCoordinate(quantizeScalar(from + sweep / 2), pole)]);
   });
@@ -122,8 +123,8 @@ export interface PoleSpanDraft<P> {
 export const SAME_WIDTH = 'same-width';
 
 /**
- * 作図中の点の並びが、両方の極に 1 度ずつ触れる面なら、土地の側を選んだ形。`side` が null なら狭いほうにする。両側の広さが
- * 同じなら {@link SAME_WIDTH}、当てはまらない並びなら null。
+ * 描いている並びが、両方の極に 1 度ずつ触れるなら、土地の側を選んだ形。`side` が
+ * null なら狭いほう。同じ広さなら {@link SAME_WIDTH}、当てはまらなければ null。
  */
 export function readPoleSpanDraft<P extends Placed>(
   vertices: readonly P[],
@@ -140,14 +141,17 @@ export function readPoleSpanDraft<P extends Placed>(
   return { vertices: withSweeps(vertices, chosen, added), side: sideOf(chosen.deg2), narrow: isNarrow(chosen.deg2) };
 }
 
-/** 記録された輪の、両方の極に 1 度ずつ触れる土地の側。`narrow` は、狭いほうが土地か（両側が同じ広さなら null）。 */
+/** 記録した輪の土地の側。`narrow` は、狭いほうが土地か。同じ広さなら null。 */
 export interface RecordedPoleSpan {
   readonly narrow: boolean | null;
   /** 土地を反対側にした輪の点。数は元の並びの番号、座標は新しく置く極の点。 */
   readonly flipped: readonly (number | WorldCoordinate)[];
 }
 
-/** 記録された輪が、両方の極に 1 度ずつ触れるなら、その土地の側と、反対側にした輪。当てはまらなければ null。 */
+/**
+ * 記録した輪が両方の極に 1 度ずつ触れるなら、土地の側と、反対側にした輪。当てはまらなければ
+ * null。
+ */
 export function recordedPoleSpan(stored: readonly WorldCoordinate[]): RecordedPoleSpan | null {
   if (new Set(stored.filter(isPole).map((p) => p.lat)).size !== 2) return null;
   const aligned = alignedCorners(stored);
