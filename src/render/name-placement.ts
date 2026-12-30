@@ -7,7 +7,8 @@
 // ジェネレーターにしてある。結果は倍率に左右されない（字の大きさを度で返す）。
 
 import { LONGITUDE_PERIOD, wholeTurnsOver } from '../domain/geo/seam';
-import { planarRingSignedAreaX2 } from '../domain/geo/planar-area';
+import { createGeoParams } from '../domain/geo/geo-params';
+import { multiPolygonAreaKm2 } from '../domain/geo/geodesy';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../domain/geometry/types';
 import { operandArea, WORLD_RING_KIND, type WorldArea, type WorldPiece } from '../domain/world-ring/world-ring';
 
@@ -474,6 +475,12 @@ export function cappedName(name: PlacedName, shrink: number): PlacedName {
   return capped;
 }
 
+/**
+ * 土地の大きさを比べるための球。地図の平面で測ると、極に近い島が何倍も大きく数えられ、本土が広い国まで群島に
+ * みなされる（B1064）。比にしか使わないので、大きさは問わない。
+ */
+const COMPARED_ON = createGeoParams(1, 0);
+
 /** 形の各片の面積と範囲。名前の置き方・描く候補の両方で同じ周へ寄せる。 */
 interface LandBounds {
   readonly area: number;
@@ -504,9 +511,7 @@ function pieceBounds(piece: GeoPolygon, index: number): LandFacts | null {
     minY = Math.min(minY, -lat);
     maxY = Math.max(maxY, -lat);
   }
-  // 画面の平面で測った、穴を引いた土地の面積。輪の向きに依存しない。
-  const area = Math.max(0, piece.reduce((sum, ring, i) =>
-    sum + (i === 0 ? 1 : -1) * Math.abs(planarRingSignedAreaX2(ring)) / 2, 0));
+  const area = Math.max(0, multiPolygonAreaKm2([piece], COMPARED_ON));
   return { index, area, minX, maxX, minY, maxY };
 }
 
