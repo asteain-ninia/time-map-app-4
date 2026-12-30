@@ -705,7 +705,6 @@ export function formatAreaKm2(km2: number): string {
 export const STYLE_STRINGS = {
   sectionTitle: 'スタイル',
   autoColorLabel: '自動配色を許可',
-  paletteLabel: '使用パレット',
   fillColorLabel: '通常表示色',
   selectedColorLabel: '選択表示色',
   opacityLabel: '不透明度',

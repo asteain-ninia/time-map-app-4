@@ -25,7 +25,7 @@ import {
   type StoredFace,
 } from './shared-edge-insert';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const vid = (s: string): VertexId => asVertexId(s);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(vid(id), createCoordinate(lon, lat));
 

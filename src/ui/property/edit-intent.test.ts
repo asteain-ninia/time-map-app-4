@@ -66,9 +66,6 @@ describe('edit-intent (教訓 5.24 / 5.15)', () => {
       selectedColor: '#222222',
       selectedOpacity: 1,
       borderColor: '#333333',
-      // 使用パレット（テーマ名）は錨に保存するスタイル属性 (U33 AC1)。明示指定がない面は既定
-      // テーマになる。valuesFromFeature はこれも反映する。
-      paletteTheme: 'default',
       // B890: 欠落したアイコンと大きさは既定値を右欄に反映する。
       pointIcon: 'circle',
       pointSize: 'medium',
@@ -101,11 +98,6 @@ describe('edit-intent (教訓 5.24 / 5.15)', () => {
 
   it('isNoOpEdit is false when a color field changed', () => {
     const changed = { ...valuesFromFeature(feature), fillColor: '#ffffff' };
-    expect(isNoOpEdit(feature, changed)).toBe(false);
-  });
-
-  it('isNoOpEdit is false when the palette theme changed (U33 AC1: palette is a saved style attribute)', () => {
-    const changed = { ...valuesFromFeature(feature), paletteTheme: 'warm' };
     expect(isNoOpEdit(feature, changed)).toBe(false);
   });
 

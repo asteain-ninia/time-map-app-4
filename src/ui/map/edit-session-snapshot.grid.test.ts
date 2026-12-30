@@ -31,7 +31,7 @@ import { createVertex, createVertexStore, type Vertex, type VertexStore } from '
 
 import { buildEditSnapshot } from './edit-session-snapshot';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const T = timePointYear(10);
 
 function onGrid(c: WorldCoordinate): boolean {

@@ -32,7 +32,6 @@ const UI_PROJECT: UiSettings['project'] = {
   baseMapId: '@preset/equirectangular-world',
   areaLabelOccupancyThreshold: 0.3,
   newAreaAutoColorDefault: false,
-  defaultPaletteTheme: 'default',
   customPalette: [],
   zoomMin: 1,
   zoomMax: 50,
@@ -116,7 +115,7 @@ describe('projectsEqual は欄ごとの違いを見る', () => {
       { baseMapId: '@preset/other' },
       { areaLabelOccupancyThreshold: 0.4 },
       { newAreaAutoColorDefault: true },
-      { defaultPaletteTheme: 'other' },
+
       { customPalette: ['#000000'] },
       { zoomMin: 2 },
       { zoomMax: 51 },
