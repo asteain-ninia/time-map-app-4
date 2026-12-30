@@ -5,7 +5,8 @@ import { ADD_TOOL_KIND, parentSelection, PARENT_TOP_LEVEL, type AddProposal } fr
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { buildForest } from '../../domain/hierarchy/forest';
-import { asRingId, asVertexId } from '../../domain/ids';
+import { referencedVertexIds } from '../../domain/feature';
+import { asRingId, asVertexId, type VertexId } from '../../domain/ids';
 import { resolveFeatureWorldArea } from '../../domain/world-ring/feature-world-area';
 import { sameWorldLand, worldLandDeg2 } from '../../domain/world-ring/world-land';
 import { applyToEnd } from '../../test-support/apply-to-end';
@@ -80,6 +81,11 @@ function draw(root: DomainRoot, points: readonly LonLat[], parents = ['P'], pare
     return done.state;
   };
   return { result, choose, finish, save, keep };
+}
+
+function verticesIn(root: DomainRoot, id: string, year: number): readonly VertexId[] {
+  const found = featuresAt(root, Y(year)).find((f) => f.id === id);
+  return found?.kind === 'leaf' ? referencedVertexIds(found) : [];
 }
 
 function country(root: DomainRoot) {
@@ -227,6 +233,57 @@ describe('国の土地だけに州を描く（B743）', () => {
       expect(idAt(state, direct.id, c)).toBe(idAt(state, 'C', c));
     }
   });
+
+  const CUT_COAST: readonly LonLat[] = [[14.1, 4.2], [20, 26.9], [-3.9, 8], [-28.6, 13.6], [-14.9, -10.1], [5.5, -32.1], [13.9, -13.1]];
+  const CUT_POINTS: readonly LonLat[] = [[17.3, 23.3], [-28.6, 13.6], [5.5, -32.1]];
+
+  it('州が一つも無く 1 枚の面として見える国でも、最初の州の切り口の角を隣国・直轄領と共有する', () => {
+    const root = project([
+      hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
+      oneYear(face('D', { at: CUT_COAST }, [], [], { parent: 'P', directDomain: true })),
+      oneYear(face('Q', box(-50, -50, 50, 50), [{ at: CUT_COAST }])),
+    ]);
+    const tool = draw(root, CUT_POINTS);
+    expect(tool.result.current.defaultParentId).toBe(F('P'));
+    tool.choose('P');
+    const { state } = tool.finish();
+    expect(sameWorldLand(country(state), country(root))).toBe(true);
+    expect(sameWorldLand(landAt(state, 'Q')!, landAt(root, 'Q')!)).toBe(true);
+    expect(featuresAt(state, Y(1000)).filter((f) => f.kind === 'leaf' && f.directDomain).map((f) => f.id)).toEqual([F('D')]);
+    const known = new Set(root.histories.flatMap((h) => verticesIn(root, h.featureId, 1000)));
+    const cuts = verticesIn(state, 'Q', 1000).filter((id) => !known.has(id));
+    expect(cuts.length).toBeGreaterThan(0);
+    for (const id of cuts) for (const face of ['C', 'D']) expect(verticesIn(state, face, 1000)).toContain(id);
+  });
+
+  it.each<readonly [string, boolean, LonLat, LonLat, number]>([
+    ['隣国の境のうち切り口のある辺', false, [20, 26.9], [24, 32], 0],
+    ['国と隣国の境のうち切り口のある辺', true, [20, 26.9], [24, 32], 0],
+    ['国と隣国の境のうち切り口の無い辺', true, [-14.9, -10.1], [-20, -14], 1],
+  ])(
+    '%sが動く年の手前まで切り口の角を共有し、歴史の錨を余分に作らない', (_, countryMoves, from, to, sharedAfter) => {
+      const movedCoast = CUT_COAST.map((c): LonLat => (c.join() === from.join() ? to : c));
+      const over = (id: string, before: ReturnType<typeof face>, after: ReturnType<typeof face>) => hist(id, [
+        { year: 900, end: 1200, features: [before.feature], vertices: before.vertices },
+        { year: 1200, features: [after.feature], vertices: after.vertices },
+      ]);
+      const p = face('P', { at: CUT_COAST });
+      const root = project([
+        countryMoves ? over('P', p, face('P', { at: movedCoast })) : hist('P', [{ year: 900, features: [p.feature], vertices: p.vertices }]),
+        over('Q', face('Q', box(-50, -50, 50, 50), [{ at: CUT_COAST }]), face('Q', box(-50, -50, 50, 50), [{ at: movedCoast }])),
+      ]);
+      const tool = draw(root, CUT_POINTS);
+      tool.choose('P');
+      const { state } = tool.finish();
+      const added = (year: number) => verticesIn(state, 'Q', year).filter((id) => !verticesIn(root, 'Q', year).includes(id));
+      expect(added(900)).toEqual([]);
+      expect(added(1000)).toHaveLength(1);
+      for (const id of added(1000)) expect(verticesIn(state, 'C', 1000)).toContain(id);
+      expect(added(1199)).toEqual(added(1000));
+      expect(added(1200)).toEqual(added(1000).slice(0, sharedAfter));
+      expect(state.histories.find((h) => h.featureId === F('Q'))!.series.entries.map((e) => e.start.year)).toEqual([900, 1000, 1200]);
+      for (const year of [900, 1000, 1200]) expect(sameWorldLand(landAt(state, 'Q', year)!, landAt(root, 'Q', year)!)).toBe(true);
+    });
 
   it('州との重なりで州を残し、切り口の角が無くなったら、隣国の記録を変えない', () => {
     const notch: readonly LonLat[] = [[22, 40], [20, 30], [18, 40]];
