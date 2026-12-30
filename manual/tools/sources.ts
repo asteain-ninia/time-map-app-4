@@ -91,7 +91,11 @@ export function readTrackedDataset(ds: Extract<SourceDataset, { kind: 'tracked' 
  * データを読み込む。追跡しているものは `manual/data/` から読み込む。取得するものは保存先から読み込み、無ければ
  * 取得して保存する。いずれも SHA-256 を照合し、一致しなければ例外を投げる。
  */
-export async function ensureDataset(key: DatasetKey, cacheDir: string): Promise<Uint8Array> {
+export async function ensureDataset(
+  key: DatasetKey,
+  cacheDir: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<Uint8Array> {
   const ds: SourceDataset = DATASETS[key];
   if (ds.kind === 'tracked') return readTrackedDataset(ds);
   const path = join(cacheDir, ds.fileName);
@@ -99,7 +103,18 @@ export async function ensureDataset(key: DatasetKey, cacheDir: string): Promise<
   if (existsSync(path)) {
     bytes = readFileSync(path);
   } else {
-    const res = await fetch(ds.url);
+    let res: Response;
+    try {
+      res = await fetchFn(ds.url, { signal: AbortSignal.timeout(60_000) });
+    } catch (error) {
+      // 「fetch failed」だけでは、どの URL をなぜ取り寄せられなかったか分からない
+      // （2026-12-30、置き場に無い元データで録画が 5 分待って落ちた）。
+      const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : '';
+      const reason = error instanceof Error ? `${error.message}${cause}` : String(error);
+      throw new Error(
+        `${ds.url} を取り寄せられない（${reason}）。置き場 ${path} に同じ名前で置けば、取り寄せずに使える`,
+      );
+    }
     if (!res.ok) throw new Error(`${ds.url} を取り寄せられない（HTTP ${res.status}）`);
     bytes = new Uint8Array(await res.arrayBuffer());
     const got = sha256Hex(bytes);
