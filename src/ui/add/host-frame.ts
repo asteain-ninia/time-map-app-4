@@ -2,6 +2,7 @@
 import type { EquirectangularMeta } from '../../domain/basemap/index';
 import type { DrawPrimitive } from '../../render/map-renderer';
 import { buildBaseMapPrimitive, buildGridPrimitives, type GridStyle } from '../../render/grid-layer';
+import type { NameRelocationSession } from '../../render/name-pan-seat';
 import { buildFeaturePrimitivesWithVisible, DEFAULT_SCREEN_SIZES, type EvaluatedArea, type EvaluatedFeature, type LabelThresholds } from '../../render/feature-layer';
 import type { Camera, Viewport } from '../../render/camera';
 import type { PlacedName } from '../../render/name-placement';
@@ -97,6 +98,7 @@ export interface FrameInputs {
   /** 面情報の名前の置き方。無ければ、同じ大きさの名前を領土リングのまん中に描く。 */
   readonly placeAreaName: ((area: EvaluatedArea, minFontDeg: number) => PlacedName | null) | null;
   readonly measureLabel?: MeasureLabel;
+  readonly nameRelocations?: NameRelocationSession;
   /**
    * Graticule style (FR-13 / FR-109 間隔・色・不透明度). The composition root supplies
    * the live project setting so a panel change reflects in the draw (単一真実源, 教訓 5.29).
@@ -132,7 +134,8 @@ export interface ComposedFrame {
  * the committed-feature view-clip survivor count from the SAME pass. Pure, so the
  * layer ORDER, committed-feature inclusion, and the visible count are unit-testable
  * without a DOM / Canvas; the host below delegates to it on every paint. The
- * committed features go through U19's `buildFeaturePrimitivesWithVisible`
+ * If supplied, the explicit name-relocation session records this frame's seats.
+ * Committed features go through U19's `buildFeaturePrimitivesWithVisible`
  * (view-clip + LOD ON), so what draws — and the count published to the HB-14
  * observation hook — is exactly what U19's ONE clip pass decides (single truth
  * source, 教訓 5.29; no double O(n) feature work per frame, bughunt round-2).
@@ -165,6 +168,7 @@ export function composeFrameWithCount(inputs: FrameInputs): ComposedFrame {
       sizes: DEFAULT_SCREEN_SIZES,
       thresholds: inputs.thresholds,
       measureLabel: inputs.measureLabel,
+      ...(inputs.nameRelocations === undefined ? {} : { nameRelocations: inputs.nameRelocations }),
       ...(inputs.placeAreaName === null ? {} : { placeAreaName: inputs.placeAreaName }),
     });
     primitives.push(...built.primitives);

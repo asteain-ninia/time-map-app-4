@@ -77,6 +77,11 @@ function rasterize(rings: readonly (readonly PlanePoint[])[], grid: Grid): Uint8
   return land;
 }
 
+/** 名前の格子に、穴の中心標本が一つでも入るか。土地を塗るときと同じ偶奇規則・端の規則を使う。 */
+export function holeHasLandFieldCell(rings: readonly (readonly PlanePoint[])[], grid: Grid): boolean {
+  return rasterize(rings, grid).some(value => value !== 0);
+}
+
 /** 通常の土地は従来の偶奇塗り。一周の片では外周の内側だけから、周を合わせた穴を引く。 */
 function rasterizeParts(parts: readonly LandFieldPart[], grid: Grid): Uint8Array {
   const ordinary = parts.filter((part) => !part.holesMayOverhang).flatMap((part) => part.rings);

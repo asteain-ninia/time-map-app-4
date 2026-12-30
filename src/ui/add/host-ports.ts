@@ -19,6 +19,7 @@ import type { Camera, Viewport, ZoomRange } from '../../render/camera';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { GridStyle } from '../../render/grid-layer';
 import type { EvaluatedFeature, LabelThresholds } from '../../render/feature-layer';
+import { NameRelocationSession } from '../../render/name-pan-seat';
 import { NamePlanner } from '../../render/name-planner';
 import { initialCamera } from '../../render/vtransform';
 import { createHostBaseMap, type BaseMapInput, type DecodeBaseMapImage, type LoadPresetBaseMapImage } from './host-base-map';
@@ -289,6 +290,8 @@ export function createAddHostPorts(
     return () => clearTimeout(timer);
   };
   let cancelNameRepaint: (() => void) | null = null;
+  const nameRelocations = new NameRelocationSession();
+  let lastNamedFeatures: ReturnType<typeof options.committedFeatures> | undefined;
   const names = new NamePlanner({
     schedule: later,
     now: () => performance.now(),
@@ -319,6 +322,8 @@ export function createAddHostPorts(
     // is drawn (single truth source, 教訓 5.6). Capture it ONCE so the
     // visible-count hook below reports the SAME list the frame composes (no drift).
     const committed = options.committedFeatures();
+    // 年・地物・表示対象が変わると旧座の履歴を持ち出さない。パン・ズームでは同じ確定地物を使う。
+    if (lastNamedFeatures !== committed) { nameRelocations.clear(); lastNamedFeatures = committed; }
     const camera = renderer.getCamera();
     const viewport = renderer.getViewport();
     // Compose the frame (base → grid → COMMITTED features → overlay) for the
@@ -326,6 +331,7 @@ export function createAddHostPorts(
     // SAME compose pass (no second O(n) clip just for the hook, bughunt round-2).
     const editing = options.editPreviewActive();
     names.beginFrame();
+    nameRelocations.beginFrame();
     const { primitives, visibleCount } = composeFrameWithCount({
       baseImage: baseMap.baseImage,
       baseMeta: baseMap.baseMeta,
@@ -345,6 +351,7 @@ export function createAddHostPorts(
       viewport,
       thresholds: options.labelThresholds(),
       measureLabel: renderer.measureLabel,
+      nameRelocations,
       placeAreaName: options.fitNamesToArea()
         ? (area, minFontDeg) => names.placementOf({ id: area.id, shape: area.shape, name: area.label,
           ...(area.world === undefined ? {} : { world: area.world }) }, minFontDeg)
@@ -358,6 +365,7 @@ export function createAddHostPorts(
     // 頂点や面をドラッグしている間は、名前の計算を止めて操作を優先する。離したあとの描画で続きを
     // 進める。
     names.endFrame(editing);
+    nameRelocations.endFrame();
     // HB3-9 観測フック: summarise the frame ACTUALLY drawn (per-kind primitive counts +
     // the tool-overlay/preview count) so a behavioural E2E can assert handles appear on
     // selection, a tool draft shows a live preview, etc. Counted over the SAME array

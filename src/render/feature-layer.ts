@@ -28,8 +28,8 @@
 // - 単一の形状源（教訓 5.29）: 渡された `GeoMultiPolygon`（末端地物自身の形状であっても、
 //   U08 が導出した集約地物の和集合であっても同じ）を、塗り・外周線・ラベルの配置基準および占有
 //   率のすべてに使う。これにより、描画・当たり判定・ラベル位置がずれない。
-// - 純粋性（受け入れ基準 6）: すべての関数は純粋関数である。
-//   入力を変更せず、同じ入力から常に同じ描画要素を返す。
+// - 純粋性（受け入れ基準 6）: 地物と入力の値を変更しない。
+//   面名の移動履歴（B907）を明示的に渡す場合にだけ、直前の画面の配置を参照して次の配置を記録する。
 
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 import { isDrawableLineVertexCount } from '../domain/feature';
@@ -48,6 +48,7 @@ import {
   measureFixedLabel,
   wrappedHeightBoundPx,
   type MeasureLabel,
+  type MeasuredLabel,
 } from './label-extent';
 import type {
   DrawPrimitive,
@@ -60,7 +61,11 @@ import type {
   WorldShapeOutline,
 } from './map-renderer';
 import { nameColors } from './name-color';
-import { cappedName, namePlacementBounds, placedNamesOverlap, type PlacedName } from './name-placement';
+import { cappedName, namePlacementBounds, nameRelocationLand, placedNamesOverlap, type PlacedName } from './name-placement';
+import { glyphSeatFitsAt, mayHaveVisibleNameLand, nameFitsView, visibleGlyphSeat, visibleNameSeat, type NameBox } from './visible-area-name';
+import { glyphWidth, isBlankName } from './name-lines';
+import { fixedNameHalfVisible, placedNameHalfVisible } from './name-visibility';
+import { panNameSeat, type NameRelocationSession, type NameSeat } from './name-pan-seat';
 import { visibleLengthPx, visibleRingAreaPx, type WorldRect } from './visible-extent';
 import type { WorldPoint } from './vtransform';
 import { MAX_WRAP_REPLICAS, screenToWorld, toWorldPoint } from './vtransform';
@@ -604,6 +609,8 @@ export interface BuildOptions {
    * 描く。字が `minFontDeg`（度）に届かないときと、まだ決まっていないときは null を返す。
    */
   readonly placeAreaName?: (area: EvaluatedArea, minFontDeg: number) => PlacedName | null;
+  /** 地図ホストごとの直前の面名の移動履歴。省けば各画面を独立に組み立てる。 */
+  readonly nameRelocations?: NameRelocationSession;
 }
 
 /** 土地の形に合わせた名前の、字の大きさの下限と上限（CSS px）。下限より小さい名前は描かない。 */
@@ -647,9 +654,13 @@ function pointLabelOffsetPx(sizes: ScreenSizes): number {
   return sizes.pointRadiusPx + POINT_LABEL_GAP_PX;
 }
 
-function fixedName(text: string, opts: BuildOptions): Omit<LabelPrimitive, 'kind' | 'at'> {
+function fixedName(
+  text: string,
+  opts: BuildOptions,
+  measured: MeasuredLabel = (opts.measureLabel ?? measureFixedLabel)(text, opts.sizes.labelFontPx),
+): Omit<LabelPrimitive, 'kind' | 'at'> {
   const fontPx = opts.sizes.labelFontPx;
-  const { wrapped } = (opts.measureLabel ?? measureFixedLabel)(text, fontPx);
+  const { wrapped } = measured;
   return { text, fontPx, fill: LABEL_FILL, halo: LABEL_HALO, ...(wrapped && { wrapped }) };
 }
 
@@ -866,7 +877,7 @@ export function worldShapeOutline(area: WorldArea): WorldShapeOutline {
  * 1 つの名前にし、字の大きさだけで出すかどうかを決める。
  * `lod` が有効な場合は、位相を保ったまま先に頂点を簡略化する。
  */
-function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitive[] {
+function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions, visible: readonly EvaluatedFeature[]): DrawPrimitive[] {
   const useLod = opts.lod ?? true;
   const tol = useLod ? lodToleranceDeg(lodLevelForZoom(opts.camera.zoom)) : 0;
   // 一周する輪を持つ面の `pieces` は範囲だけに使う。簡略化で縮むと、画面の端の周を描き落とす。
@@ -893,11 +904,116 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
     const name = opts.placeAreaName(f, PLACED_NAME_MIN_FONT_PX / zoom);
     if (name !== null && name.fontDeg * zoom >= PLACED_NAME_MIN_FONT_PX) {
       const fontPx = Math.min(PLACED_NAME_MAX_FONT_PX, name.fontDeg * zoom);
+      const capped = cappedName(name, (name.fontDeg * zoom) / fontPx);
+      const view = viewportWorldRect(opts.camera, opts.viewport);
+      const boxAt = (px: number): NameBox => {
+        const halo = Math.max(2, px / 14);
+        return {
+          left: capped.extent.left * px - halo, right: capped.extent.right * px + halo,
+          top: capped.extent.top * px - halo, bottom: capped.extent.bottom * px + halo,
+        };
+      };
+      let drawFont = fontPx;
+      let at: WorldPoint | undefined;
+      const key = `fitted:${f.id}`;
+      const previous = opts.nameRelocations?.last(key, name, f.shape, f.world);
+      const fraction = previous === undefined ? 0.5 : 0.6;
+      if (!nameFitsView(capped.at, boxAt(fontPx), view, zoom) &&
+        mayHaveVisibleNameLand(f.shape, view) && !placedNameHalfVisible(capped, fontPx, view, zoom, fraction)) {
+        const occupiedMemo = new WeakMap<GeoRing, boolean>();
+        const occupied = (ring: GeoRing): boolean => {
+          const known = occupiedMemo.get(ring);
+          if (known !== undefined) return known;
+          const region = pointsRect(ring);
+          // 表示対象の地物の外接矩形が交われば、別の土地が入っていないとは断定しない。
+          const result = region === undefined || visible.some(other => other.id !== f.id && featureIntersectsViewport(other, region));
+          occupiedMemo.set(ring, result);
+          return result;
+        };
+        const landAt = (px: number) => nameRelocationLand(name, f.shape, f.world, zoom, px, occupied);
+        const glyphsAt = (px: number) => {
+          const halo = Math.max(2, px / 14);
+          return capped.glyphs.filter(g => !isBlankName(g.text)).map(g => {
+            const c = Math.abs(Math.cos(g.angle)), q = Math.abs(Math.sin(g.angle));
+            const w = (c * glyphWidth(g.text) + q) * px / 2 + halo;
+            const h = (q * glyphWidth(g.text) + c) * px / 2 + halo;
+            return { x: g.x * px, y: g.y * px, box: { left: -w, right: w, top: -h, bottom: h } };
+          });
+        };
+
+        let chosen: NameSeat | undefined;
+        // 直前の大きさが入る間は保つ。同じ場所で一割を超えて大きくできるときだけ育てる。
+        // 入らなくなった場所へ字を縮めて残さず、通常の探索へ任せる。
+        if (previous !== undefined) {
+          const fitsAtPrior = (px: number): boolean => {
+            if (!nameFitsView(previous.at, boxAt(px), view, zoom)) return false;
+            const land = landAt(px);
+            const same = previous.zoom === zoom && previous.fontPx === px && previous.drawnName === capped &&
+              previous.landShape === land.shape && previous.landWorld === land.world;
+            return same || glyphSeatFitsAt(previous.at, boxAt(px), glyphsAt(px), view, zoom, land.shape, land.world);
+          };
+          const oldSize = previous.fontPx;
+          if (oldSize <= fontPx && fitsAtPrior(oldSize)) {
+            chosen = { at: previous.at, fontPx: oldSize };
+            if (fontPx > oldSize * 1.1) {
+              let best = oldSize;
+              if (fitsAtPrior(fontPx)) best = fontPx;
+              else {
+                let high = fontPx;
+                for (let i = 0; i < 5; i += 1) {
+                  const px = (best + high) / 2;
+                  if (fitsAtPrior(px)) best = px;
+                  else high = px;
+                }
+              }
+              if (best > oldSize * 1.1) chosen = { at: previous.at, fontPx: best };
+            }
+          }
+        }
+        if (chosen === undefined || chosen.fontPx < fontPx) {
+          const land = landAt(fontPx);
+          const ordinary = panNameSeat(capped, land.shape, land.world, zoom, view, fontPx, searchView => {
+            let size = fontPx;
+            let seat = visibleNameSeat(capped.at, boxAt(fontPx), searchView, zoom, land.shape, land.world);
+            if (seat === undefined) {
+              seat = visibleGlyphSeat(capped.at, boxAt(fontPx), glyphsAt(fontPx), searchView, zoom, land.shape, land.world);
+            }
+            // 小さい文字のための探索も、各サイズで太く見える穴を戻してから行う。
+            if (seat === undefined && fontPx > PLACED_NAME_MIN_FONT_PX) {
+              const min = PLACED_NAME_MIN_FONT_PX;
+              const minLand = landAt(min);
+              seat = visibleNameSeat(capped.at, boxAt(min), searchView, zoom, minLand.shape, minLand.world);
+              if (seat !== undefined) {
+                size = min;
+                let high = fontPx;
+                for (let i = 0; i < 5; i += 1) {
+                  const px = (size + high) / 2;
+                  const trialLand = landAt(px);
+                  const candidate = visibleNameSeat(capped.at, boxAt(px), searchView, zoom, trialLand.shape, trialLand.world);
+                  if (candidate === undefined) high = px;
+                  else { seat = candidate; size = px; }
+                }
+              }
+            }
+            return seat === undefined ? undefined : { at: seat, fontPx: size };
+          });
+          // 名前が大きくなり始めたら、同じ座の履歴で小ささを固定しない。
+          if (ordinary !== undefined && (chosen === undefined || ordinary.fontPx > chosen.fontPx * 1.25)) chosen = ordinary;
+        }
+        at = chosen?.at;
+        drawFont = chosen?.fontPx ?? fontPx;
+        if (chosen !== undefined && opts.nameRelocations !== undefined) {
+          const land = landAt(chosen.fontPx);
+          opts.nameRelocations.keep(key, { ...chosen, name, shape: f.shape, ...(f.world === undefined ? {} : { world: f.world }),
+            zoom, drawnName: capped, landShape: land.shape, ...(land.world === undefined ? {} : { landWorld: land.world }) });
+        }
+      }
       out.push({
         kind: 'placedName',
-        name: cappedName(name, (name.fontDeg * zoom) / fontPx),
+        name: capped,
+        ...(at === undefined ? {} : { at }),
         uncapped: name,
-        fontPx,
+        fontPx: drawFont,
         ...nameColors(color, f.style.stroke),
       } satisfies PlacedNamePrimitive);
     }
@@ -909,10 +1025,33 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
       const territory = piece[0];
       if (territory === undefined || territory.length < 3) continue;
       if (areaRingLabelVisible(territory, opts.camera, opts.viewport, opts.thresholds)) {
+        const preferred = world?.labelAt[i] ?? ringCentroid(territory);
+        const measured = (opts.measureLabel ?? measureFixedLabel)(f.label, opts.sizes.labelFontPx);
+        const name = fixedName(f.label, opts, measured);
+        const { zoom } = opts.camera;
+        const view = viewportWorldRect(opts.camera, opts.viewport);
+        const width = measured.widthPx / 2;
+        const height = (name.wrapped?.heightPx ?? name.fontPx) / 2;
+        const halo = Math.max(2, name.fontPx / 5);
+        const box: NameBox = { left: -width - halo, right: width + halo, top: -height - halo, bottom: height + halo };
+        const worldPiece = f.world?.[i];
+        const key = `fixed:${f.id}:${i}`;
+        const previous = opts.nameRelocations?.last(key, f.label, f.shape, f.world);
+        const land = [piece];
+        const landWorld = worldPiece === undefined ? undefined : [worldPiece];
+        let at = preferred;
+        if (!nameFitsView(preferred, box, view, zoom) && !fixedNameHalfVisible(preferred, measured, name.fontPx, view, zoom, previous === undefined ? 0.5 : 0.6)) {
+          const prior = previous !== undefined && glyphSeatFitsAt(previous.at, box, [{ x:0,y:0,box }], view, zoom, land, landWorld)
+            ? previous.at : undefined;
+          const chosen = prior ?? visibleNameSeat(preferred, box, view, zoom, land, landWorld);
+          at = chosen ?? preferred;
+          if (chosen !== undefined) opts.nameRelocations?.keep(key, { at:chosen, fontPx:name.fontPx, name:f.label, shape:f.shape,
+            ...(f.world === undefined ? {} : { world:f.world }), zoom, landShape:land, ...(landWorld === undefined ? {} : { landWorld }) });
+        }
         out.push({
           kind: 'label',
-          at: world?.labelAt[i] ?? ringCentroid(territory),
-          ...fixedName(f.label, opts),
+          at,
+          ...name,
           align: 'center',
           baseline: 'middle',
         } satisfies LabelPrimitive);
@@ -1012,7 +1151,7 @@ function nameReachesViewport(
  * 点情報が面情報の上に描画される（教訓 5.14 を描画順へ適用）。
  * `clip` が有効な場合は描画要素を作る前に表示領域外の地物を除外する（教訓 5.3、
  * 操作対象は表示状態に限定）。テストハーネスは `clip` と `lod` を切り替えて処理コストを計測する
- * （受け入れ基準 5）。純粋関数であり、入力配列と各地物を変更しない（受け入れ基準 6）。
+ * （受け入れ基準 5）。入力配列と各地物は変更しない（受け入れ基準 6）。面名の履歴は明示的なセッションのみ。
  */
 export function buildFeaturePrimitives(
   features: readonly EvaluatedFeature[],
@@ -1092,7 +1231,7 @@ export function buildFeaturePrimitivesWithVisible(
   };
 
   for (const f of visible) {
-    if (f.kind === 'area') emit(buildAreaPrimitives(f, opts), f.selectionRole);
+    if (f.kind === 'area') emit(buildAreaPrimitives(f, opts, visible), f.selectionRole);
   }
   for (const f of visible) {
     if (f.kind === 'line') emit(buildLinePrimitives(f, opts));

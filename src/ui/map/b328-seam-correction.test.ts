@@ -5,6 +5,7 @@ import { createBasicAttributes } from '../../domain/attributes';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
+import { serialize } from '../../domain/persistence/serialize';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { developedRing } from '../../domain/world-ring/world-ring';
 import { DrawnLeafCache, resolveDrawnArea } from '../../domain/world-ring/feature-world-area';
@@ -13,7 +14,7 @@ import * as joins from '../../domain/world-ring/join-display-seams';
 import { box, circle, N, face, oneYear, type LonLat } from '../fixtures-world-circling';
 import { project, hist, Y, F } from '../fixtures-vanish-shape';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
-import { leafAtPoint, leafShapeAt, leafTargetShapeAt } from '../live-lookup';
+import { leafAtPoint, leafShapeAt, leafTargetShapeAt, verticesAt } from '../live-lookup';
 import { buildCommittedFeatures } from './committed-features';
 import { drawnAreaAt } from './live-hit-test';
 import { featureAreaKm2At } from '../property/derived-values';
@@ -187,4 +188,56 @@ it('一周輪と普通の飛び地の混在も、表示・当たり・強調・�
     }
     expect(spy).toHaveBeenCalledTimes(1);
   } finally {spy.mockRestore();}
+});
+
+it('B1286: 共有頂点を同じ座標の別の体で持つ隣の錨をまたいでも、表示用の面を計算し直さない', () => {
+  const a = piece();
+  const b = face('B', box(160, -10, 180, 0));
+  const clone = b.vertices.map(v => createVertex(v.id, { ...v.coordinate }));
+  const root = project([oneYear(a), hist('B', [
+    { year: 1000, features: [b.feature], vertices: b.vertices },
+    { year: 1500, features: [{ ...b.feature, attributes: { ...b.feature.attributes, name: '隣の新しい名' } }], vertices: clone },
+  ])]);
+  const id = asVertexId('v180/0');
+  const firstVertex = verticesAt(root, Y(1000)).byId.get(id);
+  const secondVertex = verticesAt(root, Y(1500)).byId.get(id);
+  expect(firstVertex).toBeDefined();
+  expect(secondVertex).toBeDefined();
+  expect(firstVertex).not.toBe(secondVertex);
+  expect(firstVertex!.coordinate).toEqual(secondVertex!.coordinate);
+  const before = serialize(root);
+  const rawArea = multiPolygonAreaKm2(resolveLeafShape(a.feature.shape, createVertexStore(a.vertices))!, geo);
+  const spy = vi.spyOn(joins, 'joinDisplaySeams');
+  try {
+    const first = shapeOf(root, 1000);
+    for (const year of [1000, 1500, 1100, 1501, 1101, 1502, 1102, 1503]) {
+      expect(shapeOf(root, year)).toEqual(first);
+      expect(leafAtPoint(root, Y(year), point)).toBe(F('A'));
+      expect(leafTargetShapeAt(root, Y(year), F('A'))).toHaveLength(1);
+      expect(leafShapeAt(root, Y(year), F('A'))).toHaveLength(2);
+      expect(featureAreaKm2At(root, Y(year), F('A'), geo)).toBe(rawArea);
+    }
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(serialize(root)).toEqual(before);
+  } finally { spy.mockRestore(); }
+});
+
+it('B1286: 同じ頂点の体は再利用し、座標の実差と欠けた頂点は別の答えになる', () => {
+  const f = piece();
+  const cache = new DrawnLeafCache();
+  const store = createVertexStore(f.vertices);
+  const first = cache.resolve(f.feature.shape, store);
+  const clone = f.vertices.map(v => createVertex(v.id, { ...v.coordinate }));
+  expect(cache.resolve(f.feature.shape, createVertexStore(clone))).toBe(first);
+  const id = f.vertices.find(v => v.coordinate.lon === 180)!.id;
+  const changed = clone.map(v => v.id === id ? createVertex(id, { ...v.coordinate, lon: 179 }) : v);
+  const result = cache.resolve(f.feature.shape, createVertexStore(changed));
+  expect(result).not.toBe(first);
+  expect(result).toEqual(new DrawnLeafCache().resolve(f.feature.shape, createVertexStore(changed)));
+  const missing = createVertexStore(clone.filter(v => v.id !== id));
+  expect(cache.resolve(f.feature.shape, missing)).toEqual(new DrawnLeafCache().resolve(f.feature.shape, missing));
+  expect(cache.resolve(f.feature.shape, createVertexStore(clone))).toEqual(first);
+  const seam = clone.map(v => v.id === id ? createVertex(id, { ...v.coordinate, lon: -180 }) : v);
+  expect(cache.resolve(f.feature.shape, createVertexStore(seam))).toEqual(new DrawnLeafCache().resolve(f.feature.shape, createVertexStore(seam)));
+  expect(cache.resolve(f.feature.shape, createVertexStore(clone))).toEqual(first);
 });
