@@ -66,6 +66,7 @@ export function endedTogetherLines(root: DomainRoot, ended: readonly EndedWithPa
 
 /** 下位領域を残すか、同じ年に終わらせるかの選択肢の値。 */
 export const END_CHILDREN_CHOICE = { Keep: 'keep', Together: 'together' } as const;
+export type EndChildrenChoice = (typeof END_CHILDREN_CHOICE)[keyof typeof END_CHILDREN_CHOICE];
 
 /** 選んだ値を、操作に渡す真偽にする。選択肢を出していなければ undefined（今の終わりと同じにする）。 */
 export function endsWithChildrenOf(choice: string | undefined): boolean | undefined {
