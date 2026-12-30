@@ -6,7 +6,7 @@ import { existenceDiff, existenceIndexOf } from '../../domain/hierarchy/existenc
 import { featuresEqual, type DomainProject, type FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import { normalize, type Normalized } from '../../domain/time/normalized';
-import type { TimePoint } from '../../domain/time/time-point';
+import type { TimePoint, TimeValue } from '../../domain/time/time-point';
 import { verticesEqual } from '../../domain/vertex';
 import { formatTimePoint } from '../timeline/time-display';
 import { REPARENT_STRINGS } from './strings';
@@ -38,7 +38,7 @@ function ownerRecord(entry: AnchorEntry, owner: FeatureId): Feature | undefined 
   return entry.anchor.snapshot.features.find(f => f.id === owner);
 }
 
-function sameTime(a: TimePoint | null, b: TimePoint | null, calendar: Calendar): boolean {
+function sameTime(a: TimeValue | null, b: TimeValue | null, calendar: Calendar): boolean {
   if (a === null || b === null) return a === b;
   return a.granularity === b.granularity && normalize(a,calendar) === normalize(b,calendar);
 }

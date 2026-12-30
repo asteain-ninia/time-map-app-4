@@ -65,7 +65,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import { hasGapAfter, resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
+import { endTime, hasGapAfter, resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { PaletteThemeId } from '../../domain/coloring';
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
@@ -1074,7 +1074,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     if (anchorIntervalDispatch === undefined || targetFeatureId === null || entry === undefined || entry.end === null) return undefined;
     if (i < entries.length - 1 && !hasGapAfter(entries, i, calendar)) return undefined;
     if (!entry.anchor.snapshot.features.some((f) => f.id === targetFeatureId && f.kind === FEATURE_KIND.Aggregate)) return undefined;
-    const intent = buildSetEndIntent(targetFeatureId, entry.anchor.id, entry.end);
+    const intent = buildSetEndIntent(targetFeatureId, entry.anchor.id, endTime(entry.end));
     return () => {
       setMessage(null);
       anchorIntervalDispatch.dispatchPropertySave([intent], { onRefused: setMessage });

@@ -54,7 +54,7 @@ import {
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare, intervalsOverlap, isWithin, sortUniqueTimes } from '../time/normalized';
-import type { TimePoint } from '../time/time-point';
+import type { TimePoint, TimeValue } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import { defaultDirectDomainName } from './direct-domain';
@@ -641,7 +641,7 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   const subCandidates = sortUniqueTimes([...candidates, ...reusedChangeStarts], calendar);
   const notBefore = options.notBefore;
   const within = options.within;
-  const overlapsWithin = (start: TimePoint, end: TimePoint | null): boolean =>
+  const overlapsWithin = (start: TimeValue, end: TimeValue | null): boolean =>
     within === undefined ||
     within.some((iv) => intervalsOverlap(start, end, iv.start, iv.end, calendar));
   const inScope = (entry: AnchorEntry): boolean =>

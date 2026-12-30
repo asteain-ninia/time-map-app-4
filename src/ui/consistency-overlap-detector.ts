@@ -16,7 +16,7 @@ import { sameRecordedShape } from '../domain/shape-record';
 import { featuresEqual, type FeatureHistory } from '../domain/persistence/serialize';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
 import type { Anchor } from '../domain/anchor';
-import { effectiveEnd, resolveAt } from '../domain/anchor-series';
+import { effectiveEnd, resolveAt, endTime } from '../domain/anchor-series';
 import type { TimeInterval } from '../domain/affiliation/series-intervals';
 import { displayedFeatureAt, existingFeaturesAt, existingRootSliceAt, verticesAt } from './live-lookup';
 import {
@@ -514,14 +514,14 @@ function quietSliceTest(
   for (const history of result.histories) {
     for (const entry of history.series.entries) {
       add(entry.start, history);
-      if (entry.end !== null) add(entry.end, history);
+      if (entry.end !== null) add(endTime(entry.end), history);
     }
     // 書き換えた履歴の確定済みの側の境目でも、形の変わった面の顔ぶれが変わりうる（`laterSlices` の注記）。
     const prior = priorById.get(history.featureId);
     if (prior === undefined || prior === history) continue;
     for (const entry of prior.series.entries) {
       add(entry.start, history);
-      if (entry.end !== null) add(entry.end, history);
+      if (entry.end !== null) add(endTime(entry.end), history);
     }
   }
   const endedEdges = new Set<number>();

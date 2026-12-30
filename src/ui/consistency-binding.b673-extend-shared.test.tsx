@@ -33,7 +33,7 @@ import {
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { compare as compareTime } from '../domain/time/normalized';
-import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay, type TimePoint, type TimeValue } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 import { createLiveKnifeBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
@@ -50,7 +50,7 @@ const COLOR = createColorInfo(false, '#111111', '#222222', '#333333');
 type When = number | TimePoint;
 const Y = (when: When): TimePoint => (typeof when === 'number' ? timePointYear(when) : when);
 const c = createCoordinate;
-const text = (t: TimePoint | null): string => {
+const text = (t: TimeValue | null): string => {
   if (t === null) return '∞';
   if (t.granularity === 'year') return String(t.year);
   const month = `${String(t.year)}/${String(t.month)}`;

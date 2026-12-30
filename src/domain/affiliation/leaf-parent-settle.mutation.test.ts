@@ -1,6 +1,7 @@
 // 存続期間の編集の後処理（leaf-parent-settle）の変異検査で生き残った分岐を検出するテスト。
 // 編集前後の記録を直接渡し、作り替え・拒否の条件・名前の引き方を確認する。
 import { describe, expect, it } from 'vitest';
+import type { AnchorEntry } from '../anchor-series';
 import { createBasicAttributes } from '../attributes';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
 import { FEATURE_KIND, type Feature } from '../feature';
@@ -21,7 +22,7 @@ function entry(
   vertices: Parameters<typeof anchorOf>[2],
   end: number | null = null,
   anchorId?: string,
-) {
+): AnchorEntry {
   return {
     anchor: anchorOf(anchorId ?? `anchor-${id}-${year}`, features, vertices),
     start: y(year),

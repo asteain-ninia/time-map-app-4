@@ -27,7 +27,7 @@ import { effectiveParentId } from '../../src/domain/hierarchy/effective-parent';
 import type { FeatureId, VertexId } from '../../src/domain/ids';
 import { manifestToProject, type DomainProject } from '../../src/domain/persistence/index';
 import { RING_KIND } from '../../src/domain/ring';
-import type { TimePoint } from '../../src/domain/time/time-point';
+import type { TimePoint, TimeValue } from '../../src/domain/time/time-point';
 import { loadTmapBytes } from '../../src/shell/io/load';
 import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
 import { RAIL_STRINGS } from '../../src/ui/timeline/rail-strings';
@@ -302,7 +302,7 @@ export function featureAtTime(project: DomainProject, at: When, id: string): Fea
 }
 
 /** 年だけの歴上点は年の数、月日のある歴上点は「1889年11月2日」。 */
-function spanEnd(at: TimePoint): number | string {
+function spanEnd(at: TimeValue): number | string {
   return at.granularity === 'year' ? at.year : formatTimePoint(at);
 }
 

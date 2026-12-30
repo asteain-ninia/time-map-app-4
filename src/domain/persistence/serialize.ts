@@ -66,7 +66,7 @@ import {
   type Ring,
   type Shape,
 } from '../ring';
-import type { TimePoint } from '../time/time-point';
+import type { TimePoint, TimeValue } from '../time/time-point';
 import type { SnapMark } from '../snap-mark';
 import type { FeatureOrigin } from '../feature-origin';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
@@ -292,7 +292,7 @@ function serializeFeature(feature: Feature): PersistedFeature {
   }
 }
 
-function serializeTimePoint(tp: TimePoint): PersistedTimePoint {
+function serializeTimePoint(tp: TimeValue): PersistedTimePoint {
   switch (tp.granularity) {
     case 'year':
       return { granularity: 'year', year: tp.year };
@@ -616,7 +616,7 @@ export function manifestToProject(manifest: Manifest): DomainProject {
 // round-trip equality (for tests / callers; structural value equality)
 // ============================================================================
 
-function timePointsEqual(a: TimePoint, b: TimePoint): boolean {
+function timePointsEqual(a: TimeValue, b: TimeValue): boolean {
   if (a.granularity !== b.granularity) return false;
   if (a.year !== b.year) return false;
   if (a.granularity === 'year') return true;
@@ -627,7 +627,7 @@ function timePointsEqual(a: TimePoint, b: TimePoint): boolean {
   return a.day === (b as { day: number }).day;
 }
 
-function endsEqual(a: TimePoint | null, b: TimePoint | null): boolean {
+function endsEqual(a: TimeValue | null, b: TimeValue | null): boolean {
   if (a === null || b === null) return a === b;
   return timePointsEqual(a, b);
 }

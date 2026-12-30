@@ -37,7 +37,7 @@
 // 区間の形（`existenceIntervals`）は断面の形と同じ決まりを、記録の区間の上で解く。どの年で引いても、断面の形と
 // 同じ答えになる（`existence.test.ts` の性質テスト）。純粋。
 
-import { effectiveEnd, endMarked, endsWithChildren, resolveAt, withEntryEnd } from '../anchor-series';
+import { effectiveEnd, endsWithChildren, endTime, resolveAt, withEntryEnd, type AnchorEntry } from '../anchor-series';
 import {
   changedHistories,
   endsBefore,
@@ -120,7 +120,7 @@ export function withoutEndingChildren(histories: readonly FeatureHistory[]): rea
   if (plain === undefined) {
     plain = histories.map((h) => markedHistories.get(h) !== true ? h : {
       ...h,
-      series: { entries: h.series.entries.map((e) => (e.end === null ? e : withEntryEnd(e, endMarked(e.end, false)))) },
+      series: { entries: h.series.entries.map((e) => (e.end === null ? e : withEntryEnd(e, endTime(e.end)))) },
     });
     withoutEndMarks.set(histories, plain);
   }
@@ -521,11 +521,12 @@ function historySpans(h: FeatureHistory, calendar: Calendar): HistorySpans {
     const end = effectiveEnd(entries, i, calendar);
     if (end !== null && compare(entry.start, end, calendar) >= 0) continue;
     const interval: TimeInterval = { start: entry.start, end };
+    // 印は、終わる系列の持ち主だけのもの（同じ歴史の錨に載るほかの地物は、時刻だけを共にする）。
     const ending = endsWithChildren(entry.end) && end !== null && compare(entry.end!, end, calendar) === 0;
     for (const f of entry.anchor.snapshot.features) {
       const parentId = parentOf(f);
       const directDomainOf = isDirectDomainLeaf(f) ? parentId : undefined;
-      records.push({ featureId: f.id, span: { interval, kind: f.kind, parentId, directDomainOf, endsWithChildren: ending } });
+      records.push({ featureId: f.id, span: { interval, kind: f.kind, parentId, directDomainOf, endsWithChildren: ending && f.id === h.featureId } });
     }
   }
   const made: HistorySpans = { calendar, records };
@@ -720,8 +721,28 @@ export function endedWithParentDiff(
 }
 
 /** 地物 `id` が下位領域も一緒に終わらせる区間（決まり 6。終わる年から、自分が戻る年まで）。 */
-export function endingChildrenIntervals(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
+function endingChildrenIntervals(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
   return endedWithParentOf(index)?.ending.get(id) ?? NO_INTERVALS;
+}
+
+/**
+ * 中身が同じで途切れずに続く歴史の錨 `entry` を、1 つ古い錨 `older` へまとめてよいかの判定。印がどの記録にも無ければ
+ * undefined（まとめて変わるものは無い）。
+ *
+ * 上位領域が下位領域ごと終わったままの年に始まる錨は、その年から戻るという記録になる（決まり 6）。まとめると、上位領域が
+ * 戻る年まで終わったままになり、その地物の下位領域や、その地物に付いた印の効きも変わる。それ以外の錨は、まとめても
+ * どの地物の {@link EndedWithParent} も変わらないので、続けて何本まとめても同じ索引で答えられる。
+ */
+export function joinableAnchors(
+  histories: readonly FeatureHistory[], calendar: Calendar,
+): ((older: AnchorEntry, entry: AnchorEntry) => boolean) | undefined {
+  if (!hasEndWithChildren(histories)) return undefined;
+  return (older, entry) => !entry.anchor.snapshot.features.some((f) => {
+    const parentId = parentOf(f);
+    return parentId !== undefined && endingChildrenIntervals(existenceIndexOf(histories, calendar), parentId).some(({ start, end }) =>
+      compare(start, older.start, calendar) > 0 && compare(start, entry.start, calendar) <= 0 &&
+      (end === null || compare(end, entry.start, calendar) > 0));
+  });
 }
 
 function endedWithParentOf(index: ExistenceIndex): EndedWithParent | undefined {

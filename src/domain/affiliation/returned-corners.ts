@@ -6,7 +6,7 @@
 // 分けるのは食い違う年だけで、隣と同じ位置に居る頂点と年は共有のまま残す。純粋。
 
 import { createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, endTime, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import { repointThroughRemap } from '../editing/vertex-repoint';
 import { referencedVertexIds } from '../feature';
 import { quantizedEqual } from '../geometry/index';
@@ -64,7 +64,7 @@ export function separateReturnedCorners(
   const times = [
     ...boundariesOf([...returned.values()].flat()),
     ...involved.flatMap((h) => [
-      ...boundariesOf(h.series.entries.map((e) => ({ start: e.start, end: e.end }))),
+      ...boundariesOf(h.series.entries.map((e) => ({ start: e.start, end: endTime(e.end) }))),
       ...boundariesOf(existenceIntervals(index, h.featureId)),
     ]),
   ].sort((a, b) => compare(a, b, calendar)).filter((t, i, all) => i === 0 || compare(all[i - 1]!, t, calendar) !== 0);

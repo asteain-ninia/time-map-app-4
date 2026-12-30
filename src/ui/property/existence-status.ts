@@ -214,7 +214,7 @@ export function anchorDeleteOutcomeAcross(
     // 消す錨そのものに打たれていた終わり（次の錨で区切られていただけなら null）。
     const ownEnd = ownEntries.find((e) => compare(e.start, deletedStart, calendar) === 0)?.end ?? null;
     const kept =
-      ownEnd !== null && now.endsAt !== null && compare(ownEnd, now.endsAt, calendar) === 0 ? ownEnd : null;
+      ownEnd !== null && now.endsAt !== null && compare(ownEnd, now.endsAt, calendar) === 0 ? now.endsAt : null;
     const older = ownEntries.filter((e) => compare(e.start, deletedStart, calendar) < 0).at(-1);
     const staysAggregate =
       older?.anchor.snapshot.features.find((f) => f.id === featureId)?.kind === FEATURE_KIND.Leaf &&

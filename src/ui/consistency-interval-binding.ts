@@ -34,6 +34,7 @@ import {
   normalizeSeries,
   resolveAt,
   withEntrySnapshot,
+  endTime,
 } from '../domain/anchor-series';
 import type {
   AnchorIntervalEditIntent,
@@ -406,8 +407,9 @@ export function anchorIntervalUndoLabelTime(
   if (compareTime(entry.end, intent.newEnd, calendar) >= 0) return undefined;
   const record = entry.anchor.snapshot.features.find((f) => f.id === intent.featureId);
   if (record === undefined) return undefined;
-  if (record.kind === FEATURE_KIND.Leaf) return entry.end;
-  const windowEnd = effectiveEnd(entries, index, calendar) ?? entry.end;
+  const endedAt = endTime(entry.end);
+  if (record.kind === FEATURE_KIND.Leaf) return endedAt;
+  const windowEnd = effectiveEnd(entries, index, calendar) ?? endedAt;
   if (compareTime(entry.start, windowEnd, calendar) >= 0) return undefined;
   for (const iv of existenceIntervals(liveExistenceIndex(root, calendar), intent.featureId)) {
     const overlaps =
@@ -419,8 +421,8 @@ export function anchorIntervalUndoLabelTime(
   // 終了時点より後に始まるなら、元の終了時点の記録は延ばしたこの錨なので、そこで取得する
   // （存在しなければ名前は取得できず、枠には操作名だけを表示する）。
   const next = entries[index + 1];
-  return next === undefined || compareTime(next.start, entry.end, calendar) > 0
-    ? entry.end
+  return next === undefined || compareTime(next.start, endedAt, calendar) > 0
+    ? endedAt
     : undefined;
 }
 

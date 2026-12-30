@@ -8,7 +8,7 @@
 // 作り、選んでいるほうの材料を板に出す（「戻らない上位領域」も選んだ所属で数える）。
 // 材料が 1 つも無ければ null（通常の操作で毎回止めない）。
 
-import { effectiveEnd, type AnchorEntry } from '../../domain/anchor-series';
+import { effectiveEnd, endTime, type AnchorEntry } from '../../domain/anchor-series';
 import {
   intersectIntervals,
   mergeIntervals,
@@ -46,7 +46,7 @@ export function extendedIntervalOf(
   // 終わりを外しても、次の記録の始まりまでしか効かない。
   const end = newEnd ?? entries[index + 1]?.start ?? null;
   if (end !== null && compare(end, entry.end, calendar) <= 0) return null;
-  return { start: entry.end, end };
+  return { start: endTime(entry.end), end };
 }
 
 function selfOf(entry: AnchorEntry, featureId: FeatureId): Feature | undefined {
