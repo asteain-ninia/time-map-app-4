@@ -28,7 +28,7 @@ import { MergeLaterShapeError } from '../merge/later-shape-refusal';
 import { directDomainTargetRuns, planMergeDirectDomain, type MergeDirectDomainPlan } from '../merge/result-direct-domain';
 import { planMergeResultSeries, shapeKey, type MergeSeriesPlan, type MergeSeriesRemap } from '../merge/result-series';
 import { mergeAggregateResultEndAt, type MergeLaterPlan, type MergeTargetFate } from '../merge/later-anchors';
-import { markResultEndsWithChildren, planMergeEndWithChildren } from '../merge/end-with-children';
+import { endWrittenChildren, markResultEndsWithChildren, planMergeEndWithChildren } from '../merge/end-with-children';
 import { dropParentsVacatedByMerge, moveMergeRecords } from '../merge/moved-records';
 import {
   cutDirectDomainsOf,
@@ -360,7 +360,7 @@ export function applyMergeProposal(
   // 結果地物を指すため除かれない。存在しなくなる区間の外（時間的飛び地を挟んで戻る年）の直轄領は残る。
   histories = cutDirectDomainsOfMergeEndingTargets(root.histories, histories, later.fates, calendar);
   // 結果地物と一緒に終わる直轄領のうち、結果地物の下へ移らないもの。終わったままの間の土地は、結果地物の直轄領が持つ。
-  for (const { featureId, fromId, ended } of ending?.children ?? []) {
+  for (const { featureId, fromId, ended } of ending?.marked?.children ?? []) {
     histories = cutDirectDomainWithin(histories, featureId, fromId, [ended], calendar);
   }
 
@@ -542,7 +542,8 @@ export function applyMergeProposal(
     }
   }
 
-  if (ending !== undefined) histories = markResultEndsWithChildren(histories, snapshot.resultFeatureId, ending, calendar);
+  if (ending !== undefined) histories = endWrittenChildren(histories, ending, calendar);
+  if (ending?.marked !== undefined) histories = markResultEndsWithChildren(histories, snapshot.resultFeatureId, ending.marked, calendar);
 
   // 9. **結果地物の下へ移った直轄領の名前・色を、結果地物に揃える**（B303 の残り）。合体した年に消える地物の
   // 直轄領だったものは印を持ったまま結果地物の下へ移る（手順 0c・2）が、名前・色は元の上位領域のまま残り、

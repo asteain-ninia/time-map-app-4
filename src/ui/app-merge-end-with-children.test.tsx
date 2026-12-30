@@ -88,10 +88,21 @@ describe('下位領域ごと終わる予定の国を結合する確認の画面�
     expect(projectsEqual(app.store.getState().domain, before)).toBe(true);
   });
 
-  it('結合する相手が終わらない国なら、選択を出さない', async () => {
+  it('結合する相手が終わらない国でも選べる。終わる州と外れる土地を言い、選ぶと 1500 年で終わる。元に戻せる', async () => {
     const app = await open(world(undefined));
-    expect(app.has('merge-end-children')).toBe(false);
-    expect(namesAt(await confirm(app), 1500)).toContain('北州');
+    const before = app.store.getState().domain;
+    const text = app.text('merge-end-children');
+    expect(text).toContain('下位領域 2 件（北州・北国 直轄領）と一緒に1500年で終了する予定です。');
+    expect(text).toContain('終わらせる場合は、下位領域それぞれの終了年が1500年になります。');
+    expect(text).toContain('直轄領「北国 直轄領」だった土地は、1500年に結合後の地物の直轄領から外れます。');
+    expect(screen.getByTestId('merge-end-children-keep')).toBeChecked();
+    await app.click('merge-end-children-together');
+    const after = await confirm(app);
+    expect(namesAt(after, 1499)).toEqual(expect.arrayContaining(['北州', '南州']));
+    expect(namesAt(after, 1500)).toHaveLength(2);
+    expect(namesAt(after, 1500)).toContain('南州');
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(projectsEqual(app.store.getState().domain, before)).toBe(true);
   });
 
   it('重なりの解決をやめて開き直すと前に選んだままで、解決すると予定どおり終わる', async () => {

@@ -1,22 +1,26 @@
 // 下位領域ごと終わる予定の主体（`hierarchy/existence.ts` の決まり 6）を、その終わりより古い年に合体（結合）するとき、下位領域も
 // 予定どおり終わらせる計画（B730）。確定と結合のダイアログが同じ計画を使う。純粋。
 //
-// 州には終わりを書かず、結果地物の終わりに下位領域ごと終わる印を付ける。所属の付け替えは州の歴史の錨を終わりの年で割るが、
-// 後ろ側は「終わった後の記録」と読まれて州が戻るので、`affiliation/ended-records.ts` の `keepEndedRecords` が前の錨へ
-// つなぎ直す。終わりの年以後に始まっていた歴史の錨は、主体を指したまま残す。
+// 終わらせ方は主体ごとに 2 通りある。
+// - **印**（{@link MergeEndWithChildren.marked}）: 結果地物が主体の終わりの年に終わるなら、結果地物の終わりに下位領域ごと終わる印を
+//   付ける。下位領域には終わりを書かないので、結果地物の終わりを外せば下位領域も続く。所属の付け替えは州の歴史の錨を終わりの
+//   年で割るが、後ろ側は「終わった後の記録」と読まれて州が戻るので、`affiliation/ended-records.ts` の `keepEndedRecords` が前の
+//   錨へつなぎ直す。
+// - **下位領域の終わり**（{@link MergeEndWithChildren.written}）: 結果地物の終わりでは表せないとき、下位領域のそれぞれに終わりを
+//   書く。結果地物がその年に終わらない形と、終わりの年まで続く直轄領の土地が 2 つ以上あり、その全部が同じ年まで一緒に終わった
+//   ままではない形（合わせた 1 つの直轄領では、一部だけを残したり戻したりできない）。その年より前に連合と一緒に終わる予定の
+//   主体が入っている形も同じ（予定が違うのに、印ではその下位領域まで終わる）。
 //
-// 結果地物の終わりは 1 つなので、次の形は表せない（計画は undefined）。
-// - 結果地物が、印のある主体の終わりの年に終わらない。
-// - 終わりの年まで続く直轄領の土地が 2 つ以上あり、その全部が同じ年まで一緒に終わったままではない（合わせた 1 つの直轄領では、
-//   一部だけを残したり戻したりできない）。
-// - 印のある主体の下位領域に、ほかの主体が入っている。
+// どちらも、終わりの年以後に始まっていた歴史の錨は、主体を指したまま残す。印のある主体の下位領域に、ほかの主体が入って
+// いれば、どう終わるかが決まっていないので計画は undefined。
 
+import { cutOwnedSeries } from '../affiliation/direct-domain-records';
 import type { CarryAcrossAbsence } from '../affiliation/parent-carry';
-import { endsBefore, intersectIntervals, type TimeInterval } from '../affiliation/series-intervals';
+import { endsBefore, insideAny, intersectIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import { effectiveEnd, setEndWithChildren, withEntryEnd } from '../anchor-series';
 import { isDirectDomainLeaf, FEATURE_KIND } from '../feature';
 import {
-  endingChildrenIntervals, existenceIndexOf, existenceIntervals, hasEndWithChildren, withoutEndingChildren,
+  endedWithParentIntervals, endingChildrenIntervals, existenceIndexOf, existenceIntervals, hasEndWithChildren, withoutEndingChildren,
 } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -32,21 +36,31 @@ export interface EndingChild {
   readonly featureId: FeatureId;
   /** 一緒に終わる主体。 */
   readonly fromId: FeatureId;
+  /** 主体の直轄領か。 */
+  readonly directDomain: boolean;
   /** 終わりの年から、一緒に終わったままの記録が続く間。 */
   readonly ended: TimeInterval;
 }
 
-export interface MergeEndWithChildren {
+/** 結果地物の終わりに付ける印（先頭の注記）。 */
+export interface MergeEndMark {
   /** 結果地物の終わり。 */
   readonly at: TimePoint;
-  /** 主体の並び。 */
   readonly children: readonly EndingChild[];
   /** 結果地物の直轄領が、一緒に終わったままの間（終わりの年まで続く直轄領が無ければ undefined）。 */
   readonly directDomain: TimeInterval | undefined;
 }
 
+export interface MergeEndWithChildren {
+  readonly marked: MergeEndMark | undefined;
+  /** 自分の記録に終わりを書く下位領域。 */
+  readonly written: readonly EndingChild[];
+  /** 結果地物の終わり（null は終わり無し）。 */
+  readonly resultEnd: TimePoint | null;
+}
+
 /**
- * 主体の下位領域を予定どおり終わらせる計画（先頭の注記）。選んでも結果が変わらないか、表せなければ undefined。`histories` と
+ * 主体の下位領域を予定どおり終わらせる計画（先頭の注記）。選んでも結果が変わらなければ undefined。`histories` と
  * `later` は {@link mergeAggregateResultEndAt} と同じもの。
  */
 export function planMergeEndWithChildren(
@@ -61,32 +75,68 @@ export function planMergeEndWithChildren(
   const index = existenceIndexOf(histories, calendar);
   const kept = existenceIndexOf(withoutEndingChildren(histories), calendar);
   const same = (a: TimePoint | null, b: TimePoint | null): boolean => !endsBefore(a, b, calendar) && !endsBefore(b, a, calendar);
-  const end = mergeAggregateResultEndAt(histories, targetIds, later, at, calendar, carryAcrossAbsence);
+  const resultEnd = mergeAggregateResultEndAt(histories, targetIds, later, at, calendar, carryAcrossAbsence);
 
-  const children: EndingChild[] = [];
+  // 結果地物の終わりの年に終わる下位領域と、それより古い年に終わる下位領域。
+  const atResultEnd: EndingChild[] = [];
+  const sooner: EndingChild[] = [];
   // 結果地物の終わりの直前まで続く、直轄領になる土地ごとの、一緒に終わったままの間（続かなければ null）。
   const lands: (TimeInterval | null)[] = [];
+  let markable = true;
   for (const { featureId: fromId, gone } of later.fates) {
     if (gone.end === null) continue;
     const goneEnd = gone.end;
     const ending = endingChildrenIntervals(index, fromId).find(({ start }) => compare(start, goneEnd, calendar) === 0);
-    const atResultEnd = same(goneEnd, end);
-    if (atResultEnd && (index.spansOf.get(fromId) ?? []).some((s) => s.kind === FEATURE_KIND.Leaf && same(s.interval.end, goneEnd))) lands.push(null);
+    const withResult = same(goneEnd, resultEnd);
+    if (withResult && insideAny(goneEnd, endedWithParentIntervals(index, fromId), calendar)) markable = false;
+    if (withResult && (index.spansOf.get(fromId) ?? []).some((s) => s.kind === FEATURE_KIND.Leaf && same(s.interval.end, goneEnd))) lands.push(null);
     for (const { childId, span } of index.pointingAt.get(fromId) ?? []) {
       const { interval } = span;
       if (compare(interval.start, goneEnd, calendar) >= 0 || endsBefore(interval.end, goneEnd, calendar)) continue;
       const [ended] = ending === undefined ? [] : intersectIntervals([interval], [ending], calendar);
-      if (atResultEnd && span.directDomainOf === fromId) lands.push(ended ?? null);
+      const directDomain = span.directDomainOf === fromId;
+      if (withResult && directDomain) lands.push(ended ?? null);
       if (ended === undefined || intersectIntervals([ended], existenceIntervals(kept, childId), calendar).length === 0) continue;
-      if (!atResultEnd || targetIds.includes(childId)) return undefined;
-      children.push({ featureId: childId, fromId, ended });
+      if (targetIds.includes(childId)) return undefined;
+      (withResult ? atResultEnd : sooner).push({ featureId: childId, fromId, directDomain, ended });
     }
   }
-  if (end === null || children.length === 0) return undefined;
-  for (const { run } of directDomainTargetRuns(histories, later.carryPlans, at, calendar)) if (same(run.end, end)) lands.push(null);
+  if (atResultEnd.length + sooner.length === 0) return undefined;
+  if (resultEnd === null || atResultEnd.length === 0) return { marked: undefined, written: sooner, resultEnd };
+  for (const { run } of directDomainTargetRuns(histories, later.carryPlans, at, calendar)) if (same(run.end, resultEnd)) lands.push(null);
   const [first] = lands;
-  if (lands.length > 1 && !lands.every((land) => land !== null && first != null && same(land.end, first.end))) return undefined;
-  return { at: end, children, directDomain: first ?? undefined };
+  if (lands.length > 1 && !lands.every((land) => land !== null && first != null && same(land.end, first.end))) markable = false;
+  if (!markable) {
+    return { marked: undefined, written: [...sooner, ...atResultEnd], resultEnd };
+  }
+  return { marked: { at: resultEnd, children: atResultEnd, directDomain: first ?? undefined }, written: sooner, resultEnd };
+}
+
+/**
+ * 計画の下位領域の、一緒に終わったままの間の記録を切る。さらに下位領域を持つものの終わりには、下位領域ごと終わる印を付ける
+ * （付けないと、その下の地物が最上位に残る）。
+ */
+export function endWrittenChildren(
+  histories: readonly FeatureHistory[], { written }: MergeEndWithChildren, calendar: Calendar,
+): readonly FeatureHistory[] {
+  if (written.length === 0) return histories;
+  const endedOf = new Map<FeatureId, TimeInterval[]>();
+  for (const { featureId, ended } of written) endedOf.set(featureId, [...(endedOf.get(featureId) ?? []), ended]);
+  return histories.flatMap((h) => {
+    const ended = endedOf.get(h.featureId);
+    if (ended === undefined) return [h];
+    const cut = cutOwnedSeries(h.series, h.featureId, ended, calendar);
+    if (cut === undefined) return [];
+    const isAggregateBefore = (t: TimePoint): boolean => cut.entries.some((e, i) => {
+      const end = effectiveEnd(cut.entries, i, calendar);
+      return end !== null && compare(end, t, calendar) === 0 &&
+        e.anchor.snapshot.features.some((f) => f.id === h.featureId && f.kind === FEATURE_KIND.Aggregate);
+    });
+    const series = ended.reduce(
+      (s, { start }) => (isAggregateBefore(start) ? setEndWithChildren(s, start, true, calendar) : s), cut,
+    );
+    return [{ ...h, series }];
+  });
 }
 
 /**
@@ -96,7 +146,7 @@ export function planMergeEndWithChildren(
 export function markResultEndsWithChildren(
   histories: readonly FeatureHistory[],
   resultId: FeatureId,
-  { at, directDomain }: MergeEndWithChildren,
+  { at, directDomain }: MergeEndMark,
   calendar: Calendar,
 ): readonly FeatureHistory[] {
   return histories.map((h) => {

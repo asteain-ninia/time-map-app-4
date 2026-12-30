@@ -3,13 +3,19 @@
 
 import { describe, expect, it } from 'vitest';
 
+import fc from 'fast-check';
+
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { CARRY_ACROSS_ABSENCE } from '../../domain/affiliation/parent-carry';
+import { insideAny } from '../../domain/affiliation/series-intervals';
 import { setEnd, setEndWithChildren } from '../../domain/anchor-series';
 import { fid } from '../../domain/deletion/fixtures';
-import { projectsEqual, type DomainProject } from '../../domain/persistence/index';
-import { existingFeaturesAt } from '../live-lookup';
-import { agg, calendar, commitMerge, direct, expectClean, project, rec, standing, tile, Y, type Histories } from './fixtures-commit-merge';
+import { FEATURE_KIND, isDirectDomainLeaf } from '../../domain/feature';
+import { endedWithParentIntervals, existenceIndexOf } from '../../domain/hierarchy/existence';
+import { asVertexId } from '../../domain/ids';
+import { checkConsistency, projectsEqual, type DomainProject } from '../../domain/persistence/index';
+import { existingFeaturesAt, featuresAt, verticesAt } from '../live-lookup';
+import { agg, calendar, commitMerge, direct, expectClean, project, rec, standing, tile, Y, type Drawn, type Histories } from './fixtures-commit-merge';
 import { mergeEndWithChildrenLines } from './merge-end-with-children-notice';
 
 const YEARS = [999, 1000, 1200, 1299, 1300, 1399, 1400, 1499, 1500, 1599, 1600, 1799, 1800, 2500];
@@ -181,25 +187,191 @@ describe('下位領域ごと終わる予定の国を、その終わりより古�
   });
 });
 
-describe('選択を出さない形（B730）', () => {
-  it('予定の終わりと結果の国の終わりが違えば、表せないので出さず、どちらを渡しても残す', () => {
-    for (const histories of [
-      [...nation(), ...other(undefined, false, true)],
-      [...nation(), ...other(1600, false)],
-      [...nation(), ...other(1400, true)],
-      [...nation(), ...other(1600, true)],
-    ]) {
-      expect(asks(histories)).toBe(false);
-      expect(projectsEqual(merge(histories, true), merge(histories, undefined))).toBe(true);
-    }
+/** 頂点の番号を座標から付け直した面（隣り合う面が同じ頂点を引く）。 */
+const shared = (drawn: Drawn): Drawn => {
+  const { feature, vertices } = drawn;
+  if (feature.kind !== FEATURE_KIND.Leaf) return drawn;
+  const ids = new Map(vertices.map((v) => [v.id, asVertexId(`v${String(v.coordinate.lon)}_${String(v.coordinate.lat)}`)]));
+  const rings = feature.shape.rings.map((r) => ({ ...r, vertexIds: r.vertexIds.map((id) => ids.get(id)!) }));
+  return { feature: { ...feature, shape: { ...feature.shape, rings } }, vertices: vertices.map((v) => ({ ...v, id: ids.get(v.id)! })) };
+};
+/** その年の面ごとの、頂点の番号と座標。 */
+const outlines = (root: DomainProject, year: number): Map<string, string> => {
+  const { byId } = verticesAt(root, Y(year));
+  return new Map(featuresAt(root, Y(year)).flatMap((f) => (f.kind !== FEATURE_KIND.Leaf ? [] : [[
+    String(f.id), JSON.stringify(f.shape.rings.map((r) => r.vertexIds.map((id) => [id, byId.get(id)!.coordinate]))),
+  ] as const])));
+};
+/**
+ * 「残す」との違いが、`gone` の地物が居ないことだけなのを、面の頂点の番号まで含めて確かめる。
+ */
+function expectOnlyGone(together: DomainProject, keep: DomainProject, year: number, gone: ReadonlySet<string>): void {
+  const placed = (root: DomainProject, out: ReadonlySet<string>): string[] => {
+    const features = featuresAt(root, Y(year)).filter((f) => !out.has(String(f.id)));
+    const ids = new Set(features.map((f) => f.id));
+    return features.map((f) => `${String(f.id)}^${f.parentId !== undefined && ids.has(f.parentId) ? String(f.parentId) : '-'}`).sort();
+  };
+  expect(placed(together, new Set()), `${String(year)} 年`).toEqual(placed(keep, gone));
+  const [now, kept] = [outlines(together, year), outlines(keep, year)];
+  for (const [id, outline] of now) expect(outline, `${String(year)} 年の ${id}`).toBe(kept.get(id));
+}
+/** 下位領域のそれぞれに終わりを書く形: 選択が出て、`gone` の地物が、その年から（戻る年まで）居ないことだけが違う。 */
+function expectWritten(histories: Histories, gone: readonly (readonly [string, number, number])[]): DomainProject {
+  expect(asks(histories)).toBe(true);
+  const [together, keep] = [merge(histories, true), merge(histories, false)];
+  for (const root of [together, keep]) expectClean(root);
+  expect(projectsEqual(keep, merge(histories, undefined))).toBe(true);
+  for (const year of YEARS) expectOnlyGone(together, keep, year, new Set(gone.flatMap(([id, from, to]) => (year >= from && year < to ? [id] : []))));
+  return together;
+}
+const recordOf = (root: DomainProject, id: string): Histories[number] => root.histories.find((h) => h.featureId === fid(id))!;
+/** 結果の国の直轄領の、面のある横の範囲（10 度の升目の番号）。 */
+const landColumns = (root: DomainProject, year: number): number[] => {
+  const { byId } = verticesAt(root, Y(year));
+  const land = featuresAt(root, Y(year)).find((f) => f.parentId === fid('R') && isDirectDomainLeaf(f));
+  if (land?.kind !== FEATURE_KIND.Leaf) return [];
+  return [...new Set(land.shape.rings.flatMap((r) => {
+    const lons = r.vertexIds.map((id) => byId.get(id)!.coordinate.lon);
+    const from = Math.min(...lons) / 10;
+    return Array.from({ length: Math.max(...lons) / 10 - from }, (_, i) => from + i);
+  }))].sort((a, b) => a - b);
+};
+
+describe('結果の国の終わりでは表せないとき、下位領域のそれぞれに終わりを書く（B730）', () => {
+  /** P・D・E・Q が隣り合い、境の頂点を共有する。 */
+  const adjacent = (end?: number): Histories => [
+    nation()[0]!,
+    rec('P', [1000, undefined, shared(tile('P', 0, 'N'))]), rec('D', [1000, undefined, shared(direct('D', 1, 'N'))]),
+    rec('M', [1000, end, agg('M')]),
+    rec('E', [1000, undefined, shared(direct('E', 2, 'M'))]), rec('Q', [1000, undefined, shared(tile('Q', 3, 'M'))]),
+  ];
+
+  it('終わりの無い国と合体すると、P は 1500 年で終わり、結果の国の直轄領は 1500 年から E の土地だけになる', () => {
+    const after = expectWritten(adjacent(), [['P', 1500, 9999], ['D', 1500, 9999]]);
+    expect(standing(after, 1499)).toEqual(['P^R', 'Q^R', 'R^-', '直^R']);
+    expect(standing(after, 1500)).toEqual(['Q^R', 'R^-', '直^R']);
+    expect([1300, 1499, 1500, 2500].map((year) => landColumns(after, year))).toEqual([[1, 2], [1, 2], [2], [2]]);
+    expect(recordOf(after, 'P').series.entries.at(-1)!.end).toEqual(Y(1500));
+    // E の角と、Q との境は、合体の前と同じ番号。
+    const land = featuresAt(after, Y(1500)).find((f) => isDirectDomainLeaf(f))!;
+    expect(new Set(land.kind === FEATURE_KIND.Leaf ? land.shape.rings[0]!.vertexIds : [])).toEqual(new Set(['v20_0', 'v30_0', 'v30_10', 'v20_10']));
   });
 
-  it('1500 年まで続く直轄領が 2 つあり、片方だけが終わるか、戻る年が違えば出さない', () => {
-    expect(asks([...nation(), ...other(1500, false, true)])).toBe(false);
+  it('1600 年に終わる国との合体でも、同じに終わる', () => {
+    expectWritten(adjacent(1600), [['P', 1500, 9999], ['D', 1500, 9999]]);
+  });
+
+  it('M に直轄領が無ければ、結果の国の直轄領も 1500 年で終わる', () => {
+    const after = expectWritten([...nation(), ...other(undefined, false)], [['P', 1500, 9999], ['D', 1500, 9999]]);
+    expect(standing(after, 1499)).toEqual(['P^R', 'Q^R', 'R^-', '直^R']);
+    expect(standing(after, 1500)).toEqual(['Q^R', 'R^-']);
+  });
+
+  it('自分の歴史の錨で 1600 年に戻る州は、その歴史の錨のまま戻る', () => {
+    const histories = adjacent().map((h) => (h.featureId === fid('P')
+      ? rec('P', [1000, undefined, shared(tile('P', 0, 'N'))], [1600, undefined, shared(tile('P', 0, 'N'))]) : h));
+    const after = expectWritten(histories, [['P', 1500, 1600], ['D', 1500, 9999]]);
+    expect(recordOf(after, 'P').series.entries.at(-1)).toEqual(recordOf(project(histories), 'P').series.entries.at(-1));
+  });
+
+  it('N が 1800 年に戻るなら、州と直轄領も N の下に戻る', () => {
+    const n = marked(rec('N', [1000, 1500, agg('N')], [1800, undefined, agg('N')]), 1500);
+    const after = expectWritten([n, ...adjacent().slice(1)], [['P', 1500, 1800], ['D', 1500, 1800]]);
+    expect(standing(after, 1799)).toEqual(['Q^R', 'R^-', '直^R']);
+    expect(standing(after, 1800)).toEqual(['N^-', 'P^N', 'Q^R', 'R^-', '直^N', '直^R']);
+  });
+
+  it('州の下の郡も一緒に終わり、州の終わりを外すと、州も郡も結果の国の下で続く', () => {
+    const histories = [
+      nation()[0]!, rec('P', [1000, undefined, agg('P', 'N')]), rec('g', [1000, undefined, tile('g', 0, 'P')]), ...other(undefined, false),
+    ];
+    const after = expectWritten(histories, [['P', 1500, 9999], ['g', 1500, 9999]]);
+    const p = recordOf(after, 'P');
+    const cleared = setEnd(p.series, p.series.entries.at(-1)!.anchor.id, null, calendar);
+    if (!cleared.ok) throw new Error('終わりを外せない');
+    const again = { ...after, histories: after.histories.map((h) => (h === p ? { ...h, series: cleared.series } : h)) };
+    expectClean(again);
+    expect(standing(again, 2500)).toEqual(['P^R', 'Q^R', 'R^-', 'g^P']);
+  });
+
+  it('違う年に下位領域ごと終わる国どうしなら、先に終わる国の下位領域に終わりを書き、残りは結果の国の終わりで表す', () => {
+    const later = expectWritten([...nation(), ...other(1600, true, true)], [
+      ['P', 1500, 9999], ['D', 1500, 9999], ['Q', 1600, 9999], ['E', 1600, 9999],
+    ]);
+    expect(standing(endless(later), 2500)).toEqual(['Q^R', 'R^-', '直^R']);
+    const sooner = expectWritten([...nation(), ...other(1400, true)], [['Q', 1400, 9999], ['P', 1500, 9999], ['D', 1500, 9999]]);
+    expect(standing(endless(sooner), 2500)).toEqual(['P^R', 'R^-', '直^R']);
+  });
+
+  it('同じ年に終わる国の片方だけが下位領域ごと終わり、どちらも直轄領を持つなら、その国の下位領域だけが終わる', () => {
+    const after = expectWritten([...nation(), ...other(1500, false, true)], [['P', 1500, 9999], ['D', 1500, 9999]]);
+    expect(standing(after, 1500)).toEqual(['E^-', 'Q^-']);
+  });
+
+  it('同じ年に終わる直轄領の、戻る年が違うときも、それぞれの年に戻る', () => {
     const returning = [...nation(), ...other(1500, true, true)].map((h) =>
       h.featureId === fid('E') ? rec('E', [1000, undefined, direct('E', 3, 'M')], [1600, undefined, direct('E', 3, 'M')]) : h);
-    expect(asks(returning)).toBe(false);
+    expectWritten(returning, [['P', 1500, 9999], ['D', 1500, 9999], ['Q', 1500, 9999], ['E', 1500, 1600]]);
   });
+
+  it('連合と一緒に先に終わる予定の国が入っていれば、画面が言わないその国の下位領域は終わらせない', () => {
+    const histories = [
+      marked(rec('U', [1000, 1450, agg('U')]), 1450), rec('u', [1000, undefined, tile('u', 5, 'U')]), ...nation('U'), ...other(1500, true),
+    ];
+    expect(standing(expectWritten(histories, [['Q', 1500, 9999]]), 1500)).toEqual(['D^-', 'P^-']);
+  });
+
+  it('結果の国が続くかどうかで、確認の文が違う', () => {
+    const lines = (histories: Histories): readonly string[] =>
+      mergeEndWithChildrenLines(histories, existingFeaturesAt(project(histories), Y(1300)), [fid('N'), fid('M')], Y(1300), calendar);
+    const [plan, written, land] = lines(adjacent());
+    expect(plan).toContain('1500年で終了する予定です');
+    expect(written).toBe('終わらせる場合は、下位領域それぞれの終了年が1500年になります。後で結合後の地物の終了年を変更しても、下位領域の終了年は変わりません。');
+    expect(land).toBe('直轄領「leaf-D」だった土地は、1500年に結合後の地物の直轄領から外れます。');
+    expect(lines([...nation(), ...other(1500, false, true)])).toEqual([plan, written]);
+    expect(lines([...nation(), ...other(1400, false)])).toEqual([plan]);
+  });
+
+  it('どの記録でも、残す合体との違いは、予定どおり終わる下位領域が居ないことだけ', () => {
+    const year = (...years: number[]) => fc.constantFrom(...years);
+    const child = fc.record({
+      start: year(1000, 1000, 1350, 1450), end: fc.option(year(1420, 1700)), again: fc.option(year(1500, 1550, 1750)), nested: fc.boolean(),
+    });
+    const world = fc.record({
+      returns: fc.option(year(1600, 1800)), end: fc.option(year(1400, 1500, 1600), { freq: 1 }), mark: fc.boolean(),
+      children: fc.array(child, { minLength: 6, maxLength: 6 }),
+    });
+    let compared = 0;
+    fc.assert(fc.property(world, ({ returns, end, mark, children }) => {
+      const kids = children.flatMap(({ start, end: until, again, nested }, i): Histories => {
+        const [parent, id] = [i < 3 ? 'N' : 'M', `c${String(i)}`];
+        // どちらの国にも、いつも居る州を 1 つ持たせる。
+        const [from, to] = i === 1 || i === 4 ? [1000, undefined] : [start, until ?? undefined];
+        const own = i === 2 || i === 3 ? shared(direct(id, i, parent)) : nested ? agg(id, parent) : shared(tile(id, i, parent));
+        const back = again !== null && (to === undefined || again >= to) ? [[again, undefined, own] as const] : [];
+        return [rec(id, [from, to, own], ...back), ...(own.feature.kind === FEATURE_KIND.Aggregate ? [rec(`${id}g`, [1000, undefined, shared(tile(`${id}g`, i, id))])] : [])];
+      });
+      const m = rec('M', [1000, end ?? undefined, agg('M')]);
+      const histories = [
+        marked(rec('N', [1000, 1500, agg('N')], ...(returns === null ? [] : [[returns, undefined, agg('N')] as const])), 1500),
+        mark && end !== null ? marked(m, end) : m, ...kids,
+      ];
+      fc.pre(checkConsistency(project(histories), calendar).inconsistencies.length === 0 && asks(histories));
+      compared += 1;
+      const [together, keep] = [merge(histories, true), merge(histories, false)];
+      expectClean(keep);
+      expectClean(together);
+      const index = existenceIndexOf(histories, calendar);
+      for (const t of [...YEARS, 1420, 1450, 1550, 1700, 1750]) {
+        expectOnlyGone(together, keep, t, new Set(histories.flatMap(({ featureId }) =>
+          (insideAny(Y(t), endedWithParentIntervals(index, featureId), calendar) ? [String(featureId)] : []))));
+      }
+    }), { numRuns: 120, seed: 730 });
+    expect(compared).toBeGreaterThan(60);
+  });
+});
+
+describe('選択を出さない形（B730）', () => {
 
   it('下位領域がその年より前に終わるなら、結果が変わらないので出さない', () => {
     expect(asks([nation()[0]!, rec('P', [1000, 1450, tile('P', 0, 'N')]), ...other(1400, false)])).toBe(false);

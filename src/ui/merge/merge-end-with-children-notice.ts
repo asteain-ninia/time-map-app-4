@@ -2,6 +2,7 @@
 // 残すか、予定どおり終わらせるかの選択を出す。数え方は確定と同じ計画（`planMergeEndWithChildren`）。ここは文にするだけ。純粋。
 
 import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
+import { endsBefore } from '../../domain/affiliation/series-intervals';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import type { Feature } from '../../domain/feature';
 import { idToString, type FeatureId } from '../../domain/ids';
@@ -28,10 +29,19 @@ export function mergeEndWithChildrenLines(
   const plan = planMergeEndWithChildren(histories, targetIds, later, at, calendar, carryAcrossAbsence);
   if (plan === undefined) return [];
   const nameOf = (id: FeatureId): string => featureDisplayNameIn(histories, id, at, calendar) ?? idToString(id);
+  const { marked, written, resultEnd } = plan;
   return targetIds.flatMap((id) => {
-    const names = plan.children.filter((c) => c.fromId === id).map((c) => nameOf(c.featureId));
-    return names.length === 0
-      ? []
-      : [MERGE_OPTIONS_STRINGS.endChildrenLine(nameOf(id), names.length, summarizeNames(names), formatTimePoint(plan.at), formatThatTime(plan.at))];
+    const children = [...(marked?.children ?? []), ...written].filter((c) => c.fromId === id);
+    const [first] = children;
+    if (first === undefined) return [];
+    const endsAt = first.ended.start;
+    const names = children.map((c) => nameOf(c.featureId));
+    const lines = [MERGE_OPTIONS_STRINGS.endChildrenLine(nameOf(id), names.length, summarizeNames(names), formatTimePoint(endsAt), formatThatTime(endsAt))];
+    if (!written.includes(first)) return lines;
+    lines.push(MERGE_OPTIONS_STRINGS.endChildrenWritten(formatTimePoint(endsAt)));
+    if (endsBefore(endsAt, resultEnd, calendar)) {
+      for (const c of children) if (c.directDomain) lines.push(MERGE_OPTIONS_STRINGS.endChildrenLandLeaves(nameOf(c.featureId), formatTimePoint(endsAt)));
+    }
+    return lines;
   });
 }

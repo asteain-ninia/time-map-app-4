@@ -43,10 +43,11 @@ function worldOf(kind: World, marked: boolean): DomainRoot {
     ],
     domain: [twice('A', tile('A', 0, 'U'), 1000, 1300), twice('B', tile('B', 1, 'U'), 1000, 1300), twice('DU', direct('DU', 3, 'U'), 1000)],
   };
-  // U の結合の相手。U の終わりより前に終わる国 L（州 K）と国 V（州 W と直轄領 DV）。
+  // U の結合の相手。U の終わりより前に終わる国 L（州 K）と国 V（州 W と直轄領 DV）、終わりの無い国 S（州 T と直轄領 DS）。
   const partner = [
     rec('L', [1000, 1150, agg('L')]), rec('K', [1000, 1150, tile('K', 4, 'L')]),
     rec('V', [1000, 1150, agg('V')]), rec('W', [1000, 1150, tile('W', 5, 'V')]), rec('DV', [1000, 1150, direct('DV', 6, 'V')]),
+    rec('S', [1000, undefined, agg('S')]), rec('T', [1000, undefined, tile('T', 7, 'S')]), rec('DS', [1000, undefined, direct('DS', 8, 'S')]),
   ];
   return project([marked ? { ...u, series: setEndWithChildren(u.series, Y(1200), true, calendar) } : u, ...parts[kind], ...partner]) as DomainRoot;
 }
@@ -134,6 +135,8 @@ const OPERATIONS: Readonly<Record<string, Operation>> = {
   '終わる予定の U を直轄領のある国と合体（下位領域も終わらせる）': {
     run: merged(['U', 'V'], parentNone, true), keepsLand: always, restores: (world) => world !== 'domain',
   },
+  // U の下位領域のそれぞれに終わりを書くので、結果の国の印を外しても戻らない。
+  '終わる予定の U を終わりの無い国と合体（下位領域も終わらせる）': { run: merged(['U', 'S'], parentNone, true), keepsLand: always, restores: never },
   '新しい上位領域へまとめる': { run: moved(['A', 'B'], parentCreate({ name: 'G' }, under)), keepsLand: always },
   '最上位へ移す': { run: moved(['A'], parentNone), keepsLand: never },
   'B を A の下へ移す': { run: moved(['B'], parentExisting(fid('A'))), keepsLand: always },
