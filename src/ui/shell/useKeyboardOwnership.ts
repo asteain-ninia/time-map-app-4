@@ -275,8 +275,8 @@ export function useKeyboardOwnership({
   const modalOwnsKeyboard = blockingDialogOpen || contextMenuOpen || menuBarOpen || railMenuOpen ||
     // 「検索して移動」が開いている間は、その入力欄がキーを受ける。
     jumpOpen;
-    // ダイアログごとの真偽値をここへ足さない。`useModalRegistration` で登録すると `openToolModals`
-    // に入る。登録漏れは `modal-registration.test.tsx` が止める。
+    // ダイアログごとの真偽値をここへ足さない。`useModalRegistration` で登録すると
+    // `openToolModals`に入る。登録漏れは `modal-registration.test.tsx` が止める。
   const toolOwnsKeyboard =
     addDrawing ||
     knifeDrawing ||
@@ -330,8 +330,8 @@ export function useKeyboardOwnership({
   /** 止めている間に押したショートカットの理由を出す。出すかどうかは `shortcutRefusalOf` が決める。 */
   const onSuspendedShortcut = useCallback(
     (id: CommandId, stroke: ToolKeyStroke): void => {
-      // 止めているものによって、文を変える（確認は「答える」、パネルは「閉じる」、ツールは「確定
-      // するかやめる」）。
+      // 止めているものによって、文を変える（確認は「答える」、パネルは「閉じる」、
+      // ツールは「確定するかやめる」）。
       const refusal = shortcutRefusalOf(focusOwnerRef.current, id, stroke, draftingToolsRef.current);
       if (refusal === null) return;
       const label = MENU_ITEM_LABELS[id];

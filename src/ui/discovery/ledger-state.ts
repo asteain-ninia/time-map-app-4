@@ -47,8 +47,8 @@ export const DEFAULT_LEDGER_STATE: LedgerState = {
 };
 
 /**
- * 開閉を 1 件切り替える。絞り込み中は自動で開くので、いま開いているかは呼び出し側が画面のとおり
- * に渡す。
+ * 開閉を 1 件切り替える。絞り込み中は自動で開くので、いま開いているかは呼び出し側が
+ * 画面のとおりに渡す。
  */
 export function toggleExpanded(
   state: LedgerState,

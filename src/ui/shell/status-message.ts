@@ -1,7 +1,7 @@
 // ステータスバーの「直前の結果」。
 //
-// 時間の経過や無関係な操作では消さない。変わるのは、次の結果が来たとき・利用者が閉じたとき・
-// プロジェクトを開き直したときなど、意味のある契機だけ。
+// 時間の経過や無関係な操作では消さない。変わるのは、次の結果が来たとき・利用者が
+// 閉じたとき・プロジェクトを開き直したときなど、意味のある契機だけ。
 
 import type { TimePoint } from '../../domain/time/time-point';
 
@@ -17,8 +17,8 @@ export function stageDraftDiscardMoveTrailer(
 }
 
 /**
- * 時刻の移動の知らせに続ける文の鍵。粒度の違う同じ時刻（1500 年と 1500 年 1 月 1 日）は同じ鍵に
- * なる。
+ * 時刻の移動の知らせに続ける文の鍵。粒度の違う同じ時刻（1500 年と 1500 年 1 月 1
+ * 日）は同じ鍵になる。
  */
 export function moveTrailerKey(t: TimePoint): string {
   const month = t.granularity === 'year' ? 1 : t.month;
@@ -128,8 +128,8 @@ export class StatusMessageStore {
   }
 
   /**
-   * {@link noticeAfter} と同じだが、ボタンも残す。遅れて届く知らせに使う。そのとき出ているのは別
-   * の操作の結果かもしれず、そのボタンはまだ使えるため。
+   * {@link noticeAfter} と同じだが、ボタンも残す。遅れて届く知らせに使う。そのとき出ているのは
+   * 別の操作の結果かもしれず、そのボタンはまだ使えるため。
    */
   noticeAfterKeepingAction(text: string): void {
     this.appendNotice(text, this.message?.action);
@@ -155,8 +155,8 @@ export class StatusMessageStore {
   }
 
   /**
-   * 時刻 `key` への移動に続く処理を実行する。その間の成功・中立の文は、移動の知らせに上書きされ
-   * ないように預かる。
+   * 時刻 `key` への移動に続く処理を実行する。その間の成功・中立の文は、移動の知らせに
+   * 上書きされないように預かる。
    */
   runMoveContinuation(key: string, run: () => void): void {
     this.continuingMoveKey = key;
@@ -211,8 +211,8 @@ export class StatusMessageStore {
   }
 
   /**
-   * 文を消す。呼ぶのは、利用者が閉じたとき、プロジェクトを開き直したとき、読み込み中の断りが要ら
-   * なくなったときだけ。
+   * 文を消す。呼ぶのは、利用者が閉じたとき、プロジェクトを開き直したとき、読み込み中の断りが
+   * 要らなくなったときだけ。
    */
   clear(): void {
     if (this.message === null) return;

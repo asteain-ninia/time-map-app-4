@@ -1,6 +1,5 @@
-// 地図の見え方を変えるコマンド（選択中の地物を中央に表示・グリッド・深さ）を、メニューとショートカットから
-// 参照するコマンド登録へ登録する hook。いずれも画面上に同じ機能の UI があり、同じ値を更新する。`App.tsx` から
-// 1 か所だけ呼ばれる。
+// 地図の見え方を変えるコマンド（選択中の地物を中央に表示・グリッド・深さ）を登録する hook。
+// 画面上の同じ機能の操作と、同じ値を更新する。
 
 import { useEffect, type MutableRefObject } from 'react';
 
@@ -14,7 +13,6 @@ import type { createSessionStore } from '../state/store';
 import { clampDepth, depthUpperLimit, maxDepthOf } from './depth-limit';
 import { VIEW_COMMAND_TEXT } from './strings';
 
-/** {@link useMapDisplayCommands} が `App.tsx` から受け取るもの。 */
 export interface MapDisplayCommandsDeps {
   readonly registry: CommandRegistry;
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;

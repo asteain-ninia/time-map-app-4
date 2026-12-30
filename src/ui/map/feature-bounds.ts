@@ -1,14 +1,7 @@
-// UI layer (map): resolve a feature's world bounding box at a time (HB5-3).
+// 地物の範囲（経度は連続した値）を求める。カメラを地物に合わせるのに使う。
 //
-// The camera-fit導線 (App: an「錨一覧」/ timeline-origin selection) needs the
-// selected feature's world extent so it can frame the view onto it. This module
-// owns that resolution ONCE (教訓 5.29 単一真実源): it resolves the feature's
-// geometry against the SAME live domain root the renderer / hit-test draw from
-// (featuresAt / verticesAt / leafShapeAt), and reduces it to a continuous-longitude
-// {@link WorldBounds}. Pure (no React, no store) — callers pass the root + time.
-//
-// 日付変更線をまたぐ片は連続経度で読む。B521: 複数の片が独立した周に載っていても、カメラだけは
-// 円周上の空白を使って最小の窓へ収める。描画・当たり判定の座標を変えない。
+// 形は、描画や当たり判定と同じ関数で解決する（教訓 5.29）。片がいくつかの周に分かれていても、
+// 経度の空白を使っていちばん狭い範囲に収める。
 
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { alignMultiPolygon, LONGITUDE_PERIOD, unwrapRing } from '../../domain/geo/seam';
@@ -27,12 +20,8 @@ import { featuresAt, verticesAt, leafShapeAt } from '../live-lookup';
 import { boundsOfAreaParts, boundsOfCoords, boundsOfWorldParts, coverWorldBounds } from './circular-bounds';
 
 /**
- * The world bounding box of the feature `featureId` at `time`, in continuous
- * (lon, lat) coordinates — or `null` when the feature is not effective at the time
- * or its geometry is unresolvable / empty (an absent id, a missing vertex, a
- * childless aggregate). Point → its vertex; line → its resolved vertices joined the short way; leaf →
- * its aligned resolved shape; aggregate → the U08 child-union area (aligned). 世界を一周する輪を持つ面は、地図に描くのと
- * 同じ土地の範囲（経度は 1 周、緯度は塗りの端まで）。
+ * `time` での地物の範囲。地物が存在しないか、形を解決できなければ `null`。世界を一周する輪を持つ
+ * 面は、地図に描く土地の範囲（経度は 1 周、緯度は塗りの端まで）。
  */
 export function featureBoundsAt(
   root: DomainProject,
@@ -43,17 +32,14 @@ export function featureBoundsAt(
   const feature = features.find((f) => f.id === featureId);
   if (feature === undefined) return null;
   const parts = boundsPartsOfFeature(root, time, feature, features);
-  // 1本の連続形は従来の周を保つ（逆向きの線の始点を含む）。一周以上は全世界に収める。
+  // 1 つながりの形は元の周のまま返す。一周以上なら全世界に収める。
   if (parts.length === 1 && parts[0]!.maxLon - parts[0]!.minLon < LONGITUDE_PERIOD) return parts[0]!;
   return coverWorldBounds(parts);
 }
 
 /**
- * {@link featureBoundsAt} for a feature ALREADY resolved out of `features` (the
- * `featuresAt(root, time)` list it belongs to). Split out so a batch caller
- * ({@link allFeaturesBoundsAt}) can iterate the list ONCE instead of re-scanning it
- * per feature — the public entry point stays the id-keyed one, and both share this
- * single extent derivation (単一真実源).
+ * 解決済みの地物の片ごとの範囲。{@link allFeaturesBoundsAt} が一覧を 1 回だけ走査するために
+ * 分けてある。
  */
 function boundsPartsOfFeature(
   root: DomainProject,
@@ -74,12 +60,11 @@ function boundsPartsOfFeature(
         const v = store.byId.get(id);
         if (v !== undefined) coords.push(v.coordinate);
       }
-      // 隣の頂点どうしを短いほうでつないだ経度に直す（日付変更線をまたぐ線。B653）。
+      // 隣の頂点どうしを短いほうでつないだ経度に直す（日付変更線をまたぐ線）。
       const box = boundsOfCoords(unwrapRing(coords));
       return box === null ? [] : [box];
     }
     case FEATURE_KIND.Leaf: {
-      // leafShapeAt aligns each piece to a continuous run (反子午線を短い方で).
       const shape = leafShapeAt(root, time, featureId);
       if (shape !== undefined) return boundsOfAreaParts(shape);
       return shapeCirclesWorld(feature.shape)
@@ -87,7 +72,6 @@ function boundsPartsOfFeature(
         : [];
     }
     case FEATURE_KIND.Aggregate: {
-      // The derived area = union of children, resolved by the SAME single function the map draws.
       const areaFeatures = features.filter(
         (f) => f.kind === FEATURE_KIND.Leaf || f.kind === FEATURE_KIND.Aggregate,
       );
@@ -95,7 +79,6 @@ function boundsPartsOfFeature(
       const drawn = resolveDrawnArea(forest, verticesAt(root, time), featureId);
       if (drawn.kind === 'world') return boundsOfWorldParts(drawn.area);
       if (drawn.kind === 'failed' || isMultiPolygonEmpty(drawn.area)) return [];
-      // Per-piece align to a continuous run (parity with leafShapeAt / the display path).
       const aligned = drawn.area.map((polygon) => alignMultiPolygon([polygon])[0]!);
       return boundsOfAreaParts(aligned);
     }
@@ -104,27 +87,19 @@ function boundsPartsOfFeature(
   }
 }
 
-/** Options for {@link allFeaturesBoundsAt}. */
 export interface AllFeaturesBoundsOptions {
   /**
-   * The FR-113 母集合 gate: return false for a feature that is NOT drawn (filtered out,
-   * 個別非表示, 種別オフ, 深度フィルタ). 全体表示 must frame what the user can SEE — including
-   * a hidden feature's extent would zoom out onto empty space. Omitted ⇒ every effective
-   * feature counts (the inert-filter fast path; the caller pays nothing).
+   * 描かれている地物か。全体表示は見えているものに合わせるので、隠れた地物は数えない。
+   * 省略すると全部を数える。
    */
   readonly isVisible?: (featureId: FeatureId) => boolean;
 }
 
 /**
- * The world bounding box covering EVERY feature effective at `time` (optionally
- * restricted to the FR-113 visible母集合, see {@link AllFeaturesBoundsOptions}) — the
- * extent the 表示 →「全体表示」command frames (現在の視点から全地物が収まる視点へ一発で戻る)
- * — or `null` when nothing is effective / visible / resolvable at that time (the caller
- * then falls back to the FR-11 既定視点).
+ * `time` の全部の地物を収める範囲（「全体表示」）。地物が無ければ `null`。
  *
- * B521: 個別の地物の窓を先に閉じると、飛び地の間にある本来の空白を消してしまう。全地物の片の範囲を
- * 一度に集め、個別地物と同じ最小窓を求める。点・線にも同じ規則を使う。
- * 集約地物は子の和集合なので、既に訪れる末端の範囲と重複する（これまでどおり省く）。
+ * 全部の片を集めてから求める。地物ごとの範囲を先に作ると、離れた片の間の空白が埋まってしまう。
+ * 集約地物は末端地物と重なるので省く。
  */
 export function allFeaturesBoundsAt(
   root: DomainProject,

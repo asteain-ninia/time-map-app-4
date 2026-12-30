@@ -22,14 +22,14 @@ import { EDIT_TOOL_STRINGS } from './strings';
 import { TOOL_ID, editToolName } from './tools';
 
 /**
- * 対象欄を自分で書くツール。ここから `activeFeature` の名前を書くと、ツールが書いた対象を消して
- * しまう。
+ * 対象欄を自分で書くツール。ここから `activeFeature` の名前を書くと、ツールが書いた対象を
+ * 消してしまう。
  */
 const TOOLS_WITH_OWN_TARGET: ReadonlySet<ToolId> = new Set<ToolId>([
   TOOL_ID.EditReparent,
   TOOL_ID.EditMerge,
-  // 分割・輪郭・穴あけは、ツールで対象を選ぶまで空にする。`activeFeature` の名前を出すと、まだ選
-  // んでいないのに選んだように見える。
+  // 分割・輪郭・穴あけは、ツールで対象を選ぶまで空にする。`activeFeature` の名前を出すと、
+  // まだ選んでいないのに選んだように見える。
   TOOL_ID.EditKnife,
   TOOL_ID.EditRing,
   TOOL_ID.EditDrill,
@@ -46,8 +46,8 @@ export interface ToolOptionBarProps<S> {
     featureId: FeatureId,
   ) => Feature | undefined;
   /**
-   * 選択したまま、いまの年には存在しない地物の名前を引く。名前が無ければ `{ name: null }`、分
-   * からなければ null。
+   * 選択したまま、いまの年には存在しない地物の名前を引く。名前が無ければ `{ name: null }`、
+   * 分からなければ null。
    */
   readonly describeAbsent?: (
     domain: S,
@@ -78,8 +78,8 @@ export function ToolOptionBar<S>(props: ToolOptionBarProps<S>): null {
   const domain = useStore(store, (s) => s.domain);
   const currentTime = useStore(store, (s) => s.currentTime);
 
-  // 帯を持つのは、追加モードでも測量中でもないとき。ツールを選んでいないときや閲覧モードでも、選ん
-  // だ地物の名前を出すために持つ。
+  // 帯を持つのは、追加モードでも測量中でもないとき。ツールを選んでいないときや閲覧モードでも、
+  // 選んだ地物の名前を出すために持つ。
   const surveyActive = useStore(store, (s) => s.survey.active);
   const holdsBar = mode !== EDIT_MODE.Add && !surveyActive;
 
@@ -105,8 +105,8 @@ export function ToolOptionBar<S>(props: ToolOptionBarProps<S>): null {
     // `activeTool` が依存に要るのは、ツールの切り替えで持ち直すため。
   }, [optionBar, holdsBar, activeTool]);
 
-  // ツール名と対象を渡す。選択を外したときも、前の名前が残らないように null を渡す。帯が持ち直され
-  // て空になったら渡し直す。
+  // ツール名と対象を渡す。選択を外したときも、前の名前が残らないように null を渡す。
+  // 帯が持ち直されて空になったら渡し直す。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
   useEffect(() => {
     if (!holdsBar) return;

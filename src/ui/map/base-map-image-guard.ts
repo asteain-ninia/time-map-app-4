@@ -1,60 +1,39 @@
-// S7: 信頼できないプロジェクトのベースマップ画像バイト列に対するデコード前検査（Codex review #3）。
+// プロジェクトに入っている背景画像を、デコードする前に確かめる。
 //
-// `.gimoza` の ZIP は外部入力であるため、そのベースマップ項目は解凍爆弾・デコード爆弾になり得る。
-// 数 KB の圧縮データでありながら巨大なピクセル領域を宣言し、`createImageBitmap` が展開した瞬間に
-// レンダラーのメモリや CPU を枯渇させる可能性がある。シェルの IO 層はあえて変更しない（レンダラー
-// 境界の防御で十分であり、検査を二重化せず 1 か所にまとめるため）。
-// このモジュールがその防御を担い、レンダラーのホストがデコードの前に次の 4 段階を実行する。
-// 1. バイトサイズの上限検査（{@link MAX_BASE_MAP_IMAGE_BYTES}）。
-// 2. ヘッダーシグネチャによる許可リスト方式の形式検査。対象は PNG と JPEG のみ（ユーザーが保存する
-//    ベースマップ形式）とする。それ以外（SVG を含む）はプリセットに戻すため、
-//    スクリプトを含み得る形式がデコーダーに届くことはない。
-// 3. 宣言された寸法の軽量ヘッダー解析（PNG の IHDR / JPEG の SOF。フルデコードは行わない）。
-// 4. 寸法の上限検査。軸ごとの上限はドメイン自身の境界検証関数（`validateImageDescriptor`、
-//    MAX/MIN_IMAGE_DIMENSION_PX。単一真実源）で検査する。
-//    これに加えて総ピクセル数の上限（`MAX_BASE_MAP_IMAGE_PIXELS`）を設けることで、
-//    軸ごとの上限は満たしていても面積が巨大な画像（例: 32768×8192）を拒否する。
+// `.gimoza` は外から来るファイルなので、数 KB でも巨大な寸法を宣言した画像が入りうる。
+// デコードするとメモリを使い切る。次の順で確かめる。
+// 1. バイト数の上限（{@link MAX_BASE_MAP_IMAGE_BYTES}）
+// 2. 形式は PNG と JPEG だけ。スクリプトを含みうる SVG は通さない
+// 3. ヘッダーの寸法
+// 4. 1 辺の上限（`validateImageDescriptor`）と、総ピクセル数の上限（`MAX_BASE_MAP_IMAGE_PIXELS`）
 //
-// 検査で拒否された画像は利用者向けのエラー扱いにはしない。
-// ホストは「読み込み不可」として扱い、ドメインの `resolveDisplayedBasemap` が利用者に通知せず
-// プリセットを代わりの値として使う（既存規約 読込失敗→プリセット）。
-// フレームワーク非依存の純粋なバイト解析であり、DOM を使わずに node 上で単体テストできる。
+// 通らなかった画像は、同梱の出界図に替わる（`resolveDisplayedBasemap`）。
 
 import { validateImageDescriptor, MAX_BASE_MAP_IMAGE_BYTES, fitsBaseMapPixelLimit } from '../../domain/basemap/index';
 
 /** 検査がバイト列を拒否した理由（テスト可能な判定結果。UI 上には表示しない）。 */
 export const BASE_MAP_IMAGE_REJECTION = {
-  /** ファイルサイズが {@link MAX_BASE_MAP_IMAGE_BYTES} を超えている。 */
   TooManyBytes: 'tooManyBytes',
-  /**
-   * PNG / JPEG のシグネチャではない。許可リスト方式のため、空データ・SVG・GIF などもこれに
-   * 含まれる。
-   */
+  /** PNG でも JPEG でもない（空のデータ・SVG・GIF も）。 */
   UnknownFormat: 'unknownFormat',
   /** 許可リストのシグネチャだが、寸法ヘッダーが欠けているか破損している。 */
   MalformedHeader: 'malformedHeader',
   /** 宣言された寸法が範囲外である（ドメインの軸ごとの上限または総ピクセル数の上限を超過）。 */
   BadDimensions: 'badDimensions',
   /**
-   * ヘッダーは正常だが、実際には画像としてデコードできない（FR-04 差し替え）。
-   * シグネチャと寸法ヘッダーはこの同期検査を通過するものの、実際の `createImageBitmap` による
-   * デコードに失敗する、途中切断や破損のある PNG / JPEG が該当する。
-   * {@link checkBaseMapImageBytes} 自体はデコードしないためこの値を返さない。
-   * FR-04 差し替えフローの非同期デコード確認が返す判定結果であり、破損した画像が中途半端な
-   * アセットとして採用・保存される前に拒否するために使う（`file-ops/basemap-replace` を参照）。
+   * ヘッダーは正しいがデコードできない（途中で切れた画像など）。
+   * {@link checkBaseMapImageBytes} は返さず、差し替えのときのデコードの確認が返す
+   * （`file-ops/basemap-replace`）。
    */
   Undecodable: 'undecodable',
-  /**
-   * メインプロセスがファイルを読めなかった（FR-04 差し替え）。バイト列が無いので、
-   * {@link checkBaseMapImageBytes} はこの値を返さない。
-   */
+  /** ファイルを読めなかった。{@link checkBaseMapImageBytes} は返さない。 */
   Unreadable: 'unreadable',
 } as const;
 
 export type BaseMapImageRejection =
   (typeof BASE_MAP_IMAGE_REJECTION)[keyof typeof BASE_MAP_IMAGE_REJECTION];
 
-/** 許可リストに含まれる MIME タイプ。デコード用の Blob にもこの値を明示的に設定する。 */
+/** 受け付ける MIME タイプ。デコード用の Blob にもこの値を付ける。 */
 export type BaseMapImageMime = 'image/png' | 'image/jpeg';
 
 /** 検査の判定結果。ok の場合は検出した MIME タイプとヘッダーの寸法を持つ。 */
@@ -67,10 +46,7 @@ export type BaseMapImageCheck =
     }
   | { readonly ok: false; readonly reason: BaseMapImageRejection };
 
-/**
- * ビットシフトによるビッグエンディアンの u32 / u16 読み取り。
- * `DataView` を `.buffer` に使う場合と異なり、サブ配列ビューでも安全に動作する。
- */
+/** ビッグエンディアンで読む。`DataView` と違い、部分配列でも位置がずれない。 */
 const readU32 = (b: Uint8Array, i: number): number =>
   ((b[i]! << 24) | (b[i + 1]! << 16) | (b[i + 2]! << 8) | b[i + 3]!) >>> 0;
 const readU16 = (b: Uint8Array, i: number): number => (b[i]! << 8) | b[i + 1]!;
@@ -82,9 +58,7 @@ function hasPngSignature(bytes: Uint8Array): boolean {
   return PNG_SIGNATURE.every((v, i) => bytes[i] === v);
 }
 
-/**
- * PNG の寸法を IHDR チャンク（仕様上常に先頭チャンク）から取得する。取得できなければ null を返す。
- */
+/** PNG の寸法を IHDR から読む。読めなければ null。 */
 function sniffPngDimensions(
   bytes: Uint8Array,
 ): { widthPx: number; heightPx: number } | null {
@@ -101,16 +75,14 @@ function hasJpegSignature(bytes: Uint8Array): boolean {
   return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 }
 
-/** フレーム寸法を持つ SOFn マーカー（C0〜CF のうち C4/C8/CC を除くもの）であれば真を返す。 */
+/** 寸法を持つ SOFn マーカーか（C0〜CF のうち C4・C8・CC を除く）。 */
 function isSofMarker(marker: number): boolean {
   return marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
 }
 
 /**
- * 最初の SOF フレームヘッダーから JPEG の寸法を取得する。
- * 各セグメント（単独マーカー以外）が自身の長さを持つため、セグメント列を走査して APPn や量子化
- * テーブルなどをデコードせずに O(#segments) でスキップする。
- * 不正な形式、EOI より前に SOF が無い場合、およびバイト列の終端に達した場合は null を返す。
+ * JPEG の寸法を最初の SOF から読む。それ以外の区間は、書かれた長さだけ飛ばす。読めなければ
+ * null。
  */
 function sniffJpegDimensions(
   bytes: Uint8Array,
@@ -141,17 +113,11 @@ function sniffJpegDimensions(
   return null;
 }
 
-/**
- * ヘッダーから解析した寸法に対して、上限検査（ドメインの軸ごとの上限と総ピクセル数の上限）を
- * 適用する。
- */
 function checkedDimensions(
   dims: { widthPx: number; heightPx: number },
   mimeType: BaseMapImageMime,
 ): BaseMapImageCheck {
-  // 軸ごとの上限はドメイン自身の境界検証関数（MAX/MIN_IMAGE_DIMENSION_PX。ベースマップ差し替え
-  // フローでも使う単一の情報源、教訓 §4）で検査する。ヘッダーから解析した値は常に有限の
-  // 整数であるため、失敗し得るのは範囲検査のみである。
+  // 1 辺の上限は、差し替えのときと同じ関数で確かめる。
   const validated = validateImageDescriptor({
     widthPx: dims.widthPx,
     heightPx: dims.heightPx,
@@ -166,11 +132,8 @@ function checkedDimensions(
 }
 
 /**
- * 検査の入り口。信頼できないベースマップ画像のバイト列をデコード前に検査する（4 段階の詳細は
- * モジュール先頭の注釈を参照）。純粋かつ同期的な関数である。
- * ホストはバイト配列の参照ごとに判定結果をキャッシュし、O(bytes) のヘッダー走査が毎フレームではなく
- * 読み込みごとに 1 回だけ走るようにする。拒否と判定された場合、ホストは通知を出さずにプリセットを
- * 代わりに表示する。
+ * デコードする前に確かめる（段階はファイルの先頭）。同期で走るので、呼び出し側は画像ごとに 1
+ * 回だけ呼ぶ。
  */
 export function checkBaseMapImageBytes(bytes: Uint8Array): BaseMapImageCheck {
   if (bytes.length > MAX_BASE_MAP_IMAGE_BYTES) {

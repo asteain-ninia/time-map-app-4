@@ -1,5 +1,5 @@
-// コマンドの id と登録先。メニュー・ツールバー・ショートカットは、すべてコマンドを通して動く。登録
-// されていないコマンドは押せない。
+// コマンドの id と登録先。メニュー・ツールバー・ショートカットは、すべてコマンドを通して動く。
+// 登録されていないコマンドは押せない。
 
 export const COMMAND_ID = {
   FileNew: 'file.new',
@@ -99,8 +99,8 @@ export class CommandRegistry {
   private dispatchGate: ((id: CommandId) => boolean) | null = null;
 
   /**
-   * 実行の直前に通す関門を登録する（真を返すと実行しない）。読み込み中に編集を断るのに使う。断っ
-   * た理由は関門の側が出す。戻り値で外す。
+   * 実行の直前に通す関門を登録する（真を返すと実行しない）。読み込み中に編集を断るのに使う。
+   * 断った理由は関門の側が出す。戻り値で外す。
    */
   setDispatchGate(gate: (id: CommandId) => boolean): () => void {
     this.dispatchGate = gate;
@@ -145,8 +145,8 @@ export class CommandRegistry {
   }
 
   /**
-   * 断ったことをコマンドの持ち主へ伝える。ショートカットは `dispatch` の前に断られることがある
-   * ので、別の口にしている。
+   * 断ったことをコマンドの持ち主へ伝える。ショートカットは `dispatch`の前に
+   * 断られることがあるので、別の口にしている。
    */
   reportRefusal(id: CommandId, reason: CommandRefusal): void {
     this.handlers.get(id)?.onRefused?.(reason);

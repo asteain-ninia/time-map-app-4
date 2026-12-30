@@ -1,18 +1,5 @@
-// UI 層（map）: 「深さ ▾」ポップオーバー（増分 5a、設計書 §B.4・§C.4）。
-//
-// 課題の解消: 階層深度スライダーと個別フォーカスの 4 部品は、起動から終了までアプリバーに
-// 常設されていた。選択の有無で占有幅が変わると上部バーの折り返し段数が変わり地図の上端がずれる問題
-// （K-3）を常設と無効化で防いでいたためであり、その結果、起動直後から灰色のボタンが400px 弱の領域を
-// 占めていた（現状分析 N-33、D-02）。
-//
-// 設計書 §B.4 の方針に従い、固定寸法の枠に収めて中身だけを差し替える。
-// 個別フォーカスの 4 部品はアプリバーから外し、オプションバーの「深さ ▾」ポップオーバーへ移す。
-// アプリバーを 32px 固定にできたのはこの移動によるものである。
-//
-// 中身には `GlobalDepthControl` をそのまま配置し、役割と `testid` は変更しない（T-1）。
-// 配置方法（`position: fixed`、`[hidden]` の打ち消し、背面オーバーレイを置かないこと、
-// 状態遷移で閉じること）は共通コンポーネント `shell/OptionPopover` に任せ、
-// 重複実装を作らない（教訓 5.44、5.56）。
+// オプションバーの「深さ ▾」。中身は `GlobalDepthControl`、開閉と置き方は `shell/OptionPopover` に
+// 任せる。
 
 import type { ReactNode } from 'react';
 import { useStore } from 'zustand';
@@ -24,9 +11,8 @@ import type { SessionStore } from '../state/store';
 
 export interface DepthOptionsProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
-  /** 開閉状態の通知コールバック（`focusOwner` の導出用。設計書 §D.1）。 */
+  /** 開閉の通知（`focusOwner` を決めるのに使う）。 */
   readonly onOpenChange?: (open: boolean) => void;
-  /** パネルの中身（`GlobalDepthControl` を配線した要素）。 */
   readonly children: ReactNode;
 }
 

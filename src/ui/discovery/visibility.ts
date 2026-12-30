@@ -132,8 +132,8 @@ export const HIDDEN_REASON = {
 export type HiddenReason = (typeof HIDDEN_REASON)[keyof typeof HIDDEN_REASON];
 
 /**
- * 隠れている理由（見えているなら null）。複数あるときは解除しやすい順に、個別 → 種別 → 点・線・
- * 面 → 深さ。
+ * 隠れている理由（見えているなら null）。複数あるときは解除しやすい順に、個別 → 種別
+ * →点・線・面 → 深さ。
  */
 export function hiddenReasonOf(
   state: FilterState,

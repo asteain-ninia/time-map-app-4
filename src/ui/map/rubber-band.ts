@@ -1,22 +1,10 @@
-// UI 層（地図）: 矩形選択の枠（増分 8A の項目 4 / 現状分析 N-07 / FR-80）。
+// 矩形選択の枠（FR-80）。`SelectionPort` を包み、何も無い所から始めたドラッグの間だけ、
+// 始点と今の点を覚える。
 //
-// このモジュールが解消する問題: 何もない所から左ドラッグすると頂点を矩形で選択できる（FR-80。
-// `live-selection-port` がドラッグ終了時に U22 のリデューサーへ渡す）が、ドラッグ中の枠が一切
-// 描画されていなかった（描画層自体が存在しなかった）。そのため、どこまで囲んでいるか分からないまま
-// 離す必要があった。
-//
-// 構成: `SelectionPort` をラップし、何もない所の押下から始まったドラッグの間だけ、
-// 開始点と現在の点を一時状態に保持する。描画側はそれを読み取り、編集ハンドルの層に枠を追加する。
-//
-// - 枠は世界座標の矩形として描く。正距円筒図法では経緯度の矩形が画面上の矩形と同じ形になり、
-//   U22 の矩形選択（`verticesInRectangle`）が判定に使うのもこの経緯度の矩形である。
-//   そのため表示される枠と選択される範囲が一致する（教訓 5.29）。
-// - 枠を表示するのは、クリックとドラッグを区別するしきい値を越えてからである（ディスパッチャと同じ
-//   1 つの定義。教訓 5.30）。しきい値内の小さな揺れでは、離してもクリック扱いになるため枠を
-//   描かない。
-// - 解放・取り消し・ツールの切り替え（ディスパッチャが `cancel` を呼ぶ）のいずれでも必ず枠を消す
-//   （教訓 5.2）。
-// - Canvas 上に描画するため DOM 部品ではなく、K-2 の台帳の対象外である（設計書 §B.5 の注記）。
+// - 枠は経緯度の矩形。正距円筒図法なので画面でも矩形になり、選ぶ範囲（`verticesInRectangle`）と
+//   一致する。
+// - 出すのは、ドラッグのしきい値を超えてから。
+// - 解放・取り消し・ツールの切り替えのどれでも消す。
 
 import { HIT_KIND, type HitResult } from '../../domain/selection';
 import {
@@ -44,10 +32,7 @@ export const RUBBER_BAND_STYLE = {
   fill: 'rgba(21, 101, 192, 0.08)',
 } as const;
 
-/**
- * `SelectionPort` をラップし、何もない所からのドラッグの間だけ矩形を `onChange` に渡す。
- * `onChange(null)` は枠の消去を表す。元のポートの振る舞いや呼び出し順序は変更しない。
- */
+/** `SelectionPort` を包む。`onChange(null)` は枠を消すこと。元の動きは変えない。 */
 export function withRubberBand(
   port: SelectionPort,
   onChange: (band: RubberBand | null) => void,
@@ -63,8 +48,7 @@ export function withRubberBand(
   return {
     start(hit: HitResult, point: ScreenPoint, modifiers: PointerModifiers): void {
       clear();
-      // 矩形になるのは何もない所を押下した場合だけである。頂点・本体・辺の押下からのドラッグは編集
-      // ドラッグの担当であり、選択ポートは何も選択しない（`live-selection-port` の規則）。
+      // 頂点・地物・辺から始めたドラッグは編集の操作なので、枠を出さない。
       if (hit.kind === HIT_KIND.Empty) origin = point;
       port.start(hit, point, modifiers);
     },
@@ -86,11 +70,7 @@ export function withRubberBand(
   };
 }
 
-/**
- * 編集ハンドル層のゲッターをラップし、枠を最前面に追加する。
- * 囲んでいる範囲がハンドルに隠れないよう、ハンドルより上に描く。
- * 枠はツールの状態に依存せず、ドラッグ中だけ描画される。
- */
+/** 編集ハンドルの層のいちばん上に枠を足す。 */
 export function withRubberBandLayer(
   band: () => RubberBand | null | undefined,
   inner: (view: {
@@ -105,10 +85,7 @@ export function withRubberBandLayer(
   };
 }
 
-/**
- * 世界座標における枠の描画要素（薄い塗りと破線の縁の 2 つ）を返す。`band` が無ければ空配列を返す。
- * 座標変換にはレンダラの逆変換をそのまま使う（当たり判定・矩形選択と同じ 1 つの定義。教訓 5.29）。
- */
+/** 枠の描画要素（薄い塗りと破線）。`band` が無ければ空。 */
 export function rubberBandPrimitives(
   band: RubberBand | null | undefined,
   view: { readonly camera: Camera; readonly viewport: Viewport },

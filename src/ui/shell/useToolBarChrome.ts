@@ -45,8 +45,8 @@ export function useToolBarChrome(options: ToolBarChromeOptions): void {
   // 空に戻すのは後片付けで行う。effect の本体で空にすると、使っていないツールが、使っているツールの
   // 中身を消す。
   //
-  // 後片付けは遅れることがあり、そのときは次のツールがもう中身を入れているので、自分が最後に書いた
-  // ときだけ消す。
+  // 後片付けは遅れることがあり、そのときは次のツールがもう中身を入れているので、自分が最後に
+  // 書いたときだけ消す。
   useEffect(() => {
     if (optionBar === undefined || !active) return;
     const writer = writerRef.current;

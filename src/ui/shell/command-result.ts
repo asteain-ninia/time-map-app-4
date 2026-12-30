@@ -8,8 +8,8 @@ import { RECOLOR_COMMAND_LABEL } from '../../domain/coloring/recolor-command';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './command-result-strings';
 
 /**
- * UI 側が `Command.label` に入れる値の全部。直書きすると下の表に載らず、画面に「編集」としか出
- * ない。
+ * UI 側が `Command.label` に入れる値の全部。直書きすると下の表に載らず、画面に「編集」としか
+ * 出ない。
  */
 export const UI_COMMAND_LABEL = {
   /** 素性（名前・年代・色）の変更。 */

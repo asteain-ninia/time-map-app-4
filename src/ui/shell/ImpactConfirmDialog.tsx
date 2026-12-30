@@ -1,5 +1,5 @@
-// 操作の影響を一覧で見せてから確定する確認ダイアログ。渡された内容を並べるだけで、何を許すかは決め
-// ない。
+// 操作の影響を一覧で見せてから確定する確認ダイアログ。渡された内容を並べるだけで、何を許すかは
+// 決めない。
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -46,8 +46,8 @@ export interface ImpactConfirmDialogProps {
   /** 取りやめの文言。 */
   readonly cancelLabel: string;
   /**
-   * 取りやめを選べない理由。あれば取りやめボタンを押せなくし、Escape も効かなくする。戻り先が無
-   * くなっているときに使う。
+   * 取りやめを選べない理由。あれば取りやめボタンを押せなくし、Escape も効かなくする。
+   * 戻り先が無くなっているときに使う。
    */
   readonly cancelBlockedReason?: string | null;
   /** 脇に出す注記（「※ Ctrl+Z で戻せます」）。 */

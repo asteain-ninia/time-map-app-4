@@ -40,8 +40,9 @@ export interface AppShellProps<S> {
   /** 地図の区画の中だけに置くもの。 */
   readonly mapOverlay?: ReactNode;
   /**
-   * キーボードショートカットを止める。ダイアログやツールの作図中がキーボードを使っている間に真に
-   * する。止めないと、Ctrl+Z がダイアログを通り抜けたり、頂点の取り消しと二重に動いたりする。
+   * キーボードショートカットを止める。ダイアログやツールの作図中がキーボードを使っている間に
+   * 真にする。止めないと、Ctrl+Z がダイアログを通り抜けたり、頂点の取り消しと二重に
+   * 動いたりする。
    */
   readonly suspended?: boolean;
   /**
@@ -115,8 +116,8 @@ export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
           </div>
         )}
 
-        {/* 編集ロック。文言が変わっても切れない幅を `shell.css` の `.app-shell__lock` で固定して
-           いる。 */}
+        {/* 編集ロック。文言が変わっても切れない幅を `shell.css` の `.app-shell__lock`で
+           固定している。 */}
         <div className="app-shell__lock" data-testid="app-shell-lock">
           <LockButton store={store} onSetLocked={props.onSetLocked} />
         </div>

@@ -38,8 +38,8 @@ export function readProjectDrawing(store: object): object | null {
 }
 
 /**
- * 重なりの解決の画面で止まっている、形を描いていない変更（存続期間・所属変更など）。何も描いてい
- * ないので「作図中」とは分けて伝える。
+ * 重なりの解決の画面で止まっている、形を描いていない変更（存続期間・所属変更など）。
+ * 何も描いていないので「作図中」とは分けて伝える。
  */
 export function usePausedChange(store: object, read: () => object | null): void {
   useReader(pausedChangeReaders, store, read);

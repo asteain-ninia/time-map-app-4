@@ -34,8 +34,8 @@ export interface UseShortcutsOptions {
   /** 止めている間でも通すコマンド。止める理由を知っている呼び出し側が決める。 */
   readonly alwaysAllowed?: ReadonlySet<CommandId>;
   /**
-   * 未確定の入力が無い欄でも通さないコマンド。ツールが戻す点を持っている間に Ctrl+Z が通ると、別
-   * の操作が取り消される。保存には効かない。
+   * 未確定の入力が無い欄でも通さないコマンド。ツールが戻す点を持っている間に Ctrl+Z が通ると、
+   * 別の操作が取り消される。保存には効かない。
    */
   readonly editablePassthroughBlocked?: ReadonlySet<CommandId>;
   /** 止めている間に押したショートカットを伝える口。実行はしない。 */
@@ -56,8 +56,8 @@ const EDITABLE_PASSTHROUGH: ReadonlySet<CommandId> = new Set<CommandId>([
 ]);
 
 /**
- * 未確定の入力が無い欄（`data-pristine="true"`）でだけ通すコマンド。入力があるときに通すと、文字
- * の取り消しのつもりで地物の編集が取り消される。
+ * 未確定の入力が無い欄（`data-pristine="true"`）でだけ通すコマンド。入力があるときに通すと、
+ * 文字の取り消しのつもりで地物の編集が取り消される。
  */
 const PRISTINE_EDITABLE_PASSTHROUGH: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.EditUndo,
@@ -79,8 +79,8 @@ export function useShortcuts(options: UseShortcutsOptions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const chord = keyChordFromEvent(e);
-      // 止めた理由を出す。止めていなくても効かないキーと、押しっぱなしの繰り返し、ほかの部品が受け
-      // たキー（preventDefault 済み）には出さない。
+      // 止めた理由を出す。止めていなくても効かないキーと、押しっぱなしの繰り返し、ほかの部品が
+      // 受けたキー（preventDefault 済み）には出さない。
       const explainRefusal = (id: CommandId): void => {
         if (MAP_FOCUS_ONLY_COMMANDS.has(id) && !focusIsOnMap(e.target)) return;
         if (e.defaultPrevented) return;
@@ -150,8 +150,8 @@ export function useShortcuts(options: UseShortcutsOptions): void {
       }
 
       if (suspended) {
-        // 通すコマンド以外は preventDefault もしない。すると、ツールの Escape や Ctrl+Z が動か
-        // なくなる。
+        // 通すコマンド以外は preventDefault もしない。すると、ツールの Escape や Ctrl+Z
+        // が動かなくなる。
         const id = keymap.resolve(chord);
         if (id === undefined) return;
         if (alwaysAllowed?.has(id) === true) {

@@ -106,8 +106,8 @@ export function useEditHistory({
       undoLabelTime: TimePoint = anchorTime,
       preparedCommand?: Command<DomainRoot>,
     ): boolean => {
-      // 履歴を進める前に断る（ストアで断ると履歴だけ進む）。記録したかを返すので、呼び出し側は真の
-      // ときだけ成功を伝える。
+      // 履歴を進める前に断る（ストアで断ると履歴だけ進む）。記録したかを返すので、呼び出し側は
+      // 真のときだけ成功を伝える。
       if (store.getState().refuseEditDuringLoad()) return false;
       const wrapped = preparedCommand ?? maybeComposeAutoRecolor(command, historyRef.current.state, anchorTime);
       const before = historyRef.current.state;
@@ -122,8 +122,8 @@ export function useEditHistory({
       redoPreferenceRef.current.remember(wrapped, preference);
       store.getState().applyCommandResult(step.history.state, step.result, preference);
       refreshUndoRedoEnabled();
-      // 結果はここで 1 回だけ伝える。名前を持つ呼び出し側（削除）だけが、直後に自分の文言で上書き
-      // する。
+      // 結果はここで 1 回だけ伝える。名前を持つ呼び出し側（削除）だけが、直後に自分の文言で
+      // 上書きする。
       announceResult(RESULT_STRINGS.done(commandLabelJa(wrapped.label)));
       return true;
     },
@@ -247,8 +247,8 @@ export function useUndoRedoCommands({
 }: UndoRedoCommandsDeps): void {
   // メニューとショートカットは同じコマンドを通る。戻せるものが無ければ両方とも無効にする。
   useEffect(() => {
-    // 取り消し・やり直しの 1 手をストアへ適用する。背景地図の画像のバイト列は、`FileOpsController`
-    // がルート状態の参照に合わせる。
+    // 取り消し・やり直しの 1 手をストアへ適用する。背景地図の画像のバイト列は、
+    // `FileOpsController`がルート状態の参照に合わせる。
     const applyHistoryStep = (
       step: HistoryStep<DomainRoot>,
       preference: NextTargetPreference | undefined,

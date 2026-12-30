@@ -70,8 +70,8 @@ export type KindLabelToggle =
 /**
  * 種別の切り替え。変化が無ければ同じ参照を返す。
  *
- * 非表示と強調は同時に入れない（押した側を採り、反対側を外す）。両方入ると、強調が効いていないの
- * に押された見た目になる。
+ * 非表示と強調は同時に入れない（押した側を採り、反対側を外す）。両方入ると、
+ * 強調が効いていないのに押された見た目になる。
  */
 export function setKindLabelToggle(
   state: FilterState,
@@ -200,8 +200,8 @@ export function setEmphasizedDepth(
 }
 
 /**
- * 強調をすべて外す。{@link emphasisActive} が数えるものは全部ここで外すこと。残ると、ほかの地物
- * が薄いまま戻せなくなる。変化が無ければ同じ参照を返す。
+ * 強調をすべて外す。{@link emphasisActive} が数えるものは全部ここで外すこと。残ると、
+ * ほかの地物が薄いまま戻せなくなる。変化が無ければ同じ参照を返す。
  */
 export function clearEmphasis(state: FilterState): FilterState {
   if (!emphasisActive(state)) return state;

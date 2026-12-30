@@ -1,5 +1,5 @@
-// 見出しをドラッグして動かせるパネル（FR-112）。地図より上に重なり、パネルの上の操作は地図へ届か
-// ない。
+// 見出しをドラッグして動かせるパネル（FR-112）。地図より上に重なり、パネルの上の操作は地図へ
+// 届かない。
 
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -11,8 +11,8 @@ export interface DraggablePanelProps {
   readonly id: string;
   readonly title: string;
   /**
-   * 開いたときの位置。`'center'` はウィンドウの中央で、利用者がドラッグするまで、大きさが変わって
-   * も中央へ置き直す。
+   * 開いたときの位置。`'center'` はウィンドウの中央で、利用者がドラッグするまで、
+   * 大きさが変わっても中央へ置き直す。
    */
   readonly initialPosition: Point | 'center';
   readonly zIndex: number;
@@ -43,8 +43,8 @@ export function DraggablePanel(props: DraggablePanelProps): JSX.Element {
     return fitPanelInViewport(kept, size, viewport);
   }, [centered]);
   const drag = useDrag(initialPosition === 'center' ? { x: 0, y: 0 } : initialPosition, clamp);
-  // 最初の描画では大きさが分からないので、描画の直後に測って置き直す。位置で幅と高さが変わりうる
-  // ので、位置が変わらなくなるまで繰り返す。
+  // 最初の描画では大きさが分からないので、描画の直後に測って置き直す。位置で幅と高さが
+  // 変わりうるので、位置が変わらなくなるまで繰り返す。
   const [, setPlaced] = useState(0);
   useLayoutEffect(() => {
     if (drag.everMoved) return;

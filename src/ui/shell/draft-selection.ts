@@ -2,8 +2,8 @@ import type { FeatureId } from '../../domain/ids';
 import { EDIT_MODE, type EditMode, type ToolId } from '../state/session';
 
 /**
- * 選択を外しただけか、ツールが持っている地物（`held`）を選び直しただけなら、作業中の状態は捨て
- * ない。
+ * 選択を外しただけか、ツールが持っている地物（`held`）を選び直しただけなら、作業中の状態は
+ * 捨てない。
  */
 export function selectionDisplacesDrawing(
   previous: FeatureId | null,

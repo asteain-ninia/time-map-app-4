@@ -190,16 +190,16 @@ export interface SessionStoreState<S> {
   readonly toolResumed: boolean;
 
   /**
-   * グリッドの表示の、このセッションだけの上書き。`null` ならプロジェクト設定 `gridVisible`
-   * に従う。
+   * グリッドの表示の、このセッションだけの上書き。`null` ならプロジェクト設定
+   * `gridVisible`に従う。
    *
-   * 閲覧のみでもグリッドを消せるように、プロジェクト設定とは別に持つ。保存ファイルに書かず、未
-   * 保存にもしない。保存する既定値は設定のダイアログだけが変える。
+   * 閲覧のみでもグリッドを消せるように、プロジェクト設定とは別に持つ。保存ファイルに書かず、
+   * 未保存にもしない。保存する既定値は設定のダイアログだけが変える。
    */
   readonly gridVisibleOverride: boolean | null;
   /**
-   * 赤道・0 度・180 度の強調を見せるか。`gridVisibleOverride` と同じく、保存せず、未保存にも
-   * しない。
+   * 赤道・0 度・180 度の強調を見せるか。`gridVisibleOverride` と同じく、保存せず、
+   * 未保存にもしない。
    */
   readonly gridEmphasisVisible: boolean;
 
@@ -231,8 +231,8 @@ export interface SessionStoreState<S> {
   readonly survey: SurveyState;
 
   /**
-   * 表示条件（種別・深さ・個別の非表示・不透明度・強調）。見え方だけを変える。保存せず、未保存に
-   * もしない。読み込み・新規で捨てる。
+   * 表示条件（種別・深さ・個別の非表示・不透明度・強調）。見え方だけを変える。保存せず、
+   * 未保存にもしない。読み込み・新規で捨てる。
    */
   readonly filter: FilterState;
 
@@ -245,28 +245,29 @@ export interface SessionStoreState<S> {
   /**
    * 取り消し／やり直しが起きた回数。
    *
-   * 確認の答えを待つ操作（`shell/deferred-intent.ts`）と共有解除の抑止が、待つ間に取り消しが起
-   * きたかを見る。
+   * 確認の答えを待つ操作（`shell/deferred-intent.ts`）と共有解除の抑止が、待つ間に取り消しが
+   * 起きたかを見る。
    */
   readonly undoRedoNonce: number;
   /**
    * ファイルの読み込みが進行中か。真の間は文書を変更する操作を拒否する。反映（
-   * {@link SessionStoreActions.reflectLoadedProject}）と同じ書き込みで偽に戻る。中断・失敗した
-   * ときは `FileOpsController` が戻す。
+   * {@link SessionStoreActions.reflectLoadedProject}）と同じ書き込みで偽に戻る。
+   * 中断・失敗したときは `FileOpsController` が戻す。
    */
   readonly documentLoadActive: boolean;
   /**
-   * プロジェクトを読み込んだ／新規にした回数。変わったら一覧のスクロールを先頭へ戻す（スクロール
-   * 位置は画面側が持つので、読み込みでは消えない）。
+   * プロジェクトを読み込んだ／新規にした回数。変わったら一覧のスクロールを先頭へ戻す
+   * （スクロール位置は画面側が持つので、読み込みでは消えない）。
    */
   readonly projectLoadNonce: number;
 
   readonly projectSettings: ProjectSettings;
   readonly appSettings: AppSettings;
   /**
-   * アプリ全体設定をアプリ側の設定ファイルから読み終えたか。読み終わるまでは既定値で動く。初回
-   * 起動のガイドは読み終わるまで出さない（「今後表示しない」を押した人に一瞬表示されないように
-   * するため）。true に設定するのは {@link SessionStoreActions.hydrateAppSettings} だけ。
+   * アプリ全体設定をアプリ側の設定ファイルから読み終えたか。読み終わるまでは既定値で動く。
+   * 初回起動のガイドは読み終わるまで出さない（「今後表示しない」を押した人に
+   * 一瞬表示されないようにするため）。true に設定するのは
+   * {@link SessionStoreActions.hydrateAppSettings} だけ。
    */
   readonly appSettingsHydrated: boolean;
   /** 最後の保存からプロジェクトの内容が変わったか。アプリ全体設定の変更では立てない。 */
@@ -279,8 +280,8 @@ export interface SessionStoreActions<S> {
   /** 保存・購読の対象ではない、この編集セッションの共有解除メモ。 */
   getUnshareSuppression(): ReturnType<typeof createUnshareSuppression>;
   /**
-   * ルート状態を差し替え、結果から選択を決め直す。次に操作する対象（結合の結果など）は、知って
-   * いる呼び出し側が `preference` で渡す。
+   * ルート状態を差し替え、結果から選択を決め直す。次に操作する対象（結合の結果など）は、
+   * 知っている呼び出し側が `preference` で渡す。
    */
   applyCommandResult(
     nextDomain: S,
@@ -319,8 +320,8 @@ export interface SessionStoreActions<S> {
   restoreSelection(selection: SelectionState): void;
 
   /**
-   * 編集ロックの切り替え。ツールを使うときの `mode` は {@link setActiveTool} が導くので、画面は
-   * これを並べて呼ばない。
+   * 編集ロックの切り替え。ツールを使うときの `mode` は {@link setActiveTool} が導くので、
+   * 画面はこれを並べて呼ばない。
    */
   setMode(mode: EditMode): void;
   /**
@@ -344,9 +345,9 @@ export interface SessionStoreActions<S> {
    */
   addTimeChangeGate(gate: TimeChangeGate): () => void;
   /**
-   * 「別の地物を選んで、ツールを切り替える」のように、ツールの切り替えと一緒にほかの状態も変更
-   * する処理を通す。確認が必要な下書きがあれば［破棄する］が選ばれてから、無ければその場で実行
-   * する。先に変更してから戻す方式では、選択まで戻しきれない。
+   * 「別の地物を選んで、ツールを切り替える」のように、ツールの切り替えと一緒にほかの状態も
+   * 変更する処理を通す。確認が必要な下書きがあれば［破棄する］が選ばれてから、無ければその場で
+   * 実行する。先に変更してから戻す方式では、選択まで戻しきれない。
    */
   runAfterDraftSettled(proceed: DraftContinuation, retainTool?: boolean, reason?: DraftGateReason, approvalOnly?: boolean): void;
   /** {@link runAfterDraftSettled} の関門を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
@@ -361,8 +362,8 @@ export interface SessionStoreActions<S> {
   /** 読み込みの始まりと終わりを知らせる（持ち主は `FileOpsController`）。 */
   setDocumentLoadActive(active: boolean): void;
   /**
-   * 文書を変える処理が必ず通る関門。読み込み中なら、断ったことを知らせて真を返す（呼ぶ側は何もせ
-   * ず帰る）。履歴はストアの外にあるので、履歴を進める前に `recordCommand` も呼ぶ。
+   * 文書を変える処理が必ず通る関門。読み込み中なら、断ったことを知らせて真を返す（呼ぶ側は
+   * 何もせず帰る）。履歴はストアの外にあるので、履歴を進める前に `recordCommand` も呼ぶ。
    */
   refuseEditDuringLoad(): boolean;
   /** 断ったことを聞く口を足す（状態行へ出す `App`）。戻り値は取り外す関数。 */
@@ -387,8 +388,8 @@ export interface SessionStoreActions<S> {
   clearDisplayFocus(): void;
 
   /**
-   * 測量を始める。地図を覆う入力の層を 1 つに保つため、同じ書き込みでツールを外す。選択と確定
-   * した線は保つ。
+   * 測量を始める。地図を覆う入力の層を 1 つに保つため、同じ書き込みでツールを外す。
+   * 選択と確定した線は保つ。
    */
   surveyEnable(): void;
   /** 測量を終える。描きかけだけを捨て、確定した線は残す。 */
@@ -437,9 +438,9 @@ export interface SessionStoreActions<S> {
    */
   toggleLedgerExpanded(featureId: FeatureId, expandedNow: boolean): void;
   /**
-   * 指定の地物を展開する（Ctrl+P / 右クリックから 1 件を表示するとき）。**利用者が自分で展開した
-   * ものとは別に記録する**（`LedgerState.revealed`）ので、絞り込み条件に合わない子項目は表示され
-   * ない。
+   * 指定の地物を展開する（Ctrl+P / 右クリックから 1 件を表示するとき）。**利用者が自分で
+   * 展開したものとは別に記録する**（`LedgerState.revealed`）ので、絞り込み条件に合わない子項目は
+   * 表示されない。
    */
   expandLedgerPath(featureIds: Iterable<FeatureId>): void;
 
@@ -459,9 +460,9 @@ export interface SessionStoreActions<S> {
   /** 作図中の吸着の設定を部分的に更新する。 */
   setSnapSettings(patch: Partial<SnapSettings>): void;
   /**
-   * 表示年の範囲の両端を 1 回の書き込みで変える。1 つずつ書くと、範囲を丸ごと後ろへずらしたとき
-   * に途中で逆転し、{@link deriveTimelineState} が例外を投げる。最小 < 最大は呼ぶ側が確かめて
-   * おく。
+   * 表示年の範囲の両端を 1 回の書き込みで変える。1 つずつ書くと、範囲を丸ごと
+   * 後ろへずらしたときに途中で逆転し、{@link deriveTimelineState} が例外を投げる。最小 <
+   * 最大は呼ぶ側が確かめておく。
    */
   setProjectTimelineRangeYears(minYear: number, maxYear: number): void;
   /**
@@ -481,9 +482,9 @@ export interface SessionStoreActions<S> {
    */
   hydrateAppSettings(settings: AppSettings): void;
   /**
-   * 読み込み・新規の反映。ルート状態・設定・時間軸の範囲と年を 1 回の書き込みで入れ替える。範囲
-   * が不正なら例外を投げ、何も変えない。反映した内容が保存済みの基準になる。省いた設定は今の値を
-   * 保つ。
+   * 読み込み・新規の反映。ルート状態・設定・時間軸の範囲と年を 1 回の書き込みで入れ替える。
+   * 範囲が不正なら例外を投げ、何も変えない。反映した内容が保存済みの基準になる。省いた設定は今の
+   * 値を保つ。
    */
   reflectLoadedProject(
     nextDomain: S,
@@ -496,9 +497,9 @@ export interface SessionStoreActions<S> {
   /** 保存できたので、今の内容を保存済みの基準にする。 */
   markProjectSaved(): void;
   /**
-   * 保存の書き込みが終わったが、書いている間に内容が変わっていたときの処理。書いた内容を保存済み
-   * の基準にし、今の内容と比べて未保存かどうかを決め直す。基準を更新しないと、書き込み前の内容へ
-   * 取り消したときに、ディスクと違うのに未保存でなくなる。
+   * 保存の書き込みが終わったが、書いている間に内容が変わっていたときの処理。書いた内容を
+   * 保存済みの基準にし、今の内容と比べて未保存かどうかを決め直す。基準を更新しないと、
+   * 書き込み前の内容へ取り消したときに、ディスクと違うのに未保存でなくなる。
    */
   markProjectWritten(written: {
     readonly domain: S;
@@ -528,8 +529,8 @@ function selectionAcrossToolSwitch(selection: SelectionState): SelectionState {
 }
 
 /**
- * 頂点を表示しないツールの間は、頂点の選択を持たない。見えない頂点が選ばれていると、Delete が
- * それを消してしまう。ストアのすべての書き込みの出口で通すので、経路によらず成り立つ。
+ * 頂点を表示しないツールの間は、頂点の選択を持たない。見えない頂点が選ばれていると、Delete
+ * がそれを消してしまう。ストアのすべての書き込みの出口で通すので、経路によらず成り立つ。
  */
 function keepVertexRule<T extends Partial<SelectionPatch> & { readonly activeTool?: ToolId | null }>(
   state: { readonly selection: SelectionState; readonly activeTool: ToolId | null },
@@ -559,8 +560,8 @@ function toolPatch(
 }
 
 /**
- * 直前に消した測量の線の記録を捨てる差分。このあとの Ctrl+Z は地物の取り消しに戻る。記録が無けれ
- * ば空を返し、 `survey` の参照を変えない（測量の層を描き直さない）。
+ * 直前に消した測量の線の記録を捨てる差分。このあとの Ctrl+Z は地物の取り消しに戻る。
+ * 記録が無ければ空を返し、 `survey` の参照を変えない（測量の層を描き直さない）。
  */
 function forgetRemovedSurveyPatch(state: {
   readonly survey: SurveyState;
@@ -578,8 +579,9 @@ function selectionPatch(selection: SelectionState): SelectionPatch {
 }
 
 /**
- * 読み込み・新規のときの表示の深さ。全体の深さは保ち、前のプロジェクトの地物を指すフォーカスだけ
- * を外す。外すものが無ければ同じ参照を返す（表示の計算の使い回しが参照で判定するため）。
+ * 読み込み・新規のときの表示の深さ。全体の深さは保ち、前のプロジェクトの地物を指す
+ * フォーカスだけを外す。外すものが無ければ同じ参照を返す（表示の計算の使い回しが参照で
+ * 判定するため）。
  */
 function clearedFocusControl(dc: DisplayControl): DisplayControl {
   if (
@@ -624,9 +626,9 @@ function existenceAtTime(
 }
 
 /**
- * プロジェクト設定から、時間軸の範囲・範囲に収めた年・見直した選択を導く。範囲を導くのはここだけ
- * である。呼び出し側は設定と同じ書き込みで反映する。最小 < 最大は呼ぶ側が確かめておく。逆転し
- * ていたら例外を投げる。
+ * プロジェクト設定から、時間軸の範囲・範囲に収めた年・見直した選択を導く。
+ * 範囲を導くのはここだけである。呼び出し側は設定と同じ書き込みで反映する。最小 < 最大は呼ぶ側が
+ * 確かめておく。逆転していたら例外を投げる。
  */
 interface TimelineDerivation extends SelectionPatch {
   readonly timelineMin: TimePoint;
@@ -697,8 +699,8 @@ export interface CreateSessionStoreOptions<S> {
    */
   readonly grabbability?: DisplayGrabbabilityResolver;
   /**
-   * プロジェクトにある全部の地物の id（年によらない）。表示条件と一覧の展開から、無くなった地物
-   * の id を消すのに使う。確定の後に呼ぶ。省くと消さない。
+   * プロジェクトにある全部の地物の id（年によらない）。表示条件と一覧の展開から、
+   * 無くなった地物の id を消すのに使う。確定の後に呼ぶ。省くと消さない。
    */
   readonly liveFeatureIds?: () => ReadonlySet<FeatureId>;
   /**
@@ -762,12 +764,12 @@ export function createSessionStore<S>(
       ? selection
       : revalidateForDisplay(selection, grabbability.displayOwnersAt(time, control, filter));
 
-  // 保存済みの基準になるルート状態。一度も保存していなければ `null` で、取り消しても未保存のままに
-  // なる。
+  // 保存済みの基準になるルート状態。一度も保存していなければ `null` で、取り消しても
+  // 未保存のままになる。
   let savedDomain: S | null = null;
 
-  // 保存済みの基準になるプロジェクト設定。`savedDomain` と必ず一緒に書く。設定を比べないと、設定
-  // だけを変えたあとの取り消しで未保存でなくなってしまう。
+  // 保存済みの基準になるプロジェクト設定。`savedDomain` と必ず一緒に書く。設定を比べないと、
+  // 設定だけを変えたあとの取り消しで未保存でなくなってしまう。
   let savedProjectSettings: ProjectSettings | null = null;
 
   // 最後の保存から、背景地図の画像のバイト列が変わったか。バイト列はルート状態の外にあり、
@@ -800,8 +802,8 @@ export function createSessionStore<S>(
   return createStore<SessionStore<S>>((rawSet, get) => {
     // このストアの書き込みはすべてここを通る（{@link keepVertexRule}）。
     const set = (patch: Partial<SessionStore<S>>): void => {
-      // 表示年の範囲の補正など、`setCurrentTime` を通らずに年が動いたことも関門へ知らせる。読み込み・
-      // 新規は `useDraftSwitchGuard` が別に扱う。
+      // 表示年の範囲の補正など、`setCurrentTime` を通らずに年が動いたことも関門へ知らせる。
+      // 読み込み・新規は `useDraftSwitchGuard` が別に扱う。
       if (
         !committingTimeMove &&
         patch.currentTime !== undefined &&
@@ -834,9 +836,9 @@ export function createSessionStore<S>(
         ? {}
         : deriveTimelineState(after, get().currentTime, selection, existence, calendar, timelineDisplayHeal);
 
-    // 表示の深さ・フォーカスを変え、同じ書き込みで頂点の選択を見直す。所有する地物が集約されて描か
-    // れなくなると、右サイドバーが「所有地物を特定できません」になるためである。値が変わったとき
-    // だけ呼ぶ。
+    // 表示の深さ・フォーカスを変え、同じ書き込みで頂点の選択を見直す。所有する地物が集約されて
+    // 描かれなくなると、右サイドバーが「所有地物を特定できません」になるためである。
+    // 値が変わったときだけ呼ぶ。
     const commitDisplayControl = (nextControl: DisplayControl): void => {
       const selection = get().selection;
       const healed = revalidateDisplay(selection, get().currentTime, nextControl, get().filter);
@@ -851,8 +853,8 @@ export function createSessionStore<S>(
       t: TimePoint,
     ): SelectionState => revalidateDisplay(sel, t, get().displayControl, get().filter);
 
-    // 無くなった地物の id を表示条件から消す。残すと、取り消しで同じ id が戻ったときに別の地物へ効
-    // いてしまう。新しい地物の一覧を読むので、確定の後に呼ぶ。
+    // 無くなった地物の id を表示条件から消す。残すと、取り消しで同じ id が戻ったときに別の地物へ
+    // 効いてしまう。新しい地物の一覧を読むので、確定の後に呼ぶ。
     const reconcileFilterToLive = (): void => {
       if (liveFeatureIds === undefined) return;
       const live = liveFeatureIds();
@@ -915,8 +917,8 @@ export function createSessionStore<S>(
         get().displayControl,
         result,
       );
-      // 先にルート状態を書き込む。存在の判定は確定済みのルートを読むので、下の見直しはその後
-      // でないと何も外せない。
+      // 先にルート状態を書き込む。存在の判定は確定済みのルートを読むので、
+      // 下の見直しはその後でないと何も外せない。
       const curProjectSettings = get().projectSettings;
       const nextProjectSettings = mirrorProjectSettingsFromDomain(curProjectSettings, nextDomain);
       set({
@@ -933,8 +935,8 @@ export function createSessionStore<S>(
       // 見ている年の頂点を見直す。上の決め直しは歴史全体で見るので、この年の歴史の錨からだけ消えた
       // 頂点が残る。地物は、どの年にも記録が無くなったときだけ外す。
       //
-      // 見直す相手は、上の書き込みが入れた選択である。範囲の補正で年が動くと頂点の番号も替わって
-      // いるので、替わる前の `reresolved` から見直すと外れてしまう。
+      // 見直す相手は、上の書き込みが入れた選択である。範囲の補正で年が動くと頂点の番号も
+      // 替わっているので、替わる前の `reresolved` から見直すと外れてしまう。
       const committed = get().selection;
       const revalidated = revalidateAfterEdit(
         committed,
@@ -961,8 +963,8 @@ export function createSessionStore<S>(
       const candidates = preference?.undoVertexRenameCandidates;
       const forwardRenames = preference?.vertexRenames;
       const hasRenames = candidates !== undefined || (forwardRenames?.size ?? 0) > 0;
-      // 戻した後も、見ている年の所有地物が参照している頂点なら選択を保つ。参照が残っていないとき
-      // だけ、対応する番号が 1 つに決まれば選び直す。
+      // 戻した後も、見ている年の所有地物が参照している頂点なら選択を保つ。
+      // 参照が残っていないときだけ、対応する番号が 1 つに決まれば選び直す。
       const resolveSelection = (resolver?: ExistenceResolver): SelectionState => {
         if (owner === null || !hasRenames || resolver === undefined) {
           return reresolveAfterStructureChange(previousSelection, result, preference);
@@ -990,8 +992,8 @@ export function createSessionStore<S>(
         get().displayControl,
         result,
       );
-      // ルート状態・プロジェクト設定・背景地図のバイト列が、すべて保存済みと同じときだけ未保存で
-      // なくする。設定は写した後の値で比べる。
+      // ルート状態・プロジェクト設定・背景地図のバイト列が、すべて保存済みと同じときだけ
+      // 未保存でなくする。設定は写した後の値で比べる。
       const curProjectSettings = get().projectSettings;
       const nextProjectSettings = mirrorProjectSettingsFromDomain(curProjectSettings, nextDomain);
       const clean =
@@ -1098,8 +1100,8 @@ export function createSessionStore<S>(
     },
 
     setActiveTool(tool, preserveSelection, source) {
-      // ツールを切り替えても、地物の選択は捨てない。一覧で選んでから分割を始める、という順で使える
-      // ようにするためである。描きかけは各ツールが捨てる。
+      // ツールを切り替えても、地物の選択は捨てない。一覧で選んでから分割を始める、
+      // という順で使えるようにするためである。描きかけは各ツールが捨てる。
       const before = get();
       const toolbarOffTool = source === 'toolbar' && tool === null ? before.activeTool : null;
       const patch = toolPatch(before, tool, toolbarOffTool, preserveSelection !== undefined);
@@ -1194,8 +1196,8 @@ export function createSessionStore<S>(
     },
 
     updateCamera(patch) {
-      // 表の `centerLon` と `camera.centerLon` は同じ値なので、1 回の書き込みで一緒に変える。分ける
-      // と、地図を動かすたびに購読が 2 回走る。
+      // 表の `centerLon` と `camera.centerLon` は同じ値なので、1 回の書き込みで一緒に変える。
+      // 分けると、地図を動かすたびに購読が 2 回走る。
       const next: { camera: Camera; centerLon?: number } = {
         camera: { ...get().camera, ...patch },
       };
@@ -1207,8 +1209,8 @@ export function createSessionStore<S>(
       set({ centerLon });
     },
 
-    // 値が変わらなければ書き込まない。表示の計算の使い回しと再描画が `displayControl` の参照で判定
-    // するので、スライダーを動かす間、同じ深さで何度も描き直してしまう。
+    // 値が変わらなければ書き込まない。表示の計算の使い回しと再描画が `displayControl`の参照で
+    // 判定するので、スライダーを動かす間、同じ深さで何度も描き直してしまう。
     setGlobalDepth(depth) {
       const dc = get().displayControl;
       if (dc.globalDepth === depth) return;
@@ -1601,8 +1603,8 @@ export function createSessionStore<S>(
     markProjectWritten(written) {
       savedDomain = written.domain;
       savedProjectSettings = written.projectSettings;
-      // 背景地図のバイト列の記録は下ろさない（書いている間に差し替えられたかは、ここからは分から
-      // ない）。
+      // 背景地図のバイト列の記録は下ろさない（書いている間に差し替えられたかは、
+      // ここからは分からない）。
       const clean =
         domainEquals(get().domain, written.domain) &&
         settingsMatchSaved() &&

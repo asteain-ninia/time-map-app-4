@@ -150,8 +150,8 @@ export const APP_STRINGS = {
       : `選択中の「${name}」は${year}には存在しません（選択状態は維持しています）。`,
   /**
    * 結合の前と後に同じ名前の地物があるときの、上の文。`side` は、選択中の地物が結合でできた
-   * （`result`）か、結合の元（`source`）か。狭い窓でも「存在しません」まで見えるように、結合の年
-   * は後ろに書く。
+   * （`result`）か、結合の元（`source`）か。狭い窓でも「存在しません」まで見えるように、
+   * 結合の年は後ろに書く。
    */
   selectionAbsentMerged: (name: string, side: 'result' | 'source', year: string, mergedYear: string): string =>
     `選択中の結合${side === 'result' ? '後' : '前'}の「${name}」は${year}には存在しません（${mergedYear}に結合。選択状態は維持しています）。`,

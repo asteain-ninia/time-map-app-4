@@ -1,7 +1,7 @@
 // 右サイドバー（FR-111）。地物一覧と選んだ地物の 2 区画を、上下に同時に出す。
 //
-// 見出しのボタンは、その区画へスクロールする。両方が見えているので `role="tab"` にはしない。仕切り
-// の位置はアプリの設定に覚える。
+// 見出しのボタンは、その区画へスクロールする。両方が見えているので `role="tab"` にはしない。
+// 仕切りの位置はアプリの設定に覚える。
 
 import {
   useCallback,
@@ -28,8 +28,8 @@ export const SIDEBAR_LIST_MIN_HEIGHT = 172;
 /**
  * 下段の下限の上限（px）。
  *
- * 下端に固定した保存の行と、その上の知らせが同時に見える高さ。列が低いときは割合
- * （{@link propertiesMinHeight}）のほうが効く。
+ * 下端に固定した保存の行と、その上の知らせが同時に見える高さ。列が低いときは
+ * 割合（{@link propertiesMinHeight}）のほうが効く。
  */
 export const SIDEBAR_PROPERTIES_MIN_HEIGHT = 300;
 
@@ -43,8 +43,8 @@ export const SIDEBAR_SPLITTER_HEIGHT = 6;
 const SPLITTER_KEY_STEP = 16;
 
 /**
- * 下段の下限（px）。CSS の `min(300px, 55%)` と同じ規則。ずれると、仕切りを引き切ったときに表示
- * が跳ねる。
+ * 下段の下限（px）。CSS の `min(300px, 55%)` と同じ規則。ずれると、仕切りを引き切ったときに
+ * 表示が跳ねる。
  */
 export function propertiesMinHeight(total: number): number {
   return Math.min(SIDEBAR_PROPERTIES_MIN_HEIGHT, total * SIDEBAR_PROPERTIES_MIN_RATIO);
@@ -147,9 +147,9 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     (e: React.PointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current;
       if (drag === null) return;
-      // 低いウィンドウでは、決めた高さより縮めて表示している。動かしていないときや、下げて上限で止
-      // まったときは、縮んだ高さを覚えない。上げて下限で止まったときは、いちばん低い高さに決めたと
-      // みなす。
+      // 低いウィンドウでは、決めた高さより縮めて表示している。動かしていないときや、下げて上限で
+      // 止まったときは、縮んだ高さを覚えない。上げて下限で止まったときは、いちばん低い高さに
+      // 決めたとみなす。
       const moved = e.clientY - drag.startY;
       const height = Math.round(clampTop(drag.startHeight + moved));
       drag.last = moved >= 0 && height === Math.round(drag.startHeight) ? null : height;

@@ -1,8 +1,5 @@
-/* 増分 8E（G-21 / 設計書 §B.5 の台帳 #29）: ズームボタンの脇の「上限です」。
- *
- * ズームのボタン列（`.map-view-controls`。右下から 16px 内側・幅 40px）の **左隣** に、
- * 下端をそろえて出す。**押せない**（`pointer-events: none`）ので、地図の上に覆いを作らない
- * （K-2）。文が長くても折り返して左へ伸びないよう、幅に上限を置く。 */
+/* ズームボタンの列の左隣に、下端をそろえて出す「上限です」の文。地図の操作を妨げないよう
+   `pointer-events: none` にし、長い文が左へ伸びすぎないよう幅に上限を置く。 */
 .map-area__overlay > .map-zoom-limit-note,
 .map-zoom-limit-note {
   pointer-events: none;
