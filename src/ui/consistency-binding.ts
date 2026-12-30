@@ -29,6 +29,7 @@ import {
   type Resolution,
   type TimeCheckResult,
 } from '../domain/consistency/index';
+import { finishProcessSteps } from '../domain/finish-steps';
 import { asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { lazyMint } from '../domain/promotion/materialize-over-time';
 import type { VertexRemap } from '../domain/shared-vertex';
@@ -41,6 +42,7 @@ import type { MergeProposal } from '../domain/merge/index';
 import type { FeatureSnapshot } from '../domain/editing/index';
 import { referencedVertexIds } from '../domain/feature';
 import { applyByMovePeriod, applyByMovePeriodSteps, applyEditProposal, editStayOf } from '../domain/editing/apply-proposal';
+import { withoutLostCorners } from '../domain/add/crop';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { alignPoleCorners } from '../domain/editing/align-pole-corners';
 import { shapeOwnerAt } from '../domain/hierarchy/sole-direct-domain';
@@ -614,22 +616,35 @@ function assembleLiveBinding<Snapshot>(
  * adapters above bound over the live root read at process-start.
  */
 export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
+  /** 提案ごとの、切り取りの角を隣へ入れた直後の記録（{@link withoutLostCorners}）。 */
+  const cropShared = new WeakMap<EditProposal<AddSnapshot>, DomainRoot['histories']>();
   const ports: ConsistencyPorts<DomainRoot, AddSnapshot> = {
     // **面の中に下位領域を描いたら、上位領域をこの場で整える**（B39。所有者の裁定 2026-11-03「直轄領を 1 つに
     // 保つ。2 つ目以降は既存の直轄領から削って作る」）。試し当ての中で整えるので、重なりの検出・板を通った
     // 確定・取り消しの単位が、整えた後の 1 つの状態を見る（`settleParentAfterAdd` の冒頭）。
     // 追加そのもの（`applyAddProposal`）が、吸着先が後の年に動く所で新しい地物の錨を割る（B154）のは
     // 整える前に済む。整える側は、その割れた錨ごとに直轄領を作り直す。
-    applyProposal: (current, proposal) =>
-      settleJoined(
+    applyProposal: (current, proposal) => {
+      const { featureId, anchorTime, snapshot } = proposal;
+      const drawn = new Set(referencedVertexIds(snapshot.feature));
+      let added = applyAddProposal(current, proposal, calendar);
+      // 国の土地で切り取った面の角は、国の境との交点を目盛りに丸めた位置にある。直轄領の作成と重なりの検出より前に、
+      // その境を持つ全部の面へ入れる。入れないと、丸めのずれが隣国との重なりになり、直轄領も別の位置に交点を作る。
+      if (snapshot.cropped === true) {
+        const placed = newlyPlacedVertices(current.histories, added.histories, drawn, anchorTime, calendar, featureId);
+        added = finishProcessSteps(shareVerticesOnBorders(added, placed, anchorTime));
+        cropShared.set(proposal, added.histories);
+      }
+      return settleJoined(
         access,
         current,
-        applyAddProposal(current, proposal, calendar),
+        added,
         proposal,
-        new Set(referencedVertexIds(proposal.snapshot.feature)),
+        drawn,
         // 直轄領を、記録する形（極に触れる角をそろえた形）から作る。
-        (added) => settleParentAfterAdd(alignPoleCorners(current, added, calendar), proposal.featureId, proposal.anchorTime, calendar),
-      ),
+        (joined) => settleParentAfterAdd(alignPoleCorners(current, joined, calendar), featureId, anchorTime, calendar),
+      );
+    },
     checkTime: checkTimeOver,
     // 吸着した頂点は、より新しい年に吸着先と一緒に動く。吸着先がその年に遠くにあると、描いた年には正しい輪の辺が
     // 経度の差 180 度以上になり、世界を一周する輪として解釈される。編集と同じ検証で、重なりの検出より前に
@@ -648,8 +663,12 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
     // 自己交差や長さ 0 の辺を拒否する（先に吸着してから吸着先を動かす順では編集時の検証が拒否するため、
     // 順番によらず同じ結果になる）。線も同様で、吸着した 2 つの頂点がより新しい年に同じ点になる線はここで
     // 拒否する（B420 の残り。描いた年に隣り合う同じ点は`confirmShape` が先に拒否する）。既存の線に
-    // 元からある長さ 0 の辺は、編集時の検証と同じく引き継いで通す。
-    checkBeforeCommit: (finalState) => editedShapeViolationsIntroduced(access.getRoot(), finalState),
+    // 元からある長さ 0 の辺は、編集時の検証と同じく引き継いで通す。国の土地で切り取った面は飛び地を持てるので、
+    // より新しい年に飛び地どうしが重なる形も拒否する（B1049）。重なりの解決で削られて重ならなくなる形は通す。
+    checkBeforeCommit: (finalState) => {
+      const shape = editedShapeViolationsIntroduced(access.getRoot(), finalState);
+      return shape.length > 0 ? shape : ringHierarchyViolationsIntroduced(access.getRoot(), finalState);
+    },
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Add),
   };
@@ -665,7 +684,10 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
       settleBeforeCommit: function* (current, finalState) {
         const settled = settleParentAfterResolution(finalState, proposal.featureId, proposal.anchorTime, calendar);
         refuseUnsettledParent(current, settled, proposal.featureId, proposal.anchorTime, calendar, proposal.snapshot.vertices);
-        return settled;
+        const histories = withoutLostCorners(
+          current.histories, cropShared.get(proposal) ?? [], settled.histories, proposal.featureId, proposal.anchorTime, calendar,
+        );
+        return histories === settled.histories ? settled : { ...settled, histories };
       },
       connectBorders: (before, after, withheld) => connectDrawnFace(before, after, proposal, withheld),
     }),
