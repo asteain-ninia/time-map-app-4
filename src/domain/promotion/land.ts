@@ -1,9 +1,7 @@
-// 平らな多角形と、世界を一周する輪を含む面の、どちらでもよい土地の計算。
+// 平らな多角形にも、世界を一周する輪を含む面にも使える土地の計算。
 //
-// 直轄領を作る・削る・土地を返す処理が使う。入力が全部平らな多角形なら `subtract-across-seam.ts` の計算をそのまま通す。
-// 1 つでも一周の輪を持てば、ほかも計算の面に直して `world-ring/world-land.ts` の計算を通す（技術方針 §6.27）。
-//
-// 純粋（I/O・時計・乱数なし）。
+// 入力が全部平らな多角形なら、`subtract-across-seam.ts` で計算する。1 つでも一周の輪を持てば、
+// ほかも同じ形式に直して `world-ring/world-land.ts` で計算する。
 
 import type { RingEnds } from '../vertex-weld';
 import type { WorldCoordinate } from '../coordinate';
@@ -53,7 +51,10 @@ import {
   uniteAcrossSeam,
 } from './subtract-across-seam';
 
-/** 面 1 つ、または計算途中の土地。`area` は、平らな多角形では点を打ち直す前の面積（組み立てた形の検算に使う）。 */
+/**
+ * 面 1 つ、または計算途中の土地。`area` は、平らな多角形では点を打ち直す前の面積で、
+ * 組み立てた形の検算に使う。
+ */
 export type Land =
   | { readonly kind: 'planar'; readonly shape: GeoMultiPolygon; readonly area?: number }
   | { readonly kind: 'world'; readonly shape: WorldArea };
@@ -98,11 +99,11 @@ export function landsShareLand(a: Land, b: Land): boolean {
 }
 
 /**
- * 土地の広さ（地図の平面の上の度の 2 乗。重なりは 1 度だけ数える）と、輪の長さの合計（度）。計算できなければ undefined。
+ * 土地の広さ（地図の平面の上の度の 2 乗。重なりは 1 度だけ数える）と、輪の長さの合計（度）。
+ * 計算できなければ undefined。
  *
- * 平らな多角形のままの計算と、一周の輪が関わる計算は、極に触れる角の読み方が違う（後の計算は、両隣の経線に沿って極へ
- * 下ろす）。角が経線にそろっていない面は、どちらの計算を通るかで広さが変わる。自分自身と重なる面も、2 つの広さが違う。
- * 2 つの読み方で広さが合わない面は、広さを 1 つに決められないので undefined を返す。
+ * 平らな多角形の計算と、一周の輪を含む計算は、極に触れる角の読み方が違う。2 つの読み方で広さが
+ * 合わない面は、広さを決められないので undefined を返す。
  */
 export function measureLand(land: Land): { readonly deg2: number; readonly perimeter: number } | undefined {
   const area = worldOf(land);
@@ -113,7 +114,10 @@ export function measureLand(land: Land): { readonly deg2: number; readonly perim
   return { deg2, perimeter };
 }
 
-/** `lands` を合わせる。平らな多角形は `like` の連続の枠で足す。一周の輪があれば、足さずに並べる（計算はそのまま読める）。 */
+/**
+ * `lands` を合わせる。平らな多角形は `like` に合わせた経度で足す。一周の輪があれば、
+ * 足さずに並べる。
+ */
 export function uniteLands(lands: readonly Land[], like: Land): Land | undefined {
   const planar = lands.flatMap((land) => (land.kind === 'planar' ? [land.shape] : []));
   if (like.kind === 'world' || planar.length < lands.length) return { kind: 'world', shape: lands.flatMap(worldOf) };
@@ -121,11 +125,14 @@ export function uniteLands(lands: readonly Land[], like: Land): Land | undefined
   return shape === undefined ? undefined : { kind: 'planar', shape };
 }
 
-/** `subject` から `clip` を引く。`keepPoints` は {@link subtractAcrossSeam} に渡す（一周の側は、元の頂点を自分で戻す）。 */
+/**
+ * `subject` から `clip` を引く。`keepPoints` は {@link subtractAcrossSeam} に渡す。
+ * 一周の輪を含む計算では使わない。
+ */
 export const subtractLand = (subject: Land, clip: Land, keepPoints: readonly WorldCoordinate[]): LandResult =>
   finishProcessSteps(subtractLandSteps(subject, clip, keepPoints));
 
-/** {@link subtractLand} を、一周の輪が関わるときに集合演算 1 回ごとに区切って進める。 */
+/** {@link subtractLand} を、一周の輪を含むときに集合演算 1 回ごとに区切って進める。 */
 export function* subtractLandSteps(
   subject: Land,
   clip: Land,
@@ -140,7 +147,10 @@ export function* subtractLandSteps(
   return cut.kind === 'ok' ? { kind: 'ok', land: { kind: 'world', shape: cut.area } } : cut;
 }
 
-/** `base` に `addition` の、`within` の中にある所を足す（{@link mergeAcrossSeam} と同じ決まり）。 */
+/**
+ * `base` に、`addition` のうち `within` の中にある所を足す（{@link mergeAcrossSeam} と同じ
+ * 決まり）。
+ */
 export function mergeLand(
   base: Land,
   addition: Land,
@@ -169,7 +179,7 @@ export function mergeLand(
 export const sameLand = (a: Land, b: Land): boolean =>
   a.kind === 'planar' && b.kind === 'planar' ? sameLandAcrossSeam(a.shape, b.shape) : sameWorldLand(worldOf(a), worldOf(b));
 
-/** 計算の結果の土地から、記録の形を組む（{@link buildDirectDomainShape}）。 */
+/** 計算した土地から、記録の形を組み立てる。 */
 export const buildLandShape = (
   land: Land,
   ids: DirectDomainIdPorts,
@@ -191,14 +201,12 @@ export const landWithin = (subject: Land, clip: Land): boolean =>
 export const shapeKeepsLand = (built: BuiltDirectDomainShape, land: Land): boolean =>
   finishProcessSteps(shapeKeepsLandSteps(built, land));
 
-/** {@link shapeKeepsLand} を、一周の輪が関わるときに集合演算 1 回ごとに区切って進める。 */
+/** {@link shapeKeepsLand} を、一周の輪を含むときに集合演算 1 回ごとに区切って進める。 */
 export function* shapeKeepsLandSteps(built: BuiltDirectDomainShape, land: Land): Generator<void, boolean, void> {
   return land.kind === 'planar' && !shapeCirclesWorld(built.shape)
     ? shapeKeepsArea(built.shape, built.vertices, land.area ?? netLonLatArea(land.shape))
     : yield* shapeKeepsWorldLandSteps(built.shape, built.vertices, worldOf(land));
 }
-
-// --- 地物の土地の見比べ ------------------------------------------------------
 
 /** 地物と、その下の全部の地物のどれかが、世界を一周する輪を持つか。 */
 export function anyLeafCircles(forest: Forest, ids: readonly FeatureId[]): boolean {
@@ -214,7 +222,10 @@ export function anyLeafCircles(forest: Forest, ids: readonly FeatureId[]): boole
   return false;
 }
 
-/** 地物の土地（自身の形と、配下のすべての地物の形）。比較用であり、足し合わせた輪郭とは限らない。 */
+/**
+ * 地物の土地（自身の形と、配下のすべての地物の形）。比べるためのもので、足し合わせた輪郭とは
+ * 限らない。
+ */
 export interface FeatureLand {
   /** 平らな多角形で書けるときの土地。 */
   readonly planar: GeoMultiPolygon | undefined;

@@ -1,23 +1,8 @@
-// U29 — 直轄領 (direct-domain) construction helpers (FR-37).
+// 直轄領の名前と形を組み立てる。
 //
-// Two pure pieces this unit owns as a SINGLE source of truth (開発ガイド §4):
-//   1. The 既定名称 generation rule「<元名> 直轄領」and the override合成 (基準 5).
-//   2. Materialising a 差分 GeoMultiPolygon (元形状 − 下位領域の和, computed by U06)
-//      into ONE 末端地物 Shape — minting one vertex per distinct quantized grid
-//      node and one ring per piece-ring, then RE-PARENTING the rings into a valid
-//      領土→穴→領土→… alternating hierarchy (FR-24) by CONTAINMENT.
-//
-// 教訓 5.1 (片落とし禁止): every piece and every ring of the difference is kept; a
-// difference that splits into geographically separate pieces becomes MULTIPLE
-// 領土 rings of ONE 直轄領 末端地物 (飛び地), never several features. We never take
-// only the first piece.
-//
-// We do NOT re-implement boolean ops here (FR-37 / spec §やらないこと): the caller
-// (promote.ts) computes the difference through U06's wrapper and hands us the
-// resulting multi-polygon. Building rings out of a multi-polygon is plain
-// geometry assembly, not a boolean op. The containment re-parenting mirrors U26's
-// proven split-side builder, kept here as a focused local copy because that one is
-// module-private (we share the *idea*, not a leaked private function).
+// 形は、上位領域の元の形から下位領域を引いた多角形から作る。片も輪もすべて残し、離れた片は
+// 1 つの直轄領の飛び地にする。輪の親子は、どの輪がどの輪に収まるかで決める。引き算は呼び出し
+// 側（`promote.ts`）が行う。
 
 import {
   quantizeCoordinate,
@@ -49,25 +34,12 @@ import {
 } from '../world-ring/world-ring';
 import { keepRingIds, ringSizeX2, type PriorRing } from './ring-identity';
 
-// ---------------------------------------------------------------------------
-// 既定名称 (基準 5 / FR-37) — single source of truth
-// ---------------------------------------------------------------------------
-
-/**
- * The 既定名称 of the 直轄領 末端地物 for an aggregate whose name is `originalName`:
- * 「`<元名> 直轄領`」(基準 5 / FR-37). Single 生成規約 — changing the原名 changes the
- * default in lock-step because there is no second copy of this rule.
- */
+/** 直轄領の既定の名前「<元名> 直轄領」。 */
 export function defaultDirectDomainName(originalName: string): string {
   return `${originalName}${MSG_DIRECT_DOMAIN_NAME_SUFFIX}`;
 }
 
-/**
- * Compose the final 直轄領 名称: the dialog `override` (U28 collects it) when
- * provided and non-empty, else the 既定名称. The override-or-default 合成 lives here
- * only (基準 5 単一の真実源); U28's dialog supplies the override string, never a
- * second naming rule.
- */
+/** 直轄領の名前。`override`（ダイアログで付けた名前）が空なら、既定の名前にする。 */
 export function directDomainName(
   originalName: string,
   override: string | undefined,
@@ -76,34 +48,20 @@ export function directDomainName(
   return defaultDirectDomainName(originalName);
 }
 
-// ---------------------------------------------------------------------------
-// ID ports (injected; pure & deterministic — NFR 5.8 / 教訓 5.37)
-// ---------------------------------------------------------------------------
-
-/** Injected, deterministic id minting so 直轄領 construction stays pure (NFR 5.8). */
+/** id の採番。テストで結果が決まるように、呼び出し側が渡す。 */
 export interface DirectDomainIdPorts {
   readonly nextVertexId: () => VertexId;
   readonly nextRingId: () => RingId;
 }
 
-// ---------------------------------------------------------------------------
-// 差分 GeoMultiPolygon → Shape (mint vertices + rings; 片落とし禁止 教訓 5.1)
-// ---------------------------------------------------------------------------
-
 /**
- * `ids` の地物（と、その下の全部の子孫）のうち末端の形が引く頂点の体を、`store` から集めて返す
- * （同じ id は 1 回。並びは地物の並び → 輪の並び → 頂点の並び）。
+ * `ids` の地物とその子孫のうち、末端の形が使う頂点を、`store` から集める。同じ id は
+ * 1 回だけで、見つからない id は飛ばす。
  *
- * **直轄領と境を接する相手の頂点を、直轄領に使い回させるための 1 本**（B192）。直轄領の形は
- * 「元の形 − 子の和」の差分から組むので、子との境の頂点は計算で新しく生まれる。そのまま採番すると
- * 座標は同じでも id が別になり、あとで子の角を動かしても直轄領は付いてこない（外へ動かすと重なりの板、
- * 内へ動かすと穴。B152）。差分の結果に残る子の角は子の頂点そのものなので、ここで集めた体を
- * {@link buildDirectDomainShape} の `reuseVertices` と、`subtractAcrossSeam` の「消えても戻す点」の
- * 両方へ渡せば、座標の照合で子の id に当たる（共有頂点の連動 FR-30 で一緒に動く）。
- *
- * 集めるのは末端の形だけ（集約地物は形を持たない。子が集約地物なら、その下の末端 ― 子の直轄領も
- * 含む ― が直轄領と境を接する）。子を持つ末端は、自分の形と子孫の形の両方。`store` に体の無い id は
- * 飛ばす。純粋。
+ * 直轄領に、境を接する相手の頂点を使い回させるために集める。採番し直すと、座標が同じでも
+ * id が別になり、後で下位領域の角を動かしても直轄領が付いて来ない。集めた頂点は、
+ * {@link buildDirectDomainShape} の `reuseVertices` と、`subtractAcrossSeam` の `keepPoints` の
+ * 両方へ渡す。
  */
 export function collectLeafShapeVertices(
   byId: ReadonlyMap<FeatureId, Feature>,
@@ -130,8 +88,7 @@ export function collectLeafShapeVertices(
           if (body !== undefined) out.push(body);
         }
       }
-      // 末端でも子を持つことがある（形を持ったまま下位領域を持つ、修復前の状態）。面積の解決（`resolveFeatureArea`）
-      // はその末端と子の和を引くので、頂点も同じ範囲をたどる（GPT の審査 2026-11-08 の 3）。
+      // 末端でも子を持つことがある（修復する前の、形を持ったまま下位領域を持つ記録）。
     }
     const kids = childrenOf.get(id) ?? [];
     for (let i = kids.length - 1; i >= 0; i -= 1) stack.push(kids[i]!);
@@ -140,12 +97,11 @@ export function collectLeafShapeVertices(
 }
 
 /**
- * `featureId` の上位領域（親・そのまた親、…）の直轄領を、近い上位領域から順に返す（`featureId` 自身は除く）。
+ * `featureId` の上位領域（親、そのまた親、…）の直轄領を、近い順に返す。`featureId` 自身は除く。
  *
- * {@link collectLeafShapeVertices} の逆向き。直轄領は子孫の末端と境の頂点を同じ id で引く（B192）ので、子孫の
- * 末端の形をあとで組み直す処理（重なりの板の削り）は、ここで集めた直轄領の頂点も溶接の候補に入れないと、
- * 同じ座標に別の id を採番して共有を切る（B198）。`byId` はその年に効いている地物。上位領域の鎖が輪になって
- * いても止まる。純粋。
+ * 直轄領は子孫の末端と境の頂点を共有する。末端の形を組み直すときは、ここで集めた直轄領の頂点も
+ * 候補に入れないと、共有が切れる。`byId` はその年に効いている地物。親子が輪になっていても
+ * 止まる。
  */
 export function enclosingDirectDomains(
   byId: ReadonlyMap<FeatureId, Feature>,
@@ -166,7 +122,7 @@ export function enclosingDirectDomains(
   return out;
 }
 
-/** The materialised 直轄領 形状 plus every newly-minted vertex it references. */
+/** 組み立てた直轄領の形と、新しく採番した頂点。 */
 export interface BuiltDirectDomainShape {
   readonly shape: Shape;
   readonly vertices: readonly Vertex[];
@@ -177,39 +133,27 @@ export interface RawRing {
   readonly id: RingId;
   readonly vertexIds: readonly VertexId[];
   /**
-   * 差分の出力のままの、**畳む前の連続の座標**。包含と面積はこれで見る（B90）。保存する頂点の
-   * 座標（畳んだ値）を使ってはいけない。経度 180 の頂点は -180 に畳まれるので、畳んだ外周は
-   * 「世界を一周する輪」になり、中の穴を含まなくなる。
+   * 代表値へ折り返す前の、連続した経度の座標。包含と面積はこれで見る。折り返した値では、経度
+   * 180 度の頂点が -180 度になり、外周が中の穴を含まなくなる。
    */
   readonly coords: GeoRing;
-  /** True for a polygon piece's index-0 ring (an outer / territory boundary). */
+  /** 多角形の 0 番の輪（外周）か。 */
   readonly isOuter: boolean;
-  /** 世界を一周する輪なら、その輪郭（`coords` は頂点の並びで、それだけでは内側が決まらない）。 */
+  /** 世界を一周する輪なら、その輪郭。`coords` だけでは内側が決まらない。 */
   readonly circling?: CirclingRing;
 }
 
 /**
- * True iff `inner` ring lies strictly inside `outer` ring.
- *
- * Delegates to the shared {@link ringStrictlyContains} predicate (単一の真実源,
- * the same boundary-robust nesting test that backs U06's hole↔outer invariant and
- * U26 split re-parenting in knife/proposal). A lone `inner[0]` vertex probe was
- * fragile: after quantization a 飛び地/穴's first vertex frequently lands exactly
- * ON a shared seam boundary of the candidate outer/hole, where `pointInPolygon`
- * returns Boundary (not Inside) — so the old probe reported "not contained" for a
- * genuinely nested ring, and {@link nestRingsByContainment} would wrongly promote a
- * 穴/飛び地 to a top-level territory, collapsing the 直轄領 hierarchy (FR-24). The
- * robust predicate tests no-vertex-outside + no-edge-stretch-outside + has-real-
- * interior-inside, so an on-boundary seam vertex no longer fools it.
+ * `inner` が `outer` の中に収まるか。先頭の頂点 1 つの内外で決めない。先頭の頂点が外周の上に乗る
+ * 穴や飛び地を、収まらないと読んでしまう。
  */
 function ringContains(outer: GeoRing, inner: GeoRing): boolean {
   return ringStrictlyContains(outer, inner);
 }
 
 /**
- * 輪ごとの親の添字を決める（無ければ undefined）。親は、種類（外周・穴）が違い、その輪を包含する輪のうち
- * 最小のもの。包含の判定方法は `contains` で渡す（平面の輪は {@link nestRingsByContainment}、世界を一周する輪を
- * 含む面は `world-ring/world-area-ops.ts` が渡す）。入れ子の決定はここだけに置く（教訓 5.44）。
+ * 輪ごとの親の番号を決める（無ければ undefined）。親は、種類（外周・穴）が違い、その輪を収める
+ * 輪のうち最小のもの。収まるかの判定は `contains` で渡す。
  */
 export function parentsByContainment(
   rings: readonly { readonly isOuter: boolean; readonly size: number }[],
@@ -218,7 +162,7 @@ export function parentsByContainment(
   return rings.map((ring, i) => {
     let best: number | undefined;
     rings.forEach((candidate, k) => {
-      if (candidate.isOuter === ring.isOuter) return; // parent must alternate kind.
+      if (candidate.isOuter === ring.isOuter) return;
       if (best !== undefined && candidate.size >= rings[best]!.size) return;
       if (contains(k, i)) best = k;
     });
@@ -227,11 +171,8 @@ export function parentsByContainment(
 }
 
 /**
- * Re-parent raw rings into a valid 領土→穴→領土→… alternating hierarchy (FR-24) by
- * containment. Each ring's parent is the SMALLEST-area ring of the OPPOSITE kind
- * that strictly contains it; a ring with no opposite-kind container is a top-level
- * territory. Disjoint outer pieces with no containing ring all become top-level
- * territories — i.e. 飛び地 of the same 直轄領 (教訓 5.1). Pure; inputs unmutated.
+ * 輪を、領土と穴が交互に並ぶ親子に組む。親は {@link parentsByContainment} で決める。
+ * 収める輪が無ければ、最上位の領土（飛び地）になる。
  */
 export function nestRingsByContainment(raws: readonly RawRing[]): Ring[] {
   return ringsUnder(raws, (outer, inner) => ringContains(raws[outer]!.coords, raws[inner]!.coords));
@@ -239,7 +180,6 @@ export function nestRingsByContainment(raws: readonly RawRing[]): Ring[] {
 
 /** 収まりの測り方 `contains` で親を決め、記録の輪にする。 */
 function ringsUnder(raws: readonly RawRing[], contains: (outer: number, inner: number) => boolean): Ring[] {
-  // Planar area magnitude, for the "smallest enclosing" choice.
   const parents = parentsByContainment(raws.map((r) => ({ isOuter: r.isOuter, size: ringSizeX2(r) })), contains);
 
   const rings: Ring[] = [];
@@ -254,10 +194,7 @@ function ringsUnder(raws: readonly RawRing[], contains: (outer: number, inner: n
           : createTerritoryRing(r.id, r.vertexIds, bestParent.id, side),
       );
     } else if (bestParent === undefined) {
-      // A hole with no containing territory would be an orphan; promote it to a
-      // top-level territory rather than drop it (教訓 5.1 片落とし禁止 + keeps
-      // alternation valid). U06 output should not produce this, but we never throw
-      // away a piece.
+      // 収める領土の無い穴は、捨てずに最上位の領土にする。
       rings.push(createTerritoryRing(r.id, r.vertexIds, undefined, side));
     } else {
       rings.push(createHoleRing(r.id, r.vertexIds, bestParent.id, side));
@@ -267,11 +204,9 @@ function ringsUnder(raws: readonly RawRing[], contains: (outer: number, inner: n
 }
 
 /**
- * 多角形の集まり `area` の輪を、片の順・片の中の輪の順に並べ（片の 0 番の輪が外周）、
- * {@link nestRingsByContainment} で入れ子構造に組む。輪ごとに、`nextRingId` で輪の id を振ってから
- * `vertexIdsOf` で頂点の id を決める（採番の順序を呼び出し元間で揃える）。輪が 1 つも無ければ空配列を
- * 返す。同じ地物の形を組み直すときは、組み直す前の輪を `prior` で渡して輪の id を残す
- * （{@link keepRingIds}）。
+ * 多角形の集まり `area` の輪を、{@link nestRingsByContainment} で親子に組む。輪ごとに、
+ * `nextRingId` で輪の id を振ってから、`vertexIdsOf` で頂点の id を決める。輪が無ければ空配列。
+ * 同じ地物の形を組み直すときは、前の輪を `prior` で渡して輪の id を残す（{@link keepRingIds}）。
  */
 export function nestPolygonRings(
   area: GeoMultiPolygon,
@@ -289,9 +224,9 @@ export function nestPolygonRings(
 }
 
 /**
- * {@link nestPolygonRings} の、世界を一周する輪を含む面向けの版。輪の種類と極の側を記録する。穴の親はその片の外周、
- * 飛び地の親はそれを収める穴。極に触れる普通の輪は、{@link alignedCorners} の並びで記録する。記録できない輪があれば
- * undefined。
+ * {@link nestPolygonRings} の、世界を一周する輪を含む面の版。穴の親はその片の外周、
+ * 飛び地の親はそれを収める穴。極に触れる普通の輪は、{@link alignedCorners} の並びで記録する。
+ * 記録できない輪があれば undefined。
  */
 export function nestWorldRings(
   area: WorldArea,
@@ -328,18 +263,12 @@ export function nestWorldRings(
 }
 
 /**
- * Build ONE 直轄領 末端地物 形状 from the difference multi-polygon. Mints a vertex per
- * distinct quantized node (shared between rings that meet at the same node) and a
- * ring per piece-ring. EVERY piece / ring is materialised (片落とし禁止, 教訓 5.1).
+ * 引き算の結果から、直轄領の形を組み立てる。同じ座標の頂点は、輪が違っても 1 つにする。
  *
- * `difference` は 1 つの連続の枠の座標で渡す（`buildDirectDomainForLeaf` が整列して差分した
- * 結果）。**畳むのは保存する頂点だけ**で（代表区間 [-180,180)。技術方針 R3）、輪の入れ子は
- * 渡された連続の座標のまま組む（B90）。
+ * `difference` は連続した経度で渡す。代表値 [-180, 180) へ折り返すのは、保存する頂点だけ。
+ * 既にある直轄領を削るときは、削る前の輪を `prior` で渡す（輪の id を残す）。
  *
- * 既にある直轄領を削るときは、削る前の輪を `prior` で渡す（輪の id を残す。{@link keepRingIds}）。
- *
- * Returns `undefined` only if the input holds no usable ring (an empty difference
- * — the caller decides "no 直轄領" before calling, so this is a defensive guard).
+ * 使える輪が無いか、世界を一周する輪を記録できなければ undefined。
  */
 export function buildDirectDomainShape(
   difference: GeoMultiPolygon,
@@ -353,7 +282,7 @@ export function buildDirectDomainShape(
   return builtShape(ids, reuseVertices, ends, (vertexIdsOf) => nestPolygonRings(difference, ids.nextRingId, vertexIdsOf, prior));
 }
 
-/** {@link buildDirectDomainShape} の、世界を一周する輪を含む面の版（{@link nestWorldRings}）。 */
+/** {@link buildDirectDomainShape} の、世界を一周する輪を含む面の版。 */
 export function buildWorldDomainShape(
   difference: WorldArea,
   ids: DirectDomainIdPorts,
@@ -371,7 +300,7 @@ function builtShape(
   ends: RingEnds | undefined,
   nest: (vertexIdsOf: (ring: GeoRing) => readonly VertexId[]) => Ring[] | undefined,
 ): BuiltDirectDomainShape | undefined {
-  // 元の面・子・先に組んだ輪の順に、同じ点の頂点を体ごと引き継ぐ（B39・B192）。
+  // 元の面・子・先に組んだ輪の順に、同じ点の頂点を体ごと引き継ぐ。
   const table = new Map(buildWeldIndex([reuseVertices]).byKey);
   const vertices = new Map<VertexId, Vertex>();
   const mintRingVertices = (ring: GeoRing): VertexId[] =>
@@ -388,10 +317,9 @@ function builtShape(
 }
 
 /**
- * {@link buildDirectDomainShape} が組み立てた形の **鍵**: 輪ごとの、種類・極の側・各点の座標と引く頂点 id。`mintedVertexIds`
- * （その組み立てで新しく振った頂点）の点は id を入れない（振り直すたびに変わるので比べない）。輪の id も入れない。
- * 輪の始まりと輪の並びは揃えてから比べる（集合演算の出力の並びの違いを違いと読まない）。2 つの組み立ての鍵が
- * 同じなら、座標も、使い回した頂点の id も同じ。純粋。
+ * 組み立てた形を比べるためのキー。輪ごとの、種類・極の側・各点の座標と頂点 id を並べる。
+ * `mintedVertexIds`（この組み立てで採番した頂点）の id と輪の id は、組み立てるたびに変わるので
+ * 入れない。輪の始まりと並びは揃える。
  */
 export function builtDirectDomainShapeKey(
   shape: Shape,

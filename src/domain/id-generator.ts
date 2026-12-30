@@ -1,31 +1,18 @@
-// Pure ID generation service (lesson 5.37: do not depend on a millisecond
-// timestamp alone — it collides within the same millisecond).
+// id の採番。時刻と通し番号を組み合わせる。時刻だけでは、同じミリ秒の中で重なる。
 //
-// Design constraints from the spec / tech policy:
-//   - Same-millisecond generation must not collide -> a monotonic counter is
-//     combined with the time source value.
-//   - Generation must check against an existing ID set so a freshly minted ID
-//     never collides with one already in use (lesson 5.37).
-//   - Pure / no hidden global mutable state: the caller passes the current
-//     generator state in and receives the next state out, so generation is
-//     deterministic and testable (NFR 5.8). The time source is injected, not
-//     read from `Date.now()` directly (lesson 5.15).
-//   - redo can replay a recorded ID instead of re-minting one, because the
-//     generated ID is returned as data rather than hidden inside a closure
-//     (lesson 5.20).
+// 状態は呼び出し側が持ち、新しい状態を受け取る。時刻も渡してもらう。テストで結果が
+// 決まるようにするため。
 
 /**
- * Immutable generator state. `counter` is a monotonic sequence that
- * disambiguates IDs minted at the same time-source value. `time` is the last
- * observed time-source reading; it is advanced to `max(time, source())` on
- * each step so a non-monotonic clock can never make IDs go backwards.
+ * 採番の状態。`counter` は、同じ時刻の中で id を分ける通し番号。`time` は最後に見た時刻で、
+ * 時計が戻っても小さくしない。
  */
 export interface IdGeneratorState {
   readonly counter: number;
   readonly time: number;
 }
 
-/** A monotonic-ish source of integer "time" (e.g. ms since epoch). Injected. */
+/** 時刻（ミリ秒など）を返す関数。 */
 export type TimeSource = () => number;
 
 export interface GeneratedId {
@@ -34,12 +21,8 @@ export interface GeneratedId {
 }
 
 /**
- * The minimal membership-test contract the generator needs for its duplicate
- * check (lesson 5.37). It only ever asks "is this candidate already taken?", so
- * it requires nothing beyond `has`. A `ReadonlySet<string>` satisfies this
- * structurally; callers that union several id sources can also pass a cheap
- * composite view (e.g. live-project-scan ∪ session-issued) WITHOUT copying the
- * whole set per call.
+ * id が既に使われているかの判定。`ReadonlySet<string>` のほか、いくつかの集合をまとめて
+ * 見るものも渡せる。
  */
 export interface IdReservation {
   has(id: string): boolean;
@@ -53,20 +36,13 @@ export function createIdGeneratorState(
 }
 
 function formatId(prefix: string, time: number, counter: number): string {
-  // Base36 keeps IDs compact while remaining a valid plain-string token.
+  // 36 進数で短くする。
   return `${prefix}-${time.toString(36)}-${counter.toString(36)}`;
 }
 
 /**
- * Generate the next raw ID string. Pure: derives the new ID purely from the
- * passed state + time source, returns the ID together with the advanced state.
- *
- * @param prefix  short discriminator for the ID kind (e.g. 'v', 'f', 'r').
- * @param state   current generator state.
- * @param now     injected time source.
- * @param existing optional membership test over raw IDs already in use; the
- *                 generator skips any candidate present here (duplicate check,
- *                 lesson 5.37). Any `ReadonlySet<string>` satisfies it.
+ * 次の id を採番する。`existing` にある id は飛ばす。`prefix` は、id の種類を表す短い
+ * 文字（`v`・`f`・`r` など）。
  */
 export function nextRawId(
   prefix: string,
@@ -75,12 +51,10 @@ export function nextRawId(
   existing?: IdReservation,
 ): GeneratedId {
   const observed = now();
-  // Never let the time component move backwards even if `now` is non-monotonic.
   const time = observed > state.time ? observed : state.time;
   let counter = state.counter;
 
-  // Advance the counter until we produce a candidate not already in use.
-  // Because the counter strictly increases, this terminates.
+  // 使われていない id になるまで、番号を進める。
   let candidate = formatId(prefix, time, counter);
   while (existing?.has(candidate) === true) {
     counter += 1;
