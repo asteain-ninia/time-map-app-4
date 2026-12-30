@@ -13,7 +13,6 @@
 import {
   PERF_PERCENTILES,
   PERF_THRESHOLDS,
-  bytesToGiB,
 } from './thresholds';
 
 /**
@@ -192,30 +191,4 @@ export interface PerfReport {
 /** Bundle records into a report, computing the overall pass (教訓 5.6: 結果状態で判定). */
 export function buildReport(records: readonly PerfRecord[]): PerfReport {
   return { records, allPass: records.every((r) => r.pass) };
-}
-
-/**
- * The records that did NOT meet target (受け入れ基準 2: 未達指標・条件・値を含むレコード
- * として検出でき回帰計測に再利用できる). Used by a CI consumer to surface failures.
- */
-export function failedRecords(report: PerfReport): readonly PerfRecord[] {
-  return report.records.filter((r) => !r.pass);
-}
-
-/** Human label for a record (for logs / CI output). memory shown in GiB. */
-export function describeRecord(r: PerfRecord): string {
-  const value =
-    r.metric === PERF_METRIC.memoryBytes
-      ? `${bytesToGiB(r.measured).toFixed(2)}GiB`
-      : r.metric === PERF_METRIC.fps
-        ? `${r.measured.toFixed(1)}FPS`
-        : `${r.measured.toFixed(1)}ms`;
-  const limit =
-    r.metric === PERF_METRIC.memoryBytes
-      ? `${bytesToGiB(r.threshold).toFixed(2)}GiB`
-      : r.metric === PERF_METRIC.fps
-        ? `${r.threshold}FPS`
-        : `${r.threshold}ms`;
-  const op = r.comparison === PERF_COMPARISON.atLeast ? '>=' : '<=';
-  return `[${r.pass ? 'PASS' : 'FAIL'}] ${r.condition} (${r.metric}): ${value} ${op} ${limit}`;
 }

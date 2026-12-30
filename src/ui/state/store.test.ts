@@ -2404,7 +2404,7 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
   setCamera: {
     group: 'invariant',
     why: '視点は別の軸。',
-    run: (s) => s.getState().setCamera({ centerLon: 1, centerLat: 2, zoom: 3, panX: 0, panY: 0 }),
+    run: (s) => s.getState().setCamera({ centerLon: 1, centerLat: 2, zoom: 3 }),
   },
   updateCamera: {
     group: 'invariant',

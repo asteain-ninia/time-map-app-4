@@ -41,9 +41,7 @@ import {
 import type { FeatureId } from '../../domain/ids';
 import {
   EMPTY_CONTEXT,
-  HIT_KIND,
   analyzeVertexContext,
-  type HitResult,
   type SelectionState,
   type VertexOwnerLookup,
 } from '../../domain/selection/index';
@@ -86,8 +84,6 @@ export interface ComposeInputArgs {
   readonly selection: SelectionState;
   readonly mode: EditMode;
   readonly activeTool: ToolId | null;
-  /** 右クリック位置の当たり判定結果（地物本体、頂点、辺、または空白領域）である。 */
-  readonly hit: HitResult;
   /** メニューを開く位置（画面座標のピクセル単位）である。 */
   readonly position: MenuPosition;
   readonly lookups: MenuLookups;
@@ -134,14 +130,13 @@ export interface ComposeInputArgs {
  * 現在のストアスナップショットと参照関数群から、U36 の {@link ComposeInput} を組み立てる純粋
  * 関数である。頂点選択コンテキストは注入された所有者参照関数で解析する。
  * これはプロパティパネルが読む U22 と同じ単一の真実源である。
- * `hitVertexId` には右クリックした頂点が入る。`canEdit` は単一の権限判定関数から取得する。
+ * `canEdit` は単一の権限判定関数から取得する。
  */
 export function buildComposeInput(args: ComposeInputArgs): ComposeInput {
   const {
     selection,
     mode,
     activeTool,
-    hit,
     position,
     lookups,
     emphasizedFeatureIds,
@@ -152,12 +147,10 @@ export function buildComposeInput(args: ComposeInputArgs): ComposeInput {
     selection.vertexIds.size === 0
       ? EMPTY_CONTEXT
       : analyzeVertexContext(selection.vertexIds, lookups.ownerLookup);
-  const hitVertexId = hit.kind === HIT_KIND.Vertex ? hit.vertexId : null;
   return {
     activeFeature: selection.activeFeature,
     vertexIds: selection.vertexIds,
     vertexContext,
-    hitVertexId,
     position,
     toolKind: toMenuToolKind(activeTool),
     canEdit: canEdit(mode),

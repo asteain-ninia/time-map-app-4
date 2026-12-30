@@ -1370,7 +1370,7 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
         (baseYears, freshYear) => {
           // Build a base series from distinct ascending years.
           const sorted = [...baseYears].sort((a, b) => a - b);
-          let series: AnchorSeries = {
+          const series: AnchorSeries = {
             entries: sorted.map((y) =>
               createAnchorEntry(
                 createAnchor(asAnchorId(`bh2-mm-${nextCounter()}`), emptySnap),
@@ -1379,10 +1379,7 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
               ),
             ),
           };
-          series = { entries: [...series.entries] };
-          const startsBefore = series.entries
-            .map((e) => (e.start as { year: number }).year)
-            .sort((a, b) => a - b);
+          const startsBefore = series.entries.map((e) => (e.start as { year: number }).year);
 
           // op: insert a fresh future anchor (a NEW start, no existing collision).
           let insertedId: ReturnType<typeof asAnchorId> | undefined;
@@ -1405,9 +1402,7 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
           expect(undone.ok).toBe(true);
           if (!undone.ok) return;
           // deleteAnchor ∘ applyPastEdit == identity on the START SET.
-          const startsAfter = undone.series.entries
-            .map((e) => (e.start as { year: number }).year)
-            .sort((a, b) => a - b);
+          const startsAfter = undone.series.entries.map((e) => (e.start as { year: number }).year);
           expect(startsAfter).toEqual(startsBefore);
         },
       ),

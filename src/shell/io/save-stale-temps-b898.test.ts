@@ -158,7 +158,7 @@ it('書き込みが失敗したときは古い書きかけも既存の正本も�
     ...env,
     atomicFs: { ...env.atomicFs, write: async () => { throw new Error('disk full'); } },
   }, target, contents, 10);
-  expect(failed).toMatchObject({ ok: false, reason: 'write-failed' });
+  expect(failed).toMatchObject({ ok: false });
   expect(await readFile(target)).toEqual(Buffer.from('元の地図'));
   expect(await readFile(stale)).toEqual(Buffer.from('消すか残すか'));
 });

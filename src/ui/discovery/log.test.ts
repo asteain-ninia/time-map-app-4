@@ -23,7 +23,6 @@ describe('DiagnosticLogger (FR-117 ログ記録, 教訓 5.15 / 5.41)', () => {
     logger.log(LOG_LEVEL.Info, 'a');
     logger.log(LOG_LEVEL.Info, 'b');
     logger.log(LOG_LEVEL.Info, 'c');
-    expect(logger.size).toBe(2);
     expect(logger.snapshot().map((e) => e.message)).toEqual(['b', 'c']);
   });
 
@@ -44,14 +43,7 @@ describe('DiagnosticLogger (FR-117 ログ記録, 教訓 5.15 / 5.41)', () => {
     });
     // a sink error must not propagate (an error-logging path can't itself crash)
     expect(() => throwing.log(LOG_LEVEL.Error, 'e')).not.toThrow();
-    expect(throwing.size).toBe(1);
-  });
-
-  it('clear empties the buffer', () => {
-    const logger = new DiagnosticLogger({ clock: () => 0 });
-    logger.log(LOG_LEVEL.Info, 'x');
-    logger.clear();
-    expect(logger.size).toBe(0);
+    expect(throwing.getSnapshot()).toHaveLength(1);
   });
 });
 
@@ -71,31 +63,6 @@ describe('DiagnosticLogger の購読（useSyncExternalStore の前提）', () =>
     off();
     logger.log(LOG_LEVEL.Error, 'c');
     expect(listener).toHaveBeenCalledTimes(2);
-  });
-
-  it('clear でも知らせる（開いたまま消したら欄も空になる）', () => {
-    const logger = new DiagnosticLogger({ clock: () => 0 });
-    const listener = vi.fn();
-    logger.subscribe(listener);
-
-    logger.log(LOG_LEVEL.Info, 'x');
-    expect(listener).toHaveBeenCalledTimes(1);
-
-    logger.clear();
-    expect(listener).toHaveBeenCalledTimes(2);
-    expect(logger.getSnapshot()).toEqual([]);
-  });
-
-  it('すでに空なら clear は何もしない（通知もスナップショットの差し替えもしない）', () => {
-    const logger = new DiagnosticLogger({ clock: () => 0 });
-    const listener = vi.fn();
-    logger.subscribe(listener);
-    const before = logger.getSnapshot();
-
-    logger.clear();
-
-    expect(listener).not.toHaveBeenCalled();
-    expect(logger.getSnapshot()).toBe(before);
   });
 
   it('変化が無いあいだ getSnapshot は同じ配列を返し、記録すると別の配列になる', () => {

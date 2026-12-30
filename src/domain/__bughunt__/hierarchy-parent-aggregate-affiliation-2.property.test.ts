@@ -246,9 +246,6 @@ describe(`affiliation — federate ∘ de-federate inverse (seed=${SEED3})`, () 
           ...directChildIds(forest0, b.id),
         ];
         if (targetLeaves.length < 2) return;
-        const originalParents = new Map(
-          targetLeaves.map((id) => [id, st.features.find((f) => f.id === id)!.parentId] as const),
-        );
 
         // op: federate a + b under a fresh NewTop.
         const fed = applyAffCmd(st, {
@@ -284,7 +281,6 @@ describe(`affiliation — federate ∘ de-federate inverse (seed=${SEED3})`, () 
           expect(lf, `leaf ${lid} missing after de-federate`).toBeDefined();
           expect(lf?.parentId, `leaf ${lid} still parented after de-federate`).toBe(undefined);
         }
-        void originalParents;
         // The federation root must have auto-disappeared (it lost all sub-regions).
         const rootStillThere = st.features.some((f) => f.id === fedRoot);
         expect(rootStillThere, 'federation root lingered as empty aggregate').toBe(false);

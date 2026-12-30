@@ -15,7 +15,6 @@ import {
   PERF_METRIC,
   PERF_SCALE,
   PERF_THRESHOLDS,
-  failedRecords,
   generateSyntheticProject,
 } from '../../domain/perf/index';
 import {
@@ -155,7 +154,7 @@ describe('runPerfHarness', () => {
       memoryReads: 3,
     });
     expect(report.allPass).toBe(false);
-    const failed = failedRecords(report);
+    const failed = report.records.filter((r) => !r.pass);
     expect(failed).toHaveLength(3);
     // The records are machine-readable: each names its metric and measured value.
     for (const r of failed) {

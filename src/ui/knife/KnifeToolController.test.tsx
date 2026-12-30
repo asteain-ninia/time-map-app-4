@@ -1316,8 +1316,6 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
           zoom: initialZoom,
           centerLon: 0,
           centerLat: 0,
-          panX: 0,
-          panY: 0,
         },
       },
     });
@@ -1471,7 +1469,7 @@ describe('KnifeToolController — a wheel-notch zoom change does NOT re-render o
       initial: {
         mode: EDIT_MODE.Edit,
         activeTool: null,
-        camera: { zoom: 1, centerLon: 0, centerLat: 0, panX: 0, panY: 0 },
+        camera: { zoom: 1, centerLon: 0, centerLat: 0 },
       },
     });
     const startProcess = vi.fn((): ProcessResult<S> => committed);

@@ -78,7 +78,6 @@ function toRepresentative(lon: number): number {
  * `centerLon` is allowed to be east/west-extreme and multi-turn (a)(c).
  */
 function placedQuadArb(): fc.Arbitrary<{
-  centerLon: number;
   ring: readonly WorldCoordinate[];
   continuous: readonly WorldCoordinate[];
 }> {
@@ -102,7 +101,7 @@ function placedQuadArb(): fc.Arbitrary<{
       const rotated = corners.map((_, i) => corners[(i + startIdx) % 4]!);
       const continuous = rotated.map(([lon, lat]) => createCoordinate(lon, lat));
       const ring = rotated.map(([lon, lat]) => createCoordinate(toRepresentative(lon), lat));
-      return { centerLon, ring, continuous };
+      return { ring, continuous };
     });
 }
 

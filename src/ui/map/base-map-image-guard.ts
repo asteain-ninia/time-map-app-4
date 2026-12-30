@@ -155,7 +155,6 @@ function checkedDimensions(
   const validated = validateImageDescriptor({
     widthPx: dims.widthPx,
     heightPx: dims.heightPx,
-    source: '',
   });
   if (!validated.ok) {
     return { ok: false, reason: BASE_MAP_IMAGE_REJECTION.BadDimensions };

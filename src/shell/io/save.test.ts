@@ -110,7 +110,6 @@ describe('saveTmap end-to-end (受け入れ基準1/2/7)', () => {
     );
     expect(res.ok).toBe(false);
     if (res.ok) return;
-    expect(res.reason).toBe('write-failed');
     // Existing file untouched.
     expect(Array.from(disk.get(TARGET) ?? [])).toEqual([9, 9]);
   });

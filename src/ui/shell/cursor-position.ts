@@ -1,7 +1,7 @@
 // UI layer (U20 / shell): the live cursor world position behind the status bar.
 //
 // FR-111 のステータスバーに「地図上のマウス位置の経緯度」を LIVE 表示するための、
-// React の外に置いた極小 pub/sub。MapSizeStore (map-resize.ts) と同じ設計理由:
+// React の外に置いた極小 pub/sub。
 // pointermove は 60Hz で来るので、位置を React state に置くとシェル全体が毎フレーム
 // 再レンダーする (技術方針 2.3 / NFR 5.1)。ここに値を置き、購読するのは読み出し
 // コンポーネント 1 個だけにすることで、再レンダーはその 1 ノードに閉じる。

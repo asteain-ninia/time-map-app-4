@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { PRESET_BASEMAP_ID } from '../../domain/basemap/preset';
-
 import {
-  EMPTY_PROJECT_METADATA,
   buildNewProjectContext,
   contextAfterSave,
   contextForLoadedFile,
@@ -18,9 +15,6 @@ describe('buildNewProjectContext (教訓 5.36 / 受け入れ基準 4 同時初�
   it('initialises ALL save-context fields together', () => {
     const ctx = buildNewProjectContext();
     expect(ctx.savePath).toBeNull();
-    expect(ctx.backupTarget).toBeNull();
-    expect(ctx.metadata).toEqual(EMPTY_PROJECT_METADATA);
-    expect(ctx.baseMapId).toBe(PRESET_BASEMAP_ID); // 出界図 (FR-03)
   });
 
   it('a new project routes 保存 → 名前を付けて保存 (savePath null)', () => {
@@ -33,47 +27,31 @@ describe('buildNewProjectContext (教訓 5.36 / 受け入れ基準 4 同時初�
 });
 
 describe('contextForLoadedFile (load establishes a fresh baseline)', () => {
-  it('adopts path + backup target, carries metadata/baseMap', () => {
-    const ctx = contextForLoadedFile({
-      path: '/tmp/world.gimoza',
-      metadata: { name: '世界A', description: 'desc' },
-      baseMapId: 'user-map',
-    });
+  it('adopts the load path as the save path', () => {
+    const ctx = contextForLoadedFile({ path: '/tmp/world.gimoza' });
     expect(ctx.savePath).toBe('/tmp/world.gimoza');
-    expect(ctx.backupTarget).toBe('/tmp/world.gimoza');
-    expect(ctx.metadata).toEqual({ name: '世界A', description: 'desc' });
-    expect(ctx.baseMapId).toBe('user-map');
     expect(needsSaveAs(ctx)).toBe(false);
   });
 });
 
 describe('contextAfterSave', () => {
-  it('contextAfterSave adopts the saved path as path+backup', () => {
+  it('contextAfterSave adopts the saved path', () => {
     const saved = contextAfterSave(buildNewProjectContext(), '/tmp/new.gimoza');
     expect(saved.savePath).toBe('/tmp/new.gimoza');
-    expect(saved.backupTarget).toBe('/tmp/new.gimoza');
     // After the first save the project no longer needs 名前を付けて保存.
     expect(needsSaveAs(saved)).toBe(false);
   });
 });
 
 describe('contextWithoutSaveTarget (HIGH-2 fail-safe: 宛先を取り下げて次の保存を saveAs へ)', () => {
-  it('nulls savePath + backupTarget so needsSaveAs becomes true, keeping everything else', () => {
-    const loaded = contextForLoadedFile({
-      path: '/tmp/b.gimoza',
-      metadata: { name: '世界B', description: 'd' },
-      baseMapId: 'user-map',
-    });
+  it('nulls savePath so needsSaveAs becomes true', () => {
+    const loaded = contextForLoadedFile({ path: '/tmp/b.gimoza' });
     expect(needsSaveAs(loaded)).toBe(false);
 
     const retracted = contextWithoutSaveTarget(loaded);
     expect(retracted.savePath).toBeNull();
-    expect(retracted.backupTarget).toBeNull();
     // A retracted destination routes the next 保存 → 名前を付けて保存 (fresh destination).
     expect(needsSaveAs(retracted)).toBe(true);
-    // Only the destination is retracted — metadata / baseMap are untouched.
-    expect(retracted.metadata).toEqual(loaded.metadata);
-    expect(retracted.baseMapId).toBe(loaded.baseMapId);
   });
 });
 
@@ -119,15 +97,10 @@ describe('decideSaveAfterConfirm（上書き確認から戻ったときの行き
 
 describe('世代から開いたときの保存文脈（増分 8D / 設計書 §E.1 の V14・§J.4 の #9 の ④）', () => {
   const restoredFrom = { sourceName: 'w.gimoza', savedAtMs: 1000 };
-  const restored = contextForRestoredBackup({
-    restoredFrom,
-    metadata: { name: 'w', description: '' },
-    baseMapId: PRESET_BASEMAP_ID,
-  });
+  const restored = contextForRestoredBackup({ restoredFrom });
 
   it('保存先を確定させない（次の保存は名前を付けて保存）。clean で、世代の印を持つ', () => {
     expect(restored.savePath).toBeNull();
-    expect(restored.backupTarget).toBeNull();
     expect(needsSaveAs(restored)).toBe(true);
     expect(restored.restoredFrom).toEqual(restoredFrom);
     // 「保存先の取り下げ」（読み込みの確定に失敗した）とは別の状態。
@@ -144,11 +117,7 @@ describe('世代から開いたときの保存文脈（増分 8D / 設計書 §E
   it('新規・普通の読み込みは印を持たない', () => {
     expect(buildNewProjectContext().restoredFrom).toBeNull();
     expect(
-      contextForLoadedFile({
-        path: '/d/w.gimoza',
-        metadata: { name: 'w', description: '' },
-        baseMapId: PRESET_BASEMAP_ID,
-      }).restoredFrom,
+      contextForLoadedFile({ path: '/d/w.gimoza' }).restoredFrom,
     ).toBeNull();
   });
 });

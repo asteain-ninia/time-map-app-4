@@ -1572,7 +1572,7 @@ export function seamLeaf(opts: {
   readonly h: number;
   readonly leftHole: boolean;
   readonly rightHole: boolean;
-}): { feature: LeafFeature; store: VertexStore; cutLonRep: number; trueWidth: number; trueFilled: number } {
+}): { feature: LeafFeature; store: VertexStore; trueFilled: number } {
   const { centerLon, halfW, h } = opts;
   const y0 = -h / 2;
   const y1 = h / 2;
@@ -1630,10 +1630,7 @@ export function seamLeaf(opts: {
     COLOR,
     createShape(rings),
   );
-  // The cut crosses the box interior at centerLon; expose it folded to a
-  // representative so the CALLER can additionally jitter it onto another replica.
-  const cutLonRep = normalizeCoordinate31004(createCoordinate(centerLon, 0)).lon;
-  return { feature, store: createVertexStore(vertices), cutLonRep, trueWidth, trueFilled: filled };
+  return { feature, store: createVertexStore(vertices), trueFilled: filled };
 }
 
 /** Filled (outer − holes) area of a multi-polygon via shoelace; seam-band reuse. */

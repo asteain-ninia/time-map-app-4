@@ -570,11 +570,11 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
 
       {/* 案内と断りは **オプションバーの「次の一手」** が本文を出す（増分 5d /
           設計書 §C.4）。ここに残すのは観測のミラーで、地図の上には描かない。 */}
-      <span className="merge-tool__guide" data-testid="merge-guide" hidden>
+      <span data-testid="merge-guide" hidden>
         {merge.guide}
       </span>
       {merge.message !== null && (
-        <span className="merge-tool__message" data-testid="merge-message" hidden>
+        <span data-testid="merge-message" hidden>
           {merge.message}
         </span>
       )}

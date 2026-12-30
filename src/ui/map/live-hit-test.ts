@@ -62,7 +62,6 @@
 import {
   FEATURE_KIND,
   referencedVertexIds,
-  type Feature,
   type FeatureKind,
   type PointFeature,
 } from '../../domain/feature';
@@ -251,7 +250,9 @@ function nearestDrawnDistSq(
   toScreen: ProjectToScreen,
   wrap: WrapFrame,
 ): number {
-  const offsets = drawnLonOffsets(coord.lon, coord.lon, wrap);
+  // 画面端に印が届く複製も候補に残し、実際の採否を呼び出し側の距離判定に委ねる。
+  const margin = wrap?.marginDeg ?? 0;
+  const offsets = drawnLonOffsets(coord.lon - margin, coord.lon + margin, wrap);
   let best = Infinity;
   for (const off of offsets) {
     const d = distSq(toScreen({ lon: coord.lon + off, lat: coord.lat }), point);
@@ -1194,17 +1195,14 @@ export function verticesInRectangle(
  * `computeHandles(activeFeature)` 経由にしており、この共通解決結果から頂点と辺の両方の判定に 1 回の
  * 呼び出しで供給する。
  */
-function resolveActiveHandles(
-  activeFeature: FeatureId | null | undefined,
-  features: readonly Feature[],
-  areaFeaturesById: ReadonlyMap<FeatureId, Feature>,
-  vertices: VertexStore,
-): EditHandles {
-  if (activeFeature == null) return EMPTY_HANDLES;
+function resolveActiveHandles(input: LiveHitTestInput, resolution: DisplayResolution): EditHandles {
+  const {activeFeature} = input;
+  if (input.handlesDrawn === false || activeFeature == null ||
+      !isFeatureVisibleUnderFilter(resolution, input.filter ?? DEFAULT_FILTER_STATE, activeFeature)) return EMPTY_HANDLES;
   const feature =
-    areaFeaturesById.get(activeFeature) ?? features.find((f) => f.id === activeFeature);
+    resolution.areaFeaturesById.get(activeFeature) ?? resolution.features.find((f) => f.id === activeFeature);
   if (feature === undefined) return EMPTY_HANDLES;
-  return computeHandles(feature, vertices);
+  return computeHandles(feature, resolution.vertices);
 }
 
 /**
@@ -1248,7 +1246,7 @@ export function liveHitTestAt(
   const resolution = resolveDisplayFor(root, time, control);
   const pointOwners = pointOwnersFor(resolution);
   const wrap = buildWrapFrame(input.wrap, worldPoint.lon, pointOwners.custom ? maxPointGrabReachPx(radius) : radius);
-  const { features, areaFeaturesById, vertices } = resolution;
+  const { features, vertices } = resolution;
   // この (resolution, filter) に対する FR-113 の表示対象である。レンダラー（committed-features）の
   // 除外判定と同一の結果を使うことで「描画されている == 掴める」を保ち、非表示の地物が
   // 選ばれないようにする（教訓 5.29、単一解決、部分結線禁止）。`null` はフィルター無効または
@@ -1288,22 +1286,7 @@ export function liveHitTestAt(
   // ハンドルが描画されていない局面では、頂点も辺の中点も掴ませない（増分 5 の手直し A6）。
   // 閲覧のみのときや、掴めないツールを選択しているときは、当たり判定は地物の本体だけを返す。
   const probeHandles = input.handlesDrawn ?? true;
-  const activeForHandles =
-    !probeHandles ||
-    (activeFeature != null &&
-      !isFeatureVisibleUnderFilter(
-        resolution,
-        input.filter ?? DEFAULT_FILTER_STATE,
-        activeFeature,
-      ))
-      ? null
-      : activeFeature;
-  const activeHandles = resolveActiveHandles(
-    activeForHandles,
-    features,
-    areaFeaturesById,
-    vertices,
-  );
+  const activeHandles = resolveActiveHandles(input, resolution);
 
   // 1. 画面座標のピクセル半径内にある最も近い描画済み頂点を探す（頂点優先）。
   //    掴める `owners` マップは自身の形状で描画されるすべての地物を網羅する。
@@ -1479,8 +1462,7 @@ export function liveHitTestAt(
       // 周回の判定元の統一（bughunt）: レンダラーは、連続した経度の範囲が表示領域に重なる ±360°
       // の周回ごとに線の描画要素全体を描画する。日付変更線をまたぐ線は元の位置が画面外でも複製が
       // 表示されるため、本体の当たり判定でも描画されたすべての複製を検査する必要がある。
-      // レンダラーの `primitiveLonSpan` が `wrapTurnsForLonSpan` に渡すのと同じ経度範囲から周回を
-      // 求め、投影前に各区間の経度にそれぞれの周回分を加算する。
+      // 線の太さが画面端に届く周回も、掴める距離以内なら調べる。厳密判定は線分までの距離。
       let lonMin = Infinity;
       let lonMax = -Infinity;
       for (const run of runs) {
@@ -1489,8 +1471,9 @@ export function liveHitTestAt(
           if (c.lon > lonMax) lonMax = c.lon;
         }
       }
+      const margin = wrap?.marginDeg ?? 0;
       const offsets =
-        lonMin === Infinity ? [0] : drawnLonOffsets(lonMin, lonMax, wrap);
+        lonMin === Infinity ? [0] : drawnLonOffsets(lonMin - margin, lonMax + margin, wrap);
       for (const off of offsets) {
         for (const run of runs) {
           let prev: ScreenPoint | null = null;
@@ -1558,21 +1541,25 @@ export function verticesNearPoint(
   const drawnOwners = vertexOwnersUnderFilter(resolution, input.filter ?? DEFAULT_FILTER_STATE);
   const hitIndex = getHitIndex(resolution);
   const cands = vertexCandidates(hitIndex, worldPoint, wrap);
-  const out: NearVertexCandidate[] = [];
-  const push = (vertexId: VertexId): void => {
-    const featureId = drawnOwners.get(vertexId);
-    if (featureId === undefined) return;
+  // 頂点の番号ごとに一行だけ。共有角でも、当たり判定で後から調べる選択中の地物を持ち主にする。
+  const out = new Map<VertexId, NearVertexCandidate>();
+  const ownerKindIds = input.vertexOwnerKind === undefined ? null : featureIdsOfKind(resolution, input.vertexOwnerKind);
+  const push = (vertexId: VertexId, featureId = drawnOwners.get(vertexId)): void => {
+    if (featureId === undefined || (ownerKindIds !== null && !ownerKindIds.has(featureId)) ||
+        input.excludeVertexIds?.has(vertexId) === true) return;
     const v = getVertex(vertices, vertexId);
     if (v === undefined) return;
     const d = ownerDistSq(featureId, v.coordinate, point, toScreen, wrap, radius, pointOwners.byId);
     if (!Number.isFinite(d)) return;
-    out.push({ featureId, vertexId, distancePx: Math.sqrt(d) });
+    out.set(vertexId, { featureId, vertexId, distancePx: Math.sqrt(d) });
   };
   if (cands === null) {
     for (const vertexId of drawnOwners.keys()) push(vertexId);
   } else {
     for (const ref of cands) push(ref.vertexId);
   }
-  out.sort((a, b) => a.distancePx - b.distancePx);
-  return out;
+  for (const handle of resolveActiveHandles(input, resolution).vertices) {
+    push(handle.vertexId, handle.featureId);
+  }
+  return [...out.values()].sort((a, b) => a.distancePx - b.distancePx);
 }

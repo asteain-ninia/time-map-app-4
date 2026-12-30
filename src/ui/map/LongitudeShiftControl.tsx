@@ -58,10 +58,8 @@ const PRESET_TITLES: Readonly<Record<CenterLonPreset, string>> = {
 };
 
 // HB3-1: このスライダーは絶対位置ではなく相対的な移動操作用である（離すと中央に戻る）。
-// 真の値は数値表示である。上部バーの行数を増やさずにこの補足を伝えるため、非表示のヒント段落
-// （アクセシビリティおよび回帰確認用）とスライダーの `title` ツールチップの両方に出す。
-const SHIFT_HINT =
-  LONGITUDE_SHIFT_TEXT.shiftHint;
+// つまみが中心に追従しないのはそのためで、真の値は数値表示である。上部バーの行数を増やさずに
+// この補足を伝えるため、スライダーの `title` ツールチップに出す。
 
 // HB3-1（裁定 2026-08-06）: 絶対経度入力のヒント。上部バーの行数を増やさないため、
 // 1 つの文字列を入力欄と確定ボタンの `title` ツールチップで共有する。
@@ -103,19 +101,10 @@ export function LongitudeShiftControl(props: LongitudeShiftControlProps): JSX.El
         {LONGITUDE_SHIFT_TEXT.readoutPrefix}{formatCenterLonDisplay(centerLon)}
       </div>
 
-      {/* HB3-1: このスライダーは離すと中央に戻る相対的な移動操作用であり、絶対位置ではない。
-          つまみが中心に追従しないのはそのためである。真の値は上の数値表示である。
-          ヒントはアクセシビリティと回帰確認のため DOM に残すが、コンパクトな上部バーでは非
-          表示にする（shell.css を参照）。同じ文言をスライダーの `title` にも付けて、
-          マウスを重ねると確認できるようにしている。 */}
-      <p className="longitude-shift__hint" data-testid="longitude-shift-hint">
-        {SHIFT_HINT}
-      </p>
-
       <input
         type="range"
         aria-label={LONGITUDE_SHIFT_TEXT.sliderAriaLabel}
-        title={SHIFT_HINT}
+        title={LONGITUDE_SHIFT_TEXT.shiftHint}
         min={-SHIFT_SLIDER_RANGE}
         max={SHIFT_SLIDER_RANGE}
         step={0.1}

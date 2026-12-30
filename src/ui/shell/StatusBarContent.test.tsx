@@ -23,7 +23,7 @@ function makeStore(zoom = 940 / 360, equatorLengthKm = 42035) {
   return createSessionStore<Record<string, never>>({
     initialDomain: {},
     initial: {
-      camera: { centerLon: 0, centerLat: 0, zoom, panX: 0, panY: 0 },
+      camera: { centerLon: 0, centerLat: 0, zoom },
       projectSettings: { ...DEFAULT_PROJECT_SETTINGS, equatorLengthKm },
     },
   });

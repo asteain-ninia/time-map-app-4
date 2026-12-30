@@ -1264,7 +1264,7 @@ describe('seed=41001 — seam-straddling split: valid + finite + area-preserving
         // Replica turns for the CUT longitude: draw the cut on the +360 / -360 copy.
         fc.constantFrom(-1, 0, 1),
         (centerLon, halfW, h, leftHole, rightHole, replicaTurns) => {
-          const { feature, store, trueFilled, trueWidth } = seamLeaf({
+          const { feature, store, trueFilled } = seamLeaf({
             centerLon,
             halfW,
             h,
@@ -1293,7 +1293,6 @@ describe('seed=41001 — seam-straddling split: valid + finite + area-preserving
           // Area preservation: the two sides sum to the leaf's true filled area.
           // (sideArea uses planar shoelace, matching trueFilled's planar product.)
           const sum = sideArea(res.pieces[0]!) + sideArea(res.pieces[1]!);
-          expect(trueWidth).toBeGreaterThan(0);
           expect(Math.abs(sum - trueFilled) / trueFilled).toBeLessThan(1e-3);
 
           // op == op: executeSplit reproduces checkSplittable's sides exactly.

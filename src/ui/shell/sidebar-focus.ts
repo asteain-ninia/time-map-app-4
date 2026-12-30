@@ -20,31 +20,18 @@
 /** 右パネルの区画の鍵。`Sidebar` の `SIDEBAR_SECTION` と同じ値を使う。 */
 export type SidebarFocusSection = 'list' | 'properties';
 
-/** 注目の要求 1 回ぶん。`nonce` は「同じ区画へ続けて 2 回寄せる」を区別するために要る。 */
-export interface SidebarFocusRequest {
-  readonly section: SidebarFocusSection;
-  /** 要求ごとに 1 ずつ増える。同じ区画への連続要求も別物として届く。 */
-  readonly nonce: number;
-}
-
-export type SidebarFocusListener = (request: SidebarFocusRequest) => void;
+/** 要求のたびに呼ばれる。同じ区画へ続けて 2 回寄せても 2 回とも届く。 */
+export type SidebarFocusListener = (section: SidebarFocusSection) => void;
 
 /**
  * 「この区画に注目させてほしい」を伝える極小の pub/sub。
  *
- * **状態は持たない**（最後の要求だけを覚える）。区画そのものの見た目の状態は
+ * **状態は持たない**。区画そのものの見た目の状態は
  * `Sidebar` が持つ ―― ここが持つと、利用者が見出しを押して注目を移したときに
  * 2 か所へ書くことになり、真実源が割れる。
  */
 export class SidebarFocusStore {
-  private request: SidebarFocusRequest | null = null;
-  private nonce = 0;
   private readonly listeners = new Set<SidebarFocusListener>();
-
-  /** 最後の要求（まだ 1 度も無ければ null）。 */
-  get(): SidebarFocusRequest | null {
-    return this.request;
-  }
 
   subscribe(listener: SidebarFocusListener): () => void {
     this.listeners.add(listener);
@@ -53,11 +40,9 @@ export class SidebarFocusStore {
     };
   }
 
-  /** その区画へ寄せる。購読者が居なければ何も起きない（要求だけ残る）。 */
+  /** その区画へ寄せる。購読者が居なければ何も起きない。 */
   focus(section: SidebarFocusSection): void {
-    this.nonce += 1;
-    this.request = { section, nonce: this.nonce };
-    for (const l of this.listeners) l(this.request);
+    for (const l of this.listeners) l(section);
   }
 }
 

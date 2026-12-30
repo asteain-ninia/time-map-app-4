@@ -101,7 +101,6 @@ export function classifyFeatureHighlights(
       : {
           kind: CONTEXT_KIND.Single,
           ownerFeatureId: input.vertexOwner,
-          vertexIds: input.vertexIds,
         };
   return classifyFeatures(input.activeFeature, context);
 }

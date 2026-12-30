@@ -15,7 +15,6 @@ declare const VertexIdBrand: unique symbol;
 declare const FeatureIdBrand: unique symbol;
 declare const RingIdBrand: unique symbol;
 declare const AnchorIdBrand: unique symbol;
-declare const SharedVertexGroupIdBrand: unique symbol;
 
 /** Identifies a vertex value object within the vertex store. */
 export type VertexId = string & { readonly [VertexIdBrand]: 'VertexId' };
@@ -29,18 +28,12 @@ export type RingId = string & { readonly [RingIdBrand]: 'RingId' };
 /** Identifies a history anchor (full-state snapshot). */
 export type AnchorId = string & { readonly [AnchorIdBrand]: 'AnchorId' };
 
-/** Identifies a group of vertices that are intended to be shared/merged. */
-export type SharedVertexGroupId = string & {
-  readonly [SharedVertexGroupIdBrand]: 'SharedVertexGroupId';
-};
-
 /** Union of every branded ID kind defined in the domain. */
 export type DomainId =
   | VertexId
   | FeatureId
   | RingId
-  | AnchorId
-  | SharedVertexGroupId;
+  | AnchorId;
 
 /**
  * 形を持つ地物を新しく組み立てる道具（穴あけ・分割・合体）の ID 採番インターフェース。地物・頂点・輪の id

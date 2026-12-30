@@ -11,10 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   INCONSISTENCY,
-  KEEP_REPAIR_OPTIONS,
-  REPAIR_OPTION,
   UNSHARED_SEAM_DETAIL,
-  applyRepair,
   detectUnsharedSeamInconsistencies,
   repairOptionsFor,
   type DomainProject,
@@ -231,13 +228,11 @@ describe('読み込みの検査: 極の線（B752）', () => {
   });
 });
 
-describe('読み込みの修復: 継ぎ目の行は知らせるだけ', () => {
-  it('選択肢は「そのまま残す」1 つで、当てても記録を変えない', () => {
+describe('読み込みの修復: 継ぎ目は知らせるだけ', () => {
+  it('修復の選択肢を出さない', () => {
     const root = project([standing('A', area('A', '甲国', A), A), standing('B', area('B', '乙国', B_OWN_IDS), B_OWN_IDS)]);
     const inc = detectUnsharedSeamInconsistencies(root.histories, CAL)[0]!;
-    expect(repairOptionsFor(inc).map((o) => o.id)).toEqual([REPAIR_OPTION.KeepUnsharedSeam]);
-    expect(KEEP_REPAIR_OPTIONS.has(REPAIR_OPTION.KeepUnsharedSeam)).toBe(true);
-    expect(applyRepair(root, inc, REPAIR_OPTION.KeepUnsharedSeam, CAL)).toBe(root);
+    expect(repairOptionsFor(inc)).toEqual([]);
   });
 });
 

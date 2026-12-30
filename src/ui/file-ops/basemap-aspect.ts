@@ -75,7 +75,7 @@ export function basemapAspectQuestion(dims: {
   readonly heightPx: number;
 }): BasemapAspectQuestion | null {
   const decision = decideBasemapReplacement(
-    validateImageDescriptor({ widthPx: dims.widthPx, heightPx: dims.heightPx, source: '' }),
+    validateImageDescriptor({ widthPx: dims.widthPx, heightPx: dims.heightPx }),
   );
   const ratioLabel = aspectRatioLabel(dims.widthPx, dims.heightPx);
   switch (decision.outcome) {

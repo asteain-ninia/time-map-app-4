@@ -111,10 +111,6 @@ export const VALIDATION_STRINGS = {
   emptyQuery: '検索キーワードを入力してください。',
   queryTooLong:
     '検索キーワードが長すぎます。256文字以内で入力してください。',
-  opacityOutOfRange:
-    '不透明度は 0 以上 1 以下の数値で入力してください。',
-  depthInvalid:
-    '深さは 0 以上の整数で入力してください。',
 } as const;
 
 /** Error-handling / report-hint messages (FR-115 / FR-117). */
