@@ -46,6 +46,7 @@ import {
 } from './consistency-interval-binding';
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import type { DomainRoot } from './consistency-context';
+import { builtInterval } from './fixtures-interval-edit';
 import { project } from './fixtures-project';
 import { hist, reopen } from './fixtures-records';
 import { UI_COMMAND_LABEL } from './shell/command-result';
@@ -97,12 +98,6 @@ function bindingOf(root: DomainRoot) {
     nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
     nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
   });
-}
-/** 組み立てだけで確定した形（直す前の確定と同じ）。 */
-function builtOnly(root: DomainRoot, intent: AnchorIntervalEditIntent): DomainRoot {
-  const built = previewAnchorIntervalForRoot(root, intent);
-  if (!built.ok) throw new Error(`組み立てが断った: ${built.reason.code}`);
-  return built.finalState;
 }
 function started(root: DomainRoot, intent: AnchorIntervalEditIntent) {
   const started = bindingOf(root).start(intent);
@@ -245,13 +240,13 @@ describe('見本の確かめ: 組み立てだけでは、開き直すと読み�
     it(`重なり: ${form.name}`, () => {
       const root = form.root();
       expect(loadIssues(root)).toEqual([]);
-      expect(loadIssues(builtOnly(root, form.intent))).toContain(INCONSISTENCY.TerminalExclusion);
+      expect(loadIssues(builtInterval(root, form.intent))).toContain(INCONSISTENCY.TerminalExclusion);
     });
   }
   it('座標の食い違い: 終わった地物の終わりを、隣が共有頂点を動かした年より後へ延ばす', () => {
     const root = divergeRoot();
     expect(loadIssues(root)).toEqual([]);
-    expect(loadIssues(builtOnly(root, divergeIntent))).toContain(INCONSISTENCY.VertexCoordinateDivergence);
+    expect(loadIssues(builtInterval(root, divergeIntent))).toContain(INCONSISTENCY.VertexCoordinateDivergence);
   });
 });
 
@@ -795,7 +790,7 @@ describe('子を終わらせて親が末端に戻ると、親の後の年の重�
     ]);
     expect(loadIssues(root)).not.toContain(INCONSISTENCY.TerminalExclusion);
     const intent = buildEndHereIntent(asFeatureId('C'), anchorOf('C', 1000), timePointYear(1500));
-    expect(loadIssues(builtOnly(root, intent))).toContain(INCONSISTENCY.TerminalExclusion);
+    expect(loadIssues(builtInterval(root, intent))).toContain(INCONSISTENCY.TerminalExclusion);
     const binding = bindingOf(root);
     const begun = binding.start(intent);
     if (!begun.ok) throw new Error('組み立てが断った');
@@ -1594,7 +1589,7 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     ]);
     const intent = buildChangeStartIntent(asFeatureId('C'), anchorOf('C', 2600), timePointYear(2300));
     // 開くときの検査は、2300 年の B は存在しないので、その錨の頂点を出さず、食い違いを言わない。
-    expect(loadIssues(builtOnly(root, intent))).not.toContain(INCONSISTENCY.VertexCoordinateDivergence);
+    expect(loadIssues(builtInterval(root, intent))).not.toContain(INCONSISTENCY.VertexCoordinateDivergence);
     const { result } = started(root, intent);
     expect(result.status === PROCESS_STATUS.Rejected ? result.message : result.status).toBe(PROCESS_STATUS.Committed);
   });
@@ -1645,7 +1640,7 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     expect(checkBeforeSave(root, calendar)).toEqual([]);
     expect(existingSliceAt(root.histories, timePointYear(2200), calendar).features.map((f) => f.id)).not.toContain(asFeatureId('D'));
     const intent = buildSetEndIntent(asFeatureId('C'), anchorOf('C', 0), timePointYear(2400));
-    expect(loadIssues(reopen(builtOnly(root, intent)))).toContain(INCONSISTENCY.VertexCoordinateDivergence);
+    expect(loadIssues(reopen(builtInterval(root, intent)))).toContain(INCONSISTENCY.VertexCoordinateDivergence);
     const original = serialize(root);
     const { result } = started(root, intent);
     expect(serialize(root)).toEqual(original);

@@ -19,24 +19,28 @@ import { createVertex, type Vertex } from '../domain/vertex';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
-/** `size` 度四方の正方形の面。左下が (ox, oy)。 */
-export function squareLeaf(
+function boxLeaf(
   id: string,
   vPrefix: string,
-  ox: number,
-  oy: number,
-  size: number,
+  [west, south, east, north]: readonly [number, number, number, number],
+  year: number,
 ): { feature: LeafFeature; vertices: Vertex[] } {
-  const corners: readonly (readonly [number, number])[] = [[0, 0], [size, 0], [size, size], [0, size]];
-  const vertices = corners.map(([x, y], i) =>
-    createVertex(asVertexId(`${vPrefix}-${String(i)}`), { lon: x + ox, lat: y + oy }),
-  );
+  const corners = [[west, south], [east, south], [east, north], [west, north]] as const;
+  const vertices = corners.map(([lon, lat], i) => createVertex(asVertexId(`${vPrefix}-${String(i)}`), { lon, lat }));
   const ring = createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id));
   return {
-    feature: createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 0), color, createShape([ring])),
+    feature: createLeafFeature(asFeatureId(id), createBasicAttributes(id, year, year), color, createShape([ring])),
     vertices,
   };
 }
+
+/** `size` 度四方の正方形の面。左下が (ox, oy)。 */
+export const squareLeaf = (id: string, vPrefix: string, ox: number, oy: number, size: number) =>
+  boxLeaf(id, vPrefix, [ox, oy, ox + size, oy + size], 0);
+
+/** 1000 年の面。緯度 0〜2、経度は `ox` から幅 `w`。 */
+export const rectLeaf = (id: string, vPrefix: string, ox: number, w: number) =>
+  boxLeaf(id, vPrefix, [ox, 0, ox + w, 2], 1000);
 
 export function lineShape(
   id: string,

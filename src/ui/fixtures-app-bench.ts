@@ -25,6 +25,7 @@ import {
 } from '../shell/ipc/contract';
 
 import { App } from './App';
+import { buildEmptyProject } from './file-ops/save-context';
 import { PROPERTY_STRINGS } from './property/messages';
 import { MENU_ITEM_LABELS } from './shell/strings';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
@@ -401,4 +402,18 @@ export async function openLedgerRowMenu(app: AppBench, id: string): Promise<void
     fireEvent.contextMenu(screen.getByTestId(`ledger-row-${id}`));
   });
   await app.flush();
+}
+
+/** 歴史 `histories` だけの書類を `year` 年の閲覧モードで開く。 */
+export async function mountInViewMode(
+  histories: DomainProject['histories'],
+  year: number,
+  latestStore: Parameters<typeof mountApp>[0],
+): Promise<AppBench> {
+  // 名前欄への焦点移動が呼ぶ（jsdom には無い）。
+  Element.prototype.scrollIntoView = () => {};
+  const app = await mountApp(latestStore, { ...buildEmptyProject(), histories });
+  await app.moveTo(year);
+  await app.click('mode-view');
+  return app;
 }

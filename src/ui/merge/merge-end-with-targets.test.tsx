@@ -47,13 +47,13 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 
 import { createLiveMergeBinding } from '../consistency-binding';
-import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
 import { withName } from '../fixtures-app-bench';
 import { mergeIdPorts } from '../fixtures-commit';
+import { builtInterval } from '../fixtures-interval-edit';
 import { project } from '../fixtures-project';
 import { histOfRows, reopen } from '../fixtures-records';
 import { featuresAt, verticesAt } from '../live-lookup';
-import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
+import { buildEndHereIntent, buildSetEndIntent } from '../property/index';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
 
@@ -95,19 +95,13 @@ function ownAnchorAt(root: DomainProject, id: string, year: number): AnchorId {
   return r.entry.anchor.id;
 }
 
-function editInterval(root: DomainProject, intent: AnchorIntervalEditIntent): DomainProject {
-  const built = previewAnchorIntervalForRoot(root, intent);
-  if (!built.ok) throw new Error(`interval:${JSON.stringify(built.reason)}`);
-  return built.finalState;
-}
-
 /** 「この年で終了する」。 */
 const endHere = (root: DomainProject, id: string, year: number): DomainProject =>
-  editInterval(root, buildEndHereIntent(fid(id), ownAnchorAt(root, id, year), Y(year)));
+  builtInterval(root, buildEndHereIntent(fid(id), ownAnchorAt(root, id, year), Y(year)));
 
 /** 存続期間の欄で、`anchorYear` 年に効いている錨に終わりを入れる。 */
 const setEnd = (root: DomainProject, id: string, anchorYear: number, end: number): DomainProject =>
-  editInterval(root, buildSetEndIntent(fid(id), ownAnchorAt(root, id, anchorYear), Y(end)));
+  builtInterval(root, buildSetEndIntent(fid(id), ownAnchorAt(root, id, anchorYear), Y(end)));
 
 // --- 見る部品 ---------------------------------------------------------------------------------
 

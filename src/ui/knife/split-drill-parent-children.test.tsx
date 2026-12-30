@@ -41,11 +41,11 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex } from '../../domain/vertex';
 
 import { createLiveAffiliationBinding, createLiveDrillBinding, createLiveKnifeBinding } from '../consistency-binding';
-import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
+import { builtInterval } from '../fixtures-interval-edit';
 import { project } from '../fixtures-project';
 import { histOfRows, reopen, existenceSpans } from '../fixtures-records';
 import { featuresAt, verticesAt } from '../live-lookup';
-import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
+import { buildEndHereIntent, buildSetEndIntent } from '../property/index';
 import { applyToEnd } from '../../test-support/apply-to-end';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { drillOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
@@ -472,20 +472,13 @@ function ownAnchorAt(root: DomainProject, id: string, year: number): AnchorId {
   return r.entry.anchor.id;
 }
 
-/** 存続期間の欄の操作（画面と同じ組み立てと確定の手続き）。 */
-function editInterval(root: DomainProject, intent: AnchorIntervalEditIntent): DomainProject {
-  const built = previewAnchorIntervalForRoot(root, intent);
-  if (!built.ok) throw new Error(`interval:${JSON.stringify(built.reason)}`);
-  return built.finalState;
-}
-
 /** 「この年で終了する」。 */
 const endHere = (root: DomainProject, id: string, year: number): DomainProject =>
-  editInterval(root, buildEndHereIntent(fid(id), ownAnchorAt(root, id, year), Y(year)));
+  builtInterval(root, buildEndHereIntent(fid(id), ownAnchorAt(root, id, year), Y(year)));
 
 /** 存続期間の欄で、`anchorYear` 年に効いている錨に終わりを入れる。 */
 const setEnd = (root: DomainProject, id: string, anchorYear: number, end: number): DomainProject =>
-  editInterval(root, buildSetEndIntent(fid(id), ownAnchorAt(root, id, anchorYear), Y(end)));
+  builtInterval(root, buildSetEndIntent(fid(id), ownAnchorAt(root, id, anchorYear), Y(end)));
 
 /** 新しくできた地物（1 つ目）の id。 */
 const created = (done: Done): string => String(done.createdIds[0]);

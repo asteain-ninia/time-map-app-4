@@ -137,6 +137,13 @@ export function commitInterval(root: DomainRoot, intent: AnchorIntervalEditInten
   return started.result.state;
 }
 
+/** 確定の束ねを通さず、組み立てだけで確定した形。 */
+export function builtInterval(root: DomainRoot, intent: AnchorIntervalEditIntent): DomainRoot {
+  const built = previewAnchorIntervalForRoot(root, intent);
+  if (!built.ok) throw new Error(`組み立てが断った: ${built.reason.code}`);
+  return built.finalState;
+}
+
 /** 地物 `id` の `year` 年に始まる歴史の錨の開始年を `to` にする。 */
 export const startAt = (root: DomainRoot, id: string, year: number, to: number): DomainRoot =>
   commitInterval(root, buildChangeStartIntent(fid(id), anchorIdOf(root, id, year), Y(to)));
