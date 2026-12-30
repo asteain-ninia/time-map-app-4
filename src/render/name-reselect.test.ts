@@ -17,6 +17,7 @@ const ring = (points: readonly (readonly [number, number])[]): GeoRing => points
 const box = (w: number, s: number, e: number, n: number): GeoRing => ring([[w, s], [e, s], [e, n], [w, n]]);
 const camera = (centerLon: number, centerLat: number, zoom: number): Camera => ({ centerLon, centerLat, zoom });
 const LONG = 5000;
+const textOf = ({ name }: PlacedNamePrimitive): string => name.glyphs.map((g) => g.text).join('');
 
 /** 60 度 × 24 度の国。名前は土地のまん中に大きく置かれる。 */
 const LAND = namedArea('a', [[box(-30, -12, 30, 12)]], 'デーレ国');
@@ -186,15 +187,33 @@ describe('替え方', () => {
     expect(h.waiting()).toBe(false);
   });
 
-  it('消えていく名前は、上位領域の名前を隠さない（FR-86）', () => {
+  it.each([
+    ['上位領域', SELECTION_ROLE.Ancestor],
+    ['下位領域', SELECTION_ROLE.Descendant],
+  ])('溶け替えで消えていく名前は、%sの名前を隠さない（FR-86）', (_, selectionRole) => {
+    // 選んだ州の名前は、左の端で切れて国の名前に重なっている。止まると、離れた右下へ置き直る。
+    const selected = namedArea('c', [[ring([[-30, -12], [30, -12], [30, -2], [16, -2], [16, 12], [-30, 12]])]], '州', {
+      selectionRole: SELECTION_ROLE.Selected,
+    });
+    const other = namedArea('p', [[box(-30, -12, 30, 12)]], '国', { selectionRole });
+    const names = {
+      c: { ...wholeName(selected), at: { lon: 14.2, lat: 5 } },
+      p: { ...wholeName(other), at: { lon: 16.5, lat: 5 } },
+    };
+    const h = reselectHarness({ wholes: (a) => names[a.id as 'c' | 'p'] });
+    expect(h.frame([other, selected], EDGE).map(textOf)).toEqual(['州']);
+    const during = h.pass(NAME_SETTLE_MS + NAME_FADE_MS / 2);
+    expect(during.filter((p) => p.leaving === true).map(textOf)).toEqual(['州']);
+    expect(during.filter((p) => p.leaving !== true).map(textOf).sort()).toEqual(['国', '州']);
+    expect(h.pass(LONG).map(textOf).sort()).toEqual(['国', '州']);
+  });
+
+  it('重なる上位領域の名前は、選んだ下位領域の名前が残って消える（FR-86）', () => {
     const child = namedArea('c', [[box(-30, -12, 30, 12)]], '州', { selectionRole: SELECTION_ROLE.Selected });
     const parent = namedArea('p', [[box(-30, -12, 30, 12)]], '国', { selectionRole: SELECTION_ROLE.Ancestor });
-    const names = { c: wholeName(child), p: wholeName(parent) };
-    const h = reselectHarness({ wholes: (a) => names[a.id as 'c' | 'p'] });
+    const h = reselectHarness();
     h.frame([parent, child], EDGE);
-    const settled = h.pass(LONG);
-    // 重なるときは、選んだ下位領域の名前だけが残る。
-    expect(settled.map((p) => p.name.glyphs.map((g) => g.text).join(''))).toEqual(['州']);
+    expect(h.pass(LONG).map(textOf)).toEqual(['州']);
   });
 });
 
@@ -211,6 +230,102 @@ describe('形・名前・年が変わったとき', () => {
     const half = (0.5 * name!.fontPx) / EDGE.zoom;
     expect(name!.name.at.lat + half).toBeLessThan(-3);
     expect(name!.name.at.lon).toBeLessThan(20);
+  });
+
+  describe('土地が減って、名前の字が外へ出たとき', () => {
+    const VIEW = camera(25, 0, 30);
+    const viewport = { ...SCREEN, widthCss: 1560, heightCss: 860 };
+    const CUT = { ...LAND, shape: [[box(-30, -12, 5, 12)]] as GeoMultiPolygon };
+    const settledOnLand = (options: Parameters<typeof reselectHarness>[0] = {}) => {
+      const h = reselectHarness(options);
+      h.frame([LAND], VIEW, { viewport });
+      const [name] = h.pass(LONG);
+      // 名前は、これから隣国になる所にある。
+      expect(name!.name.at.lon).toBeGreaterThan(10);
+      return h;
+    };
+
+    it.each([false, true])('溶け替えを待たずに、土地全体の置き方へ替える（頂点を引いている間: %s）', (paused) => {
+      const h = settledOnLand();
+      const names = h.frame([CUT], VIEW, { viewport, paused });
+      expect(names).toHaveLength(1);
+      expect(names[0]!.uncapped).toEqual(wholeName(CUT));
+      expect(names[0]!.opacity).toBeUndefined();
+    });
+
+    it('新しい形の置き方がまだ計算できていなければ、計算できるまで隠す', () => {
+      let ready = false;
+      const old = wholeName(LAND);
+      const next = wholeName(CUT);
+      const h = settledOnLand({ wholes: (a) => (a.shape === CUT.shape && ready ? next : old) });
+      expect(h.frame([CUT], VIEW, { viewport })).toEqual([]);
+      ready = true;
+      const [name] = h.frame([CUT], VIEW, { viewport });
+      expect(name!.uncapped).toBe(next);
+      expect(name!.opacity).toBeUndefined();
+    });
+
+    it('土地全体の置き方を描いていても、前の形の置き方が外へ出たら隠す', () => {
+      const old = wholeName(LAND);
+      const h = reselectHarness({ wholes: () => old });
+      h.frame([LAND], FAR);
+      h.pass(LONG);
+      expect(h.frame([{ ...LAND, shape: [[box(-30, -12, -2, 12)]] }], FAR, { paused: true })).toEqual([]);
+    });
+
+    it('消えていく途中の名前も、外へ出たら描かない', () => {
+      const h = reselectHarness();
+      h.frame([LAND], EDGE);
+      expect(h.pass(NAME_SETTLE_MS + NAME_FADE_MS / 2)).toHaveLength(2);
+      const names = h.frame([{ ...LAND, shape: [[box(10, -12, 30, 12)]] }], EDGE);
+      expect(names).toHaveLength(1);
+      expect(names[0]!.leaving).toBeUndefined();
+    });
+
+    it('世界を一周する土地でも、外へ出たら替える', () => {
+      const land = (south: number): { shape: GeoMultiPolygon; world: WorldArea } => {
+        const world: WorldArea = [{ outer: circlingRing(ring([[0, south]]), 'north'), holes: [] }];
+        return { shape: oneTurnRings(world), world };
+      };
+      const wide = namedArea('w', land(40).shape, '北国', { world: land(40).world });
+      const c = camera(100, 60, 10);
+      const h = reselectHarness();
+      h.frame([wide], c);
+      const [name] = h.pass(LONG);
+      expect(name!.name.at.lat).toBeLessThan(75);
+      const same = h.frame([{ ...wide, ...land(41) }], c);
+      expect(same[0]!.uncapped).toBe(name!.uncapped);
+      const moved = h.frame([{ ...wide, ...land(75) }], c);
+      expect(moved).toHaveLength(1);
+      expect(moved[0]!.name.at.lat).toBeGreaterThan(75);
+    });
+  });
+
+  it('毎コマ形が変わっても、土地に収まっている名前は消えも動きもしない', () => {
+    const h = reselectHarness();
+    h.frame([LAND], EDGE);
+    const [settled] = h.pass(LONG);
+    for (let i = 1; i <= 20; i += 1) {
+      const names = h.frame([{ ...LAND, shape: [[box(-30 + i, -12, 30, 12)]] }], EDGE);
+      expect(names.map((p) => [p.uncapped, p.opacity])).toEqual([[settled!.uncapped, undefined]]);
+      h.pass(16);
+    }
+  });
+
+  it('群島の海をまたぐ名前は、島が少し動いても残す', () => {
+    const isles = (d: number): GeoMultiPolygon => [0, 1, 2, 3].map((i) => [box(i * 8, d, i * 8 + 5, 5 + d)]);
+    const group = namedArea('g', isles(0), '四島諸国連合会');
+    const c = camera(10, 2, 36);
+    const h = reselectHarness();
+    h.frame([group], c);
+    const [settled] = h.pass(LONG);
+    const { name, fontPx } = settled!;
+    const inSea = name.glyphs.filter((g) => {
+      const at = { lon: name.at.lon + (g.x * fontPx) / c.zoom, lat: name.at.lat - (g.y * fontPx) / c.zoom };
+      return group.shape.every((piece) => pointInPolygon(at, piece) === POINT_LOCATION.Outside);
+    });
+    expect(inSea.length).toBeGreaterThan(0);
+    expect(h.frame([{ ...group, shape: isles(0.1) }], c).map((p) => p.uncapped)).toEqual([settled!.uncapped]);
   });
 
   it('見えていない所だけが変わったら、名前を動かさない', () => {
