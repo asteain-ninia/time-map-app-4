@@ -126,6 +126,9 @@ export const projectOf = (histories: readonly FeatureHistory[]): DomainProject =
   uiSettings: DEFAULT_UI_SETTINGS,
 });
 
+/** 地物の無い書類。 */
+export const emptyProject = (): DomainProject => projectOf([]);
+
 /** Wrap a snapshot's features + vertices into a single-anchor history at year. */
 export function singleAnchorHistory(
   featureId: string,

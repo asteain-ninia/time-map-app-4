@@ -7,39 +7,35 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, resolveAt } from '../anchor-series';
-import { deriveAnchorId } from '../anchor-id';
 import { parentExisting } from '../affiliation/decision';
 import { buildAffiliationProposal } from '../affiliation/proposal';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
   FEATURE_KIND,
   createAggregateFeature,
-  createLeafFeature,
   isDirectDomainLeaf,
   type Feature,
   type LeafFeature,
 } from '../feature';
-import { alignMultiPolygon, wrapLonDeg } from '../geo/index';
+import { alignMultiPolygon } from '../geo/index';
 import { countLongEdgesInMultiPolygon } from '../geo/long-edge';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/index';
 import { buildForest } from '../hierarchy/forest';
 import { resolveFeatureArea, resolveLeafShape } from '../hierarchy/resolve-shape';
 import { createIdGeneratorState } from '../id-generator';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import { asFeatureId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
 import { applyRepair, REPAIR_OPTION } from '../persistence/repair';
-import type { DomainProject } from '../persistence/serialize';
-import { RING_KIND, createShape, createTerritoryRing } from '../ring';
+import { RING_KIND } from '../ring';
 import { validateRingHierarchy } from '../ring-hierarchy';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
+import { createVertexStore, type VertexStore } from '../vertex';
 
 import { buildDirectDomainForLeaf } from './promote';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { effectiveStateAt } from './materialize-over-time';
+import { box, netArea, outerRingLeaf, projectOfLeaves, sequentialIdPorts, type BuiltLeaf } from './fixtures';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -49,58 +45,6 @@ const P = asFeatureId('P');
 const C = asFeatureId('C');
 
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-
-function shoelace(ring: GeoRing): number {
-  let sum = 0;
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    sum += a.lon * b.lat - b.lon * a.lat;
-  });
-  return Math.abs(sum) / 2;
-}
-
-function netArea(mp: GeoMultiPolygon): number {
-  let total = 0;
-  for (const poly of mp) {
-    poly.forEach((ring, i) => {
-      total += i === 0 ? shoelace(ring) : -shoelace(ring);
-    });
-  }
-  return total;
-}
-
-interface Built {
-  feature: LeafFeature;
-  vertices: Vertex[];
-}
-
-/** 連続の座標で書いた外周 1 本の末端。保存は畳む（`keepPlus180` なら 180 はそのまま）。 */
-function leafOf(
-  id: string,
-  ring: GeoRing,
-  opts: { parentId?: FeatureId; keepPlus180?: boolean } = {},
-): Built {
-  const vertices = ring.map((p, i) =>
-    createVertex(
-      asVertexId(`${id}-${i}`),
-      c(opts.keepPlus180 === true && p.lon === 180 ? 180 : wrapLonDeg(p.lon), p.lat),
-    ),
-  );
-  return {
-    vertices,
-    feature: createLeafFeature(
-      asFeatureId(id),
-      createBasicAttributes(id, 0, 0),
-      COLOR,
-      createShape([createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id))]),
-      opts.parentId === undefined ? {} : { parentId: opts.parentId },
-    ),
-  };
-}
-
-function box(w: number, s: number, e: number, n: number): GeoRing {
-  return [c(w, s), c(e, s), c(e, n), c(w, n)];
-}
 
 /** 南北の辺を `step` 度ごとにまっすぐ刻んだ枠。集合演算でこの刻みが全部消える。 */
 function straightBand(w: number, s: number, e: number, n: number, step: number): GeoRing {
@@ -117,22 +61,9 @@ const WIDE_AREA = 359.99 * 31;
 const CHILD_BOX = box(40, -86, 42, -84);
 const CHILD_AREA = 4;
 
-function ports(): {
-  nextVertexId: () => ReturnType<typeof asVertexId>;
-  nextRingId: () => ReturnType<typeof asRingId>;
-  nextFeatureId: () => FeatureId;
-} {
-  let n = 0;
-  return {
-    nextVertexId: () => asVertexId(`n${(n += 1)}`),
-    nextRingId: () => asRingId(`nr${(n += 1)}`),
-    nextFeatureId: () => asFeatureId(`nf${(n += 1)}`),
-  };
-}
-
 function coreOf(
-  parent: Built,
-  children: readonly Built[],
+  parent: BuiltLeaf,
+  children: readonly BuiltLeaf[],
 ): ReturnType<typeof buildDirectDomainForLeaf> {
   const store = createVertexStore([...parent.vertices, ...children.flatMap((k) => k.vertices)]);
   return buildDirectDomainForLeaf(
@@ -140,7 +71,7 @@ function coreOf(
     buildForest([parent.feature, ...children.map((k) => k.feature)]),
     children.map((k) => k.feature.id),
     store,
-    ports(),
+    sequentialIdPorts(),
   );
 }
 
@@ -150,36 +81,8 @@ function readBack(dd: LeafFeature, store: VertexStore): GeoMultiPolygon {
   return alignMultiPolygon(mp);
 }
 
-function projectOf(...items: Built[]): DomainProject {
-  return {
-    histories: items.map((s) => ({
-      featureId: s.feature.id,
-      series: {
-        entries: [
-          createAnchorEntry(
-            createAnchor(
-              deriveAnchorId(s.feature.id, Y0),
-              createAnchorSnapshot([s.feature], createVertexStore(s.vertices)),
-            ),
-            Y0,
-            null,
-          ),
-        ],
-      },
-    })),
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
-function affiliate(parent: Built, childRing: GeoRing) {
-  const child = leafOf('C', childRing);
+function affiliate(parent: BuiltLeaf, childRing: GeoRing) {
+  const child = outerRingLeaf('C', childRing);
   const store = createVertexStore([...parent.vertices, ...child.vertices]);
   const result = buildAffiliationProposal([parent.feature, child.feature], C, parentExisting(P), {
     idState: createIdGeneratorState(),
@@ -191,7 +94,7 @@ function affiliate(parent: Built, childRing: GeoRing) {
 
 describe('B105 幅いっぱいの面の分け残し', () => {
   it('所属変更: 面積が保たれ、長い辺が無く、親の頂点の id を全部引き継ぐ', () => {
-    const parent = leafOf('P', WIDE);
+    const parent = outerRingLeaf('P', WIDE);
     const { result, store } = affiliate(parent, CHILD_BOX);
     if (result.status !== 'proposal') throw new Error(JSON.stringify(result));
     const dd = result.proposal.nextFeatures.find(
@@ -211,25 +114,18 @@ describe('B105 幅いっぱいの面の分け残し', () => {
   });
 
   it('読み込みの修復: 1 回で解け、面積が保たれる', () => {
-    const parent = leafOf('P', WIDE);
-    const child = leafOf('C', CHILD_BOX, { parentId: P });
-    const root = projectOf(parent, child);
+    const parent = outerRingLeaf('P', WIDE);
+    const child = outerRingLeaf('C', CHILD_BOX, { parentId: P });
+    const root = projectOfLeaves(parent, child);
     const incs = checkConsistency(root, CAL).inconsistencies;
     const repaired = applyRepair(root, incs[0]!, REPAIR_OPTION.MaterializeDirectDomain, CAL);
     expect(checkConsistency(repaired, CAL).inconsistencies).toEqual([]);
-    const features: Feature[] = [];
-    const vertices: Vertex[] = [];
-    for (const h of repaired.histories) {
-      const at = resolveAt(h.series, Y0, CAL);
-      if (at.kind !== 'present') continue;
-      features.push(...at.entry.anchor.snapshot.features);
-      vertices.push(...at.entry.anchor.snapshot.vertices.byId.values());
-    }
+    const { features, store } = effectiveStateAt(repaired, Y0, CAL);
     const dd = features.find(
       (f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && isDirectDomainLeaf(f),
     );
     if (dd === undefined) throw new Error('分け残しが無い');
-    expect(netArea(readBack(dd, createVertexStore(vertices)))).toBeCloseTo(
+    expect(netArea(readBack(dd, store))).toBeCloseTo(
       WIDE_AREA - CHILD_AREA,
       5,
     );
@@ -237,8 +133,8 @@ describe('B105 幅いっぱいの面の分け残し', () => {
 
   it('辺の上に保存済みの頂点が無い長い辺は、90 度以下に刻む新しい点で保つ', () => {
     // 子の南の辺に乗る親の頂点は無い。子の頂点は和で消えるので、穴の南の辺が 200 度の 1 本になる。
-    const parent = leafOf('P', straightBand(-170, -60, 170, 60, 60));
-    const child = leafOf('C', straightBand(-100, -30, 100, 30, 50), { parentId: P });
+    const parent = outerRingLeaf('P', straightBand(-170, -60, 170, 60, 60));
+    const child = outerRingLeaf('C', straightBand(-100, -30, 100, 30, 50), { parentId: P });
     const built = coreOf(parent, [child]);
     if (built.kind !== 'domain') throw new Error(JSON.stringify(built));
     const store = createVertexStore(built.newVertices);
@@ -267,8 +163,8 @@ describe('B105 幅いっぱいの面の分け残し', () => {
       c(-180, -59),
     ];
     for (const at of [-170, -60, 100, 170]) {
-      const parent = leafOf('P', ring);
-      const child = leafOf('C', box(at, -86, at + 2, -84), { parentId: P });
+      const parent = outerRingLeaf('P', ring);
+      const child = outerRingLeaf('C', box(at, -86, at + 2, -84), { parentId: P });
       const built = coreOf(parent, [child]);
       if (built.kind !== 'domain') throw new Error(JSON.stringify(built));
       const store = createVertexStore(built.newVertices);
@@ -278,9 +174,9 @@ describe('B105 幅いっぱいの面の分け残し', () => {
   });
 
   it('集約地物の派生の形にも長い辺が残らず、整列し直しても面積が同じ（子が 2 つのとき）', () => {
-    const child1 = leafOf('C', CHILD_BOX);
-    const child2 = leafOf('D', box(-100, -86, -98, -84));
-    const parent = leafOf('P', WIDE);
+    const child1 = outerRingLeaf('C', CHILD_BOX);
+    const child2 = outerRingLeaf('D', box(-100, -86, -98, -84));
+    const parent = outerRingLeaf('P', WIDE);
     const features1 = affiliate(parent, CHILD_BOX);
     if (features1.result.status !== 'proposal') throw new Error('確定しない');
     const dd = features1.result.proposal.nextFeatures.find(
@@ -316,9 +212,9 @@ describe('B105 幅いっぱいの面の分け残し', () => {
         fc.double({ min: 0.02, max: 0.9, noNaN: true }),
         fc.integer({ min: -80, max: 40 }),
         (width, west, at, south) => {
-          const parent = leafOf('P', straightBand(west, south, west + width, south + 30, 40));
+          const parent = outerRingLeaf('P', straightBand(west, south, west + width, south + 30, 40));
           const childWest = Math.round(west + width * at);
-          const child = leafOf('C', box(childWest, south + 5, childWest + 3, south + 8), {
+          const child = outerRingLeaf('C', box(childWest, south + 5, childWest + 3, south + 8), {
             parentId: P,
           });
           const built = coreOf(parent, [child]);
@@ -337,8 +233,8 @@ describe('B105 幅いっぱいの面の分け残し', () => {
 
 describe('B107 経度 +180 で保存された頂点の id', () => {
   it('分け残しへ引き継ぎ、頂点の体（+180）も変えない', () => {
-    const parent = leafOf('P', box(150, 0, 180, 20), { keepPlus180: true });
-    const child = leafOf('C', box(160, 5, 165, 8), { parentId: P });
+    const parent = outerRingLeaf('P', box(150, 0, 180, 20), { keepPlus180: true });
+    const child = outerRingLeaf('C', box(160, 5, 165, 8), { parentId: P });
     const built = coreOf(parent, [child]);
     if (built.kind !== 'domain') throw new Error(JSON.stringify(built));
     const ids = new Set(built.directDomain.shape.rings.flatMap((r) => r.vertexIds));
@@ -354,8 +250,8 @@ describe('B107 経度 +180 で保存された頂点の id', () => {
 describe('一直線上の点の引き継ぎ（隣と共有していた頂点）', () => {
   it('まっすぐな辺の途中の頂点の id が、分け残しに残る', () => {
     // 集合演算が消す点。隣がこの頂点を引いていると、消えたら隣を動かしても付いてこない。
-    const parent = leafOf('P', [c(0, 0), c(5, 0), c(10, 0), c(10, 10), c(0, 10)]);
-    const child = leafOf('C', box(2, 2, 4, 4), { parentId: P });
+    const parent = outerRingLeaf('P', [c(0, 0), c(5, 0), c(10, 0), c(10, 10), c(0, 10)]);
+    const child = outerRingLeaf('C', box(2, 2, 4, 4), { parentId: P });
     const built = coreOf(parent, [child]);
     if (built.kind !== 'domain') throw new Error(JSON.stringify(built));
     const outer = built.directDomain.shape.rings[0]!;

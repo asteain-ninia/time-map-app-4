@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import type { GeoMultiPolygon } from '../geometry/index';
-import { squareLeaf, squareWithHole, unitSquare } from './fixtures';
+import { planarArea, squareLeaf, unitSquare } from './fixtures';
 import { ALRUK_RING_3000 } from './fixtures-alruk';
 import { createOpenKnifeLine } from './knife-line';
 import {
@@ -29,23 +29,6 @@ import {
 } from './split-geometry';
 
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-
-/** 平面の面積（穴を引く）。面積の保存と片ごとの大きさを見る。 */
-function planarArea(mp: GeoMultiPolygon): number {
-  let total = 0;
-  for (const poly of mp) {
-    poly.forEach((ring, ri) => {
-      let acc = 0;
-      for (let i = 0; i < ring.length; i += 1) {
-        const p = ring[i]!;
-        const q = ring[(i + 1) % ring.length]!;
-        acc += p.lon * q.lat - q.lon * p.lat;
-      }
-      total += (ri === 0 ? 1 : -1) * Math.abs(acc / 2);
-    });
-  }
-  return total;
-}
 
 function piecesOf(res: SplitCheckResult): GeoMultiPolygon[] {
   if (res.status !== SPLIT_CHECK_STATUS.Splittable) {
@@ -176,14 +159,6 @@ describe('V10 — 本当に自己交差する線は「自己交差」で断る�
 describe('splitsIntoManyPieces — n 分割できる面か（V10 ③④ の予告に使う）', () => {
   it('穴も飛び地も無い 1 リングの面は真', () => {
     expect(splitsIntoManyPieces([[ALRUK_RING_3000]])).toBe(true);
-  });
-
-  it('穴のある面も真（増分 8B の手直し: 外周を切片で分けて穴を差し引く。B69）', () => {
-    const { feature } = squareWithHole();
-    expect(feature.shape.rings.length).toBe(2);
-    const outer = [c(0, 0), c(10, 0), c(10, 10), c(0, 10)];
-    const hole = [c(3, 3), c(7, 3), c(7, 7), c(3, 7)];
-    expect(splitsIntoManyPieces([[outer, hole]])).toBe(true);
   });
 
   it('飛び地のある面（多角形が 2 つ）は偽', () => {

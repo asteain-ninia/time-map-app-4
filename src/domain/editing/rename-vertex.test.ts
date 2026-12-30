@@ -13,8 +13,9 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
+import { history } from '../deletion/fixtures';
 import { createLeafFeature, FEATURE_KIND } from '../feature';
-import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -32,24 +33,18 @@ const E = v('e', 10, 10);
 
 /** `[始まりの年, 終わりの年（無ければ null）, 頂点の並び]` を並べた、面情報 `id` の履歴。 */
 function hist(id: string, records: readonly (readonly [number, number | null, readonly Vertex[]])[]): FeatureHistory {
-  return {
-    featureId: asFeatureId(id),
-    series: {
-      entries: records.map(([start, end, corners]) => {
-        const feature = createLeafFeature(
-          asFeatureId(id),
-          createBasicAttributes(`${id}@${String(start)}`, 0, 9999),
-          COLOR,
-          createShape([createTerritoryRing(asRingId(`r-${id}`), corners.map((c) => c.id))]),
-        );
-        return createAnchorEntry(
-          createAnchor(asAnchorId(`${id}-${String(start)}`), createAnchorSnapshot([feature], createVertexStore(corners))),
-          Y(start),
-          end === null ? null : Y(end),
-        );
-      }),
-    },
-  };
+  return history(
+    id,
+    records.map(([start, end, corners]) => {
+      const feature = createLeafFeature(
+        asFeatureId(id),
+        createBasicAttributes(`${id}@${String(start)}`, 0, 9999),
+        COLOR,
+        createShape([createTerritoryRing(asRingId(`r-${id}`), corners.map((c) => c.id))]),
+      );
+      return { year: start, end, features: [feature], vertices: corners };
+    }),
+  );
 }
 
 const historyOf = (hs: readonly FeatureHistory[], id: string): FeatureHistory => hs.find((h) => h.featureId === asFeatureId(id))!;

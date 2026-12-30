@@ -18,6 +18,7 @@ const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const T = timePointYear(1100);
 const A = asFeatureId('A');
+const B = asFeatureId('B');
 
 const verts = (pairs: ReadonlyArray<readonly [string, number, number]>): Vertex[] =>
   pairs.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat }));
@@ -356,6 +357,8 @@ describe('carryVertexDeleteIntoLaterAnchors（より新しい年の歴史の錨�
     expect(listsOf(after)).toEqual(['1000: a0 a1 a2 a3', '1300: a0 a1 a3']);
     const snapshot = after.entries[1]!.anchor.snapshot;
     expect(getVertex(snapshot.vertices, asVertexId('a2'))).toBeDefined();
+    // 落ちる頂点が無ければ、頂点の置き場そのものを変えない。
+    expect(snapshot.vertices).toBe(s.entries[1]!.anchor.snapshot.vertices);
     expect(snapshot.features[1]).toBe(sibling);
   });
 
@@ -561,7 +564,6 @@ describe('外すと新しい T 字ができる錨で止まる', () => {
     { year: 1200, features: [withMid], vertices: V },
     { year: 1300, features: [withMid], vertices: V },
   ]);
-  const B = asFeatureId('B');
 
   for (const [label, corner] of [['同じ頂点を引く隣', 'm'], ['同じ点に別の頂点を持つ隣', 'bm']] as const) {
     it(`${label}: 隣の居ない 1200 年の錨からは外し、隣が角を持つ 1300 年の錨には残す`, () => {
@@ -570,17 +572,9 @@ describe('外すと新しい T 字ができる錨で止まる', () => {
         { featureId: A, series: own },
         {
           featureId: B,
-          series: {
-            entries: [
-              createAnchorEntry(
-                createAnchor(asAnchorId('b-1300'), {
-                  features: [neighbour],
-                  vertices: createVertexStore(verts([[corner, 10, 0], ['b1', 5, -10], ['b2', 15, -10]])),
-                }),
-                timePointYear(1300),
-              ),
-            ],
-          },
+          series: series([
+            { year: 1300, features: [neighbour], vertices: verts([[corner, 10, 0], ['b1', 5, -10], ['b2', 15, -10]]) },
+          ]),
         },
       ];
       const after = carryVertexDeleteIntoLaterAnchors(histories, A, T, carriesOf(withMid, ['m'], V), calendar);
@@ -589,4 +583,77 @@ describe('外すと新しい T 字ができる錨で止まる', () => {
       expect(after[1]).toBe(histories[1]);
     });
   }
+});
+
+describe('carryVertexDeleteIntoLaterAnchors の境目の判定', () => {
+  it('地物が履歴に無い・材料が空のときは、履歴をそのまま返す', () => {
+    const s = series([{ year: 1300, features: [square], vertices: SQUARE }]);
+    const histories = [{ featureId: A, series: s }];
+    const carries = carriesOf(square, ['a2'], SQUARE);
+    expect(carryVertexDeleteIntoLaterAnchors(histories, asFeatureId('Z'), T, carries, calendar)).toBe(histories);
+    expect(carryVertexDeleteIntoLaterAnchors(histories, A, T, [], calendar)).toBe(histories);
+  });
+
+  it('同じ写しにほかの面情報が居ても、新しい T 字ができる錨では止まる', () => {
+    const V = verts([['a0', 0, 0], ['m', 10, 0], ['a1', 20, 0], ['a2', 20, 20], ['a3', 0, 20]]);
+    const withMid = leaf([outer(['a0', 'm', 'a1', 'a2', 'a3'])]);
+    const neighbour = leaf([createTerritoryRing(asRingId('r-b'), ids(['bm', 'b1', 'b2']))], 'B');
+    const neighbourVerts = verts([['bm', 10, 0], ['b1', 5, -10], ['b2', 15, -10]]);
+    const own = series([
+      { year: 1000, features: [withMid], vertices: V },
+      { year: 1300, features: [withMid, neighbour], vertices: [...V, ...neighbourVerts] },
+    ]);
+    const histories = [
+      { featureId: A, series: own },
+      { featureId: B, series: series([{ year: 1300, features: [neighbour], vertices: neighbourVerts }]) },
+    ];
+    const after = carryVertexDeleteIntoLaterAnchors(histories, A, T, carriesOf(withMid, ['m'], V), calendar);
+    expect(listsOf(after[0]!.series)).toEqual(['1000: a0 m a1 a2 a3', '1300: a0 m a1 a2 a3']);
+    expect(after[0]!.series.entries[1]).toBe(own.entries[1]);
+  });
+
+  it('2 つの頂点をまとめて外すと T 字ができないときは、片方だけでは T 字ができても両方外す', () => {
+    // m だけ外すと辺 a0–a1 の途中に隣の角 p が乗る。m と a1 を両方外すと辺 a0–a2 は p を通らない。
+    const V = verts([['a0', 0, 0], ['m', 5, 5], ['a1', 20, 0], ['a2', 20, 20], ['a3', 0, 20]]);
+    const bent = leaf([outer(['a0', 'm', 'a1', 'a2', 'a3'])]);
+    const neighbour = leaf([createTerritoryRing(asRingId('r-b'), ids(['p', 'b1', 'b2']))], 'B');
+    const neighbourVerts = verts([['p', 10, 0], ['b1', 5, -10], ['b2', 15, -10]]);
+    const own = series([
+      { year: 1000, features: [bent], vertices: V },
+      { year: 1300, features: [bent], vertices: V },
+    ]);
+    const histories = [
+      { featureId: A, series: own },
+      { featureId: B, series: series([{ year: 1300, features: [neighbour], vertices: neighbourVerts }]) },
+    ];
+    const after = carryVertexDeleteIntoLaterAnchors(histories, A, T, carriesOf(bent, ['m', 'a1'], V), calendar);
+    expect(listsOf(after[0]!.series)).toEqual(['1000: a0 m a1 a2 a3', '1300: a0 a2 a3']);
+  });
+
+  it('T 字で止まった頂点は、隣が居なくなった後の錨にも反映しない', () => {
+    const V = verts([['a0', 0, 0], ['m', 10, 0], ['a1', 20, 0], ['a2', 20, 20], ['a3', 0, 20]]);
+    const withMid = leaf([outer(['a0', 'm', 'a1', 'a2', 'a3'])]);
+    const neighbour = leaf([createTerritoryRing(asRingId('r-b'), ids(['bm', 'b1', 'b2']))], 'B');
+    const own = series([
+      { year: 1000, features: [withMid], vertices: V },
+      { year: 1300, features: [withMid], vertices: V },
+      { year: 1500, features: [withMid], vertices: V },
+    ]);
+    const histories = [
+      { featureId: A, series: own },
+      {
+        featureId: B,
+        series: series([
+          { year: 1300, features: [neighbour], vertices: verts([['bm', 10, 0], ['b1', 5, -10], ['b2', 15, -10]]) },
+          { year: 1500, features: [neighbour], vertices: verts([['bm', 10, -30], ['b1', 5, -40], ['b2', 15, -40]]) },
+        ]),
+      },
+    ];
+    const after = carryVertexDeleteIntoLaterAnchors(histories, A, T, carriesOf(withMid, ['m'], V), calendar);
+    expect(listsOf(after[0]!.series)).toEqual([
+      '1000: a0 m a1 a2 a3',
+      '1300: a0 m a1 a2 a3',
+      '1500: a0 m a1 a2 a3',
+    ]);
+  });
 });

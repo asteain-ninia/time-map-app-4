@@ -11,6 +11,7 @@ import {
   RELEASE_OUTCOME,
   EDIT_REFUSAL,
   type FeatureSnapshot,
+  type MovingRing,
 } from './edit-flow';
 import { createVertex } from '../vertex';
 import { beginDrag, updateDrag, EDIT_TOOL, type DragTarget } from './drag-session';
@@ -214,19 +215,29 @@ describe('decideSharePairAtRelease — snap survives to release (受け入れ基
 // 画面が理由を出せるようにする（無反応にしない）。
 
 describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
-  const ports = () => recordingPorts({ applyProposal: 0, checkTime: 0, detectSpatial: 0, makeCommand: 0 });
-
-  it('1 回の移動で経度を 180 度以上動かしたら断る（N-51 / 技術方針 §6.8）', () => {
-    const log: PortLog = { applyProposal: 0, checkTime: 0, detectSpatial: 0, makeCommand: 0 };
-    let session = beginDrag(vertexTarget, coord(0, 0));
-    session = updateDrag(session, { preview: coord(191, 0) });
-    const outcome = confirmRelease({
-      session,
+  /** `from` でつかんで `to` で離した結末。既定は、頂点を動かして、動く輪を渡さない形。 */
+  const releaseMoved = (
+    from: ReturnType<typeof coord>,
+    to: ReturnType<typeof coord>,
+    { target = vertexTarget, ports = recordingPorts({ applyProposal: 0, checkTime: 0, detectSpatial: 0, makeCommand: 0 }), ...given }: {
+      readonly target?: DragTarget;
+      readonly ports?: ConsistencyPorts<FakeState, FeatureSnapshot>;
+      readonly snapshot?: FeatureSnapshot;
+      readonly movingRings?: readonly MovingRing[];
+    } = {},
+  ) =>
+    confirmRelease({
+      session: updateDrag(beginDrag(target, from), { preview: to }),
       anchorTime: timePointYear(0),
       snapshot,
       current: { applied: 0 },
-      ports: recordingPorts(log),
+      ports,
+      ...given,
     });
+
+  it('1 回の移動で経度を 180 度以上動かしたら断る（N-51 / 技術方針 §6.8）', () => {
+    const log: PortLog = { applyProposal: 0, checkTime: 0, detectSpatial: 0, makeCommand: 0 };
+    const outcome = releaseMoved(coord(0, 0), coord(191, 0), { ports: recordingPorts(log) });
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Refused);
     if (outcome.kind !== RELEASE_OUTCOME.Refused) return;
     expect(outcome.reason).toBe(EDIT_REFUSAL.LongDrag);
@@ -235,29 +246,15 @@ describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
   });
 
   it('180 度ちょうども断る（どちら回りか決まらないので安全側へ倒す）', () => {
-    let session = beginDrag(vertexTarget, coord(0, 0));
-    session = updateDrag(session, { preview: coord(180, 0) });
-    const outcome = confirmRelease({
-      session,
-      anchorTime: timePointYear(0),
-      snapshot,
-      current: { applied: 0 },
-      ports: ports(),
-    });
+    const outcome = releaseMoved(coord(0, 0), coord(180, 0));
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Refused);
   });
 
   it('A5 2 回目: 移動量が 180 度未満でも、**移動後の辺**が半周以上になれば断る', () => {
     // 実測（再検証 r6）: 160 度の移動で v0→v1 の経度差が 211.8 度の辺ができ、そのまま保存された。
     // 移動量だけを見るチェックでは検出できない ―― **結果の辺**を見る必要がある。
-    let session = beginDrag(vertexTarget, coord(0, 0));
-    session = updateDrag(session, { preview: coord(160, 0) }); // 移動量 160 度（180 未満）
-    const outcome = confirmRelease({
-      session,
-      anchorTime: timePointYear(0),
-      snapshot,
-      current: { applied: 0 },
-      ports: ports(),
+    // 移動量 160 度（180 未満）
+    const outcome = releaseMoved(coord(0, 0), coord(160, 0), {
       movingRings: [
         {
           // 動かす前の三角形（連続経度）。動くのは添字 0 の頂点だけ。
@@ -273,14 +270,7 @@ describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
   });
 
   it('A5 2 回目: 同じ移動量でも、結果の辺が短ければ通す（誤爆させない）', () => {
-    let session = beginDrag(vertexTarget, coord(0, 0));
-    session = updateDrag(session, { preview: coord(160, 0) });
-    const outcome = confirmRelease({
-      session,
-      anchorTime: timePointYear(0),
-      snapshot,
-      current: { applied: 0 },
-      ports: ports(),
+    const outcome = releaseMoved(coord(0, 0), coord(160, 0), {
       movingRings: [
         {
           // 隣の頂点も遠くにあるので、160 度動かしても辺は 180 度に届かない。
@@ -297,16 +287,7 @@ describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
     // 添字 1→2 の辺がちょうど 180 度。添字 0 を 2 度動かす移動は、その辺に関係ない。
     const ring = [coord(0, 10), coord(-10, -30), coord(170, -30), coord(100, 10)];
     const release = (movingIndexes: readonly number[], from: ReturnType<typeof coord>, to: ReturnType<typeof coord>) => {
-      let session = beginDrag(vertexTarget, from);
-      session = updateDrag(session, { preview: to });
-      return confirmRelease({
-        session,
-        anchorTime: timePointYear(0),
-        snapshot,
-        current: { applied: 0 },
-        ports: ports(),
-        movingRings: [{ coordinates: ring, closed: true, movingIndexes }],
-      });
+      return releaseMoved(from, to, { movingRings: [{ coordinates: ring, closed: true, movingIndexes }] });
     };
     expect(release([0], coord(0, 10), coord(2, 12)).kind).toBe(RELEASE_OUTCOME.Processed);
     expect(release([1], coord(-10, -30), coord(-12, -32)).kind).toBe(RELEASE_OUTCOME.Refused);
@@ -321,16 +302,7 @@ describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
       // 画面が渡すのと同じ、閉じた輪の連続の経度（`buildMovingRings`）。
       const ring = unwrapRingClosed(lons.map((lon) => coord(lon, 70)));
       const from = ring[index]!;
-      let session = beginDrag(vertexTarget, from);
-      session = updateDrag(session, { preview: coord(from.lon + dLon, 72) });
-      return confirmRelease({
-        session,
-        anchorTime: timePointYear(0),
-        snapshot,
-        current: { applied: 0 },
-        ports: ports(),
-        movingRings: [{ coordinates: ring, closed: true, movingIndexes: [index] }],
-      });
+      return releaseMoved(from, coord(from.lon + dLon, 72), { movingRings: [{ coordinates: ring, closed: true, movingIndexes: [index] }] });
     };
 
     it.each([0, 1, 2])('3 頂点の輪（-120・0・120 度）の添字 %i の頂点を 5 度動かせる', (index) => {
@@ -359,18 +331,12 @@ describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
   });
 
   it('1 つの頂点を経度ちょうど 1 周と緯度 2 度動かす移動は断る（畳んだ経度は動かす前と同じ）', () => {
-    let session = beginDrag(vertexTarget, coord(0, 0));
-    session = updateDrag(session, { preview: coord(360, 2) });
-    const outcome = confirmRelease({
-      session,
-      anchorTime: timePointYear(0),
+    const outcome = releaseMoved(coord(0, 0), coord(360, 2), {
       snapshot: buildSnapshot({
         feature: line('L', ['v0', 'b']),
         vertices: [createVertex(vid('v0-moved'), coord(0, 2))],
         movedVertexRenames: new Map([[vid('v0'), vid('v0-moved')]]),
       }),
-      current: { applied: 0 },
-      ports: ports(),
       movingRings: [
         {
           coordinates: [coord(0, 0), coord(20, 0), coord(10, 20)],
@@ -385,46 +351,23 @@ describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
     expect(outcome.reason).toBe(EDIT_REFUSAL.LongDrag);
   });
 
-  it('A5 2 回目: 地物ごと動かすときは辺の長さが変わらない（リング無し＝移動量で見る）', () => {
-    let session = beginDrag(vertexTarget, coord(0, 0));
-    session = updateDrag(session, { preview: coord(100, 0) });
-    const outcome = confirmRelease({
-      session,
-      anchorTime: timePointYear(0),
-      snapshot,
-      current: { applied: 0 },
-      ports: ports(),
-      movingRings: [],
-    });
+  it('A5 2 回目: 動く輪が無い（空の並びを渡した）ときは、移動量だけで見る', () => {
+    const outcome = releaseMoved(coord(0, 0), coord(100, 0), { movingRings: [] });
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Processed);
   });
 
   it('日付変更線をまたぐ**小さな**移動は断らない（誤爆させない）', () => {
     // 継ぎ目の地物を掴んで 0.4 度動かしただけ。ここを断ると継ぎ目の地物が編集できなくなる。
-    let session = beginDrag(vertexTarget, coord(179.8, 10));
-    session = updateDrag(session, { preview: coord(180.2, 10) });
-    const outcome = confirmRelease({
-      session,
-      anchorTime: timePointYear(0),
-      snapshot,
-      current: { applied: 0 },
-      ports: ports(),
-    });
+    const outcome = releaseMoved(coord(179.8, 10), coord(180.2, 10));
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Processed);
   });
 
   it('緯度 ±90 度の外へ動かしたら断る', () => {
-    let session = beginDrag(vertexTarget, coord(0, 80));
-    session = updateDrag(session, { preview: coord(0, 118) });
-    const outcome = confirmRelease({
-      session,
-      anchorTime: timePointYear(0),
+    const outcome = releaseMoved(coord(0, 80), coord(0, 118), {
       snapshot: buildSnapshot({
         feature: line('L', ['a', 'b']),
         vertices: [createVertex(vid('v0'), coord(0, 118))],
       }),
-      current: { applied: 0 },
-      ports: ports(),
     });
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Refused);
     if (outcome.kind !== RELEASE_OUTCOME.Refused) return;
@@ -436,17 +379,12 @@ describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
     ['面の移動', { tool: EDIT_TOOL.FeatureMove, featureId: fid('L') }],
     ['辺からの頂点の追加', { tool: EDIT_TOOL.EdgeAdd, featureId: fid('L'), startVertexId: vid('a'), endVertexId: vid('b'), newVertexId: vid('gen') }],
   ] as const)('%s でも、緯度 ±90 度の外へ出る頂点があれば断る（B143）', (_name, target) => {
-    let session = beginDrag(target as DragTarget, coord(0, 80));
-    session = updateDrag(session, { preview: coord(0, 95) });
-    const outcome = confirmRelease({
-      session,
-      anchorTime: timePointYear(0),
+    const outcome = releaseMoved(coord(0, 80), coord(0, 95), {
+      target: target as DragTarget,
       snapshot: buildSnapshot({
         feature: line('L', ['a', 'b']),
         vertices: [createVertex(vid('a'), coord(0, 95))],
       }),
-      current: { applied: 0 },
-      ports: ports(),
     });
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Refused);
     if (outcome.kind !== RELEASE_OUTCOME.Refused) return;
@@ -456,18 +394,12 @@ describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
   it('付け替えた頂点は新しい番号の体で辺を測る（頂点不変化）', () => {
     // 移動量を足した値では辺がちょうど 180 度になるが、記録に入る実体（新しい番号で運ばれる）は 159
     // 度で、辺は 179 度に収まる。
-    let session = beginDrag(vertexTarget, coord(0, 0));
-    session = updateDrag(session, { preview: coord(160, 0) });
-    const outcome = confirmRelease({
-      session,
-      anchorTime: timePointYear(0),
+    const outcome = releaseMoved(coord(0, 0), coord(160, 0), {
       snapshot: buildSnapshot({
         feature: line('L', ['v0', 'b']),
         vertices: [createVertex(vid('v0-moved'), coord(159, 0))],
         movedVertexRenames: new Map([[vid('v0'), vid('v0-moved')]]),
       }),
-      current: { applied: 0 },
-      ports: ports(),
       movingRings: [
         {
           coordinates: [coord(0, 0), coord(-20, 20), coord(-20, -20)],
@@ -481,17 +413,11 @@ describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
   });
 
   it('±90 度ちょうどは通す（極そのものは場所である）', () => {
-    let session = beginDrag(vertexTarget, coord(0, 80));
-    session = updateDrag(session, { preview: coord(0, 90) });
-    const outcome = confirmRelease({
-      session,
-      anchorTime: timePointYear(0),
+    const outcome = releaseMoved(coord(0, 80), coord(0, 90), {
       snapshot: buildSnapshot({
         feature: line('L', ['a', 'b']),
         vertices: [createVertex(vid('v0'), coord(0, 90))],
       }),
-      current: { applied: 0 },
-      ports: ports(),
     });
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Processed);
   });

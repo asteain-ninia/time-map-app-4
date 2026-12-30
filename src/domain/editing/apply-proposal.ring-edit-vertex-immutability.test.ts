@@ -36,7 +36,7 @@ import { resolveAt } from '../anchor-series';
 import type { AddSnapshot } from '../add/proposal';
 import type { DomainProject } from '../persistence/serialize';
 import { checkVertexCoordinateInvariant } from '../vertex-coordinate-invariant';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { emptyProject } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -44,15 +44,6 @@ const SHARED: VertexId = asVertexId('hs');
 const RENAMED: VertexId = asVertexId('hs-moved');
 const SHARED_OLD = { lon: 30, lat: 10 };
 const SHARED_NEW = { lon: 32, lat: 8 };
-
-function emptyProject(): DomainProject {
-  return {
-    histories: [],
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 type Corner = readonly [id: string, lon: number, lat: number];
 const verticesOf = (list: readonly Corner[]): Vertex[] =>
