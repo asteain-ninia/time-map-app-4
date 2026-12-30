@@ -23,6 +23,7 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 import { SIDEBAR_CONTENT_STRINGS } from './shell/strings';
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
+import { startAtOnce } from '../test-support/start-at-once';
 import { createRingEditBootstrap } from './tool-bootstraps';
 
 vi.mock('./state/store', async (load) =>
@@ -118,9 +119,11 @@ describe('結果の `message` をそのまま出す入口', () => {
   const access = { getRoot: () => root, nextVertexId: () => asVertexId('nv'), nextRingId: () => asRingId('nr') };
 
   it('［穴・飛び地］の削除は、追加と同じ文で断る', () => {
-    const boot = createRingEditBootstrap(() => root, () => at, (prefix) => `${prefix}-new`, () => true);
-    const outcome = boot.startProcess(snapshotForLeaf(crossed, square), at, root);
-    if (outcome.kind !== 'processed') throw new Error(outcome.kind);
+    const boot = createRingEditBootstrap(() => root, () => at, (prefix) => `${prefix}-new`, () => true, startAtOnce);
+    const finished = vi.fn<Parameters<typeof boot.startProcess>[2]>();
+    boot.startProcess(snapshotForLeaf(crossed, square), at, finished);
+    const outcome = finished.mock.calls[0]![0];
+    if (outcome?.kind !== 'processed') throw new Error(outcome?.kind);
     expect(refusedText(outcome.result)).toBe(RING_HIERARCHY_GATE_STRINGS.refusedCreate(
       RING_BREAK_PHRASE_TEXT.selfCross, RING_HIERARCHY_GATE_STRINGS.where('Aの名', '1000年'),
     ));

@@ -57,6 +57,7 @@ import type { ScreenToWorld, FeatureAtPoint } from '../shell/tool-ports';
 import { PROPERTY_STRINGS } from '../property/messages';
 import { REPARENT_STRINGS } from '../reparent/strings';
 import { RING_EDIT_STRINGS } from './strings';
+import type { StartRingEditProcess } from './useRingEditTool';
 
 // --- Fixtures ---------------------------------------------------------------
 
@@ -157,7 +158,7 @@ function mountRing(
     initial: { mode: EDIT_MODE.Edit, activeTool: null },
   });
 
-  const startProcess = vi.fn((): ReleaseOutcome<S> => outcome);
+  const startProcess = vi.fn<StartRingEditProcess<S>>((_snapshot, _at, onFinished) => onFinished(outcome));
 
   const batches: number[] = [];
   const drawSink: RingEditDrawSink & { batches: number[] } = {
@@ -189,7 +190,6 @@ function mountRing(
         resolveFeature={resolveFeature}
         resolveStore={resolveStore}
         anchorTime={() => ANCHOR}
-        current={() => store.getState().domain}
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
         drawSink={drawSink}

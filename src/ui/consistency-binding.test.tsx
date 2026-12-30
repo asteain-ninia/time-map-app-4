@@ -554,9 +554,8 @@ describe('makeCommand finding5 — split created set includes the new feature', 
 // re-promoted. Driven through the REAL createLiveEditBinding chain (not a mock).
 describe('makeCommand — deleted set is filled from the history delta (ring-edit deletion ghost 根治)', () => {
   it('a committed feature deletion reports the removed feature in `deleted` (Step 1 can drop the ghost)', async () => {
-    const { confirmRingEdit, snapshotForDeletedFeature } = await import(
-      '../domain/ring-edit/index'
-    );
+    const { snapshotForDeletedFeature } = await import('../domain/ring-edit/index');
+    const { confirmRingEdit } = await import('../test-support/confirm-release');
     const { RELEASE_OUTCOME } = await import('../domain/editing/index');
 
     // Seed a single-territory leaf at year 1000 (the live root the binding reads).
@@ -575,7 +574,6 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
       anchorTime: timePointYear(1000),
       current: root,
       ports: binding.ports,
-      changed: true,
     });
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Processed);
     if (outcome.kind !== RELEASE_OUTCOME.Processed) return;

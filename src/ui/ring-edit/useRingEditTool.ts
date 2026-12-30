@@ -79,15 +79,16 @@ import { RING_EDIT_STRINGS, RING_REJECT_MESSAGES } from './strings';
 
 import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
 
-/** 今のプロジェクト。 */
-export type ResolveCurrent<S> = () => S;
-
-/** 確定の手続きを始める。頂点のドラッグの確定と同じバインディングを使う。 */
+/**
+ * 確定の手続きを始める。頂点のドラッグの確定と同じバインディングを使う。長い計算は画面に譲りながら
+ * 進むので、結果は後から届くことがある。取りやめたときと、計算中に前提が変わったときは
+ * `undefined` を渡す。
+ */
 export type StartRingEditProcess<S> = (
   snapshot: FeatureSnapshot,
   anchorTime: TimePoint,
-  current: S,
-) => ReleaseOutcome<S>;
+  onFinished: (outcome: ReleaseOutcome<S> | undefined) => void,
+) => void;
 
 /** 確認を待っている、輪の削除。 */
 export interface PendingRingDelete {
@@ -130,7 +131,6 @@ export interface UseRingEditToolOptions<S> {
   readonly resolveFeature: ResolveFeature;
   readonly resolveStore: ResolveVertexStore;
   readonly anchorTime: ResolveAnchorTime;
-  readonly current: ResolveCurrent<S>;
   readonly ids: RingIdPorts;
   /** グリッドの間隔。［面を追加］と同じ設定。 */
   readonly gridSpacing: GridSpacingDeg;
@@ -306,7 +306,6 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     resolveFeature,
     resolveStore,
     anchorTime,
-    current,
     ids,
     gridSpacing,
     resolveProximity,
@@ -404,40 +403,43 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
   // 確定の手続きへ渡す。追加と削除の両方が使う。
   const runConfirm = useCallback(
     (snapshot: FeatureSnapshot, drawnShape: boolean, endsJoined: boolean) => {
-      const outcome = startProcess(snapshot, anchorTime(), current());
-      if (outcome.kind === RELEASE_OUTCOME.Refused) {
-        // 断られた理由を出し、描いた輪は残す。
-        setMessage(
-          outcome.reason === EDIT_REFUSAL.LongDrag
-            ? RING_REJECT_MESSAGES['confirm-long-drag']
-            : RING_REJECT_MESSAGES['confirm-outside-world'],
-        );
-        return; // 下書きは残す（直して確定し直せる）。
-      }
-      if (outcome.kind !== RELEASE_OUTCOME.Processed) {
-        // 何も変わらなかった。
-        discard();
-        return;
-      }
-      switch (outcome.result.status) {
-        case PROCESS_STATUS.Committed:
-          onCommitted(outcome.result, snapshot, endsJoined);
+      startProcess(snapshot, anchorTime(), (outcome) => {
+        // 取りやめた。理由は計算を進める側が言う。描いた輪は残す。
+        if (outcome === undefined) return;
+        if (outcome.kind === RELEASE_OUTCOME.Refused) {
+          // 断られた理由を出し、描いた輪は残す。
+          setMessage(
+            outcome.reason === EDIT_REFUSAL.LongDrag
+              ? RING_REJECT_MESSAGES['confirm-long-drag']
+              : RING_REJECT_MESSAGES['confirm-outside-world'],
+          );
+          return; // 下書きは残す（直して確定し直せる）。
+        }
+        if (outcome.kind !== RELEASE_OUTCOME.Processed) {
+          // 何も変わらなかった。
           discard();
           return;
-        case PROCESS_STATUS.ConflictsPending:
-          // 重なりの解決を待つ。描いた輪は捨てない。カーソルを追う辺は消す。残すと、
-          // ［確定］へ向かって地図を出た所までの辺が、解決の画面の間ずっと残る。
-          clearPreview();
-          setMessage(null);
-          setConflictPaused(true);
-          onConflicts?.(outcome.result, outcome.proposal, drawnShape, () => setConflictPaused(false), endsJoined);
-          return;
-        case PROCESS_STATUS.Rejected:
-          setMessage(outcome.result.message);
-          return;
-      }
+        }
+        switch (outcome.result.status) {
+          case PROCESS_STATUS.Committed:
+            onCommitted(outcome.result, snapshot, endsJoined);
+            discard();
+            return;
+          case PROCESS_STATUS.ConflictsPending:
+            // 重なりの解決を待つ。描いた輪は捨てない。カーソルを追う辺は消す。残すと、
+            // ［確定］へ向かって地図を出た所までの辺が、解決の画面の間ずっと残る。
+            clearPreview();
+            setMessage(null);
+            setConflictPaused(true);
+            onConflicts?.(outcome.result, outcome.proposal, drawnShape, () => setConflictPaused(false), endsJoined);
+            return;
+          case PROCESS_STATUS.Rejected:
+            setMessage(outcome.result.message);
+            return;
+        }
+      });
     },
-    [startProcess, anchorTime, current, onCommitted, onConflicts, discard, clearPreview],
+    [startProcess, anchorTime, onCommitted, onConflicts, discard, clearPreview],
   );
 
   /**

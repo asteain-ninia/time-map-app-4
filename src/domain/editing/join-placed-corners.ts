@@ -10,6 +10,7 @@ import { FEATURE_KIND, referencedVertexIds, isAreaFeature } from '../feature';
 import { samePointKey } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
 import type { DomainProject } from '../persistence/serialize';
+import { LAT_MARGIN_DEG } from '../promotion/mid-edge-contact';
 import type { Calendar } from '../time/calendar';
 import { compare, intervalsOverlap, sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -52,33 +53,41 @@ export function joinPlacedCorners(
   const placed = newlyPlacedVertices(before.histories, after.histories, candidates, at, calendar);
   if (placed.size === 0) return after;
   const leaves = leavesAt(after.histories, at, calendar);
-  const exists = existsDuring(after.histories, calendar);
+  // 同じ位置の頂点を探すのは、置いた頂点の緯度の範囲だけにする。全部の頂点の位置を文字列にして比べると、頂点の多い
+  // 世界では、小さな穴 1 つの確定でもここが半分を占める。
+  const drawn: { readonly id: VertexId; readonly spot: string }[] = [];
+  let [south, north] = [Infinity, -Infinity];
+  for (const { feature, store } of leaves) {
+    for (const id of new Set(referencedVertexIds(feature))) {
+      const body = placed.has(id) ? getVertex(store, id) : undefined;
+      if (body === undefined || isPole(body.coordinate)) continue;
+      drawn.push({ id, spot: samePointKey(body.coordinate) });
+      south = Math.min(south, body.coordinate.lat - LAT_MARGIN_DEG);
+      north = Math.max(north, body.coordinate.lat + LAT_MARGIN_DEG);
+    }
+  }
+  const inBand = ({ coordinate: { lat } }: Vertex): boolean => lat >= south && lat <= north;
+  const drawnSpots = new Set(drawn.map(({ spot }) => spot));
+  /** 確定の前に、置いた頂点の位置にあった頂点。 */
   const stood = new Set<string>();
   for (const { feature, store } of leavesAt(before.histories, at, calendar)) {
     for (const id of referencedVertexIds(feature)) {
       const body = getVertex(store, id);
-      if (body !== undefined) stood.add(`${id}|${samePointKey(body.coordinate)}`);
-    }
-  }
-  const spotOf = new Map<VertexId, string>();
-  const holders = new Map<VertexId, FeatureId[]>();
-  for (const { feature, store } of leaves) {
-    for (const id of new Set(referencedVertexIds(feature))) {
-      holders.set(id, [...(holders.get(id) ?? []), feature.id]);
-      const body = placed.has(id) ? getVertex(store, id) : undefined;
-      if (body === undefined || isPole(body.coordinate)) continue;
+      if (body === undefined || !inBand(body)) continue;
       const spot = samePointKey(body.coordinate);
-      if (!stood.has(`${id}|${spot}`)) spotOf.set(id, spot);
+      if (drawnSpots.has(spot)) stood.add(`${id}|${spot}`);
     }
   }
+  const spotOf = new Map(drawn.flatMap(({ id, spot }) => (stood.has(`${id}|${spot}`) ? [] : [[id, spot] as const])));
   const spots = new Set(spotOf.values());
+  const exists = existsDuring(after.histories, calendar);
   /** 位置ごとの、前からそこにある隣の頂点。 */
   const standing = new Map<string, Map<VertexId, Vertex>>();
   for (const { feature, store } of leaves) {
     let seen: boolean | undefined;
     for (const id of referencedVertexIds(feature)) {
       const body = spotOf.has(id) ? undefined : getVertex(store, id);
-      if (body === undefined) continue;
+      if (body === undefined || !inBand(body)) continue;
       const spot = samePointKey(body.coordinate);
       if (!spots.has(spot)) continue;
       seen ??= exists(feature, at, null).some(({ start }) => compare(start, at, calendar) === 0);
@@ -86,6 +95,13 @@ export function joinPlacedCorners(
     }
   }
   if (standing.size === 0) return after;
+  const joinable = new Set([...spotOf.keys(), ...[...standing.values()].flatMap((here) => [...here.keys()])]);
+  const holders = new Map<VertexId, FeatureId[]>();
+  for (const { feature } of leaves) {
+    for (const id of new Set(referencedVertexIds(feature))) {
+      if (joinable.has(id)) holders.set(id, [...(holders.get(id) ?? []), feature.id]);
+    }
+  }
   const onOthers = new Set(after.histories.flatMap(({ series }) => series.entries.flatMap(({ anchor }) =>
     anchor.snapshot.features.flatMap((f) => (f.kind === FEATURE_KIND.Leaf ? [] : referencedVertexIds(f))))));
   const known = new Set(leavesAt(before.histories, at, calendar).flatMap(({ feature }) => referencedVertexIds(feature)));

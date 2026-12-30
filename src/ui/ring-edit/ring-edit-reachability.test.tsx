@@ -59,6 +59,7 @@ import {
   RingEditToolController,
   type RingEditDrawSink,
 } from './RingEditToolController';
+import type { StartRingEditProcess } from './useRingEditTool';
 import type { FeatureAtPoint, ScreenToWorld } from '../shell/tool-ports';
 
 // --- Fixtures ---------------------------------------------------------------
@@ -171,7 +172,7 @@ function mountRing(withEnclave = false, west = 0, turn = 0): Harness {
     initial: { mode: EDIT_MODE.Edit, activeTool: null },
   });
 
-  const startProcess = vi.fn((): ReleaseOutcome<S> => committedOutcome);
+  const startProcess = vi.fn<StartRingEditProcess<S>>((_snapshot, _at, onFinished) => onFinished(committedOutcome));
 
   const resolveFeature = (fid: typeof TARGET_ID): Feature | undefined =>
     fid === TARGET_ID ? feature : undefined;
@@ -201,7 +202,6 @@ function mountRing(withEnclave = false, west = 0, turn = 0): Harness {
         resolveFeature={resolveFeature}
         resolveStore={resolveStore}
         anchorTime={() => ANCHOR}
-        current={() => store.getState().domain}
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
         drawSink={drawSink}
