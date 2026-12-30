@@ -81,6 +81,7 @@ import {
 import { continueDissolvedEdits, continuesPrevious, dissolvedStayIn, endHereAt } from './dissolved-direct-domain';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
 import { lostDirectDomainInputs, type LostDirectDomainInputs } from './direct-domain-inputs';
+import { withoutSurfacedRecords } from './ended-records';
 import { settleLeafParentsAfterIntervalEdit } from './leaf-parent-settle';
 import {
   boundariesOf,
@@ -1046,7 +1047,9 @@ export function editFeatureInterval(
   // 上位領域の終わりの年までを 1 枚の面に戻すと、その後の年の直轄領の記録は、終わりの年ちょうどから始まるものを除いて、
   // 解散の年の記録と読まれなくなる（上位領域の最後の記録が集約地物でなくなる）。編集の前にふつうの最上位の地物として存在していた分は、そのとおりに書く（B656）。
   const returned = keepReleasedDirectDomains(
-    histories, returnLandToParents(histories, settled, calendar, options.avoidIds), calendar,
+    histories,
+    withoutSurfacedRecords(histories, returnLandToParents(histories, settled, calendar, options.avoidIds), featureId, calendar),
+    calendar,
   );
   // **下位領域が前の側へ延びた年は、その所を上位領域の直轄領から引く**（進め役の仮決定 2026-12-11。面の中に描いたときと
   // 同じ扱い）。上位領域が 1 枚の面の年は、次の作り替え（Q2-12a）が直轄領を作る。

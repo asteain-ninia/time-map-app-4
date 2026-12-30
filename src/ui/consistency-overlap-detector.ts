@@ -20,7 +20,7 @@ import { effectiveEnd, resolveAt, endTime } from '../domain/anchor-series';
 import type { TimeInterval } from '../domain/affiliation/series-intervals';
 import { displayedFeatureAt, existingFeaturesAt, existingRootSliceAt, verticesAt } from './live-lookup';
 import {
-  endedWithParentDiff, endedWithParentIntervals, existenceIndexOf, featuresWithOtherVertices, hasEndWithChildren, sliceVertexStore, type Slice,
+  endedWithParentDiff, endedWithParentTimes, featuresWithOtherVertices, sliceVertexStore, type Slice,
 } from '../domain/hierarchy/existence';
 import { buildForest } from '../domain/hierarchy/forest';
 import {
@@ -524,15 +524,9 @@ function quietSliceTest(
       if (entry.end !== null) add(endTime(entry.end), history);
     }
   }
-  const endedEdges = new Set<number>();
-  if (hasEndWithChildren(result.histories)) {
-    const index = existenceIndexOf(result.histories, calendar);
-    for (const { featureId } of result.histories) {
-      for (const { start, end } of endedWithParentIntervals(index, featureId)) {
-        for (const t of [start, end]) if (t !== null) endedEdges.add(normalizeTime(t, calendar) as unknown as number);
-      }
-    }
-  }
+  // 確定済みの側の年も見る。編集で一緒に終わらなくなった地物は、もとは居なかった年に存在する。
+  const endedEdges = new Set([committed, result].flatMap(({ histories }) =>
+    endedWithParentTimes(histories, histories.map((h) => h.featureId), calendar).map((t) => normalizeTime(t, calendar) as unknown as number)));
   return (time, previousTime, previous) => {
     const box = previous.involvedBox;
     const key = normalizeTime(time, calendar) as unknown as number;

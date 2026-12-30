@@ -698,6 +698,19 @@ export function endedWithParentIntervals(index: ExistenceIndex, id: FeatureId): 
   return endedWithParentOf(index)?.ended.get(id) ?? NO_INTERVALS;
 }
 
+/**
+ * 地物 `ids` が上位領域と一緒に終わる年と、戻る年（{@link endedWithParentIntervals} の端。並べ替えない）。自分の記録の
+ * 境目ではない年に、地物が現れたり居なくなったりする。
+ */
+export function endedWithParentTimes(
+  histories: readonly FeatureHistory[], ids: Iterable<FeatureId>, calendar: Calendar,
+): readonly TimePoint[] {
+  if (!hasEndWithChildren(histories)) return [];
+  const index = existenceIndexOf(histories, calendar);
+  return [...ids].flatMap((id) =>
+    endedWithParentIntervals(index, id).flatMap(({ start, end }) => (end === null ? [start] : [start, end])));
+}
+
 /** 編集の前後で変わった、上位領域と一緒に終わったままの区間。 */
 export interface EndedWithParentChange {
   readonly featureId: FeatureId;

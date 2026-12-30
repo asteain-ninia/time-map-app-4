@@ -20,7 +20,7 @@ import { quantizedEqual } from '../domain/geometry/index';
 import { idToString, type FeatureId, type VertexId } from '../domain/ids';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import type { FeatureHistory } from '../domain/persistence/index';
-import { existenceDiff, existingSliceAt } from '../domain/hierarchy/existence';
+import { endedWithParentTimes, existenceDiff, existingSliceAt } from '../domain/hierarchy/existence';
 import { buildForest, descendantIds, walkToRoot } from '../domain/hierarchy/forest';
 import { compare as compareTime, isWithin } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
@@ -218,8 +218,11 @@ export function vertexDivergencesIntroduced(
       (f) => f.kind === FEATURE_KIND.Aggregate && domainParents.has(f.id),
     )),
   );
+  // 上位領域と一緒に終わる年・戻る年には、記録の境目でなくても地物が現れる。
+  const endedTimes = [result, committed].flatMap(({ histories }) =>
+    endedWithParentTimes(histories, scopedHistories.map((h) => h.featureId), calendar));
   // 編集の効く年 `from` は、前へずらしても必ず見る（境目でなくても、その年から効く錨が変わる）。
-  const times = [start, from, ...distinctAnchorTimes([...scopedHistories, ...extraBoundaries], calendar)]
+  const times = [start, from, ...endedTimes, ...distinctAnchorTimes([...scopedHistories, ...extraBoundaries], calendar)]
     .filter((t) => compareTime(t, start, calendar) >= 0)
     .sort((a, b) => compareTime(a, b, calendar))
     .filter((t, i, all) => i === 0 || compareTime(all[i - 1]!, t, calendar) !== 0);
