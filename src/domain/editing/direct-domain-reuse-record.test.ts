@@ -30,7 +30,7 @@ import {
 } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { checkConsistency, INCONSISTENCY, type DomainProject, type FeatureHistory } from '../persistence/index';
+import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
 import {
   collectRawIds,
   effectiveStateAt,
@@ -161,6 +161,20 @@ function settleAfterAdd(): DomainProject {
   return settleParentAfterAdd(root, X, Y(3000), calendar);
 }
 
+/** `year` 年に最上位の X を P の下へ移す確定（直轄領に名前を付けるなら `override`）。 */
+function moveXUnderP(root: DomainProject, year: number, override?: string): DomainProject {
+  const state = effectiveStateAt(root, Y(year), calendar);
+  const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
+    idState: createIdGeneratorState(),
+    now: () => 7,
+    vertexStore: state.store,
+    reservedIds: collectRawIds(root),
+    ...(override === undefined ? {} : { directDomainNameOverride: override }),
+  });
+  if (r.status !== 'proposal') throw new Error(`提案が組めない: ${r.status}`);
+  return applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, Y(year)), calendar);
+}
+
 /** 所属変更: 2000 年から最上位に居る X を、2200 年に P の下へ移す（P は 2500 年に末端へ戻る）。 */
 function reparent(): DomainProject {
   const x = faceX();
@@ -168,15 +182,7 @@ function reparent(): DomainProject {
     ...parentAndRenamedDirectDomain(),
     { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 2000, null)] } },
   ]);
-  const state = effectiveStateAt(root, Y(2200), calendar);
-  const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
-    idState: createIdGeneratorState(),
-    now: () => 7,
-    vertexStore: state.store,
-    reservedIds: collectRawIds(root),
-  });
-  if (r.status !== 'proposal') throw new Error(`提案が組めない: ${r.status}`);
-  return applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, Y(2200)), calendar);
+  return moveXUnderP(root, 2200);
 }
 
 describe('使い回す直轄領の新しい区間の名前・色', () => {
@@ -197,13 +203,10 @@ describe('使い回す直轄領の新しい区間の名前・色', () => {
     expect(featureAtYear(s, P, 2500)?.kind).toBe('aggregate');
     expect(featureAtYear(s, X, 2500)?.parentId).toBe(P);
     expect(templateFieldsAt(s, 2500)).toEqual(RENAMED);
+    expect(templateFieldsAt(s, 3000)).toEqual(RENAMED);
     expect(templateFieldsAt(s, 1500)).toEqual(ORIGINAL);
     expect(templateFieldsAt(s, 2200)).toEqual(RENAMED);
     expect(checkConsistency(s, calendar).inconsistencies).toEqual([]);
-  });
-
-  it('2 つの経路で、新しい区間の名前・色は同じ', () => {
-    expect(templateFieldsAt(settleAfterAdd(), 3000)).toEqual(templateFieldsAt(reparent(), 3000));
   });
 
   it('直轄領より前の年にできる区間は、直後の記録の名前・色', () => {
@@ -414,16 +417,7 @@ describe('所属変更: 行き先が確定の年に形を持つ末端（B219）'
     xEntries: readonly AnchorEntry[] = [entry('X', [faceX().feature], faceX().vertices, 3000, null)],
   ): { readonly root: DomainProject; readonly after: DomainProject } {
     const root = projectOf([...histories, { featureId: X, series: { entries: xEntries } }]);
-    const state = effectiveStateAt(root, Y(3000), calendar);
-    const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
-      idState: createIdGeneratorState(),
-      now: () => 7,
-      vertexStore: state.store,
-      reservedIds: collectRawIds(root),
-      ...(override === undefined ? {} : { directDomainNameOverride: override }),
-    });
-    if (r.status !== 'proposal') throw new Error(`提案が組めない: ${r.status}`);
-    return { root, after: applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, Y(3000)), calendar) };
+    return { root, after: moveXUnderP(root, 3000, override) };
   }
 
   it('名前を付けなければ、D を使い回し、名前・色は D の直前の記録のまま', () => {
@@ -538,23 +532,11 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
   /** 3000 年に最上位の X を P の下へ移す（名前を付けるなら `override`）。 */
   function reparentXAt3000(histories: readonly FeatureHistory[], override?: string): DomainProject {
     const root = projectOf(histories);
-    // 編集前の記録は、移す X が P と重なっていること（これから P の下へ入れる）のほかは整っている。D の記録を Q
-    // の歴史の錨の中にも書いたデータ（下の「後の年にほかの地物の錨の中に居る」）の置き場の検出（B58）は数えない。
+    // 編集前の記録は、移す X が P と重なっていること（これから P の下へ入れる）のほかは整っている。
     expect(
-      checkConsistency(root, calendar).inconsistencies.filter(
-        (c) => c.featureIds.join() !== [P, X].join() && c.kind !== INCONSISTENCY.RecordOutsideOwnSeries,
-      ),
+      checkConsistency(root, calendar).inconsistencies.filter((c) => c.featureIds.join() !== [P, X].join()),
     ).toEqual([]);
-    const state = effectiveStateAt(root, Y(3000), calendar);
-    const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
-      idState: createIdGeneratorState(),
-      now: () => 7,
-      vertexStore: state.store,
-      reservedIds: collectRawIds(root),
-      ...(override === undefined ? {} : { directDomainNameOverride: override }),
-    });
-    if (r.status !== 'proposal') throw new Error(`提案が組めない: ${r.status}`);
-    return applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, Y(3000)), calendar);
+    return moveXUnderP(root, 3000, override);
   }
 
   /** 3000 年に P の下へ X を描いた（`histories` の X を P の子にした）あとの追加の後始末。 */
@@ -575,7 +557,6 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
   // 審査の指摘 1: D は 1000〜2500 年に P の直轄領、3500 年からは Q の子（どちらも D 自身の歴史の錨。直す前は、
   // 3500 年からの記録が Q の歴史の錨の中に書かれた形で見つかった）。
   describe('使い回す候補が、後の年にほかの上位領域の下に居る', () => {
-    const othersThanPlacement = (root: DomainProject) => checkConsistency(root, calendar).inconsistencies;
     function histories(xParent?: FeatureId, xStart = 3000): FeatureHistory[] {
       const [p, d] = parentAndRenamedDirectDomain();
       const movedD = rect('D', '移った領', [50, 0, 90, 20], AUTO, { parentId: Q });
@@ -593,7 +574,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
       expect(recordsAt(after, D, 3600)).toBe(1);
       expect(featureAtYear(after, D, 3600)?.parentId).toBe(Q);
       expect(directDomainOfPAt(after, 3000)?.id).not.toBe(D);
-      expect(othersThanPlacement(after)).toEqual([]);
+      expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
     });
 
     it('追加の後始末も D を使い回さない', () => {
@@ -601,7 +582,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
       expect(recordsAt(after, D, 3600)).toBe(1);
       expect(featureAtYear(after, D, 3600)?.parentId).toBe(Q);
       expect(directDomainOfPAt(after, 3000)?.id).not.toBe(D);
-      expect(othersThanPlacement(after)).toEqual([]);
+      expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
     });
 
     it('所属変更のダイアログの予告も使い回さない（確定と同じ）', () => {
@@ -611,20 +592,12 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
     it('所属変更の「後の年に末端へ戻る行き先」も D を使い回さない', () => {
       // 2200 年（P は集約地物）に X を P の下へ移す。P は 2500 年に形を持つ末端へ戻る。
       const root = projectOf(histories(undefined, 2000));
-      const state = effectiveStateAt(root, Y(2200), calendar);
-      const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
-        idState: createIdGeneratorState(),
-        now: () => 7,
-        vertexStore: state.store,
-        reservedIds: collectRawIds(root),
-      });
-      if (r.status !== 'proposal') throw new Error(`提案が組めない: ${r.status}`);
-      const after = applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, Y(2200)), calendar);
+      const after = moveXUnderP(root, 2200);
       expect(featureAtYear(after, P, 2600)?.kind).toBe('aggregate');
       expect(recordsAt(after, D, 3600)).toBe(1);
       expect(featureAtYear(after, D, 3600)?.parentId).toBe(Q);
       expect(directDomainOfPAt(after, 2600)?.id).not.toBe(D);
-      expect(othersThanPlacement(after)).toEqual([]);
+      expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
     });
   });
 
@@ -866,16 +839,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
     /** 3000 年に最上位の X を P の下へ移す（P は子 D2 を持つ末端のまま記録されている）。 */
     function reparentOverKept(override?: string): DomainProject {
       const root = projectOf(histories(true));
-      const state = effectiveStateAt(root, Y(3000), calendar);
-      const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
-        idState: createIdGeneratorState(),
-        now: () => 7,
-        vertexStore: state.store,
-        reservedIds: collectRawIds(root),
-        ...(override === undefined ? {} : { directDomainNameOverride: override }),
-      });
-      if (r.status !== 'proposal') throw new Error(`提案が組めない: ${r.status}`);
-      return applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, Y(3000)), calendar);
+      return moveXUnderP(root, 3000, override);
     }
 
     it('所属変更（同じ作り替えを通る）', () => {

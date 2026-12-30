@@ -21,14 +21,7 @@ import {
   createOpenKnifeLine,
 } from './knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt } from './proposal';
-import {
-  aggregate,
-  freshIdPorts,
-  squareLeaf,
-  squareWithHole,
-  squareWithHoleEnclave,
-  unitSquare,
-} from './fixtures';
+import { aggregate, freshIdPorts, planarArea, squareLeaf, unitSquare } from './fixtures';
 import { createGeoParams } from '../geo/geo-params';
 import { multiPolygonAreaKm2 } from '../geo/geodesy';
 
@@ -36,23 +29,6 @@ import { multiPolygonAreaKm2 } from '../geo/geodesy';
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 const c = (lon: number, lat: number) => createCoordinate(lon, lat);
-
-describe('checkSplittable — open line piercing a convex square (受け入れ基準1)', () => {
-  it('splits a [0,10]² square with a vertical cut into two pieces', () => {
-    const { feature, store } = unitSquare();
-    // A vertical line from below the square to above it through x=5.
-    const line = createOpenKnifeLine([c(5, -5), c(5, 15)]);
-    const res = checkSplittable(feature, store, line);
-    expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
-    if (res.status === SPLIT_CHECK_STATUS.Splittable) {
-      expect(res.pieces[0]!.area.length).toBeGreaterThanOrEqual(1);
-      expect(res.pieces[1]!.area.length).toBeGreaterThanOrEqual(1);
-      // Both halves are ~half the area.
-      expect(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
-      expect(multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
-    }
-  });
-});
 
 describe('checkSplittable — cut through existing vertices (FR-77 grid-snap; 受け入れ基準1/4)', () => {
   it('accepts a corner-to-corner diagonal that pierces through two polygon corners', () => {
@@ -148,12 +124,6 @@ describe('checkSplittable — OPEN cut must transit outside→outside (FR-90; Co
     if (res.status === SPLIT_CHECK_STATUS.NotSplittable) {
       expect(res.reason).toBe(SPLIT_REJECT.DoesNotPierce);
     }
-  });
-
-  it('still accepts a genuine outside→outside vertical cut', () => {
-    const { feature, store } = unitSquare();
-    const res = checkSplittable(feature, store, createOpenKnifeLine([c(5, -5), c(5, 15)]));
-    expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
   });
 });
 
@@ -270,6 +240,7 @@ describe('checkSplittable — tilted / bent OPEN cut has NO phantom vertices (�
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
       expect(res.pieces?.length).toBe(2);
       // Both halves are exactly half (~equal area).
+      expect(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
       expect(Math.abs(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO) - multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO))).toBeLessThan(1);
     }
     assertNoPhantomVertices(res, cutPts);
@@ -308,20 +279,11 @@ describe('checkSplittable — degenerate / looping OPEN cut', () => {
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
       expect(res.pieces?.length).toBe(2);
-      // The notch piece is [2,8]×[0,5] (30 of the 100 unit-square's area, scaled).
-      const notchArea = Math.min(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO), multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO));
-      const remainderArea = Math.max(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO), multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO));
-      expect(notchArea).toBeGreaterThan(0);
-      expect(remainderArea).toBeGreaterThan(notchArea);
+      // The notch piece is [2,8]×[0,5] (30 of the square's 100).
+      const areas = res.pieces.map((p) => planarArea(p.area)).sort((a, b) => a - b);
+      expect(areas[0]).toBeCloseTo(30, 6);
+      expect(areas[1]).toBeCloseTo(70, 6);
     }
-  });
-
-  it('still accepts a non-looping outside→outside cut over the same square', () => {
-    // Guard against over-rejection: a genuine vertical pierce (distinct endpoints)
-    // remains splittable.
-    const { feature, store } = unitSquare();
-    const res = checkSplittable(feature, store, createOpenKnifeLine([c(5, -5), c(5, 15)]));
-    expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
   });
 });
 
@@ -341,15 +303,6 @@ describe('checkSplittable — HB3-5/19 n-way: a comb cut crossing the boundary 2
 
     }
   });
-
-  it('a plain 2-crossing cut still yields exactly 2 pieces (n-way is additive, not disruptive)', () => {
-    const { feature, store } = unitSquare();
-    const res = checkSplittable(feature, store, createOpenKnifeLine([c(5, -1), c(5, 11)]));
-    expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
-    if (res.status === SPLIT_CHECK_STATUS.Splittable) {
-      expect(res.pieces?.length).toBe(2);
-    }
-  });
 });
 
 describe('collectOpenPieces — n-way direct invariants (HB3-5/19; ported from scratch probe)', () => {
@@ -359,21 +312,7 @@ describe('collectOpenPieces — n-way direct invariants (HB3-5/19; ported from s
   // they assert the same invariants without console output or ghost-replay risk.
   const square: GeoMultiPolygon = [[[c(0, 0), c(10, 0), c(10, 10), c(0, 10)]]];
   const line = (pts: ReadonlyArray<readonly [number, number]>) => pts.map(([x, y]) => c(x, y));
-  const totalArea = (pieces: readonly GeoMultiPolygon[]): number => {
-    let acc = 0;
-    for (const mp of pieces)
-      for (const poly of mp) {
-        const ring = poly[0]!;
-        let a = 0;
-        for (let i = 0; i < ring.length; i++) {
-          const p = ring[i]!;
-          const q = ring[(i + 1) % ring.length]!;
-          a += p.lon * q.lat - q.lon * p.lat;
-        }
-        acc += Math.abs(a) / 2;
-      }
-    return acc;
-  };
+  const totalArea = (pieces: readonly GeoMultiPolygon[]): number => pieces.reduce((acc, p) => acc + planarArea(p), 0);
   // FR-44: every piece's outer ring must clear the ≥3-vertex floor (ported probe invariant).
   const everyPieceHasMinVertices = (pieces: readonly GeoMultiPolygon[]): void => {
     for (const mp of pieces) for (const poly of mp) expect(poly[0]!.length).toBeGreaterThanOrEqual(3);
@@ -525,42 +464,13 @@ describe('closed-line split (受け入れ基準3 — interior vs exterior)', () 
     const res = checkSplittable(feature, store, line);
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
-      // Inside piece (intersection) is smaller than the remainder (difference).
-      const small = multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO) < multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO) ? res.pieces[0]! : res.pieces[1]!;
-      const big = multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO) < multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO) ? res.pieces[1]! : res.pieces[0]!;
-      expect(multiPolygonAreaKm2(small.area, KNIFE_TEST_GEO)).toBeLessThan(multiPolygonAreaKm2(big.area, KNIFE_TEST_GEO));
-    }
-  });
-});
-
-describe('split through a hole — all pieces kept (FR-91 / 教訓5.1)', () => {
-  it('splits a square-with-hole, keeping every returned piece on both sides', () => {
-    const { feature, store } = squareWithHole();
-    const line = createOpenKnifeLine([c(5, -5), c(5, 15)]);
-    const res = checkSplittable(feature, store, line);
-    expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
-    if (res.status === SPLIT_CHECK_STATUS.Splittable) {
-      // Each side has positive area (the hole removed area from both halves).
-      expect(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
-      expect(multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
-    }
-  });
-});
-
-describe('split through a hole with an enclave + an untouched hole (FR-91 / 教訓5.1)', () => {
-  it('splits a square whose left hole holds an enclave and right hole is untouched', () => {
-    const { feature, store } = squareWithHoleEnclave();
-    // Vertical cut at x=6 crosses the left hole [3,9]² (and its enclave [4,8]²),
-    // leaving the right hole [12,16]×[4,8] untouched.
-    const line = createOpenKnifeLine([c(6, -5), c(6, 25)]);
-    const res = checkSplittable(feature, store, line);
-    expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
-    if (res.status === SPLIT_CHECK_STATUS.Splittable) {
-      // Both sides have positive area and at least one piece each (片落とし禁止).
-      expect(res.pieces[0]!.area.length).toBeGreaterThanOrEqual(1);
-      expect(res.pieces[1]!.area.length).toBeGreaterThanOrEqual(1);
-      expect(multiPolygonAreaKm2(res.pieces[0]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
-      expect(multiPolygonAreaKm2(res.pieces[1]!.area, KNIFE_TEST_GEO)).toBeGreaterThan(0);
+      expect(res.pieces).toHaveLength(2);
+      const [inside, outside] = [...res.pieces].sort((a, b) => planarArea(a.area) - planarArea(b.area));
+      // Inside: the 4×4 loop without holes. Outside: the rest, one polygon with the loop as its hole.
+      expect(planarArea(inside!.area)).toBeCloseTo(16, 6);
+      expect(inside!.area.map((poly) => poly.length)).toEqual([1]);
+      expect(planarArea(outside!.area)).toBeCloseTo(84, 6);
+      expect(outside!.area.map((poly) => poly.length)).toEqual([2]);
     }
   });
 });

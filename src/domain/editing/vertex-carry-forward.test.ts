@@ -36,27 +36,13 @@ import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject } from '../persistence/serialize';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 import { checkVertexCoordinateInvariant } from '../vertex-coordinate-invariant';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { emptyProject } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const SHARED: VertexId = asVertexId('sv-shared');
 const OLD = { lon: 0, lat: 0 };
 const NEW = { lon: 42, lat: 7 };
-
-function emptyProject(): DomainProject {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** 共有の頂点 id を 1 つ目に持つ三角形（2 つ作れば 1 つの角を共有する）。 */
 function sharedTriangle(
@@ -371,29 +357,6 @@ describe('B354: 後ろの錨の体が旧座標と同じ点なら、末尾の桁�
   });
 });
 
-describe('頂点の座標の不変条件検査を現行方式の引き継ぎ結果に当てる（塊1a前半）', () => {
-  it('本当に動く記録のある後の錨で止まる移動は、現行方式では一覧に出る（塊1bで付け替え方式に切り替わった経路の後条件にする）', () => {
-    // 共有の角を 1500 年に別の場所へ動かした記録があるデータで、0 年の移動は 1500 年の歴史の錨の
-    // 手前で止まる（上の「そこで止まる」のデータと同じ）。
-    let project = seedAdd(emptyProject(), sharedTriangle('f-a', 'va-1', 'va-2', 0), 0);
-    const genuine = { lon: -20, lat: -20 };
-    project = moveShared(project, 'f-a', 1500, genuine);
-    const moved = moveShared(project, 'f-a', 0, NEW);
-    expect(sharedCoordIn(moved, 'f-a', 0)).toEqual(NEW);
-    expect(sharedCoordIn(moved, 'f-a', 1500)).toEqual(genuine);
-
-    // 現行方式では同じ番号が年によって別の点を持つため、検査で不整合として検出される。常設の
-    // 後条件にはしない。付け替え方式に切り替わった経路では、ここが空になる。
-    const report = checkVertexCoordinateInvariant(moved.histories);
-    expect(report.divergences.map((d) => d.vertexId)).toEqual([SHARED]);
-    expect(report.divergences[0]!.occurrences.map((o) => [o.start.year, o.coordinate])).toEqual([
-      [0, NEW],
-      [1500, genuine],
-    ]);
-    expect(report.notationSplits).toEqual([]);
-  });
-});
-
 describe('付け替え方式の引き継ぎ（頂点不変化の後半）', () => {
   const NEW_ID: VertexId = asVertexId('sv-shared-moved');
   const carry = {
@@ -436,12 +399,8 @@ describe('付け替え方式の引き継ぎ（頂点不変化の後半）', () =
   });
 
   it('旧番号の体だけがあり引く地物が無い錨では、旧番号の体を落とし新しい体は入れない', () => {
-    const leaf = sharedTriangle('f-a', 'va-1', 'va-2', 0);
-    const withoutShared = {
-      feature: leaf.feature,
-      vertices: leaf.vertices.filter((v) => v.id !== SHARED),
-    };
-    // 地物は SHARED を引く形のままでは困るので、引かない地物に替える。
+    const others = sharedTriangle('f-a', 'va-1', 'va-2', 0).vertices.filter((v) => v.id !== SHARED);
+    // 地物は、SHARED の代わりに va-0 を引く形にする。
     const priv = createVertex(asVertexId('va-0'), { lon: 2, lat: 2 });
     const ring = createTerritoryRing(asRingId('r-priv'), [
       priv.id,
@@ -461,7 +420,7 @@ describe('付け替え方式の引き継ぎ（頂点不変化の後半）', () =
             asAnchorId('anc-repoint-uncited'),
             createAnchorSnapshot(
               [feature],
-              createVertexStore([createVertex(SHARED, OLD), priv, ...withoutShared.vertices]),
+              createVertexStore([createVertex(SHARED, OLD), priv, ...others]),
             ),
           ),
           timePointYear(1500),
