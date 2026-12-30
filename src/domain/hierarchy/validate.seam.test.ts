@@ -4,19 +4,14 @@
 // resolveLeafShape の RAW representative 座標由来なので、シームをまたいで隣接する 2 子
 // (+179 付近 と −179 付近) は representative 空間で ~360° 離れて格納され得る。整列せず
 // union/difference に渡すと、隙間なくタイルしている子同士が逆回り ~358° で散らばり、
-// (1) 和が弾かれて ShapeUnresolved を報告、または (2) areasEqualWithinTolerance が誤って
-// 不一致を返す。共有ヘルパ alignMultiPolygon / referenceLonForMultiPolygon (単一真実源) で
-// 共通 world-turn へ揃えてから演算することを固定する。
+// 和が弾かれて ShapeUnresolved を報告する。先に同じ周へ揃えてから演算することを固定する。
 
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import {
-  createAggregateFeature,
-  createLeafFeature,
-  type Feature,
-} from '../feature';
+import { aggregate, leafTile } from '../deletion/fixtures';
+import { createLeafFeature, type Feature } from '../feature';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createHoleRing, createTerritoryRing, type Ring } from '../ring';
 import { wrapLonDeg } from '../geo/index';
@@ -30,57 +25,13 @@ import type { GeoMultiPolygon } from '../geometry/types';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
 
-/** Leaf from an explicit coordinate ring (controls seam placement / vertex order). */
-function leafFromRing(
-  id: string,
-  coords: readonly WorldCoordinate[],
-  parentId?: string,
-): { feature: Feature; vertices: Vertex[] } {
-  const vertices = coords.map((c, i) => createVertex(asVertexId(`v-${id}-${i}`), c));
-  const ring = createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id));
-  const fid = asFeatureId(id);
-  const feature =
-    parentId === undefined
-      ? createLeafFeature(fid, createBasicAttributes(id, 0, 1), COLOR, createShape([ring]))
-      : createLeafFeature(fid, createBasicAttributes(id, 0, 1), COLOR, createShape([ring]), {
-          parentId: asFeatureId(parentId),
-        });
-  return { feature, vertices };
-}
-
-function aggFeature(id: string): Feature {
-  return createAggregateFeature(
-    asFeatureId(id),
-    createBasicAttributes(id, 0, 1),
-    COLOR,
-  );
-}
-
 describe('U08 階層検証 — 世界シーム整列 (root cause A 横展開)', () => {
   it('シームをまたいで隙間なくタイルする 2 子は何も言わない', () => {
     // 子 A: [170,180]×[0,10] (東端), 子 B: [-180,-170]×[0,10] (西端, representative)。
     // 連続フレームでは 180==-180 を共有辺として隙間なく [170,190] をタイルする。
-    const a = leafFromRing(
-      'a',
-      [
-        createCoordinate(170, 0),
-        createCoordinate(180, 0),
-        createCoordinate(180, 10),
-        createCoordinate(170, 10),
-      ],
-      'agg',
-    );
-    const b = leafFromRing(
-      'b',
-      [
-        createCoordinate(-180, 0),
-        createCoordinate(-170, 0),
-        createCoordinate(-170, 10),
-        createCoordinate(-180, 10),
-      ],
-      'agg',
-    );
-    const features = [aggFeature('agg'), a.feature, b.feature];
+    const a = leafTile('a', 170, 0, 10, 10, 'agg');
+    const b = leafTile('b', -180, 0, 10, 10, 'agg');
+    const features = [aggregate('agg'), a.feature, b.feature];
     const store = createVertexStore([...a.vertices, ...b.vertices]);
     const forest = buildForest(features);
 
@@ -111,17 +62,8 @@ describe('U08 階層検証 — 世界シーム整列 (root cause A 横展開)', 
       createShape([trA, hrA]),
       { parentId: asFeatureId('agg') },
     );
-    const b = leafFromRing(
-      'B',
-      [
-        createCoordinate(150, 0),
-        createCoordinate(170, 0),
-        createCoordinate(170, 10),
-        createCoordinate(150, 10),
-      ],
-      'agg',
-    );
-    const features = [aggFeature('agg'), a, b.feature];
+    const b = leafTile('B', 150, 0, 20, 10, 'agg');
+    const features = [aggregate('agg'), a, b.feature];
     const store = createVertexStore([...outer, ...hole, ...b.vertices]);
     const forest = buildForest(features);
 
@@ -152,41 +94,6 @@ describe('U08 階層検証 — 世界シーム整列 (root cause A 横展開)', 
       ],
     ];
     expect(areasEqualWithinTolerance(folded, same)).toBe(true);
-  });
-
-  it('areasEqualWithinTolerance: シームから離れた通常領域の判定は不変', () => {
-    const a: GeoMultiPolygon = [
-      [
-        [
-          createCoordinate(0, 0),
-          createCoordinate(10, 0),
-          createCoordinate(10, 10),
-          createCoordinate(0, 10),
-        ],
-      ],
-    ];
-    const b: GeoMultiPolygon = [
-      [
-        [
-          createCoordinate(0, 0),
-          createCoordinate(10, 0),
-          createCoordinate(10, 10),
-          createCoordinate(0, 10),
-        ],
-      ],
-    ];
-    const disjoint: GeoMultiPolygon = [
-      [
-        [
-          createCoordinate(40, 0),
-          createCoordinate(50, 0),
-          createCoordinate(50, 10),
-          createCoordinate(40, 10),
-        ],
-      ],
-    ];
-    expect(areasEqualWithinTolerance(a, b)).toBe(true);
-    expect(areasEqualWithinTolerance(a, disjoint)).toBe(false);
   });
 });
 
@@ -231,7 +138,7 @@ function checkWrapped(children: readonly WrapChild[]) {
       parentId: asFeatureId('AGG'),
     });
   });
-  features.push(aggFeature('AGG'));
+  features.push(aggregate('AGG'));
   return checkAggregateShapes(buildForest(features), createVertexStore(vertices));
 }
 

@@ -8,11 +8,12 @@ import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import { createAggregateFeature, createLeafFeature } from '../feature';
+import { aggregate, leafTile } from '../deletion/fixtures';
+import { createLeafFeature } from '../feature';
 import { buildForest } from '../hierarchy/forest';
-import { asFeatureId, asRingId, asVertexId } from '../ids';
-import { createShape, createTerritoryRing } from '../ring';
-import { createVertex, createVertexStore } from '../vertex';
+import { asFeatureId } from '../ids';
+import { createShape } from '../ring';
+import { createVertexStore } from '../vertex';
 
 import { bboxesIntersect } from './bbox';
 import { extractTerminalShape } from './terminals';
@@ -39,26 +40,9 @@ describe('bboxesIntersect は4辺とも接触を交わりとみなす', () => {
 const attrs = createBasicAttributes('n', 0, 100);
 const color = createColorInfo(true, '#fff', '#0ff', '#000');
 
-function leafSquare(name: string, parentId?: ReturnType<typeof asFeatureId>) {
-  const corners = [
-    createCoordinate(0, 0),
-    createCoordinate(10, 0),
-    createCoordinate(10, 10),
-    createCoordinate(0, 10),
-  ];
-  const vertices = corners.map((c, i) => createVertex(asVertexId(`${name}-v${i}`), c));
-  const ring = createTerritoryRing(
-    asRingId(`${name}-r`),
-    vertices.map((v) => v.id),
-  );
-  const optional = parentId === undefined ? {} : { parentId };
-  const feature = createLeafFeature(asFeatureId(name), attrs, color, createShape([ring]), optional);
-  return { feature, vertices };
-}
-
 describe('extractTerminalShape は1件だけ末端の形を取り出す', () => {
   it('形のある末端は id と形を返す', () => {
-    const leaf = leafSquare('LEAF');
+    const leaf = leafTile('LEAF', 0, 0, 10, 10);
     const forest = buildForest([leaf.feature]);
     const store = createVertexStore(leaf.vertices);
     const terminal = extractTerminalShape(forest, store, asFeatureId('LEAF'));
@@ -68,15 +52,15 @@ describe('extractTerminalShape は1件だけ末端の形を取り出す', () => 
   });
 
   it('知らない id は undefined', () => {
-    const leaf = leafSquare('LEAF');
+    const leaf = leafTile('LEAF', 0, 0, 10, 10);
     const forest = buildForest([leaf.feature]);
     const store = createVertexStore(leaf.vertices);
     expect(extractTerminalShape(forest, store, asFeatureId('GHOST'))).toBeUndefined();
   });
 
   it('子を持つ集約は、子の形から面積が導けても undefined', () => {
-    const child = leafSquare('CHILD', asFeatureId('PARENT'));
-    const parent = createAggregateFeature(asFeatureId('PARENT'), attrs, color);
+    const child = leafTile('CHILD', 0, 0, 10, 10, 'PARENT');
+    const parent = aggregate('PARENT');
     const forest = buildForest([parent, child.feature]);
     const store = createVertexStore(child.vertices);
     expect(extractTerminalShape(forest, store, asFeatureId('PARENT'))).toBeUndefined();
