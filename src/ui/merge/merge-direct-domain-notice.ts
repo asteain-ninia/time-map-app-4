@@ -21,7 +21,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 /**
  * `at` に `targetIds` を結び、結果の地物を `gainingParentId`（`mergeGainingParentId` で決定から求めたもの）の下に
  * 置くとき、その地物が集約地物と直轄領に変わる見込み（変わらなければ null）。`features` は結ぶの提案に渡すのと
- * 同じ、`at` の年の地物（`live-lookup.ts` の `featuresAt`）。`histories` は確定の前の記録。
+ * 同じ、`at` の年の地物（`live-lookup.ts` の `existingFeaturesAt`）。`histories` は確定の前の記録。
  */
 export function mergeDirectDomainPreview(
   histories: readonly FeatureHistory[],

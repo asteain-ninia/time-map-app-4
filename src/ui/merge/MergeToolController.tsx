@@ -41,6 +41,7 @@ import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
+import { displayedFeatures } from '../../domain/hierarchy/sole-direct-domain';
 import { CARRY_ACROSS_ABSENCE, type CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
@@ -309,7 +310,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
       merge.start();
       targetsFromMarksRef.current = new Set();
       // 選択している面情報を 1 つ目の対象にする（B590）。印が 2 件以上あれば、下で印の地物に入れ替わる。
-      const target = initialTargetOf(store.getState(), (id) => resolveFeatures().find((f) => f.id === id));
+      const target = initialTargetOf(store.getState(), (id) => displayedFeatures(resolveFeatures()).find((f) => f.id === id));
       if (target !== null && (target.kind === FEATURE_KIND.Leaf || target.kind === FEATURE_KIND.Aggregate)) {
         merge.startWith(target.id);
       }
@@ -442,7 +443,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // 1 件目がその年に存在しないときは、上の帯と同じく「（この年には存在しません）」と言う（B158）。
   const mergeAbsentText = useAbsentTargetText(store, props.describeAbsent, merge.targetIds[0] ?? null);
   const mergeTargetName = useMemo(
-    () => describeMergeTargets(resolveFeatures(), merge.targetIds, mergeAbsentText),
+    () => describeMergeTargets(displayedFeatures(resolveFeatures()), merge.targetIds, mergeAbsentText),
     [resolveFeatures, merge.targetIds, mergeAbsentText, liveRevision],
   );
   useToolBarTarget({

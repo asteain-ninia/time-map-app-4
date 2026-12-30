@@ -9,7 +9,7 @@ import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
 import { mountApp } from './fixtures-app-bench';
-import { featureByIdAt } from './live-lookup';
+import { existingFeaturesAt, featureByIdAt } from './live-lookup';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import { PROPERTY_STRINGS } from './property/messages';
 import { formatTimePoint } from './timeline/time-display';
@@ -64,7 +64,7 @@ it.each(['mixed-year', 'mixed-day', 'ordinary-day'] as const)('B266 actual End H
   act(() => app.store.getState().setActiveFeature(id));
   await app.flush();
   const before = app.store.getState().domain;
-  const dAt = (p: DomainProject, y: number) => featureByIdAt(p, at(y), fid('D'));
+  const dAt = (p: DomainProject, y: number) => existingFeaturesAt(p, at(y)).find(f => f.id === fid('D'));
   expect(dAt(before, 1500)?.kind).toBe(mixed ? 'leaf' : 'aggregate');
   expect(dAt(before, 2000)?.kind).toBe('aggregate');
   await app.click('end-here');
@@ -146,20 +146,22 @@ it('B266: 一緒に終わる集約地物が、末端地物として再び現れ�
   ].join(''));
 });
 
-it.each(['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] as const)(
-  'B266 review: もともと居ない年を挟んでも、次に存在する年を 1 回だけ言う (%s)', async (scenario) => {
+it.each((['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] as const)
+  .flatMap(scenario => [true, false].map(withState => ({ scenario, withState }))))(
+  'B266 review: もともと居ない年を挟んでも、次に存在する年を 1 回だけ言う ($scenario、州あり $withState)', async ({ scenario, withState }) => {
     const returns = scenario !== 'last-as-aggregate';
     const emptyRecord = scenario === 'empty-record-in-gap';
     const y = (year: number) => emptyRecord ? timePointYearMonthDay(year, 6, 17) : timePointYear(year);
     const f = leafTile('F', 20, 20, 10, 10, 'D');
     const fTop = leafTile('F', 20, 20, 10, 10);
     const d = leafTile('D', 10, 10, 10, 10);
+    const state = leafTile('S', -40, 10, 10, 10, 'F');
     const h = leafTile('H', 40, 40, 10, 10, 'G');
     const dLeaf = d.feature;
     if (dLeaf.kind !== 'leaf') throw new Error('fixture');
     const asDirect = (parent: string) =>
       createLeafFeature(dLeaf.id, dLeaf.attributes, dLeaf.color, dLeaf.shape, {
-        parentId: fid(parent), directDomain: true,
+        parentId: fid(parent), directDomain: true, directDomainNamedByUser: true,
       });
     const dName = '地物 D';
     const dAggregate = name(aggregate('D'), dName);
@@ -176,6 +178,10 @@ it.each(['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] as
           [y(3000), aggregate('F'), []], [y(4000), f.feature, f.vertices],
           ...(returns ? [[y(5000), fTop.feature, fTop.vertices] as const] : []),
         ]),
+        // D が直轄領として地図に戻る 3000 年は、F に州もある。
+        ...(withState ? [{ featureId: fid('S'), series: { entries: [{
+          anchor: anchorOf('a-S', [state.feature], state.vertices), start: y(3000), end: y(4000),
+        }] } }] : []),
         { ...dSeries, series: { entries: dSeries.series.entries.map((entry, i) => i === 0 ? { ...entry, end: y(2000) } : entry) } },
         ...(returns ? [own('G', [[y(5000), aggregate('G'), []]]), own('H', [[y(5000), h.feature, h.vertices]])] : []),
       ],
@@ -193,15 +199,18 @@ it.each(['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] as
     const before = app.store.getState().domain;
     const dAt = (p: DomainProject, year: number) => featureByIdAt(p, y(year), fid('D'));
     expect([1000, 2000, 3000, 4000, 5000].map(year => dAt(before, year)?.kind)).toEqual([
-      'aggregate', undefined, 'leaf', 'aggregate', returns ? 'leaf' : 'aggregate',
+      'aggregate', undefined, withState ? 'leaf' : undefined, 'aggregate', returns ? 'leaf' : 'aggregate',
     ]);
     await app.click('end-here');
     const endDate = formatTimePoint(y(1333));
-    // F が 2000 年から再び存在するので、D は次の記録（F の直轄領としての 3000 年）から戻る。
-    const returnDate = formatTimePoint(y(3000));
+    // F に州が無ければ、3000 年の形は F として見え、D 自身は 4000 年から戻る。
+    expect(existingFeaturesAt(before, y(3000)).find(f => f.id === fid('D'))).toMatchObject({
+      directDomain: true, parentId: id, attributes: { name: dName },
+    });
+    const returnDate = formatTimePoint(y(withState ? 3000 : 4000));
     expect.soft(app.text('end-here-impact-cascaded')).toBe(
       PROPERTY_STRINGS.endHereImpactHeadingCascaded + PROPERTY_STRINGS.endHereImpactCascaded(dName, endDate) +
-      PROPERTY_STRINGS.endHereImpactCascadedReturnsAsLeaf(dName, returnDate),
+      (withState ? PROPERTY_STRINGS.endHereImpactCascadedReturnsAsLeaf : PROPERTY_STRINGS.endHereImpactCascadedReturns)(dName, returnDate),
     );
     expect(text(app.store.getState().domain)).toBe(text(before));
     await app.click('end-here-impact-confirm');
@@ -209,12 +218,15 @@ it.each(['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] as
     const status = app.text('statusbar-result');
     expect.soft(status).toContain(
       PROPERTY_STRINGS.endHereDoneCascaded(dName, endDate) +
-      PROPERTY_STRINGS.endHereDoneCascadedReturnsAsLeaf(dName, returnDate),
+      (withState ? PROPERTY_STRINGS.endHereDoneCascadedReturnsAsLeaf : PROPERTY_STRINGS.endHereDoneCascadedReturns)(dName, returnDate),
     );
     expect.soft(status).not.toContain(PROPERTY_STRINGS.endHereDoneCascaded(dName, formatTimePoint(y(4000))));
     expect([1332, 1333, 1999, 2000, 3000, 4000, 4999, 5000].map(year => dAt(after, year)?.kind)).toEqual([
-      'aggregate', undefined, undefined, undefined, 'leaf', 'aggregate', 'aggregate', returns ? 'leaf' : 'aggregate',
+      'aggregate', undefined, undefined, undefined, withState ? 'leaf' : undefined, 'aggregate', 'aggregate', returns ? 'leaf' : 'aggregate',
     ]);
+    expect(existingFeaturesAt(after, y(3000)).find(f => f.id === fid('D'))).toMatchObject({
+      directDomain: true, parentId: id, attributes: { name: dName },
+    });
     expect(after.histories.find(h => h.featureId === fid('D'))?.series.entries.map(entry => entry.start.year)).toEqual(
       // 下位領域や上位領域が存在しなくなっても記録は切らず、歴史の錨も増えない（その年に存在しないことは上で
       // 確認済み）。

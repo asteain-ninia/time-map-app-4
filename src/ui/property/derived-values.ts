@@ -9,6 +9,7 @@ import { createGeoParams, type GeoParams } from '../../domain/geo/geo-params';
 import { lineLengthKm, multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import { isMultiPolygonEmpty } from '../../domain/geometry/types';
 import { buildForest, directChildIds } from '../../domain/hierarchy/forest';
+import { shapeOwnerAt } from '../../domain/hierarchy/sole-direct-domain';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import { shapeCirclesWorld } from '../../domain/ring';
@@ -116,6 +117,11 @@ export function featureOutlineAt(
   if (governing?.kind !== 'present') return undefined;
   const { features, vertices } = governing.entry.anchor.snapshot;
   const feature = features.find((f) => f.id === featureId);
+  if (feature?.kind === FEATURE_KIND.Aggregate) {
+    // 直轄領だけの国の輪郭は、直轄領の記録にある。
+    const owner = shapeOwnerAt(root.histories, featureId, time, calendar);
+    return owner === featureId ? undefined : featureOutlineAt(root, time, owner, calendar);
+  }
   if (feature?.kind !== FEATURE_KIND.Leaf) return undefined;
   const outline = outlineStateOf(feature.shape, (id) => getVertex(vertices, id)?.coordinate);
   if (outline === null || directChildIds(buildForest(featuresAt(root, time)), featureId).length > 0) return undefined;

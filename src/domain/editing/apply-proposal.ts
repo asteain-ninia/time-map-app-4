@@ -38,7 +38,8 @@ import {
   type MovedVertexCarry,
 } from './vertex-carry-forward';
 import { asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
-import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
+import { FEATURE_KIND, referencedVertexIds, toShapelessAggregate, withLeafShape, type Feature, type LeafFeature } from '../feature';
+import { shapeOwnerAt, soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { colorInfoEqual } from '../attributes';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { samePointAcrossSeam } from '../geo/seam';
@@ -126,10 +127,10 @@ import { carryVertexDeleteIntoLaterAnchors, deletedVertexCarries } from './verte
  */
 export function applyEditProposal(
   root: DomainProject,
-  proposal: EditProposal<FeatureSnapshot>,
+  input: EditProposal<FeatureSnapshot>,
   calendar: Calendar,
 ): DomainProject {
-  const stay = editStayOf(root, proposal, calendar);
+  const { proposal, stay } = recordedEdit(root, input, calendar);
   if (stay?.stopsByVertex !== undefined) {
     return applyByMovePeriod(root, proposal, stay, calendar, (state, part) => writeEditProposal(state, part, calendar));
   }
@@ -140,6 +141,46 @@ export function applyEditProposal(
   }, stay);
 }
 
+/** 輪の追加・削除、一周の輪郭への変換、土地の側の反転か。 */
+function replacesRings(before: LeafFeature, after: LeafFeature, { landFlipped }: FeatureSnapshot): boolean {
+  const [was, now] = [before.shape.rings, after.shape.rings];
+  return landFlipped === true || was.length !== now.length ||
+    now.some((ring, i) => ring.id !== was[i]!.id || ring.circlingSide !== was[i]!.circlingSide);
+}
+
+/**
+ * 直轄領だけの国では形の記録と属性の記録が別の系列にある。輪の追加・削除や、形を無くす編集は、国と直轄領のどちらかの次の
+ * 歴史の錨の手前で止める。直轄領の記録がその年をまたいでいても、画面では次の歴史の錨の形なので変えない。
+ */
+function recordedEdit(
+  root: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+  calendar: Calendar,
+): { proposal: EditProposal<FeatureSnapshot>; stay: CornerStay | undefined } {
+  const { featureId, anchorTime, snapshot } = proposal;
+  const { feature } = snapshot;
+  if (feature === undefined || feature.kind === FEATURE_KIND.Leaf) {
+    const single = soleDirectDomainAt(root.histories, featureId, anchorTime, calendar);
+    if (single !== undefined) {
+      const { domain, stopsAt } = single;
+      if (feature !== undefined && snapshot.vertices.length === 0 && feature.shape === domain.shape) {
+        return {
+          proposal: createEditProposal(featureId, anchorTime, { ...snapshot, feature: toShapelessAggregate(feature) }),
+          stay: undefined,
+        };
+      }
+      const shapeEdit = feature === undefined
+        ? { ...snapshot, deletedFeatureId: domain.id }
+        : { ...snapshot, feature: withLeafShape(domain, feature.shape) };
+      const recorded = createEditProposal(domain.id, anchorTime, shapeEdit);
+      // 角の移動・追加・削除は、ほかの地物と同じく、より新しい年の歴史の錨にも引き継ぐ。
+      const carries = snapshot.vertexDelete !== undefined || (feature !== undefined && !replacesRings(domain, feature, snapshot));
+      return { proposal: recorded, stay: carries ? recordedStayOf(root, recorded, calendar) : { stopsAt } };
+    }
+  }
+  return { proposal, stay: recordedStayOf(root, proposal, calendar) };
+}
+
 /**
  * 形の編集で、直した中身が止まる年。直した地物が解散の年の直轄領なら {@link dissolvedStayAt}、ほかの地物なら、
  * 動かした・削除した角と、頂点を追加した辺の両端で {@link cornerStayAt} を呼び出す。集約地物の移動では、動いた角を
@@ -147,6 +188,14 @@ export function applyEditProposal(
  * `root` は確定前の状態。
  */
 export function editStayOf(
+  root: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+  calendar: Calendar,
+): CornerStay | undefined {
+  return recordedEdit(root, proposal, calendar).stay;
+}
+
+function recordedStayOf(
   root: DomainProject,
   { featureId, anchorTime, snapshot }: EditProposal<FeatureSnapshot>,
   calendar: Calendar,
@@ -519,12 +568,15 @@ function writeEditProposal(
     // 一直線上の共有頂点を隣から外した後の記録に当てる（隣にまだ頂点が残っていると、外した辺に T 字ができると読む）。
     // 形が無くなる削除（その年から地物が存在しなくなる）は、見ている年の錨だけを書き換える。
     if (snapshot.deletedFeatureId === undefined && featureBefore !== null && beforeStore !== null) {
+      const { parentId } = featureBefore;
       histories = carryVertexDeleteIntoLaterAnchors(
         histories,
         featureId,
         anchorTime,
         deletedVertexCarries(featureBefore, snapshot.vertexDelete.vertexIds, beforeStore),
         calendar,
+        // 直轄領だけの国の形は、国が 1 枚の面へ戻る年からは国の錨にある。
+        parentId !== undefined && shapeOwnerAt(root.histories, parentId, anchorTime, calendar) === featureId ? parentId : undefined,
       );
     }
   }
@@ -837,12 +889,12 @@ function proposalVertexCarries(
  */
 export function reportVertexCarryForward(
   root: DomainProject,
-  proposal: EditProposal<FeatureSnapshot>,
+  input: EditProposal<FeatureSnapshot>,
   calendar: Calendar,
   stillChanged: (featureId: FeatureId, start: TimePoint) => boolean = () => true,
 ): VertexCarryForwardReport {
+  const { proposal, stay } = recordedEdit(root, input, calendar);
   const { snapshot, featureId, anchorTime } = proposal;
-  const stay = editStayOf(root, proposal, calendar);
   const found = findHistoryIn(root.histories, featureId);
   if (found === undefined) return NO_VERTEX_CARRY_FORWARD;
   const effectiveBefore = resolveAt(found.history.series, anchorTime, calendar);
