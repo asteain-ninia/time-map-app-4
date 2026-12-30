@@ -1,6 +1,6 @@
 // B479: 2 件以上を対象に加えてから、その 1 件を右クリックして［結合］を押すと、選んだ対象のまま結合へ進む。
 
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MENU_ITEM_KIND, MENU_ITEM_LABEL } from '../domain/context-menu/items';
@@ -14,7 +14,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

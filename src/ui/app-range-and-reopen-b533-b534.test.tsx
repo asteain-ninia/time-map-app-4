@@ -1,7 +1,7 @@
 // B533: 時間軸の範囲外にある歴史の錨へ移動する入口が、範囲の端の年へ黙って移らず、理由を表示すること。B534:
 // 別の書類を開いた後や新規作成の後に、前の書類の一時的な状態が残らないこと（取りやめ・失敗時は残ること）。
 // どちらも実際の App を画面の入口から操作して確認する。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { eachInOwnSeries, history, leafTile } from '../domain/deletion/fixtures';
@@ -18,7 +18,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });

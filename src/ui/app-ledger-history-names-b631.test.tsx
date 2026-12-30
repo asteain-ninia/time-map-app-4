@@ -1,6 +1,6 @@
 // B631: 通史の一覧で、形の無い年の行も、記録から引いた名前で出し、名前で絞り込めるようにする（仮決定 74）。
 
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -12,7 +12,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

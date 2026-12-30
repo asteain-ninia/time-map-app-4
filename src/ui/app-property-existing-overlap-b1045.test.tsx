@@ -1,5 +1,5 @@
 // B1045: 既存の領土の重なりを残して開いた文書でも、形を変えない属性編集を保存できる。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { fid } from '../domain/deletion/fixtures';
@@ -16,7 +16,6 @@ vi.mock('./state/store', async (load) =>
 const originalScrollIntoView = Element.prototype.scrollIntoView;
 afterEach(() => {
   Element.prototype.scrollIntoView = originalScrollIntoView;
-  cleanup();
   vi.restoreAllMocks();
 });
 

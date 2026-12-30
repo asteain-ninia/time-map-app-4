@@ -1,5 +1,5 @@
 // 第245: 実際の画面部品から操作して、候補の再現と対照を調べる。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MENU_ITEM_KIND, MENU_ITEM_LABEL, type MenuItemKind } from '../domain/context-menu/items';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -18,7 +18,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 vi.setConfig({ testTimeout: 30_000 });

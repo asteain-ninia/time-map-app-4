@@ -1,7 +1,7 @@
 // B477: 一覧の行のメニュー（Shift+F10）から開いた確認の画面を閉じたら、フォーカスが一覧へ戻り、↑↓ で操作を
 // 続けられる。地図の右クリックから開いたときは一覧へ戻さず、地図の単一キーが今までどおり効く。実際の App で
 // 確認する。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MENU_ITEM_KIND, type MenuItemKind } from '../domain/context-menu/items';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -23,7 +23,6 @@ vi.mock('./delete-forecast', async (importActual) => {
 });
 
 afterEach(() => {
-  cleanup();
   harness.onForecast = () => {};
   vi.restoreAllMocks();
 });

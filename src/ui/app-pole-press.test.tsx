@@ -1,6 +1,6 @@
 // 地図の上端より外と上端のすぐ近くを押すと北極、下端は南極として扱う。面の追加・穴と飛び地・分断線を App の画面で
 // 確認する。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { asFeatureId } from '../domain/ids';
@@ -22,7 +22,6 @@ vi.mock('./state/store', async (load) =>
 );
 vi.setConfig({ testTimeout: 30_000 });
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

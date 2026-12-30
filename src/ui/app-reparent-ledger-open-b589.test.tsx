@@ -1,7 +1,7 @@
 // B589: 所属変更を確定したら、地物一覧で移した先の上位領域の行と、その祖先の行を開く。
 // 取り消し・やり直し・年の移動では、一覧の開閉を変更しない。実際の App で、画面と同じ入口から確かめる。
 
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -15,7 +15,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

@@ -5,7 +5,7 @@
 //
 //   npx vitest run src/ui/app-merge-absence-choice.test.tsx
 
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
@@ -23,7 +23,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

@@ -1,7 +1,7 @@
 // 地物一覧のチェックは「まとめて変更する相手」である。画面に出ている相手と、実際に変更される相手を一致させる。
 // 別のファイル・通史の一覧・同じ年のまま存在しなくなった地物で、食い違わないことを App 全体で確かめる。
 
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,7 +18,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
