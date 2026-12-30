@@ -82,6 +82,12 @@ export function landOfShape(shape: Shape, store: VertexStore): Land | undefined 
   return world === undefined || !isCalculable(world) ? undefined : { kind: 'world', shape: world };
 }
 
+/** 土地の、つながった片ごとの、外周が囲む所（穴の中も含む）。 */
+export const landPieces = (land: Land): readonly Land[] =>
+  land.kind === 'planar'
+    ? land.shape.flatMap(([outer]) => (outer === undefined ? [] : [{ kind: 'planar' as const, shape: [[outer]] }]))
+    : land.shape.map(({ outer }) => ({ kind: 'world' as const, shape: [{ outer, holes: [] }] }));
+
 /** 2 つの土地が重なるか。集合演算が断ったら重なると答える。 */
 export function landsShareLand(a: Land, b: Land): boolean {
   if (a.kind === 'planar' && b.kind === 'planar') {
