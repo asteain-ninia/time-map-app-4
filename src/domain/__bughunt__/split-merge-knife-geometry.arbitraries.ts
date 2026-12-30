@@ -62,7 +62,7 @@ import { type AnchorSeries } from '../anchor-series';
 import { withParentId as withParentId21003 } from '../feature';
 import type { FeatureId } from '../ids';
 import { quantizeCoordinate as quantizeCoordinate31004 } from '../geometry/index';
-import { normalizeCoordinate as normalizeCoordinate31004 } from '../geo/index';
+import { normalizeCoordinate as normalizeCoordinate31004 } from '../geo/seam';
 import type { VertexId as VertexId31004 } from '../ids';
 import { unwrapRing as unwrapRing41001, alignMultiPolygon as alignMultiPolygon41001, referenceLonForMultiPolygon as referenceLonForMultiPolygon41001 } from '../geo/index';
 import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';

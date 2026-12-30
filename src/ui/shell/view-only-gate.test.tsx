@@ -63,12 +63,12 @@ import {
 import type { DomainProject } from '../../domain/persistence/index';
 
 import { buildEmptyProject } from '../file-ops/index';
-import { HelpToolsController } from '../help-tools/index';
-import { DISPATCH_TARGET, HIT_KIND, POINTER_BUTTON, decideDispatch } from '../map/dispatch';
+import { HelpToolsController } from '../help-tools/HelpToolsController';
+import { DISPATCH_TARGET, POINTER_BUTTON, decideDispatch } from '../map/dispatch';
+import { HIT_KIND } from '../../domain/selection/contracts';
 import { GridToggleControl } from '../map/index';
 import { PROJECT_FIELD_STRINGS } from '../settings/index';
 import { PropertyPanel } from '../property/PropertyPanel';
-import { DELETE_BUTTON_LABEL } from '../property/DeleteFeatureButton';
 import { PROPERTY_STRINGS } from '../property/messages';
 import { existenceIndexOfSeries } from '../property/fixtures-existence-lookup';
 import type {
@@ -375,7 +375,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
       const deleted: FeatureId[] = [];
       renderPanel(mode, { onDeleteFeature: (id) => deleted.push(id) });
       const button = within(screen.getByTestId('delete-feature')).getByRole('button', {
-        name: DELETE_BUTTON_LABEL,
+        name: PROPERTY_STRINGS.deleteAllYearsLabel,
       }) as HTMLButtonElement;
       if (button.disabled) return false;
       fireEvent.click(button);

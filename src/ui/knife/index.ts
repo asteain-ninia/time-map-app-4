@@ -6,23 +6,9 @@
 // property form, with all completion triggers配線 (教訓 5.7) and the single reset
 // 契約 on every exit path (教訓 5.2). Import direction ui → domain / render (allowed).
 
-export {
-  KNIFE_FLOW,
-  type KnifeFlow,
-  type UseKnifeTool,
-  type UseKnifeToolState,
-  type UseKnifeToolActions,
-  type UseKnifeToolOptions,
-  type StartSplitProcess,
-  useKnifeTool,
-} from './useKnifeTool';
-
-export { KNIFE_STRINGS } from './strings';
-
-export { InheritorModal, type InheritorModalProps } from './InheritorModal';
+export { type StartSplitProcess } from './useKnifeTool';
 
 export {
   KnifeToolController,
-  type KnifeToolControllerProps,
   type KnifeDrawSink,
 } from './KnifeToolController';

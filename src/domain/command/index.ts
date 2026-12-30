@@ -5,16 +5,13 @@
 // すべてフレームワーク非依存で、`domain` 層内に閉じる（技術方針 2.13）。
 
 export {
-  type CommandResult,
   EMPTY_COMMAND_RESULT,
   createCommandResult,
-  mergeCommandResults,
 } from './result';
 
 export {
   type Command,
   type CommandOutcome,
-  type CommandKind,
   defineCommandKind,
   COMPOSITE_COMMAND_KIND,
   createCompositeCommand,
@@ -24,13 +21,10 @@ export {
 
 export {
   type History,
-  type HistoryStep,
-  DEFAULT_HISTORY_LIMIT,
   createHistory,
   canUndo,
   canRedo,
   execute,
   undo,
   redo,
-  withLimit,
 } from './history';

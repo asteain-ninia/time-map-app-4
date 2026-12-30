@@ -12,11 +12,11 @@ import { timePointYear } from '../time/time-point';
 import {
   PROCESS_STATUS,
   createEditProposal,
-  startProcess,
-  type Command,
   type ConsistencyPorts,
   type EditProposal,
-} from '../index';
+} from '../consistency/types';
+import { startProcess } from '../consistency/orchestrator';
+import type { Command } from '../command/command';
 import type { FeatureSnapshot } from '../editing/edit-flow';
 import { applyEditProposal } from '../editing/apply-proposal';
 import { applyAddProposal } from '../editing/apply-add-proposal';

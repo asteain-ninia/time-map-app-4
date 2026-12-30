@@ -31,9 +31,6 @@ import { Tooltip } from '../shell/Tooltip';
 import type { SessionStore } from '../state/store';
 import { GRID_TOGGLE_STRINGS } from './strings';
 
-/** グリッド表示トグルで利用者に表示する文言一式（教訓 5.19、表示文言は定数を経由する）。 */
-export { GRID_TOGGLE_STRINGS };
-
 export interface GridToggleControlProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
 }

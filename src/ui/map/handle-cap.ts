@@ -34,9 +34,6 @@ import { resolveDisplayFor } from './display-resolution-cache';
 import { keyboardZoomFactor, viewportCentre } from './keyboard-zoom';
 import { HANDLE_CAP_STRINGS } from './strings';
 
-/** 画面に出る言葉（教訓 5.64）。文は設計書 §E.1 V9 のとおり。 */
-export { HANDLE_CAP_STRINGS };
-
 /** 「2,230」の形（桁区切り）。 */
 const NUMBER_FORMAT = new Intl.NumberFormat('ja-JP');
 

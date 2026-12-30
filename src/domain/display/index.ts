@@ -9,26 +9,17 @@
 
 export {
   DISPLAY_VERDICT,
-  type DisplayVerdict,
   type DisplayDecision,
-  type DisplayDecisionMap,
-  type DepthRange,
   type FocusConfig,
-  type DisplayDecisionInput,
-  NO_FOCUS,
-  classifyAtThreshold,
   depthRange,
   clampThreshold,
-  verticalRegion,
   buildDisplayDecisions,
 } from './depth-focus';
 
 export {
   type ResolvedDisplayShape,
-  type ResolvedDisplayFailure,
   type ResolvedDisplayShapes,
   type DisplayShapeCache,
-  geometrySourceFor,
   resolveDisplayShapes,
   createDisplayShapeCache,
 } from './resolve-display-shapes';

@@ -40,7 +40,8 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
-import { createLiveAffiliationBinding, createLiveMergeBinding, rejectionOfThrow } from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveMergeBinding } from '../consistency-binding';
+import { rejectionOfThrow } from '../rejection-of-throw';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
 import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 

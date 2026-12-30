@@ -7,7 +7,8 @@ import type { SessionStore } from '../state/store';
 import type { StatusMessageStore } from '../shell/status-message';
 import type { BasemapReplaceHook } from './FileOpsController';
 import type { BasemapStaging } from './basemap-staging';
-import { BASEMAP_ASPECT_STRINGS, type BasemapAspectPromptStore, padImageToTarget } from './basemap-aspect';
+import { type BasemapAspectPromptStore, padImageToTarget } from './basemap-aspect';
+import { BASEMAP_ASPECT_STRINGS } from './strings';
 import { basemapReplaceResultText, runBasemapReplace } from './basemap-replace';
 import type { RunExclusive } from './useFileOperationLatch';
 

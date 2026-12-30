@@ -15,7 +15,6 @@ import type { FeatureId } from '../ids';
 export {
   PARENT_DECISION,
   type ParentDecision,
-  type NewAggregateSpec,
   parentExisting,
   parentNone,
   parentCreate,

@@ -4,7 +4,7 @@
 // right sidebar, bottom timeline slot + status bar (FR-111). The central map is
 // fluid,周辺 panels follow (CSS grid in shell.css). Min size 800×600 is honoured
 // by the layout CSS (root min-width/height) AND the Electron window (U17), both
-// reading the same constants (window-config.ts, FR-114). Shortcuts are wired
+// reading the same constants (domain/window-constants.ts, FR-114). Shortcuts are wired
 // here via useShortcuts, gated by the single permission judgement (教訓 5.13).
 // The shell holds NO map-draw state in React (技術方針 2.3); the map area only
 // mounts the render layer + notifies size.

@@ -28,12 +28,12 @@ import { EDIT_MODE } from '../state/session';
 
 import { activeFeatureHandleCapStatus } from './active-feature-handles';
 import {
-  HANDLE_CAP_STRINGS,
   canZoomInFurther,
   featureAnchorNearCentre,
   handleCapText,
   zoomUntilHandlesShow,
 } from './handle-cap';
+import { HANDLE_CAP_STRINGS } from './strings';
 import type { MountStore } from './mount/shared';
 
 /**

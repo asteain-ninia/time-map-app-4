@@ -244,10 +244,9 @@ export interface OptionalAreaFields extends OptionalCommonFields {
  *     load back is unrepresentable, and「保存できたが二度と開けない .gimoza」
  *     (manifest-level reject on next open = 全損) cannot be produced.
  *   - READ: `persistence/schema.ts` enforces the SAME constant as
- *     `z.string().max(...)` at the load boundary (and re-exports it), so the two
+ *     `z.string().max(...)` at the load boundary, so the two
  *     bounds can never drift apart.
- * The FR-98 editor's save guard must import THIS constant (directly or via the
- * domain/persistence barrels) for its pre-dispatch length check.
+ * The FR-98 editor's save guard must import THIS constant for its pre-dispatch length check.
  */
 export const MAX_DETAIL_DOCUMENT_LENGTH = 100_000;
 

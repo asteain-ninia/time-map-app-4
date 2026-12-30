@@ -7,21 +7,14 @@
 export {
   PARENT_DECISION,
   CREATE_TERMINAL,
-  type NewAggregateSpec,
   type ParentDecision,
   parentExisting,
   parentNone,
-  parentCreate,
   parentCreateWithTerminal,
 } from './decision';
 
 export {
-  AFFILIATION_REJECT,
-  type AffiliationRejectKind,
-  type LegalityVerdict,
   isLegalNewParent,
-  type ParentCandidate,
-  allowedParentCandidates,
   destinationCandidateFeatures,
   featuresWithDestination,
 } from './candidates';
@@ -30,9 +23,6 @@ export {
   AFFILIATION_STATUS,
   type AffiliationProposal,
   type AffiliationRejected,
-  type ProposalResult,
-  type BuildProposalOptions,
-  buildAffiliationProposal,
   buildAffiliationProposalForTargets,
 } from './proposal';
 
@@ -46,33 +36,13 @@ export {
 
 export {
   MOVED_TARGET_DROP,
-  type MovedTargetDropKind,
-  type MovedTargetDrop,
   type MovedTargetPlan,
   detachesAny,
   planMovedTargets,
 } from './moved-targets';
 
 export {
-  MSG_AFFILIATION_SAME,
-  MSG_AFFILIATION_CYCLE,
-  MSG_AFFILIATION_TARGET_MISSING,
-  MSG_AFFILIATION_TARGET_KIND,
-  MSG_AFFILIATION_HIERARCHY,
-  msgAffiliationUnionRejected,
-  MSG_AFFILIATION_LONG_EDGE,
-  MSG_AFFILIATION_WORLD_CIRCLING,
-  MSG_AFFILIATION_REMAINDER_MISMATCH,
-  MSG_AFFILIATION_DIFF_FAILED,
-  MSG_AFFILIATION_INTERNAL,
   affiliationRejectMessage,
   msgAffiliationAlreadyTop,
   msgAffiliationAlreadyUnder,
-  msgAffiliationCommitYearDirectDomain,
-  msgAffiliationLaterDirectDomain,
-  msgAffiliationMidEdgeVertex,
-  msgAffiliationParentCycle,
-  msgNewFeatureStaysDirectDomain,
 } from './messages';
-export { AffiliationDirectDomainError } from './direct-domain-refusal';
-export { AffiliationParentCycleError } from './parent-cycle-refusal';

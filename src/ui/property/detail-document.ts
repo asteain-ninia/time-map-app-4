@@ -6,7 +6,7 @@
 // canonical-empty rule ('' → absent) can never drift between the UI gate and the
 // commit path.
 //
-//   - TooLong … the draft EXCEEDS MAX_DETAIL_DOCUMENT_LENGTH (domain barrel). This is
+//   - TooLong … the draft EXCEEDS MAX_DETAIL_DOCUMENT_LENGTH (domain/feature). This is
 //     the WRITE-side guard: the domain's own normalizeDetailDocument throws a
 //     RangeError at the boundary, but that throw is the last防波堤 — the UX is an
 //     honest Japanese message BEFORE any dispatch (書込⊆読込の非対称を作らない).
@@ -16,11 +16,11 @@
 //     (normalization included: '' → absent), ready for the complete-state snapshot.
 
 import {
+  type Feature,
   MAX_DETAIL_DOCUMENT_LENGTH,
   normalizeDetailDocument,
   withDetailDocument,
-} from '../../domain/index';
-import type { Feature } from '../../domain/feature';
+} from '../../domain/feature';
 
 /** Plan kinds (typed constants, 教訓 5.19). */
 export const DETAIL_DOCUMENT_PLAN = {

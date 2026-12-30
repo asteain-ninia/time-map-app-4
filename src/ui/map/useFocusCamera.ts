@@ -8,7 +8,7 @@ import { featureByIdAt } from '../live-lookup';
 import { APP_STRINGS } from '../shell/strings';
 import { featureDisplayName, FEATURE_KIND } from '../../domain/feature';
 import { resolveDisplayFor } from './display-resolution-cache';
-import { derivedDepths, isDepthUndefined } from '../../domain/hierarchy';
+import { derivedDepths, isDepthUndefined } from '../../domain/hierarchy/depth';
 import { describeForcedDraw, missingAlwaysDrawnDecisions } from './always-drawn';
 import { resolveFilteredDisplay } from './filtered-display';
 import type { MutableRefObject } from 'react';

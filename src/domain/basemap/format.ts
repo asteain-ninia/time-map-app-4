@@ -61,13 +61,17 @@ export const MIN_IMAGE_DIMENSION_PX = 2;
  * ベースマップ画像が通る 2 つの境界で同じ上限を適用するための唯一の定義元である（教訓 §4 / 5.29
  * 単一真実源）。1 つ目はメインプロセスであり、選択されたファイルのサイズを調べて IPC を通す前に
  * 上限超過の読み込みを拒否する（FR-04 / ipc-handlers.handleOpenImage）。2 つ目はレンダラーでの
- * 未検証バイト列の検査（base-map-image-guard.checkBaseMapImageBytes。この定数を再エクスポートする）
+ * 未検証バイト列の検査（base-map-image-guard.checkBaseMapImageBytes）
  * であり、`.gimoza` 内のベースマップ要素をデコード前に制限する。シェルのメインプロセスが
  * レンダラーや UI 層に依存せずにインポートできるよう、ドメイン層に置いている。
  */
 export const MAX_BASE_MAP_IMAGE_BYTES = 64 * 1024 * 1024;
 
-/** デコード後の最大総画素数。補正前の関門と補正後の寸法判定で共有する。 */
+/**
+ * デコード後の最大総画素数。補正前の関門と補正後の寸法判定で共有する。全世界 2:1 の地図の 16384×8192 は
+ * RGBA で約 512 MB になり、レンダラーが無理なく保持できる上限である。軸ごとの上限
+ * MAX_IMAGE_DIMENSION_PX だけでは 32768×16384（約 2 GB）が通るので、総画素数でも止める。
+ */
 export const MAX_BASE_MAP_IMAGE_PIXELS = 16384 * 8192;
 
 export function fitsBaseMapPixelLimit(widthPx: number, heightPx: number): boolean {

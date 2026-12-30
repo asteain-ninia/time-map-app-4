@@ -3,7 +3,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  MAX_DETAIL_DOCUMENT_LENGTH,
   PARSE_OUTCOME,
   SCHEMA_VERSION,
   isParsed,
@@ -11,6 +10,7 @@ import {
   parseManifest,
   serialize,
 } from './index';
+import { MAX_DETAIL_DOCUMENT_LENGTH } from '../feature';
 import { richValidProject } from './fixtures';
 
 describe('schema — logical completeness (受け入れ基準1, FR-103)', () => {

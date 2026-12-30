@@ -6,13 +6,13 @@ import { FULL_WORLD_META, PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 
 import {
   BASEMAP_ASPECT_CHOICE,
-  BASEMAP_ASPECT_STRINGS,
   BasemapAspectPromptStore,
   aspectRatioLabel,
   basemapAspectQuestion,
   correctShiftAxis,
   type BasemapAspectChoice,
 } from './basemap-aspect';
+import { BASEMAP_ASPECT_STRINGS } from './strings';
 import {
   BASEMAP_REPLACE_OUTCOME,
   basemapReplaceResultText,
