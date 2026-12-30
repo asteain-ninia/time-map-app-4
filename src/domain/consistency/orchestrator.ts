@@ -162,7 +162,9 @@ function* commitOrReject<S, Snapshot>(
   ports: ConsistencyPorts<S, Snapshot>,
 ): ProcessSteps<ProcessResult<S>> {
   yield { stage: 'final-check' };
-  const finalState = ports.settleBeforeCommit?.(current, resolvedState) ?? resolvedState;
+  const finalState = ports.settleBeforeCommit === undefined
+    ? resolvedState
+    : yield* withProgress(ports.settleBeforeCommit(current, resolvedState), { stage: 'final-check' });
   // 後始末も検査も長いことがあるので、間で画面へ譲る。
   yield { stage: 'final-check' };
   const violations = ports.checkBeforeCommit?.(finalState, trialState) ?? [];
@@ -196,6 +198,15 @@ function* detectSteps<S, Snapshot>(ports: ConsistencyPorts<S, Snapshot>, state: 
     : yield* ports.detectSpatialSteps(state);
 }
 
+/** `steps` を進め、区切りごとに `progress` を返す。 */
+function* withProgress<T>(steps: Generator<void, T, void>, progress: ProcessProgress): ProcessSteps<T> {
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+    yield progress;
+  }
+}
+
 /** 削り自身の区切りがあれば、区切りごとに今の行の進み `progress` を返す。`rows` は同じ回に当てる全部の行。 */
 function* trimSteps<S, Snapshot>(
   ports: ConsistencyPorts<S, Snapshot>,
@@ -205,12 +216,7 @@ function* trimSteps<S, Snapshot>(
   progress: ProcessProgress,
 ): ProcessSteps<S | undefined> {
   if (ports.applyResolutionSteps === undefined) return ports.applyResolution(state, conflict, resolution, rows);
-  const steps = ports.applyResolutionSteps(state, conflict, resolution, rows);
-  for (;;) {
-    const step = steps.next();
-    if (step.done === true) return step.value;
-    yield progress;
-  }
+  return yield* withProgress(ports.applyResolutionSteps(state, conflict, resolution, rows), progress);
 }
 
 // --- public API: step entry points (spec §公開する主関数) -------------------

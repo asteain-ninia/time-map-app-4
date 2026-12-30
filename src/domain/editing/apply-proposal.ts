@@ -26,6 +26,7 @@
 import { pruneSelectionRenames } from '../selection/selection-renames';
 import type { Anchor } from '../anchor';
 import { applyPastEdit, resolveAt } from '../anchor-series';
+import { finishProcessSteps } from '../finish-steps';
 import type { Calendar } from '../time/calendar';
 import { compare as compareTime, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -246,8 +247,22 @@ export function applyByMovePeriod(
   calendar: Calendar,
   apply: (state: DomainProject, part: EditProposal<FeatureSnapshot>, until: TimePoint | null) => DomainProject,
 ): DomainProject {
+  // eslint-disable-next-line require-yield -- 区切らない `apply` を、区切る形に合わせる。
+  return finishProcessSteps(applyByMovePeriodSteps(root, proposal, stay, calendar, function* (...args) {
+    return apply(...args);
+  }));
+}
+
+/** {@link applyByMovePeriod} を、`apply` の区切りごとに区切って進める版。 */
+export function* applyByMovePeriodSteps(
+  root: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+  stay: CornerStay | undefined,
+  calendar: Calendar,
+  apply: (state: DomainProject, part: EditProposal<FeatureSnapshot>, until: TimePoint | null) => Generator<void, DomainProject, void>,
+): Generator<void, DomainProject, void> {
   const stops = stay?.stopsByVertex;
-  if (stops === undefined) return apply(root, proposal, stay?.stopsAt ?? null);
+  if (stops === undefined) return yield* apply(root, proposal, stay?.stopsAt ?? null);
   const { snapshot } = proposal;
   const oldIds = new Map<VertexId, VertexId>();
   for (const [from, to] of snapshot.movedVertexRenames ?? []) oldIds.set(to, from);
@@ -267,7 +282,7 @@ export function applyByMovePeriod(
       if (old !== undefined) movedVertexRenames.set(old, v.id);
     }
     const part = createEditProposal(proposal.featureId, proposal.anchorTime, { ...snapshot, vertices, movedVertexRenames });
-    const edited = apply(state, part, stop);
+    const edited = yield* apply(state, part, stop);
     state = stop === null || edited === state ? edited : keptFrom(state, edited, stop, calendar);
   }
   return state;

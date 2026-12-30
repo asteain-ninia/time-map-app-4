@@ -14,7 +14,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
-import { detectUnsharedSeams, tJunctionKeys, UNSHARED_SEAM_DETAIL } from './consistency-seams';
+import { detectUnsharedSeams, tJunctionSlices, UNSHARED_SEAM_DETAIL } from './consistency-seams';
 import { CAL, singleAnchorHistory } from './fixtures';
 import {
   PRE_SAVE_PROBLEM,
@@ -134,7 +134,7 @@ describe('detectUnsharedSeams — 報告の並びと名前', () => {
   });
 });
 
-describe('detectUnsharedSeams / tJunctionKeys — 体の無い頂点', () => {
+describe('detectUnsharedSeams / tJunctionSlices — 体の無い頂点', () => {
   it('輪が体の無い頂点を引いていても、その辺を飛ばして落ちない（範囲を絞る道でも）', () => {
     const a: readonly Corner[] = [['a0', 0, 0], ['a1', 10, 0], ['ghost', 10, 5], ['a2', 10, 10], ['a3', 0, 10]];
     const histories = [
@@ -142,22 +142,22 @@ describe('detectUnsharedSeams / tJunctionKeys — 体の無い頂点', () => {
       standing('B', area('B', '乙国', B_SHARED), B_SHARED),
     ];
     expect(seams(histories)).toEqual([]);
-    expect(tJunctionKeys(histories, [timePointYear(0)], CAL, { point: () => true, edge: () => true })).toEqual(
-      new Set(),
+    expect(tJunctionSlices(histories, [timePointYear(0)], CAL, { point: () => true, edge: () => true })).toEqual(
+      new Map(),
     );
   });
 });
 
-describe('tJunctionKeys — 範囲を絞る道', () => {
+describe('tJunctionSlices — 範囲を絞る道', () => {
   it('相手の辺を囲む四角の中にあっても、辺の上に乗っていない頂点は T 字と言わない', () => {
     // 乙の斜めの辺は (10,0)→(20,10)。甲の角 (12,8) はその辺を囲む四角の中だが、辺からは離れている。
     const a: readonly Corner[] = [['a0', 12, 8], ['a1', 14, 8], ['a2', 14, 9], ['a3', 12, 9]];
     const b: readonly Corner[] = [['b0', 10, 0], ['b1', 20, 10], ['b2', 10, 10]];
     const histories = [standing('A', area('A', '甲国', a), a), standing('B', area('B', '乙国', b), b)];
-    expect(tJunctionKeys(histories, [timePointYear(0)], CAL, { point: () => true, edge: () => true })).toEqual(
-      new Set(),
+    expect(tJunctionSlices(histories, [timePointYear(0)], CAL, { point: () => true, edge: () => true })).toEqual(
+      new Map(),
     );
-    expect(tJunctionKeys(histories, [timePointYear(0)], CAL)).toEqual(new Set());
+    expect(tJunctionSlices(histories, [timePointYear(0)], CAL)).toEqual(new Map());
   });
 });
 

@@ -27,6 +27,7 @@ vi.mock('../feature', async (original) => {
 import { createCoordinate } from '../coordinate';
 import { fid, history, leafTile } from '../deletion/fixtures';
 import { withLeafShape, type LeafFeature } from '../feature';
+import { finishProcessSteps } from '../finish-steps';
 import { anchorLonToRef } from '../geo/seam';
 import { asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
@@ -34,7 +35,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { newlyCited, shareResolvedCorners } from './connect-new-borders';
-import { edgesNearSpots, existsDuring, sortedSpots } from './share-on-borders';
+import { edgesNearSpots, existsDuring, shareOnBorders, sortedSpots } from './share-on-borders';
 
 const calendar = getCalendar('gregorian');
 const T = timePointYear(1000);
@@ -73,7 +74,7 @@ describe('切り口を隣の境に入れる仕事の量', () => {
     const corners = newlyCited([], histories);
     expect(corners.size).toBe(4004);
     work.lists = 0;
-    expect(shareResolvedCorners(histories, corners, T, calendar, () => asVertexId('n'), existsDuring(histories, calendar))).toBe(histories);
+    expect(finishProcessSteps(shareResolvedCorners(histories, corners, T, calendar, () => asVertexId('n'), existsDuring(histories, calendar)))).toBe(histories);
     expect(work.pairs).toBeGreaterThan(0);
     expect(work.pairs).toBeLessThan(4000 * 40);
     expect(work.lists).toBeLessThan(10);
@@ -89,12 +90,46 @@ describe('切り口を隣の境に入れる仕事の量', () => {
       const histories = [history('b', entries('b', 0)), history('d', entries('d', 5))];
       const corners = new Map(entries('b', 0)[0]!.vertices.map((v) => [v.id, new Set([fid('b')])]));
       work.pairs = 0;
-      shareResolvedCorners(histories, corners, T, calendar, () => asVertexId('n'), existsDuring(histories, calendar));
+      finishProcessSteps(shareResolvedCorners(histories, corners, T, calendar, () => asVertexId('n'), existsDuring(histories, calendar)));
       return work.pairs;
     };
     const few = pairsWith(100);
     expect(few).toBeGreaterThan(0);
     expect(pairsWith(200) / few).toBeLessThan(2.6);
+  });
+});
+
+describe('角が別々の年に動く面を、隣の境に接して置く', () => {
+  /** a の東の角 `count` 個は b の西の辺の途中にあり、`yearOf` の年に離れる。a の角を配るときの区切りの数。 */
+  const stepsOf = (count: number, yearOf: (i: number) => number): number => {
+    const face = (year: number) => {
+      const east = Array.from({ length: count }, (_, i) => vertexAt(`e${String(i)}`, year >= yearOf(i) ? -2 - i / 100 : 0, i / 2));
+      const vertices = [vertexAt('sw', -20, -1), ...east, vertexAt('nw', -20, count)];
+      const ring = createTerritoryRing(asRingId('a'), vertices.map((v) => v.id));
+      return { year, features: [withLeafShape(leafTile('a', 0, 0, 1, 1).feature as LeafFeature, createShape([ring]))], vertices };
+    };
+    const b = leafTile('b', 0, -10, 20, count + 20);
+    const moves = [...new Set(Array.from({ length: count }, (_, i) => yearOf(i)))];
+    const histories = [
+      history('a', [1000, ...moves].map(face)),
+      history('b', Array.from({ length: 200 }, (_, i) => ({ year: 1000 + i, features: [b.feature], vertices: b.vertices }))),
+    ];
+    const placed = new Map(Array.from({ length: count }, (_, i) => [asVertexId(`e${String(i)}`), new Set([fid('a')])]));
+    const run = shareOnBorders(histories, placed, T, calendar, () => asVertexId('n'));
+    for (let steps = 0; ; steps += 1) {
+      const step = run.next();
+      if (step.done !== true) continue;
+      const first = step.value.find((h) => h.featureId === fid('b'))!.series.entries[0]!.anchor.snapshot;
+      expect(first.features.flatMap((f) => (f as LeafFeature).shape.rings[0]!.vertexIds)).toHaveLength(4 + count);
+      return steps;
+    }
+  };
+
+  it('離れる年が同じ角はまとめて 1 度に配り、年が違えば年ごとに区切る', () => {
+    // 境にいる間と、離れた後の 2 つの期間に分かれる。
+    expect(stepsOf(12, () => 1010)).toBe(2);
+    expect(stepsOf(12, (i) => 1010 + 10 * (i >> 1))).toBe(12);
+    expect(stepsOf(12, (i) => 1010 + 10 * i)).toBe(24);
   });
 });
 

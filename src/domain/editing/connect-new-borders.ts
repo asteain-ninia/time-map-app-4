@@ -103,7 +103,7 @@ function cutEdgeUnder(face: LeafFeature, store: VertexStore, body: Vertex, neigh
  * 頂点）が、別の面情報の境界の途中に位置していれば、そこにも挿入する。その境界を持つすべての歴史の錨に追加し、
  * 歴史の錨は増やさない（`insertVertexIntoAreaEdge`）。位置が変わる頂点だけは、角を置いたときと同じく動く年まで入れる。
  */
-export function shareResolvedCorners(
+export function* shareResolvedCorners(
   histories: readonly FeatureHistory[],
   corners: ReadonlyMap<VertexId, ReadonlySet<FeatureId>>,
   at: TimePoint,
@@ -111,7 +111,7 @@ export function shareResolvedCorners(
   mint: () => VertexId,
   exists: ExistsDuring,
   marks: readonly SnapMark[] = [],
-): readonly FeatureHistory[] {
+): Generator<void, readonly FeatureHistory[], void> {
   let work = histories;
   const placements = new Map<VertexId, readonly Placement[]>();
   const moving = new Map<string, { from: TimePoint; corners: Map<VertexId, ReadonlySet<FeatureId>> }>();
@@ -132,7 +132,7 @@ export function shareResolvedCorners(
     }
   }
   for (const group of moving.values()) {
-    work = shareOnBorders(work, group.corners, group.from, calendar, mint, exists, null, marks);
+    work = yield* shareOnBorders(work, group.corners, group.from, calendar, mint, exists, null, marks);
   }
   const spots = sortSpots(placements);
   const region = new BoxBuilder();

@@ -74,8 +74,8 @@ export function newlyPlacedVertices(
  *
  * どこにも入らなければ `histories` をそのまま返す。
  */
-export function shareOnBorders<T extends readonly FeatureHistory[]>(
-  histories: T,
+export function* shareOnBorders(
+  histories: readonly FeatureHistory[],
   placed: ReadonlyMap<VertexId, ReadonlySet<FeatureId>>,
   at: TimePoint,
   calendar: Calendar,
@@ -83,7 +83,7 @@ export function shareOnBorders<T extends readonly FeatureHistory[]>(
   exists: ExistsDuring = existsDuring(histories, calendar),
   until: TimePoint | null = null,
   marks: readonly SnapMark[] = [],
-): T | readonly FeatureHistory[] {
+): Generator<void, readonly FeatureHistory[], void> {
   if (placed.size === 0) return histories;
   const positions = placementsOf(histories, new Set(placed.keys()), at, calendar, exists);
   const { changes: moves, tracks } = movements(histories, positions, marks, at, calendar);
@@ -126,12 +126,14 @@ export function shareOnBorders<T extends readonly FeatureHistory[]>(
       if (aligned) batches.set(history.featureId, aligned);
     }
   }
-  let work: readonly FeatureHistory[] = histories;
+  let work = histories;
   for (const { start, end, vertices } of groups.values()) {
+    yield;
     work = shareGroup(work, vertices, start, calendar, mint, exists, end, (id) => !batches.has(id));
   }
   for (const [owner, aligned] of batches) {
     for (const { start, end, vertices } of aligned) {
+      yield;
       work = shareGroup(work, vertices, start, calendar, mint, exists, end, (id) => id === owner);
     }
   }

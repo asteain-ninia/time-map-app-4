@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { newlyCited, shareResolvedCorners } from '../domain/editing/connect-new-borders';
 import { existsDuring, shareOnBorders } from '../domain/editing/share-on-borders';
+import { finishProcessSteps } from '../domain/finish-steps';
 import { asVertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 
@@ -21,7 +22,7 @@ const touching = (lat: number, lon = 12): readonly Pt[] => [['a1', 0, 0], ['p', 
 const share = (histories: readonly FeatureHistory[], placed = ['p']): readonly FeatureHistory[] => {
   const holders = newlyCited([], histories);
   const sources = new Map(placed.map(asVertexId).map((id) => [id, holders.get(id)!]));
-  return shareOnBorders(histories, sources, Y(1000), calendar, () => asVertexId('x'));
+  return finishProcessSteps(shareOnBorders(histories, sources, Y(1000), calendar, () => asVertexId('x')));
 };
 const ringsOf = (histories: readonly FeatureHistory[], i: number): readonly (readonly string[])[] =>
   histories[i]!.series.entries.map(({ anchor }) => {
@@ -37,8 +38,8 @@ describe('置いた頂点を隣の境へ入れる', () => {
     const histories = [a, b];
     const move = { at: Y(1500), from: asVertexId('p'), to: asVertexId('q') };
     const marks = [kind === '番号変更' ? { ...move, trackedBefore: null } : move];
-    const after = shareResolvedCorners(histories, newlyCited([b], histories), Y(1000), calendar,
-      () => asVertexId('x'), existsDuring(histories, calendar), marks);
+    const after = finishProcessSteps(shareResolvedCorners(histories, newlyCited([b], histories), Y(1000), calendar,
+      () => asVertexId('x'), existsDuring(histories, calendar), marks));
     const entries = after[1]!.series.entries;
     expect(entries.map((e) => e.start.year)).toEqual([0, 1000, 1500]);
     expect(ringsOf(after, 1)[1]).toEqual(['b1', 'b2', 'b3', 'b4', 'p']);
@@ -51,7 +52,7 @@ describe('置いた頂点を隣の境へ入れる', () => {
     const n = hist('N', [rec('N', 1000, [['p', 12, 2], ['n1', 13, 0], ['n2', 13, 4]]), rec('N', 1500, neighbour(32))]);
     const b = hist('B', [rec('B', 1000, B.map(([v, x, y]) => [v, x + 20, y]))]);
     const histories = [a, n, b];
-    const after = shareResolvedCorners(histories, newlyCited([n, b], histories), Y(1000), calendar, () => asVertexId('x'), existsDuring(histories, calendar));
+    const after = finishProcessSteps(shareResolvedCorners(histories, newlyCited([n, b], histories), Y(1000), calendar, () => asVertexId('x'), existsDuring(histories, calendar)));
     expect(after[2]).toEqual(b);
   });
 
