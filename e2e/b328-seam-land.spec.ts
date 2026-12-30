@@ -11,8 +11,9 @@ import { createShape, createTerritoryRing } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
+import { KNIFE_STRINGS } from '../src/ui/knife/strings';
 import { LONGITUDE_SHIFT_TEXT } from '../src/ui/map/strings';
-import { launchApp,jumpToYear,loadProject,worldToClient } from './helpers';
+import { launchApp,jumpToYear,loadProject,worldToClient,enterEditMode,armToolUnselected } from './helpers';
 
 type LonLat = readonly [number, number];
 const box = (w:number,s:number,e:number,n:number):readonly LonLat[] => [[w,s],[e,s],[e,n],[w,n]];
@@ -77,4 +78,31 @@ for(const same of [true,false])test(`B328: 日付変更線の両側が${same?'�
   }
   await page.getByTestId('map-canvas-mount').locator('canvas').first().screenshot({path:test.info().outputPath('seam.png')});
  } finally {await app.close();}
+});
+
+// 表示を一片につないでも、二片の記録を切る処理の案内は消えない。
+test('B328: 同じ国の継ぎ目をまたぐ分割は記録の二片の案内を残す', async () => {
+ const file=fixture(true), {app,page}=await launchApp();
+ try {
+  expect(await loadProject(page,file)).toBe('loaded');
+  await jumpToYear(page,1000);
+  await page.getByRole('button',{name:LONGITUDE_SHIFT_TEXT.presetPacific,exact:true}).click();
+  const grid=page.getByTestId('grid-toggle');
+  if(await grid.getAttribute('aria-pressed')==='true')await grid.click();
+  await expect.poll(()=>bothPainted(page)).toBe(true);
+  await expect.poll(()=>redBoundary(page)).toBe(false);
+  await enterEditMode(page);
+  await armToolUnselected(page,'edit.knife');
+  const click=async(lon:number,lat:number)=>{const p=await worldToClient(page,{lon,lat});await page.mouse.click(p.x,p.y);};
+  await click(165,-10);
+  await expect(page.getByTestId('app-active-feature')).toHaveText('A');
+  await expect(page.getByTestId('option-bar-next-step')).toContainText(KNIFE_STRINGS.twoPiecesShort(KNIFE_STRINGS.twoPiecesReasonExclave));
+  await click(143,10); await click(217,10);
+  await expect(page.getByTestId('knife-cut-count')).toHaveText('2');
+  await page.getByTestId('knife-confirm-cut').click();
+  await expect(page.getByTestId('knife-inheritor-dialog')).toBeVisible();
+  await expect(page.getByTestId('knife-two-pieces-note')).toHaveText(KNIFE_STRINGS.twoPiecesNote(KNIFE_STRINGS.twoPiecesReasonExclave));
+  await expect(page.locator('[data-testid^="knife-choose-"]')).toHaveCount(2);
+  await page.screenshot({path:test.info().outputPath('seam-knife-note.png')});
+ } finally { await app.close(); }
 });

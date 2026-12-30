@@ -4,7 +4,7 @@ import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { LONGITUDE_PERIOD } from '../geo/seam';
 import { normalizedWorldArea } from './world-area-ops';
 import { sameWorldLand, worldAreaOfPlanar } from './world-land';
-import { circlingCoast, developedRing, isReadableRing, WORLD_RING_KIND, type WorldArea, type WorldPiece } from './world-ring';
+import { circlingCoast, developedRing, isReadableRing, WORLD_RING_KIND, type WorldArea, type WorldPiece, type WorldRing } from './world-ring';
 
 interface SeamSide {
   readonly south: number;
@@ -16,13 +16,17 @@ interface SeamSide {
 const onSeam = (lon: number): boolean =>
   lon === 180 + Math.round((lon - 180) / LONGITUDE_PERIOD) * LONGITUDE_PERIOD;
 
+// 展開する前に使える必要条件だけ。点で接するだけの輪も、この辺がなければつながない。
+const hasSeamEdge = (ring: GeoRing): boolean =>
+  ring.some((a, i) => onSeam(a.lon) && onSeam(ring[(i + 1) % ring.length]!.lon));
+
 /** 正の長さを持つ経線の辺。その両側のうち、土地がある方で分ける。穴では向きを逆に読む。 */
 function seamSides(area: WorldArea): readonly [SeamSide[], SeamSide[]] {
   const sides: [SeamSide[], SeamSide[]] = [[], []];
   area.forEach(({ outer, holes }, p) => [outer, ...holes].forEach((world, r) => {
     // ほとんどの輪は日付変更線の上に辺を持たないので、展開して回る向きを求める必要がない。
     const ring = world.points;
-    if (!ring.some((a, i) => onSeam(a.lon) && onSeam(ring[(i + 1) % ring.length]!.lon))) return;
+    if (!hasSeamEdge(ring)) return;
     if (!isReadableRing(world)) return;
     const hole = r !== 0;
     if (world.kind === WORLD_RING_KIND.Circling) {
@@ -51,7 +55,11 @@ function append(ring: GeoRing, landOnLeft: boolean, closed: boolean, piece: numb
  * 同じ土地の東西の端が正の長さで接するときだけ、接する片の組を世界の集合演算で一つにつなぐ。
  * 別の地物の輪や、離れている飛び地には触らない。形が読めないか、元の土地と同じことを確認できなければ元のまま。
  */
-export const joinDisplaySeams = (area: GeoMultiPolygon): WorldArea | undefined => joinWorldDisplaySeams(worldAreaOfPlanar(area));
+export function joinDisplaySeams(area: GeoMultiPolygon): WorldArea | undefined {
+  // ほとんどの普通の地物は日付変更線に辺を持たない。世界面を作る前の必要条件は seamSides と同じ。
+  if (!area.some((piece) => piece.some(hasSeamEdge))) return undefined;
+  return joinWorldDisplaySeams(worldAreaOfPlanar(area));
+}
 
 /** 一周の輪を持つ面の普通の飛び地にも同じ決まりを使う。 */
 export function joinWorldDisplaySeams(original: WorldArea): WorldArea | undefined {
@@ -98,7 +106,7 @@ export function joinWorldDisplaySeams(original: WorldArea): WorldArea | undefine
       continue;
     }
     const sum = normalizedWorldArea(group);
-    if (!sum.ok || !sameWorldLand(group, sum.area)) {
+    if (!sum.ok || sum.area.some(({ outer }) => widerThanTurn(outer)) || !sameWorldLand(group, sum.area)) {
       joined.push(group);
       continue;
     }
@@ -106,4 +114,16 @@ export function joinWorldDisplaySeams(original: WorldArea): WorldArea | undefine
     changed = true;
   }
   return changed ? joined.flat() : undefined;
+}
+
+/** 一周より長く巻く普通の輪では、表示の位置合わせが穴を別の周へ寄せることがある。元の片ならその問題を増やさない。 */
+function widerThanTurn(ring: WorldRing): boolean {
+  if (ring.kind === WORLD_RING_KIND.Circling) return false;
+  if (!isReadableRing(ring)) return true;
+  let west = Infinity, east = -Infinity;
+  for (const { lon } of developedRing(ring)) {
+    west = Math.min(west, lon);
+    east = Math.max(east, lon);
+  }
+  return east - west > LONGITUDE_PERIOD;
 }

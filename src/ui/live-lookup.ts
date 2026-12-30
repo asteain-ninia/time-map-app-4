@@ -33,11 +33,8 @@ import type { WorldCoordinate } from '../domain/coordinate';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import { multiPolygonBBox, type BBox } from '../domain/spatial/bbox';
 import { SpatialIndex, type IndexEntry } from '../domain/spatial/rtree';
-import { shapeCirclesWorld } from '../domain/ring';
-import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
-import { drawnPlanarWithSeams } from '../domain/world-ring/feature-world-area';
-import { joinWorldDisplaySeams } from '../domain/world-ring/join-display-seams';
-import { isReadableRing, locateInWorldArea, oneTurnRings, type WorldArea } from '../domain/world-ring/world-ring';
+import { resolveDrawnLeafArea } from '../domain/world-ring/feature-world-area';
+import { locateInWorldArea, oneTurnRings, type WorldArea } from '../domain/world-ring/world-ring';
 import type { TargetShape } from '../render/reaffiliation-batch';
 
 /** The active calendar (gregorian — matches the rest of the composite). */
@@ -186,7 +183,7 @@ const LEAF_BROAD_PHASE_EPS = 1e-9;
  *
  * `resolveLeafShape` は保存された経度をそのまま返すので、日付変更線をまたぐ地物は `[179.6, 180.2, -179.9]` のように飛ぶ。
  * そのまま `pointInPolygon` に渡すと、見えている形と違う多角形を調べてしまう。描画（`resolve-display-shapes` の
- * `unwrapShape`）と同じ `alignMultiPolygon` で直し、当たり判定と、道具の対象の強調（`leafShapeAt`）の両方で使う
+ * `unwrapShape`）と同じ `alignMultiPolygon` で直し、記録の片数や範囲の測定で使う
  * （教訓 5.29 / 5.30）。
  */
 function resolveAlignedLeafShape(
@@ -204,20 +201,19 @@ const alignPieces = (resolved: GeoMultiPolygon): GeoMultiPolygon =>
 
 /** 面を当たり判定に掛ける形へ解く。頂点が欠けた面と、輪郭を読めない面は undefined。 */
 function leafBodyOf({ id, shape }: LeafFeature, vertices: VertexStore): LeafBody | undefined {
-  if (shapeCirclesWorld(shape)) {
-    const world = readableWorldArea(shape, vertices);
-    return world && { featureId: id, world: joinWorldDisplaySeams(world) ?? world };
-  }
-  const resolved = resolveLeafShape(shape, vertices);
-  if (resolved === undefined) return undefined;
-  const drawn = drawnPlanarWithSeams(resolved);
-  return drawn.kind === 'world' ? { featureId: id, world: drawn.area } : { featureId: id, shape: alignPieces(drawn.area) };
+  const drawn = resolveDrawnLeafArea(shape, vertices);
+  if (drawn === undefined) return undefined;
+  return drawn.kind === 'world' ? { featureId: id, world: drawn.area } : { featureId: id, shape: alignedDisplay(drawn.area) };
 }
 
-/** 世界を一周する輪郭を持つ面の土地。読めない輪があれば undefined。 */
-function readableWorldArea(shape: LeafFeature['shape'], vertices: VertexStore): WorldArea | undefined {
-  const world = resolveWorldArea(shape, vertices);
-  return world?.every(({ outer, holes }) => [outer, ...holes].every(isReadableRing)) === true ? world : undefined;
+// 同じ表示用の面を指す当たり判定と強調表示では、経度の位置合わせも繰り返さない。
+const alignedDisplays = new WeakMap<GeoMultiPolygon, GeoMultiPolygon>();
+function alignedDisplay(area: GeoMultiPolygon): GeoMultiPolygon {
+  const known = alignedDisplays.get(area);
+  if (known !== undefined) return known;
+  const aligned = alignPieces(area);
+  alignedDisplays.set(area, aligned);
+  return aligned;
 }
 
 /** 索引に入れる外接矩形。一周する面は、どの経度でも候補にする。 */
@@ -488,10 +484,9 @@ export function foldToCanonicalTurn(point: WorldCoordinate): WorldCoordinate {
 }
 
 /**
- * `time` の末端地物 `featureId` の形を、道具の対象の強調のために返す（{@link leafTargetShapeAt} から使う）。居ないか、末端で
- * なければ undefined。
+ * `time` の末端地物 `featureId` の記録の形を返す。居ないか、末端でなければ undefined。
  *
- * 記録の輪の図形を {@link resolveAlignedLeafShape} で連続した経度に直す（技術方針 R3）。直さないと、日付変更線をまたぐ
+ * 記録の輪の図形を {@link resolveAlignedLeafShape} で連続した経度に直す（技術方針 R3）。直さないと、日付変更線をまたぐ面を
  * 地図のほぼ全幅に広がると誤って読む。範囲の測定用の記録の輪であり、対象の強調には {@link leafTargetShapeAt} の
  * 表示の形を使う。
  */

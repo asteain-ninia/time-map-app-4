@@ -1,7 +1,7 @@
 // 世界を一周する輪を持つ地物の、地図に描く面。
 //
 // 一周の輪は平らな多角形では書けないので、`hierarchy/resolve-shape.ts` の `resolveFeatureArea` は `world-circling` で
-// 断る。描画・当たり判定・範囲・面積は {@link resolveDrawnArea} を通り、断られた地物だけをここで計算し直す。集約地物は、
+// 断る。描画・当たり判定・範囲は {@link resolveDrawnArea}、面積は継ぎ目をつなぐ前の {@link resolveMeasuredArea} を通る。集約地物は、
 // 下にある形の全部の和になる。
 
 import { FEATURE_KIND } from '../feature';
@@ -9,17 +9,19 @@ import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { commonLonFrame, foldedCoordinate, ringLonExtentCenter, unwrapRingClosed } from '../geo/seam';
 import { BOOLEAN_OP } from '../geometry/boolean-ops';
 import type { GeoMultiPolygon } from '../geometry/types';
-import { descendantIds, type Forest } from '../hierarchy/forest';
+import { descendantIds, directChildIds, type Forest } from '../hierarchy/forest';
 import {
   mergePairwise,
   resolveFeatureArea,
+  resolveLeafShape,
   SHAPE_RESOLUTION_FAILURE,
   unionAreasPairwise,
   type AreaUnionMemo,
   type ShapeResolutionFailure,
 } from '../hierarchy/resolve-shape';
-import type { FeatureId } from '../ids';
-import type { VertexStore } from '../vertex';
+import type { FeatureId, VertexId } from '../ids';
+import { shapeCirclesWorld, type Shape } from '../ring';
+import { getVertex, type Vertex, type VertexStore } from '../vertex';
 import { resolveWorldArea } from './recorded-shape';
 import { joinDisplaySeams, joinWorldDisplaySeams } from './join-display-seams';
 import { combineWorldAreas, normalizedWorldArea } from './world-area-ops';
@@ -127,30 +129,138 @@ export type DrawnArea =
   | { readonly kind: 'world'; readonly area: WorldArea }
   | { readonly kind: 'failed'; readonly reason: ShapeResolutionFailure };
 
-/**
- * 面情報の、地図に描く土地。描画・当たり判定・名前の位置・範囲・面積は、どの形を使うかをこの 1 本で決める。
- *
- * 平面の和 `resolveFeatureArea` が一周の輪を理由に断った地物と、普通の輪の下位領域だけで世界を一周する集約地物
- * （{@link circlingSum}）は `world` になる。ほかは、平面の和をそのまま返す。
+type ReadableDrawnArea = Exclude<DrawnArea, { kind: 'failed' }>;
+
+/** 頂点表が年ごとに作り直されても、形と、引いている全頂点の参照が同じなら表示用の形を再利用できる。
+ * 形だけで覚えると、頂点の移動で古い回答が残る。頂点表全体は保持しない。
+ */
+interface LeafDrawnEntry {
+  readonly ids: readonly VertexId[];
+  readonly refs: readonly (Vertex | undefined)[];
+  readonly drawn: ReadableDrawnArea | undefined;
+  readonly vertexCount: number;
+}
+
+// 履歴の錨は形の参照を長く持つ。弱参照だけに任せると、訪れた錨の分だけ表示用の形が増える。
+// 5,000 地物の規模を一度に保持しつつ、頂点の多い面で記憶量が無制限にならないようにする。
+const DRAWN_LEAF_KEEP = 6000;
+const DRAWN_VERTEX_KEEP = 1_000_000;
+
+function drawnVertexCount(drawn: ReadableDrawnArea | undefined): number {
+  if (drawn === undefined) return 0;
+  return drawn.kind === 'planar'
+    ? drawn.area.reduce((n, piece) => n + piece.reduce((sum, ring) => sum + ring.length, 0), 0)
+    : drawn.area.reduce((n, { outer, holes }) => n + outer.points.length + holes.reduce((sum, hole) => sum + hole.points.length, 0), 0);
+}
+
+/** 末端の表示用の形を、件数と元・結果の輪の頂点数の合計の両方で制限して覚える。 */
+export class DrawnLeafCache {
+  private readonly entries = new Map<Shape, LeafDrawnEntry>();
+  private vertexCount = 0;
+
+  constructor(
+    private readonly maxEntries = DRAWN_LEAF_KEEP,
+    private readonly maxVertices = DRAWN_VERTEX_KEEP,
+  ) {}
+
+  resolve(shape: Shape, store: VertexStore): ReadableDrawnArea | undefined {
+    const known = this.entries.get(shape);
+    if (known !== undefined && known.ids.every((id, i) => getVertex(store, id) === known.refs[i])) {
+      // 使用順の最後へ送る。
+      this.entries.delete(shape);
+      this.entries.set(shape, known);
+      return known.drawn;
+    }
+    if (known !== undefined) this.drop(shape, known);
+    const ids = known?.ids ?? [...new Set(shape.rings.flatMap((ring) => ring.vertexIds))];
+    const refs = ids.map((id) => getVertex(store, id));
+    let drawn: ReadableDrawnArea | undefined;
+    if (shapeCirclesWorld(shape)) {
+      const world = resolveWorldArea(shape, store);
+      if (world !== undefined && world.length > 0 && isReadable(world)) drawn = { kind: 'world', area: worldWithSeams(world) };
+    } else {
+      const planar = resolveLeafShape(shape, store);
+      if (planar !== undefined) drawn = drawnPlanarWithSeams(planar);
+    }
+    const vertexCount = shape.rings.reduce((n, ring) => n + ring.vertexIds.length, 0) + drawnVertexCount(drawn);
+    // 単独で枠を超える形は、答えを返すが覚えない。ほかの面の記憶を追い出さない。
+    if (vertexCount > this.maxVertices || this.maxEntries <= 0) return drawn;
+    this.entries.set(shape, { ids, refs, drawn, vertexCount });
+    this.vertexCount += vertexCount;
+    for (const [oldShape, old] of this.entries) {
+      if (this.entries.size <= this.maxEntries && this.vertexCount <= this.maxVertices) break;
+      this.drop(oldShape, old);
+    }
+    return drawn;
+  }
+
+  private drop(shape: Shape, entry: LeafDrawnEntry): void {
+    this.entries.delete(shape);
+    this.vertexCount -= entry.vertexCount;
+  }
+}
+const drawnLeaves = new DrawnLeafCache();
+
+/** 末端の記録の形を表示用に解く。描画・当たり判定・道具の強調表示は同じ継ぎ目の答えを使う。 */
+export function resolveDrawnLeafArea(shape: Shape, store: VertexStore): ReadableDrawnArea | undefined {
+  return drawnLeaves.resolve(shape, store);
+}
+
+/** 面情報の地図に描く土地。世界を一周する面は `world`、ほかは同じ土地の日付変更線をつなぐ。
+ * 末端の形は {@link resolveDrawnLeafArea} と共通にし、下位領域を持つ地物は従来の和で解く。
  */
 export function resolveDrawnArea(forest: Forest, store: VertexStore, featureId: FeatureId, memo?: AreaUnionMemo): DrawnArea {
+  const feature = forest.byId.get(featureId);
+  if (feature?.kind === FEATURE_KIND.Leaf && directChildIds(forest, featureId).length === 0) {
+    const drawn = resolveDrawnLeafArea(feature.shape, store);
+    if (drawn !== undefined) return drawn;
+    return { kind: 'failed', reason: {
+      kind: shapeCirclesWorld(feature.shape) ? SHAPE_RESOLUTION_FAILURE.WorldCircling : SHAPE_RESOLUTION_FAILURE.MissingVertex,
+      featureId,
+    } };
+  }
+  return resolveArea(forest, store, featureId, memo, true);
+}
+
+/** 面積を測るための形。B328 の描画上のつなぎ直しをせず、従来の記録の輪・下位領域の和を返す。 */
+export function resolveMeasuredArea(forest: Forest, store: VertexStore, featureId: FeatureId, memo?: AreaUnionMemo): DrawnArea {
+  return resolveArea(forest, store, featureId, memo, false);
+}
+
+function resolveArea(
+  forest: Forest, store: VertexStore, featureId: FeatureId, memo: AreaUnionMemo | undefined, join: boolean,
+): DrawnArea {
   const planar = resolveFeatureArea(forest, store, featureId, memo);
   let world: WorldArea | undefined;
   if (planar.status === 'failed') {
     if (planar.reason.kind === SHAPE_RESOLUTION_FAILURE.WorldCircling) world = resolveFeatureWorldArea(forest, store, featureId, memo);
-    return world === undefined ? { kind: 'failed', reason: planar.reason } : { kind: 'world', area: joinWorldDisplaySeams(world) ?? world };
+    return world === undefined ? { kind: 'failed', reason: planar.reason } : { kind: 'world', area: join ? worldWithSeams(world) : world };
   }
   if (forest.byId.get(featureId)?.kind === FEATURE_KIND.Aggregate) world = circlingSum(forest, store, featureId, planar.area);
   if (world !== undefined) return { kind: 'world', area: world };
-  // B328: 末端地物でも、日付変更線で切っただけの面の両側を描画上でつなぐ。国の実際の境は残す。
-  return drawnPlanarWithSeams(planar.area);
+  return join ? drawnPlanarWithSeams(planar.area) : { kind: 'planar', area: planar.area };
+}
+
+/** 集約の和や記録の一周する面も、不変の形を再利用できるときはつなぎ直さない。 */
+const drawnPlanars = new WeakMap<GeoMultiPolygon, ReadableDrawnArea>();
+const drawnWorlds = new WeakMap<WorldArea, WorldArea>();
+function worldWithSeams(area: WorldArea): WorldArea {
+  const known = drawnWorlds.get(area);
+  if (known !== undefined) return known;
+  const drawn = joinWorldDisplaySeams(area) ?? area;
+  drawnWorlds.set(area, drawn);
+  return drawn;
 }
 
 /** 普通の輪の表示用の形。同じ土地の日付変更線をつなぐ。末端の道具の対象・強調表示もこの答えを使う。 */
-export function drawnPlanarWithSeams(area: GeoMultiPolygon): Exclude<DrawnArea, { kind: 'failed' }> {
+export function drawnPlanarWithSeams(area: GeoMultiPolygon): ReadableDrawnArea {
+  const known = drawnPlanars.get(area);
+  if (known !== undefined) return known;
   const joined = joinDisplaySeams(area);
-  if (joined !== undefined) return isCircling(joined) ? { kind: 'world', area: joined } : { kind: 'planar', area: planarOf(joined) };
-  return { kind: 'planar', area };
+  const drawn: ReadableDrawnArea = joined === undefined ? { kind: 'planar', area }
+    : isCircling(joined) ? { kind: 'world', area: joined } : { kind: 'planar', area: planarOf(joined) };
+  drawnPlanars.set(area, drawn);
+  return drawn;
 }
 
 /**
