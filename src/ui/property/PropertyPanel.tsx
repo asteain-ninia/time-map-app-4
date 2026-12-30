@@ -60,15 +60,15 @@
 import { displayedIntervals } from '../../domain/hierarchy/sole-direct-domain';
 import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 import { DISABLE_REASON_MESSAGE } from '../../domain/context-menu/items';
-import { END_HERE_DISABLE_REASON } from './interval-edit';
+import { buildSetEndIntent, END_HERE_DISABLE_REASON } from './interval-edit';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import { resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
+import { hasGapAfter, resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { PaletteThemeId } from '../../domain/coloring';
-import type { Feature } from '../../domain/feature';
+import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import type { OriginEvent } from '../../domain/feature-origin';
 import { stringTupleKey, type AnchorId, type FeatureId } from '../../domain/ids';
 import type { VertexOwnerLookup } from '../../domain/selection';
@@ -1066,6 +1066,21 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     [anchorIntervalDispatch],
   );
 
+  // 終了年を変えずに、下位領域も終了するかを選ぶ操作。確認の画面は［保存］と同じ。
+  const chooseEndChildren = useMemo((): (() => void) | undefined => {
+    const entries = ownSeries?.entries ?? [];
+    const i = entries.findIndex((entry) => entry.anchor.id === effectiveAnchorId);
+    const entry = entries[i];
+    if (anchorIntervalDispatch === undefined || targetFeatureId === null || entry === undefined || entry.end === null) return undefined;
+    if (i < entries.length - 1 && !hasGapAfter(entries, i, calendar)) return undefined;
+    if (!entry.anchor.snapshot.features.some((f) => f.id === targetFeatureId && f.kind === FEATURE_KIND.Aggregate)) return undefined;
+    const intent = buildSetEndIntent(targetFeatureId, entry.anchor.id, entry.end);
+    return () => {
+      setMessage(null);
+      anchorIntervalDispatch.dispatchPropertySave([intent], { onRefused: setMessage });
+    };
+  }, [anchorIntervalDispatch, ownSeries, effectiveAnchorId, targetFeatureId, calendar]);
+
   // 教訓 5.13 / K-6: 権限の判定は `permissions.ts` の canEdit(mode) **1 本** に寄せる。
   const editingAllowed = canEdit(mode);
   const editable = decision.editable && editingAllowed;
@@ -1241,6 +1256,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 onDraftChange: changeInterval,
                 onDeleteAnchor: handleDeleteAnchor,
                 onDeleteRefusal: showDeleteRefusal,
+                ...(chooseEndChildren === undefined ? {} : { onChooseEndChildren: chooseEndChildren }),
                 ...(props.onEditAnchorItems ? { onEditItems: props.onEditAnchorItems } : {}),
                 // 開始・終了の確定値が変わったら、この欄の履歴だけを捨てる。残すと、元に戻した年が Ctrl+Z で戻る。
                 textHistoryKey: `${textHistory.key} ${JSON.stringify(seed.baseline.interval)}`,

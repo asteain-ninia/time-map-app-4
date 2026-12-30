@@ -20,7 +20,7 @@ import { effectiveEnd, resolveAt } from '../domain/anchor-series';
 import type { TimeInterval } from '../domain/affiliation/series-intervals';
 import { displayedFeatureAt, existingFeaturesAt, existingRootSliceAt, verticesAt } from './live-lookup';
 import {
-  endedWithParentIntervals, existenceIndexOf, featuresWithOtherVertices, hasEndWithChildren, sliceVertexStore, type Slice,
+  endedWithParentDiff, endedWithParentIntervals, existenceIndexOf, featuresWithOtherVertices, hasEndWithChildren, sliceVertexStore, type Slice,
 } from '../domain/hierarchy/existence';
 import { buildForest } from '../domain/hierarchy/forest';
 import {
@@ -222,7 +222,8 @@ function laterSlices(
     // 末端地物に戻り（`changedFeatureIdsAt`）、その上位領域が後の年に重なることがある。
     for (const [anchor, span] of priorSpans) if (!kept.has(anchor)) reach.push(span);
   }
-  reach.push(...endedChanges(committed, result));
+  // 印や上位領域の記録だけを書き換えても、記録の変わらない下位領域がその年に現れる・居なくなる。
+  reach.push(...endedWithParentDiff(committed.histories, result.histories, calendar).flatMap((c) => [...c.ended, ...c.returned]));
   if (reach.length === 0) return [];
   const reached = intervalsTest(reach, calendar);
   const resultById = new Map(result.histories.map((h) => [h.featureId, h]));
@@ -230,21 +231,6 @@ function laterSlices(
   return distinctAnchorTimes([...result.histories, ...rewrittenPriors], calendar)
     .filter((t) => compareTime(t, time, calendar) > 0)
     .map((at) => ({ at, reached: reached(at) }));
-}
-
-/**
- * 上位領域と一緒に終わったままの区間（`hierarchy/existence.ts` の決まり 6）のうち、確定で変わった地物のもの。印や上位領域の
- * 記録だけを書き換えても、記録の変わらない下位領域がその年に現れる・居なくなる。
- */
-function endedChanges(committed: DomainRoot, result: DomainRoot): readonly TimeInterval[] {
-  if (committed.histories === result.histories) return [];
-  if (!hasEndWithChildren(committed.histories) && !hasEndWithChildren(result.histories)) return [];
-  const was = existenceIndexOf(committed.histories, calendar);
-  const now = existenceIndexOf(result.histories, calendar);
-  return [...new Set([...was.spansOf.keys(), ...now.spansOf.keys()])].flatMap((id) => {
-    const [a, b] = [endedWithParentIntervals(was, id), endedWithParentIntervals(now, id)];
-    return a.length === b.length && a.every((iv, i) => sameSpan(iv, b[i]!)) ? [] : [...a, ...b];
-  });
 }
 
 function sameSpan(a: TimeInterval, b: TimeInterval): boolean {

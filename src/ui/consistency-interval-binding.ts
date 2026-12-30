@@ -27,6 +27,7 @@ import {
   changeStart,
   deleteAnchor,
   effectiveEnd,
+  endsWithChildren,
   hasGapAfter,
   type AnchorSeries,
   type SeriesResult,
@@ -60,9 +61,10 @@ import {
   type CascadedEnd,
   type RestoredChild,
 } from '../domain/affiliation/interval-edit';
-import { splitSeriesAt, type TimeInterval } from '../domain/affiliation/series-intervals';
+import { changedHistoryIds, splitSeriesAt, type TimeInterval } from '../domain/affiliation/series-intervals';
+import { separateReturnedCorners } from '../domain/affiliation/returned-corners';
 import { endHereAt, setEndKeepingReturn } from '../domain/affiliation/dissolved-direct-domain';
-import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
+import { leafPeriodMint, type LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { existenceDiff, existenceIntervals } from '../domain/hierarchy/existence';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
@@ -121,7 +123,7 @@ const INTERVAL_COMMIT_KIND = defineCommandKind('u44-interval-commit');
 // command recorded as ONE undo unit whose CommandResult drives selection re-resolution.
 
 /**
- * 開始・終了を **今と同じ値に設定し直す**編集か（バグ狩り 2026-11-08-5 の 1-2）。すでに継続中の錨で
+ * 開始・終了を **今と同じ値に設定し直す**編集か（終了は、下位領域も一緒に終わらせるかも同じとき）（バグ狩り 2026-11-08-5 の 1-2）。すでに継続中の錨で
  * 終了を外す操作や、開始を同じ年に設定し直す操作が該当する。状態が変わらない操作を取り消し履歴に
  * 積まず、未保存の印も付けない（教訓 5.24。素性欄の保存における `isNoOpEdit` と同じチェック）。錨が
  * 見つからなければ false を返す（組み立て処理が `anchorNotFound` で拒否する）。
@@ -133,7 +135,8 @@ function intervalIntentChangesNothing(root: DomainRoot, intent: AnchorIntervalEd
     ?.series.entries.find((e) => e.anchor.id === intent.anchorId);
   if (entry === undefined) return false;
   return intent.op === ANCHOR_INTERVAL_OP.SetEnd
-    ? sameTimePoint(entry.end, intent.newEnd)
+    ? sameTimePoint(entry.end, intent.newEnd) &&
+      (intent.newEnd === null || endsWithChildren(entry.end) === (intent.endsWithChildren ?? endsWithChildren(entry.end)))
     : sameTimePoint(entry.start, intent.newStart);
 }
 
@@ -167,9 +170,9 @@ function runIntervalOp(
     case ANCHOR_INTERVAL_OP.ChangeStart:
       return changeStart(series, anchorId, intent.newStart, calendar);
     case ANCHOR_INTERVAL_OP.SetEnd:
-      return setEndKeepingReturn(root.histories, series, intent.featureId, anchorId, intent.newEnd, calendar);
+      return setEndKeepingReturn(root.histories, series, intent.featureId, anchorId, intent.newEnd, calendar, intent.endsWithChildren);
     case ANCHOR_INTERVAL_OP.EndHere:
-      return endHereAt(root.histories, series, intent.featureId, anchorId, intent.at, calendar);
+      return endHereAt(root.histories, series, intent.featureId, anchorId, intent.at, calendar, intent.endsWithChildren);
     case ANCHOR_INTERVAL_OP.Delete:
     default:
       // 以前の三項の連鎖と同じく、知らない操作は錨を消す側へ落とす（型の上では起きない）。
@@ -189,7 +192,9 @@ function runSetEndWithRestoreChoice(
   series: AnchorSeries,
   intent: Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.SetEnd }>,
 ): SeriesResult {
-  const result = setEndKeepingReturn(root.histories, series, intent.featureId, intent.anchorId, intent.newEnd, calendar);
+  const result = setEndKeepingReturn(
+    root.histories, series, intent.featureId, intent.anchorId, intent.newEnd, calendar, intent.endsWithChildren,
+  );
   if (!result.ok || intent.restoreParentChoice !== RESTORE_PARENT_CHOICE.Later) return result;
   const entries = root.histories.find((h) => h.featureId === intent.featureId)?.series.entries;
   if (entries === undefined) return result;
@@ -311,7 +316,11 @@ function editIntervalState(
   }
   // 延びた期間の角を、隣の面情報と同じ頂点にする（B673）。空打ちも確定もこの 1 本を通る。
   const movedState: DomainRoot = { ...root, histories: edited.histories };
-  const shared = shareCornersInExtendedSpans(root.histories, edited.histories, root.snapMarks, calendar);
+  // 上位領域と一緒に終わったままだった下位領域が戻るなら、先に、隣と食い違う頂点を分ける。
+  const separated = separateReturnedCorners(
+    root.histories, edited.histories, calendar, () => leafPeriodMint(edited.histories, collectRawIds(root)),
+  );
+  const shared = shareCornersInExtendedSpans(root.histories, separated, root.snapMarks, calendar);
   const written: DomainRoot =
     shared.histories === edited.histories
       ? movedState
@@ -343,7 +352,7 @@ function editIntervalState(
     ok: true,
     finalState,
     movedState,
-    touched: [intent.featureId, ...edited.promoted, ...edited.restored.map((r) => r.featureId), ...edited.landRewritten],
+    touched: [intent.featureId, ...edited.promoted, ...edited.restored.map((r) => r.featureId), ...edited.landRewritten, ...changedHistoryIds(edited.histories, separated)],
     promoted: edited.promoted,
     cascaded: edited.cascaded,
     restored: edited.restored,

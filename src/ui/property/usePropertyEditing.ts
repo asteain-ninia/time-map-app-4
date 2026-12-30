@@ -59,11 +59,15 @@ import { rejectionOfThrow } from '../rejection-of-throw';
 import { EditRefusedError } from './edit-refusal';
 import { removedAnchorChangesText } from './removed-anchor-changes';
 import { directDomainInputLines, directDomainInputsGroup } from './direct-domain-inputs-impact';
-import { promotedChildrenGroup, promotedChildrenLines } from './promoted-children-impact';
+import {
+  endChildrenChoices, endedTogetherLines, endsWithChildrenOf, promotedChildrenGroup, promotedChildrenLines, releasedDirectDomainLines,
+} from './promoted-children-impact';
+import { endsWithChildren } from '../../domain/anchor-series';
+import { endedTogether } from '../../domain/affiliation/children-left-top-level';
 import { PROPERTY_TEXT } from './messages';
 import { selectedPropertyTarget } from './live-selection-target';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
-import { featureDisplayName } from '../../domain/feature';
+import { FEATURE_KIND, featureDisplayName } from '../../domain/feature';
 import { propertyEditLabel } from './edit-label';
 import { anchorCreatedText, anchorIdStartingAt, propertySaveResultText } from './save-result';
 import type { CreatedAnchorSelection } from './contracts';
@@ -81,7 +85,7 @@ import { buildUnendConfirmation, extendedIntervalOf } from './unend-confirm';
 import { anchorDeleteOutcomeAcross } from './existence-status';
 import { createSessionStore } from '../state/store';
 import type { Calendar } from '../../domain/time/calendar';
-import type { ImpactConfirmDialogProps, ImpactGroup } from '../shell/ImpactConfirmDialog';
+import type { ImpactChoice, ImpactConfirmDialogProps, ImpactGroup } from '../shell/ImpactConfirmDialog';
 import type { StatusMessage, StatusMessageStore } from '../shell/status-message';
 import type { PropertyDraftStatusStore } from './draft-status';
 import { captureCurrentFor, type ConflictPending } from '../useConflictHandlers';
@@ -609,6 +613,54 @@ function unendQuestion(
   };
 }
 
+/**
+ * ［保存］で終了年を書くとき、下位領域を残すか、同じ年に終わらせるかの選択肢（B730）。どちらでも同じ結果なら null。
+ * `groupsOf` は、操作の結果から影響の一覧を作る。`stepsOf` は選んだ値で当てる操作（今の記録と変わらなければ null）。
+ */
+function endChildrenQuestion(
+  root: DomainRoot,
+  steps: readonly PropertySaveStep[],
+  calendar: Calendar,
+  groupsOf: (
+    applied: ReturnType<typeof editRecordSteps>, promotedLines: readonly string[], endedLines: readonly string[],
+  ) => readonly ImpactGroup[],
+): { readonly choices: ImpactChoice; readonly stepsOf: (choice?: string) => readonly PropertySaveStep[] | null } | null {
+  const endAt = steps.findIndex((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.SetEnd && s.newEnd !== null);
+  const step = steps[endAt];
+  if (step === undefined || !('op' in step)) return null;
+  const series = root.histories.find((h) => h.featureId === step.featureId)?.series;
+  if (series?.entries.some((e) => e.anchor.snapshot.features.some(
+    (f) => f.id === step.featureId && f.kind === FEATURE_KIND.Aggregate)) !== true) return null;
+  const trialOf = (marked: boolean) => {
+    const trial = steps.map((s, i) => (i === endAt ? { ...step, endsWithChildren: marked } : s));
+    const applied = editRecordSteps(root, trial);
+    const unchanged = !applied.ok && applied.reason.code === 'noChange';
+    return { trial, applied, unchanged, after: applied.ok ? applied.finalState : unchanged ? root : null };
+  };
+  const [apart, together] = [trialOf(false), trialOf(true)];
+  if (apart.after === null || together.after === null) return null;
+  const ended = endedTogether(apart.after.histories, together.after.histories, calendar);
+  if (ended.length === 0) return null;
+  // 今と同じ結果になるほうは、もう一方と比べて言う。
+  const base = apart.unchanged ? together.after : root;
+  const groups = [
+    groupsOf(apart.applied, [
+      ...promotedChildrenLines(base, apart.after, step.featureId, calendar),
+      ...releasedDirectDomainLines(base, apart.after, calendar),
+    ], []),
+    groupsOf(together.applied,
+      promotedChildrenLines(root, together.after, step.featureId, calendar), endedTogetherLines(root, ended, calendar)),
+  ] as const;
+  const marked = endsWithChildren(series.entries.find((e) => e.anchor.id === step.anchorId)?.end ?? null);
+  return {
+    choices: endChildrenChoices(marked, (withChildren) => groups[withChildren ? 1 : 0]),
+    stepsOf: (choice) => {
+      const chosen = endsWithChildrenOf(choice) === true ? together : apart;
+      return chosen.unchanged ? null : chosen.trial;
+    },
+  };
+}
+
 /** `steps[k]` を当てる直前の根。手前の操作が断られるなら、その理由。 */
 function rootBeforeStep(
   root: DomainRoot,
@@ -921,21 +973,29 @@ export function useAnchorIntervalDispatch({
         // 一連の操作 `applied` によってほかの地物に起きることの一覧。下位領域が最上位になる（B761）、ほかの集約地物が
         // 一部の年または全部の年に存在しなくなる（B374・B765）、直轄領に付けた名前などが消える（B380）といった影響を
         // 含む。拒否される保存については、確定処理が理由を返す。
-        const impactGroupsOf = (applied: ReturnType<typeof editRecordSteps>): readonly ImpactGroup[] => {
-          if (!applied.ok || !steps.some((s) => 'op' in s)) return [];
+        const impactGroupsOf = (
+          applied: ReturnType<typeof editRecordSteps>, promotedLines?: readonly string[], endedLines: readonly string[] = [],
+        ): readonly ImpactGroup[] => {
+          if (!applied.ok || !steps.some((s) => 'op' in s)) {
+            return promotedLines === undefined ? [] : [
+              promotedChildrenGroup(promotedLines),
+              { testId: 'cascaded', heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded, lines: endedLines },
+            ];
+          }
           const { featureId } = steps[0]!;
           const others = cascadedOthers(before.domain, applied.finalState, applied.cascaded, featureId, calendar);
           const lost = lostDirectDomainInputs(before.domain.histories, applied.finalState.histories, calendar);
           return [
-            promotedChildrenGroup(promotedChildrenLines(before.domain, applied.finalState, featureId, calendar)),
+            promotedChildrenGroup(promotedLines ?? promotedChildrenLines(before.domain, applied.finalState, featureId, calendar)),
             {
               testId: 'cascaded',
               heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
-              lines: cascadedImpactLines(cascadedImpactsOf(before.domain, others, calendar)),
+              lines: [...endedLines, ...cascadedImpactLines(cascadedImpactsOf(before.domain, others, calendar))],
             },
             directDomainInputsGroup(directDomainInputLines(before.domain, lost, calendar)),
           ];
         };
+        const endChildren = endChildrenQuestion(before.domain, steps, calendar, impactGroupsOf);
         // 終わりを外す・延ばす確認が要るなら、その操作の手前まで当てた根で材料を作り、ほかの地物に起きることも同じ
         // 確認で言う（1 回の［保存］で確認は 1 枚だけ。終わりの変更は 1 回の［保存］に 1 つ）。
         const endAt = steps.findIndex((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.SetEnd);
@@ -958,6 +1018,15 @@ export function useAnchorIntervalDispatch({
             const { view, approve } = question;
             const approved = (choice?: string): readonly PropertySaveStep[] =>
               steps.map((s, i) => (i === endAt ? approve(choice) : s));
+            // 所属を選ばせない確認なら、下位領域を残すか一緒に終わらせるかも同じ確認で選ばせる。
+            if (view.choices === undefined && endChildren !== null) {
+              const { choices, stepsOf } = endChildren;
+              ask(
+                { ...view, choices: { ...choices, options: choices.options.map((o) => ({ ...o, groups: [...view.groups, ...(o.groups ?? [])] })) } },
+                (choice) => { commitSteps(stepsOf(choice) ?? steps, afterAsking); },
+              );
+              return;
+            }
             const withImpact = (groups: readonly ImpactGroup[], choice?: string): readonly ImpactGroup[] =>
               [...groups, ...impactGroupsOf(editRecordSteps(before.domain, approved(choice)))];
             ask(
@@ -979,7 +1048,11 @@ export function useAnchorIntervalDispatch({
           }
         }
         const groups = impactGroupsOf(whole);
-        if (groups.some((g) => g.lines.length > 0)) {
+        if (endChildren === null && !whole.ok && whole.reason.code === 'noChange') {
+          handlers.onRefused(PROPERTY_STRINGS.endChildrenNoDifference);
+          return;
+        }
+        if (endChildren !== null || groups.some((g) => g.lines.length > 0)) {
           const { featureId } = steps[0]!;
           const target = featureByIdAt(before.domain, before.currentTime, featureId);
           ask(
@@ -989,11 +1062,20 @@ export function useAnchorIntervalDispatch({
                 target === undefined ? idToString(featureId) : featureDisplayName(target),
               ),
               groups,
+              ...(endChildren === null ? {} : { choices: endChildren.choices }),
               confirmLabel: PROPERTY_STRINGS.intervalSaveConfirm,
               cancelLabel: PROPERTY_STRINGS.impactCancel,
               note: PROPERTY_STRINGS.impactUndoNote,
             },
-            () => { commitSteps(steps, afterAsking, whole); },
+            (choice) => {
+              if (endChildren === null) {
+                commitSteps(steps, afterAsking, whole);
+                return;
+              }
+              // 終了年も選択も今と同じなら、取りやめと同じ。
+              const chosen = endChildren.stepsOf(choice);
+              if (chosen !== null) commitSteps(chosen, afterAsking);
+            },
           );
           return;
         }

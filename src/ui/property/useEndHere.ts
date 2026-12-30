@@ -10,7 +10,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { idToString, type FeatureId } from '../../domain/ids';
-import { featureDisplayName } from '../../domain/feature';
+import { FEATURE_KIND, featureDisplayName } from '../../domain/feature';
 import type { TimePoint } from '../../domain/time/time-point';
 import {
   endHereTargetOf,
@@ -25,7 +25,10 @@ import {
   type EndHereImpactView,
   buildEndHereImpactView,
 } from './index';
+import { endsWithChildren } from '../../domain/anchor-series';
+import { endedTogether } from '../../domain/affiliation/children-left-top-level';
 import { planEnding } from '../../domain/affiliation/interval-edit';
+import { endChildrenChoices, endedTogetherLines, endsWithChildrenOf } from './promoted-children-impact';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureByIdAt, recordedFeaturesAt } from '../live-lookup';
 import type { HostAnchorIntervalDispatch } from './usePropertyEditing';
@@ -79,8 +82,8 @@ export interface EndHereHost {
     readonly name: string;
     /** 押した瞬間に 1 度だけ数えた影響（板を開いているあいだ数え直さない）。 */
     readonly view: EndHereImpactView;
-    /** 影響を承認した後の続き（道具・右の欄の捨てる確認→確定。B385）。 */
-    readonly approve: () => void;
+    /** 影響を承認した後の続き（道具・右の欄の捨てる確認→確定。B385）。`choice` は選択肢で選んだ値。 */
+    readonly approve: (choice?: string) => void;
   } | null;
   readonly setPendingEndHere: Dispatch<SetStateAction<EndHereHost['pendingEndHere']>>;
   readonly endFeatureHere: (featureId: FeatureId, atOverride?: TimePoint) => void;
@@ -107,10 +110,14 @@ export function useEndHere({
    *
    * ここは終わりを打つ本体（板を通った後も、板を出さない地物も、ここ 1 本を通る）。
    * `at` は **押した瞬間の年**（板が出ているあいだに年が動くことは無いが、控えた値で打つ）。
+   * `withChildren` は、下位領域も同じ年に終わらせるか（聞いていなければ undefined）。
    * `discard` は、入力を破棄してよいと答えたときに渡る。記録したときだけ呼ぶ。戻り値は、呼んだ実行の中で記録まで済んだか。
    */
   const commitEndHere = useCallback(
-    (featureId: FeatureId, at: TimePoint, name: string, discardedDraft?: string, discard?: () => void): boolean => {
+    (
+      featureId: FeatureId, at: TimePoint, name: string, withChildren: boolean | undefined,
+      discardedDraft?: string, discard?: () => void,
+    ): boolean => {
       const s = store.getState();
       // 現在の年に有効な、この地物自身の錨。押す前の確認画面（`planEnding`）と同じ `resolveAt` で取得する（教訓 §
       // 5.44）。下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ため、終了はこの地物の錨にだけ記録し、
@@ -124,7 +131,11 @@ export function useEndHere({
       const entry = target.entry;
       // **黙らない**（手直し 3 回目 / 締め D）: より新しい年の歴史の錨で再び存在する・下位領域を
       // 全て失った集約地物が一緒に終わるときは、状態行でもそう言う。確定と同じ 1 本で数える。
-      const plan = planEnding(s.domain.histories, featureId, at, calendar);
+      const plan = planEnding(s.domain.histories, featureId, at, calendar, withChildren);
+      const apart = withChildren === true ? planEnding(s.domain.histories, featureId, at, calendar, false) : null;
+      const endedCount = plan === null || apart === null
+        ? 0
+        : endedTogether(apart.after, plan.after, calendar).filter((e) => !e.directDomain).length;
       // 一緒に終わった集約地物についての説明（終わる年・どの年にも存在しなくなるか・再び現れる年）は、押す前の
       // ダイアログと同じデータから生成する（バグ狩り hunt6 の F4 の審査）。
       const cascadedText = cascadedDoneStatus(cascadedImpactsOf(s.domain, plan?.cascaded ?? [], calendar), calendar);
@@ -136,6 +147,7 @@ export function useEndHere({
         store.getState().setActiveFeature(featureId);
         statusMessageStore.success(
           PROPERTY_STRINGS.endHereDone(name, formatTimePoint(at)) +
+            (endedCount === 0 ? '' : PROPERTY_STRINGS.endChildrenDone(endedCount)) +
             (plan?.reappearsAt == null ? '' : PROPERTY_STRINGS.endHereDoneReappears(formatTimePoint(plan.reappearsAt))) +
             cascadedText,
         );
@@ -146,7 +158,7 @@ export function useEndHere({
       // 重なりの解決で止まった場合（B131。終了するだけでは重なりは増えないので通常は起きない）、その画面の確定処理が
       // メッセージを表示する。
       return anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
-        buildEndHereIntent(featureId, entry.anchor.id, at),
+        buildEndHereIntent(featureId, entry.anchor.id, at, withChildren),
         {
           ...discardFollowUp(discard),
           onRecorded,
@@ -228,7 +240,7 @@ export function useEndHere({
       //
       // **下位領域を全て失う集約地物が一緒に終わるときも板を出す**（手直し 3 回目 / 締め D）。
       // 末端を終わらせるだけでも、別の地物（親）が変わるなら押す前に見せる。
-      const plan = planEnding(s.domain.histories, featureId, at, calendar);
+      const viewOf = (plan: ReturnType<typeof planEnding>, togetherLines: readonly string[] = []): EndHereImpactView | null => {
       const promoted = plan?.promoted ?? [];
       const cascaded = cascadedImpactsOf(s.domain, plan?.cascaded ?? [], calendar);
       const directDomainLines = directDomainInputLines(s.domain, plan?.lostDirectDomainInputs ?? [], calendar);
@@ -239,8 +251,8 @@ export function useEndHere({
       const removedAnchor = removed === null ? undefined : removedAnchorNotice(s.domain, featureId, removed, calendar);
       const targetHistoryRemoved = plan?.targetHistoryRemoved === true;
       if (!targetHistoryRemoved && reappearsAt === null && removedAnchor?.changes === undefined &&
-        [promoted, releasedDirectDomains, cascaded, directDomainLines, laterChildren].every((group) => group.length === 0)) {
-        return { name, view: null };
+        [promoted, releasedDirectDomains, cascaded, directDomainLines, laterChildren, togetherLines].every((group) => group.length === 0)) {
+        return null;
       }
       const nameThen = (id: FeatureId, when: TimePoint): string => {
         // 直轄領だけの国では、国を終了して初めて直轄領が別の面として現れる。
@@ -248,10 +260,9 @@ export function useEndHere({
         return feature !== undefined ? featureDisplayName(feature) : idToString(id);
       };
       const promotedNames = promoted.map((id) => nameThen(id, at));
-      return {
-        name,
-        view: buildEndHereImpactView({
+      return buildEndHereImpactView({
           targetName: name,
+          endedTogetherLines: togetherLines,
           targetHistoryRemoved,
           at,
           promotedCount: promoted.length,
@@ -265,8 +276,27 @@ export function useEndHere({
           // 終わらせる年にはまだ居ないこともあるので、下位領域になるはずだった年の名前で言う。
           laterChildren: laterChildren.map((c) => ({ name: nameThen(c.featureId, c.from), yearLabel: formatTimePoint(c.from) })),
           returningLaterChildCount: plan?.returningLaterChildCount ?? 0,
-        }),
+        });
       };
+      // 下位領域を残すか、同じ年に終わらせるかで結果が違うときは、確認で選ばせる（B730）。
+      const target = endHereTargetOf(s.domain, featureId, at, calendar);
+      const aggregate = target.kind === 'present' &&
+        target.entry.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Aggregate);
+      if (aggregate) {
+        const [apart, together] = [false, true].map((marked) => planEnding(s.domain.histories, featureId, at, calendar, marked));
+        const ended = apart == null || together == null ? [] : endedTogether(apart.after, together.after, calendar);
+        if (ended.length > 0) {
+          const views = [viewOf(apart!), viewOf(together!, endedTogetherLines(s.domain, ended, calendar))];
+          const view = views[0] ?? views[1]!;
+          return {
+            name,
+            view: { ...view, choices: endChildrenChoices(
+              endsWithChildren(target.entry.end), (marked) => views[marked ? 1 : 0]?.groups ?? [],
+            ) },
+          };
+        }
+      }
+      return { name, view: viewOf(planEnding(s.domain.histories, featureId, at, calendar)) };
     },
     [store, calendar],
   );
@@ -289,7 +319,8 @@ export function useEndHere({
       // B385 所有者の決まり: 影響の確認を先に出し、決めてから破棄の確認を行う。影響の確認で
       // キャンセルすれば、作成途中の図形も入力途中の内容も消えない。
       const { name, view } = prepareEndHere(featureId, at);
-      const proceed = (): void => {
+      const proceed = (choice?: string): void => {
+      const withChildren = endsWithChildrenOf(choice);
       // 捨てる確認を聞く前に断る（断る操作のために入力・描きかけを捨てさせない）。
       if (!recordsStillCurrent()) {
         onChanged();
@@ -309,7 +340,7 @@ export function useEndHere({
         if (heldTarget === null && !(displacedBySelection && isAddTool(live.activeTool))) return false;
         const target = endHereTargetOf(live.domain, featureId, at, calendar);
         if (target.kind === 'refused') return false;
-        const preview = previewAnchorIntervalForRoot(live.domain, buildEndHereIntent(featureId, target.entry.anchor.id, at));
+        const preview = previewAnchorIntervalForRoot(live.domain, buildEndHereIntent(featureId, target.entry.anchor.id, at, withChildren));
         if (!preview.ok) return false;
         // 以後の選択を見張る道具は、元の地物が残っていても下書きを手放す。
         if (displacedBySelection) return true;
@@ -330,7 +361,7 @@ export function useEndHere({
         return false;
       };
       const askProperty = (discardedDraft?: string): void => {
-        const commit = (discard?: () => void): boolean => commitEndHere(featureId, at, name, discardedDraft, discard);
+        const commit = (discard?: () => void): boolean => commitEndHere(featureId, at, name, withChildren, discardedDraft, discard);
         runEndHereGuarded(
           {
             // 一覧で別の行のメニューを開いても、入力中の内容は元の地物のままにし、終わらせる対象は

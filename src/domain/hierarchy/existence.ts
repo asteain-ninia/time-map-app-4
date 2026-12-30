@@ -681,6 +681,28 @@ export function endedWithParentIntervals(index: ExistenceIndex, id: FeatureId): 
   return ended.get(id) ?? NO_INTERVALS;
 }
 
+/** 編集の前後で変わった、上位領域と一緒に終わったままの区間。 */
+export interface EndedWithParentChange {
+  readonly featureId: FeatureId;
+  /** 新しく終わったままになった区間と、終わったままでなくなった区間。 */
+  readonly ended: readonly TimeInterval[];
+  readonly returned: readonly TimeInterval[];
+}
+
+/** 編集の前 `before` と後 `after` で、{@link endedWithParentIntervals} が変わった地物。 */
+export function endedWithParentDiff(
+  before: readonly FeatureHistory[], after: readonly FeatureHistory[], calendar: Calendar,
+): readonly EndedWithParentChange[] {
+  if (before === after || (!hasEndWithChildren(before) && !hasEndWithChildren(after))) return [];
+  const [was, now] = [existenceIndexOf(before, calendar), existenceIndexOf(after, calendar)];
+  return [...new Set([...was.spansOf.keys(), ...now.spansOf.keys()])].flatMap((featureId) => {
+    const [a, b] = [endedWithParentIntervals(was, featureId), endedWithParentIntervals(now, featureId)];
+    const ended = subtractIntervals(b, a, calendar);
+    const returned = subtractIntervals(a, b, calendar);
+    return ended.length + returned.length === 0 ? [] : [{ featureId, ended, returned }];
+  });
+}
+
 /** 印のある終わりを古い順に、その年に指していた記録を下へたどって {@link endedWithParentIntervals} を全部求める。 */
 function collectEndedWithParent(index: ExistenceIndex): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
   const { calendar } = index;

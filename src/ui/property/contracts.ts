@@ -211,6 +211,8 @@ export type AnchorIntervalEditIntent =
       readonly op: typeof ANCHOR_INTERVAL_OP.SetEnd;
       /** The new end time, or `null` to clear it (open-ended). */
       readonly newEnd: TimePoint | null;
+      /** 下位領域も同じ年に終わらせるか。省くと今の終わりと同じ。`newEnd` が `null` なら使わない。 */
+      readonly endsWithChildren?: boolean;
       /**
        * 終了年を外す・延ばす前の確認（戻らない上位領域・下位領域、戻る直轄領、より新しい年の記録の
        * 所属との違い）に回答済みかどうかを示すフラグ。無いときは、確認すべき項目があれば確認
@@ -232,6 +234,8 @@ export type AnchorIntervalEditIntent =
       readonly op: typeof ANCHOR_INTERVAL_OP.EndHere;
       /** 終わる年。 */
       readonly at: TimePoint;
+      /** 下位領域も同じ年に終わらせるか。省くと今の終わりと同じ。 */
+      readonly endsWithChildren?: boolean;
     };
 
 /** ［保存］で確定する、開始・終了の変更。 */

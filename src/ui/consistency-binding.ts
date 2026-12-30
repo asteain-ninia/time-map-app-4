@@ -319,16 +319,20 @@ export function bindPortsToProposal<Snapshot>(
   const withheld = new Map<FeatureId, Set<VertexId>>();
   const trim = applyResolutionAt(access, proposal.anchorTime, stopOf, followedRings, withheld);
   const aligned = (state: DomainRoot): DomainRoot => alignPoleCorners(access.getRoot(), state, calendar);
-  const trimmed = (state: DomainRoot | undefined): DomainRoot | undefined => (state === undefined ? undefined : aligned(state));
+  const withoutEnded = (before: DomainRoot, state: DomainRoot): DomainRoot => {
+    const histories = keepEndedRecords(before.histories, state.histories, calendar);
+    return histories === state.histories ? state : { ...state, histories };
+  };
+  // 削りを止める年に足した歴史の錨も、その年に終わったままの地物なら取り除く。
+  const trimmed = (state: DomainRoot | undefined): DomainRoot | undefined =>
+    (state === undefined ? undefined : aligned(withoutEnded(access.getRoot(), state)));
   let cornersAligned = false;
   let trial: DomainRoot | undefined;
   return {
     ...base,
     applyProposal: (current, p) => {
       withheld.clear();
-      const written = base.applyProposal(current, p);
-      const kept = keepEndedRecords(current.histories, written.histories, calendar);
-      const applied = kept === written.histories ? written : { ...written, histories: kept };
+      const applied = withoutEnded(current, base.applyProposal(current, p));
       const state = aligned(applied);
       cornersAligned = state !== applied;
       trial = state;

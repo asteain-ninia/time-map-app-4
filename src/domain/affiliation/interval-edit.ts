@@ -54,6 +54,7 @@ import { samePointKey } from '../geo/seam';
 import {
   aggregateRecordIntervals,
   directDomainReading,
+  endedWithParentIntervals,
   existingChildIntervals,
   existenceIndexOf,
   existenceIntervals,
@@ -1140,7 +1141,9 @@ export function cascadedEnds(
     const result: CascadedEnd[] = [];
     let next = 0;
     let lastReported = -1;
-    for (const { start } of subtractIntervals(wasAggregate, visible, calendar)) {
+    // 上位領域と一緒に終わる集約地物は、下位領域がなくなって終わるのではない。
+    const gone = subtractIntervals(subtractIntervals(wasAggregate, visible, calendar), endedWithParentIntervals(afterIndex, id), calendar);
+    for (const { start } of gone) {
       while (next < visible.length) {
         const end = visible[next]!.end;
         if (end === null || compare(end, start, calendar) > 0) break;
@@ -1186,6 +1189,8 @@ export function aggregatesGoneBetween(
 
 /** {@link planEnding} の結果（押す前の板・状態行が言うこと）。 */
 export interface EndingPlan {
+  /** 確定後の記録。 */
+  readonly after: readonly FeatureHistory[];
   /** 終わらせた地物の歴史が、確定後に全く残らない（B1054）。 */
   readonly targetHistoryRemoved: boolean;
   /**
@@ -1384,6 +1389,7 @@ export function planEnding(
   featureId: FeatureId,
   at: TimePoint,
   calendar: Calendar,
+  withChildren?: boolean,
 ): EndingPlan | null {
   const own = histories.find((h) => h.featureId === featureId);
   if (own === undefined) return null;
@@ -1396,7 +1402,7 @@ export function planEnding(
   const result = editFeatureInterval(
     histories,
     featureId,
-    (series) => endHereAt(histories, series, featureId, anchorId, at, calendar),
+    (series) => endHereAt(histories, series, featureId, anchorId, at, calendar, withChildren),
     calendar,
   );
   if (!result.ok) return null;
@@ -1414,7 +1420,9 @@ export function planEnding(
   const removedAnchor = removes && previous !== undefined ? { entry: r.entry, previous } : null;
   const childrenBefore = existingChildIntervals(getIndex(), featureId);
   const childrenThen = new Set(childrenAt(childrenBefore, at, calendar));
-  const promoted = result.promoted.filter((id) => childrenThen.has(id));
+  // 一緒に終わる下位領域は、より新しい年に戻るものも、この年には最上位にならない。
+  const promoted = result.promoted.filter((id) =>
+    childrenThen.has(id) && !insideAny(at, endedWithParentIntervals(getFinalIndex(), id), calendar));
   const laterChildren = laterChildrenLeftTopLevel(childrenBefore, featureId, at, getIndex(), getFinalIndex, calendar);
   const laterOnly = new Set(laterChildren.map((c) => c.featureId).filter((id) => !promoted.includes(id)));
   const returning = reappears === undefined || promoted.length + laterOnly.size === 0 ? new Set<FeatureId>() : new Set(
@@ -1433,6 +1441,7 @@ export function planEnding(
     return [{ featureId: id, returnsAt: mine !== null && any !== null && compare(mine, any, calendar) === 0 ? mine : null }];
   });
   return {
+    after: result.histories,
     targetHistoryRemoved: after === undefined,
     promoted,
     releasedDirectDomains,
