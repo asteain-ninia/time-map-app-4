@@ -1,16 +1,15 @@
-// 書いた .gimoza のバイト列を、アプリが開くときと同じ順で通し、見本として使えるかを確かめる。純粋。
+// 書いた .gimoza を、アプリが開くときと同じ関数・同じ順（`src/ui/file-ops/file-commands.ts` の
+// completeLoad）で読み、見本として使えるかを確かめる。次の全部が成り立つこと。
 //
-// 開く流れ（`src/ui/file-ops/file-commands.ts` の completeLoad）と同じ部品を同じ順で呼ぶ:
-//   ZIP を開いて Zod の関門を通す（`loadTmapBytes`）→ 領域の値にする（`manifestToProject`）→ 確かめずに揃える
-//   （`autoRepairOnLoad`。B58）→ データ整合性チェック（`checkConsistency`）。
-// 「食い違い 0・揃え直し 0・修復 0」は次の全部が成り立つこと:
-//   - 読み込みが通る
-//   - 歴史の錨に持ち主でない地物が載っていない（`detectRecordsOutsideOwnSeries`。まだ checkConsistency に入っていない）
-//   - 開くときの揃え直しが 0 件（created・merged とも 0）
-//   - データ整合性チェックの食い違いが 0 件（＝修復の板が出ない）
-//   - 組み立てたプロジェクトと読み直したプロジェクトが同じ（`projectsEqual`。目盛りの外の座標や欄の落ちを拾う）
-//   - 生成器の形の検査（topology.ts）が 0 件
-//   - 下絵の画像がアプリの関門（`checkBaseMapImageBytes`）を通り、参照がプリセットでない
+// - 読み込める（`loadTmapBytes` → `manifestToProject`）。
+// - 歴史の錨に、持ち主でない地物が載っていない（`detectRecordsOutsideOwnSeries`。
+//   `checkConsistency` には入っていない）。
+// - 開くときに自動で直すもの（`autoRepairOnLoad`）が 0 件。
+// - 読み込みの検査（`checkConsistency`）が 0 件。
+// - 組み立てたプロジェクトと、読み直したものが同じ（`projectsEqual`）。目盛りに合わない座標や、
+//   抜けた値を見つける。
+// - topology.ts の検査が 0 件。
+// - 下絵の画像がアプリの検査（`checkBaseMapImageBytes`）を通り、プリセットを参照していない。
 
 import {
   autoRepairOnLoad,

@@ -1,24 +1,19 @@
-// 集約地物を含む合体（結合）で、**結果地物の直轄領をどの年でも 1 つにまとめる** 1 本。確定（`editing/apply-merge-proposal.ts` の
-// `applyMergeProposal`）が直轄領の歴史を作るのと、結合のダイアログが作れない年を先に断り、形の変わる年を言うの（`later-events.ts`）が、
-// 確定の前の記録に当てて数える（教訓 5.26）。純粋（id の採番は渡された口に任せる）。
+// 集約地物を含む合体（結合）で、結果地物の直轄領を、どの年でも 1 つにまとめる。確定と、
+// 結合のダイアログの予告（`later-events.ts`）が、確定の前の記録から同じ計画を作る。
 //
-// **決まり**
-// - 結果地物の直轄領の形は、その年に続いている主体の自分の土地を合わせた形。自分の土地は、主体が集約地物の年はその直轄領、
-//   主体が 1 枚の面（末端地物）へ戻っている年はその面（B358）。どの主体も自分の土地を持たない年には、直轄領は居ない。
-//   数える主体は、結合で消えるものと、主体に選んだ末端地物のうち別の国の直轄領である年の分（{@link directDomainTargetRuns}。
-//   B254・B977）。混在の合体（結合）の
-//   ほかの末端地物は、結果地物の下位領域として続く（FR-51）。
-// - 形は末端地物どうしの合体（結合）と同じ 1 本（`result-series.ts` の `walkMergedLand`）で、主体の記録から年ごとに作る。
-//   合体した年に直しても、頂点の番号は主体の記録と同じなので、より古い年の主体の直しが届く。
-// - **作り直すのは要るときだけ**。どの年にも自分の土地が 1 つ以下で、その全部が合体した年から主体の下に居る直轄領か、主体に選んだ直轄領なら、
-//   直轄領はほかの下位領域と同じ付け替え（確定の手順 0c）で、番号も記録もそのまま結果地物の下へ移る（{@link planMergeDirectDomain}
-//   は undefined を返す）。
-// - **番号**: 主体の直轄領が全部の年を通して 1 つなら、その番号のまま続く。2 つ以上なら、結果地物と同じく新しい番号になり、
-//   元の直轄領は合体した年で終わる（時間的飛び地の後に主体が戻れば、元の番号のまま主体の下に戻る。どちらかの番号を
-//   使い続けると、戻った年に同じ番号の直轄領が 2 つの上位領域の下に居ることになる）。
-// - **名前・色・種別・作業メモなど**: 手本の直轄領 1 つの、その年の記録から取る。手本は、合体した年に居る直轄領のうち、
-//   プロパティの引き継ぎ元に選んだ主体のもの。無ければ結合の主体の並びで最初のもの。利用者が付けた名前・直した色の印も一緒に
-//   引き継ぐ。印の無い名前・色は結果地物に従う（`promotion/direct-domain-follow.ts` と同じ決まり）。手本が無ければ結果地物から。
+// - 形: その年に続いている主体の、自分の土地を合わせた形。自分の土地は、集約地物の年は直轄領、
+//   末端地物に戻っている年はその面。どの主体も土地を持たない年には、直轄領は存在しない。
+//   主体に選んだ末端地物は、別の国の直轄領である年だけ数える（{@link directDomainTargetRuns}）。
+//   ほかの年は、結果地物の下位領域として続く。
+// - 作り直すのは要るときだけ。どの年にも自分の土地が 1 つ以下で、合体した年からの直轄領か、
+//   主体に選んだ直轄領だけなら、ほかの下位領域と同じく、そのまま結果地物の下へ移す
+//   （{@link planMergeDirectDomain} は undefined を返す）。
+// - 番号: 主体の直轄領が全部の年を通して 1 つなら、その番号のまま続ける。2 つ以上なら新しい
+//   番号にし、元の直轄領は合体した年で終わる。元の番号を使い続けると、主体が戻った年に、
+//   同じ番号の直轄領が 2 つの上位領域の下にできる。
+// - 名前・色・種別・作業メモなど: 手本の直轄領 1 つの、その年の記録から取る。手本は、プロパティを
+//   引き継ぐ主体のもの、無ければ主体の並びで最初のもの。利用者が付けた名前と色は印ごと引き継ぎ、
+//   印の無いものは結果地物に合わせる。手本が無ければ結果地物から取る。
 // - 歴史の錨は、形か、手本から取る中身が変わる年にだけ作る。
 
 import { dissolvedStayAt } from '../affiliation/dissolved-direct-domain';
@@ -82,7 +77,7 @@ export type MergeDirectDomainPlan =
       readonly pieces: readonly MergedDirectDomainPiece[];
       /** 和が出した頂点の番号の付け替え（古い順。確定が隣にも当てる）。 */
       readonly remaps: readonly MergeSeriesRemap[];
-      /** 主体の直轄領。結果地物の下に居る間の記録を {@link pieces} が置き換える。 */
+      /** 主体の直轄領。結果地物の下にある間の記録を {@link pieces} が置き換える。 */
       readonly foldedIds: readonly FeatureId[];
     }
   | {
@@ -94,15 +89,14 @@ export type MergeDirectDomainPlan =
     };
 
 export interface MergeDirectDomainInput {
-  /** **確定の前の** 記録。 */
+  /** 確定の前の記録。 */
   readonly histories: readonly FeatureHistory[];
   /** 結合で消える主体（結合の主体の並び）。 */
   readonly endingIds: readonly FeatureId[];
-  /** 主体に選んだ末端地物の、別の国の直轄領である区間（{@link directDomainTargetRuns}）。 */
+  /** 主体に選んだ末端地物が、別の国の直轄領である期間（{@link directDomainTargetRuns}）。 */
   readonly directDomainTargets: readonly TargetRun[];
   /** プロパティの引き継ぎ元に選んだ主体（新しく入力したなら undefined）。 */
   readonly propertySourceId: FeatureId | undefined;
-  /** 結果地物（集約地物）。 */
   readonly result: Feature;
   /** 合体した年。 */
   readonly at: TimePoint;
@@ -115,17 +109,20 @@ export interface MergeDirectDomainInput {
   readonly returns?: SourceReturns | undefined;
 }
 
-/** 主体と、自分の土地を合わせる区間（結合で消える主体は合体した年からの続き。主体に選んだ末端地物は、直轄領である区間ごと）。 */
+/**
+ * 主体と、自分の土地を合わせる期間。消える主体は合体した年からの続き、主体に選んだ末端地物は
+ * 直轄領である期間ごと。
+ */
 export interface TargetRun {
   readonly featureId: FeatureId;
   readonly run: TimeInterval;
 }
 
 /**
- * 結合の後も続く主体（末端地物）が、結果地物の下にあり、別の国の直轄領と記録されている区間。合体した年には通常の
- * 州で、より新しい年に直轄領へ変わる面も入る。その逆の年は、通常の下位領域のまま続くので入れない。`carryPlans` は、
- * 続く主体の引き継ぎの計画（`later-anchors.ts` の `planMergeLater`）。上位領域が終わったより新しい年の直轄領は通常の
- * 面なので、入れない。
+ * 合体の後も続く末端地物が、結果地物の下にあり、別の国の直轄領と記録されている期間。
+ * 合体した年にはふつうの州で、より新しい年に直轄領になるものも入る。その逆の年と、
+ * 上位領域が終わった後の直轄領は、ふつうの面なので入れない。`carryPlans` は、所属の引き継ぎの
+ * 計画（`planMergeLater`）。
  */
 export function directDomainTargetRuns(
   histories: readonly FeatureHistory[],
@@ -146,7 +143,7 @@ export function directDomainTargetRuns(
   });
 }
 
-/** 続きの中の、主体の直轄領の記録 1 つ（主体に選んだ直轄領なら、`targetId` は自分）。 */
+/** 主体の直轄領の記録 1 つ。主体に選んだ直轄領なら、`targetId` は自分。 */
 interface DirectDomainRecord {
   readonly targetId: FeatureId;
   readonly start: TimePoint;
@@ -201,8 +198,8 @@ function modelRecords(
 }
 
 /**
- * 時点 `t` の直轄領の、形状以外の内容。`models` は手本の記録（古い順。直前まで有効だった記録、無ければ最初の記録を
- * コピーする）。
+ * 時点 `t` の直轄領の、形のほかの内容。`models` は手本の記録（古い順）で、`t` に効いているもの、
+ * 無ければ最初のものを使う。
  */
 function dressedAt(
   models: readonly DirectDomainRecord[],
@@ -227,8 +224,8 @@ function dressedAt(
 }
 
 /**
- * 直轄領 `id` が、`life` のどこかで `targets` の直轄領ではない記録を持つかどうか（時間的飛び地の後に戻った主体の
- * 下にある、または別の上位領域へ移っている）。持つ場合は、同じ ID を結果地物の直轄領に使えない。
+ * 直轄領 `id` が、`life` のどこかで `targets` の直轄領でない記録を持つか。戻った主体の
+ * 下にあるか、別の上位領域へ移っている。持つなら、同じ番号を結果地物の直轄領に使えない。
  */
 function busyElsewhere(
   histories: readonly FeatureHistory[],
@@ -244,7 +241,7 @@ function busyElsewhere(
   return intersectIntervals(kept, life, calendar).length > 0;
 }
 
-/** 主体の自分の土地を、合体した年から時点ごとにたどる口。 */
+/** 主体の自分の土地を、合体した年から時点ごとにたどる関数を作る。 */
 interface OwnLands {
   readonly runs: readonly TargetRun[];
   readonly records: readonly DirectDomainRecord[];
@@ -373,9 +370,9 @@ export interface DirectDomainStep {
 }
 
 /**
- * 集約地物を含む合体（結合）を `at` に確定する前の下見（結合のダイアログ用）。結果地物の直轄領の形が変わる、`at` より
- * 新しい時点を古い順で返す。形を作れない時点があれば、その失敗理由を返す。主体の直轄領がそのまま移るときも、確定時と
- * 同じ土地をたどって読み込む。
+ * 集約地物を含む合体を確定する前に、結果地物の直轄領の形が変わる、`at` より新しい時点を求める
+ * （古い順）。形を作れない時点があれば、その理由を返す。主体の直轄領がそのまま移るときも、
+ * 同じように調べる。
  */
 export function previewMergeDirectDomain(
   histories: readonly FeatureHistory[],

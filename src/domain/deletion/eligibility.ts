@@ -1,17 +1,8 @@
-// U31 deletion — 削除の判定（全部の年を通して見る。FR-41）。
+// 削除できるかの判定。上位・下位の関係にある地物が全部の年に無いか、削除の後の階層に無理が
+// 無ければ、できると答える。
 //
-// FR-41: 面情報の削除は、全時刻を通じてその地物への上位/下位領域参照を持つ他地物が
-// 存在しないか、再編が許容される場合にのみ可能とする。
-//
-// 教訓 5.21 適用: 判定は全部の歴史の錨（全時間軸）を横断し、上位・下位の両方向の参照を錨ごとに
-// 列挙する。単一時点・片方向だけの判定をしない（「ある時刻にだけ参照が残る」入力を見落とさない）。
-//
-// 教訓 5.26「編集制約はコマンド確定前にも同じサービスで検証する」適用: 「再編許容」は、確定が書くのと同じ
-// 削除の後の記録（`bundle.ts` の `deleteFeatureFromHistories`）を、時刻ごとの「その時刻に存在する地物」に
-// 束ねて、U08 の不変条件の検査（`validateHierarchy`）に通して判定する。判定のための掃除の写しは持たない。
-//
-// 結果は構造化して返す（削除可能 / 拒否 + 拒否理由の種別 + 関わる地物の ID）。拒否理由は日本語の文
-// （messages.ts）と、機械可読な値（this kind）の両方で扱える（教訓 5.26 / FR-115）。
+// 1 つの時点や、上位・下位の片方だけを調べて決めない。ある年にだけ関係が残っていることがある。
+// 階層は、確定と同じ処理をした後の記録を `validateHierarchy` で調べる。
 
 import { overlapsAny } from '../affiliation/series-intervals';
 import { scrubReferences } from '../affiliation/vanished-references';
@@ -26,9 +17,9 @@ import type { Calendar } from '../time/calendar';
 import { existingSlicesAtStarts } from './bundle';
 
 export const DELETE_REJECT = {
-  /** The target feature is present in no anchor — nothing to delete (教訓 5.24). */
+  /** どの歴史の錨にも載っていない。 */
   NotFound: 'not-found',
-  /** 再編不能: 削除の後の、どこかの時刻に存在する地物が、U08 の不変条件に触れる。 */
+  /** 削除の後のどこかの時点で、階層の検査に通らない。 */
   ReorganizationImpossible: 'reorganization-impossible',
 } as const;
 
@@ -40,30 +31,23 @@ export const DELETE_VERDICT = {
   Rejected: 'rejected',
 } as const;
 
-/**
- * Structured eligibility verdict. The `Allowed` branch carries no payload; the
- * `Rejected` branch carries the machine-readable reason kind PLUS the involved
- * feature ids, so a caller can build a日本語 message AND a test can assert on the
- * kind/ids without parsing prose (教訓 5.26).
- */
+/** 判定の結果。断るときは、理由の種類と関係する地物の id を持つ。 */
 export type DeleteVerdict =
   | { readonly kind: typeof DELETE_VERDICT.Allowed }
   | {
       readonly kind: typeof DELETE_VERDICT.Rejected;
       readonly reason: DeleteRejectKind;
-      /** Features implicated in the rejection (the target, violating ids, …). */
       readonly featureIds: readonly FeatureId[];
     };
 
-/** 1 つの歴史の錨の地物のうち、`targetId` を上位領域に指しているもの（`targetId` の下位領域）。 */
+/** 1 つの歴史の錨の地物のうち、`targetId` の下位領域。 */
 export function childRefsInAnchor(features: readonly Feature[], targetId: FeatureId): readonly FeatureId[] {
-  // 自分の系列の錨は通常 1 地物だけ（B58）。参照は記録そのものから読み込み、同じ錨に親がなくても
-  // 数える。0・1 件では ID の重複も並べ替えも起きないため、フォレストを構築する必要がない。
+  // ふつうは 1 地物だけなので、階層を組み立てずに調べる。上位領域が同じ歴史の錨に無くても数える。
   if (features.length <= 1) {
     const feature = features[0];
     return feature?.parentId === targetId ? [feature.id] : [];
   }
-  // 複数の記録では従来どおり、重複 id の後勝ちと最初の位置を保つ。
+  // 地物が複数あれば、重複する id は後のものを使い、最初の位置に置く。
   const forest = buildForest(features);
   const childRefs: FeatureId[] = [];
   for (const id of forest.orderedIds) {
@@ -74,10 +58,8 @@ export function childRefsInAnchor(features: readonly Feature[], targetId: Featur
 }
 
 /**
- * 記録 `histories` のどこかの年に、`targetId` と上位・下位の関係にある地物があるか（教訓 5.21: 両方向を見る）。
- *   - 下位: どこかの歴史の錨で `targetId` を上位領域に指している地物がある。
- *   - 上位: `targetId` が指している上位領域が、その年に集約地物の記録を持つ（上位領域の記録が無い年の所属は、読む側で
- *     最上位と読むので数えない。B191）。
+ * どこかの年に、`targetId` の上位領域か下位領域があるか。上位領域は、その年に集約地物の
+ * 記録があるときだけ数える。記録が無い年の所属は、最上位と読まれる。
  */
 export function isReferencedInAnyYear(
   histories: readonly FeatureHistory[],
@@ -95,20 +77,16 @@ export function isReferencedInAnyYear(
 }
 
 /**
- * `targetId` の削除が許されるかを、全部の年を通して判定する（FR-41）。`before` は削除の前の記録、`after` は削除の後の
- * 記録（`deleteFeatureFromHistories` の結果。確定が書くもの）。
+ * `targetId` を削除できるかを、全部の年を通して調べる。`after` は、
+ * 確定と同じ処理（`deleteFeatureFromHistories`）をした後の記録。
  *
- * 1. 対象が、削除の前のどの歴史の錨にも載っていなければ `NotFound`（教訓 5.24）。
- * 2. どの年にも、対象と上位・下位の関係にある地物が無ければ（{@link isReferencedInAnyYear}）、無条件に許す（FR-41 の前段）。
- * 3. 参照があれば、削除の後の記録を、歴史の錨の始まりの時刻ごとに「その時刻に存在する地物」に束ね
- *    （`existingSlicesAtStarts`）、時刻ごとに U08 の検査（`validateHierarchy`。頂点の表つき）に掛ける。全部の時刻が
- *    通れば許し（再編許容）、どこかで不変条件に触れれば `ReorganizationImpossible` と、触れた地物の ID を返す。
+ * 1. どの歴史の錨にも無ければ `NotFound`。
+ * 2. 上位領域も下位領域も、どの年にも無ければ、できると答える（{@link isReferencedInAnyYear}）。
+ * 3. あれば、削除の後の記録を時点ごとに調べる（`validateHierarchy`）。どこかで通らなければ
+ *    `ReorganizationImpossible` と、関係する地物の id を返す。
  *
- * 検査に掛けるのは存在する地物だけである。下位領域を全て失った集約地物は、記録が残っていてもその年に存在しない
- * （問 2。`hierarchy/existence.ts`）ので、「下位領域の無い集約地物」の違反にならない。存在しない地物を指す
- * 所属は、検査の前に外す。
- *
- * `after` が `null`（削除の後の記録を組めなかった）のときは、手順 3 を調べられないので、許すと答える。
+ * 3 で調べるのは、その時点に存在する地物だけ。下位領域を全て失った集約地物は、記録が残っていても
+ * 存在しないので、違反にならない。`after` が `null` なら調べられないので、できると答える。
  */
 export function judgeDeletion(
   before: readonly FeatureHistory[],
@@ -116,10 +94,9 @@ export function judgeDeletion(
   targetId: FeatureId,
   calendar: Calendar,
 ): DeleteVerdict {
-  // 削除前にいずれかの年の記録に載っている地物（削除対象を除く）の集合。その年のスナップショットに存在しない
-  // 上位領域を指す記録であっても、その上位領域がこの集合に入っていれば、壊れた所属とはみなさない（その年は読み
-  // 込み側で最上位として扱う。B191）。削除対象そのものを指す記録は削除処理で外れるはずなので、外れていなければ
-  // 報告する。
+  // 削除する前にどこかの年の記録にある地物。削除する地物は除く。その年に無い上位領域を
+  // 指していても、ここにあれば壊れた所属とはみなさない。削除する地物を指したままなら、
+  // 外し漏れなので報告する。
   const presentInSomeYear = new Set<FeatureId>();
   let existsSomewhere = false;
   for (const h of before) {
@@ -138,8 +115,7 @@ export function judgeDeletion(
   }
 
   const violating: FeatureId[] = [];
-  // 形の検査は、時刻をまたいで下位領域の形が同じ集約地物の判定を再利用する（調べる範囲は同じ）。
-  // 束は時刻ごとに 1 つあり、ほとんどの集約地物は隣の時刻と形が変わらない。
+  // ほとんどの集約地物は隣の時点と形が同じなので、形の判定を使い回す。
   const aggregateShapeMemo = createAggregateShapeMemo();
   for (const slice of existingSlicesAtStarts(after, calendar)) {
     const features = slice.absentIds.size === 0 ? slice.features : scrubReferences(slice.features, slice.absentIds);

@@ -1,54 +1,36 @@
-// U28 — 親候補の絞り込み検証述語 (FR-48, 教訓 5.27 / 5.25 / 5.26 / 5.28).
+// 所属変更で、新しい上位領域にできる地物の判定。候補の一覧と、確定の前の検査の両方が
+// {@link isLegalNewParent} を使う。結合の条件とは別のものなので、まとめない。
 //
-// 所属変更「固有」の事前条件をここに分離実装する (結合フローの事前条件と混同しない
-// ＝教訓 5.27)。許可候補一覧の算出 (UI ピッカー用) と、確定前の合法性再検証は、
-// 同一の検証述語 {@link isLegalNewParent} を共有する (教訓 5.26 / 単一の真実源)。
+// 1. 同じ地物でなく、その年に存在し、面情報か集約地物である。
+// 2. 移す地物の下位領域（さらにその下も含む）ではない。移す地物の今の上位領域は、候補に残す。
+// 3. 直轄領ではない。
 //
-// 述語の構成 (FR-48):
-//   1. 共通の事前条件 (同一地物でない・対象時刻に存在する・有効である)。
-//      結合フローと別実装として持ち、安易に共有しない (教訓 5.27 / 5.30)。
-//   2. 循環参照防止: 候補は「対象地物自身」または「対象の下位領域すべて (U08 で
-//      列挙、循環に耐える走査＝教訓 5.28)」に含まれてはならない。ただし対象の
-//      上位領域は直轄化のため候補に含む (FR-48 の例外を実装で削らない＝教訓 5.25)。
-//   3. 存在期間整合 (FR-48「存在期間において親領域＝下位領域の和を将来満たせる位置に
-//      あること」) は、`forest` が対象時刻の切り口 (錨を引いてその時刻に存在する地物
-//      だけを集めたもの) から組まれていることで満たす: 切り口に居る 2 件はその時刻に
-//      両方とも存在する。地物の飾りの開始年／終了年 (`attributes.startYear / endYear`)
-//      は読まない ―― 表示専用で、追加や分割が「いま見ている年」を書くだけの値なので、
-//      別の年に分けた片どうしを所属変更できなかった (`docs/実装済み.md` の B135 と同じ
-//      誤り。結合の precondition.ts と同じ直し)。
-//
-// 下位領域列挙・循環判定は U08 (forest) の循環安全走査を経由し再実装しない。
+// その年に存在するかは、`forest` に入っているかで決める。記録に付いている表示専用の開始年と
+// 終了年（`attributes.startYear / endYear`）は見ない。いま見ている年が書かれるだけなので、使うと、
+// 別の年に分けた地物どうしで所属変更できなくなる。
 
 import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, type Feature } from '../feature';
 import { descendantIds, type Forest } from '../hierarchy/forest';
 import { absentAggregates } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 
-/** 機械可読な拒否種別 (受け入れ基準 3: テスト可能なフィールド)。 */
+/** 断りの種類。 */
 export const AFFILIATION_REJECT = {
   /** 候補が対象自身。 */
   SameFeature: 'same-feature',
   /** 候補が対象の下位領域 (孫含む) — 循環参照になる。 */
   Cycle: 'cycle',
-  /** 候補（行き先）がその年の地物に居ない。 */
+  /** 候補が、その年に存在しない。 */
   ParentMissing: 'parent-missing',
   /** 対象が対象時刻に存在しない / 解決できない。 */
   TargetMissing: 'target-missing',
   /** 直接所属変更の対象種別が不正 (集約を直接張り替えようとした等)。 */
   TargetKind: 'target-kind',
-  /**
-   * 候補の種別が新上位領域になれない (点情報・線情報)。集約地物の面積は下位領域の和
-   * (FR-35)、直轄領は「元形状 − 子の和」(FR-37) であり、面積 (元形状) を持たない点・線が
-   * 子を持つと両方を原理的に満たせないため、親候補から種別で除外する。
-   */
+  /** 点情報か線情報。面積を持たないので、下位領域の和にも、直轄領の元の形にもなれない。 */
   ParentKind: 'parent-kind',
   /**
-   * 候補が **分け残し（直轄領）**である（司令塔の決定 (8)。判定には名前ではなくデータのフラグを使う
-   * —— 所有者の裁定 2026-09-07）。直轄領は「元の形 − 子の和」として生成された末端地物なので、
-   * そこへさらに下位領域を追加すると FR-37 によって直轄領がもう 1 枚作られ、「○○ 直轄領 直轄領」
-   * のように連鎖が伸びる（バグ狩り #11 で実測）。3 択パネルからこの連鎖を作れないように、候補算出の
-   * 段階で除外する。
+   * 直轄領。下位領域を足すと、直轄領からさらに直轄領ができ、「○○ 直轄領
+   * 直轄領」と続いてしまう。
    */
   DirectDomainParent: 'direct-domain-parent',
 } as const;
@@ -68,20 +50,11 @@ function illegal(reason: AffiliationRejectKind): LegalityVerdict {
 }
 
 /**
- * 候補 `candidateId` が対象 `targetId` の合法な新上位領域か、を判定する単一述語
- * (教訓 5.26: 候補算出と確定前検証で共有)。`forest` は対象時刻の切り口 (その時刻に
- * 存在する地物だけ) から構築されたもの。そこに居る 2 件はその時刻に両方とも存在する
- * ので、存在期間の両立は別に判定しない (飾りの開始年／終了年は読まない)。
+ * `candidateId` が、`targetId` の新しい上位領域になれるか。`forest` は、その年に存在する
+ * 地物だけから作ったもの。
  *
- * 判定順 (FR-48):
- *   1. 同一地物 → SameFeature。候補不在 → ParentMissing。対象不在 → TargetMissing。
- *   2. 候補が対象の下位領域 (循環安全に列挙) → Cycle。対象の上位領域は除外しない
- *      (直轄化のため候補に含む＝教訓 5.25)。
- *
- * 性能: 候補ごとに対象の子孫集合を再走査すると O(n) の DFS が候補数ぶん走り、
- * 一覧算出が O(n²) に退化する (受け入れ基準 6)。対象の子孫は候補に依らず不変なので、
- * 呼び出し側が一度だけ算出した子孫集合 (Set) を `targetDescendants` で渡せる。
- * 省略時は本関数が単発呼び出し用に内部で 1 回だけ算出する (単一述語＝教訓 5.26)。
+ * `targetDescendants` は、移す地物の下位領域（さらにその下も含む）の id。候補ごとに求め直すと
+ * 遅いので、一覧を作る側は 1 度だけ求めて渡す。省略するとここで求める。
  */
 export function isLegalNewParent(
   forest: Forest,
@@ -96,33 +69,20 @@ export function isLegalNewParent(
   if (target === undefined) return illegal(AFFILIATION_REJECT.TargetMissing);
   if (candidate === undefined) return illegal(AFFILIATION_REJECT.ParentMissing);
 
-  // 種別制限: 新上位領域は面積を持てる種別 (末端面=leaf / 集約=aggregate) に限る。
-  // 点情報・線情報は面積 (元形状) を持たないため、子を持つと「親領域=下位領域の和」
-  // (FR-35) を原理的に満たせず、FR-37 直轄領 (元形状−子の和) も生成できない。従来は
-  // ここを素通りして FR-37 の形状解決 (resolveLeafShape) で throw に到達していた
-  // (Codex fix 1)。候補算出と確定前検証の同一述語で拒否する (教訓 5.26)。
+  // 面積を持たない点情報と線情報は、直轄領を作れないので断る。
   if (candidate.kind === FEATURE_KIND.Point || candidate.kind === FEATURE_KIND.Line) {
     return illegal(AFFILIATION_REJECT.ParentKind);
   }
 
-  // 循環参照防止: 候補が対象の子孫 (孫含む) に入っていれば循環になる。
-  // descendantIds は visited 集合で再入を遮断するため、壊れた (循環) データでも
-  // 有限に終わる (教訓 5.28)。対象の上位領域は子孫ではないので自然に候補に残る
-  // (直轄化の例外を削らない＝教訓 5.25)。一覧算出からは事前計算済み集合を受け取り
-  // O(1) 判定にする (上記性能注記); 渡されなければ単発算出する。
+  // 候補が移す地物の下にあれば、循環する。`descendantIds` は、循環したデータでも止まる。
   const descendants =
     targetDescendants ?? new Set(descendantIds(forest, targetId));
   if (descendants.has(candidateId)) return illegal(AFFILIATION_REJECT.Cycle);
 
-  // 分け残し（直轄領）は親にしない（司令塔の決定 (8)）。見分けるのは **データの印**
-  // （{@link isDirectDomainLeaf}）で、**名前は見ない**（所有者の裁定 2026-09-07）。
-  // 利用者が「○○ 直轄領」と名付けた普通の末端は親にでき、印のある分け残しは名前を
-  // 変えても親にできない。印を立てるのは FR-37 で直轄領を生む 1 か所
-  // （promotion/promote.ts の buildDirectDomainForLeaf）だけである。
+  // 直轄領は、名前ではなくデータの印（{@link isDirectDomainLeaf}）で見分ける。利用者が「○○
+  // 直轄領」と名付けたふつうの末端地物は、上位領域になれる。
   //
-  // **順番は最後**である ―― 循環の違反は「構造として成り立たない」ので、
-  // 分け残しによる除外より先に理由として出さないと、循環を試したのに「直轄領だから」と
-  // 断られる（性質検査 seed=35003 が実際にそれを捕まえた）。
+  // 循環より後に調べる。先に調べると、循環する移し方を「直轄領だから」という理由で断ってしまう。
   if (isDirectDomainLeaf(candidate)) {
     return illegal(AFFILIATION_REJECT.DirectDomainParent);
   }
@@ -130,27 +90,19 @@ export function isLegalNewParent(
   return LEGAL;
 }
 
-// --- その年に存在しない集約地物を行き先にする（問 2 の段 Q2-11a） -------------------
+// ここから下は、その年に存在しない集約地物（記録はあるが下位領域が無い）を、新しい上位領域に
+// 選ぶためのもの。地図と一覧には出ないが、候補には出す。選んで確定すると下位領域を得るので、
+// その年から存在する。所属変更と結合が同じように使う。
 //
-// 記録はあるが下位領域が居なくて存在しない集約地物（`hierarchy/existence.ts` の `absentAggregates`）は、地図・一覧に
-// 出ないが、行き先の候補には出す（所有者の答え 2026-12-11）。選んで確定すると下位領域を得るので、その年から存在する。
-// 所属変更と合体（結合）が、下の 2 本を同じように使う。
-//   - 候補の母集団（{@link destinationCandidateFeatures}）: 存在しない集約地物を全部足す。候補の木・一覧と、候補として
-//     選べるかの判定（{@link isLegalNewParent}）の森に使う。
-//   - 確定と押す前の予告が読む地物（{@link featuresWithDestination}）: 選んだ行き先と、その上の存在しない集約地物だけを
-//     足す。どちらの提案（`proposal.ts`・`merge/proposal.ts`）も、下位領域の無い集約地物の記録を消さないが、下位領域の
-//     一覧が違う集約地物を並びの順まで比べて書き直す。選んでいない存在しない集約地物（兄弟など）はこの断面へ足さない。
-//     なお、歴史の記録を実際に落とす片付けは確定の前後を比べる `vacated-aggregates.ts` の規則を通る。以前からどの年にも
-//     存在しない集約地物の記録を、断面で下位領域が無いというだけで系列ごと落とすわけではない。
-//     行き先だけを足すと、その上の存在しない集約地物が森に居ないので、上位領域とのつながりが途切れ、対象の下に居る
-//     行き先（輪になる）も見逃す。
-// どちらの森でも、行き先から上へたどる道は同じ（存在する地物の上位領域が、存在しない集約地物であることは無い。下位領域が
-// 存在すれば、その集約地物も存在する）ので、{@link isLegalNewParent} の答えは一致する。
+// - 候補の一覧と {@link isLegalNewParent}: 存在しない集約地物を全部足す
+//   （{@link destinationCandidateFeatures}）。
+// - 確定と予告: 選んだ上位領域と、その上の存在しない集約地物だけを足す
+//   （{@link featuresWithDestination}）。関係の無いものまで足すと、案が並び順の違いだけで書き直す。
+//   選んだものだけを足すと、その上とのつながりが途切れ、循環も見逃す。
+//
+// どちらの森でも、選んだ上位領域から上へたどる道は同じなので、判定の結果は一致する。
 
-/**
- * 行き先の候補の母集団: その年に存在する地物 `existing` の後ろに、存在しない集約地物 `absent` を並べる（候補の一覧で、
- * 存在する地物が先に来る）。
- */
+/** 候補にする地物。その年に存在する `existing` の後ろに、存在しない集約地物 `absent` を並べる。 */
 export function destinationCandidateFeatures(
   existing: readonly Feature[],
   absent: readonly Feature[],
@@ -159,13 +111,14 @@ export function destinationCandidateFeatures(
 }
 
 /**
- * 確定と押す前の予告が読む、その年の地物: 記録の断面 `recorded`（その年に効いている歴史の錨に載っている地物の全部。
- * `existing` はその一部）のうち、存在する地物 `existing` と、行き先 `destinationId`（下位領域を得る既にある地物。新しく
- * 作る上位領域なら、その置き場）と、そこから記録の所属を上へたどって当たる存在しない集約地物。行き先が存在する地物・
- * 最上位（undefined）なら、`existing` をそのまま返す（今までと同じ地物を渡す）。存在する地物は番号で照らし、`existing` の
- * ものを返す（解散した国の直轄領のように、記録を読み替えた写しが渡ることがある）。
+ * 確定と予告が読む、その年の地物。記録上の地物 `recorded` のうち、存在する `existing` と、
+ * 選んだ上位領域 `destinationId`（新しく作るなら、その上に置くもの）と、そこから上へたどって
+ * 当たる存在しない集約地物。
  *
- * 並びは記録の断面の順のまま返す（下位領域の並びは、渡した地物の並びで決まる）。
+ * - 選んだ上位領域が存在するか、最上位（undefined）なら、`existing` をそのまま返す。
+ * - 存在する地物は、`existing` のものを返す。上位領域が終わった後の直轄領のように、
+ *   読み替えた写しが入っていることがある。
+ * - 並びは `recorded` の順。下位領域の並びが、これで決まる。
  */
 export function featuresWithDestination(
   existing: readonly Feature[],
@@ -174,7 +127,7 @@ export function featuresWithDestination(
 ): readonly Feature[] {
   if (destinationId === undefined) return existing;
   const absentById = new Map<FeatureId, Feature>(absentAggregates(recorded).map((f) => [f.id, f] as const));
-  // 所属が輪になった壊れた記録でも止まるように、たどった地物を覚える（教訓 5.28）。
+  // 所属が輪になった壊れた記録でも止まるように、たどった地物を覚える。
   const chain = new Set<Feature>();
   for (let id: FeatureId | undefined = destinationId; id !== undefined; ) {
     const feature = absentById.get(id);
@@ -195,22 +148,14 @@ export interface ParentCandidate {
 }
 
 /**
- * 許可候補一覧の算出 (公開する主関数の一つ): `(現在状態, 対象, 対象時刻) → 合法な
- * 既存上位領域候補の ID と表示名のリスト`。循環防止で絞り込む。
- * UI が候補を隠していても確定前検証 ({@link isLegalNewParent}) が同一述語で再判定
- * するため、ショートカット・直接呼び出し経路から不正候補が入っても拒否される
- * (教訓 5.26)。
- *
- * 対象が集約地物でも、所属変更は選んだ地物そのものを移す (FR-48) ので、「対象自身」を起点に
- * 候補を絞る。複数対象への一括適用は proposal 側が担当し、ここでは対象 1 件の候補集合を返す。
+ * 地物 1 つの、新しい上位領域の候補（id と名前）。候補は {@link isLegalNewParent} で絞る。
+ * 確定の前にも同じ関数で調べ直す。
  */
 export function allowedParentCandidates(
   forest: Forest,
   targetId: FeatureId,
 ): ParentCandidate[] {
   const out: ParentCandidate[] = [];
-  // 対象の子孫集合は候補ループ中で不変なので一度だけ算出して O(1) 判定に使う。
-  // これにより一覧算出が候補ごとの DFS 再走査による O(n²) に退化しない (受け入れ基準 6)。
   const targetDescendants = new Set(descendantIds(forest, targetId));
   for (const id of forest.orderedIds) {
     if (isLegalNewParent(forest, targetId, id, targetDescendants).ok) {

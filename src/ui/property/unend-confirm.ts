@@ -1,12 +1,11 @@
-// 終わりを外す・延ばす前の確認の材料（復活裁定 3=(イ)今のまま＋確認の文、4=(イ)選ばせる）。
+// 終わりを外すか延ばす前の確認の材料。
 //
-// 終わりを延ばすと、終わらせたときに最上位になった下位領域は元の所属へ戻るし、直轄領も
-// 戻る。逆に、上位領域がその期間に居なければ最上位のまま、下位領域が別の所属へ移って
-// いれば戻らない。後の記録の所属が違えば、延ばした期間の所属を選ばせる。
-// 材料は、同じ［保存］の操作を全部当てた空打ちの結果から数えるので、板の文と
-// 確定の結果が食い違わない。後の記録の所属を選ばせる形では、選択ごとに空打ちして材料を
-// 作り、選んでいるほうの材料を板に出す（「戻らない上位領域」も選んだ所属で数える）。
-// 材料が 1 つも無ければ null（通常の操作で毎回止めない）。
+// 終わりを延ばすと、終わらせたときに最上位になった下位領域は元の所属へ、直轄領も元に戻る。
+// 上位領域がその期間に無ければ最上位のままで、別の所属へ移った下位領域は戻らない。より新しい記録の
+// 所属が違えば、延ばした期間の所属を選ばせる。
+//
+// 材料は、同じ［保存］の操作を全部当てて試した結果から求めるので、確認と確定は食い違わない。
+// 所属を選ばせるときは、選択肢ごとに試す。言うことが無ければ null で、確認を出さない。
 
 import { effectiveEnd, endTime, type AnchorEntry } from '../../domain/anchor-series';
 import {
@@ -94,9 +93,8 @@ function rangeText(interval: TimeInterval): string {
 }
 
 /**
- * 確認ダイアログの内容。`previewHistories` はシミュレーション（試行）の結果、`nameAt` は仮決定 74
- * の名前（その年に存在すればその年の呼び方、存在しなければ記録から、無ければ id）。必要なデータが
- * 無ければ null。
+ * 確認の中身。`previewHistories` は試した結果。`nameAt` は、その年に存在すればその年の名前、
+ * 存在しなければ記録から引いた名前、無ければ id。言うことが無ければ null。
  */
 export function buildUnendConfirmation(args: {
   readonly histories: readonly FeatureHistory[];
@@ -121,14 +119,15 @@ export function buildUnendConfirmation(args: {
 
   // d. の材料（後の記録の所属）も先に引く。a. は選んだ所属で数えるため。
   const later = laterDifferentParentOf(entries, index, intent.featureId, extended, calendar);
-  // 延ばした期間の所属。より新しい記録の所属へ前倒しする選択ならそちら、そうでなければ元の所属。
-  // 最上位を選んだ（undefined）場合は、選択肢の文に「最上位」と表示しているため警告行は不要。
+  // 延ばした期間の所属。より新しい記録の所属を選んだならそちら、そうでなければ元の所属。
+  // 最上位を選んだ（undefined）ときは、選択肢の文に書いてあるので、警告は要らない。
   const chosenParentId =
     intent.restoreParentChoice === RESTORE_PARENT_CHOICE.Later && later !== null
       ? later.parentId
       : self?.parentId;
 
-  // 延ばした期間のうち、保存した後にこの地物が存在する区間。同じ［保存］で開始年を新しくすると短くなる。
+  // 延ばした期間のうち、保存した後にこの地物が存在する期間。同じ［保存］で開始を新しくすると
+  // 短くなる。
   const kept = intersectIntervals([extended], existenceIntervals(previewIndex, intent.featureId), calendar);
 
   // a. 戻らない上位領域: 選んだ所属の指す上位領域が延ばした期間の一部で存在しない。
@@ -142,8 +141,8 @@ export function buildUnendConfirmation(args: {
     }
   }
 
-  // b. 戻らない下位領域: 終わらせる前の年にこの地物を指していた子が、延ばした期間には指していない。
-  // 空打ちの結果で見る（最上位・別の所属の記録は戻らない。利用者の印の有無によらない）。
+  // 戻らない下位領域。終わらせる前はこの地物の下にあったのに、試した結果の延ばした期間では、
+  // この地物を指していないもの。
   const childLines: string[] = [];
   if (self?.kind === FEATURE_KIND.Aggregate) {
     const children = recordedChildrenWithin(beforeIndex, intent.featureId, [{ start: entry.start, end: extended.start }]);
@@ -198,8 +197,7 @@ export function buildUnendConfirmation(args: {
     }
   }
 
-  // c. 直轄領も戻る: 延ばした期間のうち、シミュレーション前は直轄領ではなく、シミュレーション
-  // 後はこの地物の直轄領になる区間。
+  // 戻る直轄領。延ばした期間のうち、試した後にだけこの地物の直轄領になる期間。
   const directDomainLines: string[] = [];
   for (const ddId of previewIndex.spansOf.keys()) {
     const { attached } = directDomainReading(previewIndex, ddId, intent.featureId);

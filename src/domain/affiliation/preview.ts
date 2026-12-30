@@ -1,13 +1,7 @@
-// U28 — 所属変更を **確定する前に** 何が起きるかを数える説明器（増分 7 の中身 4）。
-//
-// 確定そのものは {@link buildAffiliationProposalForTargets} が持つ。この module は、直轄領（分け残し）が 1 件増えるか
-// どうかと、その既定名称を先に出す（行き先がほかの年に持つ直轄領を確定が使い回すときは、その直轄領の名前。B219）。
-// 移す地物の洗い直しは `moved-targets.ts`。
-//
-// **確定と別の規則を書かない**（教訓 5.26 / 5.29）。直轄領の名前は {@link defaultDirectDomainName} を通す。ここに 2 つ目の
-// 判定を置くと、画面の予告と実際の結果が食い違う。
-//
-// 文言は持たない（UI 側で組む）。返すのは機械可読な ID と件数だけである。
+// 所属変更を確定する前に、直轄領が 1 つ増えるかと、その名前を求める。確定は
+// `buildAffiliationProposalForTargets` が行う。名前は、確定と同じ
+// {@link defaultDirectDomainName} で作る。ほかの年の直轄領を使い回すときは、その名前になる。
+// 文は画面の側が作る。
 
 import { FEATURE_KIND, withChosenParentId, isAreaFeature, type Feature } from '../feature';
 import { existingFeatures } from '../hierarchy/existence';
@@ -22,11 +16,8 @@ import type { TimePoint } from '../time/time-point';
 import { PARENT_DECISION, type ParentDecision } from './decision';
 
 /**
- * 決定を辿って「**外から子を 1 つ得ることになる既存の地物**」の ID を返す。
- *
- * - `existing(X)` → X（対象がそのまま X の子になる）。
- * - `create(spec, above)` → `above` を再帰的に辿る（新しい集約が `above` の子になる）。
- * - `none` → undefined（誰も子を得ない）。
+ * 新しく下位領域を得る、既にある地物の id。`existing` ならその地物、`create` なら
+ * `above` をたどった先、`none` なら undefined。
  */
 export function gainingParentId(decision: ParentDecision): FeatureId | undefined {
   switch (decision.kind) {
@@ -40,18 +31,15 @@ export function gainingParentId(decision: ParentDecision): FeatureId | undefined
 }
 
 /**
- * その年の地物 `features` のうち、`movedIds` を `gainingId`（下位領域を得る既にある地物。{@link gainingParentId}。
- * 最上位へ移すなら undefined）の下へ移すと、**その年から存在しなくなる集約地物**（下位領域を全て失う上位領域と、それで
- * 下位領域が居なくなるその上）。その年の存在の前後の差で、読む側と同じ決まり（`hierarchy/existence.ts` の
- * `existingFeatures`）で数える。確定は記録を切らないので、確定の後に画面が読む存在と同じ。
+ * その年の地物 `features` のうち、`movedIds` を `gainingId`（{@link gainingParentId}。最上位なら
+ * undefined）の下へ移すと、その年から存在しなくなる集約地物。下位領域を全て失う上位領域と、
+ * それで下位領域の無くなるその上。`hierarchy/existence.ts` の `existingFeatures` で前後を
+ * 比べるので、確定の後と同じになる。
  *
- * 並びは下から順（下位領域を失った上位領域が先、それで下位領域が居なくなるその上が後。同じ段は `features` の並びの順）。
- * 確認の画面が、この順で名前を並べる。
+ * 並びは下から順。同じ段では `features` の順。確認の画面が、この順で名前を並べる。
  *
- * `features` は確定の提案に渡すのと同じ地物（その年に存在する地物に、行き先がその年に存在しない集約地物ならそれと上の
- * 存在しない集約地物を足したもの）。新しく作る上位領域は `gainingId` の下に入り、移す地物が居る間は存在するので、
- * 移す地物を `gainingId` の下へ直に置いて数えても、既にある集約地物の答えは同じ。後の年の分は
- * `emptied-parents.ts` の `planEmptiedParents`。
+ * `features` には、確定の案と同じ地物を渡す。新しい上位領域は、移す地物がある間は存在するので、
+ * `gainingId` のすぐ下に置いたものとして数えてよい。より新しい年の分は `planEmptiedParents`。
  */
 export function aggregatesAbsentAfterMove(
   features: readonly Feature[],
@@ -65,7 +53,8 @@ export function aggregatesAbsentAfterMove(
   const after = standing(features.map((f) => (isAreaFeature(f) && moved.has(f.id) ? withChosenParentId(f, gainingId) : f)));
   const gone = features.filter((f) => f.kind === FEATURE_KIND.Aggregate && before.has(f.id) && !after.has(f.id));
   if (gone.length <= 1) return gone.map((f) => f.id);
-  // 下から順に並べる: 編集前に存在した下位領域が、移す地物か、すでに並べた上位領域だけになったものから並べる。
+  // 下から順に並べる。編集の前の下位領域が、移す地物か、もう並べた上位領域だけになったものから
+  // 並べる。
   const out: FeatureId[] = [];
   const settled = new Set<FeatureId>(moved);
   for (let changed = true; changed; ) {
@@ -79,30 +68,29 @@ export function aggregatesAbsentAfterMove(
       changed = true;
     }
   }
-  // 所属が輪になった壊れた記録で並べ残したものは、`features` の並びの順で後ろに置く。
+  // 所属が循環した記録で並べ残したものは、`features` の順で後ろに置く。
   for (const f of gone) if (!settled.has(f.id)) out.push(f.id);
   return out;
 }
 
-/** 直轄領が 1 件増える見込みと、その既定名称（G-4 / FR-37 must）。 */
+/** 直轄領が 1 つ増える見込みと、その既定の名前。 */
 export interface DirectDomainPreview {
-  /** 分け残しの持ち主になる地物（＝子を得る形状持ち末端）。 */
+  /** 直轄領を持つことになる地物（下位領域を得る、形を持つ末端地物）。 */
   readonly ownerId: FeatureId;
   /** その地物の名前（画面の予告文に出す）。 */
   readonly ownerName: string;
   /**
-   * 空欄のときの名前。新しく作るなら既定名称「<元名> 直轄領」、ほかの年の直轄領を使い回すならその直轄領の、
-   * この年の直前の名前（{@link reusedDirectDomainName}）。利用者はこれを上書きできる。
+   * 空欄のときの名前。新しく作るなら「<元の名前> 直轄領」、使い回すならその直轄領の
+   * 名前（{@link reusedDirectDomainName}）。
    */
   readonly defaultName: string;
-  /** 確定が行き先のほかの年の直轄領を使い回すか（B219。上書きした名前は、この年からの改名になる）。 */
+  /** ほかの年の直轄領を使い回すか。付けた名前は、この年からの改名になる。 */
   readonly reused: boolean;
 }
 
 /**
- * 所属変更の確定が使い回す、行き先 `ownerId` のほかの年の直轄領の、`at` から入る名前（B219）。確定と同じ処理
- * （`directDomainToReuse` で選び、`reusedDirectDomainRecordAt` で型を引く）を、確定と同じく編集前の記録
- * `histories` に適用する。使い回す直轄領が無ければ undefined（確定は新しく作る）。
+ * 確定が使い回す、`ownerId` のほかの年の直轄領の、`at` からの名前。無ければ undefined で、
+ * 確定は新しく作る。確定と同じ処理を、編集の前の記録 `histories` に当てる。
  */
 export function reusedDirectDomainName(
   histories: readonly FeatureHistory[],
@@ -115,23 +103,19 @@ export function reusedDirectDomainName(
   if (history === undefined) return undefined;
   const record = reusedDirectDomainRecordAt(history, ownerId, at, calendar);
   if (record === undefined) return undefined;
-  // 利用者が名前を付けていない直轄領は、行き先のその年の名前に追従する（B303。確定の最後の `syncDirectDomainLooks`
-  // と同じ規則。上位領域の名前も同じ処理で取得する）。
+  // 利用者が名前を付けていない直轄領は、上位領域のその年の名前に合わせる。確定の最後の
+  // `syncDirectDomainLooks` と同じ決まり。
   if (record.directDomainNamedByUser === true) return record.attributes.name;
   const ownerName = parentLookAt(histories, ownerId, at, calendar)?.name;
   return ownerName === undefined ? record.attributes.name : defaultDirectDomainName(ownerName);
 }
 
 /**
- * この決定で **直轄領（分け残し）が生まれるか**を先に見る（FR-37）。
+ * この選択で直轄領ができるかを、確定の前に調べる。できるのは、自分の形を持つ末端地物が、
+ * 下位領域を得たときだけ。
  *
- * 生まれるのは「**自分の形を持つ末端が、外から子を得たとき**」だけである（集約は形を
- * 持たないので分け残しが無い）。確定側の {@link generateDirectDomains} と同じ条件を、
- * 決定から先読みしている。
- *
- * **形の差が空（子が親を完全に覆う）なら実際には作られない**が、それは頂点の実体を
- * 解かないと分からない。画面は「1 件増えます」と予告し、名前を先に聞く —— 予告が
- * 外れる側（増えない）は害が無く、逆に「聞かないまま作る」ほうが取り返しがつかない。
+ * 下位領域が上位領域を全部覆うと、実際には作られないが、形を計算しないと分からない。予告が外れて
+ * 増えないほうは害が無いので、名前を先に聞く。
  */
 export function previewDirectDomain(
   features: readonly Feature[],
@@ -142,7 +126,7 @@ export function previewDirectDomain(
   if (ownerId === undefined) return null;
   const owner = features.find((f) => f.id === ownerId);
   if (owner === undefined) return null;
-  if (owner.kind === FEATURE_KIND.Aggregate) return null; // 集約は形を持たない（FR-35）。
+  if (owner.kind === FEATURE_KIND.Aggregate) return null; // 集約は形を持たない。
   if (owner.kind !== FEATURE_KIND.Leaf) return null; // 点・線は親になれない（ParentKind で拒否）。
   const ownerName = owner.attributes.name;
   const reusedName = reusedNameOf?.(ownerId);

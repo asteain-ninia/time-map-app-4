@@ -1,17 +1,12 @@
-// UI layer (素性欄 / 右クリック): **集約地物を「この年で終了する」前に見せる影響**
-//（司令塔の決定 (2)。設計書 §A.3 の入口 A）。
+// 「この年で終了する」の前に見せる影響の文。
 //
-// 決定 (2) は「子を黙って道連れにしない。押す前に影響（『下位領域 n 件は、この年から
-// 最上位になります』）を **削除と同じ影響の器**で見せ、確定したら子はその年から最上位に
-// なる」と言っている。確定した後の年は、読む側が子を最上位と読む（所属の記録は書き換えない）
-// ので、ここは **押す前の文**だけを作る。
+// 確定すると、下位領域はその年から最上位になる。所属の記録は書き換えず、読む側が最上位とみなす。
+// 件数は、呼び手が確定と同じ `planEnding` で求める。
 //
-// 数え上げは呼び出し側が確定と同じ `planEnding`（`domain/affiliation/interval-edit.ts`。
-// 確定の `editFeatureInterval` を空打ちする）から引き、**直接の子のうちその年に居るもの**だけを
-// 渡す（孫は数えない。その年より前に終わっていた子は画面上の姿が変わらないので、
-// 「この年から最上位になります」と言うと嘘になる）。終わらせる地物が後の年の錨で再び
-// 現れるなら、その年も渡す（子が最上位なのはその年まで）。より新しい年に下位領域になる地物は、別の群で年ごとに言う
-// （B191）。純粋なので単体で固定できる。
+// - 数えるのは、直接の下位領域のうち、その年に存在するものだけ。先に終わっていたものは姿が
+//   変わらない。
+// - この地物がより新しい年に再び現れるなら、その年も言う。下位領域が最上位なのは、その年まで。
+// - より新しい年に下位領域になる地物は、別のグループで年ごとに言う。
 
 import { LEAF_PERIOD_SOURCE, type LeafPeriod } from '../../domain/affiliation/aggregate-leaf-period';
 import { aggregatesGoneBetween, type CascadedEnd } from '../../domain/affiliation/interval-edit';
@@ -28,28 +23,27 @@ import { summarizeNames } from './delete-impact';
 import { directDomainInputsGroup } from './direct-domain-inputs-impact';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
-/** 一緒に終わる集約地物 1 件（名前と年。`whole` はどの年にも存在しなくなり、記録も落ちるもの）。 */
+/** 一緒に終わる集約地物 1 件。`whole` は、どの年にも存在しなくなり、記録も消えるもの。 */
 export interface CascadedImpact {
   readonly name: string;
   readonly yearLabel: string;
   readonly whole?: boolean;
-  /** どの年にも存在しなくなるもの。`whole` でなければ、ほかの地物に影響が出るので記録は残る（B374）。 */
+  /** どの年にも存在しなくなるもの。`whole` でなければ、ほかの地物に影響が出るので記録は残る。 */
   readonly existsNowhere?: boolean;
   /**
-   * 下位領域が戻るため再び現れる年（途中の年だけ存在しない場合。F4）。戻らない場合は省略する。
-   * 文には `formatTimePoint` で出力し、画面の一番下の行ではこの年が古い順に並べる（F4 の再審査）。
+   * 下位領域が戻って、再び現れる年。戻らなければ省く。ステータスバーでは、この年の古い順に
+   * 並べる。
    */
   readonly returnsAt?: TimePoint;
-  /** 再び現れるときに形を持つ末端地物として現れるか（F4 の審査 3）。 */
+  /** また現れるときに、形を持つ末端地物として現れるか。 */
   readonly returnsAsLeaf?: boolean;
-  /** 再び現れるのでなく、`returnsAt` から始まるか（それより前のどの年にも存在しない。B763）。 */
+  /** 再び現れるのではなく、`returnsAt` に始まるか（それより古いどの年にも存在しない）。 */
   readonly startsLater?: boolean;
 }
 
 /**
- * 終了操作や存続期間の編集を確定したときに返る、一緒に終わる集約地物（`CascadedEnd`）を、表示文を作るための
- * データへ変換する。実行前のダイアログ、歴史の錨を消すダイアログ、確定後の画面の一番下の行のすべてで、この
- * 関数を使う（F4 の審査。教訓 §5.44）。`nameAt` はその地物のその年の名前（取得できなければ空文字）。
+ * 確定が返す、一緒に終わる集約地物（`CascadedEnd`）を、文の材料に直す。
+ * 確認でもステータスバーでも使う。`nameAt` はその年の名前を返す。引けなければ空文字。
  */
 export function cascadedImpactsFrom(
   cascaded: readonly CascadedEnd[],
@@ -65,10 +59,8 @@ export function cascadedImpactsFrom(
 }
 
 /**
- * 一緒に終わる集約地物に名前と年を付ける（B78）。「この年で終了する」のダイアログ、歴史の錨を消す
- * ダイアログ、重なりの解決後の通知で、この関数を共通して使う（教訓 5.44）。名前は仮決定 74 の
- * 共通関数（{@link featureDisplayNameIn}）で決める（その年に存在して名前が無ければ id、
- * 存在しなければ記録から引く）。
+ * 一緒に終わる集約地物に、名前と年を付ける。名前は {@link featureDisplayNameIn} で決める。
+ * その年に存在して名前が無ければ id、存在しなければ記録から引く。
  */
 export function cascadedImpactsOf(
   root: DomainRoot,
@@ -82,9 +74,8 @@ export function cascadedImpactsOf(
 }
 
 /**
- * 一緒に終わる集約地物の行。「この年で終了する」の確認ダイアログと錨を消す確認ダイアログが同じ
- * 関数を使う（B78、教訓 5.44）。1 つの地物に切れ目がいくつもあると同じ文が並ぶので、同じ
- * 行はまとめる。より新しい年に再び現れるなら、終わる行のすぐ後にその年を表示する（F4）。
+ * 一緒に終わる集約地物の行。1 つの地物に期間の途切れがいくつもあると同じ文が並ぶので、
+ * 同じ行はまとめる。より新しい年に再び現れるなら、終わる行のすぐ後に言う。
  */
 export function cascadedImpactLines(cascaded: readonly CascadedImpact[]): readonly string[] {
   return [
@@ -126,10 +117,9 @@ function namesBy<T>(items: readonly T[], key: (item: T) => string | null, name: 
 }
 
 /**
- * 確定後の画面の一番下の行に続けて表示する、一緒に終わった集約地物の文（終わる年ごと、記録も落ちるもの、より新しい
- * 年から始まる年ごと、再び現れる年と現れ方ごと）。実行前のダイアログと同じデータ（{@link cascadedImpactsFrom}）から
- * 作る。名前が引けないものは含めず、該当が無ければ空文字を返す（F4 の審査 2・3）。再び現れる文は、入力順や現れ
- * 方によらず戻る年の古い順に並べる（同じ年なら集約地物として現れる文が先。F4 の再審査）。
+ * 確定した後に、ステータスバーで続けて言う文。確認と同じ材料（{@link cascadedImpactsFrom}）から
+ * 作る。名前を引けないものは含めず、無ければ空文字。再び現れる文は、戻る年の古い順に並べ、
+ * 同じ年なら集約地物として現れるほうを先にする。
  */
 export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar: Calendar): string {
   const join = (names: readonly string[]): string => names.join(PROPERTY_TEXT.nameSeparator);
@@ -170,9 +160,9 @@ export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar
 }
 
 /**
- * 確定後の画面の一番下の行に続ける、どの年にも存在しなくなった集約地物の文言（なければ空文字。B572〜B575）。確定前の
- * 記録 `before` と確定後の記録 `after` を比べて数えるため、道具によらない。`mergedAway` は、合体（結合）の対象に
- * 選ばれて 1 つになった地物（下位領域を失ったわけではないので表示しない）。
+ * 確定した後に、どの年にも存在しなくなった集約地物を言う文。無ければ空文字。確定の前後の記録を
+ * 比べて求めるので、どのツールでも使える。`mergedAway` は、合体（結合）で 1 つになった地物。
+ * 下位領域を失ったわけではないので除く。
  */
 export function goneAggregatesStatus(
   before: DomainRoot,
@@ -186,9 +176,9 @@ export function goneAggregatesStatus(
 }
 
 /**
- * 重なりの解決結果 `after` を記録する前に表示する、どの年にも存在しなくなる集約地物の行（なければ空。B576）。解決前の
- * 試行記録 `trial` の時点で既に存在しないものは、中断していた操作の確認で先に表示しているため除く。`before`・
- * `mergedAway` は{@link goneAggregatesStatus} と同じ。
+ * 重なりの解決を記録する前に見せる、どの年にも存在しなくなる集約地物の行。無ければ空。解決の前の
+ * `trial` でもう存在しないものは、先の確認で見せているので除く。`before` と `mergedAway` は
+ * {@link goneAggregatesStatus} と同じ。
  */
 export function goneByResolutionLines(
   before: DomainRoot,
@@ -205,9 +195,8 @@ export function goneByResolutionLines(
 }
 
 /**
- * 存続期間の編集で、編集した集約地物の延ばした期間のうち下位領域が存在しない区間を末端地物にした文言（区間ごとに
- * 1 文。年の古い順。B74）。開始年をより古い年へ動かした期間は下位領域ができた最初の年の形、終了年をより新しい年へ
- * 延ばした期間は直前の形をコピーした旨と、どの年で形を修正できるかまで示す。なければ空文字。
+ * 集約地物を延ばした期間のうち、下位領域が無いので末端地物にした期間の文（古い順）。どの年の形を
+ * 写したかと、どの年で形を直せるかも言う。無ければ空文字。
  */
 export function intervalLeafPeriodsStatus(leafPeriods: readonly LeafPeriod[], calendar: Calendar): string {
   return [...leafPeriods]
@@ -223,18 +212,19 @@ export function intervalLeafPeriodsStatus(leafPeriods: readonly LeafPeriod[], ca
 }
 
 /**
- * 存続期間の欄の編集を確定した後の画面の一番下の行。次の順に続ける。言うことが何も無ければ `null`（呼び手は今までの
- * 成功の文を出す）。
- * 1. 元の所属へ戻した下位領域の文（`restoredStatus`。頭に「存続期間を変えました。」を含む。無ければその頭だけ）
- * 2. 末端地物にした区間（{@link intervalLeafPeriodsStatus}。B74）
- * 3. 一緒に終わったほかの集約地物（{@link cascadedDoneStatus}）
+ * 存続期間の編集を確定した後の、ステータスバーの文。次の順につなぐ。どれも無ければ `null` で、
+ * 呼び手がふつうの成功の文を出す。
+ *
+ * 1. 元の所属へ戻した下位領域（`restoredStatus`）。無ければ「存続期間を変更しました。」だけ。
+ * 2. 末端地物にした期間（{@link intervalLeafPeriodsStatus}）。
+ * 3. 一緒に終わった集約地物（{@link cascadedDoneStatus}）。
  */
 export function intervalDoneStatus(
   input: {
     /** 元の所属へ戻した下位領域の文（呼び手が名前を引いて作る）。無ければ `null`。 */
     readonly restoredStatus: string | null;
     readonly leafPeriods: readonly LeafPeriod[];
-    /** 編集した地物以外の、一緒に終わった集約地物（名前を引いたもの。{@link cascadedImpactsFrom}）。 */
+    /** 一緒に終わった集約地物。編集した地物は含まない（{@link cascadedImpactsFrom}）。 */
     readonly others: readonly CascadedImpact[];
   },
   calendar: Calendar,
@@ -246,7 +236,7 @@ export function intervalDoneStatus(
   return tail === '' ? null : PROPERTY_STRINGS.intervalChanged + tail;
 }
 
-/** 影響の板へ渡す一式。 */
+/** 影響の確認へ渡すもの。 */
 export interface EndHereImpactView {
   readonly title: string;
   readonly groups: readonly ImpactGroup[];
@@ -270,21 +260,18 @@ export function buildEndHereImpactView(input: {
   readonly promotedNames: readonly string[];
   /** その年から最上位の地物として残る直轄領（終わる年の名前と、直轄領に戻る年）。 */
   readonly releasedDirectDomains?: readonly { readonly name: string; readonly returnsAt: TimePoint | null }[];
-  /** 終わらせる年に始まり、削除される歴史の錨（`removedAnchorNotice`）。無ければ省く。 */
+  /** 終わらせる年に始まるので消える歴史の錨（`removedAnchorNotice`）。無ければ省く。 */
   readonly removedAnchor?: { readonly changes: string | undefined };
   /** より新しい年の歴史の錨で再び存在するならその時点。ずっと終わるなら省く。 */
   readonly reappearsAt?: TimePoint;
   readonly returningPromotedCount?: number;
-  /**
-   * 下位領域を全て失って一緒に終わる集約地物（名前と年。手直し 3 回目 1-1）。`whole` はどの年にも
-   * 下位領域が存在しなくなって記録も削除されるもの（4 回目 #1）。
-   */
+  /** 下位領域を全て失って、一緒に終わる集約地物。`whole` は、記録も消えるもの。 */
   readonly cascaded?: readonly CascadedImpact[];
   /** 同じ年に終わる下位領域と直轄領の文（`endedTogetherLines`）。 */
   readonly endedTogetherLines?: readonly string[];
-  /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色などの文（B380）。 */
+  /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色などの文。 */
   readonly directDomainLines?: readonly string[];
-  /** より新しい年にこの地物の下位領域になるはずの地物（その年の名前と年。年の古い順。B191）。 */
+  /** より新しい年に、この地物の下位領域になるはずの地物（名前と年。年の古い順）。 */
   readonly laterChildren?: readonly { readonly name: string; readonly yearLabel: string }[];
   /** そのうち、この地物が再び現れる年に下位領域になる件数。 */
   readonly returningLaterChildCount?: number;
@@ -354,8 +341,7 @@ export function buildEndHereImpactView(input: {
       },
       directDomainInputsGroup(input.directDomainLines ?? []),
     ],
-    // 実行ボタンは **素性欄のボタンと同じ文**（「1500年に終わったことにする」）。操作したボタン、
-    // 表示されるダイアログ、実行される内容の表現を一致させる。
+    // 右サイドバーのボタンと同じ文にする。
     confirmLabel: PROPERTY_STRINGS.endHereLabel(yearLabel),
     cancelLabel: PROPERTY_STRINGS.impactCancel,
     note: PROPERTY_STRINGS.impactUndoNote,

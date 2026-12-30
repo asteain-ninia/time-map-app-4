@@ -1,7 +1,5 @@
-// 右サイドバーの［反対側にする］と［一周の輪郭に変換］（FR-07、技術方針 §6.27）を、確定まで結ぶ hook。
-//
-// 書き換えるのは、ほかの形の編集と同じく、表示している年の形だけ。より新しい年の歴史の錨は変えず、変わっていないことを
-// 結果の文で言う。
+// 右サイドバーの［反対側にする］と［一周の輪郭に変換］を、確定までつなぐ。書き換えるのは、
+// 見ている年の形だけ。より新しい年の歴史の錨は変わらないことを、結果の文で言う。
 
 import { useCallback, useMemo } from 'react';
 
@@ -47,7 +45,10 @@ function editedShape(
   return edit === OUTLINE_EDIT.Flip ? flippedPoleSpan(leaf.shape, coordinateOf, nextVertexId) : null;
 }
 
-/** `then` の土地が、`was` の土地と同じ側にあるか。極の側の記録が無い面は、半分より多く重なるかで見る。 */
+/**
+ * `then` の土地が、`was` の土地と同じ側にあるか。どちらの極の側かの記録が無い面は、半分より多く
+ * 重なるかで決める。
+ */
 function onSameSide(was: LeafFeature, store: VertexStore, then: LeafFeature, thenStore: VertexStore): boolean {
   if (sideOf(was.shape) !== undefined) return true;
   const [before, after] = [resolveWorldArea(was.shape, store), resolveWorldArea(then.shape, thenStore)];

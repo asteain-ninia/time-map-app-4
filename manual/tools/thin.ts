@@ -1,8 +1,8 @@
-// 見本の録画で手で打つ点の列を、Douglas-Peucker で間引く（見本 09 の分断線と穴あけ、見本 11 のバチカンの境）。
+// 見本の録画で手で打つ点の列を、Douglas-Peucker で間引く。
 //
-// 残す点は元の列の点だけ（境の上の点が境の上に残る）。距離は、列の緯度の平均で経度を縮めた平らな座標の
-// メートルで測る（数十 km までの列なら、地球の上の距離との差は無視できる）。許す幅を 1 m から少しずつ広げ、
-// 点の数が上限以下で、隣どうしの点の間が下限以上になった最初の幅で止める。
+// 残すのは元の列の点だけなので、境の上の点は境の上に残る。距離は、列の緯度の平均で経度を縮めた
+// 平面のメートルで測る（数十 km までなら、地球の上の距離との差は無視できる）。許す幅を
+// 1 m から広げ、点の数が上限以下で、隣との間が下限以上になった最初の幅で止める。
 
 /** 経度・緯度（度）。 */
 export type LonLat = readonly [number, number];
@@ -46,7 +46,7 @@ function segmentDistance(p: [number, number], a: [number, number], b: [number, n
   return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
 }
 
-/** 開いた列 `xy[from..to]` の Douglas-Peucker。残す添え字を `keep` に足す（両端は呼び出し側が足す）。 */
+/** 開いた列 `xy[from..to]` の Douglas-Peucker。残す添え字を `keep` に足す（両端は呼び手が足す）。 */
 function douglasPeucker(xy: readonly [number, number][], from: number, to: number, tol: number, keep: Set<number>): void {
   let worst = -1;
   let worstAt = -1;
@@ -110,9 +110,8 @@ function thin(points: readonly LonLat[], closed: boolean, options: ThinOptions):
       douglasPeucker(ring, 0, last, tol, keep);
     }
     let indices = [...keep].sort((a, b) => a - b);
-    // 輪を間引くと、細く入り込んだ所（バチカンのサン・ピエトロ広場の入り口など）で辺が
-    // 交わることがある。交わる 2 辺のそれぞれで、元の点列のうちいちばん遠い点を戻して、交わりが
-    // 無くなるまで繰り返す。
+    // 輪を間引くと、細く入り込んだ所（サン・ピエトロ広場の入り口など）で辺が交わることがある。
+    // 交わる 2 辺のそれぞれで、元の点のうち最も遠いものを戻し、交わらなくなるまで繰り返す。
     if (closed) {
       const untangled = untangle(ring, indices);
       if (untangled === null) continue;
@@ -127,8 +126,8 @@ function thin(points: readonly LonLat[], closed: boolean, options: ThinOptions):
 }
 
 /**
- * 間引いた輪（`indices` は閉じる前の添え字）の辺の交差を、元の点を戻して解消する。解消できなければ
- * null。`ring` は閉じる点を末尾に繰り返した元の輪。
+ * 間引いた輪の辺の交わりを、元の点を戻して無くす。無くせなければ null。`indices` は閉じる前の
+ * 添え字、`ring` は末尾に始点を繰り返した元の輪。
  */
 function untangle(ring: readonly [number, number][], indices: readonly number[]): number[] | null {
   const keep = new Set(indices);
@@ -182,7 +181,10 @@ export function segmentsCross(a: LonLat, b: LonLat, c: LonLat, d: LonLat): boole
   return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
 }
 
-/** 輪の、交わる 2 辺（隣り合わない辺）の添え字。辺 i は点 i から点 i+1（最後の辺は 0 番へ戻る）。無ければ null。 */
+/**
+ * 輪の、交わる 2 辺（隣り合わないもの）の添え字。無ければ null。辺 i は点 i から点 i+1 で、
+ * 最後の辺は 0 番へ戻る。
+ */
 function firstSelfCrossing(ring: readonly LonLat[]): [number, number] | null {
   const n = ring.length;
   for (let i = 0; i < n; i += 1) {

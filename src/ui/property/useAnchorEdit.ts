@@ -1,5 +1,6 @@
-// 「ほかの錨から項目を写す」（錨編集）を、画面の入口（右サイドバー・時間軸の右クリック・編集メニュー）から確定まで結ぶ hook。
-// 入口はどれも {@link AnchorEditHost.requestAnchorEdit} を通り、可否と理由は {@link refusalFor} 1 か所で決める。
+// 「ほかの錨から項目を写す」を、右サイドバー・時間軸の右クリック・編集メニューから確定までつなぐ。
+// どれも {@link AnchorEditHost.requestAnchorEdit} を通り、できるかどうかと理由は
+// {@link refusalFor} で決める。
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -120,7 +121,7 @@ export function useAnchorEdit({
           const ends = cascadedEnds(domain.histories, after, featureId, calendar);
           return cascadedImpactLines(cascadedImpactsOf(domain, ends, calendar));
         },
-        // 影響を選んでから、作成中の形・右サイドバーの入力を破棄してよいかを確認する（「この年で終了する」と同じ順。B385）。
+        // 写す項目を選んでから、描いている途中の形と未確定の変更を捨ててよいかを確認する。
         confirm: (choices) => {
           setPending(null);
           const [start, items] = [formatTimePoint(at), itemNames(choices)];

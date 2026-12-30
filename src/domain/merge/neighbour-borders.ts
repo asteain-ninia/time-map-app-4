@@ -1,12 +1,10 @@
-// 組み直した和が、隣の地物との境を動かしていないかを確かめる（B935）。
+// 組み直した形が、隣の地物との境を動かしていないかを調べる。
 //
-// 目盛りの整数で組み直した和は、交点を目盛りへ丸めるので、元の辺から 1 目盛りに満たない幅だけ外れた頂点が増えることがある。
-// その辺を結合しない地物も引いていると、隣の辺は動かないので、細い隙間か重なりが記録に残る。記録を作る前にここで見て、
-// 境が 1 目盛りでも変わる結合は断る。
+// 交点を座標の目盛りに丸めると、元の辺から 1 目盛りより小さく外れた頂点ができることがある。
+// その辺を隣の地物も使っていると、細い隙間か重なりが残る。境が変わる結合は、記録を作る前に断る。
 //
-// 隣は、全部の年の記録から集める。合わせた形は、その形が続く間のどの年の隣とも接するためである。
-//
-// 比べ方は目盛りの整数で厳密に行う（許容値を持たない）。純粋（I/O・時計・乱数なし）。
+// 合わせた形は後の年まで続くので、隣の地物は全部の年の記録から集める。比べるのは目盛りの整数で、
+// 許容の幅は持たない。
 
 import type { WorldCoordinate } from '../coordinate';
 import { ringEdgeSteps } from '../editing/edge-way';
@@ -19,9 +17,8 @@ import type { FeatureHistory } from '../persistence/serialize';
 import { getVertex, type VertexStore } from '../vertex';
 
 /**
- * 面 `before`（番号 `leafIds`）を `after` に置き換えても、ほかの地物が参照している境がそのまま残るか。`after` には、
- * 頂点については同じ座標の頂点が、辺の途中に乗る隣接する地物の頂点についてはその点を通る境が、辺と重なる
- * 箇所については同じ直線上の辺が必要になる。
+ * `leafIds` の面 `before` を `after` に置き換えても、ほかの地物が使う境が残るか。`after` には、
+ * 同じ座標の頂点と、辺の途中に乗る隣の頂点を通る境と、重なる所の同じ直線上の辺が要る。
  */
 export type NeighbourBorders = (
   leafIds: readonly FeatureId[],
@@ -42,10 +39,13 @@ const cellOf = (p: WorldCoordinate): Cell => ({ x: toCell(p.lon), y: toCell(p.la
 const shifted = ([a, b]: Edge, turns: number): Edge => [{ x: a.x + turns * TURN, y: a.y }, { x: b.x + turns * TURN, y: b.y }];
 /** 西の端が西経 180 度から東経 180 度までに入る周へ、辺を移す。 */
 const inFirstTurn = (edge: Edge): Edge => shifted(edge, -Math.floor(Math.min(edge[0].x, edge[1].x) / TURN + 1 / 2));
-/** 面の辺を、{@link inFirstTurn} の周と、その両隣の周に並べる。どの辺と比べても、重なる所が見つかる。 */
+/**
+ * 面の辺を、{@link inFirstTurn} の周と、その両隣の周に並べる。どの辺と比べても、
+ * 重なる所が見つかる。
+ */
 const onEveryTurn = (edges: readonly Edge[]): Edge[] =>
   edges.flatMap((edge) => [-1, 0, 1].map((turns) => shifted(inFirstTurn(edge), turns)));
-/** 経度を 1 周で畳んだ点の鍵。 */
+/** 経度を 1 周の中に収めた点のキー。 */
 const keyOf = ({ x, y }: Cell): string => `${String(((x % TURN) + TURN) % TURN)},${String(y)}`;
 
 /** 面の辺。輪の経度は日付変更線で 1 周とぶことがあるので、辺は短いほうの向きで読む。 */
@@ -98,7 +98,10 @@ const boxOf = (points: readonly Cell[]): Box => {
 const boxesTouch = (a: Box, b: Box): boolean =>
   a.y[0] <= b.y[1] && b.y[0] <= a.y[1] && Math.ceil((b.x[0] - a.x[1]) / TURN) <= Math.floor((b.x[1] - a.x[0]) / TURN);
 
-/** `edges` のうち、辺 `line` と同じ直線の上で長さを持って重なる所。`line` の長いほうの軸の範囲で返す（つながる範囲は 1 つにする）。 */
+/**
+ * `edges` のうち、辺 `line` と同じ直線の上で重なる所。`line` の長いほうの軸の範囲で返し、
+ * つながる範囲は 1 つにする。
+ */
 function sharedStretches(line: Edge, edges: readonly Edge[]): Range[] {
   const axis = Math.abs(line[1].x - line[0].x) >= Math.abs(line[1].y - line[0].y) ? 'x' : 'y';
   const cross = axis === 'x' ? 'y' : 'x';
@@ -122,7 +125,7 @@ function sharedStretches(line: Edge, edges: readonly Edge[]): Range[] {
   return joined;
 }
 
-/** 記録 `histories` の、結合の主体 `targetIds` でない地物との境を見る口。集めるのは、初めて使うときに 1 度だけである。 */
+/** 主体 `targetIds` 以外の地物との境を調べる関数を作る。境は、初めて使うときに 1 度だけ集める。 */
 export function createNeighbourBorders(
   histories: readonly FeatureHistory[],
   targetIds: readonly FeatureId[],

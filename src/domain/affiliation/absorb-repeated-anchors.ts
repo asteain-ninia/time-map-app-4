@@ -1,17 +1,18 @@
-// 存続期間の編集と所属変更の後、すぐ前と中身が同じになった歴史の錨を消す（原則 1「アプリは歴史の錨を増やさない」。所有者の答え
-// 2026-12-13、仮決定 64）。利用者が置いた歴史の錨でも、編集の前からあった歴史の錨でも、中身が同じになれば消す。
+// 存続期間の編集と所属変更の後、すぐ前と中身が同じになった歴史の錨を消す。利用者が作ったものでも、
+// 編集の前からあるものでも消す。
 //
-// 例: 1000 年に国 P を描き、1200 年に P の中へ州 C を描くと、P に 1200 年の歴史の錨ができる。C の開始年を 1300 年に
-// 動かすと、P の 1200 年の記録は 1000 年と同じ 1 枚の面に戻るので消え、P の歴史の錨は 1000・1300 年の 2 本になる。
+// 例: 1000 年に国 P を描き、1200 年に P の中へ州 C を描くと、P に 1200 年の歴史の錨ができる。
+// C の開始年を 1300 年に動かすと、P の 1200 年の記録は 1000 年と同じ 1 枚の面に戻るので消え、
+// 残るのは 1000 年と 1300 年の 2 つ。
 //
-// 消さないもの:
-//   - その編集で中身が変わっておらず、編集の前からすぐ前と同じ中身だった歴史の錨（［この年に歴史の錨を作成］を押した直後の錨など。
-//     編集の影響を受けていない年の記録）。
-//   - 存続期間の端: 始まりの錨、途切れの後の錨。その終わりの年から地物が居なくなる錨は、消すときに前の錨が終わりを
-//     引き継ぐので端とは数えない（終わりのある国で州の開始年を動かして戻す往復で、同じ中身の錨が残っていた）。
+// 次は消さない。
 //
-// すぐ前の錨に「次の錨の始まりと同じ年」の明示の終わりがあっても、端とは数えない。終わりのある国の中に州を描くと、
-// アプリがその終わりを打つ（錨の挿入が、割った前の錨を縮める）ので、利用者が打ったものと記録から見分けられない。
+// - 編集の前からすぐ前と同じ中身で、その編集で中身が変わっていないもの（［この年に歴史の錨を
+//   作成］の直後など）。
+// - 存在する期間の始まりと、途切れた後の始まり。
+//
+// すぐ前の歴史の錨に、次の始まりと同じ年の終わりが書いてあっても、途切れとは数えない。終わりのある
+// 国の中に州を描くと、アプリがその終わりを書くので、利用者が書いたものと見分けられない。
 
 import { normalizeSeries, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
@@ -24,10 +25,7 @@ import { joinableAnchors } from '../hierarchy/existence';
 import type { TimeInterval } from './series-intervals';
 import { getVertex, type VertexStore } from '../vertex';
 
-/**
- * 値の中のオブジェクトのプロパティを名前順に並べ直したコピーを返す（`JSON.stringify` の結果がプロパティの
- * 並びに依存しなくなる）。
- */
+/** プロパティを名前順に並べ直した写し。`JSON.stringify` の結果が並び順によらなくなる。 */
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value !== null && typeof value === 'object') {
@@ -40,12 +38,12 @@ function canonical(value: unknown): unknown {
   return value;
 }
 
-/** 地物を、欄の並びに依らない形にする（中身の比べの鍵の材料）。 */
+/** 地物を、プロパティの並びによらない形にする。中身を比べるキーに使う。 */
 export function canonicalFeature(feature: Feature): unknown {
   return canonical(feature);
 }
 
-/** 記録の中身の鍵（輪の id と、輪の始まりの点に依らない。頂点は id と座標で見る）。 */
+/** 記録の中身のキー。輪の id と始まりの点によらず、頂点は id と座標で比べる。 */
 function recordKey(feature: Feature, store: VertexStore): string {
   const pointOf = (id: VertexId): string => {
     const c = getVertex(store, id)?.coordinate;
@@ -72,7 +70,7 @@ function recordKey(feature: Feature, store: VertexStore): string {
   return JSON.stringify([canonicalFeature(feature), referencedVertexIds(feature).map(pointOf)]);
 }
 
-/** 錨 1 本の中身の鍵（載る地物全部。頂点の座標まで見る。欄・一覧の並びには依らない）。 */
+/** 歴史の錨の中身のキー。載る地物の全部と、頂点の座標を含む。並びにはよらない。 */
 export function anchorRecordKey(entry: AnchorEntry): string {
   return JSON.stringify(
     [...entry.anchor.snapshot.features]
@@ -81,7 +79,7 @@ export function anchorRecordKey(entry: AnchorEntry): string {
   );
 }
 
-/** 錨に載る `ownerId` の記録の鍵（載っていなければ undefined）。 */
+/** 歴史の錨に載る `ownerId` の記録のキー（無ければ undefined）。 */
 function ownerKeyOf(entry: AnchorEntry, ownerId: FeatureId): string | undefined {
   const self = entry.anchor.snapshot.features.find((f) => f.id === ownerId);
   return self === undefined ? undefined : recordKey(self, entry.anchor.snapshot.vertices);
@@ -92,7 +90,7 @@ function follows(prev: AnchorEntry, entry: AnchorEntry, calendar: Calendar): boo
   return prev.end === null || compare(prev.end, entry.start, calendar) === 0;
 }
 
-/** 編集の前の錨 1 本: 中身の鍵と、途切れずに続くすぐ前の錨と同じ中身だったか。 */
+/** 編集の前の歴史の錨の、中身のキーと、途切れずに続くすぐ前と同じ中身だったか。 */
 interface AnchorBefore {
   readonly key: string | undefined;
   readonly repeated: boolean;
@@ -110,9 +108,9 @@ function anchorsBefore(series: AnchorSeries | undefined, ownerId: FeatureId, cal
 }
 
 /**
- * `ownerId` の系列 `series` で、直前の連続する歴史の錨と同じ内容になった錨を削除し、直前の錨に統合する（先頭の
- * 注記）。直前の錨は削除した錨の終わりを引き継ぐため、地物が存在する年は変わらない。`before` は編集前のこの地物の系列
- * （無ければ、すべてをこの編集が作成した錨とみなす）。`joinable` が偽を返す統合はしない。純粋関数。
+ * `ownerId` の系列で、途切れずに続くすぐ前と同じ中身の歴史の錨を消し、すぐ前のものにつなぐ。
+ * 終わりも引き継ぐので、存在する年は変わらない。`before` は編集の前の系列で、無ければ全部をこの
+ * 編集が作ったとみなす。`joinable` が偽を返すものはつながない。
  */
 export function absorbRepeatedAnchors(
   series: AnchorSeries,
@@ -131,7 +129,7 @@ export function absorbRepeatedAnchors(
     const prev = out[out.length - 1];
     const own = was.get(entry.anchor.id);
     const untouchedRepeat = own !== undefined && own.repeated && own.key === key;
-    // B700: 錨編集では、選んだ錨の期間の外にある錨を前の錨に吸収しない。
+    // 錨編集では、選んだ錨の期間の外にある錨を前の錨に吸収しない。
     const mayAbsorb = onlyWithin === undefined || isWithin(entry.start, onlyWithin.start, onlyWithin.end, calendar);
     if (mayAbsorb && prev !== undefined && key !== undefined && key === prevKey && follows(prev, entry, calendar) && !untouchedRepeat &&
         joinable?.(prev, entry) !== false) {
@@ -145,9 +143,9 @@ export function absorbRepeatedAnchors(
 }
 
 /**
- * 編集の前 `before` と後 `after` で書き換わった地物（系列の参照が違う地物）に {@link absorbRepeatedAnchors} を当てる。
- *
- * 上位領域が下位領域ごと終わったままの年に始まる歴史の錨は、中身が同じでも残す（{@link joinableAnchors}）。
+ * 編集で書き換わった地物（系列の参照が違うもの）に {@link absorbRepeatedAnchors} を当てる。
+ * 上位領域と一緒に終わったままの年に始まる歴史の錨は、中身が同じでも残す
+ * （{@link joinableAnchors}）。
  */
 export function absorbRepeatedAnchorsAfterEdit(
   before: readonly FeatureHistory[],
@@ -166,8 +164,12 @@ export function absorbRepeatedAnchorsAfterEdit(
 }
 
 /**
- * この確定で増えた歴史の錨のうち、途切れずに続くすぐ前の錨と同じ中身のものを消す。前からある年の錨と、編集した年 `at` の錨は
- * 消さない。この確定で生まれた地物の錨も消さない（直轄領は、国の歴史の錨と同じ年に錨を持つ）。隣の頂点が動く年や番号の替わる年で分けた後に、分けた理由の頂点が入らないと、同じ中身の錨が残る。
+ * この確定で増えた歴史の錨のうち、途切れずに続くすぐ前と同じ中身のものを消す。
+ * 前からある年のもの、編集した年 `at` のもの、この確定でできた地物のものは消さない（直轄領は、
+ * 国と同じ年に歴史の錨を持つ）。
+ *
+ * 隣の頂点が動く年や番号の替わる年で分けた後、その頂点が結局入らないと、同じ中身の歴史の錨が
+ * 残るため。
  */
 export function absorbAddedAnchors(
   before: readonly FeatureHistory[],

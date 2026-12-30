@@ -1,15 +1,7 @@
-// 素性欄が「いま打ちかけを抱えている地物」を外へ知らせる細い口（増分 4 の手直し B11）。
+// 右サイドバーに未確定の変更がある地物を、外へ知らせる。
 //
-// **なぜ要るか**: 一覧のその場編集（F2 / ダブルクリック）は素性欄とまったく同じ
-// 保存の 1 本を通る。ところが素性欄がその地物の名前を打ちかけているとき、一覧から
-// 別の名前を書き込むと **打ちかけが黙って上書きされる**（素性欄は「対象が変わった」と
-// 判定しないので、N-04 の確認も出ない）。
-//
-// 打ちかけを持っているのは素性欄なので、確認を出す責任も素性欄にある。一覧は
-// 「いま打ちかけを抱えているのはこの地物だ」だけを聞いて、**自分では書き込まずに
-// 理由を返す**（K-5 の趣旨: 一時状態を黙って失わせない）。
-//
-// 値は React の外に置き、一覧は書き込む直前に読む。
+// 一覧での編集は右サイドバーと同じ保存の処理を通るので、知らせないと、入力途中の内容を黙って
+// 上書きする。一覧は書き込む直前にこれを読み、入力があれば書き込まずに理由を返す。
 
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { AnchorSeries } from '../../domain/anchor-series';
@@ -19,46 +11,53 @@ import type { TimePoint } from '../../domain/time/time-point';
 export interface SettingsDraftProbe {
   readonly featureId: FeatureId;
   readonly revision: object;
-  /** 記録と時点がこうなると入力が失われるか（編集対象の地物・錨・年が替わる）。確定済みの姿が変わるだけなら、入力した項目は残る。 */
+  /**
+   * 記録と時点がこうなると、入力が失われるか（編集対象の地物・歴史の錨・年が替わるか）。
+   * 確定値が変わるだけなら、入力した項目は残る。
+   */
   readonly wouldLose: (feature: Feature | null, series: AnchorSeries | null, time: TimePoint) => boolean;
   /**
-   * 確認画面で破棄すると選択された入力を捨てる。記録が成功した直後に、同じ操作の中で呼ぶ（再描画が
-   * 先に走ると、移動先の年でもう一度確認が出てしまう）。
+   * 捨てると答えた入力を捨てる。記録が成功した直後に、同じ操作の中で呼ぶ。先に描き直されると、
+   * 移った先の年でもう一度確認が出る。
    */
   readonly discard: () => void;
 }
 
 /**
- * 記録を変更する操作の前に、入力破棄の確認ダイアログを出して止める関数（B156）。素性欄に `featureId` の未確定の
- * 入力があれば、確認ダイアログを出して `true` を返す（`proceed` は［入力中の内容を破棄］を選んだときだけ実行する）。
- * なければ何もせず `false` を返す（呼び出し側がそのまま処理を続ける）。`proceed` が長い計算や重なりの解決で
- * 中断されるなら偽を返し、後で確定したときに `discard` を呼ぶ（破棄すると回答した入力について、再度確認しない）。
+ * 記録を変える前に、入力を捨ててよいかを確認する。
+ *
+ * - `featureId` に未確定の変更があれば、確認を出して `true` を返す。`proceed` は、
+ *   捨てると答えたときだけ動く。
+ * - 無ければ、何もせず `false` を返す。呼び手がそのまま続ける。
+ *
+ * `proceed` は、長い計算や重なりの解決で待つなら偽を返し、後で確定したときに `discard` を呼ぶ。
+ * 捨てると答えた入力について、また聞かないため。
  */
 export type DraftChangeGuard = (
   featureId: FeatureId,
   proceed: (discard: () => void) => boolean | void,
   options?: {
-    /** 真なら `proceed` を先に走らせ、真を返したときだけ入力を捨てる（断られたら入力を残す）。 */
+    /** 真なら `proceed` を先に動かし、真を返したときだけ入力を捨てる。断られたら入力を残す。 */
     readonly keepDraftIfRefused?: boolean;
     /** 範囲を補正する前の確認を取りやめるときは、場所を動かさず入力を続ける。 */
     readonly keepInPlace?: boolean;
     /** 答えの時点の照合。偽なら入力を残し、`proceed` も走らせない。 */
     readonly validateBeforeDiscard?: () => boolean;
     /**
-     * 入力を残し、`proceed` を実行しないと決まったときに 1 回だけ呼ばれる（［元の場所に戻る］が選ばれた場合や、別の
-     * 確認がすでに開いていた場合）。
+     * 入力を残し、`proceed` を動かさないと決まったときに 1 回だけ呼ぶ。［元の場所に戻る］が
+     * 選ばれたときと、別の確認がもう開いていたとき。
      */
     readonly onKept?: (() => void) | undefined;
   },
 ) => boolean;
 
 /**
- * 入力している地物が確定で存在しなくなるときも、入力を破棄する確認を出さない理由。
- * `recordsDraft` は入力そのものを記録する操作、`discardApproved` は破棄してよいと既に答えた操作。
+ * 入力中の地物が確定で存在しなくなっても、確認を出さない理由。`recordsDraft` は入力そのものを
+ * 記録する操作、`discardApproved` は捨ててよいと答えた後の操作。
  */
 export type DraftSettledReason = 'recordsDraft' | 'discardApproved';
 
-/** 記録した後に入力を片づける口と、その理由。片方だけは書けない。 */
+/** 記録した後に入力を片付ける関数と、その理由。片方だけは渡せない。 */
 export type DraftFollowUp =
   | { readonly onCommitted?: undefined; readonly draftSettled?: undefined }
   | {
@@ -67,7 +66,7 @@ export type DraftFollowUp =
       readonly draftSettled: DraftSettledReason;
     };
 
-/** 破棄してよいと答えたときに渡る `discard` を、確定の受け口の形にする。答えていなければ空。 */
+/** 捨てると答えたときに渡る `discard` を、確定の結果を受け取る形にする。答えていなければ空。 */
 export function discardFollowUp(discard: (() => void) | undefined): DraftFollowUp {
   return discard === undefined ? {} : { onCommitted: discard, draftSettled: 'discardApproved' };
 }
@@ -77,7 +76,7 @@ export type DeselectApproval = {
   readonly proceed: () => boolean;
 };
 
-/** 右サイドバーの入力を捨てる前の確認に出すものと、答えの受け口。 */
+/** 右サイドバーの入力を捨てる前の確認に出すものと、答えを受け取る関数。 */
 export interface DraftDiscardConfirmView {
   /** どの地物のどの年の入力か、の文。 */
   readonly message: string;
@@ -97,7 +96,7 @@ export class PropertyDraftStatusStore {
   private guard: DraftChangeGuard | null = null;
   private deselectGuard: ((featureId: FeatureId, approval: DeselectApproval) => boolean) | null = null;
 
-  /** B422: 選択をまだ外していないので、続ける答えでは時点も選択も動かさない。 */
+  /** 選択をまだ外していないので、続ける答えでは時点も選択も動かさない。 */
   setDeselectGuard(guard: (featureId: FeatureId, approval: DeselectApproval) => boolean): () => void {
     this.deselectGuard = guard;
     return () => {
@@ -109,7 +108,7 @@ export class PropertyDraftStatusStore {
     return this.deselectGuard?.(featureId, approval) ?? false;
   }
 
-  /** 素性欄が板を出す手を預ける。返した関数で外す。 */
+  /** 確認を出す関数を登録する。返した関数で外す。 */
   setGuard(guard: DraftChangeGuard): () => void {
     this.guard = guard;
     return () => {
@@ -117,18 +116,14 @@ export class PropertyDraftStatusStore {
     };
   }
 
-  /**
-   * 時刻レール・地図の右クリック・素性欄のボタンから記録を変更する前に通す、**入口 1 か所**（教訓
-   * 5.75）。止めた（確認ダイアログを出した）なら `true` を返す。
-   */
+  /** 記録を変える操作は、始める前に必ずここを通す。確認を出して止めたら `true`。 */
   askBeforeChange(...args: Parameters<DraftChangeGuard>): boolean {
     return this.guard?.(...args) ?? false;
   }
 
   /**
-   * 素性欄が、入力を破棄する前の確認を表示・非表示にする。確認画面は素性欄の中ではなく、ほかの
-   * 確認と同じ場所（`PropertyDraftConfirm`）で画面全体を覆って表示する。素性欄は名前の入力中に
-   * 隠れることがあり、中に出すと確認画面ごと隠れてしまうため。
+   * 捨てる前の確認を出すか消す。確認は `PropertyDraftConfirm` が画面全体を覆って出す。
+   * 新しい地物の名前を入力している間はプロパティが隠れるので、その中には置けない。
    */
   setDiscardConfirm(view: DraftDiscardConfirmView | null): void {
     if (this.discardConfirm === view) return;
@@ -145,7 +140,7 @@ export class PropertyDraftStatusStore {
     };
   };
 
-  /** いま打ちかけを抱えている地物（無ければ null）。 */
+  /** 未確定の変更がある地物（無ければ null）。 */
   get(): FeatureId | null {
     return this.dirtyFeatureId;
   }
@@ -163,12 +158,12 @@ export class PropertyDraftStatusStore {
     return this.replacementDraft;
   }
 
-  /** 存続期間に未確定の入力がある歴史の錨（無ければ null）。錨を消すと、その入力も一緒に失われる。 */
+  /** 存続期間に未確定の変更がある歴史の錨。無ければ null。その歴史の錨を消すと、入力も失われる。 */
   intervalAnchor(): AnchorId | null {
     return this.dirtyIntervalAnchorId;
   }
 
-  /** 打ちかけの相手を差し替える。 */
+  /** 未確定の変更の対象を差し替える。 */
   set(
     featureId: FeatureId | null,
     replacementDraft: object | null = null,

@@ -1,10 +1,8 @@
-// 地物の記録を、ほかの地物の系列の錨から選り分けて自分の系列を起こす純関数（B58 の揃える処理の部品）。
+// 地物の記録を、ほかの地物の系列から取り出して、自分の系列を作る。
 //
-// 記録の置き場は自分の系列（FeatureHistory）だけである（`docs/技術方針.md` §6.15）。ほかの地物の系列の錨に
-// 記録が載っている形（取り込みの道具が作った、上位領域の錨の中に下位領域をまとめて書いた形など）は、開くときに
-// 揃える関数（`own-series.ts` の `liftRecordsToOwnSeries`）か、読み込みの修復が、この関数で起こして揃える。
-//
-// 純粋: 入力を変更せず新しい histories を返す。
+// 記録は自分の系列（FeatureHistory）だけに置く。取り込みの道具が作った、上位領域の歴史の錨に
+// 下位領域をまとめて書いた形などは、開くとき（`own-series.ts` の `liftRecordsToOwnSeries`）か、
+// 読み込みの修復で、この関数を使って直す。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, endTime, type AnchorEntry } from '../anchor-series';
@@ -24,10 +22,7 @@ export interface MaterializeOwnSeriesResult {
   readonly materializedIds: readonly FeatureId[];
 }
 
-/**
- * `featureId` が自分の系列（その id を持ち主とする歴史）を持っているか。
- * 持っていれば記録は既に自分の場所にあり、起こす必要はない。
- */
+/** `featureId` が自分の系列を持っているか。 */
 function hasOwnSeries(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
@@ -41,16 +36,14 @@ interface Occurrence {
   readonly feature: Feature;
   readonly start: TimePoint;
   readonly end: TimePoint | null;
-  /** 写し元の系列で、この錨が実際に有効な終了年（自身の終了年か、写し元の次の錨の開始年のうち早いほう）。 */
+  /** 元の系列で、この歴史の錨が実際に終わる年（自分の終わりか、次の開始のうち早いほう）。 */
   readonly effectiveEnd: TimePoint | null;
 }
 
 /**
- * 生成した系列における錨の終了年。写し元では、この錨の次の錨（地物が存在しない錨）の開始年で地物が
- * 消えていても、生成した系列では次の写しがより新しい年に来るため、元の終了年（多くは「無し」）をそのまま
- * 写すと存在しない年まで続いてしまう（B160 の審査: 途切れて再び現れる地物が、途切れなく続く記録に見えた）。
- * 写し元で有効な終了年より後に次の写しが始まるなら、その終了年を明示的な終了年として設定して途切れを残す。
- * 続いているなら元の終了年を使う。
+ * 作った系列での、歴史の錨の終わり。元の系列では、次の歴史の錨（この地物の載っていないもの）の
+ * 開始で地物が消えていることがある。元の終わりをそのまま写すと、存在しない年まで続くので、
+ * 次の写しがより新しい年に始まるなら、実際に終わる年を書く。続いているなら、元の終わりを使う。
  */
 function endOfCopy(hit: Occurrence, next: Occurrence | undefined, calendar: Calendar): TimePoint | null {
   const eff = hit.effectiveEnd;
@@ -60,14 +53,12 @@ function endOfCopy(hit: Occurrence, next: Occurrence | undefined, calendar: Cale
 }
 
 /**
- * `featureIds` のうち自分の系列を持たないものについて、記録が載っているほかの地物の錨から全部の年の
- * 記録を選り分けて自分の系列を起こし、写し元の錨からは外す（FR-54〜FR-59 の
- * carry-forward の意味が保たれるよう、年の区切りは写し元をそのまま写す）。
+ * `featureIds` のうち自分の系列を持たないものについて、ほかの地物の系列から全部の年の記録を
+ * 取り出して自分の系列を作り、元の系列からは外す。
  *
- * - 頂点は写し元の錨から「その地物が参照する分だけ」を持って行く（単一真実源の剪定）。
- *   共有頂点は写し元にも残るので、兄弟の参照は切れない。
- * - 写し元の錨は当該地物を除いた地物集合で作り直し、参照されなくなった頂点を剪定する。
- * - 全部の錨が空になった歴史は落とす（持ち主の居ない空の系列を残さない）。
+ * - 頂点は、その地物が使う分だけを持っていく。共有頂点は、元にも残る。
+ * - 元の歴史の錨で使われなくなった頂点は除く。
+ * - 全部の歴史の錨が空になった系列は消す。
  */
 export function materializeOwnSeries(
   histories: readonly FeatureHistory[],
@@ -84,7 +75,7 @@ export function materializeOwnSeries(
   }
   if (wanted.length === 0) return { histories, materializedIds: [] };
 
-  // 1 度の走査で全対象の写し元を集める（歴史 × 錨 × 地物の三重走査を 1 回で済ませる）。
+  // 1 回の走査で、全部の対象の元の記録を集める。
   const occurrences = new Map<FeatureId, Occurrence[]>();
   for (const id of wanted) occurrences.set(id, []);
   histories.forEach((history, historyIndex) => {
@@ -152,14 +143,9 @@ export function materializeOwnSeries(
 
   if (created.length === 0) return { histories, materializedIds: [] };
 
-  // **起こした系列は写し元の歴史のすぐ後ろに置く**（末尾へ足さない）。歴史の並び順は
-  // 意味を持つ: 時刻ごとに全系列の頂点を束ねるとき同じ id の頂点は後に来た方が勝ち、
-  // 読み込みの修復で食い違う頂点を揃えるときは、同じ古さなら先に見えた方を正とする。末尾へ足すと
-  // この勝ち負けが入れ替わり、起こしただけで「見える形」が変わる（重なりが隠れ、次の
-  // 修復でまた現れて「新しい不整合」と読まれる ―― 性質検査 seed 36002 / 36004 が
-  // 修復の不動点へ収束しなかった実際の仕組み）。写し元の位置に置けば、起こす前と後で
-  // 束の見え方は変わらない。正常なデータでは頂点は食い違わないので、この並びは結果を
-  // 変えない。
+  // 作った系列は、元の系列のすぐ後ろに置く。同じ id の頂点は後の系列が勝ち、修復では同じ古さなら
+  // 先のものを正とするので、並びに意味がある。末尾へ足すと勝ち負けが入れ替わり、取り出しただけで
+  // 見える形が変わる。修復で隠れた重なりがまた現れ、いつまでも直し終わらない。
   const createdAfter = new Map<number, FeatureHistory[]>();
   created.forEach((history, i) => {
     const at = placeAfter[i] ?? histories.length - 1;
@@ -192,9 +178,8 @@ export function materializeOwnSeries(
     } else if (seriesCarriesAnyFeature({ entries })) {
       rebuilt.push({ featureId: history.featureId, series: { entries } });
     }
-    // （すべての歴史の錨が空になった歴史は削除する。地物の載らない空の系列は残さない。持ち主が
-    // 存在しないだけでは削除しない。まだ移動していない地物が載っている場合があるため。削除しても、
-    // そこから起こした系列はその位置に入る。）
+    // 全部の歴史の錨が空になった系列は消す。持ち主が載っていないだけでは消さない。まだ移していない
+    // 地物が載っていることがある。消しても、取り出した系列はその位置に入る。
     pushCreatedAfter(historyIndex);
   });
 
