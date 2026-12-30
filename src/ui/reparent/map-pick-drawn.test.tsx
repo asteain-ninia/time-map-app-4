@@ -290,12 +290,11 @@ describe('描かれていないものは選ばれず、描かれているもの�
     expect([parentAt(after, 'P'), parentAt(after, 'town'), parentAt(after, 'road')]).toEqual(['U', undefined, undefined]);
   });
 
-  it('点情報・線情報だけを一覧でチェックしていれば、確定できない', () => {
+  it('点情報・線情報だけを一覧でチェックしていれば、未選択から始まり、押した面情報が対象になる', () => {
     const h = mount({ marked: ['town', 'road'] });
-    h.openOptions();
-    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-U'));
-    expect(screen.getByTestId('reparent-preview').textContent).toContain(REPARENT_STRINGS.previewDroppedNotArea(2));
-    expect(screen.getByTestId('reparent-options-confirm')).toBeDisabled();
+    expect(h.picked()).toEqual(['', '']);
+    h.click([5, 5]);
+    expect(h.picked()).toEqual(['A', '']);
   });
 
   it.each([0, 360, 720, -720])('経度 180 度をまたぐ国は、地図を %d 度ずらしていても、線のどちら側でも選べる', (turn) => {

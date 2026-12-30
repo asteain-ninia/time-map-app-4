@@ -442,7 +442,13 @@ export function ReparentToolController<S>(
     // 印の組み合わせが変わったら、単体操作で見た組み合わせは不要になる。保持したままだと、印がその
     // 組み合わせへ戻ったときに引き継ぎを止めてしまい、外した地物が対象に残る。
     markedKeySeenFromSingleRef.current = null;
-    if (markedIds.length === 0) {
+    const displayed = new Map(displayedFeatures(resolveFeatures()).map((f) => [f.id, f] as const));
+    const hasMovable = markedIds.some((id) => {
+      const marked = displayed.get(id);
+      return marked === undefined || isAreaFeature(marked);
+    });
+    if (!hasMovable) {
+      // 点情報・線情報だけの印は、所属を持たないので、印が無いときと同じに扱う（FR-34）。
       // **印を全部外したら道具も対象を離す**（司令塔の決定 (6)）。逆ではない ――
       // 道具側の Escape では印を消さない（印は一覧のものだから）。
       if (targetSourceNow === REPARENT_TARGET_SOURCE.Marked) setTargets([]);

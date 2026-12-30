@@ -404,6 +404,31 @@ describe('B590: 所属', () => {
     expect(app.text('reparent-target')).toBe('b');
   });
 
+  it('点情報・線情報だけにチェックがあれば、チェックが無いときと同じに始まる', async () => {
+    const app = await mountSelecting(null);
+    await app.click('ledger-mark-p');
+    await app.click('ledger-mark-l');
+    await app.click('tool-edit.reparent');
+    expect(target(app)).toContain('未選択');
+    await app.tap('reparent-input-layer', 30, 10);
+    expect(app.text('reparent-target')).toBe('b');
+    expect(app.text('reparent-parent')).toBe('');
+    await app.click('tool-edit.select');
+    await select(app, 'a');
+    await app.key('h');
+    expect(app.text('reparent-target')).toBe('a');
+  });
+
+  it('面情報のチェックを外して点情報だけが残れば、未選択に戻る', async () => {
+    const app = await mountSelecting(null);
+    await app.click('ledger-mark-p');
+    await app.click('ledger-mark-b');
+    await app.click('tool-edit.reparent');
+    expect(target(app)).not.toContain('未選択');
+    await app.click('ledger-mark-b');
+    expect(target(app)).toContain('未選択');
+  });
+
   it('右サイドバーのボタンから来たときは、その地物の画面が今までどおり開く', async () => {
     const app = await mountSelecting('a');
     await app.click('parent-pick');

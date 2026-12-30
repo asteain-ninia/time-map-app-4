@@ -547,7 +547,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     // 移せない行き先では何も起きない。理由は `refusalLine` が本文の下で言う。
     if (refusalLine !== null) return lines;
     const count = movedIds.length;
-    const nothingMoves = count === 0 && alreadyThereIds.length > 0;
+    const nothingMoves = count === 0;
     if (nothingMoves) {
       // 移す地物が残らないので、何件をどこへ入れるかは言わない。
     } else if (choice === REPARENT_CHOICE.None) {
