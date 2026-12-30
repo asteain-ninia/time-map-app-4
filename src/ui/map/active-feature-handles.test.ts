@@ -70,27 +70,28 @@ afterEach(() => {
 function handlesOf(
   root: DomainProject,
   active: string | null,
-  opts: {
+  opts?: {
     readonly session?: DragSession | null;
     readonly cap?: number | undefined;
     readonly filter?: FilterState;
     readonly selection?: HandleSelectionInput | undefined;
     readonly view?: HandleView;
-  } = {},
+  },
 ) {
   return buildActiveFeatureHandlePrimitives(
     root,
     timePointYear(0),
     active === null ? null : asFeatureId(active),
     DISPLAY,
-    opts.session,
+    // 本体はドラッグの無いことを、省略と null のどちらでも受ける。両方の形を通す。
+    opts && (opts.session ?? null),
     undefined,
     undefined,
-    opts.cap,
-    opts.filter,
-    opts.selection,
+    opts?.cap,
+    opts?.filter,
+    opts?.selection,
     undefined,
-    opts.view,
+    opts?.view,
   );
 }
 
@@ -1178,7 +1179,10 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 視野内カウント Handl
   it('ワールドラップ: 1 周先のカメラからも同じ頂点が視野内と判定される (FR-07)', () => {
     const { root } = leafProject();
     const prims = handlesOf(root, 'leaf-1', {
-      view: { camera: { centerLon: 360, centerLat: 0, zoom: 10 }, viewport: { widthCss: 100, heightCss: 100, devicePixelRatio: 1 } },
+      view: {
+        camera: { centerLon: 360, centerLat: 0, zoom: 10 },
+        viewport: { widthCss: 100, heightCss: 100, devicePixelRatio: 1 },
+      },
     });
     expect(vertexHandles(prims)).toHaveLength(1);
   });
