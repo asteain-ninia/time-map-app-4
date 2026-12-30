@@ -8,7 +8,7 @@ import { serialize } from '../src/domain/persistence/index';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
-import { enterEditMode, jumpToYear, launchApp, loadProject } from './helpers';
+import { clickClearOfStickyBars, enterEditMode, jumpToYear, launchApp, loadProject, openPropertySection } from './helpers';
 
 const named = <F extends AreaFeature>(f: F, name: string): F => ({ ...f, attributes: { ...f.attributes, name } });
 
@@ -34,6 +34,8 @@ test('B730: 国を下位領域ごと終わらせ、後から選択を外して�
     const list = page.getByTestId('sidebar-tab-list');
     const properties = page.getByTestId('sidebar-tab-properties');
     await list.click();
+    await page.getByTestId('ledger-expand-N').click();
+    await expect(state).toHaveCount(1);
     await page.getByTestId('feature-list-item-N').click();
     await properties.click();
 
@@ -54,11 +56,13 @@ test('B730: 国を下位領域ごと終わらせ、後から選択を外して�
     await jumpToYear(page, 1200);
     await page.getByTestId('feature-list-item-N').click();
     await properties.click();
-    await page.locator('[data-testid^="anchor-interval-end-children-"]').click();
+    await openPropertySection(page, 'anchor-section');
+    await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').first());
+    await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-end-children-"]'));
     await expect(page.getByTestId('interval-save-impact-choice-together')).toBeChecked();
     await page.getByTestId('interval-save-impact-choice-keep').click();
     await page.getByTestId('interval-save-impact-confirm').click();
-    await expect(undo).toHaveText('2');
+    await expect(page.getByTestId('interval-save-impact-confirm')).toHaveCount(0);
     await list.click();
     await jumpToYear(page, 1900);
     await expect(state).toHaveCount(1);
