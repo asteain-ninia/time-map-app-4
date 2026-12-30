@@ -109,7 +109,13 @@ const withoutEndMarks = new WeakMap<readonly FeatureHistory[], readonly FeatureH
  */
 export function existsInSomeYear(histories: readonly FeatureHistory[], id: FeatureId, calendar: Calendar): boolean {
   if (existenceIntervals(existenceIndexOf(histories, calendar), id).length > 0) return true;
-  if (!hasEndWithChildren(histories)) return false;
+  const plain = withoutEndingChildren(histories);
+  return plain !== histories && existenceIntervals(existenceIndexOf(plain, calendar), id).length > 0;
+}
+
+/** 下位領域ごと終わる印を全部外した記録（印がどこにも無ければ `histories` をそのまま返す）。 */
+export function withoutEndingChildren(histories: readonly FeatureHistory[]): readonly FeatureHistory[] {
+  if (!hasEndWithChildren(histories)) return histories;
   let plain = withoutEndMarks.get(histories);
   if (plain === undefined) {
     plain = histories.map((h) => markedHistories.get(h) !== true ? h : {
@@ -118,14 +124,19 @@ export function existsInSomeYear(histories: readonly FeatureHistory[], id: Featu
     });
     withoutEndMarks.set(histories, plain);
   }
-  return existenceIntervals(existenceIndexOf(plain, calendar), id).length > 0;
+  return plain;
 }
 
 /** 系列ごとの、下位領域ごと終わる印があるかの覚え。 */
 const markedHistories = new WeakMap<FeatureHistory, boolean>();
 
-/** 記録のどこかに、下位領域ごと終わる印があるか。 */
+/** 記録の配列ごとの {@link hasEndWithChildren} の答え。 */
+const markedAnywhere = new WeakMap<readonly FeatureHistory[], boolean>();
+
+/** 記録のどこかに、下位領域ごと終わる印があるか。地物ごとに聞かれるので、同じ配列は 1 度だけ走査する。 */
 export function hasEndWithChildren(histories: readonly FeatureHistory[]): boolean {
+  const known = markedAnywhere.get(histories);
+  if (known !== undefined) return known;
   let found = false;
   for (const h of histories) {
     let marked = markedHistories.get(h);
@@ -135,6 +146,7 @@ export function hasEndWithChildren(histories: readonly FeatureHistory[]): boolea
     }
     found ||= marked;
   }
+  markedAnywhere.set(histories, found);
   return found;
 }
 
@@ -667,7 +679,14 @@ function gapsAfter(recorded: readonly TimeInterval[]): readonly TimeInterval[] {
   return recorded.flatMap(({ end }, i) => (end === null ? [] : [{ start: end, end: recorded[i + 1]?.start ?? null }]));
 }
 
-const endedByIndex = new WeakMap<ExistenceIndex, ReadonlyMap<FeatureId, readonly TimeInterval[]>>();
+interface EndedWithParent {
+  /** 地物ごとの、上位領域と一緒に終わったままの区間。 */
+  readonly ended: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
+  /** 地物ごとの、下位領域も一緒に終わらせる区間（終わる年から、自分が戻る年まで）。 */
+  readonly ending: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
+}
+
+const endedByIndex = new WeakMap<ExistenceIndex, EndedWithParent>();
 const NO_INTERVALS: readonly TimeInterval[] = [];
 
 /**
@@ -675,10 +694,7 @@ const NO_INTERVALS: readonly TimeInterval[] = [];
  * 自分の記録が始まる年まで含む。
  */
 export function endedWithParentIntervals(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
-  if (index.endingWithChildren.size === 0) return NO_INTERVALS;
-  let ended = endedByIndex.get(index);
-  if (ended === undefined) endedByIndex.set(index, (ended = collectEndedWithParent(index)));
-  return ended.get(id) ?? NO_INTERVALS;
+  return endedWithParentOf(index)?.ended.get(id) ?? NO_INTERVALS;
 }
 
 /** 編集の前後で変わった、上位領域と一緒に終わったままの区間。 */
@@ -703,8 +719,20 @@ export function endedWithParentDiff(
   });
 }
 
-/** 印のある終わりを古い順に、その年に指していた記録を下へたどって {@link endedWithParentIntervals} を全部求める。 */
-function collectEndedWithParent(index: ExistenceIndex): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
+/** 地物 `id` が下位領域も一緒に終わらせる区間（決まり 6。終わる年から、自分が戻る年まで）。 */
+export function endingChildrenIntervals(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
+  return endedWithParentOf(index)?.ending.get(id) ?? NO_INTERVALS;
+}
+
+function endedWithParentOf(index: ExistenceIndex): EndedWithParent | undefined {
+  if (index.endingWithChildren.size === 0) return undefined;
+  let read = endedByIndex.get(index);
+  if (read === undefined) endedByIndex.set(index, (read = collectEndedWithParent(index)));
+  return read;
+}
+
+/** 印のある終わりを古い順に、その年に指していた記録を下へたどって {@link EndedWithParent} を全部求める。 */
+function collectEndedWithParent(index: ExistenceIndex): EndedWithParent {
   const { calendar } = index;
   const recordedOf = (id: FeatureId): readonly TimeInterval[] =>
     mergeIntervals((index.spansOf.get(id) ?? []).map((s) => s.interval), calendar);
@@ -714,6 +742,12 @@ function collectEndedWithParent(index: ExistenceIndex): ReadonlyMap<FeatureId, r
   endings.sort((a, b) => compare(a.gap.start, b.gap.start, calendar));
 
   const ended = new Map<FeatureId, TimeInterval[]>();
+  const ending = new Map<FeatureId, TimeInterval[]>();
+  const push = (to: Map<FeatureId, TimeInterval[]>, id: FeatureId, interval: TimeInterval): void => {
+    const list = to.get(id);
+    if (list === undefined) to.set(id, [interval]);
+    else list.push(interval);
+  };
   for (const { id: root, gap } of endings) {
     // 自分も上位領域と一緒に先に終わっていれば、この年に終わるのではない。
     if (insideAny(gap.start, ended.get(root) ?? [], calendar)) continue;
@@ -721,6 +755,7 @@ function collectEndedWithParent(index: ExistenceIndex): ReadonlyMap<FeatureId, r
     const seen = new Set<FeatureId>([root]);
     const queue: { readonly id: FeatureId; readonly until: TimePoint | null }[] = [{ id: root, until: gap.end }];
     for (const { id, until } of queue) {
+      push(ending, id, { start: at, end: until });
       for (const { childId, span } of index.pointingAt.get(id) ?? []) {
         const { start, end } = span.interval;
         if (seen.has(childId) || compare(start, at, calendar) >= 0 || !isWithin(at, start, end, calendar)) continue;
@@ -731,14 +766,12 @@ function collectEndedWithParent(index: ExistenceIndex): ReadonlyMap<FeatureId, r
           const own = gapsAfter(recordedOf(childId)).find((g) => compare(g.start, end, calendar) === 0);
           back = own === undefined ? end : own.end;
         }
-        const list = ended.get(childId);
-        if (list === undefined) ended.set(childId, [{ start: at, end: back }]);
-        else list.push({ start: at, end: back });
+        push(ended, childId, { start: at, end: back });
         queue.push({ id: childId, until: back });
       }
     }
   }
-  return ended;
+  return { ended, ending };
 }
 
 /** 区間 `intervals` から、`id` が上位領域と一緒に終わったままの区間を除く。 */

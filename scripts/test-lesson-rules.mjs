@@ -397,6 +397,7 @@ export const PAST_EDIT_WRITE_FILES = {
  */
 export const RECORD_PRESENCE_READS = ['featurePresence', 'presenceOf'];
 export const RECORD_PRESENCE_READ_FILES = {
+  'src/domain/deletion/bundle.ts': '削除で終わったままでなくなる年に、切る記録が残っているかを問う。存在する年ではなく、記録のある年（B730）',
   'src/domain/affiliation/direct-domain-records.ts':
     '存在しなかった年の直轄領の記録を切るとき、切った後に自分の記録が 1 つでも残るかを見る（書く側。残らなければ切らない）',
   'src/domain/affiliation/interval-edit.ts':

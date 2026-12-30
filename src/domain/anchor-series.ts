@@ -88,12 +88,13 @@ export function createAnchorEntry(
   start: TimePoint,
   end: AnchorEnd | null = null,
 ): AnchorEntry {
-  return { anchor, start, end };
+  // 別の地物の終わりの値をそのまま渡されても、始まりに下位領域も終わる印を残さない。
+  return { anchor, start: endMarked(start, false), end };
 }
 
 /** Returns a copy of the entry with a new start time (other fields preserved). */
 export function withEntryStart(entry: AnchorEntry, start: TimePoint): AnchorEntry {
-  return { anchor: entry.anchor, start, end: entry.end };
+  return { anchor: entry.anchor, start: endMarked(start, false), end: entry.end };
 }
 
 /** Returns a copy of the entry with a new end time (or `null` to clear it). */
