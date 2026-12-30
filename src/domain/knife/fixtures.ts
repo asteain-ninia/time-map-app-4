@@ -8,7 +8,6 @@ import {
   type AggregateFeature,
   type LeafFeature,
 } from '../feature';
-import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import type { GeoMultiPolygon } from '../geometry/index';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
@@ -44,11 +43,21 @@ export function squareLeaf(
   return { feature, store: createVertexStore(vertices) };
 }
 
-/** 平面の面積（度の 2 乗。穴を引く）。 */
+/** 平面の面積（度の 2 乗。穴を引く）。本体の面積の計算は使わず、検査の側で測る。 */
 export function planarArea(mp: GeoMultiPolygon): number {
-  return mp
-    .flatMap((poly) => poly.map((ring, i) => (i === 0 ? 1 : -1) * Math.abs(planarRingSignedAreaX2(ring) / 2)))
-    .reduce((sum, area) => sum + area, 0);
+  let total = 0;
+  for (const poly of mp) {
+    poly.forEach((ring, ri) => {
+      let acc = 0;
+      for (let i = 0; i < ring.length; i += 1) {
+        const p = ring[i]!;
+        const q = ring[(i + 1) % ring.length]!;
+        acc += p.lon * q.lat - q.lon * p.lat;
+      }
+      total += (ri === 0 ? 1 : -1) * Math.abs(acc / 2);
+    });
+  }
+  return total;
 }
 
 /** A unit square [0,10]² leaf. */
