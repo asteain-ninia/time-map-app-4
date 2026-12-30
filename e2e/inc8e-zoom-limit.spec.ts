@@ -29,9 +29,7 @@ test.describe('増分 8E — G-21: ズームの上下限を理由つきで断る
       expect(presses).toBeGreaterThan(1);
       const note = page.getByTestId('map-zoom-limit-note');
       await expect(note).toHaveText('拡大の上限（50倍）です');
-      await expect(page.getByTestId('statusbar-result')).toContainText(
-        'これ以上拡大できません。拡大の上限（50倍）に達しています。',
-      );
+      await expect(page.getByTestId('statusbar-result')).toContainText(ZOOM_LIMIT_NOTICE_STRINGS.statusMax(50));
       // 脇の文は押せない（地図の上に覆いを作らない＝K-2）。
       expect(await note.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
 
@@ -69,9 +67,7 @@ test.describe('増分 8E — G-21: ズームの上下限を理由つきで断る
         await expect.poll(async () => (await liveZoom(page)) > before || (await note.count()) > 0).toBe(true);
       }
       await expect(note).toHaveText('拡大の上限（50倍）です');
-      await expect(page.getByTestId('statusbar-result')).toContainText(
-        'これ以上拡大できません。拡大の上限（50倍）に達しています。',
-      );
+      await expect(page.getByTestId('statusbar-result')).toContainText(ZOOM_LIMIT_NOTICE_STRINGS.statusMax(50));
     } finally {
       await app.close();
     }

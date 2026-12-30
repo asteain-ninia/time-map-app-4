@@ -13,7 +13,7 @@ export const RING_EDIT_STRINGS = {
    * 点が 1〜2 個のときの案内。`n` は足りない数。「一周の輪郭」は、隣の［一周の輪郭にする
    * ］のこと。1 行に収まる長さにする。
    */
-  guideDrawRingMore: (n: number): string => `あと ${String(n)} 点置くか、一周の輪郭で閉じる`,
+  guideDrawRingMore: (n: number): string => `あと ${String(n)} 点か一周の輪郭で閉じる`,
   /** 確定できる点数になった後の案内。角括弧の中は `confirmRing` と同じ名前。 */
   guideDrawRingReady: '頂点を追加するか、［リングを確定］を押してください。',
   /** 描いた輪が世界を一周するときの案内。`side` は、内側になる極の側。 */
