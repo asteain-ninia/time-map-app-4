@@ -1,19 +1,7 @@
-// UI layer: React UI shell. May import domain and render only.
+// 画面全体の組み立て。各ツール・ダイアログ・地図を、1 つのストアにつなぐ。
 //
-// The application root mounts the U20 layout shell (AppShell): top menu, left
-// toolbar, central map area, right sidebar, bottom timeline slot + status bar
-// (FR-111). The session store (U16) is the single truth source for mode / tool /
-// selection / time; the shell binds to it and never holds map-draw state in
-// React (技術方針 2.3).
-//
-// U23 INTEGRATION (教訓 5.7 完了トリガーの明示配線 / 教訓 5.2 全経路で破棄): the
-// root now CONSUMES the add-tool flow — it mounts {@link AddToolController} in the
-// shell overlay, bound to the same store. The controller turns toolbar tool
-// selection into a session start, map-input pointer events into vertex placement,
-// the complete / save buttons into the U23 logic, and feeds the provisional
-// {@link buildAddPrimitives} batch to the live renderer. The renderer is created
-// imperatively on map mount (技術方針 2.3) and its `screenToWorld` / `drawBatch`
-// back the controller's ports.
+// モード・ツール・選択・年の正本はストアだけに置き、地図の描画の状態は React の state に入れない。
+// レンダラーは地図のマウント時に命令的に作る。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
@@ -52,17 +40,15 @@ import { DetailPanels } from './property';
 import { closePanel } from './property/detail-panels';
 import { propertyValuesEqual, valuesFromFeature } from './property/edit-intent';
 import { Timeline } from './timeline/Timeline';
-// 作中時刻を画面・ログへ出す整形は U21 の `formatTimePoint` が単一の真実源
-// （紀元前の表記と、未指定の月日を捏造しない規約がここに集約されている）。
-// ここで `String(currentTime)` としていたものは、TimePoint がオブジェクトなので
-// 「[object Object]」になっていた（診断ログの作中時刻が全滅していた）。
+// 年の整形は `formatTimePoint` を使う。TimePoint はオブジェクトなので、`String()` では「[object
+// Object]」になる。
 import { formatTimePoint } from './timeline/time-display';
 import { CommandRegistry } from './shell/commands';
 import { deferredIntentStillCurrent } from './shell/deferred-intent';
 import './shell/shell.css';
 import './property/property.css';
 import './file-ops/file-ops.css';
-// 増分 8E（G-10）: 背景地図の縦横比を聞く板。
+// 背景地図の縦横比を聞く板。
 import './file-ops/basemap-aspect.css';
 import './help-tools/help-tools.css';
 
@@ -121,12 +107,11 @@ import { HelpToolsController } from './help-tools/HelpToolsController';
 import { buildMarkedHighlight } from '../render/reaffiliation-batch';
 import { ConflictResolutionModal } from './conflict/ConflictResolutionModal';
 import './conflict/conflict.css';
-// 増分 8E（V13）: 重なり解決の色見本と、解消したあとの状態行の文。
 import { participantFillColor } from './conflict/participant-color';
-// 増分 8E（G-14）: 穴・飛び地の形を壊す編集を断ったときの文。
+// 穴・飛び地の形を壊す編集を断ったときの文。
 import { editRejectionMessage } from './ring-hierarchy-gate';
 import type { RejectedResult } from '../domain/consistency/index';
-// 増分 8E（G-21）: ズームの上下限を理由つきで断る。
+// ズームの上下限を理由つきで断る。
 import { ZoomLimitNoteStore, zoomLimitRefusal } from './map/zoom-limit-notice';
 import { ZoomLimitNoteView } from './map/ZoomLimitNote';
 import { createWheelZoomNotice } from './map/wheel-zoom-notice';
@@ -202,7 +187,6 @@ import { VertexCandidateStore } from './map/vertex-candidates';
 import { HandleCapNotice } from './map/HandleCapNotice';
 import './map/grid-toggle.css';
 import { buildForest, leafDescendantIds } from '../domain/hierarchy/forest';
-// 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
 import { forecastDeleteForRoot } from './delete-forecast';
 import {
   PROPERTY_STRINGS,
@@ -216,21 +200,12 @@ import {
   MapContextMenu,
   type ContextMenuOpener,
 } from './map/MapContextMenu';
-// (fr96 本結線) the PURE right-click composition/dispatch (U36) + the live lookups
-// they read (単一真実源: the SAME resolveDisplayFor owners / shared-vertex derivation
-// the hit-test & renderer use, 教訓 5.29).
 import {
   type ContextMenuModel,
   type MenuItemKind,
 } from '../domain/context-menu/index';
-// (fr96 / Codex F1b) the item → flow LAUNCH routing seam (dispatchMenuItem + the
-// EditProperties live-existence guard live THERE, Vitest-pinned; App only injects
-// its live effects as ports — vertex-delete.ts の同型).
 import { launchMenuItem } from './context-menu-launch';
-// (fr100) the U33 auto-recolor funnel wrapper — structure + recolor as ONE undo unit.
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
-// (FR-109 follow-up) the undoable default-palette change command — routed through the
-// SAME recordCommand funnel so a palette change + its auto-recolor land as ONE undo unit.
 import { createDetailValuesReader } from './property/derived-values';
 import { projectSettingsOfRoot } from './file-ops/ui-settings-bridge';
 import {
@@ -238,8 +213,6 @@ import {
   type NextTargetPreference,
 } from '../domain/selection';
 import { EDIT_REFUSAL, type AggregateMovePlan, type EditRefusalKind } from '../domain/editing/index';
-// 地図マウント時の処理は、描画・当たり判定・入力・観測の 4 つに分けている。onMapMount はそれらを
-// 順に呼び出してつなぐだけで、各規則はそれぞれのモジュールが 1 か所ずつ持つ。
 import { createMountHitTest } from './map/mount/hit-test';
 import { createMountInput } from './map/mount/input';
 import { createMountObservation } from './map/mount/observation';
@@ -258,9 +231,6 @@ import {
   type EditProposal,
 } from '../domain/consistency/index';
 import type { TimePoint } from '../domain/time/time-point';
-// U44 — the LIVE U13 binding factories (no longer a 型骨格): these build the real
-// ConsistencyPorts<DomainRoot, Snapshot> adapter over the live domain root and
-// expose the `startProcess` closure the controllers consume (./consistency-binding.ts).
 import {
   createVertexDeleteBinding,
   setConsistencyProcessGate,
@@ -305,10 +275,8 @@ import {
 import { useKeyboardHolders, useKeyboardOwnership } from './shell/useKeyboardOwnership';
 import { ActiveFeatureMarker, SessionModeMarker } from './e2e/AppStateMarkers';
 
-// The domain truth root is U14's persistence {@link DomainProject} (histories +
-// settings + base-map). U39 wires file-ops to load / save / repair it; the shell
-// and the add / knife controllers stay generic over it and never reach inside
-// (spec 依存: ルート状態を不変に受け渡す).
+// 文書の根。保存と読み込みの対象と同じ {@link DomainProject}。追加・分割などのツールは型引数で
+// 受け取り、中身に触れない。
 type DomainRoot = DomainProject;
 
 function deleteWouldLoseHeldDrawing(
@@ -323,75 +291,37 @@ function deleteWouldLoseHeldDrawing(
 }
 
 export function App(): JSX.Element {
-  // Bootstrap with an empty NEW project (地物 0 件 + 出界図 preset background,
-  // FR-03 / spec §D). The file-ops controller re-initialises this atomically on
-  // 新規プロジェクト and replaces it wholesale on 読み込み (教訓 5.22 / 5.36).
-  // ROOT FIX (bughunt: live store created with NO ExistenceResolver — a time
-  // change never deselected a feature/vertex that ceased to exist). The store
-  // re-validates time-dependent selection on every time-change through an INJECTED
-  // existence port (教訓 5.5/5.6, store.ts:setCurrentTime → U22 revalidateForTime),
-  // re-implementing NO time logic. Without an `existence` option it fell back to
-  // ALWAYS_PRESENT_RESOLVER, so the whole re-validation funnel was a silent no-op:
-  // selecting a feature effective only in [t0,t1] then dragging the timeline past
-  // t1 left it the active selection (property panel / delete / edit-move all acting
-  // on a feature the map had dropped), contradicting FR-64/66/70.
-  //
-  // We now wire an existence resolver bound to the LIVE domain root via the SAME
-  // featuresAt/verticesAt live-lookup the renderer / hit-test / knife use (単一
-  // 真実源 — "exists" == "drawn/hittable"). The chicken/egg (the resolver must read
-  // the store created BELOW) is resolved with a getRoot ref, the same pattern
-  // recordCommit uses: the ref is assigned right after createSessionStore returns,
-  // and the resolver reads it live per call (never a stale capture, 教訓 5.6).
+  // ストアが選択の見直しなどで読む、いまの根への参照。ストアを作る時点ではストア自身を
+  // 読めないので、ref を挟んで作った直後に入れる。
   const liveRootRef = useRef<(() => DomainRoot) | null>(null);
   const store = useMemo(
     () =>
       createSessionStore<DomainRoot>({
         initialDomain: buildEmptyProject(),
-        // 起動直後の空のプロジェクトも［新規］と同じく保存済みの基準にする（B195）。
+        // 起動直後の空のプロジェクトも［新規］と同じく保存済みの基準にする。
         initialDomainIsSaved: true,
-        // bughunt (全 undo 後の dirty 解消): the store recomputes dirty after an undo /
-        // redo by comparing the restored domain to the last-saved baseline. Commands
-        // rebuild state via Immer, so the restored reference is value-equal-but-new — we
-        // inject the domain's OWN value equality (U14 projectsEqual) rather than a bare
-        // === so a true round-trip back to the saved state is recognised as clean.
+        // 取り消し・やり直しで戻した根は、値が同じでも参照が違う。保存済みの状態へ戻ったことを
+        // 見分けられるよう、値で比べる。
         domainEquals: projectsEqual,
         existenceForDomain: (domain) => createLiveExistenceResolver(() => domain),
         existence: createLiveExistenceResolver(() => {
-          // Read the live committed root through the ref; until it is wired (it is
-          // assigned synchronously on the very next line after this store is built)
-          // fall back to an empty project so a predicate can never throw.
+          // ストアを作り終えるまでは、空のプロジェクトを返す。
           const getRoot = liveRootRef.current;
           return getRoot !== null ? getRoot() : buildEmptyProject();
         }),
-        // 選択 heal の対称性 (S4/S4c): re-validate the vertex selection whenever ANY
-        // display-resolution input changes — depth/focus setters, time changes, and
-        // the post-commit tightening of applyCommandResult / applyUndoRedoResult —
-        // against the SAME resolveDisplayFor `owners` map the renderer draws / the
-        // hit-test grabs (単一真実源). Without this a change that stops drawing the
-        // selection owner left its vertices selected but unresolvable, and the
-        // property panel showed「選択頂点の所有地物を特定できません」; a SHARED vertex
-        // that survives through another drawn owner is kept with its owner rewritten.
-        // Bound to the LIVE root via the same getRoot ref the existence resolver uses
-        // (read live per call, never stale — the post-commit heal must see the
-        // just-committed root).
+        // 表示の条件・年・確定で描く地物が変わったとき、頂点の選択を、描画と同じ解決結果（持ち主の
+        // 対応表）で見直す。見直さないと、持ち主が描かれなくなった頂点が選ばれたまま残る。
+        // ほかの描かれている持ち主がいる共有頂点は、持ち主を替えて選択を保つ。
         grabbability: createLiveGrabbabilityResolver(() => {
           const getRoot = liveRootRef.current;
           return getRoot !== null ? getRoot() : buildEmptyProject();
         }),
-        // FR-113 (U41): the live set of ALL feature ids (feature-history level) so the
-        // store can prune the display filter's 個別非表示 / 強調 ids after a structure
-        // change (reconcileToLiveFeatures). Reads the live root through the SAME getRoot
-        // ref the existence resolver uses (never a stale capture, 教訓 5.6) — run AFTER a
-        // commit it sees the just-committed feature set.
+        // 確定のあとに、存在しなくなった地物の非表示と強調の指定を落とすための、地物 ID の全部。
         liveFeatureIds: () => {
           const getRoot = liveRootRef.current;
           const root = getRoot !== null ? getRoot() : buildEmptyProject();
-          // **母集合は「どこかの年に居る地物」**（司令塔の決定 (10)）。旧版は
-          // `histories.map(h => h.featureId)` ＝「自分の系列を持つ地物」だったので、
-          // **集約地物の下位領域（実データで 86 件）が最初から母集合に居ない**。だから
-          // その子に付けた印も、その子に掛けた個別の表示条件も、次の確定で黙って
-          // 消えていた（バグ狩り #8）。錨の中に居る地物まで数えれば、消された地物
-          // だけが母集合から落ちる ―― 取り消しで戻れば母集合にも戻る。
+          // どれかの年に存在する地物を全部数える。自分の系列を持つ地物だけを数えると、
+          // 集約地物の下位領域が入らず、付けたチェックや表示の指定が次の確定で消える。
           const ids = new Set<FeatureId>();
           for (const history of root.histories) {
             ids.add(history.featureId);
@@ -401,25 +331,19 @@ export function App(): JSX.Element {
           }
           return ids;
         },
-        // 確定したルートの uiSettings からプロジェクト設定を読み込み、ストアへ反映する（設定パネルの
-        // ［保存］が取り消しの 1 手＝1-4、パレット＝FR-109 の追記）。App がストアのために
-        // DomainProject.uiSettings を読むのはここだけ。
+        // プロジェクト設定を根から読む。App がストアのために `uiSettings` を読むのはここだけ。
         readDomainProjectSettings: projectSettingsOfRoot,
       }),
     [],
   );
-  // Wire the live-root thunk now that the store exists (chicken/egg resolution).
   liveRootRef.current = () => store.getState().domain;
 
-  // The U20 command registry: the ファイル menu / shortcuts dispatch through it.
-  // Created here and shared with BOTH the shell (so the menu binds it) and the
-  // file-ops controller (so it registers the save/open/new commands, 教訓 5.13).
+  // コマンドの登録簿。メニュー・ショートカットと、コマンドを登録する側が、同じ 1 つを使う。
   const registry = useMemo(() => new CommandRegistry(), []);
 
-  // The active calendar for U14 load-time consistency checks (FR-106).
   const calendar = useMemo(() => getCalendar('gregorian'), []);
 
-  // 診断ログ（FR-117）。React の外のエラーの捕捉と、下の ErrorBoundary が同じ 1 つを使う。
+  // 診断ログ。React の外のエラーの捕捉と、下の ErrorBoundary が同じ 1 つを使う。
   const logger = useDiagnosticLogger(store);
 
   const appSettingsSyncRef = useRef<AppSettingsSync | null>(null);
@@ -427,65 +351,38 @@ export function App(): JSX.Element {
 
   const { basemapStaging, registerBasemapReplace, handleRequestBasemapReplace } = useBasemapReplace();
 
-  // D&D 読み込み (FR-105): the file-ops controller exposes the drop handlers; we bind
-  // them on the app-shell ROOT, which is pointer-active and an ancestor of the map
-  // area, so a real-browser drop (Electron Chromium) over the map bubbles up here
-  // and reaches the load flow. The controller's own overlay container is
-  // pointer-events:none (教訓 5.14) and therefore cannot be the real drop target.
+  // ファイルのドロップは、地図の親でもあるアプリの根で受ける。ファイル操作のコンポーネントの
+  // 入れ物は `pointer-events: none` なので、ドロップを受けられない。
   const [dropHandlers, setDropHandlers] = useState<FileDropHandlers | null>(null);
   const registerDropTarget: DropTargetHook = useCallback((handlers) => {
     setDropHandlers(handlers);
     return () => setDropHandlers(null);
   }, []);
 
-  // The live renderer is created imperatively on map mount (技術方針 2.3); we hold
-  // it behind a ref so the add-tool ports read the current renderer without riding
-  // a React re-render. Until the map mounts the ports degrade gracefully (no-op
-  // draw / identity transform), so the wiring is real and never crashes pre-mount.
+  // 地図のマウント時に作るレンダラー。描き直しに React を通さないよう ref で持つ。マウント前は、
+  // ここを読む側が何もしない。
   const rendererRef = useRef<AddHostPorts | null>(null);
 
-  // ROOT FIX (bughunt: 追加/ナイフ描画中は中ボタンパンとホイールズームが効かない). The
-  // add / knife controllers mount a full-surface input bridge ABOVE the map while
-  // drawing (教訓 5.14); it captures pointer/wheel events that then never reach the
-  // U40 PointerDispatcher (its DOM listeners are on the background map-input-layer,
-  // a sibling), so 中ボタンパン / ホイールズーム died during drawing. We hold a
-  // {@link MapCameraInput} port — built in onMapMount from the SAME live dispatcher —
-  // behind a ref and hand it to both tool controllers so their bridge FORWARDS the
-  // camera-only events (wheel + non-left pointer) to that one dispatcher (単一真実源 —
-  // no second pan/zoom path, 教訓 5.29). Until the map mounts it degrades to a no-op.
+  // 作図中は入力を受ける層が地図を覆い、中ボタンの移動とホイールの拡大・縮小が地図へ届かない。
+  // その層から、地図と同じ入力の処理へカメラの操作だけを転送するための口。
   const cameraInputRef = useRef<MapCameraInput | null>(null);
 
-  // ROOT FIX (bughunt2: FR-96 の右クリックメニューが NO-OP ポートに結線されていた). The
-  // U40 dispatcher routes every right-button press to the `contextMenu` port, but the
-  // root backed it with NOOP_CONTEXT_MENU_PORT, so right-click never opened a menu
-  // (教訓 5.7). We now back it with the LIVE port (createLiveContextMenuPort, built in
-  // onMapMount from the SAME hit-test / selection / surface transform the click path
-  // uses) and bridge its open-request to the {@link MapContextMenu} React mount through
-  // this opener ref — the SAME late-binding pattern cameraInputRef uses. A no-op until
-  // the mount registers its setter (bindContextMenuOpener below).
+  // 右クリックメニューを開く関数。メニューのマウント時に入る。
   const contextMenuOpenerRef = useRef<ContextMenuOpener | null>(null);
 
-  // fr96 (段階7 優先規則) — the LIVE suspended gate the right-click port reads. The
-  // truth is the SAME `shortcutsSuspended` OR-chain (modal || *Drawing, derived below
-  // near the modal/tool state) the global shortcut dispatcher stands down on (教訓
-  // 5.13 / 5.29 単一真実源); it is mirrored into this ref on every render so the
-  // imperatively-created port (built once in onMapMount) reads the CURRENT value per
-  // right-click without re-mounting the map (the cameraInputRef late-binding pattern).
-  // While suspended the port drops the request whole — no menu opens AND the live
-  // selection is untouched (a knife/merge/survey draft's own Esc keeps ownership).
+  // キーボードの持ち主。地図の右クリックは 1 度だけ組み立てるので、描画のたびにここへ写して、
+  // 押した時点の値を読ませる。
   //
-  // **増分 5 の手直し A1: 渡すのは真偽値ではなく「鍵盤の持ち主」そのもの。** 右クリックの
-  // 扱いは 2 通りに分かれる ―― ダイアログが持っているときは **要求ごと捨てる**、道具が
-  // 下書きを持っているときは **メニューは開くが選択を変えない**。真偽値 1 個では後者を
-  // 表現できず、作図中の右クリックが下書きを壊していた（バグ狩り #1。重症度 4）。
+  // 真偽値にしない。ダイアログが持っているときは右クリックを捨て、ツールが下書きを持っているときは
+  // メニューを開くが選択は変えない、と扱いが分かれる。
   const focusOwnerRef = useRef<FocusOwner>(FOCUS_OWNER.None);
   const draftingToolsRef = useRef<readonly DraftingTool[]>([]);
   /** 確認の板が開いた瞬間に呼ぶ、地図の入力の口（地図が載っているあいだだけ入っている）。 */
   const boardOpenedRef = useRef<(() => void) | null>(null);
-  // 引いている最中の年（`map/drag-year.ts`）。地図の押下の層が呼び、ここが再生と状態行へつなぐ。
+  // ドラッグ中の年（`map/drag-year.ts`）。地図の入力の側が呼び、ここで再生と状態行につなぐ。
   const dragYearHostRef = useRef<DragYearHost | null>(null);
   const stopPlaybackRef = useRef<(() => boolean) | null>(null);
-  // レールの外から年を移る口（B541）。実体は時刻レールが入れ、移ったことを状態行へ言う。
+  // レールの外から年を移る口。実体は時刻レールが入れ、移ったことを状態行へ言う。
   const moveTimeRef = useRef<MoveTime | null>(null);
   const moveTime = useCallback<MoveTime>(
     (time, source, andThen) => (moveTimeRef.current ?? store.getState().setCurrentTime)(time, source, andThen),
@@ -494,69 +391,45 @@ export function App(): JSX.Element {
   // 読み込みを始めた瞬間に呼ぶ、地図の入力の口（地図が載っているあいだだけ入っている）。
   const loadStartedRef = useRef<(() => void) | null>(null);
   /**
-   * **道具が下書きを持っているか**（増分 5 の手直し A1）。右クリックの昇格を止める
-   * 判定に使う。持ち主の値（`focusOwner`）は文字入力が前に立つと `text` になるので、
-   * 「下書きを持っている」がその陰に隠れる ―― 素性を打っている最中の右クリックが
-   * 下書きを壊さないよう、畳む前の値を別に写す。
+   * ツールが下書きを持っているか。持ち主の値（`focusOwner`）は文字の入力中に `text` になり、
+   * 下書きがあることが分からなくなるので、別に写す。
    */
   const toolDraftRef = useRef(false);
   const endHereDrawingTarget = useRef<{ readonly tool: ToolId; readonly id: FeatureId } | null>(null);
 
 
-  // HB5-3 錨起点の視点合わせ — the「錨一覧」/ timeline-origin selection snaps the camera
-  // onto the selected feature's world extent. Built in onMapMount (where `ports` — the
-  // SINGLE camera write path — is in scope) and held behind a ref so the sidebar's
-  // event-row click reaches the LIVE fit without re-mounting the map (the SAME
-  // late-binding pattern cameraInputRef / contextMenuOpenerRef use). A no-op until the
-  // map mounts. ONLY the anchor-origin導線 calls this (map-click selection goes through
-  // the live-selection-port and never here), so a map click never moves the view.
+  // 地物の範囲へカメラを合わせる関数。地図のマウント時に入る。地図のクリックによる選択では
+  // 呼ばない。
   const fitCameraToFeatureRef = useRef<((featureId: FeatureId) => boolean) | null>(null);
 
-  // 全体表示 (COMMAND_ID.ViewFitAll) — the SAME late-binding pattern as the anchor fit
-  // above: bound inside `onMapMount` where `ports` (the single camera write path) is in
-  // scope, so the 表示メニュー / Ctrl+Home 導線 (D58 — NOT Ctrl+0, which Electron's default
-  // application menu owns as `resetZoom` and never delivers to the renderer) reaches the
-  // LIVE camera without re-mounting the map. A no-op until the map mounts.
+  // 全体表示の関数。地図のマウント時に入る。
   const fitCameraToAllRef = useRef<(() => void) | null>(null);
 
-  // 拡大 / 縮小 (COMMAND_ID.ViewZoomIn / ViewZoomOut, Ctrl+= / Ctrl+-) — the SAME
-  // late-binding pattern: bound inside `onMapMount` where `ports` (the single camera
-  // write path) is in scope. menu.ts declared these chords from the start but NO handler
-  // was ever registered (教訓 5.7), and Electron's default application menu owned the
-  // same chords as **page** zoom — which changes the CSS px scale and breaks the FR-16
-  // 座標対応. With the default menu removed (shell/main/app-menu.ts) the chords reach the
-  // renderer and land on the MAP zoom, through the same U17 step math the wheel uses.
+  // 拡大・縮小の関数。地図のマウント時に入る。Electron の既定のメニューは同じキーでページを拡大し、
+  // 画面と地図の座標の対応を崩すので、既定のメニューは外してある（`shell/main/app-menu.ts`）。
   const zoomMapRef = useRef<((direction: ZoomDirection) => void) | null>(null);
-  // 増分 8E（G-21）: 拡大 / 縮小を押す前の通知先と、ズームボタンの横に表示する文の格納場所。上限・
-  // 下限に達していて何も変わらない 1 回の操作を、理由付きで受け付けない（ボタンの横と状態行に
-  // 表示する）。
+  // 拡大・縮小の上下限で何も変わらない操作を、理由を添えて断る口と、ボタンの脇に出す文の置き場。
   const zoomCommandNoticeRef = useRef<
     ((direction: ZoomDirection, zoomBefore: number, range: ZoomRange) => void) | null
   >(null);
   const zoomLimitNoteStoreRef = useRef<ZoomLimitNoteStore | null>(null);
   zoomLimitNoteStoreRef.current ??= new ZoomLimitNoteStore();
   const zoomLimitNoteStore = zoomLimitNoteStoreRef.current;
-  // 増分 8E の手直し（G-21）: ホイールの 1 ノッチごとの知らせ口（上下限で理由を出す）。
+  // ホイールの 1 ノッチごとの知らせ口（上下限で理由を出す）。
   const wheelZoomNoticeRef = useRef<
     ((direction: ZoomDirection, zoomBefore: number, range: ZoomRange) => void) | null
   >(null);
 
-  // The cursor's live world position behind the status-bar readout (FR-111). Held OUTSIDE
-  // React (technical policy 2.3): the map pointermove path pushes into it at input rate
-  // and only the small `CursorCoordinateStatus` node subscribes, so a mouse move never
-  // re-renders the shell.
+  // カーソルの座標の置き場。ポインターの移動のたびに App を描き直さないよう React の外に置き、
+  // 状態行の座標の部品だけが購読する。
   //
-  // A REF, not a useMemo (review fix): React may DISCARD a useMemo cache, and a re-created
-  // store would silently split the wiring — the subscriber (`CursorCoordinateStatus`) would
-  // read the NEW store while `onMapMount`'s already-installed pointermove kept pushing into
-  // the OLD one, killing the readout permanently. A ref is the documented home for a
-  // mutable instance that must survive every render.
+  // useMemo ではなく ref で持つ。useMemo は React が捨てることがあり、作り直されると、書き込む側と
+  // 購読する側が別のものを見る。以下のストアも同じ。
   const cursorPositionStoreRef = useRef<CursorPositionStore | null>(null);
   cursorPositionStoreRef.current ??= new CursorPositionStore();
   const cursorPositionStore = cursorPositionStoreRef.current;
 
-  // 頂点の候補一覧（設計書 §B.5 の台帳 #12 / V9。増分 6）。押した位置の掴める距離に
-  // 頂点が 2 つ以上あるときだけ出す。cursorPositionStore と同じ理由で ref に置く。
+  // 頂点の候補一覧。押した位置の掴める距離に、頂点が 2 つ以上あるときだけ出す。
   const vertexCandidateStoreRef = useRef<VertexCandidateStore | null>(null);
   vertexCandidateStoreRef.current ??= new VertexCandidateStore();
   const vertexCandidateStore = vertexCandidateStoreRef.current;
@@ -565,16 +438,13 @@ export function App(): JSX.Element {
     null,
   );
 
-  // オプションバー（設計書 §C.4）の内容置き場。道具の実装が押し込み、OptionBar の 1 ノード
-  // だけが購読する。cursorPositionStore と同じ理由で ref に置く: useMemo は React が捨てうる
-  // ので、押し込む側と購読する側が別インスタンスに割れて無言で結線が切れる。
+  // オプションバーの中身の置き場。
   const optionBarStoreRef = useRef<OptionBarStore | null>(null);
   optionBarStoreRef.current ??= new OptionBarStore();
   const optionBarStore = optionBarStoreRef.current;
 
-  // 右パネルの「どの区画に注目させるか」を通知するための ref（増分 4 / 結合点 #3）。右クリックの
-  // 「プロパティを編集」と追加の確定がここを呼ぶ。React の外に置くのは `OptionBarStore` と同じ
-  // 理由で、通知する側が描画の外から呼ぶためである。
+  // 右サイドバーのどの欄へ移るかを知らせる口。右クリックの［プロパティを編集］と追加の確定が、
+  // 描画の外から呼ぶ。
   const sidebarFocusStoreRef = useRef<SidebarFocusStore | null>(null);
   sidebarFocusStoreRef.current ??= new SidebarFocusStore();
   const sidebarFocusStore = sidebarFocusStoreRef.current;
@@ -584,46 +454,35 @@ export function App(): JSX.Element {
   ledgerFilterFocusStoreRef.current ??= new LedgerFilterFocusStore();
   const ledgerFilterFocusStore = ledgerFilterFocusStoreRef.current;
 
-  // 一覧への指図（F2）の口（増分 4 の手直し B8）。メニューと
-  // ショートカット一覧に載る 1 本を、一覧の中身へ届ける細い口である。
+  // 地物一覧への指示（改名など）を、メニューとショートカットから届ける口。
   const ledgerCommandStoreRef = useRef<LedgerCommandStore | null>(null);
   ledgerCommandStoreRef.current ??= new LedgerCommandStore();
   const ledgerCommandStore = ledgerCommandStoreRef.current;
 
-  /** 「検索して移動」（Ctrl+P）が開いているか（設計書 §C.2 の 26）。 */
   const [jumpOpen, setJumpOpen] = useState(false);
 
   /**
-   * 現在のルートと年を読み取る関数。**参照を固定する**（`useCallback`）のが要点で、描画のたびに
-   * 新しい関数を作ると、これを依存に持つコンポーネント（表示 ▾ の常設スロット・検索して移動）が
-   * 毎回作り直されて **開いていたポップオーバーが閉じる**（教訓 5.2 の裏面: 捨ててよい一時状態と、
-   * 捨ててはいけない一時状態を取り違える）。
+   * いまの根と年を読む関数。参照を固定する。描画のたびに作り直すと、これに依存する部品が作り
+   * 直され、開いているポップオーバーが閉じる。
    */
   const getDomainRoot = useCallback((): DomainProject => store.getState().domain, [store]);
   const getCurrentTime = useCallback((): TimePoint => store.getState().currentTime, [store]);
 
-  // 追加を確定したあとの素性入力を **右パネルの素性欄**へ渡す窓口（N-15 / 設計書 §C.2 の 27）。
-  // ツールは地図セルのオーバーレイ内、素性欄はサイドバー内にあり、React ツリー上では
-  // 兄弟関係ですらないため、単純な pub/sub を 1 つ渡す。ref に置く理由は上の 2 つと同じ。
+  // 追加を確定した後の名前などの入力を、右サイドバーの欄へ渡す口。
   const addDraftStoreRef = useRef<AddDraftStore | null>(null);
   addDraftStoreRef.current ??= new AddDraftStore();
   const addDraftStore = addDraftStoreRef.current;
 
-  // 状態行の「直前の結果」枠（設計書 §H.5）。成功も失敗も映す唯一の常設の場所で、
-  // **時間では消えない**（教訓 5.12 / K-7）。押し込む側はシェルの外に散らばるので、
-  // cursorPositionStore と同じく ref に置いた React 外の pub/sub にする。
+  // 状態行の「直前の結果」。時間では消えない。
   const statusMessageStoreRef = useRef<StatusMessageStore | null>(null);
   statusMessageStoreRef.current ??= new StatusMessageStore();
   const statusMessageStore = statusMessageStoreRef.current;
-  // E2E 専用の合成データ投入口。状態行を消してから反映するため、状態行の置き場と一緒に渡す（B223）。
+  // E2E 専用の合成データの投入口。状態行を消してから反映するので、状態行の置き場も渡す。
   useAppE2eHarness(store, statusMessageStore);
-  // 読み取り専用のため受け付けなかった編集キー操作のメッセージ。元に戻す・この年に歴史の錨を作成は
-  // 専用の文を持つため、文を持たない Delete・F2・Shift+F がこの共通の文を使う。無効化されたキー
-  // 操作は何も変更していないため、直前の結果のボタンは残す。ロックを解除したら、読み取り専用の
-  // メッセージは不要になるため消去する（結果の行は時間で消さない決まりだが、当てはまらなくなった
-  // メッセージは別）。ボタン付きでも同様（付くボタンは測量の線の［戻す］だけで、ロックを
-  // 解除するとその保持情報も破棄される）。測量の線そのものの文（「横の［戻す］で戻せます」等）は
-  // 監視処理が差し替えるので触らない。
+  // 読み取り専用で断った編集のキー操作の文。元に戻す・この年に錨を作成は専用の文を持ち、
+  // 文を持たない Delete・F2・Shift+F がこの共通の文を使う。断った操作は何も変えていないので、
+  // 直前の結果のボタンは残す。ロックを解除したら、読み取り専用の文は当てはまらなくなるので消す。
+  // 測量の線の文は監視の側が差し替えるので触らない。
   useEffect(
     () =>
       store.subscribe((state, prev) => {
@@ -647,10 +506,8 @@ export function App(): JSX.Element {
     },
     [statusMessageStore],
   );
-  // アプリ全体設定（吸着の距離・取り消しの上限など）は、プロジェクトではなくアプリ側の設定ファイルに
-  // 保存する（バグ狩り 2026-11-08-3 の 1-3）。起動時に読み込み、利用者が変更したら書き出す。書き
-  // 出しに失敗した場合は状態行に表示する。読み書き用のインターフェースが無い場合（jsdom の単体
-  // テスト）は何もしない（既定値のまま）。
+  // アプリ全体の設定を、起動時に読み込み、変わったら書き出す。書き出しに失敗したら状態行に出す。
+  // 読み書きの口が無いとき（jsdom の単体テスト）は既定値のまま。
   useEffect(() => {
     const api = (globalThis as { timeMapApi?: AppSettingsPrefsPort }).timeMapApi;
     if (api === undefined) return undefined;
@@ -674,18 +531,16 @@ export function App(): JSX.Element {
         loadStartedRef.current?.();
         return;
       }
-      // 中止・失敗した場合: 反映が行われないため、反映後に表示するメッセージは不要（開始時に
-      // 表示済み）。
+      // 中止か失敗なら反映は無いので、反映の後に出す文は要らない。
       if (nonce !== loadStartNonceRef.current) return;
       dragCancelledByLoadRef.current = false;
-      // もう断っていないので、断りの文を残さない（反映なら状態行ごと消える）。
+      // もう断っていないので、断りの文を残さない。
       if (statusMessageStore.get()?.text === APP_STRINGS.editRefusedDuringLoad) statusMessageStore.clear();
     },
     [store, statusMessageStore],
   );
-  // 読み込み中に拒否した操作を状態行に表示する（B120）。確定処理の経路には、記録のあとに成功メッセージ
-  // （「〈名前〉を削除しました」など）を表示するものがあるため、同じ処理が終わってから上書きし、誤った
-  // 成功表示が残らないようにする。
+  // 読み込み中に断った操作を状態行に出す。確定の経路には、記録の後で成功の文を出すものがあるので、
+  // 同じ処理が終わってから上書きする。
   useEffect(
     () =>
       store.getState().addLoadRefusalListener(() => {
@@ -713,17 +568,16 @@ export function App(): JSX.Element {
   useEffect(() => {
     if (!dragCancelledByLoadRef.current) return;
     dragCancelledByLoadRef.current = false;
-    // 読み込みは反映の直後に状態行を消してから結果（修復した件数など）を表示するため、現在出ている文は
-    // 同じ読み込みによるものである。上書きせず後ろへ続ける（破棄した下書きの通知と同じ。B215）。
+    // 読み込みは状態行を消してから結果を出すので、いま出ている文は同じ読み込みのもの。
+    // 上書きせず後ろへ続ける。
     statusMessageStore.noticeAfter(APP_STRINGS.dragCancelledByProject);
   }, [dragLoadNonce, statusMessageStore]);
-  // 未確定の下書きを黙って消さない（設計書 §D.4.1 / §H.5 の「直前の結果」）。下書きを
-  // 破棄したときの文を保持する（続けて選択を解除した場合は、同じ文の後ろへ続ける。B134）。
+  // 下書きを捨てたときの文。続けて選択を解除したときは、同じ文の後ろへ続ける。
   const selectionDiscardNoticeRef = useRef<string | null>(null);
-  // 終了・歴史の錨の作成の確定で選択が変わったら、その描画でコンポーネントから届く破棄の通知を確定結果に続ける
-  // （B385）。
+  // 終了や歴史の錨の作成で選択が変わると、次の描画で下書きの破棄の知らせが届く。それを確定の結果の
+  // 後ろへ続けるために控える。
   const operationResultRef = useRef<StatusMessage | null>(null);
-  // 全年削除で道具が同じ面を手放す描画では、削除を知らせた文を残す（B423）。
+  // すべての年からの削除でツールが同じ面を手放す描画では、削除を知らせた文を残す。
   const deleteResultRef = useRef<DeleteToolResult | null>(null);
   const onToolDraftDiscarded = useCallback(
     (count: number) => {
@@ -742,9 +596,8 @@ export function App(): JSX.Element {
   // 設定の補正で出した文とその年（同じ補正で起きたことを、同じ文の後ろへ続けるために覚える）。
   const rangeClampNoticeRef = useRef<{ readonly text: string; readonly timeKey: string } | null>(null);
   /**
-   * 補正と同時に起きたこと（印が外れた・掴んでいた面を手放した）を表示する。補正のメッセージの直後に、
-   * まだ同じ年にいるなら続けて表示する（B118）。別々に出すと、あとのメッセージが補正のメッセージを
-   * 上書きし、破棄したことが読めなくなる。
+   * 年の補正と同時に起きたこと（チェックが外れた、対象を手放した）を、同じ年にいる間なら補正の
+   * 文の後ろへ続ける。別々に出すと、補正の文が上書きされて読めない。
    */
   const noticeAfterRangeClamp = useCallback(
     (text: string, time: TimePoint): void => {
@@ -761,11 +614,8 @@ export function App(): JSX.Element {
     [statusMessageStore],
   );
   /**
-   * 確定処理（設定の［保存］・取り消し・やり直し）を実行し、その途中で表示年の補正メッセージ（下書きを
-   * 捨てた・手放した。B112・B118）が出ていたら、結果のメッセージ（「設定の変更を行いました」「元に
-   * 戻しました: …」）のあとで表示し直す。補正メッセージはストアの出力側のチェックが処理の途中で出すため、
-   * そのままでは結果メッセージに上書きされ、破棄したことが読めなくなる（1-4 と GPT の審査）。保存・取り
-   * 消し・やり直しはこの関数を通す。
+   * 確定（設定の［保存］・取り消し・やり直し）を実行し、途中で年の補正の文が出ていたら、
+   * 結果の文の後で出し直す。補正の文は処理の途中で出るので、そのままでは結果の文に上書きされる。
    */
   const keepRangeClampNotice = useCallback(
     (commit: () => void): void => {
@@ -776,9 +626,8 @@ export function App(): JSX.Element {
     },
     [statusMessageStore],
   );
-  // 年の移動・設定の補正・読み込みで破棄したものを表示する（B112）。年の移動では、移動の通知に
-  // 上書きされないよう、後ろへ続ける文としても保持する。ほかの 2 つでは移動の通知が来ないため、1
-  // 文でそのまま表示する。
+  // 年の移動・設定の補正・読み込みで捨てた下書きを知らせる。年の移動では、移動の知らせに
+  // 上書きされないよう、後ろへ続ける文としても控える。
   const onToolDraftLost = useCallback(
     (what: string, cause: DraftLossCause, time: TimePoint) => {
       switch (cause) {
@@ -793,9 +642,8 @@ export function App(): JSX.Element {
           return;
         }
         case DRAFT_LOSS_CAUSE.ProjectSwitched:
-          // 読み込み・新規作成では状態行を消してから反映の結果（修復した件数など）を表示するため、現在出ている
-          // 文は同じ読み込みによるものである。上書きせず後ろへ続ける（描画ツールと設定パネルの両方で同時に
-          // 破棄が起きても両方読める。B215）。
+          // いま出ている文は同じ読み込みのものなので、上書きせず後ろへ続ける。複数の下書きを同時に
+          // 捨てても、全部読める。
           statusMessageStore.noticeAfter(DRAFT_DISCARD_STRINGS.projectSwitchedDiscarded(what));
           return;
         case DRAFT_LOSS_CAUSE.SelectionMoved:
@@ -811,14 +659,13 @@ export function App(): JSX.Element {
     // 地物の追加の結果の後ろへ続け、保存自体は成功したという文も残す。
     statusMessageStore.noticeAfter(ADD_STRINGS.saveNavigationNotApplied(kind));
   }, [statusMessageStore]);
-  // ツールが掴んでいた面がいまの年に存在しなくなり、手放したことを表示する（B112）。移動の通知に
-  // 上書きされないよう、印を外したときと同じく移動の通知の後ろへ続ける文としても保持する。
+  // ツールの対象がこの年に存在しなくなり、手放したことを知らせる。移動の知らせに
+  // 上書きされないよう、後ろへ続ける文としても控える。
   const announceToolTargetGone = useCallback(
     (targetId: FeatureId, goneText: string) => {
       const s = store.getState();
       const time = s.currentTime;
-      // 面情報がこの年に存在するなら、消えたのではなく非表示になり描かれなくなっただけである（B134。
-      // 非表示の面情報は選択中だけ描画する）。理由が異なるため文を分ける。
+      // 面がこの年に存在するなら、消えたのではなく非表示で描かれなくなっただけなので、文を分ける。
       const hidden = featureByIdAt(s.domain, time, targetId) !== undefined;
       const result = statusMessageStore.get();
       const deletion = deleteResultRef.current;
@@ -846,7 +693,7 @@ export function App(): JSX.Element {
     (targetId: FeatureId) => announceToolTargetGone(targetId, APP_STRINGS.toolTargetGoneByTime),
     [announceToolTargetGone],
   );
-  // 所属変更の対象は国（集約地物）のことが多いので、面でなく地物と書く（B651）。
+  // 所属変更の対象は国（集約地物）のことが多いので、面でなく地物と書く。
   const onReparentTargetGone = useCallback(
     (targetId: FeatureId) => announceToolTargetGone(targetId, APP_STRINGS.toolFeatureTargetGoneByTime),
     [announceToolTargetGone],
@@ -858,18 +705,14 @@ export function App(): JSX.Element {
 
   const { toolPointUndoAvailable, onToolPointUndoChange, undoToolPoint, hasToolPointUndo } = useToolPointUndo();
 
-  // 編集の結果を状態行へ渡す **唯一の窓口**（設計書 §H.5 / D1）。これまで「直前の結果」に
-  // 表示されていたのは保存の成否だけで、追加・編集・削除・所属変更・結合・分割・穴あけ・スタイル
-  // 変更・取り消し・やり直しは 1 つも出ていなかった（`recordCommand` という 1 本の経路を
-  // 通っているのに、そこから結果が出ていなかった）。ここを通せば、あとから増える編集経路も自動で
-  // 状態行に表示される（教訓 5.6: 経路ごとに別の窓口を作らない）。
+  // 編集の結果を状態行へ渡す唯一の口。
   const announceResult = useCallback(
     (text: string): void => {
       statusMessageStore.success(text);
     },
     [statusMessageStore],
   );
-  /** 出した結果の後ろに文を続ける口（{@link announceResult} の直後に使う）。 */
+  /** 直前に出した結果の後ろへ文を続ける（{@link announceResult} の直後に使う）。 */
   const announceAfterResult = useCallback(
     (text: string): void => {
       statusMessageStore.noticeAfter(text);
@@ -878,36 +721,24 @@ export function App(): JSX.Element {
   );
 
   /**
-   * **拒否理由の共通枠**（増分 4 の中身 10 / G-20・G-23 の 87 件の出口。設計書 §H.5）。
-   *
-   * 断りは 2 か所に出す。**状態行の「直前の結果」**（消えない。K-7）と、
-   * **オプションバーの「次の一手」**（長い理由もここなら 1 行で読める）である。
-   * 枠は増分 1 で作ったものをそのまま使い、新しい置き場を作らない（教訓 5.29）。
-   *
-   * 押し込みは帯の持ち主を見ない規約なので（`option-bar.ts` の `claim` 注記 3）、
-   * 道具を構えていないときでも「次の一手」に理由が出る。
+   * 断りの理由を、状態行の「直前の結果」と、長い文も読めるオプションバーの両方に出す。
+   * ツールを選んでいなくても出る。
    */
   const announceRefusal = useCallback(
     (text: string | null, actions: readonly OptionBarAction[] = []): void => {
-      // **`null` は「さっきの断りを取り下げる」**（増分 4 の手直し B11）。同じ操作を
-      // やり直して通ったのに理由が残っていると、直っていないように読める（教訓 5.12 の
-      // 裏面: 消す契機を「意味を持つイベント」に限る ―― やり直して通ったのは、まさに
-      // その契機である）。**状態行の「直前の結果」は消さない**（K-7: 起きた事実は残す）。
+      // `null` は前の断りを取り下げる。やり直して通ったのに理由が残ると、直っていないように読める。
+      // 状態行の「直前の結果」は消さない。
       if (text === null) {
         optionBarStore.setNextStep(null);
         return;
       }
       statusMessageStore.failure(text);
-      // **次の一手をボタンで置く**（増分 4 の手直し E1 / 設計書 §H.5）。文だけでは
-      // 「では何をすればよいか」が残るので、断った側が 1 手を渡せる口を通す。
       optionBarStore.setNextStep(text, actions, null, true);
     },
     [statusMessageStore, optionBarStore],
   );
 
-  // 保存状態（現在の保存先と最後に保存できた時刻）。FileOpsController だけが保持するこの情報を、
-  // ウィンドウタイトルと状態行から参照できるようにここに引き上げる（設計書 §H.6 / V12）。保存は
-  // 頻度が低い操作なので React state でよい（60Hz の経路ではない）。
+  // いまの保存先と最後に保存できた時刻。ウィンドウのタイトルと状態行が読む。
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({
     savePath: null,
     savedAtMs: null,
@@ -917,36 +748,21 @@ export function App(): JSX.Element {
     autoSaveFailure: null,
   });
 
-  // ウィンドウタイトルとアプリバーの情報表示が参照する 2 つの値（設計書 §H.6）。どちらも稀にしか
-  // 変わらないため、必要な値だけを切り出したセレクタで購読しておけば再レンダーの負担にならない。
-  // `projectDirty` は未保存かどうかを示す唯一のフラグで、ドメインの編集とプロジェクト設定の変更の
-  // 両方で true になり、保存で false になる。これまで画面に表示されていたのは診断ダイアログの
-  // 中だけだった。
   const projectDirty = useStore(store, (s) => s.projectDirty);
   const worldName = useStore(store, (s) => s.projectSettings.projectName);
   /**
-   * 対象の印（`markedFeatures`。増分 7 / 設計書 §D.5）。**選択とは別概念**で、2 件以上になりうる
-   * 集合である。地図の対象色・所属変更の対象・右クリックの「まとめて…」の 3 つがこの値を参照する。
+   * チェックを付けた地物。選択とは別で、2 件以上になりうる。地図の強調・所属変更・右クリックの
+   * 「まとめて…」が読む。
    */
   const markedFeatures = useStore(store, (s) => s.ledger.marked);
-  /**
-   * 存続期間コマンドの遅延束縛（増分 7）。「この年で終了する」は右クリックからも
-   * 素性欄からも来るが、その口（`anchorIntervalDispatch`）は下のほうで組み立てられる。
-   * **写しを作らずに 1 本を共有する**ため、`recordCommitRef` と同じ形で ref に late-bind する
-   * （教訓 5.44: 共通ロジックの写しを残さない）。
-   */
+  /** 存続期間の操作の口。使う所より下で組み立てるので、ref に入れる。 */
   const anchorIntervalDispatchRef = useRef<HostAnchorIntervalDispatch | null>(null);
-  /**
-   * 印を配列で渡すための値（所属変更のツールは配列を受け取る）。集合の同一性でメモ化しているため、
-   * 印が変わったときだけ新しい配列になる。
-   */
+  /** チェックが変わったときだけ、新しい配列にする。 */
   const markedFeatureIdList = useMemo(() => [...markedFeatures], [markedFeatures]);
   /** 対象色を引き直す契機（形は時刻とドメインで変わる）。細いセレクタで購読する。 */
   const openFileName = fileNameOf(saveStatus.savePath);
 
-  // ウィンドウタイトル（設計書 §H.6）。**書き換えるコードはこれまでリポジトリに 0 件**で、
-  // index.html の静的文字列のままだった。タスクバーやウィンドウ一覧から選ぶときはタイトル
-  // しか見えないので、画面の中と同じ 3 つ（世界名・ファイル名・未保存の印）を出す。
+  // ウィンドウのタイトル（世界名・ファイル名・未保存の印）。
   useEffect(() => {
     document.title = buildWindowTitle({
       worldName,
@@ -963,11 +779,8 @@ export function App(): JSX.Element {
     saveStatus.restoredFrom,
   ]);
 
-  // The latest U12 commit handler, held behind a ref so the imperatively-created
-  // edit-session port (built in `onMapMount`, which runs once per map mount) always
-  // calls the CURRENT `recordCommit` without re-mounting the map on every render
-  // (技術方針 2.3: the live input path stays off React re-render). Assigned by an
-  // effect below once `recordCommit` exists; read by the edit-session `onReleased`.
+  // 編集の確定の処理。地図のマウント時に 1 度だけ組み立てる編集の口が、地図を作り直さずに
+  // 最新のものを呼べるよう ref に置く。以下の `announce…Ref` と `open…Ref` も同じ。
   const recordCommitRef = useRef<
     | ((
         result: ProcessResult<DomainRoot>,
@@ -977,14 +790,11 @@ export function App(): JSX.Element {
     | null
   >(null);
 
-  // 確定処理で編集が拒否されたときに理由を状態行へ表示するコールバック参照（増分 3 の手直し A5 /
-  // A6）。`recordCommitRef` と同じく ref に保持する。編集セッションは地図のマウント時に 1 度だけ
-  // 組み立てられるため、レンダーごとに生成される関数を直接渡すと地図を再構築することになる
-  // （技術方針 2.3）。
+  // 編集を断った理由を状態行に出す。
   const announceEditRefusalRef = useRef<((reason: EditRefusalKind) => void) | null>(null);
-  // 辺の中点を引いたのに頂点が足されなかったとき、理由を状態行へ出す口（バグ狩り 2026-11-08 の 2 回目 1-7）。
+  // 辺の中点を引いたのに頂点が足されなかったとき、理由を状態行へ出す口。
   const announceEdgeAddUnmovedRef = useRef<((ownerIsLine: boolean) => void) | null>(null);
-  // ［動かす］で集約地物を引いたとき、動かない理由を状態行へ出す口。上と同じく ref に置く。
+  // 集約地物を［動かす］で引いたとき、動かない理由を状態行に出す。
   const announceAggregateMoveBlockedRef = useRef<((block: AggregateMoveBlock) => void) | null>(null);
   const announceAggregateMovedRef = useRef<
     | ((
@@ -993,109 +803,58 @@ export function App(): JSX.Element {
       ) => void)
     | null
   >(null);
-  // 増分 8E（G-14）: 確定処理が編集を受け付けなかったとき（穴・飛び地の形を壊す編集など）の理由を
-  // 状態行へ表示する関数。上と同じく ref に置く（地図マウント時に 1 度だけ組み立てるため）。
+  // 確定が編集を受け付けなかった理由（穴や飛び地の形が壊れるなど）を状態行に出す。
   const announceEditRejectionRef = useRef<((rejected: RejectedResult) => void) | null>(null);
-  // B98: 頂点のドラッグ・面の移動・辺からの頂点の追加の確定が重なりで止まったとき、重なり解決の
-  // パネルを開くコールバック。バインディング（`createLiveShapeEditBinding`）は地図のマウント側が
-  // 持つため、止まった結果とその提案に結び付けた適用関数を受け取る。上と同じく ref に置く。
+  // ドラッグの確定が重なりで止まったとき、重なりを解決するパネルを開く。
   const openEditConflictRef = useRef<OpenEditConflict | null>(null);
-  // 面と頂点の移動・頂点の削除・存続期間の編集の、最初の確定の計算を始める口（`EditProcessHost` が入れる）。
+  // 面と頂点の移動・頂点の削除・存続期間の編集の、最初の確定の計算を始める口（`EditProcessHost` が
+  // 入れる）。
   const startEditProcessRef = useRef<StartEditProcess | null>(null);
   const startEditProcess = useCallback<StartEditProcess>((binding, proposal, onFinished) => {
     if (startEditProcessRef.current === null) onFinished(undefined);
     else startEditProcessRef.current(binding, proposal, onFinished);
   }, []);
 
-  // 頂点の移動・追加を「その年より後ろの記録へも反映した」ことを通知するコールバック参照（増分 3 の
-  // 手直し 2 回目 / A1）。引き継ぎ自体は 1 回目で実装したが、**画面へ表示する処理が
-  // 接続されていなかった**ため、利用者からは「この年しか直っていない」ように見えていた。
+  // 頂点の編集を、より新しい年の記録にも反映したことを知らせる。
   const announceCarryForwardRef = useRef<((carried: CarriedEdit) => void) | null>(null);
 
-  // The shared vertex-id minter, held behind a ref so the imperatively-created
-  // edit-session port (built in `onMapMount`) can RESERVE a new vertex id for an
-  // FR-87 edge-add without re-mounting the map when the minter memo changes. Assigned
-  // from the SAME `sharedMint` add / knife use (below), so an edge-add-minted id can
-  // collide with neither stored data nor another tool's output (教訓 5.37 重複チェック).
+  // 新しい頂点 ID を作る関数。追加や分割と同じ採番（`sharedMint`）を使い、ID の重複を防ぐ。
   const nextVertexIdRef = useRef<(() => VertexId) | null>(null);
-  // U4 study — the RING-id twin of the vertex minter ref above, for the U06 conflict-
-  // resolution write-back of the EDIT bindings (edit-drag / vertex-delete / property
-  // edit). Those bindings are created inside onMapMount (before `sharedMint` is in
-  // scope), so they reach the shared minter lazily through this ref, exactly like the
-  // edge-add vertex minter. Without BOTH minters applyResolutionAt refuses every
-  // resolution (consistency-binding: undefined ⇒ return undefined) — conflict
-  // resolution was structurally impossible on those paths.
+  // 新しい輪の ID を作る関数。頂点の ID と両方がそろわないと、編集の重なりの解決を適用できない。
   const nextRingIdRef = useRef<(() => RingId) | null>(null);
 
-  // The latest zoom CLAMP range (FR-10). The file-ops controller pushes it on
-  // every settings change; we cache it so a range set BEFORE the map mounts is
-  // applied as soon as the renderer exists (no lost update, 教訓 5.22).
+  // 拡大・縮小の範囲。地図のマウント前に決まった分も、レンダラーができたときに使えるよう控える。
   const zoomRangeRef = useRef<ZoomRange | null>(null);
 
-  // S7 出界図 結線 — the LOADED project's base-map image bytes, retained here for
-  // DISPLAY. The file-ops controller owns them for save round-trip (loadedAssetsRef);
-  // it pushes the SAME reference here on every load / new via onBaseMapImageChange
-  // (the supplyZoomRange pattern), so the renderer host's `baseMap` getter reads them
-  // together with the store domain's baseMap.source/meta to decide preset vs user map
-  // (単一真実源 — one bytes reference, no divergent copy). Empty until a project with a
-  // base-map image is loaded; empty ⇒ the host shows the bundled preset (FR-03).
+  // 読み込んだファイルの背景地図の画像。空なら同梱の背景地図を出す。正本はファイル操作の側にあり、
+  // 読み込みと新規のたびに同じ参照を受け取る。
   const baseMapImageRef = useRef<Uint8Array>(new Uint8Array());
 
   /**
-   * **地図が載ったか**（増分 5 の手直し A4）。鍵盤の持ち主の 6 値のうち `none`
-   * （まだ誰も持っていない）は、この値が偽のあいだだけ出る。渡さないと `none` は
-   * 永久に出ず、語彙が 1 つ死ぬ ―― 「地図が鍵盤を持っている（＝打鍵が全部通る）」と
-   * 「まだ載っていないので行き先が無い」は違う状態なので、区別そのものは要る。
-   *
-   * 書き手は下の `onMapMount` の 1 か所だけで、`setMapReady` は同一性が変わらないので
-   * `onMapMount` の同一性も変わらない（＝地図は再マウントされない）。
+   * 地図がマウントされたか。キーボードの持ち主が「まだ無い」のか「地図」なのかを分けるために
+   * 使う。
    */
   const [mapReady, setMapReady] = useState(false);
   /**
-   * **この地図が何回目のマウントかの印**（増分 5 の手直し F2 / GPT #15）。
-   *
-   * 「地図を再マウントしていない」という受け入れ条件を、いままで **カメラの値が
-   * 保たれること**で見ていた。カメラは外の店（`store.camera`）に居るので、
-   * **地図セルが作り直されても同じ値を復元できてしまう** ―― 検査は緑のまま、
-   * Canvas も入力の途中も一時的な予告も失われる、という抜け方がある。
-   *
-   * そこで **要素そのものに印を書く**。マウントのたびに番号が 1 つ増え、DOM 属性
-   * （`data-mount-id`）として読めるので、E2E は「帯の中身・右パネルの幅・窓の大きさを
-   * 変えても印が変わらない」を直接見られる。印は観測だけで、真実は 1 つも持たない
-   * （技術方針 2.5）。
+   * 地図の何回目のマウントかの番号。DOM の属性 `data-mount-id` に書き、
+   * 地図が作り直されていないことを E2E が確かめる。カメラの値はストアから復元されるので、
+   * カメラでは作り直しを見分けられない。
    */
   const mapMountCountRef = useRef(0);
 
   const onMapMount = useCallback((el: HTMLDivElement): (() => void) => {
-    // 部品どうしをまたぐ「先に宣言して後から差し替える」参照は、この 1 個の箱にまとめる。
-    //
-    // HB3-4 ROOT FIX — the LIVE edit-drag preview. The U24 drag session held the moved
-    // geometry as a transient (教訓 5.22: a drag never mutates committed state), but the
-    // adapter had no `onPreview` and the render layer had no consumer, so the committed
-    // feature + its handles kept drawing at the PRESS position for the whole drag and
-    // then JUMPED to the new place on release (診断 HB3-4 / 教訓 5.7). We hold the live
-    // session here as transient render state: the adapter's `onPreview` sets it (begin /
-    // each move) and clears it (release / cancel), and the `editHandles` getter applies
-    // its preview to the handle + outline positions so the vertex / feature follows the
-    // cursor every frame. It carries NO truth — the commit still flows through onReleased
-    // → recordCommit (技術方針 2.5). `scheduleEditPreviewRedraw` is pointed at the redraw
-    // scheduler once it exists (a no-op until then; the early base paint is synchronous).
-    //
-    // Drain a throttled redraw before a pointerdown hit-test so drawn == live state
-    // (bughunt round-2: stale-frame hit-test window). Assigned once the redraw
-    // scheduler is built below; a no-op until then (the early base paint is already
-    // synchronous, so a press before the scheduler exists has nothing to flush).
+    // 地図の部品どうしが、後から差し替えて使う参照の入れ物。ドラッグ中の仮の形・描き直しの
+    // 予約・当たり判定の前に描き直しを済ませる口を持つ。正本は持たない。
     const transients: MountTransients = {
       liveEditSession: null,
       scheduleEditPreviewRedraw: (): void => {},
       flushRedraw: (): void => {},
     };
 
-    // 観測（HB-1 / HB-14 / HB3-9）を最初に作る。取り付け先（`hookTarget` / `mapCell`）の
-    // 解決もここが持っており、`createAddHostPorts` は最初の描画で同期に `onCameraChange`
-    // を呼ぶので、`hookTarget` はレンダラより先に存在していなければならない。
+    // 観測を最初に作る。`createAddHostPorts` は最初の描画で同期に `onCameraChange` を呼ぶので、
+    // `hookTarget` がレンダラーより先に要る。
     const observation = createMountObservation({ el, store, rendererRef });
-    // 描画: レンダラホスト（何を描くかの getter 一式）+ カメラ操作 + 再描画スケジューラ。
+    // 描画: レンダラーの組み立て、カメラの操作、描き直しの予約。
     const render = createMountRender({
       el,
       store,
@@ -1112,7 +871,7 @@ export function App(): JSX.Element {
       publishVisibleCountHook: observation.publishVisibleCountHook,
       publishFrameHook: observation.publishFrameHook,
     });
-    // 当たり判定: クリック解決 → 選択 / 編集ドラッグ / 右クリックメニューの 4 つの口。
+    // 当たり判定: 選択・編集のドラッグ・右クリックメニュー。
     const hitTest = createMountHitTest({
       store,
       ports: render.ports,
@@ -1134,7 +893,7 @@ export function App(): JSX.Element {
       toolDraftRef,
       hasPropertyDraft: () => propertyDraftStatusRef.current?.get() != null,
     });
-    // 入力: U40 ディスパッチャ + DOM リスナー + ツールのオーバーレイへ渡すカメラ入口。
+    // 入力: DOM のイベントと、ツールの層へ渡すカメラの入口。
     const input = createMountInput({
       store,
       ports: render.ports,
@@ -1151,7 +910,7 @@ export function App(): JSX.Element {
       selectionPort: hitTest.selectionPort,
       editSession: hitTest.editSession,
       contextMenu: hitTest.contextMenu,
-      // 頂点の候補一覧（#12）。押した位置の候補は当たり判定と **同じ 1 本** から出る。
+      // 候補は当たり判定と同じ計算から出す。
       vertexCandidates: {
         store: vertexCandidateStore,
         probe: hitTest.probeVertexCandidates,
@@ -1162,41 +921,28 @@ export function App(): JSX.Element {
       },
     });
     selectVertexRef.current = hitTest.selectVertex;
-    // ストア購読による再描画は最後に起こす（分割前と同じ位置 = 入力側のモード中断の購読
-    // より後）。購読の登録順と、ホスト自身の再描画が throttle に載る時点を分割前と揃える。
+    // ストアの購読による描き直しは最後に始める。入力側のモード中断の購読より後に登録するため。
     render.startRedrawScheduling();
 
-    // 地図が載った（鍵盤の持ち主が `none` から `map` へ移る）。
+    // 地図がマウントされた（キーボードの持ち主が `none` から `map` へ移る）。
     setMapReady(true);
     // 何回目のマウントかを要素へ書く（F2 の観測。数えるのは 1 か所だけ）。
     mapMountCountRef.current += 1;
     el.dataset['mountId'] = String(mapMountCountRef.current);
 
-    // 後始末は「入力 → 描画 → 観測」の順で呼ぶ。分割前は 1 本の cleanup が
-    // 購読解除 → リスナー剥がし → カーソル読み取り停止 → ホスト破棄 → 遅延結線の解除
-    // と並んでいた。部品ごとの cleanup ではその並びを 1 行ずつ再現できないので、
-    // **同じ効き目になる並び**を選んである: 「カーソル読み取りの停止（入力側）が
-    // `ports.dispose()`（描画側）より前」という唯一の順序の制約は保たれている。
+    // 後始末は「入力 → 描画 → 観測」の順。カーソルの読み取り（入力側）を止めてから、
+    // `ports.dispose()`（描画側）を呼ぶ。
     return () => {
       setMapReady(false);
-      // 頂点の候補一覧への参照も一緒に解除する（教訓 5.2: 一時状態は全経路で捨てる）。残すと、
-      // 地図がマウントされていないのに古いマウントの選択書き込みが有効なまま残ってしまう。
+      // 残すと、地図が無いのに、前のマウントの選択の書き込みが効いてしまう。
       selectVertexRef.current = null;
       vertexCandidateStore.clear();
       input.dispose();
       render.dispose();
       observation.dispose();
     };
-    // `cursorPositionStore` is listed for honesty even though it is ref-backed and
-    // therefore never changes identity: had it stayed a useMemo, a discarded cache would
-    // have re-created it WITHOUT re-mounting the map, leaving these listeners pushing into
-    // the abandoned store while the readout subscribed to the new one.
-    // `vertexCandidateStore` も同じ理由で並べる（ref 由来なので同一性は動かない）。
   }, [store, cursorPositionStore, vertexCandidateStore]);
 
-  // Bridge the {@link MapContextMenu} mount's open-setter to the imperative live
-  // context-menu port (assigned to the opener ref the port reads). Stable so the
-  // mount's effect binds once; null on unmount (教訓 5.2 全経路で破棄).
   const bindContextMenuOpener = useCallback(
     (opener: ContextMenuOpener | null): void => {
       contextMenuOpenerRef.current = opener;
@@ -1204,43 +950,39 @@ export function App(): JSX.Element {
     [],
   );
 
-  // 素性欄の打ちかけの口。「終わったことにする」と一覧の右クリックが参照する（B156 / B385）。
+  // 右サイドバーの未確定の入力。終了の操作と一覧の右クリックが参照する。
   const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
   propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
   const propertyDraftStatus = propertyDraftStatusRef.current;
-  // 一覧のインライン編集の下書きも、文書を入れ替える前の確認対象に含める（所有者の決まり
-  // 2026-12-20）。一覧とファイル操作で同じ 1 つを共有する。
+  // 地物一覧で編集中の下書き。文書を入れ替える前の確認の対象に入れるため、一覧とファイル操作で
+  // 共有する。
   const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);
   ledgerDraftStatusRef.current ??= new LedgerDraftStatusStore();
   const ledgerDraftStatus = ledgerDraftStatusRef.current;
-  // 名前などの入力欄が表示されている間（［保存］を隠すため。B740）と、一覧で名前を編集している間（B915）は、最初の
-  // 案内を出さない。選択した地物の欄との重なりは、地物の選択中に案内を出さないことで避ける。
+  // 名前などの入力欄が出ている間と、一覧で名前を編集している間は、［保存］などを隠さないよう最初の
+  // 案内を出さない。選択中の地物の欄とは、選択中に案内を出さないことで重ならない。
   const guideYieldsTo = useMemo(
     () => [addDraftStore, ledgerDraftStatus],
     [addDraftStore, ledgerDraftStatus],
   );
   const closeGuideRef = useRef<(() => void) | null>(null);
-  // 設定の画面で変えて［保存］していない値も、終了の確認に入れる（B447）。
+  // 設定の画面で変えて［保存］していない値も、終了の確認に入れる。
   const settingsDraftStatusRef = useRef<SettingsDraftStatusStore | null>(null);
   settingsDraftStatusRef.current ??= new SettingsDraftStatusStore();
   const settingsDraftStatus = settingsDraftStatusRef.current;
 
   /**
-   * **一覧の行の右クリック**（設計書 §I.3 の「台帳の行」。増分 5 からの送り）。
+   * 一覧の行の右クリック。その行の地物を選択し、地図の右クリックと同じ組み立てと実行を通す。
    *
-   * **地図と同じ 1 本を通す** ―― 組み立て（`composeContextMenuFor`）も発火
-   * （`onSelectMenuItem`）も既にあるので、ここがやるのは「その行の地物を選択へ引き上げ、
-   * 地物の当たりとして開く」だけである（教訓 5.29: 右クリックの体系を 2 つ作らない）。
-   * 選択へ引き上げるのは地図の右クリックと同じ規約で、押した相手がコマンドの相手になる
-   * （教訓 5.11）。**道具が描きかけを持っているあいだは引き上げない**のも、ダイアログが出ているあいだは開かない
-   * のも同じ（`createLiveContextMenuPort`）。引き上げると「描きかけを捨てますか」がメニューと一緒に出て、
-   * メニューの［キャンセル］で道具を降りると、答える相手の居ない確認だけが残り、以後の打鍵と道具が全部止まった。
+   * ツールが描きかけを持っている間は選択を変えない。変えると、描きかけを捨てる確認がメニューと
+   * 一緒に出て、メニューの［キャンセル］でツールを降りたときに確認だけが残り、操作できなくなる。
+   * ダイアログが出ている間は開かない。
    */
   const openLedgerRowMenu = useCallback(
     (featureId: FeatureId, clientX: number, clientY: number): void => {
       if (suspendsContextMenu(focusOwnerRef.current)) return;
-      // 右クリックはメニューを開くだけとする。別の地物に下書きがあっても選択を動かさず、確認を重ねない
-      // （B385）。
+      // 右クリックはメニューを開くだけにする。別の地物に下書きがあれば選択を変えず、
+      // 確認を重ねない。
       const dirtyFeature = propertyDraftStatus.get();
       if (
         (dirtyFeature === null || dirtyFeature === featureId) &&
@@ -1258,44 +1000,31 @@ export function App(): JSX.Element {
     [store, propertyDraftStatus],
   );
 
-  // Supply the camera clamp range to U17 (FR-10 / FR-109 即時反映). Caches the
-  // value and forwards it to the live renderer when one is mounted.
+  // 拡大・縮小の範囲を控え、地図があればすぐ反映する。
   const supplyZoomRange: SupplyZoomRange = useCallback((range) => {
     zoomRangeRef.current = range;
     rendererRef.current?.setZoomRange(range);
   }, []);
 
-  // S7 出界図 結線 — receive the loaded project's base-map image bytes from the file-ops
-  // controller (on load: the file's bytes; on 新規: empty) and retain them for DISPLAY,
-  // then request a redraw so the renderer host re-resolves preset-vs-user at once (the
-  // SAME supplyZoomRange cache-then-forward pattern). The store domain swap that also
-  // happens on load / new triggers its own redraw, but requesting one here makes the
-  // bytes change an explicit 完了トリガー (教訓 5.7) so display follows even if the bytes
-  // arrive without a domain reference change (e.g. a future 差し替え flow). A no-op on the
-  // renderer when the map has not mounted yet (pre-mount / bootstrap).
+  // 背景地図の画像を控え、描き直しを頼む。根が変わらず画像だけが届いても、表示を更新するため。
   const handleBaseMapImageChange = useCallback((image: Uint8Array) => {
     baseMapImageRef.current = image;
     rendererRef.current?.redraw();
   }, []);
 
-  // Stable port closures the controller depends on; each reads the current
-  // renderer through the ref (単一の真実源 — the renderer owns the transform).
+  // いまのレンダラーを ref から読む関数。参照は固定する。
   const screenToWorld: ScreenToWorld = useCallback(
     (clientX, clientY) =>
       rendererRef.current?.screenToWorld(clientX, clientY) ?? { lon: clientX, lat: clientY },
     [],
   );
-  /**
-   * いま描いているカメラと画面の大きさ（増分 3 の吸着が「画面上の距離」を測るのに要る）。
-   * 地図がまだ載っていなければ null ―― そのときは吸着そのものが成り立たない。
-   * **描画と同じ 1 本**（`ports.readCamera`）を読む（教訓 5.29）。
-   */
+  /** いま描いているカメラと画面の大きさ。地図が無ければ null で、吸着は働かない。 */
   const readCamera = useCallback(
     (): { readonly camera: RenderCameraInput; readonly viewport: Viewport } | null =>
       rendererRef.current?.readCamera() ?? null,
     [],
   );
-  // 穴・飛び地の追加の吸着の供給元（B671）。地物の追加（`AddToolControllerWithParents`）と同じ作り方の 1 本。
+  // 穴・飛び地の追加で使う吸着の口。
   const snapPorts = useAddSnapPorts(store, readCamera);
   const {
     drawSink,
@@ -1308,21 +1037,11 @@ export function App(): JSX.Element {
   } = useToolDrawSinks(rendererRef);
 
   /**
-   * **対象色**（`markedFeatures` を地図へ描く。増分 7 / 設計書 §D.5・結合点 #4）。
-   *
-   * **道具のオーバーレイとは別のスロット**（`drawMarked`）へ押し込む ―― 印は道具を
-   * 持っていなくても立っているので、道具が排他で使う 1 枚に相乗りさせると道具を降りた
-   * 瞬間に消える（測量の層を別にしてあるのと同じ理由）。
-   *
-   * 形は確定と同じ live-lookup（`leafShapeAt`）で解く ―― 描いたものと、まとめて直す
-   * 相手が食い違わない（教訓 5.29）。印が空なら `[]` を押し込んで消える（教訓 5.18）。
+   * チェックを付けた地物を地図で強調する。ツールを降りても消えないよう、ツールの層とは別の
+   * 枠（`drawMarked`）に描く。形は確定済みの描画と同じ `leafShapeAt` で求める。
    */
-  //
-  // **App はドメインと時刻を丸ごと購読しない**（反証 2-8）。旧版は引き直しの契機として
-  // `useStore(s => s.domain)` と `useStore(s => s.currentTime)` を読んでいたので、
-  // **時刻を 1 年動かすたびに App 全体（数千行の木）が再レンダー**していた。引き直しの
-  // 契機は `store.subscribe` で拾い、React の再レンダーには乗せない（教訓 5.74 の
-  // 「描き直しは購読で、組み直しは state で」）。
+  // 根と年を App で購読すると、年を動かすたびに App 全体が描き直しになる。だから
+  // `store.subscribe` で変化を拾う。
   useEffect(() => {
     const paint = (): void => {
       const s = store.getState();
@@ -1338,19 +1057,13 @@ export function App(): JSX.Element {
       const timeMoved = s.currentTime !== lastTime;
       lastDomain = s.domain;
       lastTime = s.currentTime;
-      // **その年に居なくなった印は外す**（Fable #5）。印は「まとめて直す相手」なので、
-      // 居ない地物を数え続けると帯の件数と実際に直せる件数が食い違う。年の移動で
-      // 外した件数は状態行へ出す（教訓 5.12）。
-      //
-      // **移動の知らせと 1 つの文にまとめる**（設計適合 指摘 3）。時刻レールは「○○年へ
-      // 移動しました。」を描画のあとで出すので、ここで出した件数はすぐ上書きされていた。
-      // 件数は移動の知らせの後ろへ続ける文として控え、レールを通らない移動（再生など）
-      // でも読めるよう、ここでもいったん出しておく。
+      // その年に存在しない地物のチェックを外す。存在しない地物を数えると、表示の件数と、
+      // まとめて直せる件数が食い違う。外した件数は、移動の知らせに上書きされないよう後ろへ続ける
+      // 文として控え、移動の知らせを通らない再生などのために、ここでも出す。
       if (timeMoved) statusMessageStore.clearMoveTrailers();
-      // 年が同じままでも、終了や存続期間の変更の取り消しで、地物はその年に存在しなくなる。
-      // そのときもチェックを外す。状態行には終了や Undo の結果の文が出るので、外した件数で上書きしない。
-      // チェックはストアから読む。描画で控えた値を読むと、別のファイルを開いた直後に、
-      // 空になったチェックを前のファイルのもので書き戻してしまう。
+      // 年が同じでも、終了や取り消しで地物が存在しなくなればチェックを外す。状態行には操作の結果が
+      // 出るので、件数では上書きしない。チェックはストアから読む。描画のときの値では、
+      // 別のファイルを開いた直後に前のファイルのチェックを書き戻す。
       const marked = s.ledger.marked;
       if (marked.size > 0) {
         const alive = new Set(featuresAt(s.domain, s.currentTime).map((f) => f.id));
@@ -1363,9 +1076,8 @@ export function App(): JSX.Element {
           statusMessageStore.stageMoveTrailer(moveTrailerKey(s.currentTime), text);
         }
       }
-      // **選んでいる地物がこの年に存在しなければ、移動の知らせに続けて言う**（B26。2026-11-03 の
-      // 所有者の裁定）。年を動かしても選択は保つので、素性欄が畳まれていても読めるようにする。
-      // 再生の 1 コマごとには言わない（止めた年で素性欄が言う）。
+      // 選択中の地物がこの年に存在しなければ、移動の知らせに続けて言う。再生の 1 コマごとには
+      // 言わない。
       if (timeMoved && s.lastTimeChangeSource !== TIME_CHANGE_SOURCE.Playback) {
         const absent = absentSelectionAt(s.domain, s.selection.activeFeature, s.currentTime, calendar);
         if (absent !== null) {
@@ -1379,21 +1091,18 @@ export function App(): JSX.Element {
                   formatTimePoint(s.currentTime),
                   formatTimePoint(absent.merged.at),
                 ),
-            // 移動の続きで別の地物を選び直したら、もう本当ではない（地物一覧の年表の行など）。
+            // 続けて別の地物を選び直したら、もう当てはまらない。
             () => store.getState().activeFeature === s.activeFeature,
           );
         }
       }
       paint();
     });
-    // 印が動いたときは React 側から、ドメイン・時刻が動いたときは購読から引き直す。
+    // チェックが変わったときは React から、根か年が変わったときは購読から描き直す。
   }, [store, markedFeatures, statusMessageStore, noticeAfterRangeClamp, calendar]);
 
-  // The stable camera-input port handed to BOTH tool controllers (bughunt: 追加/ナイフ
-  // 描画中のパン/ズーム). Each method reads the live dispatcher-backed port through the
-  // ref (set in onMapMount), degrading to a no-op before the map mounts — the SAME
-  // late-binding pattern `screenToWorld` / `drawSink` use, so the controllers depend
-  // on a stable contract that never re-mounts the map (技術方針 2.3).
+  // ツールの層へ渡すカメラの操作の口。ref を通して読むので参照は固定で、地図のマウント前は
+  // 何もしない。
   const mapCameraInput: MapCameraInput = useMemo(
     () => ({
       wheel: (clientX, clientY, deltaY, deltaMode) =>
@@ -1411,54 +1120,12 @@ export function App(): JSX.Element {
     [],
   );
 
-  // NOTE (bughunt: Knife の固定円半径/閉線判定が初期 zoom のまま stale → bughunt2: その購読
-  // を App から降ろす) — the U26 knife controller's 固定円 world-radius
-  // (circleRadiusPx / zoom) and 閉線スナップ判定 must track the LIVE camera zoom, which
-  // publishCameraHooks mirrors into store.camera on EVERY render-camera change (fit at
-  // mount, then live on each wheel notch; see updateCamera below). That subscription
-  // now lives INSIDE KnifeToolController (its only consumer), NOT here: lifting the
-  // zoom scalar to App put it on the React render path, so every wheel notch re-rendered
-  // the whole overlay subtree (AddTool / Knife / FileOps / HelpTools / conflict modal)
-  // — a partial regression of 技術方針 2.3. Subscribing in the controller keeps the
-  // 固定円 reactive while a wheel notch re-renders 只 that controller, not its siblings.
-
-  // The add host ports (id minting / ring ids / the U13 process-start adapter).
-  //
-  // DEPENDENCY SEAM — U13 NOT YET LIVE-BOUND (spec §依存 U13; DECISIONS D16-D19):
-  // `startProcess` below is a deterministic-rejection STUB, not the real U13
-  // orchestrator. As a result the live synthesis CANNOT yet reach the committed
-  // outcome: 受け入れ基準1(現在時刻錨として確定), 基準2(確定済み分岐), and 基準9
-  // (完了後の選択再解決) hold ONLY against an injected U13 in the U23 unit tests
-  // (AddToolController.test.tsx / useAddTool.test.tsx) — in the shipped composite
-  // a SAVE always ends in the Japanese rejection message. The COMPLETE and SAVE
-  // triggers are fully配線 (教訓 5.7) and observable; only the CONFIRM path is open.
-  //
-  // BINDING COST — NOT a「1行差し替え」(integration-lens correction): connecting the
-  // live U13 is NOT swapping this one closure. It requires building a full
-  // `ConsistencyPorts<DomainRoot, AddSnapshot>` adapter (U09 time / U10 spatial /
-  // U06 difference / U12 single-undo) bound over the live domain root, PLUS an
-  // `applyProposal` that materialises an AddSnapshot into a `DomainProject` history
-  // anchor. The factory shape + per-port duties are pinned in
-  // `./consistency-binding.ts` (LiveConsistencyBinding / CreateLiveAddBinding); the
-  // controller consumes `StartAddProcess<S>` as a contract (教訓 5.33 契約越し), so
-  // ONCE that binding exists App.tsx replaces the stub with
-  // `createLiveAddBinding({ getRoot }).startProcess` — no change to the controller.
-  //
-  // OWNERSHIP — UNASSIGNED, NOT U42 (開発ガイド §1.8): `applyProposal` is a NEW
-  // domain operation (snapshot → anchor → history insert) that no shipped unit
-  // exposes. It is new domain work, so it cannot belong to U42 (U42「やらないこと」=
-  // 新規ドメイン機能の実装 — U42 is verification-only). Recorded as an unassigned
-  // open item requiring a planned unit in docs/現状.md.
-  // The SINGLE shared id minter (finding 3): one generator + a project-wide
-  // reservation set, owned here and handed to BOTH the add and knife bootstraps so
-  // their ids share one series and never collide with each other or loaded data.
+  // ID の採番。追加・分割・編集が同じ 1 つを使い、読み込んだデータの ID とも、互いの
+  // ID とも重ならないようにする。
   const sharedMint = useMemo(
     () => createSharedIdMint(() => store.getState().domain),
     [store],
   );
-  // Point the edit-session's edge-add vertex minter at the shared minter (FR-87). The
-  // ref indirection lets the map's imperatively-created edit-session port reserve ids
-  // through the SAME series add / knife use without re-mounting on a minter change.
   nextVertexIdRef.current = () => asVertexId(sharedMint('v'));
   nextRingIdRef.current = () => asRingId(sharedMint('r'));
 
@@ -1485,11 +1152,9 @@ export function App(): JSX.Element {
     propertyDraftStatus,
   });
 
-  // Keep the edit-session's commit-handler ref pointed at the current recordCommit.
   recordCommitRef.current = recordCommit;
 
-  // 拒否した理由を状態行の「直前の結果」に表示する（A5 / A6）。成功時と同じ 1 つの枠に出す（設計書
-  // §H.5: 失敗も同じ場所。無反応にしない）。
+  // 断った理由も、成功と同じ「直前の結果」に出す。
   announceCarryForwardRef.current = ({ from, to, anchorCount, added }): void => {
     const text = added === true ? APP_STRINGS.vertexAddCarriedForward : APP_STRINGS.vertexCarriedForward;
     announceResult(text(formatTimePoint(from), formatTimePoint(to), anchorCount));
@@ -1509,8 +1174,7 @@ export function App(): JSX.Element {
     statusMessageStore.failure(refusal.status);
   };
 
-  // 増分 8E の手直し（G-21）: ホイールでも上下限に達したときに理由を表示する。脇の文は
-  // 拒否するたび、状態行は 1 回の回転につき 1 回（回数を数える状態を持つので 1 度だけ作る）。
+  // ホイールの上下限の知らせ。操作の続きを数える状態を持つので、1 度だけ作る。
   wheelZoomNoticeRef.current ??= createWheelZoomNotice({
     settings: () => store.getState().projectSettings,
     noteStore: zoomLimitNoteStore,
@@ -1536,8 +1200,8 @@ export function App(): JSX.Element {
       statusMessageStore.refusalKeepingAction(APP_STRINGS.dragHoldsTime);
     },
     cancelled: (cause, time) => {
-      // ストアへの書き込みの途中で呼ばれるため、書き込み側の結果の文（「元に戻しました」など）
-      // はこのあとに出る。上書きされないよう、現在の処理が終わってから同じ文の後ろへ続ける。
+      // ストアへの書き込みの途中で呼ばれ、結果の文（「元に戻しました」など）はこの後に出る。
+      // 上書きされないよう、いまの処理が終わってから後ろへ続ける。
       const sayAfterResult = (text: string): void => {
         const before = statusMessageStore.get();
         queueMicrotask(() => {
@@ -1555,11 +1219,11 @@ export function App(): JSX.Element {
           sayAfterResult(APP_STRINGS.dragCancelledByRange(formatTimePoint(time)));
           return;
         case DRAG_CANCEL_CAUSE.Project:
-          // 読み込みは反映の直後に状態行を消すので、描画のあとで言う（`dragCancelledByLoadRef`）。
+          // 読み込みは反映の直後に状態行を消すので、描画の後で言う。
           dragCancelledByLoadRef.current = true;
           return;
         case DRAG_CANCEL_CAUSE.LoadStarted:
-          // いま言い、反映まで進んだら状態行が消えるので、もう一度言う。
+          // いま言い、反映まで進むと状態行が消えるので、もう一度言う。
           statusMessageStore.notice(APP_STRINGS.dragCancelledByLoadStart);
           dragCancelledByLoadRef.current = true;
           return;
@@ -1579,7 +1243,7 @@ export function App(): JSX.Element {
     },
   };
   announceEdgeAddUnmovedRef.current = (ownerIsLine: boolean): void => {
-    // 線の辺には「隣の地物の中へは引けない」の話が無い（B174）。
+    // 線の辺には「隣の地物の中へは引けない」の話が無い。
     statusMessageStore.failure(ownerIsLine ? APP_STRINGS.edgeAddNotPlacedLine : APP_STRINGS.edgeAddNotPlaced);
   };
   announceAggregateMoveBlockedRef.current = (block: AggregateMoveBlock): void => {
@@ -1600,26 +1264,22 @@ export function App(): JSX.Element {
     );
   };
 
-  // B98: ドラッグの確定が重なりで止まったら、ほかのツールと同じ画面で止める（FR-29 / FR-62）。
-  // 適用処理は停止中の提案に紐付けてある（画面を出した検出と適用で同じ検出結果を参照する）。
-  // 確定したら動かした地物を選択し直す（教訓 5.11。ほかのツールの onConflicts と同じ）。
-  // ドラッグには下書きが無い（離した瞬間に一時状態を破棄済み）ため、停止状態を示すフラグは不要。
+  // ドラッグの確定が重なりで止まったら、ほかのツールと同じ画面を出す。適用する関数は、
+  // 止まった提案に結び付いている。確定したら、動かした地物を選び直す。
   openEditConflictRef.current = (pending, binding, proposal): void => {
     const fid = proposal.snapshot.feature?.id;
-    // 確定前の根。止まっている間は根が変わらない（このパネルは本物のモーダル）。文は確定の結果から
-    // 作る。
+    // 確定前の根。このパネルが出ている間は変わらない。
     const before = store.getState().domain;
     const aggregateMove =
       fid === undefined ? undefined : aggregateMoveAt(before, proposal.anchorTime, fid);
     setConflictState(editConflictPending({
       pending,
       applyResolutionsWithProgress: binding.applyResolutionsWithProgressFor(proposal),
-      // 追加のツールと同じ照合用の関数を渡す。これが無いと、断られた選び方を覚える案内（まだ
-      // 試していない選び方）が移動の場面で表示されない（B468）。
+      // 無いと、断られた選び方を覚えて出す案内が、移動の場面で出ない。
       captureCurrent: captureCurrentFor(store),
       anchorTime: proposal.anchorTime,
       featureId: fid,
-      // 動いた頂点は新しい番号になる（頂点不変化）ので、選んでいる頂点も付け替えて選択を保つ（直接の確定と同じ）。
+      // 動いた頂点は新しい ID になるので、選択中の頂点も付け替える。
       vertexRenamesIn: (after) => committedVertexRenames(after, proposal),
       movedVertexRenames: proposal.snapshot.movedVertexRenames,
       resolvedNote: (after, done) =>
@@ -1641,7 +1301,7 @@ export function App(): JSX.Element {
     () => createDraftVanishGuard({ store, propertyDraftStatus, statusMessageStore, calendar }),
     [store, propertyDraftStatus, statusMessageStore, calendar],
   );
-  /** 重なりの無い確定を、入力している地物が居なくなるなら記録の前に止める（B655・B737）。 */
+  /** 重なりの無い確定を、入力している地物が居なくなるなら記録の前に止める。 */
   const askBeforeToolCommit = useCallback(
     (result: ProcessResult<DomainRoot>, commit: () => void): boolean =>
       result.status === PROCESS_STATUS.Committed && askBeforeDraftOwnerVanishes(result.state, () => {
@@ -1690,99 +1350,28 @@ export function App(): JSX.Element {
     zoomMapRef,
   });
 
-  // BUGHUNT2 ROOT FIX — register the 編集→削除 (EditDelete) command on the SAME
-  // registry the 編集 menu + the Delete accelerator dispatch (教訓 5.13 単一の権限/
-  // 真実源). This is the SAME defect class as the HB-4 ViewToggleViewMode fix above:
-  // COMMAND_ID.EditDelete was declared (commands.ts), placed in the 編集 menu with
-  // the Delete accelerator (menu.ts), gated as an EDITING_COMMAND (permissions.ts),
-  // labelled「削除」/「選択中の地物を削除します」(strings.ts) and listed in the
-  // ショートカット一覧 — but NO unit ever registered a handler, so registry.isRunnable
-  // returned false: the menu item was permanently disabled AND the Delete key was a
-  // silent no-op (registry.dispatch returns false). 削除ロジック (U31) existed but was
-  // never reachable from any live UI 導線 (教訓 5.7).
-  //
-  // NOTE: the FR-88 vertex-delete branch below overrides this whenever a vertex is
-  // selected; this paragraph describes only the no-vertex feature-delete branch.
-  // The handler deletes the ACTIVE feature (FR-79 / FR-85「選択中の地物を削除します」)
-  // through U31's indivisible 全錨 delete (`deleteFeatureFromHistories`, FR-41 / FR-35) —
-  // the SAME one the プロパティ削除ボタン also routes through (single truth source, 教訓 5.30),
-  // wrapped by `tryCreateDeleteFeatureCommandForRoot` into the SAME whole-state-swap
-  // command shape add / knife / edit commits use, then recorded as ONE undo unit via
-  // `recordCommand` (教訓 5.11 / 5.24): an absent target builds no command (no幽霊
-  // entry), and the deleted feature drops out of selection while undo restores it.
-  // `canRun` gates on an active feature so the menu item / Delete key disable together
-  // when nothing is selected; permissions.ts already 표示専用モードでは一括無効化.
-  // FR-88 頂点削除 — the body-scope U13 binding the vertex-delete branch confirms
-  // through. It mirrors {@link propertyEditBindings} (a geometry-changing delete CAN
-  // conflict, so it must NOT reuse propertyEditDispatch which throws on
-  // ConflictsPending). bindPortsToProposal (applied inside startProcess) OVERRIDES the
-  // base detectSpatial with the proposal-bound detection, so the FR-88 完了時
-  // 整合性維持プロセス (時間整合 + 制約 + 空間競合検出) genuinely fires on the delete.
-  // 頂点を消すと形が広がることがある（凹みを埋める）ので、ほかの形を変える編集と同じ束ねで、その編集が
-  // 効く後の年の重なりまで見る。束ねの選択は `createVertexDeleteBinding` 1 本（単体テストも同じ 1 本を通す）。
+  // 頂点の削除を確定する口。頂点を消すと凹みが埋まって形が広がることがあるので、ほかの形の編集と
+  // 同じく、効く範囲のより新しい年の重なりまで調べる。
   const vertexDeleteBinding = useMemo(
     () =>
       createVertexDeleteBinding({
         getRoot: () => store.getState().domain,
-        // U4 study fix — id minters for the U06 resolution write-back (shared series;
-        // without them a vertex-delete conflict could never be resolved, only Cancelled).
+        // 無いと、頂点の削除で出た重なりを解決できない。
         nextVertexId: () => asVertexId(sharedMint('v')),
         nextRingId: () => asRingId(sharedMint('r')),
       }),
     [store, sharedMint],
   );
 
-  // FR-87 / FR-88 頂点削除 — the run branches on the LIVE selection (single funnel,
-  // 教訓 5.13): the Delete key + 編集メニュー + FR-96 右クリック「削除」 all dispatch this
-  // ONE command id.
-  //   • vertex selection non-empty (vertexIds + vertexOwner) → delete those vertices.
-  //     A right-click Vertex hit sets exactly this selection (promoteHit), so the
-  //     FR-96「削除」targets the right-clicked vertex with NO extra menu item.
-  //     buildVertexDeletePlan folds a multi-vertex selection into ONE undo unit and
-  //     decides the delete-feature threshold via the domain's SINGLE deleteVertex.
-  //       - survive → confirm the FeatureSnapshot through the SAME U13 pipeline
-  //         add/knife/move/ring-edit use, record ONE undo unit, and re-resolve
-  //         selection to the surviving vertices (makeCommand reports deletion only at
-  //         feature-history level, so the deleted vertex id would otherwise linger —
-  //         we pass the surviving vertex set as the preference AND explicitly reconcile
-  //         when none survive — see the vertexSelection reconciliation in
-  //         `reresolveAfterStructureChange`, reresolve.ts).
-  //       - delete-feature (閾値割れ) → a TIME-SLICE deletion via the SAME
-  //         deletedFeatureId snapshot path ring-edit's last-territory delete uses; the
-  //         feature drops only at the anchor time, NOT all-anchor (belowThreshold: the
-  //         all-anchor delegation would over-delete across the timeline).
-  //     A ConflictsPending is surfaced through the SAME conflict modal add/knife use
-  //     (honest failure, HB-3 — never a silent no-op); a Rejected keeps the selection.
-  //   • otherwise (no vertex selection, only an activeFeature) → the UNCHANGED U31
-  //     全錨 delete (FR-79 / FR-85) recorded as ONE undo unit; an absent target builds
-  //     no command (no幽霊 entry, 教訓 5.24).
-  // The ONE delete funnel, delegating the branch to the single testable seam
-  // {@link runEditDelete} (単一真実源 5.29 / 5.34). All host effects are injected so
-  // the App holds no duplicated delete logic. Extracted as a callback (fr96) so the
-  // registry handler below AND the right-click「頂点を削除」dispatch drive the SAME
-  // funnel with an explicit selection — the FR-96 DeleteVertex intent names its own
-  // {owner, vertexIds} payload rather than re-reading the live selection (教訓 5.6:
-  // the menu fires exactly what it showed; no drift with a selection that moved).
-  // A8 — 削除の確認を **3 経路で 1 つ**にする。
-  //
-  // **これまで確認があったのは素性欄のボタンだけだった。** Delete キーと右クリックの
-  // 「削除」は同じ「地物の全錨削除」を確認なしで即座に実行し、しかも画面には何も
-  // 出なかった（消えたことに気づかないまま作業が進む）。所有者の裁定は「消す前に何が
-  // 起きるかを必ず見せる」なので、どの経路も同じ `DeleteConfirmDialog` を通す。
-  // 影響の一覧（道連れになる集約地物・昇格する子）の本格版は増分 7 に入る。
+  // 確認を待っている地物の削除。Delete キー・右クリック・右サイドバーのどの経路も、同じ
+  // `DeleteConfirmDialog` を通す。
   const [pendingDelete, setPendingDelete] = useState<PendingFeatureDelete | null>(null);
-  /**
-   * 影響の集計は下（`resolveDeleteImpactFor`）で定義するが、削除の共通処理はそれより上にある。
-   * 宣言の順を入れ替えるとコードの流れが追いにくくなるため、ref で参照だけを共有する。
-   */
+  /** 影響の集計は下で定義するので、ref で参照する。 */
   const resolveDeleteImpactRef = useRef<((featureId: FeatureId) => DeleteImpactView) | null>(
     null,
   );
 
-  /**
-   * 現在有効な地物の表示名（その年に存在しなければ null）。確認と結果の文言に使う。その年に存在して
-   * 名前が無ければ id を表示する（仮決定 74。一覧・地図と同じ表記）。
-   */
+  /** いまの年の地物の名前。存在しなければ null、名前が無ければ ID。 */
   const featureNameOf = useCallback(
     (featureId: FeatureId): string | null => {
       const s = store.getState();
@@ -1792,7 +1381,7 @@ export function App(): JSX.Element {
     [store],
   );
 
-  /** B400: この 2 つの入口だけ、実際の確定で素性の打ちかけを失うかを先に見る。 */
+  /** この 2 つの入口だけ、確定で右サイドバーの入力を失うかを先に見る。 */
   const commitWithPropertyDraftCheck = useCallback((
     command: Command<DomainRoot> & Partial<Pick<DeleteFeatureCommand, 'allYearsDeleteTarget'>>,
     at: TimePoint,
@@ -1808,8 +1397,7 @@ export function App(): JSX.Element {
     const commit = (): boolean => {
       if (ran) return false;
       ran = true;
-      // 用意したコマンドは確認を開いた時点の記録に対するものである。その間に記録が変更されていたら
-      // 適用しない。
+      // コマンドは確認を開いた時点の記録に対するもの。その間に記録が変わっていたら適用しない。
       if (!deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) return false;
       if (!recordCommand(command, undefined, at, at, prepared)) return false;
       onCommitted();
@@ -1827,7 +1415,7 @@ export function App(): JSX.Element {
     if (owner !== null) {
       const existing = featureByIdAt(before.domain, before.currentTime, owner);
       const intervalAnchor = propertyDraftStatus.intervalAnchor();
-      // B1122: 不在年にも存続期間の入力先となる錨があり、全期間削除で失われることがある。
+      // 不在年にも存続期間の入力先となる錨があり、全期間削除で失われることがある。
       if (existing !== undefined || intervalAnchor !== null) {
         prepared = maybeComposeAutoRecolor(command, before.domain, at);
         const after = prepared.execute(before.domain).state;
@@ -1853,17 +1441,13 @@ export function App(): JSX.Element {
     commit();
   }, [store, propertyDraftStatus, calendar, statusMessageStore, recordCommand]);
 
-  /**
-   * 確認が済んだ削除を実行する（3 経路の合流点）。U31 の全錨削除を **1 つの取り消し単位**として
-   * 記録し、状態行に「〈名前〉を削除しました」を表示する。対象が既に存在しないときは何もしない
-   * （実体のない取り消し単位を作らない＝教訓 5.24）。
-   */
+  /** 確認が済んだ削除を、1 回の取り消しの単位として記録する。対象がもう無ければ何もしない。 */
   const commitFeatureDelete = useCallback(
     (featureId: FeatureId): void => {
       const before = store.getState();
       if (before.refuseEditDuringLoad()) return;
       const name = featureNameOf(featureId);
-      // B295: 壊れた記録では構築が投げることがある。形を無くす確定と同じ断りを状態行に出す。
+      // 壊れた記録では構築が投げることがある。形を無くす確定と同じ断りを状態行に出す。
       const built = tryCreateDeleteFeatureCommandForRoot(before.domain, featureId);
       if (built.kind === 'absent') return;
       if (built.kind === 'refused') {
@@ -1876,11 +1460,11 @@ export function App(): JSX.Element {
           statusMessageStore.success(RESULT_STRINGS.deleted(name));
         });
       };
-      // B423: 削除する地物を掴んだ道具だけに聞く。承認後も下書きは確定まで残す。
+      // 削除する地物を対象にしているツールだけに聞く。承認後も下書きは確定まで残す。
       if (deleteWouldLoseHeldDrawing(before, featureId, command, endHereDrawingTarget.current, readProjectDrawing(store))) {
         before.runAfterDraftSettled(() => {
-          // コマンドは要求した時点の記録に対するものである。ツールの確認を待つ間に記録が
-          // 変更されていたら適用しない。
+          // コマンドは頼まれた時点の記録に対するもの。ツールの確認を待つ間に記録が変わっていたら
+          // 適用しない。
           if (deferredIntentStillCurrent(before, store.getState(),
             () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext), calendar)) proceed();
         }, true, 'action', true);
@@ -1890,11 +1474,8 @@ export function App(): JSX.Element {
   );
 
   /**
-   * **頂点を消す前の確認**（N-05 / 設計書 §A.3。増分 7 の中身 7）。
-   *
-   * 頂点の削除だけは確認が無く、しかも **残る頂点が形として成り立たない数になると
-   * 地物ごと消える**。取り消せるとはいえ、何が起きるかを言わずに消すのは削除の作法から
-   * 外れているので、地物の削除・錨の削除・輪郭の削除と **同じ器**を通す。
+   * 確認を待っている頂点の削除。残りの頂点では形が成り立たなくなると、地物ごと消えるので確認を
+   * 出す。
    */
   const [pendingVertexDelete, setPendingVertexDelete] = useState<PendingVertexDelete | null>(null);
 
@@ -1904,11 +1485,9 @@ export function App(): JSX.Element {
         getRoot: () => store.getState().domain,
         getTime: () => store.getState().currentTime,
         startProcess: (proposal, onFinished) => startEditProcess(vertexDeleteBinding, proposal, onFinished),
-        // fr100: the vertex-delete proposal anchors at getTime() = currentTime, read
-        // in the SAME synchronous run — the commit time IS the current time here.
         recordCommit: (result, preference) => {
           const commit = () => { recordCommit(result, preference, store.getState().currentTime); };
-          // 形として成り立たず地物が居なくなる削除は、その地物に入力があれば記録の前に聞く（B737）。
+          // 形として成り立たず地物が居なくなる削除は、その地物に入力があれば記録の前に聞く。
           if (!askBeforeToolCommit(result, commit)) commit();
         },
         openConflict: (result, proposal, preference, clearVertexOwner, carriedIn) => {
@@ -1919,14 +1498,12 @@ export function App(): JSX.Element {
             captureCurrent: captureCurrentFor(store),
             pausedTool: false,
             drawnShape: false,
-            // fr100: stash the paused proposal's anchor time (= currentTime at this
-            // synchronous pause) so the eventual modal commit recolors at the SAME
-            // time the proposal anchored at, not whatever the clock shows later.
+            // 止まった時点の年を控える。確定するときの年ではなく、提案と同じ年で配色し直すため。
             anchorTime: store.getState().currentTime,
             ...(preference !== undefined ? { preference } : {}),
-            // Survive vertex-delete only: stash the owner to clear on commit (HOLE-1).
+            // 頂点だけが消えて地物が残るときは、確定で選択を外す持ち主を控える。
             ...(clearVertexOwner !== undefined ? { clearVertexOwner } : {}),
-            // より新しい年の記録にも効く削除は、解決して確定したときの文の前に、どの年まで効いたかを添える（B654）。
+            // より新しい年の記録にも効く削除は、確定の文の前に、どの年まで効いたかを添える。
             resolvedNote: (after, done) => {
               const carried = carriedIn?.(after);
               return carried === undefined
@@ -1942,9 +1519,7 @@ export function App(): JSX.Element {
         clearVertexSelection: (featureId) =>
           store.getState().replaceVertexSelection(featureId, []),
         deleteFeatureAllAnchors: (featureId) => {
-          // A8: Delete キー / 編集メニュー / 右クリックの「削除」は、ここで **確認を挟む**
-          // （これまでは即座に消えていた）。実際の削除は commitFeatureDelete が行う。対象が既に
-          // 存在しなければ確認も出さない（教訓 5.24 の no-op ガードを前倒し）。
+          // 確認を出す前に、対象があるかを確かめる。無ければ確認も出さない。
           const built = tryCreateDeleteFeatureCommandForRoot(store.getState().domain, featureId);
           if (built.kind === 'absent') return;
           if (built.kind === 'refused') {
@@ -1974,9 +1549,9 @@ export function App(): JSX.Element {
             commitFeatureDelete(featureId);
           } });
         },
-        // 増分 8E の手直し: 頂点の削除が穴・飛び地の関門で断られたら、理由を状態行へ出す。
+        // 頂点の削除が穴・飛び地の関門で断られたら、理由を状態行へ出す。
         onRejected: (rejected) => announceEditRejectionRef.current?.(rejected),
-        // B654: より新しい年の歴史の錨にも効いた削除は、頂点の移動と同じ形で、どの年まで効いたかを知らせる。
+        // より新しい年の錨にも効いた削除は、どの年まで効いたかを知らせる。
         onCarriedForward: (carried) =>
           announceResult(
             APP_STRINGS.vertexDeleteCarriedForward(
@@ -1991,18 +1566,15 @@ export function App(): JSX.Element {
   );
 
   /**
-   * 削除処理の入口（Delete キー / 編集メニュー / 右クリック）。**頂点を選んでいるときは確認を挟む**
-   * （増分 7 の中身 7）。地物を選んでいるだけのときは、漏斗の中の`deleteFeatureAllAnchors` が影響の
-   * 一覧を表示するので、ここでは確認を挟まずに渡す。
+   * 削除の入口（Delete キー・編集メニュー・右クリック）。頂点を選んでいるときは確認を挟む。
+   * 地物だけのときは、`deleteFeatureAllAnchors` が影響の一覧を出すので、そのまま渡す。
    */
   const requestDelete = useCallback(
     (selection: EditDeleteSelection): void => {
-      // 確認の板を出してから読み込みが終わると、新しい書類へ効く。板を出す前に断る（B120）。
+      // 確認の板を出してから読み込みが終わると、新しい書類へ効く。板を出す前に断る。
       if (store.getState().refuseEditDuringLoad()) return;
-      // **選んだまま存在しない年では消さない**（B26）。年を動かしても選択は保つので、その年に
-      // 存在しない地物を選んでいることがある。素性欄も削除の欄を出さないので、ここも理由を言って
-      // 止める（すべての年から削除のは、存在する年へ移ってから）。頂点の選択はその年に存在するものに
-      // 限られる（年を動かすと外れる）ので、頂点の削除は通す。
+      // 年を動かしても選択は保つので、この年に存在しない地物を選んでいることがある。
+      // そのときは理由を言って止める。頂点の選択は年を動かすと外れるので、頂点の削除は通す。
       const noVertices = selection.vertexIds.size === 0 || selection.vertexOwner === null;
       if (noVertices) {
         const s = store.getState();
@@ -2019,7 +1591,7 @@ export function App(): JSX.Element {
           { getRoot: () => store.getState().domain, getTime: () => store.getState().currentTime },
           { ownerFeatureId: selection.vertexOwner, vertexIds: selection.vertexIds },
         );
-        if (plan === null) return; // 何も起きない（教訓 5.24 幽霊の取り消しを作らない）。
+        if (plan === null) return;
         if (plan.kind === 'refused') {
           // 3 つ以上の面情報が集まる点は消さない（仮決定 28）。確認の板を出す前に理由を言う。
           statusMessageStore.failure(plan.message);
@@ -2049,13 +1621,11 @@ export function App(): JSX.Element {
 
   useEffect(() => {
     const deleteSelected = (): void => {
-      // The live selection is the target (Delete キー / 編集メニュー path).
       requestDelete(store.getState().selection);
     };
     registry.register(COMMAND_ID.EditDelete, {
       run: deleteSelected,
       onRefused: reportViewOnlyRefusal,
-      // FR-85 と整合: a vertex selection OR an active feature makes 削除 valid.
       canRun: () => {
         const sel = store.getState().selection;
         return (sel.vertexIds.size > 0 && sel.vertexOwner !== null) || sel.activeFeature !== null;
@@ -2081,28 +1651,11 @@ export function App(): JSX.Element {
     calendar,
   });
 
-  // fr96 onSelectItem — delegate to the launch seam (context-menu-launch.ts): the
-  // PURE dispatch drift guard, the FLOW→TOOL_ID mapping, AND the Codex F1b
-  // EditProperties live-existence guard all live THERE (Vitest-pinned); this
-  // callback only injects the App's live effects as ports:
-  //   Delete           → the SAME requestDelete COMMAND_ID.EditDelete runs, fed the
-  //                      intent's own feature id (地物全錨削除);
-  //   DeleteVertex     → the SAME runEditDelete vertex branch the live EditDelete
-  //                      takes, fed the intent's own {owner, vertexIds} payload;
-  //   EditProperties   → (live-existence checked) promote + focus プロパティ tab;
-  //   Split / 所属変更 / 結合 → (live-existence checked) promote + arm the matching edit
-  //                      tool (the flow's own session collects its targets from there);
-  //   Unshare          → the FR-33 live unshare launcher (ONE composite undo unit +
-  //                      owner-selection remap onto the minted ids).
-  /**
-   * 集約地物の **全下位領域**へ印をつける（FR-48 後半 / 増分 7 の中身 3）。展開は
-   * ドメインの `leafDescendantIds` に任せ、ここで 2 つ目の展開規則を書かない（教訓 5.29）。
-   */
+  // 集約地物の全部の下位領域にチェックを付ける。
   const markSubtreeOf = useCallback(
     (featureId: FeatureId): void => {
       const s = store.getState();
-      // **孫まで**広げる（反証 2-10）。1 段しか広げないと、集約地物の下に集約地物が居るとき、
-      // 「全下位領域」と言いながら集約地物だけに印が付く。
+      // 孫まで広げる。1 段だけでは、下位領域の集約地物にチェックが付くだけになる。
       const leaves = leafDescendantIds(buildForest(featuresAt(s.domain, s.currentTime)), featureId);
       if (leaves.length === 0) {
         statusMessageStore.failure(APP_STRINGS.markSubtreeEmpty);
@@ -2137,8 +1690,8 @@ export function App(): JSX.Element {
   } = useToolPreviewNotices(store, calendar);
 
   /**
-   * 印を付けた地物の所属をまとめて変える（増分 7 の中身 2b / V8）。印はそのままにして
-   * **所属変更の道具を構えるだけ** ―― 道具が印を対象として引き継ぐ（`markedFeatureIds`）。
+   * チェックを付けた地物の所属をまとめて変える。所属変更のツールを選ぶだけで、対象はツールが
+   * チェックから引き継ぐ。
    */
   const reparentMarked = useCallback(
     (featureIds: ReadonlySet<FeatureId>): void => {
@@ -2174,12 +1727,8 @@ export function App(): JSX.Element {
   });
 
   /**
-   * **素性欄の親欄の 3 ボタンから所属変更へ入る**（G-3 / FR-46 must / 設計書 §C.6 の
-   * 「保存の対象」。増分 7 の中身 3b）。
-   *
-   * **素性欄は所属変更の別の入口であって、別の実装ではない** ―― 押すと、道具と同じ
-   * 手順・同じ確認・同じ進行表示・同じ分け残しの名前欄に合流する。ここがやるのは
-   * 「その地物を対象にして道具を構え、板をどの枝で開くかを言う」だけである。
+   * 右サイドバーの親の欄と、単体の右クリックから、所属変更のツールへ入る要求。どの地物を対象に、
+   * どの選び方で開くかだけを渡し、手順はツールと同じものを使う。
    */
   const [reparentOpenRequest, setReparentOpenRequest] = useState<{
     readonly nonce: number;
@@ -2189,9 +1738,8 @@ export function App(): JSX.Element {
   const reparentOpenNonceRef = useRef(0);
 
   /**
-   * 「すべての年から削除」の前に見せる影響の一覧（設計書 §A.3 / 増分 7 の中身 6）。
-   * 確定と同じ命令の結果から数えた件数と ID（`forecastDeleteForRoot`）を文にする。
-   * **押した瞬間に 1 度だけ**呼ばれる（全錨の走査なので、画面に居るあいだ回さない）。
+   * 「すべての年から削除」の前に見せる影響の一覧。確定と同じコマンドの結果から数える。
+   * 全部の錨を調べるので、押したときに 1 度だけ呼ぶ。
    */
   const resolveDeleteImpactFor = useCallback(
     (featureId: FeatureId): DeleteImpactView => {
@@ -2210,7 +1758,7 @@ export function App(): JSX.Element {
   // 上の漏斗から呼べるようにする（宣言の順を入れ替えずに済ませる）。
   resolveDeleteImpactRef.current = resolveDeleteImpactFor;
 
-  /** B385/B1187: メニュー・右欄から選択・道具を動かす前に両方の確認を済ませる。 */
+  /** メニューや右サイドバーから選択やツールを変える前に、両方の確認を済ませる。 */
   const selectMenuFeature = useCallback((featureId: FeatureId, tool?: ToolId, reparentChoice: ReparentChoice | null = null): void => {
     const before = store.getState();
     if (before.refuseEditDuringLoad()) return;
@@ -2218,8 +1766,8 @@ export function App(): JSX.Element {
     const select = (discardApproved = false): void => {
       if (tool !== undefined) {
         armEditToolOn(tool, featureId, discardApproved, tool === TOOL_ID.EditReparent ? () => {
-          // B1119: 単体の右クリックは、一覧のチェックとは別にその地物だけを対象にする。
-          // 描きかけと素性の確認を通り、実際に道具を構えた手から要求を渡す。
+          // 単体の右クリックは、一覧のチェックとは別に、その地物だけを対象にする。確認を通って
+          // 実際にツールを選んだ所から、要求を渡す。
           reparentOpenNonceRef.current += 1;
           setReparentOpenRequest({ nonce: reparentOpenNonceRef.current, choice: reparentChoice, featureId });
         } : undefined);
@@ -2240,8 +1788,7 @@ export function App(): JSX.Element {
       selectionDisplacesDrawing(baseline ?? before.activeFeature, featureId, held));
     const validate = (): boolean =>
       deferredIntentStillCurrent(before, store.getState(), onChanged, calendar);
-    // ツールの確認処理が介入せず同期的に続行された場合は、破棄の確認が不要だったことを意味する。
-    // その場合は承認がないことを理由に中断しない。
+    // 確認が出ずに同期で続いたなら、破棄の確認は要らなかった。承認が無いことを理由に止めない。
     let synchronous = false;
     const askProperty = (_description?: string, discardApproved?: () => void): void => {
       if (!validate()) return;
@@ -2257,7 +1804,8 @@ export function App(): JSX.Element {
     };
     if (losesDrawing) {
       synchronous = true;
-      // 確認の理由は、押した項目で起きることに合わせる（ツールを替えるか、選ぶ地物だけが変わるか）。
+      // 確認の理由は、押した項目で起きることに合わせる（ツールが替わるか、選択する地物だけが
+      // 替わるか）。
       before.runAfterDraftSettled(askProperty, true, tool === undefined ? 'select' : 'tool', true);
       synchronous = false;
     } else askProperty();
@@ -2265,7 +1813,7 @@ export function App(): JSX.Element {
 
   const enterReparentFor = useCallback(
     (featureId: FeatureId, choice: ReparentChoice): void => {
-      // 右クリックと同様に、実際に構えた後でその1件の要求を届ける。一覧の印は外さない。
+      // 右クリックと同じく、実際にツールを選んだ後で要求を渡す。一覧のチェックは外さない。
       selectMenuFeature(featureId, TOOL_ID.EditReparent, choice);
     },
     [selectMenuFeature],
@@ -2281,25 +1829,14 @@ export function App(): JSX.Element {
         deleteVertices: (ownerFeatureId, vertexIds) =>
           requestDelete({ activeFeature: null, vertexOwner: ownerFeatureId, vertexIds }),
         openProperties: (featureId) => selectMenuFeature(featureId),
-        // 増分 2 の中身 3「この年に歴史の錨を作成」(FR-57 / 設計書 §D.3): 右クリックからも
-        // **既存のコマンド 1 本**を投げるだけにする。まず対象を選び (zustand の set は同期なので、
-        // 次の行の dispatch は必ずこの選択を見る)、そのうえで COMMAND_ID.EditCreateAnchorHere を
-        // 投げる。「その年に錨が無いときだけ効く」「年ちょうどのときだけ効く」の判定は
-        // そのコマンドの canRun 1 か所にあり、右クリック用の 2 つ目の判定は書かない
-        // (教訓 5.13 / 5.30)。既に錨がある年なら canRun が偽なので何も起きない
-        // (幽霊の取り消しを作らない、教訓 5.24)。読むだけのときは編集項目そのものが
-        // 組み立てられない (compose の canEdit 一括無効化) ので、この経路には来ない。
         createAnchorHere: requestCreateAnchorHere,
         armEditTool: (tool, featureId) => selectMenuFeature(featureId, tool),
         unshare: (vertexIds, ownerFeatureId) => runUnshareIntent(vertexIds, ownerFeatureId),
-        // FR-113 個別非表示: force-hide the right-clicked feature through the session
-        // display filter (no domain mutation / history / dirty). Works in View mode too.
+        // 保存されない表示の指定なので、閲覧だけのときも使える。
         hideFeature: (featureId) => store.getState().setFeatureHidden(featureId, true),
-        // FR-113 Phase 2 強調/強調解除: session display filter only (no domain mutation /
-        // history / dirty). Works in View mode too, symmetric with 個別非表示.
+        // 上と同じく、保存されない表示の指定。
         setFeatureEmphasized: (featureId, emphasized) =>
           store.getState().setFeatureEmphasized(featureId, emphasized),
-        // --- 増分 7: 対象の印とまとめての編集（設計書 §D.5 / §I.3）-----------------
         setFeatureMarked: (featureId) => store.getState().toggleFeatureMark(featureId),
         markSubtree: markSubtreeOf,
         reparentMarked,
@@ -2322,30 +1859,20 @@ export function App(): JSX.Element {
   // Escape と編集メニューの［選択解除］。選んだものを 1 段ずつ外し、最初の案内も閉じる。
   useDeselectCommand({ registry, store, statusMessageStore, propertyDraftStatus, toolDraftRef, closeGuideRef });
 
-  // Re-root the history on a store domain swap we did NOT author via a command. A
-  // subscribe bridge (技術方針 2.5: React 外のストアを subscribe で監視) compares the live
-  // domain to the last domain we committed; a mismatch we did not author is an external
-  // whole-state swap (file load / new / drag-drop), whose old stack is meaningless against
-  // the new project (教訓 5.22). 背景地図の差し替えは設定の［保存］の命令として確定の漏斗を通る
-  // （バグ狩り 2026-11-08-4 の 1-4）ので、ここへは来ない（差し替えだけ履歴を保つ枝は B180 ② で外した）。
+  // コマンドを通らずに根が入れ替わったら（読み込み・新規・ドロップ）、取り消しの履歴を作り直す。
+  // 前の文書の履歴は新しい文書には当てはまらない。
   useEffect(() => {
     return store.subscribe((s) => {
       if (s.domain === lastCommittedDomainRef.current) return;
       lastCommittedDomainRef.current = s.domain;
-      // Re-root at the CONFIGURED undo-stack depth (FR-74, read live so a load that
-      // hydrated a different undoStackSize re-roots at its limit).
+      // 上限は、読み込みで変わった設定の値を読む。
       historyRef.current = createHistory(s.domain, s.appSettings.undoStackSize);
       refreshUndoRedoEnabled();
-      // 教訓 5.2 全経路で破棄: an EXTERNAL whole-state swap (load / new / drag-drop)
-      // invalidates any paused-conflict modal — its pending result + applyResolutionsWithProgress
-      // are bound to the OLD proposal AND the OLD root, so a 確定/取消 against the new
-      // project would replay a foreign baseline (mismatched feature/vertex ids) into
-      // recordCommit/reArmActiveTool. Atomically dismiss the modal on the same swap that
-      // re-roots the history so no stale binding can survive the load.
+      // 止まっている重なりの解決も閉じる。前の文書の提案に結び付いているので、残すと新しい文書へ
+      // 適用できてしまう。
       setConflictState(null);
-      // 確認ダイアログも同様である。前のドキュメントで集計した影響と対象の id を保持しているため、残したままだと
-      // 新しく開いたドキュメントの同じ id の地物に対して（読み取り専用のままでも）確定できてしまう。ファイルの
-      // ドロップ操作はダイアログの上でも有効である。
+      // 確認ダイアログも閉じる。前の文書の ID を持っているので、残すと、新しい文書の同じ
+      // ID の地物を消せてしまう。ドロップはダイアログが出ていても効く。
       setPendingDelete(null);
       setPendingVertexDelete(null);
       setPendingRailAnchorDelete(null);
@@ -2354,16 +1881,8 @@ export function App(): JSX.Element {
     });
   }, [store, refreshUndoRedoEnabled]);
 
-  // FR-74 ROOT FIX — re-bound the LIVE undo history when the configurable
-  // undoStackSize app setting changes (教訓 5.7「ロジックがあっても UI から呼ばれない」:
-  // withLimit was implemented + unit-tested but had NO caller, so the depth limit was
-  // permanently fixed at DEFAULT_HISTORY_LIMIT=100). A settings-dialog confirm writes
-  // appSettings.undoStackSize through the U16 store; this subscription applies the
-  // SAME pure withLimit the history already exposes (no second trim rule, 教訓 5.29),
-  // so lowering the limit immediately evicts the oldest entries past the new bound and
-  // raising it restores headroom. Gated on an actual change of the watched value so an
-  // unrelated store transition does not re-allocate the history. refreshUndoRedoEnabled
-  // nudges the menu/shortcut gate after a trim may have emptied the undo stack.
+  // 取り消しの上限の設定が変わったら、いまの履歴にもすぐ当てる。履歴が空になりうるので、
+  // メニューの可否も更新する。
   useEffect(() => {
     let prevUndoStackSize = store.getState().appSettings.undoStackSize;
     return store.subscribe((s) => {
@@ -2398,24 +1917,18 @@ export function App(): JSX.Element {
     announceAfterResult,
     readCamera,
   });
-  /** 最後の外周を削除して地物が居なくなるときも、その地物に入力があれば記録の前に聞く（B737）。 */
+  /** 最後の外周を削除して地物が居なくなるときも、その地物に入力があれば記録の前に聞く。 */
   const commitRingEdit = useCallback<typeof onRingEditCommitted>((result, snapshot, endsJoined) => {
     const commit = () => { onRingEditCommitted(result, snapshot, endsJoined); };
     if (!askBeforeToolCommit(result, commit)) commit();
   }, [askBeforeToolCommit, onRingEditCommitted]);
 
-  // U35 — the conflict-resolution modal seam. When add / knife confirmation pauses
-  // (ConflictsPending) the controller's onConflicts hands us the pending result +
-  // the proposal-bound applyResolutionsWithProgress adapter + a shapes lookup; we hold them in
-  // state and mount {@link ConflictResolutionModal}. On commit we record ONE undo
-  // unit and re-arm the paused tool; on cancel the paused tool steps back to where it was
-  // before 確定, with its points / targets kept (B491).
+  // 止まっている重なりの解決。確定すると 1 回の取り消しの単位として記録し、止まったツールを使える
+  // 状態へ戻す。取り消すと、ツールは点や対象を保ったまま確定の前へ戻る。
   const [conflictState, setConflictState] = useState<ConflictPending | null>(null);
-  // 範囲6・止める3: 重なり画面で止まっている確定（適用中を含む）は、文書が保存済みでも終了・入れ
-  // 替えの確認対象に含める。ツール側の asksOnToolSwitch 等へ足すと、適用直後の選択移動や構え直しで
-  // 破棄の確認や「捨てました」が再発するため、終了・入れ替え処理だけが参照する先へ中央で登録する。
-  // 同一性は pending そのもので、再競合でも変わらない。描いた形の無い変更は「描きかけ」として
-  // 扱わない（B456）。
+  // 重なりの画面で止まっている確定も、終了や文書の入れ替えの確認の対象に入れる。ツールの側の
+  // `asksOnToolSwitch` などへ足すと、適用の直後の選択の移動で、捨てる確認や「捨てました」がまた
+  // 出る。描いた形の無い変更は、描きかけとして扱わない。
   useProjectDrawing(store, () => conflictState?.drawnShape === true ? conflictState.pending : null);
   usePausedChange(store, () => conflictState?.drawnShape === false ? conflictState.pending : null);
 
@@ -2454,10 +1967,8 @@ export function App(): JSX.Element {
     setSurveyDrafting,
   } = useKeyboardHolders(endHereDrawingTarget);
   /**
-   * **常設スロットの中身は同一性を保つ**（増分 5 の手直し C4）。`PersistentOptionSlot` の
-   * 登録は node の同一性で依存を張るので、ここで毎レンダー新しい要素を作ると帯が毎回
-   * 組み直される。報せ口（`popoverOpenChange`）は id ごとに使い回すので、この memo は
-   * 実際に永久に効く。
+   * 常設の欄の中身は、同じ要素を保つ。`PersistentOptionSlot` は要素が変わると登録し直すので、
+   * 描画のたびに作るとオプションバーが毎回組み直しになる。
    */
   const depthSlotNode = useMemo(
     () => (
@@ -2570,10 +2081,7 @@ export function App(): JSX.Element {
     operationResultRef,
   });
 
-  // --- 増分 4: 探す口を 1 本にする（E-6）と「検索して移動」（設計書 §C.2 の 26）---
-  //
-  // 「地物を検索」（Ctrl+F）は、**一覧の区画へ寄せて、絞り込み欄に焦点を入れる**だけ。
-  // 探す・見る・直すが 1 本の母集団で閉じる。
+  // 「地物を検索」（Ctrl+F）は、地物一覧へ移り、絞り込みの欄にフォーカスを入れる。
   useEffect(() => {
     registry.register(COMMAND_ID.ToolsSearch, {
       run: () => {
@@ -2582,8 +2090,7 @@ export function App(): JSX.Element {
       },
     });
     registry.register(COMMAND_ID.ToolsJump, { run: () => setJumpOpen(true) });
-    // 増分 4 の手直し B8: 一覧の改名をキーボード・メニューから呼び出せるようにする。**一覧のその場編集とまったく同じ
-    // 経路**（`LedgerCommandStore` → 一覧の `startEdit`）を通すので、操作経路が 2 通りに分かれない（教訓 5.30）。
+    // 一覧の改名を、キーボードとメニューから始める。一覧のその場の編集と同じ経路を通す。
     registry.register(COMMAND_ID.ListRename, {
       run: () => {
         ledgerCommandStore.send(LEDGER_COMMAND.Rename);
@@ -2661,14 +2168,6 @@ export function App(): JSX.Element {
     focusCameraOnSelection,
   });
 
-  // HB-3 ROOT FIX — mount the three sidebar sections (プロパティ / 地物一覧 / イベント
-  // 一覧) INTO the shell's sidebar slot (教訓 5.7 合成ルートの結線漏れ). The slots were
-  // never passed to AppShell, so the sidebar rendered empty and the U32
-  // PropertyPanel was never mounted. The content binds to the LIVE store + domain
-  // root at the current time (single truth source, 教訓 5.29); selecting a 地物一覧
-  // row promotes it through the SAME store.setActiveFeature path the map uses, so
-  // the property panel re-resolves to it automatically. The slot closures read the
-  // domain / time fresh per call (never a stale capture, 教訓 5.6).
   const sidebarListHeight = useStore(store, (s) => s.appSettings.sidebarListHeight);
   const onSidebarListHeightChange = useCallback(
     (height: number | null): void => {
@@ -2688,16 +2187,11 @@ export function App(): JSX.Element {
         editDispatch: propertyEditDispatch,
         anchorIntervalDispatch,
         onDeleteFeature: propertyDeleteFeature,
-        // 増分 2 の中身 3: 素性欄の「この年に歴史の錨を作成」を、メニューと Ctrl+K と
-        // **同じコマンド 1 本**へ繋ぐ（権限の関門も可否の判定もそこで 1 回だけ
-        // 行われる、教訓 5.13 / 5.30）。選ばれている地物に対して動くので、押す前に
-        // その地物を選び直す（素性欄が出している地物と選択は同じはずだが、
-        // 頃合いの差で食い違うのを防ぐ）。
         onCreateAnchorHere: requestCreateAnchorHere,
         createdAnchorSelection,
         onEditAnchorItems: requestAnchorEdit,
         onEditOutline: editOutline,
-        // 素性欄の中の板（錨の削除の確認）も鍵盤の持ち主として名乗る（決定 (13)）。
+        // 右サイドバーの中の確認（錨の削除）も、キーボードの持ち主になる。
         onPropertyModalChange: toolModalChange('anchor-delete-impact'),
         // 項目 6: 時刻レールの右クリック「この錨の開始年を変える」の受け口。
         anchorStartEdit: anchorStartEditStore,
@@ -2705,30 +2199,24 @@ export function App(): JSX.Element {
         ledgerDraftStatus,
         onFocusFeatureCamera: focusCameraOnFeature,
         onMoveTime: moveTime,
-        // 増分 3 / N-15: 追加を確定したあとの素性入力を **素性欄の位置**に出す。
         addDraft: addDraftStore,
-        // 増分 4 / 結合点 #3: 右クリックと追加の確定が「選んだ地物」の区画へ寄せる口。
+        // 右クリックと追加の確定が「選んだ地物」の区画へ寄せる口。
         focusStore: sidebarFocusStore,
-        // 増分 4 / G-20・G-23: 一覧のその場編集が断られたときの理由の出口。
+        // 一覧のその場編集が断られたときの理由の出口。
         onRefusal: announceRefusal,
-        // 増分 4 の 2 回目の手直し: やり直して通ったことを状態行へ出す口（古い断りの上書き）。
+        // やり直して通ったことを状態行へ出す口（古い断りの上書き）。
         onResult: announceResult,
         statusMessages: statusMessageStore,
-        // 増分 4 / E-6: Ctrl+F（「地物を検索」）の行き先。
+        // Ctrl+F（「地物を検索」）の行き先。
         filterFocus: ledgerFilterFocusStore,
-        // 増分 4 の手直し B8: F2 の行き先。
+        // F2 の行き先。
         ledgerCommands: ledgerCommandStore,
-        // 増分 7（設計書 §I.3 / 増分 5 からの送り）: 一覧の行の右クリック。
         onRowContextMenu: openLedgerRowMenu,
-        // --- 増分 7 -------------------------------------------------------------
-        // 親欄の 3 ボタン（G-3 / FR-46 must）。**押した瞬間に所属変更の手順へ入る**
-        // ―― 素性欄の保存ボタンでは親を変えない（設計書 §C.6 の「保存の対象」）。
+        // 押した時点で所属変更の手順へ入る。親は、この欄の［保存］では変わらない。
         onParentPick: (featureId) => enterReparentFor(featureId, REPARENT_CHOICE.Existing),
         onParentCreate: (featureId) => enterReparentFor(featureId, REPARENT_CHOICE.Create),
         onParentClear: (featureId) => enterReparentFor(featureId, REPARENT_CHOICE.None),
-        // 削除の入口 A（設計書 §A.3）。
         onEndHere: endFeatureHere,
-        // 削除の入口 B の前に見せる影響の一覧（設計書 §A.3 / 中身 6）。
         resolveDeleteImpact: resolveDeleteImpactFor,
       }),
     [
@@ -2766,9 +2254,8 @@ export function App(): JSX.Element {
     [sidebar, sidebarListHeight, onSidebarListHeightChange],
   );
 
-  // 追加の確定で「新規の姿」が開いたら、**プロパティタブへ切り替える**（増分 3 / 設計書§C.2 の
-  // 27）。一覧タブを見ている人には開いた瞬間が見えないため、既存の関数（`focusPropertyTab`。
-  // 利用者がタブを押すのと同じ経路）を使って切り替える。
+  // 追加の確定で名前などの入力が始まったら、プロパティのタブへ切り替える。一覧のタブを見ていると
+  // 気づけない。
   useEffect(() => {
     let wasOpen = addDraftStore.get() !== null;
     return addDraftStore.subscribe((prompt) => {
@@ -2778,20 +2265,16 @@ export function App(): JSX.Element {
     });
   }, [addDraftStore, focusPropertyTab]);
 
-  // 道具をキーボードから選択する（設計書 §I.2）。面の `Shift+F`（増分 3）と単一キー V・N・L・P・
-  // R・K・D・H・J（B65）。対応表は `tools.ts` の`TOOL_KEY_COMMANDS` が 1 か所で持ち、**メニューにも
-  // 載せてある**（`menu.ts`）ので、結合点 #10「メニューに載っているのに実体が登録されていない」を
-  // 作らない。読むだけのときは `EDITING_COMMANDS` のチェックで止め、理由を表示する。同じ道具をもう
-  // 一度選ぶキー操作では何もしない。道具のボタンと違って解除されない（解除するには `V` で選択へ
-  // 戻るか、ボタンをもう一度押す）。描きかけの最中に同じキーを押して下書きを捨てる挙動も作らない。
+  // ツールをキーボードで選ぶ（対応は `tools.ts` の `TOOL_KEY_COMMANDS`）。閲覧だけのときは
+  // `EDITING_COMMANDS` の判定で止め、理由を出す。同じツールをもう一度選んでも何もしない。
+  // 解除すると、描きかけの最中に同じキーを押して下書きを捨ててしまう。
   useEffect(() => {
     for (const c of TOOL_KEY_COMMANDS) {
       registry.register(c.commandId, {
         run: () => {
           const s = store.getState();
           if (s.activeTool === c.tool) return;
-          // 道具を選べば `mode` は道具から導出される（設計書 §D.1）。先に `setMode` を設定する
-          // 必要はない。設定すると道具が外れる。
+          // モードはツールから決まる。先に `setMode` を呼ぶと、ツールが外れる。
           s.setActiveTool(c.tool);
         },
         onRefused: reportViewOnlyRefusal,
@@ -2802,18 +2285,14 @@ export function App(): JSX.Element {
     };
   }, [registry, store, reportViewOnlyRefusal]);
 
-  // 増分 8C: `U` で「測る」を開始／終了する（設計書 §I.2 / §E.1 V15 の 1 手目）。左のレールの「📏
-  // 測る」と同じ切り替え（`SurveyControls` の onClick と同じ 2 つの操作）を呼び出す。メニューにも
-  // 載せてある（結合点 #10）。閲覧だけでも動作する（編集可否の判定を通さない）。キー入力は **地図に
-  // フォーカスがあるときだけ** 有効で、キーを押し続けても繰り返さない（増分 8C の手直し。判定はキー
-  // 入力の割り振り側 `shell/map-focus-scope.ts` で行う。メニューから選べばフォーカスに依らず
-  // 動作する）。
+  // `U` で測量を始める・終える。閲覧だけのときも使える。地図にフォーカスがあるときだけ効き、
+  // 押し続けても繰り返さない。
   useEffect(() => {
     registry.register(COMMAND_ID.ToolsSurvey, {
       run: () => {
         const s = store.getState();
         if (s.survey.active) s.surveyDisable();
-        // 測量を始めると道具が外れる。描きかけ・素性の入力があれば先に聞く（B406）。
+        // 測量を始めるとツールが外れる。描きかけや入力があれば先に聞く。
         else s.runAfterDraftSettled(() => store.getState().surveyEnable(), false, 'action');
       },
     });
@@ -2821,11 +2300,8 @@ export function App(): JSX.Element {
   }, [registry, store]);
 
   return (
-    // U41 INTEGRATION (FR-117, 受け入れ基準3): wrap the whole shell in the React
-    // error boundary bound to the SAME shared logger the global handlers use, so a
-    // render-time exception is caught, logged through the single pipeline and shown
-    // as the日本語 fallback instead of crashing the app (教訓 5.6 全経路網羅). The
-    // non-React paths are covered by the global handlers installed above.
+    // 描画中の例外を捕らえ、ログに残して代わりの画面を出す。React の外の例外は、上のグローバルな
+    // 処理が受ける。
     <ErrorBoundary
       logger={logger}
       contextTimeLabel={() => formatTimePoint(store.getState().currentTime)}
@@ -2834,8 +2310,8 @@ export function App(): JSX.Element {
       id="app-shell"
       onDragOver={dropHandlers?.onDragOver}
       onDrop={(event) => {
-        // ダイアログの上でドロップされた操作は破棄する。メニューはキー入力を受け持つが、ドロップは
-        // 止めない。ここでブラウザー自身がファイルを開く既定動作も止める。
+        // ダイアログが出ている間のドロップは捨てる。ブラウザーがファイルを開く既定の動作も、
+        // ここで止める。
         event.preventDefault();
         dropHandlers?.onDrop(event, blockingDialogOpen);
       }}
@@ -2849,25 +2325,18 @@ export function App(): JSX.Element {
         editablePassthroughBlocked={editablePassthroughBlocked}
         onSuspendedShortcut={explainsRefusal(focusOwner) ? onSuspendedShortcut : undefined}
         onSliderShortcut={onSliderShortcut}
-        // 標準メニューを開いているあいだはキーボード操作をメニュー側で扱う（増分 5 の手直し A4 /GPT
-        // #3）。開いたまま Ctrl+Z / Delete が背後の地図へ渡らないようにする。
+        // メニューを開いている間の Ctrl+Z や Delete を、地図へ渡さない。
         onMenuOpenChange={setMenuBarOpen}
         onSetLocked={requestShellLock}
         onMapMount={onMapMount}
-        /* 設計書 §C.4 のオプションバー。この増分では器と API だけで、中身は各道具が
-           後の増分で押し込む（既定は「選ぶ／（未選択）／地図か地物一覧から
-           選ぶ／（設定なし）／空の確定欄」）。 */
         optionBar={
           <OptionBar
             store={optionBarStore}
-            // 「≫」を開いているあいだも鍵盤は板のもの（増分 5 の手直し D2 / A4）。
+            // 「≫」を開いている間も、キーボードはそちらが持つ。
             onOverflowOpenChange={popoverOpenChange('overflow')}
           />
         }
-        /* 時刻レール（増分 6 / 設計書 §C.7）。時間の 11 コマンドは **レールが登録簿へ
-           足す**（結合点 #10: メニューに載っているのに実体が無い項目を作らない）。
-           断りの文（範囲外・端・錨が無い）は状態行の「直前の結果」枠へ出す ――
-           レールは 112px 固定なので、断りで帯が伸びる経路を作らない。 */
+        /* 断りの文は状態行に出す。レールは高さが固定なので、レールの中には出さない。 */
         timeline={
           <Timeline
             store={store}
@@ -2875,15 +2344,12 @@ export function App(): JSX.Element {
             statusMessages={statusMessageStore}
             onPopoverOpenChange={popoverOpenChange('rail')}
             getRoot={getDomainRoot}
-            /* 決定 (8)（2026-09-07）: **板が開いたら再生を止める。** 板の後ろで年が
-               進み続けると、確認に答えるあいだに現在時刻が動き、答えた内容が
-               「どの年に対する答えだったのか」が変わってしまう（板は鍵盤を持つので
-               Space でも止められない）。閉じても自動では再開しない。 */
+            /* ダイアログが開いたら再生を止める。後ろで年が進むと、どの年についての確認かが
+               変わる。閉じても自動では再開しない。 */
             modalOpen={modalOwnsKeyboard}
             stopPlaybackRef={stopPlaybackRef}
             moveTimeRef={moveTimeRef}
-            // 項目 6（設計書 §I.3）: レールの右クリック。開閉はキーボード制御側へ登録し、中身は
-            // 既存の経路（錨表と同じ影響の画面・存続期間の欄）へ渡すだけ。
+            // レールの右クリックメニュー。開閉はキーボードの制御へ伝え、中身は既存の経路へ渡す。
             onMenuOpenChange={setRailMenuOpen}
             onRequestCreateAnchor={requestCreateAnchorHere}
             createAnchorRefusalFor={createAnchorRefusalFor}
@@ -2894,11 +2360,7 @@ export function App(): JSX.Element {
             endAtAnchorRefusal={railEndAtAnchorRefusal}
           />
         }
-/* 状態行 5 枠（設計書 §C.8）。60Hz で動く値（カーソル座標・縮尺）は
-           **それぞれの葉ノードだけ** が購読するので、パンでは再レンダーが起きない
-           （技術方針 2.3）。座標は React の外の CursorPositionStore から来る。
-           地図の外へカーソルが出たときは、**枠を残して「—」だけを差し替える**
-           （CursorCoordinateStatus が「—」を返す）。 */
+/* 座標と縮尺は、それぞれの部品だけが購読する。地図を動かしても、ここは描き直しにならない。 */
         appIdentity={
           <AppIdentity
             worldName={worldName}
@@ -2914,57 +2376,42 @@ export function App(): JSX.Element {
             cursorStore={cursorPositionStore}
             messageStore={statusMessageStore}
             undo={{
-              // 測量の線を消した直後は Ctrl+Z がその線を戻すので「可」（増分 8C の手直し）。
+              // 測量の線を消した直後は Ctrl+Z がその線を戻すので「可」。
               canUndo:
                 historyCanUndo(historyRef.current) ||
                 store.getState().survey.removed !== null ||
                 toolPointUndoAvailable,
-              // 何が戻るのかまで表示する（設計書 §C.8）。`runUndo` の文と同じ記録から取得する。ツールが戻す
-              // 点を持っている間は、Ctrl+Z は履歴ではなくその点を戻すため、履歴の名前は表示しない（B10 と
-              // B64）。
+              // 取り消すと何が戻るのかを出す。ツールが戻す点を持っている間は、Ctrl+Z が戻すのはその
+              // 点なので、履歴の名前は出さない。
               lastLabel: undoFrameLabelsRef.current.frameLabel(
                 historyRef.current,
                 store.getState().survey.removed !== null || toolHoldsUndoPoint,
               ),
             }}
             lastSavedAtMs={saveStatus.savedAtMs}
-            /* A4-a: 自動保存は上書き先を確認するまで本体ファイルに書かない。書いて
-               いないことを黙っていると誤解のまま作業が進むので、最終保存の枠に出す。 */
+            /* 自動保存は、上書き先を確かめるまで本体のファイルに書かない。書いていないことを
+               最終保存の欄に出す。 */
             autoSaveArmed={saveStatus.autoSaveArmed}
-            /* B201: 自動保存が書けなかったことも同じ枠に出す（「直前の結果」は書き替えない）。 */
+            /* 自動保存が書けなかったことも同じ枠に出す（「直前の結果」は書き替えない）。 */
             autoSaveFailure={saveStatus.autoSaveFailure}
           />
         }
         mapOverlay={
-          /* 教訓 5.14 / 5.29 — EVERY map-covering tool input bridge is mounted INSIDE
-             the map cell (.map-area__overlay) so its client rect equals the canvas'
-             box BY CONSTRUCTION: it can never cover the 上部バー controls / toolbar /
-             timeline, and "clicked here ⇒ acted here" shares the renderer's one
-             transform.
-
-             第6工程 ROOT FIX: the six tool controllers used to live in the FULL-SHELL
-             overlay with a scaffold grid that MIRRORED the shell's rows — but the
-             mirror's empty `auto` rows collapse to 0, so every bridge spanned the
-             whole shell height in the map column (実測 y=0..800 vs map 32..569),
-             stealing the 階層深度ボタン clicks (depth-control e2e) and covering the
-             timeline band. Anchoring them here removes that class of drift outright
-             (the survey bridge already used this design). */
+          /* 地図を覆う入力の層は、全部ここ（`.map-area__overlay`）に置く。地図のセルと同じ
+             矩形になるので、上部バーやレールを覆わず、クリックの座標も地図と一致する。 */
           <>
-            {/* 設計書 §B.5 の台帳 #10・#11（増分 6。増分 5 から送られた 3 部品のうち 2 つ）。
-                層は `pointer-events: none` で、ボタンの矩形だけが押下を受ける（K-2）。 */}
+            {/* 層は `pointer-events: none` で、ボタンだけがクリックを受ける。 */}
             <MapViewControls<DomainRoot> store={store} registry={registry} />
-            {/* 増分 8E（G-21 / §B.5 の台帳 #29）: ズームの上下限で断った理由を脇に出す。押せない。 */}
             <ZoomLimitNoteView<DomainRoot> store={store} noteStore={zoomLimitNoteStore} />
-            {/* 帯の枠に入り切らない断りの全文。押せない（B734）。 */}
+            {/* 帯の枠に入り切らない断りの全文。押せない。 */}
             <ClippedNotice optionBar={optionBarStore} status={statusMessageStore} />
             {/* 同 #12。押した位置の掴める距離に頂点が 2 つ以上あるときだけ出る一時部品。 */}
             <VertexCandidateList
               store={vertexCandidateStore}
               onPick={(featureId, vertexId) => selectVertexRef.current?.(featureId, vertexId)}
-              // 増分 8A: 出ているあいだ鍵盤の持ち主は `popover`（設計書 §B.5 #12）。
               onOpenChange={popoverOpenChange('vertex-candidates')}
             />
-            {/* 増分 8A: 頂点の印が上限のせいで出ていないとき、理由と［拡大］を「次の一手」へ。 */}
+            {/* 頂点のハンドルが上限のせいで出ていないとき、理由と［拡大］をオプションバーに出す。 */}
             <HandleCapNotice store={store} optionBar={optionBarStore} cameraRef={rendererRef} />
             <SurveyMapBridge
               store={store}
@@ -2972,27 +2419,18 @@ export function App(): JSX.Element {
               mapCameraInput={mapCameraInput}
               boardOpen={boardHoldsInput}
             />
-            {/* 編集モードの 8 つの道具の帯（増分 3 の手直し C3）。DOM は 1 つも作らず、
-                道具名と対象だけをオプションバーへ押し込む。追加モードのときは帯を持たない
-                ので、`AddToolController` と喧嘩しない（`OptionBarStore.claim` の規約）。 */}
+            {/* 編集モードのツール名と対象を、オプションバーへ渡すだけで、DOM は作らない。
+               追加モードのときは何も渡さず、`AddToolController` に任せる。 */}
             <ToolOptionBar<DomainRoot>
               store={store}
               optionBar={optionBarStore}
               resolveFeature={featureByIdAt}
               describeAbsent={describeAbsentTarget}
             />
-            {/* 増分 5a: アプリバーを 32px 固定にするために、深さ・格子・測量の読み取りを
-                オプションバーの設定欄へ降ろした（設計書 §B.4「個別フォーカスの 4 部品は
-                アプリバーから降ろす」）。**どれも道具に属さない常設の部品**なので、道具が
-                帯を持ち直しても落ちない口（`registerPersistentSlot`）へ差し込む。
-
-                **並びは登録した順で、狭い窓では「≫」へ後ろから送られる**（増分 5 の手直し
-                D2）。道具の設定（吸着 ▾ ほか）は常設より **前**に並ぶので（`option-bar.ts` の
-                `republishSlots`）、いちばん先に「≫」へ送られるのはここの最後である。
-                だから **落としたくないものほど先に登録する**:
-                測量の読み取り（測っている最中だけ出る＝いま見ている値そのもの）→
-                表示 ▾（作業中いちばん触る）→ 深さ ▾ → 格子（1 押しのトグルなので
-                「≫」の中でも手数が変わらない）。 */}
+            {/* ツールに属さない常設の欄。ツールの欄が替わっても残る。
+               
+               並びは登録した順で、狭い窓では後ろから「≫」へ送られる。だから、
+               隠したくないものほど先に登録する。 */}
             <PersistentOptionSlot optionBar={optionBarStore} id="survey">
               {surveySlotNode}
             </PersistentOptionSlot>
@@ -3006,14 +2444,11 @@ export function App(): JSX.Element {
             <PersistentOptionSlot optionBar={optionBarStore} id="depth">
               {depthSlotNode}
             </PersistentOptionSlot>
-            {/* FR-13 グリッド ON/OFF 結線 (教訓 5.7 結線漏れ)。**畳まずにそのまま置く**
-                ―― 1 クリックで効く固定幅のボタンなので、ポップオーバーの中へ入れると
-                手数が増えるだけである。 */}
+            {/* 1 クリックで効くボタンなので、ポップオーバーには入れない。 */}
             <PersistentOptionSlot optionBar={optionBarStore} id="grid">
               {gridSlotNode}
             </PersistentOptionSlot>
-            {/* 司令塔の決定 (4): 測るは別の軸のまま残すが、オプションバーの 5 区画を使う。
-                DOM は作らない（道具名・対象・次の一手・確定を押し込むだけ）。 */}
+            {/* 測量の名前と操作を、オプションバーへ渡す。DOM は作らない。 */}
             <SurveyOptionBar<DomainRoot> store={store} optionBar={optionBarStore} />
             <AddToolControllerWithParents
               store={store}
@@ -3068,11 +2503,6 @@ export function App(): JSX.Element {
               onDraftHeldChange={onToolDraftHeldChange}
               onDraftLost={onToolDraftLost}
             />
-            {/* U30 INTEGRATION (教訓 5.7 / 5.2): the merge-tool controller, bound to the
-                SAME store. Selecting 編集モード→結合 starts a session; map-input clicks
-                toggle target faces; 結合を確定 builds a MergeProposal and hands a merge
-                EditProposal to the U13 seam (createLiveMergeBinding). Was a dead button
-                — domain/merge existed but no UI consumed it (bughunt3 merge-no-reduction). */}
             <MergeToolController<DomainRoot>
               store={store}
               startProcess={mergeBootstrap.startProcess}
@@ -3103,12 +2533,6 @@ export function App(): JSX.Element {
               absenceCrossingNotice={mergeAbsenceCrossingNoticeOf}
               directDomainPreview={mergeDirectDomainPreviewOf}
             />
-            {/* U28 INTEGRATION (教訓 5.7 / 5.2): the reparent-tool controller, bound to the
-                SAME store. Selecting 編集モード→所属変更 starts a session; the first map
-                click picks the target, the second the new上位領域; 所属変更を確定 builds an
-                AffiliationProposal and hands an affiliation EditProposal to the U13 seam
-                (createLiveAffiliationBinding). Was a dead button — domain/affiliation
-                existed but no UI consumed it (bughunt3 reparent-dead-button). */}
             <ReparentToolController<DomainRoot>
               store={store}
               startProcess={reparentBootstrap.startProcess}
@@ -3142,15 +2566,6 @@ export function App(): JSX.Element {
               recordedNameOf={recordedNameOf}
               onTargetGone={onReparentTargetGone}
             />
-            {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,
-                bound to the SAME store. Selecting 編集モード→穴・飛び地 arms a session; the
-                first map click picks the target末端面, then (add) clicks place the new
-                ring's vertices — the first click auto-classifies 穴 vs 飛び地 — and
-                リングを確定 assembles the after-state and drives U24→U13 (the SAME live
-                createLiveEditBinding the edit-session drag uses, so it actually commits);
-                (delete) clicking inside a ring removes it (deleteHoleRing /
-                deleteTerritoryRing). Was unreachable — domain/ring-edit existed but no UI
-                consumed it (integration lens). */}
             <RingEditToolController<DomainRoot>
               store={store}
               optionBar={optionBarStore}
@@ -3190,13 +2605,6 @@ export function App(): JSX.Element {
               onDraftHeldChange={onToolDraftHeldChange}
               onDraftLost={onToolDraftLost}
             />
-            {/* U27 INTEGRATION (教訓 5.7 / 5.2): the drill (穴あけによる新地物生成)
-                controller, bound to the SAME store. Selecting 編集モード→穴あけ arms a
-                session; the first map click picks the target末端 face, then clicks place
-                the region vertices; 穴あけを確定 → 新地物プロパティ入力 → save runs
-                drillRegion and hands a drill EditProposal<DrillEditProposal> to the U13 seam
-                (createLiveDrillBinding). Was unreachable — domain/drill existed but no
-                UI consumed it (integration lens, FR-45). */}
             <DrillToolController<DomainRoot>
               store={store}
               optionBar={optionBarStore}
@@ -3231,46 +2639,17 @@ export function App(): JSX.Element {
           </>
         }
         topBar={
-          /* FR-12 INTEGRATION (教訓 5.7 合成ルートの結線漏れ / 教訓 5.16 倍率の二重適用
-             防止): mount the U18 経度シフト control in the上部バー (ユーザー要望「経度シフト
-             を上部表示に。現状の表示は邪魔」). It USED to float over the MAP AREA
-             (.map-area__overlay bottom-left), where its box swallowed map body clicks
-             (HB-15 / 8d1ce75); the上部バー is a normal flow row that never overlaps the
-             map input layer, so that pointer-events trap is gone by construction (教訓
-             5.14). Wired to the SAME renderer camera the U40 pan/wheel path writes
-             (rendererRef → writeCamera), so a shift / preset actually moves the map
-             center. The widget reports a RAW shift操作量; the zoom is applied ONCE here
-             via applyLongitudeShift against the LIVE camera zoom (the domain multiplies,
-             never the widget, 教訓 5.16). writeCamera fires onCameraChange →
-             publishCameraHooks → updateCamera, which mirrors centerLon into the store
-             truth in ONE set() (単一真実源, 教訓 5.29), so the readout — bound to
-             store.centerLon — reflects the new center. A preset jumps the continuous
-             center to the preset longitude (0度中心 / 180度中心).
-
-             FR-42 / FR-43 表示階層レベル (深度) 結線 (教訓 5.7 実機報告「表示する階層の
-             レベルを変更する UI なくないですか?」): the U34 setGlobalDepth /
-             setDisplayFocus / … actions + resolveDisplayFor were already implemented;
-             only this UI was missing. Mounted BESIDE 経度シフト so the two 上部バー view
-             controls 併存する (FR-43). Same normal-flow 上部バー row → never overlaps the
-             map input layer (教訓 5.14). */
           <>
             <LongitudeShiftPanel store={store} rendererRef={rendererRef} />
-            {/* 増分 5b: 測量の入口は **道具の 1 段の中**（`Toolbar`）へ移った。
-                読み取り・案内・クリアはオプションバーの設定欄にある（増分 5a）。 */}
           </>
         }
         overlay={
           <>
-            {/* 初回起動の案内（FR-118 / 設計書 §H.3）。地図には重ねない。 */}
             <FirstRunGuide<DomainRoot> store={store} pendingInputs={guideYieldsTo} closeRef={closeGuideRef} />
-            {/* Observability marker (回帰観点 E2E): mirrors the live selection truth
-                (store.selection.activeFeature) so a regression test can assert the
-                inheritor stays selected after a split (教訓 5.11). Hidden; it holds
-                NO truth — it只 reflects the store (技術方針 2.5). */}
+            {/* 選択中の地物を E2E が読むための、見えない印。 */}
             <ActiveFeatureMarker store={store} />
-            {/* 増分 4 / 設計書 §C.2 の 26: 検索して移動（Ctrl+P）。母集団は一覧と
-                同じ 1 本で、**数字だけなら年の候補しか出さない**（C10 の罠を作り直さない）。
-                地図に重なる層ではなくシェルの前面層なので、K-2 の事故は起きない。 */}
+            {/* 検索して移動（Ctrl+P）。候補は一覧と同じ材料から作り、数字だけなら年の候補だけを
+               出す。 */}
             <JumpPalette<DomainRoot>
               store={store}
               registry={registry}
@@ -3280,115 +2659,67 @@ export function App(): JSX.Element {
               onClose={() => setJumpOpen(false)}
               onFocusFeatureCamera={focusCameraOnFeature}
               onMoveTime={moveTime}
-              // 手直し C3:「ほかに n 件」＝ 打った語で一覧を絞り込み、一覧へ寄せる。
+              // 「ほかに n 件」＝ 打った語で一覧を絞り込み、一覧へ寄せる。
               onShowInList={(q) => {
                 store.getState().setLedgerQuery(q);
                 sidebarFocusStore.focus(SIDEBAR_SECTION.List);
                 ledgerFilterFocusStore.focus();
               }}
             />
-            {/* HB3-11: the feature detail panels (FR-99後段) — draggable/closable, one
-                per feature, showing all attributes (dl) + the作業メモ as plain text
-                (FR-98: no in-document links, so the panel never changes the selection). */}
+            {/* 地物の詳細のパネル。閲覧だけで、開いても選択は変わらない。 */}
             <DetailPanels
               state={detailPanels}
               featureLookup={detailFeatureLookup}
-              // 増分 8E（結合点 #12）: 年を動かしてその地物が無くなったら、その場で消す。
+              // 年を動かして地物が存在しなくなったら、その場で閉じる。
               liveStore={store}
-              // FR-98: the LIVE作業メモ, resolved at the CURRENT time per call
-              // (the SAME「現在時刻で都度解決」discipline detailFeatureLookup uses —
-              // never a stale capture, 教訓 5.6). The floating panel itself stays
-              // VIEW-ONLY (the edit surface is the sidebar PropertyPanel).
+              // 作業メモは、呼ばれるたびにいまの年で読む。
               detailDocumentOf={(fid) =>
                 featuresAt(store.getState().domain, store.getState().currentTime).find(
                   (f) => f.id === fid,
                 )?.detailDocument ?? ''
               }
-              // 存続期間・上位領域・面積などは、右サイドバーと同じ計算から出す（FR-99）。
+              // 存続期間・上位領域・面積などは、右サイドバーと同じ計算から出す。
               valuesOf={detailValuesOf}
               onClose={(id) => setDetailPanels((s) => closePanel(s, id))}
             />
-            {/* HB-10 観測フック (Ctrl+Y redo の挙動 E2E): mirror the live undo/redo
-                stack availability into hidden markers (既存 app-active-feature 方式).
-                A behavioural test commits→undo→Ctrl+Y redo and asserts these flip,
-                proving Ctrl+Y truly runs redo. The App re-renders on every history
-                change (setHistoryVersion), so these read historyRef live; they hold
-                NO truth — pure mirrors (技術方針 2.5). */}
+            {/* 取り消し・やり直しができるかを E2E が読むための、見えない印。 */}
             <span data-testid="app-can-undo" hidden>
               {historyCanUndo(historyRef.current) ? '1' : '0'}
             </span>
             <span data-testid="app-can-redo" hidden>
               {historyCanRedo(historyRef.current) ? '1' : '0'}
             </span>
-            {/* HB-4 観測フック (回帰観点 E2E): mirror the live session mode + active
-                tool truth (store.mode / store.activeTool) into hidden data-testid
-                markers so a behavioural test can assert the 表示専用→編集 transition
-                actually flips the mode and activates the edit tools (既存
-                app-active-feature マーカーと同方式). They hold NO truth — pure mirrors
-                of the store (技術方針 2.5). */}
+            {/* モードとツールを E2E が読むための、見えない印。 */}
             <SessionModeMarker store={store} />
-            {/* **鍵盤の持ち主の隠し観測**（増分 5c / T-2「隠し観測は足す一方にする」）。
-                「打鍵が効かない」の原因が **誰が持っているか**にあることを、検査から
-                直接指せるようにする ―― 旧版は 11 項目の OR が真偽値 1 個に潰れていて、
-                赤くなっても「どれが真だったのか」が分からなかった。 */}
+            {/* キーボードの持ち主を E2E が読むための、見えない印。 */}
             <span data-testid="app-focus-owner" hidden>
               {focusOwner}
             </span>
-            {/* BUGHUNT2 ROOT FIX — the FR-96 right-click context menu mount. Bridges
-                the live context-menu port (createLiveContextMenuPort in onMapMount) to
-                the menu, bound to the LIVE registry + session
-                mode so each item's enabled state comes from the SAME resolveCommandEnabled
-                the menu bar / shortcuts use (教訓 5.13). Was unreachable: the port was
-                NOOP_CONTEXT_MENU_PORT, so right-click opened nothing. */}
             <MapContextMenu<DomainRoot>
               store={store}
               registry={registry}
               bindOpener={bindContextMenuOpener}
-              // fr96 本結線 — compose the U36 model per request from
-              // the LIVE store + single-source lookups, and route a chosen item to its
-              // existing flow (dispatchMenuItem → registry / runEditDelete / armEditTool
-              // / runUnshare).
               composeFor={composeContextMenuFor}
               onSelectItem={onSelectMenuItem}
-              // Codex F1a: menu-open suspension boundary (onDrawingChange 同型) — an
-              // open menu ORs into shortcutsSuspended so Ctrl+Z 等 cannot mutate the
-              // domain out from under the frozen menu model.
+              // メニューを開いている間はショートカットを止める。Ctrl+Z などで根が変わると、
+              // 出ている項目と食い違う。
               onOpenChange={setContextMenuOpen}
-              // 増分 7（増分 5 からの引き継ぎ / 設計書 §I.3）: 道具が下書きを持っているときの項目
-              // （確定・やめる）。中身はオプションバーの確定欄そのもの。
+              // ツールが下書きを持っているときの項目（確定・やめる）。中身はオプションバーのものと
+              // 同じ。
               optionBar={optionBarStore}
-              // 増分 8C（設計書 §E.1 V15）: 右クリックが測量の線に当たったときの「この線を消す」。
-              // 線は保存しないセッション上の表示なので、実行するのはストアの 1 操作だけ（取り消しの
-              // 記録も保存の印も変更しない＝クリアと同じ）。
+              // 測量の線の上での右クリックに出す「この線を消す」。線は保存されない表示なので、
+              // 取り消しの記録も未保存の印も変えない。
               surveyItemsFor={surveyMenuItemsFor}
               onRemoveSurveyLine={removeSurveyLine}
             />
-            {/* U39 INTEGRATION (受け入れ基準 1-6): the file-ops controller registers
-                the ファイル menu / shortcut commands on the SAME registry the shell
-                dispatches, drives the FR-107 unsaved warning + FR-106 repair modals,
-                reflects loaded / repaired projects into the store, supplies the
-                FR-10 zoom clamp range to U17, and intercepts window-close with the
-                quit guard. All file I/O routes through U15's typed IPC
-                (window.timeMapApi); the renderer never touches fs (FR-02). */}
             {anchorIntervalDispatch.intervalConfirmation != null &&
               <ImpactConfirmDialog
                 {...anchorIntervalDispatch.intervalConfirmation}
                 onModalChange={toolModalChange(anchorIntervalDispatch.intervalConfirmation.testIdPrefix)}
               />}
-            {/* HB-8 / HB-9 INTEGRATION (教訓 5.7 / 5.13): register the ツール
-                (設定 / 検索) と ヘルプ (バージョン情報 / ショートカット一覧 / 診断情報)
-                command handlers on the SAME registry the menu + shortcuts dispatch,
-                and render the views they open. Before this the five ids were
-                未登録==無効 — the menu items rendered permanently grayed (HB-4 class
-                of dead command). The handlers are torn down on unmount (useEffect
-                cleanup unregister). 設定 reuses the U38 dialog bound to the live
-                store; the rest are minimal views over existing pure logic. */}
             <HelpToolsController
               store={store}
               registry={registry}
-              /* N-34: 診断情報のエラーログ欄は、ロガーもファイル沈め口も動いているのに
-                 **表示側だけ未結線**で固定の空文言を描いていた（G-19）。App が持っている
-                 唯一のロガーを渡すだけで生きる。 */
               logger={logger}
               onRequestBasemapReplace={handleRequestBasemapReplace}
               onPrepareProjectSettingsChange={prepareProjectSettingsChange}
@@ -3398,8 +2729,8 @@ export function App(): JSX.Element {
               onModalOpenChange={setHelpModalOpen}
               onSettingsConfirmModalChange={toolModalChange('settings-confirm')}
             />
-            {/* 確認（右サイドバーの入力を捨てる前の確認など）は設定より後に置く。重なりの順が同じ値なので、
-                後に置いたほうが上に出る。設定を開いている間に確認が立ったら、先に答えてもらう。 */}
+            {/* 右サイドバーの入力を捨てる前などの確認は、設定より後に置く。重なりの順が同じ
+               値なので、後に置いたほうが上に出る。 */}
             <AppConfirmDialogs
               pendingDelete={pendingDelete}
               setPendingDelete={setPendingDelete}
@@ -3436,42 +2767,26 @@ export function App(): JSX.Element {
               basemapStaging={basemapStaging}
               onModalOpenChange={setFileModalOpen}
               onBackupListModalChange={toolModalChange('backup-list')}
-              // 増分 8E（G-10）: 背景地図の縦横比を聞く板も鍵盤の持ち主へ名乗る。
+              // 背景地図の縦横比を聞くダイアログも、キーボードの持ち主になる。
               onBasemapAspectModalChange={toolModalChange('basemap-aspect')}
-              // 本体の取り込み: 保存の前の確認の板（台帳 #27）も鍵盤の持ち主へ名乗る。
+              // 保存の前の確認も、キーボードの持ち主になる。
               onPreSaveModalChange={toolModalChange('pre-save')}
               onSaveStatusChange={setSaveStatus}
               statusMessages={statusMessageStore}
               logger={logger}
             />
-            {/* 第6工程 NOTE: the six TOOL controllers (add / knife / merge / reparent /
-                ring-edit / drill) moved to the map-anchored `mapOverlay` slot above —
-                their transparent input bridges must inherit the REAL map cell box.
-                They used to live HERE in the full-shell overlay with a shell-grid
-                MIRROR whose empty auto rows collapsed, so each bridge spanned the
-                whole shell height in the map column and covered the 上部バー
-                (階層深度ボタン横取り) and timeline bands (教訓 5.14 / depth-control
-                e2e). Only shell-scoped things remain here: markers, modals, panels. */}
-            {/* U37 INTEGRATION (教訓 5.7 / 5.2): the survey-mode controller, bound to
-                the SAME store. It is HEADLESS and mounted ALWAYS (even while survey is
-                OFF) so the confirmed survey lines keep drawing through the dedicated
-                persistent survey layer until an explicit clear (FR-15); the transparent
-                input bridge lives in the MAP CELL (AppShell mapOverlay, below) and
-                exists only while 測量モード is active. Was unreachable — domain/survey
-                + ui/survey/survey-batch existed but no UI consumed them (audit:
-                「ドメイン完備・UI 皆無」, FR-14/15/16). */}
+            {/* 測量は、使っていない間もマウントしておく。確定した線は、［クリア］するまで描き
+               続ける。 */}
             <SurveyToolController
               store={store}
               drawSink={surveyDrawSink}
               onDrawingChange={setSurveyDrafting}
             />
-            {/* B385・B423: 道具が破棄・対象解除を知らせた後に控えを消す。 */}
+            {/* ツールが破棄や対象の解除を知らせた後に、控えを消す。 */}
             <ToolResultCleanup store={store} operationRef={operationResultRef} deleteRef={deleteResultRef} />
             <EditProcessHost store={store} statusMessageStore={statusMessageStore} startRef={startEditProcessRef} />
-            {/* U35 — conflict-resolution modal (FR-62 / FR-63). Mounted only while a
-                confirmation is paused; it sits ABOVE the tool input layers and takes
-                input first (教訓 5.14). Its applyResolutionsWithProgress is proposal-bound
-                to the paused edit; commit records ONE undo unit (U12). */}
+            {/* 重なりを解決するパネル。確定が止まっている間だけ出し、ツールの入力の層より上に
+               置く。 */}
             {conflictState !== null && (
               <ConflictResolutionModal<DomainRoot>
                 pending={conflictState.pending}
@@ -3522,21 +2837,12 @@ function ToolResultCleanup({ store, operationRef, deleteRef }: {
 }
 
 /**
- * B98: 地図のマウント側（`createMountHitTest`）が、ドラッグの確定が重なりで止まったときに呼ぶ口。
- * 止まった結果・検出に使った束ね（適用の口を作る）・提案（錨の年と動かした地物を読む）を受け取る。
+ * ドラッグの確定が重なりで止まったときに、地図の側が呼ぶ関数。止まった結果と、
+ * 適用に使うバインディングと提案を受け取る。
  */
 type OpenEditConflict = (
   pending: ConflictsPendingResult<DomainRoot>,
   binding: LiveConsistencyBinding<RingFeatureSnapshot>,
   proposal: EditProposal<RingFeatureSnapshot>,
 ) => void;
-
-// W3-A: the knife 対象面強調 no longer mirrors the store selection into React state.
-// The emphasis is resolved INSIDE KnifeToolController from the tool's OWN target
-// (`knife.state.targetId` → the host's `resolveLeafShape`), the same live-lookup the
-// 対象取得 (`leafAtPoint`) picks from — one truth for「取得した対象」と「強調される形」
-// (教訓 5.29), and no App-level store.subscribe on the camera-hot path at all
-// (技術方針 2.3「camera は React 描画パスに乗せない」: the removed hook had to GUARD
-// against per-frame recomputes; the resolution now happens only when the tool's
-// session state changes).
 

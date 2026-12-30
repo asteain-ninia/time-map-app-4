@@ -1,20 +1,7 @@
-// UI 層（U16 / 地図）。地図セルの中に常設する 2 つの部品（設計書 §B.5 の台帳 #10 と #11）。
+// 地図の中にいつも出す、ズームのボタン（右下）と縮尺バー（下端）。
 //
-// - #10 ズームと全体表示: 右下から 16px 内側に配置する。
-//   外側の層は `pointer-events: none` とし、ボタンの矩形だけでクリックを受ける。
-//   K-2 で起きた 3 回の不具合はいずれも DOM 要素が地図を覆ったことが原因だったため、
-//   覆いを作らない構造にする。
-// - #11 縮尺バー: 下端中央から少し左、16px 内側に配置する。
-//   クリックは受け付けない表示専用の部品である。
-//
-// 増分 5 では配置しなかった（司令塔の決定 2026-09-06）。
-// 増分 5 の方針は地図上から操作可能な部品を無くすことであり、常設のボタンを追加するのと逆
-// 方向だったためである。`e2e/inc5-shell.spec.ts` の 5×5 の走査が揃ったこの増分で追加する。
-//
-// ボタンの実行先はメニューやキーボードと同じコマンドレジストリを通す（教訓 5.13）。
-// ここで直接カメラを操作すると、同じ操作の実装が二重になる。
-//
-// 拡大・縮小・全体表示は編集ではないため、「読むだけ」でも利用できる。
+// - 外側の要素は `pointer-events: none` にし、ボタンだけが押下を受ける（地図を覆わない）。
+// - ボタンは、メニューやキーボードと同じコマンドを呼ぶ。編集ではないので、閲覧のみでも使える。
 
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
@@ -33,12 +20,11 @@ export interface MapViewControlsProps<S> {
 
 export function MapViewControls<S>(props: MapViewControlsProps<S>): JSX.Element {
   const { store, registry } = props;
-  // 60Hz で更新されるズーム値は、この末端のコンポーネントだけで購読する（技術方針 2.3）。
+  // ドラッグ中も細かく変わる値なので、この末端の部品だけで購読する（技術方針 2.3）。
   const zoom = useStore(store, (s) => s.camera.zoom);
   const centerLat = useStore(store, (s) => s.camera.centerLat);
   const equatorLengthKm = useStore(store, (s) => s.projectSettings.equatorLengthKm);
-  // コマンドレジストリは React の状態管理外にあるため購読せず、実行可能かどうかはクリック直前に
-  // 確認する。
+  // コマンドを実行できるかは、押したときに確かめる。
   const bar = chooseScaleBar(zoom, equatorLengthKm, centerLat);
 
   return (
@@ -76,9 +62,7 @@ export function MapViewControls<S>(props: MapViewControlsProps<S>): JSX.Element 
         </button>
       </div>
 
-      {/* #11 縮尺バー。横の線と縦の線は、同じ距離を表す。`pointer-events: none` でクリックを受け付けない。
-          縮尺を計算できないズームではバー自体を非表示にする（「—」を描くと物差しとして
-          嘘になるため）。 */}
+      {/* 縮尺バー。横の線と縦の線は、同じ距離を表す。縮尺を計算できないズームでは出さない。 */}
       {bar !== null && (
         <div className="map-scale-bar" data-testid="map-scale-bar" aria-hidden="true">
           <span className="map-scale-bar__label" data-testid="map-scale-bar-label">

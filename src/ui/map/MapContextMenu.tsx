@@ -1,15 +1,6 @@
-// UI 層（U40 の配線）。右クリックのコンテキストメニューを表示する React コンポーネントである。
-// bughunt2 で見つかった FR-96 の右クリックメニュー未結線の根本修正。
-// onMapMount 内のディスパッチャから React の描画経路外（技術方針 2.3）で呼ばれる
-// {@link createLiveContextMenuPort} と、メニュー UI をつなぐ。
-// 開く要求を React の状態として保持し、ref 経由で命令側のコードに安定した `open` コールバックを
-// 渡す。描画時は現在のレジストリとセッションモードに結びつける。
-// 開くときに要求に対応する U36 の {@link ContextMenuModel} を組み立て、各項目（削除、
-// プロパティ編集、分割、所属変更、結合、共有解除。結合はグレー表示）をそれぞれの enabled と
-// disableReason（FR-115）付きで描画する。クリック時は `onSelectItem` から `dispatchMenuItem` を
-// 呼び出す。末尾の表示操作コマンド（表示専用モード切替）は、メニューバーと同じレジストリの可否
-// 判定を通して実行できる（教訓 5.13）。NO_MENU（表示専用モードや操作対象なし）のときはドメイン
-// 項目が無く、表示操作の項目だけを出してメニューを開く。
+// 右クリックメニュー（FR-96）。地図の側から開く要求を受け、開いた瞬間の対象で
+// 項目（{@link ContextMenuModel}）を組み立てて並べる。操作できる地物が無いときも、表示の操作だけを
+// 出して開く。
 
 import {
   useCallback,
@@ -40,25 +31,20 @@ import type { createSessionStore } from '../state/store';
 import type { ContextMenuRequest } from './live-context-menu-port';
 
 /**
- * 「この線を消す」の 1 項目（増分 8C、設計書 §E.1 V15）。
- * 測量 1 回分に対応し、削除されるのは正距円筒の線と大円の線の 2 本セットである。
- * 表示文字列は呼び出し側（`ui/survey/survey-menu.ts`）が生成する。
+ * 「この線を消す」の 1 項目。計測 1 回分（正距円筒の線と大円の線の 2 本）に当たる。文は
+ * `ui/survey/survey-menu.ts` が作る。
  */
 export interface SurveyLineMenuEntry {
   readonly lineId: number;
   readonly label: string;
 }
 
-/**
- * 命令側のポートが呼び出す opener。コンポジションルートが ref 内に保持し、初回描画時にこの
- * コンポーネントの `open` 関数を割り当てる。カメラ入力のブリッジ（App.tsx の `cameraInputRef`）と
- * 同じ遅延バインディングの仕組みである。
- */
+/** 地図の側が呼ぶ、メニューを開く入口。最初の描画のときに `open` を入れる。 */
 export interface ContextMenuOpener {
   open: (request: ContextMenuRequest) => void;
 }
 
-/** 右クリックの要求から U36 のモデルを組み立てる関数。実行時の参照は App が渡す。 */
+/** 右クリックの要求から項目を組み立てる関数。 */
 export type ComposeContextMenuFor = (request: ContextMenuRequest) => ContextMenuModel | NoMenu;
 
 /** 選択されたドメイン項目をホスト側の処理へ振り分ける関数。振り分け処理は App が渡す。 */
@@ -67,70 +53,37 @@ export type OnSelectMenuItem = (itemKind: MenuItemKind, model: ContextMenuModel)
 export interface MapContextMenuProps<S> {
   readonly store: ReturnType<typeof createSessionStore<S>>;
   readonly registry: CommandRegistry;
-  /**
-   * このコンポーネントの `open` コールバックをコンポジションルートに登録する関数。
-   * 実稼働のポートが読む opener ref に代入される。アンマウント時に登録を解除する関数を返し、
-   * 破棄後に古い setter が呼ばれないようにする（教訓 5.2 全経路で破棄）。
-   */
+  /** `open` を登録する関数。アンマウントのときは null を渡して外す（教訓 5.2）。 */
   readonly bindOpener: (opener: ContextMenuOpener | null) => void;
   /** 要求ごとにドメイン項目を組み立てる関数（FR-96）。 */
   readonly composeFor: ComposeContextMenuFor;
   /** 選択された項目と凍結されたモデルを引数に呼ばれ、処理の振り分けを行う。 */
   readonly onSelectItem: OnSelectMenuItem;
   /**
-   * Codex F1a への対応。メニュー開閉時の抑止通知コールバックであり、ツールコントローラーの
-   * `onDrawingChange` と同じ形をとる。メニューが開いている間は `true`、閉じたときまたはアンマウント
-   * 時は `false` を通知する（教訓 5.2 全経路で破棄）。App はこの値を `shortcutsSuspended` に論理
-   * 和で統合するため、メニュー表示中はグローバルなショートカット処理が停止する。
-   * 抑止しないと、メニューを開いたまま Ctrl+Z を押したときに、凍結モデルが指している対象自体が
-   * 削除されうる（古い `EditProperties` の再現経路）。メニュー自身の Escape キー処理はキャプチャ
-   * フェーズで動き抑止フラグに依存しないため、「Escape はメニューを閉じるだけ」という動作は
-   * 保たれる。
+   * 開閉の通知。アンマウントのときも `false` を必ず渡す（教訓 5.2）。開いている間は、
+   * App が全体のショートカットを止める。止めないと、Ctrl+Z で項目の対象が消えうる。
    */
   readonly onOpenChange?: ((open: boolean) => void) | undefined;
   /**
-   * ツールの作業中に表示する項目（設計書 §I.3 の「（下書き中なら）ここで確定・取り消し」。
-   * 増分 5 からの引き継ぎ）。
-   *
-   * 中身はオプションバーの確定欄そのものを読む。手順のある 5 ツールと追加の 3 ツールは、
-   * 自身の［○○を確定］と［キャンセル］をそこへ登録している。
-   * 複製を作らずそのまま表示するため、ツールを追加しても右クリックメニュー側を修正する必要がない
-   * （教訓 5.29 / 5.44）。作成中の形が無いときは確定欄が空のため、項目も表示されない。
-   *
-   * 「この点を消す」は表示しない（実装者の判断。配下 README の B-3 に記載）。
-   * ［1 つ戻す］は確定欄ではなく設定欄に差し込まれた `ReactNode` であり、複製できないためである。
-   * この操作は作成中の形を持っている間は `Ctrl+Z` で実行できる（設計書 §D.4.1 の `tool-drawing` の
-   * 行）ので、キーボード操作の無い確定や取り消しとは事情が異なる。
+   * ツールの作業中に出す項目。オプションバーの確定の欄（［○○を確定］と
+   * ［キャンセル］）をそのまま並べる。［1 つ戻す］は設定欄の `ReactNode` で写せないので出さない
+   * （`Ctrl+Z` で同じことができる）。
    */
   readonly optionBar?: OptionBarStore | undefined;
   /**
-   * 測量の線に関する項目を返す関数（増分 8C、設計書 §E.1 V15）。
-   * 右クリックが測量の線に当たったとき（要求の `surveyLineIds` が空でないとき）だけ呼び出す。
-   * 返った項目は開いた瞬間に凍結して先頭に並べる。ほかの項目モデルと同じルールで、
-   * 開いたあとに線が増減しても並びは変わらない。当たった線が 2 本以上ある場合は測量ごとに 1
-   * 項目ずつ並べ、1 つに絞らない。
-   *
-   * 省略した場合は従来どおり測量の線の項目を出さない。地物の項目と違い、「読むだけ」でも表示する
-   * （測量は編集ではない。設計書 §C.3）。
-   *
-   * 要求が線に当たっているときは、この関数が渡されていてもいなくても、地物の項目（`composeFor`）は
-   * 組み立てない（増分 8C の修正）。
+   * 計測の線の項目を返す関数。右クリックが線に当たったとき（`surveyLineIds` が空でないとき）だけ
+   * 呼ぶ。2 本以上に当たれば、計測ごとに 1 項目ずつ並べる。計測は編集ではないので、閲覧のみでも
+   * 出す。線に当たったときは、地物の項目（`composeFor`）は組み立てない。
    */
   readonly surveyItemsFor?: ((lineIds: readonly number[]) => readonly SurveyLineMenuEntry[]) | undefined;
-  /**
-   * 「この線を消す」を押したときに呼ぶ関数。凍結した id を渡し、すでに存在しない id であれば
-   * 呼び出し先が何もしない。
-   */
+  /** 「この線を消す」を押したときに呼ぶ。もう無い id なら何も起きない。 */
   readonly onRemoveSurveyLine?: ((lineId: number) => void) | undefined;
 }
 
 /** 測量の線の項目が無いときに使う空配列。参照の同一性を保つために定義する。 */
 const NO_SURVEY_ITEMS: readonly SurveyLineMenuEntry[] = [];
 
-/**
- * オプションバーが渡されていないときの購読解除関数。`useSyncExternalStore` が関数を要求するために
- * 定義する。
- */
+/** オプションバーが渡されていないときの購読解除（`useSyncExternalStore` が関数を要求する）。 */
 const NO_OPTION_BAR_UNSUBSCRIBE = (): void => {
   /* オプションバーが無ければツールの作業中項目も無いため、何もしない。 */
 };
@@ -140,13 +93,9 @@ const NO_COMMIT_BUTTONS: readonly OptionBarCommitButton[] = [];
 /** 開いているメニュー 1 回分の情報。要求と、開いた瞬間に凍結した組み立て済みモデルを持つ。 */
 interface MenuEntry {
   readonly request: ContextMenuRequest;
-  /**
-   * 組み立て済みのモデル、または `null`。`null` は NO_MENU（操作可能な項目がない状態）を表し、
-   * そのときもメニューは開く。表示操作コマンド（表示専用モード切替）を使える状態に保ち、
-   * 表示専用モードからの右クリックで編集へ戻れるようにするためである。
-   */
+  /** 項目のモデル。`null` は操作できる地物が無いことを表し、表示の操作だけを出す。 */
   readonly model: ContextMenuModel | null;
-  /** 開いた瞬間に凍結した「この線を消す」の項目（増分 8C）。線に当たっていなければ空配列になる。 */
+  /** 開いた瞬間に凍結した「この線を消す」の項目。線に当たっていなければ空配列になる。 */
   readonly surveyItems: readonly SurveyLineMenuEntry[];
 }
 
@@ -158,9 +107,8 @@ export function MapContextMenu<S>(props: MapContextMenuProps<S>): JSX.Element | 
   const mode = useStore(store, (s) => s.mode);
   const [entry, setEntry] = useState<MenuEntry | null>(null);
 
-  // Codex F1a への対応。メニューの開閉状態を上位へ通知する（ツールコントローラーの
-  // `onDrawingChange` と同じ形）。クリーンアップで閉じたときとアンマウント時の両方でフラグを
-  // 解除し、破棄後にグローバルのディスパッチャが抑止されたままにならないようにする（教訓 5.2）。
+  // 開閉を知らせる。閉じたときもアンマウントのときも必ず解除し、ショートカットが
+  // 止まったままにならないようにする。
   const menuOpen = entry !== null;
   useLayoutEffect(() => {
     if (onOpenChange === undefined) return;
@@ -170,17 +118,10 @@ export function MapContextMenu<S>(props: MapContextMenuProps<S>): JSX.Element | 
 
   const open = useCallback(
     (req: ContextMenuRequest): void => {
-      // 増分 8C。測量の線に当たっていれば、その項目も同時に凍結する。
       const lineIds = req.surveyLineIds ?? [];
-      // メニューを開いた瞬間にモデルを凍結し、その後のストア更新で内容が変わらないようにする（実行
-      // 時の `findItem` と enabled による検査が二重目の防御。dispatch.ts）。
-      // NO_MENU の場合も `model: null` としてメニューを開き、末尾の表示操作コマンドを出す（項目
-      // 5）。
-      //
-      // 測量の線に当たった右クリックでは地物のモデルを組み立てない（増分 8C の修正、反証 #1）。
-      // 線に当たった場合は地物を選択状態にしないため、モデルを組むと右クリックした対象ではなく現在
-      // 選択中の別地物を操作する項目が出てしまう。表示するのは線の項目、ツール作業中の項目、
-      // 表示操作の項目だけにする。
+      // 開いた瞬間のモデルを固定し、後の更新で内容を変えない（実行のときにも dispatch.ts が
+      // 確かめる）。計測の線に当たったときは地物のモデルを組み立てない。線では地物を
+      // 選択しないので、組み立てると、いま選択中の別の地物の項目が出てしまう。
       const composed = lineIds.length === 0 ? composeFor(req) : NO_MENU;
       const surveyItems =
         lineIds.length === 0 || surveyItemsFor === undefined
@@ -195,28 +136,18 @@ export function MapContextMenu<S>(props: MapContextMenuProps<S>): JSX.Element | 
     [composeFor, surveyItemsFor],
   );
 
-  // 安定した opener をコンポジションルートに渡す。実稼働のポートは ref 経由でこれを参照する。
-  // アンマウント時に解除し、命令側から破棄済みの setter が呼ばれないようにする。
+  // 地図の側が ref 越しに呼ぶので、参照を固定する。
   const opener = useMemo<ContextMenuOpener>(() => ({ open }), [open]);
   useEffect(() => {
     bindOpener(opener);
     return () => bindOpener(null);
   }, [bindOpener, opener]);
 
-  // 安定した閉じるコールバック（FR-96 結線バグ修正）。動的メニューの閉じる処理は `onClose` を
-  // 依存関係にして window のリスナーを登録する。インライン関数にすると、親の再描画ごとに参照が
-  // 変わる。その状態で、メニューを閉じる keydown が同時にグローバルショートカット（Escape から
-  // `EditDeselect`、`clearSelection`）を起こして App を再描画すると、React のクリーンアップが
-  // イベント配信の途中で keydown リスナーを外して再登録する。配信中に外されたリスナーは
-  // 発火しないため、メニューが閉じずに残っていた（実機 e2e で検出）。`useCallback` で参照を固定し、
-  // メニューを開くたびに 1 回だけ登録されるようにする（教訓 5.2 全経路で破棄。ただしイベント
-  // 配信中は解除しない）。
+  // 参照を固定する。描画のたびに変わると、閉じるキーの処理の途中で React がリスナーを付け直し、
+  // 外されたリスナーが動かず、メニューが閉じない。
   const onClose = useCallback((): void => setEntry(null), []);
 
-  // 別のファイルを開いたときや新規作成したときはメニューを閉じる。
-  // 項目の対象は開いた瞬間に凍結した前のファイル内の地物なので、メニューを残すと新しく開いた
-  // ファイルの同じ id の地物に（「読むだけ」のままでも）操作が効いてしまう。
-  // ファイルのドロップ操作はメニューの上でも機能する。
+  // 別のファイルを開いたら閉じる。残すと、新しいファイルの同じ id の地物に操作が効く。
   const loadNonce = useStore(store, (s) => s.projectLoadNonce);
   useEffect(() => setEntry(null), [loadNonce]);
 
@@ -240,7 +171,6 @@ export function MapContextMenu<S>(props: MapContextMenuProps<S>): JSX.Element | 
 
 interface OpenContextMenuProps {
   readonly request: ContextMenuRequest;
-  /** 組み立て済みのモデル。NO_MENU のときは `null` で、末尾の表示操作コマンドだけを表示する。 */
   readonly model: ContextMenuModel | null;
   readonly registry: CommandRegistry;
   readonly mode: EditMode;
@@ -248,31 +178,22 @@ interface OpenContextMenuProps {
   readonly onSelectItem: OnSelectMenuItem;
   /** ツールの作業中項目の取得元（オプションバーの確定欄）。 */
   readonly optionBar: OptionBarStore | undefined;
-  /** 凍結した「この線を消す」の項目（増分 8C）。 */
+  /** 凍結した「この線を消す」の項目。 */
   readonly surveyItems: readonly SurveyLineMenuEntry[];
   readonly onRemoveSurveyLine: ((lineId: number) => void) | undefined;
 }
 
-/**
- * 開いているメニューの描画。Escape キーや遅延登録した外側 pointerdown で閉じる。
- * 組み立てた U36 の各項目を操作ボタンとして描画し（有効・無効と FR-115 の無効理由ツールチップを
- * 含む）、末尾に表示専用モード切替の表示操作コマンドをメニューバーと同じ `resolveCommandEnabled` で
- * 可否判定して並べる（教訓 5.13）。
- */
 function OpenContextMenu(props: OpenContextMenuProps): JSX.Element {
   const { request, model, registry, mode, onClose, onSelectItem } = props;
   const { surveyItems, onRemoveSurveyLine } = props;
   const placed = useMenuInWindow(request.clientX, request.clientY);
-  // メニューを開いたらフォーカスをメニューへ移し、閉じたら開き元へ戻す（バグ狩り 3 回目 1-7 / 1-8
-  // の手順）。行の Shift+F10 で開いたときにフォーカスが一覧に残ると、矢印キーで背後の一覧が
-  // 動いてしまう。
+  // 開いたらフォーカスをメニューへ移し、閉じたら開き元へ戻す。移さないと、一覧から Shift+F10 で
+  // 開いたときに、矢印キーで背後の一覧が動く。
   const { publishOpener } = useRestoreFocusOnClose(request.returnFocusToOpener === true, placed.ref);
   useEffect(() => {
     placed.ref.current?.focus();
   }, [placed.ref]);
-  // ツールの作業中に表示する項目（増分 5 からの引き継ぎ、設計書 §I.3）。
-  // オプションバーの確定欄をそのまま項目にする。メニューを開いても中身が空になる状況を減らし、
-  // 項目の複製も作らない。
+  // ツールの作業中に出す項目。オプションバーの確定の欄をそのまま使う。
   const optionBar = props.optionBar;
   const toolCommit = useSyncExternalStore(
     (onChange) => (optionBar === undefined ? NO_OPTION_BAR_UNSUBSCRIBE : optionBar.subscribe(onChange)),
@@ -280,21 +201,17 @@ function OpenContextMenu(props: OpenContextMenuProps): JSX.Element {
     () => optionBar?.get().commit ?? NO_COMMIT_BUTTONS,
   );
 
-  // B709: 確定が押せないとき、道具が帯で既に知らせている案内をメニューにも出す。
+  // 確定が押せないとき、道具が帯で既に知らせている案内をメニューにも出す。
   const toolNextStep = useSyncExternalStore(
     (onChange) => (optionBar === undefined ? NO_OPTION_BAR_UNSUBSCRIBE : optionBar.subscribe(onChange)),
     () => optionBar?.get().nextStep ?? null,
     () => optionBar?.get().nextStep ?? null,
   );
 
-  // 閉じる契機は、Escape キーと、遅延登録した外側 pointerdown。
+  // Escape キーと、外側を押したときに閉じる。
   //
-  // Escape キーは window のキャプチャフェーズで受け取り、伝播を止める。
-  // メニューが開いている間は Escape キーでメニューを閉じるだけで、選択解除は行わない。
-  // 止めないと、window のバブルフェーズで動くグローバルショートカット（`useShortcuts`）が同じ押下で
-  // `EditDeselect` を実行し、右クリックで選択したばかりの地物を解除してしまう（段階 7 優先規則の
-  // キーボード版。最も手前の UI がキーを扱う。教訓 5.13）。
-  // キャプチャはバブルより先に実行されるため、登録順に関係なく優先順位が保たれる。
+  // Escape は window のキャプチャの段階で受け取り、伝播を止める。止めないと、全体のショートカットが
+  // 同じ押下で選択を解除する（教訓 5.13）。
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
@@ -313,11 +230,9 @@ function OpenContextMenu(props: OpenContextMenuProps): JSX.Element {
   }, [onClose]);
 
   /**
-   * 項目を選んだときに通す共通処理。項目が確認ダイアログを開くと、その更新でこのメニューが閉じ、
-   * ダイアログを閉じた後のフォーカス復帰先が失われる。メニューが消える前に開き元を保存し、
-   * ダイアログを閉じたら一覧へフォーカスが戻るようにする（B477）。
-   * 保存した情報は 1 秒で失効するため、項目の処理（削除件数の集計など）が終わってから保存する。
-   * 地図上の右クリックは開き元を記録しないため保存は発生せず、地図の単一キー操作は従来どおり効く。
+   * 項目を選んだときの共通の処理。項目が確認のダイアログを開くとメニューが先に消えるので、
+   * 開き元を先に保存し、ダイアログを閉じたときに一覧へフォーカスを戻せるようにする。保存は 1
+   * 秒で切れるので、項目の処理（削除の件数の集計など）の後に行う。
    */
   const choose = (run: () => void): void => {
     run();
@@ -326,14 +241,8 @@ function OpenContextMenu(props: OpenContextMenuProps): JSX.Element {
   };
 
   /**
-   * どの状態で右クリックしても実行できる表示操作の項目（増分 5 の修正 E3、バグ狩り #20。
-   * 設計書 §I.3 の原則①「いつでも開ける ―― 中身が変わるだけ」）。
-   *
-   * 旧版はここに表示専用モードの切り替え 1 個しか置いていなかったため、地物を選んでいない場所や作図
-   * 中に右クリックすると項目が 1 個だけのメニューが表示されていた。
-   * 開いても中身が無いのでは、「開ける」とは言えない。地物に依存しない表示操作（全体表示・拡大・
-   * 縮小）は常に意味があるため、常に並べる。各コマンドの可否はメニューバーと同じ
-   * `resolveCommandEnabled` で判定する（教訓 5.13）。
+   * どこを右クリックしても使える表示の操作。使えるかは、メニューバーと同じ
+   * `resolveCommandEnabled` で決める。
    */
   const viewAxisCommands = [
     COMMAND_ID.ViewFitAll,
@@ -385,10 +294,7 @@ function OpenContextMenu(props: OpenContextMenuProps): JSX.Element {
         }
       }}
     >
-      {/* 増分 8C（設計書 §E.1 V15）。右クリックが測量の線に当たったときの「この線を消す」項目。
-          線は地物より手前に描画されておりクリック対象そのものに対する操作であるため、
-          先頭に置く。当たった線が 2 本以上ある場合は測量ごとに 1 項目ずつ並べる。
-          線に当たったときは地物の項目は組み立てない（`open` を参照。`model` は `null`）。 */}
+      {/* 計測の線は地物より手前に描かれているので、項目も先頭に置く。 */}
       {surveyItems.map((item) => (
         <li key={`survey-${String(item.lineId)}`} role="none">
           <button
@@ -405,8 +311,7 @@ function OpenContextMenu(props: OpenContextMenuProps): JSX.Element {
           </button>
         </li>
       ))}
-      {/* ツールが作成中の形を持っているときに表示する確定・取り消し項目。
-          その状態でいちばん近い次の操作であるため、先頭に置く。 */}
+      {/* 作成中の形があるときの確定と取り消し。いちばん近い次の操作なので先頭に置く。 */}
       {toolCommit.map((button) => (
         <li key={`tool-${button.id}`} role="none">
           <button
@@ -450,7 +355,6 @@ function OpenContextMenu(props: OpenContextMenuProps): JSX.Element {
           </li>
         );
       })}
-      {/* 表示操作の項目は状態によらず並べる（教訓 5.13 の可否判定は通す）。 */}
       {viewAxisCommands.map((commandId) => {
         const enabled = resolveCommandEnabled(commandId, {
           runnable: registry.isRunnable(commandId),
