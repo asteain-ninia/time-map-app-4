@@ -27,11 +27,11 @@ const MODAL_COMPONENTS = [
   'DeleteConfirmDialog',
   // 項目 6: 時刻レールの右クリック（開いているあいだ鍵盤の持ち主は `modal`）。
   'RailContextMenu',
-  // 増分 8D: バックアップから開く（世代の一覧）。
+  // バックアップから開く（世代の一覧）。
   'BackupListDialog',
-  // 増分 8E（G-10）: 背景地図の縦横比を聞く板。
+  // 背景地図の縦横比を聞くダイアログ。
   'BasemapAspectDialog',
-  // 本体の増分 7（手直し 2 回目）: 保存の前の確認の板（台帳 #27。本体の取り込みで足した）。
+  // 保存の前の確認。
   'PreSaveConfirmDialog',
   // 右サイドバーの入力を捨てる前の確認（器は `ImpactConfirmDialog`）。
   'PropertyDraftConfirm',

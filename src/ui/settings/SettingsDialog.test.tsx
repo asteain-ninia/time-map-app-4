@@ -5,7 +5,7 @@
 // (教訓 5.2, 受け入れ基準 6); persistent rejection message (教訓 5.12 / FR-115,
 // 受け入れ基準 7); base-map replace起動点 (受け入れ基準 1).
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -35,8 +35,6 @@ import { REJECTION } from './validation';
 interface TestDomain {
   readonly tag: string;
 }
-
-afterEach(() => cleanup());
 
 function makeStore(): StoreApi<SessionStore<TestDomain>> {
   return createSessionStore<TestDomain>({ initialDomain: { tag: 'd' } });
@@ -133,10 +131,6 @@ describe('confirm routes to the correct scope (受け入れ基準 3 / 教訓 5.3
     expect(s.lastSettingsChange?.scope).toBe('project');
   });
 
-  // 回帰 (bughunt: App 設定変更が dirty を立てず無警告で失われる). App settings are
-  // persisted ONLY inside the project file (uiSettings; no separate app-settings
-  // store), and the unsaved guard reads projectDirty as its single basis. An app
-  // edit MUST dirty-mark the project so the change is not silently lost on quit.
   // 1-3: アプリ全体設定はプロジェクトのファイルに入らない（アプリ側の設定ファイル）ので、
   // 変えてもプロジェクトは未保存にならない。
   it('app edit does NOT dirty-mark the project (1-3)', () => {

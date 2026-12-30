@@ -53,7 +53,6 @@ const committedValues: PropertyEditValues = valuesFromFeature(featureA());
 interface RenderOptions {
   readonly values?: PropertyEditValues;
   readonly editable?: boolean;
-  readonly onChange?: (next: Partial<PropertyEditValues>) => void;
   readonly existenceLabel?: string;
   readonly parentName?: string | null;
   readonly lengthKm?: number;
@@ -70,7 +69,7 @@ function renderForm(options: RenderOptions = {}): {
       feature={featureA()}
       editable={options.editable ?? true}
       values={options.values ?? committedValues}
-      onChange={options.onChange ?? onChange}
+      onChange={onChange}
       {...(options.existenceLabel !== undefined
         ? { existenceLabel: options.existenceLabel }
         : {})}

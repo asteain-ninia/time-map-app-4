@@ -59,8 +59,7 @@ describe('zoomView (FR-60: ホイールでズーム)', () => {
   });
 
   it('never zooms the span below MIN_VIEW_DAYS', () => {
-    let v = view(2000, 2000, 1000); // 0-span seed is rejected; use a small span
-    v = view(2000, 2001, 1000);
+    let v = view(2000, 2001, 1000);
     for (let i = 0; i < 100; i++) v = zoomView(v, -1, 500, cal);
     expect(viewSpanDays(v)).toBeGreaterThanOrEqual(MIN_VIEW_DAYS);
   });

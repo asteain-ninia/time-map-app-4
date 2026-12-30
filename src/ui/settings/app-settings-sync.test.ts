@@ -67,7 +67,7 @@ describe('既定（1-3）', () => {
     expect(DEFAULT_APP_PREFS.undoStackSize).toBe(DEFAULT_HISTORY_LIMIT);
   });
 
-  it('書く中身はアプリ全体設定の 7 項目だけ（自動保存の間隔・世代数には触らない）', () => {
+  it('書く中身はアプリ全体設定の項目だけ（自動保存の間隔・世代数には触らない）', () => {
     const patch = appPrefsPatchOf({ ...DEFAULT_APP_SETTINGS, snapDistancePx: 12 });
     expect(Object.keys(patch).sort()).toEqual(
       ['fitNamesToArea', 'renderFps', 'showConflictGuide', 'showFirstRunGuide', 'sidebarListHeight', 'snapDistancePx', 'undoStackSize', 'vertexMarkerCap'].sort(),

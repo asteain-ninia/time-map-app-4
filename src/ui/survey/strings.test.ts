@@ -18,7 +18,7 @@ describe('増分 8C の文言（設計書 §C.4 の測るの行 / §E.1 V15）',
     expect(SURVEY_STRINGS.nextStepIdle).toBe('左クリックで 2 点を指定すると、距離を表示します。');
   });
 
-  it('右クリックの項目は「この線を消す」/「1,234km の線を消す」', () => {
+  it('右クリックの削除の項目は、距離の無い文と、距離の付いた文の 2 つ', () => {
     expect(SURVEY_STRINGS.removeThisLine).toBe('この線を削除');
     expect(SURVEY_STRINGS.removeLineOfKm('1,234km')).toBe('1,234km の線を削除');
   });

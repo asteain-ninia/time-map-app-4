@@ -1,7 +1,7 @@
 // U39 component test (jsdom): the auto-repair DIALOG BODY (FR-106 / spec §C /
 // 受け入れ基準 3). Verifies the inconsistency list actually renders, each row
-// offers its U14 per-kind repair options, 「修復して読み込む」is gated until every
-// row has a choice, and the dialog resolves the collected choices / null.
+// offers its U14 per-kind repair options, and the dialog resolves the collected
+// choices / null.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';

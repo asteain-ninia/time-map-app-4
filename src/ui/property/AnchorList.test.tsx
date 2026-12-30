@@ -52,13 +52,9 @@ const color = createColorInfo(true, '#111111', '#222222', '#333333');
 /** 既定の母数（現在時刻の前後）を決める時刻。錨 2 本の列ではどこにいても全部出る。 */
 const now = timePointYear(1000);
 
-function entryA(start: number, end: number | null): AnchorEntry {
+function entryA(): AnchorEntry {
   const snap = createAnchorSnapshot([], createVertexStore([]));
-  return createAnchorEntry(
-    createAnchor(asAnchorId('a1'), snap),
-    timePointYear(start),
-    end === null ? null : timePointYear(end),
-  );
+  return createAnchorEntry(createAnchor(asAnchorId('a1'), snap), timePointYear(1000), timePointYear(1500));
 }
 
 function entryB(): AnchorEntry {
@@ -82,7 +78,7 @@ const startDayToggle = () => screen.getByTestId('anchor-interval-start-a1-day-to
  * 押したら適用する操作を取得する関数である。欄そのものは何も確定しない（B29）。
  */
 function renderEditor(selected: AnchorId): () => readonly IntervalBoundaryIntent[] {
-  const entries = [entryA(1000, 1500), entryB()];
+  const entries = [entryA(), entryB()];
   const entry = entries.find((e) => e.anchor.id === selected) ?? null;
   let latest: readonly IntervalBoundaryIntent[] = [];
   function Host(): JSX.Element {

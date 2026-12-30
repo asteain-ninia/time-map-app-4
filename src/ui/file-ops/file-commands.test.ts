@@ -481,7 +481,7 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
     expect(notify).toHaveBeenCalledOnce();
   });
 
-  // Claude 2026-12-23 18:06 止める指摘: OS のウィンドウでフォーカスを失うと一覧の入力途中の内容が
+  // OS のウィンドウでフォーカスを失うと一覧の入力途中の内容が
   // 消える。確認で答えた入力途中の内容が消えただけなら「変わった」とは数えない。
   it('open: 確認のあと一覧の打ちかけが消えても開く', async () => {
     let ledgerDraft: object | null = {};
@@ -500,7 +500,6 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
           nonce: 1, matchesCurrentContents: () => true,
         }),
         load: () => { ledgerDraft = null; return Promise.resolve(okTransport()); },
-        checkConsistency: () => CLEAN_REPORT,
         reflectProject,
         notify,
       }),
@@ -525,7 +524,6 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
           drawing: null, drawingFields: null, propertyDraft: null, ledgerDraft,
           nonce: 1, matchesCurrentContents: () => true,
         }),
-        checkConsistency: () => CLEAN_REPORT,
         reflectProject,
       }),
     );
@@ -569,7 +567,6 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
           nonce: 1, matchesCurrentContents: () => true,
         }),
         load: () => { ledgerDraft = {}; return Promise.resolve(okTransport()); },
-        checkConsistency: () => CLEAN_REPORT,
         reflectProject,
         notify,
       }),

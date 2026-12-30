@@ -27,8 +27,6 @@
 // 経路の件数は検査しない。経路を増やすと落ちる検査になり、表を育てる妨げになる。代わりに、表が空でない
 // ことだけを固定する（`it.each([])` は 1 件も実行せずに通る）。
 
-/// <reference types="@testing-library/jest-dom" />
-
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { StoreApi } from 'zustand/vanilla';
 import { describe, expect, it, vi } from 'vitest';
