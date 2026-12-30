@@ -274,6 +274,13 @@ function checkConstraints(resultState: DomainRoot): readonly unknown[] {
 
 // --- factories --------------------------------------------------------------
 
+/** 削り直しで共有を見送った頂点は、同じ確定の中でだけ、面ごとに覚えておく。 */
+type WithheldByFace = ReadonlyMap<FeatureId, ReadonlySet<VertexId>>;
+type ProposalPorts<Snapshot> = ConsistencyPorts<DomainRoot, Snapshot> & {
+  readonly connectBorders?: (before: DomainRoot, after: DomainRoot, withheld: WithheldByFace) => DomainRoot;
+  readonly checkConstraints: (state: DomainRoot, joinedRingAt?: LongEdgeHints['joinedRingAt']) => readonly unknown[];
+};
+
 /**
  * Rebind the base ports to ONE proposal: detectSpatial / applyResolution need the
  * proposal's anchor time, which the orchestrator does not thread through (it only
@@ -295,9 +302,7 @@ function checkConstraints(resultState: DomainRoot): readonly unknown[] {
  */
 export function bindPortsToProposal<Snapshot>(
   access: DomainRootAccess,
-  base: ConsistencyPorts<DomainRoot, Snapshot> & {
-    checkConstraints: (state: DomainRoot, joinedRingAt?: LongEdgeHints['joinedRingAt']) => readonly unknown[];
-  },
+  base: ProposalPorts<Snapshot>,
   proposal: EditProposal<Snapshot>,
   spatialCache: TerminalShapeCache | undefined,
   detector: SpatialDetectorFor,
@@ -307,7 +312,8 @@ export function bindPortsToProposal<Snapshot>(
 ): ConsistencyPorts<DomainRoot, Snapshot> {
   const detectSpatial = detector(access, proposal, spatialCache);
   const followedRings = new FollowedRingChecks(calendar);
-  const trim = applyResolutionAt(access, proposal.anchorTime, stopOf, followedRings);
+  const withheld = new Map<FeatureId, Set<VertexId>>();
+  const trim = applyResolutionAt(access, proposal.anchorTime, stopOf, followedRings, withheld);
   const aligned = (state: DomainRoot): DomainRoot => alignPoleCorners(access.getRoot(), state, calendar);
   const trimmed = (state: DomainRoot | undefined): DomainRoot | undefined => (state === undefined ? undefined : aligned(state));
   let cornersAligned = false;
@@ -315,6 +321,7 @@ export function bindPortsToProposal<Snapshot>(
   return {
     ...base,
     applyProposal: (current, p) => {
+      withheld.clear();
       const applied = base.applyProposal(current, p);
       const state = aligned(applied);
       cornersAligned = state !== applied;
@@ -346,9 +353,10 @@ export function bindPortsToProposal<Snapshot>(
     },
     settleBeforeCommit: (baseline, finalState) => {
       const settled = base.settleBeforeCommit?.(baseline, finalState) ?? finalState;
+      const joined = base.connectBorders?.(baseline, settled, withheld) ?? settled;
       const connected = trial === undefined || trial === finalState
-        ? settled
-        : connectAfterResolution(baseline, trial, settled, proposal.anchorTime);
+        ? joined
+        : connectAfterResolution(baseline, trial, joined, proposal.anchorTime, withheld);
       const kept = keepsFrom === undefined || keepsFrom === null || connected === trial
         ? connected
         : keptFrom(baseline, connected, keepsFrom, calendar);
@@ -363,18 +371,18 @@ export function bindPortsToProposal<Snapshot>(
  * 角は、別の面情報の境界にも追加する。削った面の新しい境界には、隣が以前から持つ頂点を、隣が持つ年だけ
  * 追加する。
  */
-function connectAfterResolution(before: DomainRoot, trial: DomainRoot, after: DomainRoot, at: TimePoint): DomainRoot {
+function connectAfterResolution(before: DomainRoot, trial: DomainRoot, after: DomainRoot, at: TimePoint, withheld: WithheldByFace): DomainRoot {
   const mint = lazyMint(after);
   const exists = existsDuring(after.histories, calendar);
   let histories = shareResolvedCorners(
-    after.histories, newlyCited(trial.histories, after.histories), at, calendar, () => asVertexId(mint('v')), exists,
+    after.histories, newlyCited(trial.histories, after.histories), at, calendar, () => asVertexId(mint('v')), exists, after.snapMarks,
   );
   const tried = new Map(trial.histories.map((h) => [h.featureId, h] as const));
   const shared = histories;
   for (const { featureId } of after.histories.filter((h) => tried.get(h.featureId) !== h)) {
-    histories = followHoldersByYear(before.histories, histories, featureId, at, calendar, exists);
+    histories = followHoldersByYear(before.histories, histories, featureId, at, calendar, exists, { marks: after.snapMarks, withheld: withheld.get(featureId) });
   }
-  histories = followRenumbered(before.histories, histories, new Set(newlyCited(shared, histories).keys()), at, calendar, exists);
+  histories = followRenumbered(before.histories, histories, new Set(newlyCited(shared, histories).keys()), at, calendar, exists, after.snapMarks);
   return histories === after.histories ? after : { ...after, histories };
 }
 
@@ -383,19 +391,22 @@ function connectAfterResolution(before: DomainRoot, trial: DomainRoot, after: Do
  * 隣が以前から持つ頂点は隣が持つ年だけ描いた面に追加する。描いた角のうち、同じ位置に角を持つ面と重なっていたために
  * 重なりの解決前にはつながなかったもの（{@link settleJoined}）は、解決後もそこに残る隣の角とつなぐ。
  */
-function connectDrawnFace(before: DomainRoot, resolved: DomainRoot, { featureId, anchorTime, snapshot }: EditProposal<AddSnapshot>): DomainRoot {
+function connectDrawnFace(before: DomainRoot, resolved: DomainRoot, { featureId, anchorTime, snapshot }: EditProposal<AddSnapshot>, withheld: WithheldByFace): DomainRoot {
   if (snapshot.feature.kind !== 'leaf') return resolved;
   const cited = new Set(referencedVertexIds(snapshot.feature));
   const after = joinPlacedCorners(before, resolved, cited, anchorTime, calendar);
   const drawn = vertexIdsAtSpots(after.histories, featureId, snapshot.vertices.filter((v) => cited.has(v.id)));
-  const shared = shareVerticesOnBorders(before, after, drawn, anchorTime, featureId);
+  const placed = newlyPlacedVertices(before.histories, after.histories, drawn, anchorTime, calendar, featureId);
+  const shared = shareVerticesOnBorders(after, placed, anchorTime);
   const known = citedAnywhere(before.histories);
   const borrowed = new Set(shared.histories.filter((h) => h.featureId === featureId)
     .flatMap((h) => [...citedAnywhere([h])].filter((id) => known.has(id) && !drawn.has(id))));
   const exists = existsDuring(after.histories, calendar);
-  const followed = followHoldersByYear(before.histories, shared.histories, featureId, anchorTime, calendar, exists, borrowed);
+  const followed = followHoldersByYear(before.histories, shared.histories, featureId, anchorTime, calendar, exists, {
+    droppable: borrowed, marks: after.snapMarks, withheld: withheld.get(featureId),
+  });
   const entered = new Set([...drawn, ...borrowed, ...newlyCited(shared.histories, followed).keys()]);
-  const histories = followRenumbered(before.histories, followed, entered, anchorTime, calendar, exists);
+  const histories = followRenumbered(before.histories, followed, entered, anchorTime, calendar, exists, after.snapMarks);
   return histories === shared.histories ? shared : { ...shared, histories };
 }
 
@@ -460,7 +471,7 @@ export function runStepped(
  */
 export function createAccumulatingApplyWithProgress<Snapshot>(
   access: DomainRootAccess,
-  ports: ConsistencyPorts<DomainRoot, Snapshot>,
+  ports: ProposalPorts<Snapshot>,
   proposal: EditProposal<Snapshot>,
   spatialCache: TerminalShapeCache | undefined,
   detector: SpatialDetectorFor,
@@ -502,7 +513,7 @@ interface LiveBindingOptions<Snapshot> {
    * 提案ごとのポート（分割・穴あけでは、分けた片だけを対象とする形状チェックを提案から作る）。省略すると
    * バインディングのポートをそのまま使う。返す `ports` はバインディングのポートのまま。
    */
-  readonly portsFor?: (proposal: EditProposal<Snapshot>, stay: CornerStay | undefined) => ConsistencyPorts<DomainRoot, Snapshot>;
+  readonly portsFor?: (proposal: EditProposal<Snapshot>, stay: CornerStay | undefined) => ProposalPorts<Snapshot>;
   /**
    * 確定を拒否する文言を「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合・錨編集・輪の追加と削除。
    * {@link withRefusalMessage}）。解決画面での拒否文言は、どの道具でも {@link resolutionRejectionMessage} の文を
@@ -546,7 +557,7 @@ function assembleLiveBinding<Snapshot>(
   // 順で確定すると、より新しい年に同じ頂点を別の座標で持つ記録ができ、開き直したときの検査が
   // 検出する）。存続期間の編集のチェック（B131）と同じ判定を、確定する形にだけ掛ける（重なりの
   // 解決のあとの形を見る。形のチェックが先に拒否する形では、そちらの理由を出す）。
-  const portsFor = (proposal: EditProposal<Snapshot>, stay: CornerStay | undefined): ConsistencyPorts<DomainRoot, Snapshot> => {
+  const portsFor = (proposal: EditProposal<Snapshot>, stay: CornerStay | undefined): ProposalPorts<Snapshot> => {
     const bound = basePortsFor(proposal, stay);
     return {
       ...bound,
@@ -648,8 +659,9 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
       settleBeforeCommit: (current, finalState) => {
         const settled = settleParentAfterResolution(finalState, proposal.featureId, proposal.anchorTime, calendar);
         refuseUnsettledParent(current, settled, proposal.featureId, proposal.anchorTime, calendar, proposal.snapshot.vertices);
-        return connectDrawnFace(current, settled, proposal);
+        return settled;
       },
+      connectBorders: (before, after, withheld) => connectDrawnFace(before, after, proposal, withheld),
     }),
   });
 };
@@ -774,22 +786,19 @@ function longEdgeHintsOf(snapshot: FeatureSnapshot, owner: FeatureId): LongEdgeH
 }
 
 /**
- * 頂点 `candidates` のうち、この確定で面情報に新しく配置され、ほかの面情報の境界の途中に位置するものを、編集した
+ * この確定で面情報に新しく配置された頂点のうち、ほかの面情報の境界の途中に位置するものを、編集した
  * 年からその面情報にも追加する（B198・B690）。重なりの解決で消えた頂点を隣に残さないよう、解決後の記録に対して
  * 適用する。
  */
 function shareVerticesOnBorders(
-  before: DomainRoot,
   after: DomainRoot,
-  candidates: Iterable<VertexId>,
+  placed: ReadonlyMap<VertexId, ReadonlySet<FeatureId>>,
   anchorTime: TimePoint,
-  only?: FeatureId,
   until?: TimePoint | null,
 ): DomainRoot {
-  const placed = newlyPlacedVertices(before.histories, after.histories, new Set(candidates), anchorTime, calendar, only);
-  if (placed.length === 0) return after;
+  if (placed.size === 0) return after;
   const mint = lazyMint(after);
-  const histories = shareOnBorders(after.histories, placed, anchorTime, calendar, () => asVertexId(mint('v')), undefined, until);
+  const histories = shareOnBorders(after.histories, placed, anchorTime, calendar, () => asVertexId(mint('v')), undefined, until, after.snapMarks);
   return histories === after.histories ? after : { ...after, histories };
 }
 
@@ -841,25 +850,30 @@ const placedVertexIdsOf = ({ vertices, movedVertexRenames, reusedVertices, share
  */
 function connectMovedFaces(
   before: DomainRoot, resolved: DomainRoot, { anchorTime, snapshot }: EditProposal<FeatureSnapshot>, until: TimePoint | null,
+  withheld: WithheldByFace,
 ): DomainRoot {
   const after = joinPlacedCorners(before, resolved, new Set(placedVertexIdsOf(snapshot)), anchorTime, calendar);
   // 隣の角とちょうど同じ位置に置いた頂点は、隣の頂点に替わっている（`joinPlacedCorners`）ので、位置でも探す。
   const was = new Map(before.histories.map((h) => [h.featureId, h] as const));
   const changed = after.histories.filter((h) => was.get(h.featureId) !== h);
   const spots = [...snapshot.vertices, ...(snapshot.reusedVertices ?? [])];
-  const candidates = new Set([...placedVertexIdsOf(snapshot), ...changed.flatMap((h) => [...vertexIdsAtSpots([h], h.featureId, spots)])]);
-  const placed = new Set(newlyPlacedVertices(before.histories, after.histories, candidates, anchorTime, calendar));
+  const atSpots = changed.flatMap((h) => [...vertexIdsAtSpots([h], h.featureId, spots)]);
+  const candidates = new Set([...placedVertexIdsOf(snapshot), ...atSpots]);
+  const placed = newlyPlacedVertices(before.histories, after.histories, candidates, anchorTime, calendar);
   const deleted = snapshot.vertexDelete !== undefined;
   if (placed.size === 0 && !deleted) return after;
-  const shared = shareVerticesOnBorders(before, after, candidates, anchorTime, undefined, until);
+  const shared = shareVerticesOnBorders(after, placed, anchorTime, until);
   const exists = existsDuring(after.histories, calendar);
   let histories = shared.histories;
   for (const h of shared.histories) {
     if (was.get(h.featureId) === h || (!deleted && ![...citedAnywhere([h])].some((id) => placed.has(id)))) continue;
-    histories = followHoldersByYear(before.histories, histories, h.featureId, anchorTime, calendar, exists);
+    histories = followHoldersByYear(before.histories, histories, h.featureId, anchorTime, calendar, exists, {
+      marks: after.snapMarks, withheld: withheld.get(h.featureId),
+    });
   }
-  const entered = new Set([...placed, ...newlyCited(shared.histories, histories).keys()]);
-  histories = followRenumbered(before.histories, histories, entered, anchorTime, calendar, exists);
+  // 隣の角が離れた後は元の番号に戻る。描いた角と同じく、その位置に置いたすべての番号を追う。
+  const entered = new Set([...placed.keys(), ...atSpots, ...newlyCited(shared.histories, histories).keys()]);
+  histories = followRenumbered(before.histories, histories, entered, anchorTime, calendar, exists, after.snapMarks);
   return histories === shared.histories ? shared : { ...shared, histories };
 }
 
@@ -869,7 +883,7 @@ function connectMovedFaces(
  */
 const editPortsFor =
   (access: DomainRootAccess, label: string | undefined, sharesOnBorders = true) =>
-  (proposal: EditProposal<FeatureSnapshot>, stay: CornerStay | undefined): ConsistencyPorts<DomainRoot, FeatureSnapshot> => {
+  (proposal: EditProposal<FeatureSnapshot>, stay: CornerStay | undefined): ProposalPorts<FeatureSnapshot> => {
     const owner = shapeOwnerAt(access.getRoot().histories, proposal.featureId, proposal.anchorTime, calendar);
     return {
       ...editPorts(
@@ -883,8 +897,8 @@ const editPortsFor =
             applyProposal: (current: DomainRoot, p: EditProposal<FeatureSnapshot>): DomainRoot =>
               applyByMovePeriod(applyEditProposal(current, p, calendar), p, stay, calendar, (state, part) =>
                 settleJoined(access, current, state, p, new Set(placedVertexIdsOf(part.snapshot)))),
-            settleBeforeCommit: (before: DomainRoot, finalState: DomainRoot) =>
-              applyByMovePeriod(finalState, proposal, stay, calendar, (state, part, until) => connectMovedFaces(before, state, part, until)),
+            connectBorders: (before: DomainRoot, finalState: DomainRoot, withheld: WithheldByFace) =>
+              applyByMovePeriod(finalState, proposal, stay, calendar, (state, part, until) => connectMovedFaces(before, state, part, until, withheld)),
           }
         : {}),
     };
@@ -953,7 +967,8 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
         const owner = shapeOwnerAt(before.histories, featureId, anchorTime, calendar);
         const spots = [...source.entry.anchor.snapshot.vertices.byId.values()];
         const candidates = vertexIdsAtSpots(finalState.histories, owner, spots);
-        return shareVerticesOnBorders(before, finalState, candidates, anchorTime, owner);
+        const placed = newlyPlacedVertices(before.histories, finalState.histories, candidates, anchorTime, calendar, owner);
+        return shareVerticesOnBorders(finalState, placed, anchorTime);
       },
     }),
   });
