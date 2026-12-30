@@ -1121,12 +1121,11 @@ export function buildFeaturePrimitivesWithVisible(
 }
 
 /**
- * 選んだ地物の名前と重なる、上位領域と下位領域の名前を取り除く。領土リングごとに見るので、重ならない飛び地の
- * 名前は残る。選んだ地物の名前が出ていないとき（小さすぎるなど）は、どちらも残す。
+ * 重なる名前を取り除く。領土リングごとに見るので、重ならない飛び地の名前は残る。
  *
- * 土地の形に合わせた名前と 2 行に分けた名前は、上位領域の名前が広がって下位領域の名前に重なりやすいので、選んだ地物に限らず、
- * ほかの面の名前と重なるときに取り除く。取り除いた下位領域の名前との重なりは数えない。点と線の名前とは比べない
- * （一定の大きさの名前では、位置を中心に書くのは面の名前だけ）。
+ * 下位領域の名前は、選んだ地物の名前と重なるときに取り除く。上位領域の名前は、選んだ地物に限らず、ほかの面の名前と
+ * 重なるときに取り除く（FR-86）。取り除いた下位領域の名前との重なりは数えない。点と線の名前とは比べない（一定の
+ * 大きさの名前では、位置を中心に書くのは面の名前だけ）。
  */
 function withoutCoveredNames(
   labels: readonly NamePrimitive[],
@@ -1144,9 +1143,7 @@ function withoutCoveredNames(
   );
   const others = kept.filter((l) => roles.get(l) !== SELECTION_ROLE.Ancestor);
   return kept.filter(
-    (l) =>
-      roles.get(l) !== SELECTION_ROLE.Ancestor ||
-      !(l.kind === 'placedName' || l.wrapped !== undefined ? others : selected).some((o) => overlaps(o, l)),
+    (l) => roles.get(l) !== SELECTION_ROLE.Ancestor || !others.some((o) => overlaps(o, l)),
   );
 }
 
