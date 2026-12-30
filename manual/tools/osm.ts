@@ -1,7 +1,7 @@
-// OpenStreetMap の関係（relation）の外周を、API の `relation/<id>/full` の XML から 1 本の輪にする
-// （見本 11 のバチカン市国の境）。取り寄せた XML は信頼しないデータとして扱い、読むのは要素の属性だけ。
+// OpenStreetMap の関係の外周を、API の `relation/<id>/full` の XML から 1 本の輪にする（見本
+// 11 のバチカン市国）。XML は信頼しないデータとして扱い、要素の属性だけを読む。
 //
-// OSM のデータの利用条件は ODbL 1.0。表示の義務と、取り込んだ版は `manual/元データ.md` に書く。
+// 利用条件は ODbL 1.0。表示の義務と、取り込んだ版は `manual/元データ.md` に書く。
 
 import type { LonLat } from './thin';
 
@@ -13,7 +13,7 @@ export interface OsmOuterRing {
   readonly timestamp: string;
   /** 外周の点（閉じる点を繰り返さない）。 */
   readonly ring: LonLat[];
-  /** 点ごとの OSM の node の id。 */
+  /** 点ごとの、OSM の node の id。 */
   readonly nodeIds: string[];
 }
 
@@ -24,8 +24,8 @@ function attrs(tag: string): Record<string, string> {
 }
 
 /**
- * `relation/<id>/full` の XML から、役割 `outer` の way を端でつないだ 1 本の輪を作る。外周が 1
- * 本の輪にならない（つながらない・閉じない・2 本以上ある）ときはエラーにする。
+ * `relation/<id>/full` の XML から、役割 `outer` の way を端でつないだ 1 本の輪を作る。
+ * つながらない・閉じない・2 本以上あるときは、例外にする。
  */
 export function osmOuterRing(xml: string, relationId: number): OsmOuterRing {
   const nodes = new Map<string, LonLat>();

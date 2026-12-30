@@ -1,17 +1,9 @@
-// U30 — 結合後の「上位領域の決定」と「プロパティの決定」(FR-52).
-//
-// 上位領域の決定は所属変更 (U28) と同型の 3 択 (既存 / 新規上位作成 / 親なし) であり、
-// 共通部分は U28 の {@link ParentDecision} を再利用する (教訓 5.30 過少共有の戒め: 同型
-// サブフローは単一実装を共有)。結合固有の事前条件は precondition.ts に別実装する
-// (教訓 5.27 / 5.30 過剰共有の戒め)。
-//
-// プロパティの決定は結合固有の 2 択 (引き継ぎ / 新規入力) を、不正状態を表現不能にする
-// 判別共用体 (技術方針 2.1) として固定する。
+// 合体（結合）で選ぶ、結果地物の上位領域とプロパティの型。上位領域の選び方は、所属変更の
+// {@link ParentDecision} をそのまま使う。
 
 import type { NewFeatureProperties } from '../feature';
 import type { FeatureId } from '../ids';
 
-// 上位領域決定は U28 の同型サブフローを再利用する (FR-52 / FR-46 と同型)。
 export {
   PARENT_DECISION,
   type ParentDecision,
@@ -22,8 +14,6 @@ export {
   CREATE_TERMINAL,
 } from '../affiliation/decision';
 
-// --- プロパティの決定 (FR-52, 結合固有) -------------------------------------
-
 export const PROPERTY_DECISION = {
   /** 結合対象いずれかのプロパティを引き継ぐ (どの対象かを ID で選ぶ)。 */
   Inherit: 'inherit',
@@ -32,11 +22,8 @@ export const PROPERTY_DECISION = {
 } as const;
 
 /**
- * 「プロパティの決定」判別共用体 (不正状態を表現不能に, 技術方針 2.1)。
- *   - `inherit` : 引き継ぎ元の対象 ID を指定。実体化時にその対象のプロパティを複製。
- *   - `new`     : 新規プロパティ値を直接運ぶ。
- * どちらも結合結果地物の名称・存在期間・色・種別ラベルを決める。形状属性は含まない (末端は論理和、
- * 集約は下位の和として別途算出されるため)。
+ * プロパティの決め方。`inherit` は合体する地物の 1 つから引き継ぎ、`new` は新しい値を使う。
+ * 形は含まない。
  */
 export type PropertyDecision =
   | { readonly kind: typeof PROPERTY_DECISION.Inherit; readonly sourceId: FeatureId }

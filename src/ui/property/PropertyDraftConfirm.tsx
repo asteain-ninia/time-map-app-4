@@ -1,6 +1,6 @@
-// 右サイドバーの入力を捨てる前の確認（「入力中の内容があります」）。出すかどうかと答えの中身は
-// 素性欄（`PropertyPanel`）が決め、ここは打ちかけの口（`PropertyDraftStatusStore`）から読んで、
-// 削除や終了の確認と同じ器で画面全体を覆って出す。答えるまで地図・一覧・時間軸・設定は操作できない。
+// 右サイドバーの入力を捨てる前の確認（「入力中の内容があります」）。出すかどうかと、
+// 答えた後の処理は `PropertyPanel` が決め、`PropertyDraftStatusStore` を通して受け取る。
+// 画面全体を覆うので、答えるまでほかの操作はできない。
 
 import { useSyncExternalStore } from 'react';
 
@@ -11,7 +11,7 @@ import { PROPERTY_STRINGS } from './messages';
 
 export function PropertyDraftConfirm(props: {
   readonly draftStatus: PropertyDraftStatusStore;
-  /** 「板が出ている」と名乗る口。 */
+  /** 確認が出ていることを知らせる関数。 */
   readonly onModalChange?: (open: boolean) => void;
 }): JSX.Element | null {
   const { draftStatus, onModalChange } = props;

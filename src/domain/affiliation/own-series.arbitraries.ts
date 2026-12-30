@@ -1,13 +1,12 @@
-// B58 の揃える関数の性質テストの材料: 居候の形（上位領域の錨の中に下位領域の記録がある形）の系列を作る生成器。
+// `own-series.ts` の性質テストの材料。上位領域の歴史の錨の中に、下位領域の記録がまとめて載っている
+// 形の系列を作る。
 //
-// 生成器: `__bughunt__` の階層の生成器（`mixedForestArb`。平らな集約地物と、集約地物の中に集約地物が
-// ある深い形が混ざる）。森を最上位の地物ごとの系列に包み、居候の形（上位領域の錨の中に全部の子孫）にする。
-// 錨を複数にして、次の変化を混ぜる: 何も変えない（「この年に歴史の錨を作成」だけ）・名前を変える・頂点を動かす・
-// 末端地物を外す（途中で消えて戻る）・元に戻す。さらに、ある末端地物の一部の年だけを自分の系列へ出した
-// 形（B238）と、最上位の地物の系列に明示の終わりを打った形を混ぜる。
+// `__bughunt__` の階層の生成器（`mixedForestArb`）で作った森を、最上位の地物ごとの系列に入れる。
+// 歴史の錨は複数にして、何も変えない・名前を変える・頂点を動かす・末端地物を外す・元に戻す、
+// を混ぜる。一部の年だけを自分の系列へ出した形と、終わりを書いた形も混ぜる。
 //
-// 揃える関数が見え方を変えないこと（`own-series.property.test.ts`）と、揃えた形から編集しても置き場が
-// 1 通りのままであること（`own-series-after-edits.property.test.ts`）が、同じこの材料を使う。
+// 移しても見え方が変わらないこと（`own-series.property.test.ts`）と、その後に編集しても記録が自分の
+// 系列だけにあること（`own-series-after-edits.property.test.ts`）が使う。
 
 import fc from 'fast-check';
 
@@ -41,7 +40,7 @@ export interface GuestShapePlan {
   readonly forest: ModelState;
   readonly years: readonly number[];
   readonly ops: readonly Op[];
-  /** 一部の年だけ自分の系列へ出す末端地物（B238）: 選ぶ番号と、出す錨の範囲 [from, to)。 */
+  /** 一部の年だけ自分の系列へ出す末端地物: 選ぶ番号と、出す錨の範囲 [from, to)。 */
   readonly split: { readonly pick: number; readonly from: number; readonly span: number } | null;
   /** 最上位の地物の系列の最後の錨に、明示の終わりを打つか。 */
   readonly endLast: boolean;
@@ -148,7 +147,7 @@ export function buildGuestShapeHistories(plan: GuestShapePlan): FeatureHistory[]
             end: closes ? timePointYear(years[j + 1]!) : last && plan.endLast ? timePointYear(year + 5) : null,
           });
         } else if (ownEntries.length > 0) {
-          // 外していた年に、自分の系列を途切れさせる（その年は居ない）。
+          // 外していた年に、自分の系列を途切れさせる。
           const prev = ownEntries[ownEntries.length - 1]!;
           if (prev.end === null) ownEntries[ownEntries.length - 1] = { ...prev, end: timePointYear(year) };
         }

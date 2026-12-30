@@ -1,4 +1,5 @@
-// area-165 / area-660 の穴構造を照合するデバッグスクリプト。
+// 2 つの面の穴を比べて出す。
+//
 //   npx vite-node derle-import/tools/diagnose-pair.ts -- derle-world.gimoza area-165 area-660
 
 import { readFileSync } from 'node:fs';

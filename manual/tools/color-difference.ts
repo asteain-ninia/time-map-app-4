@@ -1,7 +1,7 @@
-// 色の差の計算（見本の線・点の色が下絵から浮くかを確かめるため）。純粋。
+// 色の差の計算。見本の線と点の色が、下絵と見分けられるかを確かめるのに使う。
 //
-// - CIEDE2000（ΔE00）: sRGB（D65）→ CIE XYZ → CIELAB（基準白は D65）にして、Sharma・Wu・Dalal（2005）の
-//   式で差を取る。重みは kL = kC = kH = 1。検算は Sharma らの試験データ（line-point-color.test.ts）。
+// - CIEDE2000: sRGB を CIELAB（基準白は D65）に直し、Sharma・Wu・Dalal（2005）の式で求める。
+//   重みは全部 1。論文の試験データで検算している（line-point-color.test.ts）。
 // - WCAG 2 のコントラスト比: 相対輝度の (明るい方 + 0.05) / (暗い方 + 0.05)。
 
 export type Lab = readonly [l: number, a: number, b: number];
@@ -19,7 +19,7 @@ function linear(v: number): number {
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 }
 
-/** `#rrggbb` を CIELAB（D65）にする。 */
+/** `#rrggbb` を CIELAB に直す。 */
 export function labOf(hex: string): Lab {
   const [r, g, b] = channels(hex).map(linear) as [number, number, number];
   const x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
@@ -37,7 +37,7 @@ function hueDeg(a: number, b: number): number {
   return h < 0 ? h + 360 : h;
 }
 
-/** CIELAB の 2 色の CIEDE2000 の差。 */
+/** CIELAB の 2 色の、CIEDE2000 の差。 */
 export function ciede2000Lab([l1, a1, b1]: Lab, [l2, a2, b2]: Lab): number {
   const cBar = (Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2;
   const g = 0.5 * (1 - Math.sqrt(cBar ** 7 / (cBar ** 7 + 25 ** 7)));

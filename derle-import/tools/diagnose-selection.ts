@@ -1,4 +1,5 @@
-// 「デーレ共和国を選択すると待たされる」の内訳を実データで計測する。
+// 実データで、デーレ共和国（下位領域の多い集約地物）を選んだときの時間の内訳を測る。
+//
 //   npx vite-node derle-import/tools/diagnose-selection.ts -- derle-world-full.gimoza
 
 import { readFileSync } from 'node:fs';

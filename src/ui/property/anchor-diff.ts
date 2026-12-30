@@ -1,23 +1,10 @@
-// UI layer (U32 / property panel): 隣り合う 2 本の錨を見比べて「その年に何が変わったか」
-// を出す純粋ロジック（設計書 §C.6 の錨表 / §N-15 / 実装計画 増分 2 の中身 4・5）。
+// 隣り合う 2 本の歴史の錨を比べて、その年に何が変わったかを求める。一覧の行に添える文（「名前が
+// 変わった: A → B」）を作る。
 //
-// 錨表の行に添える差分の文（「1200年 — 名前が変わった: アアウェン州 → 北アアウェン州」）を作る。
-// 現物の行は「0年 → 継続中」しか書いておらず、錨が 10 本に育つと同じ行が 10 行並んで
-// **その年に何が起きたのか読み取れない**（現状分析 N-45）。
+// 比べる項目は、保存の対象（名前・種別・参照名・見た目・作業メモ）と、上位領域・形の全部。
+// 漏れると、その項目だけを変えた行に「変化なし」と出てしまう。
 //
-// **比べる語彙は「保存の対象」と同じ広さでなければならない**（増分 2 の手直し B1 /
-// バグ狩り #1 / GPT#3 / 設計 B4）。旧版は名前・種別ラベル・親・頂点だけを見ていたので、
-//   - 見た目だけ・詳細文書（いまの作業メモ）だけを直して作った錨の行の文が「この地物に関する変化は
-//     ありません」と **嘘をついた**、
-//   - リングの構成だけが変わった錨（穴を開けた・外周を分けた）も「変化なし」と言った。
-// いまは保存の対象（名前・種別ラベル・参照名・見た目・作業メモ）＋親＋形の全部を見る。
-// 形は頂点の並びと座標に加えて、**地物の種類・リングの種別 / ID / 親リング / 境界**まで
-// 見る。
-//
-// **「前の錨」は 1 か所でしか決めない**（増分 2 の手直し B2 / 設計 B4）。{@link anchorRowsOf} が
-// 組（錨とその前の錨）を作り、行の文はその組を使う。
-//
-// 保存形式には何も足さない（既存データから計算する）。
+// 1 つ前の歴史の錨は {@link anchorRowsOf} だけで決め、ほかの所はその組を使う。
 
 import type { AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorSnapshot } from '../../domain/anchor';
@@ -38,25 +25,20 @@ import { formatThisTime } from '../timeline/time-display';
 
 import { ANCHOR_DIFF_STRINGS } from './messages';
 
-/** 変わったものの種類。分岐識別子は定数を経由する（教訓 5.19）。 */
+/** 変わったものの種類。分岐識別子は定数を経由する。 */
 export const ANCHOR_CHANGE = {
-  /** その錨からこの地物が現れた（前の錨には居なかった）。 */
+  /** この歴史の錨から、地物が存在する（前には無かった）。 */
   Appeared: 'appeared',
-  /** その錨からこの地物が居なくなった。 */
+  /** この歴史の錨から、地物が存在しない。 */
   Disappeared: 'disappeared',
   Name: 'name',
   KindLabel: 'kindLabel',
-  /** 参照名（FR-98）。 */
   ReferenceName: 'referenceName',
   Parent: 'parent',
-  /** 上位領域が無いまま、利用者が所属変更で最上位を指定した（`topLevelByUser`。B184）。 */
+  /** 上位領域が無いまま、利用者が所属変更で最上位を選んだ（`topLevelByUser`）。 */
   TopLevelChosen: 'topLevelChosen',
   Shape: 'shape',
-  /**
-   * 見た目（塗り色・境界色・不透明度・パレット・自動配色）。**保存の対象の
-   * 1 つ**なのに旧版は見ていなかったので、見た目だけを歴史にした錨が子の錨表から消え、
-   * 行の文も「変化はありません」と嘘をついた（B1）。
-   */
+  /** 見た目（塗り色・境界色・不透明度・パレット・自動配色）。 */
   Style: 'style',
   /** 作業メモ（同上。欄名は詳細文書のまま）。 */
   DetailDocument: 'detailDocument',
@@ -73,10 +55,8 @@ export interface AnchorChange {
 }
 
 /**
- * 親の表示名を引く口。**前と後で別の口を渡す**（増分 2 の手直し B4 / GPT#11）。
- * 親が変わったとき、旧親の名前は **前の錨のスナップショット**、新親の名前は **後の錨の
- * スナップショット**にしか居ない。1 つの口で両方を引くと「不明な親 → 不明な親」や
- * 「新しい名前を旧親にも使う」誤表示になる。
+ * 上位領域の名前を引く関数を、前と後で分けて渡す。元の上位領域の名前は前の写しに、
+ * 新しい上位領域の名前は後の写しにしか無いことがある。
  */
 export interface ParentNameResolvers {
   readonly before: (id: FeatureId) => string;
@@ -86,7 +66,7 @@ export interface ParentNameResolvers {
 /** 名前を引かない（変化の有無だけを見るときは、文字列は要らない）。 */
 const NO_PARENT_NAMES: ParentNameResolvers = { before: () => '', after: () => '' };
 
-/** スナップショットからその地物を引く（居なければ null）。 */
+/** スナップショットから地物を引く（無ければ null）。 */
 export function featureInSnapshot(
   snapshot: AnchorSnapshot,
   featureId: FeatureId,
@@ -95,11 +75,11 @@ export function featureInSnapshot(
 }
 
 /**
- * 形の骨組み（頂点の座標を除いた構造）が変わったか。**地物の種類・リングの種別・リング ID・親リング・
- * 一周の側・リングの境界（頂点の並び）**を確認する（B1 / GPT#3）。旧版は「参照している頂点 id の
- * フラットな並び」しか見ていなかったため、「同じ頂点で外周を 2 本に分けた」「穴を親リングごと付け
- * 替えた」といった変更を取りこぼしていた。集約地物は自分の形を持たず、下位領域の出入りは下位領域側の
- * 記録なので、集約地物の行には表示しない。
+ * 頂点の座標を除いた形の構造が変わったか。地物の種類、輪の種類・id・親の輪・一周の側、
+ * 頂点の並びを比べる。頂点の id だけを比べると、外周を 2 本に分けた変更や、穴を別の輪へ付け
+ * 替えた変更を見落とす。
+ *
+ * 集約地物は自分の形を持たないので、下位領域の増減は集約地物の行に出さない。
  */
 function shapeStructureChanged(before: Feature, after: Feature): boolean {
   if (before.kind !== after.kind) return true;
@@ -126,15 +106,11 @@ function shapeStructureChanged(before: Feature, after: Feature): boolean {
 }
 
 /**
- * 形が変わったか。骨組み（上）に加えて、頂点の **並び** と **座標** の両方を見る。
+ * 形が変わったか。構造に加えて、頂点の座標も比べる。id だけを比べると、頂点を動かした編集を
+ * 見落とす。2,000 頂点を超える地物もあるので、違いを見つけたらすぐ止める。
  *
- * id だけを比べると「同じ頂点を動かした」編集を取りこぼす（id は変わらない）。座標だけを
- * 比べると「頂点を足した／消した」を取りこぼしうる。文字列に畳まず、違いが出た時点で
- * 止める（実データには 2,230 頂点の地物があるので、毎回全部を連結するのは高くつく）。
- *
- * 座標は「動いたか」を問うので、同じ点かで比べる（`samePointAcrossSeam`。開発ガイド §5.107）。同じ点の体は
- * 表記が 2 通り（経度 180 と -180）・末尾の桁が 2 通り（目盛りの外と目盛りの上）あり、分割・結合が後ろの錨へ
- * 名前だけを替えて引き継ぐと、動かしていない頂点の体が錨のあいだで書き方だけ違う形になる。
+ * 座標は、同じ点かどうかで比べる（`samePointAcrossSeam`）。経度 180 と -180、目盛りに丸める前と
+ * 後のように、同じ点でも書き方の違うことがある。
  */
 export function shapeChanged(
   before: Feature,
@@ -183,8 +159,8 @@ function styleChanged(before: Feature, after: Feature): boolean {
 }
 
 /**
- * 隣り合う 2 本の錨のあいだで、その地物に起きた変化を全部並べる。`previous` が null なら
- * 「最初の錨」なので、その錨に地物が居れば「現れた」1 件を返す。
+ * 隣り合う 2 本の間で、この地物に起きた変化の全部。`previous` が null なら最初の歴史の錨なので、
+ * 地物があれば「現れた」1 件を返す。
  */
 export function changesBetween(
   previous: AnchorEntry | null,
@@ -234,7 +210,6 @@ export function changesBetween(
   if (before.parentId !== after.parentId) {
     changes.push({
       kind: ANCHOR_CHANGE.Parent,
-      // **前の名前は前のスナップショットから、後の名前は後のスナップショットから**（B4）。
       before: before.parentId === undefined ? null : parentNames.before(before.parentId),
       after: after.parentId === undefined ? null : parentNames.after(after.parentId),
     });
@@ -257,12 +232,14 @@ export function changesBetween(
 }
 
 /**
- * {@link changesBetween} のうち、利用者が書いた変化だけ（終了・削除で歴史の錨が無くなる前の確認が言う）。アプリが作っただけの次の変化は
- * 除く。
- *   - 末端地物と集約地物が入れ替わっただけの形の変化。ただし、存続期間を延ばした期間の末端地物の形を利用者が直していれば
- *     （`leafShapeDrawn`。集約地物から末端地物になったときだけ聞く）言う。
- *   - 自動配色が塗り替えた色（塗り色と選択時の色）。
- *   - 上位領域に付いて行く直轄領の名前と色（前後のどちらにも、利用者が付けた印の無いもの）。
+ * {@link changesBetween} のうち、利用者が書いた変化だけ。終了や削除で歴史の錨が無くなる前の
+ * 確認に使う。アプリが作った次の変化は除く。
+ *
+ * - 末端地物と集約地物が入れ替わっただけの、形の変化。集約地物から末端地物になったときだけ、
+ *   利用者がその形を直していれば（`leafShapeDrawn`）除かない。
+ * - 自動配色で変わった色（塗り色と選択時の色）。
+ * - 上位領域に合わせて変わる、直轄領の名前と色。前後のどちらにも利用者が付けた印が無いものに
+ *   限る。
  */
 export function userChangesBetween(
   previous: AnchorEntry,
@@ -289,7 +266,7 @@ export function userChangesBetween(
   });
 }
 
-/** 画面に出す言葉（1 か所に集める、NFR 5.7）。 */
+/** 画面に出す言葉（1 か所に集める）。 */
 export { ANCHOR_DIFF_STRINGS };
 
 /** 変化 1 件を日本語にする。 */
@@ -318,10 +295,7 @@ export function changeSentence(change: AnchorChange): string {
   }
 }
 
-/**
- * 錨 1 行に添える文。「1200年 — 名前が変わった: A → B」の後半にあたる部分だけを返す
- * （年は行の左側が持っている）。変化が無ければ {@link ANCHOR_DIFF_STRINGS.noChange}。
- */
+/** 一覧の行に添える文。年は含まない。変化が無ければ {@link ANCHOR_DIFF_STRINGS.noChange}。 */
 export function diffSentence(
   previous: AnchorEntry | null,
   current: AnchorEntry,
@@ -333,7 +307,7 @@ export function diffSentence(
   return changes.map(changeSentence).join(ANCHOR_DIFF_STRINGS.separator);
 }
 
-/** 錨表に出す 1 行ぶんの材料。**「前の錨」をここで 1 回だけ決める**（B2）。 */
+/** 一覧の 1 行。1 つ前の歴史の錨は、ここで 1 度だけ決める。 */
 export interface AnchorRow {
   readonly entry: AnchorEntry;
   /** 元の系列での 1 つ前の錨（先頭なら null）。 */

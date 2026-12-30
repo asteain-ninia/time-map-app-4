@@ -1,18 +1,22 @@
-// 下位領域ごと終わる予定の主体（`hierarchy/existence.ts` の決まり 6）を、その終わりより古い年に合体（結合）するとき、下位領域も
-// 予定どおり終わらせる計画（B730）。確定と結合のダイアログが同じ計画を使う。純粋。
+// 下位領域ごと終わる予定の主体を合体（結合）するとき、下位領域も予定どおり終わらせる計画。確定と、
+// 結合のダイアログが使う。
 //
-// 終わらせ方は主体ごとに 2 通りある。
-// - **印**（{@link MergeEndWithChildren.marked}）: 結果地物が主体の終わりの年に終わるなら、結果地物の終わりに下位領域ごと終わる印を
-//   付ける。下位領域には終わりを書かないので、結果地物の終わりを外せば下位領域も続く。所属の付け替えは州の歴史の錨を終わりの
-//   年で割るが、後ろ側は「終わった後の記録」と読まれて州が戻るので、`affiliation/ended-records.ts` の `keepEndedRecords` が前の
-//   錨へつなぎ直す。
-// - **下位領域の終わり**（{@link MergeEndWithChildren.written}）: 結果地物の終わりでは表せないとき、下位領域のそれぞれに終わりを
-//   書く。結果地物がその年に終わらない形と、終わりの年まで続く直轄領の土地が 2 つ以上あり、その全部が同じ年まで一緒に終わった
-//   ままではない形（合わせた 1 つの直轄領では、一部だけを残したり戻したりできない）。その年に、連合と一緒に終わったままの
-//   主体が入っている形も同じ（予定が違うのに、印ではその下位領域まで終わる）。
+// 主体ごとに、次のどちらかで終わらせる。
 //
-// どちらも、終わりの年以後に始まっていた歴史の錨は、主体を指したまま残す。印のある主体の下位領域に、ほかの主体が入って
-// いれば、どう終わるかが決まっていないので計画は undefined。
+// - 印（{@link MergeEndWithChildren.marked}）: 結果地物が主体と同じ年に終わるなら、
+//   結果地物の終わりに、下位領域ごと終わる印を付ける。下位領域には終わりを書かないので、
+//   結果地物の終わりを外せば下位領域も続く。
+// - 下位領域の終わり（{@link MergeEndWithChildren.written}）: 印で表せないとき、
+//   下位領域のそれぞれに終わりを書く。結果地物がその年に終わらないときと、その年まで続く直轄領の
+//   土地が 2 つ以上あって、一緒に終わったままの期間がそろわないとき。上位領域と一緒に終わったままの
+//   主体が、その年に入っているときも、印では予定の違う下位領域まで終わるので、こちらにする。
+//
+// どちらも、終わりの年以後に始まる歴史の錨は、主体を指したまま残す。所属を付け替えると、
+// 終わりの年で分かれた後ろ側が、終わった後の記録と読まれて下位領域が戻る。`keepEndedRecords` が前の
+// 歴史の錨へつなぎ直す。
+//
+// 印のある主体の下位領域にほかの主体が入っていれば、どう終わるかが決まらないので、計画は
+// undefined。
 
 import { cutOwnedSeries } from '../affiliation/direct-domain-records';
 import type { CarryAcrossAbsence } from '../affiliation/parent-carry';
@@ -47,7 +51,7 @@ export interface MergeEndMark {
   /** 結果地物の終わり。 */
   readonly at: TimePoint;
   readonly children: readonly EndingChild[];
-  /** 結果地物の直轄領が、一緒に終わったままの間（終わりの年まで続く直轄領が無ければ undefined）。 */
+  /** 結果地物の直轄領が、一緒に終わったままの期間。終わりの年まで続く直轄領が無ければ undefined。 */
   readonly directDomain: TimeInterval | undefined;
 }
 
@@ -60,8 +64,8 @@ export interface MergeEndWithChildren {
 }
 
 /**
- * 主体の下位領域を予定どおり終わらせる計画（先頭の注記）。選んでも結果が変わらなければ undefined。`histories` と
- * `later` は {@link mergeAggregateResultEndAt} と同じもの。
+ * 主体の下位領域を予定どおり終わらせる計画。選んでも結果が変わらなければ undefined。
+ * `histories` と `later` は {@link mergeAggregateResultEndAt} と同じもの。
  */
 export function planMergeEndWithChildren(
   histories: readonly FeatureHistory[],
@@ -80,11 +84,12 @@ export function planMergeEndWithChildren(
   // 結果地物の終わりの年に終わる下位領域と、それより古い年に終わる下位領域。
   const atResultEnd: EndingChild[] = [];
   const sooner: EndingChild[] = [];
-  // 結果地物の終わりの直前まで続く、直轄領になる土地ごとの、一緒に終わったままの間（続かなければ null）。
+  // 直轄領になる土地ごとの、結果地物の終わりの後に一緒に終わったままの期間。終わりの直前まで
+  // 続かない土地は null。
   const lands: (TimeInterval | null)[] = [];
   let markable = true;
   for (const { featureId: fromId, gone } of later.fates) {
-    // 連合が後で戻る主体は `gone.end` が戻る年になるので、結果地物の終わりの年で見る。
+    // 後で戻る主体は `gone.end` が戻る年になるので、結果地物の終わりの年で調べる。
     if (resultEnd !== null && insideAny(resultEnd, endedWithParentIntervals(index, fromId), calendar)) markable = false;
     if (gone.end === null) continue;
     const goneEnd = gone.end;
@@ -114,8 +119,8 @@ export function planMergeEndWithChildren(
 }
 
 /**
- * 計画の下位領域の、一緒に終わったままの間の記録を切る。さらに下位領域を持つものの終わりには、下位領域ごと終わる印を付ける
- * （付けないと、その下の地物が最上位に残る）。
+ * 計画の下位領域の、一緒に終わったままの期間の記録を切る。さらに下位領域を持つものの終わりには、
+ * 下位領域ごと終わる印を付ける。付けないと、その下の地物が最上位に残る。
  */
 export function endWrittenChildren(
   histories: readonly FeatureHistory[], { written }: MergeEndWithChildren, calendar: Calendar,
@@ -141,8 +146,9 @@ export function endWrittenChildren(
 }
 
 /**
- * 確定した記録の結果地物 `resultId` の終わりに、下位領域ごと終わる印を付ける。この確定が新しく作った直轄領は、結果地物の
- * 終わりの年で終わる形なので、一緒に終わったままの間まで続ける（続けないと、結果地物の終わりを外しても直轄領の土地が戻らない）。
+ * 確定した記録の結果地物 `resultId` の終わりに、下位領域ごと終わる印を付ける。この確定で作った
+ * 直轄領は、一緒に終わったままの期間まで続ける。続けないと、結果地物の終わりを外しても、
+ * 直轄領の土地が戻らない。
  */
 export function markResultEndsWithChildren(
   histories: readonly FeatureHistory[],

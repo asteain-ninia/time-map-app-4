@@ -1,31 +1,13 @@
-// U30 — 結合オプションダイアログ (FR-52: 上位領域・属性継承元の選択, 教訓 5.14 / 5.19).
+// 合体（結合）の確認のダイアログ。結果地物の上位領域（最上位・既存から選ぶ・新しく作る）と、
+// プロパティ（引き継ぐ・新しく入力）を選ぶ。初めの値は、最上位と、最初の地物からの引き継ぎ。
 //
-// Shown at the Choosing step (after ≥2 valid merge targets are picked and 確定 is
-// pressed). It lets the user choose, BEFORE the merge proposal is built:
-//   (1) the result's 上位領域 (parent): 親なし (最上位) / 既存の上位領域から選ぶ /
-//       新規上位領域を作成する — populated by `allowedMergeParentCandidates` (FR-52 親候補);
-//   (2) the プロパティ inheritance source: 結合対象のいずれかを引き継ぐ (per
-//       `propertyInheritCandidates`) / 新規入力 (`propertyNew`).
-// 結合で消える地物に後の年の錨があるときは、その一覧と、結合した年で終わることを言う 1 文を出す（B218。
-// `merge-later-anchors-notice.ts`）。
-// 結果地物の上位領域に形を持つ末端地物を選ぶと、確定はそれを集約地物 ＋ 直轄領に作り替える（B249）ので、所属変更の
-// 板と同じ文でそう予告し、所属変更の板と同じ「分け残し（直轄領）の名前」の欄を出す（`directDomainPreview`。ホストが
-// 渡す。欄と文は `ui/reparent/DirectDomainNameField.tsx` の 1 か所。所有者の答え 2026-12-10）。
-// 結合対象が途中で存在しなくなって再び存在するなら、再び存在する年からの扱いの選択を出す（B389・B558。所属変更の確認と
-// 同じ欄 `ui/reparent/AbsenceCrossingChoice.tsx`）。値は、ほかの予告も選択で変わるのでホストが持つ。
-// 結合対象が下位領域ごと終わる予定なら、下位領域を残すか、予定どおり終わらせるかの選択を出す（B730）。
-// On 確定 it assembles the chosen {@link ParentDecision} + {@link PropertyDecision} and
-// hands them back; the seeded defaults (親なし + inherit-first) reproduce the prior
-// hardcoded behaviour so a plain 確定 still merges (FR-52 既定値).
+// 当てはまるときだけ、次も出す。
 //
-// Before this dialog the UI hardcoded parentNone + propertyInherit(first) and NEVER
-// called the candidate functions — the parentCreate / parentExisting / propertyNew
-// variants were structurally unreachable from the UI (the FR-52 wiring-gap this closes).
-//
-// INPUT-LAYER DESIGN (教訓 5.14, mirrors InheritorModal / ConflictResolutionModal): a
-// full-surface BACKDROP UNDER the dialog captures pointer events so背面 (map / merge
-// target picking) cannot be operated while the dialog is open; the dialog sits ABOVE it
-// and its controls receive input directly. The dialog is focused on mount; Esc cancels.
+// - 消える地物の、より新しい歴史の錨の一覧。
+// - 選んだ上位領域が末端地物で、直轄領を持つ集約地物に作り替えるときの予告と、直轄領の名前の欄。
+// - 途中で存在しなくなってまた存在する地物を、その年からどう扱うかの選択。ほかの予告も変わるので、
+//   値は呼び手が持つ。
+// - 下位領域ごと終わる予定の地物の、下位領域の扱いの選択。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -65,7 +47,6 @@ import { formatThisTime, monthDayLabel } from '../timeline/time-display';
 import { MERGE_OPTIONS_STRINGS } from './strings';
 import type { MergeCarriedChoice } from './useMergeTool';
 
-/** The three parent choices the dialog offers (FR-52, 3 択). */
 const PARENT_CHOICE = {
   None: 'none',
   Existing: 'existing',
@@ -73,7 +54,6 @@ const PARENT_CHOICE = {
 } as const;
 type ParentChoice = (typeof PARENT_CHOICE)[keyof typeof PARENT_CHOICE];
 
-/** The two property choices the dialog offers (FR-52, 2 択). */
 const PROPERTY_CHOICE = {
   Inherit: 'inherit',
   New: 'new',
@@ -84,62 +64,58 @@ export interface MergeOptionsDialogProps {
   /** 結合の時点（予告の文が指す）。 */
   readonly at: TimePoint;
   /**
-   * 親候補 (allowedMergeParentCandidates). The「既存から選ぶ」picker renders over these. その年に存在しない集約地物
-   * （`absent`）は、選択肢に添え書きを付け、選ぶと「確定するとこの年から存在する」と予告する（問 2 の段 Q2-11a）。
+   * 上位領域の候補。その年に存在しない集約地物（`absent`）には添え書きを付け、
+   * 選ぶと「確定するとこの年から存在する」と予告する。
    */
   readonly parentCandidates: readonly MergeParentCandidate[];
-  /** プロパティ引き継ぎ元候補 (propertyInheritCandidates). The first is the seeded default. */
+  /** プロパティを引き継ぐ地物の候補。初めは最初のものを選んでおく。 */
   readonly propertyCandidates: readonly MergeCandidate[];
-  /**
-   * Build a「新規プロパティ」decision from a name only (the host seeds color/period). Keeps
-   * this dialog presentational over the domain decision types.
-   */
+  /** 名前から、新しいプロパティを作る。色などは呼び手が決める。 */
   readonly buildNewProperties: (name: string) => PropertyDecision;
-  /** Apply the chosen decisions + run the merge (the COMPLETE trigger, 教訓 5.7). */
+  /** 選んだ内容で結合する。 */
   readonly onConfirm: (
     parentDecision: ParentDecision,
     propertyDecision: PropertyDecision,
     options: { readonly directDomainNameOverride?: string },
   ) => void;
-  /**
-   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。
-   * 年の計算は確定と同じ（ホストが渡す）。
-   */
+  /** 選んだ上位領域が、より新しい年に存在しなくなるときの予告。無ければ null。 */
   readonly parentAbsenceNotice?: (parentId: FeatureId) => string | null;
   /**
-   * 結ぶ対象を失って下位領域を全て失い、自動で消える上位領域と、それが再び現れる年の予告の文（所属変更の板と
-   * 同じ 2 文）。引数は結果の地物を下位領域に得る既にある地物（`mergeGainingParentId`）。年の計算は確定と同じ
-   * （ホストが渡す）。
+   * 下位領域を全て失って消える上位領域と、また現れる年の予告。引数は、結果地物を下位領域に得る
+   * 既にある地物（`mergeGainingParentId`）。
    */
   readonly emptiedNotice?: (gainingParentId: FeatureId | undefined) => readonly string[];
   /**
-   * 結果地物を下位領域に得る既にある地物（`mergeGainingParentId`）が形を持つ末端地物なら、確定がそれを集約地物と
-   * 直轄領に作り替える見込み（B249。所属変更の板と同じ `previewDirectDomain`）。作り替えないなら null。ホストが渡す。
-   * null でなければ、予告の文と直轄領の名前の欄を出す。
+   * 結果地物を得る既にある地物が末端地物なら、確定が作り替える直轄領の見込み。作り替えないなら
+   * null。
    */
   readonly directDomainPreview?: (gainingParentId: FeatureId) => DirectDomainPreview | null;
   /**
-   * 結合できないと分かっているときのメッセージ（`mergeLaterNotice`。結合できるなら無い）。あれば［結合を実行］を
-   * 押せず、確定後の動作を説明する文と直轄領の名前の欄は表示しない。
+   * 結合できないと分かっているときの文。あれば［結合を実行］を押せなくし、確定した後のことを言う
+   * 文と直轄領の名前の欄は出さない。
    */
   readonly refusal?: string | undefined;
   /** 結果地物が引き継ぐ変化の行（`mergeLaterNotice`）。空なら欄ごと出さない。 */
   readonly inheritedLines?: readonly string[];
-  /**
-   * 結合で消える地物の後の年の錨の一覧の行（B218。`mergeLaterNotice`）。空なら欄ごと出さない。
-   */
+  /** 消える地物の、より新しい歴史の錨の行。空なら欄を出さない。 */
   readonly laterAnchorLines?: readonly string[];
-  /** 存在しない期間の後の扱いの選択。`lines` が空（その期間が無い）か、渡さなければ、欄を出さない。 */
+  /** 存在しない期間の後の扱いの選択。`lines` が空か、省略なら、欄を出さない。 */
   readonly absenceChoice?: Pick<AbsenceCrossingChoiceProps, 'lines' | 'value' | 'onChange'>;
-  /** 下位領域ごと終わる予定の結合対象の、下位領域の扱いの選択。`lines` が空か、渡さなければ、欄を出さない。 */
+  /**
+   * 下位領域ごと終わる予定の地物の、下位領域の扱いの選択。`lines` が空か、省略なら、
+   * 欄を出さない。
+   */
   readonly endChildrenChoice?: Pick<ChoiceFieldsetProps<EndChildrenChoice>, 'lines' | 'value' | 'onChange'>;
-  /** 重なりの解決をやめて戻ったとき、前に確定した選択を入れ直す（B491）。無ければ既定のまま。 */
+  /** 重なりの解決をやめて戻ったとき、前に確定した選択を入れ直す。無ければ既定のまま。 */
   readonly carried?: MergeCarriedChoice | null;
-  /** Close the dialog without merging (Esc / cancel button) → back to selecting. */
+  /** 結合せずに閉じ、地物を選ぶ所へ戻る。 */
   readonly onCancel: () => void;
 }
 
-/** ダイアログを開いたときの欄の中身。持ち越した選択が、いまの候補に居ない地物を指していたら既定に戻す。 */
+/**
+ * ダイアログを開いたときの選択。持ち越した選択が、いまの候補に無い地物を指していたら、
+ * 初めの値に戻す。
+ */
 function initialChoicesOf(
   carried: MergeCarriedChoice | null,
   parentCandidates: readonly MergeParentCandidate[],
@@ -182,8 +158,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     props;
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  // Seeded defaults (FR-52 既定値): 親なし + 引き継ぎ (first target) — the prior behaviour.
-  // 重なりの解決をやめて戻ってきたときは、前に確定した選択（B491）。
+  // 重なりの解決をやめて戻ってきたときは、前に選んだ内容を使う。
   const carried = props.carried ?? null;
   const [initial] = useState(() => initialChoicesOf(carried, parentCandidates, propertyCandidates));
   const [parentChoice, setParentChoice] = useState<ParentChoice>(initial.parentChoice);
@@ -198,26 +173,24 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const refusal = props.refusal;
   const inheritedLines = props.inheritedLines ?? [];
   const laterAnchorLines = props.laterAnchorLines ?? [];
-  // 消える地物が結合した年で終了することを知らせる 1 文。下の 2 つの欄のうち、後ろに出るほうに 1
-  // 回だけ表示する。
+  // 消える地物が合体した年で終わることを言う文。下の 2 つの欄のうち、後ろに出るほうに
+  // 1 度だけ付ける。
   const laterEnding = (
     <p className="merge-options-dialog__hint" data-testid="merge-later-anchors-ending">
       {MERGE_OPTIONS_STRINGS.laterAnchorsEnding(monthDayLabel(props.at))}
     </p>
   );
 
-  // Esc cancels and Tab / Shift+Tab cycle inside the dialog (背面へ抜けない) — the
-  // shared trap (教訓 5.13 / 5.14), same as the other 5 modals.
+  // Escape で閉じ、Tab はダイアログの中で回る。
   const onKeyDown = useModalKeydown(dialogRef, onCancel);
-  // 焦点が画面の外（body）へ落ちたままにしない（範囲8・止める指摘）。
+  // フォーカスを画面の外（body）に残さない。
   useKeepFocusInModal(dialogRef);
 
-  // Focus the dialog on mount so Esc / Tab are captured (教訓 5.14).
+  // 開いたらフォーカスを移し、Escape と Tab を受け取る。
   useEffect(() => {
     dialogRef.current?.focus();
   }, []);
 
-  // The chosen ParentDecision (memoized for the confirm handler).
   const parentDecision = useMemo<ParentDecision>(() => {
     switch (parentChoice) {
       case PARENT_CHOICE.Existing:
@@ -239,9 +212,8 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     return inheritSourceId !== null ? propertyInherit(inheritSourceId) : null;
   }, [propertyChoice, inheritSourceId, newPropertyName, buildNewProperties]);
 
-  // Confirm is blocked when the merge is known to be refused ({@link refusal}), or when a
-  // chosen mode is missing its required input: an 既存 parent with no candidate selected,
-  // a 新規 parent with a blank name, or an 引き継ぎ with no source.
+  // 結合できないと分かっているとき（{@link refusal}）と、選んだ内容に足りない入力があるときは、
+  // 押せない。
   const canConfirm = useMemo<boolean>(() => {
     if (refusal !== undefined) return false;
     if (parentChoice === PARENT_CHOICE.Existing && existingParentId === null) return false;
@@ -255,8 +227,8 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
       ? (props.parentAbsenceNotice?.(existingParentId) ?? null)
       : null;
 
-  // ルートをたどる計算なので、新しく作る上位領域の名前を入力するたびには再計算しない（得る地物が
-  // 変わったときだけ再計算する）。
+  // 上位領域をたどる計算なので、結果地物を得る地物が変わったときだけやり直す。新しい上位領域の
+  // 名前を打つたびには行わない。
   const gainingParentId = mergeGainingParentId(parentDecision);
   const emptiedNotice = props.emptiedNotice;
   const emptiedLines = useMemo<readonly string[]>(
@@ -264,7 +236,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     [refusal, emptiedNotice, gainingParentId],
   );
 
-  /** 選んだ置き場がその年に存在しない集約地物なら、その候補（確定すると、合体した年から存在する）。 */
+  /** 選んだ上位領域がその年に存在しない集約地物なら、その候補。 */
   const absentParent =
     refusal === undefined && parentChoice === PARENT_CHOICE.Existing
       ? (parentCandidates.find((c) => c.absent && c.featureId === existingParentId) ?? null)
@@ -276,7 +248,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
       refusal !== undefined || gainingParentId === undefined ? null : (directDomainPreviewOf?.(gainingParentId) ?? null),
     [refusal, directDomainPreviewOf, gainingParentId],
   );
-  /** 分け残しの名前の上書き（空＝既定の名前を使う。所属変更の板と同じ。置き場を選び直すと空に戻る）。 */
+  /** 直轄領の名前。空なら既定の名前を使う。上位領域を選び直すと空に戻る。 */
   const [directDomainName, setDirectDomainName] = useDirectDomainName(
     directDomain,
     carried === null
@@ -292,7 +264,6 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
 
   return (
     <div className="merge-options-root" data-testid="merge-options-modal-root">
-      {/* Backdrop captures input so背面 cannot be operated (教訓 5.14). */}
       <div
         className="merge-options-backdrop"
         data-testid="merge-options-backdrop"
@@ -318,7 +289,6 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
         </header>
         <p className="merge-options-dialog__hint">{MERGE_OPTIONS_STRINGS.hint}</p>
 
-        {/* --- 上位領域 (parent) — the FR-52 3 択 ----------------------------- */}
         <fieldset className="merge-options-dialog__section" data-testid="merge-options-parent">
           <legend>{MERGE_OPTIONS_STRINGS.parentHeading}</legend>
 
@@ -408,7 +378,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
           ))}
         </fieldset>
 
-        {/* 分け残し（直轄領）の名前 — 確定前に上書きできる（G-4 / FR-37 must。所属変更の板と同じ欄）。 */}
+        {/* 直轄領の名前の欄。 */}
         {directDomain !== null && (
           <DirectDomainNameField
             thisTime={thisTime}
@@ -424,7 +394,6 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
           />
         )}
 
-        {/* --- プロパティ (property) — the FR-52 2 択 ------------------------- */}
         <fieldset
           className="merge-options-dialog__section"
           data-testid="merge-options-property"
@@ -528,7 +497,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
           </fieldset>
         )}
 
-        {/* --- 結合で消える地物の後の年の錨（B218）。後の年の錨が無ければ出さない。 ---------- */}
+        {/* --- 結合で消える地物の後の年の錨。後の年の錨が無ければ出さない。 ---------- */}
         {laterAnchorLines.length > 0 && (
           <fieldset
             className="merge-options-dialog__section"
@@ -544,7 +513,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
           </fieldset>
         )}
 
-        {/* 結合できない理由（所属変更の板と同じく、板の本文の下、ボタンの上）。 */}
+        {/* 結合できない理由。所属変更のダイアログと同じく、本文の下、ボタンの上に出す。 */}
         {refusal !== undefined && (
           <p className="merge-options-dialog__message" role="alert" data-testid="merge-options-refusal">
             {refusal}

@@ -1,39 +1,18 @@
-// U30 — 合体 (結合) 固有の事前条件検証 (FR-50 / FR-52, 教訓 5.27 / 5.26 / 5.28 / 5.30).
+// 合体（結合）できる条件。確定のボタンを押せるかと、確定の前の検査の両方が、
+// {@link validateMergePreconditions} を使う。所属変更の条件とは別のものなので、まとめない。
 //
-// 結合「固有」の事前条件をここに分離実装する。所属変更 (U28) の固有事前条件 (新親が
-// 対象自身とその下位すべてに含まれない＝循環参照防止) とは別物であり、安易に 1 つへ
-// 畳まない (教訓 5.27 / 5.30)。本 module は次の 3 条件のみを検証する:
-//
-//   1. 2 つ以上選択: 結合対象が 2 件以上 (1 件以下は結合不能)。
-//   2. 対象時間に存在: 全対象が結合の対象時間に存在する。`features` は対象時間の切り口
-//      (錨を `resolveAt` で引いて、その時間に存在する地物だけを集めたもの。`ui/live-lookup`
-//      の `featuresAt`) なので、そこに居ることが「存在する」の正本である。地物の飾りの
-//      開始年／終了年 (`attributes.startYear / endYear`) は読まない ―― あれは表示専用で、
-//      追加や分割が「いま見ている年」を書くだけの値なので、切った年より後の年では
-//      片が「存在しない」ことになってしまう (`docs/実装済み.md` の B135)。
-//   3. 面情報である: 点情報・線情報は結合できない (FR-50)。
-//   4. 互いに上位・下位関係にない: 対象集合の任意の 2 件が、対象時間において互いに
-//      縦方向 (直接・間接の祖先/子孫) 関係にないこと。
-//
-// 開始前 (メニュー活性制御) と確定前 (コマンド確定) の両方が、本 module の単一述語
-// {@link validateMergePreconditions} を呼ぶ (教訓 5.26: 単一の真実源)。UI を経由しない
-// 直接呼び出し・undo/redo 経路からも確定前検証が走り不正結合を拒否する。
-//
-// 縦方向関係判定は U08 forest の循環安全走査 (descendantIds; visited 集合) を経由する
-// ため、壊れた (循環参照) データでも無限ループせず有限終了する (教訓 5.28)。
+// その年に存在するかは、`features` に入っているかで決める。記録に付いている表示専用の開始年と
+// 終了年（`attributes.startYear / endYear`）は見ない。
 
 import { FEATURE_KIND, type Feature } from '../feature';
 import { buildForest, descendantIds, type Forest } from '../hierarchy/forest';
 import type { FeatureId } from '../ids';
 
-/** 機械可読な拒否種別 (受け入れ基準 3: テスト可能なフィールド)。 */
+/** 断りの種類。 */
 export const MERGE_REJECT = {
   /** 結合対象が 2 件未満。 */
   TooFew: 'too-few',
-  /**
-   * 対象が対象時間に存在しない。時間を動かして対象の 1 つが消滅・終了した、または対象集合に無い ID
-   * を渡した場合にこの状態になる。
-   */
+  /** その年に存在しない。年を動かして存在しなくなったときも当たる。 */
   NotPresentAtTime: 'not-present-at-time',
   /** 対象に点情報・線情報が含まれている。 */
   NotArea: 'not-area',
@@ -59,11 +38,7 @@ function illegal(reason: MergeRejectKind, featureIds: readonly FeatureId[]): Mer
   return { ok: false, reason, featureIds };
 }
 
-/**
- * 2 件 `a` / `b` が縦方向 (上位下位) 関係にあるか。直接・間接 (祖先/子孫) を問わず、
- * 一方が他方の子孫であれば縦方向関係とみなす。descendantIds は visited 集合で再入を
- * 遮断するため、循環参照を含む壊れたデータでも有限に終わる (教訓 5.28)。
- */
+/** `a` と `b` の一方が、もう一方の下（直接の下位領域か、さらにその下）にあるか。 */
 export function isVerticallyRelated(forest: Forest, a: FeatureId, b: FeatureId): boolean {
   if (a === b) return true;
   if (descendantIds(forest, a).includes(b)) return true;
@@ -72,23 +47,19 @@ export function isVerticallyRelated(forest: Forest, a: FeatureId, b: FeatureId):
 }
 
 /**
- * 結合の固有事前条件を検証する単一述語 (教訓 5.26: 開始前・確定前で共有)。
+ * 合体できるかを、次の順に調べる。
  *
- * 判定順:
- *   1. 2 件未満 → TooFew。
- *   2. いずれかが対象時間の切り口 (`features`) に居ない → NotPresentAtTime。
- *   3. いずれかが点情報・線情報 → NotArea。
- *   4. 任意の 2 件が縦方向関係 → VerticalRelation。
+ * 1. 2 件未満なら TooFew。同じ id は 1 件と数える。
+ * 2. `features` に無い地物があれば NotPresentAtTime。
+ * 3. 点情報か線情報があれば NotArea。
+ * 4. どれか 2 件が上位・下位の関係にあれば VerticalRelation。
  *
- * `features` は対象時間の切り口 (その時間に存在する地物だけの集合。フルの集合を渡しては
- * いけない ―― 存在の判定はこの集合に居るかどうかだけで行う)。`targetIds` は結合対象
- * (重複は呼び出し側で除く想定だが、重複 ID は同一地物として TooFew に寄与しない)。
+ * `features` には、その年に存在する地物だけを渡す。
  */
 export function validateMergePreconditions(
   features: readonly Feature[],
   targetIds: readonly FeatureId[],
 ): MergeVerdict {
-  // 重複を除いた一意な対象集合 (生の ID セット, 教訓 5.10)。
   const unique = [...new Set(targetIds)];
   if (unique.length < 2) {
     return illegal(MERGE_REJECT.TooFew, unique);
@@ -96,12 +67,12 @@ export function validateMergePreconditions(
 
   const forest = buildForest(features);
 
-  // 1. 全対象が対象時間の切り口に居るか。
+  // 2. 全部がその年に存在するか。
   for (const id of unique) {
     if (!forest.byId.has(id)) return illegal(MERGE_REJECT.NotPresentAtTime, [id]);
   }
 
-  // 2. 全対象が面情報か（地物一覧のチェックからは、点情報・線情報も対象に入る）。
+  // 3. 全部が面情報か集約地物か。一覧の印からは、点情報・線情報も入る。
   for (const id of unique) {
     const kind = forest.byId.get(id)?.kind;
     if (kind === FEATURE_KIND.Point || kind === FEATURE_KIND.Line) {
@@ -109,7 +80,7 @@ export function validateMergePreconditions(
     }
   }
 
-  // 3. 任意の 2 件が縦方向 (上位下位) 関係にないか。
+  // 4. どの 2 件も、上位・下位の関係に無いか。
   for (let i = 0; i < unique.length; i += 1) {
     for (let j = i + 1; j < unique.length; j += 1) {
       const a = unique[i];

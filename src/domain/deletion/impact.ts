@@ -1,13 +1,5 @@
-// この module は **判定を説明へ翻訳する 1 か所**である。方針そのもの（掃除して消すか、
-// 参照があれば断るか）には触れない —— 数え上げた結果を返すだけなので、裁定がどちらへ
-// 転んでも画面を作り直さずに済む（設計書 §A.3 の「方針中立の UI 契約」）。
-//
-// 文言は持たない（`messages.ts` と UI 側の責務）。ここが返すのは **機械可読な数と ID** で、
-// 恒久文書へ数を書き写さない規約（開発ガイド §2.6）と同じ理由で、画面の文もこの結果から
-// 組み立てる。
-//
-// 対象のほかに居なくなる集約地物（連鎖）は、ここでは数えない。確定の結果の記録から `cascade.ts` の
-// `deletionCascadeBetween` が、削除の前後の存在の差として数える（B293）。
+// 削除の影響を、件数と id で求める。文は画面の側が作る。ほかに存在しなくなる集約地物は、
+// `cascade.ts` の `deletionCascadeBetween` が求める。
 
 import { intersectIntervals } from '../affiliation/series-intervals';
 import { FEATURE_KIND, referencedVertexIds } from '../feature';
@@ -19,44 +11,28 @@ import type { TimePoint } from '../time/time-point';
 
 import { childRefsInAnchor, judgeDeletion, type DeleteVerdict } from './eligibility';
 
-/**
- * 削除の影響（§A.3 のダイアログに出す材料）。**件数と ID だけ**を持ち、文は持たない。
- */
+/** 削除の影響（件数と id）。 */
 export interface DeletionImpact {
   readonly targetId: FeatureId;
-  /**
-   * 対象自身の系列の錨が始まる時点（系列の並びのまま。古い順）。**集約地物の下位領域（自分の履歴を持たない
-   * 地物）では空**になる —— そのときは「歴史は親が持っています」と画面が言う。
-   * 呼び出し側が対象の系列の開始時刻を渡す（U31 は系列の並びを持たない）。
-   */
+  /** 削除する地物の歴史の錨の開始（古い順）。呼び手が渡す。 */
   readonly ownAnchorStarts: readonly TimePoint[];
   /** 対象が自分の形として参照している頂点の数（全錨を通した相異なる頂点 ID の数）。 */
   readonly vertexCount: number;
-  /**
-   * そのうち **この地物だけが使っていた**頂点の数（司令塔の決定 (5)）。隣の地物と共有している頂点は
-   * 数えない――共有頂点は削除後も相手が参照し続けるので、一緒に消えるのは単独で使っていた
-   * 分だけである（B40 の修正以降、頂点データも表から削除される）。
-   */
+  /** この地物だけが使う頂点の数。共有している頂点は、削除しても消えない。 */
   readonly soleVertexCount: number;
   /** 対象は自分の形を持つか（false＝集約地物なので頂点 0 個が正しい姿）。 */
   readonly ownsShape: boolean;
-  /**
-   * 対象とともに存在し、どこかの年で対象を実効の上位領域としている地物（＝削除で、**対象の下位領域である年だけ
-   * 最上位へ移る**下位領域）。すべての錨にわたって和集合を取る（教訓 5.21: 1 時点だけ見ない）。
-   */
+  /** どこかの年にこの地物の下位領域である地物。削除すると、その年だけ最上位になる。 */
   readonly promotedChildIds: readonly FeatureId[];
   /** 掃除して消せるか（{@link judgeDeletion} の判定をそのまま持つ）。 */
   readonly verdict: DeleteVerdict;
 }
 
 /**
- * `targetId` を全部の年から消したときに何が起きるかを数える（純粋）。`before` は削除の前の記録、`after` は削除の後の
- * 記録（`deleteFeatureFromHistories` の結果。組めなかったときは `null`）。
- *
- * - 錨: 対象自身の系列の始まり（`ownAnchorStarts` は呼び出し側が渡す）。
- * - 頂点: 全錨を通して対象が参照している相異なる頂点の数。
- * - 昇格する下位領域: 対象と実際に一緒に存在し、どこかの年で対象を親としている地物の和。
- * - 判定: {@link judgeDeletion} をそのまま持つ（確定が書くのと同じ記録で判定する＝教訓 5.26）。
+ * `targetId` を全部の年から消したときの影響を求める。`before` は削除の前、`after` は確定と同じ
+ * 処理（`deleteFeatureFromHistories`）をした後の記録で、組み立てられなければ `null`。頂点は、
+ * 全部の年を通して使う、相異なるものを数える。判定は {@link judgeDeletion} の結果をそのまま
+ * 持つ。
  */
 export function describeDeletionImpact(
   before: readonly FeatureHistory[],
@@ -77,18 +53,16 @@ export function describeDeletionImpact(
       if (target.kind !== FEATURE_KIND.Aggregate) ownsShape = true;
       for (const v of referencedVertexIds(target)) vertexIds.add(v);
     }
-    // 共有の判定のため、対象以外が参照している頂点も同じ走査で集める（決定 (5)）。
+    // 共有の判定のため、対象以外が参照している頂点も同じ走査で集める。
     for (const f of features) {
       if (f.id === targetId) continue;
       for (const v of referencedVertexIds(f)) otherVertexIds.add(v);
     }
-    // 記録の所属から候補を集める。ここでの並びを保ち、後段で実効の所属によって絞り込む（B259）。
-    // 列挙を再実装せず、判定と同じ関数を使う（単一の真実源）。
+    // まず記録の所属から候補を集め、後で、実際に下位領域である年があるかで絞る。
     for (const id of childRefsInAnchor(features, targetId)) promoted.add(id);
   }
 
-  // 記録が参照しているだけでは下位領域にならない。対象とその地物が、所属の記録の区間の中で一緒に存在する年が 1
-  // つもない候補は、件数にも名前にも含めない（B259）。
+  // 記録が指しているだけでは下位領域ではない。一緒に存在する年が 1 つも無い候補は除く。
   if (promoted.size > 0) {
     const index = existenceIndexOf(before, calendar);
     const present = existenceIntervals(index, targetId);

@@ -1,8 +1,9 @@
-// 直轄領の記録と一緒に消える **利用者の入力**（名前・色・種別ラベル・作業メモ・参照名）を算出する処理（B380・B762）。
-// 下位領域の開始年をより新しい年へ動かしたり歴史の錨を削除したりすると、その年の上位領域は 1 枚の面に戻り、直轄領の
-// 記録は削除される（`promotion/return-land.ts`）。上位領域が 1 枚の面の年に終わると、その後の直轄領はどの年にも
-// 存在しなくなり、系列ごと削除される（`vacated-aggregates.ts` の `dropVacatedDirectDomains`）。実行前の確認では、
-// 確定時と同じドライランの前後の記録を渡して使用する。純粋関数。
+// 直轄領の記録と一緒に消える、利用者の入力（名前・色・種別ラベル・作業メモ・参照名）を求める。
+// 実行の前の確認が、確定と同じ処理をした前後の記録を渡して使う。
+//
+// 下位領域の開始年をより新しい年へ動かしたり歴史の錨を消したりすると、上位領域が 1 枚の面に戻り、
+// 直轄領の記録は消える（`promotion/return-land.ts`）。上位領域が 1 枚の面の年に終わると、
+// 直轄領はどの年にも存在しなくなり、系列ごと消える（`dropVacatedDirectDomains`）。
 
 import { effectiveEnd } from '../anchor-series';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
@@ -29,9 +30,12 @@ export interface LostDirectDomainInputs {
   readonly directDomain: Feature;
   /** 直轄領の上位領域。 */
   readonly ownerId: FeatureId;
-  /** 上位領域が 1 枚の面に戻って無くなる区間（古い順）。直轄領が系列ごと無くなるのが、それだけでないときは `null`。 */
+  /**
+   * 上位領域が 1 枚の面に戻って無くなる区間（古い順）。理由がそれだけでなく、
+   * 系列ごと無くなるときは `null`。
+   */
   readonly intervals: readonly TimeInterval[] | null;
-  /** 系列ごと無くなるとき（`intervals` が `null`）の、名前ごとの姿と直轄領だった区間（名前の古い順。B912）。 */
+  /** 系列ごと無くなるとき（`intervals` が `null`）の、名前ごとの、直轄領だった区間（古い順）。 */
   readonly names?: readonly DirectDomainName[];
   readonly inputs: readonly DirectDomainInput[];
 }
@@ -43,9 +47,9 @@ export interface DirectDomainName {
 }
 
 /**
- * 利用者が直轄領 `feature` に設定した入力を返す。名前と色は上位領域に合わせて自動設定されるため、利用者が付けた
- * フラグのあるものだけを対象とする（`promotion/direct-domain-follow.ts`）。種別ラベル・作業メモ・参照名は
- * 自動設定されないため、値があれば利用者の入力として扱う。
+ * 利用者が直轄領 `feature` に入れたもの。名前と色は上位領域に合わせて自動で付くので、
+ * 利用者が付けた印のあるものだけを数える。種別ラベル・作業メモ・参照名は自動では付かないので、
+ * 値があれば数える。
  */
 function userInputsOf(feature: Feature): readonly DirectDomainInput[] {
   return [
@@ -58,9 +62,9 @@ function userInputsOf(feature: Feature): readonly DirectDomainInput[] {
 }
 
 /**
- * 確定の前の記録 `before` では直轄領として存在し、後の記録 `after` では、上位領域が 1 枚の面になって直轄領が存在しない年の、
- * 利用者の入力。直轄領・上位領域・無くなる入力・名前が同じ区間は 1 件にまとめる（古い順）。直轄領が系列ごと無くなり、上位領域が
- * 1 枚の面になるのでない年も失うときは、全部の年の入力を 1 件にまとめる。無ければ空。
+ * 確定の前 `before` では直轄領が存在し、後 `after` では上位領域が 1 枚の面になって直轄領が
+ * 存在しない年の、利用者の入力（古い順）。内容の同じ区間は 1 件にまとめる。直轄領が系列ごと
+ * 無くなり、ほかの理由で失う年もあるなら、全部の年の入力を 1 件にまとめる。
  */
 export function lostDirectDomainInputs(
   before: readonly FeatureHistory[],

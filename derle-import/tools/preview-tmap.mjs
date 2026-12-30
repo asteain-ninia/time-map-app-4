@@ -1,8 +1,8 @@
-// 生成した .gimoza の目視確認用プレビュー PNG を作る。
-// manifest を読み、ベースマップの上に面情報 (穴は evenodd で抜く) を重ね描きする。
+// .gimoza を目で確かめるための PNG を作る。ベースマップに面情報を重ねて描き、穴は evenodd で抜く。
 //
-// 実行: node derle-import/tools/preview-tmap.mjs [derle-world.gimoza]
-// 出力: derle-import/preview.png
+//   node derle-import/tools/preview-tmap.mjs [derle-world.gimoza]
+//
+// 出力は derle-import/preview.png。
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

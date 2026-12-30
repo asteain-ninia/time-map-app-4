@@ -1,14 +1,15 @@
 // 見本の始まりのファイル（.gimoza）を作る（`npm run manual:sample -- <見本の id>...`）。
 //
 // 1. `manual/samples/<id>/sample.json` を読んで検査する。
-// 2. 定義が名指しした元データを置き場から読む（無ければ取り寄せる。SHA-256 を照合する。sources.ts）。
-// 3. アプリの関数でプロジェクトを組み立て（build.ts）、アプリの保存と同じ `serialize` と `buildTmap` で書く。
-// 4. 書いたファイルをディスクから読み直し、アプリの読み込みの流れと生成器の形の検査に通す（verify.ts）。
-//    通らなければ書いたファイルを消して、終了コード 1 で止まる。
+// 2. 定義が指す元データを読む。無ければ取り寄せ、SHA-256 を照合する（sources.ts）。
+// 3. プロジェクトを組み立て（build.ts）、アプリの保存と同じ関数で書く。
+// 4. 書いたファイルを読み直して検査する（verify.ts）。通らなければファイルを消し、終了コード
+//    1 で止まる。
 //
 // 引数: <見本の id>...（省略すると全部）、--cache <元データの置き場>（既定 manual/.cache）、
-//       --out <出力先>（既定 manual/out）、--samples <定義の置き場>（既定 manual/samples。試しの定義を外に置くとき）
-// 出力: <出力先>/<id>.gimoza と <出力先>/<id>.log.json（組み立ての記録と確かめの結果）
+//       --out <出力先>（既定 manual/out）、--samples <定義の置き場>（既定 manual/samples）
+//
+// 出力: <出力先>/<id>.gimoza と <出力先>/<id>.log.json（組み立ての記録と検査の結果）
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -24,7 +25,10 @@ import { ensureDataset, sha256Hex, type DatasetKey } from './sources';
 import { verifySampleBytes } from './verify';
 
 const manualDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-/** 追跡している下絵（出界図の様式で標高の段を塗った物。国境・経緯線・文字なし）。様式は basemap/style.json、作り方は make-basemap.py。 */
+/**
+ * 出界図の様式で標高の段を塗った下絵（国境・経緯線・文字なし）。様式は basemap/style.json、
+ * 作り方は make-basemap.py。
+ */
 const BASEMAP_PATH = join(manualDir, 'basemap', 'derle-style-etopo2022-8192x4096.png');
 
 function argValue(args: readonly string[], name: string): string | undefined {
