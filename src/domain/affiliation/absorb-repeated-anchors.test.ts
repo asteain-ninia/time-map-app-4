@@ -10,7 +10,7 @@ import { createLeafFeature, createLineFeature, createPointFeature, type Feature 
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
-import { timePointYear } from '../time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
 
 import { absorbAddedAnchors, absorbRepeatedAnchors } from './absorb-repeated-anchors';
@@ -109,6 +109,19 @@ describe('absorbAddedAnchors: この確定で増えた錨だけを消す', () =>
     const before = { entries: [at(500, face()), at(1200, face())] };
     const after = { entries: [at(500, face()), at(1000, face()), at(1100, face()), at(1200, face()), at(1300, face(), 1500)] };
     expect(years(before, after)).toEqual([[500, null], [1000, null], [1200, 1500]]);
+  });
+
+  it('同じ日を月日まで書いた年でも、前からある年と編集した年の錨は残す', () => {
+    const before = { entries: [at(500, face()), at(1200, face())] };
+    const dated = (year: number) => timePointYearMonthDay(year, 1, 1);
+    const after = { entries: [at(500, face()), { ...at(1100, face()), start: dated(1100) }, { ...at(1200, face()), start: dated(1200) }] };
+    const kept = absorbAddedAnchors([{ featureId: ID, series: before }], [{ featureId: ID, series: after }], timePointYear(1100), calendar);
+    expect(kept[0]!.series.entries.map((e) => e.start)).toEqual([timePointYear(500), dated(1100), dated(1200)]);
+  });
+
+  it('この確定で生まれた地物の錨は残す', () => {
+    const born = [{ featureId: ID, series: { entries: [at(1000, face()), at(1500, face())] } }];
+    expect(absorbAddedAnchors([], born, timePointYear(1000), calendar)).toBe(born);
   });
 
   it('途切れの後の錨と、中身の違う錨は残す。変わっていない記録は同じ物を返す', () => {

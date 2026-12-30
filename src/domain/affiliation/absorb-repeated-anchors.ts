@@ -13,13 +13,12 @@
 // すぐ前の錨に「次の錨の始まりと同じ年」の明示の終わりがあっても、端とは数えない。終わりのある国の中に州を描くと、
 // アプリがその終わりを打つ（錨の挿入が、割った前の錨を縮める）ので、利用者が打ったものと記録から見分けられない。
 
-import { timePointKey } from '../anchor-id';
 import { normalizeSeries, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { idToString, type AnchorId, type FeatureId, type VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
-import { compare, isWithin } from '../time/normalized';
+import { compare, isWithin, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import type { TimeInterval } from './series-intervals';
 import { getVertex, type VertexStore } from '../vertex';
@@ -160,7 +159,7 @@ export function absorbRepeatedAnchorsAfterEdit(
 
 /**
  * この確定で増えた歴史の錨のうち、途切れずに続くすぐ前の錨と同じ中身のものを消す。前からある年の錨と、編集した年 `at` の錨は
- * 消さない。隣の頂点が動く年や番号の替わる年で分けた後に、分けた理由の頂点が入らないと、同じ中身の錨が残る。
+ * 消さない。この確定で生まれた地物の錨も消さない（直轄領は、国の歴史の錨と同じ年に錨を持つ）。隣の頂点が動く年や番号の替わる年で分けた後に、分けた理由の頂点が入らないと、同じ中身の錨が残る。
  */
 export function absorbAddedAnchors(
   before: readonly FeatureHistory[],
@@ -172,12 +171,12 @@ export function absorbAddedAnchors(
   let absorbed = false;
   const next = after.map((h) => {
     const was = seriesBefore.get(h.featureId);
-    if (was === h.series) return h;
-    const known = new Set([at, ...(was?.entries ?? []).map(({ start }) => start)].map(timePointKey));
+    if (was === undefined || was === h.series) return h;
+    const known = new Set([at, ...was.entries.map(({ start }) => start)].map((t) => normalize(t, calendar)));
     const entries: AnchorEntry[] = [];
     for (const entry of h.series.entries) {
       const prev = entries.at(-1);
-      if (prev !== undefined && !known.has(timePointKey(entry.start)) && follows(prev, entry, calendar) &&
+      if (prev !== undefined && !known.has(normalize(entry.start, calendar)) && follows(prev, entry, calendar) &&
           anchorRecordKey(prev) === anchorRecordKey(entry)) entries[entries.length - 1] = { ...prev, end: entry.end };
       else entries.push(entry);
     }

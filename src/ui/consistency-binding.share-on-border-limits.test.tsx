@@ -165,8 +165,8 @@ describe('置いた頂点を隣の境へ入れる', () => {
     expect(both[2]).toBe(histories[2]);
   });
 
-  it('同じ年に終わる組は、新しい年に始まる方から入れる。引かなくなった番号を、後の角のために分けた年に残さない', () => {
-    // p は 1100 年に番号が消える。q は 1200 年に境へ移り、どちらも 1500 年に別の位置へ動く。
+  it('番号が途中で消えて後の年に別の位置で戻る角は、消えている年の隣に残さない（B1161）', () => {
+    // p は 1100 年に番号が消え、1500 年に戻る。q は 1200 年に境へ移り、どちらも 1500 年に別の位置へ動く。
     const west = (p: Pt, q: Pt): readonly Pt[] => [['a', 0, 0], p, q, ['d', 0, 10]];
     const after = share([
       hist('A', [
@@ -175,8 +175,27 @@ describe('置いた頂点を隣の境へ入れる', () => {
       ]),
       hist('B', [rec('B', 0, B)]),
     ], ['p', 'q']);
-    expect(after[1]!.series.entries.map((e) => e.start.year)).toEqual([0, 1000, 1200, 1500]);
-    expect(ringsOf(after, 1).map((ring) => ring.filter((id) => 'pq'.includes(id)))).toEqual([[], ['p'], ['q'], []]);
+    expect(after[1]!.series.entries.map((e) => e.start.year)).toEqual([0, 1000, 1100, 1200, 1500]);
+    expect(ringsOf(after, 1).map((ring) => ring.filter((id) => 'pq'.includes(id)))).toEqual([[], ['p'], [], ['q'], []]);
+  });
+
+  it.each([0, 1, 2, 3])('同じ位置のまま番号が替わった角は、替わった年から新しい番号で共有する（始まり %i）', (from) => {
+    // q は 1200 年に境から離れるので、隣の歴史の錨は 1200 年でも分かれる。p は 1500 年に番号ごと戻る。
+    const west = (p: Pt, q: Pt): readonly Pt[] => {
+      const ring: readonly Pt[] = [['a', 0, 0], p, q, ['d', 0, 10]];
+      return [...ring.slice(from), ...ring.slice(0, from)];
+    };
+    for (const last of [['p', 12, 2], ['p', 6, 3], ['s', 12, 2]] as const) {
+      const after = share([
+        hist('A', [
+          rec('A', 1000, west(['p', 12, 2], ['q', 12, 8])), rec('A', 1200, west(['r', 12, 2], ['q', 8, 8])), rec('A', 1500, west(last, ['q', 8, 8])),
+        ]),
+        hist('B', [rec('B', 0, B)]),
+      ], ['p', 'q']);
+      expect(after[1]!.series.entries.map((e) => e.start.year)).toEqual([0, 1000, 1200, 1500]);
+      expect(ringsOf(after, 1).map((ring) => ring.filter((id) => 'pqrs'.includes(id)).sort()))
+        .toEqual([[], ['p', 'q'], ['r'], last[1] === 12 ? [last[0]] : []]);
+    }
   });
 
   it.each([1500, 1450])('角が隣の頂点から元の番号へ戻る年にも共有する。置いた面の記録が途切れていても同じ（%i 年に途切れる）', (end) => {
@@ -188,6 +207,18 @@ describe('置いた頂点を隣の境へ入れる', () => {
     ];
     const after = finishProcessSteps(shareOnBorders(histories, new Map([[asVertexId('p'), new Set([F('A')])]]), Y(1000), calendar, () => asVertexId('x')));
     expect(ringsOf(after, 2).map((ring) => ring.filter((id) => 'pq'.includes(id)))).toEqual([[], ['p'], ['q']]);
+  });
+
+  it('元の番号へ戻った角も、置いた面が途切れている間の隣には残さない', () => {
+    const back = touching(2).map(([v, x, y]): Pt => [v === 'p' ? 'q' : v, x, y]);
+    const histories = [
+      hist('A', [rec('A', 1000, touching(2)), { ...rec('A', 1500, back), end: 1560 }, rec('A', 1600, back)]),
+      hist('N', [rec('N', 1000, [['p', 12, 2], ['n1', 11, -4], ['n2', 12, -4]]), rec('N', 1500, [['p', 12, 0], ['n1', 11, -4], ['n2', 12, -4]])]),
+      hist('B', [rec('B', 0, B)]),
+    ];
+    const after = finishProcessSteps(shareOnBorders(histories, new Map([[asVertexId('p'), new Set([F('A')])]]), Y(1000), calendar, () => asVertexId('x')));
+    expect(after[2]!.series.entries.map((e) => e.start.year)).toEqual([0, 1000, 1500, 1560, 1600]);
+    expect(ringsOf(after, 2).map((ring) => ring.filter((id) => 'pq'.includes(id)))).toEqual([[], ['p'], ['q'], [], ['q']]);
   });
 
   it('置いた角そのものが動いた年に、元の位置へ来た別の角は配らない', () => {

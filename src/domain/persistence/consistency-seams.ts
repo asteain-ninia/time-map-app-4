@@ -474,7 +474,8 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
   const grid = new Map<number, Map<FeatureId, Edge[]>>();
   const wide: { owner: FeatureId; edge: Edge; x0: number; x1: number; y0: number; y1: number }[] = [];
   let order = 0;
-  const sameEdges = new Map<FeatureId, Map<number, Edge | undefined>>();
+  // 輪の辺と、割った辺は分ける。同じ座標でも、端に乗る頂点を途中と数えるかが違う。
+  const sameEdges = { whole: new Map<FeatureId, Map<number, Edge | undefined>>(), divided: new Map<FeatureId, Map<number, Edge | undefined>>() };
   const spotOf = near === undefined ? undefined : numberSpots();
   for (const item of areas) {
     for (const { points, divided } of outlinesOf(item, shortRings)) {
@@ -487,8 +488,9 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
         let same: Map<number, Edge | undefined> | undefined;
         let position = 0;
         if (near !== undefined) {
-          same = sameEdges.get(item.feature.id);
-          if (same === undefined) sameEdges.set(item.feature.id, (same = new Map()));
+          const kind = divided ? sameEdges.divided : sameEdges.whole;
+          same = kind.get(item.feature.id);
+          if (same === undefined) kind.set(item.feature.id, (same = new Map()));
           position = spotOf!(a) * MAX_SPOTS + spotOf!(b);
           const known = same.get(position);
           known?.items.push(item);
