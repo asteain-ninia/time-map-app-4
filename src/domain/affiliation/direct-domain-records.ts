@@ -195,7 +195,8 @@ function cutMarkedDomains(
  * 上位領域 `parentId` の直轄領の記録のうち、確定前の記録 `before` で直轄領が存在しなかった年の分（上位領域がまだ
  * 始まっていない年など。解散の年は存在するため含まれない）を削除する。上位領域がすべての年から消えるときと、直轄領が
  * 別の場所へ移るときに、存在しなかった年へ通常の面情報として現れないようにするためである。どの年にも存在しなかった
- * 直轄領は変更しない（削除すると地物ごと無くなるため）。`only` を指定すると、その直轄領だけを削除する。純粋関数。
+ * 直轄領は変更しない（削除すると地物ごと無くなるため）。`only` を指定すると、ほかの場所へ移るその直轄領だけを扱う。
+ * 純粋関数。
  */
 export function cutDormantDirectDomainRecords(
   before: readonly FeatureHistory[],
@@ -207,8 +208,8 @@ export function cutDormantDirectDomainRecords(
   let years: readonly TimeInterval[] | undefined;
   return cutMarkedDomains(after, parentId, calendar, (marked, id, out) => {
     const live = years ??= directDomainYearsOf(existenceIndexOf(before, calendar), parentId);
-    // 上位領域と一緒に終わったままの年は、終わりを消せばまた存在するので切らない。
-    const ended = endedWithParentIntervals(existenceIndexOf(before, calendar), id);
+    // 移る直轄領が上位領域と一緒に終わったままの年は、終わりを消せばまた存在するので切らない。
+    const ended = only === undefined ? [] : endedWithParentIntervals(existenceIndexOf(before, calendar), id);
     const dormant = subtractIntervals(subtractIntervals(marked, live, calendar), ended, calendar);
     if (dormant.length === 0) return [];
     // 存在していた年の記録が、先にほかの上位領域へ付け替えられていることがあるため、前の記録でも
