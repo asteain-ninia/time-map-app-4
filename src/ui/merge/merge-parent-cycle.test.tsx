@@ -21,9 +21,9 @@ import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../
 import {
   allowedMergeParentCandidates,
   MERGE_STATUS,
-  msgMergeParentCycle,
   toMergeEditProposal,
 } from '../../domain/merge/index';
+import { msgMergeParentCycle } from '../../domain/merge/messages';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { MSG_AFFILIATION_CYCLE } from '../../domain/affiliation/messages';
 import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';

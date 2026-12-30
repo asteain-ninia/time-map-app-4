@@ -5,7 +5,7 @@
 // gesture, routed by the PointerDispatcher through the EditSessionPort adapter,
 // MUST actually run U24's completion trigger (confirmRelease → U13). We assert the
 // U13 pipeline ran (time check + spatial detect + one command) — i.e. the confirm
-// is reached from the UI, not only from the domain barrel.
+// is reached from the UI, not only from the domain.
 
 import { describe, expect, it } from 'vitest';
 
@@ -28,7 +28,7 @@ import { EDIT_TOOL, type DragSession } from '../../domain/editing';
 import { buildSnapshot, type FeatureSnapshot, type ReleaseOutcome } from '../../domain/editing';
 import { PROCESS_STATUS, type ConsistencyPorts, type ProcessResult } from '../../domain/consistency';
 import { defineCommandKind, createCommandResult, type Command } from '../../domain/command';
-import { timePointYear } from '../../domain/time';
+import { timePointYear } from '../../domain/time/time-point';
 import { asFeatureId, asVertexId } from '../../domain/ids';
 import { createLineFeature } from '../../domain/feature';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';

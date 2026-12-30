@@ -30,11 +30,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   CLOSE_DECISION,
-  CLOSE_GUARD_LOG,
   createCloseGuardHub,
   type CloseGuardEnv,
   type CloseGuardWindowPorts,
 } from './close-guard';
+import { CLOSE_GUARD_LOG } from './close-guard-log';
 
 /** The webContents.id the harness's window reports (所見3 sender 検証の既定値). */
 const SENDER = 42;

@@ -41,7 +41,6 @@ import {
   WHOLE_WORLD_RING,
   type CirclingRing,
   type WorldArea,
-  type WorldPiece,
   type WorldRing,
 } from './world-ring';
 
@@ -750,5 +749,3 @@ export function divideWorldArea(
     return areaFromEdges([...finalCoast, ...dividing.flat()], originals, priorRingsOf(area));
   });
 }
-
-export type { WorldPiece };

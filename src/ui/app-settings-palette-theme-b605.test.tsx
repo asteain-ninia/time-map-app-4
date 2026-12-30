@@ -1,16 +1,11 @@
-// B892: 既定テーマを画面から除いても、現在の保存形式と値を維持する（B605 の記録の保証は残す）。
+// B892: 使用パレット・既定テーマの欄を除き、カスタムの基準色は従来どおり扱う（旧 B605 の検査を置き換える）。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
-import { manifestToProject, projectsEqual, serialize, type DomainProject } from '../domain/persistence';
-import { createColorInfo } from '../domain/attributes';
-import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import { withColor } from '../domain/feature';
-import { timePointYear } from '../domain/time/time-point';
-import { buildTmap, loadTmapBytes } from '../shell/io';
-import { featureByIdAt } from './live-lookup';
-import { PROPERTY_STRINGS, STYLE_STRINGS } from './property/messages';
+import type { DomainProject } from '../domain/persistence';
 import type { SaveRequest } from '../shell/ipc/contract';
+import { buildTmap } from '../shell/io/tmap';
+import { loadTmapBytes } from '../shell/io/load';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { PROJECT_FIELD_STRINGS } from './settings/strings';
@@ -27,18 +22,13 @@ vi.mock('./state/store',async(importActual)=>{
 });
 afterEach(()=>{cleanup();vi.restoreAllMocks();captured.stores.length=0;});
 
-function project(theme:string):DomainProject {
+function project(colors:readonly string[]):DomainProject {
   const p=buildEmptyProject();
-  const area = leafTile('A',0,0,10,10);
-  const color = createColorInfo(false,'#245678','#123456','#b20a3a','legacy-feature',.37,.83);
-  return {...p,histories:[history('A',[
-    {year:1000,features:[withColor(area.feature,color)],vertices:area.vertices},
-    {year:1400,features:[withColor(area.feature,{...color,paletteTheme:'newer-feature'})],vertices:area.vertices},
-  ])],uiSettings:{...p.uiSettings!,project:{...p.uiSettings.project,defaultPaletteTheme:theme,customPalette:['#112244','#334466']}}};
+  return {...p,uiSettings:{...p.uiSettings!,project:{...p.uiSettings.project,customPalette:[...colors]}}};
 }
-async function boot(theme:string) {
+async function boot(colors:readonly string[]=BASE) {
   const saved:SaveRequest[]=[];
-  const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,project(theme),bench=>{
+  const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,project(colors),bench=>{
     const save=async(req:SaveRequest)=>{saved.push(req);return {ok:true as const,path:'/tmp/bench.gimoza'};};
     Object.assign(bench.api,{save,saveAs:save});
   });
@@ -50,99 +40,74 @@ async function settings(app:AppBench) {
   await app.flush();
   expect(app.has('settings-dialog')).toBe(true);
 }
-function expectNoThemeControl() {
-  const scope=screen.getByTestId('settings-project');
-  expect(scope.querySelectorAll('select')).toHaveLength(1);
+const BASE = ['#112244', '#334466'];
+const projectSelects = () => screen.getByTestId('settings-project').querySelectorAll('select');
+const colorFields = () => Array.from(screen.getByTestId('settings-custom-palette').querySelectorAll<HTMLInputElement>('input[type=color]'));
+const expectColors = (app:AppBench, colors:readonly string[]) => {
+  expect(app.store.getState().projectSettings.customPalette).toEqual(colors);
+  expect(app.store.getState().domain.uiSettings.project.customPalette).toEqual(colors);
+};
+
+it('閲覧のみでもテーマの欄が無く、基準色は順序どおり読める', async()=>{
+  const {app}=await boot();
+  await settings(app);
+  expect(projectSelects()).toHaveLength(1);
   expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.gridSpacingDeg)).toBeInTheDocument();
-}
-function change(el:HTMLElement,value:string) {
-  act(()=>fireEvent.change(el,{target:{value}}));
-}
-function expectTheme(app:AppBench,theme:string) {
-  expect(app.store.getState().projectSettings.defaultPaletteTheme).toBe(theme);
-  expect(app.store.getState().domain.uiSettings.project.defaultPaletteTheme).toBe(theme);
-}
-
-it.each(['ocean','海の色',''])('読み取りのみのファイル %j も読み込め、テーマを変える欄は無い',async theme=>{
-  const {app}=await boot(theme);
-  await settings(app);
-  expectTheme(app,theme);
-  expectNoThemeControl();
-  expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.gridSpacingDeg)).toBeDisabled();
-  const old=project(theme);
-  const loaded=loadTmapBytes('/tmp/old.gimoza',buildTmap({manifest:serialize(old),baseMapImage:new Uint8Array()}));
-  expect(loaded.ok).toBe(true);
-  if(!loaded.ok) throw new Error('旧形式を開けない');
-  expect(projectsEqual(old,manifestToProject(loaded.manifest))).toBe(true);
+  expect(colorFields().map(c=>c.value)).toEqual(BASE);
+  for (const c of colorFields()) expect(c).toBeDisabled();
+  expect(screen.getByTestId('settings-palette-add')).toBeDisabled();
+  expect(screen.getByTestId('settings-palette-remove-0')).toBeDisabled();
+  expectColors(app,BASE);
 });
 
-it('設定の他の欄と面の色を変えて保存・再開しても、二つのテーマの記録を保持する',async()=>{
-  const {app,saved}=await boot('ocean');
+it('編集・取消・保存・取り消し・やり直し・別欄変更でも基準色を保つ', async()=>{
+  const {app,saved}=await boot();
   await app.click('mode-view');
-  await settings(app);
-  expectNoThemeControl();
-  expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.gridSpacingDeg)).toBeEnabled();
-  change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm),'12345');
-  await app.click('settings-save');
-  await waitFor(()=>expect(app.has('settings-dialog')).toBe(false));
-  expectTheme(app,'ocean');
-  expect(app.store.getState().projectSettings.equatorLengthKm).toBe(12345);
-
-  await app.moveTo(1200);
-  act(()=>app.store.getState().setActiveFeature(fid('A')));
-  await app.flush();
-  expect(screen.getByTestId('style-section').querySelectorAll('select')).toHaveLength(0);
-  change(screen.getByLabelText(STYLE_STRINGS.fillColorLabel,{exact:true}),'#18a54b');
-  change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel),'新しい名');
-  await app.click('save-button');
-  const read=(year:number)=>featureByIdAt(app.store.getState().domain,timePointYear(year),fid('A'))!;
-  expect(read(1199).color).toMatchObject({paletteTheme:'legacy-feature',fillColor:'#245678'});
-  expect(read(1200).color).toMatchObject({paletteTheme:'legacy-feature',fillColor:'#18a54b',fillOpacity:.37,selectedOpacity:.83});
-  expect(read(1400).color.paletteTheme).toBe('newer-feature');
-
-  await app.key('s',{ctrlKey:true,shiftKey:true,code:'KeyS'});
-  await waitFor(()=>expect(saved).toHaveLength(1));
-  const manifest=saved[0]!.manifest;
-  expect(manifest.ui?.project?.defaultPaletteTheme).toBe('ocean');
-  const loaded=loadTmapBytes('/tmp/edited.gimoza',buildTmap({manifest,baseMapImage:new Uint8Array()}));
-  expect(loaded.ok).toBe(true);
-  if(!loaded.ok) throw new Error('保存したファイルが読めない');
-  expect(serialize(manifestToProject(loaded.manifest))).toEqual(manifest);
-  await app.open(manifestToProject(loaded.manifest));
-  await app.moveTo(1200);
-  expect(read(1200).color.paletteTheme).toBe('legacy-feature');
-  expect(read(1400).color.paletteTheme).toBe('newer-feature');
-  await settings(app);
-  expectNoThemeControl();
-});
-
-it('基準色の追加を取消・保存・Undo・Redoしても既定テーマを保つ',async()=>{
-  const {app}=await boot('ocean');
-  await app.click('mode-view');
+  const next=['#446688','#000000'];
   for(const button of ['settings-cancel','settings-save']) {
     await settings(app);
-    expectNoThemeControl();
+    expect(projectSelects()).toHaveLength(1);
+    expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.gridSpacingDeg)).toBeInTheDocument();
+    expect(colorFields().map(c=>c.value)).toEqual(BASE);
+    expect(colorFields()[0]).toBeEnabled();
+    await app.click('settings-palette-remove-0');
+    act(()=>fireEvent.change(colorFields()[0]!,{target:{value:next[0]}}));
     await app.click('settings-palette-add');
+    expect(colorFields().map(c=>c.value)).toEqual(next);
     await app.click(button);
     await waitFor(()=>expect(app.has('settings-dialog')).toBe(false));
-    expectTheme(app,'ocean');
+    expectColors(app,button==='settings-cancel'?BASE:next);
   }
   await app.key('z',{ctrlKey:true,code:'KeyZ'});
-  expectTheme(app,'ocean');
-  expect(app.store.getState().projectSettings.customPalette).toEqual(['#112244','#334466']);
+  expectColors(app,BASE);
   await app.key('y',{ctrlKey:true,code:'KeyY'});
-  expectTheme(app,'ocean');
-  expect(app.store.getState().projectSettings.customPalette).toHaveLength(3);
+  expectColors(app,next);
+  await settings(app);
+  act(()=>fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm),{target:{value:'12345'}}));
+  await app.click('settings-save');
+  await waitFor(()=>expect(app.has('settings-dialog')).toBe(false));
+  expectColors(app,next);
+  expect(app.store.getState().projectSettings.equatorLengthKm).toBe(12345);
+  await app.key('s',{ctrlKey:true,shiftKey:true,code:'KeyS'});
+  await waitFor(()=>expect(saved).toHaveLength(1));
+  expect(saved[0]!.manifest.ui?.project?.customPalette).toEqual(next);
+  expect(saved[0]!.manifest.ui?.project).not.toHaveProperty('defaultPaletteTheme');
+  const reopened = loadTmapBytes('/tmp/b892.gimoza', buildTmap({ manifest: saved[0]!.manifest, baseMapImage: new Uint8Array() }));
+  expect(reopened.ok).toBe(true);
+  if (!reopened.ok) throw new Error('保存したファイルが読めない');
+  expect(reopened.manifest).toEqual(saved[0]!.manifest);
 });
 
-it('別ファイルの記録を開けば、そのファイルの既定テーマと基準色を保つ',async()=>{
-  const {app}=await boot('ocean');
+it('別のファイルを開けばその基準色に替わり、空のパレットを表示できる', async()=>{
+  const {app}=await boot();
+  await app.click('mode-view');
+  await app.open(project([]));
   await settings(app);
-  expectNoThemeControl();
+  expect(projectSelects()).toHaveLength(1);
+  expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.gridSpacingDeg)).toBeInTheDocument();
+  expect(colorFields()).toHaveLength(0);
   await app.click('settings-cancel');
-  await app.open(project('default'));
+  await app.open(project(['#556677','#001122']));
   await settings(app);
-  expectNoThemeControl();
-  expectTheme(app,'default');
-  expect(app.store.getState().projectSettings.customPalette).toEqual(['#112244','#334466']);
+  expect(colorFields().map(c=>c.value)).toEqual(['#556677','#001122']);
 });

@@ -20,10 +20,10 @@ import { keepFocusOnBackdropPress, useModalKeydown, useModalRegistration } from 
 
 import {
   BASEMAP_ASPECT_CHOICE,
-  BASEMAP_ASPECT_STRINGS,
   correctShiftAxis,
   type BasemapAspectPromptStore,
 } from './basemap-aspect';
+import { BASEMAP_ASPECT_STRINGS } from './strings';
 
 export interface BasemapAspectDialogProps {
   readonly store: BasemapAspectPromptStore;

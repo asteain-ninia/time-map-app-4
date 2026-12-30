@@ -9,7 +9,8 @@
 // same `editable` judgment as the sidebar (教訓 5.13) — here, view-only renders
 // the document read-only; the edit form lives in the sidebar panel.
 
-import type { Feature } from '../../domain/feature';
+import { FEATURE_KIND, type Feature } from '../../domain/feature';
+import { pointIconOf, pointSizeOf } from '../../domain/point-appearance';
 
 import { DraggablePanel } from '../shell/DraggablePanel';
 import type { Point } from '../shell/drag';
@@ -19,6 +20,7 @@ import { shownFeatureName, type DetailValues } from './derived-values';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, featureKindJaLabel, formatAreaKm2, formatLengthKm } from './messages';
 import { OUTLINE_STRINGS } from './outline-strings';
 import { outlineText } from './outline-text';
+import { POINT_APPEARANCE_STRINGS } from './point-appearance-strings';
 
 export interface DetailPanelProps {
   readonly id: string;
@@ -119,6 +121,14 @@ export function DetailPanel(props: DetailPanelProps): JSX.Element {
                 {values.originLines.map((line, i) => (
                   <dd key={i} data-testid="detail-panel-origin">{line}</dd>
                 ))}
+              </>
+            )}
+            {feature.kind === FEATURE_KIND.Point && (
+              <>
+                <dt>{POINT_APPEARANCE_STRINGS.pointIconLabel}</dt>
+                <dd data-testid="detail-panel-point-icon">{POINT_APPEARANCE_STRINGS.pointIcons[pointIconOf(feature)]}</dd>
+                <dt>{POINT_APPEARANCE_STRINGS.pointSizeLabel}</dt>
+                <dd data-testid="detail-panel-point-size">{POINT_APPEARANCE_STRINGS.pointSizes[pointSizeOf(feature)]}</dd>
               </>
             )}
             <dt>{PROPERTY_STRINGS.fillColorLabel}</dt>

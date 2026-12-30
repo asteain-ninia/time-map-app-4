@@ -9,9 +9,7 @@
 export {
   // value types
   CONFLICT_KIND,
-  type ConflictKind,
   type ConflictTime,
-  type ConflictParticipant,
   type Conflict,
   type EditProposal,
   createEditProposal,
@@ -20,13 +18,10 @@ export {
   // process result discriminated union
   PROCESS_STATUS,
   REJECTION_KIND,
-  type RejectionKind,
-  type TimeRejectionReason,
   type CommittedResult,
   type ConflictsPendingResult,
   type RejectedResult,
   UNTRIMMABLE_CONFLICT_KIND,
-  type UntrimmableConflict,
   untrimmableConflictOf,
   type ProcessResult,
   // ports
@@ -39,7 +34,6 @@ export {
 
 export {
   DEFAULT_MAX_CONVERGENCE_ROUNDS,
-  type ProcessOptions,
   startProcess,
   startProcessSteps,
   applyResolutionSteps,
@@ -48,8 +42,6 @@ export {
 export { finishProcessSteps } from '../finish-steps';
 
 export {
-  type DisplayNameLookup,
-  type ConflictTimeLookup,
   conflictIdFor,
   conflictFromOverlapPair,
 } from './conflict-adapter';
@@ -59,5 +51,4 @@ export {
   MSG_CONSTRAINT_VIOLATION,
   MSG_CONVERGENCE_FAILED,
   MSG_INTERNAL_ERROR,
-  timeRejectionMessage,
 } from './messages';

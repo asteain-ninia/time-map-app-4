@@ -1,19 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  MAX_YEAR,
-  completeEquals,
-  denormalize,
-  getCalendar,
-  normalize,
-  timePointYear,
-  timePointYearMonthDay,
-  validate,
-  type Calendar,
-  type CalendarId,
-} from './index';
-import { intervalsOverlap, sortUniqueTimes } from './normalized';
-import { isPersistedYear } from './validate';
+import { completeEquals, timePointYear, timePointYearMonthDay } from './time-point';
+import { getCalendar, type Calendar, type CalendarId } from './calendar';
+import { intervalsOverlap, sortUniqueTimes, denormalize, normalize } from './normalized';
+import { isPersistedYear, MAX_YEAR, validate } from './validate';
 
 const cal = getCalendar('gregorian');
 

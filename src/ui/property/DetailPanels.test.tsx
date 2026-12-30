@@ -11,6 +11,7 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import {
   createAggregateFeature,
   createPointFeature,
+  createLineFeature,
   withReferenceName,
   type Feature,
 } from '../../domain/feature';
@@ -82,6 +83,22 @@ describe('DetailPanels — 複数同時 / 個別ドラッグ / 個別閉じ (FR-
     );
     expect(screen.getByText('集約地物')).toBeInTheDocument();
     expect(screen.queryByText('aggregate')).toBeNull();
+  });
+
+  it('点の見た目を詳細にも表示し、線・面にはその欄を出さない', () => {
+    const lineId = asFeatureId('line');
+    const aggregateId = asFeatureId('aggregate');
+    const point = createPointFeature(fA, createBasicAttributes('A', 1, 2), color, asVertexId('point-v'), {
+      pointIcon: 'double-circle', pointSize: 'large',
+    });
+    const line = createLineFeature(lineId, point.attributes, color, [asVertexId('a'), asVertexId('b')]);
+    const aggregate = createAggregateFeature(aggregateId, point.attributes, color);
+    const features = [point, line, aggregate, feat(fB, 'B')];
+    const state = features.reduce((s, f) => openPanel(s, f.id, { x: 40, y: 40 }), { panels: [] } as DetailPanelsState);
+    render(<DetailPanels state={state} featureLookup={{ featureAt: id => features.find(f => f.id === id) ?? null }}
+      detailDocumentOf={() => ''} onClose={() => {}} />);
+    expect(screen.getAllByTestId('detail-panel-point-icon').map(e => e.textContent)).toEqual(['二重丸', '丸']);
+    expect(screen.getAllByTestId('detail-panel-point-size').map(e => e.textContent)).toEqual(['大', '中']);
   });
 
   it('名前が内部 id と同じ地物は、見出しと名前の行に内部 id を出さない', () => {
@@ -262,7 +279,7 @@ describe('DetailPanels — 存続期間と種別は右の欄と同じ真実源�
 describe('DetailPanels — 右サイドバーと同じ項目を出す（FR-99・B891）', () => {
   const open = openPanel({ panels: [] }, fA, { x: 40, y: 40 });
   const show = (values: Partial<DetailValues>, opacity: readonly [number, number] = [0.7, 1]): void => {
-    const shaded = createColorInfo(true, '#111111', '#222222', '#333333', undefined, ...opacity);
+    const shaded = createColorInfo(true, '#111111', '#222222', '#333333', ...opacity);
     const feature = createPointFeature(fA, createBasicAttributes('城A', 1, 2), shaded, asVertexId('A-v'));
     render(
       <DetailPanels

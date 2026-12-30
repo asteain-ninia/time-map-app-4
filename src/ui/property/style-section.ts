@@ -8,9 +8,8 @@
 // (fill/selected pickers + transparency sliders) are editable IFF auto-color is
 // OFF. This is derived once via the domain's `colorValuesEditable`, then handed
 // to every color widget — there is no per-widget permission check, so a
-// shortcut / context-menu cannot edit color while auto-color is ON. The
-// auto-color checkbox stays operable in BOTH states (domain autoColorToggleable).
-// B892: paletteTheme は保存された値のまま持ち、ここからは変更しない。
+// shortcut / context-menu cannot edit color while auto-color is ON. The auto-color
+// checkbox stays operable in BOTH states (domain `autoColorToggleable`).
 //
 // Alpha (透過) is carried alongside the hex color as a 0..1 value; the hex token
 // stays a pure `#rrggbb` (domain attribute), so transparency and color value are
@@ -20,7 +19,7 @@ import {
   colorValuesEditable,
   autoColorToggleable,
 } from '../../domain/coloring';
-import type { PaletteThemeId } from '../../domain/coloring';
+import type { PointAppearance } from '../../domain/point-appearance';
 import { STYLE_STRINGS } from './messages';
 
 /** U33 style-section Japanese UI strings (NFR 5.7), single-sourced here. */
@@ -50,9 +49,8 @@ export function resolveStylePermissions(autoColorEnabled: boolean, areaStyle: bo
 }
 
 /** The editable style values shown in the section. */
-export interface StyleValues {
+export interface StyleValues extends PointAppearance {
   readonly autoColorEnabled: boolean;
-  readonly paletteTheme: PaletteThemeId;
   readonly fillColor: string;
   /** Fill alpha in [0,1]. */
   readonly fillOpacity: number;

@@ -14,7 +14,6 @@ import { STYLE_STRINGS, type StyleValues } from './style-section';
 
 const BASE: StyleValues = {
   autoColorEnabled: false,
-  paletteTheme: 'default',
   fillColor: '#4e79a7',
   fillOpacity: 1,
   selectedColor: '#7da3c9',

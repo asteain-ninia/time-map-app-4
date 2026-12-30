@@ -5,6 +5,7 @@ import { createAnchorEntry, type AnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createPointFeature, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asVertexId } from '../ids';
+import { POINT_ICON, POINT_SIZE, pointAppearanceFields } from '../point-appearance';
 import { getCalendar, type Calendar } from '../time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
@@ -21,8 +22,8 @@ const base = carriedAttributesOf(createPointFeature(fid, createBasicAttributes('
 function point(id: typeof fid, a: CarriedAttributes, i = 0): Feature {
   return createPointFeature(id, createBasicAttributes(a.name, i, i),
     createColorInfo(a.autoColorEnabled, a.fillColor, a.selectedColor, a.borderColor,
-      a.paletteTheme, a.fillOpacity, a.selectedOpacity), vid,
-    { kindLabel: a.kindLabel, referenceName: a.referenceName, detailDocument: a.detailDocument });
+      a.fillOpacity, a.selectedOpacity), vid,
+    { kindLabel: a.kindLabel, referenceName: a.referenceName, detailDocument: a.detailDocument, ...pointAppearanceFields(a) });
 }
 function entry(i: number, features: readonly Feature[], start: TimePoint = timePointYear(i), end: TimePoint | null = null): AnchorEntry {
   return createAnchorEntry(createAnchor(asAnchorId('a'+String(i)), createAnchorSnapshot(features, vertices)), start, end);
@@ -124,8 +125,9 @@ describe('B59 attribute change boundaries', () => {
   it('finds each individual carried attribute and ignores only non-carried geometry/date changes', () => {
     const alternatives: CarriedAttributes = {
       name: 'B', kindLabel: '州', referenceName: '参照', detailDocument: 'memo',
+      pointIcon: POINT_ICON.Star, pointSize: POINT_SIZE.Large,
       autoColorEnabled: !base.autoColorEnabled, fillColor: '#abcdef', fillOpacity: 0.5,
-      selectedColor: '#fedcba', selectedOpacity: 0.5, borderColor: '#123456', paletteTheme: 'pastel',
+      selectedColor: '#fedcba', selectedOpacity: 0.5, borderColor: '#123456',
     };
     for (const key of Object.keys(base) as (keyof CarriedAttributes)[]) {
       const changed = { ...base, [key]: alternatives[key] };
@@ -158,7 +160,7 @@ describe('B59 attribute change boundaries', () => {
       name: text, kindLabel: text, referenceName: text, detailDocument: text,
       autoColorEnabled: fc.boolean(), fillColor: color, fillOpacity: fc.constantFrom(0, .5, 1),
       selectedColor: color, selectedOpacity: fc.constantFrom(0, .5, 1), borderColor: color,
-      paletteTheme: fc.constantFrom('default', 'pastel'),
+      pointIcon: fc.constantFrom(...Object.values(POINT_ICON)), pointSize: fc.constantFrom(...Object.values(POINT_SIZE)),
     });
     const run = fc.record({ count: fc.integer({ min: 20, max: 80 }),
       a: fc.option(attrs, { nil: null }), b: fc.option(attrs, { nil: null }) });

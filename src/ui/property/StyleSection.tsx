@@ -4,7 +4,7 @@
 // (`resolveStylePermissions`) gates every color VALUE control (fill/selected
 // pickers + transparency sliders) — when auto-color is ON they are read-only
 // (閲覧のみ), when OFF they are released (教訓 5.13). The auto-color checkbox
-// stays operable in both states. The recorded palette theme is not editable (B892). There is no per-widget
+// stays operable in both states. There is no per-widget
 // permission branch and no editable shortcut behind a disabled picker (裏口なし).
 //
 // This component is presentation-only: it reports value changes through `onChange`
@@ -12,6 +12,8 @@
 // style change lands on the anchor edit-confirm flow (FR-59 / FR-73), in the same
 // undo unit as any structural change that triggered an auto-recolor (FR-94). It
 // never dispatches commands or mutates domain state itself.
+
+import { POINT_ICON, POINT_SIZE, isPointIcon, isPointSize, pointIconOf, pointSizeOf } from '../../domain/point-appearance';
 
 import {
   STYLE_STRINGS,
@@ -22,15 +24,17 @@ import {
 
 export interface StyleSectionProps {
   readonly values: StyleValues;
-  /** 自動配色が効く地物か（`usesAreaStyle`）。偽なら自動配色とパレットの欄を出さない。 */
+  /** 自動配色が効く地物か（`usesAreaStyle`）。偽なら自動配色の欄を出さない。 */
   readonly areaStyle: boolean;
+  /** 点情報の見た目の欄を出す。 */
+  readonly pointStyle?: boolean;
   /** Whether the whole section is interactive at all (e.g. edit mode + area). */
   readonly sectionEnabled: boolean;
   readonly onChange: (next: StyleValues) => void;
 }
 
 export function StyleSection(props: StyleSectionProps): JSX.Element {
-  const { values, areaStyle, sectionEnabled, onChange } = props;
+  const { values, areaStyle, pointStyle = false, sectionEnabled, onChange } = props;
   const perms = resolveStylePermissions(values.autoColorEnabled, areaStyle);
 
   // Color-value controls are editable only when the section is enabled AND the
@@ -65,6 +69,41 @@ export function StyleSection(props: StyleSectionProps): JSX.Element {
               {STYLE_STRINGS.autoColorOnNotice}
             </p>
           )}
+        </>
+      )}
+
+      {pointStyle && (
+        <>
+          <label className="style-section__field">
+            <span>{STYLE_STRINGS.pointIconLabel}</span>
+            <select
+              aria-label={STYLE_STRINGS.pointIconLabel}
+              value={pointIconOf(values)}
+              disabled={!sectionEnabled}
+              onChange={(e) => {
+                if (isPointIcon(e.target.value)) patch({ pointIcon: e.target.value });
+              }}
+            >
+              {Object.values(POINT_ICON).map((icon) => (
+                <option key={icon} value={icon}>{STYLE_STRINGS.pointIcons[icon]}</option>
+              ))}
+            </select>
+          </label>
+          <label className="style-section__field">
+            <span>{STYLE_STRINGS.pointSizeLabel}</span>
+            <select
+              aria-label={STYLE_STRINGS.pointSizeLabel}
+              value={pointSizeOf(values)}
+              disabled={!sectionEnabled}
+              onChange={(e) => {
+                if (isPointSize(e.target.value)) patch({ pointSize: e.target.value });
+              }}
+            >
+              {Object.values(POINT_SIZE).map((size) => (
+                <option key={size} value={size}>{STYLE_STRINGS.pointSizes[size]}</option>
+              ))}
+            </select>
+          </label>
         </>
       )}
 

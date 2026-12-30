@@ -26,7 +26,7 @@ import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { featureDisplayName } from '../../domain/feature';
-import { derivedDepths, isDepthUndefined } from '../../domain/hierarchy';
+import { derivedDepths, isDepthUndefined } from '../../domain/hierarchy/depth';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
 

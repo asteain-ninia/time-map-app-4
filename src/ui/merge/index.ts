@@ -6,27 +6,9 @@
 // the消費する ui コンシューマ the integration lens flagged as missing (教訓 5.7). Import
 // direction ui → domain / render (allowed).
 
-export {
-  MERGE_FLOW,
-  type MergeFlow,
-  type UseMergeTool,
-  type UseMergeToolState,
-  type UseMergeToolActions,
-  type UseMergeToolOptions,
-  type StartMergeProcess,
-  useMergeTool,
-} from './useMergeTool';
-
-export { MERGE_STRINGS, MERGE_OPTIONS_STRINGS } from './strings';
-
-export {
-  MergeOptionsDialog,
-  type MergeOptionsDialogProps,
-} from './MergeOptionsDialog';
+export { type StartMergeProcess } from './useMergeTool';
 
 export {
   MergeToolController,
-  NO_MERGE_DRAW_SINK,
-  type MergeToolControllerProps,
   type MergeDrawSink,
 } from './MergeToolController';

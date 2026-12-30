@@ -50,7 +50,7 @@ function makeRng(seed: number): () => number {
   };
 }
 
-const STYLE = createColorInfo(true, '#3366cc', '#00e5ff', '#1a3366', 'default', 0.6, 0.9);
+const STYLE = createColorInfo(true, '#3366cc', '#00e5ff', '#1a3366', 0.6, 0.9);
 
 /** Parameters for {@link generateSyntheticProject}; defaults = NFR 5.2 scale. */
 export interface SyntheticParams {

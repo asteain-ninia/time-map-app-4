@@ -6,7 +6,7 @@
 // and the U13 `Resolution[]` to apply. Vitest checks every branch without a DOM.
 //
 // Import direction is ui → domain only (lint-enforced). The U13 process-result /
-// conflict / resolution TYPES are imported from the domain barrel (教訓 5.33: the
+// conflict / resolution TYPES are imported from domain/consistency (教訓 5.33: the
 // layer-crossing contract is the shared type, never a re-defined shape).
 
 import type { FeatureId } from '../../domain/ids';

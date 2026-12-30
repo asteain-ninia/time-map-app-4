@@ -51,7 +51,8 @@ import { compare as compareTime, intervalsTest, normalize as normalizeTime } fro
 import type { BBox } from '../domain/spatial/index';
 import type { TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
-import { PARTICIPANT_NAME_STRINGS, createdAtOf, participantDisplayName } from './conflict/participant-name';
+import { createdAtOf, participantDisplayName } from './conflict/participant-name';
+import { PARTICIPANT_NAME_STRINGS } from './conflict/strings';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 

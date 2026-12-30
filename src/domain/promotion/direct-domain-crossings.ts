@@ -36,10 +36,14 @@
 import type { TimeInterval } from '../affiliation/series-intervals';
 import { effectiveEnd } from '../anchor-series';
 import { wayOfShortRingEdge, type EdgeWay } from '../editing/edge-way';
-import { insertExactAreaVertex, insertVertexIntoAreaEdge, runsAlongEdge, type StoredFace } from '../editing/shared-edge-insert';
+import {
+  insertExactAreaVertex,
+  insertVertexIntoAreaEdge,
+  type StoredFace,
+} from '../editing/shared-edge-insert';
 import { isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
 import { breaksRingHierarchy } from '../editing/edge-insert-guards';
-import { roleInRing } from '../editing/shape-neutral-vertex';
+import { roleInRing, runsAlongEdge } from '../editing/shape-neutral-vertex';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { buildForest, descendantIds } from '../hierarchy/forest';
 import { asVertexId, idToString, type FeatureId, type VertexId } from '../ids';

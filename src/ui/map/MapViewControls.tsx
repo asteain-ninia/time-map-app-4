@@ -25,9 +25,6 @@ import type { SessionStore } from '../state/store';
 import { chooseScaleBar } from './scale-bar';
 import { MAP_VIEW_CONTROL_STRINGS, MAP_VIEW_CONTROL_TEXT } from './strings';
 
-/** 画面に表示する文言。テストに直書きさせないために再公開する（教訓 5.64）。 */
-export { MAP_VIEW_CONTROL_STRINGS };
-
 export interface MapViewControlsProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
   /** コマンドレジストリ。メニューやキーボードと同じ経路でコマンドを実行する。 */

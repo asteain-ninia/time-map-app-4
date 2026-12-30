@@ -14,8 +14,8 @@ import {
   createLiveShapeEditBinding,
   createLiveMergeBinding,
   setConsistencyProcessGate,
-  rejectionOfThrow,
 } from './consistency-binding';
+import { rejectionOfThrow } from './rejection-of-throw';
 import {
   createLiveIntervalBinding,
   intervalEffectTime,
@@ -1836,7 +1836,6 @@ describe('wired 編集→削除 / Delete key deletes the active feature (bughunt
 const UI_OCEAN: UiSettings = {
   project: {
     ...DEFAULT_PROJECT_SETTINGS,
-    defaultPaletteTheme: 'ocean',
     customPalette: ['#112244', '#334466'],
   },
 };
@@ -1860,7 +1859,7 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     expect(first.status).toBe(PROCESS_STATUS.Committed);
     if (first.status === PROCESS_STATUS.Committed) root = first.state;
     // The add preserved uiSettings (guarded by apply-proposal's own regression).
-    expect(root.uiSettings.project.defaultPaletteTheme).toBe('ocean');
+    expect(root.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
 
     const b = squareLeaf('f-b', 'vb', 1, 1); // overlaps f-a → conflict + difference trim
     const proposal = createEditProposal(
@@ -1882,7 +1881,6 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     // the `{ histories, settings, baseMap }` literal). Red on the pre-fix code.
     const finalState = committed.command.execute(root).state;
     expect(finalState.uiSettings).toBeDefined();
-    expect(finalState.uiSettings.project.defaultPaletteTheme).toBe('ocean');
     expect(finalState.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
   });
 
@@ -1893,16 +1891,16 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(a.feature, a.vertices),
     });
-    expect(root.uiSettings.project.defaultPaletteTheme).toBe('ocean');
+    expect(root.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
 
     const cmd = createDeleteFeatureCommandForRoot(root, a.feature.id);
     expect(cmd).not.toBeNull();
     // THE FIX: the whole-state-swap finalState must not drop uiSettings. Red on pre-fix.
     const out = cmd!.execute(root);
     expect(out.state.uiSettings).toBeDefined();
-    expect(out.state.uiSettings.project.defaultPaletteTheme).toBe('ocean');
+    expect(out.state.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
     // Symmetric: undo restores the original root (uiSettings intact).
-    expect(cmd!.undo(out.state).state.uiSettings.project.defaultPaletteTheme).toBe('ocean');
+    expect(cmd!.undo(out.state).state.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
   });
 });
 

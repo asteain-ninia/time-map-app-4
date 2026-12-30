@@ -22,7 +22,6 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
     baseMapId: '',
     areaLabelOccupancyThreshold: 0.02,
     newAreaAutoColorDefault: true,
-    defaultPaletteTheme: 'default',
     customPalette: [],
     zoomMin: 1,
     zoomMax: 50,

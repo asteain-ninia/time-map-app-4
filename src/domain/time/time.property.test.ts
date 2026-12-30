@@ -7,16 +7,8 @@ import {
   timePointPairArb,
   timePointTripleArb,
 } from './arbitraries';
-import {
-  compare,
-  complete,
-  completeEquals,
-  denormalize,
-  duration,
-  isWithin,
-  normalize,
-  type Ordering,
-} from './index';
+import { compare, denormalize, duration, isWithin, normalize, type Ordering } from './normalized';
+import { complete, completeEquals } from './time-point';
 
 describe('property: round-trip invariance', () => {
   it('denormalize(normalize(x)) equals the completed x', () => {

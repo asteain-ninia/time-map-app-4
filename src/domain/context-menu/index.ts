@@ -13,28 +13,20 @@ export {
   MENU_TOOL_KIND,
   type MenuToolKind,
   FLOW_KIND,
-  type FlowKind,
-  type DispatchIntent,
   FEATURE_KIND,
-  type FeatureKind,
   type SharedVertexLookup,
   sharedLookupFromSet,
   type FeatureKindLookup,
   featureKindLookupFromMap,
   type AxisEmphasisLookup,
   NO_AXIS_EMPHASIS,
-  axisEmphasisLookupFromSet,
 } from './contracts';
 
 // Item kinds, Japanese labels, disable reasons, item value (FR-115, 教訓 5.19).
 export {
   MENU_ITEM_KIND,
   type MenuItemKind,
-  ITEM_FLOW,
-  MENU_ITEM_LABEL,
   DISABLE_REASON,
-  type DisableReason,
-  DISABLE_REASON_MESSAGE,
   type ContextMenuItem,
   enabledItem,
   disabledItem,
@@ -45,7 +37,6 @@ export {
   type MenuPosition,
   type ComposeInput,
   MENU_TARGET_KIND,
-  type MenuTarget,
   resolveMenuTarget,
   menuTargetFeatureId,
   NO_MENU,
@@ -56,14 +47,9 @@ export {
 
 // The pure dispatch (chosen item → flow intent) + blocked outcomes.
 export {
-  DISPATCH_BLOCKED_KIND,
-  type DispatchBlockedKind,
-  type DispatchBlocked,
-  type DispatchResult,
   isBlocked,
   dispatchMenuItem,
 } from './dispatch';
 
 // 押せない項目の理由の文 (FR-115).
 export { disableReasonMessage } from './messages';
-

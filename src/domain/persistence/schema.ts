@@ -29,6 +29,7 @@ import { MAX_COORDINATE_MAGNITUDE } from '../coordinate';
 import { quantizeScalar } from '../geometry/quantize';
 import { MAX_DETAIL_DOCUMENT_LENGTH } from '../feature';
 import { ORIGIN_KIND } from '../feature-origin';
+import { POINT_ICON, POINT_SIZE } from '../point-appearance';
 import { POLE_SIDE } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
@@ -136,10 +137,6 @@ export const colorInfoSchema = z
     // spec 行23-26 / AC1).
     selectedOpacity: opacitySchema,
     borderColor: z.string(),
-    // 使用パレット（テーマ名）— part of the persisted style attribute (FR-100 /
-    // U33 AC1). アプリは必ず書くが、実データの生成器（derle-map-visualizer）が
-    // 書かないので任意のまま。無ければ読み込みで既定のテーマにする（FR-109。B988）。
-    paletteTheme: z.string().optional(),
   })
   .strict();
 
@@ -295,6 +292,8 @@ export const pointFeatureSchema = z
     kind: z.literal('point'),
     ...featureCommon,
     vertexId: idSchema,
+    pointIcon: z.nativeEnum(POINT_ICON).optional(),
+    pointSize: z.nativeEnum(POINT_SIZE).optional(),
   })
   .strict();
 
@@ -616,7 +615,6 @@ export const uiProjectSettingsSchema = z
     baseMapId: z.string(),
     areaLabelOccupancyThreshold: finiteNumber,
     newAreaAutoColorDefault: z.boolean(),
-    defaultPaletteTheme: z.string(),
     customPalette: z.array(colorHexSchema),
     zoomMin: finiteNumber,
     zoomMax: finiteNumber,

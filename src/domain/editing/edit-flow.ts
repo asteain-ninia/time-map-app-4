@@ -26,7 +26,6 @@ import type { FeatureId, VertexId } from '../ids';
 import type { Feature } from '../feature';
 import type { Vertex } from '../vertex';
 import type { WorldCoordinate } from '../coordinate';
-import { coordinatesEqual } from '../coordinate';
 import { isWorldLatitude } from '../geo/latitude';
 import { introducedLongEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
 import { isPole } from '../world-ring/pole-corner';
@@ -114,7 +113,7 @@ export interface EdgeInsert {
   readonly vertexId: VertexId;
 }
 
-function buildSnapshot(input: BuildSnapshotInput): FeatureSnapshot {
+export function buildSnapshot(input: BuildSnapshotInput): FeatureSnapshot {
   const base: {
     feature?: Feature;
     vertices: readonly Vertex[];
@@ -470,7 +469,3 @@ export function runReleaseProcess<S>(
     ? process.runProcess(proposal)
     : startProcess(current, proposal, process.ports);
 }
-
-// --- small helper: build a snapshot value (factory, never bare literal) -------
-
-export { buildSnapshot, coordinatesEqual };

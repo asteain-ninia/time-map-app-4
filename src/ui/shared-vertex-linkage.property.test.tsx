@@ -40,7 +40,8 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type VertexStore } from '../domain/vertex';
 
-import { buildUnsharePlan, createIdGeneratorState } from './live-unshare';
+import { buildUnsharePlan } from './live-unshare';
+import { createIdGeneratorState } from '../domain/id-generator';
 import { ringHierarchyViolationsIntroduced, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 

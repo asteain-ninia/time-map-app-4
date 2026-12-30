@@ -19,12 +19,9 @@ import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
-import {
-  MERGE_STATUS,
-  mergeEndingTargets,
-  planMergeTargetFates,
-  toMergeEditProposal,
-} from '../../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
+import { mergeEndingTargets } from '../../domain/merge/proposal';
+import { planMergeTargetFates } from '../../domain/merge/later-anchors';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { existenceIndexOf, existenceIntervals, existingSliceAt } from '../../domain/hierarchy/existence';
 import { checkConsistency, projectsEqual, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';

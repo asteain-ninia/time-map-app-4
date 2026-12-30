@@ -53,16 +53,13 @@ import { keepRingIds, ringSizeX2, type PriorRing } from './ring-identity';
 // 既定名称 (基準 5 / FR-37) — single source of truth
 // ---------------------------------------------------------------------------
 
-/** The 直轄領 既定名称 suffix. Centralised so the rule lives in exactly one place. */
-export const DIRECT_DOMAIN_NAME_SUFFIX = MSG_DIRECT_DOMAIN_NAME_SUFFIX;
-
 /**
  * The 既定名称 of the 直轄領 末端地物 for an aggregate whose name is `originalName`:
  * 「`<元名> 直轄領`」(基準 5 / FR-37). Single 生成規約 — changing the原名 changes the
  * default in lock-step because there is no second copy of this rule.
  */
 export function defaultDirectDomainName(originalName: string): string {
-  return `${originalName}${DIRECT_DOMAIN_NAME_SUFFIX}`;
+  return `${originalName}${MSG_DIRECT_DOMAIN_NAME_SUFFIX}`;
 }
 
 /**

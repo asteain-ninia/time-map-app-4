@@ -43,7 +43,7 @@ import type { ControlMetrics, HeadingMetrics } from './control-metrics';
 
 // 見た目の点検の判定は `./control-metrics`（単体検査で確かめるため分けた）。spec はここから引く。
 export { controlProblems, MIN_CONTRAST } from './control-metrics';
-export type { ControlMetrics, HeadingMetrics } from './control-metrics';
+export type { ControlMetrics } from './control-metrics';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 

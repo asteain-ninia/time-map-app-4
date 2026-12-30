@@ -5,27 +5,13 @@
 // ウィジェットは UI 層が担当し、どちらもこれらを利用する（依存方向は internal → domain）。
 
 export {
-  EQUIRECTANGULAR_ASPECT,
-  ASPECT_TOLERANCE,
-  MAX_CORRECTABLE_ASPECT_FACTOR,
   MAX_IMAGE_DIMENSION_PX,
-  MIN_IMAGE_DIMENSION_PX,
   MAX_BASE_MAP_IMAGE_BYTES,
-  MAX_BASE_MAP_IMAGE_PIXELS,
   fitsBaseMapPixelLimit,
-  type ValidatedImageDescriptor,
-  IMAGE_VALIDATION_ERROR,
-  type ImageValidationError,
-  type ImageValidation,
   validateImageDescriptor,
-  aspectRatio,
-  isFormatAdequate,
   type CorrectedDimensions,
-  correctedDimensions,
   BASEMAP_OUTCOME,
   BASEMAP_FALLBACK_REASON,
-  type BasemapFallbackReason,
-  type BasemapDecision,
   decideBasemapReplacement,
 } from './format';
 
@@ -34,7 +20,6 @@ export {
   type EquirectangularMeta,
   FULL_WORLD_META,
   DISPLAYED_BASEMAP,
-  type DisplayedBasemapKind,
   type ResolvedBasemap,
   resolveDisplayedBasemap,
 } from './preset';
@@ -42,8 +27,6 @@ export {
 export {
   GRID_SPACINGS_DEG,
   type GridSpacingDeg,
-  DEFAULT_GRID_SPACING_DEG,
-  isGridSpacing,
   coerceGridSpacing,
   GRID_EMPHASIS,
   type GridEmphasis,
@@ -58,14 +41,10 @@ export {
 } from './grid';
 
 export {
-  SHIFT_PX_PER_UNIT,
-  shiftToLonDelta,
   applyLongitudeShift,
   CENTER_LON_PRESET,
   type CenterLonPreset,
-  CENTER_LON_PRESET_VALUE,
   centerLonForPreset,
   parseAbsoluteCenterLon,
-  representativeCenterLon,
   formatCenterLonDisplay,
 } from './longitude-shift';

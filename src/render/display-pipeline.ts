@@ -38,7 +38,7 @@ import {
   type ResolvedDisplayShapes,
 } from '../domain/display';
 import type { Forest } from '../domain/hierarchy/forest';
-import { derivedDepths, isDepthUndefined } from '../domain/hierarchy';
+import { derivedDepths, isDepthUndefined } from '../domain/hierarchy/depth';
 import type { FeatureId } from '../domain/ids';
 import type { VertexStore } from '../domain/vertex';
 

@@ -10,13 +10,12 @@ import {
 } from './session';
 import {
   CONFIRM_STATUS,
-  MAX_EDGE_LON_SPAN_DEG,
   SHAPE_REJECT,
   confirmShape,
   draftCoordinates,
   isClosedTool,
-  longEdgeStartIndexes,
 } from './shape-draft';
+import { MAX_EDGE_LON_SPAN_DEG, longEdgeStartIndexes } from '../geo/long-edge';
 
 const C = (lon: number, lat: number) => ({ lon, lat });
 

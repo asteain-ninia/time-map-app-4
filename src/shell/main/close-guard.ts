@@ -44,11 +44,6 @@ export type CloseDecision = (typeof CLOSE_DECISION)[keyof typeof CLOSE_DECISION]
  */
 export const CLOSE_GUARD_ACK_TIMEOUT_MS = 2_000;
 
-/**
- * ログ文言（診断ログに出る単一の真実源）。表は `close-guard-log.ts` に置き、画面には表示しない。
- */
-export { CLOSE_GUARD_LOG };
-
 /** タイマーハンドル。Node の Timeout とテストの数値の両方を受け入れる。 */
 export type CloseGuardTimer = unknown;
 
