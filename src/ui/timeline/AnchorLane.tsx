@@ -29,6 +29,7 @@ import {
   fitLaneLabels,
   laneDenseAction,
   laneLabelSlots,
+  laneTimeAtPixel,
   laneHitTest,
   runSegments,
   yearAtPixel,
@@ -37,6 +38,7 @@ import {
   type AnchorLaneSource,
   type LaneLabel,
 } from '../time/anchor-lane';
+import { railTicks } from '../time/rail-ticks';
 import { useDismissable } from '../shell/use-dismissable';
 import type { TimeBarView } from '../time/timebar';
 
@@ -68,12 +70,16 @@ export interface AnchorLaneProps {
   readonly names: readonly string[];
   readonly view: TimeBarView;
   readonly calendar: Calendar;
+  /** 目盛りの目標本数（RailTicks と同じ値）。 */
+  readonly targetTicks?: number;
   /** 選んでいる地物があるか（無いときは淡い 1 行を出す）。 */
   readonly hasSelection: boolean;
   /** 歴史の節目が時間軸の左端にしかないときの、その時点（設計書 §H.4 の空状態）。ほかでは null。 */
   readonly onlyOrigin: TimePoint | null;
   /** その年へ移動する。 */
   readonly onJumpTo: (time: TimePoint) => void;
+  /** 空の帯へ移る。押した時期が窓の端の途中なら移動の続きでその時期の始めを表示する。 */
+  readonly onJumpToEmpty?: (time: TimePoint) => void;
   /** 表示範囲を差し替える（1 段拡大）。 */
   readonly onView: (next: TimeBarView) => void;
   /** 当たり判定にかかった時間を控える（観測）。 */
@@ -149,9 +155,11 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
     names,
     view,
     calendar,
+    targetTicks = 10,
     hasSelection,
     onlyOrigin,
     onJumpTo,
+    onJumpToEmpty = onJumpTo,
     onView,
     onHitTestMs,
     onLaneHeight,
@@ -338,8 +346,9 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
       onHitTestMs(performance.now() - started);
 
       if (hit.kind === LANE_HIT.None) {
-        // 何も無いところを押したら「その年へ移動」（中身 4: レールのクリック）。
-        onJumpTo(yearAtPixel(px, view, calendar));
+        // 空の帯は表示している目盛りの粒度で移動する（B1058）。印の動きは従来どおり。
+        const unit = railTicks(view, calendar, targetTicks)[0]?.unit ?? 'year';
+        onJumpToEmpty(laneTimeAtPixel(px, view, calendar, unit));
         return;
       }
       if (hit.kind === LANE_HIT.Single) {
@@ -362,7 +371,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
         nearLabel: near === undefined ? '' : formatTimePoint(near.start),
       });
     },
-    [source, view, entries, calendar, onJumpTo, onView, onHitTestMs],
+    [source, view, entries, calendar, targetTicks, onJumpTo, onJumpToEmpty, onView, onHitTestMs],
   );
 
   const handleContextMenu = useCallback(
