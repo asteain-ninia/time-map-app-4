@@ -35,8 +35,6 @@ describe('merge candidate builders: unnamed-face display label', () => {
     const parent = namedLeaf('P', '   '); // present-but-blank
     const cands = allowedMergeParentCandidates([target, parent], [asFeatureId('T')]);
     const p = cands.find((c) => c.featureId === asFeatureId('P'));
-    expect(p).toBeDefined();
-    expect(p?.displayName.trim().length).toBeGreaterThan(0);
     expect(p?.displayName).toBe('P');
   });
 
@@ -44,7 +42,6 @@ describe('merge candidate builders: unnamed-face display label', () => {
     const unnamed = namedLeaf('U', '');
     const cands = propertyInheritCandidates([unnamed], [asFeatureId('U')]);
     expect(cands).toHaveLength(1);
-    expect(cands[0]?.displayName.trim().length).toBeGreaterThan(0);
     expect(cands[0]?.displayName).toBe('U');
   });
 });

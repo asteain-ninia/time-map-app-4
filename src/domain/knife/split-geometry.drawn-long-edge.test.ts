@@ -5,10 +5,10 @@ import { describe, expect, it } from 'vitest';
 import type { LeafFeature } from '../feature';
 import { drawn, leaf, store, territory } from '../ring-edit/fixtures';
 import type { VertexStore } from '../vertex';
+import { box, country, type Point } from './fixtures';
 import { createClosedKnifeLine, createOpenKnifeLine } from './knife-line';
 import { checkSplittable, SPLIT_CHECK_STATUS, SPLIT_REJECT, type SplitCheckResult } from './split-geometry';
 
-type Point = readonly [number, number];
 interface Target {
   readonly feature: LeafFeature;
   readonly vertices: VertexStore;
@@ -84,17 +84,12 @@ describe('打った 2 点の経度の差が 180 度を超える分断線', () =>
 
   describe('離れた島を持つ、日付変更線をまたぐ狭い国', () => {
     const MAINLAND: readonly Point[] = [[170, -20], [-170, -20], [-170, 20], [170, 20]];
-    const box = (west: number, east: number, south: number, north: number): readonly Point[] =>
-      [[west, south], [east, south], [east, north], [west, north]];
     const NORTH_ISLAND = box(-10, -2, 40, 50);
-    const country = (...pieces: readonly (readonly Point[])[]): Target => ({
-      vertices: store(...pieces.flatMap((p, i) => p.map(([lon, lat], j): [string, number, number] => [`${i}-${j}`, lon, lat]))),
-      feature: leaf('F', pieces.map((p, i) => territory(`T${i}`, p.map((_, j) => `${i}-${j}`)))),
-    });
+    const lands = (...pieces: readonly (readonly Point[])[]): Target => country(...pieces.map((points) => ({ points })));
 
     describe.each<[string, Target]>([
-      ['本土が先', country(MAINLAND, NORTH_ISLAND)],
-      ['島が先', country(box(2, 10, 40, 50), MAINLAND)],
+      ['本土が先', lands(MAINLAND, NORTH_ISLAND)],
+      ['島が先', lands(box(2, 10, 40, 50), MAINLAND)],
     ])('%s', (_order, target) => {
       it.each<[string, (line: readonly Point[]) => SplitCheckResult, readonly Point[]]>([
         ['本土の中に閉じた線', (l) => closed(target, l), [[176, -5], [184, -5], [184, 5], [176, 5]]],
@@ -109,8 +104,8 @@ describe('打った 2 点の経度の差が 180 度を超える分断線', () =>
 
     const LINE = [[176, -5], [184, -5], [184, 5], [176, 5]] as const;
     it.each<[string, Target]>([
-      ['広いほうの辺が島を通る', country(MAINLAND, box(-10, -2, -8, 0))],
-      ['広いほうの範囲が島を丸ごと囲む', country(MAINLAND, box(-10, -2, -3, 3))],
+      ['広いほうの辺が島を通る', lands(MAINLAND, box(-10, -2, -8, 0))],
+      ['広いほうの範囲が島を丸ごと囲む', lands(MAINLAND, box(-10, -2, -3, 3))],
     ])('短いほうだけを切る: %s', (_name, target) => {
       const split = closed(target, splitAtMapEdges(LINE));
       expect(split.status).toBe(SPLIT_CHECK_STATUS.Splittable);
@@ -119,7 +114,7 @@ describe('打った 2 点の経度の差が 180 度を超える分断線', () =>
 
     it('世界を一周して閉じる線は断る', () => {
       const line: readonly Point[] = [[176, -5], [184, -5], [260, -8], [360, -8], [460, -8], [535, 5]];
-      expect(closed(country(MAINLAND, NORTH_ISLAND), line)).toMatchObject(LONG_EDGE);
+      expect(closed(lands(MAINLAND, NORTH_ISLAND), line)).toMatchObject(LONG_EDGE);
     });
   });
 });

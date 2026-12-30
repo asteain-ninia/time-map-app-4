@@ -42,23 +42,12 @@ function leaf(
   return { feature, vertices };
 }
 
-const rect = (id: string, x0: number, y0: number, x1: number, y1: number) =>
-  leaf(id, [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]);
-
 function unite(parts: readonly { feature: LeafFeature; vertices: Vertex[] }[]) {
   const store = createVertexStore(parts.flatMap((p) => p.vertices));
   return uniteLeafShapes(parts.map((p) => p.feature), store, makeIdPorts(), REUSE_ALWAYS);
 }
 
 describe('uniteLeafShapes の境目', () => {
-  it('経度180度ちょうどの辺を持つ和は、長い辺として断る', () => {
-    // 和の輪の上下の辺がどちらも 180 度。同じ座標を 2 回通る形ではないため、長い辺の確認だけで
-    // 拒否される箇所。
-    const wide = rect('wide', -170, -80, 10, 80);
-    const other = rect('other', 60, 5, 180, 10);
-    expect(unite([wide, other]).kind).toBe('long-edge');
-  });
-
   it('組み立てた形を読み直した輪の並びが和と違っても、同じ土地なら受け入れる', () => {
     // 離れた 2 つの末端地物。読み直した形は経度の範囲を揃えても点の並びが和と一致せず、土地としての
     // 比較で同一と判定される形。

@@ -5,58 +5,21 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchorEntry } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
-import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
-import { createLeafFeature, type Feature } from '../feature';
-import { asRingId, asVertexId } from '../ids';
+import { aggregate, fid, leafTile } from '../deletion/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
-import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
-import { createVertex, type Vertex } from '../vertex';
 
+import { own } from './fixtures';
 import { moveMergeRecords, planMergeParentChanges } from './moved-records';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 
-/** 自分の系列にだけ錨を持つ記録。`[始まり, 地物, 頂点, 終わり?]`。 */
-function own(
-  id: string,
-  records: ReadonlyArray<readonly [number, Feature, readonly Vertex[], number?]>,
-): FeatureHistory {
-  return {
-    featureId: fid(id),
-    series: {
-      entries: records.map(([start, feature, vertices, end]) =>
-        createAnchorEntry(
-          anchorOf(`anc-${id}-${String(start)}`, [feature], vertices),
-          Y(start),
-          end === undefined ? null : Y(end),
-        ),
-      ),
-    },
-  };
-}
-
 /** `parent` の直轄領の末端地物（左下 `(x, 0)` の 10 度角）。 */
 function directDomainLeaf(id: string, parent: string, x: number) {
-  const vertices = [
-    [x, 0],
-    [x + 10, 0],
-    [x + 10, 10],
-    [x, 10],
-  ].map(([lon, lat], i) => createVertex(asVertexId(`v-${id}-${String(i)}`), createCoordinate(lon!, lat!)));
-  const feature = createLeafFeature(
-    fid(id),
-    createBasicAttributes(id, 0, 1),
-    createColorInfo(true, '#000000', '#000000', '#000000'),
-    createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
-    { parentId: fid(parent), directDomain: true },
-  );
-  return { feature, vertices };
+  const { feature, vertices } = leafTile(id, x, 0, 10, 10, parent);
+  return { feature: { ...feature, directDomain: true as const }, vertices };
 }
 
 const yearsOf = (histories: readonly FeatureHistory[], id: string) =>

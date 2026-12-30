@@ -7,10 +7,10 @@ import { describe, expect, it } from 'vitest';
 import { parentNone } from '../affiliation/decision';
 import { aggregate, fid, leafTile } from '../deletion/fixtures';
 import type { Feature, LeafFeature } from '../feature';
-import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createVertexStore, type Vertex } from '../vertex';
 
 import { PROPERTY_DECISION } from './decision';
+import { makeIdPorts } from './fixtures';
 import { MSG_MERGE_LONG_EDGE } from './messages';
 import { buildMergeProposal, MERGE_STATUS } from './proposal';
 
@@ -24,18 +24,13 @@ const asDirect = (drawn: Drawn): Drawn => {
 };
 
 function merge(drawn: readonly Drawn[], targetIds: readonly string[]) {
-  let n = 0;
   return buildMergeProposal({
     features: drawn.map((d) => d.feature),
     vertices: createVertexStore(drawn.flatMap((d) => [...d.vertices])),
     targetIds: targetIds.map(fid),
     parentDecision: parentNone,
     propertyDecision: { kind: PROPERTY_DECISION.Inherit, sourceId: fid(targetIds[0]!) },
-    ids: {
-      nextFeatureId: () => asFeatureId(`f${String((n += 1))}`),
-      nextVertexId: () => asVertexId(`v${String((n += 1))}`),
-      nextRingId: () => asRingId(`r${String((n += 1))}`),
-    },
+    ids: makeIdPorts(),
   });
 }
 
@@ -64,7 +59,7 @@ describe('結合した国の直轄領 1 つに合わせる形を作れない結�
     ];
     const made = merge(drawn, ['A', 'B直']);
     if (made.status !== MERGE_STATUS.Proposal) throw new Error(made.message);
-    expect(made.proposal.createdIds).toEqual(['f1']);
+    expect(made.proposal.createdIds).toEqual(['m-f0']);
     expect([...made.proposal.nextVertices.byId.keys()].filter((id) => String(id).includes('trial'))).toEqual([]);
   });
 });

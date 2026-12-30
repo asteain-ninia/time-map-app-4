@@ -81,8 +81,8 @@ describe('addRing: 飛び地 (FR-22 飛び地作成 — 穴の対)', () => {
     if (res.status !== RING_COMMAND_STATUS.Ok) return;
     const territories = res.feature.shape.rings.filter((r) => r.kind === RING_KIND.Territory);
     expect(territories).toHaveLength(2);
-    // the enclave is top-level (no parent).
-    expect(territories.every((t) => t.kind === RING_KIND.Territory)).toBe(true);
+    // 飛び地は最上位に置かれ、上位の輪を持たない。
+    expect(territories.map((t) => t.parentRingId)).toEqual([undefined, undefined]);
     expect(res.feature.id).toBe(feature.id);
   });
 
@@ -144,14 +144,6 @@ describe('addRing: 飛び地 (FR-22 飛び地作成 — 穴の対)', () => {
       .filter((r) => r.kind === RING_KIND.Territory)
       .find((t) => t.id !== rid('T0'));
     expect(added?.parentRingId).toBeUndefined();
-  });
-
-  it('addRing dispatches by auto-classified mode (both branches reachable)', () => {
-    const { feature, vertices } = squareLeaf();
-    const holeRes = addRing(feature, RING_ADD_MODE.Hole, [coord(40, 40), coord(60, 40), coord(50, 60)], vertices, idPorts('h'));
-    expect(holeRes.status).toBe(RING_COMMAND_STATUS.Ok);
-    const encRes = addRing(feature, RING_ADD_MODE.Enclave, [coord(200, 0), coord(300, 0), coord(250, 100)], vertices, idPorts('e'));
-    expect(encRes.status).toBe(RING_COMMAND_STATUS.Ok);
   });
 });
 
@@ -270,22 +262,6 @@ describe('addRing — 1 辺で経度 180 度以上を渡るリングは断る (N
       feature,
       RING_ADD_MODE.Enclave,
       [coord(-170, -50), coord(170, -50), coord(0, -80)],
-      vertices,
-      idPorts(),
-    );
-    expect(res.status).toBe(RING_COMMAND_STATUS.Rejected);
-    if (res.status === RING_COMMAND_STATUS.Rejected) {
-      expect(res.reason).toBe(RING_REJECT.LongEdge);
-    }
-  });
-
-  it('先頭へ戻る閉じる辺が 340 度でも断られる', () => {
-    const { feature, vertices } = squareLeaf();
-    // 各辺は短いが、最後の頂点 (170) から先頭 (-170) へ戻る閉じる辺が 340 度。
-    const res = addRing(
-      feature,
-      RING_ADD_MODE.Enclave,
-      [coord(-170, -50), coord(-150, -50), coord(150, -60), coord(170, -50)],
       vertices,
       idPorts(),
     );

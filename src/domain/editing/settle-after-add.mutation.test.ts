@@ -45,17 +45,8 @@ function leaf(
   opts: { readonly parent?: string; readonly directDomain?: boolean } = {},
 ): { feature: LeafFeature; vertices: Vertex[] } {
   const vertices = verts(points);
-  const feature = createLeafFeature(
-    F(id),
-    attrs(id),
-    COLOR,
-    createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
-    {
-      ...(opts.parent === undefined ? {} : { parentId: F(opts.parent) }),
-      ...(opts.directDomain === true ? { directDomain: true as const } : {}),
-    },
-  );
-  return { feature, vertices };
+  const ring = createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id));
+  return { feature: leafRings(id, [ring], vertices, opts).feature, vertices };
 }
 function leafRings(
   id: string,
@@ -313,8 +304,7 @@ describe('足した面の形が変わる年で直轄領を割る', () => {
 describe('直轄領の錨が集約地物の記録の年は触らない', () => {
   it('直轄領の系列に集約地物の記録が混ざっていても落ちない', () => {
     const root = project([
-      hist('P', [bare(1000, [agg('P')])]),
-      hist('H', [rec(1000, [leaf('H', [['h0', 0, 0], ['h1', 10, 0], ['h2', 10, 10], ['h3', 0, 10]], { parent: 'P' })])]),
+      ...country().slice(0, 2),
       hist('D', [
         rec(1000, [
           leaf('D', [['d0', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['d3', 10, 10]], { parent: 'P', directDomain: true }),
@@ -332,8 +322,7 @@ describe('直轄領の錨にほかの地物が載っているとき', () => {
   it('ほかの地物の形は書き換えず、直轄領だけを削る', () => {
     const sibling = leaf('S', [['s0', 30, 0], ['s1', 35, 0], ['s2', 35, 5], ['s3', 30, 5]]);
     const root = project([
-      hist('P', [bare(1000, [agg('P')])]),
-      hist('H', [rec(1000, [leaf('H', [['h0', 0, 0], ['h1', 10, 0], ['h2', 10, 10], ['h3', 0, 10]], { parent: 'P' })])]),
+      ...country().slice(0, 2),
       hist('D', [
         rec(1000, [
           leaf('D', [['d0', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['d3', 10, 10]], { parent: 'P', directDomain: true }),
@@ -368,8 +357,7 @@ describe('形が解けない足した面と、直轄領の錨の写し', () => {
 
   it('直轄領の錨に集約地物の写しが載っていても落ちない', () => {
     const root = project([
-      hist('P', [bare(1000, [agg('P')])]),
-      hist('H', [rec(1000, [leaf('H', [['h0', 0, 0], ['h1', 10, 0], ['h2', 10, 10], ['h3', 0, 10]], { parent: 'P' })])]),
+      ...country().slice(0, 2),
       hist('D', [
         rec(1000, [
           leaf('D', [['d0', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['d3', 10, 10]], { parent: 'P', directDomain: true }),
