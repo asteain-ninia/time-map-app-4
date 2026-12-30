@@ -140,6 +140,7 @@ export const APP_STRINGS = {
   sidebarAriaLabel: '右サイドバー',
   /** 右パネルの 2 区画の仕切り（増分 4。掴んで上下に動かせる）。 */
   sidebarSplitterAriaLabel: '地物一覧と「選んだ地物」の境界',
+  sidebarSplitterResetHint: 'ダブルクリックまたは Enter で境界を既定の位置に戻す',
   toolbarAriaLabel: 'ツールバー',
   menubarAriaLabel: 'メニューバー',
   statusbarAriaLabel: 'ステータスバー',
