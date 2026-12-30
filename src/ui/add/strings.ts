@@ -63,7 +63,7 @@ export const ADD_STRINGS = {
   /** 面を描き始める前（頂点 0 個）の案内。 */
   nextStepFaceEmpty: '地図をクリックして頂点を配置します',
   /** 面をまだ閉じられないときの案内。`n` は足りない点の数。1 行に収まる長さにする。 */
-  nextStepFaceMore: (n: number): string => `あと ${String(n)} 点置くか、一周の輪郭で閉じる`,
+  nextStepFaceMore: (n: number): string => `あと ${String(n)} 点か一周の輪郭で閉じる`,
   nextStepLine: 'Enter キーで確定します',
   /** 線がまだ確定できない（頂点 1 個）ときの案内。`n` は足りない数。 */
   nextStepLineMore: (n: number): string => `あと ${String(n)} 点で確定できます`,

@@ -38,7 +38,7 @@ export const HANDLE_CAP_STRINGS = {
    * ［拡大］を勧めることになる。
    */
   reasonAtMaxZoom: (counted: string, cap: string): string =>
-    `頂点が ${counted} あり、上限 ${cap} のため頂点の印を表示していません。これ以上は拡大できません。`,
+    `頂点が ${counted} あり、上限 ${cap} のため頂点の印を表示していません。これ以上拡大できません。`,
   zoom: '拡大',
 } as const;
 
