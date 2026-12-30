@@ -19,6 +19,7 @@ import type { Calendar } from '../time/calendar';
 import { compare, duration, durationNormalized, normalize, type Normalized } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { colorWriteSpans } from './recolor-at-time';
+import { countryColorPeriodNeighbors, hasHistoricalCountryRecords } from './country-color-period-neighbors';
 
 export interface ColorPeriodOptions {
   /** 後の年の歴史の錨にも同じ色を書く地物（{@link colorWriteSpans}）。 */
@@ -81,6 +82,7 @@ export function colorPeriodNeighbors(
   calendar: Calendar,
   options: ColorPeriodOptions = {},
 ): ReadonlyMap<FeatureId, readonly PeriodNeighbor[]> {
+  if (hasHistoricalCountryRecords(histories)) return countryColorPeriodNeighbors(histories, ids, anchorTime, calendar, options);
   const out = new Map<FeatureId, readonly PeriodNeighbor[]>();
   for (const [id, found] of findPeriodNeighbors(histories, ids, anchorTime, calendar, options)) {
     const neighbors: PeriodNeighbor[] = [];

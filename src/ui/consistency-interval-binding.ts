@@ -22,6 +22,7 @@ import { createCommandResult, type CommandResult } from '../domain/command/resul
 import type { AnchorId, DomainId, FeatureId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { createAnchorSnapshot } from '../domain/anchor';
+import { colorInfoEqual } from '../domain/attributes';
 import {
   changeStart,
   deleteAnchor,
@@ -317,9 +318,30 @@ function editIntervalState(
       : shared.snapMarks === root.snapMarks || shared.snapMarks === undefined
         ? { ...root, histories: shared.histories }
         : { ...root, histories: shared.histories, snapMarks: shared.snapMarks };
+  const finalState = intent.op === ANCHOR_INTERVAL_OP.Delete ? pruneSelectionRenames(written) : written;
+  // B257/B587: 下位領域のため集約地物の錨が再生成される場合に限り、自動配色まで確定と同じ試しをする。
+  // 国境の塗り分けで付いた色の違いだけでは、削除しても同じ内容が再生成されることがある。
+  // 色を無視して比べるのではなく、実際の再配色後の全記録が一致する場合だけ断る。
+  if (intent.op === ANCHOR_INTERVAL_OP.Delete) {
+    const deleted = root.histories.find((h) => h.featureId === intent.featureId)
+      ?.series.entries.find((e) => e.anchor.id === intent.anchorId);
+    const previous = deleted?.anchor.snapshot.features.find((f) => f.id === intent.featureId);
+    if (deleted !== undefined && previous?.kind === FEATURE_KIND.Aggregate && previous.color.autoColorEnabled) {
+      const rebuilt = finalState.histories.find((h) => h.featureId === intent.featureId)?.series.entries
+        .find((e) => compareTime(e.start, deleted.start, calendar) === 0)?.anchor.snapshot.features
+        .find((f) => f.id === intent.featureId);
+      if (rebuilt?.kind === FEATURE_KIND.Aggregate && rebuilt.color.autoColorEnabled &&
+          !colorInfoEqual(previous.color, rebuilt.color)) {
+        const trial = maybeComposeAutoRecolor(
+          intervalSwapCommand(root, finalState, [intent.featureId]), root, deleted.start,
+        ).execute(root).state;
+        if (sameRecords(root, trial, true)) return { ok: false, reason: { code: 'deleteChangesNothing', at: deleted.start } };
+      }
+    }
+  }
   return {
     ok: true,
-    finalState: intent.op === ANCHOR_INTERVAL_OP.Delete ? pruneSelectionRenames(written) : written,
+    finalState,
     movedState,
     touched: [intent.featureId, ...edited.promoted, ...edited.restored.map((r) => r.featureId), ...edited.landRewritten],
     promoted: edited.promoted,
