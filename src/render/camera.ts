@@ -23,6 +23,8 @@
 //   ここでは渡された範囲を適用するだけであり、指定がない場合は FR-10 の暫定既定値（最小 1× 〜 最大
 //   50×）を使う。
 
+import { clampWorldLat } from '../domain/geo/latitude';
+
 /**
  * カメラ変換の入力。連続した経度の中心経度（FR-07）、中心緯度、ズーム（1 度あたりの CSS px）を
  * 持つ。U16 のセッション側 `Camera` は項目がこれより多く、そのまま渡せる。
@@ -131,19 +133,6 @@ export function clampZoom(zoom: number, range: ZoomRange = DEFAULT_ZOOM_RANGE): 
   if (zoom > safeMax) return safeMax;
   return zoom;
 }
-
-/**
- * 両端を含む緯度範囲。世界は -90°（南極）から +90°（北極）までである。
- *
- * 定義はドメインの `geo/latitude.ts` の 1 か所だけに置き、ここは再輸出とする。
- * 同じ ±90 を 2 か所に書くと、片方だけ直したときにカメラは止まるのに頂点は置けるような食い違いが
- * 起きる（教訓 5.29）。
- */
-export {
-  WORLD_LAT_MIN_DEG,
-  WORLD_LAT_MAX_DEG,
-} from '../domain/geo/latitude';
-import { clampWorldLat } from '../domain/geo/latitude';
 
 /**
  * カメラ中心の緯度を物理的な範囲 [-90, +90] に制限する純粋関数。

@@ -10,12 +10,7 @@
 
 export {
   DELETE_REJECT,
-  type DeleteRejectKind,
   DELETE_VERDICT,
-  type DeleteVerdict,
-  childRefsInAnchor,
-  isReferencedInAnyYear,
-  judgeDeletion,
 } from './eligibility';
 
 export {
@@ -26,17 +21,11 @@ export {
 export {
   REMAINING_SIDE,
   type RemainingSide,
-  type PartlyRemovedAggregate,
   type DeletionCascade,
   deletionCascadeBetween,
 } from './cascade';
 
-export {
-  type StartSlice,
-  type HistoryDeletionOutcome,
-  existingSlicesAtStarts,
-  deleteFeatureFromHistories,
-} from './bundle';
+export { deleteFeatureFromHistories } from './bundle';
 
 export {
   MSG_DELETE_CONFIRM_TITLE,

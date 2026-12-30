@@ -21,11 +21,8 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
 
-import {
-  PARTICIPANT_NAME_STRINGS,
-  createdAtOf,
-  participantDisplayName,
-} from './participant-name';
+import { createdAtOf, participantDisplayName } from './participant-name';
+import { PARTICIPANT_NAME_STRINGS } from './strings';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');

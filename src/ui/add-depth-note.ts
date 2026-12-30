@@ -1,6 +1,6 @@
 // B589: 追加した下位領域を選んでいる間だけ見えるとき、保存の結果に深さの知らせを続ける。
 import { FEATURE_KIND } from '../domain/feature';
-import { derivedDepths, isDepthUndefined } from '../domain/hierarchy';
+import { derivedDepths, isDepthUndefined } from '../domain/hierarchy/depth';
 import type { FeatureId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/serialize';
 import type { TimePoint } from '../domain/time/time-point';

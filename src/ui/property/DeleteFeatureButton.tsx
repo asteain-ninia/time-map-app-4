@@ -27,13 +27,6 @@ import { DeleteConfirmDialog } from './DeleteConfirmDialog';
 import type { DeleteImpactView } from './delete-impact';
 import { PROPERTY_STRINGS } from './messages';
 
-/**
- * ボタンの文言（増分 7 の中身 5）。**「地物を削除」から言い換えた**。素性欄に「この年で終了する」
- * （入口 A）が別に設けられたため、このボタンの動作を明示しないと 2 つを見分けられない（設計書 §A.3
- * の 2 経路）。
- */
-export const DELETE_BUTTON_LABEL = PROPERTY_STRINGS.deleteAllYearsLabel;
-
 export interface DeleteFeatureButtonProps {
   /**
    * The delete target (the feature the panel shows). The button is enabled
@@ -140,11 +133,12 @@ export function DeleteFeatureButton(props: DeleteFeatureButtonProps): JSX.Elemen
     <div className="delete-feature" data-testid="delete-feature">
       <button
         type="button"
-        aria-label={DELETE_BUTTON_LABEL}
+        aria-label={PROPERTY_STRINGS.deleteAllYearsLabel}
         disabled={!enabled}
         onClick={openConfirm}
       >
-        {DELETE_BUTTON_LABEL}
+        {/* 「この年で終了する」と見分けられるよう、「地物を削除」とは書かない。 */}
+        {PROPERTY_STRINGS.deleteAllYearsLabel}
       </button>
 
       {confirming && impact !== null ? (

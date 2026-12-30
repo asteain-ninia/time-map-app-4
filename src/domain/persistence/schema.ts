@@ -29,6 +29,7 @@ import { MAX_COORDINATE_MAGNITUDE } from '../coordinate';
 import { quantizeScalar } from '../geometry/quantize';
 import { MAX_DETAIL_DOCUMENT_LENGTH } from '../feature';
 import { ORIGIN_KIND } from '../feature-origin';
+import { POINT_ICON, POINT_SIZE } from '../point-appearance';
 import { POLE_SIDE } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
@@ -295,6 +296,8 @@ export const pointFeatureSchema = z
     kind: z.literal('point'),
     ...featureCommon,
     vertexId: idSchema,
+    pointIcon: z.nativeEnum(POINT_ICON).optional(),
+    pointSize: z.nativeEnum(POINT_SIZE).optional(),
   })
   .strict();
 

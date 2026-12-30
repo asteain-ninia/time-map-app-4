@@ -636,5 +636,3 @@ function mintRingVertices(
   });
   return { vertices, reusedVertices, vertexIds };
 }
-
-export { classifyFirstClick };

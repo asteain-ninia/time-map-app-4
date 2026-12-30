@@ -20,11 +20,11 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import {
+  type Feature,
   MAX_DETAIL_DOCUMENT_LENGTH,
   createPointFeature,
   withDetailDocument,
-} from '../../domain/index';
-import type { Feature } from '../../domain/feature';
+} from '../../domain/feature';
 import { asFeatureId, asVertexId } from '../../domain/ids';
 
 import { DetailDocumentSection } from './DetailDocumentSection';

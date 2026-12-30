@@ -7,48 +7,18 @@
 // 自動配色と手動配色のスタイル変更可否規則（教訓 5.13）。
 // 描画・UI・シェル層への依存は持たない（依存方向はドメイン層へ内向き）。
 
-export {
-  type Hsl,
-  parseHex,
-  rgbToHex,
-  rgbToHsl,
-  hslToRgb,
-  deriveSelectedColor,
-  deriveColor,
-  SELECTION_LIGHTEN_STEP,
-  SELECTION_SATURATE_STEP,
-  DERIVE_HUE_STEP_DEG,
-  DERIVE_LIGHTNESS_STEP,
-  DERIVE_SATURATION_STEP,
-} from './color-math';
+export { deriveSelectedColor } from './color-math';
 
 export {
   type PaletteThemeId,
   type Palette,
-  DEFAULT_PALETTE_THEME,
   DEFAULT_BASE_COLORS,
   DEFAULT_PALETTE,
   createPalette,
-  baseColorCount,
   colorAtIndex,
 } from './palette';
 
-export {
-  type AdjacencyEdge,
-  type AdjacencyGraph,
-  buildAdjacencyGraph,
-  neighborsOf,
-  adjacencySignature,
-} from './adjacency';
-
-export { buildAdjacencyFromLeaves } from './adjacency-from-features';
-
-export {
-  type FeatureColorPlan,
-  type ColorPlan,
-  type PeriodNeighbor,
-  computeColorPlan,
-} from './auto-color';
+export { computeColorPlan } from './auto-color';
 
 export {
   colorValuesEditable,
@@ -56,7 +26,6 @@ export {
   paletteSelectable,
   autoColorToggleable,
   manualColorsOnDisable,
-  applyAutoColors,
 } from './style-permission';
 
 export {
@@ -65,7 +34,6 @@ export {
   type PeriodRange,
   type AdjacencyTransition,
   type PaletteTransition,
-  RECOLOR_COMMAND_KIND,
   RECOLOR_COMMAND_LABEL,
   composeWithRecolor,
 } from './recolor-command';

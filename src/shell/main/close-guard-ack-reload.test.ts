@@ -6,11 +6,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   CLOSE_DECISION,
-  CLOSE_GUARD_LOG,
   createCloseGuardHub,
   type CloseGuardEnv,
   type CloseGuardWindowPorts,
 } from './close-guard';
+import { CLOSE_GUARD_LOG } from './close-guard-log';
 
 function wired(newRequestId: () => string) {
   const sent: string[] = [];

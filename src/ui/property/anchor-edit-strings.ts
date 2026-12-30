@@ -22,6 +22,8 @@ export const ANCHOR_EDIT_STRINGS = {
     shape: '形',
     parent: '上位領域',
     color: '色',
+    pointIcon: 'アイコン',
+    pointSize: '大きさ',
     referenceName: '参照名',
     detailDocument: '作業メモ',
   },

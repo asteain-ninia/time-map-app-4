@@ -31,6 +31,7 @@
 // - 純粋性（受け入れ基準 6）: 地物と入力の値を変更しない。
 //   面名の移動履歴（B907）を明示的に渡す場合にだけ、直前の画面の配置を参照して次の配置を記録する。
 
+import { pointIconOf, pointSizeOf, DEFAULT_POINT_ICON, DEFAULT_POINT_SIZE, type PointAppearance } from '../domain/point-appearance';
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 import { isDrawableLineVertexCount } from '../domain/feature';
 import type { GeoMultiPolygon, GeoRing } from '../domain/geometry/types';
@@ -60,6 +61,7 @@ import type {
   StrokeHalo,
   WorldShapeOutline,
 } from './map-renderer';
+import { DEFAULT_POINT_RADIUS_PX, pointMarkerRadiusPx } from './point-marker';
 import { nameColors } from './name-color';
 import { drawnName, namePlacementBounds, PLACED_NAME_MAX_FONT_PX, PLACED_NAME_MIN_FONT_PX, placedNamesOverlap, type PlacedName } from './name-placement';
 import type { ShownName } from './name-reselect';
@@ -88,7 +90,7 @@ export interface ScreenSizes {
 }
 
 export const DEFAULT_SCREEN_SIZES: ScreenSizes = {
-  pointRadiusPx: 5,
+  pointRadiusPx: DEFAULT_POINT_RADIUS_PX,
   strokeWidthPx: 1.5,
   labelFontPx: 12,
 };
@@ -145,7 +147,7 @@ export interface FeatureStyle {
 }
 
 /** 選択した時間における評価済みの点情報（FR-18）。 */
-export interface EvaluatedPoint {
+export interface EvaluatedPoint extends PointAppearance {
   readonly kind: 'point';
   readonly id: string;
   readonly at: WorldPoint;
@@ -651,8 +653,8 @@ const LABEL_HALO = 'rgba(255, 255, 255, 0.9)';
 const POINT_LABEL_GAP_PX = 6;
 
 /** 点の位置から名前の左端までの距離（CSS px）。 */
-function pointLabelOffsetPx(sizes: ScreenSizes): number {
-  return sizes.pointRadiusPx + POINT_LABEL_GAP_PX;
+function pointLabelOffsetPx(sizes: ScreenSizes, point?: PointAppearance): number {
+  return pointMarkerRadiusPx(point?.pointSize, sizes.pointRadiusPx) + POINT_LABEL_GAP_PX;
 }
 
 function fixedName(
@@ -675,10 +677,12 @@ function buildPointPrimitives(
   opts: BuildOptions,
 ): DrawPrimitive[] {
   const fill = activeColor(f.style, f.selected);
+  const icon = pointIconOf(f);
   const marker: PointPrimitive = {
     kind: 'point',
     at: f.at,
-    radiusPx: opts.sizes.pointRadiusPx,
+    radiusPx: pointMarkerRadiusPx(f.pointSize, opts.sizes.pointRadiusPx),
+    ...(icon === DEFAULT_POINT_ICON && pointSizeOf(f) === DEFAULT_POINT_SIZE ? {} : { icon }),
     fill,
   };
   const out: DrawPrimitive[] = [marker];
@@ -687,7 +691,7 @@ function buildPointPrimitives(
       kind: 'label',
       at: f.at,
       ...fixedName(f.label, opts),
-      offsetPx: { x: pointLabelOffsetPx(opts.sizes), y: 0 },
+      offsetPx: { x: pointLabelOffsetPx(opts.sizes, f), y: 0 },
       baseline: 'middle',
     } satisfies LabelPrimitive);
   }
@@ -1017,7 +1021,7 @@ function nameReachesViewport(
   const width = labelWidthBoundPx(f.label, sizes.labelFontPx);
   const halfHeight = wrappedHeightBoundPx(f.label, sizes.labelFontPx) / (2 * zoom);
   const left = f.kind === 'area' ? width / 2 : 0;
-  const right = f.kind === 'area' ? width / 2 : width + pointLabelOffsetPx(sizes);
+  const right = f.kind === 'area' ? width / 2 : width + pointLabelOffsetPx(sizes, f);
   if (worldRectIntersectsViewWrapped(
     {
       minLon: body.minLon - left / zoom,

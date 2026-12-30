@@ -22,9 +22,6 @@ import { useDismissable } from '../shell/use-dismissable';
 import { VERTEX_CANDIDATE_MAX_ROWS, type VertexCandidateStore } from './vertex-candidates';
 import { VERTEX_CANDIDATE_STRINGS } from './strings';
 
-/** 画面に表示する文言（教訓 5.64）。 */
-export { VERTEX_CANDIDATE_STRINGS };
-
 /** 一覧のサイズ。地図の端で内側へ寄せる計算に使い、CSS と同じ値に揃える。 */
 export const VERTEX_CANDIDATE_WIDTH = 280;
 export const VERTEX_CANDIDATE_MAX_HEIGHT = 240;

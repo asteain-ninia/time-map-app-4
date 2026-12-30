@@ -860,6 +860,3 @@ function hoverName(hit: AddTerminalHit, nesting: boolean): string {
     ? ADD_STRINGS.insideTerminalRefusedUnnamed
     : ADD_STRINGS.insideTerminalRefused(where);
 }
-
-// Re-export the default parent (unset) for convenience at call sites.
-export { PARENT_UNSET };

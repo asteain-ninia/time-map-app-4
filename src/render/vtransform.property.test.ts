@@ -6,7 +6,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_ZOOM_RANGE, WORLD_LAT_MAX_DEG, WORLD_LAT_MIN_DEG } from './camera';
+import { DEFAULT_ZOOM_RANGE } from './camera';
+import { WORLD_LAT_MAX_DEG, WORLD_LAT_MIN_DEG } from '../domain/geo/latitude';
 import {
   cameraArb,
   continuousLonArb,

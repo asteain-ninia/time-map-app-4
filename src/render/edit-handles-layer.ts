@@ -25,6 +25,7 @@
 //
 // 純粋性: 新しい配列を作成して返す。入力のハンドル集合は変更しない。
 
+import type { PointIcon } from '../domain/point-appearance';
 import type { EditHandles } from '../domain/editing/handles';
 import type { VertexId } from '../domain/ids';
 
@@ -162,6 +163,7 @@ export function buildEditHandlePrimitives(
   style: EditHandleStyle = DEFAULT_EDIT_HANDLE_STYLE,
   sharedVertexIds?: ReadonlySet<VertexId>,
   highlight: HandleHighlightInput = NO_HIGHLIGHT,
+  pointIcon?: PointIcon,
 ): DrawPrimitive[] {
   const out: DrawPrimitive[] = [];
   // 辺（頂点追加用）のハンドルを先に並べ、頂点ハンドルをその上に描く。
@@ -185,6 +187,7 @@ export function buildEditHandlePrimitives(
     out.push({
       kind: 'handle',
       at: { lon: vertex.position.lon, lat: vertex.position.lat },
+      ...(pointIcon === undefined ? {} : { pointIcon }),
       radiusPx: style.vertexRadiusPx,
       fill: shared ? style.sharedVertexFill : style.vertexFill,
       stroke: style.stroke,

@@ -14,8 +14,8 @@ import {
   createLiveShapeEditBinding,
   createLiveMergeBinding,
   setConsistencyProcessGate,
-  rejectionOfThrow,
 } from './consistency-binding';
+import { rejectionOfThrow } from './rejection-of-throw';
 import {
   createLiveIntervalBinding,
   intervalEffectTime,

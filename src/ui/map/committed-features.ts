@@ -35,6 +35,7 @@ import {
   visibleFeatureName,
   type Feature,
 } from '../../domain/feature';
+import { pointAppearanceFields } from '../../domain/point-appearance';
 import type { ColorInfo } from '../../domain/attributes';
 import { descendantIds } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
@@ -406,6 +407,7 @@ export function computeCommittedFeatures(
         if (v === undefined) break;
         const point: EvaluatedPoint = {
           kind: 'point',
+          ...pointAppearanceFields(feature),
           id: feature.id as string,
           at: { lon: v.coordinate.lon, lat: v.coordinate.lat },
           style,

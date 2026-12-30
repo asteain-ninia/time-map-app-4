@@ -32,7 +32,7 @@
 // 値になる）により、1 フレーム内の描画処理と当たり判定で判定を 2 回計算するのを防ぐ。
 
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
-import { derivedDepths, isDepthUndefined } from '../../domain/hierarchy';
+import { derivedDepths, isDepthUndefined } from '../../domain/hierarchy/depth';
 import { DISPLAY_VERDICT } from '../../domain/display';
 import { leafDescendantIds, type Forest } from '../../domain/hierarchy/forest';
 import type { FeatureId, VertexId } from '../../domain/ids';

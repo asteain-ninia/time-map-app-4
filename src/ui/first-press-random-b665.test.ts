@@ -3,9 +3,20 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  ADD_TOOL_KIND, confirmShape, CONFIRM_STATUS, drawnVertices, joinedFaceShape, longEdgeStartIndexes, placeVertex, pressFirst, readCircling, startSession, updatePreview,
-  type AddSession, type ShapeDraft,
+  ADD_TOOL_KIND,
+  confirmShape,
+  CONFIRM_STATUS,
+  drawnVertices,
+  joinedFaceShape,
+  placeVertex,
+  pressFirst,
+  readCircling,
+  startSession,
+  updatePreview,
+  type AddSession,
+  type ShapeDraft,
 } from '../domain/add/index';
+import { longEdgeStartIndexes } from '../domain/geo/long-edge';
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';

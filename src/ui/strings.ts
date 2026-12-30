@@ -1,8 +1,6 @@
 // 画面側の、ディレクトリに属さないファイル（`ring-hierarchy-gate.ts`・`consistency-overlap-detector.ts`・
 // `consistency-interval-binding.ts`）の
-// 利用者向けの文（文言の表、開発ガイド §5.99）。`RING_HIERARCHY_GATE_STRINGS` は
-// `ring-hierarchy-gate.ts` に置いていた表を一字一句そのまま移したもので、元のファイルから
-// 同じ名前で再び公開している。共通の報告案内は中核側の表から引く。
+// 利用者向けの文（文言の表、開発ガイド §5.99）。共通の報告案内は中核側の表から引く。
 
 import { REPORT_HINT } from '../domain/internal-error-messages';
 

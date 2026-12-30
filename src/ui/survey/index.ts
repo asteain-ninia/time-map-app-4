@@ -6,38 +6,14 @@
 // formatting, great-circle interpolation, distance adapter) lives in
 // `domain/survey` and is re-exported there.
 
-export { SURVEY_STRINGS, formatDistanceKm } from './strings';
-
-export {
-  type SurveyStyle,
-  type SurveyReadout,
-  DEFAULT_SURVEY_STYLE,
-  confirmedLinePrimitives,
-  draftPrimitives,
-  buildSurveyPrimitives,
-  currentMeasurement,
-} from './survey-batch';
+export { SURVEY_STRINGS } from './strings';
 
 export {
   SurveyToolController,
   SurveyMapBridge,
-  SURVEY_CLICK_MOVE_THRESHOLD_PX,
   type SurveyDrawSink,
-  type SurveyToolControllerProps,
-  type SurveyMapBridgeProps,
 } from './SurveyToolController';
 
-export {
-  SurveyControls,
-  SurveyMeasurementPanel,
-  type SurveyControlsProps,
-  type SurveyMeasurementPanelProps,
-} from './SurveyControls';
+export { SurveyMeasurementPanel } from './SurveyControls';
 
-export { SurveyOptionBar, type SurveyOptionBarProps } from './SurveyOptionBar';
-
-export {
-  type SurveyLineMenuItem,
-  surveyLineMenuItems,
-  formatMenuKm,
-} from './survey-menu';
+export { SurveyOptionBar } from './SurveyOptionBar';

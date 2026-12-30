@@ -13,12 +13,10 @@ export {
   chosenParentOf,
   parentSelectableFor,
   autoColorDefaultAppliesFor,
-  PARENT_SELECTION_KIND,
   type ParentSelection,
   PARENT_UNSET,
   PARENT_TOP_LEVEL,
   parentSelection,
-  type PlacedVertex,
   placedVertex,
   type AddSession,
   type PreviewSnap,
@@ -29,7 +27,6 @@ export {
   updatePreview,
   clearPreview,
   UNDO_RESULT,
-  type UndoResult,
   undoVertex,
   setGridSnap,
   setParentSelection,
@@ -54,32 +51,22 @@ export {
 
 export {
   type ShapeDraft,
-  draftCoordinates,
   draftLookupCoordinates,
-  MAX_EDGE_LON_SPAN_DEG,
-  longEdgeStartIndexes,
   isClosedTool,
   SHAPE_REJECT,
-  type ShapeRejectKind,
   type ShapeRejection,
   CONFIRM_STATUS,
-  type ConfirmResult,
   confirmShape,
 } from './shape-draft';
 
 export {
   type ProximityCandidate,
-  snapToGrid,
   SNAP_SOURCE,
-  type SnapSource,
-  type ResolvedSnap,
-  type SnapInput,
   resolveSnap,
 } from './snap';
 
 export {
   type ParentCandidate,
-  type ExistsAtTime,
   parentCandidates,
 } from './parent-candidates';
 
@@ -87,8 +74,6 @@ export {
   type AddSnapshot,
   type AddProposal,
   type AddIdPorts,
-  resolveParentId,
-  type AssembleProposalInput,
   assembleAddProposal,
   joinedFaceShape,
 } from './proposal';
