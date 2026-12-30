@@ -182,7 +182,8 @@ export interface MissingAlwaysDrawn {
  * 描かれた結果で見る（深さは地物ごとに変えられる）。
  *
  * @param drawnIds 描画列に入っている地物（表示条件で隠す前）@param visibleIds 表示条件を通った
- * 地物。条件が無ければ null @param areaIds 面の地物（点と線は畳まれないので足さない）
+ * 地物。条件が無ければ null。
+ * @param areaIds 面の地物（点と線は畳まれないので足さない）
  */
 export function missingAlwaysDrawnDecisions(
   alwaysDrawn: ReadonlySet<FeatureId>,
