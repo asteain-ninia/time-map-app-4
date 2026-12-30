@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
-import { FEATURE_KIND, withColor } from '../domain/feature';
+import { FEATURE_KIND, withColor, type Feature } from '../domain/feature';
 import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -172,7 +172,7 @@ it('Q25: 自動配色の追加記録も所属変更の確認に含める',async(
   const b=leafTile('b',10,0,10,10,'p',[a]);
   const c=leafTile('c',20,0,10,10,undefined,[b]);
   const d=leafTile('d',30,0,10,10,undefined,[c]);
-  const named=(feature:typeof a.feature,name:string)=>withName(withColor(feature,{...feature.color,autoColorEnabled:true}),name);
+  const named=<F extends Feature>(feature:F,name:string)=>withName(withColor(feature,{...feature.color,autoColorEnabled:true}),name);
   const app=await mount({...buildEmptyProject(),histories:[
     history('p',[{year:1000,features:[named(aggregate('p'),'親')],vertices:[]}]),
     ...[a,b,c,d].map((tile,i)=>history(['a','b','c','d'][i]!,[{year:1000,features:[named(tile.feature,['甲','乙','丙','丁'][i]!)],vertices:tile.vertices}])),

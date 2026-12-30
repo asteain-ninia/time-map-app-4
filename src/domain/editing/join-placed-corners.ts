@@ -6,7 +6,7 @@
 
 import type { TimeInterval } from '../affiliation/series-intervals';
 import { effectiveEnd } from '../anchor-series';
-import { FEATURE_KIND, referencedVertexIds } from '../feature';
+import { FEATURE_KIND, referencedVertexIds, isAreaFeature } from '../feature';
 import { samePointKey } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
 import type { DomainProject } from '../persistence/serialize';
@@ -19,7 +19,7 @@ import { vertexRenamesOfSnapshot, type FeatureSnapshot } from './edit-flow';
 import { existsDuring, newlyPlacedVertices, positionChanges } from './share-on-borders';
 import { leavesAt } from './shared-edge-insert';
 import { collapseTest } from './shape-neutral-vertex';
-import { isAreaFeature, repointAllAsSnaps, snapTargetTracks, type JoinedPair } from './vertex-remap-snap';
+import { repointAllAsSnaps, snapTargetTracks, type JoinedPair } from './vertex-remap-snap';
 import { vertexTracksAfter } from './vertex-track-follow';
 
 /**

@@ -79,7 +79,6 @@ export {
 
 export {
   type ParentCandidate,
-  isFaceFeature,
   type ExistsAtTime,
   parentCandidates,
 } from './parent-candidates';

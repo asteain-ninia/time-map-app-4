@@ -12,7 +12,7 @@ import { compare as compareTime, sortUniqueTimes } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId, VertexId } from '../ids';
-import { FEATURE_KIND, visibleFeatureName, referencedVertexIds, type Feature } from '../feature';
+import { FEATURE_KIND, visibleFeatureName, referencedVertexIds, isAreaFeature, type Feature } from '../feature';
 import { createVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { VertexRemap } from '../shared-vertex';
 import { samePointAcrossSeam } from '../geo/seam';
@@ -160,14 +160,6 @@ export function everyFeature(): boolean {
 }
 
 /**
- * 面情報か。同じ座標の頂点への付け替えは面情報のみを対象とする（重なりの競合解決の {@link applyWeldSnap} と、
- * 存続期間を延ばした期間の角 `extended-span-corners.ts`）。
- */
-export function isAreaFeature(feature: Feature): boolean {
-  return feature.kind === FEATURE_KIND.Leaf;
-}
-
-/**
  * 吸着先が時点 T より新しい年で動く・吸着し直される履歴の列（{@link vertexTracksAfter}）。`before` は **確定の前の**
  * ルートデータ（付け替えた錨は吸着した時の座標を持つため、確定後から取得すると意図しない座標になる）。
  */
@@ -236,7 +228,7 @@ export function repointAllAsSnaps(
   const carried = apply(root.histories).map((history, h) => {
     const original = root.histories[h]!;
     if (ends.size === 0 || history === original) return history;
-    // 付け替えで元の番号が消えた記録だけを分ける。途中で打ち切った組は同じ位置に戻っても分けない。
+    // 共有を終える年が、付け替えた記録の途中にあるときだけ分ける。
     const cuts = new Set<TimePoint>();
     const { entries } = history.series;
     entries.forEach(({ start, anchor }, i) => {
@@ -246,7 +238,7 @@ export function repointAllAsSnaps(
       const end = effectiveEnd(entries, i, calendar);
       for (const id of was.entry.anchor.snapshot.vertices.byId.keys()) {
         const until = ends.get(id);
-        if (!until || anchor.snapshot.vertices.byId.has(id) || compareTime(start, until, calendar) >= 0) continue;
+        if (!until || compareTime(start, until, calendar) >= 0) continue;
         if (end === null || compareTime(until, end, calendar) < 0) cuts.add(until);
       }
     });

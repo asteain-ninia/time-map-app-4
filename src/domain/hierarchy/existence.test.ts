@@ -17,7 +17,7 @@ import {
   FEATURE_KIND,
   isDirectDomainLeaf,
   referencedVertexIds,
-  type Feature,
+  type Feature, type LeafFeature,
 } from '../feature';
 import { asVertexId } from '../ids';
 import { generateSyntheticProject } from '../perf/synthetic';
@@ -62,7 +62,7 @@ function entryOf(id: string, year: number, features: readonly Feature[], vertice
   return { anchor: anchorOf(`anchor-${id}-${String(year)}`, features, vertices), start: y(year), end: end === null ? null : y(end) };
 }
 
-function directDomain(id: string, parentId: string, x: number): { feature: Feature; vertices: Vertex[] } {
+function directDomain(id: string, parentId: string, x: number): { feature: LeafFeature; vertices: Vertex[] } {
   const tile = leafTile(id, x, 0, 10, 10, parentId);
   if (tile.feature.kind !== FEATURE_KIND.Leaf) throw new Error('leaf');
   const feature = createLeafFeature(tile.feature.id, tile.feature.attributes, tile.feature.color, tile.feature.shape, {
@@ -102,11 +102,6 @@ describe('決まり 1〜5（断面の形）', () => {
 
   it('入れ子: 下位領域が下位領域の無い集約地物だけなら、上位領域も存在しない（下から順に決まる）', () => {
     expect(ids(existingFeatures([aggregate('U'), aggregate('N', 'U'), leaf('x')], NOT_DISSOLVED))).toEqual(['x']);
-    // 点情報・線情報の下位領域も数える（記録があれば）。
-    const point = createPointFeature(fid('pt'), createBasicAttributes('pt', 0, 1), COLOR, asVertexId('v-pt'), {
-      parentId: fid('N'),
-    });
-    expect(ids(existingFeatures([aggregate('U'), aggregate('N', 'U'), point], NOT_DISSOLVED))).toEqual(['N', 'U', 'pt']);
   });
 
   it('直轄領だけが残る集約地物は存在し、その直轄領も存在する', () => {
@@ -457,7 +452,7 @@ function recordOf(id: string, plan: RecordPlan): Feature {
   const attrs = createBasicAttributes(id, 0, 1);
   const tile = leafTile(id, 0, 0, 10, 10, parent);
   if (plan.kind === 'aggregate') return aggregate(id, parent);
-  if (plan.kind === 'point') return createPointFeature(fid(id), attrs, COLOR, asVertexId(`v-${id}`), parentId === undefined ? {} : { parentId });
+  if (plan.kind === 'point') return createPointFeature(fid(id), attrs, COLOR, asVertexId(`v-${id}`));
   if (plan.kind === 'directDomain' && tile.feature.kind === FEATURE_KIND.Leaf) {
     return createLeafFeature(fid(id), attrs, COLOR, tile.feature.shape, parentId === undefined ? { directDomain: true } : { parentId, directDomain: true });
   }

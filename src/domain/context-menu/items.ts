@@ -135,6 +135,8 @@ export const DISABLE_REASON = {
   MergeTargetNotMarked: 'mergeTargetNotMarked',
   /** 結合対象の印に点情報または線情報が含まれる。 */
   MergeNotArea: 'mergeNotArea',
+  /** 所属を一括変更する地物が、点情報と線情報だけ。 */
+  ReparentNotArea: 'reparentNotArea',
   /**
    * FR-113 Phase 2: the target is ALREADY emphasized by the 種別/深度 axis, so toggling its
    * per-feature 強調 membership would change nothing on screen (出す≠起きる). The item is
@@ -163,6 +165,7 @@ export const DISABLE_REASON_MESSAGE: Readonly<Record<DisableReason, string>> = {
     CONTEXT_MENU_ITEM_MESSAGES.disabledMergeNeedsMoreTargets,
   [DISABLE_REASON.MergeTargetNotMarked]: CONTEXT_MENU_ITEM_MESSAGES.disabledMergeTargetNotMarked,
   [DISABLE_REASON.MergeNotArea]: MSG_MERGE_NOT_AREA,
+  [DISABLE_REASON.ReparentNotArea]: CONTEXT_MENU_ITEM_MESSAGES.disabledReparentNotArea,
   [DISABLE_REASON.FeatureAlreadyHidden]: CONTEXT_MENU_ITEM_MESSAGES.disabledFeatureAlreadyHidden,
   [DISABLE_REASON.EmphasisFromOtherAxis]:
     CONTEXT_MENU_ITEM_MESSAGES.disabledEmphasisFromOtherAxis,

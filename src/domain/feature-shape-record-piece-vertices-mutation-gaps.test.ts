@@ -10,7 +10,7 @@ import {
   withDirectDomainNamedByUser,
   withoutDirectDomainMark,
   type LeafFeature,
-  type OptionalCommonFields,
+  type OptionalAreaFields,
 } from './feature';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from './ids';
 import { buildRemap, pieceCoordKey } from './piece-vertices';
@@ -21,7 +21,7 @@ import { createVertex, createVertexStore, type Vertex, type VertexStore } from '
 const attrs = createBasicAttributes('X', 0, 100);
 const color = createColorInfo(true, '#1', '#2', '#3');
 
-function leaf(optional: OptionalCommonFields = {}, rings: readonly Ring[] = []): LeafFeature {
+function leaf(optional: OptionalAreaFields = {}, rings: readonly Ring[] = []): LeafFeature {
   return createLeafFeature(asFeatureId('f'), attrs, color, createShape(rings), optional);
 }
 

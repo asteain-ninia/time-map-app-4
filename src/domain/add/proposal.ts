@@ -29,7 +29,6 @@ import {
   newFeatureOptional,
   type Feature,
   type NewFeatureProperties,
-  type OptionalCommonFields,
 } from '../feature';
 import { storedCoordinate } from '../geo/seam';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
@@ -229,7 +228,7 @@ export interface AssembleProposalInput {
  * FR-59 / FR-76). Steps, all in ONE value:
  *   1. mint vertices for the draft coordinates (recording shared-vertex links),
  *   2. build the new feature of the draft's kind, with attributes / color /
- *      optional kindLabel and the resolved parentId (FR-77 / FR-39),
+ *      optional kindLabel and (face only) the resolved parentId (FR-77 / FR-39),
  *   3. wrap it as the first-anchor snapshot,
  *   4. key the proposal at the current timeline time (教訓 5.15 / 5.16).
  *
@@ -242,14 +241,13 @@ export function assembleAddProposal(input: AssembleProposalInput): AddProposal {
   const { draft, properties, parent, currentTime, ids } = input;
   const geometry = buildGeometry(draft, ids);
   const featureId = ids.nextFeatureId();
-  const optional = newFeatureOptional(resolveParentId(parent), properties.kindLabel);
 
   const feature = buildFeature(
     draft,
     featureId,
     properties,
     geometry.vertexIds,
-    optional,
+    parent,
     input.nextRingId,
   );
 
@@ -267,16 +265,18 @@ function buildFeature(
   featureId: FeatureId,
   properties: NewFeatureProperties,
   vertexIds: readonly VertexId[],
-  optional: OptionalCommonFields,
+  parent: ParentSelection,
   nextRingId: (() => RingId) | undefined,
 ): Feature {
+  // 上位領域を持つのは面情報だけ（FR-34）。
+  const pointLineOptional = newFeatureOptional(undefined, properties.kindLabel);
   switch (draft.kind) {
     case ADD_TOOL_KIND.Point: {
       const vid = vertexIds[0];
       if (vid === undefined) {
         throw new Error('U23: point proposal has no vertex (internal inconsistency)');
       }
-      return createPointFeature(featureId, properties.attributes, properties.color, vid, optional);
+      return createPointFeature(featureId, properties.attributes, properties.color, vid, pointLineOptional);
     }
     case ADD_TOOL_KIND.Line:
       return createLineFeature(
@@ -284,7 +284,7 @@ function buildFeature(
         properties.attributes,
         properties.color,
         vertexIds,
-        optional,
+        pointLineOptional,
       );
     case ADD_TOOL_KIND.Face: {
       if (nextRingId === undefined) {
@@ -296,7 +296,7 @@ function buildFeature(
         properties.attributes,
         properties.color,
         shape,
-        optional,
+        newFeatureOptional(resolveParentId(parent), properties.kindLabel),
       );
     }
   }

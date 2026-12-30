@@ -73,7 +73,7 @@ for (const route of ['slider', 'direct', 'calendar'] as const) {
         const child = manifest.histories.flatMap((h) =>
           h.entries.flatMap((e) => e.anchor.snapshot.features)
         ).find((f) => f.attributes.name === 'Selected-parent draft');
-        expect(child?.parentId).toBe(faceId);
+        expect(child).toMatchObject({ parentId: faceId });
         return;
       }
 

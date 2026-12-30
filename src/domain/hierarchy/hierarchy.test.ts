@@ -7,7 +7,7 @@ import {
   createLeafFeature,
   createPointFeature,
   withParentId,
-  type Feature,
+  type Feature, type AggregateFeature, type LeafFeature,
 } from '../feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { createShape, createTerritoryRing, createHoleRing } from '../ring';
@@ -50,7 +50,7 @@ function leafFromRect(
   w: number,
   h: number,
   parentId?: string,
-): { feature: Feature; vertices: ReturnType<typeof createVertex>[] } {
+): { feature: LeafFeature; vertices: ReturnType<typeof createVertex>[] } {
   const corners = [
     createCoordinate(x, y),
     createCoordinate(x + w, y),
@@ -69,7 +69,7 @@ function leafFromRect(
   return { feature, vertices };
 }
 
-function agg(id: string, parentId?: string): Feature {
+function agg(id: string, parentId?: string): AggregateFeature {
   return parentId === undefined
     ? createAggregateFeature(asFeatureId(id), attrs(id), COLOR)
     : createAggregateFeature(asFeatureId(id), attrs(id), COLOR, {

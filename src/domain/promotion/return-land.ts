@@ -65,6 +65,7 @@ import {
   FEATURE_KIND,
   isDirectDomainLeaf,
   pruneVertexStore,
+  isAreaFeature,
   type Feature,
   type LeafFeature,
 } from '../feature';
@@ -639,7 +640,8 @@ function planSpan(
     if (now !== undefined || recorded === undefined) return plan;
     // 国の記録がその年にない（州より新しい年に始まる）なら、記録そのものを挿入する。名前・色などは編集の前のその年の
     // 記録（集約地物）から引き継ぐ。
-    const self = recordAt(before, parentId, t, calendar)?.feature ?? recorded.feature;
+    const held = recordAt(before, parentId, t, calendar)?.feature;
+    const self = held !== undefined && isAreaFeature(held) ? held : recorded.feature;
     return { ...plan, insertFeature: createLeafFeature(parentId, self.attributes, self.color, shape, commonOptionalOf(self)) };
   };
   if (toLeaf) {

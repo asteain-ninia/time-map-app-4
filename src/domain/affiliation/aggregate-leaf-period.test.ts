@@ -25,7 +25,9 @@ import {
   createLeafFeature,
   withChosenParentId,
   type Feature,
+  type AggregateFeature,
   type LeafFeature,
+  type AreaFeature,
 } from '../feature';
 import { alignMultiPolygon } from '../geo/index';
 import { buildForest } from '../hierarchy/forest';
@@ -106,7 +108,7 @@ function leaf(
   };
 }
 
-function aggregateOf(id: string, parentId?: string): Feature {
+function aggregateOf(id: string, parentId?: string): AggregateFeature {
   return createAggregateFeature(
     asFeatureId(id),
     createBasicAttributes(`集約-${id}`, 0, 1),
@@ -648,7 +650,7 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
-    const top = (f: Feature): Feature => withChosenParentId(f, undefined);
+    const top = (f: AreaFeature): AreaFeature => withChosenParentId(f, undefined);
     const base = [
       own('F', [[0, [aggregateOf('F')], [], 500]]),
       own('a', [[0, [a.feature], a.vertices], [500, [top(a.feature)], a.vertices]]),

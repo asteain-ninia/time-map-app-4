@@ -343,6 +343,17 @@ function mergeItemFor(
   return enabledItem(MENU_ITEM_KIND.Merge);
 }
 
+/** 選択した地物の所属を一括変更する項目。点情報・線情報は上位領域を持たないので、面情報が 1 つも無ければ押せない。 */
+function reparentMarkedItem(marked: ReadonlySet<FeatureId>, lookup: FeatureKindLookup): ContextMenuItem {
+  const noArea = [...marked].every((id) => {
+    const kind = lookup.kindOf(id);
+    return kind === FEATURE_KIND.Point || kind === FEATURE_KIND.Line;
+  });
+  return noArea
+    ? disabledItem(MENU_ITEM_KIND.ReparentMarked, DISABLE_REASON.ReparentNotArea)
+    : enabledItem(MENU_ITEM_KIND.ReparentMarked);
+}
+
 /** 面情報の項目: 分割（末端地物だけ。FR-44）・所属変更・結合。点情報・線情報には何も出さない（FR-96）。 */
 function areaFeatureItems(
   featureId: FeatureId,
@@ -532,7 +543,7 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
     // 印が 1 件以上あるときだけ、まとめて直す項目を表示する（0 件で表示すると押しても何も起きない＝
     // 出す=起きる, 教訓 5.6）。
     if (marked.size > 0) {
-      items.push(enabledItem(MENU_ITEM_KIND.ReparentMarked));
+      items.push(reparentMarkedItem(marked, input.featureKindLookup));
       items.push(enabledItem(MENU_ITEM_KIND.BulkKindLabel));
     }
   }

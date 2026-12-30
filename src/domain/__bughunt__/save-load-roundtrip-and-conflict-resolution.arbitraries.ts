@@ -56,7 +56,7 @@ import { createAnchorEntry, changeStart, deleteAnchor, setEnd, applyPastEdit, no
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { quantizeCoordinate } from '../geometry/quantize';
-import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature, withColor, withParentId, type Feature, type LeafFeature, type LineFeature } from '../feature';
+import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature, withColor, withParentId, isAreaFeature, type Feature, type LeafFeature, type LineFeature } from '../feature';
 import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { eachInOwnSeries } from '../deletion/fixtures';
 import { validateHierarchy } from '../hierarchy/validate';
@@ -142,7 +142,7 @@ export function pointFeature(id: string, lon: number, lat: number): { feature: F
 }
 
 /** A holed leaf: outer territory + inner hole (FR-24/25 alternation). */
-export function holedLeaf(id: string, ox: number, oy: number): { feature: Feature; vertices: Vertex[] } {
+export function holedLeaf(id: string, ox: number, oy: number): { feature: LeafFeature; vertices: Vertex[] } {
   const size = 30;
   const inset = 10;
   const outer = [
@@ -754,10 +754,11 @@ export function corrupt(
       if (feats.length < 2) return null;
       const a = feats[0]!;
       const b = feats[1]!;
+      if (!isAreaFeature(a) || !isAreaFeature(b)) return null;
       mapFirstEntryFeatures(histories, hi, (features) =>
         features.map((f) => {
-          if (f.id === a.id) return withParentId(f, b.id);
-          if (f.id === b.id) return withParentId(f, a.id);
+          if (isAreaFeature(f) && f.id === a.id) return withParentId(f, b.id);
+          if (isAreaFeature(f) && f.id === b.id) return withParentId(f, a.id);
           return f;
         }),
       );
@@ -768,9 +769,9 @@ export function corrupt(
       const ghost = asFeatureId('ghost-parent-xyz');
       const h = histories[hi]!;
       const first = h.series.entries[0]!.anchor.snapshot.features[0];
-      if (first === undefined) return null;
+      if (first === undefined || !isAreaFeature(first)) return null;
       mapFirstEntryFeatures(histories, hi, (features) =>
-        features.map((f) => (f.id === first.id ? withParentId(f, ghost) : f)),
+        features.map((f) => (isAreaFeature(f) && f.id === first.id ? withParentId(f, ghost) : f)),
       );
       return { project: { ...project, histories }, expectKind: INCONSISTENCY.TreeTopology };
     }

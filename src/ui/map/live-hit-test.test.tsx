@@ -40,7 +40,7 @@ import {
   createLineFeature,
   createPointFeature,
   withParentId,
-  type Feature,
+  type Feature, type LeafFeature,
 } from '../../domain/feature';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
@@ -73,7 +73,7 @@ function squareLeaf(
   vPrefix: string,
   ox: number,
   oy: number,
-): { feature: Feature; vertices: Vertex[] } {
+): { feature: LeafFeature; vertices: Vertex[] } {
   const corners = [
     [0, 0],
     [4, 0],
@@ -100,7 +100,7 @@ function bigSquareLeaf(
   ox: number,
   oy: number,
   size: number,
-): { feature: Feature; vertices: Vertex[] } {
+): { feature: LeafFeature; vertices: Vertex[] } {
   const corners = [
     [0, 0],
     [size, 0],
@@ -1425,7 +1425,7 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
     const vertex = (name: string, lon: number, lat: number) =>
       createVertex(asVertexId(name), { lon, lat });
     const shared = [vertex('s-0', 10, 0), vertex('s-1', 10, 10)] as const;
-    const leaf = (id: string, vertices: Vertex[]): { feature: Feature; vertices: Vertex[] } => ({
+    const leaf = (id: string, vertices: Vertex[]): { feature: LeafFeature; vertices: Vertex[] } => ({
       feature: createLeafFeature(
         asFeatureId(id),
         createBasicAttributes(id, 0, 0),

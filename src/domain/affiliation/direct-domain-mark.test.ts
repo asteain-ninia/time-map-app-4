@@ -16,6 +16,7 @@ import {
   isDirectDomainLeaf,
   toShapelessAggregate,
   withAttributes,
+  isAreaFeature,
   type Feature,
   type LeafFeature,
 } from '../feature';
@@ -161,7 +162,7 @@ describe('分け残し（直轄領）はデータの印で見分ける（所有�
     if (parsed.outcome !== PARSE_OUTCOME.Ok) return;
     // 保存形に印が書かれている（Zod の strict を通っている）。
     const persisted = parsed.manifest.histories[0]!.entries[0]!.anchor.snapshot.features[0]!;
-    expect(persisted.directDomain).toBe(true);
+    expect(persisted).toMatchObject({ directDomain: true });
     // 読み戻した地物にも印がある。
     const loaded = deserialize(parsed.manifest).histories[0]!.series.entries[0]!.anchor.snapshot
       .features[0]!;
@@ -172,7 +173,7 @@ describe('分け残し（直轄領）はデータの印で見分ける（所有�
 
   it('分け残しが集約へ変わったら印は落ちる（集約は分け残しではない）', () => {
     const { features, ddId } = bornDirectDomain();
-    const dd = features.find((f) => f.id === ddId)!;
+    const dd = features.filter(isAreaFeature).find((f) => f.id === ddId)!;
     const asAggregate = toShapelessAggregate(dd);
     expect(asAggregate.directDomain).toBeUndefined();
     expect(isDirectDomainLeaf(asAggregate)).toBe(false);

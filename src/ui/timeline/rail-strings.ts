@@ -66,6 +66,7 @@ export const RAIL_STRINGS = {
   ticksUnit: '単位: 年',
   /** 日まで拡大して、目盛りが両端の日付になったとき（B913）。 */
   ticksUnitDay: '単位: 日',
+  ticksUnitMonth: '単位: 月',
   /** つまみ（目盛り行そのもの）の読み上げ名。**既存の名前を変えない**（T-1）。 */
   sliderLabel: '時間軸スライダー',
 

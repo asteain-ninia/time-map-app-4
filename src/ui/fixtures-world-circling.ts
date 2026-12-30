@@ -52,6 +52,24 @@ export function seamToSeamWithMiddles(): Face {
   return { feature: leafOf('A', points.map(([id]) => id)), vertices: verts(points) };
 }
 
+/** 東西の端が重なる普通の輪の面 `A`。`points` は「番号 経度 緯度」。`parent` があれば、その地物の直轄領にする。 */
+export function bandOf(points: readonly string[], parent?: string): Face {
+  const at = points.map((p) => p.split(' ')).map(([id, lon, lat]) => [id!, Number(lon), Number(lat)] as const);
+  return {
+    feature: leafOf('A', at.map(([id]) => id), parent === undefined ? {} : { parent, directDomain: true }),
+    vertices: verts(at),
+  };
+}
+/** 南緯 64〜84 度の帯。東西の端の辺の途中には、`east`・`west` の緯度に、それぞれ別の頂点を持つ。 */
+export function bandWithMiddles(east: readonly number[], west: readonly number[], parent?: string): Face {
+  return bandOf([
+    'tw -180 -64', 't1 -90 -64', 't2 0 -64', 't3 90 -64', 'te -180 -64',
+    ...east.map((lat) => `e${String(lat)} -180 ${String(lat)}`),
+    'be -180 -84', 'b3 90 -84', 'b2 0 -84', 'b1 -90 -84', 'bw -180 -84',
+    ...west.map((lat) => `w${String(lat)} -180 ${String(lat)}`),
+  ], parent);
+}
+
 /** 南緯 70 度の海岸を、東側だけ、または東西の端を含めて全部共有する隣。 */
 export function coastNeighbour(both: boolean): Face {
   const coast = seamToSeam(-90).vertices.slice(both ? 0 : 3, 5);

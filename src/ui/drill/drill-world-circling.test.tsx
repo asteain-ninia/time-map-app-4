@@ -20,7 +20,7 @@ import { createLiveDrillBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, leafOf, project, reopen, starts, verts } from '../fixtures-vanish-shape';
 import {
-  ALONG_COAST, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, type Face, type Kinds, type LonLat, type RingSpec,
+  ALONG_COAST, bandWithMiddles, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { createDrillBootstrap, createSharedIdMint } from '../tool-bootstraps';
@@ -98,6 +98,24 @@ describe('普通の輪の両端が重なる面の穴あけ（B665）', () => {
     expect(middle).toBeDefined();
     expect(idAt(root, 'NEW1', [-180, -78], 1200)).toBe(middle);
     expect(referencedVertexIds(featureByIdAt(root, Y(1500), F('A'))!)).toEqual(referencedVertexIds(a.feature));
+  });
+
+  it.each([
+    ['両側', [-72], [-72]], ['東側だけ', [-72], []], ['西側だけ', [], [-80]],
+  ] as const)('途中の頂点が%sにある帯に、より新しい歴史の錨より前の年で穴をあけられる（B1056）', (_, east, west) => {
+    const a = bandWithMiddles(east, west);
+    const before = project([hist('A', [1000, 1600].map((year) => ({ year, features: [a.feature], vertices: a.vertices })))]);
+    for (const region of [box(-125, -78, -105, -69).at, box(-125, -88, -105, -60).at, box(150, -78, 250, -55).at]) {
+      const root = reopen(drill(before, 'A', region, 1300));
+      expect(issues(root)).toEqual([]);
+      expect(piecesAt(root, 'A', 1300)).toHaveLength(2);
+      const lands = piecesAt(root, 'A', 1300).flatMap((id) => landAt(root, id, 1300)!);
+      expect(sameWorldLand(lands, landAt(before, 'A', 1300)!)).toBe(true);
+      const later = referencedVertexIds(featureByIdAt(root, Y(1600), F('A'))!);
+      expect(later.length).toBeGreaterThanOrEqual(a.vertices.length);
+      expect(new Set(later).size).toBe(later.length);
+      expect(sameWorldLand(landAt(root, 'A', 1600)!, landAt(before, 'A', 1600)!)).toBe(true);
+    }
   });
 
   it('東西の端の辺が途中だけ重なる帯を、北から南まで切り抜ける', () => {

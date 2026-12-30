@@ -17,7 +17,7 @@ const color = (fill: string): ColorInfo => createColorInfo(false, fill, '#000001
 const RED = color('#ff0000');
 const BLUE = color('#0000ff');
 const GREEN = color('#00ff00');
-const styled = (f: Feature, name: string, c: ColorInfo): Feature =>
+const styled = <F extends Feature>(f: F, name: string, c: ColorInfo): F =>
   withColor(withAttributes(f, createBasicAttributes(name, 0, 1)), c);
 
 type Marks = { readonly directDomainNamedByUser?: true; readonly directDomainColorByUser?: true };

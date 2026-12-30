@@ -17,8 +17,8 @@ import {
   createAggregateFeature,
   createLeafFeature,
   createPointFeature,
-  type Feature,
-  type OptionalCommonFields,
+  type Feature, type AggregateFeature, type LeafFeature,
+  type OptionalAreaFields,
 } from '../feature';
 import { b191Root } from '../hierarchy/fixtures-b191';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -51,9 +51,9 @@ function square(
   id: string,
   x: number,
   y: number,
-  optional: OptionalCommonFields = {},
+  optional: OptionalAreaFields = {},
   shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
-): { feature: Feature; vertices: Vertex[] } {
+): { feature: LeafFeature; vertices: Vertex[] } {
   const vertices = shareCorners(
     [
       createVertex(asVertexId(`${id}0`), { lon: x, lat: y }),
@@ -73,7 +73,7 @@ function square(
   return { feature, vertices };
 }
 
-function aggregate(id: string, optional: OptionalCommonFields = {}): Feature {
+function aggregate(id: string, optional: OptionalAreaFields = {}): AggregateFeature {
   return createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 1000, 1000), COLOR, optional);
 }
 

@@ -245,6 +245,25 @@ describe('作業メモ detailDocument (FR-98) — optional 追記 on tmap/1, WRI
     expect(manifestSchema.safeParse(clone).success).toBe(false);
   });
 
+  // 点情報・線情報は上位領域を持たない（FR-34）。面情報だけの欄は、置けない欄として断る。
+  it.each([
+    ['parentId', 'agg-1'],
+    ['topLevelByUser', true],
+    ['directDomain', true],
+  ])('%s は面情報だけが持てる', (key, value) => {
+    const withKey = (kinds: readonly string[]): boolean => {
+      const clone = structuredClone(serialize(richValidProject()));
+      const feature = clone.histories
+        .flatMap((h) => h.entries.flatMap((e) => e.anchor.snapshot.features))
+        .find((f) => kinds.includes(f.kind))! as unknown as Record<string, unknown>;
+      feature[key] = value;
+      return manifestSchema.safeParse(clone).success;
+    };
+    expect(withKey(['point'])).toBe(false);
+    expect(withKey(['line'])).toBe(false);
+    expect(withKey(['leaf'])).toBe(true);
+  });
+
   it('parses a pre-document manifest (key absent everywhere) — optional 追記, no version bump', () => {
     const clone = structuredClone(serialize(richValidProject()));
     for (const h of clone.histories)

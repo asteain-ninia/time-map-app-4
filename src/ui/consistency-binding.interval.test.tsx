@@ -25,6 +25,7 @@ import {
   createAggregateFeature,
   createLeafFeature,
   referencedVertexIds,
+  isAreaFeature,
   type Feature,
   type LeafFeature,
 } from '../domain/feature';
@@ -1276,7 +1277,7 @@ describe('存続期間の編集で新しく隣り合う面の自動配色（B634
       { ...child, series: { entries: child.series.entries.map((e) => createAnchorEntry(
         createAnchor(e.anchor.id, {
           ...e.anchor.snapshot,
-          features: e.anchor.snapshot.features.map((f) => ({ ...f, parentId: asFeatureId('P') })),
+          features: e.anchor.snapshot.features.map((f) => (isAreaFeature(f) ? { ...f, parentId: asFeatureId('P') } : f)),
         }), e.start, e.end)) } },
       spans('t1', [1000, null, BLUE]),
     ]);
@@ -1643,7 +1644,7 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
    * 始まっていない国 Z を指す記録（`returns` の Z は 2350 年から始まる）。
    */
   function witness(ending: boolean, visibility: 'absent' | 'present' | 'returns' | 'dissolved' = 'absent'): DomainRoot {
-    const dUnder = (parent: string): Feature => createLeafFeature(
+    const dUnder = (parent: string): LeafFeature => createLeafFeature(
       asFeatureId('D'), createBasicAttributes('Dの名', 0, 9999), COLOR,
       createShape([createTerritoryRing(asRingId('r-D'), ['d0', q, 'd2', 'd3'].map(asVertexId))]),
       { parentId: asFeatureId(parent), directDomain: true },
