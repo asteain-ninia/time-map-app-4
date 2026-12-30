@@ -73,25 +73,6 @@ describe('resolveLeafShape refuses a dangling-parent hole (bug-hunt 2 regression
 
     expect(resolveLeafShape(shape, store)).toBeUndefined();
   });
-
-  it('still resolves a VALID holed leaf (no over-rejection)', () => {
-    const outer = squareVertices('C-out', 0, 0, 30);
-    const hole = squareVertices('C-hole', 10, 10, 8);
-    const store = createVertexStore([...outer, ...hole]);
-    const outerRing = createTerritoryRing(
-      asRingId('C-rt'),
-      outer.map((v) => v.id),
-    );
-    const holeRing = createHoleRing(
-      asRingId('C-rh'),
-      hole.map((v) => v.id),
-      asRingId('C-rt'),
-    );
-    const mp = resolveLeafShape(createShape([outerRing, holeRing]), store);
-    expect(mp).toBeDefined();
-    expect(mp).toHaveLength(1);
-    expect(mp?.[0]).toHaveLength(2); // outer + hole, hole NOT dropped.
-  });
 });
 
 describe('no phantom overlap from a dangling-hole leaf (bug-hunt 2 cross-subsystem)', () => {

@@ -110,20 +110,16 @@ describe('読み込みの検査: 点情報・線情報を上位領域にして�
         timePointYear(year),
         null,
       );
-    const nationAt = (year: number) =>
-      createAnchorEntry(
-        createAnchor(
-          asAnchorId(`nation-anc-${String(year)}`),
-          createAnchorSnapshot([nation], createVertexStore([])),
-        ),
-        timePointYear(year),
-        year === 0 ? timePointYear(100) : null,
-      );
+    const nationEntry = createAnchorEntry(
+      createAnchor(asAnchorId('nation-anc-0'), createAnchorSnapshot([nation], createVertexStore([]))),
+      timePointYear(0),
+      timePointYear(100),
+    );
     // 0 年は国の下（正しい）。100 年から点情報の「都」を指す（国は 100 年で終わる）。
     const root: DomainProject = {
       histories: [
         singleAnchorHistory('city', [city.feature], createVertexStore([city.vertex])),
-        { featureId: asFeatureId('nation'), series: { entries: [nationAt(0)] } },
+        { featureId: asFeatureId('nation'), series: { entries: [nationEntry] } },
         { featureId: asFeatureId('prov'), series: { entries: [provinceAt(0, 'nation'), provinceAt(100, 'city')] } },
       ],
       settings: DEFAULT_SETTINGS,

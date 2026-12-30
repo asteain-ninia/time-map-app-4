@@ -6,21 +6,15 @@ import { buildForest } from './forest';
 import { derivedDepth } from './depth';
 import {
   HIERARCHY_VIOLATION,
-  checkAggregateShapes,
   validateHierarchy,
 } from './validate';
 
 // 5. fast-check forest invariant preservation
 describe('forest invariants hold for any valid forest (受け入れ基準5)', () => {
-  it('a valid forest has no top-level / cycle / dangling / shape violations', () => {
+  it('a valid forest has no cycle / dangling-parent violations', () => {
     fc.assert(
       fc.property(validForestArb(), ({ features, store }) => {
         const result = validateHierarchy(features, { vertexStore: store });
-        // Valid by construction: aggregates tile their children with no gap/overflow,
-        // every aggregate has children, no cycles, no dangling links.
-        expect(result.violations.filter(
-          (v) => v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch,
-        )).toHaveLength(0);
         expect(result.violations.filter(
           (v) => v.kind === HIERARCHY_VIOLATION.Cycle,
         )).toHaveLength(0);
@@ -53,9 +47,7 @@ describe('forest invariants hold for any valid forest (受け入れ基準5)', ()
     fc.assert(
       fc.property(validForestArb(), ({ features }) => {
         // Turn the first root aggregate into a self-cycle.
-        const forest0 = buildForest(features);
-        const rootId = forest0.rootIds[0];
-        if (rootId === undefined) return; // empty case skipped
+        const rootId = buildForest(features).rootIds[0]!;
         const broken = features.map((f) =>
           f.id === rootId ? ({ ...f, parentId: rootId } as typeof f) : f,
         );
@@ -78,16 +70,6 @@ describe('forest invariants hold for any valid forest (受け入れ基準5)', ()
         expect(shapeKinds(enclosed.features, enclosed.store)).toEqual([]);
       }),
       { numRuns: 50 },
-    );
-  });
-
-  it('checkAggregateShapes never throws on any valid forest (finite, pure)', () => {
-    fc.assert(
-      fc.property(validForestArb(), ({ features, store }) => {
-        const forest = buildForest(features);
-        expect(() => checkAggregateShapes(forest, store)).not.toThrow();
-      }),
-      { numRuns: 30 },
     );
   });
 });

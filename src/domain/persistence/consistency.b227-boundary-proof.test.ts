@@ -7,8 +7,8 @@ import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { createVertex } from '../vertex';
 import { checkRepairConsistency, INCONSISTENCY } from './consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
-import { isParsed, manifestToProject, parseManifest, serialize, type DomainProject } from './index';
+import { CAL, projectOf, reopen } from './fixtures';
+import type { DomainProject } from './index';
 afterEach(() => vi.restoreAllMocks());
 function tile(id: string, x: number) {
   const points = [[x, 0], [x + 4, 0], [x + 4, 4], [x, 4]] as const;
@@ -19,19 +19,13 @@ function tile(id: string, x: number) {
 }
 function project(later: boolean): DomainProject {
   const a = tile('a', 0), b = tile('b', 4), overlap = tile('b', 3);
-  const p: DomainProject = {    
-histories: [
-      history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
-      history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }, ...(later ? [
-        { year: 1100, features: [overlap.feature], vertices: overlap.vertices },
-        { year: 1200, features: [b.feature], vertices: b.vertices },
-      ] : [])]),
-    ], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-};
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(p))));
-  if (!isParsed(parsed)) throw Error('材料を読めません');
-  return manifestToProject(parsed.manifest);
+  return reopen(projectOf([
+    history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+    history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }, ...(later ? [
+      { year: 1100, features: [overlap.feature], vertices: overlap.vertices },
+      { year: 1200, features: [b.feature], vertices: b.vertices },
+    ] : [])]),
+  ]));
 }
 describe('B227: 開くときの単断面と複数断面', () => {
   it('正常な斜めの共有境は、単断面の整合性検査で積を呼ばない', () => {
