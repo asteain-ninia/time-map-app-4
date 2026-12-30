@@ -8,19 +8,18 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../../domain/anchor';
-import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
+import { createAnchorEntry } from '../../domain/anchor-series';
 import { parentExisting } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
-import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
+import { createLeafFeature, type LeafFeature } from '../../domain/feature';
 import { quantizeCoordinate } from '../../domain/geometry/quantize';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   PARSE_OUTCOME,
-  checkConsistency,
   manifestToProject,
   parseManifest,
   serialize,
@@ -29,15 +28,14 @@ import {
 } from '../../domain/persistence/index';
 import { midEdgeIndexOnRing } from '../../domain/promotion/mid-edge-contact';
 import { createShape, createTerritoryRing } from '../../domain/ring';
-import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
 import { createLiveAddBinding, createLiveAffiliationBinding, createLiveEditBinding } from '../consistency-binding';
 import { project } from '../fixtures-project';
+import { recordedFeaturesAt, recordedVerticesAt, loadIssues } from '../fixtures-records';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { applyToEnd } from '../../test-support/apply-to-end';
 
-const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const YEAR = 1000;
 const Y = (y: number) => timePointYear(y);
@@ -83,34 +81,13 @@ function history(owner: string, f: Face, years: readonly number[] = [YEAR]): Fea
   };
 }
 
-function featuresAt(root: DomainProject, year: number): Feature[] {
-  const out: Feature[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
-  }
-  return out;
-}
-
-function verticesAt(root: DomainProject, year: number): Vertex[] {
-  const out: Vertex[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
-  }
-  return out;
-}
-
-const issues = (root: DomainProject): string[] =>
-  checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
-
 /** 削った X の頂点のうち、K の辺の途中に乗っている（K が頂点を持たない）もの。 */
 function tJunctions(root: DomainProject): string[] {
-  const features = featuresAt(root, YEAR);
+  const features = recordedFeaturesAt(root, YEAR);
   const k = features.find((f) => f.id === K);
   const x = features.find((f) => f.id === X);
   if (k?.kind !== 'leaf' || x?.kind !== 'leaf') return ['K か X が面でない'];
-  const store = createVertexStore(verticesAt(root, YEAR));
+  const store = createVertexStore(recordedVerticesAt(root, YEAR));
   const out: string[] = [];
   for (const ring of x.shape.rings) {
     for (const id of ring.vertexIds) {
@@ -155,10 +132,10 @@ function drawAndTrim(root: DomainProject, x: Face): DomainProject | string {
 
 /** 画面と同じ道で、X を K の下位領域にする所属変更。 */
 function reparentXUnderK(root: DomainProject): ProcessResult<DomainProject> | string {
-  const r = buildAffiliationProposalForTargets(featuresAt(root, YEAR), [X], parentExisting(K), {
+  const r = buildAffiliationProposalForTargets(recordedFeaturesAt(root, YEAR), [X], parentExisting(K), {
     idState: createIdGeneratorState(0, 0),
     now: () => 1,
-    vertexStore: createVertexStore(verticesAt(root, YEAR)),
+    vertexStore: createVertexStore(recordedVerticesAt(root, YEAR)),
   });
   if (r.status !== 'proposal') return `提案で断る: ${r.kind}（${r.message}） ${JSON.stringify((r as { detail?: unknown }).detail ?? null)}`;
   return createLiveAffiliationBinding(access(root)).startProcess(toAffiliationEditProposal(r.proposal, Y(YEAR)));
@@ -195,11 +172,11 @@ function runCase(tri: readonly [number, number, number, number], i: number): Cas
   ]);
   const trimmed = drawAndTrim(root, x);
   if (typeof trimmed === 'string') return { label, outcome: trimmed, trimIssues: [] };
-  const trimIssues = [...issues(trimmed), ...tJunctions(trimmed)];
+  const trimIssues = [...loadIssues(trimmed), ...tJunctions(trimmed)];
   const result = reparentXUnderK(trimmed);
   if (typeof result === 'string') return { label, outcome: result, trimIssues };
   if (result.status === PROCESS_STATUS.Committed) {
-    const after = issues(result.state);
+    const after = loadIssues(result.state);
     return { label, outcome: after.length === 0 ? '通る' : `通るが検査が言う: ${after.join(' / ')}`, trimIssues };
   }
   const detail = 'detail' in result ? String((result as { detail?: unknown }).detail ?? '') : '';
@@ -222,9 +199,9 @@ describe('B198 の残り — ダイアログで削った面を、優先した面
 
 /** その年にその面が引く頂点の id と座標（`id@lon,lat`）。 */
 function citedAt(root: DomainProject, id: string, year: number): string[] {
-  const f = featuresAt(root, year).find((x) => x.id === asFeatureId(id));
+  const f = recordedFeaturesAt(root, year).find((x) => x.id === asFeatureId(id));
   if (f?.kind !== 'leaf') return [];
-  const store = createVertexStore(verticesAt(root, year));
+  const store = createVertexStore(recordedVerticesAt(root, year));
   return f.shape.rings.flatMap((ring) =>
     ring.vertexIds.map((vid) => {
       const c = getVertex(store, vid)?.coordinate;
@@ -251,7 +228,7 @@ describe('B198 の残り — 削った角を優先した面の辺に入れる（
     // 動いていないので、同じ頂点が入る。
     expect(citedAt(trimmed, 'X', 1500)).toEqual(citedAt(trimmed, 'X', YEAR));
     for (const year of [YEAR, 1500]) for (const c of corners) expect(citedAt(trimmed, 'K', year)).toContain(c);
-    expect(issues(trimmed)).toEqual([]);
+    expect(loadIssues(trimmed)).toEqual([]);
   });
 
   it('X が K と L の両方に重なり、両方を優先して削る: 削った角は K の東の辺にも L の西の辺にも入る', () => {
@@ -266,7 +243,7 @@ describe('B198 の残り — 削った角を優先した面の辺に入れる（
     for (const c of onK) expect(citedAt(trimmed, 'K', YEAR)).toContain(c);
     for (const c of onL) expect(citedAt(trimmed, 'L', YEAR)).toContain(c);
     expect(tJunctions(trimmed)).toEqual([]);
-    expect(issues(trimmed)).toEqual([]);
+    expect(loadIssues(trimmed)).toEqual([]);
   });
 });
 
@@ -291,7 +268,7 @@ describe('B198 の残り — 後の年に動く角は、優先した面に入れ
         },
       },
     ]);
-    expect(issues(root)).toEqual([]);
+    expect(loadIssues(root)).toEqual([]);
     const proposal = createEditProposal(asFeatureId('C1'), Y(0), {
       feature: at0.feature,
       vertices: [createVertex(asVertexId('c13'), { lon: 90, lat: 20 })],
@@ -308,7 +285,7 @@ describe('B198 の残り — 後の年に動く角は、優先した面に入れ
     const fresh = citedAt(after, 'C1', 0).filter((c) => c.endsWith('@100,20'));
     expect(fresh).toHaveLength(1);
     expect(citedAt(after, 'P', 0)).toContain(fresh[0]);
-    expect(issues(after)).toEqual([]);
+    expect(loadIssues(after)).toEqual([]);
   });
 });
 
@@ -332,7 +309,7 @@ function multiFace(id: string, rings: readonly (readonly Corner[])[]): Face {
 function reloadIssues(root: DomainProject): string[] {
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
   if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return issues(manifestToProject(parsed.manifest));
+  return loadIssues(manifestToProject(parsed.manifest));
 }
 
 describe('B198 の残り — 削りでできた角だけを、優先した面の辺に入れる（GPT の審査）', () => {
@@ -343,7 +320,7 @@ describe('B198 の残り — 削りでできた角だけを、優先した面の
       [[12, 7], [10, 8], [12, 9]],
     ]);
     const root = project([history('K', face('K', box(0, 0, 10, 10))), history('X', x)]);
-    expect(issues(root)).toEqual([]);
+    expect(loadIssues(root)).toEqual([]);
     // X の本土の角 (12,2) を (8,2) へ動かし、ダイアログで K を優先して X を削る。
     const proposal = createEditProposal(X, Y(YEAR), {
       feature: x.feature,
@@ -362,7 +339,7 @@ describe('B198 の残り — 削りでできた角だけを、優先した面の
     const cut = citedAt(after, 'X', YEAR).filter((c) => c.startsWith('nv-'));
     expect(cut.length).toBeGreaterThan(0);
     for (const c of cut.filter((c) => c.includes('@10,'))) expect(citedAt(after, 'K', YEAR)).toContain(c);
-    expect(issues(after)).toEqual([]);
+    expect(loadIssues(after)).toEqual([]);
   });
 
   it('K の本土の辺に入れると同じ K の飛び地と重なる角は入れない。読み直しても検査は何も言わない', () => {
@@ -372,10 +349,10 @@ describe('B198 の残り — 削りでできた角だけを、優先した面の
       [[6, 5], [6, 2], [9, 3]],
     ]);
     const root = project([history('K', k)]);
-    expect(issues(root)).toEqual([]);
+    expect(loadIssues(root)).toEqual([]);
     const trimmed = drawAndTrim(root, face('X', box(2, 0, 5, 3)));
     if (typeof trimmed === 'string') throw new Error(trimmed);
-    expect(issues(trimmed)).toEqual([]);
+    expect(loadIssues(trimmed)).toEqual([]);
     expect(reloadIssues(trimmed)).toEqual([]);
   });
 });

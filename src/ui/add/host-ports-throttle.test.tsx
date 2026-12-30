@@ -25,40 +25,12 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { FakeContext2D } from '../../render/fake-canvas';
 import { FrameScheduler } from '../../render/frame-scheduler';
 import type { Camera } from '../../render/camera';
 import type { DrawPrimitive } from '../../render/map-renderer';
 
 import { createAddHostPorts } from './host-ports';
-import { hostPortsOptions } from './fixtures';
-
-// jsdom provides no real 2D context — stub getContext to a recording FakeContext2D so the
-// renderer constructs, and give the canvas a measured box so the camera is a well-defined
-// fit-all. We return ONE shared FakeContext2D so the test can read its `clearRects`
-// counter — drawBatch clears the surface once per composite, so clearRects == # of actual
-// paints performed.
-function stubCanvas(): FakeContext2D {
-  const ctx = new FakeContext2D();
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-    () => ctx as unknown as CanvasRenderingContext2D,
-  );
-  vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockImplementation(
-    () =>
-      ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 800,
-        bottom: 600,
-        width: 800,
-        height: 600,
-        toJSON: () => ({}),
-      }) as DOMRect,
-  );
-  return ctx;
-}
+import { hostPortsOptions, stubCanvas } from './fixtures';
 
 /** A controllable rAF: queue callbacks, then `tick(timeMs)` runs the next one. */
 function makeFakeScheduler() {

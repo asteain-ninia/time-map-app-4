@@ -29,15 +29,7 @@ import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
-import {
-  checkConsistency,
-  manifestToProject,
-  parseManifest,
-  PARSE_OUTCOME,
-  serialize,
-  type DomainProject,
-  type FeatureHistory,
-} from '../../domain/persistence/index';
+import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
@@ -52,6 +44,7 @@ import {
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { createDeleteFeatureCommandForRoot } from '../delete-feature-command';
 import { project } from '../fixtures-project';
+import { reopen } from '../fixtures-records';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { reparentCarryNotice } from '../reparent/carry-notice';
 import { REPARENT_STRINGS } from '../reparent/strings';
@@ -100,12 +93,6 @@ function incons(root: DomainProject): string[] {
 
 function preSave(root: DomainProject): string[] {
   return checkBeforeSave(root, calendar).map((p) => `${p.kind}:${String(p.featureId)}${p.atTime ? `@${String(p.atTime.year)}` : ''}`);
-}
-
-function reopen(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(`parse: ${parsed.outcome}`);
-  return manifestToProject(parsed.manifest);
 }
 
 /** 確定後の確認: 読み込み時の検査と保存前の確認で問題が出ず、保存して開き直しても同じ状態になる。 */

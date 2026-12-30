@@ -21,23 +21,14 @@ import { liveHitTestAt, drawnAreaAt, setHitIndexEnabledForTest } from './live-hi
 import type { LiveHitTestInput } from './live-hit-test';
 import { HIT_KIND, type HitResult } from '../../domain/selection';
 import type { DomainRoot } from '../consistency-context';
+import { withAdded, pointShape, lineShape } from '../fixtures-added-shapes';
 import { project } from '../fixtures-project';
-import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
-import { createEditProposal } from '../../domain/consistency/index';
 import { timePointYear } from '../../domain/time/time-point';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import {
-  createAggregateFeature,
-  createLeafFeature,
-  createLineFeature,
-  createPointFeature,
-  withParentId,
-  type Feature,
-} from '../../domain/feature';
+import { createAggregateFeature, createLeafFeature, withParentId, type Feature } from '../../domain/feature';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
-import type { AddSnapshot } from '../../domain/add/index';
 import { worldToScreen, screenToWorld } from '../../render';
 import type { Camera, Viewport, ScreenPoint } from '../../render';
 import type { WorldCoordinate } from '../../domain/coordinate';
@@ -71,49 +62,6 @@ function leaf(
   return { feature, vertices };
 }
 
-function point(idRaw: string, vid: string, lon: number, lat: number): {
-  feature: Feature;
-  vertices: Vertex[];
-} {
-  const vertex = createVertex(asVertexId(vid), { lon, lat });
-  const feature = createPointFeature(
-    asFeatureId(idRaw),
-    createBasicAttributes(idRaw, 0, 0),
-    color,
-    vertex.id,
-  );
-  return { feature, vertices: [vertex] };
-}
-
-function line(
-  idRaw: string,
-  vPrefix: string,
-  pts: readonly (readonly [number, number])[],
-): { feature: Feature; vertices: Vertex[] } {
-  const vertices = pts.map((p, i) =>
-    createVertex(asVertexId(`${vPrefix}-${i}`), { lon: p[0]!, lat: p[1]! }),
-  );
-  const feature = createLineFeature(
-    asFeatureId(idRaw),
-    createBasicAttributes(idRaw, 0, 0),
-    color,
-    vertices.map((v) => v.id),
-  );
-  return { feature, vertices };
-}
-
-function commit(
-  root: DomainRoot,
-  f: { feature: Feature; vertices: Vertex[] },
-): DomainRoot {
-  const snapshot: AddSnapshot = {
-    feature: f.feature,
-    vertices: f.vertices,
-    sharedCandidateIds: new Map(),
-  };
-  return applyAddProposal(root, createEditProposal(f.feature.id, time, snapshot));
-}
-
 // --- The fixture: a rich mix that lights up every hit-test branch -------------
 const AGG_ID = asFeatureId('f-agg');
 
@@ -132,15 +80,15 @@ const leafB = leaf('f-b', [
 ]);
 // A standalone point whose vertex is COINCIDENT with the shared corner (distance tie
 // among DISTINCT vertices → the later owner in iteration order must win, identically).
-const pointP = point('f-p', 'vP', 4, 4);
-const pointQ = point('f-q', 'vQ', 20, 18);
-const lineL = line('f-l', 'vL', [
+const pointP = pointShape('f-p', 'vP', 4, 4);
+const pointQ = pointShape('f-q', 'vQ', 20, 18);
+const lineL = lineShape('f-l', 'vL', [
   [10, 0],
   [14, 0],
   [14, 6],
 ]);
 // A line straddling the antimeridian (stored [179,-179] → drawn unwrapped [179,181]).
-const seamLine = line('f-seam-l', 'vSL', [
+const seamLine = lineShape('f-seam-l', 'vSL', [
   [179, -1],
   [-179, 1],
 ]);
@@ -185,7 +133,7 @@ const ROOT: DomainRoot = [
   seamLeaf,
   childA2,
   childB2,
-].reduce(commit, project([]));
+].reduce((root, f) => withAdded(root, f, time.year), project([]));
 
 // Stable display-control identities so the shared (root,time,control) resolution memo
 // HITS across property runs (the broad-phase index is keyed by that resolution).

@@ -19,12 +19,8 @@ import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../
 import { propertyInherit } from '../../domain/merge/index';
 import { checkHierarchyOverTime } from '../../domain/persistence/consistency';
 import {
-  PARSE_OUTCOME,
   checkConsistency,
-  manifestToProject,
-  parseManifest,
   projectsEqual,
-  serialize,
   type DomainProject,
   type FeatureHistory,
 } from '../../domain/persistence/index';
@@ -35,6 +31,7 @@ import type { Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { project } from '../fixtures-project';
+import { histOfSingles, reopen } from '../fixtures-records';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { mergeParentAbsenceNotice } from '../shell/parent-absence-notice';
 
@@ -44,26 +41,15 @@ import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 
-function own(id: string, records: ReadonlyArray<readonly [number, Feature, readonly Vertex[]]>): FeatureHistory {
-  return {
-    featureId: fid(id),
-    series: {
-      entries: records.map(([start, feature, vertices]) =>
-        createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, [feature], vertices), Y(start), null),
-      ),
-    },
-  };
-}
-
 /** 隣り合う最上位の末端地物 A・B と、下位領域の無い集約地物 R・Q（どちらもその年に存在しない）。 */
 function lonePair(): DomainProject {
   const a = leafTile('A', 0, 0, 10, 10);
   const b = leafTile('B', 10, 0, 10, 10, undefined, [a]);
   return project([
-    own('A', [[1900, a.feature, a.vertices]]),
-    own('B', [[1900, b.feature, b.vertices]]),
-    own('R', [[1900, aggregate('R'), []]]),
-    own('Q', [[1900, aggregate('Q'), []]]),
+    histOfSingles('A', [[1900, a.feature, a.vertices]]),
+    histOfSingles('B', [[1900, b.feature, b.vertices]]),
+    histOfSingles('R', [[1900, aggregate('R'), []]]),
+    histOfSingles('Q', [[1900, aggregate('Q'), []]]),
   ]);
 }
 
@@ -75,12 +61,12 @@ function nestedUnderTarget(): DomainProject {
   const t1 = leafTile('T1', 0, 0, 10, 10, 'T');
   const u1 = leafTile('U1', 10, 0, 10, 10, 'U', [t1]);
   return project([
-    own('T', [[1900, aggregate('T'), []]]),
-    own('U', [[1900, aggregate('U'), []]]),
-    own('T1', [[1900, t1.feature, t1.vertices]]),
-    own('U1', [[1900, u1.feature, u1.vertices]]),
-    own('B', [[1900, aggregate('B', 'T'), []]]),
-    own('A', [[1900, aggregate('A', 'B'), []]]),
+    histOfSingles('T', [[1900, aggregate('T'), []]]),
+    histOfSingles('U', [[1900, aggregate('U'), []]]),
+    histOfSingles('T1', [[1900, t1.feature, t1.vertices]]),
+    histOfSingles('U1', [[1900, u1.feature, u1.vertices]]),
+    histOfSingles('B', [[1900, aggregate('B', 'T'), []]]),
+    histOfSingles('A', [[1900, aggregate('A', 'B'), []]]),
   ]);
 }
 
@@ -95,10 +81,10 @@ function union(): DomainProject {
   const s2 = leafTile('S2', 10, 20, 10, 10, 'P', [s]);
   const s3 = leafTile('S3', 20, 20, 10, 10, 'P', [s2]);
   return project([
-    ...[a, b, s, s2, s3].map((t) => own(String(t.feature.id), [[1900, t.feature, t.vertices]])),
-    own('P', [[1900, aggregate('P'), []]]),
-    own('R', [[1900, aggregate('R', 'P'), []]]),
-    own('Q', [[1900, aggregate('Q', 'P'), []]]),
+    ...[a, b, s, s2, s3].map((t) => histOfSingles(String(t.feature.id), [[1900, t.feature, t.vertices]])),
+    histOfSingles('P', [[1900, aggregate('P'), []]]),
+    histOfSingles('R', [[1900, aggregate('R', 'P'), []]]),
+    histOfSingles('Q', [[1900, aggregate('Q', 'P'), []]]),
   ]);
 }
 
@@ -117,13 +103,6 @@ function said(root: DomainProject): string[] {
     ...checkHierarchyOverTime(root.histories, calendar).map((i) => `年をまたぐ所属: ${line(i)}`),
     ...checkBeforeSave(root, calendar).map((p) => `保存の前: ${JSON.stringify(p)}`),
   ].sort();
-}
-
-/** 保存 → 開き直し。 */
-function reopen(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return manifestToProject(parsed.manifest);
 }
 
 /**

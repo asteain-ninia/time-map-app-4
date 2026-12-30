@@ -18,19 +18,17 @@ import { EDIT_MODE } from '../state/session';
 import { buildEmptyProject } from '../file-ops/index';
 import type { DomainProject } from '../../domain/persistence/index';
 
-import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
-import { createEditProposal } from '../../domain/consistency/index';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createLeafFeature, type LeafFeature } from '../../domain/feature';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import type { AddSnapshot } from '../../domain/add/index';
 import { timePointYear } from '../../domain/time/time-point';
 
 import { DiagnosticLogger, LOG_LEVEL } from '../discovery/index';
 
 import { BasemapStaging } from '../file-ops/basemap-staging';
+import { withAdded } from '../fixtures-added-shapes';
 import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { DRAFT_LOSS_CAUSE } from '../shell/useDraftTimeGate';
@@ -91,23 +89,6 @@ function squareLeaf(
   return { feature, vertices };
 }
 
-/** Add a leaf to a DomainProject at `year` (returns the new project root). */
-function withLeaf(
-  project: DomainProject,
-  leaf: { feature: LeafFeature; vertices: Vertex[] },
-  year: number,
-): DomainProject {
-  const snapshot: AddSnapshot = {
-    feature: leaf.feature,
-    vertices: leaf.vertices,
-    sharedCandidateIds: new Map(),
-  };
-  return applyAddProposal(
-    project,
-    createEditProposal(leaf.feature.id, timePointYear(year), snapshot),
-  ) as DomainProject;
-}
-
 /** A store whose domain carries the given leaf, present at `time`. */
 function storeWithLeaf(
   idRaw: string,
@@ -116,7 +97,7 @@ function storeWithLeaf(
   endYear: number,
   time: number,
 ): StoreApi<SessionStore<DomainProject>> {
-  const project = withLeaf(buildEmptyProject(), squareLeaf(idRaw, name, startYear, endYear), startYear);
+  const project = withAdded(buildEmptyProject(), squareLeaf(idRaw, name, startYear, endYear), startYear);
   return createSessionStore<DomainProject>({
     initialDomain: project,
     initial: { currentTime: timePointYear(time) },

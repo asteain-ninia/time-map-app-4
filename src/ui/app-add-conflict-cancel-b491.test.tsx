@@ -11,7 +11,7 @@ import type { DomainProject } from '../domain/persistence';
 import { ADD_STRINGS } from './add/strings';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, drainQueue } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import type { StepRunnerOptions } from './shell/process-progress';
 import { readProjectDrawing } from './shell/project-drawing';
@@ -45,14 +45,6 @@ function project(): DomainProject {
   ] };
 }
 
-async function drain(app: AppBench): Promise<void> {
-  for (let pass = 0; harness.queued.length > 0 && pass < 200; pass += 1) {
-    act(() => harness.queued.shift()!());
-    await app.flush();
-  }
-  expect(harness.queued).toHaveLength(0);
-}
-
 const phase = (): string | null => screen.queryByTestId('add-tool')?.getAttribute('data-phase') ?? null;
 const vertexCount = (): string | null => screen.queryByTestId('add-vertex-count')?.textContent ?? null;
 const field = (testId: string): string => (screen.getByTestId(testId) as HTMLInputElement | HTMLSelectElement).value;
@@ -72,7 +64,7 @@ async function toConflictDialog(during?: (app: AppBench) => Promise<void>): Prom
   });
   await app.click('add-save');
   if (during !== undefined) await during(app);
-  await drain(app);
+  await drainQueue(app, harness.queued);
   expect(app.has('conflict-dialog')).toBe(true);
   return app;
 }
@@ -169,12 +161,12 @@ describe('B491: 重なりの解決の画面を閉じたら、点を打ってい�
     await app.click('conflict-cancel');
     await app.click('add-complete');
     await app.click('add-save');
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     act(() => fireEvent.click(document.querySelector('[data-testid="conflict-dialog"] [data-testid^="policy-"]')!));
     await app.flush();
     await app.click('conflict-apply');
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(false);
     const after = app.store.getState().domain;
     // 新しい面の記録が入る（B国を上位領域に選んだので、B国の直轄領の記録も一緒に増える）。

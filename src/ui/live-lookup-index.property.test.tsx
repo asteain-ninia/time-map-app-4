@@ -25,6 +25,7 @@ import {
   setLeafIndexEnabledForTest,
 } from './live-lookup';
 import type { DomainRoot } from './consistency-context';
+import { withAdded } from './fixtures-added-shapes';
 import { project } from './fixtures-project';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../domain/consistency/index';
@@ -40,7 +41,6 @@ import {
 import { createShape, createTerritoryRing, createHoleRing, POLE_SIDE } from '../domain/ring';
 import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
-import type { AddSnapshot } from '../domain/add/index';
 import type { WorldCoordinate } from '../domain/coordinate';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -99,18 +99,6 @@ function holedLeaf(
     createShape([outerRing, holeRing]),
   );
   return { feature, vertices: [...outerVerts, ...holeVerts] };
-}
-
-function commit(
-  root: DomainRoot,
-  f: { feature: LeafFeature; vertices: Vertex[] },
-): DomainRoot {
-  const snapshot: AddSnapshot = {
-    feature: f.feature,
-    vertices: f.vertices,
-    sharedCandidateIds: new Map(),
-  };
-  return applyAddProposal(root, createEditProposal(f.feature.id, time, snapshot));
 }
 
 // --- The fixture: a mix that lights up every leafAtPoint branch ---------------
@@ -206,7 +194,7 @@ const circling = {
 };
 
 let ROOT: DomainRoot = [overlapLow, overlapHigh, far, wrapLeaf, seamLeaf, holed, childA, childB, circling].reduce(
-  commit,
+  (root, f) => withAdded(root, f, time.year),
   project([]),
 );
 // The (shapeless) aggregate parent so the children genuinely have a present parent.

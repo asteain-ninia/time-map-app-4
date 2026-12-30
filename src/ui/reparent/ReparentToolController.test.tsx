@@ -27,10 +27,8 @@ import { useState } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
-import { createShape, createTerritoryRing } from '../../domain/ring';
-import { createVertex, type Vertex } from '../../domain/vertex';
+import { createAggregateFeature, type Feature } from '../../domain/feature';
+import { asFeatureId, type FeatureId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
@@ -45,6 +43,7 @@ import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featureShapesAt } from '../discovery/marked-shapes';
+import { rectLeaf } from '../fixtures-added-shapes';
 import { project as projectOf } from '../fixtures-project';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain/consistency/index';
@@ -66,32 +65,6 @@ import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './useReparent
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
-
-/** An axis-aligned [ox,ox+w]×[0,2] leaf + its vertices. */
-function rectLeaf(
-  idRaw: string,
-  vPrefix: string,
-  ox: number,
-  w: number,
-): { feature: LeafFeature; vertices: Vertex[] } {
-  const corners = [
-    [ox, 0],
-    [ox + w, 0],
-    [ox + w, 2],
-    [ox, 2],
-  ];
-  const vertices = corners.map((c, i) =>
-    createVertex(asVertexId(`${vPrefix}-${i}`), { lon: c[0]!, lat: c[1]! }),
-  );
-  const ring = createTerritoryRing(asRingId(`r-${idRaw}`), vertices.map((v) => v.id));
-  const feature = createLeafFeature(
-    asFeatureId(idRaw),
-    createBasicAttributes(idRaw, 1000, 1000),
-    color,
-    createShape([ring]),
-  );
-  return { feature, vertices };
-}
 
 /** A project with TWO disjoint top-level leaves at year 1000 (both 親なし). */
 function twoTopLevelLeaves(): DomainRoot {

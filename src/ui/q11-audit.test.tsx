@@ -28,10 +28,11 @@ import { createHistory, execute, undo, redo, createStateSwapCommand, defineComma
 import { createIdGeneratorState } from '../domain/id-generator';
 import { checkVertexCoordinateInvariant } from '../domain/vertex-coordinate-invariant';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
-import { serialize, manifestToProject, projectsEqual, parseManifest, PARSE_OUTCOME, checkConsistency } from '../domain/persistence/index';
+import { projectsEqual, checkConsistency } from '../domain/persistence/index';
 import { type DomainRoot } from './consistency-context';
 import { createLiveShapeEditBinding, createVertexDeleteBinding, createLiveKnifeBinding } from './consistency-binding';
 import { project } from './fixtures-project';
+import { reopen } from './fixtures-records';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { createLiveExistenceResolver } from './live-existence';
 import { buildUnsharePlan, runUnshare } from './live-unshare';
@@ -80,11 +81,6 @@ function storeAt(root: DomainRoot, year: number) {
     existenceForDomain: (domain) => createLiveExistenceResolver(() => domain),
   });
   return store;
-}
-function reload(root: DomainRoot) {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))));
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error('parse refused: ' + parsed.outcome);
-  return manifestToProject(parsed.manifest);
 }
 
 describe('B463〜B465の原因と対照', () => {
@@ -160,9 +156,9 @@ describe('B463〜B465の原因と対照', () => {
     expect(after.snapMarks ?? []).toEqual(root.snapMarks ?? []);
     if (process.env.DOT_Q11_DIAGNOSTICS === '1') console.log('B465 marks', after.snapMarks);
     expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
-    expect(projectsEqual(after, reload(after))).toBe(true);
+    expect(projectsEqual(after, reopen(after))).toBe(true);
     for (const [from, to, id] of [[500, 1500, v('A1')], [1500, 500, newId]] as const) {
-      const store = storeAt(reload(after), from);
+      const store = storeAt(reopen(after), from);
       store.getState().replaceVertexSelection(f('A'), [id]);
       expect([...store.getState().selection.vertexIds]).toEqual([id]);
       store.getState().setCurrentTime(y(to), TIME_CHANGE_SOURCE.NumericJump);
@@ -243,7 +239,7 @@ describe('B463〜B465の原因と対照', () => {
     const marks=root.selectionRenames!;
     expect(marks.map(m=>m.ownerFeatureId)).toEqual([f('A'),f('B')]);
     expect(root.snapMarks ?? []).toEqual(base.snapMarks ?? []);
-    const restored=reload(root);
+    const restored=reopen(root);
     expect(restored.selectionRenames).toEqual(marks);
     expect(checkVertexCoordinateInvariant(restored.histories).divergences).toEqual([]);
     for (const [owner,newId,start] of [['A',marks[0]!.to,1000],['B',marks[1]!.to,2000],['C',v('A1'),9999]] as const) {
@@ -278,7 +274,7 @@ describe('B463〜B465の原因と対照', () => {
     }),cal);
     expect(verticesAt(root,y(1500)).byId.get(v('A1'))?.coordinate).toEqual({lon:4,lat:0});
     expect(referencedVertexIds(featureByIdAt(root,y(1500),f('B'))!)).toContain(v('A1'));
-    const restored=reload(root);
+    const restored=reopen(root);
     for (const [owner,later] of [['A','moved-detached'],['B','A1']] as const) {
       const store=storeAt(restored,500);
       store.getState().replaceVertexSelection(f(owner),[v('A1')]);
@@ -308,7 +304,7 @@ describe('B463〜B465の原因と対照', () => {
     expect(nextId).not.toBe(v('A0'));
     expect(referencedVertexIds(featureByIdAt(split,y(1000),f('A'))!)).toContain(v('A0'));
     expect(checkVertexCoordinateInvariant(split.histories).divergences).toEqual([]);
-    expect(projectsEqual(split,reload(split))).toBe(true);
+    expect(projectsEqual(split,reopen(split))).toBe(true);
     const ui = storeAt(split,500);
     ui.getState().replaceVertexSelection(f('A'),[v('A0')]);
     expect([...ui.getState().selection.vertexIds]).toEqual([v('A0')]);
@@ -411,7 +407,7 @@ describe('B463〜B465の原因と対照', () => {
         expect(trace).toEqual(['committed', 'committed', 'committed']);
         expect(checkVertexCoordinateInvariant(current.histories).divergences).toEqual([]);
         expect(checkConsistency(current,cal).ok).toBe(true);
-        expect(projectsEqual(current,reload(current))).toBe(true);
+        expect(projectsEqual(current,reopen(current))).toBe(true);
       }
       if (process.env.DOT_Q11_DIAGNOSTICS === '1') console.log('B463', mask, trace);
     }
@@ -447,7 +443,7 @@ describe('同じ年の大きな面の繰り返し移動（純粋確定経路の�
           expect(referencedVertexIds(featureByIdAt(root, y(1000), f('P'))!)).toEqual([...renames.values()]);
         }
         expect(checkVertexCoordinateInvariant(root.histories).divergences).toEqual([]);
-        expect(projectsEqual(root, reload(root))).toBe(true);
+        expect(projectsEqual(root, reopen(root))).toBe(true);
         samples.push(times);
       }
       if (process.env.DOT_Q11_DIAGNOSTICS === '1') console.log('q11 performance', size, JSON.stringify(samples));
@@ -474,7 +470,7 @@ describe('輪の編集を実際の整合維持の束ねで検証', () => {
       const a = coords(root);
       for (const [id, coordinate] of coords(before)) expect(a.get(id)).toEqual(coordinate);
       expect(checkVertexCoordinateInvariant(root.histories).divergences).toEqual([]);
-      expect(projectsEqual(root, reload(root))).toBe(true);
+      expect(projectsEqual(root, reopen(root))).toBe(true);
       const undone = undo(history).history;
       expect(projectsEqual(undone.state, before)).toBe(true);
       expect(projectsEqual(redo(undone).history.state, root)).toBe(true);
@@ -586,13 +582,13 @@ describe('動かしてから同年の吸着を行った角の古い年での分�
         expect(after).toBeUndefined();
       }
       expect(checkVertexCoordinateInvariant(check.state.histories).divergences).toEqual([]);
-      expect(projectsEqual(check.state,reload(check.state))).toBe(true);
+      expect(projectsEqual(check.state,reopen(check.state))).toBe(true);
     }
     const split = applySplitProposal(root,edit,cal);
     expect(referencedVertexIds(featureByIdAt(split,y(1000),newPiece)!)).toContain(v('A3'));
     expect(referencedVertexIds(featureByIdAt(split,y(2000),newPiece)!)).toContain(v('B0'));
     expect(referencedVertexIds(featureByIdAt(split,y(2000),f('B'))!)).toContain(v('B0'));
     expect(checkVertexCoordinateInvariant(split.histories).divergences).toEqual([]);
-    expect(projectsEqual(split,reload(split))).toBe(true);
+    expect(projectsEqual(split,reopen(split))).toBe(true);
   });
 });

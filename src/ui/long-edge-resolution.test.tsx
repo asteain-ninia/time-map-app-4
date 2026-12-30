@@ -9,6 +9,7 @@ import { parentNone } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import type { AddSnapshot } from '../domain/add/index';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult, type Resolution } from '../domain/consistency/index';
+import { rng } from '../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { hasLongEdge } from '../domain/geo/long-edge';
 import { planarRingSignedAreaX2 } from '../domain/geo/planar-area';
@@ -22,6 +23,7 @@ import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
 import { createLiveAddBinding, createLiveAffiliationBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
+import { committed } from './fixtures-commit';
 import { shapesAt } from './fixtures-edit-rig';
 import { F, Y, aggOf, hist, issues, leafOf, project, verts } from './fixtures-vanish-shape';
 import { FollowedRingChecks } from './followed-ring-checks';
@@ -86,11 +88,6 @@ function widen(root: DomainRoot, ring: readonly Corner[], choose?: (a: string, b
     feature: leafOf('X', ring.map((c) => c[0])), vertices: verts(ring.filter(([id]) => id === 'x1' || id === 'x2')),
   });
   return resolve(binding, proposal, binding.startProcess(proposal), choose);
-}
-
-function committed(result: ProcessResult<DomainRoot>): DomainRoot {
-  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${JSON.stringify('message' in result ? result.message : result.status)}`);
-  return result.state;
 }
 
 /** 反対回りに読まれる辺（「年 地物 番号-番号」）。 */
@@ -395,18 +392,6 @@ function isPlainRing(ring: readonly Corner[]): boolean {
   return Object.values(ringFlaws(points)).every((flaw) => (Array.isArray(flaw) ? flaw.length === 0 : !flaw));
 }
 
-/** 種から決まる乱数（0 以上 1 未満）。 */
-function randomOf(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 // X の北に、X と北の辺を共有する隣 N を置く。K の角が X と N の共有する角と同じ位置にあると、解決で N の角も K の角に
 // 付け替わる（B642 の決まりで、K の角がより新しい年に離れていくときは付け替わらない）。
 it('でたらめな形: 追加・終了の取り消し・頂点の移動のどれでも、削った面にも隣にも長い辺ができず、重なりも残らない', () => {
@@ -414,7 +399,7 @@ it('でたらめな形: 追加・終了の取り消し・頂点の移動のど�
   let resolved = 0;
   let sharedWithNeighbour = 0;
   for (let seed = 0; seed < 400; seed += 1) {
-    const random = randomOf(seed);
+    const random = rng(seed);
     const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
     const way = pick(['add', 'extend', 'widen'] as const);
     const east = pick([60, 80]);
@@ -470,7 +455,7 @@ it('でたらめな形: 元の形へ戻した年の X の面積が、残した�
   let twoKept = 0;
   let crossing = 0;
   for (let seed = 0; seed < 1500; seed += 1) {
-    const random = randomOf(seed + 5000);
+    const random = rng(seed + 5000);
     const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
     const [westEnd, east] = [pick([-80, -120, -160]), pick([60, 80, 100, 140])];
     // 途中の頂点は、1 辺が 170 度以下になる数だけ置く。多いと、追従しても長い辺ができない。

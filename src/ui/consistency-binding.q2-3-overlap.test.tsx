@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
-import { PROCESS_STATUS, createEditProposal, type ConflictsPendingResult, type ProcessResult } from '../domain/consistency/index';
+import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { createLeafFeature, type LeafFeature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
@@ -22,6 +22,7 @@ import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { accessOf, paused } from './fixtures-commit';
 import { project } from './fixtures-project';
 import { applyToEnd } from '../test-support/apply-to-end';
 
@@ -67,20 +68,6 @@ function history(owner: string, f: Face): FeatureHistory {
   };
 }
 
-function access(root: DomainRoot) {
-  let n = 0;
-  return {
-    getRoot: () => root,
-    nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
-    nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
-  };
-}
-
-function paused(result: ProcessResult<DomainRoot>): ConflictsPendingResult<DomainRoot> {
-  if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${result.status}`);
-  return result;
-}
-
 const overlapKinds: ReadonlySet<string> = new Set([INCONSISTENCY.TerminalExclusion, INCONSISTENCY.AnchorSpatialOverlap]);
 const overlapRows = (root: DomainRoot): string[] =>
   checkConsistency(root, calendar)
@@ -95,7 +82,7 @@ describe('上位領域が末端地物の年の直轄領の記録と重なる面�
 
     const added = face('N', 5, 15, 5, 15);
     const proposal = createEditProposal(N, Y(1100), { feature: added.feature, vertices: added.vertices, sharedCandidateIds: new Map<never, never>() });
-    const binding = createLiveAddBinding(access(root));
+    const binding = createLiveAddBinding(accessOf(root));
     const first = paused(binding.startProcess(proposal));
     // 確定が相手にするのは、存在する P だけ。
     expect(first.conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort().join(','))).toEqual(['N,P']);

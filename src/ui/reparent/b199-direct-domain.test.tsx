@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../../domain/anchor';
-import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
+import { createAnchorEntry } from '../../domain/anchor-series';
 import { parentExisting } from '../../domain/affiliation/decision';
 import { isLegalNewParent } from '../../domain/affiliation/candidates';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
@@ -30,6 +30,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import { project } from '../fixtures-project';
+import { histOfFaces, recordedFeaturesAt, recordedVerticesAt } from '../fixtures-records';
 
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 
@@ -58,54 +59,19 @@ function face(id: string, corners: readonly Corner[], parent?: FeatureId): Face 
   return { feature, vertices };
 }
 
-function history(owner: string, entries: ReadonlyArray<{ readonly year: number; readonly face: Face }>): FeatureHistory {
-  return {
-    featureId: asFeatureId(owner),
-    series: {
-      entries: entries.map((e) =>
-        createAnchorEntry(
-          createAnchor(asAnchorId(`a-${owner}-${String(e.year)}`), {
-            features: [e.face.feature],
-            vertices: createVertexStore(e.face.vertices),
-          }),
-          Y(e.year),
-        ),
-      ),
-    },
-  };
-}
-
-function featuresAt(root: DomainProject, year: number): Feature[] {
-  const out: Feature[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
-  }
-  return out;
-}
-
-function verticesAt(root: DomainProject, year: number): Vertex[] {
-  const out: Vertex[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
-  }
-  return out;
-}
-
 const issues = (root: DomainProject): string[] =>
   checkConsistency(root, calendar).inconsistencies.map(
     (i) => `${i.kind}:${i.detail ?? ''}:${i.featureIds.map(String).join(',')}`,
   );
 
 function areaAt(root: DomainProject, id: FeatureId, year: number): number {
-  const r = resolveFeatureArea(buildForest(featuresAt(root, year)), createVertexStore(verticesAt(root, year)), id);
+  const r = resolveFeatureArea(buildForest(recordedFeaturesAt(root, year)), createVertexStore(recordedVerticesAt(root, year)), id);
   if (r.status !== 'ok') throw new Error(`形が解けない: ${String(id)}`);
   return netLonLatArea(alignMultiPolygon(r.area));
 }
 
 const directDomainOf = (root: DomainProject, year: number): Feature | undefined =>
-  featuresAt(root, year).find((f) => isDirectDomainLeaf(f) && f.parentId === P);
+  recordedFeaturesAt(root, year).find((f) => isDirectDomainLeaf(f) && f.parentId === P);
 
 const startsOf = (root: DomainProject, id: FeatureId): readonly number[] =>
   root.histories.find((h) => h.featureId === id)!.series.entries.map((e) => e.start.year);
@@ -114,7 +80,7 @@ const startsOf = (root: DomainProject, id: FeatureId): readonly number[] =>
 function directDomainBodies(root: DomainProject, year: number): Record<string, readonly [number, number]> {
   const dd = directDomainOf(root, year);
   if (dd === undefined) return {};
-  const store = createVertexStore(verticesAt(root, year));
+  const store = createVertexStore(recordedVerticesAt(root, year));
   const out: Record<string, readonly [number, number]> = {};
   for (const vid of referencedVertexIds(dd)) {
     const body = getVertex(store, vid)!;
@@ -125,10 +91,10 @@ function directDomainBodies(root: DomainProject, year: number): Record<string, r
 
 /** 画面と同じ道で、`year` に `ids` を `parent` の下へ移す確定。 */
 function reparentUnder(root: DomainProject, ids: readonly FeatureId[], parent: FeatureId, year: number): DomainProject {
-  const r = buildAffiliationProposalForTargets(featuresAt(root, year), ids, parentExisting(parent), {
+  const r = buildAffiliationProposalForTargets(recordedFeaturesAt(root, year), ids, parentExisting(parent), {
     idState: createIdGeneratorState(0, 0),
     now: () => 1,
-    vertexStore: createVertexStore(verticesAt(root, year)),
+    vertexStore: createVertexStore(recordedVerticesAt(root, year)),
   });
   if (r.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${JSON.stringify(r)}`);
   let n = 0;
@@ -150,15 +116,15 @@ const c1 = (c0: readonly [number, number]) =>
 describe('B199 — 所属変更で地物を末端の下へ移すと、直轄領はその地物の後の年の動きも持つ', () => {
   it('C1 が 500 年に c0 を (105,10) へ動かす記録を持ち、0 年に C1 を P の下へ移す: 直轄領も 500 年で割れ、読み込みの検査は何も言わない', () => {
     const root = project([
-      history('P', [{ year: 0, face: parentP() }]),
-      history('C1', [
+      histOfFaces('P', [{ year: 0, face: parentP() }]),
+      histOfFaces('C1', [
         { year: 0, face: c1([100, 10]) },
         { year: 500, face: c1([105, 10]) },
       ]),
     ]);
     expect(issues(root)).toEqual([]);
     // 画面の板の候補と確定が使う述語でも、P は C1 の上位領域に選べる（画面の関門は先に断らない）。
-    expect(isLegalNewParent(buildForest(featuresAt(root, 0)), C1, P).ok).toBe(true);
+    expect(isLegalNewParent(buildForest(recordedFeaturesAt(root, 0)), C1, P).ok).toBe(true);
     const s = reparentUnder(root, [C1], P, 0);
     expect(issues(s)).toEqual([]);
     // 直轄領は 0 年から C1 の T 字の角 c0・c3 を引く（B192）。
@@ -168,7 +134,7 @@ describe('B199 — 所属変更で地物を末端の下へ移すと、直轄領�
     expect(at500['c0'] === undefined || (at500['c0'][0] === 105 && at500['c0'][1] === 10)).toBe(true);
     expect(issues(s)).toEqual([]);
     for (const year of [0, 500, 600]) {
-      expect(featuresAt(s, year).find((f) => f.id === P)?.kind).toBe(FEATURE_KIND.Aggregate);
+      expect(recordedFeaturesAt(s, year).find((f) => f.id === P)?.kind).toBe(FEATURE_KIND.Aggregate);
       expect(areaAt(s, directDomainOf(s, year)!.id, year)).toBeCloseTo(10000, 6);
     }
     expect(startsOf(s, P)).toEqual([0]);
@@ -176,8 +142,8 @@ describe('B199 — 所属変更で地物を末端の下へ移すと、直轄領�
 
   it('対照: c0 が動かない C1 なら、直轄領は 0 年の 1 本のまま。検査は何も言わない', () => {
     const root = project([
-      history('P', [{ year: 0, face: parentP() }]),
-      history('C1', [
+      histOfFaces('P', [{ year: 0, face: parentP() }]),
+      histOfFaces('C1', [
         { year: 0, face: c1([100, 10]) },
         { year: 500, face: c1([100, 10]) },
       ]),
@@ -192,15 +158,15 @@ describe('B199 — 所属変更で地物を末端の下へ移すと、直轄領�
     const n = (p1: readonly [number, number]) => face('N', [['p1', p1[0], p1[1]], ['n1', 80, 0], ['n2', 80, 40], ['p2', 40, 40]]);
     const L = asFeatureId('L');
     const root = project([
-      history('P', [
+      histOfFaces('P', [
         { year: 1000, face: p([40, 0]) },
         { year: 1500, face: p([45, 0]) },
       ]),
-      history('N', [
+      histOfFaces('N', [
         { year: 1000, face: n([40, 0]) },
         { year: 1500, face: n([45, 0]) },
       ]),
-      history('L', [{ year: 1000, face: face('L', [['l0', -20, 10], ['l1', -10, 10], ['l2', -10, 20], ['l3', -20, 20]]) }]),
+      histOfFaces('L', [{ year: 1000, face: face('L', [['l0', -20, 10], ['l1', -10, 10], ['l2', -10, 20], ['l3', -20, 20]]) }]),
     ]);
     expect(issues(root)).toEqual([]);
     const s = reparentUnder(root, [L], P, 1000);
@@ -208,8 +174,8 @@ describe('B199 — 所属変更で地物を末端の下へ移すと、直轄領�
     // と、(2) 1500 年の P が「子を持つ末端」になっていることの 2 点が報告された。
     expect(issues(s)).toEqual([]);
     for (const year of [1000, 1500, 1600]) {
-      expect(featuresAt(s, year).find((f) => f.id === P)?.kind).toBe(FEATURE_KIND.Aggregate);
-      expect(featuresAt(s, year).find((f) => f.id === L)?.parentId).toBe(P);
+      expect(recordedFeaturesAt(s, year).find((f) => f.id === P)?.kind).toBe(FEATURE_KIND.Aggregate);
+      expect(recordedFeaturesAt(s, year).find((f) => f.id === L)?.parentId).toBe(P);
     }
     expect(directDomainBodies(s, 1000)).toMatchObject({ p1: [40, 0] });
     expect(directDomainBodies(s, 1500)).toMatchObject({ p1: [45, 0] });
@@ -224,16 +190,16 @@ describe('B199 — 所属変更で地物を末端の下へ移すと、直轄領�
 
   it('板で上書きした直轄領の名前は、年ごとに作り直しても全部の年で残る', () => {
     const root = project([
-      history('P', [{ year: 0, face: parentP() }]),
-      history('C1', [
+      histOfFaces('P', [{ year: 0, face: parentP() }]),
+      histOfFaces('C1', [
         { year: 0, face: c1([100, 10]) },
         { year: 500, face: c1([105, 10]) },
       ]),
     ]);
-    const r = buildAffiliationProposalForTargets(featuresAt(root, 0), [C1], parentExisting(P), {
+    const r = buildAffiliationProposalForTargets(recordedFeaturesAt(root, 0), [C1], parentExisting(P), {
       idState: createIdGeneratorState(0, 0),
       now: () => 1,
-      vertexStore: createVertexStore(verticesAt(root, 0)),
+      vertexStore: createVertexStore(recordedVerticesAt(root, 0)),
       directDomainNameOverride: 'P の本領',
     });
     if (r.status !== 'proposal') throw new Error('提案が断られた');
@@ -263,8 +229,8 @@ describe('B199 — 所属変更で地物を末端の下へ移すと、直轄領�
       },
     };
     const root = project([
-      history('P', [{ year: 0, face: parentP() }]),
-      history('C1', [
+      histOfFaces('P', [{ year: 0, face: parentP() }]),
+      histOfFaces('C1', [
         { year: 0, face: c1([100, 10]) },
         { year: 500, face: c1([105, 10]) },
       ]),

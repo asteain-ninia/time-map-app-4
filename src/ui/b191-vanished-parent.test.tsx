@@ -8,7 +8,6 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchorEntry } from '../domain/anchor-series';
 import { featureIdsInAnyAnchor } from '../domain/affiliation/vanished-references';
 import { parentExisting, parentNone, type ParentDecision } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
@@ -16,9 +15,9 @@ import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
-import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
+import { aggregate, fid, leafTile } from '../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
-import { FEATURE_KIND, type Feature } from '../domain/feature';
+import { FEATURE_KIND } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
@@ -26,12 +25,11 @@ import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/propo
 import { PROPERTY_DECISION } from '../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
 import { executeSplit } from '../domain/knife/split-geometry';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
+import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
-import type { Vertex } from '../domain/vertex';
 
 import { createLiveAffiliationBinding, createLiveKnifeBinding, createLiveMergeBinding } from './consistency-binding';
 import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
@@ -41,24 +39,12 @@ import { applyResolutionAt } from './consistency-resolution';
 import { INCONSISTENCY } from '../domain/persistence/index';
 import { SUBTRACT_REJECTION, subtractRepairPeriods } from './file-ops/repair-overlap-subtract';
 import { project } from './fixtures-project';
+import { histOfRows } from './fixtures-records';
 import { mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
-
-type Rec = readonly [number, number | null, readonly Feature[], readonly Vertex[]];
-
-function hist(id: string, records: readonly Rec[]): FeatureHistory {
-  return {
-    featureId: fid(id),
-    series: {
-      entries: records.map(([start, end, features, vertices]) =>
-        createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, features, vertices), Y(start), end === null ? null : Y(end)),
-      ),
-    },
-  };
-}
 
 /**
  * 上位領域 P（集約地物）は `pSpans` の区間だけ存在し、下位領域は C だけ。C は 1100 年から終了なしで P を指す
@@ -70,12 +56,12 @@ function world(pSpans: readonly (readonly [number, number | null])[], renamedAt?
   const renamed = { ...c.feature, attributes: { ...c.feature.attributes, name: '改名した C' } };
   const q = leafTile('Q', 10, 0, 10, 10);
   return project([
-    hist('P', pSpans.map(([s, e]) => [s, e, [aggregate('P')], []] as const)),
-    hist('C', renamedAt === undefined ? [[1100, null, [c.feature], c.vertices]] : [
+    histOfRows('P', pSpans.map(([s, e]) => [s, e, [aggregate('P')], []] as const)),
+    histOfRows('C', renamedAt === undefined ? [[1100, null, [c.feature], c.vertices]] : [
       [1100, null, [c.feature], c.vertices],
       [renamedAt, null, [renamed], c.vertices],
     ]),
-    hist('Q', [[1000, null, [q.feature], q.vertices]]),
+    histOfRows('Q', [[1000, null, [q.feature], q.vertices]]),
   ]);
 }
 
@@ -227,9 +213,9 @@ describe('B191: 上位領域がどの年からも消える操作で、記録が�
       ...base,
       histories: [
         ...base.histories,
-        hist('K', [[1100, 1500, [k.feature], k.vertices]]),
-        hist('L', [[1600, null, [l.feature], l.vertices]]),
-        hist('X', [[1550, 1580, [x.feature], x.vertices]]),
+        histOfRows('K', [[1100, 1500, [k.feature], k.vertices]]),
+        histOfRows('L', [[1600, null, [l.feature], l.vertices]]),
+        histOfRows('X', [[1550, 1580, [x.feature], x.vertices]]),
       ],
     };
     expectSavable(root);
@@ -246,9 +232,9 @@ describe('B191: 上位領域がどの年からも消える操作で、記録が�
     const y = leafTile('Y', 0, 0, 10, 10, 'P');
     const z = leafTile('Z', 0, 0, 10, 10);
     return project([
-      hist('P', [[1000, null, [aggregate('P')], []]]),
-      hist('Y', [[1000, null, [y.feature], y.vertices]]),
-      hist('Z', [[1000, null, [z.feature], z.vertices]]),
+      histOfRows('P', [[1000, null, [aggregate('P')], []]]),
+      histOfRows('Y', [[1000, null, [y.feature], y.vertices]]),
+      histOfRows('Z', [[1000, null, [z.feature], z.vertices]]),
     ]);
   }
 

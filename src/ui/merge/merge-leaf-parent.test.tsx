@@ -12,17 +12,16 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
-import { createAnchorEntry } from '../../domain/anchor-series';
 import { CREATE_TERMINAL, parentCreateWithTerminal, parentExisting, type ParentDecision } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
-import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, fid, leafTile } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, createPointFeature, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
 import { createIdGeneratorState } from '../../domain/id-generator';
-import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
+import { asRingId, asVertexId } from '../../domain/ids';
 import {
   allowedMergeParentCandidates,
   propertyInherit,
@@ -37,16 +36,7 @@ import {
   MSG_AFFILIATION_PARENT_KIND,
   msgAffiliationLaterDirectDomain,
 } from '../../domain/affiliation/messages';
-import {
-  PARSE_OUTCOME,
-  checkConsistency,
-  manifestToProject,
-  parseManifest,
-  projectsEqual,
-  serialize,
-  type DomainProject,
-  type FeatureHistory,
-} from '../../domain/persistence/index';
+import { projectsEqual, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
@@ -56,7 +46,9 @@ import { createCoordinate } from '../../domain/coordinate';
 import { createLiveAffiliationBinding, createLiveMergeBinding } from '../consistency-binding';
 import { rejectionOfThrow } from '../rejection-of-throw';
 import type { DomainRoot } from '../consistency-context';
+import { mergeIdPorts } from '../fixtures-commit';
 import { project } from '../fixtures-project';
+import { histOfRows, issuesOf, reopen } from '../fixtures-records';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { REPARENT_STRINGS } from '../reparent/strings';
 
@@ -71,19 +63,6 @@ import { mergeOnScreen } from '../../test-support/screen-proposals';
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 
-/** 錨の並び `[始まり, 終わり（null は次の錨の手前まで）, 地物, 頂点]`。 */
-type Rec = readonly [number, number | null, readonly Feature[], readonly Vertex[]];
-
-function hist(id: string, records: readonly Rec[]): FeatureHistory {
-  return {
-    featureId: fid(id),
-    series: {
-      entries: records.map(([start, end, features, vertices]) =>
-        createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, features, vertices), Y(start), end === null ? null : Y(end)),
-      ),
-    },
-  };
-}
 
 function at(root: DomainProject, year: number, id: string): Feature | undefined {
   return featuresAt(root, Y(year)).find((f) => String(f.id) === id);
@@ -129,20 +108,6 @@ function allDirectDomainIds(root: DomainProject): string[] {
   return [...out].sort();
 }
 
-function inconsistenciesOf(root: DomainProject): unknown[] {
-  return checkConsistency(root, calendar)
-    .inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
-}
-
-function idPorts(): ShapeToolIdPorts {
-  let n = 0;
-  return {
-    nextFeatureId: () => asFeatureId(`RES${String((n += 1))}`),
-    nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
-    nextRingId: () => asRingId(`mr-${String((n += 1))}`),
-  };
-}
-
 /** `year` 年に `targetIds` を結合して `parentId` の下に置く提案が断られたときの、種別と文。 */
 function proposalRefusal(root: DomainProject, year: number, targetIds: readonly string[], parentId: string): [string, string] | null {
   const merge = mergeOnScreen(root, Y(year), {
@@ -151,7 +116,7 @@ function proposalRefusal(root: DomainProject, year: number, targetIds: readonly 
     targetIds: targetIds.map(fid),
     parentDecision: parentExisting(fid(parentId)),
     propertyDecision: { kind: PROPERTY_DECISION.Inherit, sourceId: fid(targetIds[0]!) },
-    ids: idPorts(),
+    ids: mergeIdPorts(),
   });
   return merge.status === MERGE_STATUS.Rejected ? [merge.kind, merge.message] : null;
 }
@@ -164,7 +129,7 @@ function runMerge(
   decision: ParentDecision,
   directDomainNameOverride?: string,
 ): ProcessResult<DomainRoot> {
-  const ids = idPorts();
+  const ids = mergeIdPorts();
   const merge = mergeOnScreen(root, Y(year), {
     features: featuresAt(root, Y(year)),
     vertices: verticesAt(root, Y(year)),
@@ -222,13 +187,6 @@ function reparentAt(
   return result.state;
 }
 
-/** 保存 → 開き直し。 */
-function reopen(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return manifestToProject(parsed.manifest);
-}
-
 /** 確定のあと、読み込みの検査・保存の前の検査で問題が出ず、取り消し・やり直し・開き直しで戻ることを確かめる。 */
 function expectSound(
   before: DomainProject,
@@ -236,14 +194,14 @@ function expectSound(
 ): DomainProject {
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(String(result.status));
   const after = result.state;
-  expect(inconsistenciesOf(after)).toEqual([]);
+  expect(issuesOf(after)).toEqual([]);
   expect(checkBeforeSave(after, calendar)).toEqual([]);
   const undone = result.command.undo(after).state;
   expect(undone).toEqual(before);
   expect(result.command.redo(undone).state).toEqual(after);
   const reopened = reopen(after);
   expect(projectsEqual(reopened, after)).toBe(true);
-  expect(inconsistenciesOf(reopened)).toEqual([]);
+  expect(issuesOf(reopened)).toEqual([]);
   return after;
 }
 
@@ -256,17 +214,17 @@ const tVertex = createVertex(asVertexId('v-T'), createCoordinate(45, 5));
 function base(): DomainProject {
   const point = createPointFeature(fid('T'), createBasicAttributes('T', 0, 1), p.feature.color, tVertex.id);
   return project([
-    hist('A', [[0, null, [a.feature], a.vertices]]),
-    hist('B', [[0, null, [b.feature], b.vertices]]),
-    hist('P', [[0, null, [p.feature], p.vertices]]),
-    hist('T', [[0, null, [point], [tVertex]]]),
+    histOfRows('A', [[0, null, [a.feature], a.vertices]]),
+    histOfRows('B', [[0, null, [b.feature], b.vertices]]),
+    histOfRows('P', [[0, null, [p.feature], p.vertices]]),
+    histOfRows('T', [[0, null, [point], [tVertex]]]),
   ]);
 }
 
 describe('B249: 合体の結果地物の上位領域に末端地物を選ぶと、所属変更と同じく集約地物と直轄領になる', () => {
   it('3000 年に A と B を合体して P の下に置く → P は 3000 年から集約地物（結果地物と直轄領）、前の年は末端地物のまま', () => {
     const before = base();
-    expect(inconsistenciesOf(before)).toEqual([]);
+    expect(issuesOf(before)).toEqual([]);
     const result = commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P')));
     const after = expectSound(before, result);
     expect(kindAt(after, 3000, 'P')).toBe('aggregate');
@@ -282,7 +240,7 @@ describe('B249: 合体の結果地物の上位領域に末端地物を選ぶと�
   it('候補に点情報・直轄領が出ない（末端地物の P は出る）', () => {
     // 1000 年に X を P の下へ所属変更して P の直轄領を作り、3000 年に A と B を合体する。
     const x = leafTile('X', 45, 5, 5, 5);
-    const root0 = project([...base().histories, hist('X', [[0, null, [x.feature], x.vertices]])]);
+    const root0 = project([...base().histories, histOfRows('X', [[0, null, [x.feature], x.vertices]])]);
     const root = reparentAt(root0, 1000, ['X'], 'P');
     const ddIds = directDomainsAt(root, 3000, 'P');
     expect(ddIds).toHaveLength(1);
@@ -307,12 +265,12 @@ describe('B250: 合体の結果地物を、後の年に末端地物へ戻る上�
   it('A を 3000 年で終わらせ、1000 年に A を B の下へ移し、1500 年に C と D を合体して B の下に置く', () => {
     const tiles = ['A', 'B', 'C', 'D', 'E', 'F'].reduce<ReturnType<typeof leafTile>[]>((done, id, i) => [...done, leafTile(id, i * 10, 0, 10, 10, undefined, done)], []);
     const root0 = project(
-      tiles.map((tile) => hist(String(tile.feature.id), [[0, String(tile.feature.id) === 'A' ? 3000 : null, [tile.feature], tile.vertices]])),
+      tiles.map((tile) => histOfRows(String(tile.feature.id), [[0, String(tile.feature.id) === 'A' ? 3000 : null, [tile.feature], tile.vertices]])),
     );
     const root = reparentAt(root0, 1000, ['A'], 'B');
     expect(kindAt(root, 2000, 'B')).toBe('aggregate');
     expect(kindAt(root, 3000, 'B')).toBe('leaf');
-    expect(inconsistenciesOf(root)).toEqual([]);
+    expect(issuesOf(root)).toEqual([]);
     const ddBefore = allDirectDomainIds(root);
     expect(ddBefore).toHaveLength(1);
 
@@ -380,7 +338,7 @@ function summary(root: DomainProject, years: readonly number[], parentId: string
 function withUnion(histories: readonly FeatureHistory[], union: ReturnType<typeof leafTile>, from: number): DomainProject {
   return project([
     ...histories.filter((h) => !['A', 'B'].includes(String(h.featureId))),
-    hist('AB', [[from, null, [union.feature], union.vertices]]),
+    histOfRows('AB', [[from, null, [union.feature], union.vertices]]),
   ]);
 }
 
@@ -388,20 +346,20 @@ const ab = leafTile('AB', 0, 0, 20, 10);
 const years = [2999, 3000, 3200, 3400, 3500, 3600, 4000];
 
 function placeAndCompare(pHistory: FeatureHistory, others: readonly FeatureHistory[] = []): DomainProject {
-  const ah = hist('A', [[0, null, [a.feature], a.vertices]]);
-  const bh = hist('B', [[0, null, [b.feature], b.vertices]]);
+  const ah = histOfRows('A', [[0, null, [a.feature], a.vertices]]);
+  const bh = histOfRows('B', [[0, null, [b.feature], b.vertices]]);
   const before = project([ah, bh, pHistory, ...others]);
-  expect(inconsistenciesOf(before)).toEqual([]);
+  expect(issuesOf(before)).toEqual([]);
   const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))));
   const oracle = reparentAt(withUnion(before.histories, ab, 0), 3000, ['AB'], 'P');
-  expect(inconsistenciesOf(oracle)).toEqual([]);
+  expect(issuesOf(oracle)).toEqual([]);
   expect(summary(after, years, 'P', 'RES1')).toEqual(summary(oracle, years, 'P', 'AB'));
   return after;
 }
 
 describe('形 4: P に後の年の錨がある', () => {
   it('3500 年に名前だけ変わる', () => {
-    const after = placeAndCompare(hist('P', [[0, null, [p.feature], p.vertices], [3500, null, [{ ...p.feature, attributes: { ...p.feature.attributes, name: '後の P' } }], p.vertices]]));
+    const after = placeAndCompare(histOfRows('P', [[0, null, [p.feature], p.vertices], [3500, null, [{ ...p.feature, attributes: { ...p.feature.attributes, name: '後の P' } }], p.vertices]]));
     expect(kindAt(after, 3600, 'P')).toBe('aggregate');
     expect(at(after, 3600, 'P')?.attributes.name).toBe('後の P');
     // 直轄領の名前を空欄で確定すると、所属変更と同じく、P のより新しい年の改名に追従する（B303。所有者の答え
@@ -412,7 +370,7 @@ describe('形 4: P に後の年の錨がある', () => {
 
   it('3500 年に色だけ変わる（新しく作る直轄領の色は、所属変更と同じく区間ごとのその年の P の色。B303）', () => {
     const recolored = { ...p.feature, color: createColorInfo(false, '#aa0000', '#00aa00', '#0000aa') };
-    const after = placeAndCompare(hist('P', [[0, null, [p.feature], p.vertices], [3500, null, [recolored], p.vertices]]));
+    const after = placeAndCompare(histOfRows('P', [[0, null, [p.feature], p.vertices], [3500, null, [recolored], p.vertices]]));
     expect(at(after, 3600, 'P')?.color).toEqual(recolored.color);
     expect(featuresAt(after, Y(3600)).find((f) => isDirectDomainLeaf(f) && String(f.parentId) === 'P')?.color).toEqual(recolored.color);
     expect(featuresAt(after, Y(3200)).find((f) => isDirectDomainLeaf(f) && String(f.parentId) === 'P')?.color).toEqual(p.feature.color);
@@ -420,12 +378,12 @@ describe('形 4: P に後の年の錨がある', () => {
 
   it('3500 年に形が変わる（同じ頂点で広がる）', () => {
     const wide = leafTile('P', 40, 0, 30, 20);
-    const after = placeAndCompare(hist('P', [[0, null, [p.feature], p.vertices], [3500, null, [wide.feature], wide.vertices]]));
+    const after = placeAndCompare(histOfRows('P', [[0, null, [p.feature], p.vertices], [3500, null, [wide.feature], wide.vertices]]));
     expect(kindAt(after, 3600, 'P')).toBe('aggregate');
   });
 
   it('3600 年で終わる（結果地物はその年から最上位）', () => {
-    const after = placeAndCompare(hist('P', [[0, 3600, [p.feature], p.vertices]]));
+    const after = placeAndCompare(histOfRows('P', [[0, 3600, [p.feature], p.vertices]]));
     expect(kindAt(after, 3500, 'P')).toBe('aggregate');
     expect(parentAt(after, 3600, 'RES1')).toBeUndefined();
     // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
@@ -433,7 +391,7 @@ describe('形 4: P に後の年の錨がある', () => {
   });
 
   it('3300 年で途切れ、3500 年に時間的飛び地で戻る', () => {
-    const after = placeAndCompare(hist('P', [[0, 3300, [p.feature], p.vertices], [3500, null, [p.feature], p.vertices]]));
+    const after = placeAndCompare(histOfRows('P', [[0, 3300, [p.feature], p.vertices], [3500, null, [p.feature], p.vertices]]));
     expect(parentAt(after, 3400, 'RES1')).toBeUndefined();
     expect(rawParentAt(after, 3400, 'RES1')).toBe('P');
     expect(parentAt(after, 3500, 'RES1')).toBe('P');
@@ -445,9 +403,9 @@ describe('形 5: P が既に別の上位領域 Q の下位領域（入れ子に�
   it('Q（P と S）の下の P に置く → P が Q の下の集約地物になる', () => {
     const pq = leafTile('P', 40, 0, 20, 20, 'Q');
     const sq = leafTile('S', 60, 0, 10, 20, 'Q', [pq]);
-    const after = placeAndCompare(hist('P', [[0, null, [pq.feature], pq.vertices]]), [
-      hist('Q', [[0, null, [aggregate('Q')], []]]),
-      hist('S', [[0, null, [sq.feature], sq.vertices]]),
+    const after = placeAndCompare(histOfRows('P', [[0, null, [pq.feature], pq.vertices]]), [
+      histOfRows('Q', [[0, null, [aggregate('Q')], []]]),
+      histOfRows('S', [[0, null, [sq.feature], sq.vertices]]),
     ]);
     expect(parentAt(after, 3000, 'P')).toBe('Q');
     expect(childIdsAt(after, 3000, 'Q')).toEqual(['P', 'S']);
@@ -494,11 +452,11 @@ describe('形 8: 結合する地物が P の中にある・P と接する', () =
     // B は P の東の辺に接する（B の西の辺の両端は P の頂点 (60,0)・(60,20) を共有する）。
     const bOut = leafTile('B', 60, 0, 10, 20, undefined, [p]);
     const before = project([
-      hist('A', [[0, null, [aIn.feature], aIn.vertices]]),
-      hist('B', [[0, null, [bOut.feature], [...bOut.vertices]]]),
-      hist('P', [[0, null, [pHole.feature], pHole.vertices]]),
+      histOfRows('A', [[0, null, [aIn.feature], aIn.vertices]]),
+      histOfRows('B', [[0, null, [bOut.feature], [...bOut.vertices]]]),
+      histOfRows('P', [[0, null, [pHole.feature], pHole.vertices]]),
     ]);
-    expect(inconsistenciesOf(before)).toEqual([]);
+    expect(issuesOf(before)).toEqual([]);
     const result = runMerge(before, 3000, ['A', 'B'], parentExisting(fid('P')));
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     const after = expectSound(before, result);
@@ -519,21 +477,21 @@ describe('形 8: 結合する地物が P の中にある・P と接する', () =
     const holeVertices = [aIn.vertices[0]!, bIn.vertices[0]!, bIn.vertices[1]!, bIn.vertices[2]!, bIn.vertices[3]!, aIn.vertices[3]!];
     const pHole = pWithHole(holeVertices);
     const before = project([
-      hist('A', [[0, null, [aIn.feature], aIn.vertices]]),
-      hist('B', [[0, null, [bIn.feature], bIn.vertices]]),
-      hist('P', [[0, null, [pHole.feature], pHole.vertices]]),
+      histOfRows('A', [[0, null, [aIn.feature], aIn.vertices]]),
+      histOfRows('B', [[0, null, [bIn.feature], bIn.vertices]]),
+      histOfRows('P', [[0, null, [pHole.feature], pHole.vertices]]),
     ]);
-    expect(inconsistenciesOf(before)).toEqual([]);
+    expect(issuesOf(before)).toEqual([]);
     const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))));
     expect(kindAt(after, 3000, 'P')).toBe('aggregate');
     expect(directDomainsAt(after, 3000, 'P')).toHaveLength(1);
     // 所属変更で同じ形の面（穴と同じ形の AB）を P の下へ移したときと同じ。
     const union = leafTile('AB', 45, 5, 10, 10);
     const oracleBase = project([
-      hist('AB', [[0, null, [union.feature], union.vertices]]),
-      hist('P', [[0, null, [pWithHole(union.vertices).feature], pWithHole(union.vertices).vertices]]),
+      histOfRows('AB', [[0, null, [union.feature], union.vertices]]),
+      histOfRows('P', [[0, null, [pWithHole(union.vertices).feature], pWithHole(union.vertices).vertices]]),
     ]);
-    expect(inconsistenciesOf(oracleBase)).toEqual([]);
+    expect(issuesOf(oracleBase)).toEqual([]);
     const oracle = reparentAt(oracleBase, 3000, ['AB'], 'P');
     expect(years.map((y) => [kindAt(after, y, 'P'), directDomainsAt(after, y, 'P').length])).toEqual(
       years.map((y) => [kindAt(oracle, y, 'P'), directDomainsAt(oracle, y, 'P').length]),
@@ -551,13 +509,13 @@ describe('形 6: 混在の結合（集約地物と末端地物）で、置き場
   it('国 N（州 n1・n2）と末端地物 A を合体して K の下に置く → 結果地物は集約地物、K は集約地物と直轄領', () => {
     const aLeaf = leafTile('A', 20, 0, 10, 10, undefined, [n2]);
     const before = project([
-      hist('N', [[0, null, [aggregate('N')], []]]),
-      hist('n1', [[0, null, [n1.feature], n1.vertices]]),
-      hist('n2', [[0, null, [n2.feature], n2.vertices]]),
-      hist('A', [[0, null, [aLeaf.feature], aLeaf.vertices]]),
-      hist('K', [[0, null, [k.feature], k.vertices]]),
+      histOfRows('N', [[0, null, [aggregate('N')], []]]),
+      histOfRows('n1', [[0, null, [n1.feature], n1.vertices]]),
+      histOfRows('n2', [[0, null, [n2.feature], n2.vertices]]),
+      histOfRows('A', [[0, null, [aLeaf.feature], aLeaf.vertices]]),
+      histOfRows('K', [[0, null, [k.feature], k.vertices]]),
     ]);
-    expect(inconsistenciesOf(before)).toEqual([]);
+    expect(issuesOf(before)).toEqual([]);
     const after = expectSound(before, commitMerge(before, 3000, ['N', 'A'], parentExisting(fid('K'))));
     expect(kindAt(after, 3000, 'RES1')).toBe('aggregate');
     expect(childIdsAt(after, 3000, 'RES1')).toEqual(['A', 'n1', 'n2']);
@@ -574,21 +532,21 @@ describe('形 6: 混在の結合（集約地物と末端地物）で、置き場
 
 describe('形 6 の続き: 結果地物（集約地物）の下位領域が後の年に全部終わる', () => {
   it('n1・n2・A が 3400 年で終わる → 結果地物は 3400 年に終わり、K はその年から元の末端地物に戻る（所属変更と同じ）', () => {
-    const ends = (tile: ReturnType<typeof leafTile>, id: string): FeatureHistory => hist(id, [[0, 3400, [tile.feature], tile.vertices]]);
+    const ends = (tile: ReturnType<typeof leafTile>, id: string): FeatureHistory => histOfRows(id, [[0, 3400, [tile.feature], tile.vertices]]);
     const aLeaf = leafTile('A', 20, 0, 10, 10, undefined, [n2]);
     const before = project([
-      hist('N', [[0, 3400, [aggregate('N')], []]]),
+      histOfRows('N', [[0, 3400, [aggregate('N')], []]]),
       ends(n1, 'n1'),
       ends(n2, 'n2'),
       ends(aLeaf, 'A'),
-      hist('K', [[0, null, [k.feature], k.vertices]]),
+      histOfRows('K', [[0, null, [k.feature], k.vertices]]),
     ]);
-    expect(inconsistenciesOf(before)).toEqual([]);
+    expect(issuesOf(before)).toEqual([]);
     const after = expectSound(before, commitMerge(before, 3000, ['N', 'A'], parentExisting(fid('K'))));
     expect(at(after, 3399, 'RES1')?.kind).toBe('aggregate');
     expect(at(after, 3400, 'RES1')).toBeUndefined();
     const oracle = reparentAt(before, 3000, ['n1', 'n2', 'A'], 'K');
-    expect(inconsistenciesOf(oracle)).toEqual([]);
+    expect(issuesOf(oracle)).toEqual([]);
     const view = (root: DomainProject) =>
       years.map((y) => [y, kindAt(root, y, 'K'), directDomainShapesAt(root, y, 'K'), childIdsAt(root, y, 'K').filter((id) => id.startsWith('RES'))]);
     // 所属変更では K の下位領域が n1・n2・A、合体では結果地物なので、結果地物の id だけを見る。
@@ -601,21 +559,21 @@ describe('形 6 の続き: 結果地物（集約地物）の下位領域が後�
 describe('結果地物に終わりがある（B77。結合の主体が全部ある年までに終わる）', () => {
   it('A・B が 3400 年で終わる末端地物 → 結果地物は 3400 年に終わり、P はその年から元の末端地物に戻る（所属変更と同じ）', () => {
     const before = project([
-      hist('A', [[0, 3400, [a.feature], a.vertices]]),
-      hist('B', [[0, 3400, [b.feature], b.vertices]]),
-      hist('P', [[0, null, [p.feature], p.vertices]]),
+      histOfRows('A', [[0, 3400, [a.feature], a.vertices]]),
+      histOfRows('B', [[0, 3400, [b.feature], b.vertices]]),
+      histOfRows('P', [[0, null, [p.feature], p.vertices]]),
     ]);
-    expect(inconsistenciesOf(before)).toEqual([]);
+    expect(issuesOf(before)).toEqual([]);
     const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))));
     expect(at(after, 3399, 'RES1')).toBeDefined();
     expect(at(after, 3400, 'RES1')).toBeUndefined();
     const oracle = reparentAt(
-      project([...before.histories.filter((h) => !['A', 'B'].includes(String(h.featureId))), hist('AB', [[0, 3400, [ab.feature], ab.vertices]])]),
+      project([...before.histories.filter((h) => !['A', 'B'].includes(String(h.featureId))), histOfRows('AB', [[0, 3400, [ab.feature], ab.vertices]])]),
       3000,
       ['AB'],
       'P',
     );
-    expect(inconsistenciesOf(oracle)).toEqual([]);
+    expect(issuesOf(oracle)).toEqual([]);
     expect(summary(after, years, 'P', 'RES1')).toEqual(summary(oracle, years, 'P', 'AB'));
     for (const y of [3400, 3600, 4000]) {
       expect(kindAt(after, y, 'P')).toBe('leaf');
@@ -625,9 +583,9 @@ describe('結果地物に終わりがある（B77。結合の主体が全部あ�
 
   it('A は 3400 年、B は 3600 年で終わる → 結果地物は遅いほうの 3600 年まで居て、P は 3600 年から末端地物に戻る', () => {
     const before = project([
-      hist('A', [[0, 3400, [a.feature], a.vertices]]),
-      hist('B', [[0, 3600, [b.feature], b.vertices]]),
-      hist('P', [[0, null, [p.feature], p.vertices]]),
+      histOfRows('A', [[0, 3400, [a.feature], a.vertices]]),
+      histOfRows('B', [[0, 3600, [b.feature], b.vertices]]),
+      histOfRows('P', [[0, null, [p.feature], p.vertices]]),
     ]);
     const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))));
     expect(kindAt(after, 3500, 'P')).toBe('aggregate');
@@ -641,7 +599,7 @@ describe('結果地物に終わりがある（B77。結合の主体が全部あ�
     const root0 = project(
       tiles.map((tile) => {
         const id = String(tile.feature.id);
-        return hist(id, [[0, id === 'A' ? 3000 : id === 'C' || id === 'D' ? 2500 : null, [tile.feature], tile.vertices]]);
+        return histOfRows(id, [[0, id === 'A' ? 3000 : id === 'C' || id === 'D' ? 2500 : null, [tile.feature], tile.vertices]]);
       }),
     );
     const root = reparentAt(root0, 1000, ['A'], 'B');
@@ -661,18 +619,18 @@ describe('形 7: 結合で消える地物に後の年の錨があり（B218）�
   function nWithLater(nEnd: number | null = null): DomainProject {
     const nAgg = aggregate('N');
     return project([
-      hist('N', [[0, nEnd, [nAgg], []], [3500, null, [{ ...nAgg, attributes: { ...nAgg.attributes, name: '後の N' } }], []]]),
-      hist('n1', [[0, null, [n1.feature], n1.vertices]]),
-      hist('n2', [[0, null, [n2.feature], n2.vertices]]),
-      hist('R', [[0, null, [aggregate('R')], []]]),
-      hist('s1', [[0, null, [s1.feature], s1.vertices]]),
-      hist('K', [[0, null, [k.feature], k.vertices]]),
+      histOfRows('N', [[0, nEnd, [nAgg], []], [3500, null, [{ ...nAgg, attributes: { ...nAgg.attributes, name: '後の N' } }], []]]),
+      histOfRows('n1', [[0, null, [n1.feature], n1.vertices]]),
+      histOfRows('n2', [[0, null, [n2.feature], n2.vertices]]),
+      histOfRows('R', [[0, null, [aggregate('R')], []]]),
+      histOfRows('s1', [[0, null, [s1.feature], s1.vertices]]),
+      histOfRows('K', [[0, null, [k.feature], k.vertices]]),
     ]);
   }
 
   it('N は結合した年で終わる: 3500 年からも結果地物（n1・n2・s1）が K の下に居て、K は集約地物と直轄領', () => {
     const before = nWithLater();
-    expect(inconsistenciesOf(before)).toEqual([]);
+    expect(issuesOf(before)).toEqual([]);
     const after = expectSound(before, commitMerge(before, 3200, ['N', 'R'], parentExisting(fid('K'))));
     expect(at(after, 3500, 'N')).toBeUndefined();
     expect(childIdsAt(after, 3500, 'RES1')).toEqual(['n1', 'n2', 's1']);
@@ -686,7 +644,7 @@ describe('形 7: 結合で消える地物に後の年の錨があり（B218）�
 
   it('N が時間的飛び地の後に戻る: 3500 年から N が n1・n2 と一緒に戻り、結果地物は s1 だけで K の下に残る', () => {
     const before = nWithLater(3300);
-    expect(inconsistenciesOf(before)).toEqual([]);
+    expect(issuesOf(before)).toEqual([]);
     const after = expectSound(before, commitMerge(before, 3200, ['N', 'R'], parentExisting(fid('K'))));
     expect(at(after, 3400, 'N')).toBeUndefined();
     expect(at(after, 3500, 'N')?.attributes.name).toBe('後の N');
@@ -703,9 +661,9 @@ describe('形 7: 結合で消える地物に後の年の錨があり（B218）�
     const rAgg = aggregate('R');
     const before = project([
       ...base0.histories.filter((h) => String(h.featureId) !== 'R'),
-      hist('R', [[0, 3300, [rAgg], []], [3500, null, [{ ...rAgg, attributes: { ...rAgg.attributes, name: '後の R' } }], []]]),
+      histOfRows('R', [[0, 3300, [rAgg], []], [3500, null, [{ ...rAgg, attributes: { ...rAgg.attributes, name: '後の R' } }], []]]),
     ]);
-    expect(inconsistenciesOf(before)).toEqual([]);
+    expect(issuesOf(before)).toEqual([]);
     const after = expectSound(before, commitMerge(before, 3200, ['N', 'R'], parentExisting(fid('K'))));
     expect(at(after, 3299, 'RES1')?.kind).toBe('aggregate');
     expect(at(after, 3300, 'RES1')).toBeUndefined();
@@ -734,10 +692,10 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
       { parentId: fid('P'), directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true },
     );
     return project([
-      hist('A', [[0, null, [a.feature], a.vertices]]),
-      hist('B', [[0, null, [b.feature], b.vertices]]),
-      hist('P', [[1000, 2500, [pAgg], []], [2500, null, [p.feature], p.vertices]]),
-      hist('D', [[1000, 2500, [dFeature], d.vertices]]),
+      histOfRows('A', [[0, null, [a.feature], a.vertices]]),
+      histOfRows('B', [[0, null, [b.feature], b.vertices]]),
+      histOfRows('P', [[1000, 2500, [pAgg], []], [2500, null, [p.feature], p.vertices]]),
+      histOfRows('D', [[1000, 2500, [dFeature], d.vertices]]),
     ]);
   }
 
@@ -763,7 +721,7 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
 
   it('P がほかの年に直轄領を持つ形: 使い回す直轄領の名前を既定にし、名前を入れるとその年からの改名になる（所属変更と同じ）', () => {
     const before = pWithOldDirectDomain();
-    expect(inconsistenciesOf(before)).toEqual([]);
+    expect(issuesOf(before)).toEqual([]);
     const preview = previewOf(before, 3000, ['A', 'B'], 'P');
     expect(preview).toEqual({ ownerId: fid('P'), ownerName: 'leaf-P', defaultName: '王領', reused: true });
     expect(directDomainPreviewLine(preview!, '', 'この年')).toBe(REPARENT_STRINGS.previewDirectDomainReuse('leaf-P', '王領'));
@@ -787,7 +745,7 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
   it('画面の道（合体の道具の確定 confirmWith）でも、欄に入れた名前が確定まで届く', () => {
     const before = base();
     const at3000 = Y(3000);
-    const ids = idPorts();
+    const ids = mergeIdPorts();
     const live = createLiveMergeBinding({ getRoot: () => before, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
     let committed: ProcessResult<DomainRoot> | undefined;
     const { result } = renderHook(() =>
@@ -811,13 +769,13 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
     );
     if (committed?.status !== PROCESS_STATUS.Committed) throw new Error(String(committed?.status));
     const after = committed.state;
-    expect(inconsistenciesOf(after)).toEqual([]);
+    expect(issuesOf(after)).toEqual([]);
     expect(directDomainsAt(after, 3000, 'P').map((id) => at(after, 3000, id)?.attributes.name)).toEqual(['新王領']);
   });
 
   it('置き場が確定の年に集約地物なら見込みは無く（欄も出ない）、B250 の形で名前を渡しても直轄領の名前を変えない', () => {
     const tiles = ['A', 'B', 'C', 'D'].reduce<ReturnType<typeof leafTile>[]>((done, id, i) => [...done, leafTile(id, i * 10, 0, 10, 10, undefined, done)], []);
-    const root0 = project(tiles.map((tile) => hist(String(tile.feature.id), [[0, String(tile.feature.id) === 'A' ? 3000 : null, [tile.feature], tile.vertices]])));
+    const root0 = project(tiles.map((tile) => histOfRows(String(tile.feature.id), [[0, String(tile.feature.id) === 'A' ? 3000 : null, [tile.feature], tile.vertices]])));
     const root = reparentAt(root0, 1000, ['A'], 'B');
     expect(previewOf(root, 1500, ['C', 'D'], 'B')).toBeNull();
     const [dd] = allDirectDomainIds(root);
@@ -848,12 +806,12 @@ describe('B359: 確定の年より古い年から下位領域の記録を持つ�
     );
   const worlds = {
     '州が置き場を指す記録': () =>
-      project([...base().histories, hist('X', [[500, null, [x.feature], x.vertices]])]),
+      project([...base().histories, histOfRows('X', [[500, null, [x.feature], x.vertices]])]),
     '存在しない年の国の記録だけが置き場を指す記録': () =>
       project([
         ...base().histories,
-        hist('G', [[500, 4000, [aggregate('G', 'P')], []], [4000, null, [aggregate('G')], []]]),
-        hist('Y', [[4000, null, [y.feature], y.vertices]]),
+        histOfRows('G', [[500, 4000, [aggregate('G', 'P')], []], [4000, null, [aggregate('G')], []]]),
+        histOfRows('Y', [[4000, null, [y.feature], y.vertices]]),
       ]),
   };
   const operations = {
@@ -863,7 +821,7 @@ describe('B359: 確定の年より古い年から下位領域の記録を持つ�
   for (const [world, build] of Object.entries(worlds)) {
     it.each(Object.entries(operations))(`${world}: %s`, (_name, run) => {
       const before = build();
-      const known = inconsistenciesOf(before);
+      const known = issuesOf(before);
       expect(known).toEqual([['leaf-with-children', ['P'], 500]]);
       const after = run(before);
       expect(recordsBefore(after, 3000)).toEqual(recordsBefore(before, 3000));
@@ -872,7 +830,7 @@ describe('B359: 確定の年より古い年から下位領域の記録を持つ�
       expect(kindAt(after, 3000, 'P')).toBe('aggregate');
       expect(directDomainsAt(after, 3000, 'P')).toHaveLength(1);
       // 確定の年より古い年の食い違いは、前からのものだけが残る。
-      expect(inconsistenciesOf(after).filter((i) => !known.some((k) => JSON.stringify(k) === JSON.stringify(i)))).toEqual([]);
+      expect(issuesOf(after).filter((i) => !known.some((k) => JSON.stringify(k) === JSON.stringify(i)))).toEqual([]);
     });
   }
 
@@ -880,8 +838,8 @@ describe('B359: 確定の年より古い年から下位領域の記録を持つ�
     // 2000 年までの P は記録が頂点を 1 つ失っていて（壊れた記録）、500 年から 2000 年まで X を下位領域に持つ。
     const before = project([
       ...base().histories.filter((h) => String(h.featureId) !== 'P'),
-      hist('P', [[0, null, [p.feature], p.vertices.slice(0, 3)], [2000, null, [p.feature], p.vertices]]),
-      hist('X', [[500, 2000, [x.feature], x.vertices]]),
+      histOfRows('P', [[0, null, [p.feature], p.vertices.slice(0, 3)], [2000, null, [p.feature], p.vertices]]),
+      histOfRows('X', [[500, 2000, [x.feature], x.vertices]]),
     ]);
     const after = reparentAt(before, 3000, ['A'], 'P');
     expect(recordsBefore(after, 3000)).toEqual(recordsBefore(before, 3000));

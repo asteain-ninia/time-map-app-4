@@ -16,14 +16,7 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 
 const WORLD = 360 * 180;
 import { quantizeScalar } from '../domain/geometry/quantize';
-
-function randomOf(seed: number): (count: number) => number {
-  let state = seed;
-  return (count) => {
-    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
-    return Math.floor((state / 0x80000000) * count);
-  };
-}
+import { randomIndexOf } from '../test-support/random';
 
 /** `lat` から上下に 4 度まで揺れる、世界を一周する線。`below` は、線から南極までの広さ。 */
 function coast(pick: (count: number) => number, lat: number): { readonly at: LonLat[]; readonly below: number } {
@@ -104,7 +97,7 @@ function randomNation(pick: (count: number) => number): Made {
 
 describe('外側の海の削除', () => {
   it('削除した海の広さだけ土地が広がり、湖とほかの海は残る', () => {
-    const pick = randomOf(7);
+    const pick = randomIndexOf(7);
     for (let i = 0; i < 300; i += 1) {
       const { rings, at, water } = randomNation(pick);
       const note = `${String(i)} ${JSON.stringify([rings, [...at]])}`;
