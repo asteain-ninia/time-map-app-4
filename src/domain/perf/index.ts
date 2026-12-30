@@ -19,7 +19,6 @@ export {
   judgeMemory,
   type PerfReport,
   buildReport,
-  failedRecords,
 } from './metrics';
 
 export {

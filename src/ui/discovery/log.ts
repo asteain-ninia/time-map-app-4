@@ -180,24 +180,6 @@ export class DiagnosticLogger {
     return this.getSnapshot();
   }
 
-  /** Number of currently-buffered entries. */
-  get size(): number {
-    return this.entries.length;
-  }
-
-  /**
-   * Clear the in-memory buffer (e.g. user-requested log reset). 空にしたことも
-   * 購読者へ知らせる（画面を開いたまま消したら欄も空になる）。**すでに空なら何もしない** —
-   * 変化が無いのに `cachedSnapshot` を作り直すと、返す配列の同一性が理由なく変わって
-   * `useSyncExternalStore` を無駄に動かすため。
-   */
-  clear(): void {
-    if (this.entries.length === 0) return;
-    this.entries.length = 0;
-    this.cachedSnapshot = null;
-    this.emit();
-  }
-
   private emit(): void {
     for (const listener of this.listeners) listener();
   }

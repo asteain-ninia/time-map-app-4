@@ -6,13 +6,13 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { PERF_THRESHOLDS, PERF_SCALE, PERF_PERCENTILES, bytesToGiB } from './thresholds';
+import { PERF_THRESHOLDS, PERF_SCALE, PERF_PERCENTILES } from './thresholds';
 
 describe('PERF_THRESHOLDS (NFR 5.1 / 5.2)', () => {
   it('targets 60FPS, 100ms response, and a 2GB memory cap', () => {
     expect(PERF_THRESHOLDS.targetFps).toBe(60);
     expect(PERF_THRESHOLDS.responseMaxMs).toBe(100);
-    expect(bytesToGiB(PERF_THRESHOLDS.memoryMaxBytes)).toBe(2);
+    expect(PERF_THRESHOLDS.memoryMaxBytes).toBe(2 * 1024 ** 3);
   });
 });
 

@@ -1,54 +1,6 @@
-// UI layer (U20 / shell): map-area size notification (FR-114, NFR 5.1).
+// UI layer (U20 / shell): trailing throttle for high-frequency events (NFR 5.1).
 //
-// The central map area mounts the imperative render layer (later unit). React
-// does NOT drive the 60FPS draw path (技术方针 2.3); instead this unit observes
-// the map container's pixel size and notifies subscribers, so the render layer
-// can resize its Canvas WITHOUT a React re-render. High-frequency resize events
-// are throttled (NFR 5.1). The throttle and the size store are pure / DOM-free
-// here so they unit-test without a layout engine (教訓 5.41).
-
-/** A pixel size of the map area. */
-export interface MapSize {
-  readonly width: number;
-  readonly height: number;
-}
-
-export type MapSizeListener = (size: MapSize) => void;
-
-/**
- * A tiny pub/sub for the map area size. The render layer subscribes; the React
- * shell pushes new sizes from a ResizeObserver. Subscribers receive the current
- * size immediately on subscribe so a late-mounting renderer is never stale
- * (教訓 5.35: notify all dependents, no stale holder).
- */
-export class MapSizeStore {
-  private size: MapSize;
-  private readonly listeners = new Set<MapSizeListener>();
-
-  constructor(initial: MapSize = { width: 0, height: 0 }) {
-    this.size = initial;
-  }
-
-  get(): MapSize {
-    return this.size;
-  }
-
-  /** Set the size; notifies listeners only when it actually changed. */
-  set(size: MapSize): void {
-    if (size.width === this.size.width && size.height === this.size.height) return;
-    this.size = size;
-    for (const l of this.listeners) l(size);
-  }
-
-  /** Subscribe; immediately invoked with the current size. Returns unsubscribe. */
-  subscribe(listener: MapSizeListener): () => void {
-    this.listeners.add(listener);
-    listener(this.size);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  }
-}
+// Pure / DOM-free here so it unit-tests without a layout engine (教訓 5.41).
 
 /**
  * A trailing-edge throttle: at most one call per `intervalMs`, and the last

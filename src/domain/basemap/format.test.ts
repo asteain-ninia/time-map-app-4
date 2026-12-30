@@ -16,11 +16,7 @@ import {
   validateImageDescriptor,
 } from './format';
 
-const desc = (widthPx: number, heightPx: number, source = 'maps/user.png') => ({
-  widthPx,
-  heightPx,
-  source,
-});
+const desc = (widthPx: number, heightPx: number) => ({ widthPx, heightPx });
 
 describe('validateImageDescriptor (boundary, FR-116 / R8)', () => {
   it('accepts a valid integer in-range descriptor', () => {
@@ -28,7 +24,6 @@ describe('validateImageDescriptor (boundary, FR-116 / R8)', () => {
     expect(v.ok).toBe(true);
     if (v.ok) {
       expect(v.descriptor.widthPx).toBe(3600);
-      expect(v.descriptor.source).toBe('maps/user.png');
     }
   });
 
@@ -55,19 +50,19 @@ describe('validateImageDescriptor (boundary, FR-116 / R8)', () => {
 
 describe('format adequacy (aspect 2:1)', () => {
   it('aspectRatio = width/height', () => {
-    expect(aspectRatio({ widthPx: 3600, heightPx: 1800, source: '' })).toBe(2);
+    expect(aspectRatio({ widthPx: 3600, heightPx: 1800 })).toBe(2);
   });
 
   it('exactly 2:1 is adequate', () => {
-    expect(isFormatAdequate({ widthPx: 3600, heightPx: 1800, source: '' })).toBe(true);
+    expect(isFormatAdequate({ widthPx: 3600, heightPx: 1800 })).toBe(true);
   });
 
   it('within tolerance (3601x1800) is adequate', () => {
-    expect(isFormatAdequate({ widthPx: 3601, heightPx: 1800, source: '' })).toBe(true);
+    expect(isFormatAdequate({ widthPx: 3601, heightPx: 1800 })).toBe(true);
   });
 
   it('clearly off 2:1 is inadequate', () => {
-    expect(isFormatAdequate({ widthPx: 4000, heightPx: 1800, source: '' })).toBe(false);
+    expect(isFormatAdequate({ widthPx: 4000, heightPx: 1800 })).toBe(false);
   });
 });
 
@@ -110,14 +105,14 @@ describe('correctability + corrected dimensions', () => {
   });
 
   it('too-wide corrects by growing height to halve aspect', () => {
-    expect(correctedDimensions({ widthPx: 3000, heightPx: 1000, source: '' })).toEqual({
+    expect(correctedDimensions({ widthPx: 3000, heightPx: 1000 })).toEqual({
       widthPx: 3000,
       heightPx: 1500,
     });
   });
 
   it('too-tall corrects by growing width to double aspect', () => {
-    expect(correctedDimensions({ widthPx: 1000, heightPx: 1000, source: '' })).toEqual({
+    expect(correctedDimensions({ widthPx: 1000, heightPx: 1000 })).toEqual({
       widthPx: 2000,
       heightPx: 1000,
     });
@@ -125,40 +120,35 @@ describe('correctability + corrected dimensions', () => {
 });
 
 describe('decideBasemapReplacement (fixed-order flow, 教訓 5.26)', () => {
-  it('adequate → Adopted, registers copy', () => {
+  it('adequate → Adopted', () => {
     const d = decideBasemapReplacement(validateImageDescriptor(desc(3600, 1800)));
     expect(d.outcome).toBe(BASEMAP_OUTCOME.Adopted);
     if (d.outcome === BASEMAP_OUTCOME.Adopted) {
-      expect(d.registerCopy).toBe(true);
-      expect(d.source).toBe('maps/user.png');
       expect(d.dimensions).toEqual({ widthPx: 3600, heightPx: 1800 });
     }
   });
 
-  it('inadequate-but-correctable → CorrectedAndAdopted, registers copy', () => {
+  it('inadequate-but-correctable → CorrectedAndAdopted', () => {
     const d = decideBasemapReplacement(validateImageDescriptor(desc(3000, 1000)));
     expect(d.outcome).toBe(BASEMAP_OUTCOME.CorrectedAndAdopted);
     if (d.outcome === BASEMAP_OUTCOME.CorrectedAndAdopted) {
-      expect(d.registerCopy).toBe(true);
       expect(d.dimensions).toEqual({ widthPx: 3000, heightPx: 1500 });
     }
   });
 
-  it('uncorrectable → FallbackToPreset, no copy (教訓 5.22)', () => {
+  it('uncorrectable → FallbackToPreset', () => {
     const d = decideBasemapReplacement(validateImageDescriptor(desc(10000, 1000)));
     expect(d.outcome).toBe(BASEMAP_OUTCOME.FallbackToPreset);
     if (d.outcome === BASEMAP_OUTCOME.FallbackToPreset) {
       expect(d.reason).toBe(BASEMAP_FALLBACK_REASON.Uncorrectable);
-      expect(d.registerCopy).toBe(false);
     }
   });
 
-  it('invalid input → FallbackToPreset (InvalidImage), no copy', () => {
+  it('invalid input → FallbackToPreset (InvalidImage)', () => {
     const d = decideBasemapReplacement(validateImageDescriptor(desc(Number.NaN, 1800)));
     expect(d.outcome).toBe(BASEMAP_OUTCOME.FallbackToPreset);
     if (d.outcome === BASEMAP_OUTCOME.FallbackToPreset) {
       expect(d.reason).toBe(BASEMAP_FALLBACK_REASON.InvalidImage);
-      expect(d.registerCopy).toBe(false);
     }
   });
 });

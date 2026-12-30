@@ -1371,11 +1371,11 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
           設計書 §C.4「拒否理由が出たときはその文がそのまま置き換わる」）。ここに残す
           のは観測のためのミラーで、**地図の上には描かない**（`hidden`）。読み上げの
           role は残す ―― 画面に出ている文言は帯のほうである。 */}
-      <span className="knife-tool__guide" data-testid="knife-guide" hidden>
+      <span data-testid="knife-guide" hidden>
         {knife.guide}
       </span>
       {knife.message !== null && (
-        <span className="knife-tool__message" data-testid="knife-message" hidden>
+        <span data-testid="knife-message" hidden>
           {knife.message}
         </span>
       )}

@@ -25,7 +25,6 @@ import {
 } from '../geo/index';
 import { subdivideLongEdges } from '../geo/long-edge';
 import { settledUnion, BOOLEAN_OP_STATUS, type BooleanOpResult } from '../geometry/boolean-ops';
-import type { InvariantViolation as GeoInvariantViolation } from '../geometry/invariants';
 import { EMPTY_MULTI_POLYGON, type GeoMultiPolygon, type GeoRing } from '../geometry/types';
 import type { FeatureId } from '../ids';
 import { RING_KIND, shapeCirclesWorld, type Ring, type Shape } from '../ring';
@@ -60,8 +59,6 @@ export interface ShapeResolutionFailure {
   readonly kind: ShapeResolutionFailureKind;
   /** The feature whose resolution failed. */
   readonly featureId: FeatureId;
-  /** Boolean-op invariant violations, when kind === UnionRejected. */
-  readonly violations?: readonly GeoInvariantViolation[];
 }
 
 function ok(area: GeoMultiPolygon): ShapeResolution {
@@ -316,7 +313,6 @@ export function unionAreasPairwise(
       rejected = {
         kind: SHAPE_RESOLUTION_FAILURE.UnionRejected,
         featureId,
-        violations: result.violations,
       };
       return undefined;
     }

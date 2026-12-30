@@ -51,8 +51,6 @@ export type JumpCandidate =
        * 書いてあるのに何も起きなかった（C9 の②）。
        */
       readonly kind: typeof JUMP_CANDIDATE_KIND.More;
-      /** あふれた件数。 */
-      readonly count: number;
       /** 一覧の絞り込み欄へ入れる語（打った文字そのまま）。 */
       readonly query: string;
       readonly label: string;
@@ -101,12 +99,6 @@ export interface JumpInput {
   readonly moreLabel: (count: number) => string;
 }
 
-export interface JumpResult {
-  readonly candidates: readonly JumpCandidate[];
-  /** 上限で切り捨てた件数（0 なら最終行を出さない）。 */
-  readonly truncated: number;
-}
-
 /** 数字だけか（全角も NFKC で畳んでから見る。先頭の `-` は紀元前）。 */
 export function isYearQuery(folded: string): boolean {
   return /^-?[0-9]+$/.test(folded);
@@ -116,9 +108,9 @@ export function isYearQuery(folded: string): boolean {
  * 候補を作る（規則 1〜5）。**年を地物の属性として探さない**のが要点で、
  * 数字だけの入力は年の 1 件しか返さない。
  */
-export function jumpCandidates(input: JumpInput): JumpResult {
+export function jumpCandidates(input: JumpInput): readonly JumpCandidate[] {
   const raw = input.query.trim();
-  if (raw === '') return { candidates: [], truncated: 0 };
+  if (raw === '') return [];
 
   // 規則 4: コマンドは `>` を先頭に付けたときだけ。
   if (raw.startsWith('>')) {
@@ -131,7 +123,7 @@ export function jumpCandidates(input: JumpInput): JumpResult {
         label: c.label,
       }));
     // B525: コマンドには地物一覧での続きが無い。全件をこの欄で送る。
-    return { candidates: hits, truncated: 0 };
+    return hits;
   }
 
   const folded = foldForFilter(raw);
@@ -150,21 +142,18 @@ export function jumpCandidates(input: JumpInput): JumpResult {
       // 押せなくしたうえで文言に範囲を書き、「打っても届かない年」を先に見せる。
       const { min, max } = input.timelineYears;
       const outOfTimeline = year < min || year > max;
-      return {
-        candidates: [
-          {
-            kind: JUMP_CANDIDATE_KIND.Year,
-            year,
-            label: outOfTimeline
-              ? input.outOfTimelineLabel(year, min, max)
-              : input.yearLabel(year),
-            outOfTimeline,
-          },
-        ],
-        truncated: 0,
-      };
+      return [
+        {
+          kind: JUMP_CANDIDATE_KIND.Year,
+          year,
+          label: outOfTimeline
+            ? input.outOfTimelineLabel(year, min, max)
+            : input.yearLabel(year),
+          outOfTimeline,
+        },
+      ];
     }
-    return { candidates: [], truncated: 0 };
+    return [];
   }
 
   // 規則 2: 文字を含むなら地物名だけ。完全一致 → 前方一致 → 部分一致の順（1-13）。
@@ -209,21 +198,16 @@ function cap(
   all: readonly JumpCandidate[],
   query: string,
   moreLabel: (count: number) => string,
-): JumpResult {
+): readonly JumpCandidate[] {
   if (all.length <= JUMP_MAX_CANDIDATES) {
-    return { candidates: all, truncated: 0 };
+    return all;
   }
-  const truncated = all.length - JUMP_MAX_CANDIDATES;
-  return {
-    candidates: [
-      ...all.slice(0, JUMP_MAX_CANDIDATES),
-      {
-        kind: JUMP_CANDIDATE_KIND.More,
-        count: truncated,
-        query,
-        label: moreLabel(truncated),
-      },
-    ],
-    truncated,
-  };
+  return [
+    ...all.slice(0, JUMP_MAX_CANDIDATES),
+    {
+      kind: JUMP_CANDIDATE_KIND.More,
+      query,
+      label: moreLabel(all.length - JUMP_MAX_CANDIDATES),
+    },
+  ];
 }

@@ -40,14 +40,8 @@ export type VertexContext =
   | {
       readonly kind: typeof CONTEXT_KIND.Single;
       readonly ownerFeatureId: FeatureId;
-      /** 所有している頂点の集合。パネル表示用に選択セット全体を保持する。 */
-      readonly vertexIds: ReadonlySet<VertexId>;
     }
-  | {
-      readonly kind: typeof CONTEXT_KIND.Multi;
-      /** 重複を除いた所有地物の集合（2 件以上）。 */
-      readonly ownerFeatureIds: ReadonlySet<FeatureId>;
-    }
+  | { readonly kind: typeof CONTEXT_KIND.Multi }
   | { readonly kind: typeof CONTEXT_KIND.Unknown };
 
 export const EMPTY_CONTEXT: VertexContext = { kind: CONTEXT_KIND.Empty };
@@ -89,9 +83,8 @@ export function analyzeVertexContext(
     return {
       kind: CONTEXT_KIND.Single,
       ownerFeatureId: only as FeatureId,
-      vertexIds: new Set(vertexIds),
     };
   }
 
-  return { kind: CONTEXT_KIND.Multi, ownerFeatureIds: owners };
+  return { kind: CONTEXT_KIND.Multi };
 }

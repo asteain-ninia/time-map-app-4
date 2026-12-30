@@ -23,29 +23,6 @@
   background: transparent;
 }
 
-/* The guide + message float over the map (FR-92). */
-.ring-edit-tool__guide,
-.ring-edit-tool__message {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 40;
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-size: 13px;
-  pointer-events: none;
-}
-.ring-edit-tool__guide {
-  top: 12px;
-  background: rgba(20, 24, 33, 0.8);
-  color: #fff;
-}
-.ring-edit-tool__message {
-  top: 48px;
-  background: #b71c1c;
-  color: #fff;
-}
-
 /* **確定の列は地図から降ろした**（増分 5d でオプションバーの確定欄 176px へ移した／
    設計書 §B.5 の台帳 #4）。この道具の `__controls` クラスは **どの JSX からも参照
    されなくなった**ので規則ごと消した ―― 使われない `pointer-events: auto` の規則を

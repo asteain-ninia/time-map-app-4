@@ -251,7 +251,7 @@ export interface LedgerBuildInput {
   /**
    * **利用者が自分で畳んだ地物**（手直し B3）。
    *
-   * 絞り込み中は一致した子の先祖を自動で開く（`autoExpanded`）。旧版はそれが常に
+   * 絞り込み中は一致した子の先祖を自動で開く。旧版はそれが常に
    * 勝っていたので、**絞り込み中は親の三角を押しても畳めなかった**（押しても何も
    * 起きないボタン ＝ C9 の②）。ここに入っている地物は、自動で開く対象でも畳む。
    */
@@ -282,8 +282,6 @@ export interface LedgerBuildResult {
   readonly matchCount: number;
   /** 絞り込みに一致した地物の集合。文脈の行や、木を畳んだかどうかに左右されない（B1206）。 */
   readonly matchedIds: ReadonlySet<FeatureId>;
-  /** 絞り込みのために自動で開いた親（画面の三角の状態に足して使う）。 */
-  readonly autoExpanded: ReadonlySet<FeatureId>;
 }
 
 /**
@@ -367,7 +365,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
         toRow(f, 0, forest, qualifiers, false, keptForSelection.has(id), matched.has(id)),
       );
     }
-    return { rows, totalCount, matchCount: matched.size, matchedIds: matched, autoExpanded };
+    return { rows, totalCount, matchCount: matched.size, matchedIds: matched };
   }
 
   // 木: 根から深さ優先で下る。**循環しても止まる**ように、通った id を覚える
@@ -401,7 +399,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
   };
   for (const rootId of forest.rootIds) walkDown(rootId, 0, false);
 
-  return { rows, totalCount, matchCount: matched.size, matchedIds: matched, autoExpanded };
+  return { rows, totalCount, matchCount: matched.size, matchedIds: matched };
 }
 
 /**
@@ -450,6 +448,9 @@ function toRow(
   };
 }
 
+/** 重複名の見分けに要る欄。 */
+type QualifierSource = Pick<LedgerFeature, 'id' | 'name' | 'kind' | 'parentId' | 'point'>;
+
 /**
  * 重複名の見分け（3 段）。**かたまりごとに独立に段を上げる**ので、親で区別できる
  * かたまりは〈親名〉のままで、区別できないかたまりだけが座標まで出る。
@@ -459,11 +460,11 @@ function toRow(
  * それ以上出せるものが無いのでそこで止める。
  */
 export function buildQualifiers(
-  features: readonly LedgerFeature[],
-  byId: ReadonlyMap<FeatureId, LedgerFeature>,
+  features: readonly QualifierSource[],
+  byId: ReadonlyMap<FeatureId, QualifierSource>,
   forest: Forest,
 ): ReadonlyMap<FeatureId, string> {
-  const groups = new Map<string, LedgerFeature[]>();
+  const groups = new Map<string, QualifierSource[]>();
   for (const f of features) {
     const bucket = groups.get(f.name);
     if (bucket === undefined) groups.set(f.name, [f]);
@@ -512,7 +513,7 @@ function allDistinct(values: readonly string[]): boolean {
 /** 根からその地物までの道（`デーレ共和国 › ???州`）。循環しても止まる。 */
 function pathOf(
   id: FeatureId,
-  byId: ReadonlyMap<FeatureId, LedgerFeature>,
+  byId: ReadonlyMap<FeatureId, QualifierSource>,
   forest: Forest,
 ): string {
   const walk = walkToRoot(forest, id);

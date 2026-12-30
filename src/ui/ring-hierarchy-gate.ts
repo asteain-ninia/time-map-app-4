@@ -113,9 +113,8 @@ export const RING_BREAK = {
 } as const;
 export type RingBreak = (typeof RING_BREAK)[keyof typeof RING_BREAK];
 
-/** 断った編集の種類（文の動詞を選ぶ）。既定は「動かした」。 */
+/** 断った編集の種類（文の動詞を選ぶ）。印が無ければ「動かした」。 */
 export const EDIT_OPERATION = {
-  Move: 'move',
   DeleteVertex: 'delete-vertex',
   /** 追加・分けるで新しい形を作る確定（吸着した頂点が後の年に吸着先と一緒に動いて壊れる形を断る）。 */
   Create: 'create',

@@ -65,8 +65,3 @@ export const PERF_PERCENTILES = {
    */
   responsePercentile: 95,
 } as const;
-
-/** A human-readable byte→GB helper for record labels (pure, no I/O). */
-export function bytesToGiB(bytes: number): number {
-  return bytes / (1024 * 1024 * 1024);
-}

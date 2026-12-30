@@ -6,7 +6,7 @@ import {
   DISPLAYED_BASEMAP,
   resolveDisplayedBasemap,
   type EquirectangularMeta,
-  type ResolvedBasemap,
+  type DisplayedBasemapKind,
 } from '../../domain/basemap/index';
 import {
   checkBaseMapImageBytes,
@@ -96,7 +96,7 @@ async function decodeBaseMapBitmap(
  */
 interface DesiredBaseMap {
   readonly input: BaseMapInput;
-  readonly resolved: ResolvedBasemap;
+  readonly displayed: DisplayedBasemapKind;
   readonly key: string;
   /** The guard's sniffed MIME for a decodable user map; null for the preset. */
   readonly mimeType: string | null;
@@ -269,7 +269,7 @@ export function createHostBaseMap(
       const bake = planVectorBake(renderer.getCamera(), renderer.getViewport());
       return {
         input,
-        resolved: { kind: DISPLAYED_BASEMAP.User, source: input.source, meta: input.meta },
+        displayed: DISPLAYED_BASEMAP.User,
         key: `vector:${baseBytesIdFor(input.bytes)}:${bake.key}`,
         mimeType: null,
         vector,
@@ -278,9 +278,9 @@ export function createHostBaseMap(
     }
     const check = input.bytes.length > 0 ? checkedBaseBytes(input.bytes) : null;
     const loadable = check !== null && check.ok;
-    const resolved = resolveDisplayedBasemap(input.source, loadable);
+    const displayed = resolveDisplayedBasemap(input.source, loadable);
     const key =
-      resolved.kind === DISPLAYED_BASEMAP.User
+      displayed === DISPLAYED_BASEMAP.User
         ? `user:${baseBytesIdFor(input.bytes)}:${JSON.stringify([
             input.source,
             input.meta.lonWest,
@@ -291,7 +291,7 @@ export function createHostBaseMap(
         : 'preset';
     return {
       input,
-      resolved,
+      displayed,
       key,
       mimeType: check !== null && check.ok ? check.mimeType : null,
       vector: null,
@@ -341,7 +341,7 @@ export function createHostBaseMap(
       // Bake unavailable (no canvas support) → fall through to the preset.
       return { image: await loadPreset(), meta: PRESET_BASEMAP_META };
     }
-    if (desired.resolved.kind === DISPLAYED_BASEMAP.User && desired.mimeType !== null) {
+    if (desired.displayed === DISPLAYED_BASEMAP.User && desired.mimeType !== null) {
       const decoded = await decodeUserBytes(desired.input.bytes, desired.mimeType);
       if (decoded !== null) return { image: decoded, meta: desired.input.meta };
       // 復号できなかった → 同梱の地図へ替える。
@@ -376,8 +376,8 @@ export function createHostBaseMap(
     // 通知する。
     if (
       desired.input.bytes.length > 0 &&
-      desired.resolved.kind !== DISPLAYED_BASEMAP.User &&
-      resolveDisplayedBasemap(desired.input.source, true).kind === DISPLAYED_BASEMAP.User
+      desired.displayed !== DISPLAYED_BASEMAP.User &&
+      resolveDisplayedBasemap(desired.input.source, true) === DISPLAYED_BASEMAP.User
     ) {
       reportUnusable(desired.input.bytes);
     }

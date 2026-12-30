@@ -11,7 +11,6 @@
 // the UI shell renders them verbatim and does not synthesize its own copy
 // (single source of truth for labels).
 
-import { FLOW_KIND, type FlowKind } from './contracts';
 import { CONTEXT_MENU_ITEM_MESSAGES } from './item-messages';
 import { MSG_MERGE_NOT_AREA } from '../merge/messages';
 
@@ -70,32 +69,6 @@ export const MENU_ITEM_KIND = {
 } as const;
 
 export type MenuItemKind = (typeof MENU_ITEM_KIND)[keyof typeof MENU_ITEM_KIND];
-
-/**
- * The flow each item kind dispatches to (教訓 5.19). Every kind resolves to EXACTLY one
- * flow, so an item shown for delete can never dispatch to merge. The mapping is not
- * injective: 強調 / 強調解除 are two items over ONE flow (SetFeatureEmphasis) whose
- * `emphasized` payload discriminates them — see {@link FLOW_KIND.SetFeatureEmphasis}.
- */
-export const ITEM_FLOW: Readonly<Record<MenuItemKind, FlowKind>> = {
-  [MENU_ITEM_KIND.Delete]: FLOW_KIND.Delete,
-  [MENU_ITEM_KIND.DeleteVertex]: FLOW_KIND.DeleteVertex,
-  [MENU_ITEM_KIND.EditProperties]: FLOW_KIND.EditProperties,
-  [MENU_ITEM_KIND.CreateAnchorHere]: FLOW_KIND.CreateAnchorHere,
-  [MENU_ITEM_KIND.Unshare]: FLOW_KIND.Unshare,
-  [MENU_ITEM_KIND.Split]: FLOW_KIND.Split,
-  [MENU_ITEM_KIND.ChangeAffiliation]: FLOW_KIND.ChangeAffiliation,
-  [MENU_ITEM_KIND.Merge]: FLOW_KIND.Merge,
-  [MENU_ITEM_KIND.HideFeature]: FLOW_KIND.HideFeature,
-  [MENU_ITEM_KIND.EmphasizeFeature]: FLOW_KIND.SetFeatureEmphasis,
-  [MENU_ITEM_KIND.UnemphasizeFeature]: FLOW_KIND.SetFeatureEmphasis,
-  [MENU_ITEM_KIND.MarkTarget]: FLOW_KIND.SetFeatureMark,
-  [MENU_ITEM_KIND.UnmarkTarget]: FLOW_KIND.SetFeatureMark,
-  [MENU_ITEM_KIND.MarkSubtree]: FLOW_KIND.MarkSubtree,
-  [MENU_ITEM_KIND.ReparentMarked]: FLOW_KIND.ReparentMarked,
-  [MENU_ITEM_KIND.BulkKindLabel]: FLOW_KIND.BulkKindLabel,
-  [MENU_ITEM_KIND.EndHere]: FLOW_KIND.EndHere,
-};
 
 /** Japanese user-facing label per item kind (FR-115). */
 export const MENU_ITEM_LABEL: Readonly<Record<MenuItemKind, string>> = {
@@ -186,13 +159,11 @@ export type ContextMenuItem =
   | {
       readonly kind: MenuItemKind;
       readonly label: string;
-      readonly flow: FlowKind;
       readonly enabled: true;
     }
   | {
       readonly kind: MenuItemKind;
       readonly label: string;
-      readonly flow: FlowKind;
       readonly enabled: false;
       readonly disableReason: DisableReason;
     };
@@ -202,7 +173,6 @@ export function enabledItem(kind: MenuItemKind): ContextMenuItem {
   return {
     kind,
     label: MENU_ITEM_LABEL[kind],
-    flow: ITEM_FLOW[kind],
     enabled: true,
   };
 }
@@ -227,7 +197,6 @@ export function disabledItem(
   return {
     kind,
     label: MENU_ITEM_LABEL[kind],
-    flow: ITEM_FLOW[kind],
     enabled: false,
     disableReason,
   };

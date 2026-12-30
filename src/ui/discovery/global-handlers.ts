@@ -43,7 +43,7 @@ function notify(
   origin: ErrorOrigin,
   cause: unknown,
   summary: string,
-): UserNotification {
+): void {
   const notification = handleError(options.logger, {
     origin,
     // Uncaught exceptions on these paths are treated as unexpected/internal:
@@ -58,7 +58,6 @@ function notify(
       : {}),
   });
   options.onError(notification);
-  return notification;
 }
 
 /**

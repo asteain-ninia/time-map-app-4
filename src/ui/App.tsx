@@ -550,7 +550,7 @@ export function App(): JSX.Element {
   // store would silently split the wiring — the subscriber (`CursorCoordinateStatus`) would
   // read the NEW store while `onMapMount`'s already-installed pointermove kept pushing into
   // the OLD one, killing the readout permanently. A ref is the documented home for a
-  // mutable instance that must survive every render (MapSizeStore uses the same discipline).
+  // mutable instance that must survive every render.
   const cursorPositionStoreRef = useRef<CursorPositionStore | null>(null);
   cursorPositionStoreRef.current ??= new CursorPositionStore();
   const cursorPositionStore = cursorPositionStoreRef.current;
@@ -2309,7 +2309,6 @@ export function App(): JSX.Element {
     },
     [
       store,
-      registry,
       requestDelete,
       selectMenuFeature,
       runUnshareIntent,
@@ -2899,8 +2898,7 @@ export function App(): JSX.Element {
            **それぞれの葉ノードだけ** が購読するので、パンでは再レンダーが起きない
            （技術方針 2.3）。座標は React の外の CursorPositionStore から来る。
            地図の外へカーソルが出たときは、**枠を残して「—」だけを差し替える**
-           （増分 1 で状態行が 5 枠になった。以前ここに書いてあった「準備完了を出す」は
-           座標 1 項目だけだった頃の記述で、いまは CursorCoordinateStatus が「—」を返す）。 */
+           （CursorCoordinateStatus が「—」を返す）。 */
         appIdentity={
           <AppIdentity
             worldName={worldName}

@@ -12,32 +12,23 @@ import {
 
 describe('resolveDisplayedBasemap (受け入れ基準 1)', () => {
   it('初回起動 (empty ref) → preset', () => {
-    const r = resolveDisplayedBasemap('');
-    expect(r.kind).toBe(DISPLAYED_BASEMAP.Preset);
-    expect(r.source).toBe(PRESET_BASEMAP_ID);
+    expect(resolveDisplayedBasemap('')).toBe(DISPLAYED_BASEMAP.Preset);
   });
 
   it('新規 (explicit preset id) → preset', () => {
-    expect(resolveDisplayedBasemap(PRESET_BASEMAP_ID).kind).toBe(DISPLAYED_BASEMAP.Preset);
+    expect(resolveDisplayedBasemap(PRESET_BASEMAP_ID)).toBe(DISPLAYED_BASEMAP.Preset);
   });
 
   it('読込失敗 (user ref not loadable) → preset (FR-03)', () => {
-    const r = resolveDisplayedBasemap('maps/user.png', false);
-    expect(r.kind).toBe(DISPLAYED_BASEMAP.Preset);
-    expect(r.source).toBe(PRESET_BASEMAP_ID);
+    expect(resolveDisplayedBasemap('maps/user.png', false)).toBe(DISPLAYED_BASEMAP.Preset);
   });
 
-  it('loadable user ref → user map at full-world meta', () => {
-    const r = resolveDisplayedBasemap('maps/user.png', true);
-    expect(r.kind).toBe(DISPLAYED_BASEMAP.User);
-    expect(r.source).toBe('maps/user.png');
-    expect(r.meta).toEqual(FULL_WORLD_META);
+  it('loadable user ref → user map', () => {
+    expect(resolveDisplayedBasemap('maps/user.png', true)).toBe(DISPLAYED_BASEMAP.User);
   });
 
-  it('preset spans the full 2:1 world (受け入れ基準 2)', () => {
-    const m = resolveDisplayedBasemap('').meta;
-    expect(m.lonEast - m.lonWest).toBe(360);
-    expect(m.latNorth - m.latSouth).toBe(180);
+  it('全世界のメタデータは 2:1 (受け入れ基準 2)', () => {
+    expect(FULL_WORLD_META.lonEast - FULL_WORLD_META.lonWest).toBe(360);
+    expect(FULL_WORLD_META.latNorth - FULL_WORLD_META.latSouth).toBe(180);
   });
 });
-

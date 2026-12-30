@@ -9,8 +9,7 @@
 // 「いま打ちかけを抱えているのはこの地物だ」だけを聞いて、**自分では書き込まずに
 // 理由を返す**（K-5 の趣旨: 一時状態を黙って失わせない）。
 //
-// `ledger-focus.ts` と同じ形の極小 pub/sub である。状態は 1 つだけ
-// 持つ（購読者が後から現れても読めるように、これだけは値を保持する）。
+// 値は React の外に置き、一覧は書き込む直前に読む。
 
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { AnchorSeries } from '../../domain/anchor-series';
@@ -28,8 +27,6 @@ export interface SettingsDraftProbe {
    */
   readonly discard: () => void;
 }
-
-export type DraftStatusListener = (featureId: FeatureId | null) => void;
 
 /**
  * 記録を変更する操作の前に、入力破棄の確認ダイアログを出して止める関数（B156）。素性欄に `featureId` の未確定の
@@ -97,7 +94,6 @@ export class PropertyDraftStatusStore {
   private replacementDraft: object | null = null;
   private dirtyIntervalAnchorId: AnchorId | null = null;
   private settingsDraftProbe: SettingsDraftProbe | null = null;
-  private readonly listeners = new Set<DraftStatusListener>();
   private guard: DraftChangeGuard | null = null;
   private deselectGuard: ((featureId: FeatureId, approval: DeselectApproval) => boolean) | null = null;
 
@@ -172,7 +168,7 @@ export class PropertyDraftStatusStore {
     return this.dirtyIntervalAnchorId;
   }
 
-  /** 打ちかけの相手を差し替える。相手が変わらなければ購読者には知らせない。 */
+  /** 打ちかけの相手を差し替える。 */
   set(
     featureId: FeatureId | null,
     replacementDraft: object | null = null,
@@ -180,15 +176,6 @@ export class PropertyDraftStatusStore {
   ): void {
     this.replacementDraft = featureId === null ? null : replacementDraft;
     this.dirtyIntervalAnchorId = featureId === null ? null : intervalAnchorId;
-    if (this.dirtyFeatureId === featureId) return;
     this.dirtyFeatureId = featureId;
-    for (const l of this.listeners) l(featureId);
-  }
-
-  subscribe(listener: DraftStatusListener): () => void {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
   }
 }

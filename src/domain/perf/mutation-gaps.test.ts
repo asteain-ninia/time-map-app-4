@@ -4,11 +4,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  describeRecord,
   fpsFromFrameTimes,
   judgeMemory,
   judgeResponse,
-  judgeFps,
   peakMemoryBytes,
   percentile,
   representativeResponseMs,
@@ -50,20 +48,6 @@ describe('しきい値ちょうどは合格', () => {
   it('応答 100ms ちょうどとメモリ上限ちょうどは合格する', () => {
     expect(judgeResponse([PERF_THRESHOLDS.responseMaxMs], '選択', SCALE).pass).toBe(true);
     expect(judgeMemory([PERF_THRESHOLDS.memoryMaxBytes], 'heap', SCALE).pass).toBe(true);
-  });
-});
-
-describe('describeRecord の行の形', () => {
-  it('FPS・応答・メモリで単位と向きがそれぞれ正しい', () => {
-    expect(describeRecord(judgeFps([16], 'pan', SCALE))).toBe(
-      '[PASS] pan (fps): 62.5FPS >= 60FPS',
-    );
-    expect(describeRecord(judgeResponse([200], 'slow', SCALE))).toBe(
-      '[FAIL] slow (responseMs): 200.0ms <= 100ms',
-    );
-    expect(describeRecord(judgeMemory([1024 * 1024 * 1024], 'heap', SCALE))).toBe(
-      '[PASS] heap (memoryBytes): 1.00GiB <= 2.00GiB',
-    );
   });
 });
 

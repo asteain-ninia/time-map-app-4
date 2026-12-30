@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { featureDisplayName } from '../../domain/feature';
 import { buildForest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -22,8 +23,6 @@ import { timePointYear } from '../../domain/time/time-point';
 import { useRestoreFocusOnClose, wrapTabInside } from '../a11y/index';
 import { useImeComposition } from '../ime-composition';
 import { featuresAt, verticesAt } from '../live-lookup';
-import { resolveDisplayFor } from '../map/display-resolution-cache';
-import { hiddenReasonsUnderFilter } from '../map/filtered-display';
 import { COMMAND_REFUSAL, type CommandRegistry, type CommandId } from '../shell/commands';
 import { isViewOnlyRefusal, resolveCommandEnabled } from '../shell/permissions';
 import { MENU_ITEM_LABELS } from '../shell/strings';
@@ -31,12 +30,7 @@ import { TIME_CHANGE_SOURCE, type MoveTime, type SessionStore } from '../state/s
 import { formatYear } from '../timeline/time-display';
 
 import { buildQualifiers } from './ledger';
-import {
-  buildLedgerFeatures,
-  anchorCountsOf,
-  duplicateNamedIds,
-  representativePoints,
-} from './ledger-source';
+import { duplicateNamedIds, representativePoints } from './ledger-source';
 import { JUMP_CANDIDATE_KIND, jumpCandidates, type JumpCandidate } from './jump-palette';
 import { JUMP_STRINGS } from './strings';
 
@@ -73,8 +67,6 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   } = props;
   const domain = useStore(store, (s) => s.domain);
   const currentTime = useStore(store, (s) => s.currentTime);
-  const filter = useStore(store, (s) => s.filter);
-  const displayControl = useStore(store, (s) => s.displayControl);
   const mode = useStore(store, (s) => s.mode);
   const activeTool = useStore(store, (s) => s.activeTool);
   // 時間軸の範囲（2026-09-06、2 回目の手直し）。範囲外の年は押せない候補にする。
@@ -118,7 +110,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     };
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
-      // 日本語変換を取り消す Escape は、閉じるではない（欄の onKeyDown と同じ 1 本）。
+      // 日本語変換を取り消す Escape は、閉じるではない（欄の onKeyDown と同じ判定）。
       if (ime.isComposingNative(e)) return;
       e.stopPropagation();
       e.preventDefault();
@@ -153,30 +145,29 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     const root = getRoot();
     const time = getTime();
     const all = featuresAt(root, time);
-    const resolution = resolveDisplayFor(root, time, displayControl);
     // **母集団は一覧とまったく同じ 1 本**（手直し B1 と同じ判断）。表示条件で隠れて
     // いる地物も候補に出す ―― Ctrl+P は「全機能への保険の経路」なので、隠したものへ
     // 辿り着けないと保険にならない。選べば「必ず描く」で地図にも出る（設計書 §D.6）。
-    const hiddenReasons = hiddenReasonsUnderFilter(resolution, filter, all);
     const dup = duplicateNamedIds(all);
     const points =
       dup.size === 0
         ? new Map<FeatureId, { lon: number; lat: number }>()
         : representativePoints(all, verticesAt(root, time), dup);
-    const ledgerFeatures = buildLedgerFeatures({
-      features: all,
-      anchorCounts: anchorCountsOf(root),
-      hiddenReasons,
-      points,
-    });
-    const byId = new Map(ledgerFeatures.map((f) => [f.id, f]));
-    const qualifiers = buildQualifiers(ledgerFeatures, byId, buildForest(all));
-    return ledgerFeatures.map((f) => ({
+    const named = all.map((f) => ({
+      id: f.id,
+      name: featureDisplayName(f),
+      kind: f.kind,
+      parentId: f.parentId ?? null,
+      point: points.get(f.id) ?? null,
+    }));
+    const byId = new Map(named.map((f) => [f.id, f]));
+    const qualifiers = buildQualifiers(named, byId, buildForest(all));
+    return named.map((f) => ({
       id: f.id,
       name: f.name,
       qualifier: qualifiers.get(f.id) ?? null,
     }));
-  }, [open, getRoot, getTime, domain, currentTime, filter, displayControl]);
+  }, [open, getRoot, getTime, domain, currentTime]);
 
   /**
    * 打てるコマンド（規則 4: > を先頭に付けたときだけ候補に出る）。
@@ -201,7 +192,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     [registry, mode, openNonce],
   );
 
-  const result = useMemo(
+  const candidates = useMemo(
     () =>
       jumpCandidates({
         query,
@@ -220,7 +211,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   const activeCandidateRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     activeCandidateRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [open, result, active]);
+  }, [open, candidates, active]);
 
   const run = useCallback(
     (candidate: JumpCandidate | undefined): void => {
@@ -267,8 +258,6 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
 
   if (!open) return null;
 
-  const candidates = result.candidates;
-
   return (
     <div
       className="jump-palette"
@@ -297,11 +286,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
         onKeyDown={(e) => {
           // 日本語変換を確定する Enter・取り消す Escape は、跳ぶ・閉じるではない（素性欄と同じ 1 本）。
           if (ime.isComposing(e)) return;
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-          } else if (e.key === 'ArrowDown') {
+          if (e.key === 'ArrowDown') {
             e.preventDefault();
             setActive((v) => Math.min(v + 1, Math.max(candidates.length - 1, 0)));
           } else if (e.key === 'ArrowUp') {

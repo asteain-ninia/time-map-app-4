@@ -689,7 +689,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const savedSnapshotRef = useRef<SavedSnapshot | null>(null);
 
   // MED (save/load レース) symmetric guard — the SaveContext captured at save START.
-  // buildSaveRequest snapshots it; onSaved applies the save's path/backupTarget update
+  // buildSaveRequest snapshots it; onSaved applies the save's path update
   // ONLY if the context is still that exact reference. If a load reflected DURING the
   // async write it swapped in the loaded file's context (a new reference), and rolling
   // that back onto this (older) save's path would desync the renderer from main — which
@@ -887,7 +887,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         if (info.viaSaveAsDialog && info.origin === 'manual') {
           overwriteConfirmedRef.current.add(path);
         }
-        // Path / backupTarget update happens independently of dirty: a successful write
+        // The path update happens independently of dirty: a successful write
         // establishes this file as the save target regardless of whether a later edit
         // re-dirtied the document (finding 2 切り離し).
         //
@@ -1024,15 +1024,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 世代が上書きされる。メインプロセス側も同じ規則で保存先を未確定へ戻す。
         const restoredFrom = pendingRestoredRef.current;
         pendingRestoredRef.current = null;
-        const metadata = { name: project.baseMap.source, description: '' };
         applyContext(
           restoredFrom === null
-            ? contextForLoadedFile({ path, metadata, baseMapId: project.baseMap.source })
-            : contextForRestoredBackup({
-                restoredFrom,
-                metadata,
-                baseMapId: project.baseMap.source,
-              }),
+            ? contextForLoadedFile({ path })
+            : contextForRestoredBackup({ restoredFrom }),
         );
         // UC1: the domain is COMMITTED (reflectLoadedProject is atomic and would have
         // thrown/rolled back otherwise), so — and only so — this file's asset bytes

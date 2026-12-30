@@ -169,10 +169,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
     unit: unitGroup,
     anchorJump,
     // 拡大は、「拡大 ▾」が行にあれば「≫」には出さない。±1 の送りと年入力は、どの幅でも行に残る。
-    zoomFull: shown.has('zoomMenu') ? undefined : zoomButtonsGroup,
-    step1: undefined,
-    year: undefined,
-    playFull: shown.has('playMin') ? speedGroup : undefined,
+    playFull: speedGroup,
   };
   const overflowItems: JSX.Element[] = [];
   for (const id of RAIL_ALL_GROUPS) {
@@ -187,7 +184,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
       {shown.has('step10') && step10}
 
       {/* ±1 の送り。文字と読み上げ名は HB-13 が固定している。 */}
-      <div className="rail__group rail__group--step1" data-testid="timeline-step" key="step1">
+      <div className="rail__group rail__group--step1" data-testid="timeline-step">
         <StepButton
           className="timeline-step__button"
           ariaLabel={RAIL_STRINGS.stepBackLabel(1, unitLabel)}
@@ -195,7 +192,6 @@ export function RailControls(props: RailControlsProps): JSX.Element {
           onHoldChange={onStepHoldChange}
           icon="◀"
           label={RAIL_STRINGS.stepBackText}
-          labelClassName="timeline-step__label"
         />
         <StepButton
           className="timeline-step__button"
@@ -204,7 +200,6 @@ export function RailControls(props: RailControlsProps): JSX.Element {
           onHoldChange={onStepHoldChange}
           label={RAIL_STRINGS.stepForwardText}
           iconAfter="▶"
-          labelClassName="timeline-step__label"
         />
       </div>
 
@@ -214,7 +209,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
 
       {/* 再生。文字と読み上げ名は HB-13 が固定している。「再生」と「一時停止」は字数が違うので、ボタンの幅は
           CSS で固定する（変わると、畳みの見積りとずれる）。 */}
-      <div className="rail__group rail__playback" data-testid="timeline-playback" key="play">
+      <div className="rail__group rail__playback" data-testid="timeline-playback">
         <button
           type="button"
           className="timeline-playback__button"
@@ -236,7 +231,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
       {/* レールの拡大。狭い窓では「拡大 ▾」に畳む。 */}
       {shown.has('zoomFull') && zoomButtonsGroup}
       {shown.has('zoomMenu') && (
-        <div className="rail__group rail__zoom rail__zoom--menu" data-testid="rail-zoom" key="zoomMenu">
+        <div className="rail__group rail__zoom rail__zoom--menu" data-testid="rail-zoom">
           <OptionPopover
             label={RAIL_STRINGS.zoomMenuLabel}
             buttonTestId="rail-zoom-button"
@@ -264,7 +259,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
       {shown.has('unit') && unitGroup}
 
       {shown.has('overflow') && (
-        <div className="rail__group rail__overflow" key="overflow">
+        <div className="rail__group rail__overflow">
           <OptionPopover
             label={RAIL_STRINGS.overflowLabel}
             buttonTestId="rail-overflow-button"
@@ -330,11 +325,10 @@ function StepButton(props: {
   readonly ariaLabel: string;
   readonly onStep: () => void;
   readonly onHoldChange: (held: boolean) => void;
-  readonly label?: string;
+  readonly label: string;
   readonly icon?: string;
   readonly iconAfter?: string;
   readonly className?: string;
-  readonly labelClassName?: string;
 }): JSX.Element {
   const press = useLongPress(props.onStep, props.onHoldChange);
   return (
@@ -352,9 +346,7 @@ function StepButton(props: {
       }}
     >
       {props.icon !== undefined && <span aria-hidden="true">{props.icon}</span>}
-      {props.label !== undefined && (
-        <span className={props.labelClassName}>{props.label}</span>
-      )}
+      <span>{props.label}</span>
       {props.iconAfter !== undefined && <span aria-hidden="true">{props.iconAfter}</span>}
     </button>
   );

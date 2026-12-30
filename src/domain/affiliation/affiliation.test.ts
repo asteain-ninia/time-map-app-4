@@ -892,7 +892,6 @@ interface RandomForest {
   readonly features: Feature[];
   readonly roots: FeatureId[];
   readonly leaves: FeatureId[];
-  readonly allIds: FeatureId[];
   /** 子を持つ最上位 → その最初の子。 */
   readonly childOf: ReadonlyMap<FeatureId, FeatureId>;
 }
@@ -923,8 +922,7 @@ function randomForestArb(): fc.Arbitrary<RandomForest> {
           }
         }
       });
-      const allIds = features.map((f) => f.id);
-      return { features, roots, leaves, allIds, childOf };
+      return { features, roots, leaves, childOf };
     });
 }
 
