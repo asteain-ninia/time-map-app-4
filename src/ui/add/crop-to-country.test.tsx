@@ -76,7 +76,7 @@ function draw(root: DomainRoot, points: readonly LonLat[], parents = ['P'], pare
     const done = applyToEnd(binding, drawn)(outcome.conflicts.map(({ id, a, b }) => ({
       conflictId: id, priorityFeatureId: F(kept), adjustFeatureId: a.featureId === F(kept) ? b.featureId : a.featureId,
     })));
-    if (done.status !== PROCESS_STATUS.Committed) throw new Error(done.status);
+    if (done.status !== PROCESS_STATUS.Committed) throw new Error(done.status === PROCESS_STATUS.Rejected ? done.message : done.status);
     expect(issues(done.state)).toEqual([]);
     return done.state;
   };
@@ -284,6 +284,42 @@ describe('国の土地だけに州を描く（B743）', () => {
       expect(state.histories.find((h) => h.featureId === F('Q'))!.series.entries.map((e) => e.start.year)).toEqual([900, 1000, 1200]);
       for (const year of [900, 1000, 1200]) expect(sameWorldLand(landAt(state, 'Q', year)!, landAt(root, 'Q', year)!)).toBe(true);
     });
+
+  describe('切り取った 2 つの飛び地が、国の角の動く年に重なる（B1049）', () => {
+    const moving = (id: string, at: (coast: readonly LonLat[]) => ReturnType<typeof face>, coast: readonly LonLat[], from: LonLat, to: LonLat) => {
+      const before = at(coast);
+      const vertices = before.vertices.map((v) =>
+        v.coordinate.lon === from[0] && v.coordinate.lat === from[1] ? { ...v, coordinate: { lon: to[0], lat: to[1] } } : v);
+      return hist(id, [
+        { year: 900, end: 1200, features: [before.feature], vertices: before.vertices },
+        { year: 1200, features: [before.feature], vertices },
+      ]);
+    };
+
+    it('重なりの解決が要らないときも、確定しない', () => {
+      const coast: readonly LonLat[] = [[30, 15.3], [-18.6, -22.7], [-10.1, -19.7], [-8.1, -23.5], [4, -15.4]];
+      const root = project([moving('P', (at) => face('P', { at }), coast, [-10.1, -19.7], [-12.2, -23.8])]);
+      const tool = draw(root, [[-18.6, -22.7], [30, 15.3], [-10.1, -19.7], [4, -15.4]]);
+      tool.choose('P');
+      expect(tool.save()?.status).toBe(PROCESS_STATUS.Rejected);
+      expect(tool.result.current.message).toContain('飛び地と飛び地が交わるため、この形を確定しませんでした');
+      expect(tool.result.current.message).toContain('1200年');
+    });
+
+    it('重なりの解決では、重なったまま残る選び方だけを断る', () => {
+      const coast: readonly LonLat[] = [[-0.9, 11.8], [-3, 11.8], [-7.2, 12.6], [-5.1, 2.8], [-7.5, 3.2], [9.5, -7.4]];
+      const root = project([
+        hist('P', [{ year: 900, features: [aggOf('P')], vertices: [] }]),
+        moving('D', (at) => face('D', { at }, [], [], { parent: 'P', directDomain: true }), coast, [-0.9, 11.8], [-2.5, 16.4]),
+        moving('Q', (at) => face('Q', box(-50, -50, 50, 50), [{ at }]), coast, [-0.9, 11.8], [-2.5, 16.4]),
+      ]);
+      const tool = draw(root, [[-7.5, 3.2], [-0.3, 1.6], [-0.9, 11.8], [-5.1, 2.8], [-3, 11.8]]);
+      tool.choose('P');
+      expect(tool.save()?.status).toBe(PROCESS_STATUS.ConflictsPending);
+      expect(() => tool.keep('C')).toThrow('飛び地と飛び地が交わるため、この選択では確定しませんでした');
+      expect(landAt(tool.keep('Q'), 'C', 1200)).toBeDefined();
+    });
+  });
 
   it('州との重なりで州を残し、切り口の角が無くなったら、隣国の記録を変えない', () => {
     const notch: readonly LonLat[] = [[22, 40], [20, 30], [18, 40]];

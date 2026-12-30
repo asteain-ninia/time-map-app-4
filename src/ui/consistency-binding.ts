@@ -657,8 +657,12 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
     // 自己交差や長さ 0 の辺を拒否する（先に吸着してから吸着先を動かす順では編集時の検証が拒否するため、
     // 順番によらず同じ結果になる）。線も同様で、吸着した 2 つの頂点がより新しい年に同じ点になる線はここで
     // 拒否する（B420 の残り。描いた年に隣り合う同じ点は`confirmShape` が先に拒否する）。既存の線に
-    // 元からある長さ 0 の辺は、編集時の検証と同じく引き継いで通す。
-    checkBeforeCommit: (finalState) => editedShapeViolationsIntroduced(access.getRoot(), finalState),
+    // 元からある長さ 0 の辺は、編集時の検証と同じく引き継いで通す。国の土地で切り取った面は飛び地を持てるので、
+    // より新しい年に飛び地どうしが重なる形も拒否する（B1049）。重なりの解決で削られて重ならなくなる形は通す。
+    checkBeforeCommit: (finalState) => {
+      const shape = editedShapeViolationsIntroduced(access.getRoot(), finalState);
+      return shape.length > 0 ? shape : ringHierarchyViolationsIntroduced(access.getRoot(), finalState);
+    },
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Add),
   };
