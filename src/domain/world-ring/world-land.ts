@@ -87,9 +87,15 @@ export function joinableAreaOfPlanar(shape: GeoMultiPolygon): WorldArea {
   }));
 }
 
+/** `p` が、`a` から `b` へ同じ経線の上をまっすぐ進む途中の点か。 */
+const isMidMeridian = (a: WorldCoordinate, p: WorldCoordinate, b: WorldCoordinate): boolean =>
+  [a, b].every(({ lon }) => (toCell(lon) - toCell(p.lon)) % toCell(LONGITUDE_PERIOD) === 0)
+  && (a.lat - p.lat) * (b.lat - p.lat) < 0;
+
 /**
  * {@link joinableAreaOfPlanar} が `shapes` に置いた点を、計算の結果 `area` から除く。元の面
- * （`shapes` と `others`）が持つ点は残す。除くと経線が決まらない辺が残るなら undefined。
+ * （`shapes` と `others`）が持つ点と、置いた点と同じ位置で輪郭が曲がる角は残す。除くと経線が
+ * 決まらない辺が残るなら undefined。
  */
 export function withoutPlacedPoints(
   area: WorldArea, shapes: readonly GeoMultiPolygon[], others: readonly WorldCoordinate[] = [],
@@ -98,7 +104,11 @@ export function withoutPlacedPoints(
   if (edged.length === 0) return area;
   const placed = new Set(edged.flatMap((shape) => ringsOf(joinableAreaOfPlanar(shape)).flatMap(({ points }) => points.map(vertexCoordKey))));
   for (const p of [...shapes.flat(3), ...others]) placed.delete(vertexCoordKey(p));
-  const thinned = <R extends WorldRing>(ring: R): R => ({ ...ring, points: ring.points.filter((p) => !placed.has(vertexCoordKey(p))) });
+  const thinned = <R extends WorldRing>(ring: R): R => ({
+    ...ring,
+    points: ring.points.filter((p, i, all) => !placed.has(vertexCoordKey(p))
+      || !isMidMeridian(all[(i + all.length - 1) % all.length]!, p, all[(i + 1) % all.length]!)),
+  });
   const out = area.map(({ outer, holes }) => ({ outer: thinned(outer), holes: holes.map(thinned) }));
   if (ringsOf(out).some(({ points }) => hasEdgeBetweenPoles(points))) return undefined;
   carryUnited(area, out);
