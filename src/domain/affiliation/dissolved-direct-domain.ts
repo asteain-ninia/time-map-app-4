@@ -152,6 +152,50 @@ export function cornerStayAt(
 }
 
 /**
+ * 集約地物の移動（B1085）。解散の年に別の国へ移していた直轄領（今は印のない普通の面）そのものを動かすなら、
+ * その地物の戻る時点も、単独で動かすときと同じく考慮する。
+ *
+ * 戻る直轄領自身の角の止まりは、片の角の止まり（`cornerStayAt`）とは別物である。普通の面や分割の片を一緒に
+ * 動かす経路の決まりは変えず、その結果と直轄領自身の止まりの早い方を取る。実際に動く角だけを対象とする。
+ * 戻った直轄領はその国を動かす対象の外にいるので、共有する角もその年から元の位置に戻す。残る下位領域だけが持つ
+ * 角の移動は続ける（所有者の裁定 2026-12-30。集約地物を動かすときの外部共有頂点の扱いと同じ）。
+ */
+export function aggregateMoveStayAt(
+  root: Pick<DomainProject, 'histories' | 'snapMarks'>,
+  moved: ReadonlyMap<FeatureId, readonly VertexId[]>,
+  at: TimePoint,
+  calendar: Calendar,
+): CornerStay | undefined {
+  const soft = cornerStayAt(root, moved, at, calendar);
+  const index = existenceIndexOf(root.histories, calendar);
+  const hard = new Map<VertexId, TimePoint>();
+  for (const [id, corners] of moved) {
+    const stop = dissolvedStayIn(index, id, at)?.stopsAt;
+    if (stop == null) continue;
+    for (const v of corners) {
+      const previous = hard.get(v);
+      if (previous === undefined || compare(stop, previous, calendar) < 0) hard.set(v, stop);
+    }
+  }
+  if (hard.size === 0) return soft;
+
+  const all = new Set([...moved.values()].flat());
+  const stopsByVertex = new Map<VertexId, TimePoint>();
+  for (const v of all) {
+    const ownStop = hard.get(v);
+    const otherStop = soft?.stopsByVertex?.get(v) ?? soft?.stopsAt;
+    const stop = ownStop === undefined || (otherStop != null && compare(otherStop, ownStop, calendar) < 0)
+      ? otherStop : ownStop;
+    if (stop != null) stopsByVertex.set(v, stop);
+  }
+  const first = stopsByVertex.values().next().value!;
+  // 全部同じ時点で止まる場合以外は、続く角も含めて頂点単位で確定する。
+  return stopsByVertex.size === all.size && [...stopsByVertex.values()].every((t) => compare(t, first, calendar) === 0)
+    ? { stopsAt: first }
+    : { stopsAt: null, stopsByVertex };
+}
+
+/**
  * `at` の記録が、解散の年の直轄領を直してできた記録か。直した後の記録には印が無いので、次の形で見分ける: `at` の記録が印の
  * 無い記録で、そこから古いほうへ途切れずに続く印の無い記録の、最初の年に、地物 `id` の直轄領の記録が指す上位領域のどれかが
  * 解散している（直す確定は、解散の年から印の無い記録を書き始める）。
