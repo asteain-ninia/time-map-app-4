@@ -25,7 +25,8 @@ import { FULL_WORLD_META, PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 
 import { BasemapStaging, displayedBaseMapInput } from '../file-ops/basemap-staging';
 
-import { createAddHostPorts, type BaseMapInput } from './host-ports';
+import { createAddHostPorts } from './host-ports';
+import type { BaseMapInput } from './host-base-map';
 import { hostPortsOptions } from './fixtures';
 
 // jsdom has no real 2D context — stub getContext to a recording FakeContext2D and give the
