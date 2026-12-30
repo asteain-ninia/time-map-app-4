@@ -124,8 +124,11 @@ export function newBreakWithin(
     if (!withinBent(t)) continue;
     const slice = existingSliceAt(nearAfter, t, calendar);
     if (cannotOverlapNewly(slice, bends, edgesNear)) continue;
+    const now = pairsIn(slice);
+    // 重なりが 1 つも無ければ、書き換え前の集合演算は要らない。
+    if (now.size === 0) continue;
     const old = pairsIn(existingSliceAt(nearBefore, t, calendar));
-    for (const pair of pairsIn(slice)) if (!old.has(pair)) return REWRITE_BREAK.Overlap;
+    for (const pair of now) if (!old.has(pair)) return REWRITE_BREAK.Overlap;
   }
 
   // 2. 新しい T 字。
