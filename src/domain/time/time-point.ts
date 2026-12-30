@@ -15,9 +15,9 @@ export type TimeValue =
     };
 
 /**
- * 歴上点。歴史の錨の終わり（`anchor-series.ts` の `AnchorEnd`）は、下位領域も一緒に終わる印を
- * 持てるので、そのままでは渡せない。`endTime` で時刻だけを取り出す。{@link TimeValue} を
- * 受け取るのは、時刻を返さない関数だけにする。
+ * 暦上点。歴史の錨の終わり（`anchor-series.ts` の `AnchorEnd`）は、下位領域も一緒に終わる印を
+ * 持てるので、そのままでは渡せない。`endTime` で時刻だけを取り出す。{@link TimeValue} を受け
+ * 取るのは、時刻を返さない関数だけにする。
  */
 export type TimePoint = TimeValue & { readonly withChildren?: never };
 

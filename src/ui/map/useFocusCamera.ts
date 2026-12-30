@@ -37,9 +37,9 @@ export function useFocusCamera({
   toolHoldsDraftRef,
 }: FocusCameraDeps): FocusCamera {
   /**
-   * 地物へカメラを合わせる本体。作成中の形の検査のあとに呼ばれる。
-   * 一覧の行（{@link focusCameraOnFeature}）と、作成中の形を捨てた
-   * ツール（{@link focusCameraOnSelection}）が同じここを通る。
+   * 地物へカメラを合わせる処理本体。作成中の形の検査のあとに呼ばれる。一覧の行
+   * （{@link focusCameraOnFeature}）と、作成中の形を捨てたツール（{@link focusCameraOnSelection}）
+   * のどちらもこの処理を通る。
    */
   const focusCameraOnFeatureNow = useCallback(
     (featureId: FeatureId): void => {

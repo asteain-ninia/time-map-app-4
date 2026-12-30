@@ -147,8 +147,8 @@ export function updateHover(state: SurveyState, point: WorldCoordinate): SurveyS
 }
 
 /**
- * 緯度を ±90 度に収める。地図の北端より上や南端より下も押せるが、保存しない線なので、
- * 断らずに極で測る。カーソルの位置も同じ範囲に収め、仮の線の先と置かれる点をそろえる。
+ * 緯度を ±90 度に収める。地図の北端より上や南端より下も押せるが、保存しない線なので、拒まずに極の
+ * 値で測る。カーソルの位置も同じ範囲に収め、仮の線の先と置かれる点をそろえる。
  */
 function onWorldLatitude(point: WorldCoordinate): WorldCoordinate {
   const lat = clampWorldLat(point.lat);
@@ -157,8 +157,8 @@ function onWorldLatitude(point: WorldCoordinate): WorldCoordinate {
 
 /** 作成中の線を取りやめる（Escape）。確定した線は残す。 */
 export function cancelDraft(state: SurveyState): SurveyState {
-  // 削除した線の記録は残す。始点を置いた途中は Ctrl+Z が効かないので、Esc でやめてから
-  // Ctrl+Z で線を戻せるようにする。
+  // 削除した線の記録は残す。始点を置いた途中は Ctrl+Z が効かないので、Esc でやめてから Ctrl+Z で
+  // 線を戻せるようにする。
   return withDraftDiscarded(state);
 }
 

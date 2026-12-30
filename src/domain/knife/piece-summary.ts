@@ -106,8 +106,8 @@ function centroidOf(mp: GeoMultiPolygon): WorldCoordinate | undefined {
 }
 
 /**
- * 多角形の必ず内側になる、番号を置く位置。重心が内側ならそれを使う。外れるなら、外接矩形を横に
- * 8 等分した 7 本の水平線のうち、多角形の中を通るいちばん長い区間の中点を使う。
+ * 多角形の必ず内側になる、番号を置く位置。重心が内側ならそれを使う。外れるなら、外接矩形を横に 8
+ * 等分した 7 本の水平線のうち、多角形の中を通るいちばん長い区間の中点を使う。
  */
 export function interiorPoint(poly: GeoPolygon): WorldCoordinate | undefined {
   const c = centroidOf([poly]);

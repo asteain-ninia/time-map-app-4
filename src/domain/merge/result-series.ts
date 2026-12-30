@@ -240,7 +240,7 @@ function ringIdsFromPreviousYear(previous: Shape, next: Shape): Shape {
 }
 
 /**
- * これまでに出た番号の付け替えを、古い順に当てる関数を作る。新しい番号の頂点と同じ
+ * これまでに出た番号の付け替えを、古い順に適用する関数を作る。新しい番号の頂点と同じ
  * 点にあるものだけを付け替える。
  */
 function createNaming(): {

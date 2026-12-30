@@ -5,8 +5,8 @@ import type { DomainId } from '../ids';
 /** コマンドが影響した要素。`created`・`survived`・`deleted` は重ならない。 */
 export interface CommandResult {
   /**
-   * 操作の前からあり、後にも残る要素のうち、知らせる対象になるもの。全部の要素ではなく、
-   * 値が変わったとも限らない。
+   * 操作の前から存在し、操作後も残る要素のうち、通知の対象になるもの。すべての要素ではなく、値が
+   * 変わったとも限らない。
    */
   readonly survived: ReadonlySet<DomainId>;
   /** このコマンドで新規に作成された要素。初代の ID を持つ。 */

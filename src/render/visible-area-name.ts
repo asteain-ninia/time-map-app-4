@@ -91,7 +91,7 @@ const expandedWorlds = new WeakMap<WorldArea, { readonly west: number; readonly 
 export function ringsForView(world: WorldArea, west: number, east: number): GeoMultiPolygon {
   const known = expandedWorlds.get(world);
   if (known !== undefined && known.west <= west && known.east >= east) return known.shape;
-  // 画面の端が展開を閉じる経線と一致しないよう、両側を少し広く頼む。小さいパンの分も含める。
+  // 画面の端が展開を閉じる経線と一致しないよう、両側を少し広く要求する。小さいパンの分も含める。
   const margin = Math.max(1, Math.min(10, (east - west) / 4));
   const from = west - margin;
   const to = east + margin;

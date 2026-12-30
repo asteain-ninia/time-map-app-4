@@ -52,8 +52,8 @@ function problemAfterMove(
   const priorArea = cellRingSignedAreaX2(toCellCoordinates(original));
   const area = cellRingSignedAreaX2(toCellCoordinates(placed));
   if (flaw !== undefined) {
-    // 向きが保たれた輪の局所的な折り返しは、辺の途中を滑る頂点を外す処理に任せ、確定のときに残った
-    // 違反だけを断る。輪の全体がつぶれた場合と、土地が一周ずれた場合は、先に戻す。
+    // 向きが保たれた輪の局所的な折り返しは、辺の途中を滑る頂点を外す処理に委ね、確定時に残った
+    // 違反だけを拒否する。輪全体がつぶれた場合と、土地が一周ずれた場合は、先に元へ戻す。
     let west = Infinity, east = -Infinity;
     for (const { lon } of placed) {
       west = Math.min(west, lon);

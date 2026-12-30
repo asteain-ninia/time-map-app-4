@@ -272,7 +272,7 @@ export function vertexDivergencesIntroduced(
                 : idToString(subjectId);
           // 「下位領域」と呼ぶのは、頂点を持つ地物が編集した地物の下位にあり、相手が編集した
           // 地物自身でないときだけ。相手が編集した地物自身なら、頂点を持つ地物のほうを相手として
-          // 言う。
+          // 扱う。
           const partIsDescendant =
             part !== undefined && part.id !== subjectId && isDescendantAt(result, at, part, subjectId);
           const swapPair =

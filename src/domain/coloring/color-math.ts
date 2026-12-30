@@ -141,8 +141,8 @@ export const DERIVE_LIGHTNESS_STEP = 0.07;
 export const DERIVE_SATURATION_STEP = 0.05;
 
 export function deriveColor(baseColor: string, step: number): string {
-  // 明度と彩度を範囲に収めるので、`step` が 0 でも元の色と同じとは限らない。呼び出し側は
-  // 1 以上を渡す。
+  // 明度と彩度を範囲に収めるので、`step` が 0 でも元の色と同じとは限らない。呼び出し側は 1 以上を
+  // 渡す。
   return transformHsl(
     baseColor,
     (hsl) => {

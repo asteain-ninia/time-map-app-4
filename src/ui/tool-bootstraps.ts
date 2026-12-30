@@ -1,5 +1,5 @@
 // 作図ツール（追加・分割・輪郭・穴あけ・結合・所属変更）の準備と、プロジェクトで 1 つの ID の採番。
-// 根と年は、呼び出しのたびに関数で読む。
+// ルート状態と年は、呼び出しのたびに関数で読む。
 
 import { resolveGoverningSeries } from './time/governing-series';
 import { featureSnapshotNear } from './property/existence-status';
@@ -99,8 +99,8 @@ export function createSharedIdMint(getRoot: () => DomainProject): SharedIdMint {
   let state: IdGeneratorState = createIdGeneratorState();
   let tick = 0;
   const issued = new Set<string>();
-  // ID を集めるにはプロジェクト全体を読むので、根が替わるまで結果を使い回す。根は書き換えられず、
-  // 確定のたびに別のオブジェクトになる。
+  // ID を集めるにはプロジェクト全体を読むので、ルートが替わるまで結果を使い回す。ルートは書き
+  // 換えられず、確定のたびに別のオブジェクトになる。
   let scannedRoot: DomainProject | null = null;
   let scannedIds = new Set<string>();
   return (prefix: string): string => {
@@ -229,8 +229,8 @@ export function createKnifeBootstrap(
     nextRingId: () => asRingId(mint('r')),
   };
 
-  // 地物をいまの根と年から引く。選んだ後に非表示になった地物も返さないので、見えない地物は
-  // 分割されない。
+  // 地物をいまのルート状態と年から取得する。選んだ後に非表示になった地物も返さないので、見えない
+  // 地物は分割されない。
   const resolveFeature: ResolveFeature = (featureId): Feature | undefined =>
     isVisibleTarget(featureId)
       ? featureByIdAt(getRoot(), getTime(), featureId)
@@ -440,7 +440,7 @@ export interface MergeBootstrap<S> {
   /** 元の頂点を、結合でできる地物が使い回してよいかの判定。確定の時点の履歴と年で作る。 */
   readonly reusableVertex: () => VertexReuseCheck;
   /**
-   * 対象の隣の地物との境（確定の時点の記録から引く）。断られた合体の形を組み直してよいかを
+   * 対象の隣の地物との境界（確定の時点の記録から取得する）。断られた合体の形を組み直してよいかを
    * 決めるのに使う。
    */
   readonly neighbourBorders: (targetIds: readonly FeatureId[]) => NeighbourBorders;

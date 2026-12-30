@@ -247,8 +247,8 @@ export async function writeAppPrefs(
 export const APP_PREFS_QUIT_WAIT_MS = 2_000;
 
 /**
- * 設定の書き込みを、1 件ずつ順番に行う関数を作る。読んで、合わせて、書くので、同時に動くと、
- * 後のものが先の変更を消す。前の書き込みが失敗しても、次は行う。
+ * 設定の書き込みを 1 件ずつ順番に行う関数を作る。読み込み・反映・書き込みを行うため、同時に動くと
+ * 後の処理が先の変更を上書きして消してしまう。前の書き込みが失敗しても、次の書き込みは実行する。
  */
 export interface SerialAppPrefsWriter {
   (patch: Partial<AppPrefs>): Promise<AppPrefsFileWriteResult>;

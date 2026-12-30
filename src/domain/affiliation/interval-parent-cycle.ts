@@ -37,9 +37,9 @@ export interface IntervalParentCycle {
 }
 
 /**
- * 存続期間の編集の前後で、地物 `featureId` の所属が違う区間に、その上位領域が `featureId` の
- * 下（さらにその下も含む）にある年があれば、その最初の年と上位領域。無ければ null。
- * `featureId` は自分の系列を持つこと。
+ * 存続期間の編集前後で、地物 `featureId` の所属が違う区間に、その上位領域が `featureId` の配下
+ * （さらにその下も含む）にある年があれば、その最初の年と上位領域を返す。無ければ null。`featureId`
+ * は自身の系列を持つこと。
  */
 export function parentCycleByIntervalEdit(
   before: readonly FeatureHistory[],

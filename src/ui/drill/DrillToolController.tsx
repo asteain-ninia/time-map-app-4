@@ -123,8 +123,8 @@ export interface DrillToolControllerProps<S> {
     | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>, resume: () => void) => void)
     | undefined;
   /**
-   * 穴あけの途中かを伝える。真の間、ホストは全体のショートカットを止める。止めないと、
-   * Ctrl+Z が二重に効き、Delete が対象の地物を消す。
+   * 穴あけの操作中かを通知する。真の間、ホストは全体のショートカットを止める。止めないと、Ctrl+Z が
+   * 二重に効き、Delete が対象の地物を消す。
    */
   readonly onDrawingChange?: ((drawing: boolean, target?: FeatureId) => void) | undefined;
   /**
@@ -147,7 +147,7 @@ export interface DrillToolControllerProps<S> {
   /** 掴んでいた面がいまの年に居なくなり、手放したことを伝える口。 */
   readonly onTargetGone?: ((targetId: FeatureId) => void) | undefined;
   /**
-   * 名前と種別を、右サイドバーの「新規の姿」で入れてもらうための口。渡さないと入れる所が
+   * 名前と種別を、右サイドバーの「新規の姿」で入力してもらうためのストア。渡さないと入力する場所が
    * 無くなり、先へ進めない。
    */
   readonly addDraft?: AddDraftStore | undefined;

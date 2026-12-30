@@ -24,8 +24,8 @@ export type AtomicWriteResult =
   | { readonly ok: false; readonly error: unknown };
 
 /**
- * 書き込みに要る操作。単体テストで、順番を確かめたり、途中で失敗させたりできる。`handle` は
- * `open` の返した値で、そのまま次の操作に渡す。
+ * 書き込みに必要な操作。単体テストで、順番を確認したり、途中で失敗させたりできる。`handle` は
+ * `open` の戻り値で、そのまま次の操作に渡す。
  */
 export interface FsOps {
   /** `path` を書き込み用に開き、内部構造を隠したファイル記述子ハンドルを返す。 */
@@ -97,8 +97,8 @@ export function tempPathFor(targetPath: string, token: string): string {
 const WRITE_TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
-// 書いている途中の番号。1 日以上止まっている保存もあるので、古くても消さないように控える。パスは、
-// 同じフォルダでも書き方がいくつもあるので使わない。
+// 書き込み中の番号。1 日以上止まっている保存もあるため、古くても消さないように記録する。パスは同じ
+// フォルダでも表記ゆれがあるため使わない。
 const writing = new Map<string, number>();
 
 export interface StaleTempFsOps {

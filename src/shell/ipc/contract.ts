@@ -28,9 +28,9 @@ export const IPC_CHANNEL = {
    */
   AppendLog: 'tmap:append-log',
   /**
-   * ウィンドウを閉じる操作が来たことを画面へ伝える。画面は未保存の確認をし、同じ `requestId` を
-   * 付けて {@link IPC_CHANNEL.CloseResponse} で答える。メインプロセスは答えを待ち、
-   * 許されたときだけ閉じる（`close-guard.ts`）。
+   * ウィンドウを閉じる操作が行われたことを画面へ通知する。画面側は未保存の確認を行い、同じ
+   * `requestId` を付けて {@link IPC_CHANNEL.CloseResponse} で応答する。メインプロセスは応答を待ち、
+   * 許可されたときだけ閉じる（`close-guard.ts`）。
    */
   CloseRequest: 'tmap:close-request',
   /**

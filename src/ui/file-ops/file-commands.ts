@@ -169,9 +169,9 @@ export interface FileCommandPorts {
   /** 開いた記録の、隣り合う頂点が同じ位置にある線情報の件数を通知する。数えるのは反映の直後。 */
   readonly reportLineZeroLengthEdges?: (count: number) => void;
   /**
-   * 時間のかかる計算を、画面に出した後で区切りながら進め、終わったら結果を渡す。
-   * 別のプロジェクトに替わったら、途中でやめて結果を渡さない。編集・取り消しではやめず、
-   * 開いた時点の記録を最後まで数える。省くと、その場で最後まで進める（単体テスト用）。
+   * 時間のかかる計算を、画面に反映した後で分割して進め、完了したら結果を渡す。別のプロジェクトに
+   * 切り替わった場合は途中で中断し、結果を渡さない。編集や取り消しでは中断せず、開いた時点の記録を
+   * 最後まで数える。省略した場合は、その場で最後まで進める（単体テスト用）。
    */
   readonly runAfterReflect?: <T extends object>(steps: Generator<void, T, void>, onFinished: (result: T) => void) => void;
 }
@@ -336,7 +336,8 @@ async function authorizeReplacement(
   const drawing = before?.drawing != null;
   const property = before?.propertyDraft != null;
   const ledger = before?.ledgerDraft != null;
-  // 設定の画面で変えた値は、終了のときだけ数える。ファイルを替えるときは、アプリ全体の設定は残る。
+  // 設定画面で変更した値は、終了するときだけ確認対象に含める。ファイルを切り替えるときは、アプリ
+  // 全体の設定はそのまま残る。
   const settings = purpose === GUARD_PURPOSE.Quit && before?.settingsDraft != null;
   const pausedChange = before?.pausedChange != null;
   const calculatingEdit = before?.calculatingEdit != null;

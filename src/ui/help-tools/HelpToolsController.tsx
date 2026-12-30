@@ -100,8 +100,8 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
   const editable = useStore(store, (s) => canEdit(s.mode));
   // プロジェクトを読み込んだら描き直す。設定画面へ渡す値は、描いた時点のものなので。
   useStore(store, (s) => s.projectLoadNonce);
-  // アプリ全体の設定が変わったときも描き直す。書き込めなかった値が戻ったことを、
-  // 設定画面に出すため。
+  // アプリ全体の設定が変わったときも再描画する。書き込めなかった値が元に戻ったことを、設定画面に
+  // 表示するため。
   useStore(store, (s) => s.appSettings);
 
   // コマンドを登録する。画面を開くだけなので、どのモードでも使える。

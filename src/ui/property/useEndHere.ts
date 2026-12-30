@@ -125,7 +125,7 @@ export function useEndHere({
       }
       const entry = target.entry;
       // より新しい年に再び存在するときと、下位領域を全て失った集約地物が一緒に終わるときは、
-      // ステータスバーでも言う。
+      // ステータスバーでも表示する。
       const plan = planEnding(s.domain.histories, featureId, at, calendar, withChildren);
       const apart = withChildren === true ? planEnding(s.domain.histories, featureId, at, calendar, false) : null;
       const endedCount = plan === null || apart === null
@@ -258,7 +258,7 @@ export function useEndHere({
           returningPromotedCount: plan?.returningPromotedCount ?? 0,
           cascaded,
           directDomainLines,
-          // 終わらせる年にはまだ存在しないこともあるので、下位領域になるはずだった年の名前で言う。
+          // 終わらせる年にはまだ存在しないこともあるので、下位領域になるはずだった年の名前で示す。
           laterChildren: laterChildren.map((c) => ({ name: nameThen(c.featureId, c.from), yearLabel: formatTimePoint(c.from) })),
           returningLaterChildCount: plan?.returningLaterChildCount ?? 0,
         });

@@ -22,8 +22,7 @@ export const INVARIANT_VIOLATION = {
   ZeroLengthEdge: 'zero-length-edge',
   /**
    * 全部の頂点が、格子の上で一直線にある。倍精度ではわずかにずれるので、自己交差の検査では
-   * 見つからないことがある。集合演算は先に取り除くので、これが返るのは、
-   * 検査を直に呼んだときだけ。
+   * 見つからないことがある。集合演算は先に取り除くので、これが返るのは、検査を直接呼んだときだけ。
    */
   CollinearRing: 'collinear-ring',
   /** リングが自己交差している（単純でない）。 */
@@ -154,8 +153,8 @@ function checkHolesDisjoint(
 }
 
 /**
- * 土地の重なる面の組を探す。先に外接矩形で絞る。{@link landsOverlap} は穴を考えるので、
- * 穴の中の飛び地は重なりにならない。
+ * 土地の重なる面の組を探す。先に外接矩形で絞る。{@link landsOverlap} は穴を考慮するので、穴の中の
+ * 飛び地は重なりにならない。
  */
 function checkPiecesDisjoint(
   mp: readonly CellPolygon[],

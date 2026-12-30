@@ -115,7 +115,7 @@ function citesInStoreOrder(vertices: VertexStore, features: readonly Feature[]):
 }
 
 /**
- * 歴史の錨の頂点の表を、地物が使うものだけにする。もうそうなっていれば、元の歴史の錨をそのまま
+ * 歴史の錨の頂点の表を、地物が使うものだけにする。すでにそうなっていれば、元の歴史の錨をそのまま
  * 返す。
  */
 function entryWithPrunedVertices(entry: AnchorEntry): AnchorEntry {
@@ -193,8 +193,8 @@ function withoutTarget(histories: readonly FeatureHistory[], targetId: FeatureId
 }
 
 /**
- * 削除の前は上位領域と一緒に終わったままで、削除の後はそうでなくなる年の記録を切る。残すと、
- * 終わったはずの下位領域がその年に現れる。切った地物は `cut` に足す。
+ * 削除前は上位領域とともに終了したままだったが、削除後はそうでなくなる年の記録を取り除く。残すと、
+ * 終了したはずの下位領域がその年に現れる。取り除いた地物は `cut` に追加する。
  */
 function withoutEndedRecords(
   before: readonly FeatureHistory[], after: readonly FeatureHistory[], cut: Set<FeatureId>, calendar: Calendar,

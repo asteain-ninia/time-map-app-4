@@ -123,15 +123,15 @@ export type CreateLiveEditBinding = (
 ) => LiveConsistencyBinding<FeatureSnapshot>;
 
 /**
- * 形を変える編集の確定の口（{@link createLiveShapeEditBinding}）。操作名は省略できない。
- * 省略すると、頂点の移動や削除まで、名前などの編集と出てしまう。
+ * 形を変える編集の確定処理（{@link createLiveShapeEditBinding}）。操作名は省略できない。
+ * 省略すると、頂点の移動や削除まで、名前などの編集として表示されてしまう。
  */
 export type CreateLiveShapeEditBinding = (
   access: DomainRootAccess,
   label: UiCommandLabel,
   /**
-   * 輪郭を作り替える確定か（穴・飛び地の追加と削除、一周の輪郭の変換と反転）。真なら、
-   * 断りの文で、どの年のどの地物の形かを言う。吸着した頂点は、より新しい年に吸着先と同じ
+   * 輪郭を作り替える確定か（穴・飛び地の追加と削除、一周の輪郭の変換と反転）。真なら、拒否
+   * メッセージで、どの年のどの地物の形かを示す。吸着した頂点は、より新しい年に吸着先と同じ
    * 位置になるので、見ている年には正しい輪が、より新しい年で壊れることがある。
    */
   createRefusal?: boolean,
@@ -521,8 +521,8 @@ function assembleLiveBinding<Snapshot>(
   };
   const spatialCache = createTerminalShapeCache();
   const detector = introducedOverlapsDetector(createTerminalShapeCache());
-  // 断りの文は、どの口でも `message` に入れて返す。画面の多くは `message` をそのまま出すので、
-  // 入れないと、どの地物のどの年のことか伝わらない。
+  // 拒否メッセージは、どの確定処理でも `message` に入れて返す。画面の多くは `message` をそのまま
+  // 表示するので、入れないと、どの地物のどの年のことか伝わらない。
   const refusal =
     options.createRefusal === true ? EDIT_OPERATION.Create
     : options.affiliationRefusal === true ? EDIT_OPERATION.Affiliation
@@ -675,7 +675,7 @@ function editPorts(
       }
       const broken = ringHierarchyViolationsIntroduced(access.getRoot(), resultState);
       if (broken.length === 0) return [];
-      // 同じ面の輪が自分と交わっているなら、そちらを先に言う。穴がはみ出すのはその結果で、
+      // 同じ面の輪が自己交差しているなら、そちらを先に報告する。穴がはみ出すのはその結果で、
       // 直すのは輪のほうである。
       const faces = new Set(broken.map((v) => v.featureId));
       return [
@@ -859,8 +859,8 @@ export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, l
   });
 
 /**
- * 錨編集の確定の口。検査は、形を変える編集と同じ。書き込みは `applyAnchorEdit` で、選んだ歴史の
- * 錨の期間だけを書き換える。上位領域を写すと直轄領ができることがあるので、所属変更の検査も通す。
+ * 錨編集の確定処理。検査は形を変える編集と同じ。書き込みは `applyAnchorEdit` で、選んだ歴史の錨の
+ * 期間だけを書き換える。上位領域を写すと直轄領ができることがあるので、所属変更の検査も通す。
  */
 export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsistencyBinding<AnchorEditSnapshot> => {
   const shape = editPorts(access, UI_COMMAND_LABEL.AnchorEdit);
@@ -908,8 +908,8 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
 };
 
 /**
- * 頂点の削除の確定の口。App も単体テストも、この関数を使う。頂点を消すと凹みが埋まり、
- * 形が広がることがあるので、形を変える編集と同じ検査を通す。
+ * 頂点の削除における確定処理のポートを作る。App も単体テストもこの関数を使う。頂点を消すと凹みが
+ * 埋まって形が広がることがあるため、形を変える編集と同じ検査を通す。
  */
 export const createVertexDeleteBinding = (
   access: DomainRootAccess,
@@ -1029,8 +1029,8 @@ export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
 };
 
 /**
- * 所属変更の確定の口。所属の条件は、案を組み立てるとき（`buildAffiliationProposal`）に
- * 調べてある。まだ存在しない上位領域を作ることもあるので、時点は、暦の上で正しいかだけを調べる。
+ * 所属変更の確定処理。所属の条件は、案を組み立てるとき（`buildAffiliationProposal`）に調べてある。
+ * まだ存在しない上位領域を作ることもあるので、時点は暦の上で正しいかだけを調べる。
  */
 export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (access) => {
   const ports: ConsistencyPorts<DomainRoot, AffiliationSnapshot> = {

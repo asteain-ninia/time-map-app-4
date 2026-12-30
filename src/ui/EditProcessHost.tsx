@@ -54,8 +54,8 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
   const { progress, run } = useProcessRun<DomainRoot>();
   const running = useRef<Running | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
-  // 読み込みで捨てた計算の、始めたときの番号。読み込みの反映は状態行を消すので、
-  // その後でもう一度言うために使う。
+  // 読み込みによって破棄した計算の、開始時の番号。読み込みの反映時に状態行が消えるため、その後に
+  // 再度通知するために使う。
   const lostToLoad = useRef<number | null>(null);
 
   const refuse = useCallback(
@@ -128,8 +128,8 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
     };
   }, [startRef, start, run]);
 
-  // 根の入れ替え・読み込みの開始・年・読み取り専用・ツールの変化では、次の区切りを待たずに結果を
-  // 捨てて知らせる。
+  // ルートの入れ替え・読み込みの開始・年・読み取り専用・ツールの変化時は、次の区切りを待たずに
+  // 結果を破棄して通知する。
   useEffect(
     () =>
       store.subscribe((state) => {

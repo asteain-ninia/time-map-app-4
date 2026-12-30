@@ -62,8 +62,9 @@ function withoutVertex(feature: LeafFeature, v: VertexId): LeafFeature {
 }
 
 /**
- * `at` の年に、頂点を引く全部の面の全部の輪で、両隣と一直線に並ぶ削除対象。隣がより新しい年から
- * 引く頂点も含める。同じ境の上の頂点をまとめて選んだときは、前の頂点を消した形で次を見る。
+ * `at` の年に、頂点を参照するすべての面のすべての輪で、両隣と一直線に並ぶ削除対象。隣がより新しい
+ * 年から参照する頂点も含める。同じ境の上の頂点をまとめて選んだときは、直前の頂点を削除した状態で
+ * 次の頂点を判定する。
  */
 export function planCollinearDelete(
   histories: readonly FeatureHistory[],
@@ -130,9 +131,10 @@ const entryKey = (ownerId: FeatureId, start: TimePoint): string =>
   stringTupleKey([String(ownerId), JSON.stringify(start)]);
 
 /**
- * `at` の年に一直線上の頂点 `v` を消すとき、より新しい錨のうち `v` を外すもの
- * （{@link entryKey}）。削除の前の記録 `before` で決める。錨の始まりの年に共有する一直線上の
- * 頂点なら外す。外す記録と効く年が重なる、`v` が途中の錨も、増えなくなるまで外す。
+ * `at` の年に一直線上の頂点 `v` を削除するとき、より新しい歴史の錨のうち `v` を外す対象
+ * （{@link entryKey}）。削除前の記録 `before` をもとに決める。歴史の錨の開始年に共有される
+ * 一直線上の頂点なら外す。外す記録と有効な年が重なり、`v` が途中にある歴史の錨も、対象が
+ * 増えなくなるまで外す。
  */
 function laterDropKeys(
   before: readonly FeatureHistory[],
@@ -186,9 +188,9 @@ function laterDropKeys(
 }
 
 /**
- * 一直線上の頂点 `vertices`（{@link planCollinearDelete}）を、確定した後の記録 `histories` から
- * 外す。`at` に効く記録が無ければ、`makeAnchor` で錨を立てる。より新しい錨は、削除の前の記録
- * `before` で決める（{@link laterDropKeys}）。変わらない系列は同じ値を返す。
+ * 一直線上の頂点 `vertices`（{@link planCollinearDelete}）を、確定後の記録 `histories` から外す。
+ * `at` に有効な記録が無ければ、`makeAnchor` で歴史の錨を追加する。より新しい歴史の錨は、削除前の
+ * 記録 `before` をもとに決める（{@link laterDropKeys}）。変更のない系列は同じ値を返す。
  */
 export function dropSharedCollinearVertices(
   before: readonly FeatureHistory[],

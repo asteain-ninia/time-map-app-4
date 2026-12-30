@@ -22,8 +22,8 @@ export function siblingColorId(leaf: LeafFeature, parent: FeatureId | undefined)
 }
 
 /**
- * ある年の各土地の頂点に、どの色が触れるかを返す。上位領域をたどる途中で輪になっていれば、
- * 国どうしの辺は作らない。直轄領を持つ途中の集約地物も、その色が下位の制約になる。
+ * ある年の各土地の頂点に、どの色が触れるかを返す。上位領域をたどる途中で循環していれば、国どうしの
+ * 辺は作らない。直轄領を持つ途中の集約地物も、その色が下位の制約になる。
  */
 function claimReader(features: readonly Feature[]): (leaf: LeafFeature) => readonly ColorClaim[] {
   const byId = new Map(features.map((f) => [f.id, f] as const));

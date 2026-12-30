@@ -144,8 +144,8 @@ export interface RawRing {
 }
 
 /**
- * `inner` が `outer` の中に収まるか。先頭の頂点 1 つの内外で決めない。先頭の頂点が外周の上に乗る
- * 穴や飛び地を、収まらないと読んでしまう。
+ * `inner` が `outer` の中に収まるか。先頭の頂点 1 つの内外だけでは判定しない。先頭の頂点が外周の
+ * 上に乗る穴や飛び地を、収まらないと誤判定してしまうため。
  */
 function ringContains(outer: GeoRing, inner: GeoRing): boolean {
   return ringStrictlyContains(outer, inner);
@@ -171,8 +171,8 @@ export function parentsByContainment(
 }
 
 /**
- * 輪を、領土と穴が交互に並ぶ親子に組む。親は {@link parentsByContainment} で決める。
- * 収める輪が無ければ、最上位の領土（飛び地）になる。
+ * 輪を、領土と穴が交互に並ぶ親子関係に組む。親は {@link parentsByContainment} で決める。収める輪が
+ * 無ければ、最上位の領土（飛び地）になる。
  */
 export function nestRingsByContainment(raws: readonly RawRing[]): Ring[] {
   return ringsUnder(raws, (outer, inner) => ringContains(raws[outer]!.coords, raws[inner]!.coords));
@@ -204,9 +204,9 @@ function ringsUnder(raws: readonly RawRing[], contains: (outer: number, inner: n
 }
 
 /**
- * 多角形の集まり `area` の輪を、{@link nestRingsByContainment} で親子に組む。輪ごとに、
- * `nextRingId` で輪の id を振ってから、`vertexIdsOf` で頂点の id を決める。輪が無ければ空配列。
- * 同じ地物の形を組み直すときは、前の輪を `prior` で渡して輪の id を残す（{@link keepRingIds}）。
+ * 多角形の集まり `area` の輪を、{@link nestRingsByContainment} で親子関係に組む。輪ごとに、
+ * `nextRingId` で輪の id を振ってから、`vertexIdsOf` で頂点の id を決める。輪が無ければ空配列。同じ
+ * 地物の形を組み直すときは、前の輪を `prior` で渡して輪の id を残す（{@link keepRingIds}）。
  */
 export function nestPolygonRings(
   area: GeoMultiPolygon,

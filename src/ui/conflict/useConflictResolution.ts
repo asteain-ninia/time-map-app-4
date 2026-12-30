@@ -129,8 +129,8 @@ export interface UseConflictResolutionOptions<S> {
 }
 
 /**
- * 断られたときの文。形が作れないときは、地物の名前を言う。`guided` なら、次にどうするかは別の
- * 文で言うので、何が起きたかだけにする。
+ * 拒否されたときの文言を返す。形が作れないときは、地物の名前を含める。`guided` なら、次に取る手順を
+ * 別の文で示すため、何が起きたかだけを記す。
  */
 function rejectionText(rejected: RejectedResult, rowCount: number, guided: boolean): string {
   if (rejected.kind === REJECTION_KIND.Internal) return withReportHint(rejected.message);

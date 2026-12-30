@@ -30,7 +30,7 @@ test.describe('増分 8E — G-21: ズームの上下限を理由つきで断る
       const note = page.getByTestId('map-zoom-limit-note');
       await expect(note).toHaveText('拡大の上限（50倍）です');
       await expect(page.getByTestId('statusbar-result')).toContainText(
-        'これ以上は拡大できません。拡大の上限（50倍）に達しています。',
+        'これ以上拡大できません。拡大の上限（50倍）に達しています。',
       );
       // 脇の文は押せない（地図の上に覆いを作らない＝K-2）。
       expect(await note.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
@@ -38,7 +38,7 @@ test.describe('増分 8E — G-21: ズームの上下限を理由つきで断る
       // 縮小すると、もう上限ではないので脇の文は消える。状態行は消えない（K-7）。
       await page.getByTestId('map-zoom-out').click();
       await expect(note).toHaveCount(0);
-      await expect(page.getByTestId('statusbar-result')).toContainText('これ以上は拡大できません');
+      await expect(page.getByTestId('statusbar-result')).toContainText('これ以上拡大できません');
     } finally {
       await app.close();
     }
@@ -70,7 +70,7 @@ test.describe('増分 8E — G-21: ズームの上下限を理由つきで断る
       }
       await expect(note).toHaveText('拡大の上限（50倍）です');
       await expect(page.getByTestId('statusbar-result')).toContainText(
-        'これ以上は拡大できません。拡大の上限（50倍）に達しています。',
+        'これ以上拡大できません。拡大の上限（50倍）に達しています。',
       );
     } finally {
       await app.close();

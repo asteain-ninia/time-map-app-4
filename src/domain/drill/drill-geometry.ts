@@ -100,7 +100,7 @@ export const DRILL_REJECT = {
   LongEdge: 'long-edge',
   /**
    * 指定した範囲に、保存できない長さの辺がある。点は短いほうへ置かれる（`placedShortWay`）ので、
-   * 当たるのはちょうど 180 度の辺と、世界を一周する範囲の閉じる辺である。
+   * 該当するのはちょうど 180 度の辺と、世界を一周する範囲の閉じる辺である。
    */
   DrawnLongEdge: 'drawn-long-edge',
 } as const;
@@ -439,15 +439,15 @@ export function checkDrillable(
   if (joined !== undefined) return checkCirclingDrill(leaf, store, region, joined);
 
   // 対象の輪と範囲を、対象の外周を基準にした同じ周へそろえる。日付変更線の両側に分かれていると約
-  // 360 度離れ、集合演算が重なりを見つけられない。
+  // 360 度離れ、集合演算で重なりを検出できない。
   const refLon = referenceLonForMultiPolygon(rawTargetMp);
   const regionPts = unwrapRingAnchored([...region], refLon);
   if (hasLongEdge(regionPts, true)) {
     return rejection(DRILL_REJECT.DrawnLongEdge);
   }
   const targetMp = alignFaceToDrawing(rawTargetMp, alignMultiPolygon(rawTargetMp, refLon), regionPts, true);
-  // 一直線と折り返しを先に見分ける。自己交差や「土地に重なっていない」と言うと、何を直せばよいか
-  // 分からない。
+  // 一直線と折り返しを先に判定する。自己交差や「土地に重なっていない」と表示すると、何を
+  // 直せばよいか分からないため。
   const flat = flatRegionReject(region, regionPts);
   if (flat !== undefined) return rejection(flat);
   if (ringSelfIntersects(regionPts, region)) {

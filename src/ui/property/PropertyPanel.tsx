@@ -1221,7 +1221,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   return (
     <div className="property-panel" data-testid="property-panel" ref={rootRef}>
       {feature === null && absentName !== null && absentState !== null ? (
-        // 地物が存在しない年でも選択は残し、存在しない理由を言う。「見つかりません」と出すと、
+        // 地物が存在しない年でも選択は残し、存在しない理由を表示する。「見つかりません」と出すと、
         // 「この年で終了する」が失敗したように読める。
         <>
           <div className="property-panel__main" {...REVEAL_SCROLLER}>

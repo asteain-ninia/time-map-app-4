@@ -14,7 +14,7 @@ const NAME_FONT = '"Yu Mincho", "BIZ UDPMincho", "Hiragino Mincho ProN", "Noto S
 const REDRAW_BUDGET_MS = 4;
 /** これより大きい絵は持たず、地図に直接描く（画素数）。 */
 const MAX_SPRITE_PIXELS = 3_000_000;
-/** 持っておく絵の合計の上限（画素数）。見えている名前だけで超えるときは、入らない名前を地図に直接描く。 */
+/** 保持する画像の合計の上限（画素数）。見えている名前だけで超えるときは、収まらない名前を地図に直接描く。 */
 const MAX_TOTAL_PIXELS = 16_000_000;
 
 interface Sprite {
@@ -37,7 +37,7 @@ function haloWidth(fontPx: number): number {
   return Math.max(fontPx < 18 ? 1.2 : 1.6, fontPx / 14);
 }
 
-/** 名前のまん中を物理ピクセルの (`x`, `y`) に合わせて、1 字ずつ描く。縁取りを全部描いてから字を重ねる。 */
+/** 名前の中央を物理ピクセルの (`x`, `y`) に合わせて、1 字ずつ描く。縁取りをすべて描いてから字を重ねる。 */
 function drawGlyphs(ctx: CanvasRenderingContext2D, p: PlacedNamePrimitive, x: number, y: number, dpr: number): void {
   const { fontPx, name } = p;
   ctx.font = `700 ${String(fontPx)}px ${NAME_FONT}`;
@@ -69,7 +69,7 @@ export class NameSprites {
   private frame = 0;
   private zoom = 0;
   private settled = true;
-  /** このコマで絵を描き直してよい時刻の終わり。最初に描き直すときに決めるので、どのコマでも 1 つは進む。 */
+  /** このフレームで画像を描き直してよい時刻の上限。最初に描き直すときに決めるので、どのフレームでも 1 つは進む。 */
   private deadline: number | null = null;
   private unfinished = false;
 

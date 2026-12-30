@@ -76,7 +76,7 @@ export function useContextMenuActions({
     return reservedRawIdsRef.current.ids;
   }, [store]);
 
-  // 共有解除を実行する。地物の編集と同じ関数で根に当て、根を丸ごと入れ替えるコマンドとして
+  // 共有解除を実行する。地物の編集と同じ関数で根に適用し、根を丸ごと入れ替えるコマンドとして
   // 記録する。
   const runUnshareIntent = useCallback(
     (vertexIds: ReadonlySet<VertexId>, ownerFeatureId: FeatureId | null): void => {
@@ -151,8 +151,8 @@ export function useContextMenuActions({
     [store, calendar],
   );
 
-  // 右クリックした時点の状態から、メニューの項目を組み立てる。地物の種類・頂点の
-  // 持ち主・共有しているかは、描画や当たり判定と同じ関数で引く。
+  // 右クリックした時点の状態から、メニューの項目を組み立てる。地物の種類・頂点の持ち主・
+  // 共有しているかは、描画や当たり判定と同じ関数で取得する。
   const composeContextMenuFor = useCallback(
     (request: ContextMenuRequest): ContextMenuModel | NoMenu => {
       // 空白のクリックでは、選択は変えず、選択中の地物の操作も出さない。表示の操作と、

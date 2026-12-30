@@ -264,9 +264,9 @@ export function mergeRecordsIntoOwnSeries(
           );
         }
         additions.set(targetIndex, list);
-        // もうある年に、自分の系列と違う中身（自分の記録が無い年も含む）があったか。あれば、
-        // 捨てた記録として 1 件数える。始まりの年だけを比べると、途中で変わった年を見落とすので、
-        // 自分の歴史の錨の始まりで分けて、区間ごとに比べる（{@link sameRecord}）。
+        // すでにある年に、自分の系列と違う中身（自分の記録が無い年も含む）があったか。あれば、
+        // 捨てた記録として 1 件数える。開始年だけを比べると、途中で変わった年を見落とすので、自分の
+        // 歴史の錨の開始年で分けて、区間ごとに比べる（{@link sameRecord}）。
         const comparable = f.parentId !== undefined && vanishing.has(f.parentId) ? withParentId(f, undefined) : f;
         const overlaps = cutAtEntryStarts(subtractIntervals([record], uncovered, calendar), own.series.entries, calendar);
         const differs = overlaps.some((overlap) => {
@@ -397,8 +397,8 @@ function sourceSideCollapsible(sources: readonly FeatureHistory[]): ReadonlySet<
 }
 
 /**
- * `removable` が真の歴史の錨が、すぐ前と途切れずに続き、中身も同じなら、すぐ前のものにまとめる。
- * どの年の見え方も変わらない。上位領域と一緒に終わったままの年に始まるものは、中身が同じでも残す
+ * `removable` が真の歴史の錨が、直前と途切れずに続き、中身も同じなら、直前のものにまとめる。どの
+ * 年の見え方も変わらない。上位領域と一緒に終わったままの年に始まるものは、中身が同じでも残す
  * （{@link joinableAnchors}）。
  */
 export function collapseRecords(

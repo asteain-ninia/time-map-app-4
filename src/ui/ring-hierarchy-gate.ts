@@ -909,8 +909,7 @@ export function resolutionRejectionMessage(rejected: RejectedResult): string {
 }
 
 /**
- * 編集が断られたときに状態行へ出す文。この検査で断ったなら、壊れ方と、どの面のどの年の形かを
- * 言う。
+ * 編集が断られたときに状態行へ出す文。この検査で断ったなら、壊れ方と、どの面のどの年の形かを示す。
  */
 export function editRejectionMessage(rejected: RejectedResult): string {
   const detail = rejected.detail;

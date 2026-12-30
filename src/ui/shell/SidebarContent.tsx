@@ -132,8 +132,8 @@ export interface SidebarContentDeps<S> {
    */
   readonly onFocusFeatureCamera?: (featureId: FeatureId) => void;
   /**
-   * 追加ツールが、形を確定した後の入力を頼む口。入力待ちの間は、プロパティの代わりに、
-   * 新しい地物の入力欄を出す。
+   * 追加ツールが、形を確定した後の入力を依頼する窓口。入力待ちの間は、プロパティの代わりに、新しい
+   * 地物の入力欄を出す。
    */
   readonly addDraft?: AddDraftStore;
   /** 右サイドバーの、どの区画を見せるかの口。そのまま {@link SidebarProps} へ渡す。 */
@@ -144,8 +144,8 @@ export interface SidebarContentDeps<S> {
     actions?: readonly OptionBarAction[],
   ) => void;
   /**
-   * うまくいったことを、ステータスバーに出す口。出さないと、やり直して通った後も、
-   * 前の断りが残る。
+   * うまくいったことを、ステータスバーに出すコールバック。出さないと、やり直して通った後も、前の
+   * 断りが残る。
    */
   readonly onResult?: (message: string) => void;
   /** 一覧の絞り込み欄に、フォーカスを入れる口（Ctrl+F）。 */

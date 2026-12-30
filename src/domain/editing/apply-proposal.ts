@@ -138,9 +138,9 @@ function recordedEdit(
 }
 
 /**
- * 形の編集の効果が止まる年。解散の年の直轄領なら {@link dissolvedStayAt}、ほかの地物なら、
- * 動かした角・消した角・頂点を足した辺の両端で {@link cornerStayAt}。集約地物の移動では、
- * 角を引く末端地物で決める。`root` は確定の前のもの。
+ * 形の編集の効果が止まる年。解散の年の直轄領なら {@link dissolvedStayAt}、ほかの地物なら、動かした
+ * 角・消した角・頂点を足した辺の両端で {@link cornerStayAt}。集約地物の移動では、角を参照する
+ * 末端地物で決める。`root` は確定前のもの。
  */
 export function editStayOf(
   root: DomainProject,
@@ -192,7 +192,7 @@ function recordedStayOf(
 
 /**
  * 止まる年が頂点ごとに違う集約地物の移動を、同じ年で止まる組ごとに書く。戻すのは各組の
- * 変更だけなので、1 本の錨に両方の角があっても、続く角の移動は残る。
+ * 変更だけなので、1 つの錨に両方の角があっても、続く角の移動は残る。
  */
 export function applyByMovePeriod(
   root: DomainProject,
@@ -355,9 +355,9 @@ function writeEditProposal(
     (effective): Anchor => {
       const base = snapshotOrEmpty(effective);
       const editedFeatures = computeEditedFeatures(base.features, featureId, reused.feature);
-      // 動いた頂点を、前の頂点の表に上書きする。この編集で引かれなくなり、同じ錨のどの地物も
-      // 引かない頂点は消す。残すと、後で隣がその頂点を動かしたとき、ここに古い座標が残って
-      // 食い違う。
+      // 動いた頂点を、前の頂点の表に上書きする。この編集で参照されなくなり、同じ歴史の錨のどの
+      // 地物も参照しない頂点は消す。残すと、後で隣の地物がその頂点を動かしたときに、古い座標が
+      // 残って食い違う。
       const dropped = citationsDropped(base.features, editedFeatures, featureId);
       const baseVertices = createVertexStore(
         [...base.vertices.byId.values(), ...reused.bodies, ...movedVertices].filter((v) => !dropped.has(v.id)),
@@ -368,8 +368,8 @@ function writeEditProposal(
         landing !== undefined
           ? applySharePair(editedFeatures, baseVertices, landing.pair, landing.targetBody)
           : { features: editedFeatures, vertices: baseVertices };
-      // この錨で元の番号を引く地物を全部、新しい番号へ付け替える。ほかの履歴は
-      // applyMovedVerticesToHistories、より新しい錨は引き継ぎ（`repointTo`）が行う。
+      // この歴史の錨で元の番号を参照する地物をすべて、新しい番号へ付け替える。ほかの履歴は
+      // applyMovedVerticesToHistories、より新しい歴史の錨は引き継ぎ（`repointTo`）が行う。
       const renamed = repointMovedInSnapshot(shared.features, shared.vertices, movedRenames);
       return anchorFor(renamed.features, renamed.vertices, featureId, anchorTime);
     },
@@ -411,8 +411,8 @@ function writeEditProposal(
           calendar,
         );
 
-  // 動かした頂点の座標を、より新しい錨へ引き継ぐ。しないと、より新しい錨の年から前の境が戻る。
-  // その頂点が別の位置へ動く錨で止まる。
+  // 動かした頂点の座標を、より新しい歴史の錨へ引き継ぐ。引き継がないと、より新しい歴史の錨の年から
+  // 元の境に戻ってしまう。引き継ぎは、その頂点が別の位置へ動く歴史の錨で止まる。
   const carriedWithVertices = applyVertexCarryForward(
     carriedSeries,
     anchorTime,
@@ -428,8 +428,8 @@ function writeEditProposal(
   };
   let histories: readonly FeatureHistory[] = root.histories.map((h, i) => (i === index ? newHistory : h));
 
-  // 動いた頂点を引く、ほかの履歴の錨にも新しい座標を入れる。しないと、境が離れ、読み込みで座標の
-  // 食い違いになる。対象の履歴（`index`）は書き終えている。
+  // 動いた頂点を参照するほかの履歴の歴史の錨にも、新しい座標を入れる。そうしないと境が離れ、読み
+  // 込み時に座標の食い違いになる。対象の履歴（`index`）は書き終えている。
   histories = applyMovedVerticesToHistories(
     histories,
     movedVertices,
@@ -438,8 +438,8 @@ function writeEditProposal(
     calendar,
     movedRenames,
   );
-  // T より後の錨へも引き継ぐ。T に存在しない隣も、より新しい年に居れば座標が食い違うので、
-  // T より後に錨を持つ全部の履歴に当てる。
+  // T より後の歴史の錨へも引き継ぐ。T に存在しない隣の地物も、より新しい年に存在すれば座標が食い
+  // 違うので、T より後に歴史の錨を持つすべての履歴に適用する。
   histories = histories.map((h, i) =>
     i === index
       ? h // 対象の履歴は上で引き継ぎ済み。
@@ -454,8 +454,8 @@ function writeEditProposal(
   const tracks =
     landing === undefined ? new Map<VertexId, VertexTrack>() : snapTargetTracks(root, landing, anchorTime, calendar);
   if (landing !== undefined) histories = repointAsSnap(histories, landing, anchorTime, calendar, everyFeature);
-  // 辺に足した頂点を、その辺を共有する全部の輪にも入れる。同じ錨の中の隣や、同じ地物の別の輪も
-  // 見る。T より後の錨にも、両端がまだ続いて並ぶ輪には入れる。
+  // 辺に追加した頂点を、その辺を共有するすべての輪にも入れる。同じ歴史の錨の中の隣の地物や、同じ
+  // 地物の別の輪も対象とする。T より後の歴史の錨にも、両端がまだ続いて並ぶ輪には入れる。
   if (snapshot.edgeInsert !== undefined) {
     const mint = lazyMint(root, new Set(snapshot.vertices.map((v) => String(v.id))));
     histories = applyEdgeInsertToHistories(
@@ -618,8 +618,8 @@ function effectiveMovedRenames(
 }
 
 /**
- * 1 つの錨の中で、元の番号を引く地物を全部付け替え、引く地物が無くなった元の頂点を消す。
- * 新しい頂点は、呼び出し側が表に入れておく。
+ * 1 つの歴史の錨の中で、元の番号を参照する地物をすべて付け替え、参照する地物が無くなった元の頂点を
+ * 消す。新しい頂点は、呼び出し側が表に入れておく。
  */
 function repointMovedInSnapshot(
   features: readonly Feature[],
@@ -840,9 +840,9 @@ export function reportVertexCarryForward(
 }
 
 /**
- * 形が残る頂点の削除が、より新しい年の記録を何件書き換えるか。確定そのものを編集の前の
- * `root` に当てて、変わった錨を全部の地物で数える。形が無くなる削除と、ほかの提案は 0 件。
- * 重なりを解決した後は、結果でも変わっている錨を `stillChanged` で選ぶ。
+ * 形が残る頂点の削除が、より新しい年の記録を何件書き換えるかを返す。確定処理を編集前の `root`
+ * にそのまま適用し、変わった歴史の錨をすべての地物で数える。形が無くなる削除とほかの提案は 0 件。
+ * 重なりを解決した後は、結果でも変わっている歴史の錨を `stillChanged` で選ぶ。
  */
 export function reportVertexDeleteCarry(
   root: DomainProject,
@@ -856,9 +856,9 @@ export function reportVertexDeleteCarry(
 }
 
 /**
- * 頂点の追加が、より新しい年の記録を何件書き換えるか。足した番号は編集の前の記録に無く、
- * {@link reportVertexCarryForward} では数えられないので、{@link reportVertexDeleteCarry} と
- * 同じに数える。
+ * 頂点の追加が、より新しい年の記録を何件書き換えるかを返す。追加した番号は編集前の記録に無く、
+ * {@link reportVertexCarryForward} では数えられないため、{@link reportVertexDeleteCarry} と同じ
+ * 方法で数える。
  */
 export function reportVertexAddCarry(
   root: DomainProject,

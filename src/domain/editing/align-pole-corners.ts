@@ -106,8 +106,8 @@ function withSnapshots(project: DomainProject, replaced: ReadonlyMap<AnchorEntry
 }
 
 /**
- * 編集の前に、頂点 `i` の代わりに参照していた頂点。頂点の数か並びが変わった輪では、
- * 同じ番号の頂点だけを見る。
+ * 編集前に、頂点 `i` の代わりに参照していた頂点。頂点の数か並びが変わった輪では、同じ番号の
+ * 頂点だけを対象とする。
  */
 function priorVertices({ changed, feature, ring }: PoleRing, calendar: Calendar): readonly (Vertex | undefined)[] {
   const prior = snapshotAt(changed.priorHistory, changed.entry.start, calendar);
@@ -122,7 +122,7 @@ function priorVertices({ changed, feature, ring }: PoleRing, calendar: Calendar)
   });
 }
 
-/** そろっていない輪の極の点のうち、この確定で極の上を動いた点を、編集の前の番号と座標へ戻す。 */
+/** そろっていない輪の極の点のうち、この確定で極の上を動いた点を、編集前の番号と座標へ戻す。 */
 function withPolePointsPutBack(
   before: DomainProject,
   after: DomainProject,
@@ -303,8 +303,8 @@ export function unalignedPoleRings(
 }
 
 /**
- * 頂点を動かしている途中の形を、確定と同じ決まりでそろえる。`before` は動かす前の座標。
- * 新しく置く極の点は、使われなくなった極の頂点の番号を先に使い、足りない分だけ、描画の中だけの
+ * 頂点を動かしている途中の形を、確定と同じ決まりでそろえる。`before` は動かす前の座標。新しく置く
+ * 極の点は、使われなくなった極の頂点の番号を優先して使い、足りない分だけ、描画内でのみ使う
  * 番号にする。
  */
 export function alignedPreview(

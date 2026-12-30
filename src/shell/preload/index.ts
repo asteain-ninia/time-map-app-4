@@ -58,8 +58,9 @@ export function buildApi(): TimeMapApi {
         ipcRenderer.removeListener(IPC_CHANNEL.AutoSaveTick, wrapped);
       };
     },
-    // 閉じる問い合わせを受け、画面の確認を行い、同じ id で答える。確認が失敗しても、必ず
-    // `false`（閉じない）で答える。答えないと、メインプロセスは待ち続け、× が効かなくなる。
+    // ウィンドウを閉じる要求を受け取り、画面の確認を行って、同じ id で結果を返す。確認が
+    // 失敗しても、必ず `false`（閉じない）を返す。返さないと、メインプロセスが待ち続け、× ボタンが
+    // 効かなくなる。
     onCloseRequest: (runGuard: () => Promise<boolean>): Unsubscribe => {
       // 前の購読があれば、先に外す。
       if (closeRequestListener !== null) {

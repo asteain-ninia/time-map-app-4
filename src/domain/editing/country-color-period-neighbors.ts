@@ -1,4 +1,4 @@
-// 色を書く期間に、同じ頂点を引く土地を、その年に属する国の色と下位領域の色に結び付ける。
+// 色を書く期間に、同じ頂点を参照する土地を、その年に属する国の色と下位領域の色に結び付ける。
 // 年ごとに地物を集めず、歴史の錨・所属・存在の期間を重ねて求める。
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import { intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
@@ -66,7 +66,7 @@ const materialMemo = new WeakMap<FeatureHistory, HistoryMaterial>();
 const touches = (end: TimePoint | null, start: TimePoint, calendar: Calendar): boolean =>
   end !== null && (end === start || compare(end, start, calendar) === 0);
 
-/** 引く頂点の集合が同じか。名前・輪の順・座標・色が違っても、頂点と所属が同じならまとめられる。 */
+/** 参照する頂点の集合が同じかどうか。名前・輪の順・座標・色が違っても、頂点と所属が同じならまとめられる。 */
 function sameClaims(a: LeafFeature, b: LeafFeature): boolean {
   if (a === b) return true;
   if (a.parentId !== b.parentId || a.directDomain !== b.directDomain || a.directDomainColorByUser !== b.directDomainColorByUser) return false;
@@ -137,9 +137,9 @@ function historyMaterial(history: FeatureHistory, calendar: Calendar): HistoryMa
 }
 
 /**
- * ほかの土地と頂点を共有しない記録を除くための、頂点の表。どの年も地物の記録が持ち主
- * 1 件ずつなら、頂点を共有しない土地からは、隣り合う色は出ない。壊れた記録や、覚える上限を超える
- * 地図では、全件を調べる。
+ * ほかの土地と頂点を共有しない記録を除くための、頂点の表。どの年も地物の記録が持ち主 1 件ずつなら、
+ * 頂点を共有しない土地からは、隣接する色は生じない。壊れた記録や、覚える上限を超える地図では、
+ * 全件を調べる。
  */
 function runsWithOtherCitations(materials: readonly HistoryMaterial[]): ReadonlySet<LeafRun> | undefined {
   if (!materials.every((m) => m.singleOwner)) return undefined;
@@ -310,8 +310,8 @@ export function countryColorPeriodNeighbors(
     if (claims.length > 0) shapes.push({ feature, claims: [...new Set(claims.map(intern))] });
   }
 
-  // 色を書く土地の頂点だけを引き、同じ頂点を持つほかの土地を探す。頂点をいくつ共有しても、組は
-  // 1 つ。
+  // 色を書く土地の頂点だけを参照し、同じ頂点を持つほかの土地を探す。頂点をいくつ共有しても、組は 1
+  // つ。
   const citing = new Map<VertexId, Set<ClaimSpan>>();
   for (const shape of shapes) {
     const claims = shape.claims.flatMap((claim) =>

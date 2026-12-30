@@ -40,7 +40,7 @@ const PERIOD_EXTRA_STEPS = 1;
 const NO_PERIOD_NEIGHBORS: ReadonlyMap<FeatureId, readonly PeriodNeighbor[]> = new Map();
 
 /**
- * 色を書き込む歴史の錨から次の歴史の錨までの間に、隣になる面の記録。いまの隣と違い、
+ * 色を書き込む歴史の錨から次の歴史の錨までの間に、隣接する面の記録。現在の隣接面と違い、
  * 避けきれなければ同じ色を許す。
  */
 export interface PeriodNeighbor {
@@ -110,8 +110,8 @@ export function computeColorPlan(
   periodNeighborsOf?: (undecided: ReadonlySet<FeatureId>) => ReadonlyMap<FeatureId, readonly PeriodNeighbor[]>,
 ): ColorPlan {
   const plan = new Map<FeatureId, FeatureColorPlan>();
-  // 色の書き方をそろえるのは、色ごとに 1 回だけにする。面ごとに繰り返すと、5,000 面で
-  // 10 ミリ秒を超える。
+  // 色の書き方をそろえるのは、色ごとに 1 回だけにする。面ごとに繰り返すと、5,000 面で 10 ミリ秒を
+  // 超える。
   const canonicalCache = new Map<string, string>();
   const canonical = (color: string): string => {
     const hit = canonicalCache.get(color);
@@ -220,7 +220,7 @@ export function computeColorPlan(
 }
 
 /**
- * 年が変わってから隣になる面の色ごとに、同じ色で隣り合う長さを求める。比べる色が無ければ
+ * 別の年になって隣接する面の色ごとに、同じ色で隣接する期間の長さを求める。比べる色が無ければ
  * `undefined`。
  */
 function clashCosts(

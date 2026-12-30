@@ -108,9 +108,9 @@ function anchorsBefore(series: AnchorSeries | undefined, ownerId: FeatureId, cal
 }
 
 /**
- * `ownerId` の系列で、途切れずに続くすぐ前と同じ中身の歴史の錨を消し、すぐ前のものにつなぐ。
- * 終わりも引き継ぐので、存在する年は変わらない。`before` は編集の前の系列で、無ければ全部をこの
- * 編集が作ったとみなす。`joinable` が偽を返すものはつながない。
+ * `ownerId` の系列で、直前と途切れずに続き、内容が同じ歴史の錨を消して、直前のものにつなぐ。
+ * 終了年も引き継ぐので、存在する年は変わらない。`before` は編集前の系列で、無ければすべてこの編集で
+ * 作成したとみなす。`joinable` が偽を返すものはつながない。
  */
 export function absorbRepeatedAnchors(
   series: AnchorSeries,
@@ -143,8 +143,8 @@ export function absorbRepeatedAnchors(
 }
 
 /**
- * 編集で書き換わった地物（系列の参照が違うもの）に {@link absorbRepeatedAnchors} を当てる。
- * 上位領域と一緒に終わったままの年に始まる歴史の錨は、中身が同じでも残す
+ * 編集で書き換わった地物（系列の参照が違うもの）に {@link absorbRepeatedAnchors} を適用する。
+ * 上位領域と一緒に終わったままの年に始まる歴史の錨は、内容が同じでも残す
  * （{@link joinableAnchors}）。
  */
 export function absorbRepeatedAnchorsAfterEdit(

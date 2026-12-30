@@ -724,17 +724,17 @@ export function useAnchorIntervalDispatch({
       const { proposal, cascaded, restored, leafPeriods, recolored, recolorAt, undoLabelAt } = prepared;
       const label = recordEditCommandLabel(steps);
       const deleteDone = label === UI_COMMAND_LABEL.DeleteAnchor ? RESULT_STRINGS.done(commandLabelJa(label)) + SENTENCE_END : null;
-      // 一緒に終わった集約地物を、ステータスバーに出す。「この年で終了する」では、呼び手の
-      // `commitEndHere` が言う。重なりの解決を通ったとき（`resolved`）は、
-      // どの年にも存在しなくなったものを `useConflictHandlers.ts` の `onConflictCommitted` が
-      // 言うので、ここでは言わない。
+      // 一緒に終わった集約地物を、ステータスバーに出す。「この年で終了する」では、呼び出し元の
+      // `commitEndHere` が表示する。重なりの解決を通ったとき（`resolved`）は、どの年にも
+      // 存在しなくなったものを `useConflictHandlers.ts` の `onConflictCommitted` が表示するので、
+      // ここでは表示しない。
       const cascadeStatus = (live: DomainRoot, resolved = false): string | null => {
         if (steps.some((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.EndHere)) return null;
         // 終わった年には地物が存在せず、名前を引けないことがある。そのときは、記録のどこかから
         // 引く。
         const nameAt = nameBetweenRoots(root, live, calendar);
-        // 上位領域の終わりを外すか延ばして、下位領域を元の所属へ戻したとき、件数と年を言う。
-        // 戻った年が違うものは、年ごとに分ける。
+        // 上位領域の終わりを外すか延ばして、下位領域を元の所属へ戻したとき、件数と年を示す。戻った
+        // 年が違うものは、年ごとに分ける。
         const byYear = new Map<string, { readonly from: TimePoint; names: string[]; count: number }>();
         for (const { featureId: childId, from } of visibleRestoredChildren(live.histories, featureId, restored, calendar)) {
           const key = formatTimePoint(from);
@@ -940,8 +940,8 @@ export function useAnchorIntervalDispatch({
           ];
         };
         const endChildren = endChildrenQuestion(before.domain, steps, calendar, impactGroupsOf);
-        // 終わりを外すか延ばす確認が要るなら、その操作の手前まで当てた記録で材料を作り、
-        // ほかの地物に起きることも同じ確認で言う。1 回の［保存］で出す確認は 1 つだけ。
+        // 終わりを外すか延ばす確認が要るなら、その操作の手前まで当てた記録で確認内容を作り、ほかの
+        // 地物に起きることも同じ確認で示す。1 回の［保存］で出す確認は 1 つだけ。
         const endAt = steps.findIndex((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.SetEnd);
         if (endAt >= 0) {
           const prior = rootBeforeStep(before.domain, steps, endAt);

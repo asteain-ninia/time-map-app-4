@@ -15,8 +15,8 @@ export interface RigidDelta {
   readonly dLon: number;
   readonly dLat: number;
   /**
-   * 経度の差に 360 度の整数倍が入っていたか。点を絶対の位置に置く側は、{@link dLon} の周へ置き
-   * 直す。しないと、1 つの地物の頂点が 360 度離れた 2 か所に分かれる。
+   * 経度の差に 360 度の整数倍が入っていたか。点を絶対位置に置く側は、{@link dLon} の周へ置き直す。
+   * そうしないと、1 つの地物の頂点が 360 度離れた 2 か所に分かれる。
    */
   readonly wholeTurns: boolean;
 }

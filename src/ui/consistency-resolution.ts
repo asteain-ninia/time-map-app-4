@@ -97,9 +97,9 @@ interface MidEdgeCutCorner {
 }
 
 /**
- * 前の切り口と共有した角が、後の優先した面の変形で共有できなくなったときの、削り直しの材料。
- * その年に重ならないからと止めると、同じ削りで空いた隙間が残る。この解決の前の形から引き直した
- * 形が、いまの形を完全に含むときだけ返す。
+ * 前の切り口と共有した角が、後の優先した面の変形で共有できなくなったときに、削り直しに使う元
+ * データ。その年に重ならないという理由で止めると、同じ削りで空いた隙間が残る。この解決の前の形から
+ * 引き直した形が、いまの形を完全に含むときだけ返す。
  */
 function sourceForGapRetrim(
   original: DomainRoot,
@@ -165,8 +165,8 @@ function withShapeOf(from: LeafFeature): (own: Feature) => Feature {
 }
 
 /**
- * 削る面 `adjust` の `time` の形を、この解決の前の形 `raw` へ戻した根（その年を削り直す材料）。
- * 同じ頂点がその年に別の座標にあるなら、座標が 2 つになるので `undefined`。
+ * 削る面 `adjust` の `time` の形を、この解決の前の形 `raw` へ戻したルート（その年を削り直す元
+ * データ）。同じ頂点がその年に別の座標にあるなら、座標が 2 つになるため `undefined` を返す。
  */
 function withShapeBeforeTrim(
   work: DomainRoot,
@@ -188,8 +188,8 @@ function withShapeBeforeTrim(
 }
 
 /**
- * 前の年の削りでできた頂点が、優先した面と一緒にこの年に動いて、削る面の輪の関係を新しく壊した
- * （穴が外周の外へ出るなど）ときだけ、解決の前の形へ戻した根を返す。優先した面とは「もう
+ * より古い年の削りでできた頂点が、優先した面と一緒にこの年に動いて、削る面の輪の関係を新しく壊した
+ * （穴が外周の外へ出るなど）ときだけ、解決の前の形へ戻したルートを返す。優先した面とは「もう
  * 重なっていない」と判定されるので、そのまま続けると壊れた形が記録に入る。
  */
 function sourceForBrokenRings(
@@ -314,8 +314,8 @@ export function applyResolutionAt(
   readonly steps: (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => TrimSteps;
   readonly joinedRingAt: JoinedRingAt;
 } {
-  // ほかの年の切り口を辺へ入れると頂点の並びが変わるので、確かめた輪を、地物と輪の番号で年ごとに
-  // 覚える。
+  // ほかの年の切り口を辺へ入れると頂点の並びが変わるので、確認済みの輪を、地物と輪の番号ごとに
+  // 年単位で保持する。
   const joinedRings = new Map<string, Map<number, JoinedRing>>();
   const joinedOf = (id: FeatureId, ring: string) => joinedRings.get(stringTupleKey([id, ring]));
   const nextVertexId = access.nextVertexId;
@@ -1051,10 +1051,10 @@ function shapeChangesOf(history: FeatureHistory): readonly TimePoint[] {
 }
 
 /**
- * 残す側を合わせて全部覆った面の存在を切った後の、境の後始末。`before` は切る前、`cut` は切った
- * 後の根。隣へ残す側の頂点を入れる処理（{@link shareCutBorderCorners}）と、参照されなくなった
- * 頂点を直轄領から消す処理（{@link dropReleasedDirectDomainVertices}）を、合わせた全部の面と、
- * 判定した全部の年 `years` に行う。いまの行の相手だけに行うと、残る頂点が行の順番で変わる。
+ * 残す側を合わせて全部覆った面の存在を切った後の、境界の後始末。`before` は切る前、`cut` は切った
+ * 後のルート。隣へ残す側の頂点を入れる処理（{@link shareCutBorderCorners}）と、参照されなくなった
+ * 頂点を直轄領から消す処理（{@link dropReleasedDirectDomainVertices}）を、合わせた全部の面と
+ * 判定した全部の年 `years` に対して行う。いまの行の相手だけに行うと、残る頂点が行の順番で変わる。
  */
 function* settleCoveredBorders(
   before: DomainRoot,
@@ -1810,7 +1810,7 @@ function* insertCornersIntoEdgesOf(
   }
 }
 
-/** 削った面の、削る前には引いていなかった頂点（切り口の交点と、溶接で当たった優先した面の頂点）。 */
+/** 削った面の、削る前には参照していなかった頂点（切り口の交点と、溶接で当たった優先した面の頂点）。 */
 function newCornersOf(before: DomainRoot, trimmed: DomainRoot, adjustId: FeatureId, time: TimePoint): readonly Vertex[] {
   const old = existingFeatureByIdAt(before, time, adjustId);
   const now = existingFeatureByIdAt(trimmed, time, adjustId);

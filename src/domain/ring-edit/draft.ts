@@ -146,8 +146,8 @@ export function placeFirstVertex(
 }
 
 /**
- * 2 点目からの点を、前の点と短いほうでつながる周に置く（{@link placedShortWay}）。`share` は、
- * その点が吸着した既存の頂点（無ければ null）。
+ * 2 点目以降は、前の点から短いほうでつながる周に置く（{@link placedShortWay}）。`share` は、その
+ * 点が吸着した既存の頂点（無ければ null）。
  */
 export function placeVertex(
   draft: RingAddDraft,

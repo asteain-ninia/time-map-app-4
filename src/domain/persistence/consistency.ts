@@ -67,7 +67,7 @@ export const INCONSISTENCY = {
   OrphanHistory: 'orphan-history',
   /**
    * 末端地物の輪の入れ子が正しくない（親の無い穴・親からはみ出す穴・輪の交差など。
-   * `validateRingHierarchy`）。知らせずに開くと、親の無い穴が黙って消えて、穴の無い形になる。
+   * `validateRingHierarchy`）。知らせずに開くと、親の無い穴が通知なしに消えて、穴の無い形になる。
    */
   RingHierarchyInvalid: 'ring-hierarchy-invalid',
   /** 同じ地物の歴史が 2 本以上ある。編集のときに、どちらを変えればよいか決まらない。 */
@@ -79,9 +79,9 @@ export const INCONSISTENCY = {
   VertexCoordinateDivergence: 'vertex-coordinate-divergence',
   /**
    * 頂点を共有できない組が、同じ頂点 id を使っている。共有できるのは、面情報どうしと
-   * 線情報どうしだけである。アプリは作らない形で、直し方は出さない。頂点 id は年をまたいで同じ
-   * 頂点を指すので、別の年どうしでも調べる。どの組かは
-   * `detail`（{@link FORBIDDEN_SHARED_VERTEX_DETAIL}）。
+   * 線情報どうしだけである。アプリでは作らない形のため、直し方は出さない。頂点 id は年をまたいで
+   * 同じ頂点を指すので、別の年どうしでも調べる。どの組かは `detail` に入る
+   * （{@link FORBIDDEN_SHARED_VERTEX_DETAIL}）。
    */
   ForbiddenSharedVertex: 'forbidden-shared-vertex',
   /**
@@ -144,14 +144,14 @@ function namesOf(features: readonly Feature[], ids: readonly FeatureId[]): strin
   const byId = new Map<FeatureId, Feature>(features.map((f) => [f.id, f]));
   return ids.map((id) => {
     const feature = byId.get(id);
-    // 名前の無い地物なら空の文字列、地物が見つからなければ id を返す。画面は、それぞれ「名前のない
-    // 地物」「名前が分からない地物」と書く。
+    // 名前の無い地物なら空の文字列、地物が見つからなければ id を返す。画面には、それぞれ
+    // 「名前のない地物」「名前が分からない地物」と表示する。
     return feature === undefined ? idToString(id) : (visibleFeatureName(feature) ?? '');
   });
 }
 
 /**
- * ある年に効いている歴史の錨 1 つの、地物と頂点の表。頂点が有るかは、自分の歴史の錨の表だけで
+ * ある年で有効な歴史の錨 1 つの、地物と頂点の表。頂点が存在するかは、その歴史の錨自身の表だけで
  * 調べる。全部の表をまとめると、ほかの歴史の同じ id の頂点のために、無いことが分からなくなる。
  */
 interface SnapshotScope {
@@ -270,7 +270,7 @@ export const SHAPE_DETAIL_LEAF_WITH_CHILDREN = 'leaf-with-children';
 
 /**
  * 形の有無の誤りを探す。形の無い末端地物は、その年に存在するものだけを調べる。下位領域を持つ
- * 末端地物は、存在しない直轄領も含めて、記録で調べる。ただし、その末端地物が上位領域と一緒に
+ * 末端地物は、存在しない直轄領も含めて、記録をもとに調べる。ただし、その末端地物が上位領域と一緒に
  * 終わったままの年は除く。下位領域の無い集約地物は {@link neverExistingRecords} が返す。
  */
 function detectShapePreservation(slices: YearSlices, atTime: TimePoint): Inconsistency[] {
@@ -337,8 +337,8 @@ export function neverExistingRecords(
 ): NeverExistingRecord[] {
   const index = existenceIndexOf(histories, calendar);
   const out: NeverExistingRecord[] = [];
-  // 保存の前の確認は、全部の歴史の id を渡す。持ち主の居ない先の歴史が取り除かれると、
-  // 本物の上位領域が残ることがあるので、そのときは直轄領が存在しないと言わない。
+  // 保存前の確認では、全部の歴史の id を渡す。持ち主の居ない先の歴史が取り除かれると、本物の
+  // 上位領域が残ることがあるので、そのときは直轄領が存在しないとは判定しない。
   let recoveringOwners: ReadonlySet<FeatureId> | undefined;
   for (const [featureId, spans] of index.spansOf) {
     const isAggregate = spans.some((s) => s.kind === FEATURE_KIND.Aggregate);
@@ -387,7 +387,7 @@ function detectNeverExisting(
 // 末端地物の輪の入れ子を調べる（`validateRingHierarchy`）。違反がいくつあっても、地物ごとに
 // 1 件にまとめる。
 
-/** 輪の入れ子が正しくない末端地物。名前と年は入れない。形が同じ年で使い回し、報告は年ごとに作る。 */
+/** 輪の入れ子が正しくない末端地物。名前と年は入れない。同じ形の年どうしで使い回し、報告は年ごとに作る。 */
 interface RingHierarchyFinding {
   readonly featureId: FeatureId;
   /** 最初の違反の種別。違反があれば必ず入るが、防御的に undefined も許す。 */
@@ -644,8 +644,8 @@ function createSweepMemo(): SweepMemo {
 }
 
 /**
- * 文字列をキーに入れる形。先頭に長さを付けるので、id にどんな文字があっても、
- * 別の並びと取り違えない。
+ * 文字列をキーに組み込む形式にする。先頭に長さを付けるので、id にどんな文字があっても、別の並びと
+ * 取り違えない。
  */
 function keyText(value: string): string {
   return `${String(value.length)}:${value}`;
@@ -803,7 +803,7 @@ function sameArea(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
 }
 
 /**
- * 自分の輪だけの形が同じか。形を求められないものどうしは、理由が同じなら同じとする。
+ * 自身の輪だけの形が同じかを判定する。形を求められないものどうしは、理由が同じなら同じとする。
  * 世界を一周する輪を持つ面は平らな多角形にならないので、記録の形（`sameShape`）で比べる。
  */
 function sameResolution(a: ShapeResolution, b: ShapeResolution | undefined, sameShape: () => boolean): boolean {
@@ -904,9 +904,9 @@ function computeSliceBasis(
 }
 
 /**
- * 形が前に調べた年と同じなら、その結果を使う。初めての形なら、違う所だけを調べて覚える。
- * `memo` が undefined なら（調べる年が 1 つだけなら）覚えない。キーを作るのにも、689 地物で
- * 80 ミリ秒ほどかかる。
+ * 形が前に調べた年と同じなら、その結果を使う。初めての形なら、違う所だけを調べて覚える。`memo` が
+ * undefined なら（調べる年が 1 つだけなら）覚えない。キーを作るのにも、689 地物で 80 ミリ
+ * 秒ほどかかる。
  */
 function reuseOrComputeSliceGeometry(
   features: readonly Feature[],
@@ -924,7 +924,7 @@ function reuseOrComputeSliceGeometry(
 }
 
 /**
- * 歴史の錨の始まりと終わりの年を、重複なく返す。年ごとの検査は、この年で行う。終わりの年も
+ * 歴史の錨の始まりと終わりの年を、重複なく返す。年ごとの検査は、これらの年で行う。終わりの年も
  * 入れるのは、上位領域が終わった後の状態も調べるためである。
  */
 export function distinctAnchorTimes(
@@ -993,9 +993,9 @@ function parentReferenceIds(
 }
 
 /**
- * 階層と形の有無の検査だけを、読み込みと同じ年・同じ判定で行う。
- * 保存の前の確認（`pre-save.ts`）が使う。重い、重なりの検査はしない。どの年にも存在しない記録は
- * 含まない（{@link neverExistingRecords}）。
+ * 階層と形の有無の検査だけを、読み込みと同じ年・同じ判定で行う。保存前の確認（`pre-save.ts`）で
+ * 使う。重い重なりの検査はしない。どの年にも存在しない記録は含まない
+ * （{@link neverExistingRecords}）。
  */
 export function checkHierarchyOverTime(
   histories: readonly FeatureHistory[],
@@ -1141,7 +1141,7 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
 }
 
 /**
- * 修復の要る誤りだけの検査。ファイルを開くときと、修復を繰り返すときに使う。
+ * 修復が必要な誤りだけを検査する。ファイルを開くときと、修復を繰り返すときに使う。
  * 知らせるだけのものは、開いた後に 1 度だけ数える（`ui/file-ops/file-commands.ts` の
  * `reportNoticesOf`）。
  */

@@ -1,5 +1,5 @@
-// 取り消し・やり直しの履歴と、確定を履歴に 1 件として記録する入口（recordCommand・recordCommit）、
-// 設定の変更履歴を持つ hook。組み立て（App.tsx）の 1 か所で呼び出す。
+// 取り消し・やり直しの履歴と、確定を履歴に 1 件として記録する関数（recordCommand・recordCommit）、
+// 設定の変更履歴を持つ hook。App.tsx の 1 か所で呼び出す。
 
 import { useRef, useState, useCallback, type MutableRefObject, useEffect } from 'react';
 import {

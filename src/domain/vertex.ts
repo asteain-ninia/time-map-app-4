@@ -17,8 +17,8 @@ export function verticesEqual(a: Vertex, b: Vertex): boolean {
 }
 
 /**
- * 2 つの頂点が同じか（どちらも無い場合も同じ）。開き直した記録では、歴史の錨ごとに別の
- * オブジェクトになるので、値で比べる。
+ * 2 つの頂点が同じかどうかを判定する（どちらも無い場合も同じとみなす）。開き直した記録では、
+ * 歴史の錨ごとに別のオブジェクトになるため、値で比較する。
  */
 export function sameVertexBody(a: Vertex | undefined, b: Vertex | undefined): boolean {
   return a === b || (a !== undefined && b !== undefined && verticesEqual(a, b));

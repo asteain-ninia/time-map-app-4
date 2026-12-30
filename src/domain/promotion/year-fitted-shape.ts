@@ -71,9 +71,8 @@ export interface YearRecords {
 }
 
 /**
- * 直轄領か残る面が使う頂点 `v` を、上位領域の外周にも入れるか。直轄領と居なくなる面だけが使う
- * 頂点は、その 2 つの境の端なので入れない。隣だけが使う頂点も、編集の前から共有していないので
- * 入れない。
+ * 直轄領か残る面が使う頂点 `v` を、上位領域の外周にも入れるか。直轄領となくなる面だけが使う頂点は、
+ * その 2 つの境の端なので入れない。隣だけが使う頂点も、編集の前から共有していないので入れない。
  */
 export function belongsOnOutline(v: Vertex, year: YearRecords): boolean {
   const inDirectDomain = year.directDomain.byId.has(v.id);
@@ -105,7 +104,7 @@ export function fitShapeToYear(
 
   const rings = recorded.shape.rings.map((ring): VertexId[] => {
     const bodies = ring.vertexIds.map((id) => getVertex(recorded.store, id));
-    // 一周の直轄領では片端しか残らない。まだ訪れていない側も含め、元の輪の別の頂点は借りない。
+    // 一周の直轄領では片端しか残らない。まだ処理していない側も含め、元の輪の別の頂点は使わない。
     const reserved = new Set(ring.vertexIds);
     const out: VertexId[] = [];
     bodies.forEach((v, i) => {

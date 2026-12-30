@@ -77,7 +77,7 @@ export function formatThatTime(at: TimePoint): string {
 }
 
 /**
- * 月や日が出ていない理由を言う、ツールチップの文。年だけ、年月だけの時点なので、もともと指定が
+ * 月や日が出ていない理由を説明する、ツールチップの文。年だけ、年月だけの時点なので、もともと指定が
  * 無い。年月日がそろっていれば空。
  */
 export function granularityNote(point: TimePoint): string {

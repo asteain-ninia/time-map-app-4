@@ -105,8 +105,8 @@ export function deletePointVertex(
 }
 
 /**
- * 線から頂点を削除する。残りが 2 つ未満なら、線ごと削除する。線が引いていない頂点なら
- * undefined。中身の同じ線を返すと、何も変わらない履歴が残る。
+ * 線から頂点を削除する。残りが 2 つ未満なら、線ごと削除する。線が参照していない頂点ならundefined。
+ * 中身の同じ線を返すと、何も変わらない履歴が残る。
  */
 export function deleteLineVertex(
   feature: LineFeature,
@@ -127,7 +127,7 @@ export function deleteLeafVertex(
   ringId: RingId,
   vertexId: VertexId,
 ): FeatureEditResult | undefined {
-  // 輪が無いか、輪がその頂点を引いていなければ、古い対象。そのまま進むと、何も変わらない履歴が
+  // 輪が無いか、輪がその頂点を参照していなければ、古い対象。そのまま進むと、何も変わらない履歴が
   // 残る。
   const targetRing = feature.shape.rings.find((r) => r.id === ringId);
   if (targetRing === undefined || !targetRing.vertexIds.includes(vertexId)) return undefined;
@@ -204,8 +204,8 @@ export function deleteVertex(target: VertexDeleteTarget): FeatureEditResult | un
 }
 
 /**
- * `vertexId` を引く輪のうち、最初のもの（面だけ）。続けて削除すると輪の組が変わるので、
- * 記録ではなく、渡された地物の輪を見る。
+ * `vertexId` を参照する輪のうち、最初のもの（面だけ）。続けて削除すると輪の組が変わるので、
+ * 記録ではなく、渡された地物の輪を確認する。
  */
 export function ringIdForVertexInFeature(
   feature: Feature,

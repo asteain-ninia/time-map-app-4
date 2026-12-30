@@ -144,8 +144,8 @@ export class NamePlanner {
   }
 
   /**
-   * 名前の置き方を返す。字が `minFontDeg` に届かない土地と、まだ計算していない土地では null。
-   * 形が変わって計算し直しているあいだは、同じ地物の同じ名前の、直前の置き方を返す。
+   * 名前の配置を返す。文字の大きさが `minFontDeg` に満たない土地と、まだ計算していない土地では
+   * null。形が変わって計算し直している間は、同じ地物の同じ名前の直前の配置を返す。
    */
   placementOf({ id, shape, name, world }: NameRequest, minFontDeg: number): PlacedName | null {
     const { fontLimitDeg } = shapeFacts(shape);
@@ -245,8 +245,8 @@ export class NamePlanner {
   }
 
   /**
-   * 使った順のいちばん後ろに置き、多すぎれば古いものから捨てる。このコマと直前のコマで使ったものは捨てない。
-   * 捨てると、画面に出ている名前どうしが場所を取り合い、計算し直しが終わらない。
+   * 使用順の末尾に置き、多すぎれば古いものから捨てる。このフレームと直前のフレームで使ったものは捨てない。
+   * 捨てると、画面に出ている名前どうしが場所を取り合い、再計算が終わらない。
    */
   private remember<T extends { usedAt: number }>(known: Map<string, T>, key: string, value: T): void {
     value.usedAt = this.frame;

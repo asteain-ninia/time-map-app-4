@@ -17,8 +17,9 @@ import type { FeatureHistory } from '../persistence/serialize';
 import { getVertex, type VertexStore } from '../vertex';
 
 /**
- * `leafIds` の面 `before` を `after` に置き換えても、ほかの地物が使う境が残るか。`after` には、
- * 同じ座標の頂点と、辺の途中に乗る隣の頂点を通る境と、重なる所の同じ直線上の辺が要る。
+ * `leafIds` の面 `before` を `after` に置き換えても、ほかの地物が使う境が残るかどうかを判定する。
+ * `after` には、同じ座標の頂点、辺の途中に乗る隣の頂点を通る境、および重なる部分の同じ直線上の辺が
+ * 必要。
  */
 export type NeighbourBorders = (
   leafIds: readonly FeatureId[],

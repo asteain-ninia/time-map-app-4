@@ -33,9 +33,9 @@ import { almostSameSpot, breaksCollinearRewrite, insertSeamsIntoSnapshot, runsAl
 import { vertexTracksAfter, type VertexTrack } from './vertex-track-follow';
 
 /**
- * `candidates` のうち、確定で面情報に新しく置かれた頂点と、置いた面情報。`at` の年に
- * `after` の面情報が引き、同じ面情報が `before` ではその位置に頂点を持たなかったもの。同じ位置で
- * id だけが変わった頂点は数えない。`only` を渡すと、その面情報だけを調べる。
+ * `candidates` のうち、確定で面情報に新しく置かれた頂点と、置いた面情報。`at` の年に `after` の
+ * 面情報が参照し、同じ面情報が `before` ではその位置に頂点を持たなかったもの。同じ位置で id だけが
+ * 変わった頂点は数えない。`only` を渡すと、その面情報だけを調べる。
  */
 export function newlyPlacedVertices(
   before: readonly FeatureHistory[],
@@ -134,7 +134,7 @@ export function* shareOnBorders(
     collect(id, owned(here, owners), start, end);
   }
   // 古い年に終わる組から入れる。同じ年に終わるなら、新しい年に始まる組から。後の組が歴史の錨を
-  // 分けると、先に入れた頂点が、置いた面のもう引かない年にも写るためである。
+  // 分けると、先に入れた頂点が、置いた面のもう参照しない年にも反映されるためである。
   const ordered = [...groups.values()].sort((a, b) => compareEnds(a.end, b.end, calendar) || compare(b.start, a.start, calendar));
   // 同じ輪を異なる期間の組が割る場合だけ、その輪を持つ履歴で期間をそろえる。
   const batches = new Map<FeatureId, ShareGroup[]>();
@@ -233,8 +233,8 @@ function heldSpans(
 }
 
 /**
- * 面 `owners` が、位置ごとに、どの期間にどの頂点を引くか。頂点だけを動かした歴史の錨は、
- * 地物は隣と同じで、頂点の表だけが違う。だから頂点の表ごとに作る。
+ * 面 `owners` が、位置ごとに、どの期間にどの頂点を参照するか。頂点だけを動かした歴史の錨は、地物は
+ * 隣と同じで、頂点の表だけが違う。だから頂点の表ごとに作る。
  */
 function heirFinder(histories: readonly FeatureHistory[], calendar: Calendar) {
   const tables = new Map<VertexStore, Map<LeafFeature, Map<string, VertexId>>>();
@@ -270,7 +270,7 @@ function restoredCorners(
   tracks: ReadonlyMap<VertexId, VertexTrack>,
   calendar: Calendar,
 ): Iterable<{ start: TimePoint; corners: Map<VertexId, Set<FeatureId>> }> {
-  // 共有中に位置を変えずに番号だけが替わることがある。書き置きから、動く年の手前の番号を引く。
+  // 共有中に位置を変えずに番号だけが替わることがある。記録から、動く年の手前の番号を取得する。
   const stops = new Map<FeatureId, Map<VertexId, TimePoint>>();
   for (const [id, [stop]] of moves) {
     if (!stop) continue;
@@ -464,8 +464,8 @@ export function placementsOf(
       for (const id of held) {
         const body = getVertex(vertices, id)!;
         const list = out.get(id) ?? [];
-        // 頂点の座標は、どの地物も存在しない年の記録も含めて見る。1 つの頂点が、同じ年に
-        // 2 つの位置を持たないようにするため。
+        // 頂点の座標は、どの地物も存在しない年の記録も含めて見る。1 つの頂点が、同じ年に 2 つの
+        // 位置を持たないようにするため。
         list.push({ start, end, body, faces: [] });
         for (const [face, beside] of neighbours.get(id) ?? []) {
           for (const span of living.get(face.id)!) list.push({ ...span, body, faces: [{ id: face.id, directDomain: isDirectDomainLeaf(face), neighbours: beside }] });
@@ -554,8 +554,8 @@ function lonBinsOf(spots: Spots): ReadonlyMap<number, readonly number[]> {
 }
 
 /**
- * 緯度 `minLat`〜`maxLat` の頂点の番号（小さい順）。同じ緯度に頂点が多いときは、
- * `near` の経度から離れたものを大まかに除く。残りは、呼び手が経度で除く。
+ * 緯度 `minLat`〜`maxLat` の頂点の番号（小さい順）。同じ緯度に頂点が多いときは、`near` の経度から
+ * 離れたものを大まかに除く。残りは、呼び出し側が経度で除く。
  */
 function* spotsInBand(
   spots: Spots, minLat: number, maxLat: number, near: { readonly middle: number; readonly reach: number } | undefined,
@@ -681,7 +681,7 @@ export function insertTogether(
 
 const isArea = (feature: Feature): boolean => feature.kind === FEATURE_KIND.Leaf;
 
-/** 途中で長い辺を割ると、次に入る角の位置に別の頂点を作ってしまう。輪ごとに一度だけ割る。 */
+/** 途中で長い辺を分割すると、次に入る角の位置に別の頂点を作ってしまう。輪ごとに一度だけ分割する。 */
 function insertOnShortRing(
   snap: AnchorSnapshot, face: LeafFeature, ring: Ring, entering: readonly MidEdgeVertex[],
   splitId: (point: WorldCoordinate) => VertexId,
@@ -708,7 +708,7 @@ function insertOnShortRing(
 }
 
 /**
- * `at` より前から続く歴史の錨を、形を変えずに `at` で分けた系列。`at` にもう歴史の錨があるか、
+ * `at` より前から続く歴史の錨を、形を変えずに `at` で分けた系列。`at` にすでに歴史の錨があるか、
  * 地物が存在しなければ、同じ系列を返す。
  */
 export function splitAt(history: FeatureHistory, at: TimePoint, calendar: Calendar): FeatureHistory {

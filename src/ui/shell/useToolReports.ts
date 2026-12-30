@@ -58,8 +58,8 @@ export function useReportModal(
 }
 
 /**
- * Ctrl+Z で戻すものを持っているか。持っていなければ、アプリ全体の取り消しへ回す。
- * 部品が消えるときは「ある」に戻す。
+ * Ctrl+Z で戻すものを持っているか。持っていなければ、アプリ全体の取り消しへ回す。コンポーネントが
+ * 消えるときは「ある」に戻す。
  */
 export function useReportUndoPoint(
   onUndoPointChange: ((hasPoint: boolean) => void) | undefined,

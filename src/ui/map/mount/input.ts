@@ -306,8 +306,8 @@ export function createMountInput(options: MountInputOptions): MountInput {
   mapCell.addEventListener('pointermove', onCursorMove);
   mapCell.addEventListener('pointerleave', onCursorLeave);
 
-  // ツールの層から、移動と拡大を受ける口。ツールの層が地図を覆うので、これが無いと、描いている間に
-  // 中ボタンとホイールが効かない。左ボタンは受けない。
+  // ツールの層から、移動と拡大の操作を受け取る窓口。ツールの層が地図を覆うので、これが無いと、
+  // 描画中に中ボタンとホイールが効かない。左ボタンの操作は受け付けない。
   cameraInputRef.current = {
     wheel: (clientX, clientY, deltaY, deltaMode): void => {
       const { x, y } = toSurface(clientX, clientY);

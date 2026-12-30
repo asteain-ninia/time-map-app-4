@@ -127,8 +127,8 @@ export interface AddToolControllerProps<S> {
   /** 描いている形を出す先。 */
   readonly drawSink: AddDrawSink;
   /**
-   * ホイールと左以外のボタンを、地図の移動・拡大へ渡す口。描いている間は入力の層が地図を
-   * 覆うので、渡さないと地図を動かせない。
+   * ホイールと左以外のボタン操作を、地図の移動・拡大縮小へ渡すインターフェース。描画中は入力の層が
+   * 地図を覆うため、渡さないと地図を動かせない。
    */
   readonly mapCameraInput?: MapCameraInput | undefined;
   /**
@@ -193,8 +193,8 @@ export interface AddToolControllerProps<S> {
   /** 地物の表示名。吸着の予告に使う。見つからなければ、内部の id は出さない。 */
   readonly featureNameOf?: ((featureId: FeatureId) => string | null) | undefined;
   /**
-   * 保存を遅らせる口（{@link useDeferredCommit}）。省略時は、1 フレーム描いてから保存する。
-   * テストでは、すぐに保存するものを渡す。
+   * 保存を遅らせるスケジューラー（{@link useDeferredCommit}）。省略時は 1 フレーム描画してから
+   * 保存する。テストでは即座に保存するものを渡す。
    */
   readonly commitScheduler?: CommitScheduler | undefined;
   /** オプションバー。ツール名・対象・案内・設定・確定のボタンを出す。 */
@@ -640,8 +640,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     deps: [add.phase, add.cancel, add.undo, add.completeShape, add.canComplete, add.resumeDrawing, onDraftDiscarded, onDraftLost, store],
   });
 
-  // 描いている形があるかをホストに知らせ、ショートカットを止めてもらう。アプリ全体の
-  // Ctrl+Z のほうが先に届くので、ここで止めることはできない。
+  // 描いている形があるかをホストに通知し、ショートカットを無効にする。アプリ全体の Ctrl+Z のほうが
+  // 先に届くため、ここでは止められない。
   const onDrawingChange = props.onDrawingChange;
   // 1 点も打っていない間は止めない。止めると、保存した直後の Ctrl+Z が届かない。
   const ownsDrawingKeys =
@@ -1010,8 +1010,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
 
   useEffect(() => {
     if (addDraft === undefined) return;
-    // 自分の番でなければ、何もしない。この口は分割・穴あけと共有なので、空にすると、ほかのツールの
-    // 入力欄を消してしまう。
+    // 自身の担当状態でなければ何もしない。この処理は分割・穴あけと共有のため、空にするとほかの
+    // ツールの入力欄を消してしまう。
     if (phase !== ADD_PHASE.PropertyForm || sessionTool === undefined) return;
     addDraft.set({
       tool: sessionTool,

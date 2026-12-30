@@ -388,7 +388,7 @@ export function restoreUnchangedLeafExtension(
   if (cleared === undefined || cleared.anchor !== last.anchor || cleared.end !== null ||
     now.length !== entries.length || !endsBefore(effectiveEnd(entries, endIndex, calendar), effectiveEnd(now, endIndex, calendar), calendar)) return after;
 
-  // すぐ前の集約地物まで途切れずに続く末端地物を、ひと続きとして調べる。途中に違う内容があれば、
+  // 直前の集約地物まで途切れずに続く末端地物を、ひと続きとして調べる。途中に違う内容があれば、
   // 一部だけを戻すことはしない。
   let startIndex = endIndex;
   const selfOf = (entry: AnchorEntry): Feature | undefined => {

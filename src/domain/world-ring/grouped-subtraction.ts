@@ -211,8 +211,8 @@ export interface GroupedWorldCuts {
 }
 
 /**
- * 1 つずつ引いたときの、途中の結果を順に返す。穴は西の端、南の端の順に並べる。前の書き込みで
- * 頂点や輪の順が変わったら、答えを捨て、呼び出し側は 1 つずつ引く。ほかの年では使い回さない。
+ * 1 つずつ引いたときの、途中の結果を順に返す。穴は西の端、南の端の順に並べる。前の書き込みで頂点や
+ * 輪の順が変わったら、結果を破棄し、呼び出し側は 1 つずつ引く。ほかの年では使い回さない。
  */
 export function* prepareGroupedWorldCuts(
   subject: WorldArea,
@@ -224,7 +224,7 @@ export function* prepareGroupedWorldCuts(
   if (subject.length !== 1 || subject[0]!.holes.length !== 0 || outer?.kind !== WORLD_RING_KIND.Circling ||
       !isCalculable(subject)) return undefined;
   // 海岸線が西から東へ順に進むなら、どの経線でも境は 1 つしか無く、穴と海岸線が交わることはない。
-  // 後戻りする入り江や、格子の外の座標があれば、答えない。
+  // 後戻りする入り江や、格子の外の座標があれば、処理しない。
   if (outer.points.some((p) => {
     const stored = storedCoordinate(p);
     return !Object.is(p.lon, stored.lon) || !Object.is(p.lat, stored.lat);

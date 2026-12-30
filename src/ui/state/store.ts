@@ -156,7 +156,7 @@ export type TimeChangeGate = (
 
 /** 破棄を承認したときだけ、捨てた内容を続きへ渡せる。 */
 /**
- * 承認だけを先に取る入口は、後の確認まで描きかけを保持する。approvedDiscard はその描きかけの
+ * 承認だけを先に取る処理は、後の確認まで描きかけを保持する。approvedDiscard はその描きかけの
  * 同一性を確認した呼び出し元が、最終確定時に一度だけ呼ぶ。
  */
 export type DraftContinuation = (discardedDraft?: string, approvedDiscard?: () => void) => void;
@@ -529,8 +529,8 @@ function selectionAcrossToolSwitch(selection: SelectionState): SelectionState {
 }
 
 /**
- * 頂点を表示しないツールの間は、頂点の選択を持たない。見えない頂点が選ばれていると、Delete
- * がそれを消してしまう。ストアのすべての書き込みの出口で通すので、経路によらず成り立つ。
+ * 頂点を表示しないツールの間は、頂点の選択を持たない。見えない頂点が選ばれていると、Deleteがそれを
+ * 消してしまう。ストアのすべての書き込み処理で適用するため、経路によらず成り立つ。
  */
 function keepVertexRule<T extends Partial<SelectionPatch> & { readonly activeTool?: ToolId | null }>(
   state: { readonly selection: SelectionState; readonly activeTool: ToolId | null },
@@ -694,8 +694,8 @@ export interface CreateSessionStoreOptions<S> {
    */
   readonly domainEquals?: (a: S, b: S) => boolean;
   /**
-   * 今の表示で頂点を所有する地物の引き口。表示を変える入力（深さ・フォーカス・年・ルート状態）が
-   * 変わるたびに、頂点の選択を見直すのに使う。省くと見直さない。
+   * 今の表示で頂点を所有する地物を取得する関数。表示を変える入力（深さ・フォーカス・年・ルート
+   * 状態）が変わるたびに、頂点の選択を見直すのに使う。省くと見直さない。
    */
   readonly grabbability?: DisplayGrabbabilityResolver;
   /**

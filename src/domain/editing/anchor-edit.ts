@@ -198,7 +198,7 @@ function recordOf(
       return { entry: { ...entry, anchor: createAnchor(entry.anchor.id, snapshot) }, feature: leaf };
     }
   }
-  // 上位領域が終わった後の年では、直轄領の印と所属を外した状態で見せる。記録は書き換えない。
+  // 上位領域が終わった後の年では、直轄領の印と所属を外した状態で表示する。記録は書き換えない。
   const released = isDirectDomainLeaf(feature) && feature.parentId !== undefined &&
     isDissolvedAt(reading.histories, entry.start, reading.calendar)(feature.parentId);
   return { entry, feature: released ? withVanishedParentDetached(feature) : feature };

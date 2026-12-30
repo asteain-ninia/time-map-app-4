@@ -97,7 +97,7 @@ export interface MergeDialogNotices {
     | undefined;
   /**
    * 合体した年より新しい年についての行（引き継ぐ変化と、消える歴史の錨）と、その年の形を
-   * 作れないときの断り。
+   * 作れないときの断り書き。
    */
   readonly laterNotice?:
     | ((targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => MergeLaterNotice)
@@ -157,8 +157,8 @@ export interface MergeToolControllerProps<S> extends MergeDialogNotices {
     | ((result: ProcessResult<S>, proposal: EditProposal<MergeProposal>, resume: () => void) => void)
     | undefined;
   /**
-   * 結合の途中か。真の間、呼び手はアプリ全体のショートカットを止める。止めないと、ダイアログの
-   * 間に Ctrl+Z や Delete が背後で動く。選んでいる間も真。
+   * 結合の途中か。真の間、呼び出し元はアプリ全体のショートカットを止める。止めないと、ダイアログの
+   * 表示中に Ctrl+Z や Delete が背後で動く。選んでいる間も真。
    */
   readonly onDrawingChange?: ((drawing: boolean) => void) | undefined;
   /**
@@ -288,9 +288,9 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     confirmOpen: null,
     escapeInEditable: false,
     onEscape: (e) => {
-      // Escape は、対象を 1 件以上選んでいれば全部外す。無ければ何もせず、アプリ全体の
+      // Escape キーを押すと、対象を 1 件以上選んでいればすべて外す。無ければ何もせず、アプリ全体の
       // 処理（`shell/escape-ladder.ts`）に任せる。このツールでは対象の集まりが作業の
-      // 中身そのものなので、段は 1 つだけになる。
+      // 中身そのものなので、段階は 1 つだけになる。
       if (merge.targetIds.length > 0) {
         e.preventDefault();
         merge.clearTargets();

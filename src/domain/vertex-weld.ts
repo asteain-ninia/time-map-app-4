@@ -84,8 +84,8 @@ export function endsOf(shape: Shape, store: ReadonlyMap<VertexId, Vertex>): Ring
 }
 
 /**
- * 削った輪の経度を、元の輪の経度に合わせて読む。途中の頂点が残ればそこで合わせ、無ければ輪の
- * 中央で合わせる。元の輪が 1 周離れた所でも通る頂点は、どちらの側か決まらないので使わない。
+ * 削った輪の経度を、元の輪の経度に合わせて解釈する。途中の頂点が残っていればそこで合わせ、無ければ
+ * 輪の中央で合わせる。元の輪が 1 周離れた位置でも通る頂点は、どちらの側か決まらないため使わない。
  */
 function longitudesInOriginal(coords: readonly WorldCoordinate[], original: OriginalRing): number[] {
   const points = unwrapRingAnchored(coords, original.center);

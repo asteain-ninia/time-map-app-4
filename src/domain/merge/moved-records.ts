@@ -43,8 +43,8 @@ export interface MergeMove {
   /** 合体で消える主体。 */
   readonly endingIds: readonly FeatureId[];
   /**
-   * 結果地物を下位領域に得る、既にある地物。新しい上位領域を挟むなら、その上の地物。
-   * 最上位なら無い。
+   * 結果地物を下位領域に加える既存の地物。新しい上位領域を挟む場合は、その上の地物。最上位なら
+   * 無い。
    */
   readonly gainingId: FeatureId | undefined;
   readonly resultId: FeatureId;
@@ -107,7 +107,7 @@ export function moveMergeRecords(
 }
 
 /**
- * 消える地物の記録を、存在しなくなる期間だけ切る。地物の載る歴史の錨が残らなければ、
+ * 消える地物の記録から、存在しなくなる期間を取り除く。その地物を含む歴史の錨が残らなければ、
  * 系列ごと消す。
  */
 function cutMergeEndingTargets(
@@ -170,9 +170,9 @@ export interface MergeParentChanges {
   /** 下位領域を全て失って存在しなくなる上位領域。 */
   readonly emptied: readonly EmptiedParentPlan[];
   /**
-   * 記録を消す歴史の錨。結果地物が 1 枚の面のまま続き、その下へ移った集約地物が存在しない
-   * 年では、確定がその記録を消す（`planAbsentYearCuts`）。どの年にも存在しなくなる地物は
-   * `emptied` に入れる。
+   * 記録を消す歴史の錨。結果地物が 1 枚の面のまま続き、その下へ移った集約地物が存在しない年では、
+   * 確定時にその記録を消す（`planAbsentYearCuts`）。どの年にも存在しなくなる地物は `emptied` に
+   * 入れる。
    */
   readonly removed: readonly RemovedRecord[];
 }

@@ -20,8 +20,8 @@ export function useExternalFileLoadEntries(
   preSaveWaitingRef: Readonly<{ current: boolean }>,
   statusMessagesRef: Readonly<{ current: StatusMessageStore | undefined }>,
 ): FileDropHandlers {
-  // ドラッグ＆ドロップの受け口。App が、マウスを受ける要素へ付ける。`dragover` で
-  // `preventDefault` しないと、落とす先として認められない。
+  // ドラッグ＆ドロップのイベントハンドラー。App がマウス操作を受け取る要素へ付ける。`dragover` で
+  // `preventDefault` を呼ばないと、ドロップ先として認識されない。
   const onDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
   }, []);

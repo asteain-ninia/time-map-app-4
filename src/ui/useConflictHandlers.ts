@@ -135,7 +135,7 @@ export type ConflictPending = PausedConflict & DraftFollowUp;
 
 /**
  * ［適用］を押した時点の状態を記録し、その後の変化だけを古いとみなすための関数。重なりの解決を
- * 開く全部の入口で渡す。無いと、断られた選び方を覚える案内が出ない。
+ * 開くすべての呼び出し元から渡す。無いと、断られた選び方を覚える案内が出ない。
  */
 export function captureCurrentFor(
   store: ReturnType<typeof createSessionStore<DomainRoot>>,
@@ -279,7 +279,7 @@ export function useConflictHandlers({
   statusMessageStoreRef,
   askBeforeDraftOwnerVanishes,
 }: ConflictHandlersDeps): ConflictHandlers {
-  // 追加の保存中に頼まれて行わなかった操作を知らせる。パネルが出ている間に言うと結果の文に
+  // 追加の保存中に頼まれて行わなかった操作を知らせる。パネルが出ている間に表示すると結果の文に
   // 上書きされるので、閉じるときに後ろへ続ける。
   const announceUnperformedRequest = useCallback(
     (state: ConflictPending | null) => {
@@ -301,8 +301,8 @@ export function useConflictHandlers({
     });
   }, [store]);
 
-  // 小さな地図に出す形を引く関数を作る。確定済みの根ではなく、重なりを調べた仮の根から引く。
-  // 繰り返し聞くときは、前の答えで削った形が出る。
+  // 小さな地図に出す形を取得する関数を作る。確定済みの根ではなく、重なりを調べた仮の根から
+  // 取得する。繰り返し呼び出すときは、前回の結果で削った形が出る。
   const shapesFor = useCallback(
     (conflict: Conflict, trialState: DomainRoot): ConflictShapes => {
       const a = shapeForConflictParticipant(trialState, conflict, conflict.a.featureId);
@@ -482,8 +482,8 @@ export function useConflictHandlers({
    * 変更が無かったのか。
    */
   const closeWithoutRecording = useCallback((why: 'cancelled' | 'unchanged') => {
-    // やめたことを状態行に出す。ツールが確定の前へ戻れるなら、初期化せずに戻し、何が残っているかを
-    // 言う。
+    // やめたことを状態行に表示する。ツールが確定の前へ戻れるなら、初期化せずに戻し、何が
+    // 残っているかを表示する。
     const resume = conflictState?.resumeTool;
     statusMessageStoreRef.current?.notice((resume?.text ?? RESOLVED_STRINGS)[why]);
     announceUnperformedRequest(conflictState);
@@ -583,9 +583,9 @@ export function useConflictHandlers({
   const onConflictCommitted = useCallback(
     (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
       // 入力中の地物が存在しなくなるときは、記録する前に確認する。答えるまでツールは止めておき、
-      // ［元の場所に戻る］なら確定の前へ戻す。先にツールを戻すと、
-      // 描いた点を捨てるかをもう一度聞くことになる。入力そのものを記録する操作と、捨ててよいと答え
-      // 済みの操作では聞かない（`DraftSettledReason`）。
+      // ［元の場所に戻る］なら確定の前へ戻す。先にツールを戻すと、描いた点を捨てるかをもう
+      // 一度確認することになる。入力そのものを記録する操作と、捨ててよいと答え済みの操作では
+      // 確認しない（`DraftSettledReason`）。
       if (result.status === PROCESS_STATUS.Committed && conflictState?.draftSettled === undefined) {
         const before = store.getState().domain;
         const commit = (): boolean => {

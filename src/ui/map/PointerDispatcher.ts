@@ -93,8 +93,8 @@ export interface PointerDispatcherOptions {
   /** ズーム倍率の範囲。省略時は FR-10 の既定値。 */
   readonly zoomRange?: ZoomRange;
   /**
-   * ズーム倍率のいまの範囲。設定の変更と、全体表示の下限が効くよう、ホイールのたびに読む。
-   * {@link zoomRange} より優先し、`undefined` ならそちらを使う。
+   * 現在のズーム倍率の範囲。設定の変更と全体表示の下限が反映されるよう、ホイール操作のたびに
+   * 取得する。{@link zoomRange} より優先し、`undefined` ならそちらを使う。
    */
   readonly getZoomRange?: () => ZoomRange | undefined;
   /**

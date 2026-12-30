@@ -29,8 +29,8 @@ export type DisplayedBasemapKind =
   (typeof DISPLAYED_BASEMAP)[keyof typeof DISPLAYED_BASEMAP];
 
 /**
- * プロジェクトの背景地図の参照から、どの背景地図を出すかを決める。参照が空か出界図のもの、または
- * `loadable` が偽（ファイルが無い・壊れている）なら、出界図を出す。
+ * プロジェクトの背景地図の参照から、どの背景地図を表示するかを決める。参照が空か出界図のもの、
+ * または `loadable` が偽（ファイルが無い・壊れている）なら、出界図を表示する。
  */
 export function resolveDisplayedBasemap(
   baseMapRef: string,

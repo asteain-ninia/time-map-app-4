@@ -1,5 +1,5 @@
-// 極に点がある分断線の読み方。分割の計算と、地図の仮の線が、同じものを使う（技術方針 §6.27）。
-// 極に着く線は、隣の点の経線に沿ってまっすぐ極へ向かう。極の点の経度は使わない。
+// 極に点がある分断線の解釈。分割の計算と、地図上の仮の線が、同じものを使う（技術方針 §6.27）。極に
+// 着く線は、隣の点の経線に沿ってまっすぐ極へ向かう。極の点の経度は使わない。
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { placedShortWay } from '../geo/long-edge';
@@ -9,8 +9,8 @@ import { KNIFE_LINE_KIND, type KnifeLine } from './knife-line';
 type Path = readonly WorldCoordinate[];
 
 /**
- * 分断線の点の並び。極の点は、両隣の点の経線の上の極の点に開く。閉じた線では、閉じる辺を除いた輪の点を返す。北極の点と
- * 南極の点が隣り合う線は、どの経線に沿うかが決まらないので undefined。
+ * 分断線の点の並び。極の点は、両隣の点の経線上の極の点に展開する。閉じた線では、閉じる辺を除いた輪の点を返す。北極の
+ * 点と南極の点が隣り合う線は、どの経線に沿うかが決まらないので undefined。
  */
 export function cutPath({ kind, points }: KnifeLine): Path | undefined {
   if (kind === KNIFE_LINE_KIND.Open) return openPath(points);

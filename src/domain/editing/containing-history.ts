@@ -1,5 +1,5 @@
-// 地物の歴史と、ある年に効いている記録を探す共通の処理。確定と、確定の前の数えの両方が使う。
-// 別々に探すと、書く系列と数える系列が食い違う。
+// 地物の歴史と、ある年に有効な記録を探す共通の処理。確定処理と、確定前の集計の両方が使う。別々に
+// 探すと、書き込む系列と数える系列が食い違う。
 
 import { resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { visibleFeatureName, type Feature } from '../feature';
@@ -49,9 +49,8 @@ export function featureRecordAtIn(
 }
 
 /**
- * 地物ごとの、名前のある記録のうち錨の始まりが最も新しいものの名前。始まりが同じなら、
- * 自分の系列の記録を優先する。名前が空か内部 ID と同じ記録は数えない
- * （{@link visibleFeatureName}）。
+ * 地物ごとの、名前のある記録のうち、錨の開始が最も新しいものの名前。開始が同じなら、自分の系列の
+ * 記録を優先する。名前が空か内部 ID と同じ記録は対象にしない（{@link visibleFeatureName}）。
  */
 export function latestRecordedNames(
   histories: readonly FeatureHistory[],

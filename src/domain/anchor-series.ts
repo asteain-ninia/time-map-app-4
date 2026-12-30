@@ -111,9 +111,9 @@ export type RejectReason =
   /** 終わりが、次の錨の開始より後。次の錨の開始に切り詰めると、頼まれた年と違う値になるので断る。 */
   | { readonly code: 'endBeyondNextEnd' }
   /**
-   * 開始を、ほかの錨の開始と同じか、それをまたいだ時点へ動かそうとした。通すと、
-   * 錨の順序が入れ替わるか、ほかの錨が消える。`anchorStart` は、ぶつかる隣の錨の開始。
-   * `side` は、その錨が 1 つ古い（older）か 1 つ新しい（newer）か。
+   * 開始を、ほかの錨の開始と同じか、それをまたいだ時点へ動かそうとした。そのまま実行すると、錨の
+   * 順序が入れ替わるか、ほかの錨が消える。`anchorStart` は、衝突する隣の錨の開始。`side` は、その
+   * 錨が 1 つ古い（older）か 1 つ新しい（newer）かを表す。
    */
   | {
       readonly code: 'startCrossesAnchor';
@@ -136,13 +136,14 @@ export type RejectReason =
    */
   | { readonly code: 'leafPeriodShapeUnresolved' }
   /**
-   * 集約地物の開始を古い年へ動かして、下位領域の無い区間を末端地物にしようとしたが、形の元になる
-   * 下位領域（`featureIds`）が、その区間にもう存在する。写すと、自分の下位領域と重なる。
+   * 集約地物の開始をより古い年へ動かして、下位領域の無い区間を末端地物にしようとしたが、形の
+   * 元になる下位領域（`featureIds`）が、その区間にすでに存在する。コピーすると、自分の下位領域と
+   * 重なる。
    */
   | { readonly code: 'leafPeriodChildrenPresent'; readonly featureIds: readonly FeatureId[] }
   /**
-   * 集約地物の終わりを延ばして、下位領域の無い区間を末端地物にしようとしたが、形の元になる元の
-   * 下位領域（`featureIds`）が、その区間にほかの上位領域の下か最上位で存在する。
+   * 集約地物の終わりを延ばして、下位領域の無い区間を末端地物にしようとしたが、形の生成元となる元の
+   * 下位領域（`featureIds`）が、その区間にほかの上位領域の配下か最上位で存在する。
    */
   | { readonly code: 'leafPeriodFormerChildrenPresent'; readonly featureIds: readonly FeatureId[] }
   /** 存続期間の編集で、集約地物の歴史の錨が、下位領域の無い年へ広がる。`from` は、その最初の年。 */
@@ -169,7 +170,7 @@ export type RejectReason =
    */
   | { readonly code: 'startChangesNothing'; readonly at: TimePoint }
   /**
-   * 存続期間の編集で、1 枚の面の上位領域（`parentId`）が下位領域を持つことになるが、集約地物 ＋
+   * 存続期間の編集で、1 枚の面の上位領域（`parentId`）が下位領域を持つことになるが、集約地物＋
    * 直轄領に作り替えられない。`at` はその最初の年、`parentName` はその年の上位領域の表示名。
    */
   | {
@@ -469,7 +470,7 @@ export function resolveAt(
 
 /**
  * `time` より後に始まる最初の錨の番号（無ければ錨の数）。正規化しても変わらないと確かめた長い
- * 系列でだけ値を返し、ほかは undefined（呼び出し側が全部を見る）。
+ * 系列でのみ値を返し、それ以外は undefined を返す（呼び出し側がすべてを確認する）。
  */
 export function positionAfter({ entries }: AnchorSeries, time: TimePoint, calendar: Calendar): number | undefined {
   if (entries.length < ORDER_PROOF_MIN_ENTRIES || !isProvenNormal(entries, calendar)) return undefined;
@@ -477,7 +478,7 @@ export function positionAfter({ entries }: AnchorSeries, time: TimePoint, calend
 }
 
 /**
- * 同じ系列を何度も引くときの {@link resolveAt}。開始の正規化を 1 度で済ませる。引く時刻は、
+ * 同じ系列を何度も参照するときの {@link resolveAt}。開始の正規化を 1 度で済ませる。参照する時刻は、
  * 正規化した値で渡す。
  */
 export function createSeriesResolver(
@@ -583,8 +584,8 @@ export function applyPastEdit(
 
   const effective = resolveAt(series, baseTime, calendar);
   const anchor = makeAnchor(effective);
-  // id は開始の年から作るので、開始を動かした錨は、元の年の id を持ったまま残る。その年に新しい錨を
-  // 作ると id が重なり、正規化が動かしたほうを消してしまうので、重なれば採番し直す。
+  // id は開始の年から作るため、開始を動かした錨は元の年の id を持ったまま残る。その年に新しい錨を
+  // 作ると id が重複し、正規化の際に動かしたほうの錨が消えてしまうため、重複した場合は採番し直す。
   const anchorWithUniqueId = withUniqueAnchorId(series.entries, anchor);
   // 効いている錨の終わりを引き継ぐ。
   const inheritedEnd = effective.kind === 'present' ? effective.entry.end : null;
@@ -593,9 +594,9 @@ export function applyPastEdit(
 }
 
 /**
- * {@link applyPastEdit} の、正規化しても変わらない系列の版。変わるのは `baseTime` の錨と
- * 1 つ古い錨だけなので、並べ直さない。結果は、書き込んだ後に {@link normalizeSeries} を
- * 通したものと同じ。
+ * {@link applyPastEdit} の、正規化しても変わらない系列向けの版。変わるのは `baseTime` の錨と 1 つ
+ * 古い錨だけなので、並べ直さない。結果は、書き込んだ後に {@link normalizeSeries} を通したものと
+ * 同じ。
  */
 function editNormalSeries(
   entries: readonly AnchorEntry[],
@@ -739,8 +740,8 @@ export function setEnd(
 }
 
 /**
- * `at` ちょうどの終わりに、下位領域も一緒に終わる印を付ける・外す。そこに終わりが無いか、
- * 途切れずに次の錨へ続くなら、同じ系列を返す。
+ * `at` ちょうどの終了に、下位領域も一緒に終了する印を付ける・外す。その位置に終了が無いか、
+ * 途切れずに次の歴史の錨へ続くなら、同じ系列を返す。
  */
 export function setEndWithChildren(series: AnchorSeries, at: TimePoint, marked: boolean, calendar: Calendar): AnchorSeries {
   let changed = false;
@@ -806,8 +807,8 @@ export function deleteAnchor(
 }
 
 /**
- * 錨 `index` を外した並び。1 つ古い錨から途切れずに続いていたなら、外した錨の終わりを引き継ぎ、
- * 地物の終わりを変えない。途切れていたなら、外した錨の区間は存在しなくなる。正規化はしない。
+ * 歴史の錨 `index` を外した並び。1 つ古いものから途切れずに続いていたなら、外した錨の終了を引き
+ * 継ぎ、地物の終了を変えない。途切れていたなら、外した錨の区間は存在しなくなる。正規化はしない。
  */
 function withoutEntry(
   entries: readonly AnchorEntry[],

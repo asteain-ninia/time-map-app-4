@@ -36,7 +36,7 @@ export type LeafUnion =
       readonly vertices: readonly Vertex[];
       /**
        * 元の頂点から新しい頂点への対応。座標の変わらない頂点は id を使い回すので、ふつうは空。
-       * 合わせて消えた頂点は入らない。
+       * 結合して消えた頂点は入らない。
        */
       readonly remap: VertexRemap;
     }
@@ -72,7 +72,7 @@ function unionAreas(
     areas.push(area);
   }
   const united = recordUnion(areas, keepPoints);
-  // 組み直した形では、交点の丸めで辺が動くことがある。隣の地物と共有する境が動くなら断る。
+  // 組み直した形では、交点の丸めで辺が動くことがある。隣の地物と共有する境が動くなら拒否する。
   if (united.kind === 'ok' && united.rebuilt === true && neighbours?.(leaves.map(({ id }) => id), areas, united.area) !== true) {
     return { kind: 'rejected' };
   }
@@ -80,9 +80,9 @@ function unionAreas(
 }
 
 /**
- * 末端地物が使う頂点を、座標から引ける表にする。合わせた形に同じ座標があれば、新しい
- * id を作らずに使い回す。使い回すのは `reusable` が認めるものだけ。
- * 同じ座標の頂点がいくつもあるときは、全部が使い回せるなら先のものを使う。
+ * 末端地物が使う頂点を、座標から引ける表にする。合わせた形に同じ座標があれば、新しい id を作らずに
+ * 使い回す。使い回すのは `reusable` が許可するものだけ。同じ座標の頂点がいくつもあるときは、全部が
+ * 使い回せるなら先のものを使う。
  */
 function buildExistingSeed(cited: ReadonlyMap<VertexId, Vertex>, reusable: VertexReuseCheck): VertexSeed {
   const byKey = new Map<string, Vertex[]>();
@@ -123,7 +123,7 @@ function sameRings(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
 
 /**
  * 組み立てた形 `recorded` が、集合演算の結果 `united` と同じ土地か。座標が全く同じならそこで
- * 済ませ、違うときだけ、重い比べ（{@link sameLandAcrossSeam}）を行う。
+ * 済ませ、違うときだけ、重い比較（{@link sameLandAcrossSeam}）を行う。
  */
 function readsBackAs(recorded: GeoMultiPolygon, united: GeoMultiPolygon): boolean {
   if (sameRings(recorded, united)) return true;

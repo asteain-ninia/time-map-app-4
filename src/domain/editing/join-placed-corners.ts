@@ -174,8 +174,8 @@ function spansAtSpots(histories: DomainProject['histories'], spots: ReadonlyMap<
 }
 
 /**
- * 頂点の組ごとに、`at` より新しい錨のうち、2 つの頂点が同じ年に同じ位置へ別々にある、
- * 最初の錨の年（置いた頂点の側）。
+ * 頂点の組ごとに、`at` より新しい錨のうち、2 つの頂点が同じ年に同じ位置に別々にある、最初の錨の年
+ * （置いた頂点の側）。
  */
 function apartYears(
   histories: DomainProject['histories'],

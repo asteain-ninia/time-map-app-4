@@ -52,9 +52,9 @@ export interface MovedTargetPlan {
 }
 
 /**
- * 最上位へ移すと、所属の外れるものがあるか。確認の画面で「所属しなくなる」と言うかを決める。
- * その年に上位領域が存在せず最上位と読む地物も、記録に所属があれば数える。確定で、
- * その所属も外れる。
+ * 最上位へ移すと、所属の外れるものがあるか。確認の画面で「所属しなくなる」と表示するかを決める。
+ * その年に上位領域が存在せず最上位と読む地物も、記録に所属があれば数える。確定で、その所属も
+ * 外れる。
  */
 export function detachesAny(features: readonly Feature[], movedIds: readonly FeatureId[]): boolean {
   const moved = new Set(movedIds);

@@ -992,8 +992,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     },
   );
 
-  // フォーカスは行でなくスクロールの器に置き、いまの行は `aria-activedescendant` で伝える。
-  // 仮想スクロールでは、窓の外の行が DOM に無い。
+  // フォーカスは行でなくスクロールコンテナに置き、いまの行は `aria-activedescendant` で伝える。仮想
+  // スクロールでは、表示範囲の外の行が DOM に無い。
   const moveTo = useLatestHandler(
     (index: number): void => {
       const row = built.rows[index];

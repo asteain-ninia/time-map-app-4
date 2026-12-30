@@ -49,8 +49,8 @@ function sectorOf(area: WorldArea): number {
 }
 
 /**
- * ふつうの輪だけの面を、先にふつうの集合演算で足しておく。{@link combineWorldAreas} は重いので、
- * 渡す面を減らす。全体で世界を一周するときは、経度で分けた組ごとに足す。
+ * 普通の輪だけの面を、先に普通の集合演算で合わせておく。{@link combineWorldAreas} は重いので、渡す
+ * 面を減らす。全体で世界を一周するときは、経度で分けた組ごとに合わせる。
  */
 function joinedPlanar(areas: readonly WorldArea[], featureId: FeatureId, memo: AreaUnionMemo | undefined): readonly WorldArea[] {
   const join = (group: readonly WorldArea[], groupMemo: AreaUnionMemo | undefined): readonly WorldArea[] | undefined => {
@@ -71,8 +71,8 @@ function joinedPlanar(areas: readonly WorldArea[], featureId: FeatureId, memo: A
 }
 
 /**
- * ふつうの集合演算で足した `area` の外周が、地図の四角と同じなら、外周を世界全体に替える。
- * 四角の辺は地図の端で、土地の境ではない。違えば undefined。
+ * 普通の集合演算で合わせた `area` の外周が、地図の四角と同じなら、外周を世界全体に替える。四角の
+ * 辺は地図の端で、土地の境ではない。違えば undefined。
  */
 export function wholeWorldOfFrame(area: GeoMultiPolygon): WorldArea | undefined {
   const frame = area.findIndex(([outer]) => Math.abs(Math.abs(planarRingSignedAreaX2(outer!)) - MAP_AREA_X2) < 1e-6);
@@ -103,8 +103,8 @@ export function leafWorldAreas(
 }
 
 /**
- * 世界を一周する輪のある地物の面。自身の形と、その下の全部の形を足す。読めないか、足せなければ
- * undefined。
+ * 世界を一周する輪のある地物の面。自身の形と、その下の全部の形を合わせる。読み取れないか、
+ * 合わせられなければ undefined。
  */
 export function resolveFeatureWorldArea(
   forest: Forest,
@@ -131,8 +131,8 @@ export type DrawnArea =
 type ReadableDrawnArea = Exclude<DrawnArea, { kind: 'failed' }>;
 
 /**
- * 描く形を覚えておく。頂点の表が作り直されても、形と、使う全部の頂点が同じなら使い回す。
- * 形だけで決めると、頂点を動かした後に古い形が残る。
+ * 描画する形をキャッシュする。頂点の表が作り直されても、形と、使用するすべての頂点が同じであれば
+ * 再利用する。形だけで判定すると、頂点を移動した後に古い形が残ってしまう。
  */
 interface LeafDrawnEntry {
   readonly ids: readonly VertexId[];
@@ -200,7 +200,7 @@ export class DrawnLeafCache {
 }
 const drawnLeaves = new DrawnLeafCache();
 
-/** 末端の記録の形を表示用に解く。描画・当たり判定・道具の強調表示は同じ継ぎ目の答えを使う。 */
+/** 末端の記録の形を表示用に変換する。描画・当たり判定・ツールの強調表示は、継ぎ目について同じ結果を使う。 */
 export function resolveDrawnLeafArea(shape: Shape, store: VertexStore): ReadableDrawnArea | undefined {
   return drawnLeaves.resolve(shape, store);
 }

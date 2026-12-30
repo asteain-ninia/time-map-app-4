@@ -330,8 +330,8 @@ export interface CascadedEnd {
 
 /**
  * 直轄領 `featureId` の、記録はあるが存在しない区間（上位領域がまだ始まっていない年など）を、
- * 指している上位領域ごとに返す。上位領域が 1 枚の面の年は入れない。その年は
- * `leaf-parent-settle.ts` が扱うので、所属を外してはいけない。
+ * 指している上位領域ごとに返す。上位領域が 1 枚の面の年は含めない。その年は `leaf-parent-settle.ts`
+ * が扱うため、所属を外してはいけない。
  */
 function directDomainAbsences(
   histories: readonly FeatureHistory[],
@@ -442,7 +442,7 @@ function surfacedDormantIntervals(
 }
 
 /**
- * 上位領域 `parentId` の集約地物の記録が、前の終わりより後ろへ延びたとき、その年で一緒に
+ * 上位領域 `parentId` の集約地物の記録が、元の終了年より新しい年へ延びたとき、その年で一緒に
  * 終わっていた直轄領の記録を、延びた先まで延ばす。直轄領により新しい記録があれば、その手前まで。
  * 終わりのある国の中に描いてできた直轄領は、国と同じ年に終わるので、延ばさないと土地が欠ける。
  * 利用者が同じ年に終わらせた直轄領も、記録からは見分けられないので延びる。
@@ -480,8 +480,8 @@ function continueDirectDomainsWithParent(
 }
 
 /**
- * 上位領域の開始年をより古い年へ動かしたとき、増えた区間のうち、もう州がある年にも、元の開始年の
- * 直轄領の土地を持たせる。州の無い年は、別の段が 1 枚の面にする。写すのは元の開始年から始まる
+ * 上位領域の開始年をより古い年へ動かしたとき、増えた区間のうち、すでに州がある年にも、元の開始年の
+ * 直轄領の土地を持たせる。州の無い年は、別の処理が 1 枚の面にする。写すのは元の開始年から始まる
  * 直轄領だけで、記録のある期間は書き換えない。
  */
 function continueDirectDomainsBeforeParent(
@@ -576,13 +576,13 @@ export type FeatureIntervalEditResult =
       readonly ok: true;
       readonly histories: readonly FeatureHistory[];
       /**
-       * 土地の受け渡しと作り替えが記録を書き換えた地物。編集した地物の上位領域とその直轄領で、
-       * 作ったものと消したものも入る。
+       * 土地の受け渡しや作り替えで記録が書き換えられた地物。編集した地物の上位領域とその直轄領が
+       * 対象で、作成した地物と削除した地物も含む。
        */
       readonly landRewritten: readonly FeatureId[];
       /**
        * 存在しなくなる区間でこの地物を指す直接の下位領域。所属は指したままで、その区間では
-       * 最上位と読む。
+       * 最上位として扱う。
        */
       readonly promoted: readonly FeatureId[];
       /** 存在しなくなる区間（編集の前は存在し、後は存在しない）。空なら、何も失われない。 */
@@ -600,9 +600,9 @@ export type FeatureIntervalEditResult =
        */
       readonly leafPeriods: readonly LeafPeriod[];
       /**
-       * 編集した集約地物の、延ばした期間（終了年を消した分は除く）のうち下位領域が無く、
-       * 形を持たせた区間（古い順）。`leafPeriods` と違い、作り替えで直轄領を持つ集約地物に戻った
-       * 分も入る。どちらでもその年から土地が地図に現れるので、確定は、この区間の始まりから
+       * 編集した集約地物の、延ばした期間（終了年を消した分は除く）のうち下位領域が無く、形を
+       * 持たせた区間（古い順）。`leafPeriods` と違い、作り替えで直轄領を持つ集約地物に戻った分も
+       * 入る。どちらの場合もその年から土地が地図に現れるので、確定処理では、この区間の始まりから
        * 重なりと自動配色を調べる。`leafPeriods` で調べると、直轄領を持って続く年の重なりを
        * 見落とす。
        */
@@ -626,9 +626,8 @@ interface EndEdit {
 }
 
 /**
- * 編集の前後の系列 `was`・`now` から、終了年だけが変わった歴史の錨を取り出す
- * （{@link EndEdit}）。開始年を動かしたか歴史の錨を消した編集では、隣の終わりが変わっても取り
- * 出さない。
+ * 編集の前後の系列 `was`・`now` から、終了年だけが変わった歴史の錨を取り出す（{@link EndEdit}）。
+ * 開始年を動かしたり、歴史の錨を消したりした編集では、隣の終了年が変わっても取り出さない。
  */
 function endEditsOf(was: AnchorSeries, now: AnchorSeries, featureId: FeatureId, calendar: Calendar): readonly EndEdit[] {
   const out: EndEdit[] = [];
@@ -772,8 +771,8 @@ function coreEdit(
   };
   const trial = carrying(own.series);
   if (!trial.ok) return { ok: false, reason: trial.reason };
-  // 存在しなくなるのは、覆わなくなった区間のうち、編集の前に地物が載っていた部分だけ。
-  // 覆う区間だけで数えると、空の歴史の錨を短くしたときに、もともと最上位と読んでいた下位領域まで
+  // 存在しなくなるのは、覆わなくなった区間のうち、編集の前に地物が載っていた部分だけ。覆う
+  // 区間だけで数えると、空の歴史の錨を短くしたときに、もともと最上位として扱っていた下位領域まで
   // 「最上位になる」と数えてしまう。
   const loadedBefore = featurePresence(histories, featureId, calendar);
   const lost = intersectIntervals(
@@ -835,7 +834,7 @@ function coreEdit(
       intersectIntervals(aggregateRecordIntervals(indexBefore, featureId), yearsBeforeEnd, calendar),
     );
     // 戻る下位領域は、実際の所属で数える。延ばした区間のうち F が存在する年に存在し、F を指すもの
-    // （直轄領を除く）。終わらせた年より後に加わったものも入る。
+    // （直轄領を除く）。終了させた年より新しい年に加わったものも入る。
     const returning = new Map<FeatureId, TimeInterval[]>();
     const indexAfter = existenceIndexOf(base, calendar);
     const parentPresent = intersectIntervals(extended, existenceIntervals(indexAfter, featureId), calendar);
@@ -940,8 +939,8 @@ export function editFeatureInterval(
   const continuedDirectDomains = changedHistoryIds(beforeDirectContinuation, base);
   if (isAggregate && lead.length + trail.length > 0) {
     // 下位領域の無い区間を、隣の年の下位領域を合わせた形の末端地物にする。元の下位領域がその
-    // 期間にもう存在するときなど、写せなければ編集ごと断る。ほかの地物との重なりは、
-    // 確定の側が調べる。
+    // 期間にすでに存在するときなど、写せなければ編集ごと断る。ほかの地物との重なりは、確定処理で
+    // 調べる。
     const empty = emptyAggregateIntervals(base, featureId, calendar);
     const requests = [
       ...intersectIntervals(empty, lead, calendar).map((interval) => ({ interval, source: LEAF_PERIOD_SOURCE.Following })),
@@ -955,7 +954,7 @@ export function editFeatureInterval(
       leafPeriods.push(made.leafPeriod);
     }
   }
-  // 同じ地物が末端地物だった年へ、集約地物の歴史の錨を広げる編集は断り、最初の年を言う
+  // 同じ地物が末端地物だった年へ、集約地物の歴史の錨を広げる編集は断り、最初の年を返す
   // （{@link aggregateWidenedWithoutChildren}）。存在する区間は増えないので、上の段では止まらない。
   if (isAggregate) {
     const bare = aggregateWidenedWithoutChildren(
@@ -986,8 +985,8 @@ export function editFeatureInterval(
     histories,
     calendar,
   );
-  // 互いを上位領域にする記録ができる編集は断る。別の年に書かれた所属がその年を覆い、
-  // 上位領域が編集した地物の下にあることがある。最後の記録で調べる。
+  // 互いに上位領域とし合う記録ができる編集は断る。別の年に書かれた所属がその年を覆い、上位領域が
+  // 編集した地物の下にあることがある。最後の記録で調べる。
   const cycle = parentCycleByIntervalEdit(histories, settled, featureId, calendar);
   if (cycle !== null) return { ok: false, reason: { code: 'parentBelowSelf', ...cycle } };
   // 下位領域が古い側の年に上位領域の下から無くなったら、その年の土地を上位領域へ返し、
@@ -1004,19 +1003,19 @@ export function editFeatureInterval(
     withoutSurfacedRecords(histories, returnLandToParents(histories, settled, calendar, options.avoidIds), featureId, calendar),
     calendar,
   );
-  // 下位領域が古い側へ延びた年は、その土地を上位領域の直轄領から引く。面の中に描いたときと同じ
-  // 扱い。上位領域が 1 枚の面の年は、次の作り替えが直轄領を作る。
+  // 下位領域がより古い年へ延びた年は、その土地を上位領域の直轄領から引く。面の中に描いたときと同じ
+  // 扱い。上位領域が 1 枚の面の年は、次の作り替えで直轄領を作る。
   const carved = carveLandFromParents(histories, returned, calendar, options.avoidIds);
   const leafParents = settleLeafParentsAfterIntervalEdit(histories, carved, calendar, options.avoidIds);
   if (!leafParents.ok) return leafParents;
-  // 上位領域の戻る年が無くなるか新しくなったら、残った直轄領を直した内容と、終わっている状態を、
-  // 新しい戻る年まで続ける。
+  // 上位領域が戻る年が無くなるか、より新しい年になったら、残った直轄領の編集内容と、終わっている
+  // 状態を、新しい戻る年まで続ける。
   const continued = continueDissolvedEdits(histories, leafParents.histories, featureId, calendar);
   const finalHistories = dropVacatedDirectDomains(
     histories, absorbRepeatedAnchorsAfterEdit(histories, continued, calendar), calendar,
   );
   // 知らせるのは、処理の後の記録でも末端地物の区間だけ。下位領域の無い集約地物が上位領域を
-  // 指していると、作り替えがその期間を集約地物と直轄領に戻すので、計画の区間をそのまま言うと、
+  // 指していると、作り替えがその期間を集約地物と直轄領に戻すので、計画の区間をそのまま知らせると、
   // 記録と食い違う。
   const leafPeriodsInFinal = leafPeriods.flatMap((period) => {
     const own = finalHistories.find((h) => h.featureId === period.featureId);
@@ -1035,7 +1034,7 @@ export function editFeatureInterval(
   });
   return {
     ok: true,
-    // すぐ前と中身が同じになった歴史の錨を消す。上の段が分けたものも、編集の前からあったものも、
+    // 直前と内容が同じになった歴史の錨を消す。上の段が分けたものも、編集の前からあったものも、
     // 最後にまとめて調べる。
     histories: finalHistories,
     landRewritten: [...new Set([...continuedDirectDomains, ...changedHistoryIds(settled, continued)])],
@@ -1050,9 +1049,8 @@ export function editFeatureInterval(
 }
 
 /**
- * 存在しなくなる区間 `lost` で編集した地物 `parentId` を指す下位領域のうち、
- * 編集の後も存在するもの（最上位になる下位領域）。下位領域を全て失うなどして、その年に自分も
- * 存在しないものは数えない。
+ * 存在しなくなる区間 `lost` で編集した地物 `parentId` を指す下位領域のうち、編集後も存在するもの
+ * （最上位になる下位領域）。下位領域をすべて失うなどして、その年に自身も存在しないものは数えない。
  */
 function stillPresentChildren(
   before: readonly FeatureHistory[],
@@ -1073,9 +1071,9 @@ function stillPresentChildren(
 }
 
 /**
- * 確定の前 `before` では集約地物として存在し、後 `after` では存在しなくなった年を、
- * 地物ごとに返す（`targetId` は除く）。書き換えた地物と、その上の全部を調べる。前から下位領域の
- * 無い年は数えない。戻るまでの間は、1 度だけ返す。
+ * 確定前の `before` では集約地物として存在し、確定後の `after` では存在しなくなった年を、地物ごとに
+ * 返す（`targetId` は除く）。書き換えた地物と、その上位のすべてを調べる。確定前から下位領域の無い
+ * 年は数えない。戻るまでの間は、1 度だけ返す。
  */
 export function cascadedEnds(
   before: readonly FeatureHistory[],
@@ -1389,7 +1387,7 @@ export function planEnding(
     if (!insideAny(at, directDomainReading(getIndex(), id, featureId).attached, calendar)) return [];
     if (dissolvedStayIn(getFinalIndex(), id, at) === undefined) return [];
     // 直轄領に戻る年は、この地物の直轄領になる年だけ。先に別の上位領域の直轄領になるなら、
-    // 戻るとは言わない。
+    // 戻るとはみなさない。
     const next = (parentId?: FeatureId): TimePoint | null =>
       directDomainReading(getFinalIndex(), id, parentId).attached.find((iv) => compare(iv.start, at, calendar) > 0)?.start ?? null;
     const [mine, any] = [next(featureId), next()];

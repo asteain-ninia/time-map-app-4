@@ -67,9 +67,9 @@ export function createVertexPool(ends: RingEnds = new Map()): VertexPool {
 }
 
 /**
- * 世界を一周する面を切った切り口も、1 つの頂点にする。ただし、隣の面か、元の面の新しい年の歴史の
- * 錨が両端を使っているときは、元の輪の両端を残す。1 つにすると、付け替えた輪が同じ頂点を
- * 2 回通る。
+ * 世界を一周する面を切った切り口も、1 つの頂点にする。ただし、隣の面か、元の面の新しい年の
+ * 歴史の錨が両端を使っているときは、元の輪の両端を残す。1 つにすると、付け替えた輪が同じ頂点を 2
+ * 回通る。
  */
 export function createCarvePool(
   target: LeafFeature,

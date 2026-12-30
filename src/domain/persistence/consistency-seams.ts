@@ -194,7 +194,7 @@ interface ParentSlices {
 
 /**
  * 直轄領の上位領域に、記録のある年と、集約地物としての記録がある年。始まりの並びがそろっていない
- * 記録でも地図と同じ読み方になるよう、`resolveAt` の答えを使う。
+ * 記録でも地図と同じ解釈になるよう、`resolveAt` の結果を使う。
  */
 function* collectParentSlices(
   slices: ReadonlyMap<AnchorEntry, readonly number[]>,

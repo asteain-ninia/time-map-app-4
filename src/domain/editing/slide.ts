@@ -53,8 +53,8 @@ export interface ParentContainment {
   /** 持ち主の地物（動かしている地物自身）。強調に使う。 */
   readonly featureId: string;
   /**
-   * 親の輪。0 番目は外周で、頂点はその中に居ること。1 番目からは中の穴で、頂点はその外に
-   * 居ること。
+   * 親の輪。0 番目は外周で、頂点はその内側にあること。1 番目以降は中の穴で、頂点はその
+   * 外側にあること。
    */
   readonly polygon: GeoPolygon;
   /** {@link polygon} の境の辺。滑ったときの強調にも使う。 */
@@ -83,8 +83,8 @@ export interface ParentContainment {
 export type SlideBoundary = BoundaryEdge;
 
 /**
- * 制限した結果。当たらなければ `position` は動く先のままで、`boundaries` は空。当たれば滑った
- * 先の位置と、触れた辺の全部。
+ * 制限した結果。当たらなければ `position` は移動先のままで、`boundaries` は空。当たれば滑らせた先の
+ * 位置と、触れたすべての辺が入る。
  */
 export interface SlideResult {
   readonly position: WorldCoordinate;
@@ -95,8 +95,8 @@ export interface SlideResult {
 
 const EPS = 1e-9;
 /**
- * 長さの 2 乗と比べるときの許容。{@link EPS} は長さの許容なので、2 乗の値と直接比べると、約 3.5
- * m より短い辺まで長さ 0 と扱ってしまう。
+ * 長さの 2 乗と比べるときの許容誤差。{@link EPS} は長さの許容誤差なので、2 乗の値と直接比べると、約
+ * 3.5 m より短い辺まで長さ 0 として扱ってしまう。
  */
 const EPS2 = EPS * EPS;
 /**
@@ -283,7 +283,7 @@ function isInsideAnyCandidate(
 }
 
 /**
- * 動ける範囲。`legal` はその点に居てよいか、`edges` はまたいではいけない辺、`candidates` は中を
+ * 動ける範囲。`legal` はその点に置けるか、`edges` はまたいではいけない辺、`candidates` は中を
  * 通ってはいけない面、`containment` は外を通ってはいけない親。
  */
 interface Passage {
@@ -320,8 +320,8 @@ function reachNear(from: WorldCoordinate, p: WorldCoordinate, passage: Passage):
 }
 
 /**
- * 辺 `edge` に沿って滑る先 `p` に一番近い目盛りの点。辺の `side` と同じ側か、線の上の点だけを
- * 採る。`side` が 0 なら側は見ない。途中で辺をまたぐかは、呼び出し側が見る。
+ * 辺 `edge` に沿って滑る先 `p` に最も近い目盛りの点。辺の `side` と同じ側か、辺の上の点だけを
+ * 採用する。`side` が 0 なら側は見ない。途中で辺をまたぐかは、呼び出し側で確認する。
  */
 function besideEdge(
   p: WorldCoordinate,
@@ -333,9 +333,9 @@ function besideEdge(
 }
 
 /**
- * 滑る目標の点。居てよい点（{@link besideEdge}）が無ければ、居てはいけない点でも返す。
- * 次の壁の中になるときは、呼び出し側が、途中の最初の壁で止める。ここで打ち切ると、
- * 壁まで滑れるのに手前で止まる。
+ * 滑る目標の点。配置できる点（{@link besideEdge}）が無ければ、配置できない点でも返す。次の壁の中に
+ * 入る場合は、呼び出し側が途中の最初の壁で止める。ここで打ち切ると、壁まで滑れるのに手前で
+ * 止まってしまう。
  */
 function slideGoal(
   p: WorldCoordinate,
@@ -593,8 +593,8 @@ function constrainWithinParent(
 
     // 最初に当たった親の境で止め、残りを滑らせる。
     const contact = crossing ?? firstContact(pos, target, edges);
-    // 境にちょうど載った始点から外へ向かうとき。始点でのふれあいは交差に数えないので、最初の交差は
-    // 穴の反対側の辺になる。そこへは進めない。載っている辺に沿う成分だけを残す。
+    // 境の上にちょうどある始点から外へ向かう場合。始点での接触は交差に数えないので、最初の交差は
+    // 穴の反対側の辺になる。そこへは進めないので、接している辺に沿う成分だけを残す。
     const riding = nearestEdge(pos, edges);
     if (riding !== undefined && isSafe(pos) && distanceToSegment(pos, riding.a, riding.b) <= ROUNDED_START_TOL &&
       isOutsideContainment(add(pos, { lon: (motion.lon * (contact?.t ?? 1)) / 2, lat: (motion.lat * (contact?.t ?? 1)) / 2 }), containment)) {
@@ -856,9 +856,9 @@ export function constrainSlide(input: SlideInput): SlideResult {
     pos = quantizeCoordinate(within.position);
     for (const b of within.boundaries) boundaries.push(b);
     collided = collided || within.collided;
-    // 親の制限の後にも、親の中に居ることと、別の面の中でないことの両方を確かめる。だめなら、
-    // 親の制限の前の位置、それもだめなら始点へ戻す。制限の前の位置は親の外のことがあるので、
-    // これも両方を確かめる。
+    // 親の制限の後にも、親の中にあることと、別の面の中でないことの両方を確かめる。だめなら、親の
+    // 制限の前の位置、それもだめなら始点へ戻す。制限の前の位置は親の外にあることがあるので、これも
+    // 両方を確かめる。
     if (!satisfiesBoth(pos)) {
       const directWithin = !satisfiesBoth(start) ||
         firstContact(start, preContainmentPos, containmentEdges(containment)) === undefined;
@@ -977,9 +977,9 @@ const onPulledTurn = (delta: { readonly dLon: number; readonly dLat: number }, p
   ({ lon: delta.dLon + Math.round((pulledLon - delta.dLon) / LONGITUDE_PERIOD) * LONGITUDE_PERIOD, lat: delta.dLat });
 
 /**
- * 頂点ごとに、どちらの制限を使うかを、記録にある位置で決める。もう面の中にあるなら面の制限を、
- * もう親の外にあるなら親の制限を使わない。使うと、その頂点のせいで全体が動けなくなる。
- * 片方が使えなくても、もう片方は使う。
+ * 頂点ごとに、どちらの制限を使うかを、記録にある位置で決める。すでに面の中にあるなら面の制限を、
+ * すでに親の外にあるなら親の制限を使わない。使うと、その頂点のせいで全体が動けなくなる。片方が
+ * 使えなくても、もう片方は使う。
  */
 function premisesOf(
   from: WorldCoordinate,
@@ -1250,7 +1250,7 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
   // どの制限を使うかは、記録にある位置で 1 度だけ決め、最後の確かめでも同じものを使う。
   const primaryPremises = premisesOf(primaryOnPress, input.candidates, input.containment);
   const companionPremises = companions.map((c) => premisesOf(c.from, c.candidates, c.containment));
-  // 全部の頂点が居てよい所にあるか。細い面では、丸めた後の点が反対側へ出ることがあるので、
+  // すべての頂点が許可された範囲内にあるか。細い面では、丸めた後の点が反対側へ出ることがあるので、
   // 着いた先だけでなく、途中も調べる。`offset` は、引いた向きの周の移動量（{@link onPulledTurn}）。
   const movingSetLegal = (position: WorldCoordinate, offset: { lon: number; lat: number }): boolean => {
     if (!movedPointLegal(position, input.candidates, offset, primaryPremises)) {

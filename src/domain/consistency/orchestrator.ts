@@ -37,8 +37,8 @@ import {
 } from './types';
 
 /**
- * 削って検出し直す回数の上限。削ることで新しい重なりができることがあるので繰り返し、
- * 超えたら断る。
+ * 削って検出し直す回数の上限。削ることで新しい重なりができることがあるため繰り返し、この回数を
+ * 超えたら拒否する。
  */
 export const MAX_CONVERGENCE_ROUNDS = 8;
 
@@ -174,8 +174,8 @@ function* withProgress<T>(steps: Generator<void, T, void>, progress: ProcessProg
 }
 
 /**
- * 重なりを削る。削る処理に自分の区切りがあれば、区切りごとに進み `progress` を返す。`rows` は、
- * 同じ回に削る全部の行。
+ * 重なりを削る。削る処理に独自の区切りがあれば、区切りごとに進んで `progress` を返す。`rows` は、
+ * 同じ回に削るすべての行。
  */
 function* trimSteps<S, Snapshot>(
   ports: ConsistencyPorts<S, Snapshot>,
@@ -221,8 +221,9 @@ export function* startProcessSteps<S, Snapshot>(
 }
 
 /**
- * 選ばれた解決を当てて、確定を続ける。全部の重なりに解決が選ばれていなければ、残りを付けて
- * `conflicts-pending` を返す。削って新しい重なりができたら繰り返し、上限を超えたら断る。
+ * 選ばれた解決を適用して、確定処理を続ける。すべての重なりに解決が選ばれていなければ、
+ * 未解決のものを付けて `conflicts-pending` を返す。削って新しい重なりができたら繰り返し、上限を
+ * 超えたら拒否する。
  */
 export function* applyResolutionSteps<S, Snapshot>(
   current: S,
@@ -261,8 +262,8 @@ export function* applyResolutionSteps<S, Snapshot>(
     const trimOrder = conflicts.some((c) => (c.slices?.length ?? 1) > 1)
       ? orderByPriority(conflicts, (c) => byConflict.get(c.id)).order
       : conflicts;
-    // 同じ回に削る全部の行。同じ地物を削る行はまとめて見る。別々に見ると、その地物が全部覆われる
-    // 年を、一部ずつ削ってしまう。
+    // 同じ回に削るすべての行。同じ地物を削る行はまとめて扱う。別々に扱うと、その地物がすべて
+    // 覆われる年でも、一部ずつ削ってしまう。
     const rows: ResolutionRow[] = [];
     for (const conflict of trimOrder) {
       const resolution = byConflict.get(conflict.id);
@@ -315,9 +316,9 @@ export function* applyResolutionSteps<S, Snapshot>(
     conflicts = residual;
   }
 
-  // 残ったのが座標の目盛りより細い重なりだけなら、確定する。丸めで残るので、削っても消えない。
-  // 上限までは削る。編集でできた細い重なりは消えることが多く、残したまま確定すると、
-  // 輪の検査で断られる組がある。
+  // 残ったのが座標の目盛りより細い重なりだけなら、確定する。丸めで残るため削っても消えないが、
+  // 上限までは削る。編集でできた細い重なりは消えることが多く、残したまま確定すると輪の検査で
+  // 拒否される組があるためである。
   if (conflicts.every((c) => c.belowGrid === true)) {
     return yield* commitOrReject(current, workState, trialState, touchedFeatureIds(proposal, appliedResolutions), ports);
   }

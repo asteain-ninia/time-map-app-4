@@ -60,9 +60,9 @@ export interface PreSaveProblem {
   /** 年をまたぐ食い違い（聞く側）のときだけ、食い違っている年。 */
   readonly atTime?: TimePoint;
   /**
-   * 下位領域を持つ末端地物のときだけ入れる。直轄領を作れず、次に開いたときの修復の既定が
-   * 「そのまま残す」になるか（`leafWithChildrenCannotSettle`）。先に直るほかの問題のおかげで
-   * 作れるようになる場合は、考えに入れない。
+   * 下位領域を持つ末端地物のときだけ入れる。直轄領を作れず、次に開いたときの修復の既定が「そのまま
+   * 残す」になるか（`leafWithChildrenCannotSettle`）。先に直るほかの問題のおかげで作れるようになる
+   * 場合は、考慮しない。
    */
   readonly keptByDefault?: boolean;
 }

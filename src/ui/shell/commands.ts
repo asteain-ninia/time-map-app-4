@@ -145,8 +145,8 @@ export class CommandRegistry {
   }
 
   /**
-   * 断ったことをコマンドの持ち主へ伝える。ショートカットは `dispatch`の前に
-   * 断られることがあるので、別の口にしている。
+   * 断ったことをコマンドの持ち主へ伝える。ショートカットは `dispatch` の前に
+   * 断られることがあるので、別の経路にしている。
    */
   reportRefusal(id: CommandId, reason: CommandRefusal): void {
     this.handlers.get(id)?.onRefused?.(reason);

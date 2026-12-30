@@ -1,5 +1,5 @@
 // 所属と集約地物の検査。確定の前と読み込みのときに使う。違反の種類と地物を返し、文は呼び出し側が
-// 作る。種別ラベルは見ない。
+// 作る。種別ラベルは検査しない。
 
 import type { Feature } from '../feature';
 import { commonLonFrame, placeInLonFrame } from '../geo/index';
@@ -214,8 +214,8 @@ type AreaSignature =
 type ShapeMemoEntry = { readonly signature: AreaSignature; readonly verdict: AggregateShapeVerdict };
 
 /**
- * 初回や大きく違う年では、途中の結果を覚える手間が無駄になりやすい。前と同じものが 8 分の
- * 7 以上残るときだけ覚える。速さのための判断で、使い回せるかは別に確かめる。
+ * 初回や大きく違う年では、途中の結果を記録する手間が無駄になりやすい。前と同じものが 8 分の 7
+ * 以上残るときだけ記録する。高速化のための判断で、再利用できるかは別に確かめる。
  */
 function shouldRememberUnionParts(before: AreaSignature | undefined, after: AreaSignature): boolean {
   if (before === undefined || before.kind !== after.kind) return false;
@@ -361,14 +361,14 @@ function createTreeComparison(): (a: readonly AreaNode[], b: readonly AreaNode[]
 }
 
 function createSignatureReader(forest: Forest, store: VertexStore, memo: AggregateShapeMemo) {
-  // 入れ子が無ければ、平らな記録で足りる。5,000 件が 1 つの集約地物の下にあるときに、余分な手間を
+  // 入れ子が無ければ、平坦な記録で足りる。5,000 件が 1 つの集約地物の下にあるときに、余分な手間を
   // 増やさない。
   const nested = [...forest.childrenOf.values()].some((children) =>
     children.some((child) => directChildIds(forest, child).length > 0));
   const tree = nested && hasTreeChildren(forest);
   const current = new Map<FeatureId, AreaNode>();
   const sameChildren = createTreeComparison();
-  // 輪になった地物は検査しないので、ここでは輪にならない。深い入れ子でも再帰せず、下から作る。
+  // 循環した地物は検査しないので、ここでは循環しない。深い入れ子でも再帰せず、下から作る。
   const getNode = (id: FeatureId): AreaNode => {
     const stack: { id: FeatureId; expanded: boolean }[] = [{ id, expanded: false }];
     while (stack.length > 0) {

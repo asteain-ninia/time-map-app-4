@@ -52,8 +52,8 @@ function append(ring: GeoRing, landOnLeft: boolean, closed: boolean, piece: numb
 }
 
 /**
- * 東西の端が長さを持って接する面を、1 つにつなぐ。離れた飛び地には触らない。読めないか、
- * 同じ土地になると確かめられなければ、そのままにする。
+ * 東西の端が長さを持って接する面を、1 つにつなぐ。離れた飛び地は変更しない。読み取れないか、同じ
+ * 領域になると確認できなければ、そのままにする。
  */
 export function joinDisplaySeams(area: GeoMultiPolygon): WorldArea | undefined {
   // ほとんどの地物は、日付変更線に辺を持たない。

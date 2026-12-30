@@ -45,8 +45,8 @@ export function resolveDisplayControl(
   control: DisplayControlInput,
   geometryCache?: DisplayShapeCache,
 ): ResolvedDisplayShapes {
-  // 深さは 1 回だけ、全部の地物の分を計算して使い回す。地物ごとに上へたどると、長いつながりで
-  // O(n²) になる。
+  // 全地物の深さは 1 回だけ計算して再利用する。地物ごとに上へたどると、つながりが長い場合に O(n²)
+  // になる。
   const depths = derivedDepths(forest);
   let maxDepth = 0;
   for (const d of depths.values()) {

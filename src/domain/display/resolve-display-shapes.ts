@@ -19,7 +19,7 @@ import {
 
 /**
  * 描く地物と、その形。`geometrySourceId` は、どの地物の形を使ったか。下位領域を合わせた形なら
- * `rollUpTargetId`、そうでなければ自分である。
+ * `rollUpTargetId`、そうでなければその地物自身である。
  */
 export interface ResolvedDisplayShape {
   readonly featureId: FeatureId;

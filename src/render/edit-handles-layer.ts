@@ -64,8 +64,8 @@ export const DEFAULT_EDIT_HANDLE_STYLE: EditHandleStyle = {
   stroke: '#0a66c2',
   // 選んだ頂点は、選んだ地物の輪郭と同じ系統の明るい水色。
   selectedRing: { gapPx: 3, widthPx: 2, stroke: '#00e5ff' },
-  // ドラッグしている頂点は、動かしている途中の輪郭（`DEFAULT_EDIT_PREVIEW_STYLE.stroke`）と同じ橙。
-  // 選んだ頂点の輪とは大きさも変え、色を見分けにくくても区別できるようにする。
+  // ドラッグしている頂点は、移動途中の輪郭（`DEFAULT_EDIT_PREVIEW_STYLE.stroke`）と同じ橙色にする。
+  // 選択中の頂点の輪とは大きさも変え、色を見分けにくくても区別できるようにする。
   draggingRing: { gapPx: 5.5, widthPx: 2.5, stroke: '#ff8a00' },
 };
 

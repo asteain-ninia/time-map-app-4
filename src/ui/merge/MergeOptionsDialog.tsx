@@ -91,8 +91,8 @@ export interface MergeOptionsDialogProps {
    */
   readonly directDomainPreview?: (gainingParentId: FeatureId) => DirectDomainPreview | null;
   /**
-   * 結合できないと分かっているときの文。あれば［結合を実行］を押せなくし、確定した後のことを言う
-   * 文と直轄領の名前の欄は出さない。
+   * 結合できないと分かっているときの文。あれば［結合を実行］を押せなくし、確定後の説明文と直轄領の
+   * 名前の欄は表示しない。
    */
   readonly refusal?: string | undefined;
   /** 結果地物が引き継ぐ変化の行（`mergeLaterNotice`）。空なら欄ごと出さない。 */
@@ -173,8 +173,8 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const refusal = props.refusal;
   const inheritedLines = props.inheritedLines ?? [];
   const laterAnchorLines = props.laterAnchorLines ?? [];
-  // 消える地物が合体した年で終わることを言う文。下の 2 つの欄のうち、後ろに出るほうに
-  // 1 度だけ付ける。
+  // 消える地物が合体した年で終わることを示す文。下の 2 つの欄のうち、後ろに出るほうに 1 度だけ
+  // 付ける。
   const laterEnding = (
     <p className="merge-options-dialog__hint" data-testid="merge-later-anchors-ending">
       {MERGE_OPTIONS_STRINGS.laterAnchorsEnding(monthDayLabel(props.at))}

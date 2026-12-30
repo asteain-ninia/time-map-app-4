@@ -387,9 +387,8 @@ function isParentAwayAt(
 }
 
 /**
- * 直轄領 `anchorId` が、上位領域の存在しない間に終わり、上位領域の戻る年に同じ内容で戻るなら、
- * その戻る記録。終了年の入力が分けた続きは、この形になる。内容が違えば、別の記録なので
- * undefined。
+ * 直轄領 `anchorId` が、上位領域の存在しない間に終わり、上位領域の戻る年に同じ内容で戻るなら、その
+ * 戻る記録。終了年の入力が分けた続きは、この形になる。内容が違えば、別の記録なので undefined。
  */
 function keptReturnOf(
   histories: readonly FeatureHistory[],
@@ -545,8 +544,8 @@ function endedWhileDissolved(
 
 /**
  * 上位領域が終わった後に直した直轄領 `id` の、`stopsAt` より古い最も新しい記録（`last`。始まりは
- * `lastAt`）と、直す前の直轄領の記録（`original`）。直したのが名前・色・種別などだけのときに
- * 返し、形か所属が変わっていれば undefined。
+ * `lastAt`）と、直す前の直轄領の記録（`original`）。直したのが名前・色・種別などだけのときに返し、
+ * 形か所属が変わっていれば undefined。
  */
 function looksEditedUntil(
   index: ExistenceIndex,
@@ -627,8 +626,8 @@ function joined(entries: readonly AnchorEntry[], calendar: Calendar): AnchorSeri
 }
 
 /**
- * 2 つの記録の並びが、同じ年に同じ内容を持つか。内容は参照で比べる。違うと答えても、
- * 同じ内容を書き直すだけで済む。
+ * 2 つの記録の並びが、同じ年に同じ内容を持つか。内容は参照で比べる。違うと判定しても、同じ内容を
+ * 書き直すだけで済む。
  */
 function sameRecords(a: readonly AnchorEntry[], b: readonly AnchorEntry[], calendar: Calendar): boolean {
   return a.length === b.length && a.every((x, i) => {
@@ -750,9 +749,9 @@ function renamesUndone(
 }
 
 /**
- * 付け替えの控え `marks`（年の古い順）を全部たどった後の、頂点の番号を、最初の番号から引く表。
- * 控えが新しく作った番号（`known` に無く、付け替え先として初めて現れるもの）は、
- * 元の番号の頂点として扱う。
+ * 付け替えの控え `marks`（年の古い順）をすべてたどった後の頂点の番号を、最初の番号から引く表。
+ * 控えが新しく作った番号（`known` に無く、付け替え先として初めて現れるもの）は、元の番号の
+ * 頂点として扱う。
  */
 function renamedBy(marks: readonly SnapMark[], known: ReadonlySet<VertexId>): ReadonlyMap<VertexId, VertexId> {
   const names = new Map<VertexId, VertexId>();

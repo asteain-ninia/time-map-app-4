@@ -47,9 +47,9 @@ export interface DirectDomainName {
 }
 
 /**
- * 利用者が直轄領 `feature` に入れたもの。名前と色は上位領域に合わせて自動で付くので、
- * 利用者が付けた印のあるものだけを数える。種別ラベル・作業メモ・参照名は自動では付かないので、
- * 値があれば数える。
+ * 利用者が直轄領 `feature` に入力した項目。名前と色は上位領域に合わせて自動で付くので、利用者が
+ * 付けた印のあるものだけを数える。種別ラベル・作業メモ・参照名は自動では付かないので、値があれば
+ * 数える。
  */
 function userInputsOf(feature: Feature): readonly DirectDomainInput[] {
   return [

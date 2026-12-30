@@ -21,7 +21,7 @@ import { SHELL_IO_STRINGS } from './strings';
 export function loadTmapBytes(path: string, bytes: Uint8Array): LoadResponse {
   const extracted = readTmap(bytes);
   if (!extracted.ok) {
-    // 大きすぎるだけのファイルは、壊れているとは言わない。読む前に大きさで断るときと同じ
+    // 大きすぎるだけのファイルは、破損扱いにはしない。読む前にサイズ上限で拒否するときと同じ
     // 理由にする。
     const reason = extracted.reason === 'too-large' ? 'read-failed' : 'corrupt';
     return { ok: false, reason, message: extracted.message };
@@ -29,7 +29,7 @@ export function loadTmapBytes(path: string, bytes: Uint8Array): LoadResponse {
 
   const parsed = parseManifest(extracted.contents.manifest);
   if (!isParsed(parsed)) {
-    // 検査に通らなければ `invalid` にする。版の違いと正しくない中身を画面で言い分けられるよう、
+    // 検査に通らなければ `invalid` にする。版の違いと正しくない中身を画面で区別して表示できるよう、
     // 検査の結果も渡す。
     const message =
       parsed.outcome === PARSE_OUTCOME.VersionMissing ||

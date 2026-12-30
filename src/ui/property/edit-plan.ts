@@ -80,8 +80,8 @@ export interface EditPlanInput {
   /** 現在時刻にその地物が解決できるか（＝地図に出ているか）。 */
   readonly featurePresent: boolean;
   /**
-   * 存在しない理由。`ended` なら「もうありません」、`unrecorded`（歴史の錨はあるのに
-   * 存在しない）なら「存在しません」と言う。省略すると `not-yet`（「まだありません」）。
+   * 存在しない理由。`ended` なら「もうありません」、`unrecorded`（歴史の錨はあるのに存在しない）
+   * なら「存在しません」と表示する。省略すると `not-yet`（「まだありません」）。
    */
   readonly featureAbsence?: AbsenceKind;
   readonly calendar: Calendar;

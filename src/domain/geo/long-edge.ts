@@ -54,9 +54,9 @@ export function longEdgeStartIndexes(
 }
 
 /**
- * 180 度以上の辺を、短いほうでつながる頂点の列にするための、分ける点。a から b の順に返す。
- * 数はいちばん少なくする（1 周未満なら 1 点、1 周なら 2 点）。西の端から数えて等分するので、
- * 辺の向きや周回が違っても同じ点になる。
+ * 180 度以上の辺を、短い側でつながる頂点の列にするための分割点。a から b の順に返す。点の
+ * 数はいちばん少なくする（1 周未満なら 1 点、1 周なら 2 点）。西の端から数えて等分するので、辺の
+ * 向きや周回が違っても同じ点になる。
  */
 export function longEdgeSplitPoints(a: WorldCoordinate, b: WorldCoordinate): WorldCoordinate[] {
   const [west, east] = a.lon < b.lon ? [a, b] : [b, a];
@@ -221,8 +221,8 @@ export interface IntroducedLongEdgeHints<Id> {
    */
   readonly snapped?: SnappedVertexHint<Id>;
   /**
-   * 世界を一周する輪か。一周の輪は、1〜2 点のとき 180 度以上の辺を持つので、前か後が
-   * 2 点以下なら、辺の長さでは断らない。正しく一周しているかは、確定の検査が調べる。
+   * 世界を一周する輪か。一周の輪は、1〜2 点のとき 180 度以上の辺を持つので、前か後が 2 点以下なら、
+   * 辺の長さでは拒否しない。正しく一周しているかは、確定時の検査で確認する。
    */
   readonly circling?: boolean;
 }

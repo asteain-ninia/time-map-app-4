@@ -244,8 +244,8 @@ function orderedSelectedVertexIds(
 }
 
 /**
- * 削除が、より新しい年の記録にも効く範囲。効かなければ undefined（形がなくなる削除も含む）。
- * `root` は記録の前の根。確定を通った提案にだけ使う。
+ * 削除が、より新しい年の記録にも影響する範囲。影響しなければ undefined（形がなくなる削除も含む）。
+ * `root` は記録の前のルート状態。確定を通った提案にだけ使う。
  */
 function carriedForwardOf(
   root: DomainProject,
@@ -294,8 +294,8 @@ export interface EditDeletePorts<S> {
   /** 1 回の取り消しの単位として記録する。 */
   readonly recordCommit: (result: ProcessResult<S>, preference?: NextTargetPreference) => void;
   /**
-   * 重なりの解決のパネルを開く。`clearVertexOwner` は、確定したら頂点の選択を外す持ち主（形が
-   * 残る削除だけ）。`carriedIn` は、解決した結果から、より新しい年の記録にも効いた範囲を返す
+   * 重なりの解決のパネルを開く。`clearVertexOwner` は、確定したら頂点の選択を外す持ち主（形が残る
+   * 削除だけ）。`carriedIn` は、解決した結果から、より新しい年の記録にも影響した範囲を返す
    * （無ければ undefined）。
    */
   readonly openConflict: (
@@ -365,7 +365,7 @@ export function runEditDelete<S>(
       }
 
       // 地物の選択は残し、頂点の選択を外す。確定の結果には消えた頂点が載らず、選択の見直しでは
-      // 外れないため。より新しい年の何件に効くかは、記録の前の根で数える。
+      // 外れないため。より新しい年の何件に影響するかは、記録の前のルート状態で数える。
       const carried = carriedForwardOf(ports.getRoot(), proposal);
       ports.recordCommit(result, { featureId: plan.featureId });
       ports.clearVertexSelection(plan.featureId);

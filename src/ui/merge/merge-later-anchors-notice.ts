@@ -90,7 +90,7 @@ function inheritedLinesOf(laterChanges: readonly LaterChange[], end: TimePoint |
 
 /**
  * `at` に `targetIds` を合体するときの、より新しい年についての文。`features` は `at` に存在する
- * 地物。`carryAcrossAbsence` は、存在しない期間の後の扱いの選択。選択を出していなければ
+ * 地物。`carryAcrossAbsence` は、存在しない期間の後の扱いの選択。選択肢を表示していなければ
  * 渡さない。
  */
 export function mergeLaterNotice(

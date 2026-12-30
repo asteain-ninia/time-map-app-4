@@ -275,8 +275,8 @@ import {
 import { useKeyboardHolders, useKeyboardOwnership } from './shell/useKeyboardOwnership';
 import { ActiveFeatureMarker, SessionModeMarker } from './e2e/AppStateMarkers';
 
-// 文書の根。保存と読み込みの対象と同じ {@link DomainProject}。追加・分割などのツールは型引数で
-// 受け取り、中身に触れない。
+// 文書のルート。保存と読み込みの対象と同じ {@link DomainProject}。追加・分割などのツールは型引数で
+// 受け取り、中身には触れない。
 type DomainRoot = DomainProject;
 
 function deleteWouldLoseHeldDrawing(
@@ -291,8 +291,8 @@ function deleteWouldLoseHeldDrawing(
 }
 
 export function App(): JSX.Element {
-  // ストアが選択の見直しなどで読む、いまの根への参照。ストアを作る時点ではストア自身を
-  // 読めないので、ref を挟んで作った直後に入れる。
+  // ストアが選択の見直しなどで参照する、現在のルートへの参照。ストアを作成する時点ではストア自身を
+  // 参照できないため、ref を介して作成直後に設定する。
   const liveRootRef = useRef<(() => DomainRoot) | null>(null);
   const store = useMemo(
     () =>
@@ -300,8 +300,8 @@ export function App(): JSX.Element {
         initialDomain: buildEmptyProject(),
         // 起動直後の空のプロジェクトも［新規］と同じく保存済みの基準にする。
         initialDomainIsSaved: true,
-        // 取り消し・やり直しで戻した根は、値が同じでも参照が違う。保存済みの状態へ戻ったことを
-        // 見分けられるよう、値で比べる。
+        // 取り消し・やり直しで戻したルートは、値が同じでも参照が異なる。保存済みの状態へ
+        // 戻ったことを見分けられるよう、値で比較する。
         domainEquals: projectsEqual,
         existenceForDomain: (domain) => createLiveExistenceResolver(() => domain),
         existence: createLiveExistenceResolver(() => {
@@ -351,8 +351,8 @@ export function App(): JSX.Element {
 
   const { basemapStaging, registerBasemapReplace, handleRequestBasemapReplace } = useBasemapReplace();
 
-  // ファイルのドロップは、地図の親でもあるアプリの根で受ける。ファイル操作のコンポーネントの
-  // 入れ物は `pointer-events: none` なので、ドロップを受けられない。
+  // ファイルのドロップは、地図の親でもあるアプリのルートで受け取る。ファイル操作コンポーネントの
+  // コンテナは `pointer-events: none` のため、ドロップを受け取れない。
   const [dropHandlers, setDropHandlers] = useState<FileDropHandlers | null>(null);
   const registerDropTarget: DropTargetHook = useCallback((handlers) => {
     setDropHandlers(handlers);
@@ -363,8 +363,8 @@ export function App(): JSX.Element {
   // ここを読む側が何もしない。
   const rendererRef = useRef<AddHostPorts | null>(null);
 
-  // 作図中は入力を受ける層が地図を覆い、中ボタンの移動とホイールの拡大・縮小が地図へ届かない。
-  // その層から、地図と同じ入力の処理へカメラの操作だけを転送するための口。
+  // 作図中は入力を受け取る層が地図を覆うため、中ボタンによる移動とホイールによる拡大・縮小が地図へ
+  // 届かない。その層から、地図と同じ入力処理へカメラ操作だけを転送するための参照。
   const cameraInputRef = useRef<MapCameraInput | null>(null);
 
   // 右クリックメニューを開く関数。メニューのマウント時に入る。
@@ -391,8 +391,8 @@ export function App(): JSX.Element {
   // 読み込みを始めた瞬間に呼ぶ、地図の入力の口（地図が載っているあいだだけ入っている）。
   const loadStartedRef = useRef<(() => void) | null>(null);
   /**
-   * ツールが下書きを持っているか。持ち主の値（`focusOwner`）は文字の入力中に `text` になり、
-   * 下書きがあることが分からなくなるので、別に写す。
+   * ツールが下書きを持っているか。`focusOwner` の値は文字入力中に `text` になり、下書きがあることが
+   * 分からなくなるため、別に保持する。
    */
   const toolDraftRef = useRef(false);
   const endHereDrawingTarget = useRef<{ readonly tool: ToolId; readonly id: FeatureId } | null>(null);
@@ -408,7 +408,8 @@ export function App(): JSX.Element {
   // 拡大・縮小の関数。地図のマウント時に入る。Electron の既定のメニューは同じキーでページを拡大し、
   // 画面と地図の座標の対応を崩すので、既定のメニューは外してある（`shell/main/app-menu.ts`）。
   const zoomMapRef = useRef<((direction: ZoomDirection) => void) | null>(null);
-  // 拡大・縮小の上下限で何も変わらない操作を、理由を添えて断る口と、ボタンの脇に出す文の置き場。
+  // 拡大・縮小の上下限で変化が起きない操作を、理由を添えて拒否する仕組みと、ボタンの脇に表示する
+  // 文言の保持先。
   const zoomCommandNoticeRef = useRef<
     ((direction: ZoomDirection, zoomBefore: number, range: ZoomRange) => void) | null
   >(null);
@@ -443,8 +444,8 @@ export function App(): JSX.Element {
   optionBarStoreRef.current ??= new OptionBarStore();
   const optionBarStore = optionBarStoreRef.current;
 
-  // 右サイドバーのどの欄へ移るかを知らせる口。右クリックの［プロパティを編集］と追加の確定が、
-  // 描画の外から呼ぶ。
+  // 右サイドバーのどの欄へ移動するかを通知するための参照。右クリックの［プロパティを編集］と追加の
+  // 確定から、描画の外で呼ばれる。
   const sidebarFocusStoreRef = useRef<SidebarFocusStore | null>(null);
   sidebarFocusStoreRef.current ??= new SidebarFocusStore();
   const sidebarFocusStore = sidebarFocusStoreRef.current;
@@ -462,8 +463,8 @@ export function App(): JSX.Element {
   const [jumpOpen, setJumpOpen] = useState(false);
 
   /**
-   * いまの根と年を読む関数。参照を固定する。描画のたびに作り直すと、これに依存する部品が作り
-   * 直され、開いているポップオーバーが閉じる。
+   * 現在のルートと年を取得する関数。参照を固定する。描画のたびに作り直すと、これに依存する
+   * コンポーネントが作り直され、開いているポップオーバーが閉じてしまう。
    */
   const getDomainRoot = useCallback((): DomainProject => store.getState().domain, [store]);
   const getCurrentTime = useCallback((): TimePoint => store.getState().currentTime, [store]);
@@ -507,7 +508,7 @@ export function App(): JSX.Element {
     [statusMessageStore],
   );
   // アプリ全体の設定を、起動時に読み込み、変わったら書き出す。書き出しに失敗したら状態行に出す。
-  // 読み書きの口が無いとき（jsdom の単体テスト）は既定値のまま。
+  // 読み書きの API が無いとき（jsdom の単体テスト）は既定値のまま。
   useEffect(() => {
     const api = (globalThis as { timeMapApi?: AppSettingsPrefsPort }).timeMapApi;
     if (api === undefined) return undefined;
@@ -779,8 +780,8 @@ export function App(): JSX.Element {
     saveStatus.restoredFrom,
   ]);
 
-  // 編集の確定の処理。地図のマウント時に 1 度だけ組み立てる編集の口が、地図を作り直さずに
-  // 最新のものを呼べるよう ref に置く。以下の `announce…Ref` と `open…Ref` も同じ。
+  // 編集の確定処理。地図のマウント時に 1 度だけ組み立てる編集処理が、地図を作り直さずに最新のものを
+  // 呼べるよう ref に保持する。以下の `announce…Ref` と `open…Ref` も同じ。
   const recordCommitRef = useRef<
     | ((
         result: ProcessResult<DomainRoot>,
@@ -843,8 +844,8 @@ export function App(): JSX.Element {
   const mapMountCountRef = useRef(0);
 
   const onMapMount = useCallback((el: HTMLDivElement): (() => void) => {
-    // 地図の部品どうしが、後から差し替えて使う参照の入れ物。ドラッグ中の仮の形・描き直しの
-    // 予約・当たり判定の前に描き直しを済ませる口を持つ。正本は持たない。
+    // 地図の部品同士が、後から差し替えて使う参照をまとめたオブジェクト。ドラッグ中の仮の形・描き
+    // 直しの予約・当たり判定の前に描き直しを済ませる処理を持つ。正本は持たない。
     const transients: MountTransients = {
       liveEditSession: null,
       scheduleEditPreviewRedraw: (): void => {},
@@ -1006,7 +1007,8 @@ export function App(): JSX.Element {
     rendererRef.current?.setZoomRange(range);
   }, []);
 
-  // 背景地図の画像を控え、描き直しを頼む。根が変わらず画像だけが届いても、表示を更新するため。
+  // 背景地図の画像を保持し、再描画を要求する。ルートが変わらず画像だけが届いても、表示を
+  // 更新するため。
   const handleBaseMapImageChange = useCallback((image: Uint8Array) => {
     baseMapImageRef.current = image;
     rendererRef.current?.redraw();
@@ -1076,8 +1078,8 @@ export function App(): JSX.Element {
           statusMessageStore.stageMoveTrailer(moveTrailerKey(s.currentTime), text);
         }
       }
-      // 選択中の地物がこの年に存在しなければ、移動の知らせに続けて言う。再生の 1 コマごとには
-      // 言わない。
+      // 選択中の地物がこの年に存在しなければ、移動の通知に続けて通知する。再生の 1 コマごとには
+      // 通知しない。
       if (timeMoved && s.lastTimeChangeSource !== TIME_CHANGE_SOURCE.Playback) {
         const absent = absentSelectionAt(s.domain, s.selection.activeFeature, s.currentTime, calendar);
         if (absent !== null) {
@@ -1101,8 +1103,8 @@ export function App(): JSX.Element {
     // チェックが変わったときは React から、根か年が変わったときは購読から描き直す。
   }, [store, markedFeatures, statusMessageStore, noticeAfterRangeClamp, calendar]);
 
-  // ツールの層へ渡すカメラの操作の口。ref を通して読むので参照は固定で、地図のマウント前は
-  // 何もしない。
+  // ツールの層へ渡すカメラ操作のインターフェース。ref を通して参照するため参照は固定で、地図の
+  // マウント前は何もしない。
   const mapCameraInput: MapCameraInput = useMemo(
     () => ({
       wheel: (clientX, clientY, deltaY, deltaMode) =>
@@ -1350,8 +1352,8 @@ export function App(): JSX.Element {
     zoomMapRef,
   });
 
-  // 頂点の削除を確定する口。頂点を消すと凹みが埋まって形が広がることがあるので、ほかの形の編集と
-  // 同じく、効く範囲のより新しい年の重なりまで調べる。
+  // 頂点の削除を確定する処理。頂点を削除すると凹みが埋まって形状が広がることがあるため、ほかの
+  // 形状編集と同じく、影響範囲にあるより新しい年の重なりまで調べる。
   const vertexDeleteBinding = useMemo(
     () =>
       createVertexDeleteBinding({
@@ -1860,8 +1862,8 @@ export function App(): JSX.Element {
   // Escape と編集メニューの［選択解除］。選んだものを 1 段ずつ外し、最初の案内も閉じる。
   useDeselectCommand({ registry, store, statusMessageStore, propertyDraftStatus, toolDraftRef, closeGuideRef });
 
-  // コマンドを通らずに根が入れ替わったら（読み込み・新規・ドロップ）、取り消しの履歴を作り直す。
-  // 前の文書の履歴は新しい文書には当てはまらない。
+  // コマンドを経由せずにルートが入れ替わった場合（読み込み・新規・ドロップ）、取り消しの履歴を作り
+  // 直す。以前の文書の履歴は新しい文書には当てはまらない。
   useEffect(() => {
     return store.subscribe((s) => {
       if (s.domain === lastCommittedDomainRef.current) return;
@@ -2703,8 +2705,8 @@ export function App(): JSX.Element {
               bindOpener={bindContextMenuOpener}
               composeFor={composeContextMenuFor}
               onSelectItem={onSelectMenuItem}
-              // メニューを開いている間はショートカットを止める。Ctrl+Z などで根が変わると、
-              // 出ている項目と食い違う。
+              // メニューを開いている間はショートカットを無効にする。Ctrl+Z などでルートが変わると、
+              // 表示中の項目と食い違うため。
               onOpenChange={setContextMenuOpen}
               // ツールが下書きを持っているときの項目（確定・やめる）。中身はオプションバーのものと
               // 同じ。

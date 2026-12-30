@@ -261,7 +261,7 @@ export class NameReselector {
     }
   }
 
-  /** この画面での答えを全部の地物について出してから、一度に替える。ばらばらに替えると落ち着かない。 */
+  /** この画面での結果をすべての地物について出してから、一度に切り替える。ばらばらに切り替えると落ち着かない。 */
   private *reselect(): Generator<void, void> {
     const { settled, candidates } = this;
     if (settled === null) return;
@@ -439,7 +439,9 @@ function isOffView(name: PlacedName, { zoom, view }: Settled): boolean {
     Math.floor((view.maxLon - lon - box.left / zoom) / LONGITUDE_PERIOD);
 }
 
-/** 字が、画面の上で十分に大きい穴に掛かっているか。土地全体の計算では細かすぎて見えなかった穴に、拡大すると掛かる。 */
+/**
+ * 文字が、画面上で十分に大きい穴に掛かっているか。土地全体の計算では細かすぎて見えなかった穴に、拡大すると掛かる。
+ */
 function coversHole(name: PlacedName, land: GeoMultiPolygon, { zoom, view }: Settled): boolean {
   const { name: drawn, fontPx } = drawnName(name, zoom);
   const lon = name.at.lon + LONGITUDE_PERIOD * Math.round(((view.minLon + view.maxLon) / 2 - name.at.lon) / LONGITUDE_PERIOD);

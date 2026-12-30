@@ -102,7 +102,7 @@ function cornersOf(entry: AnchorEntry): Map<string, Map<VertexId, Vertex>> {
 }
 
 /**
- * 期間の中で、隣と同じ座標にある角の組。錨編集では、もう共有している角を別の番号に替えないよう、
+ * 期間の中で、隣と同じ座標にある角の組。錨編集では、すでに共有している角を別の番号に替えないよう、
  * 同じ番号の組も集める。
  */
 function pairsIn(slice: CornerSlice, after: readonly FeatureHistory[], calendar: Calendar): CornerPair[] {

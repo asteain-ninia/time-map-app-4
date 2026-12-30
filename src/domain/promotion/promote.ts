@@ -83,9 +83,8 @@ export function buildDirectDomainForLeaf(
   ports: DirectDomainMintPorts,
   nameOverride?: string,
   /**
-   * 同じ直轄領の、古い区間で採番した頂点。同じ座標なら使い回し、直轄領だけの頂点が年によって別の
-   * id にならないようにする。元の面・子の頂点より後に照合し、消えた点を辺へ戻す候補には
-   * 入れない。
+   * 同じ直轄領の、古い区間で採番した頂点。同じ座標なら使い回し、直轄領だけの頂点が年によって別の id
+   * にならないようにする。元の面・子の頂点より後に照合し、消えた点を辺へ戻す候補には入れない。
    */
   earlierMinted: readonly Vertex[] = [],
   /**
@@ -178,8 +177,8 @@ export function directDomainShapeKey(
   childIds: readonly FeatureId[],
 ): string | undefined {
   // 採番した点は、キーに id を入れない。見分けるには、ここで振った id の集合を使う。id の接頭辞で
-  // 決めると、同じ接頭辞の本物の id が変わっても気づけない。仮の id は、既にある頂点の
-  // id を避けて振る。
+  // 決めると、同じ接頭辞の本物の id が変わっても気づけない。仮の id は、既にある頂点の id を避けて
+  // 振る。
   let n = 0;
   const minted = new Set<VertexId>();
   const mintVertex = (): VertexId => {

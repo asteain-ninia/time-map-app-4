@@ -47,8 +47,8 @@ export type VectorBaseMap = z.infer<typeof vectorBaseMapSchema>;
 export const MAX_VECTOR_BASEMAP_BYTES = 64 * 1024 * 1024;
 
 /**
- * 背景地図のファイルが線で描くものなら、検証した値を返す。そうでなければ `null` を返し、
- * 呼び出し側は画像として扱う。
+ * 背景地図のファイルがベクター形式なら、検証した値を返す。そうでなければ `null` を返し、呼び出し
+ * 側は画像として扱う。
  */
 export function parseVectorBaseMap(bytes: Uint8Array): VectorBaseMap | null {
   if (bytes.length === 0 || bytes.length > MAX_VECTOR_BASEMAP_BYTES) return null;

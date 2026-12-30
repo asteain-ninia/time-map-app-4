@@ -15,8 +15,8 @@ import type { GeoMultiPolygon, GeoPolygon, GeoRing } from './types';
  */
 export const QUANTIZE_SCALE = 1e7;
 
-// 座標の上限は ../coordinate にあり、循環を避けるため、そちらにも同じ倍率を書いてある。
-// 食い違ったら、ここで止める。
+// 座標の上限は ../coordinate にあり、循環参照を避けるため、そちらにも同じ倍率を書いてある。食い
+// 違ったら、ここで止める。
 const EXPECTED_MAX_COORDINATE_MAGNITUDE = Number.MAX_SAFE_INTEGER / QUANTIZE_SCALE;
 if (MAX_COORDINATE_MAGNITUDE !== EXPECTED_MAX_COORDINATE_MAGNITUDE) {
   throw new Error(
@@ -54,7 +54,7 @@ export function quantizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
 }
 
 /**
- * 座標が格子の上にあるか。記録する頂点は必ず格子の上にあり、外れたファイルは読み込みで断る。
+ * 座標が格子の上にあるか。記録する頂点は必ず格子の上にあり、外れたファイルは読み込み時に拒否する。
  * 計算の途中の座標にも使う。
  */
 export function isOnQuantizeGrid(coord: WorldCoordinate): boolean {

@@ -1,5 +1,5 @@
-// 重なりの小さい地図に描く中身を作る純粋関数。本体の地図と同じ `buildFeaturePrimitives` を
-// 使うので、穴と飛び地も同じに描かれる。返すのは描画の命令とカメラで、描くのは `MinimapPreview`。
+// 重なりの小さい地図に描く内容を作る純粋関数。本体の地図と同じ `buildFeaturePrimitives` を
+// 使うので、穴と飛び地も同じように描かれる。描画命令とカメラを返し、描画するのは `MinimapPreview`。
 
 import type { FeatureId } from '../../domain/ids';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';

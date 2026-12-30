@@ -74,7 +74,7 @@ const SMOKE_TIMEOUT_MS = 30_000;
 // 自分では終わらない。sandbox などのセキュリティの設定はゆるめない。
 const E2E_TEST = DEV_ENV.e2eTest;
 
-// E2E_OFFSCREEN=1 は、ウィンドウを出さないだけで、検査用の口は開けない。本番と同じ起動で口が
+// E2E_OFFSCREEN=1 はウィンドウを出さないだけで、検査用の入口は開けない。本番と同じ起動で入口が
 // 開かないことを確かめる `e2e/production-harness-absent.spec.ts` が使う。
 const E2E_OFFSCREEN = DEV_ENV.e2eOffscreen;
 

@@ -67,8 +67,8 @@ export interface CanvasSurface {
 export type LayerSurface = CanvasSurface & CanvasImageSource;
 
 /**
- * 面の層の下地を作る。作れなければ null。`onLost` は、描いた中身が失われたときに呼ぶ（GPU の作り
- * 直しで、ブラウザがキャンバスを白紙に戻す）。
+ * 面の層の描画先を作る。作れなければ null を返す。`onLost` は、描画内容が失われたときに呼ぶ（GPU の
+ * 作り直しで、ブラウザがキャンバスを白紙に戻す）。
  */
 export type CreateLayer = (onLost: () => void) => LayerSurface | null;
 
@@ -121,8 +121,8 @@ export class Canvas2DMapRenderer implements MapRenderer {
   /** 面の層。作れない環境では null。まだ作っていなければ undefined。 */
   private layer: ShapeLayer | null | undefined;
   /**
-   * 直前のフレームの面。`origin` は、層に描いてあれば、それを全部描いたときのカメラ。
-   * 直接描いたなら、そのフレームのカメラ。
+   * 直前のフレームの面。`origin` は、層に描画してあれば全体を描いたときのカメラ、
+   * 直接描画していればそのフレームのカメラである。
    */
   private lastShapes: { frame: ShapeFrame; origin: Camera; inLayer: boolean } | null = null;
 
@@ -179,8 +179,8 @@ export class Canvas2DMapRenderer implements MapRenderer {
 
   setZoomRange(range: ZoomRange): void {
     this.zoomRange = range;
-    // 設定の変更を、すぐ今の倍率に当てる。範囲はホイールの操作と同じもの。値が変わったときだけ
-    // 差し替える。
+    // 設定の変更を、すぐ現在の倍率に適用する。範囲はホイール操作と同じで、値が変わったときだけ差し
+    // 替える。
     const clamped = clampZoom(this.camera.zoom, this.effectiveZoomRange());
     if (clamped !== this.camera.zoom) {
       this.camera = { ...this.camera, zoom: clamped };
@@ -539,8 +539,8 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   /**
-   * 世界を一周する輪郭を持つ面を描く（{@link WorldShapeOutline}）。画面に掛かる全部の周を
-   * 1 つのパスにまとめ、1 度だけ塗る。海岸線の両端は画面の外にあるので、帯をふさぐ縦の辺は画面に
+   * 世界を一周する輪郭を持つ面を描く（{@link WorldShapeOutline}）。画面にかかるすべての周回を 1
+   * つのパスにまとめ、1 度だけ塗る。海岸線の両端は画面の外にあるため、帯をふさぐ縦の辺は画面に
    * 入らない。枠線は塗りとは別のパスで、海岸線と閉じた輪にだけ引く。
    */
   private drawWorldShape(
@@ -685,8 +685,8 @@ function shapeRun(primitives: readonly DrawPrimitive[]): {
 }
 
 /**
- * 周回の写しを描くか。経緯線とラベルだけは、画面全体に並べて作ることがあるので
- * `wrap` で止められる。省略すると写す。
+ * 周回の写しを描くか。経緯線とラベルだけは、画面全体に並べて作ることがあるので `wrap` で
+ * 止められる。省略すると写す。
  */
 function primitiveWraps(primitive: DrawPrimitive): boolean {
   if (primitive.kind === 'gridline' || primitive.kind === 'label') {
@@ -747,8 +747,8 @@ function screenMarginDegrees(pixels: number, zoom: number): number {
   return Number.isFinite(zoom) && zoom > 0 ? pixels / zoom : 0;
 }
 
-// 頂点の配列ごとの、経度の範囲の控え。`drawBatch` は毎フレーム動くが、配列はデータか
-// LOD が変わるまで同じものが使われる。空の配列の `undefined` も控えるので、`.has` で見る。
+// 頂点の配列ごとの経度範囲のキャッシュ。`drawBatch` は毎フレーム動くが、配列はデータか LOD が
+// 変わるまで同じものが使われる。空配列の `undefined` も保持するため、`.has` で確認する。
 const lonSpanCache = new WeakMap<
   readonly WorldPoint[],
   { min: number; max: number } | undefined

@@ -1,4 +1,4 @@
-// 閉じた分断線・一周する分断線の選択肢。切る計算は呼ばない。元の輪と、確定済みの幾何の片の輪が
+// 閉じた分断線・一周する分断線の選択肢。分割計算は呼ばない。元の輪と、確定済みの幾何の片の輪が
 // 完全に対応するときだけ、その片を移せる。
 import type { WorldCoordinate } from '../coordinate';
 import type { LeafFeature } from '../feature';

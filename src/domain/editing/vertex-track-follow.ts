@@ -71,7 +71,7 @@ export function followReusedVertices(
 }
 
 /**
- * 分割・穴あけの片を、作り直す前の番号で、隣の角の動きと吸着に追わせる。分けた年は片の
+ * 分割・穴あけの片を、作り直す前の番号で、隣の角の動きと吸着に追従させる。分けた年は片の
  * 番号のままにし、動く年から隣と同じ頂点にする。ほかの地物の錨は触らない。
  */
 export function followPieceVertices(
@@ -114,7 +114,7 @@ export function followPieceVertices(
       const track = tracks.get(from)!;
       tracks.delete(from);
       const first = track.moves[0]!;
-      // 記録の無い座標の変化は、分けた年から共有する隣だけが動いたときに追う。元の面の変更や、
+      // 記録の無い座標の変化は、分けた年から共有する隣だけが動いたときに追従する。元の面の変更や、
       // より新しい年の結合による変更は、片の角の移動ではない。
       if (first.id === from ? own.has(from) || !shared.has(from) : !neighbours.has(first.id)) continue;
       const to = renamed.get(from)!;
@@ -159,9 +159,9 @@ function cornerHolders(
 }
 
 /**
- * 1 つの番号へまとめる頂点の組 `groups`（新しい番号 → 元の番号と、T の座標）のうち、
- * 元の頂点が全部、T より新しい年でそろって動くもの。そろっていない組の吸着の記録を新しい番号に
- * 替えると、片方の動きだけを追ってしまう。動きは、確定の前の記録から取る。
+ * 1 つの番号へまとめる頂点の組 `groups`（新しい番号 → 元の番号と、T の座標）のうち、元の
+ * 頂点がすべて、T より新しい年でそろって動くもの。そろっていない組の吸着の記録を新しい番号に
+ * 替えると、片方の動きだけを追ってしまう。動きは、確定前の記録から取る。
  */
 export function vertexGroupsMovingTogether(
   histories: readonly FeatureHistory[],
@@ -250,8 +250,8 @@ export function followCitedVerticesAt(
 
 
 /**
- * T より新しい年の変化 1 つ。`start` の年から、この番号をこの座標で持つ。座標が動いただけなら
- * `id` は同じで、別の頂点へ替わったなら `id` が変わる。
+ * T より新しい年の変化 1 つ。`start` の年から、この番号をこの座標で持つ。座標が動いただけなら `id`
+ * は同じで、別の頂点へ替わったなら `id` が変わる。
  */
 interface VertexMove {
   readonly start: TimePoint;
@@ -331,7 +331,7 @@ export function vertexTracksAfter(
     else list.push(origin);
   };
   // 番号が変わった経過（T の番号 → 今の頂点になった年と、変わる前の番号）。印の付いた記録を
-  // 当てるかを決める。
+  // 適用するかを決める。
   const names = new Map<VertexId, TrackedName>();
   for (const [id, coordinate] of targets) {
     current.set(id, { id, coordinate });
@@ -370,8 +370,8 @@ export function vertexTracksAfter(
     return held;
   };
   /**
-   * `at` の年に `ids` を引く記録の、頂点の座標（先の履歴を採る）。引く記録が無い頂点は含めない。
-   * 大きな面では何千件にもなるので、まとめて引く。
+   * `at` の年に `ids` を参照する記録の、頂点の座標（先の履歴を採る）。参照する記録が無い頂点は
+   * 含めない。大きな面では何千件にもなるので、まとめて取得する。
    */
   const citedBodiesAt = (at: TimePoint, ids: ReadonlySet<VertexId>): ReadonlyMap<VertexId, WorldCoordinate> => {
     const found = new Map<VertexId, WorldCoordinate>();
@@ -455,8 +455,8 @@ export function vertexTracksAfter(
       for (const origin of byCurrent.get(mark.from) ?? []) {
         if (!reached.has(origin)) setReached(origin, { id: mark.from, name: names.get(origin)! });
       }
-      // この年に当たる記録が無い頂点も、より古い年に離れた角への、先に確定していた吸着なら当てる。
-      // 当たるのは別の頂点への吸着（`trackedBefore` が無い）だけ。
+      // この年に該当する記録が無い頂点も、より古い年に離れた角への、先に確定していた吸着なら
+      // 適用する。該当するのは別の頂点への吸着（`trackedBefore` が無い）だけ。
       if (mark.trackedBefore === undefined) {
         for (const [origin, name] of names) {
           if (reached.has(origin) || !followsOverwrittenSnap(mark, name, () => citedJustBefore(year, mark.from))) continue;
@@ -543,9 +543,8 @@ export function pairsPartingLater<P extends { readonly from: VertexId; readonly 
 }
 
 /**
- * 頂点が、T から `at` の年までに持った番号（T の番号 → 替わった先の順。重なりなし）。
- * `at` より新しい年に初めて出る番号は入れない。別の吸着で先にその番号を引いている錨を、
- * 古い番号へ戻してしまう。
+ * 頂点が、T から `at` の年までに持った番号（T の番号 → 替わった先の順。重複なし）。`at` より新しい
+ * 年に初めて出る番号は入れない。別の吸着で先にその番号を参照している錨を、古い番号へ戻してしまう。
  */
 function trackIdsUntil(origin: VertexId, track: VertexTrack, at: TimePoint, calendar: Calendar): readonly VertexId[] {
   const ids: VertexId[] = [origin];
@@ -574,8 +573,8 @@ function trackHeldPoint(
 }
 
 /**
- * `id` が、`at` の年までに、吸着の前の頂点へ戻って（{@link VertexMove.undone}）離れた吸着先か。
- * もともと吸着先を引いていた角は、戻った後も残るので、この番号の角が、たどっている頂点とは
+ * `id` が、`at` の年までに吸着前の頂点へ戻った（{@link VertexMove.undone}）ことで離れた吸着先かを
+ * 返す。もともと吸着先を参照していた角は戻った後も残るため、この番号の角がたどっている頂点とは
  * 限らない。
  */
 function leftByUndo(origin: VertexId, track: VertexTrack, id: VertexId, at: TimePoint, calendar: Calendar): boolean {
@@ -615,9 +614,9 @@ function alignSnapshotToTracks(
     return cited.has(id);
   };
   const mapped = (id: VertexId): VertexId => remap.get(id) ?? id;
-  // 番号 → その番号を含む並びの索引。候補ごとに全部の並びを調べると、大きな面で遅くなる。
-  // 並びごとに番号と出てくる回数を持ち、付け替えのたびにその並びの分だけ直す。回数で持つのは、
-  // 複数の番号が同じ番号へ替わることがあるため。
+  // 番号からその番号を含む並びへの索引。候補ごとにすべての並びを調べると大きな面で遅くなるため、
+  // 並びごとに番号と出現回数を持ち、付け替えのたびに該当する並びの分だけ更新する。回数で持つのは、
+  // 複数の番号が同じ番号へ置き換わることがあるため。
   interface ListEntry {
     /** いまの番号 → その番号を引いている出現の件数。 */
     readonly currentCounts: Map<VertexId, number>;
@@ -656,7 +655,7 @@ function alignSnapshotToTracks(
         !leftByUndo(origin, track, id, at, calendar);
     });
     if (stale !== undefined && isCited(stale)) {
-      // 同じ並びがその年の番号も引いていれば（ここまでの付け替えも含む）、潰れるので触らない。
+      // 同じ並びがその年の番号も参照していれば（ここまでの付け替えも含む）、潰れるため変更しない。
       // 下の処理で、座標だけはそろえる。
       const containing = listsContaining(stale);
       const collapses = containing.some(({ currentCounts }) => (currentCounts.get(want.id) ?? 0) > 0);
@@ -741,8 +740,8 @@ function followVertexTracksIn(
 }
 
 /**
- * {@link followVertexTracksIn} を、この確定で変わった履歴に当てる（`original` は確定の前の履歴。
- * 同じ物かで見分ける）。吸着した地物と、一緒に付け替わった隣が対象になる。
+ * {@link followVertexTracksIn} を、この確定で変わった履歴に適用する（`original` は確定前の履歴。
+ * 同じオブジェクトかどうかで見分ける）。吸着した地物と、一緒に付け替わった隣が対象になる。
  */
 export function followVertexTracksAcross(
   original: readonly FeatureHistory[],

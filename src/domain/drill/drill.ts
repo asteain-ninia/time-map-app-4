@@ -1,6 +1,6 @@
-// 穴あけの実行。範囲を確かめ、元の地物に穴をあけ、新しい末端地物を作り、元の地物の上位領域を
-// 継がせた編集案を返す。確定と履歴は、呼び出し側が `toEditProposal` を通して行う。成功すると必ず
-// 地物が 1 つ増える。
+// 穴あけの実行。範囲を確かめ、元の地物に穴をあけ、新しい末端地物を作り、元の地物の上位領域を引き
+// 継がせた編集案を返す。確定と履歴の記録は、呼び出し側が `toEditProposal` を通して行う。成功すると
+// 必ず地物が 1 つ増える。
 
 import { type WorldCoordinate } from '../coordinate';
 import type { Feature, LeafFeature, NewFeatureProperties } from '../feature';
@@ -36,8 +36,8 @@ export interface DrillInput {
   readonly newProperties: NewFeatureProperties;
   readonly ids: ShapeToolIdPorts;
   /**
-   * 元の頂点を新しい地物が使い回してよいかの判定（`createVertexReuseCheck`）。後の歴史の錨に
-   * 出てくる頂点は使い回さない。省略すると、いつも使い回す。
+   * 元の頂点を新しい地物で使い回してよいかの判定（`createVertexReuseCheck`）。後の歴史の錨に
+   * 出てくる頂点は使い回さない。省略すると、常に使い回す。
    */
   readonly reusable?: VertexReuseCheck;
 }

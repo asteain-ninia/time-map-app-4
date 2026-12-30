@@ -1,5 +1,5 @@
-// 世界を一周する分断線の読み方。面の追加と同じ `readCirclingDraft` で決め、半周以上の辺には点を足す
-// （技術方針 §6.27）。確定・地図の仮の線・案内の文が、同じ答えを使う。
+// 世界を一周する分断線の解釈。面の追加と同じ `readCirclingDraft` で決め、半周以上の辺には点を足す
+// （技術方針 §6.27）。確定処理・地図上の仮の線・案内の文が、同じ結果を使う。
 
 import type { WorldCoordinate } from '../coordinate';
 import { placedShortWay } from '../geo/long-edge';

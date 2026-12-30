@@ -74,7 +74,7 @@ function drawableCircling(session: AddSession): CirclingRing | null {
 
 /**
  * 世界を一周する輪郭の海岸線。閉じる辺を含めた 1 周を破線で描く。両端は 360 度離れているので、
- * 周回の写しと続いて見える。
+ * 周回の複製と続いて見える。
  */
 export function circlingCoastPrimitive(
   ring: CirclingRing,
@@ -244,8 +244,8 @@ export function buildAddPrimitives(
       ? [...placedEdgePrimitives(outline, style, style.edgeStroke), ...closingPrimitives(session, outline, style)]
       : [circlingCoastPrimitive(circling, style)]),
     ...previewPrimitives(session, outline, style),
-    // 半周以上を渡る辺は、上から赤で描き直す。一周する輪郭の半周以上の辺は、確定のときに点を足して
-    // 割るので描かない。
+    // 半周以上をまたぐ辺は、上から赤で描き直す。一周する輪郭の半周以上の辺は、確定時に点を足して
+    // 分割するため描かない。
     ...(circling === null ? longEdgePrimitives(session, outline, style) : []),
     ...markerPrimitives(outline, style, style.markerFill),
     // 吸着の予告は最前面に描き、置かれる場所を隠さないようにする。

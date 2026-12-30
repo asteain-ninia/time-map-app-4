@@ -105,11 +105,11 @@ export function openDisc(
   for (let k = 0; k < SCAN_LINES; k += 1) {
     const y = south + ((k + 0.5) / SCAN_LINES) * (north - south);
     const covers = near.flatMap((ring) => coverMarksAt(ring, y));
-    // 面ごとに、線を西から東へたどり、外周の中で、何にも覆われていない区間を拾う。
-    // 全部の輪をまとめて数えると、穴が外周の外へ出ている壊れた形で、外を中と間違える。
+    // 面ごとに、線を西から東へたどり、外周の中で、何にも覆われていない区間を拾う。全部の
+    // 輪をまとめて数えると、穴が外周の外へ出ている壊れた形で、外側を内側と間違える。
     for (const [outer, ...holes] of pieces) {
       const crossings = crossingsAt(outer!, y);
-      // 線の掛からない片は、並べ直しても区間が無い（島の多い国では、ほとんどの片がこれに当たる）。
+      // 線の掛からない面は、並べ直しても区間が無い（島の多い国では、ほとんどの面がこれに当たる）。
       if (crossings.length === 0) continue;
       const marks = [
         ...crossings.map(({ x }) => ({ x, own: 1, covered: 0 })),

@@ -10,8 +10,8 @@ import type { SessionStore } from '../state/store';
 import { createAddSnapPorts, type AddSnapPorts } from './snap-ports';
 
 /**
- * 記録は、口が呼ばれるたびにストアから読む。描いている間に年や表示条件が変わっても、
- * 古い記録に吸着しないようにするため。
+ * 記録は、呼び出されるたびにストアから読み込む。描画中に年や表示条件が変わっても、古い記録に
+ * 吸着しないようにするため。
  */
 export function useAddSnapPorts(
   store: StoreApi<SessionStore<DomainProject>>,

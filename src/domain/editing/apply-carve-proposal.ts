@@ -80,7 +80,7 @@ import {
 } from './parent-settle';
 
 /**
- * 分割を確定する。元の地物を引き継ぐ片は、その年の形だけが変わる。残りの片は、同じ年に始まる
+ * 分割を確定する。元の地物を引き継ぐ側は、その年の形だけが変わる。残りの部分は、同じ年に始まる
  * 新しい地物になる。その年に元の地物が存在しなければ `root` をそのまま返す。
  */
 export function applySplitProposal(
@@ -185,8 +185,8 @@ export function carveEndOf(
 }
 
 /**
- * 分割と穴あけを確定する材料（{@link applyCarve}）。2 つの形は 1 つの頂点の表から作られていて、
- * 境の頂点は同じ番号を引く。
+ * 分割と穴あけを確定するための入力データ（{@link applyCarve}）。2 つの形は 1 つの頂点の表から
+ * 作られていて、境の頂点は同じ番号を参照する。
  */
 interface CarveSnapshot {
   /** 同じ地物のまま続く側（分割の継承先・穴をあけた元の地物）。 */
@@ -237,9 +237,9 @@ function applyCarve(
 }
 
 /**
- * 形を書き込む地物と、結果が止まる年。直轄領だけの国では、国か直轄領の新しい錨の年に、
- * 国の土地がいまと同じなら、その年で新しい片が終わる。それより古い年に国が存在しなくなるなら、
- * そこで終わる。違う土地との重なりは、重なりの解決に任せる。
+ * 形を書き込む地物と、結果が止まる年。直轄領だけの国では、国か直轄領の新しい錨の年に、国の土地が
+ * 現在と同じなら、その年で新しい部分が終わる。それより古い年に国が存在しなくなるなら、そこで
+ * 終わる。違う土地との重なりは、重なりの解決に任せる。
  */
 export function carveTarget(
   root: DomainProject,
@@ -288,9 +288,9 @@ function writeCarve(
     mint,
   );
 
-  // 0b. 新しい地物も引く角の付け替えを、同じ座標でその角を引く全部の錨へ、錨を増やさずに当てる。
-  // より古い年へ入れられない組と、この年だけを付け替えてもほかの地物の錨が増えない
-  // 組（`remapAtAnchorOnly`）は、手順 3・5 で書く。
+  // 0b. 新しい地物も参照する角の付け替えを、同じ座標でその角を参照する全部の錨へ、錨を増やさずに
+  // 適用する。より古い年へ入れられない組と、この年だけを付け替えてもほかの地物の錨が増えない組
+  // （`remapAtAnchorOnly`）は、手順 3・5 で書く。
   const {
     histories: cornered,
     snapMarks,
@@ -315,7 +315,7 @@ function writeCarve(
   //    その年で終わる。形の違う錨は、重なりの解決で決める。
   const later = identicalLaterEnd(root, snapshot.inheritorFeatureId, anchorTime, calendar);
   for (const nf of snapshot.newFeatures) {
-    // 新しい地物が引く頂点だけを残す。余分な写しが残ると、後で元の地物を動かしたときに座標が
+    // 新しい地物が参照する頂点だけを残す。余分な写しが残ると、後で元の地物を動かしたときに座標が
     // 食い違う。
     const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
     const newHistory: FeatureHistory = {
@@ -435,8 +435,8 @@ function keepOriginalVertexIds(
 }
 
 /**
- * 角の付け替えを、同じ座標でその角を引く全部の錨に当てる（{@link renameVertexAtSamePoint}。手順
- * 0b）。より新しい年に角が動いていれば、その年の錨は元の番号のまま残る。吸着の記録も年ごとの
+ * 角の付け替えを、同じ座標でその角を参照する全部の錨に適用する（{@link renameVertexAtSamePoint}。
+ * 手順0b）。より新しい年に角が動いていれば、その年の錨は元の番号のまま残る。吸着の記録も年ごとの
  * 番号にそろえるので、より古い年にその角へ吸着した地物は、動く年から元の地物の角に付いて行く。
  * 書けなかった組は `atAnchorOnly` に返す。
  */
@@ -720,8 +720,8 @@ function carvedFaces(snapshot: CarveSnapshot, target: LeafFeature): readonly Sto
 }
 
 /**
- * 新しくできた側の頂点のうち、世界を一周する輪の辺を割った点でないもの。割った点は
- * 1 つの側だけが引く。
+ * 新しくできた側の頂点のうち、世界を一周する輪の辺を割った点でないもの。割った点は 1 つの側だけが
+ * 参照する。
  */
 function drawnVertices(snapshot: CarveSnapshot, target: LeafFeature): ReadonlySet<VertexId> {
   const once = new Set<VertexId>();
@@ -771,9 +771,8 @@ function insertSharedEdgeCutsOverTime(
   let drawn = target !== undefined && groups.some(({ way }) => way !== undefined) ? drawnVertices(snapshot, target.feature) : undefined;
   const cutEdges = groups.map((group) => edgeOf(group)(anchorTime));
   const isCutEdge = (p: VertexId, q: VertexId): boolean => cutEdges.some(({ a, b }) => (a.has(p) && b.has(q)) || (a.has(q) && b.has(p)));
-  // 割った点は、両端が違う辺を持つ面とも共有する（両端が同じ辺には、後でまとめて入れる）。
-  // 隣へ先に入れる。元の地物のより古い年へ先に入れると、隣の辺の途中に乗る頂点が新しくできて
-  // 断られる。
+  // 割った点は、両端が違う辺を持つ面とも共有する（両端が同じ辺には、後でまとめて入れる）。隣へ先に
+  // 入れる。元の地物のより古い年へ先に入れると、隣の辺の途中に乗る頂点が新しくできて拒否される。
   let result: readonly FeatureHistory[] = target === undefined || drawn === undefined
     ? histories
     : shareAlongBorders(histories, carvedFaces(snapshot, target.feature), drawn, anchorTime, calendar, marks, mintVertex, (p, q) => !isCutEdge(p, q));
@@ -781,8 +780,8 @@ function insertSharedEdgeCutsOverTime(
   const held = groups.filter((group) =>
     edgeHeldByAnother(histories, group.featureId, edgeOf(group), new Set(group.seams.map((s) => s.vertex.id))) ||
     (splitsShared && group.way?.long === true));
-  // 2 点の一周の輪では、短いほうの辺に切り口が入ると、長いほうの辺を割る点も要る。先に入れて、
-  // 輪を読める形に保つ。
+  // 2 点の一周の輪では、短いほうの辺に切り口が入ると、長いほうの辺を割る点も必要になる。先に
+  // 入れて、輪を妥当な形に保つ。
   const long = groups.filter((group) => group.way?.long === true && held.some(({ ringId }) => ringId === group.ringId));
   for (const cut of long.length === 0 ? held : [...long, ...held.filter((g) => !long.includes(g))]) {
     const group = long.includes(cut) ? withLongGapsSplit(cut, target!, result, anchorTime, calendar, mintVertex) : cut;
@@ -868,8 +867,8 @@ function heldByShortRing(histories: readonly FeatureHistory[], group: SharedEdge
 }
 
 /**
- * 2 点の一周の輪も引く辺へ、切り口を 1 つずつ入れる。1 つ目で輪が 3 点になり、もう
- * 1 本の長い辺も割る（{@link insertVertexIntoAreaEdge}）。
+ * 2 点の一周の輪も参照する辺へ、切り口を 1 つずつ入れる。1 つ目で輪が 3 点になり、もう 1 本の長い
+ * 辺も割る（{@link insertVertexIntoAreaEdge}）。
  */
 function insertIntoShortRings(
   histories: readonly FeatureHistory[],
@@ -939,8 +938,8 @@ function insertSeamsAtAnchor(
         anchorTime,
         calendar,
       );
-      // 入れれば境がそろって重なりが消えるので、ここでは輪の検査をしない。穴のはみ出しは
-      // 確定のときの検査が断る。
+      // 入れれば境がそろって重なりが消えるので、ここでは輪の検査をしない。穴のはみ出しは、確定時の
+      // 検査で拒否する。
       return candidate;
     });
   }
@@ -948,8 +947,8 @@ function insertSeamsAtAnchor(
 }
 
 /**
- * 1 本の辺の切り口を全部、隣の同じ辺へ 1 回で入れる。1 つずつでは、1 つ目で両端が続かなくなる。
- * その年に同じ辺が無ければ、そのまま返す。
+ * 1 本の辺の切り口をすべて、隣の同じ辺へ 1 回で入れる。1 つずつでは、1 つ目で両端が続かなくなる。
+ * その年に同じ辺がなければ、そのまま返す。
  */
 function insertSeamsIntoNeighbour(
   history: FeatureHistory,
@@ -1008,7 +1007,7 @@ function groupSharedEdgeCuts(
   for (const cut of cuts) {
     const seam = findVertexAtCoordinate(splitVertices, cut.cutCoordinate);
     // 切り口は片の頂点から作るので、必ず見つかる。見つからないまま進むと、隣の辺に点が
-    // 入らないので、例外にして確定を止める。
+    // 入らないので、例外を投げて確定を止める。
     if (seam === undefined) {
       throw new Error(
         `U44: split shared-edge cut at (${String(cut.cutCoordinate.lon)}, ${String(cut.cutCoordinate.lat)}) has no piece vertex (FR-95; the neighbour edge would keep a T-junction)`,

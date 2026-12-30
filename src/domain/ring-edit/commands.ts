@@ -71,7 +71,7 @@ export const RING_REJECT = {
   /** 対象の輪が見つからない。 */
   TargetNotFound: 'target-not-found',
   /**
-   * 描いた輪に、経度で 180 度以上を渡る辺がある（技術方針 §6.8）。保存して読み直すと別の
+   * 描いた輪に、経度で 180 度以上にわたる辺がある（技術方針 §6.8）。保存して読み直すと別の
    * 形になる。点は短いほうへ置かれる（`placedShortWay`）ので、残るのはちょうど 180 度の
    * 辺だけである。
    */
@@ -116,7 +116,7 @@ function reject(reason: RingRejectKind, validation?: RingValidationResult): Ring
     : { status: RING_COMMAND_STATUS.Rejected, reason, validation };
 }
 
-/** 形が輪の入れ子の制約を満たすかを確かめる。描いている途中の知らせと、確定の前の拒否の両方が使う */
+/** 形が輪の入れ子の制約を満たすかを確かめる。描いている途中の通知と、確定の前の拒否の両方で使う。 */
 export function validateCandidate(shape: Shape, store: VertexStore): RingValidationResult {
   return validateRingHierarchy(shape, store);
 }

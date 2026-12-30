@@ -242,7 +242,7 @@ export function landOfFeature(forest: Forest, store: VertexStore, id: FeatureId)
   return world() === undefined ? undefined : { planar: undefined, world };
 }
 
-/** 2 つの土地が、座標の丸めの違いを除いて同じか。両方を平らな多角形で書けるなら、そちらで比べる。 */
+/** 2 つの土地が、座標の丸め誤差の違いを除いて同じか。両方を平らな多角形で表せるなら、そちらで比べる。 */
 export function sameFeatureLand(a: FeatureLand, b: FeatureLand): boolean {
   if (a.planar !== undefined && b.planar !== undefined) {
     return landWithinRoundingOf(a.planar, b.planar) && landWithinRoundingOf(b.planar, a.planar);

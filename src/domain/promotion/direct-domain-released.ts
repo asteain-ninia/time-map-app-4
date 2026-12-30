@@ -39,8 +39,8 @@ import { lazyMint } from './materialize-over-time';
 import { midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
- * 削った面が `time` に使わなくなり、残した面の辺の途中に乗る直轄領の頂点を落とす。落とし切れない
- * 年があれば、残した面に同じ頂点を入れる。歴史の錨は分けない。
+ * 削った面が `time` で使わなくなり、残した面の辺の途中に乗る直轄領の頂点を削除する。削除し切れない
+ * 年があれば、残した面に同じ頂点を追加する。歴史の錨は分けない。
  */
 export function dropReleasedDirectDomainVertices(
   before: DomainProject,
@@ -99,8 +99,8 @@ export function dropReleasedDirectDomainVertices(
       continue;
     }
 
-    // 直轄領の一部の歴史の錨からだけ落とすと、残した面に入れた頂点が、落とした年の直轄領の辺の
-    // 途中に乗る。そのため、どの歴史の錨からも落とさずに入れる。
+    // 直轄領の一部の歴史の錨からだけ削除すると、残した面に追加した頂点が、削除した年の直轄領の辺の
+    // 途中に乗る。そのため、どの歴史の錨からも削除せずに追加する。
     const held: CollinearEdge = { a: new Set([edge.a]), b: new Set([edge.b]), way: edge.way };
     const mintVertex = (): VertexId => asVertexId(mint('v'));
     const inserted = insertCollinearVertex(
@@ -116,7 +116,8 @@ export function dropReleasedDirectDomainVertices(
     const shared = edge.way === undefined
       ? inserted
       : shareSplitVertices(histories, inserted, new Set([id]), time, calendar, after.snapMarks, mintVertex);
-    // 入れても優先した面の辺の途中に残る年があるなら、落とせた錨だけでも落とすほうを採る。
+    // 追加しても優先した面の辺の途中に残る年があるなら、削除できた歴史の錨だけでも削除するほうを
+    // 採る。
     const joined =
       (dropped === histories || !hangsOnPriority(shared, id, ofOwners, priorityId, calendar)) &&
       !breaksCollinearRewrite(histories, shared, calendar);

@@ -107,9 +107,8 @@ export function buildDeleteAnchorIntent(
 }
 
 /**
- * 断られた理由 `RejectReason` を文に直す。月日まで入力できるので、
- * 「開始年」「終了年」でなく「開始」「終了」と言う。範囲外の月日は、入力欄と同じ
- * {@link ymdErrorMessage} の文にする。
+ * 断られた理由 `RejectReason` を文に直す。月日まで入力できるので、「開始年」「終了年」でなく
+ * 「開始」「終了」と表記する。範囲外の月日は、入力欄と同じ{@link ymdErrorMessage} の文にする。
  */
 export function intervalRejectionMessage(
   reason: IntervalRejectReason,

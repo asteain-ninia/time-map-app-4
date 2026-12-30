@@ -124,8 +124,8 @@ function cutAbsentYearsUnderLeaf(
 interface DestinationDirectDomainOptions {
   /**
    * 移動先が、確定の年に末端地物で、この確定で下位領域を得るか。真なら、確定の年で歴史の錨を
-   * 分けてから作り替え、集約地物にならなければ投げる。偽なら、より新しい年に末端地物へ戻る歴史の
-   * 錨だけを作り替える。
+   * 分けてから作り替え、集約地物にならなければ例外を投げる。偽なら、より新しい年に末端地物へ戻る
+   * 歴史の錨だけを作り替える。
    */
   readonly promoted: boolean;
   /** 採番で避ける id（確定の前の全部の id）。 */
@@ -133,8 +133,8 @@ interface DestinationDirectDomainOptions {
   /** 作り替えられなかったときの文に出す、操作の名前。 */
   readonly operation: string;
   /**
-   * 分割・穴あけでできた地物が、より新しい年にも下位領域として残るための作り替えか。
-   * 断りの文を変える。
+   * 分割・穴あけでできた地物が、より新しい年にも下位領域として残るための作り替えか。拒否時の
+   * メッセージを変える。
    */
   readonly newFeatureStays?: boolean;
   /** 新しく作る直轄領の手本（`MaterializeOverTimeOptions.directDomainTemplate`）。 */
@@ -198,8 +198,8 @@ export function materializeDestinationDirectDomain(
   });
   if (result.kind === 'failed') {
     const { at, leaf, stage, contact } = result.failure;
-    // 作れなかった期間が確定の年に始まるなら、いま見ている年の形の問題である。
-    // 断りの文で言い分ける。
+    // 作れなかった期間が確定の年に始まるなら、いま見ている年の形の問題である。拒否時のメッセージで
+    // 言い分ける。
     const atCommitYear = compareTime(at, anchorTime, calendar) === 0;
     throw new AffiliationDirectDomainError(
       destinationId,

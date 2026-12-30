@@ -232,8 +232,8 @@ function previewPolygon(
 }
 
 /**
- * 動くすべての頂点の位置。主な頂点は `previewOnGrid` に置き、一緒に動く頂点は、
- * 同じ量だけ動かす。辺に頂点を足すときは、予約した id だけ。地物全体の移動では空。
+ * 動くすべての頂点の位置。主な頂点は `previewOnGrid` に置き、一緒に動く頂点は同じ量だけ動かす。辺に
+ * 頂点を足すときは、予約した id だけを含める。地物全体の移動では空になる。
  */
 function movingPositionsFor(
   session: DragSession,

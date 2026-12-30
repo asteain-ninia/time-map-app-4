@@ -148,8 +148,8 @@ export function buildUnsharePlan(ctx: UnshareContext, intent: UnshareIntent): Un
   const state0 = createSharedVertexState(vertices, containersOf(features));
   const index0 = buildReverseIndex(state0);
 
-  // 持ち主が引いていて、2 つ以上の参照がある頂点だけを選ぶ。外すたびに書き換わるのは自分の
-  // 位置だけなので、参照は順に使える。
+  // 持ち主が参照していて、2 つ以上の参照がある頂点だけを選ぶ。解除するたびに書き換わるのは自身の
+  // 位置だけなので、参照は順に処理できる。
   const detach: { readonly vertexId: VertexId; readonly reference: ShapeReference }[] = [];
   for (const vid of orderedTargets(intent.vertexIds, index0)) {
     const refs = referencesOf(state0, vid, index0);
@@ -242,7 +242,7 @@ export interface UnsharePorts {
 }
 
 /**
- * 根を丸ごと入れ替えるコマンドと、その結果を作る。元の頂点はほかの地物が引いているので、
+ * 根を全体ごと入れ替えるコマンドと、その結果を作成する。元の頂点はほかの地物が参照しているため、
  * 消えるものは無い。
  */
 function buildUnshareCommand(

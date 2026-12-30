@@ -5,8 +5,8 @@ import type { EquirectangularMeta } from '../domain/basemap/preset';
 import type { VectorBaseMap } from '../domain/basemap/vector';
 
 /**
- * 描く先のキャンバスのうち、使うものだけの型。本物の `fillStyle` は色の文字列のほかも
- * 受け取るので、それに合わせてある。
+ * 描画先のキャンバスのうち、使う部分だけの型。実際の `fillStyle` は色の文字列以外も受け付けるので、
+ * それに合わせてある。
  */
 export interface VectorBakeTarget {
   /** 塗り色。CSS 色文字列。 */
@@ -47,8 +47,8 @@ export function prepareVectorBaseMap(
 }
 
 /**
- * SVG の座標から、描く先の画素の座標への変換。`viewBox` の全体が、経度 −180〜180、緯度
- * 90〜−90 に当たる。幅が 0 の範囲なら、何も変えない変換を返す。
+ * SVG の座標から、描く先の画素の座標への変換。`viewBox` の全体が、経度 −180〜180、緯度 90〜−90 に
+ * 当たる。幅が 0 の範囲なら、何も変えない変換を返す。
  */
 export function vectorBakeTransform(
   map: VectorBaseMap,

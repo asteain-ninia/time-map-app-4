@@ -281,7 +281,7 @@ function splitLeafWhereChildrenComeAndGo<P extends HistoriesHolder>(
   inScope: (entry: AnchorEntry) => boolean,
 ): P {
   const boundaries: TimePoint[] = [];
-  // 親が存在しない年でも子を数える。数えないと、親が現れる年を、子が増えた年と読んでしまう。
+  // 親が存在しない年でも子を数える。数えないと、親が現れる年を、子が増えた年とみなしてしまう。
   let hadChild = false;
   for (const t of candidates) {
     const hasChild = directChildrenAt(project, targetId, excludeId, t, calendar).hasDeclaredChild;
@@ -350,8 +350,8 @@ function staysDirectDomainOf(history: FeatureHistory, targetId: FeatureId): bool
 const NO_FEATURE_IDS: ReadonlySet<FeatureId> = new Set();
 
 /**
- * `targetId` の直轄領として使い回す系列。条件を満たす候補のうち、記録の並びで最初のもの。
- * いま移す地物（`moving`）と、使い回せない系列（{@link staysDirectDomainOf}）は飛ばす。
+ * `targetId` の直轄領として使い回す履歴。条件を満たす候補のうち、記録の並びで最初のもの。いま移す
+ * 地物（`moving`）と、使い回せない履歴（{@link staysDirectDomainOf}）は除く。
  */
 export function directDomainToReuse(
   histories: readonly FeatureHistory[],
@@ -430,27 +430,27 @@ export interface MaterializeOverTimeOptions {
    */
   readonly directDomainTemplate?: LeafFeature;
   /**
-   * 使い回す直轄領の id。`reuseExistingDirectDomain` より先に見る。所属変更の確定が、
-   * 編集の前から `targetId` の直轄領だったものを渡す。確定の途中の記録から探すと、いま移した、
-   * 別の上位領域の直轄領を選んでしまう。
+   * 使い回す直轄領の id。`reuseExistingDirectDomain` より優先して確認する。所属変更の確定が、編集の
+   * 前から `targetId` の直轄領だったものを渡す。確定の途中の記録から探すと、いま移した、別の
+   * 上位領域の直轄領を選んでしまう。
    */
   readonly reuseDirectDomainId?: FeatureId;
   /** この年より前に始まる歴史の錨には触らない。所属変更の確定が、確定の年を渡す。 */
   readonly notBefore?: TimePoint;
   /**
-   * この区間に重なる歴史の錨だけを作り替える。存続期間の編集が、新しく「下位領域を持つ
-   * 末端」になった区間を渡す。ほかの年に同じ形があっても、触らない。
+   * この区間に重なる歴史の錨だけを作り替える。存続期間の編集が、新しく「下位領域を持つ末端」
+   * になった区間を渡す。ほかの年に同じ形があっても、変更しない。
    */
   readonly within?: readonly TimeInterval[];
   /**
-   * 採番で避ける id を足す。所属変更の確定が、編集の前のすべての id を渡す。渡された記録だけを
-   * 避けると、同じ確定で消えた地物の id を、新しいものに付けることがある。
+   * 採番で避ける id を追加する。所属変更の確定が、編集の前のすべての id を渡す。渡された記録だけを
+   * 避けると、同じ確定で消えた地物の id を、新しい地物に付けることがある。
    */
   readonly avoidIds?: ReadonlySet<string>;
   /**
-   * 編集の前のすべての系列。使い回す直轄領の、新しい区間の名前・色などをここから取る。
-   * 追加の後始末は、先に直轄領を削って、覆い尽くされた年の記録を無くすので、削った後の記録からは
-   * 改名を読めない。
+   * 編集の前のすべての履歴。使い回す直轄領の、新しい区間の名前・色などをここから取る。追加の
+   * 後始末は、先に直轄領を削って、覆い尽くされた年の記録を無くすので、削った後の記録からは改名を
+   * 読み取れない。
    */
   readonly historiesBefore?: readonly FeatureHistory[];
   /**
@@ -459,9 +459,9 @@ export interface MaterializeOverTimeOptions {
    */
   readonly crossingsBefore?: readonly Vertex[];
   /**
-   * 新しく書く直轄領の区間のうち、`from` 以後に始まるものの名前（所属変更のダイアログで付けた
+   * 新しく作成する直轄領の区間のうち、`from` 以後に始まるものの名前（所属変更のダイアログで付けた
    * 名前）。既定の名前より優先する。区間の外の歴史の錨と、`from` より新しい年に改名した記録が
-   * 効いている区間は、その名前のまま。
+   * 効いている区間は、そのまま残す。
    */
   readonly directDomainName?: { readonly name: string; readonly from: TimePoint };
 }
@@ -478,8 +478,8 @@ export interface DirectDomainOverTimeFailure {
   readonly leaf: LeafFeature;
   readonly stage: 'resolve' | 'world-circling' | 'original' | 'children' | 'diff' | 'add-up' | 'build' | 'long-edge' | 'area-mismatch';
   /**
-   * その年に、面の頂点が別の面の辺の途中に乗っている所。断りの文で、原因と直し方を示すのに使う。
-   * それが原因になりうる段階で止まったときだけ探す（`stageMayComeFromMidEdge`）。
+   * その年に、面の頂点が別の面の辺の途中に乗っている所。断る際のメッセージで、原因と直し方を
+   * 示すのに使う。それが原因になりうる段階で止まったときだけ探す（`stageMayComeFromMidEdge`）。
    */
   readonly contact?: MidEdgeContact;
 }
@@ -741,8 +741,8 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   const promotionByKey = new Map<string, Feature>();
   for (const p of promotions) promotionByKey.set(`${p.historyIndex}:${p.entryIndex}`, p.promoted);
 
-  // 作り替えた歴史の錨は、末端を集約地物に差し替え、使わなくなった頂点を落とす。ほかの歴史の錨は、
-  // 同じオブジェクトのまま。
+  // 作り替えた歴史の錨は、末端を集約地物に差し替え、使わなくなった頂点を取り除く。ほかの
+  // 歴史の錨は、同じオブジェクトのまま。
   const histories: FeatureHistory[] = project.histories.map((history, hi) => {
     if (!promotions.some((p) => p.historyIndex === hi)) return history;
     const entries = history.series.entries.map((entry, ei) => {
@@ -766,7 +766,7 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   if (intervals.length > 0 || existingIndex >= 0) {
     // 直轄領は自分の系列（所属変更の作った地物と同じ）。作り替えた区間ごとに 1 本の錨。
     const sorted = [...intervals].sort((a, b) => compare(a.start, b.start, calendar));
-    // 作り替えたすべての区間を、古い系列から先に取り除く。古い区間の続きが、新しい区間の中に
+    // 作り替えたすべての区間を、古い履歴から先に取り除く。古い区間の続きが、新しい区間の中に
     // 残らないようにするため。
     const base: readonly AnchorEntry[] =
       existingIndex < 0 ? [] : cutSeries(histories[existingIndex]!.series, ddId, replaced, calendar).entries;
@@ -795,7 +795,7 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   const minted = new Set(mintedEarlier.map((v) => v.id));
   const synced = syncDirectDomainLooks(histories, [targetId], project.histories, calendar);
   // 下位領域の歴史の錨はほかの年にも続くので、ある年の交点が、別の年の直轄領の辺の途中に
-  // 来ることがある。そこにも入れる。
+  // 来ることがある。そこにも交点を追加する。
   const crossed = shareDirectDomainCrossings({ ...project, histories: synced }, ddId, minted, calendar);
   const settled = shareCornersOnBorder(crossed, ddId, targetId, calendar);
 

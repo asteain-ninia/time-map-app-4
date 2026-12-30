@@ -38,7 +38,7 @@ export type DraftLostHandler = (what: string, cause: DraftLossCause, time: TimeP
 export interface DraftTimeGateOptions<S> {
   readonly store: StoreApi<SessionStore<S>>;
   /**
-   * 確認が出ているか。答えるまで年は動かさない。描画のたびにも読み、右サイドバーの確認を待たせる
+   * 確認が出ているか。答えるまで年は動かさない。描画のたびにも参照し、右サイドバーの確認を待たせる
    * （`draftConfirmOpen`）。
    */
   readonly isBoardOpen: () => boolean;

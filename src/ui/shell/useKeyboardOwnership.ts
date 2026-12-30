@@ -297,16 +297,17 @@ export function useKeyboardOwnership({
   });
   const shortcutsSuspended = suspendsShortcuts(focusOwner);
   /** ツールが戻す点を持っているか。 */
-  // 戻す点が無い間は、取り消しとやり直しをアプリ全体へ通す。止めると、押しても何も起きない。結合と
-  // 所属変更には戻す点が無く、分割・輪郭・穴あけは自分で伝える（`onUndoPointChange`）。
+  // 戻す点が無い間は、取り消しとやり直しをアプリ全体の処理に渡す。ここで止めると、押しても何も
+  // 起きない。結合と所属変更には戻す点が無く、分割・輪郭・穴あけは自分で通知する
+  // （`onUndoPointChange`）。
   const toolHoldsUndoPoint =
     addDrawing ||
     surveyDrafting ||
     (knifeDrawing && knifeHasUndoPoint) ||
     (ringEditDrawing && ringHasUndoPoint) ||
     (drillDrawing && drillHasUndoPoint);
-  // 分割・穴あけの名前を入力する段階では、入力欄の外でも Ctrl+Z をアプリ全体へ通す。この段階には
-  // 戻す点が無いが、`toolHoldsUndoPoint` は点があると数えている。
+  // 分割・穴あけの名前を入力する段階では、入力欄の外でも Ctrl+Z をアプリ全体の処理に渡す。この
+  // 段階には戻す点が無いが、`toolHoldsUndoPoint` は点があると判定している。
   const knifeOrDrillNameStage =
     (knifeDrawing || drillDrawing) &&
     !toolPointUndoAvailable &&
@@ -330,7 +331,7 @@ export function useKeyboardOwnership({
   /** 止めている間に押したショートカットの理由を出す。出すかどうかは `shortcutRefusalOf` が決める。 */
   const onSuspendedShortcut = useCallback(
     (id: CommandId, stroke: ToolKeyStroke): void => {
-      // 止めているものによって、文を変える（確認は「答える」、パネルは「閉じる」、
+      // 操作を止めているものによって、表示する文を変える（確認は「答える」、パネルは「閉じる」、
       // ツールは「確定するかやめる」）。
       const refusal = shortcutRefusalOf(focusOwnerRef.current, id, stroke, draftingToolsRef.current);
       if (refusal === null) return;

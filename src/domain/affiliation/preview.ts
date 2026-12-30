@@ -1,7 +1,6 @@
 // 所属変更を確定する前に、直轄領が 1 つ増えるかと、その名前を求める。確定は
-// `buildAffiliationProposalForTargets` が行う。名前は、確定と同じ
-// {@link defaultDirectDomainName} で作る。ほかの年の直轄領を使い回すときは、その名前になる。
-// 文は画面の側が作る。
+// `buildAffiliationProposalForTargets` が行う。名前は、確定時と同じ {@link defaultDirectDomainName}
+// で作る。ほかの年の直轄領を使い回すときは、その名前になる。文言は画面側で作る。
 
 import { FEATURE_KIND, withChosenParentId, isAreaFeature, type Feature } from '../feature';
 import { existingFeatures } from '../hierarchy/existence';
@@ -53,7 +52,7 @@ export function aggregatesAbsentAfterMove(
   const after = standing(features.map((f) => (isAreaFeature(f) && moved.has(f.id) ? withChosenParentId(f, gainingId) : f)));
   const gone = features.filter((f) => f.kind === FEATURE_KIND.Aggregate && before.has(f.id) && !after.has(f.id));
   if (gone.length <= 1) return gone.map((f) => f.id);
-  // 下から順に並べる。編集の前の下位領域が、移す地物か、もう並べた上位領域だけになったものから
+  // 下から順に並べる。編集前の下位領域が、移す地物か、すでに並べた上位領域だけになったものから
   // 並べる。
   const out: FeatureId[] = [];
   const settled = new Set<FeatureId>(moved);
@@ -89,8 +88,8 @@ export interface DirectDomainPreview {
 }
 
 /**
- * 確定が使い回す、`ownerId` のほかの年の直轄領の、`at` からの名前。無ければ undefined で、
- * 確定は新しく作る。確定と同じ処理を、編集の前の記録 `histories` に当てる。
+ * 確定時に使い回す、`ownerId` のほかの年の直轄領の、`at` からの名前。無ければ undefined で、
+ * 確定時に新しく作る。確定時と同じ処理を、編集前の記録 `histories` に適用する。
  */
 export function reusedDirectDomainName(
   histories: readonly FeatureHistory[],
@@ -103,7 +102,7 @@ export function reusedDirectDomainName(
   if (history === undefined) return undefined;
   const record = reusedDirectDomainRecordAt(history, ownerId, at, calendar);
   if (record === undefined) return undefined;
-  // 利用者が名前を付けていない直轄領は、上位領域のその年の名前に合わせる。確定の最後の
+  // 利用者が名前を付けていない直轄領は、上位領域のその年の名前に合わせる。確定の最後に行う
   // `syncDirectDomainLooks` と同じ決まり。
   if (record.directDomainNamedByUser === true) return record.attributes.name;
   const ownerName = parentLookAt(histories, ownerId, at, calendar)?.name;

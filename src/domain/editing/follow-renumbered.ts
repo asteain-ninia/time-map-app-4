@@ -78,7 +78,7 @@ interface Holder { readonly id: VertexId; readonly face: LeafFeature; readonly w
 interface Entered { readonly body: Vertex; readonly since: TimePoint; readonly holders: readonly Holder[] }
 
 /**
- * 頂点 `to` に替えられない面か。前から別々の頂点だった角と、同じ輪がもう引いている頂点が
+ * 頂点 `to` に替えられない面か。前から別々の頂点だった角と、同じ輪がすでに参照している頂点が
  * 当てはまる。
  */
 const refuses = ({ id, face, was }: Holder, to: VertexId): boolean => (was.size > 0 && !was.has(to)) || collapsesOnRepoint(face, id, to);

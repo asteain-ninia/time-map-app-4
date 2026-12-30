@@ -143,8 +143,8 @@ export interface KnifeToolControllerProps<S> {
     | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>, resume: () => void) => void)
     | undefined;
   /**
-   * 分割の途中かを伝える。真の間、ホストは全体のショートカットを止める。止めないと、
-   * Ctrl+Z が二重に効き、Delete が対象の地物を消す。
+   * 分割の途中かどうかを通知する。true の間、ホストは全体のショートカットを無効にする。
+   * 無効にしないと、Ctrl+Z が二重に効き、Delete が対象の地物を削除してしまう。
    */
   readonly onDrawingChange?: ((drawing: boolean, target?: FeatureId) => void) | undefined;
   /**
@@ -169,7 +169,7 @@ export interface KnifeToolControllerProps<S> {
   /** 掴んでいた面がいまの年に居なくなり、手放したことを伝える口。 */
   readonly onTargetGone?: ((targetId: FeatureId) => void) | undefined;
   /**
-   * 名前と種別を、右サイドバーの「新規の姿」で入れてもらうための口。渡さないと入れる所が
+   * 名前と種別を右サイドバーの「新規の姿」で入力してもらうためのストア。渡さないと入力欄が
    * 無くなり、先へ進めない。
    */
   readonly addDraft?: AddDraftStore | undefined;
@@ -275,8 +275,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     liveActiveFeature,
   ]);
 
-  // 飛び地のある面と、外周が自分に接する面は、何度横切っても 2 つにしか分かれない。確定の前に言う。
-  // 判定は、分割と同じ `splitsIntoManyPieces` で行う。
+  // 飛び地のある面と、外周が自身に接する面は、何度横切っても 2 つにしか分かれない。そのことを
+  // 確定前に通知する。判定は分割と同じ `splitsIntoManyPieces` で行う。
   const targetIdForNotice = knifeState.phase === KNIFE_PHASE.Inactive || knifeState.phase === KNIFE_PHASE.SelectingTarget
     ? undefined : knifeState.targetId;
   const twoPiecesReason = useMemo((): string | null => {

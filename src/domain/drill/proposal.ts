@@ -192,8 +192,8 @@ export interface AssembleDrillInput {
 export function assembleDrillProposal(input: AssembleDrillInput): DrillEditProposal | undefined {
   const { target, store, geometry, newProperties, ids } = input;
 
-  // 2 つの形を 1 つの頂点の表から組む。元の地物を先に組み、穴に触れない外周の頂点を元の
-  // id のままにする。
+  // 2 つの形を 1 つの頂点の表から組み立てる。元の地物を先に組み立て、穴に触れない外周の頂点を元の
+  // ID のままにする。
   const groups = groupVerticesByKey(target, store.byId);
   const onWorld = 'world' in geometry;
   const newPoints = 'world' in geometry ? pointsOf(geometry.world.newRegion) : geometry.newRegion.flat(2);
@@ -263,8 +263,8 @@ function touchedIds(
 }
 
 /**
- * 穴あけの編集案を、確定の手続きに渡す形に直す。編集案の全体を 1 つの値として渡すので、
- * 1 回で元に戻せる。`anchorTime` は編集する時点。
+ * 穴あけの編集案を、確定処理に渡す形式に変換する。編集案の全体を 1 つの値として渡すので、1 回で元に
+ * 戻せる。`anchorTime` は編集する時点。
  */
 export function toEditProposal(
   proposal: DrillEditProposal,

@@ -89,8 +89,8 @@ export const SHAPE_REJECT = {
    */
   NoArea: 'no-area',
   /**
-   * 1 本の辺で、経度 180 度以上を渡っている。保存の形式は、隣り合う頂点を短いほうでつなぐので、
-   * このまま保存すると、開いたときに別の形になる。途中に点を足せば保存できる。
+   * 1 本の辺で、経度 180 度以上をまたいでいる。保存形式では隣り合う頂点を短いほうでつなぐため、
+   * このまま保存すると開いたときに別の形になる。途中に点を足せば保存できる。
    */
   LongEdge: 'long-edge',
   RepeatedSharedLineVertex: 'repeated-shared-line-vertex',
@@ -178,8 +178,8 @@ export function confirmShape(session: AddSession): ConfirmResult {
         rejection: problem === POLE_CORNER_PROBLEM.LongEdge ? { kind: problem, longEdgeCount: 1 } : { kind: problem },
       };
     }
-    // 自己交差の判定は一直線の並びも「交差」と答えるので、先に面積が無いかを見る。
-    // 格子の上にあるかは、吸着した点は保存されている座標で、輪の計測は連続した経度で行う。
+    // 自己交差の判定は一直線の並びも「交差」と判定するので、先に面積が無いかを見る。格子の
+    // 上にあるかの判定では吸着した点に保存されている座標を使い、輪の計測は連続した経度で行う。
     const saved = vertices.map((v) => v.sharedVertexCoordinate ?? v.coordinate);
     if (ringHasNoArea(saved, ring)) {
       return {

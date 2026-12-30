@@ -147,7 +147,7 @@ export interface RingEditToolControllerProps<S> {
    */
   readonly onModalChange?: ((open: boolean) => void) | undefined;
   /**
-   * 輪を消す前の確認が、開いた・閉じたことを伝える。`onModalChange` と同じ口にすると、
+   * 輪を消す前の確認が、開いた・閉じたことを伝える。`onModalChange` と同じコールバックにすると、
    * 片方が閉じたときに、もう片方の印まで消える。
    */
   readonly onImpactModalChange?: ((open: boolean) => void) | undefined;
@@ -508,8 +508,8 @@ export function RingEditToolController<S>(
       onSnapPopoverOpenChange,
     ],
   );
-  // 吸着の予告。断られた理由があれば、それを先に出す。この輪で使った頂点に吸着するときは、
-  // 押すと断られることを先に言う。
+  // 吸着の予告。断られた理由があれば、それを先に出す。この輪で使った頂点に吸着するときは、押すと
+  // 断られることを先に示す。
   const featureNameOf = props.featureNameOf;
   const previewSnap = ring.draft?.previewSnap ?? null;
   const previewSnapUsed =

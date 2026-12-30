@@ -449,9 +449,9 @@ export type IntervalProcessStart =
 
 export interface LiveIntervalBinding {
   /**
-   * 操作を順に当てて、取り消し 1 回分の案にする。どれか 1 つでも断られれば、全体を断る。
-   * `edited` は、いまの記録に同じ操作を当てた結果が、もうあるときに渡す。大きな地図では、
-   * 1 回に約 0.1 秒かかる。
+   * 操作を順に適用して、取り消し 1 回分の案にする。どれか 1 つでも拒否されれば、全体を拒否する。
+   * `edited` は、いまの記録に同じ操作を適用した結果がすでにあるときに渡す。大きな地図では、1 回に約
+   * 0.1 秒かかる。
    */
   readonly prepare: (steps: readonly RecordEditStep[], edited?: ReturnType<typeof editRecordSteps>) => IntervalPreparation;
   /** 組み立てた提案を、画面へ譲りながら確定の手続きに掛ける。画面からの確定はこれで進む。 */
@@ -888,8 +888,8 @@ function startMoveShapeAt(
 }
 
 /**
- * 断りの文。座標の食い違いなら、どの地物のどの年かを言う。ほかは `editRejectionMessage` と同じ
- * 文。`base` は編集の前の記録。
+ * 拒否メッセージ。座標の食い違いなら、どの地物のどの年かを示す。ほかは `editRejectionMessage` と
+ * 同じ文。`base` は編集前の記録。
  */
 function intervalRejectionText(
   rejected: RejectedResult,

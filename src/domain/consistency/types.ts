@@ -54,9 +54,9 @@ export interface Conflict {
   readonly kind: ConflictKind;
   readonly time: ConflictTime;
   /**
-   * 削る年（古い順）。形の編集の検出だけが入れる。新しい年にだけ重なる組は、編集した年に片方が
-   * 存在せず、その年では削れない。無ければ、確定する年で削る。同じ組が続く年は、どちらかの形が
-   * 変わる年だけが入る。
+   * 削る年（古い順）。形の編集の検出時だけ設定される。より新しい年にだけ重なる組は、編集した年に
+   * 片方が存在せず、その年では削れない。設定されていなければ、確定する年で削る。同じ組が続く年は、
+   * どちらかの形が変わる年だけが入る。
    */
   readonly slices?: readonly TimePoint[];
   readonly a: ConflictParticipant;
@@ -65,7 +65,7 @@ export interface Conflict {
   readonly overlap: GeoMultiPolygon;
   /**
    * どの年でも、重なりが座標の目盛りより細い断片だけか（`spatial/overlap.ts` の
-   * `OverlapPair.belowGrid`）。上限まで削って残ったのがこれだけなら、確定を断らない。
+   * `OverlapPair.belowGrid`）。上限まで削って残ったのがこれだけなら、確定を拒否しない。
    */
   readonly belowGrid?: true;
 }
@@ -115,9 +115,9 @@ export interface CommittedResult<S> {
 }
 
 /**
- * 重なりがあり、確定を止めている。`trialState` は、重なりを見つけたときの試しの状態で、
- * 削った後ならその形が入る。画面は、重なりの図をここから描く。確定済みの状態から描くと、
- * 削る前の形が出る。
+ * 重なりがあり、確定を止めている状態。`trialState` は、重なりを見つけたときの仮の状態で、削った
+ * 後ならその形が入る。画面は、重なりの図をここから描く。確定済みの状態から描くと、削る前の形が
+ * 表示される。
  */
 export interface ConflictsPendingResult<S = unknown> {
   readonly status: typeof PROCESS_STATUS.ConflictsPending;
@@ -138,8 +138,8 @@ export interface RejectedResult {
 export const UNTRIMMABLE_CONFLICT_KIND = 'untrimmable-conflict';
 
 /**
- * 削った形が作れなかったときの {@link RejectedResult.detail}。多くは、削る側が全部覆われて何も
- * 残らないとき。画面が地物の名前を出すのに使う。
+ * 削った形が作れなかったときの {@link RejectedResult.detail}。多くは、削る側がすべて覆われて何も
+ * 残らないときである。画面が地物の名前を表示するのに使う。
  */
 export interface UntrimmableConflict {
   readonly kind: typeof UNTRIMMABLE_CONFLICT_KIND;
@@ -190,9 +190,9 @@ export interface ConsistencyPorts<S, Snapshot> {
   readonly checkConstraints: (resultState: S) => readonly unknown[];
 
   /**
-   * 確定する形にだけ掛ける検査（自己交差・長さ 0 の辺）。重なりを削れば消えることがあるので、
-   * 解決を選ぶ前には掛けない。先に断ると、利用者が解決を選べない。`trialState` は編集案を当てた
-   * 直後の状態で、削ってから生じた違反だけを見るために使う。
+   * 確定する形にだけ行う検査（自己交差・長さ 0 の辺）。重なりを削れば消えることがあるので、解決を
+   * 選ぶ前には行わない。先に拒否すると、利用者が解決を選べない。`trialState` は編集案を適用した
+   * 直後の状態で、削ってから生じた違反だけを確認するために使う。
    */
   readonly checkBeforeCommit?: (finalState: S, trialState: S) => readonly unknown[];
 
