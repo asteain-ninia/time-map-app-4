@@ -171,7 +171,7 @@ describe('対象の名前を引く', () => {
     };
     const before = { ...current, histories: [...current.histories, unchanged] };
     const after = { ...current, histories: [...project(['a', '北ケナ州']).histories, unchanged] };
-    // 年の断面を温め、ここでは名前を選ぶ関門の走査だけを数える。
+    // 年の断面を先に用意し、ここでは名前を選ぶ判定の走査だけを数える。
     featureByIdAt(before, Y0, A);
     featureByIdAt(after, Y0, A);
     reads = 0;

@@ -1,5 +1,6 @@
 // 一覧の行（右サイドバーの歴史の錨・一覧の通史）から、その年へ移る。範囲の外なら、動かさずに理由を
-// 言う（{@link outOfRangeMessageFor}）。`setCurrentTime` をそのまま呼ぶと、黙って端の年へ移る。
+// 表示する（{@link outOfRangeMessageFor}）。`setCurrentTime` をそのまま呼ぶと、通知せずに端の年へ
+// 移る。
 
 import { useCallback, useRef } from 'react';
 import type { StoreApi } from 'zustand/vanilla';

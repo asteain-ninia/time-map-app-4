@@ -84,8 +84,8 @@ export function planMergeEndWithChildren(
   // 結果地物の終わりの年に終わる下位領域と、それより古い年に終わる下位領域。
   const atResultEnd: EndingChild[] = [];
   const sooner: EndingChild[] = [];
-  // 直轄領になる土地ごとの、結果地物の終わりの後に一緒に終わったままの期間。終わりの直前まで
-  // 続かない土地は null。
+  // 直轄領になる土地ごとの、結果地物の終了後も一緒に終わったままでいる期間。終了直前まで続かない
+  // 土地は null。
   const lands: (TimeInterval | null)[] = [];
   let markable = true;
   for (const { featureId: fromId, gone } of later.fates) {
@@ -119,8 +119,8 @@ export function planMergeEndWithChildren(
 }
 
 /**
- * 計画の下位領域の、一緒に終わったままの期間の記録を切る。さらに下位領域を持つものの終わりには、
- * 下位領域ごと終わる印を付ける。付けないと、その下の地物が最上位に残る。
+ * 計画にある下位領域について、一緒に終わったままの期間の記録を切る。さらに下位領域を持つものの
+ * 終わりには、下位領域ごと終わる印を付ける。付けないと、その下の地物が最上位に残る。
  */
 export function endWrittenChildren(
   histories: readonly FeatureHistory[], { written }: MergeEndWithChildren, calendar: Calendar,

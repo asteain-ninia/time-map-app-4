@@ -123,7 +123,7 @@ export const TIME_CHANGE_SOURCE = {
   NumericJump: 'numericJump',
   AnchorSync: 'anchorSync',
   Playback: 'playback',
-  /** 設定で表示年の範囲が変わり、現在の年が補正された。関門には知らせるだけで、止められない。 */
+  /** 設定で表示年の範囲が変わり、現在の年が補正されたことを表す。確認処理には通知するだけで、変更は止められない。 */
   RangeClamp: 'rangeClamp',
 } as const;
 
@@ -137,7 +137,7 @@ export type TimeChangeSource =
  */
 export type MoveTime = (time: TimePoint, source: TimeChangeSource, andThen?: () => void) => void;
 
-/** 設定の変更の知らせ。購読側は変わったキーと適用範囲を見て、自分に関係するものだけを反映する。 */
+/** 設定変更の通知。購読側は変わったキーと適用範囲を見て、自分に関係するものだけを反映する。 */
 export interface SettingsChange {
   readonly scope: SettingsScope;
   readonly key: ProjectSettingKey | AppSettingKey;
@@ -156,7 +156,7 @@ export type TimeChangeGate = (
 
 /** 破棄を承認したときだけ、捨てた内容を続きへ渡せる。 */
 /**
- * 承認だけを先に取る入口は、後の確認まで描きかけを保持する。approvedDiscard はその描きかけの
+ * 承認だけを先に取る処理は、後の確認まで描きかけを保持する。approvedDiscard はその描きかけの
  * 同一性を確認した呼び出し元が、最終確定時に一度だけ呼ぶ。
  */
 export type DraftContinuation = (discardedDraft?: string, approvedDiscard?: () => void) => void;
@@ -256,7 +256,7 @@ export interface SessionStoreState<S> {
    */
   readonly documentLoadActive: boolean;
   /**
-   * プロジェクトを読み込んだ／新規にした回数。変わったら一覧のスクロールを先頭へ戻す
+   * プロジェクトを読み込んだ、または新規作成した回数。変わったら一覧のスクロールを先頭へ戻す
    * （スクロール位置は画面側が持つので、読み込みでは消えない）。
    */
   readonly projectLoadNonce: number;
@@ -280,8 +280,8 @@ export interface SessionStoreActions<S> {
   /** 保存・購読の対象ではない、この編集セッションの共有解除メモ。 */
   getUnshareSuppression(): ReturnType<typeof createUnshareSuppression>;
   /**
-   * ルート状態を差し替え、結果から選択を決め直す。次に操作する対象（結合の結果など）は、
-   * 知っている呼び出し側が `preference` で渡す。
+   * ルート状態を差し替え、結果から選択を決め直す。次に操作する対象（結合の結果など）が分かっている
+   * 場合は、呼び出し側が `preference` で渡す。
    */
   applyCommandResult(
     nextDomain: S,
@@ -333,15 +333,15 @@ export interface SessionStoreActions<S> {
   setActiveTool(tool: ToolId | null, preserveSelection?: SelectionState, source?: 'toolbar'): void;
 
   /**
-   * `andThen` は「年を変更してから実行する」後続処理。年の変更後（同じ年ならそのまま）に実行さ
-   * れる。差し止め判定に止められた場合は実行されず、判定側で預かって［破棄する］の操作と同時に
-   * 実行する。呼び出し側は**後続処理をこの関数の外に書かない**（年の変更だけ止まって後続処理だけ
-   * が実行されてしまう）。
+   * `andThen` は「年を変更してから実行する」後続処理。年の変更後（同じ年ならそのまま）に
+   * 実行される。差し止め判定に止められた場合は実行されず、判定側で保持して［破棄する］の操作と
+   * 同時に実行する。呼び出し側は**後続処理をこの関数の外に書かない**（年の変更だけ止まって
+   * 後続処理だけが実行されてしまう）。
    */
   setCurrentTime(time: TimePoint, source: TimeChangeSource, andThen?: () => void): void;
   /**
-   * 年の変更を差し止める関門を足す。真を返すと変更は無かったことになり、選択の見直しもしない。
-   * 同じ年への書き込みは止めない。戻り値は外す関数。
+   * 年の変更を差し止める確認処理を追加する。真を返すと変更は無かったことになり、選択の
+   * 見直しもしない。同じ年への書き込みは止めない。戻り値は確認処理を解除する関数。
    */
   addTimeChangeGate(gate: TimeChangeGate): () => void;
   /**
@@ -350,7 +350,7 @@ export interface SessionStoreActions<S> {
    * 実行する。先に変更してから戻す方式では、選択まで戻しきれない。
    */
   runAfterDraftSettled(proceed: DraftContinuation, retainTool?: boolean, reason?: DraftGateReason, approvalOnly?: boolean): void;
-  /** {@link runAfterDraftSettled} の関門を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
+  /** {@link runAfterDraftSettled} の確認処理を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
   addDraftGate(gate: DraftGate): () => void;
   /**
    * ツールの「描きかけを捨てますか」の確認が開いているか（更新するのは `shell/useDraftTimeGate`）。右
@@ -362,7 +362,7 @@ export interface SessionStoreActions<S> {
   /** 読み込みの始まりと終わりを知らせる（持ち主は `FileOpsController`）。 */
   setDocumentLoadActive(active: boolean): void;
   /**
-   * 文書を変える処理が必ず通る関門。読み込み中なら、断ったことを知らせて真を返す（呼ぶ側は
+   * 文書を変える処理が必ず通る停止判定。読み込み中なら、断ったことを知らせて真を返す（呼ぶ側は
    * 何もせず帰る）。履歴はストアの外にあるので、履歴を進める前に `recordCommand` も呼ぶ。
    */
   refuseEditDuringLoad(): boolean;
@@ -407,7 +407,7 @@ export interface SessionStoreActions<S> {
   surveyClear(): void;
   /**
    * 確定した線を 1 本だけ消す。測っている途中の始点には触らない。無い id なら何もしない（同じ
-   * 参照のまま）。消した線は `survey.removed` に覚え、{@link surveyRestoreRemovedLine} で戻せる。
+   * 参照のまま）。消した線は `survey.removed` に記録し、{@link surveyRestoreRemovedLine} で戻せる。
    */
   surveyRemoveLine(lineId: number): void;
   /** 直前に消した線を元の位置へ戻す。戻したら真。 */
@@ -529,8 +529,8 @@ function selectionAcrossToolSwitch(selection: SelectionState): SelectionState {
 }
 
 /**
- * 頂点を表示しないツールの間は、頂点の選択を持たない。見えない頂点が選ばれていると、Delete
- * がそれを消してしまう。ストアのすべての書き込みの出口で通すので、経路によらず成り立つ。
+ * 頂点を表示しないツールの間は、頂点の選択を持たない。見えない頂点が選ばれていると、Deleteがそれを
+ * 消してしまう。ストアのすべての書き込み処理で適用するため、経路によらず成り立つ。
  */
 function keepVertexRule<T extends Partial<SelectionPatch> & { readonly activeTool?: ToolId | null }>(
   state: { readonly selection: SelectionState; readonly activeTool: ToolId | null },
@@ -626,9 +626,9 @@ function existenceAtTime(
 }
 
 /**
- * プロジェクト設定から、時間軸の範囲・範囲に収めた年・見直した選択を導く。
- * 範囲を導くのはここだけである。呼び出し側は設定と同じ書き込みで反映する。最小 < 最大は呼ぶ側が
- * 確かめておく。逆転していたら例外を投げる。
+ * プロジェクト設定から、時間軸の範囲・範囲に収めた年・見直した選択を導く。範囲を
+ * 導くのはここだけである。呼び出し側は設定と同じ書き込みで反映する。最小 < 最大は呼び出し側が
+ * 確認しておく。逆転していたら例外を投げる。
  */
 interface TimelineDerivation extends SelectionPatch {
   readonly timelineMin: TimePoint;
@@ -694,8 +694,8 @@ export interface CreateSessionStoreOptions<S> {
    */
   readonly domainEquals?: (a: S, b: S) => boolean;
   /**
-   * 今の表示で頂点を所有する地物の引き口。表示を変える入力（深さ・フォーカス・年・ルート状態）が
-   * 変わるたびに、頂点の選択を見直すのに使う。省くと見直さない。
+   * 今の表示で頂点を所有する地物を取得する関数。表示を変える入力（深さ・フォーカス・年・ルート
+   * 状態）が変わるたびに、頂点の選択を見直すのに使う。省くと見直さない。
    */
   readonly grabbability?: DisplayGrabbabilityResolver;
   /**
@@ -741,14 +741,14 @@ export function createSessionStore<S>(
   const liveFeatureIds = options.liveFeatureIds;
   const readDomainProjectSettings = options.readDomainProjectSettings;
   const calendar = options.calendar ?? getCalendar('gregorian');
-  // 年の変更を差し止める関門。
+  // 年の変更を差し止める確認処理。
   const timeChangeGates = new Set<TimeChangeGate>();
-  // ツールを切り替える前に、描きかけをどうするか聞く関門。
+  // ツールを切り替える前に、描きかけをどうするか確かめる確認処理。
   const draftGates = new Set<DraftGate>();
   const unshareSuppression = createUnshareSuppression();
   // 読み込み中に操作を断ったことを聞く口。
   const loadRefusalListeners = new Set<() => void>();
-  // `setCurrentTime` が関門を通したあとの書き込み中（出口でもう一度知らせないため）。
+  // `setCurrentTime` が確認処理を通したあとの書き込み中（出口でもう一度知らせないため）。
   let committingTimeMove = false;
   const domainEquals = options.domainEquals ?? Object.is;
   const init = options.initial ?? {};
@@ -773,7 +773,7 @@ export function createSessionStore<S>(
   let savedProjectSettings: ProjectSettings | null = null;
 
   // 最後の保存から、背景地図の画像のバイト列が変わったか。バイト列はルート状態の外にあり、
-  // `domainEquals` では分からない。保存・読み込み・新規で下ろす。取り消し・やり直しでは下ろさない
+  // `domainEquals` では分からない。保存・読み込み・新規で解除する。取り消し・やり直しでは解除しない
   // （保存するまでファイルと違う）。
   let baseMapBytesDirtySinceSave = false;
 
@@ -802,7 +802,7 @@ export function createSessionStore<S>(
   return createStore<SessionStore<S>>((rawSet, get) => {
     // このストアの書き込みはすべてここを通る（{@link keepVertexRule}）。
     const set = (patch: Partial<SessionStore<S>>): void => {
-      // 表示年の範囲の補正など、`setCurrentTime` を通らずに年が動いたことも関門へ知らせる。
+      // 表示年の範囲の補正など、`setCurrentTime` を通らずに年が動いたことも確認処理へ知らせる。
       // 読み込み・新規は `useDraftSwitchGuard` が別に扱う。
       if (
         !committingTimeMove &&
@@ -1118,8 +1118,8 @@ export function createSessionStore<S>(
       // 年は範囲に収めてから書き込み、同じ年で選択を見直す。範囲の外の年では何も描かれない。
       const { selection, timelineMin, timelineMax, currentTime } = get();
       const clamped = clampToRange(time, timelineMin, timelineMax, calendar);
-      // 選択の見直しより前に関門へ聞く。先に選択が外れると、差し止めても元へ戻せない。同じ年への
-      // 要求も関門へ渡す（確認の途中で行き先を元の年へ戻す要求を、関門が知るため）。
+      // 選択の見直しより前に確認処理へ問い合わせる。先に選択が外れると、差し止めても元へ戻せない。同じ年への
+      // 要求も確認処理へ渡す（確認の途中で行き先を元の年へ戻す要求を、確認処理に伝えるため）。
       for (const gate of timeChangeGates) {
         if (gate(clamped, source, andThen)) return;
       }
@@ -1209,8 +1209,8 @@ export function createSessionStore<S>(
       set({ centerLon });
     },
 
-    // 値が変わらなければ書き込まない。表示の計算の使い回しと再描画が `displayControl`の参照で
-    // 判定するので、スライダーを動かす間、同じ深さで何度も描き直してしまう。
+    // 値が変わらなければ書き込まない。表示の計算結果の再利用と再描画の要否を `displayControl` の
+    // 参照で判定するため、スライダーを動かす間、同じ深さで何度も描き直してしまう。
     setGlobalDepth(depth) {
       const dc = get().displayControl;
       if (dc.globalDepth === depth) return;
@@ -1603,8 +1603,8 @@ export function createSessionStore<S>(
     markProjectWritten(written) {
       savedDomain = written.domain;
       savedProjectSettings = written.projectSettings;
-      // 背景地図のバイト列の記録は下ろさない（書いている間に差し替えられたかは、
-      // ここからは分からない）。
+      // 背景地図のバイト列の記録は解除しない（書いている間に差し替えられたかは、ここからは
+      // 分からない）。
       const clean =
         domainEquals(get().domain, written.domain) &&
         settingsMatchSaved() &&

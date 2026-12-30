@@ -1,5 +1,5 @@
 // コマンドの id と登録先。メニュー・ツールバー・ショートカットは、すべてコマンドを通して動く。
-// 登録されていないコマンドは押せない。
+// 登録されていないコマンドは実行できない。
 
 export const COMMAND_ID = {
   FileNew: 'file.new',
@@ -87,8 +87,8 @@ export interface CommandHandler {
   /** いま実行できるか。省略すると、登録されていれば実行できる。 */
   readonly canRun?: () => boolean;
   /**
-   * 断ったときに呼ばれる。ショートカットには押せない見た目が無いので、理由を知らせるために使う。
-   * 可否はここでは決めない。
+   * 実行を拒否したときに呼ばれる。ショートカットには無効状態の表示が無いため、理由を知らせるために
+   * 使う。可否はここでは判断しない。
    */
   readonly onRefused?: (reason: CommandRefusal) => void;
 }
@@ -99,8 +99,8 @@ export class CommandRegistry {
   private dispatchGate: ((id: CommandId) => boolean) | null = null;
 
   /**
-   * 実行の直前に通す関門を登録する（真を返すと実行しない）。読み込み中に編集を断るのに使う。
-   * 断った理由は関門の側が出す。戻り値で外す。
+   * 実行の直前に行う検査を登録する（真を返すと実行しない）。読み込み中に編集を拒否するために使う。
+   * 拒否の理由は検査側が表示する。戻り値の関数で登録を解除する。
    */
   setDispatchGate(gate: (id: CommandId) => boolean): () => void {
     this.dispatchGate = gate;
@@ -145,8 +145,8 @@ export class CommandRegistry {
   }
 
   /**
-   * 断ったことをコマンドの持ち主へ伝える。ショートカットは `dispatch`の前に
-   * 断られることがあるので、別の口にしている。
+   * 断ったことをコマンドの持ち主へ伝える。ショートカットは `dispatch` の前に
+   * 断られることがあるので、別の経路にしている。
    */
   reportRefusal(id: CommandId, reason: CommandRefusal): void {
     this.handlers.get(id)?.onRefused?.(reason);

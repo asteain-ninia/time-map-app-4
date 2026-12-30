@@ -1670,7 +1670,7 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     // 「『元に戻す』はいま使えません。確認に答えてから、もう一度押してください。」と言う。
     // 画面が嘘をつくうえ、［続ける］を選んでも減った点は戻らなかった。
     //
-    // **わざと壊すなら**: `confirmBlocksToolKey` の関門を keydown の入口から外す。
+    // **わざと壊すなら**: `confirmBlocksToolKey` の確認を keydown の入口から外す。
     mountApp();
     drawCompletableFace();
     act(() => fireEvent.click(screen.getByTestId('tool-edit.knife')));

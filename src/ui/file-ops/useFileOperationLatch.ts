@@ -42,8 +42,8 @@ export function useFileOperationLatch(
           store.getState().setDocumentLoadActive(false);
           onLoadActivityRef.current?.(false);
         }
-        // 確定しなかった読み込みの画像などを、必ずここで捨てる。確定していれば、
-        // もう空になっている。
+        // 確定しなかった読み込みの画像などを、必ずここで破棄する。確定していれば、すでに
+        // 空になっている。
         discardPendingAssets();
       }
     },

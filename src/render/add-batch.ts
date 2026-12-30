@@ -74,7 +74,7 @@ function drawableCircling(session: AddSession): CirclingRing | null {
 
 /**
  * 世界を一周する輪郭の海岸線。閉じる辺を含めた 1 周を破線で描く。両端は 360 度離れているので、
- * 周回の写しと続いて見える。
+ * 周回の複製と続いて見える。
  */
 export function circlingCoastPrimitive(
   ring: CirclingRing,
@@ -155,9 +155,9 @@ function draftFillPrimitives(session: AddSession, { withCursor }: DraftOutline, 
 }
 
 /**
- * 1 辺で経度 180 度以上を渡る辺を、赤く描き直す（技術方針 §6.8）。判定は、確定のときと同じ
- * {@link longEdgeStartIndexes}。見るのは、置いた頂点と、面なら閉じる辺。カーソルへの辺は
- * {@link previewPrimitives} が見る。
+ * 経度 180 度以上をまたぐ辺を赤く描き直す（技術方針 §6.8）。判定には確定時と同じ
+ * {@link longEdgeStartIndexes} を使う。対象は置いた頂点と、面の場合は閉じる辺。カーソルへの辺は
+ * {@link previewPrimitives} が判定する。
  */
 function longEdgePrimitives(
   session: AddSession,
@@ -244,8 +244,8 @@ export function buildAddPrimitives(
       ? [...placedEdgePrimitives(outline, style, style.edgeStroke), ...closingPrimitives(session, outline, style)]
       : [circlingCoastPrimitive(circling, style)]),
     ...previewPrimitives(session, outline, style),
-    // 半周以上を渡る辺は、上から赤で描き直す。一周する輪郭の半周以上の辺は、確定のときに点を足して
-    // 割るので描かない。
+    // 半周以上をまたぐ辺は、上から赤で描き直す。一周する輪郭の半周以上の辺は、確定時に点を足して
+    // 分割するため描かない。
     ...(circling === null ? longEdgePrimitives(session, outline, style) : []),
     ...markerPrimitives(outline, style, style.markerFill),
     // 吸着の予告は最前面に描き、置かれる場所を隠さないようにする。

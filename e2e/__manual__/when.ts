@@ -1,4 +1,5 @@
-// 見本の操作と検査で使う歴上点。年だけの所は数のまま書き、月までの所は `timePointYearMonth`、月日のある所は `timePointYearMonthDay` で書く。
+// 見本の操作と検査で使う時点。年だけの場合は数のまま書き、月までの場合は `timePointYearMonth`、月日のある場合は
+// `timePointYearMonthDay` で書く。
 
 import { timePointYear, type TimePoint } from '../../src/domain/time/time-point';
 import { RAIL_STRINGS } from '../../src/ui/timeline/rail-strings';

@@ -50,8 +50,8 @@ function failed(reason: ShapeResolutionFailure): ShapeResolution {
 }
 
 /**
- * 輪の頂点を座標に直す。頂点が 1 つでも見つからないか、世界を一周する輪なら undefined。
- * 一周する輪は `world-ring/recorded-shape.ts` の `resolveWorldArea` が読む。
+ * 輪の頂点を座標に直す。頂点が 1 つでも見つからないか、世界を一周する輪なら undefined。一周する輪は
+ * `world-ring/recorded-shape.ts` の `resolveWorldArea` が処理する。
  */
 function resolveRingCoords(ring: Ring, store: VertexStore): GeoRing | undefined {
   if (ring.circlingSide !== undefined) return undefined;
@@ -247,7 +247,7 @@ export function unionPairAcrossSeam(a: GeoMultiPolygon, b: GeoMultiPolygon): Boo
   const ref = referenceLonForPair(a, b);
   const result = settledUnion(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
   if (result.status === BOOLEAN_OP_STATUS.Rejected) return result;
-  // 長い辺を刻む。集合演算は一直線上の点を消すので、広い面では経度 180 度以上の辺ができ、
+  // 長い辺を細分する。集合演算は一直線上の点を消すので、広い面では経度 180 度以上の辺ができ、
   // 次にそろえるときや描くときに別の形になる。
   return { status: BOOLEAN_OP_STATUS.Ok, result: subdivideLongEdges(result.result) };
 }

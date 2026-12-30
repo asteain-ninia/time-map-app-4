@@ -24,13 +24,14 @@ export interface DismissableOptions {
 }
 
 export function useDismissable(options: DismissableOptions): void {
-  // 最新の値は ref から読む。依存に入れると、呼び出し側が新しい関数を渡すたびに後片付けが走り、
-  // 開いているのに false が流れる。
+  // 最新の値は ref から読む。依存配列に入れると、呼び出し側が新しい関数を渡すたびにクリーンアップ
+  // 処理が実行され、開いている状態なのに false が通知される。
   const latest = useRef(options);
   latest.current = options;
   const { open, closeKey } = options;
 
-  // 部品が消えるときも、閉じたと知らせる。知らせないと、キーボードがパネルに取られたままになる。
+  // 部品が消えるときも、閉じたと通知する。通知しないと、キーボード操作がパネルに
+  // 奪われたままになる。
   useEffect(() => {
     latest.current.onOpenChange?.(open);
   }, [open]);

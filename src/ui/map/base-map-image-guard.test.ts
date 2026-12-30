@@ -126,7 +126,7 @@ describe('checkBaseMapImageBytes (S7 decode-bomb guard)', () => {
     });
   });
 
-  it('第247 G2: 元画像の関門を通った10000×10000は補正後だけが上限外',()=>{
+  it('第247 G2: 元画像の読み込み時の検査を通った10000×10000は補正後だけが上限外',()=>{
     const original=checkBaseMapImageBytes(pngBytes(10000,10000));
     expect(original.ok).toBe(true);
     if(!original.ok) return;

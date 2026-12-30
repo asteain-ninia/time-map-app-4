@@ -37,8 +37,8 @@ export interface RailControlsProps {
   /** 月日の検証に使う暦。 */
   readonly calendar: Calendar;
   /**
-   * 年を動かす。断られたら理由を返す。`onMoved` は、年が変わったときだけ動く。下書きの確認で
-   * 止まったら、［破棄する］で年が変わったときに動く。
+   * 年を移動する。拒否されたら理由を返す。`onMoved` は、年が変わったときだけ呼ばれる。下書きの
+   * 確認で止まったら、［破棄する］で年が変わったときに呼ばれる。
    */
   readonly onJumpTime: (point: TimePoint, onMoved: () => void) => string | null;
   /** 入れた文字が読めないときの文。欄の下に出す場所が無いので、状態行に出す。 */

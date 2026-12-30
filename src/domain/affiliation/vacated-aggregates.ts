@@ -1,5 +1,5 @@
-// 確定で、どの年にも存在しなくなった上位領域と直轄領の記録を消す。所属変更・合体・存続期間の編集の
-// 中と、どのツールでも確定の直前に使う。
+// 確定時に、どの年にも存在しなくなった上位領域と直轄領の記録を削除する。所属変更・合体・存続期間の
+// 編集の処理内と、各ツールで確定する直前に使う。
 
 import { FEATURE_KIND, isDirectDomainLeaf } from '../feature';
 import {
@@ -32,9 +32,9 @@ export function withAncestors(index: ExistenceIndex, ids: Iterable<FeatureId>): 
 }
 
 /**
- * 確定の前 `before` と後 `after` を比べ、書き換えた地物とその上のうち、
- * どの年にも存在しなくなったものの記録を {@link dropVacatedAggregates} で消し、それを指す所属を
- * 外す。もう一度当てても、結果は変わらない。
+ * 確定の前 `before` と後 `after` を比べ、書き換えた地物とその上のうち、どの年にも
+ * 存在しなくなったものの記録を {@link dropVacatedAggregates} で消し、それを指す所属を外す。繰り返し
+ * 適用しても結果は変わらない。
  */
 export function settleVacatedAggregates(
   before: readonly FeatureHistory[],
@@ -46,8 +46,8 @@ export function settleVacatedAggregates(
 }
 
 /**
- * {@link settleVacatedAggregates} のうち、記録を消す所まで。消したものを指す所属は残る。予告で、
- * 消える記録を数えるのに使う。
+ * {@link settleVacatedAggregates} のうち、記録を消す処理までを行う。消したものを指す所属は残る。
+ * 予告で、消える記録を数えるのに使う。
  */
 export function dropVacatedRecords(
   before: readonly FeatureHistory[],
@@ -87,8 +87,8 @@ export function keepReleasedDirectDomains(
 }
 
 /**
- * 直轄領 `featureId` が指す上位領域の記録が 1 枚の面の年と、ほかの下位領域に指されたまま
- * 上位領域が終わった後の年。作り替えると、後の年は上位領域が終わった後と読まれる。
+ * 直轄領 `featureId` が指す上位領域の記録が 1 枚の面である年と、ほかの下位領域に参照されたまま
+ * 上位領域が終わった後の年。作り替えると、後者の年は上位領域が終わった後として扱われる。
  */
 function returningParentYears(index: ExistenceIndex, featureId: FeatureId): readonly TimeInterval[] {
   const { calendar } = index;

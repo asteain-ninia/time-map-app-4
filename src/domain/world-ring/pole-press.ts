@@ -15,8 +15,8 @@ export function pressedPole(point: WorldCoordinate, reachDeg: number): WorldCoor
 }
 
 /**
- * 面の輪郭として押した点を読む。地図の外は極で、極の頂点にだけ吸着する。地図の中では、
- * 既存の頂点への吸着を極より優先する。`nearest` は、近くの頂点を返す。
+ * 面の輪郭として押した点を読む。地図の外は極で、極の頂点にだけ吸着する。地図の中では、既存の
+ * 頂点への吸着を極より優先する。`nearest` は、近くの頂点を返す関数。
  */
 export function readOutlinePress<Near extends { readonly coordinate: WorldCoordinate }>(
   raw: WorldCoordinate,

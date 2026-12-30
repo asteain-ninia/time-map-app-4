@@ -53,7 +53,7 @@ describe('道具は 1 段（増分 5b / 設計書 §C.3）', () => {
 describe('内部の mode の導出（設計書 §D.1 / 裁定 1）', () => {
   it('鍵が閉じていれば、どの道具でも view のまま', () => {
     // **ここが落ちると K-6 が丸ごと消える。** `canEdit(mode)` は `mode !== View` の
-    // 1 行なので、view が出なくなると読むだけの関門が常に開く（設計書 §A.1）。
+    // 1 行なので、view が出なくなると読むだけの制限が常に効かなくなる（設計書 §A.1）。
     for (const tool of [null, ...ALL_TOOLS]) {
       expect(modeForTool(true, tool)).toBe(EDIT_MODE.View);
     }

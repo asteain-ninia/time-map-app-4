@@ -75,7 +75,7 @@ describe('confirmShape (FR-76 minimum vertices)', () => {
   });
 
   it('D7: 一直線に並んだ 3 点は「面積がありません」で断る（自己交差ではない）', () => {
-    // バグ狩り #11: 実データで一直線の 3 点を確定すると「面の輪郭が自己交差しています。
+    // バグ狩り #11: 実データで一直線の 3 点を確定すると「面の輪郭が自分自身と交差しています。
     // 交差しない形状にしてください。」と出ていた。何を直せばよいのか分からない案内である。
     const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, [[0, 0], [1, 1], [2, 2]]));
     expect(r.status).toBe(CONFIRM_STATUS.Rejected);
@@ -221,7 +221,7 @@ describe('longEdgeStartIndexes（N-51 / 技術方針 §6.8）', () => {
   });
 });
 
-describe('confirmShape（N-51 の関門）', () => {
+describe('confirmShape（N-51 の形の検査）', () => {
   it('線: ちょうど 180 度の辺は、短いほうが決まらないので断る', () => {
     const r = confirmShape(withVertices(ADD_TOOL_KIND.Line, [[-90, 0], [90, 0]]));
     expect(r.status).toBe(CONFIRM_STATUS.Rejected);
@@ -278,7 +278,7 @@ describe('confirmShape（N-51 の関門）', () => {
     }
   });
 
-  it('点は辺を持たないので、この関門を素通りする', () => {
+  it('点は辺を持たないので、この検査を素通りする', () => {
     const r = confirmShape(withVertices(ADD_TOOL_KIND.Point, [[179, 0]]));
     expect(r.status).toBe(CONFIRM_STATUS.Ok);
   });

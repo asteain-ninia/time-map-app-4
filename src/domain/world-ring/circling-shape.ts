@@ -118,7 +118,7 @@ export function convertedToCircling(
 
 /**
  * 土地の側を反対にした形。一周する領土の輪 1 つだけの形でなければ null。ほかの輪があると
- * 収まらない。世界全体の反対には土地が無いので、これも null。
+ * 収まらない。世界全体の反対には土地がないので、これも null。
  */
 export function flippedCircling(shape: Shape): Shape | null {
   const [ring, ...others] = shape.rings;

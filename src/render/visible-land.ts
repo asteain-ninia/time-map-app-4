@@ -46,8 +46,8 @@ function clipRing(ring: GeoRing, rect: WorldRect, turn: number): GeoRing | null 
 }
 
 /**
- * 土地のうち `rect` に入る部分。経度は `rect` と同じ周にそろえる。`rect` の幅は 360 度まで。
- * 世界を一周する輪は、`rect` の範囲へ広げてから切るので、返す形はどれもふつうの片になる。
+ * 土地のうち `rect` に入る部分。経度は `rect` と同じ周にそろえる。`rect` の幅は 360 度まで。世界を
+ * 一周する輪は、`rect` の範囲へ広げてから切るので、返す形はどれも通常の断片になる。
  */
 export function clipLand(shape: GeoMultiPolygon, world: WorldArea | undefined, rect: WorldRect): GeoMultiPolygon {
   const clipped: GeoPolygon[] = [];

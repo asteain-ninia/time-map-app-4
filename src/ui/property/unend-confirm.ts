@@ -94,7 +94,7 @@ function rangeText(interval: TimeInterval): string {
 
 /**
  * 確認の中身。`previewHistories` は試した結果。`nameAt` は、その年に存在すればその年の名前、
- * 存在しなければ記録から引いた名前、無ければ id。言うことが無ければ null。
+ * 存在しなければ記録から引いた名前、無ければ id。伝えることが無ければ null。
  */
 export function buildUnendConfirmation(args: {
   readonly histories: readonly FeatureHistory[];

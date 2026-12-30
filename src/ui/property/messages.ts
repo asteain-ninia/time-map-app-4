@@ -52,7 +52,7 @@ export const PROPERTY_STRINGS = {
   /** 畳んだ「詳細属性」。表示専用の開始年と終了年を入れる。 */
   advancedAttributesTitle: '詳細属性',
   advancedAttributesHint:
-    'ここの開始年・終了年は表示用の属性であり、編集できません。地物が存在する期間は、上の「存続期間」（歴史の錨）で決まります。',
+    'ここの開始年・終了年は表示用のため編集できません。地物が存在する期間は、上の「存続期間」（歴史の錨）で決まります。',
   areaLabel: '面積',
   areaUnit: 'km²',
   colorSectionTitle: '色情報',
@@ -145,7 +145,7 @@ export const PROPERTY_STRINGS = {
   /** 理由の文は存続期間の編集と同じなので、どちらの操作の断りかを頭で言う。 */
   anchorDeleteFailedPrefix: '歴史の錨を削除できません: ',
   /** 歴史の錨の一覧で Delete を押したとき。 */
-  anchorDeleteKeyHint: '歴史の錨は Delete キーでは削除できません。歴史の錨を選択して、［この錨を削除］を押してください。',
+  anchorDeleteKeyHint: '歴史の錨は Delete キーでは削除できません。選択して、［この錨を削除］を押してください。',
 
   openDetailButton: '詳細表示',
   detailPanelTitlePrefix: '詳細: ',
@@ -178,7 +178,7 @@ export const PROPERTY_STRINGS = {
   /** 年を動かしただけで入力が消えないように、捨てる前に必ず聞く。 */
   draftDiscardTitle: '入力中の内容があります',
   draftDiscardBody: (where: string): string =>
-    `${where}に入力中の内容が未保存です。続行すると、この内容は失われます。`,
+    `${where}に未保存の入力内容があります。続行すると、この内容は失われます。`,
   /**
    * 確認に答えるまでの間に地物が無くなったときと、終わった後や途切れの年で押されたとき
    * （`endHereTargetOf`）。
@@ -188,7 +188,7 @@ export const PROPERTY_STRINGS = {
   draftDiscardKeep: '元の場所に戻る',
   /** 打っていた地物が戻り先の時点に存在しないとき、［元の場所に戻る］を押せなくする理由。 */
   draftDiscardKeepUnavailable:
-    '入力していた地物は、入力していた時点には存在しないため、元の場所に戻って入力を続けることはできません。入力中の内容を破棄してください。',
+    '入力していた地物は、その時点には存在しないため、元の場所に戻って入力を続けられません。入力中の内容を破棄してください。',
   draftDiscardKeepRecordGone:
     '入力していた地物の記録がなくなったため、元の場所に戻って入力を続けることはできません。入力中の内容を破棄してください。',
   draftDiscardKeepOutsideTimeline:
@@ -325,7 +325,7 @@ export const PROPERTY_STRINGS = {
   directDomainInputsHeading: '直轄領から削除される内容',
   directDomainInputColor: '色',
   directDomainInputsLost: (parentName: string, name: string, range: string, inputs: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(parentName)}は${range}末端地物に戻るため、直轄領${FEATURE_NAME_TEXT.quoted(name)}に設定した${inputs}は、その期間の分が削除されます`,
+    `${FEATURE_NAME_TEXT.quoted(parentName)}は${range}末端地物に戻るため、直轄領${FEATURE_NAME_TEXT.quoted(name)}に設定した${inputs}は、その期間分が削除されます`,
   /** 直轄領がどの年にも存在しなくなり、記録ごと無くなるとき。 */
   directDomainInputsLostWhole: (name: string, inputs: string): string =>
     `直轄領${FEATURE_NAME_TEXT.quoted(name)}はどの年にも存在しなくなるため、設定した${inputs}も削除されます`,
@@ -353,7 +353,7 @@ export const PROPERTY_STRINGS = {
    * 最初の年。頭に `intervalEditFailedPrefix` が付く。
    */
   intervalAggregateWithoutChildren: (from: string, thatTime: string): string =>
-    `${from}からの年にはこの地物の下位領域が存在しないため、集約地物の歴史の錨を${thatTime}まで広げられません。下位領域がない年は、末端地物の歴史の錨で表現してください。`,
+    `${from}からはこの地物の下位領域が存在しないため、集約地物の歴史の錨を${thatTime}まで広げられません。下位領域がない年は、末端地物の歴史の錨で表現してください。`,
   /**
    * 延ばした期間の歴史の錨を消せない理由。`year` はその歴史の錨の開始で、文に出す操作は
    * `endHereLabel`。
@@ -366,7 +366,7 @@ export const PROPERTY_STRINGS = {
    * 年の上位領域の名前。「輪」「循環参照」は用語集に無いので使わない。
    */
   intervalParentBelowSelf: (year: string, name: string): string =>
-    `${year}に、この地物と「${name}」が、互いの下位領域になってしまいます。先に所属変更で、どちらかの所属を変更してください。`,
+    `${year}に、この地物と「${name}」が互いの下位領域になってしまいます。先に所属変更でどちらかの所属を変更してください。`,
   /**
    * 集約地物の歴史の錨の開始を後ろへ動かしても、前の年に下位領域があるので集約地物のままで、
    * 記録が変わらない。`year` は動かした先の年。失敗ではないので、頭に
@@ -435,13 +435,13 @@ export const PROPERTY_STRINGS = {
   impactVerticesGone: (count: number): string =>
     `この地物のみが使用していた頂点 ${String(count)} 個も同時に削除されます`,
   impactVerticesAllShared:
-    'この地物が使用していた頂点はすべて隣接する地物と共有しているため、参照は残ります',
+    'この地物が使用していた頂点はすべて隣接する地物と共有しているため、頂点は残ります',
   impactVerticesAggregate:
     'なし（集約地物は独自の形を持ちません）',
   impactPromoted: (count: number, names: string): string =>
     `下位領域 ${String(count)} 件（${names}）は、この地物の下位領域である年だけ、最上位になります`,
   impactAutoRemoved: (count: number, names: string): string =>
-    `${String(count)} 件（${names}）が、下位領域がすべてなくなるため同時に削除されます`,
+    `${String(count)} 件（${names}）は、下位領域がすべてなくなるため同時に削除されます`,
   impactAutoRemovedNone: 'なし（下位領域がすべてなくなった集約地物は、存在しなくなります）',
   /**
    * 下位領域を失う年にだけ消え、ほかの年の記録は残る集約地物。残る年が、消える年より古い
@@ -653,7 +653,7 @@ export const PROPERTY_TEXT = {
   saveFailedTargetUnresolved: '編集対象を特定できません。',
   saveFailedNotThisTime: (thisTime: string): string => `${thisTime}には保存できません。`,
   /** 影響の一覧を求める処理が渡されていないとき。開発の誤りでしか起きない。 */
-  deleteImpactPortMissing: '影響の一覧を作成できません（内部の接続エラー）。',
+  deleteImpactPortMissing: '内部の接続エラーのため、影響の一覧を作成できません。',
   /** 保存を当てられなかったとき。 */
   editTargetMissingAtTime: '編集対象が表示中の年に存在しません。',
   attributeEditFailed: '属性の編集を適用できませんでした。',
@@ -673,22 +673,22 @@ export const PROPERTY_TEXT = {
    * 起きることだけを言う。
    */
   intervalDeleteChangesNothing: (thisTime: string): string =>
-    `${thisTime}の歴史の錨は、削除しても同じ内容でまた作成されるため、削除できません。`,
+    `${thisTime}の歴史の錨は、削除しても同じ内容で作り直されるため、削除できません。`,
   /**
    * 延ばした期間を末端地物にしようとしたが、隣の年の下位領域を合わせた形を作れない
    * （`domain/affiliation/aggregate-leaf-period.ts`）。
    */
   intervalLeafPeriodShapeUnresolved:
-    '延長した期間には下位領域が無いため、隣接する年の下位領域を合わせた形の末端地物として扱いますが、その形を作成できませんでした。',
+    '延長した期間には下位領域がないため、隣接する年の下位領域を合わせた形の末端地物として扱いますが、その形を作成できませんでした。',
   /** 開始を動かした期間に、写す形の元になる下位領域がもう存在する。 */
   intervalLeafPeriodChildrenPresent:
-    '延長した期間には下位領域が無いため、隣接する年の下位領域を合わせた形の末端地物として扱いますが、その期間にはこの上位領域の下位領域がすでに地物として存在し、形が重なります。その地物をこの上位領域の下位領域にする年で、所属変更をやり直してください。',
+    '延長した期間には下位領域がないため、隣接する年の下位領域を合わせた形の末端地物として扱いますが、その期間にはこの上位領域の下位領域がすでに存在し、形が重なります。その地物をこの上位領域の下位領域にする年で、所属変更をやり直してください。',
   /**
    * 終わりを延ばした期間に、写す形の元になる下位領域が、ほかの上位領域の下や最上位でまだ
    * 存在する。
    */
   intervalLeafPeriodFormerChildrenPresent:
-    '延長した期間には下位領域が無いため、直前の年の下位領域を合わせた形の末端地物として扱いますが、その期間には元の下位領域が別の上位領域の下や最上位に存在し、形が重なります。延長した期間もこの上位領域の下位領域とする場合は、所属変更で、その地物をこの上位領域の配下に戻してください。',
+    '延長した期間には下位領域がないため、直前の年の下位領域を合わせた形の末端地物として扱いますが、その期間には元の下位領域が別の上位領域の下や最上位に存在し、形が重なります。延長した期間もこの上位領域の下位領域とする場合は、所属変更でその地物をこの上位領域の下位領域に戻してください。',
   intervalEndNotAfterStart: '終了は開始より後にしてください。',
   intervalEndBeyondNextEnd: '終了は次の歴史の錨の開始より前にしてください。',
   /**

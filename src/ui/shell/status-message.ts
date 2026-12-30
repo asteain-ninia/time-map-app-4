@@ -155,8 +155,8 @@ export class StatusMessageStore {
   }
 
   /**
-   * 時刻 `key` への移動に続く処理を実行する。その間の成功・中立の文は、移動の知らせに
-   * 上書きされないように預かる。
+   * 時刻 `key` への移動に続く処理を実行する。その間の成功・中立のメッセージは、移動の通知に
+   * 上書きされないよう一時保持する。
    */
   runMoveContinuation(key: string, run: () => void): void {
     this.continuingMoveKey = key;

@@ -71,7 +71,7 @@ export const RING_REJECT = {
   /** 対象の輪が見つからない。 */
   TargetNotFound: 'target-not-found',
   /**
-   * 描いた輪に、経度で 180 度以上を渡る辺がある（技術方針 §6.8）。保存して読み直すと別の
+   * 描いた輪に、経度で 180 度以上にわたる辺がある（技術方針 §6.8）。保存して読み直すと別の
    * 形になる。点は短いほうへ置かれる（`placedShortWay`）ので、残るのはちょうど 180 度の
    * 辺だけである。
    */
@@ -116,7 +116,7 @@ function reject(reason: RingRejectKind, validation?: RingValidationResult): Ring
     : { status: RING_COMMAND_STATUS.Rejected, reason, validation };
 }
 
-/** 形が輪の入れ子の制約を満たすかを確かめる。描いている途中の知らせと、確定の前の拒否の両方が使う */
+/** 形が輪の入れ子の制約を満たすかを確かめる。描いている途中の通知と、確定の前の拒否の両方で使う。 */
 export function validateCandidate(shape: Shape, store: VertexStore): RingValidationResult {
   return validateRingHierarchy(shape, store);
 }
@@ -393,10 +393,9 @@ export const outerCoastlines = (shape: Shape): readonly Ring[] =>
     r.kind === RING_KIND.Territory && r.parentRingId === undefined && r.circlingSide !== undefined && !isWholeWorldOutline(r));
 
 /**
- * 世界を一周する海岸線の外側の海を消す（技術方針 §6.27）。海に面した海岸線をすべて取り除き、
- * 外周を世界全体にする。海の中の飛び地は国の土地に含まれ、飛び地と領土の穴は、新しい外周の
- * 穴として残る。一周する穴が残れば、その線が外周になる。一周する海岸線が無い面では、
- * 消す海が無いので断る。
+ * 世界を一周する海岸線の外側の海を消す（技術方針 §6.27）。海に面した海岸線をすべて取り除き、外周を
+ * 世界全体にする。海の中の飛び地は国の土地に含まれ、飛び地と領土の穴は、新しい外周の穴として残る。
+ * 一周する穴が残れば、その線が外周になる。一周する海岸線がない面では、消す海がないため拒否する。
  */
 export function deleteOuterSea(feature: LeafFeature, store: VertexStore, nextRingId: () => RingId): RingDeleteOutcome {
   const { shape } = feature;

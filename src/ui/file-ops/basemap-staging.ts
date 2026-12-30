@@ -62,8 +62,8 @@ export class BasemapStaging {
   }
 
   /**
-   * 選んだ画像を置く。前に置いたものは捨てる。`ticket` が古ければ（捨てたか、選び直した後）、
-   * 置かずに false を返す。
+   * 選んだ画像を仮置きする。以前置いたものは破棄する。`ticket` が古ければ（破棄済みか、選び直した
+   * 後）、置かずに false を返す。
    */
   stage(next: StagedBaseMap, ticket: number): boolean {
     if (ticket !== this.generation) return false;
@@ -121,8 +121,9 @@ export class BasemapStaging {
 }
 
 /**
- * 地図に出す背景地図。置いてある画像があればそれを、無ければ確定済みのものを返す。画像だけでなく
- * 参照ごと替える。同梱の地図のプロジェクトでは、画像だけ替えても、描画が同梱の地図を選ぶ。
+ * 地図に表示する背景地図。仮置きした画像があればそれを、無ければ確定済みのものを返す。
+ * 画像だけでなく参照ごと替える。同梱の地図のプロジェクトでは、画像だけ替えても、描画時に同梱の
+ * 地図が使われてしまう。
  */
 export function displayedBaseMapInput(
   committed: { readonly source: string; readonly meta: EquirectangularMeta },

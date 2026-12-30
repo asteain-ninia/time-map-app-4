@@ -84,7 +84,7 @@ export const RING_EDIT_STEP_COUNT = 2;
 export const RING_REJECT_MESSAGES = {
   'too-few-vertices': 'リングには 3 点以上の頂点が必要です。',
   'no-enclosing-territory': '穴を作成できる領土が見つかりませんでした。領土の内側をクリックしてください。',
-  'hierarchy-invalid': 'リングの階層構造が不正になるため、この形は確定できません。',
+  'hierarchy-invalid': '穴や飛び地の入れ子が正しくないため、この形は確定できません。',
   'target-not-found': '対象のリングが見つかりませんでした。',
   // 面の追加と同じく、途中に点を打つよう案内する。
   'long-edge':
@@ -96,10 +96,10 @@ export const RING_REJECT_MESSAGES = {
   'no-area': ADD_STRINGS.noAreaRefused,
   'poles-adjacent': ADD_STRINGS.polesAdjacentRefused,
   'poles-unclosed': ADD_STRINGS.polesUnclosedRefused,
-  'self-intersecting': '輪郭が自己交差しています。交差しない形状にしてください。',
+  'self-intersecting': '輪郭が自分自身と交差しています。交差しない形にしてください。',
   // 確定の検査で断られた理由。
   'confirm-long-drag':
-    'この形には世界を半周以上する辺が含まれるため、保存できません（1 辺で経度 180 度以上）。頂点をより近くに配置してください。',
+    'この形には世界を半周以上する辺が含まれるため、保存できません（1 辺で経度 180 度以上）。頂点を近くに配置してください。',
   'confirm-outside-world':
     '世界の外には配置できません（北緯 90 度より上、南緯 90 度より下）。地図内に移動してください。',
 } as const;

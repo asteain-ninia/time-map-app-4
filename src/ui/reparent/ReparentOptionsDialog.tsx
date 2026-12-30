@@ -124,8 +124,8 @@ export interface ReparentOptionsDialogProps {
     removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
   ) => readonly string[];
   /**
-   * 下位領域をすべて失って、どの年にも存在しなくなるか、より新しい年から始まる集約地物と、
-   * その文。引数は `carryNotice` と同じ。
+   * 下位領域をすべて失って、どの年にも存在しなくなるか、より新しい年から始まる集約地物と、その
+   * 説明文。引数は `carryNotice` と同じ。
    */
   readonly emptiedNotice?: (
     destination: CarryDestination,
@@ -134,8 +134,8 @@ export interface ReparentOptionsDialogProps {
     carryAcrossAbsence?: CarryAcrossAbsence,
   ) => ReparentEmptiedNotice;
   /**
-   * 引き継ぎが、存在しない期間をまたぐときの知らせ。空でなければ、「再び存在した後の所属」の
-   * 選択肢を出す。
+   * 引き継ぎが、存在しない期間をまたぐときの通知。空でなければ、「再び存在した後の所属」の選択肢を
+   * 表示する。
    */
   readonly absenceCrossingNotice?: (
     destination: CarryDestination,
@@ -239,8 +239,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     (featureId: FeatureId | null): string | null => {
       if (featureId === null) return null;
       const f = candidateFeatures.find((x) => x.id === featureId);
-      // その年に存在する地物は、名前が無ければ id で呼ぶ（一覧・地図と同じ）。記録から探すのは、
-      // その年に存在しない地物だけ。
+      // その年に存在する地物は、名前が無ければ id で表示する（一覧・地図と同じ）。記録から
+      // 探すのは、その年に存在しない地物だけ。
       if (f !== undefined && !absentIds.has(featureId)) return featureDisplayName(f);
       return recordedNameOf?.(featureId) ?? (f === undefined ? null : featureDisplayName(f));
     },
@@ -368,8 +368,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const refusalLine = ineligibleLine ?? cycleLine;
   const absenceCrossingNotice = props.absenceCrossingNotice;
   const absenceCrossingLines = useMemo<readonly string[]>(() => {
-    // どちらを選んでも断られるときは、選択肢を出さない。引き継ぐときだけ断られるなら、
-    // 選び直せるように残す。
+    // どちらを選んでも拒否されるときは、選択肢を表示しない。引き継ぐときだけ拒否されるなら、選び
+    // 直せるように残す。
     if (absenceCrossingNotice === undefined || carryDestinationKey === null || cycleLineOf(CARRY_ACROSS_ABSENCE.Stop) !== null)
       return [];
     return absenceCrossingNotice(

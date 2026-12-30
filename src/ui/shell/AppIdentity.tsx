@@ -14,7 +14,7 @@ export interface AppIdentityProps {
   readonly dirty: boolean;
   /**
    * 読み込みは成功したが、保存先を確定できなかった状態。読み込んだファイルが無かったように
-   * 見えないよう、「（新規・未保存）」でなく「保存先: 未確定」と出す。
+   * 見えないよう、「（新規・未保存）」ではなく「保存先: 未確定」と表示する。
    */
   readonly destinationRetracted?: boolean;
   /** 世代から開いて、まだ保存していないとき。 */

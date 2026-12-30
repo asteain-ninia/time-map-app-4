@@ -32,8 +32,8 @@ export function participantFillColor(
 export const PARTICIPANT_TAGS = ['①', '②'] as const;
 
 /**
- * 2 つの色が「近い」とみなす距離（RGB の直線距離）。48 は、明るさが 1 段違うだけの色（#2e7d32 と
- * #388e3c は約 30）を近いとし、四色の配色の色どうしは近いとしない幅。
+ * 2 つの色を「近い」とみなす距離（RGB の直線距離）。48 は、明るさが 1 段違うだけの色（#2e7d32 と
+ * #388e3c は約 30）を近いとみなし、四色の配色の色どうしは近いとみなさない範囲。
  */
 export const SWATCH_NEAR_DISTANCE = 48;
 

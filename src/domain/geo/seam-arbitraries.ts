@@ -37,9 +37,9 @@ export function representativeLonArb(): fc.Arbitrary<number> {
 }
 
 /**
- * 連続した経度を生成する。範囲外の値、極端な複数周回のずれ（±1e6）、および周期の境界値ちょうど
- * （±180、±360、±540）を含む。これにより、無限ループや NaN、Infinity を起こしてはならない病的な
- * 入力に対する正規化をテストする（病的入力の落とし穴）。
+ * 連続した経度を生成する。範囲外の値、極端な複数周回のずれ（±1e6）、および周期の境界値（±180、±
+ * 360、±540）ちょうどを含む。これにより、無限ループや NaN、Infinity を起こしてはならない異常な
+ * 入力に対する正規化をテストする。
  */
 export function continuousLonArb(): fc.Arbitrary<number> {
   return fc.oneof(

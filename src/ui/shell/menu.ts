@@ -82,8 +82,8 @@ export const STANDARD_MENUS: readonly MenuDef[] = [
     items: [
       item(COMMAND_ID.ViewToggleViewMode, { key: 'l', ctrlOrMeta: true }),
       item(COMMAND_ID.ViewFocusMenuBar, { key: 'F10' }),
-      // 「+」の打ち方は配列で変わるので、Shift の有無と '=' / '+' の 4 通りを登録する。US 配列は
-      // key='+' で Shift あり、JIS 配列は Shift なしの '=' が打てない。
+      // 「+」の入力方法はキーボード配列で変わるため、Shift の有無と '=' / '+' の 4 通りを登録する。
+      // US 配列は key='+' で Shift あり、JIS 配列は Shift なしの '=' が打てない。
       item(
         COMMAND_ID.ViewZoomIn,
         { key: '=', ctrlOrMeta: true },

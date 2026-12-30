@@ -51,7 +51,7 @@ export const ANCHOR_EDIT_STRINGS = {
   /** 重なりの解決を通って確定したときに、解決の文の前に置く。{@link done} に句点を足した形。 */
   doneSentence: (start: string, items: string): string => `${start}の歴史の錨に${items}を写しました。`,
   // --- 開けない理由 ---
-  refusedNoTarget: '地物を選択すると、その歴史の錨に項目を写せます。',
+  refusedNoTarget: '地物を選択していないため、歴史の錨に項目を写せません。地物を選択してください。',
   refusedNoAnchor: (thisTime: string): string =>
     `${thisTime}には選択中の地物の歴史の錨がないため、項目を写せません。歴史の錨がある年へ移動してください。`,
   refusedSoleAnchor: 'ほかに歴史の錨がないため、写せる項目がありません。',
@@ -61,5 +61,5 @@ export const ANCHOR_EDIT_STRINGS = {
    */
   refusedAbsentAtAnchor: (at: string, aggregate: boolean): string =>
     `${at}にはその地物が存在しないため編集できません。${aggregate ? 'その年に下位領域を追加するか、' : ''}別の歴史の錨を選んでください。`,
-  refusedViewOnly: '閲覧のみのときは編集できません。編集ロックを解除してください。',
+  refusedViewOnly: '「閲覧のみ」のため、編集できません。編集ロックを解除してください。',
 } as const;

@@ -483,7 +483,7 @@ describe('SidebarContent — HB-3 wiring', () => {
     expect(screen.getByTestId(target)).toHaveFocus();
   });
 
-  it('B170: 通史の行は矢印で移り、Tab は一覧の外へ出る。Enter は時刻の関門を通る', async () => {
+  it('B170: 通史の行は矢印で移り、Tab は一覧の外へ出る。Enter は年移動の確認を通る', async () => {
     const a = squareLeaf('f-a', '記録・旧');
     const root = renameLeafAt(withAdded(projectOf([]), a, 1000), a, '記録・新', 1100);
     const { store } = renderWith(root);

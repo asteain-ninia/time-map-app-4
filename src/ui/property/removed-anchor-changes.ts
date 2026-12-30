@@ -1,5 +1,5 @@
-// 歴史の錨が無くなる前の確認に出す、利用者が書いた変化の文。「この年で終了する」と、
-// 歴史の錨の削除が使う。
+// 歴史の錨がなくなる前の確認に表示する、利用者が入力した変更内容の文。「この年で終了する」と、
+// 歴史の錨の削除で使う。
 
 import { copiesFormerChildren } from '../../domain/affiliation/aggregate-leaf-period';
 import type { AnchorEntry } from '../../domain/anchor-series';
@@ -35,9 +35,9 @@ export function removedAnchorChangesText(
 }
 
 /**
- * 「この年で終了する」で無くなる歴史の錨 `entry` について言うこと。変化が無くても、
- * 歴史の錨が無くなることは言う。下位領域の有無で面と集約地物が入れ替わっただけのものは、
- * アプリが作ったものなので言わない（undefined）。
+ * 「この年で終了する」で無くなる歴史の錨 `entry` について知らせる内容。変化が無くても、歴史の錨が
+ * 無くなることは知らせる。下位領域の有無で面と集約地物が入れ替わっただけのものは、アプリが
+ * 作ったものなので知らせない（undefined）。
  */
 export function removedAnchorNotice(
   root: DomainRoot,

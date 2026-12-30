@@ -518,7 +518,7 @@ describe('useSettingsDialog confirm outcome (教訓 5.26 テスト可能な戻�
   // A tiny harness component that exposes the hook's confirm() return value.
   function Harness(props: {
     readonly store: SettingsStorePort;
-    /** K-6: 省略時は「直せる」。false を渡すと「読むだけ」の関門を試せる。 */
+    /** K-6: 省略時は「直せる」。false を渡すと「読むだけ」の編集可否の判定を試せる。 */
     readonly canEdit?: boolean;
     readonly onResult: (r: ReturnType<ReturnType<typeof useSettingsDialog>['confirm']>) => void;
   }): JSX.Element {

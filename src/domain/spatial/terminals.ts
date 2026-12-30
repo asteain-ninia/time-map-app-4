@@ -152,8 +152,8 @@ interface CacheEntry {
 }
 
 /**
- * {@link extractTerminalShapes} が前回の形を覚えておくもの。呼び出しをまたいで同じものを渡す。
- * 中身はその場で書き換わるので、関係のない地物の集まりの間で使い回さない。
+ * {@link extractTerminalShapes} が前回の形を保持しておくキャッシュ。呼び出しをまたいで同じものを
+ * 渡す。中身はその場で書き換わるので、関係のない地物の集まりの間で使い回さない。
  */
 export interface TerminalShapeCache {
   entries: Map<FeatureId, CacheEntry>;

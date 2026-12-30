@@ -1,5 +1,5 @@
-// 開いているモーダルとポップオーバーを、名前の集合で持つ。届く順番や、同じ名前の重複に
-// 左右されない。名前ごとに同じ関数を返し、useModalRegistration の登録し直しを防ぐ。
+// 開いているモーダルとポップオーバーを、名前の集合で管理する。届く順番や、同じ名前の重複に
+// 左右されない。名前ごとに同じ関数を返し、useModalRegistration の再登録を防ぐ。
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 

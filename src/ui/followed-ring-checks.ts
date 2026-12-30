@@ -52,8 +52,8 @@ function problemAfterMove(
   const priorArea = cellRingSignedAreaX2(toCellCoordinates(original));
   const area = cellRingSignedAreaX2(toCellCoordinates(placed));
   if (flaw !== undefined) {
-    // 向きが保たれた輪の局所的な折り返しは、辺の途中を滑る頂点を外す処理に任せ、確定のときに残った
-    // 違反だけを断る。輪の全体がつぶれた場合と、土地が一周ずれた場合は、先に戻す。
+    // 向きが保たれた輪の局所的な折り返しは、辺の途中を滑る頂点を外す処理に委ね、確定時に残った
+    // 違反だけを拒否する。輪全体がつぶれた場合と、土地が一周ずれた場合は、先に元へ戻す。
     let west = Infinity, east = -Infinity;
     for (const { lon } of placed) {
       west = Math.min(west, lon);
@@ -94,8 +94,8 @@ export class FollowedRingChecks {
       if (compareTime(entry.start, time, this.calendar) <= 0 || base.entries.includes(entry)) continue;
       this.forget(trimmed.id, entry.start);
       const feature = entry.anchor.snapshot.features.find((f) => f.id === trimmed.id);
-      // 比べる相手は、同じ年の、追従する前の形。`time` の年の形と比べると、その年に自分で輪の向きを
-      // 変えた記録を、追従で裏返ったと誤る。
+      // 比較対象は、同じ年の追従前の形。`time` の年の形と比べると、その年に自分で輪の向きを変えた
+      // 記録を、追従で裏返ったと誤判定する。
       const prior = resolveAt(base, entry.start, this.calendar);
       if (feature?.kind !== 'leaf' || prior.kind !== 'present') continue;
       const { features, vertices } = prior.entry.anchor.snapshot;
@@ -103,8 +103,8 @@ export class FollowedRingChecks {
       if (was?.kind !== 'leaf') continue;
       for (const ring of feature.shape.rings) {
         const from = was.shape.rings.find((r) => r.id === ring.id);
-        // 追従は並びを変えず、番号と座標だけを替える。世界を一周する輪は、経度の範囲が
-        // 決まらないので見ない。
+        // 追従は並びを変えず、番号と座標だけを変更する。世界を一周する輪は、経度の範囲が
+        // 決まらないので対象外とする。
         if (from === undefined || from.vertexIds.length !== ring.vertexIds.length || ring.circlingSide !== undefined) continue;
         const before = ringCoordinates(from.vertexIds, vertices);
         const after = ringCoordinates(ring.vertexIds, entry.anchor.snapshot.vertices);
@@ -133,8 +133,8 @@ function remainsIn(state: DomainProject, { featureId, at, vertexIds, problem }: 
   const store = verticesOfAt(state, at, [feature]);
   const remains = feature.shape.rings.some((ring) => {
     if (!ring.vertexIds.some((id) => vertexIds.has(id))) return false;
-    // 東西へ伸びて自分と重なった輪は、削ると両端がつながって一周の輪になる。輪の傷は消えるが、
-    // 削る前には無かった土地を持つので、前の形へ戻して削り直していなければ断る。
+    // 東西へ伸びて自分と重なった輪は、削ると両端がつながって一周の輪になる。輪の傷は消えるが、削る
+    // 前には無かった土地を持つため、前の形へ戻して削り直していなければ拒否する。
     if (ring.circlingSide !== undefined) return problem.retrim;
     const coordinates = ringCoordinates(ring.vertexIds, store);
     if (coordinates === undefined) return false;

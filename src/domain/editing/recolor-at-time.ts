@@ -56,8 +56,8 @@ export function rewriteFeatureColorsAtTime(
   intoLaterAnchors: ReadonlySet<FeatureId> = NO_FEATURES,
 ): readonly FeatureHistory[] {
   if (writes.length === 0) return histories;
-  // 同じ地物に 2 回書くか、上位領域とその直轄領の両方に書くと、前の書き込みが後の書き込みに
-  // 影響する。これらは順番に書く。
+  // 同じ地物に 2 回書き込む場合や、上位領域とその直轄領の両方に書き込む場合は、前の書き込みが後の
+  // 書き込みに影響する。これらは順番に書き込む。
   if (writes.length > 1) {
     const ordered = orderedWrites(histories, writes);
     if (ordered.size > 0) {
@@ -225,9 +225,9 @@ function followParentRecolor(
 const NO_FEATURES: ReadonlySet<FeatureId> = new Set();
 
 /**
- * `anchorTime` より新しい歴史の錨のうち、`featureId` の色が `from`（書く前の色）と同じものを、
- * `to` にする。違う色は、手本の直轄領の色か利用者が決めた色なので、変えない。`from` が無ければ、
- * 何も変えない。純粋。
+ * `anchorTime` より新しい歴史の錨のうち、`featureId` の色が `from`（書き込み前の色）と同じものを
+ * `to` にする。異なる色は、手本の直轄領の色か利用者が指定した色なので変更しない。`from` が無ければ
+ * 何も変えない。純粋関数。
  */
 function recolorLaterAnchors(
   series: AnchorSeries,
@@ -279,8 +279,8 @@ export interface ColorWriteSpan {
 }
 
 /**
- * {@link rewriteFeatureColorsAtTime} で書いた色が届く記録と、その期間を、地物ごとに返す。
- * 自動配色が、隣を調べるのに使う。その年に記録の無い地物は入らない。純粋。
+ * {@link rewriteFeatureColorsAtTime} で書き込んだ色が反映される記録と、その期間を地物ごとに返す。
+ * 自動配色が隣接する地物を調べるのに使う。その年に記録の無い地物は含まれない。純粋関数。
  */
 export function colorWriteSpans(
   histories: readonly FeatureHistory[],

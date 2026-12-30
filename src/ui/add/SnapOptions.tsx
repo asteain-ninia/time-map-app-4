@@ -32,8 +32,8 @@ export interface SnapOptionsProps {
 export function SnapOptions(props: SnapOptionsProps): JSX.Element {
   const { settings, onChange, gridSnap, onGridSnapChange, closeKey, onOpenChange } = props;
 
-  // 許容範囲の欄に入力している途中の文字。null なら、設定の値を出す。設定の値をそのまま出すと、
-  // 「50」と打つ途中の「5」で、範囲に丸めた値に置き換わる。
+  // 許容範囲の入力欄に入力中の文字列。null の場合は設定値を表示する。設定値をそのまま表示すると、
+  // 「50」と入力する途中の「5」で、範囲内に丸めた値に置き換わってしまう。
   const [toleranceDraft, setToleranceDraft] = useState<string | null>(null);
 
   // 範囲の中の数なら、すぐに反映する。ほかは、欄を離れるまで待つ。

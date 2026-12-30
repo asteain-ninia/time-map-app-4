@@ -21,8 +21,8 @@ import { shortestLonDeltaDeg, unwrapLonSequence } from './longitude';
 const DEG_TO_RAD = Math.PI / 180;
 
 /**
- * cos(緯度) を、極までの緯度差の sin で求める。緯度をラジアンにしてから cos を取ると、
- * 極の近くで丸めに埋もれる。
+ * cos(緯度) を、極までの緯度差の sin で求める。緯度をラジアンにしてから cos を取ると、極の近くで
+ * 丸め誤差に埋もれる。
  */
 function cosLatDeg(latDeg: number): number {
   return Math.abs(latDeg) <= 90
@@ -39,8 +39,8 @@ export const DISTANCE_MEASURE = {
 export type DistanceMeasure =
   (typeof DISTANCE_MEASURE)[keyof typeof DISTANCE_MEASURE];
 
-// 数値積分。5 点の Gauss–Legendre 法で、半分に分けた和と合うまで分ける。分ける深さに上限を付け、
-// 極に接する長い線でも、1 辺が数千回で終わるようにする。
+// 数値積分。5 点の Gauss–Legendre 法で、区間を半分に分けた和と一致するまで分割する。分割の深さに
+// 上限を付け、極に接する長い線でも 1 辺が数千回で終わるようにする。
 
 const GL_NODES = [
   0, -0.5384693101056831, 0.5384693101056831, -0.906179845938664, 0.906179845938664,

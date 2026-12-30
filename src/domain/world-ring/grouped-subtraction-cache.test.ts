@@ -1,4 +1,5 @@
-// B728: 記録への書き戻し前の差の覚えは、逐次計算の輪の順・向き・始点・座標と同じでなければならない。
+// B728: 記録へ書き戻す前の差のキャッシュは、逐次計算の輪の順・向き・始点・座標と
+// 同じでなければならない。
 import { expect, it, vi } from 'vitest';
 import { finishProcessSteps } from '../finish-steps';
 import { storedCoordinate } from '../geo/seam';

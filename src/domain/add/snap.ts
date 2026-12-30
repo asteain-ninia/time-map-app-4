@@ -38,8 +38,8 @@ export function snapToGrid(
 }
 
 /**
- * 頂点を置く座標。`sharedCandidateId` は、吸着した既存の頂点を持つ地物で、吸着していなければ
- * null。`source` は、どの決まりで決めたか。
+ * 頂点を置く座標。`sharedCandidateId` は、吸着した既存の頂点を持つ地物で、吸着していなければ null。
+ * `source` は、どの規則で決めたか。
  */
 export const SNAP_SOURCE = {
   /** 既存の頂点に吸着した。 */
@@ -78,9 +78,9 @@ export function resolveSnap(input: SnapInput): ResolvedSnap {
       source: SNAP_SOURCE.Shared,
     };
   }
-  // 経緯線の交点もクリックした位置も、保存する座標の目盛りにそろえて返す。確定の前の検査が、
-  // 記録と同じ座標を見られるようにするため。0.1 度の間隔では、0.30000000000000004 のような
-  // 値ができる。既存の頂点の座標は、そのまま使う。
+  // 経緯線の交点もクリックした位置も、保存する座標の目盛りにそろえて返す。確定前の検査で、記録と
+  // 同じ座標を扱えるようにするため。0.1 度の間隔では、0.30000000000000004 のような値が生じる。
+  // 既存の頂点の座標は、そのまま使う。
   if (input.gridSnap) {
     return {
       coordinate: quantizeCoordinate(snapToGrid(input.raw, input.gridSpacing)),

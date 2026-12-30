@@ -12,14 +12,14 @@ export const SHELL_MAIN_STRINGS = {
   // 読み込みと世代（ipc-handlers.ts）。
   readFailed: 'ファイルの読み込みに失敗しました。',
   unknownBackup:
-    '選択した世代は一覧に見つかりませんでした。もう一度「バックアップから開く」から選択してください。',
+    '選択した世代は一覧に見つかりませんでした。「バックアップから開く」からもう一度選んでください。',
   backupGone:
     '選択した世代のファイルが見つかりませんでした（一覧を表示した後に削除または名前変更された可能性があります）。現在開いている内容はそのままです。',
   fileTooLarge: (mb: number): string => `ファイルが大きすぎます（上限 ${mb} MB）。`,
 
   // 保存する中身の検査（ipc-handlers.ts の validateSaveRequest）。
   saveRequestInvalid: '保存要求の形式が不正です。',
-  baseMapTooLarge: 'ベースマップの画像が大きすぎるため保存できません。',
+  baseMapTooLarge: 'ベースマップの画像が大きすぎるため、保存できません。小さい画像に変更してください。',
   saveDataInvalid: '保存データの検証に失敗しました。お手数ですが開発者へ報告してください。',
   manifestTooLarge: 'プロジェクトデータが大きすぎるため保存できません。',
   projectTooLarge: 'プロジェクト全体のサイズが大きすぎるため保存できません。',

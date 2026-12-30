@@ -141,8 +141,8 @@ export function attachTextHistory(doc: Document): () => void {
   };
   const onBeforeInput = (e: InputEvent): void => {
     if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
-      // ここへ来るのは、戻す履歴の無い欄での Ctrl+Z・Ctrl+Y と、Alt+Backspace など。`e.target`は
-      // 使わない。Chromium は、フォーカスのある欄でなく、直前に編集した別の欄へイベントを送る
+      // ここへ来るのは、元に戻す履歴の無い欄での Ctrl+Z・Ctrl+Y と、Alt+Backspace など。`e.target`
+      // は使わない。Chromium は、フォーカスのある欄ではなく、直前に編集した別の欄へイベントを送る
       // （crbug.com/326117120）。
       e.preventDefault();
       const field = textFieldOf(doc.activeElement);

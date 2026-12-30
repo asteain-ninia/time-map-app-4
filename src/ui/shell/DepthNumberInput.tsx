@@ -28,8 +28,8 @@ export function DepthNumberInput(props: DepthNumberInputProps): JSX.Element {
     onCommit(depth);
   };
 
-  // 無効になったときと、値が外から変わったときは下書きを捨てる。古い下書きで 1 回描かないよう、
-  // effect でなく描画中に行う。
+  // 無効になったときと、値が外から変わったときは下書きを破棄する。古い下書きで 1 回描画しないよう、
+  // effect ではなく描画中に行う。
   const [prev, setPrev] = useState({ value, disabled });
   if (prev.value !== value || prev.disabled !== disabled) {
     setPrev({ value, disabled });

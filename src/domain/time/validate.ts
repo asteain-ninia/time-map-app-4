@@ -16,8 +16,8 @@ export type TimeValidation =
   | { readonly ok: false; readonly error: TimeValidationError };
 
 /**
- * 年の絶対値の上限。年が大きすぎると、日数が正確に表せる整数を超えて違う日が同じ値になり、
- * 1 年ずつ数える処理が終わらなくなる。読み込んだファイルの値も、ここで止まる。
+ * 年の絶対値の上限。年が大きすぎると、日数が正確に表せる整数を超えて違う日が同じ値になり、1 年ずつ
+ * 数える処理が終わらなくなる。読み込んだファイルの値も、ここで弾かれる。
  */
 export const MAX_YEAR = 1_000_000;
 
@@ -26,8 +26,8 @@ function isInteger(n: number): boolean {
 }
 
 /**
- * ファイルに保存できる年か。設定画面の検査にも使う。画面が受け付けた年をファイルの検査が断ると、
- * 保存したファイルを開けなくなる。
+ * ファイルに保存できる年か。設定画面の検査にも使う。画面が受け付けた年をファイルの検査で
+ * 拒否すると、保存したファイルを開けなくなる。
  */
 export function isPersistedYear(n: number): boolean {
   return Number.isInteger(n) && n >= -MAX_YEAR && n <= MAX_YEAR;

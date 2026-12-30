@@ -27,7 +27,7 @@ function createLatestHandler<A extends readonly unknown[], R>(
 
 /**
  * `handler` を、描画をまたいで同じ関数として返す。描画の途中で呼ぶ関数（`useMemo` の中で
- * 使うものなど）には使わない。前の描画の中身が動く。
+ * 使うものなど）には使わない。前の描画時点の処理が実行される。
  */
 export function useLatestHandler<A extends readonly unknown[], R>(
   handler: (...args: A) => R,

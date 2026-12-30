@@ -66,9 +66,9 @@ interface PausedConflict {
   /** 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。 */
   readonly captureCurrent: () => () => boolean;
   /**
-   * いま使っているツールの確定で止まっているか。ツールなら、パネルが閉じたら選び直して、
-   * 止まった状態を捨てる。存続期間の編集・頂点の削除・ドラッグなら選び直さない。
-   * ツールの描きかけはこの確定と関係が無く、選び直すと消える。
+   * いま使っているツールの確定で止まっているか。ツールなら、パネルが閉じたら選び直して、止まった
+   * 状態を破棄する。存続期間の編集・頂点の削除・ドラッグなら選び直さない。ツールの描きかけはこの
+   * 確定と関係がなく、選び直すと消える。
    */
   readonly pausedTool: boolean;
   /**
@@ -135,14 +135,14 @@ export type ConflictPending = PausedConflict & DraftFollowUp;
 
 /**
  * ［適用］を押した時点の状態を記録し、その後の変化だけを古いとみなすための関数。重なりの解決を
- * 開く全部の入口で渡す。無いと、断られた選び方を覚える案内が出ない。
+ * 開くすべての呼び出し元から渡す。無いと、断られた選び方を覚える案内が出ない。
  */
 export function captureCurrentFor(
   store: ReturnType<typeof createSessionStore<DomainRoot>>,
 ): () => () => boolean {
   return (): (() => boolean) => {
     const captured = store.getState();
-    // 計算中の年の関門が許す、同じ粒度・年月日への書き込みでは結果を捨てない。
+    // 計算中の年の判定が許す、同じ粒度・年月日への書き込みでは結果を捨てない。
     const capturedTimeKey = timePointKey(captured.currentTime);
     return (): boolean => {
       const live = store.getState();
@@ -279,7 +279,7 @@ export function useConflictHandlers({
   statusMessageStoreRef,
   askBeforeDraftOwnerVanishes,
 }: ConflictHandlersDeps): ConflictHandlers {
-  // 追加の保存中に頼まれて行わなかった操作を知らせる。パネルが出ている間に言うと結果の文に
+  // 追加の保存中に頼まれて行わなかった操作を知らせる。パネルが出ている間に表示すると結果の文に
   // 上書きされるので、閉じるときに後ろへ続ける。
   const announceUnperformedRequest = useCallback(
     (state: ConflictPending | null) => {
@@ -301,8 +301,8 @@ export function useConflictHandlers({
     });
   }, [store]);
 
-  // 小さな地図に出す形を引く関数を作る。確定済みの根ではなく、重なりを調べた仮の根から引く。
-  // 繰り返し聞くときは、前の答えで削った形が出る。
+  // 小さな地図に出す形を取得する関数を作る。確定済みの根ではなく、重なりを調べた仮の根から
+  // 取得する。繰り返し呼び出すときは、前回の結果で削った形が出る。
   const shapesFor = useCallback(
     (conflict: Conflict, trialState: DomainRoot): ConflictShapes => {
       const a = shapeForConflictParticipant(trialState, conflict, conflict.a.featureId);
@@ -327,8 +327,8 @@ export function useConflictHandlers({
       resumeDrawing?: () => void,
     ) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
-      // 基準は、パネルを開いた時点ではなく［適用］を押した時点で取る。開いている間の無関係な変化で
-      // 古い扱いになると、やり直しがずっと失敗する。
+      // 基準は、パネルを開いた時点ではなく［適用］を押した時点で取得する。開いている間の無関係な
+      // 変化で古い状態とみなされると、やり直しがずっと失敗する。
       const captureCurrent = captureCurrentFor(store);
       setConflictState({
         pending: result,
@@ -482,8 +482,8 @@ export function useConflictHandlers({
    * 変更が無かったのか。
    */
   const closeWithoutRecording = useCallback((why: 'cancelled' | 'unchanged') => {
-    // やめたことを状態行に出す。ツールが確定の前へ戻れるなら、初期化せずに戻し、何が残っているかを
-    // 言う。
+    // やめたことを状態行に表示する。ツールが確定の前へ戻れるなら、初期化せずに戻し、何が
+    // 残っているかを表示する。
     const resume = conflictState?.resumeTool;
     statusMessageStoreRef.current?.notice((resume?.text ?? RESOLVED_STRINGS)[why]);
     announceUnperformedRequest(conflictState);
@@ -583,9 +583,9 @@ export function useConflictHandlers({
   const onConflictCommitted = useCallback(
     (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
       // 入力中の地物が存在しなくなるときは、記録する前に確認する。答えるまでツールは止めておき、
-      // ［元の場所に戻る］なら確定の前へ戻す。先にツールを戻すと、
-      // 描いた点を捨てるかをもう一度聞くことになる。入力そのものを記録する操作と、捨ててよいと答え
-      // 済みの操作では聞かない（`DraftSettledReason`）。
+      // ［元の場所に戻る］なら確定の前へ戻す。先にツールを戻すと、描いた点を捨てるかをもう
+      // 一度確認することになる。入力そのものを記録する操作と、捨ててよいと答え済みの操作では
+      // 確認しない（`DraftSettledReason`）。
       if (result.status === PROCESS_STATUS.Committed && conflictState?.draftSettled === undefined) {
         const before = store.getState().domain;
         const commit = (): boolean => {

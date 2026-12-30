@@ -58,8 +58,8 @@ function buildExistingSeed(
 }
 
 /**
- * すべての輪に、要るだけの頂点があるか（普通の輪は 3、一周の輪は 1、世界の全部を囲む外周は 0）。
- * 分割の計算は外周だけを調べるので、穴もここで確かめる。頂点の足りない穴を通すと、どの領土にも
+ * すべての輪に、必要な頂点があるか（普通の輪は 3、一周の輪は 1、世界の全部を囲む外周は 0）。分割の
+ * 計算は外周だけを調べるので、穴もここで確かめる。頂点の足りない穴を通すと、どの領土にも
  * 入らないとみなされて、面積の無い領土になる。
  */
 function everyRingHasMinVertices(shape: Shape): boolean {
@@ -70,7 +70,7 @@ function everyRingHasMinVertices(shape: Shape): boolean {
 }
 
 /**
- * 切り口が、元の面の辺の途中にできた点。同じ辺を共有する隣の地物にも、確定のときに同じ頂点を
+ * 元の面の辺の途中にできた、切り口の点。同じ辺を共有する隣の地物にも、確定のときに同じ頂点を
  * 入れる。隣の辺は、両端の頂点の id で探す。
  */
 export interface SplitSharedEdgeCut {
@@ -213,7 +213,7 @@ export function toSplitSharedEdgeCut(featureId: FeatureId, cut: EdgeCutPoint): S
     edgeStartIndex: cut.edgeStartIndex,
     edgeStartVertexId: cut.edgeStartVertexId,
     edgeEndVertexId: cut.edgeEndVertexId,
-    // 片の頂点と同じ、保存の形の経度に直す。連続した経度のままでは、日付変更線の向こうの切り口が
+    // 片の頂点と同じ、保存形式の経度に直す。連続した経度のままでは、日付変更線の向こうの切り口が
     // 片の頂点と一致しない。
     cutCoordinate: storedCoordinate(cut.coordinate),
   };

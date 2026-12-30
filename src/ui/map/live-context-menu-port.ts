@@ -24,9 +24,9 @@ export interface ContextMenuRequest {
    */
   readonly surveyLineIds?: readonly number[] | undefined;
   /**
-   * 閉じたときに、開く前の部品へフォーカスを戻すか。一覧の行など、地図の外からキーボードで
-   * 開いたときだけ `true`。地図の右クリックで戻すと、入力欄などにフォーカスが残り、
-   * `U` での計測のようなキー操作が効かなくなる。
+   * 閉じたときに、メニューを開く前の要素へフォーカスを戻すか。一覧の行など、地図の外から
+   * キーボードで開いたときだけ `true`。地図の右クリックで戻すと、入力欄などにフォーカスが残り、`U`
+   * での計測のようなキー操作が効かなくなる。
    */
   readonly returnFocusToOpener?: boolean | undefined;
 }

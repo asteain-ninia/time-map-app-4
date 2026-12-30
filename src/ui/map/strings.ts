@@ -38,7 +38,7 @@ export const HANDLE_CAP_STRINGS = {
    * ［拡大］を勧めることになる。
    */
   reasonAtMaxZoom: (counted: string, cap: string): string =>
-    `頂点が ${counted} あり、上限 ${cap} のため頂点の印を表示していません。これ以上は拡大できません。`,
+    `頂点が ${counted} あり、上限 ${cap} のため頂点の印を表示していません。これ以上拡大できません。`,
   zoom: '拡大',
 } as const;
 
@@ -63,7 +63,7 @@ export const LONGITUDE_SHIFT_TEXT = {
   presetPrimeMeridianTitle: '中心経度を0°にする',
   presetPacificTitle: '中心経度を180°にする',
   shiftHint:
-    'スライダーは相対シフトです（離すと中央に戻ります）。現在の中心経度は上の数値を参照してください。',
+    'スライダーは今の位置からの移動量です（離すと中央に戻ります）。現在の中心経度は上の数値を参照してください。',
   absoluteHint:
     '中心経度を度数で直接指定できます（東経が正・±180°の範囲外は折り返します）。Enter キーまたは［移動］で反映します。',
   sliderAriaLabel: '経度シフト',
@@ -105,7 +105,7 @@ export const ZOOM_LIMIT_NOTICE_TEXT = {
   sideMax: (max: string): string => `拡大の上限（${max}倍）です`,
   sideMin: (min: string): string => `縮小の下限（${min}倍）です`,
   statusMax: (max: string): string =>
-    `これ以上は拡大できません。拡大の上限（${max}倍）に達しています。上限は設定の「最大ズーム倍率」で変更できます。`,
+    `拡大の上限（${max}倍）に達しているため、これ以上拡大できません。上限は設定の「最大ズーム倍率」で変更できます。`,
   statusMin: (min: string): string =>
-    `これ以上は縮小できません。縮小の下限（${min}倍）に達しています。下限は設定の「最小ズーム倍率」で変更できます。`,
+    `縮小の下限（${min}倍）に達しているため、これ以上縮小できません。下限は設定の「最小ズーム倍率」で変更できます。`,
 } as const;

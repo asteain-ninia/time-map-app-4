@@ -1,5 +1,5 @@
-// ズームの上限・下限の入力の検査と、地図へ渡す範囲。既定と、入力できる範囲は、
-// 設定の側（`../state/settings`）が持つ。倍率を範囲に収める計算は、描画の側が行う。
+// ズームの上限・下限の入力検査と、地図へ渡す範囲。既定値と入力可能な範囲は、設定側
+// （`../state/settings`）で持つ。倍率を範囲に収める計算は、描画側が行う。
 
 // 境界の判定は中核の 1 本（保存ファイルの読み込みと同じ述語。写しを持たない）。
 import { isWithinZoomBoundary } from '../../domain/persistence/settings-constraints';
@@ -41,8 +41,8 @@ function isFiniteNumber(n: number): boolean {
 }
 
 /**
- * 上限・下限を検査する。どちらも入力できる範囲にあり、下限が上限以下であること。だめなら、
- * 理由を全部返す。
+ * 上限・下限を検査する。どちらも入力可能な範囲にあり、下限が上限以下であること。満たさなければ、
+ * 理由をすべて返す。
  */
 export function validateZoomLimits(
   zoomMin: number,

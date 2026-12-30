@@ -125,7 +125,7 @@ export function useEndHere({
       }
       const entry = target.entry;
       // より新しい年に再び存在するときと、下位領域を全て失った集約地物が一緒に終わるときは、
-      // ステータスバーでも言う。
+      // ステータスバーでも表示する。
       const plan = planEnding(s.domain.histories, featureId, at, calendar, withChildren);
       const apart = withChildren === true ? planEnding(s.domain.histories, featureId, at, calendar, false) : null;
       const endedCount = plan === null || apart === null
@@ -207,8 +207,8 @@ export function useEndHere({
   const prepareEndHere = useCallback(
     (featureId: FeatureId, at: TimePoint): { readonly name: string; readonly view: EndHereImpactView | null } => {
       const s = store.getState();
-      // 名前は、終わりを書く前に引く。書いた後は、その年に存在しないので引けない。歴史の錨の年で
-      // 終わらせるときは、その年の名前。
+      // 名前は、終了を記録する前に取得する。記録した後は、その年に存在しないので取得できない。
+      // 歴史の錨の年で終わらせるときは、その年の名前を使う。
       const atFeature = featureByIdAt(s.domain, at, featureId);
       const name =
         atFeature !== undefined
@@ -258,7 +258,7 @@ export function useEndHere({
           returningPromotedCount: plan?.returningPromotedCount ?? 0,
           cascaded,
           directDomainLines,
-          // 終わらせる年にはまだ存在しないこともあるので、下位領域になるはずだった年の名前で言う。
+          // 終わらせる年にはまだ存在しないこともあるので、下位領域になるはずだった年の名前で示す。
           laterChildren: laterChildren.map((c) => ({ name: nameThen(c.featureId, c.from), yearLabel: formatTimePoint(c.from) })),
           returningLaterChildCount: plan?.returningLaterChildCount ?? 0,
         });
@@ -313,7 +313,7 @@ export function useEndHere({
       // 覚え直すのは、影響を承認したとき。確認の間に描き足した分も、捨てる確認で聞く。
       const before = store.getState();
       const willLoseDrawing = (live: typeof before): boolean => {
-        // 面などを追加している途中で、選択が、覚えていた元の地物へ戻るだけなら、ほかの地物が
+        // 面などを追加している途中で、選択が保持していた元の地物へ戻るだけなら、ほかの地物が
         // 選ばれたとはみなさない。元の地物が無ければ、選ばれたとみなす。
         const displacedBySelection = selectionDisplacesDrawing(
           live.activeFeature,

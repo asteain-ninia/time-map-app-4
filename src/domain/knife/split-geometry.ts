@@ -100,15 +100,14 @@ export const SPLIT_REJECT = {
   /** 切片で分けた片の、片側が空になった。 */
   ChordEmptiesSide: 'chord-empties-side',
   /**
-   * 分けてできた形に、1 本で経度 180 度以上を渡る辺がある（技術方針 §6.8）。保存の形式は、
-   * 隣り合う頂点を短いほうでつなぐので、このまま保存すると、開いたときに別の形になる。
-   * 横に長い面では、集合演算が一直線上の頂点を消して、切り口と関係の無い外周が長い
-   * 辺になることがある。
+   * 分けてできた形に、1 本で経度 180 度以上にまたがる辺がある（技術方針 §6.8）。保存形式では、隣り
+   * 合う頂点を短いほうでつなぐので、このまま保存すると、開いたときに別の形になる。横に長い面では、
+   * 集合演算が一直線上の頂点を消して、切り口と関係の無い外周が長い辺になることがある。
    */
   LongEdge: 'long-edge',
   /**
    * 引いた分断線に、保存できない長さの辺がある。点は短いほうでつながる周に置かれるので、
-   * 当てはまるのは、ちょうど 180 度の辺と、世界を一周する閉じた線の閉じる辺である。
+   * 当てはまるのは、ちょうど 180 度の辺と、世界を一周する閉じた線の、終点と始点を結ぶ辺である。
    */
   DrawnLongEdge: 'drawn-long-edge',
   /** 引いた分断線で北極の点と南極の点が隣り合い、どの経線に沿うかが決まらない。 */
@@ -144,15 +143,14 @@ export const MIN_POLYGON_VERTICES = 3;
 export interface SplitSide {
   readonly area: GeoMultiPolygon;
   /**
-   * 世界を一周する面を分けた片の土地。あれば、記録の形と面積はこちらから作る。このとき
-   * `area` は、同じ土地を 1 周の範囲の平らな多角形にしたもので、下見と、片の方角・番号の
-   * 位置にだけ使う。範囲の端と極の線に沿う辺が入っているので、画面に出すときは
-   * {@link confirmedArea} を通す。
+   * 世界を一周する面を分けた片の土地。あれば、記録の形と面積はこちらから作る。このとき `area` は、
+   * 同じ土地を 1 周分の平らな多角形にしたもので、下見と、片の方角・番号の位置にだけ使う。範囲の端と
+   * 極の線に沿う辺が入っているので、画面に出すときは {@link confirmedArea} を通す。
    */
   readonly world?: WorldArea;
 }
 
-/** 切り口が、面の辺の途中にできた点。同じ辺を共有する隣の地物にも、確定のときに同じ頂点を入れる。 */
+/** 面の辺の途中にできた、切り口の点。同じ辺を共有する隣の地物にも、確定のときに同じ頂点を入れる。 */
 export interface EdgeCutPoint {
   /** 切った辺がある輪。 */
   readonly ringId: RingId;
@@ -214,7 +212,7 @@ function snapCutLine(
     if (prev !== undefined && prev.lon === q.lon && prev.lat === q.lat) continue;
     out.push(q);
   }
-  // 閉じた線では、最後の点が最初の点と同じになったら落とす。残すと、点の数が足りるように
+  // 閉じた線では、最後の点が最初の点と同じになったら取り除く。残すと、点の数が足りるように
   // 見えてしまう。
   if (closed) {
     while (out.length >= 2) {
@@ -781,7 +779,7 @@ export function collectOpenPieces(
 
 /**
  * 外周が 1 つの土地を、切片 `chords` で k+1 片に分ける。外周だけを分けてから、各片の穴を引く。
- * 切片が渡る穴は一緒に切れ、触れない穴は、まわりの片にそのまま残る。
+ * 切片が横切る穴は一緒に切れ、触れない穴は、まわりの片にそのまま残る。
  */
 function divideAlongChords(
   [outer, ...holes]: GeoPolygon,
@@ -800,8 +798,8 @@ function divideAlongChords(
 }
 
 /**
- * {@link divideAlongChords} の片が、それぞれ線の左側か。切片を 1 本渡るたびに左右を入れ替え、
- * 1 本目の切片のすぐ左を左側とする。線が回り込んでいても、切片の両側は必ず違う側になる。
+ * {@link divideAlongChords} の片が、それぞれ線の左側か。切片を 1 本横切るたびに左右を入れ替え、1
+ * 本目の切片のすぐ左を左側とする。線が回り込んでいても、切片の両側は必ず違う側になる。
  */
 function leftOfChords(
   outer: GeoRing,
@@ -819,8 +817,7 @@ function leftOfChords(
 
 /**
  * 分断線の経度を連続した値にして、最初の点を `ref` の周に置く。線は閉じていないので、輪のための
- * `unwrapRingAnchored` は使わない。面とは、全部の周の写しで比べる
- * （{@link drawingOnEveryTurn}）。
+ * `unwrapRingAnchored` は使わない。面とは、全部の周の写しで比べる（{@link drawingOnEveryTurn}）。
  */
 function unwrapAnchoredRing(ring: readonly WorldCoordinate[], ref: number): WorldCoordinate[] {
   const continuous = unwrapRing([...ring]);
@@ -1138,10 +1135,9 @@ function throughCorners(target: Feature, store: VertexStore, line: KnifeLine): K
 }
 
 /**
- * 集合演算が失敗した分割を、世界を一周する面と同じ整数の
- * 計算（{@link checkCirclingSplit}）でやり直す。面か閉じた線がもともと壊れているとき、
- * 分けられないとき、2 つの片が切り口で同じ点を使わないとき、片を記録の形に書けないときは
- * undefined。
+ * 集合演算が失敗した分割を、世界を一周する面と同じ整数の計算（{@link checkCirclingSplit}）でやり
+ * 直す。面か閉じた線がもともと壊れているとき、分けられないとき、2 つの片が切り口で同じ点を
+ * 使わないとき、片を記録形式にできないときは undefined。
  */
 function checkRebuiltSplit(target: Feature, store: VertexStore, line: KnifeLine): SplitCheckResult | undefined {
   const face = target.kind === FEATURE_KIND.Leaf ? resolveLeafShape(target.shape, store) : undefined;
@@ -1224,8 +1220,8 @@ export function checkDirectSplit(
   }
   if (resolvedMp === undefined) return rejection(SPLIT_REJECT.Unresolvable);
 
-  // 面と線を、同じ周の経度にそろえる。そろえないと、日付変更線の向こう側で描いた線が、面と約
-  // 360 度離れる。
+  // 面と線を、同じ周の経度にそろえる。そろえないと、日付変更線の向こう側で描いた線が、面と約 360
+  // 度離れる。
   const refLon = referenceLonForMultiPolygon(resolvedMp);
   const usualMp = alignMultiPolygon(resolvedMp, refLon);
 
@@ -1323,8 +1319,8 @@ export function checkDirectSplit(
     }
   }
 
-  // 集合演算が消した、一直線上の頂点を、すべての片に戻す。戻さないと、隣との共有が切れる。
-  // 南極点の行で世界を一周する面では、長い辺もできる。
+  // 集合演算で消えた一直線上の頂点を、すべての片に戻す。戻さないと、隣との共有が切れる。南極点の
+  // 行で世界を一周する面では、長い辺もできる。
   pieces = restoreDroppedPointsAcross(pieces, [...cutArea.flat(2), ...linePts]);
 
   // 切り口の点は丸めてあるので、元の頂点が片の辺にちょうど乗らないことがある。辺から
@@ -1373,15 +1369,15 @@ export function checkDirectSplit(
 
 /**
  * 切らずに記録できる土地か。できない土地は、線で切った形のほかに行き先を選べない。世界を一周する
- * 土地は、`area` が下見用で長い辺を持つので、ここでは調べない。
+ * 土地は、`area` がプレビュー用で長い辺を持つので、ここでは調べない。
  */
 const canStayWhole = ({ area, world }: SplitSide): boolean =>
   world?.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling) === true ||
   countLongEdgesInMultiPolygon(area) === 0;
 
 /**
- * 外周ごとに切った土地を、行き先を変えられる島と、いつも切る土地に分け、最初の行き先で
- * 2 つの片に組む。`outlines` は {@link largestFirst} の順で渡す。
+ * 外周ごとに切った土地を、行き先を変えられる島と、いつも切る土地に分け、最初の行き先で 2 つの
+ * 片にまとめる。`outlines` は {@link largestFirst} の順で渡す。
  */
 function splittableOutlines(outlines: readonly SplitOutline[]): SplitCheckResult {
   const main = outlines.find(({ halves }) => halves !== undefined);
@@ -1836,9 +1832,9 @@ const largerCutSide = (outlines: SplitOutlines): number => {
 };
 
 /**
- * 片の、確定した後の形の平らな多角形。普通の面の片は、極に触れる角を隣の頂点の経線にそろえる
- * （確定の `alignPoleCorners` と同じ。技術方針 §6.27）。引き継ぎ先を選ぶ画面の図・番号・面積と、
- * 地図の下見に使う。記録は `area` から作る。
+ * 片の、確定後の平らな多角形。普通の面の片は、極に触れる角を隣の頂点の経線にそろえる（確定の
+ * `alignPoleCorners` と同じ。技術方針 §6.27）。引き継ぎ先を選ぶ画面の図・番号・面積と、地図の
+ * プレビューに使う。記録は `area` から作る。
  */
 export function confirmedArea({ area, world }: SplitSide): GeoMultiPolygon {
   return world === undefined ? area.map((poly) => poly.map((ring) => continuousCorners(ring))) : area;
@@ -1846,7 +1842,7 @@ export function confirmedArea({ area, world }: SplitSide): GeoMultiPolygon {
 
 /**
  * 片ごとの面積（km²）。プロジェクトの赤道長と扁平率で測る。引き継ぎ先を選ぶ画面の面積と、
- * {@link smallestPieceIndex}・{@link largestPieceIndex} の順が、同じ値を使う。
+ * {@link smallestPieceIndex}・{@link largestPieceIndex} の並べ順の決定で、同じ値を使う。
  */
 export function pieceAreasKm2(result: SplitResult, geoParams: GeoParams): number[] {
   return (result.pieces).map((piece) => sideAreaKm2(piece, geoParams));

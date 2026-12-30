@@ -118,7 +118,7 @@ function sameOrderedInputs(a: readonly Feature[], b: readonly Feature[]): boolea
 }
 
 /**
- * 編集の前後で隣接が同じかを、前のグラフを作らずに調べる。同じなら変更後のグラフを、違えば
+ * 編集の前後で隣接関係が同じかを、編集前のグラフを作らずに調べる。同じなら変更後のグラフを、違えば
  * null を返す。形か上位領域が変わった末端地物に接する辺だけを比べる。`current` には
  * `buildAdjacencyFromLeaves(after)` の結果を渡す（ここでは確かめない）。
  */
@@ -222,7 +222,7 @@ function adjacencyAfterFromKnown(
 }
 
 /**
- * 直前の 1 回のグラフを覚えておくもの。地物の id・種類・所属・形が前回と同じときだけ使い回す。
+ * 直前の 1 回分のグラフをキャッシュする。地物の id・種類・所属・形が前回と同じときだけ使い回す。
  * 年の番号では比べないので、別の年や、重なりの解決の途中の状態を渡しても、古いグラフは返らない。
  */
 export function createLeafAdjacencyMemo(): (

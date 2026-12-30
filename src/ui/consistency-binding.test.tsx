@@ -2319,7 +2319,7 @@ describe('createLiveShapeEditBinding — 形の変わった面の、増えた重
   });
 });
 
-describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の辺）', () => {
+describe('形を変える確定前の検査（FR-32。自己交差と長さ 0 の辺）', () => {
   const YEAR = timePointYear(1000);
   const access = (root: DomainRoot) => ({
     getRoot: () => root,
@@ -2755,8 +2755,8 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
   });
 });
 
-describe('確定の手続きの入口の関門（読み込みの間。B120）', () => {
-  it('関門が理由を返す間は、どの束ねも手続きへ入らず断り、外せば通る', () => {
+describe('確定の手続きの入口の検査（読み込みの間。B120）', () => {
+  it('検査が理由を返す間は、どの束ねも手続きへ入らず断り、外せば通る', () => {
     const { feature, vertices } = squareLeaf('face', 'v', 0, 0);
     const root = projectOf([]);
     const access = {

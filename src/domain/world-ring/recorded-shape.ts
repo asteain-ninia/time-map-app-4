@@ -1,6 +1,6 @@
-// 記録した形の、面積・内外・輪の傷を調べる。世界を一周する輪は平らな多角形にできないので、
-// `hierarchy/resolve-shape.ts` の `resolveLeafShape` は断る。ここの関数は、種類と極の側ごと読む
-// （技術方針 §6.27）。
+// 記録した形の、面積・内外・輪の不備を調べる。世界を一周する輪は平らな多角形にできないので、
+// `hierarchy/resolve-shape.ts` の `resolveLeafShape` は受け付けない。ここの関数は、種類と極の側ごと
+// 読む（技術方針 §6.27）。
 
 import type { WorldCoordinate } from '../coordinate';
 import { ringAreaKm2 } from '../geo/geodesy';
@@ -38,7 +38,7 @@ function recordedRingAreaKm2(ring: Ring, resolve: VertexLookup, geoParams: GeoPa
 }
 
 /**
- * 輪の面積の合計（km²）。領土を足し、穴を引く。どちらかは輪の種類で決め、頂点の回る向きは
+ * 輪の面積の合計（km²）。領土を足し、穴を引く。足すか引くかは輪の種類で決め、頂点の回る向きは
  * 見ない。負になっても、そのまま返す。
  */
 export function polygonAreaKm2(rings: readonly Ring[], resolve: VertexLookup, geoParams: GeoParams): number {
@@ -58,7 +58,7 @@ export function shapeAreaKm2(shape: Shape, resolve: VertexLookup, geoParams: Geo
 }
 
 /**
- * 記録した形を、輪の種類と極の側を残したまま、計算用の面にする。頂点か穴の親が引けなければ
+ * 記録した形を、輪の種類と極の側を残したまま、計算用の面にする。頂点か穴の親が取得できなければ
  * undefined。
  */
 export function resolveWorldArea(shape: Shape, store: VertexStore): WorldArea | undefined {
@@ -84,8 +84,8 @@ const SHARED_AREAS = 8;
 const recentAreas: WorldArea[] = [];
 
 /**
- * 最近の面と中身が全部同じなら、そちらを返す。同じ記録を何度も読むので、面ごとに覚えた計算を使い
- * 回すため。
+ * 直近の面と中身が全部同じなら、そちらを返す。同じ記録を何度も読むので、面ごとに保存した計算結果を
+ * 使い回すため。
  */
 function sharedArea(area: WorldArea): WorldArea {
   const at = recentAreas.findIndex((known) => sameArea(known, area));

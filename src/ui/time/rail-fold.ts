@@ -74,8 +74,8 @@ export const RAIL_GROUP_WIDTH = {
 } as const;
 
 /**
- * まとまりの全部。行に出ていないものは「≫」に出す。1 つずつ足す形にすると、
- * 足し忘れたものがどちらにも出なくなる。
+ * グループ全体。行に出ていないものは「≫」に出す。1 つずつ追加する形にすると、追加し
+ * 忘れたものがどちらにも出なくなる。
  */
 export const RAIL_ALL_GROUPS: readonly (keyof typeof RAIL_GROUP_WIDTH)[] = [
   'step100',
@@ -144,7 +144,7 @@ export function railContentWidth(level: RailFoldLevel): number {
 }
 
 /**
- * 畳んだ後の最小の幅。いちばん狭い段で、これを超えてはいけない。超えると、800px のウィンドウで
+ * 折りたたんだ後の最小幅。最も狭い段階で、これを超えてはいけない。超えると、800px のウィンドウで
  * 右端がはみ出す。
  */
 export const RAIL_MIN_CONTENT_WIDTH = 672;

@@ -342,7 +342,8 @@ export function markDirectDomainEdits(
       if (prevOwn === undefined || aspect.differs(prevOwn, own)) {
         if (decided === undefined) {
           const look = parentLookAt(histories, own.parentId, entry.start, calendar);
-          // 錨からは選択表示色も含めて写す。自動配色が残した値を除くのは右サイドバーでの編集だけ。
+          // 歴史の錨からは選択表示色も含めて写す。自動配色が残した値を除くのは右サイドバーでの
+          // 編集だけ。
           decided = look === undefined || aspect.ownChoice(own, look, source === 'sidebar' ? prevOwn : undefined);
         }
         next = aspect.mark(own, decided);

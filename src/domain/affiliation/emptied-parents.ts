@@ -213,9 +213,9 @@ export function planEmptiedParents(
 }
 
 /**
- * 引き継ぎの計画 `plans` が新しい所属を書く記録（確定の年から、引き継ぎの止まる年の手前まで）の
- * 所属だけを、`newParentId` に差し替えた記録。確定の年に存在しない地物には書かない。
- * 変わらなければ `histories` をそのまま返す。
+ * 引き継ぎの計画 `plans` で新しい所属を書き込む記録（確定の年から、引き継ぎが止まる年の手前まで）の
+ * 所属だけを、`newParentId` に差し替えた記録。確定の年に存在しない地物には書かない。変わらなければ
+ * `histories` をそのまま返す。
  */
 export function recordsWithMovedParents(
   histories: readonly FeatureHistory[],
@@ -250,9 +250,9 @@ export function recordsWithMovedParents(
 }
 
 /**
- * 地物 `featureId` が区間 `lost` に存在しなくなると、存在しなくなる上位領域と、その区間。
- * `lost` の中で `featureId` が指していた上位領域と、その上の全部を調べる。返すのは、編集の前には
- * 下位領域があり、この編集で無くなる年だけ。`histories` は編集の前の記録。
+ * 地物 `featureId` が区間 `lost` で存在しなくなるときに、連動して存在しなくなる上位領域とその区間を
+ * 返す。`lost` の中で `featureId` が指していた上位領域と、それより上のすべてを調べる。対象は、
+ * 編集前には下位領域があり、この編集で無くなる年だけ。`histories` は編集前の記録。
  */
 export function planIntervalEmptiedParents(
   histories: readonly FeatureHistory[],

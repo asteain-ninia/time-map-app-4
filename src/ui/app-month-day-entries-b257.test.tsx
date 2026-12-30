@@ -320,8 +320,8 @@ describe('B257: 同じ年に歴史の錨が並んでも、どちらのことか�
   });
 
   it.each([
-    ['年ちょうど', timePointYear(1200), 'すでにこの年には歴史の錨があります。'],
-    ['月日つき', JULY_1, 'すでに1200年7月1日には歴史の錨があります。'],
+    ['年ちょうど', timePointYear(1200), 'この年にはすでに歴史の錨があります。'],
+    ['月日つき', JULY_1, '1200年7月1日にはすでに歴史の錨があります。'],
   ])('右クリックで作成できない理由: %s', async (_label, at, reason) => {
     const app = await withBothAnchors(at);
     await openLedgerRowMenu(app, 'a');
@@ -486,13 +486,13 @@ describe('確定した時点を指す文は、年の途中なら月日まで言�
     ['年ちょうど', timePointYear(1200), '結合した年'],
     ['1月1日と書いた時点', timePointYearMonthDay(1200, 1, 1), '結合した年'],
     ['月日つき', JULY_1, '1200年7月1日'],
-  ])('結合で終了する地物の、後の年の歴史の錨の説明: %s', async (_label, at, words) => {
+  ])('結合で終了する地物の、より新しい年の歴史の錨の説明: %s', async (_label, at, words) => {
     const app = await editingAt(timePointYear(1500));
     await ENTRIES['右サイドバーの［保存］']!(app);
     await moveToTime(app, at);
     await openMerge(app, [[5, 5], [15, 5]]);
     expect(app.text('merge-later-anchors-ending')).toBe(
-      `一覧の地物は、${words}で終了します。その下位領域の上位領域は、この結合で一覧の地物が存在しなくなる期間だけ、結合後の地物に変更します。より新しい年に加わる下位領域も同じです。`,
+      `一覧の地物は、${words}で終了します。その下位領域は、この結合で一覧の地物が存在しなくなる期間だけ、結合後の地物を上位領域にします。より新しい年に加わる下位領域も同じです。`,
     );
   });
 
@@ -544,7 +544,7 @@ describe('確定した時点を指す文は、年の途中なら月日まで言�
     await app.click(`anchor-row-${id}`);
     await app.click(`anchor-interval-delete-${id}`);
     expect(bodyText()).toContain(
-      `${words}の歴史の錨は、削除しても同じ内容でまた作成されるため、削除できません。`,
+      `${words}の歴史の錨は、削除しても同じ内容で作り直されるため、削除できません。`,
     );
   });
 

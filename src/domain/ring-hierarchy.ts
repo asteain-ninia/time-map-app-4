@@ -202,7 +202,7 @@ function resolveRing(store: VertexStore, ring: Ring): CellRing | undefined {
 function alignRingTo(reference: CellRing, ring: CellRing): CellRing {
   if (ring.cells.length === 0 || reference.cells.length === 0) return ring;
   // 経度の範囲の中央で揃える。頂点の平均で揃えると、頂点の多い側へ偏り、幅の広い外周の中の穴を、
-  // 外にあると読んでしまう。
+  // 外にあると誤判定してしまう。
   const refAnchor = ringLonExtentCenter(reference.cells) / QUANTIZE_SCALE;
   const anchor = ringLonExtentCenter(ring.cells) / QUANTIZE_SCALE;
   const turns = Math.round((anchorLonToRef(anchor, refAnchor) - anchor) / LONGITUDE_PERIOD);
@@ -460,7 +460,7 @@ export function deleteRingAndReorganize(shape: Shape, targetId: RingId): Shape {
 
 /**
  * つなぎ直した後に、親の参照が壊れた輪を最上位の領土にする。元の形が壊れていて、消した輪と関係の
- * 無い所に、無い親や、輪になった親子が残っていることがある。正しい形は変えない。
+ * 無い所に、存在しない親への参照や、循環する親子関係が残っていることがある。正しい形は変えない。
  */
 function sanitizeForest(shape: Shape): Shape {
   const byId = indexById(shape);
@@ -484,7 +484,7 @@ function sanitizeForest(shape: Shape): Shape {
 }
 
 /**
- * 穴を消す。直接の子（飛び地）は落とし、その子（穴）を、消した穴の親の領土へ移す。親の領土が無い
+ * 穴を消す。直接の子（飛び地）は削除し、その子（穴）を、消した穴の親の領土へ移す。親の領土が無い
  * 壊れた形では、移す穴を最上位の領土にする。
  */
 function deleteHole(shape: Shape, hole: HoleRing): Shape {
@@ -532,8 +532,8 @@ function liftChildOfAbsorbedEnclave(ring: Ring, liftTarget: RingId | undefined):
 }
 
 /**
- * 領土を消す。直接の子（穴）も落とし、その子（領土）を、消した領土の親へ移す。壊れた形で、
- * 領土の直接の子に領土があれば、それも同じ親へ移す。
+ * 領土を消す。直接の子（穴）も削除し、その子（領土）を、消した領土の親へ移す。壊れた形で、領土の
+ * 直接の子に領土があれば、それも同じ親へ移す。
  */
 function deleteTerritory(shape: Shape, territory: TerritoryRing): Shape {
   const grandParentId = territory.parentRingId;

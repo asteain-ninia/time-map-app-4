@@ -96,7 +96,7 @@ export function shareDirectDomainCrossings<P extends Pick<DomainProject, 'histor
 
 /**
  * ある年の地物 `features` のうち、辺の途中に `crossings` が乗る面の輪に、その頂点を入れたもの。
- * 所属変更の案が、確定した後の土地で階層を検査するのに使う。`store` は `crossings` の頂点も
+ * 所属変更の案について、確定した後の土地で階層を検査するために使う。`store` は `crossings` の頂点も
  * 持つこと。
  */
 export function withCrossingsOnEdges(

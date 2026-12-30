@@ -1,5 +1,5 @@
-// 存続期間の編集の操作を組み立て、断られた理由を文に直す。断る条件はドメインが決め、ここでは調べ
-// 直さない。
+// 存続期間の編集の操作を組み立て、拒否された理由を表示文に変換する。拒否の条件はドメイン側で
+// 判定し、ここでは調べ直さない。
 
 import type { EndHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../../domain/context-menu/item-messages';
@@ -43,8 +43,8 @@ export function buildSetEndIntent(
 }
 
 /**
- * 「この年で終了する」。`anchorId` は、その年に効いている歴史の錨。`at` がその開始ちょうどなら、
- * その歴史の錨を消し、1 つ古い歴史の錨を終わらせる。より新しい年の歴史の錨は残る。
+ * 「この年で終了する」。`anchorId` は、その年に有効な歴史の錨。`at` がその開始ちょうどなら、その
+ * 歴史の錨を削除し、1 つ古い歴史の錨を終了させる。より新しい年の歴史の錨は残る。
  */
 export function buildEndHereIntent(
   featureId: FeatureId,
@@ -107,9 +107,8 @@ export function buildDeleteAnchorIntent(
 }
 
 /**
- * 断られた理由 `RejectReason` を文に直す。月日まで入力できるので、
- * 「開始年」「終了年」でなく「開始」「終了」と言う。範囲外の月日は、入力欄と同じ
- * {@link ymdErrorMessage} の文にする。
+ * 断られた理由 `RejectReason` を文に直す。月日まで入力できるので、「開始年」「終了年」でなく
+ * 「開始」「終了」と表記する。範囲外の月日は、入力欄と同じ{@link ymdErrorMessage} の文にする。
  */
 export function intervalRejectionMessage(
   reason: IntervalRejectReason,

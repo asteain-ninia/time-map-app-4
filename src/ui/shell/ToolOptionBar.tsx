@@ -78,8 +78,8 @@ export function ToolOptionBar<S>(props: ToolOptionBarProps<S>): null {
   const domain = useStore(store, (s) => s.domain);
   const currentTime = useStore(store, (s) => s.currentTime);
 
-  // 帯を持つのは、追加モードでも測量中でもないとき。ツールを選んでいないときや閲覧モードでも、
-  // 選んだ地物の名前を出すために持つ。
+  // オプションバーを保持するのは、追加モードでも測量中でもないとき。ツールを選んでいないときや閲覧
+  // モードでも、選んだ地物の名前を表示するために保持する。
   const surveyActive = useStore(store, (s) => s.survey.active);
   const holdsBar = mode !== EDIT_MODE.Add && !surveyActive;
 
@@ -97,7 +97,7 @@ export function ToolOptionBar<S>(props: ToolOptionBarProps<S>): null {
     : null;
   const idleNextStep = feature === undefined ? null : dragGuideOf(activeTool, feature);
 
-  // ツールが替わるたびに持ち直し、前のツールの中身を空にする。ツールを外しただけでは手放さない。
+  // ツールが替わるたびに作り直し、前のツールの中身を空にする。ツールを外しただけでは解放しない。
   useEffect(() => {
     if (!holdsBar) return;
     const owner = {};
@@ -106,7 +106,7 @@ export function ToolOptionBar<S>(props: ToolOptionBarProps<S>): null {
   }, [optionBar, holdsBar, activeTool]);
 
   // ツール名と対象を渡す。選択を外したときも、前の名前が残らないように null を渡す。
-  // 帯が持ち直されて空になったら渡し直す。
+  // オプションバーが作り直されて空になったら渡し直す。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
   useEffect(() => {
     if (!holdsBar) return;

@@ -72,7 +72,7 @@ describe('読み込みの間の書き込み', () => {
     expect(seen).not.toContain(true);
   });
 
-  it('動いていないときの関門は偽を返し、知らせない', () => {
+  it('動いていないときの停止判定は偽を返し、知らせない', () => {
     const store = storeOf();
     const refused = vi.fn();
     const remove = store.getState().addLoadRefusalListener(refused);

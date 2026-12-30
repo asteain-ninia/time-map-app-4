@@ -26,8 +26,8 @@ import { MERGE_OPTIONS_STRINGS, MERGE_OPTIONS_TEXT } from './strings';
 /** 結合のダイアログが、結合した年より新しい年について言うこと（何も無ければ行は空）。 */
 export interface MergeLaterNotice {
   /**
-   * より新しい年に合わせた形を作れないので結合できない、という断り。できるなら無い。あれば、
-   * 行は空。
+   * より新しい年に合わせた形を作れないため結合できない理由。結合できる場合は無く、ある場合は行が
+   * 空になる。
    */
   readonly refusal?: string;
   /** 結果地物が引き継ぐ変化（同じ時点は 1 行）。 */
@@ -90,7 +90,7 @@ function inheritedLinesOf(laterChanges: readonly LaterChange[], end: TimePoint |
 
 /**
  * `at` に `targetIds` を合体するときの、より新しい年についての文。`features` は `at` に存在する
- * 地物。`carryAcrossAbsence` は、存在しない期間の後の扱いの選択。選択を出していなければ
+ * 地物。`carryAcrossAbsence` は、存在しない期間の後の扱いの選択。選択肢を表示していなければ
  * 渡さない。
  */
 export function mergeLaterNotice(

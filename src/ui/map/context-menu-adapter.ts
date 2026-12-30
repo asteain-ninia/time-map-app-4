@@ -65,8 +65,8 @@ export interface ComposeInputArgs {
   /** 個別に強調している地物（`store.filter.emphasizedIds`）。 */
   readonly emphasizedFeatureIds: ReadonlySet<FeatureId>;
   /**
-   * 種類か深さの条件で、もう強調されているか。地図の描画と同じ判定から求める。渡し忘れると項目と
-   * 動きが食い違うので、省略できない。
+   * 種類か深さの条件で、すでに強調されているか。地図の描画と同じ判定から求める。渡し忘れると項目と
+   * 動作が食い違うので、省略できない。
    */
   readonly axisEmphasisLookup: AxisEmphasisLookup;
   /**
@@ -119,7 +119,8 @@ export function buildComposeInput(args: ComposeInputArgs): ComposeInput {
 export function composeMenuFor(args: ComposeInputArgs): ContextMenuModel | NoMenu {
   const base = buildComposeInput(args);
   if (args.hasAnchorAt === undefined && args.endHereRefusal === undefined) return composeContextMenu(base);
-  // 項目と同じ地物で錨の有無を調べる。違う地物で調べると、有効に見える項目が押した後に断られる。
+  // 項目と同じ地物で錨の有無を調べる。違う地物で調べると、有効に見える項目を押しても実行を
+  // 拒否される。
   const featureId = menuTargetFeatureId(resolveMenuTarget(base));
   if (featureId === null) return composeContextMenu(base);
   return composeContextMenu({

@@ -191,7 +191,7 @@ function laterSlices(
   for (const history of result.histories) {
     const prior = priorById.get(history.featureId);
     if (prior === history) continue;
-    // 歴史の錨が同じでも、効く期間が変わっていれば、違うものとする。存続期間の編集は、
+    // 歴史の錨が同じでも、有効な期間が変わっていれば別のものとして扱う。存続期間の編集は、
     // 歴史の錨の中身を変えない。
     const priorSpans = new Map<Anchor, TimeInterval>();
     prior?.series.entries.forEach((entry, i, entries) =>
@@ -207,8 +207,8 @@ function laterSlices(
       }
       reach.push(span);
     });
-    // 確定の前に効いていて、結果に残らなかった期間も調べる。地物が存在しなくなると、
-    // 上位領域が末端地物に戻り、より新しい年に重なることがある。
+    // 確定前に有効で、結果に残らなかった期間も調べる。地物が存在しなくなると、上位領域が末端地物に
+    // 戻り、より新しい年に重なることがある。
     for (const [anchor, span] of priorSpans) if (!kept.has(anchor)) reach.push(span);
   }
   // 上位領域の記録だけを書き換えても、下位領域がその年に現れたり、存在しなくなったりする。
@@ -310,8 +310,8 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
           const grown = difference(pair.overlap, was.overlap);
           // 比べられないなら止める側へ倒す（重なりを黙って通さない）。
           if (!isOk(grown)) return true;
-          // 世界を一周する輪を持つ面は、2 つの重なりを別々に 1 周分に切るので、同じ重なりでも、
-          // 丸めの細い片が残る。
+          // 世界を一周する輪を持つ面は、2 つの重なりを別々に 1 周分に切るので、同じ重なりでも丸め
+          // 誤差による細い断片が残る。
           return pair.world === true ? !grown.result.every(isRoundingSliver) : !isMultiPolygonEmpty(grown.result);
         });
         closeExcept(new Set(introduced.map((pair) => conflictIdFor(pair.a, pair.b))), time);
@@ -368,8 +368,8 @@ interface FoundOverlap {
   readonly spans: { readonly from: TimePoint; until: TimePoint | null }[];
   readonly slices: TimePoint[];
   /**
-   * 増えた重なりが、どの年でも、座標の目盛りより細い片だけか。画面に出すのは最初の年の
-   * 重なりなので、別に持つ。
+   * 増えた重なりが、どの年でも座標の目盛りより細い断片だけか。画面に表示するのは最初の年の
+   * 重なりなので、別に保持する。
    */
   belowGrid: boolean;
 }
@@ -461,8 +461,8 @@ function leafBox(leaf: LeafFeature, store: VertexStore): BBox | undefined {
 }
 
 /**
- * 2 つの歴史の錨で、同じ地物の形と所属が同じか。名前や色だけの違いなら真。真なら、
- * 重なりは変わらない。点情報と線情報は偽を返し、呼び手が扱う。
+ * 2 つの歴史の錨で、同じ地物の形と所属が同じか。名前や色だけの違いなら真。真なら、重なりは
+ * 変わらない。点情報と線情報は偽を返し、呼び出し元が扱う。
  */
 function sameShapeAndAffiliation(a: Feature, b: Feature, aStore: VertexStore, bStore: VertexStore): boolean {
   if (a.parentId !== b.parentId) return false;
@@ -506,7 +506,7 @@ function quietSliceTest(
       if (entry.end !== null) add(endTime(entry.end), history);
     }
   }
-  // 確定済みの側の年も見る。編集で一緒に終わらなくなった地物は、もとは居なかった年に存在する。
+  // 確定済みの側の年も見る。編集で一緒に終了しなくなった地物は、もとは存在しなかった年に存在する。
   const endedEdges = new Set([committed, result].flatMap(({ histories }) =>
     endedWithParentTimes(histories, histories.map((h) => h.featureId), calendar).map((t) => normalizeTime(t, calendar) as unknown as number)));
   return (time, previousTime, previous) => {

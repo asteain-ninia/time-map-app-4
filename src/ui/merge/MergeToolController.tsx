@@ -81,8 +81,8 @@ export interface MergeDialogNotices {
     | ((parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => string | null)
     | undefined;
   /**
-   * 下位領域を全て失って消える上位領域と、また現れる年の予告。`gainingParentId` は、
-   * 結果地物を下位領域に得る既にある地物。
+   * 下位領域を全て失って消える上位領域と、再び現れる年の予告。`gainingParentId` は、結果地物を
+   * 下位領域として得る既存の地物。
    */
   readonly emptiedNotice?:
     | ((
@@ -97,12 +97,12 @@ export interface MergeDialogNotices {
     | undefined;
   /**
    * 合体した年より新しい年についての行（引き継ぐ変化と、消える歴史の錨）と、その年の形を
-   * 作れないときの断り。
+   * 作れないときの断り書き。
    */
   readonly laterNotice?:
     | ((targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => MergeLaterNotice)
     | undefined;
-  /** 途中で存在しなくなってまた存在する地物の知らせ。空でなければ、その年からの扱いの選択を出す。 */
+  /** 途中で存在しなくなり、再び存在する地物の通知。空でなければ、その年からの扱いの選択を出す。 */
   readonly absenceCrossingNotice?: ((targetIds: readonly FeatureId[]) => readonly string[]) | undefined;
   /** 下位領域ごと終わる予定の結合対象の知らせ。空でなければ、下位領域の扱いの選択を出す。 */
   readonly endWithChildrenNotice?:
@@ -157,13 +157,13 @@ export interface MergeToolControllerProps<S> extends MergeDialogNotices {
     | ((result: ProcessResult<S>, proposal: EditProposal<MergeProposal>, resume: () => void) => void)
     | undefined;
   /**
-   * 結合の途中か。真の間、呼び手はアプリ全体のショートカットを止める。止めないと、ダイアログの
-   * 間に Ctrl+Z や Delete が背後で動く。選んでいる間も真。
+   * 結合の途中か。真の間、呼び出し元はアプリ全体のショートカットを止める。止めないと、ダイアログの
+   * 表示中に Ctrl+Z や Delete が背後で動く。選んでいる間も真。
    */
   readonly onDrawingChange?: ((drawing: boolean) => void) | undefined;
   /**
-   * ダイアログが開いているか。`onDrawingChange` とは分けて知らせる。選んでいるだけなら
-   * Ctrl+S などを通してよいが、ダイアログの間は通してはいけない。
+   * ダイアログが開いているか。`onDrawingChange` とは分けて知らせる。選んでいるだけなら Ctrl+S
+   * などを通してよいが、ダイアログが開いている間は通してはいけない。
    */
   readonly onModalChange?: ((open: boolean) => void) | undefined;
   /**
@@ -279,7 +279,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   useReportModal(props.onModalChange, merge.flow === MERGE_FLOW.Choosing);
 
   // Escape とキーの処理。ダイアログか重なりの解決が開いている間は、そちらが Escape を受ける。
-  // どちらも、選んだ地物を残して選ぶ所へ戻る。
+  // どちらも、選んだ地物を残して選択へ戻る。
   useToolKeydown({
     active:
       merge.flow !== MERGE_FLOW.Idle &&
@@ -288,9 +288,9 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     confirmOpen: null,
     escapeInEditable: false,
     onEscape: (e) => {
-      // Escape は、対象を 1 件以上選んでいれば全部外す。無ければ何もせず、アプリ全体の
+      // Escape キーを押すと、対象を 1 件以上選んでいればすべて外す。無ければ何もせず、アプリ全体の
       // 処理（`shell/escape-ladder.ts`）に任せる。このツールでは対象の集まりが作業の
-      // 中身そのものなので、段は 1 つだけになる。
+      // 中身そのものなので、段階は 1 つだけになる。
       if (merge.targetIds.length > 0) {
         e.preventDefault();
         merge.clearTargets();
@@ -301,8 +301,8 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   });
 
   // 選んだ地物の強調を描く。形は地物の id から作るので、深さや表示条件が変わって描かれなくなった
-  // 地物でも、選んでいることが地図で分かる。対象が無い間は、年が動いても描き直さない。
-  // 描く所をほかのツールと共有しているので、空で上書きしてしまう。
+  // 地物でも、選んでいることが地図で分かる。対象が無い間は、年が変わっても描き直さない。
+  // 描画先をほかのツールと共有しているので、描き直すと空で上書きしてしまう。
   const highlightRevision = merge.targetIds.length === 0 ? null : liveRevision;
   useEffect(() => {
     const targetShapes = resolveShapes === undefined ? [] : merge.targetIds.flatMap((id) => resolveShapes(id));
@@ -460,9 +460,9 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
 }
 
 /**
- * 結合のダイアログ。存在しない期間の後の扱いと、下位領域の終わりの選択を持ち、選んだ扱いで
- * 確定したときの予告を渡す。開くたびに作り直すので、選択は初めの値（また存在する年からは元の
- * 地物、下位領域は残す）か、持ち越した選択から始まる。
+ * 結合のダイアログ。存在しない期間の後の扱いと、下位領域を終わらせるかの選択を持ち、選んだ扱いで
+ * 確定したときの予告を渡す。開くたびに作り直すため、選択の初期値は既定値（再び存在する年からは元の
+ * 地物、下位領域は残す）か、持ち越した選択になる。
  */
 function ChoosingDialog({
   merge,

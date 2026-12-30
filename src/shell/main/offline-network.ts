@@ -19,8 +19,8 @@ export interface SpellCheckPort {
 }
 
 /**
- * 辞書の取得先を、通信にならないアドレスにする。最初のウィンドウを作る前に呼ぶ。
- * `spellcheck: false` と `setSpellCheckerEnabled(false)` は、辞書を取りに行くのを止めないので
+ * 辞書の取得先を、通信が発生しないアドレスにする。最初のウィンドウを作る前に呼ぶ。
+ * `spellcheck: false` と `setSpellCheckerEnabled(false)` は、辞書を取りに行く動作を止めないため
  * 使えない（Electron 31 で実測）。
  */
 export function blockSpellCheckDownloads(session: SpellCheckPort): void {

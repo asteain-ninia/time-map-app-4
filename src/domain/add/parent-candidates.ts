@@ -1,5 +1,5 @@
 // 新しい面の上位領域に選べる面の一覧。その年に表示されている面情報だけを候補にする。新しい面はまだ
-// 無いので、輪になる候補を除く必要は無い。所属の変更の候補（`affiliation/candidates.ts`）は輪を
+// 無いので、循環する候補を除く必要は無い。所属変更の候補（`affiliation/candidates.ts`）は循環を
 // 除くので、処理を共有しない。
 
 import { FEATURE_KIND, featureDisplayName, isAreaFeature, isDirectDomainLeaf, type Feature } from '../feature';
@@ -34,8 +34,8 @@ export function parentCandidates(
     if (!existsAt(feature.id)) continue;
     out.push({ featureId: feature.id, displayName: featureDisplayName(feature) });
   }
-  // その年に存在しない集約地物も、所属の変更や結合と同じように、存在する候補の後ろに並べる。
-  // 画面では印を付ける。
+  // その年に存在しない集約地物も、所属変更や結合と同じように、存在する候補の後ろに並べる。画面では
+  // 印を付ける。
   const present = new Set(out.map((c) => c.featureId));
   for (const feature of absentFeatures) {
     if (feature.kind !== FEATURE_KIND.Aggregate || present.has(feature.id)) continue;

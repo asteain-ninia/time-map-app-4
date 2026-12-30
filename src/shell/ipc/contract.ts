@@ -1,5 +1,5 @@
-// 画面とメインプロセスの間でやり取りする、チャネルの名前と値の型。画面・preload・メインプロセスの
-// 全部がここを読む。型と定数だけで、Electron も `fs` も読み込まない。
+// 画面とメインプロセスの間でやり取りするチャネル名と値の型。画面・preload・メインプロセスすべてから
+// 参照される。型と定数のみで、Electron も `fs` も読み込まない。
 
 import type { ParseResult } from '../../domain/persistence/boundary';
 import type { Manifest } from '../../domain/persistence/schema';
@@ -18,8 +18,8 @@ export const IPC_CHANNEL = {
   /** 背景地図の画像を選ばせて読み、バイト列を返す。検査と差し替えは画面の側が行う。 */
   OpenImage: 'tmap:open-image',
   /**
-   * 自動保存の時刻が来たことを画面へ伝える。中身は画面の側が持っているので、画面が手動と同じ
-   * 方法で保存する。返事は無い。
+   * 自動保存の時刻になったことを画面へ通知する。データは画面側が保持しているため、画面が手動保存と
+   * 同じ方法で保存する。応答はない。
    */
   AutoSaveTick: 'tmap:auto-save-tick',
   /**
@@ -28,14 +28,14 @@ export const IPC_CHANNEL = {
    */
   AppendLog: 'tmap:append-log',
   /**
-   * ウィンドウを閉じる操作が来たことを画面へ伝える。画面は未保存の確認をし、同じ `requestId` を
-   * 付けて {@link IPC_CHANNEL.CloseResponse} で答える。メインプロセスは答えを待ち、
-   * 許されたときだけ閉じる（`close-guard.ts`）。
+   * ウィンドウを閉じる操作が行われたことを画面へ通知する。画面側は未保存の確認を行い、同じ
+   * `requestId` を付けて {@link IPC_CHANNEL.CloseResponse} で応答する。メインプロセスは応答を待ち、
+   * 許可されたときだけ閉じる（`close-guard.ts`）。
    */
   CloseRequest: 'tmap:close-request',
   /**
-   * 閉じる問い合わせを受け取ったという返事。preload が、確認の画面を出す前にすぐ返す。
-   * 届かなければ、メインプロセスは画面が応答できないとみなし、OS の確認の画面で利用者に聞く。
+   * 終了確認の通知を受け取ったことを示す応答。preload が、確認画面を出す前にすぐ返す。
+   * 届かなければ、メインプロセスは画面が応答不能とみなし、OS の確認ダイアログで利用者に確認する。
    */
   CloseAck: 'tmap:close-ack',
   /** 閉じてよいかの答え（`{ requestId, allow }`）。`requestId` は、古い答えを捨てるために使う。 */
@@ -63,13 +63,13 @@ export const IPC_CHANNEL = {
    */
   OpenBackup: 'tmap:open-backup',
   /**
-   * 一覧の 1 行の、地物の数を数える。全部数えると 100 世代で 4〜6 秒かかるので、一覧を出した後で
-   * 1 行ずつ呼ぶ。
+   * 一覧の 1 行分の地物数を数える。全件数えると 100 世代で 4〜6 秒かかるため、一覧を表示した後で 1
+   * 行ずつ呼ぶ。
    */
   CountBackupFeatures: 'tmap:count-backup-features',
   /**
-   * 「バックアップから開く」が終わった（開いた・やめた）。一覧に出ている世代は、
-   * それまで保存のときに消さない。
+   * 「バックアップから開く」操作が終わった（開いた、または中止した）ことを通知する。一覧に表示中の
+   * 世代は、この通知まで保存時に削除しない。
    */
   EndBackupChoice: 'tmap:end-backup-choice',
   /** 現在の保存先の世代数だけを返す。ファイルは 1 つも開かず、`id` も割り当てない。 */
@@ -84,8 +84,8 @@ export const IPC_CHANNEL = {
 export type IpcChannel = (typeof IPC_CHANNEL)[keyof typeof IPC_CHANNEL];
 
 /**
- * メインプロセスから画面への一方向のチャネル。返事をする関数が無いので、全部のチャネルに
- * 関数があるかの検査から除く。
+ * メインプロセスから画面への一方向のチャネル。応答する関数がないため、全チャネルに関数があるかの
+ * 検査から除外する。
  */
 export const MAIN_TO_RENDERER_CHANNELS: readonly IpcChannel[] = [
   IPC_CHANNEL.AutoSaveTick,
@@ -102,8 +102,8 @@ export interface SaveRequest {
 
 /** 保存（アトミック書き込み）の結果。失敗を明示できるよう判別共用体にしている。 */
 export type SaveResponse =
-  // `backupFailed` は、保存はできたがバックアップの世代を作れなかったとき（上書きの前の写しを
-  // 含む）だけ付く。
+  // `backupFailed` は、保存はできたがバックアップの世代を作れなかったとき（上書き前のコピーを含む）
+  // だけ付く。
   | { readonly ok: true; readonly path: string; readonly backupFailed?: true }
   // 利用者が保存ダイアログを閉じた場合。エラーでも成功でもない。
   | { readonly ok: false; readonly reason: 'cancelled' }
@@ -120,8 +120,8 @@ export type LoadResponse =
       readonly manifest: Manifest;
       readonly baseMapImage: Uint8Array;
       /**
-       * 保存先にするときに返す印。画面は読み込みを終えたら
-       * {@link TimeMapApi.commitLoadedPath} に渡す。無ければ、画面は保存先を変えない。
+       * 保存先として確定するときに返すトークン。画面は読み込みを終えたら
+       * {@link TimeMapApi.commitLoadedPath} に渡す。なければ、画面は保存先を変更しない。
        */
       readonly commitToken?: string;
       /** 世代から開いたときだけ付く。`path` は世代そのもののパスなので、保存先にしてはならない。 */
@@ -319,8 +319,8 @@ export interface TimeMapApi {
   readonly load: () => Promise<LoadResponse>;
   readonly loadDropped: (droppedPath: string) => Promise<LoadResponse>;
   /**
-   * ドロップされたファイルの絶対パス。ディスクのファイルでなければ空の文字列。`File` はパスを
-   * 持たないので、preload が `webUtils` で調べる。
+   * ドロップされたファイルの絶対パス。ディスク上のファイルでなければ空文字列。`File` はパスを
+   * 持たないため、preload が `webUtils` で取得する。
    */
   readonly pathForDroppedFile: (file: File) => string;
   /**

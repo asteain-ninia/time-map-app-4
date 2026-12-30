@@ -62,8 +62,8 @@ export function domainRootColorPort(
   intoLaterAnchors?: ReadonlySet<FeatureId>,
   arrivedUntil?: ReadonlyMap<FeatureId, TimePoint>,
 ): FeatureColorPort<DomainRoot> {
-  // 地物を id で引く表を、ルートごとに 1 回だけ作る。塗り直しは全部の色を読むので、毎回探すと件数の
-  // 2 乗の時間がかかる。
+  // 地物を id で検索する表を、ルートごとに 1 回だけ作成する。塗り直しでは全件の色を参照するため、
+  // 毎回検索すると件数の 2 乗の時間がかかる。
   const byIdOf = createFeatureByIdAt(time);
   return {
     colorOf(root: DomainRoot, id: FeatureId): ColorInfo | null {
@@ -92,9 +92,9 @@ export function domainRootColorPort(
       const histories = rewriteFeatureColorAtTime(root.histories, id, color, time, calendar, intoLaterAnchors);
       return histories === root.histories ? root : { ...root, histories };
     },
-    // 塗り直しをまとめて書く。1 件ずつ書くと、そのたびにルートが変わり、全部の歴史をたどり直す
-    // （5,000 件で 1〜3 秒）。色を書いても、その年にある地物は変わらないので、あるかどうかは最初に
-    // 1 回だけ調べる。
+    // 塗り直しをまとめて書き込む。1 件ずつ書き込むと、そのたびにルートが変わり、歴史全体をたどり
+    // 直す（5,000 件で 1〜3 秒）。色を書き換えてもその年に存在する地物は変わらないため、存在確認は
+    // 最初に 1 回だけ行う。
     withColors(root: DomainRoot, writes: readonly FeatureColorWrite[]): DomainRoot {
       const present = byIdOf(root);
       const live = writes
@@ -114,8 +114,8 @@ export function domainRootColorPort(
 }
 
 /**
- * `time` にある地物を id で引く表を返す関数を作る。同じルートなら同じ表を返す。同じ id が
- * 2 つあれば、先のもの。
+ * `time` に存在する地物を id で検索する表を返す関数を作成する。同じルートであれば同じ表を返す。同じ
+ * id が 2 つある場合は、先のものを採用する。
  */
 function createFeatureByIdAt(time: TimePoint): (root: DomainRoot) => ReadonlyMap<FeatureId, Feature> {
   const memo = new WeakMap<DomainRoot, ReadonlyMap<FeatureId, Feature>>();
@@ -204,8 +204,8 @@ export function maybeComposeAutoRecolor(
   const known = new Set<FeatureId>(baseline.histories.map((h) => h.featureId));
   const arrived = arrivedFeatures(known, previousFeatures, currentFeatures);
   const arrivalEnds = arrivedUntil(baseline, arrived, time, calendar);
-  // 新しい国境で同じ色になったら、できるだけ新しい歴史の錨を作らずに、今回の記録の色を合わせる。
-  // 条件が同じなら、国の色だけの錨を増やすより、末端の色を変える。
+  // 新しい国境で同じ色になった場合は、できるだけ新しい歴史の錨を作らず、今回の記録の色を合わせる。
+  // 条件が同じなら、国の色だけの錨を増やすより、末端の色を変更する。
   const countryPreference = countries ? (() => {
     const priorKind = new Map(actualPrevious.map((f) => [f.id, f.kind]));
     const currentKind = new Map(actualCurrent.map((f) => [f.id, f.kind]));
@@ -221,7 +221,7 @@ export function maybeComposeAutoRecolor(
       return rank;
     };
   })() : undefined;
-  // 末端の隣り合いで色を決める操作なら、国を足してもその動きは変えない。末端の隣り合いが
+  // 末端の隣り合いで色を決める操作であれば、国を追加してもその挙動は変えない。末端の隣り合いが
   // 変わらないときは、新しい国境だけを塗り直す。
   const countryScope = countryPreference === undefined ? undefined : {
     preference: countryPreference,

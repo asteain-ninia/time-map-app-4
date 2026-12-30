@@ -11,7 +11,7 @@ export const MSG_SPLIT_OPERATION_NAME = '分割';
 
 export const KNIFE_GUIDE = {
   SelectTarget: '分割する末端地物を選択してください。',
-  DrawCutEmpty: '対象面を分割する分断線を描いてください。',
+  DrawCutEmpty: '対象の面を分割する分断線を描いてください。',
   // ［一周の輪郭にする］が並ぶ幅 1280px の画面でも、オプションバーの 1 行に収まる長さにする（文字
   // 12px で 311px）。
   /** 確定できる点数（2 点）になったとき。 */
@@ -27,13 +27,13 @@ export const KNIFE_GUIDE = {
 export const SPLIT_REJECT_TEXT = {
   notTerminal: '集約地物は分割できません。末端地物を選択してください。',
   doesNotPierce: '分断線で対象面が 2 つに分割されていません。面の外から描き始めて、面を通り、面の外で描き終えてください。',
-  tooFewVertices: '分割結果が 3 頂点未満になります。分断線を描き直してください。',
-  tooThin: '分断線で幅がほとんどない片しか分けられません。幅のある片ができるように分断線を描き直してください。',
+  tooFewVertices: '分割結果の頂点が 3 つ未満になります。分断線を描き直してください。',
+  tooThin: '分断線で幅がほとんどない部分しか分けられません。幅のある部分ができるように分断線を描き直してください。',
   invalidShape: '分割結果が不正な形状になります。分断線を描き直してください。',
   unresolvable: '対象面の形状を取得できませんでした。',
   worldCircling: '世界を一周する輪郭を持つ面情報の分割を計算できませんでした。分断線を描き直してください。',
   degenerateLine: '分断線の頂点が足りません。',
-  selfIntersectingCut: '分断線が自己交差しています。交差しないように描き直してください。',
+  selfIntersectingCut: '分断線が自分自身と交わっています。交わらないように描き直してください。',
   chordOutsidePieces:
     '分断線の途中の区間が、分割後のいずれの面にも含まれませんでした。分断線を描き直してください。',
   chordEmptiesSide:

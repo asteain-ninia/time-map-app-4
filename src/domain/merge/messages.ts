@@ -61,7 +61,7 @@ export function mergeRejectMessage(kind: MergeRejectKind): string {
  * 新しい上位領域を挟むときも同じ文を使う。
  */
 export function msgMergeParentCycle(year: string, name: string): string {
-  return `結合後の地物を「${name}」の下位領域にすると、${year}に「${name}」が結合後の地物の下位領域の下に入るため設定できません。別の上位領域を選んでください。`;
+  return `結合後の地物を「${name}」の下位領域にすると、${year}に「${name}」自身がその下位領域に含まれてしまうため、設定できません。別の上位領域を選んでください。`;
 }
 
 /** 合体した年より新しい `year` に、主体 `names` を合わせた形を作れない。名前は合体した年のもの。 */

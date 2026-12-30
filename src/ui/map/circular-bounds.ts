@@ -40,9 +40,10 @@ export function boundsOfWorldParts(area: WorldArea): WorldBounds[] {
 }
 
 /**
- * 全区間を覆う最も狭い経度の範囲。先に地物ごとの範囲を作ってから合わせると、本来の空白まで
- * 埋めてしまうので、全体表示には全地物の元の区間を渡す。経度の空白の選択は面の集合演算と同じ走査を
- * 使う。範囲が決まったら元の範囲を整数周だけずらす（丸めた範囲や頂点の点列から幅を推測しない）。
+ * 全区間を覆う最も狭い経度の範囲を返す。先に地物ごとの範囲を作ってから合成すると本来の空白まで
+ * 埋めてしまうため、全体表示には全地物の元の区間を渡す。経度の空白の選択には、面の集合演算と同じ
+ * 走査を使う。範囲が決まったら元の範囲を整数周だけずらす（丸めた範囲や頂点の点列から幅を
+ * 推測しない）。
  */
 export function coverWorldBounds(parts: readonly WorldBounds[]): WorldBounds | null {
   if (parts.length === 0) return null;

@@ -14,8 +14,8 @@ export const EDIT_PLAN_STRINGS = {
   noteFeatureAbsent: (at: string): string => `${at}にはまだ存在しません`,
   noteFeatureEnded: (at: string): string => `${at}には存在しません（終了しています）`,
   /**
-   * 歴史の錨はあるのに、その年に存在しない（下位領域の無い集約地物など）。
-   * 終了年は書かれていないので、「終わっています」とは言わない。
+   * 歴史の錨はあるのに、その年に存在しない（下位領域の無い集約地物など）。終了年は
+   * 書かれていないので、「終わっています」とは表示しない。
    */
   noteFeatureNotExisting: (at: string): string => `${at}には存在しません`,
   saveLabelOverwrite: (year: string): string => `${year}の錨を上書き保存`,

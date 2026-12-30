@@ -103,7 +103,7 @@ export function previewVertexStore(
       session.preview,
     );
     if (moved === undefined) return store;
-    // 頂点を 1 つずつ書き込まない。書くたびに全頂点の表を写すので、頂点の多い地図では、
+    // 頂点を 1 つずつ書き込まない。書くたびに全頂点の表をコピーするので、頂点の多い地図では、
     // カーソルの動きに間に合わない。
     return setVertices(store, moved);
   }
@@ -166,8 +166,8 @@ function pressedEdgeOf(feature: Feature, session: DragSession, vertices: VertexS
 }
 
 /**
- * 辺に頂点を足すドラッグ中の形に、確定のときに入る点（経度の差が 180 度以上の辺を分ける点）を
- * 足す。id は、この描画の中だけで使う。
+ * 辺に頂点を追加するドラッグ中の形状に、確定時に追加される点（経度の差が 180 度以上の辺を分ける点）
+ * を足す。id は、この描画の中だけで使う。
  */
 function withPreviewSplits(
   feature: Feature,
@@ -185,8 +185,8 @@ function withPreviewSplits(
 }
 
 /**
- * ドラッグ中に描く形。頂点を動かした後、確定のときに加わる変更（長い辺を分ける・極に触れる
- * 頂点をそろえる）も当てる。`drawn` は頂点を足した後の地物、`vertices` は動かす前の頂点の表。
+ * ドラッグ中に描く形状。頂点を動かした後、確定時に加わる変更（長い辺を分ける・極に触れる
+ * 頂点をそろえる）も適用する。`drawn` は頂点を足した後の地物、`vertices` は動かす前の頂点の表。
  */
 function draggedShape(
   drawn: Feature,
@@ -301,8 +301,8 @@ function outlinePolylines(
 }
 
 /**
- * 世界を一周する輪の輪郭。始点の 360 度先で終わり、始点へ戻る線は引かない。ふつうの輪と、
- * ドラッグの途中で一周しなくなった輪は undefined。
+ * 世界を一周する輪の輪郭。始点の 360 度先で終わり、始点へ戻る線は引かない。通常の輪と、ドラッグの
+ * 途中で一周しなくなった輪は undefined を返す。
  */
 function circlingOutline(
   ring: Ring,
@@ -375,8 +375,8 @@ function unwrapRingClosedPoints(
 }
 
 /**
- * 点の列から、画面で太さが一定の折れ線を作る。`points` は写さずに持つので、後から変わる配列を
- * 渡さないこと。
+ * 点の列から、画面で太さが一定の折れ線を作る。`points` はコピーせずに保持するので、後から変わる
+ * 配列を渡さないこと。
  */
 function linePrimitive(
   points: readonly { lon: number; lat: number }[],
@@ -387,8 +387,8 @@ function linePrimitive(
 }
 
 /**
- * ハンドルに付ける、選択の情報。省略すると、強調しない。1 つの頂点のドラッグは
- * {@link DragSession} から読むので、ここには入れない。
+ * ハンドルに付ける選択情報。省略すると、強調しない。1 つの頂点のドラッグは {@link DragSession} から
+ * 読むので、ここには入れない。
  */
 export interface HandleSelectionInput {
   /** 選んでいる頂点。 */
@@ -755,7 +755,7 @@ function featureHandleParts(
       : buildContextOutlinePrimitives(feature, previewStore, options.contextOutline);
 
   // 上限を超えたら、ハンドルとドラッグ中の輪郭をまとめて消す。選んだ頂点と動かしている頂点は残す。
-  // 当たり判定に上限は無いので、消すと、動かしていても画面に何も出ない。
+  // 当たり判定に上限は無いので、それらまで消すと、動かしていても画面に何も出ない。
   if (options.cap !== undefined && handles.vertices.length > options.cap) {
     const ringed = unfiltered.vertices.filter((v) =>
       isRingedVertex(v.vertexId, highlight),
@@ -799,8 +799,8 @@ function featureHandleParts(
 }
 
 /**
- * 選んでいる地物の頂点の印が上限で消えていれば、見えている頂点の数と上限。消えていなければ
- * null。数え方は {@link featureHandleParts} と同じにすること。
+ * 選んでいる地物の頂点の印が上限で消えていれば、見えている頂点の数と上限。消えていなければ null。
+ * 数え方は {@link featureHandleParts} と同じにすること。
  */
 export function activeFeatureHandleCapStatus(
   root: DomainProject,

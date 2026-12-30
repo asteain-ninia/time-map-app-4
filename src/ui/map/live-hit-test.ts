@@ -102,8 +102,8 @@ export interface LiveHitTestInput {
    */
   readonly vertexOwnerKind?: FeatureKind;
   /**
-   * 候補から外す頂点。穴・飛び地ツールの 1 点目が、対象の面自身の頂点を外すのに使う。
-   * {@link vertexOwnerKind} と同じく、選ぶ前に外す。
+   * 候補から外す頂点。穴・飛び地ツールの 1 点目を指定するときに、対象の面自身の頂点を外すために
+   * 使う。{@link vertexOwnerKind} と同じく、選ぶ前に外す。
    */
   readonly excludeVertexIds?: ReadonlySet<VertexId>;
   /**
@@ -278,8 +278,9 @@ function drawnLonOffsets(lonMin: number, lonMax: number, wrap: WrapFrame): numbe
   }
   const drawnMin = turns[0]!;
   const drawnMax = turns[turns.length - 1]!;
-  // 範囲は両側に 1 周ずつ広げる。丸め誤差で、掴める範囲のちょうど端にある複製を落とすため。
-  // 描いた周回との重なりを取り、最後は正確な距離で決めるので、広げても誤って当たることはない。
+  // 範囲は両側に 1 周ずつ広げる。丸め誤差で、掴める範囲のちょうど端にある複製を
+  // 落とさないようにするため。描いた周回との重なりを取り、最後は正確な距離で決めるので、広げても
+  // 誤って当たることはない。
   const windowLo =
     Math.ceil((wrap.cursorLon - lonMax - wrap.marginDeg) / LONGITUDE_PERIOD) - 1;
   const windowHi =
@@ -328,7 +329,7 @@ function areaContainsPoint(
   });
 }
 
-// 面の経度の範囲のキャッシュ。鍵は `shape` の配列の参照。ポインターが動くたびに全部の頂点を
+// 面の経度の範囲のキャッシュ。キーは `shape` の配列の参照。ポインターが動くたびに全部の頂点を
 // 走査しないため。`undefined`（空の形）も有効な値なので、`.has` で見分ける。
 const lonSpanCache = new WeakMap<
   ResolvedDisplayShape['shape'],
@@ -549,8 +550,8 @@ function areaCandidates(
 }
 
 /**
- * 外接矩形を `m` だけ広げるとカーソルに重なる項目を集める。±360° の周回ごとに 1 回ずつ検索し、
- * 重複を除く。周回が多すぎるときは `null`。
+ * 外接矩形を `m` だけ広げたときにカーソルと重なる項目を集める。±360° の周回ごとに 1 回ずつ
+ * 検索し、重複を除く。周回が多すぎるときは `null`。
  */
 function collectCandidateRefs<Ref>(
   index: SpatialIndex<Ref>,
@@ -991,7 +992,8 @@ export function verticesNearPoint(
   const drawnOwners = vertexOwnersUnderFilter(resolution, input.filter ?? DEFAULT_FILTER_STATE);
   const hitIndex = getHitIndex(resolution);
   const cands = vertexCandidates(hitIndex, worldPoint, wrap);
-  // 頂点の番号ごとに一行だけ。共有角でも、当たり判定で後から調べる選択中の地物を持ち主にする。
+  // 頂点の番号ごとに 1 件だけ入れる。共有する角でも、当たり判定で後から調べる選択中の地物を持ち
+  // 主にする。
   const out = new Map<VertexId, NearVertexCandidate>();
   const ownerKindIds = input.vertexOwnerKind === undefined ? null : featureIdsOfKind(resolution, input.vertexOwnerKind);
   const push = (vertexId: VertexId, featureId = drawnOwners.get(vertexId)): void => {

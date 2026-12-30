@@ -108,8 +108,8 @@ export function isRepresentativeRing(ring: readonly WorldCoordinate[]): boolean 
  * （`seam.stored-lon.test.ts`）。頂点が 3 つ未満でも同じに扱う。
  */
 export function unwrapRing(ring: readonly WorldCoordinate[]): WorldCoordinate[] {
-  // 最後から先頭へ閉じる辺は見ない。それも含めて直すのは {@link unwrapRingClosed}。先頭の頂点が
-  // 変わらないことを、外接矩形や当たり判定が当てにしているので、2 つを一緒にしない。
+  // 最後から先頭へ閉じる辺は扱わない。それも含めて直すのは {@link unwrapRingClosed}。外接矩形や
+  // 当たり判定が先頭の頂点は変わらないことを前提としているため、2 つはまとめない。
   const unwrappedLons = unwrapLonSequence(ring.map((c) => c.lon));
   return ring.map((c, i) => createCoordinate(unwrappedLons[i]!, c.lat));
 }
@@ -192,8 +192,8 @@ function shiftRing(ring: readonly WorldCoordinate[], turns: number): WorldCoordi
 }
 
 /**
- * 輪を ±360° ずらした写しを作る。日付変更線をまたいで重なる輪どうしを、同じ経度の枠で
- * 計算するため。使う側は、全部の写しの結果を残すこと。
+ * 輪を ±360° ずらした写しを作る。日付変更線をまたいで重なる輪どうしを、同じ経度の範囲で
+ * 計算するため。呼び出し側は、すべての写しの結果を残すこと。
  */
 export function worldWrapReplicas(
   ring: readonly WorldCoordinate[],

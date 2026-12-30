@@ -1831,8 +1831,8 @@ test.describe('手直し 2 回目 (1) — 捨てる前の確認は本物のモ�
 test.describe('手直し 2 回目 (2) — 右パネルの素性入力でも Escape が効く', () => {
   test('分ける: 空欄なら 1 回で対象を離し、打ちかけがあれば 1 度聞く', async () => {
     // **旧版の壊れ方**: 決定 (5) で素性入力を右パネルへ移した結果、名前欄に焦点が
-    // あるあいだ **Escape を誰も受けなかった**（道具は焦点の関門で降り、大域も同じ
-    // 関門で落ちる）。10 回押しても `tool=edit.knife owner=text` のままだった。
+    // あるあいだ **Escape を誰も受けなかった**（道具は焦点の判定で処理せず、大域も同じ
+    // 判定で処理しない）。10 回押しても `tool=edit.knife owner=text` のままだった。
     const { app, page } = await launchApp();
     try {
       const { cx, cy } = await commitOneFace(page);
@@ -2213,7 +2213,7 @@ test.describe('手直し 3 回目 (1) — 板が出ているあいだ、道具�
     // 素性入力へ進んだ ―― しかも状態行は「『元に戻す』はいま使えません。確認に答えてから、
     // もう一度押してください。」と言う。**画面が嘘をつき、［続ける］でも減った点は戻らない。**
     //
-    // **わざと壊すなら**: `confirmBlocksToolKey` の関門を道具の keydown の入口から外す。
+    // **わざと壊すなら**: `confirmBlocksToolKey` の判定を道具の keydown の入口から外す。
     const { app, page } = await launchApp();
     try {
       const { cx, cy } = await commitOneFace(page);

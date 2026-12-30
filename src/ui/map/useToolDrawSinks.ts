@@ -74,8 +74,8 @@ export function useToolDrawSinks(rendererRef: MutableRefObject<AddHostPorts | nu
     }),
     [],
   );
-  // 確定済みの測量線は、ほかのツールの更新や `[]` で消えてはならず、測量を終えても残る。
-  // だから共有の `drawKnife` ではなく専用の枠 `drawSurvey` を使う。
+  // 確定済みの測量線は、ほかのツールの更新や `[]` で消えてはならず、測量を終えても残る。そのため、
+  // 共有の `drawKnife` ではなく専用の枠 `drawSurvey` を使う。
   const surveyDrawSink: SurveyDrawSink = useMemo(
     () => ({
       drawSurvey(primitives: readonly DrawPrimitive[]): void {

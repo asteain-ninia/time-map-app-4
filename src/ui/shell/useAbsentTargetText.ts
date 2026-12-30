@@ -18,8 +18,8 @@ export type DescribeAbsent<S> = (
 ) => { readonly name: string | null } | null;
 
 /**
- * `featureId` がいまの年に存在しなければ「（この年には存在しません）」の文、それ以外は null。
- * 対象を外した後も、選択中の地物をもとに出す。
+ * `featureId` が現在の年に存在しなければ「（この年には存在しません）」の文言、それ以外は null。
+ * 対象を外した後も、選択中の地物をもとに表示する。
  */
 export function useAbsentTargetText<S>(
   store: StoreApi<SessionStore<S>>,

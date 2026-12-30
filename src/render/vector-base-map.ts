@@ -1,12 +1,12 @@
 // ベクターの背景地図を、世界座標の範囲を指定してキャンバスに描く。結果は、画像の背景地図と
-// 同じように描画器へ渡せる。`Path2D` はブラウザにしか無いので、呼び出し側が作って渡す。
+// 同じように描画器へ渡せる。`Path2D` はブラウザにしかないので、呼び出し側が作って渡す。
 
 import type { EquirectangularMeta } from '../domain/basemap/preset';
 import type { VectorBaseMap } from '../domain/basemap/vector';
 
 /**
- * 描く先のキャンバスのうち、使うものだけの型。本物の `fillStyle` は色の文字列のほかも
- * 受け取るので、それに合わせてある。
+ * 描画先のキャンバスのうち、使う部分だけの型。実際の `fillStyle` は色の文字列以外も受け付けるので、
+ * それに合わせてある。
  */
 export interface VectorBakeTarget {
   /** 塗り色。CSS 色文字列。 */
@@ -47,8 +47,8 @@ export function prepareVectorBaseMap(
 }
 
 /**
- * SVG の座標から、描く先の画素の座標への変換。`viewBox` の全体が、経度 −180〜180、緯度
- * 90〜−90 に当たる。幅が 0 の範囲なら、何も変えない変換を返す。
+ * SVG の座標から、描く先の画素の座標への変換。`viewBox` の全体が、経度 −180〜180、緯度 90〜−90 に
+ * 当たる。幅が 0 の範囲なら、何も変えない変換を返す。
  */
 export function vectorBakeTransform(
   map: VectorBaseMap,
@@ -108,7 +108,7 @@ export function bakeVectorBaseMap(
   target.fillRect(0, 0, widthPx, heightPx);
 
   const t = vectorBakeTransform(prepared.map, rect, widthPx, heightPx);
-  // 元のデータは 1 周分しか無いので、`rect` が日付変更線をまたぐときは、周ごとにずらして塗る。
+  // 元のデータは 1 周分しかないので、`rect` が日付変更線をまたぐときは、周ごとにずらして塗る。
   // 描画器の写しは画像ごとずらすだけで、画像の中の空白は埋まらない。
   const turnPx = t.scaleX * prepared.map.viewBox.width;
   for (const turn of vectorBakeTurns(rect)) {

@@ -50,7 +50,7 @@ export const REPARENT_STRINGS = {
   /** 同じ地物をもう一度押したとき。 */
   samePickNotice: '同じ地物が選択されました。対象は変更していません（解除する場合は［選択を解除］または Esc）。',
   /** 確定の直前に確かめ直したら、対象が 1 件も残らなかった。 */
-  noTargetsLeft: '表示中の年には、所属を変更できる地物が存在しません。',
+  noTargetsLeft: '表示中の年には、所属を変更できる地物がありません。',
 
   /** ダイアログの説明。 */
   optionsHint: '選択した地物の新しい上位領域を決めます。',
@@ -64,7 +64,7 @@ export const REPARENT_STRINGS = {
   parentNone: '最上位へ（独立）',
   /** 解体の行き方。選択肢には無い操作なので、案内する。 */
   parentDismantleNote:
-    '解体（集約地物を廃止し、下位領域をすべて最上位に移動する）は、集約地物を選択し、右サイドバー下段「選んだ地物」の「○年で終了する」（その年から）か、右クリックメニューの「すべての年から削除」（すべての年）から行います。',
+    '解体（集約地物を廃止し、下位領域をすべて最上位に移動）は、集約地物を選び、右サイドバー下段「選んだ地物」の「○年で終了する」（その年から）または右クリックメニューの「すべての年から削除」（すべての年）から行います。',
   /** 既存から選ぶときの木の読み上げ名。 */
   parentExistingPickLabel: '上位領域にする地物',
   /** 地図で選択した上位領域を、一覧を閉じたまま出す行。 */
@@ -130,8 +130,8 @@ export const REPARENT_STRINGS = {
   previewRecolorRecord: (line:string):string => `自動配色で、${line}`,
   previewRecordsUnchanged: '追加・削除・変更される記録はありません。',
   previewRecordsChecking: '確定前後の記録の差分を確認しています。',
-  previewRecordsStale: '記録または選択内容が変更されました。新しい確認内容を確認してください。',
-  previewRecordsUnavailable: '記録の差分を確認できませんでした。確定時に理由を確認します。',
+  previewRecordsStale: '記録または選択内容が変更されました。最新の内容を確認してください。',
+  previewRecordsUnavailable: '記録の差分を確認できませんでした。確定時に理由を確認できます。',
   /** 試した確定が、重なりの解決で止まるとき。 */
   previewRecordsNeedOverlapResolution:
     'この変更で、ほかの地物と重なる年があります。確定すると、重なりの解決に進みます。記録の差分は、残す地物を選択した後に決まります。',
@@ -140,7 +140,7 @@ export const REPARENT_STRINGS = {
    * 違うときだけ渡す。
    */
   previewCarryLater: (years: readonly string[], names?: readonly string[]): string =>
-    `${names === undefined ? '移動する地物' : recordNameList(names)}の、より新しい記録（${yearList(years)}）でも、同様に変更後の所属を適用します。`,
+    `${names === undefined ? '移動する地物' : recordNameList(names)}の、より新しい記録（${yearList(years)}）にも変更後の所属を適用します。`,
   /** 引き継ぎが止まる年の予告。そこから先は、元の記録のまま。 */
   previewCarryStops: (years: readonly string[], names?: readonly string[]): string =>
     `${names === undefined ? '' : `${recordNameList(names)}は、`}${yearList(years)}の記録以降は、既存の所属を維持します。`,
@@ -195,7 +195,7 @@ export const REPARENT_STRINGS = {
   previewEmptiedAgain: (names: string, year: string): string =>
     `「${names}」は再び下位領域をすべて失うため、${year}から存在しなくなります。`,
   /** 直轄領が元の上位領域の下を離れるときの予告。 */
-  previewDirectDomainLandLoss: '直轄領を移動するため、元の上位領域の領域が減ります。',
+  previewDirectDomainLandLoss: '直轄領を移動するため、元の上位領域が狭くなります。',
   /** 直轄領ができるときの予告。 */
   previewDirectDomain: (ownerName: string, directDomainName: string): string =>
     `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更され、現在の形は新しい末端地物「${directDomainName}」へ移動します。`,

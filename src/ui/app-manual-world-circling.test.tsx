@@ -360,7 +360,7 @@ describe('マニュアルの「できないこと」は、画面でも断られ�
   it('輪郭が自分と交わる形は、［1 つ戻す］で直せる', async () => {
     const r = await drawn([-20, 0], [20, 30], [20, 0], [-20, 30]);
     await r.app.click('add-complete');
-    expect(next()).toContain('自己交差');
+    expect(next()).toContain('自分自身と交差しています');
     await r.press('1 つ戻す', '1 つ戻す');
     await r.tap([20, 0], [20, 30]);
     expect(r.app.has('add-complete')).toBe(true);

@@ -15,8 +15,8 @@ import { createHostBaseMap, type BaseMapInput, type DecodeBaseMapImage, type Loa
 import { composeFrameWithCount, type FrameSummary } from './host-frame';
 
 /**
- * 描く中身を取り出す関数と、知らせを受ける関数。どれも描くたびに読む。付け忘れを型の検査で
- * 見つけるため、既定のあるものと {@link onBaseMapUnusable} のほかは必須にしてある。
+ * 描画内容を取得する関数と、通知を受け取る関数。どちらも描画のたびに読む。設定漏れを型検査で
+ * 見つけるため、既定値のあるものと {@link onBaseMapUnusable} のほかは必須にしてある。
  */
 export interface CreateAddHostPortsOptions {
   /** いまの年に効いている地物。 */
@@ -42,8 +42,8 @@ export interface CreateAddHostPortsOptions {
     readonly viewport: Viewport;
   }) => readonly DrawPrimitive[];
   /**
-   * 頂点や地物をドラッグしているか。動かしている途中の形は、ツールの図形ではなく編集の印の層に
-   * 描くので、別に知らせる。
+   * 頂点や地物をドラッグしているか。移動中の形状は、ツールの図形ではなく編集の印のレイヤーに
+   * 描画するため、別に通知する。
    */
   readonly editPreviewActive: () => boolean;
   /** 描くたびに、描いたものの数を渡す。E2E が読む。 */
@@ -287,8 +287,8 @@ export function createAddHostPorts(
     requestPaint();
   };
 
-  // 大きさの変化を見張る。`resize` は、大きさを変えずに画面の密度だけが変わる場合（別のモニタへの
-  // 移動）のため。
+  // 大きさの変化を監視する。`resize` は、大きさを変えずに画面の密度だけが変わる場合（別のモニタへの
+  // 移動）に対応する。
   const view = mount.ownerDocument.defaultView;
   let resizeObserver: ResizeObserver | null = null;
   if (typeof view?.ResizeObserver === 'function') {

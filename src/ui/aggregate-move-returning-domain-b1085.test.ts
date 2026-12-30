@@ -374,7 +374,7 @@ describe('B1085: 戻る直轄領との共有辺は元の位置へ、国の側だ
     checkZip(r);
   });
 
-  it('戻る年にだけ輪郭が自己交差したら、既存の形の関門で断る', () => {
+  it('戻る年にだけ輪郭が自己交差したら、既存の形の検査で断る', () => {
     const initial = material({ label: 'self-cross', p: DAY, withY: true, fresh: true, sharing: 'ordinary', hazard: 'self-cross' });
     expect(issues(initial)).toEqual([]);
     const before = reparent(initial, ['D', 'Y']);

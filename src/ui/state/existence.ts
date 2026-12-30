@@ -1,5 +1,5 @@
-// その年に地物・頂点が存在するかの判定の受け口。判定は歴史の錨の側にだけ置き、ストアでは書き
-// 直さない。
+// その年に地物・頂点が存在するかの判定のインターフェース。判定は歴史の錨の側にだけ置き、ストアでは
+// 書き直さない。
 
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';

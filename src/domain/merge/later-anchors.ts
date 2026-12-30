@@ -40,7 +40,7 @@ import { mergeRunAt } from './result-period';
 export interface MergeTargetFate {
   readonly featureId: FeatureId;
   /**
-   * 合体した年より後の、途切れずに続く記録の中の歴史の錨の開始（古い順）。ダイアログの一覧に
+   * 合体した年より後で、途切れずに続く記録に含まれる歴史の錨の開始（古い順）。ダイアログの一覧に
    * 出す。
    */
   readonly laterAnchorStarts: readonly TimePoint[];

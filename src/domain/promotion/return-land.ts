@@ -133,9 +133,8 @@ export function recordAt(
 }
 
 /**
- * `t` の年に、記録 `feature` を上位領域の下に居ると数えるか。集約地物は、
- * その年に存在するときだけ数える。下位領域がすべて存在しない年にも、記録は上位領域を指したまま
- * 残るためである。
+ * `t` の年に、記録 `feature` を上位領域の下にあると数えるか。集約地物は、その年に存在するときだけ
+ * 数える。下位領域がすべて存在しない年にも、記録は上位領域を指したまま残るためである。
  */
 function countsAsChildAt(existence: ExistenceIndex, feature: Feature, t: TimePoint): boolean {
   return feature.kind !== FEATURE_KIND.Aggregate || insideAny(t, existenceIntervals(existence, feature.id), existence.calendar);
@@ -215,8 +214,8 @@ function frontOnlyIn(
 }
 
 /**
- * 編集で入れ替わった系列の持ち主と、その上位領域（上へたどれる全部）。集約地物は、自分の記録が
- * 変わらなくても、下位領域の居る年が変わると、存在する年が変わる。
+ * 編集で入れ替わった系列の持ち主と、その上位領域（上へたどれるすべて）。集約地物は、自分の記録が
+ * 変わらなくても、下位領域が存在する年が変わると、存在する年が変わる。
  */
 function changedWithAncestors(
   before: readonly FeatureHistory[],
@@ -533,7 +532,7 @@ function planSpan(
     if (freed.length > known) return undefined;
     if (interval.end !== null && kidsAt(before, parentId, interval.end, existedBefore)?.others.length === 0) return undefined;
   }
-  // 返す土地が無く、直轄領もその年に上位領域の下に居なければ、元の土地は外にある。1 枚の面に戻すと
+  // 返す土地が無く、直轄領もその年に上位領域の下になければ、元の土地は外にある。1 枚の面に戻すと
   // 重なる。
   if (onlyNeverUnder && now?.directDomains.length !== 1) return undefined;
   let recordedDomain = soleDirectDomainAt(after, now?.directDomains ?? [], t, calendar);
@@ -545,9 +544,9 @@ function planSpan(
     // 直轄領が 2 つある年は今のまま触らない。
     if ((now?.directDomains.length ?? 0) !== 0) return undefined;
     if (untouchedAggregatePointsAt(after, parentId, t, existedBefore, existence)) return undefined;
-    // 上位領域の記録が無い年に、それを指す直轄領の記録だけが残るなら、その土地を
-    // 1 枚の面に合わせて、記録は落とす。残すと、後で上位領域をその年へ延ばしたときに、
-    // 州の所が空く。ほかの下位領域が残る年は、`affiliation/leaf-parent-settle.ts` が扱う。
+    // 上位領域の記録が無い年に、それを指す直轄領の記録だけが残るなら、その土地を 1 枚の面に
+    // 合わせて、記録は落とす。残すと、後で上位領域をその年へ延ばしたときに、州の所が空く。ほかの
+    // 下位領域が残る年は、`affiliation/leaf-parent-settle.ts` が扱う。
     const pointing = now === undefined ? pointingAt(after, parentId, t, existence) : undefined;
     if (pointing !== undefined && (pointing.others.length > 0 || pointing.directDomains.length > 1)) return undefined;
     if (pointing?.directDomains.length === 1) {
@@ -860,9 +859,9 @@ function insertRecords(series: AnchorSeries, ownerId: FeatureId, plans: readonly
 }
 
 /**
- * 上位領域 `parentId` と直轄領の系列に、区間ごとの記録を書く。上位領域を 1 枚の面に戻した
- * 区間では、それを指す集約地物の記録も切る（{@link cutAbsentAggregatesUnder}）。`existence` は
- * `histories` の、`existedBefore` は編集の前の記録の存在の索引。
+ * 上位領域 `parentId` と直轄領の系列に、区間ごとの記録を書く。上位領域を 1 枚の面に戻した区間では、
+ * それを指す集約地物の記録も切る（{@link cutAbsentAggregatesUnder}）。`existence` は `histories`
+ * の、`existedBefore` は編集の前の記録の存在の索引。
  */
 function applyPlans(
   histories: readonly FeatureHistory[],
@@ -929,9 +928,9 @@ function applyPlans(
 }
 
 /**
- * 編集の前 `before` と後 `after` の記録を比べ、古い年から上位領域の下に居なくなった下位領域の
- * 土地を、上位領域へ返す。何も無ければ `after` をそのまま返す。`avoidIds` は、記録には無いが
- * 採番で避ける id（吸着マークが指す頂点）。
+ * 編集の前 `before` と後 `after` の記録を比べ、古い年から上位領域の下になくなった下位領域の土地を、
+ * 上位領域へ返す。何も無ければ `after` をそのまま返す。`avoidIds` は、記録には無いが採番で避ける id
+ * （吸着マークが指す頂点）。
  */
 export function returnLandToParents(
   before: readonly FeatureHistory[],
@@ -1196,9 +1195,9 @@ function planCarve(
 }
 
 /**
- * 直轄領の別の年の形 `recorded` の頂点が、この年の直轄領 `directDomain` と延びてきた面
- * `pieces` に合うか。`present` は、そのすべての頂点。同じ id の位置が違うか、
- * 境の頂点に過不足があれば合わない。
+ * 直轄領の別の年の形 `recorded` の頂点が、この年の直轄領 `directDomain` と延びてきた面 `pieces` に
+ * 合うか。`present` は、そのすべての頂点。同じ id の位置が違うか、境の頂点に過不足があれば
+ * 合わない。
  */
 function fitsYear(
   recorded: RecordedShape,

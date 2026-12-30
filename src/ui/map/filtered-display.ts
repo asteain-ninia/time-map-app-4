@@ -306,7 +306,7 @@ function reasonForFeature(
 
 /**
  * 個別の強調のほか（種類・深さ・個別の指定）で強調されているか。真なら、右クリックの「この地物を
- * 強調」「強調を解除」では状態を変えられないので、項目を無効にする。その歴上点に無い地物は
+ * 強調」「強調を解除」では状態を変えられないので、項目を無効にする。その時点に存在しない地物は
  * `false`。
  */
 export function isEmphasizedByOtherAxisUnderFilter(

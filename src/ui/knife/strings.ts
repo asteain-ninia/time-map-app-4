@@ -35,10 +35,10 @@ export const KNIFE_STRINGS = {
       : `${String(number)}（${direction}・${area}）`,
   /** 選んだ面が何を引き継ぐか。引き継ぐ面は、同じ id のまま形だけが変わる。 */
   inheritSentence: (label: string, name: string, others: number): string =>
-    `${label} が「${name}」として残り、名前・色・歴史の錨を引き継ぎます。残りの ${String(others)} 片は新しい地物になります。`,
+    `${label} が「${name}」として残り、名前・色・歴史の錨を引き継ぎます。残りの ${String(others)} つは新しい地物になります。`,
   /** 選び方の案内。 */
   chooseHint:
-    '元の地物として残す片を選択してください。小さい方を赤い枠で囲んでいます。',
+    '元の地物として残す部分を選択してください。小さい方を赤い枠で囲んでいます。',
   /** 飛び地ごとの行き先の一覧。 */
   islandsTitle: '飛び地の行き先',
   islandsHint:
@@ -62,12 +62,12 @@ export const KNIFE_STRINGS = {
   twoPiecesReasonExclave: '飛び地',
   /** 線を延ばした先でも面が切れたとき。引いていない所も変わるので、保存の前に言う。 */
   beyondLineNote:
-    '分断線を延ばした先でも分割されています（線を描いていない箇所で分かれた部分も、別の片になります）。地図のプレビューで確認してください。',
+    '分断線を延ばした先でも分割されています（線を描いていない箇所も、別の領域として分かれます）。地図のプレビューで確認してください。',
   /** 同じことの短い形（素性を入れる段の「次の一手」の先頭に置く）。 */
   beyondLineShort: '分断線を延ばした先でも分割されています。',
   /** 新しい面が 2 つ以上のとき、名前が何個に付くか。案内の先頭に出す。 */
   sharedNameNote: (newPieces: number): string =>
-    `この名前と種別は ${String(newPieces)} 片すべてに適用されます。`,
+    `この名前と種別は ${String(newPieces)} つすべてに適用されます。`,
   /**
    * 名前の欄の先頭に出す、どの面の名前か。1 つなら {@link KNIFE_STRINGS.pieceLabel} の
    * 「2（北）」、2 つ以上なら番号だけ。

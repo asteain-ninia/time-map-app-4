@@ -1,5 +1,5 @@
 // B409 の残り（審査の低い指摘）: もとから一直線の輪を持つ記録があっても、関係の無い編集は
-// 確定の入口（編集の束ね）を通して断られない。関門の単体（ring-hierarchy-gate.test.tsx）だけでは
+// 確定の入口（編集の束ね）を通して断られない。検査の単体（ring-hierarchy-gate.test.tsx）だけでは
 // 入口の結線までは確かめられないので、画面と同じ束ねで名前の変更を確定させる。
 //
 //   npx vitest run src/ui/consistency-binding.b409-collinear-entry.test.tsx

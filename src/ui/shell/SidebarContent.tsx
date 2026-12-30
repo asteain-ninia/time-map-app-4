@@ -132,8 +132,8 @@ export interface SidebarContentDeps<S> {
    */
   readonly onFocusFeatureCamera?: (featureId: FeatureId) => void;
   /**
-   * 追加ツールが、形を確定した後の入力を頼む口。入力待ちの間は、プロパティの代わりに、
-   * 新しい地物の入力欄を出す。
+   * 追加ツールが、形を確定した後の入力を依頼する窓口。入力待ちの間は、プロパティの代わりに、新しい
+   * 地物の入力欄を出す。
    */
   readonly addDraft?: AddDraftStore;
   /** 右サイドバーの、どの区画を見せるかの口。そのまま {@link SidebarProps} へ渡す。 */
@@ -144,8 +144,8 @@ export interface SidebarContentDeps<S> {
     actions?: readonly OptionBarAction[],
   ) => void;
   /**
-   * うまくいったことを、ステータスバーに出す口。出さないと、やり直して通った後も、
-   * 前の断りが残る。
+   * うまくいったことを、ステータスバーに出すコールバック。出さないと、やり直して通った後も、前の
+   * 断りが残る。
    */
   readonly onResult?: (message: string) => void;
   /** 一覧の絞り込み欄に、フォーカスを入れる口（Ctrl+F）。 */
@@ -160,7 +160,10 @@ export interface SidebarContentDeps<S> {
   ) => void;
   /** 一覧で入力途中の変更を、捨てる前の確認に加える口。 */
   readonly ledgerDraftStatus?: LedgerDraftStatusStore;
-  /** ステータスバー。一覧と右サイドバーの行から年を動かせなかった理由を、時間軸の断りと同じ場所へ出す。 */
+  /**
+   * ステータスバー。一覧と右サイドバーの行から年を移動できなかった理由を、時間軸での拒否理由と同じ場所に
+   * 表示する。
+   */
   readonly statusMessages?: StatusMessageStore;
 }
 
@@ -399,8 +402,8 @@ function PropertyPanelHost<S>(props: {
   }, [getRoot, getTime, equatorLengthKm, flattening, domain, currentTime]);
 
   /**
-   * 線情報の長さ（km。FR-19）。面情報・点情報と、形を求められない線情報は `undefined` を返し、
-   * 行を出さない。作り直すきっかけは、面積と同じ。
+   * 線情報の長さ（km。FR-19）。面情報・点情報と、形を求められない線情報は `undefined` を返し、行を
+   * 表示しない。再生成のタイミングは、面積と同じ。
    */
   const resolveLengthKm = useCallback(
     (featureId: FeatureId) =>

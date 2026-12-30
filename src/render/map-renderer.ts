@@ -171,8 +171,8 @@ export interface LabelPrimitive {
 }
 
 /**
- * 土地の形に合わせて 1 字ずつ置いた、面の名前。字の大きさは倍率で変わる。`fontPx` は、
- * 上限を当てた後の値。
+ * 土地の形に合わせて 1 字ずつ配置した、面の名前。字の大きさは倍率で変わる。`fontPx` は、上限を
+ * 適用した後の値。
  */
 export interface PlacedNamePrimitive {
   readonly kind: 'placedName';

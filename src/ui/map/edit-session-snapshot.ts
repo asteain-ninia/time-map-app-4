@@ -227,8 +227,8 @@ export function buildEditSnapshot(
     if (result === undefined || result.kind !== 'feature') return buildSnapshot({ vertices: [] });
     // 離すまで続いた吸着があれば、新しい頂点を吸着先の頂点と共有する（FR-31）。
     const sharePair = decideSharePairAtRelease(session);
-    // 頂点を足した辺を隣の地物と共有していれば、隣のリングにも同じ頂点を入れる（`applyEditProposal`）。そのため、どの辺に
-    // どの頂点を足したかを渡す。吸着先の体は目盛りの上にあるので、確定も同じ位置になる。
+    // 頂点を足した辺を隣の地物と共有していれば、隣のリングにも同じ頂点を入れる（`applyEditProposal`）。そのため、どの
+    // 辺にどの頂点を足したかを渡す。吸着先の実体は目盛りの上にあるので、確定時も同じ位置になる。
     return storedSnapshot(
       {
         feature: result.feature,

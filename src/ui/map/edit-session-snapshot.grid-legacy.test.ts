@@ -91,7 +91,7 @@ describe('確定の前の長い辺の検査は、記録に入る体で見る（�
     ]);
   }
 
-  it('B だけを東へ 179.9999999 度動かす: 関門の判断と、記録に入る輪の長い辺が一致する', () => {
+  it('B だけを東へ 179.9999999 度動かす: 確定前の検査の判断と、記録に入る輪の長い辺が一致する', () => {
     const r = root();
     const session = updateDrag(beginDrag({ tool: EDIT_TOOL.FeatureMove, featureId: asFeatureId('国') }, createCoordinate(0, 0)), {
       preview: createCoordinate(179.9999999, 0),
@@ -112,7 +112,7 @@ describe('確定の前の長い辺の検査は、記録に入る体で見る（�
     expect(refused).toBe(hasLongEdge(stored, true));
   });
 
-  it('関門は、動く頂点を「元の座標 + 移動量」でなく、確定の材料の体で見る', () => {
+  it('確定前の検査は、動く頂点を「元の座標 + 移動量」でなく、確定の材料の形で判定する', () => {
     const r = root();
     const session = updateDrag(beginDrag({ tool: EDIT_TOOL.FeatureMove, featureId: asFeatureId('国') }, createCoordinate(0, 0)), {
       preview: createCoordinate(179.9999999, 0),

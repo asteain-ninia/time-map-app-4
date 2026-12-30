@@ -13,8 +13,8 @@ import type { FilterState } from '../discovery/index';
 import type { DisplayControl } from './session';
 
 /**
- * その年・表示の深さ・表示条件で、頂点を所有する地物を引く。描かれていなければ `null`。
- * `ownerOf`が呼ばれるまで計算しない実装にする（空の選択で計算させない）。
+ * その年・表示の深さ・表示条件で、頂点を所有する地物を取得する。描かれていなければ `null`。
+ * `ownerOf` が呼ばれるまで計算しない実装にする（空の選択で計算させない）。
  */
 export type DisplayOwnersAt = (
   time: TimePoint,

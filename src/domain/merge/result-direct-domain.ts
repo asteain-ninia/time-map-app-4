@@ -119,10 +119,10 @@ export interface TargetRun {
 }
 
 /**
- * 合体の後も続く末端地物が、結果地物の下にあり、別の国の直轄領と記録されている期間。
- * 合体した年にはふつうの州で、より新しい年に直轄領になるものも入る。その逆の年と、
- * 上位領域が終わった後の直轄領は、ふつうの面なので入れない。`carryPlans` は、所属の引き継ぎの
- * 計画（`planMergeLater`）。
+ * 合体の後も続く末端地物が、結果地物の下位にあり、別の国の直轄領と記録されている期間を返す。
+ * 合体した年には通常の州で、より新しい年に直轄領になるものも含める。その逆の年や、上位領域が
+ * 終わった後の直轄領は通常の面なので含めない。`carryPlans` は、所属の引き継ぎ計画
+ * （`planMergeLater`）。
  */
 export function directDomainTargetRuns(
   histories: readonly FeatureHistory[],
@@ -198,7 +198,7 @@ function modelRecords(
 }
 
 /**
- * 時点 `t` の直轄領の、形のほかの内容。`models` は手本の記録（古い順）で、`t` に効いているもの、
+ * 時点 `t` の直轄領における、形以外の内容。`models` は手本の記録（古い順）で、`t` で有効なもの、
  * 無ければ最初のものを使う。
  */
 function dressedAt(
@@ -370,9 +370,9 @@ export interface DirectDomainStep {
 }
 
 /**
- * 集約地物を含む合体を確定する前に、結果地物の直轄領の形が変わる、`at` より新しい時点を求める
- * （古い順）。形を作れない時点があれば、その理由を返す。主体の直轄領がそのまま移るときも、
- * 同じように調べる。
+ * 集約地物を含む合体を確定する前に、`at` より新しく結果地物の直轄領の形が変わる時点を古い順に
+ * 求める。形を作れない時点があれば、その理由を返す。主体の直轄領がそのまま移る場合も、同様に
+ * 調べる。
  */
 export function previewMergeDirectDomain(
   histories: readonly FeatureHistory[],

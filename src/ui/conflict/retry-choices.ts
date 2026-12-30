@@ -42,8 +42,9 @@ export function choicesKey(choices: readonly RowChoice[]): string {
 }
 
 /**
- * 断られた組（`rejected`。{@link choicesKey} の集合）に無いもののうち、`own` から変える
- * 行がいちばん少ないもの。同じ数なら、上の行を `own` のままにする。全部断られていれば null。
+ * 拒否された組み合わせ（`rejected`。{@link choicesKey} の集合）に含まれないもののうち、`own` から
+ * 変更する行がいちばん少ないもの。同数の場合は、上の行を `own` のままにする。すべて拒否されていれば
+ * null。
  */
 export function nearestUntried(
   own: readonly RowChoice[],

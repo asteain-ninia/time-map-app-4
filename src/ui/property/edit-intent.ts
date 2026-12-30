@@ -100,7 +100,7 @@ export function valuesFromFeature(feature: Feature): PropertyEditValues {
 
 /** `next` が地物のいまの値と同じか。 */
 export function isNoOpEdit(feature: Feature, next: PropertyEditValues): boolean {
-  // 種別と参照名は、保存するときに前後の空白が除かれる。同じように直してから比べないと、
+  // 種別と参照名は、保存するときに前後の空白が除かれる。同じように空白を除いてから比べないと、
   // 空白だけの入力で、何も変えない取り消しができる。
   if (!kindLabelsEqual(feature.kindLabel, next.kindLabel)) return false;
   if (!referenceNamesEqual(feature.referenceName, next.referenceName)) return false;

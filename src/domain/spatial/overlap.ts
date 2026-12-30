@@ -88,9 +88,9 @@ export interface DetectOptions {
 }
 
 /**
- * 組ごとに、最後に計算した重なりを覚えておくもの。年の切れ目を続けて調べる 1 回の検出の間だけ
- * 使う。重なりは 2 つの形の座標だけで決まるので、別のオブジェクトでも、輪の並びと座標が同じなら
- * 前の答えを使える。
+ * 組ごとに、最後に計算した重なりを記録しておくキャッシュ。年の切れ目を続けて調べる 1 回の検出の
+ * 間だけ使う。重なりは 2 つの形の座標だけで決まるので、別のオブジェクトでも、輪の並びと座標が
+ * 同じなら前回の結果を使える。
  */
 export interface OverlapRecall {
   readonly last: Map<string, RecalledOverlap>;
@@ -277,9 +277,8 @@ export interface OverlapProgress {
 }
 
 /**
- * {@link detectTerminalOverlaps} を、計算 1 回ごとに区切って進める版。大きな面では
- * 1 つの年だけでも画面が止まって見えるので、確定の処理はこの区切りで画面に処理を譲り、
- * 進みを表示する。
+ * {@link detectTerminalOverlaps} を、計算 1 回ごとに区切って進める版。大きな面では 1 つの年だけでも
+ * 画面が止まって見えるので、確定の処理はこの区切りで画面に処理を譲り、進捗を表示する。
  */
 export function* detectTerminalOverlapSteps(
   terminals: readonly TerminalShape[],

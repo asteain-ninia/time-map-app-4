@@ -96,8 +96,8 @@ export function scrubReferencesToVanished(
 }
 
 /**
- * どの歴史の錨にも載っていない上位領域（`alive` に無いもの）を指す記録を、全部の系列から、
- * 系列・歴史の錨・地物の順に取り出す。同じ組も全部返すので、重複は呼び手が除く。
+ * どの歴史の錨にも載っていない上位領域（`alive` に無いもの）を指す記録を、すべての系列から、系列・
+ * 歴史の錨・地物の順に取り出す。同じ組もすべて返すので、重複は呼び出し側が除く。
  */
 export function recordsWithVanishedParent(
   histories: readonly FeatureHistory[],

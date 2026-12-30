@@ -17,8 +17,8 @@ import { featureByIdAt } from './live-lookup';
 import { APP_STRINGS } from './shell/strings';
 
 /**
- * 上位領域を整えられなかったなら状態行の文を返す。整った・面でない・上位領域が無いなら null。
- * `state` は確定後の状態、`at` は描いた年。
+ * 上位領域を整えられなかった場合に状態行の文を返す。整った場合、面でない場合、上位領域が無い場合は
+ * null。`state` は確定後の状態、`at` は描いた年。
  */
 export function addParentNotSettledNote(
   state: DomainProject,
@@ -32,7 +32,7 @@ export function addParentNotSettledNote(
 }
 
 /**
- * 重なりを解決した後の確定の、状態行の文。`resolved` は解決の文、`addNote` は
+ * 重なりを解決して確定した後に、状態行に表示する文。`resolved` は解決の文、`addNote` は
  * {@link addParentNotSettledNote} の結果。両方あれば句点でつなぎ、どちらも無ければ null。
  */
 export function addCommitStatusText(resolved: string | null, addNote: string | null): string | null {

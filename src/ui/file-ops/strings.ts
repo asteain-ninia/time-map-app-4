@@ -60,7 +60,7 @@ export const UNSAVED_STRINGS = {
       ...(lost.drawing ? [lost.property || lost.ledger || lost.settings || lost.pausedChange || lost.calculatingEdit ? 'ツールで作成中の形' : '作成中の形'] : []),
       ...(lost.property ? ['右サイドバーの未確定の変更'] : []),
       ...(lost.ledger ? ['一覧で入力中の内容'] : []),
-      ...(lost.settings ? ['設定の画面の未確定の変更'] : []),
+      ...(lost.settings ? ['設定画面の未確定の変更'] : []),
       ...(lost.pausedChange ? ['重なりの解決待ちの変更'] : []),
       ...(lost.calculatingEdit ? ['計算が終わっていない変更'] : []),
     ];
@@ -101,7 +101,7 @@ export const OVERWRITE_STRINGS = {
   saved: (fileName: string): string => `保存しました（${fileName}）`,
   /** 保存はできたが、バックアップの世代を作れなかった。 */
   savedWithoutBackup: (fileName: string): string =>
-    `保存しました（${fileName}）。バックアップは作成できませんでした。保存先の空き容量と書き込みの権限を確認してください。`,
+    `保存しました（${fileName}）。バックアップは作成できませんでした。保存先の空き容量と書き込み権限を確認してください。`,
   /** 状態行に出す結果（利用者がやめた）。 */
   cancelled: '保存をキャンセルしました。ファイルは変更されていません。',
   /** 未保存の変更が無いので、書かなかった。書くと世代が 1 つ増え、古い世代が押し出される。 */
@@ -114,10 +114,10 @@ export const OVERWRITE_STRINGS = {
   /** 保存の途中で例外になり、理由の文が取れなかったときの理由の代わり。 */
   failedUnknownReason: '原因が不明です。',
   /** 上の例外を診断ログに書くときの文。元の文は一緒に書く原因に入る。 */
-  logException: '保存の処理の途中で例外が発生しました。',
+  logException: '保存処理の途中で例外が発生しました。',
   /** 確認の間に保存先が変わったので、やめた。 */
   destinationChanged:
-    '保存先が変更されたため、中止しました。再度保存を実行し、保存先を確認してください。',
+    '保存先が変更されたため、保存を中止しました。もう一度保存し、保存先を確認してください。',
   /** 保存を頼んだ後に、別のファイルを開くか新規にしたので、やめた。 */
   documentChanged: '保存の待機中に開いているファイルが変更されたため、保存を中止しました。どのファイルにも書き込んでいません。',
 } as const;
@@ -227,7 +227,7 @@ export const LOAD_REJECTION_STRINGS = {
     openBackup:
       'バックアップが残っていれば、［ファイル］メニューの［バックアップから開く］から以前の内容を開けます。',
     pickThenOpenBackup:
-      'バックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、このファイルを選択すると、一覧から以前の内容を選択して開けます。',
+      'バックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、このファイルを選ぶと一覧から以前の内容を開けます。',
   },
   /** 開こうとしたのが世代（バックアップ）だったとき。名前は元の保存ファイルのもの。 */
   backup: {
@@ -235,7 +235,7 @@ export const LOAD_REJECTION_STRINGS = {
     openBackup:
       'ほかのバックアップが残っていれば、［ファイル］メニューの［バックアップから開く］から選択して開けます。',
     pickThenOpenBackup:
-      'ほかのバックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、元のファイルを選択すると、一覧から選択して開けます。',
+      'ほかのバックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、元のファイルを選ぶと一覧から開けます。',
   },
 } as const;
 
@@ -278,8 +278,8 @@ export const REPAIR_OPTION_TEXT = {
     `対象の1番目（${name}）を、すべての年の記録ごと読み込みから除外します。`,
   dropOrphanHistoryWithCount: (members: number): string =>
     members === 0
-      ? '持ち主のない空の歴史を読み込みから除外します。'
-      : `持ち主のない歴史（中に地物の記録 ${String(members)} 件）を、中身ごと読み込みから除外します（中の地物も削除されます）。`,
+      ? '対応する地物がない空の歴史を読み込みから除外します。'
+      : `対応する地物がない歴史（中の地物の記録 ${String(members)} 件）を、中身ごと読み込みから除外します（中の地物も削除されます）。`,
 } as const;
 
 /** 修復の画面での、対象の呼び方と、細かい理由（`repair-flow.ts`）。 */
@@ -289,7 +289,7 @@ export const REPAIR_FLOW_TEXT = {
   listSeparator: '、',
   historyOf: (label: string): string => `${label}の歴史`,
   unknownNameTarget: '名称不明の地物',
-  orphanEmpty: '持ち主のない空の歴史',
+  orphanEmpty: '対応する地物がない空の歴史',
   orphanMore: (rest: string): string => ` ほか ${rest} 件`,
   orphanWithMembers: (shown: string, more: string): string =>
     `持ち主のない歴史（中の地物: ${shown}${more}）`,
@@ -329,18 +329,18 @@ export const INCONSISTENCY_LABEL_TEXT = {
   missingVertexReference: '存在しない頂点参照',
   treeTopology: '階層（ツリー）構造の不整合',
   shapePreservation: '形状保持規則の違反',
-  ringHierarchyInvalid: 'リング階層（領土と穴の入れ子関係・包含）の不整合',
+  ringHierarchyInvalid: 'リング階層（領土と穴の入れ子）の不整合',
   terminalExclusion: '末端地物の重なり',
   timeConflict: '時間（歴史の錨の並び）の矛盾',
   anchorSpatialOverlap: '同時刻の地物どうしの空間的重なり',
-  orphanHistory: '持ち主の地物が存在しない歴史',
+  orphanHistory: '対応する地物がない歴史',
   duplicateOwnerHistory: '同じ地物の歴史の重複',
   vertexCoordinateDivergence: '歴史どうしでの共有頂点の位置の不一致',
   forbiddenSharedVertex: '共有できない地物どうしの頂点の共有',
   recordOutsideOwnSeries: '上位領域の歴史の錨の中にある下位領域の記録',
   unsharedSeam: '共有頂点でつながっていない境界',
-  brokenTerritoryRing: '壊れた領土リング',
-  worldCirclingRing: '世界を一周する領土リング',
+  brokenTerritoryRing: '壊れた領土の輪郭',
+  worldCirclingRing: '世界を一周する領土の輪郭',
   lineZeroLengthEdge: '隣り合う頂点が同じ位置にある線情報',
 } as const;
 
@@ -379,7 +379,7 @@ export const BASEMAP_ASPECT_STRINGS = {
   cancelled: 'ベースマップの差し替えを中止しました。地図は変更されていません。',
   /** 画像を選んでいる間に設定の画面が閉じた。 */
   settingsClosed:
-    '設定の画面が閉じたため、選択した画像は使用しませんでした。差し替えるには、設定の画面でもう一度画像を選択してください。',
+    '設定画面が閉じたため、選択した画像は使用しませんでした。差し替えるには、設定画面でもう一度画像を選択してください。',
   correctFailed: '画像を 2:1 に補正できなかったため、差し替えを中止しました。地図は変更されていません。',
 } as const;
 
@@ -396,7 +396,7 @@ export const BASEMAP_REPLACE_TEXT = {
   rejectNotice:
     '選択した画像をベースマップとして読み込めなかったため、差し替えを中止しました。対応形式は PNG / JPEG（サイズ・容量の上限内）です。',
   tooLarge:
-    '選択した画像の容量が 64 MB を超えているため、ベースマップを差し替えできません。容量を小さくした PNG / JPEG を選択してください。',
+    '選択した画像の容量が 64 MB を超えているため、ベースマップを差し替えられません。容量を小さくした PNG / JPEG を選択してください。',
   readFailed:
     'ベースマップの画像を読み込めなかったため、差し替えを中止しました。ファイルが移動・削除されていないこと、ほかのアプリで使用中でないことを確認して、もう一度選択してください。',
 } as const;

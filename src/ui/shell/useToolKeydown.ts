@@ -26,8 +26,8 @@ export interface UseToolKeydownOptions {
   /** リスナーを付けるか。付けない局面では打鍵は大域へそのまま流れる。 */
   readonly active: boolean;
   /**
-   * 自分の確認が開いているか。null は「確認による判定をしない」（結合・所属変更・測量）で、false
-   * とは違う。false でも、ほかのダイアログが開いている間と変換中は止める。
+   * 自身の確認が開いているか。null は「確認による判定をしない」（結合・所属変更・測量）ことを表し、
+   * false とは異なる。false でも、ほかのダイアログが開いている間と変換中は止める。
    */
   readonly confirmOpen: (() => boolean) | null;
   /** 文字の欄の中でも Escape を段へ渡すか。 */
@@ -36,7 +36,7 @@ export interface UseToolKeydownOptions {
   readonly onEscape: (e: KeyboardEvent, ctx: ToolKeyContext) => void;
   /** Escape 以外のキー。文字の欄の中の入力は来ない。 */
   readonly onOtherKey?: ((e: KeyboardEvent) => void) | undefined;
-  /** 登録し直す依存。コールバックを ref に移して登録し直さない形にすると、登録の順序が変わりうる。 */
+  /** 再登録に使う依存配列。コールバックを ref に移して再登録しない形にすると、登録の順序が変わりうる。 */
   readonly deps: DependencyList;
 }
 

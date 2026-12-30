@@ -36,7 +36,7 @@ export function defineCommandKind(raw: string): CommandKind {
 export const COMPOSITE_COMMAND_KIND = defineCommandKind('composite');
 
 /**
- * 複数のコマンドを、1 回で元に戻せる 1 つにまとめる。元に戻すときは逆の順に戻す。結果は
+ * 複数のコマンドを、1 回で元に戻せる 1 つのコマンドにまとめる。元に戻すときは逆の順に戻す。結果は
  * {@link mergeCommandResults} でまとめる。
  */
 export function createCompositeCommand<S>(

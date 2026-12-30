@@ -23,7 +23,7 @@ export const FILTER_STRINGS = {
   opacityHint:
     '表示中の地物の不透明度を0〜1で調整します（1で不透明、0で透明）。',
   emphasizeHint:
-    '指定した種別・深さ・地物を強調し、それ以外を薄く表示します。一時的な表示のみであり、保存される外観は変更しません。',
+    '指定した種別・深さ・地物を強調し、それ以外を薄く表示します。一時的な表示のみで、保存される外観は変更しません。',
   emphasizeKindGroupLabel: '強調する種類',
   /** 可視軸の 1 行（「点情報を出す」）。 */
   kindVisibleRowLabel: (kind: string): string => `${kind}を表示する`,
@@ -53,7 +53,7 @@ export const FILTER_STRINGS = {
    */
   hiddenSelectionTitle: 'この地物は表示条件から外れています',
   hiddenSelectionBody:
-    '選択中のみ地図に表示しています。下のボタンで表示条件を緩和すると、選択を解除しても表示されたままになります。',
+    '選択中のみ地図に表示しています。下のボタンで表示条件を緩めると、選択を解除しても表示されたままになります。',
   /** 緩めるボタン（軸ごと）。 */
   relaxIndividualLabel: 'この地物を表示する',
   relaxKindLabelLabel: (label: string): string => `種別「${label}」を表示する`,
@@ -112,7 +112,7 @@ export const LEDGER_STRINGS = {
   /** 選択中で絞り込みに当たらない行。行の印・その説明・一覧の上の知らせ。 */
   outsideFilterMark: '外',
   outsideFilterTitle: '絞り込み条件に一致しません。',
-  outsideFilterNote: '選択中の地物は絞り込み条件に一致しませんが、表示を残しています。',
+  outsideFilterNote: '選択中の地物は絞り込み条件に一致しませんが、表示したままにしています。',
   /** 母集団の切り替え。 */
   modeAria: '一覧の表示形式',
   modeCurrentLabel: '現在時刻',
@@ -174,7 +174,7 @@ export const LEDGER_STRINGS = {
   /** 印を全部外す。 */
   clearMarks: '対象のチェックをすべて解除',
   /** 読むだけのときは印を付けられない（司令塔の決定 (11)）。 */
-  markReadOnly: '閲覧のみの状態ではチェックを付けられません。編集ロックを解除してから操作してください。',
+  markReadOnly: '閲覧のみの状態のため、チェックを付けられません。編集ロックを解除してから操作してください。',
   /** 絞り込みの結果すべてに印を付ける／外す。 */
   markAllVisible: '表示中のすべてにチェック',
   unmarkAllVisible: '表示中のチェックを解除',
@@ -189,7 +189,7 @@ export const LEDGER_STRINGS = {
   unlockLabel: '編集ロックを解除',
   /** 打ちかけを捨てた理由。黙って消えないように必ず出す。 */
   editDiscardedContextChanged:
-    '年・編集ロック・ツールが変更されたため、一覧で入力中だった名前を破棄しました。別の年に誤って保存されるのを防ぐためです。再度入力してください。',
+    '年・編集ロック・ツールが変更されたため、一覧で入力中だった名前を破棄しました（別の年に誤って保存されるのを防ぐため）。もう一度入力してください。',
   /** ほかの場所を押して入力が消えた理由。 */
   editDiscardedBlur:
     'ほかの場所をクリックしたため、一覧で入力中だった名前を破棄しました。再度入力してください。',

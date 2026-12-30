@@ -17,7 +17,7 @@ export interface SaveContext {
   readonly savePath: string | null;
   /**
    * 保存先を取り下げたか（{@link contextWithoutSaveTarget}）。ファイルは開けたが、保存先の確定に
-   * 失敗したときだけ真。新規ではないので、「（新規・未保存）」でなく「保存先: 未確定」と出す。
+   * 失敗したときだけ真。新規ではないので、「（新規・未保存）」でなく「保存先: 未確定」と表示する。
    */
   readonly destinationRetracted: boolean;
   /**
@@ -34,8 +34,8 @@ export interface SaveStatus {
   /** 最後に保存できた時刻（epoch ms）。null は、開いてからまだ保存していない。 */
   readonly savedAtMs: number | null;
   /**
-   * 自動保存が書ける状態か。保存先が未確定か、上書きをまだ確認していなければ偽。
-   * 自動保存は何もしないので、状態行の「最終保存」の枠に、そのことを出す。
+   * 自動保存を実行できる状態か。保存先が未確定か、上書きをまだ確認していなければ偽。自動保存は
+   * 何もしないので、状態行の「最終保存」の枠に、そのことを表示する。
    */
   readonly autoSaveArmed: boolean;
   /** 保存先を取り下げたか。画面には「保存先: 未確定」と出す。 */
@@ -43,16 +43,16 @@ export interface SaveStatus {
   /** 世代から開いて、まだどこにも保存していないとき。null = そうではない。 */
   readonly restoredFrom: RestoredFrom | null;
   /**
-   * 直前の自動保存が書けなかった理由。書けたか、まだ試していなければ null。「最終保存」の枠に
-   * 出す。次に保存できたとき（手動でも）と、別の文書へ替わったときに消える。
+   * 直前の自動保存が失敗した理由。成功したか、まだ実行していなければ null。「最終保存」の枠に
+   * 表示する。次に保存できたとき（手動保存も含む）と、別の文書へ切り替わったときに消える。
    */
   readonly autoSaveFailure: string | null;
 }
 
 /**
- * 上書きの確認から戻ったときに、書いてよいか。確認の間にプロジェクトが替わると、
- * 確認したファイルと違うファイルへ書いてしまう。確認の前の保存先と番号を控えておき、
- * 番号が動いていたら、保存先が同じときだけ書く。
+ * 上書きの確認から戻ったときに、書き込んでよいかを判定する。確認中にプロジェクトが切り替わると、
+ * 確認したファイルとは別のファイルへ書き込んでしまう。確認前の保存先と番号を控えておき、番号が
+ * 変わっていたら、保存先が同じときだけ書き込む。
  */
 export const SAVE_AFTER_CONFIRM = {
   /** そのまま保存してよい。 */
@@ -129,8 +129,8 @@ export function contextAfterSave(context: SaveContext, savedPath: string): SaveC
 }
 
 /**
- * 保存先を取り下げた状態。ファイルは開けたが、メインプロセスが保存先を確定できなかったときに
- * 使う。取り下げないと、次の保存が、前のファイルへこのプロジェクトを書く。
+ * 保存先を取り下げた状態。ファイルは開けたが、メインプロセスが保存先を確定できなかったときに使う。
+ * 取り下げないと、次の保存で、前のファイルへこのプロジェクトが書き込まれる。
  */
 export function contextWithoutSaveTarget(context: SaveContext): SaveContext {
   return { ...context, savePath: null, destinationRetracted: true };

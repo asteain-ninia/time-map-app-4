@@ -118,7 +118,7 @@ describe('中身 6 — 打ちかけの年入力が他経路の時刻変更で消
     expect(yearInput().value).toBe('15');
   });
 
-  it('打ちかけの有無を欄が自分で名乗る（大域の打鍵の関門が読む）', () => {
+  it('入力途中かどうかを欄自身が示す（全体のキー入力の判定が読む）', () => {
     render(<Timeline store={store()} />);
     expect(yearInput().getAttribute('data-pristine')).toBe('true');
     fireEvent.change(yearInput(), { target: { value: '15' } });
@@ -388,7 +388,7 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     expect(s.getState().currentTime.year).toBe(10000);
     expect(messageStore.get()?.text).toBe(RAIL_STRINGS.stepClampedTo('10000年'));
 
-    // 関門に止められた送りは、端へ動いたと言わない。
+    // 確認で止められた送りは、端へ動いたと出さない。
     act(() => {
       s.getState().setCurrentTime(timePointYear(9995), TIME_CHANGE_SOURCE.NumericJump);
     });
@@ -400,7 +400,7 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     expect(messageStore.get()).toBeNull();
     remove();
 
-    // 関門が通して動いたら、控えた文を同じ 1 文の後ろへ続ける。
+    // 確認を通って動いたら、控えた文を同じ 1 文の後ろへ続ける。
     messageStore.stageMoveTrailer(moveTrailerKey(timePointYear(10000)), 'trailer');
     fireEvent.pointerDown(forward);
     fireEvent.pointerUp(forward);
@@ -408,7 +408,7 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     expect(messageStore.get()?.text).toBe(`${RAIL_STRINGS.stepClampedTo('10000年')}trailer。`);
   });
 
-  it('関門に止められた端の送りの印は残らない。あとで別の経路で端へ着いても断らず、控えも消費しない', () => {
+  it('確認で止められた端の送りの印は残らない。あとで別の経路で端へ着いても断らず、控えも消費しない', () => {
     const s = store();
     const messageStore = new StatusMessageStore();
     act(() => {
@@ -433,7 +433,7 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     expect(messageStore.takeMoveTrailers(key)).toContain('trailer');
   });
 
-  it('関門に止められた普通の送りの印も残らない。あとで別の経路でその年へ着いても「移動しました」と言わない', () => {
+  it('確認で止められた普通の送りの印も残らない。あとで別の経路でその年へ着いても「移動しました」と言わない', () => {
     const s = store();
     const messageStore = new StatusMessageStore();
     act(() => {

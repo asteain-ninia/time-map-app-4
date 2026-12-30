@@ -1,5 +1,5 @@
-// 地物の追加の確定。新しい地物の歴史を 1 本足す。吸着した 2 つの角の間の辺に乗る、隣の頂点も輪へ
-// 入れ、共有した頂点のより新しい年の動きに追従させる。
+// 地物の追加の確定。新しい地物の歴史を 1 つ追加する。吸着した 2 つの角の間の辺上の隣の頂点も輪に
+// 含め、共有した頂点のより新しい年の動きに追従させる。
 
 import { createShape, withRingVertexIds, type Ring } from '../ring';
 import { resolveAt } from '../anchor-series';

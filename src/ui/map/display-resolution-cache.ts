@@ -1,7 +1,7 @@
 // 地物・頂点・階層・表示する形を解決した結果を、描画と当たり判定で共有するキャッシュ（教訓 5.29）。
-// 鍵は `(root, time, displayControl)` の参照。どれも丸ごと差し替わり、中身は書き換わらないので、
-// 参照が同じなら値も同じである。選択に依るもの（色・選択の印）はここに入れず、
-// `committed-features` が付ける。
+// キーは `(root, time, displayControl)` の参照。どれも丸ごと差し替わり、中身は書き換わらないので、
+// 参照が同じなら値も同じ。選択に依るもの（色・選択の印）はここに入れず、`committed-features` が
+// 付ける。
 
 import {
   FEATURE_KIND,
@@ -65,7 +65,7 @@ interface CacheEntry {
 const CACHE_CAPACITY = 2;
 const cache: CacheEntry[] = [];
 
-// 面の形のキャッシュ。上の鍵が替わっても残り、地物と頂点の参照が同じ面は、下位領域の和を計算し
+// 面の形のキャッシュ。上のキーが変わっても残り、地物と頂点の参照が同じ面は、下位領域の和を計算し
 // 直さない。
 const geometryCache: DisplayShapeCache = createDisplayShapeCache();
 

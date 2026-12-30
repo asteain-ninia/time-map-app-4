@@ -136,9 +136,9 @@ function ringOnlyGainedMidEdgeVertices(ring: Ring, after: readonly VertexId[], b
 }
 
 /**
- * 期間の外の記録が変わっていないか。錨が分かれただけなら、変わったとは数えない。削った角を、
- * 残す側の辺へ共有頂点として足すと、その辺を引く全部の錨に一直線上の頂点が増える。
- * それだけは許す。
+ * 期間の外の記録が変わっていないか。歴史の錨が分かれただけなら、変わったとは数えない。削った角を、
+ * 残す側の辺へ共有頂点として足すと、その辺を引く全部の歴史の錨に一直線上の頂点が増える。それだけは
+ * 許す。
  */
 function sameRecordsAt(a: DomainProject, b: DomainProject, time: TimePoint, calendar: Calendar): boolean {
   const before = effectiveStateAt(a, time, calendar);
@@ -167,8 +167,9 @@ function sameFeatureRecord(f: Feature, beforeStore: VertexStore, g: Feature, aft
 }
 
 /**
- * 削ると選んだ地物のほかの土地が変わらず、削る側にも元に無い土地が増えていないか。問題があれば
- * 理由、無ければ undefined。斜めの切り口は、目盛りへの丸めでわずかにはみ出すので、その分は許す。
+ * 削る対象として選んだ地物以外の土地が変わっておらず、削る側にも元にない土地が増えていないかを
+ * 判定する。問題があれば理由、無ければ undefined を返す。斜めの切り口は目盛りへの丸めでわずかにはみ
+ * 出すため、その分は許容する。
  */
 function preservesLandAt(before: DomainProject, after: DomainProject, time: TimePoint, adjusted: ReadonlySet<FeatureId>): SubtractRejection | undefined {
   const a = existingFeaturesAt(before, time), b = existingFeaturesAt(after, time);

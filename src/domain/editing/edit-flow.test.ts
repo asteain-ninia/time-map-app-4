@@ -209,13 +209,13 @@ describe('decideSharePairAtRelease — snap survives to release (受け入れ基
   });
 });
 
-// --- 確定の関門（増分 3 の手直し A5 / A6。反証 #4 / GPT #7 / バグ狩り #3）------
+// --- 確定前の検査（増分 3 の手直し A5 / A6。反証 #4 / GPT #7 / バグ狩り #3）------
 //
 // 追加の道具は「1 辺で経度 180 度以上」と「緯度 ±90 度の外」を断るのに、編集は素通り
 // だった。断りは `NoOp`（何も変わっていないので黙って終わる）とは別の値で返し、
 // 画面が理由を出せるようにする（無反応にしない）。
 
-describe('confirmRelease — 確定の関門（A5 / A6）', () => {
+describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
   const ports = () => recordingPorts({ applyProposal: 0, checkTime: 0, detectSpatial: 0, makeCommand: 0 });
 
   it('1 回の移動で経度を 180 度以上動かしたら断る（N-51 / 技術方針 §6.8）', () => {

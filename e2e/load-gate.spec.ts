@@ -398,7 +398,7 @@ test.describe('読み込みの間の編集', () => {
     }
   });
 
-  test('輪郭の道具（手続きの入口の関門だけが守る）: 下書きが残り、読み込みに失敗したら確定し直せる', async () => {
+  test('輪郭の道具（手続きの入口の検査だけが守る）: 下書きが残り、読み込みに失敗したら確定し直せる', async () => {
     const { app, page } = await launchApp({ extraEnv: failingLoadEnv() });
     try {
       const { cx, cy, faceId } = await savedFace(page);
@@ -510,7 +510,7 @@ test.describe('読み込みの間の編集', () => {
     }
   });
 
-  test('存続期間の欄（記録の漏斗の関門だけが守る）: 開始年の保存を断り、履歴も形も変わらない', async () => {
+  test('存続期間の欄（記録の入口の検査だけが守る）: 開始年の保存を断り、履歴も形も変わらない', async () => {
     const { app, page } = await launchApp({ extraEnv: failingLoadEnv() });
     try {
       await savedFace(page);

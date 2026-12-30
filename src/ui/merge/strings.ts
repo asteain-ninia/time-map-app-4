@@ -92,7 +92,7 @@ export const MERGE_OPTIONS_STRINGS = {
    * 消える地物に、より新しい歴史の錨があるときだけ出す欄。地物ごとに 1 行で、年は古い順に
    * {@link MERGE_OPTIONS_TEXT.yearSeparator} でつなぐ。
    */
-  laterAnchorsHeading: '結合で終了する地物の、後の年の歴史の錨',
+  laterAnchorsHeading: '結合で終了する地物の、より新しい年の歴史の錨',
   laterAnchorsLine: (name: string, years: string): string => `「${name}」には、${years}からの歴史の錨があります。`,
   /** 形の変化は引き継ぐが、名前や作業メモなども変わる年の行。 */
   laterAnchorsShapeOnlyLine: (name: string, years: string): string =>
@@ -102,7 +102,7 @@ export const MERGE_OPTIONS_STRINGS = {
    * 年の途中で合体するときの、月日のある時点。
    */
   laterAnchorsEnding: (monthDay: string | null): string =>
-    `一覧の地物は、${monthDay ?? '結合した年'}で終了します。その下位領域の上位領域は、この結合で一覧の地物が存在しなくなる期間だけ、結合後の地物に変更します。より新しい年に加わる下位領域も同じです。`,
+    `一覧の地物は、${monthDay ?? '結合した年'}で終了します。その下位領域は、この結合で一覧の地物が存在しなくなる期間だけ、結合後の地物を上位領域にします。より新しい年に加わる下位領域も同じです。`,
 
   confirm: '結合を実行',
   /** 選んだ地物を残して選び直す所へ戻るボタンなので、作業をやめる［キャンセル］とは別の語にする。 */

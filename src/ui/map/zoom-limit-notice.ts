@@ -41,7 +41,7 @@ export const ZOOM_LIMIT_NOTICE_STRINGS = {
 } as const;
 
 /**
- * 上限か下限に達しているとみなす相対の許容誤差。浮動小数点の往復でわずかにずれても、達していると
+ * 上限か下限に達しているとみなす相対許容誤差。浮動小数点の往復でわずかにずれても、達していると
  * 判定する。
  */
 const AT_LIMIT_EPSILON = 1e-9;

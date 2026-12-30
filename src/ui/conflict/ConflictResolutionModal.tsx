@@ -36,8 +36,8 @@ import {
 } from './strings';
 
 /**
- * 重なりの 2 件の形を引く関数。`trialState` は、その重なりを見つけた時点の途中の状態。
- * 元のルートから引くと、2 回目からの重なりで、削る前の形が出る。
+ * 重なり合う 2 つの形を取得する関数。`trialState` は、その重なりを検出した時点の途中の状態。元の
+ * ルートから取得すると、2 回目以降の重なりで、削られる前の形が表示される。
  */
 export type ConflictShapesLookup<S> = (conflict: Conflict, trialState: S) => ConflictShapes;
 

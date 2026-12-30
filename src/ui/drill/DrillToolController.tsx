@@ -123,8 +123,8 @@ export interface DrillToolControllerProps<S> {
     | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>, resume: () => void) => void)
     | undefined;
   /**
-   * 穴あけの途中かを伝える。真の間、ホストは全体のショートカットを止める。止めないと、
-   * Ctrl+Z が二重に効き、Delete が対象の地物を消す。
+   * 穴あけの操作中かを通知する。真の間、ホストは全体のショートカットを止める。止めないと、Ctrl+Z が
+   * 二重に効き、Delete が対象の地物を消す。
    */
   readonly onDrawingChange?: ((drawing: boolean, target?: FeatureId) => void) | undefined;
   /**
@@ -138,7 +138,7 @@ export interface DrillToolControllerProps<S> {
   readonly onDraftLost?: DraftLostHandler | undefined;
   /** 一覧で別の地物を選んで下書きを片付けたあとに視点を合わせる口。 */
   readonly onFocusSelection?: (() => void) | undefined;
-  /** 選択を動かすと確認が要る下書きがあるかを伝える。確認の画面の間、地図を動かさないため。 */
+  /** 選択を動かすと確認が要る下書きがあるかを伝える。確認の画面が出ている間、地図を動かさないため。 */
   readonly onDraftHeldChange?: ((held: boolean) => void) | undefined;
   /** Ctrl+Z で戻す点があるか。無い間は、ホストが全体の「元に戻す」を通す。 */
   readonly onUndoPointChange?: ((hasPoint: boolean) => void) | undefined;
@@ -147,7 +147,7 @@ export interface DrillToolControllerProps<S> {
   /** 掴んでいた面がいまの年に居なくなり、手放したことを伝える口。 */
   readonly onTargetGone?: ((targetId: FeatureId) => void) | undefined;
   /**
-   * 名前と種別を、右サイドバーの「新規の姿」で入れてもらうための口。渡さないと入れる所が
+   * 名前と種別を、右サイドバーの「新規の姿」で入力してもらうためのストア。渡さないと入力する場所が
    * 無くなり、先へ進めない。
    */
   readonly addDraft?: AddDraftStore | undefined;
@@ -343,7 +343,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       }
     },
     onOtherKey: (e) => {
-      // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
+      // ここから下は作図中の打鍵だけ。文字の欄の中は上の確認で既に抜けている。
       if (drill.flow !== DRILL_FLOW.DrawingRegion) return;
       // Enter は、点が足りなくても止める。止めないと、フォーカスの残ったツールのボタンが押され、
       // 形が消える。

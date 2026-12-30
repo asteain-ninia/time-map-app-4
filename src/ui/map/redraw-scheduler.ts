@@ -49,7 +49,7 @@ export interface RedrawScheduler {
  */
 export function createRedrawScheduler(options: RedrawSchedulerOptions): RedrawScheduler {
   const { draw, schedule, cancel } = options;
-  // `Date.now()` は使わない。基準が rAF と違うので、記録すると次の描画がいつまでも許されず、
+  // `Date.now()` は使わない。基準が rAF と違うので、記録すると次の描画がいつまでも実行されず、
   // 地図が止まる。時計が無ければ、時刻を記録せずに描く。
   const now: () => number | undefined =
     options.now ??

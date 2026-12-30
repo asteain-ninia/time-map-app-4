@@ -2,15 +2,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export function usePropertySaveMessage(projectLoadNonce: number) {
-  // 保存の失敗などの文。消えるのは、もう一度保存したとき、閉じたとき、保存が成功したとき、
-  // プロジェクトを開いたとき。文字列を箱に入れるのは、同じ文で続けて断られたときも、もう一度その
-  // 文へスクロールするため。
+  // 保存の失敗などのメッセージ。消えるのは、もう一度保存したとき、閉じたとき、保存が成功したとき、
+  // プロジェクトを開いたとき。文字列をオブジェクトで包むのは、同じメッセージで続けて
+  // 拒否されたときも、もう一度そのメッセージへスクロールするため。
   const [messageBox, setMessageBox] = useState<{ readonly text: string } | null>(null);
   const message = messageBox?.text ?? null;
   const setMessage = useCallback((text: string | null): void => setMessageBox(text === null ? null : { text }), []);
   useEffect(() => setMessage(null), [setMessage, projectLoadNonce]);
-  // 低いウィンドウでは、文の分だけ保存の列が見えなくなることがあるので、文を出したらその位置まで
-  // スクロールする。
+  // 高さが低いウィンドウでは、メッセージの分だけ保存の列が見えなくなることがあるため、メッセージを
+  // 表示したらその位置までスクロールする。
   const messageRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (messageBox !== null) messageRef.current?.scrollIntoView?.({ block: 'nearest' });

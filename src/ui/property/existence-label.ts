@@ -25,9 +25,9 @@ export function existenceLabelOf(intervals: readonly TimeInterval[]): string | u
 }
 
 /**
- * 見ている年に存在しない理由の文。存在する年と、分からないときは null。歴史の錨はあるのに
- * 存在しない年（`cause` がある）では、その理由を言う。終了年が書かれていないので、
- * 「終わっています」とは言わない。
+ * 見ている年に存在しない理由の文。存在する年と、分からないときは null。歴史の錨はあるのに存在しない
+ * 年（`cause` がある）では、その理由を示す。終了年が書かれていないので、「終わっています」とは
+ * 表示しない。
  */
 export function absentStateText(status: ExistenceStatus): string | null {
   switch (status.kind) {
@@ -62,8 +62,8 @@ export function absentStateText(status: ExistenceStatus): string | null {
 }
 
 /**
- * いまの期間がいつ終わるかの文。終わりが無ければ null。終了年が無くても、
- * 下位領域が無くなるなどで存在しなくなるなら、その理由を言う。
+ * いまの期間がいつ終わるかの文。終わりが無ければ null。終了年が無くても、下位領域が無くなるなどで
+ * 存在しなくなるなら、その理由を示す。
  */
 export function upcomingEndText(status: ExistenceStatus): string | null {
   if (status.kind !== 'present' || status.endsAt === null) return null;

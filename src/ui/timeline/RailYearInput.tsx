@@ -12,8 +12,8 @@ export interface RailYearInputProps {
 }
 
 /**
- * 年の入力欄。Enter で移る。誤りの文は状態行に出し、ここでは枠の色と `title` と読み上げだけを
- * 変える。行を増やすと地図が動く。
+ * 年の入力欄。Enter で移動する。エラーメッセージは状態行に表示し、ここでは枠の色と `title` と読み
+ * 上げだけを変える。行を増やすと地図が動く。
  */
 export function RailYearInput(props: RailYearInputProps): JSX.Element {
   const { focusYearSignal } = props;

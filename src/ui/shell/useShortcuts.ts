@@ -79,8 +79,8 @@ export function useShortcuts(options: UseShortcutsOptions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const chord = keyChordFromEvent(e);
-      // 止めた理由を出す。止めていなくても効かないキーと、押しっぱなしの繰り返し、ほかの部品が
-      // 受けたキー（preventDefault 済み）には出さない。
+      // ショートカットを止めた理由を表示する。止めていなくても効かないキー、押しっぱなしの繰り
+      // 返し、ほかの部品が処理したキー（preventDefault 済み）には表示しない。
       const explainRefusal = (id: CommandId): void => {
         if (MAP_FOCUS_ONLY_COMMANDS.has(id) && !focusIsOnMap(e.target)) return;
         if (e.defaultPrevented) return;
@@ -125,8 +125,8 @@ export function useShortcuts(options: UseShortcutsOptions): void {
               PRISTINE_EDITABLE_PASSTHROUGH.has(id) &&
               editablePassthroughBlocked?.has(id) !== true));
         if (!allowed) {
-          // スライダーは自分では使わないキーを止めるので、理由を出す。文字の欄では出さないが、戻す
-          // 文字の無い Ctrl+Z・Ctrl+Y は、ダイアログなどが止めている間なら理由を出す。
+          // スライダーは自身で使わないキーを止めるので、理由を表示する。入力欄では表示しないが、
+          // 戻す文字の無い Ctrl+Z・Ctrl+Y は、ダイアログなどが止めている間なら理由を表示する。
           if (id !== undefined && (isShortcutBlockingSlider(editableTarget) || (historyField !== null && suspended))) {
             explainRefusal(id);
           }

@@ -50,8 +50,8 @@ function sameKey(a: Float64Array, b: Float64Array): boolean {
 }
 
 /**
- * 順序も内容も同じ入力なら、前の結果を使い回す。失敗した結果は覚えない。古いものは、
- * 件数と値の合計の上限で捨てる。
+ * 順序も内容も同じ入力なら、前回の結果を再利用する。失敗した結果は保持しない。古いものは、件数と
+ * 値の合計の上限に従って削除する。
  */
 export function memoizeRecordUnion(compute: ComputeRecordUnion): ComputeRecordUnion {
   const entries: Entry[] = [];

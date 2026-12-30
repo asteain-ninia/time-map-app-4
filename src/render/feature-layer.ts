@@ -65,8 +65,8 @@ export const DEFAULT_SCREEN_SIZES: ScreenSizes = {
   labelFontPx: 12,
 };
 
-// ラベルを出す条件は、点（倍率）・線（見えている長さ）・面（画面を占める割合）で違うので、判定も
-// 3 つに分ける。
+// ラベルを表示する条件は、点（倍率）・線（見えている長さ）・面（画面を占める割合）で異なるため、
+// 判定も 3 つに分ける。
 
 /** ラベルを出す条件の値。設定から来る。この値以上で出す。 */
 export interface LabelThresholds {
@@ -228,8 +228,8 @@ export function pointRect(at: WorldPoint): WorldRect {
   return { minLon: at.lon, maxLon: at.lon, minLat: at.lat, maxLat: at.lat };
 }
 
-// 形ごとの範囲の控え。全部の地物で毎フレーム要るが、形は編集するまで変わらない。空の形の
-// `undefined` も控えるので、`.has` で見る。
+// 形ごとの範囲のキャッシュ。全部の地物で毎フレーム必要だが、形は編集するまで変わらない。空の形の
+// `undefined` も保存するので、`.has` で確認する。
 const shapeRectCache = new WeakMap<GeoMultiPolygon, WorldRect | undefined>();
 const pointsRectCache = new WeakMap<readonly WorldPoint[], WorldRect | undefined>();
 
@@ -462,13 +462,13 @@ export interface BuildOptions {
   /** 倍率に合わせて頂点を間引くか。既定は間引く。 */
   readonly lod?: boolean;
   /**
-   * 面の名前を、土地の形に合わせて大きく描くときの置き方。無ければ、領土の輪のまん中に同じ
-   * 大きさで描く。字が `minFontDeg`（度）に届かないときと、まだ決まっていないときは null。
+   * 面の名前を土地の形に合わせて大きく描くときの配置。無ければ、領土の輪の中央に同じ大きさで描く。
+   * 字が `minFontDeg`（度）に届かないときと、まだ決まっていないときは null。
    */
   readonly placeAreaName?: (area: EvaluatedArea, minFontDeg: number) => PlacedName | null;
   /**
-   * `placeAreaName` の代わりに描く名前。見えている土地に合わせて選び直した置き方と、
-   * 切り替わる途中を返す。無ければ `placeAreaName` のまま。
+   * `placeAreaName` の代わりに描く名前。見えている土地に合わせて選び直した配置と、切り替え途中の
+   * 状態を返す。無ければ `placeAreaName` のまま。
    */
   readonly shownAreaNames?: (area: EvaluatedArea, whole: PlacedName) => readonly ShownName[];
   /** 地図ホストごとの、一定の大きさの面名の直前の移動履歴。省けば各画面を独立に組み立てる。 */
@@ -577,8 +577,8 @@ function ringToWorldPoints(ring: GeoRing): WorldPoint[] {
   return ring.map(toWorldPoint);
 }
 
-// 間引いた後の頂点の控え。元の輪と間引く距離の組で引く。編集されない限り、輪は同じ参照で来る。
-// 間引く距離は数通りしか無いので、増え続けない。
+// 間引いた後の頂点のキャッシュ。元の輪と間引く距離の組で参照する。編集されない限り、輪は同じ参照で
+// 渡される。間引く距離は数通りしか無いため、増え続けない。
 const ringWorldPointsCache = new WeakMap<GeoRing, Map<number, WorldPoint[]>>();
 
 /** 輪を間引いて、描画器の型に写す。同じ輪と距離なら、同じ配列を返す。 */
@@ -764,8 +764,8 @@ export function clipViewRect(camera: Camera, viewport: Viewport, sizes: ScreenSi
 }
 
 /**
- * 画面に掛かる地物だけを残す。{@link buildFeaturePrimitives} も、E2E が見る地物の数も、
- * これを使う。画面のすぐ外の地物が残るのはよいが、写しの見えている地物を落としてはならない。
+ * 画面に掛かる地物だけを残す。{@link buildFeaturePrimitives} も、E2E で確認する地物の数も、これを
+ * 使う。画面のすぐ外の地物が残るのはよいが、写しの見えている地物を落としてはならない。
  */
 export function selectVisibleFeatures(
   features: readonly EvaluatedFeature[],

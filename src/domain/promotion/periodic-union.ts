@@ -1,5 +1,5 @@
-// すべての面を同じ経度の範囲に揃えてから和を取る。片（領土とその穴）はまとめて動かす。
-// 世界を一周するときは、経度を 1 周ずらした複製を含めて和を取り、1 周分の土地を検算する。
+// すべての面を同じ経度の範囲に揃えてから和を取る。各部分（領土とその穴）はまとめて動かす。世界を
+// 一周するときは、経度を 1 周ずらした複製を含めて和を取り、1 周分の土地を検算する。
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { alignMultiPolygon, commonLonFrame, placeInLonFrame, replicateAcrossSeam } from '../geo/index';
 import { countLongEdgesInMultiPolygon, restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';

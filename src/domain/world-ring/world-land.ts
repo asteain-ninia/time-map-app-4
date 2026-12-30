@@ -54,7 +54,7 @@ const pieceHasOneCellWidth = ({ outer }: WorldArea[number]): boolean =>
 /** 幅が 1 目盛り以上ある片があるか。 */
 export const hasOneCellWidth = (area: WorldArea): boolean => area.some(pieceHasOneCellWidth);
 
-/** 平らな多角形の面を、計算用の面にする。同じ多角形には同じ面を返すので、覚えた計算を使い回せる。 */
+/** 平らな多角形の面を、計算用の面にする。同じ多角形には同じ面を返すので、保存した計算結果を使い回せる。 */
 export function worldAreaOfPlanar(shape: GeoMultiPolygon): WorldArea {
   let area = planarAreas.get(shape);
   if (area === undefined) {
@@ -179,8 +179,8 @@ export type WorldSubtraction =
   | { readonly kind: 'rejected' };
 
 /**
- * `subject` から `clip` を引く。`clip` の面どうしは重なっていてもよい。面 = 残り +
- * 共通部分 になるかを確かめる。残りが丸めでできた細い所だけなら、残りなしとする。
+ * `subject` から `clip` を引く。`clip` の面どうしは重なっていてもよい。面 = 残り + 共通部分
+ * になるかを確かめる。残りが丸めでできた細い所だけなら、残りなしとする。
  */
 export const subtractWorldLand = (subject: WorldArea, clip: WorldArea): WorldSubtraction =>
   finishProcessSteps(subtractWorldLandSteps(subject, clip));
@@ -257,7 +257,7 @@ export const sameWorldLand = (a: WorldArea, b: WorldArea): boolean =>
 
 /**
  * 種類と極の側も含めて、同じ順の同じ座標の輪か。丸めたり逆順にしたりはしない。始点が何度も
- * 出るときは最初だけを試し、違えば、ふつうの検算に任せる。
+ * 出るときは最初だけを試し、違えば通常の検算を行う。
  */
 function sameRingExactly(a: WorldRing, b: WorldRing): boolean {
   if (a.kind !== b.kind || a.points.length !== b.points.length) return false;

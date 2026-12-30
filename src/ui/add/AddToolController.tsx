@@ -90,8 +90,8 @@ interface PendingDiscard {
 }
 
 /**
- * 確認の画面が待たせている操作の種類。無ければ null。保存が先に終わって確認が要らなくなったら、
- * 待たせた操作は行わず、行わなかったことを知らせる。
+ * 確認画面で保留している操作の種類。無ければ null。保存が先に終わって確認が不要になったら、
+ * 保留していた操作は行わず、実行されなかったことを通知する。
  */
 function heldRequestKind(pending: PendingDiscard | null): SaveNavigationKind | null {
   if (pending === null || pending.proceed === undefined) return null;
@@ -127,8 +127,8 @@ export interface AddToolControllerProps<S> {
   /** 描いている形を出す先。 */
   readonly drawSink: AddDrawSink;
   /**
-   * ホイールと左以外のボタンを、地図の移動・拡大へ渡す口。描いている間は入力の層が地図を
-   * 覆うので、渡さないと地図を動かせない。
+   * ホイールと左以外のボタン操作を、地図の移動・拡大縮小へ渡すインターフェース。描画中は入力の層が
+   * 地図を覆うため、渡さないと地図を動かせない。
    */
   readonly mapCameraInput?: MapCameraInput | undefined;
   /**
@@ -141,8 +141,8 @@ export interface AddToolControllerProps<S> {
     committed?: AddCommittedInfo,
   ) => void;
   /**
-   * 重なりが見つかったので、解決の画面を開く。`unperformed` は、保存の間に頼まれて行わなかった
-   * 操作。解決の画面が閉じたら、ホストが知らせる。
+   * 重なりが見つかったので、解決画面を開く。`unperformed` は、保存中に要求され、実行されなかった
+   * 操作。解決画面が閉じたら、ホストから通知する。
    */
   readonly onConflicts?:
     | ((
@@ -159,18 +159,18 @@ export interface AddToolControllerProps<S> {
    */
   readonly onDrawingChange?: ((drawing: boolean) => void) | undefined;
   /**
-   * 捨てる前の確認が開いた・閉じたことを知らせる。開いている間に、保存や新規作成が
-   * 動かないようにするため。
+   * 破棄前の確認画面が開いた・閉じたことを通知する。開いている間に、保存や新規作成が
+   * 実行されないようにするため。
    */
   readonly onModalChange?: ((open: boolean) => void) | undefined;
   /**
-   * 描いている形を捨てたことを、捨てた頂点の数と一緒に知らせる。ツールの切り替えやファイルを開く
-   * 操作で、何も言わずに消さないため。
+   * 描画中の形を破棄したことを、破棄した頂点の数と一緒に通知する。ツールの切り替えやファイルを開く
+   * 操作で、通知なしに消えないようにするため。
    */
   readonly onDraftDiscarded?: ((count: number) => void) | undefined;
   /** 年の移動・設定の補正・読み込みで捨てたものを知らせる。 */
   readonly onDraftLost?: DraftLostHandler | undefined;
-  /** 保存で確認が要らなくなり、待っていた操作（ツールの切り替え・年の移動・ロックなど）を行わなかった。 */
+  /** 保存によって確認が不要になり、保留していた操作（ツールの切り替え・年の移動・ロックなど）を行わなかった。 */
   readonly onPendingNavigationLost?: ((kind: SaveNavigationKind) => void) | undefined;
   /** 編集メニューの「元に戻す」が呼ぶ、最後の点を取り消す関数を知らせる。 */
   readonly onToolPointUndoChange?: ToolPointUndoChange | undefined;
@@ -193,15 +193,15 @@ export interface AddToolControllerProps<S> {
   /** 地物の表示名。吸着の予告に使う。見つからなければ、内部の id は出さない。 */
   readonly featureNameOf?: ((featureId: FeatureId) => string | null) | undefined;
   /**
-   * 保存を遅らせる口（{@link useDeferredCommit}）。省略時は、1 フレーム描いてから保存する。
-   * テストでは、すぐに保存するものを渡す。
+   * 保存を遅らせるスケジューラー（{@link useDeferredCommit}）。省略時は 1 フレーム描画してから
+   * 保存する。テストでは即座に保存するものを渡す。
    */
   readonly commitScheduler?: CommitScheduler | undefined;
   /** オプションバー。ツール名・対象・案内・設定・確定のボタンを出す。 */
   readonly optionBar?: OptionBarStore | undefined;
   /**
-   * 「吸着」のポップオーバーが開いた・閉じたことを知らせる。開いている間に、裏で取り消しや削除が
-   * 動かないようにするため。
+   * 「吸着」のポップオーバーが開いた・閉じたことを通知する。開いている間に、背後で取り消しや削除が
+   * 実行されないようにするため。
    */
   readonly onSnapPopoverOpenChange?: ((open: boolean) => void) | undefined;
   /** 右サイドバーに、入力欄を出す口。 */
@@ -259,24 +259,24 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     setPendingDiscardState(next);
   }, []);
   const onPendingNavigationLost = props.onPendingNavigationLost;
-  // 保存による選択の変化を、利用者が別の地物を選んだと読ませない。描画の順によっては「選択は新しい
-  // 面、描いている形はまだある」状態が 1 回だけできて、捨てる前の確認が一瞬出てしまう。そのため、
-  // 下の見張りの基準を先に進める。
+  // 保存による選択の変化を、利用者が別の地物を選んだと誤認させない。描画の順によっては「選択は
+  // 新しい面、描いている形はまだある」状態が 1 回だけ発生し、破棄前の確認が一瞬表示されてしまう。
+  // そのため、下の監視の基準を先に進める。
   const onCommitted = useCallback<typeof hostOnCommitted>(
     (result, featureId, committed) => {
       const unperformed = heldRequestKind(pendingRef.current);
       prevActiveRef.current = featureId;
       hostOnCommitted(result, featureId, committed);
-      // 保存が先に終わると、捨てる前の確認は閉じる。待たせていた操作は、保存した直後の選択を
-      // 変えてしまうので行わず、行わなかったことを知らせる。
+      // 保存が先に終わると、破棄前の確認は閉じる。保留していた操作は、保存した直後の選択を
+      // 変えてしまうので実行せず、実行しなかったことを通知する。
       if (result.status === PROCESS_STATUS.Committed && unperformed !== null) {
         onPendingNavigationLost?.(unperformed);
       }
     },
     [hostOnCommitted, onPendingNavigationLost],
   );
-  // 保存が重なりで止まったときも同じ。知らせは、重なりの解決の画面が閉じてから出すので、
-  // ホストへ渡す。解決をやめたときに、点を打つ所へ戻る関数も一緒に渡す。
+  // 保存が重なりで止まったときも同じ。通知は、重なりの解決画面が閉じてから出すので、ホストへ渡す。
+  // 解決を中止したときに、点を打つ状態へ戻る関数も一緒に渡す。
   const resumeDrawingRef = useRef<() => void>(() => undefined);
   const hostOnConflicts = props.onConflicts;
   const onConflicts = useCallback<NonNullable<typeof hostOnConflicts>>(
@@ -375,8 +375,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
   const loadNonceRef = useRef(projectLoadNonce);
   useEffect(() => {
-    // ファイルを開いたときは、ツールとロックも同時に変わる。先に見分けて、聞かずに捨て、
-    // 捨てたことを知らせる。
+    // ファイルを開いたときは、ツールとロックも同時に変わる。先にそれを判別し、確認せずに破棄して、
+    // 破棄したことを通知する。
     if (loadNonceRef.current !== projectLoadNonce) {
       loadNonceRef.current = projectLoadNonce;
       const what = describeDraft();
@@ -399,9 +399,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 重なりの解決で止まっている間は聞かない。そのときの切り替えは、利用者ではなくアプリが
     // 行っている。
     if (prev !== null && asksBeforeLosing) {
-      // 確認が出ている間は、見張りの基準を進めない。進めると、元へ戻した動きが新しい変化に見えて、
-      // 確認が閉じない。聞かないと決めたときは、確認が出ていても後始末をする。しないと、
-      // 入力の層が無いまま動かなくなる。
+      // 確認が出ている間は、監視の基準を進めない。進めると、元へ戻した動きが新しい変化とみなされ、
+      // 確認が閉じない。確認しないと決めたときは、確認が出ていても後始末をする。しないと、入力の
+      // 層が無いまま動かなくなる。
       const restore = prevToolRef.current;
       const before = store.getState();
       const locked = before.mode === EDIT_MODE.View;
@@ -430,8 +430,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     const previousTool = prevToolRef.current;
     prevKindRef.current = activeKind;
     prevToolRef.current = activeTool;
-    // ツールの終了と選択の変化が同時に起きたとき（右クリックの［分割］など）に、下の見張りが
-    // 「描いている途中で別の地物を選んだ」と読まないようにする。
+    // ツールの終了と選択の変化が同時に起きたとき（右クリックの［分割］など）に、下の監視処理が
+    // 「描いている途中で別の地物を選んだ」と誤認しないようにする。
     if (activeKind === null) prevActiveRef.current = activeFeature;
     const lost = draftSizeRef.current;
     if (shouldAnnounceUnconfirmedDrawingExit(previousTool, store.getState(), lost)) {
@@ -446,8 +446,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // ツールの種類が変わったときだけ動かす。
   }, [activeKind, projectLoadNonce]);
 
-  // 保存した後は、ツールを選んだまま待つ。すぐに描き始めた状態にすると、ツールが
-  // Ctrl+Z を受け取り、いま保存した追加を取り消せない。描き始めるのは、次に地図をクリックしたとき
+  // 保存した後は、ツールを選んだまま待機する。すぐに描き始めた状態にすると、ツールが Ctrl+Z を受け
+  // 取り、いま保存した追加を取り消せない。描き始めるのは、次に地図をクリックしたとき
   // （{@link onMapPointerDown}）。
   const armed = activeKind !== null && add.phase === ADD_PHASE.Idle && add.session === null;
 
@@ -456,8 +456,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
 
   const cancelAction = add.cancel;
   const canCompleteNow = add.canComplete;
-  // 重なりの解決で止まっている間は、描いている形と数えない。解決で追加した面が選択されると、
-  // 捨ててよいかを聞いてしまう。保存が断られたときは数える。
+  // 重なりの解決で止まっている間は、描いている形として数えない。解決で追加した面が選択されると、
+  // 破棄してよいかを確認してしまう。保存が拒否されたときは数える。
   const hasDraftNow =
     add.phase !== ADD_PHASE.ConflictPaused &&
     ((add.session?.vertices.length ?? 0) > 0 || shapeConfirmed);
@@ -513,7 +513,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 確認が出ている間は、基準を進めない。
     if (pendingRef.current !== null) return;
     // 描いている途中で選択を外しただけでは、基準を変えない。変えると、同じ地物を選び直したときに
-    // 「別の地物を選んだ」と読む。描いている形が無ければ、空にする。
+    // 「別の地物を選んだ」と判定する。描いている形が無ければ、空にする。
     if (activeFeature === null) {
       if (!hasDraftNow) prevActiveRef.current = null;
       return;
@@ -567,9 +567,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     confirmOpen: () => pendingRef.current !== null,
     escapeInEditable: true,
     onEscape: (e, { inEditable, target }) => {
-      // 確認が出ていたら、Escape はその答えになる。年や選択が変わって出た確認では
-      // 「このままにする」、Escape で出た確認では「捨てる」。後のほうも「このままにする」にすると、
-      // Escape を続けて押しても、確認が開いて閉じるだけで抜けられない。
+      // 確認が出ていたら、Escape キーはその確認への回答として扱う。年や選択が変わって出た確認では
+      // 「このままにする」、Escape で出た確認では「捨てる」。後者も「このままにする」にすると、
+      // Escape キーを続けて押しても、確認が開いて閉じるだけで抜けられない。
       const pending = pendingRef.current;
       if (pending !== null) {
         e.preventDefault();
@@ -588,8 +588,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         setPendingDiscard(null);
         return;
       }
-      // 点を打っている間は、文字の欄での Escape を受けない。その欄から抜ける操作だからである。
-      // 名前を入力する間は、ツールの欄が右サイドバーにあるので受ける。
+      // 点を打っている間は、入力欄での Escape を受け付けない。その欄から抜ける操作だからである。
+      // 名前を入力する間は、ツールの欄が右サイドバーにあるので受け付ける。
       if (inEditable && add.phase !== ADD_PHASE.PropertyForm) return;
       e.preventDefault();
       // 断られた画面の Escape は［戻って編集］と同じ。重なりの解決をやめたときと揃える。
@@ -640,8 +640,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     deps: [add.phase, add.cancel, add.undo, add.completeShape, add.canComplete, add.resumeDrawing, onDraftDiscarded, onDraftLost, store],
   });
 
-  // 描いている形があるかをホストに知らせ、ショートカットを止めてもらう。アプリ全体の
-  // Ctrl+Z のほうが先に届くので、ここで止めることはできない。
+  // 描いている形があるかをホストに通知し、ショートカットを無効にする。アプリ全体の Ctrl+Z のほうが
+  // 先に届くため、ここでは止められない。
   const onDrawingChange = props.onDrawingChange;
   // 1 点も打っていない間は止めない。止めると、保存した直後の Ctrl+Z が届かない。
   const ownsDrawingKeys =
@@ -683,8 +683,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       if (add.phase !== ADD_PHASE.Drawing && !armed) return;
       // 左ボタンだけ。
       if (e.button !== undefined && e.button !== 0) return;
-      // 待っている移動の処理を捨てる。残っていると、点を置いた後に動き、置いたときに出した断りの
-      // 理由を消してしまう。
+      // 保留中の移動処理を破棄する。残っていると、点を置いた後に実行され、置いたときに表示した
+      // 断りの理由を消してしまう。
       if (moveFrameRef.current !== null) {
         cancelAnimationFrame(moveFrameRef.current);
         moveFrameRef.current = null;
@@ -768,8 +768,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     (ctrlKey) => {
       const last = lastPointerRef.current;
       if (last === null || last.ctrlKey === ctrlKey || pendingRef.current !== null) return;
-      // 同じフレームに移動があっても、最後のキーの状態で予告する。点を置くときは、
-      // クリックのイベントから読む。
+      // 同じフレームに移動があっても、最後のキーの状態でプレビューする。点を置くときは、クリックの
+      // イベントから読む。
       schedulePreview({ ...last, ctrlKey });
     },
     onMapPointerLeave,
@@ -886,9 +886,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       null,
       messageIsRefusal,
     );
-    // ［確定］は、点を打っている間だけ出す。名前を入力している間は、
-    // ［保存］が右サイドバーにあるので［キャンセル］だけを出す。確定した形は変わらないので、
-    // ［1 つ戻す］も出さない。重なりの解決で止まっている間は、どちらも出さない。
+    // ［確定］は、点を打っている間だけ表示する。名前を入力している間は、［保存］が右
+    // サイドバーにあるので［キャンセル］だけを表示する。確定した形は変わらないので、［1 つ戻す］も
+    // 表示しない。重なりの解決で止まっている間は、どちらも表示しない。
     optionBar.setCommit(
       drawing
         ? [
@@ -988,8 +988,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const sessionTool = add.session?.tool;
   const defaultParentId = add.defaultParentId;
 
-  // 点を打つ所へ戻る前に、利用者が選んでいた上位領域。もう一度確定したら、既定より優先して入れる。
-  // `undefined` は選んでいなかった、`null` は「最上位」を選んでいた。
+  // 点を打つ段階へ戻る前に、利用者が選んでいた上位領域。もう一度確定したら、既定値より優先して
+  // 設定する。`undefined` は未選択、`null` は「最上位」を選択していたことを示す。
   const carriedFields = add.carriedFields;
   const carriedParentId = useMemo<FeatureId | null | undefined>(() => {
     const carried = carriedFields === null ? undefined : chosenParentOf(carriedFields.parent);
@@ -1010,8 +1010,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
 
   useEffect(() => {
     if (addDraft === undefined) return;
-    // 自分の番でなければ、何もしない。この口は分割・穴あけと共有なので、空にすると、ほかのツールの
-    // 入力欄を消してしまう。
+    // 自身の担当状態でなければ何もしない。この処理は分割・穴あけと共有のため、空にするとほかの
+    // ツールの入力欄を消してしまう。
     if (phase !== ADD_PHASE.PropertyForm || sessionTool === undefined) return;
     addDraft.set({
       tool: sessionTool,
@@ -1090,8 +1090,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
             store.getState().currentTime,
           );
         } else if (lost > 0 && !timeMoved) onDraftDiscarded?.(lost);
-        // 確認が出ている間に止めていた見張りの基準を、いまに合わせる。合わせないと、切り替えた先の
-        // ツールが始まらない。
+        // 確認を表示している間に停止していた監視の基準を、現在の値に合わせる。合わせないと、切り
+        // 替え先のツールが開始されない。
         prevKindRef.current = activeKind;
         prevToolRef.current = activeTool;
         prevActiveRef.current = activeFeature;

@@ -1,4 +1,4 @@
-// 増分 8E（G-14）: 穴・飛び地の形を **この編集で新しく壊した** ときだけ止める関門。
+// 増分 8E（G-14）: 穴・飛び地の形を **この編集で新しく壊した** ときだけ止める検査。
 
 import { describe, expect, it } from 'vitest';
 
@@ -391,7 +391,7 @@ describe('editRejectionMessage', () => {
     );
   });
 
-  it('この関門の違反でない結果には印を付けない', () => {
+  it('この検査の違反でない結果には印を付けない', () => {
     const plain = rejected(undefined);
     expect(tagRejectionOperation(plain, EDIT_OPERATION.DeleteVertex, 1)).toBe(plain);
   });
@@ -456,7 +456,7 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
     );
   });
 
-  it('重なりの解決の画面の文は、同じ壊れ方と面と年に続けて、選び方を変える手を言う。関門でない断りは変えない（B468）', () => {
+  it('重なりの解決の画面の文は、同じ壊れ方と面と年に続けて、選び方を変える方法を示す。検査によるものではない断りは変えない（B468）', () => {
     const found = ringShapeViolationsIntroduced(project(faceOf(SQUARE)), project(faceOf(BOWTIE), 'a-2'));
     expect(resolutionRejectionMessage(rejected(found))).toBe(
       RING_HIERARCHY_GATE_STRINGS.refusedInResolution(

@@ -39,7 +39,7 @@ function Harness(props: {
   );
 }
 
-describe('useDeferredCommit — 進行表示と二重クリックの関門（増分 7 の中身 9）', () => {
+describe('useDeferredCommit — 進行表示と二重クリック防止（増分 7 の中身 9）', () => {
   it('押した時点で busy になり、仕事はまだ走っていない（進行表示が 1 コマ出る）', () => {
     const s = manualScheduler();
     const onRun = vi.fn();
@@ -55,7 +55,7 @@ describe('useDeferredCommit — 進行表示と二重クリックの関門（増
     expect(screen.getByTestId('busy').textContent).toBe('no');
   });
 
-  it('走っている間に押し直しても 2 回は走らない（二重適用の関門）', () => {
+  it('実行中に押し直しても 2 回は実行されない（二重適用の防止）', () => {
     const s = manualScheduler();
     const onRun = vi.fn();
     render(<Harness schedule={s.schedule} onRun={onRun} />);
@@ -69,7 +69,7 @@ describe('useDeferredCommit — 進行表示と二重クリックの関門（増
     expect(onRun).toHaveBeenCalledTimes(1);
   });
 
-  it('走り終えたら次の確定は通る（関門が固まらない）', () => {
+  it('処理が終われば次の確定は通る（押せないままにならない）', () => {
     const s = manualScheduler();
     const onRun = vi.fn();
     render(<Harness schedule={s.schedule} onRun={onRun} />);
@@ -81,7 +81,7 @@ describe('useDeferredCommit — 進行表示と二重クリックの関門（増
     expect(onRun).toHaveBeenCalledTimes(2);
   });
 
-  it('仕事が投げても関門は開く（例外で押せなくならない）', () => {
+  it('処理が例外を投げても次の操作を受け付ける（例外で押せなくならない）', () => {
     const s = manualScheduler();
     const boom = (): void => {
       throw new Error('確定できません');

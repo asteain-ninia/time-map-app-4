@@ -1,4 +1,4 @@
-// 削除の影響を、件数と id で求める。文は画面の側が作る。ほかに存在しなくなる集約地物は、
+// 削除の影響を、件数と id で求める。文は画面側で作成する。ほかに存在しなくなる集約地物は、
 // `cascade.ts` の `deletionCascadeBetween` が求める。
 
 import { intersectIntervals } from '../affiliation/series-intervals';

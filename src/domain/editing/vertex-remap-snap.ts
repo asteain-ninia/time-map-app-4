@@ -101,7 +101,7 @@ export function applyVertexRemapToHistories(
     const resolution = resolveAt(history.series, anchorTime, calendar);
     if (resolution.kind !== 'present') return history;
     const base = resolution.entry.anchor.snapshot;
-    // 地物の頂点を 1 度だけたどり、表と照らす。元の番号ごとに頂点を走査すると、大きな結合で
+    // 地物の頂点を 1 度だけたどり、表と照合する。元の番号ごとに頂点を走査すると、大きな結合で
     // 数秒かかる。
     const citesRemapped = base.features.some(
       (f) => repoints(f) && referencedVertexIds(f).some((vid) => remap.has(vid)),
@@ -161,9 +161,9 @@ export function snapTargetTracks(
 }
 
 /**
- * 吸着の付け替えの前半。T に効く記録のうち `repoints` が選ぶ地物の、つかんだ頂点を吸着先へ付け
- * 替え、より新しい錨にも当てる（{@link carryShareIntoLaterAnchors}）。頂点ツールの吸着が使う。
- * {@link applyWeldSnap} も、全部の年へ付け替えられないときに使う。
+ * 吸着の付け替えの前半。T に適用される記録のうち、`repoints` で指定した地物の、つかんだ頂点を
+ * 吸着先へ付け替え、より新しい錨にも適用する（{@link carryShareIntoLaterAnchors}）。頂点ツールの
+ * 吸着で使う。{@link applyWeldSnap} も、すべての年へ付け替えられないときに使う。
  */
 export function repointAsSnap(
   histories: readonly FeatureHistory[],
@@ -185,8 +185,8 @@ export function repointAsSnap(
 
 /**
  * 複数の組を、1 組ずつ {@link repointAsSnap} と {@link finishSnap} に通したのと同じ記録にする。
- * 記録を何度も写さないよう、まとめて書く。つかんだ頂点は組ごとに違い、
- * どの組の吸着先でもないこと。`tracks` は {@link snapTargetTracks}。
+ * 記録を何度もコピーしないよう、まとめて処理する。つかんだ頂点は組ごとに異なり、どの組の
+ * 吸着先でもないこと。`tracks` は {@link snapTargetTracks}。
  */
 export function repointAllAsSnaps(
   root: DomainProject,
@@ -322,7 +322,7 @@ export function applyWeldSnap(
   if (targetBody === undefined) return after;
   const snap: SnapRepoint = { pair, targetBody };
   const tracks = snapTargetTracks(before, snap, anchorTime, calendar);
-  // T だけを付け替えると、ほかの面の錨が増えるなら、同じ座標で引く全部の年の錨で付け替える。
+  // T だけを付け替えると、ほかの面の錨が増えるなら、同じ座標を参照するすべての年の錨で付け替える。
   const sidesPart = (after.snapMarks ?? []).some(
     (m) =>
       m.from === pair.target &&
@@ -362,8 +362,8 @@ interface ShareLanding {
   /** 掴んだ頂点を吸着先の座標へ置き直した、提案の頂点の一覧。 */
   readonly movedVertices: readonly Vertex[];
   /**
-   * つかんだ頂点が、確定の前からその年の記録にあるか。辺に足したばかりの頂点は、ほかの記録が
-   * 引いていないので偽。真なら吸着の記録を残す。
+   * つかんだ頂点が、確定の前からその年の記録にあるか。辺に足したばかりの頂点は、ほかの記録から
+   * 参照されていないので偽。真なら吸着の記録を残す。
    */
   readonly draggedExisted: boolean;
 }

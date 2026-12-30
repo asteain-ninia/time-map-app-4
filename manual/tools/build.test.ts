@@ -16,7 +16,7 @@ import type { GeoJsonCollection, GeoJsonFeature } from './geojson';
 import { checkSampleTopology, TOPOLOGY_PROBLEM } from './topology';
 import { verifySampleBytes } from './verify';
 
-/** 見出しだけの 2:1 の PNG（アプリの下絵の関門は見出しの寸法だけを見る）。 */
+/** 見出しだけの 2:1 の PNG（アプリの下絵の読み込み時の検査は見出しの寸法だけを確認する）。 */
 function tinyPng(): Uint8Array {
   const b = new Uint8Array(33);
   b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
@@ -360,8 +360,9 @@ describe('生成器の形の検査（わざと壊した入力）', () => {
   });
 
   it('同じ年の中で月日の時点でだけ並ぶ面の T 字の継ぎ目を拾う', () => {
-    // a は 1950 年の初めから、b は 1950 年 6 月 1 日から。1950 年の初めの断面には b が居ないので、
-    // 年単位でだけ見ると継ぎ目は見つからない。6 月 1 日の断面で見つかることを確かめる。
+    // a は 1950 年の初めから、b は 1950 年 6 月 1 日から。1950 年の初めの時点には b が
+    // 存在しないので、年単位でだけ見ると継ぎ目は見つからない。6 月 1 日の時点で見つかることを
+    // 確かめる。
     const c = collection(
       polygonFeature('A', [[[0, 0], [10, 0], [10, 5], [10, 10], [0, 10]]]),
       polygonFeature('B', [square(10, 0, 20, 10)]),

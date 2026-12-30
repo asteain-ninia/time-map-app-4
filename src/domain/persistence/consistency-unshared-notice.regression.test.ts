@@ -1,4 +1,4 @@
-// B324: 知らせだけの境界を公開の整合性検査から読めるが、修復・保存の関門には混ぜない。
+// B324: 知らせだけの境界を公開の整合性検査から読めるが、修復・保存の検査には混ぜない。
 import { expect, it } from 'vitest';
 import { history, leafTile } from '../deletion/fixtures';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';

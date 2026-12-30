@@ -7,7 +7,7 @@ export const MSG_DELETE_CONFIRM_TITLE = '地物の削除';
 
 /** 削除の確認の本文。 */
 export const MSG_DELETE_CONFIRM_BODY =
-  'この地物を削除します。下位領域を失う集約地物も同時に削除されます。よろしいですか？';
+  'この地物を削除します。下位領域がなくなる集約地物も同時に削除されます。よろしいですか？';
 
 /**
  * 削除の判定を、警告として伝える文。階層に無理が出ても削除は止めないので、「削除できません」とは
@@ -16,7 +16,7 @@ export const MSG_DELETE_CONFIRM_BODY =
 const CAUTION_MESSAGES: Readonly<Record<DeleteRejectKind, string>> = {
   [DELETE_REJECT.NotFound]: '削除対象の地物が見つかりません。',
   [DELETE_REJECT.ReorganizationImpossible]:
-    '削除できますが、階層の整合性が崩れます。削除後の上位領域の形が、下位領域の和と一致しなくなります。',
+    '削除できますが、階層の整合性が崩れます。削除後の上位領域の形が、下位領域を合わせた形と一致しなくなります。',
 };
 
 export function deleteCautionMessage(reason: DeleteRejectKind): string {

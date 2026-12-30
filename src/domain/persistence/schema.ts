@@ -147,8 +147,8 @@ export const shapeSchema = z
     rings: z.array(ringSchema),
   })
   .strict()
-  // 輪の id の重複を断る。穴の親を輪の id で指すので、重複すると、どの輪を指すかが決まらない。
-  // 後の処理では先の輪が黙って消えるので、ここで止める。
+  // 輪の id の重複を拒否する。穴の親を輪の id で指すので、重複すると、どの輪を指すかが決まらない。
+  // 後の処理では先の輪が通知なく消えるので、ここで止める。
   .superRefine((shape, ctx) => {
     addDuplicateIdIssues(
       shape.rings,
@@ -157,8 +157,8 @@ export const shapeSchema = z
       'duplicate ring id in shape',
       ctx,
     );
-    // 点の無い一周の輪郭は、世界の全部を囲む外周だけに許す。普通の輪郭の点の不足は、
-    // 読み込みを止めずに知らせる（`detectTerritoryRingNotices`）。
+    // 点の無い一周の輪郭は、世界の全部を囲む外周だけに許可する。普通の輪郭の点の不足は、読み込みを
+    // 止めずに通知する（`detectTerritoryRingNotices`）。
     shape.rings.forEach((ring, i) => {
       if (ring.circlingSide === undefined || ring.vertexIds.length > 0) return;
       if (ring.kind === 'territory' && ring.parentRingId === undefined && ring.circlingSide === POLE_SIDE.North) return;
@@ -197,8 +197,8 @@ const areaCommon = {
   directDomainNamedByUser: z.literal(true).optional(),
   // 利用者が直轄領の色を直した印。名前の印と同じ規律。
   directDomainColorByUser: z.literal(true).optional(),
-  // 利用者が所属の変更で最上位にした印。値は true だけ。印の無い最上位の記録は、
-  // 上位領域が終わったので外れたと読む。
+  // 利用者が所属の変更で最上位にした印。値は true だけ。印の無い最上位の記録は、上位領域が
+  // 終わったため外れたと解釈する。
   topLevelByUser: z.literal(true).optional(),
 };
 
@@ -302,7 +302,8 @@ export const anchorSnapshotSchema = z
     vertices: z.array(vertexSchema),
   })
   .strict()
-  // 頂点の id の重複を断る。読み込むと後の頂点だけが残り、座標が違っていたことが分からなくなる。
+  // 頂点の id の重複を拒否する。読み込むと後の頂点だけが残り、座標が違っていたことが
+  // 分からなくなる。
   .superRefine((snapshot, ctx) => {
     // 座標が目盛りの上に無い頂点を断る。保存のときと同じ丸めで調べる。
     snapshot.vertices.forEach(({ coordinate }, i) => {
@@ -363,8 +364,8 @@ export const featureHistorySchema = z
 
 /**
  * 吸着の記録（`domain/snap-mark.ts`）。`at` の年に、頂点 `from` が頂点 `to` に付け替わった。
- * `trackedBefore` は、省略なら吸着、`null` なら同じ角の id を変えただけ、年なら元の地物の
- * 側にだけ当てる条件。`undoesSnap` は、`to` から離れた角だけが `to` へ戻る記録。
+ * `trackedBefore` は、省略なら吸着、`null` なら同じ角の id を変えただけ、年なら元の地物の側にだけ
+ * 適用する条件。`undoesSnap` は、`to` から離れた角だけが `to` へ戻る記録。
  */
 export const snapMarkSchema = z
   .object({
@@ -430,13 +431,13 @@ export const settingsSchema = z
   })
   .strict();
 
-// 設定画面で変える、プロジェクトの設定。ここから UI の型は読み込めないので、形を別に書く。
-// `ui/state/settings.ts` と欄をそろえておく。
+// 設定画面で変える、プロジェクトの設定。ここから UI の型は読み込めないので、型を別に定義する。
+// `ui/state/settings.ts` と項目をそろえておく。
 
 const colorHexSchema = z.string();
 
 // 範囲と大小の順も確かめる。逆の年の範囲や 0.99 を超える扁平率を通すと、タイムラインや面積の計算が
-// 壊れる。決まりは `./settings-constraints` にあり、設定画面も同じものを使う。
+// 壊れる。制約は `./settings-constraints` にあり、設定画面も同じものを使う。
 
 export const uiProjectSettingsSchema = z
   .object({

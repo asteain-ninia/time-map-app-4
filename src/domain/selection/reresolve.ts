@@ -37,7 +37,7 @@ export interface NextTargetPreference {
 }
 
 function survivesResult(id: DomainId, result: CommandResult): boolean {
-  // 次に選べるのは、結果が存続か作成と報告したものだけ。`touched` には、消えたものや途中だけ
+  // 次に選べるのは、結果で存続または作成と報告されたものだけ。`touched` には、消えたものや途中だけ
   // 存在したものも入るので使わない。
   return result.survived.has(id) || result.created.has(id);
 }

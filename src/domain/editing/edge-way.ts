@@ -60,7 +60,9 @@ export function wayOfShortRingEdge(ring: Ring, index: number, store: VertexStore
   return step === undefined ? undefined : wayOfStep(step);
 }
 
-/** 1〜2 点の一周の輪の頂点と、半周以上の辺を半周未満に割る点の、輪の順の並び。ほかの輪と読めない輪は undefined。 */
+/**
+ * 1〜2 点の一周の輪の頂点と、半周以上の辺を半周未満に割る点の、輪の順の並び。それ以外の輪や読めない輪は undefined。
+ */
 export function shortRingOutline(ring: Ring, store: VertexStore): readonly WorldCoordinate[] | undefined {
   const ids = ring.vertexIds;
   if (ring.circlingSide === undefined || ids.length > 2) return undefined;

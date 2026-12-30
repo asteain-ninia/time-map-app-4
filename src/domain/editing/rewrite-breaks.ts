@@ -80,8 +80,9 @@ function nearRewrite(
 }
 
 /**
- * 書き換えた辺の近くで、前に無い T 字が後にあるか。1〜2 点で世界を一周する輪の長い辺に前から
- * 乗っていた頂点は、その辺を割った後にだけ見つかるので、前の記録では長い辺も調べる。
+ * 書き換えた辺の近くで、書き換え前には無い T 字が書き換え後にあるか。1〜2 点で世界を一周する輪の
+ * 長い辺に前から乗っていた頂点は、その辺を分割した後にだけ見つかるため、書き換え前の記録では長い
+ * 辺も調べる。
  */
 function hasNewTJunction({ nearBefore, nearAfter, times }: NearRewrite, region: Box | undefined, calendar: Calendar): boolean {
   const area = region && areaAround(region);

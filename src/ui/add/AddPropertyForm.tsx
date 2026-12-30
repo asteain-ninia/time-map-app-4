@@ -70,8 +70,8 @@ export interface AddPropertyFormProps {
   readonly initialName?: string;
   readonly initialKindLabel?: string;
   /**
-   * 自動配色を許すかの設定を、保存の瞬間に取得する関数。省略時は「有効」。フォームを開いている
-   * 間に設定が変わることがあるので、値ではなく関数で渡す。
+   * 自動配色を許可するかどうかの設定を、保存時に取得する関数。省略時は「有効」。フォームを
+   * 開いている間に設定が変わることがあるので、値ではなく関数で渡す。
    */
   readonly autoColorDefault?: () => boolean;
   /** 設定の既定をこの地物に適用するか。点と線は自動配色の対象ではないので、偽にする。 */
@@ -98,8 +98,8 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
-  // 上位領域の既定は、欄を出した後に決まることがある。`defaultValue` では最初の値しか効かないので、
-  // 選ばれている値を持つ。
+  // 上位領域の既定値は、欄を表示した後に決まることがある。`defaultValue` では最初の値しか
+  // 効かないので、選択中の値を状態として持つ。
   const [parentValue, setParentValue] = useState(defaultParentId ?? '');
   const lastDefaultRef = useRef(defaultParentId);
   if (lastDefaultRef.current !== defaultParentId) {
@@ -146,15 +146,15 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     <form
       className="add-property-form"
       data-testid="add-property-form"
-      // どちらかの欄に入力した文字がある間は、もう片方の空の欄での Ctrl+Z も、地図の取り消しに
-      // 回さない。
+      // どちらかの欄に入力した文字がある間は、もう片方の空の欄での Ctrl+Z も、地図の取り消しとして
+      // 扱わない。
       data-text-history-group=""
       onSubmit={(e) => {
         e.preventDefault();
         submit();
       }}
-      // 押しっぱなしの Enter では保存しない。形を確定した Enter を押し続けると、開いたばかりのこの
-      // 欄に続きが届き、名前を入れる前に保存されてしまう。
+      // 長押しの Enter キーでは保存しない。形を確定した Enter キーを押し続けると、
+      // 開いたばかりのこの欄に連続入力が入り、名前を入れる前に保存されてしまう。
       onKeyDown={(e) => {
         if (e.key === 'Enter' && e.repeat) e.preventDefault();
       }}
@@ -281,7 +281,7 @@ export function AddDraftForm(props: {
     () => props.store.get(),
   );
   // 名前の入力をやめたら、右サイドバーで最後に入力していた欄へフォーカスを戻す。形を確定した時点で
-  // フォーカスは外れているので、入力したときに覚える。保存したときと、確定していない変更が
+  // フォーカスは外れているので、入力時に記憶しておく。保存したときと、確定していない変更が
   // 無いときは戻さない。欄にフォーカスがあると、地図のキー操作が効かない。
   const lastEditedRef = useRef<HTMLElement | null>(null);
   const savedRef = useRef(false);
@@ -334,8 +334,8 @@ export function AddDraftForm(props: {
 /** 入力待ちから、フォームに渡す値を作る。 */
 export function addPromptToFormProps(prompt: AddDraftPrompt): AddPropertyFormProps {
   return {
-    // 呼び出し側が指定しなければ、面のときだけ上位領域を聞く。分割と穴あけでできる面は、
-    // 元の地物の上位領域を引き継ぐので聞かない。
+    // 呼び出し側が指定しなければ、面のときだけ上位領域の入力欄を表示する。分割と穴あけでできる
+    // 面は、元の地物の上位領域を引き継ぐので表示しない。
     showParent: prompt.showParent ?? parentSelectableFor(prompt.tool),
     // 分割・穴あけでできる地物も面なので、上位領域を聞かなくても、自動配色の設定は効く。
     applyAutoColorDefault: autoColorDefaultAppliesFor(prompt.tool),

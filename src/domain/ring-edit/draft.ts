@@ -146,8 +146,8 @@ export function placeFirstVertex(
 }
 
 /**
- * 2 点目からの点を、前の点と短いほうでつながる周に置く（{@link placedShortWay}）。`share` は、
- * その点が吸着した既存の頂点（無ければ null）。
+ * 2 点目以降は、前の点から短いほうでつながる周に置く（{@link placedShortWay}）。`share` は、その
+ * 点が吸着した既存の頂点（無ければ null）。
  */
 export function placeVertex(
   draft: RingAddDraft,
@@ -299,9 +299,9 @@ export const circleRing = (draft: RingAddDraft): RingAddDraft =>
   canCircleDraft(draft) ? { ...draft, circledByUser: true } : draft;
 
 /**
- * 一周の輪郭の内側にする極の側を入れ替えられるか。一周の輪郭の中に描く輪は、反対の側では外側の
- * 輪の外へ広がるので、側が 1 つに決まる。入れ替えられるのは、どの一周の輪郭の中にも無い
- * 飛び地と、世界全体の中の穴だけである。
+ * 一周の輪郭の内側にする極の側を入れ替えられるか。一周の輪郭の中に描く輪は、反対の側では外側の輪の
+ * 外へ広がるので、側が 1 つに決まる。入れ替えられるのは、どの一周の輪郭の中にもない飛び地と、
+ * 世界全体の中の穴だけである。
  */
 export const canFlipRingSide = (draft: RingAddDraft): boolean =>
   (draft.containerSide === EITHER_SIDE || (draft.mode === RING_ADD_MODE.Enclave && draft.containerSide === null)) &&

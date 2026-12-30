@@ -36,8 +36,8 @@ export const CLOSE_DECISION = {
 export type CloseDecision = (typeof CLOSE_DECISION)[keyof typeof CLOSE_DECISION];
 
 /**
- * ACK を待つ時間。利用者が考える時間ではない。preload は確認の前に返すので、動いている画面なら
- * 必ず間に合う。
+ * ACK の待ち時間。利用者が操作を考える時間ではない。preload は確認前に応答を返すため、動作している
+ * 画面なら必ず間に合う。
  */
 export const CLOSE_GUARD_ACK_TIMEOUT_MS = 2_000;
 
@@ -65,16 +65,16 @@ export interface CloseGuardWindowPorts {
   /** アプリを終了する。app.quit() から来た close を許したときだけ呼ぶ。 */
   readonly quitApp: () => void;
   /**
-   * 画面が残っているか（破棄されても落ちてもいない）。残っていなければ、確認せずに閉じる。
-   * 返事ができるかは、ACK で確かめる。
+   * 画面が有効な状態か（破棄もクラッシュもしていないか）。無効であれば確認せずに閉じる。
+   * 応答可能かどうかは ACK で確認する。
    */
   readonly rendererReachable: () => boolean;
   /** このウィンドウの webContents.id。ほかの webContents からの返事を断るために使う。 */
   readonly senderId: () => number;
   /**
-   * ACK が無いときに出す、OS の確認の画面。「終了する」なら true。
-   * キャンセル・閉じた・出せなかったなら false。E2E とスモークでは、操作できずに止まるので、すぐ
-   * true を返すものを渡す。
+   * ACK がないときに表示する OS の確認ダイアログ。「終了する」が選ばれたら true、キャンセル・
+   * 閉じた・表示できなかった場合は false を返す。E2E とスモークテストでは操作できず停止するため、
+   * 即座に true を返す関数を渡す。
    */
   readonly confirmUnresponsiveClose: () => Promise<boolean>;
 }
@@ -108,8 +108,8 @@ export interface CloseGuardHubState {
 }
 
 /**
- * 全部のウィンドウの終了の確認をまとめる。`ipcMain.handle` はチャネルごとに
- * 1 回しか登録できないので、返事をここで受け、requestId でウィンドウに振り分ける。
+ * 全ウィンドウの終了確認をまとめて管理する。`ipcMain.handle` はチャネルごとに 1 回しか
+ * 登録できないため、応答をここで受け取り、requestId で各ウィンドウに振り分ける。
  */
 export interface CloseGuardHub {
   /** ウィンドウ 1 枚にガードを結び付ける（createWindow から呼ぶ）。 */
@@ -131,8 +131,8 @@ export interface CloseGuardHub {
    */
   readonly inspect: () => CloseGuardHubState;
   /**
-   * この後の close を全部通す。E2E の後始末だけで使う。無いと、未保存のまま終わるテストが、
-   * 確認で止まって終わらない。
+   * これ以降の close をすべて許可する。E2E の後処理でのみ使用する。これがないと、未保存のまま
+   * 終了するテストが確認ダイアログで停止し、終わらなくなる。
    */
   readonly forceAllow: (reason: string) => void;
 }
@@ -219,8 +219,8 @@ export function createCloseGuardHub(env: CloseGuardEnv): CloseGuardHub {
 
     /** 受け取る相手がいると分かったので、答えを待つ。 */
     const onAck = (): void => {
-      // OS の確認の画面を出した後に ACK が届いたときも、答えを待つ。OS の画面の答えは、requestId が
-      // 合わないので捨てられる。
+      // OS の確認ダイアログを表示した後に ACK が届いた場合も、画面からの応答を待つ。OS ダイアログ
+      // 側の選択結果は、requestId が一致しないため破棄される。
       if (phase !== 'awaitingAck' && phase !== 'unresponsive') return;
       if (ackTimer !== null) {
         env.clearTimer(ackTimer);
@@ -246,8 +246,8 @@ export function createCloseGuardHub(env: CloseGuardEnv): CloseGuardHub {
     };
 
     /**
-     * OS の確認の画面の答え。出している間に ACK が届いた・再読み込みした・次の
-     * 問い合わせになったときは捨てる。
+     * OS の確認ダイアログの選択結果。表示中に ACK が届いた場合、再読み込みされた場合、または次の
+     * 確認が発生した場合は破棄する。
      */
     const onUnresponsiveDecision = (dialogRequestId: string | null, quit: boolean): void => {
       if (phase !== 'unresponsive' || requestId !== dialogRequestId) {
@@ -334,8 +334,8 @@ export function createCloseGuardHub(env: CloseGuardEnv): CloseGuardHub {
         return CLOSE_DECISION.Block;
       },
       noteRendererReloading: () => {
-        // 問い合わせをやめる。途中で終わるページ移動もあるので、閉じない。OS の確認の画面の答えも
-        // 捨てる。
+        // 終了確認を中止する。途中で中断されるページ移動もあるため、ウィンドウは閉じない。OS の確認
+        // ダイアログの選択結果も破棄する。
         if (phase !== 'awaitingAck' && phase !== 'asking' && phase !== 'unresponsive') return;
         clearPending();
         phase = 'idle';

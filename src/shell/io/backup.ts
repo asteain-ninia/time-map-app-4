@@ -103,8 +103,8 @@ export function parseBackupFileName(
 }
 
 /**
- * 世代の名前の形。桁数も見る。見ないと `計画.bak.2024-10` のような名前まで世代とみなし、
- * 「1970 年の世代」と出てしまう。
+ * 世代のファイル名の形式。桁数も確認する。確認しないと `計画.bak.2024-10` のような名前まで
+ * 世代とみなし、「1970 年の世代」と表示されてしまう。
  */
 const BACKUP_NAME_PATTERN = /^(.+)\.bak\.(\d{16,})-(\d{4,})$/;
 
@@ -225,8 +225,8 @@ export async function countBackups(
 }
 
 /**
- * 世代 1 つの地物の数。パス・大きさ・更新時刻が同じなら、`memo` に控えた数を使う。読めないか、
- * 大きすぎれば null。
+ * 世代 1 つの地物の数。パス・ファイルサイズ・更新時刻が同じなら、`memo` に記録した数を使う。
+ * 読めないか、大きすぎれば null を返す。
  */
 export async function countBackupFeatures(
   ports: { readonly stat: BackupInspectPorts['stat']; readonly readFile: (path: string) => Promise<Uint8Array> },

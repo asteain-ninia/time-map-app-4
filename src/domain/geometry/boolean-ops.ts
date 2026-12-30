@@ -118,8 +118,8 @@ function boxOf(mp: LibMultiPolygon): LibBox | undefined {
 }
 
 /**
- * 外接矩形が離れているか。頂点の多い面では、ライブラリに渡すより先に調べるほうが速い。
- * 頂点の無い輪があれば、ライブラリに断らせるため偽を返す。
+ * 外接矩形が離れているか。頂点の多い面では、ライブラリに渡すより先に調べるほうが速い。頂点の無い
+ * 輪があれば、ライブラリに拒否させるため偽を返す。
  */
 function boxesApart(a: LibMultiPolygon, b: LibMultiPolygon): boolean {
   const [p, q] = [boxOf(a), boxOf(b)];
@@ -185,7 +185,7 @@ function callKernel(
   }
 }
 
-/** 1 つの計算を、入口の丸めから出口の検査まで行う。丸めずにライブラリを呼ぶ経路は作らない。 */
+/** 1 つの計算を、入力の丸めから出力の検査まで行う。丸めずにライブラリを呼び出す経路は作らない。 */
 function runBooleanOp(
   op: BooleanOp,
   subject: GeoMultiPolygon,
@@ -222,8 +222,8 @@ function runBooleanOp(
     const raw = libMultiPolygonToGeo(runKernel(op, subjectLib, clipLib));
     if (keepCutBoundary) return restoreCutBoundary(raw, qSubject, qClip);
     if (clipBoundaryPoints !== undefined && clipBoundaryPoints.length > 0) {
-      // 引く側の頂点のうち、共有してよいと言われたものだけを戻す。360° ずらした写しとも、
-      // 同じ点として照らし合わせる。
+      // 引く側の頂点のうち、共有が許可されたものだけを戻す。360° ずらした写しとも、同じ点として
+      // 照らし合わせる。
       const turn = 360 * QUANTIZE_SCALE;
       const key = (p: WorldCoordinate): string =>
         `${String(((toCell(p.lon) % turn) + turn) % turn)},${String(toCell(p.lat))}`;
@@ -655,7 +655,7 @@ export function settledIntersection(a: GeoMultiPolygon, b: GeoMultiPolygon): Boo
 }
 
 /**
- * 差（A − B）を、格子の整数で計算し直す。{@link difference} が断ったか、面積が合わないときに、
+ * 差（A − B）を、格子の整数で計算し直す。{@link difference} が拒否したか、面積が合わないときに、
  * 重なりを削る計算だけが使う。ライブラリが「何も引かない」結果を返すこともあるので、呼び出し側は
  * 面積を必ず確かめる。
  */
@@ -736,7 +736,7 @@ function landAndPerimeter(mp: GeoMultiPolygon): { readonly land: number; readonl
 interface Rebuild {
   /**
    * 検査を通った形を使ってよいか。1 点だけでつながった針は、折り返しとして消えても検査を通るが、
-   * 土地が減る。断れば、消す前の形から組み直す。
+   * 土地が減る。拒否すれば、消す前の形から組み直す。
    */
   readonly accepts: (result: GeoMultiPolygon) => boolean;
   /** 丸めた形状を計算ライブラリへ通す前に、辺を直す。 */

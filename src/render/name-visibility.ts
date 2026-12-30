@@ -11,7 +11,7 @@ const areaIn = (box: Box, view: Box): number =>
   Math.max(0, Math.min(box.right, view.right) - Math.max(box.left, view.left)) *
   Math.max(0, Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top));
 
-/** 折返しの場合は実測の行幅ごとに数える。単位は CSS px。画面の中央に近い周と、その隣の周を確かめる。 */
+/** 折り返しの場合は実測の行幅ごとに数える。単位は CSS px。画面の中央に近い周と、その隣の周を確かめる。 */
 export function fixedNameHalfVisible(at: WorldPoint, name: MeasuredLabel, fontPx: number, view: WorldRect, zoom: number, fraction = 0.5): boolean {
   if (!(zoom > 0) || !Number.isFinite(zoom)) return true;
   const widths = name.wrapped?.lineWidthsPx ?? [name.widthPx];

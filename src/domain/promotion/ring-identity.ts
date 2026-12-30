@@ -99,8 +99,8 @@ export function ownRingsOf(entries: readonly AnchorEntry[], id: FeatureId): read
 }
 
 /**
- * 地物自身の記録 `records` の輪を、`at` に近い年から並べる。`at` 以前の記録を新しい順に、次に
- * `at` より新しい記録を古い順に並べる。始まりが同じなら、並びで後ろのものを優先する。
+ * 地物自身の記録 `records` の輪を、`at` に近い年から並べる。`at` 以前の記録を新しい順に、次に `at`
+ * より新しい記録を古い順に並べる。始まりが同じなら、並びで後ろのものを優先する。
  */
 export function ownRingsAround(records: readonly RingsAt[], at: TimePoint, calendar: Calendar): readonly PriorRing[] {
   const sorted = records
@@ -114,8 +114,8 @@ export function ownRingsAround(records: readonly RingsAt[], at: TimePoint, calen
 }
 
 /**
- * 組み直す前の輪の候補 `groups` を、前の組から順に当てる 1 つの並びにする。同じ id の輪が
- * 2 つ以上あれば（同じ輪の別の年の形）、最初の 1 つだけを使う。
+ * 組み直す前の輪の候補 `groups` を、前の組から順に当てる 1 つの並びにする。同じ id の輪が 2 つ
+ * 以上あれば（同じ輪の別の年の形）、最初の 1 つだけを使う。
  */
 export function ringsInOrder(...groups: readonly (readonly PriorRing[])[]): readonly PriorRing[] {
   const seen = new Set<RingId>();
@@ -133,7 +133,7 @@ const insideOf = ({ coords, circling }: RawRing): Land =>
   circling === undefined ? { kind: 'planar', shape: [[coords]] } : { kind: 'world', shape: [{ outer: circling, holes: [] }] };
 
 /**
- * 組み直した輪が、ほかの年の輪が囲む所 `other` と重なる所を囲むか。`other` が読めなければ、
+ * 組み直した輪が、ほかの年の輪が囲む範囲 `other` と重なるか。`other` を読めなければ、
  * 重ならないとみなす。
  */
 const enclosesSameLand = (ring: RawRing, other: Land | undefined): boolean =>

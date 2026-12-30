@@ -42,8 +42,8 @@ export interface CascadedImpact {
 }
 
 /**
- * 確定が返す、一緒に終わる集約地物（`CascadedEnd`）を、文の材料に直す。
- * 確認でもステータスバーでも使う。`nameAt` はその年の名前を返す。引けなければ空文字。
+ * 確定処理が返す、一緒に終了する集約地物（`CascadedEnd`）を、表示文を作るためのデータに変換する。
+ * 確認画面でもステータスバーでも使う。`nameAt` はその年の名前を返し、取得できなければ空文字を返す。
  */
 export function cascadedImpactsFrom(
   cascaded: readonly CascadedEnd[],
@@ -74,8 +74,8 @@ export function cascadedImpactsOf(
 }
 
 /**
- * 一緒に終わる集約地物の行。1 つの地物に期間の途切れがいくつもあると同じ文が並ぶので、
- * 同じ行はまとめる。より新しい年に再び現れるなら、終わる行のすぐ後に言う。
+ * 一緒に終わる集約地物の行。1 つの地物に期間の途切れがいくつもあると同じ文が並ぶので、同じ
+ * 行はまとめる。より新しい年に再び現れるなら、終わる行のすぐ後に表示する。
  */
 export function cascadedImpactLines(cascaded: readonly CascadedImpact[]): readonly string[] {
   return [
@@ -117,9 +117,9 @@ function namesBy<T>(items: readonly T[], key: (item: T) => string | null, name: 
 }
 
 /**
- * 確定した後に、ステータスバーで続けて言う文。確認と同じ材料（{@link cascadedImpactsFrom}）から
- * 作る。名前を引けないものは含めず、無ければ空文字。再び現れる文は、戻る年の古い順に並べ、
- * 同じ年なら集約地物として現れるほうを先にする。
+ * 確定した後に、ステータスバーで続けて表示する文。確認と同じ材料（{@link cascadedImpactsFrom}）から
+ * 作る。名前を取得できないものは含めず、無ければ空文字。再び現れる文は、戻る年の古い順に並べ、同じ
+ * 年なら集約地物として現れるほうを先にする。
  */
 export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar: Calendar): string {
   const join = (names: readonly string[]): string => names.join(PROPERTY_TEXT.nameSeparator);
@@ -160,7 +160,7 @@ export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar
 }
 
 /**
- * 確定した後に、どの年にも存在しなくなった集約地物を言う文。無ければ空文字。確定の前後の記録を
+ * 確定した後に、どの年にも存在しなくなった集約地物を示す文。無ければ空文字。確定の前後の記録を
  * 比べて求めるので、どのツールでも使える。`mergedAway` は、合体（結合）で 1 つになった地物。
  * 下位領域を失ったわけではないので除く。
  */
@@ -176,8 +176,8 @@ export function goneAggregatesStatus(
 }
 
 /**
- * 重なりの解決を記録する前に見せる、どの年にも存在しなくなる集約地物の行。無ければ空。解決の前の
- * `trial` でもう存在しないものは、先の確認で見せているので除く。`before` と `mergedAway` は
+ * 重なりの解決を記録する前に表示する、どの年にも存在しなくなる集約地物の行。無ければ空。解決前の
+ * `trial` ですでに存在しないものは、先の確認で表示しているため除く。`before` と `mergedAway` は
  * {@link goneAggregatesStatus} と同じ。
  */
 export function goneByResolutionLines(
@@ -196,7 +196,7 @@ export function goneByResolutionLines(
 
 /**
  * 集約地物を延ばした期間のうち、下位領域が無いので末端地物にした期間の文（古い順）。どの年の形を
- * 写したかと、どの年で形を直せるかも言う。無ければ空文字。
+ * 写したかと、どの年で形を直せるかも示す。無ければ空文字。
  */
 export function intervalLeafPeriodsStatus(leafPeriods: readonly LeafPeriod[], calendar: Calendar): string {
   return [...leafPeriods]

@@ -7,8 +7,9 @@ import { formatTimePoint } from '../timeline/time-display';
 import { RESOLVED_STRINGS } from './strings';
 
 /**
- * 作ろうとした地物 `createdIds` のうち、どの年にも残らなかったものを伝える文。無ければ空文字列。
- * 言わないと、「実行しました」だけで作れたように読める。直轄領は自動でできるものなので渡さない。
+ * 作成しようとした地物 `createdIds` のうち、どの年にも残らなかったものを通知するメッセージ。
+ * 無ければ空文字。表示しないと、「実行しました」だけでは作成できたように見えてしまう。直轄領は
+ * 自動生成されるため渡さない。
  */
 export function neverCreatedText(
   createdIds: readonly FeatureId[],
@@ -24,8 +25,8 @@ export function neverCreatedText(
 }
 
 /**
- * 解消した重なりから、状態行の文を作る。年は、最初の 1 件の重なりの年（範囲なら最初の年）。
- * 一覧が空なら null。
+ * 解消した重なりから、ステータスバーに表示するメッセージを作成する。年は最初の 1 件の重なりの年
+ * （範囲の場合は最初の年）を使う。一覧が空なら null。
  */
 export function conflictResolvedMessage(conflicts: readonly Conflict[]): string | null {
   const first = conflicts[0];

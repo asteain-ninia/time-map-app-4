@@ -1,5 +1,5 @@
-// 重なりの小さい地図に描く中身を作る純粋関数。本体の地図と同じ `buildFeaturePrimitives` を
-// 使うので、穴と飛び地も同じに描かれる。返すのは描画の命令とカメラで、描くのは `MinimapPreview`。
+// 重なりの小さい地図に描く内容を作る純粋関数。本体の地図と同じ `buildFeaturePrimitives` を
+// 使うので、穴と飛び地も同じように描かれる。描画命令とカメラを返し、描画するのは `MinimapPreview`。
 
 import type { FeatureId } from '../../domain/ids';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
@@ -116,8 +116,8 @@ function facesBounds(faces: readonly PreviewFace[]): WorldRect {
 }
 
 /**
- * 削られる面の残り。確定と同じ差分の計算を使う。ただし、共有頂点のつながりや、
- * 後の年への持ち込みまでは再現しない。何も残らなければ空、計算できなければ元の面を出す。
+ * 削られる面の残り。確定時と同じ差分計算を使う。ただし、共有頂点の接続や、より新しい年への
+ * 反映までは再現しない。何も残らなければ空、計算できなければ元の面を返す。
  */
 export function remainingArea(
   adjustShape: GeoMultiPolygon,
@@ -265,8 +265,8 @@ function tagPoint({ shape, world }: PreviewFace): { readonly lon: number; readon
 }
 
 /**
- * 番号札。重なっていない所のうち、いちばん大きい片の中央に置く。相手の中に全部入っていれば、
- * 面そのものの中央。
+ * 番号札。重なっていない部分のうち、いちばん大きい片の中央に置く。相手の面に完全に含まれている
+ * 場合は、その面の中央に置く。
  */
 function tagLabel(
   text: string,

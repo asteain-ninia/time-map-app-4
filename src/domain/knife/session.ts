@@ -105,7 +105,7 @@ export function placeCutPoint(state: KnifeState, point: WorldCoordinate): KnifeS
 }
 
 /**
- * 1〜2 点の分断線を、世界を一周する線にする（［一周の輪郭にする］）。3 点からは、最初の点の円を
+ * 1〜2 点の分断線を、世界を一周する線にする（［一周の輪郭にする］）。3 点以上では、最初の点の円を
  * クリックして閉じる。
  */
 export function circleCutLine(state: KnifeState): KnifeState {

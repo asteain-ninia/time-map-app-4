@@ -24,10 +24,9 @@ export interface MergeCandidate {
 }
 
 /**
- * `candidateId` が結果地物の上位領域になれるか。合体する地物のそれぞれに
- * {@link isLegalNewParent} を当て、最初にできないとなった理由を返す。候補の一覧と、
- * 確定の前の検査（`proposal.ts`）が使う。`descendantsOf` は地物ごとの下位領域で、省略するとその
- * 場で求める。
+ * `candidateId` が結果地物の上位領域になれるか。合体する地物のそれぞれに {@link isLegalNewParent}
+ * を当て、最初になれないと判定された理由を返す。候補の一覧と、確定前の検査（`proposal.ts`）で使う。
+ * `descendantsOf` は地物ごとの下位領域で、省略するとその場で求める。
  */
 export function mergeParentVerdict(
   forest: Forest,

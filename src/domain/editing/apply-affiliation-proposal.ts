@@ -60,8 +60,8 @@ export interface AffiliationSnapshot {
   /** もとからあり、所属が変わる地物の id。 */
   readonly survivedTouchedIds: readonly FeatureId[];
   /**
-   * 所属変更のダイアログで付けた直轄領の名前。空欄なら無い。この確定で新しく書く直轄領の
-   * 記録のうち、確定の年から後のものに付ける。
+   * 所属変更のダイアログで付けた直轄領の名前。空欄の場合は指定なし。この確定で新しく作成する
+   * 直轄領の記録のうち、確定の年から後のものに付ける。
    */
   readonly directDomainNameOverride?: string;
   /** 存在しない期間を越えて引き継ぐか。無ければ越える。 */
@@ -154,7 +154,7 @@ export function applyAffiliationProposal(
   const createdSet = new Set<FeatureId>(snapshot.createdIds);
   const firstTarget = snapshot.targetIds[0];
   const newParentOfFirst = firstTarget === undefined ? undefined : afterById.get(firstTarget)?.parentId;
-  // 新しく作る上位領域の置き場。新しく作ったものを上へたどり、最初に当たる既存の上位領域。
+  // 新しく作る上位領域の配置先。新しく作ったものを上へたどり、最初に見つかる既存の上位領域。
   // 無ければ最上位。
   let createdUnder = newParentOfFirst;
   const walked = new Set<FeatureId>();
@@ -212,7 +212,7 @@ export function applyAffiliationProposal(
       : { carryAcrossAbsence: snapshot.carryAcrossAbsence }),
     ...(snapshot.onlyUntil === undefined ? {} : { onlyUntil: snapshot.onlyUntil }),
   });
-  // 移動先が、移す地物の下位に入る年があれば断る。直轄領を作り替えるときの断りより先に調べる。
+  // 移動先が、移す地物の下位に入る年があれば拒否する。直轄領を作り替えるときの拒否より先に調べる。
   refuseParentCycle(root.histories, carryPlans, destination, anchorTime, calendar);
 
   // 1. 移す地物の後ろの記録へ新しい所属を引き継ぐ（規則と理由は下の手順 3b の注記）。
@@ -277,8 +277,8 @@ export function applyAffiliationProposal(
   // - 作り替えられなければ、どの年のどの地物かを持たせて投げる
   //   （`affiliation/direct-domain-refusal.ts`）。
   const movedIds = new Set<FeatureId>(snapshot.targetIds);
-  // 元の上位領域から離れた直轄領は、ふつうの末端地物にする。直轄領のままだと、移動先の名前と色に
-  // 揃えられて、元の名前が変わってしまう。だから作り替えより先に行う。
+  // 元の上位領域から離れた直轄領は、通常の末端地物にする。直轄領のままだと、移動先の名前と色に
+  // 揃えられて、元の名前が変わってしまう。そのため、作り替えより先に行う。
   histories = releaseMovedDirectDomains(root.histories, histories, movedIds, anchorTime, calendar);
   for (const leafId of promotedLeafIds) {
     const template = directDomainTemplateOf.get(leafId);

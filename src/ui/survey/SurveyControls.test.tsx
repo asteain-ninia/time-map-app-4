@@ -88,7 +88,7 @@ describe('SurveyControls — 測量モードトグル (補助モード, View で
     unmount();
   });
 
-  it('B406: 描きかけの関門が預かったら、答えるまで測量は始まらない', () => {
+  it('B406: 描きかけの確認で保留されたら、答えるまで測量は始まらない', () => {
     const { store, unmount } = mountControls(EDIT_MODE.Edit);
     let proceed: (() => void) | null = null;
     const removeGate = store.getState().addDraftGate((p) => {

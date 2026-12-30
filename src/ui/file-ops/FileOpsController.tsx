@@ -104,15 +104,15 @@ export type SupplyZoomRange = (range: ZoomRange) => void;
 
 /**
  * 終了の確認を、App に預ける。App は、ウィンドウを閉じる要求があれば `runGuard` を呼び、
- * 真のときだけ閉じる。返り値は、外すときの片付け。
+ * 真のときだけ閉じる。返り値は、登録を解除する後処理の関数。
  */
 export type WindowCloseHook = (
   runGuard: () => Promise<boolean>,
 ) => (() => void) | void;
 
 /**
- * ドラッグ＆ドロップの受け口。この部品はマウスを受けない層にあり、落とす先になれないので、
- * App がマウスを受ける要素へ付ける。
+ * ドラッグ＆ドロップのイベントハンドラー。このコンポーネントはマウス操作を受け取らない層にあり、
+ * ドロップ先になれないため、App がマウス操作を受け取る要素へ付ける。
  */
 export interface FileDropHandlers {
   /** `preventDefault` しないと、落とす先として認められない。 */
@@ -132,7 +132,10 @@ export type BasemapReplaceHook = (run: () => Promise<void>) => (() => void) | vo
 
 export interface FileOpsControllerProps {
   readonly store: StoreApi<SessionStore<DomainProject>>;
-  /** 右サイドバーの、未確定の入力の読み口。文書を差し替えるときの確認に使う（終了では使わない）。 */
+  /**
+   * 右サイドバーにある未確定の入力を読み取るインターフェース。文書を差し替えるときの確認に使う
+   * （終了時には使わない）。
+   */
   readonly addDraftStore?: Pick<AddDraftStore, 'readReplacementFields'>;
   readonly propertyDraftStatus?: Pick<PropertyDraftStatusStore, 'readReplacementDraft'>;
   /**
@@ -184,8 +187,8 @@ export interface FileOpsControllerProps {
   /** 背景地図の差し替えを預ける口。 */
   readonly registerBasemapReplace?: BasemapReplaceHook;
   /**
-   * 選んだ背景地図を設定の［保存］まで置いておく場所。App が持ち、設定の確定と共有する。
-   * 省けば内部のものを使う（単体テスト用）。
+   * 選択した背景地図を、設定の［保存］が押されるまで一時保管するオブジェクト。App が保持し、設定の
+   * 確定処理と共有する。省略した場合は内部のものを使う（単体テスト用）。
    */
   readonly basemapStaging?: BasemapStaging;
   /** 今の保存先と、最後に保存できた時刻を知らせる。タイトルと状態行に出す。 */
@@ -1191,8 +1194,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     return () => onModalOpenChange(false);
   }, [modalOpen, onModalOpenChange]);
 
-  // この要素は画面を載せるだけで、マウスを受けない。ドラッグ＆ドロップは、App が付けた要素で受ける
-  // （`registerDropTarget`）。ここにも付けてあるのは、単体テストのため。
+  // この要素は画面を表示するだけで、マウス操作を受け取らない。ドラッグ＆ドロップは App が設定した
+  // 要素で受け取る（`registerDropTarget`）。ここにも設定してあるのは単体テストのため。
   return (
     <div
       className="file-ops-dropzone"

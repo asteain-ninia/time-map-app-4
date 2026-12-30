@@ -123,8 +123,8 @@ export interface PoleSpanDraft<P> {
 export const SAME_WIDTH = 'same-width';
 
 /**
- * 描いている並びが、両方の極に 1 度ずつ触れるなら、土地の側を選んだ形。`side` が
- * null なら狭いほう。同じ広さなら {@link SAME_WIDTH}、当てはまらなければ null。
+ * 描いている並びが、両方の極に 1 度ずつ触れるなら、土地の側を選んだ形を返す。`side` が null なら
+ * 狭いほう。同じ広さなら {@link SAME_WIDTH}、当てはまらなければ null。
  */
 export function readPoleSpanDraft<P extends Placed>(
   vertices: readonly P[],
@@ -149,8 +149,7 @@ export interface RecordedPoleSpan {
 }
 
 /**
- * 記録した輪が両方の極に 1 度ずつ触れるなら、土地の側と、反対側にした輪。当てはまらなければ
- * null。
+ * 記録した輪が両方の極に 1 度ずつ触れるなら、土地の側と、反対側にした輪。当てはまらなければ null。
  */
 export function recordedPoleSpan(stored: readonly WorldCoordinate[]): RecordedPoleSpan | null {
   if (new Set(stored.filter(isPole).map((p) => p.lat)).size !== 2) return null;

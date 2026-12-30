@@ -144,8 +144,8 @@ export interface DetailValuesSource {
 }
 
 /**
- * 詳細パネルの値を引く関数を作る。記録・年・設定が同じ間は、前の答えを返す。下位領域の多い面の
- * 面積は、描くたびに計算すると重い。
+ * 詳細パネルの値を引く関数を作る。記録・年・設定が同じ間は、前回の結果を返す。下位領域の多い面の
+ * 面積は、描画するたびに計算すると重い。
  */
 export function createDetailValuesReader(
   read: () => DetailValuesSource,

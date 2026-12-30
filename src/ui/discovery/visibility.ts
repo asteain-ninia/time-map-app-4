@@ -55,8 +55,8 @@ function passesDepth(state: FilterState, meta: FeatureDisplayMeta): boolean {
 }
 
 /**
- * 地物 1 件の指定（`emphasizedIds`）以外で強調されているか。真なら、右クリックの強調を押しても
- * 見た目が変わらないので、メニューが押せなくする。
+ * 地物 1 件の指定（`emphasizedIds`）以外で強調されているか。真なら、右クリックの強調を押しても見た
+ * 目が変わらないので、メニューを押せなくする。
  */
 export function isEmphasizedByOtherAxis(
   state: FilterState,

@@ -70,8 +70,8 @@ export const circlingRing = (points: readonly WorldCoordinate[], poleSide: PoleS
 });
 
 /**
- * 世界の全部を囲む外周。極の側はどちらでも同じ土地なので、いつも北と書く。一周の線が
- * 1 本でもあれば使わず、その線を外周にする（./world-area-ops の `assemble`）。
+ * 世界の全部を囲む外周。極の側はどちらでも同じ土地なので、いつも北と書く。一周の線が 1 本でもあれば
+ * 使わず、その線を外周にする（./world-area-ops の `assemble`）。
  */
 export const WHOLE_WORLD_RING: CirclingRing = circlingRing([], POLE_SIDE.North);
 
@@ -128,9 +128,9 @@ export function edgeLonSteps(points: readonly WorldCoordinate[], circling: boole
 }
 
 /**
- * 一周の輪の経路。極にいちばん近い頂点から、その 1 周先までを連続した経度で返す（頂点の数 +
- * 1 点）。始点は [-180, 180)。世界の全部なら、反対の極の線の 1 周分。読み方は
- * {@link circlingSteps} を見る。
+ * 一周の輪の経路。極にいちばん近い頂点から、その 1 周先までを連続した経度で返す（頂点の数 +1 点）。
+ * 始点は [-180, 180)。世界の全部なら、反対の極の線の 1 周分。読み方は {@link circlingSteps} を
+ * 参照。
  */
 export function circlingCourse(ring: CirclingRing, side: PoleSide = ring.poleSide): readonly WorldCoordinate[] | undefined {
   let bySide = courses.get(ring);
@@ -299,9 +299,9 @@ function holeTurns(outer: GeoRing, hole: GeoRing): number {
 }
 
 /**
- * 面 1 つを、経度 `west`〜`east` を覆う形にして、集合演算へ渡せる輪の並びで返す。普通の面は、
- * 掛かる周の写しを並べる。一周する面は、続けた 1 本の輪と穴にする。
- * 穴が外周の左右へはみ出すので、そのまま塗れる多角形ではない。
+ * 面 1 つを、経度 `west`〜`east` を覆う形に変換し、集合演算へ渡せる輪の配列として返す。通常の面は、
+ * 範囲にかかる周回の複製を並べる。一周する面は、連続した 1 本の輪と穴にする。穴が外周の左右へはみ
+ * 出すため、そのまま塗れる多角形ではない。
  */
 function operandPiece(piece: WorldPiece, west: number, east: number): GeoMultiPolygon {
   if (piece.outer.kind === WORLD_RING_KIND.Ordinary) {
@@ -329,8 +329,8 @@ function operandPiece(piece: WorldPiece, west: number, east: number): GeoMultiPo
 }
 
 /**
- * 面の全部を、経度 `west`〜`east` を覆う形にして、集合演算へ渡せる輪の並びで返す。
- * 穴を先に引いてはいけない。端に丸めた点ができ、同じ海岸線を持つ相手とずれる。
+ * 面全体を、経度 `west`〜`east` を覆う形に変換し、集合演算へ渡せる輪の配列として返す。穴を先に差し
+ * 引いてはいけない。端に丸めた点ができ、同じ海岸線を持つ相手とずれる。
  */
 export function operandArea(area: WorldArea, west: number, east: number): GeoMultiPolygon {
   return area.flatMap((piece) => operandPiece(piece, west, east));
@@ -400,8 +400,8 @@ export function locateInWorldArea(point: WorldCoordinate, area: WorldArea): Poin
 }
 
 /**
- * 面の緯度の範囲（度）。一周の外周は土地の側の極まで、世界の全部は両方の極まで。
- * 読めない輪があれば undefined。
+ * 面の緯度の範囲（度）。一周する外周は土地の側の極まで、世界全体は両方の極まで含める。読めない
+ * 輪があれば undefined を返す。
  */
 export function worldAreaLatRange(area: WorldArea): { readonly south: number; readonly north: number } | undefined {
   let south = Infinity;
@@ -529,9 +529,8 @@ export interface CoastLine {
 }
 
 /**
- * 一周の輪の塗り 1 つ。`coast` から `to` までの帯で、`to` は極の緯度か、もう
- * 1 本の海岸線（一周の穴）。海岸線はどちらも西から東への 1 周分なので、何周でも続けて
- * 並べられる。
+ * 一周する輪の塗り 1 つ。`coast` から `to` までの帯で、`to` は極の緯度か、もう 1 本の海岸線
+ * （一周する穴）である。海岸線はどちらも西から東への 1 周分なので、何周でも続けて並べられる。
  */
 export interface CoastBand {
   readonly coast: GeoRing;
@@ -541,9 +540,9 @@ export interface CoastBand {
 }
 
 /**
- * 面 1 つの描く形。帯と輪を 1 つのパスにまとめ、偶奇の規則で塗る。輪郭線は、一周の輪では海岸線、
- * 普通の輪では `lines` に引く。極の線と、閉じるための経線には引かない。世界の全部を囲む外周の
- * 帯（`unlined`）にも引かない。
+ * 面 1 つを描画するときの形。帯と輪を 1 つのパスにまとめ、偶奇の規則で塗る。輪郭線は、一周する
+ * 輪では海岸線に、通常の輪では `lines` に引く。極の線と、閉じるための経線には引かない。世界全体を
+ * 囲む外周の帯（`unlined`）にも引かない。
  */
 export interface WorldPieceOutline {
   readonly bands: readonly CoastBand[];

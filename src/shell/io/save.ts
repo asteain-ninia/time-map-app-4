@@ -6,8 +6,8 @@ import { backupBeforeFirstOverwrite, runBackup, type BackupFsOps, type BackupRes
 import { buildTmapAsync, type Deflate, type SerializedTmap } from './tmap';
 
 /**
- * {@link saveTmap} の結果。利用者がやめたかは、呼び出し側が扱う。`firstBackup` は、上書きの前に
- * 作った最初の世代の結果で、作らなかったときは `undefined`。
+ * {@link saveTmap} の結果。利用者がキャンセルしたかは、呼び出し側が扱う。`firstBackup` は、上書きの
+ * 前に作った最初の世代の結果で、作らなかったときは `undefined`。
  */
 export type SaveTmapResult = { readonly firstBackup: BackupResult | undefined } & (
   | { readonly ok: true; readonly path: string; readonly backup: BackupResult }
@@ -51,8 +51,8 @@ export async function saveTmap(
   protectedPaths: ReadonlySet<string> = new Set(),
 ): Promise<SaveTmapResult> {
   // 圧縮は別のスレッドで行う。文字列への変換と ZIP の組み立ては同期で動く。同じ保存先への保存が
-  // 重なったときの順番は、ここでは守らない。`src/ui/file-ops/bridge.ts` の `saveChain` が
-  // 1 件ずつ呼ぶ。
+  // 重なったときの順番は、ここでは制御しない。`src/ui/file-ops/bridge.ts` の `saveChain` が 1
+  // 件ずつ呼ぶ。
   const zipBytes = await buildTmapAsync(contents, env.deflate);
   const { dir, name } = env.splitPath(targetPath);
   const firstBackup = await backupBeforeFirstOverwrite(

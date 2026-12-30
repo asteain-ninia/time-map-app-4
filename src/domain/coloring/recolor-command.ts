@@ -36,8 +36,8 @@ export interface FeatureColorPort<S> {
   /** 色の記録の書き込みに付いて行った地物も、取り消しを含む対称な通知へ加える。 */
   recoloredIds?(before: S, after: S): readonly FeatureId[];
   /**
-   * `ids` の面について、書き込む色が有効な間に隣になる面を返す。`range` が `'arrival'` なら、
-   * この確定で新しく存在するようになった期間だけを見る。
+   * `ids` の面について、書き込む色が有効な間に隣接する面を返す。`range` が `'arrival'` なら、この
+   * 確定で新しく存在するようになった期間だけを見る。
    */
   periodNeighbors?(
     state: S,
@@ -56,8 +56,8 @@ export interface FeatureColorWrite {
 }
 
 /**
- * 編集の前後の隣接グラフ。`previous` を関数で渡すと、要るときだけ作る。`null` は、
- * 前と違うことがもう分かっているという意味である。
+ * 編集の前後の隣接グラフ。`previous` を関数で渡すと、必要なときだけ作る。`null` は、編集前と
+ * 違うことがすでに分かっていることを示す。
  */
 export interface AdjacencyTransition {
   readonly previous: AdjacencyGraph | (() => AdjacencyGraph | null) | null;
@@ -108,9 +108,9 @@ function createColorChangeCommand<S>(
 }
 
 /**
- * `arrived` のうち、色が新しく効くようになった期間の、どの隣とも色が違う面を返す。これらの色は
- * 変えず、隣が避ける色として扱う。色を書き換えると、その年に歴史の錨が増えるからである。
- * `arrived` どうしが同じ色なら、先に調べた 1 つだけを残す。
+ * `arrived` のうち、色が新しく有効になる期間のどの隣接面とも色が違う面を返す。これらの色は変えず、
+ * 隣接面が避ける色として扱う。色を書き換えると、その年に歴史の錨が増えるからである。`arrived`
+ * どうしが同じ色なら、先に調べた 1 つだけを残す。
  */
 function arrivedWithoutClash<S>(
   port: FeatureColorPort<S>,
@@ -268,10 +268,10 @@ export function recolorInputChanged<S>(
 }
 
 /**
- * 国を含む地図で、どの面の色を決め直すかを決める。今回の編集で新しく衝突した所と、
- * 新しい自動配色の面だけを決め直す。消えた国や、前からある衝突では、関係のない面の色を変えない。
- * 両側とも自動なら、その年に歴史の錨があり今回の編集を受けた側を選び、同じ条件なら並びの後ろの
- * 側を選ぶ。パレットの変更では全部を決め直す。
+ * 国を含む地図で、どの面の色を決め直すかを判定する。今回の編集で新しく衝突した所と、新しい
+ * 自動配色の面だけを決め直す。消えた国や、前からある衝突では、関係のない面の色を変えない。両側とも
+ * 自動配色なら、その年に歴史の錨があり今回の編集を受けた側を選び、同じ条件なら並びの後ろの側を
+ * 選ぶ。パレットの変更では全部を決め直す。
  */
 export interface CountryColorScope {
   readonly preference: (id: FeatureId) => number;
@@ -340,8 +340,8 @@ function countryColorCandidates<S>(
       };
       const changeA = changedFill(a);
       const changeB = changedFill(b);
-      // 歴史の錨の削除や、色を写す編集で、前からある隣と新しく同じ色になったときも、色が変わった
-      // 側で解く。
+      // 歴史の錨の削除や、色を写す編集で、既存の隣接面と新しく同じ色になったときも、色が変わった
+      // 側で衝突を解消する。
       if (oldNeighbors.has(b) && !changeA && !changeB && !(was.has(a) && !aAuto) && !(was.has(b) && !bAuto)) continue;
       candidates.add(!bAuto ? a : !aAuto ? b : changeA !== changeB ? (changeA ? a : b) : preferred(a) > preferred(b) ? a : b);
     }
@@ -416,8 +416,8 @@ export function composeWithRecolor<S>(
     return structural;
   }
   const recolor = createColorChangeCommand(port, changes);
-  // 同じ値を書いても新しい状態ができ、状態ごとに覚えた共有解除の結果が使えなくなる。
-  // 色を付けた状態を 1 度だけ作って覚え、履歴は同じ状態へ戻す。
+  // 同じ値を書き込んでも新しい状態が作られ、状態ごとに保持した共有解除の結果が使えなくなる。色を
+  // 付けた状態を 1 度だけ作って保持し、履歴では同じ状態へ戻す。
   const painted = recolor.execute(afterStructure);
   const followed = port.recoloredIds?.(afterStructure, painted.state) ?? [];
   const forward = mergeCommandResults([

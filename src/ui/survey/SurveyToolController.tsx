@@ -97,7 +97,7 @@ export interface SurveyMapBridgeProps<S> {
   /** ホイールと中ボタンを、地図の移動・拡大へ渡す。 */
   readonly mapCameraInput?: MapCameraInput | undefined;
   /**
-   * 確認の画面が地図を覆っているか。開いたら、押している左ボタンを無かったことにする。しないと、
+   * 確認の画面が地図を覆っているか。開いたら、押している左ボタンを無効にする。そうしないと、
    * 離したときに測量の点が打たれる。
    */
   readonly boardOpen?: boolean | undefined;
@@ -179,8 +179,8 @@ function SurveyInputLayer<S>(props: {
       if (e.button === 0) {
         // 左ボタンは測量に使うので、地図へ渡さない。
         pressRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
-        // 層の外で離しても受け取れるよう、捕捉する。しないと、押したまま外へ出て戻ったとき、
-        // やめたはずのクリックが点になる。jsdom には捕捉が無い。
+        // レイヤーの外で離しても受け取れるよう、捕捉する。そうしないと、押したまま外へ出て
+        // 戻ったとき、中断したはずのクリックが点になる。jsdom には捕捉が無い。
         if (typeof el.setPointerCapture === 'function') {
           try {
             el.setPointerCapture(e.pointerId);

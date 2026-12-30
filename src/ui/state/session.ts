@@ -100,8 +100,9 @@ export const SNAP_TOLERANCE_MIN_PX = 1;
 export const SNAP_TOLERANCE_MAX_PX = 50;
 
 /**
- * 許容値の既定。許容を広げても吸着する相手（最も近い頂点）は変わらず、吸着の効く面積だけが増える。
- * 実データでは 50px で地図の 52〜73%、12px で 6〜37% を覆う（`scripts/measure-snap-tolerance.ts`）。
+ * 許容値の既定値。許容値を広げても吸着する相手（最も近い頂点）は変わらず、吸着が効く面積だけが
+ * 増える。実データでは 50px で地図の 52〜73%、12px で 6〜37% を覆う
+ * （`scripts/measure-snap-tolerance.ts`）。
  */
 export const DEFAULT_SNAP_TOLERANCE_PX = 12;
 

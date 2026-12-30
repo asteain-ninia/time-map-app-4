@@ -73,7 +73,7 @@ export function ownerLookupFromMap(
   };
 }
 
-/** 移動量（経度と緯度の差）。クリックとドラッグの区別と、選択中の頂点をまとめて動かす量に使う */
+/** 移動量（経度と緯度の差）。クリックとドラッグの区別と、選択中の頂点をまとめて動かすときの移動量に使う。 */
 export interface VertexMoveDelta {
   readonly dLon: number;
   readonly dLat: number;

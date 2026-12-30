@@ -53,8 +53,8 @@ export function neighbourWindow(
   neighbours: number = ANCHOR_NEIGHBOUR_COUNT,
 ): { readonly rows: readonly AnchorRow[]; readonly offset: number } {
   if (rows.length <= neighbours * 2 + 1) return { rows, offset: 0 };
-  // 開始が見ている年以前で、最後の歴史の錨を中心にする。無ければ先頭。行は開始の昇順なので
-  // 二分探索で探す。5 万本あると、年を動かすたびの線形の探索が重い。
+  // 開始年が表示中の年以前である最後の歴史の錨を中心にする。無ければ先頭にする。行は開始年の
+  // 昇順なので二分探索で探す。5 万本あると、年を動かすたびの線形探索は重い。
   let center = 0;
   let lo = 0;
   let hi = rows.length - 1;
@@ -92,7 +92,7 @@ export interface IntervalEditing {
   readonly draft: IntervalDraft;
   readonly reading: IntervalReading;
   readonly onDraftChange: (next: IntervalDraft) => void;
-  /** 終了年を変えずに、下位領域も終了するかを選ぶ確認を開く。書かれた終了年で終わる集約地物でなければ無い。 */
+  /** 終了年を変えずに、下位領域も終了するかを選ぶ確認を開く。終了年が指定された集約地物でなければ無い。 */
   readonly onChooseEndChildren?: () => void;
   /** 確認の後に錨を消す。断られたら理由の文を `onRefused` へ渡す（長い計算では後から届く）。 */
   readonly onDeleteAnchor: (intent: ImmediateIntervalIntent, onRefused: (message: string) => void) => void;
@@ -121,7 +121,7 @@ export interface AnchorListProps {
   readonly onSelectAnchor: (entry: AnchorEntry) => void;
   /** 選んでいる歴史の錨の存続期間を直す関数。渡されたときだけ、編集の欄を出す。 */
   readonly intervalEditing?: IntervalEditing;
-  /** 歴史の錨を消す前の確認に出す中身を求める（一緒に終わる集約地物と、消した後のこの地物）。 */
+  /** 歴史の錨を削除する前の確認に表示する内容（一緒に終わる集約地物と、削除後のこの地物の状態）を求める。 */
   readonly describeAnchorDelete?: (
     intent: AnchorIntervalEditIntent,
     deletedStart: TimePoint,
@@ -215,8 +215,8 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
   }, [selectedIndex, dataset.length]);
 
   /**
-   * 矢印キー・Home・End で選び替える。DOM にあるのは見えている行だけなので、次の行の要素を
-   * 探さず、番号で動かす。
+   * 矢印キー・Home・End で選択を移動する。DOM にあるのは表示されている行だけなので、次の行の要素を
+   * 探さず、インデックスで移動する。
    */
   const moveSelection = useCallback(
     (to: number): void => {
@@ -229,8 +229,9 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
   );
 
   /**
-   * Home と End は、全件の端へ動く。前後 12 本ずつに絞っているときは、［全部見る］と同じ状態に
-   * 広げてから動く。絞った範囲の端で止まると、いちばん古い錨へ着いたと誤解する。
+   * Home と End は全件の先頭・末尾へ移動する。前後 12 本ずつに絞っているときは、［全部見る］と同じ
+   * 状態に広げてから移動する。絞った範囲の端で止まると、いちばん古い歴史の錨へ着いたと
+   * 誤解するおそれがある。
    */
   const moveToEnd = useCallback(
     (which: 'first' | 'last'): void => {
@@ -492,10 +493,10 @@ export function anchorDeleteImpactView(
 }
 
 /**
- * 歴史の錨を消した後に、この地物がどうなるかの文。最初の錨や、1 つ前の記録が先に終わっている
- * 錨では、1 つ前の姿は続かない。そこで、削除の前後で存在する年を比べた
- * 結果（`anchorDeleteOutcomeAcross`）で言い分ける。結果が分からなければ、
- * 続くとも消えるとも言わない。`start` は消す錨の年。
+ * 歴史の錨を削除した後にこの地物がどうなるかを説明する文。最初の歴史の錨や、1 つ前の記録が先に
+ * 終わっている歴史の錨では、1 つ前の状態は続かない。そのため、削除の前後で存在する年を比較した結果
+ * （`anchorDeleteOutcomeAcross`）に応じて文言を変える。結果が分からなければ、続くとも消えるとも
+ * 書かない。`start` は削除する歴史の錨の年。
  */
 function anchorDeleteOutcomeLines(start: TimePoint, outcome: AnchorDeleteOutcome | null): readonly string[] {
   const label = (t: TimePoint | null): string | null => (t === null ? null : formatTimePoint(t));
@@ -607,8 +608,8 @@ function AnchorIntervalEditor(props: {
     if (signalN === 0) return;
     const details = intervalRef.current;
     if (details === null) return;
-    // 子の effect は親より先に動く。外側の節を `AnchorSection` の effect に開かせると、ここではまだ
-    // 畳まれていて、フォーカスを置けない。
+    // 子の effect は親より先に動く。外側の節を `AnchorSection` の effect で開くようにすると、この
+    // 時点ではまだ折りたたまれていてフォーカスを置けない。
     openWithAncestors(details);
     // 錨 id は CSS の選択子に使えない文字を含みうるので、属性の値で突き合わせる。
     const head = `anchor-interval-${signalField}-${String(anchorId)}`;
@@ -631,8 +632,8 @@ function AnchorIntervalEditor(props: {
     if (changedAtMount && intervalRef.current !== null) openWithAncestors(intervalRef.current);
   }, [changedAtMount]);
 
-  // 断りの理由はこの歴史の錨のものなので、欄が閉じるときに消す。長い計算の後で届いた理由も、
-  // 閉じていれば出さない。
+  // 拒否された理由はこの歴史の錨に対するものなので、欄が閉じるときに消す。長い計算の後で返ってきた
+  // 理由も、欄が閉じていれば表示しない。
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -642,8 +643,8 @@ function AnchorIntervalEditor(props: {
     };
   }, [onDeleteRefusal]);
   /**
-   * 歴史の錨を消すと、その年から次の歴史の錨まで 1 つ前の姿に戻るので、消す前に確認する。
-   * 値はボタンを押したときに求めた影響で、null なら確認は閉じている。
+   * 歴史の錨を削除すると、その年から次の歴史の錨まで 1 つ前の状態に戻るため、削除前に確認する。値は
+   * ボタンを押したときに求めた影響で、null なら確認は閉じている。
    */
   const [confirmingDelete, setConfirmingDelete] = useState<AnchorDeleteDescription | null>(null);
 

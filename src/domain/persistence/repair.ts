@@ -1,6 +1,6 @@
-// 読み込んだプロジェクトの誤り（`consistency.ts`）の直し方。誤りごとに選べる直し方と、それを当てる
-// 処理を持つ。渡されたプロジェクトは変えない。直った後の再検査は、呼び出し側（`ui/file-ops`）が
-// 行う。
+// 読み込んだプロジェクトの誤り（`consistency.ts`）の直し方。誤りごとに選べる直し方と、それを
+// 適用する処理を持つ。渡されたプロジェクトは変えない。直った後の再検査は、呼び出し側
+// （`ui/file-ops`）が行う。
 
 import { createAnchor, type AnchorSnapshot } from '../anchor';
 import {
@@ -78,7 +78,7 @@ export const REPAIR_OPTION = {
   /** 孤立した歴史（所有地物が全スナップショットに不在）→ 当該歴史を除外する。 */
   DropOrphanHistory: 'drop-orphan-history',
   /**
-   * 持ち主の居ない歴史から、載っている地物ごとの歴史を作る。中身を捨てると、多くの地物が
+   * 持ち主のいない歴史から、載っている地物ごとの歴史を作る。中身を捨てると、多くの地物が
    * 消えることがあるので、こちらを既定にする。
    */
   MaterializeOrphanHistory: 'materialize-orphan-history',
@@ -517,9 +517,8 @@ function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[]): Domai
 
 /**
  * 下位領域を持つ末端地物を、そうなっている全部の歴史の錨で、集約地物と直轄領に作り替える
- * （`promotion/materialize-over-time.ts`）。ほかの直轄領は使い回さず、新しく作る。
- * 形を求められないか、土地の面積が変わるなら、入力をそのまま返す。画面は「直せなかった」と
- * 知らせる。
+ * （`promotion/materialize-over-time.ts`）。ほかの直轄領は使い回さず、新しく作る。形を
+ * 求められないか、土地の面積が変わるなら、入力をそのまま返す。画面に「直せなかった」と表示する。
  */
 function materializeDirectDomain(
   input: DomainProject,
@@ -532,9 +531,9 @@ function materializeDirectDomain(
 }
 
 /**
- * 持ち主の居ない歴史に載っている地物を、地物ごとの歴史へ移す（`moveRecordsOutOf`）。
- * 歴史の無い地物には新しく作り、ある地物には、その歴史に無い年の記録を足す。移した歴史の
- * 錨はまとめない。空になった歴史は除き、居なくなった持ち主を指す所属は外す。
+ * 持ち主のいない歴史に載っている地物を、地物ごとの歴史へ移す（`moveRecordsOutOf`）。歴史の無い
+ * 地物には新しく作成し、既にある地物には、その歴史に無い年の記録を追加する。移した
+ * 歴史の錨はまとめない。空になった歴史は取り除き、いなくなった持ち主を指す所属は外す。
  */
 function materializeOrphanHistories(
   project: DomainProject,
@@ -576,9 +575,9 @@ export const KEEP_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOp
 ]);
 
 /**
- * 読み込みのときに、修復の画面を出さずに当ててよい直し方。どの年の見え方も変わらず、
- * 記録も捨てないときだけ当てる（{@link autoRepairOnLoad}）。修復の画面から同じ直し方を選ぶと、
- * 同じ年に中身の違う記録があれば、片方を捨てることがある。
+ * 読み込みのときに、修復の画面を出さずに適用してよい修復方法。どの年の見え方も変わらず、記録も
+ * 捨てないときだけ適用する（{@link autoRepairOnLoad}）。修復の画面から同じ修復方法を選ぶと、同じ
+ * 年に内容の違う記録があれば、片方を捨てることがある。
  */
 export const AUTO_APPLY_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOptionId>([
   REPAIR_OPTION.MoveRecordsToOwnSeries,
@@ -729,8 +728,8 @@ function withTriedOptionsMoved(
 }
 
 /**
- * 下位領域を持つ末端地物に、直轄領を作れないか。実際に当ててみて、変わらなければ
- * 作れないとみなす。保存の前の確認が使う。修復の画面の既定は、ほかの行も直した結果で決める
+ * 下位領域を持つ末端地物に、直轄領を作れないか。実際に適用してみて、変わらなければ
+ * 作れないとみなす。保存の前の確認で使う。修復の画面の既定値は、ほかの行も直した結果で決める
  * （`ui/file-ops/repair-flow.ts` の `buildRepairRows`）。
  */
 export function leafWithChildrenCannotSettle(

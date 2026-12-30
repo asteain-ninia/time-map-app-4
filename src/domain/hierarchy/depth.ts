@@ -19,7 +19,7 @@ export function isDepthUndefined(depth: number): boolean {
   return depth === DEPTH_UNDEFINED;
 }
 
-/** すべての地物の深さ。もう求めた上位領域の深さを使い回すので、地物の数に比例する時間で済む。 */
+/** すべての地物の深さ。計算済みの上位領域の深さを使い回すので、地物の数に比例する時間で済む。 */
 export function derivedDepths(forest: Forest): Map<FeatureId, number> {
   const memo = new Map<FeatureId, number>();
 

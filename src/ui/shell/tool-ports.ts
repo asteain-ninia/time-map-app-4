@@ -19,8 +19,8 @@ export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinat
 export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
 
 /**
- * 末端の面の形。存在しないか末端でなければ undefined。{@link FeatureAtPoint} と同じ所から
- * 引くので、強調する形と切られる形は一致する。
+ * 末端の面の形。存在しないか末端でなければ undefined。{@link FeatureAtPoint} と同じ箇所から
+ * 取得するため、強調する形と切られる形は一致する。
  */
 export type ResolveLeafShape = (featureId: FeatureId) => TargetShape | undefined;
 

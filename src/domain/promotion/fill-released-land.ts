@@ -169,8 +169,8 @@ function withoutSlivers(land: Land): Land {
 const ROUNDED_CORNER_CELLS = 2;
 
 /**
- * 空いた所の角のうち、まわりの面の頂点から丸めの分だけ離れたものを、その頂点に重ねる。
- * そのまま足すと、隣の輪郭が自分自身と交わる。
+ * 空いた領域の角のうち、周囲の面の頂点から丸め誤差の分だけ離れたものを、その頂点に重ねる。そのまま
+ * 足すと、隣の輪郭が自分自身と交わる。
  */
 function onKnownCorners(land: Land, known: readonly Vertex[]): Land {
   if (land.kind !== 'planar') return land;
@@ -199,8 +199,8 @@ function onKnownCorners(land: Land, known: readonly Vertex[]): Land {
 }
 
 /**
- * `land` に `fill` を足す。接する辺の角は、丸めの分だけ相手の辺から離れていることがある。
- * そのまま足すと辺に沿った針ができて計算が失敗するので、先に両方の辺へ相手の角を入れる。
+ * `land` に `fill` を足す。接する辺の角は、丸め誤差の分だけ相手の辺から離れていることがある。
+ * そのまま足すと辺に沿った細い突起ができて計算が失敗するので、先に両方の辺へ相手の角を追加する。
  */
 function addTouching(land: Land, fill: Land, keep: readonly WorldCoordinate[]): LandResult {
   if (land.kind !== 'planar' || fill.kind !== 'planar' || isEmptyLand(land)) return mergeLand(land, fill, undefined, keep);
@@ -219,7 +219,8 @@ function subtractAll(land: Land, clips: readonly LandPiece[]): Land | undefined 
   for (const clip of clips) {
     if (isEmptyLand(rest)) return EMPTY_LAND;
     if (rest.kind === 'planar' && clip.land.kind === 'planar') {
-      // 接するだけの面との差も丸めで壊れることがあるので、重なりの解決の削りと同じ組み直しを使う。
+      // 接するだけの面との差も丸め誤差で壊れることがあるので、重なり解決の削除と同じ組み直しを
+      // 使う。
       const cut = subtractAcrossSeam(rest.shape, clip.land.shape, [], undefined, { allowCollapsedTrimTriangle: true });
       if (cut.kind === 'rejected') return undefined;
       rest = cut.kind === 'empty' ? EMPTY_LAND : { kind: 'planar', shape: cut.shape };
@@ -291,8 +292,8 @@ function fillYearAt({ records, trial, current, index, calendar }: FillContext, {
   const near = trimmed.flatMap(({ was }) => extentsOf(was.leaf, was.store));
   const nearby = ({ leaf, store }: LeafAt): boolean => extentsOf(leaf, store).some((a) => near.some((b) => extentsTouch(a, b)));
 
-  // 所属が変わった面は、変わった後の国の土地と数える。国の土地を連合の直轄領に移さないよう、
-  // いちばん下の段の国のものとする。
+  // 所属が変わった面は、変更後の国の土地と数える。国の土地を連合の直轄領に移さないよう、最下層の
+  // 国のものとする。
   const belonged = ({ leaf }: LeafAt): boolean => {
     const owners = chainOf(tried.has(leaf.id) ? tried : before, leaf.id);
     const owner = owners.find((id) => now.get(id)?.kind === FEATURE_KIND.Aggregate);
@@ -377,8 +378,8 @@ function filledDirectDomain(year: FillYear, t: TimePoint, directDomainId: () => 
 }
 
 /**
- * 上位領域の年の区間ごとに、空いた土地を直轄領に入れる記録を決める関数を返す。形の材料が
- * 1 つ古い区間と同じなら、集合演算をやり直さない。
+ * 上位領域の年の区間ごとに、空いた土地を直轄領に入れる記録を決める関数を返す。形の元データが 1 つ
+ * 古い区間と同じなら、集合演算をやり直さない。
  */
 function fillPlanner(context: FillContext, front: FrontSpan, absent: AbsentDirectDomain): (span: TimeInterval) => SpanPlan | undefined {
   let last: { readonly year: FillYear; readonly filled: RecordedShape | undefined } | undefined;
@@ -415,8 +416,8 @@ function deepestFirst(ids: Iterable<FeatureId>, existence: ExistenceIndex): Feat
 }
 
 /**
- * 重なりの解決の後の記録 `records.after` で、空いた国の土地を直轄領に入れる。
- * 入れる所が無ければそのまま返す。`project` は、採番で避ける id を持つ記録。
+ * 重なり解決後の記録 `records.after` で、空いた国の土地を直轄領に入れる。入れる
+ * 箇所がなければそのまま返す。`project` は、採番で避ける id を持つ記録。
  */
 export function* fillReleasedLand(records: ResolvedRecords, project: HistoriesHolder, calendar: Calendar): Generator<void, readonly FeatureHistory[], void> {
   const { before, after } = records;

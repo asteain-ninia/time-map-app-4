@@ -1,5 +1,5 @@
 // 作図ツール（追加・分割・輪郭・穴あけ・結合・所属変更）の準備と、プロジェクトで 1 つの ID の採番。
-// 根と年は、呼び出しのたびに関数で読む。
+// ルート状態と年は、呼び出しのたびに関数で読む。
 
 import { resolveGoverningSeries } from './time/governing-series';
 import { featureSnapshotNear } from './property/existence-status';
@@ -93,14 +93,14 @@ export type SharedIdMint = (prefix: string) => string;
 
 /**
  * 採番の関数を作る。いまのプロジェクトの全部の ID と、このセッションで作った ID を避ける。
- * ツールごとに採番すると同じ ID ができ、頂点が無言で上書きされる。
+ * ツールごとに採番すると同じ ID ができ、頂点が気づかないうちに上書きされる。
  */
 export function createSharedIdMint(getRoot: () => DomainProject): SharedIdMint {
   let state: IdGeneratorState = createIdGeneratorState();
   let tick = 0;
   const issued = new Set<string>();
-  // ID を集めるにはプロジェクト全体を読むので、根が替わるまで結果を使い回す。根は書き換えられず、
-  // 確定のたびに別のオブジェクトになる。
+  // ID を集めるにはプロジェクト全体を読むので、ルートが替わるまで結果を使い回す。ルートは書き
+  // 換えられず、確定のたびに別のオブジェクトになる。
   let scannedRoot: DomainProject | null = null;
   let scannedIds = new Set<string>();
   return (prefix: string): string => {
@@ -156,7 +156,7 @@ export function createAddBootstrap<S>(getRoot: () => S, mint: SharedIdMint): Add
 }
 
 /**
- * 地物が `at` の年に存在しない理由になる結合。結合でできた年より古い年なら、その結合を返す。
+ * 地物が `at` の年に存在しない理由になる結合。結合でできた年より古い年なら、その結合を返す。より
  * 新しい年なら、その地物を元にした結合のうち `at` に最も近いものを返す。
  */
 function mergeExplaining(events: readonly OriginEvent[], at: TimePoint, calendar: Calendar): OriginEvent | undefined {
@@ -206,8 +206,9 @@ export interface KnifeBootstrap<S> {
   /** 対象の、いまの年の面の形。 */
   readonly resolveLeafShape: ResolveLeafShape;
   /**
-   * 隣の面の輪郭を壊して確定で断られる分割なら、その文（それ以外は null）。隣が壊れると
-   * 分かったときだけ、仮の番号と名前で確定処理を試して決める。重なりの解決へ進めるなら断らない。
+   * 隣の面の輪郭を壊して確定時に拒否される分割なら、その理由の文を返す（それ以外は null）。隣の面の
+   * 輪郭が壊れると分かったときだけ、仮の番号と名前で確定処理を試して判定する。重なりの解決へ
+   * 進めるなら拒否しない。
    */
   readonly cutRefusal: (target: LeafFeature, result: SplitResult, inheritIndex: number) => string | null;
   readonly startProcess: StartSplitProcess<S>;
@@ -229,8 +230,8 @@ export function createKnifeBootstrap(
     nextRingId: () => asRingId(mint('r')),
   };
 
-  // 地物をいまの根と年から引く。選んだ後に非表示になった地物も返さないので、見えない地物は
-  // 分割されない。
+  // 地物をいまのルート状態と年から取得する。選んだ後に非表示になった地物も返さないので、見えない
+  // 地物は分割されない。
   const resolveFeature: ResolveFeature = (featureId): Feature | undefined =>
     isVisibleTarget(featureId)
       ? featureByIdAt(getRoot(), getTime(), featureId)
@@ -244,8 +245,8 @@ export function createKnifeBootstrap(
     const leafId = leafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };
-  // 対象の強調に使う形。クリックでの取得と同じ条件で引くので、強調される形と切られる形が一致する。
-  // 選んだ後に非表示になれば `undefined` を返し、ツールは対象の選択へ戻る。
+  // 対象の強調に使う形。クリックでの取得と同じ条件で取得するため、強調される形と分割される形が
+  // 一致する。選んだ後に非表示になれば `undefined` を返し、ツールは対象の選択へ戻る。
   const resolveLeafShape: ResolveLeafShape = (featureId) =>
     isVisibleTarget(featureId)
       ? leafTargetShapeAt(getRoot(), getTime(), featureId)
@@ -440,7 +441,7 @@ export interface MergeBootstrap<S> {
   /** 元の頂点を、結合でできる地物が使い回してよいかの判定。確定の時点の履歴と年で作る。 */
   readonly reusableVertex: () => VertexReuseCheck;
   /**
-   * 対象の隣の地物との境（確定の時点の記録から引く）。断られた合体の形を組み直してよいかを
+   * 対象の隣の地物との境界（確定の時点の記録から取得する）。断られた合体の形を組み直してよいかを
    * 決めるのに使う。
    */
   readonly neighbourBorders: (targetIds: readonly FeatureId[]) => NeighbourBorders;

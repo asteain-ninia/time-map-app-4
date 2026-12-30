@@ -31,7 +31,8 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
   const [itemFocusReq, setItemFocusReq] = useState<{ which: 'first' | 'last'; n: number } | null>(null);
 
   const openWithFocus = (key: string, which: 'first' | 'last'): void => {
-    // 先に上の段へフォーカスを移す。メニューの項目は消えるので、置いたままだとフォーカスが失われる。
+    // 先に上の階層へフォーカスを移す。メニューの項目は消えるため、フォーカスを置いたままだと
+    // 失われる。
     focusTop(key);
     // 同じメニューへ入り直すときも effect が動くように、毎回新しい値にする。
     setItemFocusReq((r) => ({ which, n: (r?.n ?? 0) + 1 }));
@@ -62,8 +63,8 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
     originRef.current = null;
     setOpenKey(null);
     if (origin.el?.isConnected === true) origin.el.focus();
-    // 地図など、フォーカスの無い所から来たときは同じ状態へ戻す。戻さないと、地図の単一キーが
-    // 効かない。
+    // 地図など、フォーカスが無い状態から移ってきたときは同じ状態へ戻す。戻さないと、地図の単一
+    // キーが効かない。
     const active = document.activeElement;
     if (active instanceof HTMLElement && rootRef.current?.contains(active) === true) active.blur();
   };

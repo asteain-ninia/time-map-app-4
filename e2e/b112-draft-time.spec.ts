@@ -243,7 +243,7 @@ for (const c of CASES) {
   });
 }
 
-test.describe('B112 — 共有の関門', () => {
+test.describe('B112 — 共有の確認', () => {
   test('追加の道具でも、相手の居ない年へ頼んだ板の後ろで選択が外れない', async () => {
     const { app, page } = await launchApp();
     try {

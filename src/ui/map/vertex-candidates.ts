@@ -117,8 +117,8 @@ export const VERTEX_CANDIDATE_MAX_ROWS = 20;
 export interface DescribedVertexCandidate extends NearVertexCandidate {
   readonly coordinate: WorldCoordinate;
   /**
-   * この頂点を引く地物の全部（重複なし、データ順）。当たり判定は、共有頂点の持ち主を
-   * 1 つしか返さないので、「…と共有」はここから作る。描画の琥珀色や「共有を解く」と同じ
+   * この頂点を参照しているすべての地物（重複なし、データ順）。当たり判定は共有頂点の持ち主を 1
+   * つしか返さないので、「…と共有」はここから作る。描画の琥珀色や「共有を解く」と同じ
    * `containersOf` → `buildReverseIndex` で求める。
    */
   readonly citers: readonly FeatureId[];

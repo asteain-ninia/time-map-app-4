@@ -32,8 +32,8 @@ export interface FeatureCommon {
   /** 種別ラベル。表示だけに使う。 */
   readonly kindLabel?: string;
   /**
-   * 作業メモ。書式の無い文字で、整合性の検査には使わない。歴史の錨ごとに持つ。空の文字列は、
-   * 欄が無い形に揃える（{@link normalizeDetailDocument}）。
+   * 作業メモ。書式の無い文字列で、整合性の検査には使わない。歴史の錨ごとに持つ。空の文字列は、欄が
+   * 無い形に揃える（{@link normalizeDetailDocument}）。
    */
   readonly detailDocument?: string;
   /**
@@ -364,8 +364,8 @@ export function featureDisplayName(feature: Feature): string {
 }
 
 /**
- * 名前の欄にある、見える名前。見える文字が無いか、id と同じ（検出の処理が、名前の欄に
- * id を入れることがある）なら null。
+ * 名前の欄にある、見える名前を返す。見える文字が無いか、id と同じ（検出の処理が名前の欄に id を
+ * 入れることがある）なら null を返す。
  */
 export function visibleFeatureName(feature: Pick<Feature, 'id' | 'attributes'>): string | null {
   const name = stripInvisibleThenTrim(feature.attributes.name);
@@ -382,9 +382,9 @@ export function isTopLevel(feature: Feature): boolean {
 // 任意の欄は無くなる。
 
 /**
- * 所属を書き換える。`undefined` は、上位領域が無くなったために最上位にすることを表し、
- * 利用者が最上位にした印は付けない。前の記録の印も落とす。利用者の所属変更は
- * {@link withChosenParentId} を使う。
+ * 所属を書き換える。`undefined` は、上位領域が無くなったために最上位にすることを表し、利用者が
+ * 最上位にした印は付けない。前の記録の印も外す。利用者の所属変更は {@link withChosenParentId} を
+ * 使う。
  */
 export function withParentId<F extends AreaFeature>(
   feature: F,

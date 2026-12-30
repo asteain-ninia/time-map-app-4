@@ -28,7 +28,7 @@ export type StepUnit = (typeof STEP_UNIT)[keyof typeof STEP_UNIT];
 /** 送りの向き。 */
 export type StepDirection = 1 | -1;
 
-// 細かさの順。年だけの時点を年で送ったら、結果も年だけにする。そうしないと、進めて戻したときに
+// 粒度の順。年だけの時点を年単位で動かしたら、結果も年だけにする。そうしないと、進めて戻したときに
 // 「0年」が「0年1月1日」になる。
 const GRANULARITY_ORDER: Record<TimeGranularity, number> = {
   year: 0,
@@ -61,8 +61,8 @@ function atGranularity(c: CompleteTimePoint, granularity: TimeGranularity): Time
 }
 
 /**
- * `amount` 分送る。無い月日は 1月1日とみなして計算し、結果には、元の時点か単位の細かさまでを
- * 残す。月と年の送りで日が余ったら、その月の末日にする。
+ * `amount` 分動かす。無い月日は 1月1日とみなして計算し、結果には、元の時点か単位の粒度までを残す。
+ * 月と年の移動で日が余ったら、その月の末日にする。
  */
 export function stepTimePoint(
   point: TimePoint,

@@ -24,8 +24,8 @@ export function panelIdFor(featureId: FeatureId): string {
 }
 
 /**
- * 地物の詳細パネルを開く。もう開いていれば何もしない。新しいパネルはいちばん手前に、少しずらして
- * 出す。
+ * 地物の詳細パネルを開く。すでに開いていれば何もしない。新しいパネルはいちばん手前に、少しずらして
+ * 表示する。
  */
 export function openPanel(
   state: DetailPanelsState,

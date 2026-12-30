@@ -1,5 +1,5 @@
 // 上位領域の存続期間の編集で、下位領域が最上位になる年を求める。歴史の錨の削除や開始年・終了年の
-// 保存の前の確認が、確定と同じ処理をした前後の記録を渡して使う。
+// 保存前の確認で、確定と同じ処理をした前後の記録を渡して使う。
 
 import {
   directDomainReading, endedWithParentDiff, existenceIndexOf, existenceIntervals, existingChildIntervals, type ExistenceIndex,
@@ -19,9 +19,9 @@ export interface ChildLeftTopLevel {
 }
 
 /**
- * 確定の前 `before` では `parentId` の下位領域で、確定の後 `after` では最上位で存在する年を、
- * 下位領域ごとに返す（最初の年の古い順）。上位領域と一緒に終わったままだった年に、
- * 最上位で現れるものも入れる。直轄領は、名前も存在も上位領域から決まるので数えない。
+ * 確定前 `before` では `parentId` の下位領域で、確定後 `after` では最上位で存在する年を、
+ * 下位領域ごとに返す（最初の年の古い順）。上位領域と一緒に終わったままだった年に、最上位に
+ * 現れるものも含める。直轄領は、名前も存在も上位領域から決まるので数えない。
  */
 export function childrenLeftTopLevel(
   before: readonly FeatureHistory[],
@@ -63,9 +63,8 @@ export interface EndedWithParent {
 }
 
 /**
- * 下位領域を残して終わらせた記録 `apart` と、一緒に終わらせた記録 `together` を比べ、
- * 一緒に終わる地物を返す（終わる年の古い順）。さらに下の下位領域と直轄領も入る。空なら、
- * どちらを選んでも同じ。
+ * 下位領域を残して終わらせた記録 `apart` と、一緒に終わらせた記録 `together` を比べ、一緒に終わる
+ * 地物を返す（終わる年の古い順）。さらに下の下位領域と直轄領も含む。空なら、どちらを選んでも同じ。
  */
 export function endedTogether(
   apart: readonly FeatureHistory[],

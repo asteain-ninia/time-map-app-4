@@ -62,7 +62,7 @@ export function classifyAtThreshold(
     return featureHasChildren ? DISPLAY_VERDICT.Aggregate : DISPLAY_VERDICT.Real;
   }
   // しきい値より浅い集約地物は、下位領域が代わりに描かれるので描かない。描くと、合わせた形が
-  // 下位領域を覆い、クリックも奪う。下位領域を持つ末端地物は、下位領域に無い自分の輪を持つので、
+  // 下位領域を覆い、クリックも妨げる。下位領域を持つ末端地物は、下位領域に無い自分の輪を持つので、
   // 描く。
   if (featureHasChildren && !ownsShape) return DISPLAY_VERDICT.Omitted;
   return DISPLAY_VERDICT.Real;

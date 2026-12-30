@@ -47,8 +47,8 @@ export interface BasicInfoFormProps {
   /** 分割・穴あけ・合体（結合）のつながりの文（古い順）。空なら行を出さない。 */
   readonly originLines?: readonly string[];
   /**
-   * 上位領域の名前。無ければ `null`。引けないときと、点情報・線情報では `undefined` で、
-   * 行を出さない。変えるのは下の 3 つのボタンで、［保存］では変わらない。
+   * 上位領域の名前。無ければ `null`。取得できないときと、点情報・線情報では `undefined` で、行を
+   * 表示しない。変更は下の 3 つのボタンで行い、［保存］では変わらない。
    */
   readonly parentName?: string | null;
   /** 線情報の長さ（km）。線でなければ `undefined` で、行を出さない。 */
@@ -66,8 +66,8 @@ export interface BasicInfoFormProps {
   /** 名前・種別の欄で Escape を押したとき。フォーカスを一覧へ戻す。 */
   readonly onEscape?: () => void;
   /**
-   * 上位領域の行の 3 つのボタン。押すとすぐに所属変更へ進む。渡さなければボタンを押せなくし、
-   * 理由を添える。
+   * 上位領域の行の 3 つのボタン。押すとすぐに所属変更へ進む。渡さなければボタンを無効にし、理由を
+   * 表示する。
    */
   readonly onParentPick?: () => void;
   readonly onParentCreate?: () => void;
@@ -89,8 +89,8 @@ export interface BasicInfoFormProps {
   /** 編集できない間（閲覧のみなど）は true。 */
   readonly editEndYearDisabled?: boolean;
   /**
-   * この下書きで、自動配色を 1 度切ったか。下書きと一緒に捨てるので、パネルが持つ。
-   * このフォームは選択を外すと消えるので、ここでは持てない。省略すると false。
+   * この下書きで、自動配色を 1 度オフにしたか。下書きと一緒に破棄するため、パネル側で保持する。この
+   * フォームは選択を外すと消えるため、ここでは保持できない。省略すると false。
    */
   readonly autoColorWentManual?: boolean;
   /** 下書きの自動配色が切れたことを知らせる。 */

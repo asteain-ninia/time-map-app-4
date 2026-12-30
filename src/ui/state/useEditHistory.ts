@@ -1,5 +1,5 @@
-// 取り消し・やり直しの履歴と、確定を履歴に 1 件として記録する入口（recordCommand・recordCommit）、
-// 設定の変更履歴を持つ hook。組み立て（App.tsx）の 1 か所で呼び出す。
+// 取り消し・やり直しの履歴と、確定を履歴に 1 件として記録する関数（recordCommand・recordCommit）、
+// 設定の変更履歴を持つ hook。App.tsx の 1 か所で呼び出す。
 
 import { useRef, useState, useCallback, type MutableRefObject, useEffect } from 'react';
 import {
@@ -74,14 +74,14 @@ export function useEditHistory({
   keepRangeClampNotice,
   propertyDraftStatus,
 }: EditHistoryDeps): EditHistory {
-  // 取り消し・やり直しの履歴。すべての確定を 1 件ずつここへ積む。読み込み・新規では捨てる（前の
-  // プロジェクトのコマンドは当てられない）。
+  // 取り消し・やり直しの履歴。すべての確定を 1 件ずつここに追加する。読み込み・新規作成では破棄する
+  // （前のプロジェクトのコマンドは適用できない）。
   const historyRef = useRef<History<DomainRoot>>(
     createHistory(store.getState().domain, store.getState().appSettings.undoStackSize),
   );
 
-  // 自分が最後に書き込んだルート状態。これと違うものに変わったら、読み込み・新規とみなして履歴を
-  // 捨てる。
+  // このフックが最後に書き込んだルート状態。異なるものに変わったら、読み込み・新規作成とみなして
+  // 履歴を破棄する。
   const lastCommittedDomainRef = useRef<DomainRoot>(store.getState().domain);
 
   // 確定のときに選んだ次の対象。やり直しで選択を戻すのに使う（`redo-preference.ts`）。
@@ -106,8 +106,8 @@ export function useEditHistory({
       undoLabelTime: TimePoint = anchorTime,
       preparedCommand?: Command<DomainRoot>,
     ): boolean => {
-      // 履歴を進める前に断る（ストアで断ると履歴だけ進む）。記録したかを返すので、呼び出し側は
-      // 真のときだけ成功を伝える。
+      // 履歴を進める前に拒否する（ストア側で拒否すると履歴だけ進む）。記録したかどうかを返すので、
+      // 呼び出し側は真のときだけ成功を通知する。
       if (store.getState().refuseEditDuringLoad()) return false;
       const wrapped = preparedCommand ?? maybeComposeAutoRecolor(command, historyRef.current.state, anchorTime);
       const before = historyRef.current.state;
@@ -122,7 +122,7 @@ export function useEditHistory({
       redoPreferenceRef.current.remember(wrapped, preference);
       store.getState().applyCommandResult(step.history.state, step.result, preference);
       refreshUndoRedoEnabled();
-      // 結果はここで 1 回だけ伝える。名前を持つ呼び出し側（削除）だけが、直後に自分の文言で
+      // 結果はここで 1 回だけ通知する。名前を持つ呼び出し側（削除）だけが、直後に独自の文言で
       // 上書きする。
       announceResult(RESULT_STRINGS.done(commandLabelJa(wrapped.label)));
       return true;
@@ -148,8 +148,8 @@ export function useEditHistory({
     [recordCommand, announceAfterResult],
   );
 
-  // 設定のダイアログの［保存］を、取り消しの 1 件にする。パレットが変われば、自動配色の塗り直しも
-  // 同じ 1 件に含める。隣接は見ている年で判定する。何も変わらなければコマンドを作らない。
+  // 設定のダイアログの［保存］を、取り消し履歴の 1 件にする。パレットが変われば、自動配色の塗り
+  // 直しも同じ 1 件に含める。隣接は表示中の年で判定する。何も変わらなければコマンドを作らない。
   const prepareProjectSettingsChange = useCallback(
     (next: ProjectSettings): PreparedProjectSettingsChange | null => {
       const before = store.getState();
@@ -247,8 +247,8 @@ export function useUndoRedoCommands({
 }: UndoRedoCommandsDeps): void {
   // メニューとショートカットは同じコマンドを通る。戻せるものが無ければ両方とも無効にする。
   useEffect(() => {
-    // 取り消し・やり直しの 1 手をストアへ適用する。背景地図の画像のバイト列は、
-    // `FileOpsController`がルート状態の参照に合わせる。
+    // 取り消し・やり直しの 1 操作をストアへ適用する。背景地図の画像のバイト列は、
+    // `FileOpsController` がルート状態の参照に合わせる。
     const applyHistoryStep = (
       step: HistoryStep<DomainRoot>,
       preference: NextTargetPreference | undefined,
@@ -267,8 +267,8 @@ export function useUndoRedoCommands({
     const runUndo = (): void => {
       // ツールに戻せる点がある間は、メニューの「元に戻す」も Ctrl+Z と同じくその点を戻す。
       if (undoToolPoint()) return;
-      // 測量の線を消した直後の Ctrl+Z は、その線を戻す。地物の取り消しへ流すと、関係のない直前の
-      // 編集を黙って取り消してしまう。
+      // 測量の線を消した直後の Ctrl+Z は、その線を戻す。地物の取り消しへ回すと、関係のない直前の
+      // 編集が気づかないうちに取り消されてしまう。
       if (restoreRemovedSurveyLine()) return;
       // 取り消す操作の名前は、取り消す前に読む。
       const undoneLabel = undoFrameLabelsRef.current.labelOf(historyRef.current.undoStack.at(-1));
@@ -344,8 +344,8 @@ export function useUndoRedoCommands({
     askBeforeDraftOwnerVanishes,
   ]);
 
-  // 消した測量の線の記録が変わったら、元に戻すの可否を描き直す。記録が捨てられたら、状態行の［戻す
-  // ］を外す。
+  // 消した測量の線の記録が変わったら、元に戻すの可否を再描画する。記録が破棄されたら、状態行の
+  // ［戻す］を外す。
   useEffect(() => {
     return store.subscribe((s, prev) => {
       if (s.survey.removed === prev.survey.removed) return;

@@ -72,7 +72,7 @@ export interface AnchorEditSnapshot {
 
 /**
  * 上位領域を写せないとき（その年に存在しない・下位領域の下に入る・面の下位領域が無い）の例外。
- * `message` は画面に出す文。
+ * `message` は画面に表示する文。
  */
 export class AnchorEditParentRefusedError extends Error {
   constructor(message: string) {
@@ -227,8 +227,8 @@ function writeParent(
 }
 
 /**
- * 錨編集を当てた記録。選んだ錨が無いか、写す項目が残っていなければ、そのまま返す。
- * 同じ地物のほかの錨は変えない。
+ * 錨編集を適用した記録。選んだ錨が無いか、写す項目が残っていなければ、そのまま返す。同じ
+ * 地物のほかの錨は変えない。
  */
 export function applyAnchorEdit(
   root: DomainProject,

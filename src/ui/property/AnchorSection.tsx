@@ -36,7 +36,7 @@ export interface AnchorSectionProps {
   readonly onModalChange?: (open: boolean) => void;
   /** 上位領域の表示名を根から引く落とし先。 */
   readonly resolveParentName?: (featureId: FeatureId) => string | null;
-  /** 開始年か終了年の欄を開いてフォーカスを移す合図。番号が変わるたびに節を開き、下の一覧へ渡す。 */
+  /** 開始年か終了年の欄を開いてフォーカスを移すための通知。番号が変わるたびにセクションを開き、下の一覧へ渡す。 */
   readonly openIntervalEditor?: IntervalEditorSignal | null;
 }
 

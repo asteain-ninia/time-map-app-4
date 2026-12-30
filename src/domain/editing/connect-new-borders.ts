@@ -428,7 +428,7 @@ function neighboursOnBorder(
   return out;
 }
 
-/** `held` の頂点を持つ隣が居ない年がある頂点について、同じ境をその頂点なしで持つ面がある期間。 */
+/** `held` の頂点を持つ隣がない年がある頂点について、その頂点を含めずに同じ境界を持つ面がある期間。 */
 function openBorders(
   histories: readonly FeatureHistory[],
   own: number,

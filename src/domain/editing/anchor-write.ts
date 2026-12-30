@@ -83,8 +83,8 @@ export function reshapeInOwnHistory(
       const base = snapshotOrEmpty(effective);
       const after = reshape(before);
       const features = base.features.map((f) => (f.id === featureId ? after : f));
-      // 錨の地物が参照する頂点だけを残す。全部を入れると、新しい地物だけが引く頂点の写しが残り、
-      // 後でその地物を動かしたときに座標が食い違う。
+      // 錨の地物が参照する頂点だけを残す。全部を入れると、新しい地物だけが参照する頂点のコピーが
+      // 残り、後でその地物を動かしたときに座標が食い違う。
       const vertices = pruneVertexStore(createVertexStore([...base.vertices.byId.values(), ...pool]), features);
       return anchorFor(features, vertices, featureId, at);
     },
@@ -196,8 +196,8 @@ export function computeEditedFeatures(
 }
 
 /**
- * 編集の前に `featureId` が引いていて、編集の後はどの地物も引かない頂点。頂点の表から消す。
- * 前からどの地物も引いていない頂点は数えない。
+ * 編集前に `featureId` が参照していて、編集後はどの地物も参照しない頂点。頂点の表から削除する。
+ * 前からどの地物も参照していない頂点は対象にしない。
  */
 export function citationsDropped(
   before: readonly Feature[],

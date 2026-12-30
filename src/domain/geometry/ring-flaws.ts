@@ -92,7 +92,7 @@ export function ringOverlapsOwnWorldTurn(continuous: readonly WorldCoordinate[])
 }
 
 /**
- * `prior` より増えた傷の種類。長さ 0 の辺・一直線・自己交差の順に調べる。一直線の輪は
+ * `prior` より増えた不具合の種類。長さ 0 の辺・一直線・自己交差の順に調べる。一直線の輪は
  * 自己交差にもなるので、先に調べる。
  */
 export function grownFlaw(flaws: RingFlaws, prior: RingFlaws): RingFlawDetail | undefined {

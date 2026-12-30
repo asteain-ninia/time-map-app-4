@@ -72,8 +72,8 @@ export function startAppSettingsSync<S>(
   let read = false;
   // 設定ファイルにあると確かめた最後の値。書き込みが例外で終わったら、ここへ戻す。
   let onDisk: AppSettings | null = null;
-  // まだ書いていない、利用者が変えたもの。全部を書くと、読み終わる前の変更が、触っていないものを
-  // 既定値で上書きする。
+  // 利用者が変更した項目のうち、まだ書き込んでいないもの。すべて書き込むと、読み込み完了前の
+  // 変更によって、触っていない項目まで既定値で上書きされる。
   const pending = new Set<AppSettingKey>();
   // 書き込みは 1 本ずつ順に（主プロセスも順に並べるが、こちらでも追い越させない）。
   let tail: Promise<void> = Promise.resolve();
@@ -81,8 +81,8 @@ export function startAppSettingsSync<S>(
   let writeGeneration = 0;
 
   /**
-   * 書けなかったものを、設定ファイルの値へ戻す。ただし待つ間に利用者がまた変えていたら、
-   * その値を残す。戻すと、続く書き込みが古い値を書いてしまう。
+   * 書き込めなかった項目を、設定ファイルの値へ戻す。ただし、書き込み待ちの間に利用者が再び
+   * 変更していたら、その値を残す。戻すと、続く書き込みで古い値を書いてしまう。
    */
   const restore = (keys: readonly AppSettingKey[], patch: Partial<AppPrefs>): void => {
     const current = store.getState().appSettings;

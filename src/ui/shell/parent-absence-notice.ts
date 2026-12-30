@@ -1,6 +1,6 @@
-// 所属変更と結合のダイアログに出す、上位領域がより新しい年に存在しなくなることの予告。その間、
+// 所属変更と結合のダイアログに表示する、上位領域がより新しい年に存在しなくなることの予告。その間、
 // 移した地物は最上位として扱われる。年の計算は `domain/affiliation/parent-carry.ts` で行い、
-// ここでは文にするだけ。純粋。
+// ここでは文言の生成だけを行う。純粋。
 
 import { parentAbsenceWithin, upcomingParentAbsence, type ParentAbsence, type CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import { existenceIndexOf, existingSliceAt, type ExistenceIndex } from '../../domain/hierarchy/existence';
@@ -15,8 +15,8 @@ import { PARENT_ABSENCE_STRINGS } from '../strings';
 import { formatThatTime, formatTimePoint } from '../timeline/time-display';
 
 /**
- * `at` に `targetIds` を `parentId` の下へ移すときの予告の文。上位領域が存在しなくならなければ
- * null。`index` は、`histories` の存在する期間の索引。省略すると、その場で作る。
+ * `at` に `targetIds` を `parentId` の下へ移すときの予告文。上位領域が存在しなくならなければ null。
+ * `index` は、`histories` の存在する期間の索引。省略すると、その場で作成する。
  */
 export function parentAbsenceNotice(
   histories: readonly FeatureHistory[],
@@ -33,8 +33,8 @@ export function parentAbsenceNotice(
 }
 
 /**
- * `at` に `targetIds` を結合し、できた地物を `parentId` の下に置くときの予告の文。できた地物が
- * 存在する期間だけを見る。
+ * `at` に `targetIds` を結合し、結合後の地物を `parentId` の下に置くときの予告文。結合後の地物が
+ * 存在する期間だけを確認する。
  */
 export function mergeParentAbsenceNotice(
   histories: readonly FeatureHistory[],

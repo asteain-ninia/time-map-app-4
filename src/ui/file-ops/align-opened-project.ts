@@ -1,4 +1,4 @@
-// 開いたプロジェクトを、検査の前に、利用者に聞かずにそろえる。開く処理（`file-commands.ts`）と、
+// 開いたプロジェクトを、検査の前に、利用者に確認せずにそろえる。開く処理（`file-commands.ts`）と、
 // 往復の検査が使う。
 
 import { alignPoleCorners } from '../../domain/editing/align-pole-corners';

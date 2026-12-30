@@ -1,5 +1,5 @@
-// 右クリックメニューを窓の中へ収める。窓より高いメニューは CSS の `max-height` で収まるので、ここは
-// 位置だけを決める。
+// 右クリックメニューをウィンドウ内に収める。ウィンドウより高いメニューは CSS の `max-height` で
+// 収まるので、ここでは位置だけを決める。
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 

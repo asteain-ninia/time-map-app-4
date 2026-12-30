@@ -15,8 +15,8 @@ import { cutOwnedSeries } from './direct-domain-records';
 import { changedHistoryIds, endsBefore, insideAny, intersectIntervals, type TimeInterval } from './series-intervals';
 
 /**
- * 系列 `now` のうち、`before` に無く、区間 `ended` の中に始まる歴史の錨を、区間の終わりへ移す。
- * 区間の終わりまで続かないものは除く。
+ * 系列 `now` のうち、`before` に無く、区間 `ended` 内で始まる歴史の錨を、区間の終わりへ移す。区間の
+ * 終わりまで続かないものは除く。
  */
 function withoutAddedWithin(
   before: AnchorSeries, now: AnchorSeries, ended: readonly TimeInterval[], calendar: Calendar,
@@ -78,8 +78,8 @@ export function withoutSurfacedRecords(
 }
 
 /**
- * 確定 `after` が、上位領域と一緒に終わったままだった年へ足した歴史の錨を除く。編集で上位領域が
- * 戻った年に足したものは残す。無ければ `after` をそのまま返す。
+ * 確定後の `after` で、上位領域と一緒に終わったままだった年に追加された歴史の錨を除く。編集で
+ * 上位領域が戻った年に追加されたものは残す。該当が無ければ `after` をそのまま返す。
  */
 export function keepEndedRecords(
   before: readonly FeatureHistory[],

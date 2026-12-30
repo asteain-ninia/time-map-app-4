@@ -45,13 +45,13 @@ export const ADD_STRINGS = {
   saveNavigationNotApplied: (kind: SaveNavigationKind): string => {
     switch (kind) {
       case 'tool':
-        return '保存中のため、ツールの切り替えは行いませんでした。保存が終わってから、もう一度切り替えてください。';
+        return '保存中のため、ツールを切り替えませんでした。保存が終わってから、もう一度切り替えてください。';
       case 'time':
-        return '保存中のため、年の移動は行いませんでした。もう一度移動してください。';
+        return '保存中のため、年を移動しませんでした。もう一度移動してください。';
       case 'lock':
-        return '保存中のため、「閲覧のみ」への切り替えは行いませんでした。もう一度切り替えてください。';
+        return '保存中のため、「閲覧のみ」へ切り替えませんでした。もう一度切り替えてください。';
       case 'other':
-        return '保存中のため、操作は実行されませんでした。もう一度行ってください。';
+        return '保存中のため、操作を実行できませんでした。もう一度行ってください。';
     }
   },
   // 重なりで止まったとき。「空間的な競合」は内部の語なので使わない。
@@ -177,7 +177,7 @@ export function shapeRejectionMessage(rejection: ShapeRejection): string {
       return `頂点が足りません。確定には${required}個以上の頂点が必要です。`;
     }
     case SHAPE_REJECT.SelfIntersecting:
-      return '面の輪郭が自己交差しています。交差しない形状にしてください。';
+      return '面の輪郭が自分自身と交差しています。交差しない形にしてください。';
     case SHAPE_REJECT.NoArea:
       return ADD_STRINGS.noAreaRefused;
     case SHAPE_REJECT.RepeatedSharedLineVertex:

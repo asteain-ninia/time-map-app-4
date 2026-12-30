@@ -28,9 +28,9 @@ import {
 import { BASEMAP_REPLACE_TEXT, BASEMAP_ASPECT_STRINGS } from './strings';
 
 /**
- * 同梱の地図のプロジェクトが、利用者の画像を使い始めるときの参照名。同梱でも空でもない
- * 文字列なら、描画が利用者の画像を選ぶ。ZIP の中の置き場と同じ名前にしてある。もう利用者の画像を
- * 使っているプロジェクトでは、今の参照を変えない。
+ * 同梱の地図のプロジェクトが、利用者の画像を使い始めるときの参照名。同梱でも空でもない文字列なら、
+ * 描画時に利用者の画像が使われる。ZIP 内の保存先と同じ名前にしてある。すでに利用者の画像を
+ * 使っているプロジェクトでは、現在の参照を変えない。
  */
 export const REPLACED_BASEMAP_SOURCE = 'assets/basemap.img';
 
@@ -187,7 +187,7 @@ export async function runBasemapReplace(
       aspect = 'kept';
       if (choice === BASEMAP_ASPECT_CHOICE.Correct && question.corrected !== null) {
         const fixed = await ports.correctImage?.(bytes, check.mimeType, question.corrected);
-        // 補正した結果も同じ関門に通す（寸法・容量の上限を超えていないか）。
+        // 補正した結果も同じ検査に通す（寸法・容量の上限を超えていないか）。
         const fixedCheck =
           fixed === undefined || fixed === null
             ? null

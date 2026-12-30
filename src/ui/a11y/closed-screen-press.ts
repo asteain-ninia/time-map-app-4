@@ -12,8 +12,8 @@
 // `preventDefault` すると `mousedown` が来なくなるので、伝わるのだけを止める。
 
 /**
- * 押すのを受ける「画面」。押すと閉じるポップオーバーとメニューも入れる。`data-press-screen` は、
- * これらの role は無いが、押すと閉じる要素（設定の中の確認・初回ガイドなど）に付ける。
+ * 押下を受け付ける「画面」。押すと閉じるポップオーバーとメニューも含める。`data-press-screen` は、
+ * これらの role はないが、押すと閉じる要素（設定の中の確認・初回ガイドなど）に付ける。
  */
 const SCREEN_SELECTOR = '[aria-modal="true"], [role="dialog"], [role="menu"], [data-press-screen]';
 

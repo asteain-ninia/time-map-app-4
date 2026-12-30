@@ -29,7 +29,7 @@ export const PERF_SCALE = {
   enclaveRatio: 0.5,
 } as const;
 
-/** 目標と比べる値に使う百分位数。1 回の値は機械の調子で変わるので、遅いほうの百分位数で比べる。 */
+/** 目標値との比較に使う百分位数。1 回の値は実行環境の状態によって変わるため、遅いほうの百分位数で比較する。 */
 export const PERF_PERCENTILES = {
   /** FPS の計算に使う、コマの時間の百分位数。 */
   frameTimePercentile: 95,

@@ -31,8 +31,8 @@ export function minVerticesFor(kind: AddToolKind): number {
 }
 
 /**
- * 上位領域を選ぶ種類か。面だけが選ぶ。入力欄を出すかと、既定の上位領域を決めるかの両方が、
- * これを使う。片方だけで種類を確かめると、点や線が面の下位領域になる。
+ * 上位領域を選べる種類か（面だけ）。入力欄を表示するかと、既定の上位領域を決めるかの両方で使う。
+ * 片方だけで種類を判定すると、点や線が面の下位領域になる。
  */
 export function parentSelectableFor(kind: AddToolKind): boolean {
   return kind === ADD_TOOL_KIND.Face;
@@ -95,9 +95,9 @@ export interface PlacedVertex {
    */
   readonly sharedVertexId?: VertexId | null;
   /**
-   * この頂点が内側か境界の上にある末端地物の全部。無ければ設定しない。
-   * {@link terminalAroundAll} で使う。隣り合う国の境界の上の頂点は、両方に触れている。
-   * 1 つだけ覚えると、もう片方の国の中に面を描けず、国を作った順や頂点を置く順で結果が変わる。
+   * この頂点が内側または境界上にある末端地物のすべて。無ければ設定しない。{@link terminalAroundAll}
+   * で使う。隣り合う国の境界上の頂点は、両方に触れている。1 つだけ保持すると、もう片方の国の中に
+   * 面を描けず、国を作った順や頂点を置く順で結果が変わる。
    */
   readonly touchingTerminalIds?: readonly FeatureId[];
   /**
@@ -115,8 +115,8 @@ export function placedVertex(
   touchingTerminalIds?: readonly FeatureId[] | null,
   sharedVertexCoordinate?: WorldCoordinate | null,
 ): PlacedVertex {
-  // 省略できる項目は、1 つずつ別々に付ける。まとめて分岐すると、片方だけ渡されたときに、
-  // もう片方が黙って落ちる。
+  // 省略できる項目は、1 つずつ別々に付ける。まとめて分岐すると、片方だけ渡されたときに、もう片方が
+  // 気づかれないまま欠落する。
   let out: PlacedVertex = { coordinate };
   if (sharedCandidateId != null) out = { ...out, sharedCandidateId };
   if (sharedVertexId != null) out = { ...out, sharedVertexId };
@@ -159,21 +159,21 @@ export interface AddSession {
    */
   readonly previewSnap: PreviewSnap | null;
   /**
-   * 利用者が［一周の輪郭にする］を選んだか。1〜2 点の輪だけで見る。3 点以上は、置いた点の並びで
+   * 利用者が［一周の輪郭にする］を選んだか。1〜2 点の輪だけで参照する。3 点以上は、置いた点の並びで
    * 決まる（`circling-draft.ts` の `readCircling`）。
    */
   readonly circledByUser: boolean;
   /** 利用者が［反対側にする］で選んだ土地の側。null なら近い極の側。一周の輪だけが読む。 */
   readonly circlingSide: PoleSide | null;
   /**
-   * 世界を一周した輪で、最初の点を押したこと（押した順）。押した位置が角になるかは、
-   * `circling-draft.ts` の `drawnVertices` がいまの `vertices` から決める。`vertices` には、
-   * 置いた点だけを入れる。
+   * 世界を一周した輪で、最初の点を押した記録（押した順）。押した位置が角になるかは、
+   * `circling-draft.ts` の `drawnVertices` が現在の `vertices` から決める。`vertices` には、置いた
+   * 点だけを入れる。
    */
   readonly firstPresses: readonly FirstPress<PlacedVertex>[];
   /**
-   * 利用者が［反対側にする］で選んだ土地の側。null なら狭いほう。両方の極に 1 度ずつ触れる
-   * 面だけで見る。
+   * 利用者が［反対側にする］で選んだ土地の側。null なら狭いほう。両方の極に 1 度ずつ触れる面だけで
+   * 参照する。
    */
   readonly spanSide: SpanSide | null;
 }

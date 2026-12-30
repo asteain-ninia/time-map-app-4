@@ -67,8 +67,8 @@ export function createLiveSelectionPort(
       if (!wasDrag && press.mark &&
           (press.hit.kind === HIT_KIND.FeatureBody || press.hit.kind === HIT_KIND.Empty) &&
           seam.tryToggleMarkedFeature?.(press.hit.kind === HIT_KIND.FeatureBody ? press.hit.featureId : null)) return;
-      // ドラッグなら離した位置を渡し、矩形選択にする。クリックなら押した位置を渡す。離した位置を
-      // 渡すと、小さなぶれで矩形選択になってしまう。
+      // ドラッグなら離した位置を渡し、矩形選択にする。クリックなら押した位置を渡す（離した位置を
+      // 渡すと、小さなぶれで矩形選択になってしまう）。
       const releaseAt: WorldCoordinate = wasDrag ? screenToWorld(point) : press.at;
       const base = seam.getSelection();
       const down = reduceSelection(base, {

@@ -1,5 +1,5 @@
 // 所属変更を確定したときの、地物の存在と種類の変化の予告。確定を試した前後の記録の違いから作る。
-// 下位領域を失って存在しなくなる集約地物は、`carry-notice.ts` が言う。
+// 下位領域を失って存在しなくなる集約地物は、`carry-notice.ts` が示す。
 
 import { endedTogether } from '../../domain/affiliation/children-left-top-level';
 import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';

@@ -110,7 +110,7 @@ function refuseLaterShape(
 
 /**
  * 末端地物の結果地物について、合体した年より新しい年の形を計画する（`merge/result-series.ts`）。
- * 合わせた形を作れない年があれば断る。新しい番号は、記録と案にある番号を避けて、何度呼んでも
+ * 合わせた形を作れない年があれば拒否する。新しい番号は、記録と案にある番号を避けて、何度呼んでも
  * 同じになるように作る。
  */
 function planResultSeries(
@@ -143,8 +143,8 @@ function planResultSeries(
 }
 
 /**
- * 集約地物の結果地物の直轄領を、1 つにまとめる計画（`merge/result-direct-domain.ts`）。
- * まとめる必要が無ければ undefined。断り方と番号の作り方は {@link planResultSeries} と同じ。
+ * 集約地物の結果地物の直轄領を、1 つにまとめる計画（`merge/result-direct-domain.ts`）。まとめる
+ * 必要が無ければ undefined。拒否の仕方と番号の作り方は {@link planResultSeries} と同じ。
  */
 function planResultDirectDomain(
   root: DomainProject,
@@ -499,8 +499,8 @@ export function applyMergeProposal(
   if (ending !== undefined) histories = endWrittenChildren(histories, ending, calendar);
   if (ending?.marked !== undefined) histories = markResultEndsWithChildren(histories, snapshot.resultFeatureId, ending.marked, calendar);
 
-  // 結果地物の下へ移った直轄領の名前と色を、結果地物に合わせる。残すと、後のほかの編集のときに、
-  // その年より古い記録まで変わる。確定の前の記録を渡すので、自動配色の色も結果地物の色になる。
+  // 結果地物の下へ移った直轄領の名前と色を、結果地物に合わせる。残すと、その後に行う別の編集で、
+  // その年より古い記録まで変わる。確定前の記録を渡すので、自動配色の色も結果地物の色になる。
   // 合体した年より古い記録と、利用者が付けた名前・色は変えない。
   histories = syncDirectDomainLooks(histories, [snapshot.resultFeatureId], root.histories, calendar);
 
@@ -508,8 +508,9 @@ export function applyMergeProposal(
   histories = dropParentsVacatedByMerge(root.histories, histories, snapshot.targetIds, calendar);
   // どの年にも無くなった地物への参照を外す。
   histories = scrubReferencesToVanished(root.histories, histories, calendar);
-  // 頂点の番号の付け替えを、吸着の控えにも当てる。当てないと、控えが元の番号を指したままになり、
-  // 結果地物をさらに合体するときや、その頂点に吸着するときに、より新しい年の動きを読めない。
+  // 頂点の番号の付け替えを、吸着の控えにも適用する。適用しないと、控えが元の番号を
+  // 指したままになり、結果地物をさらに合体するときや、その頂点に吸着するときに、より新しい年の
+  // 動きを読めない。
   const renamed = remaps.reduce(
     (marked, step) =>
       withVertexRenameMarks(marked, mergeRenames(root, step, histories, calendar), step.at, calendar, histories),
@@ -584,8 +585,8 @@ function mergeRenames(
 }
 
 /**
- * 所属の循環の断り。どの段階で見つけても、同じ上位領域の名前と、循環になる最初の時点を言う。
- * 名前は合体した年のもので、その年に存在しなければ記録から引く。
+ * 所属の循環の断り。どの段階で見つけても、同じ上位領域の名前と、循環になる最初の時点を示す。名前は
+ * 合体した年のもので、その年に存在しなければ記録から引く。
  */
 function refuseMergeParentCycle(
   histories: readonly FeatureHistory[],

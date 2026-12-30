@@ -243,8 +243,8 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       );
     },
   };
-  // 結果は `restoreSelection` で書く。`setActiveFeature` だけだと、前の頂点の選択が残る。
-  // 矩形選択の頂点は、描画と同じ集まりから探す。
+  // 結果は `restoreSelection` で反映する。`setActiveFeature` だけだと、前の頂点の選択が残る。
+  // 矩形選択の頂点は、描画と同じ集合から探す。
   const rectangleResolver: RectangleResolver = {
     verticesInRectangle: (a, b) => {
       const s = store.getState();

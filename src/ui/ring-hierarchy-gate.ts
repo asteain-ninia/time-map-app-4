@@ -192,8 +192,8 @@ export function ringHierarchyViolationsIntroduced(
     );
     if (candidates.length === 0) continue;
     const at = entry.start;
-    // 頂点は系列をまたいで共有されるので、その年に効いている全部の地物から引く。表は、
-    // 調べる面が引く分だけを作る。
+    // 頂点は系列をまたいで共有されるので、その年に有効なすべての地物から取得する。表は、調べる面が
+    // 参照する分だけを作る。
     const effective = new Map(existingFeaturesAt(after, at).map((f) => [f.id, f]));
     const checked = candidates.map((candidate) => {
       const live = effective.get(candidate.id);
@@ -553,8 +553,8 @@ function shapeViolationsIntroduced(
 }
 
 /**
- * 面の輪（閉じる）と線（閉じない）の頂点の並びに、前後で同じものを引くキーを付ける。輪は ID、
- * 線は固定のキー。
+ * 面の輪（閉じる）と線（閉じない）の頂点の並びに、編集の前後で同じものを照合するためのキーを
+ * 付ける。輪は ID、線は固定のキー。
  */
 function vertexRunsOf(
   feature: Feature,
@@ -831,8 +831,8 @@ function breakOf(v: RingViolation, shape: Shape): RingBreak {
 }
 
 /**
- * 違反の種類に対応する壊れ方。`hole` は、違反した輪が穴か。穴・飛び地を描いている途中の知らせも
- * 使う。
+ * 違反の種類に対応する壊れ方。`hole` は、違反した輪が穴かどうかを示す。穴・飛び地を描いている途中の
+ * 通知にも使う。
  */
 export function ringBreakOf(kind: RingViolation['kind'], hole: boolean): RingBreak {
   switch (kind) {
@@ -874,8 +874,8 @@ function isFeatureAbsent(v: unknown): v is FeatureAbsent {
 }
 
 /**
- * 断られた結果に、どの種類の編集だったかを付けた写しを返す。文の言い方を編集に合わせるため。
- * この検査の違反でなければ、そのまま返す。
+ * 断られた結果に、どの種類の編集だったかを付けた写しを返す。メッセージの表現を編集の種類に
+ * 合わせるため。この検査の違反でなければ、そのまま返す。
  */
 export function tagRejectionOperation(
   rejected: RejectedResult,
@@ -893,9 +893,9 @@ export function tagRejectionOperation(
 }
 
 /**
- * 重なりの解決で適用が断られたときの文。この検査で断ったなら「残す地物の選び方を変えるか、
- * キャンセルして形を直す」と案内する。「交わらない位置まで動かしてください」などの文では、
- * 選び方を変えれば確定できることが伝わらない。ほかの断りは {@link editRejectionMessage} と同じ。
+ * 重なりの解決で適用が断られたときのメッセージ。この検査で断ったなら「残す地物の選び方を変えるか、
+ * キャンセルして形を直す」と案内する。「交わらない位置まで動かしてください」などの文では、選び方を
+ * 変えれば確定できることが伝わらない。ほかの場合は {@link editRejectionMessage} と同じ。
  */
 export function resolutionRejectionMessage(rejected: RejectedResult): string {
   const first = Array.isArray(rejected.detail) ? rejected.detail.find(isGateViolation) : undefined;
@@ -909,8 +909,7 @@ export function resolutionRejectionMessage(rejected: RejectedResult): string {
 }
 
 /**
- * 編集が断られたときに状態行へ出す文。この検査で断ったなら、壊れ方と、どの面のどの年の形かを
- * 言う。
+ * 編集が断られたときに状態行へ出す文。この検査で断ったなら、壊れ方と、どの面のどの年の形かを示す。
  */
 export function editRejectionMessage(rejected: RejectedResult): string {
   const detail = rejected.detail;

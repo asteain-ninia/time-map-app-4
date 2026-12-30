@@ -1,5 +1,5 @@
-// 分割のツールの状態を持つ hook。段の進め方と検査は domain（{@link KnifeState}）に任せ、
-// ここは確定の手続きへ渡すことと、途中の状態を捨てることだけを行う。確定までは記録を変えない。
+// 分割ツールの状態を持つ hook。段階の進め方と検査は domain（{@link KnifeState}）が担い、ここは
+// 確定の手続きへ渡すことと、途中の状態を捨てることだけを行う。確定までは記録を変えない。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -59,8 +59,8 @@ import { withReportHint } from '../strings';
 import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
 
 /**
- * 分割の提案の、確定の手続きを始める。引き継ぐ面の更新・新しい地物・頂点を 1 つの提案に
- * 入れるので、「元に戻す」は 1 回分になる。
+ * 分割の提案について、確定の手続きを始める。引き継ぐ面の更新・新しい地物・頂点を 1 つの
+ * 提案にまとめるため、「元に戻す」は 1 回分になる。
  */
 export type StartSplitProcess<S> = (
   proposal: EditProposal<SplitEditProposal>,
@@ -81,14 +81,14 @@ export interface UseKnifeToolOptions<S> {
   readonly anchorTime: ResolveAnchorTime;
   readonly ids: ShapeToolIdPorts;
   /**
-   * 元の頂点を、新しい面が使い回してよいかの判定。より新しい年の歴史の錨に出てくる頂点は使い
-   * 回さない。省けば、いつも使い回す。
+   * 元の頂点を、新しい面が再利用してよいかの判定。より新しい年の歴史の錨に現れる頂点は
+   * 再利用しない。省略すると、常に再利用する。
    */
   readonly reusableVertex?: () => VertexReuseCheck;
   /**
-   * 分けた形が、確定の検査で断られると分かっているときの文。名前を入れる前に出す。断られなければ
-   * null。分断線を確定した時点では仮の行き先で、引き継ぐ面と飛び地の行き先を決めた
-   * 時点ではそのとおりの形で調べる。
+   * 分割後の形が、確定時の検査で却下されると分かっているときのメッセージ。名前を入力する前に
+   * 表示する。却下されなければ null。分断線を確定した時点では仮の行き先で、引き継ぐ面と飛び地の行き
+   * 先を決めた時点ではそのとおりの形で調べる。
    */
   readonly cutRefusal?: ((target: LeafFeature, result: SplitResult, inheritIndex: number) => string | null) | undefined;
   readonly startProcess: StartSplitProcess<S>;
@@ -104,9 +104,8 @@ export interface UseKnifeToolOptions<S> {
   /** 選んだ対象を、画面の選択にもする。末端の地物だと確かめた後にだけ呼ぶ。 */
   readonly onTargetSelected?: ((featureId: FeatureId) => void) | undefined;
   /**
-   * やめたときに、{@link onTargetSelected} の選択を元へ戻す。戻さないと、Delete でその地物が
-   * 消える。確定とツールの切り替えでは呼ばない。確定の後に呼ぶと、選び直した地物の選択まで
-   * 消える。
+   * 中止したときに、{@link onTargetSelected} の選択を元に戻す。戻さないと、Delete でその地物が
+   * 消える。確定とツールの切り替えでは呼ばない。確定の後に呼ぶと、選び直した地物の選択まで消える。
    */
   readonly onCancelled?: (() => void) | undefined;
 }
@@ -135,9 +134,9 @@ export interface UseKnifeToolState {
   /** 断られた理由。無ければ null。 */
   readonly message: string | null;
   /**
-   * 引き継ぐ面か飛び地の行き先を、利用者が選び直したか。選び直していなければ、
-   * 扁平率を変えたときに、新しい大小に合わせる。今の大小と比べ直して決めると、
-   * 扁平率を変えただけで結果が変わるので、印で持つ。
+   * 引き継ぐ面か飛び地の行き先を、利用者が選び直したか。選び直していなければ、扁平率を
+   * 変えたときに、新しい大小関係に合わせる。現在の大小関係と比較し直して決めると、扁平率を
+   * 変えただけで結果が変わるため、フラグで持つ。
    */
   readonly inheritChosenByUser: boolean;
   /** 分断線へ戻るときに残しておく、入れた名前と種別。点が無くなるか、対象を外したら捨てる。 */
@@ -174,13 +173,13 @@ export interface UseKnifeToolActions {
   /** 対象が隠れたか、その年に無くなった。理由を出し、対象を選ぶ段へ戻る。ツールは続ける。 */
   dropTarget(): void;
   /**
-   * 点を全部捨て、対象はそのままにする（Escape の 1 段）。1 つずつ戻すのは
-   * {@link UseKnifeToolActions.undoCutPoint}。線を引く段でなければ、何もしない。
+   * 点をすべて破棄し、対象はそのままにする（Escape の 1 段）。1 つずつ戻すのは
+   * {@link UseKnifeToolActions.undoCutPoint}。線を引く段階でなければ、何もしない。
    */
   discardCutLine(): void;
   /**
-   * 記録が変わったら呼ぶ。分けた後に対象の形が変わっていたら、分けた形を捨て、分断線を残して引き
-   * 直しへ戻る。そのまま確定すると、今の面の一部が消える。名前を入れている間も、編集メニューの
+   * 記録が変わったら呼ぶ。分割後に対象の形が変わっていたら、分割後の形を破棄し、分断線を残して引き
+   * 直しへ戻る。そのまま確定すると、今の面の一部が消える。名前を入力している間も、編集メニューの
    * 「元に戻す」は押せる。
    */
   recheckCut(): void;
@@ -325,8 +324,8 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
 
   const undoCutPoint = useCallback(() => redrawLine(undoLastCutPoint), [redrawLine]);
 
-  // 分断線を確定する。分けられれば、いちばん大きい面を選んだ状態で、引き継ぐ面を選ぶ段へ進む。
-  // 分けられなければ理由を出し、線を引く段に残る。
+  // 分断線を確定する。分割できれば、最も大きい面を選んだ状態で、引き継ぐ面を選ぶ段階へ進む。
+  // 分割できなければ理由を表示し、線を引く段階に残る。
   const confirmCutAction = useCallback(() => {
     setState((s) => {
       if (s.phase !== KNIFE_PHASE.DrawingCut) return s;
@@ -402,8 +401,8 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     [state, inheritChosenByUser],
   );
 
-  // 引き継ぐ面を決める。飛び地の切り口が隣の地物を壊すかは、行き先が決まるここで調べる。
-  // 断られたら、選び直せるよう画面に残る。
+  // 引き継ぎ先の面を確定する。飛び地の切り口が隣の地物を壊さないかは、引き継ぎ先が決まるこの時点で
+  // 検証する。拒否された場合は、選び直せるよう画面を維持する。
   const confirmInheritor = useCallback(() => {
     if (state.phase !== KNIFE_PHASE.ChoosingInheritor) return;
     const { result, selectedIndex, targetId } = state;
@@ -482,15 +481,15 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     ],
   );
 
-  // 全部やめて、選択を元へ戻す。ツールの切り替え（resetForSwitch）では選択を触らない。
-  // 確定で選び直した地物の選択まで消えるため。
+  // すべて中止し、選択を元に戻す。ツールの切り替え（resetForSwitch）では選択を変更しない。確定で
+  // 選び直した地物の選択まで消えるため。
   const cancel = useCallback(() => {
     discard();
     onCancelled?.();
   }, [discard, onCancelled]);
   const resetForSwitch = useCallback(() => discard(), [discard]);
 
-  // 対象が見えなくなったら、選ぶ段へ戻る。押したときだけ調べると、見えない地物をそのまま
+  // 対象が見えなくなったら、選択する段階へ戻る。押したときだけ調べると、見えない地物をそのまま
   // 分割できてしまう。対象が無ければ何もしないので、2 回呼ばれてもよい。
   const dropTarget = useCallback(() => {
     if (
@@ -519,8 +518,8 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   }, []);
 
   /**
-   * 年を動かすときの［破棄する］。どの段からでも、対象を残して、点の無い状態へ戻す。
-   * 対象がその年に無いときに外すのは、呼び出し側が行う。
+   * 年を動かすときの［破棄する］。どの段階からでも、対象を残して、点の無い状態へ戻す。対象がその
+   * 年に無いときに外すのは、呼び出し側が行う。
    */
   const discardForTimeMove = useCallback(() => {
     setState((s) =>

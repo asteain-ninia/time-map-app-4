@@ -1,6 +1,6 @@
-// App が出す確認ダイアログ。地物の削除・頂点の削除・歴史の錨の削除・錨編集・この年で
-// 終了する・種別の一括設定・入力を捨てる前の確認。開閉の状態と確定の処理は呼び手が持ち、
-// ここは描くだけ。
+// App が表示する確認ダイアログ。地物の削除・頂点の削除・歴史の錨の削除・錨編集・この年で終了する・
+// 種別の一括設定・入力を捨てる前の確認。開閉の状態と確定の処理は呼び出し側が持ち、ここは
+// 描画するだけ。
 
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { ImpactConfirmDialog } from './ImpactConfirmDialog';
@@ -29,8 +29,8 @@ export interface PendingFeatureDelete {
   readonly featureId: FeatureId;
   readonly name: string | null;
   /**
-   * 押したときに 1 度だけ数えた影響。描くたびに数えると、ダイアログを開いている間、全部の歴史の
-   * 錨を調べ続ける。
+   * 押したときに 1 度だけ算出した影響。描画のたびに計算すると、ダイアログを開いている間、すべての
+   * 歴史の錨を調べ続ける。
    */
   readonly view: DeleteImpactView;
   readonly approve: () => void;

@@ -24,8 +24,8 @@ export class AffiliationDirectDomainError extends Error {
   /** 作れなかった年（その形が始まる年）。 */
   readonly at: TimePoint;
   /**
-   * 作れなかったのが、確定の年か。画面に出ている年なので、文では年を言わず、「○年へ行って」とも
-   * 言わない。
+   * 作成できなかったのが確定の年かどうか。画面に表示されている年なので、文では年を示さず、「○年へ
+   * 行って」とも案内しない。
    */
   readonly atCommitYear: boolean;
   /** 止まった段（開発者向け。文には出さない）。 */

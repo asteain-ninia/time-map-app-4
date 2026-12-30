@@ -102,7 +102,7 @@ const withoutEndMarks = new WeakMap<readonly FeatureHistory[], readonly FeatureH
 
 /**
  * 地物 `id` が、どこかの年に存在するか。下位領域ごと終わる印だけのためにどの年にも存在しない
- * 地物は、存在すると答える。印を外せば戻るので、データの誤りとは言わない。
+ * 地物は、存在すると判定する。印を外せば戻るので、データの誤りとは扱わない。
  */
 export function existsInSomeYear(histories: readonly FeatureHistory[], id: FeatureId, calendar: Calendar): boolean {
   if (existenceIntervals(existenceIndexOf(histories, calendar), id).length > 0) return true;
@@ -371,9 +371,9 @@ function readAll(features: readonly Feature[], read: ReadExisting): readonly Fea
 }
 
 /**
- * 記録の断面の地物 `recorded` のうち、その年に存在するもの。並びは保つ。解散の年の直轄領は、
- * 印と所属を外した写しにする。全部が存在するなら、同じ配列を返す。決まり 6 で存在しない記録は、
- * 先に除いてから渡す。
+ * その時点の記録にある地物 `recorded` のうち、その年に存在するもの。並びは保つ。解散の年の
+ * 直轄領は、印と所属を外した写しにする。全部が存在するなら、同じ配列を返す。決まり 6 で存在しない
+ * 記録は、先に除いてから渡す。
  */
 export function existingFeatures(recorded: readonly Feature[], isDissolved: IsDissolved): readonly Feature[] {
   const read = existenceReader(recorded, isDissolved, null);
@@ -685,7 +685,7 @@ export function endedWithParentIntervals(index: ExistenceIndex, id: FeatureId): 
 
 /**
  * 地物 `ids` が、上位領域と一緒に終わる年と戻る年。並べ替えない。自分の記録の境目ではない年に、
- * 現れたり居なくなったりする。
+ * 現れたり消えたりする。
  */
 export function endedWithParentTimes(
   histories: readonly FeatureHistory[], ids: Iterable<FeatureId>, calendar: Calendar,
@@ -807,9 +807,9 @@ export function aggregateRecordIntervals(index: ExistenceIndex, id: FeatureId): 
 }
 
 /**
- * 集約地物 `id` が解散している区間（決まり 3 の (c)）。直轄領の記録の始まりは、
- * 続く歴史の錨をつないで見るので、途中で分割しても変わらない。上位領域と一緒に終わったままの
- * 年も、同じに読む（決まり 6）。
+ * 集約地物 `id` が解散している区間（決まり 3 の (c)）。直轄領の記録の始まりは、続く
+ * 歴史の錨をつないで見るので、途中で分割しても変わらない。上位領域と一緒に終わったままの年も、
+ * 同じように扱う（決まり 6）。
  */
 export function dissolvedIntervalsOf(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
   const { calendar } = index;
@@ -923,7 +923,7 @@ function sameIntervals(a: readonly TimeInterval[], b: readonly TimeInterval[], c
 }
 
 /**
- * すべての集約地物の区間を、変わらなくなるまで繰り返し求める。所属が年をまたいで輪になる
+ * すべての集約地物の区間を、変わらなくなるまで繰り返し求める。所属関係が年をまたいで循環する
  * 記録のときに使う。どれも存在しない状態から始める。
  */
 function solveAll(index: ExistenceIndex, memo: IntervalMemo): void {
@@ -981,7 +981,7 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
     memo.done.set(featureId, plain);
     return plain;
   }
-  // 下から順に求める。輪を見つけたら、途中の結果を捨てて全部をまとめて求める。たどる順で結果が
+  // 下から順に求める。循環を見つけたら、途中の結果を捨てて全部をまとめて求める。たどる順で結果が
   // 変わらないようにするため。
   const visiting = new Set<FeatureId>();
   let cycle = false;
@@ -1005,7 +1005,7 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
 }
 
 /**
- * `at` の年に、記録で `parentId` を上位領域に指している地物。その年に存在しないものも含む。
+ * `at` の年に、記録上で `parentId` を上位領域として指している地物。その年に存在しないものも含む。
  * `parentId` がその年に集約地物かは確かめない。
  */
 export function recordedChildrenAt(index: ExistenceIndex, parentId: FeatureId, at: TimePoint): readonly FeatureId[] {

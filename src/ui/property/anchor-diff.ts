@@ -159,8 +159,8 @@ function styleChanged(before: Feature, after: Feature): boolean {
 }
 
 /**
- * 隣り合う 2 本の間で、この地物に起きた変化の全部。`previous` が null なら最初の歴史の錨なので、
- * 地物があれば「現れた」1 件を返す。
+ * 隣り合う 2 つの歴史の錨の間で、この地物に起きたすべての変化。`previous` が null なら最初の
+ * 歴史の錨なので、地物があれば「現れた」1 件を返す。
  */
 export function changesBetween(
   previous: AnchorEntry | null,

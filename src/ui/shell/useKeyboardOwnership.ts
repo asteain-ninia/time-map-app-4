@@ -1,5 +1,6 @@
-// 開いているダイアログ・パネルと作図中のツールの状態を持ち（useKeyboardHolders）、そこから
-// キーボードを受け取るものと、ショートカットを止めるかを決める（useKeyboardOwnership）。
+// 開いているダイアログ・パネルと作図中のツールの状態を管理し（useKeyboardHolders）、そこから
+// キーボード入力の受け取り先と、ショートカットを無効にするかどうかを決める
+// （useKeyboardOwnership）。
 
 import { COMMAND_ID, type CommandId } from './commands';
 import {
@@ -31,8 +32,8 @@ import type { StatusMessageStore } from './status-message';
 import type { ConflictPending } from '../useConflictHandlers';
 
 /**
- * ツールがキーボードを使っている間でも通すコマンド。Ctrl+Z と Escape はツールが自分で受けるので
- * 入れない。入れると 1 回で 2 つ動く。
+ * ツールがキーボード入力を扱っている間でも通すコマンド。Ctrl+Z と Escape はツール側で処理するため
+ * 含めない。含めると 1 回の操作で 2 つの処理が動く。
  */
 const SAVE_WHILE_TOOL_OWNS_KEYBOARD: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.FileSave,
@@ -47,7 +48,7 @@ const SAVE_WHILE_TOOL_OWNS_KEYBOARD: ReadonlySet<CommandId> = new Set<CommandId>
 ]);
 
 /**
- * ツールに戻す点が無い間に通すコマンド。取り消しとやり直しを足す。削除は、対象を消してしまうので
+ * ツールに戻す点が無い間に通すコマンド。取り消しとやり直しを含める。削除は、対象を消してしまうので
  * 通さない。
  */
 const HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT: ReadonlySet<CommandId> = new Set<CommandId>([
@@ -111,7 +112,8 @@ export function useKeyboardHolders(
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [fileModalOpen, setFileModalOpen] = useState(false);
   const [addDrawing, setAddDrawing] = useState(false);
-  // 分割・穴あけ・輪郭が、選択を動かすと聞く下書きを持っているか。持っている間は視点を動かさない。
+  // 分割・穴あけ・輪郭の各ツールが、選択を変更するときに確認を出す下書きを持っているか。持っている
+  // 間は視点を動かさない。
   const toolHoldsDraftRef = useRef(false);
   const onToolDraftHeldChange = useCallback((held: boolean): void => {
     toolHoldsDraftRef.current = held;
@@ -146,7 +148,7 @@ export function useKeyboardHolders(
   // 存在しない地物を指す。
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   /**
-   * 開いているパネルの名前。真偽値や個数でなく名前で持つのは、閉じる知らせと開く知らせの順序が
+   * 開いているパネルの名前。真偽値や個数でなく名前で管理するのは、閉じる通知と開く通知の順序が
    * 決まっていないため。
    */
   const popovers = useNamedOverlayRegistry();
@@ -297,16 +299,17 @@ export function useKeyboardOwnership({
   });
   const shortcutsSuspended = suspendsShortcuts(focusOwner);
   /** ツールが戻す点を持っているか。 */
-  // 戻す点が無い間は、取り消しとやり直しをアプリ全体へ通す。止めると、押しても何も起きない。結合と
-  // 所属変更には戻す点が無く、分割・輪郭・穴あけは自分で伝える（`onUndoPointChange`）。
+  // 戻す点が無い間は、取り消しとやり直しをアプリ全体の処理に渡す。ここで止めると、押しても何も
+  // 起きない。結合と所属変更には戻す点が無く、分割・輪郭・穴あけは自分で通知する
+  // （`onUndoPointChange`）。
   const toolHoldsUndoPoint =
     addDrawing ||
     surveyDrafting ||
     (knifeDrawing && knifeHasUndoPoint) ||
     (ringEditDrawing && ringHasUndoPoint) ||
     (drillDrawing && drillHasUndoPoint);
-  // 分割・穴あけの名前を入力する段階では、入力欄の外でも Ctrl+Z をアプリ全体へ通す。この段階には
-  // 戻す点が無いが、`toolHoldsUndoPoint` は点があると数えている。
+  // 分割・穴あけの名前を入力する段階では、入力欄の外でも Ctrl+Z をアプリ全体の処理に渡す。この
+  // 段階には戻す点が無いが、`toolHoldsUndoPoint` は点があると判定している。
   const knifeOrDrillNameStage =
     (knifeDrawing || drillDrawing) &&
     !toolPointUndoAvailable &&
@@ -330,7 +333,7 @@ export function useKeyboardOwnership({
   /** 止めている間に押したショートカットの理由を出す。出すかどうかは `shortcutRefusalOf` が決める。 */
   const onSuspendedShortcut = useCallback(
     (id: CommandId, stroke: ToolKeyStroke): void => {
-      // 止めているものによって、文を変える（確認は「答える」、パネルは「閉じる」、
+      // 操作を止めているものによって、表示する文を変える（確認は「答える」、パネルは「閉じる」、
       // ツールは「確定するかやめる」）。
       const refusal = shortcutRefusalOf(focusOwnerRef.current, id, stroke, draftingToolsRef.current);
       if (refusal === null) return;

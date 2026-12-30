@@ -108,7 +108,7 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
     return held;
   }
 
-  // より新しい年の吸着の記録が古い番号のままのとき、共有を解除した境から現在の境の直前まで、
+  // より新しい年の吸着の記録が古い番号のままのとき、共有を解除した境界から現在の境界の直前まで、
   // 作り終えた表をつなぐ。先に要る表は古い順に作るので、再帰は深くならない。
   let builtPrefix=0;
   function ensureBefore(day:Normalized):void{
@@ -142,8 +142,8 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
   function atBoundary(day: Normalized): BoundaryTable {
     const cached = tables.get(day);
     if (cached !== undefined) return cached;
-    // 記録と存在の境を全部集めてあるので、直前の境の状態が、この境の直前の状態になる。
-    // 両隣の表で使い回す。
+    // 記録と存在の境界を全部集めてあるので、直前の境界の状態が、この境界の直前の状態になる。両隣の
+    // 表で使い回す。
     const previous=boundaries()[positionByDay.get(day)!-1];
     const before = previous===undefined?NO_IDS:citationsAt(previous);
     const after = citationsAt(day);
@@ -166,15 +166,15 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
         if (!after.has(source)) link(directed,source,mark.from);
       }
     }
-    // 境と記録の時刻が合わない場合（開始を移した錨など）は、推測しない。確実な表を作れなければ、
+    // 境界と記録の時刻が合わない場合（開始を移した錨など）は、推測しない。確実な表を作れなければ、
     // 両端の照合へ戻す。
     const table=buildBoundaryTable(before,after,directed);
     tables.set(day,table);
     return table;
   }
 
-  // 同じ番号が境の両側にあっても、ほかの角の出入りを説明できなければ、元の角へ戻ったとは言えない。
-  // 実際の参照と、記録された対応だけで見る。
+  // 同じ番号が境界の両側にあっても、ほかの角の出入りを説明できなければ、元の角へ戻ったとは
+  // 言えない。実際の参照と、記録された対応だけで見る。
   function unexplained(day:Normalized):boolean{
     const table=atBoundary(day);
     for(const id of table.before)if(!table.after.has(id)&&!table.forward.has(id))return true;

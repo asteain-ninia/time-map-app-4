@@ -22,7 +22,7 @@ import { dragDelta, EDIT_TOOL, isNoOp, type DragSession } from './drag-session';
 import type { SnapDecision } from './snap';
 
 /**
- * 確定で渡す、地物の編集の後の完全な状態と、動いた・足した頂点。地物を削除するなら `feature` は
+ * 確定で渡す、地物の編集後の完全な状態と、動かした・追加した頂点。地物を削除するなら `feature` は
  * 無く、`deletedFeatureId` が入る。
  */
 export interface FeatureSnapshot {
@@ -220,8 +220,8 @@ function longEdgeAfterMove(
   movingRings: readonly MovingRing[] | undefined,
 ): boolean {
   const { dLon, dLat } = dragDelta(session);
-  // 面の移動では、輪が渡されていても移動量を見る。集約地物では形の変わる輪だけが渡るので、
-  // 辺が短く収まっていても、形の変わらない下位領域が半周以上動いていることがある。
+  // 面の移動では、輪が渡されていても移動量を確認する。集約地物では形の変わる輪だけが渡るので、辺が
+  // 短く収まっていても、形の変わらない下位領域が半周以上動いていることがある。
   if (
     movingRings === undefined ||
     movingRings.length === 0 ||
@@ -231,15 +231,15 @@ function longEdgeAfterMove(
     if (movingRings === undefined || movingRings.length === 0) return false;
   }
   // 動く頂点は、記録に入る座標（正規化して目盛りにそろえた値）で測る。動かす前の座標に移動量を
-  // 足した値では、末尾がずれて、ちょうど 180 度になる辺を見逃す。どの周へ動いたかは、
-  // 動かした量（`movedLonDeg`）から読む。頂点の番号が渡らない呼び出しでは、移動量を足した値で測る。
+  // 足した値では、末尾がずれて、ちょうど 180 度になる辺を見逃す。どの周へ動いたかは、移動量
+  // （`movedLonDeg`）から判断する。頂点の番号が渡されない呼び出しでは、移動量を足した値で測る。
   const bodies = new Map<VertexId, WorldCoordinate>(snapshot.vertices.map((v) => [v.id, v.coordinate]));
   for (const ring of movingRings) {
     if (ring.movingIndexes.length === 0) continue;
     const n = ring.coordinates.length;
     const moving = new Set<number>(ring.movingIndexes);
     // 番号には輪の中の位置を使い、動く頂点は新しい番号（位置 + n）で渡す。番号が変わることで、
-    // 動かした頂点だと伝わる。畳んだ経度が同じになる、ちょうど 1 周の移動も見分けられる。
+    // 動かした頂点だと識別できる。畳んだ経度が同じになる、ちょうど 1 周の移動も見分けられる。
     const beforeIds = ring.coordinates.map((_, i) => i);
     const previousIdOf = new Map<number, number>();
     const afterIds: number[] = [];
@@ -322,8 +322,8 @@ export interface ReleasePreparation {
   /** 動いていなくても変化ありとみなす（属性だけの編集など）。省けば {@link isNoOp} で決める。 */
   readonly forceChanged?: boolean;
   /**
-   * 動かす前の輪と、そのうち動く頂点の位置。あれば動かした後の辺を測り、無ければ 1 回の移動量で
-   * 粗く見る。
+   * 動かす前の輪と、そのうち動く頂点の位置。あれば動かした後の辺を測り、無ければ 1 回の
+   * 移動量でおおまかに判定する。
    */
   readonly movingRings?: readonly MovingRing[];
 }
@@ -347,8 +347,8 @@ export function prepareRelease(input: ReleasePreparation): PreparedRelease {
 
   const featureId = input.snapshot.deletedFeatureId ?? input.snapshot.feature?.id;
   if (featureId === undefined) {
-    // 編集する対象が見つからないか、全部の頂点が元の位置にある。確定する中身が無いので、
-    // 断る理由より先に見る。何も変わらないドラッグに「半周以上」などの通知を出さない。
+    // 編集する対象が見つからないか、全部の頂点が元の位置にある。確定する変更が無いので、拒否理由の
+    // 判定より先に確認する。何も変わらないドラッグに「半周以上」などの通知を出さない。
     return { settled: { kind: RELEASE_OUTCOME.NoOp } };
   }
 

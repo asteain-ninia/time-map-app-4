@@ -115,8 +115,8 @@ type CornerReading =
 const unreadable = (problem: PoleCornerProblem): CornerReading => ({ problem });
 
 /**
- * 輪を、そろった並びにする。返す並びは、極の点の次の頂点から始まる。もうそろっているか、
- * 極に触れなければ `'aligned'`。読めなければ undefined。
+ * 輪を、そろった並びにする。返す並びは、極の点の次の頂点から始まる。すでにそろっているか、極に
+ * 触れていなければ `'aligned'` を返す。読み取れなければ undefined。
  */
 export function alignedOrder(points: readonly WorldCoordinate[]): readonly AlignedPoint[] | 'aligned' | undefined {
   const reading = readCorners(points);

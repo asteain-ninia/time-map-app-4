@@ -121,7 +121,7 @@ export function shapeOwnerAt(histories: readonly FeatureHistory[], id: FeatureId
   return soleDirectDomainAt(histories, id, time, calendar)?.domain.id ?? id;
 }
 
-// 同じ国と形からは同じ地物を返す。別の年の断面と参照で比べる箇所でも、編集と区別できる。
+// 同じ国と形からは同じ地物を返す。別の年のデータと参照で比べる箇所でも、編集と区別できる。
 const copies = new WeakMap<AggregateFeature, WeakMap<LeafFeature, LeafFeature>>();
 
 export function singleArea(country: AggregateFeature, domain: LeafFeature): LeafFeature {

@@ -1,5 +1,5 @@
 // 追加した地物の編集案を組み立てる。形・属性・色・上位領域・頂点を、1 つの歴史の錨の値にまとめる。
-// 歴史の錨の始まりは、画面で見ている歴上点をそのまま使う。
+// 歴史の錨の始まりは、画面で見ている時点をそのまま使う。
 
 import { ADD_TOOL_KIND } from './session';
 import {
@@ -125,8 +125,8 @@ function shapeOfFace(
 }
 
 /**
- * 左右の端がつながり、一周の輪郭に書き直した面の、記録される形と頂点。書き直していなければ
- * undefined。保存の前に、上位領域の既定値を決めるために土地を測るのに使う。id は仮のもの。
+ * 左右の端がつながって一周の輪郭に書き直された面の、記録される形と頂点。書き直していなければ
+ * undefined。保存の前に上位領域の既定値を決めるため、土地を測るのに使う。id は仮のもの。
  */
 export function joinedFaceShape(draft: ShapeDraft): { readonly shape: Shape; readonly vertices: VertexStore } | undefined {
   if (draft.kind !== ADD_TOOL_KIND.Face || draft.joinedHoles === undefined) return undefined;

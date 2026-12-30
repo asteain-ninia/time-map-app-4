@@ -1,5 +1,5 @@
 // 年の区間（始まりを含み、終わりを含まない区間の列）の足し引きと、歴史の錨の系列を区間の境で
-// 分ける・切る関数。存在するかの決まりは持たない。循環参照になるので、`hierarchy/existence.ts` と
+// 分ける・切る関数。存在判定の決まりは持たない。循環参照になるので、`hierarchy/existence.ts` と
 // `interval-edit.ts` は読み込まない。
 
 import { createAnchor } from '../anchor';
@@ -91,9 +91,9 @@ export function insideAny(t: TimePoint, intervals: readonly TimeInterval[], cale
 }
 
 /**
- * 系列を `t` で 2 つに分ける。`t` に効いている歴史の錨が `t` より前に始まり、`shouldSplit` が
- * 真のときだけ。後ろ側は前の側の写しで、元の終わりを引き継ぐ。分けなければ、同じ系列を返す。
- * 歴史の錨を同じ中身のまま分ける処理は、全部これを使う。`t` が暦にあるかは調べない。
+ * 系列を `t` で 2 つに分ける。条件は、`t` に効いている歴史の錨が `t` より前に始まり、`shouldSplit`
+ * が真であること。後半は前半のコピーで、元の終わりを引き継ぐ。分けない場合は同じ系列を返す。
+ * 歴史の錨を同じ内容のまま分ける処理はすべてこれを使う。`t` が暦に存在するかは調べない。
  */
 export function splitSeriesAt(
   series: AnchorSeries,
@@ -131,8 +131,9 @@ export function splitSeriesAtTimes(
 }
 
 /**
- * 系列の `cuts` の区間で、地物を存在しなくする。区間の境で分け、中を取り除く。残る最初の部分は
- * 元の id を持ち、2 つ目からは新しい id にする。残る部分の終わりが元と違えば、終わりを書く。
+ * 系列の `cuts` の区間で、地物を存在しない状態にする。区間の境界で分け、区間内を取り除く。残る
+ * 最初の部分は元の id を持ち、2 つ目からは新しい id にする。残る部分の終わりが元と違えば、終わりを
+ * 設定する。
  */
 export function cutSeries(
   series: AnchorSeries,

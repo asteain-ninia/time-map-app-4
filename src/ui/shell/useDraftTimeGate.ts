@@ -38,19 +38,19 @@ export type DraftLostHandler = (what: string, cause: DraftLossCause, time: TimeP
 export interface DraftTimeGateOptions<S> {
   readonly store: StoreApi<SessionStore<S>>;
   /**
-   * 確認が出ているか。答えるまで年は動かさない。描画のたびにも読み、右サイドバーの確認を待たせる
+   * 確認が出ているか。答えるまで年は動かさない。描画のたびにも参照し、右サイドバーの確認を待たせる
    * （`draftConfirmOpen`）。
    */
   readonly isBoardOpen: () => boolean;
-  /** 打った年に結びついている下書きがあるか。無ければ関門は何もしない。 */
+  /** 打った年に結びついている下書きがあるか。無ければ確認処理は何もしない。 */
   readonly hasDraft: boolean;
   /** 聞く価値のある下書きか（確定できる点数まで来ている）。 */
   readonly asks: boolean;
   /** 確認を出す。「捨てる」なら `moveTime` を呼び、年を動かす。［続ける］なら何も呼ばない。 */
   readonly onAsk: (moveTime: () => void) => void;
   /**
-   * 聞かずに捨ててよい下書きを捨てる。この後で年を動かし、{@link onMovedAfterDiscard} を呼ぶ。
-   * 戻り値は捨てたものの文（無ければ空文字）。
+   * 確認せずに破棄してよい下書きを破棄する。この後で年を変更し、{@link onMovedAfterDiscard} を
+   * 呼ぶ。戻り値は破棄したものの文（無ければ空文字）。
    */
   readonly onDiscardSilently: () => string;
   /** 下書きを捨てて年が動いたあとに呼ぶ（捨てたものを状態行へ。移動の知らせの後ろに続く）。 */
@@ -61,7 +61,7 @@ export interface DraftTimeGateOptions<S> {
 
 export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
   const { store } = options;
-  // 関門はマウントのあいだ 1 回だけ張る。読む値はレンダーごとに ref で最新へ。
+  // 確認処理はマウントのあいだ 1 回だけ登録する。読む値はレンダーごとに ref で最新へ。
   const latest = useRef(options);
   latest.current = options;
   const boardOpen = options.isBoardOpen();
@@ -70,7 +70,7 @@ export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
     store.getState().setDraftConfirmOpen(true);
     return () => store.getState().setDraftConfirmOpen(false);
   }, [boardOpen, store]);
-  // 「捨てる」と答えられたあとの移動を、自分の関門で止めないための印。
+  // 「捨てる」と答えられたあとの移動を、自分の確認処理で止めないための印。
   const passingRef = useRef(false);
   // 止めている移動の行き先と続き。確認が出ている間に次の移動が来たら差し替える。
   const heldRef = useRef<{

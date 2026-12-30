@@ -1,5 +1,5 @@
-// 穴・飛び地の追加と削除は、より新しい年の歴史の錨には反映しない（所有者の決定）。
-// そのことを知らせる文を作る。確定した後の形から数えるので、重なりの解決で元に戻った分は言わない。
+// 穴・飛び地の追加と削除は、より新しい年の歴史の錨には反映しない（所有者の決定）。そのことを
+// 知らせる文を作る。確定した後の形から数えるので、重なりの解決で元に戻った分は含めない。
 
 import { FEATURE_KIND, isDirectDomainLeaf, type LeafFeature } from '../../domain/feature';
 import { LONGITUDE_PERIOD, wholeTurnsOver } from '../../domain/geo/seam';
@@ -37,8 +37,8 @@ function sameRingIn(leaf: LeafFeature, ring: Ring): Ring | undefined {
 }
 
 /**
- * 輪の番号が、2 つの記録で続いているか。下位領域を合わせて 1 枚の面にした記録などでは、
- * 全部の番号が変わる。
+ * 輪の番号が、2 つの記録の間で引き継がれているか。下位領域を合わせて 1 枚の面にした記録などでは、
+ * すべての番号が変わる。
  */
 const ringIdsCarried = (a: LeafFeature, b: LeafFeature): boolean =>
   a.shape.rings.some((ring) => b.shape.rings.some((other) => other.id === ring.id));
@@ -114,8 +114,8 @@ function landRemains(root: DomainRoot, ring: Ring, sea: boolean, at: { readonly 
 
 /**
  * `at` で消した輪が、新しい年の形に残っているか。同じ輪があれば残っている。ただし直轄領の海は、
- * 国のほかの下位領域で埋まっていれば、残っているとしない。同じ輪が無くても、直轄領は土地で
- * 比べる。穴が 2 つに分かれた年などは、外周の番号だけが続くため。
+ * 国のほかの下位領域で埋まっていれば、残っているとしない。同じ輪が無くても、直轄領は土地で比べる。
+ * 穴が 2 つに分かれた年などは、外周の番号だけが引き継がれるため。
  */
 function remains(root: DomainRoot, ring: Ring, sea: boolean, at: { readonly before: DomainRoot; readonly time: TimePoint }, was: LeafFeature, leaf: LeafFeature, year: TimePoint): boolean {
   const same = sameRingIn(leaf, ring);

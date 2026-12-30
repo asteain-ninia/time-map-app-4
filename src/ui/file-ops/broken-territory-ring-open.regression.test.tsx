@@ -17,7 +17,7 @@ vi.mock('../state/store', async (load) =>
 );
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const mount = (p:DomainProject) => mountApp(latestStore, p);
-const brokenLabel = '壊れた領土リング';
+const brokenLabel = '壊れた領土の輪郭';
 const seamLabel = '共有頂点でつながっていない境界';
 
 function project(brokenRing: boolean, repair: boolean): DomainProject {

@@ -143,13 +143,13 @@ export interface KnifeToolControllerProps<S> {
     | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>, resume: () => void) => void)
     | undefined;
   /**
-   * 分割の途中かを伝える。真の間、ホストは全体のショートカットを止める。止めないと、
-   * Ctrl+Z が二重に効き、Delete が対象の地物を消す。
+   * 分割の途中かどうかを通知する。true の間、ホストは全体のショートカットを無効にする。
+   * 無効にしないと、Ctrl+Z が二重に効き、Delete が対象の地物を削除してしまう。
    */
   readonly onDrawingChange?: ((drawing: boolean, target?: FeatureId) => void) | undefined;
   /**
-   * 画面（引き継ぐ面の選択・確認）が開いた・閉じたことを伝える。`onDrawingChange` とは分ける。
-   * 線を引いているだけなら Ctrl+S を通してよいが、画面が出ている間は通さない。
+   * 画面（引き継ぐ面の選択・確認）が開いた・閉じたことを伝える。`onDrawingChange` とは分ける。線を
+   * 引いているだけなら Ctrl+S を通してよいが、画面が表示されている間は通さない。
    */
   readonly onModalChange?: ((open: boolean) => void) | undefined;
   /** 確定を少し遅らせ、先に「分割しています…」を出す。単体テストでは、すぐ動くものを渡す。 */
@@ -160,7 +160,7 @@ export interface KnifeToolControllerProps<S> {
   readonly onDraftLost?: DraftLostHandler | undefined;
   /** 一覧で別の地物を選んで下書きを片付けたあとに視点を合わせる口。 */
   readonly onFocusSelection?: (() => void) | undefined;
-  /** 選択を動かすと確認が要る下書きがあるかを伝える。確認の画面の間、地図を動かさないため。 */
+  /** 選択を変更すると確認が必要な下書きがあるかを伝える。確認画面が表示されている間、地図を動かさないため。 */
   readonly onDraftHeldChange?: ((held: boolean) => void) | undefined;
   /** Ctrl+Z で戻す点があるか。無い間は、ホストが全体の「元に戻す」を通す。 */
   readonly onUndoPointChange?: ((hasPoint: boolean) => void) | undefined;
@@ -169,7 +169,7 @@ export interface KnifeToolControllerProps<S> {
   /** 掴んでいた面がいまの年に居なくなり、手放したことを伝える口。 */
   readonly onTargetGone?: ((targetId: FeatureId) => void) | undefined;
   /**
-   * 名前と種別を、右サイドバーの「新規の姿」で入れてもらうための口。渡さないと入れる所が
+   * 名前と種別を右サイドバーの「新規の姿」で入力してもらうためのストア。渡さないと入力欄が
    * 無くなり、先へ進めない。
    */
   readonly addDraft?: AddDraftStore | undefined;
@@ -177,7 +177,7 @@ export interface KnifeToolControllerProps<S> {
   readonly style?: KnifeStyle | undefined;
 }
 
-/** 上位領域の候補。欄を出さないので、いつも空。毎回作ると、参照が変わって購読者へ通知が飛ぶ。 */
+/** 上位領域の候補。欄を表示しないので、常に空。毎回作ると、参照が変わって購読者へ通知が飛ぶ。 */
 const NO_PARENT_CANDIDATES: readonly ParentCandidate[] = [];
 
 /** 上位領域は元の面から引き継ぐので、選ばせない。 */
@@ -275,8 +275,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     liveActiveFeature,
   ]);
 
-  // 飛び地のある面と、外周が自分に接する面は、何度横切っても 2 つにしか分かれない。確定の前に言う。
-  // 判定は、分割と同じ `splitsIntoManyPieces` で行う。
+  // 飛び地のある面と、外周が自身に接する面は、何度横切っても 2 つにしか分かれない。そのことを
+  // 確定前に通知する。判定は分割と同じ `splitsIntoManyPieces` で行う。
   const targetIdForNotice = knifeState.phase === KNIFE_PHASE.Inactive || knifeState.phase === KNIFE_PHASE.SelectingTarget
     ? undefined : knifeState.targetId;
   const twoPiecesReason = useMemo((): string | null => {
@@ -356,8 +356,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     followGeoParams(geoParams);
   }, [followGeoParams, geoParams]);
 
-  // 対象の形が引けなくなったら（隠した・その年に無い）、対象を選ぶ段へ戻る。ツールは続ける。
-  // `resolveLeafShape` が無いときと、重なりの解決を待っている間は、何もしない。
+  // 対象の形が取得できなくなったら（非表示・その年に無い）、対象を選ぶ段階へ戻る。ツールは
+  // 継続する。`resolveLeafShape` が無いときと、重なりの解決を待っている間は、何もしない。
   const dropTarget = knife.dropTarget;
   const knifeFlow = knife.flow;
   const onTargetGone = props.onTargetGone;
@@ -388,7 +388,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const knifeGuard: DraftSwitchGuard = useDraftSwitchGuard({
     store,
     toolId: TOOL_ID.EditKnife,
-    // 2 点で確定できる。引き継ぐ面を選んでいる間と、名前を入れている間も、分けた形が無くなるので
+    // 2 点で確定できる。引き継ぐ面を選んでいる間と、名前を入力している間も、分けた形が無くなるので
     // 確認する。1 点で世界を一周する線も確定できる。
     asksOnToolSwitch:
       cutPoints >= 2 ||
@@ -535,8 +535,9 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         else knifeGuard.keep();
         return;
       }
-      // 名前を入れているとき。名前や種別を入れたか、引き継ぐ面か飛び地の行き先を変えていれば、
-      // 確認する。フォーカスのある欄だけを見ると、地図を押した後の Escape で、確認なしに消える。
+      // 名前を入力しているとき。名前や種別を入力したか、引き継ぐ面か飛び地の行き先を
+      // 変更していれば、確認する。フォーカスのある欄だけを見ると、地図を押した後の Escape で、
+      // 確認なしに消える。
       if (knife.flow === KNIFE_FLOW.EnteringProperties) {
         e.preventDefault();
         // 選んだ時点の印を見る。今の大小と比べ直すと、扁平率を変えただけで結果が変わる。
@@ -580,7 +581,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       return;
     },
     onOtherKey: (e) => {
-      // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
+      // ここから下は作図中の打鍵だけ。文字の欄の中は上の確認で既に抜けている。
       if (!drawingCut) return;
       // Enter は、点が足りなくても止める。止めないと、フォーカスの残ったツールのボタンが押され、
       // 線が消える。
@@ -618,7 +619,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     knife.targetId,
   );
 
-  // 戻す点が無いのは、点が 1 つも無い間だけ。引き継ぐ面を選んでいる間と、名前を入れている間は
+  // 戻す点が無いのは、点が 1 つも無い間だけ。引き継ぐ面を選んでいる間と、名前を入力している間は
   // 「ある」とする。
   const onUndoPointChange = props.onUndoPointChange;
   const knifeHasUndoPoint = !(
@@ -678,8 +679,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   useEffect(() => {
     if (!cutHoldsProperties) propertiesDirtyRef.current = false;
   }, [cutHoldsProperties]);
-  // 名前を入れる段の案内。線を延ばした先でも切れたことと、名前が何個の面に付くかを、先頭に出す。
-  // 右サイドバーに行を足すと、低いウィンドウで［保存］が押せなくなる。
+  // 名前を入力する段階の案内。線を延長した先でも切れたことと、名前が何個の面に付くかを、先頭に
+  // 表示する。右サイドバーに行を追加すると、低いウィンドウで［保存］が押せなくなる。
   const enteringResult =
     knife.state.phase === KNIFE_PHASE.EnteringProperties ? knife.state.result : undefined;
   const enteringPrefix = useMemo((): string => {
@@ -746,8 +747,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     onPropertiesDirtyChange,
   ]);
 
-  // モーダルは、引き継ぐ面を選ぶ画面と、確認の画面だけ。名前は右サイドバーで入れるので、
-  // モーダルではない。モーダルと伝えると、名前を入れている間に Ctrl+S が効かない。
+  // モーダルは、引き継ぐ面を選ぶ画面と確認画面だけ。名前は右サイドバーで入力するので、
+  // モーダルではない。モーダルと伝えると、名前を入力している間に Ctrl+S が効かなくなる。
   useReportModal(
     props.onModalChange,
     knife.flow === KNIFE_FLOW.ChoosingInheritor || knifeGuard.pending !== null,
@@ -810,8 +811,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     onMapCameraPointerCancel,
   } = useToolCameraPassthrough(mapCameraInput);
 
-  // オプションバーに、案内と［確定］［キャンセル］などを出す。［1 つ戻す］は、ボタンの列に
-  // 入らないので設定の側に置く。
+  // オプションバーに、案内と［確定］［キャンセル］などを表示する。［1 つ戻す］は、ボタンの列に
+  // 収まらないので設定側に置く。
   const rejected = knife.flow === KNIFE_FLOW.Rejected;
   const knifeCommit = useMemo(
     () =>
@@ -911,8 +912,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     ),
     [knifeUndoButton, offersCircling, knife.circleCutLine, drawingCut, knife.flow, onClearTarget],
   );
-  // 今のツールが分割のときだけ、オプションバーに入れる。`flow` は、ツールを外してから
-  // 1 回遅れて変わるので、それだけで見ると、次のツールの中身を上書きする。
+  // 現在のツールが分割のときだけ、オプションバーに表示する。`flow` はツールを外してから 1 回遅れて
+  // 変わるので、それだけで判定すると、次のツールの中身を上書きする。
   const knifeArmedHoldsBar = (knife.flow !== KNIFE_FLOW.Idle) && knifeGuard.armed;
   // 案内の文。断られた理由があれば、それを先に出す。
   //   - 確定の途中: 「分割しています…」
@@ -971,7 +972,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     extras: knifeExtras,
   });
 
-  // 対象の欄は、このツールが自分で入れる。まだ選んでいないのに、一覧で選んだ地物の名前が
+  // 対象の欄は、このツールが設定する。まだ選んでいないのに、一覧で選んだ地物の名前が
   // 出ないようにするため。
   const knifeStage = useMemo(() => {
     switch (knife.state.phase) {

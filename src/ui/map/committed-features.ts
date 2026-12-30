@@ -89,9 +89,9 @@ function buildAreas(
     return {
       style,
       label: feature ? labelOf(feature) : '',
-      // 選択と、「この地物の上下だけ見る」の強調には選択色を使う。
-      // 表示条件の強調（`verdict.emphasized`）には使わない。全部が選択色になると、
-      // どれを選んでいるか分からない。そちらは、ほかを薄くすることで表す。
+      // 選択と、「この地物の上下だけ見る」の強調には選択色を使う。表示条件の強調
+      // （`verdict.emphasized`）には使わない。全部が選択色になると、どれを選んでいるか
+      // 分からないため、表示条件の強調はほかを薄くすることで表す。
       selected: selected || shape.emphasized,
     };
   };

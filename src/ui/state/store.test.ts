@@ -1333,7 +1333,7 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
   it('道具を持ち替えても地物の選択は残る（B28 の解消）', () => {
     const store = makeStore(undefined, {
       // **鍵は開けておく**（増分 5b）。ストアの既定は「読むだけ」で、そのあいだは
-      // 道具を構えられない（K-6 の関門）。
+      // 道具を選べない（K-6 の編集可否の判定）。
       mode: EDIT_MODE.Edit,
       activeFeature: f('A'),
     });
@@ -2055,7 +2055,7 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
  * 何であれ等式が成り立つ）。ここが A5 の穴の隣にある落とし穴なので、2 つの節に
  * 展開して書く:
  *
- *   1. 読むだけなら、道具は必ず外れている（K-6 の関門の裏側 ―― 道具だけ入ると
+ *   1. 読むだけなら、道具は必ず外れている（K-6 の編集可否の判定の裏側 ―― 道具だけ入ると
  *      道具のコントローラが立ち上がって編集の入口が開く）。
  *   2. 読むだけでないなら、`mode` は道具から導いた値と一致する
  *      （面／線／点なら追加、それ以外なら編集）。
@@ -2178,17 +2178,17 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
   // -- 時刻 -----------------------------------------------------------------
   addTimeChangeGate: {
     group: 'invariant',
-    why: '時刻の変更を止める関門を足すだけ。道具・鍵には触らない。',
+    why: '時刻の変更を止める確認処理を足すだけ。道具・鍵には触らない。',
     run: (s) => s.getState().addTimeChangeGate(() => false)(),
   },
   runAfterDraftSettled: {
     group: 'invariant',
-    why: '渡された処理を、下書きの関門の後に走らせるだけ。自分では道具・鍵に触らない。',
+    why: '渡された処理を、下書きの確認の後に実行するだけ。自分では道具・鍵に触らない。',
     run: (s) => s.getState().runAfterDraftSettled(() => undefined),
   },
   addDraftGate: {
     group: 'invariant',
-    why: '下書きを聞く関門を足すだけ。道具・鍵には触らない。',
+    why: '下書きの確認処理を足すだけ。道具・鍵には触らない。',
     run: (s) => s.getState().addDraftGate(() => false)(),
   },
   setDraftConfirmOpen: {
@@ -2563,7 +2563,7 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
     }
   });
 
-  it('setActiveTool: 鍵が閉じている間は道具を構えさせない（K-6 の関門）', () => {
+  it('setActiveTool: 鍵が閉じている間は道具を選ばせない（K-6 の編集可否の判定）', () => {
     const store = makeStore(); // 既定は読むだけ
     store.getState().setActiveTool(TOOL_ID.AddArea);
     expect(store.getState().activeTool).toBeNull();
@@ -2838,7 +2838,7 @@ describe('setCurrentTime の続き（年を動かして、続きをする。B112
     expect(andThen).toHaveBeenCalledTimes(1);
   });
 
-  it('関門に止められたら走らず、関門へ渡る', () => {
+  it('確認処理で止められたら実行されず、確認処理へ渡る', () => {
     const store = makeStore();
     const andThen = vi.fn();
     const gate = vi.fn(() => true);
@@ -2850,8 +2850,8 @@ describe('setCurrentTime の続き（年を動かして、続きをする。B112
   });
 });
 
-describe('年を直接書く経路も関門へ知らせる（書き込みの出口の 1 か所。B112）', () => {
-  it('表示年の範囲の補正は止められず、関門へ補正として届く。setCurrentTime は補正として届かない', () => {
+describe('年を直接書く経路も確認処理へ知らせる（書き込みの出口の 1 か所。B112）', () => {
+  it('表示年の範囲の補正は止められず、確認処理へ補正として届く。setCurrentTime は補正として届かない', () => {
     const store = makeStore();
     store.getState().setProjectTimelineRangeYears(0, 2000);
     store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);

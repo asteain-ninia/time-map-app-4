@@ -48,8 +48,8 @@ import type {
 import { useCarriedWithTargets } from '../shell/useCarriedWithTargets';
 
 /**
- * すべての年で使っている id。確定する年の地物だけを避けると、ほかの年の地物と同じ
- * id を付けてしまう。
+ * すべての年で使っている id。確定する年の地物だけを避けると、ほかの年の地物と同じ id を
+ * 付けてしまう。
  */
 export type ResolveReservedIds = () => IdReservation;
 
@@ -68,8 +68,8 @@ export interface UseReparentToolOptions<S> {
   readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   readonly anchorTime: ResolveAnchorTime;
   /**
-   * いま見ている年と、確定した記録が変わると変わる値。`resolveFeatures` は関数なので、
-   * 中身が変わっても気づけない。
+   * いま見ている年と、確定した記録が変更されたときに更新される値。`resolveFeatures` は関数なので、
+   * 中身が変わっても変化を検知できない。
    */
   readonly liveRevision?: unknown;
   /** 確定する年の頂点。 */
@@ -348,8 +348,8 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     [flow, targetIds],
   );
 
-  // 確定の案を組み立てる。確定も、確定を試すのも、ここを通る。複数の対象は、1 つの案にまとめる。
-  // 1 件ずつにすると、新しい上位領域が対象の数だけでき、取り消しも分かれる。
+  // 確定の案を組み立てる。実際の確定も、確定の試行も、ここを通る。複数の対象は、1 つの
+  // 案にまとめる。1 件ずつにすると、新しい上位領域が対象の数だけでき、取り消しも分かれる。
   const prepareProposal = useCallback((
     targets: readonly FeatureId[],
     decision: ParentDecision,

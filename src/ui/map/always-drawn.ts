@@ -46,8 +46,8 @@ export interface SelectionPath {
   /** 表示条件で隠れていても塗って描くもの。選んだ地物だけ。 */
   readonly paintedWhenHidden: ReadonlySet<FeatureId>;
   /**
-   * いちばん上に重ねるもの。選んだ地物と、足したもの（{@link filled}・{@link outlined}）。
-   * 根が下。元の位置に描いている上位領域は入れない。
+   * 最前面に重ねて描画する対象。選択した地物と、追加したもの（{@link filled}・{@link outlined}）
+   * で、根が下になる。元の位置に描いている上位領域は含めない。
    */
   readonly raisedIds: ReadonlySet<FeatureId>;
   /**
@@ -143,9 +143,10 @@ function computeSelectionPath(
 }
 
 /**
- * 積むもの（{@link SelectionPath.raisedIds}）を描画列の末尾へ移す。順は集合の並び（根が
- * 下）に従う。元の並びは地物の並び順で、深さの順ではないので、そのまま積むと上位領域が選んだ
- * 地物を隠すことがある。移すものが無ければ同じ配列を返す（描画のキャッシュを外さない）。
+ * 前面に重ねる対象（{@link SelectionPath.raisedIds}）を描画リストの末尾へ移す。順序は集合の並び
+ * （根が下）に従う。元の並びは地物の並び順で深さの順ではないため、そのまま重ねると上位領域が
+ * 選択した地物を隠すことがある。移動対象が無ければ、描画キャッシュを無効化しないよう同じ配列を
+ * 返す。
  */
 export function raiseAlwaysDrawn<T>(
   drawn: readonly T[],

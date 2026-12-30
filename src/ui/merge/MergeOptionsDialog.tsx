@@ -81,18 +81,18 @@ export interface MergeOptionsDialogProps {
   /** 選んだ上位領域が、より新しい年に存在しなくなるときの予告。無ければ null。 */
   readonly parentAbsenceNotice?: (parentId: FeatureId) => string | null;
   /**
-   * 下位領域を全て失って消える上位領域と、また現れる年の予告。引数は、結果地物を下位領域に得る
-   * 既にある地物（`mergeGainingParentId`）。
+   * 下位領域を全て失って消える上位領域と、再び現れる年の予告。引数は、結果地物を下位領域として得る
+   * 既存の地物（`mergeGainingParentId`）。
    */
   readonly emptiedNotice?: (gainingParentId: FeatureId | undefined) => readonly string[];
   /**
-   * 結果地物を得る既にある地物が末端地物なら、確定が作り替える直轄領の見込み。作り替えないなら
+   * 結果地物を得る既存の地物が末端地物なら、確定時に作り替える直轄領の見込み。作り替えないなら
    * null。
    */
   readonly directDomainPreview?: (gainingParentId: FeatureId) => DirectDomainPreview | null;
   /**
-   * 結合できないと分かっているときの文。あれば［結合を実行］を押せなくし、確定した後のことを言う
-   * 文と直轄領の名前の欄は出さない。
+   * 結合できないと分かっているときの文。あれば［結合を実行］を押せなくし、確定後の説明文と直轄領の
+   * 名前の欄は表示しない。
    */
   readonly refusal?: string | undefined;
   /** 結果地物が引き継ぐ変化の行（`mergeLaterNotice`）。空なら欄ごと出さない。 */
@@ -113,8 +113,8 @@ export interface MergeOptionsDialogProps {
 }
 
 /**
- * ダイアログを開いたときの選択。持ち越した選択が、いまの候補に無い地物を指していたら、
- * 初めの値に戻す。
+ * ダイアログを開いたときの選択。持ち越した選択が、いまの候補に無い地物を指していたら、初期値に
+ * 戻す。
  */
 function initialChoicesOf(
   carried: MergeCarriedChoice | null,
@@ -173,8 +173,8 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const refusal = props.refusal;
   const inheritedLines = props.inheritedLines ?? [];
   const laterAnchorLines = props.laterAnchorLines ?? [];
-  // 消える地物が合体した年で終わることを言う文。下の 2 つの欄のうち、後ろに出るほうに
-  // 1 度だけ付ける。
+  // 消える地物が合体した年で終わることを示す文。下の 2 つの欄のうち、後ろに出るほうに 1 度だけ
+  // 付ける。
   const laterEnding = (
     <p className="merge-options-dialog__hint" data-testid="merge-later-anchors-ending">
       {MERGE_OPTIONS_STRINGS.laterAnchorsEnding(monthDayLabel(props.at))}
@@ -228,7 +228,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
       : null;
 
   // 上位領域をたどる計算なので、結果地物を得る地物が変わったときだけやり直す。新しい上位領域の
-  // 名前を打つたびには行わない。
+  // 名前を入力するたびには行わない。
   const gainingParentId = mergeGainingParentId(parentDecision);
   const emptiedNotice = props.emptiedNotice;
   const emptiedLines = useMemo<readonly string[]>(

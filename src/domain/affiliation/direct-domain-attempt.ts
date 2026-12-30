@@ -47,8 +47,8 @@ export interface DirectDomainRefusal {
 export type DirectDomainAttempt = Exclude<DirectDomainForLeafResult, { readonly kind: 'unresolved' }> | DirectDomainRefusal;
 
 /**
- * `forest` で下位領域を持つ末端地物 `leaf` の直轄領を作る。`operation` は断りの文に入れる操作の
- * 名前、`nameOverride` は直轄領に付ける名前。
+ * `forest` で下位領域を持つ末端地物 `leaf` の直轄領を作る。`operation` は拒否メッセージに入れる
+ * 操作の名前、`nameOverride` は直轄領に付ける名前。
  */
 export function attemptDirectDomain(
   leaf: LeafFeature,
@@ -71,8 +71,8 @@ export function attemptDirectDomain(
   if (stage === 'world-circling') return refuse('world-circling', MSG_AFFILIATION_WORLD_CIRCLING);
   if (stage === 'long-edge') return refuse('long-edge', MSG_AFFILIATION_LONG_EDGE);
   // 面の頂点が別の面の辺の途中に乗っていると、目盛りへ丸めた頂点が辺から外れ、残りの面積が
-  // 合わなくなる。そのときは、原因と直し方を文にする。元の形を求められないなど、これが原因でない
-  // 段階では言わない。断りの種類は変えない。
+  // 合わなくなる。そのときは、原因と直し方をメッセージにする。元の形を求められないなど、これが
+  // 原因でない段階では出さない。拒否の種類は変えない。
   const contact = stageMayComeFromMidEdge(stage) ? findMidEdgeContact(leaf, forest, childIds, store) : undefined;
   const message = (fallback: string): string =>
     contact === undefined

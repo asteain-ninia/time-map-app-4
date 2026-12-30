@@ -79,8 +79,8 @@ export interface AffiliationProposal {
   /** 次の id-generator 状態 (新規地物採番後)。呼び出し側が引き継ぐ。 */
   readonly idState: IdGeneratorState;
   /**
-   * 利用者が付けた直轄領の名前。空欄なら無い。確定が、確定の年からの新しい直轄領に使う。
-   * より新しい年にだけ直轄領ができるときも渡す。空欄と、既定の名前と同じ名前を入れたときを
+   * 利用者が付けた直轄領の名前。空欄なら未指定。確定時に、確定の年からの新しい直轄領に使う。より
+   * 新しい年にだけ直轄領ができるときも渡す。空欄と、既定の名前と同じ名前を入力したときを
    * 区別するために、直轄領の名前とは別に持つ。
    */
   readonly directDomainNameOverride?: string;
@@ -108,8 +108,8 @@ export type ProposalResult =
   | AffiliationRejected;
 
 /**
- * 移す地物が 1 つも残らなかったときの断り。もう新しい上位領域の下にあるものがあれば、
- * その名前を言う。
+ * 移す地物が 1 つも残らなかったときの拒否メッセージ。すでに新しい上位領域の下にあるものがあれば、
+ * その名前を表示する。
  */
 function rejectNothingMoved(
   features: readonly Feature[],
@@ -118,7 +118,7 @@ function rejectNothingMoved(
   decision: ParentDecision,
 ): AffiliationRejected {
   // 名前を引く地物は、どれも `features` に入っている。移さない地物はその年の地物から選んだもので、
-  // 上位領域は、その年に効く所属が指すもの。
+  // 上位領域は、その年に有効な所属が指すもの。
   const nameOf = (id: FeatureId): string => {
     const feature = features.find((f) => f.id === id);
     return feature === undefined ? '' : featureDisplayName(feature);
@@ -213,8 +213,8 @@ function realizeDecision(
           );
         }
         // 面積を持たない点情報・線情報は、上位領域になれない。`existing` は
-        // {@link isLegalNewParent} が断るが、`create` の上に置くときはそこを通らないので、
-        // ここでも断る。
+        // {@link isLegalNewParent} が拒否するが、`create` の上に置くときはそこを通らないので、
+        // ここでも拒否する。
         if (
           existingParent.kind === FEATURE_KIND.Point ||
           existingParent.kind === FEATURE_KIND.Line
@@ -305,9 +305,9 @@ export function buildAffiliationProposal(
 }
 
 /**
- * 移す地物の全部に、同じ上位領域を当てた案を作る。`create` の集約地物は 1 度だけ作り、
- * 全部をその下に置く（連邦化など）。移さない地物は {@link planMovedTargets} が外し、
- * 1 つも残らなければ、理由を付けて断る。
+ * 移す地物の全部に、同じ上位領域を適用した案を作る。`create` の集約地物は 1 度だけ作り、全部をその
+ * 下に置く（連邦化など）。移さない地物は {@link planMovedTargets} が外し、1 つも残らなければ理由を
+ * 付けて拒否する。
  */
 export function buildAffiliationProposalForTargets(
   features: readonly Feature[],
@@ -356,9 +356,9 @@ export function buildAffiliationProposalForTargets(
     }
   }
 
-  // 所属を書き換える。利用者が選んだ所属なので `withChosenParentId` を使う。
-  // 最上位なら印（`topLevelByUser`）を付け、上位領域を選んだなら外す。より新しい記録への引き継ぎ
-  // （`parent-carry.ts`）が、この印を見る。
+  // 所属を書き換える。利用者が選んだ所属なので `withChosenParentId` を使う。最上位なら印
+  // （`topLevelByUser`）を付け、上位領域を選んだなら外す。より新しい記録への引き継ぎ
+  // （`parent-carry.ts`）は、この印を参照する。
   const reparented = withCreated.map((f) =>
     isAreaFeature(f) && movedIds.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
   );
@@ -366,9 +366,9 @@ export function buildAffiliationProposalForTargets(
   // 下位領域を全て失った集約地物は、ここでは消さない。どの年にも存在しなくなったものは、
   // 確定の最後に消す（`dropVacatedAggregates`）。
 
-  // 形を持つ末端地物が下位領域を得たら、元の形から下位領域を引いた残りを直轄領にして、
-  // 下位領域に足す。作らないと、残りの土地が黙って消える。{@link validateHierarchy} は元の形と
-  // 比べないので、気付けない。
+  // 形を持つ末端地物が下位領域を得たら、元の形から下位領域を引いた残りを直轄領にして、下位領域に
+  // 足す。作らないと、残りの土地が気づかれないまま消える。{@link validateHierarchy} は元の形と
+  // 比べないので、これを検出できない。
   const dd = generateDirectDomains(reparented, realized.idState, options);
   if (dd.status === 'rejected') return dd.rejection;
 
@@ -383,12 +383,12 @@ export function buildAffiliationProposalForTargets(
   const presentInSomeYear = new Set<FeatureId>();
   for (const f of features) if (f.parentId !== undefined && !byId.has(f.parentId)) presentInSomeYear.add(f.parentId);
   const validationStore = validationVertexStore(options.vertexStore, dd.newVertices);
-  // 直轄領のために作った、上位領域と下位領域の辺の交点は、確定で下位領域の辺にも入れる。
-  // 検査も入れた形で行う。入れないと、丸めた交点と下位領域の辺がわずかに重なり、
-  // 和を作れないことがある。
+  // 直轄領のために作った、上位領域と下位領域の辺の交点は、確定時に下位領域の辺にも入れる。検査も
+  // 交点を入れた形で行う。入れないと、丸めた交点と下位領域の辺がわずかに重なり、和を
+  // 作れないことがある。
   const crossings = dd.newVertices.filter((v) => !options.vertexStore.byId.has(v.id));
-  // 調べるのは、その年に存在する地物だけ。下位領域を全て失った集約地物を渡すと、
-  // 下位領域が無いという理由で断られる。
+  // 調べるのは、その年に存在する地物だけ。下位領域を全て失った集約地物を渡すと、下位領域が
+  // 無いという理由で拒否される。
   const standing = standingInSlice(promoted.features);
   const inSlice =
     withCrossingsOnEdges(standing, crossings, validationStore);
@@ -413,8 +413,8 @@ export function buildAffiliationProposalForTargets(
     return reject('hierarchy', message, validation.violations);
   }
 
-  // 知らせる地物。移したものと、下位領域を得て集約地物になったもの。新しく作ったものは
-  // `createdIds` に入る。
+  // 知らせる地物。移したものと、下位領域を得て集約地物になったもの。新しく作ったものは `createdIds`
+  // に入る。
   const survivedTouched = new Set<FeatureId>(movedIds);
   for (const id of promoted.promotedIds) survivedTouched.add(id);
 
@@ -490,8 +490,8 @@ function generateDirectDomains(
     const childIds = directChildIds(forest, f.id);
     if (childIds.length === 0) continue; // 子なし末端は変換されない。
     if (f.kind !== FEATURE_KIND.Leaf) {
-      // 点情報・線情報が下位領域を持つ形は、前の検査で断るので、ここには来ない。
-      // 壊れた入力のときは、例外を投げずに断る。
+      // 点情報・線情報が下位領域を持つ形は、前の検査で拒否するので、ここには来ない。壊れた
+      // 入力のときは、例外を投げずに拒否する。
       return {
         status: 'rejected',
         rejection: reject('internal', MSG_AFFILIATION_INTERNAL, {

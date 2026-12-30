@@ -1,5 +1,5 @@
 // 状態行の「元に戻せます」に出す言葉。取り消した後では対象の名前を引けないことがあるので、
-// 確定のときにコマンドごとに覚える。名前は、すべての確定が通る 1 か所で結果の `touched`から引く
+// 確定のときにコマンドごとに記録する。名前は、すべての確定が通る 1 か所で結果の `touched` から引く
 // （経路ごとに渡すと、渡し忘れた経路だけ名前が出なくなる）。
 
 import type { Command, History } from '../../domain/command/index';
@@ -39,7 +39,7 @@ export function soleTouchedFeatureName(
   const [namedId, name] = [...found.entries()][0]!;
   if (name === null) return null;
   if (touched.size > 1) {
-    // 編集した地物が、確定の前後どちらの断面にも居ないことがある。ほかにも id があるときだけ
+    // 編集した地物が、確定の前後どちらの状態にも存在しないことがある。ほかにも id があるときだけ
     // 確かめる。
     const others = new Set([...touched].filter((id) => id !== namedId));
     if (before.histories.some((history) => hasOtherTouchedFeature(history, others))) return null;
@@ -51,7 +51,7 @@ export function soleTouchedFeatureName(
   return name;
 }
 
-/** 歴史ごとの地物の id の使い回し。歴史は書き換えずに作り直すので、参照が同じなら中身も同じ。 */
+/** 歴史ごとの地物の id のキャッシュ。歴史は書き換えずに作り直すので、参照が同じなら中身も同じ。 */
 const featureIdsByHistory = new WeakMap<FeatureHistory, ReadonlySet<FeatureId>>();
 
 function featureIdsOf(history: FeatureHistory): ReadonlySet<FeatureId> {

@@ -36,8 +36,8 @@ function keylessRowsAfter(commandId: string): readonly ShortcutRow[] {
 }
 
 /**
- * メニューの順に並べ、同じ表示になるキーは 1 つだけ出す。拡大は US 配列と JIS 配列のために
- * 4 通り登録してあるが、どれも「+」と出る。
+ * メニューの順に並べ、同じ表示になるキーは 1 つだけ表示する。拡大は US 配列と JIS 配列のために 4
+ * 通り登録してあるが、どれも「+」と表示される。
  */
 export function shortcutRows(platform: Platform): readonly ShortcutRow[] {
   const keysById = new Map<string, { readonly label: string; readonly keys: Set<string> }>();

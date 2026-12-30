@@ -85,8 +85,8 @@ export interface FeatureLedgerProps<S> {
     actions?: readonly OptionBarAction[],
   ) => void;
   /**
-   * 成功したことを状態行へ出す先。`onRefusal(null)` は状態行の古い断りを消さないので、やり直して
-   * 成功したらこちらで上書きする。
+   * 成功時のメッセージを状態行に出すためのコールバック。`onRefusal(null)` は状態行の古い断りを
+   * 消さないので、やり直して成功したらこちらで上書きする。
    */
   readonly onResult?: (message: string) => void;
   /** 絞り込み欄へフォーカスを移す要求（Ctrl+F）を受け取る口。 */
@@ -613,8 +613,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   const rowCount = isHistory ? historyRows.rows.length : built.rows.length;
 
   /**
-   * 表示中の全部に印を付ける／外す。絞り込み中は一致した地物だけが対象で、道筋として残る親や、
-   * 選択のために残る行は含めない。
+   * 表示中の全部に印を付ける／外す。絞り込み中は一致した地物だけが対象で、絞り込みに一致した地物の
+   * 親として残る行や、選択のために残る行は含めない。
    */
   // ボタンの可否と、実際に印を付け外しする母集合を一致させる。
   const visibleMarkIds = useMemo(
@@ -821,8 +821,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     ledger.tree,
   ]);
 
-  // 行を窓へ入れるのは選択が変わったときだけ。行を組み直すたびに入れると、離れた行の
-  // 👁を押しただけで一覧が選択行へ跳ぶ。
+  // 選択行を表示範囲に入れるのは選択が変わったときだけ。行を組み直すたびに入れると、離れた行の👁を
+  // 押しただけで一覧が選択行へスクロールする。
   const revealedForRef = useRef<FeatureId | null>(null);
   useEffect(() => {
     // 通史は別の行の集合なので、戻ってきたら入れ直す（印を落とす）。
@@ -909,8 +909,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     },
   );
 
-  // 入力途中の内容を、文書を入れ替える前の確認へ入れる。値が変わるたびに同一性を作り直すので、
-  // 確認の後に打ち直すと確認は使い回せない。
+  // 入力途中の内容を、文書を入れ替える前の確認対象に含める。値が変わるたびに新しいオブジェクトを
+  // 作るので、確認の後に打ち直すと確認結果を使い回せない。
   const ledgerDraft = useMemo(
     () =>
       editing !== null && editing.value !== editing.initialValue
@@ -949,7 +949,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
 
   /**
    * 年・編集ロック・ツールが変わったか、対象の行が無くなったら、下書きを捨てて理由を出す。
-   * 窓の外へ出ただけの行は数えない。1 行の入力なので確認ダイアログは出さない。
+   * 表示範囲の外へ出ただけの行は数えない。1 行の入力なので確認ダイアログは出さない。
    */
   useEffect(() => {
     if (editing === null) return;
@@ -992,16 +992,16 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     },
   );
 
-  // フォーカスは行でなくスクロールの器に置き、いまの行は `aria-activedescendant` で伝える。
-  // 仮想スクロールでは、窓の外の行が DOM に無い。
+  // フォーカスは行でなくスクロールコンテナに置き、いまの行は `aria-activedescendant` で伝える。仮想
+  // スクロールでは、表示範囲の外の行が DOM に無い。
   const moveTo = useLatestHandler(
     (index: number): void => {
       const row = built.rows[index];
       if (row === undefined) return;
       const list = scrollerRef.current;
       list?.focus();
-      // 選択行が窓の外でも、Home・End や矢印で同じ行へ移れるようにする。違う行なら、選択が確定して
-      // 行が並び直してから送る。
+      // 選択行が表示範囲の外でも、Home・End や矢印で同じ行へ移れるようにする。違う行なら、選択が
+      // 確定して行が並び直してから送る。
       if (list !== null && row.featureId === activeFeature) {
         list.scrollTop = scrollTopForRow(index, list.scrollTop, list.clientHeight);
       }
@@ -1400,7 +1400,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                     }}
                     onBlurAwayEdit={(next) => {
                       // メニューバーや確認ダイアログへフォーカスが移っただけでは捨てない。捨てると、
-                      // ファイルを開く確認が入力途中の内容を数えられない。
+                      // ファイルを開く確認で入力途中の内容を含められない。
                       if (draftStatus?.isHeld()) return;
                       if (
                         next instanceof Element &&

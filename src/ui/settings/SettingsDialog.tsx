@@ -99,8 +99,8 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   const { store, onClose, canEdit, onRequestBasemapReplace, backupPort, draftStatus } = props;
   const dialog = useSettingsDialog(store, canEdit);
   const backup = useBackupSettings(backupPort);
-  // 世代を減らす確認の間と、書き込みを待つ間は、画面を操作させず、閉じさせない。その間に入れた
-  // 値が、閉じるときに黙って消えるため。
+  // 世代を減らす確認の間と、書き込みを待つ間は、画面を操作させず、閉じさせない。その間に入力した
+  // 値が、閉じるときに通知なく消えるため。
   const locked = backup.pendingShrink !== null || backup.writing;
   const [tab, setTab] = useState<SettingsTab>(SETTINGS_TAB.Project);
 
@@ -166,15 +166,15 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
         return;
       }
     }
-    // 「保存とバックアップ」で変えて［適用］していない値も、［保存］で書く。範囲の外なら、
-    // そのタブを開いて理由を出し、何も書かない。
+    // 「保存とバックアップ」で変更して［適用］していない値も、［保存］で書き込む。範囲の外なら、
+    // そのタブを開いて理由を表示し、何も書き込まない。
     if (backup.dirty && backup.validate().length > 0) {
       setTab(SETTINGS_TAB.Backup);
       void backup.apply();
       return;
     }
-    // 描きかけを捨てることになるなら、確定の前に聞く。後では戻せない。［設定に戻る］なら、
-    // 描きかけも設定の入力も残る。`approval` があるときは、もう答えてある。
+    // 描きかけを捨てることになるなら、確定の前に確認する。後では戻せない。［設定に戻る］なら、
+    // 描きかけも設定の入力も残る。`approval` があるときは、すでに確認済み。
     if (canEdit && approval === undefined && !discardDrawing) {
       if (!dialog.validateBeforeConsent()) return;
       if (props.drawingLostBySaving?.(dialog.projectDraft) === true) {
@@ -196,7 +196,8 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
       return;
     }
     if (backup.dirty) {
-      // 書き込みの結果を待ってから閉じる。世代が消えるなら確認を、書けなければ理由を出して残る。
+      // 書き込みの結果を待ってから閉じる。世代が消えるなら確認を表示し、書き込めなければ理由を
+      // 表示して閉じずに残る。
       const outcome = await backup.apply();
       if (outcome === 'closed') return;
       if (outcome === 'needs-confirm') {

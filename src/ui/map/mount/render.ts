@@ -146,8 +146,8 @@ export function createMountRender(options: MountRenderOptions): MountRender {
       const s = store.getState();
       // 閲覧のみのときは、ハンドルを出さない（編集できない）。
       if (s.mode === EDIT_MODE.View) return [];
-      // 頂点を扱うツールだけが、印を出す。［動かす］は印を出さないが、引いている間の輪郭はここで
-      // 描く。
+      // 頂点を扱うツールだけが、ハンドルを表示する。［動かす］は表示しないが、ドラッグ中の
+      // 輪郭はここで描く。
       if (!toolShowsVertexHandles(s.activeTool)) {
         return buildFeatureMovePreviewPrimitives(
           s.domain,
@@ -160,8 +160,8 @@ export function createMountRender(options: MountRenderOptions): MountRender {
           s.appSettings.vertexMarkerCap,
         );
       }
-      // 引いている間は、動いている位置に描く。選んでいない地物の頂点を引いているときは、
-      // その地物も描く。数が上限を超えたら、印を出さない。
+      // ドラッグ中は、動いている位置に描く。選んでいない地物の頂点をドラッグしているときは、その
+      // 地物も描く。数が上限を超えたら、ハンドルを表示しない。
       return buildActiveFeatureHandlePrimitives(
         s.domain,
         s.currentTime,

@@ -319,7 +319,7 @@ function carveDirectDomains(
   let changed = false;
   const histories: FeatureHistory[] = [];
   /**
-   * 直轄領ごとの、削りで採番した頂点と、削った結果どこからも引かなくなった頂点。どちらも、
+   * 直轄領ごとの、削りで採番した頂点と、削った結果どこからも参照されなくなった頂点。どちらも、
    * 新しい面の辺の途中に乗るものは、後で新しい面にも足す（`shareDirectDomainCrossings`）。
    */
   const mintedOf = new Map<FeatureId, readonly Vertex[]>();
@@ -402,7 +402,7 @@ function carveDirectDomains(
     domains.reduce((project, ddId) => shareCornersOnBorder(project, ddId, childId, calendar), from);
   if (!changed) return { root: shareCorners(root), minted: [] };
   // 削りで採番した頂点を、新しい面の辺にも足す（`materializeDirectDomainOverTime` と同じ）。
-  // 直轄領が引かなくなった頂点のうち、兄弟の下位領域がまだ引いていて、新しい面の辺の途中に
+  // 直轄領が参照しなくなった頂点のうち、兄弟の下位領域がまだ参照していて、新しい面の辺の途中に
   // 乗るものも足す。
   let carved: DomainProject = { ...root, histories };
   for (const [ddId, minted] of mintedOf) {
@@ -415,10 +415,10 @@ function carveDirectDomains(
 }
 
 /**
- * `parentId` が、どこかの年で、形を持ったまま下位領域を持つ末端地物で残っているか。確定した後に
- * 「整えられなかった」と出すかを決める（`ui/add-settle-note.ts`）。描いた年だけを見ると、
- * より新しい年に末端地物へ戻る錨を見落とす。調べる年は、親の錨の始まりと、親を上位領域にする
- * 地物の錨の始まり。
+ * `parentId` が、どこかの年で、形を持ったまま下位領域を持つ末端地物のまま残っているか。確定した後に
+ * 「整えられなかった」と表示するかを決める（`ui/add-settle-note.ts`）。描いた年だけを見ると、より
+ * 新しい年に末端地物へ戻る錨を見落とす。調べる年は、親の錨が始まる年と、親を上位領域にする地物の
+ * 錨が始まる年。
  */
 export function parentLeftLeafWithChildren(root: DomainProject, parentId: FeatureId, calendar: Calendar): boolean {
   return leafWithChildrenTimes(root, parentId, calendar).length > 0;
@@ -564,7 +564,7 @@ function refuseParentExpansion(
 }
 
 /**
- * 面 `childId` を足した後の後始末（ファイルの頭の手順 1〜3）。`at` は足した年。点・線と、
+ * 面 `childId` を足した後の後始末（ファイルの先頭の手順 1〜3）。`at` は足した年。点・線と、
  * 上位領域の無い面では何もしない。
  */
 export function settleParentAfterAdd(
@@ -641,8 +641,8 @@ function carveAndMaterialize(
   at: TimePoint,
   calendar: Calendar,
 ): DomainProject {
-  // 手順 2。全部覆われた年の直轄領の記録は、ここで無くなる。手順 3 がその改名を見失わず、
-  // 番号も使い回さないように、削る前の系列と番号を取っておく。
+  // 手順 2。全部覆われた年の直轄領の記録は、ここで無くなる。手順 3 でその改名を追跡でき、番号も使い
+  // 回さないように、削る前の系列と番号を保持しておく。
   const historiesBefore = root.histories;
   const idsBefore = collectRawIds(root);
   const carved = carveDirectDomains(root, parentId, childId, calendar);

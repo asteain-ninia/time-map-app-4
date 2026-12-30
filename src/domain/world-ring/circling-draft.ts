@@ -105,7 +105,7 @@ export const oppositeSide = (side: PoleSide): PoleSide =>
 
 /**
  * 3 点以上で一周した輪の最初の点から `reachDeg` 度以内を押したら、最初の点を、最後の点から
- * 短いほうでつながる周回で返す。輪を閉じる操作なので、点は足さない。
+ * 近いほうの周回に合わせて返す。輪を閉じる操作なので、点は追加しない。
  */
 export function firstPointWithin(
   points: readonly WorldCoordinate[],

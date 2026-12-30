@@ -40,8 +40,8 @@ export function buildApi(): TimeMapApi {
     loadDropped: (droppedPath: string): Promise<LoadResponse> =>
       ipcRenderer.invoke(IPC_CHANNEL.LoadDropped, droppedPath) as Promise<LoadResponse>,
     pathForDroppedFile: (file: File): string => webUtils.getPathForFile(file),
-    // 読み込みを終えた画面が、印を送り返す。読めただけでは保存先を変えない。変えると、修復をやめた
-    // ファイルを次の Ctrl+S が上書きする。
+    // 読み込みを終えた画面からトークンを送り返す。読めただけでは保存先を変えない。変えると、
+    // 修復をやめたファイルが次の Ctrl+S で上書きされる。
     commitLoadedPath: (token: string): Promise<boolean> =>
       ipcRenderer.invoke(IPC_CHANNEL.CommitLoadedPath, token) as Promise<boolean>,
     // 背景地図の画像を選ばせて読む。画面が受け取るのは、バイト列か、だめだった理由だけ。
@@ -58,8 +58,9 @@ export function buildApi(): TimeMapApi {
         ipcRenderer.removeListener(IPC_CHANNEL.AutoSaveTick, wrapped);
       };
     },
-    // 閉じる問い合わせを受け、画面の確認を行い、同じ id で答える。確認が失敗しても、必ず
-    // `false`（閉じない）で答える。答えないと、メインプロセスは待ち続け、× が効かなくなる。
+    // ウィンドウを閉じる要求を受け取り、画面の確認を行って、同じ id で結果を返す。確認が
+    // 失敗しても、必ず `false`（閉じない）を返す。返さないと、メインプロセスが待ち続け、× ボタンが
+    // 効かなくなる。
     onCloseRequest: (runGuard: () => Promise<boolean>): Unsubscribe => {
       // 前の購読があれば、先に外す。
       if (closeRequestListener !== null) {

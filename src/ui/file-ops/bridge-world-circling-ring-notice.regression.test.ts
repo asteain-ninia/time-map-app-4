@@ -76,7 +76,7 @@ it.each(['menu', 'drop', 'backup'] as const)('%s: 反映のあとに 1 回、地
   expect(reportWorldCirclingRings).toHaveBeenCalledWith([{ featureName: '南極大陸', at: timePointYear(1900) }]);
 });
 
-it('壊れた領土リングとは別々に数えて知らせる', async () => {
+it('壊れた領土の輪郭とは別々に数えて知らせる', async () => {
   const { host, reportWorldCirclingRings, reportBrokenTerritoryRings } = setup([
     entry('A', '南極大陸', 1900, CIRCLING),
     entry('B', '折り返し', 1000, FOLD),
@@ -98,9 +98,9 @@ it('一周する輪が無いか、一周と記録されていれば知らせな�
 it('知らせの文は、件数と、地物の名前と年を言う。4 件目からは件数にまとめる', () => {
   const shape = (name: string, year: string) => REPAIR_STRINGS.worldCirclingRingShape(name, year);
   expect(REPAIR_STRINGS.worldCirclingRings([shape('南極大陸', '1900年')])).toBe(
-    '世界を一周する領土リング 1 件をそのまま残しました（「南極大陸」の1900年の形）。塗りと面積を正しく表示できないため、面のツールで描き直してください。極を含む面は、地図の端まで下ろさずに、世界を一周する輪郭のまま描けます。',
+    '世界を一周する領土の輪郭 1 件をそのまま残しました（「南極大陸」の1900年の形）。塗りと面積を正しく表示できないため、面のツールで描き直してください。極を含む面は、地図の端まで下ろさずに、世界を一周する輪郭のまま描けます。',
   );
   expect(REPAIR_STRINGS.worldCirclingRings([shape('甲', '1年'), shape('乙', '2年'), shape('', '3年'), shape('丁', '4年'), shape('戊', '5年')])).toBe(
-    '世界を一周する領土リング 5 件をそのまま残しました（「甲」の1年の形、「乙」の2年の形、名前のない地物の3年の形、ほか 2 件）。塗りと面積を正しく表示できないため、面のツールで描き直してください。極を含む面は、地図の端まで下ろさずに、世界を一周する輪郭のまま描けます。',
+    '世界を一周する領土の輪郭 5 件をそのまま残しました（「甲」の1年の形、「乙」の2年の形、名前のない地物の3年の形、ほか 2 件）。塗りと面積を正しく表示できないため、面のツールで描き直してください。極を含む面は、地図の端まで下ろさずに、世界を一周する輪郭のまま描けます。',
   );
 });

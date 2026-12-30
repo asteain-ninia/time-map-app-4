@@ -176,7 +176,7 @@ export function syntheticNestChildName(index: number): string {
 export interface SyntheticNestedOptions {
   /**
    * 集約地物を下位領域ごとこの年から始め、`years[0]` からそれまでは、下位領域を持ったままの
-   * 末端地物にする。画面の編集では作れない形で、保存の前の確認の画面を開く E2E のために使う。
+   * 末端地物にする。画面の編集では作れない形で、保存前の確認画面を開く E2E のために使う。
    */
   readonly leafParentFrom?: number;
 }

@@ -31,8 +31,8 @@ const KEEP_SEARCH_STEPS = 32;
 const NO_PINS: ReadonlyMap<FeatureId, string> = new Map();
 
 /**
- * 年が変わってから隣になる面を避けるために、いまの隣を避けるのに必要な段から、何段先の派生色まで
- * 使うか。大きくすると、色の数が増え続ける。
+ * 別の年になって隣接する面と同じ色にならないよう、現在の隣接面を避けるのに必要な段から、さらに
+ * 何段先の派生色まで使うか。大きくすると、色の数が増え続ける。
  */
 const PERIOD_EXTRA_STEPS = 1;
 
@@ -40,7 +40,7 @@ const PERIOD_EXTRA_STEPS = 1;
 const NO_PERIOD_NEIGHBORS: ReadonlyMap<FeatureId, readonly PeriodNeighbor[]> = new Map();
 
 /**
- * 色を書き込む歴史の錨から次の歴史の錨までの間に、隣になる面の記録。いまの隣と違い、
+ * 色を書き込む歴史の錨から次の歴史の錨までの間に、隣接する面の記録。現在の隣接面と違い、
  * 避けきれなければ同じ色を許す。
  */
 export interface PeriodNeighbor {
@@ -110,8 +110,8 @@ export function computeColorPlan(
   periodNeighborsOf?: (undecided: ReadonlySet<FeatureId>) => ReadonlyMap<FeatureId, readonly PeriodNeighbor[]>,
 ): ColorPlan {
   const plan = new Map<FeatureId, FeatureColorPlan>();
-  // 色の書き方をそろえるのは、色ごとに 1 回だけにする。面ごとに繰り返すと、5,000 面で
-  // 10 ミリ秒を超える。
+  // 色の書き方をそろえるのは、色ごとに 1 回だけにする。面ごとに繰り返すと、5,000 面で 10 ミリ秒を
+  // 超える。
   const canonicalCache = new Map<string, string>();
   const canonical = (color: string): string => {
     const hit = canonicalCache.get(color);
@@ -139,7 +139,8 @@ export function computeColorPlan(
   };
   // もう決まった面の塗り。番号が違っても色が同じことがあるので、色で持つ。
   const chosenCanonical = new Map<FeatureId, string>();
-  // 新しい面が先に空いた色を取って、保てたはずの色を押し出さないよう、保てる面を先に決める。
+  // 新しい面が先に空いた色を取って、維持できたはずの色が使えなくならないよう、色を維持できる面を
+  // 先に決める。
   if (keepFillById.size > 0) {
     let keepIndexByFill: Map<string, number> | undefined;
     for (const id of graph.nodes) {
@@ -220,7 +221,7 @@ export function computeColorPlan(
 }
 
 /**
- * 年が変わってから隣になる面の色ごとに、同じ色で隣り合う長さを求める。比べる色が無ければ
+ * 別の年になって隣接する面の色ごとに、同じ色で隣接する期間の長さを求める。比べる色が無ければ
  * `undefined`。
  */
 function clashCosts(

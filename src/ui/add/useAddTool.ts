@@ -204,8 +204,8 @@ export interface UseAddToolState {
 }
 
 /**
- * 点を打つ所へ戻るときに持ち越す入力。もう一度確定したら入れ直す。描いている形を捨てたら、
- * 一緒に捨てる。
+ * 点を打つ段階へ戻るときに持ち越す入力。もう一度確定したら再設定する。描いている形を破棄したら、
+ * 一緒に破棄する。
  */
 export interface AddCarriedFields extends TypedFields {
   /** 保存のときに選ばれていた上位領域（選んでいなければ未選択のまま）。 */
@@ -239,8 +239,8 @@ export interface UseAddToolActions {
   /** グリッドへの吸着を切り替える。 */
   toggleGridSnap(on: boolean): void;
   /**
-   * 上位領域を選ぶ。`byUser` は、利用者が選んだか。点を打つ所へ戻るときに持ち越すのは、
-   * 利用者が選んだものだけ。形を直すと、既定は変わることがある。
+   * 上位領域を選ぶ。`byUser` は、利用者が選んだかどうかを示す。点を打つ段階へ戻るときに持ち
+   * 越すのは、利用者が選んだものだけ。形を修正すると、既定値は変わることがある。
    */
   chooseParent(parent: ParentSelection, byUser?: boolean): void;
   /** 候補が変わったときに、選んだ上位領域がまだ使えるかを確かめ、使えなければ外す。 */
@@ -252,7 +252,7 @@ export interface UseAddToolActions {
   /** ツールが切り替わったので、すべて捨てる。 */
   resetForSwitch(): void;
   /**
-   * 保存が重なりで止まったか断られたときに、点を打つ所へ戻る。置いた点は残し、入力は
+   * 保存が重なりで中断されたか拒否されたときに、点を打つ作業へ戻る。置いた点は残し、入力内容は
    * {@link UseAddToolState.carriedFields} に持ち越す。
    */
   resumeDrawing(): void;
@@ -295,18 +295,19 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   const timeRef = useRef(currentTime);
   timeRef.current = currentTime;
   /**
-   * いまの文を、カーソルを動かしても残すか。場所についての案内は古くなるので消し、確定を断った
-   * 理由は残す。
+   * 現在のメッセージを、カーソルを動かしても残すかどうか。位置に関する案内は古くなるので消し、
+   * 確定を拒否した理由は残す。
    */
   const [messageSticky, setMessageSticky] = useState(false);
   // いまの文が、断りではなく、面の中に描いているという案内か。
   const [hoverIsGuide, setHoverIsGuide] = useState(false);
 
-  // 点を置けるかは、状態の更新関数の外で決める。React は更新関数を 2 回呼ぶことがあるので、
-  // 中で文を出すことはできない。
+  // 点を置けるかどうかは、状態の更新関数の外で判定する。React は更新関数を 2 回呼ぶことがあるため、
+  // 更新関数の中でメッセージを表示できない。
   const sessionRef = useRef<AddSession | null>(null);
   sessionRef.current = session;
-  // 予告は次のフレームまで遅れて届く。確定した後に届いた予告を捨てるため、いまの段階を ref で読む。
+  // 予告は次のフレームまで遅れて届く。確定後に届いた予告を破棄するため、現在の段階を ref で
+  // 参照する。
   const phaseRef = useRef<AddPhase>(phase);
   phaseRef.current = phase;
 
@@ -660,8 +661,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     phaseRef.current = ADD_PHASE.Drawing;
     setDraft(null);
     setCarriedFields(pausedFieldsRef.current);
-    // 上位領域の選択は、描いている形からは外す。形を直すと既定が変わることがあり、残すと、
-    // 欄に出ているのと違う上位領域で保存してしまう。
+    // 上位領域の選択は、描いている形から外す。形を修正すると既定値が変わることがあり、
+    // 残したままにすると、欄に表示されているものとは異なる上位領域で保存してしまう。
     parentChosenByUserRef.current = false;
     setSession((current) => (current === null ? current : setParentSelection(current, PARENT_UNSET)));
     // 断られた理由は、直す手がかりになるので残す。
@@ -740,8 +741,8 @@ function rejectionToMessage(rejection: ShapeRejection): string {
 }
 
 /**
- * カーソルが面の内側にあるときの文。中に下位領域を描いているならその案内、そうでなければ断りの
- * 文。
+ * カーソルが面の内側にあるときのメッセージ。その中に下位領域を描いているならその案内を、
+ * そうでなければ拒否のメッセージを返す。
  */
 function hoverName(hit: AddTerminalHit, nesting: boolean): string {
   const where = hit.where ?? (hit.name === null || hit.name === '' ? null : ADD_TEXT.quotedName(hit.name));

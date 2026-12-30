@@ -36,8 +36,8 @@ export interface MenuPosition {
   readonly y: number;
 }
 
-// 組み立ての入力。選択は加工していない値のまま受け取り、地物の種類と共有の判定は、渡された関数に
-// 尋ねる。
+// 組み立ての入力。選択は加工していない値のまま受け取り、地物の種類と共有の判定は、渡された関数で
+// 行う。
 
 export interface ComposeInput {
   readonly activeFeature: FeatureId | null;
@@ -49,9 +49,9 @@ export interface ComposeInput {
   readonly featureKindLookup: FeatureKindLookup;
   readonly sharedLookup: SharedVertexLookup;
   /**
-   * 地物ごとの強調の集合。「強調」と「強調を解除」のどちらを出すかを決める。項目が書き換えるのと
-   * 同じ集合なので、名前と起きることが一致する。押せるかどうかは
-   * {@link ComposeInput.axisEmphasisLookup} が決める。
+   * 地物ごとの強調の集合。「強調」と「強調を解除」のどちらを表示するかを決める。項目が書き
+   * 換えるのと同じ集合なので、項目の名前と動作が一致する。有効・無効は
+   * {@link ComposeInput.axisEmphasisLookup} で決める。
    */
   readonly emphasizedFeatureIds: ReadonlySet<FeatureId>;
   /**
@@ -74,8 +74,9 @@ export interface ComposeInput {
   readonly monthDay?: string | undefined;
   readonly endHereRefusal?: typeof DISABLE_REASON.EndHereAtRunStart | typeof DISABLE_REASON.EndHereNoSurvivingPeriod | null | undefined;
   /**
-   * 印を付けてある地物。「対象に加える」と「対象から外す」のどちらを出すか、まとめて変える項目を
-   * 出すか、結合を押せるか（押した地物を含む 2 件以上）を決める。省略すると空として扱う。
+   * 印を付けてある地物。「対象に加える」と「対象から外す」のどちらを表示するか、まとめて変更する
+   * 項目を表示するか、結合を有効にするか（押した地物を含む 2 件以上）を決める。省略すると空として
+   * 扱う。
    */
   readonly markedFeatureIds?: ReadonlySet<FeatureId> | undefined;
 }
@@ -151,8 +152,8 @@ export function resolveMenuTarget(input: ComposeInput): MenuTarget {
     return { kind: MENU_TARGET_KIND.None };
   }
 
-  // 所有者が 1 つに定まれば、地物全体の項目も出せる。種類はここで引いて対象に持たせ、実行の側で引き
-  // 直さない。
+  // 所有者が 1 つに定まれば、地物全体の項目も表示できる。種類はここで取得して対象に持たせ、
+  // 実行側では取得し直さない。
   const ctx = input.vertexContext;
   const ownerFeatureId = ctx.kind === CONTEXT_KIND.Single ? ctx.ownerFeatureId : null;
   const ownerFeatureKind =
@@ -181,8 +182,8 @@ export interface ContextMenuModel {
   /** {@link ComposeInput.monthDay}。押せない理由の文が使う。 */
   readonly monthDay?: string;
   /**
-   * 組み立てたときに印が付いていた地物。開いた後に印が変わっても、項目は出したときと同じ
-   * 地物に対して働く。{@link composeContextMenu} は必ず入れる。
+   * 組み立てたときに印が付いていた地物。メニューを開いた後に印が変わっても、項目は表示したときと
+   * 同じ地物に対して動作する。{@link composeContextMenu} は必ず設定する。
    */
   readonly markedFeatureIds?: ReadonlySet<FeatureId> | undefined;
 }
@@ -199,9 +200,9 @@ function sharedVerticesIn(
 }
 
 /**
- * 結合の項目。結合は印の付いた地物をそのまま対象にするので、押した地物を含む
- * 2 件以上に印があるときだけ押せる。押した地物に印が無いときに押せると、その地物を含まない結合が
- * 始まる。
+ * 結合の項目。結合は印の付いた地物をそのまま対象にするので、押した地物を含む 2 件以上に
+ * 印があるときだけ有効にする。押した地物に印が無いときに有効にすると、その地物を含まない結合が
+ * 始まってしまう。
  */
 function mergeItemFor(
   featureId: FeatureId, marked: ReadonlySet<FeatureId>, lookup: FeatureKindLookup,
@@ -244,8 +245,8 @@ function areaFeatureItems(
 }
 
 /**
- * 削除の項目。頂点を選んでいれば「頂点を削除」、いなければ地物全体の削除。削除のコマンドの動きに
- * 合わせる。頂点を選んでいるときに地物の削除を出すと、地物を丸ごと失う。
+ * 削除の項目。頂点を選んでいれば「頂点を削除」、選んでいなければ地物全体の削除にする。削除
+ * コマンドの動作に合わせる。頂点を選んでいるときに地物の削除を表示すると、地物を丸ごと失う。
  */
 function deleteItemFor(hasVertexSelection: boolean): ContextMenuItem {
   return hasVertexSelection
@@ -254,8 +255,8 @@ function deleteItemFor(hasVertexSelection: boolean): ContextMenuItem {
 }
 
 /**
- * 「この年に歴史の錨を作成」の項目。もう歴史の錨がある年では、隠さずに理由つきで無効にする。
- * 隠すと、なぜ出ないのかが分からない。
+ * 「この年に歴史の錨を作成」の項目。既に歴史の錨がある年では、隠さずに理由つきで無効にする。
+ * 隠すと、なぜ表示されないのかが分からない。
  */
 function createAnchorHereItem(hasAnchorAtCurrentTime: boolean | undefined): ContextMenuItem {
   return hasAnchorAtCurrentTime === true
@@ -265,7 +266,7 @@ function createAnchorHereItem(hasAnchorAtCurrentTime: boolean | undefined): Cont
 
 /**
  * 非表示・強調の対象になる地物。対象が 1 つに定まらなければ null。`dispatchMenuItem` の
- * `featureTargetOf` と条件をそろえ、出した項目が必ず働くようにする。
+ * `featureTargetOf` と条件をそろえ、表示した項目が必ず動作するようにする。
  */
 function displayControlFeatureId(target: MenuTarget): FeatureId | null {
   switch (target.kind) {
@@ -318,8 +319,8 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
         break;
       }
       case MENU_TARGET_KIND.VertexOnly: {
-        // 所有者が 1 つに定まらない頂点の選択には、編集の項目を出さない。共有解除も、どの地物から
-        // 切り離すかが決まらないので出さない。
+        // 所有者が 1 つに定まらない頂点の選択には、編集の項目を表示しない。共有解除も、どの地物から
+        // 切り離すかが決まらないので表示しない。
         if (target.ownerFeatureId !== null && target.ownerFeatureKind !== null) {
           items.push(enabledItem(MENU_ITEM_KIND.DeleteVertex));
           items.push(enabledItem(MENU_ITEM_KIND.EditProperties));
@@ -341,8 +342,8 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
     }
   }
 
-  // 非表示と強調。編集できなくても出す。強調と強調の解除は、地物ごとの集合にいま入っているかで
-  // 片方だけを出し、軸で強調されていれば無効にする。
+  // 非表示と強調。編集できなくても表示する。強調と強調の解除は、地物ごとの集合にいま入っているかで
+  // 片方だけを表示し、軸で強調されていれば無効にする。
   const displayTargetId = displayControlFeatureId(target);
 
   // 印は、まとめて編集する相手を集めるものなので、編集できないときは出さない。

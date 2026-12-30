@@ -136,8 +136,8 @@ export interface ReparentToolControllerProps<S> {
   /** 確定を遅らせる口（{@link useDeferredCommit}）。テストでは、すぐに確定するものを渡す。 */
   readonly commitScheduler?: CommitScheduler | undefined;
   /**
-   * 右サイドバーか右クリックから、1 件の地物を対象にする頼み。`nonce` が変わるたびに受ける。
-   * choice が null ならツールを選ぶだけで、ほかはその選択肢でダイアログを開く。
+   * 右サイドバーか右クリックから、1 件の地物を対象にする要求。`nonce` が変わるたびに受け付ける。
+   * choice が null ならツールを選ぶだけで、それ以外は指定された選択肢でダイアログを開く。
    */
   readonly openOptionsRequest?:
     | { readonly nonce: number; readonly choice: ReparentChoice | null; readonly featureId: FeatureId }
@@ -272,8 +272,8 @@ export function ReparentToolController<S>(
     // ツールが切り替わったときだけ動かす。
   }, [isReparentActive]);
 
-  // ツールが自分で選んだものがある間だけ、ショートカットを止めてもらう。一覧のチェックから来た
-  // 対象だけのときは止めない。止めると、Escape を誰も受けなくなる。
+  // ツール内で選んだ対象がある間だけ、ショートカットを無効にする。一覧のチェックから来た
+  // 対象だけのときは無効にしない。無効にすると、Escape キーをどこも受け付けなくなる。
   const holdsOwnDraft =
     reparent.targetSource !== REPARENT_TARGET_SOURCE.Marked || reparent.newParentId !== null;
   useReportDrawing(
@@ -310,8 +310,8 @@ export function ReparentToolController<S>(
     }
     if (markedIds === undefined) return;
     if (markedKeySeenFromSingleRef.current === markedKey) return;
-    // チェックが変わったら、覚えた組み合わせを捨てる。残すと、同じ組み合わせに戻ったときに引き
-    // 継がれない。
+    // チェックが変わったら、記憶していた組み合わせを破棄する。残すと、同じ組み合わせに戻ったときに
+    // 引き継がれない。
     markedKeySeenFromSingleRef.current = null;
     const displayed = new Map(displayedFeatures(resolveFeatures()).map((f) => [f.id, f] as const));
     const hasMovable = markedIds.some((id) => {
@@ -498,9 +498,9 @@ export function ReparentToolController<S>(
     ],
   });
 
-  // 対象と移動先を、別の色で強調する。形は id から作るので、表示の深さが変わって描かれなくなった
-  // 地物も分かる。対象が無い間は、年が動いても描き直さない。描く先をほかのツールと
-  // 共有しているので、消してしまう。
+  // 対象と移動先を、別の色で強調表示する。図形は id から作るため、表示の深さが変わって
+  // 描画されなくなった地物も分かる。対象が無い間は、年が変わっても再描画しない。描画先をほかの
+  // ツールと共有しており、再描画するとその表示を消してしまうため。
   const highlightRevision = reparent.targetIds.length === 0 ? null : liveRevision;
   useEffect(() => {
     const targetShapes =

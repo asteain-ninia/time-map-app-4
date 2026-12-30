@@ -91,8 +91,8 @@ describe('CommandRegistry — 断ったことを伝える（A5）', () => {
   });
 });
 
-describe('CommandRegistry — 実行の直前の関門（読み込みの間の編集を断る。B120）', () => {
-  it('関門が真なら実行せず、取り外せば実行する', () => {
+describe('CommandRegistry — 実行直前の検査（読み込みの間の編集を断る。B120）', () => {
+  it('検査が真なら実行せず、取り外せば実行する', () => {
     const registry = new CommandRegistry();
     const run = vi.fn();
     registry.register(COMMAND_ID.EditDelete, { run });
@@ -104,7 +104,7 @@ describe('CommandRegistry — 実行の直前の関門（読み込みの間の�
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it('関門が偽のコマンドは普通に走る', () => {
+  it('検査が偽のコマンドは普通に実行される', () => {
     const registry = new CommandRegistry();
     const run = vi.fn();
     registry.register(COMMAND_ID.EditUndo, { run });

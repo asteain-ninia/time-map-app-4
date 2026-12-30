@@ -62,7 +62,7 @@ export function verifySampleBytes(bytes: Uint8Array, built: DomainProject | unde
   const topology = checkSampleTopology(project);
   const image = checkBaseMapImageBytes(loaded.baseMapImage);
   const basemap = !image.ok
-    ? `画像が関門を通らない（${image.reason}）`
+    ? `画像が読み込み時の検査に通らない（${image.reason}）`
     : project.baseMap.source !== REPLACED_BASEMAP_SOURCE
       ? `参照が ${project.baseMap.source}（プリセットの出界図が映る）`
       : 'ok';

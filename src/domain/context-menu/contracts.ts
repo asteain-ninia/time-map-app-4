@@ -1,5 +1,6 @@
-// 右クリックメニューと、既存の操作（共有解除・分割・所属の変更・結合・削除・プロパティ編集）の間の
-// 型。メニューは「どの操作をどの地物に」だけを渡し、検証・確定・履歴は各操作に任せる。
+// 右クリックメニューと、既存の操作（共有解除・分割・所属の変更・結合・削除・プロパティ編集）
+// をつなぐ型。メニューはどの操作をどの地物に対して行うかだけを渡し、検証・確定・履歴は各操作に
+// 任せる。
 
 import type { FeatureId, VertexId } from '../ids';
 import { FEATURE_KIND, type FeatureKind } from '../feature';
@@ -35,11 +36,11 @@ export const FLOW_KIND = {
   ChangeAffiliation: 'changeAffiliation',
   /** 結合。末端地物にも集約地物にも出す。 */
   Merge: 'merge',
-  /** 地物の非表示。表示だけの操作で、プロジェクトも履歴も変えないので、編集できないときも出す。 */
+  /** 地物の非表示。表示だけの操作で、プロジェクトも履歴も変えないので、編集できないときも表示する。 */
   HideFeature: 'hideFeature',
   /**
-   * 地物の強調と、その解除。どちらにするかは `emphasized` が持つ。表示だけの操作で、
-   * 編集できないときも出す。
+   * 地物の強調と、その解除。どちらにするかは `emphasized` で指定する。表示だけの操作で、
+   * 編集できないときも表示する。
    */
   SetFeatureEmphasis: 'setFeatureEmphasis',
   /** 印を付ける・外す。どちらにするかは `marked` が持つ。プロジェクトは変えない。 */
@@ -74,7 +75,7 @@ export type DispatchIntent =
       readonly vertexIds: ReadonlySet<VertexId>;
       /**
        * 頂点を切り離す地物。この地物には同じ座標の新しい頂点を渡し、ほかの地物は元の頂点を使い
-       * 続ける。メニューは所有者が 1 つに定まるときだけ項目を出す。`null` なら何もしない。
+       * 続ける。メニューは所有者が 1 つに定まるときだけ項目を表示する。`null` なら何もしない。
        */
       readonly ownerFeatureId: FeatureId | null;
     }

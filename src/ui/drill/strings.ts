@@ -8,7 +8,7 @@ export const DRILL_STRINGS = {
   /** 1〜2 点置いた後の案内。`n` は足りない数。 */
   guideDrawRegionMore: (n: number): string => `あと ${String(n)} 点で確定できます。`,
   /** 確定できる点数になった後の案内。角括弧の中は `confirmRegion` と同じ名前。 */
-  guideDrawRegionReady: '頂点を追加するか、［穴あけを確定］か Enter キーで確定します。',
+  guideDrawRegionReady: '頂点を追加するか、［穴あけを確定］または Enter キーで確定します。',
   /** 名前を入れている。 */
   guideEnterProperties: '作成する新しい地物のプロパティを入力してください。',
   confirmRegion: '穴あけを確定',
@@ -23,7 +23,7 @@ export const DRILL_STRINGS = {
     '穴あけを確定するまで地図の地物は操作できません。右サイドバーで名前を入力し、［保存］を押してください。',
   conflictPaused: '重なりの解決待ちです。',
   /** 集約地物を押したとき。 */
-  notLeaf: '集約地物には穴をあけられません。末端地物を選択してください。',
+  notLeaf: '集約地物のため、穴をあけられません。末端地物を選択してください。',
   /** 途中で対象が無くなったとき（年を動かした・消した）。 */
   targetGone: '対象の面が見つかりませんでした。',
   /** 対象の欄の頭に出す段階。「1/3」だけだと「3 件中 1 件」と読めるので、「手順」を付ける。 */

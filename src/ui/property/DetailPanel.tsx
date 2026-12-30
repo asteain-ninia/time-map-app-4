@@ -1,5 +1,5 @@
-// 地物の詳細パネル 1 枚。作業メモを含む全部の項目を、読み取り専用で出す。動かす・手前に
-// 出す・閉じるは {@link DraggablePanel} が受け持つ。
+// 地物の詳細パネル。作業メモを含むすべての項目を読み取り専用で表示する。移動・前面への表示・閉じる
+// 操作は {@link DraggablePanel} が担当する。
 
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { pointIconOf, pointSizeOf } from '../../domain/point-appearance';

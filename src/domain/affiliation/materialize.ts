@@ -41,9 +41,9 @@ interface Occurrence {
 }
 
 /**
- * 作った系列での、歴史の錨の終わり。元の系列では、次の歴史の錨（この地物の載っていないもの）の
- * 開始で地物が消えていることがある。元の終わりをそのまま写すと、存在しない年まで続くので、
- * 次の写しがより新しい年に始まるなら、実際に終わる年を書く。続いているなら、元の終わりを使う。
+ * 作成した系列での、歴史の錨の終了年。元の系列では、次の歴史の錨（この地物が載っていないもの）の
+ * 開始年で地物が消えていることがある。元の終了年をそのまま写すと存在しない年まで続くため、次の
+ * 写しがより新しい年に始まるなら、実際に終了する年を書く。続いているなら、元の終了年を使う。
  */
 function endOfCopy(hit: Occurrence, next: Occurrence | undefined, calendar: Calendar): TimePoint | null {
   const eff = hit.effectiveEnd;
@@ -143,9 +143,9 @@ export function materializeOwnSeries(
 
   if (created.length === 0) return { histories, materializedIds: [] };
 
-  // 作った系列は、元の系列のすぐ後ろに置く。同じ id の頂点は後の系列が勝ち、修復では同じ古さなら
-  // 先のものを正とするので、並びに意味がある。末尾へ足すと勝ち負けが入れ替わり、取り出しただけで
-  // 見える形が変わる。修復で隠れた重なりがまた現れ、いつまでも直し終わらない。
+  // 作成した系列は、元の系列のすぐ後ろに置く。同じ id の頂点は後ろの系列が優先され、修復では同じ
+  // 古さなら先のものを正とするので、並び順に意味がある。末尾へ足すと優先順位が入れ替わり、取り
+  // 出しただけで見える形が変わる。修復で隠れた重なりが再び現れ、いつまでも直し終わらない。
   const createdAfter = new Map<number, FeatureHistory[]>();
   created.forEach((history, i) => {
     const at = placeAfter[i] ?? histories.length - 1;

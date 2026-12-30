@@ -33,14 +33,13 @@ export interface ExtractedTmap {
 }
 
 /**
- * 大きさの上限。巨大なファイルや、小さく見せて中身が巨大な ZIP を開いたときに、
- * アプリが止まらないようにする。ふつうのプロジェクト（実データで数十 MB）には当たらない。
+ * ファイルサイズの上限。巨大なファイルや、小さく見せて中身が巨大な ZIP を開いたときに、アプリが
+ * 止まらないようにする。通常のプロジェクト（実データで数十 MB）では達しない。
  */
 export const MAX_TMAP_BYTES = 1024 * 1024 * 1024; // 1 GiB。コンテナと stat の上限。
 export const MAX_TMAP_ENTRY_BYTES = 512 * 1024 * 1024; // 512 MiB。1 エントリあたりの展開後の上限。
 /**
- * 全部のファイルの、展開した後の合計の上限。1 つずつは上限の中でも、合計でメモリが
- * 足りなくなることがある。
+ * 全ファイルを展開した後の合計サイズの上限。個別では上限内でも、合計でメモリが不足することがある。
  */
 export const MAX_TMAP_TOTAL_BYTES = 1024 * 1024 * 1024; // 1 GiB。展開後の合計の上限。
 
@@ -142,7 +141,7 @@ function packZip(entries: readonly TmapEntry[], deflated: readonly Uint8Array[])
 }
 
 /**
- * `.gimoza` のバイト列を作る。同じ入力なら同じ結果になる。圧縮が終わるまで止まるので、
+ * `.gimoza` のバイト列を作成する。同じ入力なら同じ結果になる。圧縮が終わるまで処理が止まるため、
  * アプリの保存では {@link buildTmapAsync} を使う。
  */
 export function buildTmap(contents: TmapContents): Uint8Array {

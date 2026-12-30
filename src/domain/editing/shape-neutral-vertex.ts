@@ -209,9 +209,9 @@ export interface EdgeHolderOptions {
 /** {@link insertSeamsIntoFeature} の選び方。 */
 export interface SeamInsertOptions extends EdgeHolderOptions {
   /**
-   * 見つけた辺の両端から、その辺へ入れる頂点を選び直す。省けば `seams` の全部。
-   * 空を返した輪・線には入れない。より新しい錨では端が動いていることがあるので、その錨の辺に乗る
-   * 切り口だけを選ぶのに使う。
+   * 見つけた辺の両端から、その辺へ入れる頂点を選び直す。省略すると `seams` のすべて。空を返した輪・
+   * 線には入れない。より新しい歴史の錨では端が動いていることがあるので、その錨の辺に乗る切り
+   * 口だけを選ぶのに使う。
    */
   readonly pick?: (edgeStart: VertexId, edgeEnd: VertexId) => readonly SeamInsertion[];
 }
@@ -307,8 +307,8 @@ export function insertSeamsIntoFeature(
 }
 
 /**
- * 錨 1 つの記録の、`takes` が選ぶ地物に {@link insertSeamsIntoFeature} を当てる。頂点は、
- * 表に同じ番号が無いときだけ足す。1 つも入らなければ同じ値を返す。
+ * 錨 1 つの記録の、`takes` が選ぶ地物に {@link insertSeamsIntoFeature} を適用する。頂点は、表に同じ
+ * 番号が無いときだけ足す。1 つも入らなければ同じ値を返す。
  */
 export function insertSeamsIntoSnapshot(
   snap: AnchorSnapshot,
@@ -378,7 +378,7 @@ interface AnchorRef {
   readonly end: TimePoint | null;
 }
 
-/** 候補から、断られた錨と効く年が重なるものを外す。外した錨と重なるものも、無くなるまで外す。 */
+/** 候補から、断られた錨と有効な年が重なるものを外す。外した錨と重なるものも、無くなるまで外す。 */
 function withoutOverlapping(
   candidates: readonly AnchorRef[],
   refused: readonly AnchorRef[],
@@ -491,13 +491,13 @@ export const NOT_APPLIED = {
   /** T の時点で辺の両端の体がどの錨にも無い（確かめられない）。 */
   Unverifiable: 'unverifiable',
   /**
-   * より古い年へ入れると、その年に新しい重なりができる。呼び出し側は、操作した年に錨を立てて
-   * 書く。
+   * より古い年へ入れると、その年に新しい重なりができる。呼び出し側は、操作した年に錨を作って
+   * 記録する。
    */
   EarlierOverlap: 'earlierOverlap',
   /**
-   * より古い年へ入れると、その年に新しい T 字ができる（同じ境を別の番号の頂点で持つ隣が居る）。
-   * 呼び出し側は、操作した年に錨を立てて書く。
+   * より古い年へ入れると、その年に新しい T 字ができる（同じ境を別の番号の頂点で持つ隣がある）。呼び
+   * 出し側は、操作した年に錨を作って記録する。
    */
   EarlierTJunction: 'earlierTJunction',
 } as const;
@@ -509,8 +509,8 @@ export interface ShapeNeutralResult {
   readonly applied: boolean;
   readonly notApplied: NotApplied;
   /**
-   * `tJunction` なら、操作した年に効く錨のどれかに、入れられなかった頂点がある。
-   * データ整合性チェックが、辺の途中に乗る頂点（T 字）として見つける。
+   * `tJunction` なら、操作した年に有効な錨のどれかに、入れられなかった頂点がある。データ整合性
+   * チェックが、辺の途中に乗る頂点（T 字）として検出する。
    */
   readonly leftover: Leftover;
 }
@@ -598,8 +598,8 @@ export function insertCollinearVertex(
   if (!vertices.every((v) => liesMidWay(v.coordinate, ends.a, ends.b, edgeFrom(at).way))) return notApplied(NOT_APPLIED.OffEdge);
   const insertedIds: ReadonlySet<VertexId> = new Set(vertices.map((v) => v.id));
 
-  // 錨の中の、辺 a–b に当たる辺。何度も引くので、記録と端の組ごとに覚えておく。開始の違う錨が同じ
-  // 記録を持つことがある。
+  // 錨の中の、辺 a–b に当たる辺。何度も参照するので、記録と端の組ごとに保持しておく。開始が異なる
+  // 錨が同じ記録を持つことがある。
   const heldMemo = new WeakMap<AnchorSnapshot, Map<CollinearEdge, readonly HeldEdge[]>>();
   const heldEdges = (snap: AnchorSnapshot, start: TimePoint): readonly HeldEdge[] => {
     const here = edgeFrom(start);
@@ -926,8 +926,8 @@ function insertIntoDividedEdges(
 ): readonly FeatureHistory[] {
   const entries = histories.flatMap(({ series }) => series.entries.map(({ anchor, start }) => ({ snap: anchor.snapshot, start })));
   const endpoints = ends.map((coordinate) => ({ coordinate }));
-  // 半周以上の辺 a–b は、端までの短いほうの線が反対回りになるので、分かれた辺の両端が
-  // a–b の上にあるかで見る。
+  // 半周以上の辺 a–b は、端までの短いほうの線が反対回りになるので、分かれた辺の両端が a–b の
+  // 上にあるかで見る。
   const liesAlong = (vertex: Vertex, p: Vertex, q: Vertex, way: EdgeWay | undefined): boolean =>
     way?.long === true
       ? [p, q].every(({ coordinate }) =>
@@ -1154,8 +1154,8 @@ function earlierYearsBreak(
 }
 
 /**
- * 入れた錨が効く年に、新しい重なりか T 字ができるか。`spanOf` が区間を返す錨だけを、
- * その期間の終わりまで（`until` が先ならそこまで）調べる。`spanOf` の `old` は、入れる前の錨。
+ * 入れた錨が有効な年に、新しい重なりか T 字ができるか。`spanOf` が区間を返す錨だけを、その期間の
+ * 終わりまで（`until` が先ならそこまで）調べる。`spanOf` の `old` は、入れる前の錨。
  */
 function breaksWithin(
   before: readonly FeatureHistory[],
@@ -1276,9 +1276,9 @@ export interface VertexRename {
 export interface RenameResult {
   readonly histories: readonly FeatureHistory[];
   /**
-   * 全部の年へ当てた組（`from` → 付け替える前に `from` を引いていた錨の期間。開始の順）。
-   * 吸着の記録を、同じ年の範囲で書き換えるのに使う（`renameInSnapMarks`）。ここに無い組は、
-   * 何も書いていない。呼び出し側は、操作した年に錨を立てて書く。
+   * 全部の年へ当てた組（`from` → 付け替える前に `from` を参照していた歴史の錨の期間。開始の順）。
+   * 吸着の記録を、同じ年の範囲で書き換えるのに使う（`renameInSnapMarks`）。ここに無い組は、何も
+   * 書いていない。呼び出し側は、操作した年に歴史の錨を立てて記録する。
    */
   readonly spans: ReadonlyMap<VertexId, readonly RenamedSpan[]>;
 }
@@ -1470,8 +1470,8 @@ export function roleInRing(ring: Ring, v: VertexId, store: VertexStore): RingRol
     const a = getVertex(store, ids[(i + n - 1) % n]!)?.coordinate;
     const b = getVertex(store, ids[(i + 1) % n]!)?.coordinate;
     if (p === undefined || a === undefined || b === undefined) return 'corner';
-    // 外した後に 2 点以下になる一周の輪では、両隣を結ぶ辺が半周以上になりうるので、今の
-    // 2 本の辺の向きで決める。
+    // 外した後に 2 点以下になる一周の輪では、両隣を結ぶ辺が半周以上になりうるので、現在の 2 本の
+    // 辺の向きで決める。
     const steps = ring.circlingSide !== undefined && n <= 3 ? ringEdgeSteps(ids, true, store) : undefined;
     const way = steps === undefined ? undefined : wayOfStep(steps[(i + n - 1) % n]! + steps[i]!);
     if (!liesMidWay(p, a, b, way)) return 'corner';
@@ -1482,9 +1482,9 @@ export function roleInRing(ring: Ring, v: VertexId, store: VertexStore): RingRol
 
 
 /**
- * 一直線上の頂点を、外せる錨からまとめて外す。`takes` が選ばない地物も、その頂点を引くなら、
- * 外さない理由に数える。点・線、角、より新しい年に別の点へ動いた錨と、それらに年が重なる錨は
- * 残す。
+ * 一直線上の頂点を、外せる歴史の錨からまとめて外す。`takes` が選ばない地物も、その頂点を
+ * 参照するなら、外さない理由に含める。点・線、角、より新しい年に別の点へ動いた歴史の錨と、それらに
+ * 年が重なる歴史の錨は残す。
  */
 export function dropCollinearVertex(
   histories: readonly FeatureHistory[],
@@ -1546,9 +1546,9 @@ export function dropCollinearVertex(
 }
 
 /**
- * 輪から、一直線上の頂点 `id` を外す。含まれていなければ同じ輪、外せなければ undefined。
- * 同じ頂点を 2 度引く輪は、ここでは外さない（利用者による削除 `shared-vertex-delete.ts` では、
- * 全部の所で途中なら外す）。
+ * 輪から、一直線上の頂点 `id` を外す。含まれていなければ同じ輪、外せなければ undefined。同じ頂点を
+ * 2 度参照する輪は、ここでは外さない（利用者による削除 `shared-vertex-delete.ts` では、すべての
+ * 箇所で途中にあるなら外す）。
  */
 function ringWithoutCollinearVertex(ring: Ring, id: VertexId, store: VertexStore): Ring | undefined {
   const ids = ring.vertexIds;
@@ -1608,8 +1608,8 @@ export function rewriteScopeOf(
 }
 
 /**
- * `feature` の頂点のうち `other` が引かないものと、その両隣の座標を `region` に足す。
- * 全部が両隣を結ぶ線にちょうど乗る（形が全く変わらない）なら真。
+ * `feature` の頂点のうち `other` が参照しないものと、その両隣の座標を `region` に追加する。全部が
+ * 両隣を結ぶ線にちょうど乗る（形が全く変わらない）なら真。
  */
 function addChangedEdges(
   region: BoxBuilder,

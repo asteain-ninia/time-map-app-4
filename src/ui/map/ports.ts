@@ -15,7 +15,7 @@ export interface HitTester {
 }
 
 /**
- * 編集モードの左ボタンの操作を、選択へ渡す口。start、move、end の順に呼ばれ、
+ * 編集モードの左ボタンの操作を、選択処理へ渡すインターフェース。start、move、end の順に呼ばれ、
  * 動かさないクリックでも `end` は必ず呼ばれる。
  */
 export interface SelectionPort {
@@ -56,8 +56,8 @@ export interface ContextMenuPort {
 }
 
 /**
- * ポインターの捕捉に使う DOM の口（`Element` の一部）。ディスパッチャが持ち、終わる経路の全部で
- * 解放する。ツールの切り替えで要素が消える前に解放しないと、捕捉が残る。
+ * ポインターの捕捉に使う DOM インターフェース（`Element` の一部）。ディスパッチャが保持し、すべての
+ * 終了経路で解放する。ツールの切り替えで要素が消える前に解放しないと、捕捉が残る。
  */
 export interface PointerCaptureTarget {
   setPointerCapture(pointerId: number): void;

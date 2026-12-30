@@ -77,8 +77,8 @@ export function centeredPanelPosition(
 export const PANEL_MIN_VISIBLE_PX = 48;
 
 /**
- * パネルの見出しの一部が、必ず窓の中に残る位置へ収める。大きさが分からない（0 以下の）方向は
- * 制限しない。
+ * パネルの見出しの一部が、必ずウィンドウの中に残る位置へ収める。大きさが分からない（0 以下の）
+ * 方向は制限しない。
  */
 export function clampPanelPosition(
   position: Point,
@@ -98,8 +98,8 @@ export function clampPanelPosition(
 }
 
 /**
- * 開いたばかりのパネルを、入るなら丸ごと窓の中に置く。入らない向きは左端・上端を窓に合わせ、
- * 見出しと閉じるボタンを残す。大きさが分からない（0 以下の）向きは動かさない。
+ * 開いたばかりのパネルを、入るなら丸ごとウィンドウの中に置く。入らない向きは左端・上端を
+ * ウィンドウに合わせ、見出しと閉じるボタンを残す。大きさが分からない（0 以下の）向きは動かさない。
  */
 export function fitPanelInViewport(
   position: Point,

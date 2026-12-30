@@ -93,8 +93,8 @@ export interface UnsavedGuardPorts {
   /** 保存する。できたら true。 */
   readonly save: () => Promise<boolean>;
   /**
-   * 書いている保存と、待っている保存が全部終わるまで待つ。書いている間は、未保存の印がファイルの
-   * 中身と合わないことがある。印は、待った後で見る。
+   * 実行中の保存と待機中の保存がすべて終わるまで待つ。書き込み中は、未保存の印がファイルの中身と
+   * 一致しないことがある。印は、待機後に確認する。
    */
   readonly settleSaves: () => Promise<void>;
 }
@@ -125,8 +125,8 @@ export async function runUnsavedGuard(ports: UnsavedGuardPorts, replacement?: Re
     if (!dirty) return false;
     const saved = await ports.save();
     if (decideAfterSave(saved) !== GUARD_ACTION.Proceed) return false;
-    // 描きかけなどは、差し替えが成功したときだけ破棄する。保存中に別の変更が入ったら、
-    // もう一度は聞かず、元の文書を保つ。
+    // 描きかけなどは、差し替えが成功したときだけ破棄する。保存中に別の変更が入ったら、再確認せず
+    // 元の文書を維持する。
     if (hasDraft) {
       await ports.settleSaves();
       return replacement.isCurrent() && !ports.isDirty();

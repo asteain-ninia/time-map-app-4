@@ -17,9 +17,9 @@ export type DeleteFeatureCommand = Command<DomainRoot> & { readonly allYearsDele
 
 /**
  * `targetId` をすべての年から削除するコマンドを作る。対象がどの年にも存在しなければ `null`。
- * メニュー・Delete キー・右サイドバーの削除は、どれもここを通る。削除の中身は
- * `deleteFeatureFromHistories` が持ち、ここは根を丸ごと入れ替えるコマンドに包むだけ。
- * 取り消しは、作ったときの根へ戻す。
+ * メニュー・Delete キー・右サイドバーの削除は、どれもここを通る。削除の実処理は
+ * `deleteFeatureFromHistories` が行い、ここは根を丸ごと入れ替えるコマンドにまとめるだけ。取り
+ * 消しは、作ったときの根へ戻す。
  */
 export function createDeleteFeatureCommandForRoot(
   root: DomainRoot,
@@ -54,8 +54,8 @@ export type DeleteFeatureCommandResult =
   | { readonly kind: 'refused'; readonly message: string };
 
 /**
- * 削除のコマンドを作る。作る途中の例外は、断りに変えて返す。受け止めないと、状態行に何も
- * 出ないまま止まる。例外が起きた時点では、記録も履歴も変わっていない。
+ * 削除のコマンドを作る。作る途中の例外は、断りに変えて返す。例外を捕捉しないと、状態行に何も
+ * 出ないまま処理が止まる。例外が起きた時点では、記録も履歴も変わっていない。
  */
 export function tryCreateDeleteFeatureCommandForRoot(
   root: DomainRoot,

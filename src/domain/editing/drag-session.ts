@@ -102,7 +102,7 @@ export function beginDrag(target: DragTarget, pressAt: WorldCoordinate): DragSes
     slide: NO_SLIDE,
     snap: null as SnapDecision | null,
   };
-  // 辺に足す頂点も、予約した番号で頂点の移動と同じに扱う。離したときに吸着していれば、
+  // 辺に足す頂点も、予約した番号で頂点の移動と同じように扱う。離したときに吸着していれば、
   // 共有頂点にできる。
   if (target.tool === EDIT_TOOL.VertexMove) {
     // 主の頂点を除き、空なら undefined にそろえる。後で使う側が調べ直さずに済む。
@@ -180,7 +180,7 @@ export function dragDelta(session: DragSession): { readonly dLon: number; readon
 }
 
 /**
- * ドラッグの状態を捨てる。確定・取り消し・ツールやモードの切り替えのどれもここを通る。確定は
+ * ドラッグの状態を破棄する。確定・取り消し・ツールやモードの切り替えのどれもここを通る。確定は
  * {@link confirmRelease} が行う。
  */
 export function discardDrag(): null {

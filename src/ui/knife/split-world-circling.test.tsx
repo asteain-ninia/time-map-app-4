@@ -443,15 +443,15 @@ describe('世界を一周する輪郭を持つ面で、［分断線を確定］�
 
   it('1 周を少しでも超える閉じた線は、穴あけと同じく自己交差として断る', () => {
     const over = [[-180, 70], [-60, 70], [60, 70], [180.001, 70], [180.001, 80], [60, 80], [-60, 80], [-180, 80]] as const;
-    expect(refusal(A, over, true)).toContain('自己交差');
+    expect(refusal(A, over, true)).toContain('自分自身と交わっています');
     // 東西の端が重なる普通の輪でも同じ。
     const again = [[-170, -80], [-50, -80], [70, -80], [170, -80], [-140, -80], [-140, -75], [170, -75], [70, -75], [-50, -75], [-170, -75]] as const;
-    expect(refusal(seamToSeam(-85), again, true)).toContain('自己交差');
+    expect(refusal(seamToSeam(-85), again, true)).toContain('自分自身と交わっています');
   });
 
   it('普通の面でも、面の外まで描く案内をする（B772）。一周しない線の自己交差は、自己交差と言う', () => {
     expect(refusal(PLAIN_FACE, [[10, 10], [30, 10]], false)).toBe(SPLIT_REJECT_TEXT.doesNotPierce);
-    expect(refusal(A, [[10, 50], [30, 80], [10, 80], [30, 50]], false)).toContain('自己交差');
+    expect(refusal(A, [[10, 50], [30, 80], [10, 80], [30, 50]], false)).toContain('自分自身と交わっています');
   });
 });
 

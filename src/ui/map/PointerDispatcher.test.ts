@@ -950,7 +950,7 @@ describe('左の押下の途中で板が開いたとき（B114 の検証の指�
   });
 });
 
-describe('掴んだ押下が生きているか（引いている最中の年の関門が読む）', () => {
+describe('掴んだ押下が生きているか（引いている最中の年移動を止める確認が参照する）', () => {
   function withEdit(mode: EditMode, begins: boolean) {
     const { dispatcher } = setup(mode, EMPTY_HIT, {
       editSession: { begin: () => begins, update: () => {}, release: () => {}, cancel: () => {} },
