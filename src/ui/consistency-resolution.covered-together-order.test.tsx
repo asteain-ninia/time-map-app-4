@@ -25,7 +25,7 @@ import { applyToEnd } from '../test-support/apply-to-end';
 import { createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { applyResolutionAt } from './consistency-resolution';
-import { featuresAt, verticesAt } from './live-lookup';
+import { featuresAt, recordedFeaturesAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
@@ -135,7 +135,7 @@ function moveVertices(
 const recordOf = (root: DomainRoot, id: string): FeatureHistory | undefined => root.histories.find((h) => String(h.featureId) === id);
 const startsOf = (root: DomainRoot, id: string): number[] => recordOf(root, id)?.series.entries.map((e) => e.start.year) ?? [];
 const cornersAt = (root: DomainRoot, id: string, year: number): string[] => {
-  const feature = featuresAt(root, timePointYear(year)).find((f) => String(f.id) === id);
+  const feature = recordedFeaturesAt(root, timePointYear(year)).find((f) => String(f.id) === id);
   return feature === undefined ? [] : referencedVertexIds(feature).map(String);
 };
 /** 1500 年に、片方の頂点がもう片方の辺の途中に乗っている境（T 字）の組。 */

@@ -16,10 +16,11 @@ import type { TimePoint } from '../time/time-point';
 import { getVertex, type Vertex } from '../vertex';
 import { isPole } from '../world-ring/pole-corner';
 import { vertexRenamesOfSnapshot, type FeatureSnapshot } from './edit-flow';
-import { existsDuring, newlyPlacedVertices } from './share-on-borders';
+import { existsDuring, newlyPlacedVertices, positionChanges } from './share-on-borders';
 import { leavesAt } from './shared-edge-insert';
 import { collapseTest } from './shape-neutral-vertex';
 import { isAreaFeature, repointAllAsSnaps, snapTargetTracks, type JoinedPair } from './vertex-remap-snap';
+import { vertexTracksAfter } from './vertex-track-follow';
 
 /**
  * `candidates` のうち、この確定で新しく置かれた頂点を、`at` の年に同じ位置にある隣の頂点へ付け替える。`at` の年から効く。
@@ -29,8 +30,7 @@ import { isAreaFeature, repointAllAsSnaps, snapTargetTracks, type JoinedPair } f
  * - 重なりの解決で、同じ位置に前からあった別の頂点が、置いた頂点に替わっているもの（つなぐと、分けてある 2 つの頂点が 1 つになる）。
  * - 同じ位置に、置いた別々の頂点が 2 つ以上あるもの（一緒に動かした、分けてある頂点。どちらもつなぐと 1 つになる）。
  * - 同じ輪が両方を引いていて、付け替えると同じ頂点が 2 度並ぶもの（FR-32）。
- * - 置いた頂点がその位置にある間に、隣の頂点が別の位置へ動くもの。つなぐと、吸着していない面の形がより新しい年で変わる
- *   （`docs/現状.md` の B974。利用者が吸着したなら一緒に動く）。
+ * - 置いた頂点か隣の頂点が別の位置へ動く年からの記録。利用者が吸着したなら一緒に動く。
  * - 確定の前の記録で、より新しい年に、置いた頂点と隣の頂点が同じ位置に別々にあるなら、その年からの歴史の錨。
  * - 線情報か点情報も引く頂点（面情報とは共有しない。FR-30）・極の点。
  * - 利用者が前からある頂点へ吸着させたもの。同じ位置の別の頂点へは付け替えない。
@@ -49,7 +49,7 @@ export function joinPlacedCorners(
   calendar: Calendar,
   overlaps: (a: FeatureId, b: FeatureId) => boolean = () => false,
 ): DomainProject {
-  const placed = new Set(newlyPlacedVertices(before.histories, after.histories, candidates, at, calendar));
+  const placed = newlyPlacedVertices(before.histories, after.histories, candidates, at, calendar);
   if (placed.size === 0) return after;
   const leaves = leavesAt(after.histories, at, calendar);
   const exists = existsDuring(after.histories, calendar);
@@ -102,21 +102,27 @@ export function joinPlacedCorners(
   });
   if (wanted.length === 0) return after;
   const tracks = snapTargetTracks(before, wanted, at, calendar);
-  const stays = spansAtSpots(after.histories, new Map(wanted.map(({ pair, spot }) => [pair.dragged, spot])), calendar);
+  // 置いた側は今回の移動を反映した記録から、隣は付け替える前の記録から追う。
+  const own = vertexTracksAfter(after.histories, after.snapMarks ?? [],
+    new Map(wanted.map(({ pair, targetBody }) => [pair.dragged, targetBody.coordinate])), at, calendar);
   const apartFrom = apartYears(before.histories, wanted, at, calendar);
   const collapses = collapseTest(leaves.map(({ feature }) => feature));
   const pairs: JoinedPair[] = [];
-  for (const { pair, targetBody, spot } of wanted) {
+  for (const { pair, targetBody } of wanted) {
     if (collapses(pair.dragged, pair.target)) continue;
-    const leaving = (tracks.get(pair.target)?.moves ?? []).filter((m) => samePointKey(m.coordinate) !== spot);
-    const later = stays.get(pair.dragged) ?? [];
-    if (leaving.some(({ start }) => later.some(({ end }) => end === null || compare(start, end, calendar) < 0))) continue;
+    const ends = [
+      positionChanges(targetBody.coordinate, at, tracks.get(pair.target)?.moves ?? [], calendar)[0],
+      positionChanges(targetBody.coordinate, at, own.get(pair.dragged)?.moves ?? [], calendar)[0],
+      apartFrom.get(pair.dragged),
+    ];
+    const until = sortUniqueTimes(ends.filter((t) => t !== undefined), calendar)[0] ?? null;
     collapses.join(pair.dragged, pair.target);
     // 描いたばかりの頂点は、ほかの記録が引いていないので、吸着の書き置きを残さない。
     const leaveMark = known.has(pair.dragged) || renamed.has(pair.dragged);
-    pairs.push({ pair, targetBody, until: apartFrom.get(pair.dragged) ?? null, leaveMark });
+    pairs.push({ pair, targetBody, until, leaveMark });
   }
-  return pairs.length === 0 ? after : repointAllAsSnaps(after, pairs, tracks, at, calendar, isAreaFeature);
+  if (pairs.length === 0) return after;
+  return repointAllAsSnaps(after, pairs, tracks, at, calendar, isAreaFeature);
 }
 
 /**

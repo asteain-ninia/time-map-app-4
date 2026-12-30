@@ -14,7 +14,7 @@ import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { worldAreaDeg2 } from '../domain/world-ring/world-ring';
 import { ADD_STRINGS } from './add/strings';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import { hist, project } from './fixtures-vanish-shape';
+import { aggOf, hist, project } from './fixtures-vanish-shape';
 import { box, face, N, oneYear, type Face } from './fixtures-world-circling';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { OUTLINE_STRINGS } from './property/outline-strings';
@@ -225,6 +225,15 @@ describe('右サイドバーの［反対側にする］', () => {
     await select(app, 'A');
     await app.click('outline-flip');
     expect(widthOf(app, leafAt(app, 'A'))).toBeCloseTo(width, 6);
+  });
+
+  it('直轄領だけが残った国の土地も入れ替えられる', async () => {
+    const domain = face('D', span(-50, 50), [], [], { parent: 'A', directDomain: true });
+    const app = await openRoot(project([hist('A', [{ year: 1000, features: [aggOf('A')], vertices: [] }]), oneYear(domain)]));
+    await select(app, 'A');
+    await app.click('outline-flip');
+    expect(app.text('statusbar-result')).toContain(OUTLINE_STRINGS.flippedSpan('1000年'));
+    expect(widthOf(app, leafAt(app, 'A'))).toBeCloseTo(260, 6);
   });
 
   it('北極で国境の間が経度 1 目盛りでも、広い側に変えて開き直せる', async () => {

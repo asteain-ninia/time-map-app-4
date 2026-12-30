@@ -86,6 +86,16 @@ describe('頂点を動かして隣の境の途中に付ける', () => {
     sound(rig.root);
   });
 
+  it('地図で同じ角を新しい年から順に動かして境に付けても、離れる年まで共有する', () => {
+    const rig = start();
+    drag(rig, 1500, 'A', [10, 0], [6, 0]);
+    drag(rig, 1000, 'A', [10, 0], [14, 2]);
+    expect(starts(rig.root, 'B')).toEqual(['0', '1000', '1500']);
+    expect(idAt(rig.root, 'B', 1000, [12, 2])).toBe(idAt(rig.root, 'A', 1000, [12, 2]));
+    expect(ringOf(rig.root, 'B', 1500)).toEqual(ringOf(rig.root, 'B', 0));
+    sound(rig.root);
+  });
+
   it('より新しい年の隣には、動かした頂点が残っている年だけ入れ、ほかの錨は変えない', () => {
     const moved: readonly Pt[] = [['a1', 0, 0], ['a2', 6, 0], ['a3', 8, 10], ['a4', 0, 10]];
     const wide: readonly Pt[] = [['b1', 12, -5], ['b2', 24, -5], ['b3', 20, 15], ['b4', 12, 15]];
@@ -97,7 +107,8 @@ describe('頂点を動かして隣の境の途中に付ける', () => {
     drag(rig, 1000, 'A', [10, 0], [14, 2]);
     const id = idAt(rig.root, 'A', 1300, [12, 2])!;
     expect(idAt(rig.root, 'B', 1300, [12, 2])).toBe(id);
-    expect(starts(rig.root, 'B')).toEqual(['0', '1000', '1300', '1500']);
+    expect(starts(rig.root, 'B')).toEqual(['0', '1000', '1300', '1400', '1500']);
+    expect(seriesOf(rig.root, 'B')[3]!.anchor.snapshot).toEqual(hist('B', [rec('B', 1300, wide)]).series.entries[0]!.anchor.snapshot);
     expect(seriesOf(rig.root, 'B').at(-1)!.anchor.snapshot).toBe(last);
     expect(ringOf(rig.root, 'A', 1400).map((v) => v.lon)).toEqual([0, 6, 8, 0]);
     sound(rig.root);
@@ -378,6 +389,19 @@ describe('錨編集で写した形の頂点（B690）', () => {
     const after = copy(project([hist('A', [rec('A', 1000, mid), rec('A', 1300, small)]), hist('B', [rec('B', 1300, B)])]), 1300);
     expect(starts(after, 'B')).toEqual(['1300']);
     expect(idAt(after, 'B', 1300, [12, 5])).toBe('m');
+    sound(after);
+  });
+
+  it('写した形の角が別の位置へ動くとき、隣の境はその年まで共有する', () => {
+    const later: readonly Pt[] = [['a1', 0, 0], ['a2', 8, 0], ['m', 8, 5], ['a3', 8, 10], ['a4', 0, 10]];
+    const root = project([
+      hist('A', [rec('A', 1000, mid), rec('A', 1300, small), rec('A', 1600, later)]),
+      hist('B', [rec('B', 1300, B)]),
+    ]);
+    const after = copy(root, 1300);
+    expect(starts(after, 'B')).toEqual(['1300', '1600']);
+    expect(idAt(after, 'B', 1300, [12, 5])).toBe('m');
+    expect(ringOf(after, 'B', 1600)).toEqual(ringOf(root, 'B', 1600));
     sound(after);
   });
 });

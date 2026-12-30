@@ -122,6 +122,33 @@ export interface EdgeSplit {
   readonly points: readonly WorldCoordinate[];
 }
 
+/** 1〜2 点の一周の輪に乗る角を元の辺の進む順に並べてから、残る長い辺だけを割る。 */
+export function addToShortRing(
+  ring: Ring,
+  store: VertexStore,
+  byEdge: ReadonlyMap<number, readonly Vertex[]>,
+  idOf: (point: WorldCoordinate) => VertexId,
+): readonly Vertex[] {
+  const steps = ringEdgeSteps(ring.vertexIds, true, store)!;
+  const ordered = ring.vertexIds.flatMap((id, i) => {
+    const from = getVertex(store, id)!;
+    const direction = Math.sign(steps[i]!);
+    const distance = (v: Vertex): number =>
+      ((toCell(v.coordinate.lon) - toCell(from.coordinate.lon)) * direction % TURN_CELLS + TURN_CELLS) % TURN_CELLS;
+    return [from, ...[...(byEdge.get(i) ?? [])].sort((a, b) => distance(a) - distance(b))];
+  });
+  if (ordered.length <= 2) return ordered;
+  const direction = Math.sign(steps[0]!);
+  return ordered.flatMap((v, i) => {
+    const from = v.coordinate;
+    const to = ordered[(i + 1) % ordered.length]!.coordinate;
+    const lon = to.lon + (direction * (to.lon - from.lon) < 0 ? direction * 360 : 0);
+    if (Math.abs(toCell(lon) - toCell(from.lon)) < HALF_TURN_CELLS) return [v];
+    const extra = longEdgeSplitPoints(from, { lon, lat: to.lat }).map(storedCoordinate);
+    return [v, ...extra.map((p) => createVertex(idOf(p), p))];
+  });
+}
+
 /**
  * 並びの `index` 番目に頂点を追加した後に残る、半周以上の辺の分割方法を返す。分割点は必要最小限の数で辺上に
  * 等間隔で置く（`longEdgeSplitPoints`）ため、土地の形は変わらない。2 点の一周の輪は半周以上の辺を持てるため

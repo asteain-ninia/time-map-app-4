@@ -18,7 +18,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import { compare, sortUniqueTimes } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { sameSnapMark } from '../../domain/snap-mark';
-import { featuresAt, verticesAt } from '../live-lookup';
+import { existingFeaturesAt, verticesAt } from '../live-lookup';
 import { calendar as liveCalendar } from '../consistency-context';
 import { applyResolutionAt } from '../consistency-resolution';
 import type { ConflictShapes } from '../conflict/preview';
@@ -51,7 +51,7 @@ export type SubtractRepairResult =
 /** 重なりの組の 2 つの面の、重なりを調べる形。その年に面として居なければ空。 */
 function participantsAt(conflict: Conflict, root: DomainProject): readonly [TerminalShape, TerminalShape] {
   const time = conflict.time.kind === 'range' ? conflict.time.from : conflict.time.at;
-  const features = featuresAt(root, time);
+  const features = existingFeaturesAt(root, time);
   const vertices = verticesAt(root, time);
   const terminal = (id: FeatureId): TerminalShape => {
     const f = features.find(f => f.id === id);
@@ -87,7 +87,7 @@ export function initialRepairPriority(conflict: Conflict, root: DomainProject): 
   const times = [time, ...distinctAnchorTimes(root.histories, liveCalendar).filter(t => compare(t, time, liveCalendar) > 0 && (end === null || compare(t, end, liveCalendar) < 0))];
   let priority: FeatureId | undefined;
   for (const t of times) {
-    const features = featuresAt(root, t);
+    const features = existingFeaturesAt(root, t);
     const a = features.find(f => f.id === conflict.a.featureId);
     const b = features.find(f => f.id === conflict.b.featureId);
     if (a === undefined || b === undefined) return undefined;
@@ -170,7 +170,7 @@ function sameFeatureRecord(f: Feature, beforeStore: VertexStore, g: Feature, aft
  * 切り口の角は目盛りへ丸められて元の範囲外へ細片分はみ出す）。
  */
 function preservesLandAt(before: DomainProject, after: DomainProject, time: TimePoint, adjusted: ReadonlySet<FeatureId>): SubtractRejection | undefined {
-  const a = featuresAt(before, time), b = featuresAt(after, time);
+  const a = existingFeaturesAt(before, time), b = existingFeaturesAt(after, time);
   const av = verticesAt(before, time), bv = verticesAt(after, time);
   if (a.length !== b.length) return SUBTRACT_REJECTION.FeatureGone;
   const byId = new Map(b.map(f => [f.id, f]));

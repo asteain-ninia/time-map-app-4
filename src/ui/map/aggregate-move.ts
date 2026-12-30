@@ -21,7 +21,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../../domain/vertex';
 import { vertexCoordKey } from '../../domain/vertex-weld';
-import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
+import { existingFeaturesAt, featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { changedAnchorEntries } from '../../domain/editing/changed-anchor-entries';
 import { sameLeafCoordinates, sameLeafShape } from '../same-records';
 import { APP_STRINGS } from '../shell/strings';
@@ -287,7 +287,7 @@ export function resolvedVertexCarryForward(
 ): CarriedEdit | null {
   const explicitTopologyEdit = proposal.snapshot.sharePair !== undefined || proposal.snapshot.edgeInsert !== undefined;
   return carriedEditOf(before, proposal, (id, at) => {
-    const [was, now] = [featureByIdAt(before, at, id), featureByIdAt(after, at, id)];
+    const [was, now] = [before, after].map((root) => existingFeaturesAt(root, at).find((f) => f.id === id));
     if (was?.kind !== FEATURE_KIND.Leaf || now?.kind !== FEATURE_KIND.Leaf) return true;
     const prior = verticesAt(before, at);
     const next = verticesAt(after, at);

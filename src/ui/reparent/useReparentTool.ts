@@ -27,6 +27,7 @@ import {
   type CommittedResult,
 } from '../../domain/consistency/index';
 import { buildForest } from '../../domain/hierarchy/forest';
+import { displayedFeatures } from '../../domain/hierarchy/sole-direct-domain';
 import type { FeatureId } from '../../domain/ids';
 import { createIdGeneratorState, type IdReservation } from '../../domain/id-generator';
 import { timePointKey } from '../../domain/anchor-id';
@@ -456,10 +457,11 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   /**
    * 選んだ地物のうち、移動対象となる地物（確定の提案と同じ `planMovedTargets`）。行き先はダイアログで
    * 決まるため、すでに行き先に属しているかはここでは確認しない。**確定の直前にもう 1 度再計算する**ので、
-   * ここは画面に表示する予告用の値である（教訓 5.6: 判断は結果状態で）。
+   * ここは画面に表示する予告用の値である（教訓 5.6: 判断は結果状態で）。地図に出ない直轄領は、存在しない地物と
+   * 同じく外す。
    */
   const plan = useMemo(
-    () => planMovedTargets(resolveFeatures(), targetIds, null),
+    () => planMovedTargets(displayedFeatures(resolveFeatures()), targetIds, null),
     [resolveFeatures, targetIds, liveRevision],
   );
 
@@ -473,11 +475,11 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     const forest = buildForest(resolveFeatures());
     // 確定の提案と同じ処理を通した、移動対象の地物ごとに確認する（教訓 5.26）。すでに行き先の直下にあるものは
     // 移動しない。
-    const { movedIds } = planMovedTargets(resolveFeatures(), targetIds, parentExisting(newParentId));
+    const { movedIds } = planMovedTargets(resolveFeatures(), plan.movedIds, parentExisting(newParentId));
     return movedIds.length > 0 && movedIds.every((id) => isLegalNewParent(forest, id, newParentId).ok);
     // resolveFeatures reads live; targetIds/newParentId are the reactive drivers. flow
     // is included so a post-commit re-arm recomputes.
-  }, [flow, targetIds, newParentId, resolveFeatures, liveRevision]);
+  }, [flow, targetIds, plan, newParentId, resolveFeatures, liveRevision]);
 
   // 最上位化 (detach) only needs a target — `parentNone` carries no new-parent legality
   // (循環/存在期間 are vacuous when the parent reference is removed, 教訓 5.26). Honest
@@ -510,7 +512,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       const at = anchorTime();
       // **確定の直前にもう 1 度洗い直す**（増分 7 の中身 2b）。印を付けてから年を動かす・
       // 別の編集で消える、が起こりうるので、押した瞬間の実物で決める（教訓 5.6）。
-      const fresh = planMovedTargets(features, targets, null);
+      const fresh = planMovedTargets(displayedFeatures(features), targets, null);
       if (fresh.movedIds.length === 0) {
         return REPARENT_STRINGS.noTargetsLeft;
       }
