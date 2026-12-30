@@ -35,6 +35,8 @@ import type { MountStore } from './shared';
 export type E2EFrameSummary = {
   handle: number;
   label: number;
+  /** 面情報の名前の置き直しと溶け替えが、残っていないか（FR-86）。 */
+  namesSettled: boolean;
   shape: number;
   point: number;
   line: number;
@@ -152,6 +154,7 @@ export function createMountObservation(
   let lastFrame: E2EFrameSummary = {
     handle: 0,
     label: 0,
+    namesSettled: true,
     shape: 0,
     point: 0,
     line: 0,

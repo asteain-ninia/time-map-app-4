@@ -252,7 +252,8 @@ describe('錨編集: 形', () => {
     for (const [make, expected] of [[pointAt, ['v1@5,0']], [lineAt, ['o@0,0', 'v1@5,0']]] as const) {
       const root = rootOf({ featureId: id, series: { entries: [make(1000, 'v1', 5), make(1300, 'v2', 8)] } });
       const table = anchorEditTable(root.histories[0]!.series, id, asAnchorId('t@1300'), { histories: root.histories, calendar })!;
-      expect(table.rows.map((row) => row.item)).toEqual(ANCHOR_EDIT_ITEMS.filter((item) => item !== 'parent'));
+      expect(table.rows.map((row) => row.item)).toEqual(ANCHOR_EDIT_ITEMS.filter((item) =>
+        item !== 'parent' && (make === pointAt || (item !== 'pointIcon' && item !== 'pointSize'))));
       const after = committed(edit(root, 't', 1300, { shape: 'older' }));
       expect(placesOf(entriesOf(after, 't')[1]!)).toEqual(expected);
       clean(after);

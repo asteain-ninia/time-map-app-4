@@ -40,14 +40,17 @@ import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { createColorInfo, withName } from '../attributes';
 import {
+  FEATURE_KIND,
   withAttributes,
   withColor,
   withDetailDocument,
   withKindLabel,
+  withPointAppearance,
   withReferenceName,
   type Feature,
 } from '../feature';
 import type { FeatureId } from '../ids';
+import { pointIconOf, pointSizeOf, type PointAppearance } from '../point-appearance';
 import type { Calendar } from '../time/calendar';
 import { compare, compareNormalized, normalize, type Normalized } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -60,7 +63,7 @@ import type { TimePoint } from '../time/time-point';
  * 渡せる（＝画面が出す「効く範囲」の予告と、ドメインが実際に書く範囲が同じ計算になる、
  * 教訓 5.29 単一の真実源）。
  */
-export interface CarriedAttributes {
+export interface CarriedAttributes extends PointAppearance {
   readonly name: string;
   readonly kindLabel: string;
   readonly referenceName: string;
@@ -87,6 +90,8 @@ export const CARRIED_ATTRIBUTE = {
   SelectedOpacity: 'selectedOpacity',
   BorderColor: 'borderColor',
   PaletteTheme: 'paletteTheme',
+  PointIcon: 'pointIcon',
+  PointSize: 'pointSize',
 } as const;
 
 export type CarriedAttributeKey =
@@ -113,6 +118,7 @@ export function carriedAttributesOf(feature: Feature): CarriedAttributes {
     selectedOpacity: feature.color.selectedOpacity,
     borderColor: feature.color.borderColor,
     paletteTheme: feature.color.paletteTheme,
+    ...(feature.kind === FEATURE_KIND.Point ? { pointIcon: pointIconOf(feature), pointSize: pointSizeOf(feature) } : {}),
   };
 }
 
@@ -381,6 +387,13 @@ function withCarried(
         set.has(CARRIED_ATTRIBUTE.FillOpacity) ? after.fillOpacity : c.fillOpacity,
         set.has(CARRIED_ATTRIBUTE.SelectedOpacity) ? after.selectedOpacity : c.selectedOpacity,
       ),
+    );
+  }
+  if (next.kind === FEATURE_KIND.Point && (set.has(CARRIED_ATTRIBUTE.PointIcon) || set.has(CARRIED_ATTRIBUTE.PointSize))) {
+    next = withPointAppearance(
+      next,
+      set.has(CARRIED_ATTRIBUTE.PointIcon) ? after.pointIcon ?? pointIconOf(next) : pointIconOf(next),
+      set.has(CARRIED_ATTRIBUTE.PointSize) ? after.pointSize ?? pointSizeOf(next) : pointSizeOf(next),
     );
   }
   return next;

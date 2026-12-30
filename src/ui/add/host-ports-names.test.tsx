@@ -24,7 +24,8 @@ const LAND: EvaluatedArea = {
 let ctx: FakeContext2D;
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  // 名前の計算と溶け替えは performance.now() で時間を測るので、タイマーと同じ時計にする。
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   ctx = new FakeContext2D();
   // 名前の絵の下地は作れない環境にして、地図のキャンバスに描いた字を見る。
   let first = true;
@@ -154,7 +155,7 @@ it('B1126: 一周する面は範囲だけでなく世界の輪の情報も名前
 
 
 
-it.each([false, true])('B907: 半面積をまたぐパンでも座を保ち、別ホストや別の確定一覧へ持ち出さない（面に合わせる %s）', (fit) => {
+it('B907: 一定の大きさの名前は、半面積をまたぐパンでも座を保ち、別ホストや別の確定一覧へ持ち出さない', () => {
   Object.assign(ctx, { measureText: (text: string) => ({ width: text.length * 12 }) });
   vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(
     function (this: HTMLCanvasElement) {
@@ -170,20 +171,15 @@ it.each([false, true])('B907: 半面積をまたぐパンでも座を保ち、�
   };
   let committed: readonly EvaluatedFeature[] = [land];
   const create = () => createAddHostPorts(document.createElement('div'), hostPortsOptions({
-    committedFeatures: () => committed, gridVisible: () => false, fitNamesToArea: () => fit,
+    committedFeatures: () => committed, gridVisible: () => false, fitNamesToArea: () => false,
     loadPresetBaseMapImage: async () => null,
   }));
   const firstHost = create();
   const otherHost = create();
   try {
-    // 実際の名前の計算を待つ。毎回異なる確定一覧を返すと履歴の範囲が変わる。
-    if (fit) vi.runAllTimers();
     const at = (ports: AddHostPorts, centerLon: number) => {
       ports.writeCamera({ centerLon, centerLat: 0, zoom: 40 });
-      const label = drawBatch.mock.calls.at(-1)![0].primitives.find((p) =>
-        fit ? p.kind === 'placedName' : p.kind === 'label' && p.text === land.label,
-      );
-      if (label?.kind === 'placedName') return label.at ?? label.name.at;
+      const label = drawBatch.mock.calls.at(-1)![0].primitives.find((p) => p.kind === 'label' && p.text === land.label);
       if (label?.kind === 'label') return label.at;
       throw new Error('名前の描画命令が無い');
     };
@@ -205,5 +201,35 @@ it.each([false, true])('B907: 半面積をまたぐパンでも座を保ち、�
   } finally {
     firstHost.dispose();
     otherHost.dispose();
+  }
+});
+
+it('地図が止まるまでは名前を動かさず、止まったら画面の中へ溶け替え、終わったら描くのを止める', () => {
+  const drawBatch = vi.spyOn(Canvas2DMapRenderer.prototype, 'drawBatch');
+  const frames: FrameSummary[] = [];
+  const ports = createAddHostPorts(document.createElement('div'), hostPortsOptions({
+    committedFeatures: () => [LAND], gridVisible: () => false, fitNamesToArea: () => true,
+    loadPresetBaseMapImage: async () => null, onFrameComposed: (summary) => frames.push(summary),
+  }));
+  const names = () => drawBatch.mock.calls.at(-1)![0].primitives.filter((p) => p.kind === 'placedName');
+  try {
+    vi.runAllTimers();
+    const whole = names()[0]!;
+    for (let lon = 0; lon <= 50; lon += 5) {
+      ports.writeCamera({ centerLon: lon, centerLat: 0, zoom: 40 });
+      vi.advanceTimersByTime(100);
+      expect(names().map((p) => p.uncapped)).toEqual([whole.uncapped]);
+    }
+    expect(frames.at(-1)!.namesSettled).toBe(false);
+    vi.advanceTimersByTime(350);
+    expect(names().some((p) => p.opacity !== undefined)).toBe(true);
+    vi.runAllTimers();
+    expect(frames.at(-1)!.namesSettled).toBe(true);
+    expect(names()).toHaveLength(1);
+    const { at } = names()[0]!.name;
+    expect(Math.abs(at.lon - 50)).toBeLessThan(10);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    ports.dispose();
   }
 });

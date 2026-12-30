@@ -14,6 +14,7 @@
 // never dispatches commands or mutates domain state itself.
 
 import type { PaletteThemeId } from '../../domain/coloring';
+import { POINT_ICON, POINT_SIZE, isPointIcon, isPointSize, pointIconOf, pointSizeOf } from '../../domain/point-appearance';
 
 import {
   STYLE_STRINGS,
@@ -26,6 +27,8 @@ export interface StyleSectionProps {
   readonly values: StyleValues;
   /** 自動配色が効く地物か（`usesAreaStyle`）。偽なら自動配色とパレットの欄を出さない。 */
   readonly areaStyle: boolean;
+  /** 点情報の見た目の欄を出す。 */
+  readonly pointStyle?: boolean;
   /** Available palette themes for the dropdown (from settings, FR-109). */
   readonly paletteThemes: readonly PaletteThemeId[];
   /** Whether the whole section is interactive at all (e.g. edit mode + area). */
@@ -34,7 +37,7 @@ export interface StyleSectionProps {
 }
 
 export function StyleSection(props: StyleSectionProps): JSX.Element {
-  const { values, areaStyle, paletteThemes, sectionEnabled, onChange } = props;
+  const { values, areaStyle, pointStyle = false, paletteThemes, sectionEnabled, onChange } = props;
   const perms = resolveStylePermissions(values.autoColorEnabled, areaStyle);
 
   // Color-value controls are editable only when the section is enabled AND the
@@ -85,6 +88,41 @@ export function StyleSection(props: StyleSectionProps): JSX.Element {
               {STYLE_STRINGS.autoColorOnNotice}
             </p>
           )}
+        </>
+      )}
+
+      {pointStyle && (
+        <>
+          <label className="style-section__field">
+            <span>{STYLE_STRINGS.pointIconLabel}</span>
+            <select
+              aria-label={STYLE_STRINGS.pointIconLabel}
+              value={pointIconOf(values)}
+              disabled={!sectionEnabled}
+              onChange={(e) => {
+                if (isPointIcon(e.target.value)) patch({ pointIcon: e.target.value });
+              }}
+            >
+              {Object.values(POINT_ICON).map((icon) => (
+                <option key={icon} value={icon}>{STYLE_STRINGS.pointIcons[icon]}</option>
+              ))}
+            </select>
+          </label>
+          <label className="style-section__field">
+            <span>{STYLE_STRINGS.pointSizeLabel}</span>
+            <select
+              aria-label={STYLE_STRINGS.pointSizeLabel}
+              value={pointSizeOf(values)}
+              disabled={!sectionEnabled}
+              onChange={(e) => {
+                if (isPointSize(e.target.value)) patch({ pointSize: e.target.value });
+              }}
+            >
+              {Object.values(POINT_SIZE).map((size) => (
+                <option key={size} value={size}>{STYLE_STRINGS.pointSizes[size]}</option>
+              ))}
+            </select>
+          </label>
         </>
       )}
 

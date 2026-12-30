@@ -26,6 +26,7 @@ export const COMMAND_LABEL_TEXT = {
   editKind: '種別の変更',
   editReference: '参照名の変更',
   editColor: '色の変更',
+  editPointAppearance: '点情報の見た目の変更',
   editNote: '作業メモの変更',
   createAnchor: '歴史の錨の追加',
   deleteAnchor: '歴史の錨の削除',
