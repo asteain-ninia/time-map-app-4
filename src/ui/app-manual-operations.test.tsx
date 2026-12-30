@@ -263,7 +263,7 @@ describe('マニュアルの操作の章を、書いてあるとおりに実行�
     await r.press('◎ 穴・飛び地');
     await r.tap([[80, -20], [-40, -40], [-20, -40], [-20, -20]]);
     await r.app.click('ring-edit-confirm');
-    expect(r.status()).toContain('反映するには、その歴史の錨で［ほかの錨から項目を写す］を使用します。');
+    expect(r.status()).toContain('反映するには、その歴史の錨で［ほかの錨から項目を写す］を押してください。');
     await r.app.key('Escape'); await r.app.key('Escape'); await r.app.key('Escape');
     r.other('手順 1');
     expect(r.app.text('app-active-feature')).toBe('');

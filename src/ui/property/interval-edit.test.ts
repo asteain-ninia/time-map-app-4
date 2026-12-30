@@ -109,11 +109,11 @@ describe('intervalRejectionMessage (FR-70)', () => {
 
   it('下位領域の無い年へ集約地物の歴史の錨を広げる編集（B74 の直し残し 6-d）は、その最初の年を言う', () => {
     expect(intervalRejectionMessage({ code: 'aggregateWithoutChildren', from: timePointYear(500) })).toBe(
-      `${PREFIX}500年からの年にはこの地物の下位領域が存在しないため、集約地物の歴史の錨をその年まで広げられません。下位領域がない年は、末端地物の歴史の錨で表現してください。`,
+      `${PREFIX}500年からはこの地物の下位領域が存在しないため、集約地物の歴史の錨をその年まで広げられません。下位領域がない年は、末端地物の歴史の錨で表現してください。`,
     );
     expect(
       intervalRejectionMessage({ code: 'aggregateWithoutChildren', from: timePointYearMonthDay(500, 7, 1) }),
-    ).toContain('500年7月1日からの年にはこの地物の下位領域が存在しないため、集約地物の歴史の錨を500年7月1日まで広げられません。');
+    ).toContain('500年7月1日からはこの地物の下位領域が存在しないため、集約地物の歴史の錨を500年7月1日まで広げられません。');
   });
 
   it('上位領域がこの地物の下に居ることになる編集（B346）は、その最初の年と上位領域の名前を言う', () => {
@@ -142,7 +142,7 @@ describe('anchorDeleteRefusalMessage（歴史の錨を消す前の板を開か�
     for (const r of reasons) {
       expect(anchorDeleteRefusalMessage(r)).toBe(intervalRejectionMessage(r, PROPERTY_STRINGS.anchorDeleteFailedPrefix));
     }
-    expect(anchorDeleteRefusalMessage(reasons[1]!)).toMatch(/^歴史の錨を削除できません: 500年からの年には/);
+    expect(anchorDeleteRefusalMessage(reasons[1]!)).toMatch(/^歴史の錨を削除できません: 500年からは/);
   });
 
   it('ほかの理由は返さない（板を開き、確定が言う）', () => {

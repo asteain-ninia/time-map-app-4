@@ -177,7 +177,7 @@ describe('追加で、1 周先の自分と重なる面は確定しない（B664�
     for (const [, lon, lat] of band(190)) act(() => result.current.placeAt({ lon, lat }));
     act(() => result.current.completeShape());
     expect(result.current.phase).toBe(ADD_PHASE.Drawing);
-    expect(result.current.message).toBe('面の輪郭が自己交差しています。交差しない形状にしてください。');
+    expect(result.current.message).toBe('面の輪郭が自分自身と交差しています。交差しない形にしてください。');
   });
 
   it('追加ツールは、東の端が西の端の手前で止まる帯なら素性の入力へ進む', () => {

@@ -44,7 +44,7 @@ function pngHeader(): Uint8Array {
 }
 const NOT_IMAGE = (): Uint8Array => new Uint8Array([1, 2, 3, 4]);
 
-/** 自分と交わる輪を 1 つ持つ面（開いたあとに「壊れた領土リング」と知らせる形）。 */
+/** 自分と交わる輪を 1 つ持つ面（開いたあとに「壊れた領土の輪郭」と知らせる形）。 */
 function brokenRingHistory(): DomainProject['histories'][number] {
   const vertices = [[40, 0], [60, 0], [60, 2], [60, 19], [60, 18], [60, 20], [40, 20]].map(([lon, lat], i) =>
     createVertex(asVertexId(`x${String(i)}`), { lon: lon!, lat: lat! }));

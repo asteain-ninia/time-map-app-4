@@ -110,14 +110,14 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
     expect(vertices?.lines.some((l) => l.includes('残ります'))).toBe(false);
   });
 
-  it('共有している頂点しか使っていなければ「参照は残ります」と言う（決定 (5)）', () => {
+  it('共有している頂点しか使っていなければ「頂点は残ります」と言う（決定 (5)）', () => {
     const view = viewOf({
       impact: impactOf({ ownsShape: true, soleVertexCount: 0 }),
       targetName: 'バアカ',
       nameOf,
     });
     const vertices = view.groups.find((g) => g.testId === 'vertices');
-    expect(vertices?.lines.some((l) => l.includes('参照は残ります'))).toBe(true);
+    expect(vertices?.lines.some((l) => l.includes('頂点は残ります'))).toBe(true);
   });
 
   it('錨の年を並べる（どの年の記録が消えるのかが読める）', () => {

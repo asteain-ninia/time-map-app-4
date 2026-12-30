@@ -13,7 +13,7 @@ export const RING_EDIT_STRINGS = {
    * 点が 1〜2 個のときの案内。`n` は足りない数。「一周の輪郭」は、隣の［一周の輪郭にする
    * ］のこと。1 行に収まる長さにする。
    */
-  guideDrawRingMore: (n: number): string => `あと ${String(n)} 点か一周の輪郭で閉じる`,
+  guideDrawRingMore: (n: number): string => `あと ${String(n)} 点置くか、一周の輪郭で閉じる`,
   /** 確定できる点数になった後の案内。角括弧の中は `confirmRing` と同じ名前。 */
   guideDrawRingReady: '頂点を追加するか、［リングを確定］を押してください。',
   /** 描いた輪が世界を一周するときの案内。`side` は、内側になる極の側。 */
@@ -84,7 +84,7 @@ export const RING_EDIT_STEP_COUNT = 2;
 export const RING_REJECT_MESSAGES = {
   'too-few-vertices': 'リングには 3 点以上の頂点が必要です。',
   'no-enclosing-territory': '穴を作成できる領土が見つかりませんでした。領土の内側をクリックしてください。',
-  'hierarchy-invalid': 'リングの階層構造が不正になるため、この形は確定できません。',
+  'hierarchy-invalid': '穴や飛び地の入れ子が正しくないため、この形は確定できません。',
   'target-not-found': '対象のリングが見つかりませんでした。',
   // 面の追加と同じく、途中に点を打つよう案内する。
   'long-edge':
@@ -96,10 +96,10 @@ export const RING_REJECT_MESSAGES = {
   'no-area': ADD_STRINGS.noAreaRefused,
   'poles-adjacent': ADD_STRINGS.polesAdjacentRefused,
   'poles-unclosed': ADD_STRINGS.polesUnclosedRefused,
-  'self-intersecting': '輪郭が自己交差しています。交差しない形状にしてください。',
+  'self-intersecting': '輪郭が自分自身と交差しています。交差しない形にしてください。',
   // 確定の検査で断られた理由。
   'confirm-long-drag':
-    'この形には世界を半周以上する辺が含まれるため、保存できません（1 辺で経度 180 度以上）。頂点をより近くに配置してください。',
+    'この形には世界を半周以上する辺が含まれるため、保存できません（1 辺で経度 180 度以上）。頂点を近くに配置してください。',
   'confirm-outside-world':
     '世界の外には配置できません（北緯 90 度より上、南緯 90 度より下）。地図内に移動してください。',
 } as const;

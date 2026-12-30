@@ -619,10 +619,10 @@ describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B1
 
 describe('ReparentOptionsDialog — 後の記録への引き継ぎの予告（B160）', () => {
   it('どの枝でも行き先を渡して予告を呼び、返った文を予告文に出す', () => {
-    const notice = vi.fn(() => ['移動する地物の、より新しい記録（3400年）でも、同様に変更後の所属を適用します。']);
+    const notice = vi.fn(() => ['移動する地物の、より新しい記録（3400年）にも変更後の所属を適用します。']);
     const { unmount } = mount({ initialParentId: asFeatureId('agg'), carryNotice: notice });
     expect(notice).toHaveBeenCalledWith({ kind: 'existing', parentId: asFeatureId('agg') }, [asFeatureId('lone')], expect.any(Array), 'stop');
-    expect(screen.getByTestId('reparent-preview').textContent).toContain('3400年）でも、同様に変更後の所属を適用します');
+    expect(screen.getByTestId('reparent-preview').textContent).toContain('3400年）にも変更後の所属を適用します');
     unmount();
     notice.mockClear();
     const none = mount({ initialChoice: REPARENT_CHOICE.None, carryNotice: notice });

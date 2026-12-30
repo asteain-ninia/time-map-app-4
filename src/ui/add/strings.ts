@@ -45,13 +45,13 @@ export const ADD_STRINGS = {
   saveNavigationNotApplied: (kind: SaveNavigationKind): string => {
     switch (kind) {
       case 'tool':
-        return '保存中のため、ツールの切り替えは行いませんでした。保存が終わってから、もう一度切り替えてください。';
+        return '保存中のため、ツールを切り替えませんでした。保存が終わってから、もう一度切り替えてください。';
       case 'time':
-        return '保存中のため、年の移動は行いませんでした。もう一度移動してください。';
+        return '保存中のため、年を移動しませんでした。もう一度移動してください。';
       case 'lock':
-        return '保存中のため、「閲覧のみ」への切り替えは行いませんでした。もう一度切り替えてください。';
+        return '保存中のため、「閲覧のみ」へ切り替えませんでした。もう一度切り替えてください。';
       case 'other':
-        return '保存中のため、操作は実行されませんでした。もう一度行ってください。';
+        return '保存中のため、操作を実行できませんでした。もう一度行ってください。';
     }
   },
   // 重なりで止まったとき。「空間的な競合」は内部の語なので使わない。
@@ -63,7 +63,7 @@ export const ADD_STRINGS = {
   /** 面を描き始める前（頂点 0 個）の案内。 */
   nextStepFaceEmpty: '地図をクリックして頂点を配置します',
   /** 面をまだ閉じられないときの案内。`n` は足りない点の数。1 行に収まる長さにする。 */
-  nextStepFaceMore: (n: number): string => `あと ${String(n)} 点か一周の輪郭で閉じる`,
+  nextStepFaceMore: (n: number): string => `あと ${String(n)} 点置くか、一周の輪郭で閉じる`,
   nextStepLine: 'Enter キーで確定します',
   /** 線がまだ確定できない（頂点 1 個）ときの案内。`n` は足りない数。 */
   nextStepLineMore: (n: number): string => `あと ${String(n)} 点で確定できます`,
@@ -177,7 +177,7 @@ export function shapeRejectionMessage(rejection: ShapeRejection): string {
       return `頂点が足りません。確定には${required}個以上の頂点が必要です。`;
     }
     case SHAPE_REJECT.SelfIntersecting:
-      return '面の輪郭が自己交差しています。交差しない形状にしてください。';
+      return '面の輪郭が自分自身と交差しています。交差しない形にしてください。';
     case SHAPE_REJECT.NoArea:
       return ADD_STRINGS.noAreaRefused;
     case SHAPE_REJECT.RepeatedSharedLineVertex:

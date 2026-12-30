@@ -158,9 +158,9 @@ export const RAIL_STRINGS = {
   menuCreateAnchorHere: 'この年に歴史の錨を作成',
   menuMakeLeftEdge: 'ここを表示範囲の左端にする',
   menuFitAll: '全体表示',
-  menuReasonSoleAnchor: '最後の 1 つの歴史の錨は削除できません（地物の記録がすべて失われるため）。',
+  menuReasonSoleAnchor: '地物の記録がすべて失われるため、最後の 1 つの歴史の錨は削除できません。',
   menuReasonNoOtherAnchor: 'ほかに歴史の錨がないため、写せる項目がありません。',
-  menuReasonViewOnly: '閲覧のみのときは編集できません。編集ロックを解除してください。',
+  menuReasonViewOnly: '「閲覧のみ」のため、編集できません。編集ロックを解除してください。',
   /** その錨の年に地物が現れたばかりで、そこで終わらせると何も残らない（既存の経路が断る形）。 */
   menuReasonEndAtRunStart:
     'この地物はこの錨の年から存在するため、同じ年で終了することはできません。',

@@ -7,7 +7,7 @@ export const SENTENCE_END = '。';
 
 /** 上位領域をその場で整えられなかった追加の 1 文（直接の確定と、板を通った確定で同じ文）。 */
 const ADD_PARENT_NOT_SETTLED =
-  '地物を追加しました。上位領域の形を更新できなかったため、上位領域に形が残ったまま下位領域が存在しています。次にファイルを開くときに、修復方法を確認します。';
+  '地物を追加しました。上位領域の形を更新できなかったため、上位領域の形と下位領域の両方が残っています。次にファイルを開くときに、修復方法を確認します。';
 
 /** 面が既存の頂点を共有したときに添える文。 */
 const sharedVerticesNote = (count: number): string =>
@@ -33,7 +33,7 @@ export const APP_STRINGS = {
   ringAddedWithSharedVertices: (count: number): string => `穴・飛び地を追加しました${sharedVerticesNote(count)}`,
   /** `copyButton` は、反映するときに使うボタンの名前（`ANCHOR_EDIT_STRINGS.openButton`）。 */
   ringEditNotInNewer: (at: string, first: string, count: number, copyButton: string): string =>
-    `${at}の穴・飛び地の変更は、${first}以降の記録 ${String(count)} 件には反映していません。反映するには、その歴史の錨で［${copyButton}］を使用します。`,
+    `${at}の穴・飛び地の変更は、${first}以降の記録 ${String(count)} 件には反映していません。反映するには、その歴史の錨で［${copyButton}］を押してください。`,
   /** 共有した頂点の移動が、新しい年の記録にも効いたとき。どの年まで効いたかを言う。 */
   vertexCarriedForward: (from: string, to: string, count: number): string =>
     `${from}の頂点の移動を、${to}以降の記録 ${String(count)} 件にも反映しました`,
@@ -45,7 +45,7 @@ export const APP_STRINGS = {
     '世界の外には配置できません（北緯 90 度より上、南緯 90 度より下）。地図内に移動してください。',
   /** 辺の中点を引いて離したが、位置が変わらず頂点が増えなかったとき。 */
   edgeAddNotPlaced:
-    '離した位置が押した位置と同じため、辺に頂点を追加しませんでした。共有していない隣接する地物の内側へはドラッグできないため、方向を変えてください。',
+    '離した位置が押した位置と同じため、辺に頂点を追加しませんでした。頂点を共有していない隣の地物の内側へはドラッグできないため、別の方向へ動かしてください。',
   /** 辺が線のとき。 */
   edgeAddNotPlacedLine: '離した位置が押した位置と同じため、辺に頂点を追加しませんでした。',
   shortcutBusy: (label: string): string =>
@@ -55,10 +55,10 @@ export const APP_STRINGS = {
     `「${label}」は現在使用できません。開いているメニューやパネルを Esc キーで閉じてから、もう一度実行してください。`,
   /** ツールの作業中の断り。 */
   shortcutBusyTool: (label: string): string =>
-    `「${label}」は現在使用できません。ツールの作業中です。確定するか Esc キーで中止してから、もう一度実行してください。`,
+    `「${label}」は現在使用できません。ツールの操作を確定するか Esc キーで中止してから、もう一度実行してください。`,
   /** スライダーにフォーカスがある間の断り。 */
   shortcutBusySlider: (label: string): string =>
-    `「${label}」は現在使用できません。スライダーを操作中です。Esc キーで操作を終えてから、もう一度実行してください。`,
+    `「${label}」は現在使用できません。スライダーの操作を Esc キーで終えてから、もう一度実行してください。`,
   mapAriaLabel: '地図領域',
   /** 表示の深さより下にある地物を選び、特別に描いたときの知らせ。 */
   forcedDraw: (name: string, depth: number | null): string =>
@@ -79,18 +79,18 @@ export const APP_STRINGS = {
   menubarAriaLabel: 'メニューバー',
   statusbarAriaLabel: 'ステータスバー',
   /** 集約地物の下に下位領域が 1 つも無かった。 */
-  markSubtreeEmpty: 'この地物には、表示中の年に下位領域が存在しません。',
+  markSubtreeEmpty: 'この地物には、表示中の年に下位領域がありません。',
   /** 集約地物の全下位領域へ印を付けた。 */
   markSubtreeDone: (count: number): string => `下位領域 ${String(count)} 件にチェックを入れました。`,
   /** 時刻を動かしてその年に居なくなった印を外した（Fable #5 / 決定 (10)）。 */
   /** ［動かす］で集約地物を引いたのに、その年に下位領域が 1 つも居ないとき。 */
-  moveAggregateNoLeaves: 'この集約地物には、表示中の年に移動できる下位領域が存在しないため、変更は記録されていません。',
+  moveAggregateNoLeaves: 'この集約地物には、表示中の年に移動できる下位領域がないため、変更は記録されていません。',
   /** ［動かす］で集約地物を引いたのに、下位領域の頂点が全部、外の地物と共有しているとき。 */
   moveAggregateAllFixed:
-    'この集約地物の頂点はすべてこの集約地物の外にある地物と共有しているため、移動できません。変更は記録されていません。',
+    '頂点がすべて集約地物の外の地物と共有されているため、移動できません。変更は記録されていません。',
   /** ［動かす］で集約地物を動かしたとき（動かした数と、動かさなかった共有頂点の数）。 */
   moveAggregateDone: (leafCount: number, fixedCount: number): string =>
-    `下位領域 ${String(leafCount)} 件を移動しました。この集約地物の外にある地物と共有している頂点 ${String(fixedCount)} 個は移動していません。`,
+    `下位領域 ${String(leafCount)} 件を移動しました。外の地物と共有している頂点 ${String(fixedCount)} 個は移動していません。`,
   /** 集約地物を動かした確定で、重なりの解決が下位領域を削ったとき。 */
   moveAggregateTrimmed: (leafCount: number): string =>
     `重なりの解決により、下位領域 ${String(leafCount)} 件の重なった部分を取り除きました。`,
@@ -110,7 +110,7 @@ export const APP_STRINGS = {
   vertexAddCarriedForwardSentence: (from: string, to: string, count: number): string =>
     `${from}の頂点の追加を、${to}以降の記録 ${String(count)} 件にも反映しました。`,
   /** 頂点や面を引いている最中に、年を動かす操作が来たとき（押した年に記録するので効かない）。 */
-  dragHoldsTime: 'ドラッグ中は年を移動できません。操作を終えてから年を移動してください。',
+  dragHoldsTime: 'ドラッグ中は年を移動できません。操作を終えてから移動してください。',
   /** 再生中に頂点や面を引き始めたとき。 */
   dragStoppedPlayback: 'ドラッグ操作のため、再生を停止しました。',
   /** 引いている最中に、設定の表示年の範囲で年が補正されたとき。 */
@@ -165,7 +165,7 @@ export const APP_STRINGS = {
     `選択した頂点は、${year}にほかの面情報の角にもなっているため、削除できません。この面情報からだけ削除すると、境界が共有頂点でつながらなくなります。`,
   /** 共有する 2 頂点を、同じ輪か線が使っているとき（FR-32）。 */
   vertexShareRefusedSameRing: (name: string | null): string =>
-    `${FEATURE_NAME_TEXT.quoted(name ?? '')}の同じリング内の2点が同じ頂点になるため、吸着できません。別の位置へ移動してください。`,
+    `${FEATURE_NAME_TEXT.quoted(name ?? '')}の同じ輪郭内の2点が同じ頂点になるため、吸着できません。別の位置へ移動してください。`,
   vertexShareRefusedSameLine: (name: string | null): string =>
     `${FEATURE_NAME_TEXT.quoted(name ?? '')}の同じ線上の2点が同じ頂点になるため、吸着できません。別の位置へ移動してください。`,
   /** Escape でツールを外しても、一覧の印は残る。 */
@@ -441,7 +441,7 @@ export const SIDEBAR_CONTENT_STRINGS = {
 /** 深さの表示と、選んだ地物の上位・下位だけの表示（FR-42 / FR-43）の文言。 */
 export const DISPLAY_CONTROL_STRINGS = {
   globalDepthLabel: '深さ',
-  globalDepthHint: '指定した深さまでを個別に表示し、それより下位は上位領域にまとめて表示します',
+  globalDepthHint: '指定した深さまで個別に表示し、それより下位は上位領域にまとめて表示します',
   focusLabel: '上位・下位領域のみ表示',
   focusDepthLabel: 'この地物の深さ',
   emphasizeLabel: '強調',
@@ -491,8 +491,8 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
   'time.stepForward10': '表示中の年を 10 年後へ移動します',
   'time.stepBack100': '表示中の年を 100 年前へ移動します',
   'time.stepForward100': '表示中の年を 100 年後へ移動します',
-  'time.prevAnchor': '選択中の地物について、表示中の年より古い歴史の錨がある年へ移動します',
-  'time.nextAnchor': '選択中の地物について、表示中の年より新しい歴史の錨がある年へ移動します',
+  'time.prevAnchor': '選択中の地物について、表示中の年より古い年にある歴史の錨へ移動します',
+  'time.nextAnchor': '選択中の地物について、表示中の年より新しい年にある歴史の錨へ移動します',
   'time.focusYear': '時間軸の年入力欄にフォーカスします（年を数字で入力して Enter キーで移動）',
   'time.togglePlay': '時間軸の自動再生を開始／一時停止します',
   'time.back': '直前に表示していた年へ戻ります',
@@ -615,6 +615,6 @@ export const PROCESS_PROGRESS_STRINGS = {
   /** 面と頂点の移動・頂点の削除・存続期間の編集の計算を Esc か［キャンセル］でやめたとき。 */
   cancelledEdit: '計算を中止しました。変更は記録されていません。',
   /** 面と頂点の移動・頂点の削除・存続期間の編集の計算の間に、ほかの操作が来たとき。 */
-  busyEdit: '変更の計算中は操作できません。計算が終わるまで待つか、Esc キーで中止してください。',
+  busyEdit: '変更を計算中のため、操作できません。計算が終わるまで待つか、Esc キーで中止してください。',
   staleResolve: '途中で編集内容などが変わったため、記録しませんでした。［キャンセル］で閉じてから、もう一度やり直してください。',
 } as const;

@@ -10,7 +10,7 @@ export const MSG_DRILL_OPERATION_NAME = '穴あけ';
 
 export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
   [DRILL_REJECT.NotTerminal]:
-    '集約地物には穴をあけられません。末端地物を選択してください。',
+    '集約地物のため、穴をあけられません。末端地物を選択してください。',
   [DRILL_REJECT.DegenerateRegion]:
     '指定領域の頂点が足りません。3 頂点以上で領域を指定してください。',
   // 範囲は 4 点以上でも一直線になりうるので、点の数は言わない。
@@ -19,7 +19,7 @@ export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
   [DRILL_REJECT.EdgeFoldsBack]:
     '指定領域の辺が折り返して重なっています。折り返しの頂点を移動して指定し直してください。',
   [DRILL_REJECT.SelfIntersecting]:
-    '指定領域が自己交差しています。交差しないように指定し直してください。',
+    '指定領域の輪郭が自分自身と交わっています。交わらないように指定し直してください。',
   [DRILL_REJECT.NoLand]:
     '指定領域が末端地物の土地に重なっていないため、穴をあけられません。土地に重なるように指定し直してください。',
   [DRILL_REJECT.WholeLand]:

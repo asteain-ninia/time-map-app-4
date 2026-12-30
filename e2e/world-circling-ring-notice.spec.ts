@@ -1,4 +1,4 @@
-// B660: 本物の ZIP 読み込みから状態行まで。普通の輪と記録されたまま世界を一周する領土リングを、壊れた領土リングの件数とは
+// B660: 本物の ZIP 読み込みから状態行まで。普通の輪と記録されたまま世界を一周する領土の輪郭を、壊れた領土の輪郭の件数とは
 // 分けて、地物の名前と年つきで知らせる。一周と記録された輪は正しく描けるので知らせない。読み込みは止めず、頂点は保存済みの座標のまま開く。
 import { expect, test } from '@playwright/test';
 import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
@@ -32,7 +32,7 @@ function fixture(name: string, recorded?: string) {
   return { path, vertices: south.vertices };
 }
 
-test('世界を一周する領土リングは、修復の確認を出さず、地物の名前と年つきで 1 回知らせる。頂点はそのまま', async () => {
+test('世界を一周する領土の輪郭は、修復の確認を出さず、地物の名前と年つきで 1 回知らせる。頂点はそのまま', async () => {
   const given = fixture('circling');
   const { app, page } = await launchApp();
   try {

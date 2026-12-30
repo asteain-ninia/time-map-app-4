@@ -16,7 +16,7 @@ export const CONFLICT_STRINGS = {
   allResolved: 'すべての重なりで残す地物を選びました。適用できます。',
   /** 冒頭の文の言い換え。「末端地物」が初めての人には分からないので、用語集の説明を添える。 */
   pausedBannerParaphrase:
-    '末端地物は「国境を持つ面」のことです。実際に形を持ち、隣と重なることができない面のため、重なった部分をどちらに残すかを選んでください。',
+    '末端地物は「国境を持つ面」のことです。実際に形を持ち、隣と重なれない面のため、重なった部分をどちらに残すかを選んでください。',
 } as const;
 
 /** 解決した後に、状態行へ出す文。 */
@@ -95,7 +95,7 @@ export const ACTION_STRINGS = {
   retryNext: (changedRows: readonly string[]): string => {
     const shown = changedRows.slice(0, RETRY_ROWS_SHOWN).map((row) => `「${row}」`).join('');
     const rest = changedRows.length - RETRY_ROWS_SHOWN;
-    return `残す地物の選び方を変更すると、確定できる場合があります。まだ試していない選び方を表示できます（確定できるかは未確認です）。自分で選んだ残し方から変更される行: ${shown}${rest > 0 ? `ほか${String(rest)}行` : ''}`;
+    return `残す地物の選び方を変更すると、確定できる場合があります。まだ試していない選び方を表示できます（確定できるかは未確認です）。今の選択から変更される行: ${shown}${rest > 0 ? `ほか${String(rest)}行` : ''}`;
   },
   /** 全部の選び方が断られたとき。 */
   retryNone: (total: number): string =>

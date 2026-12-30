@@ -103,7 +103,7 @@ describe('分けられない線', () => {
   it('自分と交わる線は断る', () => {
     const [reason, text] = refusal(face('A', circle(20, N)), [[0, 50], [100, 50], [60, 70], [60, 30], [180, 50], [270, 50]]);
     expect(reason).toBe(SPLIT_REJECT.SelfIntersectingCut);
-    expect(text).toContain('自己交差');
+    expect(text).toContain('自分自身と交わっています');
   });
 
   it('始点の 1 周先まで続く開いた線では、最初の点の円をクリックして閉じるように言う', () => {

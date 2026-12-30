@@ -201,7 +201,7 @@ async function drawCut(
 
   const t0 = Date.now();
   await page.getByTestId('knife-confirm-cut').click();
-  // 断られていない（以前は「分断線が自己交差しています」が出た）。
+  // 断られていない（以前は「分断線が自分自身と交わっています」が出た）。
   await expect(page.getByTestId('knife-inheritor-dialog')).toBeVisible({ timeout: 15_000 });
   const tCut = Date.now() - t0;
   await expect(page.getByTestId('knife-rejected')).toHaveCount(0);
@@ -269,7 +269,7 @@ async function splitAlruk(
   await page.getByTestId('knife-confirm-inheritor').click();
   // 名前が何片に付くかを、次の一手の先頭で言う（新しい片が 2 つ以上のとき）。
   await expect(page.getByTestId('option-bar-next-step')).toContainText(
-    `この名前と種別は ${String(pieceCount - 1)} 片すべてに適用されます`,
+    `この名前と種別は ${String(pieceCount - 1)} つすべてに適用されます`,
   );
   const newName = `${label}の新しい片`;
   const { tSave, busySeen } = await saveNewPieces(page, newName);
@@ -403,7 +403,7 @@ test.describe('増分 8B — V10 実データのアルラーク国を分割す�
       // 既定の継承先（いちばん大きい片）のまま確定する。
       await page.getByTestId('knife-confirm-inheritor').click();
       await expect(page.getByTestId('add-property-form')).toBeVisible();
-      await expect(page.getByTestId('option-bar-next-step')).not.toContainText('片すべてに適用されます');
+      await expect(page.getByTestId('option-bar-next-step')).not.toContainText('つすべてに適用されます');
       const newName = '湾の切れ端';
       await saveNewPieces(page, newName);
 

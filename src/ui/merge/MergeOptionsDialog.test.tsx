@@ -640,12 +640,12 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
         onCancel={vi.fn()}
       />,
     );
-    expect(screen.getByTestId('merge-options-later-anchors')).toHaveTextContent('結合で終了する地物の、後の年の歴史の錨');
+    expect(screen.getByTestId('merge-options-later-anchors')).toHaveTextContent('結合で終了する地物の、より新しい年の歴史の錨');
     expect(screen.getAllByTestId('merge-later-anchors-line').map((p) => p.textContent)).toEqual([
       '「国 N」には、3500年からの歴史の錨があります。',
     ]);
     expect(screen.getByTestId('merge-later-anchors-ending').textContent).toBe(
-      '一覧の地物は、結合した年で終了します。その下位領域の上位領域は、この結合で一覧の地物が存在しなくなる期間だけ、結合後の地物に変更します。より新しい年に加わる下位領域も同じです。',
+      '一覧の地物は、結合した年で終了します。その下位領域は、この結合で一覧の地物が存在しなくなる期間だけ、結合後の地物を上位領域にします。より新しい年に加わる下位領域も同じです。',
     );
     expect(within(screen.getByTestId('merge-options-later-anchors')).queryAllByRole('radio')).toEqual([]);
   });
