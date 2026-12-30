@@ -225,7 +225,7 @@ export function followHoldersByYear(
     const snap = entry.entry.anchor.snapshot;
     const face = faceIn(snap, faceId);
     if (face === undefined || exists(face, span.start, span.end).length === 0) continue;
-    const held = neighboursOnBorder(work, h, face, snap, span, droppable, at, calendar, exists, withheld);
+    const held = neighboursOnBorder(work, h, face, snap, span, droppable, calendar, exists, withheld);
     if (held.size === 0) continue;
     const open = openBorders(work, h, held, snap, span, calendar, exists);
     const moves = movementTimes(work, held, marks, span.start, calendar);
@@ -383,7 +383,6 @@ function neighboursOnBorder(
   snap: AnchorSnapshot,
   span: { readonly start: TimePoint; readonly end: TimePoint | null },
   droppable: ReadonlySet<VertexId>,
-  at: TimePoint,
   calendar: Calendar,
   exists: ExistsDuring,
   withheld: ReadonlySet<VertexId> | undefined,
@@ -416,7 +415,7 @@ function neighboursOnBorder(
   for (const id of withheld ?? []) around.delete(id);
   if (around.size === 0) return new Map();
   const out = new Map<VertexId, readonly Placement[]>();
-  const placements = placementsOf(histories.filter((_, k) => k !== own), around, at, calendar, exists);
+  const placements = placementsOf(histories.filter((_, k) => k !== own), around, span.start, calendar, exists, span.end);
   for (const id of around) {
     const list = (placements.get(id) ?? []).filter((p) => intervalsOverlap(span.start, span.end, p.start, p.end, calendar));
     const onBorder = edges.some(([ring, near]) => {
