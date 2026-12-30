@@ -25,7 +25,6 @@ import {
   type GeoMultiPolygon,
   type GeoRing,
 } from '../geometry/index';
-import { rewrapRing, storedCoordinate } from '../geo/index';
 import { RING_CONTAINMENT } from '../geometry/ring-relation';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
 import { idToString, type FeatureId, type RingId, type VertexId } from '../ids';
@@ -36,9 +35,10 @@ import {
   type Ring,
   type Shape,
 } from '../ring';
-import { createVertex, type Vertex, type VertexStore } from '../vertex';
-import { vertexCoordKey } from '../vertex-weld';
+import type { Vertex, VertexStore } from '../vertex';
+import { buildWeldIndex, vertexCoordKey, weldRingVertices, type RingEnds } from '../vertex-weld';
 import { MSG_DIRECT_DOMAIN_NAME_SUFFIX } from './messages';
+import { joinedWorldArea } from '../world-ring/world-land';
 import { alignedCorners } from '../world-ring/pole-corner';
 import {
   WORLD_RING_KIND,
@@ -349,8 +349,11 @@ export function buildDirectDomainShape(
   ids: DirectDomainIdPorts,
   reuseVertices: readonly Vertex[] = [],
   prior: readonly PriorRing[] = [],
+  ends?: RingEnds,
 ): BuiltDirectDomainShape | undefined {
-  return builtShape(ids, reuseVertices, (vertexIdsOf) => nestPolygonRings(difference, ids.nextRingId, vertexIdsOf, prior));
+  const joined = joinedWorldArea(difference);
+  if (joined !== undefined) return buildWorldDomainShape(joined, ids, reuseVertices, prior, ends);
+  return builtShape(ids, reuseVertices, ends, (vertexIdsOf) => nestPolygonRings(difference, ids.nextRingId, vertexIdsOf, prior));
 }
 
 /** {@link buildDirectDomainShape} の、世界を一周する輪を含む面の版（{@link nestWorldRings}）。 */
@@ -359,55 +362,32 @@ export function buildWorldDomainShape(
   ids: DirectDomainIdPorts,
   reuseVertices: readonly Vertex[] = [],
   prior: readonly PriorRing[] = [],
+  ends?: RingEnds,
 ): BuiltDirectDomainShape | undefined {
-  return builtShape(ids, reuseVertices, (vertexIdsOf) => nestWorldRings(difference, ids.nextRingId, vertexIdsOf, prior));
+  return builtShape(ids, reuseVertices, ends, (vertexIdsOf) => nestWorldRings(difference, ids.nextRingId, vertexIdsOf, prior));
 }
 
 /** 輪の点に頂点を当てながら `nest` で輪を組み、形と、その形が引く頂点を返す。 */
 function builtShape(
   ids: DirectDomainIdPorts,
   reuseVertices: readonly Vertex[],
+  ends: RingEnds | undefined,
   nest: (vertexIdsOf: (ring: GeoRing) => readonly VertexId[]) => Ring[] | undefined,
 ): BuiltDirectDomainShape | undefined {
-  const vertices: Vertex[] = [];
-  const byCoord = new Map<string, VertexId>();
-  // **同じ座標に居た頂点の id を使い回す**（B39 の手直しで入れた）。分け残しを作るとき
-  // （所属変更・読み込みの修復・追加の後始末。`promote.ts` の `buildDirectDomainForLeaf`）は元の面の
-  // 頂点を渡すので、分け残しの外周は元の頂点 id のまま残り、元の面と境を共有していた隣との
-  // 共有が切れない。新しく生まれる角だけを採番する。渡さなければ全部を新しく採番する。
-  // 鍵は畳んだ座標で作る（B107。経度 +180 で保存された頂点は、照合の座標 -180 と同じ鍵になる）。
-  // 使い回す頂点の体は元のまま返す。同じ id の体が履歴の間で食い違わない（§5.103）。
-  const reusable = new Map<string, Vertex>();
-  for (const v of reuseVertices) {
-    const key = vertexCoordKey(v.coordinate);
-    if (!reusable.has(key)) reusable.set(key, v);
-  }
-
-  const mintRingVertices = (ring: GeoRing): VertexId[] => {
-    const out: VertexId[] = [];
-    for (const c of rewrapRing([...ring])) {
-      const key = vertexCoordKey(c);
-      let vid = byCoord.get(key);
-      if (vid === undefined) {
-        const reuse = reusable.get(key);
-        if (reuse !== undefined) {
-          vid = reuse.id;
-          vertices.push(reuse);
-        } else {
-          vid = ids.nextVertexId();
-          // 畳んで目盛りに揃える 1 本（`storedCoordinate`。B148 で写しを寄せた。量子化だけでは 180 に丸まり上がる）。
-          vertices.push(createVertex(vid, storedCoordinate(c)));
-        }
-        byCoord.set(key, vid);
-      }
-      out.push(vid);
-    }
-    return out;
-  };
+  // 元の面・子・先に組んだ輪の順に、同じ点の頂点を体ごと引き継ぐ（B39・B192）。
+  const table = new Map(buildWeldIndex([reuseVertices]).byKey);
+  const vertices = new Map<VertexId, Vertex>();
+  const mintRingVertices = (ring: GeoRing): VertexId[] =>
+    weldRingVertices(ring, { byKey: table }, ids.nextVertexId, ends).map((v) => {
+      vertices.set(v.id, v);
+      const key = vertexCoordKey(v.coordinate);
+      if (!table.has(key)) table.set(key, v);
+      return v.id;
+    });
 
   const rings = nest(mintRingVertices);
   if (rings === undefined || rings.length === 0) return undefined;
-  return { shape: createShape(rings), vertices };
+  return { shape: createShape(rings), vertices: [...vertices.values()] };
 }
 
 /**

@@ -353,7 +353,6 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
 
   it('終わりを早める向き（後ろの側）では、今までどおり国の中に州の形の穴が残る', () => {
     const drawn = addPoly(country(), 'C', square(10, 10, 10), 1200, 'P');
-    const dd = directDomainOf(drawn, 'P', 1200);
     const intent: AnchorIntervalEditIntent = {
       featureId: fid('C'),
       anchorId: anchorIdOf(drawn, 'C', 1200),
@@ -361,9 +360,9 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
       newEnd: Y(1300),
     };
     const after = commitInterval(drawn, intent);
-    expect(lookAt(after, 'P', 1350)).toEqual({ kind: FEATURE_KIND.Aggregate, directDomains: [String(dd)], children: [] });
+    expect(lookAt(after, 'P', 1350)).toEqual({ kind: FEATURE_KIND.Leaf, directDomains: [], children: [] });
     expect(leafAtPoint(after, Y(1350), { lon: 15, lat: 15 })).toBeNull();
-    expect(areaAt(after, dd, 1350)).toBe(1500);
+    expect(areaAt(after, 'P', 1350)).toBe(1500);
   });
 
   it('州が国の外へはみ出していた所（B193）は、州と一緒に無くなり、国へは国の中にあった所だけが返る', () => {
@@ -1143,19 +1142,19 @@ describe('州が居なくなった跡の穴は、国の存続期間を動かし�
     const back = commitInterval(away, buildSetEndIntent(fid('P'), anchorIdOf(away, 'P', 1000), null));
     expect(areaAt(back, 'P', 1075)).toBeCloseTo(1600, 6);
     for (const year of [1100, 1399]) {
-      expect(lookAt(back, 'P', year).kind).toBe(FEATURE_KIND.Aggregate);
-      expect(areaAt(back, directDomainOf(back, 'P', year), year)).toBeCloseTo(800, 6);
+      expect(lookAt(back, 'P', year).kind).toBe(FEATURE_KIND.Leaf);
+      expect(areaAt(back, 'P', year)).toBeCloseTo(800, 6);
     }
   });
   it('州を全部の年から削除した跡: 年ごとに直した直轄領の形も、国の開始年を動かして戻すと元のまま', () => {
     const drawn = addSnapped(addSnapped(country(), 'C', west, 1000, 'P'), 'E', southEast, 1500, 'P');
     const erased = erase(drawn, 'C');
-    const dd = directDomainOf(erased, 'P', 1000);
+    const id = fid('P');
     const corner = [...verticesAt(erased, Y(1000)).byId.values()].find((v) => v.coordinate.lon === 40 && v.coordinate.lat === 40)!;
-    const wide = moveVertex(erased, dd, String(corner.id), { lon: 60, lat: 40 }, 1000);
-    const root = moveVertex(wide, dd, String(corner.id), { lon: 40, lat: 40 }, 1300);
-    expect(areaAt(root, dd, 1100)).toBeCloseTo(1200, 6);
-    expect(areaAt(root, dd, 1350)).toBeCloseTo(800, 6);
+    const wide = moveVertex(erased, id, String(corner.id), { lon: 60, lat: 40 }, 1000);
+    const root = moveVertex(wide, id, String(corner.id), { lon: 40, lat: 40 }, 1300);
+    expect(areaAt(root, id, 1100)).toBeCloseTo(1200, 6);
+    expect(areaAt(root, id, 1350)).toBeCloseTo(800, 6);
     const back = startAt(startAt(root, 'P', 1000, 1500), 'P', 1500, 1000);
     expect(contentOf(withoutRepeats(back))).toEqual(contentOf(withoutRepeats(root)));
   });
@@ -1453,19 +1452,18 @@ describe('B259: 所属を移した歴史の錨を削除すると、行き先は 
     expect(lostDirectDomainInputs(named.histories, back.histories, calendar).map((l) => [l.directDomain.attributes.name, l.inputs])).toEqual([['旧領', ['name']]]);
   });
 
-  it('移した州がより新しい年に終了しているなら、行き先は直轄領だけを持つ国のまま', () => {
+  it('移した州がより新しい年に終了しているなら、行き先はその年から末端地物に戻る', () => {
     const joined = reparent(tiles(['C', 'P']), 'C', 'P', 40);
     const moved = commitInterval(joined, buildSetEndIntent(fid('C'), anchorIdOf(joined, 'C', 40), Y(90)));
-    expect(lookAt(moved, 'P', 90)).toMatchObject({ kind: 'aggregate', children: [] });
+    expect(lookAt(moved, 'P', 90)).toEqual({ kind: 'leaf', directDomains: [], children: [] });
     const back = removed(moved, 'C', 40);
     expect(anchorYears(back, 'P')).toEqual(anchorYears(moved, 'P'));
   });
 
-  // 州がさらに別の国へ移った後の国をどう残すかは決まっていない（`docs/現状.md` の B259）。
-  it('移した州がより新しい年に別の国へ移っているなら、行き先は直轄領だけを持つ国のまま', () => {
+  it('移した州がより新しい年に別の国へ移っているなら、行き先はその年から末端地物に戻る', () => {
     const moved = reparent(reparent(tiles(['C', 'P', 'Q']), 'C', 'P', 40), 'C', 'Q', 90);
     const back = removed(moved, 'C', 40);
-    expect([40, 90].map((year) => lookAt(back, 'P', year))).toEqual([40, 90].map((year) => ({ ...lookAt(moved, 'P', year), children: [] })));
+    expect([40, 90].map((year) => lookAt(back, 'P', year))).toEqual([40, 90].map(() => ({ kind: 'leaf', directDomains: [], children: [] })));
     expect(complaints(back)).toEqual([]);
   });
 });

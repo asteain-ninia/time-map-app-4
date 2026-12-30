@@ -780,12 +780,17 @@ describe('座標の食い違いの検出の残り（B131 の審査 3・5）', ()
     );
   });
 
-  it('集約地物の終わりを延ばして断るときは、延ばした集約地物の名前で言い、食い違う下位領域を添える', () => {
+  it.each([
+    ['1500 年にも州があれば、食い違う下位領域を添える', true,
+      CONSISTENCY_BINDING_TEXT.intervalVertexDivergenceOfPart('Pの名', 'Pの名 直轄領', 'Mの名', '1500年')],
+    ['1500 年に直轄領だけなら、国の名前だけで言う', false,
+      CONSISTENCY_BINDING_TEXT.intervalVertexDivergence('Pの名', 'Mの名', '1500年')],
+  ])('集約地物の終わりを延ばして断るときは、延ばした集約地物の名前で言う: %s', (_name, stateGoesOn, message) => {
     // P は 1000〜1400 年。直轄領 C1 と下位領域 C2 が存在する。P の終わりを延ばすと直轄領も続く。M は C1 と p・q を
-    // 共有し、1500 年に p を動かす。
+    // 共有し、1500 年に p を動かす。`stateGoesOn` なら C2 は終わりを持たない。
     const C1_IDS = ['c0', 'p', 'q', 'c3'];
     const C2_IDS = ['d0', 'd1', 'd2', 'd3'];
-    const root = project(eachInOwnSeries([
+    const histories = eachInOwnSeries([
       history('P', [
         {
           year: 1000,
@@ -802,14 +807,17 @@ describe('座標の食い違いの検出の残り（B131 の審査 3・5）', ()
         { year: 1000, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
         { year: 1500, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) },
       ]),
-    ], calendar));
+    ], calendar);
+    const root = project(stateGoesOn
+      ? histories.map((h) => (h.featureId === 'C2'
+          ? { ...h, series: { ...h.series, entries: h.series.entries.map((e) => ({ ...e, end: null })) } }
+          : h))
+      : histories);
     expect(loadIssues(root)).toEqual([]);
     const { result } = started(root, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), timePointYear(1700)));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     if (result.status !== PROCESS_STATUS.Rejected) return;
-    expect(result.message).toBe(
-      CONSISTENCY_BINDING_TEXT.intervalVertexDivergenceOfPart('Pの名', 'Pの名 直轄領', 'Mの名', '1500年'),
-    );
+    expect(result.message).toBe(message);
   });
 });
 

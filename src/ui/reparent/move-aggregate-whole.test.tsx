@@ -34,7 +34,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createLiveAffiliationBinding, createLiveEditBinding, createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
-import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
+import { existingFeaturesAt, featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
 import { reparentCarryNotice } from './carry-notice';
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
@@ -108,7 +108,7 @@ function tryMove(
 ): { readonly state?: DomainRoot; readonly refused?: string } {
   const t = Y(year);
   const built = buildAffiliationProposalForTargets(
-    featuresWithDestination(featuresAt(root, t), recordedFeaturesAt(root, t), gainingParentId(decision)),
+    featuresWithDestination(existingFeaturesAt(root, t), recordedFeaturesAt(root, t), gainingParentId(decision)),
     ids.map(fid),
     decision,
     {
@@ -231,7 +231,7 @@ describe('国（集約地物）を渡すと、国が残ったまま行き先の�
 
   it('別の国の州も一緒に渡すと、A と州が並んで行き先の下に入る', () => {
     const s = move(S1, ['A', 'Z'], parentExisting(fid('W')), 1000);
-    expect(rows(s, 1500, 'A', 'X', 'Z', 'E', 'W')).toEqual(['A＊→W', 'E＊→最上位', 'W＊→最上位', 'X→A', 'Z→W'].sort());
+    expect(rows(s, 1500, 'A', 'X', 'Z', 'E', 'W')).toEqual(['A＊→W', 'E→最上位', 'W＊→最上位', 'X→A', 'Z→W'].sort());
     expect(issues(s)).toEqual([]);
   });
 
@@ -257,7 +257,7 @@ describe('国を移した後の年: 州の出入りは記録どおりで、国�
     s = move(s, ['A'], parentExisting(fid('E')), 1000);
     expect(rows(s, 500, 'A', 'X', 'W')).toEqual(['A＊→最上位', 'W→最上位', 'X→A']);
     expect(rows(s, 1200, 'A', 'X', 'W', 'A 直轄領')).toEqual(['A 直轄領（直）→A', 'A＊→E', 'W→最上位', 'X→A'].sort());
-    expect(rows(s, 1600, 'A', 'X', 'W', 'A 直轄領')).toEqual(['A 直轄領（直）→A', 'A＊→E', 'W→最上位', 'X→Z'].sort());
+    expect(rows(s, 1600, 'A', 'X', 'W', 'A 直轄領')).toEqual(['A→E', 'W→最上位', 'X→Z'].sort());
     expect(rows(s, 1800, 'A', 'X', 'W', 'A 直轄領')).toEqual(['A 直轄領（直）→A', 'A＊→E', 'W→A', 'X→Z'].sort());
     expect(issues(s)).toEqual([]);
   });
@@ -283,7 +283,7 @@ describe('国を移した後の年: 州の出入りは記録どおりで、国�
     render(
       <ReparentOptionsDialog
         at={time}
-        features={featuresAt(root, time)}
+        features={existingFeaturesAt(root, time)}
         recordedFeatures={recordedFeaturesAt(root, time)}
         plan={{ movedIds: [fid('A')], dropped: [] }}
         initialChoice={REPARENT_CHOICE.Existing}
@@ -454,7 +454,7 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
       nextRingId: () => asRingId(`mr-${String((n += 1))}`),
     };
     const built = mergeOnScreen(before, t, {
-      features: featuresAt(before, t),
+      features: existingFeaturesAt(before, t),
       vertices: verticesAt(before, t),
       targetIds: [fid('A'), fid(other)],
       parentDecision: parentNone,

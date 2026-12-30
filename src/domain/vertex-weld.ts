@@ -18,9 +18,11 @@
 // `checkConsistency` で、ここでは調べない。
 
 import type { WorldCoordinate } from './coordinate';
-import { samePointKey, storedCoordinate } from './geo/seam';
+import type { Shape } from './ring';
+import { toCell } from './geometry/quantize';
+import { ringLonExtentCenter, unwrapRingAnchored, unwrapRingClosed, samePointKey, storedCoordinate } from './geo/seam';
 import type { GeoMultiPolygon } from './geometry/types';
-import type { VertexId } from './ids';
+import type { RingId, VertexId } from './ids';
 import { createVertex, type Vertex } from './vertex';
 
 /**
@@ -36,10 +38,7 @@ export function vertexCoordKey(coord: WorldCoordinate): string {
 /**
  * 集合演算の結果 `mp` のどれかの輪が、{@link vertexCoordKey} の鍵に畳んだとき、同じ鍵を 2 回持つか。
  *
- * 片の輪の組み立て（`piece-vertices.ts` の `buildPieceShape`）は同じ鍵に同じ頂点を当てるので、そのまま組み立てると
- * 1 つの輪が同じ頂点 id を 2 回参照する（FR-32 に反する）。東の端と西の端が同じ位置で重なる輪（経度をちょうど一周する帯の
- * 両端。経度 -180 度と +180 度、-120 度と 240 度など）がこの形になる。結合・分割・穴あけは、頂点を採番する前にこの 1 本で
- * 確かめて断る（技術方針 §6.8。B296・B665）。
+ * 結合で、球の上で和を取り直す目印にする。
  *
  * 経度の幅では決めない。幅が 360 度に届いても、両端の緯度が違えば鍵は重ならず、保存して読み直せる。輪ごとに見るので、
  * 外周と穴、領土と領土が 1 点で接する形（別々の輪が同じ座標を持つ形）は当たらない。
@@ -56,6 +55,64 @@ export function ringRevisitsCoordinate(mp: GeoMultiPolygon): boolean {
     }
   }
   return false;
+}
+
+interface OriginalRing {
+  readonly id: RingId;
+  readonly center: number;
+  /** 保存上の同じ位置にある頂点を、輪に沿った経度の目盛りで区別する。 */
+  readonly byPoint: ReadonlyMap<string, ReadonlyMap<number, Vertex>>;
+}
+
+/** 両端とも -180 度で記録されることがある。両端の頂点からだけ、元の輪を引けるようにする。 */
+export function endsOf(shape: Shape, store: ReadonlyMap<VertexId, Vertex>): RingEnds {
+  const ends = new Map<VertexId, OriginalRing>();
+  shape.rings.forEach((ring) => {
+    if (ring.circlingSide !== undefined) return;
+    const vertices = ring.vertexIds.flatMap((id) => store.get(id) ?? []);
+    if (vertices.length !== ring.vertexIds.length ||
+        new Set(vertices.map((v) => vertexCoordKey(v.coordinate))).size === vertices.length) return;
+    const points = unwrapRingClosed(vertices.map((v) => v.coordinate));
+    const byPoint = new Map<string, Map<number, Vertex>>();
+    points.forEach((point, j) => {
+      const key = vertexCoordKey(point);
+      const group = byPoint.get(key) ?? new Map<number, Vertex>();
+      group.set(toCell(point.lon), vertices[j]!);
+      byPoint.set(key, group);
+    });
+    const original = { id: ring.id, center: ringLonExtentCenter(points), byPoint };
+    for (const byLon of byPoint.values()) {
+      if (byLon.size > 1) for (const v of byLon.values()) ends.set(v.id, original);
+    }
+  });
+  return ends;
+}
+
+/** 元の輪と同じ周で削った輪の経度を読む。途中の頂点が残ればそこで合わせ、無ければ輪の中央で合わせる。 */
+function longitudesInOriginal(coords: readonly WorldCoordinate[], original: OriginalRing): number[] {
+  const points = unwrapRingAnchored(coords, original.center);
+  const cells = points.map((point) => toCell(point.lon));
+  for (const [i, point] of points.entries()) {
+    const group = original.byPoint.get(vertexCoordKey(point));
+    if (group?.size !== 1) continue;
+    const shift = group.keys().next().value! - cells[i]!;
+    return cells.map((cell) => cell + shift);
+  }
+  return cells;
+}
+
+export type RingEnds = ReadonlyMap<VertexId, OriginalRing>;
+
+/** 組み直す輪ごとに元の輪と周を合わせ、同じ座標の候補から東西の端を選ぶ。 */
+export function selectRingEnd(coords: readonly WorldCoordinate[], ends: RingEnds) {
+  const aligned = new Map<OriginalRing, number[]>();
+  return (candidate: Vertex, position: number): Vertex => {
+    const original = ends.get(candidate.id);
+    if (original === undefined) return candidate;
+    const cells = aligned.get(original) ?? longitudesInOriginal(coords, original);
+    aligned.set(original, cells);
+    return original.byPoint.get(vertexCoordKey(candidate.coordinate))?.get(cells[position]!) ?? candidate;
+  };
 }
 
 /** 座標の鍵から既存の頂点を引く表。{@link buildWeldIndex} で作り、ふつうは {@link weldRingVertices} から使う。 */
@@ -100,15 +157,16 @@ export function resolveWeld(index: WeldIndex, coord: WorldCoordinate): Vertex | 
  *
  * 1 つのリングが同じ VertexId を 2 度使うことはできない（FR-32）。同じ座標へ 2 度目に来たら、新しい頂点を作る。別々の
  * リング（外周と穴、領土と飛び地）は、同じ頂点を使ってよい。
- * 同じ場所に東端と西端の候補があるときは、`select` で輪の中の位置に合うほうを選ぶ。
+ * 同じ場所に東端と西端の候補があるときは、{@link selectRingEnd} で輪の中の位置に合うほうを選ぶ。
  */
 export function weldRingVertices(
   coords: readonly WorldCoordinate[],
   index: WeldIndex,
   mintVertexId: () => VertexId,
-  select?: (candidate: Vertex, position: number) => Vertex,
+  ends?: RingEnds,
 ): Vertex[] {
   const out: Vertex[] = [];
+  const select = ends && ends.size > 0 ? selectRingEnd(coords, ends) : undefined;
   const weldedInThisRing = new Set<VertexId>();
   for (const coord of coords) {
     const candidate = resolveWeld(index, coord);

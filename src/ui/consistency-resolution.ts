@@ -23,11 +23,10 @@ import { cutEmptiedParents } from '../domain/editing/parent-settle';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
 import { sameRecordedShape } from '../domain/shape-record';
-import { featureByIdAt, featuresAt, vertexBodiesAt, verticesAt, verticesOfAt } from './live-lookup';
+import { existingFeatureByIdAt, existingFeaturesAt, vertexBodiesAt, verticesAt, verticesOfAt } from './live-lookup';
 import { detectTerminalOverlaps, worldTerminal, type TerminalShape } from '../domain/spatial/index';
 import {
-  alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, ringLonExtentCenter, samePointAcrossSeam,
-  unwrapRingAnchored, unwrapRingClosed,
+  alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam,
 } from '../domain/geo/seam';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { gridInteriorParameter } from '../domain/geo/grid-edge';
@@ -35,8 +34,8 @@ import { openDisc } from '../domain/geometry/open-disc';
 import { QUANTIZE_SCALE, toCell } from '../domain/geometry/quantize';
 import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
-import { enclosingDirectDomains, nestRingsByContainment, nestWorldRings, type RawRing } from '../domain/promotion/direct-domain';
-import { keepRingIds, priorRingsOf, type PriorRing } from '../domain/promotion/ring-identity';
+import { enclosingDirectDomains } from '../domain/promotion/direct-domain';
+import { priorRingsOf } from '../domain/promotion/ring-identity';
 import { directDomainParentsIn } from '../domain/promotion/direct-domain-follow';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
 import { lazyMint } from '../domain/promotion/materialize-over-time';
@@ -53,10 +52,9 @@ import {
   type LandResult,
 } from '../domain/promotion/land';
 import { subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
-import { withoutPassingPoints, worldAreaOfPlanar } from '../domain/world-ring/world-land';
-import { normalizedWorldAreaSteps } from '../domain/world-ring/world-area-ops';
+import { withoutPassingPoints, joinedWorldAreaSteps } from '../domain/world-ring/world-land';
 import { prepareGroupedLandCuts, type GroupedLandCuts } from '../domain/world-ring/grouped-subtraction';
-import { locateInWorldArea, WORLD_RING_KIND } from '../domain/world-ring/world-ring';
+import { locateInWorldArea } from '../domain/world-ring/world-ring';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
   pruneVertexStore,
@@ -69,7 +67,7 @@ import {
 import { createShape } from '../domain/ring';
 import { validateRingHierarchy } from '../domain/ring-hierarchy';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../domain/vertex';
-import { buildWeldIndex, ringRevisitsCoordinate, vertexCoordKey, weldRingVertices } from '../domain/vertex-weld';
+import { endsOf, vertexCoordKey } from '../domain/vertex-weld';
 import { liesMidEdge } from '../domain/knife/split-geometry';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
@@ -80,117 +78,10 @@ import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-
 
 // --- U06 difference write-back (applyResolution) ----------------------------
 
-interface OriginalRing {
-  readonly center: number;
-  /** 保存上の同じ位置にある頂点を、輪に沿った経度の目盛りで区別する。 */
-  readonly byPoint: ReadonlyMap<string, ReadonlyMap<number, Vertex>>;
-}
-
-/** 両端とも -180 度で記録されることがある。両端の頂点からだけ、元の輪を引けるようにする。 */
-function endsOf(adjust: LeafFeature, store: VertexStore, prior: readonly PriorRing[]): ReadonlyMap<VertexId, OriginalRing> {
-  const ends = new Map<VertexId, OriginalRing>();
-  adjust.shape.rings.forEach((ring, i) => {
-    if (ring.circlingSide !== undefined || prior[i]!.keys.size === ring.vertexIds.length) return;
-    const vertices = ring.vertexIds.map((id) => getVertex(store, id)!);
-    const points = unwrapRingClosed(vertices.map((v) => v.coordinate));
-    const byPoint = new Map<string, Map<number, Vertex>>();
-    points.forEach((point, j) => {
-      const key = vertexCoordKey(point);
-      const group = byPoint.get(key) ?? new Map<number, Vertex>();
-      group.set(toCell(point.lon), vertices[j]!);
-      byPoint.set(key, group);
-    });
-    const original = { center: ringLonExtentCenter(points), byPoint };
-    for (const byLon of byPoint.values()) {
-      if (byLon.size > 1) for (const v of byLon.values()) ends.set(v.id, original);
-    }
-  });
-  return ends;
-}
-
 /** 削って土地を検算した輪の並びと、その年。 */
 interface JoinedRing {
   readonly at: TimePoint;
   readonly run: VertexRun<VertexId>;
-}
-
-/** 元の輪と同じ周で削った輪の経度を読む。途中の頂点が残ればそこで合わせ、無ければ輪の中央で合わせる。 */
-function longitudesInOriginal(coords: readonly WorldCoordinate[], original: OriginalRing): number[] {
-  const points = unwrapRingAnchored(coords, original.center);
-  const cells = points.map((point) => toCell(point.lon));
-  for (const [i, point] of points.entries()) {
-    const group = original.byPoint.get(vertexCoordKey(point));
-    if (group?.size !== 1) continue;
-    const shift = group.keys().next().value! - cells[i]!;
-    return cells.map((cell) => cell + shift);
-  }
-  return cells;
-}
-
-/** 削った土地を記録の形に組む。頂点は候補の先の組を優先し、輪の id は削る前の輪から引き継ぐ（B682）。 */
-function shapeFromLand(
-  land: Land,
-  nextVertexId: () => VertexId,
-  nextRingId: () => RingId,
-  candidates: readonly (readonly Vertex[])[],
-  prior: readonly PriorRing[],
-  ends: ReadonlyMap<VertexId, OriginalRing> = new Map(),
-): { readonly shape: ReturnType<typeof createShape>; readonly vertices: readonly Vertex[] } | undefined {
-  if (land.kind === 'world' && ends.size === 0) {
-    return buildLandShape(land, { nextVertexId, nextRingId }, candidates.flat(), prior);
-  }
-  const vertices: Vertex[] = [];
-  const raws: RawRing[] = [];
-  // 細い面で分かれた 2 つの片の切り口は、同じ目盛りに丸められることがある。先の輪で採番した頂点を後の輪も
-  // 参照しないと、同じ座標に別の頂点が並び、残した面はその片方しか共有しない（分割・穴あけの片と同じ決まり。
-  // `piece-vertices.ts`）。
-  const table = new Map(buildWeldIndex(candidates).byKey);
-
-  const buildRing = (coords: GeoMultiPolygon[number][number]): VertexId[] => {
-    const vertexIds: VertexId[] = [];
-    const aligned = new Map<OriginalRing, number[]>();
-    const select = (candidate: Vertex, position: number): Vertex => {
-      const original = ends.get(candidate.id);
-      if (original === undefined) return candidate;
-      const cells = aligned.get(original) ?? longitudesInOriginal(coords, original);
-      aligned.set(original, cells);
-      return original.byPoint.get(vertexCoordKey(candidate.coordinate))?.get(cells[position]!) ?? candidate;
-    };
-    // 既存の頂点データも、新しい頂点と一緒に入れる。`reshapeInOwnHistory` は、その写しの地物が参照する頂点だけを
-    // 残すため、データのない id はエラーを出さずに欠落し、削る面の形を解決できなくなる（教訓 5.31 / FR-106(a)）。
-    for (const v of weldRingVertices(coords, { byKey: table }, nextVertexId, ends.size === 0 ? undefined : select)) {
-      vertices.push(v);
-      vertexIds.push(v.id);
-      const key = vertexCoordKey(v.coordinate);
-      if (!table.has(key)) table.set(key, v);
-    }
-    return vertexIds;
-  };
-
-  if (land.kind === 'world') {
-    const rings = nestWorldRings(land.shape, nextRingId, buildRing, prior);
-    return rings === undefined || rings.length === 0 ? undefined : { shape: createShape(rings), vertices };
-  }
-  for (const poly of land.shape) {
-    // poly[0] が外周、poly[1..] が穴。削った結果に穴ができることがあり、穴を落とすと、除いたはずの重なりが戻って解決が
-    // 終わらない（FR-26 / 教訓 5.20）。
-    const outer = poly[0];
-    if (outer === undefined) continue;
-    const outerIds = buildRing(outer);
-    if (outerIds.length < 3) continue;
-    raws.push({ id: nextRingId(), vertexIds: outerIds, coords: outer, isOuter: true });
-    for (let h = 1; h < poly.length; h += 1) {
-      const holeCoords = poly[h];
-      if (holeCoords === undefined) continue;
-      const holeIds = buildRing(holeCoords);
-      if (holeIds.length < 3) continue;
-      raws.push({ id: nextRingId(), vertexIds: holeIds, coords: holeCoords, isOuter: false });
-    }
-  }
-  if (raws.length === 0) return undefined;
-  // 輪の親は包含関係で決める。穴の中の飛び地は差分計算では独立した片になるため、片の順のまま組み
-  // 立てると、最上位の領土が穴の中に重なる形で確定する（分け残しと同じ組み立て）。
-  return { shape: createShape(nestRingsByContainment(keepRingIds(raws, prior))), vertices };
 }
 
 /** 土地 `land` を持つ面 `id` の、重なりの検出へ渡す形。 */
@@ -223,9 +114,9 @@ function sourceForGapRetrim(
 ): DomainRoot | undefined {
   if (cutCorners.size === 0) return undefined;
   const { adjustFeatureId, priorityFeatureId } = resolution;
-  const adjust = featureByIdAt(work, time, adjustFeatureId);
-  const priority = featureByIdAt(work, time, priorityFeatureId);
-  const raw = featureByIdAt(original, time, adjustFeatureId);
+  const adjust = existingFeatureByIdAt(work, time, adjustFeatureId);
+  const priority = existingFeatureByIdAt(work, time, priorityFeatureId);
+  const raw = existingFeatureByIdAt(original, time, adjustFeatureId);
   if (adjust?.kind !== 'leaf' || priority?.kind !== 'leaf' || raw?.kind !== 'leaf') return undefined;
   const priorityIds = new Set(referencedVertexIds(priority));
   const rawSeries = findHistoryIn(original.histories, adjustFeatureId)?.history.series;
@@ -313,9 +204,9 @@ function sourceForBrokenRings(
   adjustId: FeatureId,
   time: TimePoint,
 ): DomainRoot | undefined {
-  const adjust = featureByIdAt(work, time, adjustId);
+  const adjust = existingFeatureByIdAt(work, time, adjustId);
   if (adjust?.kind !== 'leaf' || adjust.shape.rings.length < 2) return undefined;
-  const raw = featureByIdAt(original, time, adjustId);
+  const raw = existingFeatureByIdAt(original, time, adjustId);
   if (raw?.kind !== 'leaf' || raw === adjust) return undefined;
   const rawVertices = verticesAt(original, time);
   if (validateRingHierarchy(adjust.shape, verticesAt(work, time)).valid) return undefined;
@@ -330,8 +221,8 @@ function sourceBeforeTrim(
   adjustId: FeatureId,
   time: TimePoint,
 ): DomainRoot | undefined {
-  const adjust = featureByIdAt(work, time, adjustId);
-  const raw = featureByIdAt(original, time, adjustId);
+  const adjust = existingFeatureByIdAt(work, time, adjustId);
+  const raw = existingFeatureByIdAt(original, time, adjustId);
   if (adjust?.kind !== 'leaf' || raw?.kind !== 'leaf') return undefined;
   return withShapeBeforeTrim(work, adjust, raw, verticesAt(original, time), time);
 }
@@ -454,7 +345,7 @@ export function applyResolutionAt(
     nextSlice: TimePoint | null = null,
   ): TrimSteps {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
-    const byId = new Map(featuresAt(state, time).map((f) => [f.id, f]));
+    const byId = new Map(existingFeaturesAt(state, time).map((f) => [f.id, f]));
     const original = byId.get(adjustId);
     if (original?.kind !== 'leaf' || priorities.length === 0) return state;
     const directDomains = enclosingDirectDomains(byId, adjustId);
@@ -537,7 +428,8 @@ export function applyResolutionAt(
         minted.add(id);
         return id;
       };
-      const built = shapeFromLand(subtracted.land, mintCorner, nextRingId, candidates, prior, endsOf(adjust, vertices, prior));
+      const ends = endsOf(adjust.shape, vertices.byId);
+      const built = buildLandShape(subtracted.land, { nextVertexId: mintCorner, nextRingId }, candidates.flat(), prior, ends);
       if (built === undefined) return undefined;
       // 保存して読み直した形の面積を確かめる。崩れた形を書くと偽の重なりが出て、やめるしかなくなる。
       if (!(yield* shapeKeepsLandSteps(built, subtracted.land))) return undefined;
@@ -634,7 +526,7 @@ export function applyResolutionAt(
     const track = together ? onFollow : undefined;
     for (const { time, slices, nextSlice, followed } of years) {
       yield;
-      const adjust = featureByIdAt(work, time, adjustId);
+      const adjust = existingFeatureByIdAt(work, time, adjustId);
       if (adjust === undefined) continue;
       const partners = [];
       let stop: TimePoint | null = null;
@@ -645,7 +537,7 @@ export function applyResolutionAt(
         if (!slice && !holdsAt(pair.time, time)) continue;
         const end = stopAt(adjustId, time);
         if (!slice && end !== null && compareTime(time, end, calendar) >= 0) continue;
-        const kept = featureByIdAt(work, time, choice.priorityFeatureId);
+        const kept = existingFeatureByIdAt(work, time, choice.priorityFeatureId);
         if (kept?.kind !== 'leaf' || adjust.kind !== 'leaf') {
           if (slice) return undefined;
           continue;
@@ -713,7 +605,7 @@ export function applyResolutionAt(
       );
       // 隣には、戻した年の境にも切り口の頂点が入る。戻した形にも同じ頂点を入れて、境の共有を保つ。
       for (const at of restoredYears) {
-        const heldByNeighbours = new Set(featuresAt(bordered, at).flatMap((f) =>
+        const heldByNeighbours = new Set(existingFeaturesAt(bordered, at).flatMap((f) =>
           f.kind === 'leaf' && f.id !== adjustId && !keptIds.has(f.id) ? referencedVertexIds(f) : []));
         const shared = new Set(newCorners.map((v) => v.id).filter((id) => heldByNeighbours.has(id)));
         if (shared.size > 0) bordered = yield* insertCornersIntoEdgesOf(bordered, adjustId, shared, at);
@@ -722,10 +614,10 @@ export function applyResolutionAt(
       for (const { kept, corners: cutCorners } of partners) {
         const shared = yield* shareTrimmedCorners(source, bordered, adjustId, kept.id, time);
         if (shared !== bordered) {
-          const beforePriority = featureByIdAt(bordered, time, kept.id);
-          const afterPriority = featureByIdAt(shared, time, kept.id);
-          const beforeAdjust = featureByIdAt(source, time, adjustId);
-          const afterAdjust = featureByIdAt(shared, time, adjustId);
+          const beforePriority = existingFeatureByIdAt(bordered, time, kept.id);
+          const afterPriority = existingFeatureByIdAt(shared, time, kept.id);
+          const beforeAdjust = existingFeatureByIdAt(source, time, adjustId);
+          const afterAdjust = existingFeatureByIdAt(shared, time, adjustId);
           if (beforePriority?.kind === 'leaf' && afterPriority?.kind === 'leaf' && beforeAdjust?.kind === 'leaf' && afterAdjust?.kind === 'leaf') {
             const beforePriorityIds = new Set(referencedVertexIds(beforePriority));
             const beforeAdjustIds = new Set(referencedVertexIds(beforeAdjust));
@@ -896,16 +788,10 @@ function* subtractKept(
       adjustArea.shape, keptArea.shape, adjustPoints, restorable.map((v) => v.coordinate), { allowCollapsedTrimTriangle: true },
     );
     if (cut.kind !== 'ok') return { restorable, subtracted: cut };
-    const land: Land = { kind: 'planar', shape: cut.shape, area: cut.area };
-    // 普通の輪の東西の端が重なる記録だけ、差を球の上でつなぐ。切り口が消えて一周の輪ができたら、
-    // 平面で引いた土地と一致することを確かめてその輪を使う。一周しない片は元の輪の東西を保つ。
-    if (ringRevisitsCoordinate(adjustArea.shape)) {
-      const joined = yield* normalizedWorldAreaSteps(worldAreaOfPlanar(cut.shape));
-      if (joined.ok && joined.area.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling)) {
-        const world: Land = { kind: 'world', shape: joined.area };
-        if (sameLand(land, world)) return { restorable, subtracted: { kind: 'ok', land: world } };
-      }
-    }
+    const joined = yield* joinedWorldAreaSteps(cut.shape);
+    const land: Land = joined === undefined
+      ? { kind: 'planar', shape: cut.shape, area: cut.area }
+      : { kind: 'world', shape: joined };
     return { restorable, subtracted: { kind: 'ok', land } };
   }
   // 一周の輪が関わる計算は、両方の面の一直線上の頂点を全部戻す。戻さないと決めた点と、外から触れているだけの点を除く。
@@ -932,13 +818,10 @@ function* trialFace(
   land: Land,
 ): Generator<void, TrialFace | undefined, void> {
   let n = 0;
-  const built = shapeFromLand(
-    land,
-    () => asVertexId(`trial-v${String((n += 1))}`),
-    () => asRingId(`trial-r${String((n += 1))}`),
-    [],
-    [],
-  );
+  const built = buildLandShape(land, {
+    nextVertexId: () => asVertexId(`trial-v${String((n += 1))}`),
+    nextRingId: () => asRingId(`trial-r${String((n += 1))}`),
+  }, []);
   if (built === undefined || !(yield* shapeKeepsLandSteps(built, land))) return undefined;
   const feature = withLeafShape(adjust, built.shape);
   const store = createVertexStore(built.vertices);
@@ -1031,10 +914,10 @@ function* coveredTogetherAt(
   time: TimePoint,
   withheld: ReadonlySet<VertexId>,
 ): Generator<void, boolean, void> {
-  const adjust = featureByIdAt(state, time, adjustId);
+  const adjust = existingFeatureByIdAt(state, time, adjustId);
   if (adjust?.kind !== 'leaf') return false;
   const vertices = verticesOfAt(state, time, [
-    adjust, ...together.rows.flatMap(({ resolution }) => featureByIdAt(state, time, resolution.priorityFeatureId) ?? []),
+    adjust, ...together.rows.flatMap(({ resolution }) => existingFeatureByIdAt(state, time, resolution.priorityFeatureId) ?? []),
   ]);
   const area = landOfShape(adjust.shape, vertices);
   if (area === undefined) return false;
@@ -1042,7 +925,7 @@ function* coveredTogetherAt(
   const present: { readonly feature: LeafFeature; readonly area: Land }[] = [];
   for (const { conflict, resolution } of together.rows) {
     if (!holdsAt(conflict.time, time)) continue;
-    const kept = featureByIdAt(state, time, resolution.priorityFeatureId);
+    const kept = existingFeatureByIdAt(state, time, resolution.priorityFeatureId);
     if (kept === undefined) continue;
     const keptArea = kept.kind === 'leaf' ? landOfShape(kept.shape, vertices) : undefined;
     if (kept.kind !== 'leaf' || keptArea === undefined) return false;
@@ -1189,7 +1072,7 @@ function* settleCoveredBorders(
   let work = cut;
   for (const time of years) {
     const corners = [...keptIds].flatMap((id) => {
-      const kept = featureByIdAt(work, time, id);
+      const kept = existingFeatureByIdAt(work, time, id);
       return kept?.kind === 'leaf' ? referencedVertexBodies(kept, verticesOfAt(work, time, [kept])) : [];
     });
     work = yield* shareCutBorderCorners(before, work, adjustId, keptIds, time, corners);
@@ -1459,7 +1342,7 @@ function dropNewlyZeroAreaRings(
     const store = entry.anchor.snapshot.vertices;
     const zero = zeroAreaRingKeys(self, (id) => getVertex(store, id)?.coordinate);
     if (zero.size === 0) return;
-    const beforeFeature = featureByIdAt(before, entry.start, adjustId);
+    const beforeFeature = existingFeatureByIdAt(before, entry.start, adjustId);
     const beforeKeys = new Set(
       beforeFeature?.kind === 'leaf'
         ? zeroAreaRingKeys(beforeFeature, (id) => getVertex(verticesAt(before, entry.start), id)?.coordinate).values()
@@ -1648,9 +1531,9 @@ function* shareTrimmedCorners(
   priorityId: FeatureId,
   time: TimePoint,
 ): Generator<void, DomainRoot, void> {
-  const old = featureByIdAt(before, time, adjustId);
-  const initial = featureByIdAt(trimmed, time, adjustId);
-  const other = featureByIdAt(trimmed, time, priorityId);
+  const old = existingFeatureByIdAt(before, time, adjustId);
+  const initial = existingFeatureByIdAt(trimmed, time, adjustId);
+  const other = existingFeatureByIdAt(trimmed, time, priorityId);
   if (old?.kind !== 'leaf' || initial?.kind !== 'leaf' || other?.kind !== 'leaf') return trimmed;
   const oldStore = verticesOfAt(before, time, [old]), initialStore = verticesOfAt(trimmed, time, [initial, other]);
   const oldLand = landOfShape(old.shape, oldStore);
@@ -1741,7 +1624,7 @@ function* shareTrimmedCorners(
   const overlapsPriority=new Map<FeatureId,boolean>();
   const breaksDifference=(before:DomainRoot,after:DomainRoot,edge:{startVertexId:VertexId;endVertexId:VertexId}):boolean=>{
     const shapeOf=(root:DomainRoot,id:FeatureId)=>{
-      const feature=featureByIdAt(root,time,id);
+      const feature=existingFeatureByIdAt(root,time,id);
       return feature?.kind==='leaf'?shapeAndBoxOf(feature,verticesOfAt(root,time,[feature])):undefined;
     };
     const priorityBeforeEntry=shapeOf(before,priorityId);
@@ -1757,7 +1640,7 @@ function* shareTrimmedCorners(
     if(others===undefined){
       const store=verticesAt(after,time);
       others=[];
-      for(const other of featuresAt(after,time)){
+      for(const other of existingFeaturesAt(after,time)){
         if(other.kind!=='leaf'||other.id===priorityId)continue;
         const {shape,box:otherBox}=shapeAndBoxOf(other,store);
         if(shape!==undefined&&otherBox!==undefined)others.push({id:other.id,shape,box:otherBox});
@@ -1812,7 +1695,7 @@ function* shareTrimmedCorners(
   for (;;) {
     const anchors = anchorsOf(work);
     for (let turn = 0; ; turn += 1) {
-      const now = work === trimmed ? other : featureByIdAt(work, time, priorityId);
+      const now = work === trimmed ? other : existingFeatureByIdAt(work, time, priorityId);
       if (now === undefined) return work;
       const cited = new Set(referencedVertexIds(now));
       const corners = new Set<VertexId>();
@@ -1872,7 +1755,7 @@ function* insertCornersIntoEdgesOf(
   const mint = lazyMint(root);
   const tried = new Set<VertexId>();
   for (;;) {
-    const target = featureByIdAt(work, time, targetId);
+    const target = existingFeatureByIdAt(work, time, targetId);
     if (target?.kind !== 'leaf') return work;
     const cited = new Set(referencedVertexIds(target));
     const store = vertexBodiesAt(work, time, [...cited, ...corners]);
@@ -1913,7 +1796,7 @@ function* insertCornersIntoEdgesOf(
       const together = tryInsertAreaVerticesTogether(work.histories, edge, found.vertices, time, calendar, work.snapMarks);
       if (together !== undefined) {
         const proposed = { ...work, histories: together };
-        const inserted = featureByIdAt(proposed, time, targetId);
+        const inserted = existingFeatureByIdAt(proposed, time, targetId);
         const ids = new Set(inserted === undefined ? [] : referencedVertexIds(inserted));
         const reached = !togetherAtTime || found.vertices.every((vertex) => ids.has(vertex.id));
         if (reached && !breaksTrimmedRings(work, proposed) && breaks?.(work, proposed, edge) !== true) {
@@ -1934,8 +1817,8 @@ function* insertCornersIntoEdgesOf(
 
 /** 削った面の、削る前の面が引いていなかった頂点（切り口の交点と、溶接で当たった優先した面の頂点）。 */
 function newCornersOf(before: DomainRoot, trimmed: DomainRoot, adjustId: FeatureId, time: TimePoint): readonly Vertex[] {
-  const old = featureByIdAt(before, time, adjustId);
-  const now = featureByIdAt(trimmed, time, adjustId);
+  const old = existingFeatureByIdAt(before, time, adjustId);
+  const now = existingFeatureByIdAt(trimmed, time, adjustId);
   if (old?.kind !== 'leaf' || now?.kind !== 'leaf') return [];
   const oldIds = new Set(referencedVertexIds(old));
   return referencedVertexBodies(now, verticesOfAt(trimmed, time, [now])).filter((v) => !oldIds.has(v.id));
@@ -1967,7 +1850,7 @@ function* shareCutBorderCorners(
   time: TimePoint,
   corners: readonly Vertex[],
 ): Generator<void, DomainRoot, void> {
-  const old = featureByIdAt(before, time, adjustId);
+  const old = existingFeatureByIdAt(before, time, adjustId);
   if (old?.kind !== 'leaf' || corners.length === 0) return trimmed;
   // 削る前の辺ごとに、その途中に乗る切り口を集める。頂点の多い面で遅くならないよう、切り口の緯度の範囲と重ならない
   // 辺は先に除外する（緯度は周をまたがない）。
@@ -1994,7 +1877,7 @@ function* shareCutBorderCorners(
     for (const id of [a.id, b.id]) cutsByEnd.set(id, [...(cutsByEnd.get(id) ?? []), k]);
   });
   const neighbours = new Map<FeatureId, Set<number>>();
-  for (const feature of featuresAt(before, time)) {
+  for (const feature of existingFeaturesAt(before, time)) {
     if (feature.kind !== 'leaf' || feature.id === adjustId || keptIds.has(feature.id)) continue;
     for (const ring of feature.shape.rings) {
       const ids = ring.vertexIds;
