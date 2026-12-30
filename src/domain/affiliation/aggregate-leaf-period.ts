@@ -25,7 +25,7 @@
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, normalizeSeries, type AnchorEntry } from '../anchor-series';
 import { applyAutoColors } from '../coloring/style-permission';
-import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
+import type { WorldCoordinate } from '../coordinate';
 import {
   FEATURE_KIND,
   commonOptionalOf,
@@ -33,7 +33,7 @@ import {
   type Feature,
 } from '../feature';
 import { alignMultiPolygon } from '../geo/index';
-import { samePointKey } from '../geo/seam';
+import { samePointAcrossSeam, samePointKey } from '../geo/seam';
 import { countLongEdgesInMultiPolygon, restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
 import { isMultiPolygonEmpty } from '../geometry/index';
 import {
@@ -336,7 +336,7 @@ export function makeAggregateLeafPeriod(
 
 /**
  * 採番だけを除いて写した形の記録を比べる。輪の並び・親の輪・極の側・角の並び・頂点の共有・座標が全部同じでなければ、
- * 写したままとは断定しない。錨の削除の判定（`copiesFormerChildren`）とは違い、辺の途中の角を省く比較もしない。
+ * 写したままとは断定しない（経度 ±180 度の表記差は同じ点）。錨の削除の判定（`copiesFormerChildren`）とは違い、辺の途中の角を省く比較もしない。
  */
 function exactCopiedShape(shape: Shape, store: VertexStore, built: BuiltDirectDomainShape): boolean {
   const rings = shape.rings;
@@ -360,7 +360,7 @@ function exactCopiedShape(shape: Shape, store: VertexStore, built: BuiltDirectDo
         if (used.has(other)) return false;
         const a = store.byId.get(id)?.coordinate;
         const p = expectedStore.byId.get(other)?.coordinate;
-        if (a === undefined || p === undefined || !coordinatesEqual(a, p)) return false;
+        if (a === undefined || p === undefined || !samePointAcrossSeam(a, p)) return false;
         ids.set(id, other);
         used.add(other);
         return true;

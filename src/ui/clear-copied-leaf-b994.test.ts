@@ -9,7 +9,7 @@ import { buildSnapshot } from '../domain/editing/edit-flow';
 import { referencedVertexIds, withColor } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { manifestToProject, serialize } from '../domain/persistence/serialize';
-import { createVertex } from '../domain/vertex';
+import { createVertex, createVertexStore } from '../domain/vertex';
 import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
 
@@ -391,5 +391,39 @@ describe('B994: 自動の色だけと利用者が書いた属性を区別する'
     expect(existsIn(back, 'P')).toEqual(['1000']);
     expect(valuesFromFeature(feature(back, 'P', 1899))).toMatchObject(values);
     expect(serialized(reopen(back))).toBe(serialized(back));
+  });
+});
+
+describe('B994: 日付変更線の同じ位置の表記だけでは写しを変えたことにしない', () => {
+  const child = withColor(leafOf('A', ['a','b','c','d'], {parent: 'P'}), manual);
+  const base = () => project([
+    hist('A', [{year:1000,features:[child],vertices:verts([['a',170,0],['b',180,0],['c',180,10],['d',170,10]])}]),
+    hist('P', [{year:1000,features:[withColor(aggOf('P'),manual)],vertices:[]}]),
+  ]);
+  function replaceSeam(root: DomainRoot, oneTick: boolean): DomainRoot {
+    const target=history(root,'P');
+    let changed=0;
+    const entries=target.series.entries.map(e => {
+      if (e.start.year !== 1500) return e;
+      const snap=e.anchor.snapshot;
+      const vertices=createVertexStore([...snap.vertices.byId.values()].map(v => {
+        if (Math.abs(v.coordinate.lon) !== 180 || (oneTick && changed > 0)) return v;
+        changed++;
+        return createVertex(v.id,{lon:oneTick?179.9999999:-v.coordinate.lon,lat:v.coordinate.lat});
+      }));
+      return {...e,anchor:{...e.anchor,snapshot:{...snap,vertices}}};
+    });
+    expect(changed).toBeGreaterThan(0);
+    return {...root,histories:root.histories.map(h=>h===target?{...h,series:{entries}}:h)};
+  }
+  it('同じ東西端の表記のみ変えた写しは、読み直した後でも元の不在へ戻る', () => {
+    const absent=end(base(),'A',1000,1500);
+    const copied=end(absent,'P',1000,1800);
+    const changed=replaceSeam(copied,false);
+    expect(serialized(changed)).not.toBe(serialized(copied));
+    expect(serialized(end(reopen(changed),'P',1500,null))).toBe(serialized(absent));
+  });
+  it('1格子分だけ実際に角が動いた写しは残る', () => {
+    ensureContinued(replaceSeam(extend(base()),true),1500);
   });
 });
