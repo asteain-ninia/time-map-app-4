@@ -64,7 +64,10 @@ import {
   referencedVertexIds,
   type Feature,
   type FeatureKind,
+  type PointFeature,
 } from '../../domain/feature';
+import { pointIconOf, pointSizeOf, DEFAULT_POINT_ICON, DEFAULT_POINT_SIZE } from '../../domain/point-appearance';
+import { maxPointGrabReachPx, pointMarkerContains, pointMarkerRadiusPx } from '../../render/point-marker';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -256,6 +259,57 @@ function nearestDrawnDistSq(
   }
   return best;
 }
+
+const pointOwnersCache = new WeakMap<DisplayResolution, {
+  readonly byId: ReadonlyMap<FeatureId, PointFeature>;
+  readonly custom: boolean;
+}>();
+function pointOwnersFor(resolution: DisplayResolution) {
+  const known = pointOwnersCache.get(resolution);
+  if (known !== undefined) return known;
+  const byId = new Map<FeatureId, PointFeature>();
+  let custom = false;
+  for (const f of resolution.features) if (f.kind === FEATURE_KIND.Point) {
+    byId.set(f.id,f);
+    custom ||= pointIconOf(f)!==DEFAULT_POINT_ICON || pointSizeOf(f)!==DEFAULT_POINT_SIZE;
+  }
+  const result={byId,custom};
+  pointOwnersCache.set(resolution,result);
+  return result;
+}
+
+function markerDistSq(
+  feature: PointFeature, coord: WorldCoordinate, point: ScreenPoint, toScreen: ProjectToScreen,
+  wrap: WrapFrame, grabRadius: number,
+): number {
+  const icon=pointIconOf(feature), size=pointSizeOf(feature);
+  if(icon===DEFAULT_POINT_ICON&&size===DEFAULT_POINT_SIZE){
+    const d=nearestDrawnDistSq(coord,point,toScreen,wrap);
+    return d<=grabRadius*grabRadius?d:Infinity;
+  }
+  const r=pointMarkerRadiusPx(size);
+  // 掴める範囲が端に掛かる周回を残す。本体の幅だけで絞ると、選択輪が見えていても
+  // 元の周から ±360° 移しただけで頂点と候補が消える。採否は下の輪郭で厳密に決める。
+  const delta = wrap?.marginDeg ?? 0;
+  let best=Infinity;
+  for(const off of drawnLonOffsets(coord.lon-delta,coord.lon+delta,wrap)){
+    const centre=toScreen({lon:coord.lon+off,lat:coord.lat}),dx=point.x-centre.x,dy=point.y-centre.y;
+    if(pointMarkerContains(icon,r,grabRadius,dx,dy))best=Math.min(best,dx*dx+dy*dy);
+  }
+  return best;
+}
+
+function ownerDistSq(
+  owner: FeatureId, coord:WorldCoordinate, point:ScreenPoint, toScreen:ProjectToScreen, wrap:WrapFrame,
+  grabRadius:number, pointOwners:ReadonlyMap<FeatureId,PointFeature>
+):number{
+  const feature=pointOwners.get(owner);
+  if(feature!==undefined)return markerDistSq(feature,coord,point,toScreen,wrap,grabRadius);
+  const d=nearestDrawnDistSq(coord,point,toScreen,wrap);
+  return d<=grabRadius*grabRadius?d:Infinity;
+}
+
+
 
 /** 2 点間の画面座標での距離の 2 乗を返す。頻繁に呼ばれる比較処理で平方根の計算を省くために使う。 */
 function distSq(a: ScreenPoint, b: ScreenPoint): number {
@@ -1180,7 +1234,6 @@ export function liveHitTestAt(
   // 周回の列挙をカーソルに届きうる少数の複製だけに絞り、最大ズームアウト時の pointerdown の計算量を
   // O(features × total-turns) ではなく O(features × cursor-window) に抑える（bughunt2 の最悪時の
   // 遅延対策。`drawnLonOffsets` を参照）。
-  const wrap = buildWrapFrame(input.wrap, worldPoint.lon, radius);
 
   // 共有の解決結果を取得する。featuresAt、verticesAt、描画される面情報の集合（集約と実形状）、
   // および選択に依存しない `grabbable` 集合と頂点から地物への `owners` マップを、(root, time,
@@ -1193,6 +1246,8 @@ export function liveHitTestAt(
   // 得る）。`grabbable` と `owners` は以前この関数内で組み立てていたものと同じ値であり、キャッシュ
   // 化しただけなので振る舞いは変わらない（`vertexOwners` を参照）。
   const resolution = resolveDisplayFor(root, time, control);
+  const pointOwners = pointOwnersFor(resolution);
+  const wrap = buildWrapFrame(input.wrap, worldPoint.lon, pointOwners.custom ? maxPointGrabReachPx(radius) : radius);
   const { features, areaFeaturesById, vertices } = resolution;
   // この (resolution, filter) に対する FR-113 の表示対象である。レンダラー（committed-features）の
   // 除外判定と同一の結果を使うことで「描画されている == 掴める」を保ち、非表示の地物が
@@ -1257,7 +1312,7 @@ export function liveHitTestAt(
   //    両方の経路に現れる頂点は同じ (featureId, vertexId) に解決されるため、
   //    和集合として扱っても問題ない。
   let bestVertex: { featureId: FeatureId; vertexId: VertexId } | null = null;
-  let bestDistSq = radiusSq;
+  let bestDistSq = Infinity;
   // 粗い絞り込みを行う。外接矩形がカーソルから画面座標のピクセル半径以内にある、掴める頂点だけを
   // 検査する（真の当たりを含む上位集合を `owners` の反復順で得る）。`null` はこのフレームで索引を
   // 適用できないことを表し、下の全走査を従来どおり実行する。スキップされた頂点はすべての描画済み
@@ -1281,8 +1336,8 @@ export function liveHitTestAt(
       if (excluded?.has(vertexId) === true) continue;
       const v = getVertex(vertices, vertexId);
       if (v === undefined) continue;
-      const d = nearestDrawnDistSq(v.coordinate, point, toScreen, wrap);
-      if (d <= bestDistSq) {
+      const d = ownerDistSq(featureId, v.coordinate, point, toScreen, wrap, radius, pointOwners.byId);
+      if (Number.isFinite(d) && d <= bestDistSq) {
         bestDistSq = d;
         bestVertex = { featureId, vertexId };
       }
@@ -1295,8 +1350,8 @@ export function liveHitTestAt(
       if (excluded?.has(ref.vertexId) === true) continue;
       const v = getVertex(vertices, ref.vertexId);
       if (v === undefined) continue;
-      const d = nearestDrawnDistSq(v.coordinate, point, toScreen, wrap);
-      if (d <= bestDistSq) {
+      const d = ownerDistSq(featureId, v.coordinate, point, toScreen, wrap, radius, pointOwners.byId);
+      if (Number.isFinite(d) && d <= bestDistSq) {
         bestDistSq = d;
         bestVertex = { featureId, vertexId: ref.vertexId };
       }
@@ -1305,8 +1360,8 @@ export function liveHitTestAt(
   for (const vh of activeHandles.vertices) {
     if (ownerKindIds !== null && !ownerKindIds.has(vh.featureId)) continue;
     if (excluded?.has(vh.vertexId) === true) continue;
-    const d = nearestDrawnDistSq(vh.position, point, toScreen, wrap);
-    if (d <= bestDistSq) {
+    const d = ownerDistSq(vh.featureId, vh.position, point, toScreen, wrap, radius, pointOwners.byId);
+    if (Number.isFinite(d) && d <= bestDistSq) {
       bestDistSq = d;
       bestVertex = { featureId: vh.featureId, vertexId: vh.vertexId };
     }
@@ -1368,7 +1423,7 @@ export function liveHitTestAt(
   // 点は線より後に描くので、同じ距離なら記録順にかかわらず点が手前になる（B702）。
   // 距離が異なる場合と同種どうしの優先順は今までどおりとする。
   let bestBodyIsPoint = false;
-  bestDistSq = radiusSq;
+  bestDistSq = Infinity;
   for (const f of features) {
     // FR-113: 非表示の点情報と線情報は描画されないため本体の候補から外し、その下にある表示中の
     // 地物を判定対象にする（単一解決、教訓 5.29）。
@@ -1376,8 +1431,8 @@ export function liveHitTestAt(
     if (f.kind === FEATURE_KIND.Point) {
       const v = getVertex(vertices, f.vertexId);
       if (v === undefined) continue;
-      const d = nearestDrawnDistSq(v.coordinate, point, toScreen, wrap);
-      if (d <= bestDistSq) {
+      const d = markerDistSq(f, v.coordinate, point, toScreen, wrap, radius);
+      if (Number.isFinite(d) && d <= bestDistSq) {
         bestDistSq = d;
         bestBody = f.id;
         bestBodyIsPoint = true;
@@ -1442,7 +1497,7 @@ export function liveHitTestAt(
           for (const c of run) {
             const cur = toScreen({ lon: c.lon + off, lat: c.lat });
             const d = prev === null ? distSq(cur, point) : distToSegmentSq(point, prev, cur);
-            if (d < bestDistSq || (d === bestDistSq && !bestBodyIsPoint)) {
+            if (d <= radiusSq && (d < bestDistSq || (d === bestDistSq && !bestBodyIsPoint))) {
               bestDistSq = d;
               bestBody = f.id;
               bestBodyIsPoint = false;
@@ -1495,10 +1550,10 @@ export function verticesNearPoint(
   const { root, time, toScreen, point } = input;
   const control = input.displayControl ?? DEFAULT_DISPLAY_CONTROL;
   const radius = input.radiusPx ?? DEFAULT_HIT_RADIUS_PX;
-  const radiusSq = radius * radius;
   if (input.handlesDrawn === false) return [];
-  const wrap = buildWrapFrame(input.wrap, worldPoint.lon, radius);
   const resolution = resolveDisplayFor(root, time, control);
+  const pointOwners = pointOwnersFor(resolution);
+  const wrap = buildWrapFrame(input.wrap, worldPoint.lon, pointOwners.custom ? maxPointGrabReachPx(radius) : radius);
   const { vertices } = resolution;
   const drawnOwners = vertexOwnersUnderFilter(resolution, input.filter ?? DEFAULT_FILTER_STATE);
   const hitIndex = getHitIndex(resolution);
@@ -1509,8 +1564,8 @@ export function verticesNearPoint(
     if (featureId === undefined) return;
     const v = getVertex(vertices, vertexId);
     if (v === undefined) return;
-    const d = nearestDrawnDistSq(v.coordinate, point, toScreen, wrap);
-    if (d > radiusSq) return;
+    const d = ownerDistSq(featureId, v.coordinate, point, toScreen, wrap, radius, pointOwners.byId);
+    if (!Number.isFinite(d)) return;
     out.push({ featureId, vertexId, distancePx: Math.sqrt(d) });
   };
   if (cands === null) {

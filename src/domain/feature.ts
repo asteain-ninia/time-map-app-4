@@ -38,6 +38,7 @@ import { assertNever } from './assert-never';
 import type { BasicAttributes, ColorInfo } from './attributes';
 import { idToString, type FeatureId, type VertexId } from './ids';
 import type { Shape } from './ring';
+import { pointAppearanceFields, type PointAppearance, type PointIcon, type PointSize } from './point-appearance';
 import { stripInvisibleThenTrim } from './text';
 import type { Vertex, VertexStore } from './vertex';
 
@@ -138,14 +139,17 @@ export interface AreaCommon extends FeatureCommon {
 /** 面情報だけの欄を、点情報と線情報には置けないようにする型。 */
 type NoAreaFields = { readonly [K in Exclude<keyof AreaCommon, keyof FeatureCommon>]?: never };
 
+/** 点情報にだけ置く見た目の欄。 */
+type NoPointFields = { readonly [K in keyof PointAppearance]?: never };
+
 /** FR-18: a single vertex. */
-export interface PointFeature extends FeatureCommon, NoAreaFields {
+export interface PointFeature extends FeatureCommon, NoAreaFields, PointAppearance {
   readonly kind: typeof FEATURE_KIND.Point;
   readonly vertexId: VertexId;
 }
 
 /** FR-19: an ordered path of vertices. */
-export interface LineFeature extends FeatureCommon, NoAreaFields {
+export interface LineFeature extends FeatureCommon, NoAreaFields, NoPointFields {
   readonly kind: typeof FEATURE_KIND.Line;
   readonly vertexIds: readonly VertexId[];
 }
@@ -174,7 +178,7 @@ export function isDrawableLineVertexCount(resolvedCount: number): boolean {
 }
 
 /** FR-20: an area defined by a set of rings (territory + hole). */
-export interface LeafFeature extends AreaCommon {
+export interface LeafFeature extends AreaCommon, NoPointFields {
   readonly kind: typeof FEATURE_KIND.Leaf;
   readonly shape: Shape;
 }
@@ -184,7 +188,7 @@ export interface LeafFeature extends AreaCommon {
  * its area is derived at runtime from its children. 下位領域の一覧も持たない。どれが下位領域かは、
  * 下位領域の側の `parentId` だけで決まる（`hierarchy/forest.ts`・`hierarchy/existence.ts`）。
  */
-export interface AggregateFeature extends AreaCommon {
+export interface AggregateFeature extends AreaCommon, NoPointFields {
   readonly kind: typeof FEATURE_KIND.Aggregate;
 }
 
@@ -209,6 +213,9 @@ export interface OptionalCommonFields {
   /** 参照名（{@link FeatureCommon.referenceName}）。 */
   readonly referenceName?: string;
 }
+
+/** 点情報の任意の欄。 */
+export interface OptionalPointFields extends OptionalCommonFields, PointAppearance {}
 
 /** 面情報の任意の欄。 */
 export interface OptionalAreaFields extends OptionalCommonFields {
@@ -463,9 +470,9 @@ export function createPointFeature(
   attributes: BasicAttributes,
   color: ColorInfo,
   vertexId: VertexId,
-  optional: OptionalCommonFields = {},
+  optional: OptionalPointFields = {},
 ): PointFeature {
-  return { kind: FEATURE_KIND.Point, ...buildCommon(id, attributes, color, optional), vertexId };
+  return { kind: FEATURE_KIND.Point, ...buildCommon(id, attributes, color, optional), vertexId, ...pointAppearanceFields(optional) };
 }
 
 export function createLineFeature(
@@ -677,6 +684,16 @@ export function withColor<F extends Feature>(feature: F, color: ColorInfo): F {
 
 export function withPointVertexId(feature: PointFeature, vertexId: VertexId): PointFeature {
   return { ...feature, vertexId };
+}
+
+/** 点の見た目だけを取り替える。既定に戻した欄は取り除き、頂点番号や他の属性はそのまま。 */
+export function withPointAppearance(feature: PointFeature, pointIcon: PointIcon, pointSize: PointSize): PointFeature {
+  const fields = pointAppearanceFields({ pointIcon, pointSize });
+  if (feature.pointIcon === fields.pointIcon && feature.pointSize === fields.pointSize) return feature;
+  const next = { ...feature };
+  delete next.pointIcon;
+  delete next.pointSize;
+  return { ...next, ...fields };
 }
 
 export function withLineVertexIds(

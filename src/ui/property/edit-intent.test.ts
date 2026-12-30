@@ -48,7 +48,7 @@ describe('edit-intent (教訓 5.24 / 5.15)', () => {
     expect(propertyValuesEqual(from, { ...from, referenceName: '別の出典' })).toBe(false);
   });
 
-  it('valuesFromFeature projects every basic + color field', () => {
+  it('valuesFromFeature projects every basic + style field of a point', () => {
     const v = valuesFromFeature(feature);
     expect(v).toEqual({
       name: '織田領',
@@ -69,6 +69,9 @@ describe('edit-intent (教訓 5.24 / 5.15)', () => {
       // 使用パレット（テーマ名）は錨に保存するスタイル属性 (U33 AC1)。明示指定がない面は既定
       // テーマになる。valuesFromFeature はこれも反映する。
       paletteTheme: 'default',
+      // B890: 欠落したアイコンと大きさは既定値を右欄に反映する。
+      pointIcon: 'circle',
+      pointSize: 'medium',
     });
   });
 

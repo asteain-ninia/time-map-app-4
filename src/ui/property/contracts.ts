@@ -18,6 +18,7 @@ import type { TimeInterval } from '../../domain/affiliation/series-intervals';
 
 import type { AnchorSeries, RejectReason } from '../../domain/anchor-series';
 import type { Feature } from '../../domain/feature';
+import type { PointAppearance } from '../../domain/point-appearance';
 import type { ExistenceIndex } from '../../domain/hierarchy/existence';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -325,7 +326,7 @@ export interface PropertyEditIntent {
  * この型は**ドメインの {@link CarriedAttributes} と同じ形**である（構造的に代入できる）。
  * 保存した属性を後ろの錨へ引き継ぐ範囲の予告（A1）を、画面とドメインで同じ計算に
  * 通すためである（教訓 5.29 単一の真実源）。 */
-export interface PropertyEditValues {
+export interface PropertyEditValues extends PointAppearance {
   readonly name: string;
   /**
    * 種別ラベル（FR-40。「州」「都市」など利用者が自由に付ける表示用の文字列）。

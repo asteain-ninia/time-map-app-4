@@ -24,6 +24,7 @@
 //
 // 純粋: 入力を変更せず新しい histories を返す。
 
+import { pointIconOf, pointSizeOf } from '../point-appearance';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import {
   createAnchorEntry,
@@ -44,6 +45,7 @@ import {
   isDirectDomainLeaf,
   isTopLevelByUser,
   withParentId,
+  withPointAppearance,
   isAreaFeature,
   type Feature,
 } from '../feature';
@@ -1290,7 +1292,10 @@ function recordContentKey(
     return c === undefined ? '' : samePointKey(c);
   };
   // 所属は地物の欄から外し、下位領域と一緒に先頭に置く（読み替えた所属と、欄の並びの違いで食い違わないように）。
-  return JSON.stringify([parentId ?? null, besidesShape ? [] : children.map(String).sort(), self], (key, value: unknown) => {
+  const comparable = self.kind === FEATURE_KIND.Point
+    ? withPointAppearance(self, pointIconOf(self), pointSizeOf(self))
+    : self;
+  return JSON.stringify([parentId ?? null, besidesShape ? [] : children.map(String).sort(), comparable], (key, value: unknown) => {
     if (key === 'parentId') return undefined;
     if (besidesShape && (key === 'shape' || key === 'vertexIds' || key === 'vertexId')) return undefined;
     if (key === 'vertexIds' && Array.isArray(value)) return value.map(coordOf);

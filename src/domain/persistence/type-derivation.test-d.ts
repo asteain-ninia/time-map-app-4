@@ -8,7 +8,7 @@
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import { createPointFeature } from '../feature';
+import { createLineFeature, createPointFeature, type LineFeature } from '../feature';
 import { asFeatureId, asVertexId } from '../ids';
 import type {
   PersistedBasicAttributes,
@@ -84,3 +84,17 @@ if (firstHistory !== undefined) {
     void v;
   }
 }
+
+// B890: point-only optional fields are derivable from the persisted union; line and area
+// discriminants do not accept them even when the caller supplies the default value.
+const withAppearance: PersistedFeature = {
+  ...pDocumented, pointIcon: 'star', pointSize: 'large',
+};
+void withAppearance;
+const line = createLineFeature(asFeatureId('line'), attrs, color, [asVertexId('v'), asVertexId('w')]);
+// @ts-expect-error B890: points alone have icons.
+const impossibleLine: LineFeature = { ...line, pointIcon: 'circle' };
+void impossibleLine;
+// @ts-expect-error B890: the persisted line cannot hold the point's size.
+const impossiblePersistedLine: PersistedFeature = { kind: 'line', id: 'line', attributes: pAttrs, color: pColor, vertexIds: ['v', 'w'], pointSize: 'medium' };
+void impossiblePersistedLine;
