@@ -1,0 +1,386 @@
+// 下位領域ごと終わる印（B730）の読み方: 裁定ごとの材料、断面・区間・素朴な数え方の一致、印の付け外し、保存と開き直し。
+
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+
+import { absorbRepeatedAnchorsAfterEdit } from '../affiliation/absorb-repeated-anchors';
+import { endHereAt, setEndKeepingReturn } from '../affiliation/dissolved-direct-domain';
+import { cutSeries, insideAny, splitSeriesAt } from '../affiliation/series-intervals';
+import { settleVacatedAggregates } from '../affiliation/vacated-aggregates';
+import {
+  applyPastEdit, changeStart, deleteAnchor, endMarked, endsWithChildren, normalizeSeries, setEnd, setEndWithChildren,
+  validateSeries, type AnchorEntry, type AnchorSeries, type SeriesResult,
+} from '../anchor-series';
+import { aggregate, anchorOf, fid, history, leafTile } from '../deletion/fixtures';
+import { deleteFeatureFromHistories } from '../deletion/bundle';
+import { createLeafFeature, FEATURE_KIND, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
+import { richValidProject } from '../persistence/fixtures';
+import { parseManifest } from '../persistence/boundary';
+import { neverExistingRecords } from '../persistence/consistency';
+import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../persistence/serialize';
+import { getCalendar } from '../time/calendar';
+import { normalize } from '../time/normalized';
+import { timePointYear as y, type TimePoint } from '../time/time-point';
+
+import {
+  directDomainReading, endedWithParentIntervals, existenceIndexOf, existenceIntervals, existingSliceAt, keepsRecordedPresence,
+  recordedAbsenceCauseAt,
+} from './existence';
+
+const calendar = getCalendar('gregorian');
+
+/** 直轄領 1 枚。 */
+function domainTile(id: string, parent: string, lon = 0): ReturnType<typeof leafTile> {
+  const tile = leafTile(id, lon, 0, 10, 10, parent);
+  const leaf = tile.feature as LeafFeature;
+  return { ...tile, feature: createLeafFeature(leaf.id, leaf.attributes, leaf.color, leaf.shape, { parentId: fid(parent), directDomain: true }) };
+}
+
+interface Spec { readonly year: number; readonly end?: number; readonly marked?: boolean; readonly parent?: string; readonly kind?: 'aggregate' | 'leaf' | 'domain' }
+
+function series(id: string, specs: readonly Spec[], kind: NonNullable<Spec['kind']>): FeatureHistory {
+  const made = history(id, specs.map((s) => {
+    const tile = (s.kind ?? kind) === 'aggregate' ? { feature: aggregate(id, s.parent), vertices: [] }
+      : (s.kind ?? kind) === 'domain' ? domainTile(id, s.parent!) : leafTile(id, 0, 0, 10, 10, s.parent);
+    return { year: s.year, ...(s.end === undefined ? {} : { end: s.end }), features: [tile.feature], vertices: tile.vertices };
+  }));
+  return {
+    ...made,
+    series: { entries: made.series.entries.map((e, i) => ({ ...e, end: e.end === null ? null : endMarked(e.end, specs[i]!.marked === true) })) },
+  };
+}
+const agg = (id: string, ...specs: Spec[]): FeatureHistory => series(id, specs, 'aggregate');
+const leaf = (id: string, ...specs: Spec[]): FeatureHistory => series(id, specs, 'leaf');
+const domain = (id: string, ...specs: Spec[]): FeatureHistory => series(id, specs, 'domain');
+
+/** その年に存在する地物を `id<上位領域` で並べたもの（直轄領は `*` を付ける。居ない上位領域は最上位と読む）。 */
+function at(histories: readonly FeatureHistory[], year: number): string {
+  const { features } = existingSliceAt(histories, y(year), calendar);
+  const ids = new Set(features.map((f) => f.id));
+  const index = existenceIndexOf(histories, calendar);
+  const now = features.map((f) =>
+    `${f.id}${isDirectDomainLeaf(f) ? '*' : ''}${f.parentId !== undefined && ids.has(f.parentId) ? `<${f.parentId}` : ''}`).sort();
+  // 区間の索引も同じ答え。
+  const fromIntervals = [...index.spansOf.keys()].filter((id) => insideAny(y(year), existenceIntervals(index, id), calendar));
+  expect([...ids].sort()).toEqual(fromIntervals.sort());
+  return now.join(' ');
+}
+
+describe('下位領域ごと終わる印の読み方（B730 の裁定）', () => {
+  const nation = (marked: boolean, ...later: Spec[]): FeatureHistory[] =>
+    [agg('N', { year: 1200, end: 1500, marked }, ...later), leaf('P', { year: 1200, parent: 'N' }), domain('D', { year: 1200, parent: 'N' })];
+
+  it('印が無ければ解散（州と直轄領が最上位で残る）。印があれば、州も直轄領も同じ年に終わる', () => {
+    expect(at(nation(false), 1499)).toBe('D*<N N P<N');
+    expect(at(nation(false), 1500)).toBe('D P');
+    expect(at(nation(true), 1499)).toBe('D*<N N P<N');
+    expect(at(nation(true), 1500)).toBe('');
+    expect(at(nation(true), 9000)).toBe('');
+  });
+
+  it('国の、より新しい年の歴史の錨は残り、その年から国と、その下の州と直轄領が再び現れる', () => {
+    const histories = nation(true, { year: 1700 });
+    expect(at(histories, 1699)).toBe('');
+    expect(at(histories, 1700)).toBe('D*<N N P<N');
+  });
+
+  it('州の、終わりの年以後の歴史の錨は生きる: 国が居ない間は最上位、国が戻れば国の下。別の上位領域が書いてあればその下', () => {
+    const p = (spec: Spec): FeatureHistory => leaf('P', { year: 1200, parent: 'N' }, spec);
+    const n = (...later: Spec[]): FeatureHistory => agg('N', { year: 1200, end: 1500, marked: true }, ...later);
+    expect(at([n({ year: 1700 }), p({ year: 1600, parent: 'N' })], 1599)).toBe('');
+    expect(at([n({ year: 1700 }), p({ year: 1600, parent: 'N' })], 1600)).toBe('P');
+    expect(at([n({ year: 1700 }), p({ year: 1600, parent: 'N' })], 1700)).toBe('N P<N');
+    expect(at([n(), p({ year: 1600, parent: 'M' }), agg('M', { year: 1000 })], 1550)).toBe('');
+    expect(at([n(), p({ year: 1600, parent: 'M' }), agg('M', { year: 1000 })], 1600)).toBe('M P<M');
+    // 終わりの年ちょうどに始まる歴史の錨も、終わった後の記録と読む。
+    expect(at([n(), p({ year: 1500, parent: 'N' })], 1500)).toBe('P');
+  });
+
+  it('直轄領の、終わりの年以後の歴史の錨は、解散の年と同じくふつうの最上位の地物になる', () => {
+    const histories = [
+      agg('N', { year: 1200, end: 1500, marked: true }, { year: 1700 }),
+      domain('D', { year: 1200, parent: 'N' }, { year: 1600, parent: 'N' }),
+    ];
+    expect([1550, 1600, 1700].map((t) => at(histories, t))).toEqual(['', 'D', 'D*<N N']);
+  });
+
+  describe('連合 L → 国 N → 州 P', () => {
+    const union = (n: Spec[], p: Spec[] = [{ year: 1000, parent: 'N' }]): FeatureHistory[] =>
+      [agg('L', { year: 1000, end: 1500, marked: true }), agg('N', { year: 1000, parent: 'L' }, ...n), leaf('P', ...p), domain('D', { year: 1000, parent: 'N' })];
+
+    it('連合が下位領域ごと終わると、国も州も直轄領も終わる。国がより新しい年に戻れば、州も直轄領もその下に戻る', () => {
+      expect(at(union([]), 1499)).toBe('D*<N L N<L P<N');
+      expect(at(union([]), 1500)).toBe('');
+      const back = union([{ year: 1600, parent: 'L' }]);
+      expect(at(back, 1599)).toBe('');
+      expect(at(back, 1600)).toBe('D*<N N P<N');
+    });
+
+    it('国が居ない間に始まる州の歴史の錨は最上位として生き、国は戻らない。直轄領も最上位になる', () => {
+      const histories = [
+        ...union([], [{ year: 1000, parent: 'N' }, { year: 1600, parent: 'N' }]).slice(0, 3),
+        domain('D', { year: 1000, parent: 'N' }, { year: 1650, parent: 'N' }),
+      ];
+      expect([1550, 1600, 1650].map((t) => at(histories, t))).toEqual(['', 'P', 'D P']);
+    });
+
+    it('連合と一緒に終わったままの国の記録が後で終わっても、州は現れない（国はその年にはもう居ない）', () => {
+      for (const marked of [false, true]) {
+        const histories = [
+          agg('L', { year: 1000, end: 1500, marked: true }), leaf('P', { year: 1000, parent: 'N' }), leaf('Q', { year: 1550, parent: 'N' }),
+          agg('N', { year: 1000, end: 1700, marked, parent: 'L' }, { year: 1800 }),
+        ];
+        expect([1600, 1700, 1800].map((t) => at(histories, t)), String(marked)).toEqual(['Q', 'Q', 'N P<N Q<N']);
+      }
+    });
+
+    it('先に解散した国の州は、連合が下位領域ごと終わっても終わらない', () => {
+      const histories = [agg('L', { year: 1000, end: 1500, marked: true }), agg('N', { year: 1000, end: 1400, parent: 'L' }), leaf('P', { year: 1000, parent: 'N' })];
+      expect(at(histories, 1500)).toBe('P');
+    });
+  });
+
+  it('終わった年に存在しない州の頂点は、その年の頂点の表に出ない', () => {
+    const { entries } = existingSliceAt(nation(true), y(1500), calendar);
+    expect(entries).toEqual([]);
+  });
+
+  it('終わったままの年は、終わった年と同じに言う（記録はあるのに存在しない理由を付けない）', () => {
+    const index = existenceIndexOf(nation(true), calendar);
+    expect(recordedAbsenceCauseAt(index, fid('P'), y(1500))).toBeNull();
+    expect(directDomainReading(index, fid('D')).absent).toEqual([]);
+  });
+
+  it('国の記録を全部削除すると印も無くなり、州は最上位で残る', () => {
+    const after = deleteFeatureFromHistories(nation(true), fid('N'), calendar)!.histories;
+    expect(at(after, 1500)).toBe('D P');
+    expect(JSON.stringify(after)).not.toContain('withChildren');
+  });
+
+  it('印を付けたことで、どの年にも存在しなくなった記録も残す（印を外せば元に戻る）', () => {
+    // M は 1600 年に初めて下位領域を得る。連合と一緒に 1500 年に終わると、どの年にも存在しない。
+    const world = (marked: boolean): FeatureHistory[] =>
+      [agg('L', { year: 1000, end: 1500, marked }), agg('M', { year: 1000, parent: 'L' }), leaf('X', { year: 1000, parent: 'L' }),
+        leaf('Q', { year: 1600, parent: 'M' })];
+    expect(at(world(false), 1600)).toBe('M Q<M X');
+    expect(at(world(true), 1600)).toBe('Q');
+    expect(neverExistingRecords(world(true), calendar)).toEqual([]);
+    const before = world(false);
+    const after = [world(true)[0]!, ...before.slice(1)];
+    expect(settleVacatedAggregates(before, after, calendar)).toEqual(after);
+  });
+});
+
+// --- 断面・区間・素朴な数え方の一致 ---------------------------------------------------------
+
+const RANKS = ['L', 'M', 'N', 'P', 'Q', 'D'] as const;
+interface Plan { readonly start: number; readonly length: number; readonly ended: boolean; readonly marked: boolean; readonly parent: number; readonly leaf: boolean }
+
+const planArb: fc.Arbitrary<Plan> = fc.record({
+  start: fc.integer({ min: 0, max: 9 }), length: fc.integer({ min: 1, max: 5 }), ended: fc.boolean(), marked: fc.boolean(),
+  parent: fc.integer({ min: 0, max: 5 }), leaf: fc.integer({ min: 0, max: 5 }).map((n) => n === 0),
+});
+/** 上位領域は、並びで自分より上の地物だけ（直轄領は必ず持つ）。 */
+const worldArb = fc.array(fc.array(planArb, { minLength: 1, maxLength: 3 }), { minLength: 6, maxLength: 6 }).map((plans) =>
+  RANKS.map((id, rank): FeatureHistory => {
+    const sorted = [...new Map(plans[rank]!.map((p) => [p.start, p])).values()].sort((a, b) => a.start - b.start);
+    const specs = sorted.map((p, i): Spec => {
+      const above = RANKS.slice(0, Math.min(rank, 3));
+      const parent = id === 'D' ? above[p.parent % above.length] : above[p.parent];
+      const end = Math.min(p.start + p.length, sorted[i + 1]?.start ?? Infinity);
+      return {
+        year: p.start * 100, ...(p.ended ? { end: end * 100, marked: p.marked } : {}), ...(parent === undefined ? {} : { parent }),
+        kind: id === 'D' ? 'domain' : rank < 3 && !p.leaf ? 'aggregate' : 'leaf',
+      };
+    });
+    return series(id, specs, 'leaf');
+  }));
+
+/** 年を古い順に進めながら「一緒に終わったまま」の印を持ち歩く数え方。区間の計算を使わない。 */
+function walk(histories: readonly FeatureHistory[], visit: (year: number, existing: readonly string[], gone: ReadonlySet<string>) => void): void {
+  const entriesOf = new Map(histories.map((h) => [String(h.featureId), h.series.entries]));
+  const recordAt = (id: string, year: number): { start: number; feature: Feature } | undefined => {
+    const e = entriesOf.get(id)!.filter((x) => x.start.year <= year).at(-1);
+    return e === undefined || (e.end !== null && e.end.year <= year) ? undefined : { start: e.start.year, feature: e.anchor.snapshot.features[0]! };
+  };
+  const gone = new Set<string>();
+  for (let year = 0; year <= 1500; year += 50) {
+    const ending = new Set<string>();
+    for (const id of RANKS) {
+      const now = recordAt(id, year);
+      const closing = entriesOf.get(id)!.find((e) => e.end?.year === year);
+      if (now === undefined) {
+        if (closing !== undefined && endsWithChildren(closing.end) && !gone.has(id)) ending.add(id);
+        continue;
+      }
+      const parent = now.feature.parentId === undefined ? undefined : String(now.feature.parentId);
+      if (now.start === year) gone.delete(id);
+      else if (parent !== undefined && ending.has(parent) && !gone.has(id)) {
+        gone.add(id);
+        ending.add(id);
+      } else if (parent !== undefined && recordAt(parent, year) !== undefined && !gone.has(parent)) gone.delete(id);
+    }
+    const dissolved = (id: string): boolean => {
+      const now = recordAt(id, year);
+      if (now !== undefined) return gone.has(id) && now.feature.kind === FEATURE_KIND.Aggregate;
+      const last = entriesOf.get(id)!.filter((e) => e.start.year <= year).at(-1);
+      if (last === undefined) return false;
+      if (last.anchor.snapshot.features[0]!.kind === FEATURE_KIND.Aggregate) return true;
+      const end = last.end!.year;
+      const d = entriesOf.get('D')!;
+      return d.some((e) => e.start.year === end && String(e.anchor.snapshot.features[0]!.parentId) === id) &&
+        !d.some((e, i) => (e.end?.year ?? d[i + 1]?.start.year) === end && String(e.anchor.snapshot.features[0]!.parentId) === id);
+    };
+    const exists = (id: string): boolean => {
+      const now = recordAt(id, year);
+      if (now === undefined || gone.has(id)) return false;
+      if (now.feature.kind === FEATURE_KIND.Aggregate) {
+        return RANKS.some((c) => {
+          const child = recordAt(c, year);
+          return child !== undefined && String(child.feature.parentId) === id && !gone.has(c) &&
+            (child.feature.kind !== FEATURE_KIND.Aggregate || exists(c));
+        });
+      }
+      if (!isDirectDomainLeaf(now.feature)) return true;
+      const parent = String(now.feature.parentId);
+      return dissolved(parent) || (!gone.has(parent) && recordAt(parent, year)?.feature.kind === FEATURE_KIND.Aggregate);
+    };
+    visit(year, RANKS.filter(exists).sort(), gone);
+  }
+}
+
+describe('印のある記録の、断面と区間（性質）', () => {
+  it('年を進めながら数えた答えと、断面・区間の索引・始まりが残る判定が合う', () => {
+    let [ended, deep, revived] = [0, 0, 0];
+    fc.assert(
+      fc.property(worldArb, (histories) => {
+        const index = existenceIndexOf(histories, calendar);
+        walk(histories, (year, existing, gone) => {
+          const slice = [...new Set(existingSliceAt(histories, y(year), calendar).features.map((f) => String(f.id)))].sort();
+          const spans = RANKS.filter((id) => insideAny(y(year), existenceIntervals(index, fid(id)), calendar)).sort();
+          expect(slice, `${String(year)} 年の断面`).toEqual(existing);
+          expect(spans, `${String(year)} 年の区間`).toEqual(existing);
+          if (gone.size > 0) ended += 1;
+          if (gone.has('M') || gone.has('N')) deep += 1;
+          if (gone.has('N') && existing.includes('D')) revived += 1;
+        });
+      }),
+      { numRuns: 1500, seed: 20261230 },
+    );
+    expect(Math.min(ended, deep, revived)).toBeGreaterThan(100);
+  });
+
+  it('印を付けて外すと、元の記録と全部一致する。州の記録は付けても変わらない。保存して開き直しても印が残る', () => {
+    let marked = 0;
+    fc.assert(
+      fc.property(worldArb, fc.nat(2), (histories, k) => {
+        const plain = histories.map((h) => ({ ...h, series: { entries: h.series.entries.map((e) => ({ ...e, end: e.end && endMarked(e.end, false) })) } }));
+        const own = plain[k]!;
+        const end = own.series.entries.at(-1)!.end;
+        if (end === null) return;
+        marked += 1;
+        const on = setEndWithChildren(own.series, end, true, calendar);
+        expect(on).not.toEqual(own.series);
+        expect(setEndWithChildren(on, end, false, calendar)).toEqual(own.series);
+        const project = { ...richValidProject(), histories: plain.map((h, i) => (i === k ? { ...h, series: on } : h)) };
+        const read = parseManifest(JSON.parse(JSON.stringify(serialize(project))));
+        if (!('manifest' in read)) throw new Error(JSON.stringify(read));
+        expect(projectsEqual(manifestToProject(read.manifest), project)).toBe(true);
+        expect(projectsEqual(project, { ...project, histories: plain })).toBe(false);
+      }),
+      { numRuns: 200, seed: 20261231 },
+    );
+    expect(marked).toBeGreaterThan(50);
+  });
+});
+
+describe('入れ替わった系列だけを見る判定（keepsRecordedPresence）と印', () => {
+  const n = (marked: boolean): FeatureHistory => agg('N', { year: 1200, end: 1500, marked });
+  it('印の付け外しと、終わったままの年に始まる歴史の錨が減る確定は偽', () => {
+    const p = leaf('P', { year: 1200, parent: 'N' }, { year: 1600, parent: 'N' });
+    const joined = leaf('P', { year: 1200, parent: 'N' });
+    expect(keepsRecordedPresence([n(false), p], [n(true), p], calendar)).toBe(false);
+    const marked = n(true);
+    expect(keepsRecordedPresence([marked, p], [marked, joined], calendar)).toBe(false);
+    expect(keepsRecordedPresence([marked, joined], [marked, p], calendar)).toBe(true);
+    const plain = n(false);
+    expect(keepsRecordedPresence([plain, p], [plain, joined], calendar)).toBe(true);
+  });
+});
+
+// --- 錨の編集と印 -----------------------------------------------------------------------------
+
+describe('歴史の錨の編集で、印は元の終わりの境にだけ残る', () => {
+  const N = agg('N', { year: 1200, end: 1500, marked: true }, { year: 1700 });
+  const text = (s: AnchorSeries): string => s.entries.map((e) =>
+    `${String(e.start.year)}-${e.end === null ? '' : String(e.end.year)}${endsWithChildren(e.end) ? '印' : ''}`).join(' ');
+  const done = (r: SeriesResult): string => (r.ok ? text(r.series) : r.reason.code);
+  const [first, second] = N.series.entries.map((e) => e.anchor.id) as [AnchorEntry['anchor']['id'], AnchorEntry['anchor']['id']];
+  const anchor = anchorOf('new', [aggregate('N')], []);
+
+  it('割る・切る・途中に錨を足す', () => {
+    expect(text(splitSeriesAt(N.series, fid('N'), y(1300), calendar))).toBe('1200-1300 1300-1500印 1700-');
+    expect(text(applyPastEdit(N.series, y(1300), () => anchor, calendar))).toBe('1200-1300 1300-1500印 1700-');
+    expect(text(applyPastEdit(N.series, y(1200), () => anchor, calendar))).toBe('1200-1500印 1700-');
+    expect(text(applyPastEdit(N.series, y(1500), () => anchor, calendar))).toBe('1200-1500 1500- 1700-');
+    expect(text(cutSeries(N.series, fid('N'), [{ start: y(1300), end: y(1400) }], calendar))).toBe('1200-1300 1400-1500印 1700-');
+    expect(text(cutSeries(N.series, fid('N'), [{ start: y(1400), end: null }], calendar))).toBe('1200-1400');
+  });
+
+  it('終わりを動かす・外す、始まりを動かす、錨を消す', () => {
+    expect(done(setEnd(N.series, first, y(1600), calendar))).toBe('1200-1600印 1700-');
+    expect(done(setEnd(N.series, first, y(1700), calendar))).toBe('1200-1700 1700-');
+    expect(done(setEnd(N.series, first, null, calendar))).toBe('1200- 1700-');
+    expect(done(changeStart(N.series, second, y(1600), calendar))).toBe('1200-1500印 1600-');
+    expect(done(changeStart(N.series, second, y(1500), calendar))).toBe('1200-1500 1500-');
+    expect(done(changeStart(N.series, second, y(1400), calendar))).toBe('1200-1400 1400-');
+    expect(done(deleteAnchor(N.series, second, calendar))).toBe('1200-1500印');
+    const split = splitSeriesAt(N.series, fid('N'), y(1300), calendar);
+    expect(done(deleteAnchor(split, split.entries[1]!.anchor.id, calendar))).toBe('1200-1500印 1700-');
+  });
+
+  it('［○年で終了する］と終了年の欄は、どの錨から押しても同じに印を引き継ぐ', () => {
+    const split = splitSeriesAt(N.series, fid('N'), y(1300), calendar);
+    const second1300 = split.entries[1]!.anchor.id;
+    expect(done(setEndKeepingReturn([N], N.series, fid('N'), first, y(1300), calendar))).toBe('1200-1300印 1700-');
+    expect(done(endHereAt([{ ...N, series: split }], split, fid('N'), second1300, y(1300), calendar))).toBe('1200-1300印 1700-');
+    expect(done(setEndKeepingReturn([N], N.series, fid('N'), first, null, calendar))).toBe('1200- 1700-');
+  });
+
+  it('同じ中身の錨をまとめても印は残る。まとめると州の存在する年が変わる錨は、まとめない', () => {
+    const before = agg('N', { year: 1200, parent: 'L' }, { year: 1300, end: 1500, marked: true });
+    const after = agg('N', { year: 1200 }, { year: 1300, end: 1500, marked: true });
+    expect(text(absorbRepeatedAnchorsAfterEdit([before], [after], calendar)[0]!.series)).toBe('1200-1500印');
+    const p = (parent: string): FeatureHistory => leaf('P', { year: 1200, parent: 'N' }, { year: 1600, parent });
+    const kept = absorbRepeatedAnchorsAfterEdit([N, p('M')], [N, p('N')], calendar);
+    expect(at(kept, 1600)).toBe('P');
+  });
+
+  it('印は、地物が居なくなる終わりにだけ付く（途切れずに続く境・終わりの無い年には付かない）', () => {
+    const split = splitSeriesAt(N.series, fid('N'), y(1300), calendar);
+    expect(setEndWithChildren(split, y(1300), true, calendar)).toBe(split);
+    expect(setEndWithChildren(split, y(1250), true, calendar)).toBe(split);
+    expect(setEndWithChildren(split, y(1500), true, calendar)).toBe(split);
+  });
+
+  it('長い系列の早道も、並べ直した答えと同じ（印のある終わりちょうどに錨を足す・途中に足す）', () => {
+    const entries = Array.from({ length: 200 }, (_, i): AnchorEntry => ({
+      anchor: anchorOf(`x${String(i)}`, [aggregate('N')], []), start: y(i * 100), end: endMarked(y(i * 100 + 50), true),
+    }));
+    for (const year of [5020, 5050, 5070, 5100]) {
+      const out = applyPastEdit({ entries: [...entries] }, y(year), () => anchor, calendar);
+      expect(validateSeries(out, calendar).ok).toBe(true);
+      expect(normalizeSeries(out.entries, calendar).entries).toEqual(out.entries);
+      expect(out.entries.filter((e) => endsWithChildren(e.end)).length).toBe(year === 5050 ? 199 : 200);
+    }
+  });
+});
+
+it('終わったままの区間は、自分の記録が次に始まる年まで', () => {
+  const index = existenceIndexOf([
+    agg('L', { year: 1000, end: 1500, marked: true }), agg('N', { year: 1000, end: 1700, parent: 'L' }, { year: 1800 }),
+  ], calendar);
+  const years = (t: TimePoint | null): number | null => t && normalize(t, calendar);
+  expect(endedWithParentIntervals(index, fid('N')).map((iv) => [years(iv.start), years(iv.end)]))
+    .toEqual([[normalize(y(1500), calendar), normalize(y(1800), calendar)]]);
+});

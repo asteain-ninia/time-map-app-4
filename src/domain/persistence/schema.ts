@@ -453,8 +453,14 @@ export const anchorEntrySchema = z
     // null = open-ended (mirrors the domain `TimePoint | null`); the key is
     // always present so the open-ended case is explicit, never an absent key.
     end: timePointSchema.nullable(),
+    // この終わりで下位領域も一緒に終わる印（B730）。印なしは鍵ごと書かない。
+    endsWithChildren: z.literal(true).optional(),
   })
-  .strict();
+  .strict()
+  .refine((entry) => entry.endsWithChildren === undefined || entry.end !== null, {
+    message: 'endsWithChildren requires an end',
+    path: ['endsWithChildren'],
+  });
 
 /**
  * A persisted feature-history is a NAMED series so the manifest can carry many

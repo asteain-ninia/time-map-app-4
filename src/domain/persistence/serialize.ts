@@ -24,6 +24,8 @@
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
 import {
   createAnchorEntry,
+  endMarked,
+  endsWithChildren,
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
@@ -324,6 +326,7 @@ function serializeEntry(entry: AnchorEntry): PersistedAnchorEntry {
     anchor: serializeAnchor(entry.anchor),
     start: serializeTimePoint(entry.start),
     end: entry.end === null ? null : serializeTimePoint(entry.end),
+    ...(endsWithChildren(entry.end) ? { endsWithChildren: true as const } : {}),
   };
 }
 
@@ -532,7 +535,7 @@ function deserializeEntry(entry: PersistedAnchorEntry): AnchorEntry {
   return createAnchorEntry(
     deserializeAnchor(entry.anchor),
     toTimePoint(entry.start),
-    entry.end === null ? null : toTimePoint(entry.end),
+    entry.end === null ? null : endMarked(toTimePoint(entry.end), entry.endsWithChildren === true),
   );
 }
 
@@ -708,7 +711,7 @@ export function snapshotsEqual(
 function entriesEqual(a: AnchorEntry, b: AnchorEntry): boolean {
   if (a.anchor.id !== b.anchor.id) return false;
   if (!timePointsEqual(a.start, b.start)) return false;
-  if (!endsEqual(a.end, b.end)) return false;
+  if (!endsEqual(a.end, b.end) || endsWithChildren(a.end) !== endsWithChildren(b.end)) return false;
   return snapshotsEqual(a.anchor.snapshot, b.anchor.snapshot);
 }
 

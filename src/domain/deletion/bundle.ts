@@ -29,6 +29,7 @@ import {
   existingSlice,
   firstOwnerHistories,
   isDissolvedAt,
+  isEndedWithParentAt,
   sliceVertexStore,
   type SliceEntry,
 } from '../hierarchy/existence';
@@ -87,7 +88,7 @@ export function existingSlicesAtStarts(
         entries.push({ ownerId: first[i]!.featureId, features: snap.features, vertices: snap.vertices });
         recorded.push(...snap.features);
       });
-      const slice = existingSlice({ entries, features: recorded, isDissolved: isDissolvedAt(first, start, calendar) });
+      const slice = existingSlice({ entries, features: recorded, isDissolved: isDissolvedAt(first, start, calendar), isEndedWithParent: isEndedWithParentAt(first, start, calendar) });
       let absentIds = NONE_ABSENT;
       if (slice.features !== recorded) {
         const existing = new Set<FeatureId>(slice.features.map((f) => f.id));

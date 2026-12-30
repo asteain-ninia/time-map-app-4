@@ -369,12 +369,13 @@ export function verticesOfAt(root: DomainProject, time: TimePoint, features: rea
 
 /**
  * その年の記録上の地物一覧（その年に有効な歴史の錨に含まれる地物のすべて。系列の順）。`featuresAt` に出ない「その
- * 年に存在しない集約地物」（記録はあるが下位領域が無い）を含む。所属変更と合体の行き先の候補と、その確定時に
+ * 年に存在しない集約地物」（記録はあるが下位領域が無い）を含む。上位領域と一緒に終わったままの地物は含まない。所属変更と合体の行き先の候補と、その確定時に
  * 参照する地物を作るのにだけ使う（`hierarchy/existence.ts` の `absentAggregates`、`affiliation/candidates.ts` の
  * `featuresWithDestination`）。画面に表示する一覧は `featuresAt`。`featuresAt` と同じキャッシュに乗る。
  */
 export function recordedFeaturesAt(root: DomainProject, time: TimePoint): readonly Feature[] {
-  return recordedMemo.lookup(root, time).features;
+  const { features, isEndedWithParent } = recordedMemo.lookup(root, time);
+  return isEndedWithParent === null ? features : features.filter((f) => !isEndedWithParent(f.id));
 }
 
 /** テスト用: (root, time) の覚えを捨てる。 */

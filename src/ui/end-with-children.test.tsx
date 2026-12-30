@@ -1,0 +1,129 @@
+// 下位領域ごと終わらせた国の州（B730）は、終わったままの年の地図・当たり判定・行き先の候補に出ず、隣の面の編集で動きも
+// 現れもしない。画面と同じ引き方（`live-lookup.ts`）と、画面と同じ確定の束ねで見る。
+
+import { describe, expect, it } from 'vitest';
+
+import { setEndWithChildren } from '../domain/anchor-series';
+import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
+import { buildSnapshot } from '../domain/editing/edit-flow';
+import { asRingId, asVertexId } from '../domain/ids';
+import { checkConsistency } from '../domain/persistence/consistency';
+
+import { createLiveShapeEditBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
+import { shapesAt } from './fixtures-edit-rig';
+import { calendar, existing, F, Y, VanishApp, aggOf, hist, issues, leafOf, project, starts, verts, type EntrySpec } from './fixtures-vanish-shape';
+import { featuresAt, leafAtPoint, recordedFeaturesAt, verticesAt } from './live-lookup';
+import { UI_COMMAND_LABEL } from './shell/command-result';
+
+type Pt = readonly [string, number, number];
+const P_RING: readonly Pt[] = [['a', 0, 0], ['b', 10, 0], ['m', 10, 5], ['c', 10, 10], ['d', 0, 10]];
+const X_RING: readonly Pt[] = [['b', 10, 0], ['e', 20, 0], ['f', 20, 10], ['c', 10, 10], ['m', 10, 5]];
+const face = (id: string, year: number, ring: readonly Pt[], parent?: string): EntrySpec =>
+  ({ year, features: [leafOf(id, ring.map(([v]) => v), parent === undefined ? {} : { parent })], vertices: verts(ring) });
+
+/** 国 N（1200〜1500 年、`back` 年から再び）と州 P、P と境を共有する隣の X。`marked` なら N は下位領域ごと終わる。 */
+function world(marked: boolean, back?: number, extra: Parameters<typeof project>[0] = []): DomainRoot {
+  const n = hist('N', [
+    { year: 1200, end: 1500, features: [aggOf('N')], vertices: [] },
+    ...(back === undefined ? [] : [{ year: back, features: [aggOf('N')], vertices: [] }]),
+  ]);
+  return project([
+    { ...n, series: setEndWithChildren(n.series, Y(1500), marked, calendar) },
+    hist('P', [face('P', 1200, P_RING, 'N')]),
+    hist('X', [face('X', 1000, X_RING)]),
+    ...extra,
+  ]);
+}
+
+function edit(root: DomainRoot, id: string, year: number, moved: readonly Pt[]) {
+  let n = 0;
+  const feature = featuresAt(root, Y(year)).find((f) => f.id === F(id))!;
+  return createLiveShapeEditBinding({
+    getRoot: () => root, nextVertexId: () => asVertexId(`w-${String((n += 1))}`), nextRingId: () => asRingId(`w-${String((n += 1))}`),
+  }, UI_COMMAND_LABEL.Edit).startProcess(createEditProposal(F(id), Y(year), buildSnapshot({ feature, vertices: verts(moved) })));
+}
+function move(root: DomainRoot, id: string, year: number, moved: readonly Pt[]): DomainRoot {
+  const result = edit(root, id, year, moved);
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result));
+  return result.state;
+}
+const seriesOf = (root: DomainRoot, id: string) => root.histories.find((h) => h.featureId === F(id))!.series;
+const cornersOf = (root: DomainRoot, id: string, year: number): string[] =>
+  shapesAt(root, Y(year)).get(id)![0]!.map((v) => `${v.id}@${String(v.lon)},${String(v.lat)}`);
+
+describe('終わったままの州は、画面のどの引き方にも出ない', () => {
+  it('地物・頂点・押した点の面・行き先の候補', () => {
+    const ids = (root: DomainRoot, year: number): string[] => featuresAt(root, Y(year)).map((f) => String(f.id)).sort();
+    expect(ids(world(false), 1600)).toEqual(['P', 'X']);
+    const root = world(true, 1700);
+    expect(ids(root, 1499)).toEqual(['N', 'P', 'X']);
+    expect(ids(root, 1500)).toEqual(['X']);
+    expect(ids(root, 1700)).toEqual(['N', 'P', 'X']);
+    expect([...verticesAt(root, Y(1600)).byId.keys()].map(String).sort()).toEqual(['b', 'c', 'e', 'f', 'm']);
+    const under = (year: number) => leafAtPoint(root, Y(year), { lon: 3, lat: 5 });
+    expect([1499, 1600, 1700].map(under)).toEqual([F('P'), null, F('P')]);
+    expect(recordedFeaturesAt(root, Y(1600)).map((f) => String(f.id))).toEqual(['X']);
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+  });
+});
+
+describe('終わったままの年に隣の面を編集しても、州は動かず、現れない', () => {
+  it('共有する頂点を動かしても、州の記録は同じまま', () => {
+    const root = world(true);
+    const after = move(root, 'X', 1600, [['c', 12, 10]]);
+    expect(seriesOf(after, 'P')).toEqual(seriesOf(root, 'P'));
+    expect(cornersOf(after, 'X', 1600)).toContain('c@12,10');
+    for (const year of [1500, 1600, 9000]) expect(existing(after, year)).toEqual(['X']);
+    // 印が無ければ、州も最上位で残っているので一緒に動く。
+    expect(starts(move(world(false), 'X', 1600, [['c', 12, 10]]), 'P')).toEqual(['1200', '1600']);
+  });
+
+  it('終わりの年ちょうどの編集でも同じ', () => {
+    const root = world(true);
+    expect(seriesOf(move(root, 'X', 1500, [['c', 12, 10]]), 'P')).toEqual(seriesOf(root, 'P'));
+  });
+
+  it('国が再び現れる年からは、州の境も隣と揃う', () => {
+    const after = move(world(true, 1700), 'X', 1600, [['c', 12, 10]]);
+    expect(starts(after, 'P')).toEqual(['1200', '1700']);
+    expect([1500, 1600, 1699].map((year) => existing(after, year))).toEqual([['X'], ['X'], ['X']]);
+    expect(cornersOf(after, 'P', 1499)).toContain('c@10,10');
+    expect(cornersOf(after, 'P', 1700)).toContain('c@12,10');
+    expect(issues(after)).toEqual([]);
+  });
+
+  it('まっすぐな所の共有頂点を消しても同じ', () => {
+    const app = new VanishApp(world(true));
+    const before = seriesOf(app.root, 'P');
+    expect(app.deleteVertices('X', 1600, ['m']).status).toBe('committed');
+    expect(seriesOf(app.root, 'P')).toEqual(before);
+    expect(existing(app.root, 1600)).toEqual(['X']);
+    app.undo();
+    const back = new VanishApp(world(true, 1700));
+    expect(back.deleteVertices('X', 1600, ['m']).status).toBe('committed');
+    expect(existing(back.root, 1600)).toEqual(['X']);
+    expect(cornersOf(back.root, 'P', 1700).join(' ')).not.toContain('m@');
+    expect(issues(back.root)).toEqual([]);
+  });
+});
+
+describe('終わったままの年に、州のあった所へ動かした面', () => {
+  const Z: readonly Pt[] = [['z0', 30, 0], ['z1', 35, 0], ['z2', 35, 5], ['z3', 30, 5]];
+  const onto: readonly Pt[] = [['z0', 2, 2], ['z1', 7, 2], ['z2', 7, 7], ['z3', 2, 7]];
+  const withZ = (back?: number, more: readonly EntrySpec[] = []): DomainRoot => {
+    const root = world(true, back, [hist('Z', [face('Z', 1000, Z)])]);
+    return more.length === 0 ? root
+      : { ...root, histories: root.histories.map((h) => (h.featureId === F('P') ? hist('P', [face('P', 1200, P_RING, 'N'), ...more]) : h)) };
+  };
+  const conflictYears = (root: DomainRoot): unknown => {
+    const result = edit(root, 'Z', 1600, onto);
+    return result.status === PROCESS_STATUS.ConflictsPending ? result.conflicts.map((c) => c.time) : result.status;
+  };
+  it('州が戻らなければ重ならない。国が戻る年・州の記録がある年からは重なりを聞く', () => {
+    expect(conflictYears(withZ())).toBe(PROCESS_STATUS.Committed);
+    expect(JSON.stringify(conflictYears(withZ(1700)))).toContain('1700');
+    // 形も所属も同じ歴史の錨（1650 年）で州だけが戻る。
+    expect(JSON.stringify(conflictYears(withZ(undefined, [face('P', 1650, P_RING, 'N')])))).toContain('1650');
+  });
+});

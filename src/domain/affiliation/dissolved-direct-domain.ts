@@ -13,7 +13,7 @@
 // 直轄領の戻る年まで続かない（分割でできた片など）なら、直轄領と共有する角の動きは、戻る年の手前で止める（`cornerStayAt`）。
 // 純粋。
 
-import { createAnchorEntry, effectiveEnd, hasGapAfter, normalizeSeries, resolveAt, setEnd, withUniqueAnchorId, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
+import { createAnchorEntry, effectiveEnd, endMarked, endsWithChildren, hasGapAfter, normalizeSeries, resolveAt, setEnd, setEndWithChildren, withUniqueAnchorId, type AnchorEnd, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { applyCarryForward, carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
 import { isDirectDomainLeaf, referencedVertexIds, type LeafFeature } from '../feature';
 import { directDomainReading, dissolvedIntervalsOf, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
@@ -234,16 +234,18 @@ export function keptFrom(before: DomainProject, after: DomainProject, from: Time
  * 続くなら、止まる年の手前までを終わらせ、その後の直轄領は残す（B644）。ほかは {@link setEnd} と同じ。
  *
  * 何回入力し直しても、初めからその年を入力したのと同じ結果にする。先に、残した記録を全部この歴史の錨へつなぎ直し、
- * 前の入力が書いた終了年も外して（{@link rejoinedKept}）、それから `newEnd` で終わらせる。
+ * 前の入力が書いた終了年も外して（{@link rejoinedKept}）、それから `newEnd` で終わらせる。前の終わりにあった、下位領域ごと
+ * 終わる印は引き継ぐ。
  */
 export function setEndKeepingReturn(
   histories: readonly FeatureHistory[],
   series: AnchorSeries,
   featureId: FeatureId,
   anchorId: AnchorId,
-  newEnd: TimePoint | null,
+  newEnd: AnchorEnd | null,
   calendar: Calendar,
 ): SeriesResult {
+  if (newEnd !== null) newEnd = endMarkedAs(series, anchorId, newEnd);
   const joined = rejoinedKept(histories, series, featureId, anchorId, newEnd, calendar);
   const ended = setEnd(joined, anchorId, newEnd ?? joined.entries.find((e) => e.anchor.id === anchorId)?.end ?? null, calendar);
   if (!ended.ok || newEnd === null) return ended;
@@ -339,7 +341,14 @@ export function endHereAt(
   const removes = index >= 0 && compare(series.entries[index]!.start, at, calendar) === 0 && continuesPrevious(series, featureId, index, calendar);
   if (!removes) return setEndKeepingReturn(histories, series, featureId, anchorId, at, calendar);
   const { end } = endedUntil(histories, series, featureId, anchorId, at, calendar);
-  return { ok: true, series: cutSeries(series, featureId, [{ start: at, end }], calendar) };
+  const cut = cutSeries(series, featureId, [{ start: at, end }], calendar);
+  const marked = endsWithChildren(endMarkedAs(series, anchorId, at));
+  return { ok: true, series: marked ? setEndWithChildren(cut, at, true, calendar) : cut };
+}
+
+/** 歴史の錨 `anchorId` の今の終わりに下位領域ごと終わる印があれば、`at` にも付けた終わり。 */
+function endMarkedAs(series: AnchorSeries, anchorId: AnchorId, at: TimePoint): AnchorEnd {
+  return endMarked(at, endsWithChildren(series.entries.find((e) => e.anchor.id === anchorId)?.end ?? null));
 }
 
 /** `anchorId` を `at` で終わらせるとき、居なくなる区間の終わり。`stops` は、直轄領に戻る年で止まるか。 */

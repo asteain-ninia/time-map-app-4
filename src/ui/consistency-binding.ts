@@ -35,6 +35,7 @@ import { lazyMint } from '../domain/promotion/materialize-over-time';
 import type { VertexRemap } from '../domain/shared-vertex';
 import { dissolvedStayAt, keptFrom, type CornerStay, type DissolvedStay } from '../domain/affiliation/dissolved-direct-domain';
 import { absorbAddedAnchors } from '../domain/affiliation/absorb-repeated-anchors';
+import { keepEndedRecords } from '../domain/affiliation/ended-records';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
@@ -325,7 +326,9 @@ export function bindPortsToProposal<Snapshot>(
     ...base,
     applyProposal: (current, p) => {
       withheld.clear();
-      const applied = base.applyProposal(current, p);
+      const written = base.applyProposal(current, p);
+      const kept = keepEndedRecords(current.histories, written.histories, calendar);
+      const applied = kept === written.histories ? written : { ...written, histories: kept };
       const state = aligned(applied);
       cornersAligned = state !== applied;
       trial = state;
@@ -367,7 +370,9 @@ export function bindPortsToProposal<Snapshot>(
       const kept = keepsFrom === undefined || keepsFrom === null || tidied === trial
         ? tidied
         : keptFrom(baseline, tidied, keepsFrom, calendar);
-      const histories = settleVacatedAggregates(baseline.histories, kept.histories, calendar);
+      const histories = settleVacatedAggregates(
+        baseline.histories, keepEndedRecords(baseline.histories, kept.histories, calendar), calendar,
+      );
       return histories === kept.histories ? kept : { ...kept, histories };
     },
   };

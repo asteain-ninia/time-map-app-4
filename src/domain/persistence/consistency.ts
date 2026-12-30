@@ -51,8 +51,8 @@ import { compare, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import {
   existenceIndexOf,
+  existsInSomeYear,
   firstOwnerHistories,
-  existenceIntervals,
   existingSlice,
   recordedSliceAt,
   sliceVertexStore,
@@ -475,7 +475,7 @@ export function neverExistingRecords(
       recoveringOwners ??= parentReferenceIds(histories, firstOwnerHistories(histories), new Set<FeatureId>());
       return recoveringOwners.has(parent);
     })) continue;
-    if (existenceIntervals(index, featureId).length > 0) continue;
+    if (existsInSomeYear(histories, featureId, calendar)) continue;
     out.push(
       isAggregate || parentId === undefined
         ? { featureId, detail: NEVER_EXISTS_DETAIL.Aggregate }

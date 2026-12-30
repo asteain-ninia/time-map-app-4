@@ -16,7 +16,7 @@ import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withLeafShape, t
 import { wrapLonDeg } from '../geo/longitude';
 import { anchorLonToRef, samePointAcrossSeam, samePointKey } from '../geo/seam';
 import { isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
-import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
+import { existenceIndexOf, existenceIntervals, hasEndWithChildren } from '../hierarchy/existence';
 import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from '../promotion/mid-edge-contact';
@@ -344,10 +344,10 @@ function shareGroup(
 /** 地物の記録が効く期間 `[start, end)` のうち、その地物が存在する期間。 */
 export type ExistsDuring = (feature: Feature, start: TimePoint, end: TimePoint | null) => readonly TimeInterval[];
 
-/** 記録 `histories` での {@link ExistsDuring}。面情報で、記録があっても存在しない年があるのは直轄領だけ（`hierarchy/existence.ts`）。 */
+/** 記録 `histories` での {@link ExistsDuring}。面情報で、記録があっても存在しない年があるのは、直轄領と、上位領域と一緒に終わった地物だけ（`hierarchy/existence.ts`）。 */
 export const existsDuring = (histories: readonly FeatureHistory[], calendar: Calendar): ExistsDuring => (feature, start, end) => {
   const whole = [{ start, end }];
-  return isDirectDomainLeaf(feature)
+  return isDirectDomainLeaf(feature) || hasEndWithChildren(histories)
     ? intersectIntervals(whole, existenceIntervals(existenceIndexOf(histories, calendar), feature.id), calendar)
     : whole;
 };

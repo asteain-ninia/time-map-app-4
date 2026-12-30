@@ -20,7 +20,8 @@ import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare, isWithin, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import type { TimeInterval } from './series-intervals';
+import { existenceIndexOf, existenceIntervals, hasEndWithChildren } from '../hierarchy/existence';
+import { subtractIntervals, type TimeInterval } from './series-intervals';
 import { getVertex, type VertexStore } from '../vertex';
 
 /**
@@ -111,7 +112,7 @@ function anchorsBefore(series: AnchorSeries | undefined, ownerId: FeatureId, cal
 /**
  * `ownerId` の系列 `series` で、直前の連続する歴史の錨と同じ内容になった錨を削除し、直前の錨に統合する（先頭の
  * 注記）。直前の錨は削除した錨の終わりを引き継ぐため、地物が存在する年は変わらない。`before` は編集前のこの地物の系列
- * （無ければ、すべてをこの編集が作成した錨とみなす）。純粋関数。
+ * （無ければ、すべてをこの編集が作成した錨とみなす）。`keepsExistence` が偽を返す統合はしない。純粋関数。
  */
 export function absorbRepeatedAnchors(
   series: AnchorSeries,
@@ -119,12 +120,13 @@ export function absorbRepeatedAnchors(
   calendar: Calendar,
   before: AnchorSeries | undefined,
   onlyWithin?: TimeInterval,
+  keepsExistence: (merged: AnchorSeries) => boolean = () => true,
 ): AnchorSeries {
   if (series.entries.length < 2) return series;
   const was = anchorsBefore(before, ownerId, calendar);
   const out: AnchorEntry[] = [];
   let prevKey: string | undefined;
-  series.entries.forEach((entry) => {
+  series.entries.forEach((entry, i) => {
     const key = ownerKeyOf(entry, ownerId);
     const prev = out[out.length - 1];
     const own = was.get(entry.anchor.id);
@@ -132,8 +134,11 @@ export function absorbRepeatedAnchors(
     // B700: 錨編集では、選んだ錨の期間の外にある錨を前の錨に吸収しない。
     const mayAbsorb = onlyWithin === undefined || isWithin(entry.start, onlyWithin.start, onlyWithin.end, calendar);
     if (mayAbsorb && prev !== undefined && key !== undefined && key === prevKey && follows(prev, entry, calendar) && !untouchedRepeat) {
-      out[out.length - 1] = { anchor: prev.anchor, start: prev.start, end: entry.end };
-      return;
+      const merged = { anchor: prev.anchor, start: prev.start, end: entry.end };
+      if (keepsExistence({ entries: [...out.slice(0, -1), merged, ...series.entries.slice(i + 1)] })) {
+        out[out.length - 1] = merged;
+        return;
+      }
     }
     out.push(entry);
     prevKey = key;
@@ -141,7 +146,12 @@ export function absorbRepeatedAnchors(
   return out.length === series.entries.length ? series : normalizeSeries(out, calendar);
 }
 
-/** 編集の前 `before` と後 `after` で書き換わった地物（系列の参照が違う地物）に {@link absorbRepeatedAnchors} を当てる。 */
+/**
+ * 編集の前 `before` と後 `after` で書き換わった地物（系列の参照が違う地物）に {@link absorbRepeatedAnchors} を当てる。
+ *
+ * 下位領域ごと終わった上位領域の下では、終わりより新しい歴史の錨は、中身が同じでも「その年から居る」という記録になる
+ * （`hierarchy/existence.ts` の決まり 6）。まとめると居なくなる錨は残す。
+ */
 export function absorbRepeatedAnchorsAfterEdit(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
@@ -149,10 +159,18 @@ export function absorbRepeatedAnchorsAfterEdit(
   onlyWithin?: TimeInterval,
 ): readonly FeatureHistory[] {
   const seriesBefore = new Map(before.map((h) => [h.featureId, h.series]));
+  const marked = hasEndWithChildren(after);
+  const lifeOf = (histories: readonly FeatureHistory[], id: FeatureId): readonly TimeInterval[] =>
+    existenceIntervals(existenceIndexOf(histories, calendar), id);
   return after.map((h) => {
     const was = seriesBefore.get(h.featureId);
     if (was === h.series) return h;
-    const series = absorbRepeatedAnchors(h.series, h.featureId, calendar, was, onlyWithin);
+    const keepsExistence = (series: AnchorSeries): boolean =>
+      !marked || subtractIntervals(
+        lifeOf(after, h.featureId),
+        lifeOf(after.map((other) => (other === h ? { ...h, series } : other)), h.featureId), calendar,
+      ).length === 0;
+    const series = absorbRepeatedAnchors(h.series, h.featureId, calendar, was, onlyWithin, keepsExistence);
     return series === h.series ? h : { featureId: h.featureId, series };
   });
 }

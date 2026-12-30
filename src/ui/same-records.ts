@@ -3,7 +3,7 @@
 // （`useConflictHandlers.ts`）が共通でこの関数を通る。
 
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
-import { effectiveEnd, resolveAt, type AnchorEntry } from '../domain/anchor-series';
+import { effectiveEnd, endMarked, endsWithChildren, resolveAt, type AnchorEnd, type AnchorEntry } from '../domain/anchor-series';
 import { changedAnchorEntries } from '../domain/editing/changed-anchor-entries';
 import { FEATURE_KIND, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { asRingId, type RingId } from '../domain/ids';
@@ -81,9 +81,15 @@ function comparable(entries: readonly AnchorEntry[], k: number, named: AnchorEnt
   const { features, vertices } = entry.anchor.snapshot;
   return {
     ...entry,
-    end: endsAsRead ? effectiveEnd(entries, k, calendar) : entry.end,
+    end: endsAsRead ? readEnd(entries, k) : entry.end,
     anchor: createAnchor(named.anchor.id, createAnchorSnapshot(features.map(comparableFeature), vertices)),
   };
+}
+
+/** 実際に効く終わり（下位領域ごと終わる印は残す）。 */
+function readEnd(entries: readonly AnchorEntry[], k: number): AnchorEnd | null {
+  const end = effectiveEnd(entries, k, calendar);
+  return end && endMarked(end, endsWithChildren(entries[k]!.end));
 }
 
 /** 2 つの面の形が同じか（輪の id・並び・始まりの頂点・回る向きは見ない。{@link sameRecords} と同じ見方）。 */

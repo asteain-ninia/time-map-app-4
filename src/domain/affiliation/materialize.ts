@@ -7,7 +7,7 @@
 // 純粋: 入力を変更せず新しい histories を返す。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, endMarked, type AnchorEntry } from '../anchor-series';
 import { pruneVertexStore, type Feature } from '../feature';
 import { deriveAnchorId } from '../anchor-id';
 import { asAnchorId, idToString, type FeatureId } from '../ids';
@@ -98,7 +98,7 @@ export function materializeOwnSeries(
           entryIndex,
           feature: f,
           start: entry.start,
-          end: entry.end,
+          end: entry.end === null ? null : endMarked(entry.end, false), // 印は持ち主の終わりだけの物。
           effectiveEnd: effectiveEnd(history.series.entries, entryIndex, calendar),
         });
       }
