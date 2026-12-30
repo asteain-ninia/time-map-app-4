@@ -2,7 +2,6 @@
 // 歴史の錨・隣の面・元に戻す・不整合の検査まで確認する。
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { fid } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, withLeafShape } from '../domain/feature';
@@ -13,25 +12,16 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { ADD_STRINGS } from './add/strings';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { aggOf, hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
 import { OUTLINE_STRINGS } from './property/outline-strings';
 import { OUTLINE_BUTTON, OUTLINE_EDIT } from './property/outline-text';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.setConfig({ testTimeout: 30_000 });
 afterEach(() => {
   cleanup();
@@ -68,7 +58,7 @@ function cap(others: Parameters<typeof project>[0] = []): DomainProject {
 }
 
 async function open(root: DomainProject, year = 1000, id = 'A'): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);
+  const app = await mountApp(latestStore, root);
   await app.moveTo(year);
   await app.click('mode-view'); // 開いた直後は閲覧のみなので、編集モードにする。
   act(() => app.store.getState().setActiveFeature(fid(id)));

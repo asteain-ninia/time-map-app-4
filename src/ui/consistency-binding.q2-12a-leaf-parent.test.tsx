@@ -33,6 +33,7 @@ import { createVertex, getVertex, type Vertex } from '../domain/vertex';
 import { createLiveAddBinding, createLiveAffiliationBinding, createLiveShapeEditBinding } from './consistency-binding';
 import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 import { featuresAt, leafAtPoint, verticesAt } from './live-lookup';
 import {
   buildChangeStartIntent,
@@ -42,7 +43,6 @@ import {
 } from './property/index';
 import { ANCHOR_INTERVAL_OP } from './property/contracts';
 import { UI_COMMAND_LABEL } from './shell/command-result';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -57,15 +57,6 @@ function hist(id: string, year: number, features: readonly Feature[], vertices: 
   };
 }
 
-function shell(histories: readonly FeatureHistory[]): DomainRoot {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
 /** 0 年から最上位の面情報 `ids`（一辺 10 の四角を横に並べ、隣と共有頂点でつなぐ）。`ends` は終わりの年。 */
 function tiles(ids: readonly string[], ends: Readonly<Record<string, number>> = {}): DomainRoot {
   const made: { feature: Feature; vertices: Vertex[] }[] = [];
@@ -75,7 +66,7 @@ function tiles(ids: readonly string[], ends: Readonly<Record<string, number>> = 
     made.push(t);
     histories.push(hist(id, 0, [t.feature], t.vertices, ends[id] ?? null));
   });
-  return shell(histories);
+  return project(histories);
 }
 
 function access(root: DomainRoot) {
@@ -281,7 +272,7 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
 
   it('B252 の例 2・B253: 面情報の中に描いた州の開始年を前へ動かすと、その期間の国が「州 ＋ 国の直轄領」を束ねる', () => {
     const p = leafTile('P', 0, 0, 40, 40);
-    const drawn = addInside(shell([hist('P', 1000, [p.feature], p.vertices)]), 'C', 10, 10, 10, 1200, fid('P'));
+    const drawn = addInside(project([hist('P', 1000, [p.feature], p.vertices)]), 'C', 10, 10, 10, 1200, fid('P'));
     expect(lookAt(drawn, 'P', 1200).kind).toBe(FEATURE_KIND.Aggregate);
     const after = commitInterval(drawn, buildChangeStartIntent(fid('C'), anchorIdOf(drawn, 'C', 1200), Y(1100)));
     const look = lookAt(after, 'P', 1150);
@@ -298,7 +289,7 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
   it('B253（集約地物の開始年を 2 回前へ動かす）: 末端地物にした期間へ下位領域を延ばすと、その期間の上位領域を作り替える', () => {
     const p = leafTile('P', 0, 0, 10, 10, 'G');
     const q = leafTile('Q', 10, 0, 10, 10, 'G', [p]);
-    const root = shell([
+    const root = project([
       hist('G', 1000, [aggregate('G')], []),
       hist('P', 1000, [p.feature], p.vertices),
       hist('Q', 1000, [q.feature], q.vertices),
@@ -334,7 +325,7 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
     function widened(): DomainRoot {
       const a = leafTile('a', 0, 0, 10, 10, 'F');
       const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
-      const root = shell([
+      const root = project([
         hist('F', 0, [aggregate('F')], []),
         hist('a', 0, [a.feature], a.vertices),
         hist('b', 0, [b.feature], b.vertices),

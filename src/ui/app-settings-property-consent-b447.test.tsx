@@ -3,16 +3,15 @@
 // 戻る］を選べない。実際の App で確認する。差し替えるのは、追加の保存を途中で止めるためのタイマーだけ。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import type { ProcessSteps } from '../domain/consistency';
 import { history, leafTile } from '../domain/deletion/fixtures';
 import { asFeatureId } from '../domain/ids';
-import type { DomainProject } from '../domain/persistence';
 import { timePointYear, timePointYearMonth, type TimePoint } from '../domain/time/time-point';
 import type { LoadResponse } from '../shell/ipc/contract';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench, type AppBenchApi } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
 import { STYLE_STRINGS } from './property/style-section';
@@ -20,19 +19,14 @@ import { PROJECT_FIELD_STRINGS, SETTINGS_STRINGS } from './settings/strings';
 import { COMMAND_ID } from './shell/commands';
 import type { StepRunnerOptions } from './shell/process-progress';
 import { APP_STRINGS } from './shell/strings';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE } from './state/store';
 
 const harness = vi.hoisted(() => ({
-  stores: [] as unknown[], queued: [] as (() => void)[], time: 0, holdSteps: false,
+  queued: [] as (() => void)[], time: 0, holdSteps: false,
 }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.mock('./shell/process-progress', async (importActual) => {
   const actual = await importActual<typeof import('./shell/process-progress')>();
   return { ...actual, runProcessSteps: <T,>(steps: ProcessSteps<T>, options: StepRunnerOptions<T>) =>
@@ -67,7 +61,7 @@ async function mount(at: TimePoint, options: {
   const later = options.later;
   const own = later === undefined ? base : { ...base, series: { ...base.series,
     entries: base.series.entries.map((entry, i) => (i === 0 ? { ...entry, end: later } : { ...entry, start: later })) } };
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+  const app = await mountApp(latestStore,
     { ...buildEmptyProject(), histories: [own] }, options.prepareApi, { waitForCommit: false });
   await moveTo(app, at);
   await app.click('mode-view');

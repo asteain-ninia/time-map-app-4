@@ -2,34 +2,24 @@
 // B59_PROFILE=timing|counts npx vitest run src/ui/b59-year-step-profile.test.tsx
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createSeriesResolver, resolveAt } from '../domain/anchor-series';
 import { getCalendar } from '../domain/time/calendar';
 import { normalize } from '../domain/time/normalized';
 import { timePointYear } from '../domain/time/time-point';
-import type { DomainProject } from '../domain/persistence/index';
 import { buildSyntheticAnchorProject } from './e2e/synthetic-project';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { StatusMessageStore } from './shell/status-message';
 import { RAIL_STRINGS } from './timeline/rail-strings';
-import type { SessionStore } from './state/store';
 
 const profile = vi.hoisted(() => ({
-  stores: [] as unknown[], active: false, depth: 0, calls: 0, totalEntries: 0,
+  active: false, depth: 0, calls: 0, totalEntries: 0,
   normalizations: 0, comparisons: 0, longCalls: 0,
 }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      profile.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.mock('../domain/anchor-series', async (importActual) => {
   const actual = await importActual<typeof import('../domain/anchor-series')>();
   if (process.env.B59_PROFILE !== 'counts') return actual;
@@ -66,10 +56,7 @@ const median = (samples: readonly number[]): number => {
 
 it.skipIf(!process.env.B59_PROFILE)('B59: mounted 50k-anchor year step with and without status publication', async () => {
   const base = buildEmptyProject();
-  const app = await mountApp(
-    () => profile.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
-    base,
-  );
+  const app = await mountApp(latestStore, base);
   const synthetic = buildSyntheticAnchorProject(base, 50_000, { asAggregateChild: false });
   act(() => app.store.getState().reflectLoadedProject(synthetic, {}));
   await app.flush();

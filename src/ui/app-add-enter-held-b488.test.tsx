@@ -2,23 +2,15 @@
 // 実際の App で、形を確定する Enter → 名前の欄へ焦点 → 繰り返しの Enter、の順をそのまま通す。
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
-import type { DomainProject } from '../domain/persistence';
 import { timePointYear } from '../domain/time/time-point';
 import { AddPropertyForm } from './add/AddPropertyForm';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -65,7 +57,7 @@ const TOOLS = [
 
 describe('B488: Enter を押しっぱなしにしても、名前を入れる前に保存しない', () => {
   it.each(TOOLS)('%s: 形を確定した Enter の繰り返しは、開いた名前の欄で保存にならない', async (_label, tool, points) => {
-    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, buildEmptyProject());
+    const app = await mountApp(latestStore, buildEmptyProject());
     await app.moveTo(1500);
     await app.click('mode-view');
     await app.click(tool);

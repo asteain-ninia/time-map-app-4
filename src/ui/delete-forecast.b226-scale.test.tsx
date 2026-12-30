@@ -4,7 +4,6 @@
 import { performance } from 'node:perf_hooks';
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
@@ -20,17 +19,14 @@ import { createVertex, type Vertex } from '../domain/vertex';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import { forecastDeleteForRoot } from './delete-forecast';
 import { mountApp } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 import { buildDeleteImpactView } from './property/delete-impact';
 
-const work=vi.hoisted(()=>({unions:0,stock:false,stores:[] as unknown[]}));
-vi.mock('./state/store',async(importActual)=>{
-  const actual=await importActual<typeof import('./state/store')>();
-  return {...actual,createSessionStore:(options:never)=>{
-    const store=actual.createSessionStore(options);work.stores.push(store);return store;
-  }};
-});
-afterEach(()=>{cleanup();vi.restoreAllMocks();work.stores.length=0;work.stock=false;});
+const work=vi.hoisted(()=>({unions:0,stock:false}));
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(()=>{cleanup();vi.restoreAllMocks();work.stock=false;});
 vi.mock('../domain/geometry/boolean-ops',async(importActual)=>{
   const actual=await importActual<typeof import('../domain/geometry/boolean-ops')>();
   return {...actual,settledUnion:(a:GeoMultiPolygon,b:GeoMultiPolygon)=>{
@@ -141,7 +137,7 @@ describe('B226: 実際の削除影響一覧と途中の和',()=>{
 
     it.each(['sparse','vary'] as const)('実Appで5,000面10錨の影響板が出るまでを交互に測る %s',async(variant)=>{
       const project=material(50,variant,10);
-      const app=await mountApp(()=>work.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,project);
+      const app=await mountApp(latestStore,project);
       expect(app.has('repair-dialog')).toBe(false);
       await app.moveTo(1200);
       await app.click('mode-view');

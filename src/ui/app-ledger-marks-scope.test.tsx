@@ -4,27 +4,18 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
+import { TIME_CHANGE_SOURCE } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => {};
@@ -34,9 +25,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const store = (): StoreApi<SessionStore<DomainProject>> =>
-  captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>;
-const marks = (): string[] => [...store().getState().ledger.marked].sort();
+const marks = (): string[] => [...latestStore().getState().ledger.marked].sort();
 
 function tile(id: string, lon: number, name: string, start = 1000): FeatureHistory {
   const t = leafTile(id, lon, 0, 20, 20);
@@ -55,7 +44,7 @@ const project = (...histories: FeatureHistory[]): DomainProject => ({
 });
 
 async function mountAt1100(root: DomainProject): Promise<AppBench> {
-  const app = await mountApp(store, root);
+  const app = await mountApp(latestStore, root);
   goTo(1100);
   await app.flush();
   await app.click('mode-view'); // 開いた直後は表示だけなので、編集できる状態にする。
@@ -64,7 +53,7 @@ async function mountAt1100(root: DomainProject): Promise<AppBench> {
 }
 
 function goTo(year: number): void {
-  store().getState().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.NumericJump);
+  latestStore().getState().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.NumericJump);
 }
 
 describe('地物一覧のチェックの範囲', () => {

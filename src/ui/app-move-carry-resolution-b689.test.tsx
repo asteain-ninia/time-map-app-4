@@ -1,7 +1,6 @@
 // B689: 頂点・面の実際のドラッグと重なりの解決を通し、後の年の形と反映の知らせを比べる。
 import { act, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, withLeafShape } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
@@ -11,21 +10,15 @@ import { timePointYear } from '../domain/time/time-point';
 import { createVertex, getVertex } from '../domain/vertex';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { sameLeafShape } from './same-records';
 import { APP_STRINGS } from './shell/strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function material(kind: 'vertex' | 'move', scenario: 'later' | 'stops' | 'direct' = 'later'): DomainProject {
   const a = leafTile('a', 0, 0, 20, 20);
@@ -44,7 +37,7 @@ function material(kind: 'vertex' | 'move', scenario: 'later' | 'stops' | 'direct
   ] };
 }
 async function open(kind: 'vertex'|'move', scenario: 'later' | 'stops' | 'direct' = 'later'): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, material(kind, scenario));
+  const app = await mountApp(latestStore, material(kind, scenario));
   expect(app.has('repair-dialog')).toBe(false);
   await app.moveTo(1100);
   await app.click('mode-view');

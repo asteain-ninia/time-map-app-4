@@ -44,6 +44,7 @@ import { TOOL_ID } from '../shell/tools';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { featureShapesAt } from '../discovery/marked-shapes';
+import { project as projectOf } from '../fixtures-project';
 import { createSharedIdMint } from '../tool-bootstraps';
 
 import {
@@ -57,24 +58,9 @@ import type { PropertyDecision } from '../../domain/merge/index';
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import { REPARENT_STRINGS } from '../reparent/strings';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 function rectLeaf(
   idRaw: string,
@@ -111,7 +97,7 @@ function rectLeaf(
 function projectWithEligibleParent(): DomainRoot {
   const a = rectLeaf('leaf-a', 'va', 0, 2); // [0,2]×[0,2]
   const b = rectLeaf('leaf-b', 'vb', 2, 2); // [2,4]×[0,2] — adjacent on x=2
-  let project = applyAddProposal(emptyProject(), {
+  let project = applyAddProposal(projectOf([]), {
     featureId: a.feature.id,
     anchorTime: ANCHOR,
     snapshot: { feature: a.feature, vertices: a.vertices, sharedCandidateIds: new Map() },

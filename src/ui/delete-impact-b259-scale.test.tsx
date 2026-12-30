@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { describeDeletionImpact } from '../domain/deletion/impact';
 import { withParentId } from '../domain/feature';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, projectOf } from '../domain/persistence/fixtures';
 import type { DomainProject } from '../domain/persistence/serialize';
 import { forecastDeleteForRoot } from './delete-forecast';
 import { buildDeleteImpactView } from './property/delete-impact';
@@ -16,10 +16,7 @@ function material(mixed: boolean): DomainProject {
   for (let i = 0; i < ids.length; i += 1) {
     tiles.push(leafTile(ids[i]!, (i % 10) * 2, Math.floor(i / 10) * 2, 2, 2, 'P', tiles));
   }
-  return {
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    histories: [
+  return projectOf([
       history('P', [{
         year: 1000,
         ...(mixed ? { end: 1025 } : {}),
@@ -32,9 +29,7 @@ function material(mixed: boolean): DomainProject {
         // 最後の20州はPが終わってからPを指し、実際には下位領域にならない。
         return { year: 1000 + k, features: [mixed && i >= 80 && k < 25 ? top : feature], vertices: tile.vertices };
       }))),
-    ],
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+    ]);
 }
 
 describe('B259: 5,001記録で実在する所属期間の集合を数える', () => {

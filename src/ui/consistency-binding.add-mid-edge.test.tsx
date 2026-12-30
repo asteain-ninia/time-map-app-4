@@ -26,8 +26,8 @@ import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 import { applyToEnd } from '../test-support/apply-to-end';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -65,15 +65,6 @@ function history(owner: string, entries: ReadonlyArray<{ readonly year: number; 
         ),
       ),
     },
-  };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainRoot {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

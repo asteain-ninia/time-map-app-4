@@ -25,6 +25,7 @@ import { createVertex } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
 import type { AddSnapshot } from '../../domain/add/index';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
 
 import { createSessionStore } from '../state/store';
 
@@ -32,7 +33,6 @@ import { FEATURE_KIND_AXIS } from './axes';
 import { DisplayOptions } from './DisplayOptions';
 import { DIM_OPACITY_FACTOR } from './visibility';
 import { FILTER_STRINGS } from './strings';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 interface TestDomain {
   readonly tag: string;
@@ -40,23 +40,6 @@ interface TestDomain {
 
 const A = asFeatureId('A');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: {
-      source: 's',
-      meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
-    },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** 種別（札）つきの面を 1 枚足す（札が空なら付けない）。 */
 function withLabelledLeaf(root: DomainRoot, idRaw: string, kindLabel: string): DomainRoot {
@@ -85,7 +68,7 @@ function withLabelledLeaf(root: DomainRoot, idRaw: string, kindLabel: string): D
 
 /** 島国 2 件・州 1 件・札なし 1 件。 */
 function projectWithKindLabels(): DomainRoot {
-  let root = emptyProject();
+  let root = project([]);
   root = withLabelledLeaf(root, 'f1', '島国');
   root = withLabelledLeaf(root, 'f2', '島国');
   root = withLabelledLeaf(root, 'f3', '州');
@@ -93,7 +76,7 @@ function projectWithKindLabels(): DomainRoot {
   return root;
 }
 
-function setup(root: DomainRoot = emptyProject()) {
+function setup(root: DomainRoot = project([])) {
   const store = createSessionStore<TestDomain>({ initialDomain: { tag: 'd0' } });
   render(
     <DisplayOptions<TestDomain>

@@ -1,19 +1,19 @@
 // B1205: 地図と一覧の対象チェックは選択と別のものである（設計書 D.2/D.5）。
 import { act,cleanup,fireEvent,screen } from '@testing-library/react';
 import { afterEach,describe,it,expect,vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { fid,history,leafTile } from '../domain/deletion/fixtures';
-import { serialize,type DomainProject } from '../domain/persistence';
+import { serialize } from '../domain/persistence';
 import { buildEmptyProject } from './file-ops/save-context';
 import { clientOf,mountApp,withName,type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
-const captured=vi.hoisted(()=>({stores:[] as unknown[]}));
-vi.mock('./state/store',async(load)=>{const actual=await load<typeof import('./state/store')>();return {...actual,createSessionStore:(options:never)=>{const s=actual.createSessionStore(options);captured.stores.push(s);return s;}};});
-afterEach(()=>{cleanup();vi.restoreAllMocks();captured.stores.length=0;});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
 async function mount():Promise<AppBench>{
  const histories=['a','b','c'].map((id,i)=>{const t=leafTile(id,-40+i*30,0,14,14);return history(id,[{year:1000,features:[withName(t.feature,id.toUpperCase())],vertices:t.vertices}]);});
- const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,{...buildEmptyProject(),histories});
+ const app=await mountApp(latestStore,{...buildEmptyProject(),histories});
  await app.moveTo(1100);await app.click('mode-view');await app.click('tool-edit.select');return app;
 }
 const marks=(app:AppBench)=>[...app.store.getState().ledger.marked].map(String).sort();

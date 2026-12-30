@@ -2,32 +2,21 @@
 // 絶対値ではなく、ウォームアップ後の実際の読み込み回数を検査する。実際の Electron の時間ではない。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import type { AnchorEntry } from '../domain/anchor-series';
 import { withEntrySnapshot } from '../domain/anchor-series';
 import { createAnchorSnapshot } from '../domain/anchor';
-import type { DomainProject } from '../domain/persistence/index';
 import { buildSyntheticAnchorProject } from './e2e/synthetic-project';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { RAIL_STRINGS } from './timeline/rail-strings';
-import type { SessionStore } from './state/store';
 
 const observed = vi.hoisted(() => ({
-  stores: [] as unknown[],
   calls: [] as { indexed: boolean | undefined; reads: number; endYear: number | undefined }[],
 }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      observed.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.mock('../domain/editing/carry-forward', async (importActual) => {
   const actual = await importActual<typeof import('../domain/editing/carry-forward')>();
   // Each actual immutable array gets exactly one proxy, as in the unwrapped
@@ -57,7 +46,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 it('B59: warm year steps read at most 40 historical entries in the save preview; an interval draft uses the old walk', async () => {
   const base = buildEmptyProject();
-  const app = await mountApp(() => observed.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, base);
+  const app = await mountApp(latestStore, base);
   const profile = process.env.B59_INDEX_PROFILE === '1';
   const count = profile ? 50_000 : 5000;
   const synthetic = buildSyntheticAnchorProject(base, count, { asAggregateChild: false });

@@ -42,12 +42,7 @@ import { createHoleRing, createShape, createTerritoryRing } from '../../domain/r
 import { POINT_LOCATION, pointInPolygon } from '../../domain/geometry/predicates';
 import type { GeoPolygon } from '../../domain/geometry/types';
 import { SpatialIndex } from '../../domain/spatial/rtree';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  singleAnchorHistory,
-} from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { timePointYear } from '../../domain/time/time-point';
 import type { ScreenPoint } from '../../render';
@@ -116,12 +111,7 @@ function companionObstacleProject(): DomainProject {
       ]),
     ]),
   );
-  return {
-    histories: [singleAnchorHistory('leaf-a', [a, obs], createVertexStore(vs), 0)],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([singleAnchorHistory('leaf-a', [a, obs], createVertexStore(vs), 0)]);
 }
 
 const OBSTACLE_POLYGON: GeoPolygon = [
@@ -176,12 +166,7 @@ function holedNearEdgeProject(): DomainProject {
       createHoleRing(HOLE_RING, [H_BL, H_BR, H_TR, H_TL], OUTER_RING),
     ]),
   );
-  return {
-    histories: [singleAnchorHistory('holed', [feature], createVertexStore(vs), 0)],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([singleAnchorHistory('holed', [feature], createVertexStore(vs), 0)]);
 }
 
 // --- LIVE harness: 実 createNeighboursQuery を注入 (スタブではない) ----------
@@ -347,12 +332,7 @@ describe('必須2 whole-turn ドラッグでも随伴の掃過箱が実掃過距
         ]),
       ]),
     );
-    return {
-      histories: [singleAnchorHistory('wt', [wt, wobs], createVertexStore(vs), 0)],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    return projectOf([singleAnchorHistory('wt', [wt, wobs], createVertexStore(vs), 0)]);
   }
 
   it('随伴の掃過箱が生の掃過距離で組まれ、最短デルタの外にある障害物も拾う', () => {
@@ -655,12 +635,7 @@ describe('集合デルタのフレーム毎コスト', () => {
       );
     }
     return {
-      root: {
-        histories: [singleAnchorHistory('bulk', features, createVertexStore(vertices), 0)],
-        settings: DEFAULT_SETTINGS,
-        baseMap: DEFAULT_BASEMAP,
-        uiSettings: DEFAULT_UI_SETTINGS,
-      },
+      root: projectOf([singleAnchorHistory('bulk', features, createVertexStore(vertices), 0)]),
       companions,
     };
   }
@@ -819,12 +794,7 @@ describe('集合デルタのフレーム毎コスト', () => {
         createShape([createTerritoryRing(asRingId('far-obs-r'), obsIds)]),
       ),
     );
-    const root: DomainProject = {
-      histories: [singleAnchorHistory('spread', features, createVertexStore(vertices), 0)],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([singleAnchorHistory('spread', features, createVertexStore(vertices), 0)]);
     const query = createNeighboursQuery({
       getRoot: () => root,
       getTime: () => TIME,

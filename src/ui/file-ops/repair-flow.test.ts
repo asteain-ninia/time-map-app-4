@@ -19,11 +19,10 @@ import {
   type FeatureHistory,
 } from '../../domain/persistence/index';
 import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
   DEFAULT_UI_SETTINGS,
   singleAnchorHistory,
   squareLeaf,
+  projectOf,
 } from '../../domain/persistence/fixtures';
 
 import {
@@ -158,15 +157,10 @@ describe('applyChosenRepairs — a repair that manufactures a NEW inconsistency 
       COLOR,
     );
     // 下位領域は自分の歴史の錨に置く（置き場は 1 通り）。4 つの頂点のうち 3 つだけを持つ → 「頂点が見つからない」行。
-    return {
-      histories: [
-        singleAnchorHistory('bh-agg', [agg], createVertexStore([])),
-        singleAnchorHistory('bh-child', [childFeature], createVertexStore(child.vertices.slice(0, 3))),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    return projectOf([
+      singleAnchorHistory('bh-agg', [agg], createVertexStore([])),
+      singleAnchorHistory('bh-child', [childFeature], createVertexStore(child.vertices.slice(0, 3))),
+    ]);
   }
 
   it('dropping the sole child leaves the aggregate never existing → Unresolved, with the new row', () => {

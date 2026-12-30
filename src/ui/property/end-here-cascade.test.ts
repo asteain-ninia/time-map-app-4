@@ -44,6 +44,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding, createLiveMergeBinding } from '../consistency-binding';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
+import { project } from '../fixtures-project';
 import { existingFeaturesAt, featuresAt, verticesAt } from '../live-lookup';
 
 import { cascadedDoneStatus, cascadedImpactLines, cascadedImpactsFrom } from './end-here-impact';
@@ -51,21 +52,11 @@ import { buildChangeStartIntent, buildDeleteAnchorIntent, buildEndHereIntent, bu
 import { applyToEnd } from '../../test-support/apply-to-end';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 
 // --- 道具 ---------------------------------------------------------------------------
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 function own(id: string, records: ReadonlyArray<readonly [number, readonly Feature[], readonly Vertex[]]>): FeatureHistory {
   return {

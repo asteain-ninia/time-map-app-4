@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { createGeoParams } from '../../domain/geo/geo-params';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { projectOf } from '../../domain/persistence/fixtures';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
@@ -21,15 +21,10 @@ function source(): DetailValuesSource {
     series: { entries: [{ anchor, start: YEAR, end: null }] },
   });
   return {
-    domain: {
-      histories: [
-        series('agg', anchorOf('agg-1000', [aggregate('agg')], [])),
-        series('a', anchorOf('a-1000', [a.feature], a.vertices)),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    },
+    domain: projectOf([
+      series('agg', anchorOf('agg-1000', [aggregate('agg')], [])),
+      series('a', anchorOf('a-1000', [a.feature], a.vertices)),
+    ]),
     currentTime: YEAR,
     projectSettings: { equatorLengthKm: 40_000, flattening: 0 },
   };

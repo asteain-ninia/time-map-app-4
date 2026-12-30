@@ -20,13 +20,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { FEATURE_KIND } from '../../domain/feature';
 import { createVertexStore } from '../../domain/vertex';
 import type { DomainProject } from '../../domain/persistence/index';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  squareLeaf,
-  singleAnchorHistory,
-} from '../../domain/persistence/fixtures';
+import { squareLeaf, singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import type { DisplayControlInput } from '../../render/display-pipeline';
 import * as displayPipeline from '../../render/display-pipeline';
 
@@ -45,14 +39,9 @@ const DISPLAY: DisplayControlInput = {
 /** A single leaf existing from year 0 (one square territory at the origin). */
 function project(): DomainProject {
   const leaf = squareLeaf('leaf-1', 'A国', 0, 0, 10);
-  return {
-    histories: [
-      singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0),
+  ]);
 }
 
 afterEach(() => {

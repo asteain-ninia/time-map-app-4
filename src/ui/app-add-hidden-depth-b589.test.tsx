@@ -2,27 +2,16 @@
 // B589: 深さ 0 の追加結果を、選択を外した時点の描画判定と照合する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
-import type { DomainProject } from '../domain/persistence/index';
 
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      harness.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -51,7 +40,7 @@ function world(){
  return {...buildEmptyProject(),histories:[history('P',[{year:1000,features:[withName(p.feature,'国P')],vertices:p.vertices}]),history('Q',[{year:1000,features:[withName(aggregate('Q'),'国Q')],vertices:[]}]),history('C',[{year:1000,features:[withName(q.feature,'州C')],vertices:q.vertices}])]};
 }
 for(const mode of ['hidden','depth','focus','top'] as const)it('B589 direct '+mode,async()=>{
- const app=await mountApp(()=>harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,world());await app.moveTo(1150);await app.click('mode-view');
+ const app=await mountApp(latestStore,world());await app.moveTo(1150);await app.click('mode-view');
  if(mode==='depth')act(()=>app.store.getState().setGlobalDepth(1));
  if(mode==='focus')act(()=>app.store.getState().setDisplayFocus({originId:fid('P'),depth:1,emphasize:false}));
  await app.flush();
@@ -73,7 +62,7 @@ function nestedWorld(){
  ]};
 }
 for(const mode of ['conflict-new','conflict-gone','nested'] as const)it('B589 '+mode,async()=>{
- const app=await mountApp(()=>harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,nestedWorld());await app.moveTo(1150);await app.click('mode-view');
+ const app=await mountApp(latestStore,nestedWorld());await app.moveTo(1150);await app.click('mode-view');
  const added=await draw(app,mode==='nested'?'C':'P',[[-25,-10],[-12,-10],[-12,0],[-25,0]],mode!=='conflict-gone');
  const s=app.store.getState();expect(s.displayControl.globalDepth).toBe(0);
  if(mode==='conflict-gone'){expect(added).toBeUndefined();expect(app.text('statusbar-result')).not.toContain('選択を外すと下位領域は見えなくなります。');return;}
@@ -83,7 +72,7 @@ for(const mode of ['conflict-new','conflict-gone','nested'] as const)it('B589 '+
 });
 
 it('B589 深さ 1 でさらに下の階層へ描いたときも、必要な深さを知らせる', async () => {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, nestedWorld());
+  const app = await mountApp(latestStore, nestedWorld());
   await app.moveTo(1150);
   await app.click('mode-view');
   act(() => app.store.getState().setGlobalDepth(1));

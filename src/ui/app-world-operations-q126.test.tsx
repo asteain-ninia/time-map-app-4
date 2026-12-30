@@ -1,7 +1,6 @@
 // 第126キュー。世界一周・極・海を、Appの操作入口、保存ZIP、開き直しから照合する。
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { withAutoColorEnabled } from '../domain/attributes';
 import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
 import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
@@ -15,21 +14,15 @@ import { buildTmap } from '../shell/io/tmap';
 import type { SaveRequest, SaveResponse } from '../shell/ipc/contract';
 import { ADD_STRINGS } from './add/strings';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { hist, project } from './fixtures-vanish-shape';
 import { box, face, idAt, landAt, N, S, type Face, type LonLat } from './fixtures-world-circling';
 import { featuresAt, verticesAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 vi.setConfig({ testTimeout: 60_000 });
 const root = (app: AppBench) => app.store.getState().domain;
 const stamp = (app: AppBench) => serialize(root(app));
@@ -43,7 +36,7 @@ const rootOf = (faces: readonly Face[], later = false) => project(faces.map(f =>
 type Harness = { app: AppBench; written: Uint8Array[] };
 async function open(world:DomainProject):Promise<Harness>{
   const written:Uint8Array[]=[];
-  const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,world,({api})=>{
+  const app=await mountApp(latestStore,world,({api})=>{
     const save=async(request:SaveRequest):Promise<SaveResponse>=>{written.push(buildTmap(request));return {ok:true,path:'/tmp/q126-save.gimoza'};};
     Object.assign(api,{save,saveAs:save});
   });

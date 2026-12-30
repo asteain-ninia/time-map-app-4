@@ -33,7 +33,7 @@ import { createVertex, type Vertex } from '../domain/vertex';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import type { DomainRoot, DomainRootAccess } from './consistency-context';
 import { introducedOverlapsDetector } from './consistency-overlap-detector';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { project } from './fixtures-project';
 
 const T = timePointYear(1000);
 
@@ -60,12 +60,7 @@ function history(id: string, entries: readonly EntrySpec[]): FeatureHistory {
 }
 
 function root(histories: readonly FeatureHistory[]): DomainRoot {
-  return {
-    histories: [...histories],
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return project([...histories]);
 }
 
 /** hot の右上の角を (cornerX, 5) へ動かした結果の記録で、増えた重なりを調べる。 */

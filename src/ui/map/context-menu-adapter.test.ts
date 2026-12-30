@@ -37,7 +37,7 @@ import {
   type VertexOwnerLookup,
 } from '../../domain/selection/index';
 import type { SelectionState } from '../../domain/selection/index';
-import { singleAnchorHistory, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, DEFAULT_BASEMAP } from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { timePointYear } from '../../domain/time/time-point';
 import { EDIT_MODE, DEFAULT_DISPLAY_CONTROL, type EditMode, type ToolId } from '../state/session';
@@ -75,15 +75,10 @@ function borderShareProject(): DomainProject {
     COLOR,
     createShape([createTerritoryRing(asRingId('B-r'), [vs.id, b0.id, b1.id])]),
   );
-  return {
-    histories: [
-      singleAnchorHistory('A', [leafA], createVertexStore([vs, a0, a1, a2])),
-      singleAnchorHistory('B', [leafB], createVertexStore([vs, b0, b1])),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('A', [leafA], createVertexStore([vs, a0, a1, a2])),
+    singleAnchorHistory('B', [leafB], createVertexStore([vs, b0, b1])),
+  ]);
 }
 
 /** The three LIVE lookups, built from the SAME resolveDisplayFor bundle the app uses. */

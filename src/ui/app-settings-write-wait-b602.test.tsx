@@ -3,27 +3,16 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
-import type { DomainProject } from '../domain/persistence/index';
 import { DEFAULT_APP_PREFS, type AppPrefs, type AppPrefsWriteResult } from '../shell/ipc/contract';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { APP_FIELD_STRINGS, BACKUP_SETTINGS_STRINGS } from './settings/strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -45,7 +34,7 @@ async function mount(): Promise<Bench> {
   const writes: Partial<AppPrefs>[] = [];
   const waiting: ((ok: boolean) => void)[] = [];
   const app = await mountApp(
-    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+    latestStore,
     buildEmptyProject(),
     (bench) => {
       Object.assign(bench.api, {

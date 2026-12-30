@@ -34,32 +34,18 @@ import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import type { NextTargetPreference } from '../domain/selection/index';
 import { createVertexDeleteBinding } from './consistency-binding';
+import { project as projectOf } from './fixtures-project';
 import { createEditProposal, PROCESS_STATUS, type RejectedResult } from '../domain/consistency/index';
 import { createHistory, execute } from '../domain/command/history';
 import { featuresAt } from './live-lookup';
 import { RING_BREAK, RING_HIERARCHY_GATE_KIND, editRejectionMessage } from './ring-hierarchy-gate';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const T: TimePoint = timePointYear(1000);
 
-function emptyProject(): DomainProject {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
 /** Seed ONE feature (+ its vertices) into a fresh project at time T. */
 function projectWith(feature: Feature, vertices: readonly Vertex[]): DomainProject {
-  return applyAddProposal(emptyProject(), {
+  return applyAddProposal(projectOf([]), {
     featureId: feature.id,
     anchorTime: T,
     snapshot: { feature, vertices, sharedCandidateIds: new Map() },
@@ -733,20 +719,17 @@ describe('reappearsAfterSliceDelete は、途切れた後に再び現れる記�
   it('途切れの後の錨（月日つき）の日を返す', () => {
     const f = leafTile('f', 0, 0, 10, 10);
     const later = timePointYearMonthDay(2000, 6, 15);
-    const root: DomainProject = {
-      ...emptyProject(),
-      histories: [
-        {
-          featureId: fid('f'),
-          series: {
-            entries: [
-              { anchor: anchorOf('f-0', [f.feature], f.vertices), start: timePointYear(0), end: timePointYear(1000) },
-              { anchor: anchorOf('f-1', [f.feature], f.vertices), start: later, end: null },
-            ],
-          },
+    const root: DomainProject = projectOf([
+      {
+        featureId: fid('f'),
+        series: {
+          entries: [
+            { anchor: anchorOf('f-0', [f.feature], f.vertices), start: timePointYear(0), end: timePointYear(1000) },
+            { anchor: anchorOf('f-1', [f.feature], f.vertices), start: later, end: null },
+          ],
         },
-      ],
-    };
+      },
+    ]);
     expect(reappearsAfterSliceDelete(root, fid('f'), timePointYear(500), calendar)).toEqual(later);
   });
 });

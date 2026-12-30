@@ -1,7 +1,6 @@
 // 地図の経度中心と、全期間削除・所属変更の予告の回帰。Appの操作入口から確定・取り消しまで通す。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, withColor, type Feature } from '../domain/feature';
@@ -10,6 +9,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, featuresAt } from './live-lookup';
 import { LONGITUDE_SHIFT_TEXT } from './map/strings';
 import { affiliationRecordPreview, affiliationRecordChanges } from './reparent/fixtures-record-preview';
@@ -17,27 +17,17 @@ import * as reparentPreview from './reparent/record-preview';
 import { REPARENT_STRINGS } from './reparent/strings';
 import { COMMAND_ID } from './shell/commands';
 import { MENU_ITEM_LABELS } from './shell/strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 const CAL = getCalendar('gregorian');
 const mount = (project: DomainProject): Promise<AppBench> =>
-  mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  mountApp(latestStore, project);
 async function startEditing(app: AppBench, year: number, selected?: string): Promise<void> {
   await app.moveTo(year);
   await app.click('mode-view');

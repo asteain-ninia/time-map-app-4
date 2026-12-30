@@ -24,6 +24,7 @@ import {
 } from './consistency-interval-binding';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
 import type { DomainRoot } from './consistency-context';
+import { project as projectOf } from './fixtures-project';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './state/undo-frame-label';
 import { createHistory, execute, redo, undo } from '../domain/command/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
@@ -73,23 +74,8 @@ import { editRejectionMessage, ringShapeViolationsIntroduced } from './ring-hier
 import { formatTimePoint } from './timeline/time-display';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** A unit square leaf at the given lon/lat offset. */
 function squareLeaf(
@@ -146,13 +132,13 @@ describe('conflict modal is dismissed on an external whole-state swap (bughunt2 
 
     // A real project A (seeded leaf) and a DIFFERENT real project B to load.
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const projectA: DomainRoot = applyAddProposal(emptyProject(), {
+    const projectA: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: a.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(a.feature, a.vertices),
     });
     const b = squareLeaf('f-b', 'vb', 50, 50);
-    const projectB: DomainRoot = applyAddProposal(emptyProject(), {
+    const projectB: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: b.feature.id,
       anchorTime: timePointYear(2000),
       snapshot: addSnapshot(b.feature, b.vertices),
@@ -204,7 +190,7 @@ describe('conflict modal is dismissed on an external whole-state swap (bughunt2 
 
 describe('createLiveAddBinding', () => {
   it('commits a non-overlapping add and the command swaps state', () => {
-    let root = emptyProject();
+    let root = projectOf([]);
     const binding = createLiveAddBinding({
       getRoot: () => root,
       nextVertexId: () => asVertexId('vx'),
@@ -248,7 +234,7 @@ describe('createLiveAddBinding', () => {
 
   it('returns ConflictsPending when the add overlaps an existing terminal', () => {
     // Seed a committed feature, then add an overlapping one at the same time.
-    let root = emptyProject();
+    let root = projectOf([]);
     const binding = createLiveAddBinding({
       getRoot: () => root,
       nextVertexId: () => asVertexId('vx'),
@@ -284,7 +270,7 @@ describe('createLiveAddBinding', () => {
   // 「内部語を出さない」）。いまは「名前のない面（1000年に作成）」と呼ぶ。2 件が同じ呼び名に
   // なりうるのは、板の側の色見本（地図の塗りの色）で見分ける。
   it('conflict display names are never blank and never the internal id when the name is EMPTY (FR-62 / N-18)', () => {
-    let root = emptyProject();
+    let root = projectOf([]);
     const binding = createLiveAddBinding({
       getRoot: () => root,
       nextVertexId: () => asVertexId('vx'),
@@ -323,7 +309,7 @@ describe('createLiveAddBinding', () => {
     // returns a typed TIME violation, so the user sees a time-domain reason rather
     // than a generic internal error (Codex U44 error-path true-positive).
     const inheritor = squareLeaf('f-inh', 'vi', 0, 0);
-    const root: DomainRoot = applyAddProposal(emptyProject(), {
+    const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: inheritor.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(inheritor.feature, inheritor.vertices),
@@ -361,7 +347,7 @@ describe('createLiveAddBinding', () => {
     // 確定処理が例外を投げると、時刻チェックの拒否が「内部エラー」の拒否に変わってしまう。分割に関する単体
     // テストと対になる構成。
     const original = squareLeaf('f-orig', 'vo', 0, 0);
-    const root: DomainRoot = applyAddProposal(emptyProject(), {
+    const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: original.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(original.feature, original.vertices),
@@ -390,7 +376,7 @@ describe('createLiveAddBinding', () => {
   });
 
   it('rejects an invalid anchor time (U09 temporal check executes)', () => {
-    const root = emptyProject();
+    const root = projectOf([]);
     const binding = createLiveAddBinding({ getRoot: () => root });
     const { feature, vertices } = squareLeaf('f-1', 'v1', 0, 0);
     // A non-integer year is an invalid TimePoint (U02 validate).
@@ -406,7 +392,7 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
   it('commits an overlapping add once a priority/adjust policy is supplied', () => {
     // Seed f-a, then propose an OVERLAPPING f-b → ConflictsPending; resolving with
     // f-a priority / f-b adjust must commit (U06 trims f-b, U10 re-detects clean).
-    let root = emptyProject();
+    let root = projectOf([]);
     const binding = createLiveAddBinding({
       getRoot: () => root,
       nextVertexId: (() => {
@@ -467,7 +453,7 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
     const { resolveLeafShape } = await import('../domain/hierarchy/resolve-shape');
     const { pointInPolygon, POINT_LOCATION } = await import('../domain/geometry/predicates');
 
-    let root = emptyProject();
+    let root = projectOf([]);
     let n = 0;
     const binding = createLiveAddBinding({
       getRoot: () => root,
@@ -567,7 +553,7 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
   // in that same snapshot.
   it('the conflict-resolution trim leaves no orphan (unreferenced) vertices after multi-round trim', () => {
     const calendar = getCalendar('gregorian');
-    let root = emptyProject();
+    let root = projectOf([]);
     let n = 0;
     const binding = createLiveAddBinding({
       getRoot: () => root,
@@ -634,7 +620,7 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
   });
 
   it('returns conflicts-pending again when no policy is supplied (部分確定の禁止)', () => {
-    let root = emptyProject();
+    let root = projectOf([]);
     const binding = createLiveAddBinding({ getRoot: () => root });
     const a = squareLeaf('f-a', 'va', 0, 0);
     const first = binding.startProcess(
@@ -662,7 +648,7 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
     // Seed two non-overlapping leaves f-a [0,2]² and f-b [10,12]²; then propose a
     // wide new leaf f-n that overlaps BOTH → two simultaneous conflicts. Supplying
     // ONE policy at a time across two apply calls must converge to Committed.
-    let root = emptyProject();
+    let root = projectOf([]);
     let n = 0;
     const binding = createLiveAddBinding({
       getRoot: () => root,
@@ -741,7 +727,7 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
     const { createCoordinate } = await import('../domain/coordinate');
 
     const { feature, store } = unitSquare('sq'); // [0,10]² leaf
-    let root: DomainRoot = applyAddProposal(emptyProject(), {
+    let root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: feature.id,
       anchorTime: timePointYear(1000),
       snapshot: {
@@ -788,7 +774,7 @@ describe('makeCommand finding5 — split created set includes the new feature', 
   it('a committing split records BOTH the inheritor (survived) and the new feature (created)', () => {
     // Seed the inheritor leaf at year 1000.
     const inheritor = squareLeaf('f-inh', 'vi', 0, 0); // [0,2]×[0,2]
-    let root: DomainRoot = applyAddProposal(emptyProject(), {
+    let root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: inheritor.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(inheritor.feature, inheritor.vertices),
@@ -850,7 +836,7 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
 
     // Seed a single-territory leaf at year 1000 (the live root the binding reads).
     const seed = squareLeaf('f-del', 'vd', 0, 0);
-    const root: DomainRoot = applyAddProposal(emptyProject(), {
+    const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(seed.feature, seed.vertices),
@@ -934,7 +920,7 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
       return { feature, vertices };
     };
 
-    let root: DomainRoot = emptyProject();
+    let root: DomainRoot = projectOf([]);
     const a = rectLeaf('m-a', 'ma', 0); // [0,2]×[0,2]
     const bFeature2 = rectLeaf('m-b', 'mb', 2); // [2,4]×[0,2] — adjacent on x=2
     const bFeature = bFeature2.feature;
@@ -1020,7 +1006,7 @@ describe('wired edit-session: an edit-mode vertex drag commits a real geometry c
 
     // Seed one committed leaf at year 1000 (the live root the binding reads).
     const seed = squareLeaf('f-1', 'v1', 0, 0); // corners (0,0)(2,0)(2,2)(0,2)
-    let root: DomainRoot = applyAddProposal(emptyProject(), {
+    let root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(seed.feature, seed.vertices),
@@ -1114,7 +1100,7 @@ describe('wired edit-session: an edit-mode vertex drag commits a real geometry c
     const seed = squareLeaf('f-1', 'v1', 0, 0);
     // `root` is never reassigned here: a click must NOT trigger a commit, so the
     // onReleased write path (which would reassign in a real drag) is never reached.
-    const root: DomainRoot = applyAddProposal(emptyProject(), {
+    const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(seed.feature, seed.vertices),
@@ -1198,7 +1184,7 @@ describe('tool switch mid-drag aborts the in-flight edit (no stray commit — �
 
     // Seed one committed leaf at year 1000 (the live root the binding reads).
     const seed = squareLeaf('f-1', 'v1', 0, 0); // corners (0,0)(2,0)(2,2)(0,2)
-    const root: DomainRoot = applyAddProposal(emptyProject(), {
+    const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(seed.feature, seed.vertices),
@@ -1295,7 +1281,7 @@ describe('applyEditProposal (U44 — FeatureSnapshot in-place anchor rewrite / d
     const { featureByIdAt } = await import('./live-lookup');
 
     const seed = squareLeaf('f-del', 'vd', 0, 0);
-    const root: DomainRoot = applyAddProposal(emptyProject(), {
+    const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(seed.feature, seed.vertices),
@@ -1345,11 +1331,11 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
         start: zero, end: dropParent ? end : null,
       }] },
     };
-    const root: DomainRoot = { ...emptyProject(), histories: [parentHistory, childHistory, ...(dropParent ? [] : [{
+    const root: DomainRoot = projectOf([parentHistory, childHistory, ...(dropParent ? [] : [{
       featureId: fid('sibling'), series: { entries: [{
         anchor: anchorOf('old-sibling', [sibling.feature], sibling.vertices), start: zero, end: null,
       }] },
-    }])] };
+    }])]);
     const target = fid(dropParent ? 'parent' : 'child');
     const other = fid(dropParent ? 'child' : 'parent');
     expect(featureByIdAt(root, view, target)).toBeUndefined();
@@ -1371,7 +1357,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
 
   it('builds a command that removes the target feature from the committed state', () => {
     const seed = squareLeaf('f-del', 'vd', 0, 0);
-    const root: DomainRoot = applyAddProposal(emptyProject(), {
+    const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(seed.feature, seed.vertices),
@@ -1393,7 +1379,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
 
   it('undo restores the deleted feature exactly (one indivisible undo unit, 教訓 5.20)', () => {
     const seed = squareLeaf('f-del', 'vd', 0, 0);
-    const root: DomainRoot = applyAddProposal(emptyProject(), {
+    const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(seed.feature, seed.vertices),
@@ -1411,7 +1397,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
 
   it('returns null for a feature absent everywhere (教訓 5.24 no幽霊 undo entry)', () => {
     const seed = squareLeaf('f-1', 'v1', 0, 0);
-    const root: DomainRoot = applyAddProposal(emptyProject(), {
+    const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(seed.feature, seed.vertices),
@@ -1420,7 +1406,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
   });
 
   it('deletes only the target, leaving sibling features (and their histories) intact', () => {
-    let root: DomainRoot = emptyProject();
+    let root: DomainRoot = projectOf([]);
     const a = squareLeaf('f-a', 'va', 0, 0);
     const b = squareLeaf('f-b', 'vb', 10, 10);
     root = applyAddProposal(root, {
@@ -1460,27 +1446,24 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     const a = leafTile('a', 0, 0, 10, 10, 'Q');
     const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
     const at = timePointYear(1000);
-    const root: DomainRoot = {
-      ...emptyProject(),
-      histories: [
-        {
-          featureId: fid('P'),
-          series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P')], []), start: at, end: null }] },
-        },
-        {
-          featureId: fid('b'),
-          series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: at, end: null }] },
-        },
-        {
-          featureId: fid('Q'),
-          series: { entries: [{ anchor: anchorOf('anchor-Q', [aggregate('Q')], []), start: at, end: null }] },
-        },
-        {
-          featureId: fid('a'),
-          series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: at, end: null }] },
-        },
-      ],
-    };
+    const root: DomainRoot = projectOf([
+      {
+        featureId: fid('P'),
+        series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P')], []), start: at, end: null }] },
+      },
+      {
+        featureId: fid('b'),
+        series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: at, end: null }] },
+      },
+      {
+        featureId: fid('Q'),
+        series: { entries: [{ anchor: anchorOf('anchor-Q', [aggregate('Q')], []), start: at, end: null }] },
+      },
+      {
+        featureId: fid('a'),
+        series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: at, end: null }] },
+      },
+    ]);
 
     const command = createDeleteFeatureCommandForRoot(root, fid('P'));
     if (command === null) throw new Error('expected a delete command');
@@ -1523,7 +1506,7 @@ describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 ov
   // A feature added at year 1000 is present from 1000 onward (open-ended).
   function seededAt1000(): { root: DomainRoot; featureId: ReturnType<typeof asFeatureId>; anchorId: ReturnType<typeof deriveAnchorId> } {
     const seed = squareLeaf('f-existence', 've', 0, 0);
-    const root = applyAddProposal(emptyProject(), {
+    const root = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(seed.feature, seed.vertices),
@@ -1667,35 +1650,32 @@ describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 ov
     // 集約地物 P（1000〜1500 年）の下位領域 a も 1500 年で終わる。新しい終了年（1600 年）でも
     // 元の終了年（1500 年）でも P は存在しないので、名前は P が存在していた区間から引く。
     const a = leafTile('a', 0, 0, 10, 10, 'P');
-    const root: DomainRoot = {
-      ...emptyProject(),
-      histories: [
-        {
-          featureId: fid('P'),
-          series: {
-            entries: [
-              createAnchorEntry(
-                anchorOf('anchor-P', [aggregate('P')], []),
-                timePointYear(1000),
-                timePointYear(1500),
-              ),
-            ],
-          },
+    const root: DomainRoot = projectOf([
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            createAnchorEntry(
+              anchorOf('anchor-P', [aggregate('P')], []),
+              timePointYear(1000),
+              timePointYear(1500),
+            ),
+          ],
         },
-        {
-          featureId: fid('a'),
-          series: {
-            entries: [
-              createAnchorEntry(
-                anchorOf('anchor-a', [a.feature], a.vertices),
-                timePointYear(1000),
-                timePointYear(1500),
-              ),
-            ],
-          },
+      },
+      {
+        featureId: fid('a'),
+        series: {
+          entries: [
+            createAnchorEntry(
+              anchorOf('anchor-a', [a.feature], a.vertices),
+              timePointYear(1000),
+              timePointYear(1500),
+            ),
+          ],
         },
-      ],
-    };
+      },
+    ]);
     const at = anchorIntervalUndoLabelTime(
       root,
       buildSetEndIntent(fid('P'), asAnchorId('anchor-P'), timePointYear(1600)),
@@ -1766,7 +1746,7 @@ describe('wired 編集→削除 / Delete key deletes the active feature (bughunt
     const { featureByIdAt } = await import('./live-lookup');
 
     const seed = squareLeaf('f-del', 'vd', 0, 0);
-    let root: DomainRoot = applyAddProposal(emptyProject(), {
+    let root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(seed.feature, seed.vertices),
@@ -1846,7 +1826,7 @@ function withUi(project: DomainRoot): DomainRoot {
 describe('F1 — consistency-binding root reconstructions preserve uiSettings (FR-109/110)', () => {
   it('conflict-resolution difference write-back keeps uiSettings', () => {
     let n = 0;
-    let root = withUi(emptyProject());
+    let root = withUi(projectOf([]));
     const binding = createLiveAddBinding({
       getRoot: () => root,
       nextVertexId: () => asVertexId(`rv-${(n += 1)}`),
@@ -1886,7 +1866,7 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
 
   it('全錨削除 (createDeleteFeatureCommandForRoot :966) keeps uiSettings — execute AND undo', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root: DomainRoot = applyAddProposal(withUi(emptyProject()), {
+    const root: DomainRoot = applyAddProposal(withUi(projectOf([])), {
       featureId: a.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(a.feature, a.vertices),
@@ -1987,7 +1967,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     [...sharedVertexIdsOf(verticesAt(root, time), featuresAt(root, time))].map(String).sort();
 
   it('溶接する: 調整後境界の一致頂点が優先地物と同一 VertexId を共有する (核心)', () => {
-    let root = emptyProject();
+    let root = projectOf([]);
     const binding = makeBinding(() => root);
 
     // Priority f-a = [0,2]×[0,2]; its corners va-1 = (2,0) and va-2 = (2,2).
@@ -2061,7 +2041,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
   });
 
   it('一致頂点ゼロ: 優先地物の頂点 id は漏れず、辺の途中に乗る削った角は優先地物の辺にも入って共有頂点になる（B198）', () => {
-    let root = emptyProject();
+    let root = projectOf([]);
     const binding = makeBinding(() => root);
 
     // Priority f-a = [0,2]². Adjust f-c = [1,3]×[0.5,1.5] — a THIN band whose
@@ -2108,7 +2088,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
   });
 
   it('複数一致 + 多ピース: 優先地物が調整地物を二分しても両断片の一致角が溶接される', () => {
-    let root = emptyProject();
+    let root = projectOf([]);
     const binding = makeBinding(() => root);
 
     // Priority f-p = [1,3]×[0,2] sits INSIDE the span of adjust f-w = [0,4]×[0,2],
@@ -2148,7 +2128,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
   });
 
   it('R2 (HB4-2 同型): 優先頂点が非グリッド raw 座標でも量子化キーで溶接される', () => {
-    let root = emptyProject();
+    let root = projectOf([]);
     const binding = makeBinding(() => root);
 
     // f-a's right edge sits 4e-9° off the quantization grid — LESS than half a grid
@@ -2190,7 +2170,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
   });
 
   it('多錨: 解決は錨時刻以降だけを書き換え、それ以前の錨は溶接前の独立頂点のまま', () => {
-    let root = emptyProject();
+    let root = projectOf([]);
     const binding = makeBinding(() => root);
 
     // f-b is born at year 500 (alone → no conflict), f-a at year 1000 overlapping it.
@@ -2236,7 +2216,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
   });
 
   it('多ラウンド: 2つの優先地物へ順に trim しても前ラウンドの溶接が消えない', () => {
-    let root = emptyProject();
+    let root = projectOf([]);
     const binding = makeBinding(() => root);
 
     // Priorities f-a = [0,2]×[0,2] and f-b = [10,12]×[0,2]; the wide adjust f-n =
@@ -2282,7 +2262,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
   });
 
   it('第三の隣接地物: 削った面の新しい境に接する頂点だけを共有し、離れた頂点は引かない (B815)', () => {
-    let root = emptyProject();
+    let root = projectOf([]);
     const binding = makeBinding(() => root);
 
     // 優先する f-p = [0,4]²。第三の f-by = [4,5]×[0,2] は f-p の東の辺に接するだけで重ならない。削る f-adj = [2,6]² は f-p と
@@ -2355,7 +2335,7 @@ describe('createLiveEditBinding — conflict resolution needs the id minters (U4
   } {
     const a = squareLeaf('f-a', 'va', 0, 0);
     const b = squareLeaf('f-b', 'vb', 3, 0);
-    let root = applyAddProposal(emptyProject(), {
+    let root = applyAddProposal(projectOf([]), {
       featureId: a.feature.id,
       anchorTime: T,
       snapshot: addSnapshot(a.feature, a.vertices),
@@ -2472,7 +2452,7 @@ describe('applyResolutionsWithProgressFor — シーム跨ぎ重複の解決が�
     // Adjust b: crosses the seam — stored corners 179 / −179 unwrap to [179,181].
     // Geometric overlap: [180.5,181]×[0,2] (b's east edge ∩ a's west strip).
     const a = leafFromLons('f-sa', 'vsa', [-179.5, -177.5]);
-    let root = applyAddProposal(emptyProject(), {
+    let root = applyAddProposal(projectOf([]), {
       featureId: a.feature.id,
       anchorTime: T,
       snapshot: addSnapshot(a.feature, a.vertices),
@@ -2543,7 +2523,7 @@ describe('applyResolutionsWithProgressFor — 多成分 adjust のシーム跨�
       color,
       createShape([aRing]),
     );
-    let root = applyAddProposal(emptyProject(), {
+    let root = applyAddProposal(projectOf([]), {
       featureId: aFeature.id,
       anchorTime: T,
       snapshot: addSnapshot(aFeature, aVerts),
@@ -2621,7 +2601,7 @@ describe('createLiveShapeEditBinding — 形の変わった面の、増えた重
     const a = squareLeaf('f-a', 'va', 0, 0);
     const b = squareLeaf('f-b', 'vb', 1, 0);
     const c = squareLeaf('f-c', 'vc', 5, 0);
-    let root = emptyProject();
+    let root = projectOf([]);
     for (const leaf of [a, b, c]) {
       root = applyAddProposal(root, {
         featureId: leaf.feature.id,
@@ -2714,7 +2694,7 @@ describe('createLiveShapeEditBinding — 形の変わった面の、増えた重
       asVertexId('va-2'),
     ]);
     const b = createLeafFeature(asFeatureId('f-b'), createBasicAttributes('f-b', 0, 0), color, createShape([bRing]));
-    let root = emptyProject();
+    let root = projectOf([]);
     root = applyAddProposal(root, { featureId: a.feature.id, anchorTime: T, snapshot: addSnapshot(a.feature, a.vertices) });
     root = applyAddProposal(root, { featureId: b.id, anchorTime: T, snapshot: addSnapshot(b, [...bOwn, a.vertices[1]!, a.vertices[2]!]) });
     return { root, a, b };
@@ -2824,17 +2804,14 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
     const neighbour = leafOf('隣', ['s', 'n1', 'n2']);
     return {
       country,
-      root: {
-        ...emptyProject(),
-        histories: [
-          historyOf([country], []),
-          historyOf(
-            [state],
-            [body('a', 0, 0), body('c', 10, 0), body('d', 10, 10), body('e', 0, 10), body('s', 2, 5)],
-          ),
-          historyOf([neighbour], [body('s', 2, 5), body('n1', -5, 4), body('n2', -5, 6)]),
-        ],
-      },
+      root: projectOf([
+        historyOf([country], []),
+        historyOf(
+          [state],
+          [body('a', 0, 0), body('c', 10, 0), body('d', 10, 10), body('e', 0, 10), body('s', 2, 5)],
+        ),
+        historyOf([neighbour], [body('s', 2, 5), body('n1', -5, 4), body('n2', -5, 6)]),
+      ]),
     };
   }
 
@@ -2868,13 +2845,10 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
     ]));
     const inside = createLeafFeature(asFeatureId('inside'), createBasicAttributes('内側', 0, 9999), color,
       createShape([createTerritoryRing(asRingId('inside-ring'), ['s','a1','a2'].map(asVertexId))]));
-    const root = {
-      ...emptyProject(),
-      histories: [
-        historyOf([parent], vertices.slice(0, 8)),
-        historyOf([inside], [vertices[4]!, ...vertices.slice(8)]),
-      ],
-    };
+    const root = projectOf([
+      historyOf([parent], vertices.slice(0, 8)),
+      historyOf([inside], [vertices[4]!, ...vertices.slice(8)]),
+    ]);
     expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
     const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
       createEditProposal(inside.id, YEAR, {
@@ -2916,14 +2890,11 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
     const a = leafOf('a', ['s','a1','a2']);
     const b = leafOf('b', ['s','b1','b2']);
     const c = leafOf('c', ['t','c1','c2']);
-    const root = {
-      ...emptyProject(),
-      histories: [
-        historyOf([a], [shared, body('a1', -12, -12), body('a2', -2, -12)]),
-        historyOf([b], [shared, body('b1', 2, -12), body('b2', 12, -12)]),
-        historyOf([c], [target, body('c1', 2, 8), body('c2', -2, 8)]),
-      ],
-    };
+    const root = projectOf([
+      historyOf([a], [shared, body('a1', -12, -12), body('a2', -2, -12)]),
+      historyOf([b], [shared, body('b1', 2, -12), body('b2', 12, -12)]),
+      historyOf([c], [target, body('c1', 2, 8), body('c2', -2, 8)]),
+    ]);
     expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
     const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
       createEditProposal(a.id, YEAR, {
@@ -2951,7 +2922,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
   it('B483: 同じ線の2頂点を1つにする吸着には線の理由を返す', () => {
     const vs = [body('a', 0, 0), body('b', 5, 0), body('c', 8, 2)];
     const line = createLineFeature(asFeatureId('line'), createBasicAttributes('国境線', 0, 9999), color, vs.map((v) => v.id));
-    const root = { ...emptyProject(), histories: [historyOf([line], vs)] };
+    const root = projectOf([historyOf([line], vs)]);
     const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
       createEditProposal(line.id, YEAR, {
         feature: line, vertices: [body('a', 5, 0)],
@@ -2973,7 +2944,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
         createTerritoryRing(asRingId('left-ring'), ['a','b','c'].map(asVertexId)),
         createTerritoryRing(asRingId('right-ring'), ['d','e','f'].map(asVertexId)),
       ]));
-    const root = { ...emptyProject(), histories: [historyOf([face], vertices)] };
+    const root = projectOf([historyOf([face], vertices)]);
     expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
     const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
       createEditProposal(face.id, YEAR, {
@@ -3005,13 +2976,10 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
   it('共有頂点を動かして隣の面の輪郭が交わるなら、提案の地物でない隣の名前で断る', () => {
     const left = leafOf('左', ['p', 'q', 's']);
     const right = leafOf('右', ['s', 'x', 'y', 'z']);
-    const root: DomainRoot = {
-      ...emptyProject(),
-      histories: [
-        historyOf([left], [body('p', -10, 0), body('q', 0, 0), body('s', 0, 10)]),
-        historyOf([right], [body('s', 0, 10), body('x', 1, 0), body('y', 10, 0), body('z', 10, 10)]),
-      ],
-    };
+    const root: DomainRoot = projectOf([
+      historyOf([left], [body('p', -10, 0), body('q', 0, 0), body('s', 0, 10)]),
+      historyOf([right], [body('s', 0, 10), body('x', 1, 0), body('y', 10, 0), body('z', 10, 10)]),
+    ]);
     const dragged = withVertexCoordinate(body('s', 0, 10), { lon: 5, lat: -5 });
     const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
       createEditProposal(left.id, YEAR, buildSnapshot({ feature: left, vertices: [dragged] })),
@@ -3027,16 +2995,13 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
       const face = leafOf('面', ['s', 'c', 'd', 'e']);
       const neighbour = leafOf('隣', ['s', 'x', 'y', 'z', 't']);
       const faceBodies = [body('s', 0, 5), body('c', -5, 10), body('d', -10, 5), body('e', -5, 0)];
-      const root: DomainRoot = {
-        ...emptyProject(),
-        histories: [
-          historyOf([face], faceBodies),
-          historyOf(
-            [neighbour],
-            [body('s', 0, 5), body('x', 1, 0), body('y', 10, 0), body('z', 10, 10), body('t', 1, 10)],
-          ),
-        ],
-      };
+      const root: DomainRoot = projectOf([
+        historyOf([face], faceBodies),
+        historyOf(
+          [neighbour],
+          [body('s', 0, 5), body('x', 1, 0), body('y', 10, 0), body('z', 10, 10), body('t', 1, 10)],
+        ),
+      ]);
       const moved = moveVertexSet(new Set(faceBodies.map((v) => v.id)), verticesAt(root, YEAR), { dLon: 11, dLat: 0 });
       const proposal = createEditProposal(face.id, YEAR, buildSnapshot({ feature: face, vertices: moved }));
       let n = 0;
@@ -3133,10 +3098,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
 
   it('頂点を隣の頂点の真上へ動かすと、長さ 0 の辺で断る', () => {
     const face = leafOf('面', ['a', 'b', 'c', 'd']);
-    const root: DomainRoot = {
-      ...emptyProject(),
-      histories: [historyOf([face], [body('a', 0, 0), body('b', 10, 0), body('c', 10, 10), body('d', 0, 10)])],
-    };
+    const root: DomainRoot = projectOf([historyOf([face], [body('a', 0, 0), body('b', 10, 0), body('c', 10, 10), body('d', 0, 10)])]);
     const dragged = withVertexCoordinate(body('b', 10, 0), { lon: 10, lat: 10 });
     const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
       createEditProposal(face.id, YEAR, buildSnapshot({ feature: face, vertices: [dragged] })),
@@ -3156,7 +3118,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
     const vertices = lons.map((lon, i) => body(`line-${i}`, lon, 0));
     const line = createLineFeature(asFeatureId('line'), createBasicAttributes(name, 0, 9999), color,
       vertices.map((v) => v.id));
-    const root = { ...emptyProject(), histories: [historyOf([line], vertices)] };
+    const root = projectOf([historyOf([line], vertices)]);
     const moving = vertices[movedIndex]!;
     const dragged = withVertexCoordinate(moving, { lon: to, lat: 0 });
     const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
@@ -3184,7 +3146,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
     );
     const west = line('west', repeated ? [a, a, b, d] : [a, b, d]);
     const north = line('north', [c, e]);
-    const root = { ...emptyProject(), histories: [historyOf([west], [a, b, d]), historyOf([north], [c, e])] };
+    const root = projectOf([historyOf([west], [a, b, d]), historyOf([north], [c, e])]);
     expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
     const snapshot: FeatureSnapshot = {
       feature: west, vertices: [withVertexCoordinate(a, { lon: 0, lat: 0.01 })],
@@ -3216,7 +3178,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
     const line = createLineFeature(
       asFeatureId('line'), createBasicAttributes('線', 0, 9999), color, ['a', 'a', 'b', 'd'].map(asVertexId),
     );
-    const root = { ...emptyProject(), histories: [historyOf([line], vertices)] };
+    const root = projectOf([historyOf([line], vertices)]);
     const snapshot: FeatureSnapshot = {
       feature: line,
       vertices: moved.map((id) => body(`${id}-moved`, bodies.get(id)![0] + dLon, bodies.get(id)![1] + dLat)),
@@ -3230,10 +3192,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
 
   it('もとから交差している面の名前を直すのは止めない', () => {
     const face = leafOf('面', ['a', 'b', 'c', 'd']);
-    const root: DomainRoot = {
-      ...emptyProject(),
-      histories: [historyOf([face], [body('a', 0, 0), body('b', 10, 10), body('c', 10, 0), body('d', 0, 10)])],
-    };
+    const root: DomainRoot = projectOf([historyOf([face], [body('a', 0, 0), body('b', 10, 10), body('c', 10, 0), body('d', 0, 10)])]);
     const renamed = { ...face, attributes: createBasicAttributes('新しい名前', 0, 9999) };
     const result = createLiveEditBinding(access(root)).startProcess(
       createEditProposal(face.id, YEAR, buildSnapshot({ feature: renamed, vertices: [] })),
@@ -3245,7 +3204,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
 describe('確定の手続きの入口の関門（読み込みの間。B120）', () => {
   it('関門が理由を返す間は、どの束ねも手続きへ入らず断り、外せば通る', () => {
     const { feature, vertices } = squareLeaf('face', 'v', 0, 0);
-    const root = emptyProject();
+    const root = projectOf([]);
     const access = {
       getRoot: () => root,
       nextVertexId: () => asVertexId('unused-v'),
@@ -3283,7 +3242,7 @@ describe('ドラッグ中の拘束は予告で、確定の守りは重なりの�
     // A は (0,0)-(2,2)、T は (4,0)-(6,2)。拘束（neighboursAt）を渡さない = 滑りが何も止めない状態。
     const a = squareLeaf('f-a', 'va', 0, 0);
     const t = squareLeaf('f-t', 'vt', 4, 0);
-    let root: DomainRoot = applyAddProposal(emptyProject(), {
+    let root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: a.feature.id,
       anchorTime: timePointYear(1000),
       snapshot: addSnapshot(a.feature, a.vertices),

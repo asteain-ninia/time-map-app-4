@@ -20,12 +20,10 @@ import { asAnchorId, asFeatureId, asVertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import {
   CAL,
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
   pointFeature,
   singleAnchorHistory,
   squareLeaf,
+  projectOf,
 } from '../../domain/persistence/fixtures';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
@@ -86,16 +84,11 @@ function hierProject(): DomainProject {
   const va = createVertex(asVertexId('ln-a'), createCoordinate(-30, -30));
   const vb = createVertex(asVertexId('ln-b'), createCoordinate(-25, -25));
   const ln = createLineFeature(LN, createBasicAttributes('街道', 0, 1000), COLOR, [va.id, vb.id]);
-  return {
-    histories: [
-      aggHistory,
-      singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0),
-      singleAnchorHistory('ln-1', [ln], createVertexStore([va, vb]), 0),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    aggHistory,
+    singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0),
+    singleAnchorHistory('ln-1', [ln], createVertexStore([va, vb]), 0),
+  ]);
 }
 
 function resolutionAt(control: DisplayControlInput): DisplayResolution {

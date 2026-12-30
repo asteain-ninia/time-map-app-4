@@ -1,7 +1,6 @@
 // B703: 壊れた由来の表を開いても、表示だけをまとめる。番号の異なる同名の地物はまとめない。
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { ORIGIN_KIND, originEventsOf, type FeatureOrigin, type OriginKind } from '../domain/feature-origin';
 import { asFeatureId as f } from '../domain/ids';
@@ -13,20 +12,14 @@ import { loadTmapBytes } from '../shell/io/load';
 
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { box, hist } from './merge/fixtures-merge-result-series';
 import { originText } from './property/origin-text';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const CAL = getCalendar('gregorian');
 const source = (id: string, name = '控え') => ({ id: f(id), name });
@@ -97,7 +90,7 @@ describe('B703: 由来を表示するときだけ番号でまとめる', () => {
     const loaded = loadTmapBytes('/tmp/b703.gimoza', buildTmap({ manifest, baseMapImage: new Uint8Array() }));
     if (!loaded.ok) throw new Error(loaded.reason);
     expect(loaded.manifest).toEqual(manifest);
-    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, p);
+    const app = await mountApp(latestStore, p);
     // mountApp の初回の開く操作は通常のIPCの形を使う。もう一度、実ZIPから読んだ記録を渡す。
     app.api.next = async () => loaded;
     await app.key('o', { ctrlKey: true, code: 'KeyO' });

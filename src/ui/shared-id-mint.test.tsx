@@ -7,24 +7,13 @@ import { describe, expect, it } from 'vitest';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 
 import { createSharedIdMint } from './tool-bootstraps';
-import {
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  DEFAULT_BASEMAP,
-  singleAnchorHistory,
-  squareLeaf,
-} from '../domain/persistence/fixtures';
+import { singleAnchorHistory, squareLeaf, projectOf } from '../domain/persistence/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 import { createVertexStore } from '../domain/vertex';
 
 function projectWithOneLeaf(): DomainProject {
   const leaf = squareLeaf('seed', '種国', 0, 0);
-  return {
-    histories: [singleAnchorHistory('seed', [leaf.feature], createVertexStore(leaf.vertices))],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([singleAnchorHistory('seed', [leaf.feature], createVertexStore(leaf.vertices))]);
 }
 
 describe('createSharedIdMint (finding 3: single generator + reservation set)', () => {
@@ -89,15 +78,10 @@ describe('createSharedIdMint (finding 3: single generator + reservation set)', (
     // Simulate a commit: a brand-new root object (different identity) that now
     // also contains a second leaf, so its ids must be respected too.
     const second = squareLeaf('seed2', '種国2', 10, 10);
-    current = {
-      histories: [
-        ...projectWithOneLeaf().histories,
-        singleAnchorHistory('seed2', [second.feature], createVertexStore(second.vertices)),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    current = projectOf([
+      ...projectWithOneLeaf().histories,
+      singleAnchorHistory('seed2', [second.feature], createVertexStore(second.vertices)),
+    ]);
     const existingAfterCommit = collectRawIds(current);
     const batchB = [mint('v'), mint('f'), mint('r')];
     // None of batch B may collide with the now-larger project…

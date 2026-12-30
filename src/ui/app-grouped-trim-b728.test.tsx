@@ -1,9 +1,8 @@
 // B728: App で一周する面を足し、12 個の普通の面を保持する。確定、取り消し・やり直し、実 ZIP の往復を比べる。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { withAutoColorEnabled } from '../domain/attributes';
-import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
+import { checkConsistency, serialize } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import * as grouped from '../domain/world-ring/grouped-subtraction';
@@ -12,27 +11,17 @@ import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
 import type { SaveRequest, SaveResponse } from '../shell/ipc/contract';
 import { mountApp } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { hist, project } from './fixtures-vanish-shape';
 import { box, face, landAt } from './fixtures-world-circling';
 import { featuresAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  captured.stores.length = 0;
 });
 
 it.each([1, -1])('12面を残した一周の面の確定、極の側 %s', async (sign) => {
@@ -60,7 +49,7 @@ it.each([1, -1])('12面を残した一周の面の確定、極の側 %s', async 
   });
 
   const app = await mountApp(
-    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+    latestStore,
     initial,
     ({ api }) => {
       const save = async (request: SaveRequest): Promise<SaveResponse> => {

@@ -8,7 +8,7 @@ import { asRingId } from '../../domain/ids';
 import { createShape, createHoleRing, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
-import { lineFeature, CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { lineFeature, CAL, projectOf } from '../../domain/persistence/fixtures';
 import { applyRepairWithReport, checkConsistency, INCONSISTENCY, REPAIR_OPTION, type DomainProject } from '../../domain/persistence/index';
 import { applyChosenRepairs, buildRepairRows, defaultRepairChoices, REPAIR_OUTCOME, stillDetected } from './repair-flow';
 
@@ -23,11 +23,11 @@ const history = (owner: string, name: string, feature: Feature, vertices: readon
 
 describe('B444: 再検査で残る不整合の中身', () => {
   it('孤立した系列の写しが消えても同じ共有頂点の座標の食い違いが残れば直す', () => {
-    const raw: DomainProject = { histories: [
+    const raw: DomainProject = projectOf([
       history('a','a-own',a.feature,a.vertices),
       history('orphan','a-copy',a.feature,a.vertices),
       history('b','b-own',lineB,bBodies),
-    ], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
+    ]);
     const report=checkConsistency(raw,CAL);
     const orphan=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.OrphanHistory)!;
     const row=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.VertexCoordinateDivergence)!;
@@ -45,11 +45,11 @@ describe('B444: 再検査で残る不整合の中身', () => {
   });
 
   it('消えた写し側だけが違い、本物の共有頂点が一致する時は追加の修復をしない', () => {
-    const raw: DomainProject = { histories:[
+    const raw: DomainProject = projectOf([
       history('a','a-own',a.feature,a.vertices),
       history('orphan','a-copy',a.feature,[createVertex(shared,{lon:1,lat:0}),a.vertices[1]!]),
       history('b','b-own',lineB,[a.vertices[0]!,b.vertices[1]!]),
-    ],settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
+    ]);
     const report=checkConsistency(raw,CAL);
     expect(report.inconsistencies.some(i=>i.kind===INCONSISTENCY.VertexCoordinateDivergence)).toBe(true);
     const rows=buildRepairRows(report,{project:raw,calendar:CAL});
@@ -63,11 +63,11 @@ describe('B444: 再検査で残る不整合の中身', () => {
 
   it('欠けた頂点の記述の並びが変わっても同じ地物の欠けが残る行は飛ばさない', () => {
     const firstMissing = a.vertices[0]!.id, secondMissing=a.vertices[1]!.id;
-    const raw: DomainProject = { histories:[
+    const raw: DomainProject = projectOf([
       history('orphan','copy',a.feature,[]),
       history('a','own',a.feature,[]),
       history('b','independent',b.feature,b.vertices),
-    ], settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
+    ]);
     const report=checkConsistency(raw,CAL);
     const orphan=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.OrphanHistory)!;
     const missing=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.MissingVertexReference)!;
@@ -82,10 +82,10 @@ describe('B444: 再検査で残る不整合の中身', () => {
   });
 
   it('欠けがすべて別の頂点の問題に置き換わった行は勝手に除外せず聞き直す', () => {
-    const raw: DomainProject = { histories:[
+    const raw: DomainProject = projectOf([
       history('orphan','copy',a.feature,[a.vertices[0]!]),
       history('a','own',a.feature,[a.vertices[0]!]),
-    ], settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
+    ]);
     const report=checkConsistency(raw,CAL);
     const orphan=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.OrphanHistory)!;
     const missing=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.MissingVertexReference)!;
@@ -108,9 +108,9 @@ describe('B444: 再検査で残る不整合の中身', () => {
     const hole=createHoleRing(asRingId('hole'),another.vertices.map(v=>v.id),asRingId('not-there'));
     const leaf=withLeafShape(outer.feature,createShape([ring,nested,hole]));
     const vertices=[...outer.vertices,...inner.vertices,...another.vertices];
-    const raw:DomainProject={histories:[
+    const raw:DomainProject=projectOf([
       history('orphan','copy',leaf,vertices),history('L','own',leaf,vertices),
-    ],settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS};
+    ]);
     const report=checkConsistency(raw,CAL);
     const orphan=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.OrphanHistory)!;
     const invalid=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.RingHierarchyInvalid)!;
@@ -136,8 +136,7 @@ describe('B444: 再検査で残る不整合の中身', () => {
         createTerritoryRing(asRingId('two'),second.vertices.map(v=>v.id))];
     const leaf=withLeafShape(outer.feature,createShape(rings));
     const vertices=[...outer.vertices,...first.vertices,...second.vertices];
-    const raw:DomainProject={histories:[history('orphan','copy',leaf,vertices),history('L','own',leaf,vertices)],
-      settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS};
+    const raw:DomainProject=projectOf([history('orphan','copy',leaf,vertices),history('L','own',leaf,vertices)]);
     const report=checkConsistency(raw,CAL);
     const orphan=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.OrphanHistory)!;
     const invalid=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.RingHierarchyInvalid)!;
@@ -155,9 +154,9 @@ describe('B444: 再検査で残る不整合の中身', () => {
   it('重複した歴史の行は置き場・年ごとの行より先に修復し、再照合に届かない', () => {
     const mixed = {featureId:fid('a'),series:{entries:[{start,end:null,
       anchor:anchorOf('mixed',[a.feature,b.feature],[...a.vertices,...b.vertices])}]}};
-    const raw:DomainProject={histories:[mixed,
+    const raw:DomainProject=projectOf([mixed,
       history('a','duplicate',a.feature,a.vertices),history('b','own',b.feature,b.vertices),
-      history('orphan','copy',a.feature,a.vertices)],settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS};
+      history('orphan','copy',a.feature,a.vertices)]);
     const report=checkConsistency(raw,CAL);
     const rows=buildRepairRows(report,{project:raw,calendar:CAL});
     const kinds=rows.map(r=>r.inconsistency.kind);
@@ -191,11 +190,11 @@ describe('B444: 再検査で残る不整合の中身', () => {
   it('孤立した写し由来の頂点の食い違いが解けたら、別の頂点の食い違いで代用しない', () => {
     const second=a.vertices[1]!.id;
     const lineBoth={...b.feature,vertexIds:[shared,second]};
-    const raw:DomainProject={histories:[
+    const raw:DomainProject=projectOf([
       history('a','own',a.feature,a.vertices),
       history('orphan','copy',a.feature,[createVertex(shared,{lon:1,lat:0}),a.vertices[1]!]),
       history('b','own',lineBoth,[a.vertices[0]!,createVertex(second,{lon:12,lat:1})]),
-    ],settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS};
+    ]);
     const report=checkConsistency(raw,CAL);
     const orphan=report.inconsistencies.find(i=>i.kind===INCONSISTENCY.OrphanHistory)!;
     const divergences=report.inconsistencies.filter(i=>i.kind===INCONSISTENCY.VertexCoordinateDivergence);
@@ -214,11 +213,11 @@ describe('B444: 再検査で残る不整合の中身', () => {
   });
 
   it('孤立した写し側だけが欠け、本物に欠けがないなら本物を除外しない', () => {
-    const raw: DomainProject={ histories:[
+    const raw: DomainProject=projectOf([
       history('orphan','bad-copy',a.feature,[]),
       history('a','own',a.feature,a.vertices),
       history('b','independent',b.feature,b.vertices),
-    ], settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
+    ]);
     const report=checkConsistency(raw,CAL);
     const rows=buildRepairRows(report,{project:raw,calendar:CAL});
     const result=applyChosenRepairs(raw,rows,defaultRepairChoices(rows),CAL);

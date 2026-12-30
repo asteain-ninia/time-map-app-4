@@ -3,31 +3,21 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import type { Feature } from '../domain/feature';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, projectOf } from '../domain/persistence/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
 import { timePointYear } from '../domain/time/time-point';
 
 import { readRailObservation } from './e2e/rail-observation';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -45,24 +35,19 @@ function world(cut: boolean): DomainProject {
     start: timePointYear(year),
     end: end === null ? null : timePointYear(end),
   });
-  return {
-    histories: [
-      { featureId: fid('P'), series: { entries: [
-        rec('P', 1000, withName(aggregate('P'), '国P'), [], 1700), rec('P', 1900, withName(aggregate('P'), '国P'), []),
-      ] } },
-      { featureId: fid('H'), series: { entries: [rec('H', 1000, withName(h.feature, '州H'), h.vertices)] } },
-      { featureId: fid('D'), series: { entries: [
-        rec('D', 1000, direct, d.vertices), ...(cut ? [rec('D', 1850, direct, d.vertices)] : []),
-      ] } },
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    { featureId: fid('P'), series: { entries: [
+      rec('P', 1000, withName(aggregate('P'), '国P'), [], 1700), rec('P', 1900, withName(aggregate('P'), '国P'), []),
+    ] } },
+    { featureId: fid('H'), series: { entries: [rec('H', 1000, withName(h.feature, '州H'), h.vertices)] } },
+    { featureId: fid('D'), series: { entries: [
+      rec('D', 1000, direct, d.vertices), ...(cut ? [rec('D', 1850, direct, d.vertices)] : []),
+    ] } },
+  ]);
 }
 
 async function open(cut: boolean): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world(cut));
+  const app = await mountApp(latestStore, world(cut));
   expect(app.has('repair-dialog')).toBe(false);
   await app.moveTo(1850);
   await app.click('mode-view');

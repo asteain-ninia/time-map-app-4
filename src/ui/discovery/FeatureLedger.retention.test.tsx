@@ -24,17 +24,12 @@ vi.mock('./ledger', async (importActual) => {
 });
 
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
 import { EDIT_MODE } from '../state/session';
 import { createSessionStore } from '../state/store';
 import { FeatureLedger } from './FeatureLedger';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
-const EMPTY: DomainRoot = {
-  histories: [],
-  settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
-};
+const EMPTY: DomainRoot = project([]);
 
 async function collectGarbage(): Promise<void> {
   setFlagsFromString('--expose-gc');

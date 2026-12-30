@@ -32,9 +32,9 @@ import type { Vertex } from '../domain/vertex';
 import { createLiveAffiliationBinding } from './consistency-binding';
 import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 import { featuresAt, verticesAt } from './live-lookup';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -55,12 +55,7 @@ function hist(id: string, year: number, features: readonly Feature[], vertices: 
 function material(): DomainRoot {
   const b = leafTile('B', 0, 0, 20, 10);
   const a = leafTile('A', 20, 0, 10, 10, undefined, [b]);
-  const root: DomainRoot = {
-    histories: [hist('B', 0, [b.feature], b.vertices), hist('A', 0, [a.feature], a.vertices)],
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  const root: DomainRoot = project([hist('B', 0, [b.feature], b.vertices), hist('A', 0, [a.feature], a.vertices)]);
   const t = Y(2500);
   const built = buildAffiliationProposalForTargets(featuresAt(root, t), [fid('A')], parentExisting(fid('B')), {
     idState: createIdGeneratorState(0, 0),

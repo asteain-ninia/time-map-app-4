@@ -3,7 +3,6 @@
 
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
@@ -14,20 +13,11 @@ import type { DomainProject } from '../domain/persistence/index';
 import { createVertex } from '../domain/vertex';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -50,7 +40,7 @@ function lineHistory(id: string, name: string, coords: readonly (readonly [numbe
 async function mount(): Promise<AppBench> {
   Element.prototype.scrollIntoView = () => {};
   const west = leafTile('w', 150, 0, 10, 10);
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [
       history('w', [{ year: 1000, features: [withName(west.feature, '西の面')], vertices: west.vertices }]),

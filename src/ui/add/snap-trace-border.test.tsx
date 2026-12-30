@@ -34,12 +34,12 @@ import type { Camera, Viewport } from '../../render';
 import { createLiveAddBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { DEFAULT_FILTER_STATE } from '../discovery/index';
+import { project as projectOf } from '../fixtures-project';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 
 import { createAddSnapPorts, type AddSnapContext } from './snap-ports';
 import { ADD_STRINGS, ADD_TEXT } from './strings';
 import { ADD_PHASE, useAddTool } from './useAddTool';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -122,12 +122,7 @@ function history(f: { feature: Feature; vertices: readonly Vertex[] }): FeatureH
 }
 
 function project(...faces: { feature: Feature; vertices: readonly Vertex[] }[]): DomainRoot {
-  return {
-    histories: faces.map(history),
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf(faces.map(history));
 }
 
 // 中心 (15.7, 48.9)・200 px/度。許容 12px は 0.06 度で、南の境の頂点どうし（0.36 度以上）は混ざらない。

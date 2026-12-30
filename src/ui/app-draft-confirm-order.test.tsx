@@ -4,7 +4,6 @@
 // 替えるのは店の控えだけ）。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { createCoordinate } from '../domain/coordinate';
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -12,20 +11,14 @@ import { asFeatureId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
 import { COMMAND_ID } from './shell/commands';
 import { DRAFT_DISCARD_STRINGS } from './shell/strings';
-import type { SessionStore } from './state/store';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -36,7 +29,7 @@ const TYPED = '編集中';
 let requestClose: (() => Promise<boolean>) | undefined;
 
 async function mount(project: DomainProject): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project, (bench) => {
+  const app = await mountApp(latestStore, project, (bench) => {
     Object.assign(bench.api, { onCloseRequest: (run: () => Promise<boolean>) => {
       requestClose = run;
       return () => {};

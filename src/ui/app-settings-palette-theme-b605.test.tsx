@@ -1,26 +1,19 @@
 // B892: 使用パレット・既定テーマの欄を除き、カスタムの基準色は従来どおり扱う（旧 B605 の検査を置き換える）。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import type { DomainProject } from '../domain/persistence';
 import type { SaveRequest } from '../shell/ipc/contract';
 import { buildTmap } from '../shell/io/tmap';
 import { loadTmapBytes } from '../shell/io/load';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { PROJECT_FIELD_STRINGS } from './settings/strings';
-import type { SessionStore } from './state/store';
 
-const captured=vi.hoisted(()=>({stores:[] as unknown[]}));
-vi.mock('./state/store',async(importActual)=>{
-  const actual=await importActual<typeof import('./state/store')>();
-  return {...actual,createSessionStore:(options:never)=>{
-    const store:unknown=actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  }};
-});
-afterEach(()=>{cleanup();vi.restoreAllMocks();captured.stores.length=0;});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
 function project(colors:readonly string[]):DomainProject {
   const p=buildEmptyProject();
@@ -28,7 +21,7 @@ function project(colors:readonly string[]):DomainProject {
 }
 async function boot(colors:readonly string[]=BASE) {
   const saved:SaveRequest[]=[];
-  const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,project(colors),bench=>{
+  const app=await mountApp(latestStore,project(colors),bench=>{
     const save=async(req:SaveRequest)=>{saved.push(req);return {ok:true as const,path:'/tmp/bench.gimoza'};};
     Object.assign(bench.api,{save,saveAs:save});
   });

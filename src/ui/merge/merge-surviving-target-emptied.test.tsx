@@ -25,7 +25,7 @@ import { propertyInherit } from '../../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { PARSE_OUTCOME, parseManifest } from '../../domain/persistence/boundary';
 import { checkConsistency, neverExistingRecords } from '../../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, projectOf } from '../../domain/persistence/fixtures';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { manifestToProject, projectsEqual, serialize } from '../../domain/persistence/serialize';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
@@ -122,16 +122,11 @@ type DirectDomainFate = '終わったことにする' | '最上位へ移動' | '
 function world(fate: DirectDomainFate): { readonly root: DomainRoot; readonly xId: FeatureId } {
   const t = leafTile('T', 0, 0, 8, 8);
   const a = leafTile('a', 8, 0, 8, 8, 'R', [t]);
-  let root: DomainRoot = {
-    histories: [
-      history('T', [{ year: 0, features: [t.feature], vertices: t.vertices }]),
-      history('a', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
-      history('R', [{ year: 0, features: [aggregate('R')], vertices: [] }]),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  let root: DomainRoot = projectOf([
+    history('T', [{ year: 0, features: [t.feature], vertices: t.vertices }]),
+    history('a', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
+    history('R', [{ year: 0, features: [aggregate('R')], vertices: [] }]),
+  ]);
   root = reparent(root, 2000, fid('R'), parentExisting(fid('T')));
   root = reparent(root, 2500, fid('T'), parentCreate({ name: 'X' }, parentNone));
   const xId = featuresAt(root, Y(2500)).find((f) => f.attributes.name === 'X')?.id;
@@ -179,20 +174,15 @@ describe('混在の合体（結合）で続く結ぶ対象が、後の年に、�
     const s = leafTile('s', 0, 8, 8, 8, 'N', [t]);
     const a = leafTile('a', 8, 0, 8, 8, 'R', [t]);
     const m = leafTile('m', 16, 0, 8, 8, 'M', [a]);
-    let root: DomainRoot = {
-      histories: [
-        history('T', [{ year: 0, features: [t.feature], vertices: t.vertices }]),
-        history('s', [{ year: 0, features: [s.feature], vertices: s.vertices }]),
-        history('a', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
-        history('m', [{ year: 0, features: [m.feature], vertices: m.vertices }]),
-        history('N', [{ year: 0, features: [aggregate('N')], vertices: [] }]),
-        history('R', [{ year: 0, features: [aggregate('R')], vertices: [] }]),
-        history('M', [{ year: 0, features: [aggregate('M')], vertices: [] }]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    let root: DomainRoot = projectOf([
+      history('T', [{ year: 0, features: [t.feature], vertices: t.vertices }]),
+      history('s', [{ year: 0, features: [s.feature], vertices: s.vertices }]),
+      history('a', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
+      history('m', [{ year: 0, features: [m.feature], vertices: m.vertices }]),
+      history('N', [{ year: 0, features: [aggregate('N')], vertices: [] }]),
+      history('R', [{ year: 0, features: [aggregate('R')], vertices: [] }]),
+      history('M', [{ year: 0, features: [aggregate('M')], vertices: [] }]),
+    ]);
     root = reparent(root, 2000, fid('R'), parentExisting(fid('T')));
     const directDomainId = featuresAt(root, Y(2000)).find((f) => isDirectDomainLeaf(f) && f.parentId === fid('T'))?.id;
     if (directDomainId === undefined) throw new Error('見本が組めない');
@@ -222,20 +212,15 @@ describe('結果地物の下へ移る国が、存在しない年の記録を削�
     const r = leafTile('R', 0, 0, 8, 8);
     const t = leafTile('T', 0, 8, 8, 8, undefined, [r]);
     const a = leafTile('a', 8, 0, 8, 8, 'M', [r]);
-    let root: DomainRoot = {
-      histories: [
-        history('R', [{ year: 0, features: [r.feature], vertices: r.vertices }]),
-        history('T', [{ year: 0, features: [t.feature], vertices: t.vertices }]),
-        history('a', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
-        history('M', [
-          { year: 0, features: [aggregate('M')], vertices: [] },
-          { year: 1500, features: [withAttributes(aggregate('M'), withName(aggregate('M').attributes, '新M'))], vertices: [] },
-        ]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    let root: DomainRoot = projectOf([
+      history('R', [{ year: 0, features: [r.feature], vertices: r.vertices }]),
+      history('T', [{ year: 0, features: [t.feature], vertices: t.vertices }]),
+      history('a', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
+      history('M', [
+        { year: 0, features: [aggregate('M')], vertices: [] },
+        { year: 1500, features: [withAttributes(aggregate('M'), withName(aggregate('M').attributes, '新M'))], vertices: [] },
+      ]),
+    ]);
     root = reparent(root, 1200, fid('M'), parentExisting(fid('R')));
     root = reparent(root, 1500, fid('a'), parentNone);
     expectClean(root);

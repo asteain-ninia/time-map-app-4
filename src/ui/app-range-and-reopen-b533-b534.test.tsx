@@ -3,7 +3,6 @@
 // どちらも実際の App を画面の入口から操作して確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { eachInOwnSeries, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence';
@@ -11,18 +10,12 @@ import { getCalendar } from '../domain/time/calendar';
 import type { LoadResponse } from '../shell/ipc/contract';
 import { buildEmptyProject } from './file-ops/save-context';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { RAIL_STRINGS } from './timeline/rail-strings';
-import type { SessionStore } from './state/store';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -53,7 +46,7 @@ function worldB(): DomainProject {
 }
 
 const mount = (): Promise<AppBench> =>
-  mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, worldA());
+  mountApp(latestStore, worldA());
 
 const yearOf = (app: AppBench): number => app.store.getState().currentTime.year;
 const statusOf = (app: AppBench): string => app.text('statusbar-result');

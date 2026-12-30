@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/serialize';
 import { buildEmptyProject } from './file-ops/save-context';
@@ -10,20 +9,11 @@ import { JUMP_MAX_CANDIDATES, jumpCandidates } from './discovery/jump-palette';
 import { LEDGER_ROW_HEIGHT } from './discovery/ledger';
 import { LEDGER_STRINGS } from './discovery/strings';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 const scroll = vi.fn();
 const originalScroll = Element.prototype.scrollIntoView;
 beforeEach(() => { Element.prototype.scrollIntoView = scroll; scroll.mockClear(); });
@@ -32,8 +22,6 @@ afterEach(() => {
   Element.prototype.scrollIntoView = originalScroll;
   vi.restoreAllMocks();
 });
-const latest = (): StoreApi<SessionStore<DomainProject>> =>
-  captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>;
 
 function project(count = 2, commonName?: string): DomainProject {
   return { ...buildEmptyProject(), histories: Array.from({ length: count }, (_, i) => {
@@ -43,7 +31,7 @@ function project(count = 2, commonName?: string): DomainProject {
   }) };
 }
 async function setup(editable: boolean, count = 2): Promise<AppBench> {
-  const app = await mountApp(latest, project(count));
+  const app = await mountApp(latestStore, project(count));
   await app.moveTo(1100);
   if (editable) await app.click('mode-view');
   await app.click('sidebar-tab-list');
@@ -85,7 +73,7 @@ describe('B523: 一覧の中のボタンはEnterで押せる', () => {
 
 describe('B1109: 地物一覧の両端にキーボードで移動する', () => {
   it('選択した末尾の行が絞り込みで窓から外れても End でもう一度表示できる', async () => {
-    const app = await mountApp(latest, project(24, '港'));
+    const app = await mountApp(latestStore, project(24, '港'));
     await app.moveTo(1100);
     const list = screen.getByTestId('ledger-scroller');
     Object.defineProperty(list, 'clientHeight', { value: 4 * LEDGER_ROW_HEIGHT });
@@ -158,7 +146,7 @@ describe('B525: コマンドの検索結果の並び', () => {
 
 describe('B1105: 地物の検索でも矢印キーで選んだ候補までスクロールする', () => {
   it('同名の地物から「ほかに」へ進み、1 行戻って選ぶ', async () => {
-    const app = await mountApp(latest, project(15, '港'));
+    const app = await mountApp(latestStore, project(15, '港'));
     await app.moveTo(1100);
     const input = await palette(app, '港');
     const items = screen.getAllByTestId(/^jump-palette-item-/);

@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'vitest';
 
 import { resolveAt } from '../../domain/anchor-series';
 import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixtures';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, projectOf } from '../../domain/persistence/fixtures';
 import { checkConsistency, INCONSISTENCY, REPAIR_OPTION, serialize, type DomainProject } from '../../domain/persistence/index';
 import { timePointYear } from '../../domain/time/time-point';
 
@@ -26,22 +26,17 @@ it.each([REPAIR_OPTION.DropTopologyFeature, REPAIR_OPTION.DetachToTopLevel])(
     const childBefore = leafTile('child', 0, 0, 5, 5, 'parent');
     const childAfter = leafTile('child', 0, 0, 5, 5, 'missing');
     const sibling = leafTile('sibling', 15, 0, 5, 5, 'parent');
-    const project: DomainProject = {
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      histories: [
-        history('child', [
-          { year: 1000, end: 1500, features: [childBefore.feature], vertices: childBefore.vertices },
-          { year: 1500, features: [childAfter.feature], vertices: childAfter.vertices },
-        ]),
-        history('sibling', [{ year: 1000, features: [sibling.feature], vertices: sibling.vertices }]),
-        history('parent', [
-          { year: 1000, end: 1500, features: [aggregate('parent')], vertices: [] },
-          { year: 1500, features: [aggregate('parent')], vertices: [] },
-        ]),
-      ],
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const project: DomainProject = projectOf([
+      history('child', [
+        { year: 1000, end: 1500, features: [childBefore.feature], vertices: childBefore.vertices },
+        { year: 1500, features: [childAfter.feature], vertices: childAfter.vertices },
+      ]),
+      history('sibling', [{ year: 1000, features: [sibling.feature], vertices: sibling.vertices }]),
+      history('parent', [
+        { year: 1000, end: 1500, features: [aggregate('parent')], vertices: [] },
+        { year: 1500, features: [aggregate('parent')], vertices: [] },
+      ]),
+    ]);
     const before = serialize(project);
     const report = checkConsistency(project, CAL);
     expect(report.inconsistencies).toHaveLength(1);
@@ -79,15 +74,10 @@ it.each([REPAIR_OPTION.DropTopologyFeature, REPAIR_OPTION.DetachToTopLevel])(
 
 it('1500年に頂点が欠けた地物を除外すると、正常な過去の記録も読み込まれない', () => {
   const tile = leafTile('area', 0, 0, 5, 5);
-  const project: DomainProject = {
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    histories: [history('area', [
-      { year: 1000, end: 1500, features: [tile.feature], vertices: tile.vertices },
-      { year: 1500, features: [tile.feature], vertices: tile.vertices.slice(1) },
-    ])],
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  const project: DomainProject = projectOf([history('area', [
+    { year: 1000, end: 1500, features: [tile.feature], vertices: tile.vertices },
+    { year: 1500, features: [tile.feature], vertices: tile.vertices.slice(1) },
+  ])]);
   const before = serialize(project);
   const report = checkConsistency(project, CAL);
   expect(report.inconsistencies).toHaveLength(1);

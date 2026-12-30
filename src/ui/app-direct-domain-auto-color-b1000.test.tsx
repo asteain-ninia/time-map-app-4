@@ -5,7 +5,6 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { createColorInfo } from '../domain/attributes';
 import { deriveSelectedColor } from '../domain/coloring/color-math';
@@ -14,21 +13,12 @@ import type { Feature } from '../domain/feature';
 import type { DomainProject } from '../domain/persistence/index';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { STYLE_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -72,7 +62,7 @@ function world(country: readonly Row[], domain: readonly Row[], marks: { readonl
 }
 
 async function editing(project: DomainProject, id: string, year: number): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(latestStore, project);
   await app.moveTo(year);
   await app.click('mode-view');
   act(() => app.store.getState().setActiveFeature(fid(id)));

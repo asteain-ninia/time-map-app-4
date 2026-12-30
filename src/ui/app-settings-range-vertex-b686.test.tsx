@@ -2,35 +2,23 @@
 // 設定の［保存］・元に戻す・やり直しのどれでも確かめる。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
 import { asFeatureId, type VertexId } from '../domain/ids';
-import type { DomainProject } from '../domain/persistence';
 import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { PROJECT_FIELD_STRINGS } from './settings/strings';
 import { COMMAND_ID } from './shell/commands';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  captured.stores.length = 0;
 });
 
 const A = asFeatureId('a');
@@ -44,7 +32,7 @@ async function mountUnshared(): Promise<{ app: AppBench; before: VertexId; after
   Element.prototype.scrollIntoView = () => {};
   const a = leafTile('a', -20, -12, 20, 24);
   const b = leafTile('b', 0, -12, 20, 24, undefined, [a]);
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [a, b].map((tile) =>
       history(String(tile.feature.id), [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])),

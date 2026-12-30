@@ -11,23 +11,15 @@ import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { ADD_STRINGS } from './add/strings';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
 import { SENTENCE_END } from './shell/strings';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      harness.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -48,7 +40,7 @@ async function start(tool?: string): Promise<AppBench> {
     ...buildEmptyProject(),
     histories: [history('a', [entry('a', 0, 'エー')]), history('b', [entry('b', 60, 'ビー')])],
   };
-  const app = await mountApp(() => harness.stores.at(-1) as never, project);
+  const app = await mountApp(latestStore, project);
   await app.moveTo(YEAR);
   await app.click('mode-view');
   if (tool !== undefined) await app.click(tool);

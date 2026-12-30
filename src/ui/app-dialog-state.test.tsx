@@ -4,7 +4,6 @@
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { MSG_INTERNAL_ERROR } from '../domain/consistency/index';
@@ -25,6 +24,7 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS, UNSAVED_STRINGS } from './file-ops/strings';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { settleOutsideAct } from './fixtures-raw-input';
+import { latestStore } from './fixtures-store-capture';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 import { RING_BREAK_PHRASE_TEXT } from './strings';
 import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
@@ -41,24 +41,15 @@ import { TOOL_ID } from './shell/tools';
 import { StatusMessageStore } from './shell/status-message';
 import { SURVEY_STRINGS } from './survey/strings';
 import { EDIT_MODE } from './state/session';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE } from './state/store';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 import { formatTimePoint } from './timeline/time-display';
 import { childIdsIn } from '../domain/hierarchy/fixtures-existence';
 import { recordedSliceAt } from '../domain/hierarchy/existence';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -67,7 +58,7 @@ afterEach(() => {
 
 const CAL = getCalendar('gregorian');
 const mount = (project: DomainProject): Promise<AppBench> =>
-  mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  mountApp(latestStore, project);
 
 /**
  * 隣り合う エー（1200 年に「エー改」へ改名）・ビー、1100〜1400 年だけの ジー、ずっと離れた シー（1500 年まで）、
@@ -1823,7 +1814,7 @@ describe('B266: 一緒に居なくなる国がほかの年に存在するかで�
     };
     const saved: ReturnType<typeof serialize>[] = [];
     const app = await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root,
+      latestStore, root,
       ({ api }) => {
         Object.assign(api, { save: async ({ manifest }: Parameters<typeof api.save>[0]) => {
           saved.push(manifest);
@@ -1943,7 +1934,7 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
       ...(mode==='empty-prefix'||mode==='ownerless-prefix'?[]:[history('s',[{year:mode==='earlier'?1000:1300,...(mode === 'earlier' ? { end: 1100 } : {}),features:[s.feature],vertices:s.vertices}])]),
     ]};
     const saved: ReturnType<typeof serialize>[]=[];
-    const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,fixture,({ api })=>{
+    const app=await mountApp(latestStore,fixture,({ api })=>{
       const capture=async ({manifest}: Parameters<typeof api.save>[0])=>{
         saved.push(manifest);
         return {ok:true,path:'/tmp/bench.gimoza'} as const;
@@ -2431,9 +2422,7 @@ describe('対象を選んだまま年を動かした道具', () => {
 describe('B35: 文書の入れ替えと分断線', () => {
   type AppBenchApi = AppBench['api'];
   async function draw(configure?: (api: AppBenchApi) => void): Promise<AppBench> {
-    const app = await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, quietWorld(), configure,
-    );
+    const app = await mountApp(latestStore, quietWorld(), configure);
     await startEditing(app, 1150, 'b');
     await app.click('tool-edit.knife');
     await app.tap('knife-input-layer', 14, 11);
@@ -2583,11 +2572,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     '一覧の F2 の打ちかけも入れ替え前の確認に入り、キャンセルで残る: %s',
     async (route) => {
       let backup: ReturnType<typeof setupBackup> | undefined;
-      const app = await mountApp(
-        () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
-        quietWorld(),
-        (api) => { backup = setupBackup(api); },
-      );
+      const app = await mountApp(latestStore, quietWorld(), (api) => { backup = setupBackup(api); });
       await startEditing(app, 1150, 'b');
       const before = app.store.getState().domain;
       act(() => { fireEvent.doubleClick(screen.getByTestId('feature-list-item-b')); });
@@ -2921,7 +2906,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
       list.mockImplementationOnce(() => new Promise((resolve) => { release = () => { void response().then(resolve); }; }));
     };
     const app = change === 'project-setting' || change === 'knife-field' ? await draw(configure) : await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, quietWorld(), configure,
+      latestStore, quietWorld(), configure,
     );
     if (change !== 'project-setting') {
       if (change === 'knife-field') {
@@ -4257,7 +4242,7 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     };
     const capturedManifests: ReturnType<typeof serialize>[] = [];
     const app = await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+      latestStore,
       state,
       (bench) => {
         const capture = async ({ manifest }: Parameters<typeof bench.api.save>[0]) => {
@@ -4406,7 +4391,7 @@ describe('B374 audit nested effective existence', () => {
       history('w',[{year:900,features:[w.feature],vertices:w.vertices}]),
     ]};
     const saved: ReturnType<typeof serialize>[] = [];
-    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, fixture, ({api}) => {
+    const app = await mountApp(latestStore, fixture, ({api}) => {
       const capture = async ({manifest}: Parameters<typeof api.save>[0]) => {
         saved.push(manifest);
         return {ok:true,path:'/tmp/bench.gimoza'} as const;
@@ -4516,7 +4501,7 @@ describe('B322: 競合解決後の存続期間の編集', () => {
     ] };
     const saved: ReturnType<typeof serialize>[] = [];
     const app = await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+      latestStore,
       fixture,
       ({ api }) => {
         const capture: typeof api.save = async ({ manifest }) => {

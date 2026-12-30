@@ -39,11 +39,11 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
+import { project as projectOf } from '../fixtures-project';
 import { REPARENT_STRINGS } from '../reparent/strings';
 import { mergeEmptiedNotice } from './merge-emptied-notice';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -64,17 +64,7 @@ function own(id: string, records: ReadonlyArray<readonly [number, Feature, reado
  * 地物も自分の歴史の錨を持つ形。ファイルを開いた後の形。B58）。
  */
 function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories: eachInOwnSeries(histories, calendar),
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf(eachInOwnSeries(histories, calendar));
 }
 
 const x1 = leafTile('X1', 0, 0, 10, 10, 'X');

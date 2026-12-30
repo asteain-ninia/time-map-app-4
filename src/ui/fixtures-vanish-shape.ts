@@ -19,7 +19,6 @@ import { existenceIndexOf, existenceIntervals, existingSliceAt, recordedSliceAt 
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type AnchorId } from '../domain/ids';
 import { checkConsistency, type Inconsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/default-ui-settings';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
 import { manifestToProject, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -35,6 +34,8 @@ import { ANCHOR_INTERVAL_OP, type AnchorIntervalEditIntent } from './property/co
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { buildVertexDeletePlan } from './vertex-delete';
 import { childIdsIn } from '../domain/hierarchy/fixtures-existence';
+
+export { project } from './fixtures-project';
 
 export const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -93,20 +94,6 @@ export function hist(owner: string, entries: readonly EntrySpec[]): FeatureHisto
         ),
       ),
     },
-  };
-}
-
-export function project(histories: readonly FeatureHistory[]): DomainRoot {
-  return {
-    histories,
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

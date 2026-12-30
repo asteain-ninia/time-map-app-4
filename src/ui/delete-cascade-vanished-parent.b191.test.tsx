@@ -26,9 +26,9 @@ import { timePointYear } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
 
 import { createLiveAffiliationBinding, createLiveKnifeBinding } from './consistency-binding';
+import { project } from './fixtures-project';
 import { featuresAt, verticesAt } from './live-lookup';
 import { splitOnScreen } from '../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -44,15 +44,6 @@ function hist(id: string, records: readonly Rec[]): FeatureHistory {
         createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, features, vertices), Y(start), end === null ? null : Y(end)),
       ),
     },
-  };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

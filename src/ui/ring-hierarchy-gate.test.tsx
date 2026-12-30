@@ -31,7 +31,7 @@ import {
   tagRejectionOperation,
   violationKey,
 } from './ring-hierarchy-gate';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { project as projectOf } from './fixtures-project';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -68,33 +68,23 @@ function faceWithTwoHoles(holeAPoint: Pt): { feature: LeafFeature; vertices: Ver
 }
 
 function project(face: { feature: LeafFeature; vertices: Vertex[] }, anchor = 'a-1', year = 1200): DomainProject {
-  return {
-    histories: [
-      {
-        featureId: face.feature.id,
-        series: normalizeSeries(
-          [
-            createAnchorEntry(
-              createAnchor(
-                asAnchorId(anchor),
-                createAnchorSnapshot([face.feature], createVertexStore(face.vertices)),
-              ),
-              timePointYear(year),
+  return projectOf([
+    {
+      featureId: face.feature.id,
+      series: normalizeSeries(
+        [
+          createAnchorEntry(
+            createAnchor(
+              asAnchorId(anchor),
+              createAnchorSnapshot([face.feature], createVertexStore(face.vertices)),
             ),
-          ],
-          calendar,
-        ),
-      },
-    ],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
+            timePointYear(year),
+          ),
+        ],
+        calendar,
+      ),
     },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  ]);
 }
 
 describe('ringHierarchyViolationsIntroduced（G-14）', () => {
@@ -778,12 +768,7 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
           calendar,
         ),
       });
-      return {
-        histories: [history(faceA, aVertices), history(faceB, bVertices)],
-        settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-        baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-        uiSettings: DEFAULT_UI_SETTINGS,
-      };
+      return projectOf([history(faceA, aVertices), history(faceB, bVertices)]);
     };
     // 乙は (10,0)(10.1,0.3)(10.3,0.9) で一直線になる。甲は四角形のまま。
     const found = ringShapeViolationsIntroduced(build([10, 0.1], 'a-1'), build([10, 0], 'a-2'));

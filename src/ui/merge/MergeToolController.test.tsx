@@ -43,6 +43,7 @@ import { createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { featureShapesAt } from '../discovery/marked-shapes';
+import { project as projectOf } from '../fixtures-project';
 import { createSharedIdMint } from '../tool-bootstraps';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 
@@ -61,24 +62,9 @@ import { createAnchorEntry } from '../../domain/anchor-series';
 import { createAggregateFeature } from '../../domain/feature';
 import { asAnchorId } from '../../domain/ids';
 import { createVertexStore } from '../../domain/vertex';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** An axis-aligned [ox,ox+w]×[0,2] leaf + its vertices. */
 function rectLeaf(
@@ -119,7 +105,7 @@ function leafFromCorners(
 function twoAdjacentLeaves(): DomainRoot {
   const a = rectLeaf('leaf-a', 'va', 0, 2); // [0,2]×[0,2]
   const b = rectLeaf('leaf-b', 'vb', 2, 2); // [2,4]×[0,2] — adjacent on x=2
-  let project = applyAddProposal(emptyProject(), {
+  let project = applyAddProposal(projectOf([]), {
     featureId: a.feature.id,
     anchorTime: ANCHOR,
     snapshot: { feature: a.feature, vertices: a.vertices, sharedCandidateIds: new Map() },
@@ -155,7 +141,7 @@ function twoWideLeaves(): DomainRoot {
     [90, 2],
     [0, 2],
   ]);
-  let project = applyAddProposal(emptyProject(), {
+  let project = applyAddProposal(projectOf([]), {
     featureId: a.feature.id,
     anchorTime: ANCHOR,
     snapshot: { feature: a.feature, vertices: a.vertices, sharedCandidateIds: new Map() },
@@ -415,13 +401,10 @@ function twoLeavesOneEnding(): DomainRoot {
       ],
     },
   });
-  return {
-    ...emptyProject(),
-    histories: [
-      historyOf('a', a.feature, a.vertices, null),
-      historyOf('b', b.feature, b.vertices, timePointYear(1100)),
-    ],
-  };
+  return projectOf([
+    historyOf('a', a.feature, a.vertices, null),
+    historyOf('b', b.feature, b.vertices, timePointYear(1100)),
+  ]);
 }
 
 /** 集約地物 agg とその下位 leaf-a（[0,2]²）。[2,4] を押すと集約地物が選ばれる当たり判定と組で使う。 */
@@ -429,25 +412,22 @@ function aggregateWithChild(): DomainRoot {
   const a = rectLeaf('leaf-a', 'va', 0, 2);
   const child: LeafFeature = { ...a.feature, parentId: asFeatureId('agg') };
   const agg = createAggregateFeature(asFeatureId('agg'), createBasicAttributes('agg', 1000, 1000), color);
-  return {
-    ...emptyProject(),
-    histories: [
-      {
-        featureId: agg.id,
-        series: {
-          entries: [
-            createAnchorEntry(
-              createAnchor(asAnchorId('a-agg'), {
-                features: [agg, child],
-                vertices: createVertexStore(a.vertices),
-              }),
-              ANCHOR,
-            ),
-          ],
-        },
+  return projectOf([
+    {
+      featureId: agg.id,
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-agg'), {
+              features: [agg, child],
+              vertices: createVertexStore(a.vertices),
+            }),
+            ANCHOR,
+          ),
+        ],
       },
-    ],
-  };
+    },
+  ]);
 }
 
 const aggregateFeatureAtPoint: FeatureAtPoint = (p) => {
@@ -801,7 +781,7 @@ function threeAdjacentLeaves(): DomainRoot {
     rectLeaf('leaf-b', 'vb', 2, 2),
     rectLeaf('leaf-c', 'vc', 4, 2),
   ];
-  let project = emptyProject();
+  let project = projectOf([]);
   for (const part of parts) {
     project = applyAddProposal(project, {
       featureId: part.feature.id,

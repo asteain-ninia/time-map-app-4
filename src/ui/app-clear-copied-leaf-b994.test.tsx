@@ -1,30 +1,23 @@
 // B994: 実際の右欄で新しい錨に書く属性と終了年の解除を 1 回で保存する。入力がなければ元の不在へ戻す。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { createColorInfo } from '../domain/attributes';
 import { DEFAULT_BASE_COLORS } from '../domain/coloring/palette';
 import { withColor } from '../domain/feature';
 import { asFeatureId } from '../domain/ids';
-import { serialize, type DomainProject } from '../domain/persistence';
+import { serialize } from '../domain/persistence';
 
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { aggOf, existsIn, hist, issues, leafOf, preSave, project, verts, Y } from './fixtures-vanish-shape';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS, STYLE_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const id = asFeatureId('P');
 const color = createColorInfo(false, '#123456', '#234567', '#345678');
@@ -44,7 +37,7 @@ const type = (field: HTMLElement, value: string): void => {
 };
 
 async function copied(): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, base());
+  const app = await mountApp(latestStore, base());
   await app.moveTo(1100);
   await app.click('mode-view');
   act(() => app.store.getState().setActiveFeature(id));
@@ -101,7 +94,7 @@ it('B994: 実際の画面で明示の錨を作って延ばし、隣国との自�
     hist('Q', [{ year: 1500, end: 1700, features: [withColor(leafOf('Q', ['e', 'f', 'g', 'h']), fixed)],
       vertices: verts([['e', 10, 0], ['f', 20, 0], ['g', 20, 10], ['h', 10, 10]]) }]),
   ]);
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, initial);
+  const app = await mountApp(latestStore, initial);
   const select = async (id: string): Promise<void> => {
     act(() => app.store.getState().setActiveFeature(asFeatureId(id)));
     await app.flush();

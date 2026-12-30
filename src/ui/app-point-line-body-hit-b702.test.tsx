@@ -2,7 +2,6 @@
 // の選択機能と閲覧専用の入口から、実際の地図入力を通して確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { fid, history } from '../domain/deletion/fixtures';
 import { createLineFeature, createPointFeature } from '../domain/feature';
@@ -11,22 +10,13 @@ import type { DomainProject } from '../domain/persistence';
 import { createVertex } from '../domain/vertex';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { LONGITUDE_SHIFT_TEXT } from './map/strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const COLOR = createColorInfo(false, '#102030', '#405060', '#708090');
 
@@ -50,10 +40,7 @@ describe('B702: 地図の上に重ねて描いた点と線の選択', () => {
     for (const seam of [false, true]) {
       for (const editing of [false, true]) {
         it(`順序逆=${String(reverse)} 日付変更線=${String(seam)} 編集=${String(editing)}`, async () => {
-          const app = await mountApp(
-            () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
-            fixture(reverse, seam),
-          );
+          const app = await mountApp(latestStore, fixture(reverse, seam));
           await app.moveTo(1100);
           if (editing) {
             await app.click('mode-view');

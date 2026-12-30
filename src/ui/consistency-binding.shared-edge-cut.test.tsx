@@ -19,7 +19,7 @@ import { alignMultiPolygon } from '../domain/geo/seam';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, projectOf } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -71,10 +71,6 @@ function history(f: Face, start: number, end: number | null = null): FeatureHist
       ],
     },
   };
-}
-
-function rootOf(histories: readonly FeatureHistory[]): DomainRoot {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
 function leafAt(root: DomainRoot, id: string, year: number): LeafFeature {
@@ -135,7 +131,7 @@ describe('B440: 2 つの面の境をまたいで重ねた面を優先すると�
   const movedTo: readonly (readonly [number, number])[] = [[-27.5, -15.6], [-13.8, -13.9], [-16.1, 2.7]];
 
   function moveOver(): { readonly rounds: readonly (readonly string[])[]; readonly state: DomainRoot } {
-    const root = rootOf([history(kou, 1000), history(otsu, 1000), history(hei, 1000)]);
+    const root = projectOf([history(kou, 1000), history(otsu, 1000), history(hei, 1000)]);
     let n = 0;
     const binding = createLiveShapeEditBinding(
       { getRoot: () => root, nextVertexId: () => asVertexId(`new-v${String((n += 1))}`), nextRingId: () => asRingId(`new-r${String((n += 1))}`) },
@@ -180,7 +176,7 @@ describe('B440: 2 つの面の境をまたいで重ねた面を優先すると�
   });
 
   it('動かす前の年の甲と乙は、歴史の錨が増えず、土地も変わらない', () => {
-    const before = rootOf([history(kou, 1000), history(otsu, 1000), history(hei, 1000)]);
+    const before = projectOf([history(kou, 1000), history(otsu, 1000), history(hei, 1000)]);
     const { state } = moveOver();
     for (const id of ['甲', '乙']) {
       const series = state.histories.find((h) => h.featureId === asFeatureId(id))!.series;
@@ -211,7 +207,7 @@ describe('B448: 修復の差し引きで片方だけ削っても、削った面�
   const west = face('西', [[0, 0], [10, 0, 'p'], [10, 10, 'q'], [0, 10]]);
   const east = face('東', [[10, 0, 'p'], [20, 0], [20, 10], [10, 10, 'q']]);
   const guest = face('客', [[5, 5], [15, 5], [15, 15], [5, 15]]);
-  const before = rootOf([history(west, 900), history(east, 900), history(guest, 1000, 1200)]);
+  const before = projectOf([history(west, 900), history(east, 900), history(guest, 1000, 1200)]);
 
   const subtractFromWestOnly = (): DomainRoot => repairBySubtractingFrom(before, west);
 
@@ -241,7 +237,7 @@ describe('B448: 残す面の角が、削る面と隣の境の上にちょうど�
   const right = face('右', [[6, 0, 'p'], [13, 0], [13, 10], [6, 10, 'q']]);
 
   it('修復で右から差し引くと、中の角 (6,4) と (6,6) が左にも右にも入る', () => {
-    const after = repairBySubtractingFrom(rootOf([history(left, 1000), history(middle, 1000), history(right, 1000)]), right);
+    const after = repairBySubtractingFrom(projectOf([history(left, 1000), history(middle, 1000), history(right, 1000)]), right);
     for (const lat of [4, 6]) {
       const corner = idAt(after, '中', 1000, 6, lat);
       expect(corner).toBeDefined();

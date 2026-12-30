@@ -34,6 +34,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createLiveAffiliationBinding, createLiveEditBinding, createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
 import { existingFeaturesAt, featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
 import { reparentCarryNotice } from './carry-notice';
@@ -41,7 +42,6 @@ import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog'
 import { REPARENT_STRINGS } from './strings';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -84,18 +84,13 @@ const ended = (root: DomainProject, id: string, year: number): DomainRoot => ({
       : h,
   ),
 });
-const START: DomainProject = {
-  histories: [
-    history(leaf('A', ['a0', 'a1', 'a2', 'a3'])),
-    history(leaf('X', ['a1', 'x1', 'x2', 'a2'])),
-    history(leaf('E', ['e0', 'e1', 'e2', 'e3'])),
-    history(leaf('Z', ['e1', 'z1', 'z2', 'e2'])),
-    history(leaf('W', ['w0', 'w1', 'w2', 'w3'])),
-  ],
-  settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
-};
+const START: DomainProject = project([
+  history(leaf('A', ['a0', 'a1', 'a2', 'a3'])),
+  history(leaf('X', ['a1', 'x1', 'x2', 'a2'])),
+  history(leaf('E', ['e0', 'e1', 'e2', 'e3'])),
+  history(leaf('Z', ['e1', 'z1', 'z2', 'e2'])),
+  history(leaf('W', ['w0', 'w1', 'w2', 'w3'])),
+]);
 
 let seq = 0;
 

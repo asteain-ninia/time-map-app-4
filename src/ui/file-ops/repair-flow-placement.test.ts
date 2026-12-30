@@ -40,18 +40,9 @@ import {
   type RepairChoices,
   type RepairRow,
 } from './repair-flow';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project as projectOf } from '../fixtures-project';
 
 const CAL = getCalendar('gregorian');
-
-function projectOf(histories: DomainProject['histories']): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /**
  * (a) 同じ年に中身の違う記録が 2 か所にある形: 州 c は国 P の下位領域で、自分の歴史の錨（100 年から）を持つ。P の 150 年の

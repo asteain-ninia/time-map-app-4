@@ -45,12 +45,10 @@ import {
 } from '../domain/selection';
 import {
   CAL,
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
   richValidProject,
   singleAnchorHistory,
   squareLeaf,
+  projectOf,
 } from '../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { createCoordinate } from '../domain/coordinate';
@@ -359,20 +357,15 @@ function hierarchyShiftOverTimeProject(): DomainProject {
       CAL,
     ),
   };
-  return { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
+  return projectOf([history]);
 }
 
 /** leaf-c TOP-LEVEL (grabbable at N=0). The undo/commit tests swap to parentedRoot. */
 function topLevelRoot(): DomainProject {
   const c = squareLeaf('leaf-c', 'C国', 40, 0);
-  return {
-    histories: [
-      singleAnchorHistory('leaf-c', [c.feature], createVertexStore(c.vertices), 0),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('leaf-c', [c.feature], createVertexStore(c.vertices), 0),
+  ]);
 }
 
 /** The SAME leaf-c, now a CHILD of agg-2 (Omit at N=0) — everything survives by id. */
@@ -385,14 +378,9 @@ function parentedRoot(): DomainProject {
     createBasicAttributes('連合', 0, 100),
     TEST_COLOR,
   );
-  return {
-    histories: [
-      singleAnchorHistory('leaf-c', [cAsChild, agg], createVertexStore(c.vertices), 0),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('leaf-c', [cAsChild, agg], createVertexStore(c.vertices), 0),
+  ]);
 }
 
 /**
@@ -425,12 +413,7 @@ function sharedVertexProject(): DomainProject {
     createShape([eRing]),
   );
   const verts = createVertexStore([...d.vertices, e0, e1]);
-  return {
-    histories: [singleAnchorHistory('leaf-d', [dAsChild, agg, leafE], verts, 0)],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([singleAnchorHistory('leaf-d', [dAsChild, agg, leafE], verts, 0)]);
 }
 
 describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex fix-forward)', () => {
