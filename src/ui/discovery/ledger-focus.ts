@@ -1,12 +1,4 @@
-// 地物一覧の絞り込み欄へ焦点を入れる要求の口（増分 4 / E-6 / 設計書 §I.2 の Ctrl+F）。
-//
-// メニューの「地物を検索」（Ctrl+F）は**この口を呼んで一覧の絞り込み欄へ焦点を入れるだけ**
-// で、探す・見る・直すが 1 本の母集団で閉じる。
-//
-// 極小 pub/sub である。**DOM を名前で探さない**
-// のが要点で、`document.querySelector` で入力欄を掴む形は、右クリックの
-// 「プロパティを編集」が `getElementById('sidebar-tab-properties')` に依存して
-// 増分 4 で壊れたのとまったく同じ結合になる（結合点 #3）。
+// 地物一覧の絞り込み欄へフォーカスを移す要求の口（Ctrl+F）。
 
 export type LedgerFilterFocusListener = () => void;
 

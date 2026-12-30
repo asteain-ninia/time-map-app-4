@@ -45,7 +45,6 @@ import { SURVEY_STRINGS } from '../survey/index';
 import { STATUS_STRINGS } from '../shell/strings';
 import type { StatusAction, StatusMessageStore } from '../shell/status-message';
 
-/** {@link useEditHistory} が組み立て（App.tsx）から受け取るもの。 */
 export interface EditHistoryDeps {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly announceResult: (text: string) => void;
@@ -75,70 +74,30 @@ export function useEditHistory({
   keepRangeClampNotice,
   propertyDraftStatus,
 }: EditHistoryDeps): EditHistory {
-  // U12 — the LIVE undo/redo history (FR-73 / FR-74 / FR-94). The composition root
-  // OWNS the History<DomainRoot>; every committed edit (add / knife / conflict-
-  // resolution) is recorded as ONE undo unit through {@link recordCommit}, and
-  // EditUndo / EditRedo apply its output back through the single store-write path
-  // (教訓 5.11). The history is reset on a whole-state swap (load / new) because the
-  // command stack of the OLD project is meaningless against the NEW one
-  // (consistency-binding's whole-state-swap commands ignore the live input state,
-  // so a stale stack would replay foreign states — 教訓 5.20 / 5.22).
-  // FR-74: the undo-stack depth limit is a configurable app setting (undoStackSize),
-  // so the live history is created at the CONFIGURED limit (not the hard-coded
-  // DEFAULT_HISTORY_LIMIT) and re-bounded whenever the setting changes (subscription
-  // below). withLimit is wired here — the SAME single seam createHistory uses — so the
-  // FR-74 上限変更可 contract is actually reachable from the UI (was: withLimit had no
-  // caller, 教訓 5.7「ロジックがあっても UI から呼ばれない」).
+  // 取り消し・やり直しの履歴。すべての確定を 1 件ずつここへ積む。読み込み・新規では捨てる（前の
+  // プロジェクトのコマンドは当てられない）。
   const historyRef = useRef<History<DomainRoot>>(
     createHistory(store.getState().domain, store.getState().appSettings.undoStackSize),
   );
 
-  // The last domain WE committed (or reset to). The store subscription uses it to
-  // tell an external whole-state swap (file load / new) from our own edit commit:
-  // when store.domain changes to something we did not just write, reset the history
-  // to that new baseline (its old stack cannot apply to the new project).
+  // 自分が最後に書き込んだルート状態。これと違うものに変わったら、読み込み・新規とみなして履歴を
+  // 捨てる。
   const lastCommittedDomainRef = useRef<DomainRoot>(store.getState().domain);
 
-  // 第6波 redo-drops-selection-preference: the selection preference a commit
-  // promotes (次対象昇格 — the created / merged / reparented feature) is a UI-layer
-  // value the pure Command does NOT carry, so a plain redo (which replays the
-  // Command through applyUndoRedoResult) could not recover it and left the promoted
-  // feature un-selected after add→undo→redo. We remember the preference per Command
-  // at record time and look it back up for the exact Command a redo re-applies. undo
-  // stays unchanged (deleted features drop via reresolve Step1; nothing to promote).
+  // 確定のときに選んだ次の対象。やり直しで選択を戻すのに使う（`redo-preference.ts`）。
   const redoPreferenceRef = useRef(createRedoPreferenceRegistry<DomainRoot>());
   const undoFrameLabelsRef = useRef(createUndoFrameLabels<DomainRoot>());
 
-  // Re-evaluate the EditUndo / EditRedo enabled gates after any history change so
-  // the menu / shortcut reflect availability immediately (FR-74). The registry's
-  // canRun closures read the history ref live; this只 nudges any listeners via a
-  // version counter so the shell re-renders the menu gate.
+  // 履歴が変わったら、メニューの有効・無効を描き直す。
   const [, setHistoryVersion] = useState(0);
   const refreshUndoRedoEnabled = useCallback(() => {
     setHistoryVersion((v) => v + 1);
   }, []);
 
-  // Record a committed U13 result as ONE history entry AND reflect it into the
-  // store with selection re-resolution (教訓 5.11). `historyExecute` runs the
-  // command's whole-state-swap (it ignores history.state and returns the captured
-  // committed state + CommandResult), so the derived result is exact regardless of
-  // the stack. The committed domain becomes the new history root; we tag it so the
-  // load/new subscription below does NOT mistake our own commit for an external swap.
+  // 確定を履歴に 1 件として記録し、ストアへ反映する。自動配色もここで同じ 1 件に含める。
   //
-  // fr100 — the ONE auto-recolor funnel (FR-100 / FR-101): EVERY commit path in the
-  // app funnels through THIS callback, so wrapping here guarantees structure +
-  // auto-recolor land as ONE undo unit on every path (add / knife / merge / reparent
-  // / ring-edit / drill / edit-drag / property・スタイル edit — incl. autoColorEnabled
-  // トグル・パレット変更 — / 詳細文書 / vertex-delete / 全錨 delete / interval /
-  // unshare / conflict-modal commit), never a second漏斗 (教訓 5.13 / 5.29).
-  // `anchorTime` is REQUIRED and is the COMMAND's own commit/anchor time — NOT read
-  // from the store here — because each commit path states the time it actually wrote
-  // at. 素性の保存は **現在時刻**（増分 2 / 設計書 §D.3。以前は「選択中の錨の開始時刻」
-  // だったが、その契約はもう無い）、存続期間の編集は動かした錨の時刻で、どちらも
-  // 描画中の時刻とずれうる。各呼び出し元が自分の時刻を言う（全コミット経路 threaded below）。 maybeComposeAutoRecolor SHORT-
-  // CIRCUITS to the unwrapped command when no auto-color target is effective at that
-  // time (the 722-feature all-manual実データ: nothing changes, no adjacency graph is
-  // ever built — the per-commit perf gate).
+  // `anchorTime` は実際に書いた年。存続期間の編集などで表示中の年と違うことがあるので、呼び出し側が
+  // 必ず渡す。
   const recordCommand = useCallback(
     (
       command: Command<DomainRoot>,
@@ -147,8 +106,8 @@ export function useEditHistory({
       undoLabelTime: TimePoint = anchorTime,
       preparedCommand?: Command<DomainRoot>,
     ): boolean => {
-      // 全部の確定がここを通る。履歴を進める前に断る（店で断ると履歴だけ進む。B120）。
-      // **記録したかを返す**: 呼び手は真のときだけ成功の文を出し、板や印を片付ける。
+      // 履歴を進める前に断る（ストアで断ると履歴だけ進む）。記録したかを返すので、呼び出し側は
+      // 真のときだけ成功を伝える。
       if (store.getState().refuseEditDuringLoad()) return false;
       const wrapped = preparedCommand ?? maybeComposeAutoRecolor(command, historyRef.current.state, anchorTime);
       const before = historyRef.current.state;
@@ -159,16 +118,12 @@ export function useEditHistory({
         soleTouchedFeatureName(step.result.touched, before, step.history.state, undoLabelTime),
       );
       lastCommittedDomainRef.current = step.history.state;
-      // Remember this commit's next-target preference so a later redo of the SAME
-      // command re-promotes it (第6波 redo-drops-selection-preference). Keyed to the
-      // WRAPPED command — that is the exact object the history stack replays on redo.
+      // やり直しで再生されるのは包んだ後のコマンドなので、それをキーにする。
       redoPreferenceRef.current.remember(wrapped, preference);
       store.getState().applyCommandResult(step.history.state, step.result, preference);
       refreshUndoRedoEnabled();
-      // D1: 全編集経路がここを通るので、結果もここから 1 回だけ出力する。`Command.label`（内部の
-      // 英語）は `commandLabelJa` の対応表を使い、出力時の 1 か所で日本語にする（開発ガイド §5.51
-      // / `docs/実装済み.md` の B7）。対象の名前を渡すのは別の作業なので、名前を持つ呼び出し元
-      // （削除）だけが直後に自分の文言で上書きする。
+      // 結果はここで 1 回だけ伝える。名前を持つ呼び出し側（削除）だけが、直後に自分の文言で
+      // 上書きする。
       announceResult(RESULT_STRINGS.done(commandLabelJa(wrapped.label)));
       return true;
     },
@@ -185,8 +140,7 @@ export function useEditHistory({
       if (result.status !== PROCESS_STATUS.Committed) return '';
       const before = historyRef.current.state;
       if (!recordCommand(result.command, preference, anchorTime, anchorTime, recolored ? result.command : undefined)) return '';
-      // 確定の手続きを通る操作は、重なりの有無によらずすべてここで記録するので、無くなった上位領域はここで通知する
-      // （B573・B575）。
+      // すべての確定が通るので、無くなった上位領域もここで知らせる。
       const gone = goneAggregatesStatus(before, result.state, mergedAwayIds, getCalendar(before.settings.calendarId));
       if (gone !== '') announceAfterResult(gone);
       return gone;
@@ -194,13 +148,8 @@ export function useEditHistory({
     [recordCommand, announceAfterResult],
   );
 
-  // 設定画面の［保存］で変更されたプロジェクト設定を、ほかの編集と同じ recordCommand の経路に通して
-  // 取り消しの 1 手にする（バグ狩り 2026-11-08-3 の 1-4。FR-73。以前はパレットだけがコマンドで、
-  // ほかの項目はストアへ書くだけだったため、直後の Ctrl+Z がその前の別の編集を黙って戻していた）。
-  // コマンドは設定を root.uiSettings.project へ書き、ストアは確定・取り消し・やり直しのたびに反映する
-  // （readDomainProjectSettings）。パレットが変われば maybeComposeAutoRecolor が塗り直しを同じ 1 手に
-  // 含める（FR-109 の追記の裁定）。何も変わらなければコマンドを作らない（教訓 5.24）。自動配色の
-  // 隣接はいま見ている年で判定する。
+  // 設定のダイアログの［保存］を、取り消しの 1 件にする。パレットが変われば、自動配色の塗り直しも
+  // 同じ 1 件に含める。隣接は見ている年で判定する。何も変わらなければコマンドを作らない。
   const prepareProjectSettingsChange = useCallback(
     (next: ProjectSettings): PreparedProjectSettingsChange | null => {
       const before = store.getState();
@@ -215,7 +164,6 @@ export function useEditHistory({
       );
       if (command === null) return null;
       const prepared = maybeComposeAutoRecolor(command, before.domain, before.currentTime);
-      // 設定の適用で右サイドバーの入力が失われるかは、取り消し・やり直しと同じ判定を使う。
       // 自動配色が動かなければ、設定の変更で地物は変わらない。
       const projected = draft === null || prepared === command ? before.domain : prepared.execute(before.domain).state;
       const needsPropertyConsent = settingsDraftWouldLose(draft, projected, next, before.currentTime, calendar);
@@ -230,7 +178,7 @@ export function useEditHistory({
               propertyDraftStatus.readSettingsDraftProbe() !== draft ||
               !deferredIntentStillCurrent(before, live, () => {}, calendar)) return false;
           used = true;
-          // 先に参照へ画像を結ぶが、置いた画像を取り出すのは記録に成功してから。
+          // 記録に成功してから、置いた画像を取り出す。
           if (staged !== null && nextBaseMap !== undefined) {
             if (basemapStaging.bytesOf(before.domain.baseMap) === undefined) {
               const current = basemapStaging.readCurrentBytes();
@@ -262,7 +210,6 @@ export function useEditHistory({
   };
 }
 
-/** {@link useUndoRedoCommands} が組み立て（App.tsx）から受け取るもの。 */
 export interface UndoRedoCommandsDeps
   extends Pick<
     EditHistory,
@@ -270,9 +217,9 @@ export interface UndoRedoCommandsDeps
   > {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly restoreRemovedSurveyLine: () => boolean;
-  /** 道具が戻す点を持っていれば、その点を戻して真（B405）。無ければ偽。 */
+  /** ツールに戻せる点があれば戻して真を返す。 */
   readonly undoToolPoint: () => boolean;
-  /** 道具が戻す点を持っているか（メニューの有効無効と断り文。B405）。 */
+  /** ツールに戻せる点があるか。 */
   readonly hasToolPointUndo: () => boolean;
   readonly keepRangeClampNotice: (commit: () => void) => void;
   readonly statusMessageStore: StatusMessageStore;
@@ -298,15 +245,10 @@ export function useUndoRedoCommands({
   registry,
   askBeforeDraftOwnerVanishes,
 }: UndoRedoCommandsDeps): void {
-  // Register the U12 undo / redo commands on the SAME registry the menu + shortcuts
-  // dispatch (single truth source, 教訓 5.13). Each applies the history step back
-  // through the store and bumps the gate. `canRun` gates on stack availability so
-  // an empty stack disables the menu item AND the shortcut together (FR-74).
+  // メニューとショートカットは同じコマンドを通る。戻せるものが無ければ両方とも無効にする。
   useEffect(() => {
-    // 取り消し・やり直しの 1 手をストアへ適用する。背景地図の差し替えは、設定の変更と同じ
-    // コマンドとして履歴に載る（バグ狩り 2026-11-08-4 の 1-4）ので、以前のように「いまの背景地図を
-    // 接ぎ木して取り消せなくする」ことはしない。復元されたルート状態の背景地図の参照に合わせて、
-    // 保存用・表示用の画像のバイトデータは FileOpsController の購読側が合わせる。
+    // 取り消し・やり直しの 1 手をストアへ適用する。背景地図の画像のバイト列は、
+    // `FileOpsController`がルート状態の参照に合わせる。
     const applyHistoryStep = (
       step: HistoryStep<DomainRoot>,
       preference: NextTargetPreference | undefined,
@@ -317,53 +259,37 @@ export function useUndoRedoCommands({
       store.getState().applyUndoRedoResult(history.state, result, preference);
       refreshUndoRedoEnabled();
     };
-    // 入力中の地物が居なくなる（B555）、または範囲補正で入力先が変わる 1 歩は、当てる前に聞く（B1118）。
+    // 1 手で入力中の地物が消える、または年の補正で入力先が変わるときは、適用の前に確認する。
     const stepAfterAsking = (step: HistoryStep<DomainRoot>, apply: () => void): void => {
       const commit = (): boolean => { apply(); return true; };
       if (!askBeforeDraftOwnerVanishes(step.history.state, commit)) commit();
     };
     const runUndo = (): void => {
-      // **道具が戻す点を持っている間は、編集メニューの「元に戻す」もその点を戻す**
-      // （B405 所有者裁定 2026-12-22 の (イ)）。メニューは Ctrl+Z の行き先の写しで、
-      // 点を打っている最中に直前の確定操作を取り消すと、描きかけと履歴が食い違う。
-      // 知らせ文は出さない（Ctrl+Z・［1 つ戻す］と同じく無言）。
+      // ツールに戻せる点がある間は、メニューの「元に戻す」も Ctrl+Z と同じくその点を戻す。
       if (undoToolPoint()) return;
-      // **測量の線を消した直後の Ctrl+Z は、その線を戻す**（増分 8C の手直し / 反証 #2）。
-      // 地物の取り消しへは流さない ―― 反射で押した Ctrl+Z が、関係のない直前の編集
-      // （別の年・画面の外のことがある）を黙って取り消していた。覚えは次の編集・測量の操作・
-      // 道具の持ち替えで捨てられる（`survey-state.ts` の `removed`）ので、そのあとは従来どおり。
+      // 測量の線を消した直後の Ctrl+Z は、その線を戻す。地物の取り消しへ流すと、関係のない直前の
+      // 編集を黙って取り消してしまう。
       if (restoreRemovedSurveyLine()) return;
-      // D1: これから取り消される操作の名前は、**取り消す前の** undo スタックの先頭にある。
+      // 取り消す操作の名前は、取り消す前に読む。
       const undoneLabel = undoFrameLabelsRef.current.labelOf(historyRef.current.undoStack.at(-1));
-      // 取り消す操作が頂点を新しい番号へ付け替えていたら、逆向きの付け替えを
-      // 渡して選択を旧番号で保つ（渡さないと選択が外れ、やり直しても
-      // 選んでいた頂点の一部しか動かない）。
+      // 頂点の番号を替えた操作なら、逆向きの対応を渡して選択を保つ。
       const preference = redoPreferenceRef.current.preferenceForNextUndo(historyRef.current);
       const step = historyUndo(historyRef.current);
-      if (step.history === historyRef.current) return; // empty stack: no-op
-      // bughunt (全 undo 後の dirty 解消): an undo recomputes projectDirty against the
-      // last SAVED baseline (applyUndoRedoResult) instead of forcing it true, so undoing
-      // back to the saved state clears the unsaved-changes warning. An ordinary edit
-      // still dirties through applyCommandResult (recordCommand) — that path is unchanged.
-      // 設定の取り消しで表示年が丸まったら、下書きを捨てた文を言い直す（保存と同じ 1 本）。
+      if (step.history === historyRef.current) return;
       stepAfterAsking(step, () => keepRangeClampNotice(() => {
         applyHistoryStep(step, preference);
         statusMessageStore.success(RESULT_STRINGS.undone(undoneLabel));
       }));
     };
     const runRedo = (): void => {
-      // Recover the preference the commit promoted for the command redo re-applies
-      // (the top of the CURRENT redo stack) BEFORE the transition pops it, so the
-      // promoted selection is restored on redo (第6波 redo-drops-selection-preference).
+      // 選び直す対象は、やり直す前に読む。
       const preference = redoPreferenceRef.current.preferenceForNextRedo(
         historyRef.current,
       );
-      // D1: やり直される操作の名前は、**やり直す前の** redo スタックの先頭にある。
+      // やり直す操作の名前は、やり直す前に読む。
       const redoneLabel = undoFrameLabelsRef.current.labelOf(historyRef.current.redoStack.at(-1));
       const step = historyRedo(historyRef.current);
       if (step.history === historyRef.current) return;
-      // Symmetric to runUndo: a redo recomputes dirty against the saved baseline (redoing
-      // away from the saved state re-dirties; redoing back onto it stays clean).
       stepAfterAsking(step, () => keepRangeClampNotice(() => {
         applyHistoryStep(step, preference);
         statusMessageStore.success(RESULT_STRINGS.redone(redoneLabel));
@@ -371,12 +297,11 @@ export function useUndoRedoCommands({
     };
     const reportHistoryRefusal = (reason: CommandRefusal, undo = false): void => {
       if (reason !== COMMAND_REFUSAL.ViewOnly) return;
-      // 鍵を開けると消した線の記録がなくなる。まだ横のボタンで戻せるときだけ、そちらを案内する。
+      // 編集ロックをオフにすると消した線の記録がなくなる。［戻す］で戻せる間は、そちらを案内する。
       const surveyAction = surveyRestoreActionRef.current;
       const hasRemovedSurveyLine = undo && store.getState().survey.removed !== null;
       const canRestoreSurveyLine = surveyAction !== null && statusMessageStore.get()?.action === surveyAction;
-      // 戻す対象・やり直す対象が無ければ、鍵を開けても戻せる対象は無いので鍵の案内はしない。やり
-      // 直しで測量の線の［戻す］が見えているときは、［戻す］と取り違えないよう分けて表示する。
+      // 戻すものが無ければ、編集ロックの案内はしない。
       const nothingToStep = undo
         ? !historyCanUndo(historyRef.current) && !hasToolPointUndo()
         : !historyCanRedo(historyRef.current);
@@ -419,8 +344,8 @@ export function useUndoRedoCommands({
     askBeforeDraftOwnerVanishes,
   ]);
 
-  // 増分 8C の手直し（反証 #2）: 消した測量の線の記録が変わったら、元に戻すの可否（メニュー・
-  // 状態行の取り消し表示）を描き直し、記録が破棄されたら状態行の［戻す］ボタンだけを外す。
+  // 消した測量の線の記録が変わったら、元に戻すの可否を描き直す。記録が捨てられたら、状態行の［戻す
+  // ］を外す。
   useEffect(() => {
     return store.subscribe((s, prev) => {
       if (s.survey.removed === prev.survey.removed) return;

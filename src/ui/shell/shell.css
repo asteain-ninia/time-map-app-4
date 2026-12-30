@@ -1,25 +1,16 @@
-/* UI layer (U20 / shell): the root layout (FR-111 / FR-114).
- *
- * One place for the layout sizing logic (spec 実装方針: 寸法ロジックを一箇所に
- * 集約し、ドリフトを生まない). The shell is a CSS grid: top menu / a 3-column
- * main row (toolbar | map | sidebar) / bottom timeline / status bar. The map
- * column is fluid (1fr); 周辺 panels follow. Min size 800×600 is enforced on the
- * root, matching the Electron window minimum (domain/window-constants.ts, FR-114). The map
- * input layer and front overlay layering (教訓 5.14) are expressed here. */
+/* 画面全体の枠（FR-111・FR-114）。寸法の決まりはここにまとめる。上から、
+   アプリバー・オプションバー・主行（ツールバー｜地図｜右サイドバー）・時間軸・ステータスバーを
+   グリッドで並べる。伸び縮みするのは地図だけ。最小の 800×600 は Electron の窓の
+   最小（`domain/window-constants.ts`）と同じ値。 */
 
-/* --- Theme tokens + global reset ------------------------------------------
- *
- * One palette/spacing source so chrome reads consistently and the wireframe
- * (unstyled white boxes) look is gone (技術方針 5.5: React UI シェル + CSS, 過剰
- * 演出はしない — flat, neutral, business-like). Colors stay calm so the map (the
- * subject) leads. Sizing tokens keep the layout logic in one place (寸法ロジック
- * を一箇所に集約). */
+/* --- 色と寸法の変数、全体の初期化 ---
+   地図が主役なので、枠の色は落ち着かせ、飾りを入れない。 */
 :root {
   --c-bg: #f4f5f7;
   --c-surface: #ffffff;
-  --c-chrome: #2f3a4a; /* menubar / dark chrome */
+  --c-chrome: #2f3a4a; /* アプリバーの暗い地 */
   --c-chrome-text: #eef1f5;
-  --c-panel: #eceef1; /* toolbar / sidebar header bands */
+  --c-panel: #eceef1; /* ツールバーと右サイドバーの見出しの地 */
   --c-border: #c7ccd4;
   --c-border-strong: #aab1bd;
   --c-text: #1f2733;
@@ -38,7 +29,7 @@
   --c-disabled-bg: var(--c-panel);
   --c-disabled-border: var(--c-border);
   --radius: 4px;
-  /* 板の器（N-19 / N-20）。作業の板・確認の板・動かせる板で同じ地・角丸・影・内側の余白・暗幕を使う。 */
+  /* 板の器。作業の板・確認の板・動かせる板で同じ地・角丸・影・内側の余白・暗幕を使う。 */
   --radius-dialog: 8px;
   --shadow-dialog: 0 8px 32px rgba(0, 0, 0, 0.35);
   --dialog-pad: 16px;
@@ -46,22 +37,21 @@
   /* 選択肢の下の段下げ（升目 16px ＋ 文字との隙間 4px）。文字の頭に揃える。 */
   --choice-indent: 20px;
   --c-backdrop: rgba(0, 0, 0, 0.45);
-  /* クリック対象の高さは 3 段（増分 8E 後半 / N-26）。
-   * sm: 詰まった列（一覧の切替、ヘッダの中）/ 既定: パネルと帯の部品 / lg: 板の確定列・時刻の送り。
-   * 道具のレール（`.toolbar button`）と地図のズーム（40px）だけは設計書 §B.3 の別の寸法を持つ。 */
+  /* クリック対象の高さは 3 段。sm: 詰まった列（一覧の切替、ヘッダの中）/ 既定: パネルと帯の部品
+     / lg: 確定の列・年の送り。ツールバーの `.toolbar button` と地図のズーム（40px）だけは別の
+     寸法を持つ。 */
   --control-h-sm: 24px;
   --control-h: 28px;
   --control-h-lg: 32px;
-  /* 文字の大きさは 4 段（N-25）。板の題 / 節の見出し / 本文とボタン / 補助。 */
+  /* 文字の大きさは 4 段。板の題 / 節の見出し / 本文とボタン / 補助。 */
   --font-size-title: 16px;
   --font-size-heading: 13px;
   --font-size-body: 12px;
   --font-size-small: 11px;
 }
 
-/* The renderer mounts inside an Electron BrowserWindow; the layout must fill it.
- * Without this the shell's height:100% had no measured parent and the map row
- * collapsed (the wireframe screenshot showed a tiny map band). */
+/* 高さをここで親まで通す。無いと `.app-shell` の `height: 100%` の基準が無くなり、
+   地図の行が潰れる。 */
 html,
 body,
 #root,
@@ -77,8 +67,8 @@ body {
   font-size: 13px;
 }
 
-/* 送り棒は青みの灰色にする（既定の濃い灰は、細い罫線でまとめた画面の中で重い）。
- * **幅は変えない** ―― 細くすると中身の幅が変わり、欄の寸法の見積りがずれる。 */
+/* スクロールバーは青みの灰色にする（既定の濃い灰は、細い罫線でまとめた画面の中で重い）。
+   幅は変えない。細くすると中身の幅が変わり、欄の寸法の見積りがずれる。 */
 html {
   scrollbar-color: var(--c-scroll-thumb) transparent;
 }
@@ -87,13 +77,12 @@ html {
   width: 100%;
 }
 
-/* --- 部品の土台（増分 8E 後半 / N-24・N-25・N-26・N-28） --------------------------
- *
- * 全部 `:where()` で包んで **詳細度を 0 にする**。部品ごとのクラスの規則は順序に関係なく必ず勝つので、
- * 枠の無い一覧の行や道具のレールは自分の見た目を保ったまま、クラスを持たない 66 個の `<button>` と
- * 枠線を書いていない部品だけがここへ落ちる（ブラウザ既定の `1.6px outset` の系統を無くす）。
- * 高さの下限を持つので、細い行の中のボタンはクラスの側で `min-height: 0` を書く。
- * 例外は無効の色の組だけで、部品の色に勝たせるために詳細度を持つ（`html button:disabled` の注記）。 */
+/* --- 部品の土台 ---
+   
+   全部 `:where()` で包んで詳細度を 0 にする。部品ごとのクラスの規則は順序に関係なく必ず
+   勝つので、自分の見た目を書いていない部品だけがここへ落ちる（ブラウザ既定の枠線を出さない）。
+   高さの下限を持つので、細い行の中のボタンはクラスの側で `min-height: 0` を書く。
+   無効の色の組だけは、部品の色に勝たせるために詳細度を持つ（`html button:disabled`）。 */
 :where(h1, h2) {
   margin: 0 0 8px;
   font-size: var(--font-size-title);
@@ -134,8 +123,8 @@ html {
   border-color: var(--c-accent);
 }
 
-/* キーボードの焦点の輪は強調の青 1 色にそろえる（ブラウザ既定の橙は、鍵やドラッグ中の橙と紛れる）。
- * 目盛りの軸（range）は、つまみの側に輪を出す規則が別にあるので入れない。 */
+/* キーボードの焦点の輪は強調の青 1 色にそろえる（ブラウザ既定の橙は、編集ロックやドラッグ中の
+   橙と紛れる）。目盛りの軸（range）は、つまみの側に輪を出す規則が別にあるので入れない。 */
 :where(button, select, textarea, [tabindex], input:not([type='range'])):focus-visible {
   outline: 2px solid var(--c-accent);
   outline-offset: 1px;
@@ -183,19 +172,19 @@ html {
   outline-offset: -2px;
 }
 
-/* 「押されている」の青はこの 1 色（N-24。もう 1 色の `#1565c0` は消した）。 */
+/* 「押されている」の青はこの 1 色。 */
 :where(button[aria-pressed='true']) {
   color: #fff;
   background: var(--c-accent);
   border-color: var(--c-accent);
 }
 
-/* 無効の見え方はここ 1 か所で、色の組として決める。**`opacity` は重ねない**（部品の無効の色に 0.5 を掛けると、
- * 道具のレールの文字のコントラスト比が 5.1 から 2.0 まで落ちていた）。
- *
- * この規則だけ `:where()` に入れない（`html button:disabled` で詳細度 0,1,2）。`.foo { color }` や
- * `.toolbar button { color }` に勝たせて、色を書いている部品が無効でも本文の色のままにならないようにする。
- * 部品の側で無効を書くのは「地を透明にする行」（`.menubar__item:disabled` など）だけ。 */
+/* 無効の見え方はここ 1 か所で、色の組として決める。`opacity` は重ねない（無効の色がさらに
+   薄まり、文字のコントラスト比が 2.0 まで落ちる）。
+   
+   この規則だけ `:where()` に入れない（詳細度 0,1,2）。`.toolbar button { color }` などに
+   勝たせて、色を書いている部品が無効でも本文の色のままにならないようにする。部品の側で無効を
+   書くのは「地を透明にする行」（`.menubar__item:disabled` など）だけ。 */
 html button:disabled {
   color: var(--c-disabled-text);
   background: var(--c-disabled-bg);
@@ -210,10 +199,10 @@ html button[aria-pressed='true']:disabled {
   border-color: var(--c-accent-weak);
 }
 
-/* 升目とラジオ（N-26）: 見える大きさは 16×16、押せる範囲は 24×24。
- * ブラウザ既定の部品は 13×13 に固定されて広げられないので、自分で描く。透明な 4px の枠が当たり判定を広げ、
- * 負の余白が並びの中の場所を 16px ＋右の隙間 3px（既定の余白と同じ）に戻すので、行の高さも文字の位置も
- * 変わらない。行全体を押せる `label` はそのまま効く。 */
+/* チェックボックスとラジオ: 見える大きさは 16×16、押せる範囲は 24×24。ブラウザ既定の部品は
+   13×13 に固定されて広げられないので、自分で描く。透明な 4px の枠が押せる範囲を広げ、
+   負の余白が並びの中の場所を 16px ＋右の隙間 3px（既定の余白と同じ）に戻すので、行の高さも文字の
+   位置も変わらない。 */
 :where(input[type='checkbox'], input[type='radio']) {
   appearance: none;
   position: relative;
@@ -296,8 +285,8 @@ html input[type='radio']:disabled:checked {
   border-radius: var(--radius);
 }
 
-/* 入力欄の無効も同じ組（升目・ラジオは上で描く。色・つまみはブラウザの描き方のまま）。`opacity: 1` は、Chromium が
- * 無効な select に既定で掛ける 0.7 を消す。 */
+/* 入力欄の無効も同じ組（チェックボックスとラジオは上で描く。色・つまみはブラウザの描き
+   方のまま）。`opacity: 1` は、Chromium が無効な select に既定で掛ける 0.7 を消す。 */
 html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea):disabled {
   color: var(--c-disabled-text);
   background: var(--c-disabled-bg);
@@ -305,8 +294,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   opacity: 1;
 }
 
-/* 地物の名前や長い文を出す板の幅は、中身でなくここで決める（B474・B475・B503）。`min-width` と `max-width` だけで
- * 決めると、いちばん長い名前の幅まで板が広がる。区切りの無い長い名前も幅の中で折り返す。 */
+/* 地物の名前や長い文を出すダイアログの幅は、中身でなくここで決める。`min-width` と
+   `max-width` だけで決めると、いちばん長い名前の幅まで広がる。区切りの無い長い名前も幅の中で
+   折り返す。 */
 :where(
     .knife-dialog,
     .merge-options-dialog,
@@ -319,9 +309,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   overflow-wrap: anywhere;
 }
 
-/* 選択肢の多い作業の板は、窓に入らない高さになったら中を巻き取り、確定の列は下端に残す（800x600 で、開いた直後に
- * 確定のボタンが見えなくならないように）。vh だけだと縦の余白を考えないので、窓の高さから 32px 引いた値と
- * 小さいほうを採る。 */
+/* 選択肢の多いダイアログは、窓に入らない高さになったら中をスクロールさせ、確定の列は下端に残す
+   （800×600 で、開いた直後に確定のボタンが見えなくならないように）。vh だけだと縦の余白を
+   考えないので、窓の高さから32px 引いた値と小さいほうを採る。 */
 :where(.knife-dialog, .merge-options-dialog, .reparent-options-dialog, .anchor-edit) {
   max-height: min(86vh, calc(100vh - 32px));
   overflow-y: auto;
@@ -339,7 +329,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-top: 1px solid var(--c-border);
 }
 
-/* 板の確定の列: 文字を折り返さずに、入り切らなければボタンごと次の行へ送る（N-28）。 */
+/* 板の確定の列: 文字を折り返さずに、入り切らなければボタンごと次の行へ送る。 */
 :where(
     .conflict-guide__actions,
     .conflict-dialog__actions,
@@ -378,94 +368,58 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   :where(button) {
   min-height: var(--control-h-lg);
   padding: 2px 16px;
-  /* 1 行に入り切らない長いラベルだけは板の幅の中で折り返す（確定の文がいちばん長い保存の確認）。 */
+  /* 1 行に入り切らない長いラベルだけは、ダイアログの幅の中で折り返す（保存の確認の文がいちばん
+     長い）。 */
   max-width: 100%;
 }
 
 .app-shell {
-  /* Fixed side-column widths shared by the main row AND the add-tool overlay grid
-   * so the overlay's central cell (the input bridge) aligns EXACTLY with the map
-   * cell — its empty side cells must collapse to the SAME width as the real
-   * toolbar / sidebar, or the bridge spills over the toolbar and steals its clicks
-   * (寸法ロジックを一箇所に集約し、ドリフトを生まない). z-order is left untouched so
-   * blocking modals inside the overlay still cover everything (教訓 5.14). */
-  /* 道具のレールの幅（設計書 §C.3 は 88px）。**増分 5b で 120 → 88px にした** ――
-   * 道具名を「▱ 面」「✂ 分ける」のような短い形にしたので、120px は余っていた。
-   * 縮んだぶんは地図が受け取る。 */
+  /* ツールバーの幅。ツール名を短くしてあるので 88px で足りる（内訳は `.toolbar button`）。 */
   --shell-toolbar-w: 88px;
-  /* 右パネルの幅（設計書 §B.2）。**増分 4 で 220 → 280px にした。**
-   * 220px では素性欄の内容幅 243px が収まらず常時横スクロールが出ていた（現状分析 §0-2）。
-   * 台帳の行も [色][展開][名前][種別][錨][👁] の 6 つを 28px 1 行に並べるので 220px では
-   * 名前が数文字しか読めない。設計書 §B.2 は 1280×800 で 280px と定めている。
-   * 幅の広い窓では 336px にする（下の `@media (min-width: 1500px)`）。 */
+  /* 右サイドバーの幅。一覧の行（色・展開・名前・種別・錨の数・目）を 28px の 1 行に並べるのに
+     要る。幅の広い窓では 336px にする（下の `@media (min-width: 1500px)`）。 */
   --shell-sidebar-w: 280px;
-  /* アプリバーの素性表示の **固定** 占有幅（B1）。世界名・ファイル名・未保存の印の
-   * 長さで幅が変わると、上部バーの折り返し段数が中身で変わって地図の上端が動く。
-   * K-3 は「帯の中身が変わっても地図がずれない」なので、幅を中身から切り離す。 */
+  /* 世界名とファイル名の欄の固定幅。中身の長さで変わると、アプリバーの並びが動く。 */
   --shell-identity-w: 240px;
-  /* 鍵（読むだけ ⇄ 直せる）の **固定** 占有幅（設計書 §C.1 の 4「96 固定」）。
-   * 2 状態（`🔒 読むだけ` ／ `🔓 直せる`）で文字数が 1 つ違うが、**どちらも同じ 96px の
-   * 枠に収める** ―― 中身で幅が変わると、鍵を開け閉めするたびにアプリバーの右端が
-   * 動き、隣の 経度シフト の畳み段まで変わる（K-3）。
-   * 内訳（12px の文字で数えた）: 枠の左右余白 4×2 ＝ 8 ／ ボタンの左右 padding 4×2 ＝ 8
-   * ／ 枠線 1×2 ＝ 2 を引いて、文字に使えるのは 78px。いちばん長い「🔒 読むだけ」は
-   * 絵文字 1 ＋ 半角空白 ＋ 全角 4 文字 ≒ 15 ＋ 3 ＋ 48 ＝ 約 66px なので 12px 余る。 */
+  /* 編集ロックのボタンの固定幅。2 つの状態で文字数が違っても並びが動かないようにする。
+     文字に使えるのは、左右の余白 8・ボタンの余白 8・枠線 2 を引いた 78px。 */
   --shell-lock-w: 96px;
-  /* 固定行の高さ（増分 5a / 設計書 §B.0 の行の表）。**高さの真実源はここ 1 か所**で、
-   * 行そのもの（`grid-template-rows`）も中身（`.app-shell__menubar` ほか）も同じ変数を読む。
-   *
-   * **なぜ固定にするか**: アプリバーはこれまで高さ `auto` で、窓幅によって
-   * 54 → 81.2 → 149.2px と変わり、**地図の上端が最大 95px 飛んだ**（現状分析 §1.3）。
-   * 測量の読み取り欄が生えるだけでも地図が 87〜95px 縮んでいた。行を固定し、中身が
-   * 増えたら **畳む**（§B.4 の窓幅だけで決まる 4 段）ことで、地図セルの矩形が動く契機を
-   * 「窓の大きさが変わったとき」だけに絞る（K-3）。 */
+  /* 固定行の高さ。行（`grid-template-rows`）も中身（`.app-shell__menubar` ほか）も同じ変数を
+     読む。中身で高さが変わると地図の上端が動くので固定し、入り切らないものは窓幅だけで決まる
+     畳みで落とす。 */
   --shell-appbar-h: 32px;
   --shell-optionbar-h: 40px;
   --shell-status-h: 28px;
-  /* 錨レーンの高さ（設計書 §C.7 の (b)）。**窓が低いと 20px に縮む**（下の @media）。
-   * 縮む条件は **窓の大きさだけ**で、選択状態には依存しない（K-3 / §F.2 の受け入れ条件）。 */
+  /* 錨レーンの高さ。窓が低いと 20px に縮む（下の @media）。選択状態では変えない。 */
   --rail-lane-h: 28px;
-  /* 「単位: 年」を置く軸の右の余白（U-27）。**錨レーンの行と目盛りの行が同じ値を読む**ので、印と目盛りの写像が
-   * ずれない。いちばん右の目盛りラベルは中央揃えで余白へ半分はみ出すので、その分（`--rail-tick-overhang`）を足す。
-   * それより長くはみ出すラベルは `RailTicks` が左へ寄せる（`rail-ticks.ts` の `TICK_OVERHANG_PX` と同じ値）。 */
+  /* 「単位: 年」を置く、軸の右の余白。錨レーンと目盛りの行が同じ値を読むので、印と目盛りの
+     位置がずれない。いちばん右の目盛りラベルは中央揃えで余白へ半分はみ出すので、
+     その分（`--rail-tick-overhang`）を足す。それより長くはみ出すラベルは `RailTicks` が左へ
+     寄せる（`rail-ticks.ts` の `TICK_OVERHANG_PX` と同じ値）。 */
   --rail-unit-text: 36px;
   --rail-tick-overhang: 28px;
   --rail-unit-gutter: calc(var(--rail-unit-text) + var(--rail-tick-overhang) + 6px);
-  /* 錨レーンの配色（`AnchorLane.tsx` が canvas へ描くときに読む）。**色の真実源は
-   * ここ**にあり、TSX は名前で引くだけ ―― 所有者が配色を調整するときに触る場所を
-   * 1 か所にする。 */
+  /* 錨レーンの配色。`AnchorLane.tsx` が canvas へ描くときに名前で引く。 */
   --rail-lane-bar: #c7ccd4;
   --rail-lane-mark: #2f6fb5;
   --rail-lane-dense: #1f4d80;
-  /* 錨の名前の札（B124）。帯の線の上に、印の右から書く。帯に入らない名前は書かない。 */
+  /* 錨の名前の札。帯の線の上に、印の右から書く。帯に入らない名前は書かない。 */
   --rail-lane-label: #1f2733;
   --rail-lane-label-size: 11px;
-  /* 時刻レールの高さ（設計書 §C.7）。上下余白 2+2 ＋ 読み取り 24 ＋ レーン ＋ 目盛り 22
-   * ＋ 操作列 32 ＋ 枠線 1×2 ＝ 112px（レーンが 28px のとき）。
-   *
-   * **増分 6 で 201.2px → 112px にした。** 旧実装は窓の 25.1% を占めていて、しかも
-   * 情報（錨）の描画面積が 0px だった。入力エラーが出ると 200 → 220px に伸びて
-   * 地図が動いたので、**高さを固定して伸びる経路そのものを断つ**（断りは状態行へ）。 */
+  /* 時間軸の高さ。上下余白 2+2 ＋ 読み取り 24 ＋ レーン ＋ 目盛り 22 ＋ 操作列 32 ＋ 枠線 1×2＝
+     112px（レーンが 28px のとき）。入力の断りはステータスバーへ出し、ここは伸ばさない。 */
   --shell-timeline-h: calc(4px + 24px + var(--rail-lane-h) + 22px + 32px + 2px);
   display: grid;
-  /* 行: アプリバー 32 / オプションバー 40 / 主行 残り / 時刻レール 112 / 状態行 28
-   * (設計書 §B.0)。
-   *
-   * オプションバーは **地図セルの外のシェル行** なので、地図セルの DOM の入れ子
-   * (map-area > map-canvas-mount + map-input-layer) に一切触れない = onMapMount の
-   * querySelector と data-zoom/-pan-x/-pan-y の取り付け先 (T-3 / 結合点 #1) を崩さない。
-   * スロットを渡さなければ **その要素ごと描かれない** ので行は 0 高に潰れる（行を
-   * `auto` にしてあるのはそのため。高さは中の `.app-shell__optionbar` が持つ）。 */
+  /* 行: アプリバー 32 / オプションバー 40 / 主行 残り / 時間軸 112 / ステータスバー 28。
+     オプションバーを渡さないときは要素ごと描かれないので、行を `auto` にして 0 高に潰す（高さは
+     中の `.app-shell__optionbar` が持つ）。 */
   grid-template-rows: var(--shell-appbar-h) auto minmax(0, 1fr) var(--shell-timeline-h) var(--shell-status-h);
-  /* `1fr` ではなく `minmax(0, 1fr)`。`1fr` の自動最小サイズは「その行のいちばん長い中身の
-   * min-content」なので、折り返さない長い文字を持つ行が 1 本でもあると **列そのものが窓幅を
-   * 超えて広がり、地図セルまで一緒に広がる**（オプションバーの「次の一手」に長い拒否理由を
-   * 入れて実測: 地図セルが 940px → 2,254px、上端 y も 121 → 72 へ動いた）。K-3 は「選択の
-   * たびに地図がずれない」ことなので、行の中身が列幅に効く経路そのものを断つ。 */
+  /* `1fr` ではなく `minmax(0, 1fr)`。`1fr` の最小は中身の min-content なので、折り返さない長い
+     文字を持つ行が 1 本でもあると列が窓幅を超え、地図まで一緒に広がる。 */
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
   height: 100%;
-  /* FR-114: full layout never collapses below 800×600. */
+  /* FR-114: 800×600 より小さくしない。 */
   min-width: 800px;
   min-height: 600px;
   position: relative;
@@ -474,42 +428,23 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .app-shell__menubar {
   grid-row: 1;
-  /* FR-12 経度シフト の上部表示: the menu bar row hosts BOTH the menus (left) and the
-   * 経度シフト control (right).
-   *
-   * かつてここには「新しいグリッド行を足すとツールオーバーレイのミラーが崩れるので、この行の
-   * 中にネストする」という理由が書いてあったが、**そのミラーは第6工程の ROOT FIX で撤去されて
-   * いる**（`.add-tool` は inset:0 の地図アンカー式で、grid-template を持たないことを
-   * `add/add-input-layout.test.tsx` が固定している）。したがってシェルの行数はもう
-   * オーバーレイの制約ではない（実際、設計書 §C.4 のオプションバー行をこの下に足した）。
-   * 経度シフトがこの行に居るのは、いまはレイアウト上の選択にすぎない。 */
   display: flex;
   align-items: stretch;
-  /* 増分 5a: **高さ 32px 固定・折り返さない・あふれは畳む**（設計書 §B.0 / §B.4）。
-   * 行そのものも同じ変数で 32px にしてあるが、ここにも書くのは「中身が増えても
-   * この要素は伸びない」を要素側でも宣言するためである（行だけに書くと、将来この
-   * 要素を別の器へ移したときに静かに伸びる）。`overflow: hidden` は畳み損ねたときの
-   * 最後の受け皿で、**畳みそのものは下の @media が担う**。 */
+  /* 高さは固定で、折り返さない。畳むのは下の @media で、`overflow: hidden` は畳み損ねたときの
+     受け皿。 */
   height: var(--shell-appbar-h);
   box-sizing: border-box;
   flex-wrap: nowrap;
   min-width: 0;
   overflow: hidden;
-  /* Fill the whole bar with chrome so the area beside the menus (where 経度シフト sits)
-   * matches the dark menu band; .menubar provides its own bg on the left. */
   background: var(--c-chrome);
   color: var(--c-chrome-text);
 }
 
-/* オプションバー行 (設計書 §C.4): 全幅 × 40px 固定。中身は道具が押し込む。
- * grid item の既定 `min-width: auto` を 0 にして、中身の min-content が行の外へ効かない
- * ようにする (上の minmax(0,1fr) と対で K-3 を守る)。 */
+/* オプションバー。中身はツールごとに変わる。`min-width: 0` は、中身の min-content を行の外へ
+   効かせないため。 */
 .app-shell__optionbar {
   grid-row: 2;
-  /* 増分 5a: 帯の高さの真実源はシェルの変数 1 か所（中の `.option-bar` も同じ 40px を
-   * 読む）。行を `auto` にしてあるので、スロットを渡さなければ要素ごと描かれず行は
-   * 潰れる ―― 「渡さなければ潰れる」という `topBar` と同じ作法を保ったまま、
-   * 渡したときの高さだけを固定できる。 */
   height: var(--shell-optionbar-h);
   box-sizing: border-box;
   min-width: 0;
@@ -519,14 +454,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .app-shell__main {
   grid-row: 3;
   display: grid;
-  /* left toolbar (fixed) | center map (fluid) | right sidebar (fixed).
-   *
-   * 中央は **`minmax(0, 1fr)`**（B2）。`1fr` の自動最小サイズは中身の min-content なので、
-   * サイドバーの `min-width: 220px` と地図セルの `min-width: 200px` が効いた状態で
-   * 端数が出ると、行全体が窓幅をわずかに超える。devicePixelRatio 1.25 の環境では
-   * それが 1280 → 1280.8px の食い違いになり、「プロパティ」タブを押した瞬間に
-   * 画面全体が 0.8px 左へずれて戻らなかった（実測）。トラックの最小を 0 にして、
-   * 中身の min-content が列幅に効く経路そのものを断つ（開発ガイド §5.50）。 */
+  /* ツールバー（固定）｜地図（伸縮）｜右サイドバー（固定）。中央は `minmax(0, 1fr)`。
+     `1fr` だと、devicePixelRatio 1.25 で行全体が窓幅を 0.8px 超え、画面全体が左へずれる。 */
   grid-template-columns: var(--shell-toolbar-w) minmax(0, 1fr) var(--shell-sidebar-w);
   min-height: 0;
 }
@@ -534,34 +463,18 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .app-shell__toolbar {
   grid-column: 1;
   min-width: 48px;
-  /* HB-5: scroll ONLY when the content truly overflows vertically, and never
-   * horizontally (a 1px sub-pixel rounding used to force a permanent horizontal
-   * scrollbar). overflow-x:hidden + overflow-y:auto removes the spurious bars.
-   *
-   * ここで隠していた「1px の丸め」の **出どころ** は主行の列幅だった（B2）。
-   * 列トラックが整数に解決されない環境（devicePixelRatio 1.25）では、各セルに
-   * 書かれた `min-width` のほうが下限として効き、行の合計が窓幅を 0.8px 超える。
-   * 根は `.app-shell__main` 側で断った（`minmax(0, 1fr)` ＋ 各セルの `min-width: 0`）ので、
-   * この `overflow-x: hidden` は「道具の帯そのものが横に溢れたとき」だけの守りになった。
-   *
-   * **`overflow-y: auto` は 800×600 のための明示である**（手直し D2）。1280×800 と
-   * 1366×768 では道具 12 個が縦に収まる（`.toolbar` の縦の予算を参照）ので、この宣言は
-   * 効かない ―― スクロールバーが出たらそれは予算が崩れた印で、E2E が
-   * 「レールに縦スクロールバーが出ない」で赤くする。**最小の窓（800×600）だけは
-   * どうやっても収まらない**ので、そこでは「隠す」（`hidden`）のではなく「送れる」
-   * （`auto`）状態にして、どの道具にも手が届くようにしてある。 */
+  /* 800×600 ではツールバーが縦に収まらないので、隠さずスクロールできるようにする（1280×800 と
+     1366×768 では収まり、スクロールバーは出ない。`.toolbar` の縦の予算）。横は出さない。 */
   overflow-x: hidden;
   overflow-y: auto;
-  /* 800×600 では縦に送れる形になり、標準のスクロール条（約 15px）が出る。所有者の裁定
-   * （2026-11-08）は「条は出たほうがよい」。条が食う幅は、窓が低いときだけレールの幅を
-   * 広げて賄う（下の `@media (max-height: 689px)`）。 */
+  /* 縦のスクロールバー（約 15px）が食う幅は、窓が低いときだけツールバーを広げて賄う（下の
+     `@media (max-height: 689px)`）。 */
 }
 
 .app-shell__map {
   grid-column: 2;
-  /* 同上（B2）: grid item の既定 `min-width: auto` と、ここに書いてあった 200px の
-   * 下限が、列トラックの解決値より大きくなると行が窓幅を超える。列幅は
-   * `grid-template-columns` の `minmax(0, 1fr)` が決める。 */
+  /* 列幅は `grid-template-columns` が決める。ここに下限を書くと、列の解決値より大きいときに行が
+     窓幅を超える。 */
   min-width: 0;
   min-height: 0;
   position: relative;
@@ -569,23 +482,17 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .app-shell__sidebar {
   grid-column: 3;
-  /* **列幅（--shell-sidebar-w）と同じ値を書かない**（B2）。ここに `min-width: 220px` と
-   * 書いてあったせいで、列トラックが 220px ちょうどに解決されない環境（実測:
-   * devicePixelRatio 1.25 で 220.8px）では min-width のほうが下限として効き、
-   * 主行の合計が窓幅を 0.8px 超えて画面全体が左へずれた。列幅はグリッドの
-   * `grid-template-columns` が唯一の真実源で、ここは 0 まで縮んでよい。 */
+  /* 列幅（`--shell-sidebar-w`）と同じ値を書かない。列が端数に解決される環境で下限として効き、
+     行が窓幅を超える。 */
   min-width: 0;
-  /* HB-5: same as the toolbar — vertical scroll on demand only, no horizontal bar. */
+  /* 縦は要るときだけ、横は出さない。 */
   overflow-x: hidden;
   overflow-y: auto;
 }
 
 .app-shell__timeline {
   grid-row: 4;
-  /* 増分 6: **高さは固定**（設計書 §C.7）。旧版は `auto` ＋ `max-height: 40vh` で、
-   * 中身が増えると帯が伸びて地図の上端が動いた（入力エラーで 200 → 220px）。
-   * 高さの真実源はシェルの変数 1 か所で、行そのものも中の `.rail` も同じ値を読む。
-   * あふれは畳みが引き受ける（`rail-fold.ts`）ので、ここは隠すだけでよい。 */
+  /* 高さは固定。中身が増えたら畳む（`rail-fold.ts`）ので、ここは隠すだけでよい。 */
   height: var(--shell-timeline-h);
   box-sizing: border-box;
   min-height: 0;
@@ -596,12 +503,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   grid-row: 5;
 }
 
-/* --- Region chrome: menubar / toolbar / sidebar / statusbar ----------------
- *
- * Backgrounds + borders give each region a clear edge so the layout reads as
- * distinct panels instead of free-floating controls on white (ワイヤーフレーム
- * 感の解消). Kept flat (no gradients / shadows beyond the existing floating
- * panels) per 過剰演出はしない. */
+/* --- アプリバー・ツールバー・右サイドバー・ステータスバーの地と枠線 --- */
 .app-shell__toolbar {
   background: var(--c-panel);
   border-right: 1px solid var(--c-border);
@@ -617,20 +519,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-top: 1px solid var(--c-border);
 }
 
-/* FR-12 経度シフト の上部表示: a compact strip on the RIGHT of the menu bar row
- * (margin-left:auto pushes it past the menus). The strip can shrink (flex: 0 1 auto) and
- * its control wraps (flex-wrap on .longitude-shift), so a narrow window folds the control
- * onto a second line — the `auto` menu-bar row grows and the `1fr` map row absorbs it —
- * rather than pushing a shell-level horizontal scrollbar (ux-cluster「no spurious
- * scrollbars」lock). At the 800px min-width the menus + control fit on one line. */
-/* アプリバーの素性表示 (設計書 §H.6)。メニューの右隣、topBar の左。
- *
- * **縮ませない** (`flex: 0 0 auto`)。縮ませると、いまのアプリバーは 経度シフト・階層深度・
- * 個別フォーカス・グリッド・測量で埋まっていて（N-33 / D-02「一等地が埋まっている」）、
- * 素性表示が「（未…」まで潰れて役に立たなかった（実測）。**どのファイルを開いているかが
- * 常に見えることが V12 の合格条件そのもの**なので、ここは譲らない。
- * 押し出された分は topBar が自分の中で折り返す（もともと折り返す作りになっている）。
- * 個別フォーカスの 4 部品をアプリバーから降ろす（設計書 §B.4）増分 5 で、折り返しは減る。 */
+/* 世界名とファイル名（設計書 §H.6）。メニューの右隣。縮ませない。どのファイルを開いているかは、
+   いつも読めるようにする。 */
 .app-shell__identity {
   display: flex;
   align-items: center;
@@ -643,34 +533,17 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   min-width: 0;
   display: flex;
   align-items: center;
-  /* 増分 5a: **折り返さない**（設計書 §B.4）。
-   *
-   * ここは第6工程から `flex-wrap: wrap` だった。折り返す作りだと、中身が増えるたびに
-   * アプリバーが 54 → 81.2 → 149.2px と段を増やし、**地図の上端が最大 95px 飛ぶ**
-   * （現状分析 §1.3）。段数を 1 段に固定し、入り切らないものは **窓幅だけで決まる
-   * 畳み**（下の @media）で落とす ―― 畳みが選択状態・道具・時刻に依存しないことが
-   * K-3 の要点である。
-   *
-   * あわせて **アプリバーに残すのは 経度だけ** にした（増分 5a）。深さ・格子・測量の
-   * 読み取りはオプションバーへ降ろしてある（設計書 §B.4「個別フォーカスの 4 部品は
-   * アプリバーから降ろす」の実行）。 */
+  /* 折り返さない。段が増えると地図の上端が動く。入り切らないものは、窓幅だけで決まる畳み（下の
+     @media）で落とす。 */
   flex-wrap: nowrap;
   justify-content: flex-end;
   overflow: hidden;
   color: var(--c-chrome-text);
 }
 
-/* --- 鍵の枠（設計書 §C.1 の 4。増分 5 の手直し D1）---------------------------
- *
- * アプリバーの **いちばん右**の 96px 固定枠。`.app-shell__topbar` が
- * `margin-left: auto` で右へ寄るので、その更に右がここになる。
- *
- * **縮ませない**（`flex: 0 0 …`）。鍵は K-6 の唯一の判定点で、「いま直せるのかどうか」が
- * 読めなくなると安全側の判断ができない。押し出されたぶんは topbar（経度シフト）が
- * 自分の畳み段で引き受ける ―― 鍵が入ったぶん、畳みは 96px ぶん早く始まる。
- *
- * **2 状態とも同じ枠**（--shell-lock-w の注記に内訳）。中身で幅が変わらないので、
- * 鍵を開け閉めしてもアプリバーの並びは 1px も動かない（K-3）。 */
+/* --- 編集ロックの枠 ---
+   アプリバーのいちばん右。縮ませない。いま編集できるかどうかは、いつも読めるようにする。
+   足りない幅は、中心経度の側が畳んで空ける。 */
 .app-shell__lock {
   flex: 0 0 var(--shell-lock-w);
   width: var(--shell-lock-w);
@@ -691,8 +564,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: var(--font-size-body);
   line-height: 1.2;
   text-align: center;
-  /* 切れないことは E2E（`scrollWidth <= clientWidth`）が見る。ここで折り返さないのは、
-     折り返すとアプリバーの 32px を突き破るからである。 */
+  /* 折り返すとアプリバーの 32px を突き破る。切れないことは E2E（`scrollWidth <= clientWidth`）が
+     見る。 */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -707,8 +580,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: rgba(255, 255, 255, 0.22);
 }
 
-/* 閉じている（＝読むだけ）ほうを目立たせる。**押されている状態が「止まっている」側**
-   なので、色が付くのは鍵が閉じているときである。 */
+/* ロック中（押されている側）を目立たせる。 */
 /* 白い文字との比を 4.5 以上にする濃さ（#b26a00 だと 4.2）。 */
 .app-shell__lock-button[aria-pressed='true'] {
   background: #aa6500;
@@ -716,8 +588,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: #fff;
 }
 
-/* Menu bar: a single horizontal dark band (FR-111). The five menus sit in a row
- * (the wireframe stacked them vertically because the items had no flex row). */
+/* メニューバー。 */
 .menubar {
   display: flex;
   flex-direction: row;
@@ -727,8 +598,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: var(--c-chrome-text);
   padding: 0 4px;
   user-select: none;
-  /* 第6工程: the menus never shrink below their intrinsic width — a wide topbar
-   * folds ITSELF (flex-wrap above); it must not letter-wrap the menu labels. */
+  /* メニューの文字を折り返させない。 */
   flex-shrink: 0;
 }
 
@@ -752,10 +622,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: rgba(255, 255, 255, 0.14);
 }
 
-/* The dropdown list: a floating surface under its menu button. */
-/* アプリバー（`.app-shell__menubar`）は `overflow: hidden` なので、`absolute` だと 1 枚も見えない
- * （増分 5a 以降ずっと切れていて、E2E は Playwright がアプリバーを中でスクロールして押せていた。教訓 5.105）。
- * `fixed` はそれを抜ける。左は書かない ―― 静的な位置のまま＝押したメニューの真下に出る。 */
+/* メニューの下に出る一覧。 */
+/* アプリバー（`.app-shell__menubar`）は `overflow: hidden` なので、`absolute` だと 1
+   枚も見えない（教訓 5.105）。`fixed` はそれを抜ける。左は書かない。静的な位置のまま、
+   押したメニューの真下に出る。 */
 .menubar__items {
   position: fixed;
   top: var(--shell-appbar-h);
@@ -807,47 +677,33 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: var(--font-size-small);
 }
 
-/* 左のレール（増分 5b ＋ 手直し D2 / 設計書 §C.3）: **道具の 1 段だけ**。
- *
- * 群の区切りは **8px のすき間**（近接によるまとまり）で作る。枠線は入れない ――
- * 88px のレールに枠を足すと、道具の名前に使える幅がさらに減る。
- *
- * --- 縦の予算（手直し D2）------------------------------------------------------
- *
- * レールに使える高さは「窓の高さ − アプリバー 32 − オプションバー 40 − 時刻レール −
- * 状態行 28」である。時刻レールは増分 6 で **112px**（窓が 700px 未満ではレーンが
- * 縮んで 104px）になったので:
- *
- *     1280×800 → 800 − 32 − 40 − 112 − 28 = 588px
- *     1024×700 → 700 − 32 − 40 − 112 − 28 = 488px
- *     1366×768 → 768 − 32 − 40 − 112 − 28 = 556px
- *      800×600 → 600 − 32 − 40 − 104 − 28 = 396px
- *
- * 中身の高さは **486px**（B476）:
- *
- *     上下の余白 4×2 = 8
- *     群と群のすき間 8×4 = 32（群は 選ぶ／描く／形を変える／関係を変える／調べる の 5 つ）
- *     群の中のすき間 2×7 = 14
- *     ボタン 36×12 = 432（道具 11 個 ＋ 測る。設計書 §C.3 の既定。B56 で 32px から戻した）
- *     ------------------------------------------------ 合計 486
- *
- * したがって 1280×800（102px 余る）でも 1366×768（70px 余る）でも **縦スクロールバーは
- * 出ない**。ここが崩れる直し方は 3 つあって、どれも `shell-layout.test.ts` の
- * 「レールの縦の予算」の検査が赤くする: ①ボタンの `min-height` を上げる ②
- * `box-sizing: border-box` を外す（padding と枠線が高さの外へ出て 1 個 46px になる ――
- * **手直し D2 の前はこれで、12 個で 590px あってどの窓でもあふれていた**）③群やボタンを
- * 増やす。
- *
- * **800×600 のような低い窓では収まらない**（396px に 486px は入らない）。**そこは「隠す」のではなく
- * 「送れる」ようにする** ―― `.app-shell__toolbar` の `overflow-y: auto` を残し、
- * 最小の窓では縦に送って全部の道具へ手が届く形にした（設計書 §B.3 は 800×600 を
- * could とし、実用下限を 1024×700 と明記している）。棒が出るのは窓の高さ 689px 以下。700px で 488px、
- * 690px で 486px あり、どちらでも道具が収まる。名前の幅を賄うレールの幅広げも 689px 以下に合わせる。 */
+/* --- ツールバー ---
+   
+   まとまりの区切りは 8px のすき間で作る。枠線を足すと、名前に使える幅が減る。
+   
+   使える高さは「窓の高さ − アプリバー 32 − オプションバー 40 − 時間軸 112（窓が 700px 未満は
+   104）−ステータスバー 28」:
+   
+       1280×800 → 588px
+       1366×768 → 556px
+       1024×700 → 488px
+        800×600 → 396px
+   
+   中身の高さは 486px:
+   
+       上下の余白 4×2 = 8
+       まとまりの間 8×4 = 32（5 つ）
+       まとまりの中のすき間 2×7 = 14
+       ボタン 36×12 = 432
+   
+   窓の高さが 690px 以上なら縦のスクロールバーは出ない。689px 以下では、隠さずスクロールで
+   届くようにする（`.app-shell__toolbar` の `overflow-y: auto`）。ボタンの高さや数を変えると
+   崩れ、`shell-layout.test.ts` の縦の予算の検査が落ちる。 */
 .toolbar {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  /* 左右は 2px（4px だと名前が 5px 切れた。B140 の手直し）。 */
+  /* 左右は 2px（4px だと名前が 5px 切れる）。 */
   padding: 4px 2px;
   min-width: 0;
 }
@@ -867,11 +723,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   min-width: 0;
 }
 
-/* 道具のボタンは吹き出しの包み（`.tooltip`）越しに置かれ、「測る」は測量の器
-   （`.survey-controls`）越しに置かれる。**どちらも縦 1 列の器として振る舞わせる** ――
-   既定の `display: inline-block` / `display: flex`（横並び）のままだと、中のボタンが
-   内容幅にしか広がらず、行ごとに幅が違って読みにくいうえ、インライン整形文脈の
-   ベースラインのすき間が 1 行あたり数 px 積もって縦の予算を静かに食う。 */
+/* ボタンは吹き出しの包み（`.tooltip`）越しに、「測る」は `.survey-controls` 越しに置かれる。
+   どちらも縦 1 列の器にする。既定の表示のままだと、ボタンの幅がふぞろいになり、行ごとのすき間が
+   縦の予算を食う。 */
 .toolbar .tooltip,
 .toolbar .survey-controls {
   display: block;
@@ -880,26 +734,19 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .toolbar button {
   font: inherit;
-  /* 設計書 §C.3 の「文字 12px」。13px のままだと「測量モード」（全角 5 文字 ＝ 65px）が
-     文字に使える 72px にほとんど余裕なく収まり、環境差で切れる。 */
+  /* 13px だと、長い名前が環境しだいで切れる。 */
   font-size: var(--font-size-body);
   display: block;
   width: 100%;
-  /* **padding と枠線を高さ・幅の内側に入れる。** これが無いと `min-height: 36px` は
-     「中身だけで 36px」になり、実際のボタンは 36 ＋ padding 8 ＋ 枠線 2 ＝ 46px になる
-     （上の縦の予算がそのぶん崩れる）。 */
+  /* 余白と枠線を高さ・幅の内側に入れる。無いとボタンが 46px になり、上の縦の予算が崩れる。 */
   box-sizing: border-box;
-  /* 88px の中に収める。中身で幅が変わらないよう、はみ出しは切る。
-     切れていないことは E2E が `scrollWidth <= clientWidth` で見る。
-     文字に使えるのは 88 − 枠線 1（レールの右） − レールの余白 2×2 − ボタンの
-     padding 2×2 − ボタンの枠線 1×2 ＝ 77px。いちばん長い「◎ 穴・飛び地」で 75.3px（実測）。
-     縦スクロール条が出る低い窓では、レールの幅を 104px にして条の 15px ぶんを賄う。 */
+  /* はみ出しは切る（切れていないことは E2E が見る）。文字に使えるのは 88 − 枠線 1 − 余白 2×2
+     −ボタンの余白 2×2 − ボタンの枠線 1×2 ＝ 77px。いちばん長い「◎ 穴・飛び地」は 75.3px。 */
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   text-align: left;
-  /* 設計書 §C.3 の既定。12 個が 1366×768 に収まることは上の縦の予算のとおり（B56）。 */
   min-height: 36px;
   padding: 4px 2px;
   background: var(--c-surface);
@@ -919,15 +766,14 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-color: var(--c-accent);
 }
 
-/* --- 右パネル: 上下 2 区画の同時表示（増分 4 / 設計書 §B.1・§E-1）----------
- *
- * 排他タブをやめたので、区画は **両方いつも見えている**。上が地物一覧、下が選んだ地物で、
- * 既定は 60:40（幅 1500px 以上の窓は、下の `@media` が決める）。
- * 仕切り（`.sidebar__splitter`）を動かすと上段の高さを px で覚え、窓に入らない間だけ下限まで縮む。
- *
- * **スクロールは区画ごとに 1 つ**（`.sidebar__panel-body`）。外側の
- * `.app-shell__sidebar` にも `overflow-y: auto` があるが、こちらの区画が
- * `min-height: 0` ＋ `overflow: hidden` で高さを閉じるので二重スクロールにはならない。 */
+/* --- 右サイドバー: 上下 2 区画 ---
+   
+   上が地物一覧、下が選んだ地物で、既定は 60:40（幅 1500px 以上の窓は、下の `@media` が決める）。
+   仕切り（`.sidebar__splitter`）を動かすと上段の高さを px で覚え、窓に入らない間だけ下限まで
+   縮む。
+   
+   スクロールは区画ごとに 1 つ（`.sidebar__panel-body`）。区画が `min-height: 0` ＋
+   `overflow: hidden` で高さを閉じるので、外側の `.app-shell__sidebar` とは二重にならない。 */
 .sidebar {
   display: flex;
   flex-direction: column;
@@ -935,16 +781,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   min-height: 0;
 }
 
-/* **区画の下限を守れないほど窓が低いときは、右パネルの列そのものが縦にスクロールする。**
- *
- * 2 区画はそれぞれ自分の下限（`min-height`）を持つ。窓が足りていれば合計が `height: 100%` に
- * 収まるのでスクロール条は出ない（既定の 1280×800 でも 1600×1000 でも出ない）。
- * `min-height: min-content` は使わない。Chromium の版によっては、一覧の全部の行の高さや
- * 仕切りで決めた高さが下限に入り、下の区画が画面の外へ出る。
- * 足りないとき（最小窓 800×600 では時刻レールが 201px を占め、右パネルの列は 155px しか
- * 残らない）は、区画を潰して「行が 1 行も見えない」状態を作るより、**上段を下限の高さで
- * 描き切って列をスクロールさせる**ほうが探せる。時刻レールが 112px に縮む増分 6 のあとは
- * 最小窓でも収まる見込みである。 */
+/* 窓が低くて 2 区画の下限（`min-height`）を守れないときは、区画を潰さず、
+   列ごと縦にスクロールさせる。`min-height: min-content` は使わない。Chromium の版によっては、
+   一覧の全部の行の高さや仕切りで決めた高さが下限に入り、下の区画が画面の外へ出る。 */
 .sidebar__sections {
   display: flex;
   flex-direction: column;
@@ -961,46 +800,22 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   overflow: hidden;
 }
 
-/* 上段（地物一覧）の既定の高さ。仕切りを動かすと inline style の `flex` が勝つ。
- * 幅の広い窓の既定は、下の `@media (min-width: 1500px)` が決める。
- *
- * **縮められる形（`0 1 60%`）にしてある。** 下段には `min-height` があるので、
- * 右パネルの列が短いとき（時刻レールがまだ 112px に縮んでいない今の姿では実測
- * 397px）に上段が譲る。列が十分に高ければ 60:40 のままになる。
- *
- * **下限は「行が 1 行は見える高さ」** ＝ 見出し 31 ＋ 余白 20 ＋ 一覧の見出し群 90
- * ＋ 行 28 ＝ 169（状態行は隠れた行があるときだけ出るので数に入れない）。ここが 60px
- * だったせいで、既定の 1280×800 では上段が 108px しか取れず、**行が 1 行も区画の中に
- * 入っていなかった**（中身は区画の 23px 下から始まっていた）。下限を割るときは列ごと
- * スクロールする。 */
+/* 上段（地物一覧）の既定の高さ。仕切りを動かすと、要素に直接書く `flex` が勝つ。列が短いときは
+   下段の下限へ譲るので、縮められる形（`0 1 60%`）にする。下限は、見出しと一覧の操作の下に行が
+   1 つ見える高さ。 */
 .sidebar__panel[data-testid='sidebar-panel-list'] {
   flex: 0 1 60%;
   min-height: 172px;
 }
 
-/* 下段（選んだ地物）は残り全部。**下端に固定した保存列（36px）と、その上の
- * 予告・断りの行が同時に見える高さを下限として持つ。** ここを割ると、保存列が
- * 節の見出しを覆って「押せるはずのものが押せない」状態になる（実際に E2E が
- * 「スタイルの節が保存列に隠れて押せない」で捕まえた＝教訓 5.14 の型）。 */
+/* 下段（選んだ地物）は残り全部。保存の列と、その上の予告・断りの行が同時に見える高さを下限に
+   持つ。 */
 .sidebar__panel[data-testid='sidebar-panel-properties'] {
-  /* **`1 1 0`（中身に依らない基準）にしてある。** `1 1 auto` だと基準が中身の高さに
-   * なるので、地物を選んだ瞬間（案内文 1 行 → 素性欄の全部）に下段が伸びて **上段の
-   * 一覧が縮み、行が上へずれる**。実測では、行をダブルクリックしたときの 2 回目の
-   * クリックが仕切りに当たって、その場編集が開かなかった（K-3「選択状態で寸法が
-   * 動かない」の右パネル版）。基準を 0 にすると、区画の高さは **窓と仕切りだけ**で
-   * 決まり、中身では動かない。 */
+  /* 基準は中身に依らない `1 1 0`。`1 1 auto` だと、地物を選んだ瞬間に下段が伸びて上段の
+     行がずれ、ダブルクリックの 2 回目が別の所に当たる。 */
   flex: 1 1 0;
-  /* **下限は窓に追随する。** 300px の固定値だと、右パネルの列が 416px しかない
-   * 1280×800 で下段が 300px を先に取り、上段には 108px しか残らなかった（＝上の
-   * 「行が 1 行も見えない」の直接の原因）。`min(300px, 45%)` にすると、列が高い
-   * ときだけ 300px まで伸び、低いときは上段へ譲る。割合は **55%**（1280×800 で
-   * 229px、1366×768 で 211px、1600×1000 で 300px ＝ 上限に当たる）。
-   *
-   * **50% では足りなかった**（当時の実測）。素性欄の見出しと保存列はどちらも中身で
-   * 2 行になる（「錨を新しく作ります（…）」「値が変わっていません。この年に錨だけ
-   * 作るなら…」）。器 177px のとき、当時は両者を重ねていたので間の帯が 25px しかなく、
-   * 22px の節の見出しが押せなかった（教訓 5.61）。いまは重ねない 3 段の flex
-   * （property.css）で、見出しと保存列の残りが本文の取り分になる。 */
+  /* 下限は窓に追随させる。300px の固定だと、低い窓で上段の行が見えなくなる。割合を
+     50% まで下げると、見出しと保存の列がどちらも 2 行になったときに、間の欄が足りない。 */
   min-height: min(300px, 55%);
 }
 
@@ -1030,8 +845,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   text-overflow: ellipsis;
 }
 
-/* いまどちらを見ればよいかの印（排他タブの「選ばれている」ではない）。
- * 左の線は影で引く（枠線で引くと、ボタンの角丸で線の上下が内側へ曲がる）。 */
+/* いまどちらの区画を見ればよいかの印。左の線は影で引く（枠線で引くと、ボタンの角丸で線の上下が
+   内側へ曲がる）。 */
 .sidebar__panel-title[aria-pressed='true'] {
   color: var(--c-accent);
   box-shadow: inset 3px 0 0 var(--c-accent);
@@ -1045,28 +860,18 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   padding: 10px;
   overflow-x: hidden;
   overflow-y: auto;
-  /* **`scroll-padding-bottom` は置かない**（2026-09-05、増分 4 の手直しで外した）。
-   *
-   * 見出しと保存列を `position: sticky` で重ねていた頃は、下だけに寄せ代を取ると
-   * `scrollIntoView({block:'center'})` の「真ん中」が上の見出しの下へ潜った（実測:
-   * 器 177px・見出し 55px で、寄せ先が 435px ＝ 見出しの帯の中）。いまは重ねない 3 段の
-   * flex（property.css、教訓 5.61）なので、寄せ代を置く理由そのものが無い。
-   *
-   * 見せたい部品は **寄せる側が真ん中を明示する**（`PropertyPanel` の名前欄、E2E の
-   * `openPropertySection`）。 */
+  /* `scroll-padding-bottom` は置かない。見出しと保存の列は本文に重ならない（property.css、教訓
+     5.61）。 */
 }
 
-/* **上段の器はスクロールしない。** 一覧は自分の中にスクロールする器
- * （`.ledger__scroller`）を持っているので、外側にもう 1 つスクロールを作ると
- * 「行は在るのに区画の外」という状態になる（実測: 器が 77px、一覧の中身が 207px で、
- * 行は区画の 23px 下から始まっていた）。高さは区画の残りで決まり、足りないぶんは
- * 一覧の中の器が引き受ける。 */
+/* 上段の器はスクロールしない。一覧が自分のスクロールする器（`.ledger__scroller`）を持つので、
+   外側にも作ると、行が在るのに区画の外という状態になる。 */
 .sidebar__panel[data-testid='sidebar-panel-list'] > .sidebar__panel-body {
   overflow-y: hidden;
 }
 
-/* 仕切り 6px（設計書 §B.1 の「≡ 仕切り 6px」）。掴んで上下に動かす。枠線は 6px の内側に入れる。外へ足すと、
- * 2 区画の下限と合わせて 800×600 の右サイドバーの高さを超え、全体に送り棒が出る（B501）。 */
+/* 上下に動かす仕切り。枠線は 6px の内側に入れる。外へ足すと、2 区画の下限と合わせて
+   800×600 の右サイドバーの高さを超え、全体にスクロールバーが出る。 */
 .sidebar__splitter {
   flex: 0 0 6px;
   box-sizing: border-box;
@@ -1082,25 +887,22 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: var(--c-accent);
 }
 
-/* 鍵盤でも動かせる（↑↓ で 16px、Home/End で端）ので、焦点が見えなければならない。 */
+/* キーボードでも動かせる（↑↓ で 16px、Home/End で端）ので、焦点が見えなければならない。 */
 .sidebar__splitter:focus-visible {
   outline: 2px solid var(--c-accent);
   outline-offset: -2px;
 }
 
-/* --- 地物一覧（台帳。増分 4 / 設計書 §C.5）---------------------------------
- *
- * **行の高さは 28px 固定・折り返しなし。** 現状は 31.6／49.2／51.6px の 3 種類で
- * 113 行（14.6%）が 2 行になっていた（現状分析 §0-1）。高さが揃っていないと
- * 仮想スクロールの計算（`ledgerWindow`）が成り立たないので、ここは寸法の単一真実源で
- * ある。行の中身は `overflow: hidden` + `white-space: nowrap` で 1 行に収める。 */
+/* --- 地物一覧 ---
+   
+   行の高さは 28px 固定で、折り返さない。そろっていないと仮想スクロールの計算（`ledgerWindow`）が
+   成り立たない。 */
 .ledger {
   display: flex;
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  /* 器より中身が高くなったら **中で切る**（外へはみ出して区画の下に潜らない）。
-   * 器の高さは区画が決め、足りないぶんは行の器（`.ledger__scroller`）が引き受ける。 */
+  /* 器より中身が高くなったら中で切る。足りない分は `.ledger__scroller` が引き受ける。 */
   overflow: hidden;
   gap: 4px;
 }
@@ -1165,20 +967,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-color: var(--c-accent);
 }
 
-/* 仮想スクロールの容器。**ここだけがスクロールする**（区画の本体は高さを閉じる）。
- *
- * **下限は 1 行（28px）。** 以前は 3 行（84px）にしてあったが、上段の区画が 108px
- * しか取れないときは 84px の下限そのものが器からはみ出し、**行が区画の下へ出て
- * 1 行も見えない**状態を作っていた（手直し A1）。いまは上段の区画の下限
- * （`min-height: 172px`）が「見出し群 ＋ 1 行」を保証し、ここはその中で残りを取る。
- *
- * **なぜ区画が低いのか**: 時刻レールがまだ 112px に縮んでいないため（増分 6）。
- * 1280×800 で右パネルの列は実測 416px しかなく、設計書 §B.2 の 350/232 は取れない。 */
+/* 仮想スクロールの容器。ここだけがスクロールする。 */
 .ledger__scroller {
   flex: 1 1 auto;
-  /* **1 行は必ず見える**（28px）。ここが 84px だったので、区画が低いときは器から
-   * はみ出して行が区画の外へ出ていた。下限を 1 行にすると、低い区画でも「行が
-   * 少なくとも 1 つは押せる」が成り立つ。 */
+  /* 1 行は必ず見える高さ。大きくすると、区画が低いときに器からはみ出して、行が区画の外へ出る。 */
   min-height: 28px;
   overflow-x: hidden;
   overflow-y: auto;
@@ -1200,9 +992,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: flex;
   align-items: center;
   gap: 2px;
-  /* **境界線を高さの中に入れる。** `content-box` のままだと 1px の下線が外へ足されて
-   * 実測 28.8px（DPR 1.25 なら 29px）になり、仮想スクロールが前提にしている 28px と
-   * ずれる。5,000 件では 4,000px 積み上がって、最後の行まで送れなかった。 */
+  /* 境界線を高さの中に入れる。外へ足すと、仮想スクロールが前提にする 28px とずれ、件数が多いと
+     最後の行までスクロールできない。 */
   box-sizing: border-box;
   height: 28px;
   min-width: 0;
@@ -1380,11 +1171,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 
-/* --- 「◯◯ ▾」ポップオーバーの共通の見た目（増分 5a / shell/OptionPopover）--------
- *
- * 「深さ ▾」「座標 ▾」「経度 ▾」が同じ器を使うので、見た目も 1 か所に置く。
- * **`[hidden]` の打ち消しを必ず併記する**（教訓 5.56）―― 書かないと、閉じているはずの
- * パネルが `display: flex` の勝ちで画面左上に居座り、下のボタンのクリックを奪う。 */
+/* --- 「◯◯ ▾」のポップオーバーの共通の見た目 ---
+   
+   「深さ ▾」「座標 ▾」「経度 ▾」が使う。`[hidden]` の打ち消しを必ず併記する。クラスの
+   `display` が `[hidden]` に勝つので、書かないと、閉じているはずのパネルが画面の左上に残って下の
+   ボタンのクリックを奪う。 */
 .option-popover__button {
   min-height: var(--control-h);
   padding: 2px 8px;
@@ -1401,16 +1192,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-color: var(--c-accent);
 }
 
-/* 「◯◯ ▾」の器（`OptionPopover`）が **どのパネルにも必ず付ける** class。
- *
- * パネルは `position: fixed` で浮いているが、DOM ではアンカーと同じ包み（オプションバーの
- * `.option-bar__settings` の中の `.option-bar__slot`）の子である。設定欄は帯を 1 行に保つ
- * ために `white-space: nowrap` を持つので、**書かないとパネルの中の文がそれを受け継いで
- * 折り返さない**。［表示］の板では案内の文が 1 行のまま 869px に延び、種別の欄
- * （`fieldset`）がそれに引きずられて、行のボタンが板（346px）の右の外へ出た。
- * 同じパネルが「≫」の中へ畳まれたとき（親が帯そのもの）は折り返していたので、
- * 置き場所で見た目が変わらないよう、器の側で戻す。ボタンや 1 行に保ちたい行は、
- * それぞれの規則が自分で `nowrap` を書いている。 */
+/* 「◯◯ ▾」の器（`OptionPopover`）がどのパネルにも付ける class。パネルは
+   DOM ではオプションバーの設定欄の子なので、設定欄の `white-space: nowrap` を受け継ぐ。
+   ここで戻さないと、中の文が折り返さず、パネルの右の外へはみ出す。1 行に保ちたい部品は自分で
+   `nowrap` を書く。 */
 .option-popover__layer {
   white-space: normal;
 }
@@ -1436,7 +1221,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: 12px;
 }
 
-/* 深さ ▾ の中身は元アプリバーの `.global-depth`（横並び）なので、縦に積み直す。 */
+/* 深さ ▾ の中身は `.global-depth`（横並び）なので、縦に積み直す。 */
 .option-popover__panel--depth {
   width: 300px;
 }
@@ -1472,12 +1257,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   gap: 4px;
 }
 
-/* --- 表示 ▾ ポップオーバー（増分 4 / C7）------------------------------------
- *
- * 置き方は「吸着 ▾」とまったく同じ（`position: fixed` ＋ アンカーの矩形から座標、
- * バックドロップ無し、`[hidden]` の打ち消しを併記）。**中身は既存の表示制御パネル
- * （`.display-filter`）をそのまま入れる**ので、その規則は下（1579 行付近）のものを
- * 共有する ―― 置き場所が一覧の下からここへ移っただけである。 */
+/* --- 表示 ▾ のポップオーバー ---
+   中身は `.display-filter`（規則は下のほう）。置き方は「吸着 ▾」と同じ。 */
 .display-options__button {
   min-height: var(--control-h);
   padding: 2px 8px;
@@ -1490,8 +1271,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   white-space: nowrap;
 }
 
-/* **`hidden` は `display: flex` に負ける**（教訓 5.56）。打ち消しを必ず併記する ――
-   書かないと、閉じているはずのパネルが画面の左上に居座って下のボタンのクリックを奪う。 */
+/* 打ち消しが要る理由は「◯◯ ▾」のポップオーバーと同じ。 */
 .display-options__panel[hidden] {
   display: none;
 }
@@ -1514,17 +1294,15 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: 12px;
 }
 
-/* 板の中の欄（`fieldset`）は **板の幅より広がらない。** fieldset は既定で
- * `min-inline-size: min-content` を持ち、中身のいちばん長い 1 行まで広がる。種別の行は
- * 1 行に保つ（`nowrap`）ので、長い種別の名前があると欄ごと延び、行のボタンが板の右の
- * 外へ出る（名前の「…」は欄が広がらないときにだけ効く）。素性欄の色の欄と同じ直し方
- * （`property.css` の `.style-section__color`）。 */
+/* 中の欄（`fieldset`）はパネルの幅より広がらない。fieldset は既定で
+   `min-inline-size: min-content` を持ち、長い種別の名前があると欄ごと延びて、行のボタンが
+   パネルの右の外へ出る。 */
 .display-filter fieldset {
   min-inline-size: 0;
   min-width: 0;
 }
 
-/* 種別（札）ごとの 1 行 × 3 トグル（設計書 §E.1 の V5(b)）。 */
+/* 種別ごとの 1 行に、切替が 3 つ。 */
 .display-filter__labels {
   display: flex;
   flex-direction: column;
@@ -1576,10 +1354,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 
-/* --- 検索して移動（Ctrl+P。増分 4 / 設計書 §C.2 の 26）---------------------
- *
- * シェルの **前面層**（`.app-shell__overlay`）に置く。地図に重なる層ではないので、
- * K-2 の事故（地図のクリックを奪う）は構造的に起きない。窓の上部中央に出す。 */
+/* --- 検索して移動（Ctrl+P） ---
+   前面層（`.app-shell__overlay`）に、窓の上部中央へ出す。 */
 .jump-palette {
   position: fixed;
   top: 12vh;
@@ -1665,8 +1441,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: 12px;
 }
 
-/* 閉じるボタン（手直し C2）。外を押しても Escape でも閉じるが、**閉じ方が分かる形**が
- * 画面に 1 つも無いのは「出口の無い状態」である（C9 の①）。 */
+/* 外を押しても Escape でも閉じるが、閉じ方が画面から分かるようにボタンも置く。 */
 .jump-palette__close {
   align-self: flex-end;
   font: inherit;
@@ -1685,14 +1460,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: var(--c-text);
 }
 
-/* --- 状態行 28px の 5 枠 (設計書 §C.8 / §H.6) -------------------------------
- *
- * ┌ 座標 240 ┬ 縮尺 160 ┬ 直前の結果 1fr ┬ 取り消し 160〜 ┬ 最終保存 176 ┐
- *
- * **枠の幅は固定で、中身が空でも枠は残る** (K-3 と同じ規則)。取り消しだけは 160px を下限に、
- * 直前の結果が使わない空きへ伸びる（B597）。カーソルが地図の外へ出ても
- * 座標枠は 240px のままで「—」だけが入れ替わるので、状態行の中身が動いても地図はずれない。
- * 高さも 28px 固定 — 長い拒否理由が入っても伸びない (伸びると地図の下端が上がる)。 */
+/* --- ステータスバー ---
+   
+   ┌ 座標 240 ┬ 縮尺 160 ┬ 直前の結果 1fr ┬ 取り消し 160〜 ┬ 最終保存 176 ┐
+   
+   枠の幅は固定で、中身が空でも枠は残る。取り消しだけは 160px を下限に、直前の結果が使わない
+   空きへ伸びる。高さも固定。長い断りで伸びると、地図の下端が上がる。 */
 .statusbar {
   display: flex;
   flex-wrap: nowrap;
@@ -1703,7 +1476,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: var(--c-chrome);
   color: var(--c-chrome-text);
   font-size: 12px;
-  /* 高さの真実源はシェルの変数 1 か所（`.app-shell` の --shell-status-h）。 */
   height: var(--shell-status-h);
   overflow: hidden;
 }
@@ -1727,13 +1499,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   flex: 0 0 160px;
 }
 
-/* 直前の結果だけが伸びる。長い理由は省略記号で切り、枠は動かさない。
- *
- * **下限を切る**（D2）。800×600 では 座標 240 ＋ 縮尺 160 ＋ 取り消し 160 ＋ 最終保存 160
- * ＝ 720px を固定枠が取ってしまい、いちばん大事な「直前の結果」が実測 28px まで潰れて
- * 1 文字も読めなかった。下限を切ったうえで、狭い窓では **両端の 4 枠のほうを畳む**
- * （下のメディアクエリ）。畳むだけで消さないのは、V12 の合格条件（開いているファイル・
- * 未保存の印・最終保存時刻が常に見える）を狭い窓でも守るためである。 */
+/* 直前の結果だけが伸びる。長い理由は省略記号で切る。下限を切るのは、800×600 で固定の枠に押されて
+   1 文字も読めなくなるため。狭い窓では、代わりにほかの 4 枠を詰める（下の @media）。
+   消さないのは、最終保存の時刻をいつも見えるようにするため。 */
 .statusbar__frame--result {
   flex: 1 1 auto;
   min-width: 200px;
@@ -1750,8 +1518,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   flex: 0 0 176px;
 }
 
-/* 最終保存の文。自動保存の断り書きが付いて 1 行に入らないときは、断り書きを 2 行目へ送る（B598）。
- * 28px の行に 2 行が入る行の高さにし、行の高さは変えない。 */
+/* 最終保存の文。自動保存の断り書きが付いて 1 行に入らないときは、断り書きを 2 行目へ送る。
+   28px の行に 2 行が入る行の高さにし、行の高さは変えない。 */
 .statusbar__saved-text {
   white-space: normal;
   line-height: 13px;
@@ -1778,10 +1546,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   text-overflow: ellipsis;
 }
 
-/* 狭い窓（〜1180px）では、両端の 4 枠を詰めて「直前の結果」の幅を確保する（D2）。
- * 800px の内訳: 余白 20 ＋ 隙間 32 ＋ 座標 160 ＋ 縮尺 108 ＋ 取り消し 110 ＋ 最終保存 170
- * ＝ 600px。残る 200px が「直前の結果」に回り、下限 200px を満たす。最終保存の 170px は、いちばん長い
- * 断り書き「（自動保存できませんでした）」が 1 行に入る幅。 */
+/* 狭い窓（〜1180px）では、両端の 4 枠を詰めて「直前の結果」の幅を確保する。800px の内訳: 余白 20
+   ＋ 隙間 32 ＋ 座標 160 ＋ 縮尺 108 ＋ 取り消し 110 ＋ 最終保存 170＝ 600px。残る
+   200px が「直前の結果」に回り、下限 200px を満たす。最終保存の 170px は、いちばん長い断り書き
+   「（自動保存できませんでした）」が 1 行に入る幅。 */
 @media (max-width: 1180px) {
   .statusbar__frame--coords {
     flex: 0 0 160px;
@@ -1814,13 +1582,13 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: #ffe08a;
 }
 
-/* 中立（やめた・何も変わらなかった）。**成功の緑では出さない** — 「保存をやめました」を
- * 緑で出すと「保存できた」と読み違える（実機で読み違えた）。地の色のまま置く。 */
+/* 中立（やめた・何も変わらなかった）。成功の緑では出さない。「保存をやめました」が緑だと
+   「保存できた」と読み違える。 */
 .statusbar__value[data-tone='neutral'] {
   color: inherit;
 }
 
-/* 「明示的に閉じる」だけが消す契機 (教訓 5.12 / K-7)。時間では消えない。 */
+/* 「明示的に閉じる」だけが消す契機。時間では消えない。 */
 .statusbar__dismiss {
   flex: none;
   align-self: stretch;
@@ -1835,8 +1603,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   min-height: 0;
 }
 
-/* 結果の文に添えたボタン（増分 8C の手直し:「測量の線を消しました［戻す］」）。28px の行に
- * 収まる 24px（行の箱を変えない）で、文と同じ色の枠線を付けてボタンだと分かるようにする。 */
+/* 結果の文に添えたボタン。28px の行に収まる 24px で、文と同じ色の枠線を付けてボタンだと
+   分かるようにする。 */
 .statusbar__action {
   flex: none;
   border: 1px solid currentColor;
@@ -1851,9 +1619,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   min-height: var(--control-h-sm);
 }
 
-/* Cursor 経緯度 readout (FR-111): tabular digits so the text does not jitter in width
-   as the cursor moves. 緯度と経度が 1 行に入らない狭い窓では、経度を 2 行目へ送る（B598）。
-   2 行が 28px の行に入る行の高さは、最終保存の文（.statusbar__saved-text）と同じ。 */
+/* カーソルの緯度と経度。動かしても幅が揺れないよう、数字は等幅にする。1 行に入らない狭い窓では、
+   経度を2 行目へ送る。行の高さは最終保存の文（`.statusbar__saved-text`）と同じ。 */
 .statusbar__coords {
   font-variant-numeric: tabular-nums;
   white-space: normal;
@@ -1865,18 +1632,13 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   white-space: nowrap;
 }
 
-/* --- アプリバーの素性表示 (設計書 §H.6): 世界名・ファイル名・未保存の印 ------
- *
- * メニューの右隣に置く。**中身の長さで行の高さを変えない** ので省略記号で切る。
- * 未保存の印は 1 文字なので、付いたり消えたりしても幅の変動はごく小さい。 */
+/* --- 世界名・ファイル名・未保存の印（設計書 §H.6） --- */
 .app-identity {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  /* **固定幅**（B1）。`max-width` だけでは中身の長さで実幅が変わる（実測 120px→…）ので、
-   * 伸びも縮みもしない箱にする。中身は省略記号で切る（下の world / file）。
-   * 未保存の印は下の `.app-identity__dirty` が常に枠を確保する。 */
+  /* 固定幅。`max-width` だけだと、中身の長さで実際の幅が変わる。 */
   flex: 0 0 var(--shell-identity-w);
   width: var(--shell-identity-w);
   box-sizing: border-box;
@@ -1910,9 +1672,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   opacity: 0.6;
 }
 
-/* 未保存の印の **枠**。印が付いていなくても幅を占め続ける（B1）。要素ごと出し入れ
- * すると、印が付いた瞬間に素性表示が広がって上部バーの折り返し段数が変わり、
- * 地図が 34px 飛ぶ（窓幅 1340 / 1500 で実測）。 */
+/* 未保存の印の枠。印が無くても幅を占め続け、付いた瞬間に並びが動かないようにする。 */
 .app-identity__dirty {
   flex: 0 0 10px;
   width: 10px;
@@ -1920,32 +1680,20 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: #ffd166;
 }
 
-/* --- オプションバー (設計書 §C.4 / §B.4) -------------------------------------
- *
- * 「いま持っている道具の、いまの状況」を 1 行で見せる帯。**寸法を選択状態に依存させない**
- * (K-3) ことがこの規則の目的である。過去の守り方は「常に固定幅のボタンを出しっぱなしにして
- * 無効化する」で、それが起動直後から灰色の部品が 400px 弱を占める原因になっていた (N-33)。
- * ここでは **固定寸法の枠に入れて中身だけ差し替える** 形にする:
- *
- *  - 行の高さは 40px 固定。中身が増えても減っても動かない (`flex-wrap: nowrap` で
- *    折り返さない = 窓幅で地図の上端が上下する §1.3 の事故も起こさない)。
- *  - 道具名 112 / 確定 176 は `flex: 0 0 <固定px>`。対象は窓幅だけで決まる 240〜440px。**対象欄は 0 件でも枠が残り**
- *    「（未選択）」が薄く出る。確定欄は確定の要らない道具のとき空の 176px として残る。
- *  - 伸縮するのは「次の一手」と「設定」だけで、どちらも `overflow: hidden`。中身がどれだけ
- *    長くても外寸を押し広げられない (共有規則の `min-width: 0`)。
- *  - ただし **設定欄だけは下限 208px を切る**。上限（押し広げない）だけを縛ると、
- *    「次の一手」が長いときに設定欄が潰れて中の部品が消える (実測 35px まで潰れた)。
- *    208px は **いま載っている 2 部品が並びきる幅** で、内訳は `.option-bar__settings` の
- *    注記に書いた。縮む役は `min-width: 0` のままの「次の一手」が引き受ける。
- */
+/* --- オプションバー（設計書 §C.4・§B.4） ---
+   
+   いまのツールの状況を 1 行で見せる。枠の寸法は選択状態に依らず固定し、中身だけを差し替える。
+   
+   - 対象は 0 件でも枠が残る。確定の欄も、確定の要らないツールのときは空のまま残る。
+   - 伸縮するのは「次の一手」と「設定」で、どちらも中身の長さでは外へ広がらない（共有規則の
+     `min-width: 0`）。
+   - 設定欄だけは下限を持つ（`.option-bar__settings`）。縮む役は「次の一手」が引き受ける。 */
 .option-bar {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
   box-sizing: border-box;
-  /* 高さの真実源はシェルの変数 1 か所（`.app-shell` の --shell-optionbar-h）。行と帯の
-   * 両方が同じ値を読むので、片方だけ直して段差が出ることがない。 */
   height: var(--shell-optionbar-h);
   padding: 0 10px;
   background: var(--c-panel);
@@ -1975,12 +1723,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .option-bar__target {
-  /* 幅は窓幅だけで決め、対象の名前の長さでは変えない（K-3）。窓が 1366px より広い分は、半分を
-   * ここへ、残りを「次の一手」と設定欄へ回す（B775）。1366px 以下は 240px のまま。 */
+  /* 幅は窓幅だけで決め、対象の名前の長さでは変えない。窓が 1366px より広い分は、半分をここへ、
+     残りを「次の一手」と設定欄へ回す。1366px 以下は 240px のまま。 */
   flex: 0 0 clamp(240px, calc(240px + (100vw - 1366px) * 0.5), 440px);
 }
 
-/* 次の一手の枠は「文 ＋ 押せるボタン」（手直し E1 / 設計書 §H.5）。ボタンは 0 個でよい。 */
+/* 次の一手の枠は「文 ＋ 押せるボタン」。ボタンは無いこともある。 */
 .option-bar__next-text {
   min-width: 0;
   overflow: hidden;
@@ -2010,39 +1758,13 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .option-bar__settings {
-  /* **縮まない区画にする**（増分 5 の手直し 2 回目）。旧版は `flex: 0 1 auto` で、
-     「次の一手」（`flex: 1 1 auto`）と **基準幅に比例して**縮み合っていた。畳みの予算は
-     「次の一手」に 160px を見込んで計算しているのに、実際には「次の一手」が 189〜204px を
-     取り、設定欄は予算より 36px 狭くなる ―― いちばん右の「≫」が欄の外へこぼれ、
-     `overflow: hidden` なので **見えないまま**格子・深さに手が届かなかった（実測 1024〜
-     1200px）。縮まない区画にして、予算を `max-width` として `OptionBar.tsx` が実際に
-     嵌めると、中身は必ず予算の内側に収まり、余りは「次の一手」が受け取る。
-     縮む役は `min-width: 0` を持つ `.option-bar__next` が引き受ける。 */
+  /* 縮まない区画にする。`flex: 0 1 auto` だと「次の一手」と縮み合って `OptionBar.tsx` の
+     見積りより狭くなり、右端の「≫」が見えないまま切れる。上限は `OptionBar.tsx` が
+     `max-width` として嵌める。 */
   flex: 0 0 auto;
-  /* **下限を切る**（共有規則の `min-width: 0` をここだけ上書きする）。設定欄は
-     `flex: 0 1 auto` なので、「次の一手」に長い文（拒否理由など）が入ると縮む側に回る。
-     設定欄は `overflow: hidden` なので、潰れたぶんは中の部品が右から順に切り落とされる
-     ── 実測では 35px まで潰れ、［1 つ戻す］も「吸着 ▾」も画面から消えた。
-
-     136px は **作図中に必ず読めていてほしい 2 部品が並びきる幅**（設定欄にはこのほかに
-     「記録する年: N年」も載るので、部品は全部で 3 つある。3 つ全部を並べる幅を下限に
-     すると「次の一手」から奪いすぎるので、**下限は 2 部品ぶんに留め**、残りは幅に余裕が
-     あるときだけ並ぶ形にした）。12px の文字で数えた内訳:
-       ・「吸着 ▾」（`.snap-options__button`）= 「吸着」2 文字 24px ＋ 半角空白と ▾ で
-         約 16px ＋ 左右 padding 16px（3px 8px）＋ 枠線 2px ＝ 約 58px。
-       ・［1 つ戻す］（`.option-bar__commit-button`）= 全角 3 文字 36px ＋ 半角 2 文字 12px
-         ＋ 左右 padding 20px（4px 10px）＋ 枠線 2px ＝ 約 70px。
-       ・部品どうしの間隔 6px（共有規則の `gap`）。
-     58 ＋ 6 ＋ 70 ＝ 134px。帯の刻みに合わせて 136px へ切り上げた。
-     **同じ値が `OptionBar.tsx` の `SETTINGS_MIN_WIDTH` にもある**（畳む判断も
-     「実際になる幅」で行う必要があるため）。変えるときは両方を直すこと。
-     （ラベルを［直前の頂点を取り消す］から［1 つ戻す］へ縮めた分＝増分 3 の手直し C1 で、
-     下限も 208px から 136px へ下げられた。設定欄が「次の一手」から奪う幅が 72px 減る。）
-
-     **部品が 1 個しか載っていないときも 136px を占める**のは承知のうえで取った側である。
-     中身の量で区画の幅が動かないほうが K-3（寸法を選択状態に依存させない）に沿うし、
-     余った幅は「次の一手」が使えないだけで帯の外寸は変わらない（帯は `overflow: hidden`）。
-     縮む役は共有規則の `min-width: 0` をそのまま持つ `.option-bar__next` が引き受ける。 */
+  /* 下限は、作図中に必ず読めてほしい「吸着 ▾」と［1 つ戻す］が並ぶ幅（約 58 ＋ すき間 6 ＋ 約
+     70 ＝ 134px）。同じ値が `OptionBar.tsx` の `SETTINGS_MIN_WIDTH` にもあるので、変えるときは
+     両方を直す。部品が 1 個のときも同じ幅を占める（中身の量で区画を動かさない）。 */
   min-width: 136px;
 }
 
@@ -2052,8 +1774,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   justify-content: flex-end;
 }
 
-/* 左右の余白は、いちばん長い組［所属変更を確定］［キャンセル］が 176px に入る幅にする（B598）。
- * 文字 84 ＋ 60、余白 6 × 4、枠線 1 × 4、すき間 4 ＝ 176px。 */
+/* 左右の余白は、いちばん長い組［所属変更を確定］［キャンセル］が 176px に入る幅にする。文字 84
+   ＋ 60、余白 6 × 4、枠線 1 × 4、すき間 4 ＝ 176px。 */
 .option-bar__commit > .option-bar__commit-button {
   padding-inline: 6px;
 }
@@ -2085,13 +1807,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   cursor: pointer;
 }
 
-/* 設定欄に差し込まれた部品 1 個の包み。
- *
- * **縮ませない**（`flex: 0 0 auto`）。縮む作りだと、幅が足りないときに部品が
- * 「潰れて中の文字が切れる」形で辻褄を合わせてしまい、**入り切っていないことが
- * 実測に現れなくなる** ―― 「≫」へ送る判断（`OptionBar.tsx` が各部品の実測幅を足して
- * 決める）が、潰れたあとの幅を見て「全部入っている」と誤読する。入らないときは
- * はみ出させ、はみ出したぶんを「≫」へ送るのが正しい形である。 */
+/* 設定欄に差し込まれた部品 1 個の包み。縮ませない。縮むと、`OptionBar.tsx` が潰れた後の幅を
+   測って「全部入っている」と誤り、「≫」へ送らなくなる。 */
 .option-bar__slot {
   flex: 0 0 auto;
   display: inline-flex;
@@ -2099,14 +1816,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   gap: 6px;
 }
 
-/* --- 設定欄の畳み「≫」（増分 5 の手直し D3 / 設計書 §B.4）--------------------
- *
- * 入り切らない部品を送る先。**どこへ送るかは実測で決まる**（`OptionBar.tsx`）ので、
- * ここが持つのは見た目だけである。
- *
- * ボタンは狭い枠のためにいちばん小さく作るが、**押せる大きさは保つ**（幅 24px 以上）。
- * U-8 の下限（幅 60px 以上）は「確定」など言葉を持つボタンの話で、記号 1 文字の
- * 送り口をその幅にすると設定欄の半分を占めてしまう。 */
+/* --- 設定欄の畳み「≫」 ---
+   入り切らない部品を送る先。どれを送るかは `OptionBar.tsx` が実測で決める。 */
 .option-bar__overflow-button {
   flex: 0 0 auto;
   min-width: 24px;
@@ -2127,18 +1838,14 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-color: var(--c-accent);
 }
 
-/* **`hidden` は `display: flex` に負ける**（開発ガイド §5.56）。クラスの `display` は
-   属性セレクタの `[hidden] { display: none }` より優先度が高いので、明示的に打ち消さないと
-   **閉じているはずのパネルが 0,0 に居座って地図とタブのクリックを奪う**（K-2）。
-   吸着 ▾ と同じ事故を、新しく足すこの 1 枚でも踏まないための併記である。 */
+/* 打ち消しが要る理由は「◯◯ ▾」のポップオーバーと同じ。 */
 .option-bar__overflow-panel[hidden] {
   display: none;
 }
 
-/* 帯（`.option-bar`）は `overflow: hidden` なので、`position: absolute` で下へ伸ばすと
-   切れる。`position: fixed` にすると **祖先の overflow では切り取られない**（切り取るのは
-   transform / filter / contain を持つ祖先だけで、シェルにはそれが無い）。座標は開いた
-   瞬間にアンカーの矩形から出す（`OptionBar.tsx`）。**背面を覆う板は置かない**（K-2）。 */
+/* 帯は `overflow: hidden` なので、`absolute` だと切れる。`fixed` は祖先の overflow では切り
+   取られない（切り取るのは transform / filter / contain を持つ祖先だけで、ここには無い）。
+   座標は、開いた瞬間にアンカーの矩形から出す（`OptionBar.tsx`）。背面を覆う要素は置かない。 */
 .option-bar__overflow-panel {
   position: fixed;
   z-index: 60;
@@ -2157,15 +1864,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: 12px;
 }
 
-/* --- 吸着 ▾ ポップオーバー（設計書 §C.4 / 増分 3）--------------------------
- *
- * 帯（`.option-bar`）は `overflow: hidden` なので、`position: absolute` で下へ伸ばすと
- * 切れる。`position: fixed` にすると **祖先の overflow では切り取られない**（切り取るのは
- * transform / filter / contain を持つ祖先だけで、シェルにはそれが無い ―― Tooltip と同じ
- * 確認済みの前提）。座標は開いた瞬間にアンカーの矩形から出す（`SnapOptions.tsx`）。
- *
- * **K-2**: 背面を覆う板は置かない。開いている間に入力を受けるのはこのパネルの矩形だけで、
- * その外側は地図の入力層にそのまま届く。閉じるのは document の pointerdown を捕まえる形。 */
+/* --- 吸着 ▾ のポップオーバー ---
+   `fixed` で置く理由は「≫」と同じ。座標は `SnapOptions.tsx` が出す。背面を覆う要素は置かず、
+   パネルの外は地図へそのまま届く。 */
 .snap-options__button {
   min-height: var(--control-h);
   padding: 2px 8px;
@@ -2178,10 +1879,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   white-space: nowrap;
 }
 
-/* **`hidden` は `display: flex` に負ける。** クラスの `display` は属性セレクタの
-   `[hidden] { display: none }` より優先度が高いので、明示的に打ち消さないと **閉じている
-   はずのパネルが 0,0 に居座って地図とタブのクリックを奪う**（実際に K-3 の E2E が
-   「一覧タブが押せない」で捕まえた ―― 教訓 5.14 の型）。 */
+/* 打ち消しが要る理由は「◯◯ ▾」のポップオーバーと同じ。 */
 .snap-options__panel[hidden] {
   display: none;
 }
@@ -2226,14 +1924,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: 12px;
 }
 
-/* --- 時刻レール（設計書 §C.7）------------------------------------------------
- *
- * 4 段（読み取り 24 ／ 錨レーン 28 ／ 目盛り 22 ／ 操作列 32）＋ 上下余白 2+2。
- * **高さの真実源はシェルの `--shell-timeline-h` 1 か所**で、行そのものもここも同じ値を
- * 読む。中身が増えても伸びない ―― 入り切らないものは窓幅で畳む（`rail-fold.ts`）。
- *
- * **錨レーンと目盛りは同じ内寸を使う**（右端の `--rail-unit-gutter` を両方が読む）。
- * 別々の幅にすると、印と目盛りが同じ軸の上でずれる。 */
+/* --- 時間軸 ---
+   
+   4 段（読み取り 24 ／ 錨レーン 28 ／ 目盛り 22 ／ 操作列 32）＋ 上下余白 2+2。
+   入り切らないものは窓幅で畳む（`rail-fold.ts`）。錨レーンと目盛りは同じ内寸を使う（右端の
+   `--rail-unit-gutter`）。違えると、印と目盛りがずれる。 */
 .rail {
   height: var(--shell-timeline-h);
   box-sizing: border-box;
@@ -2243,8 +1938,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   overflow: hidden;
 }
 
-/* (a) 読み取り 24px。左＝表示範囲の左端 ／ 中央＝編集時刻バッジ ／ 右＝表示範囲の読み取り ／
- * 右端＝表示範囲の右端（B123）。 */
+/* 読み取り。左＝表示範囲の左端 ／ 中央＝編集時刻 ／ 右＝表示範囲の幅 ／ 右端＝表示範囲の右端。 */
 .rail__readout {
   height: 24px;
   box-sizing: border-box;
@@ -2262,9 +1956,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   white-space: nowrap;
 }
 
-/* 編集時刻バッジ。320px を下限に、右の「現在の表示幅は…」の手前まで空きを全部使う（B597）。
- * **伸びる元の幅は 320px で、中身では決めない**ので、保存の行き先が変わっても隣の読み取りは
- * 動かない（K-3 と同じ考え方）。 */
+/* 編集時刻。320px を下限に、右の「現在の表示幅は…」の手前まで空きを全部使う。伸びる元の幅は
+   中身で決めないので、保存の行き先が変わっても隣の読み取りは動かない。 */
 .rail__badge {
   flex: 1 0 320px;
   display: flex;
@@ -2295,9 +1988,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: var(--font-size-small);
 }
 
-/* 表示範囲の右端（B123）。左端（`.rail__view-min`）と同じ幅で、**軸の右端の真上**に
- * 右寄せで置く ―― 錨レーンと目盛りの軸は右に「単位: 年」の余白を空けて終わるので、
- * 同じ余白（`--rail-unit-gutter`）を右に空ける。 */
+/* 表示範囲の右端。軸の右端の真上に右寄せで置くので、軸と同じ余白（`--rail-unit-gutter`）を右に
+   空ける。 */
 .rail__view-max {
   flex: 0 0 88px;
   margin-right: var(--rail-unit-gutter);
@@ -2306,7 +1998,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   text-align: right;
 }
 
-/* (b) 錨レーン。器の幅が軸の画素数になる（React 側が ResizeObserver で測る）。 */
+/* 錨レーン。器の幅が軸の画素数になる（ResizeObserver で測る）。 */
 .rail__lane-box {
   height: var(--rail-lane-h);
   box-sizing: border-box;
@@ -2326,8 +2018,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   cursor: pointer;
 }
 
-/* 空状態（設計書 §H.4 / §B.4「淡い 1 行」）。**レーンの高さは空でも保つ**。
- * 案内の文は `min-width: 0` ＋ 省略記号で、入り切らないぶんは切る（全文は canvas の `title` で読める。B140）。 */
+/* 錨が無いときの案内。レーンの高さは空でも保つ。入り切らない文は切る（全文は canvas の
+   `title` で読める）。 */
 .rail__lane-texts {
   position: absolute;
   inset: 0;
@@ -2349,8 +2041,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   text-overflow: ellipsis;
 }
 
-/* 空状態その 2（0 年にしか節目が無い）は **印そのものは描かれている**ので、左端の
- * 印を文で隠さないよう少し右から書き始める。 */
+/* 0 年にしか錨が無いときは印が描かれているので、左端の印を文で隠さないよう少し右から書き始める。 */
 .rail__lane-empty[data-kind='only-origin'] {
   padding-left: 16px;
   /* 存続の帯が案内を横切らないよう、印の余白は透かしたまま文字の箱だけを覆う。 */
@@ -2358,15 +2049,13 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   text-overflow: ellipsis;
 }
 
-/* 束の吹き出し（設計書 §B.5 の台帳 #13 / §F.2 規則 6-2）。**レールの上にだけ出す**
- * （地図セルには出さない）。器そのものは押下を通し、押せるのは中のボタンだけ ――
- * N-01（吹き出しが下のボタンの押下を飲み込む）を構造で避ける。 */
+/* 重なった錨の一覧。時間軸の上に出す。器は押下を通し、押せるのは中のボタンだけにする（すぐ下の
+   ボタンの押下を奪わない）。 */
 .rail__bundle {
-  /* **画面座標で置く。** 帯は `overflow: hidden` なので、帯の子として上へ伸ばすと
-   * 切れて中の行が押せない（ポップオーバーの器と同じ理由）。 */
+  /* 帯は `overflow: hidden` なので、帯の子として上へ伸ばすと切れて押せない。 */
   position: fixed;
   left: var(--rail-bundle-x);
-  /* 押した列の真上を基準にし、窓の左右からはみ出すときだけ寄せる（B61）。 */
+  /* 押した列の真上を基準にし、窓の左右からはみ出すときだけ寄せる。 */
   transform: translateX(clamp(
     calc(4px - var(--rail-bundle-x)),
     -50%,
@@ -2393,11 +2082,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   margin-bottom: 2px;
 }
 
-/* **12 行が全部届く高さを取る**（2026-09-07 の手直し）。旧版は `max-height: 168px` で、
- * 行の実寸（22px）× 12 行＝264px が入らないうえ、器が `pointer-events: none` で
- * 一覧そのものは受け取らないので **スクロールもできず、下 4 行に手が届かなかった**。
- * レールからはみ出して上へ伸びてよい（司令塔の決定 (1)、2026-09-07）―― 112px の帯に
- * 12 行を収める余地は構造的に無い。 */
+/* 12 行が全部届く高さを取る。器は `pointer-events: none` でスクロールを受け取らないので、
+   低くすると下の行に手が届かない。 */
 .rail__bundle-list {
   list-style: none;
   margin: 0;
@@ -2457,13 +2143,13 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 /* いちばん左の目盛りだけ、ラベルを線から右へ書き始める（行の左端で切れないように）。
- * **線の位置は動かさない** ―― 揃え方を変えるだけで、写像は 1 つのままである。 */
+   線の位置は動かさない。 */
 .rail__tick[data-align='left'] {
   transform: none;
   align-items: flex-start;
 }
 
-/* 左端のラベルは、同じ左端に来るいまの年の縦線（幅 2px）の右から書き始める（B940）。 */
+/* 左端のラベルは、同じ左端に来るいまの年の縦線（幅 2px）の右から書き始める。 */
 .rail__tick[data-align='left'] .rail__tick-label {
   padding-left: 4px;
 }
@@ -2484,14 +2170,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-variant-numeric: tabular-nums;
 }
 
-/* 押せる軸そのもの。目盛りの上に敷いて、**どこを押してもその年へ飛ぶ**
- * （現状の目盛りは押せない飾りだった）。つまみが再生ヘッドである。
- *
- * **既定の見た目を全部消す**（2026-09-07 の手直し）。旧版は `appearance` を指定して
- * いなかったので、Chromium の既定の「太い青い帯＋大きな丸いつまみ」が目盛りの行を
- * 覆い、**左端の年（0 年）のラベルが完全に隠れて**いた（実測の画面）。トラックは
- * 透明にして下の目盛りを見せ、つまみは設計書 §C.7 の「細い再生ヘッド」―― 幅 2px の
- * 縦線にする。 */
+/* 押せる軸。目盛りの上に敷いて、どこを押してもその年へ飛ぶ。既定の見た目は全部消す。残すと、
+   既定の太い帯とつまみが目盛りと年の字を隠す。 */
 .rail__slider {
   position: absolute;
   inset: 0;
@@ -2512,10 +2192,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border: none;
 }
 
-/* 再生ヘッド（つまみ）。下向きのくさび。高さは目盛りの字の上までにする（18px だと、今の年が
- * 目盛りの年ちょうどのときに字を縦に貫いて、年が読めなかった）。**つまみの幅は 2px のまま**、左右は影で
- * 太らせる ―― 幅を変えると、年と位置の対応がずれる。**表示範囲の外に居るときは淡くする**
- * （`data-playhead-outside` は値を偽らないための印）。 */
+/* つまみ。下向きのくさび。高さは目盛りの字の上までにする（字を縦に貫くと年が読めない）。幅は
+   2px のまま、左右は影で太らせる。幅を変えると、年と位置の対応がずれる。表示範囲の外に居るときは
+   淡くする（`data-playhead-outside`）。 */
 .rail__ticks {
   --playhead: var(--c-accent);
   --playhead-wedge: 1px -1px 0 var(--playhead), -1px -1px 0 var(--playhead), 2px -2px 0 var(--playhead),
@@ -2559,8 +2238,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: var(--c-text-muted);
 }
 
-/* (d) 操作列 32px。**折り返さない**（段が増えると地図の上端が動く）。
- * まとまりの幅は `rail-fold.ts` の見積りと **同じ数**を嵌める（教訓 5.74）。 */
+/* 操作列。折り返さない（段が増えると地図の上端が動く）。 */
 .rail__controls {
   height: 32px;
   box-sizing: border-box;
@@ -2571,10 +2249,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   overflow: hidden;
 }
 
-/* **`rail-fold.ts` の `RAIL_GROUP_WIDTH` と同じ数を嵌める**（教訓 5.74）。
- * `min-width: 0` を書くのが要点 ―― 既定の `min-width: auto` は「中身の最小幅」を
- * 下限にするので、**`flex-basis` を書いても中身が広ければそちらが勝つ**。実際に
- * ステップ単位（見積り 76px・実寸 100.8px）がそうなっていて、予算と実寸がずれた。 */
+/* 幅は `rail-fold.ts` の `RAIL_GROUP_WIDTH` と同じ数を嵌める。`min-width: 0` が無いと、
+   中身の最小幅が `flex-basis` に勝ち、見積りと実寸がずれる。 */
 .rail__group {
   display: flex;
   align-items: center;
@@ -2619,8 +2295,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: var(--c-text-muted);
 }
 
-/* 断りの読み上げだけを置く（見える形は状態行が出す）。**寸法を持たない**ので、
- * 断りが出てもレールの高さは 1px も動かない。 */
+/* 断りの読み上げだけを置く（見える文はステータスバーが出す）。寸法は持たない。 */
 .rail__year-error {
   position: absolute;
   width: 1px;
@@ -2637,8 +2312,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   flex: 0 0 56px;
 }
 
-/* 再生（ボタン＋速度）。**押しても幅が変わらない**ように固定する ―― 「再生」と
- * 「一時停止」で字数が違うので、旧版は押すだけで 165.6 → 189.1px に広がっていた。 */
+/* 再生（ボタン＋速度）。「再生」と「一時停止」で字数が違っても幅が変わらないように固定する。 */
 .rail__playback {
   flex: 0 0 192px;
   gap: 4px;
@@ -2758,9 +2432,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   z-index: 1;
 }
 
-/* 「≫」と「拡大 ▾」のポップオーバー。**`[hidden]` の打ち消しを必ず書く**
- * （教訓 5.56: クラスの `display` は属性セレクタに勝つので、書かないと閉じているのに
- * 画面左上に居座って下の押下を奪う）。 */
+/* 「≫」と「拡大 ▾」のポップオーバー。`[hidden]` の打ち消しを必ず書く（教訓 5.56）。 */
 .rail__popover {
   position: fixed;
   z-index: 40;
@@ -2776,8 +2448,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: none;
 }
 
-/* 操作列の幅の予算（100・10 の送りは 112px など）は、畳んだ画面の中では使わない。中身より広い予算のままだと、
- * まとまりの箱だけが画面の右へはみ出す（B341）。 */
+/* 操作列の幅の予算（100・10 の送りは 112px など）は、畳んだ画面の中では使わない。中身より広い
+   予算のままだと、まとまりの箱だけが画面の右へはみ出す。 */
 .rail__popover .rail__group {
   flex: 0 0 auto;
 }
@@ -2790,8 +2462,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   max-width: 420px;
 }
 
-/* HB-13: ±1 の送りと再生のボタンは **現行の下限（64×32）と可視ラベル**をそのまま残す
- * （`e2e/ux-cluster.spec.ts` が固定している）。10・100 は別のボタンなので下限が違う。 */
+/* ±1 の送りと再生のボタンは 64×32 を下限にする（`e2e/ux-cluster.spec.ts` が見る）。 */
 .timeline-step__button {
   display: inline-flex;
   align-items: center;
@@ -2852,38 +2523,36 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: var(--c-text-muted);
 }
 
-/* 窓が低いときはレーンを 20px に縮める（§F.2 の受け入れ条件）。**窓の大きさだけで
- * 決まる**ので、選択状態では縮まない（K-3）。 */
+/* 窓が低いときはレーンを 20px に縮める。 */
 @media (max-height: 699px) {
   .app-shell {
     --rail-lane-h: 20px;
   }
 }
 
-/* 窓が低くて道具の欄が縦に送れる形になる間（道具 12 個が要る 486px が入らない高さ 689px 以下。
- * 700px 以上の標準レーンでも 486px が入る）は、
- * 標準のスクロール条（約 15px）が名前の幅を食う。所有者の裁定（2026-11-08）で条は出す
- * ことにしたので、いちばん長い名前「◎ 穴・飛び地」（75.3px）が条の分を引いても入るよう、
- * 欄の幅だけ 88px から 104px に広げる（文字に使える幅 104−1−4−4−2−15＝78px）。
- * 文字の大きさは変えない。1280×800 以上では条が出ないので 88px のまま。 */
+/* ツールバーが縦に収まらない高さ（689px 以下）では、スクロールバー（約 15px）が名前の幅を食う。
+   いちばん長い「◎ 穴・飛び地」（75.3px）が入るよう 104px に広げる（文字に使える幅
+   104−1−4−4−2−15＝78px）。 */
 @media (max-height: 689px) {
   .app-shell {
     --shell-toolbar-w: 104px;
   }
 }
 
-/* 幅の広い窓では、右サイドバーを 2 割広げ、「選んだ地物」の既定の高さを大きくする（B159・B585）。
- *
- * **1500px から**にしたのは、地図が今より窮屈にならないため。1500px の窓の地図は 1076px で、1366px の窓の
- * 998px より広い。オプションバーと時間軸は窓の全幅の行なので、右サイドバーの幅では狭くならない。
- * 幅を変えると［全体表示］の倍率が変わるので、吸着の上限（`SNAP_MAX_WORLD_DEGREES`）も計算し直す。
- *
- * 483px は、名前・種別・存続期間の行と、見出し・保存のボタンの列が入る高さ（仕切りの 6px を足して 489px）。
- * 行の高さは書体で変わる。メイリオの無い PC では游ゴシックになり、メイリオより 14px ほど多く要るので、それも入る値にする。
- * もっと高い窓では、既定の 60:40 のほうが高くなるので、そちらを使う。1920×1080 の一覧には 9 行が残る。
- * 低い窓では、一覧に 5 行が残る 281px を先に取る。
- * ただし縮む設定なので、「選んだ地物」の下限の高さが要るときは、281px より低くなる。利用者が仕切りを動かすと、その高さ
- * （要素に直接書く `flex`）が勝つ。動かせる範囲は変えない。 */
+/* 幅の広い窓では、右サイドバーを 2 割広げ、「選んだ地物」の既定の高さを大きくする。
+   
+   **1500px から**にしたのは、地図が今より窮屈にならないため。1500px の窓の地図は 1076px で、
+   1366px の窓の998px より広い。オプションバーと時間軸は窓の全幅の行なので、右サイドバーの幅では
+   狭くならない。幅を変えると［全体表示］の倍率が変わるので、
+   吸着の上限（`SNAP_MAX_WORLD_DEGREES`）も計算し直す。
+   
+   483px は、名前・種別・存続期間の行と、見出し・保存のボタンの列が入る高さ（仕切りの
+   6px を足して 489px）。行の高さは書体で変わる。メイリオの無い PC では游ゴシックになり、
+   メイリオより 14px ほど多く要るので、それも入る値にする。もっと高い窓では、既定の
+   60:40 のほうが高くなるので、そちらを使う。1920×1080 の一覧には 9 行が残る。低い窓では、一覧に
+   5 行が残る 281px を先に取る。ただし縮む設定なので、「選んだ地物」の下限の高さが要るときは、
+   281px より低くなる。利用者が仕切りを動かすと、その高さ（要素に直接書く `flex`）が勝つ。
+   動かせる範囲は変えない。 */
 @media (min-width: 1500px) {
   .app-shell {
     --shell-sidebar-w: 336px;
@@ -2900,8 +2569,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   }
 }
 
-/* The central map area: the canvas mount sits behind, the input layer in front
- * (教訓 5.14). Front overlays sit above both via .app-shell__overlay. */
+/* 地図のセル。奥に canvas、手前に入力の層を置く。 */
 .map-area {
   position: absolute;
   inset: 0;
@@ -2919,10 +2587,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   z-index: 1;
 }
 
-/* The overlay layer is above the map but does NOT cover it unless it has
- * content; pointer events fall through the empty overlay to the map input layer
- * (教訓 5.14: 透明な背景層が背面の操作を奪わない). Individual panels/modals
- * re-enable pointer events on themselves. */
+/* 地図の上の前面層。空のときは押下を地図へ通し、中のパネルやダイアログが自分で受けるように戻す
+   （教訓 5.14）。 */
 .app-shell__overlay {
   position: absolute;
   inset: 0;
@@ -2940,14 +2606,14 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   min-width: 160px;
   border-radius: var(--radius-dialog);
   overflow: hidden;
-  /* 窓より高くしない（B316）。中身が多い板（長い作業メモの詳細など）は、見出しを残して中身だけを巻き取る。
-   * 置き場の処理（`fitPanelInViewport`）は上端を窓に合わせるだけなので、高さをここで抑えないと、下の中身と
-   * 確定の列に届かない。 */
+  /* 窓より高くしない。中身が多いとき（長い作業メモの詳細など）は、見出しを残して中身だけを
+     スクロールさせる。置き場の処理（`fitPanelInViewport`）は上端を窓に合わせるだけなので、
+     高さをここで抑えないと、下の中身と確定の列に届かない。 */
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   max-height: 100vh;
-  /* 区切りの無い長い名前も、幅の中で折り返す（B505）。幅の上限は中身の側が `max-width` で決める。 */
+  /* 区切りの無い長い名前も、幅の中で折り返す。幅の上限は中身の側が `max-width` で決める。 */
   overflow-wrap: anywhere;
 }
 
@@ -2961,7 +2627,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: var(--c-panel);
   user-select: none;
   font-weight: 600;
-  /* 幅を決めるのは中身だけ。長い見出しは中身の幅で折り返す（B505）。 */
+  /* 幅を決めるのは中身だけ。長い見出しは中身の幅で折り返す。 */
   box-sizing: border-box;
   width: 0;
   min-width: 100%;
@@ -2978,12 +2644,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   padding: var(--dialog-pad);
 }
 
-/* Map-anchored overlay layer: scoped to the map cell (.map-area, inset:0), above
- * the canvas + input layers. It is pointer-events:none so it never blocks the map;
- * each control re-enables pointer events on itself. Because it lives INSIDE the map
- * area (not the full-shell .app-shell__overlay), an absolutely-positioned control
- * anchors to the map and can never overlap the surrounding chrome (toolbar /
- * sidebar / timeline) and steal its clicks (教訓 5.14: 背面の操作を奪わない). */
+/* 地図のセルの中に重ねる層。押下は地図へ通し、中の部品が自分で受けるように戻す。地図のセルの
+   中にあるので、絶対位置で置いた部品が、まわりのツールバーや時間軸に重ならない（教訓 5.14）。 */
 .map-area__overlay {
   position: absolute;
   inset: 0;
@@ -2995,22 +2657,16 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   pointer-events: auto;
 }
 
-/* --- 初回起動の案内（FR-118 / 設計書 §H.3）--------------------------
- *
- * 初回起動のガイド（FR-118 / 設計書 §H.3）。**地図セルには重ねない**
- * （2026-09-07 の手直し）。幅を右パネルの列の内側に収めるので、右端から置いても
- * 地図には届かない ―― 旧版は幅 320px を右 12px に置いていたので、280px の右パネルから
- * **地図セルへ 52px はみ出し**、地図の中のズーム 3 ボタンを 5 つの窓の大きさすべてで
- * 覆っていた（実測）。地図に重なる DOM を作らなければ、K-2 の型の事故は起こり得ない。 */
-/* **高さは右サイドバーの列の中に収める**（B598）。下端で留めて上へ伸ばすだけだと、800×600 の窓では手順が
- * 列の高さに入らず、題名が窓の上へ出て、アプリバーの編集ロックも覆った。上限は、窓からアプリバー・
- * オプションバー・時間軸・ステータスバーを引いた残り（＝列の高さ）から上下の 12px を引いた値で、
- * 入り切らないときは手順だけを巻き取る（題名と、閉じるボタンの列は残す）。 */
+/* --- 初回起動の案内（FR-118 / 設計書 §H.3） ---
+   地図に重ねない。幅を右サイドバーの列の内側に収める。 */
+/* 高さは右サイドバーの列の中に収める。上限は、窓からアプリバー・オプションバー・時間軸・
+   ステータスバーを引いた残りから、上下の 12px を引いた値。入り切らないときは手順だけを
+   スクロールさせる（題名と、閉じるボタンの列は残す）。 */
 .first-run-guide {
   position: absolute;
-  /* 上端は一覧の絞り込み欄と切替の行のすぐ下（列の上端から 98px）に固定する。下端で留めて中身の高さだけ
-   * 上へ伸ばすと、上端の位置が中身しだいになり、下の欄の文を字の途中で隠していた。板は欄いっぱいに広げる
-   * （左右は欄の内側いっぱい。すき間を空けると、下の見出しの青い印が板の左にのぞく）。 */
+  /* 上端は一覧の絞り込み欄と切替の行のすぐ下（列の上端から 98px）に固定する。下端で留めると、
+     上端が中身の高さで動き、下の欄の文を字の途中で隠す。左右は欄いっぱいに広げる（すき間を
+     空けると、下の見出しの青い印が左にのぞく）。 */
   top: calc(var(--shell-appbar-h) + var(--shell-optionbar-h) + 98px);
   right: 1px;
   bottom: calc(var(--shell-status-h) + var(--shell-timeline-h) + 12px);
@@ -3062,19 +2718,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   margin-top: 8px;
 }
 
-/* --- 地図セルの中の常設部品（設計書 §B.5 の台帳 #10・#11。増分 6）-----------
- *
- * K-2 の 3 回の事故はすべて **DOM の覆い** が原因だった。だからここでは覆いを作らず、
- * **部品そのものだけ**を右下・下端に置く（`.map-area__overlay > *` が押下を有効にする
- * 既定に素直に乗る）。縮尺バーだけは押せない（表示のみ）。 */
-/* **道具を構えている間も押せる**（司令塔の決定 (3)、2026-09-07）。地図の覆いの中では
- * 道具の入力ブリッジ（`.add-tool__input` ほか）が後から並ぶので、層を指定しないと
- * **後ろの兄弟が上に乗って**この 3 ボタンを飲み込む ―― 実測で、道具を構えると 3 部品
- * すべてが押せず、作図中は押下が「頂点を打つ」に化けていた。
- *
- * 層を上げるかわりに **器は押下を通す**（`pointer-events: none`）。押せるのはボタンの
- * 矩形だけで、ボタンの間の 4px の隙間は地図に抜ける ―― 覆いを作らないという K-2 の
- * 約束を、層を上げても守り続けるための対である。 */
+/* --- 地図のセルの中の常設部品 ---
+   地図を覆う要素は作らず、部品だけを右下と下端に置く。縮尺バーは表示だけで、押せない。 */
+/* ツールを使っている間も押せるように層を上げる。上げないと、後ろに並ぶツールの入力の
+   層（`.add-tool__input` ほか）が上に乗り、押すと頂点が打たれる。器は押下を通し、
+   ボタンの間のすき間は地図へ抜ける。 */
 .map-view-controls {
   position: absolute;
   right: 16px;
@@ -3104,7 +2752,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-color: var(--c-accent);
 }
 
-/* #11 縮尺バー。**押せない**（表示だけ）。下端中央から少し左、16px 内側。 */
+/* 縮尺バー。押せない（表示だけ）。 */
 .map-area__overlay > .map-scale-bar {
   pointer-events: none;
 }
@@ -3142,8 +2790,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-bottom: 2px solid var(--c-text);
 }
 
-/* 帯の枠に入り切らない断りの全文（B734）。地図の上の端に重ね、押下は地図へ通す。帯の高さは変えない。
- * 層は道具の入力ブリッジ（1）より上で、頂点の候補一覧（3）と同じ。後ろに並ぶ一覧のほうが手前に出る。 */
+/* オプションバーに入り切らない断りの全文。地図の上の端に重ね、押下は地図へ通す。層はツールの
+   入力の層（1）より上で、頂点の候補一覧（3）と同じ。後ろに並ぶ一覧のほうが手前に出る。 */
 .map-area__overlay > .clipped-notice {
   pointer-events: none;
 }
@@ -3168,7 +2816,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-radius: var(--radius);
 }
 
-/* #12 頂点の候補一覧（V9）。クリック位置の右下 8px。**一覧の矩形だけ**が押下を受ける。 */
+/* 頂点の候補一覧。一覧の矩形だけが押下を受ける。 */
 .vertex-candidates {
   position: absolute;
   width: 280px;
@@ -3232,7 +2880,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: var(--font-size-small);
 }
 
-/* 増分 8A の手直し: 21 件目より先を出す「もっと見る」（GPT #1）。 */
+/* 21 件目より先を出す「もっと見る」（GPT #1）。 */
 .vertex-candidates__more button {
   margin-left: 6px;
   font: inherit;
@@ -3241,11 +2889,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   cursor: pointer;
 }
 
-/* 第6工程: the TOOL SCAFFOLDS (add / knife / merge / reparent / ring-edit / drill)
- * are map-anchored overlay children, but each is a TRANSPARENT inset:0 scaffold
- * whose interactive children re-enable input individually (教訓 5.14). The generic
- * `> *` opt-in above must NOT turn the whole scaffold into a click shield over the
- * map — this higher-specificity exception keeps the scaffolds pass-through. */
+/* ツールの足場は地図のセルいっぱいの透明な要素なので、上の `> *` で押下を受けさせると地図を
+   覆ってしまう。詳細度の高いこの規則で、足場だけは通すままにする。 */
 .map-area__overlay > .add-tool,
 .map-area__overlay > .knife-tool,
 .map-area__overlay > .merge-tool,
@@ -3255,24 +2900,15 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   pointer-events: none;
 }
 
-/* FR-12 経度シフト control — RELOCATED to the上部バー (ユーザー要望「経度シフトを上部表示
- * に。現状の表示は邪魔」; app-3 の経度コンパスに倣った compact な横並び上部表示). It is now a
- * NORMAL flow element inside .app-shell__topbar, NOT a `.map-area__overlay` child — so the
- * HB-15 / 8d1ce75 pointer-events trap is GONE by construction: the control never sits over
- * the map input layer, so it cannot swallow map body clicks (教訓 5.14). No `pointer-events`
- * juggling is needed anymore. `flex-wrap` lets it fold onto a second line on the narrowest
- * window rather than forcing a shell horizontal scrollbar (ux-cluster overflow lock). */
+/* 中心経度の操作（FR-12）。 */
 .longitude-shift {
   display: flex;
   flex-direction: row;
-  /* 増分 5a: **折り返さない**（設計書 §B.4）。折り返すと窓幅によってアプリバーの段数が
-   * 変わり、地図の上端が飛ぶ。入り切らないものは下の @media が窓幅だけで落とす。 */
+  /* 折り返さない。入り切らないものは下の @media が窓幅だけで落とす。 */
   flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
-  /* No vertical padding: the control must stay within the menu-bar row's height so the
-   * top bar does not grow the header (which would shrink the map / sidebar). Horizontal
-   * padding only, plus a small right margin off the window edge. */
+  /* 縦の余白は付けない（アプリバーの高さに収める）。 */
   padding: 0 10px 0 0;
   font-size: 12px;
   /* 暗い帯の上の無効の色の組（白い箱の無効の組のままだと、有効と同じ明るい箱に見える）。 */
@@ -3295,8 +2931,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   gap: 4px;
 }
 
-/* HB3-1 絶対経度入力: compact number field so the jog + readout + absolute jump all
- * fit the one-row上部バー (folds with the rest via .longitude-shift flex-wrap). */
 .longitude-shift__absolute input[type='number'] {
   width: 64px;
   height: 22px;
@@ -3316,8 +2950,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   opacity: 0.8;
 }
 
-/* The relative-jog slider: keep it compact (a wide slider would dominate the bar) and
- * bounded in height + margin so it never grows the menu-bar row. */
+/* つまみは小さく保つ（広いとアプリバーを占め、高いと行からはみ出す）。 */
 .longitude-shift input[type='range'] {
   width: 120px;
   height: 18px;
@@ -3343,8 +2976,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: var(--c-accent-on-chrome);
 }
 
-/* Compact buttons for the上部バー (相対ジョグ ◀▶ + presets).
- * 同じ帯の鍵（`.app-shell__lock-button`）と同じ作りにする。真っ白な箱だと、暗い帯の中でここだけ浮く。 */
+/* ◀▶ とプリセットのボタン。同じ帯の編集ロック（`.app-shell__lock-button`）と同じ作りにする。
+   真っ白な箱だと、暗い帯の中でここだけ浮く。 */
 .longitude-shift button {
   font: inherit;
   font-size: var(--font-size-body);
@@ -3361,9 +2994,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: rgba(255, 255, 255, 0.22);
 }
 
-/* 中心経度の畳み（増分 5a / 設計書 §B.4 の畳み表）。**窓幅だけで決まる** ―― 選択状態・
- * 道具・時刻・エラーの有無には一切依存しない。どの段でも「いまの中心経度が読めて、
- * ◀▶ で動かせる」ことは残す（畳んで届かなくなる操作を作らない）。 */
+/* 中心経度の畳み。窓幅だけで決まる。どの段でも、いまの中心経度が読めて ◀▶ で動かせることは
+   残す。 */
 @media (max-width: 1179px) {
   /* 相対ジョグのつまみとプリセットを落とす。同じことは ◀▶ と直接入力でできる。 */
   .longitude-shift input[type='range'],
@@ -3383,25 +3015,22 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   }
 }
 
-/* つまみとプリセットを落とす幅（上の 1179px 以下）では、空いた分だけ素性表示を広げる。 */
+/* つまみとプリセットを落とす幅（上の 1179px 以下）では、空いた分だけ世界名とファイル名の欄を
+   広げる。 */
 @media (min-width: 1020px) and (max-width: 1179px) {
   .app-shell {
     --shell-identity-w: 300px;
   }
 }
 
-/* 幅の広い窓では素性表示を広げる（右に空きがあるのに、世界名とファイル名が両方切れていた）。
- * **窓幅だけで決まる**ので、中身の長さでは幅が動かない（K-3 / B1）。 */
+/* 幅の広い窓では、世界名とファイル名の欄を広げる。 */
 @media (min-width: 1440px) {
   .app-shell {
     --shell-identity-w: 400px;
   }
 }
 
-/* FR-42 / FR-43 表示階層レベル (深度) control — a compact 上部バー strip BESIDE the
- * 経度シフト (FR-43「グローバル深度スライダーと併存する」). Same normal-flow header row,
- * never over the map input layer (教訓 5.14). Mirrors .longitude-shift so the two view
- * controls read as one row and fold together on a narrow window (flex-wrap). */
+/* 深さの操作（FR-42・FR-43）。「深さ ▾」のパネルの中に置く。 */
 .global-depth {
   display: flex;
   flex-direction: row;
@@ -3410,7 +3039,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   gap: 8px;
   padding: 0 10px 0 0;
   font-size: 12px;
-  /* A subtle left divider off the 経度シフト so the two controls read as distinct groups. */
   border-left: 1px solid var(--c-border);
   padding-left: 10px;
 }
@@ -3438,18 +3066,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   gap: 4px;
 }
 
-/* The 個別フォーカス (FR-43) sub-group.
- *
- * 第6工程 (B2 root fix): ALWAYS rendered with a CONSTANT width. It used to appear
- * only while a feature was selected, so selecting/deselecting changed the 上部バー's
- * occupied width — the menu-bar row (auto) then folded/unfolded a second line and
- * the WHOLE MAP CELL jumped 28px on every selection change (5c72420 の測量コントロール
- * 追加で余白が尽きて顕在化; depth-control / human-bugs-3 / resize-coord /
- * aggregate-select / edit-drag-preview の共通根). The topbar's width must depend on
- * the WINDOW SIZE only, never on the selection — so the group always occupies the
- * same box and its controls disable (not disappear) when their precondition is
- * absent. The apply button's label carries the feature name, so it is ellipsized at
- * a FIXED width (title= holds the full name). */
+/* 選んだ地物の深さだけを変える組。地物を選んでいなくても消さず、無効にする。適用のボタンには
+   地物名が入るので、固定幅で省略する（全文は `title`）。 */
 .global-depth__focus {
   display: flex;
   flex-direction: row;
@@ -3459,8 +3077,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   white-space: nowrap;
 }
 
-/* Fixed-width, ellipsized 深掘り button: the label varies per feature name, but the
- * occupied width must not (B2 invariant — no selection-driven topbar re-wrap). */
 .global-depth__focus-apply {
   width: 13em;
   overflow: hidden;
@@ -3485,7 +3101,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font: inherit;
 }
 
-/* Compact buttons for the 上部バー (深度 ± + フォーカス). */
+/* 深さの ± と、選んだ地物の組のボタン。 */
 .global-depth button {
   font: inherit;
   font-size: var(--font-size-body);
@@ -3502,31 +3118,22 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-color: var(--c-accent);
 }
 
-/* Tooltip bubble: shown on hover/focus (FR-112). */
+/* 吹き出し（FR-112）。乗せたときと、キーボードの焦点が来たときに出す。 */
 .tooltip {
   position: relative;
   display: inline-block;
 }
 
-/* 吹き出し（設計書 §H.2。N-01 / N-02 の直し）。
- *
- * `position: fixed` にしてあるのは、**所属する枠の `overflow` に切り取られないため**
- * (N-02)。ツールレールは `overflow-x: hidden`（HB-5 の幽霊横スクロールバー対策で外せない）
- * なので、幅 119.2px の枠に 144px の吹き出しを出すと右へ 30.8px 切れて操作ガイドが
- * 「地物の所属を変更し…」で読めなかった。fixed は祖先の overflow では切り取られない
- * （切り取るのは transform / filter / contain を持つ祖先だけで、シェルには無い）。
- * 座標は Tooltip.tsx が開いた瞬間に計算して style で渡す。
- *
- * `pointer-events: none` は N-01 の直し。吹き出しはすぐ上のボタンの真上に出るので、
- * これが無いと `elementFromPoint` が吹き出しを返し、**真上のボタンが押せなくなる**
- * （「結合」の吹き出しが「所属変更」を、メニューの「保存」の吹き出しが「開く」を覆う）。 */
+/* `fixed` にするのは、所属する枠の `overflow` に切り取られないため（ツールバーは横のはみ出しを
+   隠す）。座標は Tooltip.tsx が、開いた瞬間に計算して渡す。`pointer-events: none` が無いと、
+   すぐ上のボタンに重なって押せなくなる。 */
 .tooltip__bubble {
   position: fixed;
   left: 0;
   top: 0;
   box-sizing: border-box;
-  /* 窓に入る限り折り返さず、文の中の改行だけで行を分ける（閲覧のみの理由と説明の 2 行）。窓より長い文は折り返し、
-   * 切れ目の無い長い英数字は途中で折る（B917）。 */
+  /* 窓に入る限り折り返さず、文の中の改行だけで行を分ける（閲覧のみの理由と説明の 2 行）。
+     窓より長い文は折り返し、切れ目の無い長い英数字は途中で折る。 */
   width: max-content;
   max-width: calc(100vw - 8px);
   white-space: pre-wrap;
@@ -3562,67 +3169,34 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: transparent;
 }
 
-/* --- U23 add-tool overlay (FR-76 / FR-78, 教訓 5.14 / 5.29) ------------------
- *
- * MAP-ANCHORED (第6工程 root fix). The add-tool controller is mounted through
- * AppShell's `mapOverlay` slot INSIDE the real map cell (.map-area__overlay,
- * inset:0 of .app-shell__map) — the SAME anchoring the survey bridge uses — so the
- * provisional map-input bridge (.add-tool__input) inherits the canvas' exact
- * client rect BY CONSTRUCTION and "clicked here ⇒ placed here" cannot diverge
- * (教訓 5.29: host-ports.screenToWorld converts against the canvas rect).
- *
- * The PREVIOUS design mounted the scaffold in the full-shell .app-shell__overlay
- * with a grid that MIRRORED the shell's rows/columns. That mirror was structurally
- * broken: the mirror's `auto` rows are EMPTY and collapse to 0, so the "map cell"
- * spanned the ENTIRE shell height — the transparent bridge covered the menubar/
- * 上部バー band (stealing the 階層深度 button clicks, depth-control e2e) and the
- * timeline band (実測: bridge y=0..800 vs map 32..569). Anchoring inside the map
- * cell removes the whole class of drift (教訓 5.14: the shell.css note on
- * .map-area__overlay is exactly this design).
- *
- * .add-tool itself carries no pointer-events of its own (it is a transparent
- * scaffold over the map); only its interactive children take input ―― いまは
- * 入力ブリッジ（.add-tool__input）と、その外に出る一時的な板だけである
- * （教訓 5.14: 透明な層が背面の操作を奪わない）. The pointer-events:none must WIN over the generic
- * `.map-area__overlay > *` opt-in — see the scaffold exception rule beside
- * .map-area__overlay. */
+/* --- 追加ツール（FR-76・FR-78、教訓 5.14・5.29） ---
+   
+   足場は地図のセルの中に置く。入力の層が canvas と同じ矩形になるので、押した所と置かれる
+   所がずれない。画面全体の前面層に置いて列と行を写す形は採らない。空の行が潰れて、
+   メニューや時間軸まで覆う。足場は押下を通し、受けるのは入力の層（.add-tool__input）と一時的な
+   ダイアログだけ。通す指定を `.map-area__overlay > *` に勝たせる規則は、その規則のそばにある。 */
 .add-tool {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
-/* The transparent pointer bridge: fills the map cell (its parent scaffold is
- * inset:0 of .map-area), so every map click hits it and is forwarded to the
- * add hook (placeAt / preview). touch-action:none keeps drawing strokes from
- * being swallowed by the browser's default pan/zoom gestures. */
+/* 透明な入力の層。地図への押下を全部受けて、追加の処理へ渡す。`touch-action: none` は、
+   ブラウザ既定のパンやズームに描く動きを取られないため。 */
 .add-tool__input {
   position: absolute;
   inset: 0;
   pointer-events: auto;
   touch-action: none;
-  /* The bridge is invisible; it exists only to receive pointer events. */
   background: transparent;
   cursor: crosshair;
 }
 
-/* **確定の列は地図から降ろした**（増分 5d でオプションバーの確定欄 176px へ移した／
- * 設計書 §B.5 の台帳 #4）。`.add-tool__controls` は **どの JSX からも参照されなくなった**
- * ので規則ごと消した ―― 使われない `pointer-events: auto` の規則を残すと、次に読む人が
- * 「まだ地図に確定ボタンがある」と読む（教訓 5.7 の逆＝実体の無い記述を残さない。
- * ナイフ・所属変更で同じ掃除を済ませたのに、ここだけ残っていた＝増分 5 の審査 B3）。
- * **同じ列に載っていた `.add-tool__grid` と `.add-tool__message` も一緒に消した** ――
- * どちらも列の中でしか使われていなかった規則で、列が無くなった時点で参照が絶えている。 */
-
-/* The property form / conflict / rejected chrome centres over the map cell and
- * takes input (it is the SAVE trigger surface — 教訓 5.7). */
-/* 「新規の姿」の素性欄（N-15 / 設計書 §C.2 の 27）。**サイドバーの素性欄の位置に出る**
-   ので、普段の素性欄と同じ縦並び・同じ余白にする。地図の上には出ない。
-   （ナイフ・穴あけの新地物フォームは同じ部品を地図の上で使っているので、下の
-   `.add-tool > .add-property-form` の規則はそちらのために残してある。） */
-/* 名前の入力（新規の姿）の間、普段の素性欄を外さずに隠しておく器（B415）。
-   素性欄は器の高さいっぱいに広がるので、高さを受け継がないと保存列が下端から浮く。
-   隠すのは hidden 属性で、display を書くと hidden が負けるので書かない。 */
+/* 新しい地物の名前などの入力欄。右サイドバーの「選んだ地物」の位置に出るので、同じ縦並び・同じ
+   余白にする。 */
+/* 名前を入力している間、普段の欄を外さずに隠しておく器。高さいっぱいに広がる欄なので、
+   高さを受け継がないと保存の列が下端から浮く。隠すのは hidden 属性で、display を書くと
+   hidden が負けるので書かない。 */
 .add-draft-keep {
   height: 100%;
   min-height: 0;
@@ -3633,9 +3207,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: none;
 }
 
-/* **見出し・欄・［保存］の列を重ねずに縦へ並べ、欄だけを巻き取る**（B472。素性欄と同じ作り、
-   教訓 5.61）。区画より高くしない。窓が低いと、［保存］が区画の下へ切れて、その位置を押すと下の
-   時刻レールに当たっていた。区画に余りがあれば、［保存］は欄のすぐ下に並ぶ。 */
+/* 見出し・欄・［保存］の列を重ねずに縦へ並べ、欄だけをスクロールさせる（教訓 5.61）。
+   区画より高くしない。低い窓で［保存］が区画の下へ切れ、その位置を押すと時間軸に当たる。 */
 .add-property-form {
   display: flex;
   flex-direction: column;
@@ -3647,7 +3220,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: 12px;
 }
 
-/* 下限は操作部品 1 つぶん（`.property-panel__body` と同じ）。0 にすると欄が 1 つも出なくなる。 */
+/* 下限は操作部品 1 つ分（`.property-panel__body` と同じ）。0 にすると欄が 1 つも出なくなる。 */
 .add-property-form__body {
   flex: 0 1 auto;
   display: flex;
@@ -3698,11 +3271,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   gap: 8px;
 }
 
-/* 競合停止・拒否の板は地図の真ん中に出る一時的な板である（§B.5 の台帳）。
-   **「捨てますか」の板はここから外した**（増分 5 の手直し 2 回目）―― 層を持たない
-   普通の子だったので、同じ覆いに居る 5 道具の入力ブリッジ（`z-index: 1`）に覆われ、
-   ボタンがマウスで押せなかった。いまは `.draft-discard-modal-root` の本物のモーダルで
-   ある（下の規則）。 */
+/* 競合で止まったときと断るときのダイアログ。地図の真ん中に一時的に出す。 */
 .add-tool > [data-testid='add-conflict-paused'],
 .add-tool > [data-testid='add-rejected'] {
   position: absolute;
@@ -3718,7 +3287,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   padding: var(--dialog-pad);
 }
 
-/* 断る板の中身は、削除の確認と同じ並びにする（文の下に 12px、ボタンは 32px で右寄せ、間は 8px）。 */
+/* 断るダイアログの中身は、削除の確認と同じ並びにする（文の下に 12px、ボタンは 32px で右寄せ、
+   間は 8px）。 */
 .add-tool > [data-testid='add-conflict-paused'] {
   margin: 0;
 }
@@ -3741,18 +3311,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   margin-left: 8px;
 }
 
-/* --- 「描きかけを捨てますか」の確認板（設計書 §D.4.1 の 3 / §B.5 の台帳 #8）--------
- *
- * **本物のモーダルにする**（増分 5 の手直し 2 回目）。旧版は地図セルの覆いの中に層を
- * 持たない普通の子として出ていたので、同じ覆いに居る 5 道具の入力ブリッジ
- * （`z-index: 1`）が板の上に乗り、**［続ける］がマウスで押せなかった**（実測:
- * ボタンの座標で `elementFromPoint` が `knife-input-layer` を返した）。板の外を押せば
- * その道具が対象を掴み、選択理由の板が二重に出た。
- *
- * 作りは継承先選択（`knife.css` の `.knife-modal-root`）・所属変更
- * （`reparent.css` の `.reparent-options-root`）と **同じ作法**である ―― `position: fixed`
- * の最前面の層に置き、**背面を覆う板で入力を遮る**。道具の足場は
- * `pointer-events: none` なので、根で入力を戻さないとボタンが押せない（教訓 5.14）。 */
+/* --- 描きかけを捨てるかの確認 ---
+   
+   最前面の層に置き、背面を覆って入力を遮る。地図のセルの中に置くと、ツールの入力の層が上に乗って
+   ボタンが押せない。足場は `pointer-events: none` なので、根で入力を戻す。 */
 .draft-discard-modal-root {
   position: fixed;
   inset: 0;
@@ -3795,7 +3357,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   gap: 8px;
 }
 
-/* FR-113 表示制御フィルタ (U41)。［表示▾］の画面の中身のすべて。 */
+/* FR-113 表示制御フィルタ。［表示▾］の画面の中身のすべて。 */
 .display-filter {
   display: flex;
   flex-direction: column;
@@ -3817,8 +3379,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   line-height: 1.5;
 }
 
-/* 「この地物は表示条件から外れています」の知らせと、緩めるボタン（手直し E1 /
- * 設計書 §D.6・§H.5「次の一手をボタンにする」）。 */
+/* 「この地物は表示条件から外れています」の知らせと、条件を緩めるボタン。 */
 .display-filter__hidden-notice {
   display: flex;
   flex-direction: column;
@@ -3848,9 +3409,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   cursor: pointer;
 }
 
-/* 可視軸と強調軸 (FR-113 Phase 2) は同じ UI 言語 — 同じ枠・同じ行レイアウト。3 つの
-   項目が板の幅に並びきらないときは、項目ごと次の行へ送る（項目の中では折り返さない。
-   下の `.display-filter__kind`）。 */
+/* 表示する種類と、強調する種類（FR-113）の欄。3 つの項目が幅に並びきらないときは、項目ごと次の
+   行へ送る（項目の中では折り返さない。下の `.display-filter__kind`）。 */
 .display-filter__kinds,
 .display-filter__emphasize-kinds,
 .display-filter__grid {
@@ -3929,8 +3489,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   cursor: pointer;
 }
 
-/* 「月日 ▾」の中身（直接ジャンプの月日）。行には並べず畳んである ―― レールは 112px 固定で、
- * 月日の 4 部品を並べる幅が無い（設計書 §C.7 の (d)）。 */
+/* 「月日 ▾」の中身。操作列には並べる幅が無いので畳んである。 */
 .rail__ymd-field {
   display: inline-flex;
   align-items: center;
@@ -3955,9 +3514,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: #b3261e;
 }
 
-/* --- 影響ダイアログ（設計書 §A.3 / 増分 7 の中身 6・7）------------------------
-   「消す前に何が起きるかを見せる」ための **方針中立の器**。地物の全錨削除・錨の削除・
-   輪郭の削除・複数頂点の削除が同じ見た目で出る。板の作りはほかのモーダルと揃える。 */
+/* --- 影響の確認 ---
+   消す前に何が起きるかを見せる。地物・錨・輪郭・複数の頂点の削除が同じ見た目で出る。 */
 .impact-confirm-root {
   position: fixed;
   inset: 0;
@@ -4061,7 +3619,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   }
 }
 
-/* 対象の印（`markedFeatures`。増分 7 / 設計書 §D.5・§C.5）。行の升目と、件数の帯。 */
+/* 一覧で印を付けた地物。行のチェックボックスと、件数の帯。 */
 .ledger__mark {
   flex: 0 0 auto;
 }
@@ -4078,7 +3636,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 .ledger__marks {
   display: flex;
-  /* 窓幅 279px の欄に 1 行では入らない。折り返さないと 3 つ目のボタンが窓の外へ出て、件数が縦に潰れた。 */
+  /* 幅 279px の欄に 1 行では入らない。折り返さないと 3 つ目のボタンが窓の外へ出て、
+     件数が縦に潰れる。 */
   flex-wrap: wrap;
   gap: 4px 6px;
   align-items: center;

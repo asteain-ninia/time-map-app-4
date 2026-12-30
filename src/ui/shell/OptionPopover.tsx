@@ -1,31 +1,11 @@
-// UI layer (U20 / shell): オプションバーの「◯◯ ▾」ポップオーバーの **共通の器**
-// （設計書 §B.5 の台帳 #5 / §C.4 の設定欄）。
+// オプションバーの「◯◯ ▾」のパネルの共通の枠。
 //
-// **なぜ共通の器を作るのか**: 増分 3 の「吸着 ▾」と増分 4 の「表示 ▾」は、同じ作法
-// （`position: fixed` で置く・`[hidden]` の打ち消しを必ず書く・背面に板を置かない・
-// 文書の押下と Escape で閉じる・状態が移ったら閉じる）を **それぞれ自分の中に写して**
-// いた。増分 5 で「深さ ▾」「経度 ▾」がさらに 2 つ増えるので、写しを 4 枚にすると
-// 教訓 5.44（共通ロジックの写しが残ると経路によって新旧が混ざる）と教訓 5.56
-// （`[hidden]` の打ち消しを 1 枚でも書き忘れると、閉じているのに下のクリックを奪う）
-// の両方を確実に踏む。**器を 1 つにして、中身だけを渡す形にする。**
-//
-// **守っている作法**（増分 3 で実際に事故を出した順に）:
-//   1. **`position: fixed` でアンカーの矩形から座標を出す。** 帯は `overflow: hidden`
-//      なので、帯の子として下へ伸ばすと切れる。
-//   2. **`[hidden]` の打ち消しを CSS に必ず書く**（`.foo__panel[hidden] { display: none }`）。
-//      クラスの `display` は属性セレクタに勝つので、書かないと閉じているのに画面左上に
-//      居座り、下のボタンのクリックを奪う（教訓 5.56 / K-2）。**要素は消さずに残す** ――
-//      消すと開くたびに矩形の計算がやり直しになる。
-//   3. **背面を覆う板を置かない**（K-2 / 教訓 5.14）。閉じるのは文書全体の `pointerdown`
-//      を捕捉段で聞く形にする。
-//   4. **状態が移ったら閉じる**（K-5）。道具・モード・時刻・プロジェクトが変わったら
-//      黙って閉じる ―― 中身が古いまま開き続けるのを防ぐ。
-//   5. **開閉を呼び出し側へ報せる**（`onOpenChange`）。鍵盤の持ち主（`focusOwner` の
-//      `popover`）を App が 1 か所で導出できるようにするため（設計書 §D.1 / 結合点 #5）。
-//   6. **パネルには必ず `option-popover__layer` を付ける。** パネルは浮いていても DOM では
-//      アンカーと同じ包みの子なので、オプションバーの設定欄の `white-space: nowrap` を
-//      受け継ぐ。この class が文の折り返しを戻す（`shell.css`。［表示］の板の案内の文が
-//      1 行のまま 869px に延び、種別の行のボタンが板の外へ出た）。
+//   1. 帯が `overflow: hidden` なので、`position: fixed` でボタンの位置から座標を出す。
+//   2. `[hidden]` の打ち消し（`.foo__panel[hidden] { display: none }`）を CSS に必ず書く。クラスの
+//      `display` が勝つので、書かないと閉じていても画面の左上に残り、下のクリックを奪う。
+//   3. 背面を覆う要素は置かず、文書の `pointerdown` を捕捉段で聞いて閉じる。
+//   4. パネルには必ず `option-popover__layer` を付ける。付けないと、設定欄の `white-space: nowrap`
+//      を受け継いで文が折り返さない。
 
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -42,26 +22,17 @@ export interface OptionPopoverRenderContext {
 export interface OptionPopoverProps {
   /** アンカーの文字（▾ はこの部品が付ける）。 */
   readonly label: string;
-  /** アンカーの `data-testid`。 */
   readonly buttonTestId: string;
-  /** パネルの `data-testid`。 */
   readonly panelTestId: string;
   /** アンカーの class（既存のポップオーバーの見た目をそのまま持ち越すため）。 */
   readonly buttonClassName: string;
-  /** パネルの class。**`[hidden]` の打ち消しを必ず CSS に書くこと**（上の作法 2）。 */
+  /** パネルの class。`[hidden]` の打ち消しを必ず CSS に書く。 */
   readonly panelClassName: string;
   /** パネルの読み上げ名。 */
   readonly ariaLabel: string;
-  /**
-   * **状態の指紋**。この値が変わったら開いているパネルを閉じる（作法 4）。
-   * 呼び出し側が「何が変わったら閉じるか」を決める ―― 道具・モード・時刻・
-   * プロジェクトの識別子を 1 本の文字列に畳んで渡すのがふつう。
-   */
+  /** この値が変わったら閉じる。ツール・モード・時刻・プロジェクトなどを 1 つの文字列にして渡す。 */
   readonly closeKey: string;
-  /**
-   * **置き場所を計算し直す契機**。中身の高さが変わる（行が増える）ときに渡す。
-   * 既定（省略）では開いた瞬間にだけ測る。
-   */
+  /** この値が変わったら位置を測り直す。中身の高さが変わるときに渡す。 */
   readonly measureKey?: unknown;
   /** 開閉の報せ（`focusOwner` の導出に使う）。 */
   readonly onOpenChange?: (open: boolean) => void;
@@ -84,7 +55,7 @@ export function OptionPopover(props: OptionPopoverProps): JSX.Element {
   } = props;
 
   const [open, setOpen] = useState(false);
-  /** 開閉の回数。開き直したパネルの入力欄で、前に開いたときに入力した文字を復元しないための識別子にする。 */
+  /** 開閉の回数。開き直したときに、前に入力した文字を残さないために使う。 */
   const [toggles, setToggles] = useState(0);
   const [position, setPosition] = useState<PanelPosition | null>(null);
   const anchorRef = useRef<HTMLButtonElement | null>(null);

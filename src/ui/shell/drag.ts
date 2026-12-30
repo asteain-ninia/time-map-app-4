@@ -1,53 +1,35 @@
-// UI layer (U20 / shell): the drag state machine (FR-112, 教訓 5.8).
-//
-// 教訓 5.8「押下→移動→解放シーケンスを全パスで保証する」: a draggable panel must
-// start / update / end correctly on BOTH the drag path (pointer moved) and the
-// click path (pointer pressed then released without moving). State set on press
-// is ALWAYS cleared on release. This module is a PURE reducer over pointer
-// events so every path — including "no movement" — is unit-tested without the
-// DOM (受け入れ基準 5; 教訓 5.41).
+// ドラッグの状態の移り変わり。動かさずに離したときも、離せば必ず元の状態に戻る。
 
-/** A 2D point in screen pixels. */
 export interface Point {
   readonly x: number;
   readonly y: number;
 }
 
-/** The drag state: either idle, or active with the origin + accumulated offset. */
 export type DragState =
   | { readonly status: 'idle' }
   | {
       readonly status: 'dragging';
-      /** Pointer position where the press began. */
+      /** 押し始めたポインタの位置。 */
       readonly origin: Point;
-      /** Panel position when the press began. */
+      /** 押し始めたときのパネルの位置。 */
       readonly startPosition: Point;
-      /** Current panel position (startPosition + pointer delta). */
+      /** いまのパネルの位置。 */
       readonly position: Point;
-      /** True once the pointer has moved past the threshold (a real drag). */
+      /** しきい値を超えて動いたか。 */
       readonly moved: boolean;
     };
 
 export const IDLE_DRAG: DragState = { status: 'idle' };
 
-/** Pointer events the reducer understands. */
 export type DragEvent =
   | { readonly type: 'press'; readonly pointer: Point; readonly panelPosition: Point }
   | { readonly type: 'move'; readonly pointer: Point }
   | { readonly type: 'release' };
 
-/** Default movement threshold (px) before a press is considered a drag. */
+/** ドラッグとみなす移動量（px）。 */
 export const DRAG_THRESHOLD_PX = 3;
 
-/**
- * The pure drag reducer. Guarantees the full sequence on every path:
- *   - press: enters `dragging` with the origin recorded (state SET on press).
- *   - move: updates `position`; flips `moved` once past the threshold.
- *   - release: ALWAYS returns to `idle` (state CLEARED on release), whether or
- *     not any movement occurred (the click-only path, 教訓 5.8).
- * Out-of-sequence events (e.g. move/release while idle) are no-ops, so a lost
- * pointer-up never leaves the panel stuck in a half-dragged state.
- */
+/** 順序の合わないイベント（押していないのに動く・離す）は無視する。 */
 export function dragReducer(
   state: DragState,
   event: DragEvent,
@@ -74,7 +56,6 @@ export function dragReducer(
       };
     }
     case 'release':
-      // ALWAYS clear (教訓 5.8). The click-only path (no move) lands here too.
       return IDLE_DRAG;
     default: {
       const _never: never = event;
@@ -96,10 +77,8 @@ export function centeredPanelPosition(
 export const PANEL_MIN_VISIBLE_PX = 48;
 
 /**
- * 浮かぶパネルの位置を **窓の中に収める**（バグ狩り 2026-11-08-4 の 1-9。窓の外までドラッグできて、
- * 見出しも閉じるボタンも操作できなくなった）。見出しの一部は必ず窓の中に残す。上は窓の上端、下は
- * 見出しの高さ、右は {@link PANEL_MIN_VISIBLE_PX}、左はパネルの右端がそれだけ窓に残る位置まで。
- * パネルや窓の大きさが不明（0 以下）の方向は制限しない。
+ * パネルの見出しの一部が、必ず窓の中に残る位置へ収める。大きさが分からない（0 以下の）方向は
+ * 制限しない。
  */
 export function clampPanelPosition(
   position: Point,
@@ -119,13 +98,8 @@ export function clampPanelPosition(
 }
 
 /**
- * 開いたばかりのパネルを、**入るなら丸ごと窓の中に置く**。右と下へはみ出すぶんだけ左と上へ寄せ、
- * それでも入らない向きは左端・上端を窓に合わせる（見出しと閉じるボタンを窓の中に残す）。大きさの
- * 分からない（0 以下の）向きは動かさない。
- *
- * パネルの置き場所は各板が決め打ちで渡す（例: 保存の前の確認の板は y=260）ので、小さな窓（800×600）で
- * 中身の多い板を開くと、確定の列が窓の下へ出て届かなかった（保存の前の確認の板で、行が 2 つになったとき）。
- * {@link clampPanelPosition} は利用者が引いた先を縛る（見出しの一部が残れば良い）ので、それとは別に置く。
+ * 開いたばかりのパネルを、入るなら丸ごと窓の中に置く。入らない向きは左端・上端を窓に合わせ、
+ * 見出しと閉じるボタンを残す。大きさが分からない（0 以下の）向きは動かさない。
  */
 export function fitPanelInViewport(
   position: Point,

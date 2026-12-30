@@ -793,8 +793,7 @@ export function upcomingParentAbsence(
     const startsBeforeStop = (start: TimePoint): boolean =>
       plan.stopsAt === null || compare(start, plan.stopsAt, calendar) < 0;
     let previous: (typeof timeline)[number] | undefined;
-    // 現在続いている「親を指しているのに最上位とみなす区間」の始まり。年表の区間は記録が元から指す
-    // 先の変化でも分かれるため、直前の区間の始まりだけでは足りない。
+    // 「親を指しているのに最上位とみなす区間」が隣り合って続いている間の、最初の区間の始まり。
     let absentFrom: TimePoint | null = null;
     for (const segment of timeline) {
       const pointing = segment.countedAsChild && segment.recordedAfterParentId === parentId;

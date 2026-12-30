@@ -1,18 +1,5 @@
-// UI layer (U20 / shell): **消す前に何が起きるかを見せる、方針中立の器**
-//（設計書 §A.3 / §N-3 / 増分 7 の中身 6・7）。
-//
-// **これが直すもの**: 消す操作の確認は「よろしいですか？」しか言わなかった。所有者の
-// 裁定は「削除＝その地物の錨をすべて削除し、子は最上位へ昇格。**消す前に影響を見せる**」
-// なので、何が一緒に消えて、誰がどこへ移るのかを **文で**出してから確定する。
-//
-// **方針中立**（設計書 §A.3 の「UI 契約」）: この器は数え上げた結果を並べるだけで、
-// 「掃除して消す」「参照があれば断る」のどちらの方針かを知らない。断る方針に転んだら
-// {@link ImpactConfirmDialogProps.blockedReason} を渡せば、実行ボタンが灰色になって
-// 理由が脇に出る ―― **画面を作り直さずに済む。**
-//
-// **同じ器を 4 か所で使う**（N-05 の 3 件がまとめて片付く。増分 7 の中身 7）:
-//   地物をすべての年から削除／錨を消す／輪郭（穴・飛び地）を消す／複数の頂点を消す。
-// とくに「最後の外周を消すと面ごと消える」は、この器の一覧に **事前の文**として出す。
+// 操作の影響を一覧で見せてから確定する確認ダイアログ。渡された内容を並べるだけで、何を許すかは
+// 決めない。
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -31,14 +18,11 @@ export interface ImpactChoice {
   readonly options: readonly {
     readonly value: string;
     readonly label: string;
-    /**
-     * この選択肢を選んだときの影響の一覧。指定されていればダイアログの `groups` の代わりに表示する
-     * （選択によって影響が変わる場合。終わりを外す確認の所属の選択など）。
-     */
+    /** この選択肢を選んだときの影響の一覧。あればダイアログの `groups` の代わりに出す。 */
     readonly groups?: readonly ImpactGroup[];
     /**
-     * この選択肢を選んだときだけ実行できない理由。ダイアログの `blockedReason` より優先する（`null`
-     * は「この選択肢では実行できる」）。
+     * この選択肢だけの、実行できない理由。ダイアログの `blockedReason` より優先する（`null` は
+     * 実行できる）。
      */
     readonly blockedReason?: string | null;
   }[];
@@ -55,19 +39,15 @@ export interface ImpactConfirmDialogProps {
   readonly message?: string;
   /** 影響の一覧。 */
   readonly groups: readonly ImpactGroup[];
-  /**
-   * 実行できない理由（あれば実行ボタンを無効にして脇に出す）。`null` なら実行できる。
-   * **方針が「参照があれば断る」へ転んだときの受け口**でもある（設計書 §A.3 の 3）。
-   */
+  /** 実行できない理由。あれば実行ボタンを押せなくして横に出す。 */
   readonly blockedReason?: string | null;
   /** 実行ボタンの文言（何が起きるかを言い切る）。 */
   readonly confirmLabel: string;
   /** 取りやめの文言。 */
   readonly cancelLabel: string;
   /**
-   * 取りやめを選べない理由（あれば取りやめボタンを無効にして隣に表示し、Esc キーでも取りやめ
-   * 扱いにしない）。取りやめが「元の状態へ戻る」で、その戻り先が無くなっているときに使う。実行は
-   * 選べる。
+   * 取りやめを選べない理由。あれば取りやめボタンを押せなくし、Escape も効かなくする。
+   * 戻り先が無くなっているときに使う。
    */
   readonly cancelBlockedReason?: string | null;
   /** 脇に出す注記（「※ Ctrl+Z で戻せます」）。 */
@@ -77,10 +57,7 @@ export interface ImpactConfirmDialogProps {
   /** 確定。選択肢があれば選んだ値を渡す（要らない呼び手は引数を無視できる）。 */
   readonly onConfirm: (choice?: string) => void;
   readonly onCancel: () => void;
-  /**
-   * ダイアログの表示状態を通知するコールバック（司令塔の決定 (13)）。ホストはこれを
-   * `toolModalChange('<名前>')` へ接続する。渡さないと **背後で Ctrl+Z / Delete が走る**。
-   */
+  /** ダイアログの開閉の通知。渡さないと、背後で Ctrl+Z や Delete が動く。 */
   readonly onModalChange?: (open: boolean) => void;
 }
 
@@ -130,7 +107,7 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
 
   return (
     <div className="impact-confirm-root" data-testid={`${testIdPrefix}-root`}>
-      {/* 背面を覆って入力を止める（教訓 5.14）。 */}
+      {/* 背面を覆って入力を止める。 */}
       <div
         className="impact-confirm-backdrop"
         data-testid={`${testIdPrefix}-backdrop`}

@@ -1,17 +1,4 @@
-// U41 — global error handlers for non-React paths (FR-117, 受け入れ基準3, ui).
-//
-// 機能宣言: React エラー境界が捕捉しない経路 (非同期処理・イベントハンドラ・IPC 呼び出し
-// 境界・ファイル/外部入力処理) で発生する例外を捕捉する共通ハンドラを提供する。捕捉した
-// 例外はすべて単一のエラー処理経路 (errors.handleError) を通し、日本語メッセージで通知し
-// ログへ記録する (FR-115 / FR-117).
-//
-// 適用 (教訓 5.6「状態変化の検出は結果状態で判定する」/ 全経路網羅, 引用: 特定の入力経路
-// だけでゲートしない): window の 'error' と 'unhandledrejection' を両方購読する。どちらも
-// 同じ handleError を通すのでメッセージ/ログが経路間でドリフトしない。
-//
-// install* は副作用 (addEventListener) を持つが、内部の変換は errors.handleError に委ね
-// 純粋に近い。テストは onError コールバックで検証し、物理リスナ登録は薄く保つ
-// (教訓 5.41).
+// React の外（非同期・イベント・IPC）で起きた例外を捕まえる（FR-117）。
 
 import {
   ERROR_ORIGIN,
@@ -23,7 +10,6 @@ import {
 import type { DiagnosticLogger } from './log';
 import { ERROR_HANDLING_STRINGS } from './strings';
 
-/** Minimal event-target surface so this is testable without a real `window`. */
 export interface ErrorEventTarget {
   addEventListener(type: string, listener: (event: unknown) => void): void;
   removeEventListener(type: string, listener: (event: unknown) => void): void;
@@ -31,13 +17,10 @@ export interface ErrorEventTarget {
 
 export interface GlobalErrorHandlerOptions {
   readonly logger: DiagnosticLogger;
-  /** Called with the notification for each caught error (UI shows it). */
   readonly onError: (notification: UserNotification) => void;
-  /** Supplies the現在 作中時刻 (現在時刻) for the log context (教訓 5.15). */
   readonly contextTimeLabel?: () => string;
 }
 
-/** Extract a日本語 message + cause from a caught value (origin-agnostic). */
 function notify(
   options: GlobalErrorHandlerOptions,
   origin: ErrorOrigin,
@@ -46,9 +29,7 @@ function notify(
 ): void {
   const notification = handleError(options.logger, {
     origin,
-    // Uncaught exceptions on these paths are treated as unexpected/internal:
-    // they append the report hint (FR-115). A path that knows its error is
-    // recoverable should call handleError directly with Recoverable instead.
+    // ここへ来るのは想定外のエラー。利用者が直せるものは、呼び出し側が handleError を直接呼ぶ。
     severity: ERROR_SEVERITY.Unrecoverable,
     message: ERROR_HANDLING_STRINGS.unexpectedLead,
     cause,
@@ -60,12 +41,7 @@ function notify(
   options.onError(notification);
 }
 
-/**
- * Install window-level handlers for the two browser/renderer paths React's
- * boundary does NOT see: synchronous uncaught errors ('error') and unhandled
- * Promise rejections ('unhandledrejection'). Returns an uninstall function.
- * (教訓 5.6: both paths, not one.)
- */
+/** 'error' と 'unhandledrejection' の両方を聞く。返り値で外す。 */
 export function installGlobalErrorHandlers(
   target: ErrorEventTarget,
   options: GlobalErrorHandlerOptions,

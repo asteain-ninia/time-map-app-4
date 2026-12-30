@@ -1,8 +1,5 @@
-// UI 層（地図マウントの接続 / 当たり判定）: クリック位置から対象を解決し、選択・編集ドラッグ・右
-// クリックメニューへ渡す関数群を組み立てる。
-//
-// 描画・当たり判定・矩形選択・ツールの吸着は、同じ 1 つの解決結果を参照する（教訓 5.29:
-// 描かれているもの == 掴めるもの）。画面座標と世界座標の変換も、レンダラーの逆変換だけを使う。
+// クリックした位置から対象を求め、選択・編集のドラッグ・右クリックメニューへ渡す関数を組み立てる。
+// 描画と同じ解決結果、同じ座標の変換を使う（教訓 5.29）。
 
 import type { MutableRefObject } from 'react';
 
@@ -97,17 +94,14 @@ import type { MountDomainRoot, MountStore, MountTransients } from './shared';
  */
 const SLIDE_LOOKAHEAD_PX = 8;
 
-/** `recordCommitRef` が持つ確定ハンドラの型（App.tsx 側の宣言と同型）。 */
+/** `recordCommitRef` に入る、確定の処理の型。 */
 type RecordCommit = (
   result: ProcessResult<MountDomainRoot>,
   preference: NextTargetPreference | undefined,
   anchorTime: TimePoint,
 ) => void;
 
-/**
- * 頂点と辺のハンドルを描画しているかを返す。描画条件と当たり判定条件は同じ入力を使い、
- * `mount/render.ts` と同じ 2 つの値で判定する。
- */
+/** 頂点と辺のハンドルを描いているか。`mount/render.ts` と同じ値で決める。 */
 function handlesDrawnFor(s: {
   readonly mode: EditMode;
   readonly activeTool: ToolId | null;
@@ -115,9 +109,7 @@ function handlesDrawnFor(s: {
   return s.mode !== EDIT_MODE.View && toolShowsVertexHandles(s.activeTool);
 }
 
-/** {@link createMountHitTest} の入力。 */
 export interface MountHitTestOptions {
-  /** 当たり判定が毎回読み直す唯一の U16 のセッションストア。 */
   readonly store: MountStore;
   /** カメラと表示領域の唯一の取得関数。描画と同じものを使う。 */
   readonly ports: AddHostPorts;
@@ -127,29 +119,24 @@ export interface MountHitTestOptions {
   readonly transients: MountTransients;
   /** FR-87 辺ハンドル追加が使う、プロジェクト共通の頂点 id 発行器。 */
   readonly nextVertexIdRef: MutableRefObject<(() => VertexId) | null>;
-  /** U06 の差分書き戻しが使う、プロジェクト共通のリング id 発行器。 */
+  /** プロジェクトで共通の、リングの ID の採番器。 */
   readonly nextRingIdRef: MutableRefObject<(() => RingId) | null>;
   /** 確定した編集を 1 つの「元に戻す」単位として記録する関数。 */
   readonly recordCommitRef: MutableRefObject<RecordCommit | null>;
-  /** 確定の検査が編集を拒否したとき、理由を結果の表示へ出す関数（設計書 §H.5）。App.tsx が設定する。 */
+  /** 確定の検査が編集を断ったときに、理由を表示する関数。App.tsx が設定する。 */
   readonly announceEditRefusalRef?: MutableRefObject<((reason: EditRefusalKind) => void) | null>;
   /**
-   * 辺の中点をドラッグして、押した位置のまま離したとき、頂点を足さなかった理由を出す関数（教訓 5.86）。
-   * App.tsx が設定する。引数は、辺の持ち主が線情報かどうか。線情報の辺には「隣の地物の中へは引けない」
-   * という制約が無い（B174）。
+   * 辺の中点をドラッグして、押した位置のまま離したときに、頂点を足さなかった理由を出す関数。
+   * 引数は、辺の持ち主が線か（線の辺には「隣の地物の中へは引けない」という制約が無い）。
    */
   readonly announceEdgeAddUnmovedRef?: MutableRefObject<((ownerIsLine: boolean) => void) | null>;
-  /**
-   * 「動かす」ツールで集約地物をドラッグして離したときに、移動できる対象が無い理由を画面へ表示する
-   * 関数。確定には進まず、空の「元に戻す」履歴を積まない（教訓 5.24）。
-   */
+  /** 集約地物を動かそうとして、動かせる対象が無かったときに理由を出す関数。 */
   readonly announceAggregateMoveBlockedRef?: MutableRefObject<
     ((block: AggregateMoveBlock) => void) | null
   >;
   /**
-   * 「動かす」ツールで集約地物の移動を確定したことを画面へ表示する関数。
-   * 移動した下位領域の数と、移動しなかった共有頂点の数を通知する。
-   * より新しい年へも反映した場合は `carried` に値が入る。
+   * 集約地物を動かしたことを知らせる関数。動いた下位領域の数と、動かなかった共有頂点の数を渡す。
+   * 新しい年へも反映したときは `carried` が入る。
    */
   readonly announceAggregateMovedRef?: MutableRefObject<
     | ((
@@ -163,14 +150,14 @@ export interface MountHitTestOptions {
    * 直っていないように見える。
    */
   readonly announceCarryForwardRef?: MutableRefObject<((carried: CarriedEdit) => void) | null>;
-  /** 確定処理（U13）が、穴や飛び地の形を壊す編集などを拒否したとき、理由を出す関数。App.tsx が設定する。 */
+  /** 確定処理が、穴や飛び地の形を壊す編集などを拒否したとき、理由を出す関数。App.tsx が設定する。 */
   readonly announceEditRejectionRef?: MutableRefObject<((rejected: RejectedResult) => void) | null>;
-  /** 確定の計算を開始する関数。時間のかかる計算は分割して進め、結果は非同期で返る（B490）。 */
+  /** 確定の計算を開始する関数。時間のかかる計算は分割して進め、結果は非同期で返る。 */
   readonly startEditProcess: StartEditProcess;
   /**
-   * 確定処理（U13）がドラッグ編集を重なりで停止したときに、競合解決ダイアログを開く関数（B98 /
-   * FR-29 / FR-62）。停止した結果、検出に使ったバインディング（「適用」処理の生成に使う）、
-   * および編集提案を渡す。App.tsx が設定する。未設定の場合、停止した編集は記録されずに終了する。
+   * 編集が重なりで止まったときに、競合の解決のダイアログを開く関数（FR-29・FR-62）。
+   * 止まった結果、検出に使ったバインディング、編集の提案を渡す。設定されていなければ、
+   * 記録せずに終わる。
    */
   readonly openEditConflictRef?: MutableRefObject<
     | ((
@@ -183,9 +170,8 @@ export interface MountHitTestOptions {
   /** 右クリックメニューを開く React 側の関数。 */
   readonly contextMenuOpenerRef: MutableRefObject<ContextMenuOpener | null>;
   /**
-   * 現在キーボードフォーカスがある対象（設計書 §D.1）。ダイアログにフォーカスがある場合、右クリックは
-   * 無視する。ツールが作成中の形を持つ場合は、メニューは開くが選択は変えない。判定は
-   * `shell/focus-owner.ts` にある。
+   * いまキーボードの操作を受けている対象（設計書 §D.1）。ダイアログなら、右クリックを無視する。
+   * 作成中の形があるときは、メニューは開くが選択は変えない（`shell/focus-owner.ts`）。
    */
   readonly focusOwnerRef: MutableRefObject<FocusOwner>;
   /**
@@ -196,25 +182,19 @@ export interface MountHitTestOptions {
   readonly hasPropertyDraft?: () => boolean;
 }
 
-/** {@link createMountHitTest} の戻り値。U40 のディスパッチャへ渡す 4 つのポートを含む。 */
+/** {@link createMountHitTest} の戻り値。ディスパッチャへ渡す 4 つの口を含む。 */
 export interface MountHitTest {
   readonly hitTester: HitTester;
   readonly selectionPort: SelectionPort;
   readonly editSession: EditSessionPort;
   readonly contextMenu: ContextMenuPort;
-  /**
-   * 掴める距離にある頂点をすべて返す（設計書 §B.5）。`hitTester` と同じ `verticesNearPoint` で探す
-   * （教訓 5.29）。
-   */
+  /** 掴める距離の頂点を全部返す（`verticesNearPoint`）。 */
   readonly probeVertexCandidates: (point: ScreenPoint) => readonly DescribedVertexCandidate[];
-  /** 候補一覧から 1 つ選んだときの選択状態の更新関数。U22 と同じ形式の選択状態を生成する。 */
+  /** 候補の一覧から選んだ頂点を選択する。 */
   readonly selectVertex: (featureId: FeatureId, vertexId: VertexId) => void;
 }
 
-/**
- * クリック解決（U22 の HitResult）と、それに続く選択・編集ドラッグ・右クリックメニューの
- * ポートをまとめて生成する。
- */
+/** 当たり判定・選択・編集のドラッグ・右クリックメニューをまとめて作る。 */
 export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
   const {
     store,
@@ -230,11 +210,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     hasPropertyDraft,
   } = options;
 
-  // 当たり判定は、描画と同じ表示の解決と座標の変換を使う（教訓 5.29）。分割・リング編集・穴あけなどのツールの
-  // 対象だけは、集約しない `leafAtPoint` で探す。集約地物の中の末端地物を直接選べるようにするためである
-  // （HB3-16）。
-  //
-  // 画面座標を、そのフレームの描画に使ったカメラで世界座標へ変換する。当たり判定と選択で共有する。
+  // 画面の座標を、描画に使ったカメラで世界の座標へ直す。
   const surfaceToWorld = (point: ScreenPoint): WorldCoordinate => {
     const { camera, viewport } = ports.readCamera();
     return unprojectScreenToWorld(point, camera, viewport);
@@ -267,7 +243,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         {
           root: s.domain,
           time: s.currentTime,
-          // 描画と同じ表示集合で解決する。集約で隠れた末端地物や、描いていない頂点は拾わない（教訓 5.29）。
+          // 描画と同じ表示集合で解決する。集約で隠れた末端地物や、描いていない頂点は拾わない。
           displayControl: s.displayControl,
           // フィルターで隠れた地物は拾わず、その下に描かれた地物に当てる（FR-113）。
           filter: s.filter,
@@ -277,7 +253,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
           wrap: { camera, viewport },
           // 辺の中点を掴めるのは、辺ハンドルを描いている、選んでいる地物だけ（FR-87）。
           activeFeature: s.selection.activeFeature,
-          // 見えていない頂点を掴ませない。描画（`mount/render.ts`）と同じ条件を使う（教訓 5.30）。
+          // 見えていない頂点を掴ませない。描画（`mount/render.ts`）と同じ条件を使う。
           handlesDrawn: handlesDrawnFor(s),
           point,
           // 掴める距離は画面倍率に合わせる（下限 8px。`grab-radius.ts`）。
@@ -295,7 +271,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
   const rectangleResolver: RectangleResolver = {
     verticesInRectangle: (a, b) => {
       const s = store.getState();
-      // 描いていない頂点は、矩形選択の対象にしない（B114）。
+      // 描いていない頂点は、矩形選択の対象にしない。
       if (!handlesDrawnFor(s)) return null;
       // 周回の複製としてだけ見えている頂点も選べるよう、描画やクリックと同じ周回数で探す。
       const { camera, viewport } = ports.readCamera();
@@ -339,11 +315,11 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       transients.scheduleEditPreviewRedraw();
     },
   );
-  // 頂点と地物のドラッグの確定。追加・分割・競合解決と同じ `recordCommit` で、1 つの「元に戻す」にまとめる
-  // （教訓 5.11）。ルートと年は、使うたびに読む（教訓 5.6）。
+  // 頂点と地物のドラッグの確定。追加・分割・競合解決と同じ `recordCommit` で、1 つの「元に
+  // 戻す」にまとめる。ルートと年は、使うたびに読む。
   //
-  // 確定には、形を変える編集のバインディングを使い、増えた重なりだけを止める（B98）。エッジ滑りは掴んだ頂点の
-  // 動きしか見ないので、引きずられた辺が隣を横切る形や、面情報の移動は、確定のときに止める（教訓 5.102）。
+  // 確定には、形を変える編集のバインディングを使い、増えた重なりだけを止める。エッジ滑りは掴んだ
+  // 頂点の動きしか見ないので、引きずられた辺が隣を横切る形や、面情報の移動は、確定のときに止める。
   const editAccess = {
     getRoot: () => store.getState().domain,
     // U06 の差分の書き戻しに使う ID 発行器。無いと `applyResolutionAt` が `undefined` を返し、競合を
@@ -351,7 +327,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     nextVertexId: () => nextVertexIdRef.current!(),
     nextRingId: () => nextRingIdRef.current!(),
   };
-  // 確定と「元に戻す」の文言をツールごとに分ける（B138）。バインディングは作るときに操作名を決めるので、
+  // 確定と「元に戻す」の文言をツールごとに分ける。バインディングは作るときに操作名を決めるので、
   // ツールごとに 1 つずつ作る。集約地物の移動は、面情報の移動と同じツールとして扱う。
   const editBindings: Readonly<Record<EditTool, ReturnType<typeof createLiveShapeEditBinding>>> = {
     [EDIT_TOOL.VertexMove]: createLiveShapeEditBinding(editAccess, UI_COMMAND_LABEL.VertexMove),
@@ -362,8 +338,8 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     getRoot: () => store.getState().domain,
     getTime: () => store.getState().currentTime,
   };
-  // ドラッグ中に毎フレーム使う、近くの末端地物の検索（HB3-20）。全地物を走査せず、U10 の RBush で絞る
-  // （教訓 5.3 / 5.4）。境界の辺・ポリゴン・吸着の候補の頂点と、穴や飛び地の頂点を引くときの親の範囲を返す。
+  // ドラッグ中に毎フレーム使う、近くの末端地物の検索。全地物を走査せず、U10 の RBush で絞る。
+  // 境界の辺・ポリゴン・吸着の候補の頂点と、穴や飛び地の頂点を引くときの親の範囲を返す。
   const neighboursQuery = createNeighboursQuery({
     getRoot: () => store.getState().domain,
     getTime: () => store.getState().currentTime,
@@ -385,8 +361,8 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // 引いている頂点が属する、末端地物のリング。点情報と線情報は `undefined`。
     ringIdForVertex: (hit) =>
       ringIdForLeafVertex(editSnapshotCtx, hit.featureId, hit.vertexId),
-    // 辺から足す頂点の ID を予約する（FR-87）。プロジェクト共通の発行器なので、ほかの ID とぶつからない
-    // （教訓 5.37）。渡さないと、辺を押しても通常の選択になる。
+    // 辺から足す頂点の ID を予約する（FR-87）。プロジェクト共通の発行器なので、ほかの
+    // ID とぶつからない。渡さないと、辺を押しても通常の選択になる。
     nextVertexId: () => nextVertexIdRef.current!(),
     // 動く頂点ごとに新しい ID を予約するための一覧（頂点の不変化）。集約地物は自分の頂点を持たないので、移動計画
     // から取る。外部と共有していて動かない頂点は含まない。
@@ -408,21 +384,21 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // 場合は離す前に取り消す。`editSnapshotCtx`・近傍検索・`edgeClickPoint` も同じ読み方をする。
     anchorTime: () => store.getState().currentTime,
     currentState: () => store.getState().domain,
-    // バインディングの `.ports` は検出処理が空なので渡さない。バインディングが提案に結び直して実行する
-    // （B98 / 教訓 5.101）。
+    // バインディングの `.ports` は検出処理が空なので渡さない。バインディングが提案に結び直して
+    // 実行する
     startProcessFor: (tool) => (proposal, onFinished) =>
       options.startEditProcess(editBindings[tool], proposal, onFinished),
-    // 編集後の完全なスナップショットを作る。離したときに吸着が残っていれば、`decideSharePairAtRelease` が
-    // 吸着先の頂点と共有にする（HB3-20）。
+    // 編集後の完全なスナップショットを作る。離したときに吸着が残っていれば、
+    // `decideSharePairAtRelease` が吸着先の頂点と共有にする。
     buildSnapshot: (session) => buildEditSnapshot(editSnapshotCtx, session),
     // 確定の検査が移動後の辺を調べるための、移動前のリング（連続した経度）。
     movingRings: (session) => buildMovingRings(editSnapshotCtx, session),
-    // エッジ滑りと吸着（HB3-20）。`decideSnap` は候補との近さを画面の px で測るので、描画と同じ変換を渡す。
+    // エッジ滑りと吸着。`decideSnap` は候補との近さを画面の px で測るので、描画と同じ変換を渡す。
     worldToScreen: (world) => {
       const { camera, viewport } = ports.readCamera();
       return projectWorldToScreen(world, camera, viewport);
     },
-    // 吸着距離（px、FR-110）に、地図上の度数の上限を通した半径（B102）。設定とズームは毎回読む（教訓 5.35）。
+    // 吸着距離（px、FR-110）に、地図上の度数の上限を通した半径。設定とズームは毎回読む。
     snapDistancePx: () =>
       snapRadiusPx(store.getState().appSettings.snapDistancePx, ports.readCamera().camera.zoom),
     // 頂点を 1 つ引いているときだけ呼ばれる。地物の移動には、滑りや吸着の対象になる点が無い。
@@ -442,7 +418,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         state.getUnshareSuppression().settleDrag(state, committed);
       },
     },
-    // 確定した編集を 1 つの「元に戻す」として記録し、選択を編集後の地物に合わせ直す（教訓 5.11）。
+    // 確定した編集を 1 つの「元に戻す」として記録し、選択を編集後の地物に合わせ直す。
     // 何も変わらなければ記録しない。
     onReleased: (outcome, tool, session) => {
       // 理由を出さないと、離したのに何も起きないように見える。
@@ -450,7 +426,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         options.announceEditRefusalRef?.current?.(outcome.reason);
         return;
       }
-      // 押した位置のまま離した。線情報の辺には「隣の地物の中へは引けない」という文を出さない（B174）。
+      // 押した位置のまま離した。線情報の辺には「隣の地物の中へは引けない」という文を出さない。
       if (outcome.kind === RELEASE_OUTCOME.NoOp && tool === EDIT_TOOL.EdgeAdd) {
         const s = store.getState();
         const ownerKind = featureByIdAt(s.domain, s.currentTime, session.target.featureId)?.kind;
@@ -463,7 +439,8 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         options.announceEditRejectionRef?.current?.(outcome.result);
         return;
       }
-      // 重なりで止まった（B98）。ここでは記録せず、ダイアログの［適用］で記録する。検出と同じバインディングを渡す。
+      // 重なりで止まった。ここでは記録せず、ダイアログの［適用］で記録する。
+      // 検出と同じバインディングを渡す。
       if (outcome.result.status === PROCESS_STATUS.ConflictsPending) {
         options.openEditConflictRef?.current?.(
           outcome.result,
@@ -506,8 +483,8 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       // 記録の後に出して、「頂点の移動を行いました」の文と置き換える。
       if (carried !== null) options.announceCarryForwardRef?.current?.(carried);
     },
-    // ドラッグの開始・移動・終了・取り消しのたびに、いまのセッションを受け取って描き直す（HB3-4）。終了と
-    // 取り消しでは null になり、次のフレームは確定済みの形を描く。
+    // ドラッグの開始・移動・終了・取り消しのたびに、いまのセッションを受け取って描き直す。
+    // 終了と取り消しでは null になり、次のフレームは確定済みの形を描く。
     onPreview: (session) => {
       transients.liveEditSession = session;
       transients.scheduleEditPreviewRedraw();
@@ -522,9 +499,9 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       );
     },
   });
-  // ［動かす］ツールでは、選んでいる集約地物の下位領域を押しても、その集約地物を掴む。階層深度で開かれて枠線だけを
-  // 描いているとき（B128）と、和集合の形が解けないときは、当たり判定が下位の地物を返すためである。
-  // 上に描かれた点情報や線情報を押したときは、見えているほうを掴む（教訓 5.14）。
+  // ［動かす］ツールでは、選んでいる集約地物の下位領域を押しても、その集約地物を掴む。
+  // 階層深度で開かれて枠線だけを描いているときと、和集合の形が解けないときは、当たり判定が下位の
+  // 地物を返すためである。上に描かれた点情報や線情報を押したときは、見えているほうを掴む。
   const aggregateUnderPress = (hit: HitResult, point: ScreenPoint): HitResult => {
     const s = store.getState();
     const active = s.selection.activeFeature;
@@ -592,8 +569,9 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       editSessionInner.cancel();
     },
   };
-  // 右クリックのメニュー（FR-96）。左クリックと同じ書き込み経路で、右クリックした地物を選んでからメニューを開く
-  // （教訓 5.11）。メニューは position:fixed なので、画面座標を `hookTarget` の矩形でクライアント座標へ戻す。
+  // 右クリックのメニュー（FR-96）。左クリックと同じ書き込み経路で、右クリックした地物を選んでから
+  // メニューを開く。メニューは position:fixed なので、画面座標を `hookTarget` の矩形で
+  // クライアント座標へ戻す。
   const contextMenu = createLiveContextMenuPort({
     surfaceToClient: (point) => {
       const box = hookTarget.getBoundingClientRect();
@@ -641,7 +619,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       surfaceToWorld(point),
     );
   };
-  // 一覧の行に出す座標と、その頂点を使っている地物の全部を足す（B42）。
+  // 一覧の行に出す座標と、その頂点を使っている地物の全部を足す。
   const probeVertexCandidates = (point: ScreenPoint): readonly DescribedVertexCandidate[] => {
     const s = store.getState();
     return describeNearVertices(

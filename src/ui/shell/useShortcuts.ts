@@ -1,20 +1,7 @@
-// UI layer (U20 / shell): the React keyboard-shortcut hook.
+// ショートカットを window で受けて実行する。
 //
-// Attaches one window keydown listener that resolves the chord through the
-// keymap and dispatches via the command registry, gated by the SAME enabled
-// judgement menu items use (dispatchChord -> resolveCommandEnabled). Editing
-// shortcuts disable together with editing menu items in view-only mode
-// (教訓 5.13). When a bound, enabled shortcut runs (or is a consumed disabled
-// editing shortcut) the event is prevented so it never leaks to the browser.
-//
-// Focus guard (バグハント第10波 #1/#4): before ANY resolution, if a text-editing
-// element owns the focus (name/開始年/終了年, timeline year field, or any
-// input/textarea/select/contenteditable) the listener stands down entirely —
-// neither dispatching nor preventDefault — so native input editing (character
-// Delete/Backspace) passes through untouched. Ctrl+Z/Ctrl+Y in a text field step
-// that field's own typing history (`text-history.ts`). Placed at this SINGLE
-// chokepoint (教訓 5.13) so every menu-derived shortcut is protected without
-// per-input onKeyDown duplication.
+// 文字の欄にフォーカスがあるときは、保存などの決めたコマンドだけを通す。文字の欄の Ctrl+Z・Ctrl+Y
+// は、その欄の入力を戻す（`text-history.ts`）。
 
 import { useEffect } from 'react';
 
@@ -41,92 +28,41 @@ import {
 export interface UseShortcutsOptions {
   readonly keymap: Keymap;
   readonly registry: CommandRegistry;
-  /** Current mode; drives the editing-permission gate (教訓 5.13). */
   readonly mode: EditMode;
-  /** When true, no shortcut is dispatched (e.g. a modal owns the keyboard). */
+  /** 真の間は止める（ダイアログなどがキーボードを使っている）。 */
   readonly suspended?: boolean;
-  /**
-   * **止めている間でも通すコマンド**（増分 3。増分 1 の申し送り「追加モードで入力層が
-   * 出ているあいだは Ctrl+S が届かない」への答え）。
-   *
-   * 道具が鍵盤を持つ設計（作図中の Ctrl+Z は打った頂点を 1 つ戻す＝二重 undo を避けるため
-   * 大域の割り振りごと降ろす）は正しいが、**保存は道具に関係なく効いてほしい**。作図中の
-   * 下書きはプロジェクトの一部ではないので、保存しても失われるものは何も無い。
-   *
-   * **止めている理由を知っているのは呼び出し側だけ**なので、通す集合も呼び出し側が決める
-   * （道具が持っているときだけ渡し、ダイアログが持っているときは渡さない）。既定は空 ＝
-   * 従来どおり「止めている間は 1 つも通さない」。
-   */
+  /** 止めている間でも通すコマンド。止める理由を知っている呼び出し側が決める。 */
   readonly alwaysAllowed?: ReadonlySet<CommandId>;
   /**
-   * **打ちかけの無い欄でも通さないコマンド**（B405）。道具が戻す点を持っている間は、
-   * Ctrl+Z は道具の点を戻す決まりなのに、関係の無い欄に焦点があると道具は受けず、
-   * 「打ちかけの無い欄では通す」緩和で大域へ抜けて、直前に確定した別の操作が
-   * 取り消されていた。止める集合は、道具の状態を知っている呼び出し側が決める
-   * （`alwaysAllowed` と同じ分け方）。保存（`EDITABLE_PASSTHROUGH`）には効かせない。
+   * 未確定の入力が無い欄でも通さないコマンド。ツールが戻す点を持っている間に Ctrl+Z が通ると、
+   * 別の操作が取り消される。保存には効かない。
    */
   readonly editablePassthroughBlocked?: ReadonlySet<CommandId>;
-  /**
-   * **止めている間に「効かなかった」ことを伝える口**（増分 3）。
-   *
-   * 止めているあいだ、割り当てのある打鍵は押しても何も起きず **理由も出ない**。増分 2 の
-   * 手直しでコマンドに「断った理由を出す口」を足したが、リスナーごと降りている経路は
-   * そこへ到達しない（どのコマンドが呼ばれたのかを知る手がかりが無い）。ここで打鍵を
-   * 解いてから **実行せずに** 呼び出し側へ渡すと、状態行に理由を出せる。
-   *
-   * 道具が持っているときも渡す（B141）。ただし道具自身が受けて**ちゃんと効いている**打鍵
-   * （Escape / Ctrl+Z）に断り文を出すと嘘になるので、何を言うかは呼び出し側が打鍵ごとに決める
-   * （`focus-owner.ts` の `shortcutRefusalOf`）。
-   */
+  /** 止めている間に押したショートカットを伝える口。実行はしない。 */
   readonly onSuspendedRefusal?: (id: CommandId, stroke: ToolKeyStroke) => void;
   /**
-   * **つまみに焦点があって止めた打鍵の理由を伝える口**。
-   *
-   * 時間軸以外のつまみ（不透明度・深さ・表示・設定・経度シフト）に焦点がある間、
-   * 割り当てのある打鍵は背後の地物を守るために止めるのが決まりだが、理由が
-   * 出なかった。文字の欄と違い、つまみはその打鍵を自分では受けないので、
-   * 黙ると「押しても何も起きない」になる。板・ダイアログ・道具が止めている
-   * 間はそちらの理由（{@link UseShortcutsOptions.onSuspendedRefusal}）を優先する
-   * ―― 表示・深さのつまみは板の中、設定のつまみはダイアログの中にあり、
-   * 次の一手は外側の理由が決めるためである。
+   * スライダーが止めたショートカットを伝える口。ほかの理由
+   * （{@link UseShortcutsOptions.onSuspendedRefusal}）があれば、そちらを優先する。
    */
   readonly onSliderRefusal?: (id: CommandId, stroke: ToolKeyStroke) => void;
 }
 
-/**
- * **文字を打っている最中でも通す打鍵**（増分 3 の手直し D4 / GPT #10）。
- *
- * 焦点が入力欄にあるとき、シェルの割り振りは原則として何もしない（native の文字編集を
- * 邪魔しないため）。ところが保存だけは例外で、**名前を打っている最中に Ctrl+S が効かない**
- * のは利用者から見れば不具合である（作図 → 名前入力 → 保存、という流れの途中でだけ
- * 保存が死ぬ）。文字編集が使う打鍵と重ならないものだけをここに入れること。
- */
+/** 文字の入力中でも通すコマンド。文字の編集に使うキーと重ならないものだけを入れる。 */
 const EDITABLE_PASSTHROUGH: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.FileSave,
   COMMAND_ID.FileSaveAs,
-  // F10 は文字を打たないキーで、文字の欄の編集とは重ならない（B170）。
+  // F10 は文字を打たないキーで、文字の欄の編集とは重ならない。
   COMMAND_ID.ViewFocusMenuBar,
 ]);
 
 /**
- * **打ちかけが無い欄でだけ**通す打鍵（2026-09-06、2 回目の手直し）。
- *
- * 素性欄の Enter で保存したあとも、焦点は名前欄に入ったままである。そこで Ctrl+Z を
- * 押しても「焦点が入力欄にある」というだけで取り消しが止まり、**押しても何も起きない**
- * （実測）。「取り消したければ焦点を外してから」では作業の流れが切れる。
- *
- * **通すのは欄が `data-pristine="true"` と名乗っているときだけ。** 打ちかけがあれば
- * 従来どおり止める ―― 打った文字の取り消しが地物の取り消しに化けるのが、この guard を
- * 作った理由（バグハント第 10 波 #4）だからである。
+ * 未確定の入力が無い欄（`data-pristine="true"`）でだけ通すコマンド。入力があるときに通すと、
+ * 文字の取り消しのつもりで地物の編集が取り消される。
  */
 const PRISTINE_EDITABLE_PASSTHROUGH: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.EditUndo,
   COMMAND_ID.EditRedo,
-  // **時刻レールの年の欄で Enter を押した直後**（増分 6 の探索で見つけた）。年を決める
-  // のは「この年に記録を作る」ための下ごしらえなので、確定したそのままの焦点で
-  // `Ctrl+K` を押すのが自然な流れである。ところが焦点は年の欄に残るので、
-  // **押しても何も起きず理由も出なかった**。欄が「打ちかけは無い」と名乗っている
-  // ときだけ通す（打ちかけがあれば従来どおり止める）。
+  // 年の欄で Enter を押した後、フォーカスが残ったまま Ctrl+K を押せるようにする。
   COMMAND_ID.EditCreateAnchorHere,
 ]);
 
@@ -137,19 +73,14 @@ export function useShortcuts(options: UseShortcutsOptions): void {
   const onSuspendedRefusal = options.onSuspendedRefusal;
   const onSliderRefusal = options.onSliderRefusal;
 
-  // 欄の履歴は画面全体で 1 つだけ付ける。このフックを 2 か所で使うと、打鍵が二重に積まれる。
+  // 文字の履歴は画面全体で 1 つだけ付ける。このフックを 2 か所で使うと、二重に積まれる。
   useEffect(() => attachTextHistory(document), []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const chord = keyChordFromEvent(e);
-      // **止めた打鍵の理由を言うか**（B141）。止めていなくても効かない
-      // 打鍵（地図に焦点が無いときの `U`）には断りを出さない。押しっぱなしの
-      // 繰り返しでは同じ断りを書き直さない。ほかの部品が既に受けた打鍵
-      // （一覧の行の F2 など、preventDefault だけして流れてくるもの）は断らない
-      // ―― 受けた印は preventDefault で読む（部品ごとの一覧を作らない）。
-      // 道具の打鍵の受け口は window に後から付くことがあるので、そちらは
-      // 呼び出し側が組み合わせで見る（`focus-owner.ts` の `shortcutRefusalOf`）。
+      // 止めた理由を出す。止めていなくても効かないキーと、押しっぱなしの繰り返し、ほかの部品が
+      // 受けたキー（preventDefault 済み）には出さない。
       const explainRefusal = (id: CommandId): void => {
         if (MAP_FOCUS_ONLY_COMMANDS.has(id) && !focusIsOnMap(e.target)) return;
         if (e.defaultPrevented) return;
@@ -158,26 +89,11 @@ export function useShortcuts(options: UseShortcutsOptions): void {
         if (suspended) onSuspendedRefusal?.(id, e);
         else onSliderRefusal?.(id, e);
       };
-      // Focus guard: a text-editing element owns the keyboard — let the native
-      // edit keys through, dispatching NOTHING and preventing NOTHING (#1/#4).
-      //
-      // **ただし「文字を打っている最中でも必ず通す」打鍵がある**（増分 3 の手直し D4 /
-      // GPT #10）。保存（Ctrl+S / Ctrl+Shift+S）がそれで、名前を打っている最中だけ
-      // 保存が効かないのは利用者から見れば不具合である。文字編集の打鍵（Ctrl+Z・
-      // Ctrl+A・矢印…）とは衝突しないので、通しても native の編集を邪魔しない。
-      // 集合はこの module が持つ ―― 「止めている間に通す集合」（`alwaysAllowed`）とは
-      // **止める理由が違う**ので分ける（教訓 5.30: 制約が違うなら安易に共有しない）。
+      // 文字の欄にフォーカスがある。
       const editableTarget = editableTargetFromEvent(e);
-      // **空白キーだけは、押されるボタンに譲る**（増分 6）。設計書 §I.2 は `Space` を
-      // 再生／一時停止に割り当てるが、焦点のあるボタンは空白で **自分が押される** ので、
-      // 重ねると 1 回の空白で 2 つ起きる。止める理由は「その control が空白を使う」
-      // ことなので、**打鍵の入口 1 か所**で見る（教訓 5.75）。
+      // スペースは、押されるボタンに譲る。通すと、1 回で 2 つ動く。
       if (e.key === ' ' && consumesSpaceNatively(editableTarget)) return;
-      // **つまみからは Escape で抜けられる**（設計書 §D.4 の階段「欄から抜ける」）。
-      // 文字の欄は native の Escape（入力の取り消し）があるのでそちらに任せるが、
-      // つまみには出口が無く、焦点が残ったままだと打鍵が全部そこへ吸われる。
-      // 大域の打鍵を通す名乗り（B404、時間軸のつまみ）があるつまみでも同じで、
-      // Escape は選択解除へ渡さず、まず焦点を外す。
+      // スライダーからは Escape で抜ける。抜けないと、キーが全部そこで止まる。選択を外すのはその次。
       if (
         e.key === 'Escape' &&
         editableTarget?.tagName === 'INPUT' &&
@@ -188,15 +104,10 @@ export function useShortcuts(options: UseShortcutsOptions): void {
         e.preventDefault();
         return;
       }
-      // **文字を打つ欄だけでなく、鍵盤を使う control も遮る**（増分 5 の手直し A4）。
-      // つまみ（`input[type=range]`）は矢印・Home / End を自分で使うので、焦点がそこに
-      // あるあいだ Delete や Ctrl+Z が背後の地物へ抜けてはならない。ただし時間軸の
-      // つまみだけは名乗り（`data-global-shortcuts`）で通す（B404）。
+      // 文字の欄と、キーを自分で使うスライダーでは止める。
       if (blocksGlobalShortcuts(editableTarget)) {
         const id = keymap.resolve(chord);
-        // 入力欄での Ctrl+Z・Ctrl+Y は、その欄に入力した文字だけを戻す・やり直す（B499・B507）。日本語入力の
-        // 変換中は何もしない。戻し切った欄（やり直す文字だけがある欄）からも、地図側の取り消しへは処理が
-        // 渡らない。
+        // 文字の欄の Ctrl+Z・Ctrl+Y は、戻し切った後も地図の側へ渡さない。
         const historyField =
           id === COMMAND_ID.EditUndo || id === COMMAND_ID.EditRedo ? textFieldOf(e.target) : null;
         if (historyField !== null) {
@@ -214,18 +125,15 @@ export function useShortcuts(options: UseShortcutsOptions): void {
               PRISTINE_EDITABLE_PASSTHROUGH.has(id) &&
               editablePassthroughBlocked?.has(id) !== true));
         if (!allowed) {
-          // スライダーはキー操作を自分では処理しないので、無効にした理由を表示する。文字入力欄は文字編集が
-          // 処理しているので表示しない。ただし戻す文字の無い Ctrl+Z・Ctrl+Y は、パネルやダイアログが
-          // 無効にしている間ならその理由を表示する。
+          // スライダーは自分では使わないキーを止めるので、理由を出す。文字の欄では出さないが、戻す
+          // 文字の無い Ctrl+Z・Ctrl+Y は、ダイアログなどが止めている間なら理由を出す。
           if (id !== undefined && (isShortcutBlockingSlider(editableTarget) || (historyField !== null && suspended))) {
             explainRefusal(id);
           }
           return;
         }
         if (suspended && alwaysAllowed?.has(id) !== true) {
-          // 保存のように入力欄でも許可するキー操作が、外側（板・ダイアログ・道具）の都合で止められる場合。
-          // スライダーと、文字入力欄の Ctrl+Z・Ctrl+Y では黙らずに外側の理由を表示する。文字入力欄のほかの
-          // キー操作では表示しない。
+          // 保存のように入力欄でも通すコマンドが、外側の都合で止められている場合。
           if (id !== undefined && (isShortcutBlockingSlider(editableTarget) || historyField !== null)) explainRefusal(id);
           return;
         }
@@ -242,14 +150,12 @@ export function useShortcuts(options: UseShortcutsOptions): void {
       }
 
       if (suspended) {
-        // 抑止している間は許可された集合だけを参照する。**それ以外は preventDefault もしない**
-        // ので、道具が自分で登録した Escape / Ctrl+Z のリスナーはこれまでどおり呼ばれる（ここで
-        // イベントを消費すると、道具の頂点取り消しが動かなくなる）。
+        // 通すコマンド以外は preventDefault もしない。すると、ツールの Escape や Ctrl+Z
+        // が動かなくなる。
         const id = keymap.resolve(chord);
         if (id === undefined) return;
         if (alwaysAllowed?.has(id) === true) {
-          // 道具が鍵盤を持っているあいだは、押しっぱなしで履歴へ流れ込ませない（B64。規則は
-          // `map-focus-scope.ts` の 1 か所）。
+          // ツールの点を戻し切った後の、Ctrl+Z の繰り返しを止める（`map-focus-scope.ts`）。
           if (e.repeat && refusesKeyRepeat(id, true)) {
             e.preventDefault();
             return;
@@ -262,8 +168,7 @@ export function useShortcuts(options: UseShortcutsOptions): void {
         return;
       }
 
-      // 増分 8C の手直し: 地図にフォーカスがあるときだけ効くキー操作と、押しっぱなしで繰り返さない
-      // キー操作（`map-focus-scope.ts`）。地図の外では何もせず、キー操作も消費しない。
+      // 地図にフォーカスがあるときだけ効くコマンドと、押しっぱなしで繰り返さないコマンド。
       const scopedId = keymap.resolve(chord);
       if (scopedId !== undefined) {
         if (MAP_FOCUS_ONLY_COMMANDS.has(scopedId) && !focusIsOnMap(e.target)) return;
@@ -274,9 +179,7 @@ export function useShortcuts(options: UseShortcutsOptions): void {
       }
 
       const result = dispatchChord(chord, keymap, registry, mode);
-      // A bound chord is consumed whether it ran or was a disabled editing
-      // shortcut — in view-only mode the keyboard edit path is closed, not
-      // leaked (教訓 5.13). Unbound chords pass through.
+      // 実行できなかったショートカットも、ブラウザへは渡さない。
       if (result !== DISPATCH_RESULT.Unbound) {
         e.preventDefault();
       }

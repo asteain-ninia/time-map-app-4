@@ -1,12 +1,7 @@
-// UI layer: 所属変更で移した地物の、移した先の上位領域とその祖先を、地物一覧で開く（B589）。
+// 所属変更で移した先の上位領域とその祖先を、地物一覧で開く。確定したときに 1 回だけ呼ぶ。
 //
-// 開くのは確定したときの 1 回だけである。取り消し・やり直し・年の移動では呼ばないので、そこでは一覧の
-// 開閉は変わらない。開いた行は `LedgerState.revealed` に入る（利用者が三角を押して開いた行とは別に覚える。
-// 絞り込みに当たらない下位領域は出さない）。
-//
-// 選択している地物の祖先を開く処理（`FeatureLedger.tsx`）には任せない。あちらは 1 つの地物につき 1 回しか
-// 開かないので、一度祖先を開いて表示した地物（上位領域の中に描いたばかりの地物など）を別の上位領域へ移すと、
-// 移した先が閉じたままになった。
+// `FeatureLedger.tsx` の、選択した地物の祖先を開く処理には任せない。1 つの地物につき 1 回しか開か
+// ないので、一度表示した地物を別の上位領域へ移すと閉じたままになる。
 
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -17,7 +12,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { featuresAt } from '../live-lookup';
 import type { SessionStore } from '../state/store';
 
-/** `movedIds` の地物の祖先（移した地物そのものは含めない）。その年に存在しない地物は数えない。 */
+/** 移した地物の祖先（移した地物は含めない）。その年に存在しない地物は数えない。 */
 export function ancestorsOfMoved(
   features: readonly Feature[],
   movedIds: readonly FeatureId[],

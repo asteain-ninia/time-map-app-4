@@ -1,5 +1,4 @@
-// UI layer (U20 / shell): ボタン（アンカー）の下へ開く `position: fixed` のパネルを、窓の中に収める置き場所。
-// オプションバーの「◯◯ ▾」（`OptionPopover.tsx`）と、あふれた欄のメニュー（`OptionBar.tsx`）が使う。
+// ボタンの下へ開く `position: fixed` のパネルを、ウィンドウの中に収める位置の計算。
 
 /** 画面の端からの余白。 */
 const VIEWPORT_MARGIN = 8;

@@ -1,35 +1,10 @@
-// 地図の UI 層で共有する FR-113 の表示絞り込み判定。描画、ライブ当たり判定、
-// 検索（描画された集合を経由する）のすべてに同じ 1 回の計算結果を使う（教訓 5.29 単一真実源は単一の
-// 計算で担保する、教訓 5.7 部分結線禁止）。
+// 表示条件（FR-113）の判定。描画・当たり判定・検索・一覧が、全部ここの結果を使う。
 //
-// このファイルの目的: FR-113（visibility.ts の `resolveFeatureDisplay`）は地物ごとに単一の表示判定
-// `{ visible, opacity, emphasized }` を決める。描画・当たり判定・検索でこの同じ判定を
-// 共有することで、「描かれているのに選択や検索ができない」「消したのに掴める」という矛盾を防ぐ。
-// 本モジュールはフレームごとにその判定を行う唯一の場所であり、レンダラーと当たり判定が共有している
-// {@link DisplayResolution}（display-resolution-cache）とセッションの {@link FilterState} を
-// 受け取り、地物ごとの判定マップと可視 ID の集合を返す。
-// 両方の利用側がこれを読むため、母集合がずれない。
+// 判定は、深さで畳んだ後に描く地物（`resolved.shapes`）へ適用する。畳まれた末端地物が、
+// 表示条件で現れることはない。点と線は畳まれないので、そのまま判定する。
 //
-// FR-42 との合成（ユーザー裁定）: 解決結果の描画対象面情報（`resolved.shapes`）は、
-// FR-42 の集約結果である（全体の深さ N に応じて階層を畳み込んである）。
-// FR-113 はその集合の上に適用される。つまり、深さフィルタ M、種別の切り替え、地物ごとの非表示、
-// 不透明度を FR-42 が描画対象として選んだ地物に対して掛ける。
-// したがって、FR-42 で集約地物に畳み込まれた末端地物を FR-113 が単独で再表示することはない。
-// 集約地物が描画される地物であり、自身の深さを持つ。点情報と線情報には畳み込みが無いため、
-// 直接絞り込まれる。
-//
-// 既定値での負荷ゼロ（性能の鉄則）: 既定の FilterState（全表示・不透明度 1.0・強調なし）は
-// 何もしない状態である（{@link isFilterInert}）。絞り込みが無効なときは `null` を返し、
-// `resolveFeatureDisplay` も O(n) の導出深さ計算も呼ばない。
-// これにより、絞り込みを使っていないフレームには追加の負荷がかからない（722 地物・初回 127ms を
-// 悪化させない）。導出深さの計算は深さの軸（しきい値または強調対象）が有効なときだけ実行する。
-// それ以外では深さを参照しないため計算しない（教訓 5.30 二重計算回避。
-// FR-42 は内部で `derivedDepths` を既に実行しているが、ここでの計算が必要なのは深さの絞り込みが
-// 有効なときだけである）。
-//
-// 純粋性: 解決結果と絞り込み状態を読み、新しいコレクションを返す。引数は一切変更しない。
-// 小さな上限付きプロセス内 LRU キャッシュ（同じ `resolution` と `filter` の組であれば同じ
-// 値になる）により、1 フレーム内の描画処理と当たり判定で判定を 2 回計算するのを防ぐ。
+// 条件が無いとき（{@link isFilterInert}）は `null` を返し、何も計算しない。深さの計算も、
+// 深さの条件があるときだけ行う。
 
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { derivedDepths, isDepthUndefined } from '../../domain/hierarchy/depth';
@@ -49,18 +24,9 @@ import {
 
 import { vertexOwners, type DisplayResolution } from './display-resolution-cache';
 
-// 不変の `Forest` 参照をキーにした導出深さ（U08）のキャッシュ。
-// `derivedDepths` は O(n) だが、`Forest` は（ルート, 歴上点）の世代に対する純粋関数であり、
-// 表示解決キャッシュと共有されるため、同じ参照がフレームや利用側をまたいで再利用される。
-// その参照でキャッシュすることで、FR-113 の深さ軸（`computeFilteredDisplay`）と生の末端地物の対象
-// 可否判定（`isFeatureVisibleUnderFilter`）が世代ごとに 1 回の計算を共有する（教訓 5.30 二重計算
-// 回避）。WeakMap を使うため、`Forest` とともに自動で解放される。
+// 階層ごとの、深さの表。`Forest` の参照で使い回す。
 const depthsByForest = new WeakMap<Forest, ReadonlyMap<FeatureId, number>>();
 
-/**
- * `forest` の導出深さマップを返す。`forest` の参照同一性でキャッシュし、共有する（上の注釈を
- * 参照）。
- */
 function depthsFor(forest: Forest): ReadonlyMap<FeatureId, number> {
   const cached = depthsByForest.get(forest);
   if (cached !== undefined) return cached;
@@ -69,18 +35,13 @@ function depthsFor(forest: Forest): ReadonlyMap<FeatureId, number> {
   return depths;
 }
 
-/** FR-113 における地物の深さを返す。導出深さを返し、未定義・循環・不在の場合は `null` を返す。 */
+/** 地物の深さ。無いか循環していれば `null`。 */
 function depthOf(forest: Forest, id: FeatureId): number | null {
   const d = depthsFor(forest).get(id);
   return d === undefined || isDepthUndefined(d) ? null : d;
 }
 
-/**
- * 1 フレームの描画候補に対する FR-113 の判定結果。`displayById` はすべての描画候補
- * （`resolved.shapes` の各面情報、すなわち末端地物または集約地物、およびすべての点情報と線情報）を
- * 判定に対応付ける。`visibleIds` はその中で `visible` が真のものの部分集合であり、
- * 当たり判定と検索の母集合となる。
- */
+/** 判定の結果。`displayById` は描く候補の全部、`visibleIds` はそのうち見えるもの。 */
 export interface FilteredDisplay {
   /** 地物 ID をキーにした、描画候補ごとの判定（可視性・不透明度・強調）。 */
   readonly displayById: ReadonlyMap<FeatureId, ResolvedFeatureDisplay>;
@@ -88,30 +49,18 @@ export interface FilteredDisplay {
   readonly visibleIds: ReadonlySet<FeatureId>;
 }
 
-/**
- * キャッシュの 1 項目。同一性キーの 2 つと、それらが生成した判定結果（`null` は無効状態）を
- * 保持する。
- */
+/** キャッシュの 1 件。`null` は条件が無いこと。 */
 interface CacheEntry {
   readonly resolution: DisplayResolution;
   readonly filter: FilterState;
   readonly value: FilteredDisplay | null;
 }
 
-// `(resolution, filter)` の参照同一性をキーにした小さな上限付き LRU キャッシュ。
-// 容量 4 で、1 世代で実際に起こりうる切り替え（描画処理と当たり判定が共有する現在の組、
-// およびスライダー操作中の一時的な値や単体テスト）を吸収する。
-// どちらのキーもストアやキャッシュにより丸ごと差し替えられ、中身は変更されないため、
-// 参照の一致は値の一致を意味する。古い世代が再び参照されることはない。
+// キャッシュの数。鍵は `(resolution, filter)` の参照。
 const CACHE_CAPACITY = 4;
 const cache: CacheEntry[] = [];
 
-/**
- * `(resolution, filter)` に対する FR-113 の判定を 1 回だけ計算し、描画処理（committed-features）と
- * ライブ当たり判定で共有する。絞り込みが無効なときは `null` を返す。
- * その場合、呼び出し側は絞り込み無しの高速経路を通るため追加の負荷がかからない。
- * 参照が一致したときはキャッシュ済みの値をそのまま返し、不一致のときは計算して LRU に保存する。
- */
+/** 判定を返す。条件が無ければ `null`。同じ参照の組なら、前の結果を返す。 */
 export function resolveFilteredDisplay(
   resolution: DisplayResolution,
   filter: FilterState,
@@ -133,13 +82,7 @@ export function resolveFilteredDisplay(
   return value;
 }
 
-/**
- * `filter` の下で `resolution` の全描画候補に対する FR-113 の判定を評価する。
- * {@link resolveFilteredDisplay} がキャッシュする計算そのものである。
- * 絞り込みが無効なときは `null` を返し、地物ごとの判定を行わずに終了する。
- * 導出深さの計算は深さの軸が有効なときだけ実行する（モジュール冒頭の注釈を参照）。
- * キャッシュを通さない結果が必要なテスト向けに公開している。
- */
+/** {@link resolveFilteredDisplay} の中身（キャッシュ無し）。テストのために公開している。 */
 export function computeFilteredDisplay(
   resolution: DisplayResolution,
   filter: FilterState,
@@ -148,11 +91,7 @@ export function computeFilteredDisplay(
 
   const { features, areaFeaturesById, forest, resolved } = resolution;
 
-  // 導出深さ（U08）は FR-42 が既に使っているのと同じ単一の算出結果である。
-  // 深さの軸が有効なときだけここで計算する。深さが無効な絞り込みは `meta.depth` を参照しないため
-  // （`visibility.passesDepth` と `isEmphasized` はしきい値が null のとき早期終了する）、
-  // 不要な O(n) の計算を避ける（教訓 5.30 過剰計算の戒め）。
-  // `forest` をキーにした共有キャッシュを使う。
+  // 深さは、深さの条件があるときだけ求める。
   const needDepth =
     filter.depthThreshold !== null || filter.emphasizedDepth !== null;
   const areaDepth = (id: FeatureId): number | null =>
@@ -161,20 +100,16 @@ export function computeFilteredDisplay(
   const displayById = new Map<FeatureId, ResolvedFeatureDisplay>();
   const visibleIds = new Set<FeatureId>();
 
-  // 面情報: FR-42 で集約された後の描画形状（末端地物または集約地物）を扱う。
-  // 種別軸はどちらも面情報（`kindAxisOf(leaf|aggregate)=area`）であり、深さは描画される地物自身の
-  // 導出深さである。描画形状はすべて `featuresAt` に由来するため、`presentAtTime` は真である。
+  // 面は、畳んだ後に描く形ごとに判定する。
   for (const shape of resolved.shapes) {
     const source = areaFeaturesById.get(shape.featureId);
-    // 解決済みの形状には常に対応する元の面情報が存在する。
-    // 欠落時にフレームが落ちないよう、防御的に `Leaf`（同じ面情報の軸）へフォールバックする
-    // （教訓 5.18）。
+    // 元の地物が見つからなくても、描画を落とさず末端地物として扱う。
     const kind = source !== undefined ? source.kind : FEATURE_KIND.Leaf;
     const meta: FeatureDisplayMeta = {
       id: shape.featureId,
       kind,
       depth: areaDepth(shape.featureId),
-      // 増分 4: 種別（FR-40 のラベル）ごとの 3 つの切り替えが見る軸。未設定の場合は空文字にする。
+      // 種別（FR-40 のラベル）ごとの 3 つの切り替えが見る軸。未設定の場合は空文字にする。
       kindLabel: source?.kindLabel ?? '',
     };
     const verdict = resolveFeatureDisplay(filter, meta, true);
@@ -182,7 +117,7 @@ export function computeFilteredDisplay(
     if (verdict.visible) visibleIds.add(shape.featureId);
   }
 
-  // 点情報と線情報: 階層の集約は無く、面情報ではないため深さ軸は対象外となり、直接描画される。
+  // 点と線は、深さの条件を受けない。
   for (const feature of features) {
     if (feature.kind !== FEATURE_KIND.Point && feature.kind !== FEATURE_KIND.Line) {
       continue;
@@ -204,11 +139,8 @@ export function computeFilteredDisplay(
 const visibleOwnersCache = new WeakMap<FilteredDisplay, ReadonlyMap<VertexId, FeatureId>>();
 
 /**
- * 絞り込みを考慮した、掴める頂点の持ち主の対応表を返す（B42）。絞り込みが無効なら
- * `resolution.owners`（最初の持ち主）を返し、有効なら {@link visibleVertexOwners}（見えている地物の
- * 中で選び直した持ち主）を返す。当たり判定・候補・範囲選択・選択の見直し・プロパティ欄と右クリックの
- * 分類は、すべてこの関数から持ち主を取得する（§5.44）。古い表を直接参照する箇所を残すと、表示年を
- * 変更したときに持ち主が非表示の地物に書き換わってしまう。
+ * 掴める頂点と所有する地物の表。条件があれば {@link visibleVertexOwners} を返す。
+ * `resolution.owners` を直接読むと、隠れた地物が持ち主になることがあるので、必ずこれを通す。
  */
 export function vertexOwnersUnderFilter(
   resolution: DisplayResolution,
@@ -219,13 +151,8 @@ export function vertexOwnersUnderFilter(
 }
 
 /**
- * 掴める頂点の持ち主を見えている地物の中で選び直した表（`docs/実装済み.md` の B42）。
- *
- * `resolution.owners` は絞り込みを知らず、共有頂点の最初の持ち主しか保持しない。
- * その持ち主が隠れていても、見えている別の地物が同じ頂点を参照していれば、その頂点は描画されていて
- * 掴める。持ち主の選び方は `owners` と同じ `vertexOwners` を使い、母集合だけを「掴める ∩
- * 見えている」にする。非表示の地物しか参照していない頂点はこの表に含まれない。
- * 絞り込みの判定ごとに 1 回だけ作成する。参照するときは {@link vertexOwnersUnderFilter} を通す。
+ * 見えている地物の中で持ち主を選び直した表。共有頂点の最初の持ち主が隠れていても、見えている別の
+ * 地物が使っていれば掴める。参照するときは {@link vertexOwnersUnderFilter} を通す。
  */
 export function visibleVertexOwners(
   resolution: DisplayResolution,
@@ -248,13 +175,15 @@ const ownersWithOmittedCache = new WeakMap<
 >();
 
 /**
- * {@link vertexOwnersUnderFilter} に、上位領域が 1 つの面として表示されているために地図に出ていない
- * 末端地物（直轄領を含む）の頂点を足した表（B678）。描画と当たり判定には使わず、追加ツールと穴・飛び地ツールの
- * 吸着だけが使う。表示の深さは見え方の設定なので、頂点を共有できるかどうかを変えない。
+ * {@link vertexOwnersUnderFilter} に、上位領域が 1 つの面として表示されているために地図に
+ * 出ていない末端地物（直轄領を含む）の頂点を足した表。描画と当たり判定には使わず、追加ツールと
+ * 穴・飛び地ツールの吸着だけが使う。表示の深さは見え方の設定なので、頂点を共有できるかどうかを
+ * 変えない。
  *
- * 足すのは、その末端地物自身と、代わりに表示されている上位領域の両方が、表示の絞り込みで隠れていないもの
- * だけである。共有頂点の持ち主は、表示されている地物が先に決まる。表の並びは地物の順で、表示の深さによらない。
- * 同じ位置に別々の頂点があって距離も同じときは、表の後ろの頂点が選ばれるので、並びが違うと吸着先も変わる。
+ * 足すのは、その末端地物自身と、代わりに表示されている上位領域の両方が、表示の絞り込みで
+ * 隠れていないものだけである。共有頂点の持ち主は、表示されている地物が先に決まる。
+ * 表の並びは地物の順で、表示の深さによらない。同じ位置に別々の頂点があって距離も同じときは、
+ * 表の後ろの頂点が選ばれるので、並びが違うと吸着先も変わる。
  */
 export function vertexOwnersWithOmitted(
   resolution: DisplayResolution,
@@ -293,23 +222,10 @@ export function vertexOwnersWithOmitted(
 }
 
 /**
- * `featureId` が FR-113 の下で可視かどうかを返す。地物を取得または保持するすべての周辺処理
- * （ツールの対象取得 F1、選択の修復 F2、サイドバーの一覧 F3）はこの単一の判定に従う。
- * これにより、「非表示の地物は描画・当たり判定・検索・一覧・ツール取得・選択のすべてから一貫して
- * 消える」ことを保証する（Codex 整合性ギャップ、教訓 5.29 単一解決）。
+ * 表示条件の下で見えるか。ツールの対象・選択の見直し・一覧が使う。
  *
- * FR-42 の集約とは独立して、生の地物に対して FR-113 を適用する。
- *
- * - 描画されている地物（点情報、線情報、描画対象の面情報）は、レンダラーや当たり判定が読むのと同じ
- *   {@link resolveFilteredDisplay} の判定を再利用し、結果がずれないようにする。
- * - 描画母集合に入っていない地物（FR-42 の集約で省略された末端地物）は、同じ
- *   `resolveFeatureDisplay` で自身の種別と導出深さを判定する。
- *   これにより、種別オフ・個別非表示・深さフィルタでは隠れる一方、集約されただけで FR-113 では
- *   隠れていない末端地物はツールから対象にできる（生の末端地物の意味を保つ。
- *   N=0 で集約地物内の下位領域を分割・穴と飛び地・穴あけの各ツールで扱えるようにする。HB3-16）。
- *
- * 絞り込みが無効なときは常に可視（追加負荷ゼロ）。現在の世代に存在しない地物は非可視とする
- * （教訓 5.18 明示的空）。
+ * 畳まれて描かれていない末端地物も、自分の種類と深さで判定する。畳まれているだけなら見える
+ * 扱いにし、ツールの対象にできる。その歴上点に無い地物は false。
  */
 export function isFeatureVisibleUnderFilter(
   resolution: DisplayResolution,
@@ -323,7 +239,7 @@ export function isFeatureVisibleUnderFilter(
     const drawn = filtered.displayById.get(featureId);
     if (drawn !== undefined) return drawn.visible;
   }
-  // 描画されていない地物（集約で省略された末端地物）は、生の地物に対して FR-113 を評価する。
+  // 描かれていない地物は、自分の種類と深さで判定する。
   const feature =
     resolution.areaFeaturesById.get(featureId) ??
     resolution.features.find((f) => f.id === featureId);
@@ -339,11 +255,8 @@ export function isFeatureVisibleUnderFilter(
 }
 
 /**
- * その地物が隠れている理由を返す。見えている場合は `null`。増分 4 の手直し B1 / E1。
- *
- * 一覧は行を消さずに禁止アイコンを出すため、どの軸で隠れているかを特定する必要がある。
- * 判定は {@link isFeatureVisibleUnderFilter} とまったく同じ材料（生の地物の種別・種別ラベル・導出
- * 深さ）を使うため、「隠れているのに理由が無い」状態は起きない（教訓 5.29 単一解決）。
+ * 隠れている理由（見えていれば `null`）。判定の材料は {@link isFeatureVisibleUnderFilter} と
+ * 同じ。
  */
 export function hiddenReasonUnderFilter(
   resolution: DisplayResolution,
@@ -359,12 +272,8 @@ export function hiddenReasonUnderFilter(
 }
 
 /**
- * 複数の地物に対して同じ判定をまとめて行う（一覧が 5,000 行を組むときの用途）。
- *
- * 1 件ずつ {@link hiddenReasonUnderFilter} を呼んではいけない。
- * あちらは描画されていない地物を探すために `features.find` を実行するため、
- * 全件に掛けると件数の 2 乗の計算量になる（5,000 件で 2,500 万回の比較）。
- * この関数は呼び出し側が既に持っている地物の配列をそのまま受け取り、1 回の走査で終える。
+ * 複数の地物の理由をまとめて求める。一覧では 1 件ずつ {@link hiddenReasonUnderFilter} を呼ばない
+ * （件数の 2 乗の計算になる）。
  */
 export function hiddenReasonsUnderFilter(
   resolution: DisplayResolution,
@@ -396,17 +305,9 @@ function reasonForFeature(
 }
 
 /**
- * `featureId` が地物ごとの `emphasizedIds` 集合以外の経路（種別軸・深さ軸・地物ごとの上書き
- * フラグ）で強調されているかどうかを返す。右クリックの「この地物を強調」「強調を解除」は
- * `emphasizedIds` しか書き換えないため、この条件が真のときは状態を変えられない。
- *
- * コンテキストメニュー（App → `AxisEmphasisLookup` → U36 compose）はこの値が真のとき項目を無効
- * 化して表示し、変化が起きないのに変更できそうに見せるのを防ぐ（表示と実際の動作を一致させる。
- * 教訓 5.6）。規則自体は discovery 層の単一の {@link isEmphasizedByOtherAxis} であり、
- * この関数は描画処理と同じ地物ごとの情報（種別と導出深さ）を渡すだけである（教訓 5.29 単一解決）。
- * 描画されている地物にも FR-42 の集約で省略された生の末端地物にも適用でき、
- * {@link isFeatureVisibleUnderFilter} と対称になっている。
- * 現在の世代に存在しない地物は `false` を返す。
+ * 個別の強調のほか（種類・深さ・個別の指定）で強調されているか。真なら、右クリックの「この地物を
+ * 強調」「強調を解除」では状態を変えられないので、項目を無効にする。その歴上点に無い地物は
+ * `false`。
  */
 export function isEmphasizedByOtherAxisUnderFilter(
   resolution: DisplayResolution,
@@ -430,12 +331,7 @@ export function isEmphasizedByOtherAxisUnderFilter(
   });
 }
 
-/**
- * キャッシュ済みの判定集合をすべて破棄する。キャッシュは入力の参照同一性をキーにするため、
- * ストアが新しい参照を保持している間は古い項目が使われることはない。
- * 別の書類を開いたときに旧書類の判定を解放する（B792）。テストの分離にも使う（キャッシュ無しの再計算を検証するテストが初期状態から
- * 始めるため）。
- */
+/** キャッシュを捨てる。別のファイルを開いたときに、前の判定を解放する。 */
 export function clearFilteredDisplayCache(): void {
   cache.length = 0;
 }

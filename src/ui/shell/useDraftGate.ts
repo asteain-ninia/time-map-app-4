@@ -1,5 +1,5 @@
-// UI layer (U20 / shell): 道具の切り替えと一緒に選択も変更する処理（右クリックの［分割］［所属を変更］）を、作成中の
-// 下書きの確認が済むまで保留する仕組み（B386）。追加の道具と `useDraftSwitchGuard` の 3 道具がこれを通る。
+// ツールと選択を一緒に変える操作（右クリックの［分割］［所属を変更］）を、下書きの確認が済むまで
+// 待たせる。
 
 import { useEffect, useRef } from 'react';
 import type { StoreApi } from 'zustand/vanilla';

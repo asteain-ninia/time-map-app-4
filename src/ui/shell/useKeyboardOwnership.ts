@@ -1,6 +1,5 @@
-// キーボード入力の所有権を決める hook 2 つ。開いているパネル・フローティング要素・描画途中のツールの状態を持つ
-// （useKeyboardHolders）と、それらと現在入力中の欄から、キーボード入力の所有者・グローバルショートカットを
-// 無効化するか・無効化中に通すコマンドを導く（useKeyboardOwnership）。App.tsx から呼び出す。
+// 開いているダイアログ・パネルと作図中のツールの状態を持ち（useKeyboardHolders）、そこから
+// キーボードを受け取るものと、ショートカットを止めるかを決める（useKeyboardOwnership）。
 
 import { COMMAND_ID, type CommandId } from './commands';
 import {
@@ -32,31 +31,24 @@ import type { StatusMessageStore } from './status-message';
 import type { ConflictPending } from '../useConflictHandlers';
 
 /**
- * 道具がキーボードを占有している間でも通すコマンド（増分 3）。**保存だけ**である。作図中の下書きは
- * プロジェクトの一部ではないので、保存しても失われるものは無い。取り消し（Ctrl+Z）と Escape
- * はここに入れない。作図中はその 2 つを **道具自身が自分のリスナーで処理している**（頂点を 1 つ戻す
- * / 下書きを捨てる）ので、グローバル側でも実行すると 1 回のキー操作で 2 つ起きる（bughunt3 H2 の
- * 二重 undo）。
+ * ツールがキーボードを使っている間でも通すコマンド。Ctrl+Z と Escape はツールが自分で受けるので
+ * 入れない。入れると 1 回で 2 つ動く。
  */
 const SAVE_WHILE_TOOL_OWNS_KEYBOARD: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.FileSave,
   COMMAND_ID.FileSaveAs,
-  // **ファイルを開く・新規も通す**（増分 3 の手直し 2 回目）。メニューの「新規」は
-  // 作図中でも動くのに **Ctrl+N だけが無反応**で、同じ操作が入口によって効いたり効かな
-  // かったりしていた（実測）。どちらも打ちかけの下書きより外側の操作で、未保存の確認は
-  // ファイル側が別に持っている。
+  // ファイルを開く・新規も通す。未保存の確認はファイルの側が行う。
   COMMAND_ID.FileNew,
   COMMAND_ID.FileOpen,
-  // 増分 8D: 「バックアップから開く」も「開く」と同じ外側の操作（未保存の確認はファイル側）。
+  // 「バックアップから開く」も「開く」と同じ外側の操作（未保存の確認はファイル側）。
   COMMAND_ID.FileOpenBackup,
-  // メニューバーは作図中もマウスで押せるので、F10 でも移れる（B170）。
+  // メニューバーは作図中もマウスで押せるので、F10 でも移れる。
   COMMAND_ID.ViewFocusMenuBar,
 ]);
 
 /**
- * 道具が対象だけを選択していて戻す点が無いあいだに通すコマンド（B64）。保存の一式に **取り
- * 消し・やり直し**を足したもの。ここで止めるとキー入力がどこにも処理されず無反応になる（`App` の
- * `toolHoldsUndoPoint` の注記）。Delete は通さない（選択した対象を消してしまう）。
+ * ツールに戻す点が無い間に通すコマンド。取り消しとやり直しを足す。削除は、対象を消してしまうので
+ * 通さない。
  */
 const HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT: ReadonlySet<CommandId> = new Set<CommandId>([
   ...SAVE_WHILE_TOOL_OWNS_KEYBOARD,
@@ -64,12 +56,12 @@ const HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT: ReadonlySet<CommandId> = new Set<Com
   COMMAND_ID.EditRedo,
 ]);
 
-/** 道具が対象を掴んでいる間、打ちかけの無い欄でも通さないコマンド（B405）。 */
+/** 道具が対象を掴んでいる間、打ちかけの無い欄でも通さないコマンド。 */
 const BLOCKED_WHILE_TOOL_OWNS_KEYBOARD: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.EditCreateAnchorHere,
 ]);
 
-/** 道具が戻す点を持っている間、打ちかけの無い欄でも通さないコマンド（B405）。 */
+/** 道具が戻す点を持っている間、打ちかけの無い欄でも通さないコマンド。 */
 const BLOCKED_WHILE_TOOL_HOLDS_UNDO_POINT: ReadonlySet<CommandId> = new Set<CommandId>([
   ...BLOCKED_WHILE_TOOL_OWNS_KEYBOARD,
   COMMAND_ID.EditUndo,
@@ -115,30 +107,11 @@ export interface KeyboardHolders {
 export function useKeyboardHolders(
   endHereDrawingTarget: MutableRefObject<{ readonly tool: ToolId; readonly id: FeatureId } | null>,
 ): KeyboardHolders {
-  // bughunt3 — GLOBAL SHORTCUT SUSPENSION (H1 + H2). The single `suspended` signal the
-  // shell threads into useShortcuts (AppShell): the global window-keydown dispatcher
-  // (Ctrl+Z=EditUndo / Delete=EditDelete / Ctrl+Y=EditRedo) must STAND DOWN whenever
-  // something else owns the keyboard, so it neither (H1) fires THROUGH an open modal —
-  // those modals handle only Esc/Tab via React onKeyDown, which a native window listener
-  // ignores — nor (H2) double-fires alongside an Add/Knife tool's OWN Ctrl+Z while
-  // drawing (the global listener registers FIRST, so it would win the race and a tool-
-  // side stopImmediatePropagation could not unwind the already-fired undo).
-  //
-  // It is derived as modalOpen || toolDrawing from the components that OWN each piece of
-  // truth (教訓 5.29 単一真実源 — no duplicate phase/visibility state):
-  //   - conflictState        : the U35 conflict modal (already top-level here);
-  //   - helpModalOpen         : 設定/検索/バージョン/ショートカット/診断 (HelpToolsController);
-  //   - fileModalOpen         : FR-107 未保存警告 / FR-106 修復 (FileOpsController);
-  //   - addDrawing / knifeDrawing : an Add session past Idle / a Knife flow past Idle.
-  //   - mergeDrawing / reparentDrawing : a Merge / Reparent flow past Idle (bughunt-review).
-  //     These cover the FR-52 MergeOptionsDialog (a real keyboard-owning modal that
-  //     handles only Esc via React onKeyDown) and the reparent flow — both were MISSED by
-  //     the e63c8b9 wiring, so Ctrl+Z / Delete leaked through them to a domain op.
-  // Each child reflects its own state up through a callback; this root only ORs them.
+  // ダイアログが開いているか。各部品が自分の状態を伝える。
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [fileModalOpen, setFileModalOpen] = useState(false);
   const [addDrawing, setAddDrawing] = useState(false);
-  // 分ける・穴あけ・輪郭が、選択を動かすと聞く下書きを持っている（視点を止める。B118）。
+  // 分割・穴あけ・輪郭が、選択を動かすと聞く下書きを持っているか。持っている間は視点を動かさない。
   const toolHoldsDraftRef = useRef(false);
   const onToolDraftHeldChange = useCallback((held: boolean): void => {
     toolHoldsDraftRef.current = held;
@@ -146,11 +119,7 @@ export function useKeyboardHolders(
   const [knifeDrawing, setKnifeDrawing] = useState(false);
   const [mergeDrawing, setMergeDrawing] = useState(false);
   const [reparentDrawing, setReparentDrawing] = useState(false);
-  // U25: a ring-edit session past Idle owns the keyboard (its OWN Ctrl+Z undoes a
-  // vertex; a stray global Delete during a ring-delete must not fire) — 教訓 c1e5534.
   const [ringEditDrawing, setRingEditDrawing] = useState(false);
-  // U27: a drill session past Idle owns the keyboard (its OWN Ctrl+Z undoes a region
-  // vertex; a stray global Delete during a drill must not fire) — 教訓 c1e5534.
   const [drillDrawing, setDrillDrawing] = useState(false);
   const onKnifeDrawingChange = useCallback((drawing: boolean, target?: FeatureId): void => {
     setKnifeDrawing(drawing);
@@ -167,45 +136,21 @@ export function useKeyboardHolders(
     if (target !== undefined) endHereDrawingTarget.current = { tool: TOOL_ID.EditDrill, id: target };
     else if (endHereDrawingTarget.current?.tool === TOOL_ID.EditDrill) endHereDrawingTarget.current = null;
   }, []);
-  // B64: 道具が Ctrl+Z で戻す点を持っているか。不明なあいだは「持っている」とみなす（グローバルな
-  // 処理を止めるのが従来の動作で、二重の取り消しを起こさない）。
+  // ツールが Ctrl+Z で戻す点を持っているか。分からない間は、持っているとみなす。
   const [knifeHasUndoPoint, setKnifeHasUndoPoint] = useState(true);
   const [ringHasUndoPoint, setRingHasUndoPoint] = useState(true);
   const [drillHasUndoPoint, setDrillHasUndoPoint] = useState(true);
-  // U37: an in-progress survey DRAFT owns the keyboard (its OWN Escape cancels the
-  // draft; a stray global Delete during a measurement must not hit the selection).
+  // 測量の途中も、ツールが Escape を受ける。
   const [surveyDrafting, setSurveyDrafting] = useState(false);
-  // Codex F1a: an OPEN right-click menu owns the keyboard too. Without this, Ctrl+Z
-  // fired THROUGH the open menu and could delete the very feature the FROZEN menu
-  // model still offers — a following EditProperties click then promoted a nonexistent
-  // id (stale-menu 再現経路). Reported up by MapContextMenu via onOpenChange (the
-  // onDrawingChange 同型); the menu's own Escape is a capture-phase listener and thus
-  // suspension-independent (メニューを閉じるだけ — 選択は消さない). Side-effect by
-  // design: while a menu is open the right-click PORT is suspended as well, so a
-  // second right-click only closes the menu (outside-pointerdown) without opening a
-  // new one — modal-consistent input ownership (段階7).
+  // 右クリックメニューが開いているか。止めないと、開いたまま Ctrl+Z で地物が消え、メニューの項目が
+  // 存在しない地物を指す。
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   /**
-   * **いま開いている「◯◯ ▾」の名前**（増分 5c / 設計書 §D.1 の `popover`）。
-   *
-   * 真偽値 1 個ではなく **名前の集合**にしてある。板が 2 枚以上あるとき（1 枚を開いた
-   * まま別の 1 枚を開くと、閉じる報せと開く報せの順序は保証されない）、数える形だと
-   * 「閉じたのに開いていることになる」「開いているのに閉じたことになる」がどちらも
-   * 起きる。名前で持てば順序に依らない（教訓 5.6: 結果状態で判定する）。
+   * 開いているパネルの名前。真偽値や個数でなく名前で持つのは、閉じる知らせと開く知らせの順序が
+   * 決まっていないため。
    */
   const popovers = useNamedOverlayRegistry();
-  /**
-   * **いま開いている「本物のモーダル」の名前**（増分 5 の手直し A4 / GPT #5）。
-   *
-   * ポップオーバーと同じく **名前の集合**で持つ。真偽値を道具の数だけ並べると、足すたびに
-   * `modalOwnsKeyboard` の OR 鎖へ 1 項目ずつ書き足す作業が要り、実際に
-   * `MergeOptionsDialog` と `InheritorModal` が **抜けたまま**だった ―― どちらも本物の
-   * モーダルなのに「対象を持っている」という理由だけで下書き扱いになっていたので、
-   * 素性の入力や継承先の選択の途中で Ctrl+S / Ctrl+N / Ctrl+O が背後で走った。
-   *
-   * 名前で持てば、道具が増えても直すのは「その道具が `onModalChange` を配線する」の
-   * 1 か所だけになる（教訓 5.6: 順序に依らない結果状態で持つ）。
-   */
+  /** ツールの出したダイアログの名前。同じ理由で名前で持つ。 */
   const toolModals = useNamedOverlayRegistry();
   return {
     popoverOpenChange: popovers.channel,
@@ -243,7 +188,7 @@ export function useKeyboardHolders(
   };
 }
 
-/** {@link useKeyboardOwnership} が組み立て（App.tsx）から受け取るもの。 */
+/** {@link useKeyboardOwnership} が App.tsx から受け取るもの。 */
 export interface KeyboardOwnershipDeps extends Pick<
   KeyboardHolders,
   | 'helpModalOpen'
@@ -281,7 +226,7 @@ export interface KeyboardOwnership {
   readonly shortcutsSuspended: boolean;
   readonly toolHoldsUndoPoint: boolean;
   readonly alwaysAllowedShortcuts: ReadonlySet<CommandId> | undefined;
-  /** 打ちかけの無い欄でも大域へ通さないコマンド（B405。`useShortcuts` の同名の口へ渡す）。 */
+  /** 未確定の入力が無い欄でも通さないコマンド。 */
   readonly editablePassthroughBlocked: ReadonlySet<CommandId> | undefined;
   readonly onSuspendedShortcut: (id: CommandId, stroke: ToolKeyStroke) => void;
   /** つまみに焦点があって止めた打鍵の理由を出す。 */
@@ -317,33 +262,21 @@ export function useKeyboardOwnership({
   toolDraftRef,
   boardOpenedRef,
 }: KeyboardOwnershipDeps): KeyboardOwnership {
-  /**
-   * **メニューバーが開いているか**（増分 5 の手直し A4 / GPT #3）。標準メニューは
-   * `openKey` を自分の中に閉じていて、開いていることを誰にも報せていなかった。
-   * だから **メニューを開いたまま Ctrl+Z / Delete を押すと背後の地図が編集され**、
-   * Escape は大域の側が先に動いて「選択解除とメニュー閉鎖」が同時に起きた。
-   */
+  /** メニューバーが開いているか。止めないと、開いたまま Delete で地物が消える。 */
   const [menuBarOpen, setMenuBarOpen] = useState(false);
   const [railMenuOpen, setRailMenuOpen] = useState(false);
-  // キーボード入力を受け付けているのが「ダイアログ」なのか「道具」なのかを分けて管理する（増分
-  // 3）。止める理由が違えば、止めている間に許可してよい操作も違う。
+  // ダイアログとツールは分けて扱う。止めている間に通してよい操作が違う。
   const blockingDialogOpen =
     conflictState !== null ||
     helpModalOpen ||
     fileModalOpen ||
-    // 道具が表示した本物のモーダル（結合の選択ダイアログ・継承先のダイアログ・新地物の素性入力・
-    // 追加の「捨てますか」）。増分 5 の手直し A4。
+    // ツールの出したダイアログ。
     openToolModals.size > 0;
   const modalOwnsKeyboard = blockingDialogOpen || contextMenuOpen || menuBarOpen || railMenuOpen ||
-    // 増分 4: 「検索して移動」（Ctrl+P）が開いている間は、キー入力はその入力欄で処理する。
-    // 開いたまま Ctrl+Z が背後に届くと、入力中に編集内容が取り消されてしまう（教訓 5.14）。
+    // 「検索して移動」が開いている間は、その入力欄がキーを受ける。
     jumpOpen;
-    // NOTE（司令塔の決定 (13)）: 板ごとの真偽値をここへ書き足すのはやめた。増分 7 で足した板 5 枚
-    // （素性欄の削除・錨の削除・複数頂点の削除・輪郭の削除・まとめて種別）が **まるごと書き漏れて**
-    // おり、板の上で Delete を押すと板が 2 枚重なり、Ctrl+Z が背後で実行された。いまはどの板も
-    // `useModalRegistration` で自ら登録し、`openToolModals` に反映される。板を足す人が直すのは
-    // 「その板へ `onModalChange` を接続する」1 か所だけになる（`modal-registration.test.tsx` が
-    // 登録漏れを総当たりで検査する）。
+    // ダイアログごとの真偽値をここへ足さない。`useModalRegistration` で登録すると
+    // `openToolModals`に入る。登録漏れは `modal-registration.test.tsx` が止める。
   const toolOwnsKeyboard =
     addDrawing ||
     knifeDrawing ||
@@ -352,58 +285,28 @@ export function useKeyboardOwnership({
     ringEditDrawing ||
     drillDrawing ||
     surveyDrafting;
-  /**
-   * **鍵盤の持ち主**（設計書 §D.1 / §D.4、結合点 #5。増分 5c）。
-   *
-   * 旧版はここが **11 項目を手で OR した 1 つの真偽値**で、足すたびに「止める条件・
-   * 通す集合・断りを出す条件」の 3 か所を同時に直す必要があった。実際に穴が空いて
-   * いて、**所属変更の確定直後の Ctrl+Z が無反応**（報告 04 §3.5）だったのはこれが
-   * 原因である ―― 道具を構えているだけで全部止まっていた。
-   *
-   * いまは「いちばん前に居るのは誰か」を 1 つの値に畳み、そこから可否を表で決める
-   * （`shell/focus-owner.ts`）。**新しい板を足すときに直すのはこの入力 1 か所だけ。**
-   */
+  /** いちばん前にあるものを 1 つ決め、可否はそこから決める（`focus-owner.ts`）。 */
   const textFocused = useTextFocused();
   const focusOwner = deriveFocusOwner({
     modalOpen: modalOwnsKeyboard,
     popoverOpen: openPopovers.size > 0,
     textFocused,
     toolDrawing: toolOwnsKeyboard,
-    // `none`（まだどの要素も占有していない）は **地図が読み込まれる前**のためにある値である。
-    // 渡さないと `none` が永久に出ず、6 値のうち 1 つが使われない値になる（増分 5 の手直し A4 / GPT
-    // の「`none` は mapReady を渡すか消す」）。
+    // 地図が出る前は `none` にする。
     mapReady,
   });
   const shortcutsSuspended = suspendsShortcuts(focusOwner);
-  /**
-   * **道具が鍵盤を持っている間でも保存だけは通す**（増分 3。増分 1 の申し送り
-   * 「追加モードで入力層が出ているあいだは Ctrl+S が届かない」）。
-   *
-   * 作図中の下書きはプロジェクトの一部ではないので、保存しても失われるものは無い。
-   * 逆に**ダイアログが持っているときは通さない** ―― 確認の背後で保存が走ると、
-   * 「何に対して答えたのか」が分からなくなる。
-   */
-  //
-  // **B64 / Fable #8: 戻す点を持たない局面では、取り消しは大域へ譲る**。手順のある道具は
-  // 「対象を掴んでいる」ことが下書きにあたるので鍵盤の持ち主は `tool-drawing` になるが、点を
-  // 打つ前は **1 つ戻す相手が無い**。大域を止めると Ctrl+Z / Ctrl+Y は **誰にも受けられず、
-  // 画面にも何も出なかった**。止める理由（道具の Ctrl+Z と二重に走らせない＝bughunt3 H2）が
-  // この局面には無いので、通す。所属変更と結ぶには戻す点がそもそも無い。分ける・輪郭・穴あけは
-  // 点があるかを自分で報せる（`onUndoPointChange`）。追加と測量は今までどおり止める。
-  // 板が出れば持ち主は `modal` になってここは閉じる。取り消しで掴んだ面が消えると、分ける・
-  // 輪郭・穴あけは年を動かしたときと同じ見張りで手放す。所属変更と結ぶは確定の直前に対象を
-  // 洗い直す（`planMovedTargets` / `validateMergePreconditions`）。
+  /** ツールが戻す点を持っているか。 */
+  // 戻す点が無い間は、取り消しとやり直しをアプリ全体へ通す。止めると、押しても何も起きない。結合と
+  // 所属変更には戻す点が無く、分割・輪郭・穴あけは自分で伝える（`onUndoPointChange`）。
   const toolHoldsUndoPoint =
     addDrawing ||
     surveyDrafting ||
     (knifeDrawing && knifeHasUndoPoint) ||
     (ringEditDrawing && ringHasUndoPoint) ||
     (drillDrawing && drillHasUndoPoint);
-  // 分割・穴あけの名前入力段階は、入力欄の中（下の `editablePassthroughBlocked`）とメニューでは
-  // 全体の履歴を取り消す。入力欄の外でも同じにする。この段階では点の取り消しの登録が無く
-  // （`toolPointUndoAvailable` が偽）、名前入力段階まで「戻す点あり」と数える `toolHoldsUndoPoint`
-  // で止めると Ctrl+Z だけ何も起きなかった（B393、所有者の答え 2026-12-23「イ」）。点を打っている
-  // 間は登録があるので二重に戻らない。追加・測量・輪郭が戻す点を持つ間は今までどおり止める。
+  // 分割・穴あけの名前を入力する段階では、入力欄の外でも Ctrl+Z をアプリ全体へ通す。この段階には
+  // 戻す点が無いが、`toolHoldsUndoPoint` は点があると数えている。
   const knifeOrDrillNameStage =
     (knifeDrawing || drillDrawing) &&
     !toolPointUndoAvailable &&
@@ -416,41 +319,23 @@ export function useKeyboardOwnership({
         ? SAVE_WHILE_TOOL_OWNS_KEYBOARD
         : HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT
       : undefined;
-  // **文字の欄に焦点があると、持ち主は `text` になって道具が隠れる**（B405）。
-  // その間も道具の点は残っているので、「打ちかけの無い欄では Ctrl+Z・Ctrl+K を
-  // 大域へ通す」緩和だけは、道具の状態で止める。止めるのは、道具の点戻しが
-  // 登録されている間（＝メニューの「元に戻す」が点を戻す間）だけにする。
-  // 分割・穴あけの後の名前入力段では登録が無く、メニューは大域の履歴を取り消すので、
-  // まだ文字を打っていない欄の Ctrl+Z も同じく大域へ通す（所有者の答え
-  // 2026-12-23「イ」、B393）。名前入力段まで「戻す点あり」と数える
-  // `toolHoldsUndoPoint` で止めると、Ctrl+Z だけ何も起きず理由も出なかった。
-  // 錨を作る（Ctrl+K）は、道具が対象を掴んでいる間は地図に焦点があっても
-  // 止まるので、欄の中でも同じにする。
+  // 文字の欄にフォーカスがあると `text` になるので、ツールの状態は別に見る。ツールの点を戻せる間は、
+  // 未確定の入力が無い欄でも Ctrl+Z と Ctrl+K を通さない。`toolHoldsUndoPoint` で決めると、名前の
+  // 入力の段階で Ctrl+Z だけ何も起きなくなる。
   const editablePassthroughBlocked = toolPointUndoAvailable
     ? BLOCKED_WHILE_TOOL_HOLDS_UNDO_POINT
     : toolOwnsKeyboard
       ? BLOCKED_WHILE_TOOL_OWNS_KEYBOARD
       : undefined;
-  /**
-   * **止めている間に押された打鍵の理由を出す**（増分 3。
-   * 「打ちかけの確認中に Ctrl+K を押したとき、止まるだけでなく理由を出す」）。
-   *
-   * ダイアログ・板・道具の下書きが鍵盤を持っているときに渡す（`explainsRefusal`）。何を言うか、
-   * 黙るかは `shortcutRefusalOf` が決める: Escape はどの持ち主でも閉じる・捨てる打鍵なので黙り、
-   * 道具が持っているときは道具が自分で受ける Ctrl+Z なども黙る（断ると、実際に効いているのに
-   * 「使えません」と言う嘘になる）。道具が受けない `U` や Delete は、以前は黙って止まっていた（B141）。
-   */
+  /** 止めている間に押したショートカットの理由を出す。出すかどうかは `shortcutRefusalOf` が決める。 */
   const onSuspendedShortcut = useCallback(
     (id: CommandId, stroke: ToolKeyStroke): void => {
-      // **止めている理由が違えば、次の一手も違う**（増分 5 の手直し A4）。確認は
-      // 「答える」、板は「閉じる（Esc）」、道具は「確定するかやめる」である。同じ文を使い回すと、
-      // 板を開いている利用者に「答えるべき確認」を探させることになる。
-      // 道具が受ける打鍵かは、作業中の道具とその打鍵の組み合わせで決める（B141 の手直し）。
+      // 止めているものによって、文を変える（確認は「答える」、パネルは「閉じる」、
+      // ツールは「確定するかやめる」）。
       const refusal = shortcutRefusalOf(focusOwnerRef.current, id, stroke, draftingToolsRef.current);
       if (refusal === null) return;
       const label = MENU_ITEM_LABELS[id];
-      // 止めたキー入力は何も変更していないので、直前の結果のボタン（「測量の線を消しました
-      // ［戻す］」の［戻す］）は残す（統合 8A〜8D の継ぎ目の検証 1-1）。
+      // 止めたキーは何も変えていないので、直前の結果のボタンは残す。
       statusMessageStore.refusalKeepingAction(
         refusal === SHORTCUT_REFUSAL.Popover
           ? APP_STRINGS.shortcutBusyPopover(label)
@@ -461,13 +346,7 @@ export function useKeyboardOwnership({
     },
     [statusMessageStore],
   );
-  /**
-   * **つまみに焦点があって止めた打鍵の理由を出す**。
-   *
-   * 止めるのは決まりどおり（触っているつもりで背後の地物が消える事故を防ぐ）で、
-   * 理由が出ないことだけが残っていた。出口は Escape で焦点を外すこと。
-   * 板・ダイアログ・道具が止めている間は呼ばれない（そちらの理由が優先される）。
-   */
+  /** スライダーが止めたショートカットの理由を出す。ダイアログやツールが止めている間は呼ばれない。 */
   const onSliderShortcut = useCallback(
     (id: CommandId): void => {
       statusMessageStore.refusalKeepingAction(
@@ -476,18 +355,9 @@ export function useKeyboardOwnership({
     },
     [statusMessageStore],
   );
-  // fr96: 右クリックの口が読む ref へ、鍵盤の持ち主を毎レンダー写す（命令的に作られた
-  // 口が常に現在値を見るようにするため。教訓 5.6: 古い写しを掴まない）。
-  //
-  // **増分 5c: 右クリックは「ダイアログが持っているとき」だけ止める**（設計書 §D.4 の
-  // 表 / §I.3 の原則①「いつでも開ける ―― 道具を持っている間も」）。旧版は打鍵の門と
-  // 同じ 1 本の真偽値を使い回していたので、**道具を構えているあいだ右クリックが
-  // 死んでいた**。止める理由が違うものを同じ値で決めない（教訓 5.30）。
-  //
-  // **増分 5 の手直し A1: 判定を口の側へ移した。** 「捨てる」と「昇格させない」は別の
-  // ふるまいなので、ここで真偽値へ潰さず、持ち主そのものを渡す。
+  // 右クリックの処理が、いつも今の値を読めるように ref へ写す。
   focusOwnerRef.current = focusOwner;
-  // 作業中の道具（止めた打鍵を道具が自分で受けるかを、断る前に見る。B141 の手直し）。
+  // 作業中のツール。
   draftingToolsRef.current = [
     ...(addDrawing ? [DRAFTING_TOOL.Add] : []),
     ...(knifeDrawing ? [DRAFTING_TOOL.Knife] : []),
@@ -498,9 +368,8 @@ export function useKeyboardOwnership({
     ...(surveyDrafting ? [DRAFTING_TOOL.Survey] : []),
   ];
   toolDraftRef.current = toolOwnsKeyboard;
-  // 確認の板が開いた瞬間を地図の入力へ通知する（B114 の検証。押下中の操作をキャンセルする）。判定は
-  // 右クリックを抑止するものと同じ 1 つを使う。描画の確定と同時に実行し、次のポインタイベントより
-  // 必ず先にキャンセルする。
+  // ダイアログが開いたら、地図の押下中の操作を取り消す。次のポインタのイベントより先に届くように、
+  // 描画の確定と同時に行う。
   const boardHoldsInput = suspendsContextMenu(focusOwner);
   useLayoutEffect(() => {
     if (boardHoldsInput) boardOpenedRef.current?.();
