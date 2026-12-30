@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // B738: 確定で新しくできるはずだった地物が、重なりの解決で全部覆われてどの年にも残らなかったら、結果の文で言う。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,8 +13,6 @@ import { latestStore } from './fixtures-store-capture';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-
-vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(() => {
   cleanup();

@@ -420,27 +420,23 @@ describe('Q102 実Appの5〜10手の混在列',()=>{
     const kinds:Kind[]=['split','merge','reparent','anchorEdit','interval','anchorDelete','overlap'];
     const sequence=kinds.map(kind=>({kind,pick:4}));
     const result=await runSequence(10201,sequence);
-    console.log('Q102 fixed',result);
     expect(result.done).toHaveLength(7);
   });
   it.each([10202,10203,10204,10205,10206,10207,10208,10209,10210,10211,10212,10213])('乱数種 %s',async(seed)=>{
     const sequence=operations(seed);
     const result=await runSequence(seed,sequence);
-    console.log('Q102 result',seed,result);
     expect(result.done.length).toBeGreaterThanOrEqual(5);
     expect(result.done.length).toBeLessThanOrEqual(10);
   });
   it.each([10214,10215,10216,10217,10218,10219,10220,10221])('重なりと錨の編集・直轄領を混ぜる乱数種 %s',async(seed)=>{
     const sequence=variantOperations(seed);
     const result=await runSequence(seed,sequence,true);
-    console.log('Q102 variant result',seed,result);
     expect(result.done.length).toBeGreaterThanOrEqual(5);
     expect(result.done.length).toBeLessThanOrEqual(10);
   });
   it.each([10204,10209,10214,10221])('履歴を保持した列全体を元へ戻してやり直す %s',async(seed)=>{
     const variant=seed>=10214;
     const result=await runSequence(seed,variant?variantOperations(seed):operations(seed),variant,true);
-    console.log('Q102 resident result',seed,result);
     expect(result.done.length).toBeGreaterThanOrEqual(5);
   });
 });
@@ -485,7 +481,6 @@ describe('Q102 反証と追加の境界例',()=>{
 
   it.each([10256,10258])('遅れて出る競合・無変更を含む10手の固定種 %s',async(seed)=>{
     const result=await runSequence(seed,extendedOperations(seed),true,false,false);
-    console.log('Q102 boundary result',seed,result);
     expect(result.done.length).toBeGreaterThanOrEqual(5);
     expect(result.conflictRounds).toBeGreaterThan(0);
   });

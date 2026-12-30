@@ -1,4 +1,4 @@
-// 第245: 実際の画面部品から操作して、候補の再現と対照を調べる。
+// 一覧の右クリックとチェック・プロパティ編集の対象の決まり（B1119〜B1123）を、実際の画面部品から操作して確かめる。
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MENU_ITEM_KIND, MENU_ITEM_LABEL, type MenuItemKind } from '../domain/context-menu/items';
@@ -30,7 +30,6 @@ const tile = (id: string, x: number, name = id) => {
 };
 
 async function mount(histories: DomainProject['histories'], year = 1000): Promise<AppBench> {
-  Element.prototype.scrollIntoView = () => {};
   const app = await mountApp(latestStore, { ...buildEmptyProject(), histories });
   await app.moveTo(year);
   await app.click('mode-view');

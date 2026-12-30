@@ -23,8 +23,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 
-vi.setConfig({ testTimeout: 30_000 });
-
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -136,8 +134,7 @@ describe('B915: 一覧で名前を直している間は、最初の案内を出�
     const app = await mount(renamedArea(), 'a', 1000, true);
     await app.click('sidebar-tab-list');
     await app.key('F2');
-    const input = document.querySelector<HTMLInputElement>('[data-testid^="ledger-edit-name"], [data-testid^="ledger-name-input"]')
-      ?? (document.activeElement as HTMLInputElement);
+    const input = screen.getByTestId<HTMLInputElement>('ledger-name-input-a');
     expect(input.tagName).toBe('INPUT');
     // 地物を選んでいる間は、それだけで案内を出さない（B599）。ここでは欄だけが理由になる形を作る。
     act(() => app.store.getState().setActiveFeature(null));

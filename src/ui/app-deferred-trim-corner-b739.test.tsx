@@ -25,7 +25,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
-vi.setConfig({ testTimeout: 30_000 });
 const CAL = getCalendar('gregorian');
 const root = (app: AppBench) => app.store.getState().domain;
 const rec = (app: AppBench) => serialize(root(app));

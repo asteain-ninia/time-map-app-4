@@ -13,9 +13,7 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 
-const originalScrollIntoView = Element.prototype.scrollIntoView;
 afterEach(() => {
-  Element.prototype.scrollIntoView = originalScrollIntoView;
   vi.restoreAllMocks();
 });
 
@@ -59,7 +57,6 @@ for(const mode of ['full','north'] as const)for(const kind of ['name','kind','co
  expect(serialize(reopen(after))).toEqual(serialize(after));await undoRedo(a,before,after);
 });
 for(const mode of ['full','north'] as const)it('B1045 一括種別変更 '+mode,async()=>{
- Element.prototype.scrollIntoView = () => {};
  const a=await mount(material(mode));if(a.has('repair-dialog'))await a.click('repair-apply');await startEditing(a,1500,'X');await a.click('sidebar-tab-list');await a.click('list-shape-flat');
  const before=root(a);await a.click('ledger-mark-X');await a.click('ledger-mark-K');
  act(()=>fireEvent.contextMenu(screen.getByTestId('ledger-row-X')));await a.flush();const item=screen.getAllByTestId('context-menu-item').find(e=>e.textContent?.includes('種別ラベルを一括設定'))!;expect(item).toBeDefined();act(()=>fireEvent.click(item));await a.flush();

@@ -1,6 +1,6 @@
 // 第125キュー: 右クリックの実配線を、押す相手・表示・道具・確認・履歴の組み合わせで検査する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { CONTEXT_MENU_ITEM_MESSAGES as LABEL } from '../domain/context-menu/item-messages';
@@ -21,9 +21,7 @@ import { PROPERTY_STRINGS } from './property/messages';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-const originalScroll = Element.prototype.scrollIntoView;
-beforeEach(() => { Element.prototype.scrollIntoView = () => {}; });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); Element.prototype.scrollIntoView = originalScroll; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const root = (app: AppBench) => app.store.getState().domain;
 const record = (app: AppBench) => serialize(root(app));
 const selected = (app: AppBench) => app.text('app-active-feature');

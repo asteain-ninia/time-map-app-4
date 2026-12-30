@@ -13,7 +13,6 @@ vi.mock('./state/store', async (load) =>
 );
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.useRealTimers();
   captured.close = null;
 });
 

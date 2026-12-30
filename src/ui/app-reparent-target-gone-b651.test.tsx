@@ -36,7 +36,6 @@ const leaf = (tile: ReturnType<typeof leafTile>, name: string, year = 1000, end?
 const WORLD: readonly History[] = [leaf(A, 'エー'), leaf(B, 'ビー'), leaf(D, 'ディー'), leaf(E, 'イー', 1100)];
 
 async function mount(year: number): Promise<AppBench> {
-  Element.prototype.scrollIntoView = () => {};
   const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [...WORLD],

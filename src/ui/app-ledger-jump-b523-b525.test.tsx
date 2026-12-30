@@ -166,7 +166,7 @@ describe('B525: コマンド検索の続きを地物一覧へ送らない', () =
   it('> で全コマンドが並び、12件より後の診断情報まで鍵盤で送って開ける', async () => {
     const app = await setup(true);
     const input = await palette(app, '>');
-    // 旧版は「ほかに…」を選ぶとフィルターへ > が入って一覧が0件になる。
+    // 「>」を地物一覧の絞り込みへ送ると 0 件になるので、続きへ進む項目を出さない。
     expect(app.has('jump-palette-item-more')).toBe(false);
     const items = [...document.querySelectorAll<HTMLButtonElement>('[data-testid^="jump-palette-item-"]')];
     expect(items.length).toBeGreaterThan(JUMP_MAX_CANDIDATES);

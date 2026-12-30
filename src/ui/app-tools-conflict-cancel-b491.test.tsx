@@ -135,7 +135,7 @@ interface ToolCase {
   readonly open: (app: AppBench) => Promise<void>;
   readonly fill: (app: AppBench) => Promise<void>;
   readonly commit: string;
-  /** 入れた中身がそのまま入っているか（真偽の並びで返し、`FILLED` か `EMPTY` と比べる）。 */
+  /** 入れた中身の今の状態。`filled` か `empty` と比べる。 */
   readonly entered: () => Record<string, string | boolean>;
   readonly filled: Record<string, string | boolean>;
   readonly empty: Record<string, string | boolean>;

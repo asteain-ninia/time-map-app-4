@@ -5,9 +5,8 @@
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
+import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
-import { getCalendar } from '../domain/time/calendar';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
@@ -23,16 +22,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const CAL = getCalendar('gregorian');
-
 function world(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
   return {
     ...buildEmptyProject(),
-    histories: eachInOwnSeries(
-      [history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }])],
-      CAL,
-    ),
+    histories: [history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }])],
   };
 }
 
