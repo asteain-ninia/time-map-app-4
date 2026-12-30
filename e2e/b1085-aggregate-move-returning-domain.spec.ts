@@ -69,11 +69,7 @@ test('集約地物を動かすと旧国が戻る年だけ共有辺が戻り、�
     await page.getByTestId('feature-list-item-N').click();
     await page.getByTestId('tool-edit.move').click();
     await expect(page.getByTestId('app-active-feature')).toHaveText('N');
-    await page.getByTestId('option-snap-button').click();
-    if (await page.getByTestId('snap-enabled').isChecked()) await page.getByTestId('snap-enabled').uncheck();
-    if (await page.getByTestId('option-snap-button').getAttribute('aria-expanded') === 'true') {
-      await page.getByTestId('option-snap-button').click();
-    }
+    // 面の移動には頂点の吸着設定がない。国を対象にしたドラッグは変位のまま確定する。
 
     const originalD = await committedVertices(page, 'D');
     const originalY = await committedVertices(page, 'Y');
