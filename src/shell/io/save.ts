@@ -88,6 +88,14 @@ export async function saveTmap(
     return { ok: false, reason: 'write-failed', error: write.error, firstBackup };
   }
 
+  // 正本の保存に成功してから、同じ保存先の古い書きかけだけを片付ける（B898）。
+  // 後始末の失敗で、完了した保存まで失敗としない。
+  try {
+    await env.atomicFs.cleanupStaleTemps?.(targetPath, env.now());
+  } catch {
+    // 削除できない書きかけは、次回同じ保存先へ保存するときに再度片付ける。
+  }
+
   // 保護する世代はファイル名だけで照合する（再検証 1-1）。
   // フォルダの文字列で比較すると、`E:/d` と `E:\d` のような区切り文字の書き方の違いだけで対象から
   // 外れていた。削除対象はもともと `name` の世代だけなので、別フォルダの同名世代を余分に

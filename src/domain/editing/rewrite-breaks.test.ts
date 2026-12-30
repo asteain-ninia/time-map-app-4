@@ -16,7 +16,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
-import { insertedRun, newBreakWithin, REWRITE_BREAK, sameOutline } from './rewrite-breaks';
+import { insertedRun, newBreakWithin, REWRITE_BREAK, sameOutline, snapshotNearRegion } from './rewrite-breaks';
 import { LEFTOVER, insertCollinearVertex } from './shape-neutral-vertex';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
@@ -24,6 +24,27 @@ const ids = (text: string): VertexId[] => text.split(' ').map(asVertexId);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, ring: readonly VertexId[], name = id): Feature =>
   createLeafFeature(asFeatureId(id), createBasicAttributes(name, 0, 9999), COLOR, createShape([createTerritoryRing(asRingId(`r-${id}`), ring)]));
+
+describe('snapshotNearRegion — 海岸より極側の土地を候補から落とさない', () => {
+  it.each(['north', 'south'] as const)('%s 側の一周の輪は、海岸の頂点表から離れた緯度にも土地を持つ', (pole) => {
+    const sign = pole === 'north' ? 1 : -1;
+    const shore = v('shore', 0, 40 * sign);
+    const cap = createLeafFeature(asFeatureId('cap'), createBasicAttributes('極側', 0, 9999), COLOR,
+      createShape([createTerritoryRing(asRingId('coast'), [shore.id], undefined, pole)]));
+    const region = { minLon: 10, maxLon: 11, minLat: 75 * sign - 1, maxLat: 75 * sign + 1 };
+    expect(snapshotNearRegion(createAnchorSnapshot([cap], createVertexStore([shore])), region)).toBe(true);
+    const coast = [shore, v('x', 4, 40 * sign), v('y', 2, 42 * sign)];
+    const island = leaf('island', coast.map((c) => c.id));
+    expect(snapshotNearRegion(createAnchorSnapshot([island], createVertexStore(coast)), region)).toBe(false);
+  });
+
+  it('頂点が一つもない世界全体の外周も候補に残る', () => {
+    const whole = createLeafFeature(asFeatureId('world'), createBasicAttributes('世界', 0, 9999), COLOR,
+      createShape([createTerritoryRing(asRingId('all'), [], undefined, 'north')]));
+    expect(snapshotNearRegion(createAnchorSnapshot([whole], createVertexStore()),
+      { minLon: 10, maxLon: 11, minLat: -76, maxLat: -74 })).toBe(true);
+  });
+});
 
 describe('insertedRun — 輪に出入りした一続きの頂点', () => {
   it('両隣と一緒に返す。輪の終わりに入った頂点の隣は、輪の始まり', () => {

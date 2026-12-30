@@ -15,7 +15,7 @@
 // 保存ボタンは `data-testid="add-save"` のまま **素性欄の保存ボタン**になる（T-1 の
 // 付け替え 2 件のうちの 1 件。役割「追加した地物の値を確定する」は変わらない）。
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import {
   createBasicAttributes,
@@ -59,6 +59,8 @@ export interface AddPropertyFormProps {
   readonly showParent: boolean;
   /** The eligible face parents at the current time (FR-77). */
   readonly parentCandidates: readonly ParentCandidate[];
+  /** 現在の記録で存在する区間の終わり。上位領域の候補を出すときだけ、添え書きのために読む（B893）。 */
+  readonly parentEndAt?: (featureId: FeatureId, at: TimePoint) => TimePoint | null;
   /**
    * 候補が 1 つに決まるときの既定（決まらなければ null）。増分 3 の手直し B2:
    * 入れ子として通した形が黙って「上位領域なし」で保存されるのを防ぐ。
@@ -135,6 +137,19 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     lastDefaultRef.current = defaultParentId;
     setParentValue(defaultParentId ?? '');
   }
+
+  const parentEndAt = props.parentEndAt;
+  const parentOptions = useMemo(() => {
+    if (!showParent) return [];
+    return parentCandidates.map((candidate) => {
+      // B362 の不在候補は今までの文のまま。終了年の有無で候補の番号・選べる条件は変えない。
+      const end = candidate.absent === true ? null : parentEndAt?.(candidate.featureId, currentTime) ?? null;
+      const label = candidate.absent === true
+        ? ADD_STRINGS.parentAbsentNote(candidate.displayName, formatThisTime(currentTime))
+        : end === null ? candidate.displayName : ADD_STRINGS.parentEndNote(candidate.displayName, formatTimePoint(end));
+      return { featureId: candidate.featureId, label };
+    });
+  }, [showParent, parentCandidates, parentEndAt, currentTime]);
 
   const onFieldsChange = props.onFieldsChange;
   useLayoutEffect(() => {
@@ -228,15 +243,16 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
               data-testid="add-parent"
               disabled={busy}
               value={parentValue}
+              title={parentValue === '' ? ADD_STRINGS.parentNone : parentOptions.find((c) => c.featureId === parentValue)?.label}
               onChange={(e) => {
                 setParentValue(e.target.value);
                 onChooseParent(e.target.value === '' ? null : (e.target.value as FeatureId));
               }}
             >
               <option value="">{ADD_STRINGS.parentNone}</option>
-              {parentCandidates.map((c) => (
+              {parentOptions.map((c) => (
                 <option key={c.featureId} value={c.featureId}>
-                  {c.absent === true ? ADD_STRINGS.parentAbsentNote(c.displayName, formatThisTime(currentTime)) : c.displayName}
+                  {c.label}
                 </option>
               ))}
             </select>
@@ -308,6 +324,8 @@ export function AddDraftForm(props: {
   readonly children?: ReactNode;
   /** 設定の「新規面の自動配色を既定で有効にする」を読む口（4 回目の 1-5）。 */
   readonly autoColorDefault?: () => boolean;
+  /** 上位領域の候補の終了時点。面の入力欄が開いているときだけ読む（B893）。 */
+  readonly parentEndAt?: AddPropertyFormProps['parentEndAt'];
   /** 隠している右サイドバーに未確定の変更があるか。あるときだけ、やめた後に入力していた欄へフォーカスを戻す。 */
   readonly hasUnsavedInput?: () => boolean;
 }): JSX.Element {
@@ -349,6 +367,7 @@ export function AddDraftForm(props: {
             prompt.onCancel();
           }}
           onFieldsChange={props.store.fieldsChanged}
+          {...(props.parentEndAt !== undefined ? { parentEndAt: props.parentEndAt } : {})}
           {...(props.autoColorDefault !== undefined
             ? { autoColorDefault: props.autoColorDefault }
             : {})}

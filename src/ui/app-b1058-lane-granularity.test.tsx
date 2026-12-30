@@ -10,6 +10,7 @@ import { mountApp, type AppBench } from './fixtures-app-bench';
 import { buildEmptyProject } from './file-ops/save-context';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import { readRailObservation } from './e2e/rail-observation';
+import { RAIL_STRINGS } from './timeline/rail-strings';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
@@ -99,7 +100,7 @@ it('B1058: 実際のホイール拡大と帯のクリックだけで月・日へ
   await press(app, 1);
   expect(app.text('timeline-current')).toBe(dayTicks[1]!.textContent);
   // The separate slider path still rounds to the beginning of the year.
-  const slider = screen.getByRole('slider', { name: '時間軸スライダー' });
+  const slider = screen.getByRole('slider', { name: RAIL_STRINGS.sliderLabel });
   act(() => fireEvent.change(slider, { target: { value: '.5' } }));
   await app.flush();
   expect(current(app).granularity).toBe('year');
