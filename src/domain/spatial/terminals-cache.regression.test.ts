@@ -15,12 +15,11 @@ import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import { createLeafFeature, type Feature, type LeafFeature } from '../feature';
+import { leafTile } from '../deletion/fixtures';
+import { createLeafFeature, type Feature } from '../feature';
 import { buildForest } from '../hierarchy/forest';
-import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
 import {
-  createVertex,
   createVertexStore,
   setVertex,
   withVertexCoordinate,
@@ -37,33 +36,12 @@ import {
 const ATTRS = createBasicAttributes('n', 0, 100);
 const COLOR = createColorInfo(true, '#fff', '#0ff', '#000');
 
-/** A single-territory-ring square leaf at (ox, oy) and its 4 vertices. */
-function squareLeaf(
-  name: string,
-  ox: number,
-  oy: number,
-  size: number,
-): { feature: LeafFeature; vertices: Vertex[] } {
-  const vertices = [
-    createVertex(asVertexId(`${name}-0`), createCoordinate(ox, oy)),
-    createVertex(asVertexId(`${name}-1`), createCoordinate(ox + size, oy)),
-    createVertex(asVertexId(`${name}-2`), createCoordinate(ox + size, oy + size)),
-    createVertex(asVertexId(`${name}-3`), createCoordinate(ox, oy + size)),
-  ];
-  const ring = createTerritoryRing(
-    asRingId(`${name}-rt`),
-    vertices.map((v) => v.id),
-  );
-  const feature = createLeafFeature(asFeatureId(name), ATTRS, COLOR, createShape([ring]));
-  return { feature, vertices };
-}
-
 describe('extractTerminalShapes incremental cache (bug-hunt 3 regression)', () => {
   it('reuses an untouched terminal shape and re-resolves only the moved one', () => {
     // Three disjoint terminals; we will move ONLY C's geometry between calls.
-    const a = squareLeaf('A', 0, 0, 10);
-    const b = squareLeaf('B', 100, 0, 10);
-    const c = squareLeaf('C', 200, 0, 10);
+    const a = leafTile('A', 0, 0, 10, 10);
+    const b = leafTile('B', 100, 0, 10, 10);
+    const c = leafTile('C', 200, 0, 10, 10);
 
     const features: Feature[] = [a.feature, b.feature, c.feature];
     const store0 = createVertexStore([...a.vertices, ...b.vertices, ...c.vertices]);
@@ -116,7 +94,7 @@ describe('extractTerminalShapes incremental cache (bug-hunt 3 regression)', () =
   });
 
   it('前の断面からの差だけで作り直しても、全部を確かめ直した結果と同じ（差に入った面だけを頂点から解く）', () => {
-    const [a, b, c] = [squareLeaf('A', 0, 0, 10), squareLeaf('B', 100, 0, 10), squareLeaf('C', 200, 0, 10)];
+    const [a, b, c] = [leafTile('A', 0, 0, 10, 10), leafTile('B', 100, 0, 10, 10), leafTile('C', 200, 0, 10, 10)];
     const cache = createTerminalShapeCache();
     const store0 = createVertexStore([...a.vertices, ...b.vertices]);
     const first = extractTerminalShapes(buildForest([a.feature, b.feature]), store0, cache);
@@ -141,14 +119,14 @@ describe('extractTerminalShapes incremental cache (bug-hunt 3 regression)', () =
   });
 
   it('中身の同じ別の物の記録と頂点には、同じ形のオブジェクトを返す。形・頂点の並び・座標・頂点の有無が違えば解き直す（B639）', () => {
-    const a = squareLeaf('A', 0, 0, 10);
+    const a = leafTile('A', 0, 0, 10, 10);
     const read = (feature: Feature, vertices: readonly Vertex[], cache = createTerminalShapeCache()) =>
       extractTerminalShapes(buildForest([feature]), createVertexStore(vertices), cache)[0]?.shape;
     const cache = createTerminalShapeCache();
     const first = read(a.feature, a.vertices, cache);
 
     // 開き直した記録と同じく、地物も頂点も別の物にする。名前だけ違う記録でも形は同じ。
-    const copy = squareLeaf('A', 0, 0, 10);
+    const copy = leafTile('A', 0, 0, 10, 10);
     const renamed = createLeafFeature(copy.feature.id, createBasicAttributes('改名', 0, 100), COLOR, copy.feature.shape);
     expect(read(copy.feature, copy.vertices, cache)).toBe(first);
     expect(read(renamed, copy.vertices, cache)).toBe(first);
@@ -173,8 +151,8 @@ describe('extractTerminalShapes incremental cache (bug-hunt 3 regression)', () =
   });
 
   it('drops a terminal that vanished from the forest (no stale shape retained)', () => {
-    const a = squareLeaf('A', 0, 0, 10);
-    const b = squareLeaf('B', 100, 0, 10);
+    const a = leafTile('A', 0, 0, 10, 10);
+    const b = leafTile('B', 100, 0, 10, 10);
     const store = createVertexStore([...a.vertices, ...b.vertices]);
 
     const cache = createTerminalShapeCache();
@@ -192,8 +170,8 @@ describe('extractTerminalShapes incremental cache (bug-hunt 3 regression)', () =
   it('cache run and no-cache run agree on detected overlaps after an edit', () => {
     // A overlaps B; after moving A away the overlap disappears. The cache must
     // track that — never report a stale overlap from a reused shape.
-    const a = squareLeaf('A', 0, 0, 10);
-    const b = squareLeaf('B', 5, 0, 10); // overlaps A
+    const a = leafTile('A', 0, 0, 10, 10);
+    const b = leafTile('B', 5, 0, 10, 10); // overlaps A
     const features: Feature[] = [a.feature, b.feature];
     const store0 = createVertexStore([...a.vertices, ...b.vertices]);
 

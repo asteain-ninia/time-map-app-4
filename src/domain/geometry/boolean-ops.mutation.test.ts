@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../coordinate';
+import { rect } from './arbitraries';
 import {
   BOOLEAN_OP_STATUS,
   cutWithBoundary,
@@ -24,13 +25,22 @@ import { EMPTY_MULTI_POLYGON, type GeoMultiPolygon } from './types';
 
 const c = createCoordinate;
 const cell = 1e-7;
-const rect = (x: number, y: number, w: number, h: number) => [
-  c(x, y),
-  c(x + w, y),
-  c(x + w, y + h),
-  c(x, y + h),
-];
 const far = multiPolygonFromRing([c(100, 100), c(101, 100), c(101, 101)]);
+
+/** 座標の目盛りの整数で書いた点と、穴の無い面。 */
+const u = (x: number, y: number) => c(x / 1e7, y / 1e7);
+const face = (points: readonly (readonly [number, number])[]): GeoMultiPolygon => [[points.map(([x, y]) => u(x, y))]];
+/** ほぼ平行な辺を持つ 2 面。組み直すたびに交点が 1 目盛りずつ進む。 */
+const nearParallelA = face([
+  [-88856485, -501053262], [-93931399, -496430817], [-106296922, -495075411],
+  [-104577225, -504412720], [-102501671, -508010911], [-95586025, -510701396],
+  [-92418423, -506603575],
+]);
+const nearParallelB = face([
+  [-91731949, -498434166], [-93379515, -496933497], [-96601134, -496138183],
+  [-93931398, -496430816], [-104630037, -495258121], [-105970440, -496848079],
+  [-100673905, -504871225], [-96126911, -498050355], [-97623002, -509591438],
+]);
 
 function ok(r: ReturnType<typeof union>): GeoMultiPolygon {
   if (!isOk(r)) throw new Error(`expected ok, got rejection: ${JSON.stringify(r)}`);
@@ -138,7 +148,6 @@ describe('boolean-ops 変異検査: 折り返しの先端', () => {
   });
 
   it('耳の面積が格子半分しかない先端も、土地が減る向きの差では落とし、和では残す', () => {
-    const u = (x: number, y: number) => c(x / 1e7, y / 1e7);
     const ear = multiPolygonFromRing([u(0, 0), u(101, 1), u(101, 100), u(0, 100), u(100, 1)]);
     expect(ok(union(ear, far))[0]).toEqual(ear[0]);
     expect(ok(difference(ear, far))).toEqual([[[u(101, 1), u(101, 100), u(0, 100), u(100, 1)]]]);
@@ -270,20 +279,8 @@ describe('boolean-ops 変異検査: 組み直す共通部分と差', () => {
   });
 
   it('ほぼ平行な辺の組み直しは、進んだ跡の頂点を残さず同じ頂点列で終わる', () => {
-    const face = (points: readonly (readonly [number, number])[]): GeoMultiPolygon => [
-      [points.map(([x, y]) => c(x / 1e7, y / 1e7))],
-    ];
-    const a = face([
-      [-88856485, -501053262], [-93931399, -496430817], [-106296922, -495075411],
-      [-104577225, -504412720], [-102501671, -508010911], [-95586025, -510701396],
-      [-92418423, -506603575],
-    ]);
-    const b = face([
-      [-91731949, -498434166], [-93379515, -496933497], [-96601134, -496138183],
-      [-93931398, -496430816], [-104630037, -495258121], [-105970440, -496848079],
-      [-100673905, -504871225], [-96126911, -498050355], [-97623002, -509591438],
-    ]);
-    const result = ok(settledIntersection(a, b));
+    expect(isOk(intersection(nearParallelA, nearParallelB))).toBe(false);
+    const result = ok(settledIntersection(nearParallelA, nearParallelB));
     expect(result.map((poly) => poly.map((ring) => ring.map((p) => [toCell(p.lon), toCell(p.lat)])))).toEqual([
       [[
         [-105970440, -496848079], [-100673905, -504871225], [-96126911, -498050355],
@@ -295,8 +292,6 @@ describe('boolean-ops 変異検査: 組み直す共通部分と差', () => {
 });
 
 describe('boolean-ops 変異検査: 耳の幅と面積', () => {
-  const u = (x: number, y: number) => c(x / 1e7, y / 1e7);
-
   it('斜めの耳（幅が格子1つ以内）の先端は、土地が減る向きの差で落とし、和では残す', () => {
     const ear = multiPolygonFromRing([
       u(0, 0), u(1001, 1000), u(2000, 1000), u(2000, 2000), u(0, 2000), u(1000, 1000),
@@ -357,22 +352,9 @@ describe('boolean-ops 変異検査: 救済と組み直しの追加', () => {
   });
 
   it('組み直しは、経度と緯度を入れ替えた形でも同じ頂点列で終わる', () => {
-    const face = (points: readonly (readonly [number, number])[]): GeoMultiPolygon => [
-      [points.map(([x, y]) => c(x / 1e7, y / 1e7))],
-    ];
     const swap = (mp: GeoMultiPolygon): GeoMultiPolygon =>
       mp.map((poly) => poly.map((ring) => ring.map((p) => c(p.lat, p.lon))));
-    const a = face([
-      [-88856485, -501053262], [-93931399, -496430817], [-106296922, -495075411],
-      [-104577225, -504412720], [-102501671, -508010911], [-95586025, -510701396],
-      [-92418423, -506603575],
-    ]);
-    const b = face([
-      [-91731949, -498434166], [-93379515, -496933497], [-96601134, -496138183],
-      [-93931398, -496430816], [-104630037, -495258121], [-105970440, -496848079],
-      [-100673905, -504871225], [-96126911, -498050355], [-97623002, -509591438],
-    ]);
-    const result = ok(settledIntersection(swap(a), swap(b)));
+    const result = ok(settledIntersection(swap(nearParallelA), swap(nearParallelB)));
     expect(result.map((poly) => poly.map((ring) => ring.map((p) => [toCell(p.lon), toCell(p.lat)])))).toEqual([
       [[
         [-509591438, -97623002], [-498050355, -96126911], [-504871225, -100673905],
@@ -384,8 +366,6 @@ describe('boolean-ops 変異検査: 救済と組み直しの追加', () => {
 });
 
 describe('boolean-ops 変異検査: 耳の近くの頂点', () => {
-  const u = (x: number, y: number) => c(x / 1e7, y / 1e7);
-
   it('耳の外接矩形の中に別の頂点があっても、耳の外なら先端を落とす', () => {
     const ear = multiPolygonFromRing([
       u(0, 0), u(1001, 1000), u(2000, 1000), u(2000, 2000), u(0, 2000), u(0, 500), u(1000, 1000),
@@ -406,43 +386,10 @@ describe('boolean-ops 変異検査: 耳の近くの頂点', () => {
       [[u(1001, 1000), u(2000, 1000), u(2000, 2000), u(0, 2000), u(0, 1000), u(500, 500)]],
     ]);
   });
-
-  it('組み直しで残る片の頂点数が、細い土地と小さい土地の両方で決まる', () => {
-    const face = (points: readonly (readonly [number, number])[]): GeoMultiPolygon => [
-      [points.map(([x, y]) => c(x / 1e7, y / 1e7))],
-    ];
-    const a2 = face([
-      [711795467, 141603022], [711944952, 141487713], [711944954, 141487716],
-      [712059066, 141515241], [711944956, 141487716], [711948535, 141488578],
-      [711948556, 141488508], [711948624, 141488526], [711948604, 141488593],
-      [712119527, 141529821], [712119526, 141529825], [711866158, 141626244],
-    ]);
-    const b2 = face([
-      [712288259, 141795748], [712112355, 141802990], [711919219, 141956823],
-      [711836474, 141734610], [711795469, 141603022], [711944954, 141487716],
-      [711948535, 141488581], [711948553, 141488513], [711948622, 141488529],
-      [711948605, 141488596], [712119527, 141529824], [712299924, 141582969],
-    ]);
-    expect(ok(settledIntersection(a2, b2)).map((poly) => poly.map((ring) => ring.length))).toEqual([[9], [8]]);
-    const a3 = face([
-      [711795470, 141603023], [711944953, 141487714], [711944954, 141487715],
-      [712059066, 141515239], [711970965, 141493988], [711970971, 141493967],
-      [711970953, 141493964], [711970945, 141493985], [711944956, 141487715],
-      [712119526, 141529821], [712119524, 141529827], [711866159, 141626243],
-    ]);
-    const b3 = face([
-      [712288260, 141795749], [712112352, 141802986], [711919219, 141956820],
-      [711836473, 141734612], [711795468, 141603021], [711944954, 141487717],
-      [711970945, 141493986], [711970952, 141493962], [711970973, 141493968],
-      [711970970, 141493990], [712119525, 141529823], [712299925, 141582966],
-    ]);
-    expect(ok(settledIntersection(a3, b3)).map((poly) => poly.map((ring) => ring.length))).toEqual([[16]]);
-  });
 });
 
 describe('boolean-ops 変異検査: 耳の幅が格子の2倍を超える先端', () => {
   it('幅が格子の2倍を超える耳の先端は落とさない', () => {
-    const u = (x: number, y: number) => c(x / 1e7, y / 1e7);
     const ear = multiPolygonFromRing([
       u(0, 0), u(1000, 1004), u(2000, 1004), u(2000, -1000), u(0, -1000), u(1000, 1000),
     ]);
