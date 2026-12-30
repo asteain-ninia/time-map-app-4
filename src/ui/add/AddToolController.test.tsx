@@ -123,6 +123,8 @@ function mountApp(
   extra: {
     readonly onDraftDiscarded?: (count: number) => void;
     readonly onDraftLost?: (what: string) => void;
+    /** 作図中かどうかの報告を受ける口。 */
+    readonly onDrawingChange?: (drawing: boolean) => void;
     readonly onPendingNavigationLost?: AddToolControllerProps<S>['onPendingNavigationLost'];
     readonly onFocusSelection?: () => void;
     /** 確認の板の開閉を受ける口（増分 5 の手直し A3 / A4）。 */
@@ -193,6 +195,7 @@ function mountApp(
           }}
           {...(extra.onDraftDiscarded ? { onDraftDiscarded: extra.onDraftDiscarded } : {})}
           {...(extra.onDraftLost ? { onDraftLost: extra.onDraftLost } : {})}
+          {...(extra.onDrawingChange ? { onDrawingChange: extra.onDrawingChange } : {})}
           {...(extra.onPendingNavigationLost ? { onPendingNavigationLost: extra.onPendingNavigationLost } : {})}
           {...(extra.onFocusSelection ? { onFocusSelection: extra.onFocusSelection } : {})}
           {...(extra.onModalChange ? { onModalChange: extra.onModalChange } : {})}
@@ -883,40 +886,7 @@ describe('U23 手直し: 局面に応じた帯（C2 / C3）', () => {
 describe('U23 手直し D3: 保存のあとは待機に戻る（GPT #9）', () => {
   it('保存の直後は作図中ではない（大域の取り消しを占有しない）', () => {
     const drawing: boolean[] = [];
-    const store = createSessionStore<S>({
-      initialDomain: { tag: 'initial' },
-      initial: { mode: EDIT_MODE.Add, currentTime: timePointYearMonthDay(1500, 6, 20) },
-    });
-    const optionBar = new OptionBarStore();
-    const addDraft = new AddDraftStore();
-    let f = 0;
-    let v = 0;
-    let r = 0;
-    render(
-      <AppShell
-        store={store}
-        optionBar={<OptionBar store={optionBar} />}
-        sidebar={{ propertiesContent: <AddDraftForm store={addDraft} /> }}
-        overlay={
-          <AddToolController<S>
-            store={store}
-            commitScheduler={SYNC_COMMIT}
-            startProcess={() => committed}
-            ids={{
-              nextFeatureId: () => asFeatureId(`f${++f}`),
-              nextVertexId: () => asVertexId(`v${++v}`),
-            }}
-            nextRingId={() => asRingId(`r${++r}`)}
-            screenToWorld={screenToWorld}
-            drawSink={{ drawAdd: () => undefined }}
-            optionBar={optionBar}
-            addDraft={addDraft}
-            onDrawingChange={(d) => drawing.push(d)}
-            onCommitted={(result, id) => hostCommit(store)(result, id)}
-          />
-        }
-      />,
-    );
+    mountApp(undefined, { onDrawingChange: (d) => drawing.push(d) });
     selectTool('tool-add.point');
     clickMap(1, 1);
     act(() => fireEvent.click(screen.getByTestId('add-complete')));
@@ -943,43 +913,12 @@ describe('U23 手直し D9: カーソル移動は 1 フレームに 1 回へま�
   it('続けざまの移動でも、予告の解決は次の描画フレームで 1 回だけ走る', () => {
     installFrameStub();
     const resolved: number[] = [];
-    const store = createSessionStore<S>({
-      initialDomain: { tag: 'initial' },
-      initial: { mode: EDIT_MODE.Add, currentTime: timePointYearMonthDay(1500, 6, 20) },
+    mountApp(undefined, {
+      resolveProximity: (raw) => {
+        resolved.push(raw.lon);
+        return null;
+      },
     });
-    const optionBar = new OptionBarStore();
-    const addDraft = new AddDraftStore();
-    let f = 0;
-    let v = 0;
-    let r = 0;
-    render(
-      <AppShell
-        store={store}
-        optionBar={<OptionBar store={optionBar} />}
-        sidebar={{ propertiesContent: <AddDraftForm store={addDraft} /> }}
-        overlay={
-          <AddToolController<S>
-            store={store}
-            commitScheduler={SYNC_COMMIT}
-            startProcess={() => committed}
-            ids={{
-              nextFeatureId: () => asFeatureId(`f${++f}`),
-              nextVertexId: () => asVertexId(`v${++v}`),
-            }}
-            nextRingId={() => asRingId(`r${++r}`)}
-            screenToWorld={screenToWorld}
-            drawSink={{ drawAdd: () => undefined }}
-            optionBar={optionBar}
-            addDraft={addDraft}
-            resolveProximity={(raw) => {
-              resolved.push(raw.lon);
-              return null;
-            }}
-            onCommitted={(result, id) => hostCommit(store)(result, id)}
-          />
-        }
-      />,
-    );
     selectTool('tool-add.area');
     clickMap(0, 0); // 作図を始める（クリックの経路は間引かない）
     const before = resolved.length;
@@ -1263,40 +1202,7 @@ describe('U23 手直し D1: 打ちかけの下書きを黙って消さない', (
 
   it('道具を切り替えて打ちかけが消えるときは、捨てた数を報せる', () => {
     const discarded: number[] = [];
-    const store = createSessionStore<S>({
-      initialDomain: { tag: 'initial' },
-      initial: { mode: EDIT_MODE.Add, currentTime: timePointYearMonthDay(1500, 6, 20) },
-    });
-    const optionBar = new OptionBarStore();
-    const addDraft = new AddDraftStore();
-    let f = 0;
-    let v = 0;
-    let r = 0;
-    render(
-      <AppShell
-        store={store}
-        optionBar={<OptionBar store={optionBar} />}
-        sidebar={{ propertiesContent: <AddDraftForm store={addDraft} /> }}
-        overlay={
-          <AddToolController<S>
-            store={store}
-            commitScheduler={SYNC_COMMIT}
-            startProcess={() => committed}
-            ids={{
-              nextFeatureId: () => asFeatureId(`f${++f}`),
-              nextVertexId: () => asVertexId(`v${++v}`),
-            }}
-            nextRingId={() => asRingId(`r${++r}`)}
-            screenToWorld={screenToWorld}
-            drawSink={{ drawAdd: () => undefined }}
-            optionBar={optionBar}
-            addDraft={addDraft}
-            onDraftDiscarded={(n) => discarded.push(n)}
-            onCommitted={(result, id) => hostCommit(store)(result, id)}
-          />
-        }
-      />,
-    );
+    mountApp(undefined, { onDraftDiscarded: (n) => discarded.push(n) });
     selectTool('tool-add.area');
     clickMap(0, 0);
     clickMap(5, 0);
@@ -1311,39 +1217,7 @@ describe('U23 手直し D1: 打ちかけの下書きを黙って消さない', (
 describe('U23 手直し: 置く動作は、予約されたカーソル移動より後に効かない', () => {
   it('断りの理由が、あとから走るカーソル移動に消されない（D9 と D1 の順序）', () => {
     installFrameStub();
-    const store = createSessionStore<S>({
-      initialDomain: { tag: 'initial' },
-      initial: { mode: EDIT_MODE.Add, currentTime: timePointYearMonthDay(1500, 6, 20) },
-    });
-    const optionBar = new OptionBarStore();
-    const addDraft = new AddDraftStore();
-    let f = 0;
-    let v = 0;
-    let r = 0;
-    render(
-      <AppShell
-        store={store}
-        optionBar={<OptionBar store={optionBar} />}
-        sidebar={{ propertiesContent: <AddDraftForm store={addDraft} /> }}
-        overlay={
-          <AddToolController<S>
-            store={store}
-            commitScheduler={SYNC_COMMIT}
-            startProcess={() => committed}
-            ids={{
-              nextFeatureId: () => asFeatureId(`f${++f}`),
-              nextVertexId: () => asVertexId(`v${++v}`),
-            }}
-            nextRingId={() => asRingId(`r${++r}`)}
-            screenToWorld={screenToWorld}
-            drawSink={{ drawAdd: () => undefined }}
-            optionBar={optionBar}
-            addDraft={addDraft}
-            onCommitted={(result, id) => hostCommit(store)(result, id)}
-          />
-        }
-      />,
-    );
+    mountApp();
     selectTool('tool-add.line');
     clickMap(0, 0);
     // カーソルを動かして 1 フレーム分を予約したまま、緯度の外を押して断らせる。

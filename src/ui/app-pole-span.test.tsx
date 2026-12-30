@@ -6,13 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FEATURE_KIND, referencedVertexIds, type LeafFeature } from '../domain/feature';
 import { asFeatureId } from '../domain/ids';
-import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
+import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { worldAreaDeg2 } from '../domain/world-ring/world-ring';
 import { ADD_STRINGS } from './add/strings';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, expectKept } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { aggOf, hist, project } from './fixtures-vanish-shape';
 import { box, face, N, oneYear, type Face } from './fixtures-world-circling';
@@ -56,23 +56,6 @@ const lines = (west: number, east: number, pole: number): Point[] =>
 async function draw(app: AppBench, points: readonly Point[]): Promise<void> {
   await app.click('tool-add.area');
   for (const [lon, lat] of points) await app.tap('add-input-layer', lon, lat);
-}
-/** 記録に食い違いが無く、元に戻す・やり直す・保存して開き直すで変わらない。 */
-async function expectKept(app: AppBench, start: DomainProject): Promise<void> {
-  const checked = checkConsistency(domainOf(app), getCalendar('gregorian'));
-  expect(checked.inconsistencies).toEqual([]);
-  expect(checked.notices ?? []).toEqual([]);
-  const after = serialize(domainOf(app));
-  act(() => (document.activeElement as HTMLElement | null)?.blur());
-  await app.key('z', { ctrlKey: true, code: 'KeyZ' });
-  expect(serialize(domainOf(app))).toEqual(serialize(start));
-  await app.key('y', { ctrlKey: true, code: 'KeyY' });
-  expect(serialize(domainOf(app))).toEqual(after);
-  await app.click('tool-edit.select');
-  await app.open(domainOf(app));
-  await app.click('unsaved-discard');
-  expect(app.has('repair-dialog')).toBe(false);
-  expect(serialize(domainOf(app))).toEqual(after);
 }
 
 describe('［面を追加］で、北極から南極まで届く線 2 本を描く', () => {

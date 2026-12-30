@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createLiveDrillBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
+import { addSnapshotOf } from '../fixtures-added-shapes';
 import { project } from '../fixtures-project';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { featuresAt } from '../live-lookup';
@@ -20,7 +21,6 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 import { createCoordinate } from '../../domain/coordinate';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import type { AddSnapshot } from '../../domain/add/index';
 import { drillOnScreen } from '../../test-support/screen-proposals';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -45,10 +45,6 @@ function targetLeaf(): { feature: LeafFeature; vertices: Vertex[] } {
   return { feature, vertices };
 }
 
-function addSnapshot(feature: LeafFeature, vertices: Vertex[]): AddSnapshot {
-  return { feature, vertices, sharedCandidateIds: new Map() };
-}
-
 let counter = 0;
 const ids = {
   nextFeatureId: () => asFeatureId(`nf-${counter++}`),
@@ -62,7 +58,7 @@ describe('createLiveDrillBinding — a contained drill commits: new feature born
     const root: DomainRoot = applyAddProposal(project([]), {
       featureId: target.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(target.feature, target.vertices),
+      snapshot: addSnapshotOf(target.feature, target.vertices),
     });
     expect(root.histories).toHaveLength(1);
 

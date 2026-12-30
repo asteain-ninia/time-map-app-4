@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
+import { createAnchorEntry } from '../../domain/anchor-series';
 import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
@@ -30,6 +30,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import { project } from '../fixtures-project';
+import { recordedVerticesAt } from '../fixtures-records';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -57,7 +58,7 @@ function commitMove(root: DomainProject, year: number, targetId: string, decisio
   const r = buildAffiliationProposalForTargets(featuresAt(root, year), [fid(targetId)], decision, {
     idState: createIdGeneratorState(0, 0),
     now: () => 1,
-    vertexStore: createVertexStore(verticesAt(root, year)),
+    vertexStore: createVertexStore(recordedVerticesAt(root, year)),
   });
   if (r.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${JSON.stringify(r)}`);
   let n = 0;
@@ -95,15 +96,6 @@ function featuresAt(root: DomainProject, year: number): readonly Feature[] {
   return existingSliceAt(root.histories, Y(year), calendar).features;
 }
 
-function verticesAt(root: DomainProject, year: number): Vertex[] {
-  const out: Vertex[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
-  }
-  return out;
-}
-
 describe('所属変更: 空になって消えた上位領域は、下位領域が戻る年に戻る', () => {
   it('3200 年に郡 X1（連合 F の下のただ 1 つの末端地物）を B へ移すと確定し、確定した記録に読み込みの検査は何も言わない', () => {
     const root = union();
@@ -111,7 +103,7 @@ describe('所属変更: 空になって消えた上位領域は、下位領域�
     const r = buildAffiliationProposalForTargets(featuresAt(root, 3200), [fid('X1')], parentExisting(fid('B')), {
       idState: createIdGeneratorState(0, 0),
       now: () => 1,
-      vertexStore: createVertexStore(verticesAt(root, 3200)),
+      vertexStore: createVertexStore(recordedVerticesAt(root, 3200)),
     });
     if (r.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${JSON.stringify(r)}`);
     let n = 0;

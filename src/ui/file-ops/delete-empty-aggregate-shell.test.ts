@@ -11,7 +11,7 @@ import { resolveAt } from '../../domain/anchor-series';
 import { parentNone } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { deleteFeatureFromHistories } from '../../domain/deletion/bundle';
-import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, anchorOf, fid, leafTile, rng } from '../../domain/deletion/fixtures';
 import {
   applyAffiliationProposal,
   toAffiliationEditProposal,
@@ -59,17 +59,6 @@ function own(): DomainProject {
     e('b', [b.feature], b.vertices),
     e('c', [c.feature], c.vertices),
   ]);
-}
-
-function mulberry(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 function moveOut(p: DomainProject, id: string, year: number): DomainProject | null {
@@ -185,7 +174,7 @@ describe('削除で子の居ない殻を残さない（B73）', () => {
     let wholeGone = 0;
     const shells: string[] = [];
     for (let seed = 1; seed <= 300; seed += 1) {
-      const rnd = mulberry(seed);
+      const rnd = rng(seed);
       let p = own();
       const log: string[] = [];
       const count = 1 + Math.floor(rnd() * 5);

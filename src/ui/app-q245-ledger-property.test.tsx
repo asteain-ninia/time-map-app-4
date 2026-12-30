@@ -9,7 +9,7 @@ import { timePointYear } from '../domain/time/time-point';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
 import { LEDGER_STRINGS } from './discovery/strings';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, openLedgerRowMenu } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
@@ -48,8 +48,7 @@ async function chooseMenu(app: AppBench, kind: MenuItemKind): Promise<void> {
 }
 
 async function menuOn(app: AppBench, id: string, kind: MenuItemKind): Promise<void> {
-  act(() => fireEvent.contextMenu(screen.getByTestId(`ledger-row-${id}`)));
-  await app.flush();
+  await openLedgerRowMenu(app, id);
   await chooseMenu(app, kind);
 }
 

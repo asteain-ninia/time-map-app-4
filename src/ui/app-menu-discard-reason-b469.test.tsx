@@ -8,7 +8,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import {
+  mountApp,
+  withName,
+  type AppBench,
+  chooseContextMenu,
+  openLedgerRowMenu,
+} from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
 import { DRAFT_DISCARD_STRINGS } from './shell/strings';
@@ -63,17 +69,9 @@ async function drawing(layer: Layer, typed: boolean): Promise<AppBench> {
 async function pressOnB(app: AppBench, layer: Layer, from: '地図' | '一覧', label: string): Promise<void> {
   if (from === '地図') await app.rightClick(`${layer}-input-layer`, 70, 10);
   else {
-    act(() => {
-      fireEvent.contextMenu(screen.getByTestId('ledger-row-b'));
-    });
-    await app.flush();
+    await openLedgerRowMenu(app, 'b');
   }
-  const item = screen.getAllByTestId('context-menu-item').find((el) => el.textContent === label);
-  if (item === undefined) throw new Error(`${label} の項目が無い`);
-  act(() => {
-    fireEvent.click(item);
-  });
-  await app.flush();
+  await chooseContextMenu(app, label);
 }
 
 const layers = Object.keys(DRAWINGS) as Layer[];

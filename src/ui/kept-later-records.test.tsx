@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
+import { createEditProposal } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { createBasicAttributes, withName } from '../domain/attributes';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
@@ -16,6 +16,7 @@ import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry'
 import { getVertex } from '../domain/vertex';
 import { createLiveKnifeBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { committed } from './fixtures-commit';
 import { F, VanishApp, Y, aggOf, calendar, hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
@@ -28,10 +29,6 @@ const ids = {
   nextRingId: () => asRingId(`nr${String((n += 1))}`),
 };
 const accessOf = (root: DomainRoot) => ({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
-function committed(result: ProcessResult<DomainRoot>): DomainRoot {
-  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${JSON.stringify(result).slice(0, 300)}`);
-  return result.state;
-}
 const leafAt = (root: DomainRoot, id: string, year: number): LeafFeature =>
   featuresAt(root, Y(year)).find((f): f is LeafFeature => f.id === F(id) && f.kind === 'leaf')!;
 const corners = (root: DomainRoot, id: string, year: number): number[][] =>

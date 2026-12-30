@@ -16,11 +16,10 @@ import { buildTmap } from '../shell/io/tmap';
 import type { LoadResponse, SaveRequest, SaveResponse } from '../shell/ipc/contract';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, runLabeledMenuCommand, typeInto } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, featuresAt, leafAtPoint, verticesAt } from './live-lookup';
 import { COMMAND_ID } from './shell/commands';
-import { MENU_ITEM_LABELS } from './shell/strings';
 import { EDIT_MODE } from './state/session';
 
 vi.mock('./state/store', async (load) =>
@@ -76,13 +75,6 @@ function changePaths(a:unknown,b:unknown,key=''):string[]{
   return [...aa.flatMap(([k,v])=>bb.has(k)?changePaths(v,bb.get(k),key+'/'+k):[key+'/'+k]),
     ...[...bb.keys()].filter(k=>!aa.some(([n])=>n===k)).map(k=>key+'/'+k)];
 }
-async function menu(app:AppBench,which:'edit'|'file',command:keyof typeof MENU_ITEM_LABELS):Promise<void>{
-  await app.click('menu-'+which);
-  const item=screen.getAllByRole('menuitem').find(e=>e.textContent?.startsWith(MENU_ITEM_LABELS[command]));
-  expect(item,command).toBeDefined();
-  expect(item,command).not.toBeDisabled();
-  act(()=>{fireEvent.click(item!);});await app.flush();
-}
 async function editingAt(app:AppBench,year:number):Promise<void>{
   if(app.store.getState().mode===EDIT_MODE.View)await app.click('mode-view');
   expect(app.store.getState().mode).toBe(EDIT_MODE.Edit);
@@ -110,9 +102,6 @@ async function chooseAnchor(app:AppBench,id:string,anchor:string):Promise<void>{
   await openDetails(app,'anchor-section','anchor-section-summary');
   if(screen.getByTestId('anchor-row-'+anchor).getAttribute('aria-selected')!=='true')await app.click('anchor-row-'+anchor);
   expect(screen.getByTestId('anchor-row-'+anchor)).toHaveAttribute('aria-selected','true');
-}
-async function type(app:AppBench,id:string,value:string):Promise<void>{
-  act(()=>{fireEvent.change(screen.getByTestId(id),{target:{value}});});await app.flush();
 }
 async function confirm(app:AppBench,id:string):Promise<void>{
   await waitFor(()=>expect(screen.getByTestId(id)).not.toBeDisabled());
@@ -207,7 +196,7 @@ async function operation(app:AppBench,op:Op,step:number):Promise<OpResult>{
       if(app.has('knife-confirm-inheritor')){
         await app.click('knife-confirm-inheritor');
         await waitFor(()=>expect(app.has('add-name')||app.has('conflict-dialog')||root(app)!==before).toBe(true));
-        if(app.has('add-name')){await type(app,'add-name','split-'+step);await confirm(app,'add-save');}
+        if(app.has('add-name')){await typeInto(app,'add-name','split-'+step);await confirm(app,'add-save');}
       }
     }else{
       if(picks.length<2)return false;
@@ -217,7 +206,7 @@ async function operation(app:AppBench,op:Op,step:number):Promise<OpResult>{
       await confirm(app,'merge-confirm');
       await waitFor(()=>expect(app.has('merge-options-dialog')).toBe(true));
       await app.click('merge-parent-none');
-      if(op.pick%2===0){await app.click('merge-property-new');await type(app,'merge-property-new-name','merge-'+step);}
+      if(op.pick%2===0){await app.click('merge-property-new');await typeInto(app,'merge-property-new-name','merge-'+step);}
       else await app.click('merge-property-inherit');
       await confirm(app,'merge-options-confirm');
       await waitFor(()=>expect(!app.has('merge-options-dialog')||app.has('conflict-dialog')).toBe(true));
@@ -281,7 +270,7 @@ async function operation(app:AppBench,op:Op,step:number):Promise<OpResult>{
         const next=entries[i+1]?.start.year??2000;
         const newYear=entry.start.year+5;
         if(newYear>=next||entry.end!==null&&newYear>=entry.end.year)return false;
-        await type(app,'anchor-interval-start-'+entry.anchor.id+'-year',String(newYear));
+        await typeInto(app,'anchor-interval-start-'+entry.anchor.id+'-year',String(newYear));
         await confirm(app,'save-button');
       }else{
         verify=()=>expect(row(root(app),id)?.series.entries.some(e=>e.anchor.id===entry.anchor.id)??false).toBe(false);
@@ -323,15 +312,15 @@ async function roundTrip(app:AppBench,before:Manifest,after:Manifest):Promise<vo
   // 道具は確定後の通常の入口から降り、画面のメニューで履歴を戻す。
   await app.click('tool-edit.select');
   expect(recorded(root(app))).toEqual(after);
-  await menu(app,'edit',COMMAND_ID.EditUndo);
+  await runLabeledMenuCommand(app,'edit',COMMAND_ID.EditUndo);
   expect(recorded(root(app))).toEqual(before);
-  await menu(app,'edit',COMMAND_ID.EditRedo);
+  await runLabeledMenuCommand(app,'edit',COMMAND_ID.EditRedo);
   expect(recorded(root(app))).toEqual(after);
 }
 
 async function saveZip(app:AppBench,zip:{bytes?:Uint8Array;count:number},after:Manifest):Promise<Extract<LoadResponse,{ok:true}>>{
   const beforeSave=zip.count;
-  await menu(app,'file',COMMAND_ID.FileSave);
+  await runLabeledMenuCommand(app,'file',COMMAND_ID.FileSave);
   if(app.has('overwrite-confirm'))await app.click('overwrite-confirm');
   await waitFor(()=>expect(zip.count).toBeGreaterThan(beforeSave));
   await waitFor(()=>expect(app.store.getState().projectDirty).toBe(false));
@@ -343,7 +332,7 @@ async function saveZip(app:AppBench,zip:{bytes?:Uint8Array;count:number},after:M
 async function reopen(app:AppBench,loaded:Extract<LoadResponse,{ok:true}>,after:Manifest):Promise<void>{
   const old=root(app);
   app.api.next=async()=>loaded;
-  await menu(app,'file',COMMAND_ID.FileOpen);
+  await runLabeledMenuCommand(app,'file',COMMAND_ID.FileOpen);
   await waitFor(()=>expect(app.has('repair-dialog')||root(app)!==old).toBe(true));
   expect(app.has('repair-dialog')).toBe(false);
   expect(root(app)).not.toBe(old);
@@ -412,12 +401,12 @@ async function runSequence(seed:number,ops:readonly Op[],direct=false,resident=f
     // 主検査では各手順で実際の「開く」を実行する。こちらは同じ履歴を保持したまま操作列全体を
     // 往復させ、直前の 1 手の比較では見つからない履歴の取り違えを検出する。
     for(let i=snapshots.length-2;i>=0;i--){
-      await menu(app,'edit',COMMAND_ID.EditUndo);
+      await runLabeledMenuCommand(app,'edit',COMMAND_ID.EditUndo);
       expect(recorded(root(app)),`resident undo ${i}`).toEqual(snapshots[i]);
     }
     expect(app.text('app-can-undo')).toBe('0');
     for(let i=1;i<snapshots.length;i++){
-      await menu(app,'edit',COMMAND_ID.EditRedo);
+      await runLabeledMenuCommand(app,'edit',COMMAND_ID.EditRedo);
       expect(recorded(root(app)),`resident redo ${i}`).toEqual(snapshots[i]);
     }
     expect(app.text('app-can-redo')).toBe('0');

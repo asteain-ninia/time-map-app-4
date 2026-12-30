@@ -15,18 +15,12 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { createAnchor } from '../domain/anchor';
-import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
+import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, REJECTION_KIND, createEditProposal, type ProcessResult, type ProcessProgress } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/proposal';
 import type { FeatureSnapshot } from '../domain/editing/edit-flow';
-import {
-  createLeafFeature,
-  createLineFeature,
-  referencedVertexIds,
-  type Feature,
-} from '../domain/feature';
+import { createLeafFeature, createLineFeature, type Feature } from '../domain/feature';
 import { createCoordinate } from '../domain/coordinate';
 import { freshIdPorts as knifeIds } from '../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
@@ -35,11 +29,9 @@ import {
   toEditProposal as splitToEdit,
 } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
-import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
-import { checkConsistency } from '../domain/persistence/consistency';
-import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize, projectsEqual, type FeatureHistory } from '../domain/persistence/index';
+import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
+import { serialize, projectsEqual } from '../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../domain/ring';
-import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 import { participantDisplayName } from './conflict/participant-name';
@@ -47,13 +39,13 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 import { createLiveAddBinding, createLiveKnifeBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { project } from './fixtures-project';
+import { hist, loadIssuesAfterReopen, citedAt } from './fixtures-records';
 import { verticesAt } from './live-lookup';
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { formatTimePoint } from './timeline/time-display';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { splitOnScreen } from '../test-support/screen-proposals';
 
-const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
 type Corner = readonly [id: string, lon: number, lat: number];
@@ -66,23 +58,6 @@ const face = (name: string, list: readonly Corner[]) => ({
   ),
   vertices: list.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat })),
 });
-const history = (
-  owner: string,
-  entries: ReadonlyArray<{ readonly year: number; readonly features: readonly Feature[]; readonly vertices: readonly Vertex[] }>,
-): FeatureHistory => ({
-  featureId: asFeatureId(owner),
-  series: {
-    entries: entries.map((e) =>
-      createAnchorEntry(
-        createAnchor(asAnchorId(`a-${owner}-${String(e.year)}`), {
-          features: e.features,
-          vertices: createVertexStore(e.vertices),
-        }),
-        timePointYear(e.year),
-      ),
-    ),
-  },
-});
 
 // 甲（K）: 0 年の四角。3000 年に右上の角 k1 を内側へ動かす（乙と重ならない向き）。
 const K = face('K', [['k0', 0, 10], ['k1', 10, 10], ['k2', 10, 0], ['k3', 0, 0]]);
@@ -93,7 +68,7 @@ const Hmoved = face('H', [['h0', 22, 8], ['h1', 30, 10], ['h2', 30, 0], ['h3', 2
 
 const kMovesAt3000 = (): DomainRoot =>
   project([
-    history('K', [
+    hist('K', [
       { year: 0, features: [K.feature], vertices: K.vertices },
       { year: 3000, features: [Kmoved.feature], vertices: Kmoved.vertices },
     ]),
@@ -128,26 +103,6 @@ function add(root: DomainRoot, proposal: ReturnType<typeof addProposal>) {
   return committed(bindingFor(root).startProcess(proposal));
 }
 
-/** 開き直したときの検査（保存して読み直してから見る）。 */
-function issuesAfterReload(root: DomainRoot): readonly string[] {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return checkConsistency(manifestToProject(parsed.manifest), calendar).inconsistencies.map(
-    (i) => `${i.kind}:${i.detail ?? ''}`,
-  );
-}
-
-/** その年のその地物の、頂点の id と座標の並び。 */
-function citedAt(root: DomainRoot, owner: string, year: number): readonly string[] {
-  const h = root.histories.find((x) => x.featureId === asFeatureId(owner))!;
-  const r = resolveAt(h.series, timePointYear(year), calendar);
-  if (r.kind !== 'present') return [];
-  const f = r.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(owner))!;
-  return referencedVertexIds(f).map((id) => {
-    const c = getVertex(r.entry.anchor.snapshot.vertices, id)?.coordinate;
-    return `${String(id)}@${String(c?.lon)},${String(c?.lat)}`;
-  });
-}
 const startsOf = (root: DomainRoot, owner: string): readonly number[] =>
   root.histories.find((h) => h.featureId === asFeatureId(owner))!.series.entries.map((e) => e.start.year);
 const bodyAt = (root: DomainRoot, year: number, id: string) =>
@@ -156,7 +111,7 @@ const bodyAt = (root: DomainRoot, year: number, id: string) =>
 describe('追加の道具で吸着した頂点が、後の年に動く（B154）', () => {
   it('面の 1 点を甲の角へ吸着: 動く年の手前は吸着した時の座標で共有し、その年から先は甲の角と一緒に動く', () => {
     const root = kMovesAt3000();
-    expect(issuesAfterReload(root)).toEqual([]);
+    expect(loadIssuesAfterReopen(root)).toEqual([]);
     const O = face('O', [['k1', 10, 10], ['o1', 20, 10], ['o2', 20, 20], ['o3', 10, 20]]);
     const result = add(root, addProposal(O.feature, O.vertices, [['k1', 'K']]));
     const after = result.state;
@@ -171,7 +126,7 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     // 甲の履歴には触らない。
     expect(after.histories.find((h) => h.featureId === asFeatureId('K'))).toBe(root.histories[0]);
     // 保存して開き直しても何も聞かれない。
-    expect(issuesAfterReload(after)).toEqual([]);
+    expect(loadIssuesAfterReopen(after)).toEqual([]);
     // 取り消し 1 回で元に戻る。
     expect(result.command.undo(after).state).toBe(root);
   });
@@ -184,21 +139,21 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     expect(citedAt(after, 'O', 2000)).toEqual(expect.arrayContaining(['k1@10,10', 'k2@10,0']));
     expect(citedAt(after, 'O', 3000)).toEqual(expect.arrayContaining(['k1@8,8', 'k2@10,0']));
     expect(startsOf(after, 'O')).toEqual([2000, 3000]);
-    expect(issuesAfterReload(after)).toEqual([]);
+    expect(loadIssuesAfterReopen(after)).toEqual([]);
   });
 
   it('吸着先が別々の年に動く 2 点: 年の早い順に割り、それぞれの年の座標で持つ', () => {
     const root = project([
-      history('K', [
+      hist('K', [
         { year: 0, features: [K.feature], vertices: K.vertices },
         { year: 3000, features: [Kmoved.feature], vertices: Kmoved.vertices },
       ]),
-      history('H', [
+      hist('H', [
         { year: 0, features: [H.feature], vertices: H.vertices },
         { year: 2500, features: [Hmoved.feature], vertices: Hmoved.vertices },
       ]),
     ]);
-    expect(issuesAfterReload(root)).toEqual([]);
+    expect(loadIssuesAfterReopen(root)).toEqual([]);
     const O = face('O', [['k1', 10, 10], ['h0', 20, 10], ['o2', 20, 20], ['o3', 10, 20]]);
     const after = add(root, addProposal(O.feature, O.vertices, [['k1', 'K'], ['h0', 'H']])).state;
     expect(startsOf(after, 'O')).toEqual([2000, 2500, 3000]);
@@ -207,26 +162,26 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     expect(citedAt(after, 'O', 3000)).toEqual(expect.arrayContaining(['k1@8,8', 'h0@22,8']));
     expect(bodyAt(after, 2500, 'h0')).toEqual({ lon: 22, lat: 8 });
     expect(bodyAt(after, 3000, 'k1')).toEqual({ lon: 8, lat: 8 });
-    expect(issuesAfterReload(after)).toEqual([]);
+    expect(loadIssuesAfterReopen(after)).toEqual([]);
   });
 
   it('吸着先が何度も動く: 動くたびに錨が増え、座標の変わらない錨では増えない', () => {
     const Kagain = face('K', [['k0', 0, 10], ['k1', 6, 6], ['k2', 10, 0], ['k3', 0, 0]]);
     const root = project([
-      history('K', [
+      hist('K', [
         { year: 0, features: [K.feature], vertices: K.vertices },
         { year: 3000, features: [Kmoved.feature], vertices: Kmoved.vertices },
         { year: 3500, features: [Kmoved.feature], vertices: Kmoved.vertices },
         { year: 4000, features: [Kagain.feature], vertices: Kagain.vertices },
       ]),
     ]);
-    expect(issuesAfterReload(root)).toEqual([]);
+    expect(loadIssuesAfterReopen(root)).toEqual([]);
     const O = face('O', [['k1', 10, 10], ['o1', 20, 10], ['o2', 20, 20], ['o3', 10, 20]]);
     const after = add(root, addProposal(O.feature, O.vertices, [['k1', 'K']])).state;
     expect(startsOf(after, 'O')).toEqual([2000, 3000, 4000]);
     expect(citedAt(after, 'O', 3500)).toContain('k1@8,8');
     expect(citedAt(after, 'O', 4000)).toContain('k1@6,6');
-    expect(issuesAfterReload(after)).toEqual([]);
+    expect(loadIssuesAfterReopen(after)).toEqual([]);
   });
 
   it('線の追加で、3000 年に動く川（線）の端へ吸着しても同じ（線情報どうしの共有）', () => {
@@ -239,12 +194,12 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
       createVertex(asVertexId('r1'), { lon: end[0], lat: end[1] }),
     ];
     const root = project([
-      history('R', [
+      hist('R', [
         { year: 0, features: [river], vertices: riverAt([10, 30]) },
         { year: 3000, features: [river], vertices: riverAt([8, 28]) },
       ]),
     ]);
-    expect(issuesAfterReload(root)).toEqual([]);
+    expect(loadIssuesAfterReopen(root)).toEqual([]);
     const L = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 9999), COLOR, [
       asVertexId('r1'),
       asVertexId('l1'),
@@ -254,7 +209,7 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     expect(bodyAt(after, 3000, 'r1')).toEqual({ lon: 8, lat: 28 });
     expect(citedAt(after, 'L', 2000)).toEqual(['r1@10,30', 'l1@20,40']);
     expect(citedAt(after, 'L', 3000)).toEqual(['r1@8,28', 'l1@20,40']);
-    expect(issuesAfterReload(after)).toEqual([]);
+    expect(loadIssuesAfterReopen(after)).toEqual([]);
   });
 
   it('一緒に動いた乙が 3000 年に第三の面と重なる: 板で聞き、第三の面を残すと乙が削られ、開き直しても何も聞かれない', () => {
@@ -263,13 +218,13 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     const Kout = face('K', [['k0', 0, 10], ['k1', 5, 15], ['k2', 10, 0], ['k3', 0, 0]]);
     const W = face('W', [['w0', 6, 15], ['w1', 9, 15], ['w2', 9, 18], ['w3', 6, 18]]);
     const root = project([
-      history('K', [
+      hist('K', [
         { year: 0, features: [K.feature], vertices: K.vertices },
         { year: 3000, features: [Kout.feature], vertices: Kout.vertices },
       ]),
-      history('W', [{ year: 0, features: [W.feature], vertices: W.vertices }]),
+      hist('W', [{ year: 0, features: [W.feature], vertices: W.vertices }]),
     ]);
-    expect(issuesAfterReload(root)).toEqual([]);
+    expect(loadIssuesAfterReopen(root)).toEqual([]);
     const O = face('O', [['k1', 10, 10], ['o1', 20, 10], ['o2', 20, 20], ['o3', 10, 20]]);
     const proposal = addProposal(O.feature, O.vertices, [['k1', 'K']]);
     const binding = bindingFor(root);
@@ -297,7 +252,7 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     const cornersOnW = citedAt(after, 'W', 3000).filter((c) => !c.startsWith('w'));
     expect(cornersOnW.sort()).toEqual(citedAt(after, 'O', 3000).filter((c) => /@(6,16|8,18)$/.test(c)).sort());
     expect(cornersOnW).toHaveLength(2);
-    expect(issuesAfterReload(after)).toEqual([]);
+    expect(loadIssuesAfterReopen(after)).toEqual([]);
     expect(result.command.undo(after).state).toBe(root);
   });
 
@@ -307,12 +262,12 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     const Kthin = face('K', [['k1', 10, 10], ['k2', 34, -20], ['k3', 30, -20]]);
     const KthinMoved = face('K', [['k1', 32, 14], ['k2', 34, -20], ['k3', 30, -20]]);
     const root = project([
-      history('K', [
+      hist('K', [
         { year: 0, features: [Kthin.feature], vertices: Kthin.vertices },
         { year: 3000, features: [KthinMoved.feature], vertices: KthinMoved.vertices },
       ]),
     ]);
-    expect(issuesAfterReload(root)).toEqual([]);
+    expect(loadIssuesAfterReopen(root)).toEqual([]);
     const O = face('O', [['k1', 10, 10], ['o1', 20, 20], ['o2', 30, 10], ['o3', 20, 8]]);
     const result = bindingFor(root).startProcess(addProposal(O.feature, O.vertices, [['k1', 'K']]));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
@@ -336,7 +291,7 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     // 年は正しいが 3000 年から長さ 0 の辺になる。面の自己交差と同じ検査で拒否する。
     const Kcorner = face('K', [['k0', 0, 10], ['k1', 10, 0], ['k2', 10, 0], ['k3', 0, 0]]);
     const root = project([
-      history('K', [
+      hist('K', [
         { year: 0, features: [K.feature], vertices: K.vertices },
         { year: 3000, features: [Kcorner.feature], vertices: Kcorner.vertices },
       ]),
@@ -362,12 +317,12 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
   });
 
   it('吸着先が後の年に動かないなら、今までどおり 1 本の錨で共有する', () => {
-    const root = project([history('K', [{ year: 0, features: [K.feature], vertices: K.vertices }])]);
+    const root = project([hist('K', [{ year: 0, features: [K.feature], vertices: K.vertices }])]);
     const O = face('O', [['k1', 10, 10], ['o1', 20, 10], ['o2', 20, 20], ['o3', 10, 20]]);
     const after = add(root, addProposal(O.feature, O.vertices, [['k1', 'K']])).state;
     expect(startsOf(after, 'O')).toEqual([2000]);
     expect(citedAt(after, 'O', 5000)).toContain('k1@10,10');
-    expect(issuesAfterReload(after)).toEqual([]);
+    expect(loadIssuesAfterReopen(after)).toEqual([]);
   });
 
   it('吸着先が動いた後の年に吸着する: 動いた後の座標へ吸着しているので割らない', () => {
@@ -380,7 +335,7 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     } satisfies AddSnapshot);
     const after = add(root, proposal).state;
     expect(startsOf(after, 'O')).toEqual([3500]);
-    expect(issuesAfterReload(after)).toEqual([]);
+    expect(loadIssuesAfterReopen(after)).toEqual([]);
   });
 });
 
@@ -392,16 +347,16 @@ describe('分けるの新しい片の角を共有する隣が、後の年に動�
     const N = face('N', [['a1', 10, 0], ['n0', 20, 0], ['n1', 20, -5]]);
     const Nmoved = face('N', [['a1', 12, -1], ['n0', 20, 0], ['n1', 20, -5]]);
     const root = project([
-      history('A', [
+      hist('A', [
         { year: 1000, features: [A.feature], vertices: A.vertices },
         { year: 1500, features: [Amoved.feature], vertices: Amoved.vertices },
       ]),
-      history('N', [
+      hist('N', [
         { year: 1000, features: [N.feature], vertices: N.vertices },
         { year: 1500, features: [Nmoved.feature], vertices: Nmoved.vertices },
       ]),
     ]);
-    expect(issuesAfterReload(root)).toEqual([]);
+    expect(loadIssuesAfterReopen(root)).toEqual([]);
     // 1000 年に経度 4 で縦に分割し、東側を新しい地物にする。a1・a2 は 1500 年の記録でも参照されているので、東側の
     // 地物は新しい頂点を参照する。
     const store = createVertexStore(A.vertices);
@@ -440,7 +395,7 @@ describe('分けるの新しい片の角を共有する隣が、後の年に動�
     expect(citedAt(after, 'N', 1500)).toContain('a1@12,-1');
     expect(citedAt(after, 'A', 1500)).toEqual(expect.arrayContaining(['a1@12,-1', corner]));
     expect(bodyAt(after, 1500, 'a1')).toEqual({ lon: 12, lat: -1 });
-    expect(issuesAfterReload(after)).toEqual([]);
+    expect(loadIssuesAfterReopen(after)).toEqual([]);
     expect(result.command.undo(after).state).toBe(root);
   });
 
@@ -451,8 +406,8 @@ describe('分けるの新しい片の角を共有する隣が、後の年に動�
     const S = face('S', [['a', 0, 0], ['f', 0, -10], ['g', 10, -10], ['b', 10, 0]]);
     const N = face('N', [['a', 0, 0], ['b', 10, 0], ['c', 10, 10], ['x', 5, 0], ['d', 0, 10]]);
     const root = project([
-      history('S', [{ year: 1000, features: [S.feature], vertices: S.vertices }]),
-      history('N', [{ year: 1000, features: [N.feature], vertices: N.vertices }]),
+      hist('S', [{ year: 1000, features: [S.feature], vertices: S.vertices }]),
+      hist('N', [{ year: 1000, features: [N.feature], vertices: N.vertices }]),
     ]);
     const store = createVertexStore(S.vertices);
     const split = splitOnScreen(root, timePointYear(1000), {
@@ -472,7 +427,7 @@ describe('分けるの新しい片の角を共有する隣が、後の年に動�
     const result = committed(binding.startProcess(splitToEdit(split, timePointYear(1000))));
     // N には切り口が 1 つ入る（5 点 → 6 点）。
     expect(citedAt(result.state, 'N', 1000)).toHaveLength(6);
-    expect(issuesAfterReload(result.state)).toEqual([]);
+    expect(loadIssuesAfterReopen(result.state)).toEqual([]);
   });
 });
 
@@ -486,8 +441,8 @@ describe('吸着したことの記録は、取り消し・やり直しで一緒�
   // 線情報どうしだけ）。
   const Eface = face('E', [['e', 12, 12], ['ef1', 30, 8], ['ef2', 30, 4]]);
   const beforeFaces = project([
-    history('K', [{ year: 0, features: [K.feature], vertices: K.vertices }]),
-    history('E', [{ year: 0, features: [Eface.feature], vertices: Eface.vertices }]),
+    hist('K', [{ year: 0, features: [K.feature], vertices: K.vertices }]),
+    hist('E', [{ year: 0, features: [Eface.feature], vertices: Eface.vertices }]),
   ]);
   /** 3000 年に、甲の右上の角 k1 を「頂点」の道具で面 E の角 e へ吸着する。 */
   function snapK1ToE(root: DomainRoot) {
@@ -517,7 +472,7 @@ describe('吸着したことの記録は、取り消し・やり直しで一緒�
   });
 
   it('取り消したあとで k1 へ吸着した面を足すと、3000 年も k1 のまま。やり直した記録に足すと 3000 年から e を引く', () => {
-    expect(issuesAfterReload(beforeFaces)).toEqual([]);
+    expect(loadIssuesAfterReopen(beforeFaces)).toEqual([]);
     const result = snapK1ToE(beforeFaces);
     expect(result.state.snapMarks).toEqual([{ at: timePointYear(3000), from: asVertexId('k1'), to: asVertexId('e') }]);
     expect(result.command.undo(result.state).state).toBe(beforeFaces);
@@ -526,7 +481,7 @@ describe('吸着したことの記録は、取り消し・やり直しで一緒�
     const redone = result.command.redo(undone).state;
     expect(citedAt(addP(redone), 'P', 2000)[0]).toBe('k1@10,10');
     expect(citedAt(addP(redone), 'P', 3000)[0]).toBe('e@12,12');
-    expect(issuesAfterReload(addP(redone))).toEqual([]);
+    expect(loadIssuesAfterReopen(addP(redone))).toEqual([]);
   });
 });
 
@@ -576,7 +531,7 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
 
   /** 2000 年に、地物 `owner` の (0,0) の角へ吸着した三角 O を西に描く。 */
   function addWest(root: DomainRoot, owner: string): DomainRoot {
-    expect(issuesAfterReload(root)).toEqual([]);
+    expect(loadIssuesAfterReopen(root)).toEqual([]);
     const corner = citedAt(root, owner, 2000).find((vertex) => vertex.endsWith('@0,0'));
     expect(corner).toBeDefined();
     const id = corner!.split('@')[0]!;
@@ -586,7 +541,7 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
       ['o2', -4, 1],
     ]);
     const state = add(root, addProposal(O.feature, O.vertices, [[id, owner]])).state;
-    expect(issuesAfterReload(state)).toEqual([]);
+    expect(loadIssuesAfterReopen(state)).toEqual([]);
     expect(citedAt(state, 'O', 2000)).toContain(corner);
     return state;
   }
@@ -601,13 +556,13 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
       vertex.id === asVertexId('p0') ? createVertex(vertex.id, createCoordinate(0, 2)) : vertex,
     );
     const root = project([
-      history('P', [
+      hist('P', [
         { year: 1000, features: [P.feature], vertices: P.vertices },
         { year: 1400, features: [renamed], vertices: P.vertices },
         { year: 3000, features: [renamed], vertices: moved },
       ]),
     ]);
-    expect(issuesAfterReload(root)).toEqual([]);
+    expect(loadIssuesAfterReopen(root)).toEqual([]);
     const state = addWest(splitSouth(root), 'P');
     const pCorner = cornerAt(state, 'P', 3000, 0, 2);
     expect(pCorner).toBeDefined();
@@ -621,15 +576,15 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
       ['n2', -4, -4],
     ]);
     const renamed = { ...N.feature, attributes: createBasicAttributes('改名後の N', 0, 9999) };
-    const p = history('P', [{ year: 1000, features: [P.feature], vertices: P.vertices }]);
+    const p = hist('P', [{ year: 1000, features: [P.feature], vertices: P.vertices }]);
     const root = project([
       { ...p, series: { entries: [createAnchorEntry(p.series.entries[0]!.anchor, timePointYear(1000), timePointYear(2500))] } },
-      history('N', [
+      hist('N', [
         { year: 1000, features: [N.feature], vertices: N.vertices },
         { year: 3500, features: [renamed], vertices: N.vertices },
       ]),
     ]);
-    expect(issuesAfterReload(root)).toEqual([]);
+    expect(loadIssuesAfterReopen(root)).toEqual([]);
     const state = addWest(splitSouth(root), 'N');
     expect(citedAt(state, 'P', 2500)).toEqual([]);
     for (const year of [2500, 3600]) {
@@ -646,10 +601,10 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
     // 甲（K）: P の西の三角。角 k1 (-1,-1) を 1500 年に P の角 p0 (0,0) へ吸着する。
     const Kw = face('K', [['k1', -1, -1], ['ka', -10, -5], ['kb', -10, 5]]);
     const root = project([
-      history('P', [{ year: 1000, features: [P.feature], vertices: P.vertices }]),
-      history('K', [{ year: 1000, features: [Kw.feature], vertices: Kw.vertices }]),
+      hist('P', [{ year: 1000, features: [P.feature], vertices: P.vertices }]),
+      hist('K', [{ year: 1000, features: [Kw.feature], vertices: Kw.vertices }]),
     ]);
-    expect(issuesAfterReload(root)).toEqual([]);
+    expect(loadIssuesAfterReopen(root)).toEqual([]);
     const snapToP = (r: DomainRoot): DomainRoot => {
       const snapshot: FeatureSnapshot = {
         feature: Kw.feature,
@@ -681,7 +636,7 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
     const first = splitSouth(snapToP(addO(root)));
     // 最後に追加した場合: 1500 年に吸着 → 1200 年に分割 → 乙を足す。
     const last = addO(splitSouth(snapToP(root)));
-    expect(issuesAfterReload(last)).toEqual([]);
+    expect(loadIssuesAfterReopen(last)).toEqual([]);
     const kCorner = cornerAt(last, 'K', 1500, 0, 0);
     expect(kCorner).toBeDefined();
     expect(cornerAt(first, 'O', 1500, 0, 0)).toBe(cornerAt(first, 'K', 1500, 0, 0));
@@ -699,14 +654,14 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
     const N = face('N', [['p0', 0, 0], ['n1', -4, 0], ['n2', -4, -4]]);
     const renamedN = { ...N.feature, attributes: createBasicAttributes('改名後の N', 0, 9999) };
     const root = project([
-      history('P', [{ year: 1000, features: [P.feature], vertices: P.vertices }]),
-      history('E', [{ year: 1000, features: [E.feature], vertices: E.vertices }]),
-      history('N', [
+      hist('P', [{ year: 1000, features: [P.feature], vertices: P.vertices }]),
+      hist('E', [{ year: 1000, features: [E.feature], vertices: E.vertices }]),
+      hist('N', [
         { year: 1000, features: [N.feature], vertices: N.vertices },
         { year: 1300, features: [renamedN], vertices: N.vertices },
       ]),
     ]);
-    expect(issuesAfterReload(root)).toEqual([]);
+    expect(loadIssuesAfterReopen(root)).toEqual([]);
     const snapP = (r: DomainRoot): DomainRoot => {
       const snapshot: FeatureSnapshot = {
         feature: P.feature,
@@ -738,7 +693,7 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
     for (const owner of ['P', 'N']) expect(cornerAt(split, owner, 1300, 0, 0)).toBe('p0@0,0');
     expect(split.snapMarks).toEqual([{ at: timePointYear(1500), from: asVertexId('p0'), to: asVertexId('e') }]);
     const last = addO(split);
-    expect(issuesAfterReload(last)).toEqual([]);
+    expect(loadIssuesAfterReopen(last)).toEqual([]);
     expect(cornerAt(last, 'P', 1500, -1, 1)).toBe('e@-1,1');
     expect(citedAt(last, 'O', 1500)).toContain('e@-1,1');
   });
@@ -780,7 +735,7 @@ describe('B4 progress live binding: same domain decisions with cooperative steps
       expect(result?.status).toBe(PROCESS_STATUS.Committed);
       if (result?.status !== PROCESS_STATUS.Committed) throw new Error('no result');
       expect(projectsEqual(result.state, expected.state)).toBe(true);
-      expect(issuesAfterReload(result.state)).toEqual([]);
+      expect(loadIssuesAfterReopen(result.state)).toEqual([]);
       expect(stages.some(p => p.stage === 'detect' && p.slice?.total === 2)).toBe(true);
       expect(stages.some(p => p.stage === 'trim')).toBe(true);
       expect(stages.some(p => p.stage === 'final-check')).toBe(true);

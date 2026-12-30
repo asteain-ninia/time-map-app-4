@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MENU_ITEM_KIND, MENU_ITEM_LABEL } from '../domain/context-menu/items';
 import { history, leafTile } from '../domain/deletion/fixtures';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, openLedgerRowMenu } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 
 vi.mock('./state/store', async (load) =>
@@ -33,10 +33,7 @@ async function mountThree(): Promise<AppBench> {
 }
 
 async function openMenuOn(app: AppBench, id: string): Promise<HTMLButtonElement> {
-  act(() => {
-    fireEvent.contextMenu(screen.getByTestId(`ledger-row-${id}`));
-  });
-  await app.flush();
+  await openLedgerRowMenu(app, id);
   const label = MENU_ITEM_LABEL[MENU_ITEM_KIND.Merge];
   const item = screen.getAllByTestId('context-menu-item').find((el) => el.textContent === label);
   if (item === undefined) throw new Error('結合の項目が無い');

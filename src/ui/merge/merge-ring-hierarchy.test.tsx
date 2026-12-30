@@ -12,7 +12,7 @@ import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { createLeafFeature, type Feature } from '../../domain/feature';
-import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
+import { asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import { MERGE_STATUS, toMergeEditProposal, type MergeProposal } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/index';
@@ -21,20 +21,12 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 
 import { createLiveMergeBinding } from '../consistency-binding';
+import { mergeIdPorts } from '../fixtures-commit';
 import { project } from '../fixtures-project';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const Y = timePointYear;
-
-function idPorts(): ShapeToolIdPorts {
-  let n = 0;
-  return {
-    nextFeatureId: () => asFeatureId(`RES${String((n += 1))}`),
-    nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
-    nextRingId: () => asRingId(`mr-${String((n += 1))}`),
-  };
-}
 
 function hist(id: string, features: readonly Feature[], vertices: readonly Vertex[]): FeatureHistory {
   return {
@@ -69,7 +61,7 @@ function proposalOf(root: DomainProject, ids: ShapeToolIdPorts): MergeProposal {
 describe('B85: 結合の確定の穴・飛び地／形の関門', () => {
   it('通常の結合は確定する', () => {
     const root = world();
-    const ids = idPorts();
+    const ids = mergeIdPorts();
     const outcome = createLiveMergeBinding({
       getRoot: () => root,
       nextVertexId: ids.nextVertexId,
@@ -80,7 +72,7 @@ describe('B85: 結合の確定の穴・飛び地／形の関門', () => {
 
   it('結果地物の穴が外周からはみ出す形は確定せず、理由を言う', () => {
     const root = world();
-    const ids = idPorts();
+    const ids = mergeIdPorts();
     const proposal = proposalOf(root, ids);
     const result = proposal.nextFeatures.find((f) => f.id === proposal.resultFeatureId);
     if (result?.kind !== 'leaf') throw new Error('結果地物が末端でない');

@@ -19,10 +19,9 @@ import {
 } from '../domain/consistency/index';
 import { buildSnapshot } from '../domain/editing/edit-flow';
 import { moveVertexSet, planAggregateMove } from '../domain/editing/move';
-import { createAggregateFeature, createLeafFeature, referencedVertexIds, type Feature } from '../domain/feature';
+import { createAggregateFeature, createLeafFeature, referencedVertexIds } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
-import type { FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -32,6 +31,7 @@ import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { formatConflictTime } from './conflict/model';
 import { project } from './fixtures-project';
+import { hist } from './fixtures-records';
 import { featuresAt, verticesAt } from './live-lookup';
 import { applyToEnd } from '../test-support/apply-to-end';
 
@@ -54,29 +54,6 @@ const leaf = (id: string, parent?: string, name = id, p = id.toLowerCase()) =>
     createShape([createTerritoryRing(asRingId(`r-${id}`), [0, 1, 2, 3].map((i) => asVertexId(`${p}${String(i)}`)))]),
     parent === undefined ? {} : { parentId: asFeatureId(parent) },
   );
-const history = (
-  owner: string,
-  entries: ReadonlyArray<{
-    readonly year: number;
-    readonly end?: number;
-    readonly features: readonly Feature[];
-    readonly vertices: readonly Vertex[];
-  }>,
-): FeatureHistory => ({
-  featureId: asFeatureId(owner),
-  series: {
-    entries: entries.map((e) =>
-      createAnchorEntry(
-        createAnchor(asAnchorId(`a-${owner}-${String(e.year)}`), {
-          features: e.features,
-          vertices: createVertexStore(e.vertices),
-        }),
-        timePointYear(e.year),
-        e.end === undefined ? null : timePointYear(e.end),
-      ),
-    ),
-  },
-});
 
 function bindingOf(root: DomainRoot) {
   let n = 0;
@@ -140,8 +117,8 @@ const overlapsOnLoad = (root: DomainRoot) =>
 /** A は 1000 年から、X は 1500 年から、A の東 10 度に居る。全部の年で重ならない。 */
 function laterNeighbour(): DomainRoot {
   return project([
-    history('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
-    history('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 10) }]),
+    hist('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
+    hist('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 10) }]),
   ]);
 }
 
@@ -159,9 +136,9 @@ describe('後の年にだけ生じる重なり', () => {
   it('集約地物の移動でも同じ', () => {
     const country = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), COLOR);
     const root = project([
-      history('G', [{ year: 1000, features: [country], vertices: [] }]),
-      history('A', [{ year: 1000, features: [leaf('A', 'G')], vertices: square('a', 0) }]),
-      history('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 10) }]),
+      hist('G', [{ year: 1000, features: [country], vertices: [] }]),
+      hist('A', [{ year: 1000, features: [leaf('A', 'G')], vertices: square('a', 0) }]),
+      hist('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 10) }]),
     ]);
     const result = paused(bindingOf(root).startProcess(moveAggregate(root, 'G', 10)));
     expect(result.conflicts[0]!.time).toEqual(since(1500));
@@ -193,11 +170,11 @@ describe('後の年にだけ生じる重なり', () => {
   it('引き継ぎが届く後の錨も、同じ解決で全部削る（1 回の適用で収まる）', () => {
     const later = [1600, 1700, 1800, 1900, 2000, 2100, 2200, 2300, 2400, 2500];
     const root = project([
-      history('A', [
+      hist('A', [
         { year: 1000, features: [leaf('A')], vertices: square('a', 0) },
         ...later.map((year) => ({ year, features: [leaf('A')], vertices: square('a', 0) })),
       ]),
-      history('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 10) }]),
+      hist('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 10) }]),
     ]);
     const result = resolveKeeping(root, moveFace(root, 'A', 8), asFeatureId('X'), asFeatureId('A'));
     expect(result.status).toBe(PROCESS_STATUS.Committed);
@@ -208,9 +185,9 @@ describe('後の年にだけ生じる重なり', () => {
 
   it('押した年と後の年の両方で重なる組は 1 件で、終わりを言わない。削った形が続く年に錨を増やさない', () => {
     const root = project([
-      history('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
+      hist('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
       // Y は 1500 年に改名しただけ（形は同じ）。
-      history('Y', [
+      hist('Y', [
         { year: 1000, features: [leaf('Y')], vertices: square('y', 10) },
         { year: 1500, features: [leaf('Y', undefined, 'Y2', 'y')], vertices: square('y', 10) },
       ]),
@@ -227,10 +204,10 @@ describe('後の年にだけ生じる重なり', () => {
 
   it('関係の無い地物の切れ目では組を調べ直さず、重なりは続いていると言う。解決は押した年の 1 回', () => {
     const root = project([
-      history('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
-      history('Y', [{ year: 1000, features: [leaf('Y')], vertices: square('y', 10) }]),
+      hist('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
+      hist('Y', [{ year: 1000, features: [leaf('Y')], vertices: square('y', 10) }]),
       // 遠くの Z が 1500 年に改名しただけ。
-      history('Z', [
+      hist('Z', [
         { year: 1000, features: [leaf('Z')], vertices: square('z', 100) },
         { year: 1500, features: [leaf('Z', undefined, 'Z2', 'z')], vertices: square('z', 100) },
       ]),
@@ -243,10 +220,10 @@ describe('後の年にだけ生じる重なり', () => {
 
   it('遠くの面の切れ目を飛ばしても、その後に近くへ現れる面を見逃さない。遠くの切れ目を重なりの終わりと言わない', () => {
     const root = project([
-      history('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
-      history('Z', [{ year: 1200, features: [leaf('Z')], vertices: square('z', 100) }]),
-      history('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 10) }]),
-      history('W', [{ year: 1800, features: [leaf('W')], vertices: square('w', -100) }]),
+      hist('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
+      hist('Z', [{ year: 1200, features: [leaf('Z')], vertices: square('z', 100) }]),
+      hist('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 10) }]),
+      hist('W', [{ year: 1800, features: [leaf('W')], vertices: square('w', -100) }]),
     ]);
     const first = paused(bindingOf(root).startProcess(moveFace(root, 'A', 8)));
     expect(first.conflicts).toHaveLength(1);
@@ -256,8 +233,8 @@ describe('後の年にだけ生じる重なり', () => {
 
   it('世界の継ぎ目の向こうに後の年に現れる面も見逃さない', () => {
     const root = project([
-      history('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', -170) }]),
-      history('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 174) }]),
+      hist('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', -170) }]),
+      hist('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 174) }]),
     ]);
     const result = paused(bindingOf(root).startProcess(moveFace(root, 'A', -13)));
     expect(result.conflicts[0]!.time).toEqual(since(1500));
@@ -265,9 +242,9 @@ describe('後の年にだけ生じる重なり', () => {
 
   it('形の変わった面の子が後の年に現れたら、遠くても切れ目を飛ばさない', () => {
     const root = project([
-      history('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
-      history('C', [{ year: 1500, features: [leaf('C', 'A')], vertices: square('c', 100) }]),
-      history('X', [{ year: 1000, features: [leaf('X')], vertices: square('x', 10) }]),
+      hist('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
+      hist('C', [{ year: 1500, features: [leaf('C', 'A')], vertices: square('c', 100) }]),
+      hist('X', [{ year: 1000, features: [leaf('X')], vertices: square('x', 10) }]),
     ]);
     // 1500 年から A は親になり末端でなくなるので、A と X の重なりは 1500 年になるまで。
     const first = paused(bindingOf(root).startProcess(moveFace(root, 'A', 8)));
@@ -287,7 +264,7 @@ describe('後の年にだけ生じる重なり', () => {
       );
     const a = named('A', ['a0', 's', 'u']);
     const root = project([
-      history('A', [
+      hist('A', [
         { year: 1000, features: [a], vertices: [body('a0', 0, 0), body('s', 5, 0), body('u', 0, 5)] },
         {
           year: 1300,
@@ -295,21 +272,21 @@ describe('後の年にだけ生じる重なり', () => {
           vertices: [body('f0', 100, 0), body('f1', 105, 0), body('f2', 100, 5)],
         },
       ]),
-      history('K', [
+      hist('K', [
         {
           year: 1000,
           features: [named('K', ['u', 'k1', 'k2'])],
           vertices: [body('u', 0, 5), body('k1', -5, 5), body('k2', -5, 10)],
         },
       ]),
-      history('N', [
+      hist('N', [
         {
           year: 1500,
           features: [named('N', ['s', 'n1', 'n2'])],
           vertices: [body('s', 5, 0), body('n1', 5, -5), body('n2', 0, -5)],
         },
       ]),
-      history('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 8, -5) }]),
+      hist('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 8, -5) }]),
     ]);
     const proposal = createEditProposal(
       a.id,
@@ -326,12 +303,12 @@ describe('後の年にだけ生じる重なり', () => {
 
   it('引き継ぎが止まった年から先（その年に本当に動いた記録）は重なりと言わない', () => {
     const root = project([
-      history('A', [
+      hist('A', [
         { year: 1000, features: [leaf('A')], vertices: square('a', 0) },
         // 1400 年に別の場所へ動かしてある。全部の頂点がここで止まる。
         { year: 1400, features: [leaf('A')], vertices: square('a', -30) },
       ]),
-      history('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 10) }]),
+      hist('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 10) }]),
     ]);
     const result = bindingOf(root).startProcess(moveFace(root, 'A', 10));
     expect(result.status).toBe(PROCESS_STATUS.Committed);
@@ -339,8 +316,8 @@ describe('後の年にだけ生じる重なり', () => {
 
   it('前からある後の年の重なりで止めない。同じ相手へ増えたら止める', () => {
     const root = project([
-      history('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
-      history('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 4) }]),
+      hist('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
+      hist('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 4) }]),
     ]);
     expect(overlapsOnLoad(root)).not.toEqual([]);
     expect(bindingOf(root).startProcess(moveFace(root, 'A', -1)).status).toBe(PROCESS_STATUS.Committed);
@@ -349,7 +326,7 @@ describe('後の年にだけ生じる重なり', () => {
 
   it('相手が居ない年へ動かすだけなら板を出さない（相手が後の年に居なくなる）', () => {
     const root = project([
-      history('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
+      hist('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]),
       // X は 900 年から 950 年まで（A の動く先に居るが、押した年より前に終わっている）。
       {
         featureId: asFeatureId('X'),
@@ -370,13 +347,13 @@ describe('後の年にだけ生じる重なり', () => {
 });
 
 describe('重なりの期間（記録は切れ目ごとに正しく、板の文が実態を言う）', () => {
-  const movedA = () => history('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]);
+  const movedA = () => hist('A', [{ year: 1000, features: [leaf('A')], vertices: square('a', 0) }]);
   const conflictOf = (root: DomainRoot) => paused(bindingOf(root).startProcess(moveFace(root, 'A', 8))).conflicts;
 
   it('相手が居ない期間を挟むと、期間を分けて言う。解決は両方の期間に効く', () => {
     const root = project([
       movedA(),
-      history('X', [
+      hist('X', [
         { year: 1000, end: 1200, features: [leaf('X')], vertices: square('x', 10) },
         { year: 1500, features: [leaf('X')], vertices: square('x', 10) },
       ]),
@@ -393,8 +370,8 @@ describe('重なりの期間（記録は切れ目ごとに正しく、板の文�
   it('相手に遠くの子が来て末端でなくなると、その年に重なりは終わる', () => {
     const root = project([
       movedA(),
-      history('X', [{ year: 1000, features: [leaf('X')], vertices: square('x', 10) }]),
-      history('K', [{ year: 1500, features: [leaf('K', 'X')], vertices: square('k', 120) }]),
+      hist('X', [{ year: 1000, features: [leaf('X')], vertices: square('x', 10) }]),
+      hist('K', [{ year: 1500, features: [leaf('K', 'X')], vertices: square('k', 120) }]),
     ]);
     const [conflict] = conflictOf(root);
     expect(conflict!.time).toEqual(spansOf([1000, 1500]));
@@ -405,8 +382,8 @@ describe('重なりの期間（記録は切れ目ごとに正しく、板の文�
   it('相手の遠くの子が去って末端に戻ると、その年からの重なりを見逃さない', () => {
     const root = project([
       movedA(),
-      history('X', [{ year: 1000, features: [leaf('X')], vertices: square('x', 10) }]),
-      history('K', [{ year: 1000, end: 1500, features: [leaf('K', 'X')], vertices: square('k', 120) }]),
+      hist('X', [{ year: 1000, features: [leaf('X')], vertices: square('x', 10) }]),
+      hist('K', [{ year: 1000, end: 1500, features: [leaf('K', 'X')], vertices: square('k', 120) }]),
     ]);
     const [conflict] = conflictOf(root);
     expect(conflict!.id).toBe('A__X');
@@ -417,7 +394,7 @@ describe('重なりの期間（記録は切れ目ごとに正しく、板の文�
   it('相手が同じ形の錨を後の年に持つだけなら、重なりは続いている。その年を終わりと言わない', () => {
     const root = project([
       movedA(),
-      history('X', [
+      hist('X', [
         { year: 1000, features: [leaf('X')], vertices: square('x', 10) },
         { year: 1800, features: [leaf('X')], vertices: square('x', 10) },
       ]),
@@ -430,7 +407,7 @@ describe('重なりの期間（記録は切れ目ごとに正しく、板の文�
   it('相手が後の年に自分の錨で遠くへ移ると、重なりは移るまで。前の切れ目の組を持ち越さない', () => {
     const root = project([
       movedA(),
-      history('X', [
+      hist('X', [
         { year: 1000, features: [leaf('X')], vertices: square('x', 10) },
         { year: 1500, features: [leaf('X')], vertices: square('x', 100) },
       ]),
@@ -442,11 +419,11 @@ describe('重なりの期間（記録は切れ目ごとに正しく、板の文�
 
   it('動かした面が後の年に自分の錨で別の場所へ動いているなら、重なりはその年まで', () => {
     const root = project([
-      history('A', [
+      hist('A', [
         { year: 1000, features: [leaf('A')], vertices: square('a', 0) },
         { year: 1500, features: [leaf('A')], vertices: square('a', -60) },
       ]),
-      history('X', [{ year: 1000, features: [leaf('X')], vertices: square('x', 10) }]),
+      hist('X', [{ year: 1000, features: [leaf('X')], vertices: square('x', 10) }]),
     ]);
     const [conflict] = conflictOf(root);
     expect(conflict!.time).toEqual(spansOf([1000, 1500]));
@@ -455,12 +432,12 @@ describe('重なりの期間（記録は切れ目ごとに正しく、板の文�
   it('編集の効かない期間を飛び越えた先でも、その間の変化を見落とさない', () => {
     // A の 1000 年と 1600 年の錨は同じ頂点で書き換わる。1400 年の錨だけ別の場所へ動いていて、効かない。
     const root = project([
-      history('A', [
+      hist('A', [
         { year: 1000, features: [leaf('A')], vertices: square('a', 0) },
         { year: 1400, features: [leaf('A', undefined, 'A', 'c')], vertices: square('c', -60) },
         { year: 1600, features: [leaf('A')], vertices: square('a', 0) },
       ]),
-      history('X', [
+      hist('X', [
         { year: 1000, features: [leaf('X')], vertices: square('x', 100) },
         // X は効かない期間のあいだに、動かした先へ来る。
         { year: 1500, features: [leaf('X')], vertices: square('x', 10) },
@@ -473,8 +450,8 @@ describe('重なりの期間（記録は切れ目ごとに正しく、板の文�
   it('組ごとに年が違えば、それぞれの期間を言う', () => {
     const root = project([
       movedA(),
-      history('Y', [{ year: 1000, features: [leaf('Y')], vertices: square('y', 10) }]),
-      history('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 10, 3) }]),
+      hist('Y', [{ year: 1000, features: [leaf('Y')], vertices: square('y', 10) }]),
+      hist('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 10, 3) }]),
     ]);
     const conflicts = conflictOf(root);
     expect(conflicts.map((c) => [c.id, c.time])).toEqual([
@@ -489,11 +466,11 @@ describe('全部覆われて存在しなくなった面は、残した側が縮�
   const wide = (east: number): readonly Vertex[] => [body('k0', 0, 0), body('k1', east, 0), body('k2', east, 40), body('k3', 0, 40)];
   const world = (): DomainRoot =>
     project([
-      history('K', [
+      hist('K', [
         { year: 1000, features: [leaf('K')], vertices: wide(40) },
         { year: 1300, features: [leaf('K')], vertices: wide(30) },
       ]),
-      history('Y', [{ year: 1000, features: [leaf('Y')], vertices: square('y', 100, 10, 10) }]),
+      hist('Y', [{ year: 1000, features: [leaf('Y')], vertices: square('y', 100, 10, 10) }]),
     ]);
 
   it('検出は残した側の形が変わる年を切れ目に挙げ、解決はその年から覆われていない所を戻す', () => {

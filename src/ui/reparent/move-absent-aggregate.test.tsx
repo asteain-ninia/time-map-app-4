@@ -15,10 +15,7 @@ import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixtures';
 import { isDirectDomainLeaf } from '../../domain/feature';
 import {
-  PARSE_OUTCOME,
   checkConsistency,
-  manifestToProject,
-  parseManifest,
   projectsEqual,
   serialize,
   type DomainProject,
@@ -30,6 +27,7 @@ import type { DomainRoot } from '../consistency-context';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { buildEmptyProject } from '../file-ops/save-context';
 import { loadedResponse, mountApp } from '../fixtures-app-bench';
+import { reopen } from '../fixtures-records';
 import { latestStore } from '../fixtures-store-capture';
 import { featuresAt } from '../live-lookup';
 import { buildDeleteAnchorIntent } from '../property/index';
@@ -78,17 +76,11 @@ function standing(root: DomainProject, year: number): string[] {
     .sort();
 }
 
-function reopened(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))));
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error('開き直せない');
-  return manifestToProject(parsed.manifest);
-}
-
 /** データ整合性チェックも保存の前の確認も何も言わず、保存して開き直しても同じ。 */
 function expectClean(root: DomainProject): void {
   expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
   expect(checkBeforeSave(root, calendar)).toEqual([]);
-  const again = reopened(root);
+  const again = reopen(root);
   expect(checkConsistency(again, calendar).inconsistencies).toEqual([]);
   expect(projectsEqual(again, root)).toBe(true);
 }

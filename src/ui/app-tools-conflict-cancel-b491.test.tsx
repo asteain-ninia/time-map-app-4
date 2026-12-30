@@ -18,7 +18,7 @@ import { timePointYear } from '../domain/time/time-point';
 import { createVertex } from '../domain/vertex';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, typeInto } from './fixtures-app-bench';
 import { KNIFE_TOOL_TEXT } from './knife/strings';
 import { pressRaw, runScheduled, settleOutsideAct } from './fixtures-raw-input';
 import { latestStore } from './fixtures-store-capture';
@@ -126,11 +126,6 @@ const value = (testId: string): string => (screen.getByTestId(testId) as HTMLInp
 const checked = (testId: string): boolean => (screen.getByTestId(testId) as HTMLInputElement).checked;
 const flow = (testId: string): string | null => screen.queryByTestId(testId)?.getAttribute('data-flow') ?? null;
 
-async function type(app: AppBench, testId: string, text: string): Promise<void> {
-  act(() => { fireEvent.change(screen.getByTestId(testId), { target: { value: text } }); });
-  await app.flush();
-}
-
 interface ToolCase {
   readonly tool: string;
   readonly world: () => DomainProject;
@@ -157,8 +152,8 @@ interface ToolCase {
 
 const PROPERTIES = {
   fill: async (app: AppBench) => {
-    await type(app, 'add-name', '新しい片');
-    await type(app, 'add-kind-label', '州');
+    await typeInto(app, 'add-name', '新しい片');
+    await typeInto(app, 'add-kind-label', '州');
   },
   commit: 'add-save',
   entered: () => ({ name: value('add-name'), kind: value('add-kind-label') }),
@@ -231,9 +226,9 @@ const TOOLS: Record<'分割' | '穴あけ' | '結合' | '所属変更', ToolCase
     open: (app) => app.click('merge-confirm'),
     fill: async (app) => {
       await app.click('merge-parent-create');
-      await type(app, 'merge-parent-create-name', '連合');
+      await typeInto(app, 'merge-parent-create-name', '連合');
       await app.click('merge-property-new');
-      await type(app, 'merge-property-new-name', '合わせた国');
+      await typeInto(app, 'merge-property-new-name', '合わせた国');
     },
     commit: 'merge-options-confirm',
     entered: () => ({
@@ -266,7 +261,7 @@ const TOOLS: Record<'分割' | '穴あけ' | '結合' | '所属変更', ToolCase
       await app.tap('reparent-input-layer', 5, 5);
     },
     open: (app) => app.click('reparent-confirm'),
-    fill: (app) => type(app, 'reparent-direct-domain-name', '残りの土地'),
+    fill: (app) => typeInto(app, 'reparent-direct-domain-name', '残りの土地'),
     commit: 'reparent-options-confirm',
     entered: () => ({ existing: checked('reparent-parent-existing'), rest: app0('reparent-direct-domain-name') }),
     filled: { existing: true, rest: '残りの土地' },
@@ -581,8 +576,8 @@ describe('B491: 道具ごとの戻り方', () => {
     await c.draw(app);
     await c.open(app);
     await app.click('merge-parent-existing');
-    await type(app, 'merge-parent-existing-pick', 'far');
-    await type(app, 'merge-property-inherit-pick', 'b');
+    await typeInto(app, 'merge-parent-existing-pick', 'far');
+    await typeInto(app, 'merge-property-inherit-pick', 'b');
     await commit(app, c);
     await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
     await app.click('conflict-cancel');
@@ -640,8 +635,8 @@ describe('B491: 道具ごとの戻り方', () => {
     await app.click('tool-edit.reparent');
     await app.tap('reparent-input-layer', -5, 5);
     await app.click('reparent-create-parent');
-    await type(app, 'reparent-parent-create-name', '辺境');
-    await type(app, 'reparent-parent-create-kind', '総督府');
+    await typeInto(app, 'reparent-parent-create-name', '辺境');
+    await typeInto(app, 'reparent-parent-create-kind', '総督府');
     await app.click('reparent-create-terminal-under');
     await app.click('reparent-create-terminal-pick-item-p');
     await commit(app, c);
