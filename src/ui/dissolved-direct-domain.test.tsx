@@ -15,6 +15,7 @@ import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregate
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../domain/affiliation/decision';
 import { CARRY_DESTINATION, planParentCarry } from '../domain/affiliation/parent-carry';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
+import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import { createBasicAttributes, createColorInfo, withName } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type EditProposal, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
@@ -42,7 +43,7 @@ import { defaultDirectDomainName } from '../domain/promotion/direct-domain';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 import { addEnclave } from '../domain/ring-edit';
-import { createVertex, getVertex } from '../domain/vertex';
+import { createVertex, createVertexStore, getVertex } from '../domain/vertex';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import {
@@ -66,6 +67,7 @@ import { ringEditNotInNewerText } from './ring-edit/newer-anchors';
 import { createOwnerSelectionCorrespondence } from './selection-boundaries';
 import { createMergeBootstrap, createReparentBootstrap } from './tool-bootstraps';
 import { buildVertexDeletePlan, reappearsAfterSliceDelete } from './vertex-delete';
+import { vertexDivergencesIntroduced } from './vertex-divergence-gate';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { APP_STRINGS } from './shell/strings';
 import { formatTimePoint } from './timeline/time-display';
@@ -2377,7 +2379,24 @@ describe('B252・B259　直轄領だけになった国', () => {
     quiet(drilled);
   });
 
-  it('州の無い国の重なりは、国の名前と形と色で見せる。州が後の年に戻っても 1 件のまま解ける', () => {
+  it('共有頂点の食い違いは、画面に出ない直轄領でなく国の名前で断る', () => {
+    const before = ended(make());
+    const after = { ...before, histories: before.histories.map(h => h.featureId !== F('D') ? h : { ...h, series: { entries: h.series.entries.map(e => ({
+      ...e, anchor: createAnchor(e.anchor.id, createAnchorSnapshot(e.anchor.snapshot.features,
+        createVertexStore([...e.anchor.snapshot.vertices.byId.values()].map(v => v.id === asVertexId('d1') ? createVertex(v.id, createCoordinate(21, 0)) : v)))),
+    })) } }) };
+    const [found] = vertexDivergencesIntroduced(before, after, Y(1300), F('P'));
+    expect(found).toMatchObject({ featureName: 'Pの名', partName: null, otherName: 'Wの名' });
+  });
+
+  it('頂点の移動を、直轄領だけの改名の錨へ引き継ぐことを数える', () => {
+    const before = ended(edit(make(), 'D', 1500, rename));
+    const proposal = createEditProposal(F('P'), Y(1300), { feature: leafAt(before, 'P', 1300), vertices: verts([['q', 9, 0]]) });
+    const after = committed(before, createLiveEditBinding(accessOf(before)).startProcess(proposal));
+    expect(resolvedVertexCarryForward(before, after, proposal)).toEqual({ from: Y(1300), to: Y(1500), anchorCount: 1 });
+  });
+
+  it('州の無い国の重なりは、国の名前と色で見せる。州が後の年に戻っても 1 件のまま解ける', () => {
     const before = reparent(ended(make()), 1500, ['W'], parentExisting(F('P')));
     const proposal = createEditProposal(F('X'), Y(1300), {
       feature: leafOf('X', ['x0', 'x1', 'x2', 'x3']),

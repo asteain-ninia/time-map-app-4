@@ -216,6 +216,19 @@ describe('［一周の輪郭に変換］', () => {
   });
 });
 
+it('直轄領だけが残った国の輪郭も、一周の輪郭に変換できる', async () => {
+  const domain = leafOf('D', FRAME.map(([id]) => id), { parent: 'A', directDomain: true });
+  const app = await open(project([
+    hist('A', [{ year: 1000, features: [aggOf('A')], vertices: [] }]),
+    hist('D', [{ year: 1000, features: [domain], vertices: verts(FRAME) }]),
+  ]));
+  expect(app.text('outline-value')).toBe(OUTLINE_STRINGS.mapFrame);
+  await app.click('outline-convert');
+  expect(ringsAt(domainOf(app), 1000)).toEqual([expect.objectContaining({ circlingSide: POLE_SIDE.South })]);
+  expect(app.text('outline-value')).toBe(ADD_STRINGS.circlingState(POLE_SIDE.South));
+  expectClean(domainOf(app));
+});
+
 describe('［反対側にする］', () => {
   it('土地の側を入れ替え、元に戻せる', async () => {
     const app = await open(cap());

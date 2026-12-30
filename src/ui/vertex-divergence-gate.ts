@@ -27,7 +27,7 @@ import type { TimePoint } from '../domain/time/time-point';
 import { getVertex, type Vertex } from '../domain/vertex';
 import type { TimeInterval } from '../domain/affiliation/series-intervals';
 import { type DomainRoot, calendar } from './consistency-context';
-import { featureByIdAt, existingFeaturesAt, liveExistenceIndex } from './live-lookup';
+import { displayedFeatureAt, existingFeaturesAt, featureByIdAt, liveExistenceIndex } from './live-lookup';
 
 /**
  * 確定が作った、共有頂点の座標の食い違い（確定で断る理由）。存続期間の編集（B131）と、
@@ -269,8 +269,9 @@ export function vertexDivergencesIntroduced(
         existingCommittedOwners ??= existingOwnersOf(committed);
         for (const id of ids) {
           if (divergesAt(relevant.committed, at, id, existingCommittedOwners)) continue;
-          const part = citingFeature(mine, id);
-          const peerFeature = citingFeature(other, id);
+          const shown = (f: Feature | undefined): Feature | undefined => f && (displayedFeatureAt(result, at, f.id) ?? f);
+          const part = shown(citingFeature(mine, id));
+          const peerFeature = shown(citingFeature(other, id));
           const subject = featureByIdAt(result, at, subjectId);
           // 名前の無い地物は空でなく id で呼ぶ（仮決定 74。その年に居る地物の呼び方）。
           const subjectName =
