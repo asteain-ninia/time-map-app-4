@@ -13,10 +13,10 @@ import { timePointYear } from '../time/time-point';
 import { RING_ADD_MODE } from './auto-mode';
 import { RING_COMMAND_STATUS, addRing, deleteTerritoryRing, RING_DELETE_OUTCOME } from './commands';
 import {
-  confirmRingEdit,
   snapshotForDeletedFeature,
   snapshotForLeaf,
 } from './confirm';
+import { confirmRingEdit } from '../../test-support/confirm-release';
 import { coord, idPorts, rid, squareLeaf } from './fixtures';
 
 // 検査用の小さな状態。いまの写しだけを持つ。
@@ -54,7 +54,6 @@ describe('confirmRingEdit — drives the single pipeline (FR-61)', () => {
       anchorTime,
       current: { snapshot: null },
       ports: passThroughPorts(),
-      changed: true,
     });
 
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Processed);
@@ -62,18 +61,6 @@ describe('confirmRingEdit — drives the single pipeline (FR-61)', () => {
     // FR-57: the proposal carries the current timeline time as the anchor.
     expect(outcome.proposal.anchorTime).toEqual(anchorTime);
     expect(outcome.result.status).toBe(PROCESS_STATUS.Committed);
-  });
-
-  it('a no-op confirm (changed:false) records NO history (教訓 5.24)', () => {
-    const { feature } = squareLeaf();
-    const outcome = confirmRingEdit<TestState>({
-      snapshot: snapshotForLeaf(feature, []),
-      anchorTime: timePointYear(1500),
-      current: { snapshot: null },
-      ports: passThroughPorts(),
-      changed: false,
-    });
-    expect(outcome.kind).toBe(RELEASE_OUTCOME.NoOp);
   });
 
   it('a territory-delete that empties the leaf confirms an indivisible deletion', () => {
@@ -86,7 +73,6 @@ describe('confirmRingEdit — drives the single pipeline (FR-61)', () => {
       anchorTime: timePointYear(1500),
       current: { snapshot: null },
       ports: passThroughPorts(),
-      changed: true,
     });
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Processed);
     if (outcome.kind !== RELEASE_OUTCOME.Processed) return;

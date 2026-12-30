@@ -3,7 +3,7 @@
 //
 // This fixes the contract the review flagged as missing: a real edit-mode pointer
 // gesture, routed by the PointerDispatcher through the EditSessionPort adapter,
-// MUST actually run U24's completion trigger (confirmRelease → U13). We assert the
+// MUST actually run U24's completion trigger (prepareRelease → U13). We assert the
 // U13 pipeline ran (time check + spatial detect + one command) — i.e. the confirm
 // is reached from the UI, not only from the domain.
 
@@ -154,7 +154,7 @@ function ptr(
   return { pointerId, x, y, button, modifiers };
 }
 
-describe('edit-mode vertex drag drives U24 confirmRelease from the UI (受け入れ基準9 / 教訓5.7)', () => {
+describe('edit-mode vertex drag drives U24 prepareRelease from the UI (受け入れ基準9 / 教訓5.7)', () => {
   it('press→move→release on a VERTEX hit actually runs the U13 confirm pipeline', () => {
     const { dispatcher, log, outcomes } = setup(vertexHit(asFeatureId('L'), asVertexId('v0')));
     dispatcher.pointerDown(ptr(1, 10, 10));
@@ -188,7 +188,7 @@ describe('edit-mode vertex drag drives U24 confirmRelease from the UI (受け入
   // 受け入れ基準9 / 教訓5.24 / 5.30 — the BLOCKER regression: a 1–3px sub-threshold
   // press jitters below DRAG_THRESHOLD_PX (4), so the dispatcher / U22 treat it as a
   // CLICK. After quantization that 1–3px maps to a NON-zero world delta, so the old
-  // isNoOp()/confirmRelease() world-equality guard would have committed a ghost edit
+  // isNoOp()/prepareRelease() world-equality guard would have committed a ghost edit
   // and pushed an undo. Honouring wasDrag in release makes U24 agree with the single
   // threshold: a sub-threshold press is a click → NO confirm, NO U13, NO undo.
   it.each([1, 2, 3])(
@@ -262,7 +262,7 @@ describe('edit-mode vertex drag drives U24 confirmRelease from the UI (受け入
 });
 
 // 受け入れ基準2 / FR-88 — a whole-feature MOVE from a feature-body hit also reaches
-// confirmRelease from the UI (the second tool the hit contract can express).
+// prepareRelease from the UI (the second tool the hit contract can express).
 describe('edit-mode feature-body drag drives a whole-feature move (受け入れ基準2 / FR-88)', () => {
   it('press→move→release on the ACTIVE feature body runs the U13 confirm pipeline', () => {
     const { dispatcher, log, outcomes } = setup(featureBodyHit(asFeatureId('L')), {
@@ -533,7 +533,7 @@ describe('edit-mode drag runs the slide/snap light path through update() (受け
 
 // FR-87 — an active-feature EDGE-handle hit begins an EDIT_TOOL.EdgeAdd drag: the adapter
 // reserves a new vertex id (injected minter, the SAME series add / knife use) and drives
-// the SAME confirmRelease pipeline vertex-move / feature-move reach from the UI.
+// the SAME prepareRelease pipeline vertex-move / feature-move reach from the UI.
 describe('edit-mode edge-handle drag drives an EdgeAdd session (FR-87)', () => {
   const EDGE = edgeHit(asFeatureId('L'), asVertexId('v0'), asVertexId('v1'));
 

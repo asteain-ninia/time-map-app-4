@@ -61,7 +61,6 @@ import {
   RING_EDIT_FLOW,
   RING_EDIT_SUBMODE,
   useRingEditTool,
-  type ResolveCurrent,
   type StartRingEditProcess,
 } from './useRingEditTool';
 
@@ -92,7 +91,6 @@ export interface RingEditToolControllerProps<S> {
   readonly resolveStore: ResolveVertexStore;
   /** 確定する年（今の年）。 */
   readonly anchorTime: ResolveAnchorTime;
-  readonly current: ResolveCurrent<S>;
   /** 画面の座標を、地図の座標にする。 */
   readonly screenToWorld: ScreenToWorld;
   /** その点にある末端の地物の id。 */
@@ -191,7 +189,6 @@ export function RingEditToolController<S>(
     resolveFeature,
     resolveStore,
     anchorTime,
-    current,
     screenToWorld,
     featureAtPoint,
     onConflicts,
@@ -222,7 +219,6 @@ export function RingEditToolController<S>(
     resolveFeature,
     resolveStore,
     anchorTime,
-    current,
     ids,
     gridSpacing,
     resolveProximity: props.resolveProximity,

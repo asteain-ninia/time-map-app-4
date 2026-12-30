@@ -57,5 +57,5 @@ export { type DraftEdge, type RingDraftBreak, addDraftedRing, ringDraftBreak } f
 export {
   snapshotForLeaf,
   snapshotForDeletedFeature,
-  confirmRingEdit,
+  prepareRingEdit,
 } from './confirm';

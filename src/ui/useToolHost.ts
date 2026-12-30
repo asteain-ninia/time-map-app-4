@@ -27,6 +27,7 @@ import { APP_STRINGS } from './shell/strings';
 import type { SplitEditProposal } from '../domain/knife/index';
 import type { MergeProposal } from '../domain/merge/index';
 import type { AffiliationSnapshot } from '../domain/editing/apply-affiliation-proposal';
+import type { StartEditProcess } from './EditProcessHost';
 import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './reparent/useReparentTool';
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
 import type { DrillEditProposal } from '../domain/drill/index';
@@ -75,6 +76,8 @@ export interface ToolHostDeps {
   readonly announceAfterResult: (text: string) => void;
   /** いま描いているカメラと画面の大きさ。地図が無ければ null。 */
   readonly readCamera: () => { readonly camera: Camera; readonly viewport: Viewport } | null;
+  /** 長い確定の計算を、画面に譲りながら進める口。 */
+  readonly startEditProcess: StartEditProcess;
 }
 
 export interface ToolHost {
@@ -109,6 +112,7 @@ export function useToolHost({
   announceResult,
   announceAfterResult,
   readCamera,
+  startEditProcess,
 }: ToolHostDeps): ToolHost {
   // 表示の条件で隠れていない地物か。深さ 0 で上位領域にまとめて描いている末端地物は、
   // 隠れていないとする。カメラを合わせる側（`useFocusCamera`）も使う。
@@ -177,8 +181,9 @@ export function useToolHost({
         () => store.getState().currentTime,
         sharedMint,
         isToolTargetDrawn,
+        startEditProcess,
       ),
-    [store, sharedMint, isToolTargetDrawn],
+    [store, sharedMint, isToolTargetDrawn, startEditProcess],
   );
 
   const drillBootstrap = useMemo(

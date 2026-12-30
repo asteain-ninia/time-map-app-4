@@ -2,7 +2,7 @@
 // 通知が出ないのに確定できない形は、FR-25 の制約とは別の理由（輪郭の自己交差など）で拒否される形だけである。
 
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
@@ -23,6 +23,7 @@ import {
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
 import { F, hist, leafOf, project, verts, Y } from '../fixtures-vanish-shape';
 import { RING_BREAK_PHRASE_TEXT } from '../strings';
+import { startAtOnce } from '../../test-support/start-at-once';
 import { createRingEditBootstrap } from '../tool-bootstraps';
 
 /** 幅 12 の外周に、幅 5 の穴と、その中の幅 2 の飛び地がある国 A。 */
@@ -41,14 +42,14 @@ const root = project([hist('A', [{
 
 describe('描いている途中の知らせと、本物の確定の手続き', () => {
   it('対象の面と頂点の表は、引き直しても同じ値を返す。知らせの覚えが、ポインターの動きで無効にならない', () => {
-    const { resolveFeature, resolveStore } = createRingEditBootstrap(() => root, () => Y(1000), (prefix) => prefix, () => true);
+    const { resolveFeature, resolveStore } = createRingEditBootstrap(() => root, () => Y(1000), (prefix) => prefix, () => true, startAtOnce);
     expect(resolveFeature(F('A'))).toBe(resolveFeature(F('A')));
     expect(resolveStore()).toBe(resolveStore());
   });
 
   it('知らせの無い形は、確定できるか、FR-25 の制約とは別の理由で断られる', () => {
     let minted = 0;
-    const bootstrap = createRingEditBootstrap(() => root, () => Y(1000), (prefix) => `${prefix}-new-${String((minted += 1))}`, () => true);
+    const bootstrap = createRingEditBootstrap(() => root, () => Y(1000), (prefix) => `${prefix}-new-${String((minted += 1))}`, () => true, startAtOnce);
     const leaf = bootstrap.resolveFeature(F('A'));
     if (leaf?.kind !== FEATURE_KIND.Leaf) throw new Error('A');
     const seen = { committed: 0, otherReason: 0, noticed: 0 };
@@ -67,8 +68,10 @@ describe('描いている途中の知らせと、本物の確定の手続き', (
           return;
         }
         if (added.status !== RING_COMMAND_STATUS.Ok) throw new Error(added.reason);
-        const outcome = bootstrap.startProcess(snapshotForLeaf(added.feature, added.vertices, added.reusedVertices), Y(1000), root);
-        if (outcome.kind !== RELEASE_OUTCOME.Processed) throw new Error(outcome.kind);
+        const finished = vi.fn<Parameters<typeof bootstrap.startProcess>[2]>();
+        bootstrap.startProcess(snapshotForLeaf(added.feature, added.vertices, added.reusedVertices), Y(1000), finished);
+        const outcome = finished.mock.calls[0]![0];
+        if (outcome?.kind !== RELEASE_OUTCOME.Processed) throw new Error(outcome?.kind);
         if (outcome.result.status !== PROCESS_STATUS.Rejected) {
           seen.committed += 1;
           return;
