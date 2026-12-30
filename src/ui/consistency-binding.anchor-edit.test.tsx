@@ -240,7 +240,7 @@ describe('錨編集: 形', () => {
     clean(after);
   });
 
-  it('点情報は位置を、線情報は経路を写す', () => {
+  it('点情報は位置を、線情報は経路を写す。上位領域は持たないので表に出さない', () => {
     const attrs = createBasicAttributes('t', 0, 9999);
     const at = (year: number, feature: Feature, corners: readonly Corner[]): AnchorEntry => createAnchorEntry(
       createAnchor(asAnchorId(`t@${String(year)}`), createAnchorSnapshot([feature], createVertexStore(
@@ -251,6 +251,8 @@ describe('錨編集: 形', () => {
       at(year, createLineFeature(id, attrs, color, [asVertexId('o'), asVertexId(v)]), [['o', 0, 0], [v, lon, 0]]);
     for (const [make, expected] of [[pointAt, ['v1@5,0']], [lineAt, ['o@0,0', 'v1@5,0']]] as const) {
       const root = rootOf({ featureId: id, series: { entries: [make(1000, 'v1', 5), make(1300, 'v2', 8)] } });
+      const table = anchorEditTable(root.histories[0]!.series, id, asAnchorId('t@1300'), { histories: root.histories, calendar })!;
+      expect(table.rows.map((row) => row.item)).toEqual(ANCHOR_EDIT_ITEMS.filter((item) => item !== 'parent'));
       const after = committed(edit(root, 't', 1300, { shape: 'older' }));
       expect(placesOf(entriesOf(after, 't')[1]!)).toEqual(expected);
       clean(after);

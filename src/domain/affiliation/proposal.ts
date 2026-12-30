@@ -32,7 +32,7 @@ import {
   type Feature,
 } from '../feature';
 import { standingInSlice } from '../hierarchy/existence';
-import { buildForest, descendantIds, directChildIds, hasChildren } from '../hierarchy/forest';
+import { buildForest, directChildIds, hasChildren } from '../hierarchy/forest';
 import { resolveFeatureArea, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
 import { HIERARCHY_VIOLATION, validateHierarchy } from '../hierarchy/validate';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -62,7 +62,6 @@ import {
   affiliationRejectMessage,
   msgAffiliationAlreadyTop,
   msgAffiliationAlreadyUnder,
-  msgAffiliationNoLand,
 } from './messages';
 import { MOVED_TARGET_DROP, planMovedTargets, type MovedTargetDrop } from './moved-targets';
 
@@ -120,8 +119,6 @@ export interface AffiliationRejected {
     | AffiliationRejectKind
     /** 選んだ地物が、どれもすでに行き先の直下に居る。 */
     | 'already-there'
-    /** 移した後の行き先が、面情報の下位領域を 1 つも持たない（点情報・線情報だけになる）。 */
-    | 'no-land'
     | 'hierarchy'
     | 'internal'
     | DirectDomainRefusal['reason'];
@@ -347,11 +344,6 @@ export interface BuildProposalOptions {
    * 与えるため) なので、名前は 1 つで足りる。
    */
   readonly directDomainNameOverride?: string;
-  /**
-   * 行き先の下位領域が点情報・線情報だけになるときの拒否メッセージ。省略時は所属変更ツールの文言を使う（錨編集は
-   * 次にできる操作が異なる）。
-   */
-  readonly noLandMessage?: typeof msgAffiliationNoLand;
   /** 形だけ無い期間を越える引き継ぎの選択（B389）。板の選択を確定まで運ぶ口。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
@@ -381,7 +373,8 @@ export function buildAffiliationProposal(
  * 再親付けする (各対象ごとに別の集約を作らない)。
  *
  * 移すのは選んだ地物そのもので、集約地物も下位領域へ広げない。その年に居ないもの・一緒に選んだ地物の下に居るもの・
- * すでに行き先の直下に居るものなどは {@link planMovedTargets} が外す。移す地物が 1 件も残らなければ、理由を付けて断る。
+ * すでに行き先の直下に居るもの・点情報と線情報などは {@link planMovedTargets} が外す。
+ * 移す地物が 1 件も残らなければ、理由を付けて断る。
  */
 export function buildAffiliationProposalForTargets(
   features: readonly Feature[],
@@ -439,14 +432,6 @@ export function buildAffiliationProposalForTargets(
   const reparented = withCreated.map((f) =>
     isAreaFeature(f) && movedIds.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
   );
-
-  const landless = rejectLandlessParent(
-    reparented,
-    movedIds,
-    realized.parentId,
-    options.noLandMessage ?? msgAffiliationNoLand,
-  );
-  if (landless !== undefined) return landless;
 
   // 所属の張り替えで下位領域をすべて失った集約地物は、ここでは削除しない（問 2 の段 Q2-8）。記録は
   // 変わらず、その年に存在しないことは読み込み側で判定する。どの年にも存在しなくなった記録は、確定処理の
@@ -528,30 +513,6 @@ export function buildAffiliationProposalForTargets(
   return { status: 'proposal', proposal };
 }
 
-/**
- * 移した後の行き先が、面情報を 1 つも下位領域に持たない集約地物なら拒否する（B577）。集約地物の形状は下位領域の
- * 和なので（FR-35）、点情報・線情報だけを下位領域に持つ集約地物は形状を持たず、地図に表示できない。行き先が
- * 末端地物なら、その土地が直轄領になるので拒否しない。
- */
-function rejectLandlessParent(
-  reparented: readonly Feature[],
-  movedIds: readonly FeatureId[],
-  parentId: FeatureId | undefined,
-  message: typeof msgAffiliationNoLand,
-): AffiliationRejected | undefined {
-  if (parentId === undefined) return undefined;
-  const forest = buildForest(reparented);
-  const parent = forest.byId.get(parentId);
-  if (parent?.kind !== FEATURE_KIND.Aggregate) return undefined;
-  const below = descendantIds(forest, parentId).map((id) => forest.byId.get(id));
-  if (below.some((f) => f?.kind === FEATURE_KIND.Leaf)) return undefined;
-  const names = movedIds.flatMap((id) => {
-    const moved = forest.byId.get(id);
-    return moved === undefined ? [] : [featureDisplayName(moved)];
-  });
-  return reject('no-land', message(names, featureDisplayName(parent)), { targetIds: movedIds, parentId });
-}
-
 // --- FR-37 直轄領自動生成 (教訓 5.7 / 5.29 単一真実源) -------------------------
 
 /** {@link generateDirectDomains} の結果。 */
@@ -570,10 +531,9 @@ type DirectDomainsResult =
   | { readonly status: 'rejected'; readonly rejection: AffiliationRejected };
 
 /**
- * 張り替え+sweep 後の状態で、下位領域を得た全ての形状持ち末端 (leaf/point/line だが実質
- * leaf) について FR-37 直轄領を生成し、子として挿入する (単一真実源 attemptDirectDomain,
- * 教訓 5.29)。親は次段の promoteParents が
- * 形状なし集約へ変換する。
+ * 張り替え+sweep 後の状態で、下位領域を得た全ての末端地物について FR-37 直轄領を生成し、
+ * 子として挿入する (単一真実源 attemptDirectDomain, 教訓 5.29)。親は次段の promoteParents が形状なし集約へ
+ * 変換する。
  *
  * 判定は結果状態 (教訓 5.6): kind が非集約かつ直接子を持つ末端を対象とする。所属変更の 1
  * コマンドで形状持ち末端が子を得るのは高々 1 件 (全対象に同一の新親を与えるため) だが、
@@ -672,7 +632,7 @@ function validationVertexStore(
 }
 
 /**
- * 末端地物から集約地物への変換 (FR-35, 教訓 5.6): 子を持つ非集約地物 (leaf/point/line) を、形状を
+ * 末端地物から集約地物への変換 (FR-35, 教訓 5.6): 子を持つ末端地物を、形状を
  * 持たない集約地物へ変換する。U28 の親子関係の付け替えは parentId のみを更新するため、直轄化で
  * 既存の末端地物を新しい親に選ぶと、その末端地物は kind:'leaf' のまま子を持ってしまう。元の形状は
  * FR-37 直轄領（generateDirectDomains が本関数の前に生成し、子として挿入済み）として存続するため、

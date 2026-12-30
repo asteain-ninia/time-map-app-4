@@ -568,16 +568,6 @@ describe('新上位領域の種別制限: 点情報・線情報は親になれ�
     expect(candidates).not.toContain(fid('P'));
     expect(candidates).not.toContain(fid('Ln'));
   });
-
-  it('点情報・線情報は対象 (子側) としては従来どおり合法', () => {
-    // 種別制限は親側のみ: 都市 (点) が国 (集約) に所属する等は正当。
-    const pv = createVertex(asVertexId('P-v'), createCoordinate(50, 50));
-    const point = createPointFeature(fid('P'), ATTRS('P'), COLOR, pv.id);
-    const features = [point, agg('A'), leaf('a1', 'a1', 0, 100, 'A')];
-    const vertexStore = createVertexStore([pv, ...placed.get('a1')!]);
-    const r = buildAffiliationProposal(features, fid('P'), parentExisting(fid('A')), opts({ vertexStore }));
-    expect(r.status).toBe('proposal');
-  });
 });
 
 // --- 受け入れ基準 5: 選んだ地物そのもの・複数対象・1アンドゥ・確定後整合 ---------
@@ -626,6 +616,21 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     expect(kindOf([])).toBe(AFFILIATION_REJECT.TargetMissing);
     expect(kindOf(['empty'])).toBe(AFFILIATION_REJECT.TargetKind);
     expect(kindOf(['c'])).toBe('already-there');
+  });
+
+  it('点情報・線情報は上位領域を持たないので移さない。面情報が残らなければ断る（FR-34）', () => {
+    const features = [
+      leaf('A'),
+      leaf('s'),
+      createPointFeature(fid('p'), ATTRS('p'), COLOR, asVertexId('vp')),
+      createLineFeature(fid('l'), ATTRS('l'), COLOR, [asVertexId('v1'), asVertexId('v2')]),
+    ];
+    const dropped = ['p', 'l'].map((id) => ({ featureId: fid(id), reason: MOVED_TARGET_DROP.NotArea }));
+    for (const into of [parentExisting(fid('A')), parentNone]) {
+      expect(planMovedTargets(features, [fid('p'), fid('s'), fid('l')], into)).toEqual({ movedIds: [fid('s')], dropped });
+      const alone = buildAffiliationProposalForTargets(features, [fid('p'), fid('l')], into, opts());
+      expect(alone).toMatchObject({ status: AFFILIATION_STATUS.Rejected, kind: AFFILIATION_REJECT.TargetMissing });
+    }
   });
 
   it('B432: 行き先がその年に居なければ「すでに下位領域」とは言わない（実効の所属で判定する）', () => {

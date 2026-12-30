@@ -11,7 +11,7 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { singleArea, soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import type { AnchorEntry, AnchorSeries } from '../anchor-series';
 import { colorInfoEqual, type BasicAttributes } from '../attributes';
-import { FEATURE_KIND, isDirectDomainLeaf, withVanishedParentDetached, type Feature } from '../feature';
+import { FEATURE_KIND, isAreaFeature, isDirectDomainLeaf, withVanishedParentDetached, type Feature } from '../feature';
 import { isDissolvedAt } from '../hierarchy/existence';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -120,10 +120,10 @@ export interface AnchorEditTable {
   readonly rows: readonly AnchorEditRow[];
 }
 
-/** 地物がその項目を持つ種類か。集約地物は形を持たず、直轄領の上位領域は直轄領である間は変えられない。 */
+/** 地物がその項目を持つ種類か。集約地物は形を、点情報・線情報は上位領域を持たない。直轄領の上位領域は直轄領である間は変えられない。 */
 function holds(feature: Feature, item: AnchorEditItem): boolean {
   if (item === ANCHOR_EDIT_ITEM.Shape) return feature.kind !== FEATURE_KIND.Aggregate;
-  if (item === ANCHOR_EDIT_ITEM.Parent) return !isDirectDomainLeaf(feature);
+  if (item === ANCHOR_EDIT_ITEM.Parent) return isAreaFeature(feature) && !isDirectDomainLeaf(feature);
   return true;
 }
 
