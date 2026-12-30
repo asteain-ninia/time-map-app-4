@@ -189,7 +189,8 @@ import {
   suspendsContextMenu,
   type FocusOwner,
 } from './shell/focus-owner';
-import { type DraftingTool, type ToolPointUndoChange } from './shell/tool-keys';
+import type { DraftingTool } from './shell/tool-keys';
+import { useToolPointUndo } from './shell/useToolPointUndo';
 import { useDeselectCommand } from './useDeselectCommand';
 import { SidebarFocusStore } from './shell/sidebar-focus';
 import {
@@ -207,7 +208,6 @@ import './map/grid-toggle.css';
 import { buildForest, leafDescendantIds } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
 import { forecastDeleteForRoot } from './delete-forecast';
-import { editTimeOf } from './property/edit-plan';
 import {
   PROPERTY_STRINGS,
   buildDeleteImpactView,
@@ -271,7 +271,7 @@ import {
   type LiveConsistencyBinding,
 } from './consistency-binding';
 import { tryCreateDeleteFeatureCommandForRoot, type DeleteFeatureCommand } from './delete-feature-command';
-import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
+import { useBulkKindLabelCommands } from './useBulkKindLabelCommands';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
 import { AddToolControllerWithParents } from './add/AddToolControllerWithParents';
@@ -860,26 +860,7 @@ export function App(): JSX.Element {
   const { restoreRemovedSurveyLine, surveyRestoreActionRef, surveyMenuItemsFor, removeSurveyLine } =
     useSurveyLineCommands(store, statusMessageStore);
 
-  // B405: ツールに取り消せる点がある間、編集メニューの「元に戻す」はその点を取り消す。ツールは
-  // Ctrl+Z が点の取り消しに割り当てられる間だけ実行関数を登録する（`shell/tool-keys`）。
-  const toolPointUndoRef = useRef<{ tool: DraftingTool; undo: () => void } | null>(null);
-  const [toolPointUndoAvailable, setToolPointUndoAvailable] = useState(false);
-  const onToolPointUndoChange = useCallback<ToolPointUndoChange>((tool, undo) => {
-    if (undo !== null) {
-      toolPointUndoRef.current = { tool, undo };
-      setToolPointUndoAvailable(true);
-    } else if (toolPointUndoRef.current?.tool === tool) {
-      toolPointUndoRef.current = null;
-      setToolPointUndoAvailable(false);
-    }
-  }, []);
-  const undoToolPoint = useCallback((): boolean => {
-    const current = toolPointUndoRef.current;
-    if (current === null) return false;
-    current.undo();
-    return true;
-  }, []);
-  const hasToolPointUndo = useCallback(() => toolPointUndoRef.current !== null, []);
+  const { toolPointUndoAvailable, onToolPointUndoChange, undoToolPoint, hasToolPointUndo } = useToolPointUndo();
 
   // 編集の結果を状態行へ渡す **唯一の窓口**（設計書 §H.5 / D1）。これまで「直前の結果」に
   // 表示されていたのは保存の成否だけで、追加・編集・削除・所属変更・結合・分割・穴あけ・スタイル
@@ -2171,40 +2152,8 @@ export function App(): JSX.Element {
     [store, armEditTool],
   );
 
-  /**
-   * 種別ラベルの一括設定画面を開く（増分 7 の中身 8）。確定は 1 つの複合コマンドになるため、335
-   * 件でも Ctrl+Z 1 回で元に戻る。
-   */
-  const [bulkKindTargets, setBulkKindTargets] = useState<readonly FeatureId[] | null>(null);
-  const openBulkKindLabel = useCallback((featureIds: ReadonlySet<FeatureId>): void => {
-    if (featureIds.size === 0) return;
-    // 読み込みの間はダイアログを出さずに断る（`requestDelete` と同じ。B120）。
-    if (store.getState().refuseEditDuringLoad()) return;
-    setBulkKindTargets([...featureIds]);
-  }, [store]);
-
-  const commitBulkKindLabel = useCallback(
-    (kindLabel: string): void => {
-      const targets = bulkKindTargets;
-      if (targets === null) return;
-      const s = store.getState();
-      const at = editTimeOf(s.currentTime);
-      const built = createBulkKindLabelCommandForRoot(s.domain, targets, kindLabel, at);
-      if (built === null) {
-        setBulkKindTargets(null);
-        statusMessageStore.failure(PROPERTY_STRINGS.bulkKindNoChange);
-        return;
-      }
-      const close = () => setBulkKindTargets((current) => current === targets ? null : current);
-      commitWithPropertyDraftCheck(built.command, at, () => {
-        close();
-        // 確定したら、次の操作へ一括編集の印を持ち越さない。
-        store.getState().clearFeatureMarks();
-        statusMessageStore.success(PROPERTY_STRINGS.bulkKindDone(built.changedIds.length, kindLabel));
-      }, close);
-    },
-    [bulkKindTargets, store, commitWithPropertyDraftCheck, statusMessageStore],
-  );
+  const { bulkKindTargets, setBulkKindTargets, openBulkKindLabel, commitBulkKindLabel } =
+    useBulkKindLabelCommands(store, commitWithPropertyDraftCheck, statusMessageStore);
 
   const {
     anchorStartEditStore,

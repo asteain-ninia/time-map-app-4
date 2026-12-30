@@ -155,18 +155,10 @@ export function isFormatAdequate(descriptor: ValidatedImageDescriptor): boolean 
 }
 
 /**
- * 形式が不適切な記述子について、余白付加または切り抜きで 2:1 に収める自動補正を試みる価値があるほど
- * 2:1 に近い場合に真を返す。目標値からのずれが `MAX_CORRECTABLE_ASPECT_FACTOR` を超える画像は正距
- * 円筒図法の世界地図とは解釈できないため、補正不可とする。
- *
- * 補正後の総画素数・軸の寸法もデコード可能な範囲に収まる必要がある。
- * ずれは `factor = max(ratio/target, target/ratio)` で対称に測る。
- * そのため 8:1 の横長画像も 1:4 の縦長画像も同じ基準で判定される。
+ * 2:1 から外れた画像を補正できない理由を返す。補正可能なら null。
+ * 幅・高さの比が目標の 1/4 未満、または 4 倍を超えれば補正しない。範囲内でも、
+ * 余白を付けた後の各辺または総画素数が上限を超える場合は採用しない。
  */
-export function isCorrectable(descriptor: ValidatedImageDescriptor): boolean {
-  return correctionProblem(descriptor) === null;
-}
-
 function correctionProblem(descriptor: ValidatedImageDescriptor):
   typeof BASEMAP_FALLBACK_REASON.Uncorrectable | typeof BASEMAP_FALLBACK_REASON.CorrectionTooLarge | null {
   const ratio = aspectRatio(descriptor);

@@ -199,9 +199,9 @@ export function estimateGridLabelWidthPx(text: string, fontPx: number): number {
  * すべてのラベルを残す。間隔が不正（0・負・NaN。未計測の表示領域や不正なカメラなど）な場合は、
  * 無限大の間隔ですべてのラベルを消すのではなく、既定値 1 を返す（教訓 5.18）。
  */
-export function labelStepForPitch(pitchPx: number, minPitchPx = MIN_LABEL_PITCH_PX): number {
+export function labelStepForPitch(pitchPx: number): number {
   if (!Number.isFinite(pitchPx) || pitchPx <= 0) return 1;
-  return Math.max(1, Math.ceil(minPitchPx / pitchPx));
+  return Math.max(1, Math.ceil(MIN_LABEL_PITCH_PX / pitchPx));
 }
 
 /**

@@ -29,3 +29,18 @@ export function removedAnchorChangesText(
   }, () => !copiesFormerChildren(root.histories, featureId, entry, calendar));
   return changes.length === 0 ? undefined : changes.map(changeSentence).join(ANCHOR_DIFF_STRINGS.separator);
 }
+
+/**
+ * ［○年で終了する］で無くなる歴史の錨 `entry` について確認で言うこと。変化が無い歴史の錨も、無くなることは言う（B1153）。
+ * ただし、下位領域の有無で面と集約地物が入れ替わっただけの歴史の錨は、アプリが作ったものなので言わない（B971。undefined）。
+ */
+export function removedAnchorNotice(
+  root: DomainRoot,
+  featureId: FeatureId,
+  removed: { readonly previous: AnchorEntry; readonly entry: AnchorEntry },
+  calendar: Calendar,
+): { readonly changes: string | undefined } | undefined {
+  const changes = removedAnchorChangesText(root, featureId, removed, calendar);
+  const kindIn = ({ anchor }: AnchorEntry) => anchor.snapshot.features.find((f) => f.id === featureId)?.kind;
+  return changes === undefined && kindIn(removed.previous) !== kindIn(removed.entry) ? undefined : { changes };
+}

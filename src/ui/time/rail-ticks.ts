@@ -86,10 +86,10 @@ export function tickLabelShiftPx(tick: Pick<RailTick, 'px' | 'label'>, pixelLeng
 /**
  * 目盛りラベルのおおよその幅（px）。文字幅は 10px の等幅数字を前提に、半角 ≒ 0.6em・全角 ≒ 1em で見積もる。
  */
-export function tickLabelWidthPx(label: string, fontSizePx = 10): number {
+export function tickLabelWidthPx(label: string): number {
   let em = 0;
   for (const ch of label) {
     em += ch.codePointAt(0)! <= 0x7f ? 0.6 : 1;
   }
-  return Math.ceil(em * fontSizePx);
+  return Math.ceil(em * 10);
 }
