@@ -23,7 +23,7 @@ import {
 import type { Vertex, VertexStore } from '../vertex';
 import { buildWeldIndex, vertexCoordKey, weldRingVertices, type RingEnds } from '../vertex-weld';
 import { MSG_DIRECT_DOMAIN_NAME_SUFFIX } from './messages';
-import { joinedWorldArea } from '../world-ring/world-land';
+import { worldAreaWithoutCut } from '../world-ring/world-land';
 import { alignedCorners } from '../world-ring/pole-corner';
 import {
   WORLD_RING_KIND,
@@ -268,6 +268,9 @@ export function nestWorldRings(
  * `difference` は連続した経度で渡す。代表値 [-180, 180) へ折り返すのは、保存する頂点だけ。
  * 既にある直轄領を削るときは、削る前の輪を `prior` で渡す（輪の id を残す）。
  *
+ * 東西の端で切れた土地は、つないでから組む（{@link worldAreaWithoutCut}）。そのまま記録すると、
+ * 切り口が輪郭線になる。
+ *
  * 使える輪が無いか、世界を一周する輪を記録できなければ undefined。
  */
 export function buildDirectDomainShape(
@@ -277,7 +280,7 @@ export function buildDirectDomainShape(
   prior: readonly PriorRing[] = [],
   ends?: RingEnds,
 ): BuiltDirectDomainShape | undefined {
-  const joined = joinedWorldArea(difference);
+  const joined = worldAreaWithoutCut(difference);
   if (joined !== undefined) return buildWorldDomainShape(joined, ids, reuseVertices, prior, ends);
   return builtShape(ids, reuseVertices, ends, (vertexIdsOf) => nestPolygonRings(difference, ids.nextRingId, vertexIdsOf, prior));
 }

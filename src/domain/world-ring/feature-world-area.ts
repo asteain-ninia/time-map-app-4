@@ -264,14 +264,12 @@ export function drawnPlanarWithSeams(area: GeoMultiPolygon): ReadableDrawnArea {
 }
 
 /**
- * 地物 `featureId` の下位領域の和 `area` が世界を一周するなら、一周の輪に直した面。しなければ
- * undefined。描画と、下位領域の和を 1 枚の面として記録するとき（`affiliation/aggregate-leaf-period.ts`）
- * に使う。
+ * 下位領域の和 `area` が世界を一周するなら、一周の輪に直した面。しなければ undefined。
  *
  * 平らな和では、一周する土地が州の境か地図の端で切れ、切り口が残る。切り口は輪郭ではない。
  * 経度の範囲が一周を覆わなければ、足し直さない。
  */
-export function circlingSum(forest: Forest, store: VertexStore, featureId: FeatureId, area: GeoMultiPolygon): WorldArea | undefined {
+function circlingSum(forest: Forest, store: VertexStore, featureId: FeatureId, area: GeoMultiPolygon): WorldArea | undefined {
   if (!commonLonFrame([area]).wraps) return undefined;
   const whole = wholeWorldOfFrame(area);
   if (whole !== undefined) return whole;

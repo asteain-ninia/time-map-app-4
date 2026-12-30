@@ -3,8 +3,8 @@ import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { LONGITUDE_PERIOD } from '../geo/seam';
 import { normalizedWorldArea } from './world-area-ops';
-import { sameWorldLand, worldAreaOfPlanar } from './world-land';
-import { circlingCoast, developedRing, isReadableRing, WORLD_RING_KIND, type WorldArea, type WorldPiece, type WorldRing } from './world-ring';
+import { sameWorldLand, widerThanTurn, worldAreaOfPlanar } from './world-land';
+import { circlingCoast, developedRing, isReadableRing, WORLD_RING_KIND, type WorldArea, type WorldPiece } from './world-ring';
 
 interface SeamSide {
   readonly south: number;
@@ -114,16 +114,4 @@ export function joinWorldDisplaySeams(original: WorldArea): WorldArea | undefine
     changed = true;
   }
   return changed ? joined.flat() : undefined;
-}
-
-/** 1 周より長く巻く輪では、穴が別の周へ移ることがあるので、つながない。 */
-function widerThanTurn(ring: WorldRing): boolean {
-  if (ring.kind === WORLD_RING_KIND.Circling) return false;
-  if (!isReadableRing(ring)) return true;
-  let west = Infinity, east = -Infinity;
-  for (const { lon } of developedRing(ring)) {
-    west = Math.min(west, lon);
-    east = Math.max(east, lon);
-  }
-  return east - west > LONGITUDE_PERIOD;
 }
