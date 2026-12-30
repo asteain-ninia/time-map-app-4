@@ -124,6 +124,8 @@ export function compareNormalized(a: Normalized, b: Normalized): Ordering {
 
 /** 2 つの時刻を比べる。 */
 export function compare(a: TimeValue, b: TimeValue, calendar: Calendar): Ordering {
+  // 年だけの時刻どうしは、日数に直さなくても順が決まる。確定の計算では、ほとんどがこの形である。
+  if (a.granularity === 'year' && b.granularity === 'year') return a.year < b.year ? -1 : a.year > b.year ? 1 : 0;
   return compareNormalized(normalize(a, calendar), normalize(b, calendar));
 }
 
