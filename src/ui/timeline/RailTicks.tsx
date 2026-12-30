@@ -127,7 +127,7 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
         data-testid="timeline-ticks-unit"
         aria-hidden="true"
       >
-        {ticks[0]?.unit === 'day' ? RAIL_STRINGS.ticksUnitDay : RAIL_STRINGS.ticksUnit}
+        {ticks[0]?.unit === 'day' ? RAIL_STRINGS.ticksUnitDay : ticks[0]?.unit === 'month' ? RAIL_STRINGS.ticksUnitMonth : RAIL_STRINGS.ticksUnit}
       </span>
     </div>
   );

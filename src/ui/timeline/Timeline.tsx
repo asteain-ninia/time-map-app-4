@@ -351,6 +351,13 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     [t, refuse, moveAnnounced],
   );
 
+  // 帯を押した年・月の始めが窓の左側にあることがある。押した時期は変えず、移動が通ってから
+  // その時点を窓へ寄せる（B1058）。プロジェクト自体の端に届く場合だけ、端までで止める。
+  const jumpToLaneTime = useCallback((point: TimePoint) => {
+    const target = clampToRange(point, t.timelineMin, t.timelineMax, t.calendar);
+    jumpTo(target, () => rail.revealTime(target));
+  }, [jumpTo, rail.revealTime, t.timelineMin, t.timelineMax, t.calendar]);
+
   /**
    * 送り。**端を越えるときは端まで動かして、そう言う**（決定 (4)、2026-09-07 の手直し）。
    *
@@ -873,9 +880,11 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           names={lane.names}
           view={rail.view}
           calendar={t.calendar}
+          targetTicks={targetTicks}
           hasSelection={lane.featureId !== null}
           onlyOrigin={lane.onlyOrigin ? t.timelineMin : null}
           onJumpTo={jumpTo}
+          onJumpToEmpty={jumpToLaneTime}
           onView={rail.setView}
           onHitTestMs={lane.recordHitTestMs}
           onLaneHeight={lane.recordLaneHeight}
