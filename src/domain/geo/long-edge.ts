@@ -481,6 +481,11 @@ export interface RestoreDroppedPointsOptions {
    */
   readonly toleranceCells?: number;
   /**
+   * 候補を、渡された経度のままの位置にだけ戻す。+180 度と -180 度を別の点とみなすので、東西の端が重なる輪の両端に
+   * 別々の頂点があれば、両方とも戻す。候補と結果が同じ連続した経度の枠にあることが前提。
+   */
+  readonly sameTurn?: boolean;
+  /**
    * どの結果にも無い候補だけを戻す（{@link restoreDroppedPointsAcross} 専用）。従来の分割処理では、
    * いずれかの片に残っている元の頂点をほかの片へ戻さない（B277）。
    */
@@ -493,10 +498,11 @@ export function restoreDroppedPoints(
   options?: RestoreDroppedPointsOptions,
 ): GeoMultiPolygon {
   const toleranceCells = options?.toleranceCells ?? 0;
+  const sameTurn = options?.sameTurn === true || toleranceCells > 0;
   const wrap = (lon: number): number => ((lon % TURN_CELLS) + TURN_CELLS) % TURN_CELLS;
-  // 許容値を指定する場合は連続した経度の枠のまま比べるため、+180 と -180 を同じキーにしない。
+  // 連続した経度の枠のまま比べるときは、+180 と -180 を同じキーにしない。
   const keyOf = (lon: number, lat: number): string =>
-    toleranceCells > 0 ? `${String(lon)},${String(lat)}` : `${String(wrap(lon))},${String(lat)}`;
+    sameTurn ? `${String(lon)},${String(lat)}` : `${String(wrap(lon))},${String(lat)}`;
   let minLon = Number.POSITIVE_INFINITY;
   let maxLon = Number.NEGATIVE_INFINITY;
   for (const polygon of mp) {
@@ -519,7 +525,7 @@ export function restoreDroppedPoints(
     const key = keyOf(stored, lat);
     if (seen.has(key)) continue; // 同じ座標を 2 度数えない（+180 と -180 も同じ点として扱う）。
     seen.add(key);
-    if (toleranceCells > 0) {
+    if (sameTurn) {
       // 結果の経度の範囲から許容値より外にある候補は、どの辺にも当たらないため除外する。
       if (stored < minLon - toleranceCells || stored > maxLon + toleranceCells) continue;
       points.push({ lon: stored, lat });
