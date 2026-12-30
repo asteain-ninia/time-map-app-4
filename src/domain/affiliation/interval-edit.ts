@@ -1180,6 +1180,8 @@ export function aggregatesGoneBetween(
 
 /** {@link planEnding} の結果（押す前の板・状態行が言うこと）。 */
 export interface EndingPlan {
+  /** 終わらせた地物の歴史が、確定後に全く残らない（B1054）。 */
+  readonly targetHistoryRemoved: boolean;
   /**
    * その年から最上位と読まれる直接の子: 居なくなる区間でこの地物を指す子（直轄領は除く）のうち、
    * **その年にこの地物を上位領域にしている**もの（B288）。後の年に加わる子・その年にはもう離れていた子は、
@@ -1425,6 +1427,7 @@ export function planEnding(
     return [{ featureId: id, returnsAt: mine !== null && any !== null && compare(mine, any, calendar) === 0 ? mine : null }];
   });
   return {
+    targetHistoryRemoved: after === undefined,
     promoted,
     releasedDirectDomains,
     returningPromotedCount: promoted.filter((id) => returning.has(id)).length,

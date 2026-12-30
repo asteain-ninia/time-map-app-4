@@ -18,7 +18,7 @@ import { walkToRoot, type Forest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 
 import type { DomainFeatureKind } from './axes';
-import { LEDGER_STRINGS } from './strings';
+import { FILTER_STRINGS, LEDGER_STRINGS } from './strings';
 import type { HiddenReason } from './visibility';
 
 /** 台帳の 1 行が要る、地物 1 件ぶんの材料。呼び出し側（ホスト）が組み立てる。 */
@@ -474,10 +474,15 @@ export function buildQualifiers(
   for (const bucket of groups.values()) {
     if (bucket.length < 2) continue;
 
+    // 点情報・線情報は上位領域を持たないので、種類の名前で見分ける。
     const parentNames = bucket.map((f) =>
-      f.parentId === null
-        ? LEDGER_STRINGS.noParent
-        : (byId.get(f.parentId)?.name ?? LEDGER_STRINGS.noParent),
+      f.kind === 'point'
+        ? FILTER_STRINGS.kindPointLabel
+        : f.kind === 'line'
+          ? FILTER_STRINGS.kindLineLabel
+          : f.parentId === null
+            ? LEDGER_STRINGS.noParent
+            : (byId.get(f.parentId)?.name ?? LEDGER_STRINGS.noParent),
     );
     if (allDistinct(parentNames)) {
       bucket.forEach((f, i) => out.set(f.id, LEDGER_STRINGS.qualifierParent(parentNames[i] ?? '')));

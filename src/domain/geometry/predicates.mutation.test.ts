@@ -54,6 +54,22 @@ describe('predicates mutation gaps', () => {
     expect(orientationSign(a, c(2 ** -470 - 2 ** -522, 2 ** -1070), origin)).toBe(-1);
   });
 
+  it('a single tiny coordinate still routes to exact orientation', () => {
+    // s はしきい値ちょうどで極小ではなく、u はその ulp、t だけが極小。
+    // t=0 なら共線で、真の行列式は ±t*u = ±2^-1402。orient2d は
+    // 展開の項が非正規化数の下限を下回って 0 に潰れるため、極小の座標が
+    // 1か所だけでも厳密計算へ回す必要がある（|| を && に変える変異が落ちる）。
+    const s = 2 ** -350;
+    const u = 2 ** -402;
+    const t = 2 ** -1000;
+    expect(orientationSign(c(t, 0), c(s + u, s + u), c(s, s))).toBe(-1);
+    expect(orientationSign(c(0, t), c(s + u, s + u), c(s, s))).toBe(1);
+    expect(orientationSign(c(s, s), c(t, 0), c(s + u, s + u))).toBe(-1);
+    expect(orientationSign(c(s, s), c(0, t), c(s + u, s + u))).toBe(1);
+    expect(orientationSign(c(s + u, s + u), c(s, s), c(t, 0))).toBe(-1);
+    expect(orientationSign(c(s + u, s + u), c(s, s), c(0, t))).toBe(1);
+  });
+
   it('a crossing exactly on a half cell rounds toward positive infinity', () => {
     // 交点は (-1/256, 1/256) 度 = (-39062.5, 39062.5) 目盛り。
     const result = segmentsIntersect(

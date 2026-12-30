@@ -253,6 +253,17 @@ describe('台帳の行 — 重複名の見分け（3 段。設計書 §C.5）', 
     expect(b?.qualifier).toBe('〈正統ノル王国〉');
   });
 
+  it('同じ名前の点情報・線情報と最上位の面情報は、種類で区別する', () => {
+    const features = [
+      lf('a', 'ノル', null),
+      { ...lf('b', 'ノル', null), kind: 'point' as const },
+      { ...lf('c', 'ノル', null), kind: 'line' as const },
+    ];
+    const rows = build(features).rows;
+    const of = (key: string) => rows.find((r) => r.featureId === id(key))?.qualifier;
+    expect([of('a'), of('b'), of('c')]).toEqual(['〈最上位〉', '〈点情報〉', '〈線情報〉']);
+  });
+
   it('3 段目: 親も階層のみちも同じ「???州」10 件は、座標まで出して区別する', () => {
     // 実データの「???州」10 件は **すべてデーレ共和国の子**なので、〈親名〉でも階層の経路でも 10
     // 行が同じ表示になる（設計書 §O の GPT V4）。
