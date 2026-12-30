@@ -42,10 +42,6 @@ export const VALIDATION_REASON = {
   EmptyQuery: 'emptyQuery',
   /** The search query exceeded the maximum length. */
   QueryTooLong: 'queryTooLong',
-  /** The opacity value was not a finite number in [0, 1]. */
-  OpacityOutOfRange: 'opacityOutOfRange',
-  /** The depth threshold was not a finite non-negative integer. */
-  DepthInvalid: 'depthInvalid',
 } as const;
 
 export type ValidationReason =
@@ -58,10 +54,6 @@ export function validationMessage(reason: ValidationReason): string {
       return VALIDATION_STRINGS.emptyQuery;
     case VALIDATION_REASON.QueryTooLong:
       return VALIDATION_STRINGS.queryTooLong;
-    case VALIDATION_REASON.OpacityOutOfRange:
-      return VALIDATION_STRINGS.opacityOutOfRange;
-    case VALIDATION_REASON.DepthInvalid:
-      return VALIDATION_STRINGS.depthInvalid;
   }
 }
 
@@ -130,11 +122,9 @@ export const opacitySchema = z
 
 export type ValidOpacity = z.infer<typeof opacitySchema>;
 
-/** Validate an opacity value (FR-116). Out-of-range / non-finite is rejected. */
-export function validateOpacity(raw: number): ValidationResult<ValidOpacity> {
-  const parsed = opacitySchema.safeParse(raw);
-  if (parsed.success) return { ok: true, value: parsed.data };
-  return fail(VALIDATION_REASON.OpacityOutOfRange);
+/** Validate an opacity value (FR-116). Out-of-range / non-finite is null. */
+export function validateOpacity(raw: number): ValidOpacity | null {
+  return opacitySchema.safeParse(raw).data ?? null;
 }
 
 // --- depth threshold (FR-116 自己適用: フィルター設定値) ----------------------
@@ -144,9 +134,7 @@ export const depthThresholdSchema = z.number().int().nonnegative();
 
 export type ValidDepth = z.infer<typeof depthThresholdSchema>;
 
-/** Validate a depth-threshold value (FR-116). */
-export function validateDepthThreshold(raw: number): ValidationResult<ValidDepth> {
-  const parsed = depthThresholdSchema.safeParse(raw);
-  if (parsed.success) return { ok: true, value: parsed.data };
-  return fail(VALIDATION_REASON.DepthInvalid);
+/** Validate a depth-threshold value (FR-116). Anything else is null. */
+export function validateDepthThreshold(raw: number): ValidDepth | null {
+  return depthThresholdSchema.safeParse(raw).data ?? null;
 }

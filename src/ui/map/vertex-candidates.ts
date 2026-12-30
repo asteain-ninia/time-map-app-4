@@ -31,8 +31,6 @@ export interface VertexCandidateRow {
    */
   readonly featureId: FeatureId;
   readonly vertexId: VertexId;
-  /** 所有地物の表示名。取得できなければ空文字とする。 */
-  readonly featureName: string;
   /** 1 行の本文（「頂点 #412（34.10°N 12.51°E・アルラーク国と共有）」）。 */
   readonly label: string;
   /** クリック位置からの画面上の距離（px）。 */
@@ -242,7 +240,6 @@ export function buildCandidateRow(
   return {
     featureId: main,
     vertexId: c.vertexId,
-    featureName: nameOf(main),
     label: VERTEX_CANDIDATE_ROW_TEXT.label(VERTEX_CANDIDATE_ROW_STRINGS.vertex(vertexNumberOf(c.vertexId)), parts.join(VERTEX_CANDIDATE_ROW_TEXT.separator)),
     distancePx: c.distancePx,
     coordinate: c.coordinate,

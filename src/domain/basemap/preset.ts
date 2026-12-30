@@ -54,22 +54,11 @@ export type DisplayedBasemapKind =
   (typeof DISPLAYED_BASEMAP)[keyof typeof DISPLAYED_BASEMAP];
 
 /**
- * 決定済みの表示ベースマップ。描画するアセット参照と世界座標のメタデータを持つ。描画アダプターが
- * `source` を画像へ変換する。プリセット ID は同梱アセットに、利用者の参照はプロジェクトに
- * コピーされたアセットに対応する。
- */
-export interface ResolvedBasemap {
-  readonly kind: DisplayedBasemapKind;
-  readonly source: string;
-  readonly meta: EquirectangularMeta;
-}
-
-/**
  * プロジェクトに保存されたベースマップ参照から、表示するベースマップを決定する（仕様
  * 受け入れ基準 1）。すべての契機を 1 つの判定で処理する。
  * - 空文字列またはプリセット参照は `Preset` になる。初回起動は既定の空文字列、新規はプリセット ID、
  *   読込失敗は呼び出し側が代わりの処理として空文字列を渡す。
- * - それ以外の空でない参照は、全世界のメタデータを持つ `User` の地図になる。
+ * - それ以外の空でない参照は `User` になる。
  *
  * `loadable` は、ファイルの欠落や破損による読み込み失敗を呼び出し側が伝えるための引数である。
  * 利用者指定の参照が読み込めない場合は `Preset` を返す（読込失敗 → プリセット、FR-03）。
@@ -79,17 +68,8 @@ export interface ResolvedBasemap {
 export function resolveDisplayedBasemap(
   baseMapRef: string,
   loadable = true,
-): ResolvedBasemap {
-  if (baseMapRef === '' || baseMapRef === PRESET_BASEMAP_ID || !loadable) {
-    return {
-      kind: DISPLAYED_BASEMAP.Preset,
-      source: PRESET_BASEMAP_ID,
-      meta: FULL_WORLD_META,
-    };
-  }
-  return {
-    kind: DISPLAYED_BASEMAP.User,
-    source: baseMapRef,
-    meta: FULL_WORLD_META,
-  };
+): DisplayedBasemapKind {
+  return baseMapRef === '' || baseMapRef === PRESET_BASEMAP_ID || !loadable
+    ? DISPLAYED_BASEMAP.Preset
+    : DISPLAYED_BASEMAP.User;
 }

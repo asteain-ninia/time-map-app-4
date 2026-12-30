@@ -5,9 +5,8 @@
 // （教訓 5.19）。薄い Zustand ストアがこの関数の出力を反映する（技術方針 2.5）。
 // Canvas はリデューサーではなくストアを購読する（技術方針 2.3）。
 //
-// このリデューサーは、押下から移動、解放までの一連の操作を扱う（教訓 5.8）。
+// このリデューサーは、押下から解放までの一連の操作を扱う（教訓 5.8）。途中の移動は受け取らない。
 // - 押下: 押下した座標、対象（頂点または空白）、修飾キーを記録する。
-// - 移動: 一時状態（矩形の角やドラッグ位置）を更新する。
 // - 解放: 押下時に記録した同じ基準位置から移動の有無を判定し、操作を確定する（教訓 5.24）。
 //   クリックは置換または切り替え、ドラッグは矩形選択として処理する。
 //   一時状態は解放時に必ず初期化する（教訓 5.2）。
@@ -42,16 +41,8 @@ import {
 export const SELECTION_EVENT = {
   /** 世界座標でポインターを押下したイベントである。当たり判定の結果を保持する。 */
   PointerDown: 'pointerDown',
-  /** ポインターを世界座標上の別位置へ移動したイベントである。進行中の一時状態を更新する。 */
-  PointerMove: 'pointerMove',
   /** ポインターを解放したイベントである。クリック、矩形選択、移動の操作を確定する。 */
   PointerUp: 'pointerUp',
-  /** Escape キーを押下したイベントである。選択状態を消去し、一時状態を破棄する（FR-79）。 */
-  Escape: 'escape',
-  /**
-   * ツールまたはモードを切り替えたイベントである（U20）。一時状態と選択状態を破棄する（教訓 5.2）。
-   */
-  Reset: 'reset',
 } as const;
 
 export type SelectionEvent =
@@ -61,10 +52,7 @@ export type SelectionEvent =
       readonly hit: HitResult;
       readonly shiftHeld: boolean;
     }
-  | { readonly kind: typeof SELECTION_EVENT.PointerMove; readonly at: WorldCoordinate }
-  | { readonly kind: typeof SELECTION_EVENT.PointerUp; readonly at: WorldCoordinate }
-  | { readonly kind: typeof SELECTION_EVENT.Escape }
-  | { readonly kind: typeof SELECTION_EVENT.Reset };
+  | { readonly kind: typeof SELECTION_EVENT.PointerUp; readonly at: WorldCoordinate };
 
 // --- 矩形選択の当たり判定の受け取り -----------------------------------------
 //
@@ -103,8 +91,8 @@ export interface ReduceOptions {
 
 /**
  * 選択状態の純粋な遷移関数である。`state` は変更しない。
- * `PointerDown`、`PointerMove`、`PointerUp` で押下から移動、解放までを処理し、
- * `Escape` と `Reset` で選択を消去する。
+ * `PointerDown` と `PointerUp` で押下から解放までを処理する。Escape とツールの切り替えによる消去は
+ * ストアが行う。
  */
 export function reduceSelection(
   state: SelectionState,
@@ -114,16 +102,8 @@ export function reduceSelection(
   switch (event.kind) {
     case SELECTION_EVENT.PointerDown:
       return onPointerDown(state, event.at, event.hit, event.shiftHeld);
-    case SELECTION_EVENT.PointerMove:
-      return onPointerMove(state, event.at);
     case SELECTION_EVENT.PointerUp:
       return onPointerUp(state, event.at, options);
-    case SELECTION_EVENT.Escape:
-      // FR-79: Escape キーにより、アクティブ地物、頂点選択セット、一時状態をすべて消去する。
-      return EMPTY_SELECTION;
-    case SELECTION_EVENT.Reset:
-      // 教訓 5.2: ツールやモードの切り替え時は、一時状態と選択状態の両方を破棄する。
-      return EMPTY_SELECTION;
     default:
       return assertNever(event);
   }
@@ -173,7 +153,6 @@ function onPointerDown(
           ownerFeatureId: hit.featureId,
           pressedVertexId: hit.vertexId,
           origin: at,
-          current: at,
         });
       }
       // 未選択の頂点への通常の押下では、その場で選択集合をこの頂点で置き換え、
@@ -193,7 +172,6 @@ function onPointerDown(
         ownerFeatureId: hit.featureId,
         pressedVertexId: hit.vertexId,
         origin: at,
-        current: at,
       });
     }
 
@@ -211,7 +189,6 @@ function onPointerDown(
       return withTransient(base, {
         phase: POINTER_PHASE.RectangleDraft,
         origin: at,
-        current: at,
         shiftHeld,
       });
 
@@ -233,23 +210,6 @@ function applyVertexClick(
   return shiftHeld
     ? toggleVertex(state, ownerFeatureId, vertexId)
     : replaceVertices(state, ownerFeatureId, new Set([vertexId]));
-}
-
-// --- 移動 -------------------------------------------------------------------
-
-function onPointerMove(state: SelectionState, at: WorldCoordinate): SelectionState {
-  switch (state.transient.phase) {
-    case POINTER_PHASE.Idle:
-      // 進行中の操作がない場合、ポインター移動は選択処理に対して何もしない。
-      // ホバーは選択ではないためである。処理を省略せず、明示的に状態をそのまま返す（教訓 5.9）。
-      return state;
-    case POINTER_PHASE.RectangleDraft:
-      return withTransient(state, { ...state.transient, current: at });
-    case POINTER_PHASE.VertexDrag:
-      return withTransient(state, { ...state.transient, current: at });
-    default:
-      return assertNever(state.transient);
-  }
 }
 
 // --- 解放 -------------------------------------------------------------------

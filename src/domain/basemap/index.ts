@@ -20,7 +20,7 @@ export {
   type EquirectangularMeta,
   FULL_WORLD_META,
   DISPLAYED_BASEMAP,
-  type ResolvedBasemap,
+  type DisplayedBasemapKind,
   resolveDisplayedBasemap,
 } from './preset';
 

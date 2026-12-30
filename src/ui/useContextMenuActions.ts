@@ -216,7 +216,6 @@ export function useContextMenuActions({
         selection: promoteHitToSelection(s.selection, request.hit),
         mode: s.mode,
         activeTool: s.activeTool,
-        hit: request.hit,
         position: { x: request.clientX, y: request.clientY },
         lookups: {
           featureKindLookup: {

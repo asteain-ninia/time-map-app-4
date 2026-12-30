@@ -397,8 +397,6 @@ describe('time-anchor + history undo/redo — seed 34003 stateful rich bounded-m
           );
           if (existing) return;
 
-          const tag = `inv${seed}`;
-          const insertedId = asAnchorId(`${tag}-anchor`);
           // Reuse the rich pastEdit construction by routing through applyRichEdit.
           const inserted = applyRichEdit(initial, {
             kind: 'pastEdit',
@@ -409,8 +407,6 @@ describe('time-anchor + history undo/redo — seed 34003 stateful rich bounded-m
           // The inserted anchor id used by applyRichEdit's pastEdit branch.
           // It mints id `pe<seed>-anchor`; align our delete target with it.
           const peId = asAnchorId(`pe${seed}-anchor`);
-          void insertedId;
-          void tag;
           assertRichStepInvariants(inserted);
 
           // The insert must have added exactly one entry (or replaced via dedup,

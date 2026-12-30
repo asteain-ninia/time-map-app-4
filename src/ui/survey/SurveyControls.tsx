@@ -100,8 +100,7 @@ export interface SurveyMeasurementPanelProps<S> {
  * オプションバーの設定欄に出す測量の読み取り（増分 5a / 設計書 §C.4 の「測る」の行）。
  *
  * **帯は高さ 40px 固定・`overflow: hidden`** なので、ここに何を入れても地図の矩形は
- * 動かない（K-3）。窓が狭いときに真っ先に削られるのは案内の文で、距離と操作は残る
- * （`.survey-controls__guide` が `flex: 1 1 0` の縮む役を引き受ける＝survey.css）。
+ * 動かない（K-3）。
  */
 export function SurveyMeasurementPanel<S>(
   props: SurveyMeasurementPanelProps<S>,
@@ -149,7 +148,7 @@ export function SurveyMeasurementPanel<S>(
           丸ごと食い、「≫」の畳みが読み取りごと畳んでしまう（実測: 測っているのに距離が
           読めなくなった）。 */}
       {survey.active && (
-        <span className="survey-controls__guide" data-testid="survey-guide" role="status" hidden>
+        <span data-testid="survey-guide" role="status" hidden>
           {survey.draft === null
             ? SURVEY_STRINGS.guideIdle
             : SURVEY_STRINGS.guideAwaitingEnd}

@@ -869,11 +869,11 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
 
       {/* 案内・断り・確定の列は **オプションバーへ移した**（増分 5d / 設計書 §C.4 /
           E-2 / N-27）。ここに残すのは観測のミラーだけである。 */}
-      <span className="drill-tool__guide" data-testid="drill-guide" hidden>
+      <span data-testid="drill-guide" hidden>
         {drill.guide}
       </span>
       {drill.message !== null && (
-        <span className="drill-tool__message" data-testid="drill-message" hidden>
+        <span data-testid="drill-message" hidden>
           {drill.message}
         </span>
       )}

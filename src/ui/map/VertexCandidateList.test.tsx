@@ -29,7 +29,6 @@ const STATE: VertexCandidateState = {
     {
       featureId: asFeatureId('A'),
       vertexId: asVertexId('v412'),
-      featureName: 'A国',
       label: '頂点 #412（34.10°N 12.51°E・B国と共有）',
       distancePx: 0.4,
       coordinate: createCoordinate(12.51, 34.1),
@@ -37,7 +36,6 @@ const STATE: VertexCandidateState = {
     {
       featureId: asFeatureId('A'),
       vertexId: asVertexId('v413'),
-      featureName: 'A国',
       label: '頂点 #413（34.11°N 12.52°E）',
       distancePx: 1.2,
       coordinate: createCoordinate(12.52, 34.11),
@@ -50,7 +48,6 @@ function coincident(n: number): VertexCandidateState {
   const rows: VertexCandidateRow[] = Array.from({ length: n }, (_, i) => ({
     featureId: asFeatureId('A'),
     vertexId: asVertexId(`c${String(i)}`),
-    featureName: 'A国',
     label: `頂点 #c${String(i)}（0.00°N 0.00°E）`,
     distancePx: 0,
     coordinate: createCoordinate(0, 0),

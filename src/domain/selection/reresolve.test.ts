@@ -155,7 +155,6 @@ describe('structure-change re-resolution (教訓 5.11)', () => {
         ownerFeatureId: fid('A'),
         pressedVertexId: vid('A-v0'),
         origin: coord(0, 0),
-        current: coord(1, 1),
       },
     );
     const result = createCommandResult({ survived: dom(fid('A'), vid('A-v0')) });
@@ -381,7 +380,6 @@ describe('display re-validation (選択 heal の対称性)', () => {
         ownerFeatureId: fid('B'),
         pressedVertexId: vid('B-v0'),
         origin: coord(0, 0),
-        current: coord(1, 1),
       },
     );
     // B still resolves → unchanged, transient intact.

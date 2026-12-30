@@ -619,21 +619,6 @@ describe('D3 — 診断情報のログ欄はロガーを購読する / 時刻は
     expect(rows[0]).toHaveTextContent('紀元前27年');
   });
 
-  it('開いたまま clear すると欄が空文言へ戻る', () => {
-    const store = makeStore();
-    const registry = new CommandRegistry();
-    const logger = fixedLogger();
-    logger.log(LOG_LEVEL.Warning, '警告です');
-    render(<HelpToolsController store={store} registry={registry} logger={logger} />);
-    dispatch(registry, COMMAND_ID.HelpDiagnostics);
-    expect(screen.getAllByTestId('diagnostics-log-entry')).toHaveLength(1);
-
-    act(() => {
-      logger.clear();
-    });
-    expect(screen.getByTestId('diagnostics-empty-log')).toBeInTheDocument();
-  });
-
   it('概況の作中時刻は U21 の整形を使う（紀元前が「-27年」にならない）', () => {
     const store = createSessionStore<DomainProject>({
       initialDomain: buildEmptyProject(),

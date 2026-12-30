@@ -1122,10 +1122,8 @@ export function mixedForestArb(): fc.Arbitrary<ModelState> {
 // (feature count + an opaque tick); the SUT carries the heavy real state.
 // ---------------------------------------------------------------------------
 
-export interface StatefulModel {
-  /** ticks committed so far (for picker/index modulo determinism only). */
-  commits: number;
-}
+/** 操作の列に模型は要らない（確かめは `StatefulSut` の側がする）。 */
+export type NoModel = Record<string, never>;
 
 export class StatefulSut {
   state: AffState;
@@ -1221,13 +1219,13 @@ export class StatefulSut {
 }
 
 // ---------------------------------------------------------------------------
-// §18 stateful Commands (fast-check `Command<StatefulModel, StatefulSut>`).
+// §18 stateful Commands (fast-check `Command<NoModel, StatefulSut>`).
 // Each `check` is permissive (the real pipeline decides legality at run time);
 // `run` builds + applies the real proposal and runs the SUT battery. A `run`
 // that did not commit (rejected) leaves both model and SUT unchanged.
 // ---------------------------------------------------------------------------
 
-export type SCmd = fc.Command<StatefulModel, StatefulSut>;
+export type SCmd = fc.Command<NoModel, StatefulSut>;
 
 export class ExistingCmd implements SCmd {
   constructor(
@@ -1237,14 +1235,13 @@ export class ExistingCmd implements SCmd {
   check(): boolean {
     return true;
   }
-  run(m: StatefulModel, s: StatefulSut): void {
+  run(_m: NoModel, s: StatefulSut): void {
     const applied = applyAffCmd(s.state, {
       t: 'existing',
       targetWhich: this.targetWhich,
       parentWhich: this.parentWhich,
     });
     s.commitAndCheck(applied);
-    if (applied !== undefined) m.commits += 1;
   }
   toString(): string {
     return `existing(t=${this.targetWhich},p=${this.parentWhich})`;
@@ -1256,10 +1253,9 @@ export class NoneCmd implements SCmd {
   check(): boolean {
     return true;
   }
-  run(m: StatefulModel, s: StatefulSut): void {
+  run(_m: NoModel, s: StatefulSut): void {
     const applied = applyAffCmd(s.state, { t: 'none', targetWhich: this.targetWhich });
     s.commitAndCheck(applied);
-    if (applied !== undefined) m.commits += 1;
   }
   toString(): string {
     return `none(t=${this.targetWhich})`;
@@ -1275,14 +1271,13 @@ export class CreateUnderCmd implements SCmd {
   check(): boolean {
     return true;
   }
-  run(m: StatefulModel, s: StatefulSut): void {
+  run(_m: NoModel, s: StatefulSut): void {
     const applied = applyAffCmd2(s.state, {
       t: this.deep ? 'createDeepUnderExisting' : 'createUnderExisting',
       targetWhich: this.targetWhich,
       topWhich: this.topWhich,
     });
     s.commitAndCheck(applied);
-    if (applied !== undefined) m.commits += 1;
   }
   toString(): string {
     return `${this.deep ? 'createDeepUnder' : 'createUnder'}(t=${this.targetWhich},top=${this.topWhich})`;
@@ -1297,13 +1292,12 @@ export class CreateTopCmd implements SCmd {
   check(): boolean {
     return true;
   }
-  run(m: StatefulModel, s: StatefulSut): void {
+  run(_m: NoModel, s: StatefulSut): void {
     const applied = applyAffCmd(s.state, {
       t: this.deep ? 'createDeep' : 'createNewTop',
       targetWhich: this.targetWhich,
     });
     s.commitAndCheck(applied);
-    if (applied !== undefined) m.commits += 1;
   }
   toString(): string {
     return `${this.deep ? 'createDeep' : 'createTop'}(t=${this.targetWhich})`;
@@ -1320,7 +1314,7 @@ export class FederateCmd implements SCmd {
   check(): boolean {
     return true;
   }
-  run(m: StatefulModel, s: StatefulSut): void {
+  run(_m: NoModel, s: StatefulSut): void {
     const applied = applyAffCmd2(s.state, {
       t: 'federate4',
       aWhich: this.a,
@@ -1329,7 +1323,6 @@ export class FederateCmd implements SCmd {
       dWhich: this.d,
     });
     s.commitAndCheck(applied);
-    if (applied !== undefined) m.commits += 1;
   }
   toString(): string {
     return `federate4(${this.a},${this.b},${this.c},${this.d})`;
@@ -1352,7 +1345,7 @@ export class ReaffiliateRoundTripCmd implements SCmd {
   check(): boolean {
     return true;
   }
-  run(_m: StatefulModel, s: StatefulSut): void {
+  run(_m: NoModel, s: StatefulSut): void {
     const features = s.state.features;
     const forest = buildForest(features);
     const leaves = features.filter((f) => directChildIds(forest, f.id).length === 0);
@@ -1502,15 +1495,10 @@ export function wideForestArb(): fc.Arbitrary<ModelState> {
 // also runs the live picker⇔commit single-source probe (contract (A)).
 // ---------------------------------------------------------------------------
 
-export interface StatefulModel6 {
-  commits: number;
-}
-
 export interface JournalFrame {
   readonly command: Command<readonly Feature[]>;
   readonly preState: readonly Feature[];
   readonly postState: readonly Feature[];
-  readonly createdIds: readonly FeatureId[];
 }
 
 export class StatefulSut6 {
@@ -1581,7 +1569,6 @@ export class StatefulSut6 {
       command,
       preState: applied.baseline,
       postState: exec.state,
-      createdIds: applied.proposal.createdIds,
     });
 
     this.state = applied.next;
@@ -1686,7 +1673,7 @@ export class StatefulSut6 {
   }
 }
 
-export type SCmd6 = fc.Command<StatefulModel6, StatefulSut6>;
+export type SCmd6 = fc.Command<NoModel, StatefulSut6>;
 
 export class ExistingCmd6 implements SCmd6 {
   constructor(
@@ -1696,14 +1683,13 @@ export class ExistingCmd6 implements SCmd6 {
   check(): boolean {
     return true;
   }
-  run(m: StatefulModel6, s: StatefulSut6): void {
+  run(_m: NoModel, s: StatefulSut6): void {
     const applied = applyAffCmd(s.state, {
       t: 'existing',
       targetWhich: this.targetWhich,
       parentWhich: this.parentWhich,
     });
     s.commitAndCheck(applied);
-    if (applied !== undefined) m.commits += 1;
   }
   toString(): string {
     return `existing(t=${this.targetWhich},p=${this.parentWhich})`;
@@ -1715,10 +1701,9 @@ export class NoneCmd6 implements SCmd6 {
   check(): boolean {
     return true;
   }
-  run(m: StatefulModel6, s: StatefulSut6): void {
+  run(_m: NoModel, s: StatefulSut6): void {
     const applied = applyAffCmd(s.state, { t: 'none', targetWhich: this.targetWhich });
     s.commitAndCheck(applied);
-    if (applied !== undefined) m.commits += 1;
   }
   toString(): string {
     return `none(t=${this.targetWhich})`;
@@ -1734,14 +1719,13 @@ export class CreateUnderCmd6 implements SCmd6 {
   check(): boolean {
     return true;
   }
-  run(m: StatefulModel6, s: StatefulSut6): void {
+  run(_m: NoModel, s: StatefulSut6): void {
     const applied = applyAffCmd2(s.state, {
       t: this.deep ? 'createDeepUnderExisting' : 'createUnderExisting',
       targetWhich: this.targetWhich,
       topWhich: this.topWhich,
     });
     s.commitAndCheck(applied);
-    if (applied !== undefined) m.commits += 1;
   }
   toString(): string {
     return `${this.deep ? 'createDeepUnder' : 'createUnder'}(t=${this.targetWhich},top=${this.topWhich})`;
@@ -1758,7 +1742,7 @@ export class FederateCmd6 implements SCmd6 {
   check(): boolean {
     return true;
   }
-  run(m: StatefulModel6, s: StatefulSut6): void {
+  run(_m: NoModel, s: StatefulSut6): void {
     const applied = applyAffCmd2(s.state, {
       t: 'federate4',
       aWhich: this.a,
@@ -1767,7 +1751,6 @@ export class FederateCmd6 implements SCmd6 {
       dWhich: this.d,
     });
     s.commitAndCheck(applied);
-    if (applied !== undefined) m.commits += 1;
   }
   toString(): string {
     return `federate4(${this.a},${this.b},${this.c},${this.d})`;
@@ -1784,7 +1767,7 @@ export class DenestSubtreeCmd6 implements SCmd6 {
   check(): boolean {
     return true;
   }
-  run(m: StatefulModel6, s: StatefulSut6): void {
+  run(_m: NoModel, s: StatefulSut6): void {
     const features = s.state.features;
     const forest = buildForest(features);
     const subAggs = features.filter(
@@ -1804,7 +1787,6 @@ export class DenestSubtreeCmd6 implements SCmd6 {
     });
     if (applied === undefined) return; // legitimate rejection: no-op.
     s.commitAndCheck(applied);
-    m.commits += 1;
 
     const next = applied.next.features;
     const moved = next.find((f) => f.id === sub.id);
@@ -1834,7 +1816,7 @@ export class CycleAttemptCmd6 implements SCmd6 {
   check(): boolean {
     return true;
   }
-  run(_m: StatefulModel6, s: StatefulSut6): void {
+  run(_m: NoModel, s: StatefulSut6): void {
     const features = s.state.features;
     // Local descendantIds takes (features, id) and returns a Set<FeatureId>.
     const withDesc = features.filter((f) => descendantIds(features, f.id).size > 0);
@@ -1974,10 +1956,6 @@ export function denseForestArb(): fc.Arbitrary<ModelState> {
 // SINGLE source of fresh ids; it only ever advances on a real commit (undo/redo
 // replay the recorded proposal and never re-mint, 教訓 5.20).
 // ---------------------------------------------------------------------------
-
-export interface StatefulModel7 {
-  commits: number;
-}
 
 export interface UndoFrame7 {
   readonly command: Command<readonly Feature[]>;
@@ -2227,7 +2205,7 @@ export class StatefulSut7 {
   }
 }
 
-export type SCmd7 = fc.Command<StatefulModel7, StatefulSut7>;
+export type SCmd7 = fc.Command<NoModel, StatefulSut7>;
 
 export class AffiliationStep7 implements SCmd7 {
   constructor(
@@ -2236,10 +2214,9 @@ export class AffiliationStep7 implements SCmd7 {
   check(): boolean {
     return true;
   }
-  run(m: StatefulModel7, s: StatefulSut7): void {
+  run(_m: NoModel, s: StatefulSut7): void {
     const applied = applyAffCmd2(s.state, this.cmd);
     s.commitAndCheck(applied);
-    if (applied !== undefined) m.commits += 1;
   }
   toString(): string {
     return `aff(${JSON.stringify(this.cmd)})`;
@@ -2250,7 +2227,7 @@ export class UndoStep7 implements SCmd7 {
   check(): boolean {
     return true;
   }
-  run(_m: StatefulModel7, s: StatefulSut7): void {
+  run(_m: NoModel, s: StatefulSut7): void {
     s.doUndo();
   }
   toString(): string {
@@ -2262,7 +2239,7 @@ export class RedoStep7 implements SCmd7 {
   check(): boolean {
     return true;
   }
-  run(_m: StatefulModel7, s: StatefulSut7): void {
+  run(_m: NoModel, s: StatefulSut7): void {
     s.doRedo();
   }
   toString(): string {
@@ -2275,7 +2252,7 @@ export class SeriesEditStep7 implements SCmd7 {
   check(): boolean {
     return true;
   }
-  run(_m: StatefulModel7, s: StatefulSut7): void {
+  run(_m: NoModel, s: StatefulSut7): void {
     s.editSeries(this.op);
   }
   toString(): string {
@@ -2395,15 +2372,10 @@ export function mediumForestArb(): fc.Arbitrary<ModelState> {
 // applyPastEdit insert target (lastStart + gap) is always genuinely new.
 // ---------------------------------------------------------------------------
 
-export interface StatefulModel8 {
-  commits: number;
-}
-
 export interface Journal8 {
   readonly command: Command<readonly Feature[]>;
   readonly preState: readonly Feature[];
   readonly postState: readonly Feature[];
-  readonly createdIds: readonly FeatureId[];
 }
 
 export class StatefulSut8 {
@@ -2518,7 +2490,6 @@ export class StatefulSut8 {
       command,
       preState: applied.baseline,
       postState: exec.state,
-      createdIds: applied.proposal.createdIds,
     });
 
     this.state = applied.next;
@@ -2607,17 +2578,16 @@ export class StatefulSut8 {
   }
 }
 
-export type SCmd8 = fc.Command<StatefulModel8, StatefulSut8>;
+export type SCmd8 = fc.Command<NoModel, StatefulSut8>;
 
 export class AffStep8 implements SCmd8 {
   constructor(readonly cmd: AffCmd2) {}
   check(): boolean {
     return true;
   }
-  run(m: StatefulModel8, s: StatefulSut8): void {
+  run(_m: NoModel, s: StatefulSut8): void {
     const applied = applyAffCmd2(s.state, this.cmd);
     s.commitAndCheck(applied);
-    if (applied !== undefined) m.commits += 1;
   }
   toString(): string {
     return `aff(${JSON.stringify(this.cmd)})`;
@@ -2636,7 +2606,7 @@ export class CreateThenIsolate8 implements SCmd8 {
   check(): boolean {
     return true;
   }
-  run(m: StatefulModel8, s: StatefulSut8): void {
+  run(_m: NoModel, s: StatefulSut8): void {
     const features = s.state.features;
     const forest = buildForest(features);
     const leaves = features.filter((f) => directChildIds(forest, f.id).length === 0);
@@ -2648,7 +2618,6 @@ export class CreateThenIsolate8 implements SCmd8 {
     const created = applyAffCmd2(s.state, { t: 'createNewTop', targetWhich: leafIdx });
     if (created === undefined) return; // legitimate rejection: no-op.
     s.commitAndCheck(created);
-    m.commits += 1;
 
     const newTops = created.proposal.createdIds;
     expect(newTops.length, 'createNewTop minted no top').toBeGreaterThan(0);
@@ -2670,7 +2639,6 @@ export class CreateThenIsolate8 implements SCmd8 {
       return;
     }
     s.commitAndCheck(isolated);
-    m.commits += 1;
 
     // op∘逆op: the leaf is top-level again.
     const restored = s.state.features.find((f) => f.id === leaf.id);
@@ -2694,7 +2662,7 @@ export class PastEditStep8 implements SCmd8 {
   check(): boolean {
     return true;
   }
-  run(_m: StatefulModel8, s: StatefulSut8): void {
+  run(_m: NoModel, s: StatefulSut8): void {
     s.pastEdit(this.insert, this.which);
   }
   toString(): string {

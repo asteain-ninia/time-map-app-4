@@ -6,8 +6,7 @@
 // （B395）では、その年からの所属は確定の前も後も同じ上位領域の下で、変わった
 // 区間だけを列挙すると再び現れる年が出てこない。確定前から最上位だった地物では、
 // 上位領域が居ない間の「最上位」も前後で同じで、不在そのものが消える。そこで
-// ここは確定後の所属の移り変わり（年表）を区間の列で返し、前との比較は
-// 「どこまで言うか」を決める材料として一緒に持たせる。文にするのは UI 層。
+// ここは確定後の所属の移り変わり（年表）を区間の列で返す。文にするのは UI 層。
 //
 // 確定の処理は丸ごと仮実行しない。後の所属は確定と同じ引き継ぎの計画
 // （`parent-carry.ts` の `planParentCarry`）から組み立てる: 確定の年から
@@ -36,16 +35,10 @@ import { insideAny, intersectIntervals, mergeIntervals, type TimeInterval } from
 /** 年表の 1 区間。半開区間 [start, end) の間、値は変わらない。 */
 export interface AffiliationSegment {
   readonly interval: TimeInterval;
-  /** 移す地物自身がその区間に存在するか（確定の前後で同じ数え方）。 */
-  readonly exists: boolean;
   /** 上位領域の下位領域として数えられる区間か（`countedAsChildIntervals`）。 */
   readonly countedAsChild: boolean;
-  /** 記録が指す所属（確定の前）。最上位なら undefined。 */
-  readonly recordedBeforeParentId: FeatureId | undefined;
   /** 記録が指す所属（確定の後）。上位領域が居ない年も指したままの値を保つ。 */
   readonly recordedAfterParentId: FeatureId | undefined;
-  /** 読まれる所属（確定の前）。指す上位領域が居ない年は最上位（undefined）。 */
-  readonly beforeParentId: FeatureId | undefined;
   /** 読まれる所属（確定の後）。指す上位領域が居ない年は最上位（undefined）。 */
   readonly afterParentId: FeatureId | undefined;
 }
@@ -71,8 +64,7 @@ export interface AffiliationTimelineInput {
 
 /**
  * `at` に `targetId` を `destinationParentId` の下へ移すときの、確定の年以降の所属の年表。隣接して
- * 値が同じ区間はまとめる。存在しない年の区間も（exists: false で）返すため、呼び出し元は存在する
- * 区間だけを参照すればよい。
+ * 値が同じ区間はまとめる。地物が存在しない年の区間も返す。
  */
 export function affiliationTimeline(
   input: AffiliationTimelineInput,
@@ -133,30 +125,22 @@ export function affiliationTimeline(
         : undefined;
     const carried = stopsAt === null || compare(start, stopsAt, calendar) < 0;
     const recordedAfter = carried ? destinationParentId : recordedBefore;
-    const read = (
-      recorded: FeatureId | undefined,
-      exists: (id: FeatureId) => readonly TimeInterval[],
-    ): FeatureId | undefined =>
-      recorded !== undefined && insideAny(start, exists(recorded), calendar) ? recorded : undefined;
     const segment: AffiliationSegment = {
       interval: { start, end },
-      exists: insideAny(start, presence, calendar),
       countedAsChild: insideAny(start, counted, calendar),
-      recordedBeforeParentId: recordedBefore,
       recordedAfterParentId: recordedAfter,
-      beforeParentId: read(recordedBefore, (id) => existenceIntervals(index, id)),
-      afterParentId: read(recordedAfter, existsAfter),
+      afterParentId:
+        recordedAfter !== undefined && insideAny(start, existsAfter(recordedAfter), calendar)
+          ? recordedAfter
+          : undefined,
     };
     const last = segments[segments.length - 1];
     if (
       last !== undefined &&
       last.interval.end !== null &&
       compare(last.interval.end, start, calendar) === 0 &&
-      last.exists === segment.exists &&
       last.countedAsChild === segment.countedAsChild &&
-      last.recordedBeforeParentId === segment.recordedBeforeParentId &&
       last.recordedAfterParentId === segment.recordedAfterParentId &&
-      last.beforeParentId === segment.beforeParentId &&
       last.afterParentId === segment.afterParentId
     ) {
       segments[segments.length - 1] = { ...last, interval: { start: last.interval.start, end } };

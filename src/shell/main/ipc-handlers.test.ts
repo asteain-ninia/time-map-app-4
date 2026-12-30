@@ -361,7 +361,7 @@ describe('IPC channel names come from the shared contract (受け入れ基準4)'
 
   // FR-107 close ブリッジ（受信側）: レンダラのガード判定は **この一箇所** から close ガードへ
   // 渡る。ハンドラが payload をそのまま渡し、必ず ack を返すこと。
-  it('CloseResponse hands the renderer verdict to the close guard and acks', async () => {
+  it('CloseResponse hands the renderer verdict to the close guard', async () => {
     const accept = vi.fn();
     const handlers = new Map<IpcChannel, (...args: never[]) => unknown>();
     const { deps } = makeDeps({
@@ -375,17 +375,16 @@ describe('IPC channel names come from the shared contract (受け入れ基準4)'
     expect(handler).toBeDefined();
     const verdict = { requestId: 'req-1', allow: true };
     // 所見3: 受信側は event.sender.id を読み、判定と一緒にガードへ渡す（要求元検証）.
-    const ack = await (handler as (event: unknown, payload: unknown) => unknown)(
+    await (handler as (event: unknown, payload: unknown) => unknown)(
       { sender: { id: 7 } },
       verdict,
     );
     expect(accept).toHaveBeenCalledWith(verdict, 7);
-    expect(ack).toEqual({ ok: true });
   });
 
   // FR-107 close ブリッジ（受信側・受領 ACK）: 判定より前に届く ACK も **この一箇所** から
-  // ガードへ渡り、必ず ack を返す（購読者不在検出のため main が待てる状態にする）。
-  it('CloseAck hands the renderer receipt to the close guard and acks', async () => {
+  // ガードへ渡る。
+  it('CloseAck hands the renderer receipt to the close guard', async () => {
     const acceptAck = vi.fn();
     const handlers = new Map<IpcChannel, (...args: never[]) => unknown>();
     const { deps } = makeDeps({
@@ -399,12 +398,11 @@ describe('IPC channel names come from the shared contract (受け入れ基準4)'
     expect(handler).toBeDefined();
     const payload = { requestId: 'req-1' };
     // 所見3: 受領 ACK も event.sender.id と一緒にガードへ渡る（要求元検証）.
-    const ack = await (handler as (event: unknown, payload: unknown) => unknown)(
+    await (handler as (event: unknown, payload: unknown) => unknown)(
       { sender: { id: 9 } },
       payload,
     );
     expect(acceptAck).toHaveBeenCalledWith(payload, 9);
-    expect(ack).toEqual({ ok: true });
   });
 
   it('CloseAck never throws back into the renderer (guard errors are contained)', async () => {
@@ -424,7 +422,7 @@ describe('IPC channel names come from the shared contract (受け入れ基準4)'
     ) => unknown;
     await expect(
       Promise.resolve(handler({ sender: { id: 1 } }, { requestId: 'x' })),
-    ).resolves.toEqual({ ok: true });
+    ).resolves.toBeUndefined();
   });
 
   it('CloseResponse never throws back into the renderer (guard errors are contained)', async () => {
@@ -444,7 +442,7 @@ describe('IPC channel names come from the shared contract (受け入れ基準4)'
     ) => unknown;
     await expect(
       Promise.resolve(handler({ sender: { id: 1 } }, { requestId: 'x', allow: false })),
-    ).resolves.toEqual({ ok: true });
+    ).resolves.toBeUndefined();
   });
 
   it('a renamed channel would break the set equality (偶然一致に頼らない)', () => {

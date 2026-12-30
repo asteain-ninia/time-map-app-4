@@ -127,16 +127,14 @@ export const FLOW_KIND = {
   EndHere: 'endHere',
 } as const;
 
-export type FlowKind = (typeof FLOW_KIND)[keyof typeof FLOW_KIND];
-
 /**
- * A launch intent for one existing flow. Discriminated by {@link FlowKind} so a
+ * A launch intent for one existing flow. Discriminated by {@link FLOW_KIND} so a
  * payload is only readable for the right flow (教訓 5.19). The shell calls the
  * matching dependency launcher with this payload — it never builds a simplified
  * side-path (教訓 5.6: same flow as the button path).
  */
 export type DispatchIntent =
-  | { readonly kind: typeof FLOW_KIND.Delete; readonly featureId: FeatureId; readonly featureKind: FeatureKind }
+  | { readonly kind: typeof FLOW_KIND.Delete; readonly featureId: FeatureId }
   | {
       readonly kind: typeof FLOW_KIND.DeleteVertex;
       /** The owner whose selected vertices are deleted (FR-81 single owner). */
@@ -144,7 +142,7 @@ export type DispatchIntent =
       /** The vertices to delete (the current selection set). */
       readonly vertexIds: ReadonlySet<VertexId>;
     }
-  | { readonly kind: typeof FLOW_KIND.EditProperties; readonly featureId: FeatureId; readonly featureKind: FeatureKind }
+  | { readonly kind: typeof FLOW_KIND.EditProperties; readonly featureId: FeatureId }
   | {
       readonly kind: typeof FLOW_KIND.CreateAnchorHere;
       /** いま見ている年に錨を 1 本足す相手（対象は 1 件に定まっているときだけ）。 */
@@ -173,7 +171,7 @@ export type DispatchIntent =
       readonly ownerFeatureId: FeatureId | null;
     }
   | { readonly kind: typeof FLOW_KIND.Split; readonly featureId: FeatureId }
-  | { readonly kind: typeof FLOW_KIND.ChangeAffiliation; readonly featureId: FeatureId; readonly featureKind: FeatureKind }
+  | { readonly kind: typeof FLOW_KIND.ChangeAffiliation; readonly featureId: FeatureId }
   | {
       readonly kind: typeof FLOW_KIND.Merge;
       /** The leaf feature seeded as the first merge target (U30 collects more). */

@@ -904,12 +904,12 @@ export function ReparentToolController<S>(
           上には描かない ―― 旧版はこの 2 つだけが `hidden` になっておらず、地図の上端に
           黒帯として出たまま、同じ文言が帯の「次の一手」にも出る **二重表示**だった
           （増分 5 の審査で指摘された残り 1 件）。ほかの 4 道具と同じ形に揃える。 */}
-      <span className="reparent-tool__guide" data-testid="reparent-guide" hidden>
+      <span data-testid="reparent-guide" hidden>
         {reparent.guide}
       </span>
 
       {reparent.message !== null && (
-        <span className="reparent-tool__message" data-testid="reparent-message" hidden>
+        <span data-testid="reparent-message" hidden>
           {reparent.message}
         </span>
       )}

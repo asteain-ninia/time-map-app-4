@@ -73,8 +73,6 @@ export interface ComposeInput {
   readonly vertexIds: ReadonlySet<VertexId>;
   /** U22's analyzed vertex context (FR-81) — single/multi/unknown/empty. */
   readonly vertexContext: VertexContext;
-  /** The vertex the right-click hit, if any (the unshare first候補, §4.3). */
-  readonly hitVertexId: VertexId | null;
   /** Where the menu should open (screen pixels). */
   readonly position: MenuPosition;
   /** Current tool kind (FR-96 input). */

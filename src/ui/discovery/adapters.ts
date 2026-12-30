@@ -19,7 +19,6 @@ import type { DomainFeatureKind } from './axes';
 import { kindAxisOf } from './axes';
 import { toSearchableText } from './sanitize';
 import type { SearchableFeature } from './search';
-import type { FeatureDisplayMeta } from './visibility';
 
 /**
  * The U32 read port: the現在の表示状態 (現在時刻に有効な地物集合とその属性). The
@@ -41,11 +40,6 @@ export interface FeatureReadModel {
   readonly workingMemo: string;
   /** 属性値 (種別ラベル FR-40 / 年代 FR-97 ほか) already stringified for search. */
   readonly attributeValues: readonly string[];
-}
-
-/** Map a U32 read record to the display-resolution meta (visibility.ts input). */
-export function toDisplayMeta(record: FeatureReadModel): FeatureDisplayMeta {
-  return { id: record.id, kind: record.kind, depth: record.depth };
 }
 
 /**

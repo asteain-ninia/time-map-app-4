@@ -113,10 +113,10 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
   it('同じ区画へ続けて 2 回寄せても、2 回とも届く（要求ごとに別物として扱う）', () => {
     const focusStore = new SidebarFocusStore();
     const seen: string[] = [];
-    focusStore.subscribe((r) => seen.push(`${r.section}:${String(r.nonce)}`));
+    focusStore.subscribe((section) => seen.push(section));
     focusStore.focus(SIDEBAR_SECTION.Properties);
     focusStore.focus(SIDEBAR_SECTION.Properties);
-    expect(seen).toEqual(['properties:1', 'properties:2']);
+    expect(seen).toEqual(['properties', 'properties']);
   });
 
   it('仕切りが居る（掴んで上下に動かせる）', () => {

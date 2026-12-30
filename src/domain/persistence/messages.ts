@@ -65,8 +65,6 @@ export const PERSISTENCE_MESSAGES = {
     'この集約地物をそのまま残して読み込みます（記録は変更しません。下位領域が存在しないため地図に表示されません。あとで修正してください）。',
   repairKeepDirectDomainWithoutParent:
     'この直轄領をそのまま残して読み込みます（記録は変更しません。上位領域が下位領域を持つ年にこの直轄領の記録がないため、地図に表示されません。あとで修正してください）。',
-  repairKeepUnsharedSeam:
-    'そのまま残して読み込みます（記録は変更しません。共有頂点で接続されていないため、境界の頂点を動かすと境界が離れます）。',
   repairDropRingHierarchyFeature:
     'リング階層（領土と穴の入れ子関係・包含）が壊れている地物を、すべての年の記録ごと読み込みから除外します。',
   repairDropOverlappingFeature: '重なっている地物の一方を、すべての年の記録ごと読み込みから除外します。',

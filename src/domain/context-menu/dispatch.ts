@@ -20,7 +20,6 @@ import type { FeatureId, VertexId } from '../ids';
 import {
   FLOW_KIND,
   type DispatchIntent,
-  type FeatureKind,
 } from './contracts';
 import { MENU_ITEM_KIND, type ContextMenuItem, type MenuItemKind } from './items';
 import {
@@ -63,15 +62,10 @@ export function isBlocked(result: DispatchResult): result is DispatchBlocked {
 // VertexOnly target whose single owner names the feature (§4.2). Returns null
 // when no single feature is named (multi/unknown owner) — the caller blocks.
 
-interface FeatureTargetInfo {
-  readonly featureId: FeatureId;
-  readonly featureKind: FeatureKind;
-}
-
-function featureTargetOf(target: MenuTarget): FeatureTargetInfo | null {
+function featureTargetOf(target: MenuTarget): FeatureId | null {
   switch (target.kind) {
     case MENU_TARGET_KIND.Feature:
-      return { featureId: target.featureId, featureKind: target.featureKind };
+      return target.featureId;
     case MENU_TARGET_KIND.VertexOnly:
       // VertexOnly names a feature via a single owner, and the composer resolved
       // that owner's kind onto the target (compose.resolveMenuTarget). When both
@@ -80,7 +74,7 @@ function featureTargetOf(target: MenuTarget): FeatureTargetInfo | null {
       // there is no separate shell re-resolution path (出す=発火できる, 受け入れ
       // 基準 6/8, 教訓 5.6). Multi/unknown owners have null kind → block.
       if (target.ownerFeatureId !== null && target.ownerFeatureKind !== null) {
-        return { featureId: target.ownerFeatureId, featureKind: target.ownerFeatureKind };
+        return target.ownerFeatureId;
       }
       return null;
     case MENU_TARGET_KIND.None:
@@ -187,12 +181,12 @@ export function dispatchMenuItem(
     return blocked(DISPATCH_BLOCKED_KIND.ItemDisabled);
   }
 
-  const ft = featureTargetOf(model.target);
+  const featureId = featureTargetOf(model.target);
 
   switch (itemKind) {
     case MENU_ITEM_KIND.Delete: {
-      if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
-      return { kind: FLOW_KIND.Delete, featureId: ft.featureId, featureKind: ft.featureKind };
+      if (featureId === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
+      return { kind: FLOW_KIND.Delete, featureId };
     }
     case MENU_ITEM_KIND.DeleteVertex: {
       const dv = deleteVertexTargetOf(model.target);
@@ -200,39 +194,31 @@ export function dispatchMenuItem(
       return { kind: FLOW_KIND.DeleteVertex, ownerFeatureId: dv.ownerFeatureId, vertexIds: dv.vertexIds };
     }
     case MENU_ITEM_KIND.EditProperties: {
-      if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
-      return {
-        kind: FLOW_KIND.EditProperties,
-        featureId: ft.featureId,
-        featureKind: ft.featureKind,
-      };
+      if (featureId === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
+      return { kind: FLOW_KIND.EditProperties, featureId };
     }
     case MENU_ITEM_KIND.CreateAnchorHere: {
       // FR-57 / 設計書 §D.3「この年に歴史の錨を作成」— プロパティ編集と同じ対象解決（対象地物 1 件）。
       // インテントが渡すのは対象の ID だけで、「いま表示している年」と「錨があるか」は shell 側が現在の
       // 値から決める（純粋な dispatch は時刻を扱わない）。
-      if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
-      return { kind: FLOW_KIND.CreateAnchorHere, featureId: ft.featureId };
+      if (featureId === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
+      return { kind: FLOW_KIND.CreateAnchorHere, featureId };
     }
     case MENU_ITEM_KIND.Split: {
-      if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
+      if (featureId === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
       // 分割 is leaf-only; the composer only offers it for a leaf target, so the
       // intent carries just the feature id (FR-44, 教訓 5.25).
-      return { kind: FLOW_KIND.Split, featureId: ft.featureId };
+      return { kind: FLOW_KIND.Split, featureId };
     }
     case MENU_ITEM_KIND.ChangeAffiliation: {
-      if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
-      return {
-        kind: FLOW_KIND.ChangeAffiliation,
-        featureId: ft.featureId,
-        featureKind: ft.featureKind,
-      };
+      if (featureId === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
+      return { kind: FLOW_KIND.ChangeAffiliation, featureId };
     }
     case MENU_ITEM_KIND.Merge: {
       // 結合 (U30) — distinct from 所属変更 (教訓 5.27). 押した地物を含む 2 件以上の
       // 印があるときだけ有効になり、結合機能はその印を対象にする（B479）。
-      if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
-      return { kind: FLOW_KIND.Merge, seedFeatureId: ft.featureId };
+      if (featureId === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
+      return { kind: FLOW_KIND.Merge, seedFeatureId: featureId };
     }
     case MENU_ITEM_KIND.Unshare: {
       const us = unshareTargetOf(model.target);
@@ -247,18 +233,18 @@ export function dispatchMenuItem(
       // FR-113 個別非表示 — a display-only op on the target feature. Reuses the SAME
       // feature-target resolution the edit items use (composer offered it only for a
       // resolvable single feature, so this fires exactly what was shown, 教訓 5.6).
-      if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
-      return { kind: FLOW_KIND.HideFeature, featureId: ft.featureId };
+      if (featureId === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
+      return { kind: FLOW_KIND.HideFeature, featureId };
     }
     case MENU_ITEM_KIND.EmphasizeFeature:
     case MENU_ITEM_KIND.UnemphasizeFeature: {
       // FR-113 Phase 2 強調 — display-only, same feature-target resolution as 個別非表示.
       // The chosen ITEM decides the direction, so the intent says exactly what the label
       // promised (「この地物を強調」⇒ true /「強調を解除」⇒ false, 教訓 5.6).
-      if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
+      if (featureId === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
       return {
         kind: FLOW_KIND.SetFeatureEmphasis,
-        featureId: ft.featureId,
+        featureId,
         emphasized: itemKind === MENU_ITEM_KIND.EmphasizeFeature,
       };
     }
@@ -266,18 +252,18 @@ export function dispatchMenuItem(
     case MENU_ITEM_KIND.UnmarkTarget: {
       // 対象の印（増分 7 / 設計書 §D.5）。強調のペアと同じ形で、**表示した項目が動作を決める**――
       // 表示したラベルどおりの操作が行われる（教訓 5.6）。
-      if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
+      if (featureId === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
       return {
         kind: FLOW_KIND.SetFeatureMark,
-        featureId: ft.featureId,
+        featureId,
         marked: itemKind === MENU_ITEM_KIND.MarkTarget,
       };
     }
     case MENU_ITEM_KIND.MarkSubtree: {
       // 集約地物の全下位領域へ印をつける（FR-48 後半）。展開そのものはドメインの
       // `leafDescendantIds` が行うため、インテントが渡すのは対象の ID だけである。
-      if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
-      return { kind: FLOW_KIND.MarkSubtree, featureId: ft.featureId };
+      if (featureId === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
+      return { kind: FLOW_KIND.MarkSubtree, featureId };
     }
     case MENU_ITEM_KIND.ReparentMarked: {
       // **模型が運んでいる印**を使う（開いたときの集合＝出したものが起きる）。
@@ -294,8 +280,8 @@ export function dispatchMenuItem(
       // 「この年で終了する」（設計書 §A.3 の入口 A）。削除ではなく錨の
       // 存続期間に終了を打つので、意図が運ぶのは相手の id だけ（年は shell が生きた
       // 値から決める＝純粋な dispatch は時刻を知らない）。
-      if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
-      return { kind: FLOW_KIND.EndHere, featureId: ft.featureId };
+      if (featureId === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
+      return { kind: FLOW_KIND.EndHere, featureId };
     }
     default:
       return assertNever(itemKind);

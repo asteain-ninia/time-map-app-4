@@ -9,7 +9,6 @@ import {
   clampPanelPosition,
   dragReducer,
   fitPanelInViewport,
-  wasClick,
   type DragState,
 } from './drag';
 
@@ -70,8 +69,6 @@ describe('dragReducer (教訓 5.8: 全パスで開始・更新・終了)', () =>
       pointer: at(5, 5),
       panelPosition: at(0, 0),
     });
-    // The click path: detect it BEFORE release clears the state.
-    expect(wasClick(s)).toBe(true);
     s = dragReducer(s, { type: 'release' });
     expect(s).toEqual(IDLE_DRAG);
   });
@@ -79,16 +76,6 @@ describe('dragReducer (教訓 5.8: 全パスで開始・更新・終了)', () =>
   it('move/release while idle are no-ops (lost pointer-up never sticks)', () => {
     expect(dragReducer(IDLE_DRAG, { type: 'move', pointer: at(1, 1) })).toEqual(IDLE_DRAG);
     expect(dragReducer(IDLE_DRAG, { type: 'release' })).toEqual(IDLE_DRAG);
-  });
-
-  it('wasClick is false once a real drag occurred', () => {
-    let s: DragState = dragReducer(IDLE_DRAG, {
-      type: 'press',
-      pointer: at(0, 0),
-      panelPosition: at(0, 0),
-    });
-    s = dragReducer(s, { type: 'move', pointer: at(50, 0) });
-    expect(wasClick(s)).toBe(false);
   });
 });
 

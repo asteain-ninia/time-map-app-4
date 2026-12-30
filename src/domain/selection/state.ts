@@ -51,8 +51,6 @@ export type Transient =
       readonly phase: typeof POINTER_PHASE.RectangleDraft;
       /** ドラッグ開始位置。選択矩形の 1 つの角になる。 */
       readonly origin: WorldCoordinate;
-      /** 現在の対角の位置。移動時に更新され、移動前は `origin` と等しい。 */
-      readonly current: WorldCoordinate;
       /**
        * 押下時に Shift キーが押されていたか。真の場合、範囲選択は置き換えではなく追加になる
        * （FR-80）。
@@ -71,8 +69,6 @@ export type Transient =
       readonly pressedVertexId: VertexId;
       /** ドラッグ開始位置。移動量の基準になる（教訓 5.24）。 */
       readonly origin: WorldCoordinate;
-      /** 現在のポインタ位置。移動時に更新され、移動前は `origin` と等しい。 */
-      readonly current: WorldCoordinate;
     };
 
 export const IDLE_TRANSIENT: Transient = { phase: POINTER_PHASE.Idle };
@@ -242,9 +238,4 @@ export function discardTransient(state: SelectionState): SelectionState {
   return state.transient.phase === POINTER_PHASE.Idle
     ? state
     : { ...state, transient: IDLE_TRANSIENT };
-}
-
-/** 範囲選択またはドラッグのポインタ操作が進行中の場合に限り真を返す。 */
-export function isInteracting(state: SelectionState): boolean {
-  return state.transient.phase !== POINTER_PHASE.Idle;
 }

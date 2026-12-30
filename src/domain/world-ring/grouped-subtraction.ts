@@ -1,7 +1,6 @@
 // B728 の純粋な差の計算。採番・記録の書き込みは呼び手が一件ずつ行う。
 // 一周する外周の内側に完全にある、互いに離れた普通の輪をまとめて引く。
-// 条件が証明できない面では、元の順で一件ずつ引く。純粋。
-import { finishProcessSteps } from '../finish-steps';
+// 条件が証明できない面では覚えを返さず、呼び手が元の順で一件ずつ引く。純粋。
 import { ringHasNoArea, ringHasZeroLengthEdge, ringSelfIntersects } from '../geometry/predicates';
 import { storedCoordinate } from '../geo/seam';
 import { POLE_SIDE } from '../ring';
@@ -90,17 +89,6 @@ function wellSeparatedRing(points: GeoRing): boolean {
   return true;
 }
 
-function* sequential(subject: WorldArea, clips: readonly WorldArea[]): Generator<void, WorldSubtraction, void> {
-  let rest = subject;
-  for (const clip of clips) {
-    const result = yield* subtractWorldLandSteps(rest, clip);
-    if (result.kind !== 'ok') return result;
-    rest = result.area;
-    yield;
-  }
-  return rest.length === 0 ? { kind: 'empty' } : { kind: 'ok', area: rest };
-}
-
 /** 角が格子上で、継ぎ目・極を通らず、幅のある普通の輪。範囲は辺まで包含する。 */
 function interiorClip(area: WorldArea): Interior | undefined {
   const piece = area[0];
@@ -145,7 +133,7 @@ const sameKeys = (a: readonly string[], b: readonly string[]): boolean =>
  * 一周する外周だけの土地から互いに離れた相手を引く候補。
  * どの相手も海岸線の緯度範囲より極の側にあり、相手同士の外接矩形も離れている場合だけ、経度順の小範囲を
  * 元の外周から独立に引く。各結果が外周そのまま、引く輪と同じ頂点を持つ穴だけであることも確認する。
- * 条件外の材料（継ぎ目・接触・穴・斜めの海岸線との交差など）は元の順の引き算。時間の上限は保証しない。
+ * 条件外の材料（継ぎ目・接触・穴・斜めの海岸線との交差など）には答えない。時間の上限は保証しない。
  */
 function* groupedInteriorSteps(
   subject: WorldArea,
@@ -200,17 +188,6 @@ function* groupedInteriorSteps(
     yield;
   }
   return [{ outer: canonicalOuter ?? outer, holes }];
-}
-
-/** 束で証明できなければ既存の逐次計算を使う。 */
-export function* subtractWorldLandGroupedSteps(
-  subject: WorldArea,
-  clips: readonly WorldArea[],
-  maxClipsPerGroup: number,
-): Generator<void, WorldSubtraction, void> {
-  if (!Number.isSafeInteger(maxClipsPerGroup) || maxClipsPerGroup < 1) return { kind: 'rejected' };
-  const grouped = yield* groupedInteriorSteps(subject, clips, maxClipsPerGroup);
-  return grouped === undefined ? yield* sequential(subject, clips) : { kind: 'ok', area: grouped };
 }
 
 /** 始点・向き・実際の座標まで比較する。格子の鍵だけを比較して記録を変えてはいけない。 */
@@ -290,10 +267,6 @@ export function* prepareGroupedWorldCuts(
     },
   };
 }
-
-export const subtractWorldLandGrouped = (
-  subject: WorldArea, clips: readonly WorldArea[], maxClipsPerGroup: number,
-): WorldSubtraction => finishProcessSteps(subtractWorldLandGroupedSteps(subject, clips, maxClipsPerGroup));
 
 /** 読み出した土地をここで球の輪郭にそろえる。幾何の外の記録や採番には触れない。 */
 type CutLand = { readonly kind: 'world'; readonly shape: WorldArea } |

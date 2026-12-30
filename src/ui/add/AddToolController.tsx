@@ -474,8 +474,6 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 道具の持ち替えの effect は局面の変化では張り替わらないので、捨てる瞬間の文は写しで読む。
   const describeDraftRef = useRef(describeDraft);
   describeDraftRef.current = describeDraft;
-  const shapeConfirmedRef = useRef(shapeConfirmed);
-  shapeConfirmedRef.current = shapeConfirmed;
   const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
   const loadNonceRef = useRef(projectLoadNonce);
   useEffect(() => {
@@ -555,14 +553,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 移動してしまう）。
     if (activeKind === null) prevActiveRef.current = activeFeature;
     const lost = draftSizeRef.current;
-    if (shapeConfirmedRef.current) {
-      // 素性を入力している間は確認せずに捨てる方針のまま、頂点の数ではなく描いた形と入力した内容で
-      // 表示する（B406）。アプリ自身の構え直しでは表示しない。
-      const what = describeDraftRef.current();
-      if (what !== '' && shouldAnnounceUnconfirmedDrawingExit(previousTool, store.getState(), 1)) {
-        onDraftLost?.(what, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
-      }
-    } else if (shouldAnnounceUnconfirmedDrawingExit(previousTool, store.getState(), lost)) {
+    if (shouldAnnounceUnconfirmedDrawingExit(previousTool, store.getState(), lost)) {
       onDraftDiscarded?.(lost);
     }
     if (activeKind === null) {
@@ -1022,17 +1013,10 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 下の 4 つの押し込みの依存に入っている ―― `claim()` / `reset()` は中身を空へ戻すので、
   // 押し込んだ側が黙っていると帯が空のまま固まる。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
-  const optionOwnerRef = useRef<object | null>(null);
   useEffect(() => {
     if (optionBar === undefined) return;
     if (activeKind === null) return;
-    const owner = {};
-    optionOwnerRef.current = owner;
-    const release = optionBar.claim(owner);
-    return () => {
-      optionOwnerRef.current = null;
-      release();
-    };
+    return optionBar.claim({});
   }, [optionBar, activeKind]);
 
   const clearPreviewSnap = add.clearPreviewSnap;

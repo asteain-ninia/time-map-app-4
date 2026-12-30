@@ -31,18 +31,10 @@
   font-size: 12px;
 }
 
-/* オプションバーの中の姿（増分 5a）。窓が狭いときに真っ先に削られるのは案内の文で、
-   距離と操作は残す ―― 案内だけが縮む役（`flex: 1 1 0`）を引き受ける。 */
+/* オプションバーの中の姿（増分 5a）。 */
 .survey-controls--bar {
   min-width: 0;
   overflow: hidden;
-}
-
-/* **案内の文は帯の「次の一手」が出す**ので、ここは観測のミラー（`hidden`）である。
-   クラスで `display` を書くと `[hidden]` に勝ってしまい、隠したはずの長い文が設定欄の
-   幅を食う（開発ガイド §5.56）。だから `display` は書かず、打ち消しだけを明記する。 */
-.survey-controls--bar .survey-controls__guide[hidden] {
-  display: none;
 }
 
 .survey-controls--bar .survey-controls__readout {
@@ -60,17 +52,6 @@
    boxes are part of the topbar's fixed occupancy. */
 .survey-controls button {
   white-space: nowrap;
-}
-
-.survey-controls__guide {
-  color: inherit;
-  opacity: 0.85;
-  /* 第6工程 (B2 fixed occupancy): the two guide strings (始点/終点) differ in
-     length; the box is sized to the LONGER one so a phase change never re-wraps
-     the menu-bar row mid-gesture (the map cell must not move between the two
-     survey clicks — 世界端跨ぎ e2e). */
-  display: inline-block;
-  min-width: 24em;
 }
 
 .survey-controls__readout {

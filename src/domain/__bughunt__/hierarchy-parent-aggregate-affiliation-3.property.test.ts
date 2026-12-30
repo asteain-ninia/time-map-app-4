@@ -7,9 +7,7 @@ import {
   SEED5,
   SEED6,
   SEED7,
-  type StatefulModel,
-  type StatefulModel6,
-  type StatefulModel7,
+  type NoModel,
   StatefulSut,
   StatefulSut6,
   StatefulSut7,
@@ -25,8 +23,8 @@ describe(`affiliation — STATEFUL model: full invariant battery per command (se
   it('fc.commands drives the real pipeline; every invariant + metamorphic id holds', () => {
     fc.assert(
       fc.property(mixedForestArb(), statefulCommandsArb, (initial, cmds) => {
-        const setup: fc.ModelRunSetup<StatefulModel, StatefulSut> = () => ({
-          model: { commits: 0 },
+        const setup: fc.ModelRunSetup<NoModel, StatefulSut> = () => ({
+          model: {},
           real: new StatefulSut(initial),
         });
         fc.modelRun(setup, cmds);
@@ -41,10 +39,10 @@ describe(`affiliation — STATEFUL model #2: live picker/cycle/de-nest + full re
     fc.assert(
       fc.property(wideForestArb(), statefulCommands6Arb, (initial, cmds) => {
         let sut: StatefulSut6 | undefined;
-        const setup: fc.ModelRunSetup<StatefulModel6, StatefulSut6> = () => {
+        const setup: fc.ModelRunSetup<NoModel, StatefulSut6> = () => {
           const real = new StatefulSut6(initial);
           sut = real;
-          return { model: { commits: 0 }, real };
+          return { model: {}, real };
         };
         fc.modelRun(setup, cmds);
         // Contract (D): full undo-stack rewind == identity over the whole sequence.
@@ -60,10 +58,10 @@ describe(`affiliation — STATEFUL model #3: live undo/redo stack + series edits
     fc.assert(
       fc.property(denseForestArb(), statefulCommands7Arb, (initial, cmds) => {
         let sut: StatefulSut7 | undefined;
-        const setup: fc.ModelRunSetup<StatefulModel7, StatefulSut7> = () => {
+        const setup: fc.ModelRunSetup<NoModel, StatefulSut7> = () => {
           const real = new StatefulSut7(initial);
           sut = real;
-          return { model: { commits: 0 }, real };
+          return { model: {}, real };
         };
         fc.modelRun(setup, cmds);
         // End-of-run: the live state is exactly the forward replay of the undo

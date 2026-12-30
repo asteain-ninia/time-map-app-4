@@ -52,7 +52,7 @@ export function DraggablePanel(props: DraggablePanelProps): JSX.Element {
     if (everMoved) return kept;
     return fitPanelInViewport(kept, size, viewport);
   }, [centered]);
-  const drag = useDrag(initialPosition === 'center' ? { x: 0, y: 0 } : initialPosition, undefined, clamp);
+  const drag = useDrag(initialPosition === 'center' ? { x: 0, y: 0 } : initialPosition, clamp);
   // 最初の描画ではパネルの大きさがまだ測れない（`ref` が付く前）。描画直後に計測し、ウィンドウ内に収まる位置へ
   // 配置し直す（画面に表示される前なので、ちらつかない）。位置を変えると幅が変わって高さも変わり得るため、
   // 位置が変わらなくなるまで繰り返す（寄せるだけで広げないので、数回で止まる）。

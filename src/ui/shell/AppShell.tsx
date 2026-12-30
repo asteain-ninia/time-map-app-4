@@ -16,7 +16,6 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { SessionStore } from '../state/store';
 import { CommandRegistry, type CommandId } from './commands';
 import type { ToolKeyStroke } from './tool-keys';
-import { MapSizeStore } from './map-resize';
 import { buildDefaultKeymap } from './default-keymap';
 import { useShortcuts } from './useShortcuts';
 
@@ -31,8 +30,6 @@ export interface AppShellProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
   /** Command registry (later units register handlers). Defaults to a fresh one. */
   readonly registry?: CommandRegistry;
-  /** Map size store the render layer subscribes to. Defaults to a fresh one. */
-  readonly sizeStore?: MapSizeStore;
   /** Sidebar section content slots (later units fill these). */
   readonly sidebar?: SidebarProps;
   /**
@@ -130,7 +127,6 @@ export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
   } = props;
 
   const registry = useMemo(() => props.registry ?? new CommandRegistry(), [props.registry]);
-  const sizeStore = useMemo(() => props.sizeStore ?? new MapSizeStore(), [props.sizeStore]);
   const keymap = useMemo(() => buildDefaultKeymap(), []);
 
   const mode = useStore(store, (s) => s.mode);
@@ -208,7 +204,6 @@ export function AppShell<S>(props: AppShellProps<S>): JSX.Element {
 
         <div className="app-shell__map">
           <MapContainer
-            sizeStore={sizeStore}
             {...(onMapMount ? { onMount: onMapMount } : {})}
             {...(mapOverlay != null ? { mapOverlay } : {})}
           />

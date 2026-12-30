@@ -31,7 +31,6 @@ import {
   pruneDrafts,
   setDraftPriority,
   toResolutions,
-  unresolvedConflictIds,
   type ConflictListVM,
 } from './model';
 import { REJECTION_TEXT } from './strings';
@@ -82,8 +81,6 @@ export interface ConflictResolutionState<S> {
   readonly drafts: ResolutionDrafts;
   /** The derived list view-model (受け入れ基準 2). */
   readonly listVM: ConflictListVM;
-  /** Ids still unresolved (全件評価由来, 教訓 5.10). */
-  readonly unresolved: readonly string[];
   /** Apply-enable gate: all conflicts resolved AND there is at least one (受け入れ基準 5). */
   readonly canApply: boolean;
   readonly busy: boolean;
@@ -97,8 +94,6 @@ export interface ConflictResolutionState<S> {
    * id）。
    */
   readonly suggestedChanges: ReadonlySet<string>;
-  /** The committed result when `phase === Committed` (the host closes + records). */
-  readonly committed: ProcessResult<S> | null;
   /** 確定の結果は出たが、記録する前に利用者へ見せる文（{@link UseConflictResolutionOptions.noticeBeforeCommit}）。無ければ null。 */
   readonly commitNotice: readonly string[] | null;
 }
@@ -220,7 +215,6 @@ export function useConflictResolution<S>(
   const [trialState, setTrialState] = useState<S>(pending.trialState);
   const [drafts, setDrafts] = useState<ResolutionDrafts>(() => options.initialDrafts ?? EMPTY_DRAFTS);
   const [rejectionMessage, setRejectionMessage] = useState<string | null>(null);
-  const [committed, setCommitted] = useState<ProcessResult<S> | null>(null);
   const [retrySuggestion, setRetrySuggestion] = useState<ConflictResolutionState<S>['retrySuggestion']>(null);
   // 試した選択は下書きとは別の観測。最初の行だけが続き、同じ書類・提案である場合に限る。
   const retryHistory = useRef<{
@@ -358,7 +352,6 @@ export function useConflictResolution<S>(
       retryHistory.current = null;
       setDrafts(EMPTY_DRAFTS);
       setRejectionMessage(null);
-      setCommitted(result);
       phaseRef.current = MODAL_PHASE.Committed;
       setPhase(MODAL_PHASE.Committed);
       answered.current = null;
@@ -447,10 +440,6 @@ export function useConflictResolution<S>(
     if (placedSuggestion === null || placed === null) return new Set();
     return new Set(placedSuggestion.changed.filter((id) => drafts.has(id) && drafts.get(id) === placed.get(id)));
   }, [placedSuggestion, drafts]);
-  const unresolved = useMemo(
-    () => unresolvedConflictIds(conflicts, drafts),
-    [conflicts, drafts],
-  );
   // Apply-enable mirror of the `apply` gate: only while resolving, and全件揃ったとき
   // (受け入れ基準 5). A committed / rejected modal is never re-applicable (教訓 5.2).
   const canApply =
@@ -464,14 +453,12 @@ export function useConflictResolution<S>(
     trialState,
     drafts,
     listVM,
-    unresolved,
     canApply,
     busy,
     progress,
     rejectionMessage,
     retrySuggestion,
     suggestedChanges,
-    committed,
     commitNotice: held?.notice ?? null,
     choosePriority,
     apply,

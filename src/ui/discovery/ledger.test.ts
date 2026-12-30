@@ -109,7 +109,7 @@ describe('台帳の行 — 階層のたたみ込み', () => {
     // 母集団の件数は絞る前の全件、一致は 1 件。
     expect(result.totalCount).toBe(3);
     expect(result.matchCount).toBe(1);
-    expect(result.autoExpanded.has(id('p'))).toBe(true);
+    expect(result.rows[0]?.expanded).toBe(true);
   });
 
   it('**自分で開いた親は、絞り込みに当たらない子も出す**（押しても何も起きない三角を作らない）', () => {
