@@ -31,13 +31,12 @@ export const DELETE_VERDICT = {
   Rejected: 'rejected',
 } as const;
 
-/** 判定の結果。断るときは、理由の種類と関係する地物の id を持つ。 */
+/** 判定の結果。断るときは、理由の種類を持つ。 */
 export type DeleteVerdict =
   | { readonly kind: typeof DELETE_VERDICT.Allowed }
   | {
       readonly kind: typeof DELETE_VERDICT.Rejected;
       readonly reason: DeleteRejectKind;
-      readonly featureIds: readonly FeatureId[];
     };
 
 /** 1 つの歴史の錨の地物のうち、`targetId` の下位領域。 */
@@ -83,7 +82,7 @@ export function isReferencedInAnyYear(
  * 1. どの歴史の錨にも無ければ `NotFound`。
  * 2. 上位領域も下位領域も、どの年にも無ければ、できると答える（{@link isReferencedInAnyYear}）。
  * 3. あれば、削除の後の記録を時点ごとに調べる（`validateHierarchy`）。どこかで通らなければ
- *    `ReorganizationImpossible` と、関係する地物の id を返す。
+ *    `ReorganizationImpossible` を返す。
  *
  * 3 で調べるのは、その時点に存在する地物だけ。下位領域を全て失った集約地物は、記録が残っていても
  * 存在しないので、違反にならない。`after` が `null` なら調べられないので、できると答える。
@@ -108,29 +107,18 @@ export function judgeDeletion(
     }
   }
   if (!existsSomewhere) {
-    return { kind: DELETE_VERDICT.Rejected, reason: DELETE_REJECT.NotFound, featureIds: [targetId] };
+    return { kind: DELETE_VERDICT.Rejected, reason: DELETE_REJECT.NotFound };
   }
   if (after === null || !isReferencedInAnyYear(before, targetId, calendar)) {
     return { kind: DELETE_VERDICT.Allowed };
   }
 
-  const violating: FeatureId[] = [];
   // ほとんどの集約地物は隣の時点と形が同じなので、形の判定を使い回す。
   const aggregateShapeMemo = createAggregateShapeMemo();
   for (const slice of existingSlicesAtStarts(after, calendar)) {
     const features = slice.absentIds.size === 0 ? slice.features : scrubReferences(slice.features, slice.absentIds);
     const validation = validateHierarchy(features, { vertexStore: slice.vertices(), aggregateShapeMemo, presentInSomeYear });
-    if (validation.ok) continue;
-    for (const v of validation.violations) {
-      for (const id of v.featureIds) violating.push(id);
-    }
-  }
-  if (violating.length > 0) {
-    return {
-      kind: DELETE_VERDICT.Rejected,
-      reason: DELETE_REJECT.ReorganizationImpossible,
-      featureIds: [targetId, ...violating],
-    };
+    if (!validation.ok) return { kind: DELETE_VERDICT.Rejected, reason: DELETE_REJECT.ReorganizationImpossible };
   }
   return { kind: DELETE_VERDICT.Allowed };
 }

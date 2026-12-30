@@ -51,8 +51,6 @@ export class FrameScheduler {
   private dirty = false;
   private handle: number | null = null;
   private lastDrawMs: number;
-  /** 実際に実行された描画回数。テストおよび計測用。 */
-  private drawCount = 0;
 
   constructor(options: FrameSchedulerOptions) {
     this.draw = options.draw;
@@ -80,11 +78,6 @@ export class FrameScheduler {
     this.handle = this.schedule((t) => this.onFrame(t));
   }
 
-  /** これまでに実行された実際の描画回数（1 フレーム 1 描画 の検証用）。 */
-  get drawsPerformed(): number {
-    return this.drawCount;
-  }
-
   /** 再描画が現在待機中かどうか。 */
   get isDirty(): boolean {
     return this.dirty;
@@ -109,7 +102,6 @@ export class FrameScheduler {
     this.dirty = false;
     // 省かれたときは、時刻を進めない。
     if (nowMs !== undefined) this.lastDrawMs = nowMs;
-    this.drawCount += 1;
     this.draw();
   }
 
@@ -138,7 +130,6 @@ export class FrameScheduler {
       lateMs > FRAME_JITTER_MS && lateMs < this.minFrameMs
         ? this.lastDrawMs + this.minFrameMs
         : timeMs;
-    this.drawCount += 1;
     this.draw();
   }
 }

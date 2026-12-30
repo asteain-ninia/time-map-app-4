@@ -32,9 +32,7 @@ function nameOf(id: FeatureId): string | null {
 
 function impactOf(over: Partial<DeletionImpact>): DeletionImpact {
   return {
-    targetId: asFeatureId('agg'),
     ownAnchorStarts: [timePointYear(0), timePointYear(1200)],
-    vertexCount: 0,
     soleVertexCount: 0,
     ownsShape: false,
     promotedChildIds: [],
@@ -88,7 +86,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
 
   it('集約地物では「頂点 0 個（自分の形を持ちません）」と言う', () => {
     const view = viewOf({
-      impact: impactOf({ ownsShape: false, vertexCount: 0 }),
+      impact: impactOf({ ownsShape: false }),
       targetName: 'デーレ共和国',
       nameOf,
     });
@@ -98,7 +96,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
 
   it('形を持つ地物では「一緒に消える頂点」を別の群に出す（決定 (5)・B40）', () => {
     const view = viewOf({
-      impact: impactOf({ ownsShape: true, vertexCount: 601, soleVertexCount: 601 }),
+      impact: impactOf({ ownsShape: true, soleVertexCount: 601 }),
       targetName: 'バアカ',
       nameOf,
     });
@@ -114,7 +112,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
 
   it('共有している頂点しか使っていなければ「参照は残ります」と言う（決定 (5)）', () => {
     const view = viewOf({
-      impact: impactOf({ ownsShape: true, vertexCount: 12, soleVertexCount: 0 }),
+      impact: impactOf({ ownsShape: true, soleVertexCount: 0 }),
       targetName: 'バアカ',
       nameOf,
     });
@@ -243,7 +241,6 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
         verdict: {
           kind: DELETE_VERDICT.Rejected,
           reason: DELETE_REJECT.ReorganizationImpossible,
-          featureIds: [asFeatureId('agg')],
         },
       }),
       targetName: 'デーレ共和国',

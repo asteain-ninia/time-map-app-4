@@ -9,7 +9,7 @@
 // 終了年（`attributes.startYear / endYear`）は見ない。いま見ている年が書かれるだけなので、使うと、
 // 別の年に分けた地物どうしで所属変更できなくなる。
 
-import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, type Feature } from '../feature';
+import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
 import { descendantIds, type Forest } from '../hierarchy/forest';
 import { absentAggregates } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
@@ -138,31 +138,4 @@ export function featuresWithDestination(
   if (chain.size === 0) return existing;
   const existingById = new Map<FeatureId, Feature>(existing.map((f) => [f.id, f] as const));
   return recorded.flatMap((f) => existingById.get(f.id) ?? (chain.has(f) ? f : []));
-}
-
-/** 許可候補一覧の 1 件: 候補 ID とその表示名 (UI ピッカー用)。 */
-export interface ParentCandidate {
-  readonly featureId: FeatureId;
-  /** UI 表示名 (面情報の名称属性)。 */
-  readonly displayName: string;
-}
-
-/**
- * 地物 1 つの、新しい上位領域の候補（id と名前）。候補は {@link isLegalNewParent} で絞る。
- * 確定の前にも同じ関数で調べ直す。
- */
-export function allowedParentCandidates(
-  forest: Forest,
-  targetId: FeatureId,
-): ParentCandidate[] {
-  const out: ParentCandidate[] = [];
-  const targetDescendants = new Set(descendantIds(forest, targetId));
-  for (const id of forest.orderedIds) {
-    if (isLegalNewParent(forest, targetId, id, targetDescendants).ok) {
-      const f = forest.byId.get(id);
-      if (f === undefined) continue;
-      out.push({ featureId: id, displayName: featureDisplayName(f) });
-    }
-  }
-  return out;
 }

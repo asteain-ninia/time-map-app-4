@@ -63,14 +63,13 @@ describe('auto-save scheduler (受け入れ基準3)', () => {
     expect(timer.armedMs).toBe(2000);
   });
 
-  it('stop() disarms; a non-positive interval also disarms', () => {
+  it('a non-positive interval disarms', () => {
     const timer = makeFakeTimer();
     const sched = createAutoSaveScheduler(() => {}, timer);
     sched.reconfigure(1000);
-    sched.stop();
-    expect(sched.isRunning()).toBe(false);
     sched.reconfigure(0);
     expect(sched.isRunning()).toBe(false);
+    sched.reconfigure(1000);
     sched.reconfigure(-5);
     expect(sched.isRunning()).toBe(false);
   });

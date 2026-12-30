@@ -56,13 +56,7 @@ export type ReadTmapResult =
   | { readonly ok: true; readonly contents: ExtractedTmap }
   | { readonly ok: false; readonly reason: 'corrupt'; readonly message: string }
   /** 上限を超えた。壊れているとは限らない。 */
-  | { readonly ok: false; readonly reason: 'too-large'; readonly message: string }
-  | {
-      readonly ok: false;
-      readonly reason: 'missing-entry';
-      readonly entry: string;
-      readonly message: string;
-    };
+  | { readonly ok: false; readonly reason: 'too-large'; readonly message: string };
 
 /** ZIP に入れるファイル 1 つ。名前は ASCII だけ。 */
 interface TmapEntry {
@@ -312,22 +306,12 @@ export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapRe
 
   const manifestBytes = entries[MANIFEST_ENTRY];
   if (manifestBytes === undefined) {
-    return {
-      ok: false,
-      reason: 'missing-entry',
-      entry: MANIFEST_ENTRY,
-      message: SHELL_IO_STRINGS.missingEntry(MANIFEST_ENTRY),
-    };
+    return { ok: false, reason: 'corrupt', message: SHELL_IO_STRINGS.missingEntry(MANIFEST_ENTRY) };
   }
 
   const baseMapImage = entries[BASEMAP_ENTRY];
   if (baseMapImage === undefined) {
-    return {
-      ok: false,
-      reason: 'missing-entry',
-      entry: BASEMAP_ENTRY,
-      message: SHELL_IO_STRINGS.missingEntry(BASEMAP_ENTRY),
-    };
+    return { ok: false, reason: 'corrupt', message: SHELL_IO_STRINGS.missingEntry(BASEMAP_ENTRY) };
   }
 
   if (!matchesZipDirectory(bytes, manifestBytes, baseMapImage)) {

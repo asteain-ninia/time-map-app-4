@@ -110,11 +110,10 @@ describe('B226: 実際の削除影響一覧と途中の和',()=>{
     const old=measure(root,true),next=measure(root,false);
     expect(next.forecast).toEqual(old.forecast);
     expect(next.view).toEqual(old.view);
-    // judgeDeletion は削除の前との差ではなく、削除後の全時点の違反を列挙する。対象と関係のない
-    // 上位領域の既存の違反を省くことは、この一覧の結果を変えてしまう。
+    // judgeDeletion は削除の前との差ではなく、削除後の全時点の違反を見る。対象と関係のない
+    // 上位領域の既存の違反でも断る。
     expect(next.forecast.impact.verdict).toEqual({
       kind:'rejected',reason:DELETE_REJECT.ReorganizationImpossible,
-      featureIds:[target,...Array.from({length:5},()=>fid('other'))],
     });
   });
 

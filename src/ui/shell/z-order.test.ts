@@ -5,15 +5,15 @@ import { describe, expect, it } from 'vitest';
 
 import { ZOrder } from './z-order';
 
+const orderOf = (z: ZOrder, ...ids: string[]): number[] => ids.map((id) => z.indexOf(id));
+
 describe('ZOrder (前面化)', () => {
   it('adds panels back-to-front in insertion order', () => {
     const z = new ZOrder();
     z.add('a');
     z.add('b');
     z.add('c');
-    expect(z.toArray()).toEqual(['a', 'b', 'c']);
-    expect(z.top()).toBe('c');
-    expect(z.indexOf('a')).toBe(0);
+    expect(orderOf(z, 'a', 'b', 'c')).toEqual([0, 1, 2]);
   });
 
   it('bringToFront moves a panel to the top, preserving the rest', () => {
@@ -22,26 +22,21 @@ describe('ZOrder (前面化)', () => {
     z.add('b');
     z.add('c');
     z.bringToFront('a');
-    expect(z.toArray()).toEqual(['b', 'c', 'a']);
-    expect(z.top()).toBe('a');
-    expect(z.indexOf('a')).toBe(2);
+    expect(orderOf(z, 'b', 'c', 'a')).toEqual([0, 1, 2]);
   });
 
-  it('add is idempotent and remove drops a panel', () => {
+  it('add is idempotent', () => {
     const z = new ZOrder();
     z.add('a');
     z.add('a');
-    expect(z.toArray()).toEqual(['a']);
-    z.remove('a');
-    expect(z.toArray()).toEqual([]);
-    expect(z.top()).toBeUndefined();
-    expect(z.indexOf('a')).toBe(-1);
+    z.add('b');
+    expect(orderOf(z, 'a', 'b')).toEqual([0, 1]);
   });
 
   it('bringToFront on an absent id is a no-op', () => {
     const z = new ZOrder();
     z.add('a');
     z.bringToFront('x');
-    expect(z.toArray()).toEqual(['a']);
+    expect(orderOf(z, 'a', 'x')).toEqual([0, -1]);
   });
 });

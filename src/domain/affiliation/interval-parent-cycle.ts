@@ -75,7 +75,7 @@ export function parentCycleByIntervalEdit(
       // 編集の前もこの上位領域の下に居た区間は、編集が作った所属ではない。
       if (was !== undefined && recordInSeriesAt(was, featureId, from, calendar)?.feature.parentId === parentId) continue;
       index ??= existenceIndexOf(after, calendar);
-      const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, undefined, index);
+      const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, index);
       if (at === null) continue;
       // 名前が無ければ id を使う。その年に記録が無ければ、ほかの年の記録から名前を引く。
       const parent = featureRecordAtIn(after, parentId, at, calendar);

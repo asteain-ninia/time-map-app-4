@@ -12,7 +12,7 @@ import { scrubReferences } from '../affiliation/vanished-references';
 import { existingSlice, firstOwnerHistories, recordedSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { buildForest } from '../hierarchy/forest';
 import { naiveCheckAggregateShapes } from '../hierarchy/naive-shape-check';
-import { validateHierarchy, type HierarchyViolation } from '../hierarchy/validate';
+import { validateHierarchy } from '../hierarchy/validate';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
@@ -33,12 +33,11 @@ function naiveJudge(
 ): DeleteVerdict {
   const anchors = before.flatMap((h) => h.series.entries.map((e) => e.anchor.snapshot.features));
   if (!anchors.some((features) => features.some((f) => f.id === targetId))) {
-    return { kind: DELETE_VERDICT.Rejected, reason: DELETE_REJECT.NotFound, featureIds: [targetId] };
+    return { kind: DELETE_VERDICT.Rejected, reason: DELETE_REJECT.NotFound };
   }
   if (!isReferencedInAnyYear(before, targetId, calendar) || after === null) {
     return { kind: DELETE_VERDICT.Allowed };
   }
-  const violating: FeatureId[] = [];
   // その時点に存在しない上位領域でも、削除前にいずれかの歴史の錨に含まれていれば（削除対象を除く）、壊れた
   // 所属とはみなさない（B191）。
   const presentInSomeYear = new Set<FeatureId>(anchors.flatMap((features) => features.map((f) => f.id)).filter((id) => id !== targetId));
@@ -54,16 +53,16 @@ function naiveJudge(
       const existing = new Set<FeatureId>(slice.features.map((f) => f.id));
       const absent = new Set<FeatureId>(recorded.features.map((f) => f.id).filter((id) => !existing.has(id)));
       const features = scrubReferences(slice.features, absent);
-      const violations: HierarchyViolation[] = [
+      const violations = [
         ...validateHierarchy(features, { presentInSomeYear }).violations,
         ...naiveCheckAggregateShapes(buildForest(features), sliceVertexStore(slice)),
       ];
-      for (const v of violations) for (const id of v.featureIds) violating.push(id);
+      if (violations.length > 0) {
+        return { kind: DELETE_VERDICT.Rejected, reason: DELETE_REJECT.ReorganizationImpossible };
+      }
     }
   }
-  return violating.length > 0
-    ? { kind: DELETE_VERDICT.Rejected, reason: DELETE_REJECT.ReorganizationImpossible, featureIds: [targetId, ...violating] }
-    : { kind: DELETE_VERDICT.Allowed };
+  return { kind: DELETE_VERDICT.Allowed };
 }
 
 /** どの系列にも居る地物 id（並びは出てきた順）と、どこにも居ない id 1 つ。 */

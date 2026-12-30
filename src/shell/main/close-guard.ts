@@ -115,15 +115,14 @@ export interface CloseGuardHub {
   /** ウィンドウ 1 枚にガードを結び付ける（createWindow から呼ぶ）。 */
   readonly attach: (ports: CloseGuardWindowPorts) => WindowCloseGuard;
   /**
-   * 画面からの ACK。形は検査していない。`senderId` は返事を送った webContents.id で、
-   * 本番では必ず渡す。省くと調べない（単体テスト用）。
+   * 画面からの ACK。形は検査していない。`senderId` は返事を送った webContents.id。
    */
-  readonly acceptAck: (payload: unknown, senderId?: number) => void;
+  readonly acceptAck: (payload: unknown, senderId: number) => void;
   /**
    * 画面からの答え。形は検査していない。形が違う・古い・別の webContents からのものは捨てる。
    * `senderId` は {@link acceptAck} と同じ。
    */
-  readonly acceptVerdict: (payload: unknown, senderId?: number) => void;
+  readonly acceptVerdict: (payload: unknown, senderId: number) => void;
   /** `app.on('before-quit')` から呼ぶ。この後の close が、アプリの終了によるものだと控える。 */
   readonly noteQuitRequested: () => void;
   /**
@@ -363,9 +362,7 @@ export function createCloseGuardHub(env: CloseGuardEnv): CloseGuardHub {
   };
 
   /** 応答（ACK または判定）が要求を発行した webContents から来たかを検証する。 */
-  const senderMatches = (entry: PendingEntry, senderId: number | undefined): boolean => {
-    // 省くのは単体テストだけ。
-    if (senderId === undefined) return true;
+  const senderMatches = (entry: PendingEntry, senderId: number): boolean => {
     if (entry.senderId === senderId) return true;
     env.log(CLOSE_GUARD_LOG.senderMismatch);
     return false;

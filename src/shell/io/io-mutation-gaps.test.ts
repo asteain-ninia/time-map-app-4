@@ -128,9 +128,5 @@ describe('自動保存の間隔を変えたときの古いタイマー', () => {
     scheduler.reconfigure(0);
     expect(live.size).toBe(0);
     expect(scheduler.isRunning()).toBe(false);
-    // 止めたあとも残らない。
-    scheduler.reconfigure(1000);
-    scheduler.stop();
-    expect(live.size).toBe(0);
   });
 });

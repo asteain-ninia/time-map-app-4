@@ -35,13 +35,11 @@ export type SurfacePointToWorld = (point: ScreenPoint) => WorldCoordinate;
 /**
  * {@link SelectionPort} を作る。ディスパッチャは start、move（0 回以上）、end の順に呼び、選択は
  * end で決まる。
- *
- * `rectangle` を省くと、矩形の中に頂点が無いものとして扱う。
  */
 export function createLiveSelectionPort(
   seam: SelectionStoreSeam,
   screenToWorld: SurfacePointToWorld,
-  rectangle?: RectangleResolver,
+  rectangle: RectangleResolver,
 ): SelectionPort {
   // 直近の押下時の情報を保持する。未操作または適用済みのときは null である。
   let pressed: {
@@ -82,7 +80,7 @@ export function createLiveSelectionPort(
       const up = reduceSelection(
         down,
         { kind: SELECTION_EVENT.PointerUp, at: releaseAt },
-        rectangle === undefined ? {} : { rectangle },
+        { rectangle },
       );
       seam.restoreSelection(up);
     },

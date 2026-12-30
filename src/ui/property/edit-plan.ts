@@ -105,8 +105,6 @@ export interface EditPlan {
   readonly saveLabel: string;
   /** 保存できない理由。できるなら null。ボタンの脇にいつも出す。 */
   readonly reason: string | null;
-  /** 歴史の錨を作るときに、ファイルが増える量の概算。圧縮前の量ではない。 */
-  readonly estimatedBytes: number | null;
 }
 
 /**
@@ -206,7 +204,6 @@ export function decideEditPlan(input: EditPlanInput): EditPlan {
           : absence === 'unrecorded'
             ? EDIT_PLAN_STRINGS.reasonFeatureNotExisting(timeLabel)
             : EDIT_PLAN_STRINGS.reasonFeatureAbsent(timeLabel),
-      estimatedBytes: null,
     };
   }
 
@@ -223,7 +220,6 @@ export function decideEditPlan(input: EditPlanInput): EditPlan {
       badgeNote: viewing ?? EDIT_PLAN_STRINGS.noteOverwrite(timeLabel),
       saveLabel: EDIT_PLAN_STRINGS.saveLabelOverwrite(timeLabel),
       reason: null,
-      estimatedBytes: null,
     };
   }
 
@@ -242,6 +238,5 @@ export function decideEditPlan(input: EditPlanInput): EditPlan {
         : EDIT_PLAN_STRINGS.noteNewAnchorWithCost(formatApproximateBytes(estimatedBytes))),
     saveLabel: EDIT_PLAN_STRINGS.saveLabelNewAnchor(timeLabel),
     reason: null,
-    estimatedBytes,
   };
 }

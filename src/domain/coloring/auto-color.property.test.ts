@@ -10,7 +10,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import type { FeatureId } from '../ids';
-import { adjacencySignature, neighborsOf } from './adjacency';
+import { neighborsOf } from './adjacency';
 import { computeColorPlan, type ColorPlan } from './auto-color';
 import { adjacencyGraphArb, colorableSubsetArb, type GraphSpec } from './coloring.arbitraries';
 import { DEFAULT_PALETTE, colorAtIndex } from './palette';
@@ -79,11 +79,11 @@ describe('computeColorPlan（性質）', () => {
   it('同じ入力なら同じ計画になり、入力のグラフを変えない', () => {
     fc.assert(
       fc.property(graphWithTargetsArb, ({ spec, targets }) => {
-        const before = adjacencySignature(spec.graph);
+        const before = spec.graph.signature;
         const a = computeColorPlan(spec.graph, DEFAULT_PALETTE, targets);
         const b = computeColorPlan(spec.graph, DEFAULT_PALETTE, targets);
         expect([...a.entries()]).toEqual([...b.entries()]);
-        expect(adjacencySignature(spec.graph)).toBe(before);
+        expect(spec.graph.signature).toBe(before);
       }),
     );
   });

@@ -22,7 +22,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { asFeatureId, type FeatureId } from '../ids';
 import * as idsModule from '../ids';
-import { adjacencySignature, buildAdjacencyGraph, neighborsOf, type AdjacencyEdge } from './adjacency';
+import { buildAdjacencyGraph, neighborsOf, type AdjacencyEdge } from './adjacency';
 
 function f(n: number): FeatureId {
   return asFeatureId(`f${String(n).padStart(2, '0')}`);
@@ -86,6 +86,6 @@ describe('adjacency: idToString is resolved once per node, not per comparison (b
     // Neighbour lists are sorted by id.
     expect(neighborsOf(a, f(0))).toEqual([f(1), f(3)]);
     expect(neighborsOf(a, f(2))).toEqual([f(1), f(3)]);
-    expect(adjacencySignature(a)).toBe(adjacencySignature(b));
+    expect(a.signature).toBe(b.signature);
   });
 });

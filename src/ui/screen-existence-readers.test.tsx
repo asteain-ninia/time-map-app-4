@@ -76,6 +76,7 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
       getRoot: () => store.getState().domain,
       getTime: () => store.getState().currentTime,
       calendar,
+      editDispatch: { dispatchEdit: () => {} },
     });
     render(<Sidebar {...sidebar} />);
     const panel = screen.getByTestId('sidebar-panel-properties');
@@ -107,6 +108,7 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
       getRoot: () => store.getState().domain,
       getTime: () => store.getState().currentTime,
       calendar,
+      editDispatch: { dispatchEdit: () => {} },
     });
     render(<Sidebar {...sidebar} />);
     const panel = screen.getByTestId('sidebar-panel-properties');

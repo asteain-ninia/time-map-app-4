@@ -74,7 +74,7 @@ paths:
 
 ### 5.24 確定ハンドラには no-op ガードを入れる
 - 正しい道: blur/Enter のように値が変わらなくても発火する確定ハンドラを undo 履歴付きコマンドへ載せるときは、確定値が現在状態（baseline）と一致するなら実行しない。baseline はフォーム同期と同一ソースから導出する。
-- 誤った道の兆候: 何も変えていないのに undo の項目が増える（不要な undo エントリ）。空文字と未設定のように、比較の前に形を揃えていない（`detail-document.ts` は書き込み時と同じ空の形で比較する）。
+- 誤った道の兆候: 何も変えていないのに undo の項目が増える（不要な undo エントリ）。空文字と未設定のように、比較の前に形を揃えていない（`edit-intent.ts` の `isNoOpEdit` は、メモが無いことを空文字に直してから比較する）。
 - 確かめ方: `src/domain/command/history.test.ts`、`src/domain/__bughunt__/time-anchor-history-undo-redo.property.test.ts`、`e2e/anchor-edit-time.spec.ts`（値が同じなら保存ボタンが押せない）。
 
 ### 5.34 コンポーネント間データ受け渡しは契約を型で明示する

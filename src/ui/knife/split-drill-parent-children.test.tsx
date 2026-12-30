@@ -217,7 +217,7 @@ function drill(root: DomainProject, id: string, year: number, x0: number, y0: nu
   let res = binding.startProcess(edit);
   if (resolveForNew) {
     if (res.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合解決のダイアログが出ない: ${res.status}`);
-    const made = drilled.newFeatureId;
+    const made = drilled.proposal.newFeature.id;
     res = applyToEnd(binding, edit)(
       res.conflicts.map((c) => ({
         conflictId: c.id,
@@ -229,7 +229,7 @@ function drill(root: DomainProject, id: string, year: number, x0: number, y0: nu
   if (res.status !== PROCESS_STATUS.Committed) throw new Error(`process:${res.status}:${JSON.stringify(res).slice(0, 600)}`);
   const undo = res.command.undo(res.state).state;
   const redo = res.command.redo(undo).state;
-  return { before: root, state: res.state, undo, redo, createdIds: [drilled.newFeatureId] };
+  return { before: root, state: res.state, undo, redo, createdIds: [drilled.proposal.newFeature.id] };
 }
 
 /** 所属変更（画面と同じく対象を末端へ畳む）。 */

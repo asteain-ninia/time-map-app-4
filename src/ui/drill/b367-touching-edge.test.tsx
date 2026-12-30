@@ -35,7 +35,7 @@ function setup(points:readonly WorldCoordinate[],cut:readonly WorldCoordinate[])
 function verify(points:readonly WorldCoordinate[],cut:readonly WorldCoordinate[],expected:GeoMultiPolygon,expectHole:boolean){
  const {root,chk,res,live}=setup(points,cut);console.log('DRILL_GEOMETRY',JSON.stringify(chk.holedOriginal),JSON.stringify(chk.newRegion),'proposal',res.proposal.holedShape.rings.map(r=>r.kind),'live',live.status);
  expect(live.status).toBe(PROCESS_STATUS.Committed);if(live.status!==PROCESS_STATUS.Committed)throw Error(live.status);
- const f=featuresAt(live.state,Y(1200));const vs=verticesAt(live.state,Y(1200));const a=f.find(x=>x.id==='A')!,b=f.find(x=>x.id===res.newFeatureId)!;if(a.kind!==FEATURE_KIND.Leaf||b.kind!==FEATURE_KIND.Leaf)throw Error('missing leaf');
+ const f=featuresAt(live.state,Y(1200));const vs=verticesAt(live.state,Y(1200));const a=f.find(x=>x.id==='A')!,b=f.find(x=>x.id===res.proposal.newFeature.id)!;if(a.kind!==FEATURE_KIND.Leaf||b.kind!==FEATURE_KIND.Leaf)throw Error('missing leaf');
  const ref=referenceLonForMultiPolygon(expected);
  const am=alignMultiPolygon(resolveLeafShape(a.shape,vs)!,ref),bm=alignMultiPolygon(resolveLeafShape(b.shape,vs)!,ref);assertEqualLand(am,alignMultiPolygon(expected,ref));expect(Math.abs(area(am)+area(bm)-area(alignMultiPolygon([[points]],ref)))).toBeLessThan(1e-7);
  const overlap=intersection(am,bm);expect(isOk(overlap)).toBe(true);if(isOk(overlap))expect(isMultiPolygonEmpty(overlap.result)).toBe(true);
@@ -97,7 +97,7 @@ it('隣と斜辺を共有している場合、切り口2点は3面で同じIDに
     const f=featuresAt(live.state,Y(year)),vs=verticesAt(live.state,Y(year));
     for(const point of region.slice(0,2)){
       const vtx=[...vs.byId.values()].find(x=>x.coordinate.lon===point.lon&&x.coordinate.lat===point.lat)!;expect(vtx).toBeDefined();
-      for(const id of year===1100?['A','B']:['A','B',drill.newFeatureId]){const x=f.find(y=>y.id===id);expect(x?.kind).toBe(FEATURE_KIND.Leaf);if(x?.kind===FEATURE_KIND.Leaf)expect(x.shape.rings.flatMap(r=>[...r.vertexIds])).toContain(vtx.id);}
+      for(const id of year===1100?['A','B']:['A','B',drill.proposal.newFeature.id]){const x=f.find(y=>y.id===id);expect(x?.kind).toBe(FEATURE_KIND.Leaf);if(x?.kind===FEATURE_KIND.Leaf)expect(x.shape.rings.flatMap(r=>[...r.vertexIds])).toContain(vtx.id);}
     }
     const b=f.find(x=>x.id==='B')!;if(b.kind===FEATURE_KIND.Leaf) assertEqualLand(resolveLeafShape(b.shape,vs)!,[[[boundary[1]!,d.coordinate,boundary[2]!]]]);
   }

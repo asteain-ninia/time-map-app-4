@@ -11,18 +11,13 @@
 
 import fc from 'fast-check';
 
-import { daysInMonth, monthsPerYear, type Calendar, getCalendar } from './calendar';
+import { daysInMonth, monthsPerYear, type Calendar } from './calendar';
 import {
   timePointYear,
   timePointYearMonth,
   timePointYearMonthDay,
   type TimePoint,
 } from './time-point';
-
-/** テスト対象の暦の集合。現在はグレゴリオ暦のみ。 */
-export function calendarArb(): fc.Arbitrary<Calendar> {
-  return fc.constantFrom(getCalendar('gregorian'));
-}
 
 /**
  * 紀元前（負の値）、0 年の境界、西暦にまたがる年。`normalize` / `denormalize` の線形走査が

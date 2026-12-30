@@ -11,25 +11,16 @@ import {
 } from './unsaved-guard';
 
 describe('decideUnsavedGuard (FR-107 pure branch, 受け入れ基準 7)', () => {
-  it('not dirty → Proceed without consulting the choice (受け入れ基準 2 末項)', () => {
-    expect(decideUnsavedGuard(false)).toBe(GUARD_ACTION.Proceed);
-    expect(decideUnsavedGuard(false, UNSAVED_CHOICE.Cancel)).toBe(GUARD_ACTION.Proceed);
-  });
-
-  it('dirty + no choice yet → Abort (safe placeholder until the dialog answers)', () => {
-    expect(decideUnsavedGuard(true)).toBe(GUARD_ACTION.Abort);
-  });
-
   it('dirty + キャンセル → Abort (keep current state)', () => {
-    expect(decideUnsavedGuard(true, UNSAVED_CHOICE.Cancel)).toBe(GUARD_ACTION.Abort);
+    expect(decideUnsavedGuard(UNSAVED_CHOICE.Cancel)).toBe(GUARD_ACTION.Abort);
   });
 
   it('dirty + 保存せず続行 → Proceed (discard)', () => {
-    expect(decideUnsavedGuard(true, UNSAVED_CHOICE.Discard)).toBe(GUARD_ACTION.Proceed);
+    expect(decideUnsavedGuard(UNSAVED_CHOICE.Discard)).toBe(GUARD_ACTION.Proceed);
   });
 
   it('dirty + 保存 → SaveThenDecide', () => {
-    expect(decideUnsavedGuard(true, UNSAVED_CHOICE.Save)).toBe(GUARD_ACTION.SaveThenDecide);
+    expect(decideUnsavedGuard(UNSAVED_CHOICE.Save)).toBe(GUARD_ACTION.SaveThenDecide);
   });
 });
 

@@ -13,11 +13,8 @@ import { childRefsInAnchor, judgeDeletion, type DeleteVerdict } from './eligibil
 
 /** 削除の影響（件数と id）。 */
 export interface DeletionImpact {
-  readonly targetId: FeatureId;
   /** 削除する地物の歴史の錨の開始（古い順）。呼び手が渡す。 */
   readonly ownAnchorStarts: readonly TimePoint[];
-  /** 対象が自分の形として参照している頂点の数（全錨を通した相異なる頂点 ID の数）。 */
-  readonly vertexCount: number;
   /** この地物だけが使う頂点の数。共有している頂点は、削除しても消えない。 */
   readonly soleVertexCount: number;
   /** 対象は自分の形を持つか（false＝集約地物なので頂点 0 個が正しい姿）。 */
@@ -78,9 +75,7 @@ export function describeDeletionImpact(
   }
 
   return {
-    targetId,
     ownAnchorStarts,
-    vertexCount: vertexIds.size,
     soleVertexCount: [...vertexIds].filter((v) => !otherVertexIds.has(v)).length,
     ownsShape,
     promotedChildIds: [...promoted],

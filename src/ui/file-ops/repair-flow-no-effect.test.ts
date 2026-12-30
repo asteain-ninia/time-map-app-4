@@ -200,7 +200,7 @@ describe('出直した板で、いま効かなかった方法を既定にしな�
   });
 
   it('残りが捨てる方法だけなら、捨てる方法を既定に繰り上げない。理由の 1 行で別の方法を促す', () => {
-    const target = inc(HIERARCHY_VIOLATION.TopLevelMismatch);
+    const target = inc(HIERARCHY_VIOLATION.DanglingParent);
     const rows = buildRepairRows(
       { ok: false, inconsistencies: [target] },
       {

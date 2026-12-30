@@ -193,9 +193,9 @@ class Session {
     this.commit(
       createLiveDrillBinding(this.access),
       toDrillEditProposal(drilled.proposal, drilled.anchorTime),
-      [drilled.newFeatureId],
+      [drilled.proposal.newFeature.id],
     );
-    return String(drilled.newFeatureId);
+    return String(drilled.proposal.newFeature.id);
   }
   /** 「頂点」の道具で、`year` 年に `owner` の頂点 `vertex` を `to` へ動かす。 */
   moveVertex(year: number, owner: string, vertex: string, to: WorldCoordinate): void {

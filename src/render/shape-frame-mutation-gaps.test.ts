@@ -128,8 +128,11 @@ describe('描画の間隔: 境目', () => {
   /** 上限 10（間隔 100ms）で t=0 に描いた後、次を `timeMs` に進めた結果。 */
   const afterFirst = (timeMs: number): { draws: number; lastDraw: number } => {
     const queue: ((t: number) => void)[] = [];
+    let draws = 0;
     const fs = new FrameScheduler({
-      draw: () => undefined,
+      draw: () => {
+        draws += 1;
+      },
       schedule: (cb) => queue.push(cb),
       cancel: () => undefined,
       fps: 10,
@@ -138,7 +141,7 @@ describe('描画の間隔: 境目', () => {
     queue.shift()!(0);
     fs.request();
     queue.shift()!(timeMs);
-    return { draws: fs.drawsPerformed, lastDraw: fs.lastDraw };
+    return { draws, lastDraw: fs.lastDraw };
   };
 
   it('間隔に 2ms 届かない回は間隔どおりと読んで描き、それより早い回は見送る', () => {
@@ -158,8 +161,11 @@ describe('描画の間隔: 境目', () => {
 
   it('上限 60 で 68Hz の画面では、揺れの幅の内側なので毎回描く（上限を少し超える）', () => {
     const queue: ((t: number) => void)[] = [];
+    let draws = 0;
     const fs = new FrameScheduler({
-      draw: () => undefined,
+      draw: () => {
+        draws += 1;
+      },
       schedule: (cb) => queue.push(cb),
       cancel: () => undefined,
       fps: 60,
@@ -168,6 +174,6 @@ describe('描画の間隔: 境目', () => {
       fs.request();
       queue.shift()!((i * 1000) / 68);
     }
-    expect(fs.drawsPerformed).toBe(68);
+    expect(draws).toBe(68);
   });
 });

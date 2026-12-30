@@ -48,7 +48,7 @@ import {
   type GoverningAnchorSeries,
   type DeleteImpactView,
 } from '../property/index';
-import { EditRefusedError, saveFailureText } from '../property/edit-refusal';
+import { saveFailureText } from '../property/edit-refusal';
 
 import { resolveGoverningSeries } from '../time/governing-series';
 import { formatThisTime } from '../timeline/time-display';
@@ -98,8 +98,8 @@ export interface SidebarContentDeps<S> {
   readonly getRoot: () => DomainProject;
   readonly getTime: () => TimePoint;
   readonly calendar: Calendar;
-  /** 名前などの編集を記録する口。省略すると、保存したときに断りを出す。 */
-  readonly editDispatch?: EditDispatch;
+  /** 名前などの編集を記録する口。 */
+  readonly editDispatch: EditDispatch;
   /** 存続期間の編集を記録する口。省略すると、存続期間の欄を出さない。 */
   readonly anchorIntervalDispatch?: AnchorIntervalEditDispatch;
   readonly onOpenDetail?: (featureId: FeatureId) => void;
@@ -203,13 +203,6 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
   // 右サイドバーに未確定の変更がある地物を、一覧へ知らせる。
   const draftStatus = hostDraftStatus ?? new PropertyDraftStatusStore();
 
-  const dispatch: EditDispatch = editDispatch ?? {
-    // 記録する口が渡されていないときは、保存したことにせず、断りを出す。
-    dispatchEdit() {
-      throw new EditRefusedError(PROPERTY_STRINGS.editNotWired);
-    },
-  };
-
   const featureLookup = featureLookupOf(getRoot, getTime);
   const anchorLookup = anchorLookupOf(getRoot, calendar);
 
@@ -239,7 +232,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     // 値が同じなら dispatch しない（幽霊の取り消しを作らない）。
     if (isNoOpEdit(feature, values)) return null;
     try {
-      dispatch.dispatchEdit(buildEditIntent(feature, plan.editTime, values));
+      editDispatch.dispatchEdit(buildEditIntent(feature, plan.editTime, values));
       return null;
     } catch (err) {
       return saveFailureText(err);
@@ -253,7 +246,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       getTime={getTime}
       featureLookup={featureLookup}
       anchorLookup={anchorLookup}
-      editDispatch={dispatch}
+      editDispatch={editDispatch}
       calendar={calendar}
       {...(anchorIntervalDispatch ? { anchorIntervalDispatch } : {})}
       {...(onOpenDetail ? { onOpenDetail } : {})}

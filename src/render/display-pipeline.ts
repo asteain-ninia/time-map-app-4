@@ -1,7 +1,7 @@
-// 表示する階層の設定（全体の深さと、個別に開いた地物の深さ）から、描く面の一覧を作る。
+// 表示する階層の設定（全体の深さと、個別に開いた地物の深さ）から、描く地物とその形を求める。
 //
-// `buildDisplayDecisions`（どの地物を出すか）→ `resolveDisplayShapes`（形を作る）→
-// `toEvaluatedAreas`（描画の入力にする）の順に通る。
+// `buildDisplayDecisions`（どの地物を出すか）→ `resolveDisplayShapes`（形を作る）の順に通る。
+// 描画の入力には、`toEvaluatedAreas` が直す。
 //
 // 個別に開いた地物が今の年に無ければ、全体の深さだけが効く。
 
@@ -18,12 +18,6 @@ import type { Forest } from '../domain/hierarchy/forest';
 import { derivedDepths, isDepthUndefined } from '../domain/hierarchy/depth';
 import type { FeatureId } from '../domain/ids';
 import type { VertexStore } from '../domain/vertex';
-
-import {
-  toEvaluatedAreas,
-  type PresentationFor,
-} from './display-bridge';
-import type { EvaluatedArea } from './feature-layer';
 
 /**
  * 表示する階層の設定。`render` は `ui` を読み込めないので、ストアの `displayControl` の中身を
@@ -68,18 +62,4 @@ export function resolveDisplayControl(
 
   const decisions = buildDisplayDecisions({ forest, depths, globalThreshold, focus });
   return resolveDisplayShapes(forest, store, decisions, geometryCache);
-}
-
-/**
- * 描く面の一覧を作る。設定・つながり・頂点が変わるたびに呼び直す。`presentationFor` は、
- * 地物ごとの色・ラベル・選んでいるかを返す。
- */
-export function buildDisplayAreas(
-  forest: Forest,
-  store: VertexStore,
-  control: DisplayControlInput,
-  presentationFor: PresentationFor,
-): EvaluatedArea[] {
-  const resolved = resolveDisplayControl(forest, store, control);
-  return toEvaluatedAreas(resolved, presentationFor);
 }

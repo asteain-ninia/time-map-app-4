@@ -33,7 +33,7 @@ import { projectsEqual, serialize, type DomainProject } from '../persistence/ser
 import { deserialize } from '../persistence/serialize';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../persistence/fixtures';
 
-import { AFFILIATION_REJECT, allowedParentCandidates, isLegalNewParent } from './candidates';
+import { AFFILIATION_REJECT, isLegalNewParent } from './candidates';
 import { parentExisting } from './decision';
 import { MSG_AFFILIATION_DIRECT_DOMAIN } from './messages';
 import { buildAffiliationProposal } from './proposal';
@@ -105,9 +105,6 @@ describe('分け残し（直轄領）はデータの印で見分ける（所有�
       ok: false,
       reason: AFFILIATION_REJECT.DirectDomainParent,
     });
-    expect(allowedParentCandidates(forest, outsiderId).map((c) => c.featureId)).not.toContain(
-      ddId,
-    );
   });
 
   it('印のある分け残しは、名前を変えても親にできない', () => {
@@ -132,9 +129,6 @@ describe('分け残し（直轄領）はデータの印で見分ける（所有�
     expect(isDirectDomainLeaf(named.feature)).toBe(false);
     const forest = buildForest(features);
     expect(isLegalNewParent(forest, other.feature.id, named.feature.id)).toEqual({ ok: true });
-    expect(allowedParentCandidates(forest, other.feature.id).map((c) => c.featureId)).toContain(
-      named.feature.id,
-    );
   });
 
   it('断りの文は名前の付け替えを勧めない（印の話に合わせる）', () => {
