@@ -1,7 +1,4 @@
-// UI layer (U20 / shell): the bottom status bar (FR-111).
-//
-// The "入れ物" for status text only; the actual status content (coordinates,
-// scale, messages) is `StatusBarContent`.
+// 下のステータスバーの枠（FR-111）。中身は `StatusBarContent`。
 
 import { type ReactNode } from 'react';
 

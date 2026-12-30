@@ -1,14 +1,9 @@
-// 右クリックメニューを窓の中へ収める（増分 8E 後半の手直し）。
-//
-// 右クリックメニューの器は 2 つある（`map/MapContextMenu.tsx`、`timeline/RailContextMenu.tsx`）。どれも押した位置へそのまま置いていたので、窓の下の方で開くと
-// 下の項目が窓の外へ出て押せなかった（800×600 の y≈270 で下の 2 項目）。置き方を別々に書かず、ここ 1 本を通す。
-//
-// 窓より高いメニューは CSS の `max-height` で窓に収まり、中でスクロールする（`.context-menu`）。
-// ここは位置だけを決める。
+// 右クリックメニューを窓の中へ収める。窓より高いメニューは CSS の `max-height` で収まるので、ここは
+// 位置だけを決める。
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 
-/** メニューと窓の端との余白（px）。CSS の `max-height: calc(100vh - 8px)` と同じ数。 */
+/** メニューと窓の端との余白（px）。CSS の `max-height: calc(100vh - 8px)` と対になる。 */
 export const MENU_WINDOW_MARGIN = 4;
 
 export type MenuOpenDirection = 'down' | 'up';
@@ -30,7 +25,7 @@ export interface MenuPosition {
   readonly top: number;
 }
 
-/** ウィンドウの中へ収めた左上の位置。入りきらない向きは上端・左端を優先する（先頭の項目が必ず見える）。 */
+/** 収めた左上の位置。入り切らない向きは上端・左端を優先する。 */
 export function fitMenuInWindow(input: FitMenuInput): MenuPosition {
   const { x, y, width, height, windowWidth, windowHeight, direction } = input;
   const wantTop = direction === 'up' ? y - height : y;
@@ -47,7 +42,7 @@ export interface MenuInWindow {
   readonly style: CSSProperties;
 }
 
-/** メニューの `<ul>` に渡す `ref` と `style`。描いたあと・見える前に実寸を測って置き直す。 */
+/** 描いた後、見える前に実寸を測って置き直す。 */
 export function useMenuInWindow(x: number, y: number, direction: MenuOpenDirection = 'down'): MenuInWindow {
   const ref = useRef<HTMLUListElement>(null);
   const [position, setPosition] = useState<MenuPosition>({ left: x, top: y });
@@ -68,8 +63,7 @@ export function useMenuInWindow(x: number, y: number, direction: MenuOpenDirecti
     setPosition((prev) => (prev.left === next.left && prev.top === next.top ? prev : next));
   }, [x, y, direction]);
 
-  // 依存を付けない: 項目の数が変わる（道具の確定の項目は開いている間にも変わる）と高さも変わる。
-  // 位置が同じなら上の比較で何も起きない。
+  // 依存を付けない。開いている間に項目の数が変わり、高さも変わることがある。
   useLayoutEffect(place);
 
   useEffect(() => {

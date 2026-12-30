@@ -1,9 +1,4 @@
-// UI layer (U20 / shell): the React drag hook bound to the pure reducer.
-//
-// Wraps `dragReducer` (drag.ts, 教訓 5.8) and the DOM pointer events. The hook
-// owns only the press handler; move/release are attached to `window` while a
-// drag is active and DETACHED on release, so a press always has a matching
-// release cleanup (教訓 5.8: 押下で設定した状態は解放で必ず解除).
+// パネルのドラッグ。移動と解放は、ドラッグの間だけ `window` で聞く。
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -15,24 +10,17 @@ import {
 } from './drag';
 
 export interface UseDragResult {
-  /** Current panel position (controlled by the drag). */
   readonly position: Point;
-  /** 利用者が一度でも引いたか。押しただけ（閾値未満の動き）は引いたうちに数えない（`DragState.moved`）。 */
+  /** 利用者が一度でもドラッグしたか。押しただけなら偽。 */
   readonly everMoved: boolean;
-  /** Attach to the drag handle's onPointerDown. */
   readonly onPointerDown: (e: { clientX: number; clientY: number }) => void;
 }
 
-/**
- * Drives a draggable panel. `initial` is the starting position. Returns the live
- * position and the press handler.
- */
 export function useDrag(
   initial: Point,
   /**
-   * 位置をウィンドウの中などに収める関数（4 回目の 1-9）。ドラッグ中も、離したあとも、ウィンドウの
-   * 大きさが変わったときも、この関数を通した位置を使う（掴んだまま戻すと元の動きに付いてくる）。
-   * `everMoved` は、利用者が一度でもドラッグしたかを表す（{@link UseDragResult.everMoved}）。
+   * 位置をウィンドウの中へ収める関数。ドラッグ中も、離した後も、ウィンドウの大きさが変わったとき
+   * も通す。`everMoved` は {@link UseDragResult.everMoved}。
    */
   clamp?: (position: Point, everMoved: boolean) => Point,
 ): UseDragResult {
@@ -80,7 +68,6 @@ export function useDrag(
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-    // The press is always matched by this release cleanup (教訓 5.8).
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);

@@ -11,12 +11,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
-// jsdom does not implement ResizeObserver, which the shell's map-area mount uses
-// to notify the render layer of size changes (FR-114). Provide a minimal no-op
-// stub so component trees that mount the map area render under jsdom. Guarded so
-// it never overrides a real implementation. The size-notification LOGIC itself
-// is unit-tested without the DOM (map-resize.test.ts), so the stub only needs to
-// exist, not to fire (教訓 5.41).
+// jsdom には ResizeObserver が無い。大きさの変化を見張る部品を描けるように、何もしない代わりを置く。
 if (typeof (globalThis as { ResizeObserver?: unknown }).ResizeObserver === 'undefined') {
   class ResizeObserverStub {
     observe(): void {}
