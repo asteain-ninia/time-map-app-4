@@ -394,6 +394,20 @@ describe('B327: 選んだ地物の名前と重なる上位領域・下位領域�
     expect(at(-2.5)).toEqual([label, '乙', '州']);
   });
 
+  it('2 行に分けた上位領域の名前は、点と線の名前とは比べない（B949）', () => {
+    const label = '山'.repeat(22);
+    const nation = area('国', { label, selectionRole: SELECTION_ROLE.Ancestor });
+    const selected = area('州', { shape: [[squareRing(25, 20, 10)]], selected: true, selectionRole: SELECTION_ROLE.Selected });
+    const point: EvaluatedFeature = { kind: 'point', id: 'p', at: { lon: 7, lat: 0 }, style: STYLE, label: 'WWWWWW', selected: false };
+    const line: EvaluatedFeature = {
+      kind: 'line', id: 'l', points: [{ lon: -10, lat: 0 }, { lon: 7, lat: 0 }, { lon: 24, lat: 0 }], style: STYLE, label: '塩の道', selected: false,
+    };
+    for (const other of [point, line]) {
+      expect(names([nation, selected, other])).toEqual([label, '州', other.label]);
+    }
+    expect(names([nation, selected, area('乙', { shape: [[squareRing(7, 0, 10)]] })])).toEqual(['州', '乙']);
+  });
+
   it('1 行の名前も、描くフォントで測った幅で重なりを調べる（B949）', () => {
     // 国は 6 字ずつの 2 行、州は 10 字の 1 行。中心は 11 度＝110px 離れている。
     const nationName = '山'.repeat(22);

@@ -1125,7 +1125,8 @@ export function buildFeaturePrimitivesWithVisible(
  * 名前は残る。選んだ地物の名前が出ていないとき（小さすぎるなど）は、どちらも残す。
  *
  * 土地の形に合わせた名前と 2 行に分けた名前は、上位領域の名前が広がって下位領域の名前に重なりやすいので、選んだ地物に限らず、
- * ほかの面の名前と重なるときに取り除く。取り除いた下位領域の名前との重なりは数えない。
+ * ほかの面の名前と重なるときに取り除く。取り除いた下位領域の名前との重なりは数えない。点と線の名前とは比べない
+ * （一定の大きさの名前では、位置を中心に書くのは面の名前だけ）。
  */
 function withoutCoveredNames(
   labels: readonly NamePrimitive[],
@@ -1137,7 +1138,7 @@ function withoutCoveredNames(
   const overlaps = (a: NamePrimitive, b: NamePrimitive): boolean =>
     a.kind === 'placedName'
       ? b.kind === 'placedName' && placedNamesOverlap(a, b, zoom)
-      : b.kind === 'label' && centeredLabelsOverlap(a, b, zoom, measure);
+      : b.kind === 'label' && a.align === 'center' && b.align === 'center' && centeredLabelsOverlap(a, b, zoom, measure);
   const kept = labels.filter(
     (l) => roles.get(l) !== SELECTION_ROLE.Descendant || !selected.some((s) => overlaps(s, l)),
   );
