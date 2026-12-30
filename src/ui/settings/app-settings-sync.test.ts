@@ -95,13 +95,33 @@ describe('起動したら読んで店へ入れる（1-3）', () => {
 
   it('読み終わる前に利用者が変えた値は、読んだ値で上書きしない', async () => {
     const store = makeStore();
-    const mem = memoryPort({ ...DEFAULT_APP_PREFS, snapDistancePx: 12 });
-    const stop = startAppSettingsSync(store, mem.port, () => {});
+    let disk: AppPrefs = { ...DEFAULT_APP_PREFS, snapDistancePx: 12 };
+    const release = { read: (): void => undefined, write: (): void => undefined };
+    // 読み取りは変える前の値を返し、書き込みはその間、答えを返さない。
+    const port: AppSettingsPrefsPort = {
+      readAppPrefs: () => {
+        const atStart = disk;
+        return new Promise((done) => { release.read = () => done(atStart); });
+      },
+      writeAppPrefs: (patch) =>
+        new Promise((done) => {
+          release.write = () => {
+            disk = { ...disk, ...patch };
+            done({ ok: true, prefs: disk });
+          };
+        }),
+    };
+    const stop = startAppSettingsSync(store, port, () => {});
     store.getState().updateAppSetting('snapDistancePx', 33);
-    mem.releaseRead();
+    await flush();
+    release.read();
+    await flush();
+    expect(store.getState().appSettingsHydrated).toBe(true);
+    expect(store.getState().appSettings.snapDistancePx).toBe(33);
+    release.write();
     await flush();
     expect(store.getState().appSettings.snapDistancePx).toBe(33);
-    expect(mem.disk().snapDistancePx).toBe(33);
+    expect(disk.snapDistancePx).toBe(33);
     stop();
   });
 });

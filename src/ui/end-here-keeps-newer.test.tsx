@@ -24,6 +24,7 @@ import { createLiveAddBinding, createLiveEditBinding } from './consistency-bindi
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { buildEmptyProject } from './file-ops/save-context';
 import { withName } from './fixtures-app-bench';
+import { commitInterval } from './fixtures-interval-edit';
 import { featureByIdAt, featuresAt } from './live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from './property/index';
 import { removedAnchorChangesText } from './property/removed-anchor-changes';
@@ -43,16 +44,10 @@ function anchorAt(root: DomainProject, id: string, year: number): AnchorId {
   if (found.kind !== 'present') throw new Error(`${id}: ${String(year)} 年に歴史の錨が無い`);
   return found.entry.anchor.id;
 }
-function edit(root: DomainProject, intent: AnchorIntervalEditIntent): DomainProject {
-  const started = createLiveIntervalBinding(access(root)).start(intent);
-  if (!started.ok) throw new Error(`始められない: ${JSON.stringify(started)}`);
-  if (started.result.status !== 'committed') throw new Error(`確定しない: ${started.result.status}`);
-  return started.result.state;
-}
 const endHere = (root: DomainProject, id: string, year: number): DomainProject =>
-  edit(root, buildEndHereIntent(fid(id), anchorAt(root, id, year), Y(year)));
+  commitInterval(root, buildEndHereIntent(fid(id), anchorAt(root, id, year), Y(year)));
 const writeEnd = (root: DomainProject, id: string, anchorYear: number, end: number | null): DomainProject =>
-  edit(root, buildSetEndIntent(fid(id), anchorAt(root, id, anchorYear), end === null ? null : Y(end)));
+  commitInterval(root, buildSetEndIntent(fid(id), anchorAt(root, id, anchorYear), end === null ? null : Y(end)));
 const yearsOf = (root: DomainProject, id: string) =>
   existenceIntervals(existenceIndexOf(root.histories, calendar), fid(id)).map((iv) => [iv.start.year, iv.end?.year ?? null]);
 const nameAt = (root: DomainProject, id: string, year: number) => featureByIdAt(root, Y(year), fid(id))?.attributes.name;
@@ -181,7 +176,7 @@ describe('歴史の錨の始まる年ちょうどの［1200年で終了する］
     const june = timePointYearMonthDay(1200, 6, 1);
     const entry = (id: string, start: TimePoint) => ({ anchor: anchorOf(id, [a.feature], a.vertices), start, end: null });
     const root = project([{ featureId: fid('A'), series: { entries: [entry('A-1', Y(1000)), entry('A-2', june)] } }]);
-    const after = edit(root, buildEndHereIntent(fid('A'), asAnchorId('A-2'), june));
+    const after = commitInterval(root, buildEndHereIntent(fid('A'), asAnchorId('A-2'), june));
     expect(seriesOf(after, 'A').entries).toEqual([{ ...seriesOf(root, 'A').entries[0], end: june }]);
   });
 
@@ -300,10 +295,10 @@ describe('終了年を書いて延ばした国の隣に、面を描く', () => {
   it.each([1200, 1500, 1600])('%s 年に描いても、P の形は直していないので、1500 年の歴史の錨を削除できる', (year) => {
     const drawn = beside(extended(), year);
     expect(cornersAt(drawn, 1700)).toBe(5);
-    const root = year === 1600 ? edit(drawn, { op: 'delete', featureId: P, anchorId: anchorAt(drawn, 'P', 1600) } as AnchorIntervalEditIntent) : drawn;
+    const root = year === 1600 ? commitInterval(drawn, { op: 'delete', featureId: P, anchorId: anchorAt(drawn, 'P', 1600) } as AnchorIntervalEditIntent) : drawn;
     const { entries } = seriesOf(root, 'P');
     expect(removedAnchorChangesText(root, P, { previous: entries[0]!, entry: entries[1]! }, calendar)).toBeUndefined();
-    const after = edit(root, { op: 'delete', featureId: P, anchorId: anchorAt(root, 'P', 1500) } as AnchorIntervalEditIntent);
+    const after = commitInterval(root, { op: 'delete', featureId: P, anchorId: anchorAt(root, 'P', 1500) } as AnchorIntervalEditIntent);
     expect(yearsOf(after, 'P')).toEqual([[1000, 1500]]);
     expect(featureByIdAt(after, Y(1700), S)).toBeUndefined();
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);

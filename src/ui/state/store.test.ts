@@ -29,6 +29,7 @@ import {
   LEDGER_MODE,
 } from '../discovery/index';
 import { EMPTY_HIT, IDLE_TRANSIENT, replaceVertices } from '../../domain/selection';
+import { POINTER_PHASE, withTransient } from '../../domain/selection/state';
 // A5 の結合テストで「その mode だと地図の左クリックがどこへ行くか」まで確認するため、U40 の振り分け
 // 処理（同じ 1 本）を呼び出す。行き先を自前で書き写すと情報源が二重になる。
 import { DISPATCH_TARGET, POINTER_BUTTON, decideDispatch } from '../map/dispatch';
@@ -1357,6 +1358,8 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
     expect(store.getState().activeFeature).toBe(f('A')); // もう消えない
     store.getState().setActiveTool(asToolId('rect')); // 再武装 2 段目
 
+    store.getState().setActiveFeature(f('B'));
+    expect(store.getState().activeFeature).toBe(f('B'));
     store.getState().restoreSelection(retained);
     expect(store.getState().activeFeature).toBe(f('A'));
     expect(store.getState().activeTool).toBe(asToolId('rect'));
@@ -1407,6 +1410,14 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
     store.getState().setActiveTool(asToolId('rect'));
     store.getState().setActiveFeature(f('A'));
     expect(store.getState().activeFeature).toBe(f('A'));
+    const grabbing = withTransient(store.getState().selection, {
+      phase: POINTER_PHASE.VertexDrag,
+      ownerFeatureId: f('A'),
+      pressedVertexId: v('v1'),
+      origin: { lon: 0, lat: 0 },
+    });
+    store.getState().restoreSelection(grabbing);
+    expect(store.getState().selection.transient).toBe(grabbing.transient);
     // 選択は残るが、`transient`（掴みかけ）は残さない。残すと次の押下が前の操作の
     // 続きになってしまうためであり、破棄する仕様自体は変えていない。
     store.getState().setActiveTool(asToolId('edit.knife'));

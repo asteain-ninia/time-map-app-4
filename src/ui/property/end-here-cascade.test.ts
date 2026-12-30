@@ -890,7 +890,7 @@ describe('B284 上位領域が終わった後の直轄領は最上位の地物�
     landKept(merge(ended, 1500, ['B', 'E'], parentNone));
   });
 
-  it('直轄領の終わりを B の終わりより新しい年にすると、B の居ない間は最上位の地物として続く。B の居る年より古い年には終わらせられない', () => {
+  it('直轄領の終わりを B の終わりより新しい年にすると、B の居ない間は最上位の地物として続く', () => {
     const { s, db } = bWithDirectDomain();
     const ended = endHere(s, 'B', 2000).state;
     const done = live(ended, buildSetEndIntent(fid(db), anchorIdOf(ended, db, 1500), Y(2500)));

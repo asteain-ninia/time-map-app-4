@@ -96,8 +96,8 @@ const addSnapshot = (feature: LeafFeature, vertices: Vertex[]): AddSnapshot => (
 /**
  * One generated scenario: seed the PRIORITY rectangle, propose the ADJUST rectangle,
  * resolve the conflict with the priority winning, and return the committed root.
- * `undefined` means the geometry did not produce a resolvable conflict (the caller
- * skips — a non-overlap is not a weld scenario). A fully-covered adjust still commits,
+ * `undefined` means the rectangles do not overlap (the caller skips); any other
+ * outcome than a commit throws. A fully-covered adjust still commits,
  * with the adjust feature absent at T (W7).
  */
 interface Scenario {
@@ -127,13 +127,19 @@ function runScenario(adjust: {
   const seeded = binding.startProcess(
     createEditProposal(p.feature.id, T, addSnapshot(p.feature, p.vertices)),
   );
-  if (seeded.status !== PROCESS_STATUS.Committed) return undefined;
+  if (seeded.status !== PROCESS_STATUS.Committed) throw new Error(`最初の面が確定しない: ${seeded.status}`);
   root = seeded.state;
 
   const a = rectLeaf('f-a', 'va', adjust.x0, adjust.y0, adjust.x1, adjust.y1);
   const proposal = createEditProposal(a.feature.id, T, addSnapshot(a.feature, a.vertices));
   const pending = binding.startProcess(proposal);
-  if (pending.status !== PROCESS_STATUS.ConflictsPending) return undefined;
+  if (pending.status !== PROCESS_STATUS.ConflictsPending) {
+    // 競合が出ないのは、重ならない形だけ。
+    if (overlaps(adjust) || pending.status !== PROCESS_STATUS.Committed) {
+      throw new Error(`重なりの確認が出ない: ${pending.status}`);
+    }
+    return undefined;
+  }
 
   // An INDEPENDENT structural snapshot (a distinct object graph, NOT the reference
   // the command captures) of the pre-resolution root, taken BEFORE applying the
@@ -149,7 +155,7 @@ function runScenario(adjust: {
       adjustFeatureId: a.feature.id,
     })),
   );
-  if (committed.status !== PROCESS_STATUS.Committed) return undefined;
+  if (committed.status !== PROCESS_STATUS.Committed) throw new Error(`重なりの解決が確定しない: ${committed.status}`);
   return {
     root: committed.command.execute(root).state,
     baseline,
@@ -165,6 +171,10 @@ function ownSnapshotVertexIds(root: DomainRoot, featureId: string): Set<VertexId
   if (at.kind !== 'present') return new Set();
   return new Set(at.entry.anchor.snapshot.vertices.byId.keys());
 }
+
+/** 優先側の四角 [0,4]×[0,4] と、面積のある重なりを持つか。 */
+const overlaps = (adjust: { x0: number; y0: number; x1: number; y1: number }): boolean =>
+  adjust.x0 < 4 && adjust.y0 < 4 && adjust.x1 > 0 && adjust.y1 > 0;
 
 /** Whether the priority rectangle [0,4]×[0,4] covers the whole adjust rectangle. */
 const fullyCovered = (adjust: { x0: number; y0: number; x1: number; y1: number }): boolean =>
@@ -194,7 +204,7 @@ describe('HB3-10 property — conflict-resolution weld invariants over overlappi
     fc.assert(
       fc.property(adjustRect, (adjust) => {
         const outcome = runScenario(adjust);
-        if (outcome === undefined) return; // not a resolvable-conflict geometry
+        if (outcome === undefined) return; // no overlap
         exercised += 1;
         const { root, baseline, command } = outcome;
 

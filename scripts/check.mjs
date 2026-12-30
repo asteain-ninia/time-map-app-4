@@ -28,6 +28,7 @@ const TEXT_READING_TESTS = [
   'src/ui/knife/InheritorModal.preview-geometry.test.tsx',
   'src/ui/map/mount/render.test.ts',
   'src/ui/property/property-layout.test.ts',
+  'src/ui/reparent/reparent-layout.test.tsx',
   'src/ui/shell/command-result.test.ts',
   'src/ui/shell/shell-layout.test.ts',
   'src/ui/shell/ui-text-catalog.test.ts',
