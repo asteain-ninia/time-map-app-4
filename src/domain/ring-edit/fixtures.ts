@@ -94,21 +94,10 @@ export function squareWithHoleLeaf(): { feature: LeafFeature; vertices: VertexSt
 export function idPorts(prefix = 'g'): {
   nextRingId: () => RingId;
   nextVertexId: () => VertexId;
-  minted: () => readonly string[];
 } {
   let n = 0;
-  const minted: string[] = [];
   return {
-    nextRingId: () => {
-      const id = `${prefix}-r${n++}`;
-      minted.push(id);
-      return rid(id);
-    },
-    nextVertexId: () => {
-      const id = `${prefix}-v${n++}`;
-      minted.push(id);
-      return vid(id);
-    },
-    minted: () => minted.slice(),
+    nextRingId: () => rid(`${prefix}-r${n++}`),
+    nextVertexId: () => vid(`${prefix}-v${n++}`),
   };
 }

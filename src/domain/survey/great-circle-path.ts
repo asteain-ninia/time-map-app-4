@@ -7,8 +7,6 @@ import { shortestLonDeltaDeg, unwrapLonSequence, wrapLonDeg } from '../geo/longi
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 
-/** 対蹠点に近い弧に対する補間区間数の既定の上限。 */
-export const MAX_PATH_SEGMENTS = 256;
 /** 最小の区間数。非常に短い線でも少なくとも 1 区間として描画する。 */
 export const MIN_PATH_SEGMENTS = 1;
 /** 区間数を自動決定するときに使う、1 区間あたりの中心角（度）。 */
@@ -26,15 +24,14 @@ export const DEGREES_PER_SEGMENT = 2;
 export const SLERP_MIN_SIN = 1e-9;
 
 /**
- * 中心角（度）に応じた区間の数。{@link DEGREES_PER_SEGMENT} 度ごとに 1 区間とし、[{@link
- * MIN_PATH_SEGMENTS}, {@link MAX_PATH_SEGMENTS}] に収める。
+ * 中心角（度）に応じた区間の数。{@link DEGREES_PER_SEGMENT} 度ごとに 1 区間とし、
+ * {@link MIN_PATH_SEGMENTS} より少なくしない。
  */
 export function segmentCountForAngle(centralAngleDeg: number): number {
   if (!Number.isFinite(centralAngleDeg) || centralAngleDeg <= 0) {
     return MIN_PATH_SEGMENTS;
   }
-  const n = Math.ceil(centralAngleDeg / DEGREES_PER_SEGMENT);
-  return Math.min(MAX_PATH_SEGMENTS, Math.max(MIN_PATH_SEGMENTS, n));
+  return Math.max(MIN_PATH_SEGMENTS, Math.ceil(centralAngleDeg / DEGREES_PER_SEGMENT));
 }
 
 /** 緯度・経度（度）を球面上の単位ベクトルに変換する。 */
@@ -73,13 +70,10 @@ function centralAngleRad(a: WorldCoordinate, b: WorldCoordinate): number {
 /**
  * `a` から `b` までの大圏の点（両端を含む）。最初は必ず `a`、最後は `b` と同じ地点になる。経度は
  * `a.lon` から連続した値にするので、日付変更線をまたいでも線が切れない。
- *
- * `segments` を省略すると、区間の数を長さから決める。
  */
 export function greatCirclePath(
   a: WorldCoordinate,
   b: WorldCoordinate,
-  segments?: number,
 ): WorldCoordinate[] {
   // 経度を [-180, 180) に収めてから計算し、最後に周の分を戻す。800 度のような大きい値のままだと
   // 精度が落ち、何周目で押したかで区間の数が変わることがある。
@@ -90,10 +84,7 @@ export function greatCirclePath(
   const bLocal: WorldCoordinate = { lon: bLocalLon, lat: b.lat };
 
   const omega = centralAngleRad(aLocal, bLocal);
-  const n =
-    segments !== undefined && segments >= MIN_PATH_SEGMENTS
-      ? Math.floor(segments)
-      : segmentCountForAngle(omega * RAD_TO_DEG);
+  const n = segmentCountForAngle(omega * RAD_TO_DEG);
 
   // 2 点が同じ所か、地球のほぼ反対側にあるときは、直線で結ぶ（{@link SLERP_MIN_SIN}）。
   const sinOmega = Math.sin(omega);

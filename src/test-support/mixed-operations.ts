@@ -133,7 +133,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       if (drilled.status !== DRILL_STATUS.Drilled) return undefined;
       const planned = toDrillEditProposal(drilled.proposal, drilled.anchorTime);
       const binding = createLiveDrillBinding(ids);
-      return settle(binding.startProcess(planned), applyToEnd(binding, planned), [drilled.newFeatureId], step % 2 === 0);
+      return settle(binding.startProcess(planned), applyToEnd(binding, planned), [drilled.proposal.newFeature.id], step % 2 === 0);
     }
     case 'merge': {
       const mine = new Set(referencedVertexIds(feature));

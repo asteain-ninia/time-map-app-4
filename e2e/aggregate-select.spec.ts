@@ -1,7 +1,7 @@
 // Codex #2 回帰ロック — 集約表示中はクリックで「見えている集約地物」を選ぶ behavioural E2E.
 //
 // ROOT (P1 描画と hit-test の不一致): the map draws AREAS through the U34 display
-// pipeline (committed-features → buildDisplayAreas), which at the default global
+// pipeline (committed-features → resolveDisplayControl), which at the default global
 // depth N=0 rolls a parent face up into its 集約形状 and OMITS the child faces. The
 // old hit-test ignored that — it tested the raw child leaf bodies / every child
 // vertex — so a click on the aggregate body selected a HIDDEN child and a click near

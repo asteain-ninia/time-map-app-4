@@ -13,7 +13,7 @@ import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { areasEqualWithinTolerance } from '../hierarchy/fixtures-area-equality';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { parentExisting } from '../affiliation/decision';
-import { AFFILIATION_REJECT, allowedParentCandidates, isLegalNewParent } from '../affiliation/candidates';
+import { AFFILIATION_REJECT, isLegalNewParent } from '../affiliation/candidates';
 import { createIdGeneratorState } from '../id-generator';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { applyPastEdit, normalizeSeries, resolveAt } from '../anchor-series';
@@ -62,15 +62,9 @@ describe(`affiliation — picker ⇔ confirm single-source (seed=${SEED3})`, () 
         const target = pick(allIds, targetWhich);
         if (target === undefined) return;
 
-        // 集約地物も選んだ地物そのものが移動するため、候補（対象 1 件の候補の集合）と確定処理は同じ対象を
-        // 参照する。
-        const candidates = allowedParentCandidates(forest, target);
-        const listed = new Set(candidates.map((c) => c.featureId));
-
         for (const cand of st.features.map((f) => f.id)) {
           // The single-source predicate verdict (what the picker used).
           const verdict = isLegalNewParent(forest, target, cand);
-          expect(listed.has(cand), `picker/predicate disagree for ${cand}`).toBe(verdict.ok);
 
           const idState = createIdGeneratorState(0, st.idCounter);
           const result = buildAffiliationProposal(
@@ -317,10 +311,6 @@ describe(`affiliation — committed parent was always a listed candidate (seed=$
         // Keep the picker contract exact: single-target (skip aggregate targets).
         if (directChildIds(forest, target).length > 0) return;
 
-        const listed = new Set(
-          allowedParentCandidates(forest, target).map((c) => c.featureId),
-        );
-
         const idState = createIdGeneratorState(0, st.idCounter);
         const result = buildAffiliationProposal(
           st.features,
@@ -331,7 +321,7 @@ describe(`affiliation — committed parent was always a listed candidate (seed=$
 
         if (result.status === 'proposal') {
           expect(
-            listed.has(parent),
+            isLegalNewParent(forest, target, parent).ok,
             `committed existing-parent ${parent} was NOT a listed candidate (back-door)`,
           ).toBe(true);
           assertFeatureSetInvariants(

@@ -351,20 +351,13 @@ function sortedStartsOf(histories: readonly FeatureHistory[], calendar: Calendar
   return starts;
 }
 
-/** 全部の系列の、記録の始まり（古い順。同じ日は 1 つ）。 */
-export function recordStarts(histories: readonly FeatureHistory[], calendar: Calendar): readonly TimePoint[] {
-  return sortedStartsOf(histories, calendar).points;
-}
-
 /**
  * `from` から `until`（含まない。null なら最後まで）の間で、`featureId` が `ancestorId` の
  * 下（さらにその下も含む）にある最初の年。無ければ null。
  *
- * 調べるのは `from` と、その間の記録の始まりだけ。記録の終わりは所属を外すだけで、
+ * 調べるのは `from` と、その間の全部の系列の記録の始まりだけ。`until` が `from` と同じなら、
+ * `from` だけを調べる。記録の終わりは所属を外すだけで、
  * 循環を作らない。
- *
- * `starts` を省略すると、全部の系列の記録の始まりを調べる。配列を渡すと、その並びで最初に
- * 当てはまるものを返す。空の配列なら `from` だけを調べる。
  *
  * 所属変更の引き継ぎ・合体の確定・存続期間の編集が、循環を止めるのに使う。
  */
@@ -375,13 +368,10 @@ export function firstTimeUnder(
   from: TimePoint,
   until: TimePoint | null,
   calendar: Calendar,
-  starts?: readonly TimePoint[],
   index: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): TimePoint | null {
   const fromDay = normalize(from, calendar);
   const untilDay = until === null ? null : normalize(until, calendar);
-  const onIndexCalendar = (time: TimePoint, day: Normalized): Normalized =>
-    calendar === index.calendar ? day : normalize(time, index.calendar);
 
   // たどるのは、`featureId` から上へ届く地物だけ。`ancestorId` に届けば下にあると決まるので、
   // その上はたどらない。
@@ -412,48 +402,29 @@ export function firstTimeUnder(
     return lo;
   };
 
-  const fromIndexDay = onIndexCalendar(from, fromDay);
-  if (isUnderAt(timelines, featureId, ancestorId, fromIndexDay)) return from;
+  if (isUnderAt(timelines, featureId, ancestorId, fromDay)) return from;
 
-  if (starts === undefined && calendar === index.calendar) {
-    // 全部の系列の始まりが候補のときは、年を 1 つずつ見ずに、上位領域の変わらない区間を古い順に
-    // 調べる。下にある区間が見つかったときだけ、控えてある一覧を二分探索し、その区間に入る最初の
-    // 始まりを返す。区間の中に始まりが無ければ、次へ進む。
-    let sorted: SortedStarts | undefined;
-    for (let segment = segmentOf(fromIndexDay) + 1; segment <= boundaries.length; segment += 1) {
-      const start = boundaries[segment - 1]!;
-      if (untilDay !== null && compareNormalized(start, untilDay) >= 0) break;
-      if (!isUnderAt(timelines, featureId, ancestorId, start)) continue;
-      sorted ??= sortedStartsOf(histories, calendar);
-      let lo = 0;
-      let hi = sorted.days.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (compareNormalized(sorted.days[mid]!, start) < 0) lo = mid + 1;
-        else hi = mid;
-      }
-      const day = sorted.days[lo];
-      if (day === undefined) continue;
-      const end = boundaries[segment] ?? null;
-      if (end !== null && compareNormalized(day, end) >= 0) continue;
-      if (untilDay !== null && compareNormalized(day, untilDay) >= 0) continue;
-      return sorted.points[lo]!;
+  // 年を 1 つずつ見ずに、上位領域の変わらない区間を古い順に調べる。下にある区間が見つかったときだけ、控えてある一覧を二分探索し、その区間に入る最初の
+  // 始まりを返す。区間の中に始まりが無ければ、次へ進む。
+  let sorted: SortedStarts | undefined;
+  for (let segment = segmentOf(fromDay) + 1; segment <= boundaries.length; segment += 1) {
+    const start = boundaries[segment - 1]!;
+    if (untilDay !== null && compareNormalized(start, untilDay) >= 0) break;
+    if (!isUnderAt(timelines, featureId, ancestorId, start)) continue;
+    sorted ??= sortedStartsOf(histories, calendar);
+    let lo = 0;
+    let hi = sorted.days.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (compareNormalized(sorted.days[mid]!, start) < 0) lo = mid + 1;
+      else hi = mid;
     }
-    return null;
-  }
-
-  // 候補の配列を渡されたとき（索引と暦が違うときも含む）は、渡された順に調べる。答えが同じになる
-  // 区間は、最初の 1 つだけ調べる。
-  const judged = new Set<number>([segmentOf(fromIndexDay)]);
-  for (const time of starts ?? recordStarts(histories, calendar)) {
-    if (time === undefined) continue;
-    const day = normalize(time, calendar);
-    if (compareNormalized(day, fromDay) <= 0 || (untilDay !== null && compareNormalized(day, untilDay) >= 0)) continue;
-    const indexDay = onIndexCalendar(time, day);
-    const segment = segmentOf(indexDay);
-    if (judged.has(segment)) continue;
-    judged.add(segment);
-    if (isUnderAt(timelines, featureId, ancestorId, indexDay)) return time;
+    const day = sorted.days[lo];
+    if (day === undefined) continue;
+    const end = boundaries[segment] ?? null;
+    if (end !== null && compareNormalized(day, end) >= 0) continue;
+    if (untilDay !== null && compareNormalized(day, untilDay) >= 0) continue;
+    return sorted.points[lo]!;
   }
   return null;
 }
@@ -495,7 +466,7 @@ export function planParentCarry(
     if (selfHere?.kind !== FEATURE_KIND.Aggregate) return null;
     const end = effectiveEnd(entries, i, calendar);
     const until = stopsAt !== null && (end === null || compare(stopsAt, end, calendar) < 0) ? stopsAt : end;
-    return firstTimeUnder(histories, destinationId, targetId, from, until, calendar, undefined, existence);
+    return firstTimeUnder(histories, destinationId, targetId, from, until, calendar, existence);
   };
 
   const plans: ParentCarryPlan[] = [];

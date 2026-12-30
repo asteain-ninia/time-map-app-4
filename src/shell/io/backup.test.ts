@@ -147,7 +147,6 @@ describe('runBackup (受け入れ基準3 / 教訓5.22 create-then-prune)', () =>
 
     const result = await runBackup(fs, join, '/d', BASE, 2000, 10);
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
 
     // The copy happens before any remove (新規確定後に削除, 教訓5.22).
     const firstRemoveIdx = dir.ops.findIndex((o) => o.startsWith('remove'));
@@ -159,9 +158,9 @@ describe('runBackup (受け入れ基準3 / 教訓5.22 create-then-prune)', () =>
     const backups = [...dir.files].filter((f) => backupKeyOf(BASE, f) !== undefined);
     expect(backups).toHaveLength(10);
     // The deleted one is the oldest (ts 1000).
-    expect(result.deletedNames).toContain(backupName(BASE, 1000, 0));
+    expect(dir.files.has(backupName(BASE, 1000, 0))).toBe(false);
     // The newest (ts 2000) is present.
-    expect(dir.files.has(result.createdName)).toBe(true);
+    expect(dir.files.has(backupName(BASE, 2000, 0))).toBe(true);
   });
 
   it('the backup is copied FROM the canonical finalized file (受け入れ基準3)', async () => {
@@ -246,10 +245,7 @@ describe('runBackup (受け入れ基準3 / 教訓5.22 create-then-prune)', () =>
       expect(dir.files.has(locked)).toBe(true);
     }
     blocked = false;
-    expect(await runBackup(fs, join, '/d', BASE, 2005, 2)).toEqual({
-      ok: true, createdName: backupName(BASE, 2005, 0),
-      deletedNames: [locked, backupName(BASE, 2003, 0)],
-    });
+    expect(await runBackup(fs, join, '/d', BASE, 2005, 2)).toEqual({ ok: true });
     expect(dir.files).toEqual(new Set([BASE, backupName(BASE, 2004, 0), backupName(BASE, 2005, 0)]));
   });
 
@@ -257,8 +253,7 @@ describe('runBackup (受け入れ基準3 / 教訓5.22 create-then-prune)', () =>
     const dir: FakeDir = { files: new Set([BASE]), ops: [] };
     const result = await runBackup(makeBackupFs(dir), join, '/d', BASE, 1, 10);
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.deletedNames).toEqual([]);
+    expect(dir.files).toEqual(new Set([BASE, backupName(BASE, 1, 0)]));
   });
 });
 

@@ -141,6 +141,7 @@ function renderWith(root: DomainRoot) {
     getRoot: () => store.getState().domain,
     getTime: () => store.getState().currentTime,
     calendar,
+    editDispatch: { dispatchEdit: () => {} },
   });
   const utils = render(<Sidebar {...sidebar} />);
   return { store, ...utils };
@@ -597,6 +598,7 @@ describe('SidebarContent — HB5-3 錨起点の視点合わせ', () => {
       getRoot: () => store.getState().domain,
       getTime: () => store.getState().currentTime,
       calendar,
+      editDispatch: { dispatchEdit: () => {} },
       onFocusFeatureCamera: (id) => {
         // Capture the time AT THE MOMENT the focus fires to prove ordering.
         focusCalls.push({
@@ -1058,6 +1060,7 @@ describe('SidebarContent — 名前の入力中に立った捨てる確認（B41
       getRoot: () => store.getState().domain,
       getTime: () => store.getState().currentTime,
       calendar,
+      editDispatch: { dispatchEdit: () => {} },
       addDraft,
       draftStatus,
     });

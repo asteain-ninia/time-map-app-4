@@ -237,7 +237,6 @@ export function describeInconsistencyDetail(inc: Inconsistency): string | null {
 
 /** `detail` の符号 → 画面の文。数を含むものは、上の関数が組み立てる。 */
 const DETAIL_TEXT: Readonly<Record<string, string>> = {
-  'top-level-mismatch': REPAIR_DETAIL_TEXT.topLevelMismatch,
   cycle: REPAIR_DETAIL_TEXT.cycle,
   'dangling-parent': REPAIR_DETAIL_TEXT.danglingParent,
   [HIERARCHY_DETAIL_POINT_LINE_PARENT]: REPAIR_DETAIL_TEXT.pointLineParent,

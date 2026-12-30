@@ -243,6 +243,7 @@ describe('S4b 本番結線: PropertyPanelHost の ownerLookup (FR-81 貫通)', (
       getRoot: () => store.getState().domain,
       getTime: () => store.getState().currentTime,
       calendar: getCalendar('gregorian'),
+      editDispatch: { dispatchEdit: () => {} },
     });
     render(<>{sidebar.propertiesContent}</>);
     return store;

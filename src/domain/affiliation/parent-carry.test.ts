@@ -6,7 +6,7 @@ import { isTopLevelByUser, withChosenParentId, type Feature } from '../feature';
 import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
-import { getCalendar, type Calendar } from '../time/calendar';
+import { getCalendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { insideAny } from './series-intervals';
@@ -16,7 +16,6 @@ import {
   CARRY_DESTINATION,
   firstTimeUnder,
   planParentCarry,
-  recordStarts,
   upcomingParentAbsence,
 } from './parent-carry';
 
@@ -90,10 +89,6 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
       history('G', [{ start: year, end: null, parent: 'A' }]),
       history('late-tie', [{ start: month, end: null }]),
     ];
-    const starts = recordStarts(histories, calendar);
-    expect(starts).toHaveLength(2);
-    expect(starts[0]).toBe(negative);
-    expect(starts[1]).toBe(day);
     expect(firstTimeUnder(histories, fid('D'), fid('A'), negative, null, calendar)).toBe(day);
   });
 
@@ -121,21 +116,17 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
       );
       if (fixture % 7 === 0) histories.push(history('D', [{ start: fixtures[0]!, end: null, parent: 'A' }]));
       const index = existenceIndexOf(histories, calendar);
-      const expectedStarts = referenceStarts(histories);
-      const starts = recordStarts(histories, calendar);
-      expect(starts).toEqual(expectedStarts);
-      starts.forEach((entry, i) => expect(entry).toBe(expectedStarts[i]));
+      const starts = referenceStarts(histories);
       for (let i = 0; i < 16; i += 1) {
         const feature = idAt(draw(ids.length));
         const ancestor = idAt(draw(ids.length));
         const from = fixtures[draw(fixtures.length)]!;
         const until = fixtures[draw(fixtures.length + 1)] ?? null;
-        const ordered = i % 6 === 0 ? [...starts].reverse() : starts;
-        expect(firstTimeUnder(histories, feature, ancestor, from, until, calendar, ordered, index))
-          .toBe(referenceFirst(index, feature, ancestor, from, until, ordered));
-        // 候補を渡さない形（全部の系列の始まりを見る）も、以前の判定と同じ時点を返す。
-        expect(firstTimeUnder(histories, feature, ancestor, from, until, calendar, undefined, index))
+        expect(firstTimeUnder(histories, feature, ancestor, from, until, calendar, index))
           .toBe(referenceFirst(index, feature, ancestor, from, until, starts));
+        // until が from と同じなら、from だけを調べる。
+        expect(firstTimeUnder(histories, feature, ancestor, from, from, calendar, index))
+          .toBe(referenceFirst(index, feature, ancestor, from, from, []));
         expect(firstTimeUnder(histories, feature, ancestor, from, until, calendar))
           .toBe(referenceFirst(index, feature, ancestor, from, until, starts));
       }
@@ -167,21 +158,13 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
       history('unrelated', [{ start: unrelatedStart, end: null }]),
     ];
     const index = existenceIndexOf(histories, calendar);
-    const starts = recordStarts(histories, calendar);
-    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, starts, index))
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, index))
       .toBe(unrelatedStart);
-    // 候補を渡さない場合でも同じ。10 年から下にあるが、その区間に記録の始まりがない期間（15
-    // 年まで）で区切れば当たらない。
-    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, undefined, index))
-      .toBe(unrelatedStart);
-    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), timePointYear(15), calendar, undefined, index))
+    // 10 年から下にあるが、その区間に記録の始まりがない期間（15 年まで）で区切れば当たらない。
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), timePointYear(15), calendar, index))
       .toBeNull();
-    // 始まりの並びが逆でも、渡された順で最初に当たるものを返す（以前と同じ）。
-    const reversed = [...starts].reverse();
-    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, reversed, index))
-      .toBe(referenceFirst(index, fid('D'), fid('A'), timePointYear(0), null, reversed));
     // 10 年の前で区切れば、まだ X の下に居るので当たらない。
-    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), timePointYear(10), calendar, starts, index))
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), timePointYear(10), calendar, index))
       .toBeNull();
   });
 
@@ -199,21 +182,12 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
       histories.push(history(`p${String(i)}`, [{ start: timePointYear(3300 + i), end: null }]));
     }
     const index = existenceIndexOf(histories, calendar);
-    const starts = recordStarts(histories, calendar);
     // 3400 年に G が A の下へ入る。3300 年から始まる関係の無い記録の始まりが並んでいても、
     // 最初に当たるのは 3400 年そのもの。
-    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(3200), null, calendar, starts, index))
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(3200), null, calendar, index))
       .toBe(reached);
-    expect(firstTimeUnder(histories, fid('D'), fid('ZZ'), timePointYear(3200), null, calendar, starts, index))
+    expect(firstTimeUnder(histories, fid('D'), fid('ZZ'), timePointYear(3200), null, calendar, index))
       .toBeNull();
-    // 候補を渡さない形でも答えは同じで、始まりの一覧は記録 1 式ごとに覚える。
-    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(3200), null, calendar, undefined, index))
-      .toBe(reached);
-    expect(firstTimeUnder(histories, fid('D'), fid('ZZ'), timePointYear(3200), null, calendar, undefined, index))
-      .toBeNull();
-    expect(recordStarts(histories, calendar)).toBe(starts);
-    expect(recordStarts([...histories], calendar)).not.toBe(starts);
-    expect(recordStarts([...histories], calendar)).toEqual(starts);
   });
 });
 
@@ -440,32 +414,6 @@ describe('変異検査で残った境目（parent-carry）', () => {
     expect(
       firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), timePointYear(21), calendar),
     ).toEqual(timePointYear(20));
-  });
-
-  it('索引と違う暦で聞かれても、索引の暦で親をたどる', () => {
-    const histories = [
-      history('A', [{ start: timePointYear(0), end: null }]),
-      history('G', [
-        { start: timePointYear(0), end: timePointYear(10), parent: 'X' },
-        { start: timePointYear(10), end: timePointYear(11), parent: 'A' },
-        { start: timePointYear(11), end: null, parent: 'X' },
-      ]),
-      history('D', [{ start: timePointYear(0), end: null, parent: 'G' }]),
-    ];
-    const index = existenceIndexOf(histories, calendar);
-    // 1 年が長い暦。同じ年でも日数への直し方が違う。
-    const longYear: Calendar = {
-      id: 'gregorian',
-      commonMonthDays: [40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40],
-      isLeapYear: () => false,
-      leapMonthIndex: 2,
-    };
-    expect(
-      firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, longYear, [timePointYear(10)], index),
-    ).toEqual(timePointYear(10));
-    expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, longYear, undefined, index)).toEqual(
-      timePointYear(10),
-    );
   });
 
   it('選んだ錨の期間だけ書き換える指定では、その年の記録の手前で止まる', () => {

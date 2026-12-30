@@ -6,14 +6,13 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import { buildForest, type Forest } from './forest';
 import {
   checkAggregateShapes,
-  checkTopLevelEquivalence,
   createAggregateShapeMemo,
   HIERARCHY_VIOLATION,
 } from './validate';
@@ -68,20 +67,6 @@ function agg(id: string, parent?: string): Feature {
     parent === undefined ? {} : { parentId: asFeatureId(parent) },
   );
 }
-
-describe('validate-mutation-gaps: 居ない上位領域を指す記録の最上位の印', () => {
-  it('上位領域が居なければ、最上位でないという印とは食い違う', () => {
-    // 居ない上位領域を指す記録は、その年は最上位と読む。印が「最上位でない」なら食い違い。
-    const child = leaf('b', box(0, 0), { parent: 'ghost' });
-    const forest = buildForest([child.feature]);
-    const notTop = new Map<FeatureId, boolean>([[asFeatureId('b'), false]]);
-    expect(checkTopLevelEquivalence(forest, notTop)).toEqual([
-      { kind: HIERARCHY_VIOLATION.TopLevelMismatch, featureIds: [asFeatureId('b')] },
-    ]);
-    const top = new Map<FeatureId, boolean>([[asFeatureId('b'), true]]);
-    expect(checkTopLevelEquivalence(forest, top)).toEqual([]);
-  });
-});
 
 describe('validate-mutation-gaps: 下位領域の和が弾かれる形', () => {
   it('頂点の無い穴を持つ下位領域が居れば、和は作れないと言う', () => {
