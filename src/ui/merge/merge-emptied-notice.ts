@@ -22,7 +22,7 @@ import { actualLook, formatChanges } from '../reparent/record-deltas';
  * 上位領域、2. どの年にも存在しなくなる上位領域と記録が残るかどうか、3. より新しい年に存在しなくなる・再び存在する年
  * （確定の年に存在しなくなるものが無くても、より新しい年にだけ存在しなくなる上位領域があれば表示する。B242）、4.
  * 国などの記録を削除する年（B259）。`features` は結合の提案に渡すのと同じ、`at` の年の地物（`live-lookup.ts` の
- * `featuresAt`）。`carryAcrossAbsence` は存在しない期間の後の扱いの選択で、選択欄を表示していなければ渡さない。
+ * `existingFeaturesAt`）。`carryAcrossAbsence` は存在しない期間の後の扱いの選択で、選択欄を表示していなければ渡さない。
  */
 export function mergeEmptiedNotice(
   histories: readonly FeatureHistory[],

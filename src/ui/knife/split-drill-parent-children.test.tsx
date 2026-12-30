@@ -680,7 +680,8 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       let s = reparent(flat(), 1000, ['A'], parentExisting(fid('B')));
       const dd = directDomainAt(s, 1000);
       s = endHere(s, 'A', 1500);
-      expect(childrenOf(s, 'B', 1500)).toEqual([dd]);
+      expect(featureAt(s, 'B', 1500)?.kind).toBe(FEATURE_KIND.Leaf);
+      expect(featureAt(s, dd, 1500)).toBeUndefined();
       const done = operate(s, 'A', 1300);
       expect(childrenOf(done.state, 'B', 1300)).toEqual(['A', dd, created(done)]);
       expect(spans(done.state, created(done))).toEqual(['1300-']);

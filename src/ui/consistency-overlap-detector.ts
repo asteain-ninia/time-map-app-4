@@ -18,7 +18,7 @@ import { sameOutline } from '../domain/editing/rewrite-breaks';
 import type { Anchor } from '../domain/anchor';
 import { effectiveEnd, resolveAt } from '../domain/anchor-series';
 import type { TimeInterval } from '../domain/affiliation/series-intervals';
-import { featuresAt, sliceAt, verticesAt } from './live-lookup';
+import { displayedFeatureAt, existingFeaturesAt, existingRootSliceAt, verticesAt } from './live-lookup';
 import { featuresWithOtherVertices, sliceVertexStore, type Slice } from '../domain/hierarchy/existence';
 import { buildForest } from '../domain/hierarchy/forest';
 import {
@@ -68,12 +68,10 @@ const UNKNOWN_FEATURE_WORD = CONSISTENCY_BINDING_TEXT.unknownFeatureWord;
  * 分からないので「名前のない地物」と呼ぶ（ここでも id は出さない）。
  */
 function displayNamesAt(root: DomainRoot, time: TimePoint): (id: FeatureId) => string {
-  const byId = new Map<FeatureId, Feature>();
-  for (const f of featuresAt(root, time)) byId.set(f.id, f);
   return (id) => {
-    const f = byId.get(id);
+    const f = displayedFeatureAt(root, time, id);
     return f !== undefined
-      ? participantDisplayName(f, createdAtOf(root.histories, id, calendar))
+      ? participantDisplayName(f, createdAtOf(root.histories, f.id, calendar))
       : PARTICIPANT_NAME_STRINGS.unnamed(UNKNOWN_FEATURE_WORD);
   };
 }
@@ -110,9 +108,9 @@ export function changedFeatureIdsAt(
   time: TimePoint,
 ): ReadonlySet<FeatureId> {
   const beforeById = new Map<FeatureId, Feature>();
-  for (const f of featuresAt(before, time)) beforeById.set(f.id, f);
-  const beforeSlice = sliceAt(before, time);
-  const afterSlice = sliceAt(after, time);
+  for (const f of existingFeaturesAt(before, time)) beforeById.set(f.id, f);
+  const beforeSlice = existingRootSliceAt(before, time);
+  const afterSlice = existingRootSliceAt(after, time);
   const otherVertices = featuresWithOtherVertices(beforeSlice, afterSlice);
   const rewritten = (feature: Feature): boolean => {
     const was = beforeById.get(feature.id);
@@ -131,8 +129,8 @@ export function changedFeatureIdsAt(
   const afterStore = sliceVertexStore(afterSlice, looked);
   const parentsOf = (features: readonly Feature[]): ReadonlySet<FeatureId | undefined> =>
     new Set(features.map((f) => f.parentId));
-  const parentsBefore = parentsOf(featuresAt(before, time));
-  const afterFeatures = featuresAt(after, time);
+  const parentsBefore = parentsOf(existingFeaturesAt(before, time));
+  const afterFeatures = existingFeaturesAt(after, time);
   const parentsAfter = parentsOf(afterFeatures);
   const changed = new Set<FeatureId>();
   for (const feature of afterFeatures) {
@@ -166,7 +164,7 @@ export function changedFeatureIdsAt(
 function terminalWalk(root: DomainRoot, cache: TerminalShapeCache): (time: TimePoint) => readonly TerminalShape[] {
   let last: { readonly slice: Slice; readonly entries: TerminalShapeCache['entries'] } | undefined;
   return (time) => {
-    const slice = sliceAt(root, time);
+    const slice = existingRootSliceAt(root, time);
     if (last !== undefined) cache.entries = last.entries;
     const otherVertices = last === undefined ? undefined : featuresWithOtherVertices(last.slice, slice);
     const forest = buildForest(slice.features);

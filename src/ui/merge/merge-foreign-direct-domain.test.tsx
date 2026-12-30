@@ -14,7 +14,7 @@ import { planMergeAbsenceCrossings } from '../../domain/merge/later-events';
 import { mergeLaterNotice } from './merge-later-anchors-notice';
 import type { DomainProject } from '../../domain/persistence/index';
 import { leafOf, verts } from '../fixtures-vanish-shape';
-import { featuresAt, verticesAt } from '../live-lookup';
+import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { agg, calendar, commitMerge, direct, expectClean, project, rec, standing, tile, Y, type Drawn, type Histories } from './fixtures-commit-merge';
 
 /** 国 `id` の、州 1 つ（列 `column`）と直轄領（列 `column + 1`）。どちらも 10 度四方。 */
@@ -31,7 +31,7 @@ const directOf = (id: string, parent: string, points: readonly (readonly [number
 /** その年の、結果地物 R の直轄領の番号と、東西の範囲（輪ごと）。 */
 function landOf(root: DomainProject, year: number): { readonly ids: string[]; readonly columns: number[][] } {
   const vertices = verticesAt(root, Y(year)).byId;
-  const leaves = featuresAt(root, Y(year)).filter((f): f is LeafFeature => isDirectDomainLeaf(f) && f.parentId === fid('R'));
+  const leaves = recordedFeaturesAt(root, Y(year)).filter((f): f is LeafFeature => isDirectDomainLeaf(f) && f.parentId === fid('R'));
   const columns = leaves.flatMap((f) =>
     f.shape.rings.map((ring) => {
       const lons = ring.vertexIds.map((id) => vertices.get(id)!.coordinate.lon);

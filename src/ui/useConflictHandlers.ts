@@ -17,7 +17,7 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../domain/consistency/index';
-import { featureByIdAt, leafTargetShapeAt } from './live-lookup';
+import { displayedFeatureAt, featureByIdAt, leafTargetShapeAt } from './live-lookup';
 import type { NextTargetPreference } from '../domain/selection';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import type { WorldArea } from '../domain/world-ring/world-ring';
@@ -225,7 +225,7 @@ function shapeForConflictParticipant(
   featureId: FeatureId,
 ): { readonly shape: GeoMultiPolygon; readonly world?: WorldArea } {
   const time = conflict.time.kind === 'point' ? conflict.time.at : conflict.time.from;
-  const shape = leafTargetShapeAt(root, time, featureId) ?? conflict.overlap;
+  const shape = leafTargetShapeAt(root, time, displayedFeatureAt(root, time, featureId)?.id ?? featureId) ?? conflict.overlap;
   return 'world' in shape ? { shape: shape.range, world: shape.world } : { shape };
 }
 

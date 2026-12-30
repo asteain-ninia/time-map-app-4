@@ -20,7 +20,7 @@
 // created before its own state exists, so the root is read live at call time, the
 // same getRoot-ref pattern recordCommit uses.
 
-import { existenceIntervals } from '../domain/hierarchy/existence';
+import { displayedIntervals } from '../domain/hierarchy/sole-direct-domain';
 import type { DomainProject } from '../domain/persistence/index';
 import { FEATURE_KIND } from '../domain/feature';
 import type { FeatureId, VertexId } from '../domain/ids';
@@ -88,7 +88,7 @@ export function createLiveExistenceResolver(
     // 偽）。歴史の錨が残っていても、どの年にも存在しない地物（下位領域が 1 つも無いままの集約地物など）は偽
     // （問 2 の段 Q2-2）。編集・取り消しのあとに 1 回だけ計算する（年の移動では再計算しない）。
     featureExistsInAnyYear: (featureId: FeatureId): boolean =>
-      existenceIntervals(liveExistenceIndex(getRoot()), featureId).length > 0,
+      displayedIntervals(liveExistenceIndex(getRoot()), featureId).length > 0,
     // すべての境界で一意にたどれた場合だけ、途中で元の番号が別の角に使われても対応関係を優先する。
     // たどれない境界は undefined を返すので、元の番号や両端の規則は変わらない。
     confirmedCornerForTimeMove: (owner, vertexId, fromTime, toTime) => {

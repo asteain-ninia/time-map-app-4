@@ -31,6 +31,7 @@ const cal=getCalendar('gregorian');
 const color=createColorInfo(false,'#102030','#405060','#708090');
 const project=(histories:readonly FeatureHistory[]):DomainProject=>({...buildEmptyProject(),histories});
 const root=(app:AppBench)=>app.store.getState().domain;
+const recorded=(p:DomainProject,year:number,id:string)=>recordedSliceAt(p.histories,y(year),cal).features.find(f=>f.id===fid(id));
 const entries=(p:DomainProject,id:string)=>p.histories.find(h=>h.featureId===fid(id))!.series.entries;
 function clean(p:DomainProject){expect(checkConsistency(p,cal).inconsistencies).toEqual([]);}
 function recordSignature(p:DomainProject,t:TimePoint,allowAutoNeighbour=false) {
@@ -146,10 +147,29 @@ describe('Q99 anchor edits',()=>{
   expect(menu).toBeDefined();
   expect(menu).toBeDisabled();
  });
+ it('国の隣の錨から直轄領だけの年へ形を写して取り消せる',async()=>{
+  const p=project([
+   history('p',[1000,1300,1500].map(year=>({year,features:[{...aggregate('p'),color}],vertices:[]}))),
+   history('d',[1000,1200].map((year,i)=>{
+    const d=leafTile('d',i*30,0,20,20,'p');
+    return {year,features:[{...d.feature,directDomain:true,color}],vertices:d.vertices};
+   })),
+  ]);
+  const app=await start(p,'p');
+  const before=root(app);
+  await open(app,'p',1);
+  await app.click('anchor-edit-shape-older');
+  await app.click('anchor-edit-confirm');
+  expect(geoAt(root(app),'p',y(1300))).toEqual(geoAt(before,'p',y(1000)));
+  expect(recorded(root(app),1300,'p')).toEqual(recorded(before,1300,'p'));
+  await roundTrip(app,before,times);
+ });
  it('aggregate rename and direct-domain follow limited to selected interval',async()=>{
+  const state=leafTile('s',30,0,10,10,'p');
   const d=leafTile('d',0,0,20,20,'p');
   const dd=(name:string):Feature=>({...d.feature,attributes:{...d.feature.attributes,name},directDomain:true,color});
   const p=project([
+   history('s',[{year:1000,features:[state.feature],vertices:state.vertices}]),
    history('p',[1000,1300,1500].map((year,i)=>({year,features:[{...withName(aggregate('p'),['甲','乙','丙'][i]!),color}],vertices:[]}))),
    history('d',[1000,1300,1500].map((year,i)=>({year,features:[dd(['甲 直轄領','乙 直轄領','丙 直轄領'][i]!)],vertices:d.vertices}))),
   ]);
@@ -165,18 +185,21 @@ describe('Q99 anchor edits',()=>{
  });
  it('direct domain copies user name without changing parent or newer names',async()=>{
   const d=leafTile('d',0,0,20,20,'p');
+  const state=leafTile('s',30,0,10,10,'p');
   const dd=(name:string,custom=false):Feature=>({...d.feature,attributes:{...d.feature.attributes,name},directDomain:true,...(custom?{directDomainNamedByUser:true}:{}),color});
   const p=project([
+   history('s',[{year:1500,features:[state.feature],vertices:state.vertices}]),
    history('p',[{year:1000,features:[{...withName(aggregate('p'),'甲'),color}],vertices:[]}]),
    history('d',[1000,1300,1500].map((year,i)=>({year,features:[dd(['王領','甲 直轄領','甲 直轄領'][i]!,i===0)],vertices:d.vertices}))),
   ]);
-  const app=await start(p,'d');
+  const app=await start(p,'d',1500);
+  await app.click('anchor-row-anchor-d-1');
   const before=root(app);
   await open(app,'d',1);
   expect(app.has('anchor-edit-parent-older')).toBe(false);
   await app.click('anchor-edit-name-older');
   await app.click('anchor-edit-confirm');
-  expect(featureByIdAt(root(app),y(1300),fid('d'))).toMatchObject({attributes:{name:'王領'},directDomain:true,directDomainNamedByUser:true,parentId:fid('p')});
+  expect(recorded(root(app),1300,'d')).toMatchObject({attributes:{name:'王領'},directDomain:true,directDomainNamedByUser:true,parentId:fid('p')});
   await roundTrip(app,before,times);
  });
  it('gap with parent copy; no affiliation outside selected interval',async()=>{
@@ -282,7 +305,7 @@ describe('Q99 anchor edits',()=>{
   await open(app,'d',1); await app.click('anchor-edit-name-older'); await app.click('anchor-edit-confirm');
   expect(featureByIdAt(root(app),y(1300),fid('d'))?.attributes.name).toBe('甲 直轄領');
   expect(featureByIdAt(root(app),y(1300),fid('d'))?.directDomain).not.toBe(true);
-  expect(featureByIdAt(root(app),y(1500),fid('d'))?.directDomain).toBe(true);
+  expect(recorded(root(app),1500,'d')?.directDomain).toBe(true);
   await roundTrip(app,before,times);
  });
  for(const keep of ['edited','neighbor'] as const){
@@ -436,7 +459,7 @@ describe('Q99 anchor edits',()=>{
   await open(app,'d',1);await app.click('anchor-edit-parent-newer');await app.click('anchor-edit-confirm');
   expect(featureByIdAt(root(app),y(1300),fid('d'))?.parentId).toBe(fid('q'));
   expect(featureByIdAt(root(app),y(1399),fid('d'))?.parentId).toBe(fid('q'));
-  expect(featureByIdAt(root(app),y(1400),fid('d'))).toMatchObject({parentId:fid('p'),directDomain:true});
+  expect(recorded(root(app),1400,'d')).toMatchObject({parentId:fid('p'),directDomain:true});
   await roundTrip(app,before,[...times,y(1400),y(1499)]);
  });
  it('released source is top-level; copying its parent from older detaches ordinary target only',async()=>{
