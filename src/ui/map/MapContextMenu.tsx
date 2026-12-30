@@ -119,9 +119,9 @@ export function MapContextMenu<S>(props: MapContextMenuProps<S>): JSX.Element | 
   const open = useCallback(
     (req: ContextMenuRequest): void => {
       const lineIds = req.surveyLineIds ?? [];
-      // 開いた瞬間のモデルを固定し、後の更新で内容を変えない（実行のときにも dispatch.ts が
-      // 確かめる）。計測の線に当たったときは地物のモデルを組み立てない。線では地物を
-      // 選択しないので、組み立てると、いま選択中の別の地物の項目が出てしまう。
+      // 開いた瞬間のモデルを固定し、後の更新で内容を変えない（実行時にも dispatch.ts が確認する）。
+      // 計測の線に当たったときは地物のモデルを組み立てない。線では地物を選択しないので、組み
+      // 立てると、いま選択中の別の地物の項目が出てしまう。
       const composed = lineIds.length === 0 ? composeFor(req) : NO_MENU;
       const surveyItems =
         lineIds.length === 0 || surveyItemsFor === undefined
@@ -230,9 +230,9 @@ function OpenContextMenu(props: OpenContextMenuProps): JSX.Element {
   }, [onClose]);
 
   /**
-   * 項目を選んだときの共通の処理。項目が確認のダイアログを開くとメニューが先に消えるので、
-   * 開き元を先に保存し、ダイアログを閉じたときに一覧へフォーカスを戻せるようにする。保存は 1
-   * 秒で切れるので、項目の処理（削除の件数の集計など）の後に行う。
+   * 項目を選んだときの共通の処理。項目が確認のダイアログを開くとメニューが先に消えるので、開き元を
+   * 先に保存し、ダイアログを閉じたときに一覧へフォーカスを戻せるようにする。保存した情報は 1 秒で
+   * 無効になるので、項目の処理（削除の件数の集計など）の後に行う。
    */
   const choose = (run: () => void): void => {
     run();

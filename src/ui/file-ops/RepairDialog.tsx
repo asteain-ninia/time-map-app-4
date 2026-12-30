@@ -53,7 +53,7 @@ export interface RepairDialogProps {
    */
   readonly namer?: RepairNamer | undefined;
   /**
-   * 選択肢を並べるために見る、読み込んだプロジェクト。直すときに使う行と同じものを渡す。
+   * 選択肢を並べるために参照する、読み込み済みのプロジェクト。修正時に使う行と同じものを渡す。
    * 無ければ、報告だけで並べる。
    */
   readonly context?: RepairRowContext | undefined;

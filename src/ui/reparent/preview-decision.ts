@@ -31,8 +31,8 @@ export interface ReparentOutcome {
   /** 確定の年に直轄領を持つ上位領域。残りの領域が生じるかを、起きる前に言い切るのに使う。 */
   readonly directDomainOwners: ReadonlySet<FeatureId>;
   /**
-   * 移す地物の記録のうち、確定すると前の記録にまとまって無くなるものの開始。引き継ぐ年として
-   * 予告しない。
+   * 移す地物の記録のうち、確定するとより古い年の記録に統合されて無くなる記録の開始年。引き継ぐ
+   * 年としては予告しない。
    */
   readonly removedRecords: ReadonlyMap<FeatureId, readonly TimePoint[]>;
   /** 存在・種類の変化の文。 */
@@ -57,7 +57,7 @@ export type RecordPreviewPresentation =
     };
 
 /**
- * 試した確定の結果を、表示の形にする。確定まで進んだものだけを `present` に渡し、止まったものは
+ * 確定の試行結果を表示用の形式に変換する。確定まで進んだものだけを `present` に渡し、止まったものは
  * 印のまま、断られたものは null のまま返す。
  */
 export function presentPreviewTrial<Trial extends object>(

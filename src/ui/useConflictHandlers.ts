@@ -66,9 +66,9 @@ interface PausedConflict {
   /** 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。 */
   readonly captureCurrent: () => () => boolean;
   /**
-   * いま使っているツールの確定で止まっているか。ツールなら、パネルが閉じたら選び直して、
-   * 止まった状態を捨てる。存続期間の編集・頂点の削除・ドラッグなら選び直さない。
-   * ツールの描きかけはこの確定と関係が無く、選び直すと消える。
+   * いま使っているツールの確定で止まっているか。ツールなら、パネルが閉じたら選び直して、止まった
+   * 状態を破棄する。存続期間の編集・頂点の削除・ドラッグなら選び直さない。ツールの描きかけはこの
+   * 確定と関係がなく、選び直すと消える。
    */
   readonly pausedTool: boolean;
   /**
@@ -327,8 +327,8 @@ export function useConflictHandlers({
       resumeDrawing?: () => void,
     ) => {
       if (result.status !== PROCESS_STATUS.ConflictsPending) return;
-      // 基準は、パネルを開いた時点ではなく［適用］を押した時点で取る。開いている間の無関係な変化で
-      // 古い扱いになると、やり直しがずっと失敗する。
+      // 基準は、パネルを開いた時点ではなく［適用］を押した時点で取得する。開いている間の無関係な
+      // 変化で古い状態とみなされると、やり直しがずっと失敗する。
       const captureCurrent = captureCurrentFor(store);
       setConflictState({
         pending: result,

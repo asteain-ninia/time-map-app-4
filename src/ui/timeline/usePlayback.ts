@@ -50,8 +50,8 @@ export function usePlayback<S>(
   const [speed, setSpeed] = useState<PlaybackSpeed>(1);
 
   const accumulatorRef = useRef<PlaybackAccumulator>(INITIAL_PLAYBACK_ACCUMULATOR);
-  // 日まで持つ今の時点。画面には年だけを出すので、その値から次を計算すると、毎回 1 月 1 日に戻って
-  // 進まない。再生が終わったら捨てる。
+  // 日単位まで保持する現在時点。画面には年だけを出すので、その値から次を計算すると、毎回 1 月 1
+  // 日に戻って進まない。再生が終わったら破棄する。
   const preciseTimeRef = useRef<TimePoint | null>(null);
   // 直前の回が終わったときの、画面の年（{@link preciseTimeRef} と組）。
   const shownTimeRef = useRef<TimePoint | null>(null);
@@ -108,8 +108,8 @@ export function usePlayback<S>(
     setIsPlaying(true);
     timerRef.current = setInterval(() => {
       const state = store.getState();
-      // 再生中にほかの操作で年が動いたら、そちらに合わせる。動いていなければ、日まで持つ値を続けて
-      // 使う。
+      // 再生中にほかの操作で年が変わったら、そちらに合わせる。変わっていなければ、日単位まで
+      // 保持している値を続けて使う。
       const held = preciseTimeRef.current;
       const shown = shownTimeRef.current;
       const heldIsCurrent =

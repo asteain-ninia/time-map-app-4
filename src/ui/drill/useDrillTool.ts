@@ -257,7 +257,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   }, [clearPreview]);
 
   /**
-   * 年を動かすときの［破棄する］。どの段からでも、対象を残して点を捨てる。対象がその年に
+   * 年を動かすときの［破棄する］。どの段階からでも、対象を残して点を捨てる。対象がその年に
    * 無いときの扱いは、呼び出し側が決める。
    */
   const discardForTimeMove = useCallback(() => {
@@ -320,7 +320,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
           return;
         }
         // 点の位置は［面を追加］と同じ順で決める。近くの既存の頂点、地図の端と極、グリッド、
-        // クリックした所。
+        // クリックした位置。
         const { point, near: proximity } = readOutlinePress(pressed, poleReach, (at) => snapCandidateAt(at, suppressSnap));
         // 同じ輪が同じ頂点を 2 回引く形は作らない（FR-32。［面を追加］と同じ断り）。
         if (proximity !== null && usesVertex(proximity)) {
@@ -375,8 +375,8 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     setMessage(null);
   }, [clearPreviewSnap]);
 
-  // 名前を入れる段へ進む。形の検査は `save` で行う。世界を一周する形だけは、ここで断る。
-  // 点を動かしても直らないので。
+  // 名前を入れる段階へ進む。形の検査は `save` で行う。点を動かしても直らないため、世界を一周する
+  // 形だけは、ここで拒否する。
   const confirmRegion = useCallback(() => {
     if (targetId === null || region.length < MIN_REGION_VERTICES) return;
     const feature = resolveFeature(targetId);
@@ -443,8 +443,8 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
           discard();
           return;
         case PROCESS_STATUS.ConflictsPending:
-          // 重なりの解決が終わるまで、状態を残す。確定すれば呼び出し側がツールを始め直し、
-          // やめれば下の関数を呼ぶ。
+          // 重なりの解決が終わるまで、状態を保持する。確定すれば呼び出し側がツールを始め直し、
+          // 中止すれば下の関数を呼ぶ。
           onConflicts?.(outcome, edit, () => {
             setConflictPaused(false);
             setEntering(false);

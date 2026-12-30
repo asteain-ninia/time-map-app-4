@@ -1,5 +1,5 @@
-// ズームのボタンの脇に出す「上限です」などの短い断り。断った直後だけ出し、倍率が変わったら消す。
-// `pointer-events: none` で、下の地図へ押下を通す。
+// ズームのボタンの脇に出す「上限です」などの短い断りの表示。断った直後だけ出し、倍率が変わったら
+// 消す。`pointer-events: none` で、下の地図へ押下操作を通す。
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';

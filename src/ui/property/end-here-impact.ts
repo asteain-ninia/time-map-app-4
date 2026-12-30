@@ -42,8 +42,8 @@ export interface CascadedImpact {
 }
 
 /**
- * 確定が返す、一緒に終わる集約地物（`CascadedEnd`）を、文の材料に直す。
- * 確認でもステータスバーでも使う。`nameAt` はその年の名前を返す。引けなければ空文字。
+ * 確定処理が返す、一緒に終了する集約地物（`CascadedEnd`）を、表示文を作るためのデータに変換する。
+ * 確認画面でもステータスバーでも使う。`nameAt` はその年の名前を返し、取得できなければ空文字を返す。
  */
 export function cascadedImpactsFrom(
   cascaded: readonly CascadedEnd[],
@@ -176,8 +176,8 @@ export function goneAggregatesStatus(
 }
 
 /**
- * 重なりの解決を記録する前に見せる、どの年にも存在しなくなる集約地物の行。無ければ空。解決の前の
- * `trial` でもう存在しないものは、先の確認で見せているので除く。`before` と `mergedAway` は
+ * 重なりの解決を記録する前に表示する、どの年にも存在しなくなる集約地物の行。無ければ空。解決前の
+ * `trial` ですでに存在しないものは、先の確認で表示しているため除く。`before` と `mergedAway` は
  * {@link goneAggregatesStatus} と同じ。
  */
 export function goneByResolutionLines(

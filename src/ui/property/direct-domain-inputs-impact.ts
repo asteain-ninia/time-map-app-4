@@ -1,6 +1,6 @@
 // 直轄領と一緒に無くなる、利用者が直轄領に付けた名前や色の文。確定と同じ処理を試した前後の記録から
-// 求める（`domain/affiliation/direct-domain-inputs.ts`）。歴史の錨を消す前、存続期間を保存する前、
-// 「この年で終了する」の前の確認が使う。
+// 求める（`domain/affiliation/direct-domain-inputs.ts`）。歴史の錨を削除する前、存続期間を保存する
+// 前、「この年で終了する」の前の確認で使う。
 
 import { DIRECT_DOMAIN_INPUT, type DirectDomainInput, type LostDirectDomainInputs } from '../../domain/affiliation/direct-domain-inputs';
 import type { TimeInterval } from '../../domain/affiliation/series-intervals';

@@ -425,9 +425,9 @@ export function leavesAtPointIncludingBoundary(
 }
 
 /**
- * 押した点から、調べる 3 点（ふつうの範囲に折り返した点と、その ±360 度）を作る。
- * 地物は元の経度と ±360 度の写しに描かれるので、点のほうをずらす。先に折り返すのは、地図を
- * 2 周以上動かすと、±1 周では届かないためである。
+ * 押した点から、調べる 3 点（通常の範囲に折り返した点と、その ±360 度）を作る。地物は元の経度と ±
+ * 360 度のコピーに描かれるので、点のほうをずらす。先に折り返すのは、地図を 2 周以上動かすと ±1
+ * 周では届かないため。
  */
 function probesAround(point: WorldCoordinate): WorldCoordinate[] {
   const folded = foldToCanonicalTurn(point);

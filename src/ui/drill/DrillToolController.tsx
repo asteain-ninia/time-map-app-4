@@ -138,7 +138,7 @@ export interface DrillToolControllerProps<S> {
   readonly onDraftLost?: DraftLostHandler | undefined;
   /** 一覧で別の地物を選んで下書きを片付けたあとに視点を合わせる口。 */
   readonly onFocusSelection?: (() => void) | undefined;
-  /** 選択を動かすと確認が要る下書きがあるかを伝える。確認の画面の間、地図を動かさないため。 */
+  /** 選択を動かすと確認が要る下書きがあるかを伝える。確認の画面が出ている間、地図を動かさないため。 */
   readonly onDraftHeldChange?: ((held: boolean) => void) | undefined;
   /** Ctrl+Z で戻す点があるか。無い間は、ホストが全体の「元に戻す」を通す。 */
   readonly onUndoPointChange?: ((hasPoint: boolean) => void) | undefined;

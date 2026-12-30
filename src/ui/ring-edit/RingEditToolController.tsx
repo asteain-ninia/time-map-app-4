@@ -1,6 +1,6 @@
-// 穴と飛び地を、追加・削除するツールの画面。状態は {@link useRingEditTool} が持ち、ここでは地図の
-// クリックとキーを渡し、描きかけの輪を地図に描き、オプションバーに案内とボタンを出す。記録は
-// `onCommitted` を通してだけ変える。
+// 穴と飛び地を追加・削除するツールの画面。状態は {@link useRingEditTool} が管理し、ここでは地図の
+// クリックとキー入力の伝達、描きかけの輪の描画、オプションバーへの案内・ボタンの表示を行う。記録は
+// `onCommitted` を通してのみ変更する。
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
@@ -109,7 +109,7 @@ export interface RingEditToolControllerProps<S> {
   /** 「吸着」の設定のパネルの開閉を伝える口（［面を追加］と同じ）。 */
   readonly onSnapPopoverOpenChange?: ((open: boolean) => void) | undefined;
   /**
-   * 最後の外周を消すと地物がその年から消えるとき、より新しい年でまた現れる年。無ければ null。
+   * 最後の外周を消すと地物がその年から消える場合、より新しい年で再び現れる年を返す。無ければ null。
    * 消えるのは次の歴史の錨までなので、「消えます」だけでは誤りになる。
    */
   readonly describeReappearsAfterDelete?: ((featureId: FeatureId) => string | null) | undefined;
@@ -142,8 +142,8 @@ export interface RingEditToolControllerProps<S> {
    */
   readonly onDrawingChange?: ((drawing: boolean, target?: FeatureId) => void) | undefined;
   /**
-   * 描きかけを捨てるかの確認が、開いた・閉じたことを伝える。`onDrawingChange` とは分ける。
-   * 確認の画面の間は、Ctrl+S も通さない。
+   * 描きかけを捨てるかの確認ダイアログが開閉したことを通知する。`onDrawingChange` とは分ける。確認
+   * ダイアログの表示中は、Ctrl+S も通さない。
    */
   readonly onModalChange?: ((open: boolean) => void) | undefined;
   /**
@@ -157,7 +157,7 @@ export interface RingEditToolControllerProps<S> {
   readonly onDraftLost?: DraftLostHandler | undefined;
   /** 一覧で別の地物を選んで下書きを片付けたあとに視点を合わせる口。 */
   readonly onFocusSelection?: (() => void) | undefined;
-  /** 選択を動かすと確認が要る下書きがあるかを伝える。確認の画面の間、地図を動かさないため。 */
+  /** 選択を変更すると確認が必要になる下書きがあるかを通知する。確認画面の表示中は地図を動かさないため。 */
   readonly onDraftHeldChange?: ((held: boolean) => void) | undefined;
   /** Ctrl+Z をこのツールが受けるか。受けない間は、ホストが全体の「元に戻す」を通す。 */
   readonly onUndoPointChange?: ((hasPoint: boolean) => void) | undefined;
@@ -284,8 +284,8 @@ export function RingEditToolController<S>(
     drawSink.drawRingEdit(buildRingEditPrimitives(ring.draft, style, ring.draftBreak?.edges));
   }, [ring.draft, ring.draftBreak, drawSink, style]);
 
-  // 面を選んでいる間は、いつも Ctrl+Z を受ける。点があれば 1 つ戻し、無ければ面を外す。削除のときは
-  // 受けない。
+  // 面を選んでいる間は、常に Ctrl+Z を受け付ける。点があれば 1 つ戻し、無ければ面の選択を外す。
+  // 削除のときは受け付けない。
   const ringHasUndoPoint = ring.draft !== null;
   const onUndoPointChange = props.onUndoPointChange;
   // 面を掴んだ直後の Ctrl+Z も大域へ漏らさない。
@@ -305,8 +305,8 @@ export function RingEditToolController<S>(
   useReportToolPointUndo(onToolPointUndoChange, DRAFTING_TOOL.RingEdit, ringPointUndoOrNull);
 
   const onDrawingChange = props.onDrawingChange;
-  // 重なりの解決を待っている間は、キーを受けない。受けると、解決の画面の裏で、Escape が下書きを
-  // 捨て、Ctrl+Z が点を減らす。
+  // 重なりの解決を待っている間は、キーを受け付けない。受け付けると、解決画面の裏で Escape により
+  // 下書きが破棄され、Ctrl+Z により点が減ってしまう。
   useToolKeydown({
     active: ring.flow !== RING_EDIT_FLOW.Idle && ring.flow !== RING_EDIT_FLOW.ConflictPaused,
     confirmOpen: () => ringGuard.pending !== null,
@@ -521,8 +521,8 @@ export function RingEditToolController<S>(
       : previewSnapUsed
         ? ADD_STRINGS.snapAlreadyUsed
         : snapPreviewText(featureNameOf?.(previewSnap.featureId) ?? null);
-  // 今のツールがこれのときだけ、オプションバーに入れる。`flow` は、ツールを外してから
-  // 1 回遅れて変わるので、それだけで見ると、次のツールの中身を上書きする。
+  // 現在のツールがこのツールのときだけ、オプションバーに表示する。`flow` はツールを外してから 1
+  // 回遅れて変わるため、`flow` だけで判定すると次のツールの中身を上書きしてしまう。
   const ringArmedHoldsBar = (ring.flow !== RING_EDIT_FLOW.Idle) && ringGuard.armed;
   // 描いている輪が制約に反しているあいだは、その知らせを断りとして出す。
   const refusal = ring.message ?? ring.draftBreak?.text ?? null;

@@ -55,7 +55,7 @@ export interface DraftSwitchGuardOptions<S> {
   /** この道具の id。構えているかの判定と、板を出したときに戻す先。 */
   readonly toolId: ToolId;
   /**
-   * ツールの切り替えやロックの前に聞く下書きか。確定できる点数か、形を確定して名前などを
+   * ツールの切り替えやロックの前に確認を求める下書きか。確定できる点数か、形を確定して名前などを
    * 入力しているとき。
    */
   readonly asksOnToolSwitch: boolean;
@@ -63,8 +63,8 @@ export interface DraftSwitchGuardOptions<S> {
   /** 道具が掴んでいる地物。選択を外してこれを選び直しても、描きかけを捨てるか聞かない。 */
   readonly heldTargetId?: FeatureId | null | undefined;
   /**
-   * 年を変える前に聞く下書きか。省略すると {@link asksOnToolSwitch} と同じ。切った形は打った年の
-   * 形から作ったものなので、年だけ進めると別の年の形を記録してしまう。
+   * 年を変える前に確認を求める下書きか。省略すると {@link asksOnToolSwitch} と同じ。切った形は
+   * 打った年の形から作ったものなので、年だけ進めると別の年の形を記録してしまう。
    */
   readonly asksOnTimeMove?: boolean | undefined;
   /** 打ちかけの頂点の数（板の文言と、捨てたことの報せに出す）。 */
@@ -76,7 +76,7 @@ export interface DraftSwitchGuardOptions<S> {
   /** 点だけを捨てる（対象もツールも残す）。Escape の確認で「捨てる」と答えたとき。 */
   readonly onDiscardPoints: () => void;
   /**
-   * 年の移動の［破棄する］。どの段階からでも、対象を持ったまま描き直せる状態へ戻す。省略すると
+   * 年の移動時の［破棄する］。どの段階からでも、対象を保持したまま描き直せる状態へ戻す。省略すると
    * {@link onDiscardPoints}。
    */
   readonly onDiscardForTimeMove?: (() => void) | undefined;
@@ -98,7 +98,7 @@ export interface DraftSwitchGuard {
   /** 板を出している理由（出していなければ null）。 */
   readonly pending: DiscardReason | null;
   /**
-   * 確認が出ているか、出すと決めたところか。同じ描画で後から動く effect は、`pending`がまだ
+   * 確認が表示されているか、表示が決まった状態か。同じ描画で後から動く effect は、`pending` がまだ
    * 古いのでこちらを読む。
    */
   readonly isBoardOpen: () => boolean;
@@ -155,7 +155,8 @@ export function useDraftSwitchGuard<S>(
   const heldTargetRef = useRef<FeatureId | null>(options.heldTargetId ?? null);
   heldTargetRef.current = options.heldTargetId ?? null;
   const activeFeature = useStore(store, (s) => s.activeFeature);
-  // 見張りの基準。確認が出ている間は進めない。進めると、元へ戻した動きが新しい変化に見える。
+  // 監視の基準。確認が表示されている間は更新しない。更新すると、元へ戻した動きが新しい変化として
+  // 扱われる。
   const selectionBaseRef = useRef<FeatureId | null>(activeFeature);
 
   const loadNonce = useStore(store, (s) => s.projectLoadNonce);

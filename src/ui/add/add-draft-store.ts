@@ -10,8 +10,8 @@ import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
 /**
- * 入力した名前・種別。保存が重なりで止まって点を打つ所へ戻るときに、ツールが覚えておき、
- * もう一度確定したら入れ直す。
+ * 入力した名前・種別。保存が重なりで中断され、点を打つ段階へ戻るときにツールが保持し、もう
+ * 一度確定したら再設定する。
  */
 export interface TypedFields {
   readonly name: string;
@@ -41,13 +41,12 @@ export interface AddDraftPrompt {
   /** いま見ている時点。表示用の開始年の既定になる。 */
   readonly currentTime: TimePoint;
   /**
-   * 上位領域の欄を出すか。省略すると、面のときだけ出す。分割と穴あけでできる面は、
-   * 元の地物の上位領域を引き継ぐので、出さない。
+   * 上位領域の欄を表示するか。省略すると、面のときだけ表示する。分割と穴あけでできる面は、元の
+   * 地物の上位領域を引き継ぐため表示しない。
    */
   readonly showParent?: boolean;
   /**
-   * 名前・種別の欄の最初の中身。点を打つ所へ戻ってからもう一度確定したときに、
-   * 前の入力を入れ直す。
+   * 名前・種別の欄の初期値。点を打つ段階へ戻ってからもう一度確定したときに、前の入力を再設定する。
    */
   readonly initialName?: string;
   readonly initialKindLabel?: string;
@@ -63,8 +62,9 @@ export interface AddDraftPrompt {
   /** 欄の先頭に出す 1 文（分割の、どの番号の面に付ける名前か）。 */
   readonly note?: string | null;
   /**
-   * 名前か種別に入力があるかどうかが、変わったら呼ぶ。ツールは、Escape でやめる前に聞くかを、
-   * これで決める。フォーカスの場所で決めると、欄から出た後に聞かずに捨ててしまう。
+   * 名前か種別に入力があるかどうかが変わったときに呼ぶ。ツールは、Escape でキャンセルする前に
+   * 確認するかどうかをこれで決める。フォーカスの位置で判断すると、欄から抜けた後に確認せず
+   * 破棄してしまう。
    */
   readonly onDirtyChange?: (dirty: boolean) => void;
 }

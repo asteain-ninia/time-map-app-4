@@ -70,8 +70,8 @@ const DEV_ENV = readDevEnv(process.env, app.isPackaged);
 const SMOKE_TEST = DEV_ENV.smokeTest;
 const SMOKE_TIMEOUT_MS = 30_000;
 
-// E2E（E2E_TEST=1）。Playwright が本物のアプリを操作する。スモークテストと違い、
-// 自分では終わらない。sandbox などのセキュリティの設定はゆるめない。
+// E2E テスト（E2E_TEST=1）。Playwright が実際のアプリを操作する。スモークテストと異なり、自動では
+// 終了しない。sandbox などのセキュリティ設定は緩和しない。
 const E2E_TEST = DEV_ENV.e2eTest;
 
 // E2E_OFFSCREEN=1 はウィンドウを出さないだけで、検査用の入口は開けない。本番と同じ起動で入口が
@@ -125,8 +125,8 @@ if (shouldWatchParentProcess(HEADLESS_FLAGS)) {
   });
 }
 
-// アプリを 1 つだけ起動する（./single-instance）。E2E とスモークテストは、同じ userData を使う
-// 起動どうしが互いに終わらせてしまうので、ロックを取らない。
+// アプリの多重起動を防ぐ（./single-instance）。E2E とスモークテストでは、同じ userData を使う
+// 起動同士が互いに終了させてしまうため、ロックを取得しない。
 const shouldBootApp = acquireSingleInstanceLock({
   app,
   skipLock: E2E_TEST || SMOKE_TEST || E2E_OFFSCREEN,
@@ -225,8 +225,8 @@ function createWindow(): void {
     // 念のため。
     autoHideMenuBar: true,
     show: false,
-    // Electron 45 は、画面の倍率が 1.25 だと、画面の外に描くウィンドウを 2px 大きく作る。
-    // この値にすると、頼んだ大きさになる（実測）。
+    // Electron 45 では、画面倍率が 1.25 の場合、オフスクリーン描画のウィンドウが指定より 2px 大きく
+    // 作成される。この設定にすると指定したサイズになる（実測）。
     ...(isHeadlessRun(HEADLESS_FLAGS) ? { thickFrame: false } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
@@ -234,8 +234,8 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      // E2E とスモークテストでは、画面の外に描く。倍率は画面の設定に合わせる。Electron 42 からは、
-      // 指定しないと 1 倍になり、`--force-device-scale-factor` を使う検査が効かない。
+      // E2E とスモークテストではオフスクリーン描画を行う。倍率は画面の設定に合わせる。Electron 42
+      // 以降は指定しないと 1 倍になり、`--force-device-scale-factor` を使う検査が機能しない。
       ...(isHeadlessRun(HEADLESS_FLAGS)
         ? { offscreen: { deviceScaleFactor: screen.getPrimaryDisplay().scaleFactor } }
         : {}),
@@ -294,8 +294,8 @@ function createWindow(): void {
   window.webContents.on('did-start-loading', () => {
     closeGuard.noteRendererReloading();
   });
-  // 問い合わせ中に画面が落ちたら、未保存の編集はもう無いので閉じる。問い合わせ中でなければ、
-  // 閉じない。落ちた理由は診断ログに残す。
+  // 終了確認中に画面がクラッシュした場合、未保存の編集はすでに失われているため閉じる。
+  // 確認中でなければ閉じない。クラッシュの理由は診断ログに残す。
   window.webContents.on('render-process-gone', (_event, details) => {
     const record = rendererGoneRecord(details, Date.now());
     if (record !== undefined) writeMainDiagnostic(record);
@@ -312,12 +312,12 @@ function createWindow(): void {
     });
   }
 
-  // 開発のときは開発サーバーを、ほかではアプリの中の HTML を読む。開発サーバーの URL は、この
-  // PC の中のものだけを使う。環境変数を書き換えられても、外のページに preload を渡さないため。
+  // 開発時は開発サーバーを、それ以外ではアプリ内の HTML を読み込む。開発サーバーの URL は
+  // ローカルのものだけを許可する。環境変数が書き換えられても、外部ページに preload を渡さないため。
   const devServerUrl = isTrustedDevServerUrl(DEV_ENV.rendererUrl) ? DEV_ENV.rendererUrl : undefined;
 
-  // 新しいウィンドウは開かせない。ページの移動は、開発サーバーの再読み込みだけを許す。
-  // ファイルを違う所にドロップしたとき、アプリの画面が置き換わるのを防ぐ。
+  // 新しいウィンドウは開かせない。ページ遷移は開発サーバーの再読み込みだけを許可する。ファイルを
+  // 想定外の場所にドロップしたとき、アプリの画面が置き換わるのを防ぐ。
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => {
     if (!isAllowedNavigation(url, devServerUrl)) {
@@ -356,8 +356,8 @@ let currentDocumentPath: string | undefined;
 const trustedSenderIds = new Set<number>();
 
 /**
- * 読み込んだが、まだ保存先にしていないファイル。画面が印を返したら
- * {@link currentDocumentPath} にする。修復をやめたときは、次の読み込みまでここに残るだけで、
+ * 読み込み済みだが、まだ保存先に確定していないファイル。画面からトークンが返ってきたら
+ * {@link currentDocumentPath} に設定する。修復を中止したときは、次の読み込みまでここに残るだけで
  * 保存には使われない。
  */
 let pendingLoadPathEntry: PendingLoadEntry | undefined;
@@ -369,12 +369,12 @@ let pendingLoadPathEntry: PendingLoadEntry | undefined;
 let loadCommitCount = 0;
 
 /**
- * 世代の一覧で画面へ渡した id の表と、世代から開いた元のファイル。元のファイルは、保存先が無い
- * 間の、一覧の対象と「名前を付けて保存」の既定の名前に使う。
+ * 世代一覧で画面へ渡した id の対応表と、世代から開いた際の元ファイル。元ファイルは、保存先が
+ * 未設定の間、世代一覧の対象と「名前を付けて保存」の既定名に使う。
  */
 let issuedBackups: ReadonlyMap<string, IssuedBackup> = new Map();
 let restoredSourcePath: string | undefined;
-/** 世代の一覧を出す候補のファイル（開けなかったもの、画面で選んだもの）と、数えた地物の数の控え。 */
+/** 世代一覧の対象候補となるファイル（開けなかったもの、または画面で選んだもの）と、数えた地物数の控え。 */
 let backupSourceCandidate: string | undefined;
 const backupFeatureMemo = new Map<string, number | null>();
 
@@ -448,8 +448,8 @@ function wireIpc(): void {
     },
   };
 
-  // 画面からの診断ログを、ここでファイルにつなぐ。古いログは起動のときに 1 回消す。消せなくても
-  // 起動は続ける。
+  // 画面からの診断ログをファイルへ出力するよう接続する。古いログは起動時に 1 回削除する。
+  // 削除できなくても起動は継続する。
   diagnosticLogEnv = buildDiagnosticLogEnv();
   // アプリ側の設定ファイルの置き場（userData 直下の 1 ファイル）。
   const appPrefsEnv: AppPrefsEnv = { fs: nodeAppPrefsFs, userDataDir: app.getPath('userData') };
@@ -583,8 +583,8 @@ function wireIpc(): void {
   };
 
   registerIpcHandlers(deps);
-  // 前に決めた自動保存の間隔と世代数を、起動のときに使う。読めなければ 5 分で動かし、次の保存でまた
-  // 読む。
+  // 以前設定した自動保存の間隔と世代数を、起動時に読み込んで適用する。読み込めなければ 5 分間隔で
+  // 動作させ、次回の保存時に再度読み込む。
   void restoreAutoSaveConfig(deps);
 }
 

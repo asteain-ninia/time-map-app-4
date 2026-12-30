@@ -93,7 +93,7 @@ export type SharedIdMint = (prefix: string) => string;
 
 /**
  * 採番の関数を作る。いまのプロジェクトの全部の ID と、このセッションで作った ID を避ける。
- * ツールごとに採番すると同じ ID ができ、頂点が無言で上書きされる。
+ * ツールごとに採番すると同じ ID ができ、頂点が気づかないうちに上書きされる。
  */
 export function createSharedIdMint(getRoot: () => DomainProject): SharedIdMint {
   let state: IdGeneratorState = createIdGeneratorState();
@@ -156,7 +156,7 @@ export function createAddBootstrap<S>(getRoot: () => S, mint: SharedIdMint): Add
 }
 
 /**
- * 地物が `at` の年に存在しない理由になる結合。結合でできた年より古い年なら、その結合を返す。
+ * 地物が `at` の年に存在しない理由になる結合。結合でできた年より古い年なら、その結合を返す。より
  * 新しい年なら、その地物を元にした結合のうち `at` に最も近いものを返す。
  */
 function mergeExplaining(events: readonly OriginEvent[], at: TimePoint, calendar: Calendar): OriginEvent | undefined {
@@ -206,8 +206,9 @@ export interface KnifeBootstrap<S> {
   /** 対象の、いまの年の面の形。 */
   readonly resolveLeafShape: ResolveLeafShape;
   /**
-   * 隣の面の輪郭を壊して確定で断られる分割なら、その文（それ以外は null）。隣が壊れると
-   * 分かったときだけ、仮の番号と名前で確定処理を試して決める。重なりの解決へ進めるなら断らない。
+   * 隣の面の輪郭を壊して確定時に拒否される分割なら、その理由の文を返す（それ以外は null）。隣の面の
+   * 輪郭が壊れると分かったときだけ、仮の番号と名前で確定処理を試して判定する。重なりの解決へ
+   * 進めるなら拒否しない。
    */
   readonly cutRefusal: (target: LeafFeature, result: SplitResult, inheritIndex: number) => string | null;
   readonly startProcess: StartSplitProcess<S>;
@@ -244,8 +245,8 @@ export function createKnifeBootstrap(
     const leafId = leafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };
-  // 対象の強調に使う形。クリックでの取得と同じ条件で引くので、強調される形と切られる形が一致する。
-  // 選んだ後に非表示になれば `undefined` を返し、ツールは対象の選択へ戻る。
+  // 対象の強調に使う形。クリックでの取得と同じ条件で取得するため、強調される形と分割される形が
+  // 一致する。選んだ後に非表示になれば `undefined` を返し、ツールは対象の選択へ戻る。
   const resolveLeafShape: ResolveLeafShape = (featureId) =>
     isVisibleTarget(featureId)
       ? leafTargetShapeAt(getRoot(), getTime(), featureId)

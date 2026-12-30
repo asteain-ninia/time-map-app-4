@@ -18,10 +18,10 @@ export const MAP_FOCUS_ONLY_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId
   ...TOOL_KEY_COMMANDS.filter((c) => c.mapFocusOnly).map((c) => c.commandId),
 ]);
 
-/** 押しっぱなしで繰り返さないコマンド。切り替えのコマンドは、繰り返すと最後の状態が定まらない。 */
+/** キーの長押しで繰り返さないコマンド。切り替えのコマンドは、繰り返すと最終的な状態が定まらない。 */
 export const NO_REPEAT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
-  // ダイアログを閉じた Escape の繰り返しで、選択やツールまで外れないようにする。ツールの側は
-  // `useToolKeydown.ts` が止める。
+  // ダイアログを閉じた Escape の繰り返しで、選択やツールまで解除されないようにする。ツール側の
+  // 処理は `useToolKeydown.ts` が止める。
   COMMAND_ID.EditDeselect,
   COMMAND_ID.ToolsSurvey,
   // 閲覧のみと編集可能の切り替え（Ctrl+L）。
@@ -42,8 +42,8 @@ export const NO_REPEAT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
 ]);
 
 /**
- * ツールがキーボードを使っている間だけ、繰り返さないコマンド。ツールの点を戻し切った Ctrl+Z の
- * 続きで、確定済みの編集まで取り消さないようにする。ふだんの Ctrl+Z は繰り返す。
+ * ツールがキーボード操作を受け付けている間だけ、繰り返さないコマンド。ツールの点をすべて戻した後の
+ * Ctrl+Z の繰り返しで、確定済みの編集まで取り消さないようにする。通常の Ctrl+Z は繰り返す。
  */
 const NO_REPEAT_WHILE_SUSPENDED_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.EditUndo,

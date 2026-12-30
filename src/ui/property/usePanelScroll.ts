@@ -102,8 +102,8 @@ function applyScrollMode(root: HTMLElement, body: HTMLElement): void {
 }
 
 /**
- * `bodyRef` は本文で、その親（`.property-panel__main`）が見出しと本文を包む。`layoutKey` は、
- * 並ぶ部品が替わると変わる値で、見張る要素を取り直すのに使う。
+ * `bodyRef` は本文で、その親（`.property-panel__main`）が見出しと本文を包む。`layoutKey` は、並ぶ
+ * 部品が替わると変わる値で、監視する要素を再取得するのに使う。
  */
 export function usePanelScroll(
   rootRef: RefObject<HTMLElement>,

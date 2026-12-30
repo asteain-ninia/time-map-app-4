@@ -21,8 +21,8 @@ import {
 import { planVectorBake, type VectorBakePlan } from '../map/vector-base-map-cache';
 
 /**
- * 表示する背景地図を決める材料。`source` が空か同梱の地図の id、または `bytes` が空か検査で
- * 断られたものなら、同梱の地図を出す。
+ * 表示する背景地図を決めるための入力。`source` が空か同梱の地図の id、または `bytes` が空か検査で
+ * 拒否されたものなら、同梱の地図を表示する。
  */
 export interface BaseMapInput {
   /** プロジェクトに保存された、背景地図の名前。 */
@@ -74,7 +74,7 @@ interface DesiredBaseMap {
   readonly key: string;
   /** 検査で読み取った画像の種類。同梱の地図なら null。 */
   readonly mimeType: string | null;
-  /** ベクターの背景地図。あれば、いまの表示範囲に合わせて画像に焼くので、拡大してもぼやけない。 */
+  /** ベクター形式の背景地図。あれば、現在の表示範囲に合わせて画像に変換するため、拡大してもぼやけない。 */
   readonly vector: VectorBaseMap | null;
   /** ベクターの背景地図を焼く範囲と大きさ。 */
   readonly bake: VectorBakePlan | null;
@@ -104,8 +104,8 @@ export function createHostBaseMap(
   let nextBaseBytesId = 1;
   const baseBytesChecks = new WeakMap<Uint8Array, BaseMapImageCheck>();
   const decodedUserImages = new WeakMap<Uint8Array, Promise<CanvasImageSource | null>>();
-  // ベクターの背景地図の、検査の結果と、描く準備をしたデータ。画像のデータごとに覚えるので、
-  // 地図が替わればどちらも捨てられる。
+  // ベクター形式の背景地図の検査結果と、描画用に準備したデータ。画像データごとに保持するため、
+  // 地図が替わればどちらも破棄される。
   const vectorParses = new WeakMap<Uint8Array, VectorBaseMap | null>();
   const vectorPrepared = new WeakMap<Uint8Array, PreparedVectorBaseMap>();
   /** 焼き付け先キャンバス (寸法が同じなら使い回す)。 */
@@ -126,8 +126,8 @@ export function createHostBaseMap(
     return id;
   };
 
-  // ベクターの背景地図として読んだ結果。読むのに数十ミリ秒掛かり、毎フレーム呼ばれるので、
-  // 覚えておく。`null` は、ベクターではないこと。
+  // ベクター形式の背景地図として読み込んだ結果。読み込みに数十ミリ秒掛かり、毎フレーム呼ばれるため
+  // 保持しておく。`null` はベクターではないことを示す。
   const vectorBaseMapFor = (bytes: Uint8Array): VectorBaseMap | null => {
     let parsed = vectorParses.get(bytes);
     if (parsed === undefined) {
@@ -138,8 +138,8 @@ export function createHostBaseMap(
   };
 
   /**
-   * ベクターの背景地図を画像に焼く。焼けなければ null。描く準備はデータごとに 1 度だけ行い、
-   * 大きさが同じならキャンバスも使い回す。
+   * ベクター形式の背景地図をキャンバスに描画する。描画できなければ null。描画の準備はデータごとに 1
+   * 度だけ行い、大きさが同じならキャンバスも使い回す。
    */
   const bakeVectorToCanvas = (
     map: VectorBaseMap,

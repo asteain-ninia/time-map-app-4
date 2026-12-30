@@ -1,7 +1,7 @@
-// 上位領域の存続期間の編集で、最上位になる下位領域の文。確定と同じ処理を試した前後の記録から求める
-// （`domain/affiliation/children-left-top-level.ts`）。歴史の錨を消す前と、存続期間を保存する前の
-// 確認が使う。「この年で終了する」は、見ている年を基準にするので、別の文を持つ
-// （`end-here-impact.ts`）。
+// 上位領域の存続期間の編集で、最上位になる下位領域についての文。確定と同じ処理を試した前後の
+// 記録から求める（`domain/affiliation/children-left-top-level.ts`）。歴史の錨を削除する前と、
+// 存続期間を保存する前の確認で使う。「この年で終了する」は、表示している年を基準にするため別の文を
+// 使う（`end-here-impact.ts`）。
 
 import {
   childrenLeftTopLevel, directDomainsLeftTopLevel, type EndedWithParent,
@@ -72,8 +72,8 @@ export const END_CHILDREN_CHOICE = { Keep: 'keep', Together: 'together' } as con
 export type EndChildrenChoice = (typeof END_CHILDREN_CHOICE)[keyof typeof END_CHILDREN_CHOICE];
 
 /**
- * 選んだ値を、操作に渡す真偽に直す。選択肢を出していなければ undefined で、いまの終わりと
- * 同じになる。
+ * 選択した値を、操作に渡す真偽値に変換する。選択肢を表示していなければ undefined とし、現在の
+ * 終了状態と同じになる。
  */
 export function endsWithChildrenOf(choice: string | undefined): boolean | undefined {
   return choice === undefined ? undefined : choice === END_CHILDREN_CHOICE.Together;

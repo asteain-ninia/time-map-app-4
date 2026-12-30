@@ -54,8 +54,8 @@ export type DeleteFeatureCommandResult =
   | { readonly kind: 'refused'; readonly message: string };
 
 /**
- * 削除のコマンドを作る。作る途中の例外は、断りに変えて返す。受け止めないと、状態行に何も
- * 出ないまま止まる。例外が起きた時点では、記録も履歴も変わっていない。
+ * 削除のコマンドを作る。作る途中の例外は、断りに変えて返す。例外を捕捉しないと、状態行に何も
+ * 出ないまま処理が止まる。例外が起きた時点では、記録も履歴も変わっていない。
  */
 export function tryCreateDeleteFeatureCommandForRoot(
   root: DomainRoot,

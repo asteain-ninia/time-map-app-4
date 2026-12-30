@@ -39,7 +39,7 @@ export function featureCallName(
 }
 
 /**
- * その地物が最初に記録された時刻。地物が載っていない歴史の錨は数えない。見つからなければ
+ * その地物が最初に記録された時刻。その地物が含まれていない歴史の錨は数えない。見つからなければ
  * undefined。
  */
 export function createdAtOf(

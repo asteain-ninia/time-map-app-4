@@ -169,7 +169,7 @@ export interface PropertyPanelProps<S> {
   /** 年を移す関数。省略すると、ストアの `setCurrentTime` を呼ぶ。 */
   readonly onMoveTime?: MoveTime;
   /**
-   * 未確定の変更がある地物を外へ知らせる。一覧での編集が、入力途中の内容を
+   * 未確定の変更がある地物を外部へ通知する。一覧での編集が、入力途中の内容を
    * 上書きしないようにする。
    */
   readonly draftStatus?: PropertyDraftStatusStore;
@@ -319,8 +319,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   if (anchorKey !== targetFeatureId) setAnchorKey(targetFeatureId);
   if (storedAnchorId !== selectedAnchorId) setSelectedAnchorId(selectedAnchorId);
 
-  // 一覧で目立たせる歴史の錨。明示的に選んだもの、無ければ見ている時点で効いているもの。
-  // 保存する時点はこれではなく、見ている時点。
+  // 一覧で強調表示する歴史の錨。明示的に選んだもの、無ければ表示中の時点で有効なものを指す。
+  // 保存対象はこれではなく、表示中の時点。
   const effectiveAnchorId = useMemo(
     () => propertyEditorAnchorId(displaySeries, selectedAnchorId, currentTime, calendar),
     [displaySeries, selectedAnchorId, currentTime, calendar],
@@ -362,8 +362,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     const before = store.getState().selection;
     const finish = (): void => {
       const selection = store.getState().selection;
-      // 頂点だけを選んでいて、移った年にその頂点が無くても、存続期間を直す相手は元の地物。
-      // 年の移動が済んでから地物を選び直す。確認で止まったら、何も変えない。
+      // 頂点だけを選んでいて、移動先の年にその頂点が無くても、存続期間を修正する対象は元の
+      // 地物になる。年の移動が終わってから地物を選び直す。確認で止まった場合は、何も変更しない。
       if (featureId !== null && before.activeFeature === null && before.vertexOwner === featureId &&
           selection.activeFeature === null && selection.vertexOwner === null) {
         store.getState().setActiveFeature(featureId);
@@ -422,12 +422,12 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     [targetFeatureId, feature, displaySeries, selectedAnchorId, currentTime, calendar],
   );
 
-  // 入力を始めた場所は、最初の下書きから覚える。null のままだと、選んでから 1 度も対象が
-  // 変わっていないときに、確認せずに捨ててしまう。
+  // 入力を始めた場所は、最初の下書きから保持する。null のままだと、選んでから 1 度も対象が
+  // 変わっていないときに、確認せずに破棄してしまう。
   const [seed, setSeed] = useState<DraftSeed>({ key: editTargetKey, baseline, origin });
   const [draft, setDraft] = useState<PropertyDraft>(baseline);
-  // 打った文字の Ctrl+Z の履歴が、どの下書き・どの時点のものか。変わったら `key` を進めて履歴を
-  // 捨てる。値を元に戻しただけでは捨てない。
+  // 入力した文字の Ctrl+Z の履歴が、どの下書き・どの時点のものか。変わったら `key` を進めて履歴を
+  // 破棄する。値を元に戻しただけでは破棄しない。
   const [textHistory, setTextHistory] = useState<{ seed: DraftSeed; time: TimePoint; key: number }>(
     () => ({ seed, time: currentTime, key: 0 }),
   );
@@ -435,9 +435,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     () => setTextHistory((previous) => ({ ...previous, key: previous.key + 1 })),
     [],
   );
-  // この下書きで、自動配色を 1 度切ったか。下書きを捨てるときに一緒に消し、入力を移すとき
-  // （`carryDraftOver`）は残す。見た目の欄に持たせると、選択を外しただけで消え、［元の場所に戻る
-  // ］で残した色が、次に自動配色を切ったときに上書きされる。
+  // この下書きで、自動配色を 1 度オフにしたか。下書きを破棄するときに一緒に消し、入力を引き継ぐとき
+  // （`carryDraftOver`）は残す。見た目の欄に保持すると、選択を外しただけで消え、［元の場所に戻る］
+  // で残した色が、次に自動配色をオフにしたときに上書きされる。
   const [autoColorWentManual, setAutoColorWentManual] = useState(false);
   const markAutoColorWentManual = useCallback(() => setAutoColorWentManual(true), []);
   const { message, setMessage, messageRef, showDeleteRefusal } = usePropertySaveMessage(projectLoadNonce);
@@ -456,8 +456,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    * 名前とたまたま同じだったとき、確認せずに捨ててしまう。
    */
   const savedRef = useRef<{ readonly seed: DraftSeed; readonly draft: PropertyDraft } | null>(null);
-  // state にしない。重なりの解決の［適用］では、記録が替わった描画が、この印の描画より先に走る。
-  // 保存した内容について「捨てますか」と聞いてしまう。
+  // state にしない。重なりの解決の［適用］では、記録が切り替わった描画が、このフラグの描画より先に
+  // 実行される。state にすると、保存した内容について「捨てますか」と確認してしまう。
   const justSaved =
     savedRef.current !== null &&
     savedRef.current.seed === seed &&
@@ -470,8 +470,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       ? null
       : (draft.interval?.anchorId ?? null);
   /**
-   * ［元の場所に戻る］でも残せない存続期間の欄。戻った先の歴史の錨が入力したときと違えば、
-   * 変えた欄の全部。
+   * ［元の場所に戻る］でも残せない存続期間の欄。戻った先の歴史の錨が入力時と異なれば、変更した
+   * 欄すべてが対象になる。
    */
   const lostOnReturn = useMemo(() => {
     if (pendingDiscard === null || pendingDiscard.keepInPlace) return [];
@@ -498,8 +498,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     }
   };
 
-  // 未確定の変更がある地物を外へ知らせる。一覧での編集は同じ保存の処理を通り、対象が変わらないので
-  // 確認も出ない。知らせないと、入力を黙って上書きする。
+  // 未確定の変更がある地物を外部へ通知する。一覧での編集は同じ保存処理を通るため、対象が変わらず
+  // 確認も表示されない。通知しないと、入力が確認なしで上書きされる。
   const replacementDraft = useMemo(
     () => ({ draft, seed, autoColorWentManual }),
     [draft, seed, autoColorWentManual],
@@ -512,8 +512,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   }, [draftStatus, dirty, draftOwnerId, replacementDraft, dirtyIntervalAnchorId]);
   useLayoutEffect(() => () => { draftStatus?.set(null); }, [draftStatus]);
 
-  // 設定を保存すると入力が失われるかを、確定の前に調べる。捨てる前の確認が開いている間は、
-  // その確認が先に答えられるので、使われない。
+  // 設定を保存すると入力が失われるかを、確定前に調べる。破棄前の確認が開いている間は、その確認が
+  // 先に処理されるため使われない。
   const settingsDraftProbe = useMemo<SettingsDraftProbe | null>(() => {
     if (!dirty || pendingDiscard !== null || !canEdit(mode) || targetFeatureId === null) return null;
     return {
@@ -534,10 +534,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     return () => { draftStatus?.setSettingsDraftProbe(null); };
   }, [draftStatus, settingsDraftProbe]);
 
-  // 「読むだけ」に切り替えたら、下書きを捨てる。確認は切り替えの前に済んでいる。残すと、
-  // 編集に戻したときに古い下書きが復活する。
+  // 「読むだけ」に切り替えたら下書きを破棄する。確認は切り替え前に済んでいる。残すと、編集に
+  // 戻したときに古い下書きが復活する。
   const [wasEditable, setWasEditable] = useState(canEdit(mode));
-  // ロックすると選択も外れ、同じ描画で「対象が変わった」にも当たる。捨てた直後は確認を出さない。
+  // ロックすると選択も外れ、同じ描画で「対象が変わった」にも該当する。破棄した直後は確認を
+  // 表示しない。
   let discardedForLock = false;
   if (wasEditable !== canEdit(mode)) {
     setWasEditable(canEdit(mode));
@@ -569,9 +570,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   let askingBeforeDiscard = pendingDiscard !== null;
   if (resuming !== null) {
-    // 待つ間に記録が変わると、戻った先の歴史の錨や姿が、入力を始めたときと違うことがある。
-    // 変えた項目だけを残し、編集対象をいまのものに替える。替えないと、同じ確認がまた出るか、
-    // 入力が消える。
+    // 待機中に記録が変わると、戻った先の歴史の錨や姿が入力開始時と異なることがある。変更した
+    // 項目だけを残し、編集対象を現在のものに切り替える。切り替えないと、同じ確認が再び
+    // 表示されるか、入力が消える。
     setResuming(null);
     if (!discardedForLock && (feature !== null || resuming.absent) && resuming.featureId === targetFeatureId &&
         resuming.projectLoadNonce === projectLoadNonce &&
@@ -614,9 +615,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     setTextHistory((previous) => (previous.seed === seed ? { ...previous, seed: next } : previous));
   }
 
-  // 歴史の錨は、その時点の全部の写しである。保存すると、より新しい歴史の錨が持つ写しにも、
-  // その項目が次に変わる所まで新しい値が入る。どこまで入るかを、確定と同じ関数で求めて、
-  // 押す前に見せる。
+  // 歴史の錨は、その時点のすべてのデータの写しである。保存すると、より新しい歴史の錨が持つ
+  // 写しにも、その項目が次に変わる所まで新しい値が反映される。どこまで反映されるかを、確定時と同じ
+  // 関数で求め、ボタンを押す前に表示する。
   const carryPreview = useMemo(() => {
     const editTime = editPlan.editTime;
     if (feature === null || governing === null || editTime === null) {
@@ -677,8 +678,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           ),
     [targetFeatureId, draft.interval, displaySeries, effectiveAnchorId, calendar],
   );
-  // 入力した年ではなく、保存した結果を出す。続く期間の途中の終わりを外しても、存在する期間は
-  // 変わらないことがある。
+  // 入力した年ではなく、保存した結果を表示する。連続する期間の途中の終わりを外しても、存在する
+  // 期間は変わらないことがある。
   const intervalEffect = useMemo(() => {
     const change = intervalReading.intents.length === 0
       ? null
@@ -707,9 +708,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     [onModalChange],
   );
 
-  // 履歴は、下書きの対象・確定値と、文字を打った時点に従う。捨ててよいかを聞いている間は残し、
-  // 移動が決まったら同じ年の中でも捨てる。未確定の変更があって同じ下書きが続く間は、
-  // 時点だけが動いても捨てない。
+  // 履歴は、下書きの対象・確定値と、文字を入力した時点に従う。破棄してよいかを確認している間は
+  // 残し、移動が決まったら同じ年の中でも破棄する。未確定の変更があって同じ下書きが続く間は、
+  // 時点だけが動いても破棄しない。
   const textHistoryHere = textHistory.seed === seed &&
     textHistory.time.granularity === currentTime.granularity &&
     compareNormalizedTime(textHistory.time, currentTime, calendar) === 0;
@@ -746,8 +747,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     }
     const then = pendingDiscard?.then;
     setPendingDiscard(null);
-    // 続きの操作が長い計算や重なりの解決で待つなら、確定したときに下書きを作り直す。見ている年の
-    // 編集対象が変わらない操作でも、捨てると答えた入力を残さない。
+    // 後続の操作が長い計算や重なりの解決で待機する場合は、確定したときに下書きを作り直す。表示中の
+    // 年の編集対象が変わらない操作でも、破棄すると選択した入力を残さない。
     const discardLater = (): void => {
       savedRef.current = { seed, draft };
       setDraft((live) => (live === draft ? seed.baseline : live));
@@ -961,8 +962,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const editingAllowed = canEdit(mode);
   const editable = decision.editable && editingAllowed;
 
-  // 存続期間は、自分の系列があるときだけ編集できる。確認が出ている間、この欄は前の対象の入力を
-  // 持ったままなので、いまの対象へ書かないように止める。
+  // 存続期間は、自身の系列があるときだけ編集できる。確認が出ている間、この欄は前の対象の入力を
+  // 保持したままなので、現在の対象へ書き込まないように止める。
   const intervalEditable =
     anchorIntervalDispatch !== undefined &&
     editable &&
@@ -1010,9 +1011,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const endHereAction = useMemo(() => {
     if (targetFeatureId === null || onEndHere === undefined) return null;
     const id = targetFeatureId;
-    // いまの期間に終わりの年があれば、それを出す。系列の中の終わりを持つ歴史の錨から
-    // 探してはいけない。終わった後にまた現れた地物でも「終わっています」と出てしまう。終わりの年が
-    // 無くても、下位領域が無くなって存在しなくなるなら、その理由を出す。
+    // 現在の期間に終了年があれば、それを表示する。系列の中から終了年を持つ歴史の錨を
+    // 探してはいけない。終了した後に再び現れた地物でも「終わっています」と表示されてしまう。
+    // 終了年が無くても、下位領域が無くなって存在しなくなるなら、その理由を表示する。
     const endStateText = upcomingEndText(existence);
     const refusal = ownSeries === null
       ? null
@@ -1027,9 +1028,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   }, [targetFeatureId, onEndHere, currentTime, existence, ownSeries, calendar, anchorLookup, domain]);
 
   /**
-   * ［存続期間を編集］で、終わりの年を持つ歴史の錨の欄を開く。その歴史の錨を選んでいなければ、
-   * 一覧の行を選んだときと同じく、印と見ている年を移してから開く。下位領域が無くなって終わる
-   * 年は、歴史の錨の終わりではないので、対象にしない。
+   * ［存続期間を編集］で、終了年を持つ歴史の錨の欄を開く。その歴史の錨を選んでいなければ、一覧の
+   * 行を選んだときと同じく、印と表示中の年を移してから開く。下位領域が無くなって終わる年は、
+   * 歴史の錨の終了年ではないので、対象にしない。
    */
   const endingEntry = useMemo<AnchorEntry | null>(() => {
     if (existence.kind !== 'present' || existence.endsAt === null || existence.endCause !== null) return null;
@@ -1085,8 +1086,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     `${feature !== null ? 'present' : absent ? 'absent' : 'none'} ${String(intervalEditable)}`,
   );
 
-  // 歴史の錨の一覧は、存在しない年の案内にも出す。空の歴史の錨や、下位領域の無い集約地物の歴史の
-  // 錨を選ぶと、存在しない年へ動く。出さないと、その歴史の錨を直すことも消すこともできない。
+  // 歴史の錨の一覧は、存在しない年の案内にも表示する。空の歴史の錨や、下位領域の無い集約地物の
+  // 歴史の錨を選ぶと、存在しない年へ移動する。表示しないと、その歴史の錨を修正することも
+  // 削除することもできない。
   const anchorSection =
     displaySeries !== null && targetFeatureId !== null ? (
       <AnchorSection
@@ -1134,8 +1136,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       />
     ) : null;
 
-  // 保存の列。いつも見えるように、右サイドバーの下端に固定する。存在しない年でも、
-  // 存続期間は直せるので出す。
+  // 保存の列。常に表示されるよう、右サイドバーの下端に固定する。存在しない年でも、存続期間は
+  // 編集できるため表示する。
   const saveBar = (
     <div className="property-panel__save-bar" data-testid="property-save-bar">
       {message !== null && (

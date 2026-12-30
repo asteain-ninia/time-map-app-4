@@ -27,8 +27,8 @@ export const EDIT_PLAN_KIND = {
 export type EditPlanKind = (typeof EDIT_PLAN_KIND)[keyof typeof EDIT_PLAN_KIND];
 
 /**
- * 歴史の錨を 1 本作ったときに増える量を見積もる材料。歴史の錨は、その時点の写しを丸ごと
- * 1 部持つ。
+ * 歴史の錨を 1 本作ったときに増える量を見積もるための情報。歴史の錨は、その時点の写しを丸ごと 1 つ
+ * 持つ。
  */
 export interface AnchorSnapshotSize {
   /** その履歴の実効スナップショットが持つ地物の数。 */
@@ -108,8 +108,9 @@ export interface EditPlan {
 }
 
 /**
- * 見ている歴上点を、記録に書く時点にする。年ちょうどなら年だけ、月日があればそのまま。
- * 記録を作る操作（右サイドバーの保存・一覧での編集・Ctrl+K・種別の一括設定）は、全部これを通す。
+ * 現在表示している暦上の時点を、記録に書く時点に変換する。年ちょうどなら年だけ、
+ * 月日があればそのままにする。記録を作る操作（右サイドバーの保存・一覧での編集・Ctrl+K・種別の
+ * 一括設定）は、すべてこの関数を通す。
  */
 export function editTimeOf(current: TimePoint): TimePoint {
   return isYearAligned(current) ? timePointYear(current.year) : current;
@@ -122,7 +123,8 @@ export function hasAnchorStartingAt(
   calendar: Calendar,
 ): boolean {
   if (series === null) return false;
-  // 開始は必ず昇順なので、二分探索で探す。年が動くたびに呼ばれ、5 万本あると線形の探索は重い。
+  // 開始時点は必ず昇順なので、二分探索で探す。表示年が変わるたびに呼ばれ、5 万本あると線形探索では
+  // 重い。
   const entries = series.entries;
   let lo = 0;
   let hi = entries.length - 1;
@@ -149,9 +151,9 @@ export interface SaveEffect {
 }
 
 /**
- * 保存の文に、より新しい歴史の錨へどこまで値が入るかを加える。`carriedYears` は書き換わる歴史の
- * 錨の年、`nextDivergingYear` はその姿でなくなる最初の年（無ければ null）。どちらもドメインの
- * `carryForwardTargets` と `nextDivergingEntry` で求める。
+ * 保存時に表示する文に、より新しい歴史の錨へどこまで値が反映されるかを加える。`carriedYears` は書き
+ * 換わる歴史の錨の年、`nextDivergingYear` は同じ内容でなくなる最初の年（無ければ null）。どちらも
+ * ドメインの `carryForwardTargets` と `nextDivergingEntry` で求める。
  */
 export function saveEffectOf(
   plan: EditPlan,

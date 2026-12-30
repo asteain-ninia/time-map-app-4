@@ -114,8 +114,8 @@ function cascadedOthers(
 /** {@link IntervalCommitHandlers} に、重なりの解決を通らずに記録したときの処理を足したもの。 */
 export type HostIntervalCommitHandlers = IntervalCommitHandlers & {
   /**
-   * 重なりの解決で止まらずに記録したときに、`onCommitted` の後に呼ぶ。重なりの解決を
-   * 通ったときは、その画面が文を出す。
+   * 重なりの解決で止まらずに記録したときに、`onCommitted` の後に呼ぶ。重なりの解決を通ったときは、
+   * その画面でメッセージを表示する。
    */
   readonly onRecorded?: () => void;
 };
@@ -175,8 +175,8 @@ export function usePropertyEditDispatch({
   const propertyEditBindings = useMemo(() => {
     const access = {
       getRoot: () => store.getState().domain,
-      // 重なりの解決でできる頂点と輪の id。名前などの保存では重なりは増えないが、手続きは
-      // id を作る関数を必要とする。
+      // 重なりの解決でできる頂点と輪の id。名前などの保存では重なりは増えないが、手続き上 id を作る
+      // 関数が必要。
       nextVertexId: () => asVertexId(sharedMint('v')),
       nextRingId: () => asRingId(sharedMint('r')),
     };
@@ -197,9 +197,9 @@ export function usePropertyEditDispatch({
     };
   }, [store, sharedMint]);
   /**
-   * 「この年に歴史の錨を作成」を断る理由。作成できるなら null。
-   * キーボード・メニュー・右クリック・右サイドバーの全部が、これで決める。「閲覧のみ」かどうかは
-   * permissions.ts が決めるので、ここでは調べない。
+   * 「この年に歴史の錨を作成」を断る理由。作成できるなら null。キーボード・メニュー・右クリック・右
+   * サイドバーのすべてが、これで判定する。「閲覧のみ」かどうかは permissions.ts が判定するので、
+   * ここでは調べない。
    */
   // 選んだまま、その年に存在しない地物の名前を引く。オプションバーと、自分で対象を持つ
   // ツール（所属変更・結合・分割・穴あけ・輪郭）が使う。
@@ -378,8 +378,8 @@ export function usePropertyEditDispatch({
           // 自動配色は、保存する時点で合わせる。
           if (!recordCommand(result.command, { featureId: intent.featureId }, intent.editTime)) return;
           noticeCreatedAnchor(before, intent.featureId, intent.editTime);
-          // その年に歴史の錨ができたかを、保存の前後の記録で確かめ、できたときだけ文に続ける。
-          // 操作名は変えないので、取り消しの文は変わらない。
+          // その年に歴史の錨ができたかを、保存の前後の記録で確かめ、できたときだけメッセージに付け
+          // 足す。操作名は変えないので、取り消しのメッセージは変わらない。
           statusMessageStore.success(
             propertySaveResultText({
               before,
@@ -869,9 +869,8 @@ export function useAnchorIntervalDispatch({
       },
       dispatchPropertySave: (steps, handlers) => refusingOnThrow((message) => handlers.onRefused(refusalText(steps, message)), () => {
         const before = store.getState();
-        // 名前などと一緒には保存できない操作は、確認に答えても変わらないので、先に断る。
-        // 理由は確定の処理が決める。下の繰り返しは途中の操作までしか当てないので、正しい理由を
-        // 選べない。
+        // 名前などと一緒には保存できない操作は、確認に答えても変わらないので、先に断る。理由は
+        // 確定の処理が決める。下のループは途中の操作までしか適用しないので、正しい理由を選べない。
         const whole = editRecordSteps(before.domain, steps);
         if (!whole.ok && refusesSavingTogether(whole.reason)) {
           commitSteps(steps, handlers, whole);

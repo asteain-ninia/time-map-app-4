@@ -32,8 +32,8 @@ import { PROCESS_PROGRESS_STRINGS } from '../shell/strings';
 import { useProcessRun } from '../shell/useProcessRun';
 
 /**
- * 選んだ残し方を全部まとめて使い、もう一度調べる関数。中身の状態 `S` は見ない。結果は
- * `request.onFinished` へ 1 回だけ渡る。途中で画面に処理を返すことがある。
+ * 選んだ残し方をすべてまとめて適用し、再検証する関数。内部の状態 `S` は参照しない。結果は
+ * `request.onFinished` へ 1 回だけ渡る。途中で画面へ処理を返すことがある。
  */
 export type ApplyResolutionsWithProgress<S> = (
   resolutions: readonly Resolution[], request: ProgressRequest<S>,
@@ -79,8 +79,8 @@ export interface ConflictResolutionState<S> {
 /** 断られた後の次の手。 */
 export interface RetrySuggestion {
   /**
-   * まだ断られていない残し方のうち、利用者の選び方から変える行がいちばん少ないもの。
-   * 全部断られていれば null。
+   * まだ拒否されていない残し方のうち、利用者の選択から変更する行がいちばん少ないもの。すべて
+   * 拒否されていれば null。
    */
   readonly drafts: ResolutionDrafts | null;
   /** `drafts` が、利用者の選び方から変える行（重なりの id。行の順）。 */
@@ -322,8 +322,9 @@ export function useConflictResolution<S>(
           // 途中で新しい行が出たら、最初の行だけの組とはみなせない。
           history.available = false;
           setRetrySuggestion(null);
-          // 残っている重なりの選択は残し、新しい重なりだけを選ばせる。呼び出し側も、回をまたいで
-          // 選択をためている（consistency-binding.createAccumulatingApplyWithProgress）。
+          // 残っている重なりの選択は維持し、新しい重なりだけを選択させる。呼び出し側も、
+          // 回をまたいで選択を保持している
+          // （consistency-binding.createAccumulatingApplyWithProgress）。
           conflictsRef.current = result.conflicts;
           setConflicts(result.conflicts);
           // 小さい地図も、削った後の形にする。
@@ -335,8 +336,8 @@ export function useConflictResolution<S>(
         case PROCESS_STATUS.Rejected: {
           // 断られた選び方のまま、もう一度［適用］できないようにする。
           setDrafts(EMPTY_DRAFTS);
-          // 時間切れや古い結果は「断られた」に数えない。内部エラーは数える。数えないと、
-          // 同じ選び方をまた案に出してしまう。
+          // 時間切れや古い結果は「断られた」に含めない。内部エラーは含める。含めないと、同じ選択を
+          // 再び案に出してしまう。
           const guided = choices !== undefined && history.isCurrent() &&
             ((result.kind === REJECTION_KIND.ConstraintViolation && result.detail !== undefined) ||
               result.kind === REJECTION_KIND.ConvergenceFailure ||

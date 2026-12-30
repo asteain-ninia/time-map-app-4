@@ -54,8 +54,8 @@ export function usePropertyReadModel<S>(props: Pick<PropertyPanelProps<S>,
     [anchorLookup, targetFeatureId, domain],
   );
 
-  // 保存がどう効くかを決める系列と、その年の歴史の錨の大きさ。呼び手が渡していなければ、
-  // 自分の系列を使い、大きさは示さない。
+  // 保存がどう効くかを決める系列と、その年の歴史の錨の大きさ。呼び出し元が渡していなければ、自分の
+  // 系列を使い、大きさは示さない。
   const governing = useMemo<GoverningAnchorSeries | null>(() => {
     if (targetFeatureId === null) return null;
     const resolved = anchorLookup.governingSeriesOf?.(targetFeatureId, currentTime) ?? null;
@@ -104,8 +104,8 @@ export function usePropertyReadModel<S>(props: Pick<PropertyPanelProps<S>,
     return resolveAreaKm2(targetFeatureId);
   }, [targetFeatureId, resolveAreaKm2]);
 
-  // 線の長さ。線情報のときだけ求める。面や点でも呼ぶと、その年の地物の一覧をもう
-  // 1 度作ることになる。
+  // 線の長さ。線情報のときだけ求める。面情報や点情報でも呼ぶと、その年の地物の一覧をもう
+  // 一度作ることになる。
   const { resolveLengthKm } = props;
   const isLine = feature !== null && feature.kind === FEATURE_KIND.Line;
   const lengthKm = useMemo<number | undefined>(() => {

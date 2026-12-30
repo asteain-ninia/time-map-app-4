@@ -47,8 +47,8 @@ export interface NormalizedPointer {
    */
   readonly heldButtons?: number;
   /**
-   * この押下を保っているボタンのビット。省略時は {@link button} のもの。計測の左ドラッグは
-   * 中ボタンとして渡るので、実際に押されたボタンをここで伝える。
+   * この押下状態を保持しているボタンのビット。省略時は {@link button} の値を使う。計測の左
+   * ドラッグは中ボタンとして渡るので、実際に押されたボタンをここで指定する。
    */
   readonly pressMask?: number;
 }
@@ -73,8 +73,8 @@ const WHEEL_PAGE_PX = 800;
 const WHEEL_NOTCH_PX = 100;
 
 /**
- * 1 回のイベントで効かせる目盛りの上限。極端な `deltaY` で倍率が無限大や 0 になり、拡大が縮小へ
- * 反転するのを防ぐ。50 あれば、1 倍から 50 倍までを 1 回で動ける。
+ * 1 回のイベントで適用する目盛りの上限。極端な `deltaY` で倍率が無限大や 0 になり、拡大が縮小へ
+ * 反転するのを防ぐ。50 あれば、1 倍から 50 倍までを 1 回で変更できる。
  */
 const WHEEL_MAX_NOTCHES = 50;
 
@@ -98,8 +98,8 @@ export interface PointerDispatcherOptions {
    */
   readonly getZoomRange?: () => ZoomRange | undefined;
   /**
-   * ホイールが届いたことを、倍率を書く前に知らせる（上限・下限でさらに回されたときの断りに
-   * 使う）。
+   * ホイール操作が発生したことを、倍率を更新する前に通知する（上限・下限でさらに回されたときの
+   * 断りの表示に使う）。
    */
   readonly onWheelZoom?: (direction: 'in' | 'out', zoomBefore: number, range: ZoomRange) => void;
 }
@@ -129,7 +129,7 @@ interface ActivePointer {
   /** このパンで最後にカメラへ反映したポインター位置。基準点を差し替える際の新しい起点になる。 */
   panPoint: ScreenPoint | null;
   /**
-   * ポインターを捕捉した要素。ツールの切り替えで要素が消えることがあるので、終わる経路の全部で
+   * ポインターを捕捉した要素。ツールの切り替えで要素が消えることがあるので、終了するすべての経路で
    * 解放する（教訓 5.2）。
    */
   readonly captureTarget: PointerCaptureTarget | null;
@@ -165,9 +165,8 @@ export class PointerDispatcher {
   }
 
   /**
-   * 頂点・辺・面を掴んでいるか（押下から解放まで）。`mount/input.ts` が、押下のときの年を
-   * 守るのに使う。辺の中点は動かさずに離しても頂点が増えるので、動き出すのを待たずに
-   * true にする。
+   * 頂点・辺・面を掴んでいるか（押下から解放まで）。`mount/input.ts` が、押下時の年を維持するのに
+   * 使う。辺の中点は動かさずに離しても頂点が増えるので、動き出すのを待たずに true にする。
    */
   get holdsEditPress(): boolean {
     for (const p of this.active.values()) {
@@ -249,9 +248,9 @@ export class PointerDispatcher {
         break;
       }
       case DISPATCH_TARGET.SelectEdit: {
-        // 選択と編集は一時状態を 1 つしか持たないので、進行中の 2 つ目の押下は無視する。受けると、
-        // 1 つ目の状態を上書きし、違う操作が確定するか捨てられる。パンはポインターごとに
-        // 独立なので、並んで動ける。
+        // 選択と編集は一時状態を 1 つしか持たないので、進行中の 2 つ目の押下は無視する。受け
+        // 付けると、1 つ目の状態を上書きし、違う操作が確定するか破棄される。パンはポインターごとに
+        // 独立なので、並行して動作できる。
         if (this.hasActiveSelectEdit()) {
           return DISPATCH_TARGET.Ignore;
         }
@@ -341,7 +340,7 @@ export class PointerDispatcher {
     releasePointerCapture(rec, p.pointerId);
 
     const point: ScreenPoint = { x: p.x, y: p.y };
-    // 解放の位置でも、しきい値を見直す。途中の移動イベントが届かないと、離れた所で離しても
+    // 解放時の位置でも、しきい値を判定し直す。途中の移動イベントが届かないと、離れた位置で離しても
     // クリックと見なされてしまう。
     if (!rec.dragged && exceedsDragThreshold(rec.originX, rec.originY, p.x, p.y)) {
       rec.dragged = true;
@@ -424,7 +423,7 @@ export class PointerDispatcher {
   }
 
   /**
-   * ポインターが地図から出たときに、追跡中の操作を全部中断する（教訓 5.2）。捕捉している操作では
+   * ポインターが地図から出たときに、追跡中の操作をすべて中断する（教訓 5.2）。捕捉している操作では
    * 起きない。
    */
   pointerLeave(): void {
@@ -459,9 +458,9 @@ export class PointerDispatcher {
   }
 
   /**
-   * パンの途中の位置をカメラへ書く。起点は押下のときのカメラ。途中で外から変わったら（ホイールの
-   * ズームなど）、いまのカメラと最後の位置を新しい起点にする。替えないと、次の移動で倍率と位置が
-   * 元へ戻る。
+   * パンの途中の位置をカメラへ反映する。起点は押下時のカメラ。途中で外部から変更されたら
+   * （ホイールのズームなど）、いまのカメラと最後の位置を新しい起点にする。更新しないと、次の移動で
+   * 倍率と位置が元へ戻る。
    */
   private writePan(rec: ActivePointer, point: ScreenPoint): void {
     if (rec.panRef === null || rec.panPoint === null) return;

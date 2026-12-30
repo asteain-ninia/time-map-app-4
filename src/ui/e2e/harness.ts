@@ -79,9 +79,8 @@ export function isE2eHarnessEnabled(host: object): boolean {
 }
 
 /**
- * 観測の関数を登録し、解除する関数を返す。解除は、自分の関数がまだ登録されているときだけ行う。
- * 古い部品の片付けが、新しい部品のものを消さないため。最後の 1 つを外したら、`window` からも
- * 消す。
+ * 観測の関数を登録し、解除する関数を返す。解除は、自分の関数がまだ登録されているときだけ行う。古い
+ * 部品の後処理が、新しい部品の登録を消さないため。最後の 1 つを外したら、`window` からも消す。
  */
 export function registerE2eObservation(
   host: object,

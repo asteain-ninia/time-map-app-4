@@ -14,8 +14,8 @@ export type CursorWorldPosition = WorldCoordinate | null;
 export type CursorPositionListener = (position: CursorWorldPosition) => void;
 
 /**
- * カーソルの位置の置き場。変わったときだけ知らせ、変わらない間は同じ参照を返す
- * （`useSyncExternalStore` が無限に描き直さないため）。
+ * カーソル位置の保管場所。変わったときだけ通知し、変わらない間は同じ参照を返す
+ * （`useSyncExternalStore` が無限に再描画しないため）。
  */
 export class CursorPositionStore {
   private position: CursorWorldPosition = null;

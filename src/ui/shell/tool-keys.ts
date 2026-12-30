@@ -43,8 +43,8 @@ export function undoesToolPoint(tool: DraftingTool, e: ToolKeyStroke): boolean {
 export type ToolPointUndoChange = (tool: DraftingTool, undo: (() => void) | null) => void;
 
 /**
- * ツールが作業中に受けるキーか。Escape はどのツールも受ける。Enter も受けるが、ショートカットの
- * 割り当てが無いので数えない。
+ * ツールが作業中に受け付けるキーか。Escape はどのツールも受け付ける。Enter も受け付けるが、
+ * ショートカットの割り当てが無いため含めない。
  */
 export function toolReceivesKey(tool: DraftingTool, e: ToolKeyStroke): boolean {
   if (e.key === 'Escape') return true;

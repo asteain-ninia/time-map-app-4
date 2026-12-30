@@ -145,17 +145,17 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     documentAtRequest: number,
   ): Promise<SaveOutcome> => {
     // 頼まれた文書がまだ開いているか。待っている間や、確認を出している間に別のファイルが開くと、
-    // 確認していないファイルへ書いてしまう。確認を出す前と、保存先を決める直前の 2 か所で見る。
+    // 確認していないファイルへ書いてしまう。確認を出す前と、保存先を決める直前の 2 か所で確認する。
     const documentChanged = (): boolean => host.documentGeneration() !== documentAtRequest;
     // 保存先の確定を待つ。失敗していれば保存先が取り下げられ、下の `needsSaveAs` が真になる。
     await host.loadCommitSettled();
     if (documentChanged()) return { kind: SAVE_OUTCOME.DocumentChanged };
-    // 中身がファイルと同じなら書かない。保存前の確認より先に見る（同じ中身を書いたときに、
-    // もう確認している）。
+    // 中身がファイルと同じなら書かない。保存前の確認より先に確認する（同じ中身を書いたときに、もう
+    // 確認している）。
     if (intent === 'save' && host.adoptUnchangedContent?.() === true) {
       return { kind: SAVE_OUTCOME.Unchanged };
     }
-    // 保存の直前の検査。待っている間に入った編集も含めて見る。答えを待つことがあるので、
+    // 保存の直前の検査。待っている間に入った編集も含めて検査する。応答を待つことがあるので、
     // 保存先を決めて中身を写すより前に行う。
     const gate = host.preSaveGate === undefined ? null : await host.preSaveGate(origin);
     if (gate?.kind === 'block') return { kind: SAVE_OUTCOME.WriteFailed, message: gate.message };

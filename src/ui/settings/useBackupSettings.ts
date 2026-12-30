@@ -102,7 +102,7 @@ export interface UseBackupSettings {
   /** 確認を待っている「世代が消える」書き込み（［適用］／［保存］で、下げたら必ず出る）。 */
   readonly pendingShrink: GenerationShrinkConfirm | null;
   /**
-   * 検査して書く。世代が消えるなら、`confirmShrink` が無い限り、書かずに確認を出す。
+   * 検査して書き込む。世代が消えるなら、`confirmShrink` が無い限り、書き込まずに確認を表示する。
    * 変わっていなければ何もしない。
    */
   readonly apply: (options?: { readonly confirmShrink?: boolean }) => Promise<BackupApplyOutcome>;
@@ -161,8 +161,8 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
   const [generations, setGenerations] = useState<GenerationCount>({ kind: 'loading' });
   // 閉じたあとに届いた応答で state を書かない（警告と、閉じた板の再描画を避ける）。
   const aliveRef = useRef(true);
-  // 入力の版。変えるたびに増える。書き込みの応答は、頼んだときから変わっていないときだけ、
-  // 入力を書き換える。
+  // 入力のバージョン。変更するたびに増える。書き込みの応答は、要求したときから
+  // 変わっていないときだけ、入力を書き換える。
   const draftVersionRef = useRef(0);
   // 書き込んでいるか。state は遅れて変わるので、二重の書き込みは ref で止める。
   const writingRef = useRef(false);

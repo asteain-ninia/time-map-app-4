@@ -325,8 +325,8 @@ function containmentFor(
   let polygon = previewPolygon([parentRing], parentIds, movingPositions);
   // 動かない辺は、頂点を足す前の並びから取る。足した後の並びでは、ほかの辺の番号が変わる。
   const edges = ringEdges(feature.id, `parent:${parentRingId}`, polygon[0]!, parent.vertexIds, moving, edgeAddPair);
-  // 上位の輪が、押した辺を持っていれば、確定のときにその輪にも同じ頂点が入る。輪郭に足している点を
-  // 入れ、その辺は壁から外す。
+  // 上位の輪が、押した辺を持っていれば、確定のときにその輪にも同じ頂点が入る。輪郭に追加中の点を
+  // 含め、その辺は壁から外す。
   if (edgeAddPair !== undefined) {
     const at = movingPositions.get(edgeAddPair.newVertexId);
     const ids = parent.vertexIds;
@@ -348,8 +348,8 @@ function containmentFor(
       movingMask[i] === true ? { lon: c.lon + offset.lon, lat: c.lat + offset.lat } : c,
     )),
   ];
-  // つかんだ頂点が `p` にあるときの、上位の輪の形。つかんだ頂点には、端数が出ないように
-  // `p` をそのまま置く。
+  // つかんだ頂点が `p` にあるときの、上位の輪の形。つかんだ頂点には、端数が出ないように `p`
+  // をそのまま置く。
   const regionWithVertexAt = (p: WorldCoordinate): GeoPolygon => [
     continuousCorners(committedRing.map((c, i) => {
       if (movingMask[i] !== true) return c;
@@ -824,9 +824,8 @@ export function createNeighboursQuery(
       draggedFeature !== undefined && draggedFeature.kind === FEATURE_KIND.Leaf
         ? draggedFeature
         : undefined;
-    // 上位の輪に置く座標は、目盛りに丸める。丸めないと、「境界の上」が「外側」になり、
-    // 頂点が動かなくなる。`quantizeCoordinate` は有限でない座標で例外を投げるので、要るときだけ
-    // 丸める。
+    // 上位の輪に置く座標は、目盛りに丸める。丸めないと、「境界の上」が「外側」になり、頂点が
+    // 動かなくなる。`quantizeCoordinate` は有限でない座標で例外を投げるので、必要なときだけ丸める。
     let previewOnGridCache: WorldCoordinate | undefined;
     const previewOnGrid = (): WorldCoordinate =>
       (previewOnGridCache ??= quantizeCoordinate(preview));
@@ -919,8 +918,8 @@ export function createNeighboursQuery(
         // 押した位置と、記録の位置の差。滑らせる処理は押した位置を、移動の量は記録の位置を
         // 基準にする。360 度ずれた写しを押しても差が出ないように、経度は短いほうで測る。
         const pressOffset = rigidMoveDelta(primaryFrom, session.start);
-        // 押した位置から動きうる、いちばん長い距離。目盛りに丸めた座標で、経度を折り返さずに測る
-        // （理由は {@link reachBox}）。
+        // 押した位置から動き得る最大の距離。目盛りに丸めた座標で、経度を折り返さずに測る（理由は
+        // {@link reachBox}）。
         const gridPreview = previewOnGrid();
         const reach = Math.hypot(
           gridPreview.lon - session.start.lon,

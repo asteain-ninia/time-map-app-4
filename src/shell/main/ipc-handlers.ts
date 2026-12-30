@@ -107,8 +107,8 @@ export interface PendingLoadPathRef {
 }
 
 /**
- * 読み込みで保存先が変わるたびに増やす番号。保存の始めと終わりで同じときだけ、保存が
- * `currentPath` を変える。違えば、保存の間に別のファイルを開いている。
+ * 読み込みで保存先が変わるたびに増やす番号。保存の開始時と終了時で値が同じときだけ、`currentPath`
+ * を更新する。異なる場合は、保存の間に別のファイルが開かれている。
  */
 export interface LoadCommitCounterRef {
   /** 現在の読み込み確定カウンタを返す。保存処理は開始時にこの値を取得する。 */
@@ -191,8 +191,8 @@ const READ_FAILED_MSG = SHELL_MAIN_STRINGS.readFailed;
 export const UNKNOWN_BACKUP_MSG =
   SHELL_MAIN_STRINGS.unknownBackup;
 /**
- * 選んだ世代のファイルが無かったとき。一覧に出ている世代はアプリが消さないので、外で消されたか、
- * 名前が変わっている。
+ * 選んだ世代のファイルが無かったとき。一覧に出ている世代はアプリでは削除しないので、外部で
+ * 削除されたか、名前が変わっている。
  */
 export const BACKUP_GONE_MSG =
   SHELL_MAIN_STRINGS.backupGone;
@@ -232,7 +232,7 @@ export function validateSaveRequest(
   if (manifestBytes > maxEntry) {
     return refuse(SHELL_MAIN_STRINGS.manifestTooLarge);
   }
-  // 合計も、読み込みと同じ上限で調べる。ZIP の数百バイトは数えないので、ちょうど 1 GiB の近くでは、
+  // 合計も、読み込みと同じ上限で確認する。ZIP の数百バイトは数えないため、1 GiB 付近では
   // 保存できても開けないことがある。実データは数十 MB なので、そのままにする。
   totalBytes += manifestBytes;
   if (totalBytes > maxTotal) {
@@ -264,7 +264,7 @@ function askSaveTarget(deps: IpcDeps): Promise<string | undefined> {
 }
 
 /**
- * 書けなかったときの返事を作る。画面には日本語の理由だけを返し、元のエラーは診断ログに残す。
+ * 書き込めなかったときの応答を作る。画面には日本語の理由だけを返し、元のエラーは診断ログに残す。
  * ログの書き込みは待たない。
  */
 function saveWriteFailed(deps: IpcDeps, error: unknown): SaveResponse {
@@ -298,7 +298,7 @@ async function runSave(
   // 保存を頼まれた時点の番号。これより前で待つと、その間に別のファイルが開くことがある。
   const documentAtStart = deps.loadCommitCounter.get();
   // 保存先を選ぶ画面を出せなかったときも `write-failed` を返す。例外のままだと、手動の保存では何も
-  // 知らせが出ない。
+  // 通知が出ない。
   let target: string | undefined;
   try {
     target = knownTarget ?? (await askSaveTarget(deps));
@@ -404,8 +404,8 @@ async function readAndParse(
   }
   const response = loadTmapBytes(path, bytes);
   if (!response.ok) return response.reason === 'cancelled' ? response : { ...response, file: failedFile() };
-  // ここでは保存先を変えない。この後で修復をやめると、前のプロジェクトが開いたまま残る。
-  // 先に変えると、次の Ctrl+S が、開かなかったファイルを前のプロジェクトで上書きする。
+  // ここでは保存先を変えない。この後で修復をやめると、前のプロジェクトが開いたまま残る。先に
+  // 変えると、次の Ctrl+S で開かなかったファイルが前のプロジェクトで上書きされる。
   const token = deps.newLoadToken();
   if (asBackup === undefined) {
     deps.pendingLoadPath.set({ token, path, senderId });
@@ -548,7 +548,7 @@ export async function handleCountBackups(deps: IpcDeps): Promise<BackupCount> {
 }
 
 /**
- * 新規にしたとき、保存先と、前のファイルに関わるものを全部忘れる。途中の保存が保存先を
+ * 新規にしたとき、保存先と前のファイルに関する状態をすべて消去する。実行中の保存が保存先を
  * 戻さないよう、番号も進める。
  */
 export function handleForgetSaveTarget(deps: IpcDeps): void {
@@ -624,8 +624,8 @@ export function handleCommitLoadedPath(
 }
 
 /**
- * 背景地図の画像を選ばせて読む。だめなら理由を返す。形と寸法は画面の側が調べる。大きさは、
- * 読む前に {@link MAX_BASE_MAP_IMAGE_BYTES} と比べる。
+ * 背景地図の画像を選択させて読み込む。失敗した場合は理由を返す。形式と寸法は画面側で確認する。
+ * ファイルサイズは、読み込む前に {@link MAX_BASE_MAP_IMAGE_BYTES} と比べる。
  */
 export async function handleOpenImage(deps: IpcDeps): Promise<OpenImageResponse> {
   try {
@@ -689,8 +689,8 @@ export async function handleReadAppPrefs(deps: IpcDeps): Promise<AppPrefs> {
 }
 
 /**
- * 設定の一部を変え、書けたかを返す。書けなかった値は使わない。使うと、起動し直した後と世代数が
- * 食い違い、世代がまとめて消える。
+ * 設定の一部を変更し、書き込めたかを返す。書き込めなかった値は反映しない。反映すると、再起動後と
+ * 世代数が食い違い、世代がまとめて消える。
  */
 export async function handleWriteAppPrefs(
   deps: IpcDeps,
@@ -711,7 +711,7 @@ export async function handleWriteAppPrefs(
   return result;
 }
 
-/** 設定を書けなかったときの返事。画面には日本語の理由だけを返し、元のエラーは診断ログに残す。 */
+/** 設定を書き込めなかったときの応答。画面には日本語の理由だけを返し、元のエラーは診断ログに残す。 */
 function prefsWriteFailed(deps: IpcDeps, prefs: AppPrefs | null, error: unknown): AppPrefsWriteResult {
   void handleAppendLog(deps, {
     level: 'error',

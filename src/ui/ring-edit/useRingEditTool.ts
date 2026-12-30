@@ -118,8 +118,8 @@ export const RING_EDIT_FLOW = {
   /** 面を選び、消す輪を押すのを待っている。 */
   Deleting: 'deleting',
   /**
-   * 重なりの解決を待っている。点の行き先は、解決の画面で決まる。閉じると、ホストがツールを始め
-   * 直す。
+   * 重なりの解決を待っている。点の行き先は、解決の画面で決まる。閉じると、ホストがツールを
+   * 再開する。
    */
   ConflictPaused: 'conflict-paused',
 } as const;
@@ -182,7 +182,7 @@ export interface UseRingEditToolState {
   /** 断られた理由や知らせ。無ければ null。 */
   readonly message: string | null;
   /**
-   * 描いている輪が決まりに反しているときの知らせ・確定を押したときの断り・反している辺。
+   * 描いている輪が規則に反しているときの通知文・確定を押したときの拒否メッセージ・反している辺。
    * 反していなければ null。
    */
   readonly draftBreak: { readonly text: string; readonly refusal: string; readonly edges: RingDraftBreak['edges'] } | null;
@@ -238,8 +238,8 @@ export interface UseRingEditToolActions {
   /** 描いた輪を確定する。 */
   confirm(): void;
   /**
-   * 点を全部捨て、面はそのままにする（Escape の 1 段）。1 つずつ戻すのは
-   * {@link UseRingEditToolActions.undoLastVertex}。描いている輪が無ければ、何もしない。
+   * 点をすべて捨て、面はそのままにする（Escape の 1 段階目）。1 つずつ戻すのは
+   * {@link UseRingEditToolActions.undoLastVertex}。描いている輪が無ければ何もしない。
    */
   discardDraftVertices(): void;
   /** 面だけを外す（Escape の 1 段）。ツールは続ける。選択を戻すのは、呼び出し側が行う。 */

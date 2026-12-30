@@ -123,7 +123,7 @@ export const TIME_CHANGE_SOURCE = {
   NumericJump: 'numericJump',
   AnchorSync: 'anchorSync',
   Playback: 'playback',
-  /** 設定で表示年の範囲が変わり、現在の年が補正された。確認処理には知らせるだけで、止められない。 */
+  /** 設定で表示年の範囲が変わり、現在の年が補正されたことを表す。確認処理には通知するだけで、変更は止められない。 */
   RangeClamp: 'rangeClamp',
 } as const;
 
@@ -137,7 +137,7 @@ export type TimeChangeSource =
  */
 export type MoveTime = (time: TimePoint, source: TimeChangeSource, andThen?: () => void) => void;
 
-/** 設定の変更の知らせ。購読側は変わったキーと適用範囲を見て、自分に関係するものだけを反映する。 */
+/** 設定変更の通知。購読側は変わったキーと適用範囲を見て、自分に関係するものだけを反映する。 */
 export interface SettingsChange {
   readonly scope: SettingsScope;
   readonly key: ProjectSettingKey | AppSettingKey;
@@ -256,7 +256,7 @@ export interface SessionStoreState<S> {
    */
   readonly documentLoadActive: boolean;
   /**
-   * プロジェクトを読み込んだ／新規にした回数。変わったら一覧のスクロールを先頭へ戻す
+   * プロジェクトを読み込んだ、または新規作成した回数。変わったら一覧のスクロールを先頭へ戻す
    * （スクロール位置は画面側が持つので、読み込みでは消えない）。
    */
   readonly projectLoadNonce: number;
@@ -280,8 +280,8 @@ export interface SessionStoreActions<S> {
   /** 保存・購読の対象ではない、この編集セッションの共有解除メモ。 */
   getUnshareSuppression(): ReturnType<typeof createUnshareSuppression>;
   /**
-   * ルート状態を差し替え、結果から選択を決め直す。次に操作する対象（結合の結果など）は、
-   * 知っている呼び出し側が `preference` で渡す。
+   * ルート状態を差し替え、結果から選択を決め直す。次に操作する対象（結合の結果など）が分かっている
+   * 場合は、呼び出し側が `preference` で渡す。
    */
   applyCommandResult(
     nextDomain: S,
@@ -333,15 +333,15 @@ export interface SessionStoreActions<S> {
   setActiveTool(tool: ToolId | null, preserveSelection?: SelectionState, source?: 'toolbar'): void;
 
   /**
-   * `andThen` は「年を変更してから実行する」後続処理。年の変更後（同じ年ならそのまま）に実行さ
-   * れる。差し止め判定に止められた場合は実行されず、判定側で預かって［破棄する］の操作と同時に
-   * 実行する。呼び出し側は**後続処理をこの関数の外に書かない**（年の変更だけ止まって後続処理だけ
-   * が実行されてしまう）。
+   * `andThen` は「年を変更してから実行する」後続処理。年の変更後（同じ年ならそのまま）に
+   * 実行される。差し止め判定に止められた場合は実行されず、判定側で保持して［破棄する］の操作と
+   * 同時に実行する。呼び出し側は**後続処理をこの関数の外に書かない**（年の変更だけ止まって
+   * 後続処理だけが実行されてしまう）。
    */
   setCurrentTime(time: TimePoint, source: TimeChangeSource, andThen?: () => void): void;
   /**
-   * 年の変更を差し止める確認処理を足す。真を返すと変更は無かったことになり、選択の見直しもしない。
-   * 同じ年への書き込みは止めない。戻り値は外す関数。
+   * 年の変更を差し止める確認処理を追加する。真を返すと変更は無かったことになり、選択の
+   * 見直しもしない。同じ年への書き込みは止めない。戻り値は確認処理を解除する関数。
    */
   addTimeChangeGate(gate: TimeChangeGate): () => void;
   /**
@@ -407,7 +407,7 @@ export interface SessionStoreActions<S> {
   surveyClear(): void;
   /**
    * 確定した線を 1 本だけ消す。測っている途中の始点には触らない。無い id なら何もしない（同じ
-   * 参照のまま）。消した線は `survey.removed` に覚え、{@link surveyRestoreRemovedLine} で戻せる。
+   * 参照のまま）。消した線は `survey.removed` に記録し、{@link surveyRestoreRemovedLine} で戻せる。
    */
   surveyRemoveLine(lineId: number): void;
   /** 直前に消した線を元の位置へ戻す。戻したら真。 */
@@ -626,9 +626,9 @@ function existenceAtTime(
 }
 
 /**
- * プロジェクト設定から、時間軸の範囲・範囲に収めた年・見直した選択を導く。
- * 範囲を導くのはここだけである。呼び出し側は設定と同じ書き込みで反映する。最小 < 最大は呼ぶ側が
- * 確かめておく。逆転していたら例外を投げる。
+ * プロジェクト設定から、時間軸の範囲・範囲に収めた年・見直した選択を導く。範囲を
+ * 導くのはここだけである。呼び出し側は設定と同じ書き込みで反映する。最小 < 最大は呼び出し側が
+ * 確認しておく。逆転していたら例外を投げる。
  */
 interface TimelineDerivation extends SelectionPatch {
   readonly timelineMin: TimePoint;
@@ -773,7 +773,7 @@ export function createSessionStore<S>(
   let savedProjectSettings: ProjectSettings | null = null;
 
   // 最後の保存から、背景地図の画像のバイト列が変わったか。バイト列はルート状態の外にあり、
-  // `domainEquals` では分からない。保存・読み込み・新規で下ろす。取り消し・やり直しでは下ろさない
+  // `domainEquals` では分からない。保存・読み込み・新規で解除する。取り消し・やり直しでは解除しない
   // （保存するまでファイルと違う）。
   let baseMapBytesDirtySinceSave = false;
 
@@ -1119,7 +1119,7 @@ export function createSessionStore<S>(
       const { selection, timelineMin, timelineMax, currentTime } = get();
       const clamped = clampToRange(time, timelineMin, timelineMax, calendar);
       // 選択の見直しより前に確認処理へ問い合わせる。先に選択が外れると、差し止めても元へ戻せない。同じ年への
-      // 要求も確認処理へ渡す（確認の途中で行き先を元の年へ戻す要求を、確認処理が知るため）。
+      // 要求も確認処理へ渡す（確認の途中で行き先を元の年へ戻す要求を、確認処理に伝えるため）。
       for (const gate of timeChangeGates) {
         if (gate(clamped, source, andThen)) return;
       }
@@ -1209,8 +1209,8 @@ export function createSessionStore<S>(
       set({ centerLon });
     },
 
-    // 値が変わらなければ書き込まない。表示の計算の使い回しと再描画が `displayControl`の参照で
-    // 判定するので、スライダーを動かす間、同じ深さで何度も描き直してしまう。
+    // 値が変わらなければ書き込まない。表示の計算結果の再利用と再描画の要否を `displayControl` の
+    // 参照で判定するため、スライダーを動かす間、同じ深さで何度も描き直してしまう。
     setGlobalDepth(depth) {
       const dc = get().displayControl;
       if (dc.globalDepth === depth) return;
@@ -1603,8 +1603,8 @@ export function createSessionStore<S>(
     markProjectWritten(written) {
       savedDomain = written.domain;
       savedProjectSettings = written.projectSettings;
-      // 背景地図のバイト列の記録は下ろさない（書いている間に差し替えられたかは、
-      // ここからは分からない）。
+      // 背景地図のバイト列の記録は解除しない（書いている間に差し替えられたかは、ここからは
+      // 分からない）。
       const clean =
         domainEquals(get().domain, written.domain) &&
         settingsMatchSaved() &&

@@ -72,9 +72,9 @@ export function createLiveExistenceResolver(
       if(!root.selectionRenames?.length || !memo(root).markedOwners.has(owner))return undefined;
       return correspondence(root,owner).confirmed(vertexId,fromTime,toTime);
     },
-    // 移動先の年に同じ番号の頂点が無いとき、記録された対応から、同じ角の別の番号を引く。無ければ
-    // undefined（選択は外れる）。輪の並びの位置では引かない。頂点の追加や削除で並びが変わると、
-    // 別の頂点に選択が移る。
+    // 移動先の年に同じ番号の頂点が無いとき、記録された対応から、同じ角の別の番号を取得する。
+    // 無ければ undefined（選択は外れる）。輪の並び順の位置からは取得しない。頂点の追加や削除で
+    // 並びが変わると、別の頂点に選択が移る。
     sameCornerVertexId: (
       ownerFeatureId: FeatureId,
       vertexId: VertexId,

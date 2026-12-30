@@ -30,7 +30,7 @@ export function edgeAddMidpoint(
   );
   if (edge === undefined) return undefined;
   // 押した位置と同じ周回の経度で返す。中点は [-180, 180) の値なので、そのままだと、日付変更線の
-  // 近くや±360° の複製の上で押したときに半周以上の移動と見なされ、確定が断られる。
+  // 近くや ±360° の複製の上で押したときに半周以上の移動と見なされ、確定が拒否される。
   const mid = edge.midpoint;
   return { lon: session.start.lon + shortestLonDeltaDeg(session.start.lon, mid.lon), lat: mid.lat };
 }

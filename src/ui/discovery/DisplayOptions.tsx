@@ -103,8 +103,8 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
   }, [open, getRoot, getTime, domain, currentTime]);
 
   /**
-   * 選んでいる地物は、表示条件から外れていても地図に描かれる。それを知らせて、条件を緩める
-   * ボタンを出すための材料。
+   * 選んでいる地物は、表示条件から外れていても地図に描かれる。それを知らせて、条件を緩めるボタンを
+   * 出すために使う。
    */
   const hiddenSelection = useMemo(() => {
     if (!open || activeFeature === null) return null;

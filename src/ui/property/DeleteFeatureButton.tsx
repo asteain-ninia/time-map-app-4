@@ -1,5 +1,5 @@
-// ［地物を削除］のボタンと、その確認。確認が済んだら `onConfirm` を呼ぶだけで、削除と取り消しの
-// 履歴は呼び手が受け持つ。
+// ［地物を削除］ボタンとその確認ダイアログ。確認後は `onConfirm` を呼ぶだけで、削除と取り消し履歴は
+// 呼び出し元が管理する。
 
 import { useCallback, useState } from 'react';
 
@@ -22,8 +22,8 @@ export interface DeleteFeatureButtonProps {
   /** 消す地物の名前。確認に出す。 */
   readonly featureName?: string | null;
   /**
-   * 削除の影響を求める。全部の歴史の錨を調べるので、描くたびではなく、押したときに
-   * 1 度だけ呼ぶ。省略すると、名前だけの確認になる。
+   * 削除の影響を求める。すべての歴史の錨を調べるため、描画のたびではなく、ボタンを押したときに 1
+   * 度だけ呼ぶ。省略すると、名前だけの確認になる。
    */
   readonly resolveImpact?: (() => DeleteImpactView) | undefined;
   /** 確認が開いているかを知らせる。知らせないと、確認の間に Ctrl+Z や Delete が背後で動く。 */

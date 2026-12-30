@@ -24,9 +24,9 @@ import { TIME_CHANGE_SOURCE, type createSessionStore } from './state/store';
 import { captureCurrentFor } from './useConflictHandlers';
 
 /**
- * 作った提案を確定する計算を始める。結果は 1 度だけ `onFinished` へ渡す。すぐ終われば呼び出し
- * 元の処理の中で渡す。取りやめた場合と、計算中に前提が変わった場合は `undefined` を渡し、
- * 理由を状態行に出す。
+ * 作成した提案を確定する計算を始める。結果は 1 度だけ `onFinished` へ渡す。すぐ終わった場合は呼び
+ * 出し元の処理の中で渡す。取りやめた場合と、計算中に前提が変わった場合は `undefined` を渡し、理由を
+ * 状態行に表示する。
  */
 export type StartEditProcess = <Snapshot>(
   binding: Pick<LiveConsistencyBinding<Snapshot>, 'startProcessWithProgress'>,
@@ -63,8 +63,8 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
     [statusMessageStore],
   );
   /**
-   * 計算中に前提が変わって結果を捨てたことを知らせる。変えた側の結果の文がこの後に出るなら、
-   * その後ろへ続ける。
+   * 計算中に前提が変わって結果を捨てたことを通知する。変更した側の結果の文がこの後に
+   * 表示されるなら、その後ろへ続ける。
    */
   const sayStale = useCallback((): void => {
     const before = statusMessageStore.get();
@@ -153,8 +153,8 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
     statusMessageStore.noticeAfter(PROCESS_PROGRESS_STRINGS.staleEdit);
   }, [loadNonce, statusMessageStore]);
 
-  // 計算中は、ドラッグ中と同じく年を動かさない。設定による年の補正は止められないので、
-  // 上の監視が捨てる。
+  // 計算中は、ドラッグ中と同じく年を動かさない。設定による年の補正は止められないため、上記の
+  // 監視処理で結果を破棄する。
   useEffect(
     () =>
       store.getState().addTimeChangeGate((time, source) => {
@@ -189,9 +189,9 @@ const DIALOG_POLL_MS = 50;
 const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Control', 'Shift', 'Alt', 'Meta']);
 
 /**
- * 計算中に前に出た確認（終了や文書の入れ替え）が閉じてから渡す。出たまま渡すと、「終わっていない
- * 変更は失われます」と聞いている間に記録が済んだり、重なりの画面が 2 枚目として出たりする。
- * 答えた後の処理が先に進むよう、閉じたかどうかは次の実行で確かめる。
+ * 計算中に前面へ表示された確認ダイアログ（終了や文書の入れ替え）が閉じてから結果を渡す。開いたまま
+ * 渡すと、「終わっていない変更は失われます」の確認中に記録が済んだり、重なりの画面が 2 枚目として
+ * 表示されたりする。回答後の処理が先に進むよう、閉じたかどうかは次の実行で確認する。
  */
 function afterDialogs(deliver: () => void): void {
   if (document.querySelector(OPEN_DIALOG) === null) deliver();
@@ -199,8 +199,8 @@ function afterDialogs(deliver: () => void): void {
 }
 
 /**
- * 計算中のキー入力とポインターの押下を、進捗の表示の外では受けない。戻り値は解除の関数。
- * 計算中に前に出た画面（終了の確認など）には、Esc も含めてそのまま渡す。
+ * 計算中は、進捗表示の外側でのキー入力とポインターの押下を受け付けない。戻り値は解除用の関数。
+ * 計算中に前面に表示された画面（終了の確認など）には、Esc を含めて入力をそのまま渡す。
  */
 function holdInput(panel: () => HTMLElement | null, onEscape: () => void, onRefused: () => void): () => void {
   const inPanel = (e: Event): boolean => e.target instanceof Node && panel()?.contains(e.target) === true;

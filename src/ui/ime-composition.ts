@@ -9,7 +9,7 @@ import { useMemo, useRef, type KeyboardEvent } from 'react';
 export interface ImeComposition {
   /**
    * `<input {...handlers}>` のように渡す。変換中に欄の外を押すと compositionend が
-   * 来ないことがあるので、`onBlur` でもフラグを下ろす。自前の `onBlur` を持つ欄は、その中で
+   * 発生しないことがあるので、`onBlur` でもフラグを下ろす。自前の `onBlur` を持つ欄は、その中で
    * {@link reset} を呼ぶ。
    */
   readonly handlers: {
@@ -18,8 +18,8 @@ export interface ImeComposition {
     readonly onBlur: () => void;
   };
   /**
-   * 変換中のフラグを下ろす。変換中に欄そのものが消えると、blur も compositionend も
-   * 起きないので、欄を出し直す側が呼ぶ。
+   * 変換中のフラグを下ろす。変換中に欄そのものが消えると、blur も compositionend も発生しないので、
+   * 欄を再表示する側が呼ぶ。
    */
   readonly reset: () => void;
   /** この keydown が変換中（変換の確定・取り消し）の打鍵か。 */

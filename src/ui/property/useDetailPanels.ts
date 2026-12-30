@@ -1,5 +1,5 @@
-// 開いている詳細パネルと、いまの年の地物の引き方を持つ。地物がいまの年に存在しなくなったときと、
-// プロジェクトを開いたときに、パネルを閉じる。
+// 開いている詳細パネルと、現在の年の地物を取得する方法を管理する。地物が現在の年に
+// 存在しなくなったときと、プロジェクトを開いたときに、パネルを閉じる。
 
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { createSessionStore } from '../state/store';

@@ -1,5 +1,6 @@
-// 一覧で印を付けた地物に、種別をまとめて付けるダイアログ。確定は、Ctrl+Z 1 回で全部戻せる。
-// 件数が多いと時間がかかるので、進み具合を出し、その間は押せなくする（`useDeferredCommit`）。
+// 一覧で印を付けた地物に、種別をまとめて付けるダイアログ。確定した変更は Ctrl+Z 1 回ですべて元に
+// 戻せる。件数が多いと時間がかかるため、進捗を表示し、その間は操作を無効にする
+// （`useDeferredCommit`）。
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 

@@ -116,8 +116,8 @@ export type CreateLiveDrillBinding = (
 export type CreateLiveEditBinding = (
   access: DomainRootAccess,
   /**
-   * ステータスバーに出す操作名の内部値（{@link UI_COMMAND_LABEL}）。省略すると、名前などの編集（`Edit`）として出す。
-   * 右サイドバーの保存は、上書きか新設かで意味が変わるので、呼び手が渡す。
+   * ステータスバーに表示する操作名の内部値（{@link UI_COMMAND_LABEL}）。省略すると、名前などの編集（`Edit`）として
+   * 表示する。右サイドバーの保存は、上書きか新設かで意味が変わるため、呼び出し側が指定する。
    */
   label?: string,
 ) => LiveConsistencyBinding<FeatureSnapshot>;
@@ -136,8 +136,8 @@ export type CreateLiveShapeEditBinding = (
    */
   createRefusal?: boolean,
   /**
-   * 置いた頂点を、隣の境にも入れるか（既定は真）。輪郭の変換と土地の側の入れ替えでは、
-   * アプリが頂点を足すので偽にする。
+   * 置いた頂点を、隣の境界にも追加するか（既定は真）。輪郭の変換と土地の側の入れ替えでは、アプリ
+   * 側で頂点を追加するため偽にする。
    */
   sharesOnBorders?: boolean,
 ) => LiveConsistencyBinding<FeatureSnapshot>;
@@ -151,8 +151,8 @@ export type CreateLiveAffiliationBinding = (
 ) => LiveConsistencyBinding<AffiliationSnapshot>;
 
 /**
- * 確定の手続きを動かし、予期しない例外を内部エラーの断りに変える。例外がそのまま外へ出ると、
- * 断りの文が出ず、描いている途中の形も片付かない。元の誤りは `detail` に残す。
+ * 確定処理を実行し、予期しない例外を内部エラーによる拒否に変換する。例外がそのまま外へ出ると、拒否
+ * メッセージが表示されず、描画途中の形も片付かない。元のエラーは `detail` に残す。
  */
 export function runGuarded<S, Snapshot>(
   root: S,
@@ -328,8 +328,9 @@ function* fillReleased(before: DomainRoot, trial: DomainRoot, after: DomainRoot)
 }
 
 /**
- * 重なりの解決でできた新しい境を、両側の面情報が同じ頂点で持つようにする。面に付いた頂点は、
- * 隣の境にも入れる。削った面の新しい境には、隣が前から持つ頂点を、隣が持つ年だけ入れる。
+ * 重なりの解決でできた新しい境界を、両側の面情報が同じ頂点で共有するようにする。面に付いた頂点は、
+ * 隣の境界にも追加する。削った面の新しい境界には、隣が前から持つ頂点を、隣が存在する年だけ
+ * 追加する。
  */
 function* connectAfterResolution(
   before: DomainRoot, trial: DomainRoot, after: DomainRoot, at: TimePoint, withheld: WithheldByFace,
@@ -378,9 +379,9 @@ function* connectDrawnFace(
 }
 
 /**
- * 確定の手続きを、区切りごとに画面へ譲りながら進める（{@link runProcessSteps}）。途中で記録が
- * 入れ替わるか、読み込みが始まったら、結果を渡さずに止まる。予期しない例外は、
- * {@link runGuarded} と同じく内部エラーの断りにする。
+ * 確定処理を、区切りごとに画面へ処理を返しながら進める（{@link runProcessSteps}）。途中で記録が入れ
+ * 替わるか、読み込みが始まった場合は、結果を渡さずに中断する。予期しない例外は、{@link runGuarded}
+ * と同じく内部エラーによる拒否として扱う。
  */
 export function runStepped(
   access: DomainRootAccess,
@@ -468,8 +469,9 @@ interface LiveBindingOptions<Snapshot> {
    */
   readonly portsFor?: (proposal: EditProposal<Snapshot>, stay: CornerStay | undefined) => ProposalPorts<Snapshot>;
   /**
-   * 確定の断りの文を「この形を確定しませんでした…」にするか（{@link withRefusalMessage}）。
-   * 重なりの解決の画面では、どのツールも {@link resolutionRejectionMessage} の文を使う。
+   * 確定を拒否したときのメッセージを「この形を確定しませんでした…」にするか
+   * （{@link withRefusalMessage}）。重なりの解決の画面では、どのツールも
+   * {@link resolutionRejectionMessage} のメッセージを使う。
    */
   readonly createRefusal?: boolean;
   /** 確定の断りを「所属を変更しませんでした…」にする（所属変更）。 */
@@ -503,9 +505,9 @@ function assembleLiveBinding<Snapshot>(
   options: LiveBindingOptions<Snapshot> = {},
 ): LiveConsistencyBinding<Snapshot> {
   const basePortsFor = options.portsFor ?? (() => ports);
-  // 共有頂点の座標が食い違う記録を新しく作る確定は、断る。より新しい年に吸着した後、
-  // 古い年で吸着すると、同じ頂点を別の座標で持つ記録ができることがある。調べるのは、重なりの解決の
-  // 後の形。形の検査が先に断れば、その理由を出す。
+  // 共有頂点の座標が食い違う記録を新しく作る確定は拒否する。より新しい年に吸着した後、古い年で
+  // 吸着すると、同じ頂点を別の座標で持つ記録ができることがある。調べるのは、重なりの解決後の形。
+  // 形の検査で先に拒否された場合は、その理由を表示する。
   const portsFor = (proposal: EditProposal<Snapshot>, stay: CornerStay | undefined): ProposalPorts<Snapshot> => {
     const bound = basePortsFor(proposal, stay);
     return {
@@ -629,16 +631,16 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
 };
 
 /**
- * 重なりの解決の画面へ返す結果。断りの文を、残す地物を選び直すか、キャンセルして形を直すよう
- * 案内する文にする（{@link resolutionRejectionMessage}）。
+ * 重なりの解決画面へ返す結果。拒否時のメッセージを、残す地物を選び直すか、キャンセルして形を
+ * 直すよう案内する内容にする（{@link resolutionRejectionMessage}）。
  */
 function forResolutionScreen(result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> {
   return result.status === PROCESS_STATUS.Rejected ? { ...result, message: resolutionRejectionMessage(result) } : result;
 }
 
 /**
- * 断りの `message` を、理由・地物・年を示す文にする（{@link editRejectionMessage}）。
- * `operation` を渡すと、その操作の言い方にする。渡さなければ、頂点・地物の移動の言い方になる。
+ * 拒否時の `message` を、理由・地物・年を示す文面にする（{@link editRejectionMessage}）。
+ * `operation` を渡すと、その操作に応じた表現になる。渡さなければ、頂点・地物の移動の表現になる。
  */
 function withRefusalMessage(result: ProcessResult<DomainRoot>, operation?: EditOperation): ProcessResult<DomainRoot> {
   if (result.status !== PROCESS_STATUS.Rejected) return result;
@@ -667,8 +669,8 @@ function editPorts(
       // 地物と、より新しい年の歴史の錨も調べる。
       const long = longEdgeViolationsIntroduced(access.getRoot(), resultState, { ...longEdgeHints, joinedRingAt });
       if (long.length > 0) return long;
-      // 足した輪が既存の頂点に吸着していると、より新しい年に吸着先が遠くにあるとき、輪の辺が
-      // 180 度以上になる。上の検査は、編集の前に無かった輪を調べないので、ここで調べる。
+      // 追加した輪が既存の頂点に吸着していると、より新しい年に吸着先が遠くにあるとき、輪の辺が 180
+      // 度以上になる。上の検査は編集前に無かった輪を調べないため、ここで調べる。
       if (ringAddedTo !== undefined) {
         const born = bornRingLongEdgeViolations(access.getRoot(), resultState, ringAddedTo);
         if (born.length > 0) return born;
@@ -722,8 +724,8 @@ function longEdgeHintsOf(snapshot: FeatureSnapshot, owner: FeatureId): LongEdgeH
 }
 
 /**
- * この確定で置いた頂点が、ほかの面情報の辺の途中にあれば、編集した年からその面にも入れる。
- * 重なりの解決で消えた頂点を隣に残さないよう、解決の後の記録に行う。
+ * この確定で置いた頂点がほかの面情報の辺の途中にあれば、編集した年からその面にも入れる。重なりの
+ * 解決で消えた頂点を隣に残さないよう、解決後の記録に対して行う。
  */
 function* shareVerticesOnBorders(
   after: DomainRoot,
@@ -961,8 +963,8 @@ function carvePortsFor<Snapshot>(
 }
 
 /**
- * 長い辺の検査に渡す、頂点の id の付け替え（新しい id → 前の id）。対応が無いと、
- * id だけが変わった頂点を新しい頂点と読み、もとからある 180 度の辺を、新しくできた辺と数える。
+ * 長い辺の検査に渡す、頂点の id の付け替え（新しい id → 前の id）。対応が無いと、id だけが変わった
+ * 頂点を新しい頂点とみなしてしまい、もとからある 180 度の辺を新しくできた辺として数えてしまう。
  */
 function carveLongEdgeHints(remap: VertexRemap): LongEdgeHints {
   const previousIdOf = new Map<VertexId, VertexId>();
@@ -1015,15 +1017,16 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
 export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
   const ports: ConsistencyPorts<DomainRoot, MergeProposal> = {
     applyProposal: (current, proposal) => applyMergeProposal(current, proposal, calendar),
-    // 案の代表は、これから作る地物で、まだ存在しない。だから、時点が暦の上で正しいかだけを調べる。
+    // 案の代表は、これから作る地物でまだ存在しない。そのため、時点が暦の上で正しいかだけを調べる。
     checkTime: checkTimeOver,
     checkConstraints,
     detectSpatial: () => [],
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Merge),
   };
-  // 結合にも、分割・穴あけと同じ検査をする。重なりの解決の削りや、隣の頂点の付け替えで、
-  // 面が壊れることがある。調べるのは、結合してできた地物。元の地物にあった違反も、残れば断る。
+  // 結合にも、分割・穴あけと同じ検査を行う。重なりの解決で削ったり隣の頂点を付け替えたりした際に、
+  // 面が壊れることがある。調べる対象は結合してできた地物。元の地物にあった違反も、残っていれば
+  // 拒否する。
   const portsFor = carvePortsFor(access, ports, (proposal) => [proposal.snapshot.resultFeatureId]);
   return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
 };

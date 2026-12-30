@@ -1,6 +1,6 @@
 // 結合のツールの状態（選んだ地物と段階）と操作。判定と案の組み立ては `src/domain/merge` に任せ、
-// 確定するまで記録には触れない。やめるときも、ツールやモードを替えたときも、確定したときも、同じ
-// `reset` で状態を捨てる。
+// 確定するまで記録は変更しない。やめるときも、ツールやモードを切り替えたときも、確定したときも、
+// 同じ `reset` で状態を初期化する。
 
 import { useCallback, useMemo, useState } from 'react';
 
@@ -61,8 +61,8 @@ export interface UseMergeToolOptions<S> {
   readonly resolveStore: ResolveVertexStore;
   readonly anchorTime: ResolveAnchorTime;
   /**
-   * 見ている年か記録が変わると変わる値。引く関数の参照は変わらないので、確定できるかと理由を求め
-   * 直すために依存に入れる。省略すると、対象が変わったときだけ求め直す。
+   * 表示中の年か記録が変わると変わる値。取得関数の参照は変わらないため、確定できるかとその理由を
+   * 再計算するために依存配列に入れる。省略すると、対象が変わったときだけ再計算する。
    */
   readonly liveRevision?: unknown;
   readonly ids: ShapeToolIdPorts;
@@ -82,13 +82,13 @@ export interface UseMergeToolOptions<S> {
   /** 確定した後の処理（記録の入れ替えと、結果地物の選択）。 */
   readonly onCommitted?: (result: ProcessResult<S>, snapshot: MergeProposal) => void;
   /**
-   * 記録する前に確認が要るなら、確認を出して真を返す。真なら、対象を選んだまま確定を押す前へ
-   * 戻り、確定すると答えたら `commit` を呼ぶ。
+   * 記録する前に確認が要るなら、確認を出して真を返す。真なら、対象を選んだまま確定ボタンを押す前の
+   * 状態に戻り、確定すると答えたら `commit` を呼ぶ。
    */
   readonly askBeforeCommit?: (result: ProcessResult<S>, commit: () => void) => boolean;
   /**
-   * 重なりの解決を開く。`resume` は、重なりの解決をやめたときに呼び手が呼び、対象を選んだまま、
-   * ダイアログを開く前へ戻る。
+   * 重なりの解決を開く。`resume` は、重なりの解決をやめたときに呼び出し元が呼び出すと、対象を
+   * 選んだままダイアログを開く前の状態に戻る。
    */
   readonly onConflicts?: (
     result: ProcessResult<S>,
@@ -96,8 +96,8 @@ export interface UseMergeToolOptions<S> {
     resume: () => void,
   ) => void;
   /**
-   * やめたとき（［キャンセル］）に、呼び手がツールを外す。外さないと、ツールバーでは
-   * 選ばれたままに見える。`resetForSwitch` と `cancelChoose` では呼ばない。
+   * やめたとき（［キャンセル］）に、呼び出し元がツールの選択を解除する。解除しないと、
+   * ツールバーでは選ばれたままに見える。`resetForSwitch` と `cancelChoose` では呼ばない。
    */
   readonly onCancelled?: (() => void) | undefined;
 }
@@ -271,8 +271,8 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     if (flow === MERGE_FLOW.Idle) return null;
     if (targetIds.length < 2) return null;
     return validateMergePreconditions(displayedFeatures(resolveFeatures()), targetIds);
-    // `resolveFeatures` は呼ぶたびに最新を読むので、変わったことを `liveRevision` で受ける。
-    // 確定した後に選び直すときのために `flow` も入れる。
+    // `resolveFeatures` は呼ぶたびに最新の値を返すため、変更を検知できるように `liveRevision` を
+    // 依存配列に入れる。確定した後に選び直すときのために `flow` も入れる。
   }, [flow, targetIds, resolveFeatures, liveRevision]);
   const canConfirm = verdict !== null && verdict.ok;
   // 2 件以上選んでいるのに確定できないとき、ボタンを無効にするだけでなく理由を出す。
@@ -339,8 +339,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
       propertyDecision: PropertyDecision,
       options?: MergeConfirmOptions,
     ): void => {
-      // 読み込みの間は段階を変えない。確定の手続きまで進めて断られると、選んだ対象を
-      // 捨てることになる。
+      // 読み込みの間は段階を変えない。確定処理まで進めて断られると、選んだ対象が失われてしまう。
       if (refuseCommit?.() === true) return;
       const features = resolveFeatures();
       const at = anchorTime();
@@ -350,8 +349,8 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
         setFlow(MERGE_FLOW.Rejected);
         return;
       }
-      // 選んだ上位領域がその年に存在しない集約地物なら、案が読む地物に、それと、その上の存在しない
-      // 集約地物を足す。
+      // 選んだ上位領域がその年に存在しない集約地物なら、案の生成で参照する地物に、その地物と、
+      // さらに上位の存在しない集約地物を加える。
       const recorded = resolveRecordedFeatures?.();
       const result = buildMergeProposal({
         features:

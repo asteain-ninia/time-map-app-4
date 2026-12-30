@@ -104,7 +104,7 @@ export type SupplyZoomRange = (range: ZoomRange) => void;
 
 /**
  * 終了の確認を、App に預ける。App は、ウィンドウを閉じる要求があれば `runGuard` を呼び、
- * 真のときだけ閉じる。返り値は、外すときの片付け。
+ * 真のときだけ閉じる。返り値は、登録を解除する後処理の関数。
  */
 export type WindowCloseHook = (
   runGuard: () => Promise<boolean>,

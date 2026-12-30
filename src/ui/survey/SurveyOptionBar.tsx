@@ -36,8 +36,9 @@ export function SurveyOptionBar<S>(props: SurveyOptionBarProps<S>): null {
 
   // オプションバーが作り直されたら、入れ直す（理由は `shell/useToolBarChrome`）。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
-  // 書いた印を付け、片付けでは、自分が最後に書いたときだけ空へ戻す。印が無いと、ほかの部品の
-  // 片付けで測量の案内が消え、こちらの片付けでほかの文が消える。
+  // 書き込み識別用の印を付け、クリーンアップでは、自分が最後に書き込んだときだけ空へ戻す。印が
+  // 無いと、ほかのコンポーネントのクリーンアップで測量の案内が消え、こちらのクリーンアップでほかの
+  // 文が消える。
   const writerRef = useRef<object>({});
   useEffect(() => {
     if (!active) return;

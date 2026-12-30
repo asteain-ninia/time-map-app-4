@@ -221,8 +221,8 @@ export function anchorDeleteOutcomeAcross(
   const existsIn = displayedIntervals(afterIndex, featureId);
   const lost = mergeIntervals(subtractIntervals(existedIn, existsIn, calendar), calendar);
   const gained = mergeIntervals(subtractIntervals(existsIn, existedIn, calendar), calendar);
-  // 理由は、消した年で引く。`now.cause` は最後に存在しなくなった年の理由なので、
-  // 間に記録の途切れがあると、別の年の理由を言ってしまう。
+  // 理由は、削除した年で取得する。`now.cause` は最後に存在しなくなった年の理由なので、間に記録の
+  // 途切れがあると、別の年の理由を返してしまう。
   const cause = displayAbsenceCauseAt(afterIndex, featureId, deletedStart);
   if (lost.length === 0 && gained.length === 0) return { kind: 'unchanged', cause };
   if (existsIn.length === 0) return { kind: 'gone' };

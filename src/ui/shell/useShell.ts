@@ -37,7 +37,8 @@ export function setShellLocked<S>(store: StoreApi<SessionStore<S>>, locked: bool
   if (before.mode === EDIT_MODE.View) return;
   // 取りやめになる場合は、右の欄に「読むだけ」の状態を一度も渡さない。
   before.runAfterDraftSettled((_description, discardApproved) => {
-    // 確認を待つ間に文書が替わったときだけ断る。記録や年が変わっただけなら、そのままロックする。
+    // 確認を待つ間に文書が切り替わったときだけ拒否する。記録や年が変わっただけなら、そのまま
+    // ロックする。
     const validate = (): boolean => {
       if (before.projectLoadNonce === store.getState().projectLoadNonce) return true;
       guard?.onChanged();

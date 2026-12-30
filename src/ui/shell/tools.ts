@@ -74,8 +74,8 @@ export interface ToolKeyCommand {
 }
 
 /**
- * ツールのショートカットの表。メニュー・キー割り当て・閲覧モードの制限・ツールチップが、
- * すべてここを見る。「移動」には割り当てていない。
+ * ツールのショートカットの表。メニュー・キー割り当て・閲覧モードの制限・ツールチップは、
+ * すべてここを参照する。「移動」には割り当てていない。
  */
 export const TOOL_KEY_COMMANDS: readonly ToolKeyCommand[] = [
   { commandId: COMMAND_ID.ToolsSelect, tool: TOOL_ID.EditSelect, shortcut: { key: 'v' }, mapFocusOnly: true },

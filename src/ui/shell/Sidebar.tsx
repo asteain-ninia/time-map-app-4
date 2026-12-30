@@ -98,7 +98,8 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     const body = bodyRefs.current[section as SidebarSection];
     if (body == null) return;
     body.scrollTop = 0;
-    // 中身が自分でスクロールする区画は、外側だけ戻しても先頭が見えない。対象は中身の側が属性で示す。
+    // 内側が独自にスクロールする区画は、外側だけ戻しても先頭が見えない。対象は内側の要素が属性で
+    // 示す。
     for (const inner of body.querySelectorAll<HTMLElement>(`[${REVEAL_SCROLLER_ATTRIBUTE}]`)) inner.scrollTop = 0;
   }, []);
 
@@ -147,9 +148,9 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     (e: React.PointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current;
       if (drag === null) return;
-      // 低いウィンドウでは、決めた高さより縮めて表示している。動かしていないときや、下げて上限で
-      // 止まったときは、縮んだ高さを覚えない。上げて下限で止まったときは、いちばん低い高さに
-      // 決めたとみなす。
+      // 低いウィンドウでは、設定した高さより縮めて表示している。動かしていないときや、下げて上限で
+      // 止まったときは、縮んだ高さを記憶しない。上げて下限で止まったときは、いちばん低い高さに
+      // 設定したとみなす。
       const moved = e.clientY - drag.startY;
       const height = Math.round(clampTop(drag.startHeight + moved));
       drag.last = moved >= 0 && height === Math.round(drag.startHeight) ? null : height;

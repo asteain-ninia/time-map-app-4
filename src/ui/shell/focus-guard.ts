@@ -11,13 +11,13 @@ export interface EditableTargetDescriptor {
   /** 要素か祖先が contenteditable か。 */
   readonly isContentEditable: boolean;
   /**
-   * 未確定の入力が無いと、欄が自分で示しているか（`data-pristine="true"`）。真のときだけ、
-   * 取り消しなどの少数のキーを通す。
+   * 未確定の入力が無いことが、入力欄に示されているか（`data-pristine="true"`）。真のときだけ、取り
+   * 消しなどの少数のキーを通す。
    */
   readonly pristine: boolean;
   /**
-   * ショートカットを通してよいと、部品が自分で示しているか（`data-global-shortcuts="true"`）。
-   * 時間軸のスライダーが使う。文字を打つ欄に付いていても止める。
+   * ショートカットを通してよいことが、部品に示されているか（`data-global-shortcuts="true"`）。
+   * 時間軸のスライダーが使う。文字入力欄に付いていても無効にする。
    */
   readonly globalShortcuts?: boolean | undefined;
 }
@@ -50,8 +50,8 @@ export function isEditableTarget(target: EditableTargetDescriptor | null): boole
 }
 
 /**
- * 文字は打たないが、キーを自分で使う部品。止めないと、スライダーを触っている間の Delete で地物が
- * 消える。
+ * 文字は入力しないが、キー操作を自分で使う部品。ショートカットを止めないと、スライダーの操作中の
+ * Delete で地物が消える。
  */
 const SHORTCUT_BLOCKING_INPUT_TYPES: ReadonlySet<string> = new Set(['range']);
 
@@ -69,16 +69,16 @@ export function blocksGlobalShortcuts(target: EditableTargetDescriptor | null): 
 }
 
 /**
- * スライダーがショートカットを止めているか。文字の欄と違い、スライダーは Delete や Ctrl+Z
- * を自分で使わないので、止めた理由を知らせる必要がある。
+ * スライダーがショートカットを止めているか。文字入力欄と違い、スライダーは Delete や Ctrl+Z を
+ * 自分で使わないため、止めた理由を知らせる必要がある。
  */
 export function isShortcutBlockingSlider(target: EditableTargetDescriptor | null): boolean {
   return blocksGlobalShortcuts(target) && !isEditableTarget(target);
 }
 
 /**
- * フォーカスがあるときに、スペースキーで自分が押される部品。再生のショートカットも通すと、1 回で
- * 2 つ動く。
+ * フォーカスがあるときに、スペースキーで押される部品。再生のショートカットも通すと、1 回で 2 つの
+ * 操作が動く。
  */
 const SPACE_ACTIVATED_INPUT_TYPES: ReadonlySet<string> = new Set([
   'button',
@@ -108,8 +108,8 @@ export function consumesSpaceNatively(target: EditableTargetDescriptor | null): 
 }
 
 /**
- * キーイベントから、フォーカスのある要素の情報を読む。`e.target` が要素でなければ
- * `document.activeElement` を見る。要素が無ければ null。
+ * キーイベントから、フォーカスのある要素の情報を取得する。`e.target` が要素でなければ
+ * `document.activeElement` を確認する。要素が無ければ null。
  */
 export function editableTargetFromEvent(e: KeyboardEvent): EditableTargetDescriptor | null {
   const raw =

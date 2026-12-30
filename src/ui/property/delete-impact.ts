@@ -100,8 +100,8 @@ export function buildDeleteImpactView(input: {
       ? [PROPERTY_STRINGS.impactVerticesAllShared]
       : [PROPERTY_STRINGS.impactVerticesGone(impact.soleVertexCount)];
 
-  // 画面に出す名前は先頭の 2 件だけなので、その分だけ引く。全部引くと、その年に存在しない地物が
-  // 多いときに、確認を開くのが遅い。「ほか n 件」は id の数から出す。
+  // 画面に表示する名前は先頭の 2 件だけなので、その分だけ引く。全部引くと、その年に存在しない地物が
+  // 多いときに、確認を開くのが遅くなる。「ほか n 件」は id の数から求める。
   const namesOf = (ids: readonly FeatureId[]): readonly string[] =>
     ids.slice(0, 2).map((id) => nameOf(id) || PROPERTY_STRINGS.unnamedFeature);
   const promotedNames = namesOf(impact.promotedChildIds);
@@ -116,11 +116,11 @@ export function buildDeleteImpactView(input: {
         ];
 
   // 確定の処理が組み立てられない記録では、何が一緒に消えるか分からないので、このグループを
-  // 出さない。削除は止めず、断りは確定のときに出す。
+  // 表示しない。削除は止めず、断りは確定のときに表示する。
   const auto: readonly string[] = cascade === null ? [] : cascadeLines(cascade, namesOf);
 
-  // 注意として出し、削除は止めない。止めるなら、`blockedReason` に理由を入れれば、
-  // ボタンが押せなくなって理由が出る。
+  // 注意として表示し、削除は止めない。止める場合は、`blockedReason` に理由を入れれば、ボタンが
+  // 押せなくなり理由が表示される。
   const caution: readonly string[] =
     impact.verdict.kind === DELETE_VERDICT.Rejected
       ? [deleteCautionMessage(impact.verdict.reason)]

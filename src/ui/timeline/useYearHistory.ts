@@ -76,8 +76,8 @@ export function useYearHistory<S>(
       const before = last;
       last = state;
       if (state.projectLoadNonce !== before.projectLoadNonce) {
-        // 別の書類になった。前の書類でいた年も、読み込みが年を始まりへ戻した動きも、
-        // 戻り先にしない。
+        // 別の書類になったときの処理。前の書類で表示していた年も、読み込みで年が始まりに戻った
+        // 履歴も、戻り先にはしない。
         entries.current = [];
         recorded.current = false;
         return;

@@ -1,5 +1,5 @@
-// 終了の確認の、診断ログの文。画面には出さないので、文言の表の決まりの外に置く
-// （`scripts/ui-text-rule.mjs` の除外の一覧）。
+// 終了確認の診断ログに使う文言。画面には出さないため、文言管理のルールの対象外とする
+// （`scripts/ui-text-rule.mjs` の除外一覧）。
 
 /** ログ文言（診断ログに出る単一の真実源）。 */
 export const CLOSE_GUARD_LOG = {
@@ -8,8 +8,8 @@ export const CLOSE_GUARD_LOG = {
   duplicate: '[close-guard] 終了要求が重複したため無視しました（未保存確認の応答待ち）',
   allowed: '[close-guard] 未保存確認が許可されたため閉じます',
   blocked: '[close-guard] 未保存確認が中止を選んだため閉じません',
-  // 返事が無いとき、画面に受け取る相手がいないのか、固まっているのかは区別できない。
-  // 自動では閉じず、OS の確認の画面を出す。
+  // 応答がないとき、画面側に受信側が存在しないのか、処理が停止しているのかは区別できない。自動では
+  // 閉じず、OS の確認ダイアログを表示する。
   unresponsivePrompting:
     '[close-guard] レンダラが応答しない（ACK なし）ため終了確認ダイアログを提示します',
   unresponsiveQuit: '[close-guard] 応答なしの確認でユーザーが終了を選んだため閉じます',

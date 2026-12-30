@@ -54,8 +54,8 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
       detail: error.message,
     };
   }
-  // 「錨編集」で上位領域を写せない（その年に存在しないか、移す地物の下に入る）。文は所属変更の
-  // 断りと同じ。
+  // 「錨編集」で上位領域を写せない（その年に存在しないか、移す地物の下に入る）。メッセージは
+  // 所属変更が拒否されたときと同じ。
   if (error instanceof AnchorEditParentRefusedError) {
     return {
       status: PROCESS_STATUS.Rejected,

@@ -20,8 +20,8 @@ export function startParentWatch(options: ParentWatchOptions): void {
 }
 
 /**
- * プロセスが生きているか。`signal` の 0 は、いるかを調べるだけ。`EPERM` は、いるが触れないという
- * 意味なので、いないと決めるのは `ESRCH` だけ。
+ * プロセスが生きているかを判定する。`signal` の 0 は存在確認のみを行う。`EPERM` は存在するが
+ * アクセスできないことを意味するため、存在しないと判定するのは `ESRCH` のみとする。
  */
 export function isProcessAlive(pid: number, probe: (pid: number, signal: 0) => unknown): boolean {
   try {

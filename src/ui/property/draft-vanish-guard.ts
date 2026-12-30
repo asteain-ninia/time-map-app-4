@@ -26,8 +26,8 @@ export function vanishesAt(root: DomainRoot, after: DomainRoot, owner: FeatureId
 }
 
 /**
- * 設定を当てた後の、範囲に収めた年とその年の記録で、入力の対象が変わるか。設定の［保存］と、
- * その取り消し・やり直しが使う。
+ * 設定を適用した後の、範囲に収めた年とその年の記録で、入力の対象が変わるか。設定の［保存］と、その
+ * 取り消し・やり直しで使う。
  */
 export function settingsDraftWouldLose(
   draft: SettingsDraftProbe | null, after: DomainRoot, settings: ProjectSettings, at: TimePoint, calendar: Calendar,

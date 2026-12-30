@@ -33,8 +33,8 @@ function nameInYearOf(histories: readonly FeatureHistory[], features: readonly F
   const latest = lazyLatestNames(histories, calendar);
   return (id, year) => {
     const feature = features.find((f) => f.id === id);
-    // 見ている年に存在する地物は、その年の呼び方（名前が無ければ id）で呼ぶ。記録から探すのは、
-    // 存在しない地物だけ。
+    // 表示している年に存在する地物は、その年の名前（名前が無ければ id）で表示する。記録から
+    // 探すのは、存在しない地物だけ。
     if (feature !== undefined) return featureDisplayName(feature);
     return featureDisplayNameIn(histories, id, year, calendar, latest) ?? idToString(id);
   };
@@ -120,10 +120,10 @@ export function reparentCarryNotice(
 }
 
 /**
- * `at` に `targetIds` を `destination` へ移すと、より新しい年に互いを上位領域にすることになり、
- * 確定できないという文。そうならなければ null。確定のときの断り
- * （`domain/affiliation/parent-cycle-refusal.ts`）と同じ文にする。`carryAcrossAbsence` は、
- * 存在しない期間を越えて引き継ぐか。
+ * `at` に `targetIds` を `destination` へ移すと、より新しい年に互いを上位領域にすることになり
+ * 確定できないことを伝えるメッセージ。該当しなければ null。確定時に拒否されるときの文面
+ * （`domain/affiliation/parent-cycle-refusal.ts`）と同じにする。`carryAcrossAbsence` は、存在しない
+ * 期間を越えて引き継ぐかどうか。
  */
 export function reparentCycleNotice(
   histories: readonly FeatureHistory[],
@@ -143,7 +143,7 @@ export function reparentCycleNotice(
   const latest = lazyLatestNames(histories, calendar);
   const nameOf = (id: FeatureId): string => {
     const feature = features.find((f) => f.id === id);
-    // 見ている年に存在する地物は、その年の呼び方で呼ぶ。輪になる年の名前を使うと、
+    // 表示している年に存在する地物は、その年の名前で表示する。循環が起きる年の名前を使うと、
     // ダイアログのほかの行と食い違う。
     if (feature !== undefined) return featureDisplayName(feature);
     return featureDisplayNameIn(histories, id, cycle.at, calendar, latest) ?? idToString(id);
@@ -224,8 +224,8 @@ export interface ReparentEmptiedNotice {
 }
 
 /**
- * `at` に `targetIds` を `destination` へ移すと、どの年にも存在しなくなるか、より新しい年から
- * 始まる集約地物と、その文。引数は {@link reparentCarryNotice} と同じ。
+ * `at` に `targetIds` を `destination` へ移すと、どの年にも存在しなくなるか、より新しい年から始まる
+ * 集約地物と、その説明文。引数は {@link reparentCarryNotice} と同じ。
  */
 export function reparentEmptiedNotice(
   histories: readonly FeatureHistory[],
@@ -277,7 +277,8 @@ export function emptiedParentLines(
         disappeared = true;
         continue;
       }
-      // 前に存在しなくなってから、再び存在した年が無ければ、続けて存在しないだけなので言わない。
+      // それより古い年に存在しなくなってから、再び存在した年が無ければ、存在しない期間が
+      // 続いているだけなので通知しない。
       const back = p.returns.some((r) => compare(previous, r, calendar) < 0 && compare(r, iv.start, calendar) <= 0);
       if (!disappeared || back) events.push({ featureId: p.featureId, at: iv.start, kind: disappeared ? 'again' : 'later' });
       disappeared = true;
@@ -314,8 +315,8 @@ export function emptiedParentLines(
 }
 
 /**
- * 引き継ぎが、存在しない期間を越えて、再び存在する記録まで届くことの知らせ。空でなければ、
- * ダイアログが「越えるか止めるか」の選択肢を出す。
+ * 引き継ぎが、存在しない期間を越えて、再び存在する記録まで届くことの通知。空でなければ、
+ * ダイアログが「越えるか止めるか」の選択肢を表示する。
  */
 export function reparentAbsenceCrossingLines(
   histories: readonly FeatureHistory[],

@@ -126,8 +126,8 @@ function intervalIntentChangesNothing(root: DomainRoot, intent: AnchorIntervalEd
 }
 
 /**
- * 終わりを変えても、次の歴史の錨まで続くままの編集なら、次の歴史の錨の開始を返す。終わりの記録が
- * 無い形と、次の開始を終わりに書いた形は、存続期間が同じなので、書き替えても履歴に積まない。
+ * 終了を変えても次の歴史の錨まで続くままの編集なら、次の歴史の錨の開始を返す。終了の記録が無い
+ * 場合と、次の歴史の錨の開始を終了に書いた場合は存続期間が同じなので、書き替えても履歴に積まない。
  * 当てはまらなければ undefined。
  */
 function nextStartOfUnchangedPeriod(root: DomainRoot, intent: AnchorIntervalEditIntent): TimePoint | undefined {
@@ -161,9 +161,9 @@ function runIntervalOp(
 }
 
 /**
- * 終わりを延ばすとき、延ばした期間の所属をどうするかを、結果の系列に当てる。`later`（より新しい
- * 記録の所属にする）のときだけ、元の終わりの年で系列を分け、延ばした期間の所属を書き換える。
- * 元の終わりと所属は、編集の前の記録から取る。
+ * 終了を延ばすとき、延ばした期間の所属の扱いを結果の系列に反映する。`later`（より新しい記録の
+ * 所属にする）のときだけ、元の終了の年で系列を分け、延ばした期間の所属を書き換える。元の終了と
+ * 所属は編集前の記録から取る。
  */
 function runSetEndWithRestoreChoice(
   root: DomainRoot,
@@ -414,9 +414,9 @@ export type IntervalPreparation =
       readonly ok: false;
       readonly reason: IntervalRejectReason;
       /**
-       * 名前などと一緒には保存できないときの、存続期間だけの案。断りの文が「片方ずつなら
-       * 保存できる」と案内するので、呼び手はこれを手続きに通し、それも断られたら、
-       * その理由を出す。
+       * 名前などと一緒には保存できないときの、存続期間だけの案。拒否時のメッセージで「片方ずつなら
+       * 保存できる」と案内するため、呼び出し元はこの案を処理に渡し、それも拒否された場合はその
+       * 理由を表示する。
        */
       readonly alone?: EditProposal<IntervalSnapshot>;
     }
@@ -532,8 +532,7 @@ interface EditedSteps {
   /** 最後の操作の直前の根。 */
   readonly beforeLast: DomainRoot;
   /**
-   * 最後の操作を当てた記録。自動配色はまだ行っていない。重なりの解決で、
-   * 形が変わることがあるため。
+   * 最後の操作を適用した記録。重なりの解決で形が変わることがあるため、自動配色はまだ行っていない。
    */
   readonly finalState: DomainRoot;
   /** 確定で生き残りとして言う地物（対象と、最上位になった子・上位領域の下へ戻った子）。 */
@@ -565,8 +564,8 @@ interface EditedSteps {
 type ChangeStartIntent = Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.ChangeStart }>;
 
 /**
- * `steps[k]` を、直前の記録 `before` に当てられる形にしたもの。前の操作で動かした歴史の錨が、
- * 1 つ古い歴史の錨と同じ内容になって消えていたら、移動先の時点の歴史の錨に当てる。
+ * `steps[k]` を、直前の記録 `before` に適用できる形にしたもの。前の操作で動かした歴史の錨が、1 つ
+ * 古い歴史の錨と同じ内容になって消えていたら、移動先の時点の歴史の錨に適用する。
  */
 export function stepOnAnchorAt(
   before: DomainRoot,
@@ -680,8 +679,8 @@ export function editRecordSteps(
     } else {
       const feature = featureByIdAt(before, step.editTime, step.featureId);
       if (feature === undefined) return { ok: false, reason: { code: 'absentAtSaveTime', at: step.editTime } };
-      // 名前などを先に保存する順でも、開始を見ている年より後へ動かすと、書いた歴史の錨が見ている
-      // 年から外れる。
+      // 名前などを先に保存する順でも、開始年を表示している年より新しい年へ動かすと、書き込んだ
+      // 歴史の錨がその年から外れる。
       if (intervals.some((s) => s.op === ANCHOR_INTERVAL_OP.ChangeStart && compareTime(s.newStart, step.editTime, calendar) > 0)) {
         return { ok: false, reason: { code: 'startPassesSaveTime', at: step.editTime } };
       }
@@ -691,8 +690,8 @@ export function editRecordSteps(
       const rebased = shown === undefined
         ? step.attributes
         : rebasePropertyValues(step.attributes, valuesFromFeature(shown), valuesFromFeature(feature));
-      // 自動配色を切る保存では、切ったときに見えていた色を残す。前の操作で塗り直された色に
-      // 合わせると、その色が手動の色になってしまう。
+      // 自動配色を無効にして保存するときは、無効にした時点で表示されていた色を残す。前の操作で塗り
+      // 直された色に合わせると、その色が手動で設定した色になってしまう。
       const { fillColor, fillOpacity, selectedColor, selectedOpacity } = step.attributes;
       const attributes = shown?.color.autoColorEnabled === true && !step.attributes.autoColorEnabled
         ? { ...rebased, fillColor, fillOpacity, selectedColor, selectedOpacity }
@@ -749,9 +748,9 @@ export function editRecordSteps(
 type OutlinesAt = (at: TimePoint) => (features: readonly Feature[]) => readonly Feature[];
 
 /**
- * 重なりの解決で変わった形を、途中の記録に当てて読む関数。途中の自動配色は重なったままの形で
- * 決めるので、解決の後に隣り合う面が同じ色になりうる。読み替えるのは、`featureId` の形が最終の
- * 記録と同じものだけ。
+ * 重なりの解決で変わった形を、途中の記録に当てはめて読む関数。途中の自動配色は重なったままの形で
+ * 決めるため、解決後に隣り合う面が同じ色になりうる。読み替えるのは、`featureId` の形が最終の記録と
+ * 同じものだけ。
  */
 function resolvedOutlines(trial: DomainRoot, final: DomainRoot, featureId: FeatureId): OutlinesAt {
   const ringsOf = (f: Feature | undefined) => (f?.kind === FEATURE_KIND.Leaf ? f.shape.rings : undefined);
@@ -786,9 +785,9 @@ function sameSettledColors(a: EditedSteps, b: EditedSteps): boolean {
 }
 
 /**
- * 操作を順に当てた結果を記録するコマンド。操作が 2 つ以上なら、最後の操作の自動配色も、
- * 直前の記録と比べてここで行う。記録する側は保存の前の記録と比べるので、1 つずつ保存したときと
- * 違う色になる。操作が 1 つなら、記録する側に任せる。`base` は保存の前の記録。
+ * 操作を順に適用した結果を記録するコマンド。操作が 2 つ以上なら、最後の操作の自動配色も直前の記録と
+ * 比べてここで行う。記録する側は保存前の記録と比べるので、1 つずつ保存したときと違う色になる。
+ * 操作が 1 つなら、記録する側に任せる。`base` は保存前の記録。
  */
 function recordStepsCommand(
   base: DomainRoot,
@@ -808,8 +807,8 @@ function recordStepsCommand(
 }
 
 /**
- * 右サイドバーの［保存］の横に出す、存続期間がどう変わるかの 1 行。確定と同じ組み立てを試して
- * 求める。断られるときと、変わらないときは null。
+ * 右サイドバーの［保存］の横に表示する、存続期間の変更内容の 1 行。確定時と同じ組み立てを試して
+ * 求める。却下されるときと、変更がないときは null。
  */
 export function intervalChangeOf(
   root: DomainRoot,
@@ -845,8 +844,8 @@ export function rootAfterSteps(
 }
 
 /**
- * 編集で新しく効くようになった期間。編集の前後で、その系列の歴史の錨が変わった期間のうち、
- * 編集の後に存在するもの。
+ * 編集で新しく有効になった期間。編集の前後で、その系列の歴史の錨が変わった期間のうち、編集後に
+ * 存在する期間。
  */
 function newlyEffectiveSpans(before: FeatureHistory | undefined, after: FeatureHistory): readonly TimeInterval[] {
   const cuts = distinctAnchorTimes(before === undefined ? [after] : [before, after], calendar);
@@ -865,9 +864,9 @@ function newlyEffectiveSpans(before: FeatureHistory | undefined, after: FeatureH
 }
 
 /**
- * 開始を動かして座標が食い違った年 `at` に、地物がもとから存在していたら、どちらの形になるか。
- * `previous` は 1 つ前の記録の形、`own` は動かした歴史の錨の形。もとから存在しない年や、
- * 形が変わらない年、ほかの操作では null。
+ * 開始年を動かして座標が食い違った年 `at` に、地物がもとから存在していた場合、どちらの形になるかを
+ * 返す。`previous` は 1 つ前の記録の形、`own` は動かした歴史の錨の形。もとから存在しない年や、形が
+ * 変わらない年、ほかの操作では null。
  */
 function startMoveShapeAt(
   base: DomainRoot,
@@ -912,7 +911,7 @@ function intervalRejectionText(
         );
   }
   // もとから存在していた年の形が変わって食い違うときも、「○年にも存在するようにすると」とは
-  // 言わない。
+  // 表示しない。
   const change = startMoveShapeAt(base, intent, divergence.at);
   if (change !== null) {
     const { featureName, partName, otherName } = divergence;
@@ -958,8 +957,8 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
   const editedFrom = (root: DomainRoot, { steps, base, edited }: IntervalSnapshot): EditedSteps => {
     if (root === base) return edited;
     const again = editRecordSteps(root, steps);
-    // 投げれば、手続きが内部エラーの断りにする。重なりの解決の間は記録が変わらないので、
-    // ふつうは起きない。
+    // 例外を投げると、手続き側で内部エラーとして却下する。重なりの解決中は記録が変わらないため、
+    // 通常は起きない。
     if (!again.ok) throw new Error(`interval edit rejected on re-apply: ${again.reason.code}`);
     return again;
   };

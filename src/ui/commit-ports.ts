@@ -27,9 +27,9 @@ export interface RecordCommitOptions {
 }
 
 /**
- * 確定の結果を 1 回の取り消しの単位として記録し、状態行に出す。上位領域がどの年にも
- * 存在しなくなったら、その文を結果の後ろに続け、同じ文を返す（無ければ空文字）。
- * 結果の文を上書きする呼び出し側は、返った文を後ろに続ける。
+ * 確定の結果を 1 回の取り消し単位として記録し、ステータスバーに表示する。上位領域がどの年にも
+ * 存在しなくなった場合は、そのメッセージを結果の後ろに追加し、同じメッセージを返す（該当しなければ
+ * 空文字）。結果メッセージを上書きする呼び出し側は、返されたメッセージを後ろに追加する。
  */
 export type RecordCommit = (
   result: ProcessResult<DomainRoot>,
@@ -39,8 +39,9 @@ export type RecordCommit = (
 ) => string;
 
 /**
- * 追加の確定を記録する。`parentNote` は上位領域を整えられなかったときの文、`gone` は
- * {@link RecordCommit} が返す文、`depthNote` は選択を外すと深さで見えなくなるときの文。
+ * 追加の確定を記録する。`parentNote` は上位領域を整えられなかったときのメッセージ、`gone` は
+ * {@link RecordCommit} が返すメッセージ、`depthNote` は選択を外すと深さによって見えなくなるときの
+ * メッセージ。
  */
 export type RecordAddCommit = (
   result: ProcessResult<DomainRoot>,

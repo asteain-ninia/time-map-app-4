@@ -76,8 +76,8 @@ export interface HelpToolsControllerProps {
   /** 診断ログ。無ければ、診断情報は空の文を出す。 */
   readonly logger?: DiagnosticLogger;
   /**
-   * 設定の［保存］を、1 回分の「元に戻す」にするための関数。設定画面へ渡すだけ。無ければ、設定は
-   * 1 つずつ書かれ、元に戻せない。
+   * 設定の［保存］を、1 回分の「元に戻す」にまとめるための関数。設定画面へ渡すだけ。無ければ、
+   * 設定は 1 つずつ書き込まれ、元に戻せない。
    */
   readonly onPrepareProjectSettingsChange?: SettingsStorePort['prepareProjectSettingsChange'];
   /** 選んで［保存］を待っている背景地図の画像。設定画面へ渡すだけ。 */
@@ -95,8 +95,8 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
   const { store, registry } = props;
   const [view, setView] = useState<HelpView>(HELP_VIEW.None);
 
-  // 設定は閲覧モードでも開けるが、プロジェクトの設定は変えられない。モードが変われば、
-  // 開いたままでも変わる。
+  // 設定は閲覧モードでも開けるが、プロジェクトの設定は変更できない。モードが変われば、
+  // 開いたままでも反映される。
   const editable = useStore(store, (s) => canEdit(s.mode));
   // プロジェクトを読み込んだら描き直す。設定画面へ渡す値は、描いた時点のものなので。
   useStore(store, (s) => s.projectLoadNonce);
@@ -136,8 +136,8 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
     };
   }, [view, onModalOpenChange]);
 
-  // 選んだ画像は、設定を開いている間だけ地図に出る。設定がどう閉じても、ここで捨てる。［保存］した
-  // 後なら、もう無い。
+  // 選んだ画像は、設定を開いている間だけ地図に表示される。設定をどのように閉じても、ここで
+  // 破棄する。［保存］した後なら、すでに無い。
   const basemapStaging = props.basemapStaging;
   useEffect(() => {
     if (view !== HELP_VIEW.Settings || basemapStaging === undefined) return undefined;
@@ -177,8 +177,8 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
           backupPort={backupPort}
           draftStatus={props.settingsDraftStatus}
           onConfirmModalChange={props.onSettingsConfirmModalChange}
-          // 保存すると今の年が範囲の外になり、描きかけのものが無くなるときは、先に確認する。
-          // 描きかけかは、終了のときの確認と同じ判定で見る。
+          // 保存すると現在の年が範囲の外になり、描きかけのものが無くなるときは、先に確認する。
+          // 描きかけかどうかは、終了時の確認と同じ判定を使う。
           drawingLostBySaving={(next) =>
             readProjectDrawing(store) !== null &&
             store.getState().timeRangeMovesCurrentTime(next.timelineMinYear, next.timelineMaxYear)

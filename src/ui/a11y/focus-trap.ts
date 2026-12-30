@@ -1,5 +1,5 @@
-// ダイアログのキーボードの操作。全部のダイアログが `useModalKeydown` を使う。Esc で閉じ、Tab と
-// Shift+Tab は端で折り返して外へ出さない。
+// ダイアログのキーボード操作。すべてのダイアログが `useModalKeydown` を使う。Esc で閉じ、Tab と
+// Shift+Tab は先頭・末尾で折り返してフォーカスを外へ出さない。
 
 import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { isImeComposingKey } from '../ime-composition';
@@ -50,8 +50,8 @@ export function wrapTabInside(e: KeyboardEvent<HTMLElement>, root: HTMLElement, 
 }
 
 /**
- * 「跳ぶ欄」のコマンドでダイアログが開くと、欄も同時に消え、フォーカスは `body` になっている。
- * 欄が開く前にフォーカスがあった要素を、ここに控える。
+ * 「跳ぶ欄」のコマンドでダイアログが開くと、欄も同時に消え、フォーカスは `body` に移る。欄が開く
+ * 前にフォーカスがあった要素を、ここに記録しておく。
  */
 let returnHint: { readonly el: HTMLElement; readonly at: number } | null = null;
 function publishReturnHint(el: HTMLElement | null): void {
@@ -64,8 +64,8 @@ function takeReturnHint(): HTMLElement | null {
 }
 
 /**
- * フォーカスがどこにも無いか。無効になった要素に残っているときも、無いとみなす。ブラウザは、
- * 無効になった要素からすぐにはフォーカスを外さない。
+ * フォーカスがどこにも無いかどうかを返す。無効になった要素に残っているときも、無いとみなす。
+ * ブラウザは、無効になった要素からすぐにはフォーカスを外さない。
  */
 export function isFocusLost(): boolean {
   const active = document.activeElement;
@@ -83,9 +83,9 @@ function withAncestors(el: HTMLElement): HTMLElement[] {
 }
 
 /**
- * フォーカスは `body` のまま、次の Tab の始まる所だけを決める。開いた要素に近い親が
- * 残っていればそこ、無ければ地図。フォーカスを置かないのは、地図のキーと Ctrl+Z を効かせるため
- * （`shell/map-focus-scope.ts`）。
+ * フォーカスは `body` のまま、次に Tab キーを押したときの開始位置だけを決める。開いた要素に近い
+ * 親要素が残っていればそこ、無ければ地図を開始位置にする。フォーカスを置かないのは、地図のキー
+ * 操作と Ctrl+Z を有効にするため（`shell/map-focus-scope.ts`）。
  */
 function placeTabStart(openerChain: readonly HTMLElement[]): void {
   const map = document.querySelector<HTMLElement>(MAP_AREA_SELECTOR);
@@ -176,8 +176,8 @@ export function useRestoreFocusOnClose(
 }
 
 /**
- * `returnsToOpener` が偽なら、閉じた後のフォーカスを元の要素へ戻さず、どこにも置かない。
- * 閉じた直後のキーを、地図のツールに届けたいときに使う。
+ * `returnsToOpener` が偽なら、閉じた後のフォーカスを元の要素へ戻さず、どこにも置かない。閉じた
+ * 直後のキー入力を、地図のツールに渡したいときに使う。
  */
 export function useModalKeydown(
   rootRef: RefObject<HTMLElement>,
@@ -198,8 +198,8 @@ export function useModalKeydown(
         e.preventDefault();
         // Escape を外へ伝えない。伝えると、1 回のキーで後ろのツールまで 1 段戻る。
         e.stopPropagation();
-        // 押し続けの繰り返しは無視する。ダイアログを開いた Esc が押されたままだと、
-        // すぐ閉じてしまう。
+        // キーの長押しによる連続入力は無視する。ダイアログを開いた Esc キーが押されたままだと、すぐ
+        // 閉じてしまう。
         if (!e.repeat) onClose();
         return;
       }

@@ -1,5 +1,6 @@
-// 存在しない期間の後にまた存在する地物を、確定の変更に含めるかの選択。所属変更と結合の確認が使い、
-// 文・クラス名・testid の頭だけを替える。出すかどうかは呼び手が決める。
+// 存在しない期間の後に再び存在する地物を、確定の変更に含めるかどうかの選択部品。所属変更と結合の
+// 確認画面で使い、文言・クラス名・testid の接頭辞だけを変える。表示するかどうかは呼び出し元が
+// 決める。
 
 import { CARRY_ACROSS_ABSENCE, type CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import { ChoiceFieldset } from '../shell/ChoiceFieldset';

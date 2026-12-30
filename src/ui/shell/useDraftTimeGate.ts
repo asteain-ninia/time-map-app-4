@@ -49,8 +49,8 @@ export interface DraftTimeGateOptions<S> {
   /** 確認を出す。「捨てる」なら `moveTime` を呼び、年を動かす。［続ける］なら何も呼ばない。 */
   readonly onAsk: (moveTime: () => void) => void;
   /**
-   * 聞かずに捨ててよい下書きを捨てる。この後で年を動かし、{@link onMovedAfterDiscard} を呼ぶ。
-   * 戻り値は捨てたものの文（無ければ空文字）。
+   * 確認せずに破棄してよい下書きを破棄する。この後で年を変更し、{@link onMovedAfterDiscard} を
+   * 呼ぶ。戻り値は破棄したものの文（無ければ空文字）。
    */
   readonly onDiscardSilently: () => string;
   /** 下書きを捨てて年が動いたあとに呼ぶ（捨てたものを状態行へ。移動の知らせの後ろに続く）。 */

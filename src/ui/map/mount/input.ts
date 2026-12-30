@@ -272,8 +272,8 @@ export function createMountInput(options: MountInputOptions): MountInput {
     // 地図の外で離した押下を残さない。出ている一覧はそのままにする。
     candidateGesture?.leave();
   };
-  // ドラッグ中の Escape で、元の位置へ戻す。先に受け取って伝播を止める。止めないと、同じ
-  // Escape で選択まで外れる。
+  // ドラッグ中の Escape で、元の位置へ戻す。先に受け取って伝播を止める。止めないと、同じ Escape で
+  // 選択まで外れる。
   const keyWindow = hookTarget.ownerDocument.defaultView;
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape') return;
@@ -386,8 +386,8 @@ export function createMountInput(options: MountInputOptions): MountInput {
     dispatcher.onModeChange();
   });
 
-  // ドラッグの間は、歴上点を変えさせない。設定の変更で範囲の外になったときだけは止められないので、
-  // 上の監視が取り消す。
+  // ドラッグの間は、歴上点を変えさせない。設定の変更で範囲外になったときだけは止められないので、
+  // 上の監視処理が取り消す。
   const removeTimeGate = store.getState().addTimeChangeGate((time, source) => {
     if (source === TIME_CHANGE_SOURCE.RangeClamp || !dispatcher.holdsEditPress) return false;
     // 同じ歴上点への書き込みは変更とみなさない。
@@ -414,8 +414,8 @@ export function createMountInput(options: MountInputOptions): MountInput {
     if (foldedPan || foldedSelect) candidateGesture?.cancel();
   };
 
-  // 読み込みが始まった時点で取り消す。反映まで待つと、その間に離した操作が、
-  // もう替わるプロジェクトへ記録される。
+  // 読み込みが始まった時点で取り消す。反映まで待つと、その間に離した操作が、これから切り替わる
+  // プロジェクトへ記録される。
   if (options.loadStartedRef !== undefined) {
     options.loadStartedRef.current = (): void => {
       if (!dispatcher.holdsEditPress) return;

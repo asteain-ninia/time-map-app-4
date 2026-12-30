@@ -73,8 +73,8 @@ export type YmdParseResult =
   | { readonly ok: false; readonly error: YmdDraftError };
 
 /**
- * 入力した文字を数として読む。全角の数字と桁区切りも受ける。`type="number"` の欄では、
- * ブラウザが全角の数字を捨てて空にするので、欄は `type="text"` にして、ここで読む。
+ * 入力した文字を数値として読み取る。全角数字と桁区切りも受け付ける。`type="number"` の欄では、
+ * ブラウザが全角数字を破棄して空にするため、欄は `type="text"` にして、ここで解釈する。
  */
 function parseIntStrict(text: string): number | null {
   const normalized = text

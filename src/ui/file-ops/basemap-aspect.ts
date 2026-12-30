@@ -144,7 +144,7 @@ export class BasemapAspectPromptStore {
   /** 答える前に、ウィンドウを閉じる操作を断ったか。画面に理由を出す。 */
   wasCloseRefused = (): boolean => this.closeRefused;
 
-  /** 窓を閉じる操作を断ったことを、縦横比の画面に伝える。問いが出ていなければ何もせず偽を返す。 */
+  /** ウィンドウを閉じる操作を断ったことを、縦横比の画面に伝える。確認が出ていなければ何もせず偽を返す。 */
   refuseClose = (): boolean => {
     if (this.pending === null) return false;
     this.closeRefused = true;

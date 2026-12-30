@@ -1,5 +1,6 @@
 import type { TimeInterval } from '../../domain/affiliation/series-intervals';
-// 右サイドバーが、記録の読み取りと編集の確定に使う型。実装は呼び手が渡し、テストでは偽物を渡す。
+// 右サイドバーが、記録の読み取りと編集の確定に使う型。実装は呼び出し元が渡し、テストでは偽の実装を
+// 渡す。
 
 import type { AnchorSeries, RejectReason } from '../../domain/anchor-series';
 import type { Feature } from '../../domain/feature';
@@ -27,7 +28,7 @@ export interface AnchorSeriesLookup {
   anchorSeriesOf(featureId: FeatureId): AnchorSeries | null;
   /**
    * その地物の系列（{@link anchorSeriesOf} と同じもの）と、`at` に効いている歴史の錨の大きさ。
-   * 大きさは、保存で増えるファイルの量を見積もるのに使う。省略すると、増える量を出さない。
+   * 大きさは、保存で増えるファイルの量を見積もるのに使う。省略すると、増える量を表示しない。
    */
   governingSeriesOf?(featureId: FeatureId, at: TimePoint): GoverningAnchorSeries | null;
   /**
@@ -71,8 +72,8 @@ export interface AnchorIntervalEditDispatch {
   /** ［保存］。操作を順に当て、取り消しの 1 回分にする。どれか 1 つでも断られれば、全体を断る。 */
   dispatchPropertySave(steps: readonly PropertySaveStep[], handlers: IntervalCommitHandlers): void;
   /**
-   * 歴史の錨を消す前の確認の中身を、確定と同じ処理を試して求める。ボタンを押したときに
-   * 1 度だけ呼ぶ。`deletedStart` は消す歴史の錨の開始。
+   * 歴史の錨を削除する前の確認の内容を、確定と同じ処理を試して求める。ボタンを押したときに 1 度だけ
+   * 呼ぶ。`deletedStart` は削除する歴史の錨の開始年。
    */
   describeAnchorDelete?(intent: AnchorIntervalEditIntent, deletedStart: TimePoint): AnchorDeleteDescription;
   /**
@@ -85,9 +86,9 @@ export interface AnchorIntervalEditDispatch {
 }
 
 /**
- * 存続期間の編集の結果を受け取る。確認・長い計算・重なりの解決で待つことがあるので、
- * 戻り値や例外では返さない。取りやめたときと、待つ間に記録や年が変わったときは、どれも呼ばない。
- * 呼び手は入力を残す。
+ * 存続期間の編集の結果を受け取る。確認・長い計算・重なりの解決で待つことがあるので、戻り値や
+ * 例外では返さない。取りやめたときと、待つ間に記録や年が変わったときは、どれも呼ばない。呼び出し
+ * 元は入力を残す。
  */
 export type IntervalCommitHandlers = DraftFollowUp & {
   /** 断った。何も記録していない。`message` は理由の文。 */
@@ -104,8 +105,8 @@ export interface AnchorDeleteDescription {
   /** 削除で最上位になる下位領域の文。 */
   readonly promotedLines?: readonly string[];
   /**
-   * 確定で必ず断られるなら、その理由の文（`anchorDeleteRefusalMessage`）。確認を開かずに、
-   * この文を出す。ほかの理由は確定のときに出す。
+   * 確定で必ず断られるなら、その理由の文（`anchorDeleteRefusalMessage`）。確認を開かずに、この文を
+   * 表示する。ほかの理由は確定のときに表示する。
    */
   readonly refusal?: string;
 }
@@ -115,9 +116,9 @@ export const ANCHOR_INTERVAL_OP = {
   SetEnd: 'setEnd',
   Delete: 'delete',
   /**
-   * 「この年で終了する」。その年に効いている歴史の錨の終わりを、その年にする。記録は
-   * `SetEnd` と同じで、違うのは、その歴史の錨の開始ちょうどの年だけ（`endHereAt`）。
-   * 確認と確定後の文が違うので、別の操作にする。
+   * 「この年で終了する」。その年に効いている歴史の錨の終了年を、その年にする。記録は`SetEnd` と
+   * 同じで、違うのは、その歴史の錨の開始年ちょうどの年だけ（`endHereAt`）。確認と確定後の文が
+   * 違うので、別の操作にする。
    */
   EndHere: 'endHere',
 } as const;
@@ -195,9 +196,9 @@ export type IntervalRejectReason =
   | RejectReason
   | { readonly code: 'noChange' | 'endHereNoSurvivingPeriod' }
   /**
-   * 歴史の錨を消しても、記録が元と同じになる。末端地物が下位領域を得た年の歴史の錨は、消しても、
-   * 集約地物として同じ年にまた作られる。空の取り消しを作らないように断る。`at` は消そうとした
-   * 歴史の錨の開始。
+   * 歴史の錨を削除しても、記録が元と同じになる。末端地物が下位領域を得た年の歴史の錨は、
+   * 削除しても、集約地物として同じ年に再び作られる。空の取り消しを作らないように断る。`at` は
+   * 削除しようとした歴史の錨の開始年。
    */
   | { readonly code: 'deleteChangesNothing'; readonly at: TimePoint }
   /** 開始の入力は変わったが、後始末をすると記録が元と同じになる。 */
@@ -211,13 +212,13 @@ export type IntervalRejectReason =
   | { readonly code: 'absentAtSaveTime'; readonly at: TimePoint }
   /** 名前などを書く歴史の錨と、存続期間を直す歴史の錨（`anchorStart` に始まる）が別。 */
   | { readonly code: 'intervalOfOtherAnchor'; readonly savedAt: TimePoint; readonly anchorStart: TimePoint }
-  /** 開始を、名前などを書く年より新しい年へ動かす。その年には 1 つ古い歴史の錨が効くようになる。 */
+  /** 開始年を、名前などを書く年より新しい年へ移動する。その年には 1 つ古い歴史の錨が効くようになる。 */
   | { readonly code: 'startPassesSaveTime'; readonly at: TimePoint };
 
 /**
- * 右サイドバーの保存 1 つ分（地物・時点・新しい値）。時点は、いつも見ている歴上点。
- * 同じ時点に歴史の錨があれば上書きし、無ければ、その時点に始まる歴史の錨を作る。どちらになるかは
- * `EditPlan` が決め、押す前に見せる。
+ * 右サイドバーの保存 1 回分（地物・時点・新しい値）。時点は、常に表示中の歴上点。同じ時点に
+ * 歴史の錨があれば上書きし、無ければ、その時点に始まる歴史の錨を作る。どちらになるかは`EditPlan` が
+ * 決め、押す前に表示する。
  */
 export interface PropertyEditIntent {
   readonly featureId: FeatureId;
@@ -240,7 +241,7 @@ export interface PropertyEditIntent {
 export interface PropertyEditValues extends PointAppearance {
   readonly name: string;
   /**
-   * 種別（「州」「都市」など、利用者が付ける文字）。点・線・面の区別とは別で、形にも階層にも
+   * 種別（「州」「都市」など、利用者が付ける文字列）。点・線・面の区別とは別で、形にも階層にも
    * 影響しない。空文字は、付いていないという意味。
    */
   readonly kindLabel: string;

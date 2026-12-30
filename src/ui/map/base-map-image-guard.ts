@@ -21,9 +21,8 @@ export const BASE_MAP_IMAGE_REJECTION = {
   /** 宣言された寸法が範囲外である（ドメインの軸ごとの上限または総ピクセル数の上限を超過）。 */
   BadDimensions: 'badDimensions',
   /**
-   * ヘッダーは正しいがデコードできない（途中で切れた画像など）。
-   * {@link checkBaseMapImageBytes} は返さず、差し替えのときのデコードの確認が返す
-   * （`file-ops/basemap-replace`）。
+   * ヘッダーは正しいがデコードできない（途中で切れた画像など）。{@link checkBaseMapImageBytes}
+   * はこの値を返さず、差し替え時のデコード確認で返す（`file-ops/basemap-replace`）。
    */
   Undecodable: 'undecodable',
   /** ファイルを読めなかった。{@link checkBaseMapImageBytes} は返さない。 */
@@ -132,7 +131,7 @@ function checkedDimensions(
 }
 
 /**
- * デコードする前に確かめる（段階はファイルの先頭）。同期で走るので、呼び出し側は画像ごとに 1
+ * デコードする前に確認する（段階はファイルの先頭）。同期で実行されるため、呼び出し側は画像ごとに 1
  * 回だけ呼ぶ。
  */
 export function checkBaseMapImageBytes(bytes: Uint8Array): BaseMapImageCheck {

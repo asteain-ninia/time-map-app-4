@@ -136,9 +136,9 @@ function ringOnlyGainedMidEdgeVertices(ring: Ring, after: readonly VertexId[], b
 }
 
 /**
- * 期間の外の記録が変わっていないか。錨が分かれただけなら、変わったとは数えない。削った角を、
- * 残す側の辺へ共有頂点として足すと、その辺を引く全部の錨に一直線上の頂点が増える。
- * それだけは許す。
+ * 期間の外の記録が変わっていないか。歴史の錨が分かれただけなら、変わったとは数えない。削った角を、
+ * 残す側の辺へ共有頂点として足すと、その辺を引く全部の歴史の錨に一直線上の頂点が増える。それだけは
+ * 許す。
  */
 function sameRecordsAt(a: DomainProject, b: DomainProject, time: TimePoint, calendar: Calendar): boolean {
   const before = effectiveStateAt(a, time, calendar);

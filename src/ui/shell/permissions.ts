@@ -1,5 +1,5 @@
-// 閲覧モードで編集を止める判定。ボタン・メニュー・ショートカット・右クリックは、すべてここの
-// `canEdit` を使う。部品ごとに判定を書くと、止め漏れが出る。
+// 閲覧モードで編集を制限する判定。ボタン・メニュー・ショートカット・右クリックは、すべてここの
+// `canEdit` を使う。部品ごとに判定を書くと、制限の漏れが生じる。
 
 import { EDIT_MODE, type EditMode } from '../state/session';
 import { COMMAND_ID, type CommandId } from './commands';
@@ -44,8 +44,8 @@ export function resolveCommandEnabled(id: CommandId, input: EnabledInput): boole
 }
 
 /**
- * 断る理由が、閲覧モードだからか。ほかの理由と重なるときは、こちらを先に出す。編集ロックを
- * 解除すれば状況が変わるため。
+ * 操作を断る理由が閲覧モードによるものか。ほかの理由と重なるときは、こちらを先に表示する。編集
+ * ロックを解除すれば状況が変わるため。
  */
 export function isViewOnlyRefusal(id: CommandId, mode: EditMode): boolean {
   return isEditingCommand(id) && !canEdit(mode);

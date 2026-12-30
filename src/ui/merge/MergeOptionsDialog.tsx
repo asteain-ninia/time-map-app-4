@@ -81,12 +81,12 @@ export interface MergeOptionsDialogProps {
   /** 選んだ上位領域が、より新しい年に存在しなくなるときの予告。無ければ null。 */
   readonly parentAbsenceNotice?: (parentId: FeatureId) => string | null;
   /**
-   * 下位領域を全て失って消える上位領域と、また現れる年の予告。引数は、結果地物を下位領域に得る
-   * 既にある地物（`mergeGainingParentId`）。
+   * 下位領域を全て失って消える上位領域と、再び現れる年の予告。引数は、結果地物を下位領域として得る
+   * 既存の地物（`mergeGainingParentId`）。
    */
   readonly emptiedNotice?: (gainingParentId: FeatureId | undefined) => readonly string[];
   /**
-   * 結果地物を得る既にある地物が末端地物なら、確定が作り替える直轄領の見込み。作り替えないなら
+   * 結果地物を得る既存の地物が末端地物なら、確定時に作り替える直轄領の見込み。作り替えないなら
    * null。
    */
   readonly directDomainPreview?: (gainingParentId: FeatureId) => DirectDomainPreview | null;
@@ -113,8 +113,8 @@ export interface MergeOptionsDialogProps {
 }
 
 /**
- * ダイアログを開いたときの選択。持ち越した選択が、いまの候補に無い地物を指していたら、
- * 初めの値に戻す。
+ * ダイアログを開いたときの選択。持ち越した選択が、いまの候補に無い地物を指していたら、初期値に
+ * 戻す。
  */
 function initialChoicesOf(
   carried: MergeCarriedChoice | null,
@@ -228,7 +228,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
       : null;
 
   // 上位領域をたどる計算なので、結果地物を得る地物が変わったときだけやり直す。新しい上位領域の
-  // 名前を打つたびには行わない。
+  // 名前を入力するたびには行わない。
   const gainingParentId = mergeGainingParentId(parentDecision);
   const emptiedNotice = props.emptiedNotice;
   const emptiedLines = useMemo<readonly string[]>(

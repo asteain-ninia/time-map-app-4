@@ -55,8 +55,8 @@ export interface RepairRow {
 }
 
 /**
- * 行を作るときに見る、読み込んだプロジェクト。画面と、直す処理は、同じ `context` で行を
- * 作ること。違うと、既定の直し方が食い違う。
+ * 行を作るときに参照する、読み込んだプロジェクト。画面と修復処理は、同じ `context` で行を作ること。
+ * 違うと、既定の直し方が食い違う。
  */
 export interface RepairRowContext {
   readonly project: DomainProject;
@@ -418,8 +418,8 @@ export function stillDetected(inc: Inconsistency, detected: readonly Inconsisten
   return detected.some((r) => {
     if (inc.kind !== r.kind) return false;
     switch (inc.kind) {
-      // 欠けた頂点の並びや、最初の違反の説明が変わっても、同じ対象の問題が残っていれば当てる。
-      // 元の問題が無くなり、別の問題だけがあるなら、もう一度聞く。
+      // 欠けた頂点の並びや、最初の違反の説明が変わっても、同じ対象の問題が残っていれば当てる。元の
+      // 問題が無くなり、別の問題だけがあるなら、もう一度確認する。
       case INCONSISTENCY.MissingVertexReference:
         if (inc.missingVertexIds === undefined || r.missingVertexIds === undefined) return sameIssueAnyYear(inc, r);
         return inc.featureIds.length === 1 && r.featureIds.length === 1

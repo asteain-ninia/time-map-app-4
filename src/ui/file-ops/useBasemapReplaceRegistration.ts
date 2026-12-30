@@ -36,8 +36,8 @@ export function useBasemapReplaceRegistration(
           pickImage: () => api.openImage(),
           getBaseMap: () => store.getState().domain.baseMap,
           applyReplacement: ({ source, meta, bytes }) =>
-            // 選んだ画像は、置くだけ。設定の［保存］で確定し、［キャンセル］で捨てる。確定した後の
-            // 保存用・表示用の画像は、`FileOpsController` の購読が合わせる。
+            // 選んだ画像は、置くだけ。設定の［保存］で確定し、［キャンセル］で破棄する。確定後の
+            // 保存用・表示用の画像は、`FileOpsController` の購読処理で合わせる。
             staging.stage({ source, meta, bytes }, ticket),
           // 断った理由を知らせる。
           notify: (message: string) => {

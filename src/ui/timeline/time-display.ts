@@ -1,5 +1,5 @@
 // 時間軸の表示に使う計算。暦の計算（月の日数・うるう年など）はここに書かず、`domain/time` の関数を
-// 使う。純粋。
+// 使う。純粋関数。
 
 import type { Calendar } from '../../domain/time/calendar';
 import {

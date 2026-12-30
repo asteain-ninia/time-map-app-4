@@ -40,8 +40,8 @@ export function buildApi(): TimeMapApi {
     loadDropped: (droppedPath: string): Promise<LoadResponse> =>
       ipcRenderer.invoke(IPC_CHANNEL.LoadDropped, droppedPath) as Promise<LoadResponse>,
     pathForDroppedFile: (file: File): string => webUtils.getPathForFile(file),
-    // 読み込みを終えた画面が、印を送り返す。読めただけでは保存先を変えない。変えると、修復をやめた
-    // ファイルを次の Ctrl+S が上書きする。
+    // 読み込みを終えた画面からトークンを送り返す。読めただけでは保存先を変えない。変えると、
+    // 修復をやめたファイルが次の Ctrl+S で上書きされる。
     commitLoadedPath: (token: string): Promise<boolean> =>
       ipcRenderer.invoke(IPC_CHANNEL.CommitLoadedPath, token) as Promise<boolean>,
     // 背景地図の画像を選ばせて読む。画面が受け取るのは、バイト列か、だめだった理由だけ。

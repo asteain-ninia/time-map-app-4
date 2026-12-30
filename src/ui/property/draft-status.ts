@@ -12,13 +12,13 @@ export interface SettingsDraftProbe {
   readonly featureId: FeatureId;
   readonly revision: object;
   /**
-   * 記録と時点がこうなると、入力が失われるか（編集対象の地物・歴史の錨・年が替わるか）。
+   * 記録と時点がこの状態になると、入力が失われるか（編集対象の地物・歴史の錨・年が替わるか）。
    * 確定値が変わるだけなら、入力した項目は残る。
    */
   readonly wouldLose: (feature: Feature | null, series: AnchorSeries | null, time: TimePoint) => boolean;
   /**
-   * 捨てると答えた入力を捨てる。記録が成功した直後に、同じ操作の中で呼ぶ。先に描き直されると、
-   * 移った先の年でもう一度確認が出る。
+   * 捨てると答えた入力を捨てる。記録が成功した直後に、同じ操作の中で呼ぶ。先に再描画されると、
+   * 移動先の年でもう一度確認が表示される。
    */
   readonly discard: () => void;
 }

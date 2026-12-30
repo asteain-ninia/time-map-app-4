@@ -26,8 +26,8 @@ import { MERGE_OPTIONS_STRINGS, MERGE_OPTIONS_TEXT } from './strings';
 /** 結合のダイアログが、結合した年より新しい年について言うこと（何も無ければ行は空）。 */
 export interface MergeLaterNotice {
   /**
-   * より新しい年に合わせた形を作れないので結合できない、という断り。できるなら無い。あれば、
-   * 行は空。
+   * より新しい年に合わせた形を作れないため結合できない理由。結合できる場合は無く、ある場合は行が
+   * 空になる。
    */
   readonly refusal?: string;
   /** 結果地物が引き継ぐ変化（同じ時点は 1 行）。 */

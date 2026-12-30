@@ -1,5 +1,5 @@
-// 歴史の錨が無くなる前の確認に出す、利用者が書いた変化の文。「この年で終了する」と、
-// 歴史の錨の削除が使う。
+// 歴史の錨がなくなる前の確認に表示する、利用者が入力した変更内容の文。「この年で終了する」と、
+// 歴史の錨の削除で使う。
 
 import { copiesFormerChildren } from '../../domain/affiliation/aggregate-leaf-period';
 import type { AnchorEntry } from '../../domain/anchor-series';

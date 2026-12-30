@@ -30,8 +30,8 @@ export interface SettingsStorePort {
   /** 今のアプリ全体設定。 */
   readonly appSettings: AppSettings;
   /**
-   * プロジェクトを読み込むたびに変わる番号。変わったら、入力を今の {@link projectSettings} で
-   * 作り直す。残すと、［保存］が前のプロジェクトの値を新しいほうへ入れる。
+   * プロジェクトを読み込むたびに変わる番号。変わったら、入力を今の {@link projectSettings} で作り
+   * 直す。そのまま残すと、［保存］したときに前のプロジェクトの値が新しいプロジェクトへ反映される。
    */
   readonly projectLoadNonce: number;
   /** プロジェクト設定を 1 つ書く。 */
@@ -42,8 +42,9 @@ export interface SettingsStorePort {
    */
   setProjectTimelineRangeYears(minYear: number, maxYear: number): void;
   /**
-   * 読み込み中なら真を返し、状態行に理由を出す。確定の前に確かめる。読み込み中の書き込みは黙って
-   * 捨てられるので、確かめないと、保存できていないのに画面が閉じる。無ければ断らない。
+   * 読み込み中なら真を返し、ステータスバーに理由を表示する。確定の前に確認する。読み込み中の書き
+   * 込みは通知なく破棄されるため、確認しないと、保存できていないのに画面が閉じる。未指定なら
+   * 拒否しない。
    */
   refuseEditDuringLoad?(): boolean;
   /**
@@ -60,14 +61,14 @@ export interface SettingsStorePort {
   prepareProjectSettingsChange?(next: ProjectSettings): PreparedProjectSettingsChange | null;
   /**
    * 選んだ背景地図の画像があるか。あれば、設定が変わっていなくても
-   * {@link commitProjectSettingsChange} を呼び、差し替えを同じ 1 回に入れる。
+   * {@link commitProjectSettingsChange} を呼び、差し替えを同じ変更にまとめる。
    */
   hasStagedBaseMap?(): boolean;
   /** 置いてある背景地図の画像を捨てる（［キャンセル］・閉じるとき）。 */
   discardStagedBaseMap?(): void;
   /**
-   * プロジェクトが替わり、入力中のプロジェクト設定を捨てたことを伝える（状態行に出す）。
-   * 無ければ呼ばない。
+   * プロジェクトが替わり、入力中のプロジェクト設定を破棄したことを伝える（ステータスバーに
+   * 表示する）。未指定なら呼ばない。
    */
   reportProjectDraftDiscarded?(): void;
 }
@@ -166,8 +167,8 @@ export function useSettingsDialog(
 
   const setProjectField = useCallback(
     <K extends ProjectSettingKey>(key: K, value: ProjectSettings[K]) => {
-      // 断りの理由は、ここでは消さない。閲覧モードでも止めない。止めるのは confirm() で、
-      // テストもそれを確かめている。
+      // 拒否の理由は、ここでは消さない。閲覧モードでも止めない。止めるのは confirm() で、
+      // テストでもそれを確かめている。
       setProjectDraft((d) => ({ ...d, [key]: value }));
     },
     [],
@@ -249,8 +250,8 @@ export function useSettingsDialog(
       };
     }
 
-    // 全部を 1 つのコマンドで確定する。1 つずつ書くと履歴に載らず、直後の Ctrl+Z が、その前の別の
-    // 編集を戻してしまう。
+    // すべてを 1 つのコマンドで確定する。1 つずつ更新すると履歴に載らず、直後の Ctrl+Z が、その前の
+    // 別の編集を取り消してしまう。
     const commitProjectSettingsChange = store.commitProjectSettingsChange;
     const stagedBaseMap = store.hasStagedBaseMap?.() === true;
     if (approval !== undefined) {
@@ -281,8 +282,8 @@ export function useSettingsDialog(
     for (const key of changedApp) {
       writeApp(store, appV.value, key);
     }
-    // 確定した入力は、プロジェクトが替わっても「捨てた」に数えない。検査で整えた値ではなく、
-    // 入力そのものを覚える。整えた値と比べると、整えただけの欄を変えたとみなす。
+    // 確定した入力は、プロジェクトが替わっても「破棄した」に数えない。検証で整えた値ではなく、
+    // 入力そのものを保持する。整えた値と比べると、整えただけの欄まで変更したとみなしてしまう。
     seedRef.current = { ...seedRef.current, settings: projectDraft, app: appDraft };
 
     setErrors([]);
@@ -308,7 +309,7 @@ export function useSettingsDialog(
     store.discardStagedBaseMap?.();
   }, [store]);
 
-  // 作ったときか、最後に確定したときの値と比べる。確定の後も画面が開いていること（世代の
+  // 作成したときか、最後に確定したときの値と比べる。確定の後も画面が開いていること（世代の
   // 確認待ち）があるため。
   const hasDraft =
     changedProjectKeys(seedRef.current.settings, projectDraft).length > 0 ||

@@ -102,7 +102,7 @@ export interface FileCommandPorts {
   readonly autoSave: () => Promise<SaveOutcome>;
   /**
    * まだ終わっていない保存があるか（書いているものと、待っているもの）。その間は、比べる中身が
-   * 古いので、「変更はありません」と言って省かない。
+   * 古いので、「変更はありません」と判定して省略しない。
    */
   readonly savePending: () => boolean;
   /** 開くファイルを選ばせて読み込む。 */

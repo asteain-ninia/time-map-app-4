@@ -1,4 +1,5 @@
-// 記録の予告は、確定を試した前後の差から作る。その年に見える地物から歴史の錨の数を推測しない。
+// 記録のプレビューは、確定を試行した前後の差分から作る。その年に見える地物から歴史の錨の数を
+// 推測しない。
 import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
@@ -17,8 +18,8 @@ import type { ReparentPreviewTrial } from './useReparentTool';
 import { actualLook, classify, collectDeltas, formatChanges, type DisplayLook, type DisplayLookOf } from './record-deltas';
 
 /**
- * 確定を試し、色の塗り直しまで済ませた記録の違いを求める。返す関数は、違いの中の仮の名前を、
- * 入力した名前に替えるだけで、確定を試し直さない。
+ * 確定を試行し、色の塗り直しまで済ませた記録の差分を求める。返す関数は、差分の中の仮の名前を
+ * 入力した名前に置き換えるだけで、確定を再試行しない。
  */
 export function affiliationRecordPresentation(
   before:DomainProject,trial:ReparentPreviewTrial<DomainProject>,calendar:Calendar,

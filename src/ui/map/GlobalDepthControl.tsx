@@ -25,7 +25,7 @@ export interface GlobalDepthControlProps {
   readonly activeFeatureLabel: string | null;
   /**
    * 選択した地物が存在しない歴上点を見ているときの、その歴上点。名前の代わりに「存在しない」と
-   * 出す。
+   * 表示する。
    */
   readonly activeFeatureAbsentAt?: TimePoint | null;
   /** ストア上で個別フォーカスが現在有効かどうか（`originId !== null`）。 */
@@ -66,7 +66,7 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
     if (next !== globalDepth) onGlobalDepth(next);
   };
 
-  // 条件を満たさないときも、消さずに無効にする。選択のたびに並びと幅が変わると、押す所が動く。
+  // 条件を満たさないときも、消さずに無効にする。選択のたびに並びと幅が変わると、押す位置がずれる。
   const canApplyFocus = activeFeatureLabel !== null;
 
   return (

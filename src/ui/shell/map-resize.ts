@@ -9,7 +9,7 @@ export interface ThrottleClock {
 /** 間引いた関数。`intervalMs` に 1 回まで呼び、続けて来た最後の呼び出しは必ず届ける。 */
 export interface Throttled<A extends unknown[]> {
   (...args: A): void;
-  /** 待っている最後の呼び出しを、実行せずに捨てる。カーソルが地図を出た後に古い座標が出るのを防ぐ。 */
+  /** 待機中の最後の呼び出しを、実行せずに破棄する。カーソルが地図から出た後に古い座標が表示されるのを防ぐ。 */
   cancel: () => void;
 }
 
