@@ -3,12 +3,13 @@
 // shape (single source), per-type label visibility, constant on-screen size, view
 // clipping + LOD, and purity. No Canvas — we inspect the中間表現 (教訓 5.41).
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 
 import type { Camera, Viewport } from './camera';
 import { DEFAULT_EDIT_HANDLE_STYLE } from './edit-handles-layer';
+import { measureFixedLabel } from './label-extent';
 import {
   type BuildOptions,
   type EvaluatedArea,
@@ -272,6 +273,35 @@ describe('B595: 面・線・点の名前は、同じ文字の色と縁取りで�
   };
   const labelOf = (f: EvaluatedFeature): LabelPrimitive => labels(buildFeaturePrimitives([f], opts()))[0]!;
 
+  it('点・線・面とも 240px まで 1 行、超えたら語の切れ目で 2 行にする（B949）', () => {
+    for (const f of [point, line, area]) {
+      expect(labelOf({ ...f, label: '山'.repeat(20) }).wrapped).toBeUndefined();
+      const first = '山'.repeat(13);
+      const last = 'アルドニア王国連邦';
+      expect(labelOf({ ...f, label: first + last }).wrapped?.lines).toEqual([first, last]);
+    }
+  });
+
+  it('区切りのない英数字や結合文字も見た目の 1 字を保って分ける（B949）', () => {
+    for (const glyph of ['A', '葛\u{E0100}', '👩‍🚀']) {
+      const half = glyph.repeat(40);
+      expect(labelOf({ ...point, label: half + half }).wrapped?.lines).toEqual([half, half]);
+    }
+  });
+
+  it('画面外の点は測らずに、2 行の高さと 1 行の幅の上限で除く（B949）', () => {
+    const measureLabel = vi.fn(measureFixedLabel);
+    const at = (lon: number, lat: number): number =>
+      selectVisibleFeatures([{ ...point, at: { lon, lat }, label: '山'.repeat(22) }], CAM, VP, DEFAULT_SCREEN_SIZES).length;
+    // 余白を含めて左端は -46.4、上端は 36.4。幅の上限は 240px。
+    expect(at(-73, 0)).toBe(0);
+    expect(at(-59, 0)).toBe(1);
+    expect(at(0, 37.5)).toBe(1);
+    expect(at(0, 39)).toBe(0);
+    buildFeaturePrimitives([{ ...point, at: { lon: -73, lat: 0 }, label: '山'.repeat(22) }], opts({ measureLabel }));
+    expect(measureLabel).not.toHaveBeenCalled();
+  });
+
   it('文字の色と縁取りは 3 種類とも同じで、選択しても変わらない', () => {
     const base = labelOf(area);
     expect(base.halo).toBeDefined();
@@ -334,6 +364,72 @@ describe('B327: 選んだ地物の名前と重なる上位領域・下位領域�
   const names = (fs: EvaluatedFeature[], over: Partial<BuildOptions> = {}): string[] =>
     labels(buildFeaturePrimitives(fs, opts(over))).map((l) => l.text);
   const state = area('州', { selected: true, selectionRole: SELECTION_ROLE.Selected });
+
+  it('2 行の名前は左右の重なりが狭くなり、上下の重なりが広がる（B949）', () => {
+    const label = '山'.repeat(22);
+    const at = (lon: number, lat: number): string[] =>
+      names([area('国', { label, shape: [[squareRing(lon, lat, 10)]], selectionRole: SELECTION_ROLE.Ancestor }), state]);
+    expect(at(9, 0)).toEqual([label, '州']);
+    expect(at(360, 1.6)).toEqual(['州']);
+    expect(at(0, 2.5)).toEqual([label, '州']);
+  });
+
+  it('2 行の名前の短い行の横に離れて並ぶ名前は、重なりに数えない（B949）', () => {
+    // 1 行目は「山」18 字、2 行目は「カナダ」。州は国の中心から右へ 7 度・下へ 1.6 度（70px・16px）。
+    const label = `${'山'.repeat(18)}カナダ`;
+    const at = (lon: number, lat: number): string[] =>
+      names([area('国', { label, shape: [[squareRing(-lon, -lat, 10)]], selectionRole: SELECTION_ROLE.Ancestor }), state]);
+    expect(at(7, -1.6)).toEqual([label, '州']);
+    expect(at(1, -1.6)).toEqual(['州']);
+    expect(at(7, 1.6)).toEqual(['州']);
+  });
+
+  it('2 行に分けた上位領域の名前は、選んでいない下位領域の名前とも重ねない（B949）', () => {
+    const label = '山'.repeat(22);
+    const at = (lat: number): string[] => names([
+      area('国', { label, shape: [[squareRing(0, 30, 10)]], selectionRole: SELECTION_ROLE.Ancestor }),
+      area('乙', { shape: [[squareRing(0, 30 + lat, 10)]] }), state,
+    ], { camera: { centerLon: 0, centerLat: 15, zoom: 10 } });
+    expect(at(-1.3)).toEqual(['乙', '州']);
+    expect(at(-2.5)).toEqual([label, '乙', '州']);
+  });
+
+  it('上位領域の名前は、2 行に分けた、選んでいない下位領域の名前とも重ねない（B949）', () => {
+    // 1 行なら 14px 離れるが、2 行の近いほうの行とは 6.8px しか離れない。
+    const label = '山'.repeat(22);
+    const at = (lat: number): string[] => names([
+      area('国', { shape: [[squareRing(0, 30, 10)]], selectionRole: SELECTION_ROLE.Ancestor }),
+      area('乙', { label, shape: [[squareRing(0, 30 + lat, 10)]] }), state,
+    ], { camera: { centerLon: 0, centerLat: 15, zoom: 10 } });
+    expect(at(1.4)).toEqual([label, '州']);
+    expect(at(2.5)).toEqual(['国', label, '州']);
+  });
+
+  it('2 行に分けた上位領域の名前は、点と線の名前とは比べない（B949）', () => {
+    const label = '山'.repeat(22);
+    const nation = area('国', { label, selectionRole: SELECTION_ROLE.Ancestor });
+    const selected = area('州', { shape: [[squareRing(25, 20, 10)]], selected: true, selectionRole: SELECTION_ROLE.Selected });
+    const point: EvaluatedFeature = { kind: 'point', id: 'p', at: { lon: 7, lat: 0 }, style: STYLE, label: 'WWWWWW', selected: false };
+    const line: EvaluatedFeature = {
+      kind: 'line', id: 'l', points: [{ lon: -10, lat: 0 }, { lon: 7, lat: 0 }, { lon: 24, lat: 0 }], style: STYLE, label: '塩の道', selected: false,
+    };
+    for (const other of [point, line]) {
+      expect(names([nation, selected, other])).toEqual([label, '州', other.label]);
+    }
+    expect(names([nation, selected, area('乙', { shape: [[squareRing(7, 0, 10)]] })])).toEqual(['州', '乙']);
+  });
+
+  it('1 行の名前も、描くフォントで測った幅で重なりを調べる（B949）', () => {
+    // 国は 6 字ずつの 2 行、州は 10 字の 1 行。中心は 11 度＝110px 離れている。
+    const nationName = '山'.repeat(22);
+    const stateName = 'W'.repeat(10);
+    const at = (wPx: number): string[] => names([
+      area('国', { label: nationName, shape: [[squareRing(11, 0, 10)]], selectionRole: SELECTION_ROLE.Ancestor }),
+      { ...state, label: stateName },
+    ], { measureLabel: (text, fontPx) => measureFixedLabel(text, fontPx, (s: string) => [...s].reduce((w, c) => w + (c === 'W' ? wPx : 12), 0)) });
+    expect(at(11)).toEqual([stateName]);
+    expect(at(8)).toEqual([nationName, stateName]);
+  });
 
   it('同じ位置に重なる上位領域の名前は消え、選んだ地物の名前が残る（描く順によらない）', () => {
     const nation = area('国', { selectionRole: SELECTION_ROLE.Ancestor });

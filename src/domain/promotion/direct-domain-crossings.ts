@@ -36,7 +36,8 @@
 import type { TimeInterval } from '../affiliation/series-intervals';
 import { effectiveEnd } from '../anchor-series';
 import { wayOfShortRingEdge, type EdgeWay } from '../editing/edge-way';
-import { insertVertexIntoAreaEdge, runsAlongEdge, type StoredFace } from '../editing/shared-edge-insert';
+import { insertExactAreaVertex, insertVertexIntoAreaEdge, runsAlongEdge, type StoredFace } from '../editing/shared-edge-insert';
+import { isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
 import { breaksRingHierarchy } from '../editing/edge-insert-guards';
 import { roleInRing } from '../editing/shape-neutral-vertex';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
@@ -181,6 +182,7 @@ function ringCarriesCrossing(ring: Ring, store: VertexStore, crossings: readonly
 
 /** 辺の途中に交点が乗っている所 1 つ。 */
 interface Crossing {
+  readonly exactOnly?: boolean;
   readonly vertex: Vertex;
   readonly owner: FeatureId;
   readonly start: VertexId;
@@ -207,15 +209,10 @@ function shareAt(
     if (found === undefined) return histories;
     tried.add(crossingKey(found.vertex.id, found.owner));
     const mint = lazyMint({ ...project, histories });
-    const next = insertVertexIntoAreaEdge(
-      histories,
-      { startVertexId: found.start, endVertexId: found.end, way: found.way },
-      found.vertex,
-      t,
-      calendar,
-      project.snapMarks,
-      () => asVertexId(mint('v')),
-    );
+    const edge = { startVertexId: found.start, endVertexId: found.end, way: found.way };
+    const next = found.exactOnly === true
+      ? insertExactAreaVertex(histories, edge, found.vertex, t, calendar, project.snapMarks)
+      : insertVertexIntoAreaEdge(histories, edge, found.vertex, t, calendar, project.snapMarks, () => asVertexId(mint('v')));
     if (next.every((h, i) => h === histories[i])) continue;
     if (breaksRingHierarchy(histories, next, calendar)) continue;
     histories = next;
@@ -296,8 +293,8 @@ function findCrossing(
 
 /**
  * 直轄領 `directDomainId` と、同じ上位領域の下位領域の境の途中に乗る、前からある角を共有頂点にする（B729）。
- * - 上位領域の元の角が下位領域の辺の途中に乗り、そこから直轄領の境が下位領域の辺に沿うとき、その角を下位領域に入れる。
- *   1 点で触れるだけの角は入れない（境が無いので、動かしても隙間も重なりもできない。B198 の (ウ) と同じ）。
+ * - 上位領域の元の角が下位領域の辺の途中に乗るとき、その角を下位領域に入れる。
+ *   1 点で触れるだけの角は、どの年の辺も曲げずに共有できるものに限る。
  *   直轄領の辺がまっすぐ通る頂点のうち、その下位領域と重なる兄弟も引くものも入れない（重なりの解決が兄弟を削ると、
  *   直轄領から落とす。`direct-domain-released.ts`）。直轄領が折れる角は、解決の後も直轄領に残るので入れる。
  * - 下位領域の角が直轄領の辺の途中に乗るとき、その角を直轄領に入れる。下位領域を引いた土地から直轄領を組み立てる年には
@@ -411,8 +408,8 @@ function cornerOnBorder(face: StoredFace, child: StoredFace, tried: ReadonlySet<
   return cornerOnEdgesOf(face, child, true, tried) ?? cornerOnEdgesOf(child, face, false, tried);
 }
 
-/** `from` の角のうち、`onto` が引かず、`onto` の辺の途中に乗るもの。`along` なら、`from` の境がその辺に沿うものだけ。 */
-function cornerOnEdgesOf(from: StoredFace, onto: StoredFace, along: boolean, tried: ReadonlySet<string>): Crossing | undefined {
+/** `from` の角のうち、`onto` が引かず、`onto` の辺の途中に乗るもの。直轄領から渡す角は接し方を調べる。 */
+function cornerOnEdgesOf(from: StoredFace, onto: StoredFace, fromDomain: boolean, tried: ReadonlySet<string>): Crossing | undefined {
   const cited = new Set(onto.feature.shape.rings.flatMap((ring) => ring.vertexIds));
   for (const ring of onto.feature.shape.rings) {
     const ids = ring.vertexIds;
@@ -433,11 +430,14 @@ function cornerOnEdgesOf(from: StoredFace, onto: StoredFace, along: boolean, tri
         if (i < 0) continue;
         const [start, end] = [ids[i]!, ids[(i + 1) % ids.length]!];
         const way = wayOfShortRingEdge(ring, i, onto.store);
-        if (along) {
+        if (fromDomain) {
           const neighbours = [vertexIds[(k + vertexIds.length - 1) % vertexIds.length]!, vertexIds[(k + 1) % vertexIds.length]!]
             .flatMap((n) => getVertex(from.store, n) ?? []);
           const edge = { start: getVertex(onto.store, start)!, end: getVertex(onto.store, end)!, way };
-          if (!runsAlongEdge(vertex, neighbours, edge)) continue;
+          if (!runsAlongEdge(vertex, neighbours, edge)) {
+            if (!isStrictEdgeSubdivision(edge.start.coordinate, edge.end.coordinate, [vertex.coordinate])) continue;
+            return { vertex, owner: onto.feature.id, start, end, way, exactOnly: true };
+          }
         }
         return { vertex, owner: onto.feature.id, start, end, way };
       }

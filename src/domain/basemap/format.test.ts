@@ -85,6 +85,19 @@ describe('correctability + corrected dimensions', () => {
     expect(isCorrectable({ widthPx: 1000, heightPx: 5000, source: '' })).toBe(false);
   });
 
+  it.each([[10000,10000],[20000,5000],[8193,8193]])('第247 G2: 補正後の総画素数が上限を超える %i×%i は補正不可',(w,h)=>{
+    const validation=validateImageDescriptor(desc(w,h));
+    expect(validation.ok).toBe(true);
+    if(!validation.ok) return;
+    expect(isCorrectable(validation.descriptor)).toBe(false);
+    expect(decideBasemapReplacement(validation).outcome).toBe(BASEMAP_OUTCOME.FallbackToPreset);
+  });
+
+  it('第247 G2: 8192×8192 は補正後が上限ちょうどなので補正可能',()=>{
+    expect(isCorrectable(desc(8192,8192))).toBe(true);
+    expect(correctedDimensions(desc(8192,8192))).toEqual({widthPx:16384,heightPx:8192});
+  });
+
   it('too-wide corrects by growing height to halve aspect', () => {
     expect(correctedDimensions({ widthPx: 3000, heightPx: 1000, source: '' })).toEqual({
       widthPx: 3000,

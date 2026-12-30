@@ -42,7 +42,13 @@ import {
 } from '../domain/world-ring/world-ring';
 
 import type { Camera, Viewport } from './camera';
-import { centeredLabelsOverlap, labelWidthBoundPx } from './label-extent';
+import {
+  centeredLabelsOverlap,
+  labelWidthBoundPx,
+  measureFixedLabel,
+  wrappedHeightBoundPx,
+  type MeasureLabel,
+} from './label-extent';
 import type {
   DrawPrimitive,
   LabelPrimitive,
@@ -54,7 +60,7 @@ import type {
   WorldShapeOutline,
 } from './map-renderer';
 import { nameColors } from './name-color';
-import { cappedName, placedNamesOverlap, type PlacedName } from './name-placement';
+import { cappedName, namePlacementBounds, placedNamesOverlap, type PlacedName } from './name-placement';
 import { visibleLengthPx, visibleRingAreaPx, type WorldRect } from './visible-extent';
 import type { WorldPoint } from './vtransform';
 import { MAX_WRAP_REPLICAS, screenToWorld, toWorldPoint } from './vtransform';
@@ -575,6 +581,8 @@ export function ringCentroid(ring: GeoRing): WorldPoint {
 
 /** {@link buildFeaturePrimitives} に渡す、フレームごとの共通入力をまとめたオプション。 */
 export interface BuildOptions {
+  /** 一定の大きさで書く名前を、描くときと同じフォントで測る。省くと字幅から見積もる。 */
+  readonly measureLabel?: MeasureLabel | undefined;
   readonly camera: Camera;
   readonly viewport: Viewport;
   readonly sizes: ScreenSizes;
@@ -639,6 +647,12 @@ function pointLabelOffsetPx(sizes: ScreenSizes): number {
   return sizes.pointRadiusPx + POINT_LABEL_GAP_PX;
 }
 
+function fixedName(text: string, opts: BuildOptions): Omit<LabelPrimitive, 'kind' | 'at'> {
+  const fontPx = opts.sizes.labelFontPx;
+  const { wrapped } = (opts.measureLabel ?? measureFixedLabel)(text, fontPx);
+  return { text, fontPx, fill: LABEL_FILL, halo: LABEL_HALO, ...(wrapped && { wrapped }) };
+}
+
 /**
  * 1 つの点情報の描画要素を作成する。印と条件付きのラベルを、ラベルが上になるよう印、
  * ラベルの順に並べる。ラベルは文字列が空でなく、かつ点情報のラベル表示のしきい値を満たす場合だけ
@@ -660,10 +674,7 @@ function buildPointPrimitives(
     out.push({
       kind: 'label',
       at: f.at,
-      text: f.label,
-      fontPx: opts.sizes.labelFontPx,
-      fill: LABEL_FILL,
-      halo: LABEL_HALO,
+      ...fixedName(f.label, opts),
       offsetPx: { x: pointLabelOffsetPx(opts.sizes), y: 0 },
       baseline: 'middle',
     } satisfies LabelPrimitive);
@@ -695,10 +706,7 @@ function buildLinePrimitives(f: EvaluatedLine, opts: BuildOptions): DrawPrimitiv
     out.push({
       kind: 'label',
       at: mid,
-      text: f.label,
-      fontPx: opts.sizes.labelFontPx,
-      fill: LABEL_FILL,
-      halo: LABEL_HALO,
+      ...fixedName(f.label, opts),
     } satisfies LabelPrimitive);
   }
   return out;
@@ -904,10 +912,7 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
         out.push({
           kind: 'label',
           at: world?.labelAt[i] ?? ringCentroid(territory),
-          text: f.label,
-          fontPx: opts.sizes.labelFontPx,
-          fill: LABEL_FILL,
-          halo: LABEL_HALO,
+          ...fixedName(f.label, opts),
           align: 'center',
           baseline: 'middle',
         } satisfies LabelPrimitive);
@@ -947,11 +952,12 @@ export function selectVisibleFeatures(
   viewport: Viewport,
   sizes: ScreenSizes,
   clip = true,
+  fitNames = false,
 ): readonly EvaluatedFeature[] {
   if (!clip) return features;
   const view = clipViewRect(camera, viewport, sizes);
   return features.filter(
-    (f) => featureIntersectsViewport(f, view) || nameReachesViewport(f, view, sizes, camera.zoom),
+    (f) => featureIntersectsViewport(f, view) || nameReachesViewport(f, view, sizes, camera.zoom, fitNames),
   );
 }
 
@@ -965,17 +971,35 @@ function nameReachesViewport(
   view: WorldRect,
   sizes: ScreenSizes,
   zoom: number,
+  fitNames: boolean,
 ): boolean {
   if (f.kind === 'line' || f.label === '' || !Number.isFinite(zoom) || zoom <= 0) return false;
   const body = f.kind === 'point' ? pointRect(f.at) : shapeRect(f.shape);
   if (body === undefined) return false;
+  // 画面の外の名前は数が多いので測らず、上限の寸法で比べる。
   const width = labelWidthBoundPx(f.label, sizes.labelFontPx);
+  const halfHeight = wrappedHeightBoundPx(f.label, sizes.labelFontPx) / (2 * zoom);
   const left = f.kind === 'area' ? width / 2 : 0;
   const right = f.kind === 'area' ? width / 2 : width + pointLabelOffsetPx(sizes);
-  return worldRectIntersectsViewWrapped(
-    { ...body, minLon: body.minLon - left / zoom, maxLon: body.maxLon + right / zoom },
+  if (worldRectIntersectsViewWrapped(
+    {
+      minLon: body.minLon - left / zoom,
+      maxLon: body.maxLon + right / zoom,
+      minLat: body.minLat - halfHeight,
+      maxLat: body.maxLat + halfHeight,
+    },
     view,
-  );
+  )) return true;
+  // 土地に合わせた名前は日付変更線をまたぐ島を同じ周に寄せて置く。本体の矩形からは
+  // 落ちる島の間も、名前の候補の範囲として残す。置き方自体はここでは計算しない。
+  if (!fitNames || f.kind !== 'area' || f.shape.length < 2) return false;
+  const bounds = namePlacementBounds(f.shape);
+  if (bounds === undefined) return false;
+  const margin = 2 * PLACED_NAME_MAX_FONT_PX / zoom;
+  return worldRectIntersectsViewWrapped({
+    minLon: bounds.minX - margin, maxLon: bounds.maxX + margin,
+    minLat: -bounds.maxY - margin, maxLat: -bounds.minY + margin,
+  }, view);
 }
 
 /**
@@ -1040,6 +1064,7 @@ export function buildFeaturePrimitivesWithVisible(
     opts.viewport,
     opts.sizes,
     clip,
+    opts.placeAreaName !== undefined,
   );
 
   // レイヤー契約の帯順（面情報 → 線情報 → 点情報、最後にすべてのラベル）で 1 つの出力配列に直接
@@ -1087,7 +1112,7 @@ export function buildFeaturePrimitivesWithVisible(
         assertNeverFeature(f);
     }
   }
-  for (const p of withoutCoveredNames(labels, rolesOfNames, opts.camera.zoom)) primitives.push(p);
+  for (const p of withoutCoveredNames(labels, rolesOfNames, opts.camera.zoom, opts.measureLabel ?? measureFixedLabel)) primitives.push(p);
 
   return {
     primitives,
@@ -1096,30 +1121,29 @@ export function buildFeaturePrimitivesWithVisible(
 }
 
 /**
- * 選んだ地物の名前と重なる、上位領域と下位領域の名前を取り除く。領土リングごとに見るので、重ならない飛び地の
- * 名前は残る。選んだ地物の名前が出ていないとき（小さすぎるなど）は、どちらも残す。
+ * 重なる名前を取り除く。領土リングごとに見るので、重ならない飛び地の名前は残る。
  *
- * 土地の形に合わせた上位領域の名前は、国の全体に広がって下位領域の名前に重なるので、選んだ地物に限らず、
- * ほかの面の名前と重なるときに取り除く。取り除いた下位領域の名前との重なりは数えない。
+ * 下位領域の名前は、選んだ地物の名前と重なるときに取り除く。上位領域の名前は、選んだ地物に限らず、ほかの面の名前と
+ * 重なるときに取り除く（FR-86）。取り除いた下位領域の名前との重なりは数えない。点と線の名前とは比べない（一定の
+ * 大きさの名前では、位置を中心に書くのは面の名前だけ）。
  */
 function withoutCoveredNames(
   labels: readonly NamePrimitive[],
   roles: ReadonlyMap<NamePrimitive, SelectionRole>,
   zoom: number,
+  measure: MeasureLabel,
 ): readonly NamePrimitive[] {
   const selected = labels.filter((l) => roles.get(l) === SELECTION_ROLE.Selected);
   const overlaps = (a: NamePrimitive, b: NamePrimitive): boolean =>
     a.kind === 'placedName'
       ? b.kind === 'placedName' && placedNamesOverlap(a, b, zoom)
-      : b.kind === 'label' && centeredLabelsOverlap(a, b, zoom);
+      : b.kind === 'label' && a.align === 'center' && b.align === 'center' && centeredLabelsOverlap(a, b, zoom, measure);
   const kept = labels.filter(
     (l) => roles.get(l) !== SELECTION_ROLE.Descendant || !selected.some((s) => overlaps(s, l)),
   );
   const others = kept.filter((l) => roles.get(l) !== SELECTION_ROLE.Ancestor);
   return kept.filter(
-    (l) =>
-      roles.get(l) !== SELECTION_ROLE.Ancestor ||
-      !(l.kind === 'placedName' ? others : selected).some((o) => overlaps(o, l)),
+    (l) => roles.get(l) !== SELECTION_ROLE.Ancestor || !others.some((o) => overlaps(o, l)),
   );
 }
 

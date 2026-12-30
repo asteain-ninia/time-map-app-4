@@ -1,4 +1,7 @@
-// 地図に大きく書く名前の、字の幅と、行を折り返す位置を決める純粋関数。
+// 地図に書く名前の、字の幅と、行を折り返す位置を決める純粋関数。
+
+/** 折り返した行の間隔（字の大きさに対する比）。 */
+export const LINE_PITCH = 1.2;
 
 /** 半角文字・中黒・かっこの幅（字の大きさに対する比）。中黒とかっこは、字の周りの空きが広い。 */
 const NARROW_WIDTH = 0.6;
@@ -84,11 +87,12 @@ const BREAKS_PER_CUT = 24;
 
 /**
  * 長い名前の折り返し方。いちばん長い行が短い順に、行の数ごとに 3 通りまで返す。
- * 1 字だけの行は作らない。短い名前と、切ってよい位置の無い名前は空。
+ * 土地に合わせるときは 1 字だけの行は作らない。短い名前と、切ってよい位置の無い名前は空。
+ * 一定の大きさで幅を超えたときは、語の切れ目がなくても字の境で 2 行にする。
  */
-export function wrapName(name: string): readonly (readonly string[])[] {
+export function wrapName(name: string, mode: 'fit' | 'fixed' = 'fit'): readonly (readonly string[])[] {
   const glyphs = splitGlyphs(name);
-  if (glyphs.length < TWO_LINE_MIN_GLYPHS) return [];
+  if (glyphs.length < (mode === 'fixed' ? 2 : TWO_LINE_MIN_GLYPHS)) return [];
   const count = glyphs.length;
   // 先頭からの幅。足し算の端数で順番が変わらないよう、1 字の 10 分の 1 を単位にした整数で持つ。
   const widthTo = [0];
@@ -111,8 +115,11 @@ export function wrapName(name: string): readonly (readonly string[])[] {
       .slice(0, BREAKS_PER_CUT)
       .sort((a, b) => a - b);
 
+  if (mode === 'fixed' && breaks.length === 0) {
+    for (let i = 1; i < count; i++) breaks.push(i);
+  }
   const two = best(breaks.map((at) => [at]));
-  if (count < THREE_LINE_MIN_GLYPHS) return two;
+  if (mode === 'fixed' || count < THREE_LINE_MIN_GLYPHS) return two;
   const seconds = near((2 * total) / 3);
   const pairs = near(total / 3).flatMap((a) => seconds.filter((b) => b >= a + 2).map((b) => [a, b]));
   return [...two, ...best(pairs)];

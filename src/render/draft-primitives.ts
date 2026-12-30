@@ -17,7 +17,7 @@ export interface DraftShapeStyle {
 }
 
 /** 配置済みの全頂点のマーカー。 */
-export function markerPrimitives({ corners }: DraftOutline, style: DraftShapeStyle, fill: string): DrawPrimitive[] {
+export function markerPrimitives({ corners }: Pick<DraftOutline, 'corners'>, style: DraftShapeStyle, fill: string): DrawPrimitive[] {
   return corners.map((c) => ({
     kind: 'point',
     at: toWorldPoint(c),

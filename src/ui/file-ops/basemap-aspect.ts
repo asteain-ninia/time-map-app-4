@@ -36,8 +36,10 @@ export interface BasemapAspectQuestion {
   readonly heightPx: number;
   /** 「3:2」のような比の書き方。 */
   readonly ratioLabel: string;
-  /** 補正できるか（2:1 から離れすぎていれば補正の選択肢を出さない）。 */
+  /** 補正後の寸法と比率が許容範囲に収まるか。 */
   readonly correctable: boolean;
+  /** 2:1 に直した寸法が上限を超えるため、補正できない。 */
+  readonly correctionTooLarge?: true;
   /** 補正したあとの寸法（補正できるときだけ）。 */
   readonly corrected: CorrectedDimensions | null;
 }
@@ -84,6 +86,9 @@ export function basemapAspectQuestion(dims: {
     case BASEMAP_OUTCOME.FallbackToPreset:
       // 画像として読み込めないものは前段のチェック（バイト列の確認・試し読み）で弾いている。ここで
       // 寸法が不正になることは無いが、該当した場合は確認しない（判断材料が無い）。
+      if (decision.reason === BASEMAP_FALLBACK_REASON.CorrectionTooLarge) {
+        return { ...dims, ratioLabel, correctable: false, correctionTooLarge: true, corrected: null };
+      }
       if (decision.reason !== BASEMAP_FALLBACK_REASON.Uncorrectable) return null;
       return { ...dims, ratioLabel, correctable: false, corrected: null };
   }

@@ -46,7 +46,10 @@ import type { PropertyEditIntent, PropertyEditValues } from './contracts';
  */
 export function propertyValuesEqual(a: PropertyEditValues, b: PropertyEditValues): boolean {
   return (
-    sameTextValues(a, b) &&
+    a.name === b.name &&
+    kindLabelsEqual(a.kindLabel, b.kindLabel) &&
+    referenceNamesEqual(a.referenceName, b.referenceName) &&
+    a.detailDocument === b.detailDocument &&
     a.autoColorEnabled === b.autoColorEnabled &&
     a.fillColor === b.fillColor &&
     a.fillOpacity === b.fillOpacity &&
@@ -57,7 +60,16 @@ export function propertyValuesEqual(a: PropertyEditValues, b: PropertyEditValues
   );
 }
 
-/** 文字を入力する項目（名前・種別ラベル・参照名・作業メモ）が全部同じか。 */
+// B1123: 保存時に正規化される項目は打ちかけの有無にも同じ同値性を使う。
+function kindLabelsEqual(a: string | undefined, b: string | undefined): boolean {
+  return normalizeKindLabel(a) === normalizeKindLabel(b);
+}
+
+function referenceNamesEqual(a: string | undefined, b: string | undefined): boolean {
+  return normalizeReferenceName(a) === normalizeReferenceName(b);
+}
+
+/** 文字を入力する項目の生の文字列が全部同じか（文字の履歴の基準を比べる）。 */
 export function sameTextValues(a: PropertyEditValues, b: PropertyEditValues): boolean {
   return (
     a.name === b.name &&
@@ -81,8 +93,8 @@ export function rebasePropertyValues(
     draft[key] === from[key] ? to[key] : draft[key];
   return {
     name: pick('name'),
-    kindLabel: pick('kindLabel'),
-    referenceName: pick('referenceName'),
+    kindLabel: kindLabelsEqual(draft.kindLabel, from.kindLabel) ? to.kindLabel : draft.kindLabel,
+    referenceName: referenceNamesEqual(draft.referenceName, from.referenceName) ? to.referenceName : draft.referenceName,
     detailDocument: pick('detailDocument'),
     autoColorEnabled: pick('autoColorEnabled'),
     fillColor: pick('fillColor'),
@@ -116,8 +128,8 @@ export function isNoOpEdit(feature: Feature, next: PropertyEditValues): boolean 
   // 保存処理が正規化する（前後の空白を除き、空なら未設定扱いになる）ので、同じ正規化を通して比べる。
   // 生の文字で比べると、空白だけを入力して保存したときに何も変えないコマンドが履歴に追加されてしまう
   // （§5.24）。
-  if ((feature.kindLabel ?? '') !== (normalizeKindLabel(next.kindLabel) ?? '')) return false;
-  if ((feature.referenceName ?? '') !== (normalizeReferenceName(next.referenceName) ?? '')) return false;
+  if (!kindLabelsEqual(feature.kindLabel, next.kindLabel)) return false;
+  if (!referenceNamesEqual(feature.referenceName, next.referenceName)) return false;
   if ((feature.detailDocument ?? '') !== next.detailDocument) return false;
   // 飾りの開始年／終了年は保存の対象ではない（A7）ので、地物が持っている値をそのまま
   // 使う。ここで下書きの値を混ぜると「触っていない飾りの年」で no-op 判定が動く。

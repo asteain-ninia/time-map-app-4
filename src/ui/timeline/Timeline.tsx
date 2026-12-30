@@ -118,6 +118,8 @@ export interface TimelineProps<S> {
    * 渡さなければ押せる形で出し、押したときの可否は合成ルートの 1 か所が決める。
    */
   readonly endAtAnchorRefusal?: (entry: AnchorEntry) => string | null;
+  /** 作成操作と同じ可否の判定。右クリックした年に地物が存在しない場合など。 */
+  readonly createAnchorRefusalFor?: (featureId: FeatureId | null, at: TimePoint) => string | null;
 }
 
 export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
@@ -138,6 +140,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     onRequestAnchorItemsEdit,
     onRequestEndAtAnchor,
     endAtAnchorRefusal,
+    createAnchorRefusalFor,
   } = props;
   const t = useTimeline(store);
   // 4 回目の 1-10: 再生が端で始められない・端で止まったときの理由を状態行に表示する（送りボタンの
@@ -355,15 +358,12 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
    * 「その向きへ進みたい」なので **端で止めるほうが素直**である。旧版は端を越えると
    * 何も起きず、100 年送りが 9950 年で無反応になった（そこから 10000 年へ行く手が無い）。
    *
-   * `amount` ぶんの送りは `stepTimePoint` を `amount` 回まわす（月・日は暦の繰り上がりが
-   * あるので回数で送る ―― 計算は U02 の 1 本に任せる）。
+   * `amount` ぶんの送りは一度に計算する。途中の短い月では日を切り詰めず、着いた月だけで
+   * そろえる（暦の長さの計算は U02 の 1 本に任せる）。
    */
   const step = useCallback(
     (unit: StepUnit, direction: StepDirection, amount: number) => {
-      let next = t.currentTime;
-      for (let i = 0; i < amount; i += 1) {
-        next = stepTimePoint(next, unit, direction, t.calendar);
-      }
+      const next = stepTimePoint(t.currentTime, unit, direction, t.calendar, amount);
       if (t.outOfRangeMessage(next) !== null) {
         const edge = direction < 0 ? t.timelineMin : t.timelineMax;
         // **すでに端に居るなら動かないし、動いたとも言わない**（2026-09-07 の最終
@@ -716,9 +716,10 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       anchorAtYear:
         lane.governingSeries?.entries.some((e) => compare(e.start, at, t.calendar) === 0) ??
         false,
+      createRefusal: createAnchorRefusalFor?.(lane.featureId, at) ?? null,
       canScrollRight: rail.canScrollRight,
     });
-  }, [railMenu, editable, lane, t.calendar, railEndRefusal, rail.canScrollRight]);
+  }, [railMenu, editable, lane, t.calendar, railEndRefusal, rail.canScrollRight, createAnchorRefusalFor]);
   const onRailMenuSelect = useCallback(
     (id: RailMenuItemId) => {
       const request = railMenu;

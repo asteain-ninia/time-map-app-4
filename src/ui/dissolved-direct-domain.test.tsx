@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import { dissolvedStayIn } from '../domain/affiliation/dissolved-direct-domain';
 import { planEnding } from '../domain/affiliation/interval-edit';
+import { featurePresence } from '../domain/affiliation/series-intervals';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../domain/affiliation/decision';
 import { CARRY_DESTINATION, planParentCarry } from '../domain/affiliation/parent-carry';
@@ -21,6 +22,7 @@ import { createCoordinate } from '../domain/coordinate';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
 import { DRILL_STATUS } from '../domain/drill/drill';
 import { toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
+import { carveEndOf } from '../domain/editing/apply-carve-proposal';
 import { reportVertexCarryForward } from '../domain/editing/apply-proposal';
 import { aggregateMoveAt } from './map/aggregate-move';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
@@ -1991,5 +1993,66 @@ describe('最上位の地物として残った直轄領への編集を、でた�
       { numRuns: 90, seed: 20261225 },
     );
     expect([...seen].sort()).toEqual(WIDER.map(([name]) => name).sort());
+  });
+});
+
+describe('分割・穴あけでできる地物の終わりの予告（B254）', () => {
+  /** 確定でできた地物の終わり。 */
+  const endOf = (before: DomainRoot, after: DomainRoot): number | null => {
+    const known = new Set(before.histories.map((h) => h.featureId));
+    const made = after.histories.find((h) => !known.has(h.featureId))!;
+    return featurePresence([made], made.featureId, calendar)[0]!.end?.year ?? null;
+  };
+  const domainAgain = (year: number) => ({ year, ...domainOf('P') });
+  const withDomain = (returns: boolean, ...extra: Parameters<typeof hist>[1][number][]): DomainRoot =>
+    ({ ...world(returns), histories: world(returns).histories.map((h) => (h.featureId === F('D') ? hist('D', [domainAgain(1000), ...extra]) : h)) });
+  const aggregateOf = (id: string) => ({ features: [aggOf(id)], vertices: [] });
+  /** W の西の端を `west`、東の端を `east` にした記録。端が元の位置なら元の頂点を使う。 */
+  const narrowed = (west: number, east: number) => {
+    const ring = [
+      ...(west === 20 ? [['d1', 20, 0]] : [['x1', west, 0]]), ...(east === 30 ? [['w1', 30, 0], ['w2', 30, 10]] : [['y1', east, 0], ['y2', east, 10]]),
+      ...(west === 20 ? [['d2', 20, 10]] : [['x2', west, 10]]),
+    ] as [string, number, number][];
+    return { features: [leafOf('W', ring.map(([v]) => v))], vertices: verts(ring) };
+  };
+  const changing = (west: number, east: number): DomainRoot =>
+    project([hist('W', [{ year: 1000, ...state('W') }, { year: 1200, ...narrowed(west, east) }, { year: 1400, ...state('W') }])]);
+
+  it.each<readonly [string, DomainRoot, string, number, number | null, boolean]>([
+    ['国が戻る年より新しい年に同じ形の錨がある', withDomain(true, domainAgain(2000)), 'D', 1750, 1900, false],
+    ['国が戻り、ほかに錨が無い', world(true), 'D', 1750, 1900, false],
+    ['国が戻る年より古い年に同じ形の錨がある', withDomain(true, domainAgain(1800)), 'D', 1750, 1800, false],
+    ['国が戻らず、同じ形の錨がある', withDomain(false, domainAgain(1800)), 'D', 1750, 1800, false],
+    ['国が戻らず、ほかに錨が無い', world(false), 'D', 1750, null, false],
+    ['途中が集約地物', project([hist('W', [{ year: 1000, ...state('W') }, { year: 1300, ...aggregateOf('W') }, { year: 1500, ...state('W') }])]), 'W', 1100, 1500, true],
+    ['途中の錨が空', project([hist('W', [{ year: 1000, ...state('W') }, { year: 1200, features: [], vertices: [] }, { year: 1400, ...state('W') }])]), 'W', 1100, 1200, false],
+    ['途中で終わっていて、空の錨は無い', project([hist('W', [{ year: 1000, end: 1200, ...state('W') }, { year: 1400, ...state('W') }])]), 'W', 1100, 1200, false],
+    ['途中で東の側だけに縮む', changing(27, 30), 'W', 1100, 1400, true],
+  ])('%s: 予告は確定の結果と一致する', (_name, root, id, year, end, mayEndEarlier) => {
+    expect(carveEndOf(root, F(id), Y(year), calendar)).toEqual(end === null ? null : { end: Y(end), mayEndEarlier });
+    const lon = id === 'D' ? 13 : 23;
+    const region = id === 'D' ? undefined : ([[24, 4], [26, 4], [26, 6], [24, 6]] as const);
+    for (const after of [split(root, id, year, lon), drill(root, id, year, region)]) expect(endOf(root, after)).toBe(end);
+  });
+
+  it('終わる年までの間に元の地物の別の記録があれば、重なりの解決しだいで早く終わりうると分かる', () => {
+    const root = changing(20, 29);
+    expect(carveEndOf(root, F('W'), Y(1100), calendar)).toEqual({ end: Y(1400), mayEndEarlier: true });
+    const region = [[24, 4], [26, 4], [26, 6], [24, 6]] as const;
+    const ends = (keeps: 'piece' | 'original') =>
+      [split(root, 'W', 1100, 23, keeps), drill(root, 'W', 1100, region, '穴の地物', keeps)].map((after) => endOf(root, after));
+    expect(ends('piece')).toEqual([1400, 1400]);
+    expect(ends('original')).toEqual([1200, 1200]);
+  });
+
+  it('国が戻る年までに元の地物が存在しない期間があれば、重なりの解決しだいで早く終わりうると分かる', () => {
+    const base = world(true);
+    const other = { features: [leafOf('D', ['q', 'e1', 'e2', 'p'], { parent: 'P', directDomain: true })], vertices: verts([['q', 10, 0], ['e1', 18, 0], ['e2', 18, 10], ['p', 10, 10]]) };
+    const root: DomainRoot = { ...base, histories: [
+      ...base.histories.map((h) => (h.featureId === F('D') ? hist('D', [{ ...domainAgain(1000), end: 1800 }, { year: 1900, ...other }]) : h)),
+      hist('X', [{ year: 1800, end: 1900, features: [leafOf('X', RINGS.D)], vertices: held(RINGS.D) }]),
+    ] };
+    expect(issues(root)).toEqual([]);
+    expect(carveEndOf(root, F('D'), Y(1750), calendar)).toEqual({ end: Y(1900), mayEndEarlier: true });
   });
 });

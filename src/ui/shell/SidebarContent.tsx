@@ -47,6 +47,7 @@ import type { LedgerFilterFocusStore } from '../discovery/ledger-focus';
 import { propertyOwnerLookup } from '../property/live-selection-target';
 import { featureAreaKm2At, featureLengthKmAt, featureOutlineAt } from '../property/derived-values';
 import type { OutlineEdit } from '../property/outline-text';
+import type { CreatedAnchorSelection } from '../property/contracts';
 import type { MoveTime, SessionStore } from '../state/store';
 import {
   PropertyPanel,
@@ -146,6 +147,7 @@ export interface SidebarContentDeps<S> {
    * コマンド 1 本へ繋ぐ（教訓 5.30）。
    */
   readonly onCreateAnchorHere?: (featureId: FeatureId) => void;
+  readonly createdAnchorSelection?: CreatedAnchorSelection | null;
   /** 歴史の錨にほかの錨の項目を写す確認の画面を開く口。 */
   readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
   /** 面の輪郭を変える口（［反対側にする］［一周の輪郭に変換］）。 */
@@ -247,6 +249,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     onOpenDetail,
     onDeleteFeature,
     onCreateAnchorHere,
+    createdAnchorSelection,
     onEditAnchorItems,
     onEditOutline,
     onParentPick,
@@ -345,6 +348,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       {...(onOpenDetail ? { onOpenDetail } : {})}
       {...(onDeleteFeature ? { onDeleteFeature } : {})}
       {...(onCreateAnchorHere ? { onCreateAnchorHere } : {})}
+      {...(createdAnchorSelection ? { createdAnchorSelection } : {})}
       {...(onEditAnchorItems ? { onEditAnchorItems } : {})}
       {...(onEditOutline ? { onEditOutline } : {})}
       {...(onParentPick ? { onParentPick } : {})}
@@ -464,6 +468,7 @@ function PropertyPanelHost<S>(props: {
   readonly onOpenDetail?: (featureId: FeatureId) => void;
   readonly onDeleteFeature?: (featureId: FeatureId) => void;
   readonly onCreateAnchorHere?: (featureId: FeatureId) => void;
+  readonly createdAnchorSelection?: CreatedAnchorSelection | null;
   /** 歴史の錨にほかの錨の項目を写す確認の画面を開く口。 */
   readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
   /** 面の輪郭を変える口（［反対側にする］［一周の輪郭に変換］）。 */
@@ -599,6 +604,7 @@ function PropertyPanelHost<S>(props: {
       {...(props.onOpenDetail ? { onOpenDetail: props.onOpenDetail } : {})}
       {...(props.onDeleteFeature ? { onDeleteFeature: props.onDeleteFeature } : {})}
       {...(props.onCreateAnchorHere ? { onCreateAnchorHere: props.onCreateAnchorHere } : {})}
+      {...(props.createdAnchorSelection ? { createdAnchorSelection: props.createdAnchorSelection } : {})}
       {...(props.onEditAnchorItems ? { onEditAnchorItems: props.onEditAnchorItems } : {})}
       {...(props.onEditOutline ? { onEditOutline: props.onEditOutline } : {})}
       {...(props.onParentPick ? { onParentPick: props.onParentPick } : {})}

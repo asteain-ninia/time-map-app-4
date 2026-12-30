@@ -36,6 +36,7 @@ export {
   addVertices,
   companionVertexIdsFor,
   withActiveFeature,
+  selectActiveFeature,
   withTransient,
   discardTransient,
   isInteracting,

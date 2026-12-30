@@ -329,11 +329,18 @@ function sharedVerticesIn(
  * 印があるときだけ操作できる（B479）。押した地物が印に入っていないときに操作できるようにすると、
  * 押した地物を含まない結合が始まってしまう。
  */
-function mergeItemFor(featureId: FeatureId, marked: ReadonlySet<FeatureId>): ContextMenuItem {
+function mergeItemFor(
+  featureId: FeatureId, marked: ReadonlySet<FeatureId>, lookup: FeatureKindLookup,
+): ContextMenuItem {
   if (marked.size < 2) return disabledItem(MENU_ITEM_KIND.Merge, DISABLE_REASON.MergeNeedsMoreTargets);
-  return marked.has(featureId)
-    ? enabledItem(MENU_ITEM_KIND.Merge)
-    : disabledItem(MENU_ITEM_KIND.Merge, DISABLE_REASON.MergeTargetNotMarked);
+  if (!marked.has(featureId)) return disabledItem(MENU_ITEM_KIND.Merge, DISABLE_REASON.MergeTargetNotMarked);
+  for (const id of marked) {
+    const kind = lookup.kindOf(id);
+    if (kind === FEATURE_KIND.Point || kind === FEATURE_KIND.Line) {
+      return disabledItem(MENU_ITEM_KIND.Merge, DISABLE_REASON.MergeNotArea);
+    }
+  }
+  return enabledItem(MENU_ITEM_KIND.Merge);
 }
 
 /** 面情報の項目: 分割（末端地物だけ。FR-44）・所属変更・結合。点情報・線情報には何も出さない（FR-96）。 */
@@ -341,13 +348,14 @@ function areaFeatureItems(
   featureId: FeatureId,
   kind: FeatureKind,
   marked: ReadonlySet<FeatureId>,
+  lookup: FeatureKindLookup,
 ): ContextMenuItem[] {
   if (kind !== FEATURE_KIND.Leaf && kind !== FEATURE_KIND.Aggregate) return [];
   return [
     ...(kind === FEATURE_KIND.Leaf ? [enabledItem(MENU_ITEM_KIND.Split)] : []),
     // 所属変更 (U28) — distinct concept/flow from結合 (教訓 5.27).
     enabledItem(MENU_ITEM_KIND.ChangeAffiliation),
-    mergeItemFor(featureId, marked),
+    mergeItemFor(featureId, marked, lookup),
   ];
 }
 
@@ -453,7 +461,7 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
         // FR-57 / 設計書 §D.3: プロパティ編集の直後に「この年に歴史の錨を作成」。
         items.push(createAnchorHereItem(input.hasAnchorAtCurrentTime));
         items.push(
-          ...filterByTool(areaFeatureItems(target.featureId, target.featureKind, marked), input.toolKind),
+          ...filterByTool(areaFeatureItems(target.featureId, target.featureKind, marked, input.featureKindLookup), input.toolKind),
         );
         // 共有解除: a Feature target ALWAYS names a resolvable owner (the active feature),
         // so unshare is owner-qualified — offered whenever a shared頂点 is in the selection.
@@ -480,7 +488,7 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
           items.push(createAnchorHereItem(input.hasAnchorAtCurrentTime));
           items.push(
             ...filterByTool(
-              areaFeatureItems(target.ownerFeatureId, target.ownerFeatureKind, marked),
+              areaFeatureItems(target.ownerFeatureId, target.ownerFeatureKind, marked, input.featureKindLookup),
               input.toolKind,
             ),
           );

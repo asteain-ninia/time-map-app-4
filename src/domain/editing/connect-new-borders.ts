@@ -15,6 +15,7 @@ import { timePointKey } from '../anchor-id';
 import { applyPastEdit, effectiveEnd, resolveAt, withEntrySnapshot } from '../anchor-series';
 import { FEATURE_KIND, pruneVertexStore, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { samePointAcrossSeam, samePointKey } from '../geo/seam';
+import { isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
 import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, withRingVertexIds } from '../ring';
@@ -22,7 +23,9 @@ import type { SnapMark } from '../snap-mark';
 import type { Calendar } from '../time/calendar';
 import { compare, intervalsOverlap, sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import type { Vertex } from '../vertex';
+import { getVertex, type Vertex, type VertexStore } from '../vertex';
+import { midEdgeIndexOnRing } from '../promotion/mid-edge-contact';
+import { isPoleLineEdge } from '../world-ring/pole-corner';
 import { anchorFor } from './anchor-write';
 import { wayOfShortRingEdge } from './edge-way';
 import { BoxBuilder, nearRegion } from './rewrite-breaks';
@@ -30,8 +33,8 @@ import {
   borderEdgeUnder, edgesNearSpots, firstHeld, insertTogether, movementTimes, outlasts, placementsOf, shareOnBorders, sortSpots, splitAt, spotsNearEdges,
   type ExistsDuring, type MidEdgeVertex, type Placement,
 } from './share-on-borders';
-import { insertVertexIntoAreaEdge } from './shared-edge-insert';
-import { breaksCollinearRewrite, insertSeamsIntoSnapshot, roleInRing } from './shape-neutral-vertex';
+import { insertExactAreaVertex, insertVertexIntoAreaEdge } from './shared-edge-insert';
+import { almostSameSpot, breaksCollinearRewrite, insertSeamsIntoSnapshot, roleInRing } from './shape-neutral-vertex';
 
 const isArea = (feature: Feature): feature is LeafFeature => feature.kind === FEATURE_KIND.Leaf;
 const faceIn = (snap: AnchorSnapshot, id: FeatureId): LeafFeature | undefined =>
@@ -72,6 +75,27 @@ export function newlyCited(before: readonly FeatureHistory[], after: readonly Fe
     for (const id of citedAnywhere([history])) if (!known.has(id)) out.set(id, (out.get(id) ?? new Set()).add(history.featureId));
   }
   return out;
+}
+
+/** 切り口は端から数目盛りでも、辺を正確に分けるなら別の頂点として残す。近いだけの点は寄せない。 */
+function cutEdgeUnder(face: LeafFeature, store: VertexStore, body: Vertex, neighbours: readonly Vertex[]) {
+  for (const ring of face.shape.rings) {
+    const ids = ring.vertexIds;
+    const close = midEdgeIndexOnRing(body.coordinate, ring, store, (i) => {
+      const a = getVertex(store, ids[i]!)!;
+      const b = getVertex(store, ids[(i + 1) % ids.length]!)!;
+      return (almostSameSpot(body, a) || almostSameSpot(body, b)) && !isPoleLineEdge(a.coordinate, b.coordinate) &&
+        isStrictEdgeSubdivision(a.coordinate, b.coordinate, [body.coordinate]);
+    });
+    const i = close >= 0 ? close : borderEdgeUnder(body, neighbours, ring, store);
+    if (i >= 0) return {
+      exactOnly: close >= 0,
+      startVertexId: ids[i]!,
+      endVertexId: ids[(i + 1) % ids.length]!,
+      way: wayOfShortRingEdge(ring, i, store),
+    };
+  }
+  return undefined;
 }
 
 /**
@@ -130,15 +154,12 @@ export function shareResolvedCorners(
             const { vertices, features } = entryOf().anchor.snapshot;
             const face = features.filter(isArea).find((f) => f.id === faceId)!;
             if (referencedVertexIds(face).includes(id)) break;
-            const ring = face.shape.rings.find((r) => borderEdgeUnder(held.body, held.faces.flatMap((f) => f.neighbours), r, vertices) >= 0);
-            if (ring === undefined) continue;
-            const i = borderEdgeUnder(held.body, held.faces.flatMap((f) => f.neighbours), ring, vertices);
+            const edge = cutEdgeUnder(face, vertices, held.body, held.faces.flatMap((f) => f.neighbours));
+            if (edge === undefined) continue;
             const when = [at, held.start, entryOf().start].reduce((a, b) => (compare(a, b, calendar) >= 0 ? a : b));
-            const next = insertVertexIntoAreaEdge(work, {
-              startVertexId: ring.vertexIds[i]!,
-              endVertexId: ring.vertexIds[(i + 1) % ring.vertexIds.length]!,
-              way: wayOfShortRingEdge(ring, i, vertices),
-            }, held.body, when, calendar, undefined, mint);
+            const next = edge.exactOnly
+              ? insertExactAreaVertex(work, edge, held.body, when, calendar)
+              : insertVertexIntoAreaEdge(work, edge, held.body, when, calendar, undefined, mint);
             if (next.every((x, k) => x === work[k])) continue;
             // 追加する処理は、辺がまっすぐな年だけを調べて追加する。歴史の錨を追加した箇所も含めて、壊れる場合は
             // 追加しない。
@@ -298,10 +319,25 @@ export function followHoldersByYear(
         const here = shared.get(id);
         if (here === undefined && cited.has(id) && droppable.has(id)) next = withoutCollinear(next, faceId, id);
         if (here === undefined || cited.has(id)) continue;
-        entering.push({ body: here.find((p) => p.faces.length > 0)!.body, neighbours: here.flatMap((p) => p.faces.flatMap((f) => f.neighbours)) });
+        const faces = here.flatMap((p) => p.faces);
+        entering.push({
+          body: here.find((p) => p.faces.length > 0)!.body,
+          neighbours: faces.flatMap((f) => f.neighbours),
+          exactContact: faces.some((f) => f.directDomain),
+        });
       }
-      const together = entering.length < 2 ? undefined : insertTogether(next, faceId, entering, (f) => f.id === faceId);
-      return together?.snap ?? entering.reduce((s, v) => insertInto(s, faceId, v), next);
+      const enter = (from: AnchorSnapshot, list: readonly MidEdgeVertex[]): AnchorSnapshot =>
+        (list.length < 2 ? undefined : insertTogether(from, faceId, list, (f) => f.id === faceId))?.snap ??
+        list.reduce((s, v) => insertInto(s, faceId, v), from);
+      let done = enter(next, entering);
+      // ほかの頂点が入ると、辺が目盛りの分だけ折れて、直轄領の角がちょうど乗ることがある。入る物が無くなるまで調べ直す。
+      for (let before = next; done !== before;) {
+        const inside = referencedVertexIds(faceIn(done, faceId)!);
+        const rest = entering.filter((v) => v.exactContact === true && !inside.includes(v.body.id));
+        before = done;
+        done = enter(done, rest);
+      }
+      return done;
     };
     const tryWrite = (ids: ReadonlySet<VertexId>): readonly FeatureHistory[] | undefined => {
       const next = write(ids);
@@ -444,10 +480,10 @@ function wasLooseAt(old: FeatureHistory | undefined, body: Vertex, t: TimePoint,
   return features.filter(isArea).some((f) => f.id === old.featureId && f.shape.rings.some((r) => borderEdgeUnder(body, [], r, vertices) >= 0));
 }
 
-function insertInto(snap: AnchorSnapshot, faceId: FeatureId, { body, neighbours }: MidEdgeVertex): AnchorSnapshot {
+function insertInto(snap: AnchorSnapshot, faceId: FeatureId, { body, neighbours, exactContact }: MidEdgeVertex): AnchorSnapshot {
   const face = faceIn(snap, faceId)!;
   for (const ring of face.shape.rings) {
-    const i = borderEdgeUnder(body, neighbours, ring, snap.vertices);
+    const i = borderEdgeUnder(body, neighbours, ring, snap.vertices, undefined, exactContact);
     if (i < 0) continue;
     const way = wayOfShortRingEdge(ring, i, snap.vertices);
     // 1〜2 点で世界を一周する輪は、頂点を足すと半周以上の辺が残る。分割点は面ごとに決まらないため、

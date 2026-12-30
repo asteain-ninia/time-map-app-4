@@ -15,6 +15,7 @@ import { createVertex, createVertexStore, getVertex, type Vertex, type VertexSto
 import type { WorldCoordinate } from '../coordinate';
 import { samePointAcrossSeam, samePointKey } from '../geo/seam';
 import { midEdgeIndexOnRing } from '../promotion/mid-edge-contact';
+import { sameOutline } from './rewrite-breaks';
 import { breaksRingHierarchy, snapshotBreaksRingHierarchy, vertexMovesFrom } from './edge-insert-guards';
 import { addedIndexIn, splitLongEdgesAroundAdded, wayAroundAdded, wayOfShortRingEdge, type EdgeWay } from './edge-way';
 import {
@@ -458,6 +459,29 @@ export function shareAlongBorders<T extends readonly FeatureHistory[]>(
     }
   }
   return histories;
+}
+
+/** 1 点で接する角など、既存のどの錨の輪も曲げずに入る場合だけ共有する。錨を分ける書き方には戻さない。 */
+export function insertExactAreaVertex(
+  histories: readonly FeatureHistory[],
+  edge: AreaEdge,
+  vertex: Vertex,
+  at: TimePoint,
+  calendar: Calendar,
+  marks?: readonly SnapMark[],
+): readonly FeatureHistory[] {
+  if (edge.way !== undefined) return histories;
+  const inserted = insertCollinearVertex(histories, edgeNamedAt(edge.startVertexId, edge.endVertexId, marks, at, calendar),
+    [vertex], at, calendar, f => f.kind === FEATURE_KIND.Leaf, 'exact');
+  if (!inserted.applied) return histories;
+  const next = inserted.histories;
+  const unchanged = next.every((history, h) => history === histories[h] || history.series.entries.every((entry, i) => {
+    const was = histories[h]!.series.entries[i]!.anchor.snapshot;
+    const now = entry.anchor.snapshot;
+    return was === now || was.features.every((f, j) =>
+      f === now.features[j] || sameOutline(f, was.vertices, now.features[j]!, now.vertices, 'strictAddition'));
+  }));
+  return unchanged ? next : histories;
 }
 
 /**

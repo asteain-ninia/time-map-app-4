@@ -4,6 +4,7 @@
 // （教訓 5.41: 実機でしか動かせない範囲を減らし、単体テストで守れる形にする）。
 
 import { SHELL_TEXT } from './strings';
+import { groupIntegerDigits } from '../number-format';
 
 /** ファイルの絶対パスから、画面に出す名前（拡張子込み）を取り出す。 */
 export function fileNameOf(savePath: string | null): string | null {
@@ -126,11 +127,6 @@ export function scaleDenominator(zoomPxPerDeg: number, equatorLengthKm: number):
   return Number.isFinite(denominator) && denominator > 0 ? denominator : null;
 }
 
-/** 3 桁ごとに区切る（`toLocaleString` はロケール依存なので使わない）。 */
-function groupDigits(value: number): string {
-  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-}
-
 /**
  * 縮尺の表示文字。有効数字 3 桁に丸めてから 3 桁区切りにする（「1:169,000,000」）。
  * 分母が読めないときは「—」。
@@ -138,14 +134,11 @@ function groupDigits(value: number): string {
 export function formatScale(denominator: number | null): string {
   if (denominator === null) return '—';
   const rounded = roundToSignificant(denominator, 3);
-  return `1:${groupDigits(rounded)}`;
+  return `1:${groupIntegerDigits(rounded)}`;
 }
 
 function roundToSignificant(value: number, digits: number): number {
-  if (value === 0) return 0;
-  const magnitude = Math.floor(Math.log10(Math.abs(value)));
-  const factor = Math.pow(10, magnitude - digits + 1);
-  return Math.round(value / factor) * factor;
+  return Number(value.toPrecision(digits));
 }
 
 // --- 最終保存（設計書 §C.8 / §H.6 の表） ------------------------------------

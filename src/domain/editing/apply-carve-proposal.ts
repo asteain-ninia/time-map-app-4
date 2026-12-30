@@ -68,7 +68,7 @@ import {
   reshapeInOwnHistory,
   carryIntoLaterAnchors,
 } from './anchor-write';
-import { editDissolvedAt } from '../affiliation/dissolved-direct-domain';
+import { dissolvedStayAt, editDissolvedAt, releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import { followPieceVertices } from './vertex-track-follow';
 import {
   remappedOldIds,
@@ -110,6 +110,82 @@ export function applySplitProposal(
     anchorTime,
     calendar,
   );
+}
+
+/** 元の地物が、いまと同じ形に戻る（か、存在しなくなる）時点。同じ形に戻る歴史の錨が無ければ null。 */
+function identicalLaterEnd(
+  root: DomainProject,
+  featureId: FeatureId,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): TimePoint | null {
+  const found = findHistoryIn(root.histories, featureId);
+  if (found === undefined) return null;
+  const at = resolveAt(found.history.series, anchorTime, calendar);
+  if (at.kind !== 'present') return null;
+  const base = at.entry.anchor.snapshot.features.find((f) => f.id === featureId);
+  if (base?.kind !== FEATURE_KIND.Leaf) return null;
+  const baseShape = landOfShape(base.shape, at.entry.anchor.snapshot.vertices);
+  if (baseShape === undefined) return null;
+  const entries = found.history.series.entries;
+  let identicalStart: TimePoint | null = null;
+  for (const entry of entries) {
+    if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;
+    const later = entry.anchor.snapshot.features.find((f) => f.id === featureId);
+    if (later?.kind !== FEATURE_KIND.Leaf) continue;
+    const shape = landOfShape(later.shape, entry.anchor.snapshot.vertices);
+    if (shape !== undefined && sameLand(baseShape, shape)) {
+      identicalStart = entry.start;
+      break;
+    }
+  }
+  if (identicalStart === null) return null;
+  // 形同一の錨より前に元の地物が存在しなくなる年があれば、そこで終わる。終わりを付けた形も空の歴史の錨も同様に
+  // 扱う。対象は自身の履歴だけにする。ほかの履歴に残る古いコピーによって、不在期間が
+  // 埋まらないようにするためである。
+  const until = presentUntil(found.history, anchorTime, calendar);
+  return until !== null && compareTime(until, identicalStart, calendar) < 0 ? until : identicalStart;
+}
+
+/** 時点 `at` から続けて存在する期間の終わり。終わりが無いか、その時点に存在しなければ null。 */
+function presentUntil(history: FeatureHistory, at: TimePoint, calendar: Calendar): TimePoint | null {
+  return featurePresence([history], history.featureId, calendar).find((iv) => insideAny(at, [iv], calendar))?.end ?? null;
+}
+
+/** 分割・穴あけでできる地物が、途中の年で終わるときの予告。 */
+export interface CarveEnd {
+  readonly end: TimePoint;
+  /**
+   * 終わる時点より古い年に、元の地物の別の記録があるか、元の地物が存在しない期間がある。その年からの重なりの
+   * 解決しだいで、もっと早く終わる。
+   */
+  readonly mayEndEarlier: boolean;
+}
+
+/**
+ * 分割・穴あけでできる地物が終わる時点。終わりを持たなければ null。解散した国の直轄領は、確定と同じく
+ * ふつうの地物に戻した記録で調べ、直轄領に戻る年で区切る（{@link editDissolvedAt}）。
+ */
+export function carveEndOf(
+  root: DomainProject,
+  featureId: FeatureId,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): CarveEnd | null {
+  const stay = dissolvedStayAt(root.histories, featureId, anchorTime, calendar);
+  const read = stay === undefined
+    ? root
+    : { ...root, histories: releaseDissolvedAt(root.histories, [featureId], anchorTime, calendar) };
+  const later = identicalLaterEnd(read, featureId, anchorTime, calendar);
+  const stopsAt = stay?.stopsAt ?? null;
+  const end = stopsAt !== null && (later === null || compareTime(stopsAt, later, calendar) <= 0) ? stopsAt : later;
+  if (end === null) return null;
+  const own = findHistoryIn(read.histories, featureId)?.history;
+  const changes = own === undefined ? [] : [...own.series.entries.map((e) => e.start), presentUntil(own, anchorTime, calendar)];
+  const mayEndEarlier = changes.some(
+    (time) => time !== null && compareTime(time, anchorTime, calendar) > 0 && compareTime(time, end, calendar) < 0,
+  );
+  return { end, mayEndEarlier };
 }
 
 /**
@@ -217,39 +293,7 @@ function writeCarve(
   // 例外: 元の地物が、分ける前と幾何同一の形の錨を後の年に持つなら、その年には統一されていた記録なので、新しくできた
   // 地物はその年で終わる（名前・色・所属だけが違う錨も形同一とみなす）。後の年の錨は書き換えず、競合の質問も出さない。
   // その錨より前に元の地物が居なくなる年があれば、終わりはその年に合わせる。形の違う後の錨は、競合の質問で決める。
-  const identicalLaterEnd = ((): TimePoint | null => {
-    const found = findHistoryIn(root.histories, snapshot.inheritorFeatureId);
-    if (found === undefined) return null;
-    const at = resolveAt(found.history.series, anchorTime, calendar);
-    if (at.kind !== 'present') return null;
-    const base = at.entry.anchor.snapshot.features.find((f) => f.id === snapshot.inheritorFeatureId);
-    if (base?.kind !== FEATURE_KIND.Leaf) return null;
-    const baseShape = landOfShape(base.shape, at.entry.anchor.snapshot.vertices);
-    if (baseShape === undefined) return null;
-    const entries = found.history.series.entries;
-    let identicalStart: TimePoint | null = null;
-    for (const entry of entries) {
-      if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;
-      const later = entry.anchor.snapshot.features.find((f) => f.id === snapshot.inheritorFeatureId);
-      if (later?.kind !== FEATURE_KIND.Leaf) continue;
-      const shape = landOfShape(later.shape, entry.anchor.snapshot.vertices);
-      if (shape !== undefined && sameLand(baseShape, shape)) {
-        identicalStart = entry.start;
-        break;
-      }
-    }
-    if (identicalStart === null) return null;
-    // 形同一の錨より前に元の地物が存在しなくなる年があれば、そこで終わる。終わりを付けた形も空の歴史の錨も同様に
-    // 扱う。対象は自身の履歴だけにする。ほかの履歴に残る古いコピーによって、不在期間が
-    // 埋まらないようにするためである。
-    const presentUntil =
-      featurePresence([found.history], snapshot.inheritorFeatureId, calendar).find((iv) =>
-        insideAny(anchorTime, [iv], calendar),
-      )?.end ?? null;
-    return presentUntil !== null && compareTime(presentUntil, identicalStart, calendar) < 0
-      ? presentUntil
-      : identicalStart;
-  })();
+  const later = identicalLaterEnd(root, snapshot.inheritorFeatureId, anchorTime, calendar);
   for (const nf of snapshot.newFeatures) {
     // 新しい地物の頂点表には、その地物が参照する頂点だけを残す。すべてを入れると、参照していない頂点のコピーが残り、
     // 後で元の地物や別の片の頂点を動かしたときに座標が食い違って、開いた際に `VertexCoordinateDivergence` になる。
@@ -258,7 +302,7 @@ function writeCarve(
     const newHistory: FeatureHistory = {
       featureId: nf.id,
       series: followPieceVertices(
-        singleAnchorSeries(newAnchor, anchorTime, identicalLaterEnd),
+        singleAnchorSeries(newAnchor, anchorTime, later ?? null),
         nf.id,
         root,
         snapshot.inheritorFeatureId,

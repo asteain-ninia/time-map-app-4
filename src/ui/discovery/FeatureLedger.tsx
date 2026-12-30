@@ -623,10 +623,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   // 消えた国や、まだ現れていない国の年へ飛べないという、通史の目的そのものを潰す形に
   // なっていた。行を押すとまずその年へ移るのだから、判定もその年で行う。
   const historyRows = useMemo(() => {
-    if (ledger.mode !== LEDGER_MODE.History) return { rows: [], total: 0 };
+    if (ledger.mode !== LEDGER_MODE.History) return { rows: [], total: 0, hiddenCount: 0 };
     const root = getRoot();
     const query = foldForFilter(ledger.query.trim());
     let total = 0;
+    let hiddenCount = 0;
     const out: {
       readonly key: string;
       readonly anchorId: string;
@@ -666,6 +667,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         // B704: 通史でも、その錨に記録された種別で同じ絞り込みを使えるようにする。
         if (query !== '' && !foldForFilter(`${label} ${owner?.kindLabel ?? ''}`).includes(query)) continue;
         const hidden = hiddenAt(entry.start).get(history.featureId) !== undefined;
+        if (hidden) hiddenCount += 1;
         out.push({
           key: `${history.featureId as unknown as string}:${entry.anchor.id as unknown as string}`,
           anchorId: entry.anchor.id as unknown as string,
@@ -676,7 +678,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         });
       }
     }
-    return { rows: out, total };
+    return { rows: out, total, hiddenCount };
   }, [ledger.mode, ledger.query, getRoot, domain, filter, displayControl]);
 
   /** どこかの年に記録がある（＝通史の一覧に行がある）。時間軸の範囲では絞らない。 */
@@ -694,9 +696,14 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
    * 行だけを描くが、印は絞り込みの結果すべてに掛ける）。選んでいるから残しているだけの行は結果ではないので、
    * 相手にしない（B162）。
    */
+  // B1120: ボタンの可否と、実際に印を付け外しする母集合を一致させる。
+  const visibleMarkIds = useMemo(
+    () => built.rows.filter((r) => !r.keptForSelection).map((r) => r.featureId),
+    [built.rows],
+  );
   const markAllVisible = useLatestHandler(
     (on: boolean): void => {
-      const ids = built.rows.filter((r) => !r.keptForSelection).map((r) => r.featureId);
+      const ids = visibleMarkIds;
       if (ids.length === 0) return;
       const state = store.getState();
       const next = new Set(state.ledger.marked);
@@ -1285,7 +1292,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   // **状態行は隠れた行があるときだけ出す**（手直し A1）。件数は絞り込み欄の右に
   // もう出ているので、隠れた行が無いときは同じ数を 2 か所に置くだけの
   // 行になる。区画が低い窓では、この 1 行が行 1 つぶんの高さに相当する。
-  const showFooter = hiddenCount > 0;
+  // B1121: 通史の非表示は各錨の時点で決めた行を数える。いまの年の地物数は通史の行数ではない。
+  const footerHiddenCount = isHistory ? historyRows.hiddenCount : hiddenCount;
+  const showFooter = footerHiddenCount > 0;
 
   return (
     <div className="ledger" data-testid="unified-list" onKeyDown={onListKeyDown}>
@@ -1377,7 +1386,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
             onFocusedButtonRemoved={onFocusedButtonRemoved}
             type="button"
             data-testid="ledger-marks-all"
-            disabled={!editable || rowCount === 0}
+            disabled={!editable || visibleMarkIds.length === 0}
             title={editable ? undefined : LEDGER_STRINGS.markReadOnly}
             onClick={() => markAllVisible(true)}
           >
@@ -1387,7 +1396,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
             onFocusedButtonRemoved={onFocusedButtonRemoved}
             type="button"
             data-testid="ledger-marks-none"
-            disabled={!editable || rowCount === 0}
+            disabled={!editable || visibleMarkIds.length === 0}
             title={editable ? undefined : LEDGER_STRINGS.markReadOnly}
             onClick={() => markAllVisible(false)}
           >
@@ -1568,7 +1577,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       {showFooter && (
         <p className="ledger__footer" data-testid="ledger-footer">
           {LEDGER_STRINGS.footer(shown, total)}
-          {LEDGER_STRINGS.hiddenCount(hiddenCount)}
+          {LEDGER_STRINGS.hiddenCount(footerHiddenCount)}
         </p>
       )}
     </div>

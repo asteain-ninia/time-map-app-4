@@ -406,6 +406,8 @@ export const BASEMAP_ASPECT_STRINGS = {
     '地図は縦横比 2:1 で描画されます。補正すると、足りない側に余白を追加して 2:1 にします（画像自体は縮小しません）。このまま使用すると、地図に合わせて引き伸ばされます。',
   questionUncorrectable: (ratio: string): string =>
     `この画像の縦横比は ${ratio} です。2:1 から大きく離れているため補正できません。このまま使用しますか。`,
+  questionCorrectionTooLarge: (ratio: string): string =>
+    `この画像の縦横比は ${ratio} です。補正すると画像が大きくなりすぎるため、補正できません。このまま使用しますか。`,
   explainUncorrectable: '地図は縦横比 2:1 で描画されるため、このまま使用すると大きく歪みます。',
   /**
    * 補正すると地図の上で何が起きるか（増分 8E の手直し。反証 2-4）。余白を足すので、絵は

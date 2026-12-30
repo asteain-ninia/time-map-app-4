@@ -20,17 +20,18 @@ export interface IslandChoice {
 
 export interface IslandChoicesProps {
   readonly islands: readonly IslandChoice[];
+  readonly geometric?: boolean;
   readonly shownIsland: number | null;
   readonly onPlace: (island: number, place: IslandPlace) => void;
   readonly onShow: (island: number | null) => void;
 }
 
-export function IslandChoices({ islands, shownIsland, onPlace, onShow }: IslandChoicesProps): JSX.Element {
+export function IslandChoices({ islands, geometric, shownIsland, onPlace, onShow }: IslandChoicesProps): JSX.Element {
   const titleId = useId();
   return (
     <section className="knife-islands" data-testid="knife-islands" aria-labelledby={titleId}>
       <h3 className="knife-islands__title" id={titleId}>{KNIFE_STRINGS.islandsTitle}</h3>
-      <p className="knife-dialog__hint">{KNIFE_STRINGS.islandsHint}</p>
+      <p className="knife-dialog__hint">{geometric === true ? KNIFE_STRINGS.geometricIslandsHint : KNIFE_STRINGS.islandsHint}</p>
       <ul
         className="knife-islands__list"
         onBlur={(e) => {

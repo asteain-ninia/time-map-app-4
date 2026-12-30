@@ -45,6 +45,12 @@ describe('basemapAspectQuestion（判定は decideBasemapReplacement の 1 本�
       corrected: { widthPx: 400, heightPx: 200 },
     });
   });
+  it('第247 G2: 元の総画素数が範囲内でも余白を足すと上限を超えるときは補正不可',()=>{
+    expect(basemapAspectQuestion({widthPx:10000,heightPx:10000})).toEqual({
+      widthPx:10000,heightPx:10000,ratioLabel:'1:1',correctable:false,correctionTooLarge:true,corrected:null,
+    });
+    expect(basemapAspectQuestion({widthPx:8192,heightPx:8192})).toMatchObject({correctable:true});
+  });
   it('離れすぎていれば補正できない問い', () => {
     expect(basemapAspectQuestion({ widthPx: 1000, heightPx: 100 })).toMatchObject({
       ratioLabel: '10:1',
