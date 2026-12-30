@@ -23,11 +23,15 @@
 // `nodeFsOps` は `node:fs/promises` を使う本番環境用の実装である。
 
 import {
+  lstat as fsLstat,
   open as fsOpen,
+  readdir as fsReaddir,
   rename as fsRename,
   unlink as fsUnlink,
   type FileHandle,
 } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 /** 原子的な書き込みの結果。呼び出し側が失敗を無視できないよう判別可能な共用体にする。 */
 export type AtomicWriteResult =
@@ -67,6 +71,8 @@ export interface FsOps {
   rename: (from: string, to: string) => Promise<void>;
   /** 失敗時に一時ファイルを可能な限り削除する。例外は投げない。 */
   unlink: (path: string) => Promise<void>;
+  /** プロジェクトの保存に成功した後だけ、同じ保存先の古い書きかけを片付ける（B898）。 */
+  cleanupStaleTemps?: (targetPath: string, now: number) => Promise<void>;
 }
 
 /**
@@ -115,6 +121,9 @@ export const nodeFsOps: FsOps = {
   unlink: async (path) => {
     await fsUnlink(path);
   },
+  cleanupStaleTemps: (targetPath, now) => cleanupStaleTemps(
+    { listDir: fsReaddir, lstat: fsLstat, unlink: fsUnlink }, targetPath, now,
+  ),
 };
 
 /**
@@ -124,6 +133,56 @@ export const nodeFsOps: FsOps = {
  */
 export function tempPathFor(targetPath: string, token: string): string {
   return `${targetPath}.${token}.tmp`;
+}
+
+// 本番の一時ファイルの番号は randomUUID() の小文字の UUID v4（variant も固定）。
+// 別の番号の書き方や UUID に似せた名は、利用者のファイルかもしれないので消さない。
+const WRITE_TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+// 同じアプリの並行保存が 1 日以上止まっていることもあり得る。パスでなく番号を控えれば、
+// 大文字・小文字やシンボリックリンクなど経路の別名から同じディレクトリへ保存しても保護できる。
+const writing = new Map<string, number>();
+
+export interface StaleTempFsOps {
+  listDir: (dir: string) => Promise<readonly string[]>;
+  lstat: (path: string) => Promise<Stats>;
+  unlink: (path: string) => Promise<void>;
+}
+
+/** 同じ保存先の古い一時ファイルだけを、可能な範囲で消す（B898）。 */
+export async function cleanupStaleTemps(fs: StaleTempFsOps, targetPath: string, now: number): Promise<void> {
+  if (!Number.isFinite(now)) return;
+  const dir = dirname(targetPath);
+  const prefix = basename(targetPath) + '.';
+  const cutoff = now - ONE_DAY_MS;
+  let names: readonly string[];
+  try {
+    names = await fs.listDir(dir);
+  } catch {
+    return; // 一覧を読めなくても保存の成功は変えない。
+  }
+  const oldFile = (s: Stats): boolean => s.isFile() && s.nlink === 1 && s.mtimeMs < cutoff;
+  for (const name of names) {
+    if (!name.startsWith(prefix) || !name.endsWith('.tmp')) continue;
+    const token = name.slice(prefix.length, -4);
+    // 正規表現の末尾の $ は最終改行にも一致し得る。長さも比べてファイル名全体を厳密に照合する。
+    if (token.length !== 36 || !WRITE_TOKEN.test(token) || writing.has(token)) continue;
+    const path = join(dir, name);
+    try {
+      // lstat でリンク先を読まない。ディレクトリ・複数の名を持つファイルも消さない。
+      const seen = await fs.lstat(path);
+      if (!oldFile(seen)) continue;
+      // 一覧を得てから更新・置換されることもある。削除の直前に同じ実体のままか確かめる。
+      const latest = await fs.lstat(path);
+      if (!oldFile(latest) || writing.has(token) ||
+        latest.dev !== seen.dev || latest.ino !== seen.ino || latest.ctimeMs !== seen.ctimeMs ||
+        latest.mtimeMs !== seen.mtimeMs || latest.size !== seen.size) continue;
+      await fs.unlink(path);
+    } catch {
+      // 他の書き込みや別プロセスが片付けた・権限が無い等。保存自体を失敗にはしない。
+    }
+  }
 }
 
 /**
@@ -144,6 +203,7 @@ export async function atomicWrite(
   token: string,
 ): Promise<AtomicWriteResult> {
   const tempPath = tempPathFor(targetPath, token);
+  writing.set(token, (writing.get(token) ?? 0) + 1);
   let handle: unknown;
   try {
     handle = await fs.open(tempPath);
@@ -169,5 +229,9 @@ export async function atomicWrite(
       // 一時ファイルが存在しない可能性があるため無視する。既存のファイルには影響しない。
     }
     return { ok: false, error };
+  } finally {
+    const count = writing.get(token) ?? 0;
+    if (count <= 1) writing.delete(token);
+    else writing.set(token, count - 1);
   }
 }

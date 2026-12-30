@@ -231,9 +231,13 @@ function heldSpans(
   return { spans: [...spans, { start, end: within.end }], heirs };
 }
 
-/** 面 `owners` が、位置ごとに、どの期間にどの頂点を引くか。歴史の錨ごとの表は 1 度だけ作る。 */
+/**
+ * 面 `owners` が、位置ごとに、どの期間にどの頂点を引くか。
+ *
+ * 頂点だけを動かした歴史の錨は、面情報の体が隣の錨と同じ参照のまま、頂点の置き場だけが替わる。表は置き場ごとに作る。
+ */
 function heirFinder(histories: readonly FeatureHistory[], calendar: Calendar) {
-  const tables = new Map<LeafFeature, Map<string, VertexId>>();
+  const tables = new Map<VertexStore, Map<LeafFeature, Map<string, VertexId>>>();
   return (owners: ReadonlySet<FeatureId>, spot: string, start: TimePoint, end: TimePoint | null): readonly Heir[] =>
     histories.flatMap(({ featureId, series: { entries } }) => !owners.has(featureId) ? [] : entries.flatMap((entry, i): Heir[] => {
       const until = effectiveEnd(entries, i, calendar);
@@ -241,10 +245,12 @@ function heirFinder(histories: readonly FeatureHistory[], calendar: Calendar) {
       const { features, vertices } = entry.anchor.snapshot;
       return features.flatMap((face) => {
         if (face.id !== featureId || face.kind !== FEATURE_KIND.Leaf) return [];
-        let table = tables.get(face);
+        const byFace = tables.get(vertices) ?? new Map<LeafFeature, Map<string, VertexId>>();
+        tables.set(vertices, byFace);
+        let table = byFace.get(face);
         if (!table) {
           table = new Map(referencedVertexIds(face).map((id) => [samePointKey(getVertex(vertices, id)!.coordinate), id]));
-          tables.set(face, table);
+          byFace.set(face, table);
         }
         const id = table.get(spot);
         return id === undefined ? [] : [{
