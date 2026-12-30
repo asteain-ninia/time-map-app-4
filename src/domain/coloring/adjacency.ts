@@ -117,8 +117,3 @@ function computeAdjacencySignature(
   // 区切り文字を含む id が別のグラフと同じ文字列になるので、JSON にする。
   return JSON.stringify([nodes.map(strOf), edges]);
 }
-
-/** 隣接グラフの {@link AdjacencyGraph.signature} を返す。 */
-export function adjacencySignature(graph: AdjacencyGraph): string {
-  return graph.signature;
-}

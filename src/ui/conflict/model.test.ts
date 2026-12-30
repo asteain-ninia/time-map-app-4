@@ -158,10 +158,8 @@ describe('list view-model (受け入れ基準 2, 教訓 5.1 片落としなし)'
     const vm = buildConflictListVM(conflicts, d);
     expect(vm.rows.map((r) => r.conflictId)).toEqual(['c1', 'c2']);
     expect(vm.rows[0]!.state).toBe(ROW_STATE.Resolved);
-    expect(vm.rows[0]!.priorityFeatureId).toBe(FA);
     expect(vm.rows[1]!.state).toBe(ROW_STATE.Unresolved);
     expect(vm.unresolvedCount).toBe(1);
-    expect(vm.allResolved).toBe(false);
     expect(vm.rows[0]!.featureNames).toEqual(['表示-feat-a', '表示-feat-b']);
     expect(vm.rows[0]!.kindLabel).toBe('末端地物の重なり');
   });

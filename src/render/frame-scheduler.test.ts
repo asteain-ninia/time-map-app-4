@@ -59,7 +59,6 @@ describe('受け入れ基準 5: N requests collapse to 1 draw per frame', () => 
 
     fake.tick(100); // first frame runs
     expect(draws).toBe(1); // exactly one draw for all 50 requests
-    expect(fs.drawsPerformed).toBe(1);
     expect(fs.isDirty).toBe(false);
   });
 
@@ -131,8 +130,11 @@ describe('FR-110: 画面の更新の時刻が揺れても、上限の回数ま�
   /** 毎回描き直しを頼みながら、渡した時刻の列で回を進め、描いた回数を返す。 */
   const drawsOver = (fps: number, times: readonly number[]): number => {
     const fake = makeFakeScheduler();
+    let draws = 0;
     const fs = new FrameScheduler({
-      draw: () => undefined,
+      draw: () => {
+        draws += 1;
+      },
       schedule: fake.schedule,
       cancel: fake.cancel,
       fps,
@@ -141,7 +143,7 @@ describe('FR-110: 画面の更新の時刻が揺れても、上限の回数ま�
       fs.request();
       fake.tick(t);
     }
-    return fs.drawsPerformed;
+    return draws;
   };
   /** `hz` の画面の 1 秒分の時刻。0.1ms に丸め、`jitterMs` だけ交互に前後へ揺らす。 */
   const oneSecond = (hz: number, jitterMs = 0): number[] =>
