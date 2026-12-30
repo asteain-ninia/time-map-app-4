@@ -1,17 +1,4 @@
-// UI layer (U38 / settings): PURE validation + defaults factory + draft→commit
-// diff. Framework-free (imports nothing from React / Canvas / Electron): every
-// function here is a pure input→output mapping, single-run under Vitest
-// (NFR 5.8 / 受け入れ基準 8). The React dialog (`SettingsDialog.tsx`) and the
-// confirm-entry validation BOTH call these same functions, so an unvalidated
-// value can never reach the store even on a non-UI confirm path (教訓 5.26).
-//
-// SINGLE SOURCE OF TRUTH (教訓 5.19 / 5.36):
-//   - the setting types, per-key classification (project vs app) and the default
-//     values are owned ONCE by U16 (`../state/settings`). This module imports
-//     them and never re-defines them. The defaults factory below is a thin
-//     re-export of U16's `DEFAULT_PROJECT_SETTINGS` so the dialog's initial
-//     display, the new-project initialisation (U39) and the test expectations all
-//     read the same value (受け入れ基準 4 / 5).
+// 設定の値の検査。画面と確定の両方が使う。既定値や種類の分け方は `../state/settings` にある。
 
 import { isGridSpacing, GRID_SPACINGS_DEG } from '../../domain/basemap/grid';
 import {
@@ -30,32 +17,21 @@ import {
   MAX_RENDER_FPS,
   MIN_RENDER_FPS,
 } from '../state/settings';
-// U39 owns the FR-10 zoom-limit validation (range 0.1×..10000× + min ≤ max). The
-// project-settings confirm path runs it BEFORE writing the store (確定前検証,
-// 教訓 5.26), so an out-of-range / reversed zoom limit can never be saved — even on
-// a non-UI confirm. Single source: the rule lives once in U39 (単一の真実源).
+// 拡大率の検査は、ファイルの側と同じものを使う。
 import { validateZoomLimits } from '../file-ops/zoom-limit';
-// The persistence load schema (READ side) enforces every persisted year as an
-// integer within ±MAX_YEAR (yearSchema). The timeline-range confirm path (WRITE
-// side) MUST reject the same set, or a value the form accepts but the schema
-// rejects is saved and makes the .gimoza un-loadable on reopen (教訓 6.4.15 片側 shim).
-// Both sides share the ONE predicate + bound below (単一の真実源).
+// 年の範囲は、読み込みと同じ検査を使う。ずれると、保存したファイルが開けなくなる。
 import { MAX_YEAR, isPersistedYear } from '../../domain/time/validate';
 import { APP_FIELD_STRINGS, PROJECT_FIELD_STRINGS, SETTINGS_REJECTION_TEXT } from './strings';
 
-// --- Defaults factory (新規プロジェクト初期化の入口, 受け入れ基準 5) ----------
-
-// --- Validation result (教訓 5.26: テスト可能な戻り値 + 拒否理由) --------------
-
-/** A validation error keyed to the offending field, with a Japanese reason. */
+/** 断りの理由。 */
 export interface SettingsValidationError {
-  /** The field key the error belongs to (so the UI can place it inline). */
+  /** どの欄か。 */
   readonly field: string;
-  /** The Japanese rejection reason (FR-115). */
+  /** 画面に出す文。 */
   readonly message: string;
 }
 
-/** The result of validating a draft. Ok carries the clean value; otherwise errors. */
+/** 検査の結果。 */
 export type ValidationResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly errors: readonly SettingsValidationError[] };
@@ -68,36 +44,29 @@ function err<T>(errors: readonly SettingsValidationError[]): ValidationResult<T>
   return { ok: false, errors };
 }
 
-// --- Bounds (single place each numeric rule lives, 教訓 5.19) -----------------
-
-// Single-sourced in the domain settings-constraints module (shared with the
-// persistence load boundary so the form and the file can never disagree);
-// re-exported here for the existing UI call sites / tests that read them.
+// 読み込みの検査と同じ値を使う。
 export const OPACITY_MIN = DOMAIN_OPACITY_MIN;
 export const OPACITY_MAX = DOMAIN_OPACITY_MAX;
 export const OCCUPANCY_MIN = DOMAIN_OCCUPANCY_MIN;
 export const OCCUPANCY_MAX = DOMAIN_OCCUPANCY_MAX;
-/** Snap distance must be non-negative (a non-positive radius disables snapping). */
+/** 吸着の距離は 0 以上。0 なら吸着しない。 */
 export const SNAP_DISTANCE_MIN = DOMAIN_SNAP_DISTANCE_MIN;
-/** Marker cap must be a non-negative integer (0 == show none). */
+/** 頂点の印の上限は 0 以上の整数。0 なら出さない。 */
 export const VERTEX_MARKER_CAP_MIN = DOMAIN_VERTEX_MARKER_CAP_MIN;
-/** Undo-stack depth limit must be a positive integer (FR-74; at least 1). */
+/** 「元に戻す」の回数は 1 以上の整数。 */
 export const UNDO_STACK_SIZE_MIN = DOMAIN_UNDO_STACK_SIZE_MIN;
 
 function isFiniteNumber(n: number): boolean {
   return typeof n === 'number' && Number.isFinite(n);
 }
 
-// --- Rejection messages (single map, shared by UI + confirm entry, 教訓 5.26) -
-
-/** Japanese rejection messages, produced from a single source (FR-115). */
+/** 断る理由の文。 */
 export const REJECTION = {
   timelineOrder: SETTINGS_REJECTION_TEXT.timelineOrder,
   timelineYearBound: SETTINGS_REJECTION_TEXT.timelineYearBound(String(MAX_YEAR)),
   equatorNonPositive: SETTINGS_REJECTION_TEXT.equatorNonPositive,
   flatteningRange: SETTINGS_REJECTION_TEXT.flatteningRange,
-  // Derived from the single GRID_SPACINGS_DEG list (HB3-23) so the message can never
-  // drift from the actual allowed spacings when the list changes.
+  // 選べる間隔の一覧から作る。
   gridSpacing: SETTINGS_REJECTION_TEXT.gridSpacing(GRID_SPACINGS_DEG.join(SETTINGS_REJECTION_TEXT.gridSpacingSeparator)),
   gridVisibleType: SETTINGS_REJECTION_TEXT.gridVisibleType,
   gridOpacityRange: SETTINGS_REJECTION_TEXT.gridOpacityRange,
@@ -111,12 +80,8 @@ export const REJECTION = {
   empty: (field: NumericSettingKey): string => SETTINGS_REJECTION_TEXT.empty(NUMERIC_FIELD_LABELS[field]),
 } as const;
 
-// --- 空の数の欄（バグ狩り 2026-11-08-3 の 1-12）-----------------------------
-//
-// 設定の板の数の欄は、空にすると下書きへ NaN を入れる（`SettingsDialog` の `numberFromInput`）。
-// 以前は `Number('')` が 0 になり、欄によって黙って前の値（0）に戻ったり、「最小年は最大年より
-// 小さく」「0 より大きい値を」のような関係のない理由で断られたりした。ここでは空の欄を先に
-// 拾って「その欄が空です」とだけ言い、その欄のほかの検査は飛ばす。
+// 空の数の欄には、`numberFromInput` が NaN を入れる。先に見つけて「空です」とだけ言い、
+// その欄のほかの検査は飛ばす。
 
 /** 数を打つ欄の鍵（空の欄の名前を引くため）。 */
 const PROJECT_NUMERIC_KEYS = [
@@ -153,10 +118,7 @@ const NUMERIC_FIELD_LABELS: Readonly<Record<NumericSettingKey, string>> = {
   undoStackSize: APP_FIELD_STRINGS.undoStackSize,
 };
 
-/**
- * 空の欄（NaN）を検出する。返すのは空だったキーの集合と、その欄ごとの「空です」。呼び出し元は、
- * 集合に入ったキーに対するほかの検査を飛ばす（空の欄に別の理由を重ねない）。
- */
+/** 空の欄を探し、その欄の番号と「空です」の文を返す。 */
 function emptyNumericFields<T extends object>(
   draft: T,
   keys: readonly (keyof T & NumericSettingKey)[],
@@ -172,14 +134,7 @@ function emptyNumericFields<T extends object>(
   return { empty, errors };
 }
 
-// --- Project-settings validation --------------------------------------------
-
-/**
- * Validate a draft of the PROJECT settings (FR-109). Every numeric/range rule is
- * applied here so the UI form and the confirm entry agree (教訓 5.26). Returns the
- * clean value on success; otherwise the full list of Japanese rejection reasons
- * (受け入れ基準 7: 拒否理由を戻り値としても扱う).
- */
+/** プロジェクト設定を検査する。 */
 export function validateProjectSettings(
   draft: ProjectSettings,
 ): ValidationResult<ProjectSettings> {
@@ -208,13 +163,12 @@ export function validateProjectSettings(
   } else if (!isFiniteNumber(draft.timelineMinYear) || !isFiniteNumber(draft.timelineMaxYear)) {
     errors.push({ field: 'timelineMinYear', message: REJECTION.notANumber });
   } else {
-    // Reject exactly what the persistence yearSchema rejects (integer within
-    // ±MAX_YEAR) so a saved timeline range is always re-loadable (書込⊆読込).
+    // 読み込みで断られる年は、ここでも断る。
     const minOk = isPersistedYear(draft.timelineMinYear);
     const maxOk = isPersistedYear(draft.timelineMaxYear);
     if (!minOk) errors.push({ field: 'timelineMinYear', message: REJECTION.timelineYearBound });
     if (!maxOk) errors.push({ field: 'timelineMaxYear', message: REJECTION.timelineYearBound });
-    // The order rule is only meaningful once both endpoints are valid years.
+    // 大小の順は、両方が正しい年のときだけ見る。
     if (minOk && maxOk && draft.timelineMinYear >= draft.timelineMaxYear) {
       errors.push({ field: 'timelineMinYear', message: REJECTION.timelineOrder });
     }
@@ -224,9 +178,7 @@ export function validateProjectSettings(
     errors.push({ field: 'gridSpacingDeg', message: REJECTION.gridSpacing });
   }
 
-  // FR-13 グリッド ON/OFF: the visibility flag must be a boolean. Defensive (the UI
-  // checkbox always yields a boolean), mirroring the persistence schema's z.boolean()
-  // so the form and the file agree an off-type value is rejected (書込⊆読込).
+  // 読み込みと同じく、真偽でない値を断る。
   if (typeof draft.gridVisible !== 'boolean') {
     errors.push({ field: 'gridVisible', message: REJECTION.gridVisibleType });
   }
@@ -250,9 +202,7 @@ export function validateProjectSettings(
     errors.push({ field: 'areaLabelOccupancyThreshold', message: REJECTION.occupancyRange });
   }
 
-  // FR-10 zoom-limit validation, delegated to U39 (range 0.1×..10000× + min ≤ max,
-  // 単一の真実源). Map U39's field codes onto the settings error shape so the dialog
-  // can place them inline next to the zoom inputs (教訓 5.26 通知と戻り値の両方).
+  // 拡大率。欄のそばに出せるよう、設定の断りの形に直す。
   const zoom = validateZoomLimits(draft.zoomMin, draft.zoomMax);
   if (!zoom.ok) {
     for (const e of zoom.errors) {
@@ -265,13 +215,7 @@ export function validateProjectSettings(
   return errors.length === 0 ? ok(draft) : err(errors);
 }
 
-// --- App-settings validation -------------------------------------------------
-
-/**
- * Validate a draft of the APP settings (FR-110). FPS range 1〜60, snap distance
- * non-negative, marker cap a non-negative integer. Same rules as the UI form
- * (教訓 5.26). Returns the clean value or the Japanese rejection reasons.
- */
+/** アプリ全体設定を検査する。 */
 export function validateAppSettings(draft: AppSettings): ValidationResult<AppSettings> {
   const blank = emptyNumericFields(draft, APP_NUMERIC_KEYS);
   const errors: SettingsValidationError[] = [...blank.errors];

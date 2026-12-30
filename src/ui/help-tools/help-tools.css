@@ -1,13 +1,4 @@
-/* UI layer (HB-8 / HB-9): styles for the ツール / ヘルプ command views.
- *
- * The layering follows the modal convention used by the conflict modal (教訓 5.14):
- * a full-surface backdrop that captures input, with the dialog above it. These
- * views live in the App overlay layer. This file ALSO carries the U38 settings
- * dialog styles: that dialog (settings/SettingsDialog.tsx) was never mounted before
- * HB-8, so its classes had no stylesheet — mounting it via 設定 needs them.
- */
-
-/* --- shared help/tools modal frame ---------------------------------------- */
+/* 「ツール」と「ヘルプ」の画面、設定の画面。 */
 
 .help-modal-root {
   position: fixed;
@@ -30,7 +21,7 @@
   z-index: 2; /* above the backdrop */
   max-width: 640px;
   width: 90%;
-  /* 本文だけがスクロールし、確定の列は窓の中に残る（教訓 5.61 の 3 段の形）。 */
+  /* 本文だけがスクロールし、下のボタンはいつも見える。 */
   display: flex;
   flex-direction: column;
   max-height: 88vh;
@@ -53,7 +44,7 @@
 
 .help-dialog__body {
   flex: 1 1 auto;
-  /* 確定の列と見出しに押されても、本文が 0px に潰れない下限（教訓 5.61）。 */
+  /* 確定の列と見出しに押されても、本文が 0px に潰れない下限。 */
   min-height: 56px;
   overflow-y: auto;
 }
@@ -69,8 +60,6 @@
   display: flex;
   justify-content: flex-end;
 }
-
-/* --- about / shortcuts / diagnostics -------------------------------------- */
 
 .about-panel__name {
   font-size: 16px;
@@ -116,7 +105,7 @@
   color: var(--c-text-muted);
 }
 
-/* --- U38 settings dialog (mounted via 設定; classes from SettingsDialog) --- */
+/* 設定の画面。 */
 
 .settings-modal-root {
   position: fixed;
@@ -139,7 +128,7 @@
   z-index: 2;
   max-width: 720px;
   width: 92%;
-  /* 本文だけがスクロールし、確定の列は窓の中に残る（教訓 5.61 の 3 段の形）。 */
+  /* 本文だけがスクロールし、下のボタンはいつも見える。 */
   display: flex;
   flex-direction: column;
   max-height: 90vh;
@@ -151,7 +140,7 @@
   padding: var(--dialog-pad);
 }
 
-/* 中の部品をまとめて無効にするためだけの囲み。並びと巻き取りは `.settings-dialog` が決める。 */
+/* 中の部品をまとめて無効にするための囲み。 */
 .settings-dialog__controls {
   display: contents;
 }
@@ -169,7 +158,7 @@
 
 .settings-dialog__body {
   flex: 1 1 auto;
-  /* 確定の列と見出しに押されても、本文が 0px に潰れない下限（教訓 5.61）。 */
+  /* 確定の列と見出しに押されても、本文が 0px に潰れない下限。 */
   min-height: 56px;
   overflow-y: auto;
 }
@@ -215,9 +204,8 @@
   margin-bottom: 10px;
 }
 
-/* プロジェクト設定の欄は、見出しの列（固定幅）と欄の列の 2 列に並べて、欄の左端をそろえる（B949 イ）。
- * 見出しの直後に欄を続けると、見出しの長さで欄の左端が行ごとにずれていた。列より長い見出しは 2 行に折る。
- * 升目つきの行（升目が先、見出しが後）は、升目を欄の列の左端にそろえる。 */
+/* 見出しの列と欄の列に分け、欄の左端をそろえる。長い見出しは 2 行に折る。チェックボックスは、
+   欄の列の左端に置く。 */
 .settings-section--project {
   --settings-label-w: 168px;
 }
@@ -271,8 +259,8 @@
   margin: 0 0 12px;
 }
 
-/* K-6「読むだけ」(教訓 5.13): プロジェクト設定タブの部品が全部無効になっている理由。
-   ただの補足 (__hint) より一段強く出す — 無効の理由が読めないと「壊れている」に見える。 */
+/* プロジェクトの設定を変えられない理由。読めないと壊れているように見えるので、補足の文より
+   目立たせる。 */
 .settings-section__readonly {
   font-size: 13px;
   color: #664d03;
@@ -290,7 +278,7 @@
   gap: 8px;
 }
 
-/* 囲みと見出しは、表示設定の囲み（`shell.css` の `.display-filter__kinds`）と同じ見た目（B918）。 */
+/* 囲みと見出しは、表示設定（`shell.css` の `.display-filter__kinds`）と同じ見た目。 */
 .settings-palette {
   min-inline-size: 0;
   margin: 0;
@@ -318,11 +306,7 @@
   margin-bottom: 6px;
 }
 
-/* --- 診断情報のエラーログ（FR-117 / N-34）----------------------------------
- *
- * 表示側だけが未結線で、ここは長らく「記録されたエラーはありません。」の固定文言だった。
- * 1 件ずつ「種別・記録時刻（実時間）・操作時の作中時刻・本文・文脈・原因」を出す。
- * 件数が増えても診断ダイアログが伸びきらないよう、この節の中だけでスクロールさせる。 */
+/* 診断情報のエラーの一覧。件数が多くても、この中だけでスクロールする。 */
 .diagnostics-panel__entries {
   list-style: none;
   margin: 0;
@@ -360,7 +344,7 @@
   overflow-wrap: anywhere;
 }
 
-/* 増分 8D: 設定の「保存とバックアップ」。［適用］と「適用しました」を 1 行に並べる。 */
+/* 設定の「保存とバックアップ」。［適用］と「適用しました」を 1 行に並べる。 */
 .settings-backup__actions {
   display: flex;
   align-items: center;

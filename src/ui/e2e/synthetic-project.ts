@@ -1,16 +1,5 @@
-// E2E 専用の合成データ生成（増分 4。T-2「隠し観測・投入口は仕様として残し、足す一方にする」）。
-//
-// **なぜ要るか**: 受け入れ条件に「**5,000 行の合成データで台帳の DOM ノードが 20 個以下**」
-// がある（設計書 §F.3 / 実装計画 §4）。5,000 件を画面の操作で作るのは現実的でないし、
-// 5,000 件入りの `.gimoza` をリポジトリへ置くのも重い（実データ 775 件で 2MB）。
-// **その場で組んでドメインへ流し込む口**を 1 つだけ開ける。
-//
-// **本番ビルドでは生えない。** 登録は `registerE2eHarnessAction` を通り、preload の
-// E2E ブリッジ（`E2E_TEST=1` のときだけ main が積む旗）が無ければ no-op になる。
-//
-// 形は「1 度に全部が現在時刻に存在する末端地物」で、階層は付けない（台帳の行数と
-// 仮想スクロールを測るのが目的で、階層の畳み込みは別の検査が見る）。頂点は 1 件につき
-// 4 つの小さな四角で、地図の描画が重くならないよう **世界の端に等間隔で並べる**。
+// E2E の合成データ。大きなファイルをリポジトリに置かず、その場で作る。`registerE2eHarnessAction` で
+// 登録するので、本番では使えない。
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createAnchor } from '../../domain/anchor';
@@ -31,8 +20,8 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 
 /**
- * 件数や錨の多い合成データの地物の色。アプリで描いた面と同じく、パレットの色にする。パレットに無い色だと、1 件消しただけで残りの全部が
- * 塗り直されて錨が増え、アプリで作った記録とは違う動きになる（B178）。
+ * 地物の色は、配色の色から取る。配色に無い色だと、1 件消しただけで残りが全部塗り直され、
+ * 歴史の錨が増える。
  */
 const SYNTHETIC_FILL = DEFAULT_BASE_COLORS[0]!;
 const SYNTHETIC_COLOR = createColorInfo(true, SYNTHETIC_FILL, deriveSelectedColor(SYNTHETIC_FILL), '#0d47a1');
@@ -41,18 +30,15 @@ const SYNTHETIC_COLOR = createColorInfo(true, SYNTHETIC_FILL, deriveSelectedColo
 const SIDE_DEG = 0.05;
 
 /**
- * `count` 件の末端地物を持つプロジェクトを組む。名前は `合成地物0001` の形で、
- * **並びは id の昇順**（束の並びと通し番号の検査が読みやすい）。
- *
- * 既存のプロジェクトの設定（暦・測地・格子）はそのまま引き継ぐ ―― 設定まで作り替えると、
- * 合成データを載せたあとの画面が「別のアプリ」になってしまう。
+ * 末端地物を `count` 件持つプロジェクトを作る。名前は `合成地物0001` の形で、id の順に並ぶ。
+ * 暦や測地の設定は、今のプロジェクトのものを使う。
  */
 export function buildSyntheticProject(base: DomainProject, count: number): DomainProject {
   const color = SYNTHETIC_COLOR;
   const histories: FeatureHistory[] = [];
   for (let i = 0; i < count; i += 1) {
     const key = String(i).padStart(4, '0');
-    // 世界を 100 列で折り返して並べる（-179 ～ +179 / -89 ～ +89 の中に収まる）。
+    // 100 列で折り返して並べる。
     const lon = -179 + (i % 100) * 3.5;
     const lat = -89 + Math.floor(i / 100) * 1.7;
     const corners: readonly [number, number][] = [
@@ -71,9 +57,8 @@ export function buildSyntheticProject(base: DomainProject, count: number): Domai
       createShape([createTerritoryRing(asRingId(`syn-r-${key}`), vertices.map((v) => v.id))]),
       { kindLabel: i % 2 === 0 ? '合成の州' : '合成の国' },
     );
-    // **1 地物 = 1 スナップショット**（自分と自分の頂点だけ）。実データもこの形である
-    // （錨 1 本が世界全部を持つ形にすると、`featuresAt` が 履歴数 × 地物数 になって
-    // 5,000 件では二乗の仕事になり、読み込みそのものが検査の対象になってしまう）。
+    // 歴史の錨 1 つに、地物 1 つだけを入れる。全部の地物を入れると、読み込みに件数の
+    // 2 乗の時間がかかる。
     const anchor = createAnchor(asAnchorId(`syn-a-${key}`), {
       features: [feature],
       vertices: createVertexStore(vertices),
@@ -87,26 +72,17 @@ export function buildSyntheticProject(base: DomainProject, count: number): Domai
 }
 
 /**
- * **1 地物が `count` 本の錨を持つ**プロジェクトを組む（増分 6）。受け入れ条件
- * （設計書 §F.2）が「選択中の 1 地物が 5 万錨を持つ合成データ」で書かれているので、
- * その形をその場で作る口を開ける。5 万錨入りの `.gimoza` はリポジトリへ置けない
- * （錨 1 本＝スナップショット 1 部なので、実データ換算で数百 MB になる）。
+ * 1 つの地物に `count` 個の歴史の錨があるプロジェクトを作る。
  *
- * `asAggregateChild`（既定は立てる）を立てると、その地物を **集約地物の下位領域** にする。記録の置き場は
- * 下位領域も自分の系列だけ（技術方針 §6.15。開くときに揃える）なので、下位領域は自分の系列に `count` 本の
- * 錨を持ち、集約地物は自分の系列に 1 本だけ錨を持つ（実データを開いて揃えた後と同じ形）。
+ * `asAggregateChild`（既定は真）なら、その地物を集約地物の下位領域にする。下位領域が `count`
+ * 個、集約地物が 1 個の歴史の錨を持つ。
  */
 export function buildSyntheticAnchorProject(
   base: DomainProject,
   count: number,
   options?: {
     readonly asAggregateChild?: boolean;
-    /**
-     * **1 年の中に錨を並べる**（束の吹き出しの相手。設計書 §F.2 規則 6-2 の
-     * 「1 年に複数の錨があるとき」）。開始は月日で分ける ―― 系列の不変条件 INV-1 は
-     * 開始時刻が厳密に増加することを求めるので、同じ日には置けない。
-     * 12 本まで（月ごと）。
-     */
+    /** 先頭の何個を、同じ年の別の月に置くか。12 まで。同じ日には 2 つ置けない。 */
     readonly withinOneYear?: number;
   },
 ): DomainProject {
@@ -117,8 +93,7 @@ export function buildSyntheticAnchorProject(
   const parentId = asFeatureId('syn-anchor-parent');
   const entries = [];
   for (let i = 0; i < count; i += 1) {
-    // 形をわずかに動かして「その錨で何かが変わった」ようにする（錨の一覧の各行が「変化なし」で
-    // 埋まらないようにする）。
+    // 歴史の錨ごとに形を少し変える。同じだと、一覧の行が全部「変化なし」になる。
     const lon = -10 + (i % 1000) * 0.001;
     const lat = 10 + Math.floor(i / 1000) * 0.001;
     const vertices = [
@@ -148,8 +123,7 @@ export function buildSyntheticAnchorProject(
       features: [child],
       vertices: createVertexStore(vertices),
     });
-    // 既定は 1 年に 1 本（0 年・1 年・…）。`withinOneYear` を渡した先頭のぶんだけは
-    // **同じ年の別の月**に置き、束の吹き出しへ到達できる形にする。
+    // ふつうは 1 年に 1 個。`withinOneYear` の分は、最初の年の別の月に置く。
     const start =
       i < withinOneYear
         ? { granularity: 'yearMonth' as const, year: 1200, month: (i % 12) + 1 }
@@ -198,26 +172,20 @@ export function syntheticNestChildName(index: number): string {
   return `合成州 ${String(index + 1).padStart(2, '0')}`;
 }
 
-/** {@link buildSyntheticNestedProject} の任意の入力。 */
+/** {@link buildSyntheticNestedProject} の、省ける引数。 */
 export interface SyntheticNestedOptions {
   /**
-   * 集約地物を、下位領域ごとこの年から始め、`years[0]` までは下位領域を持ったままの 1 枚の面（末端地物）にする。
-   * 画面の編集ではこの形を作れない（確定が集約地物と直轄領に作り替える。`affiliation/leaf-parent-settle.ts`）が、
-   * 保存前の確認で検出される形なので、そのダイアログを開く E2E のために合成データで直接載せる。
+   * 集約地物を下位領域ごとこの年から始め、`years[0]` からそれまでは、下位領域を持ったままの
+   * 末端地物にする。画面の編集では作れない形で、保存の前の確認の画面を開く E2E のために使う。
    */
   readonly leafParentFrom?: number;
 }
 
 /**
- * **記録の置き場の検査のための合成データ**（司令塔の決定 (1)(2)。増分 7 の手直し A）。
+ * 集約地物 1 件と、下位領域 `childCount` 件のプロジェクトを作る。どれも自分の歴史の錨を
+ * `years` の数だけ持つ。移す先として、別の面「合成の外の国」も置く。
  *
- * 実データの「デーレ共和国 60 州」を開いて揃えた後と同じ形を作る ―― 集約地物 1 件と、その下位領域
- * `childCount` 件が、それぞれ自分の系列を持つ（記録の置き場は自分の系列だけ。技術方針 §6.15）。
- * 錨は集約地物にも下位領域にも `years` のぶんだけ並べるので、「全部の年の記録」が効いているかを画面から
- * 数えられる（集約地物の錨は中身が年で変わらない。「この年に歴史の錨を作成」で作った錨と同じ形）。
- *
- * 別の親へ移す先として、最上位の面「合成の外の国」を 1 件だけ自分の系列つきで置く。
- * 子は横に並べた正方形で、集約地物の形＝子の和になる（FR-35 を満たす）。隣り合う子は境の 2 頂点を共有する。
+ * 下位領域は横に並べた正方形で、隣と 2 つの頂点を共有する。
  */
 export function buildSyntheticNestedProject(
   base: DomainProject,
@@ -232,7 +200,7 @@ export function buildSyntheticNestedProject(
     asFeatureId(`syn-nest-child-${String(i)}`),
   );
 
-  // 頂点は格子点ごとに 1 つ（id も座標も格子点で決まる）。隣り合う子は境の 2 頂点を共有する（吸着で描いた形）。
+  // 頂点は格子点ごとに 1 つ。隣り合う下位領域が共有する。
   const latticeVertex = (col: number, row: number): ReturnType<typeof createVertex> =>
     createVertex(asVertexId(`v-nest-${String(col)}-${String(row)}`), storedCoordinate({
       lon: -20 + col * SIDE_DEG,
@@ -370,25 +338,20 @@ export const SYNTHETIC_MOVE_IDS = {
 const MOVE_TILE_DEG = 20;
 
 /**
- * **集約地物を［動かす］で引く検査のための合成データ**（所有者の裁定 2026-11-01）。
- * `buildSyntheticNestedProject` の子は同じ大きさの四角が並ぶだけで、外の地物とは頂点を共有しないので、共有の
- * 扱いを確かめられない。こちらは東西に並べた帯で、隣どうしが同じ頂点 id を引く。
+ * 集約地物を［動かす］で引くテストのデータ。隣どうしが頂点を共有する。
  *
- *     連邦（集約。錨 1000・1500。1500 年から州 D が加わる）
- *       ├ 地方（集約。錨 1000）
- *       │   ├ 州 A（錨 1000。穴あり。西南の角を西の国と共有）
- *       │   └ 州 B（錨 1000。飛び地あり）
- *       ├ 州 C（錨 1000・1500。東の辺を隣の国と共有）
- *       └ 州 D（錨 1500。1500 年から居る）
- *     隣の国（最上位の末端。自分の系列）
- *     西の国（最上位の末端。州 A の西南の角だけを引き、州 A の南西に角 1 点で接する）
- *     町（点情報。州 A の上に描かれ、頂点は共有しない）
- *     封じられた連合（集約）— 州の西の辺を西の囲み、東の辺を東の囲み（どちらも外の面情報）が
- *       引き、州の頂点が全部外と共有なので何も動かせない
+ *     連邦（集約。歴史の錨 1000・1500。1500 年から州 D が加わる）
+ *       ├ 地方（集約。歴史の錨 1000）
+ *       │   ├ 州 A（歴史の錨 1000。穴あり。西南の角を西の国と共有）
+ *       │   └ 州 B（歴史の錨 1000。飛び地あり）
+ *       ├ 州 C（歴史の錨 1000・1500。東の辺を隣の国と共有）
+ *       └ 州 D（歴史の錨 1500）
+ *     隣の国（末端）
+ *     西の国（末端。州 A に、西南の角の 1 点で接する）
+ *     町（点情報。州 A の上。頂点は共有しない）
+ *     封じられた連合（集約）— 州の頂点を全部、西の囲みと東の囲みが共有していて、動かせない
  *
- * どの地物も自分の系列を持つ（記録の置き場は自分の系列だけ。技術方針 §6.15）。
- * 共有頂点を作れるのは面情報どうしと線情報どうしだけなので、外との共有はどれも面情報で作る。
- * 読み込みの検査（`checkConsistency`）を通る（`synthetic-project.aggregate-move.test.ts`）。
+ * 点と面は頂点を共有できないので、外との共有はどれも面で作る。
  */
 export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainProject {
   const ids = SYNTHETIC_MOVE_IDS;
@@ -418,10 +381,9 @@ export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainP
   const holeA = box('hole-a', -34, LAT + 6, 8);
   const islandB = box('island-b', -14, LAT + 30, 8);
   const boxD = box('d', -40, LAT - 30, 15);
-  // 西の国は州 A の西南の角 b0 から南西へ広がる（x ≤ -40・y ≤ 0 の側）。州 A とは b0 の 1 点でしか
-  // 接せず、1500 年の州 D とも、E2E が連邦・地方を (6,-4)・(8,6)・(26,6) だけ引いた形とも重ならない。
+  // 西の国は b0 から南西へ広がる。州 D とも、E2E が動かした後の形とも重ならない。
   const westBody = [v('west0', -60, LAT - 10), v('west1', -42, LAT - 10), b0, v('west3', -60, LAT)];
-  // 封じられた州は 40〜55 の四角（左下・右下・右上・左上の順）。西の囲みは西の辺を、東の囲みは東の辺を引く。
+  // 封じられた州の角は、左下・右下・右上・左上の順。
   const [sealed0, sealed1, sealed2, sealed3] = [
     v('sealed0', 40, LAT + 30),
     v('sealed1', 55, LAT + 30),

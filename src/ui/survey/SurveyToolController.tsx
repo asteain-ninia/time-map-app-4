@@ -1,33 +1,9 @@
-// U37 — the survey-mode INTEGRATION components (FR-14 / FR-15 / FR-16,
-// 教訓 5.2 / 5.7 / 5.8 / 5.14).
+// 測量のツールの部品。
+// - {@link SurveyToolController}: いつも置く。線を地図に描き、ツールやモードの切り替えと
+//   Escape で、測りかけを捨てる。測量をやめても、測った線は残す。
+// - {@link SurveyMapBridge}: 測量の間だけ、地図の上に重ねる入力の層。
 //
-// This is the layer-crossing wiring the audit flagged as missing: the pure survey
-// state machine (domain/survey) + the pure render-batch builder (survey-batch)
-// were complete and tested but had NO UI consumer (教訓 5.7「ロジックはあるが UI
-// から呼ばれない」). Two components split the duties:
-//
-//   - {@link SurveyToolController} (headless, mounted in the shell overlay,
-//     ALWAYS): feeds `buildSurveyPrimitives(survey)` into the renderer's
-//     DEDICATED persistent survey layer on every state change — the batch builder
-//     draws confirmed lines regardless of `active`, so exiting survey mode keeps
-//     the lines visible (FR-15). It also owns the controller-side reset契約 rows
-//     (仕様書 §7): arming ANY edit tool disables survey mode (draft discarded,
-//     confirmed lines KEPT — 入力軸の相互排他: at most one map-covering input
-//     bridge), a View/Add/Edit mode switch cancels the draft only (survey stays
-//     active — a separate 補助モード axis, specs/U37 §2.1), Escape cancels the
-//     draft (focus-guard aware), and the drafting state is reported up
-//     (onDrawingChange) so the host suspends the global shortcut dispatcher.
-//
-//   - {@link SurveyMapBridge} (mounted through AppShell's `mapOverlay` slot,
-//     INSIDE the real map cell): the transparent input layer, existing only
-//     while survey mode is active (教訓 5.14). Mounting it in the map cell —
-//     not in the whole-shell overlay grid — makes its client rect equal the
-//     canvas' by construction (単一真実源: the same box screenToWorld measures),
-//     and it can never cover the 上部バー survey controls / timeline / toolbar
-//     the way a full-shell scaffold with collapsed auto rows would.
-//
-// Neither component holds survey truth of its own — every transition flows
-// through the store's thin survey actions into domain/survey (教訓 5.29).
+// 状態はストアにあり、ここでは持たない。
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useStore } from 'zustand';
@@ -46,31 +22,21 @@ import {
   type SurveyStyle,
 } from './survey-batch';
 
-// --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
-
-/** The render sink for the PERSISTENT survey layer (U17 / host-ports drawSurvey). */
+/** 線を描く口。 */
 export interface SurveyDrawSink {
   drawSurvey(primitives: readonly DrawPrimitive[]): void;
 }
 
-/**
- * Press→release movement (CSS px) at or above which a left gesture is a PAN, not
- * a survey click (教訓 5.8 クリックとドラッグの弁別). Matches the drag threshold
- * discipline of the map dispatcher: a genuine click confirms, a drag never does.
- */
+/** 押してから離すまでにこれ以上動いたら、測量の点ではなく地図の移動とする（px）。 */
 export const SURVEY_CLICK_MOVE_THRESHOLD_PX = 5;
 
 export interface SurveyToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
-  /** The persistent survey render sink (U17 dedicated layer, 仕様書 §3). */
+  /** 線を描く口。 */
   readonly drawSink: SurveyDrawSink;
-  /**
-   * Report whether a measurement DRAFT is in progress (start placed, end not
-   * yet). The host suspends the global shortcut dispatcher while true, so the
-   * controller's own Escape is the only keyboard consumer during a draft.
-   */
+  /** 測りかけ（始点だけを決めた状態）かを伝える。真の間、ホストは全体のショートカットを止める。 */
   readonly onDrawingChange?: ((drafting: boolean) => void) | undefined;
-  /** Survey draw style override (defaults to {@link DEFAULT_SURVEY_STYLE}). */
+  /** 描き方。 */
   readonly style?: SurveyStyle | undefined;
 }
 
@@ -84,32 +50,20 @@ export function SurveyToolController<S>(
   const activeTool = useStore(store, (s) => s.activeTool);
   const mode = useStore(store, (s) => s.mode);
 
-  // --- Persistent draw (FR-15): push the WHOLE survey batch on every survey
-  // change. The controller stays mounted while survey is OFF, and
-  // buildSurveyPrimitives draws the confirmed lines regardless of `active`, so
-  // exiting survey mode keeps the lines visible until an explicit clear pushes
-  // an empty batch (教訓 5.18: [] is a true frame — the layer then clears with
-  // no dedicated clearing code).
+  // 変わるたびに全部を描き直す。測量をやめても線は出たままで、消えるのはクリアしたときだけ。
   useEffect(() => {
     drawSink.drawSurvey(buildSurveyPrimitives(survey, style));
   }, [survey, style, drawSink]);
 
-  // --- Reset契約 (a) 編集ツール選択 (仕様書 §7 / 入力軸の相互排他): arming any
-  // toolbar tool while survey is ON disables survey mode in response — the
-  // survey bridge unmounts as the tool bridge mounts, so the map is covered by
-  // at most ONE input layer. disableSurveyMode discards the draft ONLY; the
-  // confirmed lines stay drawn (FR-15 — the named U37 §6 pitfall).
+  // ツールを選んだら、測量をやめる。入力の層を 2 つ重ねないため。測った線は残す。
   useEffect(() => {
     if (survey.active && activeTool !== null) {
       store.getState().surveyDisable();
     }
   }, [survey.active, activeTool, store]);
 
-  // --- Reset契約 (b) mode 切替 (仕様書 §7): a View/Add/Edit change cancels the
-  // in-progress DRAFT only — survey stays active (separate axis, U37 §2.1) and
-  // the confirmed lines stay. Keyed on a prev-mode ref so the initial mount
-  // never fires a spurious cancel; surveyCancelDraft is an identity no-op when
-  // there is no draft, so a mode switch with nothing drafted writes nothing.
+  // モードを切り替えたら、測りかけだけを捨てる。測量は続ける。最初の描画で動かないよう、
+  // 前のモードと比べる。
   const prevModeRef = useRef(mode);
   useEffect(() => {
     if (prevModeRef.current === mode) return;
@@ -117,9 +71,7 @@ export function SurveyToolController<S>(
     store.getState().surveyCancelDraft();
   }, [mode, store]);
 
-  // --- Escape → cancel the draft (U37 §4.2). Listening ONLY while a draft
-  // exists, with the shared focus-guard standing down over text-editing targets
-  // (教訓 5.13: one guard predicate, no per-controller re-implementation).
+  // Escape で測りかけを捨てる。測りかけがある間だけ受ける。
   const drafting = survey.active && survey.draft !== null;
   useToolKeydown({
     active: drafting,
@@ -132,52 +84,30 @@ export function SurveyToolController<S>(
     deps: [drafting, store],
   });
 
-  // --- Shortcut suspension boundary: mirror the drafting state up. On unmount
-  // (or boundary change) the cleanup clears the flag so a torn-down controller
-  // never leaves the global dispatcher suspended (教訓 5.2 全経路で破棄).
-  // 始点の受け付けを表示した直後の Ctrl+Z も大域へ漏らさない（B391）。
+  // 測りかけかをホストへ伝える。
   useReportDrawing(props.onDrawingChange, drafting);
 
-  // Headless: the input bridge lives in the MAP CELL (SurveyMapBridge via
-  // AppShell.mapOverlay), not in the shell overlay — see the module doc.
   return null;
 }
 
-// --- The transparent map-input bridge (survey.active の間だけ) ----------------
-
 export interface SurveyMapBridgeProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
-  /** Pointer client-coords → world (U17 — the SAME transform the draw uses). */
+  /** 画面の座標を、地図の座標にする。描画と同じ変換を使う。 */
   readonly screenToWorld: ScreenToWorld;
-  /**
-   * Forward camera-only raw events (wheel + non-left pointer) from the survey
-   * input bridge to the live map dispatcher, so パン/ズーム keep working while
-   * surveying (the knife bridge pattern). Optional: defaults to a no-op.
-   */
+  /** ホイールと中ボタンを、地図の移動・拡大へ渡す。 */
   readonly mapCameraInput?: MapCameraInput | undefined;
   /**
-   * 確認のダイアログが地図を覆っている（B117）。開いた瞬間に左クリックの押下をキャンセルする。
-   * キャンセルしないと、ダイアログの裏で離しても、閉じてから離しても、測量の点が 1 つ打たれる。左
-   * ドラッグによる地図の移動は地図の入力層がキャンセルする。
+   * 確認の画面が地図を覆っているか。開いたら、押している左ボタンを無かったことにする。しないと、
+   * 離したときに測量の点が打たれる。
    */
   readonly boardOpen?: boolean | undefined;
 }
 
 /**
- * The survey map-input layer (教訓 5.14), rendered INSIDE the map cell through
- * AppShell's `mapOverlay` slot so its client rect equals the canvas' box by
- * construction. Mounted only while survey mode is active; it:
- *   - LEFT button: records the press position; on release under the movement
- *     threshold it confirms a survey click at the PRESS point (教訓 5.8 — a drag
- *     is a camera gesture and never confirms);
- *   - feeds pointer moves during a draft to the live hover preview, coalesced by
- *     rAF to at most ONE store write per frame (NFR 5.1);
- *   - forwards wheel + non-left presses (and all moves/releases) to the live map
- *     dispatcher so ズーム / 中ボタンパン keep working while surveying.
+ * 測量の間、地図の上に重ねる入力の層。左クリックで点を打ち、ホイールと中ボタンは地図へ渡す。
+ * 左ドラッグは地図の移動にする。
  *
- * Listeners are attached NATIVELY (not via React props) because React registers
- * `onWheel` as a passive root listener — a React handler could not
- * `preventDefault()` the page scroll. Mirrors the KnifeInputBridge discipline.
+ * リスナーは DOM に直接付ける。React の `onWheel` では `preventDefault()` が効かない。
  */
 export function SurveyMapBridge<S>(props: SurveyMapBridgeProps<S>): JSX.Element | null {
   const { store, screenToWorld } = props;
@@ -202,12 +132,11 @@ function SurveyInputLayer<S>(props: {
 }): JSX.Element {
   const { store, screenToWorld, mapCameraInput, boardOpen } = props;
   const ref = useRef<HTMLDivElement | null>(null);
-  // The in-flight LEFT press (click-vs-drag discrimination, 教訓 5.8).
+  // 押している左ボタン。
   const pressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
 
-  // ダイアログが開いたら押下をキャンセルする（B117）。次のポインタイベントより必ず先に
-  // 実行されるよう、描画の確定と同時に行う。ポインタキャプチャも解放する。残すと、ダイアログの
-  // 裏での動きが下書きの線の先を動かし続ける。
+  // 次のポインターのイベントより先に動くよう、描画の確定と同時に行う。捕捉も外す。残すと、
+  // 画面の裏で線の先が動き続ける。
   useLayoutEffect(() => {
     if (!boardOpen) return;
     const press = pressRef.current;
@@ -224,9 +153,7 @@ function SurveyInputLayer<S>(props: {
     if (el === null) return;
     const view = el.ownerDocument.defaultView ?? window;
 
-    // rAF-coalesced hover (NFR 5.1): N moves within one frame → ONE store write
-    // with the LAST point. Falls back to a synchronous flush in environments
-    // without rAF (plain node harnesses), which is still one write per move.
+    // カーソルを追う線は、1 フレームに 1 回だけ書く。
     let pendingHover: { x: number; y: number } | null = null;
     let rafId: number | null = null;
     const flushHover = (): void => {
@@ -234,8 +161,7 @@ function SurveyInputLayer<S>(props: {
       const p = pendingHover;
       pendingHover = null;
       if (p === null) return;
-      // Re-check the LIVE draft at flush time: an Escape / confirm inside the
-      // same frame must not resurrect a hover write (教訓 5.6 結果状態で検出).
+      // 同じフレームの中で確定か取り消しをしていたら、書かない。
       if (store.getState().survey.draft === null) return;
       store.getState().surveyUpdateHover(screenToWorld(p.x, p.y));
     };
@@ -251,18 +177,15 @@ function SurveyInputLayer<S>(props: {
 
     const onPointerDown = (e: PointerEvent): void => {
       if (e.button === 0) {
-        // The LEFT button is survey input — never forwarded as a camera press.
+        // 左ボタンは測量に使うので、地図へ渡さない。
         pressRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
-        // survey F3 — capture the gesture on the bridge so the release lands HERE
-        // even off-element (stale-press hysteresis: without capture, 端で押下→離脱
-        // →再進入→解放 could confirm a click from a press the user abandoned). The
-        // guard covers environments without pointer capture (jsdom harnesses);
-        // the pointerleave clear below is the belt-and-suspenders fallback there.
+        // 層の外で離しても受け取れるよう、捕捉する。しないと、押したまま外へ出て戻ったとき、
+        // やめたはずのクリックが点になる。jsdom には捕捉が無い。
         if (typeof el.setPointerCapture === 'function') {
           try {
             el.setPointerCapture(e.pointerId);
           } catch {
-            /* capture unavailable (already released / synthetic event) — leave が拾う */
+            /* 捕捉できなければ、pointerleave で取り消す。 */
           }
         }
         return;
@@ -270,18 +193,9 @@ function SurveyInputLayer<S>(props: {
       mapCameraInput.pointerDown(e, e.clientX, e.clientY);
     };
     const onPointerMove = (e: PointerEvent): void => {
-      // survey F1 — 左ドラッグのパン委譲: the moment the in-flight LEFT gesture
-      // crosses the click threshold it is a CAMERA gesture (教訓 5.8), so delegate
-      // it to the dispatcher's own pan machinery (mapCameraInput.beginPan — the ONE
-      // pan implementation, anchored at the PRESS point so the hysteresis pixels
-      // catch up). The press candidate is consumed: the eventual release confirms
-      // nothing and only finalizes the pan through the ordinary pointerUp forward.
+      // しきい値を超えて動いたら、押した位置を基準に地図の移動へ切り替える。離しても点は打たない。
       //
-      // Codex F2 — the delegation runs BEFORE the move forward below: the pan must
-      // exist when THIS move reaches the dispatcher, so the very move that crossed
-      // the threshold already applies its press→current delta. Forward-first left a
-      // one-move hole — a single big move + release panned NOTHING (the forward hit
-      // a dispatcher with no pan record, and beginPan alone moves no camera).
+      // 下の、移動を渡す行より先に行う。後だと、しきい値を超えた 1 回分の動きが、地図に伝わらない。
       const p = pressRef.current;
       if (
         p !== null &&
@@ -291,9 +205,7 @@ function SurveyInputLayer<S>(props: {
         pressRef.current = null;
         mapCameraInput.beginPan?.(e, p.x, p.y);
       }
-      // Forward every move so an in-flight pan (middle-button OR the left-pan just
-      // delegated above) keeps updating (the dispatcher tracks only pointers IT
-      // started — a safe no-op else).
+      // 地図の移動が続くよう、動きは全部渡す。
       mapCameraInput.pointerMove(e, e.clientX, e.clientY);
       if (store.getState().survey.draft !== null) {
         scheduleHover(e.clientX, e.clientY);
@@ -306,35 +218,23 @@ function SurveyInputLayer<S>(props: {
       pressRef.current = null;
       if (p === null || p.pointerId !== e.pointerId) return;
       const movedPx = Math.hypot(e.clientX - p.x, e.clientY - p.y);
-      // A drag at/above the threshold is a camera gesture — confirm nothing
-      // (教訓 5.8; the domain clickPoint is only ever called for a real click).
-      // (With the F1 delegation above the press is normally consumed at the
-      // threshold already; this residual guards a same-event race.)
+      // 動かしていたら、点を打たない。
       if (movedPx >= SURVEY_CLICK_MOVE_THRESHOLD_PX) return;
-      // Confirm at the PRESS point:「クリックした場所＝測った場所」(教訓 5.29).
+      // 点は、押した位置に打つ。
       store.getState().surveyClickPoint(screenToWorld(p.x, p.y));
     };
     const onPointerCancel = (e: PointerEvent): void => {
       if (pressRef.current?.pointerId === e.pointerId) pressRef.current = null;
       mapCameraInput.pointerCancel(e.pointerId);
     };
-    // survey F3 — a pointer that LEAVES the bridge abandons its press candidate
-    // (the SAME rule the underlying map-input-layer applies via pointerLeave):
-    // without this, 端で押下→離脱→再進入→元の押下位置近くで解放 would confirm a
-    // stale click. With pointer capture (above) the leave rarely fires mid-gesture;
-    // this is the fallback for environments/paths without capture.
+    // 層の外へ出たら、押したことを無かったことにする。捕捉が効かないときのため。
     const onPointerLeave = (): void => {
       pressRef.current = null;
     };
-    // survey F2 — suppress the NATIVE context menu on the bridge, the SAME way the
-    // underlying map-input-layer does (App onContextMenu): the bridge forwards the
-    // right pointerdown to the dispatcher, so OUR FR-96 menu is the only one shown —
-    // without this the OS menu popped over it (the bridge is a SIBLING above the
-    // map layer, so the map layer's own suppression never saw the event).
+    // ブラウザのメニューを出さない。右ボタンは地図へ渡すので、アプリのメニューが出る。
     const onContextMenu = (e: MouseEvent): void => e.preventDefault();
     const onWheel = (e: WheelEvent): void => {
-      // {passive:false} so preventDefault suppresses the page scroll and the
-      // notch becomes a zoom (the knife bridge's native wheel pattern).
+      // ページのスクロールを止める。
       e.preventDefault();
       mapCameraInput.wheel(e.clientX, e.clientY, e.deltaY, e.deltaMode);
     };

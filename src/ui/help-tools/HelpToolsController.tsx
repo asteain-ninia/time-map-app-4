@@ -1,19 +1,5 @@
-// UI layer (HB-8 / HB-9): wire the ツール and ヘルプ menu commands to live UI.
-//
-// HB-8 / HB-9 ROOT FIX — the five ids ToolsSettings / ToolsSearch / HelpAbout /
-// HelpShortcuts / HelpDiagnostics were declared (commands.ts) and placed in the
-// ツール / ヘルプ menus (menu.ts), but NO unit ever registered a handler for them.
-// The shell's single enabled rule (permissions.resolveCommandEnabled) treats an
-// unregistered command as 無効, so every one of those menu items rendered
-// permanently grayed (the same dead-command class as HB-4). This controller is
-// the missing 結線 (教訓 5.7 合成ルートの結線漏れ): it registers a handler for each
-// id on the SAME CommandRegistry the menu + shortcuts dispatch (教訓 5.13 単一の
-// 真実源), each handler OPENS the corresponding view, and the registrations are
-// torn down on unmount (useEffect cleanup unregister — the ViewToggleViewMode
-// pattern in App.tsx). It also OWNS the small modal state (which view is open) and
-// renders the existing 設定ダイアログ (U38) plus the 検索 / 診断 / バージョン /
-// ショートカット一覧 views built here over existing pure logic (U41 search/log,
-// U20 menu/shortcut formatters) — no new domain logic.
+// メニューの「ツール」と「ヘルプ」の画面（設定・バージョン情報・ショートカット一覧・診断情報）を
+// 開く。コマンドの登録と、どの画面が開いているかを持つ。
 
 import {
   Fragment,
@@ -53,26 +39,20 @@ import {
   type LogLevel,
 } from '../discovery/index';
 
-/**
- * 診断ログの種別の日本語ラベル（U-1: 内部の英語値を画面に出さない）。ログ自体は
- * `LOG_LEVEL` の英語識別子で持つが、画面へはここを通してから出す（教訓 5.19）。
- */
+/** 診断ログの種類の、画面に出す語。 */
 const LOG_LEVEL_LABELS: Readonly<Record<LogLevel, string>> = {
   [LOG_LEVEL.Info]: DIAGNOSTICS_TEXT.levelInfo,
   [LOG_LEVEL.Warning]: DIAGNOSTICS_TEXT.levelWarning,
   [LOG_LEVEL.Error]: DIAGNOSTICS_TEXT.levelError,
 };
-// 作中時刻を文字にする整形は U21 の `formatTimePoint` が単一の真実源（紀元前の表記と、
-// 未指定の月日を捏造しない規約がここに集約されている）。診断情報の概況が持っていた
-// `${t.year}年` はその写しで、負の年が「-27年」になっていた（教訓 5.44 同名・同目的の
-// 写しを残さない）。React 部品を引かずに済むよう、barrel ではなく純関数の実体を指す。
+// 作中の時刻の書き方。
 import { formatTimePoint } from '../timeline/time-display';
 import { featuresAt } from '../live-lookup';
 import type { DomainProject } from '../../domain/persistence/index';
 import { DIAGNOSTICS_TEXT } from '../discovery/strings';
 import { shortcutRows } from './shortcut-rows';
 
-/** Which help/tools view is currently open (only one at a time). */
+/** 開いている画面。1 度に 1 つだけ。 */
 const HELP_VIEW = {
   None: 'none',
   Settings: 'settings',
@@ -84,92 +64,47 @@ const HELP_VIEW = {
 type HelpView = (typeof HELP_VIEW)[keyof typeof HELP_VIEW];
 
 export interface HelpToolsControllerProps {
-  /** The live session store (settings truth + current time + domain root). */
   readonly store: StoreApi<SessionStore<DomainProject>>;
-  /** The SAME registry the menu + shortcuts dispatch (教訓 5.13). */
+  /** メニューとショートカットのコマンドの登録先。 */
   readonly registry: CommandRegistry;
-  /** Platform for accelerator labels in the shortcut list (testable injection). */
+  /** ショートカットの書き方を決める OS。 */
   readonly platform?: Platform;
-  /**
-   * Report whether one of this controller's modals (設定 / 検索 / バージョン /
-   * ショートカット一覧 / 診断) is open (bughunt3 H1). The modal-open state lives HERE,
-   * not in App.tsx, so the host cannot suspend the global shortcut dispatcher without
-   * this lift. The host ORs it into shortcutsSuspended so Ctrl+Z / Delete cannot leak
-   * THROUGH an open dialog to a domain op (these dialogs handle only Esc/Tab via React
-   * onKeyDown, which a native window listener ignores). Fires on every open/close.
-   */
+  /** 画面が開いているかを伝える。開いている間、ホストは全体のショートカットを止める。 */
   readonly onModalOpenChange?: (open: boolean) => void;
-  /**
-   * FR-04 — hand the base-map差し替え REQUEST to the host (App wires it to the U39
-   * FileOpsController's replace runner). Threaded straight into the U38 設定ダイアログ's
-   * `onRequestBasemapReplace`起動点; when absent the dialog's差し替えボタン stays disabled
-   * (受け入れ基準: 結線が無ければ死んだボタン, 教訓 5.7). This controller performs no
-   * replacement itself — it only forwards the request.
-   */
+  /** 背景地図の差し替えを頼む。無ければ、設定の差し替えのボタンは押せない。 */
   readonly onRequestBasemapReplace?: () => void;
-  /**
-   * FR-117 診断情報のエラーログ（G-19 / N-34）。**ロガーは動いていてファイル出力先も
-   * 繋がっているのに、パネルが固定の空の文言を表示していた**（表示側だけ未結線）。App が持っている
-   * 唯一のロガーをここへ渡すと、記録済みのエラーがそのまま表示される。渡されなければ従来どおり空の
-   * 文言（honest stub — 嘘の「ログ 0 件」を出すよりは「未結線」を保つ）。
-   */
+  /** 診断ログ。無ければ、診断情報は空の文を出す。 */
   readonly logger?: DiagnosticLogger;
   /**
-   * 設定画面の［保存］で変更されたプロジェクト設定を、1 回の取り消し単位になるコマンドとして
-   * 確定するためのコールバック（バグ狩り 2026-11-08-3 の 1-4。パレットは FR-109 の追記の裁定により
-   * 以前から 1 回の取り消し単位だった）。App が recordCommand の共通経路へ接続し、設定画面の
-   * ストアのインターフェースに `commitProjectSettingsChange` として組み込む。渡されない場合、
-   * 設定画面は従来のキーごとの書き込みにフォールバックする（取り消し履歴には残らない）。
-   * ここではそのまま受け渡すだけ。
+   * 設定の［保存］を、1 回分の「元に戻す」にするための関数。設定画面へ渡すだけ。無ければ、設定は
+   * 1 つずつ書かれ、元に戻せない。
    */
   readonly onPrepareProjectSettingsChange?: SettingsStorePort['prepareProjectSettingsChange'];
-  /**
-   * 選択後に［保存］を待っている背景地図の画像の置き場（バグ狩り 2026-11-08-4 の 1-4）。設定
-   * パネルのストア向けインターフェースに「あるか」「捨てる」として加える。ここでは受け渡すだけ。
-   */
+  /** 選んで［保存］を待っている背景地図の画像。設定画面へ渡すだけ。 */
   readonly basemapStaging?: { has(): boolean; discard(): void };
-  /**
-   * 破棄した編集中の内容をステータスバーへ通知するコールバック（描画ツールと同じもの。B112）。設定を
-   * 開いたままプロジェクトが切り替わり、プロジェクト設定の編集内容を破棄したときに呼ぶ（B215）。
-   */
+  /** 設定を開いたままプロジェクトが替わり、変更を捨てたときに呼ぶ。 */
   readonly onDraftLost?: DraftLostHandler;
-  /** 設定の画面で変えて［保存］していない値を、終了の確認へ知らせる口（B447）。ここは渡すだけ。 */
+  /** 設定の画面で変えて［保存］していない値を、終了の確認へ知らせる口。ここは渡すだけ。 */
   readonly settingsDraftStatus?: SettingsDialogProps['draftStatus'];
   /** 設定の上に重なる確認が出ているかを、鍵盤の持ち主へ名乗る口。ここは渡すだけ。 */
   readonly onSettingsConfirmModalChange?: SettingsDialogProps['onConfirmModalChange'];
 }
 
-/**
- * Register the ツール / ヘルプ command handlers and render the views they open.
- *
- * The registration is the HB-8/HB-9 fix; the views are intentionally lightweight
- * (the spec calls for 既存 UI を結線, with a最小実装 where none exists). 設定 reuses
- * the full U38 dialog; 検索 / 診断 / バージョン / ショートカット一覧 are built here
- * over existing pure logic. Each view exposes a data-testid observation hook
- * (既存 app-active-feature 方式) so the behavioural E2E can assert the click opened
- * it. NO truth lives in this component beyond the transient "which view is open".
- */
+/** コマンドを登録し、開いた画面を出す。 */
 export function HelpToolsController(props: HelpToolsControllerProps): JSX.Element | null {
   const { store, registry } = props;
   const [view, setView] = useState<HelpView>(HELP_VIEW.None);
 
-  // K-6「読むだけ」(教訓 5.13 / 所有者裁定): 設定を**開く**ことは全モードで許可する（読むだけでも
-  // 設定は閲覧できるべき）が、開いた先の**プロジェクト設定**（＝保存ファイルの中身）は表示専用
-  // モードでは編集させない。判定は shell の canEdit(mode) をそのまま使う（ここで独自のモード判定を
-  // 書かない）。live 購読なので、ダイアログを開いたままモードを切り替えても追従する。
+  // 設定は閲覧モードでも開けるが、プロジェクトの設定は変えられない。モードが変われば、
+  // 開いたままでも変わる。
   const editable = useStore(store, (s) => canEdit(s.mode));
-  // B215: 読み込み・新規作成時に再描画する。設定パネルへ渡す値は描画時点のストアのスナップショットなので、
-  // 再描画しないと切り替え後のプロジェクトの値と世代を示す値がパネルへ届かない（「読むだけ」のまま切り
-  // 替わるとモードも更新されない）。
+  // プロジェクトを読み込んだら描き直す。設定画面へ渡す値は、描いた時点のものなので。
   useStore(store, (s) => s.projectLoadNonce);
-  // B603: アプリ全体設定が変わったときも再描画する（書き込めなかった値をストアが戻したことを、開いている設定画面へ
-  // 反映する）。
+  // アプリ全体の設定が変わったときも描き直す。書き込めなかった値が戻ったことを、
+  // 設定画面に出すため。
   useStore(store, (s) => s.appSettings);
 
-  // HB-8 / HB-9 — register all five handlers on the shared registry and tear them
-  // down on unmount (the ViewToggleViewMode pattern). Each handler只 opens a view;
-  // they carry no `canRun` gate (these are always-available help/tools commands,
-  // not editing commands — permissions.ts keeps them enabled in every mode).
+  // コマンドを登録する。画面を開くだけなので、どのモードでも使える。
   useEffect(() => {
     registry.register(COMMAND_ID.ToolsSettings, { run: () => setView(HELP_VIEW.Settings) });
     registry.register(COMMAND_ID.HelpAbout, { run: () => setView(HELP_VIEW.About) });
@@ -183,10 +118,7 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
     };
   }, [registry]);
 
-  // bughunt3 (H1): mirror "a modal is open" up to the host so it can suspend the
-  // global shortcut dispatcher while one of these dialogs owns the keyboard. The view
-  // state here is the single truth; we only reflect it (no duplicate flag). Cleared on
-  // unmount so a torn-down controller never leaves the dispatcher suspended (教訓 5.2).
+  // 画面が開いているかをホストへ伝える。部品が外れたら取り消す。
   const onModalOpenChange = props.onModalOpenChange;
   const modalOpenRef = useRef(false);
   useEffect(() => {
@@ -204,10 +136,8 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
     };
   }, [view, onModalOpenChange]);
 
-  // B180: 選択して配置した背景地図の画像は、設定を開いている間だけ地図に表示される。設定がどの経路で
-  // 閉じても（［キャンセル］を通らない、閲覧専用での［保存］、別の画面への切り替え、コンポーネントの
-  // アンマウントなど）、仮置きした画像はここ1か所で破棄する。［保存］で確定したあとは仮置きが空なので、
-  // 何も起きない。
+  // 選んだ画像は、設定を開いている間だけ地図に出る。設定がどう閉じても、ここで捨てる。［保存］した
+  // 後なら、もう無い。
   const basemapStaging = props.basemapStaging;
   useEffect(() => {
     if (view !== HELP_VIEW.Settings || basemapStaging === undefined) return undefined;
@@ -218,13 +148,7 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
 
   switch (view) {
     case HELP_VIEW.Settings: {
-      // The full U38 dialog, bound to the live store slice. It owns its own draft /
-      // confirm / cancel; onClose returns to None (its cancel + Esc + backdrop all
-      // route through here). FR-04: the差し替えボタン起動点 is forwarded to the host's
-      // replace runner (App → U39 FileOpsController); the dialog performs no
-      // replacement itself (受け入れ基準 1).
-      // 店の口に、プロジェクト設定を取り消しの 1 手として確定する口（App の recordCommand の漏斗。
-      // 1-4）を混ぜて 1 つの口にする。渡されたときだけ付ける（exactOptionalPropertyTypes）。
+      // 設定の画面。プロジェクトの設定を 1 回分として確定する関数は、渡されたときだけ付ける。
       const settingsPort: SettingsStorePort = {
         ...store.getState(),
         ...(props.onPrepareProjectSettingsChange !== undefined
@@ -243,8 +167,7 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
             store.getState().currentTime,
           ),
       };
-      // 増分 8D: 「保存とバックアップ」のセクションは、型付き IPC（アプリ側の設定と世代の一覧）を
-      // 直接使う。preload が公開していない環境（jsdom の単体テスト）では渡さない。
+      // 「保存とバックアップ」が使う、メインプロセスの関数。単体テストでは無い。
       const backupPort = (globalThis as { timeMapApi?: BackupSettingsPort }).timeMapApi;
       return (
         <SettingsDialog
@@ -254,8 +177,8 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
           backupPort={backupPort}
           draftStatus={props.settingsDraftStatus}
           onConfirmModalChange={props.onSettingsConfirmModalChange}
-          // 保存で現在の年が範囲外に出て、ツールに確認が必要な描きかけがある場合は、保存の前に確認する
-          // （B492）。描きかけの有無は、終了確認と同じ判定（追加・分ける・輪郭・穴あけの 4 つ）を使う。
+          // 保存すると今の年が範囲の外になり、描きかけのものが無くなるときは、先に確認する。
+          // 描きかけかは、終了のときの確認と同じ判定で見る。
           drawingLostBySaving={(next) =>
             readProjectDrawing(store) !== null &&
             store.getState().timeRangeMovesCurrentTime(next.timelineMinYear, next.timelineMaxYear)
@@ -289,13 +212,7 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
   }
 }
 
-// --- a tiny shared modal frame ----------------------------------------------
-
-/**
- * A minimal modal frame shared by the help/tools views (backdrop + centred panel +
- * close). The backdrop click and the close button both call `onClose` (教訓 5.2:
- * every exit path closes). `testid` identifies the view for the behavioural E2E.
- */
+/** 画面の枠。背景と閉じるボタンのどちらでも `onClose` を呼ぶ。`testid` は E2E 用。 */
 function HelpModal(props: {
   readonly testid: string;
   readonly title: string;
@@ -303,8 +220,7 @@ function HelpModal(props: {
   readonly onClose: () => void;
   readonly children: ReactNode;
 }): JSX.Element {
-  // Keyboard a11y (第5次バグハント / a11y): focus the dialog on mount, Esc closes,
-  // Tab / Shift+Tab cycle inside it (背面へ抜けない) — the shared trap (教訓 5.13).
+  // Esc で閉じ、Tab は画面の中で回る。
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onKeyDown = useModalKeydown(dialogRef, props.onClose);
   useEffect(() => {
@@ -347,8 +263,6 @@ function HelpModal(props: {
   );
 }
 
-// --- バージョン情報 (HB-9 / FR-111) ------------------------------------------
-
 function AboutView(props: { readonly onClose: () => void }): JSX.Element {
   return (
     <HelpModal
@@ -360,8 +274,7 @@ function AboutView(props: { readonly onClose: () => void }): JSX.Element {
       <p className="about-panel__name">{ABOUT_STRINGS.appName}</p>
       <p>
         {ABOUT_STRINGS.versionLabel}:{' '}
-        {/* Injected from package.json at build time (electron.vite.config.ts define);
-            ONE source of truth for the displayed version (HB-9). */}
+        {/* package.json の版。ビルドのときに入る。 */}
         <span data-testid="about-panel-version">{__APP_VERSION__}</span>
       </p>
       <p>{ABOUT_STRINGS.description}</p>
@@ -369,15 +282,11 @@ function AboutView(props: { readonly onClose: () => void }): JSX.Element {
   );
 }
 
-// --- ショートカット一覧 (HB-9 / FR-111) --------------------------------------
-
 function ShortcutsView(props: {
   readonly platform?: Platform;
   readonly onClose: () => void;
 }): JSX.Element {
-  // Resolve the display platform once: "Ctrl" on Windows/Linux, "⌘" on macOS
-  // (HB-2 formatter). Derived from the SAME STANDARD_MENUS accelerators the menu
-  // bar + keymap use (§4 単一の真実源), so this list can never diverge.
+  // メニューと同じ一覧から作るので、食い違わない。
   const platform = props.platform ?? detectPlatform();
   const rows = shortcutRows(platform);
 
@@ -423,14 +332,7 @@ function ShortcutsView(props: {
   );
 }
 
-// --- 診断情報 (HB-9 / FR-117) ------------------------------------------------
-
-/**
- * ロガーが渡されていないときに `useSyncExternalStore` へ返す空のログ。
- *
- * **モジュール定数にするのが肝**。ここで `[]` を毎回作ると、返す値が毎レンダー
- * 別物になって `useSyncExternalStore` が無限ループする。
- */
+/** ログが無いときの空の配列。毎回作ると、`useSyncExternalStore` が描き直しを繰り返す。 */
 const EMPTY_LOG: readonly LogEntry[] = [];
 
 /** 同上。ロガーが無いときの「購読しない購読」。解除も何もしない。 */
@@ -441,16 +343,7 @@ function DiagnosticsView(props: {
   readonly onClose: () => void;
   readonly logger?: DiagnosticLogger;
 }): JSX.Element {
-  // A non-sensitive アプリ概況 derived from the live store (FR-117 / FR-02: counts +
-  // flags only, never project content). featureCount = features effective NOW.
-  //
-  // BUG #8 — these are REACTIVE useStore selections, not a bare getState() snapshot
-  // taken once at mount. The bare-snapshot form FROZE the displayed feature count and
-  // unsaved flag at the moment the panel opened, so scrubbing the timeline or
-  // adding/removing a feature never updated them (the store changed but this view was
-  // not subscribed). Subscribing through useStore re-renders the panel on every
-  // relevant store change (技術方針 2.5 React は subscribe でブリッジ). featureCount is
-  // selected from (domain, currentTime) so it tracks BOTH edits and time scrubs.
+  // 地物の数など。プロジェクトの中身は出さない。ストアを購読し、年や編集に合わせて変える。
   const featureCount = useStore(
     props.store,
     (s) => featuresAt(s.domain, s.currentTime).length,
@@ -458,17 +351,9 @@ function DiagnosticsView(props: {
   const hasUnsavedChanges = useStore(props.store, (s) => s.projectDirty);
   const currentTime = useStore(props.store, (s) => s.currentTime);
 
-  // ログも **購読**する（BUG #8 と同じ型の抜け）。概況の 3 つは Zustand を購読して
-  // いたが、ログ欄はロガーを 1 回読むだけだったので、**診断画面を開いたままエラーが
-  // 起きても欄に現れなかった**（ロガーは React の外の可変オブジェクトで、記録が増えても
-  // React には何も伝わらない）。ロガー側に生やした subscribe / getSnapshot を
-  // `useSyncExternalStore` でつなぐ（技術方針 2.5 / 教訓 5.35 共有リソース更新は全依存先へ
-  // 通知する）。getSnapshot は変化が無ければ同じ配列を返すので、ここは無限ループしない。
+  // ログも購読する。1 回読むだけだと、画面を開いている間のエラーが出ない。
   //
-  // buildDiagnosticsSnapshot（ログ＋概況を 1 個の値に束ねる書き出し用の関数）は
-  // **呼ぶたびに新しいオブジェクトを作る**ので `useSyncExternalStore` のスナップショットには
-  // 使えない。概況の 3 項目はもともとこの下の JSX が直接描いていて、束ねた値は使って
-  // いなかったため、ここではログの配列だけを購読して読む。
+  // buildDiagnosticsSnapshot は毎回新しいものを作るので、`useSyncExternalStore` には使えない。
   const logger = props.logger;
   const subscribeLog = useCallback(
     (onChange: () => void): (() => void) =>
@@ -507,11 +392,8 @@ function DiagnosticsView(props: {
 
       <section>
         <h3>{DIAGNOSTICS_STRINGS.logSectionTitle}</h3>
-        {/* N-34: ここは長らく固定の空文言を描いていた（ロガーもファイル沈め口も動いて
-            いるのに表示側だけ未結線）。ホストがロガーを渡していれば記録済みのエラーを
-            そのまま出す。ロガーが無い（渡されていない）ときは従来どおり空文言のまま。
-            **記録時刻（実時間）と操作時の作中時刻を並べる**のは、どちらか一方では
-            「いつ何をしていて起きたか」が復元できないため（教訓 5.15）。 */}
+        {/* 記録した時刻と、そのときの作中の時刻を並べる。片方だけでは、何をしていて起きたかが
+           分からない。 */}
         {entries.length === 0 ? (
           <p data-testid="diagnostics-empty-log">{DIAGNOSTICS_STRINGS.emptyLog}</p>
         ) : (
