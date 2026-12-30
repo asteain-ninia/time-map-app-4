@@ -14,13 +14,13 @@
 // アプリがその終わりを打つ（錨の挿入が、割った前の錨を縮める）ので、利用者が打ったものと記録から見分けられない。
 
 import { normalizeSeries, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
+import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
 import { idToString, type AnchorId, type FeatureId, type VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare, isWithin, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { existenceIndexOf, existenceIntervals, hasEndWithChildren } from '../hierarchy/existence';
+import { endingChildrenIntervals, existenceIndexOf, existenceIntervals, hasEndWithChildren } from '../hierarchy/existence';
 import { subtractIntervals, type TimeInterval } from './series-intervals';
 import { getVertex, type VertexStore } from '../vertex';
 
@@ -112,7 +112,8 @@ function anchorsBefore(series: AnchorSeries | undefined, ownerId: FeatureId, cal
 /**
  * `ownerId` の系列 `series` で、直前の連続する歴史の錨と同じ内容になった錨を削除し、直前の錨に統合する（先頭の
  * 注記）。直前の錨は削除した錨の終わりを引き継ぐため、地物が存在する年は変わらない。`before` は編集前のこの地物の系列
- * （無ければ、すべてをこの編集が作成した錨とみなす）。`keepsExistence` が偽を返す統合はしない。純粋関数。
+ * （無ければ、すべてをこの編集が作成した錨とみなす）。`keepsExistence` が偽を返す統合は
+ * しない（つないだ錨 `merged`・つなぐ錨 `entry`・つないだ系列を作る関数を渡す）。純粋関数。
  */
 export function absorbRepeatedAnchors(
   series: AnchorSeries,
@@ -120,7 +121,7 @@ export function absorbRepeatedAnchors(
   calendar: Calendar,
   before: AnchorSeries | undefined,
   onlyWithin?: TimeInterval,
-  keepsExistence: (merged: AnchorSeries) => boolean = () => true,
+  keepsExistence?: (merged: AnchorEntry, entry: AnchorEntry, seriesOf: () => AnchorSeries) => boolean,
 ): AnchorSeries {
   if (series.entries.length < 2) return series;
   const was = anchorsBefore(before, ownerId, calendar);
@@ -135,7 +136,8 @@ export function absorbRepeatedAnchors(
     const mayAbsorb = onlyWithin === undefined || isWithin(entry.start, onlyWithin.start, onlyWithin.end, calendar);
     if (mayAbsorb && prev !== undefined && key !== undefined && key === prevKey && follows(prev, entry, calendar) && !untouchedRepeat) {
       const merged = { anchor: prev.anchor, start: prev.start, end: entry.end };
-      if (keepsExistence({ entries: [...out.slice(0, -1), merged, ...series.entries.slice(i + 1)] })) {
+      const seriesOf = (): AnchorSeries => ({ entries: [...out.slice(0, -1), merged, ...series.entries.slice(i + 1)] });
+      if (keepsExistence === undefined || keepsExistence(merged, entry, seriesOf)) {
         out[out.length - 1] = merged;
         return;
       }
@@ -159,17 +161,27 @@ export function absorbRepeatedAnchorsAfterEdit(
   onlyWithin?: TimeInterval,
 ): readonly FeatureHistory[] {
   const seriesBefore = new Map(before.map((h) => [h.featureId, h.series]));
-  const marked = hasEndWithChildren(after);
+  const index = hasEndWithChildren(after) ? existenceIndexOf(after, calendar) : undefined;
   const lifeOf = (histories: readonly FeatureHistory[], id: FeatureId): readonly TimeInterval[] =>
     existenceIntervals(existenceIndexOf(histories, calendar), id);
   return after.map((h) => {
     const was = seriesBefore.get(h.featureId);
     if (was === h.series) return h;
-    const keepsExistence = (series: AnchorSeries): boolean =>
-      !marked || subtractIntervals(
-        lifeOf(after, h.featureId),
-        lifeOf(after.map((other) => (other === h ? { ...h, series } : other)), h.featureId), calendar,
-      ).length === 0;
+    const keepsExistence = index === undefined ? undefined : (merged: AnchorEntry, entry: AnchorEntry, seriesOf: () => AnchorSeries): boolean => {
+      // つないで替わるのは、前の錨の途中で上位領域が下位領域ごと終わり、つなぐ錨の始まりより後まで戻らないときだけ。
+      const [own, ...others] = entry.anchor.snapshot.features;
+      if (own !== undefined && others.length + merged.anchor.snapshot.features.length === 1) {
+        const parentId = own.parentId;
+        const ends = parentId !== undefined && endingChildrenIntervals(index, parentId).some(({ start, end }) =>
+          compare(start, merged.start, calendar) > 0 && compare(start, entry.start, calendar) <= 0 &&
+          (end === null || compare(end, entry.start, calendar) > 0));
+        if (!ends) return true;
+        // 記録があれば居る地物は、この錨の年から居なくなる。ほかの地物は、存在を読み直して比べる。
+        if (own.kind !== FEATURE_KIND.Aggregate && !isDirectDomainLeaf(own)) return false;
+      }
+      const joined = after.map((other) => (other === h ? { ...h, series: seriesOf() } : other));
+      return subtractIntervals(lifeOf(after, h.featureId), lifeOf(joined, h.featureId), calendar).length === 0;
+    };
     const series = absorbRepeatedAnchors(h.series, h.featureId, calendar, was, onlyWithin, keepsExistence);
     return series === h.series ? h : { featureId: h.featureId, series };
   });

@@ -256,6 +256,41 @@ function walk(histories: readonly FeatureHistory[], visit: (year: number, existi
 }
 
 describe('印のある記録の、断面と区間（性質）', () => {
+  it('同じ中身の錨は、まとめても自分の存在する年が減らないものだけを、全部まとめる', () => {
+    let [merged, kept] = [0, 0];
+    fc.assert(fc.property(worldArb, fc.array(fc.integer({ min: 1, max: 29 }), { minLength: 1, maxLength: 4 }), (world, cuts) => {
+      const after = world.map((h) => ({
+        ...h, series: cuts.reduce((s, cut) => splitSeriesAt(s, h.featureId, y(cut * 50), calendar), h.series),
+      }));
+      const lives = (h: FeatureHistory, entries: readonly AnchorEntry[]): readonly boolean[] => {
+        const index = existenceIndexOf(after.map((o) => (o === h ? { ...h, series: { entries } } : o)), calendar);
+        return Array.from({ length: 31 }, (_, i) => insideAny(y(i * 50), existenceIntervals(index, h.featureId), calendar));
+      };
+      const starts = (h: FeatureHistory): number[] => h.series.entries.map((e) => e.start.year);
+      const expected = after.map((h) => {
+        const was = lives(h, h.series.entries);
+        let entries = h.series.entries;
+        for (const entry of h.series.entries.slice(1)) {
+          const i = entries.indexOf(entry);
+          const prev = entries[i - 1]!;
+          const [a, b] = [prev, entry].map((e) => JSON.stringify(e.anchor.snapshot.features));
+          if (a !== b || (prev.end !== null && prev.end.year !== entry.start.year)) continue;
+          const joined = [...entries.slice(0, i - 1), { ...prev, end: entry.end }, ...entries.slice(i + 1)];
+          const now = lives(h, joined);
+          if (was.some((alive, k) => alive && !now[k])) kept += 1;
+          else {
+            merged += 1;
+            entries = joined;
+          }
+        }
+        return entries.map((e) => e.start.year);
+      });
+      expect(absorbRepeatedAnchorsAfterEdit([], after, calendar).map(starts)).toEqual(expected);
+    }), { numRuns: 400, seed: 730 });
+    expect(merged).toBeGreaterThan(200);
+    expect(kept).toBeGreaterThan(50);
+  });
+
   it('年を進めながら数えた答えと、断面・区間の索引・始まりが残る判定が合う', () => {
     let [ended, deep, revived] = [0, 0, 0];
     fc.assert(
