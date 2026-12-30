@@ -9,94 +9,22 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor } from '../anchor';
-import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { shareCorners } from '../deletion/fixtures';
-import {
-  createAggregateFeature,
-  createLeafFeature,
-  createPointFeature,
-  type Feature, type AggregateFeature, type LeafFeature,
-  type OptionalAreaFields,
-} from '../feature';
+import { createPointFeature } from '../feature';
 import { b191Root } from '../hierarchy/fixtures-b191';
-import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { createShape, createTerritoryRing } from '../ring';
+import { asFeatureId, asVertexId, type FeatureId } from '../ids';
 import { getCalendar } from '../time/calendar';
-import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertex } from '../vertex';
 
 import { checkConsistency, NEVER_EXISTS_DETAIL, type Inconsistency } from './consistency';
 import { LEAF_DEFAULT, REPAIR_OPTION, repairOptionsFor, repairOptionsInContext } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
 import { checkBeforeSave, PRE_SAVE_PROBLEM } from './pre-save';
-import type { DomainProject, FeatureHistory } from './serialize';
+import type { DomainProject } from './serialize';
+import { aggregate, history, issues, project, square } from './fixtures-own-anchors';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
-
-/** 報告を「種類:細目@年:地物」の文字列にする（並びは報告の順のまま）。 */
-function issues(project: DomainProject): string[] {
-  return checkConsistency(project, calendar).inconsistencies.map(
-    (i) => `${i.kind}:${i.detail ?? ''}@${i.atTime === undefined ? '' : String(i.atTime.year)}:${i.featureIds.map(String).join(',')}`,
-  );
-}
-
-/**
- * 左下 (x, y)・一辺 10 の四角の面と、その頂点。頂点の id は地物の id を頭に付ける。`shareWith` の四角と同じ座標の角は
- * その頂点を使う（隣と共有頂点でつなぐ）。
- */
-function square(
-  id: string,
-  x: number,
-  y: number,
-  optional: OptionalAreaFields = {},
-  shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
-): { feature: LeafFeature; vertices: Vertex[] } {
-  const vertices = shareCorners(
-    [
-      createVertex(asVertexId(`${id}0`), { lon: x, lat: y }),
-      createVertex(asVertexId(`${id}1`), { lon: x + 10, lat: y }),
-      createVertex(asVertexId(`${id}2`), { lon: x + 10, lat: y + 10 }),
-      createVertex(asVertexId(`${id}3`), { lon: x, lat: y + 10 }),
-    ],
-    shareWith,
-  );
-  const feature = createLeafFeature(
-    asFeatureId(id),
-    createBasicAttributes(id, 1000, 1000),
-    COLOR,
-    createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
-    optional,
-  );
-  return { feature, vertices };
-}
-
-function aggregate(id: string, optional: OptionalAreaFields = {}): AggregateFeature {
-  return createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 1000, 1000), COLOR, optional);
-}
-
-/** 自分の歴史の錨。`spans` は［始まり, 終わり］の組で、錨ごとに中身を変えられる。 */
-function history(owner: string, spans: readonly (readonly [number, number | null, Feature, readonly Vertex[]])[]): FeatureHistory {
-  return {
-    featureId: asFeatureId(owner),
-    series: {
-      entries: spans.map(([start, end, feature, vertices]) =>
-        createAnchorEntry(
-          createAnchor(asAnchorId(`a-${owner}-${String(start)}`), { features: [feature], vertices: createVertexStore(vertices) }),
-          timePointYear(start),
-          end === null ? null : timePointYear(end),
-        ),
-      ),
-    },
-  };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  const root = b191Root();
-  return { ...root, histories };
-}
 
 const P: FeatureId = asFeatureId('P');
 

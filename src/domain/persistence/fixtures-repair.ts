@@ -9,6 +9,11 @@ import type { Calendar } from '../time/calendar';
 import { checkConsistency, type Inconsistency } from './consistency';
 import { applyRepairWithReport, type RepairOptionId } from './repair';
 import type { DomainProject } from './serialize';
+import { resolveAt } from '../anchor-series';
+import { asFeatureId } from '../ids';
+import { timePointYear } from '../time/time-point';
+import { getCalendar } from '../time/calendar';
+import type { Feature } from '../feature';
 
 export interface RepairRecheck {
   /** 修復の後の記録（新しい値。入力は書き換えない）。 */
@@ -60,4 +65,15 @@ export function repairAndRecheck(
   const targetGone = !remaining.inconsistencies.some((other) => sameInconsistency(inc, other));
   const resolved = targetGone && !hasNewInconsistency(before.inconsistencies, remaining.inconsistencies);
   return { project: repaired, resolved, remaining };
+}
+
+/** その年に効いている歴史の錨に載っている `id` の地物（全部の系列から引く）。居なければ undefined。 */
+export function presentAt(project: DomainProject, id: string, year: number): Feature | undefined {
+  for (const h of project.histories) {
+    const r = resolveAt(h.series, timePointYear(year), getCalendar('gregorian'));
+    if (r.kind !== 'present') continue;
+    const f = r.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(id));
+    if (f !== undefined) return f;
+  }
+  return undefined;
 }

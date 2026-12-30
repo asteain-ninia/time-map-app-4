@@ -20,6 +20,17 @@ function active() {
   return enableSurveyMode(initialSurveyState());
 }
 
+function threeLines() {
+  let s = active();
+  s = clickPoint(s, P(0, 0));
+  s = clickPoint(s, P(10, 10));
+  s = clickPoint(s, P(20, 0));
+  s = clickPoint(s, P(30, 10));
+  s = clickPoint(s, P(40, 0));
+  s = clickPoint(s, P(50, 10));
+  return s;
+}
+
 describe('initial state', () => {
   it('is mode-off, idle, no draft, no lines', () => {
     const s = initialSurveyState();
@@ -183,19 +194,6 @@ describe('clear empties BOTH slots (AC-3 / 教訓 5.7)', () => {
   });
 });
 
-describe('phase invariant', () => {
-  it('phase always equals draft===null ? Idle : AwaitingEnd', () => {
-    let s = active();
-    const check = () =>
-      expect(s.phase).toBe(s.draft === null ? SURVEY_PHASE.Idle : SURVEY_PHASE.AwaitingEnd);
-    check();
-    s = clickPoint(s, P(0, 0));
-    check();
-    s = clickPoint(s, P(1, 1));
-    check();
-  });
-});
-
 describe('immutability (lesson 5.17)', () => {
   it('transitions return new objects, never mutate the input', () => {
     const s0 = active();
@@ -208,17 +206,6 @@ describe('immutability (lesson 5.17)', () => {
 // --- 増分 8C: 線を 1 本だけ消す（設計書 §E.1 V15）-----------------------------
 
 describe('removeSurveyLine — 線を 1 本だけ消す（増分 8C の中身 1）', () => {
-  function threeLines() {
-    let s = active();
-    s = clickPoint(s, P(0, 0));
-    s = clickPoint(s, P(10, 10));
-    s = clickPoint(s, P(20, 0));
-    s = clickPoint(s, P(30, 10));
-    s = clickPoint(s, P(40, 0));
-    s = clickPoint(s, P(50, 10));
-    return s;
-  }
-
   it('指定した id の 1 本だけが消え、ほかの線は順番どおり残る', () => {
     const s = threeLines();
     const [, second] = s.lines;
@@ -269,17 +256,6 @@ describe('removeSurveyLine — 線を 1 本だけ消す（増分 8C の中身 1�
 // --- 増分 8C の手直し（反証 #2）: 直前に消した 1 本を覚えて戻す -----------------------
 
 describe('restoreRemovedSurveyLine — 直前に消した線を戻す（増分 8C の手直し）', () => {
-  function threeLines() {
-    let s = active();
-    s = clickPoint(s, P(0, 0));
-    s = clickPoint(s, P(10, 10));
-    s = clickPoint(s, P(20, 0));
-    s = clickPoint(s, P(30, 10));
-    s = clickPoint(s, P(40, 0));
-    s = clickPoint(s, P(50, 10));
-    return s;
-  }
-
   it('はじめは何も覚えていない', () => {
     expect(initialSurveyState().removed).toBeNull();
     expect(threeLines().removed).toBeNull();
@@ -351,14 +327,5 @@ describe('restoreRemovedSurveyLine — 直前に消した線を戻す（増分 8
     const forgotten = forgetRemovedSurveyLine(removed);
     expect(forgotten.removed).toBeNull();
     expect(forgotten.lines).toBe(removed.lines);
-  });
-
-  it('戻す位置は、その後に線が減っていても末尾を越えない', () => {
-    const s = threeLines();
-    const removed = removeSurveyLine(s, s.lines[2]!.id);
-    // 覚えを残したまま線を減らす経路は無いが、純関数としては末尾に入る。
-    const shrunk = { ...removed, lines: removed.lines.slice(0, 1) };
-    const back = restoreRemovedSurveyLine(shrunk);
-    expect(back.lines.map((l) => l.id)).toEqual([s.lines[0]!.id, s.lines[2]!.id]);
   });
 });

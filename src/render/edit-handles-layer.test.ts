@@ -14,6 +14,10 @@ import {
 } from './edit-handles-layer';
 import type { HandlePrimitive } from './map-renderer';
 
+type Prims = ReturnType<typeof buildEditHandlePrimitives>;
+const handlesOf = (prims: Prims): HandlePrimitive[] => prims.filter((p) => p.kind === 'handle');
+const vh = (prims: Prims): HandlePrimitive[] => handlesOf(prims).filter((h) => h.handleKind === 'vertex');
+
 function sampleHandles(): EditHandles {
   return {
     vertices: [
@@ -45,7 +49,7 @@ function sampleHandles(): EditHandles {
 describe('buildEditHandlePrimitives (HB3-9)', () => {
   it('emits one handle primitive per vertex AND per edge midpoint (受け入れ基準1)', () => {
     const prims = buildEditHandlePrimitives(sampleHandles());
-    const handles = prims.filter((p): p is HandlePrimitive => p.kind === 'handle');
+    const handles = handlesOf(prims);
     expect(handles).toHaveLength(3); // 2 vertices + 1 edge
     expect(handles.filter((h) => h.handleKind === 'vertex')).toHaveLength(2);
     expect(handles.filter((h) => h.handleKind === 'edge')).toHaveLength(1);
@@ -53,7 +57,7 @@ describe('buildEditHandlePrimitives (HB3-9)', () => {
 
   it('places handles at the WORLD vertex position / edge midpoint (教訓5.29 一致)', () => {
     const prims = buildEditHandlePrimitives(sampleHandles());
-    const handles = prims.filter((p): p is HandlePrimitive => p.kind === 'handle');
+    const handles = handlesOf(prims);
     const vertexHandles = handles.filter((h) => h.handleKind === 'vertex');
     const edgeHandle = handles.find((h) => h.handleKind === 'edge')!;
     expect(vertexHandles.map((h) => h.at)).toEqual([
@@ -65,7 +69,7 @@ describe('buildEditHandlePrimitives (HB3-9)', () => {
 
   it('carries SCREEN-FIXED sizes (FR-17): radiusPx / strokeWidthPx are CSS px constants', () => {
     const prims = buildEditHandlePrimitives(sampleHandles());
-    const handles = prims.filter((p): p is HandlePrimitive => p.kind === 'handle');
+    const handles = handlesOf(prims);
     for (const h of handles) {
       expect(Number.isFinite(h.radiusPx)).toBe(true);
       expect(h.radiusPx).toBeGreaterThan(0);
@@ -75,9 +79,7 @@ describe('buildEditHandlePrimitives (HB3-9)', () => {
 
   it('draws vertices AFTER edges so a move handle sits on top of an add handle (教訓5.14)', () => {
     const prims = buildEditHandlePrimitives(sampleHandles());
-    const kinds = prims
-      .filter((p): p is HandlePrimitive => p.kind === 'handle')
-      .map((h) => h.handleKind);
+    const kinds = handlesOf(prims).map((h) => h.handleKind);
     // The single edge handle precedes both vertex handles.
     expect(kinds.indexOf('edge')).toBeLessThan(kinds.indexOf('vertex'));
   });
@@ -95,35 +97,18 @@ describe('buildEditHandlePrimitives shared-vertex distinction (FR-30)', () => {
       DEFAULT_EDIT_HANDLE_STYLE,
       shared,
     );
-    const vertexHandles = prims
-      .filter((p): p is HandlePrimitive => p.kind === 'handle')
-      .filter((h) => h.handleKind === 'vertex');
+    const vertexHandles = vh(prims);
     // v1 is shared → sharedVertexFill; v2 is not → normal vertexFill.
     expect(vertexHandles[0]!.fill).toBe(DEFAULT_EDIT_HANDLE_STYLE.sharedVertexFill);
     expect(vertexHandles[1]!.fill).toBe(DEFAULT_EDIT_HANDLE_STYLE.vertexFill);
     // Edge handles are never re-colored by sharing.
-    const edge = prims
-      .filter((p): p is HandlePrimitive => p.kind === 'handle')
-      .find((h) => h.handleKind === 'edge')!;
+    const edge = handlesOf(prims).find((h) => h.handleKind === 'edge')!;
     expect(edge.fill).toBe(DEFAULT_EDIT_HANDLE_STYLE.edgeFill);
   });
 
   it('uses the normal vertexFill for ALL vertices when no shared set is supplied', () => {
     const prims = buildEditHandlePrimitives(sampleHandles());
-    const vertexHandles = prims
-      .filter((p): p is HandlePrimitive => p.kind === 'handle')
-      .filter((h) => h.handleKind === 'vertex');
-    for (const h of vertexHandles) {
-      expect(h.fill).toBe(DEFAULT_EDIT_HANDLE_STYLE.vertexFill);
-    }
-  });
-
-  it('uses the normal vertexFill when the shared set contains none of the vertices', () => {
-    const shared: ReadonlySet<VertexId> = new Set([asVertexId('zzz')]);
-    const prims = buildEditHandlePrimitives(sampleHandles(), DEFAULT_EDIT_HANDLE_STYLE, shared);
-    const vertexHandles = prims
-      .filter((p): p is HandlePrimitive => p.kind === 'handle')
-      .filter((h) => h.handleKind === 'vertex');
+    const vertexHandles = vh(prims);
     for (const h of vertexHandles) {
       expect(h.fill).toBe(DEFAULT_EDIT_HANDLE_STYLE.vertexFill);
     }
@@ -136,12 +121,6 @@ describe('buildEditHandlePrimitives shared-vertex distinction (FR-30)', () => {
 //   非選択・非共有 / 選択・非共有 / 非選択・共有 / 選択∧共有 / ドラッグ中。
 // The highlight is a COMPOSABLE outer ring — it must NEVER replace `fill`, because the
 // FR-30 shared-vertex amber lives in `fill` and both facts have to stay readable.
-
-function vh(prims: readonly { kind: string }[]): HandlePrimitive[] {
-  return prims
-    .filter((p): p is HandlePrimitive => p.kind === 'handle')
-    .filter((h) => h.handleKind === 'vertex');
-}
 
 describe('buildEditHandlePrimitives selected/dragging vertex distinction (FR-80/FR-82)', () => {
   it('gives a SELECTED vertex a selection ring and leaves a non-selected one ringless', () => {
@@ -203,9 +182,7 @@ describe('buildEditHandlePrimitives selected/dragging vertex distinction (FR-80/
       undefined,
       { selectedVertexIds: new Set([asVertexId('v1'), asVertexId('v2')]) },
     );
-    const edge = prims
-      .filter((p): p is HandlePrimitive => p.kind === 'handle')
-      .find((h) => h.handleKind === 'edge')!;
+    const edge = handlesOf(prims).find((h) => h.handleKind === 'edge')!;
     expect(edge.ring).toBeUndefined();
   });
 

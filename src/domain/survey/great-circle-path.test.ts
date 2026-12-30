@@ -52,15 +52,7 @@ describe('greatCirclePath endpoints (AC-3 端点一致)', () => {
     }
   });
 
-  // L8 root fix: a near-antipodal pair gives ω ≈ π, where `Math.sin(π) ≈ 1.22e-16`
-  // is NON-ZERO — so the old exact-zero guard `omega === 0 || sinOmega === 0` never
-  // fired, and slerp divided by a ~1e-10 denominator (an ill-conditioned op: a
-  // near-antipodal great circle has no unique shortest path, so the bow is
-  // arbitrary). The tolerance guard `|sin(ω)| < SLERP_MIN_SIN` now catches this and
-  // returns the deterministic straight endpoint pair instead, the SAME safe
-  // degenerate result the exact-zero case already gave. We assert that contract: a
-  // near-antipodal request degrades to the 2-point fallback, with finite, pole-free
-  // coordinates (never NaN, never a division blow-up).
+  // 対蹠点の近くは、間の点を求めず両端の 2 点だけを返す（L8）。理由は `great-circle-path.ts` の注釈にある。
   it('near-antipodal endpoints degrade to the stable 2-point fallback, not an ill-conditioned slerp (L8)', () => {
     const a = { lon: 0, lat: 10 };
     // Exact antipode of a is (180, −10); nudge so the EXACT-π branch is NOT taken

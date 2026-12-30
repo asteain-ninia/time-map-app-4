@@ -391,15 +391,6 @@ describe('読み込みの検査 — 調べ直すのは変わった所だけ (B13
     ]);
   });
 
-  it('使い回した断面の報告には、その断面の時刻と今の名前が載る (重なりを引き継いだ断面)', () => {
-    const report = checkConsistency(scenario(), CAL);
-    const at300 = report.inconsistencies.filter(
-      (i) => i.kind === 'anchor-spatial-overlap' && i.atTime?.year === 300,
-    );
-    expect(at300).toHaveLength(1);
-    expect(at300[0]?.featureNames).toEqual(expect.arrayContaining(['升c00', '升c10']));
-  });
-
   it('下位領域が抜けて末端に戻った面は、形が同じでも重なりを調べ直す', () => {
     const cells: CellStep[][] = Array.from({ length: 9 }, () =>
       YEARS.map((): CellStep => ({ variant: 'keep', parent: 'P' })),

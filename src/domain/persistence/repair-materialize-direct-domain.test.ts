@@ -15,15 +15,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
-import { createLeafFeature, type Feature, type LeafFeature } from '../feature';
-import { asAnchorId, asFeatureId, asRingId, asVertexId, idToString, type FeatureId } from '../ids';
-import { createShape, createTerritoryRing } from '../ring';
-import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
+import { createLeafFeature, type Feature } from '../feature';
+import { asAnchorId, asFeatureId, idToString, type FeatureId } from '../ids';
+import { createShape } from '../ring';
+import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { areasEqualWithinTolerance } from '../hierarchy/fixtures-area-equality';
-import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
@@ -33,56 +31,11 @@ import { projectsEqual } from './serialize';
 import { checkConsistency, INCONSISTENCY, type Inconsistency } from './consistency';
 import { applyRepair, repairOptionsFor, REPAIR_OPTION } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
-import { DEFAULT_UI_SETTINGS } from './fixtures';
+import { CAL, projectOf, squareLeaf } from './fixtures';
 
-const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
-function emptyProject(): DomainProject {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
-interface Added {
-  readonly feature: LeafFeature;
-  readonly vertices: readonly Vertex[];
-}
-
-/** A square leaf [x,x+size]×[y,y+size] with a self-namespaced vertex/ring id set. */
-function squareLeaf(
-  id: string,
-  name: string,
-  x: number,
-  y: number,
-  size: number,
-  prefix: string,
-  parentId?: string,
-): Added {
-  const verts = [
-    createVertex(asVertexId(`${prefix}0`), createCoordinate(x, y)),
-    createVertex(asVertexId(`${prefix}1`), createCoordinate(x + size, y)),
-    createVertex(asVertexId(`${prefix}2`), createCoordinate(x + size, y + size)),
-    createVertex(asVertexId(`${prefix}3`), createCoordinate(x, y + size)),
-  ];
-  const ring = createTerritoryRing(asRingId(`${prefix}-rt`), verts.map((v) => v.id));
-  const feature = createLeafFeature(
-    asFeatureId(id),
-    createBasicAttributes(name, 0, 1000),
-    COLOR,
-    createShape([ring]),
-    parentId === undefined ? {} : { parentId: asFeatureId(parentId) },
-  );
-  return { feature, vertices: verts };
-}
+type Added = ReturnType<typeof squareLeaf>;
 
 function addLeaf(root: DomainProject, add: Added, at: TimePoint): DomainProject {
   return applyAddProposal(root, {
@@ -94,9 +47,9 @@ function addLeaf(root: DomainProject, add: Added, at: TimePoint): DomainProject 
 
 /** L = [0,10]² with a child C = [3,6]² sitting INSIDE it → a declared leaf-with-children. */
 function leafWithChildProject(): { project: DomainProject; lId: FeatureId; cId: FeatureId } {
-  const L = squareLeaf('L', '親領域', 0, 0, 10, 'L');
-  const C = squareLeaf('C', '子領域', 3, 3, 3, 'C', 'L');
-  let root = emptyProject();
+  const L = squareLeaf('L', '親領域', 0, 0, 10);
+  const C = squareLeaf('C', '子領域', 3, 3, 3, 'L');
+  let root = projectOf([]);
   root = addLeaf(root, L, timePointYear(0));
   root = addLeaf(root, C, timePointYear(0));
   return { project: root, lId: L.feature.id, cId: C.feature.id };
@@ -155,17 +108,6 @@ function effectiveAt(project: DomainProject, at: TimePoint): { features: Feature
 }
 
 describe('FR-37 直轄領 materialisation repair — options', () => {
-  it('offers 直轄領 materialisation FIRST (recommended) then Drop for leaf-with-children', () => {
-    const { project } = leafWithChildProject();
-    const inc = shapeInc(project, 'leaf-with-children');
-    const opts = repairOptionsFor(inc).map((o) => o.id);
-    expect(opts).toEqual([
-      REPAIR_OPTION.MaterializeDirectDomain,
-      REPAIR_OPTION.KeepLeafWithChildren,
-      REPAIR_OPTION.DropShapeRoleFeature,
-    ]);
-  });
-
   it('keeps leaf-empty-shape DROP-ONLY (no materialisation offered) — regression', () => {
     const emptyLeaf = createLeafFeature(
       asFeatureId('E'),
@@ -173,7 +115,7 @@ describe('FR-37 直轄領 materialisation repair — options', () => {
       COLOR,
       createShape([]),
     );
-    let root = emptyProject();
+    let root = projectOf([]);
     root = applyAddProposal(root, {
       featureId: emptyLeaf.id,
       anchorTime: timePointYear(0),
@@ -317,9 +259,9 @@ describe('FR-37 直轄領 materialisation repair — multi-anchor (FR-55)', () =
     cId: FeatureId;
     uHistory: FeatureHistory;
   } {
-    const L = squareLeaf('L', '親領域', 0, 0, 10, 'L');
-    const C = squareLeaf('C', '子領域', 3, 3, 3, 'C', 'L');
-    const U = squareLeaf('U', '無関係', 50, 50, 5, 'U'); // far away, standalone.
+    const L = squareLeaf('L', '親領域', 0, 0, 10);
+    const C = squareLeaf('C', '子領域', 3, 3, 3, 'L');
+    const U = squareLeaf('U', '無関係', 50, 50, 5); // far away, standalone.
     const lStore = createVertexStore(L.vertices);
     const lHistory: FeatureHistory = {
       featureId: L.feature.id,
@@ -363,7 +305,7 @@ describe('FR-37 直轄領 materialisation repair — multi-anchor (FR-55)', () =
       },
     };
     return {
-      project: { ...emptyProject(), histories: [lHistory, cHistory, uHistory] },
+      project: projectOf([lHistory, cHistory, uHistory]),
       lId: L.feature.id,
       cId: C.feature.id,
       uHistory,

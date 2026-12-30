@@ -131,9 +131,9 @@ function harness(overrides: Partial<CloseGuardWindowPorts> = {}): Harness {
 }
 
 /** Drive one window through the full ACK → verdict handshake and return its guard/hub. */
-function wired(overrides: Partial<CloseGuardWindowPorts> = {}) {
+function wired(overrides: Partial<CloseGuardWindowPorts> = {}, env: Partial<CloseGuardEnv> = {}) {
   const h = harness(overrides);
-  const hub = createCloseGuardHub(h.env);
+  const hub = createCloseGuardHub({ ...h.env, ...env });
   const guard = hub.attach(h.ports);
   return { h, hub, guard };
 }
@@ -154,7 +154,7 @@ describe('close ブリッジ: 未保存確認が許可するまで閉じない (
     expect(guard.onCloseAttempt()).toBe(CLOSE_DECISION.Block);
     expect(h.armedTimers()).toBe(1); // ACK 待ちタイマー armed
     hub.acceptAck({ requestId: 'req-1' }, SENDER);
-    expect(h.armedTimers()).toBe(0); // ACK 受領でタイマー解除（誤 fail-open しない）
+    expect(h.armedTimers()).toBe(0); // ACK 後は 1 本も残さない（判定に時間切れを置かず、長く迷っても選択は有効）
     expect(h.closeWindow).not.toHaveBeenCalled(); // ACK だけでは閉じない
     expect(h.logs).toContain(CLOSE_GUARD_LOG.acked);
   });
@@ -366,35 +366,9 @@ describe('所見3: 応答は要求を発行した webContents からのものだ
     hub.acceptVerdict({ requestId: 'req-1', allow: true }, SENDER);
     expect(h.closeWindow).toHaveBeenCalledTimes(1);
   });
-
-  it('正しい sender の ACK → 判定は通常どおり閉じる（検証は防御的で正常系を妨げない）', () => {
-    const { h, hub, guard } = wired();
-    guard.onCloseAttempt();
-    hub.acceptAck({ requestId: 'req-1' }, SENDER);
-    hub.acceptVerdict({ requestId: 'req-1', allow: true }, SENDER);
-    expect(h.closeWindow).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('所見3: ACK 後は破棄タイムアウトを置かない（長考しても選択は必ず有効）', () => {
-  it('ACK 受領後はタイマーが1本も残らない（判定に破棄タイムアウトが無い）', () => {
-    const { h, hub, guard } = wired();
-    guard.onCloseAttempt();
-    expect(h.armedTimers()).toBe(1); // ACK 待ちのみ
-    hub.acceptAck({ requestId: 'req-1' }, SENDER);
-    expect(h.armedTimers()).toBe(0); // ACK 後は無タイマー = 破棄タイムアウトが存在しない
-  });
-
-  it('ACK 後に（どれだけ待っても）届いた許可応答は有効で閉じる', () => {
-    const { h, hub, guard } = wired();
-    guard.onCloseAttempt();
-    hub.acceptAck({ requestId: 'req-1' }, SENDER);
-    // ここで「何分でも」経過した想定 — 破棄タイマーは無いので発火しようがない.
-    expect(h.armedTimers()).toBe(0);
-    hub.acceptVerdict({ requestId: 'req-1', allow: true }, SENDER);
-    expect(h.closeWindow).toHaveBeenCalledTimes(1); // 無言破棄されない
-  });
-
   it('照会中にレンダラが再読み込みを開始したら idle へ戻す（wedge せず再照会可能）', () => {
     // 別 document の commit / App root アンマメント等で購読者が消える経路の un-wedge.
     const { h, hub, guard } = wired();
@@ -539,5 +513,31 @@ describe('close ブリッジ: quit 経路との整合 / 多重ウィンドウ', 
     expect(h.closeWindow).not.toHaveBeenCalled();
     expect(h.armedTimers()).toBe(0);
     expect(h.logs.some((m) => m.startsWith(CLOSE_GUARD_LOG.forceAllowed))).toBe(true);
+  });
+});
+
+describe('照会中の再読み込み', () => {
+  it('ACK を待っている間に再読み込みが始まったら照会を中止し、次の閉じる操作で照会し直す', () => {
+    const { h, guard } = wired();
+    expect(guard.onCloseAttempt()).toBe(CLOSE_DECISION.Block);
+    // ACK がまだ返っていない（購読者の有無が未確定）段階での再読み込み。
+    guard.noteRendererReloading();
+    expect(h.logs).toContain(CLOSE_GUARD_LOG.rendererReloading);
+    expect(h.armedTimers()).toBe(0);
+    // 中止した照会に引きずられず、次の操作で新しい要求を送る。
+    expect(guard.onCloseAttempt()).toBe(CLOSE_DECISION.Block);
+    expect(h.sent).toEqual(['req-1', 'req-2']);
+  });
+});
+
+describe('空の要求IDの ACK', () => {
+  it('発行したIDが空でも、空IDの ACK は購読者確認として受理しない', () => {
+    // 本番で発行される ID は空にならない。ここで担保するのは、空 ID の ACK が「照会していない状態」
+    // や発行側の不具合と重なって誤って一致し、購読者確認を偽造できないこと。
+    const { h, hub, guard } = wired({}, { newRequestId: () => '' });
+    expect(guard.onCloseAttempt()).toBe(CLOSE_DECISION.Block);
+    hub.acceptAck({ requestId: '' }, SENDER);
+    // ACK が確定していないので、応答なし判定のタイマーは残ったまま。
+    expect(h.armedTimers()).toBe(1);
   });
 });
