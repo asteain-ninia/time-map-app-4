@@ -1,12 +1,28 @@
 // 名前の付け替えを一時的に断られても保存できること。Windows では、続けて保存すると、ほかのプログラムが
 // 前のファイルを一瞬開いているだけで断られることがある。
-import { mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { atomicWrite, nodeFsOps, RENAME_RETRY_WAITS_MS, renameWhenFree } from './atomic';
+
+// 本物の付け替えの前に、`refusals.left` 回だけ断る。Linux では、開いているファイルでも断られないため。
+const refusals = vi.hoisted(() => ({ left: 0 }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...original,
+    rename: async (from: string, to: string) => {
+      if (refusals.left > 0) {
+        refusals.left -= 1;
+        throw Object.assign(new Error('EPERM: rename'), { code: 'EPERM' });
+      }
+      await original.rename(from, to);
+    },
+  };
+});
 
 const refused = (code: string): Error => Object.assign(new Error(`${code}: rename`), { code });
 
@@ -52,13 +68,12 @@ describe('本物のファイル', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it('保存先を開いているプログラムが閉じれば、同じ保存の中で書き終わる', async () => {
+  it('付け替えを 2 回断られても、同じ保存の中で書き終わる', async () => {
     const target = join(dir, 'world.gimoza');
     await writeFile(target, '前の地図');
-    const reader = await open(target, 'r');
-    const saving = atomicWrite(nodeFsOps, target, Uint8Array.of(7), 'token');
-    setTimeout(() => void reader.close(), 100);
-    expect(await saving).toEqual({ ok: true });
+    refusals.left = 2;
+    expect(await atomicWrite(nodeFsOps, target, Uint8Array.of(7), 'token')).toEqual({ ok: true });
+    expect(refusals.left).toBe(0);
     expect([...(await readFile(target))]).toEqual([7]);
     expect(await readdir(dir)).toEqual(['world.gimoza']);
   });
