@@ -307,7 +307,7 @@ describe('新しい錨で増える量の概算（設計書 §A.3 / §D.3）', ()
   });
 
   it('画面に出すのは **保存ファイルの増分**（圧縮後）である', () => {
-    // 実測: 同じ錨 1 本で .gimoza は約 60.4 KiB しか増えない。圧縮前の大きさ（270 KiB）を見せると、4 倍以上に
+    // 実測: 同じ歴史の錨 1 本で .gimoza は約 60.4 KiB しか増えない。圧縮前の大きさ（270 KiB）を見せると、4 倍以上に
     // 見えてしまう。
     const file = estimateAnchorFileBytes({ featureCount: 61, vertexCount: 3067 });
     expect(file).toBeGreaterThan(50_000);

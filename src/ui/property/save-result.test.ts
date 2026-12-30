@@ -57,7 +57,7 @@ const rename = (name: string) => (f: Feature) =>
   withAttributes(f, createBasicAttributes(name, f.attributes.startYear, f.attributes.endYear));
 
 describe('右の欄の保存の結果の文（B172）', () => {
-  it('歴史の錨の無い年に保存して錨が増えたら、文の後ろにそのことを続ける', () => {
+  it('歴史の錨の無い年に保存して歴史の錨が増えたら、文の後ろにそのことを続ける', () => {
     const before = oneLeafAtYearZero();
     const at = timePointYear(1200);
     const { command, after } = save(before, fid('f'), at, UI_COMMAND_LABEL.EditName, rename('あたらしい国'));

@@ -364,7 +364,7 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
   });
 
   it('境界の上は「内側」ではなく「線の上」として返る', () => {
-    // 境界の上も入れ子の見分けに要る。親の角へ吸着した点が、入れ子と認められなくなる。
+    // 境界の上も入れ子の見分けに要る。返さないと、親の角へ吸着した点が、入れ子と認められなくなる。
     const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     const [hit] = ports.terminalsAt({ lon: 0, lat: 0 });
