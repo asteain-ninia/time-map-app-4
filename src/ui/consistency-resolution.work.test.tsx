@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const work = vi.hoisted(() => ({ times: 0, longitudes: 0, vertexTables: 0, cuts: 0 }));
+const work = vi.hoisted(() => ({ times: 0, longitudes: 0, vertexTables: 0, cuts: 0, edgeSearches: 0, faceTables: 0 }));
 
 vi.mock('../domain/time/normalized', async (original) => {
   const real = await original<typeof import('../domain/time/normalized')>();
@@ -35,6 +35,26 @@ vi.mock('../domain/promotion/subtract-across-seam', async (original) => {
     },
   };
 });
+vi.mock('../domain/promotion/mid-edge-contact', async (original) => {
+  const real = await original<typeof import('../domain/promotion/mid-edge-contact')>();
+  return {
+    ...real,
+    midEdgeIndexOnRing: (...args: Parameters<typeof real.midEdgeIndexOnRing>) => {
+      work.edgeSearches += 1;
+      return real.midEdgeIndexOnRing(...args);
+    },
+  };
+});
+vi.mock('./live-lookup', async (original) => {
+  const real = await original<typeof import('./live-lookup')>();
+  return {
+    ...real,
+    verticesOfAt: (...args: Parameters<typeof real.verticesOfAt>) => {
+      work.faceTables += 1;
+      return real.verticesOfAt(...args);
+    },
+  };
+});
 vi.mock('../domain/hierarchy/existence', async (original) => {
   const real = await original<typeof import('../domain/hierarchy/existence')>();
   return {
@@ -52,16 +72,20 @@ vi.mock('./shell/useDeferredCommit', async (original) => ({
 }));
 
 import { createCoordinate } from '../domain/coordinate';
-import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
+import { PROCESS_STATUS, conflictIdFor, createEditProposal, type ProcessResult, type ResolutionRow } from '../domain/consistency/index';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { buildSnapshot } from '../domain/editing/index';
+import { referencedVertexIds, withLeafShape, type LeafFeature } from '../domain/feature';
+import { samePointAcrossSeam } from '../domain/geo/seam';
 import { asRingId, asVertexId } from '../domain/ids';
+import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
-import { createVertex } from '../domain/vertex';
+import { createVertex, type Vertex } from '../domain/vertex';
 import { createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { buildEmptyProject } from './file-ops/save-context';
-import { clearLiveLookupCache } from './live-lookup';
+import { applyResolutionAt } from './consistency-resolution';
+import { clearLiveLookupCache, existingFeatureByIdAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
 const T = timePointYear(1000);
@@ -240,5 +264,96 @@ describe('1 本の辺に多くの隣が並ぶ面', () => {
   it('引き算は、隣 1 枚に 1 回だけ', async () => {
     expect(await cutsAmong(16)).toBe(16);
     expect(await cutsAmong(32)).toBe(32);
+  });
+});
+
+/** 面 1 枚と、その頂点。 */
+type Tile = ReturnType<typeof leafTile>;
+
+/** a から `kept` を全部引く計算（確定の後始末は含めない）を最後まで進める。1 区切りで組んだ面の頂点の表の最大も返す。 */
+function trimFrom(a: Tile, kept: readonly Tile[]): { readonly state: DomainRoot; readonly edgeSearches: number; readonly mostFaceTables: number } {
+  clearLiveLookupCache();
+  const root: DomainRoot = {
+    ...buildEmptyProject(),
+    histories: [a, ...kept].map(({ feature, vertices }) => history(String(feature.id), [{ year: 1000, features: [feature], vertices }])),
+  };
+  const side = ({ feature }: Tile) => ({ featureId: feature.id, displayName: String(feature.id) });
+  const rows = kept.map((keep): ResolutionRow => {
+    const id = conflictIdFor(keep.feature.id, a.feature.id);
+    return {
+      conflict: {
+        id, kind: 'terminal-overlap', time: { kind: 'range', from: T, spans: [{ from: T, until: null }] }, slices: [T],
+        a: side(keep), b: side(a), overlap: [],
+      },
+      resolution: { conflictId: id, priorityFeatureId: keep.feature.id, adjustFeatureId: a.feature.id },
+    };
+  });
+  let n = 0;
+  const steps = applyResolutionAt({
+    getRoot: () => root,
+    nextVertexId: () => asVertexId(`nv${String((n += 1))}`),
+    nextRingId: () => asRingId(`nr${String((n += 1))}`),
+  }, T).steps(root, rows[0]!.conflict, rows[0]!.resolution, rows);
+  work.edgeSearches = 0;
+  let mostFaceTables = 0;
+  for (;;) {
+    work.faceTables = 0;
+    const step = steps.next();
+    mostFaceTables = Math.max(mostFaceTables, work.faceTables);
+    if (step.done !== true) continue;
+    if (step.value === undefined) throw new Error('削れなかった');
+    return { state: step.value, edgeSearches: work.edgeSearches, mostFaceTables };
+  }
+}
+
+describe('同じ年に多くの相手を残して削る面', () => {
+  /** 東西に長い a と重なり、離れて並ぶ `count` 枚を残して削る。`south` が 0 より大きければ、全部が a の内側にある。 */
+  const trimAmong = (count: number, south: number) => trimFrom(leafTile('a', -70, 0, 140, 10), Array.from({ length: count }, (_, i) =>
+    leafTile(`b${String(i)}`, -70 + ((i + 0.25) * 140) / count, south, 70 / count, 5)));
+
+  it('切り口を相手と共有する計算は、相手 1 枚ごとに区切る', () => {
+    // a の内側にある相手には、入れる角が無い。角を入れるたびの区切りも無いので、相手ごとの区切りだけが残る。
+    const few = trimAmong(16, 3).mostFaceTables;
+    expect(few).toBeGreaterThan(0);
+    expect(trimAmong(32, 3).mostFaceTables).toBe(few);
+  });
+
+  it('切り口を入れる辺は、近くの相手の中だけで探す', () => {
+    const few = trimAmong(16, -2).edgeSearches;
+    expect(few).toBeGreaterThan(0);
+    expect(trimAmong(32, -2).edgeSearches / few).toBeLessThan(2.6);
+  });
+});
+
+describe('切り口を相手と共有する計算で、相手の範囲の外として外す頂点', () => {
+  /** 角を並べた相手の面。`circling` を渡すと、輪が世界を一周する。 */
+  const polygon = (corners: readonly (readonly [number, number])[], circling?: 'north'): Tile => {
+    const vertices = corners.map(([lon, lat], i) => createVertex(asVertexId(`b${String(i)}`), createCoordinate(lon, lat)));
+    const ring = createTerritoryRing(asRingId('r-b'), vertices.map((v) => v.id), undefined, circling);
+    return { feature: withLeafShape(leafTile('b', 0, 0, 1, 1).feature as LeafFeature, createShape([ring])), vertices };
+  };
+  /** 面 `id` が引く頂点。 */
+  const citedBy = (state: DomainRoot, id: string): readonly Vertex[] => {
+    const feature = existingFeatureByIdAt(state, T, fid(id))!;
+    return referencedVertexIds(feature).map((v) => verticesAt(state, T).byId.get(v)!);
+  };
+
+  // 角は、記録どおりの経度（-180 度以上 180 度以下）で書く。
+  it.each([
+    ['日付変更線をまたぐ相手の、線より西の側', leafTile('a', 165, 5, 10, 20), leafTile('b', 170, 0, 20, 10), [[170, 5], [175, 10]]],
+    ['日付変更線をまたぐ相手の、線より東の側', leafTile('a', -175, 5, 10, 20), leafTile('b', 170, 0, 20, 10), [[-170, 5], [-175, 10]]],
+    ['日付変更線をまたぐ相手を、またいで横切る', leafTile('a', 165, 5, 30, 20), leafTile('b', 170, 0, 20, 10), [[170, 5], [-170, 5]]],
+    ['-180 度から始まる相手の、線の上', leafTile('a', 170, 5, 20, 20), leafTile('b', -180, 0, 20, 10), [[180, 5], [-170, 10]]],
+    ['北極に届く相手', leafTile('a', 10, 70, 30, 20), leafTile('b', -20, 60, 40, 30), [[20, 70]]],
+    ['南極に届き、日付変更線をまたぐ相手', leafTile('a', -175, -90, 30, 20), leafTile('b', 160, -90, 40, 30), [[-160, -70]]],
+    ['半周より広い相手', leafTile('a', 95, 5, 20, 20), polygon([[-100, 0], [0, 0], [100, 0], [100, 10], [0, 10], [-100, 10]]), [[100, 5], [95, 10]]],
+    ['北極を含んで世界を一周する相手', leafTile('a', 150, 40, 60, 30), polygon([[0, 60]], 'north'), [[150, 60], [-150, 60]]],
+  ] as const)('%s', (_name, a, b, corners) => {
+    const { state } = trimFrom(a, [b]);
+    const cut = new Set(citedBy(state, 'a').map((v) => v.id));
+    const shared = citedBy(state, 'b').filter((v) => cut.has(v.id));
+    for (const [lon, lat] of corners) {
+      expect(shared.some(({ coordinate }) => samePointAcrossSeam(coordinate, createCoordinate(lon, lat))), `${String(lon)},${String(lat)}`).toBe(true);
+    }
   });
 });
