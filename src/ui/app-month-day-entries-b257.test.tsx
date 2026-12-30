@@ -26,7 +26,7 @@ import {
 import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
 import { toPersistedUiSettings } from './file-ops/ui-settings-bridge';
-import { mountApp, withName, type AppBench, moveToTime } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, moveToTime, openLedgerRowMenu } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { existingFeatureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
@@ -93,15 +93,8 @@ function typeInto(el: HTMLElement, value: string): void {
   });
 }
 
-async function openRowMenu(app: AppBench, id: string): Promise<void> {
-  act(() => {
-    fireEvent.contextMenu(screen.getByTestId(`ledger-row-${id}`));
-  });
-  await app.flush();
-}
-
 async function chooseFromRow(app: AppBench, id: string, text: string): Promise<void> {
-  await openRowMenu(app, id);
+  await openLedgerRowMenu(app, id);
   const item = screen.getAllByTestId('context-menu-item').find((el) => el.textContent?.includes(text));
   if (item === undefined) throw new Error(`「${text}」の項目が無い`);
   act(() => {
@@ -321,7 +314,7 @@ describe('B257: 同じ年に歴史の錨が並んでも、どちらのことか�
     ['月日つき', timePointYearMonthDay(1200, 8, 1), '1200年8月1日に歴史の錨を作成', '1200年8月1日で終了する'],
   ])('右クリックの項目の名前: %s', async (_label, at, create, end) => {
     const app = await withBothAnchors(at);
-    await openRowMenu(app, 'a');
+    await openLedgerRowMenu(app, 'a');
     expect(menuItem(MENU_ITEM_KIND.CreateAnchorHere)).toHaveTextContent(create);
     expect(menuItem(MENU_ITEM_KIND.EndHere)).toHaveTextContent(end);
   });
@@ -331,7 +324,7 @@ describe('B257: 同じ年に歴史の錨が並んでも、どちらのことか�
     ['月日つき', JULY_1, 'すでに1200年7月1日には歴史の錨があります。'],
   ])('右クリックで作成できない理由: %s', async (_label, at, reason) => {
     const app = await withBothAnchors(at);
-    await openRowMenu(app, 'a');
+    await openLedgerRowMenu(app, 'a');
     expect(menuItem(MENU_ITEM_KIND.CreateAnchorHere)).toBeDisabled();
     expect(menuItem(MENU_ITEM_KIND.CreateAnchorHere).title).toContain(reason);
   });

@@ -8,7 +8,7 @@ import { checkConsistency, serialize, type DomainProject } from '../domain/persi
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, runLabeledMenuCommand } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, featuresAt } from './live-lookup';
 import { LONGITUDE_SHIFT_TEXT } from './map/strings';
@@ -16,7 +16,6 @@ import { affiliationRecordPreview, affiliationRecordChanges } from './reparent/f
 import * as reparentPreview from './reparent/record-preview';
 import { REPARENT_STRINGS } from './reparent/strings';
 import { COMMAND_ID } from './shell/commands';
-import { MENU_ITEM_LABELS } from './shell/strings';
 
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
@@ -149,11 +148,7 @@ it.each([1000,1200])('B466: 所属変更の年%iで新設・変更・除去の�
   }
   for(const line of actual ?? []) if(line!==gone) expect(preview).toContain(line);
   expect(checkConsistency(after,CAL).inconsistencies).toEqual([]);
-  await app.click('menu-edit');
-  const undo=screen.getAllByRole('menuitem').find(item=>item.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]));
-  expect(undo).toBeDefined();
-  act(()=>fireEvent.click(undo!));
-  await app.flush();
+  await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
   expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
 });
 

@@ -6,7 +6,7 @@ import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { timePointYear } from '../domain/time/time-point';
 import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, chooseContextMenu } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
 
@@ -47,9 +47,7 @@ describe('B1185: 作った歴史の錨を編集対象にする', () => {
     else if (way === 'keyboard') await app.key('k', {ctrlKey:true,code:'KeyK'});
     else if (way === 'ledger') {
       act(()=>fireEvent.contextMenu(screen.getByTestId('ledger-row-a')));
-      const item=screen.getAllByTestId('context-menu-item').find(e=>e.textContent===CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere)!;
-      act(()=>fireEvent.click(item));
-      await app.flush();
+      await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
     } else {
       await app.moveTo(1300);
       selected(old);
