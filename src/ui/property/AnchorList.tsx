@@ -113,6 +113,8 @@ export interface IntervalEditing {
   readonly draft: IntervalDraft;
   readonly reading: IntervalReading;
   readonly onDraftChange: (next: IntervalDraft) => void;
+  /** 終了年を変えずに、下位領域も終了するかを選ぶ確認を開く。書かれた終了年で終わる集約地物でなければ無い。 */
+  readonly onChooseEndChildren?: () => void;
   /** 確認の後に錨を消す。断られたら理由の文を `onRefused` へ渡す（長い計算では後から届く）。 */
   readonly onDeleteAnchor: (intent: ImmediateIntervalIntent, onRefused: (message: string) => void) => void;
   /** ［この錨を削除］が拒否された理由を、常に表示されている保存の列に出す。null を渡すと表示中の理由を消す。 */
@@ -748,6 +750,18 @@ function AnchorIntervalEditor(props: {
           onChange={(end) => onDraftChange({ ...draft, end })}
         />
       </div>
+
+      {/* 年を書き換えている間は、［保存］の確認で選ぶ。 */}
+      {editing.onChooseEndChildren !== undefined && !reading.changed && (
+        <button
+          type="button"
+          className="anchor-list__edit-items"
+          data-testid={`anchor-interval-end-children-${anchorId}`}
+          onClick={editing.onChooseEndChildren}
+        >
+          {PROPERTY_STRINGS.endChildrenButton}
+        </button>
+      )}
 
       <button
         type="button"

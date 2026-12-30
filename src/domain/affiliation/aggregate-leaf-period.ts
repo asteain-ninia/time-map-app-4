@@ -23,7 +23,7 @@
 // なる）。純粋。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, normalizeSeries, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, normalizeSeries, endTime, type AnchorEntry } from '../anchor-series';
 import { applyAutoColors } from '../coloring/style-permission';
 import type { WorldCoordinate } from '../coordinate';
 import {
@@ -416,7 +416,7 @@ export function restoreUnchangedLeafExtension(
   // 同じ［保存］の次の操作で欄を直す年も、すでに直した写しと同じく残す（開始をずらした別の操作には及ばない）。
   if (pendingAttributeAt !== undefined &&
     insideAny(pendingAttributeAt, [{ start, end: effectiveEnd(now, endIndex, calendar) }], calendar)) return after;
-  const interval = { start, end: last.end };
+  const interval = { start, end: endTime(last.end) };
   const existence = existenceIndexOf(before, calendar);
   const children = existingChildIntervals(existence, featureId);
   if (!children.some(({ interval: child }) => child.end !== null && compare(child.end, start, calendar) === 0) ||

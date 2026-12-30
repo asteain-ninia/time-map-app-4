@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
+import { setEndWithChildren } from '../domain/anchor-series';
 import { isAreaFeature } from '../domain/feature';
 import type { FeatureHistory } from '../domain/persistence/serialize';
+import { getCalendar } from '../domain/time/calendar';
 import { timePointYear as Y, timePointYearMonthDay as D } from '../domain/time/time-point';
 import type { DomainProject } from '../domain/persistence';
 import { buildEmptyProject } from './file-ops/save-context';
@@ -57,6 +59,7 @@ function project(): DomainProject {
   const soleAnchor = sole.series.entries[0]!;
   const soleArea = soleAnchor.anchor.snapshot.features.find(isAreaFeature)!;
   const soleRecord = { ...soleArea, directDomain: true as const };
+  const together = history('together', [{ year: 1000, end: 1500, features: [withName(aggregate('together'), '下位領域ごと終わる国')], vertices: [] }]);
   return { ...buildEmptyProject(), histories: [
     fixed,
     { ...rename, series: { entries: [{ ...original, end: Y(1200) }, nextEntry] } },
@@ -66,6 +69,8 @@ function project(): DomainProject {
     child,
     history('country', [{ year: 1000, end: 1500, features: [withName(aggregate('country'), '直轄だけの国')], vertices: [] }]),
     { ...sole, series: { entries: [{ ...soleAnchor, anchor: { ...soleAnchor.anchor, snapshot: { ...soleAnchor.anchor.snapshot, features: [soleRecord] } } }] } },
+    { ...together, series: setEndWithChildren(together.series, Y(1500), true, getCalendar('gregorian')) },
+    leaf('together-child', '一緒に終わる州', 55, 30, undefined, 'together'),
     history('absent', [{ year: 1000, features: [withName(aggregate('absent'), '不在国')], vertices: [] }]),
     history('old-child', [{ year: 1000, end: 1100, features: [leafTile('old-child', 55, 10, 12, 12, 'absent').feature], vertices: leafTile('old-child', 55, 10, 12, 12, 'absent').vertices }]),
   ] };
@@ -105,6 +110,8 @@ describe('B893: 面追加時の上位領域の終了時点', () => {
       agg: '下位領域で続く国（現在の記録では1470年で終了）',
       child: '州（現在の記録では1470年で終了）',
       country: '直轄だけの国（現在の記録では1500年で終了）',
+      together: '下位領域ごと終わる国（現在の記録では1500年で下位領域も一緒に終了）',
+      'together-child': '一緒に終わる州（現在の記録では1500年で下位領域も一緒に終了）',
       absent: '不在国（この年は存在しません）',
     });
     expect([...select.options].every((option) => !option.disabled)).toBe(true);

@@ -16,10 +16,12 @@ import { sameRecordedShape } from '../domain/shape-record';
 import { featuresEqual, type FeatureHistory } from '../domain/persistence/serialize';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
 import type { Anchor } from '../domain/anchor';
-import { effectiveEnd, resolveAt } from '../domain/anchor-series';
+import { effectiveEnd, resolveAt, endTime } from '../domain/anchor-series';
 import type { TimeInterval } from '../domain/affiliation/series-intervals';
 import { displayedFeatureAt, existingFeaturesAt, existingRootSliceAt, verticesAt } from './live-lookup';
-import { featuresWithOtherVertices, sliceVertexStore, type Slice } from '../domain/hierarchy/existence';
+import {
+  endedWithParentDiff, endedWithParentTimes, featuresWithOtherVertices, sliceVertexStore, type Slice,
+} from '../domain/hierarchy/existence';
 import { buildForest } from '../domain/hierarchy/forest';
 import {
   createTerminalShapeCache,
@@ -221,6 +223,8 @@ function laterSlices(
     // 末端地物に戻り（`changedFeatureIdsAt`）、その上位領域が後の年に重なることがある。
     for (const [anchor, span] of priorSpans) if (!kept.has(anchor)) reach.push(span);
   }
+  // 印や上位領域の記録だけを書き換えても、記録の変わらない下位領域がその年に現れる・居なくなる。
+  reach.push(...endedWithParentDiff(committed.histories, result.histories, calendar).flatMap((c) => [...c.ended, ...c.returned]));
   if (reach.length === 0) return [];
   const reached = intervalsTest(reach, calendar);
   const resultById = new Map(result.histories.map((h) => [h.featureId, h]));
@@ -493,7 +497,8 @@ function sameShapeAndAffiliation(a: Feature, b: Feature, aStore: VertexStore, bS
  *   - この編集で書き換えた履歴ではなく（書き換えたなら形の変わった面そのものが変わりうる）、
  *   - 形と所属が前の切れ目と同じか（{@link sameShapeAndAffiliation}。名前だけ変えた記録）、そうでなければ、
  *     変わった面が形の変わった面を囲む矩形に届かず、形の変わった面そのものでもその子でもない
- * ときだけ。迷ったら偽（全部を組み立てて調べる）。
+ * ときだけ。上位領域と一緒に終わった地物が居なくなる・戻る切れ目も偽（自分の記録は変わらない）。迷ったら偽（全部を
+ * 組み立てて調べる）。
  */
 function quietSliceTest(
   committed: DomainRoot,
@@ -510,19 +515,23 @@ function quietSliceTest(
   for (const history of result.histories) {
     for (const entry of history.series.entries) {
       add(entry.start, history);
-      if (entry.end !== null) add(entry.end, history);
+      if (entry.end !== null) add(endTime(entry.end), history);
     }
     // 書き換えた履歴の確定済みの側の境目でも、形の変わった面の顔ぶれが変わりうる（`laterSlices` の注記）。
     const prior = priorById.get(history.featureId);
     if (prior === undefined || prior === history) continue;
     for (const entry of prior.series.entries) {
       add(entry.start, history);
-      if (entry.end !== null) add(entry.end, history);
+      if (entry.end !== null) add(endTime(entry.end), history);
     }
   }
+  // 確定済みの側の年も見る。編集で一緒に終わらなくなった地物は、もとは居なかった年に存在する。
+  const endedEdges = new Set([committed, result].flatMap(({ histories }) =>
+    endedWithParentTimes(histories, histories.map((h) => h.featureId), calendar).map((t) => normalizeTime(t, calendar) as unknown as number)));
   return (time, previousTime, previous) => {
     const box = previous.involvedBox;
     const key = normalizeTime(time, calendar) as unknown as number;
+    if (endedEdges.has(key)) return false;
     for (const history of byBoundary.get(key) ?? []) {
       if (priorById.get(history.featureId) !== history) return false;
       const before = resolveAt(history.series, previousTime, calendar);

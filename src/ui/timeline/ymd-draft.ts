@@ -19,6 +19,7 @@ import {
   timePointYearMonthDay,
   type TimeGranularity,
   type TimePoint,
+  type TimeValue,
 } from '../../domain/time/time-point';
 import { MAX_YEAR, validate, type TimeValidationError } from '../../domain/time/validate';
 import { YMD_ERROR_TEXT } from './strings';
@@ -38,7 +39,7 @@ export interface YmdDraft {
 }
 
 /** Builds a draft from a TimePoint (for初期化 / 外部値の反映). */
-export function draftFromTimePoint(point: TimePoint): YmdDraft {
+export function draftFromTimePoint(point: TimeValue): YmdDraft {
   const base: YmdDraft = {
     yearText: String(point.year),
     monthSpecified: false,

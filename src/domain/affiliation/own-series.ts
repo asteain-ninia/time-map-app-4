@@ -36,6 +36,7 @@ import {
 import { idToString, stringTupleKey, type FeatureId } from '../ids';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
 import type { FeatureHistory } from '../persistence/serialize';
+import { joinableAnchors } from '../hierarchy/existence';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { VertexStore } from '../vertex';
@@ -430,7 +431,7 @@ function sourceSideCollapsible(sources: readonly FeatureHistory[]): ReadonlySet<
 /**
  * 畳む: `removable` が true の錨が、直前の錨と途切れずに連続し、内容（地物と参照される頂点の座標）が
  * 同じであれば、直前の錨へ吸収する（直前の錨が、吸収した錨の終了年まで有効になる）。どの年の表示も
- * 変わらない。
+ * 変わらない（上位領域が下位領域ごと終わったままの年に始まる錨は、中身が同じでも残す。{@link joinableAnchors}）。
  */
 export function collapseRecords(
   histories: readonly FeatureHistory[],
@@ -438,6 +439,7 @@ export function collapseRecords(
   calendar: Calendar,
 ): readonly FeatureHistory[] {
   let changedAny = false;
+  const joinable = joinableAnchors(histories, calendar);
   const out = histories.map((h) => {
     const kept: AnchorEntry[] = [];
     let changed = false;
@@ -448,7 +450,8 @@ export function collapseRecords(
         removable(h, e) &&
         (prev.end === null || compare(prev.end, e.start, calendar) >= 0) &&
         ownerRecordIn(e, h.featureId) !== undefined &&
-        sameSnapshotContent(prev.anchor.snapshot, e.anchor.snapshot)
+        sameSnapshotContent(prev.anchor.snapshot, e.anchor.snapshot) &&
+        joinable?.(prev, e) !== false
       ) {
         kept[kept.length - 1] = { anchor: prev.anchor, start: prev.start, end: e.end };
         changed = true;

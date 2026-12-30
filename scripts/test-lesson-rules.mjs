@@ -294,6 +294,8 @@ export const RAW_PARENT_ID_READ_FILES = {
  */
 export const UNFOLDED_COORDINATE_COMPARES = ['quantizedEqual', 'coordinatesEqual'];
 export const UNFOLDED_COORDINATE_COMPARE_FILES = {
+  'src/domain/affiliation/returned-corners.ts':
+    '再び存在する地物と隣で、同じ年に同じ id の体の記録が割れるかを問う。整合性の検査（`consistency.ts`）と同じ比べ（B730）',
   'src/domain/editing/drag-session.ts':
     'ポインタを押した位置と今の位置（どちらも画面から取った連続の座標）。記録の体どうしの比べではない',
   'src/domain/editing/shape-neutral-vertex.ts':
@@ -395,6 +397,7 @@ export const PAST_EDIT_WRITE_FILES = {
  */
 export const RECORD_PRESENCE_READS = ['featurePresence', 'presenceOf'];
 export const RECORD_PRESENCE_READ_FILES = {
+  'src/domain/deletion/bundle.ts': '削除で終わったままでなくなる年に、切る記録が残っているかを問う。存在する年ではなく、記録のある年（B730）',
   'src/domain/affiliation/direct-domain-records.ts':
     '存在しなかった年の直轄領の記録を切るとき、切った後に自分の記録が 1 つでも残るかを見る（書く側。残らなければ切らない）',
   'src/domain/affiliation/interval-edit.ts':

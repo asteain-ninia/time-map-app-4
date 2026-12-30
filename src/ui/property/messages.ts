@@ -386,6 +386,20 @@ export const PROPERTY_STRINGS = {
   endHereImpactCascadedRecordKept: (name: string): string =>
     `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなります（削除するとほかの地物に影響するため、記録は残ります）`,
   endHereImpactHeadingCascaded: '同時に終了するもの',
+  /** 国を終了するとき、下位領域を残すか、同じ年に終わらせるか（B730）。 */
+  endChildrenHeading: '下位領域の終了',
+  endChildrenKeep: '下位領域は残す',
+  endChildrenTogether: '下位領域も同じ年に終わらせる',
+  /** 終了年を変えずに上の選択だけを変えるボタン。 */
+  endChildrenButton: '下位領域も終了するかを変更',
+  /** 上のボタンを押しても、どちらを選んでも同じ結果になるとき。 */
+  endChildrenNoDifference: 'この終了年まで存在する下位領域がないため、変更できません',
+  endChildrenEnds: (count: number, names: string, year: string, returns: string | null): string =>
+    `下位領域 ${String(count)} 件（${names}）は、${year}で終了します${returns === null ? '' : `（${returns}から再び存在します）`}`,
+  endChildrenDirectDomainEnds: (name: string, year: string, returns: string | null): string =>
+    `直轄領${FEATURE_NAME_TEXT.quoted(name)}は、${year}で終了します${returns === null ? '' : `（${returns}から再び存在します）`}`,
+  /** 状態行: 同じ年に終わった下位領域。 */
+  endChildrenDone: (count: number): string => `下位領域 ${String(count)} 件も同時に終了しました。`,
   /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色など（B380）。`range` は `anchorDeleteRange`。 */
   directDomainInputsHeading: '直轄領から削除される内容',
   directDomainInputColor: '色',

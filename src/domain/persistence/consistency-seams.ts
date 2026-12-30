@@ -20,7 +20,7 @@
 // **どの年で見るか**: 全部の年。結果は 2 つの歴史の錨の組だけで決まる（頂点の座標はその錨の頂点表で引く）
 // ので、年ごとに地図を組み直さず、「同じ年に効いている錨の組」だけを 1 度ずつ調べる。効いている年は
 // 読み込みの検査と同じ時刻の切り方（`distinctAnchorTimes`）と同じ引き方（`resolveAt`）で決める。
-// 知らせでは直轄領が存在しない年を除く（B324）。記録の書き換えを検査する `tJunctionSlices` は、生の記録を引き続き見る。
+// 知らせでは、直轄領が存在しない年（B324）と、上位領域と一緒に終わったままの年を除く。記録の書き換えを検査する `tJunctionSlices` は、生の記録を引き続き見る。
 //
 // **報告の単位**: 地物の組ごと・形ごとに 1 件（年と頂点の数によらない）。`atTime` は最初に見つかった年。
 // 直し方は「そのまま残す」だけ（所有者の答えが無いので、知らせるだけにしてある）。純粋。
@@ -34,7 +34,7 @@ import { finishProcessSteps } from '../finish-steps';
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, isDirectDomainLeaf, visibleFeatureName, type Feature } from '../feature';
 import { anchorLonToRef, normalizeCoordinate } from '../geo/seam';
-import { dissolvedIntervalsOf, existenceIndexOf, firstOwnerHistories } from '../hierarchy/existence';
+import { dissolvedIntervalsOf, endedWithParentIntervals, existenceIndexOf, firstOwnerHistories, hasEndWithChildren } from '../hierarchy/existence';
 import { intervalsTest } from '../time/normalized';
 import type { FeatureId, VertexId } from '../ids';
 import { idToString, stringTupleKey } from '../ids';
@@ -228,7 +228,9 @@ function* collectItems(
   const source = onlyExisting ? firstOwnerHistories(histories) : histories;
   const slices = yield* slicesByEntry(source, times, calendar, pace);
   const items: Item[] = [];
-  // 通常の末端地物・線情報は錨が効けば存在する。直轄領がなければ区間の索引も作らない。
+  const marked = onlyExisting && hasEndWithChildren(source) ? existenceIndexOf(source, calendar) : undefined;
+  // 通常の末端地物・線情報は、上位領域と一緒に終わっていなければ、錨が効けば存在する。直轄領も下位領域ごと終わる印も
+  // なければ区間の索引も作らない。
   const parents = new Map<FeatureId, ParentSlices>();
   for (const h of source) {
     for (const entry of h.series.entries) {
@@ -238,6 +240,12 @@ function* collectItems(
       for (const feature of entry.anchor.snapshot.features) {
         if (pace.spend()) yield;
         if (feature.kind !== FEATURE_KIND.Leaf && feature.kind !== FEATURE_KIND.Line) continue;
+        let standing = at;
+        if (marked !== undefined) {
+          const ended = intervalsTest(endedWithParentIntervals(marked, feature.id), calendar);
+          standing = at.filter((slice) => !ended(times[slice]!));
+          if (standing.length === 0) continue;
+        }
         const parent = feature.parentId;
         if (onlyExisting && isDirectDomainLeaf(feature) && parent !== undefined && parent !== feature.id && !parents.has(parent)) {
           parents.set(parent, { recorded: new Set(), aggregate: new Set() });
@@ -247,7 +255,7 @@ function* collectItems(
           feature,
           group: feature.kind === FEATURE_KIND.Leaf ? 'area' : 'line',
           store,
-          slices: at,
+          slices: standing,
           cited: () => (memo ??= finishProcessSteps(citedBy(feature, store, pace))),
           prepareCited: function* () {
             return (memo ??= yield* citedBy(feature, store, pace));

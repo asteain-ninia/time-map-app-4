@@ -41,6 +41,7 @@ import {
   toShapelessAggregate,
 } from '../feature';
 import { idToString, type FeatureId } from '../ids';
+import { endedWithParentDiff, endedWithParentIntervals, existenceIndexOf } from '../hierarchy/existence';
 import type { FeatureHistory } from '../persistence/serialize';
 import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
 import { featureDisplayNameIn } from '../editing/containing-history';
@@ -96,7 +97,8 @@ function candidateParents(changed: readonly FeatureHistory[]): ReadonlySet<Featu
 
 /**
  * 候補の上位領域ごとに、**その上位領域の記録が末端地物で、ほかの地物の記録がそれを上位領域に書いている区間**。
- * すべての系列を 1 回だけ走査する（年ごとにすべての系列を参照しない。B247）。
+ * すべての系列を 1 回だけ走査する（年ごとにすべての系列を参照しない。B247）。上位領域がその上と一緒に終わったままの年は
+ * 数えない。上位領域が戻らない年に集約地物と直轄領の歴史の錨を作ると、その年から現れる。戻す編集のときに作り替える。
  */
 function leafWithChildrenIntervals(
   histories: readonly FeatureHistory[],
@@ -126,7 +128,11 @@ function leafWithChildrenIntervals(
   for (const [id, leaf] of leafOf) {
     const pointed = pointedOf.get(id);
     if (pointed === undefined) continue;
-    const both = intersectIntervals(mergeIntervals(leaf, calendar), mergeIntervals(pointed, calendar), calendar);
+    const both = subtractIntervals(
+      intersectIntervals(mergeIntervals(leaf, calendar), mergeIntervals(pointed, calendar), calendar),
+      endedWithParentIntervals(existenceIndexOf(histories, calendar), id),
+      calendar,
+    );
     if (both.length > 0) out.set(id, both);
   }
   return out;
@@ -287,6 +293,18 @@ function movedAnchorDuplicatingSplit(
 }
 
 /**
+ * 存続期間の編集のほかの確定 `after` で、上位領域と一緒に終わったままでなくなった地物が下位領域を持つ末端地物になれば、
+ * 作り替える（{@link settleLeafParentsAfterIntervalEdit}）。作り替えられなければ `after` のまま（読み込みの修復が聞く）。
+ */
+export function settleReturnedLeafParents(
+  before: readonly FeatureHistory[], after: readonly FeatureHistory[], calendar: Calendar,
+): readonly FeatureHistory[] {
+  if (!endedWithParentDiff(before, after, calendar).some((d) => d.returned.length > 0)) return after;
+  const settled = settleLeafParentsAfterIntervalEdit(before, after, calendar);
+  return settled.ok ? settled.histories : after;
+}
+
+/**
  * 存続期間の編集の結果 `after`（編集前は `before`）で、新たに「下位領域を持つ末端地物」になった上位領域を、集約地物＋
  * 直轄領に作り替える（先頭の注記）。対象がなければ `after` をそのまま返す。`avoidIds` は採番時に避ける、記録には
  * 存在しない id（吸着の書き置きが指す頂点。B213）。
@@ -299,7 +317,9 @@ export function settleLeafParentsAfterIntervalEdit(
 ): LeafParentSettleResult {
   const changed = changedHistories(before, after);
   if (changed.length === 0) return { ok: true, histories: after };
-  const candidates = candidateParents(changed);
+  // 記録が変わっていなくても、上位領域と一緒に終わったままでなくなった地物を見る。
+  const returned = endedWithParentDiff(before, after, calendar).flatMap((d) => (d.returned.length > 0 ? [d.featureId] : []));
+  const candidates = new Set([...candidateParents(changed), ...returned]);
   if (candidates.size === 0) return { ok: true, histories: after };
   const was = leafWithChildrenIntervals(before, candidates, calendar);
   const fresh = newlyLeafWithChildren(was, after, candidates, calendar);

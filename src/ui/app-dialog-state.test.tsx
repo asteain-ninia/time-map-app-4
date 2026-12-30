@@ -1014,6 +1014,8 @@ describe('B392: 存続期間の変更を元に戻す枠', () => {
       fireEvent.change(screen.getByTestId(`${entry}-year`), { target: { value: '1700' } });
     });
     await app.click('save-button');
+    // 終わる年が替わるので、下位領域を残すか、同じ年に終わらせるかを聞く。
+    await app.click('interval-save-impact-confirm');
     const after = app.store.getState().domain;
     expect(after).not.toBe(before);
     expect(after.histories.find((h) => h.featureId === fid('p'))?.series.entries[0]?.end?.year).toBe(1700);

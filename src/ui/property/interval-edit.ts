@@ -46,8 +46,9 @@ export function buildSetEndIntent(
   featureId: FeatureId,
   anchorId: AnchorId,
   newEnd: TimePoint | null,
+  endsWithChildren?: boolean,
 ): IntervalBoundaryIntent {
-  return { featureId, anchorId, op: ANCHOR_INTERVAL_OP.SetEnd, newEnd };
+  return { featureId, anchorId, op: ANCHOR_INTERVAL_OP.SetEnd, newEnd, ...(endsWithChildren === undefined ? {} : { endsWithChildren }) };
 }
 
 /**
@@ -58,8 +59,9 @@ export function buildEndHereIntent(
   featureId: FeatureId,
   anchorId: AnchorId,
   at: TimePoint,
+  endsWithChildren?: boolean,
 ): ImmediateIntervalIntent {
-  return { featureId, anchorId, op: ANCHOR_INTERVAL_OP.EndHere, at };
+  return { featureId, anchorId, op: ANCHOR_INTERVAL_OP.EndHere, at, ...(endsWithChildren === undefined ? {} : { endsWithChildren }) };
 }
 
 /** 「この年で終了する」を断る理由を、ボタンとメニューで言う無効の理由に写す。 */

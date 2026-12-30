@@ -111,13 +111,13 @@ export const CONSISTENCY_BINDING_TEXT = {
    * `subject` は存在する年を変えた地物、`other` は同じ頂点を別の位置で持っている地物、`year` はその年の表記。
    */
   intervalVertexDivergence: (subject: string, other: string, year: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(subject)}を${year}にも存在させると、${FEATURE_NAME_TEXT.quoted(other)}との共有頂点の位置が一致しなくなるため、変更しませんでした。`,
+    `${FEATURE_NAME_TEXT.quoted(subject)}を${year}にも存在させると、${FEATURE_NAME_TEXT.quoted(other)}との共有頂点の位置が一致しなくなるため、変更しませんでした。先に${year}で${FEATURE_NAME_TEXT.quoted(other)}の共有頂点を${FEATURE_NAME_TEXT.quoted(subject)}の記録の位置に合わせてから、もう一度変更してください。`,
   /**
    * 上と同じだが、食い違う頂点を引いているのが `subject` の下位領域 `part` のとき（集約地物の存続期間を
    * 変えた。B131 の審査 5）。何を断られたかは利用者が触った地物の名前で言い、どの下位領域かを添える。
    */
   intervalVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(subject)}を${year}にも存在させると、下位領域${FEATURE_NAME_TEXT.quoted(part)}と${FEATURE_NAME_TEXT.quoted(other)}の共有頂点の位置が一致しなくなるため、変更しませんでした。`,
+    `${FEATURE_NAME_TEXT.quoted(subject)}を${year}にも存在させると、下位領域${FEATURE_NAME_TEXT.quoted(part)}と${FEATURE_NAME_TEXT.quoted(other)}の共有頂点の位置が一致しなくなるため、変更しませんでした。先に${year}で${FEATURE_NAME_TEXT.quoted(other)}の共有頂点を${FEATURE_NAME_TEXT.quoted(part)}の記録の位置に合わせてから、もう一度変更してください。`,
   /**
    * 開始年の移動を断ったとき、食い違う年に地物がもともと存在していた形（居なかった年へ広げた形は
    * {@link intervalVertexDivergence}）。動かした跡の `year` に、1 つ前の記録の形が続いて食い違う。そろえる年は、動かす

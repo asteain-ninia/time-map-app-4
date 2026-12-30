@@ -20,11 +20,12 @@ import { quantizedEqual } from '../domain/geometry/index';
 import { idToString, type FeatureId, type VertexId } from '../domain/ids';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import type { FeatureHistory } from '../domain/persistence/index';
-import { existenceDiff, existingSliceAt } from '../domain/hierarchy/existence';
+import { endedWithParentTimes, existenceDiff, existingSliceAt } from '../domain/hierarchy/existence';
 import { buildForest, descendantIds, walkToRoot } from '../domain/hierarchy/forest';
 import { compare as compareTime, isWithin } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { getVertex, type Vertex } from '../domain/vertex';
+import { returnedWithParentIntervals } from '../domain/affiliation/returned-corners';
 import type { TimeInterval } from '../domain/affiliation/series-intervals';
 import { type DomainRoot, calendar } from './consistency-context';
 import { displayedFeatureAt, existingFeaturesAt, featureByIdAt, liveExistenceIndex } from './live-lookup';
@@ -153,17 +154,19 @@ function historiesSharingVertices(
 }
 
 /**
- * 確定済みの根では存在せず、結果の根では存在する区間を持つ、直轄領の記録の持ち主と、その区間（古い順）。直轄領の
+ * 確定済みの根では存在せず、結果の根では存在する区間を持つ、直轄領の記録の持ち主などと、その区間（古い順）。直轄領の
  * 存在は上位領域の記録で決まるので、直轄領の錨が書き換わらなくても、編集で頂点が年の断面に出入りする（B410）。
  * 直轄領の印を外した記録も、前に直轄領だった持ち主として数える。直轄領の記録が無ければ、存在の索引を作らない。
+ * 上位領域と一緒に終わったままだった年に戻る地物も、記録が書き換わらずに存在し始めるので、同じに数える。
  */
-function domainExistenceGained(committed: DomainRoot, result: DomainRoot): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
+function existenceGained(committed: DomainRoot, result: DomainRoot): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
   const owners = new Set<FeatureId>();
   for (const root of [committed, result]) {
     for (const h of root.histories) {
       if (h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => isDirectDomainLeaf(f)))) owners.add(h.featureId);
     }
   }
+  for (const id of returnedWithParentIntervals(committed.histories, result.histories, calendar).keys()) owners.add(id);
   if (owners.size === 0) return new Map();
   const changes = existenceDiff(liveExistenceIndex(committed, calendar), liveExistenceIndex(result, calendar), owners);
   return new Map(changes.filter((c) => c.gained.length > 0).map((c) => [c.featureId, c.gained]));
@@ -192,8 +195,8 @@ export function vertexDivergencesIntroduced(
   subjectId: FeatureId,
 ): readonly VertexDivergence[] {
   const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
-  // 編集で存在し始める直轄領は、錨が書き換わらなくても比べの相手にし、存在し始める年から調べる（B410）。
-  const gained = domainExistenceGained(committed, result);
+  // 編集で存在し始める直轄領と、上位領域と一緒に終わったままだった地物は、錨が書き換わらなくても比べの相手にし、存在し始める年から調べる（B410）。
+  const gained = existenceGained(committed, result);
   const relevant = historiesSharingVertices(committed, result, gained);
   if (relevant.result.length === 0) return [];
   let start = from;
@@ -215,8 +218,11 @@ export function vertexDivergencesIntroduced(
       (f) => f.kind === FEATURE_KIND.Aggregate && domainParents.has(f.id),
     )),
   );
+  // 上位領域と一緒に終わる年・戻る年には、記録の境目でなくても地物が現れる。
+  const endedTimes = [result, committed].flatMap(({ histories }) =>
+    endedWithParentTimes(histories, scopedHistories.map((h) => h.featureId), calendar));
   // 編集の効く年 `from` は、前へずらしても必ず見る（境目でなくても、その年から効く錨が変わる）。
-  const times = [start, from, ...distinctAnchorTimes([...scopedHistories, ...extraBoundaries], calendar)]
+  const times = [start, from, ...endedTimes, ...distinctAnchorTimes([...scopedHistories, ...extraBoundaries], calendar)]
     .filter((t) => compareTime(t, start, calendar) >= 0)
     .sort((a, b) => compareTime(a, b, calendar))
     .filter((t, i, all) => i === 0 || compareTime(all[i - 1]!, t, calendar) !== 0);
