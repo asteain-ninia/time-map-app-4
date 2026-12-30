@@ -138,7 +138,7 @@ describe('a CLOSED line is terminal — no inconsistent KnifeLine (技術方針2
 });
 
 describe('一時状態の全経路破棄 (教訓5.2 / 受け入れ基準8)', () => {
-  it('cancel returns to inactive and the overlay is hidden', () => {
+  it('やめると、使っていない状態に戻り、切る面を目立たせる表示も消える', () => {
     expect(cancelKnife().phase).toBe(KNIFE_PHASE.Inactive);
     expect(isOverlayVisible(cancelKnife())).toBe(false);
   });

@@ -279,7 +279,7 @@ describe('checkSplittable — degenerate / looping OPEN cut', () => {
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
       expect(res.pieces?.length).toBe(2);
-      // The notch piece is [2,8]×[0,5] (30 of the square's 100).
+      // 切り欠きは [2,8]×[0,5]（正方形 100 のうち 30）。
       const areas = res.pieces.map((p) => planarArea(p.area)).sort((a, b) => a - b);
       expect(areas[0]).toBeCloseTo(30, 6);
       expect(areas[1]).toBeCloseTo(70, 6);
@@ -466,7 +466,7 @@ describe('closed-line split (受け入れ基準3 — interior vs exterior)', () 
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
       expect(res.pieces).toHaveLength(2);
       const [inside, outside] = [...res.pieces].sort((a, b) => planarArea(a.area) - planarArea(b.area));
-      // Inside: the 4×4 loop without holes. Outside: the rest, one polygon with the loop as its hole.
+      // 内側は穴の無い 4×4。外側は、そこを穴にした 1 枚の多角形。
       expect(planarArea(inside!.area)).toBeCloseTo(16, 6);
       expect(inside!.area.map((poly) => poly.length)).toEqual([1]);
       expect(planarArea(outside!.area)).toBeCloseTo(84, 6);

@@ -167,9 +167,9 @@ describe('親が後の年に終わる相手への所属変更・結ぶ', () => {
 
 // 親の存続期間が途切れて再び現れる場合（審査の 2 回目の指摘）。「○年に終わったことにする」の既存の動きは「再び
 // 現れた年からは下位領域は元の所属に戻る（子の居ない殻を作らない）」なので、ここも存在しない区間 [3600, 3700)
-// だけ最上位にし、3700 年からは親へ戻る。親が祖父の下にいても同じ。
+// だけ最上位にし、3700 年からは上位領域へ戻る。上位領域が、さらに上位の領域の下にいても同じ。
 describe('親が途切れて再び現れ、しかも親が祖父の下に居る', () => {
-  it('所属変更: 居ない区間だけ最上位、再び現れた年からは親へ戻る。前からの下位領域 C と、祖父の下位領域は変わらない', () => {
+  it('所属変更: 居ない区間だけ最上位、再び現れた年からは上位領域へ戻る。前からの下位領域 C と、祖父の下位領域は変わらない', () => {
     const root = projectWithNestedParent();
     const features = featuresAtYear(root, AT);
     const r = buildAffiliationProposal(features, asFeatureId('A'), parentExisting(asFeatureId('P')), {
@@ -193,7 +193,7 @@ describe('親が途切れて再び現れ、しかも親が祖父の下に居る'
     expect(report.inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
   });
 
-  it('結ぶ: 結んだ地物も、居ない区間だけ最上位で、再び現れた年からは親へ戻る', () => {
+  it('結ぶ: 結んだ地物も、居ない区間だけ最上位で、再び現れた年からは上位領域へ戻る', () => {
     const root = projectWithNestedParent();
     const features = featuresAtYear(root, AT);
     const r = mergeOnScreen(root, timePointYear(AT), {
