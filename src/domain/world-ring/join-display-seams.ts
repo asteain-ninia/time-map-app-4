@@ -1,4 +1,4 @@
-// 日付変更線で切っただけの土地の境をつなぎ直す（B328）。記録は書き換えず、描画・当たり判定にだけ使う面。
+// 日付変更線で切れた土地をつなぐ。描画と当たり判定だけに使い、記録は変えない。
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { LONGITUDE_PERIOD } from '../geo/seam';
@@ -52,11 +52,11 @@ function append(ring: GeoRing, landOnLeft: boolean, closed: boolean, piece: numb
 }
 
 /**
- * 同じ土地の東西の端が正の長さで接するときだけ、接する片の組を世界の集合演算で一つにつなぐ。
- * 別の地物の輪や、離れている飛び地には触らない。形が読めないか、元の土地と同じことを確認できなければ元のまま。
+ * 東西の端が長さを持って接する面を、1 つにつなぐ。離れた飛び地には触らない。読めないか、
+ * 同じ土地になると確かめられなければ、そのままにする。
  */
 export function joinDisplaySeams(area: GeoMultiPolygon): WorldArea | undefined {
-  // ほとんどの普通の地物は日付変更線に辺を持たない。世界面を作る前の必要条件は seamSides と同じ。
+  // ほとんどの地物は、日付変更線に辺を持たない。
   if (!area.some((piece) => piece.some(hasSeamEdge))) return undefined;
   return joinWorldDisplaySeams(worldAreaOfPlanar(area));
 }
@@ -116,7 +116,7 @@ export function joinWorldDisplaySeams(original: WorldArea): WorldArea | undefine
   return changed ? joined.flat() : undefined;
 }
 
-/** 一周より長く巻く普通の輪では、表示の位置合わせが穴を別の周へ寄せることがある。元の片ならその問題を増やさない。 */
+/** 1 周より長く巻く輪では、穴が別の周へ移ることがあるので、つながない。 */
 function widerThanTurn(ring: WorldRing): boolean {
   if (ring.kind === WORLD_RING_KIND.Circling) return false;
   if (!isReadableRing(ring)) return true;

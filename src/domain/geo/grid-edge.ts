@@ -1,12 +1,14 @@
-// 座標の格子の整数座標で、直線とその内側にあるかを厳密に判定する。
-// 経度の周回は呼び出し側でそろえる。
+// 点が線分の上にちょうどあるかを、座標の格子の整数で調べる。経度の周回は、呼び出し側でそろえる。
 
 export interface CellPoint {
   readonly lon: number;
   readonly lat: number;
 }
 
-/** 線分の内部なら始点からの格子距離（比較用）。端・線の外・長さ 0 の辺は undefined。 */
+/**
+ * 線分の途中にあれば、始点からの格子での距離（比べるため）。端・線の外・長さ 0 の辺なら
+ * undefined。
+ */
 export function gridInteriorParameter(a: CellPoint, b: CellPoint, p: CellPoint): bigint | undefined {
   if (p.lon < Math.min(a.lon, b.lon) || p.lon > Math.max(a.lon, b.lon) ||
       p.lat < Math.min(a.lat, b.lat) || p.lat > Math.max(a.lat, b.lat) ||

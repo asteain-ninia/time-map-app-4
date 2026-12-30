@@ -1,4 +1,3 @@
-// 同じフォルダの polygon-clipping.js の型。
 export type Pair = [number, number];
 export type Ring = Pair[];
 export type Polygon = Ring[];

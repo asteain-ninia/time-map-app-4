@@ -12,8 +12,7 @@ export function insertBoundaryVertices(
   ring: GeoRing,
   candidates: (a: WorldCoordinate, b: WorldCoordinate, index: number) => readonly EdgeInsertion[],
 ): GeoRing {
-  // コピーは、最初に頂点を挿入する辺に当たったときに初めて作る。
-  // 挿入する点が無いリングでは何も確保しない。
+  // 入れる頂点が見つかるまで、写しを作らない。
   let restored: WorldCoordinate[] | undefined;
   for (let i = 0; i < ring.length; i += 1) {
     const a = ring[i]!;
