@@ -1,16 +1,6 @@
-// 地物一覧（台帳）の材料を、いまのドメインから組み立てる（増分 4）。
+// 地物一覧の材料を、いまのドメインから組み立てる。
 //
-// **ここが「一覧の母集団」の唯一の作り手**である。母集団は **その年に居る地物ぜんぶ**で、
-// 表示条件で隠れているものは **行を残して 🚫 を付ける**（増分 4 の手直し B1 / 決定 (2)）。
-// 一覧は「探す」ための場所なので、隠したものが消えると **隠したこと自体を取り消せなくなる**
-// （設計書 §C.5「設定も解除もこの 1 か所」／ N-40 の再発）。隠れているかどうかの判定は
-// 描画・当たり判定と同じ 1 本（`hiddenReasonsUnderFilter`）で、ここに別の規則を書かない
-// （教訓 5.3 / 5.29）。「地物を検索」を一覧の絞り込みへ統合した（E-6）ので、母集団が
-// 2 つある状態（N-41）は構造的に消えたままである。
-//
-// **代表点は重複名のものだけ計算する。** 775 件ぶんの頂点を毎回平均すると、行を
-// 組み立てるたびに全頂点を走ることになる（実データで 5 万頂点級）。重複名は 12 件しか
-// 無いので、そこだけ計算すれば足りる（設計書 §C.5 の 3 段目でしか使わない）。
+// 代表点は同名の地物だけ計算する。全件だと、行を組み立てるたびにすべての頂点を走る。
 
 import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
@@ -31,10 +21,8 @@ export function anchorCountsOf(root: DomainProject): Map<FeatureId, number> {
 }
 
 /**
- * 台帳の材料を組み立てる。**行は 1 つも落とさない**（渡された地物がそのまま行になる）。
- *
- * `hiddenReasons` は呼び出し側が渡す **単一の表示判定**（`hiddenReasonsUnderFilter`）の
- * 結果で、ここで別の判定を書かない。入っていれば「隠れている」、無ければ「見えている」。
+ * 渡された地物はすべて行になる。隠れているものは `hiddenReasons`（`hiddenReasonsUnderFilter` の
+ * 結果）で分かる。
  */
 export function buildLedgerFeatures(input: {
   readonly features: readonly Feature[];
@@ -77,16 +65,9 @@ export function duplicateNamedIds(features: readonly Feature[]): Set<FeatureId> 
 }
 
 /**
- * 指定した地物の代表点を出す（重複名の 3 段目でだけ使う）。
+ * 地物の代表点。線と面は頂点の平均、集約地物は子の代表点の平均（子が無ければ null）。
  *
- * - 点情報 … その頂点
- * - 線情報 … 頂点の平均
- * - 面情報（末端） … いちばん外側のリングの頂点の平均
- * - 集約地物 … 子の代表点の平均（子が居なければ null）
- *
- * **正確な重心ではない**（面積重み付けをしない）。ここで要るのは「10 件の ???州 を
- * 目で見分けられる位置」であって測量値ではないので、頂点の平均で足りる。測量の
- * 数字を出す場所（`domain/survey`）とは目的が違うので、そちらの精度規則は持ち込まない。
+ * 同名を見分ける目安なので、正確な重心ではない。測量には `domain/survey` を使う。
  */
 export function representativePoints(
   features: readonly Feature[],
@@ -112,7 +93,7 @@ export function representativePoints(
   ): { lon: number; lat: number } | null => {
     const cached = memo.get(id);
     if (cached !== undefined) return cached;
-    // 教訓 5.28: 循環しても止まる。
+    // 循環しても止まる。
     if (seen.has(id)) return null;
     seen.add(id);
     const feature = byId.get(id);

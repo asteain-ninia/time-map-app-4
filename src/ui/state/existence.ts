@@ -1,52 +1,27 @@
-// UI/session state layer: the time-existence dependency contract.
-//
-// 単一の真実源 (開発ガイド §4): "does feature X exist at time T?" and "does
-// vertex V exist in feature X's shape at time T?" are TIME-RESOLUTION judgments
-// owned by the time model (U02) and the anchor-series unit (U09). This store
-// MUST NOT reimplement half-open-interval [start, end) logic or anchor walking
-// (spec 依存「存在判定関数を注入可能な依存として受け取り、再実装しない」).
-//
-// We therefore declare an INJECTED function interface here and let the
-// composition root wire the real domain functions (e.g. `resolveAt` over an
-// anchor series). The store calls these and never decomposes year/month/day or
-// walks anchors itself. Tests inject fakes to prove this store contains no
-// independent existence logic (受け入れ基準 3 / 5).
+// その年に地物・頂点が存在するかの判定の受け口。判定は歴史の錨の側にだけ置き、ストアでは書き直さ
+// ない。
 
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
-/**
- * Resolves whether the given feature exists at the given time. Implemented by
- * the anchor-series unit (which internally uses U02's half-open-interval
- * continuation rule, FR-55). The store treats this as opaque.
- */
 export type FeatureExistsAt = (featureId: FeatureId, time: TimePoint) => boolean;
 
-/**
- * Resolves whether the given vertex exists in the given feature's shape at the
- * given time. Implemented by the geometry/anchor units; opaque to the store.
- */
 export type VertexExistsAt = (
   featureId: FeatureId,
   vertexId: VertexId,
   time: TimePoint,
 ) => boolean;
 
-/**
- * The bundle of injected existence predicates the store needs to re-validate
- * time-dependent selection state (教訓 5.5). Grouping them in one value makes
- * the dependency explicit at the composition root and trivially fakeable in
- * tests (受け入れ基準 3: 依存注入で再実装していないことを確認).
- */
+/** 選択の見直しに使う判定の組。 */
 export interface ExistenceResolver {
   readonly featureExistsAt: FeatureExistsAt;
   readonly vertexExistsAt: VertexExistsAt;
   /**
-   * その地物がどこかの年に存在するか（B26。編集・取り消し後の再確認処理だけが参照する。`featureExistsAt` と
-   * 同じ方法で判定する）。省略した実装は「存在する」とみなされ、編集後でも選択を外さない。
+   * その地物がどこかの年に存在するか。編集・取り消しの後の見直しだけが使う。省くと「存在する」と
+   * みなし、選択を外さない。
    */
   readonly featureExistsInAnyYear?: (featureId: FeatureId) => boolean;
-  /** 所有者の全ての境を一対一で証明できた時だけの対応。断定できなければ従来の見直しへ。 */
+  /** 途中のすべての境で一対一と証明できた対応。証明できなければ `undefined`。 */
   readonly confirmedCornerForTimeMove?: (
     ownerFeatureId: FeatureId, vertexId: VertexId, fromTime: TimePoint, toTime: TimePoint,
   ) => VertexId | undefined;
@@ -63,11 +38,7 @@ export interface ExistenceResolver {
   ) => VertexId | undefined;
 }
 
-/**
- * A default resolver that treats everything as existing. Useful as a safe
- * placeholder before the real domain wiring is injected; it never silently
- * deselects. Production code must replace it at the composition root.
- */
+/** すべて存在するとみなす既定値。本体では必ず実物に差し替える。 */
 export const ALWAYS_PRESENT_RESOLVER: ExistenceResolver = {
   featureExistsAt: () => true,
   vertexExistsAt: () => true,

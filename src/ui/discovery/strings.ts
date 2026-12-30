@@ -1,61 +1,29 @@
-// U41 — Japanese UI text for filter / search / errors / diagnostics (FR-115 /
-// FR-118, 技術方針 5.5, ui layer).
-//
-// 機能宣言: 本ユニットが追加する UI 文言 (フィルター/検索の UI ラベル・ヘルプ・例示、
-// エラーメッセージ、ツールチップ) を日本語で文言定数モジュールへ集約する。i18n 抽象
-// レイヤ (翻訳キー解決・ロケール切替) は設けない (FR-115).
-//
-// 適用 (教訓 5.30「過少共有と過剰共有の両方を戒める」/ 単一の真実源): 先行ユニット U20 の
-// 文言定数モジュール (src/ui/shell/strings.ts) は「シェル骨格・メニュー・ツール・モード」
-// の文言を、U13/U37 等の各 messages/strings は各機能の文言を担う。本ユニットの文言は
-// U20 の語彙と重複しない「発見・健全性・バリデーション」固有のものに限り、ここへ集約する
-// (二重に文言モジュールを作らない)。後続ユニットは同じカテゴリ分け・命名 (XXX_STRINGS の
-// const オブジェクト、キーは用途) で文言を追加できる。
-//
-// すべて日本語。コンポーネント・定数は本モジュールのキーを参照し、インラインのリテラルを
-// 持たない (教訓 5.19).
+// 地物一覧・表示の設定・検索・エラー・診断情報の文言。
 
 import { REPORT_HINT } from '../strings';
 
-/** Display-control (filter) UI labels, hints and examples (FR-113 / FR-118). */
 export const FILTER_STRINGS = {
-  /** Section heading for the feature display-control panel (地物一覧区画内)。 */
   sectionTitle: '地物の表示制御',
   sectionHelp:
     '種別・深さ・地物ごとに表示/非表示を切り替え、不透明度や強調を調整できます。これらは表示のみを変更し、地物データそのものは変更しません。',
-  // 種別軸 (FR-113)
   /**
-   * 点 / 線 / 面 の可視軸の枠見出し。
-   *
-   * **2026-09-05 の手直し（F3。設計書 §H.1 の N-50）**: 前は「種別で表示」「種別を強調」で、
-   * **枠の中の 3 行はどちらも「点情報 / 線情報 / 面情報」と同じ**だった。区別が 11px の
-   * 灰色の枠見出しだけに載っていたので、行だけを見ると自分がどちらの軸を押しているのか
-   * 分からない。**行の文言そのものに区別を入れる**（下の `kindVisibleRowLabel` /
-   * `kindEmphasizeRowLabel`）。
-   *
-   * §H.1 の第一表記は「点を隠す」だが、**この升目は「入れると出る」向き**なので、
-   * そのまま「隠す」にすると意味が裏返る。向きに合わせて「出す」にしてある。
+   * 点・線・面の表示の枠の見出し。下の強調の枠と行が同じ文にならないように、行の文言にも区別を
+   * 入れる。
    */
   kindGroupLabel: '地図に表示する種類',
   kindPointLabel: '点情報',
   kindLineLabel: '線情報',
   kindAreaLabel: '面情報',
   kindGroupHint: '点・線・面のうち地図に表示する種別を選びます。',
-  // 階層深度軸 (FR-38)
   depthLabel: '深さで表示',
   depthHint:
     '指定した深さまでの面情報のみ表示します（最上位=0、子は親+1）。空欄ですべての深さを表示します。',
-  // 個別地物軸 (FR-113)
-  /** 「個別非表示 n 件を全て再表示」button label (n = 現在の個別非表示件数). */
   showAllHiddenLabel: (count: number): string => `個別非表示 ${count} 件をすべて再表示`,
-  // 不透明度 (FR-113)
   opacityLabel: '不透明度',
   opacityHint:
     '表示中の地物の不透明度を0〜1で調整します（1で不透明、0で透明）。',
-  // 強調 (FR-113)
   emphasizeHint:
     '指定した種別・深さ・地物を強調し、それ以外を薄く表示します。一時的な表示のみであり、保存される外観は変更しません。',
-  /** パネルの種別強調トグル群 (kindGroupLabel と対称). */
   emphasizeKindGroupLabel: '強調する種類',
   /** 可視軸の 1 行（「点情報を出す」）。 */
   kindVisibleRowLabel: (kind: string): string => `${kind}を表示する`,
@@ -63,7 +31,6 @@ export const FILTER_STRINGS = {
   kindEmphasizeRowLabel: (kind: string): string => `${kind}を強調する`,
   emphasizeKindGroupHint:
     '選んだ種別を強調し、それ以外の地物を薄く表示します。非表示設定とは別に動作します。',
-  // --- 増分 4: オプションバーの「表示 ▾」（C7 で一覧の下からここへ移した）---------
   /** 設定欄のボタンの文字（「表示 ▾」）。 */
   displayMenuLabel: '表示',
   /** 種別（FR-40 の札）ごとの 3 トグルの群。 */
@@ -75,19 +42,14 @@ export const FILTER_STRINGS = {
   kindLabelEmphasize: '強調',
   kindLabelCount: (n: number): string => `${String(n)}件`,
   kindLabelEmpty: '種別がまだ設定されていません。',
-  /** 深さの強調（G-6 / R8。`filter-state.ts` に在るのに呼び出し元が無かった軸）。 */
   emphasizeDepthLabel: '深さで強調する',
   emphasizeDepthHint:
     '指定した深さ以上の面情報を強調し、それ以外を薄く表示します（最上位=0、子は親+1）。',
   /** 強調の脱出口 — 種別・地物のどの強調も一括で解除する (強調中のみ活性). */
   emphasizeClearAllLabel: '強調をすべて解除',
-  // --- 増分 4 の手直し E1: 表示 ▾ の先頭に出す「外れている」の知らせ（設計書 §D.6）--
   /**
-   * 選んでいる地物が表示条件から外れているときの知らせ。
-   *
-   * **「深さを自動で上げる」は採らなかった**（設計書 §D.6 の規則②。増分 4 で不採用）
-   * ので、代わりに **緩める操作をボタンにして見せる**（§H.5「次の一手をボタンにする」）。
-   * 黙って特別扱いせず、外れていること・いま一時的に描いていること・戻し方の 3 つを出す。
+   * 選んでいる地物が表示条件から外れているときの知らせ。深さを自動で上げることはせず、緩める
+   * ボタンを出す。
    */
   hiddenSelectionTitle: 'この地物は表示条件から外れています',
   hiddenSelectionBody:
@@ -97,7 +59,6 @@ export const FILTER_STRINGS = {
   relaxKindLabelLabel: (label: string): string => `種別「${label}」を表示する`,
   relaxKindLabel: (kind: string): string => `${kind}を表示する`,
   relaxDepthLabel: (depth: number): string => `深さ ${String(depth)} まで表示する`,
-  // --- 増分 8E（G-12）: 緯経線グリッドの強調（FR-13）-----------------------------------
   /** 表示の設定の中の小見出し。 */
   gridGroupLabel: '緯経線グリッド',
   /** 赤道・0 度・180 度の線を強調するか（既定は強調する）。 */
@@ -106,24 +67,18 @@ export const FILTER_STRINGS = {
     'この 3 本を太い赤線で表示します。オフにすると、ほかの緯線・経線と同じ線で表示します。この設定はファイルに保存されません。',
 } as const;
 
-/** Validation messages — one per machine reason (FR-115 / FR-116, 教訓 5.26). */
 export const VALIDATION_STRINGS = {
   emptyQuery: '検索キーワードを入力してください。',
   queryTooLong:
     '検索キーワードが長すぎます。256文字以内で入力してください。',
 } as const;
 
-/** Error-handling / report-hint messages (FR-115 / FR-117). */
 export const ERROR_HANDLING_STRINGS = {
-  /** The boundary error-boundary fallback title. */
   fallbackTitle: '表示中に問題が発生しました',
-  /** Suffix appended to unrecoverable/unexpected errors (FR-115). */
   reportHint: REPORT_HINT,
-  /** Generic unexpected-error lead-in (FR-117). */
   unexpectedLead: '予期しないエラーが発生しました。',
 } as const;
 
-/** Diagnostics-view labels (FR-117 診断情報). */
 export const DIAGNOSTICS_STRINGS = {
   panelTitle: '診断情報',
   help:
@@ -131,24 +86,16 @@ export const DIAGNOSTICS_STRINGS = {
   logSectionTitle: 'エラーログ（直近）',
   summarySectionTitle: 'アプリ概況',
   emptyLog: '記録されたエラーはありません。',
-  /** Column / field labels for a log entry. */
   fieldContextTime: '操作時の作中時刻',
   fieldContext: '操作時の状況',
   fieldCause: '原因',
-  /** Note about privacy (FR-117 / FR-02). */
   privacyNote:
     '診断情報には個人情報やプロジェクトの内容は含まれません。外部への送信も行いません。',
 } as const;
 
-/**
- * 地物一覧（台帳）の文言（増分 4 / 設計書 §C.5 / §H.1）。
- *
- * **画面の第一表記は設計書 §H.1 に従う**: 台帳 → 「地物一覧」、素性欄 → 「選んだ地物」、
- * 種別ラベル → 「種別」、階層深度 → 「深さ」。内部語をそのまま
- * 画面へ出さない（U-1 / N-30）。
- */
+/** 地物一覧の文言。内部の呼び名（台帳など）は画面に出さない。 */
 export const LEDGER_STRINGS = {
-  /** 絞り込み欄（Ctrl+F の行き先）。**「地物を検索」はこの欄に統合した**（E-6）。 */
+  /** 絞り込み欄。 */
   filterPlaceholder: '名前・種別で絞り込み',
   filterAria: '地物一覧を名前・種別で絞り込み',
   /** 件数（絞り込みなし）。 */
@@ -157,16 +104,16 @@ export const LEDGER_STRINGS = {
   countFiltered: (shown: number, total: number): string =>
     `${String(shown)} / ${String(total)}件`,
   emptyFeatures: '地物がありません。地図に地物を追加すると一覧に表示されます。',
-  /** 表示中の時点には地物が無いが、別の年にはある（B582）。`at` は「0年」「1200年7月1日」。 */
+  /** 表示中の時点には地物が無いが、別の年にはある。`at` は「0年」「1200年7月1日」。 */
   emptyFeaturesAt: (at: string): string =>
     `${at}に存在する地物はありません。［通史］を押すと、すべての年の地物を確認できます。`,
   emptyAnchors: '歴史の錨がありません。地物の履歴がここに表示されます。',
   noMatch: '絞り込み条件に一致する項目がありません。',
-  /** 選択中で絞り込みに当たらない行（B162・B1035）。行の印・その説明・一覧の上の知らせ。 */
+  /** 選択中で絞り込みに当たらない行。行の印・その説明・一覧の上の知らせ。 */
   outsideFilterMark: '外',
   outsideFilterTitle: '絞り込み条件に一致しません。',
   outsideFilterNote: '選択中の地物は絞り込み条件に一致しませんが、表示を残しています。',
-  /** 母集団の切替（U-18 の裁定どおり 2 つのまま。§N-14 の (A)）。 */
+  /** 母集団の切り替え。 */
   modeAria: '一覧の表示形式',
   modeCurrentLabel: '現在時刻',
   modeHistoryLabel: '通史',
@@ -180,21 +127,11 @@ export const LEDGER_STRINGS = {
   collapseLabel: (name: string): string => `${name} の下位領域を閉じる`,
   hideLabel: (name: string): string => `${name} を非表示にする`,
   showLabel: (name: string): string => `${name} を表示する`,
-  /**
-   * 隠れている行の説明（手直し B1 / 決定 (2)）。**行は消さずに 🚫 を出す**ので、
-   * どの条件で隠れているかと、そのボタンで何が起きるかを言う。
-   */
+  /** 隠れている行の説明。どの条件で隠れているかと、押すと何が起きるかを書く。 */
   hiddenTitleIndividual: 'この地物は個別に非表示にしています。押すと表示に戻ります。',
   hiddenTitleKindLabel: (label: string): string =>
     `種別「${label}」が非表示のため、地図に表示されていません。押すとこの種別を表示に戻します。`,
-  /**
-   * **押しても戻らない 2 つ**（2026-09-06、2 回目の手直し）。
-   *
-   * 点線面の軸と深さは「この地物だけ」では外せない条件なので、行のボタンは断る
-   * （下の `showRefusedKind` / `showRefusedDepth`）。それなのに吹き出しは
-   * 「押すとこの地物だけ表示に戻します。」と書いていた ―― **説明と実際が逆**で、
-   * 押した人は断られてから初めて知る。吹き出しの側を実際の行き先に合わせる。
-   */
+  /** 点・線・面と深さは 1 件だけ戻せないので、押しても断る。 */
   hiddenTitleKind:
     '点・線・面の表示設定により非表示になっています。オプションバーの［表示 ▾］で表示に戻してください。',
   hiddenTitleDepth: '深さの条件で非表示になっています。オプションバーの［表示 ▾］で表示に戻してください。',
@@ -218,25 +155,19 @@ export const LEDGER_STRINGS = {
   unknownCoordinate: '—',
   /** 通史の行（年 — 名前）。 */
   historyRowLabel: (year: string, name: string): string => `${year} — ${name}`,
-  /**
-   * 一覧の状態行（手直し A1）。**隠れた行があるときだけ出す**（件数は絞り込み欄の右に
-   * もう出ている）。低い窓では 1 行が行 1 つぶんの高さに相当する。
-   */
+  /** 一覧の状態行。 */
   footer: (shown: number, total: number): string =>
     `${String(total)} 件中 ${String(shown)} 件を表示`,
   /** 隠れている行の件数（状態行の件数の後ろに足す）。 */
   hiddenCount: (n: number): string => `（うち ${String(n)} 件は非表示）`,
-  /** その場編集の断り（手直し B11）。 */
+  /** その場編集の断り。 */
   renameEmpty: '名前は空にできません。元の名前のままにしました。',
-  /** 通史の行が押せない理由（手直し G3）。 */
+  /** 通史の行が押せない理由。 */
   historyRowHiddenTitle:
     'この歴史の錨の年では、この地物は表示条件から外れています。［表示 ▾］で表示に戻すと選択できます。',
   /** その場編集（F2 / ダブルクリック）。 */
   renameAria: (name: string): string => `${name} の名前`,
-  /**
-   * 対象の印の升目（`markedFeatures`。増分 7 / 設計書 §D.5・§C.5）。**選択とは別概念**
-   * なので「選ぶ」ではなく「対象にする」と言う ―― 選択は 0 か 1 件、印は集合である。
-   */
+  /** 印の欄。印は集合で、選択とは別なので「選ぶ」と言わない。 */
   markAria: (name: string): string => `${name} を対象にする`,
   /** 印の件数（一覧の見出しに出す）。 */
   markedCount: (count: number): string => `対象 ${String(count)} 件`,
@@ -244,7 +175,7 @@ export const LEDGER_STRINGS = {
   clearMarks: '対象のチェックをすべて解除',
   /** 読むだけのときは印を付けられない（司令塔の決定 (11)）。 */
   markReadOnly: '閲覧のみの状態ではチェックを付けられません。編集ロックを解除してから操作してください。',
-  /** 絞り込みの結果すべてに印を付ける／外す（バグ狩り #14 の観察）。 */
+  /** 絞り込みの結果すべてに印を付ける／外す。 */
   markAllVisible: '表示中のすべてにチェック',
   unmarkAllVisible: '表示中のチェックを解除',
   markAllVisibleDone: (count: number): string => `表示中の ${String(count)} 件にチェックを付けました。`,
@@ -254,46 +185,26 @@ export const LEDGER_STRINGS = {
   renameHint: 'Enter で確定、Esc でキャンセル',
   /** 読むだけのときに、その場編集を断る理由（K-6 / G-23 の共通枠へ出す）。 */
   editRefusedViewOnly: '閲覧のみの状態のため、編集できません。上部の編集ロックを解除してください。',
-  /** 上の断りに添える「次の一手」のボタン（手直し E1 / 設計書 §H.5）。 */
+  /** 断りに添えるボタン。 */
   unlockLabel: '編集ロックを解除',
-  /** 打ちかけを捨てた理由（手直し G1 / K-5）。黙って消えないように必ず出す。 */
+  /** 打ちかけを捨てた理由。黙って消えないように必ず出す。 */
   editDiscardedContextChanged:
     '年・編集ロック・ツールが変更されたため、一覧で入力中だった名前を破棄しました。別の年に誤って保存されるのを防ぐためです。再度入力してください。',
-  /**
-   * **ほかの場所を押して打ちかけが消えた理由**（2026-09-06、2 回目の手直し）。
-   *
-   * その場編集の入力欄は焦点を失うと打ちかけを捨てる。Escape は利用者が自分で
-   * やめたのだから黙ってよいが、状態行やモードのボタンを押しただけで消えるのは
-   * **利用者から見て理由が無い**。年が動いたときと同じように、必ず理由を出す。
-   */
+  /** ほかの場所を押して入力が消えた理由。 */
   editDiscardedBlur:
     'ほかの場所をクリックしたため、一覧で入力中だった名前を破棄しました。再度入力してください。',
-  /**
-   * **やり直して通ったときの知らせ**（2026-09-06、2 回目の手直し）。
-   *
-   * 断りは状態行の「直前の結果」に残る（K-7: 起きた事実は消さない）。だから断られた
-   * 操作をやり直して通っても、**古い断りが画面に居座り、直っていないように読める**。
-   * 「次の一手」を下ろすだけでは足りないので、通ったことも同じ場所へ書いて上書きする。
-   */
+  /** やり直して成功したときの知らせ。状態行に残った古い断りを上書きする。 */
   shownAgain: (name: string): string => `${name} を表示に戻しました。`,
   kindLabelShownAgain: (label: string): string => `種別「${label}」を表示に戻しました。`,
 } as const;
 
-/**
- * 「検索して移動」（Ctrl+P。設計書 §C.2 の 26）の文言。
- *
- * **年を属性の検索対象に入れない**（C10 の罠を作り直さない）。数字だけなら年、文字を
- * 含むなら地物名だけを探す。
- */
+/** 「検索して移動」（Ctrl+P）の文言。 */
 export const JUMP_STRINGS = {
   title: '検索して移動',
   inputAria: '地物名・年・コマンドを入力',
   placeholder: '地物名／年／> でコマンド',
   yearCandidate: (year: string): string => `${year} へ移動`,
-  /**
-   * **時間軸の範囲の外の年**（2026-09-06、2 回目の手直し）。押せない候補として出す。
-   * 旧版は普通の候補として出し、押すと黙って端へ丸めていた（表示と行き先が違う）。
-   */
+  /** 時間軸の範囲の外の年。押せない候補として出す。 */
   yearOutOfTimeline: (year: string, min: string, max: string): string =>
     `${year}（時間軸の範囲外。現在の時間軸は ${min}〜${max}）`,
   commandPrefixHint: '> を先頭に付けるとコマンドを検索します。',
@@ -302,7 +213,7 @@ export const JUMP_STRINGS = {
   closeLabel: '閉じる',
 } as const;
 
-/** 診断ログの最初の 1 行（`log-sink.ts`）と、診断の板の部品の中の文（`HelpToolsController.tsx`）。 */
+/** 診断ログの最初の 1 行と、診断情報の画面の中の文。 */
 export const DIAGNOSTICS_TEXT = {
   sessionStart: 'セッション開始',
   /** ログの種別の日本語（内部の英語値を画面に出さない）。 */
