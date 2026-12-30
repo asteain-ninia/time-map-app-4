@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
+import { withName, withSelectedColor } from '../domain/attributes';
+import { isDirectDomainLeaf, withAttributes, withColor, withDirectDomainColorByUser, withDirectDomainNamedByUser } from '../domain/feature';
 import { buildForest } from '../domain/hierarchy/forest';
 import { asRingId, asVertexId } from '../domain/ids';
 import { resolveFeatureWorldArea } from '../domain/world-ring/feature-world-area';
@@ -129,6 +131,52 @@ describe('重なりの解決で空いた国の土地を直轄領に入れる（B
     const root = project([country('U'), country('P', 'U'), since900(only, { '0/40': [0, 30] }), since900(east), since900(union)]);
     const after = draw(root, [[0, 40], [0, 10], [30, 10]], ['C']);
     expect(recordOf(after, 'UD')).toEqual(recordOf(root, 'UD'));
+  });
+
+  describe('直轄領が年ごとに別の番号の国では、その年に居た直轄領へ戻す', () => {
+    const S24: Readonly<Record<string, LonLat>> = { '20/0': [24, 0], '20/40': [24, 40] };
+    /** 利用者が名前と色を付けた直轄領 `id` の記録。 */
+    const named = (id: string, color: string, spans: readonly { readonly year: number; readonly end?: number; readonly east: number }[]) =>
+      hist(id, spans.map(({ year, end, east: to }) => {
+        const f = face(id, box(10, 10, to, 30), [], [], direct);
+        const feature = withDirectDomainColorByUser(withDirectDomainNamedByUser(
+          withColor(withAttributes(f.feature, withName(f.feature.attributes, `${id}と名付けた`)), withSelectedColor(f.feature.color, color)), true), true);
+        return { year, ...(end === undefined ? {} : { end }), features: [feature], vertices: f.vertices };
+      }));
+    /** 州 S の西の境は 1200〜1400 年だけ東へ退く。 */
+    const retreating = () => {
+      const [first, second] = since900(east, S24).series.entries.map((e) => e.anchor.snapshot);
+      return hist('S', [[900, first!], [1200, second!], [1400, first!]].map(([year, from]) => {
+        const { features, vertices } = from as NonNullable<typeof first>;
+        return { year: year as number, features, vertices: [...vertices.byId.values()] };
+      }));
+    };
+    const directAt = (root: DomainRoot, year: number) => featuresAt(root, Y(year)).filter((f) => isDirectDomainLeaf(f) && f.parentId === F('P'));
+    const lookOf = (root: DomainRoot, year: number) => directAt(root, year).map((f) =>
+      [f.id, f.attributes.name, f.color, f.directDomainNamedByUser, f.directDomainColorByUser]);
+    const D = named('D', '#224488', [{ year: 900, end: 1200, east: 18 }]);
+    const later: Readonly<Record<string, readonly ReturnType<typeof named>[]>> = {
+      '続けて替わる': [named('D2', '#882211', [{ year: 1200, end: 1400, east: 22 }, { year: 1400, east: 18 }])],
+      '間に直轄領の無い年がある': [named('D2', '#882211', [{ year: 1250, end: 1400, east: 22 }, { year: 1400, east: 18 }])],
+      '2 つが別の年に無くなる': [named('D2', '#882211', [{ year: 1200, end: 1300, east: 22 }]), named('D3', '#118822', [{ year: 1300, end: 1400, east: 22 }])],
+    };
+    const shapes = Object.keys(later).flatMap((name) => [false, true].flatMap((inUnion) => [false, true].map((reversed) => ({ name, inUnion, reversed }))));
+
+    it.each(shapes)('$name（連合の中: $inUnion、歴史の並びが逆: $reversed）', ({ name, inUnion, reversed }) => {
+      const union = [country('U'), since900(face('UD', box(50, 0, 60, 40), [], [], { parent: 'U', directDomain: true }))];
+      const histories = [...(inUnion ? union : []), country('P', inUnion ? 'U' : undefined), D, ...later[name]!, retreating()];
+      const root = project(reversed ? histories.reverse() : histories);
+      expect(issues(root)).toEqual([]);
+      const after = draw(root, [[5, 8], [31, 8], [31, 32], [5, 32]], ['S']);
+      for (const year of [1200, 1249, 1250, 1299, 1300, 1399]) {
+        const own = directAt(root, year)[0];
+        expect(lookOf(after, year)).toEqual(lookOf(root, year));
+        if (own !== undefined) expect(worldLandDeg2(landAt(after, String(own.id), year)!)).toBeCloseTo(40, 5);
+      }
+      for (const year of [1000, 1199, 1400]) expect(directAt(after, year)).toEqual([]);
+      expect(starts(after, 'D')).toEqual(['900-1000']);
+      if (inUnion) expect(recordOf(after, 'UD')).toEqual(recordOf(root, 'UD'));
+    });
   });
 
   it('面の移動の後の解決でも、隣国が退いた年の国の土地は直轄領になる', () => {

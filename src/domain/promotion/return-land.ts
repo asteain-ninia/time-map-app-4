@@ -953,8 +953,9 @@ function applyPlans(
   }
   // どの年にも記録の無かった直轄領。
   const newDomains = plans.filter((p) => p.kind === 'widen' && p.insertFeature !== undefined && !histories.some((h) => h.featureId === p.directDomainId));
-  const newId = newDomains[0]?.directDomainId;
-  if (newId !== undefined) out.push({ featureId: newId, series: insertRecords({ entries: [] }, newId, newDomains, calendar) });
+  for (const newId of new Set(newDomains.flatMap((p) => p.directDomainId ?? []))) {
+    out.push({ featureId: newId, series: insertRecords({ entries: [] }, newId, newDomains.filter((p) => p.directDomainId === newId), calendar) });
+  }
   return leafPlans.length === 0
     ? out
     : cutAbsentAggregatesUnder(out, parentId, mergeIntervals(leafPlans.map((p) => p.span), calendar), existence, existedBefore);

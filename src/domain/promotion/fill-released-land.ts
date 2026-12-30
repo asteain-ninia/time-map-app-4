@@ -10,6 +10,8 @@
 //   - 座標の丸めだけでできる細い片は入れない。
 //   - 直轄領の無い年に直轄領を足すのは、確定の前のその年に、国が 1 枚の面だったか、直轄領を持っていたときだけ。州だけで
 //     全域を覆っていた国には、直轄領を新しく作らない。その国を束ねる連合の直轄領にも入れない。
+//   - 足す直轄領は、確定の前のその年に居た直轄領にする（番号・名前・色・利用者が付けた印）。国は年ごとに別の番号の
+//     直轄領を持てるので、ほかの年の直轄領を延ばさない。その番号の記録が解決の後のその年にあれば、足さない。
 //   - 直轄領の歴史の錨は、入れる土地がある年の境だけで分け、1 つ古い歴史の錨と中身が同じになればまとめる。
 //
 // 集合演算が断る年は、今の記録のままにする。純粋。
@@ -246,6 +248,8 @@ interface FillYear {
   /** 確定の前の国の土地を持っていた、近くの面。 */
   readonly own: readonly LeafAt[];
   readonly directDomain: LeafAt | undefined;
+  /** 直轄領が無い年に戻す、この編集で居なくなった直轄領の記録（国が 1 枚の面だった年は undefined）。 */
+  readonly removed: LeafFeature | undefined;
 }
 
 const leafAt = (index: HistoryIndex, id: FeatureId, t: TimePoint, calendar: Calendar): LeafAt | undefined => {
@@ -262,9 +266,17 @@ function fillYearAt({ records, trial, current, index, calendar }: FillContext, {
   const before = byIdOf(sliceBefore);
   const domains = slice.features.filter((f) => isDirectDomainLeaf(f) && f.parentId === parentId);
   if (domains.length > 1) return undefined;
-  const wasDirect = before.get(parentId)?.kind === FEATURE_KIND.Leaf ||
-    sliceBefore.features.some((f) => isDirectDomainLeaf(f) && f.parentId === parentId);
-  if (domains.length === 0 && !wasDirect) return undefined;
+  const tried = byIdOf(existingSliceAt(records.trial, t, calendar));
+  let removed: LeafFeature | undefined;
+  if (domains.length === 0) {
+    const ownDomains = (features: Iterable<Feature>): LeafFeature[] =>
+      [...features].filter((f): f is LeafFeature => isDirectDomainLeaf(f) && f.parentId === parentId);
+    const had = ownDomains(before.values());
+    if (had.length > 1 || (had.length === 0 && before.get(parentId)?.kind !== FEATURE_KIND.Leaf)) return undefined;
+    // 国が 1 枚の面だった年は、案を当てたときにできた直轄領を使う。
+    removed = had[0] ?? ownDomains(tried.values())[0];
+    if (removed !== undefined && recordAt(index, removed.id, t, calendar) !== undefined) return undefined;
+  }
   const directDomain = domains[0] === undefined ? undefined : leafAt(index, domains[0].id, t, calendar);
   if (domains.length > 0 && directDomain === undefined) return undefined;
 
@@ -279,7 +291,6 @@ function fillYearAt({ records, trial, current, index, calendar }: FillContext, {
 
   // 確定で所属の変わった面は、変わった後の国の土地と数える。土地は、いちばん下の段の国のものと数える（国の土地を、
   // その国を束ねる連合の直轄領に移さない）。
-  const tried = byIdOf(existingSliceAt(records.trial, t, calendar));
   const belonged = ({ leaf }: LeafAt): boolean => {
     const owners = chainOf(tried.has(leaf.id) ? tried : before, leaf.id);
     const owner = owners.find((id) => now.get(id)?.kind === FEATURE_KIND.Aggregate);
@@ -290,6 +301,7 @@ function fillYearAt({ records, trial, current, index, calendar }: FillContext, {
     present: leavesOf(slice).filter(nearby),
     own: leavesOf(sliceBefore).filter((at) => belonged(at) && nearby(at)),
     directDomain,
+    removed,
   };
 }
 
@@ -298,6 +310,7 @@ const sameLeafAt = (a: LeafAt | undefined, b: LeafAt | undefined): boolean =>
 const sameLeaves = (a: readonly LeafAt[], b: readonly LeafAt[]): boolean => a.length === b.length && a.every((x, i) => sameLeafAt(x, b[i]));
 const sameFillYear = (a: FillYear, b: FillYear): boolean =>
   sameLeafAt(a.directDomain, b.directDomain) &&
+  a.removed?.id === b.removed?.id &&
   sameLeaves(a.present, b.present) &&
   sameLeaves(a.own, b.own) &&
   a.trimmed.length === b.trimmed.length &&
@@ -371,7 +384,7 @@ function fillPlanner(context: FillContext, front: FrontSpan, absent: AbsentDirec
     const t = span.start;
     const year = fillYearAt(context, front, t);
     if (year === undefined) return undefined;
-    const directDomainId = (): FeatureId => year.directDomain?.leaf.id ?? absent.id();
+    const directDomainId = (): FeatureId => year.directDomain?.leaf.id ?? year.removed?.id ?? absent.id();
     if (last === undefined || !sameFillYear(last.year, year)) last = { year, filled: filledDirectDomain(year, t, directDomainId, front.minted, context) };
     const { filled } = last;
     if (filled === undefined) return undefined;
@@ -383,7 +396,7 @@ function fillPlanner(context: FillContext, front: FrontSpan, absent: AbsentDirec
       directDomainId: directDomainId(),
       shape: filled.shape,
       vertices: verticesOfShape(filled),
-      ...(year.directDomain !== undefined || parent === undefined ? {} : { insertFeature: absent.featureAt(parent, filled.shape, t) }),
+      ...(year.directDomain !== undefined || parent === undefined ? {} : { insertFeature: year.removed === undefined ? absent.featureAt(parent, filled.shape, t) : { ...year.removed, shape: filled.shape } }),
     };
   };
 }
@@ -430,9 +443,10 @@ export function* fillReleasedLand(records: ResolvedRecords, project: HistoriesHo
       const near = front.changes.flatMap(({ childId }) =>
         (trial.get(childId)?.series.entries ?? []).flatMap((e) => { const leaf = leafIn(e, childId); return leaf === undefined ? [] : extentsOf(leaf, e.anchor.snapshot.vertices); }));
       for (const h of [...current, ...before]) {
-        const reaches = h.series.entries.some((e) => {
+        const reaches = h.featureId === parentId || h.series.entries.some((e) => {
           const leaf = leafIn(e, h.featureId);
-          return leaf !== undefined && extentsOf(leaf, e.anchor.snapshot.vertices).some((a) => near.some((b) => extentsTouch(a, b)));
+          if (leaf === undefined) return false;
+          return (isDirectDomainLeaf(leaf) && leaf.parentId === parentId) || extentsOf(leaf, e.anchor.snapshot.vertices).some((a) => near.some((b) => extentsTouch(a, b)));
         });
         if (reaches) front.cutAt(h.series);
       }
