@@ -15,14 +15,14 @@ import {
   buildActiveFeatureHandlePrimitives,
   buildFeatureMovePreviewPrimitives,
 } from '../active-feature-handles';
-import { buildCommittedFeatures } from '../committed-features';
+import { buildCommittedFeatures, clearCommittedFeaturesCache } from '../committed-features';
 import { clearDisplayResolutionCache, resolveDisplayFor } from '../display-resolution-cache';
 import {
   allFeaturesBoundsAt,
   featureBoundsAt,
   type AllFeaturesBoundsOptions,
 } from '../feature-bounds';
-import { isFeatureVisibleUnderFilter } from '../filtered-display';
+import { clearFilteredDisplayCache, isFeatureVisibleUnderFilter } from '../filtered-display';
 import { keyboardZoomCamera, type ZoomDirection } from '../keyboard-zoom';
 import { createRedrawScheduler } from '../redraw-scheduler';
 import { redrawWatch, redrawWatchChanged } from '../redraw-watch';
@@ -465,6 +465,8 @@ export function createMountRender(options: MountRenderOptions): MountRender {
       if (s.projectLoadNonce !== prevLoadNonce) {
         prevLoadNonce = s.projectLoadNonce;
         clearDisplayResolutionCache();
+        clearFilteredDisplayCache();
+        clearCommittedFeaturesCache();
       }
       // FR-110: 実行中に `renderFps` が変更された場合、フレームごとの描画予算を設定し直す。
       // 上限値はスケジューラの生成時に固定されるため、`setFps` は予算を再構築する。

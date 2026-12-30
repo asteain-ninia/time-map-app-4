@@ -10,7 +10,7 @@
 // The preview is a小領域 that changes rarely, so a one-shot imperative paint per
 // dependency change is sufficient; we do NOT ride the React render path for it.
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Canvas2DMapRenderer } from '../../render/canvas2d-renderer';
 import type { Viewport } from '../../render/camera';
@@ -39,9 +39,39 @@ export interface MinimapPreviewProps {
   readonly tags?: { readonly a: string; readonly b: string } | undefined;
 }
 
+function readPreviewPixelRatio(): number {
+  const actual = window.devicePixelRatio;
+  return Number.isFinite(actual) && actual > 0 ? actual : 1;
+}
+
+/** A preview follows the window's DPI unless the host provides an explicit value. */
+function usePreviewPixelRatio(override: number | undefined): number {
+  const [actual, setActual] = useState(readPreviewPixelRatio);
+  useEffect(() => {
+    if (override !== undefined) return;
+    let media: MediaQueryList | null = null;
+    const measure = (): void => {
+      const ratio = readPreviewPixelRatio();
+      setActual(ratio);
+      if (typeof window.matchMedia !== 'function') return;
+      const next = window.matchMedia(`(resolution: ${String(ratio)}dppx)`);
+      media?.removeEventListener('change', measure);
+      media = next;
+      media.addEventListener('change', measure);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      media?.removeEventListener('change', measure);
+    };
+  }, [override]);
+  return override ?? actual;
+}
+
 export function MinimapPreview(props: MinimapPreviewProps): JSX.Element {
   const { conflict, shapes, priorityFeatureId, widthPx, heightPx, tags } = props;
-  const dpr = props.devicePixelRatio ?? 1;
+  const dpr = usePreviewPixelRatio(props.devicePixelRatio);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
