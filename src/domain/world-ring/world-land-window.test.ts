@@ -7,20 +7,11 @@ import polygonClipping from '../geometry/polygon-clipping/polygon-clipping.js';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { isRoundingSliver } from '../promotion/subtract-across-seam';
 import { POLE_SIDE } from '../ring';
+import { mulberry32 } from '../lattice-rings.arbitraries';
 import { nearWindows } from './near-windows';
 import { worldOverlap } from './world-land';
 import { circlingRing, operandArea, ordinaryRing, type WorldArea } from './world-ring';
 
-/** 0 以上 1 未満の決まった乱数。 */
-function mulberry(seed: number): () => number {
-  let s = seed;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 const grid = (x: number): number => Math.round(x * 1e4) / 1e4;
 const at = (lon: number, lat: number): WorldCoordinate => createCoordinate(grid(lon), grid(lat));
 
@@ -53,7 +44,7 @@ afterEach(() => {
 describe('一周の輪を持つ面の重なりの計算の量', () => {
   it('頂点の多い海岸線でも、相手から離れた頂点は集合演算へ渡さない', () => {
     const kernel = vi.spyOn(polygonClipping, 'intersection');
-    const overlap = worldOverlap(jaggedCap(3000, mulberry(1)), land(box(10, 50, 12, 80)));
+    const overlap = worldOverlap(jaggedCap(3000, mulberry32(1)), land(box(10, 50, 12, 80)));
     expect(overlap).toHaveLength(1);
     const points = kernel.mock.calls.flat(4).length;
     expect(kernel).toHaveBeenCalled();
@@ -63,7 +54,7 @@ describe('一周の輪を持つ面の重なりの計算の量', () => {
 
 describe('相手から離れた頂点を省いた重なり', () => {
   it('省かない計算と、点の並びまで同じ', () => {
-    const random = mulberry(7);
+    const random = mulberry32(7);
     let overlapping = 0;
     for (let n = 0; n < 150; n += 1) {
       const cap = jaggedCap(20 + Math.floor(random() * 200), random, 40 + random() * 30);

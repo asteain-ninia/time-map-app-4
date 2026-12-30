@@ -24,12 +24,11 @@ import { asVertexId } from '../ids';
 
 import { checkConsistency, INCONSISTENCY, type Inconsistency } from './consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
-import { resolveAt } from '../anchor-series';
-import { withAttributes, type Feature } from '../feature';
+import { withAttributes } from '../feature';
 import { createBasicAttributes } from '../attributes';
 
 import { applyRepairWithReport, repairOptionsFor, REPAIR_OPTION } from './repair';
-import { repairAndRecheck } from './fixtures-repair';
+import { repairAndRecheck, presentAt } from './fixtures-repair';
 import type { DomainProject, FeatureHistory } from './serialize';
 
 const CAL = getCalendar('gregorian');
@@ -234,17 +233,6 @@ describe('孤立した歴史の修復 — 持ち主の居る同じ id の歴史�
     expect(applied.project.histories.some((h) => h.featureId === fid('c'))).toBe(true);
   });
 });
-
-/** その年に `id` が居るか（全系列のその年に効いている錨で見る）。 */
-function presentAt(project: DomainProject, id: string, year: number): Feature | undefined {
-  for (const h of project.histories) {
-    const r = resolveAt(h.series, timePointYear(year), CAL);
-    if (r.kind !== 'present') continue;
-    const f = r.entry.anchor.snapshot.features.find((x) => x.id === fid(id));
-    if (f !== undefined) return f;
-  }
-  return undefined;
-}
 
 /**
  * 持ち主 O のいない歴史の 1000 年の錨に c・d がいる。c は 1200 年からの自分の年表も持つ（反証 #2 を

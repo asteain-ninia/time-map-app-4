@@ -6,6 +6,7 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { createGeoParams } from '../geo/geo-params';
 import { locatePointInMultiPolygon, POINT_LOCATION } from '../geometry/predicates';
 import { RING_CONTAINMENT } from '../geometry/ring-relation';
+import { mulberry32 } from '../lattice-rings.arbitraries';
 import { vertexCoordKey } from '../vertex-weld';
 import {
   combineWorldAreas,
@@ -30,15 +31,7 @@ import {
 } from './world-ring';
 
 type Random = () => number;
-function seeded(seed: number): Random {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const seeded: (seed: number) => Random = mulberry32;
 const between = (random: Random, low: number, high: number): number => low + (high - low) * random();
 const fold = (lon: number): number => ((((lon + 180) % 360) + 360) % 360) - 180;
 const at = (lon: number, lat: number): WorldCoordinate =>
@@ -148,7 +141,7 @@ const { Inside } = POINT_LOCATION;
 describe('種を固定した乱数の形', () => {
   it('和・差・積: 点の内外が論理の答えと一致し、面積の和が合い、増える頂点は交点だけ（6 点以上の海岸線）', () => {
     const planet = createGeoParams(40000, 0.003);
-    const seen = { union: 0, difference: 0, intersection: 0, circling: 0, ordinary: 0, whole: 0 };
+    const seen = { circling: 0, ordinary: 0 };
     for (let seed = 1; seed <= 400; seed += 1) {
       const random = seeded(seed);
       const a = shape(random);
@@ -158,13 +151,11 @@ describe('種を固定した乱数の形', () => {
         for (const area of [a, b]) expect(locateInWorldArea(p, area) === Inside, `seed ${String(seed)}`).toBe(inside(p, area));
       }
       const originals = new Map(vertices([...a, ...b]).map((p) => [vertexCoordKey(p), p]));
-      const area: Record<string, number> = {};
-      const km2: Record<string, number> = {};
+      const area = { union: 0, difference: 0, intersection: 0 };
+      const km2 = { union: 0, difference: 0, intersection: 0 };
       for (const op of ['union', 'difference', 'intersection'] as const) {
         const result = combineWorldAreas(op, a, b);
         if (!result.ok) throw new Error(`seed ${String(seed)} ${op} ${result.reason}`);
-        seen[op] += 1;
-        if (result.area.some(({ outer }) => outer === WHOLE_WORLD_RING)) seen.whole += 1;
         area[op] = worldAreaDeg2(result.area);
         km2[op] = worldAreaKm2(result.area, planet);
         for (const ring of rings(result.area)) seen[ring.kind] += 1;
@@ -183,15 +174,10 @@ describe('種を固定した乱数の形', () => {
         }
       }
       const [whole, other] = [worldAreaDeg2(a), worldAreaDeg2(b)];
-      if (area.difference !== undefined && area.intersection !== undefined) {
-        expect(Math.abs(area.difference + area.intersection - whole), `seed ${String(seed)}`).toBeLessThan(ROUNDING_DEG2);
-        expect(Math.abs(km2.difference! + km2.intersection! - worldAreaKm2(a, planet)), `seed ${String(seed)}`).toBeLessThan(ROUNDING_DEG2 * 12400);
-      }
-      if (area.union !== undefined && area.intersection !== undefined) {
-        expect(Math.abs(area.union + area.intersection - whole - other), `seed ${String(seed)}`).toBeLessThan(ROUNDING_DEG2);
-      }
+      expect(Math.abs(area.difference + area.intersection - whole), `seed ${String(seed)}`).toBeLessThan(ROUNDING_DEG2);
+      expect(Math.abs(km2.difference + km2.intersection - worldAreaKm2(a, planet)), `seed ${String(seed)}`).toBeLessThan(ROUNDING_DEG2 * 12400);
+      expect(Math.abs(area.union + area.intersection - whole - other), `seed ${String(seed)}`).toBeLessThan(ROUNDING_DEG2);
     }
-    if (process.env.SHOW_COUNTS) console.log(JSON.stringify(seen));
     expect(seen.circling).toBeGreaterThan(300);
     expect(seen.ordinary).toBeGreaterThan(300);
   }, 60_000);
@@ -208,7 +194,7 @@ describe('種を固定した乱数の形', () => {
       const along = (lat: number): WorldCoordinate[] => [0.2, 0.5, 0.8].map((share) => createCoordinate(fold(west + width * share), lat));
       const lune: WorldArea = [{ outer: ordinaryRing([...along(-90), ...right, ...along(90).reverse(), ...[...left].reverse()]), holes: [] }];
       const other = shape(random);
-      const areas: Record<string, number> = {};
+      const areas = { union: 0, difference: 0, intersection: 0 };
       if (width > 180) seen.wide += 1;
       for (const op of ['union', 'difference', 'intersection'] as const) {
         const result = combineWorldAreas(op, lune, other);
@@ -230,11 +216,8 @@ describe('種を固定した乱数の形', () => {
           expect(locateInWorldArea(p, result.area) === Inside, note).toBe(expected);
         }
       }
-      if (areas.difference !== undefined && areas.intersection !== undefined) {
-        expect(Math.abs(areas.difference + areas.intersection - worldAreaDeg2(lune)), `seed ${String(seed)}`).toBeLessThan(ROUNDING_DEG2);
-      }
+      expect(Math.abs(areas.difference + areas.intersection - worldAreaDeg2(lune)), `seed ${String(seed)}`).toBeLessThan(ROUNDING_DEG2);
     }
-    if (process.env.SHOW_COUNTS) console.log(JSON.stringify(seen));
     expect(Math.min(seen.union, seen.wide)).toBeGreaterThan(50);
   }, 60_000);
 
@@ -286,7 +269,6 @@ describe('種を固定した乱数の形', () => {
         if (added.length > 0) filled += 1;
       }
     }
-    if (process.env.SHOW_COUNTS) console.log(JSON.stringify({ filled }));
     expect(filled).toBeGreaterThan(50);
   }, 60_000);
 
@@ -316,12 +298,11 @@ describe('種を固定した乱数の形', () => {
         expect(locatePointInMultiPolygon(p, fill) === Inside, `seed ${String(seed)}`).toBe(inside(p, drawn));
       }
     }
-    if (process.env.SHOW_COUNTS) console.log(JSON.stringify(seen));
     expect(Math.min(seen.within, seen.overlap, seen.apart)).toBeGreaterThan(10);
   }, 60_000);
 
   it('分割: どの点もちょうど 1 つの片に入り、面積の和が合い、元の頂点が残り、片を足すと同じ土地と輪の種類へ戻る', () => {
-    const seen = { divided: 0, notDivided: 0, crossed: 0 };
+    const seen = { divided: 0 };
     for (let seed = 2001; seed <= 2400; seed += 1) {
       const random = seeded(seed);
       const land = shape(random);
@@ -329,14 +310,12 @@ describe('種を固定した乱数の形', () => {
       const result = divideWorldArea(land, line);
       if (!result.ok) {
         expect(result.reason, `seed ${String(seed)}`).toBe(WORLD_AREA_FAILURE.NotDivided);
-        seen.notDivided += 1;
         // 穴の無い 1 片を、外から入って外へ抜ける線は、必ず分ける。
         if (land.length === 1 && land[0]!.holes.length === 0) {
           expect(passesThrough(line, land), `seed ${String(seed)}`).toBe(false);
         }
         continue;
       }
-      if (passesThrough(line, land)) seen.crossed += 1;
       seen.divided += 1;
       expect(result.area.length, `seed ${String(seed)}`).toBeGreaterThan(land.length);
       const total = result.area.reduce((sum, piece) => sum + worldAreaDeg2([piece]), 0);
@@ -358,7 +337,6 @@ describe('種を固定した乱数の形', () => {
       expect(rings(joined).map((ring) => ring.kind).sort(), `seed ${String(seed)}`).toEqual(
         rings(land).map((ring) => ring.kind).sort());
     }
-    if (process.env.SHOW_COUNTS) console.log(JSON.stringify(seen));
     expect(seen.divided).toBeGreaterThan(100);
   }, 60_000);
 
@@ -461,7 +439,6 @@ describe('海岸を使い回して続ける演算', () => {
           .toEqual(expected.map(Number));
       }
     }
-    if (process.env.SHOW_COUNTS) console.log(JSON.stringify(seen));
     expect(Math.min(...Object.values(seen))).toBeGreaterThan(40);
   }, 60_000);
 });
@@ -564,7 +541,7 @@ function expectCells(area: WorldArea, cells: Cells, note: string): void {
 
 describe('升目にそろえた乱数の形', () => {
   it('和・差・積を続けても、土地とつながりの数が升目の答えに一致する', () => {
-    const seen = { steps: 0, circling: 0, bothPoles: 0 };
+    const seen = { circling: 0, bothPoles: 0 };
     for (let seed = 1; seed <= 300; seed += 1) {
       const random = seeded(seed);
       let { area, cells } = gridShape(random);
@@ -586,16 +563,14 @@ describe('升目にそろえた乱数の形', () => {
         expectCells(result.area, next, note);
         for (const ring of rings(result.area)) if (ring.kind === 'circling') seen.circling += 1;
         ({ area, cells } = { area: result.area, cells: next });
-        seen.steps += 1;
       }
     }
-    if (process.env.SHOW_COUNTS) console.log(JSON.stringify(seen));
     expect(seen.circling).toBeGreaterThan(200);
     expect(seen.bothPoles).toBeGreaterThan(50);
   }, 60_000);
 
   it('升目の線での分割は、線を通らずに行けるつながりごとの片になる', () => {
-    const seen = { divided: 0, notDivided: 0 };
+    const seen = { divided: 0 };
     for (let seed = 5001; seed <= 5400; seed += 1) {
       const random = seeded(seed);
       const first = gridShape(random);
@@ -625,7 +600,6 @@ describe('升目にそろえた乱数の形', () => {
       const result = divideWorldArea(both.area, { points, closed: false });
       if (!result.ok) {
         expect([result.reason, groups.length], note).toEqual([WORLD_AREA_FAILURE.NotDivided, before.length]);
-        seen.notDivided += 1;
         continue;
       }
       seen.divided += 1;
@@ -637,7 +611,6 @@ describe('升目にそろえた乱数の形', () => {
         expect(own, note).toHaveLength(1);
       }
     }
-    if (process.env.SHOW_COUNTS) console.log(JSON.stringify(seen));
     expect(seen.divided).toBeGreaterThan(60);
   }, 60_000);
 });
