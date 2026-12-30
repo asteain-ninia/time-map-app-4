@@ -44,6 +44,7 @@ import type { TimePoint } from '../time/time-point';
 import type { VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 import { isPole, isPoleLineEdge, isPoleLineFill } from '../world-ring/pole-corner';
+import { shortRingOutline } from '../editing/edge-way';
 import type { FeatureHistory } from './serialize';
 
 /** 境の継ぎ目の `detail`。修復の画面の文（`ui/file-ops/repair-flow.ts`）が同じ値で引く。 */
@@ -155,6 +156,19 @@ function vertexLists(feature: Feature): readonly (readonly VertexId[])[] {
   if (feature.kind === FEATURE_KIND.Leaf) return feature.shape.rings.map((r) => r.vertexIds);
   if (feature.kind === FEATURE_KIND.Line) return [feature.vertexIds];
   return [];
+}
+
+/**
+ * 輪（線）ごとの頂点の座標（体の無い頂点は undefined）。`shortRings` なら、1〜2 点で世界を一周する輪は、半周以上の辺を
+ * 半周未満に割った点も並べる。
+ */
+function outlinesOf({ feature, store }: Item, shortRings: boolean): readonly { points: readonly (WorldCoordinate | undefined)[]; divided: boolean }[] {
+  const whole = (ids: readonly VertexId[]) => ({ points: ids.map((id) => store.byId.get(id)?.coordinate), divided: false });
+  if (!shortRings || feature.kind !== FEATURE_KIND.Leaf) return vertexLists(feature).map(whole);
+  return feature.shape.rings.map((ring) => {
+    const points = shortRingOutline(ring, store);
+    return points === undefined ? whole(ring.vertexIds) : { points, divided: true };
+  });
 }
 
 /** 錨ごとに、その錨が効いている時刻の番号を集める（読み込みの検査と同じ引き方）。 */
@@ -384,6 +398,8 @@ interface Edge {
   readonly items: Item[];
   readonly a: WorldCoordinate;
   readonly b: WorldCoordinate;
+  /** 端が、輪に無い割る点でありうるか（{@link outlinesOf} の `shortRings`）。 */
+  readonly divided: boolean;
   /** 外接の箱（経度は a の周。CELL_MARGIN_DEG だけ広げてある）。`liesMidEdge` の前のふるい。 */
   readonly lonMin: number;
   readonly lonMax: number;
@@ -450,7 +466,7 @@ function* heldSpots(
  * 錨の数だけ持つ）。`found` に渡す `item` の年は、その頂点を持つ錨の全部の年になる。検出される組は同じだが、`found` を
  * 呼ぶ順序は変わる。順序によって結果が変わる呼び出し元（{@link detectUnsharedSeams}）は `near` を渡さない。
  */
-function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pace, near?: SeamArea): Steps<void> {
+function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pace, near?: SeamArea, shortRings = false): Steps<void> {
   const areas = items.filter((i) => i.group === 'area');
   // グリッドのセル → 面情報ごとの辺。歴史の錨の多い面情報は、同じセルに自分の辺を錨の数だけ持つ。自分の辺とは
   // 比較しないため、面情報ごとに分けておき、まとめてスキップする（1 本ずつスキップすると、錨の数の 2 乗の
@@ -458,21 +474,23 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
   const grid = new Map<number, Map<FeatureId, Edge[]>>();
   const wide: { owner: FeatureId; edge: Edge; x0: number; x1: number; y0: number; y1: number }[] = [];
   let order = 0;
-  const sameEdges = new Map<FeatureId, Map<number, Edge | undefined>>();
+  // 輪の辺と、割った辺は分ける。同じ座標でも、端に乗る頂点を途中と数えるかが違う。
+  const sameEdges = { whole: new Map<FeatureId, Map<number, Edge | undefined>>(), divided: new Map<FeatureId, Map<number, Edge | undefined>>() };
   const spotOf = near === undefined ? undefined : numberSpots();
   for (const item of areas) {
-    for (const list of vertexLists(item.feature)) {
-      const n = list.length;
+    for (const { points, divided } of outlinesOf(item, shortRings)) {
+      const n = points.length;
       for (let k = 0; k < n; k += 1) {
         if (pace.spend()) yield;
-        const a = item.store.byId.get(list[k]!)?.coordinate;
-        const b = item.store.byId.get(list[(k + 1) % n]!)?.coordinate;
+        const a = points[k];
+        const b = points[(k + 1) % n];
         if (a === undefined || b === undefined || isPoleLineEdge(a, b)) continue;
         let same: Map<number, Edge | undefined> | undefined;
         let position = 0;
         if (near !== undefined) {
-          same = sameEdges.get(item.feature.id);
-          if (same === undefined) sameEdges.set(item.feature.id, (same = new Map()));
+          const kind = divided ? sameEdges.divided : sameEdges.whole;
+          same = kind.get(item.feature.id);
+          if (same === undefined) kind.set(item.feature.id, (same = new Map()));
           position = spotOf!(a) * MAX_SPOTS + spotOf!(b);
           const known = same.get(position);
           known?.items.push(item);
@@ -489,6 +507,7 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
           items: [item],
           a,
           b,
+          divided,
           lonMin: Math.min(a.lon, bLon) - CELL_MARGIN_DEG,
           lonMax: Math.max(a.lon, bLon) + CELL_MARGIN_DEG,
           latMin: Math.min(a.lat, b.lat) - CELL_MARGIN_DEG,
@@ -579,8 +598,9 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
           if (lon < edge.lonMin || lon > edge.lonMax) continue;
           if (near !== undefined) {
             const at = v.coordinate;
-            if ((edge.a.lon === at.lon && edge.a.lat === at.lat) || (edge.b.lon === at.lon && edge.b.lat === at.lat)) continue;
-            if (!liesMidEdge(p, edge.a, edge.b)) continue;
+            const onEnd = (edge.a.lon === at.lon && edge.a.lat === at.lat) || (edge.b.lon === at.lon && edge.b.lat === at.lat);
+            // 割る点と同じ位置の頂点も、輪の辺の途中に乗る。
+            if (onEnd ? !edge.divided : !liesMidEdge(p, edge.a, edge.b)) continue;
           } else if (!liesMidEdge(p, edge.a, edge.b)) {
             continue;
           }
@@ -638,13 +658,15 @@ export function* detectUnsharedSeamSteps(
  * 前後を比較し、新しくできた T 字を検出するために使う（前後で同じ `times` を渡す）。{@link detectUnsharedSeams} は地物の組ごとに
  * 最初の年の 1 件へまとめるため、別の年や辺の別位置に同じ組の T 字が既にあると増加分が見えない。位置は頂点 id
  * ではなく座標のキーで区別するため、id の付け替えは新しい T 字として数えない。`near` を渡すと、その範囲に掛かる頂点と
- * 辺だけを調べる（書き換えた箇所の近くにしか新しい T 字ができない場合に使う。範囲外の T 字は返らない）。純粋関数。
+ * 辺だけを調べる（書き換えた箇所の近くにしか新しい T 字ができない場合に使う。範囲外の T 字は返らない）。`shortRings` なら、
+ * 1〜2 点で世界を一周する輪の半周以上の辺に乗る頂点も返す。純粋関数。
  */
 export function tJunctionSlices(
   histories: readonly FeatureHistory[],
   times: readonly TimePoint[],
   calendar: Calendar,
   near?: SeamArea,
+  shortRings = false,
 ): ReadonlyMap<string, ReadonlySet<number>> {
   const out = new Map<string, Set<number>>();
   if (times.length === 0) return out;
@@ -667,6 +689,6 @@ export function tJunctionSlices(
       for (const slice of few) if (during.has(slice)) here.add(slice);
     }
     if (here.size > 0) out.set(spot, here);
-  }, pace, near));
+  }, pace, near, shortRings));
   return out;
 }

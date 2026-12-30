@@ -76,7 +76,7 @@ export interface BasicInfoFormProps {
   /** 分割・穴あけ・合体（結合）のつながりの文（古い順。`origin-text.ts`）。空なら行ごと出さない。 */
   readonly originLines?: readonly string[];
   /**
-   * 上位領域（親）の表示名。無ければ `null`、引けなければ `undefined`（行を出さない）。
+   * 上位領域（親）の表示名。無ければ `null`、引けないときと点情報・線情報では `undefined`（行を出さない）。
    * **値は表示だけで、変えるのは下の 3 ボタンである**（設計書 §C.6 の「保存の対象」:
    * 保存ボタンが受け持つのは名前・種別・参照名・見た目・作業メモだけで、親は別経路）。
    */

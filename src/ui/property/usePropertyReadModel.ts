@@ -149,8 +149,9 @@ export function usePropertyReadModel<S>(props: Pick<PropertyPanelProps<S>,
   );
 
   /**
-   * 上位領域（親）の表示名（`docs/実装済み.md` の B27 / 設計書 §C.6）。**取得できないときは
-   * `undefined`** にして行ごと表示しない。無い値を捏造しない（honest absence）。
+   * 上位領域（親）の表示名（`docs/実装済み.md` の B27 / 設計書 §C.6）。**取得できないときと、
+   * 上位領域を持たない点情報・線情報では `undefined`** にして行ごと表示しない。無い値を捏造しない
+   * （honest absence）。
    */
   const parentName = useMemo<string | null | undefined>(() => {
     if (feature === null) return undefined;

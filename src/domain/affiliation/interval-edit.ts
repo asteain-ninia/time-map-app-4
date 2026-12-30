@@ -43,8 +43,9 @@ import {
   FEATURE_KIND,
   isDirectDomainLeaf,
   isTopLevelByUser,
-  type Feature,
   withParentId,
+  isAreaFeature,
+  type Feature,
 } from '../feature';
 import { displayedIntervals, soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { featureRecordAtIn } from '../editing/containing-history';
@@ -68,7 +69,7 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import { absorbRepeatedAnchorsAfterEdit } from './absorb-repeated-anchors';
-import { copiesFormerChildren, LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafPeriod } from './aggregate-leaf-period';
+import { copiesFormerChildren, LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, restoreUnchangedLeafExtension, type LeafPeriod } from './aggregate-leaf-period';
 import {
   directDomainIntervalsOf,
   directDomainYearsOf,
@@ -160,7 +161,7 @@ export function repointParentWithin(
       return withEntrySnapshot(
         entry,
         createAnchorSnapshot(
-          entry.anchor.snapshot.features.map((f) => (f.id === id ? withParentId(f, toParentId) : f)),
+          entry.anchor.snapshot.features.map((f) => (isAreaFeature(f) && f.id === id ? withParentId(f, toParentId) : f)),
           entry.anchor.snapshot.vertices,
         ),
       );
@@ -914,6 +915,8 @@ export interface EditFeatureIntervalOptions {
    * いつも避ける。
    */
   readonly avoidIds?: ReadonlySet<string>;
+  /** B994: 同じ保存の後続操作で実際に属性を直す年。その年に及ぶ写しは、解除だけで消さない。 */
+  readonly pendingAttributeAt?: TimePoint;
 }
 
 /**
@@ -1009,6 +1012,10 @@ export function editFeatureInterval(
       const left = subtractIntervals(bare, mergeIntervals(deleted.map((d) => d.interval), calendar), calendar);
       if (left[0] !== undefined) return { ok: false, reason: { code: 'aggregateWithoutChildren', from: left[0].start } };
     }
+  }
+  // B994: 終了年を消した期間が写しただけの面と確かに言える場合に限り、国を元の不在へ戻す。
+  if (isAggregate && endEdits.length === 1 && endEdits[0]!.cleared) {
+    base = restoreUnchangedLeafExtension(histories, base, featureId, endEdits[0]!.start, calendar, options.pendingAttributeAt);
   }
   // どの年にも存在しなくなった集約地物と直轄領は、残った空の記録も削除し（B374。所有者の裁定 2026-12-24）、ほかの年の
   // 記録から参照されて残らないようにする（B191-3a）。編集した地物の年ごとの名前・色が変わる（改名した歴史の錨の削除・

@@ -386,14 +386,15 @@ describe('B590: 所属', () => {
     expect(app.text('reparent-parent')).toBe('b');
   });
 
-  it.each([['p', '港'], ['l', '街道']])('点情報・線情報（%s）も対象になり、次のクリックが新しい上位領域になる', async (id, name) => {
+  it.each(['p', 'l'])('点情報・線情報（%s）は所属を持たないので、未選択から始まる。その上を押すと下の国が対象になる', async (id) => {
     const app = await mountSelecting(id);
+    expect(app.has('basic-info')).toBe(true);
+    expect(app.has('parent-row')).toBe(false);
     await app.click('tool-edit.reparent');
-    expect(target(app)).toContain(name);
-    expect(app.text('reparent-target')).toBe(id);
-    await app.tap('reparent-input-layer', 30, 10);
-    expect(app.text('reparent-target')).toBe(id);
-    expect(app.text('reparent-parent')).toBe('b');
+    expect(target(app)).toContain('未選択');
+    expect(active(app)).toBe(id);
+    await app.tap('reparent-input-layer', 3, 3);
+    expect(app.text('reparent-target')).toBe('a');
   });
 
   it('一覧のチェックがあれば、チェックを付けた地物が対象になる', async () => {
@@ -401,6 +402,31 @@ describe('B590: 所属', () => {
     await app.click('ledger-mark-b');
     await app.click('tool-edit.reparent');
     expect(app.text('reparent-target')).toBe('b');
+  });
+
+  it('点情報・線情報だけにチェックがあれば、チェックが無いときと同じに始まる', async () => {
+    const app = await mountSelecting(null);
+    await app.click('ledger-mark-p');
+    await app.click('ledger-mark-l');
+    await app.click('tool-edit.reparent');
+    expect(target(app)).toContain('未選択');
+    await app.tap('reparent-input-layer', 30, 10);
+    expect(app.text('reparent-target')).toBe('b');
+    expect(app.text('reparent-parent')).toBe('');
+    await app.click('tool-edit.select');
+    await select(app, 'a');
+    await app.key('h');
+    expect(app.text('reparent-target')).toBe('a');
+  });
+
+  it('面情報のチェックを外して点情報だけが残れば、未選択に戻る', async () => {
+    const app = await mountSelecting(null);
+    await app.click('ledger-mark-p');
+    await app.click('ledger-mark-b');
+    await app.click('tool-edit.reparent');
+    expect(target(app)).not.toContain('未選択');
+    await app.click('ledger-mark-b');
+    expect(target(app)).toContain('未選択');
   });
 
   it('右サイドバーのボタンから来たときは、その地物の画面が今までどおり開く', async () => {

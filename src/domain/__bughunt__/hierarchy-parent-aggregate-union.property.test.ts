@@ -39,8 +39,10 @@ import {
   createAggregateFeature,
   createLeafFeature,
   withParentId,
+  isAreaFeature,
   type AggregateFeature,
   type Feature,
+  type LeafFeature,
 } from '../feature';
 import { union, isOk } from '../geometry/boolean-ops';
 import {
@@ -401,7 +403,7 @@ function reparentLeafWithGeometry(s: ModelState, leafId: FeatureId, newParentId:
   // Rebuild the leaf geometry at the new slot + reparent.
   relocateLeaf(s, leafId, slot, band);
   s.features = s.features.map((f) =>
-    f.id === leafId ? withParentId(f, newParentId) : f,
+    isAreaFeature(f) && f.id === leafId ? withParentId(f, newParentId) : f,
   );
   // Reparenting away the LAST child of the old parent leaves a 0-child aggregate
   // (a legitimately-reported violation, but not the state under test here): clean
@@ -413,7 +415,7 @@ function detachLeafToRoot(s: ModelState, leafId: FeatureId): void {
   // Move to a fresh disjoint band as a root.
   const band = (s.nextId + 11) * 1000 + 900_000;
   relocateLeaf(s, leafId, 0, band);
-  s.features = s.features.map((f) => (f.id === leafId ? withParentId(f, undefined) : f));
+  s.features = s.features.map((f) => (isAreaFeature(f) && f.id === leafId ? withParentId(f, undefined) : f));
   ensureNoEmptyAggregates(s);
 }
 
@@ -622,7 +624,7 @@ describe(`U08 violation detection — no false negative (seed=${SEED})`, () => {
         const rootId = forest.rootIds[0];
         if (rootId === undefined) return;
         const broken = s.features.map((f) =>
-          f.id === rootId ? withParentId(f, rootId) : f,
+          isAreaFeature(f) && f.id === rootId ? withParentId(f, rootId) : f,
         );
         const v = validateHierarchy(broken);
         expect(v.violations.some((x) => x.kind === HIERARCHY_VIOLATION.Cycle)).toBe(true);
@@ -637,7 +639,7 @@ describe(`U08 violation detection — no false negative (seed=${SEED})`, () => {
         const target = s.features[0];
         if (target === undefined) return;
         const broken = s.features.map((f) =>
-          f.id === target.id ? withParentId(f, asFeatureId('does-not-exist')) : f,
+          isAreaFeature(f) && f.id === target.id ? withParentId(f, asFeatureId('does-not-exist')) : f,
         );
         const v = validateHierarchy(broken);
         expect(
@@ -669,7 +671,7 @@ describe(`U08 violation detection — no false negative (seed=${SEED})`, () => {
         const rootId = forest0.rootIds[0];
         if (rootId === undefined) return;
         const broken = s.features.map((f) =>
-          f.id === rootId ? withParentId(f, rootId) : f,
+          isAreaFeature(f) && f.id === rootId ? withParentId(f, rootId) : f,
         );
         const forest = buildForest(broken);
         const vstore = store(s);
@@ -1397,7 +1399,7 @@ function buildDirectControlFixture(): { features: Feature[]; vstore: VertexStore
     suffix: string,
     x0: number,
     parent: FeatureId,
-  ): { feature: Feature; verts: Vertex[] } {
+  ): { feature: LeafFeature; verts: Vertex[] } {
     const corners = [
       createCoordinate(x0, 0),
       createCoordinate(x0 + 10, 0),

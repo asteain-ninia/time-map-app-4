@@ -15,7 +15,7 @@ import {
   leafAtPoint,
   leafTargetShapeAt,
 } from './live-lookup';
-import { drawnAreaAt, liveHitTestAt, type DrawnAreaAtPointInput } from './map/live-hit-test';
+import { drawnAreaAt, type DrawnAreaAtPointInput } from './map/live-hit-test';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import type {
   FeatureAtPoint,
@@ -36,9 +36,6 @@ import {
   type IdReservation,
 } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../domain/ids';
-import type { WorldCoordinate } from '../domain/coordinate';
-import { HIT_KIND } from '../domain/selection/index';
-import { worldToScreen } from '../render/vtransform';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { PROCESS_STATUS, REJECTION_KIND, type EditProposal } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/index';
@@ -672,10 +669,8 @@ export interface ReparentBootstrap<S> {
   readonly resolveStore: ResolveVertexStore;
   /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
   readonly resolveReservedIds: ReparentResolveReservedIds;
-  /** 行き先: 押した所に描かれている面情報。 */
+  /** 移す地物と行き先: 押した所に描かれている面情報。 */
   readonly featureAtPoint: FeatureAtPoint;
-  /** 移す地物: 押した所に描かれている、いちばん手前の地物（点情報・線情報を含む）。 */
-  readonly targetAtPoint: FeatureAtPoint;
   /** 対象・行き先の、いまの年の面の形（集約地物なら、その下の末端地物それぞれの形。HB3-15(c)）。 */
   readonly resolveShapes: ResolveShapes;
   readonly startProcess: StartAffiliationProcess<S>;
@@ -718,32 +713,10 @@ export function createReparentBootstrap(
   // 対象も行き先も、いま描かれている面情報を選ぶ（要件定義書の原則 11）。選択の道具と同じ `drawnAreaAt` を使い、深さ
   // 0 なら国、深さを開けば州や直轄領になる。同じ国の州 2 つを対象と行き先に分けるのは、深さを開いて押したとき。深さ 0
   // で同じ国を 2 回押しても対象は外れず、同じ地物だと知らせる（`useReparentTool` の `pick`）。点情報と線情報は
-  // 上位領域になれないので、行き先は、その下に描かれている面情報を返す。地図の強調（resolveShapes）は選んだ地物の id
+  // 所属を持たないので、その下に描かれている面情報を返す。地図の強調（resolveShapes）は選んだ地物の id
   // から形を作るので、選んだ後に深さや年を変えても同じ地物を指す。
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null =>
     drawnAreaAt({ root: getRoot(), time: getTime(), ...getDrawnView() }, point);
-  // 移す地物は点情報・線情報でもよい。面情報より手前に描かれているので、選択ツールと同じ当たり判定で先に
-  // 判定する。どちらも無い所で返る面情報は、`featureAtPoint` と同じ（同じ `topDrawnArea` で決まる）。
-  const targetAtPoint: FeatureAtPoint = (point): FeatureId | null => {
-    const { wrap, displayControl, filter, activeFeature } = getDrawnView();
-    if (wrap === undefined) return featureAtPoint(point);
-    const toScreen = (world: WorldCoordinate) => worldToScreen(world, wrap.camera, wrap.viewport);
-    const hit = liveHitTestAt(
-      {
-        root: getRoot(),
-        time: getTime(),
-        ...(displayControl === undefined ? {} : { displayControl }),
-        ...(filter === undefined ? {} : { filter }),
-        ...(activeFeature === undefined ? {} : { activeFeature }),
-        toScreen,
-        wrap,
-        point: toScreen(point),
-        handlesDrawn: false,
-      },
-      point,
-    );
-    return hit.kind === HIT_KIND.FeatureBody ? hit.featureId : null;
-  };
   const resolveShapes: ResolveShapes = (featureId) => featureShapesAt(getRoot(), getTime(), featureId);
 
   // U44 — the LIVE U13 binding for reparent. The proposal is ALREADY a U13
@@ -765,7 +738,6 @@ export function createReparentBootstrap(
     resolveStore,
     resolveReservedIds,
     featureAtPoint,
-    targetAtPoint,
     resolveShapes,
     startProcess,
     applyResolutionsWithProgressFor,

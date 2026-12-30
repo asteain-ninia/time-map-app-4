@@ -26,7 +26,7 @@ import { resolveAt, changeStart, deleteAnchor, hasGapAfter, setEnd, type AnchorS
 import { withName } from '../attributes';
 import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../deletion/fixtures';
 import { defaultDirectDomainName } from '../promotion/direct-domain';
-import { createLeafFeature, isTopLevelByUser, withChosenParentId, withParentId, type Feature } from '../feature';
+import { createLeafFeature, isTopLevelByUser, withChosenParentId, withParentId, isAreaFeature, type Feature, type AreaFeature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { checkConsistency } from '../persistence/consistency';
@@ -118,7 +118,7 @@ function withParentFrom(
         anchor: anchorOf(
           `${String(e.anchor.id)}-from-${startYear}`,
           e.anchor.snapshot.features.map((f) =>
-            f.id === fid(id) ? (chosen ? withChosenParentId(f, parentId) : withParentId(f, parentId)) : f,
+            isAreaFeature(f) && f.id === fid(id) ? (chosen ? withChosenParentId(f, parentId) : withParentId(f, parentId)) : f,
           ),
           [...e.anchor.snapshot.vertices.byId.values()],
         ),
@@ -290,7 +290,7 @@ describe('editFeatureInterval — 集約地物を終わらせる（決定 (2) �
     // a を 1200 年から最上位にしておく（それ以後は agg の子ではない）。
     const detached: readonly FeatureHistory[] = base.map((h) =>
       h === own
-        ? { featureId: fid('a'), series: { entries: [...own.series.entries, { ...own.series.entries[0]!, anchor: anchorOf('anchor-a-1200', [withParentId(own.series.entries[0]!.anchor.snapshot.features[0]!, undefined)], [...own.series.entries[0]!.anchor.snapshot.vertices.byId.values()]), start: y(1200) }] } }
+        ? { featureId: fid('a'), series: { entries: [...own.series.entries, { ...own.series.entries[0]!, anchor: anchorOf('anchor-a-1200', [withParentId(own.series.entries[0]!.anchor.snapshot.features[0] as AreaFeature, undefined)], [...own.series.entries[0]!.anchor.snapshot.vertices.byId.values()]), start: y(1200) }] } }
         : h,
     );
     expect(planEnding(detached, fid('agg'), y(1500), calendar)?.promoted.map(String)).toEqual(['b']);

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { changeStart, deleteAnchor, resolveAt, setEnd } from '../anchor-series';
 import { aggregate, fid, history, leafTile } from '../deletion/fixtures';
 import { applyAffiliationProposal, toAffiliationEditProposal } from '../editing/apply-affiliation-proposal';
-import { withParentId } from '../feature';
+import { withParentId, isAreaFeature } from '../feature';
 import { existenceIndexOf, recordedChildrenAt, recordedSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { createIdGeneratorState } from '../id-generator';
 import type { FeatureId } from '../ids';
@@ -101,7 +101,7 @@ describe('終わらせる → 終了年を消す', () => {
       const { features, vertices } = first.anchor.snapshot;
       return history('a', [
         { year: 1000, features, vertices: [...vertices.byId.values()] },
-        { year: 1400, features: features.map((f) => withParentId(f, undefined)), vertices: [...vertices.byId.values()] },
+        { year: 1400, features: features.map((f) => (isAreaFeature(f) ? withParentId(f, undefined) : f)), vertices: [...vertices.byId.values()] },
       ]);
     });
     expect(endThenClear(base, fid('P'), 1300).find((h) => h.featureId === fid('a'))).toEqual(base.find((h) => h.featureId === fid('a')));

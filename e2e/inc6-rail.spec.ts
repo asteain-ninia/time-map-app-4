@@ -682,6 +682,50 @@ test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3�
       await second.app.close();
     }
   });
+  test('B1059: 仕切りをダブルクリック・Enter で戻し、再起動しても既定位置になる', { annotation: FRESH_LAUNCH }, async () => {
+    const listHeight = async (page: Page): Promise<number> =>
+      (await page.getByTestId('sidebar-panel-list').boundingBox())!.height;
+    const first = await launchApp();
+    let initial = 0;
+    let initialSmall = 0;
+    try {
+      await resizeWindow(first.page, 1280, 800);
+      initialSmall = await listHeight(first.page);
+      await resizeWindow(first.page, 1600, 1000);
+      const splitter = first.page.getByTestId('sidebar-splitter');
+      initial = await listHeight(first.page);
+      const box = (await splitter.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await first.page.mouse.move(x, y);
+      await first.page.mouse.down();
+      await first.page.mouse.move(x, y - 60, { steps: 4 });
+      await first.page.mouse.up();
+      await expect.poll(() => listHeight(first.page)).toBeLessThan(initial - 40);
+      await resizeWindow(first.page, 1280, 800);
+      await splitter.dblclick();
+      await expect.poll(async () => Math.abs((await listHeight(first.page)) - initialSmall)).toBeLessThanOrEqual(1);
+      await resizeWindow(first.page, 1600, 1000);
+      await expect.poll(async () => Math.abs((await listHeight(first.page)) - initial)).toBeLessThanOrEqual(1);
+      await splitter.press('Home');
+      await expect.poll(() => listHeight(first.page)).toBeLessThan(initial - 10);
+      await splitter.press('Enter');
+      await expect.poll(async () => Math.abs((await listHeight(first.page)) - initial)).toBeLessThanOrEqual(1);
+    } finally {
+      await first.app.close();
+    }
+    const second = await launchApp({ keepSidebarSplit: true });
+    try {
+      await resizeWindow(second.page, 1600, 1000);
+      await expect.poll(async () => Math.abs((await listHeight(second.page)) - initial)).toBeLessThanOrEqual(1);
+      expect(await second.page.getByTestId('sidebar-panel-list').evaluate((el) => el.style.flex)).toBe('');
+      await resizeWindow(second.page, 1280, 800);
+      await expect.poll(async () => Math.abs((await listHeight(second.page)) - initialSmall)).toBeLessThanOrEqual(1);
+    } finally {
+      await second.app.close();
+    }
+  });
+
 });
 
 test.describe('増分 6 — 逃げ道 2（束の吹き出し）と錨表の規模', () => {

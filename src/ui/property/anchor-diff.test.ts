@@ -18,7 +18,7 @@ import {
   withKindLabel,
   withParentId,
   withReferenceName,
-  type Feature,
+  type Feature, type LeafFeature,
 } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -46,6 +46,11 @@ const v3 = asVertexId('v3');
 
 function pointNamed(name: string): Feature {
   return createPointFeature(child, createBasicAttributes(name, 0, 9999), color, v1);
+}
+
+/** {@link pointNamed} の面情報の形（上位領域を持てる）。 */
+function areaNamed(name: string): LeafFeature {
+  return createLeafFeature(child, createBasicAttributes(name, 0, 9999), color, createShape([createTerritoryRing(asRingId('r'), [v1, v2, v3])]));
 }
 
 function siblingFeature(): Feature {
@@ -80,10 +85,10 @@ const nameOf = { before: nameOfIn, after: nameOfIn };
 describe('userChangesBetween — 利用者が書いた変化だけ（終了で歴史の錨を削除する前の確認）', () => {
   const kinds = (before: Feature, after: Feature, drawn = false) =>
     userChangesBetween(entryAt(0, [before]), entryAt(1000, [after]), child, nameOf, () => drawn).map((c) => c.kind);
-  const base = pointNamed('州');
+  const base = areaNamed('州');
   const manual = createColorInfo(false, '#111111', '#222222', '#333333');
   /** 直轄領の記録。`marks` は利用者が付けた印。 */
-  const directDomain = (name: string, fill: string, marks: { readonly name?: true; readonly color?: true } = {}): Feature =>
+  const directDomain = (name: string, fill: string, marks: { readonly name?: true; readonly color?: true } = {}): LeafFeature =>
     createLeafFeature(child, createBasicAttributes(name, 0, 9999), { ...manual, fillColor: fill }, createShape([
       createTerritoryRing(asRingId('r'), [v1, v2, v3]),
     ]), {
@@ -94,7 +99,7 @@ describe('userChangesBetween — 利用者が書いた変化だけ（終了で�
     });
 
   it('名前・種別ラベル・参照名・所属・作業メモの変化を言う', () => {
-    expect(kinds(base, pointNamed('新しい州'))).toEqual([ANCHOR_CHANGE.Name]);
+    expect(kinds(base, areaNamed('新しい州'))).toEqual([ANCHOR_CHANGE.Name]);
     expect(kinds(base, withKindLabel(base, '王国'))).toEqual([ANCHOR_CHANGE.KindLabel]);
     expect(kinds(base, withReferenceName(base, '参照'))).toEqual([ANCHOR_CHANGE.ReferenceName]);
     expect(kinds(base, withParentId(base, parent))).toEqual([ANCHOR_CHANGE.Parent]);
@@ -183,9 +188,9 @@ describe('changesBetween — その地物に何が起きたか', () => {
   });
 
   it('親が変わったことを、名前へ写して出す（内部 id を画面に出さない）', () => {
-    const before = entryAt(0, [pointNamed('南ケナ州'), parentFeature()]);
+    const before = entryAt(0, [areaNamed('南ケナ州'), parentFeature()]);
     const after = entryAt(1200, [
-      withParentId(pointNamed('南ケナ州'), parent),
+      withParentId(areaNamed('南ケナ州'), parent),
       parentFeature(),
     ]);
     const changes = changesBetween(before, after, child, nameOf);
@@ -286,9 +291,9 @@ describe('diffSentence — 行に添える日本語', () => {
   });
 
   it('複数の変化は 1 行に並べる', () => {
-    const before = entryAt(0, [pointNamed('A'), parentFeature()]);
+    const before = entryAt(0, [areaNamed('A'), parentFeature()]);
     const after = entryAt(1200, [
-      withParentId(withKindLabel(pointNamed('B'), '州'), parent),
+      withParentId(withKindLabel(areaNamed('B'), '州'), parent),
       parentFeature(),
     ]);
     const sentence = diffSentence(before, after, child, nameOf);
@@ -382,8 +387,8 @@ describe('changesBetween — 保存の対象を全部見る（B1）', () => {
 describe('changesBetween — 親の名前は前後で別の口から引く（B4）', () => {
   it('旧親の名前は前の錨から、新親の名前は後の錨から引く', () => {
     const oldParent = asFeatureId('oldParent');
-    const before = entryAt(0, [withParentId(pointNamed('州'), oldParent)]);
-    const after = entryAt(1200, [withParentId(pointNamed('州'), parent)]);
+    const before = entryAt(0, [withParentId(areaNamed('州'), oldParent)]);
+    const after = entryAt(1200, [withParentId(areaNamed('州'), parent)]);
     const changes = changesBetween(before, after, child, {
       before: (id) => (id === oldParent ? '古い親' : '（前の錨には居ない）'),
       after: (id) => (id === parent ? '新しい親' : '（後の錨には居ない）'),

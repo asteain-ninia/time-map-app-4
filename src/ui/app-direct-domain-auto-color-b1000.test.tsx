@@ -38,7 +38,7 @@ const RED = '#e15759';
 const GREEN = '#59a14f';
 const BLUE = '#4e79a7';
 const PURPLE = '#b07aa1';
-const paint = (f: Feature, fill: string, name: string): Feature => ({
+const paint = <F extends Feature>(f: F, fill: string, name: string): F => ({
   ...withName(f, name),
   color: createColorInfo(true, fill, deriveSelectedColor(fill), '#708090'),
 });

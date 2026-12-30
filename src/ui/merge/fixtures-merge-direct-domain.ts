@@ -8,7 +8,7 @@
 import { withName } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { aggregate, fid, leafTile } from '../../domain/deletion/fixtures';
-import { withLeafShape, withParentId, type Feature, type LeafFeature } from '../../domain/feature';
+import { withLeafShape, withParentId, type Feature, type LeafFeature, type AreaFeature } from '../../domain/feature';
 import { asRingId, asVertexId, type VertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../../domain/ring';
@@ -175,7 +175,7 @@ export function directDomainWorld(seed: number): DirectDomainWorld | undefined {
         write(country, from, end, { ...land, feature: named(land.feature, name) });
         return;
       }
-      const under = (feature: Feature): Feature => withParentId(feature, fid(country));
+      const under = <F extends AreaFeature>(feature: F): F => withParentId(feature, fid(country));
       for (const tile of states) {
         const state = drawn(`${country}s${String(tile)}`, [tile], prefix);
         write(`${country}s${String(tile)}`, from, end, { ...state, feature: under(state.feature) });

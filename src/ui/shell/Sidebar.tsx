@@ -89,8 +89,8 @@ export interface SidebarProps {
   readonly focusStore?: SidebarFocusStore;
   /** 前に境界を動かして決めた上段の高さ（px）。動かしていなければ null。 */
   readonly listHeight?: number | null;
-  /** 境界を動かし終えたとき（ドラッグの終わり・キー 1 回ごと）に、上段の高さを受け取る。 */
-  readonly onListHeightChange?: (height: number) => void;
+  /** 境界を動かし終えたときに上段の高さを受け取る。既定の割合へ戻すときは null。 */
+  readonly onListHeightChange?: (height: number | null) => void;
   /** 最初に印が付いている区画。既定は「選んだ地物」。 */
   readonly initialSection?: SidebarSection;
 }
@@ -240,8 +240,21 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     measured.total - propertiesMinHeight(measured.total) - SIDEBAR_SPLITTER_HEIGHT,
   );
 
+  /** 固定した高さを外し、窓の高さに応じる既定の割合へ戻す（B1059）。 */
+  const resetSplitter = useCallback((): void => {
+    dragRef.current = null;
+    setTopHeight(null);
+    if (topHeight !== null) onListHeightChange?.(null);
+  }, [topHeight, onListHeightChange]);
+
   const onSplitterKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>): void => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        resetSplitter();
+        return;
+      }
       const total = sectionsRef.current?.getBoundingClientRect().height ?? 0;
       let next: number | null = null;
       if (e.key === 'ArrowUp') next = currentTopHeight() - SPLITTER_KEY_STEP;
@@ -258,7 +271,7 @@ export function Sidebar(props: SidebarProps): JSX.Element {
       setTopHeight(height);
       onListHeightChange?.(height);
     },
-    [clampTop, currentTopHeight, onListHeightChange],
+    [clampTop, currentTopHeight, onListHeightChange, resetSplitter],
   );
 
   const content: Record<SidebarSection, ReactNode> = {
@@ -285,6 +298,8 @@ export function Sidebar(props: SidebarProps): JSX.Element {
           role="separator"
           aria-orientation="horizontal"
           aria-label={APP_STRINGS.sidebarSplitterAriaLabel}
+          aria-keyshortcuts="Enter"
+          title={APP_STRINGS.sidebarSplitterResetHint}
           data-testid="sidebar-splitter"
           tabIndex={0}
           aria-valuenow={Math.round(measured.top)}
@@ -294,6 +309,7 @@ export function Sidebar(props: SidebarProps): JSX.Element {
           onPointerMove={onSplitterPointerMove}
           onPointerUp={onSplitterPointerUp}
           onPointerCancel={onSplitterPointerUp}
+          onDoubleClick={resetSplitter}
           onKeyDown={onSplitterKeyDown}
         />
         <ContiguousSection

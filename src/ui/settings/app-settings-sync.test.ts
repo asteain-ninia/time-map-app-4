@@ -137,6 +137,26 @@ describe('読み終わる前の変更が、触っていない鍵を既定で上�
   });
 });
 
+it('B1059: 境界の既定への復帰はアプリ設定だけに書き、失敗時は元の位置に戻す', async () => {
+  for (const failWrite of [false, true]) {
+    const store = makeStore();
+    const initial = { ...DEFAULT_APP_PREFS, sidebarListHeight: 320, renderFps: 30 };
+    const mem = memoryPort(initial, { failWrite });
+    const stop = startAppSettingsSync(store, mem.port, () => {});
+    mem.releaseRead();
+    await flush();
+    const domain = store.getState().domain;
+    store.getState().updateAppSetting('sidebarListHeight', null);
+    await flush();
+    expect(mem.writes).toEqual([{ sidebarListHeight: null }]);
+    expect(mem.disk()).toEqual({ ...initial, sidebarListHeight: failWrite ? 320 : null });
+    expect(store.getState().appSettings.sidebarListHeight).toBe(failWrite ? 320 : null);
+    expect(store.getState().domain).toBe(domain);
+    expect(store.getState().projectDirty).toBe(false);
+    stop();
+  }
+});
+
 describe('利用者が変えたら書く（1-3）', () => {
   it('変えた値を書き、プロジェクトは未保存にならない', async () => {
     const store = makeStore();

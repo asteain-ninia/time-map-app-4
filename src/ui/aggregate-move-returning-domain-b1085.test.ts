@@ -2,6 +2,7 @@
 // 実際の所属変更・地物移動の提案とバインディング、通知、取り消し・やり直し・保存を通す。
 import { describe, expect, it } from 'vitest';
 
+import { createBasicAttributes } from '../domain/attributes';
 import { parentCreate, parentNone } from '../domain/affiliation/decision';
 import { featuresWithDestination } from '../domain/affiliation/candidates';
 import { gainingParentId } from '../domain/affiliation/preview';
@@ -10,12 +11,15 @@ import { resolveAt } from '../domain/anchor-series';
 import { PROCESS_STATUS, REJECTION_KIND, createEditProposal, type ProcessResult } from '../domain/consistency';
 import { createCoordinate } from '../domain/coordinate';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
-import { applyEditProposal, reportVertexCarryForward } from '../domain/editing/apply-proposal';
+import { applyEditProposal, editStayOf, reportVertexCarryForward } from '../domain/editing/apply-proposal';
 import { beginDrag, EDIT_TOOL, updateDrag } from '../domain/editing/drag-session';
 import { ringSelfIntersects } from '../domain/geometry/predicates';
-import { isDirectDomainLeaf, referencedVertexIds } from '../domain/feature';
+import { isAreaFeature, isDirectDomainLeaf, referencedVertexIds } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
-import { asRingId, asVertexId, type VertexId } from '../domain/ids';
+import { asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
+import { createOpenKnifeLine } from '../domain/knife/knife-line';
+import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
+import { executeSplit } from '../domain/knife/split-geometry';
 import { projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { defaultDirectDomainName } from '../domain/promotion/direct-domain';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
@@ -25,7 +29,7 @@ import { createVertex, getVertex } from '../domain/vertex';
 import { checkVertexCoordinateInvariant } from '../domain/vertex-coordinate-invariant';
 import { buildTmap } from '../shell/io/tmap';
 import { loadTmapBytes } from '../shell/io/load';
-import { createLiveAffiliationBinding, createLiveShapeEditBinding } from './consistency-binding';
+import { createLiveAffiliationBinding, createLiveKnifeBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { F, Y, aggOf, calendar, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
 import { existingFeaturesAt, featuresAt, verticesAt } from './live-lookup';
@@ -34,6 +38,7 @@ import { buildEditSnapshot } from './map/edit-session-snapshot';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { createReparentBootstrap } from './tool-bootstraps';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { splitOnScreen } from '../test-support/screen-proposals';
 import { editRejectionMessage } from './ring-hierarchy-gate';
 import { RING_BREAK_PHRASE_TEXT } from './strings';
 import { formatTimePoint } from './timeline/time-display';
@@ -115,6 +120,11 @@ function material(m: Material): DomainRoot {
 function at(r: DomainRoot, id: string, t: TimePoint) {
   return existingFeaturesAt(r, t).find((f) => f.id === F(id));
 }
+function parentAt(r: DomainRoot, id: string, t: TimePoint) {
+  const f = at(r, id, t);
+  if (f === undefined || !isAreaFeature(f)) throw new Error('面情報がない');
+  return f.parentId;
+}
 function corners(r: DomainRoot, id: string, t: TimePoint): readonly (readonly [number, number])[] {
   const f = at(r, id, t);
   if (f?.kind !== 'leaf') throw new Error(`${id} が面情報として存在しない`);
@@ -166,10 +176,10 @@ function reparent(root: DomainRoot, targets: readonly string[]): DomainRoot {
   }).startProcess(toAffiliationEditProposal(result.proposal, Y(1750))));
 }
 
-function prepareMove(root: DomainRoot, t: TimePoint, fresh: boolean, delta = { lon: 1, lat: 2 }) {
+function prepareMove(root: DomainRoot, t: TimePoint, fresh: boolean, delta = { lon: 1, lat: 2 }, fixed = 0) {
   const target = featuresAt(root, t).find((f) => f.attributes.name === NEW_COUNTRY)!;
   const move = aggregateMoveAt(root, t, target.id)!;
-  expect(move.plan.fixedVertexIds).toHaveLength(0);
+  expect(move.plan.fixedVertexIds).toHaveLength(fixed);
   const store = verticesAt(root, t);
   let next = 0;
   const renames = new Map<VertexId, VertexId>();
@@ -231,7 +241,7 @@ describe('B1085: 国ごと動かした解散中の直轄領の記録を、戻る
     const before = reparent(start, moved);
     const countryId = featuresAt(before, Y(1750)).find((f) => f.attributes.name === NEW_COUNTRY)!.id;
     for (const id of moved) {
-      expect(at(before, id, Y(1750))?.parentId).toBe(countryId);
+      expect(parentAt(before, id, Y(1750))).toBe(countryId);
       expect(isDirectDomainLeaf(at(before, id, Y(1750))!)).toBe(false);
     }
 
@@ -252,7 +262,7 @@ describe('B1085: 国ごと動かした解散中の直轄領の記録を、戻る
         expect(corners(r, id, t), `${id} ${JSON.stringify(t)}`).toEqual(shifted(before, id, t, distance));
         if (stopped) {
           const original = id === 'D' ? 'P' : 'Q';
-          expect(at(r, id, t)?.parentId).toBe(F(original));
+          expect(parentAt(r, id, t)).toBe(F(original));
           expect(isDirectDomainLeaf(at(r, id, t)!)).toBe(true);
           expect(entryAt(r, id, t), `${id} 戻った後の錨`).toEqual(entryAt(before, id, t));
         }
@@ -263,7 +273,7 @@ describe('B1085: 国ごと動かした解散中の直轄領の記録を、戻る
     expect(second.report).toEqual(expectedReport);
     if (m.withY) {
       expect(at(r, 'Y', Y(1950))?.attributes.name).toBe('Y 新しい名');
-      expect(at(r, 'Y', Y(3000))?.parentId).toBe(countryId);
+      expect(parentAt(r, 'Y', Y(3000))).toBe(countryId);
     }
     for (const id of ['H', ...(m.q === undefined ? [] : ['G'])]) {
       expect(r.histories.find((h) => h.featureId === F(id))).toEqual(before.histories.find((h) => h.featureId === F(id)));
@@ -414,4 +424,170 @@ it('B1085 の直しは単体の面の移動には及ばない: 共有角は隣�
   expect(corners(after, 'Y', time)).toEqual([[13, 3], [13, 9], [23, 3], [23, 9]]);
   expect(corners(after, 'D', Y(1899))).toEqual(corners(before, 'D', Y(1899)));
   expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
+});
+
+// 戻った後に初めて引用する、動かす国の角の番号も戻る時点で止める。
+function laterSharedMaterial(kind: 'split' | 'return' | 'later'): DomainRoot {
+  const d = box('D', 4, 0, 8, 4, 'P', true);
+  const h = box('H', -40, -12, 7, 6, 'P');
+  const y = kind === 'split'
+    ? { feature: leafOf('Y', ['D1', 'Y1', 'Y2', 'D2']), vertices: verts([['D1', 12, 0], ['Y1', 22, 0], ['Y2', 22, 4], ['D2', 12, 4]]) }
+    : box('Y', 16, 0, 8, 4);
+  const laterD = { ...d.feature, shape: leafOf('D', ['D0', 'Y0', 'Y3', 'D3']).shape };
+  return project([
+    country('P', 1700, Y(1900)),
+    hist('H', [{ year: 1000, features: [h.feature], vertices: h.vertices }]),
+    hist('D', [
+      { year: 1000, features: [d.feature], vertices: d.vertices },
+      ...(kind === 'split' ? [] : [{
+        year: kind === 'return' ? 1900 : 2100,
+        features: [laterD], vertices: verts([['D0', 4, 0], ['Y0', 16, 0], ['Y3', 16, 4], ['D3', 4, 4]]),
+      }]),
+    ]),
+    hist('Y', [{ year: 1000, features: [y.feature], vertices: y.vertices }]),
+  ]);
+}
+
+function splitSource(root: DomainRoot): { state: DomainRoot; piece: string } {
+  const t = Y(1750);
+  const target = at(root, 'D', t);
+  if (target?.kind !== 'leaf') throw new Error('分割元がない');
+  const store = verticesAt(root, t);
+  const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(8, -1), createCoordinate(8, 5)]));
+  if (result === undefined) throw new Error('分割できない');
+  const left = result.pieces.findIndex((p) => p.area.flat(2).some((v) => v.lon < 8));
+  expect(left).toBeGreaterThanOrEqual(0);
+  let next = 0;
+  const ids = {
+    nextFeatureId: () => asFeatureId('A'),
+    nextVertexId: () => asVertexId(`split-v-${++next}`),
+    nextRingId: () => asRingId(`split-r-${++next}`),
+  };
+  const proposal = splitOnScreen(root, t, {
+    target, store: store.byId, result,
+    choice: createInheritanceChoiceAt(left),
+    nonInherited: { attributes: createBasicAttributes('分割片', 0, 1), color: target.color },
+    ids,
+  });
+  const state = checkCommitted(root, createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toSplitEditProposal(proposal, t)));
+  expect(corners(state, 'A', t)).toEqual([[8, 0], [8, 4], [12, 0], [12, 4]]);
+  expect(corners(state, 'D', t)).toEqual([[4, 0], [4, 4], [8, 0], [8, 4]]);
+  return { state, piece: 'A' };
+}
+
+describe('B1085: 戻った年の番号と、それより新しい錨が持つ共有角を保つ', () => {
+  it.each([false, true])('実分割した片と隣を国へ移す（新番号=%s）', (fresh) => {
+    const initial = laterSharedMaterial('split');
+    expect(issues(initial)).toEqual([]);
+    const divided = splitSource(initial);
+    const before = reparent(divided.state, ['D', divided.piece, 'Y']);
+    const { state } = moveCountry(before, Y(1750), fresh);
+    for (const t of [Y(1900), Y(2000)]) {
+      expect(entryAt(state, 'D', t)).toEqual(entryAt(before, 'D', t));
+      expect(corners(state, 'D', t)).toEqual(corners(before, 'D', t));
+      expect(corners(state, 'Y', t)).toEqual([[12, 0], [12, 4], [23, 2], [23, 6]]);
+    }
+    checkZip(state);
+  });
+
+  it.each([false, true])('戻る年から初めて隣の番号を引用する（新番号=%s）', (fresh) => {
+    const initial = laterSharedMaterial('return');
+    expect(issues(initial)).toEqual([]);
+    const before = reparent(initial, ['D', 'Y']);
+    const { state } = moveCountry(before, Y(1750), fresh);
+    for (const t of [Y(1900), Y(2000)]) {
+      expect(entryAt(state, 'D', t)).toEqual(entryAt(before, 'D', t));
+      expect(corners(state, 'D', t)).toEqual(corners(before, 'D', t));
+      expect(corners(state, 'Y', t)).toEqual([[16, 0], [16, 4], [25, 2], [25, 6]]);
+    }
+    checkZip(state);
+  });
+
+  it('分割元を移動の対象に含めず、戻る年の番号で見分けられる片だけを動かす', () => {
+    const divided = splitSource(laterSharedMaterial('split'));
+    const before = reparent(divided.state, [divided.piece, 'Y']);
+    const { binding, proposal } = prepareMove(before, Y(1750), true, { lon: 1, lat: 2 }, 2);
+    const state = checkCommitted(before, binding.startProcess(proposal));
+    expect(corners(state, divided.piece, Y(1750))).toEqual([[8, 0], [8, 4], [13, 2], [13, 6]]);
+    expect(entryAt(state, 'D', Y(1900))).toEqual(entryAt(before, 'D', Y(1900)));
+    expect(corners(state, 'Y', Y(1900))).toEqual([[12, 0], [12, 4], [23, 2], [23, 6]]);
+    checkZip(state);
+  });
+
+  it('戻る年より新しい錨で初めて共有する角を、保存後に再び動かしても保つ', () => {
+    const initial = laterSharedMaterial('later');
+    expect(issues(initial)).toEqual([]);
+    const before = reparent(initial, ['D', 'Y']);
+    const first = moveCountry(before, Y(1750), true).state;
+    const state = moveCountry(checkZip(first), Y(1800), true).state;
+    for (const t of [Y(1900), Y(2000), Y(2100), Y(2200)]) {
+      expect(entryAt(state, 'D', t)).toEqual(entryAt(before, 'D', t));
+      expect(corners(state, 'D', t)).toEqual(corners(before, 'D', t));
+      expect(corners(state, 'Y', t)).toEqual([[16, 0], [16, 4], [26, 4], [26, 8]]);
+    }
+    checkZip(state);
+  });
+});
+
+it('B1085: 戻る錨の頂点番号から、間の移動による付け替えを逆にたどる', () => {
+  const initial = laterSharedMaterial('return');
+  const t = Y(1800);
+  const y = at(initial, 'Y', t);
+  if (y?.kind !== 'leaf') throw new Error('隣の面情報がない');
+  const oldId = asVertexId('Y0');
+  const newId = asVertexId('Y0-renamed');
+  const proposal = createEditProposal(y.id, t, {
+    feature: y, vertices: [createVertex(newId, createCoordinate(16.5, 0))],
+    movedVertexRenames: new Map([[oldId, newId]]),
+  });
+  let n=0;
+  const renamed = checkCommitted(initial, createLiveShapeEditBinding({
+    getRoot: () => initial,
+    nextVertexId: () => asVertexId(`pre-move-${++n}`),
+    nextRingId: () => asRingId(`pre-ring-${++n}`),
+  }, UI_COMMAND_LABEL.FeatureMove).startProcess(proposal));
+  const dd = at(renamed, 'D', Y(1900));
+  if (dd?.kind !== 'leaf') throw new Error('直轄領がない');
+  expect(referencedVertexIds(dd)).toContain(newId);
+  const before = reparent(renamed, ['D', 'Y']);
+  const { proposal: move, binding } = prepareMove(before, Y(1750), true);
+  const stay = editStayOf(before, move, calendar);
+  expect(stay?.stopsByVertex?.get(oldId)).toEqual(Y(1900));
+  expect(stay?.stopsByVertex?.get(asVertexId('Y3'))).toEqual(Y(1900));
+  expect(stay?.stopsByVertex?.get(asVertexId('Y1'))).toBeUndefined();
+  const state = checkCommitted(before, binding.startProcess(move));
+  expect(entryAt(state, 'D', Y(1900))).toEqual(entryAt(before, 'D', Y(1900)));
+  checkZip(state);
+});
+
+it('B1085: 片の止まりが直轄領自身の戻る年より早い角は、その早い年で止める', () => {
+  const d = box('D', 4, 0, 8, 4, 'P', true);
+  const h = box('H', -40, -12, 7, 6, 'P');
+  const g = box('G', -40, 20, 7, 6, 'Q');
+  const e = leafOf('E', ['D1', 'E1', 'E2', 'D2'], { parent: 'Q', directDomain: true });
+  const ev = verts([['D1', 12, 0], ['E1', 20, 0], ['E2', 20, 4], ['D2', 12, 4]]);
+  const evf = { ...e, attributes: { ...e.attributes, name: defaultDirectDomainName('Qの名') } };
+  const w = leafOf('W', ['w0', 'D0', 'D3', 'w3']);
+  const y = box('Y', 26, 10, 6, 4);
+  const initial = project([
+    country('P', 1700, Y(2100)), country('Q', 1700, Y(1900)),
+    hist('H', [{ year: 1000, features: [h.feature], vertices: h.vertices }]),
+    hist('G', [{ year: 1000, features: [g.feature], vertices: g.vertices }]),
+    hist('D', [{ year: 1000, end: 1800, features: [d.feature], vertices: d.vertices }, { year: 2100, features: [d.feature], vertices: d.vertices }]),
+    hist('E', [{ year: 1000, end: 1700, features: [evf], vertices: ev }, { year: 1900, features: [evf], vertices: ev }]),
+    hist('W', [{ year: 1900, features: [w], vertices: verts([['w0', -4, 0], ['D0', 4, 0], ['D3', 4, 4], ['w3', -4, 4]]) }]),
+    hist('Y', [{ year: 1000, features: [y.feature], vertices: y.vertices }]),
+  ]);
+  expect(issues(initial)).toEqual([]);
+  const before = reparent(initial, ['D', 'Y']);
+  const { proposal, binding } = prepareMove(before, Y(1750), true);
+  expect(editStayOf(before, proposal, calendar)?.stopsByVertex?.get(asVertexId('D0'))).toEqual(Y(1900));
+  const state = checkCommitted(before, binding.startProcess(proposal));
+  for (const t of [Y(1900), Y(2099)]) {
+    expect(entryAt(state, 'W', t)).toEqual(entryAt(before, 'W', t));
+    expect(entryAt(state, 'E', t)).toEqual(entryAt(before, 'E', t));
+  }
+  expect(entryAt(state, 'D', Y(2100))).toEqual(entryAt(before, 'D', Y(2100)));
+  expect(corners(state, 'Y', Y(2100))).toEqual(shifted(before, 'Y', Y(2100), 1));
+  checkZip(state);
 });
