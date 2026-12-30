@@ -10,10 +10,9 @@ import { parentExisting } from '../../domain/affiliation/decision';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import { buildEmptyProject } from '../file-ops/save-context';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
-import { presentPreviewTrial } from './preview-decision';
 import { affiliationRecordPresentation } from './record-preview';
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
-import { useReparentTool } from './useReparentTool';
+import { isPausedTrial, useReparentTool } from './useReparentTool';
 import { REPARENT_STRINGS } from './strings';
 
 const calendar=getCalendar('gregorian');
@@ -56,8 +55,8 @@ describe('B485: 確定の試しから作る名前入力前の置き場の予告'
       plan={result.current.plan} initialChoice={REPARENT_CHOICE.Create} initialParentId={null}
       eligibility={()=>null} message={null} committing={false}
       recordPreview={(decision,options)=>{
-        return presentPreviewTrial(result.current.previewTrialWith(decision,options),
-          trial=>affiliationRecordPresentation(world,trial,calendar));
+        const trial=result.current.previewTrialWith(decision,options);
+        return trial===null ? null : affiliationRecordPresentation(world,trial,calendar);
       }}
       onConfirm={()=>{throw new Error('まだ確定しない');}} onCancel={()=>{}}
     />);
@@ -105,8 +104,10 @@ describe('B663: 重なりの解決で止まる確定の予告',()=>{
       features={featuresAt(world,at)} recordedFeatures={recordedFeaturesAt(world,at)}
       plan={result.current.plan} initialChoice={REPARENT_CHOICE.Existing} initialParentId={fid('p')}
       eligibility={()=>null} message={null} committing={false}
-      recordPreview={(decision,options)=>presentPreviewTrial(result.current.previewTrialWith(decision,options),
-        trial=>affiliationRecordPresentation(world,trial,calendar))}
+      recordPreview={(decision,options)=>{
+        const trial=result.current.previewTrialWith(decision,options);
+        return trial===null ? null : affiliationRecordPresentation(world,trial,calendar);
+      }}
       onConfirm={()=>{throw new Error('まだ確定しない');}} onCancel={()=>{}}
     />);
     const preview=screen.getByTestId('reparent-preview');
@@ -146,7 +147,7 @@ describe('同じ粒度・年月日の別 TimePoint で所属変更の試しを�
     expect(h.startProcess).toHaveBeenCalledTimes(1);
     expect(h.onCommitted).toHaveBeenCalledTimes(1);
     expect(h.onCommitted.mock.calls[0]?.[0]).toBe(trial && 'result' in trial ? trial.result : undefined);
-    if (trial !== null && 'result' in trial) {
+    if (trial !== null && !isPausedTrial(trial)) {
       expect(featuresAt(trial.result.state, timePointYear(1200)).find(f => f.id === fid('lone'))?.parentId).toBe(fid('agg'));
     }
   });

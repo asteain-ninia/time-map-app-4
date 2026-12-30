@@ -893,6 +893,45 @@ function* leftoverProof(adjust: Land, kept: readonly Land[]): Generator<void, Le
 }
 
 /**
+ * 面 `adjustId` が、`conflicts` のどの選び方でも、年 `time` に土地を残すと言えるか。言えなければ偽。
+ *
+ * 相手の形が途中の年で変わるときも偽にする。より古い年に削られた形が、相手の頂点に付いて動くか、
+ * そのまま残るので、この年の形どうしの引き算とは違う土地になるためである。
+ */
+export function surelyKeepsLand(
+  state: DomainRoot,
+  adjustId: FeatureId,
+  conflicts: readonly Conflict[],
+  time: TimePoint,
+): boolean {
+  const faceAt = (id: FeatureId, at: TimePoint): { readonly face: LeafFeature; readonly store: VertexStore } | undefined => {
+    const face = existingFeatureByIdAt(state, at, id);
+    return face?.kind === 'leaf' ? { face, store: verticesOfAt(state, at, [face]) } : undefined;
+  };
+  const kept: Land[] = [];
+  for (const { a, b, time: period, slices } of conflicts) {
+    if ((a.featureId !== adjustId && b.featureId !== adjustId) || !holdsAt(period, time)) continue;
+    const partner = a.featureId === adjustId ? b.featureId : a.featureId;
+    const now = faceAt(partner, time);
+    const land = now && landOfShape(now.face.shape, now.store);
+    if (now === undefined || land === undefined) return false;
+    for (const slice of slices ?? []) {
+      if (compareTime(slice, time, calendar) >= 0) continue;
+      const older = faceAt(partner, slice);
+      if (older === undefined || !sameRecordedShape(older.face, older.store, now.face, now.store)) return false;
+    }
+    kept.push(land);
+  }
+  if (kept.length === 0) return true;
+  const own = faceAt(adjustId, time);
+  const area = own && landOfShape(own.face.shape, own.store);
+  if (area === undefined) return false;
+  if (keepsOpenDisc(area, kept)) return true;
+  const proof = finishProcessSteps(leftoverProof(area, kept));
+  return proof?.surelyLeft(area, proof.keptDeg2.reduce((sum, deg2) => sum + deg2, 0)) === true;
+}
+
+/**
  * 年 `time` に、同じ回の行（`together`）の残す側を合わせると、削る面が全部覆われるか。
  *
  * 確定の削りと同じ引き算（{@link subtractKept}）を、始める面を替えて、記録へ書かずに続ける。
