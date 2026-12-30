@@ -2,9 +2,9 @@
 //
 //   npx vite-node manual/tools/osm-cli.ts -- <取り寄せた XML> <関係の id> <書き出す JSON>
 //
-// XML は `https://api.openstreetmap.org/api/0.6/relation/<id>/full` を取り寄せた物（置き場は追跡しない）。
-// 書き出す JSON は見本のフォルダに置いて追跡する（OSM は日々直されるので、取り込んだ版を固定する）。
-// 見本 11 では `manual/samples/11-vatican/boundary.json`。利用条件と表示の義務は `manual/元データ.md`。
+// XML は `https://api.openstreetmap.org/api/0.6/relation/<id>/full` から取り寄せる（追跡しない）。
+// OSM は日々変わるので、JSON は見本のフォルダに置いて追跡し、版を固定する。利用条件と表示の義務は
+// `manual/元データ.md`。
 
 import { readFileSync, writeFileSync } from 'node:fs';
 

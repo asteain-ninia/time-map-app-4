@@ -1,11 +1,11 @@
-// マニュアルのページで動くスクリプト。どのページも <head> で読む（defer にしない。下のフォントを
-// 描画の前に当てるため。後から当てると、端末のフォントを選んだ人にも、ページを移るたびに asteain が一瞬出る）。
-// スクリプトが動かなくても、ページは asteain で読め、動画とリンクはそのまま使える（リンクはここで足さない）。
+// マニュアルのページで動くスクリプト。<head> で defer を付けずに読む。描画の前にフォントを
+// 当てないと、端末のフォントを選んだ人にも、ページを移るたびに asteain が一瞬出る。
+//
+// 動かなくても、ページは読め、動画とリンクも使える（リンクはここで足さない）。
 'use strict';
 
-// ---- フォントの切り替え（ヘッダの「asteain」と「端末のフォント」） ----
-// 選んだ物は html の data-font に当て（style.css が見る）、localStorage に残してページを移っても引き継ぐ。
-// 作りは asteain式統一フォントの表紙の表示の切り替え（theme.js）に合わせた。
+// フォントの切り替え（［asteain］と［端末のフォント］）。選んだものを html の data-font に入れ
+// （style.css が見る）、localStorage に残して次のページへ引き継ぐ。
 (() => {
   const storageKey = 'gimoza-manual-font';
   const root = document.documentElement;
@@ -60,8 +60,7 @@
   });
 })();
 
-// ---- 見本のページと操作の章の、操作の手順の時刻 ----
-// 押すと、動画をその時刻へ移して再生する。
+// 手順の時刻を押すと、動画をその時刻へ移して再生する。
 document.addEventListener('click', (event) => {
   const button = event.target instanceof Element ? event.target.closest('button.seek') : null;
   if (button === null) return;

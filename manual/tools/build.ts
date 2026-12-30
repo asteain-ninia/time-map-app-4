@@ -1,26 +1,21 @@
-// 見本の定義と元データから、アプリのプロジェクト（DomainProject）を組み立てる。純粋（ファイルを読まない）。
+// 見本の定義と元データから、アプリのプロジェクト（DomainProject）を組み立てる。ファイルは読まない。
 //
-// 組み立てはアプリ自身の関数で行う。保存形式の写しを手で書かない（保存形式は互換を保証していない）。
-// - 面の形: 集合演算（`geometry` の union）、落ちた一直線上の点の挿し直し（`restoreDroppedPoints`）、長い辺の刻み
-//   （`subdivideLongEdges`）、形から面を組む関数（`buildDirectDomainShape`。輪の入れ子と頂点の使い回しを持つ）。
-// - 隣り合う面の境: 先に組んだ面の頂点を `buildDirectDomainShape` に渡し、座標の鍵（`vertexCoordKey`）が同じ点は
-//   同じ頂点 id を引かせる（共有頂点）。座標が同じでも id が違うと、アプリは隣の境として扱わない。
-// - 歴史の錨: 地物ごとに自分の歴史を持たせる（B58 の揃った形。錨には持ち主の地物だけが載る）。末端・点・線・
-//   集約地物のどれも錨 1 つ。下位領域は、下位領域の側の所属（`parentId`）だけで決まる。
-// - 色: 面は自動配色の計画（`computeColorPlan`）でパレットの色にする（パレットに無い色だと、後の年で何かを
-//   消したときに塗り直されて錨が増える。現状.md の B178）。自動配色は同じ上位領域の下の隣だけを塗り分けるので、
-//   定義の `colorIndex` でパレットの何番目かを名指しできる（係争地の両側を塗り分けるため）。集約地物は決まった
-//   灰色で、同じく `colorIndex` で名指しできる（深さ 0 の地図で国を塗り分けるため）。線情報と点情報は
-//   全部決まった色（`LINE_POINT_FILL_COLOR` と `LINE_POINT_SELECTED_COLOR`。下絵のどの色からも浮く色）で、
-//   定義では名指ししない。
-// - プロジェクトの土台: 新規作成と同じ `buildEmptyProject`。下絵はベースマップの差し替えと同じ参照
-//   （`assets/basemap.img`）にする。プリセットの参照のままだと出界図が映る。
-// - 測地の値: 見本は地球の地図なので、赤道長と扁平率を名指しして書く（`EARTH_EQUATOR_LENGTH_KM`・
-//   `EARTH_FLATTENING`。新規作成の既定を継がない）。置き場は画面の設定と同じ 1 か所（保存ファイルの
-//   `ui.project`）。
+// 保存形式の互換は保証していないので、形を手で書かず、アプリの関数で組み立てる。
 //
-// 断る形（例外を投げる）: 自分と交わる輪・長さ 0 の辺（アプリの読み込みの検査は見ない。B323）、1 本の輪が同じ
-// 頂点を 2 回引く形、集合演算が断った形。隣との境の食い違い（T 字の継ぎ目など）は topology.ts が見る。
+// - 面の形: 集合演算の後、消えた一直線上の点を戻し（`restoreDroppedPoints`）、長い辺を分け
+//   （`subdivideLongEdges`）、`buildDirectDomainShape` で面にする。
+// - 隣との境: 先に作った面の頂点を渡し、座標が同じ点は同じ頂点の id にする。id が違うと、
+//   アプリは境を共有しているとみなさない。
+// - 歴史の錨: 地物ごとに 1 つ持たせる。下位領域は `parentId` だけで決まる。
+// - 色: 面は自動配色（`computeColorPlan`）のパレットの色にする。パレットに無い色だと、後の年に塗り
+//   直されて歴史の錨が増える。上位領域の違う隣を塗り分けたいときは、定義の `colorIndex` で選ぶ。
+//   集約地物は灰色が既定で、同じく選べる。線情報と点情報は決まった色にする。
+// - 土台: 新規作成と同じ `buildEmptyProject`。下絵は `assets/basemap.img` を参照する。プリセットの
+//   参照のままだと出界図が出る。
+// - 赤道長と扁平率: 地球の値を書く。
+//
+// 自分と交わる輪、長さ 0 の辺、同じ頂点を 2 回通る輪、集合演算の失敗は、例外にする。
+// 隣との境の食い違いは topology.ts が調べる。
 
 import { createAnchor, createAnchorSnapshot } from '../../src/domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../src/domain/anchor-series';
@@ -71,36 +66,45 @@ import { parentIdOf, type SampleDefinition, type SampleFeature, type SamplePart 
 import { linesOf, pointOf, polygonsOf, selectFeatures, type GeoJsonCollection, type LonLatPolygon, type LonLatRing } from './geojson';
 
 /**
- * 全周する輪（南極大陸のように、1 本の輪が経度 -180 と +180 の両方に頂点を持つ形）で、+180 の頂点を
- * 西へずらす幅（度）。ずらさないと、畳んだ座標で -180 の頂点と同じ点になり、1 本の輪が同じ頂点を 2
- * 回たどる。地図の上で 1 m ほどの隙間になる。
+ * 全周する輪（経度 -180 と +180 の両方に頂点を持つ。南極大陸など）で、+180 の頂点を西へずらす
+ * 幅（度）。ずらさないと -180 の頂点と同じ点になり、1 本の輪が同じ頂点を 2 回通る。隙間は地図の
+ * 上で 1 m ほど。
  */
 export const FULL_WRAP_NUDGE_DEG = 1e-5;
-/** 全周する輪で、極からこの度の内にある頂点を極に置く（Natural Earth の 50m は南極点を南緯 89.998926 度と書く）。 */
+/**
+ * 全周する輪で、極からこの角度（度）の内にある頂点を極に置く。Natural Earth の 50m は、
+ * 南極点を南緯 89.998926 度と書いている。
+ */
 export const POLE_REACH_DEG = 0.01;
 
 /**
- * 見本の測地定数（地球）。アプリは面積・長さをこの値の楕円体の上で測る（扁平率 0 なので球）。見本の
- * 定義やシナリオに書いた面積・長さは、この値で計算された数値。
+ * 見本の赤道長（地球）。見本の定義やシナリオに書いた面積と長さは、この値で計算したもの。扁平率は
+ * 0（球）。
  */
 export const EARTH_EQUATOR_LENGTH_KM = 40075;
 export const EARTH_FLATTENING = 0;
 
-/** 面の線の色（追加の道具の既定と同じ。`src/ui/add/AddPropertyForm.tsx`）。 */
+/** 面の線の色。追加のツールの既定（`src/ui/add/AddPropertyForm.tsx`）と同じ。 */
 const BORDER_COLOR = '#0d47a1';
-/** 面の色。塗りの不透明度は画面で追加・分割した面と同じにする（録画の途中で作った面だけ見え方が変わらないように）。 */
+/**
+ * 面の色。塗りの不透明度は、画面で追加・分割した面と同じにする。違うと、録画の途中で作った面だけ
+ * 見え方が変わる。
+ */
 const areaColor = (fill: string, selected = deriveSelectedColor(fill)): ColorInfo =>
   withFillOpacity(createColorInfo(true, fill, selected, BORDER_COLOR), DEFAULT_NEW_FEATURE_FILL_OPACITY);
-/** 集約地物の既定の色（所属変更で新しい上位領域を作るときの既定と同じ。`src/domain/affiliation/proposal.ts`）。 */
+/**
+ * 集約地物の既定の色。所属変更で新しい上位領域を作るとき
+ * （`src/domain/affiliation/proposal.ts`）と同じ。
+ */
 const AGGREGATE_COLOR: ColorInfo = createColorInfo(true, '#cccccc', '#ffaa00', '#666666');
 
 /**
- * 線情報と点情報の色（マゼンタ）。アプリは線と点を、塗りの色（選択中は選択中の色）1 色で描き、文字も同じ色で
- * 描く。下絵（`manual/basemap/style.json` の海と第一〜第五分高面）のどの色からも見分けやすい色にする。面の
- * パレットの色は使わない（1 色目の #4e79a7 は海の #556fb5 とほとんど同じで、線と点が消える）。選択中の色
- * （シアン。描画の予備の選択色と同じ）は、アプリの規則（`deriveSelectedColor`）で算出せずに直接決める。
- * 算出すると #ff5cff になり、非選択時と見分けにくい（CIEDE2000 で 6.4）。下絵の 6 色との差と、非選択時と
- * 選択中の差（いずれも CIEDE2000 で 25 以上）は line-point-color.test.ts が確認する。
+ * 線情報と点情報の色（マゼンタ）。塗りの色 1 色で、文字も同じ色で描かれる。
+ * 下絵（`manual/basemap/style.json`）のどの色とも見分けやすい色にする。パレットの 1 色目
+ * #4e79a7 は海の #556fb5 に近く、線と点が消える。
+ *
+ * 選択中の色（シアン）は直接決める。`deriveSelectedColor` で求めると #ff5cff になり、
+ * 選んでいないときと見分けにくい。色の差は line-point-color.test.ts が確かめる。
  */
 export const LINE_POINT_FILL_COLOR = '#ff00ff';
 export const LINE_POINT_SELECTED_COLOR = '#00e5ff';
@@ -132,7 +136,7 @@ function polygonLons(p: LonLatPolygon): number[] {
   return p.flatMap((r) => r.map((c) => c[0]));
 }
 
-/** 連続する同じ点を取り除く（目盛りに揃えると隣り合う 2 点が重なることがある）。輪を閉じる辺も確認する。 */
+/** 続く同じ点を除く。目盛りにそろえると、隣り合う 2 点が重なることがある。輪を閉じる辺も調べる。 */
 function dropRepeats(mp: GeoMultiPolygon): GeoMultiPolygon {
   return mp.map((poly) =>
     poly.map((ring) => {
@@ -149,13 +153,13 @@ function dropRepeats(mp: GeoMultiPolygon): GeoMultiPolygon {
 }
 
 /**
- * 面の元を、連続の枠の多角形の集まりにする。±180 度で切れた面（同じ地物の中に、経度 +180 に触れる多角形と
- * -180 に触れる多角形がある）は、-180 側を +360 ずらして和を取り、継ぎ直す。
+ * 面の元を、経度の続いた多角形の集まりにする。±180 度で切れた面は、-180 側を +360 ずらして和を
+ * 取り、つなぐ。
  */
 function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collections: Collections, log: BuildLog): GeoMultiPolygon {
   const label = `${feature.id}（${feature.name}）`;
-  // 1 つの元が地物を 2 つ以上選んだとき（where の値の配列）は、地物ごとに和を取る（隣り合う州の境や、州の穴に
-  // 入った州を消すため）。omit は元が選んだ多角形の全部に適用する。
+  // 1 つの元が地物を 2 つ以上選んだとき（where の値の配列）は、和を取って間の境を消す。omit は、
+  // 選んだ多角形の全部に当てる。
   const fromParts: LonLatPolygon[][] = (feature.parts ?? []).flatMap((part) => {
     const perFeature = selectFeatures(collectionOf(collections, part), part).map((f) => polygonsOf(f, label));
     const kept = new Set(omitPolygons(perFeature.flat(), part, label));
@@ -184,8 +188,8 @@ function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collect
       }
       acc = r.result;
     }
-    // 集合演算は一直線上の途中の点を消す。消えた点を隣も使っていると T 字の継ぎ目になるので、元の点を挿入し
-    // 直す。
+    // 集合演算は、一直線上の途中の点を消す。隣がその点を使っていると、頂点が辺の途中に乗る
+    // 形になるので戻す。
     const keep = pieces.flatMap((p) => p.flatMap((poly) => poly.flatMap((ring) => ring)));
     mp = restoreDroppedPoints(acc, keep);
     if (stitch) log.stitched.push(feature.id);
@@ -220,7 +224,7 @@ function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collect
   return mp;
 }
 
-/** 元の `omit` に書いた点を内側に含む多角形を除く。どの多角形にも入らない点があればエラーにする（書き誤り）。 */
+/** `omit` の点を内側に含む多角形を除く。どの多角形にも入らない点は書き誤りなので、例外にする。 */
 function omitPolygons(polygons: LonLatPolygon[], part: SamplePart, label: string): LonLatPolygon[] {
   if (part.omit === undefined) return polygons;
   const geo = (p: LonLatPolygon): GeoPolygon => p.map((r) => r.map(toCoord));
@@ -241,9 +245,9 @@ function collectionOf(collections: Collections, part: SamplePart): GeoJsonCollec
 }
 
 /**
- * 線の部品を端どうしでつなぎ、1 本の線にする。端の座標がちょうど一致する所だけをつなぐ（許容値は設けない）。
- * 1 本の線にならない形（離れた部品が残る・3 つ以上の部品が 1 点で交わる・輪になる）はエラーにする。線は、
- * 部品の並びで先に出る端から始まる。
+ * 線の部品を端どうしでつなぎ、1 本の線にする。つなぐのは、端の座標がちょうど同じ所だけ。
+ * 離れた部品が残る・3 つ以上が 1 点で交わる・輪になるときは、例外にする。線は、部品の並びで先に
+ * 出る端から始まる。
  */
 export function chainLineParts(parts: readonly LonLatRing[], label: string): (readonly [number, number])[] {
   const key = (c: readonly [number, number]): string => `${c[0]},${c[1]}`;
@@ -283,7 +287,10 @@ export function chainLineParts(parts: readonly LonLatRing[], label: string): (re
   return out;
 }
 
-/** 線の経路を刻み、目盛りに揃える。辺は `stepDeg` 以下、かつ経度差 180 度未満にする。 */
+/**
+ * 線の経路を分け、目盛りにそろえる。辺は `stepDeg` 以下で、経度の差が
+ * 180 度未満になるようにする。
+ */
 function linePath(feature: Extract<SampleFeature, { kind: 'line' }>, collections: Collections): WorldCoordinate[] {
   const label = `${feature.id}（${feature.name}）`;
   const step = Math.min(feature.stepDeg ?? Number.POSITIVE_INFINITY, LONG_EDGE_FILL_STEP_DEG);
@@ -316,9 +323,8 @@ function linePath(feature: Extract<SampleFeature, { kind: 'line' }>, collections
 }
 
 /**
- * 集約地物の始まりに、下位領域が 1 つ以上あることを確かめる（定義の書き間違いを見つける）。より新しい年に
- * 下位領域がなくなる区間はエラーにしない。アプリは、その区間の集約地物を存在しないものとして扱う（要件定義書
- * FR-35）。
+ * 集約地物の始まりに、下位領域が 1 つ以上あることを確かめる。より新しい年に下位領域が
+ * 無くなるのは、存在しない年と読まれるだけなので、例外にしない。
  */
 function assertAggregateStartsWithChild(def: SampleDefinition, f: SampleFeature, calendar: Calendar): void {
   if (def.features.some((c) => parentIdOf(c) === f.id && isWithin(f.from, c.from, c.to ?? null, calendar))) return;
@@ -368,7 +374,8 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
           }
         }
         const coordinateById = new Map(shape.vertices.map((v) => [v.id, v.coordinate] as const));
-        // 地図の端と極まで下ろした輪（元データの南極大陸）は、画面の［一周の輪郭に変換］と同じ関数で海岸線だけにする。
+        // 地図の端と極まで下ろした輪（元データの南極大陸）は、画面の［一周の輪郭に変換］と同じ
+        // 関数で、海岸線だけにする。
         const leafShape = convertedToCircling(shape.shape, (v) => coordinateById.get(v)) ?? shape.shape;
         const cited = new Set(leafShape.rings.flatMap((r) => r.vertexIds));
         vertices = shape.vertices.filter((v) => cited.has(v.id));

@@ -1,16 +1,15 @@
-// 組み立てたサイトを Node の http で `/time-map-app-4/` の下に配り、全部のページの全部のリンク・動画・
-// ダウンロードと、スタイルシートの `url()`（フォントなど）が 200 で返るかを確かめる（`file://` では
-// 確かめない。GitHub Pages と同じ置き方で見る）。
+// 組み立てたサイトを `/time-map-app-4/` の下に配り、全部のリンク・動画・ダウンロードと、
+// スタイルシートの `url()` が 200 で返るかを確かめる。GitHub Pages と同じ置き方で調べるので、
+// `file://` は使わない。
 //
-// GitHub Pages より厳しめに見る:
-//   - パスの大文字と小文字を区別する（Windows のファイルは区別しないので、名前を 1 つずつ突き合わせる）
-//   - `/time-map-app-4/` の外は 404
-//   - `http:`・`https:`・`//`・`/` で始まるリンクは、それだけで失敗（外へのリンクと根からのリンクを置かない）。
-//     通すのは、組み立てが「このページのこの URL」と名指しした物（見本のページの出典）だけ。外の行き先は
-//     取りに行かない（書き方だけを見る）
-//   - フォルダを指すリンクも失敗（`index.html` まで書く）
-//   - `#名前` の行き先がページに無ければ失敗
-//   - どのページからも辿れないファイルがあれば失敗（置いただけで使っていないもの）
+// 次は失敗にする。
+//
+// - 大文字と小文字の違い。Windows は区別しないので、名前を 1 つずつ比べる。
+// - `/time-map-app-4/` の外と、`/` で始まるリンク。
+// - 外へのリンク。見本のページの出典の URL だけは通す（取りには行かない）。
+// - フォルダを指すリンク（`index.html` まで書く）。
+// - ページに無い `#名前`。
+// - どのページからもたどれないファイル。
 
 import { createReadStream, readdirSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -34,7 +33,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.gimoza': 'application/octet-stream',
 };
 
-/** `rel`（`/` 区切り）を、大文字と小文字まで一致するファイルとして探す。無ければ null。 */
+/** `rel`（`/` 区切り）を、大文字と小文字まで同じファイルとして探す。無ければ null。 */
 export function resolveExact(root: string, rel: string): string | null {
   const segments = rel.split('/');
   let dir = root;
@@ -57,7 +56,6 @@ export function resolveExact(root: string, rel: string): string | null {
 }
 
 export interface RunningServer {
-  /** `http://127.0.0.1:<port>` */
   readonly origin: string;
   close(): Promise<void>;
 }
@@ -85,8 +83,8 @@ export function startServer(root: string, basePath: string = BASE_PATH): Promise
     }
     const size = statSync(file).size;
     const type = CONTENT_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
-    // Range リクエストに対応する（GitHub Pages も対応している）。対応しないと、Chromium は動画の
-    // 途中へ移動できない（`seekable` が空になり、手順の時刻を押しても 0 秒に戻る）。
+    // Range の要求に答える。答えないと、Chromium は動画の途中へ移れず、手順の時刻を押しても
+    // 0 秒に戻る。
     const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
     if (range !== null && (range[1] !== '' || range[2] !== '')) {
       const start = range[1] === '' ? Math.max(0, size - Number(range[2])) : Number(range[1]);
@@ -128,7 +126,7 @@ function decodeAttr(v: string): string {
   return v.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 }
 
-/** ページの中のリンク（`href`・`src`・`poster`）。スクリプトの中身は見ない。 */
+/** ページの中のリンク（`href`・`src`・`poster`）。スクリプトの中は調べない。 */
 export function extractRefs(html: string): Ref[] {
   const body = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (m) => m.replace(/>[\s\S]*<\//, '></'));
   const out: Ref[] = [];
@@ -201,9 +199,9 @@ function isDocument(rel: string): boolean {
 }
 
 /**
- * `index.html` から辿れるページとスタイルシートをすべて開き、リンクと `url()` をすべて確認する。`root` は公開
- * フォルダ（辿れないファイルを見つけるのに使う）。`allowedExternal` は許可する外部リンク（ページ → URL。
- * `buildSite` の `externalLinks`）で、そのページの `href` がその URL と同じときだけ通す。
+ * `index.html` からたどれるページとスタイルシートを全部開き、リンクと `url()` を調べる。
+ * `root` は配るフォルダで、たどれないファイルを見つけるのに使う。`allowedExternal` は、
+ * ページごとの、通してよい外の URL（`buildSite` の `externalLinks`）。
  */
 export async function checkLinks(
   root: string,
@@ -239,7 +237,7 @@ export async function checkLinks(
       problems.push({ page, ref: page, problem: `ページが ${code} で返った` });
       continue;
     }
-    // スタイルシートの `url()` は、ページではなくスタイルシートの置き場から辿る（下の `new URL` の基準）
+    // スタイルシートの `url()` は、スタイルシートの場所からたどる。
     const refs = page.endsWith('.css') ? extractCssUrls(text) : extractRefs(text);
     for (const ref of refs) {
       if (ref.attr === 'href' && allowedExternal.get(page)?.includes(ref.value) === true) {
