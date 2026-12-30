@@ -1,23 +1,19 @@
-// U36 右クリックの項目の名前と、出したまま無効にする理由の文（FR-115）。
-//
-// 文言の表（開発ガイド §5.99）。`items.ts` の `MENU_ITEM_LABEL` / `DISABLE_REASON_MESSAGE` が
-// ここを引く。`messages.ts` は `items.ts` を読み込んでいるので、そこへ足すと import が輪に
-// なる ―― だからこの表は何も読み込まない。
-//
-// 画面側の `ui/discovery/strings.ts` にも同じ文が書いてある所がある（中核は画面側を読み込め
-// ない）。両者の一字一句の一致は `ui/discovery/strings.test.ts` が見ている。
+// 右クリックメニューの項目の名前と、無効にする理由の文。`items.ts` が引く。`messages.ts` は
+// `items.ts` を読み込むので、そこへ置くと読み込みが輪になる。この表は何も読み込まない。
 
 export const CONTEXT_MENU_ITEM_MESSAGES = {
-  // 素性欄のボタン（「この地物をすべての年から削除」）と **同じことを言う**（用語の統一）。
+  // プロパティパネルの削除のボタンと同じことを言う。
   delete: 'すべての年から削除',
   deleteVertex: '頂点を削除',
   editProperties: 'プロパティ編集',
   createAnchorHere: 'この年に歴史の錨を作成',
-  /** 年の途中の時点（「1200年7月1日」）を見ているとき。同じ年のほかの歴史の錨と取り違えない言い方にする。 */
+  /**
+   * 年の途中の時点（「1200年7月1日」）を見ているとき。同じ年のほかの歴史の錨と取り違えない
+   * 言い方にする。
+   */
   createAnchorOn: (at: string): string => `${at}に歴史の錨を作成`,
   unshare: '共有解除',
   split: '分割',
-  // 用語集 §H.1 の第一表記は「所属を変える」（「所属変更」は説明文の中の名詞としてだけ使う）。
   changeAffiliation: '所属を変更',
   merge: '結合',
   hideFeature: 'この地物を非表示',

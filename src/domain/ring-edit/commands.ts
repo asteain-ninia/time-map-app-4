@@ -1,29 +1,8 @@
-// U25 — pure ring-edit commands: add hole / add enclave and delete (hole /
-// territory) on ONE leaf face's shape (FR-22 / FR-23 / FR-24 / FR-25). Each produces the RESULTING complete-state leaf the
-// confirm path assembles into an edit proposal; none drives U13 (that is
-// ./confirm) and none mutates shared state (教訓 5.17 / 5.22).
+// 末端地物の輪の追加と削除。結果の地物を返すだけで、確定は `confirm.ts` が行う。地物も歴史の錨も
+// 増やさない（新しい地物を作るのは穴あけ）。
 //
-// LAYER: pure `domain` logic over the U06 leaf / ring / vertex model. The hard
-// logic is DELEGATED, never re-implemented (単一の真実源 §4 / spec §やらないこと):
-//   - ring↔hole alternation + geometric包含/非交差/非重複 validation → U07
-//     {@link validateRingHierarchy} (same fn, same return, for real-time AND
-//     pre-commit — 教訓 5.26);
-//   - deletion-time交互構造再編 (子リング付け替え) → U07
-//     {@link deleteRingAndReorganize};
-//   - first-click hole/enclave自動判定 → ./auto-mode (which delegates to U06
-//     {@link pointInPolygon}).
-//
-// 教訓 5.25 (仕様が限定した対象範囲を実装で広げない): add-hole and add-enclave only
-// MUTATE THE TARGET FACE'S RING SET. They never create a new feature, a new
-// history anchor, or a new geometry piece (FR-23 受け入れ基準 2). 穴あけによる新地物
-// 生成 (FR-45) is a different unit's job and is NOT done here.
-//
-// 対概念へ判断を反映 (教訓 2.10 / 省略の禁止 §1.2): hole↔enclave add and hole↔
-// territory delete are mirror pairs; both members of each pair are implemented and
-// tested explicitly — neither is left "同様" and skipped.
-//
-// 穴・飛び地の頂点の移動・辺への追加・削除はここに無い。外周の頂点と同じ編集のドラッグと削除の経路を通り、
-// 確定の前に `ui/ring-hierarchy-gate.ts` が同じ {@link validateCandidate} で止める（FR-25 / FR-87 / FR-88）。
+// 穴と飛び地の頂点の移動・追加・削除はここに無い。外周の頂点と同じ編集の経路を通り、確定の前に
+// `ui/ring-hierarchy-gate.ts` が同じ {@link validateCandidate}で確かめる。
 
 import { vertexOfPlacement } from '../add/proposal';
 import type { WorldCoordinate } from '../coordinate';
@@ -69,53 +48,32 @@ import {
 } from './auto-mode';
 import { EITHER_SIDE, MIN_RING_VERTICES, type RingPlacement, type RingVertexShare } from './draft';
 
-// ---------------------------------------------------------------------------
-// Shared injected ID minting (pure / deterministic; 教訓 5.20 / 5.37)
-// ---------------------------------------------------------------------------
-
-/**
- * ID services the add commands need. Injected so commands stay pure and
- * deterministic under test, and so a redo restores the FIRST-minted ids rather
- * than re-numbering (教訓 5.20: the caller seeds these from the original ids on
- * redo). The host backs these with U03's `nextRawId` + branded constructors.
- */
+/** 新しい頂点と輪の id を作る関数。やり直しで同じ id に戻せるよう、外から渡す。 */
 export interface RingIdPorts {
   readonly nextRingId: () => RingId;
   readonly nextVertexId: () => VertexId;
 }
 
-// ---------------------------------------------------------------------------
-// The command RESULT (complete after-state of the target face)
-// ---------------------------------------------------------------------------
-
 export const RING_COMMAND_STATUS = {
-  /** The command produced a valid after-state. */
   Ok: 'ok',
-  /** The command was rejected (validation failed / not enough vertices / no target). */
   Rejected: 'rejected',
 } as const;
 
 export const RING_REJECT = {
   /** 極に触れる輪を読めない理由（面の追加と同じ）。 */
   ...POLE_CORNER_PROBLEM,
-  /** Fewer than 3 vertices were supplied for a new ring (FR-22). */
+  /** 輪の点が 3 つに満たない。 */
   TooFewVertices: 'too-few-vertices',
-  /** The first click could not be located inside any territory (no parent for a hole). */
+  /** 1 点目がどの領土の中にも無く、穴の親が決まらない。 */
   NoEnclosingTerritory: 'no-enclosing-territory',
-  /** The resulting ring hierarchy violates U07's invariants (FR-24 / FR-25). */
+  /** 輪の入れ子の制約に反する。 */
   HierarchyInvalid: 'hierarchy-invalid',
-  /** The referenced ring / vertex / edge was not found in the target face. */
+  /** 対象の輪が見つからない。 */
   TargetNotFound: 'target-not-found',
   /**
-   * 描いたリングに「1 辺で経度 180 度以上を渡る辺」がある (N-51 / 技術方針 §6.8)。
-   *
-   * 保存形式は「隣り合う頂点は最短方向で繋がっている」と仮定して経度を連続量へ戻すので、
-   * 1 辺で 180 度以上を渡る形は保存して読み直すと必ず別の形になる。これは不具合ではなく
-   * 保存形式の恒久的な表現限界なので、**書く側で止める以外に手が無い**。追加の道具では
-   * 同じ形を断っているので、ここで素通りさせると「追加では作れない形が穴 / 飛び地では
-   * 作れる」という食い違いになる (増分 3 の手直し A5 / 教訓 5.29 単一真実源)。
-   *
-   * 下書きの点は打つたびに短いほうへ置かれる (`placedShortWay`) ので、残るのはちょうど 180 度の辺だけである。
+   * 描いた輪に、経度で 180 度以上を渡る辺がある（技術方針 §6.8）。保存して読み直すと別の
+   * 形になる。点は短いほうへ置かれる（`placedShortWay`）ので、残るのはちょうど 180 度の
+   * 辺だけである。
    */
   LongEdge: 'long-edge',
   /** 世界を一周する輪郭を確定できない理由（面の追加と同じ）。 */
@@ -125,25 +83,22 @@ export const RING_REJECT = {
 export type RingRejectKind = (typeof RING_REJECT)[keyof typeof RING_REJECT];
 
 /**
- * The outcome of a ring command: the new leaf + the new/changed vertex bodies the
- * confirm path must persist, OR a structured rejection (reason both
- * machine-enumerable AND mappable to a Japanese通知 — FR-115 / 教訓 5.26). The
- * rejection carries the validation result when geometry/alternation failed so the
- * UI can highlight the offending rings (同じ戻り値を共有 — 教訓 5.26).
+ * 輪の操作の結果。成功なら変更後の地物と頂点、断るなら理由を持つ。制約に反したときは、
+ * 画面が該当の輪を示せるよう、検証の結果も持つ。
  */
 export type RingCommandResult =
   | {
       readonly status: typeof RING_COMMAND_STATUS.Ok;
       readonly feature: LeafFeature;
-      /** Vertex bodies created or moved by this command (id → new body). */
+      /** この操作で作った頂点。 */
       readonly vertices: readonly Vertex[];
       /**
-       * 追加した輪が参照する、既存の頂点（配置時に吸着した頂点。ID もデータ本体も吸着先のまま）。{@link vertices}
-       * には入らない。確定時には、このデータ本体を対象の地物の記録にだけ追加し、ほかの地物の記録は書き換えない
+       * 追加した輪が使う、既存の頂点（置いたときに吸着した頂点）。{@link vertices} には
+       * 入らない。確定すると、対象の地物の記録にだけ追加し、ほかの地物の記録は書き換えない
        * （`FeatureSnapshot.reusedVertices`）。
        */
       readonly reusedVertices: readonly Vertex[];
-      /** 左右の端まで描いた輪を、一周の輪郭に書き直したか（B665）。 */
+      /** 左右の端まで描いた輪を、一周の輪郭に書き直したか。 */
       readonly endsJoined: boolean;
     }
   | {
@@ -161,24 +116,14 @@ function reject(reason: RingRejectKind, validation?: RingValidationResult): Ring
     : { status: RING_COMMAND_STATUS.Rejected, reason, validation };
 }
 
-// ---------------------------------------------------------------------------
-// The shared validation gate (real-time AND pre-commit — 教訓 5.26)
-// ---------------------------------------------------------------------------
-
-/**
- * Validate a candidate shape against U07's COMBINED alternation + geometry checks,
- * the SINGLE function both real-time候補表示 and pre-commit拒否 share so the UI can
- * never let a shortcut / direct call / undo confirm a shape the live overlay would
- * have rejected (FR-25 / 教訓 5.26). Exposed so the UI can call it each interaction
- * with the exact return the commands gate on.
- */
+/** 形が輪の入れ子の制約を満たすかを確かめる。描いている途中の知らせと、確定の前の拒否の両方が使う */
 export function validateCandidate(shape: Shape, store: VertexStore): RingValidationResult {
   return validateRingHierarchy(shape, store);
 }
 
 /**
- * Apply the candidate shape to the leaf only if it passes U07 validation. 世界の全部の国に一周の穴を足した形は、その線を
- * 外周にした書き方に直してから確かめる（技術方針 §6.27）。
+ * 制約を満たすときだけ、形を地物に入れる。世界の全部の国に一周の穴を足した形は、
+ * その線を外周にした書き方に直してから確かめる（技術方針 §6.27）。
  */
 function commitIfValid(
   feature: LeafFeature,
@@ -194,20 +139,9 @@ function commitIfValid(
   return ok(withLeafShape(feature, shape), added, endsJoined);
 }
 
-// ---------------------------------------------------------------------------
-// Add — hole (FR-22 穴作成モード)
-// ---------------------------------------------------------------------------
-
 /**
- * Find the DEEPEST territory ring whose solid contains `point` — the territory the
- * new hole should be punched into. Picks the one with the most parent-links
- * (deepest), so a click in an enclave that sits inside a hole punches the hole into
- * the enclave, not the outer territory. Returns undefined when no territory
- * contains the point (a hole has no parent → reject).
- *
- * `isPointInSolidFill` proves solidity; here we just need containment-by-territory,
- * so each territory is tested as the single-territory subshape of itself and its
- * direct holes.
+ * `point` を土地に含む、いちばん深い領土の輪。新しい穴の親になる。穴の中の飛び地で押したときに、
+ * 外側の領土ではなく飛び地に穴をあけるため。無ければ undefined。
  */
 function enclosingTerritoryFor(
   shape: Shape,
@@ -220,8 +154,8 @@ function enclosingTerritoryFor(
 }
 
 /**
- * Of the rings of `kind` that `contains` accepts, the one with the most parent-links
- * (the deepest); the first such in ring order on a tie. Undefined when none.
+ * `contains` が真になる `kind` の輪のうち、いちばん深いもの。同じ深さなら先のもの。無ければ
+ * undefined。
  */
 function deepestRingContaining(shape: Shape, kind: Ring['kind'], contains: (ring: Ring) => boolean): Ring | undefined {
   let best: Ring | undefined;
@@ -237,24 +171,14 @@ function deepestRingContaining(shape: Shape, kind: Ring['kind'], contains: (ring
   return best;
 }
 
-/**
- * Whether `point` lies strictly inside `ring`'s own boundary, ignoring any ring
- * nested in it. Reuses {@link isPointInSolidFill} over a single-ring probe shape —
- * the SAME predicate + coordinate pipeline (unwrap / quantize) every other
- * containment answer in this unit comes from, so no second inside/outside rule is
- * introduced (単一の真実源 §4).
- */
+/** `point` が輪 `ring` の内側にあるか。中に入れ子になった輪は考えない。 */
 function ringContainsPoint(ring: Ring, store: VertexStore, point: WorldCoordinate): boolean {
   return isPointInSolidFill(createShape([toTopLevel(ring)]), store, point);
 }
 
 /**
- * The DEEPEST HOLE ring whose void contains `point`, or undefined when the point is
- * in no hole of this face. This is the parent an ENCLAVE drawn inside a hole must
- * take: FR-24's invariant is 領土→穴→領土→…, so a territory ring sitting in a hole is
- * that hole's CHILD, never a second top-level territory (as a top-level ring it would
- * overlap the outer territory and be rejected as enclaves-overlap). Deepest wins so a
- * hole punched into an enclave claims a point over the outer territory's hole.
+ * `point` を含む、いちばん深い穴の輪。無ければ undefined。穴の中に描いた飛び地は、
+ * この穴の子にする。最上位に置くと、外側の領土と重なって断られる。
  */
 function enclosingHoleFor(
   shape: Shape,
@@ -264,17 +188,17 @@ function enclosingHoleFor(
   return deepestRingContaining(shape, RING_KIND.Hole, (ring) => ringContainsPoint(ring, store, point));
 }
 
-/** A copy of `ring` re-rooted as top-level, for single-territory containment probes. */
+/** 輪だけを最上位の領土とみなした写し。内外の判定に使う。 */
 function toTopLevel(ring: Ring): TerritoryRing {
   return createTerritoryRing(ring.id, ring.vertexIds, undefined, ring.circlingSide);
 }
 
-/** The direct hole children of `ringId` (each already parented onto it), for a subshape probe. */
+/** 輪の直下の穴。 */
 function directHolesOf(shape: Shape, ringId: RingId): readonly Ring[] {
   return childrenOf(shape, ringId).filter((r) => r.kind === RING_KIND.Hole);
 }
 
-/** Parent-link depth of a ring (top-level = 0). Used to pick the deepest container. */
+/** 輪の深さ。最上位は 0。 */
 export function parentDepthOf(shape: Shape, ring: Ring): number {
   const byId = new Map<RingId, Ring>(shape.rings.map((r) => [r.id, r]));
   let depth = 0;
@@ -307,9 +231,8 @@ export function ringPlacementAt(shape: Shape, store: VertexStore, point: WorldCo
 }
 
 /**
- * 描いた輪そのものを確定できない理由。確定できるなら null。頂点を採番する前に拒否する（教訓 5.22 確定までの
- * 非破壊）。経度の差が 180 度以上の辺（N-51、技術方針 §6.8）は、世界を一周する輪郭では、読み込むときに途中の点が
- * 足されている。
+ * 描いた輪そのものを確定できない理由。確定できるなら null。世界を一周する輪郭の長い辺には、
+ * 読み込むときに途中の点が足されている。
  */
 function drawnRingProblem(
   vertices: readonly WorldCoordinate[],
@@ -321,16 +244,10 @@ function drawnRingProblem(
 }
 
 /**
- * Add a HOLE ring to the target leaf (FR-22 穴作成モード / FR-23). The hole's parent
- * is the deepest territory whose solid contains the FIRST drafted vertex; the role
- * + parent placement satisfies U07's alternation, which is then re-checked by the
- * shared validation gate (教訓 5.26). Mints one vertex per drafted coordinate via
- * the injected ports (redo restores the same ids — 教訓 5.20). Adds NO feature and
- * NO anchor (FR-23 受け入れ基準 2). Rejects with a structured reason on < 3 points,
- * no enclosing territory, or a hierarchy violation.
+ * 穴を足す。親は、1 点目を土地に含むいちばん深い領土。
  *
- * `shares` は `vertices` と同じ順で、その点が吸着した既存の頂点（{@link mintRingVertices}）。`circlingSide` は、世界を
- * 一周する穴の極の側（普通の穴なら渡さない）。
+ * `shares` は `vertices` と同じ順で、その点が吸着した既存の頂点（{@link mintRingVertices}）。
+ * `circlingSide` は、世界を一周する穴の極の側（普通の穴なら渡さない）。
  */
 export function addHole(
   feature: LeafFeature,
@@ -343,25 +260,9 @@ export function addHole(
   return addRing(feature, RING_ADD_MODE.Hole, vertices, store, ids, shares, circlingSide);
 }
 
-// ---------------------------------------------------------------------------
-// Add — enclave / 飛び地 (FR-22 飛び地作成モード) — the mirror of addHole
-// ---------------------------------------------------------------------------
-
 /**
- * Add an ENCLAVE (飛び地) ring to the target leaf (FR-22 飛び地作成モード / FR-23).
- * An enclave is a separate territory ring of the SAME face, placed by WHERE the
- * first drafted vertex fell — the mirror of {@link addHole}'s parent lookup:
- *   - clear of the face ⇒ a TOP-LEVEL territory (a detached 飛び地);
- *   - inside one of the face's HOLES ⇒ that hole's CHILD territory, which is what
- *     FR-24's 領土→穴→領土 alternation calls for (a top-level ring there would sit
- *     inside the outer territory and be rejected as enclaves-overlap, making the
- *     structure unconstructible).
- * The role + containment + non-overlap are re-checked by the shared validation gate
- * (FR-25 飛び地非重複 / 教訓 5.26). Mints one vertex per drafted coordinate. Adds NO
- * feature and NO anchor (FR-23). Implemented and tested in its own right (教訓 2.10 —
- * neither member of the対概念 is skipped).
- *
- * `shares` と `circlingSide` は {@link addHole} と同じ。
+ * 飛び地を足す。1 点目が面の外なら最上位の領土、穴の中ならその穴の子になる。`shares` と
+ * `circlingSide` は {@link addHole} と同じ。
  */
 export function addEnclave(
   feature: LeafFeature,
@@ -375,9 +276,9 @@ export function addEnclave(
 }
 
 /**
- * 描いた輪を、穴か飛び地（`mode`。1 点目で決まる）として追加する。{@link addHole} と {@link addEnclave} の
- * 本体であり、確定時と描画中の検証でもここを通る。親は 1 点目の場所で決める（{@link ringParentAt}）。左右の端まで
- * 描いた輪は一周の輪郭に書き直し、帯の形なら内側の輪も追加して、そこに収まる既存の輪を付け替える（B665）。
+ * 描いた輪を、穴か飛び地（`mode`。1 点目で決まる）として足す。確定のときも、描いている途中の
+ * 検証でもここを通る。左右の端まで描いた輪は一周の輪郭に書き直し、帯の形なら内側の輪も足して、
+ * そこに収まる既存の輪を付け替える。
  */
 export function addRing(
   feature: LeafFeature,
@@ -414,8 +315,8 @@ export function addRing(
 }
 
 /**
- * 足した輪と同じ親 `parent` を持つ輪のうち、書き直した形の内側の輪 `inner` に収まるものを、その子にする。帯の形の穴の向こう側に
- * もとからある穴は、中の飛び地の穴になる（領土→穴→領土の並び。FR-24）。
+ * 足した輪と同じ親 `parent` を持つ輪のうち、書き直した形の内側の輪 `inner` に収まるものを、
+ * その子にする。帯の形の穴の向こう側にもとからある穴は、中の飛び地の穴になる。
  */
 function withInnerParents(shape: Shape, parent: Ring | undefined, inner: readonly Ring[], store: VertexStore): readonly Ring[] {
   const outlineOf = (ring: Ring): WorldRing | undefined => {
@@ -443,9 +344,10 @@ interface PlacedPoint {
 }
 
 /**
- * 東の端と西の端が重なる輪を、一周の輪郭に書き直した形（B665、技術方針 §6.27）。重ならなければ null。一周の輪の中に
- * 入れる帯は、入れる先 `parent` と同じ極の側へ広がる並びにする。入れる先が普通の輪なら、一周の輪は収まらないので書き
- * 直さない。自己交差する輪と両方の極に触れる輪も、書き直さずに既存の検査へ渡す。
+ * 東の端と西の端が重なる輪を、一周の輪郭に書き直した形（技術方針 §6.27）。重ならなければ null。
+ * 一周の輪の中に入れる帯は、入れる先 `parent` と同じ極の側へ広がる並びにする。入れる先が普通の
+ * 輪なら一周の輪は収まらないので、書き直さない。自己交差する輪と両方の極に触れる輪も、
+ * 書き直さずに検査へ渡す。
  */
 function joinedDrawing(placed: readonly PlacedPoint[], parent: Ring | undefined): JoinedOutline<PlacedPoint> | null {
   if (parent !== undefined && parent.circlingSide === undefined) return null;
@@ -459,31 +361,15 @@ function joinedDrawing(placed: readonly PlacedPoint[], parent: Ring | undefined)
   return parent?.circlingSide === undefined ? joined : outlineToward(joined, parent.circlingSide);
 }
 
-// ---------------------------------------------------------------------------
-// Delete — hole ring / territory ring (FR-24) — explicit mirror commands
-// ---------------------------------------------------------------------------
-
 export const RING_DELETE_OUTCOME = {
-  /** The face survives with the ring removed + descendants re-organized. */
+  /** 輪が消え、地物は残る。 */
   FeatureSurvives: 'feature-survives',
-  /** The deletion left no territory ring → the whole leaf is deleted. */
+  /** 領土の輪が 1 つも残らないので、地物ごと消える。 */
   FeatureDeleted: 'feature-deleted',
-  /** The command was rejected. */
   Rejected: 'rejected',
 } as const;
 
-/**
- * Delete an entire HOLE ring from the target leaf, delegating the子リング付け替え +
- * 交互構造維持 to U07's {@link deleteRingAndReorganize} (FR-24). The whole delete +
- * reorganize is ONE pure transition whose return value alone captures the
- * after-state, so the confirm layer can make it ONE undo unit (FR-24 / 教訓 5.20).
- * Rejected when the leaf would be left with no territory ring? No — a hole removal
- * never removes the last territory, so a survives result always carries a leaf with
- * ≥1 territory; we still gate by U07 validation (教訓 5.26).
- *
- * 対概念 (教訓 2.10): this is the hole half of the delete pair; {@link deleteTerritoryRing}
- * is the territory half. Both are implemented + tested; neither is "同様" skipped.
- */
+/** 穴の輪を消し、中の輪を付け替える。 */
 export function deleteHoleRing(
   feature: LeafFeature,
   holeRingId: RingId,
@@ -492,17 +378,7 @@ export function deleteHoleRing(
   return deleteRingCommand(feature, holeRingId, store, RING_KIND.Hole);
 }
 
-/**
- * Delete an entire TERRITORY (enclave) ring from the target leaf, delegating the
- * 子リング付け替え (its holes removed, grand-child enclaves lifted) to U07's
- * {@link deleteRingAndReorganize} (FR-24). When the removed territory was the
- * leaf's LAST territory the face can hold no area → the whole leaf is deleted
- * (FeatureDeleted), exactly as a vertex-delete that empties the territories does.
- * One pure transition = one undo unit (FR-24).
- *
- * 対概念 (教訓 2.10): the territory half of the delete pair, mirror of
- * {@link deleteHoleRing}.
- */
+/** 領土の輪（飛び地）を消し、中の輪を付け替える。最後の領土だったときは、地物ごと消える。 */
 export function deleteTerritoryRing(
   feature: LeafFeature,
   territoryRingId: RingId,
@@ -517,9 +393,10 @@ export const outerCoastlines = (shape: Shape): readonly Ring[] =>
     r.kind === RING_KIND.Territory && r.parentRingId === undefined && r.circlingSide !== undefined && !isWholeWorldOutline(r));
 
 /**
- * 世界を一周する海岸線の外側の海を削除する（FR-24、技術方針 §6.27）。海に面した海岸線をすべて取り除き、外周を
- * 世界全体にする。海の中の飛び地は、穴を削除したときと同じく国の土地に含まれ、飛び地と領土の穴は、新しい外周の
- * 穴として残る。一周する穴が残れば、その線が外周になる。一周する海岸線が無い面では、削除する海が無いので拒否する。
+ * 世界を一周する海岸線の外側の海を消す（技術方針 §6.27）。海に面した海岸線をすべて取り除き、
+ * 外周を世界全体にする。海の中の飛び地は国の土地に含まれ、飛び地と領土の穴は、新しい外周の
+ * 穴として残る。一周する穴が残れば、その線が外周になる。一周する海岸線が無い面では、
+ * 消す海が無いので断る。
  */
 export function deleteOuterSea(feature: LeafFeature, store: VertexStore, nextRingId: () => RingId): RingDeleteOutcome {
   const { shape } = feature;
@@ -549,8 +426,7 @@ export type RingDeleteOutcome =
       readonly validation?: RingValidationResult;
     };
 
-/** Shared body of the two delete commands: assert the ring exists with the
- * expected kind, run U07 reorganization, then decide survive / delete-feature. */
+/** 2 つの削除の本体。輪の種類を確かめて消し、地物が残るかを決める。 */
 function deleteRingCommand(
   feature: LeafFeature,
   ringId: RingId,
@@ -566,15 +442,12 @@ function deleteRingCommand(
 
   const hasTerritory = shape.rings.some((r) => r.kind === RING_KIND.Territory);
   if (!hasTerritory) {
-    // No territory left → the leaf cannot define an area; delete the whole face
-    // (mirrors edit-ops' leaf-with-no-territory deletion — 教訓 5.18 explicit value).
     return { kind: RING_DELETE_OUTCOME.FeatureDeleted };
   }
 
   return survivingOutcome(feature, shape, store);
 }
 
-/** 輪を削除した後の形が正しければ、その形の面。正しくなければ断る。 */
 function survivingOutcome(feature: LeafFeature, shape: Shape, store: VertexStore): RingDeleteOutcome {
   const validation = validateCandidate(shape, store);
   if (!validation.valid) {
@@ -582,10 +455,6 @@ function survivingOutcome(feature: LeafFeature, shape: Shape, store: VertexStore
   }
   return { kind: RING_DELETE_OUTCOME.FeatureSurvives, feature: withLeafShape(feature, shape) };
 }
-
-// ---------------------------------------------------------------------------
-// helpers
-// ---------------------------------------------------------------------------
 
 /** 足した輪が引く頂点。 */
 interface AddedVertices {
@@ -601,12 +470,12 @@ interface MintedRing extends AddedVertices {
 }
 
 /**
- * その点が吸着した既存の頂点が、いまの頂点表（`store`）でも同じ点にあれば、その頂点といまの体を返す。配置した後に
- * 記録が変わって吸着先の頂点が存在しなくなった・動いたときは、共有しない（その点は配置した座標の新しい頂点になる。
- * 地物の追加が保存のときに確かめるのと同じ。`ui/add/useAddTool.ts` の `withLiveShares`）。
+ * その点が吸着した既存の頂点が、いまの頂点の表（`store`）でも同じ点にあれば、その頂点を返す。
+ * 置いた後に吸着先が消えたり動いたりしたときは共有せず、置いた座標に新しい頂点を作る（地物の
+ * 追加の `withLiveShares` と同じ）。
  *
- * 「動いていないか」は継ぎ目をまたいで同じ点と読み（教訓 5.107）、輪が引く体はいまの記録の表記のままにする
- * （同じ id の体の表記を、同じ年の記録の間で割らない）。
+ * 日付変更線をまたいで同じ点なら、動いていないとみなす。座標はいまの記録の書き方のままにして、
+ * 同じ id の頂点の座標を記録の間で食い違わせない。
  */
 function liveShare(share: RingVertexShare | null, store: VertexStore): RingVertexShare | null {
   if (share === null) return null;
@@ -617,8 +486,8 @@ function liveShare(share: RingVertexShare | null, store: VertexStore): RingVerte
 }
 
 /**
- * 配置した座標ごとに、輪が参照する頂点を決める（規則は地物の追加と同じ {@link vertexOfPlacement}）。既存の頂点へ
- * 吸着した点は、その頂点を採番し直さずに参照する。吸着していない点は新しく採番する。
+ * 置いた座標ごとに、輪が使う頂点を決める（{@link vertexOfPlacement}）。吸着した点は既存の
+ * 頂点をそのまま使い、ほかの点には新しい頂点を作る。
  */
 function mintRingVertices(
   placed: readonly PlacedPoint[],
