@@ -448,9 +448,6 @@ function toRow(
   };
 }
 
-/** 重複名の見分けに要る欄。 */
-type QualifierSource = Pick<LedgerFeature, 'id' | 'name' | 'kind' | 'parentId' | 'point'>;
-
 /**
  * 重複名の見分け（3 段）。**かたまりごとに独立に段を上げる**ので、親で区別できる
  * かたまりは〈親名〉のままで、区別できないかたまりだけが座標まで出る。
@@ -460,11 +457,11 @@ type QualifierSource = Pick<LedgerFeature, 'id' | 'name' | 'kind' | 'parentId' |
  * それ以上出せるものが無いのでそこで止める。
  */
 export function buildQualifiers(
-  features: readonly QualifierSource[],
-  byId: ReadonlyMap<FeatureId, QualifierSource>,
+  features: readonly LedgerFeature[],
+  byId: ReadonlyMap<FeatureId, LedgerFeature>,
   forest: Forest,
 ): ReadonlyMap<FeatureId, string> {
-  const groups = new Map<string, QualifierSource[]>();
+  const groups = new Map<string, LedgerFeature[]>();
   for (const f of features) {
     const bucket = groups.get(f.name);
     if (bucket === undefined) groups.set(f.name, [f]);
@@ -513,7 +510,7 @@ function allDistinct(values: readonly string[]): boolean {
 /** 根からその地物までの道（`デーレ共和国 › ???州`）。循環しても止まる。 */
 function pathOf(
   id: FeatureId,
-  byId: ReadonlyMap<FeatureId, QualifierSource>,
+  byId: ReadonlyMap<FeatureId, LedgerFeature>,
   forest: Forest,
 ): string {
   const walk = walkToRoot(forest, id);

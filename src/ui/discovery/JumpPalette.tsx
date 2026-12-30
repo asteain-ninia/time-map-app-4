@@ -13,7 +13,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import { featureDisplayName } from '../../domain/feature';
 import { buildForest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -23,6 +22,8 @@ import { timePointYear } from '../../domain/time/time-point';
 import { useRestoreFocusOnClose, wrapTabInside } from '../a11y/index';
 import { useImeComposition } from '../ime-composition';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { resolveDisplayFor } from '../map/display-resolution-cache';
+import { hiddenReasonsUnderFilter } from '../map/filtered-display';
 import { COMMAND_REFUSAL, type CommandRegistry, type CommandId } from '../shell/commands';
 import { isViewOnlyRefusal, resolveCommandEnabled } from '../shell/permissions';
 import { MENU_ITEM_LABELS } from '../shell/strings';
@@ -30,7 +31,12 @@ import { TIME_CHANGE_SOURCE, type MoveTime, type SessionStore } from '../state/s
 import { formatYear } from '../timeline/time-display';
 
 import { buildQualifiers } from './ledger';
-import { duplicateNamedIds, representativePoints } from './ledger-source';
+import {
+  buildLedgerFeatures,
+  anchorCountsOf,
+  duplicateNamedIds,
+  representativePoints,
+} from './ledger-source';
 import { JUMP_CANDIDATE_KIND, jumpCandidates, type JumpCandidate } from './jump-palette';
 import { JUMP_STRINGS } from './strings';
 
@@ -67,6 +73,8 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   } = props;
   const domain = useStore(store, (s) => s.domain);
   const currentTime = useStore(store, (s) => s.currentTime);
+  const filter = useStore(store, (s) => s.filter);
+  const displayControl = useStore(store, (s) => s.displayControl);
   const mode = useStore(store, (s) => s.mode);
   const activeTool = useStore(store, (s) => s.activeTool);
   // 時間軸の範囲（2026-09-06、2 回目の手直し）。範囲外の年は押せない候補にする。
@@ -145,29 +153,30 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     const root = getRoot();
     const time = getTime();
     const all = featuresAt(root, time);
+    const resolution = resolveDisplayFor(root, time, displayControl);
     // **母集団は一覧とまったく同じ 1 本**（手直し B1 と同じ判断）。表示条件で隠れて
     // いる地物も候補に出す ―― Ctrl+P は「全機能への保険の経路」なので、隠したものへ
     // 辿り着けないと保険にならない。選べば「必ず描く」で地図にも出る（設計書 §D.6）。
+    const hiddenReasons = hiddenReasonsUnderFilter(resolution, filter, all);
     const dup = duplicateNamedIds(all);
     const points =
       dup.size === 0
         ? new Map<FeatureId, { lon: number; lat: number }>()
         : representativePoints(all, verticesAt(root, time), dup);
-    const named = all.map((f) => ({
-      id: f.id,
-      name: featureDisplayName(f),
-      kind: f.kind,
-      parentId: f.parentId ?? null,
-      point: points.get(f.id) ?? null,
-    }));
-    const byId = new Map(named.map((f) => [f.id, f]));
-    const qualifiers = buildQualifiers(named, byId, buildForest(all));
-    return named.map((f) => ({
+    const ledgerFeatures = buildLedgerFeatures({
+      features: all,
+      anchorCounts: anchorCountsOf(root),
+      hiddenReasons,
+      points,
+    });
+    const byId = new Map(ledgerFeatures.map((f) => [f.id, f]));
+    const qualifiers = buildQualifiers(ledgerFeatures, byId, buildForest(all));
+    return ledgerFeatures.map((f) => ({
       id: f.id,
       name: f.name,
       qualifier: qualifiers.get(f.id) ?? null,
     }));
-  }, [open, getRoot, getTime, domain, currentTime]);
+  }, [open, getRoot, getTime, domain, currentTime, filter, displayControl]);
 
   /**
    * 打てるコマンド（規則 4: > を先頭に付けたときだけ候補に出る）。
