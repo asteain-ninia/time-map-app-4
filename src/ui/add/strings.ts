@@ -175,6 +175,8 @@ export const ADD_STRINGS = {
   snapToleranceUnit: 'px',
   gridSnapLabel: 'グリッド',
 
+  carveEndNotice: (end: string): string => `新しい地物は${end}で終了します。`,
+  carveMayEndEarlier: 'より古い年で重なりが見つかったときは、その解決のしかたによって、もっと早く終了することがあります。',
   /** G-8: 年代は「いま見ている年」を継ぐ。何年に記録されるかを押す前に見せる。 */
   eraFromCurrent: (year: string): string => `年代: ${year}（表示中の年から存在する地物として記録します）`,
 } as const;
