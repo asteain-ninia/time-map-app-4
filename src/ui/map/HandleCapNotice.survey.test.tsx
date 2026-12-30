@@ -8,8 +8,6 @@
 //
 // 本物の `HandleCapNotice` と `SurveyOptionBar` を同じ帯に載せ、上限を小さくして確かめる。
 
-/// <reference types="@testing-library/jest-dom" />
-
 import { act, render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 

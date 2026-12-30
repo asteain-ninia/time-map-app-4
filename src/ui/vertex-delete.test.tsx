@@ -462,7 +462,7 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
     expect(spy.deletedAllAnchors).toEqual([]);
   });
 
-  // 増分 8E の手直し（設計適合 S2-1・反証 2-1）: 断られた削除は、理由を知らせる口へ渡す。
+  // 断られた削除は、理由を知らせる口へ渡す。
   it('a Rejected result is handed to onRejected, tagged as a vertex delete (the reason reaches the user)', () => {
     const { feature, vertices } = lineFixture(4);
     const seen: RejectedResult[] = [];

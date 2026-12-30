@@ -1,6 +1,6 @@
 // 右サイドバーの「輪郭」の行（FR-07）。［一周の輪郭に変換］と［反対側にする］を App の画面から押し、確定・ほかの
 // 歴史の錨・隣の面・元に戻す・不整合の検査まで確認する。
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fid } from '../domain/deletion/fixtures';
@@ -21,9 +21,7 @@ import { OUTLINE_BUTTON, OUTLINE_EDIT } from './property/outline-text';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-vi.setConfig({ testTimeout: 30_000 });
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

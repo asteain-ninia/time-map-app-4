@@ -1,10 +1,9 @@
 // 道具のキー入力の入口: 押しっぱなしの Escape の繰り返しでは段を下りず（B491）、Enter の繰り返しでは
 // 確定しない。どの道具もこの 1 か所を通る。
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { useToolKeydown } from './useToolKeydown';
 
-afterEach(cleanup);
 
 function Tool({ onEscape, onOtherKey }: { readonly onEscape: () => void; readonly onOtherKey: () => void }) {
   useToolKeydown({ active: true, confirmOpen: () => false, escapeInEditable: true, onEscape, onOtherKey, deps: [] });

@@ -7,12 +7,12 @@
 // 計測する。比較用に間引き版 `derle-world-2026-08-16.gimoza` も同じ計測にかける。
 //
 // STYLE (既存 derle-benchmark.test.ts の流儀を踏襲): 壁時計を CI で ASSERT しない
-// (マシン依存)。performance.now() で各項目ウォームアップ 1 + 計測 3 回の中央値を
+// (マシン依存)。performance.now() で各項目ウォームアップ 1 + 計測 5 回の中央値を
 // console.log する。数値そのものが成果物 (親エージェントが生データとして扱う)。
 //
 // CI SAFETY: .gimoza のパスは環境変数 `DERLE_TMAP_DIR` から読み、未設定/欠落なら test.skip
 // (CI で赤にならない・通常 `npm run test` に本ベンチが混入しない)。実行例:
-//   DERLE_TMAP_DIR=C:/!WORKSPACE/time-map-app/derle-import \
+//   DERLE_TMAP_DIR=E:/WORKSPACE/time-map-app-4/derle-import \
 //     npx vitest run src/ui/merge/merge-benchmark.test.tsx
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -286,7 +286,7 @@ function runFile(caseKey: string, filePath: string, note: string): void {
   rows.push(`  merge pair: ${pair.note}  combinedBoundary=${pair.combinedVertices} vertices`);
 
   // === 1. buildMergeProposal (domain assembly: union + reparent + prune + sync) ===
-  section('1. buildMergeProposal (union / reparent / buildRemap / pruneVertexStore / syncChildIds)');
+  section('1. buildMergeProposal (union / reparent / buildRemap / pruneVertexStore)');
   const tBuild = bench(() => {
     const ids = makeIdPorts('mb');
     buildProposalFor(project, pair, ids);

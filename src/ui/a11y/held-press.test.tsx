@@ -1,6 +1,6 @@
 // 押し続けた Enter・Space を、画面が替わった後の部品へ届けない見張り（B879）。
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { installHeldPressGuard } from './held-press';
@@ -19,7 +19,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   uninstall();
-  cleanup();
   reached.mockClear();
 });
 

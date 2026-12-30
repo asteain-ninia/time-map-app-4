@@ -1,5 +1,5 @@
-// 右の欄の［保存］の結果の文（B172）。錨が増えたときだけ、画面の一番下の行の文の後ろに
-// 「この年に錨を作りました」を続ける。取り消しの文は変えない。
+// 右サイドバーの［保存］の結果の文（B172）。歴史の錨が増えたときだけ、画面の一番下の行の文の後ろに、
+// 増えたことを続ける。取り消しの文は変えない。
 //
 // 確定は本物の束ね（`createLiveEditBinding`）を通し、保存の前後の根を比べる。
 import { describe, expect, it } from 'vitest';
@@ -57,7 +57,7 @@ const rename = (name: string) => (f: Feature) =>
   withAttributes(f, createBasicAttributes(name, f.attributes.startYear, f.attributes.endYear));
 
 describe('右の欄の保存の結果の文（B172）', () => {
-  it('錨の無い年に保存して錨が増えたら、文の後ろに「この年に錨を作りました」を続ける', () => {
+  it('歴史の錨の無い年に保存して歴史の錨が増えたら、文の後ろにそのことを続ける', () => {
     const before = oneLeafAtYearZero();
     const at = timePointYear(1200);
     const { command, after } = save(before, fid('f'), at, UI_COMMAND_LABEL.EditName, rename('あたらしい国'));
@@ -77,7 +77,7 @@ describe('右の欄の保存の結果の文（B172）', () => {
     ).toBe('名前の変更を実行しました');
   });
 
-  it('2 欄を変えたときも「基本情報の変更を行いました。」の後ろに続ける', () => {
+  it('2 欄を変えたときも、保存の結果の文の後ろに続ける', () => {
     const before = oneLeafAtYearZero();
     const at = timePointYear(1200);
     const { command, after } = save(before, fid('f'), at, UI_COMMAND_LABEL.Edit, (f) =>

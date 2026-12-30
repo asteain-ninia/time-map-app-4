@@ -3,8 +3,7 @@
 // commands register on the U20 registry and reach U15's typed IPC; the FR-107
 // unsaved warning + FR-106 repair modals open and drive the flow; a loaded
 // project reflects into the U16 store; the FR-10 zoom clamp range is supplied to
-// U17; and the window-close quit guard is registered. This is the seam the review
-// flagged as missing — the modules are no longer dead code behind App.tsx.
+// U17; and the window-close quit guard is registered.
 
 import type React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -106,7 +105,7 @@ function makeStore(): StoreApi<SessionStore<DomainProject>> {
  * 確かめていないもの」）: 読んだだけでは保存先は動かず、読み込みの印（commitToken）を確定したときに
  * 動く（世代から開いたものは未確定へ戻す）。名前を付けて保存は選んだ先へ動かす。上書き保存は主プロセスの
  * いまの保存先を返す（保存先が無ければ本物は保存の画面を出すので、選んだ先として既定のパスを返す）。
- * 以前は上書き保存がいつも `/tmp/p.gimoza` を返し、開いたパスと保存後のパスが食い違ったまま回っていた。
+ * 上書き保存がいつも同じパスを返すと、開いたパスと保存後のパスの食い違いを見逃す。
  * 読み込みの口を上書きした検査でも、返した印は預かる（確定の既定が合わせられるように）。
  */
 function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
@@ -677,17 +676,14 @@ describe('自動修復オプション UI (FR-106 / 受け入れ基準 3)', () =>
   }
 
   it('BUG #2: a first Unresolved re-opens the dialog WITH the unresolved banner (live flow)', async () => {
-    // First chosen repair leaves the project inconsistent (Unresolved); the retry
-    // then resolves it. The banner — tested in isolation in RepairDialog.test.tsx —
-    // must now be REACHABLE through the live controller flow (it never was before).
+    // The chosen repair leaves the project inconsistent (Unresolved). The banner — tested in
+    // isolation in RepairDialog.test.tsx — must be reachable through the live controller flow.
     const store = makeStore();
     const registry = new CommandRegistry();
     const api = makeApi({ load: vi.fn(async () => brokenLoad()) });
     applyOutcomeQueue.push(
       // 1st apply → still broken: re-present with the banner.
       { outcome: REPAIR_OUTCOME.Unresolved, project: buildEmptyProject(), remaining: { ok: false, inconsistencies: [{ kind: 'shape-preservation', featureIds: [], featureNames: ['A'], detail: 'x' }] } },
-      // 2nd apply (after the retry) → resolved.
-      { outcome: REPAIR_OUTCOME.Applied, project: buildEmptyProject() },
     );
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
@@ -698,7 +694,7 @@ describe('自動修復オプション UI (FR-106 / 受け入れ基準 3)', () =>
 
     // Choose + apply → the first repair is Unresolved, so the dialog re-opens.
     await chooseAllAndApply();
-    // The retry dialog now shows the banner (BUG #2: previously always unresolved={false}).
+    // The retry dialog now shows the banner (BUG #2).
     await waitFor(() =>
       expect(screen.getByTestId('repair-unresolved')).toHaveTextContent(REPAIR_STRINGS.unresolved),
     );
@@ -960,7 +956,7 @@ describe('自動保存ティックの購読 (FR-108 / 受け入れ基準 3 — B
     const view = render(
       <FileOpsController store={store} registry={registry} api={api} calendar={CAL} />,
     );
-    // The controller actually subscribes (previously it never did).
+    // The controller actually subscribes.
     expect(onAutoSaveTick).toHaveBeenCalledTimes(1);
     // Unmount detaches the listener via the returned Unsubscribe (no leak).
     view.unmount();
@@ -2247,7 +2243,6 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
       registry.dispatch(COMMAND_ID.FileOpenBackup);
     });
     const row = await screen.findByTestId('backup-row');
-    await expectFocusStaysOnBackdropPress('backup-modal-root');
     await act(async () => {
       fireEvent.click(row);
     });
@@ -2264,7 +2259,10 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
     expect(registry.isRunnable(COMMAND_ID.FileOpenBackup)).toBe(true);
 
-    await openFirstBackup(registry);
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpenBackup); });
+    const row = await screen.findByTestId('backup-row');
+    await expectFocusStaysOnBackdropPress('backup-modal-root');
+    await act(async () => { fireEvent.click(row); });
     await waitFor(() => expect(api.openBackup).toHaveBeenCalledWith('b-1'));
     await waitFor(() => expect(store.getState().domain).not.toBe(before));
     expect(screen.queryByTestId('unsaved-dialog')).toBeNull();

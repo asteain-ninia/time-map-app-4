@@ -92,8 +92,7 @@ function world(dUnder: number, dParent: 'Y' | 'H', dLeaves?: number): DomainProj
   ]);
 }
 
-/** `year` 年に連合 A と連合 G を結合し、結果地物を `decision` に置く確定を、画面と同じ道で走らせる。 */
-/** 3200 年に連合 A と連合 G を結合する提案（`decision` に置く）。 */
+/** `year` 年に連合 A と連合 G を結合する提案（`decision` に置く）。 */
 function proposeAG(root: DomainProject, year: number, decision: ParentDecision, ids: ShapeToolIdPorts) {
   return mergeOnScreen(root, Y(year), {
     features: featuresAt(root, Y(year)),
@@ -108,6 +107,7 @@ function proposeAG(root: DomainProject, year: number, decision: ParentDecision, 
   });
 }
 
+/** `year` 年に連合 A と連合 G を結合し、結果地物を `decision` に置く確定を、画面と同じ道で走らせる。 */
 function mergeAG(root: DomainProject, year: number, decision: ParentDecision): ProcessResult<DomainProject> {
   let n = 0;
   const ids: ShapeToolIdPorts = {

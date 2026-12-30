@@ -4,10 +4,9 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { eachInOwnSeries, history, leafTile } from '../domain/deletion/fixtures';
+import { history, leafTile } from '../domain/deletion/fixtures';
 import { asFeatureId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
-import { getCalendar } from '../domain/time/calendar';
 import { buildEmptyProject } from './file-ops/save-context';
 import { OVERWRITE_STRINGS } from './file-ops/strings';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
@@ -25,7 +24,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const CAL = getCalendar('gregorian');
 const A = asFeatureId('a');
 
 /** エー（1000 年から）が 1 件だけある書類。深さの上限は 1 になる。 */
@@ -33,10 +31,7 @@ function world(): DomainProject {
   const a = leafTile('a', 20, 10, 30, 20);
   return {
     ...buildEmptyProject(),
-    histories: eachInOwnSeries(
-      [history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }])],
-      CAL,
-    ),
+    histories: [history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }])],
   };
 }
 

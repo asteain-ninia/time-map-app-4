@@ -171,7 +171,7 @@ describe('buildConflictPreview (受け入れ基準 3)', () => {
   });
 });
 
-// 増分 8E の手直し（設計適合 S2-4）: 色見本で見分けられないときの番号札を下見にも描く。
+// 色見本で見分けられないときの番号札を下見にも描く。
 describe('buildConflictPreview — 番号札', () => {
   type Label = { kind: 'label'; text: string; at: { lon: number; lat: number }; halo?: string };
   const labels = (prims: readonly unknown[]): Label[] =>

@@ -1,14 +1,9 @@
 // UI — live-existence resolver regression tests.
 //
-// REGRESSION (bughunt: the live store was created with NO ExistenceResolver, so a
-// time change never deselected a feature/vertex that ceased to exist — the U22
-// re-validation funnel was a silent no-op in the shipped app, FR-64/66/70). These
-// tests pin BOTH halves of the fix:
+// 年を動かしたとき、選んでいる物がその年に存在するかを、確定済みの記録から判定する:
 //   1. createLiveExistenceResolver answers existence from the LIVE committed root
 //      via the SAME featuresAt/verticesAt live-lookup the renderer/hit-test use.
-//   2. A session store wired with that resolver (as App.tsx now does) drops the
-//      active feature + vertex selection when setCurrentTime moves to a time the
-//      feature no longer exists at, and keeps it while the feature is present.
+//   2. その判定をつないだ状態の置き場は、存在しない年へ動かすと頂点の選択を外す。選んでいる地物は保つ（B26）。
 
 import { describe, expect, it } from 'vitest';
 

@@ -1,11 +1,7 @@
 // N725-9 集合デルタ拘束 — 随伴頂点にも FR-28 排他 / FR-89 親領域包含を効かせる.
 //
-// WHAT THIS FIXES (edit-session-adapter.applyMove の KNOWN GAP, FR-80 fix-forward review
-// HIGH): 近傍クエリと `constrainSlide` は掴んだ主頂点 1 点しか見ないので、N 頂点ドラッグの
-// 残り N−1 頂点は FR-28 衝突判定も FR-89 親領域判定も一切通らずコミットされていた。実 UI で
-// 「2 頂点選択 → v0 を掴んで東へドラッグ → v1 が隣の末端の内部に入る」が再現する。FR-28 /
-// FR-89 は must 要件であり、live edit binding の `detectSpatial` は `() => []` なので後段でも
-// 拾われない。
+// 掴んだ主頂点だけでなく、一緒に動く頂点にも FR-28 の衝突判定と FR-89 の親領域判定を効かせる。どちらも
+// must 要件であり、live edit binding の `detectSpatial` は `() => []` なので後段では拾われない。
 //
 // 裁定 (N725-9 / N725-10, 2026-07-25): 「方向は主頂点、量は集合の交叉」。主頂点は今日どおり
 // constrainSlide + decideSnap して実変位 d を決め、随伴は d の**スカラー縮小**のみを要求できる
@@ -13,8 +9,8 @@
 // max{s∈[0,1] : p_i + s·d が許容集合 A_i に入る}。A_i は原点星型なので光線への制限は区間 [0,t_i]
 // になり、交叉は min で閉じる。
 //
-// このファイルは ADR の再現手順をそのまま RED にする: 障害物を**随伴頂点の側にだけ**置き、
-// 主頂点のクエリ矩形の外に出す。したがって主頂点の近傍集合は空のまま = 今日の実装では素通り。
+// 障害物は**随伴頂点の側にだけ**置き、主頂点のクエリ矩形の外に出す。主頂点だけを調べる実装なら、
+// 近傍が空のまま通ってしまう。
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -79,7 +75,7 @@ const A_TL = asVertexId('a-tl'); // (0,10)
  *
  * 主頂点を東へ +2 動かすと随伴が (12,10) = leaf-obs の内部へ入る。主頂点の到達点 (12,0) を
  * 中心にした近傍クエリ矩形 (margin 8 ⇒ lat −8..8) は leaf-obs の bbox (lat 9..11) に届かない
- * ので、今日の実装は障害物の存在すら知らない。
+ * ので、主頂点だけを調べる実装では障害物が見つからない。
  */
 function companionObstacleProject(): DomainProject {
   const vs = [
@@ -541,17 +537,13 @@ describe('引き戻しが起きたフレームでは主頂点のスナップが�
     expect(live.preview.lat).toBeCloseTo(0.2, 7);
   });
 
-  it('縮んだ位置で decideSnap し直すので、届かなくなった候補は共有ペアにならない', () => {
-    // 障害物の頂点 (11,9) は生の到達点 (12,0) から 9px 離れているが、スナップ距離を
-    // 大きくすると「縮む前の位置なら届く」状況が作れる。縮んだ後 (11,0) からの距離は
-    // 9.0 (= (11,9) まで) なので、閾値 9.05 なら縮む前後で候補の有無が変わる。
+  it('縮んだ後の位置で decideSnap し直すので、縮む前には届かない候補も残る', () => {
+    // 障害物の頂点 (11,9) は、縮む前の到達点 (12,0) からはスナップ距離 9.02 の外、縮んだ後の (11,0) からは内にある。
     const h = liveHarness(companionObstacleProject(), selectionOf(LEAF_A, A_BR, A_TR), 20, 9.02);
     h.port.begin(grab(LEAF_A, A_BR), { x: 10, y: 0 }, NO_MODIFIERS);
     h.port.update({ x: 12, y: 0 });
     const live = h.previews.at(-1)!;
-    // 縮んだ後の主頂点の位置 (11,0) から (11,9) までの距離は 9.0 ≤ 9.02 なので候補は残る。
-    // 重要なのは「判定が縮んだ後の位置で行われる」ことで、拘束前の (12,0) からでは 9.055 > 9.02
-    // になる。
+    // 縮んだ後の (11,0) からは 9.0、縮む前の (12,0) からは 9.055。候補が残れば、縮んだ後の位置で判定している。
     expect(live.preview.lon).toBeCloseTo(11, 7);
     expect(live.snap?.screenDistance).toBeCloseTo(9, 6);
   });

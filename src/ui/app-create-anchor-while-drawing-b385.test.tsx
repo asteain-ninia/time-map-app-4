@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // B385: 作図の道具が面を対象にしたまま、一覧で別の地物に歴史の錨を作ったときの、道具の対象と結果の知らせ。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -20,8 +19,6 @@ import { SENTENCE_END } from './shell/strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-
-vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(() => {
   cleanup();

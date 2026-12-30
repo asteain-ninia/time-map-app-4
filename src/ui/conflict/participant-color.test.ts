@@ -1,4 +1,4 @@
-// 増分 8E の手直し（設計適合 S2-4・GPT 重 2）: 色見本で 2 件を見分けられるかの判定。
+// 色見本で 2 件を見分けられるかの判定。
 
 import { describe, expect, it } from 'vitest';
 

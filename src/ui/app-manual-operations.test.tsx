@@ -23,7 +23,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -124,8 +123,7 @@ describe('マニュアルの操作の章を、書いてあるとおりに実行�
     r.read('面の道具'); await r.press('▱ 面'); r.shows('▱ 面を描く');
     r.read('面の頂点を打つ');
     const area: Point[] = [[-60, 0], [-40, 0], [-30, 20], [-40, 40], [-60, 40]];
-    const hints: string[] = [];
-    for (const p of area) { await r.tap([p]); hints.push(r.app.text('option-bar-next-step')); }
+    await r.tap(area);
     r.read('閉じて確定'); await r.press('閉じて確定'); r.shows('新しい地物');
     r.read('面の名前を打つ'); await r.type('名前', 'オーストリア'); await r.type('種別', '国');
     r.shows('最上位（上位領域を持たない）');

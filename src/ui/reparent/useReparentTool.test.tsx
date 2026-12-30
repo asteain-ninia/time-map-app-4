@@ -1,14 +1,4 @@
-// U28 — useReparentTool 単体テスト (bughunt: 所属変更ツールの欠落配線 回帰防止).
-//
-// Locks the three confirmed bughunt fixes at the hook seam:
-//   A. parentNone (最上位化 / detach) had NO UI entry point — only parentExisting was
-//      reachable. Asserts a target-only confirmWith(parentNone) builds a parentNone proposal (the target ends up 親なし).
-//   B. buildAffiliationProposal was called WITHOUT a vertexStore, so the post-reparent
-//      形状=和・隙間なし check (checkAggregateShapes via validateHierarchy) was silently
-//      skipped. Asserts a reparent whose shape cannot resolve is CAUGHT (Rejected).
-//   C. pick() captured a stale targetId in the Rejected / ConflictPaused state, so the
-//      first click after a rejection was mistreated as a NEW-PARENT pick. Asserts the
-//      post-rejection click is a FRESH TARGET pick.
+// useReparentTool（所属変更ツールのフック）の単体テスト。
 
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -132,8 +122,7 @@ function mount(opts: {
   );
 }
 
-describe('useReparentTool — bughunt 欠落配線', () => {
-  // --- BUG A: parentNone (最上位化 / detach) UI entry point ------------------
+describe('useReparentTool — 最上位化・形の検査・拒否後の選択', () => {
   describe('A. 最上位化 (parentNone)', () => {
     it('canConfirmNone is true once a target is picked (no new parent needed)', () => {
       const child = squareLeaf('child', 0, 0, 'A'); // child of aggregate A
@@ -177,7 +166,6 @@ describe('useReparentTool — bughunt 欠落配線', () => {
     });
   });
 
-  // --- BUG B: vertexStore threads the post-reparent 形状=和 check ------------
   describe('B. resolveStore threads the post-reparent 形状=和・隙間なし check', () => {
     // Mirror the domain test (affiliation.test.ts「形状解決不能 (頂点欠落)」): reparent leaf
     // `c` under aggregate `B`, but with an EMPTY vertexStore (c's vertices missing). The
@@ -206,7 +194,6 @@ describe('useReparentTool — bughunt 欠落配線', () => {
     });
   });
 
-  // --- BUG C: post-rejection pick is a FRESH target pick --------------------
   describe('C. pick() after a rejection / paused conflict is a fresh target pick', () => {
     it('the first click after a Rejected confirm becomes the TARGET (not a new parent)', () => {
       // Two disjoint top-level leaves; the live binding stub rejects the first confirm so the

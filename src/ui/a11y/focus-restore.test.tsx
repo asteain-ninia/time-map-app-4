@@ -1,11 +1,9 @@
 // 板を閉じたら、開いた所（押したボタン）へ焦点を戻す（バグ狩り 2026-11-08 の 3 回目 1-8）。
-import { useRef, useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode, useRef, useState } from 'react';
+import { describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
-import { useModalKeydown } from './focus-trap';
-
-afterEach(() => cleanup());
+import { useModalKeydown, useRestoreFocusOnClose } from './focus-trap';
 
 function Dialog(props: { readonly onClose: () => void }): JSX.Element {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -64,9 +62,8 @@ describe('板を閉じたら開いたボタンへ焦点を戻す（1-8）', () =
   });
 });
 
-describe('開発ビルドの StrictMode と、跳ぶ欄から開いた板（GPT 審査 3・4）', () => {
+describe('開発ビルドの StrictMode と、跳ぶ欄から開いたダイアログ', () => {
   it('StrictMode でも、板を閉じると開いたボタンへ戻る', async () => {
-    const { StrictMode } = await import('react');
     render(
       <StrictMode>
         <Host />
@@ -82,7 +79,6 @@ describe('開発ビルドの StrictMode と、跳ぶ欄から開いた板（GPT 
   });
 
   it('跳ぶ欄のコマンドで開いた板は、跳ぶ欄が開く前の部品へ戻る', async () => {
-    const { useRestoreFocusOnClose } = await import('./focus-trap');
     function Palette(props: { readonly open: boolean; readonly run: () => void }): JSX.Element | null {
       const ref = useRef<HTMLDivElement | null>(null);
       const { publishOpener } = useRestoreFocusOnClose(props.open, ref);

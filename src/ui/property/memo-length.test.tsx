@@ -1,6 +1,6 @@
 // 長すぎる作業メモは保存せずに断り、上限ちょうどなら保存する。空にして保存すると、欄ごと消える。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 
 import { MAX_DETAIL_DOCUMENT_LENGTH, withDetailDocument, type Feature } from '../../domain/feature';
 import { mountApp, type AppBench } from '../fixtures-app-bench';
@@ -14,7 +14,6 @@ vi.mock('../state/store', async (load) =>
   (await import('../fixtures-store-capture')).captureStores(await load()),
 );
 
-afterEach(cleanup);
 
 const CORNERS = [['x0', 0, 0], ['x1', 10, 0], ['x2', 10, 10], ['x3', 0, 10]] as const;
 

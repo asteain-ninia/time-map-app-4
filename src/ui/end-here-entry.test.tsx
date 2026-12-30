@@ -5,7 +5,7 @@
 // 入力中の内容は影響のパネルが出ている間も保持され、承認した後に破棄するかどうか確認される（確認なしに
 // 消えることはない）。
 
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
@@ -28,7 +28,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

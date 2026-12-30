@@ -11,8 +11,8 @@
 
 /// <reference types="@testing-library/jest-dom" />
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import {
@@ -26,7 +26,6 @@ import { asFeatureId, asVertexId } from '../../domain/ids';
 import { DetailDocumentSection } from './DetailDocumentSection';
 import { PROPERTY_STRINGS } from './messages';
 
-afterEach(cleanup);
 
 const color = createColorInfo(true, '#111111', '#222222', '#333333');
 
@@ -45,7 +44,6 @@ interface RenderOptions {
   readonly editable?: boolean;
   /** 親が持っている下書き。省略時は確定済みの本文（＝パネルが種にするのと同じ値）。 */
   readonly draft?: string;
-  readonly onDraftChange?: (next: string) => void;
 }
 
 function renderSection(options: RenderOptions = {}): {
@@ -58,7 +56,7 @@ function renderSection(options: RenderOptions = {}): {
       feature={feature}
       editable={options.editable ?? true}
       draft={options.draft ?? feature.detailDocument ?? ''}
-      onDraftChange={options.onDraftChange ?? onDraftChange}
+      onDraftChange={onDraftChange}
     />,
   );
   return { onDraftChange };

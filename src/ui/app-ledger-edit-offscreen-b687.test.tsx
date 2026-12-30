@@ -1,6 +1,6 @@
 // B687: 地物一覧で名前・種別を編集している行は、画面の外へ出ても入力欄を残す。画面の外の行・通史の一覧・
 // 閉じた上位領域の下で F2 を押したときも、入力欄が出る。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
@@ -19,7 +19,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

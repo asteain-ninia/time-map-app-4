@@ -1,7 +1,7 @@
 // B651: 所属変更のツールが、表示中の年に存在しなくなった対象を持ったまま確定へ進まない。
 // 実際の App で、画面と同じ入口（地図・右サイドバー・一覧のチェック）から確かめる。
 
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -18,7 +18,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -37,7 +36,6 @@ const leaf = (tile: ReturnType<typeof leafTile>, name: string, year = 1000, end?
 const WORLD: readonly History[] = [leaf(A, 'エー'), leaf(B, 'ビー'), leaf(D, 'ディー'), leaf(E, 'イー', 1100)];
 
 async function mount(year: number): Promise<AppBench> {
-  Element.prototype.scrollIntoView = () => {};
   const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [...WORLD],

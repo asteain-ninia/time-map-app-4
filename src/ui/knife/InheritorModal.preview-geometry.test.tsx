@@ -28,15 +28,14 @@
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
 
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { readSourceText } from '../../test-support/read-source-text';
 
 import { InheritorModal } from './InheritorModal';
 
-afterEach(() => cleanup());
 
 /** 南半球に閉じた 1 片(北半球ケースの鏡像; 緯度帯 40〜27°S). */
 const SOUTHERN_PIECES: readonly GeoMultiPolygon[] = [

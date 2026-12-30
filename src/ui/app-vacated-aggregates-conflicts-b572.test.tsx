@@ -28,7 +28,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 // 画面を丸ごと描くので、PC が混んでいると 1 件が既定の 5 秒を超える。
-vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(() => {
   cleanup();

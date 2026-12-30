@@ -32,7 +32,6 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
-vi.setConfig({ testTimeout: 30_000 });
 
 const renamed = (feature: Feature, name: string): Feature => withAttributes(feature, withName(feature.attributes, name));
 

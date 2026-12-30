@@ -1,5 +1,5 @@
 // 探索台本の再設定で、案内なしにツールを押し直してよい場合と、確認が必要な場合を実 App で区別する。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes } from '../domain/attributes';
@@ -27,7 +27,6 @@ vi.mock('./shell/process-progress', async (importActual) => {
   } };
 });
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
   harness.defer = false;
   harness.queued.length = 0;

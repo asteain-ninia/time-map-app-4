@@ -1,8 +1,8 @@
 // 直轄領だけが残った国を、所属変更と結合の画面で扱う。道具の準備（`createReparentBootstrap`・`useToolPreviewNotices`）と
 // ダイアログは本物をつなぐ。
 
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 
 import { parentExisting } from '../../domain/affiliation/decision';
 import type { ProcessResult } from '../../domain/consistency/index';
@@ -23,8 +23,6 @@ import { useToolPreviewNotices } from '../useToolPreviewNotices';
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
 import { REPARENT_STRINGS } from './strings';
 import { useReparentTool } from './useReparentTool';
-
-afterEach(cleanup);
 
 const at = Y(1300);
 /** 国 P は 1200 年から直轄領 D だけ。W は隣の面、A はその年に存在しない国。 */

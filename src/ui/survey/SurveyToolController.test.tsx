@@ -175,8 +175,7 @@ describe('SurveyToolController — click / drag discrimination (教訓 5.8)', ()
 
   // survey F1 (Codex HIGH) — a threshold-exceeded LEFT drag is DELEGATED to the
   // camera as a pan (mapCameraInput.beginPan, anchored at the PRESS point), exactly
-  // once, and the consumed press can never also confirm a click. Before the fix the
-  // gesture was a dead zone: the click was suppressed AND no pan ever started.
+  // once, and the consumed press can never also confirm a click.
   it('閾値超えの左ドラッグは beginPan へ 1 回だけ委譲され、クリック確定しない (F1)', () => {
     const h = mountSurvey();
     act(() => h.store.getState().surveyEnable());

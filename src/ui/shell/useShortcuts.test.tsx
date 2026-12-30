@@ -9,10 +9,7 @@
 // because the global listener never runs at all while suspended (no reliance on
 // stopImmediatePropagation in a later-registered handler).
 
-/// <reference types="@testing-library/jest-dom" />
-
-import { fireEvent } from '@testing-library/react';
-import { renderHook } from '@testing-library/react';
+import { fireEvent, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useShortcuts } from './useShortcuts';
@@ -295,7 +292,6 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
     const slider = document.createElement('input');
     slider.type = 'range';
     mountFocused(slider);
-    slider.focus();
     expect(document.activeElement).toBe(slider);
     fireEvent.keyDown(slider, { key: 'Escape' });
     expect(document.activeElement).not.toBe(slider);
@@ -319,7 +315,6 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
     slider.type = 'range';
     slider.setAttribute('data-global-shortcuts', 'true');
     mountFocused(slider);
-    slider.focus();
     expect(document.activeElement).toBe(slider);
     fireEvent.keyDown(slider, { key: 'Escape' });
     expect(document.activeElement).not.toBe(slider);

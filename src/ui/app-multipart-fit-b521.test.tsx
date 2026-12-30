@@ -29,7 +29,6 @@ function world(shift: number): DomainProject {
   }) };
 }
 async function start(shift: number): Promise<AppBench> {
-  Element.prototype.scrollIntoView = () => {};
   const app = await mountApp(latestStore, world(shift));
   await app.moveTo(1200);
   await app.click('mode-view');
@@ -108,7 +107,6 @@ describe('B521: 複数の外周を持つ地物へ寄る', () => {
     expect(checkConsistency(after,getCalendar('gregorian')).inconsistencies).toEqual([]);
   });
   it('集約地物を一覧から選んでも、全体表示と同じ日付変更線側に寄る', async () => {
-    Element.prototype.scrollIntoView = () => {};
     const a=leafTile('a',170,-20,8,40,'p');
     const b=leafTile('b',-178,-20,8,40,'p');
     const app=await mountApp(latestStore, {

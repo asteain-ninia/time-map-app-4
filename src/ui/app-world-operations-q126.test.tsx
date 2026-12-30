@@ -1,4 +1,4 @@
-// 第126キュー。世界一周・極・海を、Appの操作入口、保存ZIP、開き直しから照合する。
+// 世界一周・極・海を、Appの操作入口、保存ZIP、開き直しから照合する。
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withAutoColorEnabled } from '../domain/attributes';

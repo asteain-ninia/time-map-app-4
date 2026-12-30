@@ -3,8 +3,6 @@
 // (zoom applied once in the wiring/domain, 教訓 5.16) and presets, and shows the
 // current center longitude readout.
 
-/// <reference types="@testing-library/jest-dom" />
-
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';

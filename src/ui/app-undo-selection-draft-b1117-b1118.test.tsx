@@ -21,7 +21,6 @@ afterEach(() => {
 });
 
 async function mount(project: DomainProject): Promise<AppBench> {
-  Element.prototype.scrollIntoView = () => {};
   const app = await mountApp(latestStore, project);
   await app.moveTo(1000);
   await app.click('mode-view');
@@ -75,7 +74,7 @@ it('B1117: 面追加をやり直したとき、以前に選んだ別地物の頂
   const before = serialize(root(app));
   await app.key('Delete', { code: 'Delete' });
   const vertexDialog = app.has('vertex-delete-impact-confirm');
-  // 修正前はここで B の頂点を消せてしまう。実際の記録も比較する。
+  // 確認が出てしまったら押して、記録の違いまで見せる。
   if (vertexDialog) await app.click('vertex-delete-impact-confirm');
   else if (app.has('delete-impact-cancel')) await app.click('delete-impact-cancel');
   expect.soft(afterRedo.selection.vertexOwner).toBeNull();

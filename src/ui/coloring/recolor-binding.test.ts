@@ -4,8 +4,7 @@
 // no App): the commit anchor time and roots are passed in.
 //
 // These fix the integration must-includes:
-//   (palette)   paletteFromRoot reads uiSettings.project (NOT root.settings)
-//               (critique HIGH).
+//   (palette)   paletteFromRoot reads uiSettings.project (NOT root.settings).
 //   (withColor) the port spreads {...root} so uiSettings/settings/baseMap survive a
 //               recolor write, writes from the anchor time (T-1 untouched), and is a
 //               safe no-op when the feature is not effective (not-found branch).
@@ -105,18 +104,11 @@ function historyAt(feature: Feature, vids: string[], time: TimePoint = T): Featu
 /** A whole-state-swap structural command (mirrors the live makeCommand shape). */
 function swapCommand(baseline: DomainProject, finalState: DomainProject): Command<DomainProject> {
   const result = createCommandResult({ survived: [] });
-  const swapTo = (state: DomainProject): { state: DomainProject; result: typeof result } => {
-    void state;
-    return { state: finalState, result };
-  };
   return {
     label: 'swap',
-    execute: swapTo,
-    redo: swapTo,
-    undo: (state: DomainProject) => {
-      void state;
-      return { state: baseline, result };
-    },
+    execute: () => ({ state: finalState, result }),
+    redo: () => ({ state: finalState, result }),
+    undo: () => ({ state: baseline, result }),
   };
 }
 
@@ -129,10 +121,10 @@ beforeEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// paletteFromRoot — palette source (critique HIGH)
+// paletteFromRoot — palette source
 // ---------------------------------------------------------------------------
 
-describe('paletteFromRoot — reads uiSettings.project, not root.settings (critique HIGH)', () => {
+describe('paletteFromRoot — reads uiSettings.project, not root.settings', () => {
   it('the settings of a new project give DEFAULT_PALETTE', () => {
     const root = rootWith([]);
     expect(paletteFromRoot(root)).toEqual(DEFAULT_PALETTE);
@@ -183,7 +175,7 @@ describe('domainRootColorPort — colorOf / autoColorEnabledById', () => {
   });
 });
 
-describe('domainRootColorPort.withColor — preserves the whole root (critique MED)', () => {
+describe('domainRootColorPort.withColor — preserves the whole root', () => {
   it('keeps uiSettings / settings / baseMap and actually writes the colour at T', () => {
     const ui = uiSettingsWith(['#112244']);
     const root = rootWith(
@@ -191,8 +183,7 @@ describe('domainRootColorPort.withColor — preserves the whole root (critique M
       ui,
     );
     const next = domainRootColorPort(T, calendar).withColor(root, asFeatureId('A'), color(true, '#ff8800'));
-    // uiSettings survives (would be silently dropped by a { histories, settings,
-    // baseMap } literal — the precedent the critique warns about).
+    // 根を histories・settings・baseMap だけで組み直すと、uiSettings が黙って落ちる。
     expect(next.uiSettings).toBe(root.uiSettings);
     expect(next.settings).toBe(root.settings);
     expect(next.baseMap).toBe(root.baseMap);
@@ -263,7 +254,7 @@ describe('maybeComposeAutoRecolor — composite on adjacency change (FR-94)', ()
 
     const exec = cmd.execute(baseline);
     expect(fillOf(exec.state, 'A')).not.toBe(fillOf(exec.state, 'B')); // four-color 回避
-    expect(fillOf(exec.state, 'A')).not.toBe('#000000'); // changed from manual start
+    expect(fillOf(exec.state, 'A')).not.toBe('#000000'); // 自動配色で塗り直した
   });
 
   it('undo restores the baseline atomically; redo replays identical colours (教訓 5.20)', () => {
@@ -475,7 +466,7 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
   });
 });
 
-describe('maybeComposeAutoRecolor — FR-100 type changes fire (Codex HIGH #2)', () => {
+describe('maybeComposeAutoRecolor — FR-100 type changes fire', () => {
   const VIDS = ['a1', 'a2', 'a3'];
 
   it('recolors when a property edit turns auto-color OFF→ON with unchanged geometry (FR-100)', () => {

@@ -2,7 +2,7 @@
 // 下位領域がなくなった国の記録を切らないので、途中の年だけ下位領域のない歴史の錨ができる。ほかの年には
 // 存在する国の記録として正しく開ける。実際の読み込み・結合の画面・取り消し・保存も同じ App で通す。
 
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
@@ -36,7 +36,6 @@ vi.mock('../state/store', async (load) =>
   (await import('../fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

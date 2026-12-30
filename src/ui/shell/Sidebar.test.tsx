@@ -1,8 +1,6 @@
 // U20 の部品テスト: 右パネルの **上下 2 区画の同時表示**（増分 4 / FR-111 / 設計書 §E-1）。
 //
-// **増分 4 で排他タブをやめた。** それまでは「片方が `hidden`、押すと入れ替わる」を
-// 固定していたが、上下 2 区画では **両方いつも見えている**のが正しい。ここで固定するのは
-// 3 つ:
+// 2 区画は、両方いつも見えているのが正しい。ここで固定するのは 3 つ:
 //   1. 2 つの区画が同時に居て、どちらにも `hidden` が付いていない
 //   2. 見出しのボタンは「その区画へ寄せる」印を移す（`aria-pressed`）
 //   3. 外から寄せる口（`SidebarFocusStore`）が効く ＝ 結合点 #3 の置き換え
@@ -83,8 +81,6 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
     expect(panel).toHaveAttribute('aria-labelledby', 'sidebar-tab-list');
   });
 
-  // 結合点 #3 の置き換え。旧実装は `document.getElementById('sidebar-tab-properties')
-  // ?.click()` で、**DOM に在ることと押すと切り替わることの両方**に依存していた。
   it('外からの「この区画へ寄せて」の口が効く（結合点 #3 の置き換え）', () => {
     const focusStore = new SidebarFocusStore();
     render(

@@ -140,7 +140,7 @@ describe('頂点の削除・共有頂点の移動で、1 周先の自分と重�
 
 describe('追加で、1 周先の自分と重なる面は確定しない（B664）', () => {
   it('確定の手続きが断る（畳んだ座標で、東の端が西の端より東にある帯）', () => {
-    let root: DomainRoot = project([]);
+    const root: DomainRoot = project([]);
     let n = 0;
     const binding = createLiveAddBinding({
       getRoot: () => root,
@@ -157,7 +157,6 @@ describe('追加で、1 周先の自分と重なる面は確定しない（B664�
     if (refused.status === PROCESS_STATUS.Rejected) expect(refused.message).toContain(SELF_CROSS);
     const accepted = add(179.99999);
     expect(accepted.status).toBe(PROCESS_STATUS.Committed);
-    if (accepted.status === PROCESS_STATUS.Committed) root = accepted.state;
   });
 
   it('追加ツールは、形を確定するときに断り、作成中の形のまま留まる', () => {

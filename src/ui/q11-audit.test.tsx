@@ -424,30 +424,22 @@ describe('同じ年の大きな面の繰り返し移動（純粋確定経路の�
           Math.round(10 * Math.sin(angle) * 1e7) / 1e7] as const;
       });
       const original = add(project([]), 'P', points);
-      const samples: number[][] = [];
-      for (let trial = 0; trial < 4; trial++) {
-        let root = original;
-        const times: number[] = [];
-        for (let step = 1; step <= 8; step++) {
-          const old = featureByIdAt(root, y(1000), f('P'))!;
-          const source = verticesAt(root, y(1000));
-          const renames = new Map(referencedVertexIds(old).map((id, i) => [id, v('p-' + String(step) + '-' + String(i))]));
-          const vertices = [...renames].map(([from,to]) => {
-            const c = source.byId.get(from)!.coordinate;
-            return createVertex(to, { lon: Math.round((c.lon + 0.125) * 1e7) / 1e7, lat: c.lat });
-          });
-          const proposal = createEditProposal(f('P'), y(1000), { feature: old, vertices, movedVertexRenames: renames });
-          const start = performance.now();
-          root = applyEditProposal(root, proposal, cal);
-          times.push(performance.now() - start);
-          expect(root.snapMarks).toHaveLength(size);
-          expect(referencedVertexIds(featureByIdAt(root, y(1000), f('P'))!)).toEqual([...renames.values()]);
-        }
-        expect(checkVertexCoordinateInvariant(root.histories).divergences).toEqual([]);
-        expect(projectsEqual(root, reopen(root))).toBe(true);
-        samples.push(times);
+      let root = original;
+      for (let step = 1; step <= 8; step++) {
+        const old = featureByIdAt(root, y(1000), f('P'))!;
+        const source = verticesAt(root, y(1000));
+        const renames = new Map(referencedVertexIds(old).map((id, i) => [id, v('p-' + String(step) + '-' + String(i))]));
+        const vertices = [...renames].map(([from,to]) => {
+          const c = source.byId.get(from)!.coordinate;
+          return createVertex(to, { lon: Math.round((c.lon + 0.125) * 1e7) / 1e7, lat: c.lat });
+        });
+        const proposal = createEditProposal(f('P'), y(1000), { feature: old, vertices, movedVertexRenames: renames });
+        root = applyEditProposal(root, proposal, cal);
+        expect(root.snapMarks).toHaveLength(size);
+        expect(referencedVertexIds(featureByIdAt(root, y(1000), f('P'))!)).toEqual([...renames.values()]);
       }
-      if (process.env.DOT_Q11_DIAGNOSTICS === '1') console.log('q11 performance', size, JSON.stringify(samples));
+      expect(checkVertexCoordinateInvariant(root.histories).divergences).toEqual([]);
+      expect(projectsEqual(root, reopen(root))).toBe(true);
     }
   }, 120000);
 });

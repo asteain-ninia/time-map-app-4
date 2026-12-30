@@ -1,5 +1,5 @@
-// 第245: 実際の画面部品から操作して、候補の再現と対照を調べる。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+// 一覧の右クリックとチェック・プロパティ編集の対象の決まり（B1119〜B1123）を、実際の画面部品から操作して確かめる。
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MENU_ITEM_KIND, MENU_ITEM_LABEL, type MenuItemKind } from '../domain/context-menu/items';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -18,10 +18,8 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
-vi.setConfig({ testTimeout: 30_000 });
 
 const root = (app: AppBench): DomainProject => app.store.getState().domain;
 const at1000 = (app: AppBench, id: string) => featureByIdAt(root(app), timePointYear(1000), fid(id));
@@ -31,7 +29,6 @@ const tile = (id: string, x: number, name = id) => {
 };
 
 async function mount(histories: DomainProject['histories'], year = 1000): Promise<AppBench> {
-  Element.prototype.scrollIntoView = () => {};
   const app = await mountApp(latestStore, { ...buildEmptyProject(), histories });
   await app.moveTo(year);
   await app.click('mode-view');

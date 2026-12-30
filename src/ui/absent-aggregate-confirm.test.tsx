@@ -1,5 +1,5 @@
-// 連合 P の下に、下位領域が無くてその年に存在しない国 R・Q が居る記録で、所属変更・合体（結合）を確定する（問 2 の段
-// Q2-11a の審査の探針 2026-12-13）。不在の材料は読み込んだ記録として手で組む（下位領域の空の記録が延びる形。
+// 連合 P の下に、下位領域が無くてその年に存在しない国 R・Q が居る記録で、所属変更・合体（結合）を確定する。
+// 不在の材料は読み込んだ記録として手で組む（下位領域の空の記録が延びる形。
 // 画面の編集で最後の外周と歴史の錨を削除すると、B355(1) で上位領域もその間だけ切れるので不在材料にはならない。
 // その形は末尾の検査で固定する。手で組んだ記録の形は `reparent/absent-destination.test.tsx`・
 // `merge/merge-absent-parent.test.tsx`）。
@@ -183,8 +183,7 @@ it.each(['所属変更', '新しい上位領域を作る', '結合'] as const)('
   const { committed, message } = execute(true);
   expect(message).toBeNull();
   if (committed === undefined) throw new Error('確定できなかった');
-  const diagnostics = issues(reopen(committed)).map((line) => line.replace(String(p), 'P').replace(String(q), 'Q'));
-  expect(diagnostics, '確定後の読み込みの検査').toEqual([]);
+  expect(issues(reopen(committed)), '確定後の読み込みの検査').toEqual([]);
   expect(starts(committed, String(p)), '連合の歴史の錨').toEqual(starts(root, String(p)));
 });
 
@@ -323,7 +322,7 @@ function drawAndEditMaterial() {
   // 別の下位領域が入る 2500 年からは戻る。
   expect(featuresAt(app.root, Y(2500)).map((f) => f.id)).toContain(r);
   expect(featuresAt(app.root, Y(2500)).map((f) => f.id)).toContain(q);
-  return { root: app.root, p, q, r, pStartsBefore };
+  return { root: app.root, p, pStartsBefore };
 }
 
 it('面の追加から画面と同じ確定処理で作った材料では、国が存在しない年ができても連合に余計な歴史の錨を作らない', () => {

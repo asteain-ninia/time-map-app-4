@@ -2,7 +2,7 @@
 // 最初の端と同じ頂点に吸着しても断らない。面の追加・飛び地・穴あけの範囲で、クリックから保存までを通す。
 //
 //   npx vitest run src/ui/app-pole-first-b665.test.tsx
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
@@ -20,9 +20,7 @@ import { featuresAt, verticesAt } from './live-lookup';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-vi.setConfig({ testTimeout: 30_000 });
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

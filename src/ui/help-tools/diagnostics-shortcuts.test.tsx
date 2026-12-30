@@ -5,8 +5,8 @@
 
 /// <reference types="@testing-library/jest-dom" />
 
-import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { createSessionStore, type SessionStore } from '../state/store';
@@ -17,7 +17,6 @@ import type { DomainProject } from '../../domain/persistence/index';
 
 import { HelpToolsController } from './HelpToolsController';
 
-afterEach(() => cleanup());
 
 function makeStore(): StoreApi<SessionStore<DomainProject>> {
   return createSessionStore<DomainProject>({ initialDomain: buildEmptyProject() });

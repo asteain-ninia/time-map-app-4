@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // B415: 面の追加・分割・穴あけで名前の入力をやめたら、右サイドバーで入力していた欄へフォーカスを戻す。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,8 +12,6 @@ import { PROPERTY_STRINGS } from './property/messages';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-
-vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(() => {
   cleanup();

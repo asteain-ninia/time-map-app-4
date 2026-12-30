@@ -1,19 +1,14 @@
-// 「バックアップから開く」の世代一覧（増分 8D / 設計書 §E.1 の V14 の手順 (a)）。各行は日時・
-// 大きさ・地物数を表示し、選択するとその id を返す。やめる・Esc は null。増分 8D の手直し: 基準が
-// 無いときは「無い」とは表示せず、［元のファイルを選択…］を表示する。地物数は後から埋まる
-// （集計中は「…」）。
+// 「バックアップから開く」の世代一覧（設計書 §E.1 の V14 の手順 (a)）。各行は日時・大きさ・地物数を表示し、
+// 選択するとその id を返す。やめる・Esc は null。基準が無いときは「無い」とは表示せず、元のファイルを選ぶ
+// 入口を出す。地物数は後から埋まる（集計中は「…」）。
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { BackupEntry, BackupListing } from '../../shell/ipc/contract';
 import { BackupListDialog, formatByteSize } from './BackupListDialog';
 import { BACKUP_LIST_STRINGS } from './strings';
 
-afterEach(() => {
-  cleanup();
-});
 
 const at = (h: number, m: number): number => new Date(2026, 9, 3, h, m, 7).getTime();
 
@@ -64,7 +59,7 @@ describe('BackupListDialog', () => {
     expect(document.activeElement).toBe(rows[0]);
   });
 
-  it('地物数はまだ数えていない行は「…」で、後から届いた数で埋まる（手直し）', () => {
+  it('地物数はまだ数えていない行は「…」で、後から届いた数で埋まる', () => {
     const pending: BackupEntry[] = [
       { id: 'a', savedAtMs: at(14, 3), byteSize: 10, sourceName: 'w.gimoza' },
       { id: 'b', savedAtMs: at(13, 3), byteSize: 10, sourceName: 'w.gimoza' },
@@ -104,7 +99,7 @@ describe('BackupListDialog', () => {
     expect(screen.queryByTestId('backup-row')).toBeNull();
   });
 
-  it('基準が無いときは「無い」と言わず、元のファイルを選ぶ入口を出す（手直し）', () => {
+  it('基準が無いときは「無い」と言わず、元のファイルを選ぶ入口を出す', () => {
     const onPickSource = vi.fn();
     render(
       <BackupListDialog
@@ -122,7 +117,7 @@ describe('BackupListDialog', () => {
     expect(onPickSource).toHaveBeenCalledTimes(1);
   });
 
-  it('一覧が出ていても［別のファイルを選択…］で選び直せる（再手直し・司令塔の決定 2-4）', () => {
+  it('一覧が出ていても［別のファイルを選択…］で選び直せる', () => {
     const onPickSource = vi.fn();
     const view = render(
       <BackupListDialog listing={listingOf([])} onChoose={() => undefined} onPickSource={onPickSource} />,

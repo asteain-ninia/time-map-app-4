@@ -6,7 +6,7 @@
 //
 //   npx vitest run src/ui/reparent/move-absent-aggregate.test.tsx
 
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parentCreate, parentExisting, parentNone } from '../../domain/affiliation/decision';
@@ -39,7 +39,6 @@ vi.mock('../state/store', async (load) =>
   (await import('../fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

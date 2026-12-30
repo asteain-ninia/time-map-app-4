@@ -1,9 +1,9 @@
 // B499・B507: テキスト・数値の入力欄における Ctrl+Z・Ctrl+Y。その欄に入力した文字だけを戻し、ブラウザの取り消し（別の
 // 欄まで戻す）はどこでも使わない。ブラウザの取り消しで実際に年の欄が戻ることは E2E（`text-undo-per-field.spec.ts`）で
 // 確認する。
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BLOCKED, pressHistoryKey as press, spinInto as spin, typeInto as type, type TextField } from '../../test-support/text-typing';
 import { EDIT_MODE } from '../state/session';
@@ -23,7 +23,6 @@ REGISTRY.register(COMMAND_ID.EditRedo, { run: mapRedo });
 const get = (id: string): TextField => screen.getByTestId<TextField>(id);
 
 beforeEach(() => vi.clearAllMocks());
-afterEach(() => cleanup());
 
 describe('板の中の欄（B499）', () => {
   function Host(): JSX.Element {
