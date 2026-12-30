@@ -22,6 +22,7 @@ import {
   squareCorners,
   worldToClient,
 } from './helpers';
+import { savedManifest } from './saved-manifest';
 
 type Pt = readonly [string, number, number];
 
@@ -133,9 +134,7 @@ test.describe('B42 — 隠れた持ち主の共有頂点も、見えている地
       await page.keyboard.press('Control+s');
       await page.getByTestId('overwrite-confirm').click();
       await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
-      const saved = JSON.parse(
-        strFromU8(unzipSync(new Uint8Array(readFileSync(tampered)))['manifest.json']!),
-      ) as { histories: readonly SavedHistory[] };
+      const saved = savedManifest(tampered) as { histories: readonly SavedHistory[] };
       const created = saved.histories
         .flatMap((h) => h.entries.flatMap((e) => e.anchor.snapshot.features))
         .find((f) => f.id !== 'A' && f.id !== 'B');

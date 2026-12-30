@@ -30,12 +30,9 @@
 //   検査（録画の後）: 保存したファイルを読み直し、集約地物と面の年ごとの姿・上位領域・錨、片の面積の比、
 //         1771 年は始まりのファイルと同じ、データ整合性チェックの食い違いが 0。
 
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { expect, test } from '@playwright/test';
 
-import { readSourceText } from '../../src/test-support/read-source-text';
 import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
 import { asFeatureId } from '../../src/domain/ids';
 import type { DomainProject } from '../../src/domain/persistence/index';
@@ -43,9 +40,8 @@ import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { REPARENT_STRINGS } from '../../src/ui/reparent/strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from '../../src/ui/shell/command-result-strings';
-import { verticesAt } from '../../src/ui/live-lookup';
-import { segmentsCross, thinPath, type LonLat } from '../../manual/tools/thin';
-import { leaveViewMode, openDepthOptions, type WorldPos } from '../helpers';
+import { thinPath, type LonLat } from '../../manual/tools/thin';
+import { leaveViewMode, openDepthOptions } from '../helpers';
 import {
   clearSelectionByEscape,
   confirmReparent,
@@ -76,7 +72,8 @@ import {
   timeDigest,
 } from './sample';
 import { jumpDay, jumpYear, saveAsFromMenu } from './steps';
-import { toTimePoint, whenText, type When } from './when';
+import { whenText, type When } from './when';
+import { asWorld, crossedEdgeCount, featureNamed, nearestVertexM, readSampleJson, ringsOf } from './shapes';
 
 const SAMPLE_ID = '14-poland-partitions';
 const SAVED_FILE = '14-poland-partitions-after.gimoza';
@@ -114,9 +111,7 @@ interface CutClicks {
   readonly restAt: LonLat;
   readonly points: LonLat[];
 }
-const CLICKS = JSON.parse(
-  readSourceText(join(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..'), 'manual', 'samples', SAMPLE_ID, 'clicks.json')),
-) as { readonly cuts: readonly CutClicks[]; readonly russia1795: { readonly areaShareOf1771: number } };
+const CLICKS = readSampleJson(SAMPLE_ID, 'clicks.json') as { readonly cuts: readonly CutClicks[]; readonly russia1795: { readonly areaShareOf1771: number } };
 /** 1 本の分断線は 30 点まで。隣の点とは 3 km 以上離す。 */
 const CUTS = new Map(CLICKS.cuts.map((c) => [c.key, { ...c, thinned: thinPath(c.points, { maxPoints: 30, minSpacingM: 3000 }) }] as const));
 function cut(key: string) {
@@ -129,33 +124,6 @@ const CUT_VERTEX_CLEARANCE_M = 100;
 /** 面積の比のずれとして許す幅（押した位置が画面の 1 画素ほどずれる）。 */
 const SHARE_TOLERANCE = 0.01;
 
-const asWorld = (p: LonLat): WorldPos => ({ lon: p[0], lat: p[1] });
-
-/** 面の輪の座標。 */
-function ringsOf(project: DomainProject, year: When, feature: Feature): LonLat[][] {
-  if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const store = verticesAt(project, toTimePoint(year)).byId;
-  return feature.shape.rings.map((r) =>
-    r.vertexIds.map((id): LonLat => {
-      const c = store.get(id)?.coordinate;
-      if (c === undefined) throw new Error(`頂点 ${String(id)} が無い`);
-      return [c.lon, c.lat];
-    }),
-  );
-}
-
-/** 点 q と線分 a-b の距離（m。緯度で経度を縮めた平らな座標）。 */
-function distanceToSegmentM(q: LonLat, a: LonLat, b: LonLat): number {
-  const k = (Math.PI / 180) * 6_371_008.8;
-  const c = Math.cos((q[1] * Math.PI) / 180);
-  const [ax, ay, bx, by, qx, qy] = [a[0] * k * c, a[1] * k, b[0] * k * c, b[1] * k, q[0] * k * c, q[1] * k];
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len2 = dx * dx + dy * dy;
-  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((qx - ax) * dx + (qy - ay) * dy) / len2));
-  return Math.hypot(qx - (ax + t * dx), qy - (ay + t * dy));
-}
-
 /** 面の、経度・緯度の平面での面積（`clicks.json` の比と同じ測り方。穴は無い）。 */
 function planarArea(project: DomainProject, year: When, feature: Feature): number {
   return ringsOf(project, year, feature).reduce((sum, ring) => {
@@ -167,13 +135,6 @@ function planarArea(project: DomainProject, year: When, feature: Feature): numbe
     }
     return sum + Math.abs(twice) / 2;
   }, 0);
-}
-
-/** その年の、その名前の地物（1 つに決まること）。 */
-function byName(project: DomainProject, year: When, name: string): Feature {
-  const found = featuresAtTime(project, year).filter((f) => f.attributes.name === name);
-  expect(found, `${whenText(year)}の ${name}`).toHaveLength(1);
-  return found[0]!;
 }
 
 /** 分割を 1 回: 面「王冠領とリトアニア大公国」を `restAt` で押して選び、線の点を打ち、残る片（restAt を含む片）を選ぶ。 */
@@ -243,11 +204,11 @@ recordScenario(SAMPLE_ID, {
     for (const key of ['1772-prussia', '1772-austria', '1772-russia']) {
       const pts = cut(key).thinned.points;
       for (let i = 0; i + 1 < pts.length; i += 1) {
-        const crossed = face.reduce((n, r) => n + r.filter((p, j) => segmentsCross(pts[i]!, pts[i + 1]!, p, r[(j + 1) % r.length]!)).length, 0);
+        const crossed = crossedEdgeCount(pts[i]!, pts[i + 1]!, face);
         const outer = i === 0 || i + 2 === pts.length;
         expect(crossed, `${key} の辺 ${String(i)} が面の外周を横切る数`).toBe(outer ? 1 : 0);
         if (outer) {
-          const nearest = Math.min(...face.flat().map((q) => distanceToSegmentM(q, pts[i]!, pts[i + 1]!)));
+          const nearest = nearestVertexM(pts[i]!, pts[i + 1]!, face);
           // 外側の点と内側の点を結ぶ線は、元の線が通っていた外周の頂点をちょうど通る（ファイル先頭の注釈を
           // 参照）。ここでは、その頂点のほかに近い頂点が無いことまでは求めず、数を標準出力に書くだけにする。
           console.log(`[14-poland-partitions] ${key} の辺 ${String(i)} と外周の頂点の距離 ${nearest.toFixed(0)} m（${String(CUT_VERTEX_CLEARANCE_M)} m 未満は頂点を通る）`);
@@ -402,7 +363,7 @@ recordScenario(SAMPLE_ID, {
     expect(aggregates.map((f) => f.attributes.name).sort()).toEqual([COMMONWEALTH_NAME, ...Object.values(POWERS).map((p) => p.name)].sort());
     // 下位領域をすべて失った共和国の記録は切られず、その歴上点から存在しないことは読む側が決める。
     expect(featuresAtTime(saved, THIRD).map((f) => String(f.id))).not.toContain(COMMONWEALTH);
-    const power = (p: Power) => byName(saved, FIRST, POWERS[p].name);
+    const power = (p: Power) => featureNamed(saved, FIRST, POWERS[p].name);
     for (const p of ['prussia', 'austria', 'russia'] as const) {
       expect(anchorSpans(saved, String(power(p).id))[0]?.[0], `${POWERS[p].name}の始まり`).toBe(whenText(FIRST));
       expect(power(p).kindLabel).toBe(POWERS[p].kind);
@@ -423,7 +384,7 @@ recordScenario(SAMPLE_ID, {
     expect(leafNames(1806)).toEqual([...pieceNames, RUSSIA_1795].sort());
     expect(leafNames(WARSAW)).toEqual([...pieceNames.filter((n) => n !== cut('1793-prussia').label && n !== cut('1795-prussia').label), RUSSIA_1795, DUCHY.name].sort());
     // ワルシャワ公国は 1807 年から最上位で、種別「公国」。プロイセン王国の 1807 年の下位領域は第 1 次分割の片だけ。
-    const duchy = byName(saved, WARSAW, DUCHY.name);
+    const duchy = featureNamed(saved, WARSAW, DUCHY.name);
     // 分割前日と当日の面数・共和国の存否。年だけを渡す誤りも検出する。
     for (const [before, at, beforeCount, afterCount] of [
       [timePointYearMonthDay(1772, 8, 4), FIRST, 1, 4],
@@ -439,7 +400,7 @@ recordScenario(SAMPLE_ID, {
     expect(duchy.kindLabel).toBe(DUCHY.kind);
     expect(anchorSpans(saved, String(duchy.id))[0]?.[0]).toBe(whenText(WARSAW));
     expect(topLevelIdsAtTime(saved, WARSAW)).toContain(String(duchy.id));
-    expect(childIdsAtTime(saved, WARSAW, asFeatureId(String(power('prussia').id)))).toEqual([String(byName(saved, WARSAW, cut('1772-prussia').label).id)]);
+    expect(childIdsAtTime(saved, WARSAW, asFeatureId(String(power('prussia').id)))).toEqual([String(featureNamed(saved, WARSAW, cut('1772-prussia').label).id)]);
     // 各片の上位領域。
     const expectedParent: Readonly<Record<string, Power>> = {
       '1772-prussia': 'prussia',
@@ -451,7 +412,7 @@ recordScenario(SAMPLE_ID, {
       '1795-austria': 'austria',
     };
     for (const c of CLICKS.cuts) {
-      const piece = byName(saved, 1806, c.label);
+      const piece = featureNamed(saved, 1806, c.label);
       expect(childIdsAtTime(saved, 1806, asFeatureId(String(power(expectedParent[c.key]!).id))), `${c.label}の上位領域`).toContain(String(piece.id));
       expect(piece.kindLabel).toBe(PIECE_KIND);
     }
@@ -460,7 +421,7 @@ recordScenario(SAMPLE_ID, {
     const shares: string[] = [];
     for (const c of CLICKS.cuts) {
       const at = c.year === 1772 ? FIRST : c.year === 1793 ? SECOND : THIRD;
-      const share = planarArea(saved, at, byName(saved, at, c.label)) / total;
+      const share = planarArea(saved, at, featureNamed(saved, at, c.label)) / total;
       shares.push(`${c.label} ${share.toFixed(4)}（${c.areaShareOf1771}）`);
       expect(Math.abs(share - c.areaShareOf1771), `${c.label}の面積の比`).toBeLessThan(SHARE_TOLERANCE);
     }

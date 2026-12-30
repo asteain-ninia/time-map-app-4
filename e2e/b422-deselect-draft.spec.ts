@@ -1,7 +1,15 @@
 import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
-import { committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, projectStats, worldToClient } from './helpers';
+import {
+  committedVertices,
+  enterEditMode,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  projectStats,
+  clickWorld,
+} from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
 for (const size of [2, 1]) {
@@ -14,13 +22,9 @@ for (const size of [2, 1]) {
       await jumpToYear(page,1150);
       await enterEditMode(page);
       await page.getByTestId('tool-edit.knife').click();
-      const click = async (lon:number,lat:number) => {
-        const p = await worldToClient(page,{lon,lat});
-        await page.mouse.click(p.x,p.y);
-      };
-      await click(0,0);
-      await click(-14,-10);
-      if (size===2) await click(14,10);
+      await clickWorld(page,[0,0]);
+      await clickWorld(page,[-14,-10]);
+      if (size===2) await clickWorld(page,[14,10]);
       const count=page.getByTestId('knife-point-count');
       await expect(count).toHaveText(String(size));
       const selected=page.getByTestId('app-active-feature');

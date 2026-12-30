@@ -39,16 +39,17 @@ import { recordScenario, type Point, type ScenarioContext } from './recorder';
 import {
   childIdsAtTime,
   expectSampleFileClean,
-  featuresAtTime,
   openSample,
   publishSampleFiles,
   readSavedSample,
   setListHeight,
   topLevelIdsAtTime,
   timeDigest,
+  featureAtTime,
 } from './sample';
 import { jumpDay, saveAsFromMenu } from './steps';
 import { toTimePoint, whenText, type When } from './when';
+import { leaveViewMode } from '../helpers';
 
 const SAMPLE_ID = '02-alaska';
 /** 保存の名前。ダウンロードの「保存した後のファイル」（`manual/out/02-alaska-after.gimoza`）と同じ名前にした。 */
@@ -91,16 +92,9 @@ async function mapPointNear(ctx: ScenarioContext, at: { lon: number; lat: number
   return ctx.mapPoint({ lon, lat: at.lat });
 }
 
-/** その歴上点のアラスカ（無ければ落とす）。 */
-function alaskaAt(project: DomainProject, at: When) {
-  const found = featuresAtTime(project, at).find((f) => f.id === ALASKA);
-  if (found === undefined) throw new Error(`${whenText(at)}にアラスカが居ない`);
-  return found;
-}
-
 /** アラスカの形の要約（輪ごとの頂点の id と、その歴上点の頂点の座標）。 */
 function alaskaShape(project: DomainProject, at: When): { rings: number; vertices: number; digest: string } {
-  const feature = alaskaAt(project, at);
+  const feature = featureAtTime(project, at, ALASKA);
   if (!('shape' in feature)) throw new Error('アラスカが面ではない');
   const byId = verticesAt(project, toTimePoint(at)).byId;
   const rings = feature.shape.rings.map((r) => r.vertexIds.map((v) => {
@@ -120,8 +114,7 @@ recordScenario(SAMPLE_ID, {
     // 一覧は「印の帯＋2 行」と「3 行」が入れば足りる。鍵を開けた後の「選んだ地物」の欄を広くしておく。
     await setListHeight(page, 250);
     // 筋書きの準備のとおり、鍵は録画の前に開けておく（見本 01 で鍵を開ける所は見せた）。
-    await page.getByTestId('mode-view').click();
-    await expect(page.getByTestId('mode-view')).toHaveAttribute('aria-pressed', 'false');
+    await leaveViewMode(page);
     // 一覧の行や鍵に残る焦点の枠を外す（地図の左上の隅。何も無い所）。
     await page.getByTestId('map-input-layer').click({ position: { x: 5, y: 5 } });
     await expect(page.getByTestId('app-active-feature')).toHaveText('');
@@ -232,7 +225,7 @@ recordScenario(SAMPLE_ID, {
     const series = saved.histories.find((h) => h.featureId === ALASKA)?.series;
     expect(series?.entries.map((e) => e.start), 'アラスカの錨の始まり').toEqual(ANCHOR_STARTS.map(toTimePoint));
     const at = (when: When) => {
-      const f = alaskaAt(saved, when);
+      const f = featureAtTime(saved, when, ALASKA);
       return { name: f.attributes.name, kind: f.kindLabel, parent: f.parentId === undefined ? undefined : String(f.parentId) };
     };
     expect(at(1825)).toEqual({ name: RUSSIAN_AMERICA_NAME, kind: RUSSIAN_COLONY_KIND, parent: undefined });

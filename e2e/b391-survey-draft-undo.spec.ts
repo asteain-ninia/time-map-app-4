@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { SURVEY_STRINGS } from '../src/ui/survey/strings';
 
 import { commitOneFace, launchApp } from './helpers';
+import { undoWhenTextAppears } from './draft-undo-steps';
 
 test('測量: 始点の受け付け直後の Ctrl+Z は地物の履歴へ届かない（B391）', async () => {
   const { page, app } = await launchApp();
@@ -17,17 +18,7 @@ test('測量: 始点の受け付け直後の Ctrl+Z は地物の履歴へ届か�
     await expect(next).toContainText(SURVEY_STRINGS.nextStepIdle);
 
     // 始点が受け付けられたことを案内の更新で見て、その場で鍵盤へ送り込む。
-    await next.evaluate((indicator, pendingText) => {
-      const observer = new MutationObserver(() => {
-        if (!indicator.textContent?.includes(pendingText)) return;
-        observer.disconnect();
-        indicator.setAttribute('data-accepted-point', '1');
-        (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', {
-          key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true,
-        }));
-      });
-      observer.observe(indicator, { childList: true, characterData: true, subtree: true });
-    }, SURVEY_STRINGS.guideAwaitingEnd);
+    await undoWhenTextAppears(next, SURVEY_STRINGS.guideAwaitingEnd);
     await page.mouse.click(cx, cy);
     await expect(next).toHaveAttribute('data-accepted-point', '1');
     await expect(next).toContainText(SURVEY_STRINGS.guideAwaitingEnd);

@@ -313,6 +313,25 @@ export async function confirmDeleteIfAsked(page: Page): Promise<void> {
   await expect(confirm).toHaveCount(0);
 }
 
+/** 入力の途中を捨てるかを聞く板が出ていないことを、少し待ってから確かめる（遅れて開く板も拾う）。 */
+export async function expectNoBoard(page: Page): Promise<void> {
+  await page.waitForTimeout(400);
+  await expect(page.locator('[data-testid$="-draft-discard-confirm"]')).toHaveCount(0);
+}
+
+/** 入力欄から焦点を外し、地図に鍵盤が届く状態にして押す。 */
+export async function pressOnMap(page: Page, chord: string): Promise<void> {
+  await page.getByTestId('statusbar-result').click();
+  await expect(page.getByTestId('app-focus-owner')).toHaveText('map');
+  await page.keyboard.press(chord);
+}
+
+/** 描画の領域の大きさを変えて、レイアウトが落ち着くまで待つ。本物の窓は変えない（変えるのは `resizeWindow`）。 */
+export async function resizeViewport(page: Page, width: number, height: number): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(150);
+}
+
 /** 頂点の削除の確認が出るのを待って、確定する。 */
 export async function confirmVertexDelete(page: Page): Promise<void> {
   const impact = page.getByTestId('vertex-delete-impact');
@@ -337,6 +356,14 @@ export async function openDepthOptions(page: Page): Promise<void> {
     await button.click();
   }
   await expect(button).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** オプションバーの「表示 ▾」を開く。既に開いていれば何もしない。 */
+export async function openDisplayFilter(page: Page): Promise<void> {
+  if ((await page.getByTestId('option-display-panel').getAttribute('hidden')) !== null) {
+    await page.getByTestId('option-display-button').click();
+  }
+  await expect(page.getByTestId('display-filter')).toBeVisible();
 }
 
 /**
@@ -534,6 +561,18 @@ export async function addInputLayerBox(
 /** 中心 (cx, cy) と半径 half (px) の正方形の 4 隅 (左上から時計回り)。 */
 export function squareCorners(cx: number, cy: number, half: number): readonly ScreenPoint[] {
   return rectCorners(cx, cy, half, half);
+}
+
+/** 正方形 a の右の 2 頂点から 2px ずらした点（吸着して共有頂点になる）と、同じ幅の右端からなる、右隣の面の 4 隅。 */
+export function snappedRightCorners(a: readonly ScreenPoint[]): readonly ScreenPoint[] {
+  const [[left], [right, top], [, bottom]] = a as readonly [ScreenPoint, ScreenPoint, ScreenPoint];
+  const width = right - left;
+  return [
+    [right + 2, top + 2],
+    [right + width, top],
+    [right + width, bottom],
+    [right + 2, bottom - 2],
+  ];
 }
 
 /** 中心 (cx, cy)・半幅 hw・半高 hh (px) の長方形の 4 隅 (左上から時計回り)。 */
@@ -856,6 +895,11 @@ export async function textOf(page: Page, testId: string): Promise<string> {
   const target = page.getByTestId(testId);
   if ((await target.count()) === 0) return '';
   return ((await target.first().textContent()) ?? '').trim();
+}
+
+/** いま選ばれている頂点の id（無ければ空文字）。 */
+export async function activeVertex(page: Page): Promise<string> {
+  return ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
 }
 
 /** いま選ばれている地物の id（無ければ空文字）。 */
@@ -1366,33 +1410,6 @@ export async function railMarkPositions(page: Page): Promise<readonly number[]> 
     }
     return e2e.getAnchorMarkPositions();
   });
-}
-
-/**
- * 起動直後のカメラで、地図セルの中の **世界（経度 ±180 / 緯度 ±90）が占める帯**。
- *
- * **なぜ要るか**（増分 1 の教訓を増分 6 で踏み直した）: 地図セルの縦横の比によって、
- * 世界は幅いっぱいにも高さいっぱいにもならない。**増分 6 で時刻レールが 89.2px 縮んだ
- * ぶん地図が縦に伸び、上下に「世界の外」の帯ができた** ―― セルの上端から 40px の点は
- * 北緯 90 度より上になり、そこへ頂点を置こうとした spec が「そこは世界の外です」で
- * 落ちた。**固定 px で置かず、この帯から解くこと。**
- *
- * ⚠️ **前提: カメラが起動直後のまま**（世界全体が収まる視点）。パン・ズーム・全体表示の
- * あとは別の帯になるので、そのときは `map-input-layer` の `data-zoom` / `data-pan-*` から
- * 実際の変換を読むこと。
- */
-export function worldBandIn(box: {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}): { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number } {
-  const perDeg = Math.min(box.width / 360, box.height / 180);
-  const halfW = (perDeg * 360) / 2;
-  const halfH = (perDeg * 180) / 2;
-  const xc = box.x + box.width / 2;
-  const yc = box.y + box.height / 2;
-  return { left: xc - halfW, right: xc + halfW, top: yc - halfH, bottom: yc + halfH };
 }
 
 /**

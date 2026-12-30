@@ -1,14 +1,13 @@
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
-import { strFromU8, unzipSync } from 'fflate';
 
 import { manifestSchema } from '../src/domain/persistence/schema';
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
 
 import { armAddAreaTool, commitOneFace, jumpControls, jumpToYear, launchApp, placeVertices, requestYear, squareCorners } from './helpers';
 import { createScratchDirs } from './scratch-dirs';
+import { savedManifest } from './saved-manifest';
 
 const scratch = createScratchDirs('gimoza-b38-');
 test.afterEach(scratch.removeAll);
@@ -68,8 +67,7 @@ for (const route of ['slider', 'direct', 'calendar'] as const) {
         await expect(name).toHaveCount(0);
         await page.keyboard.press('Control+s');
         await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
-        const payload = unzipSync(new Uint8Array(readFileSync(target)))['manifest.json']!;
-        const manifest = manifestSchema.parse(JSON.parse(strFromU8(payload)));
+        const manifest = manifestSchema.parse(savedManifest(target));
         const child = manifest.histories.flatMap((h) =>
           h.entries.flatMap((e) => e.anchor.snapshot.features)
         ).find((f) => f.attributes.name === 'Selected-parent draft');

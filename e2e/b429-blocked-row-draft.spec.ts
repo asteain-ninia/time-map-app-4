@@ -2,8 +2,14 @@ import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import {
-  committedVertices, enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, projectStats,
-  worldToClient,
+  committedVertices,
+  enterEditMode,
+  expectCoveredByDraftConfirm,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  projectStats,
+  clickWorld,
 } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
@@ -21,13 +27,9 @@ for (const scenario of ['deselect-knife-2', 'deselect-knife-1', 'delete-drill-3'
       const tool = deletion ? 'drill' : 'knife';
       const size = deletion ? 3 : scenario === 'deselect-knife-2' ? 2 : 1;
       await page.getByTestId(`tool-edit.${tool}`).click();
-      const click = async (lon: number, lat: number) => {
-        const p = await worldToClient(page, { lon, lat });
-        await page.mouse.click(p.x, p.y);
-      };
-      await click(0, 0);
+      await clickWorld(page, [0, 0]);
       for (const [lon, lat] of [[-12, -10], [12, -10], [0, 10]].slice(0, size)) {
-        await click(lon!, lat!);
+        await clickWorld(page, [lon!, lat!]);
       }
       const count = page.getByTestId(deletion ? 'drill-vertex-count' : 'knife-point-count');
       const toolBoard = page.getByTestId(`${tool}-draft-discard-confirm`);

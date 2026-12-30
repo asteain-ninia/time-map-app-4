@@ -46,8 +46,8 @@ import {
   controlProblems,
   type ControlMetrics,
   type LaunchedApp,
-  type ScreenPoint,
   clickMenuCommand,
+  rectCorners,
 } from '../helpers';
 import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
 
@@ -401,20 +401,14 @@ test.describe('画面の文言の巡回（project: tour）', () => {
     const { app, page } = await launchSized(() => launchApp());
     try {
       await scene(page, 'F01-conflict', '重なりの解決の板', async () => {
-        const rect = (cx: number, cy: number, hw: number, hh: number): readonly ScreenPoint[] => [
-          [cx - hw, cy - hh],
-          [cx + hw, cy - hh],
-          [cx + hw, cy + hh],
-          [cx - hw, cy + hh],
-        ];
         await jumpToYear(page, 1200);
         await armAddAreaTool(page);
         const b = await addInputLayerBox(page);
         const cx = b.x + b.width / 2;
         const cy = b.y + b.height / 2;
-        await drawFace(page, rect(cx, cy, 150, 40), { name: '巡回の横長' });
+        await drawFace(page, rectCorners(cx, cy, 150, 40), { name: '巡回の横長' });
         await armAddAreaTool(page);
-        await drawFace(page, rect(cx, cy, 40, 140), { name: '巡回の縦長', waitForSelection: false });
+        await drawFace(page, rectCorners(cx, cy, 40, 140), { name: '巡回の縦長', waitForSelection: false });
         await expect(page.getByTestId('conflict-dialog')).toBeVisible();
       }, async () => undefined);
     } finally {

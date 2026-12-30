@@ -7,12 +7,11 @@
 //
 // ⚠️ 正本は開かない。一時ディレクトリのコピーを開く（§5.48）。
 
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { expect, test, type Page } from '@playwright/test';
-import { strFromU8, unzipSync } from 'fflate';
 
 import { APP_STRINGS } from '../src/ui/shell/strings';
 import {
@@ -26,6 +25,7 @@ import {
   worldToClient,
 } from './helpers';
 import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { savedManifest } from './saved-manifest';
 
 const STATUS = 'statusbar-result';
 
@@ -71,9 +71,7 @@ async function stopFrameRecorder(page: Page): Promise<FrameTimes> {
 
 /** 書き出したファイルから、`rootId` の下にある末端地物の名前を全部拾う。 */
 function namesUnder(path: string, rootId: string): ReadonlySet<string> {
-  const manifest = JSON.parse(
-    strFromU8(unzipSync(new Uint8Array(readFileSync(path)))['manifest.json']!),
-  ) as unknown;
+  const manifest = savedManifest(path);
   const features = new Map<
     string,
     { readonly kind: string; readonly parentId?: string; readonly attributes: { readonly name: string } }

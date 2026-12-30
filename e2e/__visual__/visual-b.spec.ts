@@ -25,7 +25,10 @@ import {
   confirmDeleteIfAsked,
   confirmVertexDelete,
   listedFeatureCount,
+  activeFeature,
+  activeVertex,
 } from '../helpers';
+import { handleCount } from '../map-observations';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__visual__');
@@ -64,28 +67,6 @@ function attachListeners(page: Page): void {
   page.on('crash', () => record('page.crash', 'renderer crashed'));
 }
 
-// --- live observability hooks -------------------------------------------------
-async function activeFeature(page: Page): Promise<string> {
-  return ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
-}
-async function activeVertex(page: Page): Promise<string> {
-  return ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
-}
-interface PrimitiveCounts {
-  handle: number;
-  shape: number;
-  point: number;
-  line: number;
-}
-async function handleCount(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getPrimitiveCounts: () => PrimitiveCounts };
-    }).__E2E__;
-    if (e2e === undefined) return -1;
-    return e2e.getPrimitiveCounts().handle;
-  });
-}
 async function featureListCount(page: Page): Promise<number> {
   // HB6: the 一覧 defaults to 現在時刻 mode (= 旧地物一覧), so feature-list-item-* rows are
   // in the DOM without a mode switch; the empty-state testid is now unified-list-empty.
@@ -105,6 +86,13 @@ async function armEditTool(page: Page, tool: string): Promise<boolean> {
   if ((await btn.getAttribute('aria-pressed')) !== 'true') await btn.click();
   return true;
 }
+/** 重なりの解決の画面が出ていれば、記録して取り消す。 */
+async function dismissConflict(page: Page, kind: string, detail: string): Promise<void> {
+  if ((await page.getByTestId('conflict-modal-root').count()) === 0) return;
+  record(kind, detail);
+  await page.getByTestId('conflict-cancel').click().catch(() => undefined);
+}
+
 async function showPropertiesTab(page: Page): Promise<void> {
   const tab = page.getByTestId('sidebar-tab-properties');
   if (await tab.isVisible().catch(() => false)) await tab.click().catch(() => undefined);
@@ -193,10 +181,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
         await page.mouse.move(midX + (attempt - 1) * 6, dragTo, { steps: 8 });
         await page.mouse.up();
         await page.waitForTimeout(250);
-        if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-          record('edge-add-conflict', `edge-add attempt ${attempt} surfaced conflict modal`);
-          await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-        }
+        await dismissConflict(page, 'edge-add-conflict', `edge-add attempt ${attempt} surfaced conflict modal`);
         const hc = await handleCount(page);
         if (hc > handlesBefore) {
           edgeAdded = true;
@@ -233,10 +218,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       await page.keyboard.press('Delete');
       await confirmVertexDelete(page);
       await page.waitForTimeout(300);
-      if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-        record('vertex-delete-conflict', 'vertex delete surfaced conflict modal');
-        await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-      }
+      await dismissConflict(page, 'vertex-delete-conflict', 'vertex delete surfaced conflict modal');
       const featAfterVtxDelete = await activeFeature(page);
       const vtxAfter = await activeVertex(page);
       const handlesAfterVtxDelete = await handleCount(page);
@@ -264,10 +246,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       await page.keyboard.press('Delete');
       await confirmDeleteIfAsked(page);
       await page.waitForTimeout(300);
-      if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-        record('feature-delete-conflict', 'feature delete surfaced conflict modal');
-        await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-      }
+      await dismissConflict(page, 'feature-delete-conflict', 'feature delete surfaced conflict modal');
       const listAfterFeatDelete = await featureListCount(page);
       const featAfterFeatDelete = await activeFeature(page);
       record(
@@ -335,10 +314,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
           await deleteItem.click();
           await confirmVertexDelete(page);
           await page.waitForTimeout(300);
-          if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-            record('context-delete-conflict', 'context-menu delete surfaced conflict modal');
-            await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-          }
+          await dismissConflict(page, 'context-delete-conflict', 'context-menu delete surfaced conflict modal');
         } else {
           record('context-delete-missing', 'deleteVertex item not present/enabled in context-menu');
         }

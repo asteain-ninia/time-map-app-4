@@ -33,7 +33,6 @@ import {
   jumpToYear,
   loadSyntheticNested,
   openPropertySection,
-  worldBandIn,
   addInputLayerBox,
   answerDraftDiscardIfAsked,
   armAddAreaTool,
@@ -52,6 +51,7 @@ import {
 } from './helpers';
 import { createScratchDirs } from './scratch-dirs';
 import { DRAFT_DISCARD_STRINGS } from '../src/ui/shell/strings';
+import { worldBand } from './__bughunt__/scene-layout';
 
 interface Rect {
   readonly x: number;
@@ -471,7 +471,7 @@ test.describe('増分 5c — 選択を捨てない・鍵盤の持ち主・Esc �
       })();
       // **世界の帯から解く**（増分 6 で地図が縦に 89.2px 伸び、セルの上下に「世界の外」が
       // できた ―― 固定の割合でセルを割ると、上の四角が北緯 90 度より上へ出て置けない）。
-      const band = worldBandIn(box);
+      const band = worldBand(box);
       const bandW = band.right - band.left;
       const bandH = band.bottom - band.top;
       const half = Math.round(Math.min(bandW, bandH) * 0.12);
@@ -1074,6 +1074,21 @@ async function scrollbarWidth(page: Page, selector: string): Promise<number> {
   }, selector);
 }
 
+/** オプションバーの設定欄の左右の端と、そこからはみ出した部品（出ていない部品は数えない）。 */
+async function settingsOverflow(page: Page): Promise<{
+  readonly frame: { readonly left: number; readonly right: number };
+  readonly escapees: readonly { readonly id: string; readonly left: number; readonly right: number }[];
+}> {
+  return page.getByTestId('option-bar-settings').evaluate((box) => {
+    const frame = box.getBoundingClientRect();
+    const escapees = Array.from(box.querySelectorAll('[data-testid]'))
+      .map((el) => ({ id: el.getAttribute('data-testid') ?? '?', r: el.getBoundingClientRect() }))
+      .filter(({ r }) => (r.width !== 0 || r.height !== 0) && (r.left < frame.left - 1 || r.right > frame.right + 1))
+      .map(({ id, r }) => ({ id, left: Math.round(r.left), right: Math.round(r.right) }));
+    return { frame: { left: Math.round(frame.left), right: Math.round(frame.right) }, escapees };
+  });
+}
+
 /**
  * ウィンドウのサイズを変更したあと、対象の矩形が落ち着くまで待機する。**固定の待ち時間は
  * 環境によって結果がばらつく**（増分 4 の全件ゲートの教訓）ため、「同じ値が 2 回連続したら変化が
@@ -1236,27 +1251,7 @@ test.describe('手直し D3 — 設定欄の畳み「≫」', () => {
         await settleLayout(page, 'option-bar-settings');
 
         // ---- ① 部品の矩形が設定欄の矩形の中にある。
-        const report = await page.evaluate(() => {
-          const box = document.querySelector('[data-testid="option-bar-settings"]');
-          if (box === null) throw new Error('設定欄が無い');
-          const frame = box.getBoundingClientRect();
-          const escapees: { id: string; left: number; right: number }[] = [];
-          for (const el of Array.from(box.querySelectorAll('[data-testid]'))) {
-            const r = el.getBoundingClientRect();
-            if (r.width === 0 && r.height === 0) continue; // 出ていない部品は数えない
-            if (r.left < frame.left - 1 || r.right > frame.right + 1) {
-              escapees.push({
-                id: el.getAttribute('data-testid') ?? '?',
-                left: Math.round(r.left),
-                right: Math.round(r.right),
-              });
-            }
-          }
-          return {
-            frame: { left: Math.round(frame.left), right: Math.round(frame.right) },
-            escapees,
-          };
-        });
+        const report = await settingsOverflow(page);
         expect(
           report.escapees,
           `窓幅 ${width} で設定欄（${report.frame.left}〜${report.frame.right}）から` +
@@ -2025,27 +2020,7 @@ test.describe('手直し 2 回目 (4) — 道具を構えても「≫」が設�
           await page.setViewportSize({ width, height: 800 });
           await settleLayout(page, 'option-bar-settings');
 
-          const report = await page.evaluate(() => {
-            const box = document.querySelector('[data-testid="option-bar-settings"]');
-            if (box === null) throw new Error('設定欄が無い');
-            const frame = box.getBoundingClientRect();
-            const escapees: { id: string; left: number; right: number }[] = [];
-            for (const el of Array.from(box.querySelectorAll('[data-testid]'))) {
-              const r = el.getBoundingClientRect();
-              if (r.width === 0 && r.height === 0) continue;
-              if (r.left < frame.left - 1 || r.right > frame.right + 1) {
-                escapees.push({
-                  id: el.getAttribute('data-testid') ?? '?',
-                  left: Math.round(r.left),
-                  right: Math.round(r.right),
-                });
-              }
-            }
-            return {
-              frame: { left: Math.round(frame.left), right: Math.round(frame.right) },
-              escapees,
-            };
-          });
+          const report = await settingsOverflow(page);
           expect(
             report.escapees,
             `${arm} を構えた窓幅 ${width} で設定欄（${report.frame.left}〜` +

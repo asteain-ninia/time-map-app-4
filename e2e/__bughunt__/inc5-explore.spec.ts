@@ -24,26 +24,10 @@ import {
   launchAppWithProject,
   leaveViewMode,
   openDepthOptions,
+  activeFeature,
 } from '../helpers';
 import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
-
-interface Finding {
-  readonly tag: string;
-  readonly detail: string;
-}
-
-function makeRecorder(): {
-  record: (tag: string, detail: string) => void;
-  findings: Finding[];
-} {
-  const findings: Finding[] = [];
-  return {
-    record: (tag, detail) => {
-      findings.push({ tag, detail });
-    },
-    findings,
-  };
-}
+import { makeRecorder } from './findings';
 
 /**
  * 1 段に並ぶ道具（レールの順）。「測る」は別の軸なので下で個別に掃く。
@@ -52,10 +36,6 @@ function makeRecorder(): {
  * 道具を足しても spec は古い顔ぶれのまま緑で通った。
  */
 const RAIL_TOOLS = ALL_TOOL_TESTIDS;
-
-async function activeFeature(page: Page): Promise<string> {
-  return ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
-}
 
 async function focusOwner(page: Page): Promise<string> {
   return ((await page.getByTestId('app-focus-owner').textContent()) ?? '').trim();

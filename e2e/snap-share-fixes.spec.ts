@@ -38,6 +38,7 @@ import {
   squareCorners,
   type WorldPos,
   vertexHandlePositions,
+  snappedRightCorners,
 } from './helpers';
 
 test.describe('増分 3 の手直し — 実アプリで固定する', () => {
@@ -58,7 +59,6 @@ test.describe('増分 3 の手直し — 実アプリで固定する', () => {
       await drawFace(page, aCorners, { name: 'A' });
 
       const aTopRight = aCorners[1]!;
-      const aBottomRight = aCorners[2]!;
 
       // --- 1500 年へ移り、A の右辺の 2 隅へ吸着させて B を描く。--------------
       // B の履歴は 1500 年から始まる ＝ **0 年には存在しない**。手直し前の伝播は
@@ -67,12 +67,7 @@ test.describe('増分 3 の手直し — 実アプリで固定する', () => {
       await armAddAreaTool(page);
       await page.mouse.move(aTopRight[0] + 2, aTopRight[1] + 2);
       await expect(page.getByTestId('option-bar-next-step')).toContainText('頂点に合わせます');
-      const bCorners: ReadonlyArray<readonly [number, number]> = [
-        [aTopRight[0] + 2, aTopRight[1] + 2],
-        [aTopRight[0] + 2 * half, aTopRight[1]],
-        [aBottomRight[0] + 2 * half, aBottomRight[1]],
-        [aBottomRight[0] + 2, aBottomRight[1] - 2],
-      ];
+      const bCorners = snappedRightCorners(aCorners);
       await drawFace(page, bCorners, { name: 'B' });
 
       // --- 0 年へ戻って A の右上角を上へ動かす。-----------------------------

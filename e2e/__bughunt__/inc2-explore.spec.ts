@@ -35,19 +35,13 @@ import {
   projectStats,
 } from '../helpers';
 import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { unexpectedAnomalies } from './findings';
 
 /**
  * **保留して構わない既知の [異常]**（前方一致で突き合わせる）。空なら「異常はゼロで
  * なければならない」。ここへ載せるときは、現状.md の項目番号を必ず添える。
  */
 const KNOWN_ANOMALIES: readonly string[] = [];
-
-/** [異常] の行だけを取り出し、既知の一覧に無いものを返す。 */
-function unexpectedAnomalies(observations: readonly string[]): readonly string[] {
-  return observations
-    .filter((o) => o.startsWith('[異常]'))
-    .filter((o) => !KNOWN_ANOMALIES.some((known) => o.startsWith(known)));
-}
 
 /** 掃く年（実データの錨はすべて 0 年なので、全部が「新しく作る」側になる）。 */
 const YEARS = [1000, 2000, 3000] as const;
@@ -281,7 +275,7 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
     expect(canonicalAfter.mtimeMs).toBe(canonicalBefore.mtimeMs);
 
     // **[異常] が 1 行でもあれば落ちる**（G4 / GPT#13）。
-    expect(unexpectedAnomalies(observations)).toEqual([]);
+    expect(unexpectedAnomalies(observations, KNOWN_ANOMALIES)).toEqual([]);
   });
 
   test('合成データで年をまたいで刻んでも、錨表と存続期間と一覧が食い違わない', async () => {
@@ -340,6 +334,6 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
       await app.close();
     }
 
-    expect(unexpectedAnomalies(observations)).toEqual([]);
+    expect(unexpectedAnomalies(observations, KNOWN_ANOMALIES)).toEqual([]);
   });
 });

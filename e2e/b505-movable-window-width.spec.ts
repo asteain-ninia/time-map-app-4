@@ -9,18 +9,9 @@ import { history, leafTile } from '../src/domain/deletion/fixtures';
 
 import { launchApp, loadProject } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
+import { LONG_NAMES, WINDOW_SIZES } from './fixtures/window-fit';
 
-const NAMES = {
-  短い名前: '国',
-  '日本語 40 字': '東方辺境諸侯領連合王国及び北部高原自治都市同盟共同統治地域特別行政管区第七番区画',
-  '区切りの無い英数字 80 字': 'Abcdefghij'.repeat(8),
-} as const;
-
-const SIZES = [
-  { width: 1280, height: 800 },
-  { width: 1024, height: 700 },
-  { width: 800, height: 600 },
-] as const;
+const NAMES = { 短い名前: '国', ...LONG_NAMES } as const;
 
 /** 中身の上限 520px と左右の余白 16px ずつ。中身が窓より高いときの、縦のスクロールバーの幅は数えない。 */
 const MAX_WIDTH = 552;
@@ -37,7 +28,7 @@ function writeProject(name: string, overlapping: boolean): string {
 }
 
 async function expectFits(page: Page): Promise<void> {
-  for (const size of SIZES) {
+  for (const size of WINDOW_SIZES) {
     await page.setViewportSize(size);
     const where = `${String(size.width)}x${String(size.height)}`;
     const fit = await page.locator('.draggable-panel').evaluate((el) => {
@@ -64,7 +55,7 @@ for (const [label, name] of Object.entries(NAMES)) {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
     try {
-      await page.setViewportSize(SIZES[0]);
+      await page.setViewportSize(WINDOW_SIZES[0]);
       expect(await loadProject(page, writeProject(name, false))).toBe('loaded');
       await page.getByTestId('feature-list-item-b').click();
       await page.getByTestId('open-detail-button').click();
@@ -73,7 +64,7 @@ for (const [label, name] of Object.entries(NAMES)) {
       await page.locator('.draggable-panel__close').click();
       await expect(page.locator('.draggable-panel')).toHaveCount(0);
 
-      await page.setViewportSize(SIZES[0]);
+      await page.setViewportSize(WINDOW_SIZES[0]);
       const loading = loadProject(page, writeProject(name, true));
       await expect(page.getByTestId('repair-dialog')).toContainText(`${name}b`);
       await expectFits(page);

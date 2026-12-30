@@ -33,7 +33,6 @@ import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { KNIFE_STRINGS } from '../../src/ui/knife/strings';
 import { verticesAt } from '../../src/ui/live-lookup';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
-import { DISPLAY_CONTROL_STRINGS } from '../../src/ui/shell/strings';
 import { pickTool, propertyField, typeIntoProperty } from './edit-steps';
 import { recordScenario } from './recorder';
 import {
@@ -48,6 +47,8 @@ import {
 } from './sample';
 import { jumpDay, saveAsFromMenu, stepYear } from './steps';
 import { toTimePoint, whenText, type When } from './when';
+import { leaveViewMode } from '../helpers';
+import { raiseDepthToOne } from './memo-display';
 
 const SAMPLE_ID = '03-dakota';
 /** 保存の名前。ダウンロードの「保存した後のファイル」（`manual/out/03-dakota-after.gimoza`）と同じ名前にした。 */
@@ -128,8 +129,7 @@ recordScenario(SAMPLE_ID, {
     // 一覧は 5 行が入れば足りる。鍵を開けた後の「選んだ地物」の欄を広くしておく。
     await setListHeight(page, 250);
     // 筋書きの準備のとおり、鍵は録画の前に開けておく（見本 01 で鍵を開ける所は見せた）。
-    await page.getByTestId('mode-view').click();
-    await expect(page.getByTestId('mode-view')).toHaveAttribute('aria-pressed', 'false');
+    await leaveViewMode(page);
     // 鍵に残る焦点の枠を外す（地図の左上の隅。何も無い所）。
     await page.getByTestId('map-input-layer').click({ position: { x: 5, y: 5 } });
     await expect(page.getByTestId('app-active-feature')).toHaveText('');
@@ -151,17 +151,7 @@ recordScenario(SAMPLE_ID, {
     //    ［深さ ▾］の［＋］で深さを 1 にして、ダコタ準州とまわりの 3 州を分けて見せる。
     ctx.mark('1888 年の姿');
     await ctx.pause(2000);
-    const depthButton = page.getByTestId('option-depth-button');
-    await ctx.click(depthButton, { label: '深さを開く' });
-    await expect(depthButton).toHaveAttribute('aria-expanded', 'true');
-    await ctx.pause(600);
-    await ctx.click(page.getByRole('button', { name: DISPLAY_CONTROL_STRINGS.globalDepthUpLabel, exact: true }), {
-      label: '深さを 1 に',
-    });
-    await expect(page.getByTestId('global-depth-readout')).toContainText(`${DISPLAY_CONTROL_STRINGS.globalDepthLabel}: 1`);
-    await ctx.pause(1000);
-    await ctx.click(depthButton);
-    await expect(depthButton).toHaveAttribute('aria-expanded', 'false');
+    await raiseDepthToOne(ctx);
     await ctx.pause(1200);
 
     // 地図でダコタ準州を押し、右の欄の名前・種別・上位領域を見せる。

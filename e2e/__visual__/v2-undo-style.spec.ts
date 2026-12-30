@@ -13,7 +13,8 @@ import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Page } from '@playwright/test';
 
-import { launchApp, enterEditMode, commitSquareFace, confirmDeleteIfAsked } from '../helpers';
+import { launchApp, enterEditMode, commitSquareFace, confirmDeleteIfAsked, activeFeature } from '../helpers';
+import { drawnFeatureCount } from '../map-observations';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__visual__');
@@ -93,15 +94,6 @@ async function sampleFill(page: Page, cx: number, cy: number): Promise<string> {
   return out.join(' ');
 }
 
-async function activeFeature(page: Page): Promise<string> {
-  return ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
-}
-async function drawnCount(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as { __E2E__?: { getDrawnFeatureCount: () => number } }).__E2E__;
-    return e2e === undefined ? -1 : e2e.getDrawnFeatureCount();
-  });
-}
 async function panelText(page: Page): Promise<string> {
   const p = page.getByTestId('sidebar-panel-properties');
   if ((await p.count()) === 0) return '(panel absent)';
@@ -127,7 +119,7 @@ test.describe('V2 — 削除→Ctrl+Z 復活後の塗り色 (現HEAD)', () => {
 
       // ---- 1) commit ONE square 面 through the live add導線 -------------------
       const faceId = await commitSquareFace(page, cx, cy, half);
-      record('committed', `faceId="${faceId}" drawn=${await drawnCount(page)}`);
+      record('committed', `faceId="${faceId}" drawn=${await drawnFeatureCount(page)}`);
 
       // ---- 2) CALIBRATION A: just committed => SELECTED (active) -------------
       const tab = page.getByTestId('sidebar-tab-properties');
@@ -162,7 +154,7 @@ test.describe('V2 — 削除→Ctrl+Z 復活後の塗り色 (現HEAD)', () => {
       // ---- 4) select the face, then 地物削除 (no vertex selected) -------------
       await page.mouse.click(cx, cy);
       await page.waitForTimeout(300);
-      record('C-reselected', `active="${await activeFeature(page)}" drawn=${await drawnCount(page)}`);
+      record('C-reselected', `active="${await activeFeature(page)}" drawn=${await drawnFeatureCount(page)}`);
       const sReSel = await samplePixel(page, cx, cy);
       record('C-selected-again', `rgba=[${sReSel.rgba.join(',')}]`);
       record('C-fill', await sampleFill(page, cx, cy));
@@ -176,7 +168,7 @@ test.describe('V2 — 削除→Ctrl+Z 復活後の塗り色 (現HEAD)', () => {
         await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       }
       const sDeleted = await samplePixel(page, cx, cy);
-      record('D-deleted', `active="${await activeFeature(page)}" drawn=${await drawnCount(page)} rgba=[${sDeleted.rgba.join(',')}]`);
+      record('D-deleted', `active="${await activeFeature(page)}" drawn=${await drawnFeatureCount(page)} rgba=[${sDeleted.rgba.join(',')}]`);
       record('D-panel', await panelText(page));
       await shot(page, 'v2-03-deleted');
 
@@ -185,7 +177,7 @@ test.describe('V2 — 削除→Ctrl+Z 復活後の塗り色 (現HEAD)', () => {
       await page.waitForTimeout(600);
       const sUndo = await samplePixel(page, cx, cy);
       const undoActive = await activeFeature(page);
-      record('E-undo', `active="${undoActive}" drawn=${await drawnCount(page)} rgba=[${sUndo.rgba.join(',')}]`);
+      record('E-undo', `active="${undoActive}" drawn=${await drawnFeatureCount(page)} rgba=[${sUndo.rgba.join(',')}]`);
       record('E-fill', await sampleFill(page, cx, cy));
       record('E-panel', await panelText(page));
       await shot(page, 'v2-04-undo-restored');
@@ -238,7 +230,7 @@ test.describe('V2 — 削除→Ctrl+Z 復活後の塗り色 (現HEAD)', () => {
       // A8: 地物の削除は 3 経路とも確認を通る（Delete キーもその 1 つ）。
       await confirmDeleteIfAsked(page);
       await page.waitForTimeout(500);
-      record('V-deleted', `active="${await activeFeature(page)}" drawn=${await drawnCount(page)}`);
+      record('V-deleted', `active="${await activeFeature(page)}" drawn=${await drawnFeatureCount(page)}`);
       await page.keyboard.press('Control+z');
       await page.waitForTimeout(800);
       const handles = await page.evaluate(() => {
@@ -247,7 +239,7 @@ test.describe('V2 — 削除→Ctrl+Z 復活後の塗り色 (現HEAD)', () => {
         }).__E2E__;
         return e2e === undefined ? -1 : e2e.getPrimitiveCounts().handle;
       });
-      record('V-undo', `active="${await activeFeature(page)}" drawn=${await drawnCount(page)} handles=${handles}`);
+      record('V-undo', `active="${await activeFeature(page)}" drawn=${await drawnFeatureCount(page)} handles=${handles}`);
       record('V-fill-undo', await sampleFill(page, cx, cy));
       record('V-panel', await panelText(page));
       await shot(page, 'v2-07-variant-undo-restored');
