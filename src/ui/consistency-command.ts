@@ -10,7 +10,7 @@ import { referencedVertexIds } from '../domain/feature';
 import { getVertex } from '../domain/vertex';
 import { compare as compareTime } from '../domain/time/normalized';
 import { coordinatesEqual } from '../domain/coordinate';
-import type { TimePoint } from '../domain/time/time-point';
+import type { TimeValue } from '../domain/time/time-point';
 import { featuresEqual } from '../domain/persistence/serialize';
 import { type DomainRoot, calendar } from './consistency-context';
 
@@ -49,7 +49,7 @@ function featureIdsInHistories(root: DomainRoot): Set<FeatureId> {
 export function changedHistoryFeatureIds(baseline: DomainRoot, finalState: DomainRoot): Set<FeatureId> {
   const changed = new Set<FeatureId>();
   const priorById = new Map(baseline.histories.map((history) => [history.featureId, history]));
-  const timesEqual = (a: TimePoint | null, b: TimePoint | null): boolean =>
+  const timesEqual = (a: TimeValue | null, b: TimeValue | null): boolean =>
     a === b || (a !== null && b !== null && compareTime(a, b, calendar) === 0);
   const compareEntry = (owner: FeatureId, a: AnchorEntry | undefined, b: AnchorEntry | undefined): void => {
     if (a === b) return;

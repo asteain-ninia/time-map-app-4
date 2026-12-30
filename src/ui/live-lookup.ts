@@ -97,6 +97,10 @@ function createLookupMemo<T>(
 // 作成する。記録上の全地物（その年に有効な歴史の錨に含まれる地物のすべて）は、存在する地物の一覧の元になる。
 // 所属変更と合体の行き先の候補は、ここから「存在しない集約地物」も拾う（`recordedFeaturesAt`）。
 const recordedMemo = createLookupMemo((root, time) => recordedSliceAt(firstOwnerHistories(root.histories), time, calendar));
+const standingRecordsMemo = createLookupMemo((root, time): readonly Feature[] => {
+  const { features, isEndedWithParent } = recordedMemo.lookup(root, time);
+  return isEndedWithParent === null ? features : features.filter((f) => !isEndedWithParent(f.id));
+});
 const existingMemo = createLookupMemo((root, time) => existingSlice(recordedMemo.lookup(root, time)));
 const sliceMemo = createLookupMemo((root, time) => asSingleAreas(existingMemo.lookup(root, time)));
 
@@ -369,18 +373,19 @@ export function verticesOfAt(root: DomainProject, time: TimePoint, features: rea
 
 /**
  * その年の記録上の地物一覧（その年に有効な歴史の錨に含まれる地物のすべて。系列の順）。`featuresAt` に出ない「その
- * 年に存在しない集約地物」（記録はあるが下位領域が無い）を含む。所属変更と合体の行き先の候補と、その確定時に
+ * 年に存在しない集約地物」（記録はあるが下位領域が無い）を含む。上位領域と一緒に終わったままの地物は含まない。所属変更と合体の行き先の候補と、その確定時に
  * 参照する地物を作るのにだけ使う（`hierarchy/existence.ts` の `absentAggregates`、`affiliation/candidates.ts` の
  * `featuresWithDestination`）。画面に表示する一覧は `featuresAt`。`featuresAt` と同じキャッシュに乗る。
  */
 export function recordedFeaturesAt(root: DomainProject, time: TimePoint): readonly Feature[] {
-  return recordedMemo.lookup(root, time).features;
+  return standingRecordsMemo.lookup(root, time);
 }
 
 /** テスト用: (root, time) の覚えを捨てる。 */
 export function clearLiveLookupCache(): void {
   recordedMemo.clear();
   existingMemo.clear();
+  standingRecordsMemo.clear();
   sliceMemo.clear();
   verticesMemo.clear();
   vertexReader.clear();

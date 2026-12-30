@@ -4,6 +4,7 @@
 // さらに上位の集約地物も存在し始める、といった所は、操作の種類からは決まらない。
 // 下位領域を失って存在しなくなる集約地物は `carry-notice.ts` が言うので、ここでは言わない。
 
+import { endedTogether } from '../../domain/affiliation/children-left-top-level';
 import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';
 import { FEATURE_KIND, isDirectDomainLeaf } from '../../domain/feature';
 import {
@@ -19,6 +20,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import { compare, isWithin, normalize } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { featuresAt } from '../live-lookup';
+import { endedTogetherLines } from '../property/promoted-children-impact';
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import type { ReparentOutcome } from './preview-decision';
@@ -126,5 +128,7 @@ export function reparentOutcome(
       lines.push(REPARENT_STRINGS.previewLaterAggregate(nameOf(history.featureId), years));
     }
   }
+  // 下位領域ごと終わる上位領域へ移して、同じ年に終わるようになる地物。
+  lines.push(...endedTogetherLines(before, endedTogether(before.histories, after.histories, calendar), calendar));
   return { directDomainOwners, removedRecords, lines };
 }

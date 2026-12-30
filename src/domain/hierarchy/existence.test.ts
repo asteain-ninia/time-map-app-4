@@ -724,7 +724,7 @@ describe('断面どうしの差から、引く頂点の体が違うかもしれ�
         ];
       });
   const OWNERS = [0, 1, 2, 3];
-  const sliceOf = (entries: readonly SliceEntry[]): Slice => ({ entries, features: entries.flatMap((e) => e.features), isDissolved: NOT_DISSOLVED });
+  const sliceOf = (entries: readonly SliceEntry[]): Slice => ({ entries, features: entries.flatMap((e) => e.features), isDissolved: NOT_DISSOLVED, isEndedWithParent: null });
   /** 2 つの断面。系列ごとに、片方だけに居る・両方で同じ錨・両方で別の錨のどれか。 */
   const pair = fc
     .tuple(...OWNERS.map((o) => fc.tuple(entries(o), fc.constantFrom('same', 'same', 'other', 'from', 'to'))))
@@ -811,6 +811,7 @@ describe('断面から頂点を id で引く（createSliceVertexReader）', () =
           entries: pick.map((k, i) => ({ ownerId: fid(`o${String(i)}`), features: [], vertices: stores[k % stores.length]! })),
           features: [],
           isDissolved: NOT_DISSOLVED,
+          isEndedWithParent: null,
         };
         const all = sliceVertexStore(slice);
         const read = reader.read(slice, ids);

@@ -15,6 +15,7 @@ import {
   complete,
   type CompleteTimePoint,
   type TimePoint,
+  type TimeValue,
 } from './time-point';
 
 declare const normalizedBrand: unique symbol;
@@ -95,7 +96,7 @@ function daysToYearStart(calendar: Calendar, year: number): number {
  * 月 1 日）で補完する。負の年（紀元前）は天文学的な連続年数で扱う。渡される値は暦に対して
  * 有効であることを前提とする（`validate` を参照）。
  */
-export function normalize(point: TimePoint, calendar: Calendar): Normalized {
+export function normalize(point: TimeValue, calendar: Calendar): Normalized {
   const c: CompleteTimePoint = complete(point);
   let days = daysToYearStart(calendar, c.year);
   // 対象の月より前の各月の日数を加算する。
@@ -161,7 +162,7 @@ export function compareNormalized(a: Normalized, b: Normalized): Ordering {
  * 暦のもとで 2 つの TimePoint を 3 値で比較する。他の箇所と同じ正規化を通すため、
  * 期間や包含の判定と結果が食い違わない（単一の真実源）。
  */
-export function compare(a: TimePoint, b: TimePoint, calendar: Calendar): Ordering {
+export function compare(a: TimeValue, b: TimeValue, calendar: Calendar): Ordering {
   return compareNormalized(normalize(a, calendar), normalize(b, calendar));
 }
 
@@ -175,7 +176,7 @@ export function durationNormalized(from: Normalized, to: Normalized): number {
 }
 
 /** 暦のもとで 2 つの TimePoint 間の日数を返す（to - from）。 */
-export function duration(from: TimePoint, to: TimePoint, calendar: Calendar): number {
+export function duration(from: TimeValue, to: TimeValue, calendar: Calendar): number {
   return durationNormalized(normalize(from, calendar), normalize(to, calendar));
 }
 
@@ -200,9 +201,9 @@ export function isWithinNormalized(
  * 源）。`endExclusive === null` は終了のない区間を表す。
  */
 export function isWithin(
-  point: TimePoint,
-  startInclusive: TimePoint,
-  endExclusive: TimePoint | null,
+  point: TimeValue,
+  startInclusive: TimeValue,
+  endExclusive: TimeValue | null,
   calendar: Calendar,
 ): boolean {
   return isWithinNormalized(
@@ -236,10 +237,10 @@ export function intervalsTest(
  * 端が接するだけの場合（`aEnd` と `bStart` が同じ時刻）は重ならない。
  */
 export function intervalsOverlap(
-  aStart: TimePoint,
-  aEnd: TimePoint | null,
-  bStart: TimePoint,
-  bEnd: TimePoint | null,
+  aStart: TimeValue,
+  aEnd: TimeValue | null,
+  bStart: TimeValue,
+  bEnd: TimeValue | null,
   calendar: Calendar,
 ): boolean {
   return (bEnd === null || compare(aStart, bEnd, calendar) < 0) && (aEnd === null || compare(bStart, aEnd, calendar) < 0);

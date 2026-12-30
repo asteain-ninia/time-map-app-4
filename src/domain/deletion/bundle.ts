@@ -18,17 +18,21 @@
 
 import { createAnchorSnapshot } from '../anchor';
 import { createSeriesResolver, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
-import { cutDormantDirectDomainRecords } from '../affiliation/direct-domain-records';
+import { cutDormantDirectDomainRecords, cutOwnedSeries } from '../affiliation/direct-domain-records';
+import { featurePresence, intersectIntervals, subtractIntervals } from '../affiliation/series-intervals';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import { scrubFeatureReferences, scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { pruneVertexStore, referencedVertexIds, type Feature } from '../feature';
 import type { DomainId, FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import {
+  endedWithParentIntervals,
   existenceIndexOf,
   existingSlice,
   firstOwnerHistories,
+  hasEndWithChildren,
   isDissolvedAt,
+  isEndedWithParentAt,
   sliceVertexStore,
   type SliceEntry,
 } from '../hierarchy/existence';
@@ -87,7 +91,7 @@ export function existingSlicesAtStarts(
         entries.push({ ownerId: first[i]!.featureId, features: snap.features, vertices: snap.vertices });
         recorded.push(...snap.features);
       });
-      const slice = existingSlice({ entries, features: recorded, isDissolved: isDissolvedAt(first, start, calendar) });
+      const slice = existingSlice({ entries, features: recorded, isDissolved: isDissolvedAt(first, start, calendar), isEndedWithParent: isEndedWithParentAt(first, start, calendar) });
       let absentIds = NONE_ABSENT;
       if (slice.features !== recorded) {
         const existing = new Set<FeatureId>(slice.features.map((f) => f.id));
@@ -200,6 +204,27 @@ function withoutTarget(histories: readonly FeatureHistory[], targetId: FeatureId
 }
 
 /**
+ * 削除の前 `before` では上位領域と一緒に終わったままで、削除の後 `after` では終わったままでなくなる年の記録を切る（B730）。
+ * 終わりを外す道がもう無いので、残すと、終わったはずの下位領域が、その年に描いた面の上に現れる。`cut` に切った地物を足す。
+ */
+function withoutEndedRecords(
+  before: readonly FeatureHistory[], after: readonly FeatureHistory[], cut: Set<FeatureId>, calendar: Calendar,
+): readonly FeatureHistory[] {
+  if (!hasEndWithChildren(before)) return after;
+  const [was, now] = [existenceIndexOf(before, calendar), existenceIndexOf(after, calendar)];
+  const next = after.flatMap((h) => {
+    const id = h.featureId;
+    const returned = subtractIntervals(endedWithParentIntervals(was, id), endedWithParentIntervals(now, id), calendar);
+    const spans = returned.length === 0 ? returned : intersectIntervals(featurePresence([h], id, calendar), returned, calendar);
+    if (spans.length === 0) return [h];
+    cut.add(id);
+    const series = cutOwnedSeries(h.series, id, spans, calendar);
+    return series === undefined ? [] : [{ ...h, series }];
+  });
+  return next.length === after.length && next.every((h, i) => h === after[i]) ? after : next;
+}
+
+/**
  * `targetId` を全部の年から消した後の系列を組む（純粋）。対象がどこにも居なければ `null`
  * （取り消しの段を積まない ―― 教訓 5.24）。
  *
@@ -213,6 +238,9 @@ function withoutTarget(histories: readonly FeatureHistory[], targetId: FeatureId
  *    ことは読む側が決めるので、後で下位領域が戻れば、上位領域もその上も記録のまま戻る。
  *    削除では、存在しない年の直轄領の記録に指されている上位領域も落とす（`releaseDirectDomains`）。
  * 4. 落とした上位領域への参照を外す（`scrubReferencesToVanished`）。
+ * 5. 上位領域と一緒に終わったままだった年の記録を切る（{@link withoutEndedRecords}）。切ると、さらに下の地物が戻ったり、上位
+ *    領域がどの年にも存在しなくなったりするので、3 と 4 も含めて、変わらなくなるまで繰り返す。どの回も記録を短くするか
+ *    地物を減らすだけで、切る年は削除の前の記録の年から選ぶので、必ず止まる。
  */
 export function deleteFeatureFromHistories(
   histories: readonly FeatureHistory[],
@@ -222,18 +250,18 @@ export function deleteFeatureFromHistories(
   const live = cutDormantDirectDomainRecords(histories, histories, targetId, calendar);
   const swept = withoutTarget(live, targetId);
   if (swept === null) return null;
-  // 削除で存在しなくなりうるのは、対象を下位領域に数えていた上位領域と、その上だけ。
-  const vacated =
-    swept.parentIds.size === 0
-      ? swept.histories
-      : dropVacatedAggregates(
-          live,
-          swept.histories,
-          withAncestors(existenceIndexOf(live, calendar), swept.parentIds),
-          calendar,
-          { releaseDirectDomains: true },
-        );
-  const out = scrubReferencesToVanished(live, vacated, calendar);
+  // 削除で存在しなくなりうるのは、対象を下位領域に数えていた上位領域と、終わったままの年を切った地物と、その上だけ。
+  const shortened = new Set(swept.parentIds);
+  let out = swept.histories;
+  for (let settled = false; !settled;) {
+    const cut = withoutEndedRecords(live, out, shortened, calendar);
+    const vacated = shortened.size === 0 ? cut : dropVacatedAggregates(
+      live, cut, withAncestors(existenceIndexOf(live, calendar), shortened), calendar, { releaseDirectDomains: true },
+    );
+    const next = scrubReferencesToVanished(live, vacated, calendar);
+    settled = next === out || !hasEndWithChildren(live);
+    out = next;
+  }
 
   // 母集合は削除の前の系列の持ち主。
   const baselineIds = new Set<FeatureId>(histories.map((h) => h.featureId));

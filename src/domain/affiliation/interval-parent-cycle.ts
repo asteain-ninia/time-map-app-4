@@ -21,7 +21,7 @@
 //
 // 判定は所属変更の引き継ぎ・結合の確定と同じ `firstTimeUnder` の 1 本（教訓 §5.44）。純粋。
 
-import { effectiveEnd } from '../anchor-series';
+import { effectiveEnd, endTime } from '../anchor-series';
 import { visibleFeatureName } from '../feature';
 import { idToString } from '../ids';
 import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
@@ -67,7 +67,7 @@ export function parentCycleByIntervalEdit(
   const was = before.find((h) => h.featureId === featureId)?.series;
   // 編集前の系列で、有効な記録が入れ替わる年（記録の開始と終了）。この区間では、編集前の所属は
   // 変わらない。
-  const cuts = (was?.entries ?? []).flatMap((e) => (e.end === null ? [e.start] : [e.start, e.end]));
+  const cuts = (was?.entries ?? []).flatMap((e) => (e.end === null ? [e.start] : [e.start, endTime(e.end)]));
   let index: ExistenceIndex | undefined;
   for (let i = 0; i < now.entries.length; i += 1) {
     const entry = now.entries[i]!;

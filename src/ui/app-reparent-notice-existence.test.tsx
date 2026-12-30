@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
+import { setEndWithChildren } from '../domain/anchor-series';
 import { withParentId, type Feature } from '../domain/feature';
 import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
 import type { DomainProject } from '../domain/persistence/index';
@@ -185,6 +186,25 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
     const after = await confirm(app);
     expect(periods(after, '国')).toEqual([[1000, 2000]]);
     expect(periods(after, '新国')).toEqual([[1200, null]]);
+  });
+
+  it.each([
+    ['国が下位領域ごと終わる', [aggregateRecords('p', '国', [[1000, 2000], [2300, NONE]])], 0, '（2300年から再び存在します）', [[1000, 2000], [2300, null]]],
+    ['連邦が下位領域ごと終わり、国も一緒に終わる', [
+      aggregateRecords('q', '連邦', [[1000, 2000]]), aggregateRecords('p', '国', [[1000, NONE, 'q']]),
+    ], 0, '', [[1000, 2000]]],
+  ] as const)('%sとき、移した地物も同じ年に終わると言い、最上位になるとは言わない', async (_title, parents, marked, returns, left) => {
+    const app = await open([
+      leafRecords(X, '甲', [[1000, NONE]]),
+      leafRecords(C, '丙', [[1000, NONE, 'p']]),
+      ...parents.map((h, i) => i === marked ? { ...h, series: setEndWithChildren(h.series, timePointYear(2000), true, CAL) } : h),
+    ], ['x']);
+    if (parents.length > 1) await app.click('reparent-parent-existing-pick-expand-q');
+    await under(app);
+    const lines = await preview();
+    expect(lines).toContain(`下位領域 1 件（甲）は、2000年で終了します${returns}`);
+    expect(lines.filter((line) => line.includes('最上位になります'))).toEqual([]);
+    expect(periods(await confirm(app), '甲')).toEqual(left);
   });
 
   it('新しい上位領域が途中だけ存在しなくなるなら言う', async () => {

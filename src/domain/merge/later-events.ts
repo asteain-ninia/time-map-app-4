@@ -15,6 +15,7 @@
 //   主体を戻さないので、それも除く。
 
 import { CARRY_ACROSS_ABSENCE, type AbsenceCrossing, type CarryAcrossAbsence } from '../affiliation/parent-carry';
+import { sourceReturnsUnder } from '../affiliation/return-anchors';
 import {
   insideAny,
   intersectIntervals,
@@ -222,7 +223,7 @@ function resultStays(
   return { intervalsOf, occupiedOutside };
 }
 
-/** 上位領域の不在を知らせるのは、結果地物に土地がある年だけ。 */
+/** 上位領域の不在を知らせるのは、結果地物に土地がある年だけ（上位領域と一緒に終わったままの年は無い）。 */
 export function mergeResultWindow(
   histories: readonly FeatureHistory[],
   targetIds: readonly FeatureId[],
@@ -234,7 +235,8 @@ export function mergeResultWindow(
 ): readonly TimeInterval[] {
   const { leaving } = planMergeLater(histories, targetIds, endingIds, parentId, at, index.calendar, carryAcrossAbsence);
   const { intervalsOf } = resultStays(index, leaving, new Set(endingIds));
-  return mergeIntervals(targetIds.flatMap(intervalsOf), index.calendar);
+  const waits = sourceReturnsUnder(histories, parentId, targetIds, at, index.calendar)?.waits ?? [];
+  return subtractIntervals(mergeIntervals(targetIds.flatMap(intervalsOf), index.calendar), waits, index.calendar);
 }
 
 /**

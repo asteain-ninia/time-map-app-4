@@ -51,8 +51,8 @@ import { compare, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import {
   existenceIndexOf,
+  existsInSomeYear,
   firstOwnerHistories,
-  existenceIntervals,
   existingSlice,
   recordedSliceAt,
   sliceVertexStore,
@@ -65,7 +65,7 @@ import { validateHierarchy } from '../hierarchy/validate';
 import { createTerminalShapeCache, extractTerminalShape, extractTerminalShapes, type TerminalShapeCache } from '../spatial/terminals';
 import { detectTerminalOverlaps, type OverlapPair, type TerminalShape } from '../spatial/overlap';
 import type { GeoMultiPolygon } from '../geometry/types';
-import { validateSeries } from '../anchor-series';
+import { endTime, validateSeries } from '../anchor-series';
 import { finishProcessSteps } from '../finish-steps';
 import { validateRingHierarchy, type RingViolation } from '../ring-hierarchy';
 import type { FeatureId, RingId, VertexId } from '../ids';
@@ -386,7 +386,8 @@ export const SHAPE_DETAIL_LEAF_WITH_CHILDREN = 'leaf-with-children';
  * 形の役割の検査。形の無い末端地物は、その年に存在する地物だけを対象にする。下位領域を持つ末端地物は記録上の
  * 状態で検査する（上位領域の記録が末端地物の年の直轄領は存在しないが、その記録が上位領域を指していること
  * 自体が、上位領域が下位領域を持つ末端地物である印。仮決定 31 と B252・B253 の形。直し方の「分け残しを作る」
- * もこの行に付く）。下位領域がいない集約地物はその年に存在しないため、ここでは報告しない（どの年にも
+ * もこの行に付く）。ただし、上位領域と一緒に終わったままの年の末端地物は、その年に無いので報告しない（戻す編集が
+ * 作り替える。`affiliation/leaf-parent-settle.ts`）。下位領域がいない集約地物はその年に存在しないため、ここでは報告しない（どの年にも
  * 存在しないものだけを {@link neverExistingRecords} が報告する）。
  */
 function detectShapePreservation(slices: YearSlices, atTime: TimePoint): Inconsistency[] {
@@ -410,7 +411,7 @@ function detectShapePreservation(slices: YearSlices, atTime: TimePoint): Inconsi
     }
     // A leaf that has acquired children (declared-kind vs result-state divergence)
     // is a shape-role violation.
-    if (directChildIds(forest, feature.id).length > 0) {
+    if (directChildIds(forest, feature.id).length > 0 && recorded.isEndedWithParent?.(feature.id) !== true) {
       out.push({
         kind: INCONSISTENCY.ShapePreservation,
         featureIds: [feature.id],
@@ -475,7 +476,7 @@ export function neverExistingRecords(
       recoveringOwners ??= parentReferenceIds(histories, firstOwnerHistories(histories), new Set<FeatureId>());
       return recoveringOwners.has(parent);
     })) continue;
-    if (existenceIntervals(index, featureId).length > 0) continue;
+    if (existsInSomeYear(histories, featureId, calendar)) continue;
     out.push(
       isAggregate || parentId === undefined
         ? { featureId, detail: NEVER_EXISTS_DETAIL.Aggregate }
@@ -1186,7 +1187,7 @@ export function distinctAnchorTimes(
       if (!byKey.has(startKey)) byKey.set(startKey, e.start);
       if (e.end !== null) {
         const endKey = normalize(e.end, calendar) as unknown as number;
-        if (!byKey.has(endKey)) byKey.set(endKey, e.end);
+        if (!byKey.has(endKey)) byKey.set(endKey, endTime(e.end));
       }
     }
   }

@@ -25,7 +25,7 @@
 import { createAnchor, type Anchor, type AnchorSnapshot } from './anchor';
 import { asAnchorId, idToString, type AnchorId, type FeatureId } from './ids';
 import type { Calendar } from './time/calendar';
-import type { TimePoint } from './time/time-point';
+import type { TimePoint, TimeValue } from './time/time-point';
 import { compare, compareNormalized, normalize, type Normalized } from './time/normalized';
 import { validate as validateTimePoint, type TimeValidationError } from './time/validate';
 
@@ -43,7 +43,39 @@ import { validate as validateTimePoint, type TimeValidationError } from './time/
 export interface AnchorEntry {
   readonly anchor: Anchor;
   readonly start: TimePoint;
-  readonly end: TimePoint | null;
+  readonly end: AnchorEnd | null;
+}
+
+/**
+ * 歴史の錨の終わり。`withChildren` は「この終わりで、下位領域も一緒に終わる」の印（B730。読み方は
+ * `hierarchy/existence.ts` の決まり 6）。
+ *
+ * 印を錨ではなく終わりの値に付けるのは、系列を割る・つなぐ・切る・揃える処理が、どれも「元の終わりを引き継ぐ片には
+ * 終わりの値をそのまま渡し、新しくできた境には別の時刻を書く」形なので、印が元の終わりの境にだけ残るため。終わりを
+ * 外せば印も無くなる。始まり・表示中の年・ほかの地物の終わりに使う時刻は {@link endTime} か {@link effectiveEnd} から取る
+ * （印は付いて来ない。{@link TimePoint} は印を持てないので、終わりの値をそのまま渡すと型の検査で止まる）。
+ */
+export type AnchorEnd = TimeValue & { readonly withChildren?: true };
+
+/** 終わりに、下位領域も一緒に終わる印が付いているか。 */
+export function endsWithChildren(end: AnchorEnd | null): boolean {
+  return end?.withChildren === true;
+}
+
+/** 終わりの時刻だけを取り出す（下位領域も一緒に終わる印は外す）。印が無ければ同じ値を返す。 */
+export function endTime(end: AnchorEnd): TimePoint;
+export function endTime(end: AnchorEnd | null): TimePoint | null;
+export function endTime(end: AnchorEnd | null): TimePoint | null {
+  if (end === null || !('withChildren' in end)) return end as TimePoint | null;
+  const time: TimeValue & { withChildren?: true } = { ...end };
+  delete time.withChildren;
+  return time as TimePoint;
+}
+
+/** `time` に、下位領域も一緒に終わる印を付けた（`marked` が偽なら外した）終わり。変わらなければ同じ値を返す。 */
+export function endMarked(time: AnchorEnd, marked: boolean): AnchorEnd {
+  if (endsWithChildren(time) === marked) return time;
+  return marked ? { ...time, withChildren: true } : endTime(time);
 }
 
 /**
@@ -62,7 +94,7 @@ export interface AnchorSeries {
 export function createAnchorEntry(
   anchor: Anchor,
   start: TimePoint,
-  end: TimePoint | null = null,
+  end: AnchorEnd | null = null,
 ): AnchorEntry {
   return { anchor, start, end };
 }
@@ -73,7 +105,7 @@ export function withEntryStart(entry: AnchorEntry, start: TimePoint): AnchorEntr
 }
 
 /** Returns a copy of the entry with a new end time (or `null` to clear it). */
-export function withEntryEnd(entry: AnchorEntry, end: TimePoint | null): AnchorEntry {
+export function withEntryEnd(entry: AnchorEntry, end: AnchorEnd | null): AnchorEntry {
   return { anchor: entry.anchor, start: entry.start, end };
 }
 
@@ -235,7 +267,7 @@ function reject(reason: RejectReason): SeriesResult {
  * date and collide with a genuine anchor during dedup.
  */
 function rejectIfInvalidTime(
-  time: TimePoint,
+  time: AnchorEnd,
   calendar: Calendar,
 ): SeriesResult | undefined {
   const result = validateTimePoint(time, calendar);
@@ -399,8 +431,11 @@ export function normalizeSeries(
     const entry = valid[i]!;
     const next = valid[i + 1];
     let end = entry.end;
-    if (next !== undefined && end !== null && compare(end, next.start, calendar) > 0) {
-      end = next.start;
+    if (next !== undefined && end !== null) {
+      const past = compare(end, next.start, calendar);
+      if (past > 0) end = next.start;
+      // 途切れずに次の錨へ続く境は地物の終わりではないので、下位領域も終わる印を残さない。
+      else if (past === 0) end = endTime(end);
     }
     result.push(end === entry.end ? entry : withEntryEnd(entry, end));
   }
@@ -428,7 +463,7 @@ function indexOfAnchor(series: AnchorSeries, id: AnchorId): number {
 
 /**
  * 錨 `i` が実際に効く終わり（自分の書かれた終わりか、次の錨の始まりの早いほう。同じ時刻なら自分の終わり）。
- * どちらも無ければ null（ずっと先まで）。`i` が範囲の外でも null。
+ * どちらも無ければ null（ずっと先まで）。`i` が範囲の外でも null。下位領域も終わる印は付けない（{@link AnchorEnd}）。
  *
  * 記録の断面を区間で数える所は、どこもこの 1 本を使う（写しを作らない。開発ガイド §5.44）。次の錨の始まりより
  * 後ろに終わりが書かれた系列（INV-2 の破れ。開いたあと正規化を通していない系列）でも、次の錨の始まりで切る。
@@ -442,8 +477,9 @@ export function effectiveEnd(
   if (entry === undefined) return null;
   const next = entries[i + 1];
   if (entry.end === null) return next?.start ?? null;
-  if (next === undefined) return entry.end;
-  return compare(entry.end, next.start, calendar) <= 0 ? entry.end : next.start;
+  const end = endTime(entry.end);
+  if (next === undefined) return end;
+  return compare(end, next.start, calendar) <= 0 ? end : next.start;
 }
 
 // --- 記録の続き（途切れ） ---------------------------------------------------
@@ -516,7 +552,7 @@ function isProvenNormal(entries: readonly AnchorEntry[], calendar: Calendar): bo
       return (
         Number.isSafeInteger(e) &&
         compareNormalized(start, e) < 0 &&
-        (next === undefined || compareNormalized(e, next) <= 0)
+        (next === undefined || compareNormalized(e, next) < (endsWithChildren(end) ? 0 : 1))
       );
     });
   if (long) {
@@ -775,6 +811,10 @@ function editNormalSeries(
     // 込まない）。
     next.splice(index + 1, 0, createAnchorEntry(anchor, baseTime, present ? olderEnds : null));
     if (present && olderEnds !== null) next[index] = withEntryEnd(older, baseTime);
+    // 印のある終わりちょうどに錨ができたら、そこはもう地物の終わりではない（{@link normalizeSeries} と同じ）。
+    else if (older !== undefined && olderEnds !== null && endsWithChildren(olderEnds) && compare(olderEnds, baseTime, calendar) === 0) {
+      next[index] = withEntryEnd(older, endTime(olderEnds));
+    }
   }
   if (next.length >= ORDER_PROOF_MIN_ENTRIES) {
     remember(normalProofs, next, calendar, true);
@@ -839,7 +879,7 @@ export function changeStart(
     return reject({ code: 'startCrossesAnchor', side: 'newer', anchorStart: newer.start });
   }
   if (target.end !== null && compare(newStart, target.end, calendar) >= 0) {
-    return reject({ code: 'startNotBeforeEnd', runEnd: target.end });
+    return reject({ code: 'startNotBeforeEnd', runEnd: endTime(target.end) });
   }
 
   const others = series.entries.flatMap((e, i) => {
@@ -869,11 +909,13 @@ export function changeStart(
  *     "短縮" still applies as a SIDE EFFECT of a structural move (changeStart),
  *     where no single requested end value is being misreported.
  * Clearing the end (open-ended) is always allowed.
+ *
+ * 終わりの年を動かしても、下位領域も一緒に終わる印は付いたまま。付け外しは {@link setEndWithChildren}。
  */
 export function setEnd(
   series: AnchorSeries,
   id: AnchorId,
-  newEnd: TimePoint | null,
+  newEnd: AnchorEnd | null,
   calendar: Calendar,
 ): SeriesResult {
   // Reject an out-of-range end before it can be normalized (clearing the end via
@@ -910,7 +952,7 @@ export function setEnd(
     }
   }
 
-  const updated = withEntryEnd(target, newEnd);
+  const updated = withEntryEnd(target, newEnd === null ? null : endMarked(newEnd, endsWithChildren(newEnd) || endsWithChildren(target.end)));
   // Build the new array with all other entries first and the explicitly-edited
   // entry LAST, so the duplicate-id dedup in normalizeSeries (keep-last) lets the
   // edited entry win. A duplicate-AnchorId series is only reachable from corrupt /
@@ -923,6 +965,24 @@ export function setEnd(
   const next = normalizeSeries([...others, updated], calendar);
   if (next.entries.length === 0) return reject({ code: 'wouldBeEmpty' });
   return ok(next);
+}
+
+/**
+ * 系列の `at` ちょうどに書かれた終わりに、下位領域も一緒に終わる印を付ける・外す（B730）。そこに終わりが無い、または
+ * 途切れずに次の錨へ続くなら、同じ系列を返す（印は、地物が居なくなる終わりにだけ付く）。
+ */
+export function setEndWithChildren(series: AnchorSeries, at: TimePoint, marked: boolean, calendar: Calendar): AnchorSeries {
+  let changed = false;
+  const entries = series.entries.map((entry, i) => {
+    const next = series.entries[i + 1];
+    if (entry.end === null || compare(entry.end, at, calendar) !== 0) return entry;
+    if (next !== undefined && continuesTo(entry, next, calendar)) return entry;
+    const end = endMarked(entry.end, marked);
+    if (end === entry.end) return entry;
+    changed = true;
+    return withEntryEnd(entry, end);
+  });
+  return changed ? { entries } : series;
 }
 
 /** `entry` より始まりが古い錨のうち、いちばん新しいものの番号。無ければ -1。 */

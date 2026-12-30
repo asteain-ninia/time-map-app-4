@@ -38,6 +38,7 @@ import {
   type AnchorSeries,
   type RejectReason,
   type SeriesResult,
+  endTime,
 } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
 import {
@@ -56,6 +57,7 @@ import { samePointKey } from '../geo/seam';
 import {
   aggregateRecordIntervals,
   directDomainReading,
+  endedWithParentIntervals,
   existingChildIntervals,
   existenceIndexOf,
   existenceIntervals,
@@ -81,6 +83,7 @@ import {
 import { continueDissolvedEdits, continuesPrevious, dissolvedStayIn, endHereAt } from './dissolved-direct-domain';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
 import { lostDirectDomainInputs, type LostDirectDomainInputs } from './direct-domain-inputs';
+import { withoutSurfacedRecords } from './ended-records';
 import { settleLeafParentsAfterIntervalEdit } from './leaf-parent-settle';
 import {
   boundariesOf,
@@ -419,7 +422,7 @@ function releasedByOwnEdit(
       const endedAt = effectiveEnd(before.entries, i, calendar);
       if (!endsInside || (endedAt !== null && compare(endedAt, end, calendar) === 0)) return;
       if (!present.some((iv) => iv.end !== null && compare(iv.end, gap.start, calendar) === 0)) cutShort = true;
-      intervals.push({ start: gap.start, end });
+      intervals.push({ start: gap.start, end: endTime(end) });
     });
   }
   if (cutShort) return { ok: false, reason: { code: 'endNotAfterStart' } };
@@ -674,7 +677,7 @@ function endEditsOf(was: AnchorSeries, now: AnchorSeries, featureId: FeatureId, 
       const head = now.entries.find((e) => e.anchor.id === old.anchor.id);
       if (head === undefined || compare(head.start, old.start, calendar) !== 0) return;
       if (!isSplitContinuation(old, entry, featureId)) return;
-      out.push({ start: old.start, previousEnd: old.end, end: effectiveEnd(now.entries, i, calendar), hadWrittenEnd: true, cleared: entry.end === null });
+      out.push({ start: old.start, previousEnd: endTime(old.end), end: effectiveEnd(now.entries, i, calendar), hadWrittenEnd: true, cleared: entry.end === null });
     });
   }
   return out;
@@ -1046,7 +1049,9 @@ export function editFeatureInterval(
   // 上位領域の終わりの年までを 1 枚の面に戻すと、その後の年の直轄領の記録は、終わりの年ちょうどから始まるものを除いて、
   // 解散の年の記録と読まれなくなる（上位領域の最後の記録が集約地物でなくなる）。編集の前にふつうの最上位の地物として存在していた分は、そのとおりに書く（B656）。
   const returned = keepReleasedDirectDomains(
-    histories, returnLandToParents(histories, settled, calendar, options.avoidIds), calendar,
+    histories,
+    withoutSurfacedRecords(histories, returnLandToParents(histories, settled, calendar, options.avoidIds), featureId, calendar),
+    calendar,
   );
   // **下位領域が前の側へ延びた年は、その所を上位領域の直轄領から引く**（進め役の仮決定 2026-12-11。面の中に描いたときと
   // 同じ扱い）。上位領域が 1 枚の面の年は、次の作り替え（Q2-12a）が直轄領を作る。
@@ -1142,7 +1147,9 @@ export function cascadedEnds(
     const result: CascadedEnd[] = [];
     let next = 0;
     let lastReported = -1;
-    for (const { start } of subtractIntervals(wasAggregate, visible, calendar)) {
+    // 上位領域と一緒に終わる集約地物は、下位領域がなくなって終わるのではない。
+    const gone = subtractIntervals(subtractIntervals(wasAggregate, visible, calendar), endedWithParentIntervals(afterIndex, id), calendar);
+    for (const { start } of gone) {
       while (next < visible.length) {
         const end = visible[next]!.end;
         if (end === null || compare(end, start, calendar) > 0) break;
@@ -1188,6 +1195,8 @@ export function aggregatesGoneBetween(
 
 /** {@link planEnding} の結果（押す前の板・状態行が言うこと）。 */
 export interface EndingPlan {
+  /** 確定後の記録。 */
+  readonly after: readonly FeatureHistory[];
   /** 終わらせた地物の歴史が、確定後に全く残らない（B1054）。 */
   readonly targetHistoryRemoved: boolean;
   /**
@@ -1389,6 +1398,7 @@ export function planEnding(
   featureId: FeatureId,
   at: TimePoint,
   calendar: Calendar,
+  withChildren?: boolean,
 ): EndingPlan | null {
   const own = histories.find((h) => h.featureId === featureId);
   if (own === undefined) return null;
@@ -1401,7 +1411,7 @@ export function planEnding(
   const result = editFeatureInterval(
     histories,
     featureId,
-    (series) => endHereAt(histories, series, featureId, anchorId, at, calendar),
+    (series) => endHereAt(histories, series, featureId, anchorId, at, calendar, withChildren),
     calendar,
   );
   if (!result.ok) return null;
@@ -1419,7 +1429,9 @@ export function planEnding(
   const removedAnchor = removes && previous !== undefined ? { entry: r.entry, previous } : null;
   const childrenBefore = existingChildIntervals(getIndex(), featureId);
   const childrenThen = new Set(childrenAt(childrenBefore, at, calendar));
-  const promoted = result.promoted.filter((id) => childrenThen.has(id));
+  // 一緒に終わる下位領域は、より新しい年に戻るものも、この年には最上位にならない。
+  const promoted = result.promoted.filter((id) =>
+    childrenThen.has(id) && !insideAny(at, endedWithParentIntervals(getFinalIndex(), id), calendar));
   const laterChildren = laterChildrenLeftTopLevel(childrenBefore, featureId, at, getIndex(), getFinalIndex, calendar);
   const laterOnly = new Set(laterChildren.map((c) => c.featureId).filter((id) => !promoted.includes(id)));
   const returning = reappears === undefined || promoted.length + laterOnly.size === 0 ? new Set<FeatureId>() : new Set(
@@ -1438,6 +1450,7 @@ export function planEnding(
     return [{ featureId: id, returnsAt: mine !== null && any !== null && compare(mine, any, calendar) === 0 ? mine : null }];
   });
   return {
+    after: result.histories,
     targetHistoryRemoved: after === undefined,
     promoted,
     releasedDirectDomains,

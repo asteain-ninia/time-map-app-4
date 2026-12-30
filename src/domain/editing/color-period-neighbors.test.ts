@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as intervalOps from '../affiliation/series-intervals';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, resolveAt } from '../anchor-series';
+import { createAnchorEntry, resolveAt, setEndWithChildren } from '../anchor-series';
 import { colorInfoEqual, createBasicAttributes, createColorInfo } from '../attributes';
 import { buildAdjacencyFromLeaves } from '../coloring/adjacency-from-features';
 import { buildCountryAdjacency } from '../coloring/country-adjacency';
@@ -158,6 +158,29 @@ describe('colorPeriodNeighbors — 色が効く期間の隣', () => {
     expect(until(301)).toEqual([`P:#000000:${days(300, 301)}`]);
     expect(summary(histories, 'X', 100)).toEqual(['D:#aaaaaa:∞', `P:#000000:${days(300, 600)}`]);
   });
+  it('上位領域ごと終わったままの州は、戻る年の歴史の錨までは隣に数えない', () => {
+    const n = hist([1000, 1500, aggregate('N')]);
+    const histories = [
+      { ...n, series: setEndWithChildren(n.series, year(1500), true, calendar) },
+      hist([1000, null, leaf('P', EAST, '#bbbbbb', { parent: 'N' })], [1700, null, leaf('P', EAST, '#bbbbbb', { parent: 'N' })]),
+      hist([1000, null, leaf('X', X, '#aaaaaa')]),
+    ];
+    const until = (y: number) => summary(histories, 'X', 1000, { until: new Map([[fid('X'), year(y)]]) });
+    expect(until(1700)).toEqual([`N:#000000:${days(1000, 1500)}`]);
+    expect(until(1800)).toEqual([`N:#000000:${days(1000, 1500)}`, `P:#bbbbbb:${days(1700, 1800)}`]);
+  });
+
+  it('国の記録が無くても、1 枚の面のままの上位領域と一緒に終わった面は隣に数えない', () => {
+    const n = hist([1000, 1500, leaf('N', APART, '#000000')]);
+    const histories = [
+      { ...n, series: setEndWithChildren(n.series, year(1500), true, calendar) },
+      hist([1000, null, leaf('P', EAST, '#bbbbbb', { parent: 'N' })]),
+      hist([1000, null, leaf('S', X, '#aaaaaa', { parent: 'N' })], [1700, null, leaf('S', X, '#aaaaaa', { parent: 'N' })]),
+    ];
+    expect(summary(histories, 'S', 1000)).toEqual([`P:#bbbbbb:${days(1000, 1500)}`]);
+    expect(summary(histories, 'S', 1700)).toEqual([]);
+  });
+
   it('国の祖先の向きが月日に逆転しても、その日の国の色と隣接の長さが一致する。同じ国の土地は重複して数えない', () => {
     const switchAt = timePointYearMonthDay(1300, 6, 1);
     const changedAt = (history: FeatureHistory): FeatureHistory => ({
@@ -215,6 +238,8 @@ interface EntryPlan {
   readonly parent: number;
   readonly directDomain: boolean;
   readonly fill: number;
+  /** 終わりで下位領域ごと終わるか。 */
+  readonly withChildren: boolean;
 }
 const entryArb: fc.Arbitrary<EntryPlan> = fc.record({
   start: fc.integer({ min: 0, max: 8 }),
@@ -224,6 +249,7 @@ const entryArb: fc.Arbitrary<EntryPlan> = fc.record({
   parent: fc.integer({ min: 0, max: 3 }),
   directDomain: fc.boolean(),
   fill: fc.integer({ min: 0, max: 1 }),
+  withChildren: fc.boolean(),
 });
 const worldArb = fc.record({
   leaves: fc.array(fc.array(entryArb, { maxLength: 3 }), { minLength: LEAVES.length, maxLength: LEAVES.length }),
@@ -248,15 +274,22 @@ function worldOf(plans: { readonly leaves: readonly (readonly EntryPlan[])[]; re
     const parent = [undefined, 'P0', 'P1', 'F0'][plan.parent];
     return parent === self ? undefined : parent;
   };
+  // 記録の終わりに、計画のとおり下位領域ごと終わる印を付ける。
+  const marked = (made: FeatureHistory | undefined, own: readonly EntryPlan[]): FeatureHistory | undefined => made && {
+    ...made,
+    series: own.filter((plan) => plan.withChildren).reduce(
+      (now, plan) => now.entries.some((e) => e.end !== null && e.end.year === plan.start + plan.length)
+        ? setEndWithChildren(now, year(plan.start + plan.length), true, calendar) : now, made.series),
+  };
   const histories: (FeatureHistory | undefined)[] = [
-    ...LEAVES.map((id, i) => historyOf(plans.leaves[i]!, (plan) => {
+    ...LEAVES.map((id, i) => marked(historyOf(plans.leaves[i]!, (plan) => {
       const parent = parentOf(plan, id);
       return leaf(id, plan.ring, FILLS[plan.fill]!, {
         ...(parent === undefined ? {} : { parent }),
         directDomain: plan.directDomain && parent !== undefined,
       });
-    })),
-    ...PARENTS.map((id, i) => historyOf(plans.parents[i]!, () => aggregate(id))),
+    }), plans.leaves[i]!)),
+    ...PARENTS.map((id, i) => marked(historyOf(plans.parents[i]!, () => aggregate(id)), plans.parents[i]!)),
   ];
   return histories.filter((h): h is FeatureHistory => h !== undefined);
 }

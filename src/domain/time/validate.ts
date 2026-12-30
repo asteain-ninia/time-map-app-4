@@ -7,7 +7,7 @@
 // 点: noUncheckedIndexedAccess の月構成テーブル）の安全性を確保する。
 
 import { daysInMonth, monthsPerYear, type Calendar } from './calendar';
-import type { TimePoint } from './time-point';
+import type { TimeValue } from './time-point';
 
 /** TimePoint の検証が失敗した理由。 */
 export type TimeValidationError =
@@ -75,7 +75,7 @@ export function isPersistedYear(n: number): boolean {
  * 以下でなければならず、うるう日はうるう年にのみ有効となる。
  * 粒度が year または yearMonth の場合は、存在しない要素の検査を省略する。
  */
-export function validate(point: TimePoint, calendar: Calendar): TimeValidation {
+export function validate(point: TimeValue, calendar: Calendar): TimeValidation {
   if (!isInteger(point.year)) {
     return { ok: false, error: 'year-not-integer' };
   }

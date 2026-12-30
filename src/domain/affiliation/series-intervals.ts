@@ -17,7 +17,7 @@ import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare, intervalsOverlap, isWithin } from '../time/normalized';
-import type { TimePoint } from '../time/time-point';
+import type { TimePoint, TimeValue } from '../time/time-point';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
 export interface TimeInterval {
@@ -26,7 +26,7 @@ export interface TimeInterval {
 }
 
 /** `a < b`（null は無限大）。 */
-export function endsBefore(a: TimePoint | null, b: TimePoint | null, calendar: Calendar): boolean {
+export function endsBefore(a: TimeValue | null, b: TimeValue | null, calendar: Calendar): boolean {
   if (a === null) return false;
   if (b === null) return true;
   return compare(a, b, calendar) < 0;

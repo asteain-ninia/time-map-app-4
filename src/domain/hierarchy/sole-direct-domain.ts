@@ -4,7 +4,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import type { VertexStore } from '../vertex';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
-import { resolveAt } from '../anchor-series';
+import { resolveAt, endTime } from '../anchor-series';
 import { compare, isWithin } from '../time/normalized';
 import { subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import { directDomainReading, existenceIndexOf, existenceIntervals, existingChildIntervals, existingSliceAt, type ExistenceIndex, type Slice } from './existence';
@@ -66,7 +66,7 @@ function boundariesAfter(
 ): readonly { readonly at: TimePoint; readonly starts: boolean }[] {
   const all = ids.flatMap(id => histories.find(h => h.featureId === id)?.series.entries ?? []).flatMap(({ start, end }) => [
     { at: start, starts: true },
-    ...(end === null ? [] : [{ at: end, starts: false }]),
+    ...(end === null ? [] : [{ at: endTime(end), starts: false }]),
   ]);
   return all.filter(b => compare(b.at, time, calendar) > 0)
     .sort((a, b) => compare(a.at, b.at, calendar) || Number(b.starts) - Number(a.starts))

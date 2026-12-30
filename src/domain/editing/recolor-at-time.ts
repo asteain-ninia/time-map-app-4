@@ -9,7 +9,7 @@
 import { createAnchorSnapshot, type Anchor } from '../anchor';
 import { applyPastEdit, effectiveEnd, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { intersectIntervals, insideAny, splitSeriesAtTimes, type TimeInterval } from '../affiliation/series-intervals';
-import { aggregateRecordIntervals, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
+import { aggregateRecordIntervals, existenceIndexOf, existenceIntervals, hasEndWithChildren, type ExistenceIndex } from '../hierarchy/existence';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -142,11 +142,12 @@ function orderedWrites(histories: readonly FeatureHistory[], writes: readonly Fe
   return ordered;
 }
 
-/** ふつうの地物は記録の年に存在する。存在の索引が必要なのは集約地物と直轄領だけ。 */
+/** ふつうの地物は記録の年に存在する。存在の索引が必要なのは集約地物と直轄領、上位領域と一緒に終わる地物がある記録だけ。 */
 function colorPresence(histories: readonly FeatureHistory[], calendar: Calendar): (f: Feature, at: TimePoint) => boolean {
   let index: ExistenceIndex | undefined;
+  const endedWithParent = hasEndWithChildren(histories);
   return (f, at) => {
-    if (f.kind !== FEATURE_KIND.Aggregate && !isDirectDomainLeaf(f)) return true;
+    if (!endedWithParent && f.kind !== FEATURE_KIND.Aggregate && !isDirectDomainLeaf(f)) return true;
     index ??= existenceIndexOf(histories, calendar);
     return insideAny(at, existenceIntervals(index, f.id), calendar);
   };

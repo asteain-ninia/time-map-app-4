@@ -271,7 +271,7 @@ describe('AddPropertyForm（B362: その年に存在しない集約地物の候�
 describe('AddPropertyForm（B893: 上位領域の候補への添え書き）', () => {
   it('紀元前の終了日・不在・継続中を言い分け、地物の番号のまま選択する', async () => {
     const onChooseParent = vi.fn();
-    const parentEndAt = vi.fn((id: string) => id === 'finite' ? timePointYearMonthDay(-200, 4, 1) : null);
+    const parentEndAt = vi.fn((id: string) => id === 'finite' ? { at: timePointYearMonthDay(-200, 4, 1), withChildren: false } : null);
     const at = timePointYear(-300);
     render(
       <AddPropertyForm

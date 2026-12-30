@@ -35,6 +35,8 @@ import { lazyMint } from '../domain/promotion/materialize-over-time';
 import type { VertexRemap } from '../domain/shared-vertex';
 import { dissolvedStayAt, keptFrom, type CornerStay, type DissolvedStay } from '../domain/affiliation/dissolved-direct-domain';
 import { absorbAddedAnchors } from '../domain/affiliation/absorb-repeated-anchors';
+import { keepEndedRecords } from '../domain/affiliation/ended-records';
+import { settleReturnedLeafParents } from '../domain/affiliation/leaf-parent-settle';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
@@ -317,14 +319,22 @@ export function bindPortsToProposal<Snapshot>(
   const withheld = new Map<FeatureId, Set<VertexId>>();
   const trim = applyResolutionAt(access, proposal.anchorTime, stopOf, followedRings, withheld);
   const aligned = (state: DomainRoot): DomainRoot => alignPoleCorners(access.getRoot(), state, calendar);
-  const trimmed = (state: DomainRoot | undefined): DomainRoot | undefined => (state === undefined ? undefined : aligned(state));
+  const withoutEnded = (before: DomainRoot, state: DomainRoot): DomainRoot => {
+    const histories = settleReturnedLeafParents(
+      before.histories, keepEndedRecords(before.histories, state.histories, calendar), calendar,
+    );
+    return histories === state.histories ? state : { ...state, histories };
+  };
+  // 削りを止める年に足した歴史の錨も、その年に終わったままの地物なら取り除く。
+  const trimmed = (state: DomainRoot | undefined): DomainRoot | undefined =>
+    (state === undefined ? undefined : aligned(withoutEnded(access.getRoot(), state)));
   let cornersAligned = false;
   let trial: DomainRoot | undefined;
   return {
     ...base,
     applyProposal: (current, p) => {
       withheld.clear();
-      const applied = base.applyProposal(current, p);
+      const applied = withoutEnded(current, base.applyProposal(current, p));
       const state = aligned(applied);
       cornersAligned = state !== applied;
       trial = state;
@@ -367,7 +377,9 @@ export function bindPortsToProposal<Snapshot>(
       const kept = keepsFrom === undefined || keepsFrom === null || tidied === trial
         ? tidied
         : keptFrom(baseline, tidied, keepsFrom, calendar);
-      const histories = settleVacatedAggregates(baseline.histories, kept.histories, calendar);
+      const histories = settleVacatedAggregates(
+        baseline.histories, keepEndedRecords(baseline.histories, kept.histories, calendar), calendar,
+      );
       return histories === kept.histories ? kept : { ...kept, histories };
     },
   };

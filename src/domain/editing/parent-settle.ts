@@ -20,7 +20,7 @@ import {
   splitHistoryAt,
   tryMaterializeDirectDomainOverTime,
 } from '../promotion/materialize-over-time';
-import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
+import { endedWithParentIntervals, existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { featureRecordAtIn } from './containing-history';
 import { withHistories } from './anchor-write';
 
@@ -81,7 +81,9 @@ export function planAbsentYearCuts(
   }
   if (pointing.size === 0) return [];
   for (const [id, spans] of pointing) {
-    occupied.push(...intersectIntervals(mergeIntervals(spans, calendar), existenceIntervals(index, id), calendar));
+    // 上位領域と一緒に終わったままの年は、終わりを消せばまた存在するので、存在しない年に数えない。
+    const kept = [...existenceIntervals(index, id), ...endedWithParentIntervals(index, id)];
+    occupied.push(...intersectIntervals(mergeIntervals(spans, calendar), mergeIntervals(kept, calendar), calendar));
   }
   const leafYears = (index.spansOf.get(underId) ?? []).flatMap((s) => (s.kind === FEATURE_KIND.Leaf ? [s.interval] : []));
   const staysLeaf = subtractIntervals(mergeIntervals(leafYears, calendar), mergeIntervals(occupied, calendar), calendar);
