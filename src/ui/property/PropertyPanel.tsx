@@ -67,7 +67,6 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
 import type { TimePoint } from '../../domain/time/time-point';
-import type { PaletteThemeId } from '../../domain/coloring';
 import type { Feature } from '../../domain/feature';
 import type { OriginEvent } from '../../domain/feature-origin';
 import { stringTupleKey, type AnchorId, type FeatureId } from '../../domain/ids';
@@ -200,12 +199,6 @@ export interface PropertyPanelProps<S> {
   /** 選んでいる歴史の錨に、ほかの錨の項目を写す確認画面を開くコールバック。未設定ならボタンを出さない。 */
   readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
   /**
-   * Palette themes for the U33「スタイル」section dropdown (from settings, FR-109).
-   * Forwarded to the basic-info form's StyleSection. When omitted the form falls
-   * back to the feature's own theme so the section still renders.
-   */
-  readonly paletteThemes?: readonly PaletteThemeId[];
-  /**
    * FR-20 / FR-35: resolve a feature's 面積（km²）by id, computed by the HOST from
    * the LIVE domain + current time + FR-109 geoParams. Returns `undefined` for a
    * point / line, an unresolvable shape, or an unknown id — the panel then shows NO
@@ -330,7 +323,6 @@ const EMPTY_VALUES: PropertyEditValues = {
   selectedColor: '',
   selectedOpacity: 1,
   borderColor: '',
-  paletteTheme: '',
 };
 
 /** 確定済みの姿から作る下書きの初めの値。 */
@@ -1462,7 +1454,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 onEscape={focusLedger}
                 autoColorWentManual={autoColorWentManual}
                 onAutoColorWentManual={markAutoColorWentManual}
-                {...(props.paletteThemes ? { paletteThemes: props.paletteThemes } : {})}
                 {...(areaKm2 !== undefined ? { areaKm2 } : {})}
                 {...(lengthKm !== undefined ? { lengthKm } : {})}
                 outline={outline}

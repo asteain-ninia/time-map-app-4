@@ -28,7 +28,7 @@ import { splitOnScreen } from '../test-support/screen-proposals';
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, ids: readonly string[]): LeafFeature =>
   createLeafFeature(

@@ -20,7 +20,6 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { DEFAULT_PALETTE_THEME } from '../../domain/coloring/palette';
 import { GRID_SPACINGS_DEG, coerceGridSpacing } from '../../domain/basemap/grid';
 import { isFocusLost, useModalKeydown, nextTabForArrow } from '../a11y/index';
 import { PROPERTY_STRINGS } from '../property/messages';
@@ -82,9 +81,6 @@ const SETTINGS_TAB_ORDER: readonly SettingsTab[] = [
   SETTINGS_TAB.App,
   SETTINGS_TAB.Backup,
 ];
-
-/** Palette themes offered for the default-theme select (single source, 教訓 5.19). */
-const PALETTE_THEME_OPTIONS = [DEFAULT_PALETTE_THEME] as const;
 
 export interface SettingsDialogProps {
   /** The injected U16 store slice (current values + per-scope update actions). */
@@ -378,7 +374,6 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
           <div className="settings-dialog__body" hidden={consentOpen}>
             <ProjectTab
               dialog={dialog}
-              committedPaletteTheme={store.projectSettings.defaultPaletteTheme}
               canEdit={canEdit}
               onRequestBasemapReplace={onRequestBasemapReplace}
               hidden={tab !== SETTINGS_TAB.Project}
@@ -475,7 +470,6 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
 
 function ProjectTab(props: {
   readonly dialog: ReturnType<typeof useSettingsDialog>;
-  readonly committedPaletteTheme: string;
   /** K-6: false =「読むだけ」。このタブの部品はすべて無効になる（教訓 5.13）。 */
   readonly canEdit: boolean;
   readonly onRequestBasemapReplace?: (() => void) | undefined;
@@ -485,9 +479,6 @@ function ProjectTab(props: {
   const { dialog, canEdit, onRequestBasemapReplace, hidden } = props;
   const d = dialog.projectDraft;
   const set = dialog.setProjectField;
-  // ファイルの値が組み込みテーマ以外でも、その値を正しく表示する。
-  // 下書きで default を選んでも、保存するまでは元のテーマへ選び直せる。
-  const paletteThemes = [...new Set([...PALETTE_THEME_OPTIONS, props.committedPaletteTheme, d.defaultPaletteTheme])];
 
   const setNum = (key: ProjectSettingKey, raw: string): void => {
     set(key as never, numberFromInput(raw) as never);
@@ -705,22 +696,6 @@ function ProjectTab(props: {
           onChange={(e) => set('newAreaAutoColorDefault', e.target.checked)}
         />
         {PROJECT_FIELD_STRINGS.newAreaAutoColorDefault}
-      </label>
-
-      <label>
-        {PROJECT_FIELD_STRINGS.defaultPaletteTheme}
-        <select
-          aria-label={PROJECT_FIELD_STRINGS.defaultPaletteTheme}
-          value={d.defaultPaletteTheme}
-          disabled={readOnly}
-          onChange={(e) => set('defaultPaletteTheme', e.target.value)}
-        >
-          {paletteThemes.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
       </label>
 
       <CustomPaletteEditor dialog={dialog} readOnly={readOnly} />

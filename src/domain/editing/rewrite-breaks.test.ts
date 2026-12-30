@@ -19,7 +19,7 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { insertedRun, newBreakWithin, REWRITE_BREAK, sameOutline, snapshotNearRegion } from './rewrite-breaks';
 import { LEFTOVER, insertCollinearVertex } from './shape-neutral-vertex';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const ids = (text: string): VertexId[] => text.split(' ').map(asVertexId);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, ring: readonly VertexId[], name = id): Feature =>

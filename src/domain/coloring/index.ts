@@ -23,7 +23,6 @@ export { computeColorPlan } from './auto-color';
 export {
   colorValuesEditable,
   usesAreaStyle,
-  paletteSelectable,
   autoColorToggleable,
   manualColorsOnDisable,
 } from './style-permission';
