@@ -13,6 +13,7 @@ import type { AnchorEntry, AnchorSeries } from '../anchor-series';
 import { colorInfoEqual, type BasicAttributes } from '../attributes';
 import { FEATURE_KIND, isAreaFeature, isDirectDomainLeaf, withVanishedParentDetached, type Feature } from '../feature';
 import { isDissolvedAt } from '../hierarchy/existence';
+import { pointIconOf, pointSizeOf } from '../point-appearance';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { samePointAcrossSeam } from '../geo/seam';
@@ -27,6 +28,8 @@ export const ANCHOR_EDIT_ITEM = {
   Shape: 'shape',
   Parent: 'parent',
   Color: 'color',
+  PointIcon: 'pointIcon',
+  PointSize: 'pointSize',
   ReferenceName: 'referenceName',
   DetailDocument: 'detailDocument',
 } as const;
@@ -66,6 +69,8 @@ export const FIELD_ROLE: Readonly<Record<Exclude<KeysOfUnion<Feature>, 'attribut
   id: NOT_COPIED.Identity,
   kind: NOT_COPIED.Identity,
   color: ANCHOR_EDIT_ITEM.Color,
+  pointIcon: ANCHOR_EDIT_ITEM.PointIcon,
+  pointSize: ANCHOR_EDIT_ITEM.PointSize,
   kindLabel: ANCHOR_EDIT_ITEM.KindLabel,
   parentId: ANCHOR_EDIT_ITEM.Parent,
   // 上位領域と一緒に写る。比較するのは上位領域だけなので、この印だけが違う錨どうしは「同じ」と判定される（画面の
@@ -124,6 +129,7 @@ export interface AnchorEditTable {
 function holds(feature: Feature, item: AnchorEditItem): boolean {
   if (item === ANCHOR_EDIT_ITEM.Shape) return feature.kind !== FEATURE_KIND.Aggregate;
   if (item === ANCHOR_EDIT_ITEM.Parent) return isAreaFeature(feature) && !isDirectDomainLeaf(feature);
+  if (item === ANCHOR_EDIT_ITEM.PointIcon || item === ANCHOR_EDIT_ITEM.PointSize) return feature.kind === FEATURE_KIND.Point;
   return true;
 }
 
@@ -149,6 +155,10 @@ function sameValue(a: AnchorEditRecord, b: AnchorEditRecord, item: AnchorEditIte
       return f.detailDocument === g.detailDocument;
     case ANCHOR_EDIT_ITEM.Color:
       return colorInfoEqual(f.color, g.color);
+    case ANCHOR_EDIT_ITEM.PointIcon:
+      return f.kind === FEATURE_KIND.Point && g.kind === FEATURE_KIND.Point && pointIconOf(f) === pointIconOf(g);
+    case ANCHOR_EDIT_ITEM.PointSize:
+      return f.kind === FEATURE_KIND.Point && g.kind === FEATURE_KIND.Point && pointSizeOf(f) === pointSizeOf(g);
     case ANCHOR_EDIT_ITEM.Parent:
       return f.parentId === g.parentId;
     case ANCHOR_EDIT_ITEM.Shape: {

@@ -11,6 +11,7 @@
 //
 // 純粋。
 
+import { pointIconOf, pointSizeOf } from '../point-appearance';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, effectiveEnd, withUniqueAnchorId, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { splitSeriesAtTimes } from '../affiliation/series-intervals';
@@ -30,6 +31,7 @@ import {
   withKindLabel,
   withLeafShape,
   withLineVertexIds,
+  withPointAppearance,
   withPointVertexId,
   withReferenceName,
   type Feature,
@@ -95,6 +97,12 @@ function withCopiedItem(feature: Feature, item: AnchorEditItem, from: Feature): 
       return withDetailDocument(feature, from.detailDocument);
     case ANCHOR_EDIT_ITEM.Color:
       return withColor(feature, from.color);
+    case ANCHOR_EDIT_ITEM.PointIcon:
+      return feature.kind === FEATURE_KIND.Point && from.kind === FEATURE_KIND.Point
+        ? withPointAppearance(feature, pointIconOf(from), pointSizeOf(feature)) : feature;
+    case ANCHOR_EDIT_ITEM.PointSize:
+      return feature.kind === FEATURE_KIND.Point && from.kind === FEATURE_KIND.Point
+        ? withPointAppearance(feature, pointIconOf(feature), pointSizeOf(from)) : feature;
     case ANCHOR_EDIT_ITEM.Shape:
       if (feature.kind === FEATURE_KIND.Leaf && from.kind === FEATURE_KIND.Leaf) return withLeafShape(feature, from.shape);
       if (feature.kind === FEATURE_KIND.Line && from.kind === FEATURE_KIND.Line) return withLineVertexIds(feature, from.vertexIds);

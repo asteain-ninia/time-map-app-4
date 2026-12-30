@@ -199,6 +199,7 @@ export function usePropertyEditDispatch({
           UI_COMMAND_LABEL.EditKind,
           UI_COMMAND_LABEL.EditReference,
           UI_COMMAND_LABEL.EditColor,
+          UI_COMMAND_LABEL.EditPointAppearance,
           UI_COMMAND_LABEL.EditNote,
         ].map((label) => [label, createLiveEditBinding(access, label)] as const),
       ),
