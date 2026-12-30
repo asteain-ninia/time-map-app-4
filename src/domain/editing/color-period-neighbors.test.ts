@@ -5,20 +5,23 @@
 //   npx vitest run src/domain/editing/color-period-neighbors.test.ts
 
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as intervalOps from '../affiliation/series-intervals';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
 import { colorInfoEqual, createBasicAttributes, createColorInfo } from '../attributes';
 import { buildAdjacencyFromLeaves } from '../coloring/adjacency-from-features';
-import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
+import { buildCountryAdjacency } from '../coloring/country-adjacency';
+import { hasHistoricalCountryRecords } from './country-color-period-neighbors';
+import { createAggregateFeature, createLeafFeature, withParentId, type AggregateFeature, type Feature } from '../feature';
 import { existingSliceAt } from '../hierarchy/existence';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
-import { compare } from '../time/normalized';
-import { timePointYear, type TimePoint } from '../time/time-point';
+import { compare, duration } from '../time/normalized';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
 
 import { colorPeriodNeighbors } from './color-period-neighbors';
@@ -40,7 +43,7 @@ function leaf(id: string, ring: readonly string[], fill: string, options: { pare
     },
   );
 }
-const aggregate = (id: string): Feature =>
+const aggregate = (id: string): AggregateFeature =>
   createAggregateFeature(fid(id), createBasicAttributes(id, 0, 0), createColorInfo(false, '#000000', '#000000', '#0d0d0d'));
 
 type Span = readonly [start: number, end: number | null, feature: Feature];
@@ -140,7 +143,7 @@ describe('colorPeriodNeighbors — 色が効く期間の隣', () => {
       hist([300, 600, aggregate('P')]),
       hist([500, null, aggregate('Q')]),
     ];
-    expect(summary(histories, 'X', 100)).toEqual([`N:#aaaaaa:${days(100, 300)}`, 'S:#bbbbbb:∞']);
+    expect(summary(histories, 'X', 100)).toEqual([`N:#aaaaaa:${days(100, 300)}`, 'Q:#000000:∞', 'S:#bbbbbb:∞']);
   });
 
   it('直轄領は、上位領域が始まった年から隣り合い、上位領域が終わった後も最上位の地物として隣り合う', () => {
@@ -152,9 +155,34 @@ describe('colorPeriodNeighbors — 色が効く期間の隣', () => {
     // P がまだ始まっていない 100〜300 年には、D は存在しない。
     const until = (y: number) => summary(histories, 'X', 100, { until: new Map([[fid('X'), year(y)]]) });
     expect(until(300)).toEqual([]);
-    expect(until(301)).toEqual([`D:#aaaaaa:${days(300, 301)}`]);
-    expect(summary(histories, 'X', 100)).toEqual(['D:#aaaaaa:∞']);
+    expect(until(301)).toEqual([`P:#000000:${days(300, 301)}`]);
+    expect(summary(histories, 'X', 100)).toEqual(['D:#aaaaaa:∞', `P:#000000:${days(300, 600)}`]);
   });
+  it('国の祖先の向きが月日に逆転しても、その日の国の色と隣接の長さが一致する。同じ国の土地は重複して数えない', () => {
+    const switchAt = timePointYearMonthDay(1300, 6, 1);
+    const changedAt = (history: FeatureHistory): FeatureHistory => ({
+      ...history, series: { entries: history.series.entries.map((e, i) => i === 1 ? { ...e, start: switchAt } : e) },
+    });
+    const histories = [
+      changedAt(hist([1000, null, aggregate('P')], [1300, null, withParentId(aggregate('P'), fid('S'))])),
+      changedAt(hist([1000, null, withParentId(aggregate('S'), fid('P'))], [1300, null, aggregate('S')])),
+      hist([1000, null, leaf('W', APART, '#111111', { parent: 'P' })]),
+      hist([1000, null, leaf('L', EAST, '#111111', { parent: 'S' })]),
+      hist([1000, null, leaf('K', EAST, '#222222', { parent: 'S' })]),
+      hist([1000, null, leaf('N', X, '#aaaaaa')]),
+    ];
+    const result = colorPeriodNeighbors(histories, [fid('N'), fid('P')], year(1000), calendar);
+    expect(result.get(fid('N'))?.map(({ neighbor, days, forever, planned }) => ({ neighbor, days, forever, planned })))
+      .toEqual(expect.arrayContaining([
+        { neighbor: fid('P'), days: duration(year(1000), switchAt, calendar), forever: false, planned: true },
+        { neighbor: fid('S'), days: 0, forever: true, planned: false },
+      ]));
+    expect(result.get(fid('N'))).toHaveLength(2);
+    expect(result.get(fid('P'))).toEqual([
+      { neighbor: fid('N'), fill: '#aaaaaa', days: duration(year(1000), switchAt, calendar), forever: false, planned: true },
+    ]);
+  });
+
 });
 
 describe('colorWriteSpans — 色の書き込みが届く記録', () => {
@@ -278,7 +306,7 @@ describe('色が効く期間の隣は、年ごとの断面から作るグラフ�
     fc.assert(
       fc.property(worldArb, fc.integer({ min: 0, max: 12 }), fc.boolean(), (plans, at, intoLater) => {
         const histories = worldOf(plans);
-        const ids = LEAVES.map(fid);
+        const ids = [...LEAVES, ...PARENTS].map(fid);
         const into = intoLater ? new Set(ids) : undefined;
         const found = colorPeriodNeighbors(histories, ids, year(at), calendar, { intoLaterAnchors: into });
         const byYear = neighborsByYear(histories, ids, at, into);
@@ -286,17 +314,20 @@ describe('色が効く期間の隣は、年ごとの断面から作るグラフ�
           const first = recordAt(histories, id, year(at));
           const actual = byYear.get(id)!;
           const expected = new Set<string>();
-          if (first !== undefined && first.feature.kind === 'leaf') {
+          const initiallyPresent = existingSliceAt(histories, year(at), calendar).features.some((f) => f.id === id);
+          if (first !== undefined && initiallyPresent) {
             for (let y = at; y < HORIZON; y += 1) {
               const now = recordAt(histories, id, year(y));
               if (now === undefined) continue;
               // 色を書く記録: その年の歴史の錨と、intoLater なら同じ色の、より新しい年に始まる歴史の錨。
               const written =
                 now.entry === first.entry ||
-                (intoLater && compare(now.entry.start, year(at), calendar) > 0 && colorInfoEqual(now.feature.color, first.feature.color));
+                (intoLater && compare(now.entry.start, year(at), calendar) > 0 &&
+                  colorInfoEqual(now.feature.color, first.feature.color) &&
+                  existingSliceAt(histories, now.entry.start, calendar).features.some((f) => f.id === id));
               if (!written) continue;
               const features = existingSliceAt(histories, year(y), calendar).features;
-              const graph = buildAdjacencyFromLeaves(features);
+              const graph = hasHistoricalCountryRecords(histories) ? buildCountryAdjacency(features) : buildAdjacencyFromLeaves(features);
               for (const neighbor of graph.neighbors.get(id) ?? []) {
                 const fill = features.find((f) => f.id === neighbor)!.color.fillColor;
                 expected.add(`${String(y)}:${neighbor}:${fill}`);
@@ -308,10 +339,52 @@ describe('色が効く期間の隣は、年ごとの断面から作るグラフ�
           const last = `${String(HORIZON - 1)}:`;
           expect(new Set((found.get(id) ?? []).filter((n) => n.forever).map((n) => `${last}${n.neighbor}:${n.fill}`)))
             .toEqual(new Set([...expected].filter((key) => key.startsWith(last))));
-          expect(found.has(id)).toBe(first !== undefined);
+          expect(found.has(id)).toBe(first !== undefined && initiallyPresent);
         }
       }),
       { numRuns: 400 },
     );
   });
+});
+
+// B587: たくさんの改名錨を持つ州でも、親を各錨の数だけ引き直す 2 乗の経路に戻らない。
+// 時間ではなく区間の交差を数える。色の歴史の錨そのものはまとめない。
+it.each([true, false])('B587: 4国×20州×100錨、同じ土地・所属なら根と引用の区間の計算を増やさない（同じ形の物=%s）', (sameShape) => {
+  const make = (anchorCount: number): FeatureHistory[] => {
+    const out: FeatureHistory[] = [];
+    for (let country = 0; country < 4; country += 1) {
+      const parent = 'P'+String(country);
+      out.push(hist([1000, null, aggregate(parent)]));
+      for (let i = 0; i < 20; i += 1) {
+        const id = parent+'-L'+String(i);
+        const shared = i === 0 ? 'cross'+String(country-1) : i === 1 ? 'cross'+String(country) : id+'-a';
+        const f = leaf(id, [shared, id+'-b', id+'-c'], '#aaaaaa', { parent });
+        out.push(hist(...Array.from({ length: anchorCount }, (_, k): Span => {
+          const material = sameShape ? f : leaf(id, [shared, id+'-b', id+'-c'], '#aaaaaa', { parent });
+          return [1000+k, null, { ...material, attributes: { ...material.attributes, name: id+'-'+String(k) } }];
+        })));
+      }
+    }
+    return out;
+  };
+  const ids = Array.from({ length: 4 }, (_, i) => fid('P'+String(i)));
+  const runs = [10, 100].map((n) => {
+    const histories = make(n);
+    const spy = vi.spyOn(intervalOps, 'intersectIntervals');
+    try {
+      const result = colorPeriodNeighbors(histories, ids, year(1000), calendar);
+      expect([...result].map(([id, rows]) => [id, rows.map((r) => [r.neighbor, r.forever])]))
+        .toEqual([
+          [ids[0], [[ids[1], true]]],
+          [ids[1], [[ids[0], true], [ids[2], true]]],
+          [ids[2], [[ids[1], true], [ids[3], true]]],
+          [ids[3], [[ids[2], true]]],
+        ]);
+      return spy.mock.calls.length;
+    } finally { spy.mockRestore(); }
+  });
+  console.info("区間交差の回数（錨10本・100本）", runs);
+  expect(runs[0]).toBeGreaterThan(0);
+  expect(runs[1]).toBeLessThanOrEqual(runs[0]! * 2);
+  expect(runs[1]).toBeLessThan(1500);
 });

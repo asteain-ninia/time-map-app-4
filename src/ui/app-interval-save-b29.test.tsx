@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { createColorInfo } from '../domain/attributes';
-import { fid, history, leafTile } from '../domain/deletion/fixtures';
+import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
@@ -644,6 +644,37 @@ describe('B29: 重なりの解決', () => {
     const colorOf = (id: string): string | undefined => featureByIdAt(after, timePointYear(1000), fid(id))?.color.fillColor;
     expect(colorOf('b')).toBeDefined();
     expect(colorOf('b')).not.toBe(colorOf('c'));
+    expect(app.text('app-can-undo')).toBe('1');
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.store.getState().domain).toEqual(before);
+  });
+
+  it('B587: 国の下位領域の重なりを解いてから、国境に色を合わせる', async () => {
+    const b = leafTile('b', 10, 0, 10, 10);
+    const c = leafTile('c', 12, 0, 18, 10, 'P');
+    const app = await editing({
+      ...buildEmptyProject(),
+      histories: [
+        history('b', [{ year: 1100, features: [b.feature], vertices: b.vertices }]),
+        history('P', [{ year: 900, end: 1100, features: [aggregate('P')], vertices: [] }]),
+        history('c', [{ year: 900, end: 1100, features: [c.feature], vertices: c.vertices }]),
+      ],
+    }, 1120);
+    const before = app.store.getState().domain;
+    type(`${START}-year`, '1000');
+    await app.click(`${END}-specify`);
+    type(`${END}-year`, '1150');
+    await app.click('save-button');
+    expect(app.has('conflict-dialog')).toBe(true);
+    act(() => { fireEvent.click(document.querySelector('[data-testid^="policy-"]')!); });
+    await app.click('conflict-apply');
+    await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
+    const after = app.store.getState().domain;
+    const colorOf = (id: string): string | undefined => featureByIdAt(after, timePointYear(1000), fid(id))?.color.fillColor;
+    expect(colorOf('b')).toBeDefined();
+    expect(colorOf('P')).toBeDefined();
+    expect(colorOf('b')).not.toBe(colorOf('P'));
     expect(app.text('app-can-undo')).toBe('1');
     act(() => (document.activeElement as HTMLElement | null)?.blur());
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });

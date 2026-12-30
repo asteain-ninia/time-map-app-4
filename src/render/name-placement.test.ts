@@ -164,6 +164,20 @@ describe('離れた土地と、世界の端', () => {
     expectOnLand(name, main);
   });
 
+  it('極に近い離島は、地図の上で大きく見えても、本土を群島にしない（B1064）', () => {
+    // 地図の平面では本土が 7 割に満たないが、地球の上では 8 割を超える。
+    const main = [band((u) => [5 + 24 * u, 59 + 11 * Math.sqrt(u)], 1.6)];
+    const islands = [[box(11, 77, 25, 80)], [box(14, 73, 16, 74)]];
+    const name = placed([main, ...islands], 'ノルド国');
+    expect(name).toEqual(placed([main], 'ノルド国'));
+  });
+
+  it('世界を一周する土地は、360 度の辺があっても、小さい離島より大きいとみなす（B1064）', () => {
+    const polar = [box(-180, -90, 180, -70)];
+    const name = placed([[box(0, 0, 6, 4)], polar], '南極国');
+    expect(name).toEqual(placed([polar], '南極国'));
+  });
+
   it('小さい島の集まりでは、島の並びに沿って、1 つの島に収まる字より大きく書く', () => {
     const islands = Array.from({ length: 7 }, (_, i) => [circle(5 * i, 6 * Math.sin((Math.PI * i) / 6), 2)]);
     const whole = placed(islands, 'クシダ諸島国');

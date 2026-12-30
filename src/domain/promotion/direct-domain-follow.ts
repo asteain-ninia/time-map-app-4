@@ -7,17 +7,17 @@
 // （`directDomainColorByUser`）が無ければ上位領域のその年の色**。上位領域が記録の途中の年に名前・色を変えていれば、
 // 直轄領の記録をその年で割る。印のある方は書き換えない。
 //
-// 色は、自動の塗り分けが上位領域と違う色を付けることがある（隣と色がぶつかったとき）。その色は、上位領域の色が変わるまで
-// 守る（所有者の答え 2026-12-13「改名では色を変えない」）。記録だけからは、塗り分けの付けた色と、上位領域の色に付いて行き
-// 損ねた色を見分けられないので、記録の途中の年も含めて、編集の前の同じ年と比べて決める（{@link keepsOwnColor}）。
+// B587 により、印のない直轄領は上位領域の色を使って塗り分ける。以前の版で上位領域と違う色になった記録は、上位領域の色が
+// 変わるまで守る（改名だけで過去の違いを直さない）。記録の途中の年も、編集の前の同じ年と比べて決める
+// （{@link keepsOwnColor}）。
 //
 // 直す前は作り方で違った: 所属変更・合体でできた直轄領は作った年の名前・色のまま続き、面情報を描いてできた直轄領と読み込みの
 // 修復でできた直轄領は、作るときだけ区間ごとにその年の上位領域の名前・色から作った。直轄領ができた後で上位領域を改名しても、
 // どの作り方の直轄領も付いて行かなかった。この 1 本（{@link syncDirectDomainLooks}）を、直轄領を作る確定
 // （`materialize-over-time.ts`）、右の欄の保存（`editing/apply-proposal.ts` の `applyEditProposal`）、存続期間の編集
-// （`affiliation/interval-edit.ts`）、合体の確定（`editing/apply-merge-proposal.ts`。結果地物の下へ移った直轄領）、
-// 後の年の歴史の錨へも書く色の書き込み（`editing/recolor-at-time.ts`。合体の結果地物が後の年に持つ直轄領）が、
-// 結果の記録に当てる（教訓 §5.44）。純粋。
+// （`affiliation/interval-edit.ts`）、合体の確定（`editing/apply-merge-proposal.ts`。結果地物の下へ移った直轄領）
+// が、結果の記録に当てる（教訓 §5.44）。自動配色だけの書き込みは `editing/recolor-at-time.ts` の
+// `followParentRecolor` が、今回色を書いた部分でだけ直轄領を揃える。既存の別の年の色や名前を巻き込まないため分けている。純粋。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { deriveAnchorId } from '../anchor-id';

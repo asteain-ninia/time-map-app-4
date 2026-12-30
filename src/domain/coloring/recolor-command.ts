@@ -64,6 +64,8 @@ export interface FeatureColorPort<S> {
    */
   withColors?(state: S, writes: readonly FeatureColorWrite[]): S;
   autoColorEnabledById(state: S): ReadonlyMap<FeatureId, boolean>;
+  /** 色の記録の書き込みに付いて行った地物も、取り消しを含む対称な通知へ加える（B587）。 */
+  recoloredIds?(before: S, after: S): readonly FeatureId[];
   /**
    * `ids` の面情報について、{@link withColor} で書き込む色が有効な期間に隣り合う面情報を返す任意の
    * 操作である（FR-101）。`range` が `'arrival'` の場合は、この確定で新しく存在するようになった
@@ -209,10 +211,11 @@ function planColorChanges<S>(
   palette: Palette,
   keepable: ReadonlySet<FeatureId> | undefined,
   arrived: ReadonlySet<FeatureId>,
+  candidates?: ReadonlySet<FeatureId>,
 ): ColorChange[] {
   const enabled = port.autoColorEnabledById(stateAfterStructure);
   const targets = new Set<FeatureId>();
-  for (const [id, on] of enabled) if (on) targets.add(id);
+  for (const [id, on] of enabled) if (on && (candidates === undefined || candidates.has(id))) targets.add(id);
   for (const id of arrivedWithoutClash(port, stateAfterStructure, current, targets, arrived)) targets.delete(id);
 
   // 手動配色（対象外）の節点は固定色の制約になる（教訓 5.13）。自動配色の対象が、手動配色の隣り合う
@@ -268,7 +271,7 @@ function planColorChanges<S>(
  * B177: 変更前後で署名文字列を作って比較する代わりに、部品ごとにコストの安い順で比較する。
  * 発火が確定した時点で、前のグラフの比較（遅延されている場合は構築自体）を省く。
  */
-function targetSetOf<S>(port: FeatureColorPort<S>, state: S): ReadonlySet<FeatureId> {
+function targetSetOf<S>(port: Pick<FeatureColorPort<S>, 'autoColorEnabledById'>, state: S): ReadonlySet<FeatureId> {
   const targets = new Set<FeatureId>();
   for (const [id, on] of port.autoColorEnabledById(state)) if (on) targets.add(id);
   return targets;
@@ -287,7 +290,7 @@ function sameIdSet(a: ReadonlySet<FeatureId>, b: ReadonlySet<FeatureId>): boolea
 function pinnedFillsOf<S>(
   graph: AdjacencyGraph,
   targets: ReadonlySet<FeatureId>,
-  port: FeatureColorPort<S>,
+  port: Pick<FeatureColorPort<S>, 'colorOf'>,
   state: S,
 ): ReadonlyMap<FeatureId, string> {
   const pinned = new Map<FeatureId, string>();
@@ -317,10 +320,10 @@ function samePinned(
 }
 
 /** 再配色の入力のいずれかが変更前後で変わったかどうかを返す。変わった場合は再配色を実行する。 */
-function recolorInputChanged<S>(
+export function recolorInputChanged<S>(
   transition: AdjacencyTransition,
   palettes: PaletteTransition,
-  port: FeatureColorPort<S>,
+  port: Pick<FeatureColorPort<S>, 'colorOf' | 'autoColorEnabledById'>,
   baseline: S,
   afterStructure: S,
 ): boolean {
@@ -342,6 +345,88 @@ function recolorInputChanged<S>(
     pinnedFillsOf(previous, beforeTargets, port, baseline),
     pinnedFillsOf(transition.current, afterTargets, port, afterStructure),
   );
+}
+
+/**
+ * 国の隣接が広がっても、今回の変化と関係のない既存の自動色を塗り直さない（B587）。新しい自動配色対象には
+ * 色を決める。新しい隣接・手動色を変更した境の色が衝突している場合、まだ色を決め直さない自動対象を 1 件
+ * 選ぶ。両国とも自動なら、その年にすでに錨があり今回の構造変更を受けた側を先に、同じ条件なら節点順の後ろを選ぶ。
+ * 消えた国・消えた辺や、以前からある色の衝突だけでは無関係な記録を変更しない。パレット変更は全件を対象とする。
+ */
+export interface CountryColorScope {
+  readonly preference: (id: FeatureId) => number;
+  /** 従来の末端地物の隣接・自動配色の条件でも塗り直す場合、その対象を従来どおり含める。 */
+  readonly legacyCandidates: () => ReadonlySet<FeatureId>;
+  /** 新しく存在するようになった直轄領の色を代表する国。今回の新しい期間だけ塗り直せるもの。 */
+  readonly arrivedDomainParents?: ReadonlySet<FeatureId>;
+}
+
+interface CountryColorCandidates {
+  readonly targets: ReadonlySet<FeatureId>;
+  readonly reconsider: ReadonlySet<FeatureId>;
+}
+
+function countryColorCandidates<S>(
+  previous: AdjacencyGraph | null,
+  current: AdjacencyGraph,
+  port: FeatureColorPort<S>,
+  baseline: S,
+  after: S,
+  preferred: (id: FeatureId) => number,
+  legacy: ReadonlySet<FeatureId>,
+  arrivedDomainParents: ReadonlySet<FeatureId>,
+): CountryColorCandidates {
+  const was = targetSetOf(port, baseline);
+  const now = targetSetOf(port, after);
+  const candidates = new Set([...now].filter((id) => !was.has(id) || legacy.has(id)));
+  const reconsider = new Set<FeatureId>();
+  const oldNodes = new Set(previous?.nodes ?? []);
+  for (const id of now) if (!oldNodes.has(id)) candidates.add(id);
+
+  const colorCache = new Map<FeatureId, string | null>();
+  const fill = (id: FeatureId): string | null => {
+    const known = colorCache.get(id);
+    if (known !== undefined) return known;
+    const color = port.colorOf(after, id);
+    const result = color === null ? null : canonicalColor(color.fillColor);
+    colorCache.set(id, result);
+    return result;
+  };
+  // 辺を二重に見ない。先に選んだ候補との衝突は、その候補の配色で解く（固定色と候補同士の辺も既存の計画が見る）。
+  for (const a of current.nodes) {
+    const aAuto = now.has(a);
+    const oldNeighbors = new Set(previous === null ? [] : neighborsOf(previous, a));
+    for (const b of neighborsOf(current, a)) {
+      if (a >= b) continue;
+      const bAuto = now.has(b);
+      if (!aAuto && !bAuto) continue;
+      const parentA = aAuto && arrivedDomainParents.has(a);
+      const parentB = bAuto && arrivedDomainParents.has(b);
+      const arrivedDomainEdge = (parentA || parentB) && !oldNeighbors.has(b);
+      if (!arrivedDomainEdge && (candidates.has(a) || candidates.has(b))) continue;
+      const currentFill = fill(a);
+      if (currentFill === null || currentFill !== fill(b)) continue;
+      // 直轄領の最初の期間を延ばしたとき、国の色がその直轄領の色になる（B1000・B587）。
+      // その期間だけ書ける国と新しい隣との衝突は、従来の末端の候補が既にあっても国の側で解く。
+      // 元から存在する年や手動の色にはこの優先を適用しない。
+      if (arrivedDomainEdge) {
+        const id = !parentB ? a : !parentA ? b : preferred(a) > preferred(b) ? a : b;
+        candidates.add(id);
+        reconsider.add(id);
+        continue;
+      }
+      const changedFill = (id: FeatureId): boolean => {
+        const old = port.colorOf(baseline, id);
+        return old === null || canonicalColor(old.fillColor) !== fill(id);
+      };
+      const changeA = changedFill(a);
+      const changeB = changedFill(b);
+      // 錨の削除・色を写す編集で、既存の辺に色の衝突が新たに生じる場合も、その色を変更した側で解く。
+      if (oldNeighbors.has(b) && !changeA && !changeB && !(was.has(a) && !aAuto) && !(was.has(b) && !bAuto)) continue;
+      candidates.add(!bAuto ? a : !aAuto ? b : changeA !== changeB ? (changeA ? a : b) : preferred(a) > preferred(b) ? a : b);
+    }
+  }
+  return { targets: candidates, reconsider };
 }
 
 /**
@@ -368,6 +453,7 @@ function recolorInputChanged<S>(
  * その年に存在するようになった面情報と、手動の色から記録済みの自動配色の色へ替わった面情報（錨編集・
  * 歴史の錨の削除・開始年の移動）である。新しい面情報とは異なり、色が新しく効くようになった期間の隣と
  * 衝突しなければ色を維持する。衝突する場合はこちらの色が変わる。
+ * @param countryScope 国を含む地図のときだけ渡す。従来の末端の対象と今回の記録に色を書く優先度。
  */
 export function composeWithRecolor<S>(
   structural: Command<S>,
@@ -377,6 +463,7 @@ export function composeWithRecolor<S>(
   port: FeatureColorPort<S>,
   label?: string,
   arrived: ReadonlySet<FeatureId> = new Set(),
+  countryScope?: CountryColorScope,
 ): Command<S> {
   // 再配色の計画を立てるため、構造変更後の状態を求める。合成時に変更内容を構築することで、
   // execute・undo・redo を純粋な再生に保てる。構造変更コマンドは純粋なので、
@@ -384,7 +471,22 @@ export function composeWithRecolor<S>(
   const structuralOutcome = structural.execute(baseline);
   const afterStructure = structuralOutcome.state;
 
-  if (!recolorInputChanged(transition, palettes, port, baseline, afterStructure)) {
+  // 遅延された前のグラフは、発火判定と対象の絞り込みで 2 度作らない。
+  let previous: AdjacencyGraph | null | undefined;
+  const readPrevious = (): AdjacencyGraph | null => {
+    if (previous === undefined) previous = typeof transition.previous === 'function' ? transition.previous() : transition.previous;
+    return previous;
+  };
+  const compared: AdjacencyTransition = countryScope === undefined ? transition : { ...transition, previous: readPrevious };
+  const legacy = countryScope?.legacyCandidates() ?? new Set<FeatureId>();
+  const keepable = samePalette(palettes.previous, palettes.current) ? targetSetOf(port, baseline) : undefined;
+  const country = keepable === undefined || countryScope === undefined ? undefined
+    : countryColorCandidates(readPrevious(), transition.current, port, baseline, afterStructure, countryScope.preference, legacy,
+      countryScope.arrivedDomainParents ?? new Set<FeatureId>());
+  const candidates = country?.targets;
+
+  if (legacy.size === 0 && (candidates === undefined || candidates.size === 0) &&
+    !recolorInputChanged(compared, palettes, port, baseline, afterStructure)) {
     // 再配色の入力が変わっていないため、再配色せず余分な元に戻す単位も作らない（教訓 5.6 / 5.25）。
     return structural;
   }
@@ -394,8 +496,10 @@ export function composeWithRecolor<S>(
   // 替わっていた）。維持してよいのは、以前から自動配色の面で、パレットが変わっていない場合である。
   // パレットが変わる場合（FR-109）、新しい面情報、自動配色を有効にした面情報（FR-100）は従来どおり
   // 決め直す。
-  const keepable = samePalette(palettes.previous, palettes.current) ? targetSetOf(port, baseline) : undefined;
-  const changes = planColorChanges(port, afterStructure, transition.current, palettes.current, keepable, arrived);
+  // 戻った直轄領のための色を決める国は、隣の地物より id が小さくても元の衝突色を先に確保しない。
+  const keep = country === undefined || country.reconsider.size === 0 || keepable === undefined ? keepable
+    : new Set([...keepable].filter((id) => !country.reconsider.has(id)));
+  const changes = planColorChanges(port, afterStructure, transition.current, palettes.current, keep, arrived, candidates);
   if (changes.length === 0) {
     // 再配色の入力は変わったが、実際に色が変わる自動配色対象はない。
     // 塗り直すものがないため、構造変更の 1 単位のままにする（空の変更を作らない）。
@@ -406,6 +510,9 @@ export function composeWithRecolor<S>(
   // 元に戻す／やり直すでそのルートを作り直すと、ルートをキーにした共有解除のキャッシュが失われる。
   // 検証済みの構造変更と色の結果を確定用に一度だけ保持し、コマンド履歴は同じ不変のルートに戻す。
   const painted = recolor.execute(afterStructure);
-  const forward = mergeCommandResults([structuralOutcome.result, painted.result]);
+  const followed = port.recoloredIds?.(afterStructure, painted.state) ?? [];
+  const forward = mergeCommandResults([
+    structuralOutcome.result, painted.result, createCommandResult({ survived: followed }),
+  ]);
   return createStateSwapCommand(COMPOSITE_COMMAND_KIND, label ?? structural.label, baseline, painted.state, forward);
 }

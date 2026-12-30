@@ -11,7 +11,7 @@ import { WORLD_RING_KIND, type WorldArea } from '../domain/world-ring/world-ring
 
 import { GLYPH_CLEARANCE } from './name-curve';
 import { isBlankName, splitGlyphs } from './name-lines';
-import { placeName, type NamePlacement, type PlacedName } from './name-placement';
+import { bindNameRelocationLand, placeName, type NamePlacement, type PlacedName } from './name-placement';
 
 /** 1 回の枠で計算に使う時間（ms）。1 コマ 16ms のうち、残りを描画と操作に空けておく。 */
 const SLICE_MS = 5;
@@ -160,6 +160,7 @@ export class NamePlanner {
         this.lastShown.delete(id);
         return null;
       }
+      bindNameRelocationLand(placement.name, shape, world);
       this.remember(this.lastShown, id, { name, placed: placement.name, usedAt: this.frame });
       return placement.name;
     }

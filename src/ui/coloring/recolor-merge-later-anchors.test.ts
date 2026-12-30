@@ -114,7 +114,7 @@ describe('合体（結合）でできた地物の色は、合体が作った後�
     expect(problems(after)).toEqual([]);
   });
 
-  it('末端地物の置き場へ合体すると置き場にできる直轄領も、置き場が改名した年からも、合体した年に決まった色のまま', () => {
+  it('末端地物の置き場へ合体すると直轄領は置き場の国と同じ色になる。置き場の後の年の錨は残す', () => {
     // P は A・B・C の北に並ぶ 1 枚の面。300 年に改名する。A と B を合体して P の下に置くと、P は集約地物と直轄領になる。
     const p = tint(box('P', 0, 30, 10), GREEN);
     const root = project([
@@ -127,8 +127,10 @@ describe('合体（結合）でできた地物の色は、合体が作った後�
     const { after } = mergeWithRecolor(root, 100, ['A', 'B'], 'A', parentExisting(fid('P')));
     const id = directDomainIdUnder(after, 100, 'P');
     expect(fills(after, id).map((line) => line.split(':')[0])).toEqual(['100', '300']);
-    expect(fillAt(after, id, 100)).not.toBe(GREEN);
-    expect(fillAt(after, id, 300)).toBe(fillAt(after, id, 100));
+    expect(fillAt(after, id, 100)).toBe(fillAt(after, 'P', 100));
+    expect(fillAt(after, 'RES1', 100)).not.toBe(fillAt(after, 'P', 100));
+    expect(fillAt(after, 'P', 300)).toBe(GREEN);
+    expect(fillAt(after, id, 300)).toBe(GREEN);
     expect(problems(after)).toEqual([]);
   });
 

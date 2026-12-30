@@ -78,10 +78,20 @@ export interface CornerStay extends DissolvedStay {
  * 一緒に動かす地物がその年も続く場合、その地物と共有する角は一緒に動かす。離れた片の角には影響しない。
  */
 export function cornerStayAt(
+  root: Pick<DomainProject, 'histories' | 'snapMarks'>,
+  moved: ReadonlyMap<FeatureId, readonly VertexId[]>,
+  at: TimePoint,
+  calendar: Calendar,
+): CornerStay | undefined {
+  return cornerStayReading(root, moved, at, calendar);
+}
+
+function cornerStayReading(
   { histories, snapMarks = [] }: Pick<DomainProject, 'histories' | 'snapMarks'>,
   moved: ReadonlyMap<FeatureId, readonly VertexId[]>,
   at: TimePoint,
   calendar: Calendar,
+  returning?: (id: FeatureId, at: TimePoint) => void,
 ): CornerStay | undefined {
   if (moved.size === 0) return undefined;
   const index = existenceIndexOf(histories, calendar);
@@ -114,19 +124,11 @@ export function cornerStayAt(
       const domain = now.entry.anchor.snapshot.features.find((f) => f.id === domainId);
       if (domain !== undefined) for (const v of referencedVertexIds(domain)) cited.add(v);
     }
-    // 戻る年の番号から編集年の番号まで逆にたどる。移動を重ねると、その間に何度も番号が替わる。
-    // 別の角への吸着は、戻る年にその吸着を取り消す記録だけをたどる。
-    for (let i = snapMarks.length - 1; i >= 0; i -= 1) {
-      const mark = snapMarks[i]!;
-      if (compare(mark.at, at, calendar) <= 0) break;
-      if (!cited.has(mark.to)) continue;
-      const when = compare(mark.at, back, calendar);
-      if (when > 0) continue;
-      if (mark.trackedBefore === null || (mark.undoesSnap && when === 0)) cited.add(mark.from);
-    }
+    traceCornersBack(cited, snapMarks, at, back, calendar);
     for (const v of cited) {
       for (const id of holders.get(v) ?? []) {
         if (id === domainId || compare(ends.get(id)!, back, calendar) > 0) continue;
+        returning?.(domainId, back);
         const stop = stops.get(id);
         if (stop === undefined || compare(back, stop, calendar) < 0) stops.set(id, back);
       }
@@ -149,6 +151,89 @@ export function cornerStayAt(
     if (!stops.has(id)) for (const v of corners) stopsByVertex.delete(v);
   }
   return stopsByVertex.size === 0 ? undefined : { stopsAt: null, stopsByVertex };
+}
+
+/** 戻る年の番号から編集年の番号を引く。別の角への吸着は、その年の取り消しだけをたどる。 */
+function traceCornersBack(
+  cited: Set<VertexId>,
+  snapMarks: readonly SnapMark[],
+  at: TimePoint,
+  back: TimePoint,
+  calendar: Calendar,
+): void {
+  for (let i = snapMarks.length - 1; i >= 0; i -= 1) {
+    const mark = snapMarks[i]!;
+    if (compare(mark.at, at, calendar) <= 0) break;
+    if (!cited.has(mark.to)) continue;
+    const when = compare(mark.at, back, calendar);
+    if (when > 0) continue;
+    if (mark.trackedBefore === null || (mark.undoesSnap && when === 0)) cited.add(mark.from);
+  }
+}
+
+/**
+ * 集約地物の移動（B1085）。解散の年に別の国へ移していた直轄領（今は印のない普通の面）そのものを動かすなら、
+ * その地物の戻る時点も、単独で動かすときと同じく考慮する。
+ *
+ * 戻る直轄領自身と、戻る年の番号で見分けられる分割元の角の止まりは、片の角の止まり（`cornerStayAt`）とは別物である。普通の面や分割の片を一緒に
+ * 動かす経路の決まりは変えず、その結果と直轄領自身の止まりの早い方を取る。実際に動く角だけを対象とする。
+ * 戻った直轄領はその国を動かす対象の外にいるので、共有する角もその年から元の位置に戻す。残る下位領域だけが持つ
+ * 角の移動は続ける（所有者の裁定 2026-12-30。集約地物を動かすときの外部共有頂点の扱いと同じ）。
+ */
+export function aggregateMoveStayAt(
+  root: Pick<DomainProject, 'histories' | 'snapMarks'>,
+  moved: ReadonlyMap<FeatureId, readonly VertexId[]>,
+  at: TimePoint,
+  calendar: Calendar,
+): CornerStay | undefined {
+  const sourceStops = new Map<FeatureId, TimePoint>();
+  const remember = (id: FeatureId, stop: TimePoint) => {
+    const previous = sourceStops.get(id);
+    if (previous === undefined || compare(stop, previous, calendar) < 0) sourceStops.set(id, stop);
+  };
+  const soft = cornerStayReading(root, moved, at, calendar, remember);
+  const index = existenceIndexOf(root.histories, calendar);
+  const all = new Set([...moved.values()].flat());
+  const hard = new Map<VertexId, TimePoint>();
+  const stopCorner = (v: VertexId, stop: TimePoint) => {
+    if (!all.has(v)) return;
+    const previous = hard.get(v);
+    if (previous === undefined || compare(stop, previous, calendar) < 0) hard.set(v, stop);
+  };
+  for (const id of moved.keys()) {
+    const stop = dissolvedStayIn(index, id, at)?.stopsAt;
+    if (stop != null) remember(id, stop);
+  }
+  if (sourceStops.size === 0) return soft;
+  // 戻った直轄領は移動する国の外にある。その後の錨で初めて共有する角は、その錨の始まりで止める。
+  for (const { series } of root.histories) {
+    for (const [i, entry] of series.entries.entries()) {
+      const end = effectiveEnd(series.entries, i, calendar);
+      for (const feature of entry.anchor.snapshot.features) {
+        const stop = sourceStops.get(feature.id);
+        if (stop === undefined || (end !== null && compare(end, stop, calendar) <= 0)) continue;
+        const when = compare(entry.start, stop, calendar) > 0 ? entry.start : stop;
+        const cited = new Set(referencedVertexIds(feature));
+        traceCornersBack(cited, root.snapMarks ?? [], at, when, calendar);
+        for (const v of cited) stopCorner(v, when);
+      }
+    }
+  }
+  if (hard.size === 0) return soft;
+
+  const stopsByVertex = new Map<VertexId, TimePoint>();
+  for (const v of all) {
+    const ownStop = hard.get(v);
+    const otherStop = soft?.stopsByVertex?.get(v) ?? soft?.stopsAt;
+    const stop = ownStop === undefined || (otherStop != null && compare(otherStop, ownStop, calendar) < 0)
+      ? otherStop : ownStop;
+    if (stop != null) stopsByVertex.set(v, stop);
+  }
+  const first = stopsByVertex.values().next().value!;
+  // 全部同じ時点で止まる場合以外は、続く角も含めて頂点単位で確定する。
+  return stopsByVertex.size === all.size && [...stopsByVertex.values()].every((t) => compare(t, first, calendar) === 0)
+    ? { stopsAt: first }
+    : { stopsAt: null, stopsByVertex };
 }
 
 /**
