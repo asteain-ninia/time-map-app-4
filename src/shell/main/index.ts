@@ -61,86 +61,46 @@ import { e2eHarnessAdditionalArguments } from '../ipc/e2e-harness';
 import { installE2eMainProbe } from './e2e-main-probe';
 import { SHELL_MAIN_STRINGS } from './strings';
 
-// Electron のメインプロセス。shell 層は domain のみを import でき、ui と render は import しない。
+// メインプロセスの入口。Electron の実物を、ほかのモジュールへ渡す。
 
 // 開発と検査のための環境変数。配布版では 1 つも読まない（dev-env.ts）。
 const DEV_ENV = readDevEnv(process.env, app.isPackaged);
 
-// スモークテストモード（SMOKE_TEST=1）では、whenReady → createWindow → サンドボックス下での
-// プリロード読み込み → レンダラーの読み込み完了までを実行し、成否を機械的に判定して決まった終了
-// コードで終了する。これにより、GUI を目視確認せずに、受け入れ基準 1（空ウィンドウの起動）と 5
-// （ウィンドウを描画するセキュリティ設定）を検証できる。
+// スモークテスト（SMOKE_TEST=1）。起動して画面を読み込めるかだけを確かめ、結果を終了コードで返す。
 const SMOKE_TEST = DEV_ENV.smokeTest;
 const SMOKE_TIMEOUT_MS = 30_000;
 
-// E2E モード（E2E_TEST=1）では、Playwright for Electron が実際の合成ルートをヘッドレスで操作する。
-// SMOKE_TEST と同様にディスプレイ不要のオフスクリーン描画を行うが、SMOKE_TEST と異なり
-// did-finish-load 時に自動終了しない。テストがレンダラーを操作できるよう、アプリを
-// 起動したままにする（U43 / 技術方針 2.14）。sandbox、contextIsolation、nodeIntegration の
-// セキュリティフラグは一切緩和しない。
+// E2E（E2E_TEST=1）。Playwright が本物のアプリを操作する。スモークテストと違い、
+// 自分では終わらない。sandbox などのセキュリティの設定はゆるめない。
 const E2E_TEST = DEV_ENV.e2eTest;
 
-// オフスクリーン専用モード（E2E_OFFSCREEN=1）は、オフスクリーン描画だけを有効にし、
-// E2E 専用の投入口（`window.timeMapE2E` / `window.__E2E__`）は本番と同じく開かない第 3 の
-// フラグである（F1）。
-//
-// 必要な理由: 本番相当の起動では E2E 用の口が公開されないことを実物で確かめる spec
-// （e2e/production-harness-absent.spec.ts）は、E2E_TEST を外して起動するしかない。
-// しかしオフスクリーン描画は E2E_TEST または SMOKE_TEST のときだけ有効になるため、
-// その spec だけが実ウィンドウを開いてしまう。実ウィンドウの起動には画面のある環境が必要であり、
-// ヘッドレス実行には適さない。フラグを「公開を有効にする」と「オフスクリーンで描画する」の 2 つに
-// 分ければ、本番と同じ条件のままヘッドレスで公開の有無を検査できる。
-// このフラグは additionalArguments に何も追加しないため、プリロードもレンダラーも何も公開せず、
-// 検査対象の性質は変わらない。
+// E2E_OFFSCREEN=1 は、ウィンドウを出さないだけで、検査用の口は開けない。本番と同じ起動で口が
+// 開かないことを確かめる `e2e/production-harness-absent.spec.ts` が使う。
 const E2E_OFFSCREEN = DEV_ENV.e2eOffscreen;
 
-// 3 つのフラグをまとめた起動モードである。オフスクリーンで描画するか（webPreferences）と
-// ウィンドウを表示するか（ready-to-show）は同じ条件で決まる。
-// そのため、判定処理は Electron に依存しない ./headless-window に置いて単体テスト済みとし、
-// ここではそれを参照するだけにする（開発ガイド §5.41）。
 const HEADLESS_FLAGS: HeadlessFlags = {
   e2eTest: E2E_TEST,
   smokeTest: SMOKE_TEST,
   e2eOffscreen: E2E_OFFSCREEN,
 };
 
-// E2E 専用の回避経路（F2）である。「名前を付けて保存」の保存先を、ネイティブの保存ダイアログを
-// 出さずに環境変数で指定する。Playwright は OS のダイアログを操作できないため、
-// これが無いと実データを使わずに保存成功の経路（V12 ③「最終保存時刻が見える」）を通せない。
-// 従来は実データを開く spec でしか確認できていなかった。
-// 本番ではフラグ自体が存在しないため、E2E_TEST=1 のときだけ読み込み、本番の挙動は変えない。
+// 「名前を付けて保存」の保存先。Playwright は OS の画面を操作できないので、環境変数で渡す。
+// E2E_TEST=1 のときだけ読む。
 const E2E_SAVE_AS_PATH = DEV_ENV.e2eSaveAsPath;
 
-// E2E 専用の回避経路（増分 8D の手直し）である。「開く」ダイアログ（ファイル →「開く」と、
-// 世代の一覧の「元のファイルを選ぶ」）で返すパスを環境変数で指定する。
-// E2E_SAVE_AS_PATH と同じく E2E_TEST=1 のときだけ読み込む。本番ではフラグ自体が存在しない。
+// 「開く」で選んだことにするファイル。同じく E2E_TEST=1 のときだけ読む。
 const E2E_OPEN_PATH = DEV_ENV.e2eOpenPath;
 
-// --- 表示名を gimoza に固定する（現状.md B3 / FR-115） ----------------------
+// アプリの表示名を gimoza にする。`app.getName()` の既定値は package.json の `name`（開発の
+// 名前）で、画面の `alert()` や macOS のメニューに出てしまう。
 //
-// アプリの正式名称は gimoza である。`time-map-app-4`（package.json の `name`）は開発時の
-// コードネームであり、利用者の目に触れてはならない。Electron の `app.getName()` は既定値としてその
-// `name` を使うため、そのままにするとレンダラーの `alert()` / `confirm()` が出すネイティブダイア
-// ログのタイトルにコードネームが表示される（実機報告「ファイル読み込み失敗のタイトルが
-// time-map-app-4」）。darwin のアプリメニュー（`{ role: 'appMenu' }` の「gimoza について」「gimoza
-// を終了」）にも同様に表示される。そのため、ready より前、かつ userData を使う最初の処理（下の単一
-// インスタンスロック）より前に名前を差し替える。
+// 名前を変えると、userData の場所も `%APPDATA%/gimoza` へ変わり、設定やログが消えたように見える。
+// そこで、変える前の場所を控え、変えた後に戻す。場所を直書きしないのは、E2E とスモークテストが
+// `--user-data-dir` で別の場所を渡すため。`app.setPath` は無いフォルダを渡すと例外になるので、
+// 先に作る。
 //
-// userData の実パスは従来のまま据え置く。`app.getName()` を変えると `app.getPath('userData')` の
-// 既定値も `%APPDATA%/time-map-app-4` から `%APPDATA%/gimoza` へ移り、FR-117 の診断ログ
-// （userData/logs）や Electron 自身のキャッシュの置き場が変わってしまい、利用者には設定が
-// 消えたように見える。名前変更は表示だけの問題であるため、データを移行する理由はない。
-// そこで、改名前に解決済みの userData パスを取得し、改名後に同じ値へ設定し直す。
-//
-// `%APPDATA%/time-map-app-4` を固定文字列で書かないのは、E2E やスモークテストが `--user-data-dir`
-// で隔離した userData を渡すためである（e2e/helpers.ts・scripts/smoke-launch.mjs）。
-// 取得した値をそのまま書き戻せば、その隔離も壊さない。なお `app.setPath` は存在しないディレクトリを
-// 渡すと例外を送出する（Electron 公式ドキュメント）ため、初回起動に備えて先にディレクトリを
-// 作成する。
-//
-// package.json に `productName: "gimoza"` を追加する方法もあるが、その場合は起動時点で既に userData
-// の既定値が `%APPDATA%/gimoza` になってしまい、旧パスを固定文字列で書き戻す必要が出て E2E の隔離を
-// 壊す。名前の差し替えはここ 1 箇所に限定する。
+// package.json の `productName` は使わない。起動した時点で場所が変わっていて、
+// 元の場所が分からない。
 const APP_DISPLAY_NAME = 'gimoza';
 const resolvedUserDataPath = app.getPath('userData');
 mkdirSync(resolvedUserDataPath, { recursive: true });
@@ -149,28 +109,8 @@ app.setName(APP_DISPLAY_NAME);
 
 disableProxyLookup(app.commandLine);
 
-// --- ユニット U3: 単一インスタンスロック（lost-update 根治 / v3 同型） ------
-//
-// 二重起動して同じ .gimoza を開くと、後勝ちの保存によって先の編集が消える。
-// これは本アプリに残る最後の既知データ損失経路である。そのため起動最初期（whenReady や createWindow
-// より前）にロックを取得し、取得できなければ即座に終了する。
-// 判定ロジックは Electron に依存しない ./single-instance に置いて単体テスト済みとし、
-// ここでは実物の app と BrowserWindow の束縛だけを行う（開発ガイド §5.41 合成ルート）。
-//
-// 共有 userData に関する制約: Playwright の `_electron.launch` はアプリ起動時に `--user-data-dir`
-// を渡さない（playwright-core .../electron/loader.js の実測では chromium スイッチのみ追加される）。
-// 何もしなければ、E2E や SMOKE で起動した複数の Electron は既定の userData を共有する。
-// e2e/helpers.ts と scripts/smoke-launch.mjs は隔離した userData を渡すが、
-// E2E では同じワーカーの起動どうしが 1 つを共有する。requestSingleInstanceLock は userData パス
-// 単位のロックであるため、同じ userData を使う起動がロックを取得すると互いのロックを奪い合い、
-// E2E 全体が失敗する。そのため E2E や SMOKE では skipLock=true としてロックを一切取得しない。
-// 製品の挙動は変わらない。ロックの挙動自体は single-instance.test.ts の app モックで状態機械
-// レベルまで検証している。
-//
-// 不変条件（FR-107 close ガードとの非干渉）: ロック取得失敗時の app.quit() はウィンドウ生成前に
-// 実行されるため、createWindow でウィンドウに設定する close ガードは関与しない。
-// E2E のときだけ、テスト実行プロセスが強制終了された場合に自身も終了する（非表示のウィンドウが
-// 残るのを防ぐ。B122）。
+// E2E だけ、テストの実行が強制終了されたら自分も終わる。しないと、見えないウィンドウのプロセスが
+// 残る。
 if (shouldWatchParentProcess(HEADLESS_FLAGS)) {
   const parentPid = process.ppid;
   startParentWatch({
@@ -185,12 +125,12 @@ if (shouldWatchParentProcess(HEADLESS_FLAGS)) {
   });
 }
 
+// アプリを 1 つだけ起動する（./single-instance）。E2E とスモークテストは、同じ userData を使う
+// 起動どうしが互いに終わらせてしまうので、ロックを取らない。
 const shouldBootApp = acquireSingleInstanceLock({
   app,
   skipLock: E2E_TEST || SMOKE_TEST || E2E_OFFSCREEN,
-  // 2 つ目の起動を検知したら、1 つ目の（唯一の）ウィンドウを前面に出す。
-  // v3 と同様に、最小化されていれば復元してからフォーカスする。
-  // §7.4 の非目標により、argv の .gimoza パス処理は行わずフォーカスのみを行う。
+  // 2 つ目が起動されたら、1 つ目のウィンドウを前に出す。渡されたファイルは開かない。
   onSecondInstance: () => {
     const primary = BrowserWindow.getAllWindows()[0];
     if (primary !== undefined) revealWindow(primary);
@@ -211,16 +151,13 @@ function smokePass(): void {
 }
 
 function attachSmokeProbes(window: BrowserWindow): void {
-  // 起動経路を機械的に検証する。具体的には、createWindow が成功し、サンドボックス下でプリロードが
-  // エラーなく読み込まれ、レンダラーが `did-finish-load` に到達したことを確認する。
-  // `ready-to-show` は意図的に待たない。そのイベントは実際のコンポジタやディスプレイに依存するため
-  // ヘッドレス（オフスクリーン）実行では発火しないが、`did-finish-load` であれば AC1/AC5 の確認に
-  // 必要なプリロードとレンダラーの読み込み経路全体を通過する。
+  // 起動できたかを確かめる。`ready-to-show` は、ウィンドウを出さないと来ないことがあるので、
+  // `did-finish-load` を待つ。
   const timer = setTimeout(() => {
     smokeFail(`timed out after ${String(SMOKE_TIMEOUT_MS)}ms before did-finish-load`);
   }, SMOKE_TIMEOUT_MS);
 
-  // これらのイベントはいずれも起動経路の破損（プリロード・サンドボックス・読み込みの失敗）を示す。
+  // どれかが来たら、起動に失敗している。
   window.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
     clearTimeout(timer);
     smokeFail(`did-fail-load code=${String(errorCode)} desc=${errorDescription}`);
@@ -246,15 +183,8 @@ function attachSmokeProbes(window: BrowserWindow): void {
   });
 }
 
-// --- FR-107 close ブリッジ (終了確認ガードの起動経路) -----------------------
-//
-// 「× / Alt+F4 / タスクバー / OS シャットダウンで未保存確認が出ない」という残存 HIGH 問題の根治
-// 点である。判断ロジックは Electron に依存しない ./close-guard に置いて単体テスト済みとし、
-// ここでは実物の BrowserWindow / webContents / app / タイマー / ログの束縛だけを行う
-// （開発ガイド §5.41 合成ルート）。`ipcMain.handle` はチャネルごとに 1 回しか登録できないため、
-// ハブはモジュール内に 1 つだけ置く。応答の受け口は wireIpc の 1 箇所に集約し、
-// 要求 ID でウィンドウごとのガードへ振り分ける。これによりウィンドウを再作成しても多重登録は
-// 起きない。
+// 終了の確認。判断は `./close-guard` にあり、ここでは Electron の実物を渡す。`ipcMain.handle` は
+// チャネルごとに 1 回しか登録できないので、全体で 1 つにする。
 const closeGuardHub = createCloseGuardHub({
   newRequestId: () => randomUUID(),
   setTimer: (fn, ms) => setTimeout(fn, ms),
@@ -266,12 +196,7 @@ const closeGuardHub = createCloseGuardHub({
   },
 });
 
-/**
- * close ガードの診断ログを 1 行出力する。コンソール（開発時や E2E で観測可能）と FR-117 のローカル
- * 診断ログの両方に記録する。ファイル出力は失敗を許容する。
- * 起動前や書き込み失敗時でも終了判断には影響させず、ログの失敗によってウィンドウが閉じられなくなる
- * 事態を防ぐ。
- */
+/** 終了の確認の記録を、コンソールと診断ログに書く。書けなくても、閉じる判断には影響させない。 */
 function logCloseGuard(message: string): void {
   console.warn(message);
   writeMainDiagnostic({
@@ -282,7 +207,7 @@ function logCloseGuard(message: string): void {
   });
 }
 
-/** メインプロセス側の記録を診断ログへ書く（FR-117）。書けなくても、ほかの動きに影響させない。 */
+/** メインプロセスの側の記録を、診断ログに書く。書けなくても、ほかの動きに影響させない。 */
 function writeMainDiagnostic(record: DiagnosticLogRecord): void {
   const env = diagnosticLogEnv;
   if (env === undefined) return;
@@ -293,38 +218,28 @@ function createWindow(): void {
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
-    // FR-114: ドメイン層の共有定数による最小サイズ 800×600。
+    // ドメイン層の共有定数による最小サイズ 800×600。
     minWidth: MIN_WINDOW_WIDTH,
     minHeight: MIN_WINDOW_HEIGHT,
-    // HB3-24: OS ネイティブのメニューバーを隠す。アプリ独自のメニューバーを主に使うためである。なお
-    // win32 と linux では `wireApplicationMenu` がアプリケーションメニューを完全に削除するため、Alt
-    // キーで表示される対象が無く、このフラグは実質何もしない念のための設定となる。一方 darwin では
-    // 最小メニューが残るため引き続き有効であり、今後メニューを再導入した場合にもネイティブのバーが
-    // 一瞬表示されるのを防ぐ。
+    // OS のメニューバーを隠す。アプリの中に自前のものがある。メニューの残る macOS のほかでは、
+    // 念のため。
     autoHideMenuBar: true,
     show: false,
-    // Electron 45 は、枠を持たない画面外描画のウィンドウを、画面の倍率が 1.25 のとき 2px 大きく作る。
-    // 枠の種類をこの値にすると、頼んだ大きさになる（実測）。本番のウィンドウには影響しない。
+    // Electron 45 は、画面の倍率が 1.25 だと、画面の外に描くウィンドウを 2px 大きく作る。
+    // この値にすると、頼んだ大きさになる（実測）。
     ...(isHeadlessRun(HEADLESS_FLAGS) ? { thickFrame: false } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
-      // レンダラーのセキュリティ設定。コンテキスト分離、Node 統合の無効化、完全なサンドボックスを
-      // 有効にする。
+      // 画面の側から Node を使えないようにする。
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      // スモークテストと E2E モードではオフスクリーンで描画し、ディスプレイやコンポジタ無しで起動と
-      // 操作の経路を検証できるようにする。sandbox、contextIsolation、nodeIntegration のセキュリティ
-      // フラグは上記のまま緩和しない。
-      // 倍率は画面の設定に合わせる。Electron 42 から、指定しないと 1 倍に固定され、
-      // `--force-device-scale-factor` で倍率を変える検査も効かなくなる。
+      // E2E とスモークテストでは、画面の外に描く。倍率は画面の設定に合わせる。Electron 42 からは、
+      // 指定しないと 1 倍になり、`--force-device-scale-factor` を使う検査が効かない。
       ...(isHeadlessRun(HEADLESS_FLAGS)
         ? { offscreen: { deviceScaleFactor: screen.getPrimaryDisplay().scaleFactor } }
         : {}),
-      // E2E 専用のフラグ（src/shell/ipc/e2e-harness.ts）。E2E_TEST=1 のときだけプリロードの
-      // process.argv にフラグを追加し、プリロードはそれを参照して E2E ブリッジ（timeMapE2E）を
-      // 公開する。本番では空配列となり、何も追加せず何も公開しない。フラグの内容は両側のテストで
-      // 固定済みである。
+      // E2E の印。本番では空なので、preload は何も公開しない（`src/shell/ipc/e2e-harness.ts`）。
       additionalArguments: [...e2eHarnessAdditionalArguments(E2E_TEST)],
     },
   });
@@ -333,10 +248,7 @@ function createWindow(): void {
     attachSmokeProbes(window);
   }
 
-  // FR-107: 未保存確認を通さずにウィンドウを閉じさせない。close イベントは既定で preventDefault
-  // し、レンダラーのガードが許可したときだけ 1 回限りで再び close する（close-guard.ts）。
-  // リスナーはこの window インスタンスに限定されるため、activate によるウィンドウ再作成や開発時の
-  // リロードで多重登録されない。'closed' イベントで dispose し、保留状態とタイマーを破棄する。
+  // 未保存の確認をせずに閉じないようにする。ウィンドウごとに付け、'closed' で外す。
   const closeGuard = closeGuardHub.attach({
     requestGuard: (requestId) => {
       window.webContents.send(IPC_CHANNEL.CloseRequest, requestId);
@@ -347,32 +259,16 @@ function createWindow(): void {
     quitApp: () => {
       app.quit();
     },
-    // レンダラーが破棄済みかクラッシュ済みかだけを確認する。購読側が動作して照会に応答できるかは、
-    // ここでは判定せず即時 ACK で確認する。close-guard.ts の ADR にある通り、旧来の rendererLoaded
-    // という片方向ラッチは、中断されたナビゲーションで恒久的に false となって確認なしで閉じる問題
-    // （fail-open）と、did-finish-load 後の購読者不在で閉じられなくなる問題（fail-closed の停止）を
-    // 引き起こした。そのためここは、破棄済みまたはクラッシュ済みなら照会しても無駄なため、即座に
-    // 許可する用途に限定する。
+    // 画面が残っているかだけを見る。返事ができるかは、ACK で確かめる。
     rendererReachable: () =>
       !window.isDestroyed() &&
       !window.webContents.isDestroyed() &&
       !window.webContents.isCrashed(),
-    // 所見3 event.sender の検証。このウィンドウの webContents.id を返す。ハブは要求を送った先の id
-    // を記録し、この id から来た ACK と判定だけを受理する。別の webContents から偽装された応答は
-    // 無視する。
+    // 返事が、このウィンドウから来たものかを確かめるために使う。
     senderId: () => window.webContents.id,
-    // 所見1 HIGH: ACK タイムアウト（レンダラーのフリーズや購読者不在で ACK が返らない状態）のとき、
-    // レンダラー不要のネイティブ確認ダイアログを表示する。
-    // 既定の選択は [キャンセル]（閉じない）である。旧実装ではここで黙って閉じていたため、
-    // 巨大な checkConsistency 等でフリーズした未保存のレンダラーがデータ損失を起こし、
-    // fail-closed の契約に違反していた。利用者が「終了する」を明示的に選んだときだけ閉じる。
+    // ACK が来ないとき（画面が固まったなど）に出す、OS の確認の画面。既定は「キャンセル」。
     //
-    // E2E と SMOKE ではモーダルダイアログを Playwright や自動終了から操作できず、
-    // 全 spec の終了処理がタイムアウトまで停止する。そのため、この環境では即座に true を返す
-    // （従来の allowWithoutRenderer 相当で、ACK が無ければ閉じる）。
-    // × ボタン経路の close ブリッジ本体は e2e/close-guard.spec.ts で実測できる。
-    // 生きたレンダラーでは発火しない ACK タイムアウト経路は、close-guard.test.ts の単体テストで状態
-    // 機械レベルまで検証している。
+    // E2E とスモークテストでは、だれも押せずに止まるので、すぐ true を返す。
     confirmUnresponsiveClose: async () => {
       if (E2E_TEST || SMOKE_TEST) return true;
       const { response } = await dialog.showMessageBox(window, {
@@ -385,7 +281,7 @@ function createWindow(): void {
         message: SHELL_MAIN_STRINGS.unresponsiveMessage,
         detail: SHELL_MAIN_STRINGS.unresponsiveDetail,
       });
-      // response は buttons 配列のインデックスである（0=キャンセル、1=終了する）。
+      // 0 がキャンセル、1 が終了する。
       return response === 1;
     },
   });
@@ -394,16 +290,12 @@ function createWindow(): void {
       event.preventDefault();
     }
   });
-  // 照会中にナビゲーションや再読み込みでドキュメントの破棄が始まった場合、その照会の応答は
-  // 届かない。ガードは照会を中止して idle に戻し、自動では閉じない。これによりナビゲーション
-  // 中断時に確認なしで閉じる問題（fail-open）を防ぐ（所見1 の核心）。照会中でなければ何もしない。
+  // 再読み込みが始まると、問い合わせの返事は来ない。閉じずに、問い合わせをやめる。
   window.webContents.on('did-start-loading', () => {
     closeGuard.noteRendererReloading();
   });
-  // 照会中にレンダラーがクラッシュした場合、未保存データはプロセスごと失われているため、
-  // 確認を省略して閉じる。これによりダイアログを出したままウィンドウが固まるのを防ぐ。
-  // 照会中でなければ何もしない（通常操作中のクラッシュで勝手に閉じないため）。
-  // 停止の理由は診断ログに残す（FR-117）。
+  // 問い合わせ中に画面が落ちたら、未保存の編集はもう無いので閉じる。問い合わせ中でなければ、
+  // 閉じない。落ちた理由は診断ログに残す。
   window.webContents.on('render-process-gone', (_event, details) => {
     const record = rendererGoneRecord(details, Date.now());
     if (record !== undefined) writeMainDiagnostic(record);
@@ -413,29 +305,19 @@ function createWindow(): void {
     closeGuard.dispose();
   });
 
-  // ウィンドウを画面に表示するのは本番だけとする（headless-window.ts）。
-  // E2E とスモークテストはオフスクリーン描画のため表示が不要である。
-  // 表示すると OS のフォーカスを奪うため、6 ワーカーで Electron が次々起動する E2E の 2 分間、
-  // 利用者が PC で他の作業をできなくなる（実測と再現条件は開発ガイド §5.66）。
-  // `show: false` のままにすれば前面には出ない。
+  // E2E とスモークテストでは出さない。出すと、利用者の作業中にフォーカスを奪う（開発ガイド§5.66）。
   if (windowRevealAction(HEADLESS_FLAGS) === 'show') {
     window.on('ready-to-show', () => {
       window.show();
     });
   }
 
-  // オフライン専用であり、開発時のみ開発サーバーを読み込み、それ以外はバンドル済みの HTML を読み
-  // 込む。外部 URL は一切読み込まない。Codex MED「dev URL」: 環境変数で指定された開発用 URL は、
-  // ループバックの http オリジンの場合だけ受け入れる（renderer-entry.ts）。不正な
-  // ELECTRON_RENDERER_URL が、プリロードを有効にしたウィンドウをリモートオリジンに
-  // 向けないようにするためである。信頼できない値はバンドル済みのファイル読み込みに切り替える。
+  // 開発のときは開発サーバーを、ほかではアプリの中の HTML を読む。開発サーバーの URL は、この
+  // PC の中のものだけを使う。環境変数を書き換えられても、外のページに preload を渡さないため。
   const devServerUrl = isTrustedDevServerUrl(DEV_ENV.rendererUrl) ? DEV_ENV.rendererUrl : undefined;
 
-  // ナビゲーションの制限（同じ MED）。新規ウィンドウのオープンは常に拒否し、
-  // ページ内ナビゲーションは開発サーバー自身のオリジン（HMR のフルリロード用）のみ許可する。
-  // 本番ではすべての will-navigate を拒否する。このアプリは正規のページ遷移を行わないためであり、
-  // ドロップ領域外への誤ったファイルドロップでドキュメントが置き換わるのを防ぐ。
-  // 型付きのドロップ経路はナビゲーションではなく LoadDropped を通る。
+  // 新しいウィンドウは開かせない。ページの移動は、開発サーバーの再読み込みだけを許す。
+  // ファイルを違う所にドロップしたとき、アプリの画面が置き換わるのを防ぐ。
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => {
     if (!isAllowedNavigation(url, devServerUrl)) {
@@ -443,19 +325,15 @@ function createWindow(): void {
     }
   });
 
-  // U15 送信元許可リスト（Codex MED）。このウィンドウの webContents を invoke ハンドラーの
-  // 信頼された IPC 送信元として登録し、close 時に削除する。
-  // DevTools や他の webContents はこの集合に入らない。'closed' ハンドラー内では既に webContents が
-  // 破棄されているため、id はこの時点で取得しておく。
+  // このウィンドウを、IPC を呼んでよい送信元に加える。'closed' では webContents がもう無いので、
+  // id は先に取っておく。
   const senderId = window.webContents.id;
   trustedSenderIds.add(senderId);
   window.on('closed', () => {
     trustedSenderIds.delete(senderId);
   });
 
-  // 既定メニューの撤去で toggleDevTools ロールが消えたため、開発時のみ DevTools を開く操作を戻す。
-  // 製品ビルド（loadFile 経路）では有効にならないため、制限は保たれる。
-  // 判定は app-menu.ts の純粋関数で行う。
+  // 開発のときだけ、DevTools をキーで開けるようにする。
   if (devToolsBindingEnabled(devServerUrl)) {
     window.webContents.on('before-input-event', (_event, input) => {
       if (isDevToolsChord(input)) {
@@ -471,61 +349,36 @@ function createWindow(): void {
   }
 }
 
-// --- 型付き IPC の配線 (U15) ------------------------------------------------
-//
-// 共有契約のハンドラーを実際の Electron 側の協力オブジェクトに結び付ける。
-// 対象は、ダイアログ、ファイルシステム読み込み、原子保存用の fs ポート（node:fs）、
-// バックアップ用の fs ポート、実時計と一意のトークン、および自動保存スケジューラである。
-// 受け取り側のロジックは Electron に依存しない ./ipc-handlers に置いて単体テスト済みとし、
-// ここでは実行時の束縛だけを行う（開発ガイド §5.41）。
+// IPC の関数に、Electron とファイルの実物を渡す。処理は `./ipc-handlers` にある。
 let currentDocumentPath: string | undefined;
 
-/**
- * U15 送信元許可リスト（Codex MED）。自アプリのウィンドウに属する webContents の id の集合である。
- * invoke ハンドラーは、この集合に含まれる送信元からの要求だけを受け付け、DevTools や想定外の挿入
- * フレームなど他の webContents からの要求は無効として拒否する。createWindow が作成時に id を
- * 追加し、'closed' 時に削除する。参照時にはその時点の集合を使う。
- */
+/** IPC を呼んでよい webContents の id。このアプリのウィンドウだけが入る。 */
 const trustedSenderIds = new Set<number>();
 
 /**
- * UC1 round-2: 読み込み先の一時的な保留場所（1 件分）。読み込みに成功すると、
- * {@link currentDocumentPath} を直接更新する代わりに `{ token, path, senderId }` をここへ保留する。
- * レンダラーが読み込みの確定時点でトークンを確定すると、保留中のパスが {@link currentDocumentPath}
- * に反映される。修復の中断などで確定されなかった場合、次の読み込みで
- * 上書きされるまでここにとどまり、{@link currentDocumentPath} を読む Save 処理から
- * 参照されることはない。
+ * 読み込んだが、まだ保存先にしていないファイル。画面が印を返したら
+ * {@link currentDocumentPath} にする。修復をやめたときは、次の読み込みまでここに残るだけで、
+ * 保存には使われない。
  */
 let pendingLoadPathEntry: PendingLoadEntry | undefined;
 
 /**
- * MED (save/load レース): 読み込み確定で保存先が切り替わるたびに増える単調増加カウンタである。
- * 保存処理は開始時にこの値を記録し、書き込み中に値が増えていた場合は自身の `currentPath` を
- * 更新しない。これにより、古い保存処理が、並行する読み込みで更新されたばかりの保存先を巻き戻すのを
- * 防ぐ。
+ * 読み込みで保存先が変わるたびに増やす。保存の間に増えていたら、その保存は `currentPath` を
+ * 変えない。後から開いたファイルの保存先を、元に戻さないため。
  */
 let loadCommitCount = 0;
 
 /**
- * 増分 8D: 世代の一覧でレンダラーへ渡した id の対応表（`ListBackups` のたびに全体を差し替える）と、
- * 世代から復元した元のファイルのパス。後者は、保存先が未確定に戻った後の一覧対象および「名前を
- * 付けて保存」の既定値として使う。
+ * 世代の一覧で画面へ渡した id の表と、世代から開いた元のファイル。元のファイルは、保存先が無い
+ * 間の、一覧の対象と「名前を付けて保存」の既定の名前に使う。
  */
 let issuedBackups: ReadonlyMap<string, IssuedBackup> = new Map();
 let restoredSourcePath: string | undefined;
-/**
- * 増分 8D の手直し: 世代の一覧の基準候補（開こうとして未確定のファイル、および一覧パネルで選んだ
- * 元のファイル）と、世代の地物数のキャッシュ。キャッシュのキーはパス・サイズ・更新時刻である。
- */
+/** 世代の一覧を出す候補のファイル（開けなかったもの、画面で選んだもの）と、数えた地物の数の控え。 */
 let backupSourceCandidate: string | undefined;
 const backupFeatureMemo = new Map<string, number | null>();
 
-/**
- * FR-117 診断ログの環境。`wireIpc` が起動時（`app.getPath` を使うため app ready 後）に一度だけ
- * 設定する。close ガードのログ（{@link logCloseGuard}）も同じ 1 つの環境を読む。
- * これはログ出力先が 2 つに割れないようにする単一の真実源である。
- * 設定前は `undefined` であり、ファイル出力を行わない。
- */
+/** 診断ログの書き込み先。`wireIpc` が起動のときに入れる。入るまでは、ファイルに書かない。 */
 let diagnosticLogEnv: DiagnosticLogEnv | undefined;
 // IPCの設定書き込みの唯一の列。ウィンドウが消えた後も、実際のアプリ終了まで主が保持する。
 let appPrefsWriter: SerialAppPrefsWriter | undefined;
@@ -536,8 +389,7 @@ function buildSaveEnv(): SaveEnv {
     deflate: deflateInThreadPool,
     atomicFs: nodeFsOps,
     backupFs: {
-      // 非同期（node:fs/promises）で実装し、バックアップの一覧取得・コピー・削除がメインプロセスの
-      // イベントループをブロックしないようにする（bughunt4）。
+      // アプリが止まらないよう、非同期で行う。
       listDir: (dir) => readdir(dir),
       copyFile: async (sourcePath, destPath) => {
         await copyFile(sourcePath, destPath);
@@ -561,12 +413,7 @@ function buildSaveEnv(): SaveEnv {
   };
 }
 
-/**
- * 診断ログの永続化環境（FR-117 / FR-02）。ファイルは `userData/logs` 以下に保存し、
- * 日次でローテーションして既定の世代数を超えた古いものを削除する。
- * fs 操作は本番用の `node:fs/promises` を結び付け、ファイル名生成・世代選択・追記のロジックは
- * Electron に依存しない形で単体テスト済みとする（開発ガイド §5.41）。
- */
+/** 診断ログの書き込み先を作る。`userData/logs` に 1 日 1 ファイルで書き、古いものから消す。 */
 function buildDiagnosticLogEnv(): DiagnosticLogEnv {
   return {
     fs: nodeDiagnosticLogFs,
@@ -584,9 +431,8 @@ function wireIpc(): void {
     },
   };
 
-  // UC1 round-2: 保留中の読み込み先の保持オブジェクトと、読み込みごとのトークン生成元。実際の
-  // `randomUUID` を使うことで確定トークンを推測不能にし、LoadResponse.commitToken を受け取った
-  // レンダラーだけが保存先を更新できるようにする。
+  // 印は推測できない値にする。{@link LoadResponse.commitToken} を受け取った画面だけが、
+  // 保存先を変えられる。
   const pendingLoadPath: PendingLoadPathRef = {
     get: () => pendingLoadPathEntry,
     set: (entry) => {
@@ -594,8 +440,7 @@ function wireIpc(): void {
     },
   };
 
-  // MED (save/load レース): 読み込み確定の世代カウンタ。runSave（開始時に値を取得）と
-  // handleCommitLoadedPath（破壊的な読み込み確定時に増加）が共有する。
+  // 保存と読み込みの確定の両方が使う。
   const loadCommitCounter: LoadCommitCounterRef = {
     get: () => loadCommitCount,
     bump: () => {
@@ -603,17 +448,12 @@ function wireIpc(): void {
     },
   };
 
-  // FR-117 の根本修正（教訓 5.7 合成ルートの結線漏れ）。レンダラーの DiagnosticLogger の出力先は
-  // AppendLog を呼び出す。ここでローカルファイルのアダプターに結び付け、利用者が実機で見た警告が
-  // 実際にディスクへ永続化されるようにする。以前は出力先が未設定だったため、
-  // ファイルシステムに何も出力されていなかった。古い世代のログは起動時に一度だけ削除する
-  // （失敗しても起動は止めない）。close ガードのロガーも同じ環境を読むよう、
-  // モジュールレベルの単一の真実源を設定する。
+  // 画面からの診断ログを、ここでファイルにつなぐ。古いログは起動のときに 1 回消す。消せなくても
+  // 起動は続ける。
   diagnosticLogEnv = buildDiagnosticLogEnv();
-  // 決定 (2): アプリ側の設定ファイルの置き場（userData 直下の 1 ファイル）。
+  // アプリ側の設定ファイルの置き場（userData 直下の 1 ファイル）。
   const appPrefsEnv: AppPrefsEnv = { fs: nodeAppPrefsFs, userDataDir: app.getPath('userData') };
-  // 書き込みは 1 件ずつ順番に行う。読み込み・マージ・書き込みを同時に実行すると、
-  // 先の更新が消えるためである（1-3）。
+  // 設定の書き込みは 1 件ずつ行う。同時に行うと、先の変更が消える。
   const writeAppPrefsInOrder = serialAppPrefsWriter(appPrefsEnv);
   appPrefsWriter = writeAppPrefsInOrder;
   const logEnv = diagnosticLogEnv;
@@ -626,21 +466,17 @@ function wireIpc(): void {
   }
   void pruneDiagnosticLogs(logEnv);
 
-  // 自動保存スケジューラは、同じ型付きチャネルを通じてレンダラーに保存を実行させる（実行中の
-  // manifest とアセットのバイト列をレンダラーが保持しているため）。間隔は設定から読み込む（既定 5
-  // 分）。コードに置くのは既定値だけとする。
+  // 自動保存の時刻が来たら、画面に保存を頼む。中身は画面の側が持っている。
   const scheduler = createAutoSaveScheduler(() => {
     const target = BrowserWindow.getAllWindows()[0];
     if (target !== undefined) {
-      // チャネル名はハードコードせず、1 か所で定義した契約から参照する。プリロードの購読側
-      // （onAutoSaveTick）も同じ定数を使う。
       target.webContents.send(IPC_CHANNEL.AutoSaveTick);
     }
   });
   let autoSaveIntervalMs = DEFAULT_AUTO_SAVE_INTERVAL_MS;
   scheduler.reconfigure(autoSaveIntervalMs);
 
-  // 設定ファイルを読めるまでは undefined のままにし、保存で古い世代を消さない（B963）。
+  // 設定ファイルを読めるまでは undefined のままにし、保存で古い世代を消さない。
   let maxGenerations: number | undefined;
 
   const applyAutoSaveConfig = (config: AutoSaveConfig): void => {
@@ -649,8 +485,7 @@ function wireIpc(): void {
     maxGenerations = config.maxGenerations;
   };
 
-  // E2E_TEST=1 のときだけ、本体のモジュール変数を参照する関数をメインプロセス内に設ける（起動の使い
-  // 回しの監視。e2e/shared-launch.ts）。プリロードにもレンダラーにも公開しない。
+  // E2E だけ、メインプロセスの変数を読めるようにする（`e2e/shared-launch.ts`）。
   if (E2E_TEST) {
     installE2eMainProbe(globalThis, {
       read: () => ({
@@ -675,13 +510,10 @@ function wireIpc(): void {
 
   const deps: IpcDeps = {
     registrar: (channel, handler) => {
-      // The contract handler is typed structurally (...never[]); Electron's
-      // ipcMain.handle wants (event, ...any[]). They are call-compatible at
-      // runtime; bridge the variance here at the single wiring point.
+      // 契約の関数の型と Electron の型は合わないが、呼び方は同じなので、ここで変換する。
       ipcMain.handle(channel, handler as Parameters<typeof ipcMain.handle>[1]);
     },
-    // 親ウィンドウを渡して OS のモーダルダイアログにする（B120）。判定は ./native-dialogs に置き、
-    // ここでは実際の実装を結び付けるだけにする。
+    // 親のウィンドウを渡し、閉じるまで地図を操作できないようにする。
     dialog: createNativeDialogs<BrowserWindow>({
       port: {
         showOpenDialog: (owner, request) =>
@@ -701,11 +533,9 @@ function wireIpc(): void {
     }),
     readFile: {
       readFile: (path) => readFile(path),
-      // FR-04 読み込み前のサイズ上限チェック。ファイルを読まずにサイズを取得する。
-      // handleOpenImage が選択されたベースマップ画像のサイズを調べ、64 MB の上限を超える場合は
-      // 読み込み前に拒否する。
+      // 画像を読む前に、大きさを調べる。
       statSize: (path) => stat(path).then((s) => s.size),
-      // 増分 8D の手直し: 世代の地物数キャッシュのキー（パス・サイズ・更新時刻）。
+      // 世代の地物数キャッシュのキー（パス・サイズ・更新時刻）。
       statInfo: (path) => stat(path).then((s) => ({ size: s.size, mtimeMs: s.mtimeMs })),
     },
     saveEnv: buildSaveEnv(),
@@ -737,59 +567,34 @@ function wireIpc(): void {
       return maxGenerations;
     },
     appendDiagnosticLog: (record) => appendDiagnosticLog(logEnv, record),
-    // 決定 (2): アプリ側の設定（userData の JSON 1 ファイル）。
-    // プロジェクトとは別の置き場であり、「初回ガイドを今後出さない」のような、
-    // この PC 固有の記録だけを保持する。
+    // アプリ全体の設定。
     readAppPrefs: () => readAppPrefs(appPrefsEnv),
     writeAppPrefs: writeAppPrefsInOrder,
-    // FR-107 close ブリッジ: レンダラーの終了確認の判定をガードのハブへ渡す。
-    // `ipcMain.handle` の多重登録を防ぐため、受け口はここ 1 箇所だけとする。
-    // payload の検証はハブ側で行う。
+    // 閉じてよいかの答えを、終了の確認へ渡す。
     acceptCloseVerdict: (payload, senderId) => {
       closeGuardHub.acceptVerdict(payload, senderId);
     },
-    // FR-107 の close ブリッジ。購読者不在を検出するため、レンダラーからの受領 ACK を同じハブへ
-    // 渡す。要求元ウィンドウからの応答かどうかを検証するため、senderId（event.sender.id）も渡す
-    // （所見3）。
+    // ACK を、終了の確認へ渡す。
     acceptCloseAck: (payload, senderId) => {
       closeGuardHub.acceptAck(payload, senderId);
     },
-    // U15 の送信元許可リスト（Codex MED）。invoke ハンドラーを呼び出せるのは、
-    // このアプリのウィンドウの webContents だけに制限する。
-    // 有効な送信元の集合は createWindow が管理する。
+    // このアプリのウィンドウからの呼び出しだけを受ける。
     isTrustedSender: (senderId) => trustedSenderIds.has(senderId),
   };
 
   registerIpcHandlers(deps);
-  // 増分 8D。設定画面で変更した自動保存の間隔と世代数を、起動のたびに再適用する。
-  // 設定は userData の app-prefs.json から読み込む。ほかのアプリが使っていて読めない場合は、5 分
-  // 間隔で動かし、次の保存で読み直す。
+  // 前に決めた自動保存の間隔と世代数を、起動のときに使う。読めなければ 5 分で動かし、次の保存でまた
+  // 読む。
   void restoreAutoSaveConfig(deps);
 }
 
 /**
- * 純粋な {@link installApplicationMenu} の決定を、Electron の実際の `Menu` に結び付ける。
- * 開発ガイド §5.41 の方針に従い、構成のルートで実行時の依存オブジェクトを供給する。
- * この処理は最初のウィンドウを作る前に必ず実行する。Electron の既定のアプリケーションメニューが
- * 有効な間は、以下のキー入力がメニュー側で先に処理され、レンダラーに keydown イベントが届かない
- * （実測で Ctrl+0 がアプリに届かなかったため D58 となった）。
- *
- * - Ctrl+R / Ctrl+Shift+R: 再読み込み。編集中のプロジェクトが失われる。
- * - Ctrl+W: ウィンドウを閉じる。
- * - Ctrl+0 / Ctrl+±: ページの拡大・縮小。FR-16 の座標対応が崩れる。
- * - Ctrl+Shift+I
- *
- * 適用範囲: この処理が塞ぐのは Ctrl+W という一経路だけである。
- * × ボタン、Alt+F4、タスクバー、OS シャットダウン時の未保存確認は、FR-107 の close ブリッジが
- * 担当する。具体的には、`createWindow` の `window.on('close')` から `closeGuardHub` を経てレン
- * ダラーの 3 択ガードを開き、許可された場合のみ 1 回限りの再 close を行う。
- * メニューの削除はキー入力の割り当て、close ブリッジはウィンドウ終了の制御であり、
- * 両者は独立している。どちらが欠けても別の経路で確認が抜ける。
+ * {@link installApplicationMenu} に Electron の `Menu` を渡す。最初のウィンドウを作る前に呼ぶ。
+ * 既定のメニューがあると、Ctrl+R・Ctrl+W・Ctrl+0 などが画面に届かない（`app-menu.ts`）。
  */
 function wireApplicationMenu(): void {
   const menuApi: ApplicationMenuApi<Menu> = {
-    // The template is role-only, so it is structurally a subset of Electron's
-    // MenuItemConstructorOptions; the cast is confined to this single binding point.
+    // 役割の名前だけの一覧なので、Electron の型に変換してよい。
     buildFromTemplate: (template) =>
       Menu.buildFromTemplate(template as readonly MenuItemConstructorOptions[] as MenuItemConstructorOptions[]),
     setApplicationMenu: (menu) => {
@@ -799,14 +604,10 @@ function wireApplicationMenu(): void {
   installApplicationMenu(menuApi, process.platform);
 }
 
-// U3: ロックを取得できなかった 2 つ目のプロセスは、whenReady を待たずにウィンドウを作らないまま
-// 終了する。ここを通るのは、`shouldBootApp === true` の場合だけである。
-// つまり 1 つ目のプロセスか、共有 userData によってロックを省略した E2E/SMOKE のプロセスに
-// 限られる。
+// 2 つ目の起動なら、ウィンドウを作らずに終わる。
 if (shouldBootApp) {
   app.whenReady().then(() => {
-    // 最初のウィンドウを作る前に実行し、既定のメニューが有効にならないようにする（データ損失の根本
-    // 修正）。
+    // 最初のウィンドウより先に、既定のメニューを外す。
     wireApplicationMenu();
     blockSpellCheckDownloads(session.defaultSession);
     wireIpc();
@@ -826,22 +627,11 @@ if (shouldBootApp) {
   });
 }
 
-// FR-107 の close ブリッジとアプリ終了経路の整合。
+// `app.quit()` でも、各ウィンドウの close が来て、未保存の確認を通る。ここでは、終了によるものだと
+// 控えるだけ。許されたら `app.quit()` を呼び直し、止めた終了を続ける。
 //
-// `app.quit()`（darwin の Cmd+Q や明示的な終了）は、before-quit の後に各ウィンドウの close
-// イベントを発火する。その close も上記のガードを通るため、終了経路からでも未保存確認は
-// 迂回されない。ここでは、この close が quit 由来であることをハブに記録するだけにとどめる。
-// 許可されたとき、ガードは `window.close()` ではなく `app.quit()` を再発行する。
-// これにより、close を preventDefault して中断された終了処理がそのまま再開する。
-// darwin で window-all-closed が終了を呼び出さない差異もこれで吸収できる。
-// 拒否された場合、フラグはハブ側で解除される。
-//
-// E2E テスト基盤のための例外処理（製品の挙動は変わらない）: Playwright の `electronApp.close()` は
-// メインプロセスで `app.quit()` を評価し、プロセス終了を待つ。
-// 未保存状態で終わる既存 spec の teardown がガードに止められると、全 spec がタイムアウトまで
-// 停止してしまう。そのため E2E_TEST のときだけ、quit 由来の close を確認なしで許可する。
-// × ボタンや Alt+F4 に相当する `window.close()` は許可しないため、close ブリッジ本体は
-// e2e/close-guard.spec.ts で検証できる。
+// E2E だけは確認せずに通す。`electronApp.close()` は `app.quit()` を呼ぶので、未保存のまま終わる
+// テストが止まってしまう。× ボタンの確認は `e2e/close-guard.spec.ts` が確かめる。
 app.on('before-quit', () => {
   if (E2E_TEST) {
     closeGuardHub.forceAllow('E2E teardown (app.quit)');
@@ -850,9 +640,8 @@ app.on('before-quit', () => {
   closeGuardHub.noteQuitRequested();
 });
 
-// before-quit ではまだ未保存確認が残っている。その順序は変えず、すべてのウィンドウの close が
-// 許可された後の will-quit で、メインプロセスが受け取った設定書き込みだけを待つ。E2E の終了許可や
-// 到達不能のレンダラーでも、受領済みの書き込みは同じ扱いにする。
+// 全部のウィンドウが閉じた後で、受け取った設定の書き込みが終わるのを待つ。before-quit では、
+// まだ未保存の確認が残っている。
 app.on('will-quit', (event) => {
   if (prefsQuitPhase === 'released') return;
   if (prefsQuitPhase === 'waiting') {
@@ -873,9 +662,7 @@ app.on('will-quit', (event) => {
 });
 
 app.on('window-all-closed', () => {
-  // ここへ到達するのは close ガードが許可した後だけである。
-  // 拒否された場合や無応答の場合は、ウィンドウは閉じずに開いたままである。
-  // そのため、ここで無条件に終了しても未保存確認は迂回されない。
+  // ウィンドウは、確認で許されないと閉じない。ここで終了しても、確認は飛ばさない。
   if (process.platform !== 'darwin') {
     app.quit();
   }
