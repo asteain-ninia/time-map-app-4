@@ -39,7 +39,7 @@ import {
 } from './vertex-carry-forward';
 import { asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
 import { FEATURE_KIND, referencedVertexIds, toShapelessAggregate, withLeafShape, type Feature, type LeafFeature } from '../feature';
-import { soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
+import { shapeOwnerAt, soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { colorInfoEqual } from '../attributes';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { samePointAcrossSeam } from '../geo/seam';
@@ -568,12 +568,15 @@ function writeEditProposal(
     // 一直線上の共有頂点を隣から外した後の記録に当てる（隣にまだ頂点が残っていると、外した辺に T 字ができると読む）。
     // 形が無くなる削除（その年から地物が存在しなくなる）は、見ている年の錨だけを書き換える。
     if (snapshot.deletedFeatureId === undefined && featureBefore !== null && beforeStore !== null) {
+      const { parentId } = featureBefore;
       histories = carryVertexDeleteIntoLaterAnchors(
         histories,
         featureId,
         anchorTime,
         deletedVertexCarries(featureBefore, snapshot.vertexDelete.vertexIds, beforeStore),
         calendar,
+        // 直轄領だけの国の形は、国が 1 枚の面へ戻る年からは国の錨にある。
+        parentId !== undefined && shapeOwnerAt(root.histories, parentId, anchorTime, calendar) === featureId ? parentId : undefined,
       );
     }
   }

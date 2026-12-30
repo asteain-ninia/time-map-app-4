@@ -6,11 +6,10 @@ import { FEATURE_KIND, isDirectDomainLeaf, type LeafFeature } from '../../domain
 import { LONGITUDE_PERIOD, wholeTurnsOver } from '../../domain/geo/seam';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { buildForest } from '../../domain/hierarchy/forest';
-import { shapeOwnerAt } from '../../domain/hierarchy/sole-direct-domain';
+import { laterShapesOf } from '../../domain/hierarchy/sole-direct-domain';
 import type { FeatureId } from '../../domain/ids';
 import { createShape, createTerritoryRing, isWholeWorldOutline, RING_KIND, type Ring } from '../../domain/ring';
 import { multiPolygonBBox } from '../../domain/spatial/bbox';
-import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
 import { oppositeSide } from '../../domain/world-ring/circling-draft';
@@ -130,15 +129,9 @@ export function ringEditNotInNewerText(before: DomainRoot, after: DomainRoot, fe
   const added = now.shape.rings.filter((ring) => sameRingIn(was, ring) === undefined && !isWholeWorldOutline(ring));
   const filled = landGrew(was, now, verticesAt(before, at), verticesAt(after, at));
   const removed = was.shape.rings.filter((ring) => sameRingIn(now, ring) === undefined && (!filled || bordersSea(ring)));
-  const owner = shapeOwnerAt(after.histories, featureId, at, calendar);
-  const entries = after.histories.find((h) => h.featureId === owner)?.series.entries ?? [];
-  const without = entries.filter((entry) => {
-    if (compare(entry.start, at, calendar) <= 0) return false;
-    const leaf = entry.anchor.snapshot.features.find((f) => f.id === owner);
-    return leaf?.kind === FEATURE_KIND.Leaf &&
-      (added.some((ring) => sameRingIn(leaf, ring) === undefined) || removed.some((ring) =>
-        remains(after, ring, filled || ring.kind === RING_KIND.Hole, { before, time: at }, was, leaf, entry.start)));
-  });
+  const without = laterShapesOf(after.histories, featureId, at, calendar).filter(({ leaf, start }) =>
+    added.some((ring) => sameRingIn(leaf, ring) === undefined) || removed.some((ring) =>
+      remains(after, ring, filled || ring.kind === RING_KIND.Hole, { before, time: at }, was, leaf, start)));
   const first = without[0];
   return first === undefined
     ? ''

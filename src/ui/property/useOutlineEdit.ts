@@ -7,11 +7,10 @@ import { useCallback, useMemo } from 'react';
 
 import { createEditProposal } from '../../domain/consistency/index';
 import { FEATURE_KIND, referencedVertexIds, withLeafShape, type LeafFeature } from '../../domain/feature';
-import { shapeOwnerAt } from '../../domain/hierarchy/sole-direct-domain';
+import { laterShapesOf } from '../../domain/hierarchy/sole-direct-domain';
 import { asRingId, asVertexId, type FeatureId, type VertexId } from '../../domain/ids';
 import { snapshotForLeaf } from '../../domain/ring-edit/index';
 import type { PoleSide, Shape } from '../../domain/ring';
-import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getVertex, type VertexStore } from '../../domain/vertex';
 import { convertedToCircling, flippedCircling, flippedPoleSpan, type ReshapedOutline } from '../../domain/world-ring/circling-shape';
@@ -58,15 +57,10 @@ function onSameSide(was: LeafFeature, store: VertexStore, then: LeafFeature, the
 
 /** 同じ操作がまだ残っている、より新しい年の歴史の錨のこと。無ければ空文字。 */
 function notInNewerText(root: DomainRoot, edit: OutlineEdit, leaf: LeafFeature, at: TimePoint, calendar: SidebarEditDeps['calendar']): string {
-  const owner = shapeOwnerAt(root.histories, leaf.id, at, calendar);
-  const entries = root.histories.find((h) => h.featureId === owner)?.series.entries ?? [];
-  const without = entries.filter(({ start, anchor: { snapshot } }) => {
-    if (compare(start, at, calendar) <= 0) return false;
-    const then = snapshot.features.find((f) => f.id === owner);
-    return then?.kind === FEATURE_KIND.Leaf && sideOf(then.shape) === sideOf(leaf.shape) &&
-      editedShape(edit, then, snapshot.vertices, () => asVertexId('')) !== null &&
-      (edit !== OUTLINE_EDIT.Flip || onSameSide(leaf, verticesAt(root, at), then, snapshot.vertices));
-  });
+  const without = laterShapesOf(root.histories, leaf.id, at, calendar).filter(({ leaf: then, vertices }) =>
+    sideOf(then.shape) === sideOf(leaf.shape) &&
+    editedShape(edit, then, vertices, () => asVertexId('')) !== null &&
+    (edit !== OUTLINE_EDIT.Flip || onSameSide(leaf, verticesAt(root, at), then, vertices)));
   return without.length === 0
     ? ''
     : S.sentenceEnd + S.notInNewer(formatTimePoint(without[0]!.start), without.length, OUTLINE_BUTTON[edit]);

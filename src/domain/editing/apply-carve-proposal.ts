@@ -58,8 +58,8 @@ import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { snapshotBreaksRingHierarchy } from './edge-insert-guards';
 import { renameInSnapMarks, type SnapMark } from '../snap-mark';
 import { collectRawIds, lazyMint } from '../promotion/materialize-over-time';
-import { findHistoryIn, recordInSeriesAt } from './containing-history';
-import { featurePresence, insideAny } from '../affiliation/series-intervals';
+import { findHistoryIn } from './containing-history';
+import { featurePresence, insideAny, mergeIntervals } from '../affiliation/series-intervals';
 import {
   anchorFor,
   snapshotOrEmpty,
@@ -69,7 +69,8 @@ import {
   carryIntoLaterAnchors,
 } from './anchor-write';
 import { dissolvedStayAt, editDissolvedAt, releaseDissolvedAt, type DissolvedStay } from '../affiliation/dissolved-direct-domain';
-import { soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
+import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
+import { laterShapesOf, soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { followPieceVertices } from './vertex-track-follow';
 import {
   remappedOldIds,
@@ -165,8 +166,8 @@ export interface CarveEnd {
 
 /**
  * 分割・穴あけでできる地物が終わる時点。終わりを持たなければ null。解散した国の直轄領は、確定と同じく
- * ふつうの地物に戻した記録で調べ、直轄領に戻る年で区切る（{@link editDissolvedAt}）。直轄領だけの国は、形を持つ
- * 直轄領の記録で調べる（{@link carveTarget}）。
+ * ふつうの地物に戻した記録で調べ、直轄領に戻る年で区切る（{@link editDissolvedAt}）。直轄領だけの国は、国と直轄領の
+ * 両方の記録で調べる（{@link carveTarget}）。
  */
 export function carveEndOf(
   root: DomainProject,
@@ -183,7 +184,10 @@ export function carveEndOf(
   const end = stopsAt !== null && (later === null || compareTime(stopsAt, later, calendar) <= 0) ? stopsAt : later;
   if (end === null) return null;
   const own = findHistoryIn(read.histories, owner)?.history;
-  const changes = own === undefined ? [] : [...own.series.entries.map((e) => e.start), presentUntil(own, anchorTime, calendar)];
+  const changes = [
+    ...(own === undefined ? [] : [...own.series.entries.map((e) => e.start), presentUntil(own, anchorTime, calendar)]),
+    ...laterShapesOf(read.histories, featureId, anchorTime, calendar).map((s) => s.start),
+  ];
   const mayEndEarlier = changes.some(
     (time) => time !== null && compareTime(time, anchorTime, calendar) > 0 && compareTime(time, end, calendar) < 0,
   );
@@ -243,8 +247,11 @@ function applyCarve(
   );
 }
 
-/** 直轄領だけの国も、同じ土地の新しい錨があればそこで新しい片が終わる（FR-44・45）。
- * 終了年だけなら片は続き、異なる土地との重なりは通常の競合解決に任せる。 */
+/**
+ * 分割・穴あけの形を書き込む地物と、結果が止まる年。直轄領だけの国では、国か直轄領の新しい歴史の錨の年に、国の土地が
+ * いまと同じなら、その年で新しい片が終わる（FR-44・45）。国が末端地物に戻る年は、国自身の形で比べる。それより古い年に
+ * 国が存在しなくなるなら、そこで終わる。終了年だけなら片は続き、異なる土地との重なりは通常の競合解決に任せる。
+ */
 export function carveTarget(
   root: DomainProject,
   id: FeatureId,
@@ -253,20 +260,18 @@ export function carveTarget(
 ): { owner: FeatureId; stay: DissolvedStay | undefined } {
   const single = soleDirectDomainAt(root.histories, id, time, calendar);
   if (single === undefined) return { owner: id, stay: dissolvedStayAt(root.histories, id, time, calendar) };
-  const { domain: { id: owner }, stopsAt } = single;
-  const series = findHistoryIn(root.histories, owner)?.history.series;
-  if (series !== undefined && stopsAt !== null) {
-    const land = (at: TimePoint) => {
-      const record = recordInSeriesAt(series, owner, at, calendar);
-      return record?.feature.kind === FEATURE_KIND.Leaf ? landOfShape(record.feature.shape, record.entry.anchor.snapshot.vertices) : undefined;
-    };
-    const before = land(time);
-    const later = land(stopsAt);
-    const country = findHistoryIn(root.histories, id)?.history.series;
-    if (country !== undefined && recordInSeriesAt(country, id, stopsAt, calendar)?.feature.kind === FEATURE_KIND.Aggregate &&
-      before !== undefined && later !== undefined && sameLand(before, later)) return { owner, stay: { stopsAt } };
-  }
-  return { owner, stay: undefined };
+  const { domain: { id: owner, shape }, vertices } = single;
+  const now = landOfShape(shape, vertices);
+  const same = now === undefined ? undefined : laterShapesOf(root.histories, id, time, calendar).find((s) => {
+    const land = s.anchored ? landOfShape(s.leaf.shape, s.vertices) : undefined;
+    return land !== undefined && sameLand(now, land);
+  });
+  if (same === undefined) return { owner, stay: undefined };
+  // 国が解散して直轄領だけが残る年は、土地が続いている。
+  const index = existenceIndexOf(root.histories, calendar);
+  const until = mergeIntervals([id, owner].flatMap((f) => existenceIntervals(index, f)), calendar)
+    .find((iv) => insideAny(time, [iv], calendar))?.end ?? null;
+  return { owner, stay: { stopsAt: until !== null && compareTime(until, same.start, calendar) < 0 ? until : same.start } };
 }
 
 function writeCarve(
