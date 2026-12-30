@@ -574,6 +574,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     else if (gainingId !== undefined && absentIds.has(gainingId)) {
       lines.push(REPARENT_STRINGS.previewAbsentDestination(nameOf(gainingId) ?? '', thisTime));
     }
+    if (presented !== null && needsOverlapResolution(presented)) lines.push(...presented.settledLines);
     // 新しい記録・消える記録・既存の変更は、確定を試した記録の差分そのものから言う。
     lines.push(...recordLines);
     // より新しい年の記録にも新しい所属を入れる範囲と、止まる年。
@@ -596,6 +597,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     nameOf,
     recordLines,
     outcome,
+    presented,
     autoRemoved,
     emptied,
     directDomain,

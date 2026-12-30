@@ -93,7 +93,7 @@ import {
   type ReparentChoice,
 } from './reparent/index';
 import { affiliationRecordPresentation } from './reparent/record-preview';
-import type { ReparentPreviewTrial } from './reparent/useReparentTool';
+import type { ReparentTrial } from './reparent/useReparentTool';
 import './reparent/reparent.css';
 import {
   SurveyToolController,
@@ -1670,7 +1670,7 @@ export function App(): JSX.Element {
   );
 
   const reparentRecordPreviewOf = useCallback(
-    (before: DomainRoot, trial: ReparentPreviewTrial<DomainRoot>) => affiliationRecordPresentation(before,trial,calendar),
+    (before: DomainRoot, trial: ReparentTrial<DomainRoot>) => affiliationRecordPresentation(before,trial,calendar),
     [calendar],
   );
   const reparentAnchorTime=useCallback(()=>store.getState().currentTime,[store]);

@@ -8,6 +8,7 @@ import {
   type EditProposal,
   type ProcessResult,
   type CommittedResult,
+  type ConflictsPendingResult,
 } from '../../domain/consistency/index';
 import { displayedFeatures } from '../../domain/hierarchy/sole-direct-domain';
 import type { FeatureId } from '../../domain/ids';
@@ -33,9 +34,7 @@ import {
 
 import { REPARENT_STRINGS } from './strings';
 import {
-  PREVIEW_NEEDS_OVERLAP_RESOLUTION,
   structuralKey,
-  type PreviewNeedsOverlapResolution,
   type ReparentCommitOptions,
 } from './preview-decision';
 
@@ -62,6 +61,17 @@ export interface ReparentPreviewTrial<S> {
   readonly proposal: EditProposal<AffiliationSnapshot>;
   readonly result: CommittedResult<S>;
 }
+/** 重なりの解決で止まった試し。`result.trialState` は、どの地物も削る前の記録。 */
+export interface ReparentPausedTrial<S> {
+  readonly proposal: EditProposal<AffiliationSnapshot>;
+  readonly result: ConflictsPendingResult<S>;
+}
+export type ReparentTrial<S> = ReparentPreviewTrial<S> | ReparentPausedTrial<S>;
+
+export function isPausedTrial<S>(trial: ReparentTrial<S>): trial is ReparentPausedTrial<S> {
+  return trial.result.status === PROCESS_STATUS.ConflictsPending;
+}
+
 export interface UseReparentToolOptions<S> {
   readonly resolveFeatures: ResolveFeatures;
   /** その年の記録にあるすべての地物。渡せば、その年に存在しない集約地物も移動先に選べる。 */
@@ -197,13 +207,12 @@ export interface UseReparentToolActions<S> {
     options?: ReparentCommitOptions,
   ) => boolean;
   /**
-   * 確定を試す。重なりの解決で止まれば {@link PREVIEW_NEEDS_OVERLAP_RESOLUTION}、
-   * 断られるか試せないなら null。
+   * 確定を試す。重なりの解決で止まれば {@link ReparentPausedTrial}、断られるか試せないなら null。
    */
   readonly previewTrialWith: (
     decision: ParentDecision,
     options?: ReparentCommitOptions,
-  ) => ReparentPreviewTrial<S> | PreviewNeedsOverlapResolution | null;
+  ) => ReparentTrial<S> | null;
   readonly discardPreview: () => void;
 }
 
@@ -463,7 +472,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   const previewTrialWith = useCallback((
     decision: ParentDecision,
     commitOptions?: ReparentCommitOptions,
-  ): ReparentPreviewTrial<S> | PreviewNeedsOverlapResolution | null => {
+  ): ReparentTrial<S> | null => {
     previewTrial.current = null;
     if (targetIds.length === 0) return null;
     const root = readPreviewRoot?.();
@@ -475,7 +484,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       if (typeof proposal === 'string') return null;
       const result = startProcess(proposal);
       // 重なりの解決で止まる結果は使い回さない。確定のときに、もう一度重なりを調べる。
-      if (result.status === PROCESS_STATUS.ConflictsPending) return PREVIEW_NEEDS_OVERLAP_RESOLUTION;
+      if (result.status === PROCESS_STATUS.ConflictsPending) return {proposal,result};
       if (result.status !== PROCESS_STATUS.Committed) return null;
       if (readPreviewRoot !== undefined && root !== undefined) {
         if (readPreviewRoot() !== root || timePointKey(anchorTime()) !== timePointKey(time)) return null;
