@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { parentExisting } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { setEndWithChildren } from '../domain/anchor-series';
-import { createEditProposal, type EditProposal, type ProcessResult } from '../domain/consistency/index';
+import { createEditProposal, PROCESS_STATUS, type EditProposal, type ProcessResult } from '../domain/consistency/index';
 import { fid, leafTile } from '../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { buildSnapshot } from '../domain/editing/edit-flow';
@@ -187,6 +187,17 @@ it('2 つの面で全部覆われるときも、終わった国の下に現れ�
   expect(entry!.anchor.snapshot.features).toEqual([east.feature]);
   expect(issues(after)).toEqual([]);
 });
+
+it.each([[undefined, ['1100-2000']], [2100, ['1100-2000', '2100']]] as const)(
+  '国が終わった後の年に頂点を動かす隣に接して州を追加しても、その年から現れない（国が戻る年: %s）', (returns, periods) => {
+    const root = world(...nation(returns), rec('O', [1000, undefined, band('O', 10, 10)], [2050, undefined, band('O', 12, 10)]));
+    const { feature, vertices } = tile('X', 0, 'P');
+    const result = createLiveAddBinding(access(root)).startProcess(
+      createEditProposal(feature.id, Y(1100), { feature: feature as LeafFeature, vertices, sharedCandidateIds: new Map() }));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(existsIn(result.state, 'X')).toEqual(periods);
+    expect(issues(result.state)).toEqual([]);
+  });
 
 it.each([[undefined, ['1000-2000']], [2100, ['1000-2000', '2100']]] as const)(
   '開くときの修復で重なりを差し引いても、終わった国の州は現れない（国が戻る年: %s）', (returns, periods) => {

@@ -17,6 +17,7 @@ import {
   type Resolution,
   type TimeCheckResult,
 } from '../domain/consistency/index';
+import { withEntryEnd } from '../domain/anchor-series';
 import { finishProcessSteps } from '../domain/finish-steps';
 import { asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { lazyMint } from '../domain/promotion/materialize-over-time';
@@ -312,7 +313,7 @@ export function bindPortsToProposal<Snapshot>(
         ? tidied
         : keptFrom(baseline, tidied, keepsFrom, calendar);
       const histories = settleVacatedAggregates(
-        baseline.histories, keepEndedRecords((trial ?? baseline).histories, kept.histories, calendar), calendar,
+        baseline.histories, keepEndedRecords(baseline.histories, kept.histories, calendar), calendar,
       );
       return histories === kept.histories ? kept : { ...kept, histories };
     },
@@ -576,7 +577,7 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
         added = finishProcessSteps(shareVerticesOnBorders(added, placed, anchorTime));
         cropShared.set(proposal, added.histories);
       }
-      return settleJoined(
+      const settled = settleJoined(
         access,
         current,
         added,
@@ -585,6 +586,12 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
         // 直轄領を、記録する形（極に触れる角をそろえた形）から作る。
         (joined) => settleParentAfterAdd(alignPoleCorners(current, joined, calendar), featureId, anchorTime, calendar),
       );
+      // 利用者が描いたのは最初の歴史の錨だけ。付いて動く頂点のために分かれた分が、上位領域と一緒に
+      // 終わったままの年に始まるなら除く。残すと、描いた地物がその年から再び存在する。
+      const asDrawn = added.histories.flatMap((h) =>
+        (h.featureId === featureId ? [{ featureId, series: { entries: [withEntryEnd(h.series.entries[0]!, null)] } }] : []));
+      const histories = keepEndedRecords([...current.histories, ...asDrawn], settled.histories, calendar);
+      return histories === settled.histories ? settled : { ...settled, histories };
     },
     checkTime: checkTimeOver,
     // 吸着した頂点は、より新しい年に吸着先と一緒に動く。吸着先が遠いと、描いた年には正しい輪の辺が
