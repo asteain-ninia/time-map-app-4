@@ -1,7 +1,6 @@
-// fr96 — launchMenuItem (the item → flow launch seam) tests, esp. the Codex F1b
-// STALE EditProperties guard: the frozen menu model can outlive its target, and the
-// EditProperties branch is the ONE flow whose downstream (setActiveFeature) does not
-// re-validate — so THIS seam re-checks existence against the LIVE (root, time).
+// fr96 — launchMenuItem (the item → flow launch seam) tests, esp. the STALE target guard:
+// the frozen menu model can outlive its target, so opening properties and arming a tool
+// both re-check existence against the LIVE (root, time).
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -137,7 +136,7 @@ describe('launchMenuItem — flow routing (fr96)', () => {
     expect(ids).toEqual(vids);
   });
 
-  it('Split / 所属変更 / 結合(enabled 時) → the matching edit tool (単一の写像)', () => {
+  it('Split / 所属変更 → the matching edit tool (単一の写像)', () => {
     const { ports, calls } = makePorts(rootWithA(true));
     launchMenuItem(MENU_ITEM_KIND.Split, modelForA(), ports);
     launchMenuItem(MENU_ITEM_KIND.ChangeAffiliation, modelForA(), ports);

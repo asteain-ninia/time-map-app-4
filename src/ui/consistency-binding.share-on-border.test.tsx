@@ -386,7 +386,7 @@ describe('錨編集で写した形の頂点（B690）', () => {
     expect(issues(after)).toEqual([]);
   });
 
-  it('現状に書いてあった例: 隣が写した年に始まるなら、歴史の錨は増えない', () => {
+  it('隣が写した年に始まるなら、歴史の錨は増えない', () => {
     const after = copy(project([hist('A', [rec('A', 1000, mid), rec('A', 1300, small)]), hist('B', [rec('B', 1300, B)])]), 1300);
     expect(starts(after, 'B')).toEqual(['1300']);
     expect(idAt(after, 'B', 1300, [12, 5])).toBe('m');

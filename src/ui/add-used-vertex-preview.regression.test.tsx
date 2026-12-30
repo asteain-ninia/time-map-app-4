@@ -1,4 +1,4 @@
-// 第67: 同じ共有頂点をもう一度使えないとき、押す前の案内と実際の拒否を一致させる。実際の App の
+// 同じ共有頂点をもう一度使えないとき、押す前の案内と実際の拒否を一致させる。実際の App の
 // 画面座標、吸着・入力層、オプションバーの表示を通す。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -73,7 +73,7 @@ describe('吸着の予告を置けるかどうかに合わせる', () => {
     expect(count(app)).toBe(1);
 
     await atWorld(app, -2, -2, 'hover');
-    expect(message(app)).toBe(refusal); // 旧実装では「頂点に合わせます」になる
+    expect(message(app)).toBe(refusal);
     await atWorld(app, -2, -2, 'click');
     expect(message(app)).toBe(refusal);
     expect(count(app)).toBe(1);

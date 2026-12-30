@@ -245,7 +245,7 @@ describe('解決で共有した頂点の相手が、後の年で動く', () => {
     const after = resolveKeeping(root, moveFace(root, 'A', 8), asFeatureId('B'), asFeatureId('A'));
     expect(loadIssues(after)).toEqual([]);
     // A は B の 2000 年の座標へ引きずられない。重なりは B が遠くへ移る 2000 年に終わるので、A はその年から
-    // 動かした形に戻る（B153。前は 2000 年も削った形のままだった）。
+    // 動かした形に戻る（B153）。
     const lons = (year: number) =>
       featuresAt(after, timePointYear(year))
         .filter((f) => f.id === asFeatureId('A'))
@@ -458,7 +458,7 @@ describe('吸着の付け替えは、頂点を引かない錨の先へも届く'
   });
 });
 
-describe('移動のほかの確定も、後の年の重なりを板で止める', () => {
+describe('移動のほかの確定も、後の年の記録と食い違わない', () => {
   const attrs = createBasicAttributes('新しい面', 0, 9999);
 
   it('追加: 1500 年から現れる面に重なる 1000 年の面（B129）', () => {

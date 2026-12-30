@@ -94,7 +94,7 @@ function addFace(at: readonly LonLat[], checked = true): Drawn {
   return { drawn, result: typeof root === 'string' ? `×確定: ${root}` : ringsOf(root, 'A').join('|') };
 }
 
-/** 北半球と南半球の、経度 -170〜170 度の面。両方の極に触れる。 */
+/** 北半球と南半球の、経度 -171〜171 度の面。両方の極に触れる。 */
 const WIDE: Points = [
   ['a', -171, 90], ['b', -171, 0], ['c', -171, -90], ['d', 0, -90], ['e', 171, -90], ['f', 171, 0], ['g', 171, 90], ['h', 0, 90],
 ];
