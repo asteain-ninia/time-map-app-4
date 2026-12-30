@@ -1,23 +1,15 @@
 // B981: 時間軸の上のホイール。横だけに回したホイールで表示範囲を拡大せず、Shift を押しながらなら回した向きへ動く。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
-import type { DomainProject } from '../domain/persistence/index';
 import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
-afterEach(() => { cleanup(); captured.stores.length = 0; vi.restoreAllMocks(); });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const view = () => {
   const { minYear, maxYear, spanDays } = readRailObservation()!.getRailView();
@@ -25,9 +17,7 @@ const view = () => {
 };
 
 it('B981: 横だけのホイールでは拡大せず、Shift を押しながらなら回した向きへ動く。縦のホイールは今までどおり', async () => {
-  const app = await mountApp(
-    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, buildEmptyProject(),
-  );
+  const app = await mountApp(latestStore, buildEmptyProject());
   for (let i = 0; i < 3; i += 1) await app.click('rail-zoom-in');
   const wheel = async (init: WheelEventInit): Promise<void> => {
     act(() => { fireEvent.wheel(screen.getByTestId('anchor-lane'), { clientX: 200, clientY: 10, ...init }); });

@@ -3,7 +3,6 @@
 // 操作の［適用］も同じ処理を通る）。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createCoordinate } from '../domain/coordinate';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { LeafFeature } from '../domain/feature';
@@ -15,19 +14,13 @@ import { createVertex } from '../domain/vertex';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -178,7 +171,7 @@ const CASES: Record<string, Case> = {
 const ALL = Object.entries(CASES);
 
 async function mount(project: DomainProject, year: number): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(latestStore, project);
   expect(app.has('repair-dialog')).toBe(false);
   await app.moveTo(year);
   await app.click('mode-view');

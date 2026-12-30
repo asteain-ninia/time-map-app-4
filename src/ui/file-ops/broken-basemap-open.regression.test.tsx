@@ -3,7 +3,6 @@
 // 使う。
 import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -15,23 +14,14 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex } from '../../domain/vertex';
 import type { SaveRequest } from '../../shell/ipc/contract';
 import { loadedResponse, mountApp, type AppBench } from '../fixtures-app-bench';
-import type { SessionStore } from '../state/store';
+import { latestStore } from '../fixtures-store-capture';
 
 import { buildEmptyProject } from './save-context';
 import { REPAIR_STRINGS } from './strings';
 
-const stores = vi.hoisted((): unknown[] => []);
-vi.mock('../state/store', async (importActual) => {
-  const actual = await importActual<typeof import('../state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('../state/store', async (load) =>
+  (await import('../fixtures-store-capture')).captureStores(await load()),
+);
 
 const decode = vi.fn(async (): Promise<unknown> => ({ width: 2, height: 1 }));
 beforeEach(() => {
@@ -42,7 +32,6 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  stores.length = 0;
 });
 
 /** PNG の先頭（大きさの検査は通る）。中身は復号の偽物が決める。 */
@@ -79,7 +68,7 @@ const openWith = async (app: AppBench, p: DomainProject, bytes: Uint8Array): Pro
   await app.flush();
 };
 const mount = (save?: (req: SaveRequest) => Promise<{ ok: true; path: string }>): Promise<AppBench> =>
-  mountApp(() => stores.at(-1) as StoreApi<SessionStore<DomainProject>>, buildEmptyProject(), (bench) => {
+  mountApp(latestStore, buildEmptyProject(), (bench) => {
     if (save !== undefined) Object.assign(bench.api, { save, saveAs: save });
   });
 const notices = (app: AppBench): number =>

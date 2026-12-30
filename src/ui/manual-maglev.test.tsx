@@ -3,7 +3,6 @@
 // 続けることを確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import maglev from '../../manual/samples/26-maglev/sample.json';
 import { buildSampleProject } from '../../manual/tools/build';
@@ -15,20 +14,16 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { ADD_STRINGS } from './add/strings';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featuresAt, verticesAt } from './live-lookup';
 import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options); captured.stores.push(store); return store;
-  } };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 type At = readonly [number, number];
 const [NAGOYA, NARA, OSAKA]: At[] = [[136.882492, 35.170776], [135.804718, 34.685001], [135.502228, 34.69389]];
@@ -53,7 +48,7 @@ function sharedPoints(app: AppBench, year: number): At[] {
 }
 
 async function start(year: number) {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, buildSampleProject(parseSampleDefinition(maglev), {}).project);
+  const app = await mountApp(latestStore, buildSampleProject(parseSampleDefinition(maglev), {}).project);
   await app.click('mode-view');
   await app.moveTo(year);
   const type = async (testId: string, value: string): Promise<void> => {

@@ -3,23 +3,16 @@
 // 確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { MENU_ITEM_KIND, type MenuItemKind } from '../domain/context-menu/items';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import type { DomainProject } from '../domain/persistence';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[], onForecast: (): void => {} }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+const harness = vi.hoisted(() => ({ onForecast: (): void => {} }));
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 vi.mock('./delete-forecast', async (importActual) => {
   const actual = await importActual<typeof import('./delete-forecast')>();
@@ -37,7 +30,7 @@ afterEach(() => {
 
 async function mount(): Promise<AppBench> {
   const tiles = [leafTile('a', 0, 0, 10, 10), leafTile('b', 20, 0, 10, 10), leafTile('c', 40, 0, 10, 10)];
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: tiles.map((tile) =>
       history(String(tile.feature.id), [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])),

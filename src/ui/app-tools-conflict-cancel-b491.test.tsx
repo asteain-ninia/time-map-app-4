@@ -6,7 +6,6 @@
 // 確認する（差し替えるのは店の控えと、B490 で計算を区切るための時計と描画の予約だけ）。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { ProcessSteps } from '../domain/consistency';
 import { createCoordinate } from '../domain/coordinate';
@@ -22,27 +21,21 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { KNIFE_TOOL_TEXT } from './knife/strings';
 import { pressRaw, runScheduled, settleOutsideAct } from './fixtures-raw-input';
+import { latestStore } from './fixtures-store-capture';
 import type { StepRunnerOptions } from './shell/process-progress';
 import { readProjectDrawing } from './shell/project-drawing';
 import { PROCESS_PROGRESS_STRINGS } from './shell/strings';
-import type { SessionStore } from './state/store';
 
 const harness = vi.hoisted(() => ({
-  stores: [] as unknown[],
   /** 真の間は、計算が区切りごとに `queued` へ続きを積んで止まる。 */
   sliced: false,
   queued: [] as (() => void)[],
   time: 0,
   close: null as null | (() => Promise<boolean>),
 }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 vi.mock('./shell/process-progress', async (importActual) => {
   const actual = await importActual<typeof import('./shell/process-progress')>();
@@ -116,7 +109,7 @@ function reparentWorld(): DomainProject {
 }
 
 async function mount(world: DomainProject): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world, ({ api }) => {
+  const app = await mountApp(latestStore, world, ({ api }) => {
     Object.assign(api, { onCloseRequest: (run: () => Promise<boolean>) => {
       harness.close = run;
       return () => {};

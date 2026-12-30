@@ -3,7 +3,6 @@
 // ツールの飛び地と穴、穴あけ、分割の開いた線と閉じた線を、App の画面操作を通して確認する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { FEATURE_KIND, type Feature } from '../domain/feature';
 import { checkConsistency, type DomainProject } from '../domain/persistence/index';
@@ -18,26 +17,16 @@ import type { DrawPrimitive, RenderBatch } from '../render/map-renderer';
 import { DEFAULT_RING_EDIT_STYLE } from '../render/ring-edit-batch';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { hist, leafOf, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
 import { LONGITUDE_SHIFT_TEXT } from './map/strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
-  captured.stores.length = 0;
   vi.restoreAllMocks();
 });
 
@@ -260,7 +249,6 @@ async function draw(preset: string, onMap: (lon: number) => number, drawing: Dra
   } finally {
     cleanup();
     stopFrames();
-    captured.stores.length = 0;
     vi.restoreAllMocks();
   }
 }
@@ -274,7 +262,7 @@ async function drawWithFrames(preset: string, onMap: (lon: number) => number, dr
     paintCount += 1;
     drawBatch.call(this, batch);
   });
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world(), undefined, { waitForHover: waitForPaint });
+  const app = await mountApp(latestStore, world(), undefined, { waitForHover: waitForPaint });
   await app.moveTo(1200);
   await app.click('mode-view');
   act(() => {

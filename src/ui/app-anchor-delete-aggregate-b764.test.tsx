@@ -5,30 +5,19 @@
 
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, withKindLabel, type Feature } from '../domain/feature';
-import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear } from '../domain/time/time-point';
 
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -41,7 +30,7 @@ async function opened(year: number): Promise<AppBench> {
   const whole = leafTile('L', 0, 0, 20, 10, 'U');
   const a = leafTile('a', 0, 0, 10, 10, 'L', [whole]);
   const b = leafTile('b', 10, 0, 10, 10, 'L', [whole, a]);
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [
       history('U', [{ year: 1000, features: [withName(aggregate('U'), '連合')], vertices: [] }]),

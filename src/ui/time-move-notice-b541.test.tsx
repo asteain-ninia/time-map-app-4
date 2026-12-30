@@ -3,7 +3,6 @@
 // 移った先に選んだ地物が居なければ、続けて言う。
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { ORIGIN_KIND } from '../domain/feature-origin';
@@ -11,23 +10,14 @@ import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domai
 import type { DomainProject } from '../domain/persistence/index';
 
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
 import { APP_STRINGS } from './shell/strings';
-import type { SessionStore } from './state/store';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -56,7 +46,7 @@ function world(): DomainProject {
 
 /** `selected` を選び、下の年の欄で 1200 年へ移ったところまで進める。 */
 async function openMovedTo1200(selected?: string, root = world()): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);
+  const app = await mountApp(latestStore, root);
   await app.moveTo(1150);
   await app.click('mode-view');
   if (selected !== undefined) await app.click(`feature-list-item-${selected}`);

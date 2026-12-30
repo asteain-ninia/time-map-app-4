@@ -1,7 +1,6 @@
 // 実Appの錨レーン＋実際の地物系列で束と時間軸の上限を確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
@@ -9,19 +8,14 @@ import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
 import { toPersistedUiSettings } from './file-ops/ui-settings-bridge';
 import { mountApp, withName } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
-afterEach(() => { cleanup(); captured.stores.length = 0; vi.restoreAllMocks(); });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const july = timePointYearMonthDay(1200, 7, 1);
 const face = leafTile('a', 0, 0, 10, 10);
@@ -37,9 +31,7 @@ function project(times: readonly TimePoint[], maxYear: number): DomainProject {
   }] };
 }
 async function open(times: readonly TimePoint[], year: number, maxYear = 10000) {
-  const app = await mountApp(
-    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project(times, maxYear),
-  );
+  const app = await mountApp(latestStore, project(times, maxYear));
   await app.click('mode-view');
   act(() => {
     app.store.getState().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.NumericJump);

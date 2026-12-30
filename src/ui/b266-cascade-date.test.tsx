@@ -1,6 +1,5 @@
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { createLeafFeature, type Feature } from '../domain/feature';
@@ -9,20 +8,15 @@ import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
 import { mountApp } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { existingFeaturesAt, featureByIdAt } from './live-lookup';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE } from './state/store';
 import { PROPERTY_STRINGS } from './property/messages';
 import { formatTimePoint } from './timeline/time-display';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const id = fid('F');
 const name = (f: Feature, n: string) => ({ ...f, attributes: { ...f.attributes, name: n } });
@@ -56,7 +50,7 @@ it.each(['mixed-year', 'mixed-day', 'ordinary-day'] as const)('B266 actual End H
     uiSettings: DEFAULT_UI_SETTINGS,
   };
   expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world);
+  const app = await mountApp(latestStore, world);
   expect(app.has('repair-dialog')).toBe(false);
   await app.moveTo(1500);
   act(() => app.store.getState().setCurrentTime(at(1500), TIME_CHANGE_SOURCE.NumericJump));
@@ -120,7 +114,7 @@ it('B266: 一緒に終わる集約地物が、末端地物として再び現れ�
     uiSettings: DEFAULT_UI_SETTINGS,
   };
   expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world);
+  const app = await mountApp(latestStore, world);
   await app.moveTo(1500);
   await app.click('mode-view');
   act(() => app.store.getState().setActiveFeature(id));
@@ -189,7 +183,7 @@ it.each((['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] a
       uiSettings: DEFAULT_UI_SETTINGS,
     };
     expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
-    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world);
+    const app = await mountApp(latestStore, world);
     expect(app.has('repair-dialog')).toBe(false);
     await app.moveTo(1333);
     act(() => app.store.getState().setCurrentTime(y(1333), TIME_CHANGE_SOURCE.NumericJump));

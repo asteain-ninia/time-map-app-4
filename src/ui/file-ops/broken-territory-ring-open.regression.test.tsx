@@ -1,7 +1,6 @@
 // B323とB324は同じ読み込み口で知らせ、修復の確認に混ぜない。
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { history, leafTile } from '../../domain/deletion/fixtures';
 import { createLeafFeature } from '../../domain/feature';
@@ -10,20 +9,14 @@ import type { DomainProject } from '../../domain/persistence';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex } from '../../domain/vertex';
 import { mountApp } from '../fixtures-app-bench';
-import type { SessionStore } from '../state/store';
+import { latestStore } from '../fixtures-store-capture';
 import { buildEmptyProject } from './save-context';
 
-const harness = vi.hoisted(() => ({stores: [] as unknown[]}));
-vi.mock('../state/store', async(importActual) => {
-  const actual = await importActual<typeof import('../state/store')>();
-  return {...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  }};
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); harness.stores.length=0; });
-const mount = (p:DomainProject) => mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, p);
+vi.mock('../state/store', async (load) =>
+  (await import('../fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+const mount = (p:DomainProject) => mountApp(latestStore, p);
 const brokenLabel = '壊れた領土リング';
 const seamLabel = '共有頂点でつながっていない境界';
 

@@ -5,7 +5,6 @@
 //   npx vitest run src/ui/app-manual-operations.test.tsx --maxWorkers=2
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { eachInOwnSeries, history, leafTile } from '../domain/deletion/fixtures';
@@ -16,22 +15,13 @@ import { readSourceText } from '../test-support/read-source-text';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
 import { field, named, screenText, squash } from './fixtures-manual-reader';
+import { latestStore } from './fixtures-store-capture';
 import { featuresAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 const originalScroll = Element.prototype.scrollIntoView;
 beforeEach(() => { Element.prototype.scrollIntoView = () => {}; });
 afterEach(() => {
@@ -71,7 +61,7 @@ type Point = readonly [number, number];
 /** 1 つの節を上から順に読む人。`read` で次の手順へ進み、手順の文に無い名前は押せない。 */
 async function reader(id: string, year = 1950) {
   const section = sections.find((s) => s.id === id)!;
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, practice());
+  const app = await mountApp(latestStore, practice());
   await app.moveTo(year);
   let text = '';
   let at = -1;

@@ -2,7 +2,6 @@
 // 重なりの画面・共有頂点の移動・ZIP の読み戻し・Undo/Redo を通して確認する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { fid, history } from '../domain/deletion/fixtures';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createLineFeature, createPointFeature, referencedVertexIds } from '../domain/feature';
@@ -17,24 +16,15 @@ import { buildTmap } from '../shell/io/tmap';
 import { loadTmapBytes } from '../shell/io/load';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { hist } from './fixtures-vanish-shape';
 import { box, face, landAt } from './fixtures-world-circling';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 vi.setConfig({ testTimeout: 30_000 });
 const CAL = getCalendar('gregorian');
 const root = (app: AppBench) => app.store.getState().domain;
@@ -62,7 +52,7 @@ async function start(future: 'same' | 'different' | 'none' = 'same', reverse = f
     histories: [hist('K', [{ year: 1000, ...tile(a) }, ...(future === 'none' ? [] : [{ year: 1300, ...tile(b) }])]),
       ...(withOthers ? otherHistories() : [])],
   };
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(latestStore, project);
   await app.click('mode-view'); await app.moveTo(1100); await app.click('tool-add.area');
   const points: P[] = [[16, 26], [31, 26], [31, -8], [18, -8]];
   for (const [lon, lat] of reverse ? [points[0]!, points[3]!, points[2]!, points[1]!] : points) {

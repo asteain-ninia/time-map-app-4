@@ -2,36 +2,25 @@
 // 閉じた上位領域の下で F2 を押したときも、入力欄が出る。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
 import { asFeatureId } from '../domain/ids';
-import type { DomainProject, FeatureHistory } from '../domain/persistence';
+import type { FeatureHistory } from '../domain/persistence';
 import { LEDGER_ROW_HEIGHT } from './discovery/ledger';
 import { LEDGER_MODE } from './discovery/ledger-state';
 import { LEDGER_STRINGS } from './discovery/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { COMMAND_ID } from './shell/commands';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  captured.stores.length = 0;
 });
 
 const COUNT = 40;
@@ -41,7 +30,7 @@ const LAST = rowId(COUNT - 1);
 
 async function mount(histories: readonly FeatureHistory[]): Promise<AppBench> {
   Element.prototype.scrollIntoView = () => {};
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [...histories],
   });

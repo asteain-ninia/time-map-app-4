@@ -4,7 +4,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { asFeatureId } from '../domain/ids';
 import { checkConsistency, manifestToProject, projectsEqual, serialize, type DomainProject } from '../domain/persistence/index';
 import { featuresEqual } from '../domain/persistence/serialize';
@@ -13,19 +12,14 @@ import { timePointYearMonthDay, type TimePoint } from '../domain/time/time-point
 import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { FEATURE_KIND } from '../domain/feature';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const samplePath = 'manual/out/20-kashmir.gimoza';
@@ -43,7 +37,7 @@ async function openSample() {
   const file = loadTmapBytes(samplePath, readFileSync(samplePath));
   if (!file.ok) throw new Error(file.reason);
   const original = manifestToProject(file.manifest);
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, original);
+  const app = await mountApp(latestStore, original);
   return { file, original, app, root: () => app.store.getState().domain };
 }
 function ringIds(root: DomainProject, at: TimePoint, id: typeof JAMMU): readonly string[] {

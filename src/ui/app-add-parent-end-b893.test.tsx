@@ -2,7 +2,6 @@
 // 歴史の錨の終了・飾りの終了年・地物の存在の終了を区別する。App の追加操作で確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
 import { setEndWithChildren } from '../domain/anchor-series';
@@ -13,18 +12,12 @@ import { timePointYear as Y, timePointYearMonthDay as D } from '../domain/time/t
 import type { DomainProject } from '../domain/persistence';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featuresAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -77,7 +70,7 @@ function project(): DomainProject {
 }
 
 async function mounted(p = project()): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, p);
+  const app = await mountApp(latestStore, p);
   expect(app.has('repair-dialog'), app.text('repair-dialog')).toBe(false);
   expect(app.store.getState().domain.histories.map((h) => h.featureId)).toEqual(p.histories.map((h) => h.featureId));
   await app.moveTo(1150);

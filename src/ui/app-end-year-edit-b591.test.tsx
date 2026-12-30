@@ -3,27 +3,17 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -47,7 +37,7 @@ const WORLD: DomainProject = {
 };
 
 async function mountAt(year: number, id: string, edit = true): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, WORLD);
+  const app = await mountApp(latestStore, WORLD);
   if (edit) await app.click('mode-view');
   await app.moveTo(year);
   act(() => { app.store.getState().setActiveFeature(fid(id)); });
@@ -89,7 +79,7 @@ describe('B591: 終了年の文の横の［存続期間を編集］', () => {
 
   it.each([false, true])('B1115: 頂点だけを選んだ地物の終了年（選んだ角が次の錨に無い=%s）', async (different) => {
     const later = different ? leafTile('a-new', 0, 0, 10, 10) : a;
-    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+    const app = await mountApp(latestStore, {
       ...WORLD,
       histories: [
         history('a', [

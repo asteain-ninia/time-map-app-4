@@ -6,7 +6,6 @@
 
 import { act, cleanup, fireEvent, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { FEATURE_KIND } from '../domain/feature';
@@ -17,24 +16,15 @@ import { timePointYear } from '../domain/time/time-point';
 
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
 import { viewFromTimePoints } from './time/timebar';
 import { useAnchorLane } from './timeline/useAnchorLane';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -61,7 +51,7 @@ function federation(year: number): DomainProject {
 }
 
 async function openForEdit(project: DomainProject): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(latestStore, project);
   act(() => app.store.getState().setMode('edit'));
   await app.flush();
   return app;

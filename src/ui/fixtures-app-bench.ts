@@ -1,7 +1,7 @@
 // App を丸ごと描く検査台。道具・ダイアログ・取り消し・ファイルの受け渡しを、画面と同じ配線で確かめる。
 //
-// 店は App の中で作られるので、検査のファイルが `vi.mock('./state/store')` で生成口を包んで控え、ここへ渡す（手本は
-// `app-dialog-state.test.tsx`）。操作は画面と同じ入口（ボタン・打鍵・地図の押下）から行う。jsdom はダイアログの覆いも
+// 店は App の中で作られるので、検査のファイルが `vi.mock('./state/store')` で生成口を包んで控え、ここへ渡す（控える部品は
+// `fixtures-store-capture.ts`、手本は `app-dialog-state.test.tsx`）。操作は画面と同じ入口（ボタン・打鍵・地図の押下）から行う。jsdom はダイアログの覆いも
 // 部品の大きさも持たない ―― 覆いの後ろのボタンも押せてしまうので、画面で押せる操作かどうかは検査を書く側が見る。
 
 import { act, fireEvent, render, screen } from '@testing-library/react';

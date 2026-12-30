@@ -3,7 +3,6 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import type { Feature } from '../domain/feature';
@@ -14,20 +13,11 @@ import { timePointYear } from '../domain/time/time-point';
 
 import { readRailObservation } from './e2e/rail-observation';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -62,7 +52,7 @@ function world(cut: boolean): DomainProject {
 }
 
 async function open(cut: boolean): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world(cut));
+  const app = await mountApp(latestStore, world(cut));
   expect(app.has('repair-dialog')).toBe(false);
   await app.moveTo(1850);
   await app.click('mode-view');

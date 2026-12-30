@@ -1,6 +1,5 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { SHAPE_REJECT } from '../domain/add/shape-draft';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
@@ -17,18 +16,12 @@ import { shapeRejectionMessage } from './add/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS } from './file-ops/strings';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 import { RING_BREAK_PHRASE_TEXT } from './strings';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 type Pt = readonly [number, number];
@@ -45,9 +38,7 @@ function project(points: readonly Pt[]): DomainProject {
     createShape([createTerritoryRing(asRingId('r'), vertices.map(v => v.id))]));
   return { ...buildEmptyProject(), histories: [history('A', [{ year: 1000, features: [feature], vertices }])] };
 }
-const open = (root: DomainProject) => mountApp(
-  () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root,
-);
+const open = (root: DomainProject) => mountApp(latestStore, root);
 async function disableSnap(app: AppBench) {
   await app.click('option-snap-button');
   if ((screen.getByTestId('snap-enabled') as HTMLInputElement).checked) await app.click('snap-enabled');

@@ -1,33 +1,26 @@
 // 頂点だけを選んだとき、右サイドバーと各コマンドで錨の対象が一致する（B1116）。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import { serialize, type DomainProject } from '../domain/persistence';
+import { serialize } from '../domain/persistence';
 import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
 import { COMMAND_ID } from './shell/commands';
 import { MENU_ITEM_LABELS } from './shell/strings';
-import type { SessionStore } from './state/store';
 
-const capture = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (load) => {
-  const actual = await load<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    capture.stores.push(store);
-    return store;
-  } };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); capture.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 async function start(year: number, twoAnchors = false) {
   const a = leafTile('a', 0, 0, 20, 20);
   const b = leafTile('b', 40, 0, 20, 20);
-  const app = await mountApp(() => capture.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [
       history('a', [
@@ -122,7 +115,7 @@ it('既存の錨・閲覧のみ・対象なし・不在の年の断りと記録�
 it('共有頂点の最初の持ち主を隠すと右サイドバーと同じ見えている持ち主に錨を作る', async () => {
   const a = leafTile('a', 0, 0, 20, 20);
   const b = leafTile('b', 20, 0, 20, 20, undefined, [a]);
-  const app = await mountApp(() => capture.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [
       history('a', [{ year: 1000, features: [withName(a.feature, '甲')], vertices: a.vertices }]),

@@ -6,7 +6,6 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { detectRecordsOutsideOwnSeries, type DomainProject } from '../domain/persistence/index';
@@ -18,23 +17,14 @@ import { timePointYear } from '../domain/time/time-point';
 
 import { readRailObservation } from './e2e/rail-observation';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
 import { formatTimePoint } from './timeline/time-display';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -81,10 +71,7 @@ function lodgedFile(): DomainProject {
 }
 
 async function openAt170(): Promise<AppBench> {
-  const app = await mountApp(
-    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
-    lodgedFile(),
-  );
+  const app = await mountApp(latestStore, lodgedFile());
   expect(app.has('repair-dialog')).toBe(false);
   // 開く流れで揃い、170 年の A は自分の系列から引ける。
   expect(detectRecordsOutsideOwnSeries(app.store.getState().domain.histories)).toEqual([]);
@@ -204,10 +191,7 @@ function laterChildFile(extra: boolean): DomainProject {
 
 describe('B191: より新しい年に下位領域になる地物の名前を、押す前に言う', () => {
   it.each([[false], [true]])('1200 年に終わらせる（1500 年に始まる州 C も居る: %s）', async (extra) => {
-    const app = await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
-      laterChildFile(extra),
-    );
+    const app = await mountApp(latestStore, laterChildFile(extra));
     expect(app.has('repair-dialog')).toBe(false);
     await app.moveTo(1200);
     await app.click('mode-view');
@@ -270,10 +254,7 @@ function futureRecordsFile(kind: LeafKind, scenario: 'later' | 'none' | 'gap' | 
 }
 
 async function openFutureRecords(kind: LeafKind, scenario: Parameters<typeof futureRecordsFile>[1]): Promise<AppBench> {
-  const app = await mountApp(
-    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
-    futureRecordsFile(kind, scenario),
-  );
+  const app = await mountApp(latestStore, futureRecordsFile(kind, scenario));
   expect(app.has('repair-dialog')).toBe(false);
   await app.moveTo(1100);
   await app.click('mode-view');
@@ -311,7 +292,7 @@ describe('国の存続期間を延ばした期間の歴史の錨を、終了・�
   async function openExtended(width: number, other: 'past-child' | 'none' | 'future-face' = 'past-child'): Promise<AppBench> {
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const face = leafTile('P', 0, 0, width, 10);
-    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+    const app = await mountApp(latestStore, {
       histories: [
         ...(other === 'past-child' ? [{ featureId: fid('a'), series: { entries: [
           { anchor: anchorOf('anchor-a-1000', [withName(a.feature, '州A')], a.vertices), start: timePointYear(1000), end: timePointYear(1500) },
@@ -466,7 +447,7 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
     const rec = (id: string, year: number, feature: Parameters<typeof withName>[0], name: string, vertices: typeof tile.vertices) => ({
       anchor: anchorOf(`anchor-${id}-${String(year)}`, [withName(feature, name)], vertices), start: timePointYear(year), end: null,
     });
-    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+    const app = await mountApp(latestStore, {
       histories: [
         { featureId: fid('a'), series: { entries: [
           rec('a', 1000, tile.feature, '州A', tile.vertices), rec('a', 1200, { ...tile.feature, ...change }, '州A', tile.vertices),
@@ -497,7 +478,7 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
       anchor: anchorOf(`anchor-a-${String(year)}`, name === null ? [] : [withName(tile.feature, name)], name === null ? [] : tile.vertices),
       start: timePointYear(year), end: null,
     });
-    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+    const app = await mountApp(latestStore, {
       histories: [{ featureId: fid('a'), series: { entries: [rec(1000, '王国'), rec(1100, null), rec(1200, '新王国')] } }],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,

@@ -2,7 +2,6 @@
 // 確定・元に戻す・やり直し・不整合の検査まで確認する。
 import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { fid } from '../domain/deletion/fixtures';
@@ -13,23 +12,14 @@ import { createHoleRing, createShape, createTerritoryRing, POLE_SIDE, type Ring 
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { featureByIdAt } from './live-lookup';
 import { RING_EDIT_STRINGS, RING_REJECT_MESSAGES } from './ring-edit/strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -51,7 +41,7 @@ function capRoot(hole: boolean, years: readonly number[] = [1000]): DomainProjec
 }
 
 async function open(root: DomainProject, year = 1000): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);
+  const app = await mountApp(latestStore, root);
   await app.moveTo(year);
   await app.click('mode-view'); // 開いた直後は閲覧のみなので、編集モードにする。
   await app.click('tool-edit.ring');

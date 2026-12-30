@@ -3,7 +3,6 @@
 // 全部の年から削除する確認）。月日の無い年の文は「1200年」のまま。
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
@@ -11,20 +10,12 @@ import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
+import { TIME_CHANGE_SOURCE } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -58,7 +49,7 @@ function world(starts: readonly TimePoint[], narrowed?: number): DomainProject {
 }
 
 async function openAt(starts: readonly TimePoint[], at: TimePoint, narrowed?: number): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world(starts, narrowed));
+  const app = await mountApp(latestStore, world(starts, narrowed));
   act(() => app.store.getState().setProjectTimelineRangeYears(-1000, 10000));
   act(() => app.store.getState().setCurrentTime(at, TIME_CHANGE_SOURCE.NumericJump));
   await app.flush();

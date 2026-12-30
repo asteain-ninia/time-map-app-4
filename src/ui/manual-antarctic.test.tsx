@@ -3,7 +3,6 @@
 // データの層を使わない見本なので、取得が不要）。06 の大陸は小さく作る。地図の縮尺と実マウスの操作は録画で検証する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import claims from '../../manual/samples/22-antarctic-claims/sample.json';
 import { buildSampleProject } from '../../manual/tools/build';
@@ -15,20 +14,17 @@ import { POLE_SIDE } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featuresAt, verticesAt } from './live-lookup';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options); captured.stores.push(store); return store;
-  } };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const open = (definition: unknown): Promise<AppBench> =>
-  mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, buildSampleProject(parseSampleDefinition(definition), {}).project);
+  mountApp(latestStore, buildSampleProject(parseSampleDefinition(definition), {}).project);
 const rootOf = (app: AppBench): DomainProject => app.store.getState().domain;
 function expectClean(root: DomainProject): void {
   expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);

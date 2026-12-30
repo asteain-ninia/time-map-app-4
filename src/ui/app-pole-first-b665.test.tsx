@@ -12,19 +12,14 @@ import { sameWorldLand, subtractWorldLand } from '../domain/world-ring/world-lan
 import { circlingRing, type WorldArea } from '../domain/world-ring/world-ring';
 import { ADD_STRINGS } from './add/strings';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { Y, issues, preSave, project, reopen } from './fixtures-vanish-shape';
 import { box, face, landAt, N, oneYear, S, type Face, type LonLat } from './fixtures-world-circling';
 import { featuresAt, verticesAt } from './live-lookup';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.setConfig({ testTimeout: 30_000 });
 afterEach(() => {
   cleanup();
@@ -49,7 +44,7 @@ const ORDERS = Object.entries(POLES).flatMap(([name, poles]) => {
 });
 
 const open = async (faces: readonly Face[]): Promise<AppBench> => {
-  const app = await mountApp(() => harness.stores.at(-1) as never, project(faces.map(oneYear)));
+  const app = await mountApp(latestStore, project(faces.map(oneYear)));
   await app.moveTo(1000);
   await app.click('mode-view');
   return app;

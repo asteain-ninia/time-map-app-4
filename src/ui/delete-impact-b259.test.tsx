@@ -1,7 +1,6 @@
 // B259: すべての年からの削除の確認で、記録の所属ではなく画面で実在する下位領域を数える。
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { resolveAt } from '../domain/anchor-series';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { existingSliceAt } from '../domain/hierarchy/existence';
@@ -14,22 +13,13 @@ import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { caseOne, caseTwo, type FixtureEdits } from './fixtures-delete-impact-b259';
 import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import { latestStore } from './fixtures-store-capture';
 import { buildChangeStartIntent, buildEndHereIntent } from './property/interval-edit';
 import { PROPERTY_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const rootOf = (histories: DomainProject['histories']): DomainProject =>
@@ -70,7 +60,7 @@ function rawParent(root: DomainProject, child: string, year: number): string | u
 }
 
 async function openDelete(root: DomainProject, target: string, year: number): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);
+  const app = await mountApp(latestStore, root);
   expect(app.has('repair-dialog')).toBe(false);
   await app.moveTo(year);
   await app.click('mode-view');

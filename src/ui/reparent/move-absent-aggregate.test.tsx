@@ -8,7 +8,6 @@
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { parentCreate, parentExisting, parentNone } from '../../domain/affiliation/decision';
 import { CARRY_ACROSS_ABSENCE } from '../../domain/affiliation/parent-carry';
@@ -31,25 +30,16 @@ import type { DomainRoot } from '../consistency-context';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { buildEmptyProject } from '../file-ops/save-context';
 import { loadedResponse, mountApp } from '../fixtures-app-bench';
+import { latestStore } from '../fixtures-store-capture';
 import { featuresAt } from '../live-lookup';
 import { buildDeleteAnchorIntent } from '../property/index';
 import { COMMAND_ID } from '../shell/commands';
-import type { SessionStore } from '../state/store';
 
 import { commitMove } from './fixtures-commit-move';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('../state/store', async (importActual) => {
-  const actual = await importActual<typeof import('../state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('../state/store', async (load) =>
+  (await import('../fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -167,7 +157,7 @@ describe('下位領域が居なくなった後の年にも記録の残る国を�
     const start = emptiedNation([always('P', face)]);
     const twice = history('M', [1000, 1500].map((year) => ({ year, features: [aggregate('M')], vertices: [] })));
     const app = await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+      latestStore,
       { ...start, histories: start.histories.map((h) => (h.featureId === fid('M') ? twice : h)) },
       (bench) => {
         const capture = async ({ manifest }: Parameters<typeof bench.api.save>[0]) => {

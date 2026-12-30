@@ -4,7 +4,6 @@
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
@@ -29,22 +28,13 @@ import { createVertexStore } from '../../domain/vertex';
 
 import { createLiveAffiliationBinding, createLiveMergeBinding } from '../consistency-binding';
 import { loadedResponse, mountApp } from '../fixtures-app-bench';
+import { latestStore } from '../fixtures-store-capture';
 import { COMMAND_ID } from '../shell/commands';
-import type { SessionStore } from '../state/store';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('../state/store', async (importActual) => {
-  const actual = await importActual<typeof import('../state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('../state/store', async (load) =>
+  (await import('../fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -181,7 +171,7 @@ describe('B381 結合の後、どの年にも存在しない上位領域を残�
     const { root, n } = prepare(true);
     const saved: ReturnType<typeof serialize>[] = [];
     const app = await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+      latestStore,
       root,
       (bench) => {
         const capture = async ({ manifest }: Parameters<typeof bench.api.save>[0]) => {

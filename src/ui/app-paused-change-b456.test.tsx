@@ -3,7 +3,6 @@
 
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { Feature } from '../domain/feature';
@@ -12,23 +11,14 @@ import type { DomainProject } from '../domain/persistence/index';
 import { createHoleRing, createShape } from '../domain/ring';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
 const captured = vi.hoisted(() => ({
-  stores: [] as unknown[],
   close: null as null | (() => Promise<boolean>),
 }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -83,7 +73,7 @@ function filledHoleWorld(): DomainProject {
 
 async function mountEditing(world: DomainProject, selected?: string): Promise<AppBench> {
   const app = await mountApp(
-    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+    latestStore,
     world,
     ({ api }) => {
       Object.assign(api, {

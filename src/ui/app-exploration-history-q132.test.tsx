@@ -1,27 +1,20 @@
 // Q132: 実Appで探索台本の操作が本当に確定したか、全保存記録で確かめる。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { SPLIT_REJECT_TEXT } from '../domain/knife/messages';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import { checkConsistency, serialize, type DomainProject } from '../domain/persistence';
+import { checkConsistency, serialize } from '../domain/persistence';
 import { getCalendar } from '../domain/time/calendar';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featuresAt, recordedFeaturesAt, featureByIdAt } from './live-lookup';
 import { EDIT_MODE } from './state/session';
-import type { SessionStore } from './state/store';
 import { STATUS_STRINGS } from './shell/strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  }};
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => { cleanup(); vi.restoreAllMocks();  });
 vi.setConfig({ testTimeout: 60_000 });
 const root = (app: AppBench) => app.store.getState().domain;
@@ -29,7 +22,7 @@ const record = (app: AppBench) => structuredClone(serialize(root(app)));
 const features = (app: AppBench) => featuresAt(root(app), app.store.getState().currentTime);
 const count = (app: AppBench) => features(app).length;
 async function open(tiles: readonly ReturnType<typeof leafTile>[] = []) {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(), histories: tiles.map(t => history(String(t.feature.id), [{ year: 1000, features: [t.feature], vertices: t.vertices }])),
   });
   await app.moveTo(1150);

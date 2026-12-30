@@ -2,23 +2,16 @@
 // 確認する。
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
-import type { DomainProject } from '../domain/persistence';
 import type { TimeMapApi } from '../shell/ipc/contract';
 import { buildEmptyProject } from './file-ops/save-context';
 import { BASEMAP_ASPECT_STRINGS, CLOSE_REFUSED_STRINGS } from './file-ops/strings';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[], close: null as null | (() => Promise<boolean>) }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+const harness = vi.hoisted(() => ({ close: null as null | (() => Promise<boolean>) }));
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -37,7 +30,7 @@ function png3to2(): Uint8Array {
 
 async function mount(api: Partial<TimeMapApi>): Promise<AppBench> {
   return mountApp(
-    () => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+    latestStore,
     buildEmptyProject(),
     (bench) => {
       Object.assign(bench.api, {

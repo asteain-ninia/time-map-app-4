@@ -1,27 +1,20 @@
 // 探索台本の再設定で、案内なしにツールを押し直してよい場合と、確認が必要な場合を実 App で区別する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { createBasicAttributes } from '../domain/attributes';
 import type { ProcessSteps } from '../domain/consistency';
 import { history, leafTile } from '../domain/deletion/fixtures';
 import { withAttributes } from '../domain/feature';
-import type { DomainProject } from '../domain/persistence';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 import type { StepRunnerOptions } from './shell/process-progress';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[], defer: false, queued: [] as (() => void)[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+const harness = vi.hoisted(() => ({ defer: false, queued: [] as (() => void)[] }));
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.mock('./shell/process-progress', async (importActual) => {
   const actual = await importActual<typeof import('./shell/process-progress')>();
   return { ...actual, runProcessSteps: <T,>(steps: ProcessSteps<T>, options: StepRunnerOptions<T>) => {
@@ -36,7 +29,6 @@ vi.mock('./shell/process-progress', async (importActual) => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  harness.stores.length = 0;
   harness.defer = false;
   harness.queued.length = 0;
 });
@@ -45,7 +37,7 @@ const phase = () => screen.queryByTestId('add-tool')?.getAttribute('data-phase')
 const corners = [[-20, 5], [40, 5], [40, 15], [-20, 15]] as const;
 
 async function start(project = buildEmptyProject()): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project, undefined, { waitForCommit: false });
+  const app = await mountApp(latestStore, project, undefined, { waitForCommit: false });
   await app.moveTo(1200);
   await app.click('mode-view');
   await app.click('tool-add.area');

@@ -7,20 +7,15 @@ import { timePointYear } from '../domain/time/time-point';
 import { getVertex } from '../domain/vertex';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
 import { APP_STRINGS } from './shell/strings';
 import { formatTimePoint } from './timeline/time-display';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -34,7 +29,7 @@ async function start(): Promise<AppBench> {
   const a = leafTile('a', 0, 0, 20, 20);
   const b = leafTile('b', 20, 0, 20, 20, undefined, [a]);
   const c = leafTile('c', -12, 5, 8, 10);
-  const app = await mountApp(() => harness.stores.at(-1) as never, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [
       history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),

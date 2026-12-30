@@ -1,6 +1,5 @@
 import { act, cleanup, screen, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createBasicAttributes } from '../domain/attributes';
 import { leafTile, history } from '../domain/deletion/fixtures';
 import { withAttributes } from '../domain/feature';
@@ -8,21 +7,16 @@ import { checkConsistency, type DomainProject } from '../domain/persistence';
 import { CAL } from '../domain/persistence/fixtures';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 import type { ProcessSteps } from '../domain/consistency';
 import type { StepRunnerOptions } from './shell/process-progress';
 import { readProjectDrawing } from './shell/project-drawing';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[], queued: [] as (() => void)[], time: 0,
+const harness = vi.hoisted(() => ({ queued: [] as (() => void)[], time: 0,
   close: null as null | (() => Promise<boolean>) }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 // Only the clock and paint scheduler are simulated. The generator, pure ports,
 // App's real Add + Conflict handlers, recordCommit and history are untouched.
 vi.mock('./shell/process-progress', async (importActual) => {
@@ -45,7 +39,7 @@ describe('B4 App real add+conflict path', () => {
       history('A', [{ year: 1000, features: [withAttributes(tile.feature, createBasicAttributes('A国',1000,3000))],
         vertices: tile.vertices }]),
     ] };
-    const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, original,
+    const app = await mountApp(latestStore, original,
       (bench) => { Object.assign(bench.api, { onCloseRequest: (run: () => Promise<boolean>) => {
         harness.close = run; return () => {}; } }); }, { waitForCommit: false });
     await app.moveTo(1200);

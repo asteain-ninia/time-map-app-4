@@ -2,28 +2,21 @@
 // 画面座標、吸着・入力層、オプションバーの表示を通す。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createBasicAttributes } from '../domain/attributes';
 import { history, leafTile } from '../domain/deletion/fixtures';
 import { withAttributes } from '../domain/feature';
-import { checkConsistency, type DomainProject } from '../domain/persistence';
+import { checkConsistency } from '../domain/persistence';
 import { lineFeature } from '../domain/persistence/fixtures';
 import { getCalendar } from '../domain/time/calendar';
 import { ADD_STRINGS } from './add/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); harness.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const message = (app: AppBench) => app.text('option-bar-next-step');
 const count = (app: AppBench) => Number(app.text('add-vertex-count'));
@@ -64,7 +57,7 @@ async function mount(kind: 'area' | 'line' = 'area') {
   const name = kind === 'area' ? 'A国' : '甲線';
   const feature = withAttributes(piece.feature, createBasicAttributes(name, 1000, 3000));
   const root = { ...buildEmptyProject(), histories: [history('A', [{ year: 1000, features: [feature], vertices: piece.vertices }])] };
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);
+  const app = await mountApp(latestStore, root);
   await app.moveTo(1200);
   await app.click('mode-view');
   await app.click(`tool-add.${kind}`);

@@ -2,7 +2,6 @@
 // 原則 9・FR-30〜32。［面を追加］と同じ吸着・同じ共有）。App のツールを画面の入口から操作して確かめる。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
@@ -16,25 +15,16 @@ import { createVertex, getVertex } from '../domain/vertex';
 import { ADD_STRINGS } from './add/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { loadedResponse, mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { aggOf, leafOf, verts } from './fixtures-vanish-shape';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { LONGITUDE_SHIFT_TEXT } from './map/strings';
 import { APP_STRINGS } from './shell/strings';
-import type { SessionStore } from './state/store';
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -61,7 +51,7 @@ function project(...features: readonly (readonly [string, readonly Entry[]])[]):
 
 async function open(root: DomainProject, year: number, savedManifests?: unknown[]): Promise<AppBench> {
   const app = await mountApp(
-    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+    latestStore,
     root,
     savedManifests === undefined
       ? undefined

@@ -1,7 +1,6 @@
 // B890/B1287–1289: 点の見た目は歴史の錨にあり、右欄と錨編集が同じ値を使う。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -16,22 +15,13 @@ import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, clientOf, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { STYLE_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async importActual => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(false, '#102030', '#405060', '#708090');
@@ -66,7 +56,7 @@ const appearances = (p: DomainProject) => entries(p).map((entry, i) =>
 const select = (app: AppBench, id: string) => act(() => app.store.getState().setActiveFeature(fid(id)));
 async function start(p: DomainProject, year: number): Promise<AppBench> {
   expect(checkConsistency(p, calendar).inconsistencies).toEqual([]);
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, p);
+  const app = await mountApp(latestStore, p);
   await app.moveTo(year);
   await app.click('mode-view');
   select(app, 'p');
