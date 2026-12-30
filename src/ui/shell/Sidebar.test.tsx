@@ -151,9 +151,29 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
     expect(list.getAttribute('style') ?? '').not.toBe(afterDown);
   });
 
+  it.each(['double-click', 'Enter'] as const)('B1059: %s で既定の割合に戻る', (method) => {
+    const heights: (number | null)[] = [];
+    const { rerender } = render(<Sidebar listHeight={320} onListHeightChange={(h) => { heights.push(h); }} />);
+    const list = screen.getByTestId('sidebar-panel-list');
+    const splitter = screen.getByTestId('sidebar-splitter');
+    expect(list.style.flex).toBe('0 1 320px');
+    if (method === 'double-click') fireEvent.doubleClick(splitter);
+    else fireEvent.keyDown(splitter, { key: method });
+    expect(list.style.flex).toBe('');
+    expect(heights).toEqual([null]);
+    rerender(<Sidebar listHeight={null} onListHeightChange={(h) => { heights.push(h); }} />);
+    expect(list.style.flex).toBe('');
+    fireEvent.keyDown(splitter, { key: 'Enter' });
+    fireEvent.doubleClick(splitter);
+    expect(heights).toEqual([null]);
+    fireEvent.keyDown(splitter, { key: 'Home' });
+    expect(list.style.flex).toBe('0 1 172px');
+    expect(heights).toEqual([null, 172]);
+  });
+
   it('前に決めた高さで表示し、動かし終えた高さを知らせる（B979）', () => {
-    const heights: number[] = [];
-    const onListHeightChange = (h: number): void => { heights.push(h); };
+    const heights: (number | null)[] = [];
+    const onListHeightChange = (h: number | null): void => { heights.push(h); };
     const { rerender } = render(<Sidebar listHeight={null} onListHeightChange={onListHeightChange} />);
     const list = screen.getByTestId('sidebar-panel-list');
     expect(list.style.flex).toBe('');
@@ -173,7 +193,7 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
     [600, [-10], [284]],
     [800, [10], [304]],
   ] as const)('全体 %i で縮んで表示された境界は、縦に %j 動かすと %j を知らせる（B979）', (total, moves, expected) => {
-    const heights: number[] = [];
+    const heights: (number | null)[] = [];
     render(<Sidebar listHeight={600} onListHeightChange={(h) => { heights.push(h); }} />);
     const splitter = screen.getByTestId('sidebar-splitter');
     const box = (height: number) => () => new DOMRect(0, 0, 300, height);
@@ -190,7 +210,7 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
   });
 
   it('上限まで縮んだ境界を矢印で下げても、決めた高さを残す（B979）', () => {
-    const heights: number[] = [];
+    const heights: (number | null)[] = [];
     render(<Sidebar listHeight={600} onListHeightChange={(h) => { heights.push(h); }} />);
     const splitter = screen.getByTestId('sidebar-splitter');
     const list = screen.getByTestId('sidebar-panel-list');
@@ -205,7 +225,7 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
   });
 
   it('下限まで縮んだ境界を上げる操作は、いちばん低い高さに決める（B979）', () => {
-    const heights: number[] = [];
+    const heights: (number | null)[] = [];
     render(<Sidebar listHeight={600} onListHeightChange={(h) => { heights.push(h); }} />);
     const splitter = screen.getByTestId('sidebar-splitter');
     const list = screen.getByTestId('sidebar-panel-list');
