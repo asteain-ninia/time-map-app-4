@@ -35,6 +35,7 @@ import {
   cutDirectDomainWithin,
 } from '../affiliation/direct-domain-records';
 import { repointParentWithin } from '../affiliation/interval-edit';
+import { sourceReturnsUnder, withReturnAnchors, type SourceReturns } from '../affiliation/return-anchors';
 import {
 } from '../affiliation/series-intervals';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
@@ -124,6 +125,7 @@ function planResultSeries(
   snapshot: MergeProposal,
   created: LeafFeature,
   mergeVertices: readonly Vertex[],
+  returns: SourceReturns | undefined,
   anchorTime: TimePoint,
   calendar: Calendar,
 ): Extract<MergeSeriesPlan, { readonly kind: 'ok' }> {
@@ -142,6 +144,7 @@ function planResultSeries(
       return { nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) };
     },
     carryAcrossAbsence: snapshot.carryAcrossAbsence,
+    returns,
   });
   return plan.kind === 'ok' ? plan : refuseLaterShape(root, plan, anchorTime, calendar);
 }
@@ -155,6 +158,7 @@ function planResultDirectDomain(
   snapshot: MergeProposal,
   result: Feature,
   later: MergeLaterPlan,
+  returns: SourceReturns | undefined,
   anchorTime: TimePoint,
   calendar: Calendar,
 ): Extract<MergeDirectDomainPlan, { readonly kind: 'ok' }> | undefined {
@@ -172,6 +176,7 @@ function planResultDirectDomain(
     ids: () => ({ nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) }),
     nextFeatureId: () => asFeatureId(mint('f')),
     carryAcrossAbsence: snapshot.carryAcrossAbsence,
+    returns,
   });
   return plan?.kind === 'refused' ? refuseLaterShape(root, plan, anchorTime, calendar) : plan;
 }
@@ -364,6 +369,7 @@ export function applyMergeProposal(
   // 切ってあるので、移った分をここで置き換える。
   // 頂点の番号の付け替え（結果地物の形・結果地物の直轄領の和が出したもの。古い順。手順 4・5 と書き置きで使う）。
   let laterRemaps: readonly MergeSeriesRemap[] = [];
+  const returns = sourceReturnsUnder(root.histories, gainingId, snapshot.targetIds, anchorTime, calendar);
   for (const createdId of snapshot.createdIds) {
     const created = afterById.get(createdId);
     if (created === undefined) continue;
@@ -383,18 +389,18 @@ export function applyMergeProposal(
         : null;
     let series = singleAnchorSeries(anchor, anchorTime, end);
     if (createdId === snapshot.resultFeatureId && created.kind === FEATURE_KIND.Leaf) {
-      const plan = planResultSeries(root, snapshot, created, mergeVertices, anchorTime, calendar);
+      const plan = planResultSeries(root, snapshot, created, mergeVertices, returns, anchorTime, calendar);
       series = resultSeriesOf(created, plan, mergeVertices, anchorTime);
       laterRemaps = plan.remaps;
     }
-    const newHistory: FeatureHistory = { featureId: createdId, series };
+    const newHistory: FeatureHistory = { featureId: createdId, series: withReturnAnchors(series, createdId, returns, calendar) };
     const existing = histories.findIndex((h) => h.featureId === createdId);
     histories =
       existing >= 0
         ? histories.map((h, i) => (i === existing ? newHistory : h))
         : [...histories, newHistory];
     if (createdId === snapshot.resultFeatureId && created.kind === FEATURE_KIND.Aggregate) {
-      const plan = planResultDirectDomain(root, snapshot, created, later, anchorTime, calendar);
+      const plan = planResultDirectDomain(root, snapshot, created, later, returns, anchorTime, calendar);
       if (plan !== undefined) {
         histories = writeResultDirectDomain(histories, plan, createdId, anchorTime, calendar);
         laterRemaps = plan.remaps;

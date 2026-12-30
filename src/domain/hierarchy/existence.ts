@@ -721,7 +721,7 @@ export function endedWithParentDiff(
 }
 
 /** 地物 `id` が下位領域も一緒に終わらせる区間（決まり 6。終わる年から、自分が戻る年まで）。 */
-function endingChildrenIntervals(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
+export function endingChildrenIntervals(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
   return endedWithParentOf(index)?.ending.get(id) ?? NO_INTERVALS;
 }
 

@@ -16,6 +16,7 @@ import { isDirectDomainLeaf, withVanishedParentDetached } from '../feature';
 import {
   aggregateRecordIntervals,
   dissolvedIntervalsOf,
+  endedWithParentIntervals,
   existenceIndexOf,
   existenceIntervals,
   type ExistenceIndex,
@@ -206,7 +207,9 @@ export function cutDormantDirectDomainRecords(
   let years: readonly TimeInterval[] | undefined;
   return cutMarkedDomains(after, parentId, calendar, (marked, id, out) => {
     const live = years ??= directDomainYearsOf(existenceIndexOf(before, calendar), parentId);
-    const dormant = subtractIntervals(marked, live, calendar);
+    // 上位領域と一緒に終わったままの年は、終わりを消せばまた存在するので切らない。
+    const ended = endedWithParentIntervals(existenceIndexOf(before, calendar), id);
+    const dormant = subtractIntervals(subtractIntervals(marked, live, calendar), ended, calendar);
     if (dormant.length === 0) return [];
     // 存在していた年の記録が、先にほかの上位領域へ付け替えられていることがあるため、前の記録でも
     // 確認する。

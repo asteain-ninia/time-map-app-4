@@ -22,6 +22,7 @@
 //   確定は、それをその時点から隣にも当てる。
 
 import type { CarryAcrossAbsence } from '../affiliation/parent-carry';
+import type { SourceReturns } from '../affiliation/return-anchors';
 import { insideAny, type TimeInterval } from '../affiliation/series-intervals';
 import { recordInSeriesAt } from '../editing/containing-history';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
@@ -106,6 +107,8 @@ export interface MergeSeriesInput {
   readonly ids: () => PieceIdPorts;
   /** 形だけ無い期間を越えて再び現れる主体も、結果地物へ入れるか（結合のダイアログの選択）。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence | undefined;
+  /** 結果地物が上位領域と一緒に終わったままの間の、主体の戻り。 */
+  readonly returns?: SourceReturns | undefined;
 }
 
 /** 末端地物 1 件の、ある時点の記録（頂点の体つき）。 */
@@ -493,6 +496,13 @@ export function walkMergedLand(input: MergedLandInput):
   return { kind: 'ok', steps, remaps };
 }
 
+/** 見る時点に、主体が戻る年（{@link SourceReturns}）を足し、結果地物がまだ戻っていない年を除く。 */
+export function withReturnTimes(
+  times: readonly TimePoint[], returns: SourceReturns | undefined, calendar: Calendar,
+): readonly TimePoint[] {
+  return returns === undefined ? times : sortUniqueTimes([...times, ...returns.changes], calendar).filter((t) => !returns.awaiting(t));
+}
+
 /** 形状を読まずに、結合した年から続く主体と形が変わりうる時点を取得する。予告と確定は同じ候補を使う。 */
 function seriesTiming(
   histories: readonly FeatureHistory[],
@@ -520,10 +530,11 @@ function planWithTiming(input: MergeSeriesInput, timing: ReturnType<typeof serie
   const { histories, at, calendar, first } = input;
   const { end, runs, candidates } = timing;
   const landOf = createLandReader(histories, calendar, true);
+  const { returns } = input;
   const landsAt = (t: TimePoint): readonly TargetLand[] =>
-    runs.filter(({ run }) => insideAny(t, [run], calendar)).map(({ featureId }) => landOf(featureId, t));
+    runs.filter(({ featureId, run }) => insideAny(t, [run], calendar) && returns?.counts(featureId, t) !== false).map(({ featureId }) => landOf(featureId, t));
   const walked = walkMergedLand({
-    times: candidates.filter((t) => end === null || compare(t, end, calendar) < 0),
+    times: withReturnTimes(candidates, returns, calendar).filter((t) => end === null || compare(t, end, calendar) < 0),
     landsAt,
     reusable: (t) => reusableAt(histories, t, calendar),
     neighbours: createNeighbourBorders(histories, input.targetIds),
