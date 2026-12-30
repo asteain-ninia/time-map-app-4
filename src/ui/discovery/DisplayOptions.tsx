@@ -26,7 +26,7 @@ import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { featureDisplayName } from '../../domain/feature';
-import { derivedDepths, isDepthUndefined } from '../../domain/hierarchy';
+import { derivedDepths, isDepthUndefined } from '../../domain/hierarchy/depth';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
 
@@ -369,8 +369,8 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
               disabled={!depthEmphasisActive}
               value={filter.emphasizedDepth ?? 0}
               onCommit={(depth) => {
-                const result = validateDepthThreshold(depth);
-                if (result.ok) store.getState().setFilterEmphasizedDepth(result.value);
+                const valid = validateDepthThreshold(depth);
+                if (valid !== null) store.getState().setFilterEmphasizedDepth(valid);
               }}
             />
             <p className="display-filter__depth-hint">{FILTER_STRINGS.emphasizeDepthHint}</p>
@@ -401,8 +401,8 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
               step={OPACITY_STEP}
               value={filter.opacity}
               onChange={(e) => {
-                const result = validateOpacity(Number(e.target.value));
-                if (result.ok) store.getState().setFilterOpacity(result.value);
+                const opacity = validateOpacity(Number(e.target.value));
+                if (opacity !== null) store.getState().setFilterOpacity(opacity);
               }}
             />
           </label>
@@ -431,8 +431,8 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
               disabled={!depthActive}
               value={filter.depthThreshold ?? 0}
               onCommit={(depth) => {
-                const result = validateDepthThreshold(depth);
-                if (result.ok) store.getState().setFilterDepthThreshold(result.value);
+                const valid = validateDepthThreshold(depth);
+                if (valid !== null) store.getState().setFilterDepthThreshold(valid);
               }}
             />
             <p className="display-filter__depth-hint">{FILTER_STRINGS.depthHint}</p>

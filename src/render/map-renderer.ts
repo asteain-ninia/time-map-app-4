@@ -14,6 +14,7 @@
 // 的な当たり判定（点の内外判定、最近傍頂点の探索）は別の部分で実装し、この描画バッチの構築や変換の
 // 利用を行う。ここでは意図的に対象外とする。
 
+import type { PointIcon } from '../domain/point-appearance';
 import type { Camera, Viewport, ZoomRange } from './camera';
 import type { PlacedName } from './name-placement';
 import type { WrappedLabel } from './label-extent';
@@ -30,6 +31,8 @@ import type { ScreenPoint, WorldPoint } from './vtransform';
 /** 画面上の一定の半径で描画する点情報（FR-17）。 */
 export interface PointPrimitive {
   readonly kind: 'point';
+  /** 点情報の印。省略は従来の丸。 */
+  readonly icon?: PointIcon;
   /** 世界座標の位置。毎フレーム、カメラで画面座標に変換される。 */
   readonly at: WorldPoint;
   /** CSS ピクセル単位の画面上で一定の半径。ズーム率からは算出しない。 */
@@ -167,6 +170,8 @@ export interface GridLinePrimitive {
  */
 export interface HandlePrimitive {
   readonly kind: 'handle';
+  /** 点情報の頂点ハンドルだけ、点の印に合わせる。 */
+  readonly pointIcon?: PointIcon;
   /** 世界座標の位置（頂点座標または辺の中点）。毎フレーム変換される。 */
   readonly at: WorldPoint;
   /** CSS ピクセル単位の画面上で一定の半径。ズーム率からは算出しない（FR-17）。 */
@@ -257,8 +262,6 @@ export interface PlacedNamePrimitive {
   readonly kind: 'placedName';
   /** 描く字の並び。変わらない名前には同じ参照を渡す。 */
   readonly name: PlacedName;
-  /** カメラで名前を見える土地に移したときだけ、その位置を指定する（B907）。 */
-  readonly at?: WorldPoint;
   /**
    * 文字の大きさに上限を適用する前の配置データ。倍率によって変わらないため、描画側が描画結果を
    * 再利用する際の識別子（キャッシュキー）として使う。
@@ -267,6 +270,10 @@ export interface PlacedNamePrimitive {
   readonly fontPx: number;
   readonly fill: string;
   readonly halo: string;
+  /** 置き方を替えるときの、溶け替えの途中の濃さ。無ければ 1。 */
+  readonly opacity?: number;
+  /** 溶け替えで消えていく側か。 */
+  readonly leaving?: boolean;
 }
 
 /**

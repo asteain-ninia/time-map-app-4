@@ -61,13 +61,17 @@ export const MIN_IMAGE_DIMENSION_PX = 2;
  * ベースマップ画像が通る 2 つの境界で同じ上限を適用するための唯一の定義元である（教訓 §4 / 5.29
  * 単一真実源）。1 つ目はメインプロセスであり、選択されたファイルのサイズを調べて IPC を通す前に
  * 上限超過の読み込みを拒否する（FR-04 / ipc-handlers.handleOpenImage）。2 つ目はレンダラーでの
- * 未検証バイト列の検査（base-map-image-guard.checkBaseMapImageBytes。この定数を再エクスポートする）
+ * 未検証バイト列の検査（base-map-image-guard.checkBaseMapImageBytes）
  * であり、`.gimoza` 内のベースマップ要素をデコード前に制限する。シェルのメインプロセスが
  * レンダラーや UI 層に依存せずにインポートできるよう、ドメイン層に置いている。
  */
 export const MAX_BASE_MAP_IMAGE_BYTES = 64 * 1024 * 1024;
 
-/** デコード後の最大総画素数。補正前の関門と補正後の寸法判定で共有する。 */
+/**
+ * デコード後の最大総画素数。補正前の関門と補正後の寸法判定で共有する。全世界 2:1 の地図の 16384×8192 は
+ * RGBA で約 512 MB になり、レンダラーが無理なく保持できる上限である。軸ごとの上限
+ * MAX_IMAGE_DIMENSION_PX だけでは 32768×16384（約 2 GB）が通るので、総画素数でも止める。
+ */
 export const MAX_BASE_MAP_IMAGE_PIXELS = 16384 * 8192;
 
 export function fitsBaseMapPixelLimit(widthPx: number, heightPx: number): boolean {
@@ -78,15 +82,12 @@ export function fitsBaseMapPixelLimit(widthPx: number, heightPx: number): boolea
  * 境界検証を通過したベースマップ画像の記述子である（FR-116 / NFR 5.5）。
  * 幅と高さは有限かつ正で、許容範囲内の整数ピクセル値である。
  * ドメインの形式ロジックはこの検証済みの形だけを受け取り、未検証の外部入力は直接扱わない（R8）。
- * `source` は永続化の処理が使うプロジェクト相対参照であり、このモジュールはそのまま受け渡す。
  */
 export interface ValidatedImageDescriptor {
   /** 画像の幅（ピクセル）。検証済みで、[MIN, MAX] の範囲内の整数である。 */
   readonly widthPx: number;
   /** 画像の高さ（ピクセル）。検証済みで、[MIN, MAX] の範囲内の整数である。 */
   readonly heightPx: number;
-  /** プロジェクト相対の参照先（パスまたは ID）。そのまま受け渡す。 */
-  readonly source: string;
 }
 
 /** 記述子が境界検証に失敗した理由である。境界の検証処理が使用する。 */
@@ -118,7 +119,7 @@ export type ImageValidation =
   | { readonly ok: false; readonly error: ImageValidationError };
 
 export function validateImageDescriptor(
-  raw: { readonly widthPx: number; readonly heightPx: number; readonly source: string },
+  raw: { readonly widthPx: number; readonly heightPx: number },
 ): ImageValidation {
   const { widthPx, heightPx } = raw;
   if (!Number.isFinite(widthPx) || !Number.isFinite(heightPx)) {
@@ -135,7 +136,7 @@ export function validateImageDescriptor(
   }
   return {
     ok: true,
-    descriptor: { widthPx, heightPx, source: raw.source },
+    descriptor: { widthPx, heightPx },
   };
 }
 
@@ -165,7 +166,7 @@ function correctionProblem(descriptor: ValidatedImageDescriptor):
   const factor = Math.max(ratio / EQUIRECTANGULAR_ASPECT, EQUIRECTANGULAR_ASPECT / ratio);
   if (factor > MAX_CORRECTABLE_ASPECT_FACTOR) return BASEMAP_FALLBACK_REASON.Uncorrectable;
   const dimensions = correctedDimensions(descriptor);
-  return validateImageDescriptor({ ...descriptor, ...dimensions }).ok &&
+  return validateImageDescriptor(dimensions).ok &&
     fitsBaseMapPixelLimit(dimensions.widthPx, dimensions.heightPx)
     ? null : BASEMAP_FALLBACK_REASON.CorrectionTooLarge;
 }
@@ -234,33 +235,22 @@ export type BasemapFallbackReason =
 
 /**
  * {@link decideBasemapReplacement} が返す構造化された判定結果である。判別子と各項目によるテストでの
- * 検証と、利用者向けの日本語通知の両方に使う（教訓 5.26）。採用する場合の結果は、プロジェクト内
- * コピーを登録する指定を持つ（`registerCopy = true`、spec FR-04 §プロジェクト内コピー保存）。差し
- * 替え判定側はこのアセットを保存対象として印を付け、ZIP への書き込みは永続化の処理が行う。代わりに
- * プリセットを使う場合、`registerCopy` は偽になる。何も保存せず、現在の表示はプリセットのままにする
- * （教訓 5.22）。
+ * 検証と、利用者向けの日本語通知の両方に使う（教訓 5.26）。
  */
 export type BasemapDecision =
   | {
       readonly outcome: typeof BASEMAP_OUTCOME.Adopted;
-      readonly source: string;
       /** 使用する寸法。採用した画像の寸法から変更しない。 */
       readonly dimensions: CorrectedDimensions;
-      /** FR-04: 採用した地図をプロジェクト内コピーの保存対象として登録する。 */
-      readonly registerCopy: true;
     }
   | {
       readonly outcome: typeof BASEMAP_OUTCOME.CorrectedAndAdopted;
-      readonly source: string;
       /** 2:1 に補正した後の寸法（spec §自動補正）。 */
       readonly dimensions: CorrectedDimensions;
-      readonly registerCopy: true;
     }
   | {
       readonly outcome: typeof BASEMAP_OUTCOME.FallbackToPreset;
       readonly reason: BasemapFallbackReason;
-      /** 何も採用せず、何も保存しない。プリセットを表示したままにする。 */
-      readonly registerCopy: false;
     };
 
 /**
@@ -278,30 +268,24 @@ export function decideBasemapReplacement(
     return {
       outcome: BASEMAP_OUTCOME.FallbackToPreset,
       reason: BASEMAP_FALLBACK_REASON.InvalidImage,
-      registerCopy: false,
     };
   }
   const descriptor = validation.descriptor;
   if (isFormatAdequate(descriptor)) {
     return {
       outcome: BASEMAP_OUTCOME.Adopted,
-      source: descriptor.source,
       dimensions: { widthPx: descriptor.widthPx, heightPx: descriptor.heightPx },
-      registerCopy: true,
     };
   }
   const problem = correctionProblem(descriptor);
   if (problem === null) {
     return {
       outcome: BASEMAP_OUTCOME.CorrectedAndAdopted,
-      source: descriptor.source,
       dimensions: correctedDimensions(descriptor),
-      registerCopy: true,
     };
   }
   return {
     outcome: BASEMAP_OUTCOME.FallbackToPreset,
     reason: problem,
-    registerCopy: false,
   };
 }

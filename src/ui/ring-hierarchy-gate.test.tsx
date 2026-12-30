@@ -16,13 +16,12 @@ import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 
 import { RING_VIOLATION, type RingViolation } from '../domain/ring-hierarchy';
 
-import { RING_BREAK_PHRASE_TEXT } from './strings';
+import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 
 import {
   EDIT_OPERATION,
   RING_BREAK,
   RING_HIERARCHY_GATE_KIND,
-  RING_HIERARCHY_GATE_STRINGS,
   editRejectionMessage,
   resolutionRejectionMessage,
   isNewViolation,

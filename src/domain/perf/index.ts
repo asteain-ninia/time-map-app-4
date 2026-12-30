@@ -8,28 +8,17 @@
 export {
   PERF_THRESHOLDS,
   PERF_SCALE,
-  PERF_PERCENTILES,
-  bytesToGiB,
 } from './thresholds';
 
 export {
-  percentile,
   fpsFromFrameTimes,
-  representativeResponseMs,
-  peakMemoryBytes,
   PERF_METRIC,
-  type PerfMetric,
-  PERF_COMPARISON,
-  type PerfComparison,
   type PerfRecord,
-  judge,
   judgeFps,
   judgeResponse,
   judgeMemory,
   type PerfReport,
   buildReport,
-  failedRecords,
-  describeRecord,
 } from './metrics';
 
 export {
@@ -38,9 +27,4 @@ export {
   collectMemory,
 } from './adapter';
 
-export {
-  type SyntheticParams,
-  DEFAULT_SYNTHETIC_PARAMS,
-  generateSyntheticProject,
-  totalAnchorCount,
-} from './synthetic';
+export { generateSyntheticProject } from './synthetic';

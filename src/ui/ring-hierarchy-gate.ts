@@ -113,9 +113,8 @@ export const RING_BREAK = {
 } as const;
 export type RingBreak = (typeof RING_BREAK)[keyof typeof RING_BREAK];
 
-/** 断った編集の種類（文の動詞を選ぶ）。既定は「動かした」。 */
+/** 断った編集の種類（文の動詞を選ぶ）。印が無ければ「動かした」。 */
 export const EDIT_OPERATION = {
-  Move: 'move',
   DeleteVertex: 'delete-vertex',
   /** 追加・分けるで新しい形を作る確定（吸着した頂点が後の年に吸着先と一緒に動いて壊れる形を断る）。 */
   Create: 'create',
@@ -167,9 +166,6 @@ const BREAK_PHRASE: Readonly<Record<RingBreak, string>> = {
   [RING_BREAK.PolesAdjacent]: RING_BREAK_PHRASE_TEXT.polesAdjacent,
   [RING_BREAK.PoleUnchanged]: RING_BREAK_PHRASE_TEXT.poleUnchanged,
 };
-
-/** 画面に出す文（何が起きたか → なぜか → 次に何をするか。設計書 §H.5）。 */
-export { RING_HIERARCHY_GATE_STRINGS };
 
 function isLeaf(feature: { readonly kind: string }): feature is LeafFeature {
   return feature.kind === FEATURE_KIND.Leaf;

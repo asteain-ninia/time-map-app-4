@@ -137,7 +137,6 @@ describe('dispatchMenuItem — 受け入れ基準 6: 既存フローへのディ
     expect(r).toEqual({
       kind: FLOW_KIND.Delete,
       featureId: fid('a'),
-      featureKind: FEATURE_KIND.Leaf,
     });
   });
 
@@ -221,7 +220,6 @@ describe('dispatchMenuItem — 受け入れ基準 6/8: 単一所有 VertexOnly �
     expect(r).toEqual({
       kind: FLOW_KIND.Delete,
       featureId: fid('a'),
-      featureKind: FEATURE_KIND.Leaf,
     });
   });
 

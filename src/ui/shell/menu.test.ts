@@ -6,7 +6,7 @@ import { COMMAND_ID } from './commands';
 import { buildDefaultKeymap } from './default-keymap';
 import { MENU_KEY, STANDARD_MENUS } from './menu';
 import { TOOLTIPS } from './strings';
-import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH } from './window-config';
+import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH } from '../../domain/window-constants';
 
 describe('STANDARD_MENUS (FR-111)', () => {
   it('has the five standard menus in order', () => {

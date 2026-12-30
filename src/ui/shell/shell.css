@@ -4,7 +4,7 @@
  * 集約し、ドリフトを生まない). The shell is a CSS grid: top menu / a 3-column
  * main row (toolbar | map | sidebar) / bottom timeline / status bar. The map
  * column is fluid (1fr); 周辺 panels follow. Min size 800×600 is enforced on the
- * root, matching the Electron window minimum (window-config.ts, FR-114). The map
+ * root, matching the Electron window minimum (domain/window-constants.ts, FR-114). The map
  * input layer and front overlay layering (教訓 5.14) are expressed here. */
 
 /* --- Theme tokens + global reset ------------------------------------------
@@ -2512,12 +2512,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border: none;
 }
 
-.rail__slider::-moz-range-track {
-  height: 100%;
-  background: transparent;
-  border: none;
-}
-
 /* 再生ヘッド（つまみ）。下向きのくさび。高さは目盛りの字の上までにする（18px だと、今の年が
  * 目盛りの年ちょうどのときに字を縦に貫いて、年が読めなかった）。**つまみの幅は 2px のまま**、左右は影で
  * 太らせる ―― 幅を変えると、年と位置の対応がずれる。**表示範囲の外に居るときは淡くする**
@@ -2543,20 +2537,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   box-shadow: var(--playhead-wedge);
 }
 
-.rail__slider::-moz-range-thumb {
-  width: 2px;
-  height: 7px;
-  border: none;
-  border-radius: 0;
-  background: var(--playhead);
-  box-shadow: var(--playhead-wedge);
-}
-
 .rail__ticks[data-playhead-outside='true'] .rail__slider::-webkit-slider-thumb {
-  opacity: 0.5;
-}
-
-.rail__ticks[data-playhead-outside='true'] .rail__slider::-moz-range-thumb {
   opacity: 0.5;
 }
 
@@ -3305,13 +3286,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   white-space: nowrap;
 }
 
-/* HB3-1 clarification text: the info is preserved in the DOM + surfaced via the slider's
- * `title` tooltip, but hidden in the compact上部バー so the jog + readout fit one row
- * (app-3 の経度コンパスも同様に注記テキストは持たない). */
-.longitude-shift__hint {
-  display: none;
-}
-
 .longitude-shift__buttons,
 .longitude-shift__presets,
 .longitude-shift__absolute {
@@ -3729,7 +3703,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
    普通の子だったので、同じ覆いに居る 5 道具の入力ブリッジ（`z-index: 1`）に覆われ、
    ボタンがマウスで押せなかった。いまは `.draft-discard-modal-root` の本物のモーダルで
    ある（下の規則）。 */
-.add-tool > .add-property-form,
 .add-tool > [data-testid='add-conflict-paused'],
 .add-tool > [data-testid='add-rejected'] {
   position: absolute;

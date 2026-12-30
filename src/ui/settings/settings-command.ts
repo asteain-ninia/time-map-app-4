@@ -47,7 +47,7 @@ const SETTINGS_COMMIT_KIND = defineCommandKind('project-settings-change');
  * @param root        変更を当てる根（取り消しの戻り先）。
  * @param next        変更後のプロジェクト設定の全体（設定の板の検査済みの下書き）。
  *
- * 操作名は、変わったのがパレットの 2 項目だけなら「配色の変更」、ほかの鍵を含めば「設定の変更」。
+ * 操作名は、変わったのがカスタムの基準色だけなら「配色の変更」、ほかの鍵を含めば「設定の変更」。
  * 取り消しの戻り先は元のルートそのもの。
  */
 export function createProjectSettingsChangeCommand(

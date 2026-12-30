@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { finishProcessSteps } from '../finish-steps';
 import { storedCoordinate } from '../geo/seam';
 import { POLE_SIDE } from '../ring';
-import { prepareGroupedLandCuts, prepareGroupedWorldCuts, subtractWorldLandGrouped } from './grouped-subtraction';
+import { prepareGroupedLandCuts, prepareGroupedWorldCuts } from './grouped-subtraction';
 import * as land from './world-land';
 import { circlingRing, ordinaryRing, WHOLE_WORLD_RING, type WorldArea } from './world-ring';
 
@@ -249,7 +249,6 @@ it('審査の最初の三角形も含め、くびれの幅・極・始点を替�
           if (cache !== undefined) expect(cache.next(before, clip)).toEqual(single);
           before = single.area;
         }
-        expect(subtractWorldLandGrouped(subject, clips, 8)).toEqual({ kind: 'ok', area: before });
         if (cache === undefined) skipped++; else compared++;
       }
     }

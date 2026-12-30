@@ -31,15 +31,12 @@ import {
 } from '../discovery/index';
 import {
   EMPTY_SELECTION,
-  HIT_KIND,
   edgeHit,
-  featureBodyHit,
   replaceVertices,
-  vertexHit,
   withActiveFeature,
   type VertexOwnerLookup,
 } from '../../domain/selection/index';
-import type { HitResult, SelectionState } from '../../domain/selection/index';
+import type { SelectionState } from '../../domain/selection/index';
 import { singleAnchorHistory, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, DEFAULT_BASEMAP } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { timePointYear } from '../../domain/time/time-point';
@@ -53,7 +50,7 @@ import { clearLiveLookupCache, featureByIdAt } from '../live-lookup';
 import { composeMenuFor, toMenuToolKind, type MenuLookups } from './context-menu-adapter';
 import { promoteHitToSelection } from './live-context-menu-port';
 
-const COLOR = createColorInfo(true, '#111111', '#222222', '#333333', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333', 1, 1);
 const TIME = timePointYear(0);
 const A = asFeatureId('A');
 const VS = asVertexId('vs');
@@ -122,7 +119,6 @@ function compose(
   opts: {
     mode?: EditMode;
     tool?: ToolId | null;
-    hit?: HitResult;
     emphasized?: ReadonlySet<FeatureId>;
     /** The live FR-113 filter state backing the axis-emphasis lookup (default = inert). */
     filter?: FilterState;
@@ -134,7 +130,6 @@ function compose(
     selection,
     mode: opts.mode ?? EDIT_MODE.Edit,
     activeTool: opts.tool ?? null,
-    hit: opts.hit ?? { kind: HIT_KIND.Empty },
     position: { x: 5, y: 6 },
     lookups: liveLookups(root),
     emphasizedFeatureIds: opts.emphasized ?? new Set<FeatureId>(),
@@ -179,7 +174,7 @@ describe('context-menu-adapter — live lookup wiring (実ドメイン結線の�
     // No active feature; the shared vertex is selected (its owner resolves to one leaf).
     const owner = liveLookups(root).ownerLookup.ownerOf(VS)!;
     const selection = replaceVertices(EMPTY_SELECTION, owner, new Set([VS]));
-    const ks = kinds(compose(root, selection, { hit: vertexHit(owner, VS) }));
+    const ks = kinds(compose(root, selection));
     expect(ks).toContain(MENU_ITEM_KIND.Unshare);
     expect(ks).toContain(MENU_ITEM_KIND.EditProperties);
     // 乖離解消: a vertex selection shows 頂点を削除, never the whole-feature 削除.
@@ -190,7 +185,7 @@ describe('context-menu-adapter — live lookup wiring (実ドメイン結線の�
   it('active leaf with the shared vertex SELECTED → 頂点を削除 (not 地物削除) + 共有解除 + 面情報', () => {
     const root = borderShareProject();
     const selection = replaceVertices(withActiveFeature(EMPTY_SELECTION, A), A, new Set([VS]));
-    const ks = kinds(compose(root, selection, { hit: vertexHit(A, VS) }));
+    const ks = kinds(compose(root, selection));
     // Vertices are selected → 頂点を削除 (matches EditDelete's vertex branch), NOT 削除.
     expect(ks).toContain(MENU_ITEM_KIND.DeleteVertex);
     expect(ks).not.toContain(MENU_ITEM_KIND.Delete);
@@ -202,7 +197,7 @@ describe('context-menu-adapter — live lookup wiring (実ドメイン結線の�
     const root = borderShareProject();
     const before = replaceVertices(withActiveFeature(EMPTY_SELECTION, A), A, new Set([VS]));
     const hit = edgeHit(A, asVertexId('a1'), asVertexId('a2'));
-    const ks = kinds(compose(root, promoteHitToSelection(before, hit), { hit }));
+    const ks = kinds(compose(root, promoteHitToSelection(before, hit)));
     expect(ks).not.toContain(MENU_ITEM_KIND.DeleteVertex);
     expect(ks).not.toContain(MENU_ITEM_KIND.Unshare);
     expect(ks).toContain(MENU_ITEM_KIND.Delete);
@@ -211,7 +206,7 @@ describe('context-menu-adapter — live lookup wiring (実ドメイン結線の�
   it('active leaf, NO vertex selection (body right-click) → 地物削除 (削除), not 頂点を削除', () => {
     const root = borderShareProject();
     const selection = withActiveFeature(EMPTY_SELECTION, A);
-    const ks = kinds(compose(root, selection, { hit: featureBodyHit(A) }));
+    const ks = kinds(compose(root, selection));
     expect(ks).toContain(MENU_ITEM_KIND.Delete);
     expect(ks).not.toContain(MENU_ITEM_KIND.DeleteVertex);
     expect(ks).toContain(MENU_ITEM_KIND.Split);
@@ -222,7 +217,7 @@ describe('context-menu-adapter — live lookup wiring (実ドメイン結線の�
     const selection = withActiveFeature(EMPTY_SELECTION, A);
     // canEdit=false: every EDIT item suppressed (教訓 5.13); the display-only 個別非表示 /
     // 強調 (ドメイン非改変) survive so a browsing user can declutter (ユーザー裁定).
-    const ks = kinds(compose(root, selection, { mode: EDIT_MODE.View, hit: featureBodyHit(A) }));
+    const ks = kinds(compose(root, selection, { mode: EDIT_MODE.View }));
     expect(ks).toEqual([MENU_ITEM_KIND.HideFeature, MENU_ITEM_KIND.EmphasizeFeature]);
   });
 
@@ -232,7 +227,6 @@ describe('context-menu-adapter — live lookup wiring (実ドメイン結線の�
     const ks = kinds(
       compose(root, selection, {
         mode: EDIT_MODE.View,
-        hit: featureBodyHit(A),
         emphasized: new Set([A]),
       }),
     );
@@ -247,7 +241,7 @@ describe('context-menu-adapter — live lookup wiring (実ドメイン結線の�
     const root = borderShareProject();
     const selection = withActiveFeature(EMPTY_SELECTION, A);
     const filter = setKindEmphasized(DEFAULT_FILTER_STATE, FEATURE_KIND_AXIS.Area, true);
-    const model = compose(root, selection, { hit: featureBodyHit(A), filter });
+    const model = compose(root, selection, { filter });
     const item = itemOf(model, MENU_ITEM_KIND.EmphasizeFeature);
     expect(item?.enabled).toBe(false);
     expect(item !== undefined && item.enabled === false ? item.disableReason : null).toBe(
@@ -261,7 +255,7 @@ describe('context-menu-adapter — live lookup wiring (実ドメイン結線の�
     const root = borderShareProject();
     const selection = withActiveFeature(EMPTY_SELECTION, A);
     const filter = setKindEmphasized(DEFAULT_FILTER_STATE, FEATURE_KIND_AXIS.Point, true);
-    const model = compose(root, selection, { hit: featureBodyHit(A), filter });
+    const model = compose(root, selection, { filter });
     expect(itemOf(model, MENU_ITEM_KIND.EmphasizeFeature)?.enabled).toBe(true);
   });
 
@@ -273,13 +267,12 @@ describe('context-menu-adapter — live lookup wiring (実ドメイン結線の�
   it('knife tool active → 分割 dropped (受け入れ基準 4)', () => {
     const root = borderShareProject();
     const selection = withActiveFeature(EMPTY_SELECTION, A);
-    const selectKs = kinds(compose(root, selection, { hit: featureBodyHit(A) }));
+    const selectKs = kinds(compose(root, selection));
     const knifeKs = kinds(
       composeMenuFor({
         selection,
         mode: EDIT_MODE.Edit,
         activeTool: TOOL_ID.EditKnife,
-        hit: featureBodyHit(A),
         position: { x: 0, y: 0 },
         lookups: liveLookups(root),
         emphasizedFeatureIds: new Set<FeatureId>(),
@@ -352,7 +345,6 @@ describe('この年に歴史の錨を作成 — 既に錨がある年は出し�
     const owner = liveLookups(root).ownerLookup.ownerOf(VS)!;
     const asked: FeatureId[] = [];
     compose(root, replaceVertices(EMPTY_SELECTION, owner, new Set([VS])), {
-      hit: vertexHit(owner, VS),
       hasAnchorAt: (fid) => {
         asked.push(fid);
         return false;

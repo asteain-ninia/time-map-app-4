@@ -6,6 +6,7 @@ import type { NameRelocationSession } from '../../render/name-pan-seat';
 import { buildFeaturePrimitivesWithVisible, DEFAULT_SCREEN_SIZES, type EvaluatedArea, type EvaluatedFeature, type LabelThresholds } from '../../render/feature-layer';
 import type { Camera, Viewport } from '../../render/camera';
 import type { PlacedName } from '../../render/name-placement';
+import type { ShownName } from '../../render/name-reselect';
 import type { MeasureLabel } from '../../render/label-extent';
 
 /**
@@ -18,8 +19,10 @@ import type { MeasureLabel } from '../../render/label-extent';
 export interface FrameSummary {
   /** Edit-handle primitives drawn this frame (HB3-9 vertex / edge handles). */
   readonly handle: number;
-  /** Label primitives drawn this frame (FR-86 ラベル). */
+  /** Label primitives drawn this frame (FR-86 ラベル). 溶け替えで消えていく名前は数えない。 */
   readonly label: number;
+  /** 面情報の名前の置き直しと溶け替えが、残っていないか（FR-86）。 */
+  readonly namesSettled: boolean;
   /** Polygon-shape primitives drawn this frame (面情報 fills). */
   readonly shape: number;
   /** Point primitives drawn this frame (点情報 markers). */
@@ -98,6 +101,8 @@ export interface FrameInputs {
   /** 面情報の名前の置き方。無ければ、同じ大きさの名前を領土リングのまん中に描く。 */
   readonly placeAreaName: ((area: EvaluatedArea, minFontDeg: number) => PlacedName | null) | null;
   readonly measureLabel?: MeasureLabel;
+  /** 見えている土地に合わせて選び直した名前。`placeAreaName` があるときだけ使う。 */
+  readonly shownAreaNames?: (area: EvaluatedArea, whole: PlacedName) => readonly ShownName[];
   readonly nameRelocations?: NameRelocationSession;
   /**
    * Graticule style (FR-13 / FR-109 間隔・色・不透明度). The composition root supplies
@@ -169,6 +174,7 @@ export function composeFrameWithCount(inputs: FrameInputs): ComposedFrame {
       thresholds: inputs.thresholds,
       measureLabel: inputs.measureLabel,
       ...(inputs.nameRelocations === undefined ? {} : { nameRelocations: inputs.nameRelocations }),
+      ...(inputs.shownAreaNames === undefined ? {} : { shownAreaNames: inputs.shownAreaNames }),
       ...(inputs.placeAreaName === null ? {} : { placeAreaName: inputs.placeAreaName }),
     });
     primitives.push(...built.primitives);

@@ -91,7 +91,6 @@ export function buildApi(): TimeMapApi {
       // 解除する（最新優先）。これにより先着の `allow: true` や二重の ACK、二重判定を防ぐ。
       if (closeRequestListener !== null) {
         ipcRenderer.removeListener(IPC_CHANNEL.CloseRequest, closeRequestListener);
-        closeRequestListener = null;
       }
       const wrapped = (_event: unknown, requestId: unknown): void => {
         // メインプロセスは必ず空でない文字列の ID を送る。それ以外は照合できないため、
@@ -192,5 +191,3 @@ export function exposeE2eHarnessIfRequested(
 exposeE2eHarnessIfRequested(process.argv, (key, value) => {
   contextBridge.exposeInMainWorld(key, value);
 });
-
-export type { TimeMapApi };

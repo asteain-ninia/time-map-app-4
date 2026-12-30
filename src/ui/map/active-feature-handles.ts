@@ -45,10 +45,13 @@ import {
 } from '../../domain/vertex';
 import { circlingCoast, circlingRing, isReadableRing } from '../../domain/world-ring/world-ring';
 
+import { pointIconOf, pointSizeOf, DEFAULT_POINT_ICON, DEFAULT_POINT_SIZE } from '../../domain/point-appearance';
+import { pointMarkerRadiusPx } from '../../render/point-marker';
 import type { DisplayControlInput } from '../../render/display-pipeline';
 import { worldToScreen, wrapTurnsForLonSpan, type Camera, type Viewport } from '../../render';
 import {
   buildEditHandlePrimitives,
+  DEFAULT_EDIT_HANDLE_STYLE,
   isRingedVertex,
   type EditHandleStyle,
   type HandleHighlightInput,
@@ -260,7 +263,9 @@ export function buildEditPreviewPrimitives(
       out.push({
         kind: 'point',
         at: { lon: v.coordinate.lon, lat: v.coordinate.lat },
-        radiusPx: style.pointRadiusPx,
+        radiusPx: pointMarkerRadiusPx(feature.pointSize, style.pointRadiusPx),
+        ...(pointIconOf(feature) === DEFAULT_POINT_ICON && pointSizeOf(feature) === DEFAULT_POINT_SIZE
+          ? {} : { icon: pointIconOf(feature) }),
         fill: style.pointFill,
       } satisfies PointPrimitive);
     }
@@ -774,6 +779,13 @@ function featureHandleParts(
   // 集約地物は形を持たないので（FR-35）、`computeHandles` は空を返す。
   const all = computeHandles(feature, previewStore);
   const highlight = highlightFor(options.selection, live, featureId);
+  const point = feature.kind === FEATURE_KIND.Point ? feature : undefined;
+  const baseStyle = options.style ?? DEFAULT_EDIT_HANDLE_STYLE;
+  const handleStyle = point === undefined ? options.style : {
+    ...baseStyle, vertexRadiusPx: pointMarkerRadiusPx(point.pointSize, baseStyle.vertexRadiusPx),
+  };
+  const icon = point !== undefined && (pointIconOf(point) !== DEFAULT_POINT_ICON || pointSizeOf(point) !== DEFAULT_POINT_SIZE)
+    ? pointIconOf(point) : undefined;
   const unfiltered: EditHandles = options.includeEdges
     ? all
     : { vertices: all.vertices, edges: [] };
@@ -804,9 +816,10 @@ function featureHandleParts(
       under,
       handles: buildEditHandlePrimitives(
         { vertices: ringed, edges: [] },
-        options.style,
+        handleStyle,
         sharedVertexIdsFor(resolution),
         highlight,
+        icon,
       ),
     };
   }
@@ -827,9 +840,10 @@ function featureHandleParts(
     out.push(
       ...buildEditHandlePrimitives(
         handles,
-        options.style,
+        handleStyle,
         sharedVertexIdsFor(resolution),
         highlight,
+        icon,
       ),
     );
   }

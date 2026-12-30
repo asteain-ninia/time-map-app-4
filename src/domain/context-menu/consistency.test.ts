@@ -51,7 +51,6 @@ function build(opts: BuildOpts): ComposeInput {
     activeFeature: opts.activeFeature ?? null,
     vertexIds,
     vertexContext,
-    hitVertexId: null,
     position: POS,
     toolKind: opts.toolKind ?? MENU_TOOL_KIND.Select,
     canEdit: true,

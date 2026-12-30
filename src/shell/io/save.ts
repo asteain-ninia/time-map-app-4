@@ -18,7 +18,7 @@ import { buildTmapAsync, type Deflate, type SerializedTmap } from './tmap';
  */
 export type SaveTmapResult = { readonly firstBackup: BackupResult | undefined } & (
   | { readonly ok: true; readonly path: string; readonly backup: BackupResult }
-  | { readonly ok: false; readonly reason: 'write-failed'; readonly error: unknown }
+  | { readonly ok: false; readonly error: unknown }
 );
 
 /** 保存パイプラインが環境から受け取る注入可能な依存の一式。 */
@@ -85,7 +85,7 @@ export async function saveTmap(
     env.token(),
   );
   if (!write.ok) {
-    return { ok: false, reason: 'write-failed', error: write.error, firstBackup };
+    return { ok: false, error: write.error, firstBackup };
   }
 
   // 正本の保存に成功してから、同じ保存先の古い書きかけだけを片付ける（B898）。

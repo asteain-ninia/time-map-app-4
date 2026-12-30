@@ -40,8 +40,6 @@ import type { FeatureHistory } from '../persistence/serialize';
 import { anchorFor, snapshotOrEmpty, carryIntoLaterAnchors } from './anchor-write';
 import type { SnapMark } from '../snap-mark';
 
-export { runsAlongEdge };
-
 /**
  * 辺に足した頂点を、**同じ辺（両端の id が続けて並ぶ辺。向きは問わない）を引いている
  * ほかの地物**の輪・線にも入れる（増分 8A の手直し・反証 重 2）。並べ方の規則は分割の

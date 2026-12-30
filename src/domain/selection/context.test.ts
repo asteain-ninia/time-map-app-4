@@ -27,19 +27,15 @@ describe('vertex-context classification (FR-81, 教訓 5.10)', () => {
     expect(ctx.kind).toBe(CONTEXT_KIND.Single);
     if (ctx.kind === CONTEXT_KIND.Single) {
       expect(ctx.ownerFeatureId).toBe(fid('A'));
-      expect(ctx.vertexIds).toEqual(vidSet('A-v0', 'A-v1', 'A-v2'));
     }
   });
 
-  it('MULTI: vertices spanning >1 feature → Multi with the distinct owners', () => {
+  it('MULTI: vertices spanning >1 feature → Multi', () => {
     const ctx = analyzeVertexContext(
       vidSet('A-v0', 'B-v0'),
       ownerLookupFromMap(owners(['A-v0', 'A'], ['B-v0', 'B'])),
     );
     expect(ctx.kind).toBe(CONTEXT_KIND.Multi);
-    if (ctx.kind === CONTEXT_KIND.Multi) {
-      expect(ctx.ownerFeatureIds).toEqual(new Set([fid('A'), fid('B')]));
-    }
   });
 
   it('UNKNOWN: an unresolved owner forces Unknown, never silently dropped', () => {

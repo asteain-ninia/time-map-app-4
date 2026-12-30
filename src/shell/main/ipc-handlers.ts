@@ -35,7 +35,6 @@ import {
   type BackupCount,
   type BackupEntry,
   type BackupListing,
-  type CloseResponseAck,
   type DiagnosticLogRecord,
   type FailedFile,
   type IpcChannel,
@@ -892,45 +891,38 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     trusted(event) ? handleForgetSaveTarget(deps) : undefined) as (...args: never[]) => unknown);
   // 終了確認の応答は、送信元の ID も渡す。問い合わせたウィンドウからの応答かを、終了ガードが確かめる。
   deps.registrar(IPC_CHANNEL.CloseAck, ((event: IpcSenderEvent, payload: unknown) =>
-    trusted(event)
-      ? handleCloseAck(deps, payload, event.sender.id)
-      : { ok: true }) as (...args: never[]) => unknown);
+    trusted(event) ? handleCloseAck(deps, payload, event.sender.id) : undefined) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.CloseResponse, ((event: IpcSenderEvent, payload: unknown) =>
-    trusted(event)
-      ? handleCloseResponse(deps, payload, event.sender.id)
-      : { ok: true }) as (...args: never[]) => unknown);
+    trusted(event) ? handleCloseResponse(deps, payload, event.sender.id) : undefined) as (...args: never[]) => unknown);
 }
 
 /**
- * レンダラーの受領 ACK を、終了ガードへ渡す（FR-107）。検証はガードが行う。ガードが例外を投げても、応答は常に
- * `{ok:true}`。
+ * レンダラーの受領 ACK を、終了ガードへ渡す（FR-107）。検証はガードが行う。ガードの例外は外へ出さない。
  */
 export function handleCloseAck(
   deps: IpcDeps,
   payload: unknown,
   senderId: number,
-): CloseResponseAck {
+): void {
   try {
     deps.acceptCloseAck(payload, senderId);
   } catch {
     // 例外を無視する（`handleCloseResponse` と同じ理由）。ガード側が独自にログを記録する。
   }
-  return { ok: true };
 }
 
 /**
- * レンダラーの終了確認の判定を、終了ガード（`close-guard.ts`）へ渡す（FR-107）。検証はガードが行う。ガードが例外を投げても
- * 応答は常に `{ok:true}`。拒否すると、プリロードの送信の失敗に見える。閉じるかどうかは、応答ではなくガードが決める。
+ * レンダラーの終了確認の判定を、終了ガード（`close-guard.ts`）へ渡す（FR-107）。検証はガードが行う。ガードの例外は
+ * 外へ出さない。拒否すると、プリロードの送信の失敗に見える。閉じるかどうかは、応答ではなくガードが決める。
  */
 export function handleCloseResponse(
   deps: IpcDeps,
   payload: unknown,
   senderId: number,
-): CloseResponseAck {
+): void {
   try {
     deps.acceptCloseVerdict(payload, senderId);
   } catch {
     // 例外を無視する（上記コメントを参照）。ガード側が独自にログを記録する。
   }
-  return { ok: true };
 }

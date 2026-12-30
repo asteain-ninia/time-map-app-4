@@ -1,5 +1,5 @@
 // U33 StyleSection component tests (FR-102, 受け入れ基準5): the section renders the
-// auto-color checkbox, palette dropdown and fill/selected pickers + opacity
+// auto-color checkbox and fill/selected pickers + opacity
 // sliders; auto-color ON makes color values read-only (including the slider — no
 // back-door, 教訓 5.13); auto-color OFF releases them.
 
@@ -14,7 +14,6 @@ import { STYLE_STRINGS, type StyleValues } from './style-section';
 
 const BASE: StyleValues = {
   autoColorEnabled: false,
-  paletteTheme: 'default',
   fillColor: '#4e79a7',
   fillOpacity: 1,
   selectedColor: '#7da3c9',
@@ -28,7 +27,6 @@ function renderSection(overrides: Partial<StyleValues> = {}, sectionEnabled = tr
     <StyleSection
       values={values}
       areaStyle
-      paletteThemes={['default', 'warm', 'cool']}
       sectionEnabled={sectionEnabled}
       onChange={onChange}
     />,
@@ -40,7 +38,7 @@ describe('StyleSection: structure (FR-102)', () => {
   it('renders all style controls', () => {
     renderSection();
     expect(screen.getByLabelText(STYLE_STRINGS.autoColorLabel)).toBeInTheDocument();
-    expect(screen.getByLabelText(STYLE_STRINGS.paletteLabel)).toBeInTheDocument();
+    expect(screen.getByTestId('style-section').querySelectorAll('select')).toHaveLength(0);
     expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toBeInTheDocument();
     expect(screen.getByLabelText(STYLE_STRINGS.selectedColorLabel)).toBeInTheDocument();
   });
@@ -59,9 +57,9 @@ describe('StyleSection: auto-color ON => color values read-only (教訓 5.13)', 
     ).toBeDisabled();
   });
 
-  it('keeps the palette dropdown and auto-color checkbox operable', () => {
+  it('keeps the auto-color checkbox operable', () => {
     renderSection({ autoColorEnabled: true });
-    expect(screen.getByLabelText(STYLE_STRINGS.paletteLabel)).toBeEnabled();
+    expect(screen.getByTestId('style-section').querySelectorAll('select')).toHaveLength(0);
     expect(screen.getByLabelText(STYLE_STRINGS.autoColorLabel)).toBeEnabled();
   });
 

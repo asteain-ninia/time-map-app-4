@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
-import { createPointFeature } from '../domain/index';
+import { createPointFeature } from '../domain/feature';
 import { asFeatureId, asVertexId, type VertexId } from '../domain/ids';
 import { createVertex, createVertexStore } from '../domain/vertex';
 import {

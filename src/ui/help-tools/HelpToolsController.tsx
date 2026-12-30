@@ -336,7 +336,6 @@ function HelpModal(props: {
         <footer className="help-dialog__footer">
           <button
             type="button"
-            className="help-dialog__close"
             data-testid={`${props.testid}-close`}
             onClick={props.onClose}
           >
@@ -359,13 +358,13 @@ function AboutView(props: { readonly onClose: () => void }): JSX.Element {
       onClose={props.onClose}
     >
       <p className="about-panel__name">{ABOUT_STRINGS.appName}</p>
-      <p className="about-panel__version">
+      <p>
         {ABOUT_STRINGS.versionLabel}:{' '}
         {/* Injected from package.json at build time (electron.vite.config.ts define);
             ONE source of truth for the displayed version (HB-9). */}
         <span data-testid="about-panel-version">{__APP_VERSION__}</span>
       </p>
-      <p className="about-panel__description">{ABOUT_STRINGS.description}</p>
+      <p>{ABOUT_STRINGS.description}</p>
     </HelpModal>
   );
 }
@@ -506,7 +505,7 @@ function DiagnosticsView(props: {
         </dl>
       </section>
 
-      <section className="diagnostics-panel__log">
+      <section>
         <h3>{DIAGNOSTICS_STRINGS.logSectionTitle}</h3>
         {/* N-34: ここは長らく固定の空文言を描いていた（ロガーもファイル沈め口も動いて
             いるのに表示側だけ未結線）。ホストがロガーを渡していれば記録済みのエラーを
@@ -527,11 +526,11 @@ function DiagnosticsView(props: {
                   <span className="diagnostics-entry__level" data-testid="diagnostics-log-level">
                     {LOG_LEVEL_LABELS[entry.level]}
                   </span>
-                  <span className="diagnostics-entry__at">
+                  <span>
                     {formatTimestamp(entry.recordedAtMs)}
                   </span>
                   {entry.context.contextTime !== undefined && (
-                    <span className="diagnostics-entry__at">
+                    <span>
                       {DIAGNOSTICS_STRINGS.fieldContextTime}: {entry.context.contextTime}
                     </span>
                   )}

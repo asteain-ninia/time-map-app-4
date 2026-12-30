@@ -99,8 +99,6 @@ import { sameShapes } from './same-records';
 import { worldCirclingViolationsIntroduced } from './world-circling-gate';
 import { runProcessSteps, type ProgressRequest } from './shell/process-progress';
 
-export { rejectionOfThrow } from './rejection-of-throw';
-
 /** The per-tool live binding the composition root injects as `startProcess`. */
 export interface LiveConsistencyBinding<Snapshot> {
   readonly ports: ConsistencyPorts<DomainRoot, Snapshot>;

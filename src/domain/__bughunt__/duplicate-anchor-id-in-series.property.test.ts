@@ -33,7 +33,7 @@ import {
 } from '../anchor-series';
 import { makeAnchor } from '../anchor-series.arbitraries';
 import { getCalendar } from '../time/calendar';
-import { asAnchorId, asFeatureId } from '../ids';
+import { asAnchorId } from '../ids';
 import { timePointYear } from '../time/time-point';
 import { featureHistorySchema } from '../persistence/schema';
 
@@ -143,10 +143,6 @@ describe('duplicate AnchorId within a series (bug-hunt regression)', () => {
       ],
     };
     expect(featureHistorySchema.safeParse(history).success).toBe(true);
-    // featureId asAnchorId import kept meaningful: ids are branded at the domain
-    // edge, mirrored here so the test exercises the same string shape the loader
-    // would carry.
-    void asFeatureId;
   });
 
   it('property: normalizeSeries always yields a duplicate-free, valid series', () => {

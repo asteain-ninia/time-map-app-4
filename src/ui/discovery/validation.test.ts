@@ -63,32 +63,27 @@ describe('validateSearchQuery (FR-116 自己適用, 教訓 5.26)', () => {
 
 describe('validateOpacity (FR-116 透明度の数値範囲)', () => {
   it('accepts values in [0, 1]', () => {
-    expect(validateOpacity(0).ok).toBe(true);
-    expect(validateOpacity(1).ok).toBe(true);
-    expect(validateOpacity(0.5).ok).toBe(true);
+    expect(validateOpacity(0)).toBe(0);
+    expect(validateOpacity(1)).toBe(1);
+    expect(validateOpacity(0.5)).toBe(0.5);
   });
 
-  it('rejects out-of-range / non-finite with the matching message', () => {
+  it('rejects out-of-range / non-finite', () => {
     for (const bad of [-0.1, 1.1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      const r = validateOpacity(bad);
-      expect(r.ok).toBe(false);
-      if (!r.ok) {
-        expect(r.reason).toBe(VALIDATION_REASON.OpacityOutOfRange);
-        expect(r.message).toBe(VALIDATION_STRINGS.opacityOutOfRange);
-      }
+      expect(validateOpacity(bad)).toBeNull();
     }
   });
 });
 
 describe('validateDepthThreshold (FR-116 フィルター設定値)', () => {
   it('accepts non-negative integers', () => {
-    expect(validateDepthThreshold(0).ok).toBe(true);
-    expect(validateDepthThreshold(3).ok).toBe(true);
+    expect(validateDepthThreshold(0)).toBe(0);
+    expect(validateDepthThreshold(3)).toBe(3);
   });
 
   it('rejects negatives and non-integers', () => {
-    expect(validateDepthThreshold(-1).ok).toBe(false);
-    expect(validateDepthThreshold(1.5).ok).toBe(false);
+    expect(validateDepthThreshold(-1)).toBeNull();
+    expect(validateDepthThreshold(1.5)).toBeNull();
   });
 });
 

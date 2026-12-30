@@ -62,7 +62,7 @@ import { type AnchorSeries } from '../anchor-series';
 import { withParentId as withParentId21003 } from '../feature';
 import type { FeatureId } from '../ids';
 import { quantizeCoordinate as quantizeCoordinate31004 } from '../geometry/index';
-import { normalizeCoordinate as normalizeCoordinate31004 } from '../geo/index';
+import { normalizeCoordinate as normalizeCoordinate31004 } from '../geo/seam';
 import type { VertexId as VertexId31004 } from '../ids';
 import { unwrapRing as unwrapRing41001, alignMultiPolygon as alignMultiPolygon41001, referenceLonForMultiPolygon as referenceLonForMultiPolygon41001 } from '../geo/index';
 import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
@@ -1572,7 +1572,7 @@ export function seamLeaf(opts: {
   readonly h: number;
   readonly leftHole: boolean;
   readonly rightHole: boolean;
-}): { feature: LeafFeature; store: VertexStore; cutLonRep: number; trueWidth: number; trueFilled: number } {
+}): { feature: LeafFeature; store: VertexStore; trueFilled: number } {
   const { centerLon, halfW, h } = opts;
   const y0 = -h / 2;
   const y1 = h / 2;
@@ -1630,10 +1630,7 @@ export function seamLeaf(opts: {
     COLOR,
     createShape(rings),
   );
-  // The cut crosses the box interior at centerLon; expose it folded to a
-  // representative so the CALLER can additionally jitter it onto another replica.
-  const cutLonRep = normalizeCoordinate31004(createCoordinate(centerLon, 0)).lon;
-  return { feature, store: createVertexStore(vertices), cutLonRep, trueWidth, trueFilled: filled };
+  return { feature, store: createVertexStore(vertices), trueFilled: filled };
 }
 
 /** Filled (outer − holes) area of a multi-polygon via shoelace; seam-band reuse. */

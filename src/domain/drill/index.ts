@@ -7,29 +7,18 @@
 
 export {
   DRILL_REJECT,
-  type DrillRejectKind,
-  MIN_REGION_VERTICES,
   DRILL_CHECK_STATUS,
-  type DrillGeometry,
-  type CirclingDrillGeometry,
-  type DrillCheckResult,
   checkDrillable,
 } from './drill-geometry';
 
-export { DRILL_REJECT_MESSAGE, drillRejectMessage } from './messages';
+export { drillRejectMessage } from './messages';
 
 export {
   type DrillEditProposal,
-  type AssembleDrillInput,
-  assembleDrillProposal,
   toEditProposal,
 } from './proposal';
 
 export {
-  type DrillInput,
   DRILL_STATUS,
-  type DrillSucceeded,
-  type DrillRejected,
-  type DrillResult,
   drillRegion,
 } from './drill';

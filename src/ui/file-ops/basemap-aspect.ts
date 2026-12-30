@@ -75,7 +75,7 @@ export function basemapAspectQuestion(dims: {
   readonly heightPx: number;
 }): BasemapAspectQuestion | null {
   const decision = decideBasemapReplacement(
-    validateImageDescriptor({ widthPx: dims.widthPx, heightPx: dims.heightPx, source: '' }),
+    validateImageDescriptor({ widthPx: dims.widthPx, heightPx: dims.heightPx }),
   );
   const ratioLabel = aspectRatioLabel(dims.widthPx, dims.heightPx);
   switch (decision.outcome) {
@@ -93,9 +93,6 @@ export function basemapAspectQuestion(dims: {
       return { ...dims, ratioLabel, correctable: false, corrected: null };
   }
 }
-
-/** 画面に出す言葉（教訓 5.19）。設計書 §F の G-10 の文に合わせる。 */
-export { BASEMAP_ASPECT_STRINGS };
 
 /**
  * 補正したとき、画像が地図の中で縮んで見える向き（増分 8E の手直し）。横が足りない画像（2:1 より

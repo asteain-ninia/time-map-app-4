@@ -31,8 +31,6 @@ export interface VertexCandidateRow {
    */
   readonly featureId: FeatureId;
   readonly vertexId: VertexId;
-  /** 所有地物の表示名。取得できなければ空文字とする。 */
-  readonly featureName: string;
   /** 1 行の本文（「頂点 #412（34.10°N 12.51°E・アルラーク国と共有）」）。 */
   readonly label: string;
   /** クリック位置からの画面上の距離（px）。 */
@@ -187,9 +185,6 @@ export function describeNearVertices(
 // 1 行の書式
 // ---------------------------------------------------------------------------
 
-/** 画面に表示される文言（教訓 5.64: 検査に文字列を直書きさせない）。 */
-export { VERTEX_CANDIDATE_ROW_STRINGS };
-
 /** 共有相手を名前で並べる上限件数。これを超える場合は「ほか N 件」と表示する。 */
 const SHARED_NAMES_MAX = 2;
 
@@ -245,7 +240,6 @@ export function buildCandidateRow(
   return {
     featureId: main,
     vertexId: c.vertexId,
-    featureName: nameOf(main),
     label: VERTEX_CANDIDATE_ROW_TEXT.label(VERTEX_CANDIDATE_ROW_STRINGS.vertex(vertexNumberOf(c.vertexId)), parts.join(VERTEX_CANDIDATE_ROW_TEXT.separator)),
     distancePx: c.distancePx,
     coordinate: c.coordinate,

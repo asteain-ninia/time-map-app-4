@@ -91,7 +91,7 @@ describe('createDiagnosticLogSink (LogEntry → window IPC appendLog)', () => {
     expect((forwarded as LogEntry).message).toBe('w');
     expect((forwarded as LogEntry).recordedAtMs).toBe(7);
     // The in-memory buffer still records too (single truth source unaffected).
-    expect(logger.size).toBe(1);
+    expect(logger.getSnapshot()).toHaveLength(1);
   });
 });
 
@@ -128,7 +128,7 @@ describe('logSessionStart (FR-117 セッション開始マーカー: バージ�
   it('records ONE info entry carrying the version and the real-time stamp', () => {
     const logger = new DiagnosticLogger({ clock: () => 123 });
     const entry = logSessionStart(logger, { version: '9.9.9', contextTimeLabel: '前27年' });
-    expect(logger.size).toBe(1);
+    expect(logger.getSnapshot()).toHaveLength(1);
     expect(entry.level).toBe(LOG_LEVEL.Info);
     expect(entry.message).toBe(SESSION_START_MESSAGE);
     expect(entry.recordedAtMs).toBe(123); // 日時 = real-time clock

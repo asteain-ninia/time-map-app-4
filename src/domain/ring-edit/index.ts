@@ -7,15 +7,12 @@
 //
 // 単一の真実源 (§4): this unit COMPOSES U06 (point-in-polygon) / U07 (validation +
 // deletion reorganization) / U24 (vertex edit ops + confirm flow) — it re-invents
-// none of them. Upper layers (render / ui) import from here or the domain barrel.
+// none of them. Upper layers (render / ui) import from here.
 
 export {
   RING_ADD_MODE,
   type RingAddMode,
   isPointInSolidFill,
-  classifyFirstClick,
-  resolveRing,
-  strictlyInsideRing,
   ringEncloses,
 } from './auto-mode';
 
@@ -38,11 +35,8 @@ export {
   clearPreview,
   setGridSnap,
   UNDO_RESULT,
-  type UndoResult,
   undoVertex,
   canConfirm,
-  type RingPlacement,
-  type RingCircling,
   readRingCircling,
   circleRing,
   canFlipRingSide,
@@ -57,7 +51,6 @@ export {
   type RingCommandResult,
   validateCandidate,
   ringPlacementAt,
-  addHole,
   addEnclave,
   addRing,
   RING_DELETE_OUTCOME,
@@ -72,7 +65,6 @@ export {
 export { type DraftEdge, type RingDraftBreak, addDraftedRing, ringDraftBreak } from './live-check';
 
 export {
-  type RingConfirmInput,
   snapshotForLeaf,
   snapshotForDeletedFeature,
   confirmRingEdit,

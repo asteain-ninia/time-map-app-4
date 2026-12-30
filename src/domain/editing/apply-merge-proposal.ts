@@ -36,8 +36,6 @@ import {
 } from '../affiliation/direct-domain-records';
 import { repointParentWithin } from '../affiliation/interval-edit';
 import { sourceReturnsUnder, withReturnAnchors, type SourceReturns } from '../affiliation/return-anchors';
-import {
-} from '../affiliation/series-intervals';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { firstTimeUnder } from '../affiliation/parent-carry';

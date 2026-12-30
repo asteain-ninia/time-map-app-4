@@ -740,11 +740,11 @@ export function RingEditToolController<S>(
       {/* 案内・断り・確定の列は **オプションバーへ移した**（増分 5d / 設計書 §C.4 /
           E-2 / N-27）。地図の上に押せる部品を置かないので K-2 の事故が構造的に
           起こり得ない。ここに残すのは観測のミラーだけである。 */}
-      <span className="ring-edit-tool__guide" data-testid="ring-edit-guide" hidden>
+      <span data-testid="ring-edit-guide" hidden>
         {ring.guide}
       </span>
       {ring.message !== null && (
-        <span className="ring-edit-tool__message" data-testid="ring-edit-message" hidden>
+        <span data-testid="ring-edit-message" hidden>
           {ring.message}
         </span>
       )}

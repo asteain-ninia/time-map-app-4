@@ -37,7 +37,6 @@ import {
   KEEP_REPAIR_OPTIONS,
   FORBIDDEN_SHARED_VERTEX_DETAIL,
   NEVER_EXISTS_DETAIL,
-  UNSHARED_SEAM_DETAIL,
   REPAIR_OPTION,
   applyRepairWithReport,
   checkRepairConsistency,
@@ -289,8 +288,6 @@ const DETAIL_TEXT: Readonly<Record<string, string>> = {
   [FORBIDDEN_SHARED_VERTEX_DETAIL.PointLine]: REPAIR_DETAIL_TEXT.pointLineSharedVertex,
   [FORBIDDEN_SHARED_VERTEX_DETAIL.PointPoint]: REPAIR_DETAIL_TEXT.pointPointSharedVertex,
   'record-outside-own-series': REPAIR_DETAIL_TEXT.recordOutsideOwnSeries,
-  [UNSHARED_SEAM_DETAIL.SameCoordinate]: REPAIR_DETAIL_TEXT.sameCoordinateDifferentVertex,
-  [UNSHARED_SEAM_DETAIL.TJunction]: REPAIR_DETAIL_TEXT.tJunction,
 };
 
 /**
@@ -325,9 +322,6 @@ export function repairOptionText(
   }
   return option.label;
 }
-
-/** 件数つきの方法の文（{@link repairOptionText}）。 */
-export { REPAIR_OPTION_TEXT };
 
 /**
  * どの行も **最初の方法を選んだ状態**から始める（増分 8D / 設計書 §E.1 の V14 の手順 (b)）。
@@ -741,10 +735,8 @@ export function applyChosenRepairs(
   // (教訓 5.18: emptiness decided by the report's flag/length, not a short-circuit) —
   // 「そのまま残す」を選んだ行の分は除いて数える。
   if (lastRemaining.ok && lastRemaining.inconsistencies.length === 0) {
-    // ほかの行の修復で解消したものは、残した記録に数えない（B610）。共有頂点でつながっていない境界は、この
-    // 検査では報告されない通知のみの行であるため、照合せずに残す。
-    const stillKept = kept.filter((k) =>
-      k.kind === INCONSISTENCY.UnsharedSeam || checked.inconsistencies.some((inc) => coveredBy(k, inc)));
+    // ほかの行の修復で解消したものは、残した記録に数えない（B610）。
+    const stillKept = kept.filter((k) => checked.inconsistencies.some((inc) => coveredBy(k, inc)));
     return { outcome: REPAIR_OUTCOME.Applied, project: current, repairedRows: repaired.length, discardedRecords, kept: stillKept };
   }
   return {

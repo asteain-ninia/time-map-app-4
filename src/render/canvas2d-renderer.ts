@@ -20,6 +20,7 @@
 // 世界が複数周ぶん見えるまで縮小したフレームでは、隙間なく並べるために複数回描画する。
 // 1 回だけの場合も同じループで処理し、特別な分岐は設けない（教訓 5.18）。
 
+import { POINT_ICON } from '../domain/point-appearance';
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
 import type { Camera, Viewport, ZoomRange } from './camera';
@@ -41,6 +42,7 @@ import type {
   RenderBatch,
   WorldShapeOutline,
 } from './map-renderer';
+import { drawDoublePointMarker, tracePointMarker } from './point-marker';
 import { NameSprites } from './name-sprites';
 import {
   backingSize,
@@ -462,7 +464,11 @@ export class Canvas2DMapRenderer implements MapRenderer {
     const ctx = this.ctx;
     ctx.beginPath();
     // `radiusPx` は画面上の固定サイズ（FR-17）であり、ズーム倍率を掛けない。
-    ctx.arc(x, y, p.radiusPx, 0, Math.PI * 2);
+    if (p.icon === POINT_ICON.DoubleCircle) {
+      drawDoublePointMarker(ctx, x, y, p.radiusPx, p.fill);
+      return;
+    }
+    tracePointMarker(ctx, x, y, p.radiusPx, p.icon);
     ctx.fillStyle = p.fill;
     ctx.fill();
   }
@@ -489,11 +495,17 @@ export class Canvas2DMapRenderer implements MapRenderer {
       this.drawHandleRing(p, x, y);
       return;
     }
-    // 頂点（移動・削除）のハンドルを塗りつぶしの円で描く。
-    ctx.beginPath();
-    ctx.arc(x, y, p.radiusPx, 0, Math.PI * 2);
-    ctx.fillStyle = p.fill;
-    ctx.fill();
+    // 点情報の頂点だけ、点の印と大きさに合わせる。ほかの頂点は従来の円。
+    if (p.pointIcon === POINT_ICON.DoubleCircle) {
+      drawDoublePointMarker(ctx, x, y, p.radiusPx, p.fill);
+      ctx.beginPath();
+      tracePointMarker(ctx, x, y, p.radiusPx, p.pointIcon);
+    } else {
+      ctx.beginPath();
+      tracePointMarker(ctx, x, y, p.radiusPx, p.pointIcon);
+      ctx.fillStyle = p.fill;
+      ctx.fill();
+    }
     ctx.lineWidth = p.strokeWidthPx;
     ctx.strokeStyle = p.stroke;
     ctx.stroke();
@@ -512,7 +524,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
     if (ring === undefined) return;
     const ctx = this.ctx;
     ctx.beginPath();
-    ctx.arc(x, y, ring.radiusPx, 0, Math.PI * 2);
+    tracePointMarker(ctx, x, y, ring.radiusPx, p.pointIcon);
     ctx.lineWidth = ring.widthPx;
     ctx.strokeStyle = ring.stroke;
     ctx.stroke();
@@ -710,7 +722,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   private drawPlacedName(p: PlacedNamePrimitive, lonOffset: number): void {
-    const { x, y } = this.project(p.at ?? p.name.at, lonOffset);
+    const { x, y } = this.project(p.name.at, lonOffset);
     const { left, right, top, bottom } = p.name.extent;
     if (x + right * p.fontPx < 0 || x + left * p.fontPx > this.viewport.widthCss) return;
     if (y + bottom * p.fontPx < 0 || y + top * p.fontPx > this.viewport.heightCss) return;
@@ -792,21 +804,34 @@ function primitiveLonSpan(
   zoom: number,
 ): { min: number; max: number } | undefined {
   switch (p.kind) {
-    case 'point':
-    case 'handle':
-      return { min: p.at.lon, max: p.at.lon };
+    case 'point': {
+      const margin = screenMarginDegrees(p.radiusPx, zoom);
+      return { min: p.at.lon - margin, max: p.at.lon + margin };
+    }
+    case 'handle': {
+      const reach = Math.max(p.radiusPx + p.strokeWidthPx / 2,
+        p.ring === undefined ? 0 : p.ring.radiusPx + p.ring.widthPx / 2);
+      const margin = screenMarginDegrees(reach, zoom);
+      return { min: p.at.lon - margin, max: p.at.lon + margin };
+    }
     case 'label': {
       const { left, right } = labelExtentPx(p);
       return { min: p.at.lon + left / zoom, max: p.at.lon + right / zoom };
     }
     case 'placedName': {
       const { extent } = p.name;
-      const at = p.at ?? p.name.at;
+      const { at } = p.name;
       return { min: at.lon + (extent.left * p.fontPx) / zoom, max: at.lon + (extent.right * p.fontPx) / zoom };
     }
     case 'line':
-    case 'gridline':
-      return lonSpanOfPoints(p.points);
+    case 'gridline': {
+      const span = lonSpanOfPoints(p.points);
+      if (span === undefined) return undefined;
+      // 折れ線の miter 接続は線幅の半分より外に出うる。2 点の場合は線自体の両側の幅だけ。
+      // Canvas の既定 miterLimit=10 の上界を用いて安全側に候補を残す。
+      const margin = screenMarginDegrees(p.widthPx / 2 * (p.points.length > 2 ? 10 : 1), zoom);
+      return { min: span.min - margin, max: span.max + margin };
+    }
     case 'polygon':
       return lonSpanOfPoints(p.ring);
     case 'basemap':
@@ -814,6 +839,10 @@ function primitiveLonSpan(
     default:
       return assertNeverPrimitiveSpan(p);
   }
+}
+
+function screenMarginDegrees(pixels: number, zoom: number): number {
+  return Number.isFinite(zoom) && zoom > 0 ? pixels / zoom : 0;
 }
 
 // 経度範囲のキャッシュ（bughunt3 #low: `drawBatch` ごとの再計算を解消）。

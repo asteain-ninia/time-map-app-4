@@ -152,7 +152,7 @@ describe(`affiliation — anchor列 昇順・非重複 across committed history 
 describe(`affiliation — metamorphic identities (seed=${SEED})`, () => {
   it('op ∘ 逆op == identity: existing(parent) then none restores the leaf parentId', () => {
     fc.assert(
-      fc.property(validForestArb(), fc.nat(), fc.nat(), (initial, leafWhich, parentWhich) => {
+      fc.property(validForestArb(), fc.nat(), (initial, leafWhich) => {
         const st: AffState = {
           features: [...initial.features],
           store: store(initial),
@@ -169,7 +169,6 @@ describe(`affiliation — metamorphic identities (seed=${SEED})`, () => {
         // choose the leaf's CURRENT parent as the round-trip target so periods match.
         const originalParent = leaf.parentId;
         if (originalParent === undefined) return;
-        void parentWhich;
 
         // op: move to a DIFFERENT existing parent (another agg with compatible period).
         const otherAgg = aggs.find(

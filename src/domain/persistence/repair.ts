@@ -105,11 +105,6 @@ export const REPAIR_OPTION = {
    * ほかに除外を選べる。
    */
   KeepDirectDomainWithoutParent: 'keep-direct-domain-without-parent',
-  /**
-   * 共有頂点でつながっていない境界（座標が同じで id が違う頂点・T 字の継ぎ目）→ **そのまま残して読み込む
-   * **（記録を何も変えない）。直し方について所有者の答えが無いため、知らせるだけの選択肢 1 つにしてある。
-   */
-  KeepUnsharedSeam: 'keep-unshared-seam',
   /** リング階層不整合（穴の親不在・包含/交差違反など）→ 当該地物を除外する。 */
   DropRingHierarchyFeature: 'drop-ring-hierarchy-feature',
   /** 末端排他違反 / 錨間オーバーラップ → 当該地物の一方を除外する。 */
@@ -143,8 +138,6 @@ export interface RepairOption {
   readonly id: RepairOptionId;
   /** 日本語 label shown to the user (FR-115). */
   readonly label: string;
-  /** The inconsistency kind this option resolves. */
-  readonly appliesTo: Inconsistency['kind'];
 }
 
 const LABELS: Readonly<Record<RepairOptionId, string>> = {
@@ -159,7 +152,6 @@ const LABELS: Readonly<Record<RepairOptionId, string>> = {
   [REPAIR_OPTION.KeepOverlap]: PERSISTENCE_MESSAGES.repairKeepOverlap,
   [REPAIR_OPTION.KeepEmptyAggregate]: PERSISTENCE_MESSAGES.repairKeepEmptyAggregate,
   [REPAIR_OPTION.KeepDirectDomainWithoutParent]: PERSISTENCE_MESSAGES.repairKeepDirectDomainWithoutParent,
-  [REPAIR_OPTION.KeepUnsharedSeam]: PERSISTENCE_MESSAGES.repairKeepUnsharedSeam,
   [REPAIR_OPTION.DropRingHierarchyFeature]:
     PERSISTENCE_MESSAGES.repairDropRingHierarchyFeature,
   [REPAIR_OPTION.DropOverlappingFeature]: PERSISTENCE_MESSAGES.repairDropOverlappingFeature,
@@ -185,7 +177,6 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
   const opt = (id: RepairOptionId): RepairOption => ({
     id,
     label: LABELS[id],
-    appliesTo: inc.kind,
   });
   switch (inc.kind) {
     case INCONSISTENCY.MissingVertexReference:
@@ -264,8 +255,7 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
     case INCONSISTENCY.LineZeroLengthEdge:
       return []; // B420: 知らせるだけで、修復の行に含めない。
     case INCONSISTENCY.UnsharedSeam:
-      // 知らせるだけ（選択肢が無いとファイルを開けない。アプリ自身の確定も T 字を残しうる。docs/現状.md の B198 の残り）。
-      return [opt(REPAIR_OPTION.KeepUnsharedSeam)];
+      return []; // 知らせるだけで、修復の行に含めない（アプリ自身の確定も T 字を残しうる。docs/現状.md の B198 の残り）。
   }
 }
 
@@ -730,7 +720,6 @@ export const KEEP_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOp
   REPAIR_OPTION.KeepOverlap,
   REPAIR_OPTION.KeepEmptyAggregate,
   REPAIR_OPTION.KeepDirectDomainWithoutParent,
-  REPAIR_OPTION.KeepUnsharedSeam,
 ]);
 
 /**
@@ -967,7 +956,6 @@ export function applyRepair(
     case REPAIR_OPTION.KeepOverlap:
     case REPAIR_OPTION.KeepEmptyAggregate:
     case REPAIR_OPTION.KeepDirectDomainWithoutParent:
-    case REPAIR_OPTION.KeepUnsharedSeam:
       return project; // 記録を変えない（読み込みの流れが、この行を残したまま開く）。
     case REPAIR_OPTION.DetachToTopLevel:
       return detachToTopLevel(project, inc.featureIds);

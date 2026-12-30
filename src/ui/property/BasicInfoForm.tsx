@@ -19,13 +19,13 @@
 //
 // 「打ちかけの下書きをいつ捨てるか」（教訓 5.2 / 5.12 / N-04）もパネル側の責任になった。
 
-import { useId, useMemo } from 'react';
+import { useId } from 'react';
 
 import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
-import type { Feature } from '../../domain/feature';
+import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { OUTLINE_KIND, type OutlineState } from '../../domain/world-ring/circling-shape';
 
-import { usesAreaStyle, type PaletteThemeId } from '../../domain/coloring';
+import { usesAreaStyle } from '../../domain/coloring';
 
 import { useImeComposition } from '../ime-composition';
 import type { PropertyEditValues } from './contracts';
@@ -46,12 +46,6 @@ export interface BasicInfoFormProps {
   readonly values: PropertyEditValues;
   /** 下書きの一部を書き換える（親へ返す）。 */
   readonly onChange: (next: Partial<PropertyEditValues>) => void;
-  /**
-   * Available palette themes for the U33「スタイル」section dropdown (FR-109).
-   * Defaults to the current feature's theme alone when a host has not wired the
-   * settings-provided list, so the section still mounts and round-trips.
-   */
-  readonly paletteThemes?: readonly PaletteThemeId[];
   /**
    * FR-20: the DERIVED area (km²) of a 面 (leaf) feature's resolved shape at the
    * edit time. A read-only display value the PARENT computes via the geodesy unit's
@@ -156,11 +150,12 @@ export interface BasicInfoFormProps {
 function styleValuesFromDraft(draft: PropertyEditValues): StyleValues {
   return {
     autoColorEnabled: draft.autoColorEnabled,
-    paletteTheme: draft.paletteTheme,
     fillColor: draft.fillColor,
     fillOpacity: draft.fillOpacity,
     selectedColor: draft.selectedColor,
     selectedOpacity: draft.selectedOpacity,
+    ...(draft.pointIcon === undefined ? {} : { pointIcon: draft.pointIcon }),
+    ...(draft.pointSize === undefined ? {} : { pointSize: draft.pointSize }),
   };
 }
 
@@ -251,13 +246,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
     ? PROPERTY_STRINGS.parentDisabledReason
     : PROPERTY_STRINGS.viewOnlyNotice;
 
-  // Default the palette dropdown to the feature's current theme alone so the
-  // section mounts even when the host has not wired the settings-provided list.
-  const paletteThemes = useMemo(
-    () => props.paletteThemes ?? [feature.color.paletteTheme],
-    [props.paletteThemes, feature.color.paletteTheme],
-  );
-  // 点情報・線情報では、変えても地図に反映されない欄（境界色・自動配色・パレット）を出さない（B586）。
+  // 点情報・線情報では、変えても地図に反映されない欄（境界色・自動配色）を出さない（B586）。
   const areaStyle = usesAreaStyle(feature.kind);
   return (
     <section className="basic-info" data-testid="basic-info" data-text-history-key={props.textHistoryKey}>
@@ -473,16 +462,16 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
       <OriginRow lines={props.originLines ?? []} />
 
       {/*
-        U33「スタイル」section (FR-102): owns 自動配色許可・使用パレット・通常表示色・
+        U33「スタイル」section (FR-102): owns 自動配色許可・通常表示色・
         選択表示色 as the single permission-gated section (教訓 5.13). It binds to the
-        SAME draft as the rest of the form, so a style change (incl. palette) lands
+        SAME draft as the rest of the form, so a style change lands
         on the single anchor edit + undo unit (U33 AC1 / FR-59). The sole basic-color
         attribute it does NOT own — 境界色 (FR-97) — stays in the 色情報 fieldset below.
       */}
       <StyleSection
         values={styleValuesFromDraft(draft)}
         areaStyle={areaStyle}
-        paletteThemes={paletteThemes}
+        pointStyle={feature.kind === FEATURE_KIND.Point}
         sectionEnabled={editable}
         onChange={(raw) => {
           // 増分 8E（G-15 / FR-100）: 自動配色を OFF にした瞬間は、いま塗られている色を手動色として
@@ -498,11 +487,12 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           if (!next.autoColorEnabled) props.onAutoColorWentManual?.();
           onChange({
             autoColorEnabled: next.autoColorEnabled,
-            paletteTheme: next.paletteTheme,
             fillColor: next.fillColor,
             fillOpacity: next.fillOpacity,
             selectedColor: next.selectedColor,
             selectedOpacity: next.selectedOpacity,
+            ...(feature.kind !== FEATURE_KIND.Point || next.pointIcon === undefined ? {} : { pointIcon: next.pointIcon }),
+            ...(feature.kind !== FEATURE_KIND.Point || next.pointSize === undefined ? {} : { pointSize: next.pointSize }),
           });
         }}
       />

@@ -118,7 +118,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     };
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
-      // 日本語変換を取り消す Escape は、閉じるではない（欄の onKeyDown と同じ 1 本）。
+      // 日本語変換を取り消す Escape は、閉じるではない（欄の onKeyDown と同じ判定）。
       if (ime.isComposingNative(e)) return;
       e.stopPropagation();
       e.preventDefault();
@@ -201,7 +201,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     [registry, mode, openNonce],
   );
 
-  const result = useMemo(
+  const candidates = useMemo(
     () =>
       jumpCandidates({
         query,
@@ -220,7 +220,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   const activeCandidateRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     activeCandidateRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [open, result, active]);
+  }, [open, candidates, active]);
 
   const run = useCallback(
     (candidate: JumpCandidate | undefined): void => {
@@ -267,8 +267,6 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
 
   if (!open) return null;
 
-  const candidates = result.candidates;
-
   return (
     <div
       className="jump-palette"
@@ -297,11 +295,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
         onKeyDown={(e) => {
           // 日本語変換を確定する Enter・取り消す Escape は、跳ぶ・閉じるではない（素性欄と同じ 1 本）。
           if (ime.isComposing(e)) return;
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-          } else if (e.key === 'ArrowDown') {
+          if (e.key === 'ArrowDown') {
             e.preventDefault();
             setActive((v) => Math.min(v + 1, Math.max(candidates.length - 1, 0)));
           } else if (e.key === 'ArrowUp') {

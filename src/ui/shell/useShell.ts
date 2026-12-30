@@ -22,13 +22,11 @@ import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { SessionStore } from '../state/store';
-import { EDIT_MODE, type EditMode, type ToolId } from '../state/session';
+import { EDIT_MODE, type ToolId } from '../state/session';
 import { canEdit } from './permissions';
 import { isSelectTool } from './tools';
 
 export interface ShellBinding {
-  /** 導出された内部モード（`view` / `add` / `edit`）。観測と権限判定はここを読む。 */
-  readonly mode: EditMode;
   readonly activeTool: ToolId | null;
   /** 鍵が閉じているか（＝読むだけ）。`mode === View` と同値。 */
   readonly locked: boolean;
@@ -103,7 +101,6 @@ export function useShell<S>(store: StoreApi<SessionStore<S>>): ShellBinding {
   );
 
   return {
-    mode,
     activeTool,
     locked: mode === EDIT_MODE.View,
     editable: canEdit(mode),

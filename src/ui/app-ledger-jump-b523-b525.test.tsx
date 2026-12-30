@@ -150,10 +150,9 @@ describe('B525: コマンドの検索結果の並び', () => {
     });
     for (const [query, all] of [['>', commands], ['>対象', commands.filter((c) => c.label.startsWith('対象'))]] as const) {
       const result = search(query);
-      expect(result.truncated).toBe(0);
-      expect(result.candidates).toEqual(all.map((c) => ({ kind: 'command', commandId: c.id, label: c.label })));
+      expect(result).toEqual(all.map((c) => ({ kind: 'command', commandId: c.id, label: c.label })));
     }
-    expect(search('>無い')).toEqual({ candidates: [], truncated: 0 });
+    expect(search('>無い')).toEqual([]);
   });
 });
 

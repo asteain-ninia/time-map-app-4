@@ -1,39 +1,11 @@
-// U20 pure-logic tests: map-size store + trailing throttle (FR-114 / NFR 5.1,
-// 受け入れ基準 4 / 10).
+// U20 pure-logic tests: trailing throttle (NFR 5.1, 受け入れ基準 4 / 10).
 
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  MapSizeStore,
   throttleTrailing,
-  type MapSize,
   type ThrottleClock,
 } from './map-resize';
-
-describe('MapSizeStore (size notification path)', () => {
-  it('delivers the current size immediately on subscribe (no stale holder)', () => {
-    const store = new MapSizeStore({ width: 10, height: 20 });
-    const seen: MapSize[] = [];
-    store.subscribe((s) => seen.push(s));
-    expect(seen).toEqual([{ width: 10, height: 20 }]);
-  });
-
-  it('notifies subscribers on a real change only', () => {
-    const store = new MapSizeStore({ width: 0, height: 0 });
-    const seen: MapSize[] = [];
-    const unsub = store.subscribe((s) => seen.push(s));
-    store.set({ width: 100, height: 100 });
-    store.set({ width: 100, height: 100 }); // no change -> no notify
-    store.set({ width: 100, height: 200 });
-    unsub();
-    store.set({ width: 999, height: 999 }); // after unsub -> no notify
-    expect(seen).toEqual([
-      { width: 0, height: 0 },
-      { width: 100, height: 100 },
-      { width: 100, height: 200 },
-    ]);
-  });
-});
 
 /** A controllable fake clock for deterministic throttle tests. */
 function fakeClock() {

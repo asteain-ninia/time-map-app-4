@@ -3,15 +3,13 @@
 // Wraps `dragReducer` (drag.ts, 教訓 5.8) and the DOM pointer events. The hook
 // owns only the press handler; move/release are attached to `window` while a
 // drag is active and DETACHED on release, so a press always has a matching
-// release cleanup (教訓 5.8: 押下で設定した状態は解放で必ず解除). Movement vs.
-// click is reported so callers can keep click semantics on the click-only path.
+// release cleanup (教訓 5.8: 押下で設定した状態は解放で必ず解除).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   dragReducer,
   IDLE_DRAG,
-  wasClick,
   type DragState,
   type Point,
 } from './drag';
@@ -19,8 +17,6 @@ import {
 export interface UseDragResult {
   /** Current panel position (controlled by the drag). */
   readonly position: Point;
-  /** True while a drag is in progress. */
-  readonly dragging: boolean;
   /** 利用者が一度でも引いたか。押しただけ（閾値未満の動き）は引いたうちに数えない（`DragState.moved`）。 */
   readonly everMoved: boolean;
   /** Attach to the drag handle's onPointerDown. */
@@ -28,13 +24,11 @@ export interface UseDragResult {
 }
 
 /**
- * Drives a draggable panel. `initial` is the starting position; `onClick` (if
- * given) fires when a press-release completed without movement (the click-only
- * path, 教訓 5.8). Returns the live position and the press handler.
+ * Drives a draggable panel. `initial` is the starting position. Returns the live
+ * position and the press handler.
  */
 export function useDrag(
   initial: Point,
-  onClick?: () => void,
   /**
    * 位置をウィンドウの中などに収める関数（4 回目の 1-9）。ドラッグ中も、離したあとも、ウィンドウの
    * 大きさが変わったときも、この関数を通した位置を使う（掴んだまま戻すと元の動きに付いてくる）。
@@ -43,10 +37,6 @@ export function useDrag(
   clamp?: (position: Point, everMoved: boolean) => Point,
 ): UseDragResult {
   const [state, setState] = useState<DragState>(IDLE_DRAG);
-  // Keep the latest dragging state in a ref so the window release handler reads
-  // a fresh value without re-subscribing every render.
-  const stateRef = useRef<DragState>(IDLE_DRAG);
-  stateRef.current = state;
   const positionRef = useRef<Point>(initial);
   const everMovedRef = useRef(false);
   if (state.status === 'dragging') {
@@ -85,8 +75,6 @@ export function useDrag(
       setState((s) => dragReducer(s, { type: 'move', pointer: { x: e.clientX, y: e.clientY } }));
     };
     const onUp = (): void => {
-      // Distinguish the click-only path BEFORE clearing (教訓 5.8).
-      if (wasClick(stateRef.current) && onClick !== undefined) onClick();
       setState((s) => dragReducer(s, { type: 'release' }));
     };
 
@@ -97,11 +85,10 @@ export function useDrag(
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
-  }, [state.status, onClick]);
+  }, [state.status]);
 
   return {
     position: positionRef.current,
-    dragging: state.status === 'dragging',
     everMoved: everMovedRef.current,
     onPointerDown,
   };

@@ -2,7 +2,7 @@
 // 機械を駆動する {@link EditSessionPort} の具体実装である（受け入れ基準9、教訓 5.7）。
 //
 // レビュー（教訓 5.7「ロジックがあっても UI から呼ばれず機能しない状態を作らない」）により、
-// U24 の確定処理（`confirmRelease` から U13 へ）はドメイン層からの再エクスポートだけでなく UI から
+// U24 の確定処理（`confirmRelease` から U13 へ）はドメインの検査からだけでなく UI から
 // 到達できる必要がある。このアダプターがその接続を担う。
 // {@link PointerDispatcher} が begin / update / release / cancel を呼び出し、
 // このアダプターがそれぞれを対応する U24 の呼び出しへ変換する。
@@ -70,7 +70,7 @@ import {
 } from '../../domain/selection';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS, type EditProposal, type ProcessResult } from '../../domain/consistency';
-import type { TimePoint } from '../../domain/time';
+import type { TimePoint } from '../../domain/time/time-point';
 import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import type { ScreenPoint } from '../../render';
 import type { EditSessionPort } from './ports';

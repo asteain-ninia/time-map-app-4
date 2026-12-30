@@ -12,7 +12,7 @@
 // 3. 宣言された寸法の軽量ヘッダー解析（PNG の IHDR / JPEG の SOF。フルデコードは行わない）。
 // 4. 寸法の上限検査。軸ごとの上限はドメイン自身の境界検証関数（`validateImageDescriptor`、
 //    MAX/MIN_IMAGE_DIMENSION_PX。単一真実源）で検査する。
-//    これに加えて総ピクセル数の上限（{@link MAX_BASE_MAP_IMAGE_PIXELS}）を設けることで、
+//    これに加えて総ピクセル数の上限（`MAX_BASE_MAP_IMAGE_PIXELS`）を設けることで、
 //    軸ごとの上限は満たしていても面積が巨大な画像（例: 32768×8192）を拒否する。
 //
 // 検査で拒否された画像は利用者向けのエラー扱いにはしない。
@@ -21,23 +21,6 @@
 // フレームワーク非依存の純粋なバイト解析であり、DOM を使わずに node 上で単体テストできる。
 
 import { validateImageDescriptor, MAX_BASE_MAP_IMAGE_BYTES, fitsBaseMapPixelLimit } from '../../domain/basemap/index';
-
-/**
- * 許容されるベースマップ画像ファイルサイズの上限（バイト数、64 MB）。この検査とメインプロセス側の
- * 読み込み前上限（ipc-handlers.handleOpenImage）が同じ上限を共有できるよう、ドメイン層から再
- * エクスポートしている（単一の情報源、教訓 5.29）。シェル層がレンダラーや UI 層に依存せずに
- * 参照できるよう、値はドメイン層に置いている。
- */
-export { MAX_BASE_MAP_IMAGE_BYTES };
-
-/**
- * 許容されるデコード後の総ピクセル数（幅 × 高さ）の上限。受け入れる最大の全世界 2:1 正距円筒図法
- * マップである 16384×8192 は RGBA で約 512 MB になり、これがレンダラーが無理なく保持できる
- * 上限である。ドメイン層の軸ごとの上限 MAX_IMAGE_DIMENSION_PX（32768）だけでは 32768×16384（RGBA
- * で約 2 GB）を通してしまうため、総ピクセル数の上限によって、軸ごとの上限では防げないデコード爆弾を
- * 防ぐ。
- */
-export { MAX_BASE_MAP_IMAGE_PIXELS } from '../../domain/basemap/index';
 
 /** 検査がバイト列を拒否した理由（テスト可能な判定結果。UI 上には表示しない）。 */
 export const BASE_MAP_IMAGE_REJECTION = {
@@ -172,7 +155,6 @@ function checkedDimensions(
   const validated = validateImageDescriptor({
     widthPx: dims.widthPx,
     heightPx: dims.heightPx,
-    source: '',
   });
   if (!validated.ok) {
     return { ok: false, reason: BASE_MAP_IMAGE_REJECTION.BadDimensions };

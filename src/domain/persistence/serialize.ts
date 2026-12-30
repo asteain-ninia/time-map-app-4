@@ -69,6 +69,7 @@ import {
 import type { TimePoint, TimeValue } from '../time/time-point';
 import type { SnapMark } from '../snap-mark';
 import type { FeatureOrigin } from '../feature-origin';
+import { pointAppearanceEqual, pointAppearanceFields } from '../point-appearance';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import {
   SCHEMA_VERSION,
@@ -206,13 +207,12 @@ function serializeColor(c: ColorInfo): PersistedColorInfo {
     autoColorEnabled: c.autoColorEnabled,
     fillColor: c.fillColor,
     // Always written: the domain fields are always present (createColorInfo
-    // defaults them), so persistence carries 透過度（アルファ）+ 使用パレット as
+    // defaults them), so persistence carries 透過度（アルファ） as
     // part of the anchor style state (FR-100 / U33 spec 行23-26 / AC1).
     fillOpacity: c.fillOpacity,
     selectedColor: c.selectedColor,
     selectedOpacity: c.selectedOpacity,
     borderColor: c.borderColor,
-    paletteTheme: c.paletteTheme,
   };
 }
 
@@ -282,7 +282,7 @@ function serializeAreaCommon(feature: AreaFeature): ReturnType<typeof serializeC
 function serializeFeature(feature: Feature): PersistedFeature {
   switch (feature.kind) {
     case 'point':
-      return { kind: 'point', ...serializeCommon(feature), vertexId: idToString(feature.vertexId) };
+      return { kind: 'point', ...serializeCommon(feature), vertexId: idToString(feature.vertexId), ...pointAppearanceFields(feature) };
     case 'line':
       return { kind: 'line', ...serializeCommon(feature), vertexIds: feature.vertexIds.map(idToString) };
     case 'leaf':
@@ -437,14 +437,11 @@ function deserializeAttributes(a: PersistedBasicAttributes): BasicAttributes {
 }
 
 function deserializeColor(c: PersistedColorInfo): ColorInfo {
-  // paletteTheme だけは無いことがある（実データの生成器が書かない。schema.ts）。
-  // `undefined` を渡せば createColorInfo が既定のテーマにする（FR-109、教訓 5.30）。
   return createColorInfo(
     c.autoColorEnabled,
     c.fillColor,
     c.selectedColor,
     c.borderColor,
-    c.paletteTheme,
     c.fillOpacity,
     c.selectedOpacity,
   );
@@ -506,7 +503,11 @@ function deserializeFeature(feature: PersistedFeature): Feature {
   const color = deserializeColor(feature.color);
   switch (feature.kind) {
     case 'point':
-      return createPointFeature(id, attributes, color, asVertexId(feature.vertexId), deserializeOptional(feature));
+      return createPointFeature(id, attributes, color, asVertexId(feature.vertexId), {
+        ...deserializeOptional(feature),
+        ...(feature.pointIcon === undefined ? {} : { pointIcon: feature.pointIcon }),
+        ...(feature.pointSize === undefined ? {} : { pointSize: feature.pointSize }),
+      });
     case 'line':
       return createLineFeature(id, attributes, color, feature.vertexIds.map(asVertexId), deserializeOptional(feature));
     case 'leaf':
@@ -672,7 +673,7 @@ export function featuresEqual(a: Feature, b: Feature): boolean {
   if (a.topLevelByUser !== b.topLevelByUser) return false;
   switch (a.kind) {
     case 'point':
-      return a.vertexId === (b as typeof a).vertexId;
+      return b.kind === 'point' && a.vertexId === b.vertexId && pointAppearanceEqual(a, b);
     case 'line':
       return sameStringList(a.vertexIds, (b as typeof a).vertexIds);
     case 'leaf':
@@ -756,7 +757,6 @@ function uiSettingsEqual(a: UiSettings, b: UiSettings): boolean {
     pa.baseMapId !== pb.baseMapId ||
     pa.areaLabelOccupancyThreshold !== pb.areaLabelOccupancyThreshold ||
     pa.newAreaAutoColorDefault !== pb.newAreaAutoColorDefault ||
-    pa.defaultPaletteTheme !== pb.defaultPaletteTheme ||
     pa.zoomMin !== pb.zoomMin ||
     pa.zoomMax !== pb.zoomMax
   ) {

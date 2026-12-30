@@ -1281,6 +1281,49 @@ describe('liveHitTestAt — aggregation-omitted ACTIVE leaf vertex handles (acti
     }
   });
 
+  it('B1290: 候補一覧にも省略されたアクティブ地物の頂点を含める', () => {
+    const { root, childAId, childBId } = aggregateHierarchy();
+    const corner = { lon: 4, lat: 4 };
+    const input = { root, time, displayControl: aggregatedControl, toScreen,
+      point: toScreen(corner), activeFeature: childAId };
+    expect(verticesNearPoint(input, corner)).toEqual([
+      {featureId: childAId, vertexId: asVertexId('vca-2'), distancePx: 0},
+    ]);
+    expect(verticesNearPoint({...input, activeFeature: childBId}, corner)).toEqual([]);
+    expect(verticesNearPoint({...input, handlesDrawn: false}, corner)).toEqual([]);
+    const hidden = setIndividualHidden(DEFAULT_FILTER_STATE, childAId, true);
+    expect(verticesNearPoint({...input, filter: hidden}, corner)).toEqual([]);
+    const ordinary = verticesNearPoint({...input, displayControl: {...aggregatedControl, globalDepth: 1}}, corner);
+    expect(ordinary.filter(v => v.vertexId === asVertexId('vca-2'))).toHaveLength(1);
+  });
+
+  it('B1290: 独立した点と同じ画面位置にある選択面の角を区別する', () => {
+    const {root: hierarchy,childAId} = aggregateHierarchy();
+    const marker = pointFeature('independent', 'vp', 4, 4);
+    const root = commit(hierarchy, marker, 1000);
+    const at = {lon: 4, lat: 4};
+    const input = {root,time,point:toScreen(at),toScreen,activeFeature:childAId,displayControl:aggregatedControl};
+    for (const indexed of [false,true]) {
+      setHitIndexEnabledForTest(indexed);
+      try {
+        expect(new Set(verticesNearPoint(input,at).map(v=>v.vertexId)))
+          .toEqual(new Set([asVertexId('vca-2'),asVertexId('vp')]));
+        expect(verticesNearPoint({...input,vertexOwnerKind:'point'},at).map(v=>v.vertexId)).toEqual([asVertexId('vp')]);
+        expect(verticesNearPoint({...input,excludeVertexIds:new Set([asVertexId('vp')])},at).map(v=>v.vertexId))
+          .toEqual([asVertexId('vca-2')]);
+      } finally { setHitIndexEnabledForTest(true); }
+    }
+  });
+
+  it('B1290: 省略された選択面の二角が同じ範囲に入れば、両方を候補に出す', () => {
+    const {root,childAId} = aggregateHierarchy();
+    const midpoint = {lon: 2, lat: 0};
+    const scale = (p: {lon:number;lat:number}) => ({x:p.lon*3,y:-p.lat*3});
+    const input = { root,time,displayControl:aggregatedControl,activeFeature:childAId,
+      point:scale(midpoint),toScreen:scale };
+    expect(verticesNearPoint(input,midpoint).map(v=>v.vertexId)).toEqual([asVertexId('vca-0'),asVertexId('vca-1')]);
+  });
+
   it('does NOT grab a NON-active omitted leaf vertex (falls to the aggregate body — no over-grab)', () => {
     const { root, aggId, childAId } = aggregateHierarchy();
     // Child A is active, but we click just INSIDE child B's (6,0) corner (within the grab
@@ -2189,3 +2232,33 @@ function afterEachClearCaches(): void {
     clearCommittedFeaturesCache();
   });
 }
+
+describe('B1291: 周回した点・線が画面の端に見えるときも掴める', () => {
+  it.each([-1,0,1])('%i 周目の左右両端', turn => {
+    const viewport={widthCss:480,heightCss:360,devicePixelRatio:1},camera={centerLon:360*turn,centerLat:0,zoom:4};
+    const screen=(p:{lon:number;lat:number})=>worldToScreen(p,camera,viewport);
+    for(const side of [-1,1]){
+      const at = (outside:number) => side*(viewport.widthCss/2+outside)/camera.zoom;
+      const point = pointFeature('pt','vpt',at(4),0);
+      const line = lineFeature('line','vl',[[at(.5),-10],[at(.5),10]]);
+      const edge = side<0?0:viewport.widthCss;
+      const pos = {x:edge-side*.25,y:180},world=screenToWorld(pos,camera,viewport);
+      const pRoot=commit(emptyProject(),point,1000), lRoot=commit(emptyProject(),line,1000);
+      const common={time:timePointYear(1000),point:pos,toScreen:screen,wrap:{camera,viewport}};
+      for (const indexed of [false,true]) {
+        setHitIndexEnabledForTest(indexed);
+        try {
+          const pInput={...common,root:pRoot};
+          const lInput={...common,root:lRoot,handlesDrawn:false};
+          expect(liveHitTestAt(pInput,world)).toMatchObject({kind:HIT_KIND.Vertex,featureId:point.feature.id});
+          expect(verticesNearPoint(pInput,world).map(v=>v.vertexId)).toEqual([point.vertices[0]!.id]);
+          expect(liveHitTestAt({...pInput,handlesDrawn:false},world)).toMatchObject({kind:HIT_KIND.FeatureBody,featureId:point.feature.id});
+          expect(liveHitTestAt(lInput,world)).toMatchObject({kind:HIT_KIND.FeatureBody,featureId:line.feature.id});
+          const far={x:edge-side*9,y:180},farWorld=screenToWorld(far,camera,viewport);
+          expect(liveHitTestAt({...pInput,point:far},farWorld).kind).toBe(HIT_KIND.Empty);
+          expect(liveHitTestAt({...lInput,point:far},farWorld).kind).toBe(HIT_KIND.Empty);
+        } finally { setHitIndexEnabledForTest(true); }
+      }
+    }
+  });
+});

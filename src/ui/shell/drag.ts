@@ -83,16 +83,6 @@ export function dragReducer(
   }
 }
 
-/**
- * Whether a completed press-release was a click (no movement) rather than a
- * drag. Computed from the LAST dragging state captured before release, so a
- * caller can distinguish "clicked the panel" from "dragged the panel" — both
- * paths end idle, but only one is a click (教訓 5.8: 全パスを区別して扱う).
- */
-export function wasClick(lastDragging: DragState): boolean {
-  return lastDragging.status === 'dragging' && !lastDragging.moved;
-}
-
 /** パネルを窓の中央に置く位置。大きさの分からない（0 以下の）向きは 0。 */
 export function centeredPanelPosition(
   panel: { readonly width: number; readonly height: number },

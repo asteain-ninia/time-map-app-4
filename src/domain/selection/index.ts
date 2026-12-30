@@ -16,16 +16,11 @@ export {
   EMPTY_HIT,
   type VertexOwnerLookup,
   ownerLookupFromMap,
-  type VertexMoveDelta,
-  deltaBetween,
-  isZeroDelta,
 } from './contracts';
 
 // 選択状態の値と生成関数。
 export {
   type ActiveFeature,
-  POINTER_PHASE,
-  type Transient,
   IDLE_TRANSIENT,
   type SelectionState,
   EMPTY_SELECTION,
@@ -37,19 +32,13 @@ export {
   companionVertexIdsFor,
   withActiveFeature,
   selectActiveFeature,
-  withTransient,
-  discardTransient,
-  isInteracting,
 } from './state';
 
 // 純粋リデューサーとイベント。
 export {
   SELECTION_EVENT,
-  type SelectionEvent,
   type RectangleHit,
   type RectangleResolver,
-  EMPTY_RECTANGLE_RESOLVER,
-  type ReduceOptions,
   reduceSelection,
 } from './reducer';
 
@@ -64,8 +53,6 @@ export {
 // 視覚的フィードバックの分類（FR-82、教訓 5.29）。
 export {
   FEATURE_HIGHLIGHT,
-  type FeatureHighlight,
-  type FeatureHighlightInput,
   classifyFeatureHighlights,
 } from './visual';
 

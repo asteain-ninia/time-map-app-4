@@ -41,7 +41,8 @@ import { isHeadlessRun, shouldWatchParentProcess, windowRevealAction, type Headl
 import { isProcessAlive, startParentWatch } from './parent-watch';
 import { installProcessErrorLog, installUncaughtExceptionNotice, rendererGoneRecord } from './process-error-log';
 import { isAllowedNavigation, isTrustedDevServerUrl } from './renderer-entry';
-import { CLOSE_DECISION, CLOSE_GUARD_LOG, createCloseGuardHub } from './close-guard';
+import { CLOSE_DECISION, createCloseGuardHub } from './close-guard';
+import { CLOSE_GUARD_LOG } from './close-guard-log';
 import {
   registerIpcHandlers,
   restoreAutoSaveConfig,

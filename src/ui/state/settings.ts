@@ -47,14 +47,11 @@ export type SettingsScope = (typeof SETTINGS_SCOPE)[keyof typeof SETTINGS_SCOPE]
 /** A named color (hex string). Validation/sanitization is a persistence-unit concern. */
 export type ColorHex = string;
 
-/** A palette theme identifier (FR-100 default palette theme). */
-export type PaletteThemeId = string;
-
 /**
  * Project-specific settings (FR-109): project name/description, equator length,
  * flattening, timeline min/max year, grid spacing/color/opacity, base-map
  * reference, area-label screen-occupancy threshold, new-area auto-color default,
- * default palette theme, custom palette. All belong to the project document.
+ * custom palette. All belong to the project document.
  */
 export interface ProjectSettings {
   readonly projectName: string;
@@ -85,7 +82,6 @@ export interface ProjectSettings {
   readonly areaLabelOccupancyThreshold: number;
   /** Default for "auto-color enabled" on newly created areas (FR-100). */
   readonly newAreaAutoColorDefault: boolean;
-  readonly defaultPaletteTheme: PaletteThemeId;
   /** Custom palette colors (FR-109). */
   readonly customPalette: readonly ColorHex[];
   /**
@@ -154,9 +150,9 @@ export type ProjectSettingKey = keyof ProjectSettings;
 export type AppSettingKey = keyof AppSettings;
 export type SettingKey = ProjectSettingKey | AppSettingKey;
 
-/** Whether a project key is one of the two palette fields (undoable-command routed). */
+/** Whether the project key supplies custom base colors (undoable-command routed). */
 export function isPaletteSettingKey(key: ProjectSettingKey): boolean {
-  return key === 'defaultPaletteTheme' || key === 'customPalette';
+  return key === 'customPalette';
 }
 
 /**
@@ -177,7 +173,6 @@ export const PROJECT_SETTING_KEYS = [
   'baseMapId',
   'areaLabelOccupancyThreshold',
   'newAreaAutoColorDefault',
-  'defaultPaletteTheme',
   'customPalette',
   'zoomMin',
   'zoomMax',
@@ -277,7 +272,6 @@ export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
   baseMapId: '',
   areaLabelOccupancyThreshold: 0.02,
   newAreaAutoColorDefault: true,
-  defaultPaletteTheme: 'default',
   customPalette: [],
   // FR-10 既定のズーム制限: 最小 1 倍〜最大 50 倍 (単一の真実源)。
   zoomMin: DEFAULT_ZOOM_MIN,

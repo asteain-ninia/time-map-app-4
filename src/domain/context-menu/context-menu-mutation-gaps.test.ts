@@ -41,7 +41,6 @@ function input(over: Partial<ComposeInput>): ComposeInput {
     activeFeature: null,
     vertexIds: new Set<VertexId>(),
     vertexContext: analyzeVertexContext(new Set(), ownerLookupFromMap(new Map())),
-    hitVertexId: null,
     position: POS,
     toolKind: MENU_TOOL_KIND.Select,
     canEdit: true,

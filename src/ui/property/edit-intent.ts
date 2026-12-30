@@ -22,16 +22,19 @@ import {
   createColorInfo,
 } from '../../domain/attributes';
 import {
+  FEATURE_KIND,
   normalizeKindLabel,
   normalizeReferenceName,
   withAttributes,
   withColor,
   withDetailDocument,
   withKindLabel,
+  withPointAppearance,
   withReferenceName,
   type Feature,
 } from '../../domain/feature';
 import { carriedAttributesOf } from '../../domain/editing/carry-forward';
+import { pointIconOf, pointSizeOf } from '../../domain/point-appearance';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import type { PropertyEditIntent, PropertyEditValues } from './contracts';
@@ -56,7 +59,8 @@ export function propertyValuesEqual(a: PropertyEditValues, b: PropertyEditValues
     a.selectedColor === b.selectedColor &&
     a.selectedOpacity === b.selectedOpacity &&
     a.borderColor === b.borderColor &&
-    a.paletteTheme === b.paletteTheme
+    a.pointIcon === b.pointIcon &&
+    a.pointSize === b.pointSize
   );
 }
 
@@ -102,7 +106,8 @@ export function rebasePropertyValues(
     selectedColor: pick('selectedColor'),
     selectedOpacity: pick('selectedOpacity'),
     borderColor: pick('borderColor'),
-    paletteTheme: pick('paletteTheme'),
+    ...(to.pointIcon === undefined ? {} : { pointIcon: pick('pointIcon') ?? to.pointIcon }),
+    ...(to.pointSize === undefined ? {} : { pointSize: pick('pointSize') ?? to.pointSize }),
   };
 }
 
@@ -131,6 +136,9 @@ export function isNoOpEdit(feature: Feature, next: PropertyEditValues): boolean 
   if (!kindLabelsEqual(feature.kindLabel, next.kindLabel)) return false;
   if (!referenceNamesEqual(feature.referenceName, next.referenceName)) return false;
   if ((feature.detailDocument ?? '') !== next.detailDocument) return false;
+  if (feature.kind === FEATURE_KIND.Point &&
+      ((next.pointIcon !== undefined && pointIconOf(feature) !== next.pointIcon) ||
+       (next.pointSize !== undefined && pointSizeOf(feature) !== next.pointSize))) return false;
   // 飾りの開始年／終了年は保存の対象ではない（A7）ので、地物が持っている値をそのまま
   // 使う。ここで下書きの値を混ぜると「触っていない飾りの年」で no-op 判定が動く。
   const nextAttrs = createBasicAttributes(
@@ -143,7 +151,6 @@ export function isNoOpEdit(feature: Feature, next: PropertyEditValues): boolean 
     next.fillColor,
     next.selectedColor,
     next.borderColor,
-    next.paletteTheme,
     next.fillOpacity,
     next.selectedOpacity,
   );
@@ -155,7 +162,7 @@ export function isNoOpEdit(feature: Feature, next: PropertyEditValues): boolean 
 
 /** 欄の値を当てた地物（形は変えない）。保存の確定が使う。 */
 export function featureWithEditValues(feature: Feature, v: PropertyEditValues): Feature {
-  return withReferenceName(
+  const edited = withReferenceName(
     withDetailDocument(
       withKindLabel(
         withColor(
@@ -170,7 +177,6 @@ export function featureWithEditValues(feature: Feature, v: PropertyEditValues): 
             v.fillColor,
             v.selectedColor,
             v.borderColor,
-            v.paletteTheme,
             v.fillOpacity,
             v.selectedOpacity,
           ),
@@ -183,6 +189,9 @@ export function featureWithEditValues(feature: Feature, v: PropertyEditValues): 
     // 空文字 = 付いていない（withReferenceName が absent へ正規化する）。
     v.referenceName,
   );
+  return edited.kind === FEATURE_KIND.Point
+    ? withPointAppearance(edited, v.pointIcon ?? pointIconOf(edited), v.pointSize ?? pointSizeOf(edited))
+    : edited;
 }
 
 /**

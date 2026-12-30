@@ -146,18 +146,12 @@ export interface Camera {
   readonly centerLon: number;
   /** Camera center latitude (world coordinate). */
   readonly centerLat: number;
-  /** Pan offset X in world units. */
-  readonly panX: number;
-  /** Pan offset Y in world units. */
-  readonly panY: number;
 }
 
 export const DEFAULT_CAMERA: Camera = {
   zoom: 1,
   centerLon: 0,
   centerLat: 0,
-  panX: 0,
-  panY: 0,
 };
 
 // --- 作図中の吸着の設定（増分 3 / 設計書 §C.4 の「吸着 ▾」・§N-6）-------------

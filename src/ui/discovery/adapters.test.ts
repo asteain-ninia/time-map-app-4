@@ -3,11 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { asFeatureId } from '../../domain/ids';
 
 import { FEATURE_KIND_AXIS } from './axes';
-import {
-  toDisplayMeta,
-  toSearchableFeature,
-  type FeatureReadModel,
-} from './adapters';
+import { toSearchableFeature, type FeatureReadModel } from './adapters';
 
 const record: FeatureReadModel = {
   id: asFeatureId('A'),
@@ -17,16 +13,6 @@ const record: FeatureReadModel = {
   workingMemo: '  **イタリア**の\n都市  ',
   attributeValues: ['都市', '-27'],
 };
-
-describe('toDisplayMeta (U32 → visibility 入力, 教訓 5.33)', () => {
-  it('projects id / kind / depth verbatim', () => {
-    expect(toDisplayMeta(record)).toEqual({
-      id: record.id,
-      kind: 'leaf',
-      depth: 2,
-    });
-  });
-});
 
 describe('toSearchableFeature (検索コーパス組み立て + 前の整え, FR-116)', () => {
   it('maps the coarse kind-axis and normalizes the作業メモ (書式は解釈しない)', () => {

@@ -385,7 +385,7 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
   });
 });
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 
 /**
  * Two adjacent square leaves that SHARE one vertex id: `shared-v` is cited by both

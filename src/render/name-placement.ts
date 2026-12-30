@@ -7,7 +7,9 @@
 // ジェネレーターにしてある。結果は倍率に左右されない（字の大きさを度で返す）。
 
 import { LONGITUDE_PERIOD, wholeTurnsOver } from '../domain/geo/seam';
-import { planarRingSignedAreaX2 } from '../domain/geo/planar-area';
+import { createGeoParams } from '../domain/geo/geo-params';
+import { multiPolygonAreaKm2 } from '../domain/geo/geodesy';
+import { subdivideLongEdges } from '../domain/geo/long-edge';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../domain/geometry/types';
 import { operandArea, WORLD_RING_KIND, type WorldArea, type WorldPiece } from '../domain/world-ring/world-ring';
 
@@ -16,7 +18,6 @@ import {
   buildLandField,
   distanceAt,
   findCenterPaths,
-  holeHasLandFieldCell,
   isSlenderOrBent,
   type DistanceGrid,
   type LandField,
@@ -24,6 +25,7 @@ import {
   type PlanePoint,
 } from './name-land-field';
 import { glyphShift, glyphWidth, isBlankName, LINE_PITCH, splitGlyphs, textWidth, verticalCells, wrapName } from './name-lines';
+import type { NameBox } from './visible-area-name';
 import type { WorldPoint } from './vtransform';
 
 export const NAME_LAYOUT = {
@@ -332,8 +334,8 @@ function curvedCandidate(name: string, line: CurvedLine): Candidate {
   };
 }
 
-/** 1 つの土地の中で、字がいちばん大きくなる置き方を選ぶ。 */
-function* placeInLand(field: LandField, name: string): Generator<void, Candidate | null> {
+/** 1 つの土地の中で、字がいちばん大きくなる置き方を選ぶ。`enough` より大きい字は、大きさが同じとみなす。 */
+function* placeInLand(field: LandField, name: string, enough: number): Generator<void, Candidate | null> {
   const plane = fieldToPlane(field);
   const levelSeat = seatLines(field, linesOf([name]), 0, MAX_LEVEL_GAP);
   const level = levelSeat && layLines(NAME_LAYOUT.Level, [name], levelSeat, field.cell, plane, 0);
@@ -344,10 +346,12 @@ function* placeInLand(field: LandField, name: string): Generator<void, Candidate
     if (seat !== null) wrapped = layLines(NAME_LAYOUT.Wrapped, lines, seat, field.cell, plane, 0);
     yield;
   }
+  const fontOf = (c: Candidate | null): number => c?.font ?? 0;
+  const flat = [level, wrapped].find((c) => fontOf(c) >= enough);
+  if (flat !== undefined) return flat;
   const vertical = placeVertical(field, name);
   yield;
 
-  const fontOf = (c: Candidate | null): number => c?.font ?? 0;
   const single = splitGlyphs(name).length === 1;
   const tilted = single ? null : yield* placeTilted(field, name, Math.max(fontOf(level), fontOf(vertical)));
   const straight = [level, wrapped, vertical, tilted];
@@ -356,7 +360,7 @@ function* placeInLand(field: LandField, name: string): Generator<void, Candidate
   const widths = splitGlyphs(name).map(glyphWidth);
   const above = Math.max(...straight.map(fontOf));
   const largestCurve = yield* findCurvedLine(field, paths, widths, { kind: 'largest', above });
-  const largest = Math.max(above, largestCurve?.font ?? 0);
+  const largest = Math.min(enough, Math.max(above, largestCurve?.font ?? 0));
   if (largest === 0) return null;
 
   if (isSlenderOrBent(field, paths)) {
@@ -474,6 +478,37 @@ export function cappedName(name: PlacedName, shrink: number): PlacedName {
   return capped;
 }
 
+/** 土地の形に合わせた名前の、字の大きさの下限と上限（CSS px）。下限より小さい名前は描かない。 */
+export const PLACED_NAME_MIN_FONT_PX = 11;
+export const PLACED_NAME_MAX_FONT_PX = 110;
+
+/** 倍率 `zoom`（1 度あたりの CSS px）で描く字の並びと、字の大きさ（CSS px）。 */
+export function drawnName(name: PlacedName, zoom: number): { readonly name: PlacedName; readonly fontPx: number } {
+  const own = name.fontDeg * zoom;
+  const fontPx = Math.min(PLACED_NAME_MAX_FONT_PX, own);
+  return { name: cappedName(name, own / fontPx), fontPx };
+}
+
+/** 字を同じ線の上でまん中へ寄せて、`1 / by` の大きさにした置き方。 */
+export function shrunkName(name: PlacedName, by: number): PlacedName {
+  return { ...cappedName(name, by), fontDeg: name.fontDeg / by };
+}
+
+/** 名前のまん中から、字と縁取りの端までの距離（CSS px）。 */
+export function placedNameBox({ extent }: PlacedName, fontPx: number): NameBox {
+  const halo = Math.max(2, fontPx / 14);
+  return {
+    left: extent.left * fontPx - halo, right: extent.right * fontPx + halo,
+    top: extent.top * fontPx - halo, bottom: extent.bottom * fontPx + halo,
+  };
+}
+
+/**
+ * 土地の大きさを比べるための球。地図の平面で測ると、極に近い島が何倍も大きく数えられ、本土が広い国まで群島に
+ * みなされる（B1064）。比にしか使わないので、大きさは問わない。
+ */
+const COMPARED_ON = createGeoParams(1, 0);
+
 /** 形の各片の面積と範囲。名前の置き方・描く候補の両方で同じ周へ寄せる。 */
 interface LandBounds {
   readonly area: number;
@@ -504,9 +539,7 @@ function pieceBounds(piece: GeoPolygon, index: number): LandFacts | null {
     minY = Math.min(minY, -lat);
     maxY = Math.max(maxY, -lat);
   }
-  // 画面の平面で測った、穴を引いた土地の面積。輪の向きに依存しない。
-  const area = Math.max(0, piece.reduce((sum, ring, i) =>
-    sum + (i === 0 ? 1 : -1) * Math.abs(planarRingSignedAreaX2(ring)) / 2, 0));
+  const area = Math.max(0, multiPolygonAreaKm2(subdivideLongEdges([piece]), COMPARED_ON));
   return { index, area, minX, maxX, minY, maxY };
 }
 
@@ -524,6 +557,13 @@ function alignedBounds(shape: GeoMultiPolygon): readonly LandFacts[] {
   return aligned;
 }
 
+/** いちばん大きい土地（日付変更線でつながる片を含む）が小さく、名前を島の並びに沿わせる群島か。 */
+export function isArchipelago(shape: GeoMultiPolygon): boolean {
+  const lands = alignedBounds(shape);
+  const areaOf = (of: readonly LandBounds[]): number => of.reduce((sum, land) => sum + land.area, 0);
+  return areaOf(lands.filter((land) => land === lands[0] || meetsAtSeam(lands[0]!, land))) < ARCHIPELAGO_RATIO * areaOf(lands);
+}
+
 /** 名前の置き場が収まる範囲（島を同じ周へ寄せた状態）。実際に名前を計算せず、描画の候補を残すために使う。 */
 export function namePlacementBounds(shape: GeoMultiPolygon): LandBounds | undefined {
   const known = nameBoundsCache.get(shape);
@@ -533,8 +573,7 @@ export function namePlacementBounds(shape: GeoMultiPolygon): LandBounds | undefi
   const main = lands[0]!;
   const joined = lands.filter((land) => land === main || meetsAtSeam(main, land));
   // 群島にまとめる余地が無ければ、主な土地と日付変更線でつながる片だけが候補になる。
-  const candidates = joined.reduce((sum, land) => sum + land.area, 0) >=
-    ARCHIPELAGO_RATIO * lands.reduce((sum, land) => sum + land.area, 0) ? joined : lands;
+  const candidates = isArchipelago(shape) ? lands : joined;
   const bounds = candidates.slice(1).reduce<LandBounds>((r, b) => ({
     area: r.area + b.area, minX: Math.min(r.minX, b.minX), maxX: Math.max(r.maxX, b.maxX),
     minY: Math.min(r.minY, b.minY), maxY: Math.max(r.maxY, b.maxY),
@@ -581,112 +620,6 @@ function landsOf(shape: GeoMultiPolygon, world: WorldArea | undefined): readonly
   return alignedBounds(shape).map((bounds) => toLand(shape[bounds.index]!, bounds, world?.[bounds.index]));
 }
 
-/** 名前を決めた時の格子で消えた穴を、画面内への一時的な移動で無視できる候補として記録する。
- * 実際の地物の形と名前の形は変えない。薄い土地として測り直した場合は厳密な穴をすべて残す。
- * この計算は名前の計算中にだけ（穴ごとにyield）行い、パンの途中で格子を塗り直さない。
- */
-interface HoleCandidate {
-  readonly piece: number;
-  readonly index: number;
-  readonly ring: GeoRing;
-  readonly width: number;
-}
-interface BoundRelocationLand {
-  readonly sourceWorld?: WorldArea;
-  readonly holes: readonly HoleCandidate[];
-  readonly results: Map<string, { readonly shape: GeoMultiPolygon; readonly world?: WorldArea }>;
-}
-interface RelocationLand {
-  readonly ignored: ReadonlyMap<number, ReadonlySet<number>>;
-  readonly byShape: WeakMap<GeoMultiPolygon, BoundRelocationLand>;
-}
-const relocationLand = new WeakMap<PlacedName, RelocationLand>();
-
-function* rememberRelocationLand(
-  name: PlacedName, shape: GeoMultiPolygon, world: WorldArea | undefined,
-  field: LandField, usedLands: readonly Land[],
-): Generator<void, void> {
-  if (field.thin === true) return;
-  const ignored = new Map<number, Set<number>>();
-  for (const land of usedLands) {
-    const piece = shape[land.index]!;
-    const worldPiece = world?.[land.index];
-    for (let i = 1; i < piece.length; i += 1) {
-      // 1つの原穴を、名前の土地と同じ周・格子へ展開する。複製がある穴も全て調べる。
-      const hole = worldPiece?.holes[i - 1];
-      if (worldPiece !== undefined && hole === undefined) continue;
-      const single = toLand([piece[0]!, piece[i]!], land,
-        worldPiece === undefined ? undefined : { outer: worldPiece.outer, holes: [hole!] });
-      if (single.rings.length > 1 && !holeHasLandFieldCell(single.rings.slice(1), field)) {
-        const found = ignored.get(land.index) ?? new Set<number>();
-        found.add(i);
-        ignored.set(land.index, found);
-      }
-      yield;
-    }
-  }
-  if (ignored.size === 0) return;
-  relocationLand.set(name, { ignored, byShape: new WeakMap() });
-  bindNameRelocationLand(name, shape, world);
-}
-
-/** NamePlanner の同一形・名前のキャッシュが当たったときだけ、新しい参照へ同じ穴判定を結び付ける。
- * 古い名前を暫定表示する経路では呼ばない。形を強参照の鍵にしない。
- */
-export function bindNameRelocationLand(name: PlacedName, shape: GeoMultiPolygon, world?: WorldArea): void {
-  const remembered = relocationLand.get(name);
-  if (remembered === undefined) return;
-  const last = remembered.byShape.get(shape);
-  if (last !== undefined && last.sourceWorld === world) return;
-  const holes: HoleCandidate[] = [];
-  for (const [piece, indices] of remembered.ignored) for (const index of indices) {
-    const ring = shape[piece]?.[index];
-    if (ring === undefined || ring.length < 3) continue;
-    const { west, east } = longitudeRange(ring);
-    let south = Infinity, north = -Infinity;
-    for (const p of ring) { south = Math.min(south, p.lat); north = Math.max(north, p.lat); }
-    const width = Math.min(east - west, north - south);
-    if (Number.isFinite(width) && width > 0) holes.push({ piece, index, ring, width });
-  }
-  remembered.byShape.set(shape, {
-    ...(world === undefined ? {} : { sourceWorld: world }), holes, results: new Map(),
-  });
-}
-
-/** 元の名前の格子では消えた穴でも、画面で字に対して太く見える穴と、別の地物が入る穴を保つ。
- * 穴の幅は字の大きさの1/20以下かつ1 CSS px以下。斜めの細い穴を残すことはあるが、大きい穴は消さない。
- * 文字を縮める場合も実際の大きさで判定する。形が変わって暫定的に描く昔の名前には判定を適用しない。
- */
-export function nameRelocationLand(
-  name: PlacedName, shape: GeoMultiPolygon, world: WorldArea | undefined, zoom: number, fontPx: number,
-  occupied: (ring: GeoRing) => boolean = () => false,
-): { readonly shape: GeoMultiPolygon; readonly world?: WorldArea } {
-  const remembered = relocationLand.get(name)?.byShape.get(shape);
-  const original = () => ({ shape, ...(world === undefined ? {} : { world }) });
-  if (remembered === undefined || remembered.sourceWorld !== world || !(zoom > 0) || !(fontPx > 0)) return original();
-  const limit = Math.min(1, fontPx / 20);
-  const thin = remembered.holes.filter(h => h.width * zoom <= limit && !occupied(h.ring));
-  if (thin.length === 0) return original();
-  const key = thin.map(h => `${h.piece}:${h.index}`).join('/');
-  const known = remembered.results.get(key);
-  if (known !== undefined) return known;
-  const ignored = new Map<number, Set<number>>();
-  for (const h of thin) {
-    const indices = ignored.get(h.piece) ?? new Set<number>();
-    indices.add(h.index);
-    ignored.set(h.piece, indices);
-  }
-  const filtered = {
-    shape: shape.map((piece, i) => ignored.has(i) ? piece.filter((_, j) => !ignored.get(i)!.has(j)) : piece),
-    ...(world === undefined ? {} : { world: world.map((piece, i) => ignored.has(i)
-      ? { ...piece, holes: piece.holes.filter((_, j) => !ignored.get(i)!.has(j + 1)) } : piece) }),
-  };
-  // 元の大きさと縮小候補だけを覚える。カメラの経路による組合せを蓄積しない。
-  if (remembered.results.size >= 4) remembered.results.clear();
-  remembered.results.set(key, filtered);
-  return filtered;
-}
-
 /** 東西の端が同じ経度で接している土地か（日付変更線で切って記録した土地）。 */
 function meetsAtSeam(a: LandBounds, b: LandBounds): boolean {
   const touches = Math.abs(a.maxX - b.minX) < SEAM_TOUCH_DEG || Math.abs(b.maxX - a.minX) < SEAM_TOUCH_DEG;
@@ -720,6 +653,13 @@ function nearbyIslands(lands: readonly Land[], reach: number): readonly Land[] {
   return group;
 }
 
+export interface PlaceNameOptions {
+  /** 字がこれ以上になる置き方の中では、水平を選ぶ。描く大きさの上限が分かっているときに渡す。 */
+  readonly enoughFontDeg?: number;
+  /** 小さい島の集まりのとき、島の並びに沿わせてよいか。大きい土地の一部だけを渡すときは false。 */
+  readonly acrossIslands?: boolean;
+}
+
 /**
  * 面情報 1 つの名前の置き方を決める。置く場所は 1 つで、離れた土地があれば、いちばん大きい土地に置く。
  * 小さい島の集まりでは、近い島をまとめて、島の並びに沿わせる。
@@ -727,6 +667,7 @@ function nearbyIslands(lands: readonly Land[], reach: number): readonly Land[] {
  */
 export function* placeName(
   shape: GeoMultiPolygon, name: string, minFontDeg = 0, world?: WorldArea,
+  { enoughFontDeg = Infinity, acrossIslands = true }: PlaceNameOptions = {},
 ): Generator<void, NamePlacement> {
   const lands = landsOf(shape, world);
   const main = lands[0];
@@ -740,7 +681,7 @@ export function* placeName(
   const joinedArea = joined.reduce((sum, land) => sum + land.area, 0);
   const largestInLand = field === null ? 0 : field.max / GLYPH_CLEARANCE;
 
-  if (joinedArea < ARCHIPELAGO_RATIO * total) {
+  if (acrossIslands && joinedArea < ARCHIPELAGO_RATIO * total) {
     const reach = ARCHIPELAGO_GAP_RATIO * spanOf(lands);
     const islands = nearbyIslands(lands, reach);
     const sea = yield* buildLandField(islands, reach);
@@ -752,36 +693,31 @@ export function* placeName(
       const line = yield* findCurvedLine(sea, paths, splitGlyphs(name).map(glyphWidth), { kind: 'acrossIslands' });
       if (line !== null) {
         const placed = centered(curvedCandidate(name, line));
-        yield* rememberRelocationLand(placed, shape, world, sea, islands);
         return { kind: 'placed', name: placed, largestFontDeg };
       }
     }
   }
   // 島の並びに置けなかったので、上限はいちばん大きい土地だけで決まる。
   if (field === null || largestInLand < minFontDeg) return { kind: 'tooSmall', largestFontDeg: largestInLand };
-  const placed = yield* placeInLand(field, name);
+  const placed = yield* placeInLand(field, name, enoughFontDeg);
   if (placed === null || (field.thin === true && !staysOnLand(placed, joined))) {
     return { kind: 'tooSmall', largestFontDeg: 0 };
   }
   const result = centered(placed);
-  yield* rememberRelocationLand(result, shape, world, field, joined);
   return { kind: 'placed', name: result, largestFontDeg: largestInLand };
 }
 
 /** 画面に描く名前。 */
 interface DrawnName {
   readonly name: PlacedName;
-  readonly at?: WorldPoint;
   readonly fontPx: number;
 }
 
 /** 倍率 `zoom`（1 度あたりの CSS px）の画面で、2 つの名前の字が重なるか。経度の 360 度の倍数の違いは無視する。 */
 export function placedNamesOverlap(a: DrawnName, b: DrawnName, zoom: number): boolean {
-  const atA = a.at ?? a.name.at;
-  const atB = b.at ?? b.name.at;
-  const lon = atB.lon - atA.lon;
+  const lon = b.name.at.lon - a.name.at.lon;
   const dx = (lon - Math.round(lon / LONGITUDE_PERIOD) * LONGITUDE_PERIOD) * zoom;
-  const dy = (atA.lat - atB.lat) * zoom;
+  const dy = (a.name.at.lat - b.name.at.lat) * zoom;
   const p = a.name.extent;
   const q = b.name.extent;
   if (dx + q.left * b.fontPx > p.right * a.fontPx || dx + q.right * b.fontPx < p.left * a.fontPx) return false;

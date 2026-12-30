@@ -43,7 +43,7 @@ import { NO_MODIFIERS } from './ports';
 import { applyToEnd } from '../../test-support/apply-to-end';
 import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const NO_NEIGHBOURS: SlideSnapNeighbours = { edges: [], candidates: [], snapCandidates: [] };
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, vs: readonly Vertex[]): LeafFeature =>

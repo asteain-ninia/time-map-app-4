@@ -6,8 +6,8 @@
 // one-to-one (受け入れ基準 1, 教訓 5.29). Stringly-duplicated copies would let a
 // branch drift; the single table prevents it.
 
-import { FEATURE_KIND, type FeatureKind } from '../../domain/feature';
-import { MAX_DETAIL_DOCUMENT_LENGTH } from '../../domain/index';
+import { POINT_APPEARANCE_STRINGS } from './point-appearance-strings';
+import { FEATURE_KIND, type FeatureKind, MAX_DETAIL_DOCUMENT_LENGTH } from '../../domain/feature';
 // 鍵のラベルは `shell/strings.ts` が唯一の置き場（`shell/strings.ts` は何も import
 // しないので循環しない）。下の {@link PROPERTY_STRINGS.viewOnlyNotice} が案内する
 // ボタンの文字と、実際にボタンへ出る文字を**同じ 1 本から取る**（教訓 5.29）。
@@ -719,10 +719,10 @@ export function formatAreaKm2(km2: number): string {
 export const STYLE_STRINGS = {
   sectionTitle: 'スタイル',
   autoColorLabel: '自動配色を許可',
-  paletteLabel: '使用パレット',
   fillColorLabel: '通常表示色',
   selectedColorLabel: '選択表示色',
   opacityLabel: '不透明度',
+  ...POINT_APPEARANCE_STRINGS,
   autoColorOnNotice: '自動配色が有効なため、色は自動設定されます（変更不可）。',
 } as const;
 

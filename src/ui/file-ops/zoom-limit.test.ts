@@ -8,12 +8,8 @@ import {
   ZOOM_LIMIT_FLOOR,
 } from '../state/settings';
 
-import {
-  ZOOM_LIMIT_REJECTION,
-  isWithinZoomBoundary,
-  validateZoomLimits,
-  zoomRangeOf,
-} from './zoom-limit';
+import { ZOOM_LIMIT_REJECTION, validateZoomLimits, zoomRangeOf } from './zoom-limit';
+import { isWithinZoomBoundary } from '../../domain/persistence/settings-constraints';
 
 describe('zoom-limit defaults (FR-10 単一の真実源)', () => {
   it('default project settings carry 1×..50× (受け入れ基準 5)', () => {

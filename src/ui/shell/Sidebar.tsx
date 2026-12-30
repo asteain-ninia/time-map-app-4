@@ -139,9 +139,7 @@ export function Sidebar(props: SidebarProps): JSX.Element {
 
   useEffect(() => {
     if (focusStore === undefined) return;
-    return focusStore.subscribe((request) => {
-      reveal(request.section);
-    });
+    return focusStore.subscribe(reveal);
   }, [focusStore, reveal]);
 
   // --- 仕切りのドラッグ -------------------------------------------------------

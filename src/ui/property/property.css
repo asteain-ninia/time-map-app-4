@@ -343,7 +343,6 @@
 }
 
 .basic-info__field input,
-.basic-info__field textarea,
 .style-section__field select {
   font: inherit;
   padding: 4px 6px;
@@ -464,7 +463,6 @@
 }
 
 .basic-info__field input,
-.basic-info__field textarea,
 .style-section__field select {
   min-width: 0;
   max-width: 100%;

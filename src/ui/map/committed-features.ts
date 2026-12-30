@@ -35,6 +35,7 @@ import {
   visibleFeatureName,
   type Feature,
 } from '../../domain/feature';
+import { pointAppearanceFields } from '../../domain/point-appearance';
 import type { ColorInfo } from '../../domain/attributes';
 import { descendantIds } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
@@ -291,7 +292,7 @@ const outputCache: OutputCacheEntry[] = [];
 /**
  * キャッシュされた描画バッチをすべて破棄する。キャッシュは入力参照の一致をキーとするため、
  * ストアが新しい参照を持つ限り古いエントリが返ることはない。
- * これはテストの分離だけを目的とする（未キャッシュでの再構築回数を検証するテストが初期状態から
+ * 別の書類を開いたときに古い形を解放する（B792）。テストの分離にも使う（未キャッシュでの再構築回数を検証するテストが初期状態から
  * 始めるため）。
  */
 export function clearCommittedFeaturesCache(): void {
@@ -406,6 +407,7 @@ export function computeCommittedFeatures(
         if (v === undefined) break;
         const point: EvaluatedPoint = {
           kind: 'point',
+          ...pointAppearanceFields(feature),
           id: feature.id as string,
           at: { lon: v.coordinate.lon, lat: v.coordinate.lat },
           style,

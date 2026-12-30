@@ -183,7 +183,7 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
         ref={dialogRef}
         onKeyDown={onKeyDown}
       >
-        <header className="knife-dialog__header">
+        <header>
           <h2 className="knife-dialog__title">{KNIFE_STRINGS.inheritorTitle}</h2>
         </header>
 
@@ -207,10 +207,6 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
               key={i}
               data-testid={`knife-preview-${i}`}
               d={pathFor(mp)}
-              className={
-                'knife-preview__side' +
-                (selectedIndex === i ? ' knife-preview__side--selected' : '')
-              }
               fill={selectedIndex === i ? 'rgba(255,193,7,0.5)' : 'rgba(120,144,156,0.4)'}
               fillRule="evenodd"
               stroke="#37474f"
@@ -309,7 +305,6 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
           )}
           <button
             type="button"
-            className="knife-dialog__cancel"
             data-testid="knife-modal-cancel"
             onClick={() => onCancel()}
           >

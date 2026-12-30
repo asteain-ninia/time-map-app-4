@@ -8,7 +8,7 @@ import {
   MAX_DETAIL_DOCUMENT_LENGTH,
   createPointFeature,
   withDetailDocument,
-} from '../../domain/index';
+} from '../../domain/feature';
 import { asFeatureId, asVertexId } from '../../domain/ids';
 
 import { DETAIL_DOCUMENT_PLAN, planDetailDocumentEdit } from './detail-document';

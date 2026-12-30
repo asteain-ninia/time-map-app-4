@@ -88,7 +88,7 @@ export const IPC_CHANNEL = {
    * FR-107 close ブリッジ。レンダラーからメインプロセスへ送る、1 件の close 要求に対する判定結果
    * （`{ requestId, allow }`。`allow` が `true` のときだけ閉じる）である。`requestId` は
    * メインプロセスが発行した要求 ID をそのまま返し、失効した応答の破棄に使う。
-   * `invoke` の戻り値は受領確認のみで、判定そのものはペイロードに含まれる。
+   * 判定はペイロードに含まれ、`invoke` の戻り値は無い。
    */
   CloseResponse: 'tmap:close-response',
   /**
@@ -372,13 +372,6 @@ export interface DiagnosticLogRecordContext {
   /** 原因やスタックトレースの文字列（診断用、ある場合のみ）。 */
   readonly cause?: string;
 }
-
-/**
- * {@link IPC_CHANNEL.CloseResponse} と {@link IPC_CHANNEL.CloseAck} の受領確認。
- * 判定や受領そのものはペイロード側にあり、`invoke` の戻り値はメインプロセスが受け取ったことだけを
- * 表す。
- */
-export type CloseResponseAck = { readonly ok: true };
 
 /**
  * 一方向イベント購読の解除用ハンドル。呼び出すとリスナが解除され、レンダラー側で

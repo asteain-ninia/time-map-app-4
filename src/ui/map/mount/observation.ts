@@ -35,6 +35,8 @@ import type { MountStore } from './shared';
 export type E2EFrameSummary = {
   handle: number;
   label: number;
+  /** 面情報の名前の置き直しと溶け替えが、残っていないか（FR-86）。 */
+  namesSettled: boolean;
   shape: number;
   point: number;
   line: number;
@@ -117,8 +119,7 @@ export function createMountObservation(
     // これにより、store.camera を購読する側（U26 分割ツールの固定円半径と閉線判定の zoom
     // プロパティ）は常にレンダラーの実際の zoom を受け取る。初回操作まで実際の全体表示の zoom
     // とずれていた DEFAULT_CAMERA.zoom=1 の仮の値は参照しない（状態の二重管理を避ける、教訓
-    // 5.29）。ストアの Camera には panX / panY もあるため、描画カメラが持つ 3 つの変換
-    // フィールドだけを更新する。
+    // 5.29）。
     const s = store.getState();
     const cur = s.camera;
     // カメラ変更 1 回につきストア更新は 1 回に抑える。`updateCamera` は同じ set() 内で `centerLon`
@@ -153,6 +154,7 @@ export function createMountObservation(
   let lastFrame: E2EFrameSummary = {
     handle: 0,
     label: 0,
+    namesSettled: true,
     shape: 0,
     point: 0,
     line: 0,

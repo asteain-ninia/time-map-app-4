@@ -1,25 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
+import { MAX_YEAR, validate } from './validate';
 import {
-  MAX_YEAR,
-  compare,
   complete,
   completeEquals,
-  daysInMonth,
-  daysInYear,
-  denormalize,
-  duration,
-  getCalendar,
-  isWithin,
-  monthsPerYear,
-  normalize,
   timePointYear,
   timePointYearMonth,
   timePointYearMonthDay,
-  validate,
   type CompleteTimePoint,
-} from './index';
-import { intervalsTest } from './normalized';
+} from './time-point';
+import { daysInMonth, daysInYear, getCalendar, monthsPerYear } from './calendar';
+import { intervalsTest, compare, denormalize, duration, isWithin, normalize } from './normalized';
 
 const cal = getCalendar('gregorian');
 

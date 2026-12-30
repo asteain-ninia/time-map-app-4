@@ -29,25 +29,25 @@ import { richValidProject } from '../persistence/fixtures';
 
 describe('外部地図適合判定 純粋判定 (FR-04, verification lens)', () => {
   it('a valid 2:1 equirectangular image is adequate (E2E: imports without fallback)', () => {
-    const v = validateImageDescriptor({ widthPx: 2000, heightPx: 1000, source: 'world.png' });
+    const v = validateImageDescriptor({ widthPx: 2000, heightPx: 1000 });
     expect(v.ok).toBe(true);
     if (v.ok) expect(isFormatAdequate(v.descriptor)).toBe(true);
   });
 
   it('a too-small image is rejected (E2E: shows an error, no import)', () => {
-    const v = validateImageDescriptor({ widthPx: 0, heightPx: 1000, source: 'bad.png' });
+    const v = validateImageDescriptor({ widthPx: 0, heightPx: 1000 });
     expect(v.ok).toBe(false);
     if (!v.ok) expect(v.error).toBe(IMAGE_VALIDATION_ERROR.TooSmall);
   });
 
   it('an adequate image yields an ADOPTED decision (E2E: background replaced)', () => {
-    const v = validateImageDescriptor({ widthPx: 4000, heightPx: 2000, source: 'big.png' });
+    const v = validateImageDescriptor({ widthPx: 4000, heightPx: 2000 });
     const decision = decideBasemapReplacement(v);
     expect(decision.outcome).toBe(BASEMAP_OUTCOME.Adopted);
   });
 
   it('an invalid image falls back to the preset (E2E: preset stays displayed)', () => {
-    const v = validateImageDescriptor({ widthPx: Number.NaN, heightPx: 1000, source: 'x.png' });
+    const v = validateImageDescriptor({ widthPx: Number.NaN, heightPx: 1000 });
     const decision = decideBasemapReplacement(v);
     expect(decision.outcome).toBe(BASEMAP_OUTCOME.FallbackToPreset);
   });

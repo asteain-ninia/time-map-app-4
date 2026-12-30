@@ -45,7 +45,6 @@ interface BuildOpts {
   readonly shared?: ReadonlySet<VertexId>;
   readonly toolKind?: MenuToolKind;
   readonly canEdit?: boolean;
-  readonly hitVertexId?: VertexId | null;
   /** FR-113 Phase 2: the session's per-feature 強調集合 (filter.emphasizedIds). */
   readonly emphasized?: ReadonlySet<FeatureId>;
   /** FR-113 Phase 2: features the 種別/深度軸 already emphasizes (the disabled-item axis). */
@@ -65,7 +64,6 @@ function build(opts: BuildOpts): ComposeInput {
     activeFeature: opts.activeFeature ?? null,
     vertexIds,
     vertexContext,
-    hitVertexId: opts.hitVertexId ?? null,
     position: POS,
     toolKind: opts.toolKind ?? MENU_TOOL_KIND.Select,
     canEdit: opts.canEdit ?? true,

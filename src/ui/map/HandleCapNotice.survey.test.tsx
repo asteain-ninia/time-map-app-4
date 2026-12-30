@@ -77,7 +77,7 @@ function mountBoth() {
       activeTool: TOOL_ID.EditVertex,
       activeFeature: ID,
       currentTime: T,
-      camera: { ...camera, panX: 0, panY: 0 },
+      camera: camera,
       appSettings: { ...DEFAULT_APP_SETTINGS, vertexMarkerCap: 20 },
     },
   });
@@ -85,7 +85,7 @@ function mountBoth() {
     readCamera: () => ({ camera, viewport: VIEWPORT }),
     writeCamera: (c: Camera) => {
       camera = c;
-      store.getState().setCamera({ ...c, panX: 0, panY: 0 });
+      store.getState().setCamera(c);
     },
     effectiveZoomRange: () => ({ minZoom: 0.1, maxZoom: 1000 }),
   };
