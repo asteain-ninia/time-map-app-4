@@ -16,7 +16,7 @@
 import { createAnchorEntry, effectiveEnd, endMarked, endsWithChildren, endTime, hasGapAfter, normalizeSeries, resolveAt, setEnd, setEndWithChildren, withUniqueAnchorId, type AnchorEnd, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { applyCarryForward, carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
 import { isDirectDomainLeaf, referencedVertexIds, type LeafFeature } from '../feature';
-import { directDomainReading, dissolvedIntervalsOf, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
+import { directDomainReading, dissolvedIntervalsOf, existenceIndexOf, existenceIntervals, splitTimeOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { appendSnapMarks, nameAfterMark, sameSnapMark, snapMarkApplies, type SnapMark, type TrackedName } from '../snap-mark';
@@ -582,33 +582,38 @@ function outlineKey(entry: AnchorEntry, leaf: LeafFeature): string {
   return JSON.stringify(leaf.shape.rings.map((ring) => [ring, ring.vertexIds.map((v) => getVertex(vertices, v)?.coordinate)]));
 }
 
-/** `from` からは `before`、それより前は `after` のとおりにした記録。 */
+/**
+ * `from` からは `before`、それより前は `after` のとおりにした記録。`from` に上位領域と一緒に
+ * 終わったままの地物は、再び存在する年から戻す。
+ */
 function keepFrom(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
   from: TimePoint,
   calendar: Calendar,
 ): readonly FeatureHistory[] {
-  const tailOf = (h: FeatureHistory): readonly AnchorEntry[] =>
-    splitSeriesAt(h.series, h.featureId, from, calendar).entries.filter((e) => compare(e.start, from, calendar) >= 0);
+  const tailOf = (h: FeatureHistory, since: TimePoint): readonly AnchorEntry[] =>
+    splitSeriesAt(h.series, h.featureId, since, calendar).entries.filter((e) => compare(e.start, since, calendar) >= 0);
   const was = new Map(before.map((h) => [h.featureId, h] as const));
   const out: FeatureHistory[] = [];
   for (const h of after) {
     const old = was.get(h.featureId);
     was.delete(h.featureId);
-    if (old === h || (old !== undefined && sameRecords(tailOf(old), tailOf(h), calendar))) {
+    const since = splitTimeOf(before, h.featureId, from, calendar);
+    if (old === h || since === null || (old !== undefined && sameRecords(tailOf(old, since), tailOf(h, since), calendar))) {
       out.push(h);
       continue;
     }
-    const head = cutOwnedSeries(h.series, h.featureId, [{ start: from, end: null }], calendar)?.entries ?? [];
+    const head = cutOwnedSeries(h.series, h.featureId, [{ start: since, end: null }], calendar)?.entries ?? [];
     const entries = [...head];
-    for (const e of old === undefined ? [] : tailOf(old)) {
+    for (const e of old === undefined ? [] : tailOf(old, since)) {
       entries.push(createAnchorEntry(withUniqueAnchorId(entries, e.anchor), e.start, e.end));
     }
     if (entries.length > 0) out.push({ featureId: h.featureId, series: joined(entries, calendar) });
   }
   for (const old of was.values()) {
-    const tail = tailOf(old);
+    const since = splitTimeOf(before, old.featureId, from, calendar);
+    const tail = since === null ? [] : tailOf(old, since);
     if (tail.length > 0) out.push({ featureId: old.featureId, series: { entries: tail } });
   }
   return out;

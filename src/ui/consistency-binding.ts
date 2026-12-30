@@ -252,15 +252,16 @@ export function bindPortsToProposal<Snapshot>(
   const withheld = new Map<FeatureId, Set<VertexId>>();
   const trim = applyResolutionAt(access, proposal.anchorTime, stopOf, followedRings, withheld);
   const aligned = (state: DomainRoot): DomainRoot => alignPoleCorners(access.getRoot(), state, calendar);
-  const withoutEnded = (before: DomainRoot, state: DomainRoot): DomainRoot => {
+  /** 終わったままの年は `reference` で見る。案で初めて一緒に終わる地物は、案を当てる前の記録では分からない。 */
+  const withoutEnded = (before: DomainRoot, state: DomainRoot, reference = before): DomainRoot => {
     const histories = settleReturnedLeafParents(
-      before.histories, keepEndedRecords(before.histories, state.histories, calendar), calendar,
+      before.histories, keepEndedRecords(reference.histories, state.histories, calendar), calendar,
     );
     return histories === state.histories ? state : { ...state, histories };
   };
   // 削りを止める年に足した歴史の錨も、その年に終わったままの地物なら取り除く。
   const trimmed = (state: DomainRoot | undefined): DomainRoot | undefined =>
-    (state === undefined ? undefined : aligned(withoutEnded(access.getRoot(), state)));
+    (state === undefined ? undefined : aligned(withoutEnded(access.getRoot(), state, trial)));
   let cornersAligned = false;
   let trial: DomainRoot | undefined;
   return {
@@ -311,7 +312,7 @@ export function bindPortsToProposal<Snapshot>(
         ? tidied
         : keptFrom(baseline, tidied, keepsFrom, calendar);
       const histories = settleVacatedAggregates(
-        baseline.histories, keepEndedRecords(baseline.histories, kept.histories, calendar), calendar,
+        baseline.histories, keepEndedRecords((trial ?? baseline).histories, kept.histories, calendar), calendar,
       );
       return histories === kept.histories ? kept : { ...kept, histories };
     },
