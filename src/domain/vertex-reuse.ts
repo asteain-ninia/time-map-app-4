@@ -30,8 +30,8 @@ import type { DomainProject } from './persistence/serialize';
  */
 export interface VertexReuseCheck {
   (vertex: Vertex, alone: boolean): boolean;
-  /** 分割・穴あけで、ほかの面や元の面のより新しい錨に残る頂点を調べる。 */
-  readonly retainedEnds?: (target: FeatureId, ids: ReadonlySet<VertexId>) => ReadonlySet<VertexId>;
+  /** 分割・穴あけで、ほかの面や元の面のより新しい錨に残る頂点を調べる。値は、ほかの地物が引くか。 */
+  readonly retainedEnds?: (target: FeatureId, ids: ReadonlySet<VertexId>) => ReadonlyMap<VertexId, boolean>;
 }
 
 /** 後の錨を見ない判定（後の錨が無いと分かっている場面・テスト用）。 */
@@ -199,12 +199,12 @@ export function pieceReuseAt(root: DomainProject, at: TimePoint): VertexReuseChe
   // FR-95 の付け替えは別の年の記録にも及ぶ。東西の端が重なる場合だけ調べる。
   return Object.assign(reuse, {
     retainedEnds(target: FeatureId, ids: ReadonlySet<VertexId>) {
-      const shared = new Set<VertexId>();
+      const shared = new Map<VertexId, boolean>();
       for (const { series } of root.histories) {
         for (const { start, anchor } of series.entries) {
           for (const feature of anchor.snapshot.features) {
             if (feature.id === target && compareTime(start, at, calendar) <= 0) continue;
-            for (const id of referencedVertexIds(feature)) if (ids.has(id)) shared.add(id);
+            for (const id of referencedVertexIds(feature)) if (ids.has(id)) shared.set(id, shared.get(id) === true || feature.id !== target);
           }
         }
       }

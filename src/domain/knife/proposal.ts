@@ -261,7 +261,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   const vertexRemap = buildRemap(store, targetVertexIds, [
     builtInherit.byCoord,
     ...builtNews.map((b) => b.byCoord),
-  ], pool.byEnd);
+  ], pool.endRemap);
 
   // U07 / FR-24: the re-parented hierarchy on EVERY piece MUST satisfy the 領土→穴→領土→…
   // alternation. buildPieceShape builds it by containment so this holds by

@@ -282,7 +282,7 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
   // 切り口から離れた端は共有中の番号をそのまま使う。新しい面の角だけ付け替えが要る。
   const sharedOldIds: VertexId[] = [];
   for (const [key, vertices] of corners) if (newKeys.has(key)) for (const v of vertices) sharedOldIds.push(v.id);
-  const vertexRemap = buildRemap(store.byId, sharedOldIds, [builtHoled.byCoord, builtNew.byCoord], pool.byEnd);
+  const vertexRemap = buildRemap(store.byId, sharedOldIds, [builtHoled.byCoord, builtNew.byCoord], pool.endRemap);
   const sharedEdgeCuts = geometry.edgeCuts.map((cut) => toSplitSharedEdgeCut(target.id, cut));
   if (!holeEdgeIsShared(builtHoled, builtNew, groups, sharedEdgeCuts, pool.vertices, onWorld, () => outlineCrossesItself(target, store))) {
     return undefined;

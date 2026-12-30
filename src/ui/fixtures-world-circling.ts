@@ -44,6 +44,14 @@ export function seamToSeam(south: number): Face {
   return { feature: leafOf('A', points.map(([id]) => id)), vertices: verts(points) };
 }
 
+/** {@link seamToSeam} の帯で、東西の端の辺の途中（南緯 78 度）にも、それぞれ別の頂点を持つ面。 */
+export function seamToSeamWithMiddles(): Face {
+  const band = seamToSeam(-85);
+  const at = band.vertices.map(({ id, coordinate }) => [id as string, coordinate.lon, coordinate.lat] as const);
+  const points = [...at.slice(0, 5), ['east', -180, -78] as const, ...at.slice(5), ['west', -180, -78] as const];
+  return { feature: leafOf('A', points.map(([id]) => id)), vertices: verts(points) };
+}
+
 /** 南緯 70 度の海岸を、東側だけ、または東西の端を含めて全部共有する隣。 */
 export function coastNeighbour(both: boolean): Face {
   const coast = seamToSeam(-90).vertices.slice(both ? 0 : 3, 5);

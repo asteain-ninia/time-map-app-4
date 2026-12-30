@@ -20,7 +20,7 @@ import { createLiveDrillBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, leafOf, project, reopen, starts, verts } from '../fixtures-vanish-shape';
 import {
-  ALONG_COAST, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, type Face, type Kinds, type LonLat, type RingSpec,
+  ALONG_COAST, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { createDrillBootstrap, createSharedIdMint } from '../tool-bootstraps';
@@ -87,6 +87,17 @@ describe('普通の輪の両端が重なる面の穴あけ（B665）', () => {
       expect(middle).toBeDefined();
       expect(idAt(root, 'NEW1', [-180, -78])).toBe(middle);
     }
+  });
+
+  it.each([[170, 180], [-180, -170]])('元から東西の端にある頂点を切り口が通っても、両側で共有する（%i〜%i 度）', (west, east) => {
+    const a = seamToSeamWithMiddles();
+    const before = project([hist('A', [1000, 1500].map((year) => ({ year, features: [a.feature], vertices: a.vertices })))]);
+    const root = reopen(drill(before, 'A', box(west, -82, east, -74).at, 1200));
+    expect(issues(root)).toEqual([]);
+    const middle = idAt(root, 'A', [-180, -78], 1200);
+    expect(middle).toBeDefined();
+    expect(idAt(root, 'NEW1', [-180, -78], 1200)).toBe(middle);
+    expect(referencedVertexIds(featureByIdAt(root, Y(1500), F('A'))!)).toEqual(referencedVertexIds(a.feature));
   });
 
   it('東西の端の辺が途中だけ重なる帯を、北から南まで切り抜ける', () => {

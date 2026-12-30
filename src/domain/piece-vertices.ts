@@ -61,6 +61,10 @@ export interface VertexPool {
   /** 同じ座標であっても、元の輪の東西の端は別の頂点として引き継ぐ。 */
   readonly ends: RingEnds;
   readonly byEnd: Map<VertexId, VertexId>;
+  /** 元の両端の付け替え先。両側の片だけで共有した端は、両端を持つほかの年の記録を変えないよう、元の番号のままにする。 */
+  readonly endRemap: Map<VertexId, VertexId>;
+  /** ほかの地物も引く端。切り口の両側で 1 つにまとめると、その地物との共有が外れる。 */
+  readonly endsOfOthers?: ReadonlySet<VertexId>;
   /** 一周につなぐとき、片端だけを共有する隣の番号を優先する。 */
   readonly sharedEnd?: ReadonlyMap<string, Vertex>;
   /** 東西両方の頂点を残す場合に、片を元の輪と同じ経度の範囲に戻すための土地。 */
@@ -70,7 +74,7 @@ export interface VertexPool {
 }
 
 export function createVertexPool(ends: RingEnds = new Map()): VertexPool {
-  return { byKey: new Map(), ends, byEnd: new Map(), vertices: [] };
+  return { byKey: new Map(), ends, byEnd: new Map(), endRemap: new Map(), vertices: [] };
 }
 
 /** 一周につないだ輪では切り口も 1 つの頂点にする。隣の面や元の面のより新しい錨に
@@ -86,14 +90,15 @@ export function createCarvePool(
   if (!ends.size || !reusable?.retainedEnds) return createVertexPool();
   const shared = reusable.retainedEnds(target.id, new Set(ends.keys()));
   const sharedEnd = new Map<string, Vertex>();
-  for (const id of shared) {
+  for (const id of shared.keys()) {
     const vertex = store.get(id)!;
     sharedEnd.set(pieceCoordKey(vertex.coordinate), vertex);
   }
   if (sharedEnd.size === shared.size) return { ...createVertexPool(), sharedEnd };
   const original = resolveLeafShape(target.shape, { byId: store });
   if (!original) return createVertexPool();
-  return { ...createVertexPool(ends), original: alignMultiPolygon(original, referenceLonForMultiPolygon(original)) };
+  const endsOfOthers = new Set([...shared].flatMap(([id, others]) => (others ? [id] : [])));
+  return { ...createVertexPool(ends), endsOfOthers, original: alignMultiPolygon(original, referenceLonForMultiPolygon(original)) };
 }
 
 /**
@@ -141,21 +146,34 @@ export function pieceVertexIds(
   byCoord: Map<string, VertexId>,
 ): VertexId[] {
   const select = pool.ends.size > 0 ? selectRingEnd(ring, pool.ends) : undefined;
+  const endAt = (c: WorldCoordinate, i: number): Vertex | undefined => {
+    const original = existing.originals.get(pieceCoordKey(c))?.[0];
+    return original && pool.ends.has(original.id) ? select?.(original, i) : undefined;
+  };
+  const endIds = pool.original && new Set(ring.map((c, i) => endAt(c, i)?.id));
   const used = new Set<VertexId>();
   const sideKey = (c: WorldCoordinate, key: string): string => `${key}/${String(toCell(c.lon))}`;
   const sides = pool.original && new Set(ring.map((c) => sideKey(c, pieceCoordKey(c))));
   return ring.map((c, i) => {
     const key = pieceCoordKey(c);
     const original = existing.originals.get(key)?.[0];
-    const end = original && pool.ends.has(original.id) ? select?.(original, i) : undefined;
+    const end = endAt(c, i);
     // 元の経度の範囲へ戻した切り口には、新しくできる東端と西端もある。片どうしで同じ側を共有する。同じ輪が反対の側も
-    // 通るのでなければ、反対の側だけを通る片とも共有する。
+    // 通るのでなければ、反対の側だけを通る片とも共有する。元から両端にある頂点（`end`）も同じ。
     const sided = sides !== undefined && !original;
     const poolKey = sided ? sideKey(c, key) : key;
     const across = (): VertexId | undefined => [LONGITUDE_PERIOD, -LONGITUDE_PERIOD]
       .map((turn) => sideKey({ lon: c.lon + turn, lat: c.lat }, key)).filter((side) => !sides!.has(side))
       .map((side) => pool.byKey.get(side)).find((id) => id !== undefined);
-    const known = end ? pool.byEnd.get(end.id) : pool.byKey.get(poolKey) ?? (sided ? across() : undefined);
+    const acrossEnd = (): VertexId | undefined => {
+      const pair = existing.originals.get(key)!;
+      if (endIds === undefined || pair.some(({ id: other }) => pool.endsOfOthers?.has(other))) return undefined;
+      return pair.filter(({ id: other }) => !endIds.has(other)).map(({ id: other }) => pool.byEnd.get(other)).find((other) => other !== undefined);
+    };
+    const own = end && pool.byEnd.get(end.id);
+    const shared = end && own === undefined ? acrossEnd() : undefined;
+    if (end && shared !== undefined) pool.endRemap.set(end.id, end.id);
+    const known = end ? own ?? shared : pool.byKey.get(poolKey) ?? (sided ? across() : undefined);
     let id = known;
     if (id === undefined || used.has(id)) {
       // B136・B344。再利用する頂点は体ごと、採番し直す頂点は経度の表記を引き継ぐ。
@@ -166,7 +184,10 @@ export function pieceVertexIds(
       id = vertex.id;
       pool.vertices.push(vertex);
       if (known === undefined) {
-        if (end) pool.byEnd.set(end.id, id);
+        if (end) {
+          pool.byEnd.set(end.id, id);
+          pool.endRemap.set(end.id, id);
+        }
         else pool.byKey.set(poolKey, id);
       }
     }
@@ -278,13 +299,13 @@ export function buildRemap(
   originalStore: ReadonlyMap<VertexId, Vertex>,
   targetVertexIds: Iterable<VertexId>,
   byCoordSides: readonly ReadonlyMap<string, VertexId>[],
-  byEnd?: ReadonlyMap<VertexId, VertexId>,
+  endRemap?: ReadonlyMap<VertexId, VertexId>,
 ): VertexRemap {
   const remap = new Map<VertexId, VertexId>();
   for (const oldId of targetVertexIds) {
     const old = originalStore.get(oldId);
     if (old === undefined) continue;
-    const end = byEnd?.get(oldId);
+    const end = endRemap?.get(oldId);
     if (end !== undefined) {
       if (end !== oldId) remap.set(oldId, end);
       continue;

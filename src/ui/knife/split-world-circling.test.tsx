@@ -28,7 +28,7 @@ import { applyToEnd } from '../../test-support/apply-to-end';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, leafOf, project, reopen, starts, verts } from '../fixtures-vanish-shape';
 import {
-  ALONG_COAST, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, type Face, type Kinds, type LonLat, type RingSpec,
+  ALONG_COAST, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { beginSplit, lineOf, split, trySplit } from './fixtures-split';
@@ -174,6 +174,21 @@ describe('普通の輪の両端が重なる面の分割（B665）', () => {
     const ids = piecesAt(root, 'A').map((id) => idAt(root, id, [-180, -78]));
     expect(ids[0]).toBeDefined();
     expect(ids).toEqual([ids[0], ids[0]]);
+  });
+
+  it.each([0, 1])('元から東西の端にある頂点を切り口が通っても、両側で共有する（引き継ぐ片 %i）', (inherit) => {
+    const a = seamToSeamWithMiddles();
+    const before = project([hist('A', [1000, 1500].map((year) => ({ year, features: [a.feature], vertices: a.vertices })))]);
+    const root = reopen(split(before, 'A', box(170, -82, 180, -74).at, { closed: true, inherit, year: 1200 }));
+    expect(issues(root)).toEqual([]);
+    const ids = piecesAt(root, 'A', 1200).map((id) => idAt(root, id, [-180, -78], 1200));
+    expect(ids[0]).toBeDefined();
+    expect(ids).toEqual([ids[0], ids[0]]);
+    // 1500 年の面は、東西の端にそれぞれ頂点を持ったまま変わらない。
+    const later = referencedVertexIds(featureByIdAt(root, Y(1500), F('A'))!);
+    expect(new Set(later).size).toBe(later.length);
+    expect(later).toHaveLength(a.vertices.length);
+    expect(sameWorldLand(landAt(root, 'A', 1500)!, landAt(before, 'A', 1500)!)).toBe(true);
   });
 
   it.each([
@@ -359,6 +374,9 @@ describe('世界を一周する輪郭を持つ面で、［分断線を確定］�
   it('1 周を少しでも超える閉じた線は、穴あけと同じく自己交差として断る', () => {
     const over = [[-180, 70], [-60, 70], [60, 70], [180.001, 70], [180.001, 80], [60, 80], [-60, 80], [-180, 80]] as const;
     expect(refusal(A, over, true)).toContain('自己交差');
+    // 東西の端が重なる普通の輪でも同じ。
+    const again = [[-170, -80], [-50, -80], [70, -80], [170, -80], [-140, -80], [-140, -75], [170, -75], [70, -75], [-50, -75], [-170, -75]] as const;
+    expect(refusal(seamToSeam(-85), again, true)).toContain('自己交差');
   });
 
   it('普通の面でも、面の外まで描く案内をする（B772）。一周しない線の自己交差は、自己交差と言う', () => {

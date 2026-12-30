@@ -1486,8 +1486,9 @@ export function checkDirectSplit(
 
   if (world !== undefined) {
     const cut = checkCirclingSplit(world, line);
-    // 地図の切れ目から極までの線など、元の普通の輪なら切れる線もある。
-    if (circles || cut.status === SPLIT_CHECK_STATUS.Splittable) return cut;
+    // 地図の切れ目から極までの線など、元の普通の輪なら切れる線もある。1 周を超えて自分と重なる線は、平面では重なりが
+    // 見えないので、ここで断る。
+    if (circles || cut.status === SPLIT_CHECK_STATUS.Splittable || cut.reason === SPLIT_REJECT.SelfIntersectingCut) return cut;
   }
   if (resolvedMp === undefined) return rejection(SPLIT_REJECT.Unresolvable);
 
