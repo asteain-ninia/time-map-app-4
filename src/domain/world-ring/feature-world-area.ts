@@ -21,7 +21,7 @@ import {
 } from '../hierarchy/resolve-shape';
 import type { FeatureId, VertexId } from '../ids';
 import { shapeCirclesWorld, type Shape } from '../ring';
-import { getVertex, type Vertex, type VertexStore } from '../vertex';
+import { getVertex, sameVertexBody, type Vertex, type VertexStore } from '../vertex';
 import { resolveWorldArea } from './recorded-shape';
 import { joinDisplaySeams, joinWorldDisplaySeams } from './join-display-seams';
 import { combineWorldAreas, normalizedWorldArea } from './world-area-ops';
@@ -131,7 +131,7 @@ export type DrawnArea =
 
 type ReadableDrawnArea = Exclude<DrawnArea, { kind: 'failed' }>;
 
-/** 頂点表が年ごとに作り直されても、形と、引いている全頂点の参照が同じなら表示用の形を再利用できる。
+/** 頂点表が年ごとに作り直されても、形と、引いている全頂点の体（同じ参照、または同じ番号・座標）が同じなら表示用の形を再利用できる。
  * 形だけで覚えると、頂点の移動で古い回答が残る。頂点表全体は保持しない。
  */
 interface LeafDrawnEntry {
@@ -165,7 +165,7 @@ export class DrawnLeafCache {
 
   resolve(shape: Shape, store: VertexStore): ReadableDrawnArea | undefined {
     const known = this.entries.get(shape);
-    if (known !== undefined && known.ids.every((id, i) => getVertex(store, id) === known.refs[i])) {
+    if (known !== undefined && known.ids.every((id, i) => sameVertexBody(getVertex(store, id), known.refs[i]))) {
       // 使用順の最後へ送る。
       this.entries.delete(shape);
       this.entries.set(shape, known);
