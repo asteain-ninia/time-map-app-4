@@ -62,19 +62,19 @@
 //   - save→load reachability + dirty flag (no native dialog fired)
 
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 import {
-  confirmReparentDialogIfOpen,
   launchApp,
   returnToViewMode,
   listedFeatureCount,
 } from '../helpers';
 import { placeSquareScene, fitHalf } from './scene-layout';
 
-import { commitExplorationFace, type ExplorationFaceOptions } from './explore-add-flow';
+import { commitExplorationFace } from './explore-add-flow';
 import { gridCellAtScreen, prepareExplorationGrid } from './explore-grid-flow';
 import { setExplorationDepth } from './explore-depth';
+import { commitExplorationReparent } from './explore-history';
 import { createExploration, showSidebarTab } from './explore-probes';
 
 
@@ -94,19 +94,10 @@ const {
   checkCameraAndVertex: checkCamera,
   checkFileMenu,
   undoAndRedoSplit,
+  probePlayback,
+  timeCamera,
   tryMerge,
 } = createExploration('r3-3');
-
-// 両方の探索で同じ新しい面の作り方を通す。確認と保存結果を読んでから次へ進む。
-async function commitFace(
-  page: Page,
-  cx: number,
-  cy: number,
-  half: number,
-  opts?: ExplorationFaceOptions,
-): Promise<'committed' | 'rejected' | 'conflict'> {
-  return commitExplorationFace(page, record, cx, cy, half, opts);
-}
 
 test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave edit / split×3→merge metamorphic / long playback+step / 40-feature perf+undo-storm', () => {
   test('explore3-r3: reparent via confirm-button, multi-hole vertex+knife edit, consecutive splits then merge with undo/redo, long playback monotone + step, mass-feature perf + undo storm + save/load', async () => {
@@ -122,8 +113,6 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       const box = await inputLayer.boundingBox();
       expect(box).not.toBeNull();
       const b = box!;
-      const cx = b.x + b.width / 2;
-      const cy = b.y + b.height / 2;
 
       const unsaved0 = await diagUnsaved(page);
       if (unsaved0 !== 'なし') record('boot-dirty', `boot unsaved=${unsaved0} (expected なし)`);
@@ -161,7 +150,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       const nestIds: string[] = [];
       const nestHalves: number[] = [];
       for (; level < DEPTH; level += 1) {
-        const res = await commitFace(page, nest.cx, nest.cy, half, {
+        const res = await commitExplorationFace(page, record, nest.cx, nest.cy, half, {
           parentId: level === 0 ? "" : previousNestId,
           name: `nest-L${level}`,
         });
@@ -224,41 +213,15 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
         const confirmVisible = await confirm.isVisible().catch(() => false);
         const confirmEnabled = confirmVisible && (await confirm.isEnabled().catch(() => false));
         record('reparent-confirm-state', `confirm visible=${confirmVisible} enabled=${confirmEnabled} target="${tgtMarker}" parent="${parMarker}"`);
-        if (confirmEnabled) {
-          await confirm.click().catch(() => undefined);
-          // **増分 7**: ［所属を変更］は 3 択の板を開く。地図で拾った上位領域は
-          // 「既存から選ぶ」枝の初期値なので、そのまま確定すれば従来と同じ結果になる。
-          await confirmReparentDialogIfOpen(page);
-          await page.waitForTimeout(160);
-        } else if (parMarker === '') {
-          // The second click resolved no new-parent feature; record so a dead
-          // reparent (selecting then unable to confirm) surfaces.
-          record('reparent-no-parent', 'second reparent click resolved no new-parent; confirm not enabled');
-        }
-        let reparentConflict = false;
-        if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-          reparentConflict = true;
-          record('reparent-conflict', 'reparent surfaced conflict modal');
-          await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-        }
+        expect(confirmEnabled, '所属の変更を確定できる').toBe(true);
+        expect(await commitExplorationReparent(page, record), '所属の変更が確定した').toBe(true);
         await clearStuckModals(page, 'after-reparent');
-        // A domain rejection keeps the tool mounted and shows reparent-message;
-        // a successful commit resets the flow with no message. Read it BEFORE
-        // checkParity (whose returnToViewMode unmounts the tool and clears the message).
-        const rejectionMsg = confirmEnabled
-          ? (((await page.getByTestId('reparent-message').textContent().catch(() => '')) ?? '').trim())
-          : '';
-        if (rejectionMsg !== '') record('reparent-rejected', `confirm rejected: "${rejectionMsg}"`);
         await checkCamera(page, 'after-reparent');
         await shot(page, 'reparented');
         const countAfterReparent = await checkParity(page, 'after-reparent');
         // The strict nest already materialised its direct domains during Add
         // (countBeforeNest + 2*level+1). Do not count those same domains again.
-        const committed = confirmEnabled && !reparentConflict && rejectionMsg === '';
-        record(
-          'reparent-count',
-          `count ${countAfterNest} -> ${countAfterReparent} (confirmEnabled=${confirmEnabled}, noRejection=${committed}, expected=${countAfterNest})`,
-        );
+        record('reparent-count', `count ${countAfterNest} -> ${countAfterReparent} (expected=${countAfterNest})`);
         if (countAfterReparent !== countAfterNest) {
           record(
             'reparent-count-invariant',
@@ -296,7 +259,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       const exCx = exScene.cx;
       const exCy = exScene.cy;
 
-      const bigRes = await commitFace(page, exCx, exCy, exHalf, { name: 'exclave-parent' });
+      const bigRes = await commitExplorationFace(page, record, exCx, exCy, exHalf, { name: 'exclave-parent' });
       if (bigRes === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       const multiHoleOk = bigRes === 'committed';
       // 1面目ができても親候補の末尾は親とは限らない（第71）。
@@ -321,7 +284,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
         ];
         for (let i = 0; i < innerOffsets.length; i += 1) {
           const off = innerOffsets[i]!;
-          const r = await commitFace(page, off[0], off[1], innerHalf, {
+          const r = await commitExplorationFace(page, record, off[0], off[1], innerHalf, {
             parentId: exParentId,
             name: `exclave-inner-${i + 1}`,
           });
@@ -416,7 +379,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       });
       const sx = splitScene.cx;
       const sy = splitScene.cy;
-      const baseRes = await commitFace(page, sx, sy, sHalf, { name: 'split-base' });
+      const baseRes = await commitExplorationFace(page, record, sx, sy, sHalf, { name: 'split-base' });
       if (baseRes === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       if (baseRes !== 'committed') {
         record('split-base-not-committed', `split-base outcome=${baseRes} — knife/merge phase cannot run`);
@@ -469,88 +432,23 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       // D. LONG TIMELINE PLAYBACK (~6s) + manual STEP + ANCHOR ordering.
       // =====================================================================
       await returnToViewMode(page);
-      const playback = page.getByTestId('timeline-playback');
-      if (await playback.isVisible().catch(() => false)) {
-        const speed = page.getByRole('combobox', { name: '再生速度' });
-        if (await speed.isVisible().catch(() => false)) {
-          const optLabels = await speed.locator('option').allTextContents().catch(() => []);
-          if (optLabels.length > 0) {
-            await speed.selectOption({ index: optLabels.length - 1 }).catch(() => undefined);
-          }
-        }
-        const toggle = page.getByRole('button', { name: /再生|一時停止/ }).first();
-        const cur = page.getByTestId('timeline-current');
-        const before = ((await cur.textContent().catch(() => '')) ?? '').trim();
-        if (/NaN|Infinity|undefined/.test(before)) record('timeline-current-malformed', `pre-play="${before}"`);
-
-        await toggle.click().catch(() => undefined); // ▶ play
-        await page.waitForTimeout(120);
-        const pressedDuringPlay = await toggle.getAttribute('aria-pressed').catch(() => null);
-        if (pressedDuringPlay !== 'true') {
-          record('playback-not-pressed', `play button aria-pressed=${pressedDuringPlay} after clicking 再生`);
-        }
-
-        const samples: number[] = [];
-        const parseYear = (t: string): number => {
-          const m = t.match(/-?\d+/);
-          return m ? Number(m[0]) : Number.NaN;
-        };
-        // ~6s of playback (24 × 250ms): a LONGER run than r3-1/r3-2 (~4s).
-        for (let i = 0; i < 24; i += 1) {
-          await page.waitForTimeout(250);
+      await probePlayback(page, 24);
+      // 1 段ずつ進めても、いまの年が壊れないか。
+      const cur = page.getByTestId('timeline-current');
+      const step = page.getByTestId('timeline-step');
+      if (await step.isVisible().catch(() => false)) {
+        const stepSamples: string[] = [];
+        for (let i = 0; i < 4; i += 1) {
+          await step.click().catch(() => undefined);
+          await page.waitForTimeout(80);
           const t = ((await cur.textContent().catch(() => '')) ?? '').trim();
-          if (/NaN|Infinity|undefined/.test(t)) {
-            record('timeline-current-malformed', `play sample ${i}="${t}"`);
-          }
-          const y = parseYear(t);
-          if (Number.isFinite(y)) samples.push(y);
-          if (i === 11) await shot(page, 'playback-mid');
+          stepSamples.push(t);
+          if (/NaN|Infinity|undefined/.test(t)) record('timeline-step-malformed', `step ${i} current="${t}"`);
         }
-        await toggle.click().catch(() => undefined); // ⏸ pause
-        await page.waitForTimeout(150);
-        const pressedAfterPause = await toggle.getAttribute('aria-pressed').catch(() => null);
-        if (pressedAfterPause === 'true') {
-          record('playback-pause-stuck', 'pause click left play button still aria-pressed=true');
-        }
-        await shot(page, 'playback-paused');
-
-        let regressions = 0;
-        for (let i = 1; i < samples.length; i += 1) {
-          const prev = samples[i - 1];
-          const curY = samples[i];
-          if (prev !== undefined && curY !== undefined && curY < prev) regressions += 1;
-        }
-        if (regressions > 0) {
-          record('playback-non-monotone', `timeline-current regressed ${regressions}× during play: ${JSON.stringify(samples)}`);
-        }
-        if (samples.length >= 2) {
-          const first = samples[0];
-          const last = samples[samples.length - 1];
-          if (first !== undefined && last !== undefined && last === first) {
-            record('playback-no-advance', `timeline-current did not advance during ~6s play (stayed ${first})`);
-          }
-        }
-        const after = ((await cur.textContent().catch(() => '')) ?? '').trim();
-        if (/NaN|Infinity|undefined/.test(after)) record('timeline-current-malformed', `post-pause="${after}"`);
-
-        // --- manual STEP probing: drive timeline-step forward/back; current finite.
-        const step = page.getByTestId('timeline-step');
-        if (await step.isVisible().catch(() => false)) {
-          const stepSamples: string[] = [];
-          for (let i = 0; i < 4; i += 1) {
-            await step.click().catch(() => undefined);
-            await page.waitForTimeout(80);
-            const t = ((await cur.textContent().catch(() => '')) ?? '').trim();
-            stepSamples.push(t);
-            if (/NaN|Infinity|undefined/.test(t)) record('timeline-step-malformed', `step ${i} current="${t}"`);
-          }
-          record('timeline-step', `step samples=${JSON.stringify(stepSamples)}`);
-          await shot(page, 'playback-stepped');
-        } else {
-          record('timeline-step-missing', 'timeline-step control not visible');
-        }
+        record('timeline-step', `step samples=${JSON.stringify(stepSamples)}`);
+        await shot(page, 'playback-stepped');
       } else {
-        record('playback-control-missing', 'timeline-playback control not visible');
+        record('timeline-step-missing', 'timeline-step control not visible');
       }
       await checkCamera(page, 'after-playback');
 
@@ -575,7 +473,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
           // カメラが変わっても、同じ世界座標のセルを画面に写す。
           const cell = grid[r]![c]!;
           const { cx: gxc, cy: gyc, half: gh } = await gridCellAtScreen(page, cell);
-          const res = await commitFace(page, gxc, gyc, gh, { name: `grid-${r}-${c}`, parentId: "", fixedCell: cell });
+          const res = await commitExplorationFace(page, record, gxc, gyc, gh, { name: `grid-${r}-${c}`, parentId: "", fixedCell: cell });
           if (res === 'committed') placed += 1;
           else if (res === 'conflict') {
             gridConflicts += 1;
@@ -598,53 +496,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
 
       // --- PERF: pan + zoom burst over the dense scene; time each leg. ----------
       await returnToViewMode(page);
-      const lbox = await inputLayer.boundingBox();
-      const wx = lbox ? lbox.x + lbox.width / 2 : cx;
-      const wy = lbox ? lbox.y + lbox.height / 2 : cy;
-
-      const timeLeg = async (label: string, fn: () => Promise<void>): Promise<void> => {
-        const t0 = Date.now();
-        await fn();
-        const dt = Date.now() - t0;
-        if (dt > 4500) record('perf-slow-leg', `${label} took ${dt}ms with ${countAfterGrid} features`);
-        await checkCamera(page, `perf-${label}`);
-      };
-
-      await timeLeg('zoom-in', async () => {
-        for (let i = 0; i < 20; i += 1) {
-          await page.mouse.move(wx, wy);
-          await page.mouse.wheel(0, -120);
-          await page.waitForTimeout(8);
-        }
-      });
-      await shot(page, 'perf-zoomed-in');
-
-      await timeLeg('pan-burst', async () => {
-        const pan = async (dx: number, dy: number): Promise<void> => {
-          await page.mouse.move(wx, wy);
-          await page.mouse.down();
-          for (let s = 1; s <= 6; s += 1) {
-            await page.mouse.move(wx + (dx * s) / 6, wy + (dy * s) / 6);
-            await page.waitForTimeout(6);
-          }
-          await page.mouse.up();
-          await page.waitForTimeout(20);
-        };
-        await pan(700, 0);
-        await pan(-1400, 0);
-        await pan(0, 700);
-        await pan(0, -1400);
-      });
-      await shot(page, 'perf-panned');
-
-      await timeLeg('zoom-out', async () => {
-        for (let i = 0; i < 26; i += 1) {
-          await page.mouse.move(wx, wy);
-          await page.mouse.wheel(0, 120);
-          await page.waitForTimeout(8);
-        }
-      });
-      await shot(page, 'perf-zoomed-out');
+      await timeCamera(page, { featureCount: countAfterGrid, zoomIn: 20, reach: 700, zoomOut: 26, slowMs: 4500 });
 
       // --- UNDO STORM: fire many undos, then verify history + finiteness. -------
       await armEditTool(page, 'select');

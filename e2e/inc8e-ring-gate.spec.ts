@@ -14,6 +14,7 @@ import {
   armAddAreaTool,
   commitFace,
   enterEditMode,
+  confirmVertexDelete,
   launchApp,
   squareCorners,
   type ScreenPoint,
@@ -111,9 +112,7 @@ test.describe('増分 8E — G-14: 穴の頂点の編集は確定前の検査を
 
       await page.mouse.click(cx, cy - 10, { button: 'right' });
       await page.locator('[data-item-kind="deleteVertex"]').click();
-      await expect(page.getByTestId('vertex-delete-impact')).toBeVisible();
-      await page.getByTestId('vertex-delete-impact-confirm').click();
-      await expect(page.getByTestId('vertex-delete-impact')).toHaveCount(0);
+      await confirmVertexDelete(page);
 
       await expect(page.getByTestId('statusbar-result')).toContainText(
         'この頂点を削除すると穴と穴が交わるため、削除できません（「穴のある面」の',

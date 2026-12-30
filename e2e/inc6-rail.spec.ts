@@ -26,14 +26,9 @@ import {
   railLaneStats,
   railMarkPositions,
   railView,
+  resizeViewport,
 } from './helpers';
 import { FRESH_LAUNCH } from './shared-launch';
-
-/** 窓の大きさを変えて、レイアウトが落ち着くまで待つ。 */
-async function resizeWindow(page: Page, width: number, height: number): Promise<void> {
-  await page.setViewportSize({ width, height });
-  await page.waitForTimeout(150);
-}
 
 /** その要素が親の矩形からはみ出していないか（教訓 5.74 の検出）。 */
 async function overflowingChildren(page: Page, containerTestId: string): Promise<string[]> {
@@ -62,7 +57,7 @@ test.describe('増分 6 — 時刻レールの寸法（設計書 §C.7 / §B.4�
   test('帯は 112px で、1280×800 の地図は 912×588px（設計書の完了の定義）', async () => {
     const { app, page } = await launchApp();
     try {
-      await resizeWindow(page, 1280, 800);
+      await resizeViewport(page, 1280, 800);
       const rail = (await page.getByTestId('timeline').boundingBox())!;
       expect(Math.round(rail.height)).toBe(112);
 
@@ -110,7 +105,7 @@ test.describe('増分 6 — 時刻レールの寸法（設計書 §C.7 / §B.4�
         [959, 'keysOnly'],
         [800, 'keysOnly'],
       ] as const) {
-        await resizeWindow(page, width, 800);
+        await resizeViewport(page, width, 800);
         await expect(page.getByTestId('rail-controls')).toHaveAttribute('data-fold', fold);
         expect(
           await overflowingChildren(page, 'rail-controls'),
@@ -122,7 +117,7 @@ test.describe('増分 6 — 時刻レールの寸法（設計書 §C.7 / §B.4�
         await expect(page.getByTestId('timeline-playback')).toBeVisible();
       }
       // **広げたら戻る**（教訓 5.69 の検出: 狭くする側だけ見るとこの欠陥は通る）。
-      await resizeWindow(page, 1600, 800);
+      await resizeViewport(page, 1600, 800);
       await expect(page.getByTestId('rail-controls')).toHaveAttribute('data-fold', 'full');
       await expect(page.getByTestId('rail-step-100')).toBeVisible();
     } finally {
@@ -137,7 +132,7 @@ test.describe('増分 6 — 時刻レールの寸法（設計書 §C.7 / §B.4�
     const { app, page } = await launchApp();
     try {
       for (const width of [1120, 1000, 900, 800]) {
-        await resizeWindow(page, width, 800);
+        await resizeViewport(page, width, 800);
         const inRow = async (id: string): Promise<boolean> =>
           (await page.getByTestId('rail-controls').locator(`[data-testid="${id}"]`).count()) > 0;
         const rowHas = {
@@ -183,7 +178,7 @@ test.describe('増分 6 — 時刻レールの寸法（設計書 §C.7 / §B.4�
   test('再生を押しても操作列の幅が動かない（畳みの予算が押すたびに崩れない）', async () => {
     const { app, page } = await launchApp();
     try {
-      await resizeWindow(page, 1120, 800);
+      await resizeViewport(page, 1120, 800);
       const width = async (): Promise<number> =>
         Math.round((await page.getByTestId('timeline-playback').boundingBox())!.width);
       const stopped = await width();
@@ -200,10 +195,10 @@ test.describe('増分 6 — 時刻レールの寸法（設計書 §C.7 / §B.4�
   test('窓高 700px 未満でレーンが 20px に縮み、地物を選んでも縮んだまま（K-3）', async () => {
     const { app, page } = await launchApp();
     try {
-      await resizeWindow(page, 1280, 800);
+      await resizeViewport(page, 1280, 800);
       expect(Math.round((await page.getByTestId('rail-lane').boundingBox())!.height)).toBe(28);
 
-      await resizeWindow(page, 1280, 660);
+      await resizeViewport(page, 1280, 660);
       const short = Math.round((await page.getByTestId('rail-lane').boundingBox())!.height);
       expect(short).toBe(20);
 
@@ -249,7 +244,7 @@ test.describe('増分 6 — V11（選んだ地物の変化年が軸から読め�
   test('印の位置が錨の年と一致し、押すとその年へ 1 手で行ける', async () => {
     const { app, page } = await launchApp();
     try {
-      await resizeWindow(page, 1280, 800);
+      await resizeViewport(page, 1280, 800);
       // 0 年・1 年・…・9 年に錨を持つ 1 地物（自分の履歴を持つ形）。
       await loadSyntheticAnchors(page, 10, { asAggregateChild: false });
       await page.getByTestId('sidebar-tab-list').click();
@@ -314,7 +309,7 @@ test.describe('増分 6 — 規模（設計書 §F.2 の受け入れ条件）', 
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
     try {
-      await resizeWindow(page, 1280, 800);
+      await resizeViewport(page, 1280, 800);
       await loadSyntheticAnchors(page, 50_000, { asAggregateChild: false });
       await page.getByTestId('sidebar-tab-list').click();
       await page.locator('[data-testid^="feature-list-item-"]').first().click();
@@ -651,7 +646,7 @@ test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3�
     let moved = 0;
     const first = await launchApp();
     try {
-      await resizeWindow(first.page, 1600, 1000);
+      await resizeViewport(first.page, 1600, 1000);
       const before = await listHeight(first.page);
       const splitter = (await first.page.getByTestId('sidebar-splitter').boundingBox())!;
       const x = splitter.x + splitter.width / 2;
@@ -668,15 +663,15 @@ test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3�
 
     const second = await launchApp({ keepSidebarSplit: true });
     try {
-      await resizeWindow(second.page, 1600, 1000);
+      await resizeViewport(second.page, 1600, 1000);
       await expect.poll(async () => Math.abs((await listHeight(second.page)) - moved)).toBeLessThanOrEqual(1);
-      await resizeWindow(second.page, 1600, 600);
+      await resizeViewport(second.page, 1600, 600);
       const sidebar = (await second.page.getByTestId('sidebar').boundingBox())!;
       const properties = (await second.page.getByTestId('sidebar-panel-properties').boundingBox())!;
       expect(await listHeight(second.page)).toBeLessThan(moved);
       expect(properties.y + properties.height).toBeLessThanOrEqual(sidebar.y + sidebar.height + 1);
       // 窓を戻すと、決めた位置に戻る。
-      await resizeWindow(second.page, 1600, 1000);
+      await resizeViewport(second.page, 1600, 1000);
       await expect.poll(async () => Math.abs((await listHeight(second.page)) - moved)).toBeLessThanOrEqual(1);
     } finally {
       await second.app.close();
@@ -689,9 +684,9 @@ test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3�
     let initial = 0;
     let initialSmall = 0;
     try {
-      await resizeWindow(first.page, 1280, 800);
+      await resizeViewport(first.page, 1280, 800);
       initialSmall = await listHeight(first.page);
-      await resizeWindow(first.page, 1600, 1000);
+      await resizeViewport(first.page, 1600, 1000);
       const splitter = first.page.getByTestId('sidebar-splitter');
       initial = await listHeight(first.page);
       const box = (await splitter.boundingBox())!;
@@ -702,10 +697,10 @@ test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3�
       await first.page.mouse.move(x, y - 60, { steps: 4 });
       await first.page.mouse.up();
       await expect.poll(() => listHeight(first.page)).toBeLessThan(initial - 40);
-      await resizeWindow(first.page, 1280, 800);
+      await resizeViewport(first.page, 1280, 800);
       await splitter.dblclick();
       await expect.poll(async () => Math.abs((await listHeight(first.page)) - initialSmall)).toBeLessThanOrEqual(1);
-      await resizeWindow(first.page, 1600, 1000);
+      await resizeViewport(first.page, 1600, 1000);
       await expect.poll(async () => Math.abs((await listHeight(first.page)) - initial)).toBeLessThanOrEqual(1);
       await splitter.press('Home');
       await expect.poll(() => listHeight(first.page)).toBeLessThan(initial - 10);
@@ -716,10 +711,10 @@ test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3�
     }
     const second = await launchApp({ keepSidebarSplit: true });
     try {
-      await resizeWindow(second.page, 1600, 1000);
+      await resizeViewport(second.page, 1600, 1000);
       await expect.poll(async () => Math.abs((await listHeight(second.page)) - initial)).toBeLessThanOrEqual(1);
       expect(await second.page.getByTestId('sidebar-panel-list').evaluate((el) => el.style.flex)).toBe('');
-      await resizeWindow(second.page, 1280, 800);
+      await resizeViewport(second.page, 1280, 800);
       await expect.poll(async () => Math.abs((await listHeight(second.page)) - initialSmall)).toBeLessThanOrEqual(1);
     } finally {
       await second.app.close();
@@ -732,7 +727,7 @@ test.describe('増分 6 — 逃げ道 2（束の吹き出し）と錨表の規�
   test('同じ年に重なる錨は、押すと束の吹き出しが 100ms 以内に開く', async () => {
     const { app, page } = await launchApp();
     try {
-      await resizeWindow(page, 1280, 800);
+      await resizeViewport(page, 1280, 800);
       // 1200 年の中に 12 本（月ごと）。**同じ日には置けない**（系列は開始が厳密に増加する）
       // ので、月で分けたものが「1 年に複数の錨がある」形になる。
       await loadSyntheticAnchors(page, 12, { asAggregateChild: false, withinOneYear: 12 });
@@ -814,7 +809,7 @@ test.describe('増分 6 — 時刻を動かした 1 コマ（設計書 §F.2 の
     test.setTimeout(180_000);
     const { app, page } = await launchApp();
     try {
-      await resizeWindow(page, 1280, 800);
+      await resizeViewport(page, 1280, 800);
       await loadSyntheticAnchors(page, 50_000, { asAggregateChild: false });
 
       /**

@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import { BASEMAP_STRINGS } from '../../src/ui/settings/strings';
-import { launchApp } from '../helpers';
+import { launchApp, leaveViewMode } from '../helpers';
 import { openOpsBase } from './ops';
 import { MANUAL_STILL_DIR, makeScenarioWorkDir } from './recorder';
 
@@ -30,8 +30,7 @@ test('ops-basemap-still', async () => {
   try {
     await openOpsBase(page, { workDir: work, savedPath: join(work, 'unused.gimoza') });
     // 鍵を開ける（読むだけのままだと、差し替えのボタンは押せない形で出る）。
-    await page.getByTestId('mode-view').click();
-    await expect(page.getByTestId('mode-view')).toHaveAttribute('aria-pressed', 'false');
+    await leaveViewMode(page);
     await page.getByTestId('menu-tools').click();
     await page.getByTestId('menu-items-tools').locator('[data-command="tools.settings"]').click();
     await expect(page.getByTestId('settings-dialog')).toBeVisible();

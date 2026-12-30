@@ -4,10 +4,8 @@
 // 画面はどれも窓いっぱいの幕を持つので、重なりの順が違うと、確認は見えているのに押せないか、元の画面の
 // 後ろに隠れる。押せることは `force` を使わない click で見る（押さない試し押しでも、覆われていれば落ちる）。
 
-import { readFileSync } from 'node:fs';
 
 import { expect, test, type Page } from '@playwright/test';
-import { strFromU8, unzipSync } from 'fflate';
 
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
 import { manifestSchema } from '../src/domain/persistence/schema';
@@ -26,6 +24,7 @@ import {
 } from './helpers';
 import { FRESH_LAUNCH } from './shared-launch';
 import { writeProjectFile } from './fixtures/project-file';
+import { savedManifest } from './saved-manifest';
 
 const RENAMED = 'Renamed';
 
@@ -43,8 +42,7 @@ function writeProject(): string {
 }
 
 function namesIn(path: string): readonly string[] {
-  const payload = unzipSync(new Uint8Array(readFileSync(path)))['manifest.json']!;
-  const manifest = manifestSchema.parse(JSON.parse(strFromU8(payload)));
+  const manifest = manifestSchema.parse(savedManifest(path));
   return manifest.histories.flatMap((h) =>
     h.entries.flatMap((entry) => entry.anchor.snapshot.features.map((f) => f.attributes.name)));
 }

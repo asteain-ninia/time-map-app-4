@@ -43,6 +43,15 @@ async function mapAreaRect(page: Page): Promise<{
   return box!;
 }
 
+/** 次の手順の案内が、切れずに全部見える。 */
+async function expectGuideWhole(page: Page, text: string): Promise<void> {
+  const guide = page.getByTestId('option-bar-next-step').locator('.option-bar__next-text');
+  await expect(guide).toHaveText(text);
+  const width = await guide.evaluate((el) => ({ text: el.scrollWidth, box: el.clientWidth }));
+  expect(width.box).toBeGreaterThan(0);
+  expect(width.text, text).toBeLessThanOrEqual(width.box);
+}
+
 test.describe('オプションバーの枠（設計書 §C.4）', () => {
   test('全幅 × 40px 固定の行として、地図セルの外に存在する', async () => {
     const { app, page } = await launchApp();
@@ -198,18 +207,11 @@ test.describe('B594 — 所属の案内は 1366px の幅で切れない', () => 
       await drawFace(page, squareCorners(right, y, DEFAULT_FACE_HALF), { name: '西の国' });
       await armToolUnselected(page, 'edit.reparent');
 
-      const guide = page.getByTestId('option-bar-next-step').locator('.option-bar__next-text');
-      const expectWhole = async (text: string) => {
-        await expect(guide).toHaveText(text);
-        const width = await guide.evaluate((el) => ({ text: el.scrollWidth, box: el.clientWidth }));
-        expect(width.box).toBeGreaterThan(0);
-        expect(width.text, text).toBeLessThanOrEqual(width.box);
-      };
-      await expectWhole(REPARENT_STRINGS.guidePickTarget);
+      await expectGuideWhole(page, REPARENT_STRINGS.guidePickTarget);
       await page.mouse.click(left, y);
-      await expectWhole(REPARENT_STRINGS.guidePickParent);
+      await expectGuideWhole(page, REPARENT_STRINGS.guidePickParent);
       await page.mouse.click(right, y);
-      await expectWhole(REPARENT_STRINGS.guideConfirm);
+      await expectGuideWhole(page, REPARENT_STRINGS.guideConfirm);
     } finally {
       await app.close();
     }
@@ -230,20 +232,13 @@ test.describe('B593 — 分割と穴あけの確定の案内は 1366px の幅で
       await drawFace(page, squareCorners(cx, cy, half), { name: '東の国' });
       await enterEditMode(page);
 
-      const guide = page.getByTestId('option-bar-next-step').locator('.option-bar__next-text');
-      const expectWhole = async (text: string) => {
-        await expect(guide).toHaveText(text);
-        const width = await guide.evaluate((el) => ({ text: el.scrollWidth, box: el.clientWidth }));
-        expect(width.box).toBeGreaterThan(0);
-        expect(width.text, text).toBeLessThanOrEqual(width.box);
-      };
 
       await page.getByTestId('tool-edit.drill').click();
       await page.mouse.click(cx, cy);
       await page.mouse.click(cx - 60, cy + 60);
       await page.mouse.click(cx + 60, cy + 60);
       await page.mouse.click(cx, cy - 60);
-      await expectWhole(DRILL_STRINGS.guideDrawRegionReady);
+      await expectGuideWhole(page, DRILL_STRINGS.guideDrawRegionReady);
       await page.keyboard.press('Enter');
       await expect(page.getByTestId('add-property-form')).toBeVisible();
       await page.getByTestId('add-form-cancel').click();
@@ -252,11 +247,11 @@ test.describe('B593 — 分割と穴あけの確定の案内は 1366px の幅で
       await page.mouse.click(cx, cy);
       await page.mouse.click(cx - 60, cy + 60);
       await page.mouse.click(cx + 60, cy + 60);
-      await expectWhole(KNIFE_GUIDE.DrawCutReady);
+      await expectGuideWhole(page, KNIFE_GUIDE.DrawCutReady);
       await page.mouse.click(cx, cy - 60);
-      await expectWhole(KNIFE_GUIDE.DrawCutClosable);
+      await expectGuideWhole(page, KNIFE_GUIDE.DrawCutClosable);
       await page.mouse.click(cx - 60, cy + 60);
-      await expectWhole(KNIFE_STRINGS.nextStepClosed);
+      await expectGuideWhole(page, KNIFE_STRINGS.nextStepClosed);
       await page.keyboard.press('Enter');
       await expect(page.getByTestId('knife-inheritor-dialog')).toBeVisible();
       await page.getByTestId('knife-confirm-inheritor').click();

@@ -46,8 +46,8 @@ import {
   controlProblems,
   type ControlMetrics,
   type LaunchedApp,
-  type ScreenPoint,
   clickMenuCommand,
+  rectCorners,
 } from '../helpers';
 import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
 
@@ -157,8 +157,12 @@ function copyRealData(): { dir: string; path: string } {
 
 test.describe('画面の文言の巡回（project: tour）', () => {
   test.beforeAll(() => {
+    // 検査が落ちるとワーカーが作り直され、ここがもう一度走る。同じ実行（親のプロセスが同じ）で集めた場面は消さない。
+    const runMark = join(SCENE_DIR, `run-${String(process.ppid)}`);
+    if (existsSync(runMark)) return;
     rmSync(SCENE_DIR, { recursive: true, force: true });
     mkdirSync(SCENE_DIR, { recursive: true });
+    writeFileSync(runMark, '');
     writeFileSync(join(OUT, 'user-words.json'), `${JSON.stringify(USER_WORDS, null, 1)}\n`);
   });
 
@@ -397,20 +401,14 @@ test.describe('画面の文言の巡回（project: tour）', () => {
     const { app, page } = await launchSized(() => launchApp());
     try {
       await scene(page, 'F01-conflict', '重なりの解決の板', async () => {
-        const rect = (cx: number, cy: number, hw: number, hh: number): readonly ScreenPoint[] => [
-          [cx - hw, cy - hh],
-          [cx + hw, cy - hh],
-          [cx + hw, cy + hh],
-          [cx - hw, cy + hh],
-        ];
         await jumpToYear(page, 1200);
         await armAddAreaTool(page);
         const b = await addInputLayerBox(page);
         const cx = b.x + b.width / 2;
         const cy = b.y + b.height / 2;
-        await drawFace(page, rect(cx, cy, 150, 40), { name: '巡回の横長' });
+        await drawFace(page, rectCorners(cx, cy, 150, 40), { name: '巡回の横長' });
         await armAddAreaTool(page);
-        await drawFace(page, rect(cx, cy, 40, 140), { name: '巡回の縦長', waitForSelection: false });
+        await drawFace(page, rectCorners(cx, cy, 40, 140), { name: '巡回の縦長', waitForSelection: false });
         await expect(page.getByTestId('conflict-dialog')).toBeVisible();
       }, async () => undefined);
     } finally {
@@ -453,7 +451,9 @@ test.describe('画面の文言の巡回（project: tour）', () => {
 
   test('全部の場面の操作部品が見た目の決まりに沿う', () => {
     const problems = new Set<string>();
-    for (const name of readdirSync(SCENE_DIR).filter((n) => n.endsWith('.json'))) {
+    const names = readdirSync(SCENE_DIR).filter((n) => n.endsWith('.json'));
+    expect(names.length, '見る場面がある').toBeGreaterThan(0);
+    for (const name of names) {
       // eslint-disable-next-line no-restricted-syntax -- この巡回が書き出した JSON を読む。ソースや CSS ではなく、改行に左右されない
       const scene = JSON.parse(readFileSync(join(SCENE_DIR, name), 'utf8')) as {
         id: string;

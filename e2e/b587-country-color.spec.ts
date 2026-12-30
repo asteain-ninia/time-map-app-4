@@ -5,7 +5,15 @@ import { DEFAULT_BASE_COLORS } from '../src/domain/coloring';
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
 import { defaultDirectDomainName } from '../src/domain/promotion/direct-domain';
 import { STYLE_STRINGS } from '../src/ui/property/messages';
-import { enterEditMode, jumpToYear, launchApp, loadProject, openDepthOptions, openPropertySection } from './helpers';
+import {
+  enterEditMode,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  openDepthOptions,
+  openPropertySection,
+  pressOnMap,
+} from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
 const blue = DEFAULT_BASE_COLORS[0]!;
@@ -42,11 +50,6 @@ async function styleOf(page: Page, id: string) {
   const section = page.getByTestId('style-section');
   return { auto: section.getByLabel(STYLE_STRINGS.autoColorLabel), fill: section.getByLabel(STYLE_STRINGS.fillColorLabel, { exact: true }) };
 }
-async function key(page: Page, chord: string): Promise<void> {
-  await page.getByTestId('statusbar-result').click();
-  await expect(page.getByTestId('app-focus-owner')).toHaveText('map');
-  await page.keyboard.press(chord);
-}
 async function drawn(page: Page, id: string): Promise<string | undefined> {
   return page.evaluate((id) => (window as unknown as {
     __E2E__: { getDrawnFeatureFills: () => Record<string, string> };
@@ -77,23 +80,23 @@ test('B587: 手動色の隣の国・直轄領・歴史の錨を保存と取り�
     const p = await styleOf(page, 'P');
     await expect(p.fill).not.toHaveValue(blue);
     const color = await p.fill.inputValue();
-    await key(page, 'Escape');
+    await pressOnMap(page, 'Escape');
     await expect.poll(() => drawn(page, 'P')).toBe(color);
     await expect.poll(() => drawn(page, 'Q')).toBe(blue);
     await depth(page, 1);
     await expect.poll(() => drawn(page, 'D')).toBe(color);
     await expect.poll(() => drawn(page, 'E')).toBe(manual);
     await expect((await styleOf(page, 'D')).fill).toHaveValue(color);
-    await key(page, 'Control+z');
+    await pressOnMap(page, 'Control+z');
     await expect((await styleOf(page, 'P')).fill).toHaveValue(blue);
-    await key(page, 'Control+y');
+    await pressOnMap(page, 'Control+y');
     await expect((await styleOf(page, 'P')).fill).toHaveValue(color);
     await jumpToYear(page, 1199);
     await expect((await styleOf(page, 'P')).fill).toHaveValue(blue);
     await jumpToYear(page, 1400);
     await expect((await styleOf(page, 'P')).fill).toHaveValue(green);
     await expect((await styleOf(page, 'D')).fill).toHaveValue(green);
-    await key(page, 'Control+s');
+    await pressOnMap(page, 'Control+s');
     await page.getByTestId('overwrite-confirm').click();
     await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);
     expect(await loadProject(page, path)).toBe('loaded');

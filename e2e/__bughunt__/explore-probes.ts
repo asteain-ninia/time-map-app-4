@@ -19,6 +19,7 @@ import {
   placeVertices,
   returnToViewMode,
   squareCorners,
+  textOf,
   TOOLS_TAKING_SELECTION,
 } from '../helpers';
 import { saveExplorationSplit } from './explore-history';
@@ -53,6 +54,19 @@ export async function confirmMergeOptions(page: Page): Promise<boolean> {
   await page.getByTestId('merge-options-confirm').click().catch(() => undefined);
   await dialog.waitFor({ state: 'detached', timeout: 6000 }).catch(() => undefined);
   return true;
+}
+
+/** 重なりの解決の画面で、どの行も先頭の選択肢を選ぶ。 */
+export async function resolveEveryRow(page: Page): Promise<void> {
+  const rows = page.getByTestId('conflict-rows').locator('li');
+  const n = await rows.count();
+  for (let i = 0; i < n; i += 1) {
+    const radio = rows.nth(i).getByRole('radio').first();
+    if ((await radio.count()) > 0) {
+      await radio.check().catch(() => undefined);
+      await page.waitForTimeout(40);
+    }
+  }
 }
 
 /**
@@ -299,7 +313,9 @@ export function createExploration(shotPrefix: string) {
     if ((await modal.count()) === 0) return 'no-modal';
     // n-way chooser (commit 01ed1d6): a vertical 2-point cut yields 2 pieces →
     // knife-choose-0 / knife-choose-1 (index-based, not the old A/B testids).
-    await page.getByTestId('knife-choose-0').click().catch(() => undefined);
+    const choose0 = page.getByTestId('knife-choose-0');
+    await expect(choose0).toBeVisible();
+    await choose0.click();
     await page.getByTestId('knife-confirm-inheritor').click().catch(() => undefined);
     await page.waitForTimeout(120);
     const form = page.getByTestId('add-property-form');
@@ -415,7 +431,7 @@ export function createExploration(shotPrefix: string) {
       }
       return 'merged';
     }
-    const msg = ((await page.getByTestId('merge-message').textContent().catch(() => '')) ?? '').trim();
+    const msg = await textOf(page, 'merge-message');
     if (msg) record('merge-flow-note', `merge produced message="${msg}"`);
     else record('merge-flow-note', 'merge-confirm not enabled (fewer than 2 valid targets resolved)');
     return 'no-confirm';
@@ -474,9 +490,9 @@ export function createExploration(shotPrefix: string) {
 
   /**
    * いちばん速い速度で再生し、250ms ごとに `sampleCount` 回（偶数）、年を読む。年が壊れない・戻らない・
-   * 進むかと、一時停止が効くかを記録する。
+   * 進むかと、一時停止が効くかを記録する。`changeSpeed` なら、半分の所で速度をいちばん遅くしてから戻す。
    */
-  async function probePlayback(page: Page, sampleCount: number): Promise<void> {
+  async function probePlayback(page: Page, sampleCount: number, { changeSpeed = false } = {}): Promise<void> {
     const playback = page.getByTestId('timeline-playback');
     if (await playback.isVisible().catch(() => false)) {
       // Pick the fastest 再生速度 available so the run covers many years.
@@ -513,7 +529,14 @@ export function createExploration(shotPrefix: string) {
         }
         const y = parseYear(t);
         if (Number.isFinite(y)) samples.push(y);
-        if (i === sampleCount / 2 - 1) await shot(page, 'playback-mid');
+        if (i === sampleCount / 2 - 1) {
+          if (changeSpeed) {
+            await speed.selectOption({ index: 0 });
+            await page.waitForTimeout(120);
+            await speed.selectOption({ index: (await speed.locator('option').count()) - 1 });
+          }
+          await shot(page, 'playback-mid');
+        }
       }
       await toggle.click().catch(() => undefined); // ⏸ pause
       await page.waitForTimeout(150);
@@ -549,14 +572,15 @@ export function createExploration(shotPrefix: string) {
     }
   }
 
-  /** 地物を描いたまま、拡大・移動・縮小する時間を測り、4 秒を超えたら記録する。 */
+  /** 地物を描いたまま、拡大・移動・縮小する時間を測り、`slowMs`（既定は 4 秒）を超えたら記録する。 */
   async function timeCamera(
     page: Page,
-    { featureCount, zoomIn, reach, zoomOut }: {
+    { featureCount, zoomIn, reach, zoomOut, slowMs = 4000 }: {
       readonly featureCount: number;
       readonly zoomIn: number;
       readonly reach: number;
       readonly zoomOut: number;
+      readonly slowMs?: number;
     },
   ): Promise<void> {
     const lbox = await page.getByTestId('map-input-layer').boundingBox();
@@ -568,9 +592,7 @@ export function createExploration(shotPrefix: string) {
       const t0 = Date.now();
       await fn();
       const dt = Date.now() - t0;
-      // Headless has no FPS meter; a single interaction leg taking >4s over this
-      // (small) scene is a jank proxy worth flagging.
-      if (dt > 4000) record('perf-slow-leg', `${label} took ${dt}ms with ${featureCount} features`);
+      if (dt > slowMs) record('perf-slow-leg', `${label} took ${dt}ms with ${featureCount} features`);
       await checkCamera(page, `perf-${label}`);
     };
 

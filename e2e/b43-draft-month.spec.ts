@@ -3,12 +3,11 @@
 // 直す前は年と細かさだけを見ていたので、同じ年の中で 3 月 → 9 月と動くと板が出ず、吸着した
 // 頂点 id ごと下書きが 9 月の記録になった（実機で確かめた: 新しい面が 9 月に相手の頂点 id を共有した）。
 
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
-import { strFromU8, unzipSync } from 'fflate';
 
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
 
@@ -20,6 +19,7 @@ import {
   launchApp,
   squareCorners,
 } from './helpers';
+import { savedManifest } from './saved-manifest';
 
 /** 「直接ジャンプ」の月を入れて飛ぶ。板が出る場面でも使うので、動いたことは確かめない。 */
 async function requestMonth(page: Page, month: number): Promise<void> {
@@ -74,9 +74,7 @@ test.describe('B43 — 作図中に月だけが動いても、下書きを次の
       // 捨てたあとで同じ場所に打っても、記録に 9 月の別の地物の頂点は持ち込まれていない。
       await page.keyboard.press('Control+s');
       await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
-      const manifest = JSON.parse(
-        strFromU8(unzipSync(new Uint8Array(readFileSync(target)))['manifest.json']!),
-      ) as { histories: readonly { featureId: string }[] };
+      const manifest = savedManifest(target) as { histories: readonly { featureId: string }[] };
       expect(manifest.histories.map((h) => h.featureId)).toEqual([otherId]);
     } finally {
       await app.close();

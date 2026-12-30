@@ -57,7 +57,7 @@ import { test, expect } from '@playwright/test';
 
 import { launchApp, returnToViewMode, listedFeatureCount, tryCommitSquareFace } from '../helpers';
 import { SCENE_MARGIN, placeSquareScene, fitHalf } from './scene-layout';
-import { createExploration, showSidebarTab, confirmMergeOptions } from './explore-probes';
+import { createExploration, showSidebarTab } from './explore-probes';
 
 import { commitExplorationFace } from './explore-add-flow';
 
@@ -72,6 +72,7 @@ const {
   diagUnsaved,
   checkParity,
   knifeSplitVertical,
+  tryMerge,
   shot,
   clearStuckModals,
   checkFileMenu,
@@ -340,32 +341,7 @@ test.describe('BUGHUNT R3-2 — deep-nest reparent / nested vertex-edit / split�
       const countBeforeMerge = await checkParity(page, 'before-merge');
       if (splitsDone > 0 && (await armEditTool(page, 'merge'))) {
         await shot(page, 'merge-armed');
-        // bughunt3 fix: the 結合 tool now collects targets by click then commits via
-        // its OWN 結合を確定 button (data-testid merge-confirm), mirroring the knife's
-        // 分断線を確定 (the domain runs validateMergePreconditions at confirm, 教訓 5.26).
-        // Click two adjacent split-sibling faces to toggle them into the target set.
-        await page.mouse.click(sx - 50, sy + 28);
-        await page.waitForTimeout(70);
-        await page.mouse.click(sx + 50, sy + 28);
-        await page.waitForTimeout(120);
-        const mergeConfirm = page.getByTestId('merge-confirm');
-        if (
-          (await mergeConfirm.isVisible().catch(() => false)) &&
-          (await mergeConfirm.isEnabled().catch(() => false))
-        ) {
-          await mergeConfirm.click().catch(() => undefined);
-          await page.waitForTimeout(220);
-          // FR-52: merge-confirm opens the options dialog; 確定 with the seeded
-          // defaults runs the merge (this probe asserts the count drops below).
-          await confirmMergeOptions(page);
-          if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-            await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-          }
-        } else {
-          const msg = ((await page.getByTestId('merge-message').textContent().catch(() => '')) ?? '').trim();
-          if (msg) record('merge-flow-note', `merge produced message="${msg}"`);
-          else record('merge-flow-note', 'merge-confirm not enabled (fewer than 2 valid targets resolved)');
-        }
+        await tryMerge(page, sx - 50, sy + 28, sx + 50, sy + 28);
         await clearStuckModals(page, 'after-merge');
         await shot(page, 'merged');
         await checkCamera(page, 'after-merge');

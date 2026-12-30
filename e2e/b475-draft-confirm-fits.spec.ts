@@ -6,13 +6,9 @@ import { expect, test } from '@playwright/test';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
 import { addInputLayerBox, armAddAreaTool, drawFace, enterEditMode, launchApp, squareCorners } from './helpers';
+import { LONG_NAMES, WINDOW_SIZES } from './fixtures/window-fit';
 
-const NAMES = {
-  '日本語 40 字': '東方辺境諸侯領連合王国及び北部高原自治都市同盟共同統治地域特別行政管区第七番区画',
-  '区切りの無い英数字 80 字': 'Abcdefghij'.repeat(8),
-} as const;
-
-for (const [label, name] of Object.entries(NAMES)) {
+for (const [label, name] of Object.entries(LONG_NAMES)) {
   test(`B475: 入力を捨てる前の確認が枠からはみ出さない（${label}）`, async () => {
     const { app, page } = await launchApp();
     try {
@@ -26,11 +22,7 @@ for (const [label, name] of Object.entries(NAMES)) {
       const confirm = page.getByTestId('draft-discard-confirm');
       await expect(confirm).toBeVisible();
 
-      for (const size of [
-        { width: 1280, height: 800 },
-        { width: 1024, height: 700 },
-        { width: 800, height: 600 },
-      ]) {
+      for (const size of WINDOW_SIZES) {
         await page.setViewportSize(size);
         const where = `${String(size.width)}x${String(size.height)}`;
         const fit = await confirm.evaluate((el) => {
