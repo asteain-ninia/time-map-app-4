@@ -24,6 +24,7 @@
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, normalizeSeries, type AnchorEntry } from '../anchor-series';
+import { applyAutoColors } from '../coloring/style-permission';
 import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
 import {
   FEATURE_KIND,
@@ -370,7 +371,7 @@ function exactCopiedShape(shape: Shape, store: VertexStore, built: BuiltDirectDo
 /**
  * B994（所有者 2026-12-30）: 終了年を消した末端地物が、国の終わりを延ばしたときの写しのままなら、下位領域を
  * 失った集約地物の記録に戻す。印は保存しない。直前の集約地物からの切れ目のない続きと、現在の下位領域から
- * 作り直した写しを照合する。どれかの欄や形が違う、又は証拠がそろわないなら、解除された末端地物の記録を残す。
+ * 作り直した写しを照合する。自動配色の塗り色・選択色以外に違いがある、又は証拠がそろわないなら、解除された末端地物の記録を残す。
  * 開始側の延長・錨の削除・通常の面の終了年の解除は扱わない。より新しい別の記録も動かさない。
  */
 export function restoreUnchangedLeafExtension(
@@ -437,7 +438,12 @@ export function restoreUnchangedLeafExtension(
     if (self?.kind !== FEATURE_KIND.Leaf || now[i]?.anchor !== entry.anchor) return after;
     const noShape: Shape = { rings: [] };
     const expected = createLeafFeature(featureId, aggregate.attributes, aggregate.color, noShape, commonOptionalOf(aggregate));
-    if (JSON.stringify(canonicalFeature({ ...self, shape: noShape })) !== JSON.stringify(canonicalFeature(expected)) ||
+    // B994: 自動配色による塗り色・選択色の差だけは、利用者が写しを直した証拠にならない。自動配色の許可、
+    // パレット・透明度・境界色と手動で選んだ色は引き続き厳密に見る。直轄領の色の印がある記録も含めて守る。
+    const color = aggregate.color.autoColorEnabled && self.color.autoColorEnabled && self.directDomainColorByUser !== true
+      ? applyAutoColors(self.color, aggregate.color.fillColor, aggregate.color.selectedColor)
+      : self.color;
+    if (JSON.stringify(canonicalFeature({ ...self, color, shape: noShape })) !== JSON.stringify(canonicalFeature(expected)) ||
       !exactCopiedShape(self.shape, entry.anchor.snapshot.vertices, built)) return after;
   }
   // 形が一致したすべての錨を、同じ欄を持つ集約地物の写しに戻す。後段の同じ中身の錨を吸収する処理に任せる。

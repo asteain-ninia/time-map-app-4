@@ -1,8 +1,9 @@
 // B994: 終了年を解除する操作を画面の確定バインディングに通す。保存形式の印は増やさず、
-// 現在の記録から復元した写しと全部一致する場合に限って元の不在へ戻す。
+// 現在の記録から復元した写しと全部一致する場合（自動配色の色の差は除く）に限って元の不在へ戻す。
 import { describe, expect, it } from 'vitest';
 
 import { createColorInfo } from '../domain/attributes';
+import { DEFAULT_BASE_COLORS } from '../domain/coloring/palette';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency';
 import { buildSnapshot } from '../domain/editing/edit-flow';
 import { referencedVertexIds, withColor } from '../domain/feature';
@@ -13,7 +14,7 @@ import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
 
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
-import { createLiveShapeEditBinding } from './consistency-binding';
+import { createLiveEditBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { aggOf, existsIn, hist, issues, leafOf, preSave, project, verts, Y } from './fixtures-vanish-shape';
@@ -228,4 +229,167 @@ describe('B994 終了年の解除', () => {
     expect(serialized(reopen(back))).toBe(serialized(back));
   });
 
+});
+
+// #703 と B994 の組合せの裁定（2026-12-30）: 隣国の色との衝突を避けただけなら、写した期間を解除できる。
+function colorFixture(neighborAggregate: boolean, neighborAuto = false, pAuto = true, record: 'ongoing' | 'end' | 'tail' = 'ongoing'): DomainRoot {
+  const first = DEFAULT_BASE_COLORS[0]!;
+  const color = createColorInfo(pAuto, first, first, '#111111');
+  const qColor = createColorInfo(neighborAuto, first, first, '#111111');
+  const neighbor = neighborAggregate ? 'C' : 'Q';
+  return project([
+    hist('A', [{ year: 1000, end: 1500, features: [withColor(leafOf('A', ['a', 'b', 'c', 'd'], { parent: 'P' }), manual)],
+      vertices: verts([['a', 0, 0], ['b', 10, 0], ['c', 10, 10], ['d', 0, 10]]) }]),
+    hist('P', [
+      { year: 1000, ...(record === 'end' ? { end: 1500 } : {}), features: [withColor(aggOf('P'), color)], vertices: [] },
+      ...(record === 'tail' ? [{ year: 1500, end: 1600, features: [withColor(aggOf('P'), color)], vertices: [] }] : []),
+    ]),
+    ...(neighborAggregate ? [hist('Q', [{ year: 1500, end: 1700, features: [withColor(aggOf('Q'), qColor)], vertices: [] }])] : []),
+    hist(neighbor, [{ year: 1500, end: 1700, features: [withColor(leafOf(neighbor, ['e', 'f', 'g', 'h'],
+      neighborAggregate ? { parent: 'Q' } : {}), qColor)],
+      vertices: verts([['e', 10, 0], ['f', 20, 0], ['g', 20, 10], ['h', 10, 10]]) }]),
+  ]);
+}
+function colorExtension(base: DomainRoot): DomainRoot {
+  const result = end(base, 'P', history(base, 'P').series.entries.at(-1)!.start.year, 1700);
+  expect(existsIn(result, 'P')).toEqual(['1000-1700']);
+  expect(feature(result, 'P', 1499).color).toEqual(feature(base, 'P', 1499).color);
+  return result;
+}
+
+describe('B994: 国どうしの自動配色で変わった写し', () => {
+  it.each([
+    [false, false, 'ongoing'], [false, true, 'ongoing'], [true, false, 'ongoing'], [true, true, 'ongoing'],
+    [false, false, 'end'], [false, true, 'end'], [true, false, 'end'], [true, true, 'end'],
+    [false, false, 'tail'], [false, true, 'tail'], [true, false, 'tail'], [true, true, 'tail'],
+  ] as const)(
+    'すぐ終了年を解除して元の不在に戻す（隣国が集約=%s, 自動色=%s, 記録=%s）', (neighborAggregate, neighborAuto, record) => {
+      const base = colorFixture(neighborAggregate, neighborAuto, true, record);
+      const copied = colorExtension(base);
+      const oldColor = feature(base, 'P', 1499).color;
+      const copyColor = feature(copied, 'P', 1500).color;
+      const qColor = feature(copied, 'Q', 1500).color;
+      if (record === 'tail') {
+        expect(referencedVertexIds(feature(copied, 'P', 1500))).toEqual(expect.arrayContaining([asVertexId('e'), asVertexId('h')]));
+        // 末端どうしでは #703 より前から塗り分けられる。集約の隣国も #703 と合わせると塗り分けられる。
+        if (!neighborAggregate) expect(copyColor.fillColor).not.toBe(oldColor.fillColor);
+      }
+
+      const back = end(reopen(copied), 'P', 1500, null);
+      expect(existsIn(back, 'P')).toEqual(['1000-1500']);
+      expect(history(back, 'P').series.entries).toEqual([{ ...history(base, 'P').series.entries[0]!, end: null }]);
+      // 隣国の番号を共有するための頂点採番は変わり得るが、隣国の色・形・存続期間はその時のまま残る。
+      expect(feature(back, 'Q', 1500).color).toEqual(qColor);
+      expect(existsIn(back, 'Q')).toEqual(['1500-1700']);
+      expect(serialized(reopen(back))).toBe(serialized(back));
+    });
+});
+
+/** App の［この年に歴史の錨を作成］（usePropertyEditing）と同じ提案・確定。 */
+function createAnchorHere(root: DomainRoot, year: number): DomainRoot {
+  const time = Y(year);
+  const result = createLiveEditBinding({ getRoot: () => root }, UI_COMMAND_LABEL.CreateAnchor)
+    .startProcess(createEditProposal(asFeatureId('P'), time, { feature: feature(root, 'P', year), vertices: [] }));
+  if (result.status !== PROCESS_STATUS.Committed) throw Error(JSON.stringify(result));
+  const cmd = maybeComposeAutoRecolor(result.command, root, time);
+  const after = cmd.execute(root).state;
+  expect(cmd.undo(after).state).toBe(root);
+  expect(cmd.redo(root).state).toBe(after);
+  quiet(after);
+  return after;
+}
+
+describe('B994: 自動の色だけと利用者が書いた属性を区別する', () => {
+  it('実際に錨を作る操作で生じた明示の終了年も、写しの自動色だけなら戻る', () => {
+    const base = colorFixture(false);
+    // 1500 年の錨を作る時点では州がまだ存在している。隣国とは同じ境の頂点を引用する。
+    const initial = { ...base, histories: base.histories.map((h) => h.featureId !== asFeatureId('A') ? h :
+      hist('A', [{ year: 1000, features: [withColor(leafOf('A', ['a', 'e', 'h', 'd'], { parent: 'P' }), manual)],
+        vertices: verts([['a', 0, 0], ['e', 10, 0], ['h', 10, 10], ['d', 0, 10]]) }])) };
+    const made = createAnchorHere(initial, 1500);
+    expect(history(made, 'P').series.entries.map((e) => e.start.year)).toEqual([1000, 1500]);
+    const limited = end(made, 'P', 1500, 1600);
+    const empty = end(limited, 'A', 1000, 1500);
+    expect(existsIn(empty, 'P')).toEqual(['1000-1500']);
+    expect(history(empty, 'P').series.entries.at(-1)?.end?.year).toBe(1600);
+    const copied = colorExtension(empty);
+    expect(feature(copied, 'P', 1500).color.fillColor).not.toBe(feature(empty, 'P', 1499).color.fillColor);
+    expect(feature(copied, 'P', 1500).color.fillColor).not.toBe(feature(copied, 'Q', 1500).color.fillColor);
+    const back = end(reopen(copied), 'P', 1500, null);
+    expect(existsIn(back, 'P')).toEqual(['1000-1500']);
+    expect(history(back, 'A')).toEqual(history(empty, 'A'));
+    expect(history(back, 'P').series.entries).toEqual([{ ...history(empty, 'P').series.entries[0]!, end: null }]);
+  });
+
+  it('自動配色を切っただけでも利用者の欄が変わるので、終わりを解除しても続く', () => {
+    const copied = colorExtension(colorFixture(false, false, true, 'tail'));
+    const changed = edit(copied, 1500, { autoColorEnabled: false });
+    const continued = ensureContinued(changed, 1500);
+    expect(feature(continued, 'P', 1899).color.autoColorEnabled).toBe(false);
+  });
+
+  it('自動配色に戻して写しと欄が同じになれば、色だけの違いは未編集として戻る', () => {
+    const copied = colorExtension(colorFixture(false, false, true, 'tail'));
+    const manualChanged = edit(copied, 1500, { autoColorEnabled: false, fillColor: '#f0aa00', selectedColor: '#aabbcc' });
+    expect(feature(manualChanged, 'P', 1500).color.autoColorEnabled).toBe(false);
+    const restoredAuto = edit(manualChanged, 1500, { autoColorEnabled: true });
+    expect(feature(restoredAuto, 'P', 1500).color.autoColorEnabled).toBe(true);
+    const back = end(reopen(restoredAuto), 'P', 1500, null);
+    expect(existsIn(back, 'P')).toEqual(['1000-1500']);
+  });
+
+  it('元から自動配色が無効で、変更していない色は戻すが、選んだ塗り色・選択色は残す', () => {
+    const copied = colorExtension(colorFixture(false, false, false, 'tail'));
+    expect(feature(copied, 'P', 1500).color).toEqual(feature(copied, 'P', 1499).color);
+    expect(existsIn(end(reopen(copied), 'P', 1500, null), 'P')).toEqual(['1000-1500']);
+    const changed = edit(copied, 1500, { fillColor: '#f0aa00', selectedColor: '#aabbcc' });
+    const back = ensureContinued(changed, 1500);
+    expect(feature(back, 'P', 1899).color).toMatchObject({ autoColorEnabled: false, fillColor: '#f0aa00', selectedColor: '#aabbcc' });
+  });
+
+  it.each([
+    ['塗りの透明度', { fillOpacity: 0.42 }],
+    ['選択の透明度', { selectedOpacity: 0.31 }],
+    ['境界色', { borderColor: '#aabbcc' }],
+    ['パレット', { paletteTheme: '変更したパレット' }],
+  ] as const)('%s は自動配色に戻しても利用者の値を残す', (_, values) => {
+    const copied = colorExtension(colorFixture(false, false, true, 'tail'));
+    const manualChanged = edit(copied, 1500, { autoColorEnabled: false, ...values });
+    const restoredAuto = edit(manualChanged, 1500, { autoColorEnabled: true });
+    const back = end(reopen(restoredAuto), 'P', 1500, null);
+    expect(existsIn(back, 'P')).toEqual(['1000']);
+    expect(feature(back, 'P', 1899).color).toMatchObject({ autoColorEnabled: true, ...values });
+  });
+
+  it('直轄領の色の印を持つ保存記録は、自動配色の色だけを見て戻さない', () => {
+    const before = fixture(undefined, true, true);
+    const extra = hist('W', [{ year: 1000, features: [withColor(leafOf('W', ['w1', 'w2', 'w3', 'w4'], { parent: 'U' }), manual)],
+      vertices: verts([['w1', 30, 0], ['w2', 40, 0], ['w3', 40, 10], ['w4', 30, 10]]) }]);
+    const copied = extend({ ...before, histories: [...before.histories, extra] });
+    // 保存形式が持つ直轄領の利用者の色の印を読む例（通常の延長操作がこの印を付けるという意味ではない）。
+    const marked = { ...copied, histories: copied.histories.map((h) => h.featureId !== asFeatureId('P') ? h : {
+      ...h, series: { entries: h.series.entries.map((e) => e.start.year !== 1500 ? e : {
+        ...e, anchor: { ...e.anchor, snapshot: { ...e.anchor.snapshot, features: e.anchor.snapshot.features.map((f) => ({
+          ...f, directDomain: true as const, directDomainColorByUser: true as const,
+        })) } },
+      }) },
+    }) };
+    const back = end(reopen(marked), 'P', 1500, null);
+    expect(existsIn(back, 'P')).toEqual(['1000']);
+    expect(feature(back, 'P', 1899)).toMatchObject({ directDomain: true, directDomainColorByUser: true });
+  });
+
+  it.each([
+    { name: '新しい名' },
+    { autoColorEnabled: false, fillColor: '#abc123' },
+  ] as const)('自動配色の写しに新しい錨の欄と終了解除を同時保存する %#', (values) => {
+    const copied = colorExtension(colorFixture(false, false, true, 'tail'));
+    const entry = history(copied, 'P').series.entries.at(-1)!;
+    const clear = buildSetEndIntent(asFeatureId('P'), entry.anchor.id, null);
+    const attrs = { featureId: asFeatureId('P'), editTime: Y(1650), attributes: { ...valuesFromFeature(feature(copied, 'P', 1650)), ...values } };
+    const back = settle(copied, createLiveIntervalBinding({ getRoot: () => copied }).start(...propertySaveSteps([clear], attrs, false)));
+    expect(existsIn(back, 'P')).toEqual(['1000']);
+    expect(valuesFromFeature(feature(back, 'P', 1899))).toMatchObject(values);
+    expect(serialized(reopen(back))).toBe(serialized(back));
+  });
 });
