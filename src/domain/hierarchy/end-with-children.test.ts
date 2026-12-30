@@ -498,6 +498,14 @@ describe('歴史の錨の編集で、印は元の終わりの境にだけ残る'
     expect(endTime(end)).toEqual(y(1500));
   });
 
+  it('国の歴史の錨に載っている別の国は、同じ年に終わっても解散で、その州は残る', () => {
+    const own = agg('N', { year: 1200, end: 1500, marked: true });
+    const both: FeatureHistory = { ...own, series: { entries: own.series.entries.map((e) =>
+      ({ ...e, anchor: anchorOf('both', [aggregate('N'), aggregate('G')], []) })) } };
+    const histories = [both, leaf('P', { year: 1200, parent: 'N' }), leaf('Q', { year: 1200, parent: 'G' })];
+    expect([1499, 1500].map((t) => at(histories, t))).toEqual(['G N P<N Q<G', 'Q']);
+  });
+
   it('持ち主でない地物の記録を自分の系列へ写すときは、印を写さない', () => {
     const own = agg('N', { year: 1200, end: 1500, marked: true });
     const both: FeatureHistory = { ...own, series: { entries: own.series.entries.map((e) =>

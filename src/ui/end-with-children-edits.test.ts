@@ -101,6 +101,18 @@ describe('終わったままの国の、ただ 1 つの州の開始年を動か�
     }
   });
 
+  it.each([['最上位', parentNone], ['別の国', parentExisting(fid('M'))]] as const)(
+    '州の開始年を動かした後に国を%sへ移すと、国は終わらなくなり、州が戻る年から州と直轄領に分かれる', (_name, to) => {
+      const world = union(true);
+      const edited = committed(changeStart(
+        { ...world, histories: [...world.histories, nation('M', [1000]), land('W', 80, false, [1000, undefined, 'M'])] }, 'P', 1000, 1950));
+      const after = committed(stateOf(startMove(edited, Y(1400), [fid('N')], to)));
+      expect(entriesOf(after, 'N')).toEqual(['1000-面', '1400-面', '1950-国']);
+      expect([1500, 1949].map((y) => existing(after, y))).toEqual([['M', 'N', 'W'], ['M', 'N', 'W']]);
+      expect(existing(after, 1950)).toHaveLength(5);
+      expect(issues(after)).toEqual([]);
+    });
+
   it('州の古い歴史の錨を消しても、下位領域を持つ 1 枚の面を残さない', () => {
     const edited = committed(remove(project([
       nation('L', [1000, 1100, undefined, true]), land('K', 60, false, [1000, undefined, 'L']), nation('N', [1000, undefined, 'L']),
@@ -136,11 +148,16 @@ describe('終わったままの地物が現れる編集で、確定してはい�
       land('Q', 10, false, [1000, undefined, 'N'], [1600, undefined, 'M']), land('X', 20, false, [1000]),
     ]), 'X', 1500, 3, 3));
     expect(remove(deleted, 'Q', 1600)).toBe(PROCESS_STATUS.Rejected);
+    // 断りの文のとおり、食い違う年に隣の共有頂点を戻せば確定する。
+    expect(issues(committed(remove(committed(moveCorner(deleted, 'X', 1800, 3, -3)), 'Q', 1600)))).toEqual([]);
     const extended = committed(moveCorner(project([
       nation('L', [1000, 1100, undefined, true], [1600]), land('Q', 10, false, [1000, 1100, 'L']), land('P', 0, false, [1000, undefined, 'L']),
       land('X', 20, false, [1000]),
     ]), 'X', 1450, 3, 3));
-    for (const end of [1650, null]) expect(setEnd(extended, 'Q', 1000, end)).toBe(PROCESS_STATUS.Rejected);
+    for (const end of [1650, null]) {
+      expect(setEnd(extended, 'Q', 1000, end)).toBe(PROCESS_STATUS.Rejected);
+      expect(issues(committed(setEnd(committed(moveCorner(extended, 'X', 1600, 3, -3)), 'Q', 1000, end)))).toEqual([]);
+    }
   });
 });
 
