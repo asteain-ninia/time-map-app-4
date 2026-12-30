@@ -678,7 +678,7 @@ describe('B368 S1 — 斜めの辺（計画 §3.4。仮決定 42 の座標）', 
   it.each([
     { lon: 15.4875, lat: 14.8125 },
     { lon: 14.745, lat: 15.555 },
-  ])('対照: B にだけ入れる（元の地物の錨に入らない形）と、($lon, $lat) では前の年に T 字ができるので、部品は何も書かない', ({ lon, lat }) => {
+  ])('対照: B にだけ入れる（元の地物の歴史の錨に入らない形）と、($lon, $lat) では前の年に T 字ができるので、部品は何も書かない', ({ lon, lat }) => {
     const hs = material();
     const r = insertCollinearVertex(hs, edgeOf('p', 'q'), [onEdge(lon, lat)], Y(2000), CAL, (f) => f.id === asFeatureId('B'));
     expect(r.notApplied).toBe(NOT_APPLIED.EarlierTJunction);
