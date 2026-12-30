@@ -4,7 +4,7 @@
 // 親が存在しない区間）と、結ぶは `parentAbsenceWithin` を結果地物が居る区間（`merge/later-events.ts`）に当てたもの。
 // その区間は、移した・結んだ地物を読む側で最上位と読む（B191）。ここは文にするだけ。純粋。
 
-import { endWithParentWithin, parentAbsenceWithin, upcomingParentAbsence, type ParentAbsence, type CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
+import { parentAbsenceWithin, upcomingParentAbsence, type ParentAbsence, type CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import { existenceIndexOf, existingSliceAt, type ExistenceIndex } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import { mergeResultWindow } from '../../domain/merge/later-events';
@@ -37,8 +37,8 @@ export function parentAbsenceNotice(
 
 /**
  * `at` で `targetIds` を結合し、結果地物を `parentId` の下に置くときの予告メッセージ。結果地物が存在する区間だけで
- * 数える（結果地物が終わった後に親が終わっても、最上位になる地物がないので表示しない）。親が下位領域ごと終わるなら、
- * 結果地物も同じ年に終わることを言う。所属変更で移す地物の分は、試した確定から `reparent/outcome-preview.ts` が言う。
+ * 数える（結果地物が終わった後に親が終わっても、最上位になる地物がないので表示しない）。親が下位領域ごと終わる年に土地の
+ * 続く主体があれば、結果地物は最上位で続くので（`affiliation/return-anchors.ts`）、解散と同じ文になる。
  */
 export function mergeParentAbsenceNotice(
   histories: readonly FeatureHistory[],
@@ -52,14 +52,7 @@ export function mergeParentAbsenceNotice(
 ): string | null {
   const endingIds = mergeEndingTargets(existingSliceAt(histories, at, calendar).features, targetIds);
   const window = mergeResultWindow(histories, targetIds, endingIds, parentId, at, index, carryAcrossAbsence);
-  const together = endWithParentWithin(index, parentId, window);
-  const lines = [
-    together === null ? null : PARENT_ABSENCE_STRINGS.resultEndsWithParent(
-      parentName, formatTimePoint(together.from), together.reappearsAt === null ? null : formatTimePoint(together.reappearsAt),
-    ),
-    absenceText(index, parentId, parentName, parentAbsenceWithin(index, parentId, window)),
-  ].filter((line) => line !== null);
-  return lines.length === 0 ? null : lines.join(PARENT_ABSENCE_STRINGS.sentenceSeparator);
+  return absenceText(index, parentId, parentName, parentAbsenceWithin(index, parentId, window));
 }
 
 function absenceText(index: ExistenceIndex, parentId: FeatureId, parentName: string, absence: ParentAbsence | null): string | null {

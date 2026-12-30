@@ -9,7 +9,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { boundariesOf, insideAny, intersectIntervals, splitSeriesAtTimes } from './series-intervals';
+import { boundariesOf, insideAny, intersectIntervals, splitSeriesAtTimes, type TimeInterval } from './series-intervals';
 
 /** 新しい系列の元の地物が、一緒に終わったままの間に戻る年。 */
 export interface SourceReturns {
@@ -17,6 +17,8 @@ export interface SourceReturns {
   readonly times: readonly TimePoint[];
   /** 数える元の地物が変わりうる年（{@link counts}）。 */
   readonly changes: readonly TimePoint[];
+  /** 新しい系列が、一緒に終わってからまだ戻っていない区間。 */
+  readonly waits: readonly TimeInterval[];
   /** `t` に、新しい系列がまだ戻っていないか。 */
   readonly awaiting: (t: TimePoint) => boolean;
   /** 元の地物 `id` の土地を、`t` の新しい系列の土地に数えるか（一緒に終わったままの間は、存在する年だけ）。 */
@@ -55,6 +57,7 @@ export function sourceReturnsUnder(
   return {
     times: firsts.flatMap(({ back }) => back ?? []),
     changes: boundariesOf([...present, ...ended]),
+    waits,
     awaiting: (t) => insideAny(t, waits, calendar),
     counts: (id, t) => !insideAny(t, ended, calendar) || insideAny(t, presentOf.get(id) ?? [], calendar),
   };

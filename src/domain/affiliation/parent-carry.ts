@@ -864,8 +864,7 @@ export function parentAbsenceWithin(
     ],
     calendar,
   );
-  // 上位領域と一緒に終わったままの年は、最上位にはならない（決まり 6）。
-  const missing = subtractIntervals(subtractIntervals(window, parentExists, calendar), endingChildrenIntervals(index, parentId), calendar);
+  const missing = subtractIntervals(window, parentExists, calendar);
   const first = [...missing].sort((a, b) => compare(a.start, b.start, calendar))[0];
   if (first === undefined) return null;
   // 再び現れる年は **親が存在する次の区間の開始年** とする。存在しない区間の終了年は、移動される側の
@@ -875,13 +874,4 @@ export function parentAbsenceWithin(
   const back = parentExists.find((iv) => compare(iv.start, first.start, calendar) > 0);
   const reappears = back !== undefined && insideAny(back.start, window, calendar) ? back.start : null;
   return { from: first.start, reappearsAt: reappears };
-}
-
-/** 区間 `window` の間 `parentId` の下に居る地物が、上位領域と一緒に終わる最初の年と、再び存在する年。無ければ null。純粋。 */
-export function endWithParentWithin(
-  index: ExistenceIndex, parentId: FeatureId, window: readonly TimeInterval[],
-): ParentAbsence | null {
-  const first = endingChildrenIntervals(index, parentId).find(({ start }) => insideAny(start, window, index.calendar));
-  if (first === undefined) return null;
-  return { from: first.start, reappearsAt: first.end !== null && insideAny(first.end, window, index.calendar) ? first.end : null };
 }

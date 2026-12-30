@@ -165,13 +165,6 @@ export const CONSISTENCY_BINDING_TEXT = {
 export const PARENT_ABSENCE_STRINGS = {
   /** 名前が空の上位領域の呼び方。 */
   unnamedParent: '名前のない上位領域',
-  /** 2 つの予告を続けて言うときの区切り。 */
-  sentenceSeparator: '。',
-  parent: (name: string): string =>
-    name.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(name)}`,
-  /** 結合後の地物が、下位領域ごと終わる上位領域と同じ年に終わる（B730）。 */
-  resultEndsWithParent: (parentName: string, year: string, returns: string | null): string =>
-    `${PARENT_ABSENCE_STRINGS.parent(parentName)}が下位領域と一緒に終了するため、結合後の地物も${year}で終了します${returns === null ? '' : `（${returns}から再び存在します）`}`,
   /**
    * 所属変更では後の記録で別の所属を選んだ地物もいるため、親を指し続ける地物に限って言う。結ぶも同じ文を使う（B395）。
    * `that` は `label` の時点をもう一度指す言い方（`formatThatTime`）。
@@ -182,7 +175,7 @@ export const PARENT_ABSENCE_STRINGS = {
     reappears: { readonly label: string; readonly that: string } | null,
     endsHere = true,
   ): string =>
-    `${PARENT_ABSENCE_STRINGS.parent(parentName)}は${from.label}` +
+    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${from.label}` +
     (endsHere ? 'で終了して存在しなくなるため、' : 'には存在しないため、') +
     `${from.that}も所属先にこの上位領域を指定している地物は最上位になります` +
     (reappears === null ? '' : `。${reappears.label}に上位領域が再び存在するため、${reappears.that}も所属先にこの上位領域を指定している地物はその下位領域になります`),
