@@ -317,6 +317,13 @@ describe('アプリ全体設定（1-3）', () => {
     expect(mergeAppPrefs(moved, { renderFps: 30 }).sidebarListHeight).toBe(320);
   });
 
+  it('B1059: 明示したnullは保存先の境界を既定に戻し、省略と不正値は旧位置を保つ', () => {
+    const moved = mergeAppPrefs(DEFAULT_APP_PREFS, { sidebarListHeight: 320 });
+    expect(mergeAppPrefs(moved, { sidebarListHeight: null }).sidebarListHeight).toBeNull();
+    expect(mergeAppPrefs(moved, { sidebarListHeight: -5 }).sidebarListHeight).toBe(320);
+    expect(mergeAppPrefs(moved, { renderFps: 30 }).sidebarListHeight).toBe(320);
+  });
+
   it('書いた値を読み戻せる', () => {
     const text = JSON.stringify({
       snapDistancePx: 12,
