@@ -58,6 +58,11 @@ export function soleDirectDomainAt(
   return { domain, vertices, stopsAt: a === null || (b !== null && compare(b, a, calendar) < 0) ? b : a };
 }
 
+/** 地物 `id` の、`time` の形の記録を持つ地物。直轄領だけの国なら直轄領、ほかは `id` のまま。 */
+export function shapeOwnerAt(histories: readonly FeatureHistory[], id: FeatureId, time: TimePoint, calendar: Calendar): FeatureId {
+  return soleDirectDomainAt(histories, id, time, calendar)?.domain.id ?? id;
+}
+
 // 同じ国と形からは同じ地物を返す。別の年の断面と参照で比べる箇所でも、編集と区別できる。
 const copies = new WeakMap<AggregateFeature, WeakMap<LeafFeature, LeafFeature>>();
 
@@ -85,6 +90,15 @@ function singleAreaReplacements(features: readonly Feature[]): ReadonlyMap<Featu
     replacements.set(domain, undefined);
   }
   return replacements;
+}
+
+/** 断面 `features` の地物 `feature` の、地図での姿。国と 1 枚の面で見せる直轄領なら国、ほかは `feature` のまま。 */
+export function displayedAs(features: readonly Feature[], feature: Feature): Feature {
+  if (!isDirectDomainLeaf(feature)) return feature;
+  const country = features.find(f => f.id === feature.parentId);
+  if (country?.kind !== FEATURE_KIND.Aggregate) return feature;
+  const domain = soleDomains(features).get(country.id);
+  return domain?.id === feature.id ? singleArea(country, domain) : feature;
 }
 
 /**

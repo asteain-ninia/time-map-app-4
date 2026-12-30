@@ -43,7 +43,7 @@ import { referencedVertexIds } from '../domain/feature';
 import { applyByMovePeriod, applyEditProposal, editStayOf } from '../domain/editing/apply-proposal';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { alignPoleCorners } from '../domain/editing/align-pole-corners';
-import { soleDirectDomainAt } from '../domain/hierarchy/sole-direct-domain';
+import { shapeOwnerAt } from '../domain/hierarchy/sole-direct-domain';
 import { anchorEditTable } from '../domain/editing/anchor-edit';
 import { applyAnchorEdit, type AnchorEditSnapshot } from '../domain/editing/apply-anchor-edit';
 import { citedAnywhere, followHoldersByYear, newlyCited, shareResolvedCorners, vertexIdsAtSpots } from '../domain/editing/connect-new-borders';
@@ -755,8 +755,10 @@ function editPorts(
  * 掴んでいない隣の地物の、両側の辺がどちらも 180 度以上になる形を見つける）。吸着先が違う位置にある、より新しい年の
  * 歴史の錨では、吸着した頂点は利用者が動かした量と関係のない所へ移るので、1 つ前の頂点から短いほうでつながる所に
  * 置き、輪が世界を一周する形だけを断る（`geo/long-edge.ts` の `IntroducedLongEdgeHints.snapped`）。
+ *
+ * `owner` は形の記録を持つ地物。直轄領だけの国を編集する提案では、国ではなく直轄領。
  */
-function longEdgeHintsOf(snapshot: FeatureSnapshot): LongEdgeHints {
+function longEdgeHintsOf(snapshot: FeatureSnapshot, owner: FeatureId): LongEdgeHints {
   const previousIdOf = new Map<VertexId, VertexId>();
   for (const [from, to] of snapshot.movedVertexRenames ?? []) previousIdOf.set(to, from);
   const pair = snapshot.sharePair;
@@ -764,7 +766,7 @@ function longEdgeHintsOf(snapshot: FeatureSnapshot): LongEdgeHints {
   return {
     previousIdOf,
     ...(snapshot.movedLonDeg === undefined ? {} : { movedLonDeg: snapshot.movedLonDeg }),
-    ...(snapshot.landFlipped === true && snapshot.feature !== undefined ? { flipped: snapshot.feature.id } : {}),
+    ...(snapshot.landFlipped === true ? { flipped: owner } : {}),
     ...(pair === undefined || landing === undefined
       ? {}
       : { snapped: { id: pair.target, previousId: pair.dragged, landing } }),
@@ -867,23 +869,26 @@ function connectMovedFaces(
  */
 const editPortsFor =
   (access: DomainRootAccess, label: string | undefined, sharesOnBorders = true) =>
-  (proposal: EditProposal<FeatureSnapshot>, stay: CornerStay | undefined): ConsistencyPorts<DomainRoot, FeatureSnapshot> => ({
-    ...editPorts(
-      access,
-      label,
-      longEdgeHintsOf(proposal.snapshot),
-      (proposal.snapshot.reusedVertices ?? []).length > 0 ? proposal.featureId : undefined,
-    ),
-    ...(sharesOnBorders
-      ? {
-          applyProposal: (current: DomainRoot, p: EditProposal<FeatureSnapshot>): DomainRoot =>
-            applyByMovePeriod(applyEditProposal(current, p, calendar), p, stay, calendar, (state, part) =>
-              settleJoined(access, current, state, p, new Set(placedVertexIdsOf(part.snapshot)))),
-          settleBeforeCommit: (before: DomainRoot, finalState: DomainRoot) =>
-            applyByMovePeriod(finalState, proposal, stay, calendar, (state, part, until) => connectMovedFaces(before, state, part, until)),
-        }
-      : {}),
-  });
+  (proposal: EditProposal<FeatureSnapshot>, stay: CornerStay | undefined): ConsistencyPorts<DomainRoot, FeatureSnapshot> => {
+    const owner = shapeOwnerAt(access.getRoot().histories, proposal.featureId, proposal.anchorTime, calendar);
+    return {
+      ...editPorts(
+        access,
+        label,
+        longEdgeHintsOf(proposal.snapshot, owner),
+        (proposal.snapshot.reusedVertices ?? []).length > 0 ? owner : undefined,
+      ),
+      ...(sharesOnBorders
+        ? {
+            applyProposal: (current: DomainRoot, p: EditProposal<FeatureSnapshot>): DomainRoot =>
+              applyByMovePeriod(applyEditProposal(current, p, calendar), p, stay, calendar, (state, part) =>
+                settleJoined(access, current, state, p, new Set(placedVertexIdsOf(part.snapshot)))),
+            settleBeforeCommit: (before: DomainRoot, finalState: DomainRoot) =>
+              applyByMovePeriod(finalState, proposal, stay, calendar, (state, part, until) => connectMovedFaces(before, state, part, until)),
+          }
+        : {}),
+    };
+  };
 
 /** 直した中身が止まる年。確定が使う 1 本と同じものを、確定の前の根に当てて引く。 */
 const editStay = (root: DomainRoot, proposal: EditProposal<FeatureSnapshot>): CornerStay | undefined => editStayOf(root, proposal, calendar);
@@ -945,7 +950,7 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
         const table = anchorEditTable(series, featureId, snapshot.anchorId, { histories: before.histories, calendar });
         const source = table?.sources[snapshot.choices.shape];
         if (!source) return finalState;
-        const owner = soleDirectDomainAt(before.histories, featureId, anchorTime, calendar)?.domain.id ?? featureId;
+        const owner = shapeOwnerAt(before.histories, featureId, anchorTime, calendar);
         const spots = [...source.entry.anchor.snapshot.vertices.byId.values()];
         const candidates = vertexIdsAtSpots(finalState.histories, owner, spots);
         return shareVerticesOnBorders(before, finalState, candidates, anchorTime, owner);

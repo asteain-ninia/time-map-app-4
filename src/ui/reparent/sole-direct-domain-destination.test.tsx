@@ -132,6 +132,7 @@ describe('結合', () => {
     act(() => { result.current.start(); });
     act(() => { result.current.toggleTarget(fid('D')); });
     act(() => { result.current.toggleTarget(fid('W')); });
+    expect(result.current.canConfirm).toBe(false);
     act(() => { result.current.confirm(); });
     expect(result.current.flow).toBe(MERGE_FLOW.Rejected);
     expect(result.current.message).toBe(mergeRejectMessage(MERGE_REJECT.NotPresentAtTime));

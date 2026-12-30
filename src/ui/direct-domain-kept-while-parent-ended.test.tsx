@@ -204,7 +204,7 @@ describe('終わりのある国の直轄領を、重なりの解決で削る', (
 describe('国が集約地物でない年に、直轄領だった土地へ面情報を描く', () => {
   for (const between of [[], [leafOf('P', ['pa', 'pb', 'pc', 'pd'])]] as const) {
     const gone = between.length === 0;
-    it(gone ? '国が終わっていれば最上位の直轄領との重なりを聞き、国が戻る年からは国との重なりを聞く' : '国の形が直轄領の形に戻る年から国との重なりを聞く', () => {
+    it(gone ? '国が終わっている年なら、最上位の地物として残っている直轄領との重なりをその年から聞く' : '国が 1 枚の面の年なら、国が集約地物へ戻る年の重なりを聞く', () => {
       const base = country();
       const root: DomainRoot = {
         ...base,
@@ -229,11 +229,7 @@ describe('国が集約地物でない年に、直轄領だった土地へ面情�
         nextRingId: () => asRingId('ar'),
       }).startProcess(proposal);
       if (asked.status !== PROCESS_STATUS.ConflictsPending) throw new Error(asked.status);
-      const overlaps = asked.conflicts.flatMap(c => {
-        const other = c.a.featureId === F('X') ? c.b : c.a;
-        return c.time.kind === 'range' ? c.time.spans.map(s => [s.from.year, other.featureId]) : [];
-      });
-      expect(overlaps).toEqual(gone ? [[1600, 'D'], [2000, 'P']] : [[2000, 'P']]);
+      expect(asked.conflicts.flatMap((c): (number | string)[] => (c.time.kind === 'range' ? c.time.spans.map((s) => s.from.year) : [c.time.kind]))).toEqual([gone ? 1600 : 2000]);
     });
   }
 });

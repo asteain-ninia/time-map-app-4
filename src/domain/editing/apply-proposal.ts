@@ -38,7 +38,7 @@ import {
   type MovedVertexCarry,
 } from './vertex-carry-forward';
 import { asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
-import { FEATURE_KIND, referencedVertexIds, toShapelessAggregate, withLeafShape, type Feature } from '../feature';
+import { FEATURE_KIND, referencedVertexIds, toShapelessAggregate, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { colorInfoEqual } from '../attributes';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
@@ -141,7 +141,17 @@ export function applyEditProposal(
   }, stay);
 }
 
-/** 直轄領だけの国では形の記録と属性の記録が別の系列にある。 */
+/** 輪の追加・削除、一周の輪郭への変換、土地の側の反転か。 */
+function replacesRings(before: LeafFeature, after: LeafFeature, { landFlipped }: FeatureSnapshot): boolean {
+  const [was, now] = [before.shape.rings, after.shape.rings];
+  return landFlipped === true || was.length !== now.length ||
+    now.some((ring, i) => ring.id !== was[i]!.id || ring.circlingSide !== was[i]!.circlingSide);
+}
+
+/**
+ * 直轄領だけの国では形の記録と属性の記録が別の系列にある。輪の追加・削除や、形を無くす編集は、国と直轄領のどちらかの次の
+ * 歴史の錨の手前で止める。直轄領の記録がその年をまたいでいても、画面では次の歴史の錨の形なので変えない。
+ */
 function recordedEdit(
   root: DomainProject,
   proposal: EditProposal<FeatureSnapshot>,
@@ -162,7 +172,10 @@ function recordedEdit(
       const shapeEdit = feature === undefined
         ? { ...snapshot, deletedFeatureId: domain.id }
         : { ...snapshot, feature: withLeafShape(domain, feature.shape) };
-      return { proposal: createEditProposal(domain.id, anchorTime, shapeEdit), stay: { stopsAt } };
+      const recorded = createEditProposal(domain.id, anchorTime, shapeEdit);
+      // 角の移動・追加・削除は、ほかの地物と同じく、より新しい年の歴史の錨にも引き継ぐ。
+      const carries = snapshot.vertexDelete !== undefined || (feature !== undefined && !replacesRings(domain, feature, snapshot));
+      return { proposal: recorded, stay: carries ? recordedStayOf(root, recorded, calendar) : { stopsAt } };
     }
   }
   return { proposal, stay: recordedStayOf(root, proposal, calendar) };

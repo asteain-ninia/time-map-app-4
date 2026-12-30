@@ -23,7 +23,7 @@ import { deleteVertices } from '../domain/editing/index';
 import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/index';
 import { FEATURE_KIND, featureDisplayName, referencedVertexIds, type Feature } from '../domain/feature';
 import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
-import { soleDirectDomainAt } from '../domain/hierarchy/sole-direct-domain';
+import { shapeOwnerAt, soleDirectDomainAt } from '../domain/hierarchy/sole-direct-domain';
 import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
@@ -255,7 +255,7 @@ export function buildVertexDeletePlan(
   // （仮決定 28）。面情報ごと消す削除（上の delete-feature）は境を残さないので、ここまで来たときだけ見る（再審査の低い指摘 1 の (b)）。
   const calendar = getCalendar(root.settings.calendarId);
   // 直轄領だけになった国の形は、直轄領の記録にある。
-  const holder = soleDirectDomainAt(root.histories, feature0.id, time, calendar)?.domain.id ?? feature0.id;
+  const holder = shapeOwnerAt(root.histories, feature0.id, time, calendar);
   const junction = findJunctionVertexDelete(root.histories, holder, deleted, time, calendar);
   if (junction !== undefined) {
     return {

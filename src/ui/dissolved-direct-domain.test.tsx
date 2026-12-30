@@ -21,7 +21,7 @@ import { createCoordinate } from '../domain/coordinate';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
 import { DRILL_STATUS } from '../domain/drill/drill';
 import { toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
-import { reportVertexCarryForward } from '../domain/editing/apply-proposal';
+import { applyEditProposal, reportVertexCarryForward } from '../domain/editing/apply-proposal';
 import { featuresWithDestination } from '../domain/affiliation/candidates';
 import { gainingParentId } from '../domain/affiliation/preview';
 import { aggregateMoveAt, resolvedVertexCarryForward } from './map/aggregate-move';
@@ -40,7 +40,8 @@ import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/proposal';
 import { projectsEqual } from '../domain/persistence/serialize';
 import { defaultDirectDomainName } from '../domain/promotion/direct-domain';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
-import { createShape, createTerritoryRing } from '../domain/ring';
+import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
+import { addEnclave } from '../domain/ring-edit';
 import { createVertex, getVertex } from '../domain/vertex';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
@@ -54,15 +55,20 @@ import {
   createLiveShapeEditBinding,
   type LiveConsistencyBinding,
 } from './consistency-binding';
+import { participantFillColor } from './conflict/participant-color';
 import type { DomainRoot } from './consistency-context';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { F, VanishApp, Y, aggOf, calendar, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
-import { featuresAt, recordedFeaturesAt, verticesAt } from './live-lookup';
+import { existingFeaturesAt, featuresAt, recordedFeaturesAt, verticesAt } from './live-lookup';
 import { ANCHOR_INTERVAL_OP, type AnchorIntervalEditIntent } from './property/contracts';
+import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
+import { ringEditNotInNewerText } from './ring-edit/newer-anchors';
 import { createOwnerSelectionCorrespondence } from './selection-boundaries';
 import { createMergeBootstrap, createReparentBootstrap } from './tool-bootstraps';
 import { buildVertexDeletePlan, reappearsAfterSliceDelete } from './vertex-delete';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { APP_STRINGS } from './shell/strings';
+import { formatTimePoint } from './timeline/time-display';
 import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 // 国 P の下に、左の州 H と右の直轄領 D（境は q–p）。D の右隣に最上位の面 W（境は d1–d2）。
@@ -2184,7 +2190,6 @@ describe('B252・B259　直轄領だけになった国', () => {
   });
 
   it.each([
-    ['頂点移動', (r: DomainRoot) => edit(r, 'P', 1300, f => f, [['q', 9, 0]])],
     ['分割', (r: DomainRoot) => split(r, 'P', 1300)],
     ['穴あけ', (r: DomainRoot) => drill(r, 'P', 1300)],
   ] as const)('%sが、より新しい国の錨に及ばない', (_, change) => {
@@ -2197,7 +2202,6 @@ describe('B252・B259　直轄領だけになった国', () => {
   });
 
   it.each([
-    ['頂点移動', (r: DomainRoot) => edit(r, 'P', 1300, f => f, [['q', 9, 0]])],
     ['分割', (r: DomainRoot) => split(r, 'P', 1300)],
     ['穴あけ', (r: DomainRoot) => drill(r, 'P', 1300)],
   ] as const)('直轄領の錨がまたぐ年に国だけが歴史の錨を持つときも、%sはその錨に及ばない', (_, change) => {
@@ -2302,5 +2306,121 @@ describe('B252・B259　直轄領だけになった国', () => {
     expect(at(drawn, 'D', 1300)).toBeUndefined();
     expect(pictureByPlace(drawn, 1100)).toEqual(pictureByPlace(before, 1100));
     quiet(drawn);
+  });
+
+  /** 頂点の番号を替えずに、国の形の角を直す確定。 */
+  const corners = [
+    ['角の削除', (r: DomainRoot, id: string) => cornerEdit(r, id, f => ringOf(f, ['q', 'd1', 'd2']), [])],
+    ['角の追加', (r: DomainRoot, id: string) => cornerEdit(r, id, f => ringOf(f, ['q', 'mid', 'd1', 'd2', 'p']), [['mid', 15, -2]])],
+    ['角の移動', (r: DomainRoot, id: string) => cornerEdit(r, id, f => f, [['q', 9, -1]])],
+  ] as const;
+  const ringOf = (f: LeafFeature, vertexIds: readonly string[]): LeafFeature =>
+    withLeafShape(f, createShape([createTerritoryRing(f.shape.rings[0]!.id, vertexIds.map(asVertexId))]));
+  const cornerEdit = (root: DomainRoot, id: string, change: (f: LeafFeature) => LeafFeature, moved: Parameters<typeof verts>[0]) => {
+    const was = existingFeaturesAt(root, Y(1300)).find(f => f.id === F('D')) as LeafFeature;
+    const target = id === 'D' ? was : leafAt(root, id, 1300);
+    const feature = change(target);
+    const ids = feature.shape.rings[0]!.vertexIds;
+    const inserted = ids.indexOf(asVertexId('mid'));
+    const gone = was.shape.rings[0]!.vertexIds.filter(v => !ids.includes(v));
+    return createEditProposal(F(id), Y(1300), {
+      feature, vertices: verts(moved),
+      ...(gone.length === 0 ? {} : { vertexDelete: { vertexIds: gone } }),
+      ...(inserted < 0 ? {} : { edgeInsert: { startVertexId: ids[inserted - 1]!, endVertexId: ids[inserted + 1]!, vertexId: ids[inserted]! } }),
+    });
+  };
+  const newer = [
+    ['直轄領だけの改名', () => ended(edit(make(), 'D', 1500, rename))],
+    ['国だけの改名', () => edit(ended(make()), 'P', 1500, f => withAttributes(f, withName(f.attributes, '別の名')))],
+    ['国の改名と州の加入', () => reparent(edit(ended(make()), 'P', 1500, f => withAttributes(f, withName(f.attributes, '別の名'))), 1500, ['W'], parentExisting(F('P')))],
+  ] as const;
+
+  it.each(newer.flatMap(([record, before]) => corners.map(([name, change]) => [name, record, before, change] as const)))(
+    '%sは、%sの歴史の錨にも、直轄領の記録を直したときと同じに引き継ぐ', (_name, _record, build, change) => {
+      const before = reopen(build());
+      const after = committed(before, createLiveEditBinding(accessOf(before)).startProcess(change(before, 'P')));
+      const direct = applyEditProposal(before, change(before, 'D'), calendar);
+      const shapeAt = (root: DomainRoot, year: number) => {
+        const domain = existingFeaturesAt(root, Y(year)).find(f => f.id === F('D')) as LeafFeature;
+        return domain.shape.rings[0]!.vertexIds.map(id => [id, getVertex(verticesAt(root, Y(year)), id)?.coordinate]);
+      };
+      for (const root of [after, reopen(after)]) {
+        expect(shapeAt(root, 1100)).toEqual(shapeAt(before, 1100));
+        expect(shapeAt(root, 1300)).not.toEqual(shapeAt(before, 1300));
+        for (const year of [1300, 1499, 1500, 1800]) expect(shapeAt(root, year)).toEqual(shapeAt(direct, year));
+        expect(shapeAt(root, 1500)).toEqual(shapeAt(root, 1300));
+      }
+      quiet(after);
+    });
+
+  it('州が終わる年をまたぐ重なりは 1 件で、削った面にその年の錨を作らない', () => {
+    const before = setEnd(make(), 'H', 1000, 1450);
+    const room = project(before.histories.filter(h => h.featureId !== F('W')));
+    const proposal = createEditProposal(F('X'), Y(1300), {
+      feature: leafOf('X', ['x0', 'x1', 'x2', 'x3']),
+      vertices: verts([['x0', 13, -3], ['x1', 25, -3], ['x2', 25, 15], ['x3', 13, 15]]),
+      sharedCandidateIds: new Map(),
+    });
+    const binding = createLiveAddBinding(accessOf(room));
+    const asked = binding.startProcess(proposal);
+    if (asked.status !== PROCESS_STATUS.ConflictsPending) throw new Error(asked.status);
+    expect(asked.conflicts).toHaveLength(1);
+    const drawn = committedKeeping(room, binding, proposal, 'X', 'piece');
+    const starts = (root: DomainRoot, id: string) => root.histories.find(h => h.featureId === F(id))!.series.entries.map(e => e.start.year);
+    expect(starts(drawn, 'X')).toEqual([1300]);
+    quiet(drawn);
+    const opened = reopen(drawn);
+    const drilled = drill(opened, 'X', 1400, [[21, 2], [23, 2], [23, 4], [21, 4]]);
+    const made = drilled.histories.find(h => !opened.histories.some(o => o.featureId === h.featureId))!;
+    expect(made.series.entries.at(-1)!.end).toBeNull();
+    expect(at(drilled, String(made.featureId), 1500)).toBeDefined();
+    quiet(drilled);
+  });
+
+  it('州の無い国の重なりは、国の名前と形と色で見せる。州が後の年に戻っても 1 件のまま解ける', () => {
+    const before = reparent(ended(make()), 1500, ['W'], parentExisting(F('P')));
+    const proposal = createEditProposal(F('X'), Y(1300), {
+      feature: leafOf('X', ['x0', 'x1', 'x2', 'x3']),
+      vertices: verts([['x0', 13, 3], ['x1', 17, 3], ['x2', 17, 15], ['x3', 13, 15]]),
+      sharedCandidateIds: new Map(),
+    });
+    const binding = createLiveAddBinding(accessOf(before));
+    const asked = binding.startProcess(proposal);
+    if (asked.status !== PROCESS_STATUS.ConflictsPending) throw new Error(asked.status);
+    expect(asked.conflicts).toHaveLength(1);
+    const conflict = asked.conflicts[0]!;
+    const side = conflict.a.featureId === F('X') ? conflict.b : conflict.a;
+    const shown = leafAt(asked.trialState, 'P', 1300);
+    expect(side.displayName).toBe(shown.attributes.name);
+    expect(participantFillColor(conflict, side.featureId, asked.trialState)).toBe(shown.color.fillColor);
+    const drawn = draw(before, 1300, 'P');
+    expect([1300, 1500, 1800].map(year => holders(drawn, year))).toEqual([['X'], ['X'], ['X']]);
+    quiet(drawn);
+  });
+
+  it('もとから外周をはみ出している直轄領の穴は、離れた角の編集を止めない', () => {
+    const domain = domainOf('P');
+    const hole = verts([['k0', 18, 4], ['k1', 22, 4], ['k2', 22, 6], ['k3', 18, 6]]);
+    const before = ended(project(make().histories.map(h => h.featureId !== F('D') ? h : hist('D', [{
+      year: 1000,
+      features: domain.features.map(f => withLeafShape(f, createShape([
+        ...f.shape.rings, createHoleRing(asRingId('k'), hole.map(v => v.id), f.shape.rings[0]!.id)]))),
+      vertices: [...domain.vertices, ...hole],
+    }]))));
+    const after = edit(before, 'P', 1300, f => f, [['q', 9, 0]]);
+    expect(getVertex(verticesAt(after, Y(1300)), asVertexId('q'))?.coordinate.lon).toBe(9);
+  });
+
+  it.each(newer.filter(([record]) => record !== '国の改名と州の加入'))('%sの歴史の錨に飛び地が入らないことを知らせる', (_record, build) => {
+    const before = build();
+    const target = leafAt(before, 'P', 1300);
+    const drawn = addEnclave(target, [[40, 0], [45, 0], [45, 5]].map(([lon, lat]) => createCoordinate(lon!, lat!)), ids, verticesAt(before, Y(1300)));
+    if (drawn.status !== 'ok') throw new Error(drawn.status);
+    const after = committed(before, createLiveShapeEditBinding(accessOf(before), UI_COMMAND_LABEL.RingAdd).startProcess(
+      createEditProposal(F('P'), Y(1300), { feature: drawn.feature, vertices: [...drawn.vertices] })));
+    expect(leafAt(after, 'P', 1300).shape.rings).toHaveLength(2);
+    expect(leafAt(after, 'P', 1500).shape.rings).toHaveLength(1);
+    expect(ringEditNotInNewerText(before, after, F('P'), Y(1300))).toBe(
+      APP_STRINGS.ringEditNotInNewer(formatTimePoint(Y(1300)), formatTimePoint(Y(1500)), 1, ANCHOR_EDIT_STRINGS.openButton));
   });
 });

@@ -20,7 +20,7 @@ import type { DomainProject } from '../domain/persistence/index';
 import type { Calendar } from '../domain/time/calendar';
 import { compare as compareTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
-import { featureByIdAt, verticesOfAt } from './live-lookup';
+import { existingFeatureByIdAt, verticesOfAt } from './live-lookup';
 import { gateViolation, RING_BREAK, type RingHierarchyGateViolation } from './ring-hierarchy-gate';
 
 /** 追従で壊れた輪 1 本。 */
@@ -123,7 +123,7 @@ export class FollowedRingChecks {
 
 /** 追従した輪の続きの輪に違反が残っている面情報。残っていなければ undefined。 */
 function remainsIn(state: DomainProject, { featureId, at, vertexIds, problem }: FollowedRing): LeafFeature | undefined {
-  const feature = featureByIdAt(state, at, featureId);
+  const feature = existingFeatureByIdAt(state, at, featureId);
   if (feature?.kind !== 'leaf') return undefined;
   const store = verticesOfAt(state, at, [feature]);
   const remains = feature.shape.rings.some((ring) => {
