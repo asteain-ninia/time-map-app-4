@@ -28,7 +28,8 @@ import {
   deleteHoleRing,
   deleteTerritoryRing,
 } from '../ring-edit/commands';
-import { confirmRingEdit, snapshotForLeaf } from '../ring-edit/confirm';
+import { snapshotForLeaf } from '../ring-edit/confirm';
+import { confirmRingEdit } from '../../test-support/confirm-release';
 import { idPorts } from '../ring-edit/fixtures';
 import { createVertex, getVertex, type Vertex } from '../vertex';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
@@ -171,7 +172,6 @@ function confirmThroughRingEdit(
     anchorTime: timePointYear(year),
     current: project,
     ports,
-    changed: true,
   });
   if (outcome.kind !== RELEASE_OUTCOME.Processed) throw new Error('確定が処理されなかった');
   if (outcome.result.status !== PROCESS_STATUS.Committed) throw new Error('確定がコミットされなかった');

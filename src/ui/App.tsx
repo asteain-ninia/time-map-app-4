@@ -808,7 +808,7 @@ export function App(): JSX.Element {
   const announceEditRejectionRef = useRef<((rejected: RejectedResult) => void) | null>(null);
   // ドラッグの確定が重なりで止まったとき、重なりを解決するパネルを開く。
   const openEditConflictRef = useRef<OpenEditConflict | null>(null);
-  // 面と頂点の移動・頂点の削除・存続期間の編集の、最初の確定の計算を始める口（`EditProcessHost` が
+  // 面と頂点の移動・頂点の削除・存続期間の編集・穴と飛び地の、最初の確定の計算を始める口（`EditProcessHost` が
   // 入れる）。
   const startEditProcessRef = useRef<StartEditProcess | null>(null);
   const startEditProcess = useCallback<StartEditProcess>((binding, proposal, onFinished) => {
@@ -1919,6 +1919,7 @@ export function App(): JSX.Element {
     announceResult,
     announceAfterResult,
     readCamera,
+    startEditProcess,
   });
   /** 最後の外周を削除して地物が居なくなるときも、その地物に入力があれば記録の前に聞く。 */
   const commitRingEdit = useCallback<typeof onRingEditCommitted>((result, snapshot, endsJoined) => {
@@ -2422,6 +2423,8 @@ export function App(): JSX.Element {
               mapCameraInput={mapCameraInput}
               boardOpen={boardHoldsInput}
             />
+            {/* ツールより先に置く。計算中の年の移動を、描いた形を捨てるかの確認より先に断るため（登録した順に聞く）。 */}
+            <EditProcessHost store={store} statusMessageStore={statusMessageStore} startRef={startEditProcessRef} />
             {/* 編集モードのツール名と対象を、オプションバーへ渡すだけで、DOM は作らない。
                追加モードのときは何も渡さず、`AddToolController` に任せる。 */}
             <ToolOptionBar<DomainRoot>
@@ -2587,7 +2590,6 @@ export function App(): JSX.Element {
                 const s = store.getState();
                 return sliceDeleteEmptiedNotice(s.domain, featureId, s.currentTime, calendar);
               }}
-              current={ringEditBootstrap.current}
               screenToWorld={screenToWorld}
               featureAtPoint={ringEditBootstrap.featureAtPoint}
               resolveProximity={snapPorts.resolveProximity}
@@ -2787,7 +2789,6 @@ export function App(): JSX.Element {
             />
             {/* ツールが破棄や対象の解除を知らせた後に、控えを消す。 */}
             <ToolResultCleanup store={store} operationRef={operationResultRef} deleteRef={deleteResultRef} />
-            <EditProcessHost store={store} statusMessageStore={statusMessageStore} startRef={startEditProcessRef} />
             {/* 重なりを解決するパネル。確定が止まっている間だけ出し、ツールの入力の層より上に
                置く。 */}
             {conflictState !== null && (

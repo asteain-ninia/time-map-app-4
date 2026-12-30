@@ -3,7 +3,7 @@
 //
 // THE BUG (high severity, area=editing):
 //   `edit-flow.ts` documents that a snap candidate surviving to release becomes a
-//   `FeatureSnapshot.sharePair` forwarded to U11 at confirm, and `confirmRelease`
+//   `FeatureSnapshot.sharePair` forwarded to U11 at confirm, and `prepareRelease`
 //   threads that pair into the EditProposal. But `applyEditProposal` consumed only
 //   `snapshot.feature` + `snapshot.vertices` and NEVER read `snapshot.sharePair`.
 //   Result: a vertex the user snapped onto another feature's vertex stayed a
@@ -125,7 +125,7 @@ function seedTwoLeaves(
 describe('snap-to-share apply (bughunt regression)', () => {
   it('applyEditProposal collapses the dragged vertex onto the target id (FR-31)', () => {
     // Feature A owns vertex "a2"; feature B owns vertex "b0". The user drags A's a2
-    // onto B's b0 (snap survives) → confirmRelease forwards sharePair {a2, b0}.
+    // onto B's b0 (snap survives) → prepareRelease forwards sharePair {a2, b0}.
     const a = triLeaf('A', ['a0', 'a1', 'a2'], [
       { lon: 0, lat: 0 },
       { lon: 2, lat: 0 },

@@ -12,7 +12,7 @@ import { createCoordinate } from '../domain/coordinate';
 import { asRingId, asVertexId } from '../domain/ids';
 import { serialize, type DomainProject } from '../domain/persistence';
 import { checkConsistency } from '../domain/persistence/consistency';
-import { createShape, createTerritoryRing } from '../domain/ring';
+import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex } from '../domain/vertex';
@@ -677,26 +677,6 @@ async function reopen(app: AppBench, confirm: () => Promise<void>): Promise<void
   await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
 }
 
-/** a の飛び地として、b を横切る帯を描く。 */
-const RING: PausedCase = {
-  tool: 'edit.ring',
-  stop: async () => {
-    const a = leafTile('a', 0, 0, 10, 10);
-    const b = leafTile('b', 30, 0, 10, 10);
-    const app = await mount({ ...buildEmptyProject(), histories: [a, b].map((tile) =>
-      history(String(tile.feature.id), [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])) });
-    await app.click('tool-edit.ring');
-    await app.tap('ring-edit-input-layer', 5, 5);
-    for (const [x, y] of [[25, 3], [45, 3], [45, 7], [25, 7]] as const) await app.tap('ring-edit-input-layer', x, y);
-    await reopen(app, () => app.click('ring-edit-confirm'));
-    return app;
-  },
-  again: (app) => reopen(app, () => app.click('ring-edit-confirm')),
-  draft: (app) => ({ flow: flow('ring-edit-tool'), points: app.text('ring-edit-vertex-count') }),
-  drawn: { flow: 'drafting', points: '4' },
-  cancelledText: RESOLVED_STRINGS.cancelledBackToTool,
-};
-
 /** `far` は重なりと関わらない面。計算の間の取り消しを見る検査が、先に 1 手動かす。 */
 function worldOf(...tiles: readonly ReturnType<typeof leafTile>[]): DomainProject {
   return { ...buildEmptyProject(), histories: [...tiles, leafTile('far', 60, 40, 10, 10)].map((tile) =>
@@ -780,6 +760,62 @@ const EDITS: readonly (readonly [string, EditCase])[] = [
     })],
 ];
 
+/** 輪郭のツールの手順。`arm` は確定を押す手前まで進め、`run` は最後の 1 押しだけを行う。 */
+function ringCase(
+  world: () => DomainProject,
+  arm: (app: AppBench) => Promise<void>,
+  run: (app: AppBench) => Promise<void>,
+  drawn: { readonly flow: string; readonly points: string },
+): EditCase {
+  return {
+    tool: 'edit.ring',
+    world,
+    arm,
+    run,
+    stop: async () => {
+      const app = await mount(world());
+      await arm(app);
+      await reopen(app, () => run(app));
+      return app;
+    },
+    again: (app) => reopen(app, () => run(app)),
+    draft: (app) => ({ flow: flow('ring-edit-tool'), points: app.text('ring-edit-vertex-count') }),
+    drawn,
+    cancelledText: RESOLVED_STRINGS.cancelledBackToTool,
+  };
+}
+
+/** a の穴の中に b が立っている。穴を消すと重なる。 */
+function holedWorld(): DomainProject {
+  const a = leafTile('a', 0, 0, 30, 30);
+  if (a.feature.kind !== 'leaf') throw new Error('末端地物のはず');
+  const hole = ([[8, 8], [8, 22], [22, 22], [22, 8]] as const).map(([lon, lat], i) =>
+    createVertex(asVertexId(`v-a-hole-${String(i)}`), createCoordinate(lon, lat)));
+  const outer = a.feature.shape.rings[0]!;
+  const shape = createShape([outer, createHoleRing(asRingId('r-a-hole'), hole.map((v) => v.id), outer.id)]);
+  return worldOf({ feature: { ...a.feature, shape }, vertices: [...a.vertices, ...hole] }, leafTile('b', 12, 12, 6, 6));
+}
+
+const RINGS: readonly (readonly [string, EditCase])[] = [
+  // a の飛び地として、b を横切る帯を描く。
+  ['飛び地の追加', ringCase(() => worldOf(leafTile('a', 0, 0, 10, 10), leafTile('b', 30, 0, 10, 10)), async (app) => {
+    await app.click('tool-edit.ring');
+    await app.tap('ring-edit-input-layer', 5, 5);
+    for (const [x, y] of [[25, 3], [45, 3], [45, 7], [25, 7]] as const) await app.tap('ring-edit-input-layer', x, y);
+  }, (app) => app.click('ring-edit-confirm'), { flow: 'drafting', points: '4' })],
+  ['穴の削除', ringCase(holedWorld, async (app) => {
+    await app.click('tool-edit.ring');
+    await app.click('ring-edit-submode');
+    await app.tap('ring-edit-input-layer', 4, 4);
+  }, async (app) => {
+    await app.tap('ring-edit-input-layer', 10, 10);
+    await app.click('ring-delete-impact-confirm');
+  }, { flow: 'deleting', points: '0' })],
+];
+
+/** 最初の計算を、画面に譲りながら進める操作。 */
+const YIELDING = [...EDITS, ...RINGS];
+
 const PAUSED: readonly (readonly [string, PausedCase])[] = [
   ...ALL.map(([name, c]) => [name, {
     tool: c.tool,
@@ -792,7 +828,7 @@ const PAUSED: readonly (readonly [string, PausedCase])[] = [
     drawn: c.drawn,
     cancelledText: c.cancelledText,
   }] as const),
-  ['輪郭', RING],
+  ...RINGS,
   ...EDITS,
 ];
 
@@ -967,7 +1003,7 @@ describe('B490: 描きかけを持たない操作の計算が進んでいる間�
   });
 });
 
-describe('B490: 描きかけを持たない操作の、重なりの解決の画面が出る前の計算', () => {
+describe('B490: 重なりの解決の画面が出る前の計算', () => {
   /** far を 1 手動かしてから操作を行い、最初の計算の途中で返す。 */
   async function calculating(c: EditCase): Promise<{ readonly app: AppBench; readonly before: DomainProject }> {
     const app = await mount(c.world());
@@ -984,7 +1020,7 @@ describe('B490: 描きかけを持たない操作の、重なりの解決の画�
     return { app, before };
   }
 
-  it.each(EDITS)('%s: 計算中の取り消し・削除・道具は効かず、ファイルを落とすと先に聞き、計算が終われば解決の画面が出る', async (_n, c) => {
+  it.each(YIELDING)('%s: 計算中の取り消し・削除・道具は効かず、ファイルを落とすと先に聞き、計算が終われば解決の画面が出る', async (_n, c) => {
     const { app, before } = await calculating(c);
     const { projectLoadNonce } = app.store.getState();
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
@@ -1007,7 +1043,7 @@ describe('B490: 描きかけを持たない操作の、重なりの解決の画�
     expect(app.has('conflict-dialog')).toBe(true);
   });
 
-  it.each(EDITS)('%s: 計算中にファイルを落として破棄を選ぶと、計算を捨ててそのファイルが開く', async (_n, c) => {
+  it.each(YIELDING)('%s: 計算中にファイルを落として破棄を選ぶと、計算を捨ててそのファイルが開く', async (_n, c) => {
     const { app } = await calculating(c);
     const { projectLoadNonce } = app.store.getState();
     await app.drop(c.world());
@@ -1021,7 +1057,7 @@ describe('B490: 描きかけを持たない操作の、重なりの解決の画�
     expect(app.store.getState().domain).toBe(loaded);
   });
 
-  it.each(EDITS)('%s: Esc で取りやめると操作の前へ戻り、残りの計算が回っても何も出ない。やり直すと 1 手で記録される', async (_n, c) => {
+  it.each(YIELDING)('%s: Esc で取りやめると操作の前へ戻り、残りの計算が回っても何も出ない。やり直すと 1 手で記録される', async (_n, c) => {
     const { app, before } = await calculating(c);
     await app.key('Escape');
     const untouched = (): void => {
@@ -1044,7 +1080,7 @@ describe('B490: 描きかけを持たない操作の、重なりの解決の画�
     expect(app.store.getState().domain).toBe(before);
   });
 
-  it.each(EDITS)('%s: 終了を頼むと、計算の終わっていない変更があると聞く。聞いている間に終わった計算は、やめてから進む', async (_n, c) => {
+  it.each(YIELDING)('%s: 終了を頼むと、計算の終わっていない変更があると聞く。聞いている間に終わった計算は、やめてから進む', async (_n, c) => {
     const { app, before } = await calculating(c);
     let closed: boolean | undefined;
     act(() => { void harness.close!().then((v) => { closed = v; }); });
@@ -1068,7 +1104,7 @@ describe('B490: 描きかけを持たない操作の、重なりの解決の画�
     expect(closed).toBe(true);
   });
 
-  it.each(EDITS)('%s: 年が動く・書類が入れ替わると、古い結果で画面を開かず、やり直すよう言う', async (_n, c) => {
+  it.each(YIELDING)('%s: 年が動く・書類が入れ替わると、古い結果で画面を開かず、やり直すよう言う', async (_n, c) => {
     for (const change of ['年', '書類'] as const) {
       const { app } = await calculating(c);
       act(() => {
@@ -1093,7 +1129,7 @@ describe('B490: 計算が終わった実行の直後に届いた入力', () => {
   const ESC = { key: 'Escape', code: 'Escape' };
   const UNDO = { key: 'z', code: 'KeyZ', ctrlKey: true };
 
-  it.each(EDITS)(
+  it.each(YIELDING)(
     '%s: 重なりで止まった直後の Ctrl+Z は 1 手前を戻さず、終了を頼むと聞き、［適用］した記録は整っている',
     async (_n, c) => {
       const app = await mount(c.world());
@@ -1111,7 +1147,7 @@ describe('B490: 計算が終わった実行の直後に届いた入力', () => {
       expect(app.has('conflict-dialog')).toBe(true);
       void harness.close!();
       await app.flush();
-      expect(app.text('unsaved-body')).toContain('重なりの解決待ちの変更');
+      expect(app.text('unsaved-body')).toContain(c.drawn.flow === 'drafting' ? '作成中の形' : '重なりの解決待ちの変更');
       await app.click('unsaved-cancel');
       harness.sliced = false;
       await applyConflict(app);

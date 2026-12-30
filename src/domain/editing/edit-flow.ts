@@ -1,12 +1,10 @@
-// ドラッグを離したときの確定。動いていなければ何もせず、吸着が残っていれば共有する組を決め、提案
-// 1 つを整合性の検査（`startProcess`）へ渡す。
+// ドラッグを離したときの確定の提案。動いていなければ何もせず、吸着が残っていれば共有する組を決め、
+// 提案を 1 つ作る。整合性の検査（`startProcess`）へ渡すのは呼び出し元。
 //
 // 確定の道はこの検査を通る 1 本だけ。提案は、属性だけの編集でも、地物の完全な状態を持つ。
 
-import { startProcess } from '../consistency/orchestrator';
 import {
   createEditProposal,
-  type ConsistencyPorts,
   type EditProposal,
   type ProcessResult,
 } from '../consistency/types';
@@ -292,26 +290,6 @@ export interface MovingRing {
   readonly movingIndexes: readonly number[];
 }
 
-/**
- * 確定の手続きの呼び方。`ports` か、提案に合わせて組み直して動かす `runProcess`。`.ports` の
- * `detectSpatial` は空のことがあるので、重なりを見つけたい経路は `runProcess` を渡す。
- */
-export type ReleaseProcess<S> =
-  | {
-      readonly ports: ConsistencyPorts<S, FeatureSnapshot>;
-      readonly runProcess?: undefined;
-    }
-  | {
-      readonly ports?: undefined;
-      /** 組み上がった提案を、束ねの `startProcess`（提案に結び直した検出）へ流す。 */
-      readonly runProcess: (proposal: EditProposal<FeatureSnapshot>) => ProcessResult<S>;
-    };
-
-export type ReleaseInput<S> = ReleaseProcess<S> &
-  ReleasePreparation & {
-    readonly current: S;
-  };
-
 /** 離したものから提案を組むのに要る物（確定の手続きはまだ走らせない）。 */
 export interface ReleasePreparation {
   readonly session: DragSession;
@@ -359,22 +337,4 @@ export function prepareRelease(input: ReleasePreparation): PreparedRelease {
   }
 
   return { proposal: createEditProposal(featureId, input.anchorTime, input.snapshot) };
-}
-
-/** 離したときの確定。変化が無ければ何もせず、あれば提案を作って整合性の検査へ渡す。 */
-export function confirmRelease<S>(input: ReleaseInput<S>): ReleaseOutcome<S> {
-  const { proposal, settled } = prepareRelease(input);
-  if (settled !== undefined) return settled;
-  return { kind: RELEASE_OUTCOME.Processed, result: runReleaseProcess(input, input.current, proposal), proposal };
-}
-
-/** 組んだ提案を、渡された呼び方で一気に手続きへ流す。 */
-function runReleaseProcess<S>(
-  process: ReleaseProcess<S>,
-  current: S,
-  proposal: EditProposal<FeatureSnapshot>,
-): ProcessResult<S> {
-  return process.runProcess !== undefined
-    ? process.runProcess(proposal)
-    : startProcess(current, proposal, process.ports);
 }

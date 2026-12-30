@@ -15,6 +15,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { DrawPrimitive } from '../../render/map-renderer';
 import { buildMergeHighlight } from '../../render/reaffiliation-batch';
+import { startAtOnce } from '../../test-support/start-at-once';
 import type { DomainRoot } from '../consistency-context';
 import { FEATURE_KIND_AXIS } from '../discovery/axes';
 import { featureShapesAt } from '../discovery/marked-shapes';
@@ -60,7 +61,7 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
   const announceResult = (): void => {};
   function Host(): JSX.Element {
     const { mergeBootstrap: b, onMergeCommitted } = useToolHost({
-      store, sharedMint: mint, recordCommit, calendar, announceResult, announceAfterResult: announceResult, readCamera,
+      store, sharedMint: mint, recordCommit, calendar, announceResult, announceAfterResult: announceResult, readCamera, startEditProcess: startAtOnce,
     });
     return (
       <>

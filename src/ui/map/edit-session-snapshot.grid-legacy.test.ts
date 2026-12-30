@@ -7,7 +7,7 @@ import { createAggregateFeature, createLeafFeature, type Feature } from '../../d
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { EDIT_TOOL, beginDrag, updateDrag, type DragSession } from '../../domain/editing/drag-session';
-import { confirmRelease, EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/edit-flow';
+import { prepareRelease, EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/edit-flow';
 import { hasLongEdge } from '../../domain/geo/long-edge';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
@@ -97,18 +97,16 @@ describe('確定の前の長い辺の検査は、記録に入る体で見る（�
       preview: createCoordinate(179.9999999, 0),
     });
     const snapshot = buildEditSnapshot(ctx(r), session);
-    const outcome = confirmRelease({
+    const { settled } = prepareRelease({
       session,
       anchorTime: T,
       snapshot,
-      current: r,
       movingRings: buildMovingRings(ctx(r), session),
-      runProcess: () => ({ status: 'committed' }) as never,
     });
     const moved = new Map(snapshot.vertices.map((x) => [String(x.id), x.coordinate]));
     // 記録に入る輪（この形は継ぎ目をまたがないので、保存されている値のまま隣り合う差を見る）。
     const stored = [createCoordinate(-0.0000001, 0), moved.get('B')!, createCoordinate(-0.0000001, 2)];
-    const refused = outcome.kind === RELEASE_OUTCOME.Refused && outcome.reason === EDIT_REFUSAL.LongDrag;
+    const refused = settled?.kind === RELEASE_OUTCOME.Refused && settled.reason === EDIT_REFUSAL.LongDrag;
     expect(refused).toBe(hasLongEdge(stored, true));
   });
 
@@ -123,17 +121,13 @@ describe('確定の前の長い辺の検査は、記録に入る体で見る（�
       ...snapshot,
       vertices: snapshot.vertices.map((x) => (String(x.id) === 'B' ? v('B', 179.9999999, 1) : x)),
     };
-    const outcome = confirmRelease({
+    const { settled } = prepareRelease({
       session,
       anchorTime: T,
       snapshot: forced,
-      current: r,
       movingRings: buildMovingRings(ctx(r), session),
-      runProcess: () => {
-        throw new Error('断るので手続きへ進まない');
-      },
     });
-    expect(outcome).toEqual({ kind: RELEASE_OUTCOME.Refused, reason: EDIT_REFUSAL.LongDrag });
+    expect(settled).toEqual({ kind: RELEASE_OUTCOME.Refused, reason: EDIT_REFUSAL.LongDrag });
   });
 });
 

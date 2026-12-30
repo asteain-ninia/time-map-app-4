@@ -7,10 +7,9 @@ import { asFeatureId, type FeatureId } from '../ids';
 import type { Vertex } from '../vertex';
 import {
   buildSnapshot,
-  confirmRelease,
+  prepareRelease,
   type FeatureSnapshot,
-  type ReleaseOutcome,
-  type ReleaseProcess,
+  type PreparedRelease,
 } from '../editing/edit-flow';
 import {
   EDIT_TOOL,
@@ -21,13 +20,13 @@ import {
 import { createCoordinate } from '../coordinate';
 
 /**
- * {@link confirmRelease} に渡す仮の地物 id。編集の中身が空のときだけ使われ、そのときは何も
+ * {@link prepareRelease} に渡す仮の地物 id。編集の中身が空のときだけ使われ、そのときは何も
  * 確定しない。
  */
 const PLACEHOLDER_FEATURE_ID: FeatureId = asFeatureId('ring-edit:no-feature');
 
 /**
- * ドラッグではない確定のための、動きの無いドラッグの状態。{@link confirmRelease} が変更の有無を
+ * ドラッグではない確定のための、動きの無いドラッグの状態。{@link prepareRelease} が変更の有無を
  * 見るときにだけ使い、その判定は `forceChanged` で上書きする。
  */
 function nonDragSession(featureId: FeatureId): DragSession {
@@ -52,28 +51,8 @@ export function snapshotForDeletedFeature(featureId: FeatureId): FeatureSnapshot
   return buildSnapshot({ vertices: [], deletedFeatureId: featureId });
 }
 
-export type RingConfirmInput<S> = ReleaseProcess<S> & {
-  readonly snapshot: FeatureSnapshot;
-  /** 歴史の錨を記録する時点。 */
-  readonly anchorTime: TimePoint;
-  readonly current: S;
-  /** 変更があったか。偽なら履歴に残さない。 */
-  readonly changed: boolean;
-};
-
-/** 輪の操作を確定する。`changed` が偽なら、何も記録しない。 */
-export function confirmRingEdit<S>(input: RingConfirmInput<S>): ReleaseOutcome<S> {
-  const featureId =
-    input.snapshot.deletedFeatureId ?? input.snapshot.feature?.id ?? PLACEHOLDER_FEATURE_ID;
-  const base = {
-    session: nonDragSession(featureId),
-    anchorTime: input.anchorTime,
-    snapshot: input.snapshot,
-    current: input.current,
-    forceChanged: input.changed,
-  };
-  return input.runProcess !== undefined
-    ? confirmRelease<S>({ ...base, runProcess: input.runProcess })
-    : confirmRelease<S>({ ...base, ports: input.ports });
+/** 輪の操作の提案を作る。確定は呼び出し元が行う。追加も削除も必ず変更になるので、変更ありとして扱う。 */
+export function prepareRingEdit(snapshot: FeatureSnapshot, anchorTime: TimePoint): PreparedRelease {
+  const featureId = snapshot.deletedFeatureId ?? snapshot.feature?.id ?? PLACEHOLDER_FEATURE_ID;
+  return prepareRelease({ session: nonDragSession(featureId), anchorTime, snapshot, forceChanged: true });
 }
-

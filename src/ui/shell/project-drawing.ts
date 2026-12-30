@@ -49,7 +49,7 @@ export function readPausedChange(store: object): object | null {
   return readFirst(pausedChangeReaders, store);
 }
 
-/** 確定の計算が終わっていない変更（移動・頂点の削除・存続期間の編集）。 */
+/** 確定の計算が終わっていない変更（移動・頂点の削除・存続期間の編集・穴と飛び地）。 */
 export function useCalculatingEdit(store: object, read: () => object | null): void {
   useReader(calculatingEditReaders, store, read);
 }
