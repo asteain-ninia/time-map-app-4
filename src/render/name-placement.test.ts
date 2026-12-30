@@ -172,6 +172,12 @@ describe('離れた土地と、世界の端', () => {
     expect(name).toEqual(placed([main], 'ノルド国'));
   });
 
+  it('世界を一周する土地は、360 度の辺があっても、小さい離島より大きいとみなす（B1064）', () => {
+    const polar = [box(-180, -90, 180, -70)];
+    const name = placed([[box(0, 0, 6, 4)], polar], '南極国');
+    expect(name).toEqual(placed([polar], '南極国'));
+  });
+
   it('小さい島の集まりでは、島の並びに沿って、1 つの島に収まる字より大きく書く', () => {
     const islands = Array.from({ length: 7 }, (_, i) => [circle(5 * i, 6 * Math.sin((Math.PI * i) / 6), 2)]);
     const whole = placed(islands, 'クシダ諸島国');

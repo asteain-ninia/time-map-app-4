@@ -9,6 +9,7 @@
 import { LONGITUDE_PERIOD, wholeTurnsOver } from '../domain/geo/seam';
 import { createGeoParams } from '../domain/geo/geo-params';
 import { multiPolygonAreaKm2 } from '../domain/geo/geodesy';
+import { subdivideLongEdges } from '../domain/geo/long-edge';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../domain/geometry/types';
 import { operandArea, WORLD_RING_KIND, type WorldArea, type WorldPiece } from '../domain/world-ring/world-ring';
 
@@ -511,7 +512,7 @@ function pieceBounds(piece: GeoPolygon, index: number): LandFacts | null {
     minY = Math.min(minY, -lat);
     maxY = Math.max(maxY, -lat);
   }
-  const area = Math.max(0, multiPolygonAreaKm2([piece], COMPARED_ON));
+  const area = Math.max(0, multiPolygonAreaKm2(subdivideLongEdges([piece]), COMPARED_ON));
   return { index, area, minX, maxX, minY, maxY };
 }
 
