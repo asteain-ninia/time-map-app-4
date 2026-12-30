@@ -1,30 +1,16 @@
-/* U39 file-operation UI styling.
- *
- * The controller's wrapper lives in the front overlay layer (pointer-events:none,
- * 教訓 5.14) so it never steals click / pan / zoom from the map behind it. Because
- * it is pointer-events:none it CANNOT be the real D&D drop target in a browser
- * hit-test — a `drop` would never land on it. The D&D drop entry (FR-105 ドラッグ＆
- * ドロップ読み込み) is therefore the controller's exposed `onDragOver` / `onDrop`
- * handlers (FileDropHandlers), which the host binds onto the pointer-active app-shell
- * ROOT (an ancestor of the map area): a real drop over the map bubbles up to that
- * root and reaches the load flow (see App.tsx `registerDropTarget` wiring). The modal
- * bodies sit on U20's DraggablePanel vessel, positioned absolutely within the overlay. */
+/* ファイル操作の画面。この要素は一番手前の層にあり、マウスを受けない（教訓 §5.14）。
+   ドラッグ＆ドロップは、App の一番外の要素で受ける（`App.tsx` の `registerDropTarget`）。 */
 
 .file-ops-dropzone {
   position: absolute;
   inset: 0;
-  /* Front-overlay container: let every pointer (click / pan / zoom) pass through to
-   * the map. The drop target is NOT this element — it is the app-shell root (above). */
+  /* マウスを背後の地図へ通す。 */
   pointer-events: none;
 }
 
-/* 破壊的な判断（未保存警告・上書き確認・修復）を聞いている間だけ敷く遮蔽層。
- * 教訓 5.14「重なる UI は入力を受ける層も同時に設計する」の適用: ダイアログを出しても
- * 背後のメニュー・道具・地図が押せたままだと、聞かれていることに答えないまま次の操作を
- * 始められる（上書き確認中に別のファイルを読み込む、が実際に起きた）。答えるまで
- * 背後を触れなくする。ダイアログ本体 (z-index 1000) より手前には出さない。
- * 終了・入れ替えの確認と上書き・保存前の確認（板は 1200）が出ている間だけ、
- * `FileOpsController` がこの層を 1150 に上げて重なりの画面（1000）も覆う。 */
+/* 確認を出している間、背後を覆う層。答えるまで、メニュー・ツール・地図を押せなくする（教訓
+   §5.14）。確認の画面（1000）より奥に置く。終了・差し替えの確認と、続く確認（1200）が出ている
+   間は、`FileOpsController` が 1150 に上げて、重なりの解決の画面（1000）も覆う。 */
 .file-ops-backdrop {
   position: absolute;
   inset: 0;
@@ -33,8 +19,7 @@
   background: var(--c-backdrop);
 }
 
-/* The dialogs (on the DraggablePanel vessel) re-capture pointer input so their
- * buttons are interactive (FR-106 / FR-107). */
+/* 確認の画面では、マウスを受ける。 */
 .unsaved-modal-root,
 .repair-modal-root {
   pointer-events: auto;
@@ -50,8 +35,8 @@
   margin-top: 0;
 }
 
-/* 上書き先のフルパス。同名ファイルの取り違えはここでしか見分けられないので、折り返して
- * でも全部見せる（省略記号にすると肝心の差（フル版/間引き版）が消える）。 */
+/* 上書きする先のフルパス。同じ名前のファイルはここでしか見分けられないので、省略せず、
+   折り返して全部見せる。 */
 .unsaved-dialog__path {
   margin: 4px 0 0;
   font-size: var(--font-size-small);
@@ -87,8 +72,6 @@
 .repair-dialog__unresolved {
   color: #b00020;
 }
-
-/* --- 増分 8D: 修復ダイアログの整理（N-22）と、バックアップから開く（V14） --- */
 
 /* 直し方が 1 つしか無い種類は、ラジオを出さずに「こう直します」と 1 行で書く。 */
 .repair-row__fix {
@@ -155,20 +138,19 @@
 }
 
 .unsaved-dialog__choices button {
-  /* 未保存・保存の前の確認の確定の列は折り返してよい。いま折れるのは保存の前の確認の長い文だけで、
-     最小の窓で板の幅の中に 2 行で収まる（文言は総点検で短くする）。 */
+  /* 確認の画面のボタンの列は、折り返してよい。 */
   white-space: normal;
 }
 
 .backup-dialog__actions {
   display: flex;
   justify-content: flex-end;
-  /* 増分 8D の再手直し: ［別のファイルを選択…］を［キャンセル］の左に並べる。 */
+  /* ［別のファイルを選択…］を［キャンセル］の左に並べる。 */
   gap: 8px;
   margin-top: 8px;
 }
 
-/* 増分 8D の手直し: どのファイルの世代を見ればよいか分からないとき（新規・開けなかった）。 */
+/* どのファイルの世代を見ればよいか分からないとき（新規・開けなかった）。 */
 .backup-dialog__no-basis {
   margin: 0 0 8px;
 }

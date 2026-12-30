@@ -1,34 +1,30 @@
-// UI layer (U39): centralised Japanese text for the file-operation UI (FR-115 /
-// NFR 5.7). Every user-visible string the file-ops flows show lives here as a
-// constant; no component / handler hardcodes a literal inline (教訓 5.19). A
-// future localisation unit forks this single module (no i18n abstraction layer).
+// ファイル操作の画面の文言。
 
 import { FEATURE_NAME_TEXT } from '../strings';
 
-/** 世界を一周する領土リングの知らせで、名前を並べる形の数（B660）。 */
+/** 世界を一周する領土リングの知らせで、名前を並べる形の数。 */
 const WORLD_CIRCLING_RINGS_SHOWN = 3;
 
-/** ダイアログが受け持っている間はドロップを予約しない（B416）。 */
+/** ダイアログが受け持っている間はドロップを予約しない。 */
 export const FILE_DROP_STRINGS = {
   blockedByDialog: '確認や設定などの画面が開いているため、ドロップしたファイルを開きませんでした。',
 } as const;
 
-/** 窓を閉じる操作を受けられなかった理由（B473）。 */
+/** 窓を閉じる操作を受けられなかった理由。 */
 export const CLOSE_REFUSED_STRINGS = {
   blockedByDialog: '確認や設定などの画面が開いているため、終了しませんでした。',
   blockedByFileOperation: 'ファイルの処理が完了していないため、終了しませんでした。',
 } as const;
 
-/** The unsaved-changes warning dialog (FR-107, 3 択). */
+/** 未保存の確認。 */
 export const UNSAVED_STRINGS = {
   title: '未保存の変更があります',
   drawingDiscard: '切り替え時に作成中の形を破棄して続行',
   drawingDiscardQuit: '作成中の形を破棄して終了',
   /**
-   * 文書の入れ替え前の 1 枚の確認の題と本文。失うもの（未保存の変更・道具の
-   * 描きかけ・右の欄の入力・一覧の入力・設定の入力・重なりの解決を待つ変更・計算中の変更）の組み合わせで文を作る。
-   * 組み合わせごとに文を書き分けると種類が増えるたびに倍になるため、部品から
-   * 組む（所有者の決まり 2026-12-20 で一覧の入力、B447 で設定の入力が加わった）。
+   * 文書を差し替える前の確認の、題と本文。失うもの（未保存の変更・描きかけ・右サイドバーや一覧や
+   * 設定の入力・重なりの解決を待つ変更・計算中の変更）を組み合わせて作る。組み合わせごとに文を
+   * 書くと、種類が増えるたびに倍になる。
    */
   replacementTitle: (lost: {
     readonly dirty: boolean;
@@ -77,33 +73,21 @@ export const UNSAVED_STRINGS = {
   discardDraftsQuit: '未確定の変更を破棄して終了',
   staleReplacement: '確認後にプロジェクトや未確定の変更が更新されたため、切り替えを中止しました。',
   staleQuit: '確認後にプロジェクトや未確定の変更が更新されたため、終了を中止しました。',
-  /** Body shown above the three choices. */
   body: '未保存の変更があります。操作を選択してください。',
-  /** 保存: save (necessarily 名前を付けて保存 when no path), then continue on success. */
   save: '保存して続行',
   saveQuit: '保存して終了',
-  /** 保存せず続行: discard and continue. */
   discard: '保存せずに続行',
   discardQuit: '保存せずに終了',
-  /** キャンセル: abort, keep current state. */
   cancel: 'キャンセル',
-  /**
-   * 「保存して続行」で **どのファイルへ書くのか**（A3）。この枝は 開く / 新規 /
-   * ドラッグ＆ドロップ / × / Alt+F4 / OS シャットダウン の 6 経路すべてが通るのに、
-   * これまで行き先を一度も見せていなかった。上書き確認と同じことを、押す前に見せる。
-   */
+  /** 「保存して続行」がどのファイルへ書くのかを、押す前に見せる。 */
   destinationLabel: '保存先',
   /** 保存先がまだ決まっていない（押すと「名前を付けて保存」になる）。 */
   destinationUndetermined: '未確定（「名前を付けて保存」になります）',
 } as const;
 
 /**
- * 上書き保存の確認（設計書 §H.6 / 実装計画 増分 1 の中身 3）。
- *
- * **Ctrl+S は確認なく読み込み元を上書きしていた**（V12）。実データのフル版と間引き版を
- * 取り違えたまま保存する事故は、これが原因で起きる（開発ガイド §5.48 の再発防止の UI 側）。
- * このセッションでそのファイルへ初めて上書きするときだけ、行き先の名前を見せて聞く。
- * 2 回目からは聞かない（毎回聞くと確認が儀式になり、読まずに押すようになる）。
+ * 上書き保存の確認。似た名前のファイルの取り違えを防ぐ（教訓 §5.48）。保存先ごとに、
+ * 初回だけ聞く。
  */
 export const OVERWRITE_STRINGS = {
   title: '上書き保存の確認',
@@ -115,45 +99,32 @@ export const OVERWRITE_STRINGS = {
   cancel: 'キャンセル',
   /** 状態行に出す結果（成功）。 */
   saved: (fileName: string): string => `保存しました（${fileName}）`,
-  /** 状態行に出す結果（保存はできたが、バックアップの世代を作れなかった。B612）。 */
+  /** 保存はできたが、バックアップの世代を作れなかった。 */
   savedWithoutBackup: (fileName: string): string =>
     `保存しました（${fileName}）。バックアップは作成できませんでした。保存先の空き容量と書き込みの権限を確認してください。`,
   /** 状態行に出す結果（利用者がやめた）。 */
   cancelled: '保存をキャンセルしました。ファイルは変更されていません。',
-  /**
-   * 状態行に出す結果（未保存の変更が無いので上書き保存で書かなかった。バグ狩り 2026-11-08-3 の 1-5）。
-   * 書き直すと世代の控えが 1 つ増え、前の作業の世代が押し出されるので書かない。
-   */
+  /** 未保存の変更が無いので、書かなかった。書くと世代が 1 つ増え、古い世代が押し出される。 */
   noChanges: '変更はありません。ファイルは更新されていません。',
   /** 状態行に出す結果（保存できなかった）。 */
   failed: '保存できませんでした。保存先が利用可能か確認してください。',
-  /**
-   * 状態行に出す結果（保存できなかった・main が理由を返したとき）。**OS の警告ボックスは
-   * 出さない**（同じ失敗を 2 か所で知らせていた＝設計書 §H.5「唯一の常設の場所」に反する）。
-   */
+  /** 保存できなかった。理由はメインプロセスが返す。 */
   failedWith: (reason: string): string =>
     `保存できませんでした: ${reason} 保存先が利用可能か確認してください。`,
   /** 保存の途中で例外になり、理由の文が取れなかったときの理由の代わり。 */
   failedUnknownReason: '原因が不明です。',
   /** 上の例外を診断ログに書くときの文。元の文は一緒に書く原因に入る。 */
   logException: '保存の処理の途中で例外が発生しました。',
-  /**
-   * 状態行に出す結果（確認の間に保存先が変わったので中止した = A2）。**確認した先と
-   * 別のファイルへ書くくらいなら、何もしないほうがよい。**
-   */
+  /** 確認の間に保存先が変わったので、やめた。 */
   destinationChanged:
     '保存先が変更されたため、中止しました。再度保存を実行し、保存先を確認してください。',
-  /**
-   * 状態行に出す結果（保存を頼んだあと、書く前に別のファイルを開いた・新規にしたので、やめた。B197）。
-   * 頼まれたのは前のファイルの保存なので、いま開いているファイルへは書かない。
-   */
+  /** 保存を頼んだ後に、別のファイルを開くか新規にしたので、やめた。 */
   documentChanged: '保存の待機中に開いているファイルが変更されたため、保存を中止しました。どのファイルにも書き込んでいません。',
 } as const;
 
 /**
- * 保存の直前に、年をまたぐ所属の食い違いを見せて聞く板（増分 7 の手直し 2 回目 / B67）。
- * **保存を止めて行き止まりにしない**ので、［このまま保存する］で書ける。書いたファイルは
- * 次に開くときに読み込みの修復を聞かれる（それを先に言う）。
+ * 保存の前に、年をまたぐ所属の食い違いを見せて聞く画面。止めずに、保存もできる。
+ * 保存したファイルは、次に開くときに修復を聞かれる。
  */
 export const PRE_SAVE_STRINGS = {
   title: '保存前の確認',
@@ -161,15 +132,12 @@ export const PRE_SAVE_STRINGS = {
     '次の地物は、年によって所属の記録が一致していません。このまま保存すると、次回開いたときに修復の確認が表示されます。',
   /** 行が多いときの畳み（先頭の数行だけ見せる）。 */
   more: (count: number): string => `ほか ${String(count)} 件`,
-  /**
-   * 次に開くと修復の板が出て、各行の先頭（既定）の方法は上の各行の「→」に書いたとおりに
-   * その区間だけを直す（増分 7 の手直し 3 回目 1-3。すべての年から削除方法は既定にしていない）。
-   */
+  /** 次に開くと修復の画面が出て、既定の直し方が、上の「→」のとおりになる。 */
   confirm: 'このまま保存する（次回開いたときに、上の「→」のとおりに修復できます）',
   cancel: 'キャンセル',
 } as const;
 
-/** 修復の板を通して読み込んだ結果の件数。 */
+/** 修復の画面を通して読み込んだ結果の件数。 */
 export interface RepairSummary {
   /** 修復した不整合の行の数。 */
   readonly repaired: number;
@@ -179,42 +147,29 @@ export interface RepairSummary {
   readonly kept: number;
 }
 
-/** The load-time consistency auto-repair UI (FR-106). */
+/** 読み込みのときの修復の画面。 */
 export const REPAIR_STRINGS = {
   title: '読み込みデータの不整合',
-  /**
-   * Intro shown above the per-inconsistency list.
-   *
-   * 増分 8D: 直し方が 1 つしか無い行はラジオを出さなくなったので、「各項目の修復方法を
-   * 選んでください」は事実と合わなくなった（選ぶ行は一部だけ）。挙動に合わせて直した
-   * （言い回しの総点検は増分 8E）。
-   */
+  /** 一覧の上の説明。直し方が 1 つの行は選ばないので、「選んでください」とは言わない。 */
   intro: '読み込んだデータに次の不整合が見つかりました。それぞれの修復方法を確認してください。',
-  /** 直し方が 1 つしか無い行の頭（増分 8D / N-22）。 */
+  /** 直し方が 1 つしか無い行の頭。 */
   fixLabel: '修復内容: ',
-  /** 直し方が 2 つ以上ある行の見出し（増分 8D。行ごとに冒頭の説明文を繰り返さない）。 */
+  /** 直し方が 2 つ以上ある行の見出し。 */
   chooseLegend: '修復方法を選択してください',
-  /** Apply the chosen repairs and continue loading. */
   apply: '修復して読み込む',
-  /** Abort: do not load (修復せず読み込まない). */
   abort: '読み込みを中止',
-  /** Shown when a repair did not fully resolve the data (受け入れ基準 3 末項). */
+  /** 修復で直りきらなかったとき。 */
   unresolved: '選択した修復ではすべての不整合を解消できませんでした。別の方法を選んでください。',
-  /**
-   * Final notice when even the SECOND repair attempt could not make the data
-   * consistent (or the retry was cancelled): the load is aborted rather than
-   * silently loading inconsistent data (FR-106 / 教訓 5.22 確定までドメインを破壊しない).
-   */
+  /** 2 回目の修復でも直りきらないか、2 回目で中止したとき。読み込まない。 */
   abortedUnresolved:
     '不整合を解消できなかったため、読み込みを中止しました。データは変更されていません。',
   /**
-   * 修復の板を通して読み込んだ結果。状態行に 1 回で出す（状態行は置き換えなので、分けると先の知らせが消える）。
-   * - 修復した不整合の件数（B470）。全部を「そのまま残す」にしたら言わない。
-   * - 捨てた記録の件数（黙って捨てない）。捨てるのは次の 2 つの修復で、同じ年に地物自身の年表の記録と食い違っていた、
-   *   ほかの所の記録。孤立した歴史の行の「各地物に自分の年表を作って残す」では孤立した歴史の中の記録、置き場の行の
-   *   「下位領域ごとの歴史の錨へ移す」（B58）では上位領域の歴史の錨の中の記録。
-   * - 「そのまま残す」を選んだ件数。記録は何も変えていないので、次に開くときにもう一度聞くことと、子を持つ面の
-   *   整え方を言う（所属の道具は、存在期間の違う親子では断るので、整え方としては言わない）。
+   * 修復して読み込んだ結果。状態行に 1 回で出す。
+   *
+   * - 直した件数。全部を「そのまま残す」にしたら言わない。
+   * - 捨てた記録の件数。同じ年に、地物自身の歴史の記録と食い違っていた、ほかの所の記録。
+   * - 「そのまま残す」の件数。次に開くときにもう一度聞くことと、整え方も言う。所属変更ツールは、
+   *   存在する期間が違う親子を断るので、整え方には挙げない。
    */
   loaded: ({ repaired, discarded, kept }: RepairSummary): string =>
     [
@@ -226,29 +181,29 @@ export const REPAIR_STRINGS = {
         ? `変更せずに残した記録 ${String(kept)} 件は、次回開くときに再度確認します（下位領域を持つ面は「直轄領を生成」を選ぶと修復できます）。`
         : '',
     ].join(''),
-  /**
-   * 開くときに、上位領域の歴史の錨の中に書かれていた下位領域の記録を、下位領域ごとの歴史の錨へ移した件数（B58。
-   * 計画 §2 の案 C。修復のダイアログを出さずに当てて 1 回言う）。名前は並べず件数で言う。状態行に収まるよう短くした。
-   */
+  /** 開くときに、下位領域の記録を下位領域自身の歴史へ移した件数。 */
   movedToOwnSeries: (count: number): string =>
     `下位領域 ${String(count)} 件の記録を、それぞれの歴史の錨へ移動しました。`,
-  /** B324: 確認板では聞かず、開いた後に件数だけ知らせる。 */
+  /** 確認の画面では聞かず、開いた後に件数だけ知らせる。 */
   unsharedSeams: (count: number): string =>
     `${INCONSISTENCY_LABEL_TEXT.unsharedSeam} ${String(count)} 件をそのまま残しました。`,
-  /** B897: ファイルのベースマップの画像が壊れていて、同梱の地図に替わった。 */
+  /** ファイルのベースマップの画像が壊れていて、同梱の地図に替わった。 */
   baseMapUnusable: 'ファイルに保存されているベースマップを読み込めないため、アプリに同梱の地図を表示しています。',
   brokenTerritoryRings: (count: number): string =>
     `${INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing} ${String(count)} 件をそのまま残しました。`,
-  /** B420: 長さ 0 の辺を持つ線情報。開いた後に件数だけ知らせる。 */
+  /** 長さ 0 の辺を持つ線情報。開いた後に件数だけ知らせる。 */
   lineZeroLengthEdges: (count: number): string =>
     `${INCONSISTENCY_LABEL_TEXT.lineZeroLengthEdge} ${String(count)} 件をそのまま残しました。`,
-  /** B660: 世界を一周する領土リングを持つ形の呼び方（「「南極大陸」の1900年の形」）。名前が空なら「名前のない地物」。 */
+  /**
+   * 世界を一周する輪を持つ形の呼び方（「「南極大陸」の1900年の形」）。名前が空なら「名前のない
+   * 地物」。
+   */
   worldCirclingRingShape: (featureName: string, atLabel: string): string =>
     `${FEATURE_NAME_TEXT.quoted(featureName)}の${atLabel}の形`,
   /**
-   * B660: 普通の輪と記録されたまま世界を一周する領土リングを、開いた後に知らせる。壊れた領土リングの件数とは分け、どの地物のどの年の
-   * 形かを言う（`shapes` は {@link REPAIR_STRINGS.worldCirclingRingShape} の並び）。状態行に収まるよう、名前は 3 件まで
-   * 並べ、残りは件数にまとめる。
+   * 普通の輪と記録されたまま世界を一周する輪の知らせ。`shapes` は
+   * {@link REPAIR_STRINGS.worldCirclingRingShape} の並び。状態行に収まるよう、名前は
+   * 3 件まで並べ、残りは件数にする。
    */
   worldCirclingRings: (shapes: readonly string[]): string => {
     const shown = shapes.slice(0, WORLD_CIRCLING_RINGS_SHOWN);
@@ -256,15 +211,15 @@ export const REPAIR_STRINGS = {
     const listed = rest > 0 ? [...shown, `ほか ${String(rest)} 件`] : shown;
     return `${INCONSISTENCY_LABEL_TEXT.worldCirclingRing} ${String(shapes.length)} 件をそのまま残しました（${listed.join('、')}）。塗りと面積を正しく表示できないため、面のツールで描き直してください。極を含む面は、地図の端まで下ろさずに、世界を一周する輪郭のまま描けます。`;
   },
-  /** Field labels for one inconsistency row. */
   fieldTime: '作中時刻',
   fieldRange: '時間範囲',
 } as const;
 
 /**
- * ファイルを開けなかったときの断り（B596。組み立ては `load-flow.ts` の `loadRejectionNotice`）。
- * バックアップは残っていないこともあるので、開けると言い切らない。別のファイルを開いている間の
- * 一覧はそのファイルのものなので、ファイルの選び直し（{@link BACKUP_LIST_STRINGS} の `pickOther`）まで言う。
+ * ファイルを開けなかったとき（組み立ては `load-flow.ts` の `loadRejectionNotice`）。
+ * バックアップは残っていないこともあるので、開けるとは言い切らない。一覧は今開いている
+ * ファイルのものなので、元のファイルの選び直し（{@link BACKUP_LIST_STRINGS} の `pickOther`）まで
+ * 言う。
  */
 export const LOAD_REJECTION_STRINGS = {
   file: {
@@ -284,10 +239,7 @@ export const LOAD_REJECTION_STRINGS = {
   },
 } as const;
 
-/**
- * 「バックアップから開く」の世代の一覧（増分 8D / 設計書 §E.1 の V14 の手順 (a)）。
- * 保存のたびに保存ファイルの隣へ残る世代を、日時・大きさ・地物数で並べて選ばせる。
- */
+/** 「バックアップから開く」の世代の一覧。 */
 export const BACKUP_LIST_STRINGS = {
   title: 'バックアップから開く',
   /** 一覧の上の 1 文。どのファイルの世代かを必ず出す（同名の取り違えを防ぐ）。 */
@@ -298,20 +250,20 @@ export const BACKUP_LIST_STRINGS = {
   /** 世代が 1 つも無いとき。 */
   empty: '戻せる世代はまだありません。保存するたびに 1 世代ずつ残ります。',
   /**
-   * どのファイルの世代を見ればよいか分からないとき（増分 8D の手直し）。新規のとき・元の
-   * ファイルが壊れて開けなかったとき。「無い」とは言わない（隣に世代が残っていることがある）。
+   * どのファイルの世代を見ればよいか分からないとき。世代が残っていることもあるので、「無い」とは
+   * 言わない。
    */
   noBasis: '開いているファイルがありません。元のファイルを選択すると、保存された世代を一覧表示します。',
-  /** 元のファイルを主プロセスのダイアログで選ばせるボタン。 */
+  /** 元のファイルをメインプロセスのダイアログで選ばせるボタン。 */
   pickSource: '元のファイルを選択…',
-  /** 一覧が出ているときに、別のファイルの世代へ選び直す（増分 8D の再手直し）。 */
+  /** 一覧が出ているときに、別のファイルの世代へ選び直す。 */
   pickOther: '別のファイルを選択…',
   columnSavedAt: '保存日時',
   columnSize: '大きさ',
   columnFeatures: '地物数',
   /** 地物数が読めなかった世代。 */
   unknownFeatures: '—',
-  /** 地物数をまだ数えている世代（増分 8D の手直し。一覧を先に出し、後から埋める）。 */
+  /** 地物数を、まだ数えている。 */
   countingFeatures: '…',
   /** 地物数の表示。 */
   features: (count: number): string => `${String(count)} 件`,
@@ -320,7 +272,7 @@ export const BACKUP_LIST_STRINGS = {
   cancel: 'キャンセル',
 } as const;
 
-/** 件数つきの方法の文（{@link repairOptionText}）。 */
+/** 件数の入る、直し方の文（{@link repairOptionText}）。 */
 export const REPAIR_OPTION_TEXT = {
   dropOverlapTarget: (name: string): string =>
     `対象の1番目（${name}）を、すべての年の記録ごと読み込みから除外します。`,
@@ -330,9 +282,8 @@ export const REPAIR_OPTION_TEXT = {
       : `持ち主のない歴史（中に地物の記録 ${String(members)} 件）を、中身ごと読み込みから除外します（中の地物も削除されます）。`,
 } as const;
 
-/** 読み込みの修復の板（`repair-flow.ts`）。対象の呼び方と、細かい理由の組み立て。 */
+/** 修復の画面での、対象の呼び方と、細かい理由（`repair-flow.ts`）。 */
 export const REPAIR_FLOW_TEXT = {
-  /** 「種類（対象: …）」。 */
   describe: (label: string, target: string): string => `${label}（対象: ${target}）`,
   /** 対象の名前を並べるときの区切り。 */
   listSeparator: '、',
@@ -349,7 +300,7 @@ export const REPAIR_FLOW_TEXT = {
   duplicateHistories: (count: string): string => `同じ地物の歴史が ${count} 件あります。`,
 } as const;
 
-/** 不整合の細かい理由（`repair-flow.ts` の `DETAIL_TEXT`。`detail` の固定の符号ごと）。 */
+/** 不整合の細かい理由（`detail` の符号ごと。`repair-flow.ts` の `DETAIL_TEXT`）。 */
 export const REPAIR_DETAIL_TEXT = {
   topLevelMismatch: '最上位フラグと、上位領域の有無が一致していません。',
   cycle: '上位領域をたどると循環しています。',
@@ -394,7 +345,7 @@ export const INCONSISTENCY_LABEL_TEXT = {
   lineZeroLengthEdge: '隣り合う頂点が同じ位置にある線情報',
 } as const;
 
-/** 画面に出す言葉（教訓 5.19）。設計書 §F の G-10 の文に合わせる。 */
+/** 背景地図の縦横比の確認。 */
 export const BASEMAP_ASPECT_STRINGS = {
   title: 'ベースマップの縦横比',
   question: (ratio: string): string => `この画像の縦横比は ${ratio} です。2:1 に補正しますか、このまま使用しますか。`,
@@ -406,9 +357,8 @@ export const BASEMAP_ASPECT_STRINGS = {
     `この画像の縦横比は ${ratio} です。補正すると画像が大きくなりすぎるため、補正できません。このまま使用しますか。`,
   explainUncorrectable: '地図は縦横比 2:1 で描画されるため、このまま使用すると大きく歪みます。',
   /**
-   * 補正すると地図の上で何が起きるか（増分 8E の手直し。反証 2-4）。余白を足すので、絵は
-   * 地図の中で縮んで描かれ、絵に合わせて描いてあった地物とは端へ行くほど合わなくなる。
-   * 地物の座標そのものは動かない。`axis` は絵が縮んで見える向き（横に足りない画像なら横）。
+   * 補正したときに起きること。余白を足すので、画像は地図の中で縮んで見え、画像に合わせて描いた
+   * 地物とは、端へ行くほど合わなくなる。地物は動かない。`axis` は、画像が縮んで見える向き。
    */
   explainCorrectShift: (axis: string): string =>
     `余白を追加するため、画像は${axis}方向に縮んで見え、地図の端の地物と位置が合わなくなることがあります。`,
@@ -417,24 +367,24 @@ export const BASEMAP_ASPECT_STRINGS = {
   correct: '2:1 に補正する',
   keep: 'このまま使用する',
   cancel: 'キャンセル',
-  /** 答える前に窓を閉じようとしたとき、この画面の中に出す理由（B473）。 */
+  /** 答える前に窓を閉じようとしたとき、この画面の中に出す理由。 */
   closeRefused: '終了できませんでした。いずれかを選択してから、再度終了してください。',
   /** 状態行（何が起きたか）。 */
-  // 選んだ画像は、設定を開いているあいだだけ地図に出る（B180）。設定の［保存］で差し替わり（取り消しで
-  // 戻る）、［キャンセル］で元の画像に戻る（バグ狩り 2026-11-08-4 の 1-4）。
+  // 選んだ画像は、設定を開いている間だけ地図に出る。設定の［保存］で差し替わり、［キャンセル］で
+  // 元に戻る。
   appliedCorrected:
     'ベースマップの画像を選択しました（余白を追加して 2:1 に補正済み）。設定の［保存］で反映され、［キャンセル］で元の画像に戻ります。',
   appliedKept: (ratio: string): string =>
     `ベースマップの画像を選択しました（縦横比 ${ratio} のまま、地図に合わせて引き伸ばして描画します）。設定の［保存］で反映され、［キャンセル］で元の画像に戻ります。`,
   applied: 'ベースマップの画像を選択しました。設定の［保存］で反映され、［キャンセル］で元の画像に戻ります。',
   cancelled: 'ベースマップの差し替えを中止しました。地図は変更されていません。',
-  /** 画像を選んでいる間に設定の画面が閉じた（B611）。 */
+  /** 画像を選んでいる間に設定の画面が閉じた。 */
   settingsClosed:
     '設定の画面が閉じたため、選択した画像は使用しませんでした。差し替えるには、設定の画面でもう一度画像を選択してください。',
   correctFailed: '画像を 2:1 に補正できなかったため、差し替えを中止しました。地図は変更されていません。',
 } as const;
 
-/** ズームの上限・下限の断り（`zoom-limit.ts` の `ZOOM_LIMIT_REJECTION`）。数は呼ぶ側で整える。 */
+/** ズームの上限・下限を断る文（`zoom-limit.ts`）。 */
 export const ZOOM_LIMIT_TEXT = {
   notANumber: '数値を入力してください。',
   outOfRange: (floor: string, ceil: string): string =>
@@ -452,16 +402,17 @@ export const BASEMAP_REPLACE_TEXT = {
     'ベースマップの画像を読み込めなかったため、差し替えを中止しました。ファイルが移動・削除されていないこと、ほかのアプリで使用中でないことを確認して、もう一度選択してください。',
 } as const;
 
-/** 以前の保存の一覧（`BackupListDialog.tsx`）。 */
+/** 世代の一覧の画面（`BackupListDialog.tsx`）。 */
 export const BACKUP_LIST_TEXT = {
   bytes: (count: string): string => `${count} バイト`,
 } as const;
 
-/** 修復の板の時間の欄（`RepairDialog.tsx`）。 */
+/** 修復の画面の、時間の欄（`RepairDialog.tsx`）。 */
 export const REPAIR_DIALOG_TEXT = {
   subtract: '重なった部分を片方の地物から取り除きます。',
   subtractRejected: '重なった部分を取り除くと、地物の形がなくなるか、残す地物の選択や対象期間外の記録と矛盾します。残す地物を選び直してください。',
-  // 理由ごとの断り文。キーは repair-overlap-subtract の理由と、差し引き後に新しい不整合が出た場合。
+  // 重なりを削れなかった理由。キーは `repair-overlap-subtract.ts` の理由と、削った後に新しい
+  // 不整合が出た場合。
   subtractRejectedByReason: {
     'invalid-request': 'この組み合わせでは重なった部分を取り除けませんでした。残す地物を選び直してください。',
     'priority-cycle': '残す地物の選択が循環しています。残す地物を選び直してください。',

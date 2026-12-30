@@ -1,13 +1,7 @@
-// UI 層（U39 / FR-04）: 背景地図を差し替えるときの **縦横比の判定と補正の提案**（増分 8E / G-10）。
+// 背景地図を差し替えるときの、縦横比の確認と補正。
 //
-// **これが直すもの**（現状分析 §6.2 の G-10）: 差し替えは画像のバイト列の安全確認だけをして、
-// 縦横比を見ていなかった。地図は正距円筒（横が縦の 2 倍＝2:1）で描くので、2:1 でない画像を
-// 差し替えると **黙って横（か縦）に引き伸ばされて地図が歪む**。比率を見る式は
-// `domain/basemap/format.ts` に 11 個そろっていたが、どれも呼ばれていなかった。
-//
-// ここは判定（`decideBasemapReplacement` をそのまま使う。比率と許し幅を写さない＝教訓 5.29）
-// と、利用者に聞く文と、補正（余白を足して 2:1 にする）の実行だけを持つ。聞く板は
-// `BasemapAspectDialog.tsx`、聞く口は `runBasemapReplace` の `confirmAspect` である。
+// 地図は横が縦の 2 倍で描くので、2:1 でない画像をそのまま使うと歪む。判定は
+// {@link decideBasemapReplacement} が行う。ここは、利用者に聞く文と、余白を足す補正だけを持つ。
 
 import {
   BASEMAP_FALLBACK_REASON,
@@ -30,7 +24,7 @@ export const BASEMAP_ASPECT_CHOICE = {
 
 export type BasemapAspectChoice = (typeof BASEMAP_ASPECT_CHOICE)[keyof typeof BASEMAP_ASPECT_CHOICE];
 
-/** 板に出す問い。 */
+/** 画面に出す問い。 */
 export interface BasemapAspectQuestion {
   readonly widthPx: number;
   readonly heightPx: number;
@@ -54,10 +48,7 @@ function gcd(a: number, b: number): number {
 /** 約分した比の項がこれより大きいと読めないので、小数の比（1.78:1）で書く。 */
 const MAX_RATIO_TERM = 32;
 
-/**
- * 縦横比を人が読める形にする。約分して小さな整数になれば「3:2」、ならなければ
- * 「1.78:1」（小数 2 桁）。
- */
+/** 縦横比の表記。約分して小さな整数になれば「3:2」、ならなければ「1.78:1」。 */
 export function aspectRatioLabel(widthPx: number, heightPx: number): string {
   const d = gcd(widthPx, heightPx);
   const w = widthPx / d;
@@ -66,10 +57,7 @@ export function aspectRatioLabel(widthPx: number, heightPx: number): string {
   return `${(widthPx / heightPx).toFixed(2)}:1`;
 }
 
-/**
- * 差し替えようとしている画像について、利用者に確認すべきことがあるか。2:1（許容範囲内）なら null
- * （確認せずに使う）。判定は `decideBasemapReplacement` だけを通す。
- */
+/** 画像について利用者に聞くこと。2:1（許容の範囲）なら null。 */
 export function basemapAspectQuestion(dims: {
   readonly widthPx: number;
   readonly heightPx: number;
@@ -84,8 +72,7 @@ export function basemapAspectQuestion(dims: {
     case BASEMAP_OUTCOME.CorrectedAndAdopted:
       return { ...dims, ratioLabel, correctable: true, corrected: decision.dimensions };
     case BASEMAP_OUTCOME.FallbackToPreset:
-      // 画像として読み込めないものは前段のチェック（バイト列の確認・試し読み）で弾いている。ここで
-      // 寸法が不正になることは無いが、該当した場合は確認しない（判断材料が無い）。
+      // 読めない画像は、ここへ来る前に断っている。寸法が正しくなければ、聞かない。
       if (decision.reason === BASEMAP_FALLBACK_REASON.CorrectionTooLarge) {
         return { ...dims, ratioLabel, correctable: false, correctionTooLarge: true, corrected: null };
       }
@@ -95,8 +82,8 @@ export function basemapAspectQuestion(dims: {
 }
 
 /**
- * 補正したとき、画像が地図の中で縮んで見える向き（増分 8E の手直し）。横が足りない画像（2:1 より
- * 縦長）は横に余白を足すので横方向に、縦が足りない画像は縦方向に縮んで見える。
+ * 補正したときに、画像が縮んで見える向き。縦長の画像は左右に余白を足すので横に、横長の画像は縦に
+ * 縮んで見える。
  */
 export function correctShiftAxis(question: BasemapAspectQuestion): string {
   const corrected = question.corrected;
@@ -107,9 +94,8 @@ export function correctShiftAxis(question: BasemapAspectQuestion): string {
 }
 
 /**
- * 画像に余白を足して `target` の寸法（2:1）にし、PNG のバイト列で返す。画像は中央に置き、足した
- * 余白は透明にする（画像そのものは縮めない＝`correctedDimensions` の規則）。描画機能が無い環境
- * （単体テストの Node 環境）や読み込めない画像では null を返す。
+ * 画像の周りに透明な余白を足して `target` の寸法にし、PNG で返す。画像は中央に置き、縮めない。
+ * 描けない環境か、読めない画像なら null。
  */
 export async function padImageToTarget(
   bytes: Uint8Array,
@@ -141,9 +127,8 @@ export async function padImageToTarget(
 }
 
 /**
- * ダイアログと差し替え処理をつなぐ最小限の状態保持クラス。差し替え処理（`runBasemapReplace`）が
- * `ask` で確認を要求して応答を待ち、ダイアログ（`BasemapAspectDialog`）が `answer` で応答する。
- * React の外に置くのは、差し替え処理が React の外（ファイル操作の排他制御の中）で実行されるため。
+ * 縦横比の確認の、質問と答えを受け渡す。差し替えの処理（`ask` で待つ）が React の外で動くので、
+ * React の外に置く。
  */
 export class BasemapAspectPromptStore {
   private pending: {
@@ -156,10 +141,10 @@ export class BasemapAspectPromptStore {
   /** いま出している問い（無ければ null）。 */
   get = (): BasemapAspectQuestion | null => this.pending?.question ?? null;
 
-  /** いまの問いに答える前に、窓を閉じる操作を断ったか（板が理由を出す。B473）。 */
+  /** 答える前に、ウィンドウを閉じる操作を断ったか。画面に理由を出す。 */
   wasCloseRefused = (): boolean => this.closeRefused;
 
-  /** 窓を閉じる操作を断ったことを板に伝える。問いが出ていなければ何もせず偽を返す。 */
+  /** 窓を閉じる操作を断ったことを、縦横比の画面に伝える。問いが出ていなければ何もせず偽を返す。 */
   refuseClose = (): boolean => {
     if (this.pending === null) return false;
     this.closeRefused = true;
