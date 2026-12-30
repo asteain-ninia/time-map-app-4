@@ -102,6 +102,7 @@ export const NO_DRILL_DRAW_SINK: DrillDrawSink = {
 };
 
 export interface DrillToolControllerProps<S> {
+  readonly carveEndNotice?: (targetId: FeatureId) => string | null;
   readonly store: StoreApi<SessionStore<S>>;
   /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
   readonly describeAbsent?: DescribeAbsent<S> | undefined;
@@ -539,6 +540,11 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   useEffect(() => {
     if (!drillHoldsProperties) propertiesDirtyRef.current = false;
   }, [drillHoldsProperties]);
+  const liveRevision = useLiveRevision(store);
+  const endNotice = useMemo(
+    () => drillEntering && drill.targetId !== null ? props.carveEndNotice?.(drill.targetId) ?? null : null,
+    [drillEntering, drill.targetId, props.carveEndNotice, liveRevision],
+  );
   useEffect(() => {
     if (addDraft === undefined || !drillEntering) return;
     const mine: AddDraftPrompt = {
@@ -555,6 +561,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       // あった）。`NewFeatureProperties` は `drill.save` が受ける形と同じ 3 つ組である。
       onSave: runDrillSave,
       onCancel: drillCancel,
+      note: endNotice,
       onDirtyChange: onPropertiesDirtyChange,
     };
     addDraft.set(mine);
@@ -566,6 +573,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     addDraft,
     drillEntering,
     enteringTimeKey,
+    endNotice,
     drillCarriedFields,
     runDrillSave,
     drillCancel,
@@ -755,7 +763,6 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 掴んだ対象が引けない・掴んでいなくて選んだ地物がその年に存在しないときは、上の帯と同じく
   // 「（この年には存在しません）」と言う（B158）。
   const drillAbsentText = useAbsentTargetText(store, props.describeAbsent, drill.targetId);
-  const liveRevision = useLiveRevision(store);
   const drillTargetName = useMemo(() => {
     if (drill.targetId === null) return drillAbsentText;
     const feature = resolveFeature(drill.targetId);

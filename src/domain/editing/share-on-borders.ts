@@ -14,6 +14,7 @@ import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
 import { wrapLonDeg } from '../geo/longitude';
 import { anchorLonToRef, samePointAcrossSeam, samePointKey } from '../geo/seam';
+import { isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
 import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -107,7 +108,7 @@ export interface Placement {
   readonly start: TimePoint;
   readonly end: TimePoint | null;
   readonly body: Vertex;
-  readonly faces: readonly { readonly id: FeatureId; readonly neighbours: readonly Vertex[] }[];
+  readonly faces: readonly { readonly id: FeatureId; readonly directDomain: boolean; readonly neighbours: readonly Vertex[] }[];
 }
 
 /** 頂点 `ids` の体がある期間（`at` より古い期間は除く）。 */
@@ -127,7 +128,7 @@ export function placementsOf(
       if (held.length === 0) return;
       const end = effectiveEnd(series.entries, e, calendar);
       if (end !== null && compare(end, at, calendar) <= 0) return;
-      const neighbours = new Map<VertexId, Map<FeatureId, Vertex[]>>();
+      const neighbours = new Map<VertexId, Map<LeafFeature, Vertex[]>>();
       const living = new Map<FeatureId, readonly TimeInterval[]>();
       for (const feature of features) {
         if (feature.kind !== FEATURE_KIND.Leaf) continue;
@@ -137,8 +138,8 @@ export function placementsOf(
             if (!living.has(feature.id)) living.set(feature.id, exists(feature, start, end));
             const n = vertexIds.length;
             const beside = [vertexIds[(i + n - 1) % n]!, vertexIds[(i + 1) % n]!].flatMap((v) => getVertex(vertices, v) ?? []);
-            const byFace = neighbours.get(id) ?? new Map<FeatureId, Vertex[]>();
-            byFace.set(feature.id, [...(byFace.get(feature.id) ?? []), ...beside]);
+            const byFace = neighbours.get(id) ?? new Map<LeafFeature, Vertex[]>();
+            byFace.set(feature, [...(byFace.get(feature) ?? []), ...beside]);
             neighbours.set(id, byFace);
           });
         }
@@ -149,7 +150,7 @@ export function placementsOf(
         // 体の位置は、だれも存在しない年の記録も含めて見る（1 つの頂点が同じ年に 2 つの位置を持たないように）。
         list.push({ start, end, body, faces: [] });
         for (const [face, beside] of neighbours.get(id) ?? []) {
-          for (const span of living.get(face)!) list.push({ ...span, body, faces: [{ id: face, neighbours: beside }] });
+          for (const span of living.get(face.id)!) list.push({ ...span, body, faces: [{ id: face.id, directDomain: isDirectDomainLeaf(face), neighbours: beside }] });
         }
         out.set(id, list);
       }
@@ -212,7 +213,9 @@ function firstAtOrAbove(spots: Spots, lat: number): number {
  * 頂点 `v` が途中に乗る、輪 `ring` の辺の番号（無ければ -1）。細くとがった所で 2 本の辺に乗るなら、`v` の両隣
  * `neighbours` への辺が沿うほうを選ぶ。極の線は境ではないので除く。`among` は {@link midEdgeIndexOnRing} と同じ。
  */
-export function borderEdgeUnder(v: Vertex, neighbours: readonly Vertex[], ring: Ring, store: VertexStore, among?: readonly number[]): number {
+export function borderEdgeUnder(
+  v: Vertex, neighbours: readonly Vertex[], ring: Ring, store: VertexStore, among?: readonly number[], exactContact = false,
+): number {
   const edgeOf = (i: number) => ({
     start: getVertex(store, ring.vertexIds[i]!)!,
     end: getVertex(store, ring.vertexIds[(i + 1) % ring.vertexIds.length]!)!,
@@ -226,11 +229,18 @@ export function borderEdgeUnder(v: Vertex, neighbours: readonly Vertex[], ring: 
     return foot === undefined || wrapLonDeg(foot.coordinate.lon - v.coordinate.lon) === 0;
   };
   const along = midEdgeIndexOnRing(v.coordinate, ring, store, (i) => usable(i) && runsAlongEdge(v, neighbours, edgeOf(i)), among);
-  return along >= 0 ? along : midEdgeIndexOnRing(v.coordinate, ring, store, usable, among);
+  if (along >= 0) return along;
+  // 直轄領と 1 点だけで接する角は、直轄領を作るときと同じく辺を曲げずに入る場合に限る。
+  return midEdgeIndexOnRing(v.coordinate, ring, store, (i) => {
+    if (!usable(i)) return false;
+    if (!exactContact) return true;
+    const { start, end } = edgeOf(i);
+    return isStrictEdgeSubdivision(start.coordinate, end.coordinate, [v.coordinate]);
+  }, among);
 }
 
 /** 境の途中へ入れる頂点と、それを引く面情報の輪の上の両隣。 */
-export interface MidEdgeVertex { readonly body: Vertex; readonly neighbours: readonly Vertex[] }
+export interface MidEdgeVertex { readonly body: Vertex; readonly neighbours: readonly Vertex[]; readonly exactContact?: boolean }
 
 /**
  * 頂点 `added` を、面情報 `faceId` の境の途中へまとめて入れた写し。1 つずつ入れるのと同じ答えで、輪を頂点の数だけ
@@ -253,9 +263,9 @@ export function insertTogether(
     if (ring.circlingSide !== undefined && ring.vertexIds.length <= 2) return undefined;
     const near = edgesNearSpots(ring, snap.vertices, spots);
     const byEdge = new Map<number, Vertex[]>();
-    for (const { body, neighbours } of added) {
+    for (const { body, neighbours, exactContact } of added) {
       const among = near.get(body.id);
-      const i = among === undefined ? -1 : borderEdgeUnder(body, neighbours, ring, snap.vertices, among);
+      const i = among === undefined ? -1 : borderEdgeUnder(body, neighbours, ring, snap.vertices, among, exactContact);
       if (i < 0) continue;
       if (inserted.has(body.id)) return undefined;
       inserted.add(body.id);

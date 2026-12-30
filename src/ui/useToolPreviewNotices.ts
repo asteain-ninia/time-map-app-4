@@ -1,4 +1,4 @@
-// 合体（結合）と所属変更のパネルに出す予告文（より新しい年で上位領域が存在しなくなる・空になる
+// 分割・穴あけ・合体（結合）と所属変更のパネルに出す予告文（より新しい年で上位領域が存在しなくなる・空になる
 // 上位領域・より新しい年の記録・一緒に移動する下位領域・所属の循環・再利用する直轄領の名前）を、現在の
 // ルート状態と年から作る関数を返す hook。
 
@@ -31,8 +31,12 @@ import {
 } from './reparent/carry-notice';
 import { featureDisplayNameIn, latestRecordedNames } from '../domain/editing/containing-history';
 import { idToString } from '../domain/ids';
+import { carveEndOf } from '../domain/editing/apply-carve-proposal';
+import { formatTimePoint } from './timeline/time-display';
+import { ADD_STRINGS } from './add/strings';
 
 export interface ToolPreviewNotices {
+  readonly carveEndNoticeOf: (targetId: FeatureId) => string | null;
   readonly parentAbsenceNoticeOf: (parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => string | null;
   readonly mergeParentAbsenceNoticeOf: (
     parentId: FeatureId,
@@ -340,7 +344,17 @@ export function useToolPreviewNotices(
     },
     [store, calendar, latestOf],
   );
+  const carveEndNoticeOf = useCallback(
+    (targetId: FeatureId): string | null => {
+      const { domain, currentTime } = store.getState();
+      const carved = carveEndOf(domain, targetId, currentTime, calendar);
+      if (carved === null) return null;
+      return ADD_STRINGS.carveEndNotice(formatTimePoint(carved.end)) + (carved.mayEndEarlier ? ADD_STRINGS.carveMayEndEarlier : '');
+    },
+    [store, calendar],
+  );
   return {
+    carveEndNoticeOf,
     parentAbsenceNoticeOf,
     mergeParentAbsenceNoticeOf,
     mergeDirectDomainPreviewOf,

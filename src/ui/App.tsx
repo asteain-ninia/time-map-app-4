@@ -2147,6 +2147,7 @@ export function App(): JSX.Element {
     mergeParentAbsenceNoticeOf,
     mergeDirectDomainPreviewOf,
     mergeEmptiedNoticeOf,
+    carveEndNoticeOf,
     mergeLaterNoticeOf,
     mergeAbsenceCrossingNoticeOf,
     reparentCarryNoticeOf,
@@ -3098,6 +3099,7 @@ export function App(): JSX.Element {
               store={store}
               optionBar={optionBarStore}
               startProcess={knifeBootstrap.startProcess}
+              carveEndNotice={carveEndNoticeOf}
               ids={knifeBootstrap.ids}
               reusableVertex={knifeBootstrap.reusableVertex}
               cutRefusal={knifeBootstrap.cutRefusal}
@@ -3257,6 +3259,7 @@ export function App(): JSX.Element {
               store={store}
               optionBar={optionBarStore}
               startProcess={drillBootstrap.startProcess}
+              carveEndNotice={carveEndNoticeOf}
               ids={drillBootstrap.ids}
               reusableVertex={drillBootstrap.reusableVertex}
               resolveFeature={drillBootstrap.resolveFeature}
