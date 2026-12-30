@@ -19,6 +19,7 @@ import {
   placeVertices,
   returnToViewMode,
   squareCorners,
+  textOf,
   TOOLS_TAKING_SELECTION,
 } from '../helpers';
 import { saveExplorationSplit } from './explore-history';
@@ -53,6 +54,19 @@ export async function confirmMergeOptions(page: Page): Promise<boolean> {
   await page.getByTestId('merge-options-confirm').click().catch(() => undefined);
   await dialog.waitFor({ state: 'detached', timeout: 6000 }).catch(() => undefined);
   return true;
+}
+
+/** 重なりの解決の画面で、どの行も先頭の選択肢を選ぶ。 */
+export async function resolveEveryRow(page: Page): Promise<void> {
+  const rows = page.getByTestId('conflict-rows').locator('li');
+  const n = await rows.count();
+  for (let i = 0; i < n; i += 1) {
+    const radio = rows.nth(i).getByRole('radio').first();
+    if ((await radio.count()) > 0) {
+      await radio.check().catch(() => undefined);
+      await page.waitForTimeout(40);
+    }
+  }
 }
 
 /**
@@ -299,7 +313,9 @@ export function createExploration(shotPrefix: string) {
     if ((await modal.count()) === 0) return 'no-modal';
     // n-way chooser (commit 01ed1d6): a vertical 2-point cut yields 2 pieces →
     // knife-choose-0 / knife-choose-1 (index-based, not the old A/B testids).
-    await page.getByTestId('knife-choose-0').click().catch(() => undefined);
+    const choose0 = page.getByTestId('knife-choose-0');
+    await expect(choose0).toBeVisible();
+    await choose0.click();
     await page.getByTestId('knife-confirm-inheritor').click().catch(() => undefined);
     await page.waitForTimeout(120);
     const form = page.getByTestId('add-property-form');
@@ -415,7 +431,7 @@ export function createExploration(shotPrefix: string) {
       }
       return 'merged';
     }
-    const msg = ((await page.getByTestId('merge-message').textContent().catch(() => '')) ?? '').trim();
+    const msg = await textOf(page, 'merge-message');
     if (msg) record('merge-flow-note', `merge produced message="${msg}"`);
     else record('merge-flow-note', 'merge-confirm not enabled (fewer than 2 valid targets resolved)');
     return 'no-confirm';

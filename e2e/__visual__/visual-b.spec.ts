@@ -23,6 +23,7 @@ import {
   squareCorners,
   placeVertices,
   confirmDeleteIfAsked,
+  confirmVertexDelete,
   listedFeatureCount,
 } from '../helpers';
 
@@ -230,6 +231,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
 
       const featBeforeVtxDelete = await activeFeature(page);
       await page.keyboard.press('Delete');
+      await confirmVertexDelete(page);
       await page.waitForTimeout(300);
       if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
         record('vertex-delete-conflict', 'vertex delete surfaced conflict modal');
@@ -251,16 +253,15 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       // 4) 地物削除 との分岐 — NO vertex selected → Delete removes the whole 地物.
       // =====================================================================
       const listBeforeFeatDelete = await featureListCount(page);
-      // Click the body to (re)select the feature; this CLEARS any vertex selection
-      // (U22 body branch), so Delete now hits the whole-feature branch (FR-79/85).
-      await page.mouse.click(cx, cy);
+      // 面の中を押すと頂点の選択が外れ、Delete は地物の全体を消す。左下の頂点が無くなって中心が
+      // 辺の上に来たので、残った側の中を押す。
+      const body: readonly [number, number] = [cx + 40, cy - 40];
+      await page.mouse.click(...body);
       await page.waitForTimeout(150);
       const vtxBeforeFeatDelete = await activeVertex(page);
       const featForDelete = await activeFeature(page);
       record('feature-reselected', `active-feature="${featForDelete}"; active-vertex="${vtxBeforeFeatDelete}" (should be empty)`);
       await page.keyboard.press('Delete');
-      // A8: 地物の削除は 3 経路とも確認を通る（頂点削除には確認が無いので、この関数は
-      // 上の 頂点 Delete の後に呼んでも何もしない）。
       await confirmDeleteIfAsked(page);
       await page.waitForTimeout(300);
       if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
@@ -294,7 +295,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       // =====================================================================
       await armEditTool(page, 'vertex');
       // Left-click the body to make the restored face active (handles hittable).
-      await page.mouse.click(cx, cy);
+      await page.mouse.click(...body);
       await page.waitForTimeout(200);
       const handlesBeforeCtx = await handleCount(page);
       // Right-click a corner vertex: the live context-menu port promotes that vertex
@@ -309,7 +310,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
           menuShown = true;
         } else {
           record('context-menu-retry', `attempt ${attempt}: context-menu did not appear`);
-          await page.mouse.click(cx, cy);
+          await page.mouse.click(...body);
           await page.waitForTimeout(150);
         }
       }
@@ -325,20 +326,21 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       }
       await shot(page, 'b-08-context-menu');
 
-      // Click 削除 (edit.delete) in the menu → vertex delete (a vertex is selected).
+      // 頂点を選んでいるので、メニューの削除は頂点だけを消す。
       const listBeforeCtxDelete = await featureListCount(page);
       const featBeforeCtxDelete = await activeFeature(page);
       if (menuShown) {
-        const deleteItem = ctx.locator('[data-command="edit.delete"]');
+        const deleteItem = ctx.locator('[data-item-kind="deleteVertex"]');
         if ((await deleteItem.count()) > 0 && (await deleteItem.isEnabled().catch(() => false))) {
           await deleteItem.click();
+          await confirmVertexDelete(page);
           await page.waitForTimeout(300);
           if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
             record('context-delete-conflict', 'context-menu delete surfaced conflict modal');
             await page.getByTestId('conflict-cancel').click().catch(() => undefined);
           }
         } else {
-          record('context-delete-missing', '削除 (edit.delete) item not present/enabled in context-menu');
+          record('context-delete-missing', 'deleteVertex item not present/enabled in context-menu');
         }
       }
       const listAfterCtxDelete = await featureListCount(page);

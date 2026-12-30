@@ -38,6 +38,7 @@ import {
   armToolUnselected,
   clearSelection,
   TOOLS_TAKING_SELECTION,
+  textOf,
 } from '../helpers';
 import { placeSquareScene, assertClickable, type SceneBox, fitHalf } from '../__bughunt__/scene-layout';
 import { APP_STRINGS } from '../../src/ui/shell/strings';
@@ -119,11 +120,6 @@ async function featureListCount(page: Page): Promise<number> {
   // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の正本は `unified-list-count`
   // の表示で、共通ヘルパー 1 つにまとめてある（helpers.listedFeatureCount）。
   return listedFeatureCount(page);
-}
-async function textOf(page: Page, testid: string): Promise<string> {
-  const loc = page.getByTestId(testid);
-  if ((await loc.count()) === 0) return '';
-  return ((await loc.first().textContent()) ?? '').trim();
 }
 
 // --- mode / tool helpers ------------------------------------------------------

@@ -47,12 +47,14 @@ import {
   squareCorners,
   confirmDeleteIfAsked,
   listedFeatureCount,
+  textOf,
 } from '../helpers';
 import { assertClickable, fitHalf, placeSquareScene } from './scene-layout';
 import { createExploration, showSidebarTab } from './explore-probes';
 
 import { commitExplorationFace } from './explore-add-flow';
 import { SPLIT_REJECT_TEXT } from '../../src/domain/knife/messages';
+import { RAIL_STRINGS } from '../../src/ui/timeline/rail-strings';
 import { saveExplorationSplit } from './explore-history';
 
 const {
@@ -241,7 +243,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
               }
               await shot(page, 'knife-split-saved');
             } else {
-              const msg = ((await page.getByTestId('knife-message').textContent().catch(() => '')) ?? '').trim();
+              const msg = await textOf(page, 'knife-message');
               record('knife-piercing-rejected', `piercing cut did NOT open inheritor modal; message="${msg}"`);
             }
           } else {
@@ -350,15 +352,13 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       await checkCamera(page, 'after-time-edges');
 
       // Step unit forward∘back = identity using the live ◀/▶ controls.
-      const fwd = page.getByRole('button', { name: /後へ進む$/ });
-      const back = page.getByRole('button', { name: /前へ戻る$/ });
-      if (await fwd.isVisible().catch(() => false)) {
-        const tA = ((await cur.textContent()) ?? '').trim();
-        for (let i = 0; i < 5; i += 1) await fwd.click().catch(() => undefined);
-        for (let i = 0; i < 5; i += 1) await back.click().catch(() => undefined);
-        const tB = ((await cur.textContent()) ?? '').trim();
-        if (tA !== tB) record('time-step-roundtrip', `fwd*5∘back*5 changed time: "${tA}" -> "${tB}"`);
-      }
+      const fwd = page.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(1, RAIL_STRINGS.unitYear) });
+      const back = page.getByRole('button', { name: RAIL_STRINGS.stepBackLabel(1, RAIL_STRINGS.unitYear) });
+      const tA = ((await cur.textContent()) ?? '').trim();
+      for (let i = 0; i < 5; i += 1) await fwd.click();
+      await expect(cur, '5 回進めると年が動く').not.toHaveText(tA);
+      for (let i = 0; i < 5; i += 1) await back.click();
+      await expect(cur, '同じ回数だけ戻すと元の年').toHaveText(tA);
       await shot(page, 'time-step-roundtrip');
 
       // =====================================================================

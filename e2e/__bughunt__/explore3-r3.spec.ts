@@ -65,7 +65,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
 import {
-  confirmReparentDialogIfOpen,
   launchApp,
   returnToViewMode,
   listedFeatureCount,
@@ -75,6 +74,7 @@ import { placeSquareScene, fitHalf } from './scene-layout';
 import { commitExplorationFace, type ExplorationFaceOptions } from './explore-add-flow';
 import { gridCellAtScreen, prepareExplorationGrid } from './explore-grid-flow';
 import { setExplorationDepth } from './explore-depth';
+import { commitExplorationReparent } from './explore-history';
 import { createExploration, showSidebarTab } from './explore-probes';
 
 
@@ -224,41 +224,15 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
         const confirmVisible = await confirm.isVisible().catch(() => false);
         const confirmEnabled = confirmVisible && (await confirm.isEnabled().catch(() => false));
         record('reparent-confirm-state', `confirm visible=${confirmVisible} enabled=${confirmEnabled} target="${tgtMarker}" parent="${parMarker}"`);
-        if (confirmEnabled) {
-          await confirm.click().catch(() => undefined);
-          // **増分 7**: ［所属を変更］は 3 択の板を開く。地図で拾った上位領域は
-          // 「既存から選ぶ」枝の初期値なので、そのまま確定すれば従来と同じ結果になる。
-          await confirmReparentDialogIfOpen(page);
-          await page.waitForTimeout(160);
-        } else if (parMarker === '') {
-          // The second click resolved no new-parent feature; record so a dead
-          // reparent (selecting then unable to confirm) surfaces.
-          record('reparent-no-parent', 'second reparent click resolved no new-parent; confirm not enabled');
-        }
-        let reparentConflict = false;
-        if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-          reparentConflict = true;
-          record('reparent-conflict', 'reparent surfaced conflict modal');
-          await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-        }
+        expect(confirmEnabled, '所属の変更を確定できる').toBe(true);
+        expect(await commitExplorationReparent(page, record), '所属の変更が確定した').toBe(true);
         await clearStuckModals(page, 'after-reparent');
-        // A domain rejection keeps the tool mounted and shows reparent-message;
-        // a successful commit resets the flow with no message. Read it BEFORE
-        // checkParity (whose returnToViewMode unmounts the tool and clears the message).
-        const rejectionMsg = confirmEnabled
-          ? (((await page.getByTestId('reparent-message').textContent().catch(() => '')) ?? '').trim())
-          : '';
-        if (rejectionMsg !== '') record('reparent-rejected', `confirm rejected: "${rejectionMsg}"`);
         await checkCamera(page, 'after-reparent');
         await shot(page, 'reparented');
         const countAfterReparent = await checkParity(page, 'after-reparent');
         // The strict nest already materialised its direct domains during Add
         // (countBeforeNest + 2*level+1). Do not count those same domains again.
-        const committed = confirmEnabled && !reparentConflict && rejectionMsg === '';
-        record(
-          'reparent-count',
-          `count ${countAfterNest} -> ${countAfterReparent} (confirmEnabled=${confirmEnabled}, noRejection=${committed}, expected=${countAfterNest})`,
-        );
+        record('reparent-count', `count ${countAfterNest} -> ${countAfterReparent} (expected=${countAfterNest})`);
         if (countAfterReparent !== countAfterNest) {
           record(
             'reparent-count-invariant',

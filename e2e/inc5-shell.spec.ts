@@ -17,10 +17,6 @@
 //      違うことも同時に確かめる（設計書 §O の GPT 結合点#2）。
 //   4. **行の高さが固定**（アプリバー 32 / オプションバー 40 / 状態行 28）。
 
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
@@ -54,6 +50,7 @@ import {
   openPreSaveBoard,
   armToolUnselected,
 } from './helpers';
+import { createScratchDirs } from './scratch-dirs';
 import { DRAFT_DISCARD_STRINGS } from '../src/ui/shell/strings';
 
 interface Rect {
@@ -810,6 +807,9 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
   // 出ているあいだは地図の 25 点すべてが板に当たり、閉じたら板の名前が 1 点も残らない
   // （居座らない）ことを見る。表は設計書 §B.5 の台帳と同じ並び。
   // -------------------------------------------------------------------------
+  const imageDirs = createScratchDirs('tmap-e2e-k2-aspect-');
+  test.afterEach(imageDirs.removeAll);
+
   const IMPACT_BOARDS: readonly {
     readonly ledger: string;
     /** 背面の覆いの testid。 */
@@ -951,8 +951,7 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
       backdrop: 'basemap-aspect-backdrop',
       dialog: 'basemap-aspect-dialog',
       open: async (page, app) => {
-        const dir = mkdtempSync(join(tmpdir(), 'tmap-e2e-k2-aspect-'));
-        await stubImagePicker(app, await writePng(page, dir, 300, 200));
+        await stubImagePicker(app, await writePng(page, imageDirs.make(), 300, 200));
         await openSettingsAndReplace(page);
       },
       close: async (page) => {

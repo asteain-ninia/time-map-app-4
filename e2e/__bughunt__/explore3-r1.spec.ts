@@ -43,9 +43,9 @@
 //   - save→load reachability + dirty flag (no native dialog fired)
 
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
-import { launchApp, returnToViewMode, listedFeatureCount, tryCommitSquareFace } from '../helpers';
+import { launchApp, returnToViewMode, listedFeatureCount, textOf, tryCommitSquareFace } from '../helpers';
 import { placeSquareScene, fitHalf, placeSquareGrid, readSceneBox } from './scene-layout';
 import { createExploration, showSidebarTab } from './explore-probes';
 
@@ -65,43 +65,11 @@ const {
   shot,
   checkFileMenu,
   checkParity,
+  knifeSplitVertical,
+  tryMerge,
   probePlayback,
   timeCamera,
 } = createExploration('r3-1');
-
-// Drive ONE knife split through a vertical piercing cut centred at (kx,ky).
-// Returns 'split' if it reached & completed the inheritor flow, else a reason tag.
-async function knifeSplitVertical(
-  page: Page,
-  kx: number,
-  ky: number,
-  reach: number,
-  name: string,
-): Promise<'split' | 'no-confirm' | 'no-modal' | 'no-form' | 'no-commit'> {
-  // Select the target under the knife, then draw a vertical cut through it.
-  await page.mouse.click(kx, ky);
-  await page.waitForTimeout(70);
-  await page.mouse.click(kx, ky - reach); // above
-  await page.mouse.click(kx, ky + reach); // below → pierces
-  const cc = page.getByTestId('knife-confirm-cut');
-  if (!(await cc.isVisible().catch(() => false))) return 'no-confirm';
-  await cc.click();
-  await page.waitForTimeout(140);
-  const modal = page.getByTestId('knife-inheritor-modal-root');
-  if ((await modal.count()) === 0) return 'no-modal';
-  // n-way chooser (commit 01ed1d6): a vertical 2-point cut yields 2 pieces →
-  // knife-choose-0 / knife-choose-1 (index-based, not the old A/B testids). Assert
-  // the button is present so a stale testid can no longer空振り silently past the
-  // inheritor selection.
-  const choose0 = page.getByTestId('knife-choose-0');
-  await expect(choose0).toBeVisible();
-  await choose0.click();
-  await page.getByTestId('knife-confirm-inheritor').click().catch(() => undefined);
-  await page.waitForTimeout(120);
-  const form = page.getByTestId('add-property-form');
-  if (!(await form.isVisible().catch(() => false))) return 'no-form';
-  return (await saveExplorationSplit(page, name, record)) ? 'split' : 'no-commit';
-}
 
 test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / large-count pan-zoom perf', () => {
   test('explore3-r1: deep forest, consecutive split then merge, timeline playback monotone, mass-feature perf', async () => {
@@ -294,7 +262,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
                   if (await saveExplorationSplit(page, 'split-half-2', record)) splitsDone += 1;
                 }
               } else {
-                const msg = ((await page.getByTestId('knife-message').textContent().catch(() => '')) ?? '').trim();
+                const msg = await textOf(page, 'knife-message');
                 record('knife-split-2', `second split did not open inheritor modal; message="${msg}"`);
               }
             } else {
@@ -314,48 +282,15 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       //     drives the count back DOWN. -------------------------------------------
       if (splitsDone > 0 && (await armEditTool(page, 'merge'))) {
         await shot(page, 'merge-armed');
-        // The merge tool usually wants two clicks on adjacent siblings. Click two
-        // points that lie within the two pieces of the original split-base.
-        await page.mouse.click(sx - 55, sy + 30);
-        await page.waitForTimeout(70);
-        await page.mouse.click(sx + 55, sy + 30);
-        await page.waitForTimeout(120);
-        // U30 MergeOptionsDialog (FR-52): merge-confirm no longer re-uses the knife
-        // inheritor flow — selecting two siblings opens the parent/property options
-        // dialog (merge-options-dialog). The seeded defaults (親なし + inherit first)
-        // reproduce the prior hardcoded merge, so a plain 確定 (merge-options-confirm)
-        // runs the merge. This probe WANTS the merge to happen (it asserts the count
-        // drops), so we CONFIRM and wait for the dialog's input-blocking backdrop to
-        // detach — otherwise a stranded dialog swallows every later click.
-        const mDialog = page.getByTestId('merge-options-dialog');
-        if (await mDialog.isVisible().catch(() => false)) {
-          await shot(page, 'merge-options');
-          await page.getByTestId('merge-options-confirm').click().catch(() => undefined);
-          await mDialog
-            .waitFor({ state: 'detached', timeout: 6000 })
-            .catch(() => record('merge-options-stuck', 'merge-options dialog did not close after confirm'));
-          await page.waitForTimeout(120);
-          if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-            await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-          }
-        } else {
-          // No options dialog appeared: the two clicks did not select a mergeable
-          // sibling pair. Record it (the merge path was not exercised) rather than
-          // silently pretending it merged.
-          const msg = ((await page.getByTestId('knife-message').textContent().catch(() => '')) ?? '').trim();
-          record('merge-no-options-dialog', `merge did not open merge-options-dialog${msg ? ` (message="${msg}")` : ''}`);
-        }
+        // 分けた右の半分と、左の半分の下の片。
+        const merged = await tryMerge(page, sx - 55, sy + 30, sx + 55, sy + 30);
+        expect(merged, '隣り合う 2 つの片を結合できる').toBe('merged');
         await shot(page, 'merged');
         await checkCamera(page, 'after-merge');
 
         await returnToViewMode(page);
         const countAfterMerge = await checkParity(page, 'merge');
-        // Metamorphic: a successful merge of two siblings should REDUCE the count.
-        if (countAfterMerge >= countAfterSplits) {
-          record('merge-no-reduction', `merge did not reduce feature count: before=${countAfterSplits} after=${countAfterMerge} (merge may be a no-op / not wired)`);
-        } else {
-          record('merge-reduced', `merge reduced count ${countAfterSplits} -> ${countAfterMerge}`);
-        }
+        expect(countAfterMerge, 'merge-count').toBe(countAfterSplits - 1);
       }
 
       // =====================================================================

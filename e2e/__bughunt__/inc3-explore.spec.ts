@@ -16,7 +16,7 @@
 //   ④ 共有頂点が保存して開き直しても残るか（＝ 片方を動かすともう片方も動くか）
 //   ⑤ FR-29 の断りが実データの名前で出るか
 
-import { copyFileSync, existsSync, mkdtempSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -323,6 +323,7 @@ test.describe('増分 3 の探索 — 東西の地図端で分断された大陸
       expect(anomalies, `未知の [異常]:\n${anomalies.join('\n')}`).toEqual([]);
     } finally {
       await app.close();
+      rmSync(workDir, { recursive: true, force: true });
     }
   });
 });

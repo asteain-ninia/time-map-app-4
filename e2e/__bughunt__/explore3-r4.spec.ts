@@ -63,7 +63,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
 import {
-  confirmReparentDialogIfOpen,
   launchApp,
   returnToViewMode,
   listedFeatureCount,
@@ -73,6 +72,7 @@ import { SCENE_MARGIN, assertClickable, placeSquareScene, fitHalf, scaleSiblingS
 import { commitExplorationFace, type ExplorationFaceOptions } from './explore-add-flow';
 import { gridCellAtScreen, prepareExplorationGrid } from './explore-grid-flow';
 import { setExplorationDepth } from './explore-depth';
+import { commitExplorationReparent } from './explore-history';
 import { createExploration, showSidebarTab } from './explore-probes';
 
 
@@ -296,19 +296,8 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
         const confirmVisible = await confirm.isVisible().catch(() => false);
         const confirmEnabled = confirmVisible && (await confirm.isEnabled().catch(() => false));
         record('reparent-confirm-state', `confirm visible=${confirmVisible} enabled=${confirmEnabled} target="${tgtMarker}" parent="${parMarker}"`);
-        if (confirmEnabled) {
-          await confirm.click().catch(() => undefined);
-          // **増分 7**: ［所属を変更］は 3 択の板を開く。地図で拾った上位領域は
-          // 「既存から選ぶ」枝の初期値なので、そのまま確定すれば従来と同じ結果になる。
-          await confirmReparentDialogIfOpen(page);
-          await page.waitForTimeout(160);
-        } else if (parMarker === '') {
-          record('reparent-no-parent', 'new-parent click resolved no feature; confirm not enabled (hole reparent-out)');
-        }
-        if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-          record('reparent-conflict', 'exclave-hole reparent surfaced conflict modal');
-          await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-        }
+        expect(confirmEnabled, '所属の変更を確定できる').toBe(true);
+        expect(await commitExplorationReparent(page, record), '所属の変更が確定した').toBe(true);
         await clearStuckModals(page, 'after-hole-reparent');
         await checkCamera(page, 'after-hole-reparent');
         await shot(page, 'reparented-hole');

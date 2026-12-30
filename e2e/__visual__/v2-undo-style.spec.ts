@@ -195,13 +195,13 @@ test.describe('V2 — 削除→Ctrl+Z 復活後の塗り色 (現HEAD)', () => {
       const sUndo2 = await samplePixel(page, cx, cy);
       record('F-undo-settled', `active="${await activeFeature(page)}" rgba=[${sUndo2.rgba.join(',')}]`);
       record('F-fill', await sampleFill(page, cx, cy));
+      await shot(page, 'v2-05-undo-settled');
       // Re-select the restored feature: proves the SELECTED style still resolves.
       await page.mouse.click(cx, cy);
       await page.waitForTimeout(400);
       record('H-reselect-after-undo', `active="${await activeFeature(page)}"`);
       record('H-fill', await sampleFill(page, cx, cy));
       await shot(page, 'v2-06-reselected-after-undo');
-      await shot(page, 'v2-05-undo-settled');
 
       // ---- 7) also try the undo BUTTON path (menu 編集→元に戻す) -------------
       record('G-note', 'redo/undo button path not driven (keyboard path measured above)');

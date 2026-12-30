@@ -294,8 +294,8 @@ export async function dismissFirstRunGuide(page: Page): Promise<void> {
  *
  * **削除は 3 経路とも確認を通る**（増分 1 の手直し A8。所有者の裁定「消す前に何が起きるかを
  * 必ず見せる」）。Delete キー・右クリックの「削除」・素性欄のボタンのどれも、同じ
- * `DeleteConfirmDialog` を出してから消す。頂点の削除は別の操作なので確認は出ない
- * ——だからこの関数は「出ていたら押す」形にしてあり、頂点削除の後に呼んでも何もしない。
+ * `DeleteConfirmDialog` を出してから消す。頂点の削除の確認は別の画面なので、
+ * {@link confirmVertexDelete} で受ける。
  */
 export async function confirmDeleteIfAsked(page: Page): Promise<void> {
   // **増分 7**: 削除の確認は「影響の一覧」の板になった（設計書 §A.3 / 中身 6）。
@@ -311,6 +311,14 @@ export async function confirmDeleteIfAsked(page: Page): Promise<void> {
   if ((await confirm.count()) === 0) return;
   await confirm.first().click();
   await expect(confirm).toHaveCount(0);
+}
+
+/** 頂点の削除の確認が出るのを待って、確定する。 */
+export async function confirmVertexDelete(page: Page): Promise<void> {
+  const impact = page.getByTestId('vertex-delete-impact');
+  await expect(impact).toBeVisible();
+  await page.getByTestId('vertex-delete-impact-confirm').click();
+  await expect(impact).toHaveCount(0);
 }
 
 /**
@@ -842,6 +850,13 @@ export async function commitOneFace(page: Page): Promise<CommittedFace> {
 // ---------------------------------------------------------------------------
 // 観測とこまごまとした操作
 // ---------------------------------------------------------------------------
+
+/** 部品の文字。部品が画面に無ければ、待たずに空文字を返す。 */
+export async function textOf(page: Page, testId: string): Promise<string> {
+  const target = page.getByTestId(testId);
+  if ((await target.count()) === 0) return '';
+  return ((await target.first().textContent()) ?? '').trim();
+}
 
 /** いま選ばれている地物の id（無ければ空文字）。 */
 export async function activeFeature(page: Page): Promise<string> {

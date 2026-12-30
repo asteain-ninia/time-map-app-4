@@ -61,6 +61,7 @@
 
 import { resolve } from 'node:path';
 
+import { MSG_AFFILIATION_CYCLE } from '../../src/domain/affiliation/messages';
 import { test, expect, type Page } from '@playwright/test';
 
 import {
@@ -72,6 +73,7 @@ import {
   placeVertices,
   listedFeatureCount,
   tryCommitSquareFace,
+  textOf,
 } from '../helpers';
 import { SCENE_MARGIN, fitHalf, placeSquareScene, placeSquareGrid, readSceneBox, worldBand } from './scene-layout';
 import { commitExplorationFace } from './explore-add-flow';
@@ -297,41 +299,27 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       // =====================================================================
       const beforeCycle = await checkParity(page, 'before-cycle');
       if (reached >= 3 && (await armEditTool(page, 'reparent'))) {
+        // 最上位の国だけを描いて、外側の輪を対象に選ぶ。
         await setExplorationDepth(page, 0);
-        // Target = an OUTER nest ring (click near its edge, away from inner rings).
         const outerHalf = halves[0] ?? nestHalf;
         const outerEdgeX = nest.cx + Math.round((outerHalf + (halves[1] ?? outerHalf * 0.74)) / 2);
-        await page.mouse.click(outerEdgeX, nest.cy); // target = outer-ish ancestor
-        await page.waitForTimeout(90);
-        const tgt = ((await page.getByTestId('reparent-target').textContent().catch(() => '')) ?? '').trim();
-        // New parent = the DEEPEST ring centre (a descendant of the target).
+        await page.mouse.click(outerEdgeX, nest.cy);
+        await expect(page.getByTestId('reparent-target')).toHaveText(nestIds[0]!);
+        // いちばん深い国を描いてから、それを新しい上位領域に選ぶ。
+        await setExplorationDepth(page, DEPTH - 1);
         await page.mouse.click(nest.cx, nest.cy);
-        await page.waitForTimeout(120);
-        const par = ((await page.getByTestId('reparent-parent').textContent().catch(() => '')) ?? '').trim();
-        const msg = ((await page.getByTestId('reparent-message').textContent().catch(() => '')) ?? '').trim();
-        const confirm = page.getByTestId('reparent-confirm');
-        const enabled = (await confirm.isVisible().catch(() => false)) && (await confirm.isEnabled().catch(() => false));
-        record('cycle-probe-state', `target="${tgt}" descendant-as-parent="${par}" confirm-enabled=${enabled} message="${msg}"`);
-        // If target and parent resolved to an ancestor/descendant pair and confirm
-        // is ENABLED, firing it must NOT silently create a cycle. We fire and then
-        // gate parity (a cycle would typically desync list vs diag or throw).
-        if (enabled && tgt !== '' && par !== '' && tgt !== par) {
-          await confirm.click().catch(() => undefined);
-          // **増分 7**: ［所属を変更］は 3 択の板を開く。地図で拾った上位領域は
-          // 「既存から選ぶ」枝の初期値なので、そのまま確定すれば従来と同じ結果になる。
-          await confirmReparentDialogIfOpen(page);
-          await page.waitForTimeout(160);
-          const after = await checkParity(page, 'after-cycle-attempt');
-          if (after !== beforeCycle) {
-            record('cycle-count-change', `cycle attempt changed count ${beforeCycle} -> ${after}`);
-          }
-          record('cycle-attempt-fired', 'confirm was enabled for descendant-as-parent; fired and gated parity (potential cycle bug if no guard)');
-          await clearStuckModals(page, 'after-cycle');
-        } else {
-          record('cycle-rejected', `descendant-as-parent correctly not confirmable (enabled=${enabled})`);
-          await page.getByTestId('reparent-cancel').click().catch(() => undefined);
-        }
+        await expect(page.getByTestId('reparent-parent')).toHaveText(nestIds.at(-1)!);
+        await setExplorationDepth(page, 0);
+        await page.getByTestId('reparent-confirm').click();
+        const options = page.getByTestId('reparent-options-dialog');
+        await expect(options).toBeVisible();
+        await expect(page.getByTestId('reparent-options-ineligible')).toContainText(MSG_AFFILIATION_CYCLE);
+        await expect(page.getByTestId('reparent-options-confirm')).toBeDisabled();
         await shot(page, 'cycle-probe');
+        await page.getByTestId('reparent-options-cancel').click();
+        await expect(options).toHaveCount(0);
+        await page.getByTestId('reparent-cancel').click();
+        expect(await checkParity(page, 'after-cycle-attempt')).toBe(beforeCycle);
       }
 
       // =====================================================================
@@ -396,7 +384,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
             await stepExplorationHistory(page, 'redo', COMMAND_LABEL_TEXT.merge);
             expect(await checkParity(page, 'after-merge-redo'), 'merge-redo-count').toBe(afterMerge);
           } else {
-            const msg = ((await page.getByTestId('merge-message').textContent().catch(() => '')) ?? '').trim();
+            const msg = await textOf(page, 'merge-message');
             record('merge-not-confirmable', `merge-confirm not enabled; message="${msg}"`);
           }
         }

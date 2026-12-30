@@ -3,10 +3,6 @@
 // 本物のマウスのダブルクリックで見る。真下に何があるかは画面ごとに違うので、2 回目の合図が文書へ 1 つも
 // 届かないことを全部の画面で数え、動く部品（時間軸のつまみ・地図の［全体］）の上では年と地図も見る。
 
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
@@ -41,16 +37,21 @@ import {
   clickWorld,
 } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
+import { createScratchDirs } from './scratch-dirs';
 
 let app: ElectronApplication;
 let page: Page;
+const imageDirs = createScratchDirs('tmap-e2e-b511-');
 
 test.beforeEach(async () => {
   ({ app, page } = await launchApp());
   await page.setViewportSize({ width: 1280, height: 800 });
 });
 
-test.afterEach(async () => { await app.close(); });
+test.afterEach(async () => {
+  await app.close();
+  imageDirs.removeAll();
+});
 
 const click = (id: string): Promise<void> => page.getByTestId(id).click();
 const modals = (): Locator => page.locator('[aria-modal="true"]');
@@ -323,7 +324,7 @@ const SCREENS: readonly {
   {
     name: 'ベースマップの縦横比［キャンセル］（下に設定の画面が残る）', press: 'basemap-aspect-cancel', leaves: 1,
     open: async () => {
-      await stubImagePicker(app, await writePng(page, mkdtempSync(join(tmpdir(), 'tmap-e2e-b511-')), 300, 200));
+      await stubImagePicker(app, await writePng(page, imageDirs.make(), 300, 200));
       await openSettingsAndReplace(page);
     },
   },

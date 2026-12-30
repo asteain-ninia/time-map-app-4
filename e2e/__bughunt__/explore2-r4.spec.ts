@@ -60,7 +60,7 @@ import {
   listedFeatureCount,
 } from '../helpers';
 import { assertClickable, fitHalf, maxFeasibleHalf, placeSquareScene } from './scene-layout';
-import { createExploration, showSidebarTab } from './explore-probes';
+import { createExploration, resolveEveryRow, showSidebarTab } from './explore-probes';
 
 import { commitExplorationFace } from './explore-add-flow';
 import { currentUndoFrame, stepExplorationHistory, COMMAND_LABEL_TEXT } from './explore-history';
@@ -90,24 +90,6 @@ async function diagFields(page: Page): Promise<{ unsaved: string; time: string }
   await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
   await page.keyboard.press('Escape').catch(() => undefined);
   return { unsaved, time };
-}
-
-/**
- * パネルの行を 1 行ずつ、実際のラジオボタン（先頭の選択肢）で解決する。旧版は
- * `[data-testid^="policy-"]` を 2 つ飛びに押していたが、その前方一致は選択肢の要素
- * （`policy-choice-option`）にも当たるため、解決できずに「適用が押せない」と記録していた
- * （2026-10-31 の再実行で判明）。
- */
-async function resolveEveryRow(page: Page): Promise<void> {
-  const rows = page.getByTestId('conflict-rows').locator('li');
-  const n = await rows.count();
-  for (let i = 0; i < n; i += 1) {
-    const radio = rows.nth(i).getByRole('radio').first();
-    if ((await radio.count()) > 0) {
-      await radio.check().catch(() => undefined);
-      await page.waitForTimeout(40);
-    }
-  }
 }
 
 /**
@@ -375,37 +357,30 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       // 4. TIME-MOVE — 月/日 step units; forward∘back = identity (metamorphic).
       // =====================================================================
       await returnToViewMode(page);
-      const timeBefore = (await diagFields(page)).time;
       const unitSelect = page.getByRole('combobox', { name: RAIL_STRINGS.unitAriaLabel });
-      // 従来と同じ送り名の末尾で探す。単位はループで変わる。
-      const back = page.getByRole('button', { name: new RegExp(RAIL_STRINGS.stepBackLabel(1, '').slice(1)) });
-      const fwd = page.getByRole('button', { name: new RegExp(RAIL_STRINGS.stepForwardLabel(1, '').slice(1)) });
-
-      for (const unit of ['月', '日'] as const) {
-        if (await unitSelect.isVisible().catch(() => false)) {
-          await unitSelect.selectOption({ label: unit }).catch(() => undefined);
-        }
-        const cur0 = ((await page.getByTestId('timeline-current').textContent().catch(() => '')) ?? '').trim();
+      const cur = page.getByTestId('timeline-current');
+      for (const unit of [RAIL_STRINGS.unitMonth, RAIL_STRINGS.unitDay]) {
+        const fwd = page.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(1, unit) });
+        const back = page.getByRole('button', { name: RAIL_STRINGS.stepBackLabel(1, unit) });
+        await unitSelect.selectOption({ label: unit });
+        // 未指定の月・日は、最初に動かしたときに既定値で埋まる（FR-68）。埋めてから往復を測る。
+        await fwd.click();
+        await back.click();
+        const timeBefore = (await diagFields(page)).time;
+        const cur0 = ((await cur.textContent()) ?? '').trim();
         if (/NaN|Infinity|undefined/.test(cur0)) record('timeline-current-malformed', `${unit}: before="${cur0}"`);
-        // forward K then back K.
         const K = 5;
-        for (let i = 0; i < K; i += 1) await fwd.click().catch(() => undefined);
-        await page.waitForTimeout(40);
-        const curF = ((await page.getByTestId('timeline-current').textContent().catch(() => '')) ?? '').trim();
+        for (let i = 0; i < K; i += 1) await fwd.click();
+        await expect(cur, `${unit}: 進めると時刻が動く`).not.toHaveText(cur0);
+        const curF = ((await cur.textContent()) ?? '').trim();
         if (/NaN|Infinity|undefined/.test(curF)) record('timeline-current-malformed', `${unit}: forward="${curF}"`);
-        for (let i = 0; i < K; i += 1) await back.click().catch(() => undefined);
-        await page.waitForTimeout(40);
-        const curB = ((await page.getByTestId('timeline-current').textContent().catch(() => '')) ?? '').trim();
-        if (/NaN|Infinity|undefined/.test(curB)) record('timeline-current-malformed', `${unit}: back="${curB}"`);
-        // Metamorphic: forward∘back returns to cur0 (unless clamped at an edge).
-        if (cur0 !== curB && cur0 !== '' && curB !== '') {
-          record('time-fwd-back-not-identity', `${unit}: fwd${K}∘back${K} not identity: "${cur0}" -> "${curB}"`);
-        }
+        for (let i = 0; i < K; i += 1) await back.click();
+        await expect(cur, `${unit}: 同じ回数だけ戻すと元の時刻`).toHaveText(cur0);
         await shot(page, `time-${unit}-roundtrip`);
-      }
-      const timeAfter = (await diagFields(page)).time;
-      if (timeBefore !== timeAfter && timeBefore !== '?' && timeAfter !== '?') {
-        record('time-diag-drift', `diag current-time drifted across step round-trips: "${timeBefore}" -> "${timeAfter}"`);
+        const timeAfter = (await diagFields(page)).time;
+        if (timeBefore !== timeAfter && timeBefore !== '?' && timeAfter !== '?') {
+          record('time-diag-drift', `diag current-time drifted across step round-trips: "${timeBefore}" -> "${timeAfter}"`);
+        }
       }
 
       // =====================================================================

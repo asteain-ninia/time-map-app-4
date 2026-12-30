@@ -48,7 +48,7 @@ import {
   returnToViewModeRecording,
 } from '../helpers';
 import { assertClickable, maxFeasibleHalf, placeSquareScene } from './scene-layout';
-import { createExploration, showSidebarTab } from './explore-probes';
+import { createExploration, resolveEveryRow, showSidebarTab } from './explore-probes';
 
 
 const {
@@ -202,19 +202,10 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
 
       if (second === 'conflict') {
         record('conflict-modal-fired', 'overlapping add真に paused on conflict modal');
-        const nRows = await gateConflictModal(page, 'first-conflict');
+        await gateConflictModal(page, 'first-conflict');
         await shot(page, 'conflict-modal');
 
-        // Resolve each row: choose the FIRST policy radio in each row's fieldset.
-        for (let i = 0; i < nRows; i += 1) {
-          const radios = page.locator('[data-testid^="policy-"]');
-          // Pick the radio for this row's index (radios are grouped per row).
-          const radio = radios.nth(i * 2); // 2 radios per conflict row (a/b)
-          if (await radio.count().then((c) => c > 0)) {
-            await radio.check({ force: true }).catch(() => undefined);
-            await page.waitForTimeout(60);
-          }
-        }
+        await resolveEveryRow(page);
         await shot(page, 'conflict-resolved-radios');
 
         // Remaining should now be 0-ish and apply enabled.

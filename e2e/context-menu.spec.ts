@@ -18,7 +18,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 
-import { armVertexTool, commitOneFace, enterEditMode, launchApp } from './helpers';
+import { armVertexTool, commitOneFace, confirmVertexDelete, enterEditMode, launchApp } from './helpers';
 
 /** The live vertex-handle count of the ACTIVE feature (the __E2E__ render hook). */
 async function vertexHandleCount(page: Page): Promise<number> {
@@ -64,9 +64,7 @@ test.describe('fr96 — 右クリックメニューの本結線（動的項目 +
       await expect(menu).toHaveCount(0);
       // **増分 7 の中身 7（N-05）**: 頂点も **消す前に確認を通る**。地物・錨・輪郭の
       // 削除と同じ器で、「残る頂点が足りなくなると地物ごと消える」を事前に文で出す。
-      await expect(page.getByTestId('vertex-delete-impact')).toBeVisible();
-      await page.getByTestId('vertex-delete-impact-confirm').click();
-      await expect(page.getByTestId('vertex-delete-impact')).toHaveCount(0);
+      await confirmVertexDelete(page);
       // 地物はアクティブのまま（preference 昇格）、頂点選択はクリア（HOLE-1 の掃除）。
       await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
       await expect(page.getByTestId('app-active-vertex')).toHaveText('');
