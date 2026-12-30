@@ -585,10 +585,9 @@ function ringHierarchyInconsistenciesFrom(
 function detectTerminalOverlapPairs(
   features: readonly Feature[],
   vertices: VertexStore,
-  cache?: TerminalShapeCache,
 ): OverlapPair[] {
   const forest = buildForest(features);
-  const shapes = extractTerminalShapes(forest, vertices, cache);
+  const shapes = extractTerminalShapes(forest, vertices);
   return countedOverlaps(detectTerminalOverlaps(shapes, { proveDisjointBeforeKernel: true }));
 }
 
