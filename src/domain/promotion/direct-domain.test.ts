@@ -36,10 +36,8 @@ function makeIdPorts(): DirectDomainIdPorts {
 describe('buildDirectDomainShape — reparentByContainment seam-boundary 包含 (回帰)', () => {
   it('穴の先頭頂点が外側領土の境界線上に乗っても穴として正しく親付けされる (top-level 誤昇格しない)', () => {
     // 20x20 の外側領土に 10x10 の穴がある。穴の先頭頂点 (0,5) は外側領土の左辺 (x=0) の上に
-    // 載っている（seam 境界頂点）。pointInPolygon((0,5)) は Boundary を返すため、以前の inner[0] の
-    // 単一頂点による判定はこの穴を「外側に含まれない」と誤判定し、穴を最上位の領土へ誤って
-    // 昇格していた。整数度の座標は量子化しても変わらないため、境界上に載っている状態はそのまま
-    // 保たれる。
+    // 載っている（seam 境界頂点）。整数度の座標は量子化しても変わらないため、境界上に載っている
+    // 状態はそのまま保たれる。
     const outer = [c(0, 0), c(20, 0), c(20, 20), c(0, 20)];
     const hole = [c(0, 5), c(10, 5), c(10, 15), c(0, 15)];
 
@@ -58,7 +56,6 @@ describe('buildDirectDomainShape — reparentByContainment seam-boundary 包含 
     const territories = rings.filter((r) => r.kind === RING_KIND.Territory);
     const holes = rings.filter((r) => r.kind === RING_KIND.Hole);
 
-    // 修正前は穴が top-level 領土へ誤昇格して territories=2 / holes=0 になっていた。
     expect(territories).toHaveLength(1);
     expect(holes).toHaveLength(1);
 
