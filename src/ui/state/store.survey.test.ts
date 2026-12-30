@@ -300,8 +300,9 @@ describe('surveyRestoreRemovedLine — 直前に消した線を戻す（増分 8
     store.getState().surveyClickPoint(P2);
     const before = store.getState().survey;
     store.getState().applyCommandResult({ tag: 'd1' }, createCommandResult({}));
+    expect(store.getState().survey).toBe(before);
     store.getState().setActiveTool(asToolId('edit.knife'));
-    expect(store.getState().survey.lines).toBe(before.lines);
-    expect(store.getState().survey.removed).toBeNull();
+    expect(store.getState().survey).toBe(before);
+    expect(before.removed).toBeNull();
   });
 });
