@@ -59,6 +59,7 @@ import {
   applyAffiliationProposal,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-affiliation-proposal';
+import { fillReleasedLand } from '../domain/promotion/fill-released-land';
 import { refuseUnsettledParent, settleParentAfterAdd, settleParentAfterResolution } from '../domain/editing/settle-after-add';
 import { compare as compareTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
@@ -356,7 +357,8 @@ export function bindPortsToProposal<Snapshot>(
     },
     settleBeforeCommit: function* (baseline, finalState) {
       const settled = base.settleBeforeCommit === undefined ? finalState : yield* base.settleBeforeCommit(baseline, finalState);
-      const joined = base.connectBorders === undefined ? settled : yield* base.connectBorders(baseline, settled, withheld);
+      const filled = trial === undefined || trial === finalState ? settled : yield* fillReleased(baseline, trial, settled);
+      const joined = base.connectBorders === undefined ? filled : yield* base.connectBorders(baseline, filled, withheld);
       const connected = trial === undefined || trial === finalState
         ? joined
         : yield* connectAfterResolution(baseline, trial, joined, proposal.anchorTime, withheld);
@@ -371,6 +373,12 @@ export function bindPortsToProposal<Snapshot>(
       return histories === kept.histories ? kept : { ...kept, histories };
     },
   };
+}
+
+/** 重なりの解決で空いた国の土地を、直轄領に入れる（{@link fillReleasedLand}）。境をつなぐ前に当てる。 */
+function* fillReleased(before: DomainRoot, trial: DomainRoot, after: DomainRoot): Generator<void, DomainRoot, void> {
+  const histories = yield* fillReleasedLand({ before: before.histories, trial: trial.histories, after: after.histories }, after, calendar);
+  return histories === after.histories ? after : { ...after, histories };
 }
 
 /**

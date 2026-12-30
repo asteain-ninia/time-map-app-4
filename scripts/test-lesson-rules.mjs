@@ -313,6 +313,7 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
     '同じ年に効いている錨どうしで、同じ id の体の記録が揃っているか（表記の違いも食い違い。末尾の桁の違いは同じ座標）',
   'src/domain/persistence/repair.ts':
     '食い違いの検出と同じ判定で修復の対象を選び、正の体とビットで違う体を書き換える（記録を揃える）。「動かした記録か」は samePointAcrossSeam',
+  'src/domain/promotion/fill-released-land.ts': '空いた土地の輪で、隣り合う角が同じ点になったか。集合演算の出力のままの連続の座標で比べる',
   'src/domain/shape-record.ts':
     '輪を作る頂点の記録が表記まで同じかを問う。新しく傷ができた輪を、保存済みの輪の持ち越しと混ぜない（B322）',
   'src/domain/vertex.ts': '頂点の値どうしの等しさ（id と体のビット）',
@@ -404,6 +405,8 @@ export const RECORD_PRESENCE_READ_FILES = {
   'src/domain/editing/settle-after-add.ts': '直轄領を削る年の境目（新しい面の記録が効く区間。書く側）',
   'src/domain/merge/result-direct-domain.ts':
     '合体（結合）の結果地物の直轄領に、主体の直轄領の番号を使い続けられるか（同じ番号の記録がほかの上位領域の下に残る区間。書く側）',
+  'src/domain/promotion/fill-released-land.ts':
+    '重なりの解決の前後の記録どうしを比べ、面の形が変わった区間を数える。土地と所属はその年の断面で読む',
 };
 
 /**
