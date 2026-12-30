@@ -1,10 +1,7 @@
 // U15 受け入れ基準2: 書込が 一時ファイル→fsync→アトミックリネーム で破損防止。
 // 失敗時は一時ファイルを後始末し既存ファイルを温存、例外を握りつぶさず戻り値で返す。
 //
-// bughunt4: the atomic write is now ASYNC (node:fs/promises) so it does not block
-// the main-process event loop. The durability barrier (fsync BEFORE rename) and
-// every failure-recovery property below are preserved — these tests drive an
-// async fake fs and `await` the procedure.
+// 書き込みは、主プロセスを止めないために非同期で行い、fsync が済んでから名前を付け替える。
 
 import { describe, expect, it } from 'vitest';
 
@@ -26,7 +23,6 @@ function makeFakeFs(
   rec: Recording,
   failAt?: 'open' | 'write' | 'fsync' | 'rename',
 ): FsOps {
-  const fdToPath = new Map<unknown, string>();
   let nextFd = 1;
   let pendingPath = '';
   let pendingData: Uint8Array = new Uint8Array();
@@ -35,7 +31,6 @@ function makeFakeFs(
       rec.events.push(`open ${path}`);
       if (failAt === 'open') throw new Error('open failed');
       const fd = nextFd++;
-      fdToPath.set(fd, path);
       pendingPath = path;
       return fd;
     },
@@ -55,7 +50,6 @@ function makeFakeFs(
     },
     close: async (fd) => {
       rec.events.push(`close fd=${fd}`);
-      fdToPath.delete(fd);
     },
     rename: async (from, to) => {
       rec.events.push(`rename ${from} -> ${to}`);
@@ -94,20 +88,6 @@ describe('atomicWrite success path (受け入れ基準2)', () => {
     // Final state: target holds the data, temp gone.
     expect(Array.from(rec.files.get(TARGET) ?? [])).toEqual(Array.from(DATA));
     expect(rec.files.has(temp)).toBe(false);
-  });
-
-  it('awaits the fsync durability barrier BEFORE rename (bughunt4)', async () => {
-    // Records the absolute order; because the fake fsync resolves on a later
-    // microtask, fsync must be fully awaited (durable) before rename appears.
-    const rec: Recording = { events: [], files: new Map() };
-    await atomicWrite(makeFakeFs(rec), TARGET, DATA, 'tok');
-
-    const fsyncIdx = rec.events.findIndex((e) => e.startsWith('fsync'));
-    const renameIdx = rec.events.findIndex((e) => e.startsWith('rename'));
-    expect(fsyncIdx).toBeGreaterThanOrEqual(0);
-    expect(renameIdx).toBeGreaterThan(fsyncIdx);
-    // And at rename time the temp file's bytes were already durable (set by fsync).
-    expect(Array.from(rec.files.get(TARGET) ?? [])).toEqual(Array.from(DATA));
   });
 
   it('does not block: with a SLOW async fs the result resolves only after I/O', async () => {

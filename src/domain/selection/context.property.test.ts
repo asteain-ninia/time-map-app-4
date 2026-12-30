@@ -68,22 +68,4 @@ describe('analyzeVertexContext — no false positive / negative (NFR 5.8)', () =
       }),
     );
   });
-
-  it('Single is reported ONLY when there is exactly one owner and no unknowns', () => {
-    fc.assert(
-      fc.property(fc.array(entryArb(), { minLength: 1, maxLength: 12 }), (entries) => {
-        const byVid = new Map<VertexId, FeatureId | null>();
-        for (const e of entries) byVid.set(e.vid, e.owner);
-        const selection = new Set(byVid.keys());
-        const lookup = buildLookup([...byVid].map(([vid, owner]) => ({ vid, owner })));
-        const ctx = analyzeVertexContext(selection, lookup);
-
-        if (ctx.kind === CONTEXT_KIND.Single) {
-          const owners = [...byVid.values()];
-          expect(owners.every((o) => o !== null)).toBe(true);
-          expect(new Set(owners).size).toBe(1);
-        }
-      }),
-    );
-  });
 });

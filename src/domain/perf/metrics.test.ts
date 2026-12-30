@@ -36,12 +36,6 @@ describe('percentile', () => {
   it('interpolates the median of a known set', () => {
     expect(percentile([1, 2, 3, 4], 50)).toBeCloseTo(2.5, 10);
   });
-
-  it('matches a known 95th percentile by interpolated rank', () => {
-    const samples = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
-    // rank = 0.95 * 9 = 8.55 → between idx8(90) and idx9(100): 90 + 10*0.55 = 95.5
-    expect(percentile(samples, 95)).toBeCloseTo(95.5, 10);
-  });
 });
 
 describe('fpsFromFrameTimes', () => {

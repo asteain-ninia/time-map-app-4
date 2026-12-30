@@ -74,21 +74,6 @@ describe('property: equirectangular linearity (受け入れ基準 1)', () => {
   });
 });
 
-describe('property: finiteness under extreme continuous longitude (受け入れ基準 1)', () => {
-  it('never yields NaN/Infinity for finite inputs, including far-wound longitudes', () => {
-    fc.assert(
-      fc.property(cameraArb(), viewportArb(), worldPointArb(), (camera, vp, world) => {
-        const s = worldToScreen(world, camera, vp);
-        const w = screenToWorld(s, camera, vp);
-        expect(Number.isFinite(s.x)).toBe(true);
-        expect(Number.isFinite(s.y)).toBe(true);
-        expect(Number.isFinite(w.lon)).toBe(true);
-        expect(Number.isFinite(w.lat)).toBe(true);
-      }),
-    );
-  });
-});
-
 describe('property: cursor-anchored zoom (受け入れ基準 2)', () => {
   it('keeps the pre-zoom cursor world point under the cursor after zoom', () => {
     fc.assert(

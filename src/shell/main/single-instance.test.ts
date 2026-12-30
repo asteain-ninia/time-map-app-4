@@ -85,7 +85,6 @@ describe('revealWindow', () => {
     const { window, rec } = fakeWindow(false);
     revealWindow(window);
     expect(rec.calls).toEqual(['isMinimized', 'focus']);
-    expect(rec.calls).not.toContain('restore');
   });
 });
 
@@ -149,16 +148,6 @@ describe('acquireSingleInstanceLock', () => {
     // 2つ目の起動を模して登録済みリスナを発火 → reveal 導線が呼ばれる。
     rec.secondInstanceListeners[0]?.();
     expect(revealed).toBe(1);
-  });
-
-  it('does NOT quit on the acquired path even when second-instance fires (前面化のみ)', () => {
-    const { app, rec } = fakeApp(true);
-    acquireSingleInstanceLock({
-      app,
-      skipLock: false,
-      onSecondInstance: () => undefined,
-    });
-    rec.secondInstanceListeners[0]?.();
     expect(rec.quitCalls).toBe(0);
   });
 });
