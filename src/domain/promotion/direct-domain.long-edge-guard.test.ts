@@ -13,29 +13,18 @@ import {
   MSG_AFFILIATION_REMAINDER_MISMATCH,
 } from '../affiliation/messages';
 import { buildAffiliationProposal } from '../affiliation/proposal';
-import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry } from '../anchor-series';
-import { deriveAnchorId } from '../anchor-id';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { createLeafFeature, type LeafFeature } from '../feature';
-import { wrapLonDeg } from '../geo/index';
 import type { GeoRing } from '../geometry/index';
 import { buildForest } from '../hierarchy/forest';
 import { createIdGeneratorState } from '../id-generator';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import { asFeatureId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
 import { applyRepair, REPAIR_OPTION } from '../persistence/repair';
-import type { DomainProject } from '../persistence/serialize';
-import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
-import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore } from '../vertex';
 
-import {
-  buildDirectDomainForLeaf,
-} from './promote';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { buildDirectDomainForLeaf } from './promote';
+import { box, outerRingLeaf, projectOfLeaves, sequentialIdPorts } from './fixtures';
 
 const fakes = vi.hoisted(() => ({ reportNoLongEdges: false }));
 
@@ -53,31 +42,9 @@ vi.mock('../geo/long-edge', async (importOriginal) => {
 });
 
 const CAL = getCalendar('gregorian');
-const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
-const Y0 = timePointYear(0);
 const P = asFeatureId('P');
 const C = asFeatureId('C');
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-
-function leafOf(
-  id: string,
-  ring: GeoRing,
-  parentId?: FeatureId,
-): { feature: LeafFeature; vertices: Vertex[] } {
-  const vertices = ring.map((p, i) =>
-    createVertex(asVertexId(`${id}-${i}`), c(wrapLonDeg(p.lon), p.lat)),
-  );
-  return {
-    vertices,
-    feature: createLeafFeature(
-      asFeatureId(id),
-      createBasicAttributes(id, 0, 0),
-      COLOR,
-      createShape([createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id))]),
-      parentId === undefined ? {} : { parentId },
-    ),
-  };
-}
 
 const band = (): GeoRing => {
   const ring: WorldCoordinate[] = [];
@@ -87,52 +54,19 @@ const band = (): GeoRing => {
   ring.push(c(-180, -59));
   return ring;
 };
-const childRing: GeoRing = [c(40, -86), c(42, -86), c(42, -84), c(40, -84)];
-
-function project(...items: { feature: LeafFeature; vertices: Vertex[] }[]): DomainProject {
-  return {
-    histories: items.map((s) => ({
-      featureId: s.feature.id,
-      series: {
-        entries: [
-          createAnchorEntry(
-            createAnchor(
-              deriveAnchorId(s.feature.id, Y0),
-              createAnchorSnapshot([s.feature], createVertexStore(s.vertices)),
-            ),
-            Y0,
-            null,
-          ),
-        ],
-      },
-    })),
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
+const childRing = box(40, -86, 42, -84);
 
 describe('長い辺が残ったら断る（読み直しの面積が合う形でも）', () => {
   it('ちょうど 180 度の辺は読み直しても面積が同じなので、長い辺の検査だけが断る', () => {
     // 南北の辺がちょうど 180 度。読み直すと西回りの -180〜0 に裏返るが、面積は変わらない。
-    const parent = leafOf('P', [c(0, 0), c(90, 0), c(180, 0), c(180, 10), c(90, 10), c(0, 10)]);
-    const child = leafOf('C', [c(40, 2), c(42, 2), c(42, 4), c(40, 4)], P);
-    let n = 0;
+    const parent = outerRingLeaf('P', [c(0, 0), c(90, 0), c(180, 0), c(180, 10), c(90, 10), c(0, 10)]);
+    const child = outerRingLeaf('C', box(40, 2, 42, 4), { parentId: P });
     const r = buildDirectDomainForLeaf(
       parent.feature,
       buildForest([parent.feature, child.feature]),
       [C],
       createVertexStore([...parent.vertices, ...child.vertices]),
-      {
-        nextVertexId: () => asVertexId(`n${(n += 1)}`),
-        nextRingId: () => asRingId(`nr${(n += 1)}`),
-        nextFeatureId: () => asFeatureId(`nf${(n += 1)}`),
-      },
+      sequentialIdPorts(),
     );
     expect(r).toEqual({ kind: 'unresolved', stage: 'long-edge' });
   });
@@ -148,8 +82,8 @@ describe.each([
 
   it('所属変更: 理由が読める文で断る', () => {
     fakes.reportNoLongEdges = reportNoLongEdges;
-    const parent = leafOf('P', band());
-    const child = leafOf('C', childRing);
+    const parent = outerRingLeaf('P', band());
+    const child = outerRingLeaf('C', childRing);
     const r = buildAffiliationProposal([parent.feature, child.feature], C, parentExisting(P), {
       idState: createIdGeneratorState(),
       now: () => 1000,
@@ -166,9 +100,9 @@ describe.each([
 
   it('読み込みの修復: 記録を変えない（行は残る）', () => {
     fakes.reportNoLongEdges = reportNoLongEdges;
-    const parent = leafOf('P', band());
-    const child = leafOf('C', childRing, P);
-    const root = project(parent, child);
+    const parent = outerRingLeaf('P', band());
+    const child = outerRingLeaf('C', childRing, { parentId: P });
+    const root = projectOfLeaves(parent, child);
     const target = checkConsistency(root, CAL).inconsistencies[0]!;
     expect(applyRepair(root, target, REPAIR_OPTION.MaterializeDirectDomain, CAL)).toBe(root);
   });
