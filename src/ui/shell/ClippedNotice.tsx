@@ -1,24 +1,22 @@
-// UI layer (U20 / shell): 帯の枠に入り切らない断りの全文（B734）。
+// オプションバーの「次の一手」とステータスバーの「直前の結果」に入り切らない、断りの全文。
 //
-// 断りの文は、オプションバーの「次の一手」とステータスバーの「直前の結果」に出る。どちらの帯も高さが固定で
-// 1 行しか入らないため、長い文は「…」で切れ、後ろにある「次にできること」が読めなかった。帯を伸ばすと地図と
-// 時間軸が知らせのたびに動くので、切れているときだけ、地図の上の端に全文を重ねて出す。
+// どちらも 1 行で高さが固定なので、長い文は「…」で切れる。伸ばすと地図と時間軸が動くので、切れて
+// いるときだけ、地図の上の端に全文を重ねる。
 //
-//  - 出すのは断りだけ。普通の案内と成功の知らせは、切れていても地図には重ねない（`title` で読める）。
-//  - クリックは地図へ通す（`pointer-events: none`。K-2）。
-//  - 消える契機は元の文と同じ。文が替わる・閉じる・枠に入る幅になると、一緒に消える。
-//  - 読み上げは元の文が受け持つので、ここは `aria-hidden` にする。
+//  - 出すのは断りだけ。案内と成功の知らせは `title` で読める。
+//  - クリックは地図へ通す（`pointer-events: none`）。
+//  - 読み上げは元の文に任せ、ここは `aria-hidden` にする。
 
 import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 
 import type { OptionBarStore } from './option-bar';
 import { STATUS_TONE, type StatusMessageStore } from './status-message';
 
-/** 断りの文が入る要素（`OptionBar.tsx` と `StatusBarContent.tsx` のクラス）。 */
+/** 断りの文が入る要素。 */
 const NEXT_STEP_TEXT = '.option-bar__next-text';
 const RESULT_TEXT = '.statusbar__frame--result .statusbar__result-text';
 
-/** 文が枠で切れているか。レイアウトを計算しない環境では幅が 0 になり、切れていない扱いになる。 */
+/** 文が枠で切れているか。レイアウトの無い環境では幅が 0 なので、切れていない扱いになる。 */
 function isClipped(selector: string): boolean {
   const el = document.querySelector(selector);
   return el !== null && el.scrollWidth > el.clientWidth;
@@ -62,7 +60,7 @@ export function ClippedNotice(props: ClippedNoticeProps): JSX.Element | null {
     return () => observer.disconnect();
   }, [nextStep, failure]);
 
-  // 同じ断りが両方の帯に出ていることがある。今の操作への断り（次の一手）を優先し、1 つだけ出す。
+  // 同じ断りが両方に出ていることがある。今の操作への断り（次の一手）を優先し、1 つだけ出す。
   const text = nextStep !== null && clipped.nextStep ? nextStep : nextStep !== failure && clipped.failure ? failure : null;
   if (text === null) return null;
   return (

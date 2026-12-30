@@ -1,14 +1,10 @@
-// 地物一覧（台帳）のセッション状態（増分 4 / 設計書 §C.5）。純粋・イミュータブル。
+// 地物一覧のセッション状態。保存しない。
 //
-// **なぜストアに置くか**: 一覧・検索して移動（Ctrl+P）・所属変更の確定・地図の右クリックが
-// 同じ 1 つの状態を読み書きするので、一覧の React state に閉じ込めると真実源が割れる（教訓 5.29）。
-//
-// **保存形式には何も足さない**（K-9）。`filter` / `survey` と同じ「セッション限りの表示
-// 状態」で、プロジェクトを開き直したら捨てる（教訓 5.2）。
+// 一覧・検索して移動・所属変更・地図の右クリックが同じ状態を読み書きするので、ストアに置く。
 
 import type { FeatureId } from '../../domain/ids';
 
-/** 一覧の母集団（U-18 の裁定どおり 2 つのまま。§N-14 の (A)）。 */
+/** 一覧の母集団。 */
 export const LEDGER_MODE = {
   /** 現在の年に存在する地物。 */
   Current: 'current',
@@ -22,35 +18,20 @@ export interface LedgerState {
   readonly mode: LedgerMode;
   /** true = 木（階層をたどる）、false = 平。 */
   readonly tree: boolean;
-  /** 絞り込み語（名前・種別）。**「地物を検索」はこの 1 本に統合した**（E-6）。 */
+  /** 絞り込みの語（名前・種別）。 */
   readonly query: string;
   /** 展開している地物（木のとき）。 */
   readonly expanded: ReadonlySet<FeatureId>;
-  /**
-   * **利用者が自分で畳んだ地物**（手直し B3）。絞り込みが自動で開く先祖より強い。
-   * これが無いと「絞り込み中は親の三角を押しても畳めない」になる。
-   */
+  /** 利用者が閉じた地物。絞り込みで自動に開く親より強い。 */
   readonly collapsed: ReadonlySet<FeatureId>;
   /**
-   * **選んだ地物を見せるために開いた親**（バグ狩り 2026-11-08 の 2 回目 1-6）。
+   * 選んだ地物を見せるために開いた親。
    *
-   * `expanded`（利用者が三角を押して開いた親）とは分ける。利用者が自分で開いた親は、絞り込みに
-   * 当たらない子も出す（押しても何も起きないボタンを作らないため）が、選んだ地物のために
-   * こちらで開いた親は、そうではない ―― 絞り込みの結果を、当たらない兄弟で埋めてはいけない。
-   * 同じ集合に入れると、一覧で 1 つ選んだあとの絞り込みで、親の下の兄弟が全部並んだ。
+   * `expanded`（利用者が開いた親）とは分ける。利用者が開いた親は絞り込みに一致しない子も出すので、
+   * 同じ集合に入れると、絞り込みの結果に一致しない兄弟が並ぶ。
    */
   readonly revealed: ReadonlySet<FeatureId>;
-  /**
-   * **手で印を付けた地物**（`markedFeatures`。増分 7 / 設計書 §D.5）。
-   *
-   * **選択（`activeFeature`）とは別の概念**である。選択は 0 か 1 件（FR-79）で「いま
-   * 素性欄が映しているもの」だが、印は「まとめて片付ける相手」の集合で、2 件以上に
-   * なりうる ―― 結ぶ・連邦化・一括の種別付与がこれを読む。設計書 §D.5 が
-   * 「`activeFeature` と別概念に立てる」と定めているのはこの理由による。
-   *
-   * **保存形式には入れない**（K-9）。展開状態と同じセッション限りの表示状態で、
-   * 生きていない地物は {@link reconcileLedgerToLive} が掃除する。
-   */
+  /** 印を付けた地物。まとめて操作する相手の集合で、選択（0 か 1 件）とは別。 */
   readonly marked: ReadonlySet<FeatureId>;
 }
 
@@ -66,14 +47,8 @@ export const DEFAULT_LEDGER_STATE: LedgerState = {
 };
 
 /**
- * 展開を 1 件切り替える。
- *
- * **いま開いているかは呼び出し側が渡す**（手直し B3）。絞り込み中は「一致した子の
- * 先祖を自動で開く」が効いていて、開いているかどうかは `expanded` だけでは決まらない。
- * 画面が見ている状態（行の三角の向き）をそのまま渡してもらい、
- *   - 開いている → `collapsed` へ入れて `expanded` から外す（自動の開きより強い）
- *   - 閉じている → `expanded` へ入れて `collapsed` から外す
- * とする。変化が無ければ同じ参照を返す（描画の世代を進めない）。
+ * 開閉を 1 件切り替える。絞り込み中は自動で開くので、いま開いているかは呼び出し側が画面のとおり
+ * に渡す。
  */
 export function toggleExpanded(
   state: LedgerState,
@@ -95,10 +70,7 @@ export function toggleExpanded(
   return { ...state, expanded, collapsed, revealed };
 }
 
-/**
- * 選択した地物を表示するために、その先祖を展開する（Ctrl+P・絞り込みで消えた選択）。利用者が自分で
- * 展開したもの（`expanded`）には含めない（`LedgerState.revealed`）。
- */
+/** 選んだ地物の行を出すために、その祖先を開く。 */
 export function withRevealed(
   state: LedgerState,
   featureIds: Iterable<FeatureId>,
@@ -111,16 +83,13 @@ export function withRevealed(
       revealed.add(id);
       changed = true;
     }
-    // **自分で畳んだ印も外す**。外さないと「Ctrl+P で子を選んだのに親が畳まれたまま」
-    // になり、選んだ行が一覧に出てこない。
+    // 利用者が閉じた印も外す。外さないと行が出てこない。
     if (collapsed.delete(id)) changed = true;
   }
   return changed ? { ...state, revealed, collapsed } : state;
 }
 
-/**
- * 印を 1 件切り替える（増分 7 / 設計書 §D.5）。変化が無ければ同じ参照を返す。
- */
+/** 印を 1 件切り替える。変化が無ければ同じ参照を返す。 */
 export function toggleMarked(state: LedgerState, featureId: FeatureId): LedgerState {
   const marked = new Set(state.marked);
   if (!marked.delete(featureId)) marked.add(featureId);
@@ -146,9 +115,8 @@ export function clearMarked(state: LedgerState): LedgerState {
 }
 
 /**
- * 存在する地物だけを展開集合・印の集合に残す（教訓 5.5 / 5.11）。id をキーとする集合なので、削除・
- * 取り消しで消えた id を取り除かないと、取り消しで同じ id が戻ったときに古い状態が別の地物へ付く。
- * 変化が無ければ同じ参照を返す。
+ * 存在しない地物の id を取り除く。残すと、取り消しで同じ id が戻ったときに古い状態が付く。変化が
+ * 無ければ同じ参照を返す。
  */
 export function reconcileLedgerToLive(
   state: LedgerState,
@@ -165,8 +133,6 @@ export function reconcileLedgerToLive(
     if (liveFeatureIds.has(id)) collapsed.add(id);
     else changed = true;
   }
-  // **印も同じ理由で掃除する**（増分 7）。所属変更・削除で消えた id を残すと、
-  // 「3 件をまとめて」の件数が実物と食い違う。
   const revealed = new Set<FeatureId>();
   for (const id of state.revealed) {
     if (liveFeatureIds.has(id)) revealed.add(id);

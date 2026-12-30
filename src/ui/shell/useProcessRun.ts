@@ -1,8 +1,7 @@
-// UI layer (U20 / shell): **確定の計算を 1 本だけ走らせ、その結果を 1 度だけ渡す**。
+// 確定の計算を 1 本だけ走らせ、結果を 1 度だけ渡す。
 //
-// 追加の［保存］・重なりの解決の［適用］・面と頂点の移動・頂点の削除が、どれもこの 1 本で計算を始める。計算は
-// 途中で画面へ譲る（`process-progress.ts`）ので、譲っている間に取りやめ・画面の終わり・前提の変化が来うる。
-// 走らせるたびに印を作り、印が替わった計算の結果は受け取らない。
+// 計算は途中で画面に譲るので、その間に取りやめや前提の変化が起こりうる。走らせるたびに印を作り、印
+// が替わった計算の結果は受け取らない。
 
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -32,13 +31,12 @@ export class ProcessRun<S> {
   }
 
   /**
-   * 計算を始める。走っている間に呼んでも 2 本目は始めない。`onFinished` は 1 度だけ呼ぶ。`isCurrent` が偽に
-   * なっていたら結果を渡さず `undefined` を渡す。{@link cancel} した計算では呼ばない。`begin` が投げたら、
-   * 内部エラーの断りを渡す。
+   * 計算を始める。走っている間に呼んでも 2 本目は始めない。`isCurrent` が偽になっていたら
+   * `undefined` を渡し、{@link cancel} した計算では何も呼ばない。`begin` が例外を投げたら、内部
+   * エラーの断りを渡す。
    *
-   * **画面へ譲った計算の結果は、渡した実行の中で画面まで描く**。予約した実行の中の変化を React が描くのは次の
-   * 実行で、その前に届いた入力は、計算が終わったのに前の画面のまま受けることになる（重なりで止まった後の
-   * Ctrl+Z が 1 手前を戻す、記録した後の Esc が「記録していません」と言う）。
+   * 画面に譲った計算の結果は、渡した実行の中で画面まで描く。後に回すと、その前に届いた Ctrl+Z や
+   * Escape を、前の画面の状態で受けてしまう。
    */
   start(
     begin: (request: ProgressRequest<S>) => void,
@@ -67,7 +65,7 @@ export class ProcessRun<S> {
       begin({
         isCurrent,
         onProgress: (progress) => {
-          // 取りやめた後に遅れて届いた進みで、もう無い計算を「進行中」と見せない。
+          // 取りやめた後に遅れて届いた進み具合は捨てる。
           if (this.token !== token) return;
           yielded = true;
           this.onChange({ busy: true, progress });
@@ -81,7 +79,7 @@ export class ProcessRun<S> {
     }
   }
 
-  /** 実行中の計算を中止する。計算は次の区切りで止まり、結果はどこにも渡らない。実行中でなければ偽を返す。 */
+  /** 計算を取りやめる。次の区切りで止まり、結果は渡らない。走っていなければ偽を返す。 */
   cancel(): boolean {
     if (this.token === null) return false;
     this.token = null;

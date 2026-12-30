@@ -3616,10 +3616,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 /* The property form / conflict / rejected chrome centres over the map cell and
  * takes input (it is the SAVE trigger surface — 教訓 5.7). */
-/* 「新規の姿」の素性欄（N-15 / 設計書 §C.2 の 27）。**サイドバーの素性欄の位置に出る**
-   ので、普段の素性欄と同じ縦並び・同じ余白にする。地図の上には出ない。
-   （ナイフ・穴あけの新地物フォームは同じ部品を地図の上で使っているので、下の
-   `.add-tool > .add-property-form` の規則はそちらのために残してある。） */
+/* 新しい地物の名前などの入力欄。右サイドバーの「選んだ地物」の位置に出るので、同じ縦並び・同じ余白にする。 */
 /* 名前の入力（新規の姿）の間、普段の素性欄を外さずに隠しておく器（B415）。
    素性欄は器の高さいっぱいに広がるので、高さを受け継がないと保存列が下端から浮く。
    隠すのは hidden 属性で、display を書くと hidden が負けるので書かない。 */

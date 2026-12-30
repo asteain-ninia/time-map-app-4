@@ -1,16 +1,10 @@
-// UI layer (U20 / shell): 初回ガイドの **共通の器**（FR-118 / 設計書 §H.3）。
+// 初めて使うときの案内の、共通の枠（FR-118）。
 //
-// **器を写して 2 枚にしない**（教訓 5.44）。重なり解決の使い方（現行の唯一まともな
-// FR-118 の実例）と、初回起動の案内は、**同じ形**である ―― 番号つきの手順・
-// 画面上の実物の名指し・恒久 OFF の 3 つ。中身だけを差し替える。
-//
-// **恒久 OFF の戻し先を必ず持たせる**（`onSuppress` を渡す側が設定へ書く）。押したきり
-// 二度と出せないガイドは、行き止まりを 1 つ作るのと同じである（設定ダイアログに同じ
-// 項目を置いてある）。
+// `onSuppress` で「今後表示しない」にしたものは、設定ダイアログからまた出せるようにする。
 
 import type { ReactNode } from 'react';
 
-/** ガイド 1 枚ぶんの中身。文言は呼び出し側の `strings.ts` が持つ（教訓 5.64）。 */
+/** ガイド 1 枚ぶんの中身。文言は呼び出し側の `strings.ts` が持つ。 */
 export interface GuideContent {
   readonly heading: string;
   readonly steps: readonly string[];
@@ -24,7 +18,6 @@ export interface GuidePanelProps {
   readonly content: GuideContent;
   /** 器の class（既存の見た目をそのまま持ち越すため）。 */
   readonly className: string;
-  /** 器の `data-testid`。**役割で維持し、改名しない**（T-1）。 */
   readonly testId: string;
   /** 今回だけ閉じる。 */
   readonly onClose: () => void;

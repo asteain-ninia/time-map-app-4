@@ -1,33 +1,15 @@
-// UI layer (U20 / shell): trailing throttle for high-frequency events (NFR 5.1).
-//
-// Pure / DOM-free here so it unit-tests without a layout engine (教訓 5.41).
+// 頻繁なイベントの間引き。
 
-/**
- * A trailing-edge throttle: at most one call per `intervalMs`, and the last
- * call in a burst is always delivered (so the final resize size is never
- * dropped, NFR 5.1). Time and timers are injected so the throttle is fully
- * deterministic in tests (教訓 5.41).
- */
 export interface ThrottleClock {
   now: () => number;
   setTimer: (fn: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
 }
 
-/**
- * A trailing throttle handle: callable, plus {@link Throttled.cancel} to drop a
- * still-pending trailing call.
- */
+/** 間引いた関数。`intervalMs` に 1 回まで呼び、続けて来た最後の呼び出しは必ず届ける。 */
 export interface Throttled<A extends unknown[]> {
   (...args: A): void;
-  /**
-   * Discard the pending trailing call (and its timer) WITHOUT invoking it. Needed
-   * whenever the reason for the last call can END before the trailing edge fires: the
-   * status-bar cursor readout publishes on pointermove but the pointer can LEAVE the map
-   * inside the interval, and a trailing call landing after that leave would resurrect a
-   * coordinate for a cursor that is no longer there (a discarded value, not a dropped
-   * one — 教訓 5.2 全経路で破棄). Idempotent; the throttle stays usable afterwards.
-   */
+  /** 待っている最後の呼び出しを、実行せずに捨てる。カーソルが地図を出た後に古い座標が出るのを防ぐ。 */
   cancel: () => void;
 }
 
@@ -56,7 +38,6 @@ export function throttleTrailing<A extends unknown[]>(
       invoke(args);
       return;
     }
-    // Within the interval: remember the latest args, schedule the trailing call.
     pending = args;
     if (timer === null) {
       timer = clock.setTimer(() => {
@@ -81,7 +62,6 @@ export function throttleTrailing<A extends unknown[]>(
   return throttled;
 }
 
-/** The default browser-backed clock (used by the React hook, not by tests). */
 export const BROWSER_CLOCK: ThrottleClock = {
   now: () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
   setTimer: (fn, ms) => setTimeout(fn, ms),

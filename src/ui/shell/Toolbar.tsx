@@ -1,37 +1,8 @@
-// UI layer (U20 / shell): 左のレール ―― 道具の 1 段だけ（設計書 §C.3 / 裁定 1）。
+// 左のツールバー。モードは選んだツールから決まる（`tools.ts` の `modeForTool`）。
 //
-// **増分 5b で何が変わったか**: 「表示専用／追加モード／編集モード」の 3 ボタンを廃し、
-// **鍵 1 個（読むだけ ⇄ 直せる）** ＋ **道具の 1 段** にした。起動して最初にやることが
-// 「表示専用を解除する」という否定形の操作でなくなり、面を描くまでの手数が
-// 「追加モードに入る → 面を選ぶ」の 2 手から「面を押す」の 1 手になる。
-//
-// **増分 5 の手直し D1 で、鍵はレールから出てアプリバーの右端へ戻った**（設計書 §C.1 の
-// 4「鍵／96 固定」）。レールに鍵を置くと、鍵のボタン 32px ＋ 区切り線 ＋ すき間 16px が
-// 道具から高さを奪い、既定の窓（1280×800）でも道具 12 個が縦に入りきらなかった。
-// 鍵の部品は {@link LockButton}、置き場は `AppShell` のアプリバーである。
-// **ここに残るのは道具 12 個（`ALL_TOOLS` の 11 個 ＋ 測る）だけ**になった。
-//
-// **内部の `mode` は消えていない。** 道具から導出する（`tools.ts` の `modeForTool`）:
-//
-//     mode = 鍵が閉じている ? 'view' : （面／線／点）? 'add' : 'edit'
-//
-// `canEdit(mode)` は 1 か所のまま、`app-mode` の観測も `aria-pressed` も生きている
-// （T-2 / T-4）。**`mode-view` の testid は据え置く**（役割＝編集を止めるトグルは同じ。
-// T-1「役割で維持し、改名しない」）。消えるのは `mode-add` / `mode-edit` の 2 つで、
-// これは裁定 1 の帰結として避けられない。
-//
-// 群の区切りは 8px のすき間（近接によるまとまり）で作る。**枠は入れない** ―― 88px の
-// レールに枠を足すと、道具のラベルに使える幅がさらに減る。
-//
-// **縦に入りきる寸法の根拠は `shell.css` の `.toolbar` の注記にある**（12 個 × 36px ＋
-// 群の隙間 ＋ 余白 ＝ 486px で、1366×768 のレール 556px に収まる。B56）。ボタンの数と群の数を
-// 変えると縦の予算も変わるので、変えるときは `shell-layout.test.ts` の予算の検査を
-// 一緒に読むこと（`ALL_TOOLS` と `TOOL_GROUPS` から数を引いて計算している）。
-//
-// 「測る」だけは `ToolId` の軸ではなく `store.survey` の軸に居る（U37 §2.1: 補助モードで、
-// **読むだけでも使える**）。設計書 §C.3 は「道具に移す」としているが、`ToolId` にすると
-// 鍵で無効化されて「読むだけでは測れない」になる ―― 測るのは編集ではないので、
-// **1 段の中に並べつつ軸は別のまま**にした（実装者の判断。司令塔未確認）。
+// - ボタンの数やまとまりを変えると縦の寸法も変わる。根拠は `shell.css` の `.toolbar`、検査は
+//   `shell-layout.test.ts`。
+// - 「測る」は `ToolId` にせず `store.survey` で持つ。`ToolId` にすると、閲覧モードで使えなくなる。
 
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -63,7 +34,6 @@ export function Toolbar<S>(props: ToolbarProps<S>): JSX.Element {
           >
             {group.tools.map((tool) => {
               const label = TOOL_LABELS[tool as keyof typeof TOOL_LABELS] ?? tool;
-              // 吹き出しに打鍵を併記する（設計書 §I.2。対応表は `tools.ts`）。
               const keyCommand = TOOL_KEY_COMMANDS.find((c) => c.tool === tool);
               const guide =
                 keyCommand === undefined
@@ -72,13 +42,12 @@ export function Toolbar<S>(props: ToolbarProps<S>): JSX.Element {
                       TOOLTIPS[tool] ?? label,
                       formatShortcut(keyCommand.shortcut, detectPlatform()),
                     );
-              // 灰色の間は、使えない理由を先に言う（B588）。「選択」は閲覧のみでもできるので言わない。
+              // 灰色の間は、使えない理由を先に言う。「選択」は閲覧のみでもできるので言わない。
               const tip =
                 shell.editable || tool === TOOL_ID.EditSelect
                   ? guide
                   : SHELL_TEXT.viewOnlyHint(guide);
-              // 「選択」は道具を外した状態（`activeTool === null`）でも押された状態に見える。
-              // 利用者から見れば同じ状態だからである（設計書 §D.4 の階段の最後）。
+              // ツールを外した状態（`activeTool === null`）も「選択」として見せる。
               const pressed =
                 tool === TOOL_ID.EditSelect
                   ? shell.isSelectToolActive
@@ -93,9 +62,7 @@ export function Toolbar<S>(props: ToolbarProps<S>): JSX.Element {
                     // 読むだけのときは道具を構えられない（K-6。`canEdit` 1 本で判定する）。
                     disabled={!shell.editable}
                     onClick={() =>
-                      // **「選択」は外れない。** 素の状態が「選択」なので、押して
-                      // 外れる先が無い（外したら「選択」になる＝同じところへ戻る）。
-                      // ほかの道具はもう一度押すと外れ、「選択」へ戻る。
+                      // 「選択」は押しても外れない。ほかのツールは、もう一度押すと「選択」へ戻る。
                       shell.selectTool(
                         tool === TOOL_ID.EditSelect ? tool : pressed ? null : tool,
                       )
@@ -109,9 +76,7 @@ export function Toolbar<S>(props: ToolbarProps<S>): JSX.Element {
           </div>
         ))}
 
-        {/* 調べる（測る）。`ToolId` ではなく survey の軸なので、部品ごと持ってくる。
-            **読むだけでも押せる**（無効化しない＝U37 §2.1）。testid は `survey-toggle`
-            のまま据え置く（T-1: 役割は「測量モードの入口」で変わっていない）。 */}
+        {/* 閲覧モードでも押せる。 */}
         <div
           className="toolbar__group"
           role="group"

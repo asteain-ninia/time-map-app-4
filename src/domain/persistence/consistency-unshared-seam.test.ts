@@ -2,8 +2,8 @@
 //
 // 見た目は境を共有していても、同じ頂点 id を引いていなければ、片方の境を動かすと裂ける。外から作った
 // ファイルや手で直したファイルで起こる。拾うのは面情報どうし・線情報どうし（頂点を共有できる組）だけで、
-// T 字は面情報だけを見る。報告は地物の組と形ごとに 1 件、年は最初に見つかった年。直し方は
-// 「そのまま残す」だけ。検出（`detectUnsharedSeamInconsistencies`）はまだ `checkConsistency` に入れていない。
+// T 字は面情報だけを見る。報告は地物の組と形ごとに 1 件、年は最初に見つかった年。
+// 知らせるだけで修復の選択肢は無く、`checkConsistency` では `notices` に入る。
 //
 //   npx vitest run src/domain/persistence/consistency-unshared-seam.test.ts
 

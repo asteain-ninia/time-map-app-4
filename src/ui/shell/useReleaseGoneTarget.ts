@@ -1,10 +1,6 @@
-// UI layer (U20 / shell): **道具が掴んでいる面がいまの年に居なくなった・隠れて描かれなくなったら手放す**
-//（B112・B134）。輪郭・穴あけが使う。残しておくと、見えない面に点を打ち、確定を押すと素性入力まで進んだり
-//（穴あけ）、何も記録されず状態行にも何も出なかったりする（輪郭）。
+// 輪郭・穴あけの対象が、いまの年に存在しなくなったか、隠れて描かれなくなったら手放す。
 //
-// 輪郭・穴あけは対象の id を自分で持つ。年や記録が変わったら再取得する。取得する関数は
-// 描画されているかの判定も行うので（隠した面は選んでいるあいだだけ描く。B134）、選択と表示条件も
-// 依存配列に入れる。頂点を打つたびの再描画では再取得しない。
+// 描かれるかどうかは選択と表示条件にも依るので、それらも依存に入れる。
 
 import { useEffect, useMemo } from 'react';
 import { useStore } from 'zustand';
@@ -65,15 +61,12 @@ export function useReleaseGoneTarget<S>({
   const present = useTargetStillThere(store, targetId, resolveFeature);
   // 道具を降りるコミットでは見ない（読み込みで対象が消えても、手放したとは言わない）。
   const watchesTarget = guard.armed && watching;
-  // 板が開いているあいだは待つ（［続ける］で選択が戻り、また描かれる）。板が閉じたら見直すので、`board` も
-  // 依存配列に入れる。
+  // 確認が出ている間は待つ。［続ける］で選択が戻ることがある。
   const { isBoardOpen, pending: board } = guard;
   useEffect(() => {
     if (!watchesTarget || present || targetId === null || isBoardOpen()) return;
     releaseTarget();
-    // **選択は外さない**（B26。2026-11-03 の所有者の裁定）。年を動かして面がその年に存在しなく
-    // なっても、道具が掴んで選択へ上げた面は選んだままにし、存在しないことは素性欄が言う。
-    // 昇格の控えだけを捨てる（構える前の選択へは戻さない）。分けるの見張りも選択を触らない。
+    // 選択は外さない。覚えておいた元の選択だけを捨てる。
     forgetOwnPromotion();
     onTargetGone?.(targetId);
   }, [watchesTarget, present, targetId, isBoardOpen, board, releaseTarget, forgetOwnPromotion, onTargetGone]);

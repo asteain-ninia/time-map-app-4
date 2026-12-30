@@ -1,16 +1,7 @@
-// 道具の地図入力の受け口とカメラの素通し（6道具共通。測るは別物なので使わない）。
+// ツールが地図の入力を受ける、透明な層。左ボタンはツールへ、ホイールとほかのボタンはカメラへ渡す。
 //
-// 透明な受け口を地図の上に置き、左ボタンの押し（と、道具によっては動かす・出る）を
-// 道具へ渡し、車輪と左以外のポインタはカメラ（パン・ズーム）へ素通しする。
-// 道具ごとの差異は、見た目の名前と testid、幕の印（data-locked）を出すかどうか、
-// 動かす・出るを受けるかどうかだけなので、引数で渡す。ctrlKey は常に渡し、
-// 使わない道具は読み捨てる。
-//
-// 車輪とポインタの受け付けは React の props ではなく ref 経由で直接付ける。
-// React は onWheel を passive な受け付けとして登録するため、ページのスクロールを
-// preventDefault で止められない。車輪1目盛りはズームであってスクロールではない。
-// 直接付けたポインタの受け付けは、中ボタンのパンが受け口自身でポインタを掴む
-// （setPointerCapture）ためにも要る。カメラ側が e.currentTarget で行う。
+// ホイールとポインタは React の props でなく ref から直接付ける。React の onWheel は passive なので
+// `preventDefault` が効かない。中ボタンのパンも、この要素自身がポインタを捕まえる必要がある。
 
 import { useCallback, useEffect, useRef } from 'react';
 
@@ -30,10 +21,7 @@ export interface ToolCameraPassthrough {
   readonly onMapCameraPointerCancel: (e: PointerEvent) => void;
 }
 
-/**
- * マウスホイールと左ボタン以外のポインタをカメラへ素通しする受け手を作る。左ボタンはツールの
- * 入力なので、カメラへは渡さない。
- */
+/** ホイールと左以外のボタンをカメラへ渡す。左ボタンはツールの入力なので渡さない。 */
 export function useToolCameraPassthrough(
   mapCameraInput: MapCameraInput,
 ): ToolCameraPassthrough {
@@ -76,10 +64,7 @@ export interface ToolInputBridgeProps extends ToolCameraPassthrough {
   readonly className: string;
   /** テストが指す名前（道具ごとに変えない）。 */
   readonly testId: string;
-  /**
-   * 幕として置いているか（N-13）。渡した道具だけ data-locked を出す。
-   * 見た目（カーソル）だけを変える。
-   */
+  /** 操作を止める層として置いているか。見た目（カーソル）だけが変わる。 */
   readonly locked?: boolean;
   readonly onMapPointerDown: (e: {
     clientX: number;

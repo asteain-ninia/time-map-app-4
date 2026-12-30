@@ -1,27 +1,19 @@
-// UI 層（U20 / shell）: いまキーボードを受け取っているもの（`focusOwner`。設計書 §D.1 / §D.4）。
+// いまキーボードを受け取っているもの。上にあるものが優先する（Escape の順と同じ）。
 //
-// 1 つの値にまとめ、その値から「何を通すか」を決める。新しいダイアログや板を足すときは、{@link deriveFocusOwner} の
-// 入力に加えるだけでよい。
+//   - modal: ダイアログ・右クリックメニュー・メニューバー
+//   - popover: 「◯◯ ▾」のパネル・時刻の吹き出し・頂点の候補一覧
+//   - text: 文字の入力欄
+//   - tool-drawing: ツールが下書きを持っている
+//   - map: それ以外
+//   - none: 地図が出る前。`map` はすべてのキーを通すので分けている
 //
-// 順序に意味がある（設計書 §D.4 の Esc の順と同じ）。上にあるものが受け取る。
-//
-//     modal（確認・作業ダイアログ・右クリックメニュー・メニューバー）
-//     popover（「◯◯ ▾」の板と吹き出し。深さ／表示／吸着／座標／≫／時刻レールの吹き出し／頂点の候補一覧 の 7 つ）
-//     text（文字入力欄・一覧のその場編集）
-//     tool-drawing（道具が下書きを持っている）
-//     map（既定）
-//
-// `none` は、地図が載る前で、まだ誰も受け取っていないとき。`map` は打鍵を全部通すので、分けておかないと、行き先の無い
-// 打鍵を通してしまう。
+// ダイアログやパネルを足すときは、{@link deriveFocusOwner} の入力に加える。
 
 import { COMMAND_ID, type CommandId } from './commands';
 import { toolReceivesKey, type DraftingTool, type ToolKeyStroke } from './tool-keys';
 
-/** 鍵盤の持ち主の語彙（設計書 §D.1 の 6 値）。 */
 export const FOCUS_OWNER = {
-  /** 確認・作業ダイアログ、右クリックメニュー、メニューバー。 */
   Modal: 'modal',
-  /** 「◯◯ ▾」の板（深さ・表示・吸着・座標・設定欄の畳み「≫」）・時刻レールの吹き出し・頂点の候補一覧。 */
   Popover: 'popover',
   /** 文字入力欄・一覧のその場編集。 */
   Text: 'text',
@@ -35,7 +27,7 @@ export const FOCUS_OWNER = {
 
 export type FocusOwner = (typeof FOCUS_OWNER)[keyof typeof FOCUS_OWNER];
 
-/** 導出の入力。呼び出し側は、何が開いているかを並べるだけでよい。順序は {@link deriveFocusOwner} が決める。 */
+/** 何が開いているか。優先の順は {@link deriveFocusOwner} が決める。 */
 export interface FocusOwnerInput {
   /** 確認・作業ダイアログ・右クリックメニュー・メニューバーのどれかが開いている。 */
   readonly modalOpen: boolean;
@@ -49,7 +41,6 @@ export interface FocusOwnerInput {
   readonly mapReady?: boolean;
 }
 
-/** 設計書 §D.1 の導出式そのもの。 */
 export function deriveFocusOwner(input: FocusOwnerInput): FocusOwner {
   if (input.modalOpen) return FOCUS_OWNER.Modal;
   if (input.popoverOpen) return FOCUS_OWNER.Popover;
@@ -60,13 +51,10 @@ export function deriveFocusOwner(input: FocusOwnerInput): FocusOwner {
 }
 
 /**
- * アプリ全体のショートカットを止めるか（設計書 §D.4 の表の「Ctrl+Z / Delete」の列）。
+ * アプリ全体のショートカットを止めるか。
  *
- * - `map`: 通す。
- * - `text`: ここでは止めない。止めるのは `focus-guard` で、打ちかけの無い欄では通す。
- * - `tool-drawing`: 止める。道具自身の Ctrl+Z（打った点を 1 つ戻す）と二重に効かせない。
- * - `popover`: 止める。開いている板の中の操作で、背後の地物を書き換えない。
- * - `modal`: 止める。確認の間は、背後の状態を変えない。
+ * `text` はここでは止めない（`focus-guard` が、未確定の入力の有無を見て決める）。`tool-drawing`
+ * は、ツール自身の Ctrl+Z と二重に動くので止める。
  */
 export function suspendsShortcuts(owner: FocusOwner): boolean {
   switch (owner) {
@@ -81,32 +69,23 @@ export function suspendsShortcuts(owner: FocusOwner): boolean {
   }
 }
 
-/**
- * 右クリックを止めるか（設計書 §D.4 の表の「右クリック」の列）。止めるのはダイアログのときだけ。道具を持っている間も
- * 開ける（設計書 §I.3 の原則①）。
- */
+/** 右クリックを止めるか。ツールを使っている間も開ける。 */
 export function suspendsContextMenu(owner: FocusOwner): boolean {
   return owner === FOCUS_OWNER.Modal;
 }
 
 /**
- * 右クリックで、押した地物を選んでよいか。
+ * 右クリックした地物を選んでよいか。ツールが下書きを持っている間は選ばない（選ぶと下書きが捨て
+ * られる）。
  *
- * ふつうは選んでからメニューを開き、［削除］などが右クリックした地物に効くようにする（教訓 5.11）。道具が下書きを
- * 持っている間は、メニューは開くが、選択は変えない（設計書 §I.3 の原則①）。変えると、追加の道具が下書きを捨てる。
- *
- * `FocusOwner` ではなく、下書きを持っているかをそのまま見る。形を確定して名前を打っている間は、受け取るものが `text` に
- * なるので、`owner !== 'tool-drawing'` では下書きを見落とす。
+ * `FocusOwner` でなく下書きの有無を見る。形を確定して名前を打っている間は `text` になるので、
+ * `owner !== 'tool-drawing'` では見落とす。
  */
 export function promotesOnContextMenu(input: Pick<FocusOwnerInput, 'toolDrawing'>): boolean {
   return !input.toolDrawing;
 }
 
-/**
- * 操作を止めた理由を利用者に表示するかどうか。ダイアログ・板・道具の下書きが入力を受け取っているときに表示する。
- * 何を表示するか（表示しないか）は、{@link shortcutRefusalOf} がキー入力ごとに決める。道具が自分で処理するキー
- * 入力には表示しない（B141）。
- */
+/** 止めた理由を利用者に出すか。文はキーごとに {@link shortcutRefusalOf} が決める。 */
 export function explainsRefusal(owner: FocusOwner): boolean {
   return (
     owner === FOCUS_OWNER.Modal ||
@@ -115,7 +94,7 @@ export function explainsRefusal(owner: FocusOwner): boolean {
   );
 }
 
-/** 止めた打鍵に添える断りの種類（B141）。次の一手が違うので、文も違う。 */
+/** 止めた打鍵に添える断りの種類。次の一手が違うので、文も違う。 */
 export const SHORTCUT_REFUSAL = {
   /** 確認・ダイアログに答える。 */
   Modal: 'modal',
@@ -128,14 +107,10 @@ export const SHORTCUT_REFUSAL = {
 export type ShortcutRefusal = (typeof SHORTCUT_REFUSAL)[keyof typeof SHORTCUT_REFUSAL];
 
 /**
- * 止めた打鍵に出す文（B141）。出さないなら null。
+ * 止めたキーに出す文。出さないなら null。
  *
- * Escape は、板を閉じるか下書きを捨てる打鍵なので、いつも出さない。道具が受け取っているときは、その打鍵の組み合わせを
- * 道具が自分で受けるなら出さない（`tool-keys.ts` の `toolReceivesKey`）。「取り消し」のようなコマンドの単位では決め
- * られない。道具が受けるのは Ctrl+Z／⌘Z だけで、Ctrl+Y や、Shift・Alt の付いたものは受けない。
- *
- * 戻す点が無いときの取り消しとやり直しは、アプリ全体へ通す（`useKeyboardOwnership.ts` の
- * `HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT`）ので、ここには来ない。
+ * Escape と、ツールが自分で受けるキー（`toolReceivesKey`）には出さない。コマンドの単位では決めら
+ * れない。ツールが受けるのは Ctrl+Z だけで、Ctrl+Y や Shift・Alt の付いたものは受けないため。
  */
 export function shortcutRefusalOf(
   owner: FocusOwner,

@@ -1,15 +1,15 @@
-// 文字と数値の欄の、Ctrl+Z・Ctrl+Y（B499・B507）。
+// 文字と数値の欄の Ctrl+Z・Ctrl+Y。
 //
-// ブラウザの文字の取り消しは画面全体で 1 本なので、いまの欄に戻す文字が無いと、前に書き替えた別の欄（年の欄など）の
-// 値を戻す。欄に戻す文字が残っているかはブラウザに訊けないので、打った文字の履歴を欄ごとにここで持ち、ブラウザの
-// 取り消しはどこでも使わない（{@link attachTextHistory} が 1 か所で止める）。
+// ブラウザの取り消しは画面全体で 1 本なので、いまの欄に戻す文字が無いと別の欄の値を戻してしまう。
+// そのため欄ごとに履歴を持ち、ブラウザの取り消しは止める（{@link attachTextHistory}）。
 //
-// - 続けて打った文字は 1 回で戻す。打つと消すの切り替わり・カーソルの移動・改行・貼り付け・変換の 1 回ごとに区切る。
-//   数値の欄はカーソルの位置を読めないので、カーソルや選択を動かす打鍵とポインタの押下で区切る。
+// - 続けて打った文字は 1 回で戻す。打つと消すの切り替わり・カーソルの移動・改行・貼り付け・変換の 1
+//   回ごとに区切る。数値の欄はカーソルの位置を読めないので、カーソルを動かすキーとポインタの押下で
+//   区切る。
 // - 日本語の変換の途中では何もしない。
-// - 矢印キーや上下のボタンで変えた数値は打った文字ではないので、履歴に数えない。
-// - 欄の値をプログラムが書き替えたら、履歴を捨てる。値が同じまま中身の相手が替わる欄（右サイドバーで別の地物を
-//   選んだとき、年を確定したときなど）は、囲む要素の `data-text-history-key` の値を変えて捨てる。
+// - 矢印キーや上下のボタンで変えた数値は、履歴に数えない。
+// - 欄の値をプログラムが書き替えたら履歴を捨てる。値が同じまま対象が替わる欄は、囲む要素の
+//   `data-text-history-key` を変えて捨てる。
 
 import { isTextEntryElement } from './focus-guard';
 
@@ -20,8 +20,8 @@ const GROUP_ATTRIBUTE = 'data-text-history-group';
 /** 1 つの欄で覚えておく回数の上限。 */
 const MAX_STEPS = 200;
 /**
- * カーソルを移動するキー。上下の矢印キーは数値を変更するキーであり、値が変わったときの `input` イベントで
- * 履歴が区切られるため含めない。
+ * カーソルを移動するキー。上下の矢印は数値を変えるキーで、`input` イベントのほうで区切るので含め
+ * ない。
  */
 const CARET_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
 
@@ -40,7 +40,10 @@ interface FieldHistory {
   readonly redo: FieldState[];
   /** 続けて打っている文字の種類。null なら次の文字から新しい 1 回分。 */
   run: 'insert' | 'delete' | 'compose' | null;
-  /** 日本語の変換の途中か。変換中の取り消しの合図には `isComposing` が載らないので、自分で覚える。 */
+  /**
+   * 日本語の変換の途中か。変換中の取り消しのイベントには `isComposing` が載らないので、自分で
+   * 覚える。
+   */
   composing: boolean;
   /** 最後に見た欄の姿。値がこれと違えば、プログラムが書き替えている。 */
   last: FieldState;
@@ -71,10 +74,7 @@ function historyOf(field: TextField): FieldHistory {
   return fresh;
 }
 
-/**
- * この欄が日本語の変換中かどうか。キー入力に変換中のフラグが載らない環境でも判定できるよう、保持している値で
- * 返す。
- */
+/** この欄が日本語の変換中か。 */
 export function isComposingIn(field: TextField): boolean {
   return historyOf(field).composing;
 }
@@ -97,15 +97,14 @@ export function stepTextHistory(field: TextField, step: TextHistoryStep): boolea
   const history = historyOf(field);
   const [from, to] = step === 'undo' ? [history.undo, history.redo] : [history.redo, history.undo];
   let next = from.pop();
-  // 変換を取り消したときなど、入力前と同じ状態はスキップする。数値として解釈できない文字は値が空に見えるため、
-  // スキップしない。
+  // 入力前と同じ状態は飛ばす。数値として読めない文字は値が空に見えるので、飛ばさない。
   while (next !== undefined && next.value === field.value && !field.validity.badInput) next = from.pop();
   if (next === undefined) return false;
   to.push(stateOf(field));
   history.run = null;
   stepping = true;
   try {
-    // React は要素自身の `value` への代入を変更と見なさないので、元の書き込み口から書く。
+    // React は要素の `value` への代入を変更とみなさないので、プロトタイプの setter で書く。
     const prototype = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(field, next.value);
     field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -114,9 +113,8 @@ export function stepTextHistory(field: TextField, step: TextHistoryStep): boolea
   }
   if (next.start !== null && next.end !== null) field.setSelectionRange(next.start, next.end);
   history.last = stateOf(field);
-  // 複数行の入力欄では、戻した位置が見えるまでスクロールする。フォーカスを設定し直すとブラウザが
-  // カーソル位置までスクロールする。1 行の入力欄はフォーカスが外れると確定・取りやめを
-  // 行うものがあるため、設定し直さない。
+  // 複数行の欄では、フォーカスを設定し直して、戻した位置までスクロールさせる。1 行の欄は、
+  // フォーカスが外れると確定するものがあるので行わない。
   if (field instanceof HTMLTextAreaElement && field.ownerDocument.activeElement === field) {
     field.blur();
     field.focus();
@@ -143,10 +141,9 @@ export function attachTextHistory(doc: Document): () => void {
   };
   const onBeforeInput = (e: InputEvent): void => {
     if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
-      // Ctrl+Z・Ctrl+Y は `useShortcuts` が先に処理する。ここに到達するのは、元に戻す履歴がない入力欄での
-      // Ctrl+Z・Ctrl+Y と、Alt+Backspace などの別のキー入力である。イベントの送信先（`e.target`）は使わない。
-      // Chromium は、フォーカスのある入力欄ではなく、ブラウザが元に戻そうとしている文字を含む入力欄（直前に
-      // 編集した別の欄）へイベントを送るためである（crbug.com/326117120）。
+      // ここへ来るのは、戻す履歴の無い欄での Ctrl+Z・Ctrl+Y と、Alt+Backspace など。`e.target` は使
+      // わない。Chromium は、フォーカスのある欄でなく、直前に編集した別の欄へイベントを送る
+      // （crbug.com/326117120）。
       e.preventDefault();
       const field = textFieldOf(doc.activeElement);
       if (field !== null && !isComposingIn(field)) stepTextHistory(field, e.inputType === 'historyUndo' ? 'undo' : 'redo');
@@ -165,7 +162,7 @@ export function attachTextHistory(doc: Document): () => void {
     if (field === null || stepping) return;
     const history = histories.get(field);
     if (history === undefined) return;
-    // 打鍵・貼り付け・削除は種類の付いた `InputEvent`、矢印キーと上下のボタンは種類の無い `Event` で届く。
+    // 文字の入力は種類の付いた `InputEvent`、矢印キーと上下のボタンは種類の無い `Event` で届く。
     const typed = e instanceof InputEvent && e.inputType !== '';
     const run = typed ? runOf(e) : null;
     const breaksLine = e instanceof InputEvent && e.inputType === 'insertLineBreak';
