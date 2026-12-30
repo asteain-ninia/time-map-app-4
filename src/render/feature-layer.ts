@@ -61,8 +61,11 @@ import type {
   WorldShapeOutline,
 } from './map-renderer';
 import { nameColors } from './name-color';
-import { cappedName, namePlacementBounds, placedNamesOverlap, type PlacedName } from './name-placement';
-import { nameFitsView, visibleNameSeat, type NameBox } from './visible-area-name';
+import { cappedName, namePlacementBounds, nameRelocationLand, placedNamesOverlap, type PlacedName } from './name-placement';
+import { mayHaveVisibleNameLand, nameFitsView, visibleGlyphSeat, visibleNameSeat, type NameBox } from './visible-area-name';
+import { glyphWidth, isBlankName } from './name-lines';
+import { fixedNameHalfVisible, placedNameHalfVisible } from './name-visibility';
+import { panNameSeat } from './name-pan-seat';
 import { visibleLengthPx, visibleRingAreaPx, type WorldRect } from './visible-extent';
 import type { WorldPoint } from './vtransform';
 import { MAX_WRAP_REPLICAS, screenToWorld, toWorldPoint } from './vtransform';
@@ -910,23 +913,42 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
       };
       let drawFont = fontPx;
       let at: WorldPoint | undefined;
-      if (!nameFitsView(capped.at, boxAt(fontPx), view, zoom)) {
-        at = visibleNameSeat(capped.at, boxAt(fontPx), view, zoom, f.shape, f.world);
-        // 同じ並びのまま、画面内で読める大きさまで縮めて置ける場合も残す。
-        if (at === undefined && fontPx > PLACED_NAME_MIN_FONT_PX) {
-          const min = PLACED_NAME_MIN_FONT_PX;
-          at = visibleNameSeat(capped.at, boxAt(min), view, zoom, f.shape, f.world);
-          if (at !== undefined) {
-            drawFont = min;
-            let high = fontPx;
-            for (let i = 0; i < 5; i += 1) {
-              const px = (drawFont + high) / 2;
-              const seat = visibleNameSeat(capped.at, boxAt(px), view, zoom, f.shape, f.world);
-              if (seat === undefined) high = px;
-              else { at = seat; drawFont = px; }
+      if (!nameFitsView(capped.at, boxAt(fontPx), view, zoom) &&
+        mayHaveVisibleNameLand(f.shape, view) && !placedNameHalfVisible(capped, fontPx, view, zoom)) {
+        const land = nameRelocationLand(name, f.shape, f.world);
+        const chosen = panNameSeat(capped, land.shape, land.world, zoom, view, fontPx, searchView => {
+          let size = fontPx;
+          let seat = visibleNameSeat(capped.at, boxAt(fontPx), searchView, zoom, land.shape, land.world);
+          // 曲げた字・傾いた字の並びには空白が多い。全体の長方形が入らないときだけ、元の字の箱を個別に試す。
+          if (seat === undefined) {
+            const halo = Math.max(2, fontPx / 14);
+            const glyphs = capped.glyphs.filter(g => !isBlankName(g.text)).map(g => {
+              const c = Math.abs(Math.cos(g.angle)), q = Math.abs(Math.sin(g.angle));
+              const w = (c * glyphWidth(g.text) + q) * fontPx / 2 + halo;
+              const h = (q * glyphWidth(g.text) + c) * fontPx / 2 + halo;
+              return { x: g.x * fontPx, y: g.y * fontPx, box: { left: -w, right: w, top: -h, bottom: h } };
+            });
+            seat = visibleGlyphSeat(capped.at, boxAt(fontPx), glyphs, searchView, zoom, land.shape, land.world);
+          }
+          // 同じ並びのまま、画面内で読める大きさまで縮めて置ける場合も残す。
+          if (seat === undefined && fontPx > PLACED_NAME_MIN_FONT_PX) {
+            const min = PLACED_NAME_MIN_FONT_PX;
+            seat = visibleNameSeat(capped.at, boxAt(min), searchView, zoom, land.shape, land.world);
+            if (seat !== undefined) {
+              size = min;
+              let high = fontPx;
+              for (let i = 0; i < 5; i += 1) {
+                const px = (size + high) / 2;
+                const candidate = visibleNameSeat(capped.at, boxAt(px), searchView, zoom, land.shape, land.world);
+                if (candidate === undefined) high = px;
+                else { seat = candidate; size = px; }
+              }
             }
           }
-        }
+          return seat === undefined ? undefined : { at: seat, fontPx: size };
+        });
+        at = chosen?.at;
+        drawFont = chosen?.fontPx ?? fontPx;
       }
       out.push({
         kind: 'placedName',
@@ -955,7 +977,7 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
         const halo = Math.max(2, name.fontPx / 5);
         const box: NameBox = { left: -width - halo, right: width + halo, top: -height - halo, bottom: height + halo };
         const worldPiece = f.world?.[i];
-        const at = nameFitsView(preferred, box, view, zoom) ? preferred :
+        const at = nameFitsView(preferred, box, view, zoom) || fixedNameHalfVisible(preferred, measured, name.fontPx, view, zoom) ? preferred :
           visibleNameSeat(preferred, box, view, zoom, [piece], worldPiece === undefined ? undefined : [worldPiece]) ?? preferred;
         out.push({
           kind: 'label',

@@ -16,6 +16,7 @@ import {
   buildLandField,
   distanceAt,
   findCenterPaths,
+  holeHasLandFieldCell,
   isSlenderOrBent,
   type DistanceGrid,
   type LandField,
@@ -485,7 +486,7 @@ interface LandFacts extends LandBounds {
   readonly index: number;
 }
 
-interface Land extends LandBounds, LandFieldPart {}
+interface Land extends LandFacts, LandFieldPart {}
 
 const boundsCache = new WeakMap<GeoMultiPolygon, readonly LandFacts[]>();
 const nameBoundsCache = new WeakMap<GeoMultiPolygon, LandBounds>();
@@ -580,6 +581,68 @@ function landsOf(shape: GeoMultiPolygon, world: WorldArea | undefined): readonly
   return alignedBounds(shape).map((bounds) => toLand(shape[bounds.index]!, bounds, world?.[bounds.index]));
 }
 
+/** 名前を決めた時の格子で消えた細い穴だけを、画面内への一時的な移動でも無視する。
+ * 実際の地物の形と名前の形は変えない。薄い土地として測り直した場合は厳密な穴をすべて残す。
+ * この計算は名前の計算中にだけ（穴ごとにyield）行い、パンの途中で格子を塗り直さない。
+ */
+interface RelocationLand {
+  readonly ignored: ReadonlyMap<number, ReadonlySet<number>>;
+  readonly byShape: WeakMap<GeoMultiPolygon, { readonly sourceWorld?: WorldArea; readonly shape: GeoMultiPolygon; readonly world?: WorldArea }>;
+}
+const relocationLand = new WeakMap<PlacedName, RelocationLand>();
+
+function* rememberRelocationLand(
+  name: PlacedName, shape: GeoMultiPolygon, world: WorldArea | undefined,
+  field: LandField, usedLands: readonly Land[],
+): Generator<void, void> {
+  if (field.thin === true) return;
+  const ignored = new Map<number, Set<number>>();
+  for (const land of usedLands) {
+    const piece = shape[land.index]!;
+    const worldPiece = world?.[land.index];
+    for (let i = 1; i < piece.length; i += 1) {
+      // 1つの原穴を、名前の土地と同じ周・格子へ展開する。複製がある穴も全て調べる。
+      const hole = worldPiece?.holes[i - 1];
+      if (worldPiece !== undefined && hole === undefined) continue;
+      const single = toLand([piece[0]!, piece[i]!], land,
+        worldPiece === undefined ? undefined : { outer: worldPiece.outer, holes: [hole!] });
+      if (single.rings.length > 1 && !holeHasLandFieldCell(single.rings.slice(1), field)) {
+        const found = ignored.get(land.index) ?? new Set<number>();
+        found.add(i);
+        ignored.set(land.index, found);
+      }
+      yield;
+    }
+  }
+  if (ignored.size === 0) return;
+  relocationLand.set(name, { ignored, byShape: new WeakMap() });
+  bindNameRelocationLand(name, shape, world);
+}
+
+/** NamePlanner の同一形・名前のキャッシュが当たったときだけ、新しい参照へ同じ穴判定を結び付ける。
+ * 古い名前を暫定表示する経路では呼ばない。形を強参照の鍵にしない。
+ */
+export function bindNameRelocationLand(name: PlacedName, shape: GeoMultiPolygon, world?: WorldArea): void {
+  const remembered = relocationLand.get(name);
+  if (remembered === undefined) return;
+  const last = remembered.byShape.get(shape);
+  if (last !== undefined && last.sourceWorld === world) return;
+  const { ignored } = remembered;
+  remembered.byShape.set(shape, {
+    ...(world === undefined ? {} : { sourceWorld: world }),
+    shape: shape.map((piece, i) => ignored.has(i) ? piece.filter((_, j) => !ignored.get(i)!.has(j)) : piece),
+    ...(world === undefined ? {} : { world: world.map((piece, i) => ignored.has(i)
+      ? { ...piece, holes: piece.holes.filter((_, j) => !ignored.get(i)!.has(j + 1)) } : piece) }),
+  });
+}
+
+/** 編集中に昔の名前を暫定的に描く場合、古い穴の判定を新しい形へ適用しない。 */
+export function nameRelocationLand(name: PlacedName, shape: GeoMultiPolygon, world?: WorldArea): { readonly shape: GeoMultiPolygon; readonly world?: WorldArea } {
+  const remembered = relocationLand.get(name)?.byShape.get(shape);
+  return remembered !== undefined && remembered.sourceWorld === world
+    ? remembered : { shape, ...(world === undefined ? {} : { world }) };
+}
+
 /** 東西の端が同じ経度で接している土地か（日付変更線で切って記録した土地）。 */
 function meetsAtSeam(a: LandBounds, b: LandBounds): boolean {
   const touches = Math.abs(a.maxX - b.minX) < SEAM_TOUCH_DEG || Math.abs(b.maxX - a.minX) < SEAM_TOUCH_DEG;
@@ -643,15 +706,22 @@ export function* placeName(
       if (largestFontDeg < minFontDeg) return { kind: 'tooSmall', largestFontDeg };
       const paths = yield* findCenterPaths(sea);
       const line = yield* findCurvedLine(sea, paths, splitGlyphs(name).map(glyphWidth), { kind: 'acrossIslands' });
-      if (line !== null) return { kind: 'placed', name: centered(curvedCandidate(name, line)), largestFontDeg };
+      if (line !== null) {
+        const placed = centered(curvedCandidate(name, line));
+        yield* rememberRelocationLand(placed, shape, world, sea, islands);
+        return { kind: 'placed', name: placed, largestFontDeg };
+      }
     }
   }
   // 島の並びに置けなかったので、上限はいちばん大きい土地だけで決まる。
   if (field === null || largestInLand < minFontDeg) return { kind: 'tooSmall', largestFontDeg: largestInLand };
   const placed = yield* placeInLand(field, name);
-  return placed === null || (field.thin === true && !staysOnLand(placed, joined))
-    ? { kind: 'tooSmall', largestFontDeg: 0 }
-    : { kind: 'placed', name: centered(placed), largestFontDeg: largestInLand };
+  if (placed === null || (field.thin === true && !staysOnLand(placed, joined))) {
+    return { kind: 'tooSmall', largestFontDeg: 0 };
+  }
+  const result = centered(placed);
+  yield* rememberRelocationLand(result, shape, world, field, joined);
+  return { kind: 'placed', name: result, largestFontDeg: largestInLand };
 }
 
 /** 画面に描く名前。 */

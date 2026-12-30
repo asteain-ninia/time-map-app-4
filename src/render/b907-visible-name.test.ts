@@ -4,10 +4,12 @@ import type { GeoMultiPolygon, GeoRing } from '../domain/geometry/types';
 import { circlingRing, oneTurnRings, ordinaryRing, type WorldArea } from '../domain/world-ring/world-ring';
 import { type BuildOptions, buildFeaturePrimitives, DEFAULT_LABEL_THRESHOLDS, DEFAULT_SCREEN_SIZES, type EvaluatedArea, SELECTION_ROLE } from './feature-layer';
 import type { LabelPrimitive, PlacedNamePrimitive } from './map-renderer';
-import { NAME_LAYOUT, type PlacedName } from './name-placement';
+import { NAME_LAYOUT, placeName, nameRelocationLand, type PlacedName } from './name-placement';
+import { fixedNameHalfVisible, placedNameHalfVisible } from './name-visibility';
 import { Canvas2DMapRenderer, type LayerSurface } from './canvas2d-renderer';
 import { FakeCanvasSurface } from './fake-canvas';
-import { visibleNameSeat } from './visible-area-name';
+import { mayHaveVisibleNameLand, visibleNameSeat } from './visible-area-name';
+import { panNameSeat } from './name-pan-seat';
 import { worldToScreen } from './vtransform';
 
 const ring = (points: readonly (readonly [number, number])[]): GeoRing => points.map(([lon, lat]) => ({ lon, lat }));
@@ -62,9 +64,10 @@ describe('B907: 画面内の土地に面情報の名前を残す', () => {
     for (let i = 0; i <= 100; ++i) {
       const o = opts(i * 0.1, 0);
       const p = fixed(country, o)[0]!;
-      inScreen(p.at, o, 12, 6);
+      if (i <= 50) expect(p.at).toEqual(start.at);
+      else inScreen(p.at, o, 12, 6);
       expect(p.at.lon - last).toBeGreaterThanOrEqual(-1e-7);
-      expect(p.at.lon - last).toBeLessThanOrEqual(0.300001);
+      expect(p.at.lon - last).toBeLessThanOrEqual(0.600001);
       last = p.at.lon;
     }
   });
@@ -110,7 +113,8 @@ describe('B907: 画面内の土地に面情報の名前を残す', () => {
       inScreen(at, o, 1.1 * p.fontPx, 0.55 * p.fontPx);
       return worldToScreen({ lon: at.lon + 360 * Math.round((lon - at.lon) / 360), lat: at.lat }, o.camera, o.viewport).x;
     });
-    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThan(1e-5);
+    // 微小パンの共通領域は2px単位。日付変更線ではその幅より大きく飛ばない。
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(2.00001);
   });
   it('凹形の半島は四隅だけが土地でも、文字の内部に海がある場所を避ける', () => {
     const piece = ring([[-30,-15], [30,-15], [30,15], [22,15], [22,-1], [21,-1], [21,15], [-30,15]]);
@@ -251,4 +255,132 @@ it('B907: 世界の展開の索引を使い回しても、穴・極・周回を�
       expect(cached).toEqual(visibleNameSeat(preferred,extent,view,40,oneTurnRings(cold),cold));
     }
   }
+});
+
+function planName(shape: GeoMultiPolygon, label: string, world?: WorldArea): PlacedName {
+  const plan = placeName(shape, label, 0, world);
+  let next = plan.next();
+  while (!next.done) next = plan.next();
+  if (next.value.kind !== 'placed') throw new Error('名前が置けない');
+  return next.value.name;
+}
+
+function ribbon(center: (u: number) => readonly [number, number], half: number, n = 80): GeoRing {
+  const banks: [number, number][][] = [[], []];
+  for (let i = 0; i <= n; i += 1) {
+    const u = i / n;
+    const [x, y] = center(u);
+    const a = center(Math.max(0, u - 0.0001)), b = center(Math.min(1, u + 0.0001));
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy);
+    for (const [j, sign] of [1,-1].entries()) banks[j]!.push([x - sign * half * dy / len, y + sign * half * dx / len]);
+  }
+  return ring([...banks[0]!, ...banks[1]!.reverse()]);
+}
+describe('B907: 裁定に沿って字面の半分が見える期間は配置も大きさも変えない', () => {
+  it('水平・傾いた字の箱の端、画面の半分、日付変更線を分ける', () => {
+    const view = { minLon: 0, maxLon: 5, minLat: -5, maxLat: 5 };
+    const one = { ...placed(), glyphs: [{ text:'国', x:0, y:0, angle:Math.PI/4, mirrored:false }] };
+    expect(placedNameHalfVisible(one, 40, view, 40)).toBe(true);
+    expect(placedNameHalfVisible({ ...one, at:{lon:-0.001,lat:0} }, 40, view, 40)).toBe(false);
+    expect(placedNameHalfVisible({ ...one, at:{lon:360,lat:0} }, 40, view, 40)).toBe(true);
+    expect(placedNameHalfVisible({ ...one, at:{lon:360.1,lat:10} }, 40, view, 40)).toBe(false);
+    expect(fixedNameHalfVisible({lon:0,lat:0},{widthPx:40},40,view,40)).toBe(true);
+    expect(fixedNameHalfVisible({lon:-0.001,lat:0},{widthPx:40},40,view,40)).toBe(false);
+  });
+  const cases = [
+    { layout: NAME_LAYOUT.Tilted, label: '傾斜ラ国', shape: [[ribbon(u => [-11+22*u,-7+14*u], 5.7)]] },
+    { layout: NAME_LAYOUT.Curved, label: '半月王国', shape: [[ribbon(u => [17*Math.cos(Math.PI*(.88-.76*u)),17*Math.sin(Math.PI*(.88-.76*u))], 3.1)]] },
+    { layout: NAME_LAYOUT.Curved, label: '長江沿岸自由州', shape: [[ribbon(u => [-24+48*u,8*Math.sin(3*u)],1.9)]] },
+  ];
+  it.each(cases)('$label の曲げ・傾きの字を端に1px掛け、0.1度ずつパンする', ({ layout, label, shape }) => {
+    const name = planName(shape, label);
+    expect(name.layout).toBe(layout);
+    const zoom=80/name.fontDeg;
+    const left = Math.min(...name.glyphs.map(g => (g.x - (Math.abs(Math.cos(g.angle)) + Math.abs(Math.sin(g.angle))) / 2)*80));
+    const feature = { ...land(shape), label };
+    const center = name.at.lon + (320 + left + 1)/zoom;
+    for (let i=-10; i<=10; i++) {
+      const o=opts(center+i*.1,name.at.lat,{camera:{centerLon:center+i*.1,centerLat:name.at.lat,zoom},viewport:{widthCss:640,heightCss:480,devicePixelRatio:1}});
+      const p=fit(feature,o,name)[0]!;
+      expect(p).toBeDefined();
+      expect(p.at).toBeUndefined();
+      expect(p.fontPx).toBeCloseTo(80,8);
+    }
+  });
+  it('名前を決めた格子に写らない細穴だけ除き、実際の形は保つ', () => {
+    const x=-.112621779128;
+    const outer=box(-20,-10,20,10);
+    const thin: GeoMultiPolygon=[[outer,box(x-.02,-8,x+.02,8)]];
+    const thick: GeoMultiPolygon=[[outer,box(x-.44194173824*.8,-8,x+.44194173824*.8,8)]];
+    const small=planName(thin,'王国'), big=planName(thick,'王国');
+    const a=nameRelocationLand(small,thin);
+    expect(a.shape[0]).toHaveLength(1);
+    expect(thin[0]).toHaveLength(2);
+    expect(nameRelocationLand(big,thick).shape[0]).toHaveLength(2);
+    expect(nameRelocationLand(small,thick).shape[0]).toHaveLength(2);
+    const view={minLon:x-3,maxLon:x+3,minLat:-5,maxLat:5};
+    const boxPx={left:-60,right:60,top:-20,bottom:20};
+    expect(visibleNameSeat({lon:x-12,lat:0},boxPx,view,20,a.shape)).toBeDefined();
+    expect(visibleNameSeat({lon:x-12,lat:0},boxPx,view,20,thick)).toBeUndefined();
+  });
+});
+
+it('元の文字は全体の箱でなく1字ずつなら細い傾斜地に置ける', () => {
+  const shape:GeoMultiPolygon=[[ribbon(u=>[-50+100*u,-30+60*u], 4)]];
+  const name=planName(shape,'西南連邦王国沿海州');
+  expect(name.layout).toBe(NAME_LAYOUT.Tilted);
+  const o=opts(37.52220438,22.59162072,{camera:{centerLon:37.52220438,centerLat:22.59162072,zoom:40},
+    viewport:{widthCss:960,heightCss:720,devicePixelRatio:1}});
+  const p=fit({...land(shape),label:'西南連邦王国沿海州'},o,name)[0]!;
+  expect(p.at).toBeDefined();
+  expect(p.fontPx).toBe(110);
+  // 中心から直線帯までの距離と、各字の回転外接箱を独立に検査する。
+  const norm=Math.hypot(100,60);
+  for(const g of p.name.glyphs) {
+    const x=p.at!.lon+g.x*p.fontPx/40, y=p.at!.lat-g.y*p.fontPx/40;
+    const half=(Math.abs(Math.cos(g.angle))+Math.abs(Math.sin(g.angle)))*p.fontPx/80+Math.max(2,p.fontPx/14)/40;
+    for(const dx of [-half,half]) for(const dy of [-half,half]) {
+      expect(Math.abs(60*(x+dx)-100*(y+dy))/norm).toBeLessThanOrEqual(4);
+    }
+  }
+});
+it('縮小する島でも、最小の11pxから大きくできる場所を探し直す', () => {
+  const shape:GeoMultiPolygon=[[box(-40,-20,-10,20)],[box(19,-1.7,25,1.7)]];
+  const name=planName(shape,'別島国');
+  const p=fit({...land(shape),label:'別島国'},opts(22,0,{viewport:{widthCss:360,heightCss:260,devicePixelRatio:1}}),name)[0]!;
+  expect(p.at).toBeDefined();
+  expect(p.fontPx).toBeGreaterThan(25);
+  expect(p.fontPx).toBeLessThan(110);
+});
+it('小さいパンで同じ内側領域を1度だけ読み、形・倍率・区間が変われば読み直す', () => {
+  const name=placed(), shape:GeoMultiPolygon=[[box(-30,-30,30,30)]];
+  const search=vi.fn((view:{minLon:number;maxLon:number;minLat:number;maxLat:number})=>({at:{lon:(view.minLon+view.maxLon)/2,lat:(view.minLat+view.maxLat)/2},fontPx:40}));
+  const view=(x:number)=>({minLon:x-5,maxLon:x+5,minLat:-4,maxLat:4});
+  const a=panNameSeat(name,shape,undefined,40,view(.01),40,search);
+  const b=panNameSeat(name,shape,undefined,40,view(.03),40,search);
+  expect(a).toEqual(b);expect(search).toHaveBeenCalledTimes(1);
+  panNameSeat(name,shape,undefined,40,view(.06),40,search);expect(search).toHaveBeenCalledTimes(2);
+  panNameSeat(name,[[box(-31,-30,30,30)]],undefined,40,view(.06),40,search);expect(search).toHaveBeenCalledTimes(3);
+  panNameSeat(name,shape,undefined,41,view(.06),40,search);expect(search).toHaveBeenCalledTimes(4);
+});
+
+it('置き直した経度を基準に描く周を選び、元の経度が何周も離れていても実描画する', () => {
+  const surface=new FakeCanvasSurface();
+  const o=opts(1441,0);
+  const renderer=new Canvas2DMapRenderer(surface,{camera:o.camera,viewport:o.viewport,createLayer:()=>null});
+  const name={...placed(),glyphs:[{text:'国',x:0,y:0,angle:0,mirrored:false}],extent:{left:-.6,right:.6,top:-.6,bottom:.6}};
+  const p:PlacedNamePrimitive={kind:'placedName',name,uncapped:name,at:{lon:1441,lat:0},fontPx:30,fill:'#000000',halo:'#ffffff'};
+  renderer.drawBatch({primitives:[p]});
+  expect(surface.ctx.fillTexts).toHaveLength(1);
+  const transforms=surface.ctx.setTransforms.filter(t=>t[4]!==0);
+  expect(transforms.some(t=>Math.abs((t[4] ?? Infinity)-200)<1e-8&&Math.abs((t[5] ?? Infinity)-160)<1e-8)).toBe(true);
+});
+
+it('画面外の余白だけにある面は名前を探索しないが、日付変更線の複製は残す', () => {
+  const shape:GeoMultiPolygon=[[box(175,0,185,10)]];
+  expect(mayHaveVisibleNameLand(shape,{minLon:-181,maxLon:-179,minLat:2,maxLat:8})).toBe(true);
+  expect(mayHaveVisibleNameLand(shape,{minLon:530,maxLon:540,minLat:2,maxLat:8})).toBe(true);
+  expect(mayHaveVisibleNameLand(shape,{minLon:-174,maxLon:-170,minLat:2,maxLat:8})).toBe(false);
+  expect(mayHaveVisibleNameLand(shape,{minLon:-181,maxLon:-179,minLat:11,maxLat:15})).toBe(false);
 });

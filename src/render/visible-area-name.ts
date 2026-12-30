@@ -42,6 +42,20 @@ function boundsOf(ring: GeoRing): WorldRect {
   return result;
 }
 
+/** 外周の外接矩形すら画面に掛からなければ、名前を置く土地も無い。
+ * 面名が画面に届く余白を含めて地物を選ぶため、実際には土地が画面外の候補も来る。
+ * この場合は名前を元の位置に描く経路だけ残し、土地の探索は行わない。
+ */
+export function mayHaveVisibleNameLand(shape: GeoMultiPolygon, view: WorldRect): boolean {
+  return shape.some(piece => {
+    const outer = piece[0];
+    if (outer === undefined || outer.length < 3) return false;
+    const b = boundsOf(outer);
+    return b.minLat < view.maxLat && b.maxLat > view.minLat &&
+      Math.ceil((view.minLon - b.maxLon) / LONGITUDE_PERIOD) <= Math.floor((view.maxLon - b.minLon) / LONGITUDE_PERIOD);
+  });
+}
+
 /** カメラ付近の緯度帯に掛かる辺だけを、輪ごとに 1 組覚える。
  * 文字の大きさを変えて同じ画面で何度も探索しても、帯の外へ出ている大きな海岸線を走査し直さない。
  * すべての経度の辺を残す（緯線と輪の交点の偶奇判定に必要）。少し広めに取るので小さいパンでも使える。
@@ -255,4 +269,53 @@ export function visibleNameSeat(
     }
   }
   return best === undefined ? undefined : { lon: best.lon + shift, lat: best.lat };
+}
+
+/** 1 字を囲む長方形（回転後の外接箱）を土地の中に置く。 */
+export interface GlyphSeat {
+  readonly x: number;
+  readonly y: number;
+  readonly box: NameBox;
+}
+
+/** 全体の矩形が収まらないとき、元の大きさの字を個別に検査して置ける点を試す。
+ * 各字の回転後の箱が土地に収まることを調べるので、字と字の間の空白が穴に掛かってもよい。
+ * 収まることが証明できない場合は通常の矩形探索に任せる。
+ */
+export function visibleGlyphSeat(
+  preferred: WorldPoint, extent: NameBox, glyphs: readonly GlyphSeat[], view: WorldRect,
+  zoom: number, shape: GeoMultiPolygon, world?: WorldArea,
+): WorldPoint | undefined {
+  if (!(zoom > 0) || glyphs.length === 0 || glyphs.length > 64) return undefined;
+  const viewMid = (view.minLon + view.maxLon) / 2;
+  const shift = LONGITUDE_PERIOD * Math.round(viewMid / LONGITUDE_PERIOD);
+  const west = Math.max(view.minLon, viewMid - LONGITUDE_PERIOD / 2) - shift;
+  const east = Math.min(view.maxLon, viewMid + LONGITUDE_PERIOD / 2) - shift;
+  const left = west - extent.left / zoom, right = east - extent.right / zoom;
+  const bottom = Math.max(-90, view.minLat) + extent.bottom / zoom;
+  const top = Math.min(90, view.maxLat) + extent.top / zoom;
+  if (left > right || bottom > top) return undefined;
+  const mid = (left + right) / 2;
+  const baseLon = preferred.lon - shift;
+  const lon = baseLon + LONGITUDE_PERIOD * Math.round((mid - baseLon) / LONGITUDE_PERIOD);
+  const pushed = { lon: clamp(lon, left, right), lat: clamp(preferred.lat, bottom, top) };
+  const centre = { lon: mid, lat: (bottom + top) / 2 };
+  const visiblePieces = world === undefined ? shape : ringsForView(world, west, east);
+  const inPiece = (piece: GeoPolygon, at: WorldPoint): boolean => {
+    if ((piece[0]?.length ?? 0) < 3) return false;
+    const bounds = boundsOf(piece[0]!);
+    const d = world === undefined
+      ? LONGITUDE_PERIOD * Math.round((at.lon - (bounds.minLon + bounds.maxLon) / 2) / LONGITUDE_PERIOD) : 0;
+    return glyphs.every(g => {
+      const x = at.lon + g.x / zoom - d, y = at.lat - g.y / zoom;
+      const box = { left: g.box.left / zoom, right: g.box.right / zoom, top: g.box.top / zoom, bottom: g.box.bottom / zoom };
+      if (x + box.left < bounds.minLon || x + box.right > bounds.maxLon ||
+        y - box.bottom < bounds.minLat || y - box.top > bounds.maxLat) return false;
+      return closestLon(piece, y, box, { lo: x, hi: x }, x, view.minLat, view.maxLat) !== undefined;
+    });
+  };
+  for (const at of [pushed, centre]) {
+    if (visiblePieces.some(piece => inPiece(piece, at))) return { lon: at.lon + shift, lat: at.lat };
+  }
+  return undefined;
 }

@@ -111,3 +111,46 @@ for (const fit of [false, true]) test(`B907: ${fit ? '土地に合わせる' : '
     try { if (before !== undefined) await setFit(page, before); } finally { await app.close(); }
   }
 });
+
+test('B907: 半分以上見える面名は1px端に掛かっても移動や縮小をしない', async () => {
+  const { app, page } = await launchApp();
+  let before: boolean | undefined;
+  try {
+    before = await setFit(page, true);
+    expect(await loadProject(page, fixture())).toBe('loaded');
+    await jumpToYear(page, 1000);
+    const grid = page.getByTestId('grid-toggle');
+    if (await grid.getAttribute('aria-pressed') === 'true') await grid.click();
+    const layer = page.getByTestId('map-input-layer');
+    const frame = (await layer.boundingBox())!;
+    for (let i = 0; i < 22; i += 1) {
+      const cam = await liveCamera(page);
+      if (cam.zoom > frame.width / 16 && cam.zoom > frame.height / 16) break;
+      const at = await worldToClient(page, { lon: 0, lat: 0 });
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.wheel(0, -360);
+      await expect.poll(async () => (await liveCamera(page)).zoom).toBeGreaterThan(cam.zoom);
+    }
+    const cam = await liveCamera(page);
+    await expect.poll(async () => {
+      const b = await darkBounds(page);
+      return b.pale > b.width*b.height*.6 && b.count > 20 && b.minX > 10 && b.maxX < b.width - 10;
+    }).toBe(true);
+    const first = await darkBounds(page);
+    const dpr = first.width / frame.width;
+    const drag = Math.ceil(first.minX / dpr) + 1;
+    const middle = { x:frame.x + frame.width/2, y:frame.y + frame.height/2 };
+    await page.mouse.move(middle.x,middle.y);
+    await page.mouse.down();
+    await page.mouse.move(middle.x-drag,middle.y,{steps:5});
+    await page.mouse.up();
+    await expect.poll(async () => (await liveCamera(page)).centerLon).toBeGreaterThan(cam.centerLon);
+    await expect.poll(async () => (await darkBounds(page)).minX).toBeLessThanOrEqual(Math.ceil(2*dpr));
+    const after = await darkBounds(page);
+    // 端の小さな欠けは許すが、字の高さ・右端は元の大きさと平行移動の結果であること。
+    expect(Math.abs((after.maxY-after.minY)-(first.maxY-first.minY))).toBeLessThanOrEqual(Math.ceil(3*dpr));
+    expect(Math.abs(after.maxX-(first.maxX-drag*dpr))).toBeLessThanOrEqual(Math.ceil(4*dpr));
+  } finally {
+    try { if (before !== undefined) await setFit(page,before); } finally { await app.close(); }
+  }
+});
