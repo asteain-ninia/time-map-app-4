@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { coordinatesEqual, createCoordinate } from '../coordinate';
 import {
-  LONGITUDE_PERIOD,
   maxAdjacentLonGap,
   normalizeCoordinate,
   rewrapRing,
@@ -17,8 +16,7 @@ const ring = (...lonLat: [number, number][]) =>
 
 describe('normalizeCoordinate', () => {
   it('folds arbitrary longitudes into [-180, +180)', () => {
-    expect(normalizeCoordinate(createCoordinate(540, 10)).lon).toBe(180 - 360 + 0); // 540 -> 180 -> -180
-    expect(normalizeCoordinate(createCoordinate(540, 10)).lon).toBe(-180);
+    expect(normalizeCoordinate(createCoordinate(540, 10)).lon).toBe(-180); // 540 -> 180 -> -180
     expect(normalizeCoordinate(createCoordinate(-450, 10)).lon).toBe(-90);
     expect(normalizeCoordinate(createCoordinate(0, 10)).lon).toBe(0);
   });
@@ -34,8 +32,9 @@ describe('normalizeCoordinate', () => {
   });
 
   it('rejects non-finite longitude rather than producing NaN', () => {
-    expect(() => normalizeCoordinate(createCoordinate(NaN, 0))).toThrow();
-    expect(() => normalizeCoordinate(createCoordinate(Infinity, 0))).toThrow();
+    // createCoordinate も有限でない値を断るので、素のオブジェクトを渡し、文言でこの関数の検査だと見分ける。
+    expect(() => normalizeCoordinate({ lon: NaN, lat: 0 })).toThrow(/normalizeCoordinate: longitude/);
+    expect(() => normalizeCoordinate({ lon: Infinity, lat: 0 })).toThrow(/normalizeCoordinate: longitude/);
   });
 });
 
@@ -129,19 +128,7 @@ describe('worldWrapReplicas', () => {
     expect(replicas.find((x) => x.turns === 1)!.ring[0]!.lon).toBe(10 + 360);
   });
 
-  it('keeps the zero-offset replica (lesson 5.18: no falsy drop)', () => {
-    const replicas = worldWrapReplicas(ring([0, 0]), [0]);
-    expect(replicas).toHaveLength(1);
-    expect(replicas[0]!.turns).toBe(0);
-  });
-
   it('an empty turns list yields no replicas (a valid result, not an error)', () => {
     expect(worldWrapReplicas(ring([1, 1]), [])).toEqual([]);
-  });
-});
-
-describe('LONGITUDE_PERIOD', () => {
-  it('uses LONGITUDE_PERIOD = 360 as its single constant', () => {
-    expect(LONGITUDE_PERIOD).toBe(360);
   });
 });

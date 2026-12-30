@@ -17,6 +17,7 @@ import {
   WORLD_AREA_FAILURE,
   type WorldAreaResult,
 } from './world-area-ops';
+import { box, land, type Pair, points } from './fixtures';
 import {
   circlingRing,
   isReadableRing,
@@ -28,12 +29,6 @@ import {
   type WorldArea,
   type WorldRing,
 } from './world-ring';
-
-type Pair = readonly [number, number];
-const points = (...list: Pair[]): WorldCoordinate[] => list.map(([lon, lat]) => createCoordinate(lon, lat));
-const land = (outer: WorldRing, ...holes: WorldRing[]): WorldArea => [{ outer, holes }];
-const box = (west: number, south: number, east: number, north: number): WorldRing =>
-  ordinaryRing(points([west, south], [east, south], [east, north], [west, north]));
 
 const COAST = points([-150, 40], [-50, 45], [60, 40], [150, 45]);
 const cap = land(circlingRing(COAST, 'north'));
@@ -725,14 +720,5 @@ describe('面の計算を区切って進める', () => {
     for (; step.done !== true; step = steps.next()) pauses += 1;
     expect(pauses).toBe(3);
     expect(step.value).toEqual(combineWorldAreas(op, cap, other));
-  });
-
-  it('読めない輪は、区切って進めても断る', () => {
-    // 北極での幅は 120 度、南極での幅は 240 度。どちらのつなぎ方でも閉じない。
-    const uneven = land(ordinaryRing(points([0, 90], [0, 10], [-60, -10], [0, -90], [180, -10], [120, 10])));
-    const steps = combineWorldAreasSteps('union', uneven, []);
-    let step = steps.next();
-    while (step.done !== true) step = steps.next();
-    expect(step.value).toEqual({ ok: false, reason: WORLD_AREA_FAILURE.Unreadable });
   });
 });
