@@ -34,6 +34,7 @@ import {
   vertexHandlePositions,
 } from '../helpers';
 import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { defaultDirectDomainName } from '../../src/domain/promotion/direct-domain';
 
 /**
  * **保留して構わない既知の [異常]**（前方一致で突き合わせる）。空なら「異常はゼロで
@@ -270,7 +271,7 @@ test.describe('増分 3 の探索 — 東西の地図端で分断された大陸
                 // バアカの中に描いた面はバアカの下位領域になり、残りの土地が直轄領になる。
                 const directDomains = await page
                   .locator('[data-testid^="feature-list-item-"]')
-                  .filter({ hasText: `${featureName} 直轄領` })
+                  .filter({ hasText: defaultDirectDomainName(featureName) })
                   .count();
                 if (after.featureCount !== before.featureCount + 1 + directDomains) {
                   rec(
