@@ -4,7 +4,7 @@
 // つなぐのは、その操作で新しくその位置に置いた頂点と、前からそこにある隣の頂点だけ。前から同じ位置に別々にある頂点どうしは
 // つながない（利用者が共有解除（FR-33）で分けた頂点を、勝手につなぎ直さない）。純粋。
 
-import { splitSeriesAtTimes, type TimeInterval } from '../affiliation/series-intervals';
+import type { TimeInterval } from '../affiliation/series-intervals';
 import { effectiveEnd } from '../anchor-series';
 import { FEATURE_KIND, referencedVertexIds } from '../feature';
 import { samePointKey } from '../geo/seam';
@@ -20,6 +20,7 @@ import { existsDuring, newlyPlacedVertices, positionChanges } from './share-on-b
 import { leavesAt } from './shared-edge-insert';
 import { collapseTest } from './shape-neutral-vertex';
 import { isAreaFeature, repointAllAsSnaps, snapTargetTracks, type JoinedPair } from './vertex-remap-snap';
+import { vertexTracksAfter } from './vertex-track-follow';
 
 /**
  * `candidates` のうち、この確定で新しく置かれた頂点を、`at` の年に同じ位置にある隣の頂点へ付け替える。`at` の年から効く。
@@ -29,7 +30,7 @@ import { isAreaFeature, repointAllAsSnaps, snapTargetTracks, type JoinedPair } f
  * - 重なりの解決で、同じ位置に前からあった別の頂点が、置いた頂点に替わっているもの（つなぐと、分けてある 2 つの頂点が 1 つになる）。
  * - 同じ位置に、置いた別々の頂点が 2 つ以上あるもの（一緒に動かした、分けてある頂点。どちらもつなぐと 1 つになる）。
  * - 同じ輪が両方を引いていて、付け替えると同じ頂点が 2 度並ぶもの（FR-32）。
- * - 隣の頂点が別の位置へ動く年からの記録。そこからは元の頂点を使う。利用者が吸着したなら一緒に動く。
+ * - 置いた頂点か隣の頂点が別の位置へ動く年からの記録。利用者が吸着したなら一緒に動く。
  * - 確定の前の記録で、より新しい年に、置いた頂点と隣の頂点が同じ位置に別々にあるなら、その年からの歴史の錨。
  * - 線情報か点情報も引く頂点（面情報とは共有しない。FR-30）・極の点。
  * - 利用者が前からある頂点へ吸着させたもの。同じ位置の別の頂点へは付け替えない。
@@ -101,39 +102,27 @@ export function joinPlacedCorners(
   });
   if (wanted.length === 0) return after;
   const tracks = snapTargetTracks(before, wanted, at, calendar);
+  // 置いた側は今回の移動を反映した記録から、隣は付け替える前の記録から追う。
+  const own = vertexTracksAfter(after.histories, after.snapMarks ?? [],
+    new Map(wanted.map(({ pair, targetBody }) => [pair.dragged, targetBody.coordinate])), at, calendar);
   const apartFrom = apartYears(before.histories, wanted, at, calendar);
   const collapses = collapseTest(leaves.map(({ feature }) => feature));
   const pairs: JoinedPair[] = [];
   for (const { pair, targetBody } of wanted) {
     if (collapses(pair.dragged, pair.target)) continue;
-    const move = positionChanges(targetBody.coordinate, at, tracks.get(pair.target)?.moves ?? [], calendar)[0];
-    const apart = apartFrom.get(pair.dragged);
-    const until = move && (!apart || compare(move, apart, calendar) < 0) ? move : apart ?? null;
+    const ends = [
+      positionChanges(targetBody.coordinate, at, tracks.get(pair.target)?.moves ?? [], calendar)[0],
+      positionChanges(targetBody.coordinate, at, own.get(pair.dragged)?.moves ?? [], calendar)[0],
+      apartFrom.get(pair.dragged),
+    ];
+    const until = sortUniqueTimes(ends.filter((t) => t !== undefined), calendar)[0] ?? null;
     collapses.join(pair.dragged, pair.target);
     // 描いたばかりの頂点は、ほかの記録が引いていないので、吸着の書き置きを残さない。
     const leaveMark = known.has(pair.dragged) || renamed.has(pair.dragged);
     pairs.push({ pair, targetBody, until, leaveMark });
   }
   if (pairs.length === 0) return after;
-  // 付け替える前に元の角を残す。置いた角が既にその位置を離れた記録は分けない。
-  const ends = new Map<VertexId, TimePoint>();
-  for (const { pair, until } of pairs) if (until !== null) ends.set(pair.dragged, until);
-  const histories = ends.size === 0 ? after.histories : after.histories.map((history) => {
-    const cuts = new Set<TimePoint>();
-    history.series.entries.forEach(({ anchor, start }, i) => {
-      const end = effectiveEnd(history.series.entries, i, calendar);
-      for (const [id, v] of anchor.snapshot.vertices.byId) {
-        const until = ends.get(id);
-        if (until === undefined || cuts.has(until) || compare(start, until, calendar) >= 0) continue;
-        if (end !== null && compare(until, end, calendar) >= 0) continue;
-        if (samePointKey(v.coordinate) === spotOf.get(id)) cuts.add(until);
-      }
-    });
-    if (cuts.size === 0) return history;
-    const series = splitSeriesAtTimes(history.series, history.featureId, sortUniqueTimes([...cuts], calendar), calendar);
-    return series === history.series ? history : { ...history, series };
-  });
-  return repointAllAsSnaps({ ...after, histories }, pairs, tracks, at, calendar, isAreaFeature);
+  return repointAllAsSnaps(after, pairs, tracks, at, calendar, isAreaFeature);
 }
 
 /**

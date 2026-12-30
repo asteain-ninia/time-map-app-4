@@ -12,25 +12,25 @@ import { intersectIntervals, overlapsAny, splitSeriesAt, type TimeInterval } fro
 import { timePointKey } from '../anchor-id';
 import { effectiveEnd, withEntrySnapshot } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
-import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
+import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { wrapLonDeg } from '../geo/longitude';
 import { anchorLonToRef, samePointAcrossSeam, samePointKey } from '../geo/seam';
 import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from '../promotion/mid-edge-contact';
-import type { Ring } from '../ring';
+import { createShape, withRingVertexIds, type Ring } from '../ring';
 import type { SnapMark } from '../snap-mark';
 import type { Calendar } from '../time/calendar';
 import { compare, intervalsOverlap, sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { getVertex, type Vertex, type VertexStore } from '../vertex';
+import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { isPole, isPoleLineEdge } from '../world-ring/pole-corner';
-import { wayOfShortRingEdge } from './edge-way';
+import { addToShortRing, wayOfShortRingEdge } from './edge-way';
 import { BoxBuilder, nearRegion } from './rewrite-breaks';
-import { leavesAt, shortRingFinish } from './shared-edge-insert';
+import { leavesAt, unmovingVerticesAt } from './shared-edge-insert';
 import { almostSameSpot, breaksCollinearRewrite, insertSeamsIntoSnapshot, runsAlongEdge, squaredDistance } from './shape-neutral-vertex';
-import { vertexTracksAfter } from './vertex-track-follow';
+import { vertexTracksAfter, type VertexTrack } from './vertex-track-follow';
 
 /**
  * `candidates` のうち、確定によって面情報に新しく配置された頂点: `at` の年に `after` の面情報が参照しており、同じ
@@ -85,9 +85,18 @@ export function shareOnBorders<T extends readonly FeatureHistory[]>(
 ): T | readonly FeatureHistory[] {
   if (placed.size === 0) return histories;
   const positions = placementsOf(histories, new Set(placed.keys()), at, calendar, exists);
-  const moves = movementTimes(histories, positions, marks, at, calendar);
+  const { changes: moves, tracks } = movements(histories, positions, marks, at, calendar);
   // 同じ期間の頂点はまとめて配る。境から離れて戻る場合も、位置が変わるたびにその年の境で判定する。
-  const groups = new Map<string, TimeInterval & { vertices: Map<VertexId, readonly Placement[]> }>();
+  const groups = new Map<string, ShareGroup>();
+  const collect = (id: VertexId, sources: readonly Placement[], start: TimePoint, end: TimePoint | null): void => {
+    if (!sources.some((p) => p.faces.length > 0)) return;
+    const key = timePointKey(start) + '/' + (end === null ? '' : timePointKey(end));
+    const group = groups.get(key) ?? { start, end, vertices: new Map<VertexId, readonly Placement[]>() };
+    group.vertices.set(id, sources);
+    groups.set(key, group);
+  };
+  const owned = (here: readonly Placement[], owners: ReadonlySet<FeatureId>): Placement[] =>
+    here.map((p) => ({ ...p, faces: p.faces.filter((f) => owners.has(f.id)) }));
   for (const [id, times] of moves) {
     const list = positions.get(id)!;
     const starts = [at, ...times.filter((t) => until === null || compare(t, until, calendar) < 0)];
@@ -95,19 +104,129 @@ export function shareOnBorders<T extends readonly FeatureHistory[]>(
       const end = starts[i + 1] ?? until;
       const here = starts.length === 1 ? list : list.filter((p) => intervalsOverlap(start, end, p.start, p.end, calendar));
       // 移った位置では、配置した面が引いている期間だけを配る。元の持ち主だけでは別の境をつながない。
-      const sources = i === 0 ? here : here.map((p) => ({ ...p, faces: p.faces.filter((f) => placed.get(id)!.has(f.id)) }));
-      if (!sources.some((p) => p.faces.length > 0)) continue;
-      const key = timePointKey(start) + '/' + (end === null ? '' : timePointKey(end));
-      const group = groups.get(key) ?? { start, end, vertices: new Map<VertexId, readonly Placement[]>() };
-      group.vertices.set(id, sources);
-      groups.set(key, group);
+      collect(id, i === 0 ? here : owned(here, placed.get(id)!), start, end);
+    }
+  }
+  for (const { start, corners } of restoredCorners(histories, placed, moves, tracks, calendar)) {
+    if (until !== null && compare(start, until, calendar) >= 0) continue;
+    const bodies = placementsOf(histories, new Set(corners.keys()), start, calendar, exists);
+    for (const [id, times] of movementTimes(histories, bodies, marks, start, calendar)) {
+      const end = times.find((t) => until === null || compare(t, until, calendar) < 0) ?? until;
+      const here = bodies.get(id)!.filter((p) => intervalsOverlap(start, end, p.start, p.end, calendar));
+      collect(id, owned(here, corners.get(id)!), start, end);
+    }
+  }
+  // 同じ輪を異なる期間の組が割る場合だけ、その輪を持つ履歴で期間をそろえる。
+  const batches = new Map<FeatureId, ShareGroup[]>();
+  if (groups.size > 1) {
+    const periods = [...groups.values()];
+    for (const history of histories) {
+      const aligned = shortRingBatches(history, periods, calendar);
+      if (aligned) batches.set(history.featureId, aligned);
     }
   }
   let work: readonly FeatureHistory[] = histories;
   for (const { start, end, vertices } of groups.values()) {
-    work = shareGroup(work, vertices, start, calendar, mint, exists, end);
+    work = shareGroup(work, vertices, start, calendar, mint, exists, end, (id) => !batches.has(id));
+  }
+  for (const [owner, aligned] of batches) {
+    for (const { start, end, vertices } of aligned) {
+      work = shareGroup(work, vertices, start, calendar, mint, exists, end, (id) => id === owner);
+    }
   }
   return work;
+}
+
+interface ShareGroup extends TimeInterval {
+  readonly vertices: Map<VertexId, readonly Placement[]>;
+}
+
+const isShortRing = (ring: Ring): boolean => ring.circlingSide !== undefined && ring.vertexIds.length <= 2;
+
+/** 一周する輪へ同時に入る角を、離れる年が違ってもまとめる。輪に乗らない角の年では分けない。 */
+function shortRingBatches(history: FeatureHistory, groups: readonly ShareGroup[], calendar: Calendar): ShareGroup[] | undefined {
+  const { entries } = history.series;
+  if (!entries.some(({ anchor }) => anchor.snapshot.features.some((f) =>
+    f.kind === FEATURE_KIND.Leaf && f.shape.rings.some(isShortRing)))) return undefined;
+  const batches: ShareGroup[] = [];
+  let combined = false;
+  entries.forEach(({ start, anchor: { snapshot } }, i) => {
+    const end = effectiveEnd(entries, i, calendar);
+    const rings = snapshot.features.flatMap((f) => f.kind === FEATURE_KIND.Leaf ? f.shape.rings : []);
+    const touching = groups.filter((g) => intervalsOverlap(g.start, g.end, start, end, calendar) &&
+      [...g.vertices.values()].some((list) => list.some((p) => p.faces.length > 0 &&
+        intervalsOverlap(p.start, p.end, start, end, calendar) &&
+        rings.some((r) => borderEdgeUnder(p.body, [], r, snapshot.vertices) >= 0))));
+    if (touching.length === 0) return;
+    const times = sortUniqueTimes([start, ...touching.flatMap((g) => g.end ? [g.start, g.end] : [g.start])], calendar)
+      .filter((t) => compare(t, start, calendar) >= 0 && (end === null || compare(t, end, calendar) < 0));
+    for (const [k, from] of times.entries()) {
+      const to = times[k + 1] ?? end;
+      const active = touching.filter((g) => intervalsOverlap(g.start, g.end, from, to, calendar));
+      if (active.length === 0) continue;
+      if (active.length > 1) combined = true;
+      batches.push({ start: from, end: to, vertices: new Map(active.flatMap((g) => [...g.vertices])) });
+    }
+  });
+  return combined ? batches : undefined;
+}
+
+/** 隣の角が動く年に、置いた面が同じ位置で引き直す頂点。移動先の別の面からは配らない。 */
+function restoredCorners(
+  histories: readonly FeatureHistory[],
+  placed: ReadonlyMap<VertexId, ReadonlySet<FeatureId>>,
+  moves: ReadonlyMap<VertexId, readonly TimePoint[]>,
+  tracks: ReadonlyMap<VertexId, VertexTrack>,
+  calendar: Calendar,
+): Iterable<{ start: TimePoint; corners: Map<VertexId, Set<FeatureId>> }> {
+  // 共有中に位置を変えずに番号だけが替わることがある。書き置きから、動く年の手前の番号を引く。
+  const stops = new Map<FeatureId, Map<VertexId, TimePoint>>();
+  for (const [id, [stop]] of moves) {
+    if (!stop) continue;
+    let previous = id;
+    for (const move of tracks.get(id)?.moves ?? []) {
+      if (compare(move.start, stop, calendar) >= 0) break;
+      previous = move.id;
+    }
+    for (const face of placed.get(id)!) {
+      const byId = stops.get(face) ?? new Map<VertexId, TimePoint>();
+      byId.set(previous, stop);
+      stops.set(face, byId);
+    }
+  }
+  const groups = new Map<string, { start: TimePoint; corners: Map<VertexId, Set<FeatureId>> }>();
+  for (const { featureId, series } of histories) {
+    const wanted = stops.get(featureId);
+    if (!wanted) continue;
+    for (let i = 1; i < series.entries.length; i += 1) {
+      const { start, anchor: { snapshot } } = series.entries[i]!;
+      const end = effectiveEnd(series.entries, i - 1, calendar);
+      if (end === null || compare(end, start, calendar) !== 0) continue;
+      const before = series.entries[i - 1]!.anchor.snapshot;
+      const owner = before.features.find((f) => f.id === featureId);
+      if (owner?.kind !== FEATURE_KIND.Leaf) continue;
+      const spots = new Set<string>();
+      for (const id of referencedVertexIds(owner)) {
+        const stop = wanted.get(id);
+        if (stop && compare(start, stop, calendar) === 0 && !snapshot.vertices.byId.has(id)) {
+          spots.add(samePointKey(getVertex(before.vertices, id)!.coordinate));
+        }
+      }
+      if (spots.size === 0) continue;
+      for (const face of snapshot.features) {
+        if (face.id !== featureId || face.kind !== FEATURE_KIND.Leaf) continue;
+        for (const id of referencedVertexIds(face)) {
+          if (placed.has(id)) continue;
+          if (!spots.has(samePointKey(getVertex(snapshot.vertices, id)!.coordinate))) continue;
+          const key = timePointKey(start);
+          const group = groups.get(key) ?? { start, corners: new Map<VertexId, Set<FeatureId>>() };
+          group.corners.set(id, (group.corners.get(id) ?? new Set()).add(featureId));
+          groups.set(key, group);
+        }
+      }
+    }
+  }
+  return groups.values();
 }
 
 /** 同じ年で共有を終える頂点をまとめて入れ、形と境のつながりを検査する。 */
@@ -119,16 +238,17 @@ function shareGroup(
   mint: () => VertexId,
   exists: ExistsDuring,
   until: TimePoint | null,
+  receives: (id: FeatureId) => boolean,
 ): readonly FeatureHistory[] {
-  const { split, shared } = insertEverywhere(histories, positions, at, calendar, mint, exists, until);
+  const { split, shared } = insertEverywhere(histories, positions, at, calendar, mint, exists, until, receives);
   if (shared.every((h, i) => h === histories[i])) return histories;
   if (!breaksCollinearRewrite(split, shared, calendar)) return shared;
   // 入れられない頂点だけを除く。頂点の多い面の移動でも試す回数が増えないように、半分ずつに分けて絞る。
   if (positions.size === 1) return histories;
   const placed = [...positions];
   const half = Math.ceil(placed.length / 2);
-  const first = shareGroup(histories, new Map(placed.slice(0, half)), at, calendar, mint, exists, until);
-  return shareGroup(first, new Map(placed.slice(half)), at, calendar, mint, exists, until);
+  const first = shareGroup(histories, new Map(placed.slice(0, half)), at, calendar, mint, exists, until, receives);
+  return shareGroup(first, new Map(placed.slice(half)), at, calendar, mint, exists, until, receives);
 }
 
 /** 地物の記録が効く期間 `[start, end)` のうち、その地物が存在する期間。 */
@@ -184,6 +304,16 @@ export function movementTimes(
   at: TimePoint,
   calendar: Calendar,
 ): ReadonlyMap<VertexId, readonly TimePoint[]> {
+  return movements(histories, positions, marks, at, calendar).changes;
+}
+
+function movements(
+  histories: readonly FeatureHistory[],
+  positions: ReadonlyMap<VertexId, readonly Placement[]>,
+  marks: readonly SnapMark[],
+  at: TimePoint,
+  calendar: Calendar,
+): { changes: ReadonlyMap<VertexId, readonly TimePoint[]>; tracks: ReadonlyMap<VertexId, VertexTrack> } {
   const changes = new Map<VertexId, readonly TimePoint[]>();
   const renamed = new Set(marks.filter((m) => positions.has(m.from) && compare(m.at, at, calendar) > 0).map((m) => m.from));
   const targets = new Map<VertexId, WorldCoordinate>();
@@ -197,11 +327,12 @@ export function movementTimes(
     changes.set(id, positionChanges(point, from, ordered, calendar));
     if (renamed.has(id)) targets.set(id, point);
   }
-  for (const [id, track] of vertexTracksAfter(histories, marks, targets, at, calendar)) {
+  const tracks = vertexTracksAfter(histories, marks, targets, at, calendar);
+  for (const [id, track] of tracks) {
     const moves = positionChanges(track.base, at, track.moves, calendar);
     changes.set(id, sortUniqueTimes([...changes.get(id)!, ...moves], calendar));
   }
-  return changes;
+  return { changes, tracks };
 }
 
 /** 頂点 `ids` の体がある期間（`at` より古い期間は除く）。 */
@@ -344,7 +475,7 @@ export function insertTogether(
   const inserted = new Set<VertexId>();
   const groups: { readonly a: VertexId; readonly b: VertexId; readonly bodies: Vertex[] }[] = [];
   for (const ring of face.shape.rings) {
-    if (ring.circlingSide !== undefined && ring.vertexIds.length <= 2) return undefined;
+    if (isShortRing(ring)) return undefined;
     const near = edgesNearSpots(ring, snap.vertices, spots);
     const byEdge = new Map<number, Vertex[]>();
     for (const { body, neighbours } of added) {
@@ -376,6 +507,32 @@ export function insertTogether(
 }
 
 const isArea = (feature: Feature): boolean => feature.kind === FEATURE_KIND.Leaf;
+
+/** 途中で長い辺を割ると、次に入る角の位置に別の頂点を作ってしまう。輪ごとに一度だけ割る。 */
+function insertOnShortRing(
+  snap: AnchorSnapshot, face: LeafFeature, ring: Ring, entering: readonly MidEdgeVertex[],
+  splitId: (point: WorldCoordinate) => VertexId,
+): { snap: AnchorSnapshot; inserted: VertexId[] } {
+  const byEdge = new Map<number, Vertex[]>();
+  const inserted: VertexId[] = [];
+  for (const { body, neighbours } of entering) {
+    if (ring.vertexIds.includes(body.id)) continue;
+    const index = borderEdgeUnder(body, neighbours, ring, snap.vertices);
+    if (index < 0) continue;
+    const list = byEdge.get(index) ?? [];
+    list.push(body);
+    byEdge.set(index, list);
+    inserted.push(body.id);
+  }
+  if (!inserted.length) return { snap, inserted };
+  const ordered = addToShortRing(ring, snap.vertices, byEdge, splitId);
+  const updated = withRingVertexIds(ring, ordered.map((v) => v.id));
+  const shape = createShape(face.shape.rings.map((r) => r === ring ? updated : r));
+  const features = snap.features.map((f) => f === face ? withLeafShape(face, shape) : f);
+  const added = ordered.filter((v) => !snap.vertices.byId.has(v.id));
+  const vertices = createVertexStore([...snap.vertices.byId.values(), ...added]);
+  return { snap: createAnchorSnapshot(features, vertices), inserted };
+}
 
 /**
  * `at` より前から続く歴史の錨を、形を変えずに `at` で分割した履歴。`at` にすでに歴史の錨があるか、地物が
@@ -422,9 +579,18 @@ function insertEverywhere(
   mint: () => VertexId,
   exists: ExistsDuring,
   until: TimePoint | null,
+  receives: (id: FeatureId) => boolean,
 ): { readonly split: readonly FeatureHistory[]; readonly shared: readonly FeatureHistory[] } {
   const split = [...histories];
   const shared = [...histories];
+  let splits: Map<string, VertexId> | undefined;
+  const splitId = (point: WorldCoordinate): VertexId => {
+    splits ??= new Map(unmovingVerticesAt(shared, at, calendar));
+    const key = samePointKey(point);
+    const id = splits.get(key) ?? mint();
+    splits.set(key, id);
+    return id;
+  };
   let placements = initial;
   while (placements.size > 0) {
     const region = new BoxBuilder();
@@ -439,6 +605,7 @@ function insertEverywhere(
     for (const toOwnRings of [false, true]) {
       if (toOwnRings && given.size === 0) break;
       histories.forEach((original, h) => {
+        if (placements === initial && !toOwnRings && !receives(original.featureId)) return;
         if (!nearRegion(shared[h]!, box)) return;
         // 止まる年に元の位置へ戻る頂点も、その年の手前までは入れる。位置の一致もその期間だけで調べる。
         const receiver = shared[h] === original ? splitForReceiving(original, at, calendar, exists) : shared[h]!;
@@ -468,24 +635,28 @@ function insertEverywhere(
               if (!toOwnRings) for (const id of together.inserted) given.set(id, [...(given.get(id) ?? []), { start: entry.start, end }]);
               continue;
             }
-            for (const { body, neighbours } of entering) {
-              const { id } = body;
-              for (let r = 0; r < faceIn(snap).shape.rings.length; r += 1) {
+            for (let r = 0; r < faceIn(snap).shape.rings.length; r += 1) {
+              const originalRing = faceIn(snap).shape.rings[r]!;
+              if (isShortRing(originalRing)) {
+                const batch = insertOnShortRing(snap, faceIn(snap), originalRing, entering, splitId);
+                snap = batch.snap;
+                if (!toOwnRings) for (const id of batch.inserted) given.set(id, [...(given.get(id) ?? []), { start: entry.start, end }]);
+                continue;
+              }
+              for (const { body, neighbours } of entering) {
+                const { id } = body;
                 const ring = faceIn(snap).shape.rings[r]!;
                 const i = borderEdgeUnder(body, neighbours, ring, snap.vertices);
                 if (i < 0) continue;
                 const edge = {
                   a: new Set([ring.vertexIds[i]!]),
                   b: new Set([ring.vertexIds[(i + 1) % ring.vertexIds.length]!]),
-                  way: wayOfShortRingEdge(ring, i, snap.vertices),
                 };
                 const inserted = insertSeamsIntoSnapshot(
                   snap, edge, new Set([id]), [{ vertex: body, coordinate: body.coordinate }], isArea, { skipListsCitingMarks: true },
                 );
                 if (inserted === snap) continue;
-                snap = edge.way === undefined
-                  ? inserted
-                  : shortRingFinish(shared, () => edge, id, at, calendar, mint)(inserted, entry.start);
+                snap = inserted;
                 if (!toOwnRings) given.set(id, [...(given.get(id) ?? []), { start: entry.start, end }]);
               }
             }

@@ -30,6 +30,21 @@ const ringsOf = (histories: readonly FeatureHistory[], i: number): readonly (rea
   });
 
 describe('置いた頂点を隣の境へ入れる', () => {
+  it.each(['番号変更', '吸着'])('削った面に付いた角が別の番号へ動くとき、付いた年から動く年の手前までだけ共有する（%s）', (kind) => {
+    const moved = touching(4, 6).map(([v, x, y]): Pt => [v === 'p' ? 'q' : v, x, y]);
+    const a = hist('A', [rec('A', 1000, touching(2)), rec('A', 1500, moved)]);
+    const b = hist('B', [rec('B', 0, B)]);
+    const histories = [a, b];
+    const move = { at: Y(1500), from: asVertexId('p'), to: asVertexId('q') };
+    const marks = [kind === '番号変更' ? { ...move, trackedBefore: null } : move];
+    const after = shareResolvedCorners(histories, newlyCited([b], histories), Y(1000), calendar,
+      () => asVertexId('x'), existsDuring(histories, calendar), marks);
+    const entries = after[1]!.series.entries;
+    expect(entries.map((e) => e.start.year)).toEqual([0, 1000, 1500]);
+    expect(ringsOf(after, 1)[1]).toEqual(['b1', 'b2', 'b3', 'b4', 'p']);
+    for (const i of [0, 2]) expect(entries[i]!.anchor.snapshot).toEqual(b.series.entries[0]!.anchor.snapshot);
+  });
+
   it('削った面が持たなくなった角を、その年の別の面の境に配らない', () => {
     const a = hist('A', [rec('A', 1000, touching(2)), rec('A', 1500, touching(2).map(([v, x, y]) => [v === 'p' ? 'q' : v, x, y]))]);
     const neighbour = (x: number): readonly Pt[] => [['p', x, 2], ['n1', x - 1, 4], ['n2', x - 1, 0]];

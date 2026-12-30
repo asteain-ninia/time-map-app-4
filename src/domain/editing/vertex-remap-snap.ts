@@ -6,8 +6,9 @@
 // （`vertex-track-follow.ts`）を使う。純粋。
 
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
-import { applyPastEdit, resolveAt, type AnchorEntry } from '../anchor-series';
-import { compare as compareTime } from '../time/normalized';
+import { splitSeriesAtTimes } from '../affiliation/series-intervals';
+import { applyPastEdit, effectiveEnd, resolveAt, type AnchorEntry } from '../anchor-series';
+import { compare as compareTime, sortUniqueTimes } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId, VertexId } from '../ids';
@@ -226,8 +227,34 @@ export function repointAllAsSnaps(
 ): DomainProject {
   const remap = new Map(pairs.map(({ pair }) => [pair.dragged, pair.target] as const));
   const bodies = [...new Map(pairs.map(({ targetBody }) => [targetBody.id, targetBody] as const)).values()];
-  const remapped = applyVertexRemapToHistories(root.histories, remap, bodies, anchorTime, calendar, repoints);
-  const carried = carryShareIntoLaterAnchors(remapped, pairs, anchorTime, calendar, repoints);
+  const apply = (histories: readonly FeatureHistory[]): FeatureHistory[] => {
+    const remapped = applyVertexRemapToHistories(histories, remap, bodies, anchorTime, calendar, repoints);
+    return carryShareIntoLaterAnchors(remapped, pairs, anchorTime, calendar, repoints);
+  };
+  const ends = new Map<VertexId, TimePoint>();
+  for (const { pair, until } of pairs) if (until !== null) ends.set(pair.dragged, until);
+  const carried = apply(root.histories).map((history, h) => {
+    const original = root.histories[h]!;
+    if (ends.size === 0 || history === original) return history;
+    // 付け替えで元の番号が消えた記録だけを分ける。途中で打ち切った組は同じ位置に戻っても分けない。
+    const cuts = new Set<TimePoint>();
+    const { entries } = history.series;
+    entries.forEach(({ start, anchor }, i) => {
+      if (compareTime(start, anchorTime, calendar) < 0) return;
+      const was = resolveAt(original.series, start, calendar);
+      if (was.kind !== 'present' || was.entry.anchor === anchor) return;
+      const end = effectiveEnd(entries, i, calendar);
+      for (const id of was.entry.anchor.snapshot.vertices.byId.keys()) {
+        const until = ends.get(id);
+        if (!until || anchor.snapshot.vertices.byId.has(id) || compareTime(start, until, calendar) >= 0) continue;
+        if (end === null || compareTime(until, end, calendar) < 0) cuts.add(until);
+      }
+    });
+    if (cuts.size === 0) return history;
+    // 元の記録を写してから、分けた年ごとにまだ続く組だけを付け替える。
+    const series = splitSeriesAtTimes(original.series, original.featureId, sortUniqueTimes([...cuts], calendar), calendar);
+    return apply([{ ...original, series }])[0]!;
+  });
   // 付け替えた頂点の移動先だけを追従させる。その面が元から持つほかの吸着先の頂点は変更しない。
   const followed = tracks.size === 0 ? carried : carried.map((history, h) => {
     const was = root.histories[h]!;
