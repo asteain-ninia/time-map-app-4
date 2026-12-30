@@ -772,19 +772,96 @@ describe('より新しい年に描いた飛び地と、重なりの解決で切�
     expectSound(s);
   });
 
+  /** 形の編集で、A の `year` 年の本土を `main` に替え、`drawn` があれば飛び地を 1 つ描く。`more` は足す頂点。 */
+  const redraw = (s: Session, year: number, main: readonly string[], more: readonly Vertex[], drawn: readonly string[] = []): void => {
+    const leaf = s.leafAt(year)!;
+    const rings = leaf.shape.rings.map((r) => (r.id === asRingId('r-main') ? createTerritoryRing(r.id, main.map(asVertexId)) : r));
+    const added = drawn.length === 0 ? [] : [createTerritoryRing(asRingId('r-drawn'), drawn.map(asVertexId))];
+    s.reshape(year, withLeafShape(leaf, createShape([...rings, ...added])), [...verticesAt(s.root, Y(year)).byId.values(), ...more]);
+  };
+  /** 「移動」で、A の `year` 年の、`from` にある角を `to` へ動かす。 */
+  const shift = (s: Session, year: number, from: Corner, to: Corner): Session => {
+    const cited = new Set(s.leafAt(year)!.shape.rings.flatMap((r) => r.vertexIds));
+    return s.move('A', year, [...verticesAt(s.root, Y(year)).byId.values()].filter((v) => cited.has(v.id))
+      .map((v) => (v.coordinate.lon === from[0] && v.coordinate.lat === from[1] ? createVertex(v.id, { lon: to[0], lat: to[1] }) : v)));
+  };
+  /** 1200 年に、本土の南東の角を東へ広げる。 */
+  const widened = (): Session => shift(new Session(), 1200, [40, 0], [48, 0]);
+  /** 本土の北東の角 (40,40) を切り離す L 字の面。 */
+  const CUTTER: readonly Corner[] = [[30, 30], [45, 30], [45, 32], [32, 32], [32, 45], [30, 45]];
+  const withCorner = (s: Session, year: number): string[] => s.rings(year).filter((ring) => ring.includes('40,40'));
+
+  describe('より新しい年に広げた土地から切り離した片（B997）', () => {
+    it.each<readonly [string, () => Session, Readonly<Record<number, string>>]>([
+      ['広げた後に切り離す', () => widened().add('S', 1300, CUTTER),
+        { 1200: '0,0 0,40 48,0', 1300: '32,32 32,40 41.6,32' }],
+      ['切り口が目盛りへ丸められる', () => widened().add('S', 1300, [[30, 30], [45, 30], [45, 32.1234567], [32.7654321, 33.3333333], [31.9876543, 45], [30, 45]]),
+        { 1300: '32.3209876,40 32.7654321,33.3333333 41.5062084,32.4689578' }],
+      ['切り離した後に片を広げる', () => shift(new Session().add('S', 1200, CUTTER), 1300, [40, 32], [44, 32]),
+        { 1200: '32,32 32,40 40,32', 1300: '32,32 32,40 44,32' }],
+      ['切り離した後の年に、別の角を動かす', () => shift(widened().add('S', 1300, CUTTER), 1400, [0, 0], [-3, -3]),
+        { 1300: '32,32 32,40 41.6,32', 1500: '32,32 32,40 41.6,32' }],
+      ['切り離す年にも土地を広げてある', () => shift(widened(), 1300, [0, 0], [-3, -3]).add('S', 1300, CUTTER),
+        { 1300: '32,32 32,40 41.6,32' }],
+      ['もう一度削る', () => widened().add('S', 1300, CUTTER).add('R', 1400, [[33, 32.5], [33, 34], [31, 34], [31, 32.5]]),
+        { 1300: '32,32 32,32.5 32,34 32,40 41.6,32', 1400: '32,32 32,32.5 33,32.5 33,34 32,34 32,40 41.6,32' }],
+      ['直轄領の年に切り離す', () => widened().add('Y', 1300, [[20, 2], [28, 2], [28, 10], [20, 10]], 'A').add('S', 1300, CUTTER),
+        { 1300: '32,32 32,40 41.6,32' }],
+    ])('より古い年の角の削除が届く: %s', (_name, build, expected) => {
+      const s = build();
+      const years = Object.keys(expected).map(Number);
+      const before = s.rings(1000);
+      const others = years.map((year) => s.rings(year).filter((ring) => !ring.includes('40,40')));
+      expect(years.map((year) => withCorner(s, year).length)).toEqual(years.map(() => 1));
+      s.remove(1100, ['m2']);
+      expect(s.rings(1000)).toEqual(before);
+      years.forEach((year, i) => {
+        expect(s.rings(year), String(year)).toEqual([...others[i]!, `territory ${expected[year]!}`].sort());
+      });
+      expectSound(s);
+    });
+
+    it('角を外すと片の輪郭が交わる年では、角を残して確定する', () => {
+      const s = widened().add('S', 1300, [[30, 30], [45, 30], [45, 32], [37, 32], [39, 38], [32, 37], [32, 45], [30, 45]]);
+      const before = s.rings(1300);
+      s.remove(1100, ['m2']);
+      expect(s.rings(1200)).toContain('territory 0,0 0,40 48,0');
+      expect(withCorner(s, 1300)).toHaveLength(1);
+      expect(s.rings(1300)).toEqual(before);
+      expectSound(s);
+    });
+
+    it('片から角を外した後の年で、外すとほかの面情報と重なるなら、その年から角を残して確定する', () => {
+      const s = widened().add('S', 1300, CUTTER).add('R', 1400, [[34, 33], [39, 38], [38, 33]]);
+      const before = s.rings(1400);
+      s.remove(1100, ['m2']);
+      expect(s.rings(1300)).toContain('territory 32,32 32,40 41.6,32');
+      expect(withCorner(s, 1400)).toHaveLength(1);
+      expect(s.rings(1400)).toEqual(before);
+      expectSound(s);
+    });
+
+    it('土地を手放した年に、切り離した片とちょうど同じ形に描いた飛び地は、描いた形のまま残す', () => {
+      const s = widened();
+      redraw(s, 1300, ['m0', 'm1', 'n', 'm3'], verts([['n', 20, 20]]));
+      s.add('S', 1300, CUTTER);
+      redraw(s, 1300, ['m0', 'm1', 'n', 'm3'], verts([['m2', 40, 40], ['p', 32, 40], ['q', 41.6, 32]]), ['m2', 'p', 'S3', 'q']);
+      const before = s.rings(1300);
+      expect(before).toContain('territory 32,32 32,40 40,40 41.6,32');
+      s.remove(1100, ['m2']);
+      expect(s.rings(1200)).toContain('territory 0,0 0,40 48,0');
+      expect(s.rings(1300)).toEqual(before);
+      expectSound(s);
+    });
+  });
+
   it('途中の年に広げた範囲の中に描いた飛び地は、ほかの角を全部隣と共有していても、描いた形のまま残す', () => {
     const s = new Session();
-    const redraw = (year: number, main: readonly string[], more: readonly Vertex[], drawn: readonly string[] = []): void => {
-      const leaf = s.leafAt(year)!;
-      const rings = leaf.shape.rings.map((r) => (r.id === asRingId('r-main') ? createTerritoryRing(r.id, main.map(asVertexId)) : r));
-      const added = drawn.length === 0 ? [] : [createTerritoryRing(asRingId('r-drawn'), drawn.map(asVertexId))];
-      s.reshape(year, withLeafShape(leaf, createShape([...rings, ...added])), [...verticesAt(s.root, Y(year)).byId.values(), ...more]);
-    };
-    redraw(1200, ['m0', 'm1', 'w1', 'w2', 'm2', 'm3'], verts([['w1', 46, 20], ['w2', 70, 20]]));
+    redraw(s, 1200, ['m0', 'm1', 'w1', 'w2', 'm2', 'm3'], verts([['w1', 46, 20], ['w2', 70, 20]]));
     const shrunk = ['m0', 'm1', 'n', 'm3'];
-    redraw(1300, shrunk, verts([['n', 20, 30]]));
+    redraw(s, 1300, shrunk, verts([['n', 20, 30]]));
     s.add('B', 1300, [[38, 24], [38, 12], [62, 12], [62, 28], [50, 28], [50, 24]]);
-    redraw(1300, shrunk, verts([['m2', 40, 40]]), ['m2', 'B4', 'B5', 'B0']);
+    redraw(s, 1300, shrunk, verts([['m2', 40, 40]]), ['m2', 'B4', 'B5', 'B0']);
     const before = s.rings(1300);
     expect(before.filter((ring) => ring.includes('40,40') && ring.includes('50,28') && ring.includes('50,24') && ring.includes('38,24'))).toHaveLength(1);
     s.remove(1100, ['m2']);
