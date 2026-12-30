@@ -31,7 +31,7 @@ import { createAnchor, createAnchorSnapshot, type AnchorSnapshot } from '../anch
 import { createAnchorEntry, normalizeSeries, resolveAt, type AnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import { history, leafTile } from '../deletion/fixtures';
+import { history } from '../deletion/fixtures';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing } from '../ring';
@@ -427,7 +427,13 @@ describe('読み込みの検査 — 区切りの文字を含む地物 id でも�
   /** 根の面 1 つの履歴。各錨の年から、左下を (ox, 0) に置いた一辺 CELL の四角にする。 */
   function leafHistory(id: string, steps: readonly { year: number; ox: number }[]): FeatureHistory {
     return history(id, steps.map((step, n) => {
-      const { feature, vertices } = leafTile(id, step.ox, 0, CELL, CELL);
+      const vertices = square(`${id}-${String(step.year)}`, step.ox, 0, CELL);
+      const feature = createLeafFeature(
+        asFeatureId(id),
+        createBasicAttributes(id, 0, 100),
+        COLOR,
+        createShape([createTerritoryRing(asRingId(`${id}-r`), vertices.map((x) => x.id))]),
+      );
       const next = steps[n + 1];
       return { year: step.year, ...(next === undefined ? {} : { end: next.year }), features: [feature], vertices };
     }));
