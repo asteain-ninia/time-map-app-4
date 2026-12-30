@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { aggregate, fid, leafTile } from '../deletion/fixtures';
-import { FEATURE_KIND, withLeafShape, type Feature } from '../feature';
+import { FEATURE_KIND, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { alignMultiPolygon } from '../geo/index';
 import { quantizeCoordinate } from '../geometry/quantize';
 import { asAnchorId, asRingId } from '../ids';
@@ -29,7 +29,7 @@ function direct(id: string, west: number, width: number, broken = false) {
   const feature = { ...tile.feature, directDomain: true as const };
   return { ...tile, feature: broken ? emptyHole(feature) : feature };
 }
-function emptyHole(f: Feature): Feature {
+function emptyHole(f: Feature): LeafFeature {
   if (f.kind !== FEATURE_KIND.Leaf) throw new Error('not leaf');
   return withLeafShape(f, createShape([...f.shape.rings, createHoleRing(asRingId(`${f.id}-bad-hole`), [], f.shape.rings[0]!.id)]));
 }

@@ -27,7 +27,7 @@ import { App } from './App';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 
 /** 地物に名前を付ける（`leafTile`・`aggregate` の名前は内部 id なので、画面に出る名前を見る検査で使う）。 */
-export function withName(feature: Feature, name: string): Feature {
+export function withName<F extends Feature>(feature: F, name: string): F {
   return { ...feature, attributes: { ...feature.attributes, name } };
 }
 

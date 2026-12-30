@@ -5,10 +5,10 @@ import { useMemo } from 'react';
 import { useStore } from 'zustand';
 import { AddToolController, type AddToolControllerProps } from './AddToolController';
 import {
-  isFaceFeature,
   parentCandidates as buildParentCandidates,
   type ParentCandidate,
 } from '../../domain/add/index';
+import { isAreaFeature } from '../../domain/feature';
 import { useAddSnapPorts } from './useAddSnapPorts';
 import type { Camera as RenderCameraInput, Viewport } from '../../render';
 import { absentAggregates } from '../../domain/hierarchy/existence';
@@ -49,7 +49,7 @@ export function AddToolControllerWithParents(
   // never re-resolved here (the domain `parentCandidates` filters to face kind).
   const candidates: readonly ParentCandidate[] = useMemo(() => {
     const present = featuresAt(domain, currentTime);
-    const presentIds = new Set(present.filter(isFaceFeature).map((f) => f.id));
+    const presentIds = new Set(present.filter(isAreaFeature).map((f) => f.id));
     // 記録はあるがその年に存在しない集約地物も候補の後ろに足す（B362）。
     const absent = absentAggregates(recordedFeaturesAt(domain, currentTime));
     return buildParentCandidates(present, (id) => presentIds.has(id), absent);

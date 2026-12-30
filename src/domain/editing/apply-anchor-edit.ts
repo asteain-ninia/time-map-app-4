@@ -18,7 +18,6 @@ import { soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { featuresWithDestination } from '../affiliation/candidates';
 import { parentExisting, parentNone } from '../affiliation/decision';
 import { editDissolvedAt } from '../affiliation/dissolved-direct-domain';
-import { msgAnchorEditNoLand } from '../affiliation/messages';
 import { AFFILIATION_STATUS, buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import type { EditProposal } from '../consistency/types';
 import {
@@ -214,7 +213,6 @@ function writeParent(
       now: () => mintTime,
       reservedIds: collectRawIds(root),
       vertexStore: sliceVertexStore(existing),
-      noLandMessage: msgAnchorEditNoLand,
     },
   );
   if (built.status === AFFILIATION_STATUS.Rejected) throw new AnchorEditParentRefusedError(built.message);

@@ -39,7 +39,6 @@ import {
   FEATURE_KIND,
   withDetailDocument,
   withKindLabel,
-  withParentId,
   type Feature,
 } from '../../src/domain/feature';
 import { LONG_EDGE_FILL_STEP_DEG, longEdgeStartIndexes, restoreDroppedPoints, subdivideLongEdges } from '../../src/domain/geo/long-edge';
@@ -68,7 +67,7 @@ import { REPLACED_BASEMAP_SOURCE } from '../../src/ui/file-ops/basemap-replace';
 import { buildEmptyProject } from '../../src/ui/file-ops/save-context';
 import { formatTimePoint } from '../../src/ui/timeline/time-display';
 
-import type { SampleDefinition, SampleFeature, SamplePart } from './definition';
+import { parentIdOf, type SampleDefinition, type SampleFeature, type SamplePart } from './definition';
 import { linesOf, pointOf, polygonsOf, selectFeatures, type GeoJsonCollection, type LonLatPolygon, type LonLatRing } from './geojson';
 
 /**
@@ -322,7 +321,7 @@ function linePath(feature: Extract<SampleFeature, { kind: 'line' }>, collections
  * FR-35）。
  */
 function assertAggregateStartsWithChild(def: SampleDefinition, f: SampleFeature, calendar: Calendar): void {
-  if (def.features.some((c) => c.parent === f.id && isWithin(f.from, c.from, c.to ?? null, calendar))) return;
+  if (def.features.some((c) => parentIdOf(c) === f.id && isWithin(f.from, c.from, c.to ?? null, calendar))) return;
   throw new SampleBuildError(`${f.id}（${f.name}）: 始まりの ${formatTimePoint(f.from)}に下位領域が無い（集約地物の始まりは、いちばん早い下位領域の始まりに揃える）`);
 }
 
@@ -348,13 +347,15 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
   for (const f of def.features) {
     const id = asFeatureId(f.id);
     const label = `${f.id}（${f.name}）`;
+    const parentId = parentIdOf(f);
+    const optional = parentId === undefined ? {} : { parentId: asFeatureId(parentId) };
     let feature: Feature;
     let vertices: Vertex[] = [];
     switch (f.kind) {
       case 'aggregate': {
-        const children = def.features.filter((c) => c.parent === f.id).map((c) => asFeatureId(c.id));
+        const children = def.features.filter((c) => parentIdOf(c) === f.id).map((c) => asFeatureId(c.id));
         if (children.length === 0) throw new SampleBuildError(`${label}: 下位領域の無い集約地物は作らない`);
-        feature = createAggregateFeature(id, attrs(f), AGGREGATE_COLOR);
+        feature = createAggregateFeature(id, attrs(f), AGGREGATE_COLOR, optional);
         break;
       }
       case 'area': {
@@ -372,7 +373,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
         const cited = new Set(leafShape.rings.flatMap((r) => r.vertexIds));
         vertices = shape.vertices.filter((v) => cited.has(v.id));
         areaVertices.push(...vertices);
-        feature = createLeafFeature(id, attrs(f), areaPlaceholder, leafShape);
+        feature = createLeafFeature(id, attrs(f), areaPlaceholder, leafShape, optional);
         break;
       }
       case 'point': {
@@ -410,7 +411,6 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
         break;
       }
     }
-    if (f.parent !== undefined) feature = withParentId(feature, asFeatureId(f.parent));
     if (f.kindLabel !== undefined) feature = withKindLabel(feature, f.kindLabel);
     if (f.memo !== undefined) feature = withDetailDocument(feature, f.memo);
     built.set(f.id, { feature, vertices });

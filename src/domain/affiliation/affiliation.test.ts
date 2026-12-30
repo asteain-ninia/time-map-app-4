@@ -14,7 +14,7 @@ import {
   createLineFeature,
   createPointFeature,
   isTopLevel,
-  type Feature,
+  type Feature, type AggregateFeature, type LeafFeature,
 } from '../feature';
 import { createShape, createTerritoryRing } from '../ring';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -62,7 +62,7 @@ const COLOR = createColorInfo(true, '#111', '#222', '#333');
 const placed = new Map<string, ReturnType<typeof createVertex>[]>();
 
 /** 1 度四方の末端。id ごとに離れた場所へ置くので、ほかの末端と重ならない。 */
-function leaf(id: string, name = id, s = 0, e = 100, parent?: string): Feature {
+function leaf(id: string, name = id, s = 0, e = 100, parent?: string): LeafFeature {
   let vertices = placed.get(id);
   if (vertices === undefined) {
     const lon = -170 + 2 * placed.size;
@@ -77,7 +77,7 @@ function leaf(id: string, name = id, s = 0, e = 100, parent?: string): Feature {
   return createLeafFeature(fid(id), ATTRS(name, s, e), COLOR, createShape([ring]), optional);
 }
 
-function agg(id: string, name = id, s = 0, e = 100, parent?: string): Feature {
+function agg(id: string, name = id, s = 0, e = 100, parent?: string): AggregateFeature {
   const optional = parent === undefined ? {} : { parentId: fid(parent) };
   return createAggregateFeature(fid(id), ATTRS(name, s, e), COLOR, optional);
 }
@@ -91,7 +91,7 @@ function squareLeaf(
   s = 0,
   e = 100,
   parent?: string,
-): { feature: Feature; vertices: ReturnType<typeof createVertex>[] } {
+): { feature: LeafFeature; vertices: ReturnType<typeof createVertex>[] } {
   const vids = [0, 1, 2, 3].map((i) => asVertexId(`${id}-v${i}`));
   const coords = [
     createCoordinate(ox, oy),
@@ -568,56 +568,6 @@ describe('新上位領域の種別制限: 点情報・線情報は親になれ�
     expect(candidates).not.toContain(fid('P'));
     expect(candidates).not.toContain(fid('Ln'));
   });
-
-  it('点情報・線情報は対象 (子側) としては従来どおり合法', () => {
-    // 種別制限は親側のみ: 都市 (点) が国 (集約) に所属する等は正当。
-    const pv = createVertex(asVertexId('P-v'), createCoordinate(50, 50));
-    const point = createPointFeature(fid('P'), ATTRS('P'), COLOR, pv.id);
-    const features = [point, agg('A'), leaf('a1', 'a1', 0, 100, 'A')];
-    const vertexStore = createVertexStore([pv, ...placed.get('a1')!]);
-    const r = buildAffiliationProposal(features, fid('P'), parentExisting(fid('A')), opts({ vertexStore }));
-    expect(r.status).toBe('proposal');
-  });
-
-  describe('点情報・線情報だけを下位領域に持つ上位領域は作らない（FR-35・B577）', () => {
-    const { features, store } = pointLineFixture();
-    const kindOf = (r: ReturnType<typeof buildAffiliationProposal>) =>
-      r.status === AFFILIATION_STATUS.Rejected ? r.kind : r.status;
-    const newKingdom = parentCreate({ name: '王国' }, parentNone);
-
-    it.each([[['P']], [['Ln']], [['P', 'Ln']]])('%s だけで新しい上位領域を作ると、名前を挙げて断る', (ids) => {
-      const r = buildAffiliationProposalForTargets(features, ids.map(fid), newKingdom, opts({ vertexStore: store }));
-      expect(kindOf(r)).toBe('no-land');
-      if (r.status !== AFFILIATION_STATUS.Rejected) return;
-      expect(r.message).toContain('「王国」');
-      for (const id of ids) expect(r.message).toContain(`「${id}」`);
-    });
-
-    it('面情報が 1 つでも一緒なら作れる', () => {
-      expect(kindOf(buildAffiliationProposalForTargets(features, [fid('P'), fid('C')], newKingdom, opts({ vertexStore: store })))).toBe('proposal');
-    });
-
-    it('面情報の下位領域が無い既存の集約地物へは、点情報だけを移せない', () => {
-      const withEmpty = [...features, agg('A')];
-      expect(kindOf(buildAffiliationProposal(withEmpty, fid('P'), parentExisting(fid('A')), opts({ vertexStore: store })))).toBe('no-land');
-      expect(kindOf(buildAffiliationProposal(withEmpty, fid('C'), parentExisting(fid('A')), opts({ vertexStore: store })))).toBe('proposal');
-    });
-
-    it('間に新しい上位領域を挟むときも、その上位領域に面情報が無ければ断る', () => {
-      const country = [...features, agg('A'), leaf('a1', 'a1', 0, 100, 'A')];
-      const between = parentCreate({ name: '州' }, parentExisting(fid('A')));
-      const vertexStore = createVertexStore([...store.byId.values(), ...placed.get('a1')!]);
-      expect(kindOf(buildAffiliationProposal(country, fid('P'), between, opts({ vertexStore })))).toBe('no-land');
-    });
-
-    it('最上位へは、点情報だけでも移せる', () => {
-      const tv = createVertex(asVertexId('t-v'), createCoordinate(50, 50));
-      const town = createPointFeature(fid('t'), ATTRS('t'), COLOR, tv.id, { parentId: fid('A') });
-      const country = [agg('A'), leaf('a1', 'a1', 0, 100, 'A'), town];
-      const vertexStore = createVertexStore([tv, ...placed.get('a1')!]);
-      expect(kindOf(buildAffiliationProposal(country, fid('t'), parentNone, opts({ vertexStore })))).toBe('proposal');
-    });
-  });
 });
 
 // --- 受け入れ基準 5: 選んだ地物そのもの・複数対象・1アンドゥ・確定後整合 ---------
@@ -666,6 +616,21 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     expect(kindOf([])).toBe(AFFILIATION_REJECT.TargetMissing);
     expect(kindOf(['empty'])).toBe(AFFILIATION_REJECT.TargetKind);
     expect(kindOf(['c'])).toBe('already-there');
+  });
+
+  it('点情報・線情報は上位領域を持たないので移さない。面情報が残らなければ断る（FR-34）', () => {
+    const features = [
+      leaf('A'),
+      leaf('s'),
+      createPointFeature(fid('p'), ATTRS('p'), COLOR, asVertexId('vp')),
+      createLineFeature(fid('l'), ATTRS('l'), COLOR, [asVertexId('v1'), asVertexId('v2')]),
+    ];
+    const dropped = ['p', 'l'].map((id) => ({ featureId: fid(id), reason: MOVED_TARGET_DROP.NotArea }));
+    for (const into of [parentExisting(fid('A')), parentNone]) {
+      expect(planMovedTargets(features, [fid('p'), fid('s'), fid('l')], into)).toEqual({ movedIds: [fid('s')], dropped });
+      const alone = buildAffiliationProposalForTargets(features, [fid('p'), fid('l')], into, opts());
+      expect(alone).toMatchObject({ status: AFFILIATION_STATUS.Rejected, kind: AFFILIATION_REJECT.TargetMissing });
+    }
   });
 
   it('B432: 行き先がその年に居なければ「すでに下位領域」とは言わない（実効の所属で判定する）', () => {
@@ -1031,7 +996,7 @@ describe('所属変更の後の下位領域は、所属だけで決まる', () =
     if (parsed.outcome !== PARSE_OUTCOME.Ok) return;
     const persistedFeatures =
       parsed.manifest.histories[0]?.entries[0]?.anchor.snapshot.features ?? [];
-    expect(persistedFeatures.map((f) => [f.id, f.parentId ?? null])).toEqual([
+    expect(persistedFeatures.map((f) => [f.id, ('parentId' in f ? f.parentId : undefined) ?? null])).toEqual([
       ['A', null],
       ['B', null],
       ['keep', 'A'],

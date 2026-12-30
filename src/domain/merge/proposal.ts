@@ -35,6 +35,7 @@ import {
   pruneVertexStore,
   withParentId,
   isDirectDomainLeaf,
+  isAreaFeature,
   type Feature,
   type LeafFeature,
   type NewFeatureProperties,
@@ -578,7 +579,7 @@ function assembleAggregateResult(
 
   // 親子張り替え (教訓 5.21 参照掃除): 継続子の parentId を結果集約へ。元集約は除去。
   const reparented = features.map((f) =>
-    continuingSet.has(f.id) ? withParentId(f, resultFeatureId) : f,
+    isAreaFeature(f) && continuingSet.has(f.id) ? withParentId(f, resultFeatureId) : f,
   );
 
   let nextFeatures: Feature[] = removeFeatures(reparented, deleted);

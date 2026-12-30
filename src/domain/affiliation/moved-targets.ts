@@ -3,6 +3,7 @@
 //
 // 選んだ地物のうち、次のものは移さない（外した地物と理由を返す）。
 //   - その年に居ないもの。
+//   - 点情報・線情報（上位領域を持たない。FR-34）。
 //   - 下位領域を 1 つも持たない集約地物（その年に存在しない）。
 //   - 一緒に選んだ地物の下（下位領域、またはその下）に居るもの。上の地物と一緒に移る（国と、その国の州を両方選ぶのは
 //     「国ごと」の意味で、州まで行き先の直下へ入れると、頼んでいないのに州が国を抜ける）。
@@ -13,7 +14,7 @@
 //
 // 文言は持たない。純粋。
 
-import { FEATURE_KIND, isTopLevelByUser, type Feature } from '../feature';
+import { FEATURE_KIND, isAreaFeature, isTopLevelByUser, type Feature } from '../feature';
 import { effectiveParentId } from '../hierarchy/effective-parent';
 import { buildForest, hasChildren, type Forest } from '../hierarchy/forest';
 import type { FeatureId } from '../ids';
@@ -24,6 +25,8 @@ import { PARENT_DECISION, type ParentDecision } from './decision';
 export const MOVED_TARGET_DROP = {
   /** その年に居ない（消えた・まだ生まれていない・ID が解決できない）。 */
   Missing: 'missing',
+  /** 点情報・線情報。 */
+  NotArea: 'not-area',
   /** 下位領域を 1 つも持たない集約地物。 */
   EmptyAggregate: 'empty-aggregate',
   /** 一緒に選んだ地物の下に居るので、それと一緒に移る。 */
@@ -110,6 +113,10 @@ export function planMovedTargets(
     const feature = forest.byId.get(featureId);
     if (feature === undefined) {
       dropped.push({ featureId, reason: MOVED_TARGET_DROP.Missing });
+      continue;
+    }
+    if (!isAreaFeature(feature)) {
+      dropped.push({ featureId, reason: MOVED_TARGET_DROP.NotArea });
       continue;
     }
     if (feature.kind === FEATURE_KIND.Aggregate && !hasChildren(forest, featureId)) {

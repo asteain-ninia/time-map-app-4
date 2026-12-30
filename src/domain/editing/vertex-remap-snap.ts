@@ -12,7 +12,7 @@ import { compare as compareTime, sortUniqueTimes } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId, VertexId } from '../ids';
-import { FEATURE_KIND, visibleFeatureName, referencedVertexIds, type Feature } from '../feature';
+import { FEATURE_KIND, visibleFeatureName, referencedVertexIds, isAreaFeature, type Feature } from '../feature';
 import { createVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { VertexRemap } from '../shared-vertex';
 import { samePointAcrossSeam } from '../geo/seam';
@@ -157,14 +157,6 @@ export interface JoinedPair extends SnapRepoint {
 /** 付け替える地物を選ぶ述語。「頂点」の道具の吸着は全部を付け替える。 */
 export function everyFeature(): boolean {
   return true;
-}
-
-/**
- * 面情報か。同じ座標の頂点への付け替えは面情報のみを対象とする（重なりの競合解決の {@link applyWeldSnap} と、
- * 存続期間を延ばした期間の角 `extended-span-corners.ts`）。
- */
-export function isAreaFeature(feature: Feature): boolean {
-  return feature.kind === FEATURE_KIND.Leaf;
 }
 
 /**
