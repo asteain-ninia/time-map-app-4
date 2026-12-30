@@ -8,7 +8,7 @@ import { history } from '../src/domain/deletion/fixtures';
 import { createLeafFeature } from '../src/domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../src/domain/ids';
 import { serialize } from '../src/domain/persistence';
-import { createShape, createTerritoryRing } from '../src/domain/ring';
+import { createHoleRing, createShape, createTerritoryRing } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
@@ -153,4 +153,67 @@ test('B907: 半分以上見える面名は1px端に掛かっても移動や縮�
   } finally {
     try { if (before !== undefined) await setFit(page,before); } finally { await app.close(); }
   }
+});
+
+test('B907: 格子で消える細い穴でも、拡大した島の上へ海域名を移さない', async () => {
+  const x=Math.round((-80+74*160/(64*Math.sqrt(2)))*1e7)/1e7;
+  const y=Math.round((40-14*160/(64*Math.sqrt(2)))*1e7)/1e7;
+  const outer=[[-80,-40],[80,-40],[80,40],[-80,40]] as const;
+  const hole=[[x-.704,y-.326],[x+.704,y-.326],[x+.704,y+.326],[x-.704,y+.326]] as const;
+  const vertices=[...outer,...hole].map(([lon,lat],i)=>createVertex(asVertexId(`v${i}`),{
+    lon:Math.round(lon*1e7)/1e7,lat:Math.round(lat*1e7)/1e7,
+  }));
+  const outerId=asRingId('outer'), holeIds=vertices.slice(4).map(v=>v.id);
+  const sea=createLeafFeature(asFeatureId('sea'),createBasicAttributes('海域',1000,9999),
+    createColorInfo(false,'#d0d0d0','#bbcccc','#d0d0d0'),createShape([
+      createTerritoryRing(outerId,vertices.slice(0,4).map(v=>v.id)),
+      createHoleRing(asRingId('hole'),[...holeIds].reverse(),outerId),
+    ]));
+  // 名のない別地物。島の内部に暗い字があれば海域名が掛かったことになる。
+  const island=createLeafFeature(asFeatureId('island'),createBasicAttributes('',1000,9999),
+    createColorInfo(false,'#d0e0d0','#bbcccc','#d0e0d0'),createShape([createTerritoryRing(asRingId('island'),holeIds)]));
+  const empty=buildEmptyProject();
+  const path=test.info().outputPath('island-in-hole.gimoza');
+  mkdirSync(dirname(path),{recursive:true});
+  writeFileSync(path,buildTmap({manifest:serialize({...empty,histories:[
+    history('sea',[{year:1000,features:[sea],vertices}]),
+    history('island',[{year:1000,features:[island],vertices:vertices.slice(4)}]),
+  ],uiSettings:{...empty.uiSettings!,project:{...empty.uiSettings!.project,zoomMax:300}}}),baseMapImage:new Uint8Array()}));
+  const {app,page}=await launchApp();
+  let before: boolean | undefined;
+  try{
+    before=await setFit(page,true);
+    expect(await loadProject(page,path)).toBe('loaded');
+    await jumpToYear(page,1000);
+    const grid=page.getByTestId('grid-toggle');
+    if(await grid.getAttribute('aria-pressed')==='true')await grid.click();
+    const frame=(await page.getByTestId('map-input-layer').boundingBox())!;
+    for(let i=0;i<22;i++){
+      const cam=await liveCamera(page);
+      if(cam.zoom>=170)break;
+      const at=await worldToClient(page,{lon:x,lat:y});
+      await page.mouse.move(at.x,at.y);
+      await page.mouse.wheel(0,-360);
+      await expect.poll(async()=>(await liveCamera(page)).zoom).toBeGreaterThan(cam.zoom);
+    }
+    const old=(await worldToClient(page,{lon:x,lat:y}));
+    await page.mouse.move(old.x,old.y);await page.mouse.down();
+    await page.mouse.move(frame.x+frame.width/2,frame.y+frame.height/2,{steps:4});await page.mouse.up();
+    await expect.poll(async()=>Math.abs((await liveCamera(page)).centerLon-x)).toBeLessThan(.1);
+    const corner1=await worldToClient(page,{lon:x-.704,lat:y+.326});
+    const corner2=await worldToClient(page,{lon:x+.704,lat:y-.326});
+    const canvas=page.getByTestId('map-canvas-mount').locator('canvas').first();
+    await expect.poll(async()=> (await darkBounds(page)).count).toBeGreaterThan(20);
+    const darkInIsland=async()=>canvas.evaluate((el,region)=>{
+      const c=el as HTMLCanvasElement,ctx=c.getContext('2d')!,sx=c.width/region.w,sy=c.height/region.h;
+      const left=Math.max(0,Math.ceil(region.left*sx)+6),top=Math.max(0,Math.ceil(region.top*sy)+6);
+      const right=Math.min(c.width,Math.floor(region.right*sx)-6),bottom=Math.min(c.height,Math.floor(region.bottom*sy)-6);
+      if(right<=left||bottom<=top)return -1;
+      const bytes=ctx.getImageData(left,top,right-left,bottom-top).data;
+      let count=0;
+      for(let i=0;i<bytes.length;i+=4)if(Math.max(bytes[i]!,bytes[i+1]!,bytes[i+2]!)<100&&bytes[i+3]!>200)count++;
+      return count;
+    },{left:corner1.x-frame.x,top:corner1.y-frame.y,right:corner2.x-frame.x,bottom:corner2.y-frame.y,w:frame.width,h:frame.height});
+    await expect.poll(darkInIsland).toBe(0);
+  }finally{try{if(before!==undefined)await setFit(page,before);}finally{await app.close();}}
 });

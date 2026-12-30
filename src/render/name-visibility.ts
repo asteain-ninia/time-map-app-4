@@ -127,7 +127,7 @@ const visibilityMemo = new WeakMap<PlacedName, VisibilityMemo>();
 
 
 /** placedName の字面の半分が見えているか。単位は文字の大きさ。 */
-export function placedNameHalfVisible(name: PlacedName, fontPx: number, view: WorldRect, zoom: number): boolean {
+export function placedNameHalfVisible(name: PlacedName, fontPx: number, view: WorldRect, zoom: number, fraction = 0.5): boolean {
   const ink = placedInk(name);
   const scale = zoom / fontPx;
   const last = visibilityMemo.get(name);
@@ -141,22 +141,22 @@ export function placedNameHalfVisible(name: PlacedName, fontPx: number, view: Wo
     const bound = 2 * scale * (lonMove * ink.heightSum + Math.abs(dy) * ink.widthSum);
     if (Math.abs((view.maxLon - view.minLon) - (last.view.maxLon - last.view.minLon)) < 1e-10
       && Math.abs((view.maxLat - view.minLat) - (last.view.maxLat - last.view.minLat)) < 1e-10
-      && Math.abs(last.visible - ink.area / 2) > bound + 1e-8) {
-      return last.visible >= ink.area / 2 - 1e-10;
+      && Math.abs(last.visible - ink.area * fraction) > bound + 1e-8) {
+      return last.visible >= ink.area * fraction - 1e-10;
     }
   }
   const visible = visibleInkArea(name.at, ink, view, scale);
   visibilityMemo.set(name, { view, scale, visible });
-  return visible >= ink.area / 2 - 1e-10;
+  return visible >= ink.area * fraction - 1e-10;
 }
 
 /** 固定文字も同じ判定。折返しの場合は実測の行幅ごとに数える。単位はCSS px。 */
-export function fixedNameHalfVisible(at: WorldPoint, name: MeasuredLabel, fontPx: number, view: WorldRect, zoom: number): boolean {
+export function fixedNameHalfVisible(at: WorldPoint, name: MeasuredLabel, fontPx: number, view: WorldRect, zoom: number, fraction = 0.5): boolean {
   const widths = name.wrapped?.lineWidthsPx ?? [name.widthPx];
   const pitch = name.wrapped?.pitchPx ?? fontPx;
   const ink = inkOf(widths.map((width, i) => {
     const y = (i - (widths.length - 1) / 2) * pitch;
     return { left: -width / 2, right: width / 2, top: y - fontPx / 2, bottom: y + fontPx / 2, area: width * fontPx };
   }));
-  return visibleInkArea(at, ink, view, zoom) >= ink.area / 2 - 1e-10;
+  return visibleInkArea(at, ink, view, zoom) >= ink.area * fraction - 1e-10;
 }

@@ -300,6 +300,24 @@ export function visibleGlyphSeat(
   const lon = baseLon + LONGITUDE_PERIOD * Math.round((mid - baseLon) / LONGITUDE_PERIOD);
   const pushed = { lon: clamp(lon, left, right), lat: clamp(preferred.lat, bottom, top) };
   const centre = { lon: mid, lat: (bottom + top) / 2 };
+  for (const at of [pushed, centre]) {
+    const shifted = { lon: at.lon + shift, lat: at.lat };
+    if (glyphSeatFitsAt(shifted, extent, glyphs, view, zoom, shape, world)) return shifted;
+  }
+  return undefined;
+}
+
+/** 直前の配置が、今の倍率でも画面内の同じ土地に収まるか。探索せず、その場所の各字箱だけを調べる。 */
+export function glyphSeatFitsAt(
+  at: WorldPoint, extent: NameBox, glyphs: readonly GlyphSeat[], view: WorldRect,
+  zoom: number, shape: GeoMultiPolygon, world?: WorldArea,
+): boolean {
+  if (!(zoom > 0) || glyphs.length === 0 || glyphs.length > 64 || !nameFitsView(at, extent, view, zoom)) return false;
+  const middle = (view.minLon + view.maxLon) / 2;
+  const turn = LONGITUDE_PERIOD * Math.round(middle / LONGITUDE_PERIOD);
+  const west = Math.max(view.minLon, middle - LONGITUDE_PERIOD / 2) - turn;
+  const east = Math.min(view.maxLon, middle + LONGITUDE_PERIOD / 2) - turn;
+  const normalized = { lon: at.lon + LONGITUDE_PERIOD * Math.round((middle - at.lon) / LONGITUDE_PERIOD) - turn, lat: at.lat };
   const visiblePieces = world === undefined ? shape : ringsForView(world, west, east);
   const inPiece = (piece: GeoPolygon, at: WorldPoint): boolean => {
     if ((piece[0]?.length ?? 0) < 3) return false;
@@ -314,8 +332,5 @@ export function visibleGlyphSeat(
       return closestLon(piece, y, box, { lo: x, hi: x }, x, view.minLat, view.maxLat) !== undefined;
     });
   };
-  for (const at of [pushed, centre]) {
-    if (visiblePieces.some(piece => inPiece(piece, at))) return { lon: at.lon + shift, lat: at.lat };
-  }
-  return undefined;
+  return visiblePieces.some(piece => inPiece(piece, normalized));
 }

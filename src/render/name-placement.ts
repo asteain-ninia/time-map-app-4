@@ -581,13 +581,24 @@ function landsOf(shape: GeoMultiPolygon, world: WorldArea | undefined): readonly
   return alignedBounds(shape).map((bounds) => toLand(shape[bounds.index]!, bounds, world?.[bounds.index]));
 }
 
-/** 名前を決めた時の格子で消えた細い穴だけを、画面内への一時的な移動でも無視する。
+/** 名前を決めた時の格子で消えた穴を、画面内への一時的な移動で無視できる候補として記録する。
  * 実際の地物の形と名前の形は変えない。薄い土地として測り直した場合は厳密な穴をすべて残す。
  * この計算は名前の計算中にだけ（穴ごとにyield）行い、パンの途中で格子を塗り直さない。
  */
+interface HoleCandidate {
+  readonly piece: number;
+  readonly index: number;
+  readonly ring: GeoRing;
+  readonly width: number;
+}
+interface BoundRelocationLand {
+  readonly sourceWorld?: WorldArea;
+  readonly holes: readonly HoleCandidate[];
+  readonly results: Map<string, { readonly shape: GeoMultiPolygon; readonly world?: WorldArea }>;
+}
 interface RelocationLand {
   readonly ignored: ReadonlyMap<number, ReadonlySet<number>>;
-  readonly byShape: WeakMap<GeoMultiPolygon, { readonly sourceWorld?: WorldArea; readonly shape: GeoMultiPolygon; readonly world?: WorldArea }>;
+  readonly byShape: WeakMap<GeoMultiPolygon, BoundRelocationLand>;
 }
 const relocationLand = new WeakMap<PlacedName, RelocationLand>();
 
@@ -627,20 +638,53 @@ export function bindNameRelocationLand(name: PlacedName, shape: GeoMultiPolygon,
   if (remembered === undefined) return;
   const last = remembered.byShape.get(shape);
   if (last !== undefined && last.sourceWorld === world) return;
-  const { ignored } = remembered;
+  const holes: HoleCandidate[] = [];
+  for (const [piece, indices] of remembered.ignored) for (const index of indices) {
+    const ring = shape[piece]?.[index];
+    if (ring === undefined || ring.length < 3) continue;
+    const { west, east } = longitudeRange(ring);
+    let south = Infinity, north = -Infinity;
+    for (const p of ring) { south = Math.min(south, p.lat); north = Math.max(north, p.lat); }
+    const width = Math.min(east - west, north - south);
+    if (Number.isFinite(width) && width > 0) holes.push({ piece, index, ring, width });
+  }
   remembered.byShape.set(shape, {
-    ...(world === undefined ? {} : { sourceWorld: world }),
-    shape: shape.map((piece, i) => ignored.has(i) ? piece.filter((_, j) => !ignored.get(i)!.has(j)) : piece),
-    ...(world === undefined ? {} : { world: world.map((piece, i) => ignored.has(i)
-      ? { ...piece, holes: piece.holes.filter((_, j) => !ignored.get(i)!.has(j + 1)) } : piece) }),
+    ...(world === undefined ? {} : { sourceWorld: world }), holes, results: new Map(),
   });
 }
 
-/** 編集中に昔の名前を暫定的に描く場合、古い穴の判定を新しい形へ適用しない。 */
-export function nameRelocationLand(name: PlacedName, shape: GeoMultiPolygon, world?: WorldArea): { readonly shape: GeoMultiPolygon; readonly world?: WorldArea } {
+/** 元の名前の格子では消えた穴でも、画面で字に対して太く見える穴と、別の地物が入る穴を保つ。
+ * 穴の幅は字の大きさの1/20以下かつ1 CSS px以下。斜めの細い穴を残すことはあるが、大きい穴は消さない。
+ * 文字を縮める場合も実際の大きさで判定する。形が変わって暫定的に描く昔の名前には判定を適用しない。
+ */
+export function nameRelocationLand(
+  name: PlacedName, shape: GeoMultiPolygon, world: WorldArea | undefined, zoom: number, fontPx: number,
+  occupied: (ring: GeoRing) => boolean = () => false,
+): { readonly shape: GeoMultiPolygon; readonly world?: WorldArea } {
   const remembered = relocationLand.get(name)?.byShape.get(shape);
-  return remembered !== undefined && remembered.sourceWorld === world
-    ? remembered : { shape, ...(world === undefined ? {} : { world }) };
+  const original = () => ({ shape, ...(world === undefined ? {} : { world }) });
+  if (remembered === undefined || remembered.sourceWorld !== world || !(zoom > 0) || !(fontPx > 0)) return original();
+  const limit = Math.min(1, fontPx / 20);
+  const thin = remembered.holes.filter(h => h.width * zoom <= limit && !occupied(h.ring));
+  if (thin.length === 0) return original();
+  const key = thin.map(h => `${h.piece}:${h.index}`).join('/');
+  const known = remembered.results.get(key);
+  if (known !== undefined) return known;
+  const ignored = new Map<number, Set<number>>();
+  for (const h of thin) {
+    const indices = ignored.get(h.piece) ?? new Set<number>();
+    indices.add(h.index);
+    ignored.set(h.piece, indices);
+  }
+  const filtered = {
+    shape: shape.map((piece, i) => ignored.has(i) ? piece.filter((_, j) => !ignored.get(i)!.has(j)) : piece),
+    ...(world === undefined ? {} : { world: world.map((piece, i) => ignored.has(i)
+      ? { ...piece, holes: piece.holes.filter((_, j) => !ignored.get(i)!.has(j + 1)) } : piece) }),
+  };
+  // 元の大きさと縮小候補だけを覚える。カメラの経路による組合せを蓄積しない。
+  if (remembered.results.size >= 4) remembered.results.clear();
+  remembered.results.set(key, filtered);
+  return filtered;
 }
 
 /** 東西の端が同じ経度で接している土地か（日付変更線で切って記録した土地）。 */

@@ -9,7 +9,9 @@ import { fixedNameHalfVisible, placedNameHalfVisible } from './name-visibility';
 import { Canvas2DMapRenderer, type LayerSurface } from './canvas2d-renderer';
 import { FakeCanvasSurface } from './fake-canvas';
 import { mayHaveVisibleNameLand, visibleNameSeat } from './visible-area-name';
-import { panNameSeat } from './name-pan-seat';
+import * as visibleArea from './visible-area-name';
+import { NamePlanner } from './name-planner';
+import { NameRelocationSession, panNameSeat } from './name-pan-seat';
 import { worldToScreen } from './vtransform';
 
 const ring = (points: readonly (readonly [number, number])[]): GeoRing => points.map(([lon, lat]) => ({ lon, lat }));
@@ -314,11 +316,11 @@ describe('B907: 裁定に沿って字面の半分が見える期間は配置も�
     const thin: GeoMultiPolygon=[[outer,box(x-.02,-8,x+.02,8)]];
     const thick: GeoMultiPolygon=[[outer,box(x-.44194173824*.8,-8,x+.44194173824*.8,8)]];
     const small=planName(thin,'王国'), big=planName(thick,'王国');
-    const a=nameRelocationLand(small,thin);
+    const a=nameRelocationLand(small,thin,undefined,20,80);
     expect(a.shape[0]).toHaveLength(1);
     expect(thin[0]).toHaveLength(2);
-    expect(nameRelocationLand(big,thick).shape[0]).toHaveLength(2);
-    expect(nameRelocationLand(small,thick).shape[0]).toHaveLength(2);
+    expect(nameRelocationLand(big,thick,undefined,20,80).shape[0]).toHaveLength(2);
+    expect(nameRelocationLand(small,thick,undefined,20,80).shape[0]).toHaveLength(2);
     const view={minLon:x-3,maxLon:x+3,minLat:-5,maxLat:5};
     const boxPx={left:-60,right:60,top:-20,bottom:20};
     expect(visibleNameSeat({lon:x-12,lat:0},boxPx,view,20,a.shape)).toBeDefined();
@@ -383,4 +385,149 @@ it('画面外の余白だけにある面は名前を探索しないが、日付�
   expect(mayHaveVisibleNameLand(shape,{minLon:530,maxLon:540,minLat:2,maxLat:8})).toBe(true);
   expect(mayHaveVisibleNameLand(shape,{minLon:-174,maxLon:-170,minLat:2,maxLat:8})).toBe(false);
   expect(mayHaveVisibleNameLand(shape,{minLon:-181,maxLon:-179,minLat:11,maxLat:15})).toBe(false);
+});
+
+describe('B907: 拡大した穴や別の地物の上に名前を置かない', () => {
+  const x=-80+74*(160/(64*Math.sqrt(2))), y=40-14*(160/(64*Math.sqrt(2)));
+  it.each([40,100,250])('元の格子で消えた島の穴でも倍率%sでは保持する', zoom => {
+    const hole=box(x-.704,y-.326,x+.704,y+.326);
+    const shape:GeoMultiPolygon=[[box(-80,-40,80,40),hole]];
+    const sea=planName(shape,'海域');
+    const islandShape:GeoMultiPolygon=[[hole]];
+    const island=planName(islandShape,'島');
+    const f={...land(shape),label:'海域',selectionRole:SELECTION_ROLE.Selected};
+    const g={...land(islandShape),id:'island',label:'島'};
+    const o=opts(x,y,{camera:{centerLon:x,centerLat:y,zoom},viewport:{widthCss:960,heightCss:720,devicePixelRatio:1}});
+    const visible=buildFeaturePrimitives([f,g],{...o,placeAreaName:a=>a.id===f.id?sea:island});
+    const p=visible.find((v):v is PlacedNamePrimitive=>v.kind==='placedName' && v.uncapped===sea);
+    expect(p).toBeDefined();
+    expect(p!.at).toBeDefined();
+    expect(nameRelocationLand(sea,shape,undefined,zoom,110).shape[0]).toHaveLength(2);
+    const at=p!.at!;
+    // 各字を囲む箱が島の矩形と交差しないことを独立に確認する。
+    for(const g of p!.name.glyphs) {
+      const font=p!.fontPx/zoom, halo=Math.max(2,p!.fontPx/14)/zoom;
+      const half=(Math.abs(Math.cos(g.angle))+Math.abs(Math.sin(g.angle)))*font/2+halo;
+      const cx=at.lon+g.x*font,cy=at.lat-g.y*font;
+      expect(cx+half<=x-.704+1e-7||cx-half>=x+.704-1e-7||cy+half<=y-.326+1e-7||cy-half>=y+.326-1e-7).toBe(true);
+    }
+  });
+  it('0.8pxの空穴は無視するが、同じ穴に別の面が入ると字を掛けない', () => {
+    const x=-20+77*(40/(64*Math.sqrt(2)));
+    const hole=box(x-.02,-8,x+.02,8);
+    const shape:GeoMultiPolygon=[[box(-20,-10,20,10),hole]];
+    const name=planName(shape,'国');
+    const f={...land(shape),label:'国',selectionRole:SELECTION_ROLE.Selected};
+    const o=opts(x,0,{camera:{centerLon:x,centerLat:0,zoom:20},viewport:{widthCss:200,heightCss:160,devicePixelRatio:1}});
+    const empty=fit(f,o,name)[0]!;
+    expect(empty.at).toBeDefined();expect(empty.fontPx).toBe(110);
+    expect(nameRelocationLand(name,shape,undefined,20,110).shape[0]).toHaveLength(1);
+    expect(nameRelocationLand(name,shape,undefined,20,11).shape[0]).toHaveLength(2); // 縮んだ字には太い穴
+    const g={...land([[hole]]),id:'island',label:''};
+    const p=buildFeaturePrimitives([f,g],{...o,placeAreaName:a=>a.id===f.id?name:null})
+      .find((v):v is PlacedNamePrimitive=>v.kind==='placedName');
+    expect(p).toBeDefined();expect(p!.at).toBeDefined();
+    const n=p!.name.glyphs[0]!, font=p!.fontPx/20;
+    const cx=p!.at!.lon+n.x*font;
+    const half=(Math.abs(Math.cos(n.angle))+Math.abs(Math.sin(n.angle)))*font/2+Math.max(2,p!.fontPx/14)/20;
+    expect(cx+half<=x-.02+1e-7||cx-half>=x+.02-1e-7).toBe(true);
+  });
+});
+
+describe('B907: 同じ表示の最終座を優先し、半分の境界をまたいで往復しない', () => {
+  it('半分の左右1pxの振動では移動を繰り返さず、6割見えたときだけ戻す', () => {
+    const f=land([[box(-30,-30,30,30)]]), name=placed();
+    const session=new NameRelocationSession();
+    const frame=(lon:number, active=session) => {
+      active.beginFrame();
+      const p=fit(f,opts(lon,0,{nameRelocations:active}),name)[0]!;
+      active.endFrame();
+      return p;
+    };
+    expect(frame(4.9875).at).toBeUndefined();
+    const moved=frame(5.0125);
+    expect(moved.at).toBeDefined();
+    for(const lon of [4.9875,5.0125,4.9875,5.0125,4.46]) expect(frame(lon).at).toEqual(moved.at);
+    expect(frame(4.9875,new NameRelocationSession()).at).toBeUndefined();
+    expect(frame(4.44).at).toBeUndefined();
+    expect(frame(5.0125).at).toBeDefined();
+    session.clear();
+    expect(frame(4.9875).at).toBeUndefined();
+  });
+  it('1.01倍の連続拡大で、同じ場所の字箱が収まる間は左右に跳ねない', () => {
+    const shape:GeoMultiPolygon=[[box(-80,-40,80,40),box(49.41,13,50.61,17)]];
+    const name=placed(-50,0), session=new NameRelocationSession(), f=land(shape);
+    let first: {lon:number;lat:number}|undefined;
+    for(let i=0;i<30;i++){
+      const zoom=40*1.01**i;
+      session.beginFrame();
+      const p=fit(f,opts(50.01,15,{camera:{centerLon:50.01,centerLat:15,zoom},
+        viewport:{widthCss:960,heightCss:720,devicePixelRatio:1},nameRelocations:session}),name)[0]!;
+      session.endFrame();
+      expect(p.at).toBeDefined();
+      first??=p.at;
+      expect(p.at).toEqual(first);
+    }
+  });
+  it('半面積のメモは小さい境界の移動でも正しく計算し直す', () => {
+    const one={...placed(),glyphs:[{text:'国',x:0,y:0,angle:0,mirrored:false}]};
+    const view=(left:number)=>({minLon:left,maxLon:left+5,minLat:-2,maxLat:2});
+    expect(placedNameHalfVisible(one,40,view(-.025),40)).toBe(true);
+    expect(placedNameHalfVisible(one,40,view(.025),40)).toBe(false);
+    expect(placedNameHalfVisible(one,40,view(-.125),40,.6)).toBe(true);
+    expect(placedNameHalfVisible(one,40,view(-.09),40,.6)).toBe(false);
+  });
+  it('同じ名前・形でも世界面が違えば前の座を使わない', () => {
+    const name=placed(), shape:GeoMultiPolygon=[[box(-20,-20,20,20)]];
+    const a:WorldArea=[{outer:ordinaryRing(shape[0]![0]!),holes:[]}];
+    const b:WorldArea=[{outer:a[0]!.outer,holes:[ordinaryRing(box(-6,-5,6,5))]}];
+    const view={minLon:-5,maxLon:5,minLat:-4,maxLat:4};
+    const extent={left:-40,right:40,top:-20,bottom:20};
+    const search=(world:WorldArea)=>(v:typeof view)=>{
+      const seat=visibleNameSeat(name.at,extent,v,40,shape,world);
+      return seat===undefined?undefined:{at:seat,fontPx:40};
+    };
+    expect(panNameSeat(name,shape,a,40,view,40,search(a))).toBeDefined();
+    expect(panNameSeat(name,shape,b,40,view,40,search(b))).toBeUndefined();
+  });
+});
+
+it('計算済みの名前を同じ形の新しい参照に結び直して細穴の判定を保存する', () => {
+  const x=-20+77*(40/(64*Math.sqrt(2)));
+  const shape:GeoMultiPolygon=[[box(-20,-10,20,10),box(x-.0025,-8,x+.0025,8)]];
+  let scheduled:(()=>void)|undefined;
+  const planner=new NamePlanner({schedule:run=>{scheduled=run;return()=>{scheduled=undefined}},now:()=>0,onReady:()=>{}});
+  const frame=(area:GeoMultiPolygon)=>{
+    planner.beginFrame();
+    const value=planner.placementOf({id:'A',shape:area,name:'国'},.1);
+    planner.endFrame(false);
+    return value;
+  };
+  expect(frame(shape)).toBeNull();
+  while(scheduled!==undefined){ const run=scheduled;scheduled=undefined;run(); }
+  const old=frame(shape)!;
+  const clone=structuredClone(shape);
+  const cached=frame(clone)!;
+  expect(cached).toBe(old);
+  const f={...land(clone),label:'国'};
+  const options=opts(x,0,{camera:{centerLon:x,centerLat:0,zoom:40},viewport:{widthCss:200,heightCss:160,devicePixelRatio:1}});
+  expect(nameRelocationLand(cached,clone,undefined,40,110).shape[0]).toHaveLength(1);
+  expect(fit(f,options,cached)[0]).toBeDefined();
+  const thicker:GeoMultiPolygon=[[shape[0]![0]!,box(x-.36,-8,x+.36,8)]];
+  const stale=frame(thicker)!;
+  expect(stale).toBe(old);
+  expect(nameRelocationLand(stale,thicker,undefined,40,110).shape[0]).toHaveLength(2);
+  planner.dispose();
+});
+it('描画余白には残るが画面外の面に対して、名前の座探索を呼ばない', () => {
+  const spy=vi.spyOn(visibleArea,'visibleNameSeat');
+  try{
+    const a=land([[box(-6.8,-3,-5.2,3)]]), name=planName(a.shape,'王国');
+    const o=opts(0,0);
+    expect(fit(a,o,name)[0]).toBeDefined();
+    expect(spy).not.toHaveBeenCalled();
+    const b=land([[box(-6.8,-3,-3,3)]]);
+    fit(b,o,placed(-6,0));
+    expect(spy).toHaveBeenCalled();
+  }finally{spy.mockRestore()}
 });

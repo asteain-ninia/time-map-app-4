@@ -46,3 +46,28 @@ export function panNameSeat(
   byShape.set(shape, { ...(world === undefined ? {} : { world }), key, seat });
   return seat ?? search(view);
 }
+
+/** 現在の地図表示だけの移動履歴。別の地物、名前・形・世界面、表示を開き直した後には使わない。 */
+export interface NameRelocationMemory extends NameSeat {
+  readonly name: PlacedName | string;
+  readonly shape: GeoMultiPolygon;
+  readonly world?: WorldArea;
+  readonly zoom: number;
+  readonly drawnName?: PlacedName;
+  readonly landShape: GeoMultiPolygon;
+  readonly landWorld?: WorldArea;
+}
+export class NameRelocationSession {
+  private previous = new Map<string, NameRelocationMemory>();
+  private next = new Map<string, NameRelocationMemory>();
+
+  beginFrame(): void { this.next = new Map(); }
+  endFrame(): void { this.previous = this.next; }
+  clear(): void { this.previous.clear(); this.next.clear(); }
+
+  last(id: string, name: PlacedName | string, shape: GeoMultiPolygon, world?: WorldArea): NameRelocationMemory | undefined {
+    const memory = this.previous.get(id);
+    return memory?.name === name && memory.shape === shape && memory.world === world ? memory : undefined;
+  }
+  keep(id: string, memory: NameRelocationMemory): void { this.next.set(id, memory); }
+}
