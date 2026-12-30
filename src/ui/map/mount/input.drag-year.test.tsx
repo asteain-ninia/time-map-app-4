@@ -196,6 +196,15 @@ describe('引いている最中の年 — 地図の入力の層', () => {
     expect(host.cancelled.mock.calls[0]?.[0]).toBe(DRAG_CANCEL_CAUSE.Project);
   });
 
+  it('ドラッグ中にツールだけを替えたら（モードは編集のまま）、途中の編集を捨て、離しても確定しない', () => {
+    press();
+    store.getState().setActiveTool(TOOL_ID.EditKnife);
+    expect(store.getState().mode).toBe(EDIT_MODE.Edit);
+    expect(session.cancel).toHaveBeenCalledTimes(1);
+    release();
+    expect(session.release).not.toHaveBeenCalled();
+  });
+
   it('板が開いたら、記録せずに取り消して言う', () => {
     press();
     boardOpened.current?.();

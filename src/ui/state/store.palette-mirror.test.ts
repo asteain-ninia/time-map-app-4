@@ -1,11 +1,6 @@
-// （1-4 で写し返しはプロジェクト設定の全体になった＝readDomainProjectSettings。ここではパレットだけを
-// 持つ根を、店に入れた非パレットの値と合わせた全体として読ませ、パレットの写し返しを見る。）
-// FR-109 follow-up — the store's NARROW palette mirror (readDomainPalette) at the
-// applyCommandResult / applyUndoRedoResult seams. A palette command writes the palette
-// into the domain (root.uiSettings); the store reflects ONLY the custom palette field back
-// into the live projectSettings so the settings dialog draft + the save-time overlay
-// read the SAME palette the recolor engine used — WITHOUT clobbering any other field,
-// and SYMMETRICALLY across commit / undo / redo (教訓 5.23).
+// 命令がドメインのルート（root.uiSettings）へ書いたプロジェクト設定を、ストアが確定・取り消し・やり直しのどれでも
+// 同じように自分の projectSettings へ写し返す（教訓 5.23）。設定ダイアログの下書きと保存が、配色と同じ値を読むため
+// である。ここでは、パレットの変更の確定で見る。
 
 import { describe, expect, it } from 'vitest';
 
@@ -33,32 +28,18 @@ function makeStore(initialDomain: TestDomain) {
   return createSessionStore<TestDomain>({
     initialDomain,
     domainEquals: (a, b) => a === b,
-    readDomainProjectSettings: (d) => ({
-      ...SEEDED,
-      customPalette: [...d.palette.customPalette],
-    }),
-    // Seed projectSettings with a non-default grid so a clobber of a NON-palette field
-    // is observable, and palette P0.
-    initial: {
-      projectSettings: {
-        ...DEFAULT_PROJECT_SETTINGS,
-        gridSpacingDeg: 30,
-        customPalette: [...P0.customPalette],
-      },
-    },
+    readDomainProjectSettings: (d) => ({ ...SEEDED, ...d.palette }),
+    initial: { projectSettings: SEEDED },
   });
 }
 
 describe('applyCommandResult — mirrors a committed palette into projectSettings (FR-109)', () => {
-  it('reflects the custom palette field and touches NOTHING else', () => {
+  it('reflects the custom palette the command wrote', () => {
     const store = makeStore({ tag: 'd0', palette: P0 });
     store.getState().applyCommandResult({ tag: 'd1', palette: P1 }, EMPTY_COMMAND_RESULT, undefined);
 
     const s = store.getState();
     expect(s.projectSettings.customPalette).toEqual(['#112244', '#334466']);
-    // NON-palette fields are store-owned — never clobbered by the mirror.
-    expect(s.projectSettings.gridSpacingDeg).toBe(30);
-    expect(s.projectSettings.zoomMax).toBe(DEFAULT_PROJECT_SETTINGS.zoomMax);
     expect(s.projectDirty).toBe(true);
   });
 
