@@ -105,7 +105,7 @@ const withoutEndMarks = new WeakMap<readonly FeatureHistory[], readonly FeatureH
 
 /**
  * 地物 `id` が、どこかの年に存在するか。下位領域ごと終わる印のためだけにどの年にも存在しない地物は、存在すると答える
- * （印を外せば戻るので、空の記録として片付けない・誤りと言わない）。
+ * （印を外せば戻るので、データの誤りと言わない）。
  */
 export function existsInSomeYear(histories: readonly FeatureHistory[], id: FeatureId, calendar: Calendar): boolean {
   if (existenceIntervals(existenceIndexOf(histories, calendar), id).length > 0) return true;

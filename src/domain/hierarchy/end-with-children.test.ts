@@ -6,13 +6,14 @@ import { describe, expect, it } from 'vitest';
 import { absorbRepeatedAnchorsAfterEdit } from '../affiliation/absorb-repeated-anchors';
 import { endHereAt, setEndKeepingReturn } from '../affiliation/dissolved-direct-domain';
 import { cutSeries, insideAny, splitSeriesAt } from '../affiliation/series-intervals';
+import { materializeOwnSeries } from '../affiliation/materialize';
 import { settleVacatedAggregates } from '../affiliation/vacated-aggregates';
 import {
   applyPastEdit, changeStart, deleteAnchor, endMarked, endsWithChildren, normalizeSeries, setEnd, setEndWithChildren,
   validateSeries, type AnchorEntry, type AnchorSeries, type SeriesResult,
 } from '../anchor-series';
 import { aggregate, anchorOf, fid, history, leafTile } from '../deletion/fixtures';
-import { deleteFeatureFromHistories } from '../deletion/bundle';
+import { deleteFeatureFromHistories, existingSlicesAtStarts } from '../deletion/bundle';
 import { createLeafFeature, FEATURE_KIND, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
 import { richValidProject } from '../persistence/fixtures';
 import { parseManifest } from '../persistence/boundary';
@@ -149,6 +150,11 @@ describe('下位領域ごと終わる印の読み方（B730 の裁定）', () =>
     const index = existenceIndexOf(nation(true), calendar);
     expect(recordedAbsenceCauseAt(index, fid('P'), y(1500))).toBeNull();
     expect(directDomainReading(index, fid('D')).absent).toEqual([]);
+  });
+
+  it('全部の年からの削除が読む、始まりの年ごとの断面も同じ', () => {
+    const slices = existingSlicesAtStarts([...nation(true, { year: 1700 }), leaf('X', { year: 1600 })], calendar);
+    expect(slices.map((s) => s.features.map((f) => String(f.id)).sort().join(' '))).toEqual(['D N P', 'D N P X', 'X']);
   });
 
   it('国の記録を全部削除すると印も無くなり、州は最上位で残る', () => {
@@ -361,6 +367,20 @@ describe('歴史の錨の編集で、印は元の終わりの境にだけ残る'
     expect(setEndWithChildren(split, y(1300), true, calendar)).toBe(split);
     expect(setEndWithChildren(split, y(1250), true, calendar)).toBe(split);
     expect(setEndWithChildren(split, y(1500), true, calendar)).toBe(split);
+  });
+
+  it('持ち主でない地物の記録を自分の系列へ写すときは、印を写さない', () => {
+    const own = agg('N', { year: 1200, end: 1500, marked: true });
+    const both: FeatureHistory = { ...own, series: { entries: own.series.entries.map((e) =>
+      ({ ...e, anchor: anchorOf('both', [aggregate('N'), aggregate('G', 'N')], []) })) } };
+    const out = materializeOwnSeries([both], [fid('G')], calendar).histories;
+    expect(out.map((h) => `${h.featureId} ${text(h.series)}`)).toEqual(['N 1200-1500印', 'G 1200-1500']);
+  });
+
+  it('次の歴史の錨へ続く境に印が書いてある記録は、錨を足すときに印を外す', () => {
+    const [a, b] = N.series.entries as [AnchorEntry, AnchorEntry];
+    const touching = { entries: [{ ...a, end: endMarked(y(1700), true) }, b] };
+    expect(text(applyPastEdit(touching, y(1800), () => anchor, calendar))).toBe('1200-1700 1700- 1800-');
   });
 
   it('長い系列の早道も、並べ直した答えと同じ（印のある終わりちょうどに錨を足す・途中に足す）', () => {

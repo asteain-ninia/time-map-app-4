@@ -6,17 +6,25 @@ import { describe, expect, it } from 'vitest';
 import { setEndWithChildren } from '../domain/anchor-series';
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
 import { buildSnapshot } from '../domain/editing/edit-flow';
-import { asRingId, asVertexId } from '../domain/ids';
+import { withLeafShape } from '../domain/feature';
+import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
+import { parentNone } from '../domain/affiliation/decision';
+import { propertyInherit } from '../domain/merge/decision';
+import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/proposal';
+import { createShape, createTerritoryRing } from '../domain/ring';
+import { createVertex } from '../domain/vertex';
+import { mergeOnScreen } from '../test-support/screen-proposals';
 import { existsDuring } from '../domain/editing/share-on-borders';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
 import { createTerminalShapeCache } from '../domain/spatial/index';
 
-import { createLiveShapeEditBinding } from './consistency-binding';
+import { createLiveMergeBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { introducedOverlapsDetector } from './consistency-overlap-detector';
 import { shapesAt } from './fixtures-edit-rig';
-import { calendar, existing, F, Y, VanishApp, aggOf, hist, issues, leafOf, project, starts, verts, type EntrySpec } from './fixtures-vanish-shape';
-import { featuresAt, leafAtPoint, recordedFeaturesAt, verticesAt } from './live-lookup';
+import { calendar, existing, F, Y, VanishApp, aggOf, hist, issues, leafOf, project, reopen, starts, verts, type EntrySpec } from './fixtures-vanish-shape';
+import { existingFeaturesAt, featuresAt, leafAtPoint, recordedFeaturesAt, verticesAt } from './live-lookup';
+import { sameRecords } from './same-records';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
 type Pt = readonly [string, number, number];
@@ -51,6 +59,11 @@ function move(root: DomainRoot, id: string, year: number, moved: readonly Pt[]):
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result));
   return result.state;
 }
+const idsFrom = (prefix: string) => {
+  let n = 0;
+  const next = (): string => `${prefix}-${String((n += 1))}`;
+  return { nextFeatureId: () => asFeatureId(next()), nextVertexId: () => asVertexId(next()), nextRingId: () => asRingId(next()) };
+};
 const seriesOf = (root: DomainRoot, id: string) => root.histories.find((h) => h.featureId === F(id))!.series;
 const cornersOf = (root: DomainRoot, id: string, year: number): string[] =>
   shapesAt(root, Y(year)).get(id)![0]!.map((v) => `${v.id}@${String(v.lon)},${String(v.lat)}`);
@@ -78,8 +91,35 @@ describe('終わったままの年に隣の面を編集しても、州は動か�
     expect(seriesOf(after, 'P')).toEqual(seriesOf(root, 'P'));
     expect(cornersOf(after, 'X', 1600)).toContain('c@12,10');
     for (const year of [1500, 1600, 9000]) expect(existing(after, year)).toEqual(['X']);
+    expect(issues(after)).toEqual([]);
+    expect(reopen(after).histories).toEqual(after.histories);
     // 印が無ければ、州も最上位で残っているので一緒に動く。
     expect(starts(move(world(false), 'X', 1600, [['c', 12, 10]]), 'P')).toEqual(['1200', '1600']);
+  });
+
+  it('隣の境へ頂点を足しても、隣をほかの面と合体させても、州の記録は同じまま', () => {
+    const base = world(true, undefined, [hist('W', [face('W', 1000, [['e', 20, 0], ['g', 30, 0], ['h', 30, 10], ['f', 20, 10]])])]);
+    const x = featuresAt(base, Y(1600)).find((f) => f.id === F('X'))!;
+    if (x.kind !== 'leaf') throw new Error('面ではない');
+    const ring = x.shape.rings[0]!;
+    const body = createVertex(asVertexId('k'), { lon: 11, lat: 2 });
+    const added = createLiveShapeEditBinding({ getRoot: () => base }, UI_COMMAND_LABEL.VertexMove).startProcess(createEditProposal(x.id, Y(1600), buildSnapshot({
+      feature: withLeafShape(x, createShape([createTerritoryRing(ring.id, [...ring.vertexIds, body.id])])),
+      vertices: [body],
+      edgeInsert: { startVertexId: asVertexId('m'), endVertexId: asVertexId('b'), vertexId: body.id },
+    })));
+    if (added.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(added));
+    expect(seriesOf(added.state, 'P')).toEqual(seriesOf(base, 'P'));
+
+    const merge = mergeOnScreen(base, Y(1600), {
+      features: existingFeaturesAt(base, Y(1600)), vertices: verticesAt(base, Y(1600)), targetIds: [F('X'), F('W')],
+      parentDecision: parentNone, propertyDecision: propertyInherit(F('X')), ids: idsFrom('mg'),
+    });
+    if (merge.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(merge));
+    const merged = createLiveMergeBinding({ getRoot: () => base }).startProcess(toMergeEditProposal(merge.proposal, Y(1600)));
+    if (merged.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(merged));
+    expect(seriesOf(merged.state, 'P')).toEqual(seriesOf(base, 'P'));
+    for (const state of [added.state, merged.state]) expect(existing(state, 1600)).not.toContain('P');
   });
 
   it('終わりの年ちょうどの編集でも同じ', () => {
@@ -136,6 +176,10 @@ describe('終わったままの年は、境の検査・頂点の受け渡しで�
   });
 });
 
+it('印だけが違う記録を、変わらない編集と数えない', () => {
+  for (const asRead of [true, false]) expect(sameRecords(world(false), world(true), asRead)).toBe(false);
+});
+
 describe('終わったままの年に、州のあった所へ動かした面', () => {
   const Z: readonly Pt[] = [['z0', 30, 0], ['z1', 35, 0], ['z2', 35, 5], ['z3', 30, 5]];
   const onto: readonly Pt[] = [['z0', 2, 2], ['z1', 7, 2], ['z2', 7, 7], ['z3', 2, 7]];
@@ -153,6 +197,11 @@ describe('終わったままの年に、州のあった所へ動かした面', (
     expect(JSON.stringify(conflictYears(withZ(1700)))).toContain('1700');
     // 形も所属も同じ歴史の錨（1650 年）で州だけが戻る。
     expect(JSON.stringify(conflictYears(withZ(undefined, [face('P', 1650, P_RING, 'N')])))).toContain('1650');
+  });
+
+  it('隣の X を編集しても、終わったままの州との重なりを聞かない', () => {
+    const root = world(true, undefined, [hist('Z', [face('Z', 1600, onto)])]);
+    expect(edit(root, 'X', 1600, [['c', 12, 10]]).status).toBe(PROCESS_STATUS.Committed);
   });
 
   it('印を外すと州が最上位で現れるので、後から描いた面との重なりが見つかる', () => {

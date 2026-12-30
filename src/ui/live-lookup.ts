@@ -97,6 +97,10 @@ function createLookupMemo<T>(
 // 作成する。記録上の全地物（その年に有効な歴史の錨に含まれる地物のすべて）は、存在する地物の一覧の元になる。
 // 所属変更と合体の行き先の候補は、ここから「存在しない集約地物」も拾う（`recordedFeaturesAt`）。
 const recordedMemo = createLookupMemo((root, time) => recordedSliceAt(firstOwnerHistories(root.histories), time, calendar));
+const standingRecordsMemo = createLookupMemo((root, time): readonly Feature[] => {
+  const { features, isEndedWithParent } = recordedMemo.lookup(root, time);
+  return isEndedWithParent === null ? features : features.filter((f) => !isEndedWithParent(f.id));
+});
 const existingMemo = createLookupMemo((root, time) => existingSlice(recordedMemo.lookup(root, time)));
 const sliceMemo = createLookupMemo((root, time) => asSingleAreas(existingMemo.lookup(root, time)));
 
@@ -374,14 +378,14 @@ export function verticesOfAt(root: DomainProject, time: TimePoint, features: rea
  * `featuresWithDestination`）。画面に表示する一覧は `featuresAt`。`featuresAt` と同じキャッシュに乗る。
  */
 export function recordedFeaturesAt(root: DomainProject, time: TimePoint): readonly Feature[] {
-  const { features, isEndedWithParent } = recordedMemo.lookup(root, time);
-  return isEndedWithParent === null ? features : features.filter((f) => !isEndedWithParent(f.id));
+  return standingRecordsMemo.lookup(root, time);
 }
 
 /** テスト用: (root, time) の覚えを捨てる。 */
 export function clearLiveLookupCache(): void {
   recordedMemo.clear();
   existingMemo.clear();
+  standingRecordsMemo.clear();
   sliceMemo.clear();
   verticesMemo.clear();
   vertexReader.clear();

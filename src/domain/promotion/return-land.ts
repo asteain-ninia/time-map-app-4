@@ -92,7 +92,6 @@ import { withAncestors } from '../affiliation/vacated-aggregates';
 import {
   aggregateRecordIntervals,
   directDomainReading,
-  endedWithParentIntervals,
   dissolvedIntervalsOf,
   existenceIndexOf,
   existenceIntervals,
@@ -544,11 +543,9 @@ function planSpan(
     const interval = loss.intervals.find((iv) => isWithin(t, iv.start, iv.end, calendar));
     if (interval === undefined) continue;
     const known = freed.length;
-    // 末端地物の記録は、直轄領の記録で存在しない年と、上位領域と一緒に終わったままの年のほかは、記録があれば居る
-    // （`hierarchy/existence.ts` の決まり 1・3・6）。
+    // 末端地物の記録は、直轄領の記録で存在しない年のほかは、記録があれば居る（`hierarchy/existence.ts` の決まり 1・3）。
     landUnder(loss.childId, t, before, existedBefore, seen, freed, (id) =>
-      recordAt(after, id, t, calendar) !== undefined &&
-      !insideAny(t, [...directDomainReading(existence, id).absent, ...endedWithParentIntervals(existence, id)], calendar));
+      recordAt(after, id, t, calendar) !== undefined && !insideAny(t, directDomainReading(existence, id).absent, calendar));
     if (!loss.neverUnder) {
       onlyNeverUnder = false;
       continue;

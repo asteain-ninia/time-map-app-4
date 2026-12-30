@@ -10,7 +10,6 @@ import {
   existenceDiff,
   existenceIndexOf,
   existenceIntervals,
-  existsInSomeYear,
   keepsRecordedPresence,
   type ExistenceIndex,
 } from '../hierarchy/existence';
@@ -135,7 +134,7 @@ export function dropVacatedDirectDomains(
         intersectIntervals([interval], existenceIntervals(final, directDomainOf), calendar).length > 0));
   const gone = new Set(
     existenceDiff(existenceIndexOf(before, calendar), final, owners)
-      .filter((change) => change.whole && !existsInSomeYear(after, change.featureId, calendar) && !settledElsewhere(change.featureId))
+      .filter((change) => change.whole && !settledElsewhere(change.featureId))
       .map((change) => change.featureId),
   );
   return gone.size === 0 ? after : after.filter((h) => !gone.has(h.featureId));
@@ -204,7 +203,7 @@ export function dropVacatedAggregates(
   const final = existenceIndexOf(after, calendar);
   const removed = new Set(
     existenceDiff(was, final, hollow)
-      .filter((change) => change.whole && !existsInSomeYear(after, change.featureId, calendar))
+      .filter((change) => change.whole)
       .filter(
         ({ featureId }) =>
           options.releaseDirectDomains === true ||

@@ -95,7 +95,6 @@ import {
   subtractIntervals,
   type TimeInterval,
 } from './series-intervals';
-import { keepEndedRecords } from './ended-records';
 import { dropVacatedDirectDomains, keepReleasedDirectDomains, settleVacatedAggregates, withAncestors } from './vacated-aggregates';
 import { directDomainParentsIn, syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 import { carveLandFromParents, returnLandToParents } from '../promotion/return-land';
@@ -1050,7 +1049,7 @@ export function editFeatureInterval(
   // 状態を、新しい戻る年まで引き継ぐ（B647）。
   const continued = continueDissolvedEdits(histories, leafParents.histories, featureId, calendar);
   const finalHistories = dropVacatedDirectDomains(
-    histories, absorbRepeatedAnchorsAfterEdit(histories, keepEndedRecords(histories, continued, calendar), calendar), calendar,
+    histories, absorbRepeatedAnchorsAfterEdit(histories, continued, calendar), calendar,
   );
   // **末端地物にした区間は、処理後の記録で末端地物のままの分だけを言う**（B428）。広げた期間に下位領域が
   // 1 つも存在しなくても、空の記録（下位領域の居ない集約地物の記録）が上位領域を指していると、作り替え
