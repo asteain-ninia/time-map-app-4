@@ -10,8 +10,8 @@
 //
 // 1. 写す年に存在する地物と頂点の表を作る。
 // 2. 下位領域の和を取る（`resolveFeatureArea`）。経度の周をそろえ、集合演算が消した角を辺へ戻し、
-//    経度 180 度以上の辺を分ける。世界を一周する輪があれば `world-ring/feature-world-area.ts` を
-//    使う。
+//    経度 180 度以上の辺を分ける。世界を一周する輪があるか、和が世界を一周すれば、
+//    `world-ring/feature-world-area.ts` で一周の輪にする。
 // 3. 頂点と輪を作り（`buildLandShape`）、読み直した面積を確かめる（`shapeKeepsLand`）。
 //    時期の違う下位領域の頂点は使い回さない。
 // 4. 名前・種別ラベル・色・上位領域・作業メモ・参照名を全部写した末端地物を組み立てる。
@@ -47,7 +47,7 @@ import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
 import { collectLeafShapeVertices } from '../promotion/direct-domain';
 import { deterministicMint } from '../promotion/materialize-over-time';
-import { netLonLatArea } from '../promotion/subtract-across-seam';
+import { areasMatchWithinRounding, netLonLatArea } from '../promotion/subtract-across-seam';
 import type { BuiltDirectDomainShape } from '../promotion/direct-domain';
 import { buildLandShape, shapeKeepsLand, type Land } from '../promotion/land';
 import type { Shape } from '../ring';
@@ -55,8 +55,9 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, type VertexStore } from '../vertex';
-import { resolveFeatureWorldArea } from '../world-ring/feature-world-area';
-import { isCalculable } from '../world-ring/world-land';
+import { circlingSum, resolveFeatureWorldArea } from '../world-ring/feature-world-area';
+import { isCalculable, worldPerimeter } from '../world-ring/world-land';
+import { worldAreaDeg2 } from '../world-ring/world-ring';
 
 import { canonicalFeature } from './absorb-repeated-anchors';
 import { endsBefore, insideAny, intersectIntervals, splitSeriesAt, type TimeInterval } from './series-intervals';
@@ -144,8 +145,14 @@ function outlineOf(forest: Forest, store: VertexStore, id: FeatureId): Land | un
   const aligned = alignMultiPolygon(area.area);
   const keepPoints = collectLeafShapeVertices(forest.byId, forest.childrenOf, store, [id]).map((v) => v.coordinate);
   const shape = subdivideLongEdges(restoreDroppedPoints(aligned, keepPoints));
+  const planarDeg2 = netLonLatArea(aligned);
+  // 世界を一周する和は、下位領域の境で切れている。そのまま記録すると、切り口が輪郭線になる。
+  const world = circlingSum(forest, store, id, shape);
+  if (world !== undefined && areasMatchWithinRounding(worldAreaDeg2(world), planarDeg2, worldPerimeter(world))) {
+    return { kind: 'world', shape: world };
+  }
   if (countLongEdgesInMultiPolygon(shape) > 0) return undefined;
-  return { kind: 'planar', shape, area: netLonLatArea(aligned) };
+  return { kind: 'planar', shape, area: planarDeg2 };
 }
 
 /** 年 `shapeAt` の、集約地物 `aggId` の下位領域の和を写した形。作れなければ undefined。 */

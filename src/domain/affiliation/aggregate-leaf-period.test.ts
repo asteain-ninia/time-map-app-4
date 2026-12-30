@@ -46,6 +46,9 @@ import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod } from './a
 import { editFeatureInterval, emptyAggregateIntervals } from './interval-edit';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
 import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { resolveDrawnArea } from '../world-ring/feature-world-area';
+import { worldPerimeter } from '../world-ring/world-land';
+import { worldAreaDeg2 } from '../world-ring/world-ring';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -524,6 +527,70 @@ describe('B74-1 の 6: 飛び地・穴・経度 180 度・入れ子の集約地�
     expect(ringCounts(featureAt(after, 'F', -50))).toEqual({ territory: 1, hole: 1 });
     expect(outlineAt(after, 'F', -50)).toEqual(outlineAt(base, 'F', 0));
     expect(outlineAt(after, 'F', -50).area).toBe(1100);
+  });
+
+  describe('下位領域が経度 20 度から並んで世界を一周するとき、下位領域の境で切らず、集約地物と同じ輪郭にする', () => {
+    const north: readonly Pt[] = [[20, 90], [140, 90], [260, 90], [380, 90]];
+    const south: readonly Pt[] = [[20, -90], [140, -90], [260, -90], [380, -90]];
+    const lake = square(70, -5, 90, 5);
+    // 北と南の海岸線。`touching` は、経度 140 度で 1 点に集まる。
+    const coast = (lat: number): readonly Pt[] => [[20, lat], [140, lat], [260, lat], [380, lat]];
+    const touching = (lat: number): readonly Pt[] => coast(lat).map(([lon, l]) => [lon, lon === 140 ? 0 : l]);
+
+    /** 隣り合う 2 つの経度の間を 1 つずつ占める、3 つの下位領域。 */
+    function around(southCoast: readonly Pt[], northCoast: readonly Pt[], holes: readonly (readonly Pt[])[]) {
+      const vtx = vertexPool('p');
+      return [0, 1, 2].map((i) => {
+        const corners = [southCoast[i]!, southCoast[i + 1]!, northCoast[i + 1]!, northCoast[i]!];
+        const outer = corners.filter((p, k) => corners.findIndex((o) => o[0] === p[0] && o[1] === p[1]) === k);
+        const folded = outer.map(([lon, lat]): Pt => [lon >= 180 ? lon - 360 : lon, lat]);
+        return leaf(`c${String(i)}`, [{ outer: folded, ...(i === 0 ? { holes } : {}) }], vtx, 'F');
+      });
+    }
+    const drawnAt = (histories: readonly FeatureHistory[], year: number) => {
+      const { features, store } = effectiveStateAt({ histories }, Y(year), calendar);
+      return resolveDrawnArea(buildForest(features), store, asFeatureId('F'));
+    };
+    const ringsAt = (histories: readonly FeatureHistory[], year: number) => {
+      const f = featureAt(histories, 'F', year);
+      if (f?.kind !== FEATURE_KIND.Leaf) throw new Error('not a leaf');
+      return f.shape.rings.map((r) => [r.kind, r.circlingSide]);
+    };
+    const land = RING_KIND.Territory;
+    const sea = RING_KIND.Hole;
+
+    it.each([
+      ['海岸線が 2 本の帯', around(coast(-30), coast(30), []), [[land, 'north'], [sea, 'north']]],
+      ['南極まで', around(south, coast(-60), []), [[land, 'south']]],
+      ['北極から南極まで', around(south, north, []), [[land, 'north']]],
+      ['北極から南極まで、湖が 1 つ', around(south, north, [lake]), [[land, 'north'], [sea, undefined]]],
+      ['北と南の海岸線が 1 点で触れる帯', around(touching(-30), touching(30), []), [[land, 'north'], [sea, 'north']]],
+    ])('%s', (_, children, rings) => {
+      const { base, after } = movedFederation(children);
+      expect(ringsAt(after, -50)).toEqual(rings);
+      const drawn = drawnAt(after, -50);
+      expect(drawn.kind).toBe('world');
+      if (drawn.kind !== 'world') return;
+      const aggregate = drawnAt(base, 0);
+      if (aggregate.kind !== 'world') throw new Error('not a world area');
+      expect(worldPerimeter(drawn.area)).toBeCloseTo(worldPerimeter(aggregate.area), 9);
+      expect(worldAreaDeg2(drawn.area)).toBeCloseTo(worldAreaDeg2(aggregate.area), 9);
+    });
+
+    it('終わりを延ばした期間も同じ輪郭になり、終了年を消すと集約地物に戻る', () => {
+      const base = [
+        own('F', [[0, [aggregateOf('F')], [], 500]]),
+        ...around(south, north, [lake]).map((c) => own(String(c.feature.id), [[0, [c.feature], c.vertices, 500]])),
+      ];
+      const extended = moveEnd(base, 'F', 0, 700);
+      if (!extended.ok) throw new Error(JSON.stringify(extended.reason));
+      expect(ringsAt(extended.histories, 600)).toEqual([[land, 'north'], [sea, undefined]]);
+      expect(issues(extended.histories)).toEqual([]);
+      const cleared = moveEnd(extended.histories, 'F', 600, null);
+      if (!cleared.ok) throw new Error(JSON.stringify(cleared.reason));
+      const entries = cleared.histories.find((h) => h.featureId === asFeatureId('F'))!.series.entries;
+      expect(entries.map((e) => e.anchor.snapshot.features[0]?.kind)).toEqual([FEATURE_KIND.Aggregate]);
+    });
   });
 
   it('入れ子: 上位領域 G の下の集約地物 M を前へ延ばすと、M は G の下の末端地物になり、G の下位領域に数えられる', () => {
