@@ -471,6 +471,23 @@ describe('輪の始まりの点と、同じ中身の歴史の錨', () => {
     });
   });
 
+  it('頂点だけを動かした歴史の錨でも、保存して開き直したときと同じ頂点を隣に入れる', () => {
+    const corner = (p: Pt): readonly Pt[] => [['a0', 0, 0], p, ['q', 8, 8], ['a4', 0, 10]];
+    const later = rec('A', 1100, corner(['r', 8, 2]));
+    const before = project([
+      // 1200 年の錨は、1100 年の面情報の体をそのまま使い、頂点 r の位置だけが違う。
+      hist('A', [rec('A', 900, corner(['p', 6, 2])), later, { ...rec('A', 1200, corner(['r', 12, 2])), features: later.features }, rec('A', 1300, corner(['p', 12, 2]))]),
+      hist('B', [rec('B', 800, [['b0', 12, -6], ['b1', 22, -6], ['b2', 22, 16], ['b3', 12, 16]])]),
+    ]);
+    const [, second, third] = seriesOf(before, 'A');
+    expect(third!.anchor.snapshot.features[0]).toBe(second!.anchor.snapshot.features[0]);
+    for (const root of [before, reopen(before)]) {
+      const after = move(root, corner(['p', 12, 2]));
+      expect([1000, 1100, 1200, 1300].map((year) => idAt(after, 'B', year, [12, 2]))).toEqual(['p', undefined, 'r', 'p']);
+      sound(after);
+    }
+  });
+
   // B は北緯 40 度の 1 点で北側を一周し、C は前から B の境に角が 2 つ乗っている。
   const cap = oneYear(face('B', { at: [[0, 40]], side: N }));
   const standing = (lon: number): FeatureHistory => oneYear(face('C', box(lon, 20, lon + 20, 40)));
