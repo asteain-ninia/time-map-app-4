@@ -25,7 +25,7 @@ import {
   shapeKeepsWorldLandSteps,
   subtractWorldLandSteps,
   withoutPassingPoints,
-  worldAreaOfPlanar,
+  withoutPlacedPoints,
   worldCommonDeg2,
   worldLandDeg2,
   worldLandWithinRoundingOf,
@@ -72,10 +72,15 @@ export const isEmptyLand = (land: Land): boolean =>
   land.kind === 'planar' ? isMultiPolygonEmpty(land.shape) : land.shape.length === 0;
 
 const worldOf = (land: Land): WorldArea =>
-  land.kind === 'world' ? land.shape : worldAreaOfPlanar(land.shape);
-/** 同じ土地かを比べるための面。両極を結ぶ辺に点を置くので、記録する形の計算には使わない。 */
-const comparedOf = (land: Land): WorldArea =>
   land.kind === 'world' ? land.shape : joinableAreaOfPlanar(land.shape);
+
+/** `lands` の計算の結果から、{@link worldOf} が置いた点を除いた土地。 */
+function landWithoutPlacedPoints(area: WorldArea, lands: readonly Land[]): LandResult {
+  const planar = lands.flatMap((land) => (land.kind === 'planar' ? [land.shape] : []));
+  const own = lands.flatMap((land) => (land.kind === 'world' ? land.shape : [])).flatMap(({ outer, holes }) => [outer, ...holes].flatMap(({ points }) => points));
+  const shape = withoutPlacedPoints(area, planar, own);
+  return shape === undefined ? REJECTED : { kind: 'ok', land: { kind: 'world', shape } };
+}
 
 /** 記録の形の土地。頂点が引けないか、一周の輪が読めなければ undefined。 */
 export function landOfShape(shape: Shape, store: VertexStore): Land | undefined {
@@ -148,7 +153,7 @@ export function* subtractLandSteps(
     return { kind: 'ok', land: { kind: 'planar', shape: cut.shape, area: cut.area } };
   }
   const cut = yield* subtractWorldLandSteps(worldOf(subject), worldOf(clip));
-  return cut.kind === 'ok' ? { kind: 'ok', land: { kind: 'world', shape: cut.area } } : cut;
+  return cut.kind === 'ok' ? landWithoutPlacedPoints(cut.area, [subject, clip]) : cut;
 }
 
 /**
@@ -175,13 +180,13 @@ export function mergeLand(
   const expected = worldAreaDeg2(own) + worldAreaDeg2(added.area) - overlap;
   const margin = worldPerimeter(own) + worldPerimeter(added.area);
   return areasMatchWithinRounding(worldAreaDeg2(merged.area), expected, margin)
-    ? { kind: 'ok', land: { kind: 'world', shape: withoutPassingPoints(merged.area, keepPoints) } }
+    ? landWithoutPlacedPoints(withoutPassingPoints(merged.area, keepPoints), [base, addition, ...(within === undefined ? [] : [within])])
     : REJECTED;
 }
 
 /** 2 つの土地が、座標の丸めの違いを除いて同じか。 */
 export const sameLand = (a: Land, b: Land): boolean =>
-  a.kind === 'planar' && b.kind === 'planar' ? sameLandAcrossSeam(a.shape, b.shape) : sameWorldLand(comparedOf(a), comparedOf(b));
+  a.kind === 'planar' && b.kind === 'planar' ? sameLandAcrossSeam(a.shape, b.shape) : sameWorldLand(worldOf(a), worldOf(b));
 
 /** 計算した土地から、記録の形を組み立てる。 */
 export const buildLandShape = (
@@ -209,7 +214,7 @@ export const shapeKeepsLand = (built: BuiltDirectDomainShape, land: Land): boole
 export function* shapeKeepsLandSteps(built: BuiltDirectDomainShape, land: Land): Generator<void, boolean, void> {
   return land.kind === 'planar' && !shapeCirclesWorld(built.shape)
     ? shapeKeepsArea(built.shape, built.vertices, land.area ?? netLonLatArea(land.shape))
-    : yield* shapeKeepsWorldLandSteps(built.shape, built.vertices, comparedOf(land));
+    : yield* shapeKeepsWorldLandSteps(built.shape, built.vertices, worldOf(land));
 }
 
 /** 地物と、その下の全部の地物のどれかが、世界を一周する輪を持つか。 */

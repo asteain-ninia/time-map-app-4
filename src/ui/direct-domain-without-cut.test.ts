@@ -16,7 +16,7 @@ import { createLiveIntervalBinding } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { calendar, F, hist, issues, leafOf, preSave, project, reopen, verts, Y } from './fixtures-vanish-shape';
 import { applyToEnd } from '../test-support/apply-to-end';
-import { box, landAt, type LonLat } from './fixtures-world-circling';
+import { box, face, landAt, N, type LonLat } from './fixtures-world-circling';
 import { featuresAt, verticesAt } from './live-lookup';
 import { anchorIdOf } from './fixtures-records';
 import { buildChangeStartIntent } from './property/index';
@@ -92,8 +92,9 @@ describe.each([['経度 20 度', 20], ['経度 180 度の線', -180]])('%sから
     expectWholeWorld(after, root);
   });
 
-  it('北極から南極まで届く州の開始年を遅らせると、返った土地と直轄領の間にも線は残らない', () => {
-    const wedge = withState(root, 'S', [[west + 80, -90], [west + 120, -90], [west + 120, 0], [west + 120, 90], [west + 80, 90], [west + 80, 0]]);
+  it.each([80, 250])('描き始めから %i 度の、北極から南極まで届く州の開始年を遅らせると、土地は全部直轄領に戻り、間に線は残らない', (from) => {
+    const [w, e] = [west + from, west + from + 40];
+    const wedge = withState(root, 'S', [[w, -90], [e, -90], [e, 0], [e, 90], [w, 90], [w, 0]]);
     const both = withState(wedge, 'T', small);
     const started = createLiveIntervalBinding(access(both)).start(buildChangeStartIntent(F('S'), anchorIdOf(both, 'S', 1000), Y(1100)));
     if (!started.ok) throw new Error(JSON.stringify(started.reason));
@@ -139,4 +140,16 @@ describe.each([['東側から', -10, 0], ['西側から', 0, 10]])('四角を、
     expect(ringsOf(after)).toEqual([['territory', 'north', 0], ['hole', undefined, 4]]);
     expectWholeWorld(after, root);
   });
+});
+
+it('切り口の無い世界の全部の国でも、北極から南極まで届く州の開始年を遅らせると、土地は全部直轄領に戻る', () => {
+  const nation = face('A', { at: [], side: N });
+  const root = project([hist('A', [{ year: 900, features: [nation.feature], vertices: nation.vertices }])]);
+  const wedge = withState(root, 'S', [[60, -90], [100, -90], [100, 0], [100, 90], [60, 90], [60, 0]]);
+  const both = withState(wedge, 'T', box(-150, -4, -130, 3).at);
+  const started = createLiveIntervalBinding(access(both)).start(buildChangeStartIntent(F('S'), anchorIdOf(both, 'S', 1000), Y(1100)));
+  if (!started.ok) throw new Error(JSON.stringify(started.reason));
+  const after = committed(started.result);
+  expect(ringsOf(after)).toEqual([['territory', 'north', 0], ['hole', undefined, 4]]);
+  expectWholeWorld(after, root);
 });

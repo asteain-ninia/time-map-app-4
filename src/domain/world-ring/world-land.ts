@@ -87,13 +87,22 @@ export function joinableAreaOfPlanar(shape: GeoMultiPolygon): WorldArea {
   }));
 }
 
-/** {@link joinableAreaOfPlanar} が置いた点を除く。除くと経線が決まらない辺が残るなら undefined。 */
-function withoutPlacedPoints(area: WorldArea, joinable: WorldArea, shape: GeoMultiPolygon): WorldArea | undefined {
-  const placed = new Set(joinable.flatMap(({ outer }) => outer.points.map(vertexCoordKey)));
-  for (const p of shape.flat(2)) placed.delete(vertexCoordKey(p));
+/**
+ * {@link joinableAreaOfPlanar} が `shapes` に置いた点を、計算の結果 `area` から除く。元の面
+ * （`shapes` と `others`）が持つ点は残す。除くと経線が決まらない辺が残るなら undefined。
+ */
+export function withoutPlacedPoints(
+  area: WorldArea, shapes: readonly GeoMultiPolygon[], others: readonly WorldCoordinate[] = [],
+): WorldArea | undefined {
+  const edged = shapes.filter((shape) => joinableAreaOfPlanar(shape) !== worldAreaOfPlanar(shape));
+  if (edged.length === 0) return area;
+  const placed = new Set(edged.flatMap((shape) => ringsOf(joinableAreaOfPlanar(shape)).flatMap(({ points }) => points.map(vertexCoordKey))));
+  for (const p of [...shapes.flat(3), ...others]) placed.delete(vertexCoordKey(p));
   const thinned = <R extends WorldRing>(ring: R): R => ({ ...ring, points: ring.points.filter((p) => !placed.has(vertexCoordKey(p))) });
   const out = area.map(({ outer, holes }) => ({ outer: thinned(outer), holes: holes.map(thinned) }));
-  return ringsOf(out).some(({ points }) => hasEdgeBetweenPoles(points)) ? undefined : out;
+  if (ringsOf(out).some(({ points }) => hasEdgeBetweenPoles(points))) return undefined;
+  carryUnited(area, out);
+  return out;
 }
 
 const isCirclingArea = (area: WorldArea): boolean => area.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling);
@@ -103,7 +112,7 @@ function* endsJoinedSteps(shape: GeoMultiPolygon): Generator<void, WorldArea | u
   const original = joinableAreaOfPlanar(shape);
   const joined = yield* normalizedWorldAreaSteps(original);
   if (!joined.ok || !sameWorldLand(original, joined.area)) return undefined;
-  return original === worldAreaOfPlanar(shape) ? joined.area : withoutPlacedPoints(joined.area, original, shape);
+  return withoutPlacedPoints(joined.area, [shape]);
 }
 
 /** 普通の輪の両端をつなぎ、一周の輪郭になり、元の土地と過不足なく一致する場合だけ返す。 */
