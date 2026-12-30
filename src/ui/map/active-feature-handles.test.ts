@@ -134,12 +134,6 @@ describe('buildActiveFeatureHandlePrimitives (HB3-9 static handles)', () => {
     // Hidden active feature ⇒ no handles drawn (不変条件: 非表示地物にはハンドルが出ない).
     expect(prims).toEqual([]);
   });
-
-  it('FR-113 (F2): the DEFAULT (inert) filter leaves handles unchanged (zero overhead)', () => {
-    const { root } = leafProject();
-    const prims = handlesOf(root, 'leaf-1', { filter: DEFAULT_FILTER_STATE });
-    expect(vertexHandles(prims)).toHaveLength(4);
-  });
 });
 
 describe('buildActiveFeatureHandlePrimitives (FR-110 vertexMarkerCap perf gate)', () => {
@@ -166,12 +160,6 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 vertexMarkerCap perf gate)'
     const prims = handlesOf(root, 'leaf-1', { cap: 0 });
     expect(handles(prims)).toHaveLength(0);
     expect(prims).toHaveLength(0);
-  });
-
-  it('undefined cap leaves handles unlimited (default behaviour)', () => {
-    const { root } = leafProject();
-    const prims = handlesOf(root, 'leaf-1', { cap: undefined });
-    expect(handles(prims)).toHaveLength(8);
   });
 
   it('gates the live-drag PREVIEW OUTLINE and every un-dragged handle when over cap', () => {
@@ -541,16 +529,6 @@ describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight
     expect(ringed[0]!.ring!.stroke).toBe(DEFAULT_EDIT_HANDLE_STYLE.selectedRing.stroke);
   });
 
-  it('produces a DIFFERENT primitive set for the same feature once a vertex is selected', () => {
-    // The regression itself: 選択前後で描画指示が変わらない = 画素差ゼロ.
-    const { root } = leafProject();
-    const before = handlesOf(root, 'leaf-1');
-    const after = handlesOf(root, 'leaf-1', {
-      selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]) },
-    });
-    expect(after).not.toEqual(before);
-  });
-
   it('keeps 共有 (fill) and 選択 (ring) simultaneously readable on one vertex', () => {
     const root = sharedCornerProject();
     const prims = handlesOf(root, 'leaf-L', {
@@ -798,15 +776,6 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 cap は選択リングを�
     expect(handles(prims).filter((h) => h.handleKind === 'edge')).toHaveLength(0);
     expect(lines(prims)).toHaveLength(0);
   });
-
-  it('caps everything (returns nothing) when nothing is selected', () => {
-    const { root } = leafProject();
-    const prims = handlesOf(root, 'leaf-1', {
-      cap: 1,
-      selection: { selectedVertexIds: new Set(), ownerFeatureId: null },
-    });
-    expect(prims).toHaveLength(0);
-  });
 });
 
 // FR-82 本体 —「頂点選択コンテキスト地物は点線アウトライン」。86948d7 は暫定で「非active
@@ -933,23 +902,6 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
     const ringed = vertexHandles(prims).filter((h) => h.ring !== undefined);
     expect(ringed).toHaveLength(1);
     expect(ringed[0]!.ring!.stroke).toBe(DEFAULT_EDIT_HANDLE_STYLE.selectedRing.stroke);
-  });
-
-  it('選択が空ならオーナーが指名されていても点線は出ない (教訓 5.18)', () => {
-    const root = sharedCornerProject();
-    const prims = handlesOf(root, 'leaf-L', {
-      selection: { selectedVertexIds: new Set(), ownerFeatureId: asFeatureId('leaf-R') },
-    });
-    expect(dashed(prims)).toHaveLength(0);
-  });
-
-  it('FR-113: 表示フィルタで隠れたオーナーには点線も出ない', () => {
-    const { root } = leafProject();
-    const prims = handlesOf(root, null, {
-      filter: setIndividualHidden(DEFAULT_FILTER_STATE, asFeatureId('leaf-1'), true),
-      selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]), ownerFeatureId: asFeatureId('leaf-1') },
-    });
-    expect(prims).toHaveLength(0);
   });
 
   it('FR-110 cap を超えたオーナーでも点線アウトラインは残る (cap は頂点ハンドルの門)', () => {

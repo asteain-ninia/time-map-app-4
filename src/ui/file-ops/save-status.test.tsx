@@ -191,6 +191,7 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
 
     expect(screen.queryByTestId('overwrite-dialog')).not.toBeInTheDocument();
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
+    expect(api.save).not.toHaveBeenCalled();
   });
 
   it('確認していない保存先へは、自動保存が 1 バイトも書かない（A4-a）', async () => {

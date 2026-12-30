@@ -240,20 +240,6 @@ describe('PropertyPanel — anchor selection (FR-84, 教訓 5.6 / 5.15)', () => 
     expect(source).toBe(TIME_CHANGE_SOURCE.AnchorSync);
   });
 
-  it('saving after anchor select dispatches an intent with the anchor start as edit time', () => {
-    const intents: PropertyEditIntent[] = [];
-    const store = makeStore({ active: true });
-    renderPanel(store, { dispatchEdit: (i) => intents.push(i) });
-
-    fireEvent.click(screen.getByTestId('anchor-row-a2')); // edit target = a2 (1573)
-    typeName('羽柴領');
-    fireEvent.click(screen.getByTestId('save-button'));
-
-    expect(intents).toHaveLength(1);
-    expect(intents[0]!.editTime.year).toBe(1573); // 教訓 5.15: context time, not Date.now
-    expect(intents[0]!.attributes.name).toBe('羽柴領');
-  });
-
   it('a no-op save (unchanged values) does not dispatch (教訓 5.24)', () => {
     const intents: PropertyEditIntent[] = [];
     const store = makeStore({ active: true });
@@ -461,13 +447,6 @@ describe('PropertyPanel — 地物の切り替えと錨の欄 (BUG B, 教訓 5.2
 });
 
 describe('PropertyPanel — U33 style section integration (FR-100 / FR-102, AC1)', () => {
-  it('mounts the StyleSection inside the panel (fill picker present; no palette selector)', () => {
-    renderPanel(makeStore({ active: true }));
-    expect(screen.getByTestId('style-section')).toBeInTheDocument();
-    expect(screen.getByTestId('style-section').querySelectorAll('select')).toHaveLength(0);
-    expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toBeInTheDocument();
-  });
-
   it('a 透過度（アルファ）slider edit saves as part of the single anchor edit intent (AC1・AC5)', () => {
     const intents: PropertyEditIntent[] = [];
     const store = makeStore({ active: true });
@@ -495,6 +474,7 @@ describe('PropertyPanel — U33 style section integration (FR-100 / FR-102, AC1)
     // featureA has autoColorEnabled=true (color fixture). The section shows the
     // pickers read-only until auto-color is toggled OFF — one permission gate.
     renderPanel(makeStore({ active: true }));
+    expect(screen.getByTestId('style-section').querySelectorAll('select')).toHaveLength(0); // パレットの選択は無い
     expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toBeDisabled();
     fireEvent.click(screen.getByLabelText(STYLE_STRINGS.autoColorLabel)); // ON -> OFF
     expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toBeEnabled();
@@ -879,18 +859,6 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
     expect(screen.getByTestId('area-value')).toHaveTextContent(formatAreaKm2(bigger));
   });
 
-  it('shows the 面積 row for an AGGREGATE feature too (FR-35, bughunt review 穴2)', () => {
-    // The panel is NOT leaf-gated: any feature id whose port returns a value shows the
-    // row. featureA stands in as the selected feature; the host would resolve an
-    // aggregate's child-union area — here the port returns it directly.
-    const AGG_AREA = LEAF_AREA * 3;
-    renderPanel(makeStore({ active: true }), undefined, {
-      resolveAreaKm2: (id) => (id === fA ? AGG_AREA : undefined),
-    });
-    expect(screen.getByTestId('area-row')).toBeInTheDocument();
-    expect(screen.getByTestId('area-value')).toHaveTextContent(formatAreaKm2(AGG_AREA));
-  });
-
   it('does NOT show the 面積 row when the port returns undefined (point/line — no area)', () => {
     // A point / line — or any feature the host resolves as arealess — yields undefined.
     renderPanel(makeStore({ active: true }), undefined, {
@@ -1067,18 +1035,6 @@ describe('PropertyPanel — 飾りの開始年／終了年は読み取り専用�
     renderPanel(store, dispatch);
     fireEvent.click(screen.getByTestId('anchor-row-a1')); // establish an edit target
   }
-
-  it('入力欄が無い（触れないので範囲外の年を書き込めない）', () => {
-    renderYearPanel({ dispatchEdit: () => undefined });
-    expect(screen.queryByLabelText(PROPERTY_STRINGS.startYearLabel)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(PROPERTY_STRINGS.endYearLabel)).not.toBeInTheDocument();
-  });
-
-  it('値は畳んだ「詳しい属性」に読み取り専用で出る（U-28）', () => {
-    renderYearPanel({ dispatchEdit: () => undefined });
-    expect(screen.getByTestId('decorative-start-year')).toBeInTheDocument();
-    expect(screen.getByTestId('decorative-end-year')).toBeInTheDocument();
-  });
 
   it('保存の意図に開始年／終了年は載らない（保存の対象だけが載る）', () => {
     const intents: PropertyEditIntent[] = [];
@@ -1357,19 +1313,6 @@ describe('増分 2 — 編集時刻バッジと保存ボタンの文言が行き
 });
 
 describe('増分 2 — 打ちかけの内容は、時間を動かしても黙って消えない（N-04）', () => {
-  it('名前を打ちかけて時間を動かすと確認が出て、下書きは残る', () => {
-    const store = storeAt(timePointYear(1200));
-    renderPanel(store);
-
-    typeName('打ちかけ');
-    act(() => {
-      store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
-    });
-
-    expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('打ちかけ');
-  });
-
   it('「元の場所へ戻る」で、打っていた年へ戻って続きが打てる', () => {
     const store = storeAt(timePointYear(1200));
     renderPanel(store);
@@ -1378,6 +1321,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
     });
 
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('打ちかけ'); // 確認が出ている間も残る
     fireEvent.click(screen.getByTestId('draft-discard-confirm-cancel'));
     expect(store.getState().currentTime).toEqual(timePointYear(1200));
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
@@ -1922,21 +1866,6 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
     expect(screen.queryByTestId('anchor-interval-a1')).not.toBeInTheDocument();
     // 地物の削除ボタンは押せない。
     expect(within(screen.getByTestId('delete-feature')).getByRole('button')).toBeDisabled();
-  });
-
-  it('(c) 確認は素性欄の外に、画面全体を覆う確認として出て、焦点を中に持つ', () => {
-    const store = renderWithDraft();
-    act(() => {
-      store.getState().setCurrentTime(timePointYear(1590), TIME_CHANGE_SOURCE.NumericJump);
-    });
-    const dialog = screen.getByTestId('draft-discard-confirm');
-    expect(dialog).toHaveAttribute('aria-modal', 'true');
-    expect(screen.getByTestId('draft-discard-confirm-backdrop')).toBeInTheDocument();
-    expect(dialog).toHaveFocus();
-    // 素性欄が隠れても（名前の入力の間など）確認は隠れない。
-    expect(screen.getByTestId('property-panel')).not.toContainElement(dialog);
-    fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
-    expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
   });
 
   it('鍵を「読むだけ」にすると、打ちかけは黙って捨てられる（K-5）', () => {

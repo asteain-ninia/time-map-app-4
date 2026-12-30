@@ -9,6 +9,7 @@ import { resolveAt } from '../domain/anchor-series';
 import { createCoordinate } from '../domain/coordinate';
 import { aggregate, anchorOf, fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { Feature } from '../domain/feature';
+import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
 import { asAnchorId, asRingId, asVertexId, type AnchorId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
@@ -23,7 +24,7 @@ import { createLiveAddBinding, createLiveEditBinding } from './consistency-bindi
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { buildEmptyProject } from './file-ops/save-context';
 import { withName } from './fixtures-app-bench';
-import { featureByIdAt } from './live-lookup';
+import { featureByIdAt, featuresAt } from './live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from './property/index';
 import { removedAnchorChangesText } from './property/removed-anchor-changes';
 import { startMove } from './reparent/fixtures-commit-move';
@@ -57,8 +58,9 @@ const yearsOf = (root: DomainProject, id: string) =>
 const nameAt = (root: DomainProject, id: string, year: number) => featureByIdAt(root, Y(year), fid(id))?.attributes.name;
 /** その年の上位領域。指す地物がその年に存在しなければ最上位と読む（undefined）。 */
 const parentAt = (root: DomainProject, id: string, year: number) => {
-  const parentId = featureByIdAt(root, Y(year), fid(id))?.parentId;
-  return parentId !== undefined && featureByIdAt(root, Y(year), parentId) !== undefined ? parentId : undefined;
+  const present = featuresAt(root, Y(year));
+  const feature = present.find((f) => f.id === fid(id));
+  return feature === undefined ? undefined : effectiveParentId(feature, new Set(present.map((f) => f.id)));
 };
 
 const project = (histories: DomainProject['histories']): DomainProject => ({ ...buildEmptyProject(), histories });
@@ -134,6 +136,8 @@ describe('［1100年で終了する］', () => {
       expect([1099, 1100, 1199, 1200].map((year) => parentAt(after, id, year)), id).toEqual([fid('N'), undefined, undefined, fid('N')]);
       expect(yearsOf(after, id), id).toEqual([[1000, null]]);
     }
+    // 州の記録は国を指したままで、国が存在しない年だけ最上位と読む（B191 段階 4）。
+    for (const id of ['a', 'b']) expect(featureByIdAt(after, Y(1150), fid(id))?.parentId, id).toBe(fid('N'));
   });
 
   it('存在し始めた年では終了できない。終了年の欄は、歴史の錨の開始年と同じ年を受け付けない', () => {

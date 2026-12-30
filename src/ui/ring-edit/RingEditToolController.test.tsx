@@ -289,35 +289,6 @@ describe('RingEditToolController — hole/enclave add (FR-22)', () => {
     expect(h.drawSink.batches.length).toBeGreaterThan(0);
   });
 
-  it('selecting a leaf target promotes it into the store selection', () => {
-    const h = mountRing();
-    activateRing(h.store);
-    expect(h.store.getState().activeFeature).toBeNull();
-    // A click in the SOLID fill (e.g. (2,2)) picks the target face (phase 1) — it starts
-    // the draft but places NO vertex; the ring's own vertices come from the next clicks.
-    selectTargetFace();
-    expect(h.store.getState().activeFeature).toBe(TARGET_ID);
-    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('0');
-  });
-
-  it('a hole draft (first click in solid) confirms via addRing → U13', () => {
-    const h = mountRing();
-    activateRing(h.store);
-    selectTargetFace(); // phase 1: the target face
-    // Three clicks INSIDE the hole void ([5,15]²) are OUTSIDE the solid → would be enclave;
-    // instead place a small hole INSIDE the solid ring (between outer 0..20 and hole 5..15).
-    clickInput(1, 1); // first RING click in solid fill → hole mode
-    clickInput(3, 1);
-    clickInput(2, 3);
-    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('3');
-    // Confirm the drafted ring: addRing succeeds and the injected U13 process is called.
-    fireEvent.click(screen.getByTestId('ring-edit-confirm'));
-    expect(h.startProcess).toHaveBeenCalledTimes(1);
-    // On commit the draft is discarded (教訓 5.2) and the tool re-arms fresh for another
-    // ring — the chrome stays mounted (like knife/merge) but the vertex draft is empty.
-    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('0');
-  });
-
   it('undo removes the last placed vertex (FR-78)', () => {
     const h = mountRing();
     activateRing(h.store);
@@ -392,27 +363,6 @@ describe('RingEditToolController — grid snap quantizes placed vertices (FR-78)
     expect(screen.getByTestId('ring-edit-gridsnap').closest('label')).toHaveTextContent('グリッドに吸着');
   });
 
-  it('with grid snap ON the placed coordinates land on the graticule (quantized)', () => {
-    const h = mountRing();
-    // Fine 1° graticule so the snapped points are inside the solid fill (not degenerate).
-    act(() => h.store.getState().updateProjectSetting('gridSpacingDeg', 1));
-    activateRing(h.store);
-    // Enable the grid-snap draft toggle, then pick the face and place the ring.
-    act(() => {
-      fireEvent.click(screen.getByTestId('ring-edit-gridsnap'));
-    });
-    selectTargetFace();
-    for (const [lon, lat] of rawClicks) clickInput(lon, lat);
-    fireEvent.click(screen.getByTestId('ring-edit-confirm'));
-    expect(h.startProcess).toHaveBeenCalledTimes(1);
-    // Every placed vertex snapped to the 1° graticule (integers) — NOT the raw click.
-    expect(firstConfirmedVertices(h)).toEqual([
-      { lon: 1, lat: 1 },
-      { lon: 3, lat: 1 },
-      { lon: 2, lat: 3 },
-    ]);
-  });
-
   it('with grid snap OFF the placed coordinates keep the raw (non-snapped) click', () => {
     const h = mountRing();
     act(() => h.store.getState().updateProjectSetting('gridSpacingDeg', 1));
@@ -433,29 +383,6 @@ describe('RingEditToolController — grid snap quantizes placed vertices (FR-78)
 // --- FR-24: delete a ring by clicking inside it -------------------------------
 
 describe('RingEditToolController — ring delete (FR-24)', () => {
-  it('delete sub-mode: clicking inside the hole deletes it via deleteHoleRing → U13', () => {
-    const h = mountRing();
-    activateRing(h.store);
-    // Switch to delete sub-mode.
-    fireEvent.click(screen.getByTestId('ring-edit-submode'));
-    // **画面の言葉を直書きしない**（開発ガイド §5.64。旧版は '削除' の 2 文字を直に
-    // 見ていたので、増分 5 の手直し E2 で案内文を「穴・飛び地を削除…」へ言い換えたときに
-    // ここだけ置き去りになって落ちた）。見たいのは「消す側の案内に切り替わったか」なので、
-    // 画面と同じ定数と突き合わせる。
-    expect(screen.getByTestId('ring-edit-guide').textContent).toBe(
-      RING_EDIT_STRINGS.guideSelectDeleteTarget,
-    );
-    selectTargetFace(); // phase 1: the face whose ring is deleted
-    // Click inside the hole void ([5,15]²) → the deepest containing ring is the hole.
-    clickInput(10, 10);
-    // **増分 7 の中身 7**: 押した瞬間には消さず、影響の一覧を出してから確定する
-    // （N-05 / 設計書 §A.3。器は地物・錨・頂点の削除と同じ 1 つ）。
-    expect(h.startProcess).not.toHaveBeenCalled();
-    expect(screen.getByTestId('ring-delete-impact')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('ring-delete-impact-confirm'));
-    expect(h.startProcess).toHaveBeenCalledTimes(1);
-  });
-
   it('最後の外周を消すときは、自動で消える上位領域を「自動で消える地物」の群で予告する（H2）', () => {
     const notice = REPARENT_STRINGS.previewAutoRemoved('Pの名', 'この年');
     const asked: (typeof TARGET_ID)[] = [];

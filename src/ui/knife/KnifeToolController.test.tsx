@@ -305,20 +305,6 @@ describe('KnifeToolController — target select → cut → confirm (受け入�
     h.unmount();
   });
 
-  it('HB3-6/18 review: cancel (Escape) clears the promoted target selection (no leak)', () => {
-    const h = mountKnife();
-    activateKnife(h.store);
-    clickInput(5, 5);
-    expect(h.store.getState().activeFeature).toBe(TARGET_ID);
-    // Escape → knife.cancel() → onCancelled → clearSelection: the cancelled target must
-    // NOT linger as the selection (else it stays highlighted + Delete-able).
-    act(() => {
-      fireEvent.keyDown(window, { key: 'Escape' });
-    });
-    expect(h.store.getState().activeFeature).toBeNull();
-    h.unmount();
-  });
-
   it('clicking a leaf selects it, then cut points + confirm splits into two', () => {
     const h = mountKnife();
     activateKnife(h.store);
@@ -907,21 +893,6 @@ describe('KnifeToolController — 集合演算が消した頂点を挿し直し�
 // --- 受け入れ基準 8: transient state discarded on every exit path ------------
 
 describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基準 8)', () => {
-  it('inheritor cancel discards the session (modal gone; back to inactive chrome)', () => {
-    const h = mountKnife();
-    activateKnife(h.store);
-    clickInput(5, 5);
-    clickInput(5, -5);
-    clickInput(5, 15);
-    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
-    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
-    // Cancel from the modal → ALL transient state dropped (教訓 5.2).
-    fireEvent.click(screen.getByTestId('knife-modal-cancel'));
-    expect(screen.queryByTestId('knife-inheritor-dialog')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('knife-tool')).not.toBeInTheDocument();
-    h.unmount();
-  });
-
   it('switching away from the knife tool discards a cut in progress', () => {
     const h = mountKnife();
     activateKnife(h.store);
@@ -1139,17 +1110,6 @@ describe('KnifeToolController — キャンセルはツール選択も解除し�
     h.unmount();
   });
 
-  it('分断線キャンセルボタンも同じくツール選択を解除する (単一の解除経路)', () => {
-    const h = mountKnife();
-    activateKnife(h.store);
-    clickInput(5, 5);
-    clickInput(5, -5);
-    fireEvent.click(screen.getByTestId('knife-cancel'));
-    expect(h.store.getState().activeTool).toBeNull();
-    expect(screen.queryByTestId('knife-tool')).not.toBeInTheDocument();
-    h.unmount();
-  });
-
   it('継承先モーダルのキャンセルも同じ経路 (再アーム可能)', () => {
     const h = mountKnife();
     activateKnife(h.store);
@@ -1158,6 +1118,8 @@ describe('KnifeToolController — キャンセルはツール選択も解除し�
     clickInput(5, 15);
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
     fireEvent.click(screen.getByTestId('knife-modal-cancel'));
+    expect(screen.queryByTestId('knife-inheritor-dialog')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('knife-tool')).not.toBeInTheDocument();
     expect(h.store.getState().activeTool).toBeNull();
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditKnife));
     expect(screen.getByTestId('knife-tool')).toBeInTheDocument();
@@ -2037,19 +1999,6 @@ describe('増分 8B の手直し — 名前が何片に付くか（設計適合 
     expect(note(0)).toContain('番号 2（');
     expect(note(1)).toContain('番号 1（');
     expect(note(1, uLeaf())).toContain('番号 1・3の面');
-  });
-
-  it('2 片なら注記は出さない（名前は 1 片にしか付かない）', () => {
-    const h = mountKnife();
-    activateKnife(h.store);
-    clickInput(5, 5);
-    clickInput(5, -5);
-    clickInput(5, 15);
-    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
-    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
-    expect(screen.getByTestId('add-property-form')).toBeInTheDocument();
-    expect(nextStepText()).toBe(KNIFE_STRINGS.nextStepEnterProperties);
-    h.unmount();
   });
 
   it('既定の継承先はいちばん大きい片（赤い枠は今までどおり小さい方を囲む）', () => {

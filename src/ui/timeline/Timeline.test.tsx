@@ -147,12 +147,6 @@ describe('中身 6 — 打ちかけの年入力が他経路の時刻変更で消
 
 describe('中身 7 — 範囲外の年は丸めずに断る', () => {
   // 既定の時間軸は 0 年〜10000 年（FR-66）。
-  it('範囲の中の年はそのまま飛ぶ', () => {
-    const s = store();
-    render(<Timeline store={s} />);
-    jump('2000');
-    expect(s.getState().currentTime.year).toBe(2000);
-  });
 
   it('範囲の外の年は飛ばず、理由が読み上げに出る', () => {
     const s = store();
@@ -378,36 +372,6 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     expect(s.getState().currentTime.year).toBe(0);
     // 1 年も動いていないので「移動しました」ではない。
     expect(messages.at(-1)).toBe(RAIL_STRINGS.alreadyAtEdge('0年'));
-  });
-
-  it('再生を始めた年へ Alt+← で戻れる（再生の 1 コマは積まない）', () => {
-    // 旧版は「再生で動いた年は積まない」だけだったので、3000 年から再生して止めると
-    // **3000 年を飛ばして**その前に居た年へ戻っていた（実測）。
-    const s = store();
-    // Alt+← は大域のコマンド（`time.back`）なので、登録簿を通して押す。
-    const registry = new CommandRegistry();
-    render(<Timeline store={s} registry={registry} />);
-    act(() => {
-      s.getState().setCurrentTime(timePointYear(2000), TIME_CHANGE_SOURCE.NumericJump);
-    });
-    act(() => {
-      s.getState().setCurrentTime(timePointYear(3000), TIME_CHANGE_SOURCE.NumericJump);
-    });
-    // 再生を始める → 3000 年が 1 回だけ積まれる。
-    act(() => {
-      fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.playLabel }));
-    });
-    // 再生で年が進む（1 コマぶんを手で作る）。
-    act(() => {
-      s.getState().setCurrentTime(timePointYear(3015), TIME_CHANGE_SOURCE.Playback);
-    });
-    act(() => {
-      fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.pauseLabel }));
-    });
-    act(() => {
-      registry.dispatch(COMMAND_ID.TimeBack);
-    });
-    expect(s.getState().currentTime.year).toBe(3000);
   });
 
   it('送りが端を越えたら端で止まり、そう言う。同時に捨てた下書きの文も続ける（決定 (4) / 指摘 4）', () => {

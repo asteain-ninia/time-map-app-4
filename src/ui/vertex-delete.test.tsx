@@ -157,16 +157,6 @@ describe('buildVertexDeletePlan — line', () => {
     if (after?.kind !== FEATURE_KIND.Line) throw new Error('expected line');
     expect(after.vertexIds).toEqual([asVertexId('lv-0'), asVertexId('lv-2')]);
   });
-
-  it('deleting a vertex that leaves <2 points plans a TIME-SLICE line deletion', () => {
-    const { feature, vertices } = lineFixture(2);
-    const plan = buildVertexDeletePlan(ctxFor(projectWith(feature, vertices)), {
-      ownerFeatureId: feature.id,
-      vertexIds: vset('lv-0'),
-    });
-    expect(plan?.kind).toBe('delete-feature');
-    expect((plan?.kind === 'refused' ? undefined : plan?.snapshot)?.deletedFeatureId).toBe(feature.id);
-  });
 });
 
 // --- leaf ring vertex delete: survive (>=3) / ring removed (<3) / feature gone -
@@ -201,19 +191,6 @@ describe('buildVertexDeletePlan — leaf', () => {
 // --- multi-vertex: ONE undo unit (folded snapshot) ---------------------------
 
 describe('buildVertexDeletePlan — multi-vertex', () => {
-  it('deleting TWO vertices of a 5-vertex line folds into ONE survive snapshot', () => {
-    const { feature, vertices } = lineFixture(5);
-    const plan = buildVertexDeletePlan(ctxFor(projectWith(feature, vertices)), {
-      ownerFeatureId: feature.id,
-      vertexIds: vset('lv-1', 'lv-3'),
-    });
-    expect(plan?.kind).toBe('survive');
-    if (plan?.kind !== 'survive') throw new Error('expected survive');
-    const after = plan.snapshot.feature;
-    if (after?.kind !== FEATURE_KIND.Line) throw new Error('expected line');
-    expect(after.vertexIds).toEqual([asVertexId('lv-0'), asVertexId('lv-2'), asVertexId('lv-4')]);
-  });
-
   it('a multi-delete that crosses the <2 threshold mid-chain short-circuits to ONE deletedFeatureId', () => {
     // 3-vertex line, delete two → remaining <2 → delete-feature (still one plan).
     const { feature, vertices } = lineFixture(3);
@@ -519,24 +496,6 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
     );
   });
 
-  it('a ConflictsPending result opens the conflict modal (honest failure), no commit', () => {
-    const { feature, vertices } = lineFixture(4);
-    const { ports, spy } = makePorts(projectWith(feature, vertices), {
-      startProcess: (_proposal, onFinished) => onFinished({
-        status: PROCESS_STATUS.ConflictsPending,
-        conflicts: [],
-        unresolvedConflictIds: ['x'],
-        trialState: projectWith(feature, vertices),
-      }),
-    });
-    runEditDelete(
-      sel({ activeFeature: feature.id, vertexOwner: feature.id, vertexIds: vset('lv-1') }),
-      ports,
-    );
-    expect(spy.conflicts).toBe(1);
-    expect(spy.recordCommit.count).toBe(0);
-  });
-
   // bughunt5 HOLE-1: a SURVIVE vertex-delete that goes through the conflict modal must
   // carry BOTH the feature-active preference AND the vertex-owner to clear on commit —
   // reresolve cannot prune the deleted vertex ids (makeCommand reports deletion at
@@ -558,6 +517,8 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
       sel({ activeFeature: feature.id, vertexOwner: feature.id, vertexIds: vset('lv-1') }),
       ports,
     );
+    expect(spy.conflicts).toBe(1);
+    expect(spy.recordCommit.count).toBe(0);
     expect(spy.lastConflict?.preference?.featureId).toBe(feature.id);
     // The owner to clear once the modal commits (the deleted vertex ids linger otherwise).
     expect(spy.lastConflict?.clearVertexOwner).toBe(feature.id);

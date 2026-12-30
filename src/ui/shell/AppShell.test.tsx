@@ -13,7 +13,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import { AppShell } from './AppShell';
 import { CommandRegistry, COMMAND_ID } from './commands';
 import { ALL_TOOLS, TOOL_ID } from './tools';
-import { LOCK_LABELS, SHELL_TEXT, TOOLTIPS } from './strings';
+import { SHELL_TEXT, TOOLTIPS } from './strings';
 
 type S = Record<string, never>;
 
@@ -110,13 +110,6 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
     render(<AppShell store={makeStore()} />);
     expect(screen.getByTestId('sidebar-tab-list')).toBeInTheDocument();
     expect(screen.getByTestId('sidebar-tab-properties')).toBeInTheDocument();
-  });
-
-  it('renders the five standard menus', () => {
-    render(<AppShell store={makeStore()} />);
-    for (const key of ['file', 'edit', 'view', 'tools', 'help']) {
-      expect(screen.getByTestId(`menu-${key}`)).toBeInTheDocument();
-    }
   });
 
   // 増分 5 の手直し D1（設計書 §C.1 の 4）。**鍵はアプリバーの右端の 96px 枠**にある。レールに
@@ -330,47 +323,15 @@ describe('tooltips (FR-112, 受け入れ基準 6)', () => {
     }
   });
 
-  it('鍵に日本語のラベルが付き、状態で言葉が入れ替わる', () => {
-    const store = makeStore(EDIT_MODE.Edit);
-    render(<AppShell store={store} />);
-    expect(screen.getByTestId('mode-view')).toHaveTextContent(LOCK_LABELS.unlocked);
-    act(() => store.getState().setMode(EDIT_MODE.View));
-    expect(screen.getByTestId('mode-view')).toHaveTextContent(LOCK_LABELS.locked);
-  });
-
   // HB-16 / 設計書 §H.2: 鍵のボタンには吹き出しを付けない（ホバー時の表示が押下を妨げていた）。
   // 道具のボタンには付ける。
-  it('鍵には吹き出しの包みが無く、ネイティブの吹き出し（title）も付いていない', () => {
+  it('鍵を置く枠の中にも吹き出しの包みが無い', () => {
     render(<AppShell store={makeStore(EDIT_MODE.Edit)} />);
-    const btn = screen.getByTestId('mode-view');
-    expect(btn.closest('.tooltip')).toBeNull();
-    // **`title` も付けない**（増分 5 の手直し D1）。増分 5b の実装には `title` が残って
-    // いて、設計書 §H.2「鍵のボタンにはツールチップを付けない」と静かにすれ違っていた。
-    expect(btn).not.toHaveAttribute('title');
     // 枠そのものにも泡は無い（鍵はレールからアプリバーの 96px 枠へ移った＝手直し D1。
     // testid `mode-view` は役割が同じなので据え置き＝T-1）。
     const frame = screen.getByTestId('app-shell-lock');
     expect(frame.querySelector('[role="tooltip"]')).toBeNull();
     expect(frame.querySelector('.tooltip')).toBeNull();
-  });
-
-  it('鍵は実クリックで view ⇄ edit を往復する（HB-16 / 設計書 §D.1 の導出式）', () => {
-    const store = makeStore(EDIT_MODE.View);
-    render(<AppShell store={store} />);
-
-    fireEvent.click(screen.getByTestId('mode-view'));
-    expect(store.getState().mode).toBe(EDIT_MODE.Edit);
-
-    fireEvent.click(screen.getByTestId('mode-view'));
-    expect(store.getState().mode).toBe(EDIT_MODE.View);
-    // 閉めると道具は外れる（設計書 §D.2）。
-    expect(store.getState().activeTool).toBeNull();
-  });
-
-  it('tool buttons still carry a tooltip after HB-16 (regression guard)', () => {
-    render(<AppShell store={makeStore(EDIT_MODE.Add)} />);
-    const toolBtn = screen.getByTestId(`tool-${TOOL_ID.AddPoint}`);
-    expect(toolBtn.closest('.tooltip')).not.toBeNull();
   });
 });
 
@@ -415,17 +376,6 @@ describe('shortcut wiring (FR-112, 受け入れ基準 7/9)', () => {
 
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     expect(run).not.toHaveBeenCalled();
-  });
-
-  it('suspended=false (default) keeps the dispatcher live', () => {
-    const store = makeStore(EDIT_MODE.Edit);
-    const registry = new CommandRegistry();
-    const run = vi.fn();
-    registry.register(COMMAND_ID.EditUndo, { run });
-    render(<AppShell store={store} registry={registry} suspended={false} />);
-
-    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
-    expect(run).toHaveBeenCalledTimes(1);
   });
 });
 

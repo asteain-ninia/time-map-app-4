@@ -70,6 +70,7 @@ describe('設計書 §I.2 のキー', () => {
     [{ key: 'F10', ctrlOrMeta: false, shift: false, alt: false }, COMMAND_ID.ViewFocusMenuBar],
     [{ key: 'l', ctrlOrMeta: true, shift: false, alt: false }, COMMAND_ID.ViewToggleViewMode],
     [{ key: 'f', ctrlOrMeta: false, shift: false, alt: false }, COMMAND_ID.ViewFitSelection],
+    [{ key: 'Home', ctrlOrMeta: true, shift: false, alt: false }, COMMAND_ID.ViewFitAll],
     [{ key: 'F', ctrlOrMeta: false, shift: true, alt: false }, COMMAND_ID.ToolsAddFace],
     [{ key: 'g', ctrlOrMeta: false, shift: false, alt: false }, COMMAND_ID.ViewToggleGrid],
     [{ key: 'g', ctrlOrMeta: true, shift: false, alt: false }, COMMAND_ID.TimeFocusYear],

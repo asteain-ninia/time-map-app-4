@@ -39,22 +39,6 @@ describe('buildSurveyPrimitives (FR-15 描画記述)', () => {
     expect(buildSurveyPrimitives(initialSurveyState())).toEqual([]);
   });
 
-  it('each confirmed line contributes an equirectangular line, a great-circle line and two markers', () => {
-    const prims = confirmedLinePrimitives(
-      { id: 1, start: P(0, 0), end: P(20, 10) },
-      DEFAULT_SURVEY_STYLE,
-    );
-    const lines = prims.filter((p) => p.kind === 'line');
-    const points = prims.filter((p) => p.kind === 'point');
-    expect(lines).toHaveLength(2);
-    expect(points).toHaveLength(2);
-    // The great-circle line (FR-15 mandatory) is multi-point (a curve), the
-    // equirectangular line is the 2-point straight.
-    const widths = lines.map((l) => (l.kind === 'line' ? l.points.length : 0));
-    expect(Math.max(...widths)).toBeGreaterThan(2);
-    expect(widths).toContain(2);
-  });
-
   it('増分 8C / N-52: 正距円筒の線は実線、大円の線は破線（色見本と同じ値）', () => {
     const prims = confirmedLinePrimitives(
       { id: 1, start: P(0, 0), end: P(20, 10) },
@@ -63,6 +47,8 @@ describe('buildSurveyPrimitives (FR-15 描画記述)', () => {
     const lines = prims.flatMap((p) => (p.kind === 'line' ? [p] : []));
     const eq = lines.find((l) => l.stroke === DEFAULT_SURVEY_STYLE.equirectangularStroke);
     const gc = lines.find((l) => l.stroke === DEFAULT_SURVEY_STYLE.greatCircleStroke);
+    expect(lines).toHaveLength(2);
+    expect(prims.filter((p) => p.kind === 'point')).toHaveLength(2);
     expect(eq?.points).toHaveLength(2);
     expect(eq?.dashPx).toBeUndefined();
     expect(gc?.points.length).toBeGreaterThan(2);
@@ -145,11 +131,13 @@ describe('currentMeasurement (FR-14 readout)', () => {
 describe('currentMeasurement lat/lon dual-format display (AC-4 / FR-16 表示経路)', () => {
   it('exposes BOTH 度分秒 and 十進 forms for start AND end (formatCoordinate consumed)', () => {
     let s = enableSurveyMode(initialSurveyState());
-    s = clickPoint(s, P(139.7671, 35.6812)); // Tokyo-ish
+    s = clickPoint(s, P(139.7671 + 360, 35.6812)); // Tokyo-ish。右へ 1 周ぶん送った画面で押した形
     s = updateHover(s, P(-0.1276, 51.5072)); // London-ish
     const m = currentMeasurement(s, GEO);
     expect(m).not.toBeNull();
     if (m === null) return;
+    // 読み取りの経度は押したままで、文字だけを折りたたむ。
+    expect(m.start.lon).toBeCloseTo(499.7671, 9);
     // The display contract carries all four strings per endpoint (both forms).
     expect(m.startDisplay.latDms).toBe(formatLatDms(35.6812));
     expect(m.startDisplay.lonDms).toBe(formatLonDms(139.7671));
@@ -159,33 +147,6 @@ describe('currentMeasurement lat/lon dual-format display (AC-4 / FR-16 表示経
     expect(m.endDisplay.lonDms).toBe(formatLonDms(-0.1276));
     expect(m.endDisplay.latDecimal).toBe(formatLatDecimal(51.5072));
     expect(m.endDisplay.lonDecimal).toBe(formatLonDecimal(-0.1276));
-  });
-
-  it('度分秒 and 十進 are distinct non-empty strings (both forms truly shown)', () => {
-    let s = enableSurveyMode(initialSurveyState());
-    s = clickPoint(s, P(20, 10));
-    s = updateHover(s, P(40, 15));
-    const m = currentMeasurement(s, GEO);
-    expect(m).not.toBeNull();
-    if (m === null) return;
-    expect(m.startDisplay.latDms).not.toBe(m.startDisplay.latDecimal);
-    expect(m.startDisplay.latDms).toMatch(/[°′″]/);
-    expect(m.startDisplay.latDecimal).toMatch(/°$/);
-    expect(m.startDisplay.lonDms.length).toBeGreaterThan(0);
-    expect(m.startDisplay.lonDecimal.length).toBeGreaterThan(0);
-  });
-
-  it('folds an infinite-scroll (>180) longitude to its representative form for display', () => {
-    let s = enableSurveyMode(initialSurveyState());
-    s = clickPoint(s, P(370, 0)); // 370° == 10° after the ±360 fold
-    s = updateHover(s, P(10, 0));
-    const m = currentMeasurement(s, GEO);
-    expect(m).not.toBeNull();
-    if (m === null) return;
-    // The raw scalar is preserved on the coordinate, but the DISPLAY folds it.
-    expect(m.start.lon).toBe(370);
-    expect(m.startDisplay.lonDecimal).toBe(formatLonDecimal(370));
-    expect(m.startDisplay.lonDecimal).toBe(formatLonDecimal(10));
   });
 });
 

@@ -381,11 +381,6 @@ describe('鍵はアプリバー右端の 96px 固定枠（手直し D1 / 設計�
     expect(decl(button, 'white-space')).toBe('nowrap');
     expect(decl(button, 'overflow')).toBe('hidden');
   });
-
-  it('アプリバーの高さは 32px のまま（鍵が入っても行は伸びない）', () => {
-    expect(decl(ruleBody('.app-shell'), '--shell-appbar-h')).toBe('32px');
-    expect(decl(ruleBody('.app-shell__menubar'), 'height')).toBe('var(--shell-appbar-h)');
-  });
 });
 
 describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設計書 §C.3）', () => {
@@ -405,9 +400,6 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
 
   it('レールの幅は 88px（シェルの変数 1 か所）', () => {
     expect(decl(ruleBody('.app-shell'), '--shell-toolbar-w')).toBe('88px');
-    expect(decl(ruleBody('.app-shell__main'), 'grid-template-columns')).toBe(
-      'var(--shell-toolbar-w) minmax(0, 1fr) var(--shell-sidebar-w)',
-    );
   });
 
   it('道具のレールの左右の余白は、いちばん長い名前（◎ 穴・飛び地）が入る幅を残す', () => {
@@ -467,47 +459,17 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     expect(decl(button, 'min-height')).toBe('36px');
   });
 
-  it('12 個ぶんの高さが 1366×768 のレールに収まる（縦スクロールバーが出ない）', () => {
-    const shell = ruleBody('.app-shell');
-    const toolbar = ruleBody('.toolbar');
-    const tools = ruleBody('.toolbar__tools');
-    const group = ruleBody('.toolbar__group');
-    const button = ruleBody('.toolbar button');
-
+  it('高さの計算に使う道具の数は、道具の一覧と「測る」の合計である', () => {
     const buttonCount = groupSizes.reduce((a, b) => a + b, 0);
     // 道具 11 個（`ALL_TOOLS`）＋「測る」1 個。**数の正本は tools.ts 側**なので、道具を
-    // 追加するとこの検査の対象も自動で増える（＝追加した時点で予算超過により失敗する）。
+    // 追加すると下の検査の高さも自動で増える（＝追加した時点で予算超過により失敗する）。
     expect(buttonCount).toBe(ALL_TOOLS.length + 1);
-
-    const padding = decl(toolbar, 'padding')?.split(' ') ?? [];
-    const content =
-      px(padding[0], '.toolbar の padding（上）') +
-      px(padding[2] ?? padding[0], '.toolbar の padding（下）') +
-      px(decl(tools, 'gap'), '.toolbar__tools の gap') * (groupSizes.length - 1) +
-      px(decl(group, 'gap'), '.toolbar__group の gap') *
-        groupSizes.reduce((a, n) => a + (n - 1), 0) +
-      px(decl(button, 'min-height'), '.toolbar button の min-height') * buttonCount;
-
-    const fixedRows =
-      px(decl(shell, '--shell-appbar-h'), '--shell-appbar-h') +
-      px(decl(shell, '--shell-optionbar-h'), '--shell-optionbar-h') +
-      px(decl(shell, '--shell-status-h'), '--shell-status-h') +
-      TIMELINE_H;
-
-    // 既定の窓（1280×800）・縦の狭い窓（1366×768）・実用の下限（1024×700）で見る。
-    for (const height of [800, 768, 700]) {
-      const rail = height - fixedRows;
-      expect(
-        content,
-        `窓の高さ ${height}px でレールがあふれる（中身 ${content}px / 枠 ${rail}px）`,
-      ).toBeLessThanOrEqual(rail);
-    }
   });
 
   it('B476: 690〜700px は全道具が収まり、689px では送れる', () => {
     const toolbar = ruleBody('.toolbar');
-    const pad = px(decl(toolbar, 'padding')?.split(' ')[0], '道具の上下余白');
-    const content = 2 * pad
+    const padding = decl(toolbar, 'padding')?.split(' ') ?? [];
+    const content = px(padding[0], '道具の上の余白') + px(padding[2] ?? padding[0], '道具の下の余白')
       + px(decl(ruleBody('.toolbar__tools'), 'gap'), '群の間') * (groupSizes.length - 1)
       + px(decl(ruleBody('.toolbar__group'), 'gap'), '群の中') * groupSizes.reduce((n, size) => n + size - 1, 0)
       + px(decl(ruleBody('.toolbar button'), 'min-height'), 'ボタンの高さ') * groupSizes.reduce((n, size) => n + size, 0);

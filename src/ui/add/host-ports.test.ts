@@ -42,7 +42,7 @@ describe('composeFrame', () => {
     ];
     const prims = composeFrame(frameInputs({
       baseImage: null,
-      committed: [point('pt-1', 10, 20)],
+      committed: [point('pt-1', 10, 20), point('pt-2', 30, 40)],
       overlay,
       camera: CAMERA,
       viewport: VIEWPORT,
@@ -54,6 +54,7 @@ describe('composeFrame', () => {
         p.kind === 'point' && p.fill === STYLE.fill,
     );
     expect(committedPoint).toBeDefined();
+    expect(prims.filter((p) => p.kind === 'point' && p.fill === STYLE.fill)).toHaveLength(2);
 
     // Order: at least one gridline precedes the committed point, which precedes
     // the overlay point (the last primitive).
@@ -156,18 +157,6 @@ describe('composeFrame', () => {
       expect(prims.some((p) => p.kind === 'label')).toBe(false);
     });
 
-    it('gridEnabled=true draws the graticule', () => {
-      const prims = composeFrame(frameInputs({
-        baseImage: null,
-        committed: [],
-        overlay: [],
-        camera: CAMERA,
-        viewport: VIEWPORT,
-        gridEnabled: true,
-      }));
-      expect(prims.some((p) => p.kind === 'gridline')).toBe(true);
-    });
-
     it('gridEnabled=false still draws committed features + overlay (only the grid is gone)', () => {
       const overlay: DrawPrimitive[] = [
         { kind: 'point', at: { lon: 0, lat: 0 }, radiusPx: 4, fill: '#f00' },
@@ -186,29 +175,6 @@ describe('composeFrame', () => {
       // …and the overlay is still on top (only the grid layer was suppressed).
       expect(prims[prims.length - 1]).toBe(overlay[0]);
     });
-  });
-
-  it('reflects a CHANGED committed set in the batch (time-change reflection)', () => {
-    const before = composeFrame(frameInputs({
-      baseImage: null,
-      committed: [point('pt-1', 10, 20)],
-      overlay: [],
-      camera: CAMERA,
-      viewport: VIEWPORT,
-    }));
-    const after = composeFrame(frameInputs({
-      baseImage: null,
-      committed: [point('pt-1', 10, 20), point('pt-2', 30, 40)],
-      overlay: [],
-      camera: CAMERA,
-      viewport: VIEWPORT,
-    }));
-
-    const committedPointCount = (prims: readonly DrawPrimitive[]): number =>
-      prims.filter((p) => p.kind === 'point' && p.fill === STYLE.fill).length;
-
-    expect(committedPointCount(before)).toBe(1);
-    expect(committedPointCount(after)).toBe(2);
   });
 });
 

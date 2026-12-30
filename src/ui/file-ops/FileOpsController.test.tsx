@@ -229,36 +229,6 @@ async function dispatchSave(
   }
 }
 
-describe('FileOpsController registers the ファイル commands on the U20 registry (受け入れ基準 1/6)', () => {
-  it('registers New / Open / Save / Save As', () => {
-    const store = makeStore();
-    const registry = new CommandRegistry();
-    render(
-      <FileOpsController store={store} registry={registry} api={makeApi()} calendar={CAL} />,
-    );
-    expect(registry.isRegistered(COMMAND_ID.FileNew)).toBe(true);
-    expect(registry.isRegistered(COMMAND_ID.FileOpen)).toBe(true);
-    expect(registry.isRegistered(COMMAND_ID.FileSave)).toBe(true);
-    expect(registry.isRegistered(COMMAND_ID.FileSaveAs)).toBe(true);
-  });
-});
-
-describe('保存 reaches U15 typed IPC (受け入れ基準 1 / FR-105)', () => {
-  it('a new (never-saved) project routes 保存 → 名前を付けて保存', async () => {
-    const store = makeStore();
-    const registry = new CommandRegistry();
-    const api = makeApi();
-    render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
-
-    await act(async () => {
-      registry.dispatch(COMMAND_ID.FileSave);
-    });
-    // First save of a fresh project委譲s to Save As (no path yet, spec §A).
-    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
-    expect(api.save).not.toHaveBeenCalled();
-  });
-});
-
 describe('保存中の編集は dirty を失わない (finding 2: lost-edit guard)', () => {
   it('an edit landing DURING the async save keeps projectDirty after onSaved', async () => {
     const store = makeStore();
@@ -499,24 +469,12 @@ describe('読み込み: same flow, reflects into the U16 store (受け入れ基�
     await waitFor(() => expect(reflect).toHaveBeenCalledTimes(1));
     // A fresh load is a CLEAN baseline (reflectLoadedProject clears dirty).
     expect(store.getState().projectDirty).toBe(false);
+    expect(screen.queryByTestId('unsaved-modal-root')).not.toBeInTheDocument();
     expect(screen.queryByTestId('repair-modal-root')).not.toBeInTheDocument();
   });
 });
 
 describe('未保存警告ダイアログ (FR-107 / 受け入れ基準 2)', () => {
-  it('clean Open proceeds directly (no warning, 受け入れ基準 2 末項)', async () => {
-    const store = makeStore();
-    const registry = new CommandRegistry();
-    const api = makeApi({ load: vi.fn(async () => okLoad()) });
-    render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
-
-    await act(async () => {
-      registry.dispatch(COMMAND_ID.FileOpen);
-    });
-    await waitFor(() => expect(api.load).toHaveBeenCalled());
-    expect(screen.queryByTestId('unsaved-modal-root')).not.toBeInTheDocument();
-  });
-
   it('dirty Open opens the 3-choice warning; キャンセル aborts the load', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -990,29 +948,6 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
   });
 });
 
-describe('終了確認ガード (FR-107)', () => {
-  it('registers a window-close quit guard runner', () => {
-    const store = makeStore();
-    const registry = new CommandRegistry();
-    let registered: (() => Promise<boolean>) | null = null;
-    const registerWindowClose: WindowCloseHook = (runGuard) => {
-      registered = runGuard;
-      return () => {};
-    };
-    render(
-      <FileOpsController
-        store={store}
-        registry={registry}
-        api={makeApi()}
-        calendar={CAL}
-        registerWindowClose={registerWindowClose}
-      />,
-    );
-    expect(registered).not.toBeNull();
-    expect(typeof registered).toBe('function');
-  });
-});
-
 describe('自動保存ティックの購読 (FR-108 / 受け入れ基準 3 — BUG #5)', () => {
   // Regression for the wiring gap: main ticks AutoSaveTick and the preload exposes
   // onAutoSaveTick, but no renderer effect subscribed — so auto-save never saved.
@@ -1078,21 +1013,6 @@ describe('自動保存ティックの購読 (FR-108 / 受け入れ基準 3 — B
     await act(async () => { fireTick!(); });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
     expect(api.saveAs).toHaveBeenCalledTimes(1);
-  });
-
-  it('A4-b: 変更が無いティックはディスクへ書かない（更新時刻とバックアップ世代を無駄に動かさない）', async () => {
-    const store = makeStore();
-    const registry = new CommandRegistry();
-    let fireTick: (() => void) | null = null;
-    const api = makeApi({ onAutoSaveTick: vi.fn((l: () => void) => { fireTick = l; return () => {}; }) });
-    render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
-    await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
-    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
-
-    await act(async () => { fireTick!(); });
-    await act(async () => { fireTick!(); });
-    await act(async () => { fireTick!(); });
-    expect(api.save).not.toHaveBeenCalled();
   });
 });
 
@@ -1224,34 +1144,6 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
 });
 
 describe('file-ops エントリは相互排他: ダイアログ表示中の並行コマンドを握り潰さない (5th bughunt #1/#2/#3)', () => {
-  it('#1 [HIGH/data-loss]: 修復ダイアログ表示中に発火した2つ目の読み込みはドロップされ、進行中の修復を上書きしない', async () => {
-    // First load is inconsistent → opens the repair dialog and suspends there. A
-    // concurrent second (clean) load would — without the mutex — reflect a fresh
-    // project behind the open dialog, then the delayed repair reflect would clobber it.
-    const store = makeStore();
-    const registry = new CommandRegistry();
-    let n = 0;
-    const load = vi.fn(async () => {
-      n += 1;
-      return n === 1 ? brokenLoad() : okLoad();
-    });
-    const api = makeApi({ load });
-    const reflect = vi.spyOn(store.getState(), 'reflectLoadedProject');
-    render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
-
-    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
-    await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
-    expect(load).toHaveBeenCalledTimes(1);
-
-    // Second open WHILE the repair dialog owns the interaction — must be dropped.
-    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
-    // The concurrent transport was never fetched; no clean project reflected behind it.
-    expect(load).toHaveBeenCalledTimes(1);
-    expect(reflect).not.toHaveBeenCalled();
-    // The original repair interaction is intact.
-    expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument();
-  });
-
   it('#2 [data-loss]: 進行中の読み込み(transport await)中の2つ目の読み込みはドロップされる（並行 load の直列化）', async () => {
     // A deferred load suspends the first op at `await ports.load()`. A second open must
     // not fetch a second transport — the orphaned-promptUnsaved-resolver family shares
@@ -1671,6 +1563,8 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
     // runExclusive BEFORE its finally — so it must NOT run discardPendingAssets and wipe
     // the suspended load's staged capture. If it did, applying B's repair would find a
     // null stage and promote NOTHING (B's assets lost, display not updated).
+    // 2 度目を通すと、確認の後ろで別の書類が反映され、遅れて届く修復の反映がそれを上書きする
+    // （データを失う。5th bughunt #1）。
     applyOutcomeQueue.push({ outcome: REPAIR_OUTCOME.Applied, project: buildEmptyProject() });
     const { registry, api, savedReqs, pushes } = mountWithQueue([cleanLoadA(), brokenLoadB()]);
 

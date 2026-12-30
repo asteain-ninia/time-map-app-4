@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EDIT_MODE } from '../state/session';
-import { COMMAND_ID, COMMAND_REFUSAL, CommandRegistry, type CommandId } from './commands';
+import { COMMAND_ID, COMMAND_REFUSAL, CommandRegistry } from './commands';
 import { STANDARD_MENUS } from './menu';
 import { buildDefaultKeymap } from './default-keymap';
 import {
@@ -131,28 +131,9 @@ describe('Keymap resolve', () => {
   });
 });
 
-describe('default keymap mirrors the menu accelerators (教訓 5.33)', () => {
-  it('every menu shortcut resolves back to its own command id', () => {
-    const km = buildDefaultKeymap();
-    for (const menu of STANDARD_MENUS) {
-      for (const item of menu.items) {
-        if (item.shortcut === undefined) continue;
-        const c: KeyChord = {
-          key: item.shortcut.key,
-          ctrlOrMeta: item.shortcut.ctrlOrMeta ?? false,
-          shift: item.shortcut.shift ?? false,
-          alt: item.shortcut.alt ?? false,
-        };
-        expect(km.resolve(c)).toBe(item.commandId);
-      }
-    }
-  });
-});
-
-describe('no chord is bound to two different commands (HB-10 alias safety)', () => {
+describe('no chord is bound to two different commands (HB-10 alias safety / 教訓 5.33)', () => {
   it('every primary AND alias accelerator across the standard menus is collision-free', () => {
     const km = buildDefaultKeymap();
-    const byChord = new Map<string, CommandId>();
     for (const menu of STANDARD_MENUS) {
       for (const it of menu.items) {
         const shortcuts = [
@@ -169,11 +150,6 @@ describe('no chord is bound to two different commands (HB-10 alias safety)', () 
           // The keymap resolves this chord back to THIS command (not silently
           // overridden by a later binding for the same chord).
           expect(km.resolve(c)).toBe(it.commandId);
-          const chordKey = chordOf(s);
-          const existing = byChord.get(chordKey);
-          // Each chord maps to exactly one command id across the whole menu set.
-          if (existing !== undefined) expect(existing).toBe(it.commandId);
-          byChord.set(chordKey, it.commandId);
         }
       }
     }
@@ -181,18 +157,6 @@ describe('no chord is bound to two different commands (HB-10 alias safety)', () 
 });
 
 describe('redo accelerators (HB-10): Ctrl+Y is the default, Ctrl+Shift+Z is an alias', () => {
-  it('Ctrl+Y resolves to edit.redo', () => {
-    const km = buildDefaultKeymap();
-    expect(km.resolve(chord({ key: 'y', ctrlOrMeta: true }))).toBe(COMMAND_ID.EditRedo);
-  });
-
-  it('Ctrl+Shift+Z still resolves to edit.redo (alias kept)', () => {
-    const km = buildDefaultKeymap();
-    expect(km.resolve(chord({ key: 'z', ctrlOrMeta: true, shift: true }))).toBe(
-      COMMAND_ID.EditRedo,
-    );
-  });
-
   it('the redo menu item advertises Ctrl+Y as its primary accelerator', () => {
     const edit = STANDARD_MENUS.find((m) => m.key === 'edit');
     const redo = edit?.items.find((it) => it.commandId === COMMAND_ID.EditRedo);

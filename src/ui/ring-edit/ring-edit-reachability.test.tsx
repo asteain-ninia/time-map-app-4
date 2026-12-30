@@ -245,6 +245,7 @@ describe('ring-edit reachability — FR-22 穴 / 飛び地 追加 (生クリッ�
     activateRing(h.store);
 
     // 1st click: pick the target face (in the solid fill — the hit-test finds it).
+    expect(h.store.getState().activeFeature).toBeNull();
     clickInput(2, 2);
     expect(h.store.getState().activeFeature).toBe(TARGET_ID);
     // No vertex is placed by the target-selection click; the guide switches to drawing.
@@ -264,6 +265,8 @@ describe('ring-edit reachability — FR-22 穴 / 飛び地 追加 (生クリッ�
     const added = rings.filter((r) => r.id !== OUTER_RING_ID && r.id !== HOLE_RING_ID);
     expect(added).toHaveLength(1);
     expect(added[0]!.kind).toBe(RING_KIND.Hole);
+    // 確定すると下書きの頂点は捨てられる（教訓 5.2）。
+    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('0');
   });
 
   it('飛び地追加: 面をクリックで選択 → 面の外側に 3 点 → 確定で TERRITORY リングが追加される', () => {
@@ -341,16 +344,6 @@ describe('ring-edit reachability — FR-24 リング削除 (生クリックの�
     expect(rings.map((r) => r.id).sort()).toEqual([HOLE_RING_ID, OUTER_RING_ID].sort());
   });
 
-  it('リングに当たらないクリックは日本語メッセージを出す（無反応にしない）', () => {
-    const h = mountRing();
-    activateRing(h.store);
-    fireEvent.click(screen.getByTestId('ring-edit-submode'));
-    clickInput(2, 2); // target face
-    clickInput(100, 100); // nowhere near any ring of the chosen face
-    expect(h.startProcess).not.toHaveBeenCalled();
-    expect(screen.getByTestId('ring-edit-message').textContent).not.toBe('');
-  });
-
   it('対象の面に当たらない最初のクリックも日本語メッセージを出す（無反応にしない）', () => {
     const h = mountRing();
     activateRing(h.store);
@@ -382,23 +375,6 @@ describe('ring-edit reachability — キャンセルはツール選択も解除�
     clickInput(2, 2);
     expect(h.store.getState().activeFeature).toBe(TARGET_ID);
   });
-
-  // **増分 5 の手直し B1 で契約が変わった**（設計書 §D.4）。道具を降りるのは
-  // ［キャンセル］の押下だけで、Escape は 1 回で 1 段だけ戻る階段になった ―― 道具を降りるのは
-  // 階段のいちばん下で、そこは大域の `shell/escape-ladder.ts` の持ち場である。
-  it('Escape は対象を離すだけで、道具は保つ（道具を降りるのは大域の階段）', () => {
-    const h = mountRing();
-    activateRing(h.store);
-    clickInput(2, 2);
-    expect(h.store.getState().activeFeature).toBe(TARGET_ID);
-    act(() => {
-      fireEvent.keyDown(window, { key: 'Escape' });
-    });
-    // 対象は離れるが、道具は構えたまま（次の面をすぐに選べる）。
-    expect(h.store.getState().activeFeature).toBeNull();
-    expect(h.store.getState().activeTool).toBe(TOOL_ID.EditRing);
-    expect(screen.getByTestId('ring-edit-tool')).toBeInTheDocument();
-  });
 });
 
 // --- FR-78 グリッドスナップのチェック状態 (draft 生成前でも反映) --------------------
@@ -423,6 +399,7 @@ describe('ring-edit reachability — グリッドスナップの checked は dra
     clickInput(3.4, 0.6);
     clickInput(1.6, 3.4);
     fireEvent.click(screen.getByTestId('ring-edit-confirm'));
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
     const snapshot = confirmedSnapshot(h);
     expect(snapshot.vertices.map((v) => v.coordinate)).toEqual([
       { lon: 1, lat: 1 },
