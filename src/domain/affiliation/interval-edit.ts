@@ -1114,7 +1114,7 @@ function stillPresentChildren(
  * （上へたどれるすべて）を確認する。再び存在する年は `after` の存在情報から求め、それまで戻らなければ同じ消滅を 1
  * 度だけ返す（B266）。
  */
-function cascadedEnds(
+export function cascadedEnds(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
   targetId: FeatureId | null,

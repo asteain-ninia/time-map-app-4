@@ -338,8 +338,8 @@ export const PROPERTY_STRINGS = {
    * ことを、押す前に削除と同じ器で見せる。
    */
   endHereImpactTitle: (name: string, year: string): string => `${FEATURE_NAME_TEXT.quoted(name)}を${year}で終了します`,
-  endHereImpactLineEnds: (year: string): string =>
-    `この地物は${year}から存在しなくなります（削除ではありません。${year}より前の記録は残ります）`,
+  endHereImpactLineEnds: (year: string, removesAnchor = false): string =>
+    `この地物は${year}から存在しなくなります（${removesAnchor ? '' : '削除ではありません。'}${year}より古い記録は残ります）`,
   endHereImpactPromoted: (count: number, names: string, thisTime: string): string =>
     names === ''
       ? `下位領域 ${String(count)} 件は、${thisTime}から最上位になります`
@@ -353,9 +353,9 @@ export const PROPERTY_STRINGS = {
   /** 直轄領は、上位領域が終わった年からふつうの最上位の地物として残る。`returns` は、上位領域が戻って直轄領に戻る年。 */
   endHereImpactDirectDomainStays: (name: string, thisTime: string, returns: string | null): string =>
     `直轄領${FEATURE_NAME_TEXT.quoted(name)}は、${thisTime}から最上位の地物として残ります${returns === null ? '' : `（${returns}から直轄領に戻ります）`}`,
-  /** 終わらせる年ちょうどから始まる歴史の錨が、名前か形の変化ごと無くなる。`changes` は歴史の錨の一覧と同じ変化の文。 */
-  endHereImpactAnchorRemoved: (year: string, changes: string): string =>
-    `${year}の歴史の錨は削除されます（${changes}）`,
+  /** 終わらせる年の歴史の錨が無くなる。変化があれば歴史の錨の一覧と同じ文を添える。 */
+  endHereImpactAnchorRemoved: (year: string, changes: string | undefined): string =>
+    `${year}の歴史の錨は削除されます${changes === undefined ? '' : `（${changes}）`}`,
   /**
    * より新しい年の歴史の錨は残り、`year` から再び存在する。下位領域が戻って再び存在する年には歴史の錨が無いことがあるので、
    * 歴史の錨の年は言わない。元の所属に戻る子は別に言う（B395）。
