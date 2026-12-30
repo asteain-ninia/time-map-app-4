@@ -37,7 +37,7 @@ test('B1205: 地図のCtrl+クリックが右欄を変えず対象チェック�
     await page.keyboard.up('Control');
     await expect(page.getByTestId('ledger-mark-b')).toBeChecked();
     await expect(page.getByTestId('app-active-feature')).toHaveText('c');
-    await expect(page.getByLabel(PROPERTY_STRINGS.nameLabel)).toHaveValue('C');
+    await expect(page.getByTestId('basic-info').getByRole('textbox', { name: PROPERTY_STRINGS.nameLabel, exact: true })).toHaveValue('C');
     await page.keyboard.down('Control');
     await page.mouse.click(b.x,b.y);
     await page.keyboard.up('Control');
