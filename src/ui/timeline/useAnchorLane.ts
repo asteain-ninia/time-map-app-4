@@ -1,14 +1,5 @@
-// UI layer (U21 / 時刻レール): 錨レーンの素材と集計を持つ hook（設計書 §F.2）。
-//
-// **費用の置き場所を 2 つに分けるのがこの hook の役目である。**
-//   - 素材（系列を引く・U02 で正規化する）… **選択が変わったとき**と
-//     **プロジェクトの世代が変わったとき**だけ。
-//   - 集計（`Uint32Array` 1 本への 1 パス）… **表示範囲**と**軸の画素数**が変わったとき。
-//
-// **現在時刻は依存に入れない**（規則 4）。入れると再生の 1 コマごとに 5 万錨を数え直す
-// ことになる。描く系列はその地物の自分の系列（記録の置き場は下位領域も自分の系列だけ＝技術方針
-// §6.15）で、年によって変わらないので、年を動かしても引き直さない（B60）。系列を引くのは右の欄と同じ
-// `resolveGoverningSeries` の 1 本（教訓 5.44）。
+// 歴史の帯のデータを用意する。歴史の錨を引いて日数に直すのは、選択かプロジェクトが
+// 変わったときだけ。数え直すのは、表示範囲か幅が変わったときだけ。今の年では作り直さない。
 
 import { displayedIntervals } from '../../domain/hierarchy/sole-direct-domain';
 import { useCallback, useMemo, useRef } from 'react';
@@ -47,38 +38,33 @@ export interface AnchorLaneBinding {
   /** レーンが描いている錨（`source.starts` と同じ添字）。 */
   readonly entries: readonly AnchorEntry[];
   /**
-   * 錨ごとの名前（`entries` と同じ添字。B124）。**錨そのものは名前を持たない**ので、その錨の
-   * スナップショットの中の、選んでいる地物の名前を引く。無ければ空文字。
+   * 歴史の錨の名前（`entries` と同じ順）。歴史の錨は名前を持たないので、中に記録された地物の
+   * 名前を引く。無ければ空文字。
    */
   readonly names: readonly string[];
-  /**
-   * 描画している系列（選択中の地物自身の系列）。編集時刻バッジが「この年に歴史の錨があるか」を
-   * 判定するために使う。
-   */
+  /** 選んだ地物の歴史の錨。今の年にあるかを見出しで見るために使う。 */
   readonly governingSeries: AnchorSeries | null;
   /**
-   * 存在する区間の索引（記録 1 式ごと。`liveExistenceIndex`）。存在の帯（`source.runs`）と、見出しの「もう
-   * 終わっている」（`existenceStatusAt`）が同じ読み取り結果から判定する。地物を選んでいない・ルートが無いときは
+   * 存在する期間の索引。帯と、見出しの「もう終わっている」の両方が使う。何も選んでいなければ
    * null。
    */
   readonly existenceIndex: ExistenceIndex | null;
   /**
-   * `at` の年に有効な歴史の錨 1 本のサイズ（保存ファイルが何 KB 増えるかの目安）。右の欄と同じ値。
-   * 値ではなく取得関数で渡す ―― 素材は年を動かしても作り直さないので、値で持つと選んだ年のサイズのまま
-   * 残る（B315）。
+   * `at` に効いている歴史の錨の大きさ（増える保存量の目安）。年で変わるので、値でなく関数で
+   * 渡す。
    */
   readonly snapshotSizeAt: (at: TimePoint) => AnchorSnapshotSize | null;
   /** 選んでいる地物の id（無ければ null）。 */
   readonly featureId: FeatureId | null;
-  /** 錨が 1 本だけで、しかも時間軸の左端にあるか（設計書 §H.4 の空状態）。 */
+  /** 歴史の錨が 1 つだけで、時間軸の左端にあるか。 */
   readonly onlyOrigin: boolean;
-  /** 観測（`window.__E2E__.getAnchorLaneStats`）。 */
+  /** テストが読む値（`window.__E2E__.getAnchorLaneStats`）。 */
   readonly stats: () => AnchorLaneStats;
   /** 印の画素位置（観測）。 */
   readonly markPositions: () => readonly number[];
   /** 当たり判定にかかった時間を控える（観測の `lastHitTestMs`）。 */
   readonly recordHitTestMs: (ms: number) => void;
-  /** レーンの高さ（px）を控える（観測の `laneHeightPx`）。 */
+  /** 帯の高さ（px）を控える（テスト用の `laneHeightPx`）。 */
   readonly recordLaneHeight: (px: number) => void;
 }
 
@@ -89,16 +75,11 @@ export function useAnchorLane<S>(
   view: TimeBarView,
   calendar: Calendar,
   timelineMin: TimePoint,
-  /**
-   * ドメインのルートを取得する関数。**合成ルートだけが型を知っている**（セッションストアの `domain`
-   * は総称なので、この hook からは `DomainProject` として扱えない）。渡されないときはレーンを
-   * 空のままにする（honest stub。無い機能を有るように見せない）。
-   */
+  /** プロジェクトを引く関数。無ければ、帯は空。 */
   getRoot?: () => DomainProject,
 ): AnchorLaneBinding {
   const activeFeature = useStore(store, (s) => s.activeFeature);
-  // 世代の監視。**値そのものは `getRoot()` から取る**が、`recordCommand` でルートが差し
-  // 替わったことを検知するための依存としてここを購読する（教訓 5.5）。
+  // 値は `getRoot()` から取る。ここは、変わったことに気づくために購読する。
   const generation = useStore(store, (s) => s.domain);
 
   const costs = useRef({
@@ -112,12 +93,8 @@ export function useAnchorLane<S>(
   const scratch = useRef<Uint32Array>(new Uint32Array(0));
 
   /**
-   * 素材。**依存は「世代」と「選択」だけ。**
-   *
-   * `resolveGoverningSeries` は錨の規模を言うために時刻を取るが、**依存には入れない** ―― ここで読むのは
-   * 「選択が変わった瞬間の現在時刻」であり、それが §F.2 規則 1 の但し書き「引くのは選択が変わったときだけ」の
-   * 意味である。ここで使うのは系列だけで、自分の系列なので年を動かしても変わらない（B60）。年で変わる規模は、
-   * 引く口（`snapshotSizeAt`）で渡す。
+   * 依存は、プロジェクトと選択だけ。ここで使うのは歴史の錨だけで、年では変わらない。大きさは
+   * `snapshotSizeAt` で渡す。
    */
   const resolved = useMemo(() => {
     void generation;
@@ -154,7 +131,7 @@ export function useAnchorLane<S>(
       const feature = e.anchor.snapshot.features.find((f) => f.id === activeFeature);
       return feature === undefined ? '' : (visibleFeatureName(feature) ?? '');
     });
-    // 存在の帯は、その地物が存在する区間（地図・一覧と同じ読み取り）。歴史の錨の印は記録のまま全部出す。
+    // 帯は、地物が存在する期間（地図や一覧と同じ）。印は、記録された歴史の錨を全部出す。
     const source = laneSourceOf(
       entries.map((e) => e.start),
       displayedIntervals(existenceIndex, activeFeature),
@@ -174,7 +151,7 @@ export function useAnchorLane<S>(
     };
   }, [generation, activeFeature, calendar, store, getRoot]);
 
-  /** 集計。**依存は表示範囲（ズーム・スクロール）と軸の画素数だけ**（規則 4 の (b)(c)）。 */
+  /** 依存は、表示範囲と幅だけ。 */
   const aggregate = useMemo<AnchorLaneAggregate>(() => {
     if (resolved.source.starts.length === 0 || view.pixelLength <= 0) {
       return EMPTY_LANE_AGGREGATE;
@@ -187,16 +164,11 @@ export function useAnchorLane<S>(
     return result;
   }, [resolved.source, view]);
 
-  /**
-   * 「歴史の節目が 0 年にしかない」状態（設計書 §H.4 の空状態。**実データがまさにこれ**）。0 年と
-   * 決め打ちせず、**時間軸の左端と同じ日か**で判定する。時間軸の下限は設定で変更できるため、数値を
-   * ハードコードすると設定変更時に不整合が起きる。
-   */
+  /** 時間軸の左端と同じ日かで決める。左端は設定で変わるので、0 年と決めない。 */
   const onlyOrigin = useMemo(() => {
     if (resolved.source.starts.length !== 1) return false;
     const only = resolved.source.starts[0];
-    // **帯に切れ目があるときは出さない**（バグ狩り 2-3）。案内文が存在の帯の上に重なり、終端の印
-    // （決定 (12)）も、下位領域が存在するようになった年から始まる帯の始まりも読めなくなる。
+    // 帯に切れ目があれば出さない。文が帯に重なり、終わりの印などが読めなくなる。
     if (only !== undefined && resolved.source.runs.some((r) => r.endDay !== null || r.startDay > only)) return false;
     return only !== undefined && only === (normalize(timelineMin, calendar) as number);
   }, [resolved.source, timelineMin, calendar]);

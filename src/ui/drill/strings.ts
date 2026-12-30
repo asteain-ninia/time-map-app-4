@@ -1,67 +1,35 @@
-// U27 — 穴あけによる新地物生成 (drill) UI strings (FR-45 / FR-92 / FR-115, NFR 5.7).
-//
-// All user-facing drill text lives here as a single source so the controller / hook
-// select by key and the copy is testable (教訓 5.19 / 5.26 同一文言を UI とテストで
-// 共有). No component embeds a bare literal inline. The DOMAIN rejection文言
-// (drillRejectMessage in domain/drill/messages.ts) is used DIRECTLY at the reject site
-// to avoid a second definition (二重定義回避); only the flow chrome text lives here.
+// 穴あけのツールの文。確定を断る文は `domain/drill/messages.ts` にある。
 
 export const DRILL_STRINGS = {
-  /** Guide: pick the target末端 face to drill a hole in (no face selected yet). */
+  /** 対象をまだ選んでいない。 */
   guideSelectTarget: '穴をあける末端地物をクリックして選択してください。',
-  /** Guide while placing the region's vertices (target chosen). */
+  /** 点を打っている。 */
   guideDrawRegion: 'くり抜く領域の頂点をクリックして配置してください（3 点以上で確定できます）。',
   /** 1〜2 点置いた後の案内。`n` は足りない数。 */
   guideDrawRegionMore: (n: number): string => `あと ${String(n)} 点で確定できます。`,
   /** 確定できる点数になった後の案内。角括弧の中は `confirmRegion` と同じ名前。 */
   guideDrawRegionReady: '頂点を追加するか、［穴あけを確定］か Enter キーで確定します。',
-  /** Guide while entering the new feature's properties (region confirmed). */
+  /** 名前を入れている。 */
   guideEnterProperties: '作成する新しい地物のプロパティを入力してください。',
-  /** Confirm the drafted region (advance to新地物プロパティ入力). */
   confirmRegion: '穴あけを確定',
-  /** 頂点取り消し (FR-78)。語は設計書 §C.4 の［1 つ戻す］に揃える（増分 5 の手直し E2）。 */
+  /** 点を 1 つ戻す。 */
   undoVertex: '1 つ戻す',
-  /**
-   * Cancel the whole drill operation.
-   * 確定欄（176px）の語は **5 道具とも「キャンセル」**に揃える（増分 5 の手直し E2。
-   * `ui/add/strings.ts` の `ADD_STRINGS.cancel` が先例）。
-   */
+  /** 全部やめる。 */
   cancel: 'キャンセル',
-  /**
-   * 素性入力の局面の「次の一手」（司令塔の決定 (5) / 設計書 §C.4）。
-   *
-   * **なぜ言い換えるか**: {@link DRILL_STRINGS.guideEnterProperties}（「生成される新しい
-   * 地物のプロパティを入力してください。」）は **どこで入れるのか**を言っていない。地図の
-   * 真ん中に板が出ていたころは目の前にあったので要らなかったが、素性は右パネルの
-   * 「新規の姿」で受けるようになったので、行き先まで言わないと迷子になる。追加の道具の
-   * `ADD_STRINGS.nextStepPropertyForm` と同じ調子で短くする。
-   */
+  /** 名前を入れている間の案内。入れる場所が右サイドバーなので、そこまで言う。 */
   nextStepEnterProperties: '右サイドバーで名前を入力し、［保存］を押してください',
-  /**
-   * 素性を入れている間に地図を押したとき（N-13「最終段階だけ幕が無い」の穴あけの半分。
-   * 増分 8B の手直し）。分ける道具の `KNIFE_STRINGS.mapLockedWhileNaming` と同じ形。
-   */
+  /** 名前を入れている間に、地図を押したとき。 */
   mapLockedWhileNaming:
     '穴あけを確定するまで地図の地物は操作できません。右サイドバーで名前を入力し、［保存］を押してください。',
-  /** ConflictPaused status (FR-62). */
   conflictPaused: '重なりの解決待ちです。',
-  /** LEAF gate refusal (集約 body クリック時): a non-leaf cannot be drilled. */
+  /** 集約地物を押したとき。 */
   notLeaf: '集約地物には穴をあけられません。末端地物を選択してください。',
-  /** The target vanished mid-draft (time move / delete). */
+  /** 途中で対象が無くなったとき（年を動かした・消した）。 */
   targetGone: '対象の面が見つかりませんでした。',
-  /**
-   * 対象欄（240px）の頭に出す段階表示（設計書 §C.4 / バグ狩り #9）。**「手順」の 2 文字を
-   * 必ず前に付ける** ―― 「1/3」だけだと「3 件中 1 件」と読み違えられる（§O の B-23）。
-   *
-   * 穴あけの段は {@link DRILL_STEP_COUNT} 個（1 = 対象を選ぶ / 2 = くり抜く形を描く /
-   * 3 = 新しい地物の素性を入れる）。設計書 §C.4 の「手順 1/3 対象: バアカ」と同じ数である。
-   */
+  /** 対象の欄の頭に出す段階。「1/3」だけだと「3 件中 1 件」と読めるので、「手順」を付ける。 */
   stage: (step: number): string => `手順 ${String(step)}/${String(DRILL_STEP_COUNT)}`,
 } as const;
 
-/**
- * 穴あけの段数（設計書 §C.4 の「手順 n/m」の m）。
- * 1 = 対象を選ぶ / 2 = くり抜く形を描く / 3 = 新しい地物の素性を入れる。
- */
+/** 段の数。1 = 対象を選ぶ、2 = くり抜く形を描く、3 = 名前を入れる。 */
 export const DRILL_STEP_COUNT = 3;
 

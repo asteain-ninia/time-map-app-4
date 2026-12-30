@@ -1,7 +1,5 @@
-// UI layer (U21 / timeline): 年月日の入力欄（右サイドバーの、歴史の錨の開始と終了。FR-70）。
-//
-// 値は持たない。打った内容（{@link YmdDraft}）は呼ぶ側の下書きに入り、［保存］で確定する（B29）。ここで値を抱えると、
-// 打ったまま別の地物を選んだときに、誰も気付かずに消える。読み方と断りの文は `ymd-draft.ts` の 1 本を使う。
+// 年月日の入力欄（右サイドバーの、歴史の錨の開始と終了）。打った内容（{@link YmdDraft}）は呼び出し
+// 側が持つ。ここで持つと、別の地物を選んだときに、気づかないうちに消える。
 
 import type { YmdDraft } from './ymd-draft';
 import { EMPTY_YMD_DRAFT } from './ymd-draft';
@@ -11,8 +9,8 @@ export interface YearMonthDayInputProps {
   /** 欄の見出し（「開始」「終了」）。 */
   readonly title: string;
   /**
-   * 入力された内容。null は「継続中」（{@link openEnded} のある欄だけ）。日付の欄は空では押せず、［終了を指定］を
-   * 押すまで具体的な日付にならない（存在しない終了日を作らない。F2）。
+   * 打った内容。null は「継続中」（{@link openEnded} のある欄だけ）。［終了を指定］を押すまで
+   * 日付にならない。
    */
   readonly value: YmdDraft | null;
   readonly onChange: (next: YmdDraft | null) => void;

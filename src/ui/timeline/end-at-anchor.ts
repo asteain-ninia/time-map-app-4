@@ -1,15 +1,9 @@
-// UI layer (U21 / 時刻レール): 錨の右クリック「○年に終わったことにする」（B66）の **時点** と
-// **可否**。
+// 歴史の錨の右クリック「○年に終わったことにする」の、時点と、できるか。
 //
-// **終わらせる時点は錨の開始そのもの（月日まで）**。年に丸めてはいけない ―― 月日つきの錨
-// （例「1200年6月1日」）を 1200 年 1 月 1 日に丸めると、確定がその時点で
-// 効いている錨を引き直すので、**選んだ錨とは別の、前の存続の区間**を終わらせてしまう
-// （GPT の審査で見つかった。「1100年〜1200年2月1日」と「1200年6月1日〜」の地物で、後者の
-// 最初の錨を右クリックすると、前の区間が終わり、6 月の錨は残った）。
+// 時点は歴史の錨の開始そのもの（月日まで）。年に丸めると、月日のある歴史の錨で、1 つ前の期間を
+// 終わらせてしまう。
 //
-// 可否も同じ時点で、右の欄の［○年で終了する］・地図の右クリックと同じ判定（`endHereTargetOf`・
-// `endHereSurvivalRefusal`）で読む（判定の写しを作らない＝教訓 5.44）。前の歴史の錨から続いている歴史の錨なら、その歴史の錨を
-// 削除して 1 つ古い歴史の錨を終わらせる。
+// できるかは、右サイドバーの［○年で終了する］や地図の右クリックと同じ判定で決める。
 
 import { endHereSurvivalRefusal, type EndHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 import type { AnchorEntry } from '../../domain/anchor-series';
@@ -27,10 +21,9 @@ export function endAtAnchorTime(entry: AnchorEntry): TimePoint {
 }
 
 /**
- * その錨の時点で終わらせられない理由。終わらせられるなら null。
- * - `absent` … その時点に地物が存在しない（歴史の錨はあるが、下位領域が 1 つも存在しない集約地物など）。押しても
- *   確定（`commitEndHere` の `endHereTargetOf`）が断る。
- * - ほか … {@link endHereSurvivalRefusal} の理由。
+ * 終わらせられない理由。できるなら null。
+ * - `absent`: その時点に地物が存在しない（下位領域が 1 つも存在しない集約地物など）。
+ * - ほか: {@link endHereSurvivalRefusal} の理由。
  */
 export type EndAtAnchorRefusal = 'absent' | EndHereSurvivalRefusal;
 

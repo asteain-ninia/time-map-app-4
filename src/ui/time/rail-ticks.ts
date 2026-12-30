@@ -1,9 +1,5 @@
-// UI layer (U21 / 時刻レール): 目盛りの位置（設計書 §C.7 の (c)）。
-//
-// **表示範囲そのものに対して打つ**。「範囲の年から年まで」を割り付ける
-// 形にすると、レールが拡大されて端が年の途中になったときに、目盛りと錨の印が
-// わずかにずれる（同じ軸の上で 2 つの写像が並ぶ）。刻み幅を選ぶ規則
-// （`chooseYearTickInterval`）は共有し、位置だけをレールの写像で出す（教訓 5.29）。
+// 時間軸の目盛り。歴史の錨の印と同じ計算（`dayToPixel`）で位置を出す。別の計算にすると、
+// 拡大したときに印とずれる。
 
 import { monthsPerYear, type Calendar } from '../../domain/time/calendar';
 import { denormalize, normalize } from '../../domain/time/normalized';
@@ -34,8 +30,8 @@ export interface RailTick {
 }
 
 /**
- * 表示範囲に目盛りを打つ。間隔は 1/2/5 × 10^n の候補から `targetTicks` 本に近いものを選ぶ（既存の
- * 規則を年に使う）。月は年初にそろう 1・2・3・6 か月から選ぶ。位置は錨の印と **同じ写像**（`dayToPixel`）で計算する。
+ * 目盛りを作る。間隔は 1・2・5 × 10^n 年から、`targetTicks` 本に近いものを選ぶ。
+ * 年で足りなければ、1・2・3・6 か月から選ぶ。
  */
 export function railTicks(
   view: TimeBarView,
@@ -56,8 +52,8 @@ export function railTicks(
   }
   if (out.length >= 2) return out;
 
-  // 年の目盛りが 2 本立たない範囲では、年初にそろう 1・2・3・6 か月の刻みで並べる。
-  // 月番号は負の年にも連続する値へ移し、月の位置は日数を正規化して求める（毎月同じ日数とは限らない）。
+  // 年の目盛りが 2 本に満たなければ、月で並べる。月の長さは同じとは限らないので、位置は日数から
+  // 出す。
   const minPoint = denormalize(view.min, calendar);
   const maxPoint = denormalize(view.max, calendar);
   const months = monthsPerYear(calendar);
@@ -80,7 +76,7 @@ export function railTicks(
   }
   if (monthTicks.length >= 2) return monthTicks;
 
-  // **最低 2 本は残す**：月の目盛りも足りなければ両端に日付を立てる（B913）。
+  // 月でも足りなければ、両端に日付を出す。
   return [
     { year: minPoint.year, px: 0, label: formatCompleteTimePoint(minPoint), unit: 'day', key: 'edge-min' },
     {
@@ -94,22 +90,17 @@ export function railTicks(
 }
 
 /**
- * 軸の右端の先へ、目盛りラベルが出てよい幅（px）。軸の右の余白（`shell.css` の `--rail-unit-gutter`）には「単位」も
- * 置くので、そこにかからない幅にする。`shell.css` の `--rail-tick-overhang` と同じ値（`shell-layout.test.ts`）。
+ * 軸の右端より先に、文字が出てよい幅（px）。「単位」に重ならない幅。`shell.css` の
+ * `--rail-tick-overhang` と同じ値。
  */
 export const TICK_OVERHANG_PX = 28;
 
-/**
- * 目盛りのラベルを線の真ん中から左へずらす幅（px）。軸の右端の先へ出すぎる長いラベル（日付など）が「単位」と
- * 重ならないようにする（B913）。目盛りの線は動かさない。
- */
+/** 文字を左へずらす幅（px）。長い文字が「単位」に重ならないようにする。目盛りの線は動かさない。 */
 export function tickLabelShiftPx(tick: Pick<RailTick, 'px' | 'label'>, pixelLength: number): number {
   return Math.max(0, Math.ceil(tick.px + tickLabelWidthPx(tick.label) / 2 - pixelLength - TICK_OVERHANG_PX));
 }
 
-/**
- * 目盛りラベルのおおよその幅（px）。文字幅は 10px の等幅数字を前提に、半角 ≒ 0.6em・全角 ≒ 1em で見積もる。
- */
+/** 文字のおおよその幅（px）。字の大きさ 10px で、半角 0.6em・全角 1em とみなす。 */
 export function tickLabelWidthPx(label: string): number {
   let em = 0;
   for (const ch of label) {

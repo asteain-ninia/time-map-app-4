@@ -1,6 +1,5 @@
-// モーダル・ポップオーバーの開閉を名前の集合で管理する。開閉の通知順に依存せず、
-// 同名の重複通知も結果を変えない。名前ごとに通知関数を使い回すことで、
-// useModalRegistration の再登録や設定欄の再構築を防ぐ。
+// 開いているモーダルとポップオーバーを、名前の集合で持つ。届く順番や、同じ名前の重複に
+// 左右されない。名前ごとに同じ関数を返し、useModalRegistration の登録し直しを防ぐ。
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 

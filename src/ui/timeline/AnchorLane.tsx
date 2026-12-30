@@ -1,13 +1,7 @@
-// UI layer (U21 / 時刻レール): 錨レーン（設計書 §C.7 の (b) / §F.2）。
+// 歴史の帯。canvas 1 枚に描き、歴史の錨ごとの要素は作らない。5 万個あっても重くならない。
 //
-// **canvas 1 枚で描き、錨 1 本につき DOM ノードを 1 個も作らない**（規則 5）。理由は
-// 3 つ ―― (a) 5 万個の `<span>` は DOM として成立しない (b) DOM を作らなければ
-// 「吹き出しが下のボタンの押下を飲み込む」「`overflow` で切れる」型の事故がレーンに
-// 入り込まない (c) 描画エンジンは既に Canvas 2D で、E2E は `window.__E2E__` の隠し観測で
-// 検証する形が確立している。
-//
-// 密度が高すぎるときの逃げ道は 3 つ（規則 6）。①同じ画素列を押すと 1 段拡大
-// ②それ以上ほどけないときは束の吹き出し ③`[` `]` と操作列の錨ジャンプ（この部品の外）。
+// 混んでいる所を押すと 1 段拡大し、それ以上分かれなければ一覧を出す。`[` と `]`、ボタンでも前後へ
+// 移れる。
 
 import {
   useCallback,
@@ -54,7 +48,7 @@ export interface LaneBundle {
   readonly clientX: number;
   /** レーンの上端（画面座標）。吹き出しはこの上に出す。 */
   readonly laneTop: number;
-  /** その範囲の錨（先頭 {@link BUNDLE_MAX_ROWS} 本）。 */
+  /** その範囲の歴史の錨（先頭 {@link BUNDLE_MAX_ROWS} 個）。 */
   readonly rows: readonly AnchorEntry[];
   /** その範囲の総数（行数より多いことがある）。 */
   readonly count: number;
@@ -66,7 +60,7 @@ export interface AnchorLaneProps {
   readonly source: AnchorLaneSource;
   readonly aggregate: AnchorLaneAggregate;
   readonly entries: readonly AnchorEntry[];
-  /** 錨ごとの名前（`entries` と同じ添字。B124）。帯に入るものだけを帯の中に書く。 */
+  /** 歴史の錨の名前（`entries` と同じ順）。帯に入るものだけを出す。 */
   readonly names: readonly string[];
   readonly view: TimeBarView;
   readonly calendar: Calendar;
@@ -74,7 +68,7 @@ export interface AnchorLaneProps {
   readonly targetTicks?: number;
   /** 選んでいる地物があるか（無いときは淡い 1 行を出す）。 */
   readonly hasSelection: boolean;
-  /** 歴史の節目が時間軸の左端にしかないときの、その時点（設計書 §H.4 の空状態）。ほかでは null。 */
+  /** 歴史の錨が時間軸の左端にしか無いときの、その時点。ほかは null。 */
   readonly onlyOrigin: TimePoint | null;
   /** その年へ移動する。 */
   readonly onJumpTo: (time: TimePoint) => void;
@@ -87,22 +81,21 @@ export interface AnchorLaneProps {
   /** レーンの高さ（px）を控える（観測）。 */
   readonly onLaneHeight: (px: number) => void;
   /**
-   * 束の吹き出しを閉じる契機を判定する識別文字列（共有の器の作法 4）。モード・道具・プロジェクト・
-   * 選択を 1 つの文字列にまとめたもの。**時刻は入れない**（再生中に毎コマ閉じてしまう）。
+   * 変わったら一覧を閉じる文字列（モード・ツール・プロジェクト・選択）。年は入れない。入れると、
+   * 再生中にすぐ閉じる。
    */
   readonly closeKey: string;
-  /** 束の吹き出しの開閉を報せる（`focusOwner` の `popover` の導出。作法 5）。 */
+  /** 一覧の開閉を伝える。 */
   readonly onPopoverOpenChange?: ((open: boolean) => void) | undefined;
-  /** 右クリック（設計書 §I.3）。渡さなければ既定のメニューも出さない（何もしない）。 */
+  /** 右クリック。無ければ何もしない。 */
   readonly onContextMenuAt?: ((request: LaneContextRequest) => void) | undefined;
-  /** 描いた名前の札を報せる（観測 `getAnchorLaneLabels`。canvas の中身は DOM に無いため）。 */
+  /** 描いた名前を伝える（`getAnchorLaneLabels`）。canvas の中身はテストから読めないため。 */
   readonly onLabelsDrawn?: ((labels: readonly LaneLabel[]) => void) | undefined;
 }
 
 /**
- * レールの右クリックで分かったこと（設計書 §I.3）。印の上なら錨、それ以外は押した年。
- * **2 本以上が重なった列は空白として扱う**（どの 1 本を指したのかが決まらないので、
- * 錨を直す項目は出さない。個別の錨へはクリックの拡大・束の吹き出しから届く）。
+ * 右クリックした所。印の上なら歴史の錨、ほかは年。2 個以上が重なる所は、どれを指したか
+ * 決まらないので、年として扱う。
  */
 export type LaneContextRequest =
   | {
@@ -126,7 +119,7 @@ interface LaneColors {
   readonly bar: string;
   readonly mark: string;
   readonly dense: string;
-  /** 錨の名前の札の文字（B124）。 */
+  /** 錨の名前の札の文字。 */
   readonly label: string;
   /** 札の文字の大きさと書体（`ctx.font` へそのまま渡す）。 */
   readonly labelFont: string;
@@ -176,9 +169,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
     setBundle(null);
   }, []);
 
-  // 閉じる契機（共有の器の作法 3・4・5 を hook 1 つで満たす）。・外側の押下と Escape
-  // （`useDismissable`）・モード・道具・プロジェクト・選択が変わったとき（`closeKey`）・表示範囲と
-  // 系列が変わったとき（下の識別文字列にまとめて渡す）
+  // 一覧を閉じるきっかけ。外を押す・Escape・`closeKey` が変わる・表示範囲か歴史の錨が変わる。
   const viewKey = `${String(view.min as number)}|${String(view.max as number)}|${String(view.pixelLength)}`;
   useDismissable({
     open: bundle !== null,
@@ -188,9 +179,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
     onOpenChange: onPopoverOpenChange,
   });
 
-  // 空状態は 3 つ。**「選んでいるのに 0 年にしか節目が無い」を出せるようにする**
-  // （2026-09-07 の手直し）―― 旧版は「錨が 1 本も無い」ときにしか文を出さなかったので、
-  // 実データ 689 件がまさに該当する §H.4 の文が **構造上どこにも出なかった**。
+  // 何も無いときの文は 3 通り。歴史の錨が左端にしか無いときも出す。
   const emptyText =
     !hasSelection
       ? RAIL_STRINGS.laneEmptyNoSelection
@@ -208,10 +197,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
           ? 'only-origin'
           : 'none';
 
-  // コンテナの実寸。**高さだけが変わる場合も測り直す**（2026-09-07 の手直し）。レーンはウィンドウが
-  // 低いと 28px → 20px に縮むが、旧版は描き直しの契機が「系列・表示範囲」だけだったので、canvas の
-  // 内部解像度が 28px のまま残り、縦に潰れた描画になっていた。`devicePixelRatio` の変化（別の画面へ
-  // ウィンドウを移す）でも測り直す。
+  // 帯の大きさ。ウィンドウが低いと高さが縮むので、高さと `devicePixelRatio` の変化でも測り直す。
   const [metrics, setMetrics] = useState({ width: 0, height: 0, dpr: 1 });
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
@@ -270,25 +256,22 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
 
     const colors = readColors(canvas);
 
-    // ①存続している期間の細い帯。空白の期間は塗らない（FR-60 の条文どおり）。
+    // ①存続している期間の細い帯。空白の期間は塗らない。
     const midY = Math.round(height / 2);
     ctx.fillStyle = colors.bar;
     const segments = runSegments(source, view);
     for (const seg of segments) {
       ctx.fillRect(seg.startPx, midY - 1, Math.max(1, seg.endPx - seg.startPx), 2);
     }
-    // ①-b 終端の印（司令塔の決定 (12)）。「この年で終了する」を押したあと、
-    // **どこで終わったのか**がレーンで読めるようにする。錨の菱形とは形を変えて
-    // （縦の太い棒）区別できるようにしてある。
+    // 存在の終わりの印。歴史の錨の印と見分けられるよう、縦の棒にする。
     for (const seg of segments) {
       if (!seg.closed) continue;
       const half = Math.min(6, Math.floor(height / 2) - 1);
       ctx.fillRect(Math.max(0, seg.endPx - 1), midY - half, 2, half * 2);
     }
 
-    // ①-c 錨の名前のラベル（B124）。**帯に入るものだけ**を、印の右から帯の線の上に描画する（28px
-    // のレーンには線の上下に文字の入る余白が無いので、線をラベルの下だけ切って文字を載せる）。
-    // 空状態の文がレーンに出ているあいだは描画しない（文の下に名前が隠れる）。
+    // 歴史の錨の名前。印の右から、帯の線の上に描く。線は、文字の下だけ切る。何も無いときの文が
+    // 出ている間は描かない。
     const markHalf = Math.min(5, Math.floor(height / 2) - 1);
     let labels: readonly LaneLabel[] = [];
     if (emptyText === null && names.length > 0) {
@@ -305,7 +288,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
     }
     onLabelsDrawn?.(labels);
 
-    // ②画素の列ごとの印と密度帯。**図形の数は軸の画素数で頭打ちになる**（規則 2）。
+    // 列ごとの印と濃さ。
     const counts = aggregate.counts;
     const maxCount = aggregate.maxCount;
     for (let x = 0; x < aggregate.width; x += 1) {
@@ -335,8 +318,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
 
   const handlePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLCanvasElement>) => {
-      // **主ボタンだけ**（増分 7 の手直し 項目 6）。旧版は右ボタンの押下でも「その年へ
-      // 移動」が走っていた ―― 右クリックはメニューを開く操作で、年を動かしてはいけない。
+      // 左ボタンだけ。右クリックはメニューを開くので、年を動かさない。
       if (e.button !== 0) return;
       const canvas = e.currentTarget;
       const rect = canvas.getBoundingClientRect();
@@ -346,7 +328,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
       onHitTestMs(performance.now() - started);
 
       if (hit.kind === LANE_HIT.None) {
-        // 空の帯は表示している目盛りの粒度で移動する（B1058）。印の動きは従来どおり。
+        // 印の無い所は、出ている目盛りの単位で移る。
         const unit = railTicks(view, calendar, targetTicks)[0]?.unit ?? 'year';
         onJumpToEmpty(laneTimeAtPixel(px, view, calendar, unit));
         return;
@@ -397,7 +379,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
     [onContextMenuAt, source, view, entries, calendar],
   );
 
-  // 案内の文が省略記号で切れても全文を読めるよう、canvas の title にも入れる（B140）。
+  // 案内の文が省略記号で切れても全文を読めるよう、canvas の title にも入れる。
   const laneTitle = !hasSelection ? RAIL_STRINGS.laneEmptyNoSelection : (emptyText ?? RAIL_STRINGS.laneLabel);
 
   return (
@@ -424,9 +406,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
           ref={bundleRef}
           className="rail__bundle"
           data-testid="anchor-bundle"
-          /* **画面座標で置く**（`position: fixed`）。レールは `overflow: hidden` なので、
-             帯の子として上へ伸ばすと切れて中の行が押せない ―― ポップオーバーの器
-             （`shell/OptionPopover` の作法 1）と同じ理由・同じ形にする。 */
+          /* 画面の座標で置く。帯の中に置くと、`overflow: hidden` で切れて押せない。 */
           style={{
             '--rail-bundle-x': `${String(Math.round(bundle.clientX))}px`,
             bottom: `${String(Math.round(window.innerHeight - bundle.laneTop + 4))}px`,
