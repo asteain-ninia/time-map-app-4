@@ -805,12 +805,13 @@ function primitiveLonSpan(
 ): { min: number; max: number } | undefined {
   switch (p.kind) {
     case 'point': {
-      const margin = p.icon !== undefined && Number.isFinite(zoom) && zoom > 0 ? p.radiusPx / zoom : 0;
+      const margin = screenMarginDegrees(p.radiusPx, zoom);
       return { min: p.at.lon - margin, max: p.at.lon + margin };
     }
     case 'handle': {
-      const margin = p.pointIcon !== undefined && Number.isFinite(zoom) && zoom > 0
-        ? Math.max(p.radiusPx + p.strokeWidthPx / 2, p.ring === undefined ? 0 : p.ring.radiusPx + p.ring.widthPx / 2) / zoom : 0;
+      const reach = Math.max(p.radiusPx + p.strokeWidthPx / 2,
+        p.ring === undefined ? 0 : p.ring.radiusPx + p.ring.widthPx / 2);
+      const margin = screenMarginDegrees(reach, zoom);
       return { min: p.at.lon - margin, max: p.at.lon + margin };
     }
     case 'label': {
@@ -823,8 +824,14 @@ function primitiveLonSpan(
       return { min: at.lon + (extent.left * p.fontPx) / zoom, max: at.lon + (extent.right * p.fontPx) / zoom };
     }
     case 'line':
-    case 'gridline':
-      return lonSpanOfPoints(p.points);
+    case 'gridline': {
+      const span = lonSpanOfPoints(p.points);
+      if (span === undefined) return undefined;
+      // 折れ線の miter 接続は線幅の半分より外に出うる。2 点の場合は線自体の両側の幅だけ。
+      // Canvas の既定 miterLimit=10 の上界を用いて安全側に候補を残す。
+      const margin = screenMarginDegrees(p.widthPx / 2 * (p.points.length > 2 ? 10 : 1), zoom);
+      return { min: span.min - margin, max: span.max + margin };
+    }
     case 'polygon':
       return lonSpanOfPoints(p.ring);
     case 'basemap':
@@ -832,6 +839,10 @@ function primitiveLonSpan(
     default:
       return assertNeverPrimitiveSpan(p);
   }
+}
+
+function screenMarginDegrees(pixels: number, zoom: number): number {
+  return Number.isFinite(zoom) && zoom > 0 ? pixels / zoom : 0;
 }
 
 // 経度範囲のキャッシュ（bughunt3 #low: `drawBatch` ごとの再計算を解消）。
