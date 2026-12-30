@@ -405,3 +405,78 @@ describe('錨編集で写した形の頂点（B690）', () => {
     sound(after);
   });
 });
+
+describe('輪の始まりの点と、同じ中身の歴史の錨', () => {
+  const rotated = (ring: readonly Pt[], from: number): readonly Pt[] => [...ring.slice(from), ...ring.slice(0, from)];
+  const ids = { nextVertexId: () => asVertexId('x'), nextRingId: () => asRingId('x') };
+  const move = (root: DomainRoot, ring: readonly Pt[]): DomainRoot => {
+    const result = createLiveShapeEditBinding({ getRoot: () => root, ...ids }, UI_COMMAND_LABEL.VertexMove).startProcess(
+      createEditProposal(F('A'), Y(1000), buildSnapshot({ feature: leafOf('A', ring.map(([v]) => v)), vertices: verts(ring) })));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result));
+    return result.state;
+  };
+  const places = (root: DomainRoot, id: string, year: number): string[] =>
+    ringOf(root, id, year).map((v) => `${v.id}@${String(v.lon)},${String(v.lat)}`).sort();
+
+  it.each([0, 1, 2, 3])('番号が消える角と動く角を一緒に置いても、消えた番号を隣のより新しい年に残さない（始まり %i）', (from) => {
+    const b: readonly Pt[] = [['b0', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['b3', 10, 10]];
+    const after = move(project([
+      hist('A', [
+        rec('A', 0, rotated([['a0', 0, 0], ['a1', 5, 0], ['a2', 7, 10], ['a3', 0, 10]], from)),
+        rec('A', 1600, rotated([['a0', 0, 0], ['z1', 5, 0], ['a2', 5, 10], ['a3', 0, 10]], from)),
+      ]),
+      hist('B', [rec('B', 0, b)]),
+    ]), rotated([['a0', 0, 0], ['a1', 10, 4], ['a2', 10, 6], ['a3', 0, 10]], from));
+    expect(starts(after, 'B')).toEqual(['0', '1000', '1600']);
+    expect(ringOf(after, 'B', 1000).map((v) => v.id)).toEqual(expect.arrayContaining(['a1', 'a2']));
+    expect(ringOf(after, 'B', 1600).map((v) => v.id)).toEqual(['b0', 'b1', 'b2', 'b3']);
+    sound(after);
+  });
+
+  // B は北緯 40 度の 1 点で北側を一周し、C は前から B の境に角が 2 つ乗っている。
+  const cap = oneYear(face('B', { at: [[0, 40]], side: N }));
+  const standing = (lon: number): FeatureHistory => oneYear(face('C', box(lon, 20, lon + 20, 40)));
+  const west = (left: number, right: number, from: number): readonly Pt[] =>
+    rotated([['a0', -10, 10], ['a1', 60, 10], ['a2', 60, right], ['a3', -10, left]], from);
+
+  it.each([0, 1, 2, 3])('一周する輪に前から片側だけの角があっても、置いた角を 2 つとも入れ、離れる年ごとに外す（始まり %i）', (from) => {
+    for (const lon of [100, 120]) {
+      const after = move(project([cap, standing(lon), hist('A', [
+        rec('A', 900, west(30, 30, from)), rec('A', 1200, west(20, 30, from)), rec('A', 1400, west(20, 20, from)),
+      ])]), west(40, 40, from));
+      expect(starts(after, 'B')).toEqual(['1000', '1200', '1400']);
+      const cornersAt = (year: number) => ringOf(after, 'B', year).map((v) => v.id).filter((id) => id.startsWith('a')).sort();
+      expect([1000, 1200, 1400].map(cornersAt)).toEqual([['a2', 'a3'], ['a2'], []]);
+      expect(places(after, 'C', 1000)).toEqual(expect.arrayContaining(places(project([standing(lon)]), 'C', 1000)));
+      expect(issues(after)).toEqual([]);
+    }
+  });
+
+  it('長い辺を割る点と同じ位置に前から角があっても、割る点の場所は、置いた面の輪の始まりによらない', () => {
+    // B の 1 点の輪を 3 つに割る点は経度 120・-120 度で、C の角 (120,40) と同じ位置にある。
+    const ring = (y: number, from: number): readonly Pt[] =>
+      rotated([['w0', -30, 20], ['w1', 68, 20], ['a3', 33, y], ['a2', 12, y], ['a1', -6, y], ['a0', -16, y]], from);
+    const placed = [0, 1, 2, 3, 4, 5].map((from) =>
+      places(move(project([cap, standing(100), hist('A', [rec('A', 900, ring(30, from))])]), ring(40, from)), 'B', 1000));
+    expect(placed[0]).toEqual(expect.arrayContaining(['a0@-16,40', 'a1@-6,40', 'a2@12,40', 'a3@33,40']));
+    for (const other of placed) expect(other).toEqual(placed[0]);
+  });
+
+  it('つないだ隣の角の番号が替わった後に元の番号の頂点が動いても、同じ中身の歴史の錨を増やさない', () => {
+    const p = (year: number, ring: readonly Pt[], end?: number) => rec('P', year, ring, {}, end);
+    const after = move(project([
+      hist('A', [rec('A', 0, [['w0', 0, 0], ['w1', 0, 14], ['a', 5, 5]])]),
+      hist('B', [rec('B', 0, [['b0', 10, -5], ['b1', 20, -5], ['b2', 20, 15], ['b3', 10, 15]])]),
+      hist('P', [
+        p(500, [['p', 10, 5], ['s0', 9, 1], ['s1', 10, 2]]),
+        p(1200, [['r', 4, -9], ['s0', 9, -8], ['s1', 5, -7]]),
+        p(1400, [['p', 4, -9], ['s0', 9, -8], ['s1', 5, -7]]),
+      ]),
+      hist('Q', [rec('Q', 1200, [['q', 10, 5], ['q0', 9, 1], ['q1', 10, 2]])]),
+    ]), [['w0', 0, 0], ['w1', 0, 14], ['a', 10, 5]]);
+    expect(starts(after, 'A')).toEqual(['0', '1000', '1200']);
+    expect(starts(after, 'B')).toEqual(['0', '1000', '1200']);
+    expect(['A', 'B'].map((id) => [1000, 1200, 1400].map((year) => idAt(after, id, year, [10, 5])))).toEqual([['p', 'q', 'q'], ['p', 'q', 'q']]);
+    expect(issues(after)).toEqual([]);
+  });
+});

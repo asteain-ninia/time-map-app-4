@@ -13,7 +13,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
 
-import { absorbRepeatedAnchors } from './absorb-repeated-anchors';
+import { absorbAddedAnchors, absorbRepeatedAnchors } from './absorb-repeated-anchors';
 import type { TimeInterval } from './series-intervals';
 
 const calendar = getCalendar('gregorian');
@@ -97,5 +97,25 @@ describe('absorbRepeatedAnchors: 消す歴史の錨の範囲', () => {
 
   it('この地物の記録の無い歴史の錨は、続いていてもまとめない', () => {
     expect(yearsAfter([at(1000, face()), at(1200, null), at(1400, null)])).toEqual([1000, 1200, 1400]);
+  });
+});
+
+describe('absorbAddedAnchors: この確定で増えた錨だけを消す', () => {
+  const years = (before: AnchorSeries, after: AnchorSeries) =>
+    absorbAddedAnchors([{ featureId: ID, series: before }], [{ featureId: ID, series: after }], timePointYear(1000), calendar)[0]!
+      .series.entries.map((e) => [e.start.year, e.end?.year ?? null]);
+
+  it('前からある年と編集した年の錨は、すぐ前と同じ中身でも残す', () => {
+    const before = { entries: [at(500, face()), at(1200, face())] };
+    const after = { entries: [at(500, face()), at(1000, face()), at(1100, face()), at(1200, face()), at(1300, face(), 1500)] };
+    expect(years(before, after)).toEqual([[500, null], [1000, null], [1200, 1500]]);
+  });
+
+  it('途切れの後の錨と、中身の違う錨は残す。変わっていない記録は同じ物を返す', () => {
+    const before = { entries: [at(500, face())] };
+    const after = { entries: [at(500, face(), 700), at(800, face()), at(900, null)] };
+    expect(years(before, after)).toEqual([[500, 700], [800, null], [900, null]]);
+    const histories = [{ featureId: ID, series: before }];
+    expect(absorbAddedAnchors(histories, histories, timePointYear(1000), calendar)).toBe(histories);
   });
 });

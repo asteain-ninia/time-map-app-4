@@ -117,17 +117,19 @@ export function* shareOnBorders(
       collect(id, owned(here, corners.get(id)!), start, end);
     }
   }
+  // 古い年に終わる組から入れる。同じ年に終わるなら、新しい年に始まる組から入れる。後の組が歴史の錨を分けると、先に入れた
+  // 頂点が、置いた面のもう引かない年の記録にも写る。
+  const ordered = [...groups.values()].sort((a, b) => compareEnds(a.end, b.end, calendar) || compare(b.start, a.start, calendar));
   // 同じ輪を異なる期間の組が割る場合だけ、その輪を持つ履歴で期間をそろえる。
   const batches = new Map<FeatureId, ShareGroup[]>();
-  if (groups.size > 1) {
-    const periods = [...groups.values()];
+  if (ordered.length > 1) {
     for (const history of histories) {
-      const aligned = shortRingBatches(history, periods, calendar);
+      const aligned = shortRingBatches(history, ordered, calendar);
       if (aligned) batches.set(history.featureId, aligned);
     }
   }
   let work = histories;
-  for (const { start, end, vertices } of groups.values()) {
+  for (const { start, end, vertices } of ordered) {
     yield;
     work = shareGroup(work, vertices, start, calendar, mint, exists, end, (id) => !batches.has(id));
   }
@@ -139,6 +141,9 @@ export function* shareOnBorders(
   }
   return work;
 }
+
+const compareEnds = (a: TimePoint | null, b: TimePoint | null, calendar: Calendar): number =>
+  a === null || b === null ? Number(a === null) - Number(b === null) : compare(a, b, calendar);
 
 interface ShareGroup extends TimeInterval {
   readonly vertices: Map<VertexId, readonly Placement[]>;
@@ -203,14 +208,13 @@ function restoredCorners(
     if (!wanted) continue;
     for (let i = 1; i < series.entries.length; i += 1) {
       const { start, anchor: { snapshot } } = series.entries[i]!;
-      const end = effectiveEnd(series.entries, i - 1, calendar);
-      if (end === null || compare(end, start, calendar) !== 0) continue;
       const before = series.entries[i - 1]!.anchor.snapshot;
       const owner = before.features.find((f) => f.id === featureId);
       if (owner?.kind !== FEATURE_KIND.Leaf) continue;
       const spots = new Set<string>();
       for (const id of referencedVertexIds(owner)) {
         const stop = wanted.get(id);
+        // 番号が残っていれば、置いた角そのものが動いた年なので、元の位置に来た別の角は配らない。
         if (stop && compare(start, stop, calendar) === 0 && !snapshot.vertices.byId.has(id)) {
           spots.add(samePointKey(getVertex(before.vertices, id)!.coordinate));
         }

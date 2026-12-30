@@ -11,7 +11,8 @@ import { finishProcessSteps } from '../domain/finish-steps';
 import { asVertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 
-import { Y, aggOf, calendar, hist, leafOf, verts, type EntrySpec } from './fixtures-vanish-shape';
+import { F, Y, aggOf, calendar, hist, leafOf, verts, type EntrySpec } from './fixtures-vanish-shape';
+import { face } from './fixtures-world-circling';
 
 type Pt = readonly [string, number, number];
 const rec = (id: string, year: number, ring: readonly Pt[]): EntrySpec => ({
@@ -162,6 +163,75 @@ describe('置いた頂点を隣の境へ入れる', () => {
     expect(inB).toContain('p');
     expect(inB).not.toContain('q');
     expect(both[2]).toBe(histories[2]);
+  });
+
+  it('同じ年に終わる組は、新しい年に始まる方から入れる。引かなくなった番号を、後の角のために分けた年に残さない', () => {
+    // p は 1100 年に番号が消える。q は 1200 年に境へ移り、どちらも 1500 年に別の位置へ動く。
+    const west = (p: Pt, q: Pt): readonly Pt[] => [['a', 0, 0], p, q, ['d', 0, 10]];
+    const after = share([
+      hist('A', [
+        rec('A', 1000, west(['p', 12, 2], ['q', 8, 8])), rec('A', 1100, west(['r', 6, 2], ['q', 8, 8])),
+        rec('A', 1200, west(['r', 6, 2], ['q', 12, 8])), rec('A', 1500, west(['p', 6, 3], ['q', 6, 8])),
+      ]),
+      hist('B', [rec('B', 0, B)]),
+    ], ['p', 'q']);
+    expect(after[1]!.series.entries.map((e) => e.start.year)).toEqual([0, 1000, 1200, 1500]);
+    expect(ringsOf(after, 1).map((ring) => ring.filter((id) => 'pq'.includes(id)))).toEqual([[], ['p'], ['q'], []]);
+  });
+
+  it.each([1500, 1450])('角が隣の頂点から元の番号へ戻る年にも共有する。置いた面の記録が途切れていても同じ（%i 年に途切れる）', (end) => {
+    const back = touching(2).map(([v, x, y]): Pt => [v === 'p' ? 'q' : v, x, y]);
+    const histories = [
+      hist('A', [{ ...rec('A', 1000, touching(2)), end }, rec('A', 1500, back)]),
+      hist('N', [rec('N', 1000, [['p', 12, 2], ['n1', 11, -4], ['n2', 12, -4]]), rec('N', 1500, [['p', 12, 0], ['n1', 11, -4], ['n2', 12, -4]])]),
+      hist('B', [rec('B', 0, B)]),
+    ];
+    const after = finishProcessSteps(shareOnBorders(histories, new Map([[asVertexId('p'), new Set([F('A')])]]), Y(1000), calendar, () => asVertexId('x')));
+    expect(ringsOf(after, 2).map((ring) => ring.filter((id) => 'pq'.includes(id)))).toEqual([[], ['p'], ['q']]);
+  });
+
+  it('置いた角そのものが動いた年に、元の位置へ来た別の角は配らない', () => {
+    const moved: readonly Pt[] = [['a1', 0, 0], ['p', 6, 1], ['z', 12, 2], ['a4', 0, 10]];
+    const b = hist('B', [rec('B', 0, B)]);
+    const after = share([hist('A', [rec('A', 1000, touching(2)), rec('A', 1500, moved)]), b]);
+    expect(ringsOf(after, 1)[1]).toContain('p');
+    expect(after[1]!.series.entries[2]!.anchor.snapshot).toEqual(b.series.entries[0]!.anchor.snapshot);
+  });
+
+  describe('1〜2 点で世界を一周する輪', () => {
+    const cap = (year: number): EntrySpec => {
+      const { feature, vertices } = face('B', { at: [[0, 40], [-150, 40]], side: 'north' });
+      return { year, features: [feature], vertices };
+    };
+    const lines = (histories: readonly FeatureHistory[], i: number) =>
+      histories[i]!.series.entries.map(({ start, anchor: { snapshot: { features, vertices } } }) =>
+        [start.year, features[0]!.kind === 'leaf' ? features[0]!.shape.rings[0]!.vertexIds.map((id) => [String(id), vertices.byId.get(id)!.coordinate.lon] as const) : []] as const);
+    const shareMinting = (histories: readonly FeatureHistory[], placed: readonly string[]) => {
+      let n = 0;
+      return finishProcessSteps(shareOnBorders(histories, new Map(placed.map((id) => [asVertexId(id), new Set([F('A')])])), Y(1000), calendar,
+        () => asVertexId(`x${String((n += 1))}`)));
+    };
+    const west = (y: number, m: number, right: string): readonly Pt[] => [['w', -30, 20], ['e', 68, 20], [right, 19, y], ['m', 1, m], ['l', -23, 40]];
+
+    it('長い辺を割る点は、同じ場所なら歴史の錨ごとに番号を替えない', () => {
+      const after = shareMinting([
+        hist('A', [rec('A', 1000, west(40, 40, 'r')), rec('A', 1600, west(30, 40, 'r'))]), hist('B', [cap(1000), cap(1350)]),
+      ], ['r', 'm', 'l']);
+      const [first, second] = lines(after, 1);
+      expect([first![0], second![0]]).toEqual([1000, 1350]);
+      const divider = first![1].find(([id]) => id.startsWith('x'))!;
+      expect(second![1]).toContainEqual(divider);
+    });
+
+    it('一周する輪に、同じ期間の角しか乗らないなら、ほかの角が動く年では分けない', () => {
+      const c = hist('C', [rec('C', 100, [['c0', 100, 20], ['c1', 120, 20], ['c2', 120, 40], ['c3', 100, 40]])]);
+      const renamed = (y: number): readonly Pt[] => west(28, y, 'z').map(([id, lon, lat]) => id === 'l' ? ['k', lon, 28] : [id, lon, lat]);
+      const after = shareMinting([
+        hist('A', [rec('A', 1000, west(40, 34, 'r')), rec('A', 1100, renamed(26))]), hist('B', [cap(100), cap(1350)]), c,
+      ], ['r', 'm', 'l']);
+      expect(lines(after, 1).map(([year]) => year)).toEqual([100, 1000, 1350]);
+      expect(lines(after, 2).map(([year]) => year)).toEqual([100, 1000]);
+    });
   });
 
   it('極の線の途中には入れない', () => {
