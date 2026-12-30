@@ -8,6 +8,7 @@ import {
   type AggregateFeature,
   type LeafFeature,
 } from '../feature';
+import type { GeoMultiPolygon } from '../geometry/index';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
@@ -42,6 +43,23 @@ export function squareLeaf(
   return { feature, store: createVertexStore(vertices) };
 }
 
+/** 平面の面積（度の 2 乗。穴を引く）。本体の面積の計算は使わず、検査の側で測る。 */
+export function planarArea(mp: GeoMultiPolygon): number {
+  let total = 0;
+  for (const poly of mp) {
+    poly.forEach((ring, ri) => {
+      let acc = 0;
+      for (let i = 0; i < ring.length; i += 1) {
+        const p = ring[i]!;
+        const q = ring[(i + 1) % ring.length]!;
+        acc += p.lon * q.lat - q.lon * p.lat;
+      }
+      total += (ri === 0 ? 1 : -1) * Math.abs(acc / 2);
+    });
+  }
+  return total;
+}
+
 /** A unit square [0,10]² leaf. */
 export function unitSquare(featureId = 'sq') {
   return squareLeaf(featureId, [
@@ -50,49 +68,6 @@ export function unitSquare(featureId = 'sq') {
     createCoordinate(10, 10),
     createCoordinate(0, 10),
   ]);
-}
-
-/** A square leaf with a central square hole (territory + hole). */
-export function squareWithHole(featureId = 'wh'): {
-  feature: LeafFeature;
-  store: VertexStore;
-} {
-  const outerIds = [
-    asVertexId(`${featureId}-o0`),
-    asVertexId(`${featureId}-o1`),
-    asVertexId(`${featureId}-o2`),
-    asVertexId(`${featureId}-o3`),
-  ];
-  const outerCoords = [
-    createCoordinate(0, 0),
-    createCoordinate(10, 0),
-    createCoordinate(10, 10),
-    createCoordinate(0, 10),
-  ];
-  const holeIds = [
-    asVertexId(`${featureId}-h0`),
-    asVertexId(`${featureId}-h1`),
-    asVertexId(`${featureId}-h2`),
-    asVertexId(`${featureId}-h3`),
-  ];
-  const holeCoords = [
-    createCoordinate(3, 3),
-    createCoordinate(7, 3),
-    createCoordinate(7, 7),
-    createCoordinate(3, 7),
-  ];
-  const vertices: Vertex[] = [];
-  outerIds.forEach((id, i) => vertices.push(createVertex(id, outerCoords[i]!)));
-  holeIds.forEach((id, i) => vertices.push(createVertex(id, holeCoords[i]!)));
-  const territory = createTerritoryRing(asRingId(`${featureId}-rt`), outerIds);
-  const hole = createHoleRing(asRingId(`${featureId}-rh`), holeIds, territory.id);
-  const feature = createLeafFeature(
-    asFeatureId(featureId),
-    ATTRS,
-    COLOR,
-    createShape([territory, hole]),
-  );
-  return { feature, store: createVertexStore(vertices) };
 }
 
 /**

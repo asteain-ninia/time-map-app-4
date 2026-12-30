@@ -12,70 +12,25 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
-import { parentNone } from '../affiliation/decision';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { DRILL_STATUS } from '../drill/drill';
 import { toEditProposal as drillToEdit } from '../drill/proposal';
-import { FEATURE_KIND, createLeafFeature, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
-import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { FEATURE_KIND, createLeafFeature } from '../feature';
+import { asAnchorId, asFeatureId } from '../ids';
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
 import { executeSplit } from '../knife/split-geometry';
-import { propertyInherit } from '../merge/decision';
-import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { checkConsistency } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
-import type { DomainProject, FeatureHistory } from '../persistence/index';
-import { createShape, createTerritoryRing } from '../ring';
+import { CAL, projectOf } from '../persistence/fixtures';
+import type { DomainProject } from '../persistence/index';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
+import { createVertexStore } from '../vertex';
 import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
-import { applyMergeProposal } from './apply-merge-proposal';
-import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
-
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
-const leaf = (id: string, vs: readonly Vertex[]): LeafFeature =>
-  createLeafFeature(
-    asFeatureId(id),
-    createBasicAttributes(`${id}国`, 0, 3000),
-    COLOR,
-    createShape([createTerritoryRing(asRingId(`${id}-r`), vs.map((x) => x.id))]),
-  );
-function history(id: string, anchors: readonly (readonly [number, readonly Vertex[]])[]): FeatureHistory {
-  return {
-    featureId: asFeatureId(id),
-    series: normalizeSeries(
-      anchors.map(([year, vertices], i) =>
-        createAnchorEntry(
-          createAnchor(asAnchorId(`${id}-${String(year)}`), createAnchorSnapshot([leaf(id, vertices)], createVertexStore(vertices))),
-          timePointYear(year),
-          i + 1 < anchors.length ? timePointYear(anchors[i + 1]![0]) : null,
-        ),
-      ),
-      CAL,
-    ),
-  };
-}
-const proj = (histories: FeatureHistory[]): DomainProject => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS });
-
-function featuresAt(root: DomainProject, year: number): Feature[] {
-  return root.histories.flatMap((h) => {
-    const r = resolveAt(h.series, timePointYear(year), CAL);
-    return r.kind === 'present' ? [...r.entry.anchor.snapshot.features] : [];
-  });
-}
-function verticesAt(root: DomainProject, year: number): Vertex[] {
-  const seen = new Map<string, Vertex>();
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, timePointYear(year), CAL);
-    if (r.kind !== 'present') continue;
-    for (const x of r.entry.anchor.snapshot.vertices.byId.values()) if (!seen.has(String(x.id))) seen.set(String(x.id), x);
-  }
-  return [...seen.values()];
-}
+import { featuresAtYear, verticesAtYear } from './fixtures';
+import { COLOR, history, merge, project, seamBodies, v } from './fixtures-seam-lon';
+import { drillOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 function split(root: DomainProject, target: string, year: number, line: readonly [number, number][], inheritIndex = 0): DomainProject {
   const t = timePointYear(year);
@@ -97,39 +52,9 @@ function split(root: DomainProject, target: string, year: number, line: readonly
   return applySplitProposal(root, toEditProposal(proposal, t), CAL);
 }
 
-function merge(root: DomainProject, targets: readonly string[], year: number): DomainProject {
-  const t = timePointYear(year);
-  const r = mergeOnScreen(root, t, {
-    features: featuresAt(root, year),
-    vertices: createVertexStore(verticesAt(root, year)),
-    targetIds: targets.map((x) => asFeatureId(x)),
-    parentDecision: parentNone,
-    propertyDecision: propertyInherit(asFeatureId(targets[0]!)),
-    ids: freshIdPorts(),
-  });
-  if (r.status !== MERGE_STATUS.Proposal) throw new Error(`結合できない: ${JSON.stringify(r).slice(0, 300)}`);
-  return applyMergeProposal(root, toMergeEditProposal(r.proposal, t), CAL);
-}
-
-/** `year` 年に点 (±180, lat) を引く地物を「地物:id=経度」で。 */
-function at(root: DomainProject, year: number, lat: number): string[] {
-  const out: string[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, timePointYear(year), CAL);
-    if (r.kind !== 'present') continue;
-    for (const f of r.entry.anchor.snapshot.features) {
-      for (const id of referencedVertexIds(f)) {
-        const body = getVertex(r.entry.anchor.snapshot.vertices, id);
-        if (body === undefined || body.coordinate.lat !== lat || Math.abs(body.coordinate.lon) !== 180) continue;
-        out.push(`${String(f.id)}:${String(id)}=${String(body.coordinate.lon)}`);
-      }
-    }
-  }
-  return [...new Set(out)].sort();
-}
 function expectOne(root: DomainProject, years: readonly number[], lat = 10): void {
   for (const year of years) {
-    const bodies = at(root, year, lat);
+    const bodies = seamBodies(root, year, lat);
     const ids = new Set(bodies.map((x) => x.slice(x.indexOf(':') + 1, x.indexOf('='))));
     const lons = new Set(bodies.map((x) => x.slice(x.indexOf('=') + 1)));
     expect({ ids: ids.size, lons: lons.size }, `${String(year)} 年: ${bodies.join(' ')}`).toEqual({ ids: 1, lons: 1 });
@@ -148,7 +73,7 @@ function sameIdMixed(s0: 180 | -180, bLater: 180 | -180, northEast: boolean): Do
   const e1 = v('e1', -170, 0);
   const e2 = v('e2', -170, 10);
   const ne2 = v('ne2', -170, 20);
-  return proj([
+  return projectOf([
     history('W', [[0, [w0, a, b, c]], [1200, [w0, a, bL, c]]]),
     history('E', [[0, [a, e1, e2, b]], [1200, [a, e1, e2, bL]]]),
     history('N', [[0, [c, b, n2, n3]], [1200, [c, bL, n2, n3]]]),
@@ -156,31 +81,13 @@ function sameIdMixed(s0: 180 | -180, bLater: 180 | -180, northEast: boolean): Do
   ]);
 }
 
-/** 班のテストと同じ形（W・E は 1200 年に a を動かした錨を持つ。`later` が偽なら持たない）。 */
-function teamProject(later = true): DomainProject {
-  const a = v('a', 180, 0);
-  const aMoved = v('a', 179.5, 1);
-  const b = v('b', 180, 10);
-  const c = v('c', 170, 10);
-  const n2 = v('n2', 180, 20);
-  const w0 = v('w0', 170, 0);
-  const e1 = v('e1', -170, 0);
-  const e2 = v('e2', -170, 10);
-  return proj([
-    history('W', [[0, [w0, a, b, c]], ...(later ? ([[1200, [w0, aMoved, b, c]]] as const) : [])]),
-    history('E', [[0, [a, e1, e2, b]], ...(later ? ([[1200, [aMoved, e1, e2, b]]] as const) : [])]),
-    history('N', [[0, [c, b, n2, v('n3', 170, 20)]]]),
-    history('NE', [[0, [b, e2, v('ne2', -170, 20), n2]]]),
-  ]);
-}
-
 /** 1000 年に N の南東の角 b (180,10) に接する三角形（(176,10)-(180,10)-(176,14)）を穴あけする。新しい地物の id を返す。 */
 function drillAtCorner(root: DomainProject): { root: DomainProject; hole: string } {
   const t = timePointYear(1000);
-  const target = featuresAt(root, 1000).find((f) => f.id === asFeatureId('N'))!;
+  const target = featuresAtYear(root, 1000).find((f) => f.id === asFeatureId('N'))!;
   const d = drillOnScreen(root, {
     target,
-    store: createVertexStore(verticesAt(root, 1000)),
+    store: createVertexStore(verticesAtYear(root, 1000)),
     region: [createCoordinate(176, 10), createCoordinate(180, 10), createCoordinate(176, 14)],
     editBaseTime: t,
     newProperties: { attributes: createBasicAttributes('穴', 1000, 3000), color: COLOR },
@@ -188,7 +95,7 @@ function drillAtCorner(root: DomainProject): { root: DomainProject; hole: string
   });
   if (d.status !== DRILL_STATUS.Drilled) throw new Error(JSON.stringify(d).slice(0, 300));
   const after = applyDrillProposal(root, drillToEdit(d.proposal, t), CAL);
-  const hole = featuresAt(after, 1000).find((f) => /^f-\d+$/.test(String(f.id)))!;
+  const hole = featuresAtYear(after, 1000).find((f) => /^f-\d+$/.test(String(f.id)))!;
   return { root: after, hole: String(hole.id) };
 }
 
@@ -215,7 +122,7 @@ describe('B344: 同じ点の経度が 180 と -180 の 2 通りで記録され�
     const c = v('c', 170, 10);
     const n2 = v('n2', 180, 20);
     const e2 = v('e2', -170, 10);
-    const root = proj([
+    const root = projectOf([
       history('W', [[0, [v('w0', 170, 0), a, b2, c]], [1200, [v('w0', 170, 0), aMoved, b2, c]]]),
       history('E', [[0, [a, v('e1', -170, 0), e2, b2]], [1200, [aMoved, v('e1', -170, 0), e2, b2]]]),
       history('N', [[0, [c, b, n2, v('n3', 170, 20)]]]),
@@ -227,16 +134,16 @@ describe('B344: 同じ点の経度が 180 と -180 の 2 通りで記録され�
   });
 
   it('T4 穴あけ → 結び直し（直し残し）: N の角 b(180,10) に接する穴をあけ、穴の地物を先に選んで N と結ぶ', () => {
-    const drilled = drillAtCorner(teamProject());
+    const drilled = drillAtCorner(project(180, true, true));
     // 穴あけの結果: 点 (±180,10) を、N・穴の地物・隣が 1 つの id と 1 通りの経度で引く（B281）。
     expectOne(drilled.root, [1000, 1200, 2000]);
-    expect(at(drilled.root, 1000, 10).some((x) => x.startsWith(`${drilled.hole}:`))).toBe(true);
+    expect(seamBodies(drilled.root, 1000, 10).some((x) => x.startsWith(`${drilled.hole}:`))).toBe(true);
     expect(checkConsistency(drilled.root, CAL).inconsistencies).toEqual([]);
     expectOne(merge(drilled.root, [drilled.hole, 'N'], 1000), [1000, 1200, 2000]);
   });
 
   it('T4b 穴あけ → 結び直し: N を先に選ぶ', () => {
-    const drilled = drillAtCorner(teamProject());
+    const drilled = drillAtCorner(project(180, true, true));
     expectOne(merge(drilled.root, ['N', drilled.hole], 1000), [1000, 1200, 2000]);
   });
 
@@ -246,13 +153,13 @@ describe('B344: 同じ点の経度が 180 と -180 の 2 通りで記録され�
   ])(
     '穴あけ → 穴の地物を角 b を通る線で分ける → 1200 年に片の名前を変える → 1000 年に N と残りの片を結ぶ（N を先に選ぶ）: $label',
     ({ later }) => {
-      const drilled = drillAtCorner(teamProject(later));
+      const drilled = drillAtCorner(project(180, later, true));
       // 穴の地物（(176,10)-(180,10)-(176,14)）を、角 (180,10) に折れ点を置いた線で 2 つに分ける（頂点への吸着と同じ形）。
       const cut = split(drilled.root, drilled.hole, 1000, [[-179, 9], [180, 10], [174, 13]], 0);
-      const piece = featuresAt(cut, 1000).find((f) => /^f-\d+$/.test(String(f.id)) && String(f.id) !== drilled.hole)!;
+      const piece = featuresAtYear(cut, 1000).find((f) => /^f-\d+$/.test(String(f.id)) && String(f.id) !== drilled.hole)!;
       // 2 つの片も、隣と同じ 1 つの id・1 通りの経度で角を引く。
       expectOne(cut, [1000]);
-      const held = at(cut, 1000, 10);
+      const held = seamBodies(cut, 1000, 10);
       expect(held.filter((x) => x.startsWith(`${drilled.hole}:`) || x.startsWith(`${String(piece.id)}:`)), held.join(' ')).toHaveLength(2);
       // 1200 年に、新しい片の名前だけを変えた錨を足す（属性の編集と同じ形: 形と頂点の体はそのまま）。
       const hs = cut.histories.map((h) => {
@@ -279,7 +186,7 @@ describe('B344: 同じ点の経度が 180 と -180 の 2 通りで記録され�
           ),
         };
       });
-      const edited = proj(hs);
+      const edited = projectOf(hs);
       // 結ぶ前の入力は、読み込みの検査を通る。
       expect(checkConsistency(edited, CAL).inconsistencies).toEqual([]);
       const merged = merge(edited, ['N', drilled.hole], 1000);

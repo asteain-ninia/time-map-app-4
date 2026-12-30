@@ -17,6 +17,7 @@ import { applyPastEdit, createAnchorEntry, resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLeafFeature, createLineFeature, FEATURE_KIND, type Feature } from '../feature';
+import { history } from '../deletion/fixtures';
 import { quantizeCoordinate } from '../geometry/quantize';
 import { buildForest } from '../hierarchy/forest';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
@@ -52,20 +53,8 @@ interface Rec {
 }
 
 /** 地物 `id` の履歴。記録は始まりの順に渡す。 */
-function hist(id: string, records: readonly Rec[]): FeatureHistory {
-  return {
-    featureId: asFeatureId(id),
-    series: {
-      entries: records.map((r) =>
-        createAnchorEntry(
-          createAnchor(asAnchorId(`${id}-${String(r.start)}`), createAnchorSnapshot([r.feature], createVertexStore(r.vertices))),
-          Y(r.start),
-          r.end === undefined ? null : Y(r.end),
-        ),
-      ),
-    },
-  };
-}
+const hist = (id: string, records: readonly Rec[]): FeatureHistory =>
+  history(id, records.map(({ start, feature, ...rest }) => ({ ...rest, year: start, features: [feature] })));
 
 const edgeOf = (a: string, b: string): CollinearEdge => ({
   a: new Set([asVertexId(a)]),

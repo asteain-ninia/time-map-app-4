@@ -7,9 +7,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { deriveAnchorId } from '../anchor-id';
-import { createAnchorEntry } from '../anchor-series';
 import { parentExisting } from '../affiliation/decision';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -23,45 +20,19 @@ import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../persistence/consistency';
 import { applyRepair, REPAIR_OPTION } from '../persistence/repair';
-import type { DomainProject } from '../persistence/serialize';
 import { RING_KIND, createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import { validateRingHierarchy } from '../ring-hierarchy';
 import { getCalendar } from '../time/calendar';
-import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import { buildDirectDomainForLeaf } from './promote';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { box, netArea, projectOfLeaves, sequentialIdPorts, type BuiltLeaf } from './fixtures';
 
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const CAL = getCalendar('gregorian');
-const Y0 = timePointYear(0);
 const P = asFeatureId('P');
 const C = asFeatureId('C');
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-
-function box(w: number, s: number, e: number, n: number): GeoRing {
-  return [c(w, s), c(e, s), c(e, n), c(w, n)];
-}
-
-function shoelace(ring: GeoRing): number {
-  let sum = 0;
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    sum += a.lon * b.lat - b.lon * a.lat;
-  });
-  return Math.abs(sum) / 2;
-}
-
-function netArea(mp: GeoMultiPolygon): number {
-  let total = 0;
-  for (const poly of mp) {
-    poly.forEach((ring, i) => {
-      total += i === 0 ? shoelace(ring) : -shoelace(ring);
-    });
-  }
-  return total;
-}
 
 /** 2 つの形の重なりの面積を、±360 の写しごとに集合演算で測る。実装の整列に頼らない。 */
 function overlapArea(a: GeoMultiPolygon, b: GeoMultiPolygon): number {
@@ -84,12 +55,7 @@ interface PieceSpec {
   }[];
 }
 
-interface Built {
-  readonly feature: LeafFeature;
-  readonly vertices: readonly Vertex[];
-}
-
-function leafOf(id: string, pieces: readonly PieceSpec[], parentId?: FeatureId): Built {
+function leafOf(id: string, pieces: readonly PieceSpec[], parentId?: FeatureId): BuiltLeaf {
   const vertices: Vertex[] = [];
   let n = 0;
   const mint = (ring: GeoRing) =>
@@ -133,8 +99,8 @@ function band(w: number, s: number, e: number, n: number, step = 90): GeoRing {
 }
 
 function affiliate(
-  parent: Built,
-  child: Built,
+  parent: BuiltLeaf,
+  child: BuiltLeaf,
 ): { dd: LeafFeature; store: VertexStore; childArea: GeoMultiPolygon } {
   const store = createVertexStore([...parent.vertices, ...child.vertices]);
   const r = buildAffiliationProposal(
@@ -265,12 +231,7 @@ describe('B108 継ぎ目にかかる子は、親の全部の周で引かれる',
     const p = leafOf('P', TWO_PIECES);
     const k = leafOf('C', [{ outer: box(100, -1, 102, 1) }], P);
     const store = createVertexStore([...p.vertices, ...k.vertices]);
-    let n = 0;
-    const r = buildDirectDomainForLeaf(p.feature, buildForest([p.feature, k.feature]), [C], store, {
-      nextVertexId: () => asVertexId(`n${(n += 1)}`),
-      nextRingId: () => asRingId(`nr${(n += 1)}`),
-      nextFeatureId: () => asFeatureId(`nf${(n += 1)}`),
-    });
+    const r = buildDirectDomainForLeaf(p.feature, buildForest([p.feature, k.feature]), [C], store, sequentialIdPorts());
     if (r.kind !== 'domain') throw new Error(r.kind);
     const next = createVertexStore([...store.byId.values(), ...r.newVertices]);
     expect(netArea(alignMultiPolygon(resolveLeafShape(r.directDomain.shape, next)!))).toBeCloseTo(800, 6);
@@ -278,36 +239,8 @@ describe('B108 継ぎ目にかかる子は、親の全部の周で引かれる',
 });
 
 describe('B108 読み込みの修復', () => {
-  function projectOf(...items: Built[]): DomainProject {
-    return {
-      histories: items.map((s) => ({
-        featureId: s.feature.id,
-        series: {
-          entries: [
-            createAnchorEntry(
-              createAnchor(
-                deriveAnchorId(s.feature.id, Y0),
-                createAnchorSnapshot([s.feature], createVertexStore(s.vertices)),
-              ),
-              Y0,
-              null,
-            ),
-          ],
-        },
-      })),
-      settings: {
-        calendarId: 'gregorian',
-        gridSpacingDeg: 10,
-        snapDistancePx: 50,
-        autoColorDefault: true,
-      },
-      baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
-  }
-
   it.each(CASES)('1 回で解けて不整合が残らない: $name', ({ parent, child, expected }) => {
-    const root = projectOf(leafOf('P', parent), leafOf('C', [{ outer: child }], P));
+    const root = projectOfLeaves(leafOf('P', parent), leafOf('C', [{ outer: child }], P));
     const target = checkConsistency(root, CAL).inconsistencies[0]!;
     const repaired = applyRepair(root, target, REPAIR_OPTION.MaterializeDirectDomain, CAL);
     expect(repaired).not.toBe(root);

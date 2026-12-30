@@ -1,4 +1,4 @@
-// B39 の手直しのうち、追加の後始末を戻したあとも **残したもの** を固定する（2026-10-04）。
+// B39 の手直しのうち、追加の後始末を戻したあとも **残したもの** を固定する。
 //
 //   1. 集約地物の下に面を足したとき、上位領域の記録はどれも変わらない（下位領域は、足した面の側の所属だけで決まる）。
 //      直轄領を持たない集約地物で確かめる。
@@ -20,7 +20,7 @@ import {
   type LeafFeature,
 } from '../feature';
 import { createShape, createTerritoryRing } from '../ring';
-import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
+import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { createIdGeneratorState } from '../id-generator';
 import { existingSliceAt } from '../hierarchy/existence';
@@ -37,27 +37,14 @@ import { deriveAnchorId } from '../anchor-id';
 import { editFeatureInterval } from '../affiliation/interval-edit';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { parentExisting } from '../affiliation/decision';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { emptyProject } from '../persistence/fixtures';
+import { effectiveStateAt } from './materialize-over-time';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const T0 = timePointYear(0);
 const Y = (y: number): TimePoint => timePointYear(y);
 const P = asFeatureId('P');
-
-function emptyProject(): DomainProject {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 function square(
   id: string,
@@ -91,22 +78,7 @@ function add(root: DomainProject, s: { feature: Feature; vertices: readonly Vert
   });
 }
 
-function effectiveAt(root: DomainProject, at: TimePoint): { features: Feature[]; store: VertexStore } {
-  const features: Feature[] = [];
-  const verts: Vertex[] = [];
-  const seen = new Set<string>();
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, at, calendar);
-    if (r.kind !== 'present') continue;
-    for (const f of r.entry.anchor.snapshot.features) {
-      if (seen.has(f.id as string)) continue;
-      seen.add(f.id as string);
-      features.push(f);
-    }
-    for (const v of r.entry.anchor.snapshot.vertices.byId.values()) verts.push(v);
-  }
-  return { features, store: createVertexStore(verts) };
-}
+const effectiveAt = (root: DomainProject, at: TimePoint) => effectiveStateAt(root, at, calendar);
 
 /** 所属変更で `childId` を形を持つ末端 `parentId` の下へ移す（分け残しが生まれる経路）。 */
 function reparentUnderLeaf(root: DomainProject, childId: FeatureId, parentId: FeatureId, at = T0): DomainProject {

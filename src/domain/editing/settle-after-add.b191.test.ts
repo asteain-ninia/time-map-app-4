@@ -8,23 +8,22 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor } from '../anchor';
-import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
-import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
+import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type Feature } from '../feature';
+import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import { checkConsistency, type DomainProject } from '../persistence/index';
 import { effectiveParentId } from '../hierarchy/effective-parent';
 import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertex } from '../vertex';
 
 import { settleParentAfterAdd } from './settle-after-add';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { projectOf } from '../persistence/fixtures';
+import { history } from '../deletion/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -32,12 +31,7 @@ const Y = (y: number): TimePoint => timePointYear(y);
 const P = asFeatureId('P');
 const C = asFeatureId('C');
 
-interface Face {
-  readonly feature: LeafFeature;
-  readonly vertices: readonly Vertex[];
-}
-
-function face(id: string, corners: readonly (readonly [string, number, number])[], parent?: FeatureId): Face {
+function face(id: string, corners: readonly (readonly [string, number, number])[], parent?: FeatureId) {
   const vertices = corners.map(([vid, lon, lat]) => createVertex(asVertexId(vid), { lon, lat }));
   const feature = createLeafFeature(
     asFeatureId(id),
@@ -46,42 +40,17 @@ function face(id: string, corners: readonly (readonly [string, number, number])[
     createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
     parent === undefined ? {} : { parentId: parent },
   );
-  return { feature, vertices };
-}
-
-function history(owner: string, f: Face, spans: readonly (readonly [number, number | null])[]): FeatureHistory {
-  return {
-    featureId: asFeatureId(owner),
-    series: {
-      entries: spans.map(([start, end]) =>
-        createAnchorEntry(
-          createAnchor(asAnchorId(`a-${owner}-${String(start)}`), {
-            features: [f.feature],
-            vertices: createVertexStore(f.vertices),
-          }),
-          Y(start),
-          end === null ? null : Y(end),
-        ),
-      ),
-    },
-  };
+  return { features: [feature], vertices };
 }
 
 /** P は (0,0)-(40,40)、[1000, 1500) と [1600, 終わりなし]。C は中の 10×10、1100 年から終わりなし、P の下。 */
 function drawn(): DomainProject {
   const p = face('P', [['p0', 0, 0], ['p1', 40, 0], ['p2', 40, 40], ['p3', 0, 40]]);
   const c = face('C', [['c0', 10, 10], ['c1', 20, 10], ['c2', 20, 20], ['c3', 10, 20]], P);
-  return {
-    histories: [history('P', p, [[1000, 1500], [1600, null]]), history('C', c, [[1100, null]])],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    history('P', [{ year: 1000, end: 1500, ...p }, { year: 1600, ...p }]),
+    history('C', [{ year: 1100, ...c }]),
+  ]);
 }
 
 const at = (root: DomainProject, year: number): readonly Feature[] => effectiveStateAt(root, Y(year), calendar).features;

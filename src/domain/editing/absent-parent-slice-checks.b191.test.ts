@@ -3,56 +3,27 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, resolveAt } from '../anchor-series';
+import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { parentCreate, parentExisting, parentNone } from '../affiliation/decision';
 import { buildAffiliationProposal, buildAffiliationProposalForTargets } from '../affiliation/proposal';
-import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../feature';
+import { createAggregateFeature, type Feature } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
-import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { asAnchorId, asFeatureId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore, type Vertex } from '../vertex';
 import { deleteFeatureFromHistories } from '../deletion/bundle';
 import { judgeDeletion, type DeleteVerdict } from '../deletion/eligibility';
-import { shareCorners } from '../deletion/fixtures';
 
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { projectOf } from '../persistence/fixtures';
+import { featuresAtYear, square, verticesAtYear } from './fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
-
-/** `shareWith` の四角と同じ座標の角は、その頂点を使う（隣と共有頂点でつなぐ）。 */
-function square(
-  id: string,
-  ox: number,
-  parentId?: string,
-  shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
-): { feature: LeafFeature; vertices: Vertex[] } {
-  const corners = [
-    [ox, 0],
-    [ox + 10, 0],
-    [ox + 10, 10],
-    [ox, 10],
-  ];
-  const vertices = shareCorners(
-    corners.map((c, i) => createVertex(asVertexId(`${id}-v${i}`), { lon: c[0]!, lat: c[1]! })),
-    shareWith,
-  );
-  const ring = createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id));
-  const feature = createLeafFeature(
-    asFeatureId(id),
-    createBasicAttributes(id, 0, 9999),
-    color,
-    createShape([ring]),
-    parentId === undefined ? {} : { parentId: asFeatureId(parentId) },
-  );
-  return { feature, vertices };
-}
 
 function entry(tag: string, features: readonly Feature[], vertices: readonly Vertex[], start: number, end: number | null) {
   return createAnchorEntry(
@@ -75,39 +46,12 @@ function project(extraAnchor = true): DomainProject {
     featureId: asFeatureId(id),
     series: { entries },
   });
-  return {
-    histories: [
-      hist('A', [entry('A-anc', [a.feature], a.vertices, 3000, null)]),
-      hist('B', extraAnchor ? [entry('B-anc', [b.feature], b.vertices, 3000, 3650), entry('B-anc2', [b.feature], b.vertices, 3650, null)] : [entry('B-anc', [b.feature], b.vertices, 3000, null)]),
-      hist('P', [entry('P-anc', [p], [], 3400, 3600)]),
-      hist('C', [entry('C-anc', [c.feature], c.vertices, 3400, 3600)]),
-    ],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
-function featuresAtYear(root: DomainProject, year: number): Feature[] {
-  const out: Feature[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, timePointYear(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
-  }
-  return out;
-}
-function verticesAtYear(root: DomainProject, year: number): Vertex[] {
-  const out: Vertex[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, timePointYear(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
-  }
-  return out;
+  return projectOf([
+    hist('A', [entry('A-anc', [a.feature], a.vertices, 3000, null)]),
+    hist('B', extraAnchor ? [entry('B-anc', [b.feature], b.vertices, 3000, 3650), entry('B-anc2', [b.feature], b.vertices, 3650, null)] : [entry('B-anc', [b.feature], b.vertices, 3000, null)]),
+    hist('P', [entry('P-anc', [p], [], 3400, 3600)]),
+    hist('C', [entry('C-anc', [c.feature], c.vertices, 3400, 3600)]),
+  ]);
 }
 
 /** 3500 年に A を、3600 年で終わる P の下へ移した後の根（画面の所属変更と同じ確定）。 */
