@@ -173,21 +173,21 @@ function closestLon(
   return best;
 }
 
-/**
- * 画面の中で、名前の長方形が土地に収まる所を探す。まず、元の位置から画面の端へ寄せた所を試す。
- * 広い土地では、地図を動かしても滑らかに動く。収まらなければ、見えている緯線をいくつか調べる。
- * 細い入り江などは見つけられないことがある。土地の外へは置かない。
- *
- * ふつうの片は、画面のほうを周の数だけずらして比べる。一周する片は、広げた形を使う。
- */
-export function visibleNameSeat(
-  preferred: WorldPoint,
-  pixelBox: NameBox,
-  view: WorldRect,
-  zoom: number,
-  shape: GeoMultiPolygon,
-  world?: WorldArea,
-): WorldPoint | undefined {
+/** 名前を動かす先を探す範囲。経度は、画面の中央に近い周へ `shift` だけずらしてある。 */
+export interface SeatSearch {
+  readonly shift: number;
+  /** 名前の広がり（度）。 */
+  readonly box: NameBox;
+  /** 画面の範囲。 */
+  readonly screen: WorldRect;
+  /** 画面のうち、同じ土地が 2 度出ないよう一周までに絞った範囲。緯度は世界の中に収める。 */
+  readonly window: WorldRect;
+  /** 名前を置きたい所。画面の中に名前の全体が入る。 */
+  readonly ref: WorldPoint;
+}
+
+/** 名前を動かす先を探す準備をする。名前が画面より大きければ `undefined`。 */
+export function seatSearch(preferred: WorldPoint, pixelBox: NameBox, view: WorldRect, zoom: number): SeatSearch | undefined {
   if (!(zoom > 0) || !Number.isFinite(zoom)) return undefined;
   const box: NameBox = {
     left: pixelBox.left / zoom, right: pixelBox.right / zoom,
@@ -222,6 +222,27 @@ export function visibleNameSeat(
   const south = Math.max(-90, view.minLat);
   const north = Math.min(90, view.maxLat);
   if (!(east - west >= box.right - box.left && north - south >= box.bottom - box.top)) return undefined;
+  return { shift, box, screen, window: { minLon: west, maxLon: east, minLat: south, maxLat: north }, ref };
+}
+
+/**
+ * 画面の中で、名前の長方形が土地に収まる所を探す。まず、元の位置から画面の端へ寄せた所を試す。
+ * 広い土地では、地図を動かしても滑らかに動く。収まらなければ、見えている緯線をいくつか調べる。
+ * 細い入り江などは見つけられないことがある。土地の外へは置かない。
+ *
+ * ふつうの片は、画面のほうを周の数だけずらして比べる。一周する片は、広げた形を使う。
+ */
+export function visibleNameSeat(
+  preferred: WorldPoint,
+  pixelBox: NameBox,
+  view: WorldRect,
+  zoom: number,
+  shape: GeoMultiPolygon,
+  world?: WorldArea,
+): WorldPoint | undefined {
+  const search = seatSearch(preferred, pixelBox, view, zoom);
+  if (search === undefined) return undefined;
+  const { shift, box, ref, window: { minLon: west, maxLon: east, minLat: south, maxLat: north } } = search;
   let best: WorldPoint | undefined;
   let distance = Infinity;
   const tryPiece = (piece: GeoPolygon, delta: number): void => {
