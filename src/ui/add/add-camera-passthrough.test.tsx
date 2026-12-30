@@ -1,7 +1,7 @@
 // REGRESSION (bughunt: 追加(Add)/ナイフ(Knife)描画中は中ボタンパンとホイールズームが
 // 効かない).
 //
-// ROOT CAUSE the fix closes: while an add is in its DrawingフェーズんThe controller
+// ROOT CAUSE the fix closes: while an add is in its Drawing phase, the controller
 // mounts a full-surface input bridge ABOVE the map (教訓 5.14). It captured pointer
 // events to place vertices, but it only handled onPointerDown / onPointerMove — it
 // never forwarded the WHEEL or the MIDDLE-button pointer events to the live U40

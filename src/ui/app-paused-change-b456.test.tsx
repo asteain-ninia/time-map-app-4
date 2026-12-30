@@ -1,7 +1,7 @@
 // B456: 何も描いていない変更が重なりの画面で止まっているとき、終了の確認では「描きかけ」と
 // 表示しない。
 
-import { act, cleanup } from '@testing-library/react';
+import { act } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -21,7 +21,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

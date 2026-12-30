@@ -24,7 +24,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

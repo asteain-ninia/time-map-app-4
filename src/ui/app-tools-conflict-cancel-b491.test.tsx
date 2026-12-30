@@ -48,7 +48,6 @@ vi.mock('./shell/process-progress', async (importActual) => {
 
 // 画面全体を描画して計算を何十回も進めるので、PC の負荷が高いと 1 件が既定の 5 秒を超える。タイムアウトすると後続の
 // テストも続けて失敗する。
-vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(() => {
   cleanup();
@@ -135,7 +134,7 @@ interface ToolCase {
   readonly open: (app: AppBench) => Promise<void>;
   readonly fill: (app: AppBench) => Promise<void>;
   readonly commit: string;
-  /** 入れた中身がそのまま入っているか（真偽の並びで返し、`FILLED` か `EMPTY` と比べる）。 */
+  /** 入れた中身の今の状態。`filled` か `empty` と比べる。 */
   readonly entered: () => Record<string, string | boolean>;
   readonly filled: Record<string, string | boolean>;
   readonly empty: Record<string, string | boolean>;

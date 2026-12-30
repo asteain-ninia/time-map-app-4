@@ -1,6 +1,6 @@
 // B630: 名前の無い地物を地物一覧で改名するとき、内部の id を名前として記録しない。
 
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -13,7 +13,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

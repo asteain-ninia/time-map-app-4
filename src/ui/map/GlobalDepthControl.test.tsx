@@ -7,8 +7,6 @@
 // shift the whole map cell 28px); (c) apply / depth-M / emphasize / clear each
 // drive their callback.
 
-/// <reference types="@testing-library/jest-dom" />
-
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 

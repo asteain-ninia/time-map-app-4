@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { expect, it } from 'vitest';
 
 import { resolveAt } from '../../domain/anchor-series';
 import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixtures';
@@ -10,7 +10,6 @@ import { timePointYear } from '../../domain/time/time-point';
 import { RepairDialog } from './RepairDialog';
 import { applyChosenRepairs, buildRepairRows, REPAIR_OUTCOME, type RepairChoices } from './repair-flow';
 
-afterEach(cleanup);
 
 const at = (project: DomainProject, id: string, year: number) => {
   const owner = project.histories.find((h) => h.featureId === fid(id));

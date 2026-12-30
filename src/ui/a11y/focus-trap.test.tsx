@@ -3,12 +3,10 @@
 // ends of the dialog's focusable ring so it never escapes to the背面.
 
 import { useRef } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import { useKeepFocusInModal, useModalKeydown } from './focus-trap';
-
-afterEach(() => cleanup());
 
 /** A minimal dialog with three buttons, wired to the shared trap. */
 function Harness(props: { readonly onClose: () => void }): JSX.Element {

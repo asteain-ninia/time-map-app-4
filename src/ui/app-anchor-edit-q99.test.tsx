@@ -23,7 +23,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
-vi.setConfig({testTimeout:30_000});
 const cal=getCalendar('gregorian');
 const color=createColorInfo(false,'#102030','#405060','#708090');
 const project=(histories:readonly FeatureHistory[]):DomainProject=>({...buildEmptyProject(),histories});

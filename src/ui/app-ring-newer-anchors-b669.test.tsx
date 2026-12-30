@@ -20,8 +20,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 
-vi.setConfig({ testTimeout: 30_000 });
-
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -166,7 +164,6 @@ describe('下位領域を追加した国の直轄領でも、反映していな�
     act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '州' } }); });
     act(() => { fireEvent.change(screen.getByTestId('add-parent'), { target: { value: 'K' } }); });
     await app.click('add-save');
-    await app.flush();
   }
   /** 国の土地 `target` を押してから、`ring` にある穴・飛び地を削除する。 */
   async function remove(app: AppBench, target: readonly [number, number], ring: readonly [number, number]): Promise<void> {

@@ -1,4 +1,4 @@
-// 右クリックの「この線を消す」の項目づくり（増分 8C の中身 3 / 設計書 §E.1 V15）。
+// 右クリックで測量の線を削除する項目づくり（設計書 §E.1 V15）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -21,7 +21,7 @@ describe('surveyLineMenuItems', () => {
   const l2 = line(2, [0, 0], [0, 20]);
   const lines = [l1, l2];
 
-  it('当たった線が 1 本なら「この線を消す」1 項目', () => {
+  it('当たった線が 1 本なら、距離を付けない 1 項目', () => {
     expect(surveyLineMenuItems(lines, [2], GEO)).toEqual([
       { lineId: 2, label: SURVEY_STRINGS.removeThisLine },
     ]);
@@ -38,7 +38,7 @@ describe('surveyLineMenuItems', () => {
     expect(items[0]!.label).toBe('2,226km の線を削除');
   });
 
-  it('いまの線に無い id は飛ばす（残りが 1 本なら「この線を消す」）', () => {
+  it('いまの線に無い id は飛ばす（残りが 1 本なら、距離を付けない項目）', () => {
     expect(surveyLineMenuItems(lines, [9, 1], GEO)).toEqual([
       { lineId: 1, label: SURVEY_STRINGS.removeThisLine },
     ]);

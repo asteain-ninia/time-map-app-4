@@ -3,7 +3,7 @@
 //
 //   npx vitest run src/ui/app-point-line-color-b586.test.tsx
 
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
@@ -23,7 +23,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

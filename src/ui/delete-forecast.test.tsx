@@ -1,6 +1,6 @@
 // 全部の年の削除の確認に出す影響の一覧は、確定と同じ命令の結果から数える（B293）。
 //
-// 現状.md の B293 の例を、画面と同じ道（`forecastDeleteForRoot` → `buildDeleteImpactView`、確定は
+// B293 の例を、画面と同じ道（`forecastDeleteForRoot` → `buildDeleteImpactView`、確定は
 // `createDeleteFeatureCommandForRoot`）で固定する。一部の年だけ消える上位領域の文が、実際に残る年と合うこと
 // （B484）も同じ道で固定する。
 

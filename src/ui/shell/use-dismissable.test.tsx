@@ -1,11 +1,10 @@
 // 「◯◯ ▾」のパネルは、日本語変換を取り消す Esc では閉じない（B882）。
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 
 import { OptionPopover } from './OptionPopover';
 
-afterEach(() => cleanup());
 
 describe('日本語変換中の Esc', () => {
   it.each([{ isComposing: true }, { keyCode: 229 }])('パネルを閉じない（%j）', (ime) => {

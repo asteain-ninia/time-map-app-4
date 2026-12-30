@@ -20,7 +20,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 
-vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(() => {
   cleanup();

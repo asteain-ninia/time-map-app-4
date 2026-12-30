@@ -1,5 +1,5 @@
 // 終了要求の前にアプリ全体設定を書き換え、IPC 応答だけを遅らせる。
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { DEFAULT_APP_PREFS, type AppPrefs, type AppPrefsWriteResult } from '../shell/ipc/contract';
@@ -12,9 +12,7 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
-  vi.useRealTimers();
   captured.close = null;
 });
 

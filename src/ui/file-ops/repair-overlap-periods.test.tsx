@@ -71,12 +71,11 @@ it('同じ期間に甲→乙→丙→甲の優先があるなら選び直す', (
   expect(area(root, 'A', 1100)).toBe(100);
 });
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { vi } from 'vitest';
 import { RepairDialog } from './RepairDialog';
 import { buildRepairNamer } from './repair-names';
 import type { RepairChoices } from './repair-flow';
-afterEach(cleanup);
 it('読み込み修復から既存の競合解決を開き、残す地物を選び、選んだ期間だけ直す', () => {
   const root = scene();
   const report = checkConsistency(root, CAL);

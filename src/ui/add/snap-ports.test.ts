@@ -363,9 +363,8 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
     expect(hit?.onBoundary).toBe(false);
   });
 
-  it('境界の上は「内側」ではなく「線の上」として返る（増分 3 の手直し B1）', () => {
-    // 初版はここで null を返していた。断らない点は同じだが、**入れ子の見分けに使えない**
-    // ので、親の角へ吸着した瞬間に入れ子と認められなくなっていた（打つ順で結果が変わる）。
+  it('境界の上は「内側」ではなく「線の上」として返る', () => {
+    // 境界の上も入れ子の見分けに要る。返さないと、親の角へ吸着した点が、入れ子と認められなくなる。
     const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     const [hit] = ports.terminalsAt({ lon: 0, lat: 0 });
@@ -389,8 +388,7 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
   });
 
   it('B2: 形を含む面を **内側から外側の順** で返す（2 人目以降の子でも既定が決まる）', () => {
-    // 実測（再検証 r3）: 「一意なら既定」だと、含む面が「1 人目の子＋親」の 2 つになる 2 人目以降で
-    // 既定が入らず、そのまま「上位領域なし」で保存されていた。
+    // 2 人目以降の子では、含む面が「1 人目の子」と「親」の 2 つになる。
     const parent = squareLeaf('f-parent', 'v-p', 0, 0, 10);
     let root = withAdded(project([]), parent, time.year);
     const childBase = squareLeaf('f-child', 'v-c', 2, 2, 6); // 親の内側

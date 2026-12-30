@@ -246,12 +246,12 @@ class Session {
       .flatMap((ring) => ring.points.map((p) => p.split('@')[0]!))
       .sort();
   }
-  /** 共有頂点でつながっていない境（地物の組と形）。 */
   /** 地物 `id` の歴史の錨の始まりの年。 */
   anchorStarts(id: string): number[] {
     const h = this.root.histories.find((x) => x.featureId === asFeatureId(id));
     return h === undefined ? [] : h.series.entries.map((e) => e.start.year);
   }
+  /** 共有頂点でつながっていない境（地物の組と形）。 */
   seams(): string[] {
     return detectUnsharedSeamInconsistencies(this.root.histories, CAL).map(
       (i) => `${String(i.detail)}:${i.featureIds.map(String).join(',')}`,

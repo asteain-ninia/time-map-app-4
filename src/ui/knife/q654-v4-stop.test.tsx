@@ -1,4 +1,4 @@
-// #654 再審査3件の指定材料。保存・再読込後の輪そのものを読む。
+// 接する島・穴・一周する輪の共有辺を分割し、保存・再読込後の輪そのものを読む。
 import { expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import type { LeafFeature } from '../../domain/feature';

@@ -316,7 +316,6 @@ it('reparent options are initially pending; canceling at that point undoes nothi
   await app.click('tool-edit.reparent');
   await app.tap('reparent-input-layer',-60,0);
   await app.tap('reparent-input-layer',60,0);
-  // 旧台本は板の出現直後に isEnabled を1度読み、無効なら取り消していた。
   act(()=>fireEvent.click(screen.getByTestId('reparent-confirm')));
   expect(screen.getByTestId('reparent-options-dialog')).toBeInTheDocument();
   expect(screen.getByTestId('reparent-options-confirm')).toBeDisabled();
@@ -351,7 +350,7 @@ it('r3 named line + point + area: default last row is the area; hit miss and tru
   const rows=screen.getAllByTestId(/^feature-list-item-/);
   const last=rows.at(-1)!;
   act(()=>fireEvent.click(last));await app.flush();
-  // 通常のこの材料では旧台本でも最後の行は面だった。実際の Windows のクリック欠落までは未再現。
+  // 実際の Windows でクリックが欠けて届く形までは、ここでは再現していない。
   expect(app.text('app-active-feature')).toBe(area);
   await edit(app); await app.click('tool-edit.vertex');
   await app.tap('map-input-layer',-32,32);

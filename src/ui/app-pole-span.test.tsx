@@ -24,7 +24,6 @@ vi.mock('./state/store', async (load) =>
 );
 vi.setConfig({ testTimeout: 60_000 });
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

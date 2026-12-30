@@ -238,7 +238,7 @@ function cited(root: DomainRoot, id: FeatureId, year: number): readonly string[]
   );
 }
 
-/** 共有頂点でつながっていない境界（B324 の検出。データ整合性チェックにはまだ組み込んでいないので、直接呼び出す）。 */
+/** 共有頂点でつながっていない境界（B324 の検出）。データ整合性チェックでは知らせにだけ出るので、直接呼び出す。 */
 const seams = (root: DomainRoot): readonly string[] =>
   detectUnsharedSeamInconsistencies(root.histories, calendar).map(
     (i) => `${i.detail ?? ''}:${i.featureNames.join('|')}@${String(i.atTime?.year)}`,
@@ -369,7 +369,7 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
     expect(loadIssues(s)).toEqual([]);
   });
 
-  describe('交点 (40,20) を持つ下位領域 C の北に、同じくはみ出す D を C の北の角へ吸着して足す（2 人目の削りで (40,20) が直轄領の角でなくなる。審査の探針 7a・8）', () => {
+  describe('交点 (40,20) を持つ下位領域 C の北に、同じくはみ出す D を C の北の角へ吸着して足す（2 人目の削りで (40,20) が直轄領の角でなくなる）', () => {
     const D = asFeatureId('D');
     /** D: (35..45)×(20..30)。南の 2 角は C の北の 2 角（c3・c2）そのもの。 */
     const faceD = (parent?: FeatureId): Face =>

@@ -7,7 +7,7 @@
 // 吸着した角と同じ後追いが付く）。
 //
 // 「吸着した」は、足した面の頂点がほかの記録の頂点の id をそのまま持つこと（`add/proposal.ts` の
-// `buildGeometry`）。提案の `sharedCandidateIds` は誰も読まないので、判定に使わない。
+// `buildGeometry`）。提案の `sharedCandidateIds` は確定の処理が読まないので、判定に使わない。
 
 import { describe, expect, it } from 'vitest';
 

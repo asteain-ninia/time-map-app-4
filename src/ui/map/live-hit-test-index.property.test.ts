@@ -213,8 +213,7 @@ describe('liveHitTestAt broad-phase index ≡ full scan (S3c)', () => {
           zoom: fc.double({ min: 1, max: 200, noNaN: true, noDefaultInfinity: true }),
           sjx: fc.double({ min: -16, max: 16, noNaN: true, noDefaultInfinity: true }),
           sjy: fc.double({ min: -16, max: 16, noNaN: true, noDefaultInfinity: true }),
-          // 4/8/12 spans every production value (all real callers use the default 8 —
-          // grep-verified; no caller passes radiusPx at all, Codex #3).
+          // 本体が渡す値は 8〜16（`grab-radius.ts`）。ここでは既定の 8 と、その前後を試す。
           radiusPx: fc.constantFrom(4, 8, 12),
           controlIdx: fc.nat({ max: CONTROLS.length - 1 }),
           activeIdx: fc.nat({ max: ACTIVE_FEATURES.length - 1 }),

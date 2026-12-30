@@ -1,7 +1,7 @@
 // B257: 月日つきの時点を見て編集すると、どの入口からでもその日の歴史の錨になる。App 全体を描画し、画面と同じ構成で
 // 確認する。
 
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
@@ -39,7 +39,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

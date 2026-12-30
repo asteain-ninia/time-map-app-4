@@ -16,7 +16,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
-vi.setConfig({ testTimeout: 30_000 });
 
 type Point = readonly [number, number];
 const root = (app: AppBench) => app.store.getState().domain;

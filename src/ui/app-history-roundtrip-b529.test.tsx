@@ -17,7 +17,6 @@ import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-vi.setConfig({ testTimeout: 30_000 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const slice = (year: number, name: string, changed = false) => {

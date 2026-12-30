@@ -9,10 +9,9 @@
 // のに、**組み立て（App.tsx）は何ごともなく動き、単体テストは 1 本も落ちなかった**。
 // 分けた部品を「作って返す」形にすると、こういう「呼ばないと死ぬ 1 行」が生まれる。
 //
-// 実際に描かせて確かめる形は取れない（レンダラは実物のキャンバスと合成が要る）。代わりに
-// **組み立ての側のソースを読んで、`createMountRender` の産物に対して
-// `startRedrawScheduling()` を呼んでいることを見る**。同じやり方の先例が
-// `ui/shell/command-result.test.ts`（label の直書き走査）と
+// 見たいのは、アプリの組み立てが呼び忘れていないかである。そのため、**組み立ての側のソースを読んで、
+// `createMountRender` の産物に対して `startRedrawScheduling()` を呼んでいることを見る**。同じやり方の
+// 先例が `ui/shell/command-result.test.ts`（label の直書き走査）と
 // `domain/perf/offline-egress.test.ts` にある。
 //
 // 走査は「App.tsx」を名指ししない。`createMountRender` を呼んでいるファイルを全部拾って、

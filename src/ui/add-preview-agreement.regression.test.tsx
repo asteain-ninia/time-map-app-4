@@ -1,4 +1,4 @@
-// 第70: 止まったカーソルの Ctrl、確定拒否後、格子のプレビューを、押した結果と一致させる。実際の App
+// 止まったカーソルの Ctrl、確定拒否後、格子のプレビューを、押した結果と一致させる。実際の App
 // の画面座標、吸着・入力層、オプションバーの表示を通す。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';

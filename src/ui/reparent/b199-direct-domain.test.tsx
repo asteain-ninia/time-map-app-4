@@ -170,8 +170,6 @@ describe('B199 — 所属変更で地物を末端の下へ移すと、直轄領�
     ]);
     expect(issues(root)).toEqual([]);
     const s = reparentUnder(root, [L], P, 1000);
-    // 直す前は、読み込みの検査で (1) p1 の座標の食い違い（直轄領が 1000 年の座標のまま 1500 年も持つこと）
-    // と、(2) 1500 年の P が「子を持つ末端」になっていることの 2 点が報告された。
     expect(issues(s)).toEqual([]);
     for (const year of [1000, 1500, 1600]) {
       expect(recordedFeaturesAt(s, year).find((f) => f.id === P)?.kind).toBe(FEATURE_KIND.Aggregate);

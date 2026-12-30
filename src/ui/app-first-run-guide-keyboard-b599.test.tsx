@@ -77,6 +77,5 @@ describe('B599: 最初の案内はキーボードだけで閉じられる', () =
     expect(app.has('first-run-guide')).toBe(false);
     // 今回だけ閉じる。設定は変更しない。
     expect(app.store.getState().appSettings.showFirstRunGuide).toBe(true);
-    // App を丸ごと描いて 40 回以上打鍵するので、ほかの検査と並んで回ると既定の 5 秒を超える。
-  }, 30_000);
+  });
 });

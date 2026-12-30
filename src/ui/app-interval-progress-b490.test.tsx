@@ -38,7 +38,6 @@ vi.mock('./shell/process-progress', async (importActual) => {
       : options) };
 });
 
-vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(() => {
   cleanup();

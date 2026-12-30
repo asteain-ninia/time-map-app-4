@@ -99,7 +99,7 @@ function directDomainsAt(root: DomainProject, year: number, parentId: string): s
     .sort();
 }
 
-/** どの年にも居る直轄領の id（全部の錨から）。 */
+/** どれかの年に居る直轄領の id（全部の歴史の錨から）。 */
 function allDirectDomainIds(root: DomainProject): string[] {
   const out = new Set<string>();
   for (const h of root.histories) {
@@ -548,9 +548,9 @@ describe('形 6 の続き: 結果地物（集約地物）の下位領域が後�
     const oracle = reparentAt(before, 3000, ['n1', 'n2', 'A'], 'K');
     expect(issuesOf(oracle)).toEqual([]);
     const view = (root: DomainProject) =>
-      years.map((y) => [y, kindAt(root, y, 'K'), directDomainShapesAt(root, y, 'K'), childIdsAt(root, y, 'K').filter((id) => id.startsWith('RES'))]);
-    // 所属変更では K の下位領域が n1・n2・A、合体では結果地物なので、結果地物の id だけを見る。
-    expect(view(after).map(([y, kind, dd]) => [y, kind, dd])).toEqual(view(oracle).map(([y, kind, dd]) => [y, kind, dd]));
+      years.map((y) => [y, kindAt(root, y, 'K'), directDomainShapesAt(root, y, 'K')]);
+    // K の下位領域は所属変更と合体とで違うので、比べない。
+    expect(view(after)).toEqual(view(oracle));
     for (const y of [3400, 3600, 4000]) expect(childIdsAt(after, y, 'K')).toEqual([]);
     expect(kindAt(after, 3400, 'K')).toBe('leaf');
   });

@@ -138,7 +138,7 @@ const cornersAt = (root: DomainRoot, id: string, year: number): string[] => {
   const feature = recordedFeaturesAt(root, timePointYear(year)).find((f) => String(f.id) === id);
   return feature === undefined ? [] : referencedVertexIds(feature).map(String);
 };
-/** 1500 年に、片方の頂点がもう片方の辺の途中に乗っている境（T 字）の組。 */
+/** 片方の頂点がもう片方の辺の途中に乗っている境（T 字）の組。 */
 const looseEdges = (root: DomainRoot): string[] =>
   detectUnsharedSeamInconsistencies(root.histories, CAL)
     .filter((i) => i.detail === 't-junction')

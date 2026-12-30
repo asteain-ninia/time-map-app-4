@@ -24,12 +24,8 @@
 //   - 許可側: 「読むだけ」でも読むための部品は **使える**（禁止側を広げすぎて、
 //     読むことまで巻き添えにしていないかを同じ表で見る）
 //
-// **件数は検査しない**。以前ここには「経路の数が 10 のままである」という行があったが、これは
-// 経路が増えたときに落ちる検査ではなく「増やすと落ちる」検査で、表を育てる手続きそのものを
-// 妨げていた（循環的で、守るべき性質を何ひとつ表していない）。代わりに固定するのは「表が空
-// でないこと」だけ — `it.each([])` は 1 件も実行せずに緑になるので、そこだけは押さえる。
-
-/// <reference types="@testing-library/jest-dom" />
+// 経路の件数は検査しない。経路を増やすと落ちる検査になり、表を育てる妨げになる。代わりに、表が空でない
+// ことだけを固定する（`it.each([])` は 1 件も実行せずに通る）。
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { StoreApi } from 'zustand/vanilla';
@@ -257,10 +253,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
   {
     name: '② ツールバー（編集の道具を持つ）',
     canChange: (mode) => {
-      // **増分 5b で見方を変えた。** 旧版は「道具のボタンが 1 つでも出ているか」を
-      // 数えていたが、道具は 1 段になって **鍵が閉じていても並ぶ**（灰色で）。
-      // 出ているかどうかではなく **押して構えられるか** を見る ―― 「出るなら起きる」
-      // の逆で、「出ていても起きない」ことをここで固定する。
+      // ツールは編集ロックが掛かっていても灰色で並ぶので、出ているかどうかではなく、押して構えられるかを見る。
       const store = sessionStore(mode);
       render(<AppShell store={store} />);
       const knife = screen.getByTestId(`tool-${TOOL_ID.EditKnife}`) as HTMLButtonElement;
@@ -322,9 +315,8 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     name: '⑥ 道具の確定（面の道具を構える）',
     editableMode: EDIT_MODE.Add,
     canChange: (mode) => {
-      // **増分 5b で見方を変えた**（②と同じ理由）。面の道具は鍵が閉じていても
-      // レールに並ぶので、「在るか」ではなく「構えられるか」を見る。構えられれば
-      // 内部の mode は add になる（設計書 §D.1 の導出式）。
+      // ②と同じ理由で、「在るか」ではなく「構えられるか」を見る。構えられれば内部の mode は add になる
+      // （設計書 §D.1 の導出式）。
       const store = sessionStore(mode);
       render(<AppShell store={store} />);
       const area = screen.getByTestId(`tool-${TOOL_ID.AddArea}`) as HTMLButtonElement;
@@ -379,9 +371,8 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    // 作業メモに専用の保存ボタンがあった頃の名残ではない。増分 2 で保存の場所を素性欄の下端の 1
-    // 本にまとめた（N-46）ので、メモも **同じ保存列** から確定する。経路として別に残すのは、
-    // メモだけを直したときにも編集可否の判定が効くことを確認するためである。
+    // 作業メモも同じ保存列から確定する。経路として別に残すのは、メモだけを直したときにも編集可否の判定が
+    // 効くことを確認するためである。
     name: '⑨ 作業メモの保存（素性欄の保存列から）',
     canChange: (mode) => {
       const intents: PropertyEditIntent[] = [];

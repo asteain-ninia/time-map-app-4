@@ -740,8 +740,7 @@ describe('B483: 相手の同じ輪の角へ共有角を引く', () => {
     expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
     await app.drag([0, 12], [4, 12]);
     const after = app.store.getState().domain;
-    // 候補の段で吸着を外す通常の経路は旧版でもこの形を断っていた。引かずに終わる空振りでなく、隣の
-    // 輪に長さ0の辺が生じるため断っている。
+    // 引かずに終わる空振りでなく、隣の輪に長さ0の辺が生じるため断っている。
     expect(after).toBe(before);
     expect(app.text('statusbar-result')).toContain(RING_BREAK_PHRASE_TEXT.zeroLengthEdge);
     expect(app.text('statusbar-result')).toContain('leaf-b');
@@ -2886,8 +2885,7 @@ it('B430の残り: 影響の確認の間に描き足した分も、承認後の�
   }
   await draftName(app);
   const { domain: before, currentTime: at } = app.store.getState();
-  // B385 で影響が先になったので、板の間に描き足した分は承認後の道具の確認で確認される（確認せずに
-  // 消えない、という性質は保つ）。
+  // B385: 影響の確認の間に描き足した分は、承認後のツールの確認で聞く（確認せずに消えない）。
   await app.click('end-here');
   expect(app.has('end-here-impact')).toBe(true);
   await app.tap('knife-input-layer', 7, 32);
@@ -2909,8 +2907,8 @@ it('B430の残り: 影響の確認の間に描き足した分も、承認後の�
   expect(app.text('knife-point-count')).toBe('0');
 });
 
-// B385 所有者の決まり（2026-12-20）: 終わらせる影響の確認を先に出し、決めてから道具・右の欄の破棄の
-// 確認を出す。影響の確認でやめれば何も消えない。
+// B385: 終わらせる影響の確認を先に出し、決めてからツール・右サイドバーの破棄の確認を出す。影響の確認で
+// やめれば何も消えない。
 it('B385: 影響の確認が道具・右の欄より先で、取り消せば全部残る', async () => {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   const world: DomainProject = {
@@ -2962,10 +2960,10 @@ it('B385: 影響の確認が道具・右の欄より先で、取り消せば全�
   expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeUndefined();
 });
 
-// 範囲5止める1: 影響を数えたあと確認を待つ間に記録が変わったら、数えた影響と食い違う確定をせず、
-// B400 の文言で断る。記録の差し替え（ファイルを開く等）では確認自体を閉じる仕組み（App.tsx の
-// 外部差し替え監視）があるため、ここでは確認中に実行できる取り消しで記録を変える（先に錨を 1 つ
-// 作っておき、確認中に編集メニューの「元に戻す」で戻す）。
+// 影響を数えたあと確認を待つ間に記録が変わったら、数えた影響と食い違う確定をせず、B400 の文言で断る。
+// 記録の差し替え（ファイルを開く等）では確認自体を閉じる仕組み（App.tsx の外部差し替え監視）があるため、
+// ここでは確認中に実行できる取り消しで記録を変える（先に歴史の錨を 1 つ作っておき、確認中に編集メニューの
+// 「元に戻す」で戻す）。
 function pBundlesOnlyEWorld(): DomainProject {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   return {
@@ -2987,7 +2985,7 @@ async function anchorHereOnE(app: AppBench): Promise<void> {
   await app.flush();
 }
 
-it('範囲5止める1: 影響の確認の間に記録が変わったら、承認しても終わらせない', async () => {
+it('影響の確認の間に記録が変わったら、承認しても終わらせない', async () => {
   const app = await mount(pBundlesOnlyEWorld());
   await startEditing(app, 1150, 'e');
   const { domain: original, currentTime: at } = app.store.getState();
@@ -3005,7 +3003,7 @@ it('範囲5止める1: 影響の確認の間に記録が変わったら、承認
   expect(app.text('app-can-undo')).toBe('0');
 });
 
-it('範囲5止める1: 捨てる確認の間に記録が変わったら、入力を残して断る', async () => {
+it('捨てる確認の間に記録が変わったら、入力を残して断る', async () => {
   const app = await mount(pBundlesOnlyEWorld());
   await startEditing(app, 1150, 'e');
   const { domain: original, currentTime: at } = app.store.getState();
@@ -3118,8 +3116,6 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await app.flush();
     await openLedgerRowMenu(app, 'g');
     await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
-    // 影響の板が出る形なら承認する。捨てる確認は出ない。
-    if (app.has('end-here-impact')) await app.click('end-here-impact-confirm');
     expect(app.has('add-draft-discard-confirm')).toBe(false);
     expect(featureByIdAt(app.store.getState().domain, at, fid('g'))).toBeUndefined();
     expect(app.text('add-vertex-count')).toBe('3');
@@ -3140,7 +3136,6 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const before = app.store.getState().domain;
     await openLedgerRowMenu(app, 'g');
     await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
-    if (app.has('end-here-impact')) await app.click('end-here-impact-confirm');
     expect(app.has('add-draft-discard-confirm')).toBe(true);
     await app.click('add-draft-discard-no');
     expect(app.store.getState().domain).toBe(before);
@@ -4865,8 +4860,8 @@ it.each(['sidebar', 'timeline'] as const)(
   },
 );
 
-// 第6便 B385: 地図のメニューは確認を重ねず、プロパティ編集の選択は道具から聞く。
-describe('B385 第6便・右クリックのプロパティ編集', () => {
+// B385: 地図のメニューは確認を重ねず、プロパティ編集の選択はツールの側から聞く。
+describe('B385: 右クリックのプロパティ編集', () => {
   const openRowProperties = async (app: AppBench, id: string): Promise<void> => {
     await openLedgerRowMenu(app, id);
     await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.editProperties);
@@ -4941,7 +4936,7 @@ describe('B385 第6便・右クリックのプロパティ編集', () => {
   });
 });
 
-describe('B385 第6便・結果の通知', () => {
+describe('B385: 結果の通知', () => {
   it('掴んだ面自身を終わらせた結果と手放しの文を両方残す', async () => {
     const app = await mount(quietWorld());
     await startEditing(app,1150,'g');

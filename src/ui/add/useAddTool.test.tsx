@@ -156,7 +156,7 @@ describe('useAddTool flow (FR-76, 教訓 5.7 完了トリガー)', () => {
     expect(proposal).not.toBeNull();
     expect(proposal?.anchorTime).toEqual(currentTime);
     // committed → onCommitted called with the new feature id (教訓 5.11)。
-    // 増分 3 で 3 つ目に「確定したものの素性」（共有した頂点の数と、一周の輪郭に書き直したか）が付いた。
+    // 3 つ目の引数は、共有した頂点の数と、一周の輪郭に書き直したか。
     expect(onCommitted).toHaveBeenCalledWith(committed, proposal?.featureId, {
       sharedVertexCount: 0,
       endsJoined: false,
@@ -412,7 +412,6 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
   it('o: 点の道具は面・線の頂点に吸着しない（司令塔の決定 3。所有者が覆せる）', () => {
     const resolveProximity = vi.fn(() => ({
       coordinate: C(4, 4),
-      sharedCandidateId: asFeatureId('f-neighbour') as FeatureId,
       featureId: asFeatureId('f-neighbour') as FeatureId,
       bodyCoordinate: C(4, 4),
       vertexId: asVertexId('v-neighbour') as VertexId,
@@ -438,7 +437,6 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
     let target = v1;
     const resolveProximity = vi.fn(() => ({
       coordinate: C(0, 0),
-      sharedCandidateId: asFeatureId('f-n') as FeatureId,
       featureId: asFeatureId('f-n') as FeatureId,
       bodyCoordinate: C(0, 0),
       vertexId: target,
@@ -466,7 +464,6 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
     const neighbour = asFeatureId('f-neighbour') as FeatureId;
     const resolveProximity = vi.fn(() => ({
       coordinate: C(4, 4),
-      sharedCandidateId: neighbour,
       featureId: neighbour,
       bodyCoordinate: C(4, 4),
       vertexId: asVertexId('v-neighbour') as VertexId,

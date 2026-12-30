@@ -1,4 +1,4 @@
-import { act, cleanup, screen, fireEvent } from '@testing-library/react';
+import { act, screen, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes } from '../domain/attributes';
 import { leafTile, history } from '../domain/deletion/fixtures';
@@ -27,7 +27,6 @@ vi.mock('./shell/process-progress', async (importActual) => {
 });
 
 afterEach(() => {
-  cleanup();
   harness.queued.length = 0;
   vi.restoreAllMocks();
 });
@@ -64,8 +63,8 @@ describe('B4 App real add+conflict path', () => {
     expect(stages.size).toBeGreaterThan(1);
     expect(app.has('conflict-dialog')).toBe(true);
     expect(app.has('add-save-busy')).toBe(false);
-    // 範囲6・止める3: 保存済みの文書でも、重なり画面で止まっている確定処理は終了確認の対象に
-    // 含める。キャンセルしても閉じず、画面もそのまま残る。
+    // 保存済みの文書でも、重なり画面で止まっている確定処理は終了確認の対象に含める。キャンセルしても閉じず、
+    // 画面もそのまま残る。
     const askClose = async (): Promise<() => boolean | undefined> => {
       let result: boolean | undefined;
       act(() => { void harness.close!().then((v) => { result = v; }); });

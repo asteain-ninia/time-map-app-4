@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
@@ -17,7 +17,6 @@ import { buildRepairNamer } from './repair-names';
 import { applyChosenRepairs, buildRepairRows, REPAIR_OUTCOME, type RepairChoices } from './repair-flow';
 import { REPAIR_STRINGS } from './strings';
 
-afterEach(cleanup);
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
 function history(id: string, name: string, west: number, start: number): FeatureHistory {
   const featureId = asFeatureId(id);

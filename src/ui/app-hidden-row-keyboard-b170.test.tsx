@@ -1,7 +1,7 @@
 // B170: 非表示にした地物を、マウスを使わずに一覧で選んで再び表示する。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/serialize';
 import { buildEmptyProject } from './file-ops/save-context';
@@ -11,7 +11,6 @@ import { latestStore } from './fixtures-store-capture';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(cleanup);
 
 it('B170: 一覧の矢印で非表示の地物を選び、「表示」のパネルのボタンへ Tab で移って再び表示する', async () => {
   const project: DomainProject = {
