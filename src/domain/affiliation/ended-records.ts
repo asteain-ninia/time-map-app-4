@@ -1,8 +1,8 @@
-// 上位領域と一緒に終わったままの地物（`hierarchy/existence.ts` の決まり 6）の記録を、ほかの地物の編集から守る。
+// 上位領域と一緒に終わったままの地物の記録を、ほかの地物の編集から守る。
 //
-// 境を共有する頂点の移動・追加・削除は、その年に効いている記録の全部へ歴史の錨を足す。終わったままの年に足すと、終わりの年
-// より新しい年に始まる歴史の錨は「終わった後の記録」と読まれるので、触っていない州がその年から現れる。足した中身は、州が
-// 国の下に再び現れる年から効かせ（隣の境と揃える）、現れなければ足さない。純粋。
+// 境を共有する頂点の移動・追加・削除は、その年に効いている記録の全部に歴史の錨を足す。
+// 終わったままの年に足すと、「終わった後の記録」と読まれ、触っていない州がその年から現れる。
+// 足した中身は、州が国の下にまた現れる年から効かせ、現れなければ足さない。
 
 import { effectiveEnd, normalizeSeries, withEntryEnd, withEntryStart, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { endedWithParentIntervals, existenceIndexOf, hasEndWithChildren } from '../hierarchy/existence';
@@ -14,12 +14,15 @@ import { compare, normalize } from '../time/normalized';
 import { cutOwnedSeries } from './direct-domain-records';
 import { changedHistoryIds, endsBefore, insideAny, intersectIntervals, type TimeInterval } from './series-intervals';
 
-/** 系列 `now` のうち、`before` に無くて区間 `ended` の中に始まる歴史の錨を、区間の終わりへ移す（届かなければ除く）。 */
+/**
+ * 系列 `now` のうち、`before` に無く、区間 `ended` の中に始まる歴史の錨を、区間の終わりへ移す。
+ * 区間の終わりまで続かないものは除く。
+ */
 function withoutAddedWithin(
   before: AnchorSeries, now: AnchorSeries, ended: readonly TimeInterval[], calendar: Calendar,
 ): AnchorSeries {
   const starts = new Set(before.entries.map((e) => normalize(e.start, calendar)));
-  // 前からある歴史の錨は、始まりが変わっていても、利用者が動かしたもの（開始年の編集）なので残す。
+  // 前からある歴史の錨は、始まりが変わっていても、利用者が動かしたものなので残す。
   const known = new Set(before.entries.map((e) => e.anchor.id));
   const out: AnchorEntry[] = [];
   let changed = false;
@@ -44,9 +47,9 @@ function withoutAddedWithin(
 }
 
 /**
- * 存続期間の編集で 1 枚の面に戻した国の直轄領など、`featureId` のほかの地物の記録の古い側が切れて、上位領域と一緒に
- * 終わったままだった年から始まるようになったら、その年の記録も切る。始まりがその年になると「終わった後の記録」と読まれ、
- * 無かった面が現れる。自分の歴史の錨で戻る年からの記録は残す。
+ * `featureId` の編集で、ほかの地物の記録の古い側が切れ、上位領域と一緒に終わったままだった年から
+ * 始まるようになったら、その年の記録も切る。残すと「終わった後の記録」と読まれ、無かった面が
+ * 現れる。国を 1 枚の面に戻したときの直轄領などで起きる。戻る年からの記録は残す。
  */
 export function withoutSurfacedRecords(
   before: readonly FeatureHistory[], after: readonly FeatureHistory[], featureId: FeatureId, calendar: Calendar,
@@ -75,8 +78,8 @@ export function withoutSurfacedRecords(
 }
 
 /**
- * 編集の前 `before` に上位領域と一緒に終わったままだった年へ、確定 `after` が足した歴史の錨を取り除く（先頭の注記）。編集で
- * 上位領域が戻った年に足したものは残す。該当がなければ `after` をそのまま返す。
+ * 確定 `after` が、上位領域と一緒に終わったままだった年へ足した歴史の錨を除く。編集で上位領域が
+ * 戻った年に足したものは残す。無ければ `after` をそのまま返す。
  */
 export function keepEndedRecords(
   before: readonly FeatureHistory[],

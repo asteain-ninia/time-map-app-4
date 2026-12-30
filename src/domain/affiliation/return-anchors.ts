@@ -1,6 +1,8 @@
-// 新しく作る系列が、上位領域と一緒に終わったままになる間をまたぐときの、戻る年の決め方。新しい系列には自分の歴史の錨が
-// 1 本しかないので、そのままでは元の地物が自分の歴史の錨で戻る年に現れず、その年の土地が無くなる
-// （`hierarchy/existence.ts` の決まり 6）。終わりは書かない。上位領域の終わりを消せば、終わらずに続いていた記録に戻る。純粋。
+// 新しく作る系列が、上位領域と一緒に終わったままになる間をまたぐときの、戻る年を決める。
+//
+// 新しい系列には歴史の錨が 1 つしか無いので、そのままでは、元の地物が自分の歴史の錨で戻る年に
+// 現れず、土地が無くなる。終わりは書かない。上位領域の終わりを消せば、終わらずに続いていた記録に
+// 戻る。
 
 import type { AnchorSeries } from '../anchor-series';
 import { endedWithParentIntervals, endingChildrenIntervals, existenceIndexOf, existenceIntervals, hasEndWithChildren } from '../hierarchy/existence';
@@ -21,17 +23,20 @@ export interface SourceReturns {
   readonly waits: readonly TimeInterval[];
   /** `t` に、新しい系列がまだ戻っていないか。 */
   readonly awaiting: (t: TimePoint) => boolean;
-  /** 元の地物 `id` の土地を、`t` の新しい系列の土地に数えるか（一緒に終わったままの間は、存在する年だけ）。 */
+  /**
+   * 元の地物 `id` の土地を、`t` の新しい系列の土地に数えるか。一緒に終わったままの間は、
+   * 存在する年だけ数える。
+   */
   readonly counts: (id: FeatureId, t: TimePoint) => boolean;
 }
 
 /**
- * `at` に `parentId` の下へ新しく作る系列が、`parentId` と一緒に終わったままになる区間での、元の地物 `sourceIds` の戻り。
- * `histories` は **確定の前の** 記録。一緒に終わらなければ undefined。
+ * `at` に `parentId` の下へ新しく作る系列が、一緒に終わったままになる区間での、元の地物
+ * `sourceIds` の戻り。`histories` は確定の前の記録。一緒に終わらなければ undefined。
  *
- * 戻るのは、元の地物のどれかが最初に存在する年。`until` が `'all'` なら、元の地物に終わったままのものが無くなった年
- * （元の地物をそのまま下位領域に持つ新しい上位領域。先に戻すと、まだ終わったままの下位領域まで一緒に戻り、無かった土地が
- * 現れる。それまでは、先に戻った地物が最上位にある）。
+ * 戻るのは、元の地物のどれかが最初に存在する年。`until` が `'all'` なら、終わったままのものが
+ * 無くなった年にする。元の地物をそのまま下位領域に持つ新しい上位領域では、先に戻すと、
+ * まだ終わったままの下位領域まで現れる。それまでは、先に戻った地物が最上位にある。
  */
 export function sourceReturnsUnder(
   histories: readonly FeatureHistory[],
@@ -63,7 +68,7 @@ export function sourceReturnsUnder(
   };
 }
 
-/** 新しく作った地物 `featureId` の系列に、戻る年（{@link SourceReturns.times}）の歴史の錨を持たせる。 */
+/** 新しく作った地物 `featureId` の系列に、戻る年（{@link SourceReturns.times}）の歴史の錨を足す。 */
 export function withReturnAnchors(
   series: AnchorSeries, featureId: FeatureId, returns: SourceReturns | undefined, calendar: Calendar,
 ): AnchorSeries {

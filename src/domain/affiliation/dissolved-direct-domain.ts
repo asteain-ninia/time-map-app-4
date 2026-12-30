@@ -1,17 +1,17 @@
-// 解散の年（上位領域が終わった後の年）の直轄領を、利用者が選んで直す確定の入口。
+// 上位領域が終わった後の年の直轄領を、利用者が直す確定。
 //
-// 解散の年の直轄領は、記録では直轄領のまま上位領域を指し、読む側（`hierarchy/existence.ts` の決まり 3 の (c)）が、印と
-// 所属の無いふつうの最上位の地物と読む。直す確定は、その年から先の記録を、読んでいる姿のとおりふつうの地物にしてから書く。
-// 直轄領が後の年にまた直轄領の記録で存在するなら（上位領域が戻る・別の上位領域の直轄領になる・途切れた後に戻る）、
-// その年から先は直轄領のままにして、直した中身も持ち込まない（所有者の原則 2026-12-24「触っていない歴史の錨に影響を
-// 与えない」）。隣の面情報と共有する境も、その年から直轄領と一緒に元へ戻る。
+// その年の直轄領は、記録では上位領域を指す直轄領のままで、読む側（`hierarchy/existence.ts`）が、
+// ふつうの最上位の地物と読む。直す確定は、その年からの記録をふつうの地物にしてから書く。
 //
-// 直した後の記録は印の無いふつうの地物なので、止まる年は、その年の記録の印からは引かない。同じ地物をもう一度直すときも、
-// 1 回目と同じ年で止める（`dissolvedStayIn`）。
+// 後の年にまた直轄領の記録で存在するなら、その年からは直轄領のまま残し、直した中身も入れない。
+// 触っていない歴史の錨を変えないため。隣と共有する境も、その年から元へ戻す。
 //
-// 直轄領を選ばない確定（隣の頂点を動かす・重なりの解決で削る・上位領域の編集）は、記録を直轄領のまま残す。ただし、直した地物が
-// 直轄領の戻る年まで続かない（分割でできた片など）なら、直轄領と共有する角の動きは、戻る年の手前で止める（`cornerStayAt`）。
-// 純粋。
+// 直した記録には印が無いので、止まる年を、その年の印からは引けない。もう一度直すときも、
+// 1 回目と同じ年で止める（{@link dissolvedStayIn}）。
+//
+// 直轄領を選ばない確定（隣の頂点を動かす・重なりの解決で削る・上位領域の編集）は、
+// 直轄領の記録のまま残す。ただし、直した地物が直轄領の戻る年まで続かないとき（分割でできた
+// 片など）は、直轄領と共有する角の動きを、戻る年の手前で止める（{@link cornerStayAt}）。
 
 import { createAnchorEntry, effectiveEnd, endMarked, endsWithChildren, endTime, hasGapAfter, normalizeSeries, resolveAt, setEnd, setEndWithChildren, withUniqueAnchorId, type AnchorEnd, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { applyCarryForward, carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
@@ -33,17 +33,19 @@ import {
   splitSeriesAt,
 } from './series-intervals';
 
-/** `at` に解散の年の地物として居る直轄領を直すときの、直した中身が止まる年。 */
+/** `at` に、上位領域の終わった後の地物として存在する直轄領を直すときの、止まる年。 */
 export interface DissolvedStay {
   /**
-   * `at` より後で、直轄領の記録が再び存在する最初の年（上位領域が戻る、別の上位領域の直轄領になる、または途切れた後に
-   * 解散の年の地物として戻る）。無ければ null。どの上位領域の直轄領かは問わないため、「上位領域の直轄領に戻る年」とは
-   * 異なる（`interval-edit.ts` の `planEnding`）。
+   * `at` より新しい、直轄領の記録でまた存在する最初の年。無ければ null。どの上位領域の直轄領かは
+   * 問わない。
    */
   readonly stopsAt: TimePoint | null;
 }
 
-/** 地物 `id` が `at` に解散の年の直轄領か、それを直した後の地物なら {@link DissolvedStay}、そうでなければ undefined。 */
+/**
+ * `at` に、上位領域が終わった後の直轄領か、それを直した地物なら {@link DissolvedStay}。違えば
+ * undefined。
+ */
 export function dissolvedStayAt(
   histories: readonly FeatureHistory[],
   id: FeatureId,
@@ -54,9 +56,10 @@ export function dissolvedStayAt(
 }
 
 /**
- * {@link dissolvedStayAt} を、記録の索引から引く（確定も画面の予告も、この 1 本で答える）。答えるのは次の 2 つ。
- * - `at` の記録が、解散の年の直轄領（印のある記録）。
- * - `at` の記録が、解散の年の直轄領を直した後のふつうの地物で、後の年にまた直轄領の記録で存在する
+ * {@link dissolvedStayAt} を、記録の索引から引く。確定と予告の両方が使う。次のどちらかなら返す。
+ *
+ * - `at` の記録が、上位領域が終わった後の直轄領。
+ * - `at` の記録が、それを直したふつうの地物で、後の年にまた直轄領の記録で存在する
  *   （{@link editedWhileDissolved}）。
  */
 export function dissolvedStayIn(index: ExistenceIndex, id: FeatureId, at: TimePoint): DissolvedStay | undefined {
@@ -68,14 +71,17 @@ export function dissolvedStayIn(index: ExistenceIndex, id: FeatureId, at: TimePo
   return stopsAt !== null && editedWhileDissolved(index, id, at) ? { stopsAt } : undefined;
 }
 
-/** まとめて動かす地物の間で止まる年が違うときだけ、元の頂点番号ごとに年を持つ。表に無い頂点は移動が続く。 */
+/**
+ * 一緒に動かす地物の間で止まる年が違うときだけ、元の頂点の番号ごとに年を持つ。表に無い頂点は、
+ * 動いたまま続く。
+ */
 export interface CornerStay extends DissolvedStay {
   readonly stopsByVertex?: ReadonlyMap<VertexId, TimePoint>;
 }
 
 /**
- * 分割でできた片など、戻る直轄領と角を共有し、その年までに終わる地物の編集を止める。
- * 一緒に動かす地物がその年も続く場合、その地物と共有する角は一緒に動かす。離れた片の角には影響しない。
+ * 分割でできた片など、戻る直轄領と角を共有し、その年までに終わる地物の編集を止める。一緒に動かす
+ * 地物がその年も続くなら、それと共有する角は動いたままにする。
  */
 export function cornerStayAt(
   root: Pick<DomainProject, 'histories' | 'snapMarks'>,
@@ -172,13 +178,11 @@ function traceCornersBack(
 }
 
 /**
- * 集約地物の移動（B1085）。解散の年に別の国へ移していた直轄領（今は印のない普通の面）そのものを動かすなら、
- * その地物の戻る時点も、単独で動かすときと同じく考慮する。
+ * 集約地物の移動で、角の動きを止める年。片の角の年（{@link cornerStayAt}）と、
+ * ほかの国へ移してあった直轄領そのものの戻る年の、早いほうを取る。
  *
- * 戻る直轄領自身と、戻る年の番号で見分けられる分割元の角の止まりは、片の角の止まり（`cornerStayAt`）とは別物である。普通の面や分割の片を一緒に
- * 動かす経路の決まりは変えず、その結果と直轄領自身の止まりの早い方を取る。実際に動く角だけを対象とする。
- * 戻った直轄領はその国を動かす対象の外にいるので、共有する角もその年から元の位置に戻す。残る下位領域だけが持つ
- * 角の移動は続ける（所有者の裁定 2026-12-30。集約地物を動かすときの外部共有頂点の扱いと同じ）。
+ * 戻った直轄領は、動かす国の外にある。共有する角も、その年から元の位置に戻す。残る下位領域だけが
+ * 使う角は、動いたまま続ける。
  */
 export function aggregateMoveStayAt(
   root: Pick<DomainProject, 'histories' | 'snapMarks'>,
@@ -205,7 +209,7 @@ export function aggregateMoveStayAt(
     if (stop != null) remember(id, stop);
   }
   if (sourceStops.size === 0) return soft;
-  // 戻った直轄領は移動する国の外にある。その後の錨で初めて共有する角は、その錨の始まりで止める。
+  // 戻った直轄領と、より新しい歴史の錨で初めて共有する角は、その始まりで止める。
   for (const { series } of root.histories) {
     for (const [i, entry] of series.entries.entries()) {
       const end = effectiveEnd(series.entries, i, calendar);
@@ -237,12 +241,12 @@ export function aggregateMoveStayAt(
 }
 
 /**
- * `at` の記録が、解散の年の直轄領を直してできた記録か。直した後の記録には印が無いので、次の形で見分ける: `at` の記録が印の
- * 無い記録で、そこから古いほうへ途切れずに続く印の無い記録の、最初の年に、地物 `id` の直轄領の記録が指す上位領域のどれかが
- * 解散している（直す確定は、解散の年から印の無い記録を書き始める）。
+ * `at` の記録が、上位領域が終わった後の直轄領を直してできたものか。直した記録には印が無いので、
+ * 途切れずに古いほうへたどった最初の印の無い記録の年に、この地物の直轄領の記録が指す
+ * 上位領域のどれかが終わっているかで見分ける。
  *
- * 印の無い記録の後の年に直轄領の記録があるだけの地物には答えない。印の無い記録が解散より前の年から続いている地物（上位領域の
- * 居る年に外へ移した直轄領など）は、解散の年に直したものではないので、編集はほかの地物と同じく後の年へ続く。
+ * 上位領域が存在するうちに外へ移した直轄領のように、終わる前から印の無い記録が続くものは
+ * 当たらない。その編集は、ほかの地物と同じく後の年へ続く。
  */
 function editedWhileDissolved(index: ExistenceIndex, id: FeatureId, at: TimePoint): boolean {
   const { calendar } = index;
@@ -260,8 +264,8 @@ function editedWhileDissolved(index: ExistenceIndex, id: FeatureId, at: TimePoin
 }
 
 /**
- * 地物 `ids` のうち `at` に解散の年の直轄領であるものの記録を、`at` から止まる年（{@link DissolvedStay}）の手前まで、
- * 通常の最上位の地物にする。該当するものが無ければ `histories` をそのまま返す。
+ * `ids` のうち、`at` に上位領域が終わった後の直轄領であるものを、`at` から止まる年の手前まで、
+ * ふつうの最上位の地物にする。無ければ `histories` をそのまま返す。
  */
 export function releaseDissolvedAt(
   histories: readonly FeatureHistory[],
@@ -279,9 +283,9 @@ export function releaseDissolvedAt(
 }
 
 /**
- * 地物 `id` を `at` の年に編集する確定処理 `commit` を実行する。`id` が `at` に解散の年の直轄領なら、記録を通常の
- * 地物にしてから渡し（{@link releaseDissolvedAt}）、止まる年（{@link DissolvedStay}）以降のすべての記録を確定前の
- * 状態に戻す。`stay` は止まる年。形状の編集では、直轄領でない地物の {@link cornerStayAt} も渡す。
+ * 地物 `id` を `at` に編集する確定 `commit` を行う。上位領域が終わった後の直轄領なら、
+ * 先にふつうの地物にし（{@link releaseDissolvedAt}）、止まる年からの記録は全部、確定の前へ戻す。
+ * 形の編集では、`stay` に {@link cornerStayAt} の結果も渡す。
  */
 export function editDissolvedAt(
   root: DomainProject,
@@ -299,10 +303,11 @@ export function editDissolvedAt(
 }
 
 /**
- * 確定後 `after` において、`from` の年以降のすべての記録を確定前 `before` の状態に戻す。確定処理が追加した吸着などの
- * 記録も、その年に戻す。確定の後処理（隣接する面と境界の頂点を共有させる処理）の後にも、もう一度適用する。後処理は
- * 確定で変更された面の境界をすべての年で調べるため、`from` 以降の変更されていない境界にも頂点を
- * 入れてしまうからである。
+ * `from` からの記録を全部、確定の前 `before` のとおりに戻す。確定が足した吸着などの控えも、
+ * その年に戻す。
+ *
+ * 隣と境の頂点を共有させる後の処理は、全部の年の境を調べ、`from` からの変えていない境にも頂点を
+ * 入れる。その後にも、もう一度当てる。
  */
 export function keptFrom(before: DomainProject, after: DomainProject, from: TimePoint, calendar: Calendar): DomainProject {
   const histories = keepFrom(before.histories, after.histories, from, calendar);
@@ -312,15 +317,15 @@ export function keptFrom(before: DomainProject, after: DomainProject, from: Time
 }
 
 /**
- * 歴史の錨 `anchorId` の終了年を `newEnd` にする（null なら解除する）。終了年の欄も［○年で終了する］（{@link endHereAt}）も、
- * この 1 本を通る。より新しい年の歴史の錨は変わらず、その年から再び存在する。
+ * 歴史の錨 `anchorId` の終了年を `newEnd` にする（null なら外す）。終了年の欄と［○年で終了する
+ * ］（{@link endHereAt}）が使う。
  *
- * `newEnd` に解散の年の地物として居る直轄領で、その歴史の錨が、直轄領に戻る年（{@link DissolvedStay} の止まる年）をまたいで
- * 続くなら、止まる年の手前までを終わらせ、その後の直轄領は残す（B644）。ほかは {@link setEnd} と同じ。
+ * `newEnd` に、上位領域が終わった後の地物として存在する直轄領なら、直轄領に戻る年の手前までを
+ * 終わらせ、戻った後は残す。ほかは {@link setEnd} と同じ。
  *
- * 何回入力し直しても、初めからその年を入力したのと同じ結果にする。先に、残した記録を全部この歴史の錨へつなぎ直し、
- * 前の入力が書いた終了年も外して（{@link rejoinedKept}）、それから `newEnd` で終わらせる。`withChildren` は、下位領域も
- * 一緒に終わる印を付けるか。省くと、前の終わりの印を引き継ぐ。
+ * 何回入れ直しても、初めからその年を入れたのと同じになるように、前の入力が分けた記録をつなぎ
+ * 直してから（{@link rejoinedKept}）終わらせる。`withChildren` は、下位領域ごと終わる印を
+ * 付けるか。省略すると、前の印を引き継ぐ。
  */
 export function setEndKeepingReturn(
   histories: readonly FeatureHistory[],
@@ -340,12 +345,11 @@ export function setEndKeepingReturn(
 }
 
 /**
- * 歴史の錨 `anchorId` に、終了年の入力が分けた続きの記録（{@link keptReturnOf}）をつなぎ直した系列。続きの記録には
- * 同じ中身の写ししか無いので、つなぐと 1 本の歴史の錨になる。
+ * 歴史の錨 `anchorId` に、終了年の入力が分けた続きの記録（{@link keptReturnOf}）をつなぎ直した
+ * 系列。終了年は外す。
  *
- * この歴史の錨の終了年は外す。続きの記録が自分の終了年を持つなら、利用者がその記録に入力したものなので（入力が残す
- * 続きの記録は、終了年を持たない）、そこでつなぐのを止め、その終了年と、その先の記録を残す。ただし `newEnd` がその
- * 終了年以降か、上位領域の居る年（そこから先に直轄領は残らない）なら、その終了年も外して、つなぎ続ける。
+ * 続きの記録に終了年があれば、利用者が書いたものなので、そこでつなぐのを止めて残す。ただし、
+ * `newEnd` がその終了年以後か、上位領域の存在する年なら、外してつなぎ続ける。
  */
 function rejoinedKept(
   histories: readonly FeatureHistory[],
@@ -383,9 +387,9 @@ function isParentAwayAt(
 }
 
 /**
- * 歴史の錨 `anchorId` の直轄領が、上位領域が解散している間に終わり、上位領域が戻る年に同じ内容で戻るなら、その戻る
- * 記録。終了年の入力によって分けられた続きの記録がこの形になる。戻る年から内容が変更されていれば別の記録となるため
- * undefined を返す。
+ * 直轄領 `anchorId` が、上位領域の存在しない間に終わり、上位領域の戻る年に同じ内容で戻るなら、
+ * その戻る記録。終了年の入力が分けた続きは、この形になる。内容が違えば、別の記録なので
+ * undefined。
  */
 function keptReturnOf(
   histories: readonly FeatureHistory[],
@@ -405,15 +409,16 @@ function keptReturnOf(
   return returns && contentKey(entry) === contentKey(next) ? next : undefined;
 }
 
-/** 中身が同じかを比べる鍵（地物と頂点。歴史の錨の年と id は見ない）。 */
+/** 中身が同じかを比べるキー（地物と頂点）。歴史の錨の年と id は含まない。 */
 const contentKey = ({ anchor: { snapshot } }: AnchorEntry): string =>
   JSON.stringify([snapshot.features, [...snapshot.vertices.byId.values()].sort((a, b) => (a.id < b.id ? -1 : 1))]);
 
 /**
- * 「この年で終了する」の系列の編集。`at` に効いている歴史の錨 `anchorId` の終了年を `at` にする（{@link setEndKeepingReturn}）。
+ * ［○年で終了する］の編集。`at` に効いている歴史の錨 `anchorId` の終了年を
+ * `at` にする（{@link setEndKeepingReturn}）。
  *
- * 終了年の欄と違うのは、`at` が `anchorId` の始まりちょうどで、すぐ前の歴史の錨から途切れずに続いているとき
- * （{@link continuesPrevious}）だけ。`anchorId` を削除し、1 つ古い歴史の錨を `at` で終わらせる。`withChildren` も同じ。
+ * `at` が `anchorId` の始まりちょうどで、すぐ前から途切れずに続いているとき
+ * （{@link continuesPrevious}）は、`anchorId` を消し、1 つ古い歴史の錨を `at` で終わらせる。
  */
 export function endHereAt(
   histories: readonly FeatureHistory[],
@@ -433,12 +438,18 @@ export function endHereAt(
   return { ok: true, series: marked ? setEndWithChildren(cut, at, true, calendar) : cut };
 }
 
-/** `at` の終わりに、下位領域ごと終わる印を `withChildren` のとおりに付けたもの。省くと、`anchorId` の今の終わりと同じにする。 */
+/**
+ * `at` の終わりの、下位領域ごと終わる印を `withChildren` のとおりにする。省略すると、
+ * `anchorId` の今の終わりに合わせる。
+ */
 function endMarkedAs(series: AnchorSeries, anchorId: AnchorId, at: TimePoint, withChildren?: boolean): AnchorEnd {
   return endMarked(at, withChildren ?? endsWithChildren(series.entries.find((e) => e.anchor.id === anchorId)?.end ?? null));
 }
 
-/** `anchorId` を `at` で終わらせるとき、居なくなる区間の終わり。`stops` は、直轄領に戻る年で止まるか。 */
+/**
+ * `anchorId` を `at` で終わらせるとき、存在しなくなる区間の終わり。`stops` は、直轄領に戻る年で
+ * 止まるか。
+ */
 function endedUntil(
   histories: readonly FeatureHistory[],
   series: AnchorSeries,
@@ -454,8 +465,8 @@ function endedUntil(
 }
 
 /**
- * `index` 番目の歴史の錨が、地物 `featureId` が記録されている直前の歴史の錨から途切れずに続いているかどうか。直前が、
- * 形状を失って地物が記録されていない歴史の錨であれば、続いていない（`index` 番目の年に再び現れる）。
+ * `index` 番目の歴史の錨が、すぐ前から途切れずに続いているか。すぐ前が地物の載っていない歴史の
+ * 錨なら、続いていない。
  */
 export function continuesPrevious(series: AnchorSeries, featureId: FeatureId, index: number, calendar: Calendar): boolean {
   return series.entries[index - 1]?.anchor.snapshot.features.some((f) => f.id === featureId) === true &&
@@ -463,15 +474,15 @@ export function continuesPrevious(series: AnchorSeries, featureId: FeatureId, in
 }
 
 /**
- * 上位領域 `parentId` の存続期間の編集で、上位領域が戻る年が無くなった・新しくなったとき、解散の年に直した直轄領の名前・色・
- * 種別などを、新しい戻る年の手前まで続ける（B647。先に戻る年を替えてから直したのと同じ結果にする）。解散の年に終わっていた
- * 直轄領は、新しい戻る年の手前まで存在しないままにする（戻る年が無くなれば、もう存在しない）。戻った後の
- * 年に利用者が書いた直轄領の歴史の錨があれば、その年からは残す。`before` は編集の前、
- * `after` は編集の後の記録。値の引き継ぎ方は右サイドバーの保存と同じで、直す前の値の写しのままの間だけ書き換える
- * （`editing/carry-forward.ts`）。
+ * 上位領域 `parentId` の存続期間の編集で、上位領域の戻る年が無くなるか新しくなったとき、
+ * 終わった後に直した直轄領の名前・色・種別などを、新しい戻る年の手前まで続ける。先に戻る年を
+ * 変えてから直したのと、同じ結果にするため。その間に終わっていた直轄領は、新しい戻る年の手前まで
+ * 存在しないままにする。
  *
- * **形か所属も直してあれば、何も続けない。** 形を直した確定は、隣の地物の記録と書き置きも止まる年で元へ戻している。直轄領の
- * 形だけを続けると、隣との間に隙間か重なりができる。どの隣の記録が、その確定で戻されたものかは、記録からは分からない。
+ * - 戻った後に利用者が書いた歴史の錨があれば、その年からは残す。
+ * - 値は、直す前の値のままの間だけ書き換える（`editing/carry-forward.ts`）。
+ * - 形か所属も直してあれば、何も続けない。形を直した確定は、隣の記録も止まる年で元へ戻している。
+ *   直轄領の形だけを続けると、隣との間に隙間か重なりができる。
  */
 export function continueDissolvedEdits(
   before: readonly FeatureHistory[],
@@ -508,9 +519,9 @@ export function continueDissolvedEdits(
 }
 
 /**
- * 直轄領 `id` の記録 `series` が、上位領域 `parentId` が解散している間に終わり、戻る年 `stopsAt` に終わる前と同じ
- * 内容で再び始まっているなら、その次の歴史の錨の年（`keptFrom`。無ければ null）。戻る年からの内容が異なれば、
- * 利用者がその年に作成した記録なので undefined を返す。
+ * 直轄領の記録 `series` が、上位領域 `parentId` の存在しない間に終わり、戻る年 `stopsAt` に前と
+ * 同じ内容でまた始まるなら、その次の歴史の錨の年（`keptFrom`。無ければ null）。内容が違えば、
+ * 利用者がその年に書いたものなので undefined。
  */
 function endedWhileDissolved(
   index: ExistenceIndex,
@@ -533,9 +544,9 @@ function endedWhileDissolved(
 }
 
 /**
- * 解散の年に編集した直轄領 `id` の、`stopsAt` より古い中で最も新しい記録（`last`。開始年は `lastAt`。`stopsAt` より
- * 前に終わっていてもよい）と、編集前の直轄領の記録（`original`）。編集内容が名前・色・種別などだけの場合に限る
- * （形状・所属が変わっていれば undefined を返す）。
+ * 上位領域が終わった後に直した直轄領 `id` の、`stopsAt` より古い最も新しい記録（`last`。始まりは
+ * `lastAt`）と、直す前の直轄領の記録（`original`）。直したのが名前・色・種別などだけのときに
+ * 返し、形か所属が変わっていれば undefined。
  */
 function looksEditedUntil(
   index: ExistenceIndex,
@@ -562,17 +573,17 @@ function looksEditedUntil(
   return { original, last, lastAt: lastEntry.start };
 }
 
-/** 地物 `id` の、`index` 番目より古い、最も新しい直轄領の記録。間が途切れていてもよい。 */
+/** `index` 番目より古い、最も新しい直轄領の記録。間が途切れていてもよい。 */
 const lastDirectDomainBefore = (entries: readonly AnchorEntry[], index: number, id: FeatureId): AnchorEntry | undefined =>
   entries.slice(0, index).reverse().find((e) => e.anchor.snapshot.features.some((f) => f.id === id && isDirectDomainLeaf(f)));
 
-/** 形が同じかを比べる鍵（輪と頂点の番号・座標）。 */
+/** 形が同じかを比べるキー（輪と、頂点の番号・座標）。 */
 function outlineKey(entry: AnchorEntry, leaf: LeafFeature): string {
   const { vertices } = entry.anchor.snapshot;
   return JSON.stringify(leaf.shape.rings.map((ring) => [ring, ring.vertexIds.map((v) => getVertex(vertices, v)?.coordinate)]));
 }
 
-/** `from` から先の記録を `before` のとおりに、それより前を `after` のとおりにした記録。 */
+/** `from` からは `before`、それより前は `after` のとおりにした記録。 */
 function keepFrom(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
@@ -616,8 +627,8 @@ function joined(entries: readonly AnchorEntry[], calendar: Calendar): AnchorSeri
 }
 
 /**
- * 2 つの記録の並びが同じ年に同じ内容を持つかどうか（内容は同一かどうかで比較する。異なると判定しても、以前と同じ
- * 内容を書き直すだけで済む）。
+ * 2 つの記録の並びが、同じ年に同じ内容を持つか。内容は参照で比べる。違うと答えても、
+ * 同じ内容を書き直すだけで済む。
  */
 function sameRecords(a: readonly AnchorEntry[], b: readonly AnchorEntry[], calendar: Calendar): boolean {
   return a.length === b.length && a.every((x, i) => {
@@ -633,10 +644,11 @@ function sameRecords(a: readonly AnchorEntry[], b: readonly AnchorEntry[], calen
 }
 
 /**
- * 確定処理が残した吸着・番号付け替えの記録を、`from` の年に確定前の状態へ戻す。別の頂点への吸着は、吸着した頂点だけを
- * 戻し（{@link snapsUndone}）、頂点番号の付け替えは番号ごと戻す（{@link renamesUndone}）。戻す記録は、`from` の年に
- * 前からある記録より先に置く（既存の記録は前の番号から始まるため）。吸着を先に戻すのは、吸着先の番号も
- * 変わったときに、吸着した頂点を識別できる番号のうちに戻すためである。
+ * 確定が残した吸着と番号の付け替えの控えを、`from` の年に確定の前へ戻す。吸着は
+ * {@link snapsUndone}、付け替えは {@link renamesUndone} で戻す。
+ *
+ * - 戻す控えは、`from` の年に前からある控えより先に置く。前からあるものは、元の番号から始まる。
+ * - 吸着を先に戻す。吸着先の番号も変わったとき、後にすると、吸着した頂点を番号で見分けられない。
  */
 function withUndoneMarks(
   before: readonly SnapMark[],
@@ -651,9 +663,9 @@ function withUndoneMarks(
 }
 
 /**
- * 確定処理が追加した別の頂点への吸着を、`from` の年に戻す記録。吸着した頂点は、`from` の直前に持つ番号から吸着前の
- * 番号へ戻る（{@link SnapMark.undoesSnap}）。確定前の記録がその番号をより新しい年に変更していれば、変更後の番号まで
- * 進める。
+ * 確定が足した吸着を、`from` の年に戻す控え。`from` の直前の番号から、吸着の前の番号へ戻す
+ * （{@link SnapMark.undoesSnap}）。確定の前の記録がより新しい年にその番号を変えていれば、
+ * 変えた後の番号まで進める。
  */
 function snapsUndone(
   before: readonly SnapMark[],
@@ -662,7 +674,8 @@ function snapsUndone(
   calendar: Calendar,
 ): readonly SnapMark[] {
   const added = now.filter((m) => !before.some((b) => sameSnapMark(b, m, calendar)));
-  // 吸着先の番号が変わると、前からある吸着の記録も新しい番号へ書き換わる。吸着し直したわけではないため、戻さない。
+  // 吸着先の番号が変わると、前からある吸着の控えも書き換わる。吸着し直したわけではないので、
+  // 戻さない。
   const replaced = before.filter((b) => isSnap(b) && !now.some((m) => sameSnapMark(b, m, calendar)));
   const rewritten = (snap: SnapMark): boolean =>
     replaced.some((b) => b.from === snap.from && compare(b.at, snap.at, calendar) === 0);
@@ -689,7 +702,8 @@ function isSnap(mark: SnapMark): boolean {
 }
 
 /**
- * `since` の年に番号 `id` の頂点が、記録 `marks` を順にたどった後に持つ番号と、番号の付け替えだけで変わったかどうか。
+ * `since` の年に番号 `id` だった頂点が、控え `marks` を順にたどった後に持つ番号と、変わったのが
+ * 番号の付け替えだけか。
  */
 function nameAlong(
   marks: readonly SnapMark[],
@@ -711,9 +725,9 @@ function nameAlong(
 }
 
 /**
- * 頂点番号の付け替えの記録を、`from` の年に確定前の番号へ戻す。確定処理は、同じ頂点を何度も付け替えたり、元の番号へ
- * 戻したり、既存の記録の番号を揃えたりすることがある。そのため、記録を 1 つずつ反転させず、`from` の直前の番号を
- * 確定の前後で比較して、異なる頂点だけを戻す。`now` は、確定後の記録のうち `from` より古いものである。
+ * 頂点の番号の付け替えを、`from` の年に確定の前へ戻す控え。確定は、同じ頂点を何度も付け
+ * 替えたり、元へ戻したりすることがある。控えを 1 つずつ逆にせず、`from` の直前の番号を確定の
+ * 前後で比べて、違う頂点だけを戻す。`now` は、確定の後の控えのうち `from` より古いもの。
  */
 function renamesUndone(
   before: readonly SnapMark[],
@@ -724,8 +738,8 @@ function renamesUndone(
   const was = before.filter((m) => compare(m.at, from, calendar) < 0);
   const known = new Set(before.flatMap((m) => [m.from, m.to]));
   const [namesWas, namesNow] = [renamedBy(was, known), renamedBy(now, known)];
-  // 前の番号のままでよい頂点があれば、同じ番号になったほかの頂点（結合で 1 つになった頂点）のために、その番号は
-  // 変えない。
+  // 前の番号のままでよい頂点があれば、結合で同じ番号になったほかの頂点のために、
+  // その番号は変えない。
   const kept = new Set([...namesNow].filter(([id, name]) => (namesWas.get(id) ?? id) === name).map(([, name]) => name));
   const undone = new Map<VertexId, SnapMark>();
   for (const [id, name] of namesNow) {
@@ -736,8 +750,9 @@ function renamesUndone(
 }
 
 /**
- * 番号の付け替えの記録 `marks`（年の昇順）をすべてたどった後の、頂点の番号。頂点は最初の番号で参照する。記録が新しく
- * 作成した番号（`known` に無く、付け替え先として初めて現れる番号）は、元の番号の頂点として扱う。
+ * 付け替えの控え `marks`（年の古い順）を全部たどった後の、頂点の番号を、最初の番号から引く表。
+ * 控えが新しく作った番号（`known` に無く、付け替え先として初めて現れるもの）は、
+ * 元の番号の頂点として扱う。
  */
 function renamedBy(marks: readonly SnapMark[], known: ReadonlySet<VertexId>): ReadonlyMap<VertexId, VertexId> {
   const names = new Map<VertexId, VertexId>();
