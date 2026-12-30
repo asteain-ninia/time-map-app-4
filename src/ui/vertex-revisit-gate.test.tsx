@@ -136,6 +136,23 @@ describe('1 つの輪が同じ頂点を 2 回参照する形を、新しく作�
     expect(shapesAt(saved, Y(150)).get('N')).toEqual(shapesAt(root, Y(150)).get('N'));
   });
 
+  it('一周の形が終わった後の年に隣の土地が変わる付け替えなら、確定しない', () => {
+    const later = SEAM_TO_SEAM.map(([id, lon, lat]): Corner => [id, id === 'a0' ? -175 : lon, lat]);
+    const west: Corner[] = [['a0', -180, -70], ['w1', -170, -65], ['w2', -170, -60]];
+    const westLater = west.map(([id, lon, lat]): Corner => [id, id === 'a0' ? -175 : lon, lat]);
+    const east: Corner[] = [['a4', -180, -70], ['e1', 170, -65], ['e2', 170, -60]];
+    const at = (id: string, year: number, corners: readonly Corner[]) =>
+      ({ year, features: [leafOf(id, corners.map(([v]) => v))], vertices: verts(corners) });
+    const root = project([
+      hist('A', [at('A', 0, SEAM_TO_SEAM), at('A', 200, later)]),
+      hist('W', [at('W', 0, west), at('W', 200, westLater)]),
+      hist('E', [at('E', 0, east), at('E', 200, east)]),
+      faceC,
+    ]);
+    expect(addChildUnder(root).status).toBe(PROCESS_STATUS.Rejected);
+    expect(moveUnder(root).status).toBe(PROCESS_STATUS.Rejected);
+  });
+
   it('隣の同じ輪が両端を使い、片方へ付け替えられないときは共有を外して確定しない', () => {
     const north = SEAM_TO_SEAM.map(([id, lon, lat]): Corner =>
       lat === -70 ? [id, lon, lat] : ['n' + id, lon, -60]);

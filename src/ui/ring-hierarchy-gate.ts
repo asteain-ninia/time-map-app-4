@@ -46,7 +46,8 @@ import { sameOutline } from '../domain/editing/rewrite-breaks';
 import { vertexIdLists } from '../domain/editing/shape-neutral-vertex';
 import { FEATURE_KIND, type Feature, type LeafFeature, type LineFeature } from '../domain/feature';
 import { hasLongEdge, introducedLongEdgeStartIndexes, keepsLongitudeFrame, type IntroducedLongEdgeHints, type VertexRun } from '../domain/geo/long-edge';
-import { samePointAcrossSeam, unwrapRing, unwrapRingClosed } from '../domain/geo/seam';
+import { LONGITUDE_PERIOD, samePointAcrossSeam, unwrapRing, unwrapRingClosed } from '../domain/geo/seam';
+import { quantizeScalar } from '../domain/geometry/quantize';
 import { grownFlaw, NO_FLAWS, RING_FLAW_DETAIL, ringCoordinates, ringFlaws, type RingFlaws } from '../domain/geometry/ring-flaws';
 import { stringTupleKey, type FeatureId, type RingId, type VertexId } from '../domain/ids';
 import { sliceVertexStore } from '../domain/hierarchy/existence';
@@ -677,11 +678,19 @@ export function bornRingLongEdgeViolations(
 export type JoinedRingAt = (id: FeatureId, at: TimePoint, ring: string) =>
   { readonly run: VertexRun<VertexId>; readonly carried: boolean } | undefined;
 
+/** 輪が経度の全部にわたり、東西の端が同じ経線に届くか。 */
+function spansWorld(coordinates: readonly WorldCoordinate[]): boolean {
+  const lons = unwrapRingClosed(coordinates).map(({ lon }) => lon);
+  return quantizeScalar(Math.max(...lons) - Math.min(...lons)) >= LONGITUDE_PERIOD;
+}
+
 /** {@link longEdgeViolationsIntroduced} が、番号の変わった頂点と半周以上の移動を読むための手がかり。 */
 export type LongEdgeHints = IntroducedLongEdgeHints<VertexId> & {
   readonly joinedRingAt?: JoinedRingAt | undefined;
   /** 土地の側を入れ替えた面情報。極の線を反対の向きに進むので、前の並びとは比べない。 */
   readonly flipped?: FeatureId;
+  /** 分割・穴あけをした元の地物。東西の端が重なる輪は、切ると端どうしがつながり、前の経度の並びでは測れない。 */
+  readonly carved?: FeatureId;
 };
 
 /**
@@ -737,6 +746,7 @@ export function longEdgeViolationsIntroduced(
         // 土地の計算か利用者の変換で、世界を一周する輪が普通の輪に（またはその逆に）替わった。辺ごとの対応が無いので、結果だけを測る。
         // 北極から南極まで届く面の土地の側を入れ替えた輪も同じ。
         if (oldRun.circling !== circling || hints.flipped === feature.id) return !circling && hasLongEdge(unwrapRingClosed(coordinates), true);
+        if (hints.carved === feature.id && !circling && spansWorld(oldCoordinates)) return hasLongEdge(unwrapRingClosed(coordinates), true);
         const joined = hints.joinedRingAt?.(feature.id, at, key);
         // その年に削っていない輪も、削った年の輪の頂点に付いて動いたものなら、元の輪の枠には載らない。
         if (joined !== undefined && !(joined.carried && keepsLongitudeFrame({ ids: oldIds, coordinates: oldCoordinates }, { ids, coordinates }, hints))) {

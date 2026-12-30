@@ -988,7 +988,7 @@ function carvePortsFor<Snapshot>(
         ? {}
         : {
             checkConstraints: (resultState: DomainRoot, joinedRingAt?: LongEdgeHints['joinedRingAt']) =>
-              longEdgeViolationsIntroduced(access.getRoot(), resultState, { ...carveLongEdgeHints(remapOf(proposal)), joinedRingAt }),
+              longEdgeViolationsIntroduced(access.getRoot(), resultState, { ...carveLongEdgeHints(remapOf(proposal)), carved: proposal.featureId, joinedRingAt }),
           }),
       checkBeforeCommit: (finalState) => {
         const before = access.getRoot();

@@ -14,11 +14,11 @@ import { referencedVertexIds, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createVertexStore } from '../../domain/vertex';
 import { isCalculable, sameWorldLand } from '../../domain/world-ring/world-land';
-import { ordinaryRing, type WorldArea } from '../../domain/world-ring/world-ring';
+import { ordinaryRing, worldAreaDeg2, type WorldArea } from '../../domain/world-ring/world-ring';
 
 import { createLiveDrillBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
-import { F, Y, aggOf, hist, issues, project, reopen, starts } from '../fixtures-vanish-shape';
+import { F, Y, aggOf, hist, issues, leafOf, project, reopen, starts, verts } from '../fixtures-vanish-shape';
 import {
   ALONG_COAST, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
@@ -71,6 +71,31 @@ describe('普通の輪の両端が重なる面の穴あけ（B665）', () => {
       const pieces = piecesAt(root, 'A', year).flatMap((id) => landAt(root, id, year)!);
       expect(sameWorldLand(pieces, landAt(before, 'A', year)!)).toBe(true);
     }
+  });
+
+  it.each([[170, 180], [-180, -170]])('東西の端に沿う切り口の途中に置いた頂点も、両側で共有する（%i〜%i 度）', (west, east) => {
+    const a = seamToSeam(-85);
+    const later = project([hist('A', [1000, 1500].map((year) => ({ year, features: [a.feature], vertices: a.vertices })))]);
+    const shared = project([oneYear(a), oneYear(coastNeighbour(true))]);
+    const region: readonly LonLat[] = west === 170
+      ? [[west, -82], [east, -82], [east, -78], [east, -74], [west, -74]]
+      : [[west, -82], [east, -82], [east, -74], [west, -74], [west, -78]];
+    for (const before of [later, shared]) {
+      const root = reopen(drill(before, 'A', region));
+      expectSound(root, before, 'A');
+      const middle = idAt(root, 'A', [-180, -78]);
+      expect(middle).toBeDefined();
+      expect(idAt(root, 'NEW1', [-180, -78])).toBe(middle);
+    }
+  });
+
+  it('東西の端の辺が途中だけ重なる帯を、北から南まで切り抜ける', () => {
+    const points = ([[-180, -70], [-90, -70], [0, -70], [90, -70], [-180, -71], [-180, -84], [90, -85], [0, -85], [-90, -85], [-180, -85]] as const)
+      .map(([lon, lat], i) => [String(i), lon, lat] as const);
+    const before = project([oneYear({ feature: leafOf('A', points.map(([id]) => id)), vertices: verts(points) })]);
+    const root = reopen(drill(before, 'A', box(-170, -88, -160, -65).at));
+    expectSound(root, before, 'A');
+    expect(piecesAt(root, 'A').map((id) => worldAreaDeg2(landAt(root, id)!)).sort()).toEqual([150, 5160]);
   });
 
   it.each([[-180, -170], [170, 180]])('隣と両端を共有し、片側だけを切り欠くと、切り口の南端を共有する（%i〜%i 度）', (west, east) => {

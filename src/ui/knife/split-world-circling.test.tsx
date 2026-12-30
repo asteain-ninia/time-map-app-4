@@ -26,7 +26,7 @@ import type { WorldArea } from '../../domain/world-ring/world-ring';
 
 import { applyToEnd } from '../../test-support/apply-to-end';
 import type { DomainRoot } from '../consistency-context';
-import { F, Y, aggOf, hist, issues, project, reopen, starts } from '../fixtures-vanish-shape';
+import { F, Y, aggOf, hist, issues, leafOf, project, reopen, starts, verts } from '../fixtures-vanish-shape';
 import {
   ALONG_COAST, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
@@ -164,6 +164,30 @@ describe('普通の輪の両端が重なる面の分割（B665）', () => {
     const ids = piecesAt(root, 'A').map((id) => idAt(root, id, [-180, -70]));
     expect(ids[0]).toBeDefined();
     expect(ids).toEqual([ids[0], ids[0]]);
+  });
+
+  it.each([0, 1])('東西の端に沿う切り口の途中に置いた頂点も、両側で共有する（引き継ぐ片 %i）', (inherit) => {
+    const a = seamToSeam(-85);
+    const before = project([hist('A', [1000, 1500].map((year) => ({ year, features: [a.feature], vertices: a.vertices })))]);
+    const root = reopen(split(before, 'A', [[170, -82], [180, -82], [180, -78], [180, -74], [170, -74]], { closed: true, inherit }));
+    expectSound(root, before, 'A');
+    const ids = piecesAt(root, 'A').map((id) => idAt(root, id, [-180, -78]));
+    expect(ids[0]).toBeDefined();
+    expect(ids).toEqual([ids[0], ids[0]]);
+  });
+
+  it.each([
+    [0, '北から南まで', [-70, -70, -70, -70, -71, -84, -85, -85, -85, -85], box(-170, -88, -160, -65).at],
+    [1, '北から南まで', [-70, -70, -70, -70, -71, -84, -85, -85, -85, -85], box(-170, -88, -160, -65).at],
+    [0, '海岸線と東西の端を一緒に', [-70, -70, -80, -70, -73, -86, -89, -89, -89, -89], box(165, -85, 195, -68).at],
+    [1, '海岸線と東西の端を一緒に', [-70, -70, -80, -70, -73, -86, -89, -89, -89, -89], box(165, -85, 195, -68).at],
+  ] as const)('東西の端の辺が途中だけ重なる帯を切り出せる（引き継ぐ片 %i、%s）', (inherit, _, lats, line) => {
+    const lons = [-180, -90, 0, 90, -180, -180, 90, 0, -90, -180];
+    const points = lats.map((lat, i) => [String(i), lons[i]!, lat] as const);
+    const before = project([oneYear({ feature: leafOf('A', points.map(([id]) => id)), vertices: verts(points) })]);
+    const root = reopen(split(before, 'A', line, { closed: true, inherit }));
+    expectSound(root, before, 'A');
+    expect(piecesAt(root, 'A')).toHaveLength(2);
   });
 
   it('開いた線で東西に分けたときは、それぞれの片に元の端が残る', () => {

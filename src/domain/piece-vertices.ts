@@ -22,7 +22,7 @@ import { createShape, type Shape } from './ring';
 import type { VertexRemap } from './shared-vertex';
 import { createVertex, type Vertex } from './vertex';
 import { freshBodyCoordinate, type VertexReuseCheck, type VertexSeed } from './vertex-reuse';
-import { alignMultiPolygon, referenceLonForMultiPolygon, storedCoordinateOnBranchOf } from './geo/seam';
+import { alignMultiPolygon, LONGITUDE_PERIOD, referenceLonForMultiPolygon, storedCoordinateOnBranchOf } from './geo/seam';
 import { endsOf, selectRingEnd, type RingEnds, vertexCoordKey } from './vertex-weld';
 import { shapeKeepsWorldLand } from './world-ring/world-land';
 import { operandArea, pointsOf, type WorldArea } from './world-ring/world-ring';
@@ -142,13 +142,20 @@ export function pieceVertexIds(
 ): VertexId[] {
   const select = pool.ends.size > 0 ? selectRingEnd(ring, pool.ends) : undefined;
   const used = new Set<VertexId>();
+  const sideKey = (c: WorldCoordinate, key: string): string => `${key}/${String(toCell(c.lon))}`;
+  const sides = pool.original && new Set(ring.map((c) => sideKey(c, pieceCoordKey(c))));
   return ring.map((c, i) => {
     const key = pieceCoordKey(c);
     const original = existing.originals.get(key)?.[0];
     const end = original && pool.ends.has(original.id) ? select?.(original, i) : undefined;
-    // 元の経度の範囲へ戻した切り口には、新しくできる東端と西端もある。片どうしで同じ側を共有する。
-    const poolKey = pool.original && !original ? `${key}/${String(toCell(c.lon))}` : key;
-    const known = end ? pool.byEnd.get(end.id) : pool.byKey.get(poolKey);
+    // 元の経度の範囲へ戻した切り口には、新しくできる東端と西端もある。片どうしで同じ側を共有する。同じ輪が反対の側も
+    // 通るのでなければ、反対の側だけを通る片とも共有する。
+    const sided = sides !== undefined && !original;
+    const poolKey = sided ? sideKey(c, key) : key;
+    const across = (): VertexId | undefined => [LONGITUDE_PERIOD, -LONGITUDE_PERIOD]
+      .map((turn) => sideKey({ lon: c.lon + turn, lat: c.lat }, key)).filter((side) => !sides!.has(side))
+      .map((side) => pool.byKey.get(side)).find((id) => id !== undefined);
+    const known = end ? pool.byEnd.get(end.id) : pool.byKey.get(poolKey) ?? (sided ? across() : undefined);
     let id = known;
     if (id === undefined || used.has(id)) {
       // B136・B344。再利用する頂点は体ごと、採番し直す頂点は経度の表記を引き継ぐ。

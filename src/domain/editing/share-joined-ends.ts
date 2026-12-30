@@ -2,7 +2,7 @@ import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refus
 import { effectiveEnd } from '../anchor-series';
 import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, referencedVertexIds } from '../feature';
 import type { FeatureId } from '../ids';
-import type { DomainProject } from '../persistence/serialize';
+import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -38,6 +38,20 @@ function firstSharedYear(
     }
   }
   return first;
+}
+
+/** `end` かそれより新しい年に、中身の変わった歴史の錨があれば、その最初の年。 */
+function changedFrom(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  end: TimePoint,
+  calendar: Calendar,
+): TimePoint | undefined {
+  const old = new Map(before.map((h) => [h.featureId, new Set(h.series.entries.map(({ anchor }) => anchor.snapshot))]));
+  return after
+    .flatMap(({ featureId, series }) => series.entries.filter(({ start, anchor }) =>
+      compare(start, end, calendar) >= 0 && !old.get(featureId)?.has(anchor.snapshot)))
+    .map(({ start }) => start).sort((a, b) => compare(a, b, calendar))[0];
 }
 
 /** 普通の輪の両端が直轄領で一つになったら、片端だけを共有する隣の番号を残す。
@@ -80,9 +94,11 @@ export function shareJoinedEnds(
           ));
           continue;
         }
+        const shared = result.histories;
         result = applyWeldSnap(before, result, { dragged: lost, target: kept.id }, year, calendar);
-        // 同じ輪に両端があるなど、隣を付け替えられない場合は共有を外したまま確定しない。
-        const failedAt = sharedFrom(vertex);
+        // 同じ輪に両端があるなど、隣を付け替えられない場合は共有を外したまま確定しない。両端が別々の頂点に戻る
+        // 年からの記録まで付け替わる場合も、隣が反対の端の動きに付いて土地が変わるので確定しない。
+        const failedAt = sharedFrom(vertex) ?? (end && changedFrom(shared, result.histories, end, calendar));
         if (failedAt) {
           throw new AffiliationDirectDomainError(parent.id, featureDisplayName(parent), failedAt, 'build', undefined, operation, compare(failedAt, at, calendar) === 0);
         }
