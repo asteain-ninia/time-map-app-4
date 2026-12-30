@@ -21,6 +21,7 @@ import {
 import type { FeatureId } from '../ids';
 import type { VertexStore } from '../vertex';
 import { resolveWorldArea } from './recorded-shape';
+import { joinDisplaySeams, joinWorldDisplaySeams } from './join-display-seams';
 import { combineWorldAreas, normalizedWorldArea } from './world-area-ops';
 import { isReadableRing, ordinaryRing, WHOLE_WORLD_RING, WORLD_RING_KIND, type WorldArea } from './world-ring';
 
@@ -137,10 +138,19 @@ export function resolveDrawnArea(forest: Forest, store: VertexStore, featureId: 
   let world: WorldArea | undefined;
   if (planar.status === 'failed') {
     if (planar.reason.kind === SHAPE_RESOLUTION_FAILURE.WorldCircling) world = resolveFeatureWorldArea(forest, store, featureId, memo);
-    return world === undefined ? { kind: 'failed', reason: planar.reason } : { kind: 'world', area: world };
+    return world === undefined ? { kind: 'failed', reason: planar.reason } : { kind: 'world', area: joinWorldDisplaySeams(world) ?? world };
   }
   if (forest.byId.get(featureId)?.kind === FEATURE_KIND.Aggregate) world = circlingSum(forest, store, featureId, planar.area);
-  return world === undefined ? { kind: 'planar', area: planar.area } : { kind: 'world', area: world };
+  if (world !== undefined) return { kind: 'world', area: world };
+  // B328: 末端地物でも、日付変更線で切っただけの面の両側を描画上でつなぐ。国の実際の境は残す。
+  return drawnPlanarWithSeams(planar.area);
+}
+
+/** 普通の輪の表示用の形。同じ土地の日付変更線をつなぐ。末端の道具の対象・強調表示もこの答えを使う。 */
+export function drawnPlanarWithSeams(area: GeoMultiPolygon): Exclude<DrawnArea, { kind: 'failed' }> {
+  const joined = joinDisplaySeams(area);
+  if (joined !== undefined) return isCircling(joined) ? { kind: 'world', area: joined } : { kind: 'planar', area: planarOf(joined) };
+  return { kind: 'planar', area };
 }
 
 /**

@@ -35,6 +35,8 @@ import { multiPolygonBBox, type BBox } from '../domain/spatial/bbox';
 import { SpatialIndex, type IndexEntry } from '../domain/spatial/rtree';
 import { shapeCirclesWorld } from '../domain/ring';
 import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
+import { drawnPlanarWithSeams } from '../domain/world-ring/feature-world-area';
+import { joinWorldDisplaySeams } from '../domain/world-ring/join-display-seams';
 import { isReadableRing, locateInWorldArea, oneTurnRings, type WorldArea } from '../domain/world-ring/world-ring';
 import type { TargetShape } from '../render/reaffiliation-batch';
 
@@ -157,7 +159,7 @@ export function liveExistenceIndex(root: DomainProject, forCalendar: Calendar = 
 // 探す点は、判定と同じ 3 つの周回（元の経度と ±360°）にする。
 
 /**
- * 当たり判定に掛ける末端 1 つ: id と形。形は {@link resolveAlignedLeafShape} で解いたもので、世界を一周する輪郭を持つ面
+ * 当たり判定に掛ける末端 1 つ: id と形。形は {@link leafBodyOf} で解いたもので、世界を一周する輪郭を持つ面
  * （平らな多角形で書けない。技術方針 §6.27）だけは `world` に輪の種類つきで持つ。
  */
 type LeafBody = { readonly featureId: FeatureId } & (
@@ -194,17 +196,22 @@ function resolveAlignedLeafShape(
   const resolved = resolveLeafShape(shape, vertices);
   if (resolved === undefined) return undefined;
   // 各多角形について、その外周を基準に寄せる（飛び地は自分の周回を保つ＝片落とししない）。
-  return resolved.map((polygon) => alignMultiPolygon([polygon])[0]!);
+  return alignPieces(resolved);
 }
+
+const alignPieces = (resolved: GeoMultiPolygon): GeoMultiPolygon =>
+  resolved.map((polygon) => alignMultiPolygon([polygon])[0]!);
 
 /** 面を当たり判定に掛ける形へ解く。頂点が欠けた面と、輪郭を読めない面は undefined。 */
 function leafBodyOf({ id, shape }: LeafFeature, vertices: VertexStore): LeafBody | undefined {
   if (shapeCirclesWorld(shape)) {
     const world = readableWorldArea(shape, vertices);
-    return world && { featureId: id, world };
+    return world && { featureId: id, world: joinWorldDisplaySeams(world) ?? world };
   }
-  const aligned = resolveAlignedLeafShape(shape, vertices);
-  return aligned && { featureId: id, shape: aligned };
+  const resolved = resolveLeafShape(shape, vertices);
+  if (resolved === undefined) return undefined;
+  const drawn = drawnPlanarWithSeams(resolved);
+  return drawn.kind === 'world' ? { featureId: id, world: drawn.area } : { featureId: id, shape: alignPieces(drawn.area) };
 }
 
 /** 世界を一周する輪郭を持つ面の土地。読めない輪があれば undefined。 */
@@ -484,8 +491,9 @@ export function foldToCanonicalTurn(point: WorldCoordinate): WorldCoordinate {
  * `time` の末端地物 `featureId` の形を、道具の対象の強調のために返す（{@link leafTargetShapeAt} から使う）。居ないか、末端で
  * なければ undefined。
  *
- * 当たり判定と同じ {@link resolveAlignedLeafShape} で、連続した経度に直す（技術方針 R3）。直さないと、日付変更線をまたぐ
- * 地物の強調が、地図のほぼ全幅の帯として描かれる。
+ * 記録の輪の図形を {@link resolveAlignedLeafShape} で連続した経度に直す（技術方針 R3）。直さないと、日付変更線をまたぐ
+ * 地図のほぼ全幅に広がると誤って読む。範囲の測定用の記録の輪であり、対象の強調には {@link leafTargetShapeAt} の
+ * 表示の形を使う。
  */
 export function leafShapeAt(
   root: DomainProject,
@@ -504,7 +512,7 @@ export function leafShapeAt(
 export function leafTargetShapeAt(root: DomainProject, time: TimePoint, featureId: FeatureId): TargetShape | undefined {
   const feature = featureByIdAt(root, time, featureId);
   if (feature === undefined || feature.kind !== FEATURE_KIND.Leaf) return undefined;
-  if (!shapeCirclesWorld(feature.shape)) return leafShapeAt(root, time, featureId);
-  const world = readableWorldArea(feature.shape, verticesAt(root, time));
-  return world && { world, range: oneTurnRings(world) };
+  const body = leafBodyOf(feature, verticesAt(root, time));
+  if (body === undefined) return undefined;
+  return 'world' in body ? { world: body.world, range: oneTurnRings(body.world) } : body.shape;
 }
