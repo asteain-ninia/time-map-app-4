@@ -266,7 +266,7 @@ export function buildEndHereImpactView(input: {
   readonly promotedNames: readonly string[];
   /** その年から最上位の地物として残る直轄領（終わる年の名前と、直轄領に戻る年）。 */
   readonly releasedDirectDomains?: readonly { readonly name: string; readonly returnsAt: TimePoint | null }[];
-  /** 終わらせる年の錨。利用者が書いた変化が無くても、錨自体は削除される。 */
+  /** 終わらせる年に始まり、削除される歴史の錨（`removedAnchorNotice`）。無ければ省く。 */
   readonly removedAnchor?: { readonly changes: string | undefined };
   /** より新しい年の歴史の錨で再び存在するならその時点。ずっと終わるなら省く。 */
   readonly reappearsAt?: TimePoint;

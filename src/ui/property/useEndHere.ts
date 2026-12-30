@@ -30,7 +30,7 @@ import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureByIdAt } from '../live-lookup';
 import type { HostAnchorIntervalDispatch } from './usePropertyEditing';
 import { formatTimePoint, monthDayLabel } from '../timeline/time-display';
-import { removedAnchorChangesText } from './removed-anchor-changes';
+import { removedAnchorNotice } from './removed-anchor-changes';
 import { directDomainInputLines } from './direct-domain-inputs-impact';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
@@ -222,7 +222,7 @@ export function useEndHere({
       // 下位領域である**子だけを「この年から最上位になります」と言う（`planEnding` の `promoted`。
       // B288）―― それより前に離れた子・後の年に加わる子は、この年の画面上の姿が変わらない。
       // 後の年に加わる子は、加わる年と一緒に別の行で言う（`laterChildren`。B191）。
-      // ちょうどその年から始まる歴史の錨は削除されるので、利用者が書いた変化があれば言う（`removedAnchorChangesText`）。
+      // ちょうどその年から始まる歴史の錨は削除されるので、そのことを言う（`removedAnchorNotice`）。
       // 子や他の地物への影響が無く、再び存在する年も無くなる変化も無ければ、起きることは「この地物が終わる」だけで、
       // それはボタンの文がそのまま言っている（Ctrl+Z 1 回で戻る）ので、板は出さない。
       //
@@ -236,8 +236,8 @@ export function useEndHere({
       const releasedDirectDomains = plan?.releasedDirectDomains ?? [];
       const reappearsAt = plan?.reappearsAt ?? null;
       const removed = plan?.removedAnchor ?? null;
-      const removedAnchorChanges = removed === null ? undefined : removedAnchorChangesText(s.domain, featureId, removed, calendar);
-      if (reappearsAt === null && removedAnchorChanges === undefined &&
+      const removedAnchor = removed === null ? undefined : removedAnchorNotice(s.domain, featureId, removed, calendar);
+      if (reappearsAt === null && removedAnchor?.changes === undefined &&
         [promoted, releasedDirectDomains, cascaded, directDomainLines, laterChildren].every((group) => group.length === 0)) {
         return { name, view: null };
       }
@@ -254,7 +254,7 @@ export function useEndHere({
           promotedCount: promoted.length,
           promotedNames,
           releasedDirectDomains: releasedDirectDomains.map((d) => ({ name: nameThen(d.featureId, at), returnsAt: d.returnsAt })),
-          ...(removed === null ? {} : { removedAnchor: { changes: removedAnchorChanges } }),
+          ...(removedAnchor === undefined ? {} : { removedAnchor }),
           ...(reappearsAt === null ? {} : { reappearsAt }),
           returningPromotedCount: plan?.returningPromotedCount ?? 0,
           cascaded,
