@@ -523,7 +523,8 @@ describe('B1085: 戻った年の番号と、それより新しい錨が持つ共
     for (const t of [Y(1900), Y(2000), Y(2100), Y(2200)]) {
       expect(entryAt(state, 'D', t)).toEqual(entryAt(before, 'D', t));
       expect(corners(state, 'D', t)).toEqual(corners(before, 'D', t));
-      expect(corners(state, 'Y', t)).toEqual([[16, 0], [16, 4], [26, 4], [26, 8]]);
+      expect(corners(state, 'Y', t)).toEqual(compare(t, Y(2100), calendar) < 0
+        ? shifted(before, 'Y', t, 2) : [[16, 0], [16, 4], [26, 4], [26, 8]]);
     }
     checkZip(state);
   });
@@ -589,5 +590,62 @@ it('B1085: 片の止まりが直轄領自身の戻る年より早い角は、そ
   }
   expect(entryAt(state, 'D', Y(2100))).toEqual(entryAt(before, 'D', Y(2100)));
   expect(corners(state, 'Y', Y(2100))).toEqual(shifted(before, 'Y', Y(2100), 1));
+  checkZip(state);
+});
+
+// 共有を始めた年に初めて角を戻し、それより古い年の離れた面は動いたままにする。
+it.each([false, true])('B1085: 後年の限られた期間にだけ角を共有する（新番号=%s）', (fresh) => {
+  const d = box('D', 4, 0, 4, 4, 'P', true);
+  const h = box('H', -40, -12, 7, 6, 'P');
+  const y = box('Y', 12, 0, 4, 4);
+  const expanded = { ...d.feature, shape: leafOf('D', ['D0', 'Y0', 'Y3', 'D3']).shape };
+  const initial = project([
+    country('P', 1700, Y(1900)),
+    hist('H', [{ year: 1000, features: [h.feature], vertices: h.vertices }]),
+    hist('D', [
+      { year: 1000, features: [d.feature], vertices: d.vertices },
+      { year: 2000, features: [expanded], vertices: verts([['D0', 4, 0], ['Y0', 12, 0], ['Y3', 12, 4], ['D3', 4, 4]]) },
+      { year: 2050, features: [d.feature], vertices: d.vertices },
+    ]),
+    hist('Y', [{ year: 1000, features: [y.feature], vertices: y.vertices }]),
+  ]);
+  expect(issues(initial)).toEqual([]);
+  const before = reparent(initial, ['D', 'Y']);
+  const { state } = moveCountry(before, Y(1750), fresh);
+  for (const t of [Y(1900), Y(1999), Y(2000), Y(2049), Y(2050), Y(2100)]) {
+    expect(entryAt(state, 'D', t)).toEqual(entryAt(before, 'D', t));
+    expect(corners(state, 'Y', t)).toEqual(compare(t, Y(2000), calendar) < 0
+      ? shifted(before, 'Y', t, 1) : [[12, 0], [12, 4], [17, 2], [17, 6]]);
+  }
+  checkZip(state);
+});
+
+it.each([false, true])('B1085: 戻る年に引用しない旧共有角はその年に戻さない（再共有=%s）', (reshares) => {
+  const d = box('D', 4, 0, 4, 4, 'P', true);
+  const h = box('H', -40, -12, 7, 6, 'P');
+  const y = leafOf('Y', ['D1', 'Y1', 'Y2', 'D2']);
+  const narrowed = { ...d.feature, shape: leafOf('D', ['D0', 'DR1', 'DR2', 'D3']).shape };
+  const narrowVertices = verts([['D0', 4, 0], ['DR1', 6, 0], ['DR2', 6, 4], ['D3', 4, 4]]);
+  const initial = project([
+    country('P', 1700, Y(1900)),
+    hist('H', [{ year: 1000, features: [h.feature], vertices: h.vertices }]),
+    hist('D', [
+      { year: 1000, features: [d.feature], vertices: d.vertices },
+      { year: 1900, features: [narrowed], vertices: narrowVertices },
+      ...(reshares ? [
+        { year: 2000, features: [d.feature], vertices: d.vertices },
+        { year: 2050, features: [narrowed], vertices: narrowVertices },
+      ] : []),
+    ]),
+    hist('Y', [{ year: 1000, features: [y], vertices: verts([['D1', 8, 0], ['Y1', 16, 0], ['Y2', 16, 4], ['D2', 8, 4]]) }]),
+  ]);
+  expect(issues(initial)).toEqual([]);
+  const before = reparent(initial, ['D', 'Y']);
+  const { state } = moveCountry(before, Y(1750), true);
+  for (const t of [Y(1900), Y(1999), Y(2000), Y(2049), Y(2050), Y(2100)]) {
+    expect(entryAt(state, 'D', t)).toEqual(entryAt(before, 'D', t));
+    expect(corners(state, 'Y', t)).toEqual(reshares && compare(t, Y(2000), calendar) >= 0
+      ? [[8, 0], [8, 4], [17, 2], [17, 6]] : shifted(before, 'Y', t, 1));
+  }
   checkZip(state);
 });

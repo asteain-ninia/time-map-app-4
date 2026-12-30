@@ -28,6 +28,7 @@ import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
 import { toPersistedUiSettings } from './file-ops/ui-settings-bridge';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { existingFeatureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
 import { SIDEBAR_CONTENT_STRINGS } from './shell/strings';
 import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
@@ -567,6 +568,37 @@ describe('確定した時点を指す文は、年の途中なら月日まで言�
     expect(bodyText()).toContain(
       `${words}の歴史の錨は、削除しても同じ内容でまた作成されるため、削除できません。`,
     );
+  });
+
+  it('B587: 再生成される国の錨でも、名前が変わる削除は断らず、国境の色も保つ', async () => {
+    const at = JULY_1;
+    const app = await editingAt(at, null);
+    await openReparent(app, [5, 35]);
+    await app.click('reparent-parent-existing-pick-item-a');
+    await waitFor(() => expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+    await app.click('reparent-options-confirm');
+    await waitFor(() => expect(app.has('reparent-options-dialog')).toBe(false));
+    await app.click('tool-edit.select');
+    act(() => app.store.getState().setActiveFeature(fid('a')));
+    await app.flush();
+    typeInto(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), '別の名前');
+    await app.click('save-button');
+    const before = app.store.getState().domain;
+    const id = before.histories.find((h) => h.featureId === fid('a'))!
+      .series.entries.find((e) => compare(e.start, at, CAL) === 0)!.anchor.id;
+    expect(existingFeatureByIdAt(before, at, fid('a'))?.attributes.name).toBe('別の名前');
+    await app.click(`anchor-row-${id}`);
+    await app.click(`anchor-interval-delete-${id}`);
+    expect(app.has('anchor-delete-impact')).toBe(true);
+    await app.click('anchor-delete-impact-confirm');
+    const after = app.store.getState().domain;
+    expect(existingFeatureByIdAt(after, at, fid('a'))?.attributes.name).toBe('エー');
+    expect(existingFeatureByIdAt(after, at, fid('a'))?.color.fillColor)
+      .not.toBe(existingFeatureByIdAt(after, at, fid('p'))?.color.fillColor);
+    expectSound(after);
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.store.getState().domain).toEqual(before);
   });
 
   it.each(CASES)('存在しない地物を選んでいるときの「上位・下位領域のみ表示」: %s', async (_label, at, words) => {

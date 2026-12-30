@@ -200,14 +200,12 @@ export function aggregateMoveStayAt(
     const previous = hard.get(v);
     if (previous === undefined || compare(stop, previous, calendar) < 0) hard.set(v, stop);
   };
-  for (const [id, corners] of moved) {
+  for (const id of moved.keys()) {
     const stop = dissolvedStayIn(index, id, at)?.stopsAt;
-    if (stop == null) continue;
-    remember(id, stop);
-    for (const v of corners) stopCorner(v, stop);
+    if (stop != null) remember(id, stop);
   }
   if (sourceStops.size === 0) return soft;
-  // 戻った直轄領は移動する国の外にある。その後の錨で初めて共有する角も、元の番号までたどって止める。
+  // 戻った直轄領は移動する国の外にある。その後の錨で初めて共有する角は、その錨の始まりで止める。
   for (const { series } of root.histories) {
     for (const [i, entry] of series.entries.entries()) {
       const end = effectiveEnd(series.entries, i, calendar);
@@ -217,7 +215,7 @@ export function aggregateMoveStayAt(
         const when = compare(entry.start, stop, calendar) > 0 ? entry.start : stop;
         const cited = new Set(referencedVertexIds(feature));
         traceCornersBack(cited, root.snapMarks ?? [], at, when, calendar);
-        for (const v of cited) stopCorner(v, stop);
+        for (const v of cited) stopCorner(v, when);
       }
     }
   }
