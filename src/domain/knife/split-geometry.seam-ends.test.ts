@@ -1,6 +1,3 @@
-// 東の端と西の端が同じ位置で重なる面（幅がちょうど 360 度の面）の分割（B665）。断片の輪郭が同じ座標を 2 回持つと、
-// 頂点を組み立てる処理が両端を同じ頂点にまとめ、1 つの輪郭が同じ頂点を 2 回参照する（FR-32 に反する）。そのような
-// 断片ができる分割だけを拒否し、両端を別々の断片へ分ける分割と、関係の無い面の分割は許可する。
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
@@ -8,21 +5,22 @@ import { createLeafFeature } from '../feature';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing } from '../ring';
 import { createVertex, createVertexStore } from '../vertex';
-import { ATTRS, COLOR, squareLeaf } from './fixtures';
+import { assembleSplitProposal, createInheritanceChoiceAt } from './proposal';
+import { resolveWorldArea } from '../world-ring/recorded-shape';
+import { worldAreaDeg2 } from '../world-ring/world-ring';
+import { ATTRS, COLOR, freshIdPorts, squareLeaf } from './fixtures';
 import { createClosedKnifeLine, createOpenKnifeLine } from './knife-line';
 import {
   checkSplittable,
   executeSplit,
   SPLIT_CHECK_STATUS,
-  SPLIT_REJECT,
-  SPLIT_REJECT_MESSAGE,
   type SplitCheckResult,
 } from './split-geometry';
 
 type Point = readonly [number, number];
 const coords = (points: readonly Point[]): WorldCoordinate[] => points.map(([lon, lat]) => createCoordinate(lon, lat));
 
-/** 追加ツールで両端を経度 -180 度と +180 度に配置した面の、保存される形（+180 度は -180 度として記録される）。 */
+/** 両端とも -180 度で記録した普通の輪。 */
 const SEAM_TO_SEAM: readonly Point[] = [
   [-180, -70], [-90, -70], [0, -70], [90, -70], [-180, -70],
   [-180, -90], [90, -90], [0, -90], [-90, -90], [-180, -90],
@@ -51,18 +49,36 @@ function split(ring: readonly Point[], line: ReturnType<typeof closedCut>): Spli
 }
 
 describe('東の端と西の端が同じ位置で重なる面の分割（B665）', () => {
-  it('閉じた分断線で中をくり抜く分割は、片の外周が両端を持つので断る', () => {
-    const check = split(SEAM_TO_SEAM, closedCut(INNER_SQUARE));
-    expect(check.status).toBe(SPLIT_CHECK_STATUS.NotSplittable);
-    if (check.status !== SPLIT_CHECK_STATUS.NotSplittable) return;
-    expect(check.reason).toBe(SPLIT_REJECT.RingRevisitsCoordinate);
-    expect(check.message).toBe(SPLIT_REJECT_MESSAGE[SPLIT_REJECT.RingRevisitsCoordinate]);
-    expect(check.message).toContain('東の端と西の端が同じ位置で重なっている');
+  it('閉じた分断線でくり抜くと、一周の外周が残り、両側の面積が元の面に合う', () => {
+    const { feature, store } = squareLeaf('A', coords(SEAM_TO_SEAM));
+    const result = executeSplit(feature, store, closedCut(INNER_SQUARE));
+    expect(result?.pieces.map(({ world }) => world && worldAreaDeg2(world)).sort()).toEqual([1, 7199]);
+    expect(result?.pieces.some(({ world }) => world?.some(({ outer }) => outer.kind === 'circling'))).toBe(true);
   });
 
-  it('断った分割は、片を作らない', () => {
+  it.each([true, false])('1 点だけで接する両端の番号は分けて引き継ぐ（再利用 %s）', (reuse) => {
+    const { feature, store } = squareLeaf('A', coords([
+      [-180, -80], [-90, -70], [0, -70], [90, -70], [180, -80], [90, -89], [0, -89], [-90, -89],
+    ]));
+    const result = executeSplit(feature, store, closedCut(INNER_SQUARE))!;
+    const { inheritorShape, newFeatures, vertexRemap, vertices } = assembleSplitProposal({
+      target: feature, store: store.byId, result, choice: createInheritanceChoiceAt(0),
+      nonInherited: { attributes: ATTRS, color: COLOR }, ids: freshIdPorts(), reusable: () => reuse,
+    });
+    const saved = createVertexStore(vertices);
+    const shapes = [inheritorShape, newFeatures[0]!.shape];
+    expect(shapes.map((s) => worldAreaDeg2(resolveWorldArea(s, saved)!)).sort()).toEqual([1, 5129]);
+    const ends = [asVertexId('A-v0'), asVertexId('A-v4')].map((id) => reuse ? id : vertexRemap.get(id));
+    expect(ends[0]).not.toBe(ends[1]);
+    const outer = shapes.find((s) => s.rings.length === 2)!.rings[0]!;
+    expect(outer.vertexIds).toEqual(expect.arrayContaining(ends));
+    expect(new Set(outer.vertexIds).size).toBe(outer.vertexIds.length);
+  });
+
+  it('1 点を指定して一周させた分断線で南北に分けられる', () => {
     const { feature, store } = squareLeaf('A', coords(SEAM_TO_SEAM));
-    expect(executeSplit(feature, store, closedCut(INNER_SQUARE))).toBeUndefined();
+    const result = executeSplit(feature, store, closedCut([[0, -78]]));
+    expect(result?.pieces.map(({ world }) => world && worldAreaDeg2(world))).toEqual([2880, 4320]);
   });
 
   it('開いた分断線で東西に分ける分割は通す（両端が別々の片に入る）', () => {

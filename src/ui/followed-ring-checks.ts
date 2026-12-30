@@ -127,7 +127,10 @@ function remainsIn(state: DomainProject, { featureId, at, vertexIds, problem }: 
   if (feature?.kind !== 'leaf') return undefined;
   const store = verticesOfAt(state, at, [feature]);
   const remains = feature.shape.rings.some((ring) => {
-    if (ring.circlingSide !== undefined || !ring.vertexIds.some((id) => vertexIds.has(id))) return false;
+    if (!ring.vertexIds.some((id) => vertexIds.has(id))) return false;
+    // 東西へ伸びて自分と重なった輪は、削ると両端がつながって一周の輪郭になる。輪の傷は消えるが、削る前には無かった
+    // 土地を持つので、前の形へ戻して削り直していなければ断る。
+    if (ring.circlingSide !== undefined) return problem.retrim;
     const coordinates = ringCoordinates(ring.vertexIds, store);
     if (coordinates === undefined) return false;
     if (problem.kind === RING_BREAK.LongEdge) {

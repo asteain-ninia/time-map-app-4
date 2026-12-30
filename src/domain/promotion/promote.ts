@@ -28,20 +28,20 @@ import {
   type VertexId,
 } from '../ids';
 import type { Shape } from '../ring';
+import { endsOf } from '../vertex-weld';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { leafWorldAreas } from '../world-ring/feature-world-area';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { subtractWorldLand } from '../world-ring/world-land';
 import {
-  buildDirectDomainShape,
   builtDirectDomainShapeKey,
   collectLeafShapeVertices,
   directDomainName,
 } from './direct-domain';
 import type { PriorRing } from './ring-identity';
-import { sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from './subtract-across-seam';
+import { subtractAcrossSeam } from './subtract-across-seam';
 import { periodicUnion } from './periodic-union';
-import { anyLeafCircles, buildLandShape, shapeKeepsLand, type Land } from './land';
+import { anyLeafCircles, buildLandShape, landOfShape, sameLand, shapeKeepsLand, type Land } from './land';
 
 // ---------------------------------------------------------------------------
 // 直轄領生成コア (FR-37) — 所属変更の編集案と年ごとの作り替えの単一真実源 (教訓 5.29)
@@ -124,6 +124,7 @@ export function buildDirectDomainForLeaf(
   // どちらの頂点でもないので、今までどおり新しく採番する。
   const ownVertices = directDomainReuseVertices(leaf, forest, vertices, childIds);
   const reuse = [...ownVertices, ...earlierMinted];
+  const ends = endsOf(leaf.shape, vertices.byId);
   const domain = (built: { readonly shape: Shape; readonly vertices: readonly Vertex[] }): DirectDomainForLeafResult => {
     const look = directDomainLookOf(leaf, nameOverride);
     // 直轄領は新集約地物 (= leaf.id) の下位領域。
@@ -145,7 +146,7 @@ export function buildDirectDomainForLeaf(
     if (rest.kind === 'empty') return { kind: 'empty' };
     if (rest.kind === 'rejected') return { kind: 'unresolved', stage: 'world-circling' };
     const land: Land = { kind: 'world', shape: rest.area };
-    const built = buildLandShape(land, ports, reuse, priorRings);
+    const built = buildLandShape(land, ports, reuse, priorRings, ends);
     return built === undefined || !shapeKeepsLand(built, land)
       ? { kind: 'unresolved', stage: 'world-circling' }
       : domain(built);
@@ -167,19 +168,12 @@ export function buildDirectDomainForLeaf(
   if (subtracted.kind === 'rejected') return { kind: 'unresolved', stage: subtracted.stage };
   // 差分が空 (U06 トレランス内面積ゼロ) → 直轄領を生成しない (退化ガード)。
   if (subtracted.kind === 'empty') return { kind: 'empty' };
-  const built = buildDirectDomainShape(
-    subtracted.shape,
-    {
-      nextVertexId: ports.nextVertexId,
-      nextRingId: ports.nextRingId,
-    },
-    reuse,
-    priorRings,
-  );
+  const land: Land = { kind: 'planar', shape: subtracted.shape, area: subtracted.area };
+  const built = buildLandShape(land, ports, reuse, priorRings, ends);
   if (built === undefined) return { kind: 'unresolved', stage: 'build' };
   // **保存して読み直した形の面積を検算する**（所属変更には面積の守りがここしか無い）。
-  const recorded = resolveLeafShape(built.shape, createVertexStore(built.vertices));
-  if (!shapeKeepsArea(built.shape, built.vertices, subtracted.area) || recorded === undefined || !sameLandAcrossSeam(recorded, subtracted.shape)) {
+  const recorded = landOfShape(built.shape, createVertexStore(built.vertices));
+  if (!shapeKeepsLand(built, land) || recorded === undefined || !sameLand(recorded, land)) {
     return { kind: 'unresolved', stage: 'area-mismatch' };
   }
   return domain(built);
