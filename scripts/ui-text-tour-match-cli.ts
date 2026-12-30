@@ -1,11 +1,11 @@
-// 巡回の書き出しと文言の目録を突き合わせる（`npm run ui-text:tour-match -- …`）。
+// 画面の巡回で書き出した文字と、文言の目録を突き合わせる（`npm run ui-text:tour-match -- …`）。
 //
-// 引数:
-//   --catalog <catalog.json>   `npm run ui-text:catalog` が書いた目録（必須）
-//   --tour <ディレクトリ>       巡回（`npm run e2e:tour`）が書いた場面の置き場（必須。`scenes/*.json`）
-//   --project <.gimoza>        利用者のデータの語（地物の名前・種別・参照名・作業メモ）を拾うファイル（何本でも）
-//   --out <ディレクトリ>        `match.json` と `match.md` の書き出し先（既定は --tour と同じ）
-// 巡回が書いた `user-words.json`（合成データの名前など）があれば、それも利用者のデータとして取り除く。
+// - --catalog <catalog.json>: `npm run ui-text:catalog` が書いた目録（必須）。
+// - --tour <フォルダ>: `npm run e2e:tour` が書いた場面の置き場（必須）。
+// - --project <.gimoza>: 地物の名前など、利用者のデータの語を拾うファイル。何本でも渡せる。
+// - --out <フォルダ>: `match.json` と `match.md` の出力先（既定は --tour と同じ）。
+//
+// 巡回が書いた `user-words.json` があれば、それも利用者のデータとして取り除く。
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

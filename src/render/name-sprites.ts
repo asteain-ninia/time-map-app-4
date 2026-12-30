@@ -63,7 +63,7 @@ function drawGlyphs(ctx: CanvasRenderingContext2D, p: PlacedNamePrimitive, x: nu
 }
 
 export class NameSprites {
-  /** 使った順に並べた絵。鍵は、倍率で変わらない字の並び。 */
+  /** 使った順に並べた絵。キーは、倍率で変わらない字の並び。 */
   private readonly sprites = new Map<PlacedName, Sprite>();
   private pixels = 0;
   private frame = 0;

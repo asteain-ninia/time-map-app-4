@@ -1,6 +1,6 @@
-// 確認ダイアログ 7 つ（地物の削除・頂点の削除・時刻レールの錨の削除・ほかの錨から項目を写す・この年で終了する・種別
-// ラベルを一括設定・右サイドバーの入力を捨てる前の確認）を表示するコンポーネント。開閉状態と確定のコールバックは
-// App.tsx と素性欄が持ち、このコンポーネントは描画だけを担う（hook を持たない）。
+// App が出す確認ダイアログ。地物の削除・頂点の削除・歴史の錨の削除・錨編集・この年で
+// 終了する・種別の一括設定・入力を捨てる前の確認。開閉の状態と確定の処理は呼び手が持ち、
+// ここは描くだけ。
 
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { ImpactConfirmDialog } from './ImpactConfirmDialog';
@@ -24,40 +24,35 @@ import type { AnchorEditHost } from '../property/useAnchorEdit';
 import type { EndHereHost } from '../property/useEndHere';
 import type { HostAnchorIntervalDispatch } from '../property/usePropertyEditing';
 
-/** ［削除］の確認の板を開いている間に App が持つもの（地物と、押した瞬間に数えた影響）。 */
+/** ［削除］の確認を開いている間に App が持つもの（地物と、押した瞬間に数えた影響）。 */
 export interface PendingFeatureDelete {
   readonly featureId: FeatureId;
   readonly name: string | null;
   /**
-   * **押した瞬間に 1 度だけ**数えた影響（反証 2-7）。render のたびに数え直すと、
-   * 全錨の走査（実データで 400 地物 × 全錨）が板を開いている間ずっと回る。
+   * 押したときに 1 度だけ数えた影響。描くたびに数えると、ダイアログを開いている間、全部の歴史の
+   * 錨を調べ続ける。
    */
   readonly view: DeleteImpactView;
   readonly approve: () => void;
 }
 
-/** 頂点を消す前の確認の板を開いている間に App が持つもの。 */
+/** 頂点を消す前の確認を開いている間に App が持つもの。 */
 export interface PendingVertexDelete {
   readonly selection: EditDeleteSelection;
   /** 削除する時点（いま見ている時点）。 */
   readonly at: TimePoint;
   /**
-   * この削除で **地物そのものが消えるか**（Fable #3 / バグ狩り #4）。以前は条件なしに「この
-   * 地物そのものが消えます」と表示していたため、3 個ある頂点のうち 1 個を消すだけでも「消えます」と
-   * 警告していた。押した瞬間にドメインの計画（`buildVertexDeletePlan`）を 1 度だけ取得し、実際に
-   * 閾値を下回るときだけ表示する。
+   * この削除で、地物そのものが無くなるか。頂点が足りなくなるときだけ真。押したときに
+   * `buildVertexDeletePlan` で調べる。
    */
   readonly wholeFeature: boolean;
   readonly shapeKept: boolean;
   /**
-   * 地物そのものが消えるとき、後の年の記録で再び現れる年（バグ狩り 2026-11-08 の 4 回目 1-8）。消すのは
-   * その年から次の錨の前までなので、後に錨があると「消えます」だけでは嘘になる。
+   * 地物が無くなるとき、より新しい年の記録で再び存在する年。消すのは、次の歴史の錨の
+   * 手前までである。
    */
   readonly reappearsAt: TimePoint | null;
-  /**
-   * 地物そのものが消えるとき、下位領域を全て失って自動で消える上位領域の予告文（バグ狩り 6 回目の H2。
-   * `sliceDeleteEmptiedNotice`。確定と同じ計画から算出する）。無ければ空。
-   */
+  /** 地物そのものが消えるとき、下位領域を全て失って自動で消える上位領域の予告文。無ければ空。 */
   readonly emptiedNotice: readonly string[];
 }
 
@@ -102,12 +97,9 @@ export function AppConfirmDialogs({
 }: AppConfirmDialogsProps): JSX.Element {
   return (
     <>
-      {/* A8: Delete キー / 編集メニュー / 右クリックの「削除」が出す確認。素性欄の
-          ボタンが出すものと **同じ部品・同じ文言** である（3 経路で 1 つ）。
-          「キャンセル」と Esc は何もしない（教訓 5.22 確定までドメインを壊さない）。 */}
-      {/* **増分 7 でこの 3 経路も影響の一覧を通る**（設計書 §A.3 / 中身 6）。
-          素性欄のボタンと同じ器（`ImpactConfirmDialog`）で、消える錨・頂点、
-          最上位へ移る下位領域、自動で消える集約まで **消す前に**出す。 */}
+      {/* Delete キー・編集メニュー・右クリックの「削除」の確認。右サイドバーのボタンと同じ部品を
+         使う。 */}
+      {/* 消える歴史の錨と頂点、最上位になる下位領域、存在しなくなる集約地物を、消す前に出す。 */}
       {pendingDelete !== null &&
         (() => {
           const view = pendingDelete.view;
@@ -130,9 +122,7 @@ export function AppConfirmDialogs({
           );
         })()}
 
-      {/* **頂点を消す前の確認**（N-05 / 設計書 §A.3。増分 7 の中身 7）。地物・錨・
-          輪郭の削除と同じ器で、**残る頂点が足りなくなると地物ごと消える**ことを
-          事前に文で出す。 */}
+      {/* 頂点を消す前の確認。残る頂点が足りなくなると、地物ごと無くなることも出す。 */}
       {pendingVertexDelete !== null && (
         <ImpactConfirmDialog
           testIdPrefix="vertex-delete-impact"
@@ -147,7 +137,7 @@ export function AppConfirmDialogs({
                 PROPERTY_STRINGS.vertexDeleteLineCount(
                   pendingVertexDelete.selection.vertexIds.size,
                 ),
-                // 閾値を割るときだけ「地物ごと消える」と言う（Fable #3）。
+                // 閾値を割るときだけ「地物ごと消える」と言う。
                 ...(pendingVertexDelete.wholeFeature
                   ? [
                       pendingVertexDelete.reappearsAt === null
@@ -184,8 +174,8 @@ export function AppConfirmDialogs({
         />
       )}
 
-      {/* 時刻レールの右クリック「この錨を消す」（項目 6）。素性欄の錨表と **同じ中身**
-          （`anchorDeleteImpactView`）・同じ intent（`buildDeleteAnchorIntent`）。 */}
+      {/* 時間軸の右クリックで、歴史の錨を消すときの確認。右サイドバーから消すときと同じ
+         中身（`anchorDeleteImpactView`）を出す。 */}
       {pendingRailAnchorDelete !== null && (
         <ImpactConfirmDialog
           testIdPrefix="anchor-delete-impact"
@@ -210,7 +200,7 @@ export function AppConfirmDialogs({
         />
       )}
 
-      {/* ほかの錨から項目を写す（錨編集）。右サイドバー・時間軸の右クリック・編集メニューのどれからも、ここへ来る。 */}
+      {/* 錨編集の画面。右サイドバー・時間軸の右クリック・編集メニューのどれからも、ここへ来る。 */}
       {anchorEdit.pendingAnchorEdit !== null && (
         <AnchorEditDialog
           table={anchorEdit.pendingAnchorEdit.table}
@@ -222,9 +212,8 @@ export function AppConfirmDialogs({
         />
       )}
 
-      {/* **集約地物を終わらせる前の影響の板**（司令塔の決定 (2)）。素性欄のボタンと
-          右クリックの項目の両方がここを通る。削除と同じ器・同じ作法（鍵盤の持ち主へ
-          自分で名乗る＝決定 (13)）。 */}
+      {/* 集約地物を終わらせる前の、影響の確認。右サイドバーのボタンと右クリックの、両方がここを
+         通る。 */}
       {pendingEndHere !== null && (
         <ImpactConfirmDialog
           testIdPrefix="end-here-impact"
@@ -237,7 +226,7 @@ export function AppConfirmDialogs({
           onConfirm={(choice) => {
             const target = pendingEndHere;
             setPendingEndHere(null);
-            // B385: 影響を決めてから、道具・右の欄の捨てる確認へ進む。
+            // 影響を決めてから、ツールと右サイドバーの未確定の変更を捨てる確認へ進む。
             target.approve(choice);
           }}
           onCancel={() => setPendingEndHere(null)}
@@ -245,8 +234,7 @@ export function AppConfirmDialogs({
         />
       )}
 
-      {/* 種別ラベルを一括設定板（増分 7 の中身 8）。確定は 1 つの複合コマンドに
-          畳まれるので、335 件でも Ctrl+Z 1 回で戻る。 */}
+      {/* 種別の一括設定。取り消しは 1 回で済む。 */}
       {bulkKindTargets !== null && (
         <BulkKindLabelDialog
           count={bulkKindTargets.length}
@@ -256,8 +244,8 @@ export function AppConfirmDialogs({
         />
       )}
 
-      {/* 右サイドバーの入力を捨てる前の確認。ほかの確認に答えた後に続けて出ることがある
-          （道具の確認・影響の確認が先）ので、最後に置いて上に重ねる。 */}
+      {/* 右サイドバーの入力を捨てる前の確認。ほかの確認に答えた後に続けて出ることがあるので、
+         最後に置いて上に重ねる。 */}
       <PropertyDraftConfirm
         draftStatus={propertyDraftStatus}
         onModalChange={toolModalChange('draft-discard-confirm')}

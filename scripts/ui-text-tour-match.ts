@@ -1,13 +1,9 @@
-// 画面の巡回で書き出した文字と、文言の目録を突き合わせる。
+// 画面の巡回で書き出した文字と、文言の目録を突き合わせる。次の 2 つを出す。
 //
-// 出すもの:
-//   (a) 目録にあるのに、巡回のどの場面にも出てこなかった見出し語（場面を足すか、本当に使われて
-//       いないか）。ただし照合できないもの（1 文字の文・呼べなかった関数）と、巡回では写せない所
-//       （OS のダイアログ・地図に描く文字）は別に分けて数える
-//   (b) 画面に出ているのに、目録のどの文でも説明できない文字（表の外の取りこぼしの疑い）。
-//       利用者のデータ（地物の名前・種別・参照名・作業メモ）は先に取り除く
-//
-// 核は純粋な関数（`matchTour`）。ファイルを読むのは `ui-text-tour-match-cli.ts`。
+// - 目録にあるのに、どの場面にも出なかったキー。照合できないもの（1 文字の文・呼べなかった
+//   関数）と、巡回では写せないもの（OS のダイアログ・地図に描く文字）は分ける。
+// - 画面に出ているのに、目録のどの文でもない文字。表に入れ忘れた文の疑いがある。地物の名前など、
+//   利用者のデータは先に取り除く。
 
 import type { Catalog, CatalogEntry } from './ui-text-catalog';
 import { UI_TEXT_CHAR_CLASS } from './ui-text-rule.mjs';
@@ -66,8 +62,8 @@ const JA = new RegExp(`[${UI_TEXT_CHAR_CLASS}]`, 'u');
 /** 巡回で写せない所（参照元・置き場で決める）。 */
 export function isOutsideTour(entry: CatalogEntry): boolean {
   if (entry.file.startsWith('src/shell/main/')) {
-    // 本体側の文のうち、画面へ返してステータスバーに表示するもの（保存の拒否）は写せるが、
-    // 巡回ではわざと壊した保存要求を作らない。本体側はまとめて「写せない」に分類する。
+    // 保存を断る文はステータスバーに出るが、巡回では壊れた保存を試さない。本体側の文は、
+    // まとめて写せないものとする。
     return true;
   }
   if (entry.file.startsWith('src/render/')) return true;
@@ -89,15 +85,14 @@ const LETTER = new RegExp(
   'gu',
 );
 
-/** かな・漢字の数（「「〔名前〕」」のように括弧だけの型は、何でも当たってしまうので照合に使わない）。 */
+/** かな・漢字の数。「「〔名前〕」」のように括弧だけの型は、何にでも当たるので照合に使わない。 */
 export function letterCount(s: string): number {
   return (s.match(LETTER) ?? []).length;
 }
 
 /**
- * パターンから正規表現を作成する（固定文字のかな・漢字が 2 文字未満なら null＝照合しない）。
- * プレースホルダ（埋め込み）には任意の文字をマッチさせる。`sourceFor` がプレースホルダ名に対して
- * 正規表現を返した場合は、それを使う。
+ * 型から正規表現を作る。決まったかな・漢字が 2 文字より少なければ null。埋め込みの位置は何にでも
+ * 当てるが、`sourceFor` がその名前の正規表現を返せば、それを使う。
  */
 export function patternRegex(entry: CatalogEntry, sourceFor: (label: string) => string | null = () => null): RegExp | null {
   if (entry.pattern === null) return null;
@@ -195,14 +190,13 @@ export function matchTour(
   const words = [...new Set(userWords.map(normalize).filter((w) => w.length > 0))].sort(
     (a, b) => b.length - a.length,
   );
-  // 1 行全体が 1 つの文・パターン・利用者のデータ語に一致するなら、それだけで一致とみなせる（「10年次へ
-  // 進む」は、一部の「10年次へ」という別の文で削るより、1 つのパターンでマッチさせるのが正しい）。
+  // 1 行全体が、1 つの文・型・利用者のデータの語に当たれば、それでよい。「10年次へ進む」から、
+  // 別の文の「10年次へ」を先に取り除かないようにするため。
   const literalSet = new Set(catalog.entries.flatMap((e) => literalsOf(e)));
   const wordSet = new Set(words);
   const fullRegexes: RegExp[] = [];
-  // 目録の文とパターンを、**決まった文字の多い順**に 1 つの並びでマッチさせる。短い文（「保存」
-  // 「次へ」）を先に取り除くと、それを含む長い文（「1200年の錨を上書き保存」）が崩れて
-  // マッチしなくなる。
+  // 文と型は、決まった文字の多い順に当てる。「保存」のような短い文を先に取り除くと、それを含む長い
+  // 文に当たらなくなる。
   type Remover = { readonly weight: number; readonly apply: (s: string) => string };
   const removers: Remover[] = [];
   for (const l of literalSet) {
@@ -220,8 +214,7 @@ export function matchTour(
         addRegex(r, normalize((e.pattern ?? []).filter((p): p is string => typeof p === 'string').join('')).length);
       }
     }
-    // 呼び出せなかった関数・見本データを作れない関数（数値から文を組み立てる `railSpanNote` など）
-    // は、本体の中の文字列テンプレート（〔…〕が埋め込み部分）と照合する。
+    // 呼べなかった関数は、本体の中のテンプレート（〔…〕が埋め込み）と照合する。
     for (const f of e.fragments) {
       if (!f.includes('〔')) continue;
       const parts = f.split(/〔[^〕]*〕/);
@@ -232,14 +225,12 @@ export function matchTour(
     }
   }
   removers.sort((a, b) => b.weight - a.weight);
-  // 利用者のデータ語は、3 文字以上を目録より先に、残りの 1〜2 文字を目録の後に取り除く（長い地名が
-  // 目録の短い文「不明」「地物」に削られないようにし、逆に 1〜2 文字の地名が目録の文を
-  // 削らないようにするため）。
+  // 利用者のデータの語は、3 文字以上なら目録より先に、1〜2 文字なら後に取り除く。長い地名が目録の
+  // 短い文で削られることも、短い地名が目録の文を削ることも防ぐ。
   const longWords = words.filter((w) => [...w].length >= 3);
   const shortWords = words.filter((w) => [...w].length < 3);
-  // 1 文字の文（「年」「月」「・」）は文の途中から取り除かない（「まだ目録に無い文」の「に」を
-  // 消してしまう）。残りを空白で区切った 1 語ずつについて、英数字を除いた残りが 1 文字の文の
-  // 文字だけでできていれば落とす（「1200年3月15日」→「年月日」→ 落とす）。
+  // 1 文字の文（「年」「月」など）は、文の途中からは取り除かない。空白で区切った 1 語が、
+  // 英数字のほかは 1 文字の文の文字だけでできていれば、取り除く（「1200年3月15日」など）。
   const shortChars = new Set(
     catalog.entries.flatMap((e) => literalsOf(e)).filter((l) => [...l].length === 1),
   );

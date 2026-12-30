@@ -1,18 +1,12 @@
-/* U28 — 所属変更 (reparent / affiliation-change) chrome styles (FR-46〜FR-49,
-   教訓 5.14 input layers). Mirrors merge.css: the scaffold is MAP-ANCHORED
-   (AppShell mapOverlay — 第6工程: the old full-shell shell-grid mirror collapsed its
-   empty auto rows and covered the 上部バー/timeline bands) so its input bridge
-   covers ONLY the central map cell (sharing the canvas' exact client
-   rect so "clicked here ⇒ picked here" cannot diverge), and only the interactive
-   children take pointer events. */
+/* 所属変更ツールの層。地図の領域だけを覆う。地図と同じ四角にして、クリックした
+   位置がずれないようにする。入力を受けるのは、操作できる子だけ。 */
 .reparent-tool {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
-/* The transparent map-input bridge: fills the map cell exactly (the scaffold is inset:0 of .map-area) while selecting and captures pointer events, forwarding
-   them to the hook. Removed the moment the session ends (教訓 5.14). */
+/* 地図の入力を受ける、透明な層。選んでいる間だけ置く。 */
 .reparent-tool__input {
   position: absolute;
   inset: 0;
@@ -23,9 +17,7 @@
   background: transparent;
 }
 
-/* --- 3 択の作業ダイアログ（増分 7 の中身 1・2・4・9・11）---------------------
-   器の作りは結合の板（merge.css）に合わせてある ―― 同じ種類の作業（何を選んで
-   確定するか）に別の見た目を作らない（設計書 §B.5「作業ダイアログは器 1 種類」）。 */
+/* 所属変更のダイアログ。見た目は、結合のダイアログ（merge.css）に合わせる。 */
 .reparent-options-root {
   position: fixed;
   inset: 0;
@@ -40,10 +32,10 @@
   inset: 0;
   background: var(--c-backdrop);
 }
-/* 「題／選ぶ部分／何が起きるかの説明と断り／確定の列」を重ねずに縦へ並べ、選ぶ部分だけを巻き取る（B592。
-   教訓 5.61）。以前は画面の全体を巻き取っていたので、上位領域の一覧が出ていると、1366×768 の窓では説明が
-   確定の列の下に隠れ、巻き取らないと読めなかった。
-   高さの上限と、入り切らないときに画面の全体を巻き取る受け皿は、`shell.css` の作業の画面の共通の規則が持つ。 */
+/* 見出し・選ぶ部分・説明と断り・確定のボタンを縦に並べ、選ぶ部分だけをスクロールさせる。
+   全体をスクロールさせると、小さいウィンドウで、説明がボタンの下に隠れる。
+
+   高さの上限と、それでも入らないときのスクロールは、`shell.css` の共通の規則が決める。 */
 .reparent-options-dialog {
   position: relative;
   z-index: 1;
@@ -93,7 +85,7 @@
   min-height: 24px;
   font-size: 13px;
 }
-/* 地図で選択した上位領域。長い名前は省略し、全文は title で読める（ボタンは縮めない）。 */
+/* 地図で選んだ上位領域。長い名前は省略し、全文はツールチップに出す。 */
 .reparent-options-dialog__picked {
   display: flex;
   gap: 8px;
@@ -137,8 +129,8 @@
 .reparent-options-dialog__warning {
   color: #a33;
 }
-/* 何が起きるかの説明。選ぶ部分の外にあるので、選ぶ部分を巻き取っても確定の列のすぐ上から動かない。
-   記録の多い地物では行が増えるので、窓の高さの 4 割を超えたら説明の中を巻き取る（選ぶ部分を押し出さない）。 */
+/* 何が起きるかの説明。選ぶ部分の外に置き、いつも見えるようにする。長くなったら、ウィンドウの
+   高さの 4 割で止め、中をスクロールさせる。 */
 .reparent-options-dialog__preview {
   flex: 0 0 auto;
   max-height: 40vh;
@@ -162,9 +154,7 @@
   color: var(--c-text);
   font-size: 12px;
 }
-/* --- 親候補のツリー（台帳と同じ形）------------------------------------------
-   窓の高さは `PARENT_TREE_VIEWPORT_HEIGHT`（8 行 × 28px）と同じ数を入れる。
-   **実測しない**（教訓 5.49）ので、両方が同じ数であることが唯一の契約である。 */
+/* 上位領域の候補の木。高さは `PARENT_TREE_VIEWPORT_HEIGHT` で決める。 */
 .parent-tree {
   display: flex;
   flex-direction: column;
@@ -191,8 +181,7 @@
   align-items: center;
   gap: 2px;
 }
-/* 行の高さいっぱいを押せるようにする（一覧の 👁 と種別と同じ形）。行は 28px で、ボタンを文字の高さのまま
- * 中央に置くと上下に押せない帯が 6px ずつ残っていた。 */
+/* 行の高さいっぱいを押せるようにする。文字の高さのままだと、上下に押せない所が残る。 */
 .parent-tree__expand {
   flex: 0 0 auto;
   align-self: stretch;
@@ -245,7 +234,7 @@
   font-size: var(--font-size-small);
 }
 
-/* 同名の見分けの親名や、利用者が付けた種別も長くなりうる。同じ行の中で縮め、全文は札で読める。 */
+/* 上位領域の名前や種別が長ければ、同じ行の中で縮める。全文はツールチップに出す。 */
 .parent-tree__qualifier,
 .parent-tree__kind {
   flex: 0 1 auto;

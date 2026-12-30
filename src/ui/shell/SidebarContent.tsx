@@ -1,27 +1,8 @@
 import { deferredIntentStillCurrent } from './deferred-intent';
-// UI layer (U20 / shell): the LIVE sidebar content wiring (HB-3 root fix).
+// 右サイドバーの中身（地物一覧とプロパティ）を、ストアにつないで作る。
 //
-// HB-3 ROOT CAUSE (合成ルートの結線漏れ, 教訓 5.7「ロジックがあっても UI から呼ば
-// れず機能しない」): the sidebar sections — 一覧 / プロパティ — are pure "入れ物" in
-// {@link Sidebar} that take their content through optional slots (listContent /
-// propertiesContent). The composition root (App.tsx) mounted {@link AppShell}
-// WITHOUT passing the `sidebar` prop, so every slot stayed empty and the U32
-// {@link PropertyPanel} was never mounted at all. (The "PropertyPanel が画面下部に
-// 無スタイルで並ぶ" symptom is the absence of any styled host — the panel had no
-// sidebar cell to live in, so nothing styled it.) This module builds the slots over
-// the LIVE session store and hands them to AppShell so they render INSIDE the sidebar
-// with the existing .sidebar__panel chrome (技術方針 2.5: the panels subscribe to the
-// store; no parallel truth lives here).
-//
-// HB6: the former 地物一覧 / 錨一覧 tabs are unified into ONE「一覧」slot whose
-// 現在時刻(旧地物一覧) / 通史(旧錨一覧) mode toggle lives in {@link FeatureLedger}.
-//
-// The lookups are LIVE over the committed DomainProject at the current time
-// (single truth source, 教訓 5.29): featureLookup / anchorLookup resolve against
-// the same domain root the renderer draws, so the property panel can never show a
-// feature the map does not. Selecting a row in the 地物一覧 promotes it through the
-// SAME store.setActiveFeature path every selection uses (no second selection
-// source); the property panel then re-resolves to it automatically.
+// どちらも、地図と同じ記録を、見ている年で読む。一覧で行を選ぶと `store.setActiveFeature` を
+// 通るので、プロパティの欄も同じ地物になる。
 
 import { useCallback, useMemo } from 'react';
 import { useStore } from 'zustand';
@@ -78,11 +59,7 @@ import type { SidebarProps } from './Sidebar';
 import type { SidebarFocusStore } from './sidebar-focus';
 import type { StatusMessageStore } from './status-message';
 
-/**
- * Build the LIVE FeatureLookup over the domain root. Resolves a feature by id at
- * the CURRENT time so the property panel matches what is effective on the map
- * (教訓 5.29). Read fresh per call (never a stale capture, 教訓 5.6).
- */
+/** 見ている年の地物を id で探す関数。呼ばれるたびに、いまの記録から読む。 */
 function featureLookupOf(
   getRoot: () => DomainProject,
   getTime: () => TimePoint,
@@ -97,11 +74,7 @@ function featureLookupOf(
   };
 }
 
-/**
- * Build the LIVE AnchorSeriesLookup. A feature's full history-anchor series lives
- * on its {@link FeatureHistory} in the project root (U09); we return it whole so
- * the property panel DISPLAYS the series without re-deriving it (spec §やらないこと).
- */
+/** 地物の歴史の錨をすべて返す関数。 */
 function anchorLookupOf(getRoot: () => DomainProject, calendar: Calendar): AnchorSeriesLookup {
   return {
     anchorSeriesOf(featureId: FeatureId): AnchorSeries | null {
@@ -109,9 +82,8 @@ function anchorLookupOf(getRoot: () => DomainProject, calendar: Calendar): Ancho
       return history?.series ?? null;
     },
     /**
-     * その地物の歴史の錨（自分の系列）と、その時刻の錨の規模（設計書 §C.6 / 裁定 §N-15）。
-     * **解き方そのものは `ui/time/governing-series.ts` に出した**（増分 6）。同じ問いを
-     * 時間軸の錨の列も持つので、写しを 2 枚にすると錨の一覧と時間軸で割れる（教訓 5.44）。
+     * その地物の歴史の錨と、その時刻の歴史の錨の大きさ。時間軸と同じ
+     * `ui/time/governing-series.ts` で求める。
      */
     governingSeriesOf(featureId: FeatureId, at: TimePoint): GoverningAnchorSeries | null {
       return resolveGoverningSeries(getRoot(), featureId, at, calendar);
@@ -126,120 +98,73 @@ export interface SidebarContentDeps<S> {
   readonly getRoot: () => DomainProject;
   readonly getTime: () => TimePoint;
   readonly calendar: Calendar;
-  /**
-   * The edit-command dispatch (U16 → command base). The composition root wires
-   * the real bridge; the property panel only assembles + hands off the intent
-   * (教訓 5.33 契約越し). When omitted a guarded no-op is used so the panel never
-   * crashes pre-binding (the same honest-stub discipline App.tsx uses for the
-   * U13 seam — the WIRING is real and observable).
-   */
+  /** 名前などの編集を記録する口。省略すると、保存したときに断りを出す。 */
   readonly editDispatch?: EditDispatch;
-  /**
-   * HB3-12: the存続期間編集 dispatch (U09 changeStart / setEnd / deleteAnchor). The
-   * composition root wires the real whole-state-swap command bridge; when omitted the
-   * panel hides the存続期間 editor (honest-stub discipline — no dead control). DISTINCT
-   * from {@link editDispatch}, which only rewrites the snapshot, never the interval.
-   */
+  /** 存続期間の編集を記録する口。省略すると、存続期間の欄を出さない。 */
   readonly anchorIntervalDispatch?: AnchorIntervalEditDispatch;
   readonly onOpenDetail?: (featureId: FeatureId) => void;
-  /** FR-85: delete the given feature (the property-panel「地物を削除」button's confirm). */
+  /** 「地物を削除」を確定した。 */
   readonly onDeleteFeature?: (featureId: FeatureId) => void;
-  /**
-   * 「この年に歴史の錨を作成」（Ctrl+K, 増分 2 の中身 3）の素性欄側のコールバック。合成ルートが同じ
-   * コマンド 1 本へ繋ぐ（教訓 5.30）。
-   */
+  /** 「この年に歴史の錨を作成」。Ctrl+K と同じ処理につなぐ。 */
   readonly onCreateAnchorHere?: (featureId: FeatureId) => void;
   readonly createdAnchorSelection?: CreatedAnchorSelection | null;
   /** 歴史の錨にほかの錨の項目を写す確認の画面を開く口。 */
   readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
   /** 面の輪郭を変える口（［反対側にする］［一周の輪郭に変換］）。 */
   readonly onEditOutline?: (featureId: FeatureId, edit: OutlineEdit) => void;
-  /**
-   * 増分 7（設計書 §A.3 / §C.6 / G-3）。素性欄から所属変更へ入る 3 つの入口、「この年で終了する」
-   * （削除の入口 A）、その拒否理由、そして「すべての年から削除」の前に見せる影響の一覧。合成
-   * ルートが接続する。
-   */
+  /** 右サイドバーから、所属変更を始める・この年で終了する・すべての年から削除する、の口。 */
   readonly onParentPick?: (featureId: FeatureId) => void;
   readonly onParentCreate?: (featureId: FeatureId) => void;
   readonly onParentClear?: (featureId: FeatureId) => void;
   readonly onEndHere?: (featureId: FeatureId) => void;
   readonly resolveDeleteImpact?: (featureId: FeatureId) => DeleteImpactView;
-  /** 素性欄の中の板が出ていると名乗る口（司令塔の決定 (13)）。 */
+  /** 右サイドバーの中でダイアログが開いているかを知らせる。 */
   readonly onPropertyModalChange?: (open: boolean) => void;
-  /** 年を移る口（B541）。右の欄と地物一覧が使う。 */
+  /** 年を移る。右サイドバーと地物一覧が使う。 */
   readonly onMoveTime?: MoveTime;
-  /** 時刻レールの右クリック「この錨の開始年を変える」の要求の口（項目 6）。 */
+  /** 時間軸の右クリック「この錨の開始年を変える」の要求。 */
   readonly anchorStartEdit?: AnchorStartEditStore;
-  /** 素性欄の打ちかけの口。記録を変える操作が板を出させるために、ホストが持って渡す（B156）。 */
+  /** 右サイドバーの未確定の変更。記録を変える操作が確認を出せるように、ホストが持って渡す。 */
   readonly draftStatus?: PropertyDraftStatusStore;
   /**
-   * Focus the camera on the feature just selected from a一覧 row (錨一覧 HB5-3 AND
-   * 地物一覧 A1 — both導線 share the SAME fit path, the user's「地物一覧にも視点移動が
-   * 欲しい」). Called AFTER the row promotes the feature (地物一覧) / promotes + syncs
-   * the time (錨一覧), so the host resolves the feature's shape at the effective time
-   * and frames the view through the single camera write path (ports.writeCamera).
-   * Omitted (tests / pre-mount) → the row still selects (+ syncs time for錨), only the
-   * camera does not move (honest absence, no crash). A map-click selection routes
-   * through the live-selection-port, never here, so a map click never fits the view.
+   * 一覧で選んだ地物に、視点を合わせる。行を選んだ後（通史では年も合わせた後）に呼ぶ。
+   * 地図をクリックして選んだときは、呼ばない。
    */
   readonly onFocusFeatureCamera?: (featureId: FeatureId) => void;
   /**
-   * 追加の道具が「形を確定したので素性を入れてほしい」と言ってくる口（増分 3 /
-   * N-15 / 設計書 §C.2 の 27）。入力待ちのあいだ、素性欄の位置には**新規の姿**が出る。
-   *
-   * これが無い（テストなど）ときは従来どおり素性欄だけを出す。
+   * 追加ツールが、形を確定した後の入力を頼む口。入力待ちの間は、プロパティの代わりに、
+   * 新しい地物の入力欄を出す。
    */
   readonly addDraft?: AddDraftStore;
-  /**
-   * 右パネルの「どの区画に注目させるか」の口（増分 4 / 結合点 #3）。そのまま
-   * {@link SidebarProps} へ渡す（この module は寄せる要求を出さない ―― 出すのは
-   * 右クリックと追加の確定で、どちらも合成ルートが持っている）。
-   */
+  /** 右サイドバーの、どの区画を見せるかの口。そのまま {@link SidebarProps} へ渡す。 */
   readonly focusStore?: SidebarFocusStore;
-  /**
-   * 拒否理由の共通枠（オプションバーの「次の一手」＋状態行）へ表示するコールバック（G-20 / G-23）。
-   * 一覧のインライン編集がドメインに拒否されたとき、**理由を画面に出す**ためだけに使う。
-   */
+  /** 一覧での編集が断られたとき、理由をオプションバーとステータスバーに出す口。 */
   readonly onRefusal?: (
     message: string | null,
     actions?: readonly OptionBarAction[],
   ) => void;
   /**
-   * **通ったことを状態行へ出す口**（2026-09-06、2 回目の手直し）。断りは状態行に残る
-   * 規約（K-7）なので、やり直して通ったときは通った事実で上書きしないと、直っていない
-   * ように読める。
+   * うまくいったことを、ステータスバーに出す口。出さないと、やり直して通った後も、
+   * 前の断りが残る。
    */
   readonly onResult?: (message: string) => void;
-  /**
-   * 一覧の絞り込み欄へ焦点を入れる口（Ctrl+F ＝「地物を検索」の行き先。E-6）。
-   * 合成ルートがコマンドから呼ぶ。
-   */
+  /** 一覧の絞り込み欄に、フォーカスを入れる口（Ctrl+F）。 */
   readonly filterFocus?: LedgerFilterFocusStore;
-  /**
-   * 一覧への指図（F2）の口（増分 4 の手直し B8）。
-   * 合成ルートが `CommandRegistry` に繋ぐ。
-   */
+  /** 一覧への指図（F2）の口。合成ルートが `CommandRegistry` に繋ぐ。 */
   readonly ledgerCommands?: LedgerCommandStore;
-  /**
-   * 一覧の行の右クリック（設計書 §I.3 の「台帳の行」。増分 5 からの送り）。合成ルートが地図と同じ
-   * 右クリックメニューの処理へ渡す。
-   */
+  /** 一覧の行の右クリック。地図と同じメニューを出す。 */
   readonly onRowContextMenu?: (
     featureId: FeatureId,
     clientX: number,
     clientY: number,
   ) => void;
-  /** 一覧のその場編集の打ちかけを入れ替え前の確認へ入れる口（所有者の決まり 2026-12-20）。 */
+  /** 一覧で入力途中の変更を、捨てる前の確認に加える口。 */
   readonly ledgerDraftStatus?: LedgerDraftStatusStore;
-  /** 状態行。一覧と右サイドバーの行から年を動かせなかった理由を、時間軸の断りと同じ場所へ出す。 */
+  /** ステータスバー。一覧と右サイドバーの行から年を動かせなかった理由を、時間軸の断りと同じ場所へ出す。 */
   readonly statusMessages?: StatusMessageStore;
 }
 
-/**
- * Assemble the three sidebar slots over the live store. Returns a {@link
- * SidebarProps} the composition root spreads into {@link AppShell}'s `sidebar`
- * prop, so the panels render INSIDE the styled sidebar cell (HB-3 fix).
- */
+/** 右サイドバーに渡す中身を組み立てる。 */
 export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProps {
   const {
     store,
@@ -275,16 +200,11 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     statusMessages,
   } = deps;
 
-  // 「素性欄がいま打ちかけを抱えている地物」を一覧へ知らせる口（手直し B11 / N-04）。
+  // 右サイドバーに未確定の変更がある地物を、一覧へ知らせる。
   const draftStatus = hostDraftStatus ?? new PropertyDraftStatusStore();
 
   const dispatch: EditDispatch = editDispatch ?? {
-    // 教訓 5.7: the SAVE trigger is fully wired + observable; the live edit-apply
-    // (snapshot → anchor → history insert) is an unassigned new-domain op (NOT
-    // U42; same seam class as the U13 apply in App.tsx). Until that binding lands
-    // a confirm THROWS an honest error (PropertyPanel.handleSave catches it and
-    // surfaces 保存に失敗) rather than reporting a SILENT success — the user must
-    // never be told an edit landed when it did not (HB-3 Codex P1).
+    // 記録する口が渡されていないときは、保存したことにせず、断りを出す。
     dispatchEdit() {
       throw new EditRefusedError(PROPERTY_STRINGS.editNotWired);
     },
@@ -293,21 +213,10 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
   const featureLookup = featureLookupOf(getRoot, getTime);
   const anchorLookup = anchorLookupOf(getRoot, calendar);
 
-  // 素性欄（選んでいる地物の姿）。**組み立て方は 1 か所だけ**にする ―― 2 か所へ書き写すと、
-  // あとで受け渡すものを増やしたときに片方だけ直し忘れる（教訓 5.44 の型）。
-  /**
-   * 一覧のその場編集（名前・種別）。**プロパティ欄の保存とまったく同じ処理**を通す（教訓 5.29 /
-   * 5.30: 保存の行き先を決める規則を 2 つ持たない）。行き先は `decideEditPlan`、書き込みは
-   * `editDispatch`、値の組み立ては `buildEditIntent` で、どれもプロパティ欄が使っているものである。
-   * 断られたら**理由を文字列で返す**（G-23）。
-   */
+  /** 一覧での名前・種別の編集。プロパティの保存と同じ処理を通す。断られたら、理由の文を返す。 */
   const quickEdit: LedgerQuickEdit = (featureId, patch) => {
-    // **素性欄の打ちかけを黙って上書きしない**（増分 4 の手直し B11 / N-04 の趣旨）。
-    // 一覧のその場編集は素性欄とまったく同じ保存の 1 本を通るので、同じ地物を
-    // 素性欄が打ちかけていると、その打ちかけが跡形もなく消える（対象が変わって
-    // いないので素性欄の確認も出ない）。**確認の板は打ちかけを持っている素性欄の
-    // ものなので、ここでは書き込まずに理由を返す**（下段で保存するかやめるかを
-    // 決めてもらう）。
+    // 同じ地物を右サイドバーで入力途中なら、書き込まずに理由を返す。書き込むと、入力途中の変更が
+    // 消える。
     if (draftStatus.get() === featureId) {
       return PROPERTY_STRINGS.quickEditDraftPending;
     }
@@ -327,7 +236,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       return plan.reason ?? SIDEBAR_CONTENT_STRINGS.quickEditNotSavable(formatThisTime(time));
     }
     const values = { ...valuesFromFeature(feature), ...patch };
-    // 教訓 5.24: 値が同じなら dispatch しない（幽霊の取り消しを作らない）。
+    // 値が同じなら dispatch しない（幽霊の取り消しを作らない）。
     if (isNoOpEdit(feature, values)) return null;
     try {
       dispatch.dispatchEdit(buildEditIntent(feature, plan.editTime, values));
@@ -367,12 +276,6 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
   );
 
   return {
-    // 増分 4: 上段は **地物一覧（台帳）**。階層ツリー＋仮想スクロールで、行が
-    // [色][展開][名前][種別][錨の本数][👁] を運ぶ（設計書 §C.5 / C4 / FR-111）。
-    //
-    // **表示制御パネルはここから外した**（C7）。可変長の一覧の**後ろ**に固定パネルを
-    // 置いていたので `offsetTop` が 28,546px（63 画面ぶん下）になっていた。いまは
-    // オプションバーの「表示 ▾」ポップオーバーに載っている（`DisplayOptions`）。
     listContent: (
       <FeatureLedger<S>
         store={store}
@@ -384,7 +287,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
           const before = store.getState();
           let sameTurn = true;
           let stopped = true;
-          // B385: 道具で続けるなら、素性欄の打ちかけには触らない。
+          // ツールで続けるなら、右サイドバーの未確定の変更には触らない。
           before.runAfterDraftSettled(() => {
             if (sameTurn) {
               stopped = draftStatus.askBeforeChange(dirtyFeature, proceed, { validateBeforeDiscard: validate });
@@ -409,10 +312,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         {...(onRowContextMenu ? { onRowContextMenu } : {})}
       />
     ),
-    // 素性欄の位置は 2 つの姿を持つ（設計書 §C.2 の 27）。
-    //  - ふだん … 選んでいる地物の素性欄
-    //  - 追加を確定した直後 … **新規の姿**（名前・種別ラベル・親・年代）
-    // 地図の真ん中に浮くフォームをやめたので、**いま描いた形を覆わない**（N-15）。
+    // ふだんは選んでいる地物のプロパティを、形を確定した直後は新しい地物の入力欄を出す。
     propertiesContent:
       addDraft === undefined ? (
         propertyPanel
@@ -421,8 +321,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
           store={addDraft}
           autoColorDefault={() => store.getState().projectSettings.newAreaAutoColorDefault}
           parentEndAt={(featureId, at) => {
-            // 飾りの年や次の錨の始まりではなく、いま存在している区間の終わり（B893）。
-            // 候補の列挙は従来のまま。選択欄が現れたときにだけ、共通の存在の索引を読む。
+            // 表示用の終了年ではなく、いま存在している期間の終わり。
             const index = liveExistenceIndex(getRoot(), calendar);
             const end = existenceIntervals(index, featureId)
               .find((interval) => isWithin(at, interval.start, interval.end, calendar))?.end ?? null;
@@ -441,33 +340,10 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
 }
 
 /**
- * Subscribing host for the U32 {@link PropertyPanel}. It reads the LIVE FR-109
- * geodesic settings (赤道長・扁平率) and the committed domain / current time from the
- * store, derives the {@link GeoParams}, and hands the panel a `resolveAreaKm2(id)`
- * port so a 面 feature's 面積（km²）row (FR-20 / FR-35) re-derives whenever those
- * change (教訓 5.3, no stale cache). This keeps the panel a pure prop-consumer
- * (port-clean, unit-testable) while the host owns reactivity — mirroring how
- * FeaturesSection / EventsSection subscribe and pass down.
+ * プロパティの欄を、ストアにつなぐ。
  *
- * THE AREA IS LIVE (bughunt review 穴1): the resolver reads the domain + time FRESH
- * per call, and its closure is `useCallback`-memoized on the exact area INPUTS
- * (settings + domain + currentTime, bughunt #6). The host re-renders on every
- * committed-domain change (a vertex add/delete swaps the `domain` reference), which
- * yields a NEW resolver reference, so the panel's memo — keyed to that reference —
- * re-derives the area against the CURRENT shape rather than a feature object frozen at
- * selection time. When those inputs hold, the reference is stable, so a re-render from
- * another source reuses the memoized area instead of re-resolving every frame.
- *
- * BOTH 末端 AND 集約 (bughunt review 穴2 / FR-35): the area is `resolveDrawnArea`
- * (U08's single derived-shape resolution — a leaf's own shape OR an aggregate's child
- * union, the SAME source the map draws), converted to km² by the geodesy area kernel.
- * Point / line features and unresolvable / childless shapes yield `undefined` (no row).
- *
- * WHY the LIVE UI settings: the project's geodesic parameters live ONLY in the UI
- * store's `projectSettings` (equatorLengthKm / flattening, FR-109; persisted as
- * `ui.project`) — the domain-side `settings` carries no geodesy values. Reading the
- * store slices here subscribes the host so an equator/flattening edit reflects
- * immediately (単一真実源: the same values the survey readout derives from).
+ * 面積と長さは、記録か設定が変わったときだけ計算し直す。求める関数の参照が変わらなければ、
+ * 欄は前の値を使う。赤道の長さと扁平率は、ストアの `projectSettings` にだけある。
  */
 function PropertyPanelHost<S>(props: {
   readonly store: StoreApi<SessionStore<S>>;
@@ -486,17 +362,13 @@ function PropertyPanelHost<S>(props: {
   readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
   /** 面の輪郭を変える口（［反対側にする］［一周の輪郭に変換］）。 */
   readonly onEditOutline?: (featureId: FeatureId, edit: OutlineEdit) => void;
-  /**
-   * 増分 7（設計書 §A.3 / §C.6 / G-3）。素性欄から所属変更へ入る 3 つの入口、「この年で終了する」
-   * （削除の入口 A）、その拒否理由、そして「すべての年から削除」の前に見せる影響の一覧。合成
-   * ルートが接続する。
-   */
+  /** 右サイドバーから、所属変更を始める・この年で終了する・すべての年から削除する、の口。 */
   readonly onParentPick?: (featureId: FeatureId) => void;
   readonly onParentCreate?: (featureId: FeatureId) => void;
   readonly onParentClear?: (featureId: FeatureId) => void;
   readonly onEndHere?: (featureId: FeatureId) => void;
   readonly resolveDeleteImpact?: (featureId: FeatureId) => DeleteImpactView;
-  /** 素性欄の中の板が出ていると名乗る口（司令塔の決定 (13)）。 */
+  /** 右サイドバーの中でダイアログが開いているかを知らせる。 */
   readonly onPropertyModalChange?: (open: boolean) => void;
   readonly onMoveTime?: MoveTime;
   readonly anchorStartEdit?: AnchorStartEditStore;
@@ -504,84 +376,38 @@ function PropertyPanelHost<S>(props: {
   readonly statusMessages?: StatusMessageStore;
 }): JSX.Element {
   const { store, getRoot, getTime, calendar } = props;
-  // Subscribe to the pieces that must re-derive the shown area: the FR-109 geodesic
-  // settings and the committed domain (a shape edit swaps the domain reference).
+  // 面積が変わる材料を購読する。
   const equatorLengthKm = useStore(store, (s) => s.projectSettings.equatorLengthKm);
   const flattening = useStore(store, (s) => s.projectSettings.flattening);
   const domain = useStore(store, (s) => s.domain);
   const currentTime = useStore(store, (s) => s.currentTime);
-  // The display-control slice — an owner-lookup input (below): a depth/focus change
-  // swaps this reference wholesale (identity == value, bughunt3), re-deriving the lookup.
+  // 表示の深さが変わると、頂点を持つ地物が変わる。
   const displayControl = useStore(store, (s) => s.displayControl);
-  // 絞り込み（個別非表示など）も持ち主の入力（B42: 隠れた持ち主の代わりに見えている地物が引く）。
+  // 絞り込みでも変わる。隠れた地物の代わりに、見えている地物を返す。
   const filter = useStore(store, (s) => s.filter);
 
-  // FR-81 / 技術方針.md §6.3 (S4b root fix): the panel's `ownerLookup`
-  // resolves each selected vertex to its OWNING feature so a vertex-only selection
-  // (no active feature) shows that feature's properties (ContextFeature). Before this
-  // wiring the host passed NO lookup, so the panel fell back to the EMPTY lookup and
-  // EVERY vertex-only selection classified as Unknown —「選択頂点の所有地物を特定でき
-  // ません」on real hardware — regardless of display state (honest-stub left un-wired,
-  // 教訓 5.7).
+  // 選んだ頂点を持つ地物を調べる関数。頂点だけを選んだときも、その地物のプロパティを出せる。
   //
-  // SINGLE TRUTH SOURCE (教訓 5.29): owners come from `vertexOwnersUnderFilter` (resolveDisplayFor's
-  // `owners` map, 絞り込みが効いていれば見えている地物の中で選び直した表 — B42)
-  // — the EXACT vertex→feature map the click hit-test grabs from and the renderer
-  // draws (display-resolution-cache). What the user could CLICK to select is precisely
-  // what the panel can resolve back to a feature; the two can never drift. The bundle
-  // is memoized by (root, time, displayControl) IDENTITY and those are the live
-  // store's own references, so this is a cache HIT off the frame the renderer already
-  // resolved — no second pipeline run.
-  //
-  // MEMOIZED ON ITS EXACT INPUTS (the same discipline as resolveAreaKm2 below): the
-  // committed `domain`, the effective `currentTime`, and the `displayControl` slice.
-  // When none moved, the lookup reference is stable so the panel's decision memo does
-  // not re-run; when any moves (edit / time scrub / depth change) the lookup re-derives
-  // against the live resolution (教訓 5.3, no stale capture: the body reads the root /
-  // time FRESH through getRoot / getTime — `domain` / `currentTime` gate the closure).
+  // 当たり判定と描画が使うのと同じ `vertexOwnersUnderFilter` を使うので、クリックで選べた頂点は、
+  // 必ず見つかる。記録・年・深さ・絞り込みが変わったときだけ、作り直す。
   const ownerLookup = useMemo<VertexOwnerLookup>(
     () =>
       propertyOwnerLookup(getRoot(), getTime(), displayControl, filter),
     [getRoot, getTime, domain, currentTime, displayControl, filter],
   );
 
-  // FR-20 / FR-35: the target feature's 面積（km²）, resolved LIVE from the domain +
-  // time effective now.
-  //
-  // MEMOIZED ON ITS INPUTS (bughunt #6 perf): the resolver is a `useCallback` keyed to
-  // the FR-109 settings + the committed `domain` + the effective `currentTime` — the
-  // exact inputs that can change the derived area. The panel's area memo is keyed to
-  // this resolver's reference, so a re-render that leaves those inputs unchanged reuses
-  // the memoized area instead of re-running the O(histories × anchors) featuresAt scan +
-  // boolean-union resolve every frame during a time scrub / playback. Because `domain`
-  // and `currentTime` ARE deps, a structural edit (domain swap) or a time move yields a
-  // NEW closure ⇒ the memo re-derives against the CURRENT shape — the穴1 liveness the
-  // previous "new closure every render" gave, now WITHOUT the per-frame recompute for
-  // inputs that did not move. The resolver still reads the root/time FRESH through
-  // getRoot/getTime (never a stale capture, 教訓 5.6); the deps only gate the closure.
-  //
-  // The area is the SINGLE derived-shape resolution `resolveDrawnArea` (a 末端's own
-  // shape OR an 集約's child union — the same source the map draws, 教訓 5.29 / FR-35
-  // 穴2), turned into km² by the geodesy area kernel. A point / line, an unresolvable /
-  // childless shape, or an unknown id yields `undefined` ⇒ the panel shows no 面積 row.
+  // 地物の面積（km²。FR-20・FR-35）。末端地物は自分の形、集約地物は下位領域を合わせた形で、
+  // 地図の描画と同じ `resolveDrawnArea` から求める。点情報・線情報と、形を求められない地物は
+  // `undefined` を返し、行を出さない。
   const resolveAreaKm2 = useCallback((featureId: FeatureId): number | undefined => {
     return featureAreaKm2At(getRoot(), getTime(), featureId, createGeoParams(equatorLengthKm, flattening));
-    // Deps = the exact area INPUTS (bughunt #6): the FR-109 geodesic settings + the
-    // committed `domain` + the effective `currentTime`. When any moves, the closure —
-    // and thus the panel's area-memo key — changes, so the area re-derives against the
-    // live shape (穴1 liveness). When they hold, the reference is stable, so a re-render
-    // from another source reuses the memoized area (no per-frame re-resolve). `domain` /
-    // `currentTime` gate the closure only; the body still reads them FRESH through
-    // getRoot / getTime (never a stale capture, 教訓 5.6). getRoot / getTime are stable
-    // (built once in the composition root), listed for completeness.
+    // 面積が変わる材料。`domain` と `currentTime` は、作り直すきっかけにだけ使う。中では、
+    // いまの値を `getRoot` と `getTime` で読む。
   }, [getRoot, getTime, equatorLengthKm, flattening, domain, currentTime]);
 
   /**
-   * FR-19 must（G-1 / 現状.md R1）: **線情報の長さ（km）**。面積とまったく同じ形の口で、
-   * 測地の 1 本（`lineLengthKm`）から出す ―― ここで距離の式を書き直さない（教訓 5.29）。
-   * 面・点・解けない線は `undefined` を返し、素性欄は行そのものを出さない。
-   *
-   * 依存は面積とまったく同じ（FR-109 の設定 ＋ 確定ドメイン ＋ 現在時刻）。
+   * 線情報の長さ（km。FR-19）。面情報・点情報と、形を求められない線情報は `undefined` を返し、
+   * 行を出さない。作り直すきっかけは、面積と同じ。
    */
   const resolveLengthKm = useCallback(
     (featureId: FeatureId) =>
@@ -589,7 +415,7 @@ function PropertyPanelHost<S>(props: {
     [getRoot, getTime, equatorLengthKm, flattening, domain, currentTime],
   );
 
-  /** 面の輪郭の種類（FR-07）。下位領域を持つ面は、地図に出るのが下位領域の形なので出さない。 */
+  /** 面の輪郭の種類。下位領域を持つ面では、地図に出るのは下位領域の形なので、出さない。 */
   const resolveOutline = useCallback(
     (featureId: FeatureId) => featureOutlineAt(getRoot(), getTime(), featureId, calendar),
     [getRoot, getTime, calendar, domain, currentTime],

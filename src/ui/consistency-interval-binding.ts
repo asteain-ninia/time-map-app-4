@@ -1,5 +1,5 @@
-// 存続期間の編集（開始・終わり・ここで終わり・錨の削除）のプレビュー・組み立てを行い、ほかの編集と同じ
-// 確定の手続き（重なりの検出・解決・共有頂点の座標の食い違いの拒否）に通す処理（B131）。
+// 存続期間の編集（開始・終了・この年で終了・歴史の錨の削除）を組み立て、予告を出し、ほかの編集と
+// 同じ確定の手続きに通す。
 
 import { pruneSelectionRenames } from '../domain/selection/selection-renames';
 import {
@@ -109,25 +109,9 @@ import { worldCirclingViolationsIntroduced } from './world-circling-gate';
 
 const INTERVAL_COMMIT_KIND = defineCommandKind('u44-interval-commit');
 
-// --- HB3-12 存続期間編集 → DomainRoot whole-state-swap (FR-54〜FR-59 / FR-73) -----
-//
-// WHY THIS EXISTS (integration honesty, 教訓 5.7「ロジックがあっても UI から呼ばれず
-// 機能しない状態を作らない」): U09 (src/domain/anchor-series) implements changeStart /
-// setEnd / deleteAnchor — moving WHEN a feature appears / disappears on the time axis —
-// as pure, unit-tested ops, but NOTHING called them. The property panel showed存続期間
-// bars (FR-84) read-only; editing 開始年/終了年 in 基本情報 only stored cosmetic
-// attributes and never drove the actual anchor interval (the BasicAttributes are part of
-// the SNAPSHOT, which applyEditProposal rewrites; the existence interval is the
-// AnchorEntry start/end, which only these three U09 ops touch). This adapter is the ONE
-// place that maps a UI {@link AnchorIntervalEditIntent} onto the right U09 op over the
-// LIVE root, mirroring {@link createDeleteFeatureCommandForRoot}: a whole-state-swap
-// command recorded as ONE undo unit whose CommandResult drives selection re-resolution.
-
 /**
- * 開始・終了を **今と同じ値に設定し直す**編集か（終了は、下位領域も一緒に終わらせるかも同じとき）（バグ狩り 2026-11-08-5 の 1-2）。すでに継続中の錨で
- * 終了を外す操作や、開始を同じ年に設定し直す操作が該当する。状態が変わらない操作を取り消し履歴に
- * 積まず、未保存の印も付けない（教訓 5.24。素性欄の保存における `isNoOpEdit` と同じチェック）。錨が
- * 見つからなければ false を返す（組み立て処理が `anchorNotFound` で拒否する）。
+ * 開始か終了を、いまと同じ値にする編集か（終了は、下位領域も一緒に終わらせるかも同じとき）。
+ * 何も変わらない編集を、取り消しの履歴に積まないために調べる。歴史の錨が無ければ false。
  */
 function intervalIntentChangesNothing(root: DomainRoot, intent: AnchorIntervalEditIntent): boolean {
   if (intent.op !== ANCHOR_INTERVAL_OP.SetEnd && intent.op !== ANCHOR_INTERVAL_OP.ChangeStart) return false;
@@ -142,9 +126,9 @@ function intervalIntentChangesNothing(root: DomainRoot, intent: AnchorIntervalEd
 }
 
 /**
- * 終了を変更しても次の歴史の錨まで途切れずに続くままになる編集であれば、その次の歴史の錨の開始を返す
- * （B571）。終了の記録が無い形式と、次の歴史の錨の開始を終了に書く形式は、存続期間が同じである。両者の
- * 間で書き替えるだけの操作は取り消し履歴に積まない（教訓 5.24）。該当しなければ undefined を返す。
+ * 終わりを変えても、次の歴史の錨まで続くままの編集なら、次の歴史の錨の開始を返す。終わりの記録が
+ * 無い形と、次の開始を終わりに書いた形は、存続期間が同じなので、書き替えても履歴に積まない。
+ * 当てはまらなければ undefined。
  */
 function nextStartOfUnchangedPeriod(root: DomainRoot, intent: AnchorIntervalEditIntent): TimePoint | undefined {
   if (intent.op !== ANCHOR_INTERVAL_OP.SetEnd) return undefined;
@@ -155,12 +139,7 @@ function nextStartOfUnchangedPeriod(root: DomainRoot, intent: AnchorIntervalEdit
   return intent.newEnd === null || compareTime(intent.newEnd, next.start, calendar) === 0 ? next.start : undefined;
 }
 
-/**
- * Run the U09 op named by `intent` against `series`, returning the new series or the
- * U09 rejection reason verbatim (so the UI surfaces the domain's own testable reason —
- * 教訓 5.26 — rather than a generic failure). The anchor id is the routing key; an
- * unknown id yields U09's `anchorNotFound`.
- */
+/** `intent` の操作を `series` に当てる。断られたら、その理由をそのまま返す。 */
 function runIntervalOp(
   root: DomainRoot,
   series: AnchorSeries,
@@ -176,17 +155,15 @@ function runIntervalOp(
       return endHereAt(root.histories, series, intent.featureId, anchorId, intent.at, calendar, intent.endsWithChildren);
     case ANCHOR_INTERVAL_OP.Delete:
     default:
-      // 以前の三項の連鎖と同じく、知らない操作は錨を消す側へ落とす（型の上では起きない）。
+      // 型の上では起きないが、知らない操作は、歴史の錨の削除として扱う。
       return deleteAnchor(series, anchorId, calendar);
   }
 }
 
 /**
- * 終わりを延ばすときの所属の選び方（復活裁定 4）を、`setEndKeepingReturn` の結果へ当てる。
- * `later`（後の記録の所属へ早める）のときだけ、結果の系列を元の終わりの年で割り、
- * 後ろ側（延ばした期間）の錨の自分の所属を後の記録の所属へ書き換える。
- * 元の終わりと後の所属は、編集の前の根から引く（板が出した材料と同じ引き方）。
- * 空打ちも確定も {@link editIntervalState} のこの 1 本を通る。
+ * 終わりを延ばすとき、延ばした期間の所属をどうするかを、結果の系列に当てる。`later`（より新しい
+ * 記録の所属にする）のときだけ、元の終わりの年で系列を分け、延ばした期間の所属を書き換える。
+ * 元の終わりと所属は、編集の前の記録から取る。
  */
 function runSetEndWithRestoreChoice(
   root: DomainRoot,
@@ -215,8 +192,7 @@ function runSetEndWithRestoreChoice(
           if (!isAreaFeature(f) || f.id !== intent.featureId) return f;
           // 直轄領の印は元の上位領域の分け残しの印なので、所属を変えるなら外す。
           const base = isDirectDomainLeaf(f) ? withoutDirectDomainMark(f) : f;
-          // 「後の記録の所属へ早める（最上位）」は画面で明示的に選んだ最上位なので、後の記録の印の
-          // 有無によらず印を立てる（後の記録が印なし最上位でも）。
+          // 画面で選んだ最上位なので、より新しい記録に印が無くても、利用者が選んだ印を付ける。
           return withChosenParentId(base, later.parentId);
         }),
         entry.anchor.snapshot.vertices,
@@ -227,9 +203,8 @@ function runSetEndWithRestoreChoice(
 }
 
 /**
- * 存続期間の編集を適用したルートのプレビュー（記録はしない。操作前に板が表示する内容に使う）。
- * 確定と同じ処理（{@link editIntervalState}）を通すので、板の文と確定の結果が食い違わない（1-3・
- * B78）。
+ * 存続期間を編集した後の記録。押す前の予告に使う。確定と同じ {@link editIntervalState} を
+ * 通すので、予告と結果は食い違わない。
  */
 export function previewAnchorIntervalForRoot(
   root: DomainRoot,
@@ -239,11 +214,11 @@ export function previewAnchorIntervalForRoot(
 }
 
 /**
- * 存続期間の編集を当てた根（記録はしない）。空打ちと確定の手続きが同じ 1 本を通る。**後の年の重なりも頂点の座標の
- * 食い違いも見ない**ので、記録は {@link createLiveIntervalBinding} を通す（B131）。
+ * 存続期間を編集した後の記録を組み立てる。より新しい年の重なりも、頂点の座標の食い違いも
+ * 調べない。確定するときは {@link createLiveIntervalBinding} を通すこと。
  *
- * 地物が居なくなる区間でも、この地物を指す下位領域の所属は書き換えない（その年は読む側で最上位と読む。B191）。
- * 上位領域の記録も増やさない。断るとき（最後の 1 つの錨を消す・開始が終わり以降になるなど）は U09 の理由をそのまま返す。
+ * 地物が存在しなくなる期間でも、それを指す下位領域の所属は書き換えない。その年は、
+ * 読む側が最上位として扱う。断られたら、理由をそのまま返す。
  */
 function editIntervalState(
   root: DomainRoot,
@@ -254,15 +229,11 @@ function editIntervalState(
       readonly ok: true;
       readonly finalState: DomainRoot;
       /**
-       * 存続期間だけを変更したルート（延びた期間の角を隣と揃える前）。有効な期間が変わった区間を数える処理が使う
-       * （`newlyEffectiveSpans`）。角を揃えると、頂点の id を付け替えた隣の歴史の錨が別のオブジェクトになり、有効な
-       * 期間が変わっていない隣の歴史の錨まで、新しく有効になった区間に数えられてしまう。
+       * 延ばした期間の頂点を隣と揃える前の記録。新しく存在するようになった期間を数えるのに使う
+       * （`newlyEffectiveSpans`）。揃えた後の記録では、期間の変わらない隣まで数えてしまう。
        */
       readonly movedState: DomainRoot;
-      /**
-       * 書き換えた地物の一覧（確定のコマンドが返す）。編集した地物・所属を外した／戻した下位領域・範囲の変わった
-       * 上位領域と直轄領。
-       */
+      /** 書き換えた地物。編集した地物、所属が変わった下位領域、期間が変わった上位領域と直轄領。 */
       readonly touched: readonly FeatureId[];
       readonly promoted: readonly FeatureId[];
       readonly cascaded: readonly CascadedEnd[];
@@ -291,16 +262,17 @@ function editIntervalState(
         ? runSetEndWithRestoreChoice(root, series, intent)
         : runIntervalOp(root, series, intent, intent.anchorId),
     calendar,
-    // 延ばした期間を末端地物にするときの頂点・輪の採番では、吸着の書き置きが参照する頂点 id も避ける（記録には
-    // 無い id のため、同じ id を別の頂点に割り振ると、書き置きがその頂点を指してしまう。B213。B74 の審査）。
+    // 新しい頂点と輪の id は、吸着の控えにある頂点の id も避ける。記録には無い id なので、
+    // 避けないと、控えが別の頂点を指してしまう。
     { avoidIds: collectRawIds(root), ...(pendingAttributeAt === undefined ? {} : { pendingAttributeAt }) },
   );
   if (!edited.ok) {
     return { ok: false, reason: edited.reason ?? { code: 'anchorNotFound', id: intent.anchorId } };
   }
-  // **編集の結果の記録が、編集の前と同じなら断る**（教訓 5.24。何も変わらない手を取り消しの 1 手として積まない）。
-  // 例えば、末端地物が下位領域を得た年の歴史の錨（集約地物）を消すと、1 つ前の末端地物の歴史の錨が延びるが、
-  // 下位領域が居る年は集約地物に作り替えるので、同じ年に同じ中身の歴史の錨がまたでき、記録は消す前と同じになる。押す前の空打ちも確定もこの 1 本を通るので、予告と確定が同じ答えを出す。
+  // 結果の記録が編集の前と同じなら、断る。何も変わらない操作を、取り消しの履歴に積まないため。
+  //
+  // 末端地物が下位領域を得た年の歴史の錨を消しても、同じ年に同じ歴史の錨がまたできて、
+  // 元と同じ記録になることがある。
   const endsAsRead = intent.op === ANCHOR_INTERVAL_OP.ChangeStart || intent.op === ANCHOR_INTERVAL_OP.Delete;
   if (sameRecords(root, { ...root, histories: edited.histories }, endsAsRead)) {
     if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
@@ -315,7 +287,7 @@ function editIntervalState(
       reason: deleted === undefined ? { code: 'noChange' } : { code: 'deleteChangesNothing', at: deleted.start },
     };
   }
-  // 延びた期間の角を、隣の面情報と同じ頂点にする（B673）。空打ちも確定もこの 1 本を通る。
+  // 延びた期間の角を、隣の面情報と同じ頂点にする。事前の確認も確定も、同じこの処理を通る。
   const movedState: DomainRoot = { ...root, histories: edited.histories };
   // 上位領域と一緒に終わったままだった下位領域が戻るなら、先に、隣と食い違う頂点を分ける。
   const separated = separateReturnedCorners(
@@ -329,9 +301,8 @@ function editIntervalState(
         ? { ...root, histories: shared.histories }
         : { ...root, histories: shared.histories, snapMarks: shared.snapMarks };
   const finalState = intent.op === ANCHOR_INTERVAL_OP.Delete ? pruneSelectionRenames(written) : written;
-  // B257/B587: 下位領域のため集約地物の錨が再生成される場合に限り、自動配色まで確定と同じ試しをする。
-  // 国境の塗り分けで付いた色の違いだけでは、削除しても同じ内容が再生成されることがある。
-  // 色を無視して比べるのではなく、実際の再配色後の全記録が一致する場合だけ断る。
+  // 消した歴史の錨が、下位領域のためにまた作られるときだけ、自動配色まで行ってから比べる。
+  // 色の違いだけが残り、確定すると同じ記録に戻ることがある。
   if (intent.op === ANCHOR_INTERVAL_OP.Delete) {
     const deleted = root.histories.find((h) => h.featureId === intent.featureId)
       ?.series.entries.find((e) => e.anchor.id === intent.anchorId);
@@ -363,10 +334,8 @@ function editIntervalState(
 }
 
 /**
- * 存続期間の編集の取り消し単位（ルートを丸ごと入れ替える）。変更した地物は残存する地物として記録する（選択状態はその
- * 地物の新しい区間に合わせて更新する。教訓 5.11）。上位領域の再構築で作成・削除される直轄領は、作成・削除された
- * 地物として記録し、取り消しでは逆にする。変更した地物が 1 つなら、元に戻す表示にその地物の名前を使える
- * （`soleTouchedFeatureName`）。
+ * 存続期間の編集を、取り消しの 1 回分にする。作り直しで直轄領ができたり消えたりしたら、
+ * それも数える。変わった地物が 1 つなら、「元に戻す」にその名前を出せる。
  */
 function intervalSwapCommand(
   root: DomainRoot,
@@ -377,8 +346,8 @@ function intervalSwapCommand(
   const before = new Set<DomainId>(root.histories.map((h) => h.featureId));
   const after = new Set<DomainId>(finalState.histories.map((h) => h.featureId));
   const created = touched.filter((id) => !before.has(id));
-  // 子の錨を消したとき、連鎖で消える上位領域は編集の touched に載らないことがある（B269）。
-  // 見ている年から消えるだけの地物とは区別し、歴史そのものがなくなった地物を通知する。
+  // 記録ごと消えた上位領域は、書き換えた地物に入っていないことがある。見ている年から
+  // 存在しなくなるだけの地物とは分けて数える。
   const deleted = [...before].filter((id) => !after.has(id));
   const survived = touched.filter((id) => before.has(id) && after.has(id));
   const forward: CommandResult = createCommandResult({ survived, created, deleted });
@@ -386,13 +355,15 @@ function intervalSwapCommand(
 }
 
 /**
- * 錨の終了を延ばすとき、元に戻す枠の名前を引く時点（B392）。新しい終了時点では地物が居ないか、
- * 後の錨の名前になるので、そこでは引かない。
- * - 末端地物: 延ばした区間の始まり（元の終了時点）。延ばした先でもこの錨の姿で存在する。
- * - 集約地物: この錨が効く区間の中で、実際に存在していた区間の始まり。下位領域も元の終了時点で
- *   終わっていると、元の終了時点でも存在しないため、そのままでは名前が引けない。
- * どちらでも引けなければ undefined（枠は操作名だけを言う）。
- * 終了を外すときは、この錨の開始時点（延ばした先は後の錨の名前になりうる）。
+ * 終わりを延ばすとき、「元に戻す」に出す名前を調べる時点。新しい終わりの時点では、
+ * 地物が存在しないか、次の歴史の錨の名前になる。
+ *
+ * - 末端地物: 元の終わり。延ばした先でも、この歴史の錨の姿で存在する。
+ * - 集約地物: この歴史の錨の期間のうち、実際に存在していた期間の始まり。下位領域も同じ年に
+ *   終わっていると、元の終わりには存在しない。
+ * - 終わりを外すとき: この歴史の錨の開始。
+ *
+ * どれでも調べられなければ undefined。操作名だけを出す。
  */
 export function anchorIntervalUndoLabelTime(
   root: DomainRoot,
@@ -417,100 +388,91 @@ export function anchorIntervalUndoLabelTime(
       (iv.end === null || compareTime(iv.end, entry.start, calendar) > 0);
     if (overlaps) return compareTime(iv.start, entry.start, calendar) > 0 ? iv.start : entry.start;
   }
-  // この錨の区間では存在しなくても、延ばした先で下位領域と重なって存在する形がある。次の錨が元の
-  // 終了時点より後に始まるなら、元の終了時点の記録は延ばしたこの錨なので、そこで取得する
-  // （存在しなければ名前は取得できず、枠には操作名だけを表示する）。
+  // 延ばした先で、下位領域がある年に初めて存在する形もある。次の歴史の錨が元の終わりより後に
+  // 始まるなら、元の終わりの時点で調べる。
   const next = entries[index + 1];
   return next === undefined || compareTime(next.start, endedAt, calendar) > 0
     ? endedAt
     : undefined;
 }
 
-// --- B131 存続期間の編集を、ほかの編集と同じ確定の手続きに通す ------------------------
-//
-// 存続期間の編集は形を書き換えないが、地物が居る年が変わる。居るようになった年に別の面と重なることも、
-// 同じ頂点 id を別の座標で持つ地物と並ぶこともある。組み立て（`editIntervalState`）の
-// 結果をそのまま記録すると、どちらも確定して、開き直すと読み込みの検査が言う。
-//
-// - 重なりは、形を変える編集と同じ検出（`introducedOverlapsDetector`。増えた重なりだけを、その編集が効く
-//   後の年まで）で板を出す。解決の削りは、ほかの編集と同じく重なりを見つけた切れ目の年に掛ける
-//   （`applyResolutionAt`。その年に錨が無ければ錨を作り、重なりの終わる年で錨を割って止める）。伸ばした地物の
-//   前の年の形は変わらない。
-// - 座標の食い違いは板では解けない（どちらの座標を正とするかは重なりの優先と別の話で、片方を書き換えると
-//   利用者が触っていない年の形が変わる）。ほかの確定は書き込むときに食い違いを作らない作りで避けているが
-//   （吸着と板の溶接の後追い `followCitedVerticesAt`・座標の引き継ぎ）、存続期間の編集は形を書かないので
-//   避けようが無い。
-//   だから断って、どの地物のどの年かを状態行で言う。
-
-/** 存続期間の編集の提案の内容。組み立ては先に済ませ（U09 の拒否を型のまま返すため）、結果のルートを保持する。 */
+/** 存続期間の編集の案。結果の記録は、先に組み立ててある。断られた理由を、型のまま返すため。 */
 export interface IntervalSnapshot {
-  /** 順に当てる操作（右サイドバーの［保存］は、開始・終了と名前などを 1 つの取り消し単位にまとめる。B29）。 */
+  /**
+   * 順に当てる操作。右サイドバーの［保存］は、開始・終了と名前などを、取り消しの
+   * 1 回分にまとめる。
+   */
   readonly steps: readonly RecordEditStep[];
-  /** 組み立てた時の根と、その結果。板の適用のときに根が変わっていれば組み立て直す。 */
+  /** 組み立てた時の根と、その結果。重なりの解決の［適用］のときに根が変わっていれば組み立て直す。 */
   readonly base: DomainRoot;
   readonly edited: EditedSteps;
 }
 
-/** 確定の手続きに掛ける前の組み立て。組み立てが断ったら U09 の理由をそのまま返す。 */
+/** 確定の手続きに渡す前の組み立て。断られたら、その理由を返す。 */
 export type IntervalPreparation =
   | {
       readonly ok: false;
       readonly reason: IntervalRejectReason;
       /**
-       * 名前などと一緒には保存できないと拒否するときの、存続期間だけの提案。拒否メッセージは「片方ずつなら
-       * 保存できる」と案内するため、呼び出し元はこれを処理に渡し、拒否された場合は `reason` ではなくその拒否理由を
-       * 表示する。
+       * 名前などと一緒には保存できないときの、存続期間だけの案。断りの文が「片方ずつなら
+       * 保存できる」と案内するので、呼び手はこれを手続きに通し、それも断られたら、
+       * その理由を出す。
        */
       readonly alone?: EditProposal<IntervalSnapshot>;
     }
   | {
       readonly ok: true;
-      /** 手続き（{@link LiveIntervalBinding.startProcessWithProgress}）と、止まったときの板の適用の口へ渡す提案。 */
+      /**
+       * 手続き（{@link LiveIntervalBinding.startProcessWithProgress}）と、重なりの解決の
+       * ［適用］に渡す案。
+       */
       readonly proposal: EditProposal<IntervalSnapshot>;
       readonly cascaded: readonly CascadedEnd[];
-      /** 終わりを外す・後ろへ延ばした期間で元の所属へ戻した下位領域（5 回目の 1-1）。 */
+      /** 終わりを外す・後ろへ延ばした期間で元の所属へ戻した下位領域。 */
       readonly restored: readonly RestoredChild[];
       /**
-       * 編集した集約地物の、延ばした期間のうち下位領域のない区間を末端地物にしたもの（B74。古い順）。画面の一番下の
-       * 行に表示する。
+       * 集約地物を延ばした期間のうち、下位領域が無いので末端地物にした期間（古い順）。
+       * ステータスバーに出す。
        */
       readonly leafPeriods: readonly LeafPeriod[];
-      /** 確定した命令がもう自動配色を含むか（操作が 2 つ以上のとき。記録する側は合わせ直さない）。 */
+      /** 自動配色まで済ませてあるか（操作が 2 つ以上のとき）。真なら、記録する側では行わない。 */
       readonly recolored: boolean;
       /** 記録するときに自動配色を合わせる時点と、元に戻す枠の名前を引く時点。 */
       readonly recolorAt: TimePoint;
       readonly undoLabelAt: TimePoint;
     };
 
-/** 存続期間の編集を確定の手続きに掛けた結果（断りの `message` はそのまま状態行へ出せる文）。 */
+/** 確定の手続きの結果。断りの `message` は、そのままステータスバーに出せる。 */
 export type IntervalProcessStart =
   | { readonly ok: false; readonly reason: IntervalRejectReason }
   | (Extract<IntervalPreparation, { readonly ok: true }> & { readonly result: ProcessResult<DomainRoot> });
 
 export interface LiveIntervalBinding {
   /**
-   * 操作を順に適用して、1 つの取り消し単位の提案にする。どれか 1 つでも拒否されれば全体を拒否する。`edited` は、
-   * 現在のルートに同じ操作を適用した結果が手元にあるときに渡す（大きな地図では 1 回に約 0.1 秒かかる）。
+   * 操作を順に当てて、取り消し 1 回分の案にする。どれか 1 つでも断られれば、全体を断る。
+   * `edited` は、いまの記録に同じ操作を当てた結果が、もうあるときに渡す。大きな地図では、
+   * 1 回に約 0.1 秒かかる。
    */
   readonly prepare: (steps: readonly RecordEditStep[], edited?: ReturnType<typeof editRecordSteps>) => IntervalPreparation;
-  /** 組み立てた提案を、画面へ譲りながら確定の手続きに掛ける（B490）。画面からの確定はこれで進む。 */
+  /** 組み立てた提案を、画面へ譲りながら確定の手続きに掛ける。画面からの確定はこれで進む。 */
   readonly startProcessWithProgress: (
     proposal: EditProposal<IntervalSnapshot>,
     request: ProgressRequest<DomainRoot>,
   ) => void;
   /** 組み立てと手続きを、譲らずに最後まで進める。 */
   readonly start: (...steps: RecordEditStep[]) => IntervalProcessStart;
-  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /** 重なりの解決の［適用］。進んでいる間も、［キャンセル］と Escape でやめられる。 */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<IntervalSnapshot>,
   ) => (resolutions: readonly Resolution[], request: ProgressRequest<DomainRoot>) => void;
 }
 
 /**
- * 存続期間の編集が地図に影響し始める最初の年。確定の手続きはこの年以降の区切りを調べ、自動配色はこの年での
- * 隣接関係から合わせる（FR-100）。編集前のルートで、開始年・終了年のうち早いほうを取る。終了年を外す・後ろへ
- * 延ばすなら元の終了年（そこから存在するようになる）、開始年を前へ動かすなら新しい開始年、後ろへ動かすなら元の開始年
- * （そこから存在しなくなるか、1 つ古い錨が続く）、錨を消すならその錨の開始年、終わらせるならその年。
+ * 存続期間の編集で、地図が変わり始める最初の年。確定の手続きはこの年から後を調べ、自動配色もこの
+ * 年の隣で決める。
+ *
+ * 編集の前と後の、開始か終わりの早いほうになる。終わりを外すか延ばすなら元の終わり、
+ * 開始を動かすなら新旧の早いほう、歴史の錨を消すならその開始、終わらせるならその年。
  */
 export function intervalEffectTime(root: DomainRoot, intent: AnchorIntervalEditIntent): TimePoint {
   if (intent.op === ANCHOR_INTERVAL_OP.EndHere) return intent.at;
@@ -551,7 +513,10 @@ interface MovedInterval {
   readonly after: DomainRoot;
 }
 
-/** 操作名。錨を消す単独の操作と存続期間の保存を区別する。名前などと一緒に保存したら「基本情報の変更」。 */
+/**
+ * 操作名。歴史の錨の削除と、存続期間の保存を分ける。名前なども一緒に保存したら「基本情報の
+ * 変更」。
+ */
 export function recordEditCommandLabel(steps: readonly RecordEditStep[]): UiCommandLabel {
   const [first] = steps;
   if (steps.length === 1 && first !== undefined && 'op' in first && first.op === ANCHOR_INTERVAL_OP.Delete) {
@@ -566,7 +531,10 @@ interface EditedSteps {
   readonly earlier: readonly Command<DomainRoot>[];
   /** 最後の操作の直前の根。 */
   readonly beforeLast: DomainRoot;
-  /** 最後の操作を適用したルート。自動配色はまだ合わせていない（重なりの解決で形が変わった後に合わせる）。 */
+  /**
+   * 最後の操作を当てた記録。自動配色はまだ行っていない。重なりの解決で、
+   * 形が変わることがあるため。
+   */
   readonly finalState: DomainRoot;
   /** 確定で生き残りとして言う地物（対象と、最上位になった子・上位領域の下へ戻った子）。 */
   readonly touched: readonly FeatureId[];
@@ -574,8 +542,8 @@ interface EditedSteps {
   readonly restored: readonly RestoredChild[];
   readonly leafPeriods: readonly LeafPeriod[];
   /**
-   * 存続期間の操作ごとの変更前・変更後のルート（新しく有効になった区間を求めるため。名前や自動配色で変わった
-   * 箇所は含めない。変更後は、延びた期間の角を隣と揃える前のルート）。
+   * 存続期間の操作ごとの、前と後の記録。新しく存在するようになった期間を求めるのに使う。
+   * 後の記録は、頂点を隣と揃える前のもの。
    */
   readonly moved: readonly MovedInterval[];
   /** 編集が効き始める最初の年。 */
@@ -585,9 +553,9 @@ interface EditedSteps {
   /** 最後以外の操作ごとの、自動配色を合わせた時点と、合わせた後の根。 */
   readonly settled: readonly { readonly at: TimePoint; readonly root: DomainRoot }[];
   /**
-   * 最後の操作より前に終了年を延ばしたとき、延ばした期間の自動配色をすべての操作を適用した後に合わせる
-   * 時点。延ばした直後に合わせると、色の変わる年に歴史の錨が作られて延ばした期間が 2 つに分かれ、続けて
-   * 動かす開始年や続けて変更する名前が、その歴史の錨より先の期間に届かない。
+   * 最後の操作より前に終わりを延ばしたとき、延ばした期間の自動配色を行う時点。全部の操作の後に
+   * 行う。すぐに行うと、色の変わる年に歴史の錨ができて期間が 2 つに分かれ、続く操作がその先に
+   * 届かない。
    */
   readonly extensionRecolorAt: TimePoint | null;
   readonly undoLabelAt: TimePoint;
@@ -597,9 +565,8 @@ interface EditedSteps {
 type ChangeStartIntent = Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_INTERVAL_OP.ChangeStart }>;
 
 /**
- * `steps[k]` を、その直前のルート `before` に適用できる形にしたもの。手前で開始年を動かした歴史の錨が `before` に
- * 無ければ、移動先の時点で有効な歴史の錨へ適用する。無くなるのは、動かした後に 1 つ古い歴史の錨と同じ内容になって
- * 統合されるとき。
+ * `steps[k]` を、直前の記録 `before` に当てられる形にしたもの。前の操作で動かした歴史の錨が、
+ * 1 つ古い歴史の錨と同じ内容になって消えていたら、移動先の時点の歴史の錨に当てる。
  */
 export function stepOnAnchorAt(
   before: DomainRoot,
@@ -618,9 +585,9 @@ export function stepOnAnchorAt(
 }
 
 /**
- * 名前などと存続期間を一緒に保存できない組み合わせなら、その理由。名前などは見ている年に有効な歴史の錨に、
- * 存続期間は選択中の歴史の錨に適用される。2 つが別だと、片方がもう片方を置き換えて入力が消えたり、
- * 変更していない歴史の錨に見ている年の値が書き込まれたりする。
+ * 名前などと存続期間を一緒に保存できなければ、その理由。名前などは見ている年の歴史の錨に、
+ * 存続期間は選んでいる歴史の錨に当たる。2 つが別だと、入力が消えたり、触っていない歴史の錨に
+ * 書いたりする。
  */
 function mixedAnchorRefusal(root: DomainRoot, steps: readonly RecordEditStep[]): IntervalRejectReason | null {
   for (const save of steps) {
@@ -641,11 +608,11 @@ function mixedAnchorRefusal(root: DomainRoot, steps: readonly RecordEditStep[]):
 }
 
 /**
- * 操作を順に当てた結果（記録はしない）。次の操作は、前の操作を自動配色まで合わせた根の上に当てるので、1 つずつ
- * 確定したのと同じ記録になる。例外は、最後の操作より前に終わりを延ばすとき（{@link EditedSteps.extensionRecolorAt}）。開始と終了を 1 つの編集に混ぜて当てると、延ばした期間で下位領域を元の所属へ戻す
- * 判定（同じ開始の錨だけを見る）が効かない。どれかが断られたら、そこで全体を断る。
+ * 操作を順に当てた結果。次の操作は、前の操作の自動配色まで済ませた記録に当てる。
+ * 1 つずつ保存したときと同じ記録になる。例外は {@link EditedSteps.extensionRecolorAt}。
+ * どれかが断られたら、全体を断る。
  *
- * `outlinesAt` は、途中の自動配色で隣り合いを見る形（{@link resolvedOutlines}）。
+ * `outlinesAt` は、途中の自動配色で隣を調べるときの形（{@link resolvedOutlines}）。
  */
 export function editRecordSteps(
   root: DomainRoot,
@@ -677,8 +644,8 @@ export function editRecordSteps(
     let changed: readonly FeatureId[] = [step.featureId];
     let extended = false;
     if ('op' in step) {
-      // B994: 新しく錨を作る属性保存は終了年の解除より後になる。確定済みの欄と違う入力があれば、
-      // その年の写しは先に消さない。ほかの操作・同じ値を書き直すだけの入力には影響させない。
+      // 名前などの保存で見ている年に歴史の錨ができるなら、先に終わりを外すときに、その年の写しを
+      // 消さない。
       const pending = step.op === ANCHOR_INTERVAL_OP.SetEnd && step.newEnd === null
         ? steps.slice(i + 1).find((later) => {
           if ('op' in later || later.featureId !== step.featureId) return false;
@@ -695,9 +662,8 @@ export function editRecordSteps(
       restored.push(...edited.restored);
       leafPeriods.push(...edited.leafPeriods);
       const effectAt = intervalEffectTime(before, step);
-      // 終了年を設定した集約地物は、最後に存在した年（設定した歴史の錨の終了年より古いことがある）から、1 枚の面か、
-      // 直轄領を束ねる集約地物として続く。自動配色も、その年の隣接関係から合わせる。通知に出す区間（`leafPeriods`。
-      // 処理後も 1 枚の面のままの分だけ）でなく、形を持つようにした区間で数える。
+      // 終わりを外した集約地物は、最後に存在した年から、1 枚の面か、直轄領を持つ集約地物として
+      // 続く。自動配色も、その年の隣で決める。
       const stepEffectAt = edited.landGained
         .map((interval) => interval.start)
         .reduce((a, b) => (compareTime(a, b, calendar) <= 0 ? a : b), effectAt);
@@ -714,20 +680,19 @@ export function editRecordSteps(
     } else {
       const feature = featureByIdAt(before, step.editTime, step.featureId);
       if (feature === undefined) return { ok: false, reason: { code: 'absentAtSaveTime', at: step.editTime } };
-      // 名前などを先に適用する順序（見ている年の歴史の錨の上書き）でも、開始年を見ている年より
-      // 新しい年へ動かせば、書き込んだ歴史の錨ごと見ている年から外れる。
+      // 名前などを先に保存する順でも、開始を見ている年より後へ動かすと、書いた歴史の錨が見ている
+      // 年から外れる。
       if (intervals.some((s) => s.op === ANCHOR_INTERVAL_OP.ChangeStart && compareTime(s.newStart, step.editTime, calendar) > 0)) {
         return { ok: false, reason: { code: 'startPassesSaveTime', at: step.editTime } };
       }
-      // 前の操作の自動配色で色が変わっていれば、変更していない項目はその値に合わせる（1 つずつ保存すれば、
-      // 入力欄に新しい色が表示された後の保存になる）。
+      // 前の操作の自動配色で色が変わっていれば、利用者が変えていない項目は、その色に合わせる。
+      // 1 つずつ保存したときと同じ結果にするため。
       const shown = featureByIdAt(root, step.editTime, step.featureId);
       const rebased = shown === undefined
         ? step.attributes
         : rebasePropertyValues(step.attributes, valuesFromFeature(shown), valuesFromFeature(feature));
-      // 自動配色の許可をオフにした保存では、オフにしたときに見えていた色を残す（FR-100）。見えていた色は保存前の
-      // 自動の色と同じ値なので、変更していない項目と区別できず、値を合わせると前の操作で塗り直された色が手動の
-      // 色になる。
+      // 自動配色を切る保存では、切ったときに見えていた色を残す。前の操作で塗り直された色に
+      // 合わせると、その色が手動の色になってしまう。
       const { fillColor, fillOpacity, selectedColor, selectedOpacity } = step.attributes;
       const attributes = shown?.color.autoColorEnabled === true && !step.attributes.autoColorEnabled
         ? { ...rebased, fillColor, fillOpacity, selectedColor, selectedOpacity }
@@ -758,7 +723,7 @@ export function editRecordSteps(
       settled.push({ at: recolorAt, root: state });
     }
   }
-  // 名前などを先に当てた並びで、開始をより古い年へ動かし、終了を見ている年以前にした形。
+  // 名前などを先に保存し、開始をより古い年へ動かし、終わりを見ている年以前にした形。
   if (savedAt !== undefined && featureByIdAt(state, savedAt, steps[0]!.featureId) === undefined) {
     return { ok: false, reason: { code: 'absentAtSaveTime', at: savedAt } };
   }
@@ -784,10 +749,9 @@ export function editRecordSteps(
 type OutlinesAt = (at: TimePoint) => (features: readonly Feature[]) => readonly Feature[];
 
 /**
- * 重なりの解決（`trial` から `final` へ）で変わった形を、操作途中の記録に反映して読み取る関数。途中の自動配色は
- * 重なったままの形で合わせるため、解決後に隣り合う面どうしが同じ色のまま残りうる。1 つずつ保存すれば、重なりを
- * 解消してから色を合わせる。`featureId` が最終状態と同じ形を持つ記録だけを読み替える（なければ、まだ
- * 重なっていない）。
+ * 重なりの解決で変わった形を、途中の記録に当てて読む関数。途中の自動配色は重なったままの形で
+ * 決めるので、解決の後に隣り合う面が同じ色になりうる。読み替えるのは、`featureId` の形が最終の
+ * 記録と同じものだけ。
  */
 function resolvedOutlines(trial: DomainRoot, final: DomainRoot, featureId: FeatureId): OutlinesAt {
   const ringsOf = (f: Feature | undefined) => (f?.kind === FEATURE_KIND.Leaf ? f.shape.rings : undefined);
@@ -822,10 +786,9 @@ function sameSettledColors(a: EditedSteps, b: EditedSteps): boolean {
 }
 
 /**
- * 操作を順に適用した結果を記録するコマンド（取り消しは 1 回）。操作が 2 つ以上なら、最後の操作の自動配色も、その
- * 操作の直前の根と比べてここで合わせる（記録する側は保存前の根と比べるため、1 つずつ確定したときと違う色になる）。
- * 操作が 1 つなら、直前の根が保存前の根なので、ほかの確定と同じく記録する側に任せる。`finalState` は、重なりの解決で
- * 形が変わっていれば変更後の根。`base` は保存前の根で、最後の操作より前に延ばした期間の自動配色はこれと比べる。
+ * 操作を順に当てた結果を記録するコマンド。操作が 2 つ以上なら、最後の操作の自動配色も、
+ * 直前の記録と比べてここで行う。記録する側は保存の前の記録と比べるので、1 つずつ保存したときと
+ * 違う色になる。操作が 1 つなら、記録する側に任せる。`base` は保存の前の記録。
  */
 function recordStepsCommand(
   base: DomainRoot,
@@ -845,8 +808,8 @@ function recordStepsCommand(
 }
 
 /**
- * 右サイドバーの［保存］で、選択中の歴史の錨が有効な期間がどう変わるか（［保存］の横の 1 行）。確定時と同じ組み
- * 立ての試行から取得する。拒否されるとき・有効な期間が変わらないときは null。
+ * 右サイドバーの［保存］の横に出す、存続期間がどう変わるかの 1 行。確定と同じ組み立てを試して
+ * 求める。断られるときと、変わらないときは null。
  */
 export function intervalChangeOf(
   root: DomainRoot,
@@ -861,7 +824,8 @@ export function intervalChangeOf(
     return i < 0 ? null : { start: entries[i]!.start, end: effectiveEnd(entries, i, calendar) };
   };
   const before = spanIn(root, first.anchorId);
-  // 動かした歴史の錨が残っていなければ、その期間を受け持つ歴史の錨を読む（{@link stepOnAnchorAt}）。
+  // 動かした歴史の錨が残っていなければ、その期間を受け持つ歴史の錨を読む
+  // （{@link stepOnAnchorAt}）。
   const probe = stepOnAnchorAt(edited.finalState, [...intents, first], intents.length);
   const after = 'op' in probe ? spanIn(edited.finalState, probe.anchorId) : null;
   if (before === null || after === null) return null;
@@ -881,10 +845,8 @@ export function rootAfterSteps(
 }
 
 /**
- * 編集の前（`before`）と後（`after`）で、その系列の有効な歴史の錨が変わった区間（編集後に存在する
- * 範囲だけ）。存続期間の編集で **新しく効くようになった区間**（前へ動かした分・延ばした分・消した
- * 歴史の錨の後ろを直前の歴史の錨が埋める分）にあたる。編集前後それぞれの境界で区切った区間ごとに、
- * 有効な歴史の錨が同じオブジェクトかを比べる。
+ * 編集で新しく効くようになった期間。編集の前後で、その系列の歴史の錨が変わった期間のうち、
+ * 編集の後に存在するもの。
  */
 function newlyEffectiveSpans(before: FeatureHistory | undefined, after: FeatureHistory): readonly TimeInterval[] {
   const cuts = distinctAnchorTimes(before === undefined ? [after] : [before, after], calendar);
@@ -903,9 +865,9 @@ function newlyEffectiveSpans(before: FeatureHistory | undefined, after: FeatureH
 }
 
 /**
- * 開始年の移動で食い違う `at` に地物がもともと存在していた場合、その年が移動によってどちらの形になるか。`previous` は
- * 動かした跡に続く 1 つ前の記録の形、`own` は動かした歴史の錨の形。もともと存在しない年へ広げた場合は null。移動で
- * 形が変わらない年（食い違いが一緒に延ばした終了年による場合）や、ほかの操作でも null。
+ * 開始を動かして座標が食い違った年 `at` に、地物がもとから存在していたら、どちらの形になるか。
+ * `previous` は 1 つ前の記録の形、`own` は動かした歴史の錨の形。もとから存在しない年や、
+ * 形が変わらない年、ほかの操作では null。
  */
 function startMoveShapeAt(
   base: DomainRoot,
@@ -926,8 +888,8 @@ function startMoveShapeAt(
 }
 
 /**
- * 存続期間の編集の拒否を、状態行に出す文にする。座標の食い違いならどの地物のどの年かを示し、それ
- * 以外はほかの確定と同じ文（`editRejectionMessage`）にする。`base` は編集前のルート。
+ * 断りの文。座標の食い違いなら、どの地物のどの年かを言う。ほかは `editRejectionMessage` と同じ
+ * 文。`base` は編集の前の記録。
  */
 function intervalRejectionText(
   rejected: RejectedResult,
@@ -938,8 +900,7 @@ function intervalRejectionText(
   const divergence = Array.isArray(detail) ? detail.find(isVertexDivergence) : undefined;
   if (divergence === undefined) return editRejectionMessage(tagRejectionOperation(rejected, EDIT_OPERATION.ResolveInterval));
   const year = formatTimePoint(divergence.at);
-  // 錨を消すのを断るときは、存在する年を変えたときの文（「○年にも存在するようにすると」）と言い分ける
-  // （バグ狩り 2026-11-08 の 2 回目 1-4）。
+  // 歴史の錨を消すときは、「○年にも存在するようにすると」とは言わない。
   if (intent?.op === ANCHOR_INTERVAL_OP.Delete) {
     return divergence.partName === null
       ? CONSISTENCY_BINDING_TEXT.anchorDeleteVertexDivergence(divergence.featureName, divergence.otherName, year)
@@ -950,7 +911,8 @@ function intervalRejectionText(
           year,
         );
   }
-  // 開始年の移動で、もともと存在していた年の形が替わって食い違うなら、「○年にも存在するようにすると」は事実と違う。
+  // もとから存在していた年の形が変わって食い違うときも、「○年にも存在するようにすると」とは
+  // 言わない。
   const change = startMoveShapeAt(base, intent, divergence.at);
   if (change !== null) {
     const { featureName, partName, otherName } = divergence;
@@ -975,31 +937,33 @@ function withIntervalText(
   { steps, base, edited }: IntervalSnapshot,
 ): ProcessResult<DomainRoot> {
   if (result.status !== PROCESS_STATUS.Rejected) return result;
-  // 終了と一緒に保存したときも、開始年の移動の文は、開始を動かす直前のルートから決める（`moved` は存続期間の操作と
-  // 同じ並び）。
+  // 終わりと一緒に保存したときも、開始を動かす直前の記録から文を決める。
   const intents = steps.filter((s) => 'op' in s);
   const k = Math.max(0, intents.findIndex((s) => s.op === ANCHOR_INTERVAL_OP.ChangeStart));
   return { ...result, message: intervalRejectionText(result, intents[k], edited.moved[k]?.before ?? base) };
 }
 
 /**
- * 存続期間の編集の確定の手続き（B131）。素性欄の存続期間の欄・「この年で終了する」・時刻レールの
- * 右クリック（終わらせる・錨を消す）が、記録する前に全部これを通る。組み立ては
- * 押す前の空打ち（{@link previewAnchorIntervalForRoot}）と同じ 1 本（`editIntervalState`）。右サイドバーの［保存］は、開始・
- * 終了と名前などを順に当てて 1 つの取り消し単位にする（{@link editRecordSteps}）。
+ * 存続期間の編集の確定の口。右サイドバー・「この年で終了する」・時間軸の右クリックの、
+ * どれもここを通る。
  *
- * 時間の関門は暦の正しさだけ（{@link checkTimeOver}）: 伸ばした年には、確定済みの根ではその地物がまだ
- * 存在しないので、存在することを求める関門は通らない。
+ * - 存在する年が増えると、ほかの面と重なることがある。ほかの編集と同じように、増えた重なりだけを
+ *   調べて、解決の画面を出す。延ばした地物の、前から存在する年の形は変わらない。
+ * - 同じ頂点を別の座標で持つ地物と食い違うときは、断る。どちらの座標にしても、触っていない年の
+ *   形が変わるためである。
+ *
+ * 時点は、暦の上で正しいかだけを調べる。延ばした年には、地物はまだ存在しない。
  */
 export function createLiveIntervalBinding(access: DomainRootAccess): LiveIntervalBinding {
   const editedFrom = (root: DomainRoot, { steps, base, edited }: IntervalSnapshot): EditedSteps => {
     if (root === base) return edited;
     const again = editRecordSteps(root, steps);
-    // 投げれば手続きの内部の断りになる（`runGuarded`）。板は本物のモーダルなので、普通は起きない。
+    // 投げれば、手続きが内部エラーの断りにする。重なりの解決の間は記録が変わらないので、
+    // ふつうは起きない。
     if (!again.ok) throw new Error(`interval edit rejected on re-apply: ${again.reason.code}`);
     return again;
   };
-  // 重なりの検出と土地の返しは、世界を一周する輪を持つ面を計算できない。抜けたまま確定しない（技術方針 §6.27）。
+  // 重なりの検出は、世界を一周する輪を持つ面を計算できない。調べられないまま確定しない。
   const circlingViolations = (finalState: DomainRoot): readonly RingHierarchyGateViolation[] =>
     worldCirclingViolationsIntroduced(access.getRoot(), finalState).map((violation) => ({
       ...violation, operation: EDIT_OPERATION.ResolveInterval,
@@ -1021,12 +985,11 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
   const spatialCache = createTerminalShapeCache();
   const detector = introducedOverlapsDetector(createTerminalShapeCache());
   /**
-   * 削る処理を、その編集で新しく有効になった区間だけに適用する（B131 の審査 1）。削る処理は「その年にちょうど始まる
-   * 錨があればその錨を書き換える」ため、開始を前へ動かした錨を削ると、区間の終わりで止めなければ編集前からあったより
-   * 新しい年の形まで削れてしまう。区間は編集前後のルートで系列ごとに、有効な歴史の錨の差と存在の差から求める（板の
-   * 何回目の適用でも同じ）。削る年は、ほかの編集と同じく重なりを見つけた区切りの年で、重なりの終わる年が先に
-   * 来ればそこで止める（B153。`applyResolutionAt`）。区間が終わらない（伸ばした先が最後まで続く）なら、重なりの
-   * 終わりだけで止める。
+   * 重なりの解決で削るのは、この編集で新しく効くようになった期間だけ。止めないと、
+   * 前からあったより新しい年の形まで削れる。
+   *
+   * 期間は、編集の前後で変わった歴史の錨と、存在の違いから求める。重なりの終わる年のほうが
+   * 早ければ、そこで止める。期間に終わりが無ければ、重なりの終わる年だけで止める。
    */
   const stopFor = (proposal: EditProposal<IntervalSnapshot>): StopOf => {
     const sideOf = (root: DomainRoot) => ({
@@ -1054,11 +1017,11 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         (sp) => compareTime(sp.start, time, calendar) <= 0 && (sp.end === null || compareTime(time, sp.end, calendar) < 0),
       )?.end ?? null;
   };
-  /** 重なりの解決の［適用］が確定に使う口。 */
+  /** 重なりの解決の［適用］が確定に使う処理。 */
   const resolvePortsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> => ({
     ...portsFor(proposal),
-    // B322: 元の記録からそのまま引き継いだ形だけは、期間を動かした直後と比較する。期間の編集で
-    // 作った形には、従来どおり編集前から傷が増えていないかも確認する。
+    // 前の記録から引き継いだだけの形は、期間を動かした直後の形と比べる。編集で作った形は、
+    // 編集の前と比べる。
     checkBeforeCommit: (finalState, trialState) => [
       ...ringShapeViolationsIntroduced(access.getRoot(), finalState, trialState).map((violation) => ({
         ...violation, operation: EDIT_OPERATION.ResolveInterval,
@@ -1066,7 +1029,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       ...circlingViolations(finalState),
     ],
   });
-  /** 重なりを解いた後の形で途中の自動配色を合わせ直した提案。色が変わらない（合わせ直しが要らない）なら null。 */
+  /** 重なりを解いた後の形で、途中の自動配色をやり直した案。色が変わらなければ null。 */
   const recoloredProposal = (
     proposal: EditProposal<IntervalSnapshot>,
     result: ProcessResult<DomainRoot>,
@@ -1125,8 +1088,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       runStepped(access, (root) => startProcessSteps(root, proposal, startPortsFor(proposal)), request,
         (result) => withIntervalText(result, proposal.snapshot)),
     start,
-    // 重なりを解いた形で途中の自動配色が変わるなら、合わせ直した提案に同じ答えを適用し直して、それを
-    // 確定する。
+    // 途中の自動配色が変わるなら、やり直した案に、同じ解決の方針を当てて確定する。
     applyResolutionsWithProgressFor: (proposal) => {
       const apply = applyFor(proposal);
       const chosen = new Map<string, Resolution>();

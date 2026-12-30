@@ -1,17 +1,5 @@
-// UI/session state layer: settings boundary (FR-109 / FR-110, 教訓 5.36).
-//
-// This module fixes the boundary between PROJECT-specific settings (FR-109) and
-// APP-wide settings (FR-110) *before* any UI consumes them (教訓 5.36「境界を先
-// に定義する」). Each setting key is classified once, by a constant, so the
-// "where is this saved / where does it reflect" decision is single-sourced and
-// can never drift per call site (教訓 5.19: classification goes through a
-// constant, not an ad-hoc string).
-//
-// This module is framework-free: it imports nothing from React / Zustand /
-// Canvas. The store (`store.ts`) layers the reactive notification on top; the
-// physical persistence I/O and Zod schema validation belong to a later
-// persistence unit (spec スコープ「やらないこと」). Here we own only the
-// classification (what is saved where) and the defaults.
+// 設定を、プロジェクトの設定とアプリ全体の設定に分け、既定の値を決める。どちらに保存するかは、
+// ここの分類だけで決まる。React にもストアにも依存しない。
 
 import {
   MAX_RENDER_FPS as DOMAIN_MAX_RENDER_FPS,
@@ -22,143 +10,89 @@ import {
 import { DEFAULT_APP_PREFS } from '../../shell/ipc/contract';
 import { type TimePoint, timePointYear } from '../../domain/time/time-point';
 
-// --- Classification (the boundary) ------------------------------------------
-
 /**
- * Where a setting lives. Project settings are part of the project document
- * (dirty-tracked, saved into the `.gimoza`); app settings are persisted at the
- * application level (independent of any project): userData の `app-prefs.json`
- * （`shell/io/app-prefs.ts`。読み書きは `ui/settings/app-settings-sync.ts`）。変えても
- * プロジェクトは未保存にならず、新規・読み込みでも変わらない（バグ狩り 2026-11-08-3 の 1-3。
- * 以前はプロジェクトのファイルに入っていた）。This discriminant is the single source of
- * truth for save-context routing (教訓 5.36).
+ * 設定の保存先。プロジェクトの設定は `.gimoza` に入り、変えると未保存になる。アプリ全体の設定は
+ * userData の `app-prefs.json` に入り（`shell/io/app-prefs.ts`）、変えても未保存にならず、
+ * 新規作成や読み込みでも変わらない。
  */
 export const SETTINGS_SCOPE = {
-  /** FR-109: part of the project document — dirty-marks the project on change. */
   Project: 'project',
-  /** FR-110: app-wide — persisted at the application level. */
   App: 'app',
 } as const;
 
 export type SettingsScope = (typeof SETTINGS_SCOPE)[keyof typeof SETTINGS_SCOPE];
 
-// --- Project-specific settings (FR-109) -------------------------------------
-
-/** A named color (hex string). Validation/sanitization is a persistence-unit concern. */
+/** 色（16 進の文字列）。正しいかは、読み込むときに調べる。 */
 export type ColorHex = string;
 
-/**
- * Project-specific settings (FR-109): project name/description, equator length,
- * flattening, timeline min/max year, grid spacing/color/opacity, base-map
- * reference, area-label screen-occupancy threshold, new-area auto-color default,
- * custom palette. All belong to the project document.
- */
+/** プロジェクトの設定。 */
 export interface ProjectSettings {
   readonly projectName: string;
   readonly projectDescription: string;
-  /** Equator length in km (FR-109; feeds the geodesy module, 技術方針 2.9). */
+  /** 赤道の長さ（km）。 */
   readonly equatorLengthKm: number;
-  /** Flattening f (FR-109; 0 == true sphere). */
+  /** 扁平率。0 は完全な球。 */
   readonly flattening: number;
-  /** Inclusive timeline lower bound (year, may be negative). */
+  /** 時間軸の範囲の始まり（年。この年を含む。負もある）。 */
   readonly timelineMinYear: number;
-  /** Inclusive timeline upper bound (year). */
+  /** 時間軸の範囲の終わり（年。この年を含む）。 */
   readonly timelineMaxYear: number;
-  /**
-   * Grid (graticule) ON/OFF visibility (FR-13 ON/OFF切替, 受け入れ基準 9). A PROJECT
-   * setting in the SAME括り as the grid spacing / color / opacity (FR-109 永続プロジ
-   * ェクト設定) — 既定 true (可視). `false` suppresses the graticule entirely
-   * (buildGridPrimitives の enabled=false → 明示的空フレーム, 教訓 5.18).
-   */
+  /** グリッドを出すか。 */
   readonly gridVisible: boolean;
-  /** Grid line spacing in degrees. */
+  /** グリッドの間隔（度）。 */
   readonly gridSpacingDeg: number;
   readonly gridColor: ColorHex;
-  /** Grid opacity in [0, 1]. */
+  /** グリッドの不透明度（0〜1）。 */
   readonly gridOpacity: number;
-  /** Base-map identifier / reference (resolved by the render unit). */
+  /** 背景地図の id。 */
   readonly baseMapId: string;
-  /** Area-label visibility threshold as a fraction of screen occupancy [0, 1]. */
+  /** 面の名前を出す、画面に占める割合の下限（0〜1）。 */
   readonly areaLabelOccupancyThreshold: number;
-  /** Default for "auto-color enabled" on newly created areas (FR-100). */
+  /** 新しい面の自動配色を、既定で許すか。 */
   readonly newAreaAutoColorDefault: boolean;
-  /** Custom palette colors (FR-109). */
   readonly customPalette: readonly ColorHex[];
   /**
-   * The currently-effective minimum zoom magnification (FR-10). Supplied to the
-   * camera (U17) as the lower clamp bound. Default {@link DEFAULT_ZOOM_MIN}; the
-   * user-settable allowed range is [{@link ZOOM_LIMIT_FLOOR}, {@link ZOOM_LIMIT_CEIL}].
-   * A project-scoped setting so a change marks the project dirty and reflects
-   * immediately (FR-109). Always kept zoomMin ≤ zoomMax (validated at the boundary).
+   * 拡大率の下限。設定できる範囲は {@link ZOOM_LIMIT_FLOOR}〜{@link ZOOM_LIMIT_CEIL}で、いつも
+   * zoomMin ≤ zoomMax。
    */
   readonly zoomMin: number;
-  /** The currently-effective maximum zoom magnification (FR-10). Default {@link DEFAULT_ZOOM_MAX}. */
+  /** 拡大率の上限。 */
   readonly zoomMax: number;
 }
 
-// --- App-wide settings (FR-110) ---------------------------------------------
-
-/**
- * App-wide settings (FR-110): shared-vertex snap distance (default 50px),
- * render update rate (1〜60 FPS, default 60), all-vertex-marker display cap.
- */
+/** アプリ全体の設定。 */
 export interface AppSettings {
-  /** Shared-vertex snap distance in px (FR-110 default 50). */
+  /** 頂点に吸着する許容範囲（px）。 */
   readonly snapDistancePx: number;
-  /** Render update rate in FPS, clamped to [1, 60] (FR-110 default 60). */
+  /** 描画の更新回数（毎秒 1〜60 回）。 */
   readonly renderFps: number;
-  /** Upper bound on simultaneously rendered vertex markers (FR-110). */
+  /** 一度に描く頂点の印の上限。 */
   readonly vertexMarkerCap: number;
-  /**
-   * Undo-stack depth limit (FR-74「アンドゥ履歴の上限は設定変更可」). The maximum number
-   * of undo units the live history retains; on overflow the OLDEST is evicted
-   * (domain/command/history withLimit / trimUndoStack). Default
-   * the domain DEFAULT_HISTORY_LIMIT. A value < 1 is
-   * clamped to 1 by the history itself. An APP-wide setting (設定の「アプリ全体設定」の
-   * タブにある): どのプロジェクトでも同じ上限で、変えてもプロジェクトは未保存にならない（1-3）。
-   */
+  /** 取り消しの履歴の上限。超えたら、古いものから捨てる。1 より小さい値は 1 とみなす。 */
   readonly undoStackSize: number;
-  /**
-   * Whether the first-time guide for the conflict-resolution modal is shown
-   * (FR-118). This is an APP-wide user-experience preference, NOT project data
-   * (教訓 5.36: the guide-shown/suppressed state belongs to app settings, with a
-   * single save/reflect home). `true` ⇒ show the guide; the user can suppress it
-   * (set to `false`) and re-enable it later (set back to `true`).
-   */
+  /** 重なりの解決の画面で、初回の案内を出すか。 */
   readonly showConflictGuide: boolean;
-  /**
-   * 初回起動の案内を表示するか（FR-118 / 設計書 §H.3）。`showConflictGuide` と **まったく同じ性格
-   * ** の設定である ―― 初回の手引きの表示・非表示を切り替えるだけで、保存ファイルの中身は
-   * 変えない。
-   */
+  /** 初回起動の案内を出すか。 */
   readonly showFirstRunGuide: boolean;
-  /**
-   * 面情報の名前を、土地の形に合わせて大きく描くか（FR-86 / FR-110）。地図の見え方だけを変え、保存ファイルの中身は
-   * 変えない。閲覧のみの間も切り替えられる。
-   */
+  /** 面の名前を、土地の形に合わせて大きく描くか。閲覧のみの間も切り替えられる。 */
   readonly fitNamesToArea: boolean;
   /**
-   * 右サイドバーの境界を動かして決めた「地物一覧」の高さ（px）。動かしていなければ null。設定の画面には出さず、
-   * 境界を動かしたときに変わる。
+   * 境界を動かして決めた、地物一覧の高さ（px）。動かしていなければ null。設定の画面には
+   * 出さない。
    */
   readonly sidebarListHeight: number | null;
 }
-
-// --- Keys + per-key classification (single source of truth) -----------------
 
 export type ProjectSettingKey = keyof ProjectSettings;
 export type AppSettingKey = keyof AppSettings;
 export type SettingKey = ProjectSettingKey | AppSettingKey;
 
-/** Whether the project key supplies custom base colors (undoable-command routed). */
+/** 配色に使う色の設定か。変更を取り消しの履歴に積む。 */
 export function isPaletteSettingKey(key: ProjectSettingKey): boolean {
   return key === 'customPalette';
 }
 
-/**
- * Every project setting key, frozen. Used to classify a key and to assert the
- * project/app partition is exhaustive and disjoint (受け入れ基準 4).
- */
+/** プロジェクトの設定のキー。 */
 export const PROJECT_SETTING_KEYS = [
   'projectName',
   'projectDescription',
@@ -192,79 +126,52 @@ export const APP_SETTING_KEYS = [
 const PROJECT_KEY_SET: ReadonlySet<string> = new Set(PROJECT_SETTING_KEYS);
 const APP_KEY_SET: ReadonlySet<string> = new Set(APP_SETTING_KEYS);
 
-/** Classifies a setting key to its scope (single source of truth, 教訓 5.36). */
+/** 設定のキーが、どちらの設定かを返す。 */
 export function classifySettingKey(key: SettingKey): SettingsScope {
   if (PROJECT_KEY_SET.has(key)) return SETTINGS_SCOPE.Project;
   if (APP_KEY_SET.has(key)) return SETTINGS_SCOPE.App;
-  // Unreachable for a well-typed key; kept as an explicit guard.
   throw new Error(`unknown setting key: ${String(key)}`);
 }
 
-// --- Defaults ---------------------------------------------------------------
-
-/**
- * FR-110 defaults: snap 50px, 60 FPS. Vertex-marker cap a conservative default.
- * 値の真実源はアプリ側の設定ファイルの既定（`DEFAULT_APP_PREFS`。ファイルが無い・壊れている
- * ときに主プロセスが返す値）。ここはそれを写すだけで、数を二度書かない（1-3）。取り消しの
- * 上限が `DEFAULT_HISTORY_LIMIT` と同じことは `app-settings-sync.test.ts` が見る。
- */
+/** アプリ全体の設定の既定。値は、設定ファイルの既定（`DEFAULT_APP_PREFS`）を使う。 */
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   snapDistancePx: DEFAULT_APP_PREFS.snapDistancePx,
   renderFps: DEFAULT_APP_PREFS.renderFps,
   vertexMarkerCap: DEFAULT_APP_PREFS.vertexMarkerCap,
-  // FR-118: the conflict-resolution guide is shown by default on first use.
   showConflictGuide: DEFAULT_APP_PREFS.showConflictGuide,
-  // FR-118 / 設計書 §H.3: 初回起動のガイドも既定は出す。
   showFirstRunGuide: DEFAULT_APP_PREFS.showFirstRunGuide,
-  // FR-74: the undo history retains 100 units by default (== DEFAULT_HISTORY_LIMIT).
   undoStackSize: DEFAULT_APP_PREFS.undoStackSize,
   fitNamesToArea: DEFAULT_APP_PREFS.fitNamesToArea,
   sidebarListHeight: DEFAULT_APP_PREFS.sidebarListHeight,
 };
 
-// Inclusive FPS bounds (FR-110: 1〜60 FPS). Single-sourced in the domain
-// settings-constraints module (shared with the persistence load boundary so the
-// form and the file can never disagree); re-exported here for the existing UI
-// call sites that read them from this module.
+// 描画の更新回数の範囲。読み込みの検査と同じ値を使う。
 export const MIN_RENDER_FPS = DOMAIN_MIN_RENDER_FPS;
 export const MAX_RENDER_FPS = DOMAIN_MAX_RENDER_FPS;
 
-// --- Zoom-limit single source of truth (FR-10, U39) -------------------------
-//
-// The FR-10 default zoom clamp (最小 1 倍〜最大 50 倍) and the user-settable
-// allowed boundary (最小 0.1 倍〜最大 10000 倍) live here ONCE so neither the
-// default nor the input bounds are ever re-declared at a call site (単一の真実源,
-// 教訓 5.19 / spec §E 設定値のハードコード禁止). The render layer's
-// `DEFAULT_ZOOM_RANGE` (= 1×..50×) mirrors this default by spec contract; the
-// ui-wiring bridge supplies the live values from the store so they agree.
+// 拡大率の既定の範囲（1〜50 倍）と、設定できる範囲（0.1〜10000 倍）。描画の
+// `DEFAULT_ZOOM_RANGE` も、この既定と同じ値にすること。
 
-/** FR-10 default minimum zoom magnification (1×). */
+/** 拡大率の下限の既定（1 倍）。 */
 export const DEFAULT_ZOOM_MIN = 1;
-/** FR-10 default maximum zoom magnification (50×). */
+/** 拡大率の上限の既定（50 倍）。 */
 export const DEFAULT_ZOOM_MAX = 50;
-// FR-10 user-settable zoom boundary [0.1×, 10000×]. Single-sourced in the domain
-// settings-constraints module (shared with the persistence load boundary);
-// re-exported here for the existing UI call sites that read them from this module.
+// 設定できる拡大率の範囲。読み込みの検査と同じ値を使う。
 export const ZOOM_LIMIT_FLOOR = DOMAIN_ZOOM_LIMIT_FLOOR;
 export const ZOOM_LIMIT_CEIL = DOMAIN_ZOOM_LIMIT_CEIL;
 
-/**
- * Default timeline range as TimePoints (year granularity; 教訓 5.16 完全値).
- * FR-66 規定の既定値「0 年〜10000 年」を単一の真実源として供給する。
- */
+/** 時間軸の範囲の既定（0 年〜10000 年。FR-66）。 */
 export const DEFAULT_TIMELINE_MIN: TimePoint = timePointYear(0);
 export const DEFAULT_TIMELINE_MAX: TimePoint = timePointYear(10000);
 
-/** FR-109 defaults. Equator length ~Earth; flattening 0 (true sphere, 技術方針 2.9). */
+/** プロジェクトの設定の既定。赤道の長さは地球とほぼ同じ、扁平率は 0。 */
 export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
   projectName: '',
   projectDescription: '',
   equatorLengthKm: 40075,
   flattening: 0,
-  // FR-66 / U38 受け入れ基準 4・5: タイムライン既定範囲は 0 年〜10000 年。
   timelineMinYear: 0,
   timelineMaxYear: 10000,
-  // FR-13: the graticule is visible by default (既定 true = 可視).
   gridVisible: true,
   gridSpacingDeg: 10,
   gridColor: '#888888',
@@ -278,7 +185,7 @@ export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
   zoomMax: DEFAULT_ZOOM_MAX,
 };
 
-/** Clamp FPS to the FR-110 range. Single place the range rule is applied. */
+/** 描画の更新回数を、範囲の中に収める。 */
 export function clampRenderFps(fps: number): number {
   if (fps < MIN_RENDER_FPS) return MIN_RENDER_FPS;
   if (fps > MAX_RENDER_FPS) return MAX_RENDER_FPS;
