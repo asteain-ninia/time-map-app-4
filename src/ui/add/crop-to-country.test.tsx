@@ -254,6 +254,14 @@ describe('国の土地だけに州を描く（B743）', () => {
     const { state, committed } = tool.finish();
     expect(committed?.cropped).toBeUndefined();
     expect(worldLandDeg2(landAt(state, 'C')!)).toBeCloseTo(600);
+    // 初期値の最上位のままなら、細い重なりの解決を通り、どちらを残しても湾は残る。
+    for (const kept of ['P', 'C']) {
+      const top = draw(project([oneYear(coastWith(10.00001))]), filled);
+      expect(top.save()?.status).toBe(PROCESS_STATUS.ConflictsPending);
+      const after = top.keep(kept);
+      expect(worldLandDeg2(landAt(after, 'C')!)).toBeCloseTo(600);
+      expect(worldLandDeg2(landAt(after, 'P')!)).toBeCloseTo(1000);
+    }
     // 拡大すれば見える重なりは、国の土地に描いた分として切り取る。
     expect(draw(project([oneYear(coastWith(10.01))]), filled).result.current.defaultParentId).toBe(F('P'));
   });

@@ -608,21 +608,21 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
     applyProposal: (current, proposal) => {
       const { featureId, anchorTime, snapshot } = proposal;
       const drawn = new Set(referencedVertexIds(snapshot.feature));
-      const applied = applyAddProposal(current, proposal, calendar);
+      let added = applyAddProposal(current, proposal, calendar);
       // 国の土地で切り取った面の角は、国の境との交点を目盛りに丸めた位置にある。直轄領の作成と重なりの検出より前に、
       // その境を持つ全部の面へ入れる。入れないと、丸めのずれが隣国との重なりになり、直轄領も別の位置に交点を作る。
-      const shared = snapshot.cropped === true
-        ? shareVerticesOnBorders(current, applied, drawn, anchorTime, featureId)
-        : applied;
-      cropShared.set(proposal, shared.histories);
+      if (snapshot.cropped === true) {
+        added = shareVerticesOnBorders(current, added, drawn, anchorTime, featureId);
+        cropShared.set(proposal, added.histories);
+      }
       return settleJoined(
         access,
         current,
-        shared,
+        added,
         proposal,
         drawn,
         // 直轄領を、記録する形（極に触れる角をそろえた形）から作る。
-        (added) => settleParentAfterAdd(alignPoleCorners(current, added, calendar), featureId, anchorTime, calendar),
+        (joined) => settleParentAfterAdd(alignPoleCorners(current, joined, calendar), featureId, anchorTime, calendar),
       );
     },
     checkTime: checkTimeOver,
