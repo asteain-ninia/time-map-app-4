@@ -1,14 +1,10 @@
 // B529: 表示している年に残る角まで、別の年の頂点移動をやり直したときに外さない。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { withAutoColorEnabled } from '../src/domain/attributes';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence';
 import { createVertex } from '../src/domain/vertex';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { armVertexTool, committedVertices, jumpToYear, launchApp, loadProject, selectedVertexIds, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 for (const later of ['carry', 'stop'] as const) {
   test(`B529: ${later === 'carry' ? '反映する' : '反映しない'} 1300年で元に戻す・やり直すとき、選んだ角を保つ`, async () => {
@@ -18,12 +14,7 @@ for (const later of ['carry', 'stop'] as const) {
       features: [{ ...tile.feature, attributes: { ...tile.feature.attributes, name }, color: withAutoColorEnabled(tile.feature.color, false) }],
       vertices: tile.vertices.map((v, i) => changed && i === 2 ? createVertex(v.id, { lon: 25, lat: 25 }) : v),
     });
-    const path = test.info().outputPath('history-vertex.gimoza');
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, buildTmap({
-      manifest: serialize({ ...buildEmptyProject(), histories: [history('a', [slice(1000, '甲'), slice(1300, '乙', later === 'stop')])] }),
-      baseMapImage: new Uint8Array(),
-    }));
+    const path = writeProjectFile('history-vertex.gimoza', { histories: [history('a', [slice(1000, '甲'), slice(1300, '乙', later === 'stop')])] });
     const { app, page } = await launchApp();
     try {
       expect(await loadProject(page, path)).toBe('loaded');

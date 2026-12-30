@@ -19,16 +19,7 @@ import {
   railMarkPositions,
   railView,
 } from './helpers';
-
-const PARENT_ID = 'syn-nest-parent';
-const PARENT_NAME = '合成の連邦';
-
-async function selectRow(page: Page, name: string, featureId: string): Promise<void> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(name);
-  await page.getByTestId(`feature-list-item-${featureId}`).click();
-  await expect(page.getByTestId('app-active-feature')).toHaveText(featureId);
-}
+import { PARENT_ID, PARENT_NAME, selectRow } from './ledger-steps';
 
 async function labelTexts(page: Page): Promise<string[]> {
   return (await railLaneLabels(page)).map((l) => l.text);

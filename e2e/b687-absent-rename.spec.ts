@@ -1,25 +1,17 @@
 // B687 の残り: 選択を残したまま存在しない年へ移動し、F2 で改名を試す。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
 import { LEDGER_STRINGS } from '../src/ui/discovery/strings';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { SIDEBAR_CONTENT_STRINGS } from '../src/ui/shell/strings';
 import { enterEditMode, jumpToYear, launchApp, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 for (const [year, focus, historyMode] of [[900, 'list', true], [1300, 'map', false]] as const) {
   test(`B687: 不在の${year}年にF2で入力を始めずに断り、存在する年で改名できる（${focus}）`, async () => {
     const a = leafTile('a', 0, 0, 10, 10);
-    const file = test.info().outputPath('absent-rename.gimoza');
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, buildTmap({
-      manifest: serialize({ ...buildEmptyProject(), histories: [
+    const file = writeProjectFile('absent-rename.gimoza', { histories: [
         history('a', [{ year: 1000, end: 1200, features: [a.feature], vertices: a.vertices }]),
-      ] }), baseMapImage: new Uint8Array(),
-    }));
+      ] });
     const { app, page } = await launchApp();
     try {
       expect(await loadProject(page, file)).toBe('loaded');

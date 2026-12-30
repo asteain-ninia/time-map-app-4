@@ -20,22 +20,14 @@
 
 import { test, expect, type Page } from '@playwright/test';
 
-import { armVertexTool, commitOneFace, enterEditMode, launchApp } from './helpers';
-
-interface HandlePos {
-  lon: number;
-  lat: number;
-}
-
-/** Read the active feature's vertex-handle WORLD positions off the live __E2E__ hook. */
-async function vertexHandlePositions(page: Page): Promise<HandlePos[]> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getVertexHandlePositions: () => HandlePos[] };
-    }).__E2E__;
-    return e2e === undefined ? [] : e2e.getVertexHandlePositions();
-  });
-}
+import {
+  armVertexTool,
+  commitOneFace,
+  enterEditMode,
+  launchApp,
+  type WorldPos,
+  vertexHandlePositions,
+} from './helpers';
 
 /** Whether a live preview (edit drag / tool overlay) is present this frame. */
 async function hasLivePreview(page: Page): Promise<boolean> {
@@ -48,8 +40,8 @@ async function hasLivePreview(page: Page): Promise<boolean> {
 }
 
 /** The handle nearest a target world position (the dragged vertex), or null. */
-function nearest(handles: HandlePos[], target: HandlePos): HandlePos | null {
-  let best: HandlePos | null = null;
+function nearest(handles: WorldPos[], target: WorldPos): WorldPos | null {
+  let best: WorldPos | null = null;
   let bestD = Infinity;
   for (const h of handles) {
     const d = (h.lon - target.lon) ** 2 + (h.lat - target.lat) ** 2;

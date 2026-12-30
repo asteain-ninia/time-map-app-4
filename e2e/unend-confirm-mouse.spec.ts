@@ -3,15 +3,11 @@
 // 確認が出る条件と文の材料は `src/ui/unend-confirm.test.tsx`、選択ごとの記録は同じ単体が見る。ここで
 // 見るのは、確認が前に出てマウスで押せること、［キャンセル］で何も変わらないこと、確定した後の年である。
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize, type FeatureHistory } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
+import { type FeatureHistory } from '../src/domain/persistence/index';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
 import {
@@ -22,15 +18,10 @@ import {
   loadProject,
   openPropertySection,
 } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 function writeProject(histories: readonly FeatureHistory[]): string {
-  const path = test.info().outputPath('unend.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({ ...buildEmptyProject(), histories }),
-    baseMapImage: new Uint8Array(),
-  }));
-  return path;
+  return writeProjectFile('unend.gimoza', { histories });
 }
 
 /** 上位領域 p は 1400 年で終わり、その下の a は 1500 年まで続く。a を延ばした期間に p は存在しない。 */

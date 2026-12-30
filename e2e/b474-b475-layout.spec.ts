@@ -1,32 +1,22 @@
 // B474: 実際の所属変更の画面を開き、長い名前でも枠からはみ出ないか測る。jsdom は寸法を
 // 測れないため、CSS の契約検査とは独立して実際のウィンドウでの寸法を確認する。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test, type Locator } from '@playwright/test';
 
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 
 import { enterEditMode, jumpToYear, launchApp, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 const longName = 'VeryLongUnbrokenFeatureName'.repeat(20);
 
 function writeProject(): string {
-  const path = test.info().outputPath('long-names.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
   const histories = ['a', 'b', 'c'].map((id, index) => {
     const face = leafTile(id, -60 + index * 40, -20, 20, 20);
     const feature = { ...face.feature, attributes: { ...face.feature.attributes, name: id === 'b' ? longName : `国${id}` } };
     return history(id, [{ year: 1000, features: [feature], vertices: face.vertices }]);
   });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({ ...buildEmptyProject(), histories }),
-    baseMapImage: new Uint8Array(),
-  }));
-  return path;
+  return writeProjectFile('long-names.gimoza', { histories });
 }
 
 async function horizontalOverflow(locator: Locator): Promise<number> {

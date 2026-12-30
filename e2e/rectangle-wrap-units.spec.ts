@@ -1,13 +1,10 @@
 // 矩形選択の画素/経度単位。実マウスの画面内対照と、捕捉中の画面外座標列を同じ入力層で確かめる。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence';
-import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { armVertexTool, jumpToYear, launchApp, liveCamera, loadProject, selectedVertexIds, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 for (const { lon, start, shortFinish, finish } of [
   { lon: -180, start: -170, shortFinish: -190, finish: -2170 },
@@ -16,16 +13,11 @@ for (const { lon, start, shortFinish, finish } of [
   test(`日付変更線の${lon}度側：捕捉ドラッグの画面外の端点で頂点を失わない`, async () => {
     const tile = leafTile('face', lon, 0, 4, 4);
     const empty = buildEmptyProject();
-    const path = test.info().outputPath('wrap.gimoza');
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, buildTmap({
-      manifest: serialize({
-        ...empty,
-        histories: [history('face', [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])],
-        uiSettings: { ...empty.uiSettings!, project: { ...empty.uiSettings.project, zoomMin: 2, zoomMax: 2 } },
-      }),
-      baseMapImage: new Uint8Array(),
-    }));
+    const path = writeProjectFile('wrap.gimoza', {
+      ...empty,
+      histories: [history('face', [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])],
+      uiSettings: { ...empty.uiSettings!, project: { ...empty.uiSettings.project, zoomMin: 2, zoomMax: 2 } },
+    });
     const { app, page } = await launchApp();
     try {
       await page.setViewportSize({ width: 1600, height: 800 });

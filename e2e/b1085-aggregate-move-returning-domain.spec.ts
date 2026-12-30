@@ -1,18 +1,15 @@
 // B1085: 旧国が戻る年をまたいで国を動かすとき、共有辺は旧国の元の位置へ。
 // 実際の地図の移動、年の移動、保存・開き直しで確認する。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { basename, dirname } from 'node:path';
+import { basename } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 import { aggregate, fid, history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence';
 import { defaultDirectDomainName } from '../src/domain/promotion/direct-domain';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { OVERWRITE_STRINGS } from '../src/ui/file-ops/strings';
 import { committedVertices, jumpToYear, launchApp, leaveViewMode, loadProject, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
-function writeFixture(path: string): void {
+function writeFixture(): string {
   const d = leafTile('D', 4, 1, 8, 6, 'P');
   const h = leafTile('H', -40, -12, 7, 6, 'P');
   const y = leafTile('Y', 12, 1, 10, 6, undefined, [d]);
@@ -22,7 +19,7 @@ function writeFixture(path: string): void {
   const ordinaryD = { ...namedD, parentId: fid('N') };
   const oldCountry = aggregate('P');
   const newCountry = aggregate('N');
-  const root = { ...buildEmptyProject(), histories: [
+  return writeProjectFile('returning-domain.gimoza', { histories: [
     history('P', [
       { year: 1000, end: 1700, features: [{ ...oldCountry, attributes: { ...oldCountry.attributes, name: '旧国' } }], vertices: [] },
       { year: 1900, features: [{ ...oldCountry, attributes: { ...oldCountry.attributes, name: '旧国' } }], vertices: [] },
@@ -38,9 +35,7 @@ function writeFixture(path: string): void {
       { year: 1000, end: 1750, features: [y.feature], vertices: y.vertices },
       { year: 1750, features: [{ ...y.feature, parentId: fid('N') }], vertices: y.vertices },
     ]),
-  ] };
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({ manifest: serialize(root), baseMapImage: new Uint8Array() }));
+  ] });
 }
 
 const entries = (vertices: Awaited<ReturnType<typeof committedVertices>>) => [...vertices].sort(([a], [b]) => a.localeCompare(b));
@@ -59,8 +54,7 @@ async function checkReturned(
 }
 
 test('集約地物を動かすと旧国が戻る年だけ共有辺が戻り、私有角は移動後のまま残る', async () => {
-  const path = test.info().outputPath('returning-domain.gimoza');
-  writeFixture(path);
+  const path = writeFixture();
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');

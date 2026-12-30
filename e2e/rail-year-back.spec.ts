@@ -4,11 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
 
-import { jumpToYear, launchApp, railView } from './helpers';
-
-async function currentYear(page: Page): Promise<number> {
-  return (await railView(page)).currentYear;
-}
+import { jumpToYear, launchApp, currentYear } from './helpers';
 
 const forward = (page: Page) =>
   page.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(1, '年'), exact: true });

@@ -42,9 +42,6 @@
 //   - playback: timeline-current monotone non-decreasing & finite while playing
 //   - save→load reachability + dirty flag (no native dialog fired)
 
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -54,9 +51,6 @@ import { createExploration, showSidebarTab } from './explore-probes';
 
 import { commitExplorationFace } from './explore-add-flow';
 import { saveExplorationSplit } from './explore-history';
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
-mkdirSync(shotDir, { recursive: true });
 
 const {
   anomalies,
@@ -68,19 +62,12 @@ const {
   armEditTool,
   diagFeatureCount,
   diagUnsaved,
-} = createExploration();
-
-let shotN = 0;
-async function shot(page: Page, label: string): Promise<void> {
-  shotN += 1;
-  const n = String(shotN).padStart(2, '0');
-  const file = resolve(shotDir, `r3-1-${n}-${label}.png`);
-  try {
-    await page.screenshot({ path: file });
-  } catch (e) {
-    record('screenshot-fail', `${label}: ${String(e)}`);
-  }
-}
+  shot,
+  checkFileMenu,
+  checkParity,
+  probePlayback,
+  timeCamera,
+} = createExploration('r3-1');
 
 // Drive ONE knife split through a vertical piercing cut centred at (kx,ky).
 // Returns 'split' if it reached & completed the inheritor flow, else a reason tag.
@@ -137,8 +124,6 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       await showSidebarTab(page, 'features');
       const countBeforeNest = await listedFeatureCount(page);
       const b = await readSceneBox(inputLayer);
-      const cx = b.x + b.width / 2;
-      const cy = b.y + b.height / 2;
 
       // Root face (large, centred), then shrinking children each inside the prior.
       // 第7工程: the nest is placed from the LIVE box via the shared scene solver —
@@ -204,7 +189,6 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-deep-nest');
 
-      const countAfterNest = await listedFeatureCount(page);
 
       // =====================================================================
       // B. CONSECUTIVE KNIFE SPLITS → MERGE (合体).
@@ -323,12 +307,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       }
 
       await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const countAfterSplits = await listedFeatureCount(page);
-      const diagAfterSplits = await diagFeatureCount(page);
-      if (Number.isFinite(diagAfterSplits) && diagAfterSplits !== countAfterSplits) {
-        record('view-count-mismatch-splits', `feature-list=${countAfterSplits} diagnostics=${diagAfterSplits}`);
-      }
+      const countAfterSplits = await checkParity(page, 'splits');
       expect(countAfterSplits, 'knife-splits-count').toBe(countBeforeSplit + splitsDone);
 
       // --- MERGE (合体): re-combine two split siblings. Metamorphic: split∘merge
@@ -370,12 +349,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
         await checkCamera(page, 'after-merge');
 
         await returnToViewMode(page);
-        await showSidebarTab(page, 'features');
-        const countAfterMerge = await listedFeatureCount(page);
-        const diagAfterMerge = await diagFeatureCount(page);
-        if (Number.isFinite(diagAfterMerge) && diagAfterMerge !== countAfterMerge) {
-          record('view-count-mismatch-merge', `feature-list=${countAfterMerge} diagnostics=${diagAfterMerge}`);
-        }
+        const countAfterMerge = await checkParity(page, 'merge');
         // Metamorphic: a successful merge of two siblings should REDUCE the count.
         if (countAfterMerge >= countAfterSplits) {
           record('merge-no-reduction', `merge did not reduce feature count: before=${countAfterSplits} after=${countAfterMerge} (merge may be a no-op / not wired)`);
@@ -388,76 +362,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       // C. LONG TIMELINE PLAYBACK — auto-advance several seconds, monotone gate.
       // =====================================================================
       await returnToViewMode(page);
-      const playback = page.getByTestId('timeline-playback');
-      if (await playback.isVisible().catch(() => false)) {
-        // Pick the fastest 再生速度 available so the run covers many years.
-        const speed = page.getByRole('combobox', { name: '再生速度' });
-        if (await speed.isVisible().catch(() => false)) {
-          const optLabels = await speed.locator('option').allTextContents().catch(() => []);
-          if (optLabels.length > 0) {
-            await speed.selectOption({ index: optLabels.length - 1 }).catch(() => undefined);
-          }
-        }
-        const toggle = page.getByRole('button', { name: /再生|一時停止/ }).first();
-        const cur = page.getByTestId('timeline-current');
-        const before = ((await cur.textContent().catch(() => '')) ?? '').trim();
-        if (/NaN|Infinity|undefined/.test(before)) record('timeline-current-malformed', `pre-play="${before}"`);
-
-        await toggle.click().catch(() => undefined); // ▶ play
-        await page.waitForTimeout(120);
-        const pressedDuringPlay = await toggle.getAttribute('aria-pressed').catch(() => null);
-        if (pressedDuringPlay !== 'true') {
-          record('playback-not-pressed', `play button aria-pressed=${pressedDuringPlay} after clicking 再生`);
-        }
-
-        // Sample timeline-current repeatedly during a multi-second auto-advance.
-        const samples: number[] = [];
-        const parseYear = (t: string): number => {
-          const m = t.match(/-?\d+/);
-          return m ? Number(m[0]) : Number.NaN;
-        };
-        for (let i = 0; i < 14; i += 1) {
-          await page.waitForTimeout(250);
-          const t = ((await cur.textContent().catch(() => '')) ?? '').trim();
-          if (/NaN|Infinity|undefined/.test(t)) {
-            record('timeline-current-malformed', `play sample ${i}="${t}"`);
-          }
-          const y = parseYear(t);
-          if (Number.isFinite(y)) samples.push(y);
-          if (i === 6) await shot(page, 'playback-mid');
-        }
-        await toggle.click().catch(() => undefined); // ⏸ pause
-        await page.waitForTimeout(150);
-        const pressedAfterPause = await toggle.getAttribute('aria-pressed').catch(() => null);
-        if (pressedAfterPause === 'true') {
-          record('playback-pause-stuck', 'pause click left play button still aria-pressed=true');
-        }
-        await shot(page, 'playback-paused');
-
-        // MONOTONE gate: auto-advance only moves time forward — samples must be
-        // non-decreasing (a backward jump while playing is a bug). Also require it
-        // actually MOVED at all (no advance over ~3.5s = playback dead).
-        let regressions = 0;
-        for (let i = 1; i < samples.length; i += 1) {
-          const prev = samples[i - 1];
-          const curY = samples[i];
-          if (prev !== undefined && curY !== undefined && curY < prev) regressions += 1;
-        }
-        if (regressions > 0) {
-          record('playback-non-monotone', `timeline-current regressed ${regressions}× during play: ${JSON.stringify(samples)}`);
-        }
-        if (samples.length >= 2) {
-          const first = samples[0];
-          const last = samples[samples.length - 1];
-          if (first !== undefined && last !== undefined && last === first) {
-            record('playback-no-advance', `timeline-current did not advance during ~3.5s play (stayed ${first})`);
-          }
-        }
-        const after = ((await cur.textContent().catch(() => '')) ?? '').trim();
-        if (/NaN|Infinity|undefined/.test(after)) record('timeline-current-malformed', `post-pause="${after}"`);
-      } else {
-        record('playback-control-missing', 'timeline-playback control not visible');
-      }
+      await probePlayback(page, 14);
       await checkCamera(page, 'after-playback');
 
       // =====================================================================
@@ -503,12 +408,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       record('grid-placed', `placed ${placed}/${COLS * ROWS} grid faces (${gridConflicts} conflicts)`);
 
       await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const countAfterGrid = await listedFeatureCount(page);
-      const diagAfterGrid = await diagFeatureCount(page);
-      if (Number.isFinite(diagAfterGrid) && diagAfterGrid !== countAfterGrid) {
-        record('view-count-mismatch-grid', `feature-list=${countAfterGrid} diagnostics=${diagAfterGrid}`);
-      }
+      const countAfterGrid = await checkParity(page, 'grid');
       if (countAfterGrid !== countBeforeGrid + placed) {
         record('grid-count', `expected ${countBeforeGrid}+${placed}=${countBeforeGrid + placed}, got ${countAfterGrid}`);
       }
@@ -516,55 +416,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
 
       // --- PERF: pan + zoom burst over the dense scene; time each leg. ----------
       await returnToViewMode(page);
-      const lbox = await inputLayer.boundingBox();
-      const wx = lbox ? lbox.x + lbox.width / 2 : cx;
-      const wy = lbox ? lbox.y + lbox.height / 2 : cy;
-
-      const timeLeg = async (label: string, fn: () => Promise<void>): Promise<void> => {
-        const t0 = Date.now();
-        await fn();
-        const dt = Date.now() - t0;
-        // Headless has no FPS meter; a single interaction leg taking >4s over this
-        // (small) scene is a jank proxy worth flagging.
-        if (dt > 4000) record('perf-slow-leg', `${label} took ${dt}ms with ${countAfterGrid} features`);
-        await checkCamera(page, `perf-${label}`);
-      };
-
-      await timeLeg('zoom-in', async () => {
-        for (let i = 0; i < 16; i += 1) {
-          await page.mouse.move(wx, wy);
-          await page.mouse.wheel(0, -120);
-          await page.waitForTimeout(8);
-        }
-      });
-      await shot(page, 'perf-zoomed-in');
-
-      await timeLeg('pan-burst', async () => {
-        const pan = async (dx: number, dy: number): Promise<void> => {
-          await page.mouse.move(wx, wy);
-          await page.mouse.down();
-          for (let s = 1; s <= 6; s += 1) {
-            await page.mouse.move(wx + (dx * s) / 6, wy + (dy * s) / 6);
-            await page.waitForTimeout(6);
-          }
-          await page.mouse.up();
-          await page.waitForTimeout(20);
-        };
-        await pan(500, 0);
-        await pan(-1000, 0);
-        await pan(0, 500);
-        await pan(0, -1000);
-      });
-      await shot(page, 'perf-panned');
-
-      await timeLeg('zoom-out', async () => {
-        for (let i = 0; i < 22; i += 1) {
-          await page.mouse.move(wx, wy);
-          await page.mouse.wheel(0, 120);
-          await page.waitForTimeout(8);
-        }
-      });
-      await shot(page, 'perf-zoomed-out');
+      await timeCamera(page, { featureCount: countAfterGrid, zoomIn: 16, reach: 500, zoomOut: 22 });
 
       // =====================================================================
       // SAVE→LOAD reachability + dirty flag (no native dialog fired).
@@ -572,37 +424,15 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       const unsavedNow = await diagUnsaved(page);
       if (unsavedNow !== 'あり') record('dirty-not-set', `after edits unsaved=${unsavedNow} (expected あり)`);
       await returnToViewMode(page);
-      await page.getByTestId('menu-file').click();
-      const fileItems = page.getByTestId('menu-items-file');
-      if (await fileItems.isVisible().catch(() => false)) {
-        for (const cmd of ['file.new', 'file.open', 'file.save', 'file.saveAs']) {
-          const it = fileItems.locator(`[data-command="${cmd}"]`);
-          if ((await it.count()) === 0) {
-            record('file-command-missing', `${cmd} not present in ファイル menu`);
-          } else if (!(await it.isEnabled().catch(() => false))) {
-            record('file-command-disabled', `${cmd} disabled (save should be reachable when dirty)`);
-          }
-        }
-        await page.getByTestId('menu-file').click().catch(() => undefined);
-      } else {
-        record('menu-not-open', 'ファイル menu did not open');
-      }
-      await fileItems.waitFor({ state: 'detached', timeout: 3000 }).catch(() => undefined);
-      await shot(page, 'file-menu');
+      await checkFileMenu(page);
 
       // Final parity + camera.
       await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const finalList = await listedFeatureCount(page);
-      const finalDiag = await diagFeatureCount(page);
-      if (Number.isFinite(finalDiag) && finalDiag !== finalList) {
-        record('view-count-mismatch-final', `feature-list=${finalList} diagnostics=${finalDiag}`);
-      }
+      await checkParity(page, 'final');
       await checkCamera(page, 'final');
       await activeFeature(page);
       await shot(page, 'final');
 
-      void countAfterNest;
       console.log(`BUGHUNT_SUMMARY: ${JSON.stringify(anomalies)}`);
       await expect(page.getByTestId('app-shell')).toBeVisible();
     } finally {

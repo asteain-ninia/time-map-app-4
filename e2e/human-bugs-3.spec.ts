@@ -69,13 +69,11 @@ test.describe('HB3-14 — 属性編集（名前）を保存すると反映され
       // 編集モード clears the post-commit selection (教訓 5.2); re-select the face by a
       // REAL body click (the HB-15 path, now un-blocked) so the property panel binds to it.
       await enterEditMode(page);
-      const addLayer = page.getByTestId('add-input-layer');
-      // In 編集モード the add layer is gone; click the map centre where the face is.
+      // Click the map centre where the face is.
       const mapInput = page.getByTestId('map-input-layer');
       const mb = (await mapInput.boundingBox())!;
       await page.mouse.click(mb.x + mb.width / 2, mb.y + mb.height / 2);
       await expect(activeFeature).toHaveText(faceId);
-      void addLayer;
 
       // Select the (only) anchor so the edit has a target time (FR-59 — an attribute
       // edit is anchored; the save guard rejects with 「錨が選択されていません」 otherwise).

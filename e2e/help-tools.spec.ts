@@ -10,21 +10,9 @@
 
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
-import { launchApp, loadSyntheticProject } from './helpers';
-
-/** Open a top menu, assert the given command item is enabled, and click it. */
-async function clickMenuCommand(page: Page, menu: string, commandId: string): Promise<void> {
-  await page.getByTestId(`menu-${menu}`).click();
-  const items = page.getByTestId(`menu-items-${menu}`);
-  await expect(items).toBeVisible();
-  const item = items.locator(`[data-command="${commandId}"]`);
-  await expect(item).toBeVisible();
-  // The core HB-8/HB-9 assertion: the item is ENABLED (it was 未登録==無効 before).
-  await expect(item).toBeEnabled();
-  await item.click();
-}
+import { launchApp, loadSyntheticProject, clickMenuCommand } from './helpers';
 
 test.describe('HB-8 / HB-9 — ツール / ヘルプ コマンドが活性で実クリックで開く (live UI)', () => {
   test('ツール → 設定 opens the settings dialog', async () => {

@@ -9,10 +9,9 @@
 
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
 import {
@@ -26,12 +25,8 @@ import {
   placeVertices,
   worldToClient,
 } from './helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { saveOverCopy } from './save-reopen';
 
 const ISLAND_ID = 'area-544';
 const ISLAND_NAME = '？？？大湾の島01';
@@ -72,30 +67,6 @@ function savedDirectDomainRingKinds(path: string): readonly string[] {
   };
   walk(manifest);
   return kinds;
-}
-
-/**
- * 開いたコピーへ上書き保存する。読み込んだ先への初回の上書きでは確認ダイアログが出る（V12）。書き込む
- * 内容がファイルと同じなら、書き込まずに「変更はありません」と表示する（バグ狩り 2026-11-08-3 の 1-5）。
- * そのため、開き直しただけの状態から実行するときは `expectUnchanged` でその文を待つ。
- */
-async function saveOverCopy(page: Page, options: { expectUnchanged?: boolean } = {}): Promise<void> {
-  // 入力欄の外へ焦点を移してから押す（教訓 5.54）。
-  await page.getByTestId('statusbar').click();
-  await page.keyboard.press('Control+s');
-  if (options.expectUnchanged === true) {
-    await expect(page.getByTestId('statusbar-result')).toContainText('変更はありません');
-    return;
-  }
-  const overwrite = page.getByTestId('overwrite-dialog');
-  const asked = await overwrite
-    .waitFor({ state: 'visible', timeout: 5_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (asked) await page.getByTestId('overwrite-confirm').click();
-  await expect(page.getByTestId('statusbar-result')).toContainText('保存しました', {
-    timeout: 60_000,
-  });
 }
 
 test.describe('B90 — 実データのコピーで', () => {

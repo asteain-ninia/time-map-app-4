@@ -3,16 +3,13 @@
 // 本物のマウスのダブルクリックで見る。真下に何があるかは画面ごとに違うので、2 回目の合図が文書へ 1 つも
 // 届かないことを全部の画面で数え、動く部品（時間軸のつまみ・地図の［全体］）の上では年と地図も見る。
 
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
 import { SURVEY_STRINGS } from '../src/ui/survey/strings';
@@ -41,7 +38,9 @@ import {
   worldToClient,
   type ScreenPoint,
   armToolUnselected,
+  clickWorld,
 } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 let app: ElectronApplication;
 let page: Page;
@@ -61,32 +60,20 @@ function writeProject(overlapping = false): string {
   const b = leafTile('b', -40, -20, 30, 40);
   const e = leafTile('e', 10, -20, 30, 40, 'w');
   const c = leafTile('c', -20, -20, 20, 40);
-  const path = test.info().outputPath('double-click.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({
-      ...buildEmptyProject(),
-      histories: [
-        history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
-        history('w', [{ year: 1000, features: [aggregate('w')], vertices: [] }]),
-        history('e', [{ year: 1000, features: [e.feature], vertices: e.vertices }]),
-        ...(overlapping ? [history('c', [{ year: 1000, features: [c.feature], vertices: c.vertices }])] : []),
-      ],
-    }),
-    baseMapImage: new Uint8Array(),
-  }));
-  return path;
+  return writeProjectFile('double-click.gimoza', {
+    histories: [
+      history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
+      history('w', [{ year: 1000, features: [aggregate('w')], vertices: [] }]),
+      history('e', [{ year: 1000, features: [e.feature], vertices: e.vertices }]),
+      ...(overlapping ? [history('c', [{ year: 1000, features: [c.feature], vertices: c.vertices }])] : []),
+    ],
+  });
 }
 
 async function openProject(): Promise<void> {
   expect(await loadProject(page, writeProject())).toBe('loaded');
   await jumpToYear(page, 1000);
   await enterEditMode(page);
-}
-
-async function tap(lon: number, lat: number): Promise<void> {
-  const p = await worldToClient(page, { lon, lat });
-  await page.mouse.click(p.x, p.y);
 }
 
 /** b をまたぐ四角を描いて［保存］し、重なりの解決の画面を出す。 */
@@ -105,7 +92,7 @@ async function openConflictByDrawing(): Promise<void> {
 async function openConflictByMoving(): Promise<void> {
   await openProject();
   await click('tool-edit.select');
-  await tap(-25, 0);
+  await clickWorld(page, [-25, 0]);
   await expect(page.getByTestId('app-active-feature')).toHaveText('b');
   await click('tool-edit.move');
   const [from, to] = [await worldToClient(page, { lon: -25, lat: 0 }), await worldToClient(page, { lon: 5, lat: 0 })];
@@ -123,7 +110,7 @@ async function menu(name: string, command: string): Promise<void> {
 /** 確定済みの未保存の変更を 1 つ作る（一覧で b の名前を変える）。 */
 async function renameB(): Promise<void> {
   await openProject();
-  await tap(-25, 0);
+  await clickWorld(page, [-25, 0]);
   await page.getByTestId('ledger-scroller').press('F2');
   await page.getByTestId('ledger-name-input-b').fill('変えた名前');
   await page.getByTestId('ledger-name-input-b').press('Enter');

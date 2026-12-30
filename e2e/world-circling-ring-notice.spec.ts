@@ -1,19 +1,15 @@
 // B660: 本物の ZIP 読み込みから状態行まで。普通の輪と記録されたまま世界を一周する領土リングを、壊れた領土リングの件数とは
 // 分けて、地物の名前と年つきで知らせる。一周と記録された輪は正しく描けるので知らせない。読み込みは止めず、頂点は保存済みの座標のまま開く。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
 import { history } from '../src/domain/deletion/fixtures';
 import { createLeafFeature } from '../src/domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../src/domain/ids';
-import { serialize } from '../src/domain/persistence';
 import { createShape, createTerritoryRing, type PoleSide } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { INCONSISTENCY_LABEL_TEXT, REPAIR_STRINGS } from '../src/ui/file-ops/strings';
 import { committedVertices, jumpToYear, launchApp, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 /** 南極を囲んで世界を一周する輪（緯度が上下する 6 点）。 */
 const CIRCLING = [[-150, -70], [-90, -65], [-30, -72], [30, -68], [90, -75], [150, -66]] as const;
@@ -32,9 +28,7 @@ function fixture(name: string, recorded?: string) {
   };
   const south = land('A', '南極大陸', 1);
   const histories = [south.history, ...(recorded === undefined ? [] : [land('N', recorded, -1, 'north').history])];
-  const path = test.info().outputPath(`${name}.gimoza`);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({ manifest: serialize({ ...buildEmptyProject(), histories }), baseMapImage: new Uint8Array() }));
+  const path = writeProjectFile(`${name}.gimoza`, { histories });
   return { path, vertices: south.vertices };
 }
 

@@ -14,120 +14,22 @@
 // This spec is exploratory: it logs anomalies via console.log("BUGHUNT:...") so
 // the runner can scrape them; assertions are intentionally lenient.
 
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
-import {
-  launchApp,
-  leaveViewMode,
-  armAddAreaTool,
-  squareCorners,
-  placeVertices,
-  returnToViewModeRecording,
-  armToolUnselected,
-} from '../helpers';
+import { launchApp, leaveViewMode, returnToViewModeRecording, armToolUnselected } from '../helpers';
 import { createExploration } from './explore-probes';
 
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
-mkdirSync(shotDir, { recursive: true });
 
-const { anomalies, record, activeFeature } = createExploration();
-
-let shotN = 0;
-async function shot(page: Page, label: string): Promise<void> {
-  shotN += 1;
-  const n = String(shotN).padStart(2, '0');
-  const file = resolve(shotDir, `r1-${n}-${label}.png`);
-  try {
-    await page.screenshot({ path: file });
-  } catch (e) {
-    record('screenshot-fail', `${label}: ${String(e)}`);
-  }
-}
-
-// Wire the console / page error / rejection listeners onto a page (strict gate).
-function attachListeners(page: Page): void {
-  page.on('console', (msg) => {
-    const type = msg.type();
-    const text = msg.text();
-    if (type === 'error') {
-      // Ignore benign favicon/network 404 noise (none expected offline) — record all.
-      record('console.error', text);
-    } else if (type === 'warning') {
-      // React dev warnings (act, keys, deprecated lifecycles, etc.).
-      if (/Warning:|React|Each child|deprecated|act\(/i.test(text)) {
-        record('react.warning', text);
-      } else {
-        record('console.warning', text);
-      }
-    }
-  });
-  page.on('pageerror', (err) => record('pageerror', `${err.name}: ${err.message}`));
-  page.on('crash', () => record('page.crash', 'renderer crashed'));
-  // Unhandled promise rejections surface as pageerror in Electron renderer; also
-  // hook the raw window event for completeness.
-  void page.addInitScript(() => {
-    window.addEventListener('unhandledrejection', (ev) => {
-       
-      console.error(`UNHANDLED_REJECTION: ${String((ev as PromiseRejectionEvent).reason)}`);
-    });
-  });
-}
-
-// Read the live camera observation hooks and gate them for NaN/Infinity.
-async function checkCamera(page: Page, where: string): Promise<void> {
-  const layer = page.getByTestId('map-input-layer');
-  const attrs = ['data-pan-x', 'data-pan-y', 'data-zoom'];
-  for (const a of attrs) {
-    const raw = await layer.getAttribute(a);
-    if (raw === null) continue;
-    const v = Number(raw);
-    if (!Number.isFinite(v)) {
-      record('coord-nonfinite', `${where}: ${a}=${raw}`);
-    }
-  }
-}
-
-// Commit one square face given a centre + half-size in screen px. Returns the
-// committed feature id (or '' if it never resolved). Records anomalies on the way.
-async function commitFace(
-  page: Page,
-  cx: number,
-  cy: number,
-  half: number,
-  parentIndex?: number,
-): Promise<string> {
-  await armAddAreaTool(page);
-  await placeVertices(page, squareCorners(cx, cy, half));
-  const vc = page.getByTestId('add-vertex-count');
-  const vcText = (await vc.textContent())?.trim();
-  if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
-  const complete = page.getByTestId('add-complete');
-  await expect(complete).toBeEnabled();
-  await complete.click();
-  if (parentIndex !== undefined) {
-    const parentSel = page.getByTestId('add-parent');
-    if ((await parentSel.count()) > 0) {
-      try {
-        await parentSel.selectOption({ index: parentIndex });
-      } catch (e) {
-        record('parent-select-fail', String(e));
-      }
-    }
-  }
-  await page.getByTestId('add-save').click();
-  // The selection should re-resolve to a non-empty committed feature (教訓 5.11).
-  try {
-    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 8000 });
-  } catch {
-    record('add-no-selection', 'active-feature empty after add commit');
-  }
-  return activeFeature(page);
-}
+const {
+  anomalies,
+  record,
+  activeFeature,
+  shot,
+  attachListeners,
+  checkCamera,
+  commitFace,
+} = createExploration('r1');
 
 test.describe('BUGHUNT R1 — user-like exploration of the live composite', () => {
   test('explore: mode/tool, add/edit/split/merge, time, undo/redo, pan/zoom, save', async () => {

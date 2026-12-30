@@ -13,19 +13,13 @@
 // 動いていないことを確かめる。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Page } from '@playwright/test';
 
-import { enterEditMode, jumpToYear, launchAppWithProject, projectStats } from './helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { enterEditMode, jumpToYear, launchAppWithProject, projectStats, anchorRowCount } from './helpers';
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 
 /** 集約地物「デーレ共和国」の子。設計書 §A.3 / §C.6 が名指ししている地物。 */
 const CHILD_NAME = 'アアウェン州';
@@ -45,10 +39,6 @@ async function selectFeatureByName(page: Page, name: string): Promise<void> {
   await row.click();
   await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
   await page.getByTestId('sidebar-tab-properties').click();
-}
-
-async function anchorRowCount(page: Page): Promise<number> {
-  return page.locator('[data-testid^="anchor-row-"]').count();
 }
 
 test.describe('増分 2 — 実データのコピーで押す', () => {

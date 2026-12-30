@@ -6,9 +6,8 @@
 // 押すと候補一覧が出て、国を動かせなかった。正本は開かない（コピーを開く。§5.48）。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -33,13 +32,9 @@ import {
   selectedVertexIds,
   vertexHandlePositions,
   worldToClient,
+  dragPointer,
 } from './helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 
 /** アルラーク国の内側の点（`docs/実装済み.md` の B114 の実測）。 */
 const INSIDE_ALRUK = { lon: 96.6, lat: 57.37 };
@@ -51,10 +46,7 @@ async function drag(
   dx: number,
   dy: number,
 ): Promise<void> {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
-  await page.mouse.up();
+  await dragPointer(page, [from.x, from.y], [from.x + dx, from.y + dy], 6);
 }
 
 async function armMoveTool(page: Page): Promise<void> {

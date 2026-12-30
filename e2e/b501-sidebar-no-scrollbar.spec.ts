@@ -2,16 +2,12 @@
 // 仕切りを下げた後にウィンドウを縮めると上の区画が縮まなかったためである。ウィンドウの高さと仕切りの位置ごとに、
 // 区画の合計が枠に収まることを確認する。
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { launchApp, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 const SIZES = [
   { width: 800, height: 600 },
@@ -61,14 +57,12 @@ test('B501: 右サイドバー全体に送り棒が出ない（仕切りを動�
 });
 
 test('地物が多くても、一覧の行の数で右サイドバーの中身が伸びない（仕切りを動かさない・動かした後）', async () => {
-  const path = test.info().outputPath('many.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
   const histories = Array.from({ length: 200 }, (_, i) => {
     const id = `f${String(i)}`;
     const tile = leafTile(id, -170 + (i % 20) * 16, -60 + Math.floor(i / 20) * 12, 8, 8);
     return history(id, [{ year: 0, features: [tile.feature], vertices: tile.vertices }]);
   });
-  writeFileSync(path, buildTmap({ manifest: serialize({ ...buildEmptyProject(), histories }), baseMapImage: new Uint8Array() }));
+  const path = writeProjectFile('many.gimoza', { histories });
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');

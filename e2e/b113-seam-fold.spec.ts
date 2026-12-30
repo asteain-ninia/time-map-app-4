@@ -18,12 +18,8 @@ import {
   vertexHandlePositions,
   worldToClient,
   type ScreenPoint,
+  type WorldPos,
 } from './helpers';
-
-interface World {
-  readonly lon: number;
-  readonly lat: number;
-}
 
 /** 経度 west〜east、緯度 south〜north の四角形を描く。 */
 async function faceAt(
@@ -50,7 +46,7 @@ async function faceAt(
 
 async function selectWithTool(
   page: Page,
-  at: World,
+  at: WorldPos,
   id: string,
   tool: 'tool-edit.vertex' | 'tool-edit.move',
 ): Promise<void> {
@@ -65,7 +61,7 @@ async function selectWithTool(
 }
 
 /** 地図上の from から to へ、本物のマウスで引く。 */
-async function dragWorld(page: Page, from: World, to: World): Promise<void> {
+async function dragWorld(page: Page, from: WorldPos, to: WorldPos): Promise<void> {
   const a = await worldToClient(page, from);
   const b = await worldToClient(page, to);
   await page.mouse.move(a.x, a.y);
@@ -132,7 +128,7 @@ test.describe('B113 — 継ぎ目を越えた頂点と面の経度', () => {
       const grabbed = [...before.values()].sort((a, b) => b.lon + b.lat - (a.lon + a.lat))[0]!; // 北東の角
       const beforeOthers = [...before.values()].filter((p) => p !== grabbed);
       /** ほかの 3 頂点と一致しない座標＝引いた頂点のいまの座標。 */
-      const movedVertex = async (): Promise<World | undefined> =>
+      const movedVertex = async (): Promise<WorldPos | undefined> =>
         [...(await committedVertices(page, id)).values()].find(
           (p) => !beforeOthers.some((q) => q.lon === p.lon && q.lat === p.lat),
         );

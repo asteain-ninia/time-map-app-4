@@ -1,25 +1,24 @@
 // 増分 3 の探索的バグ狩り（実装計画 §0.3 / §3 末尾）。
 //
 // 掃く相手は **所有者の当面の残作業そのもの**である:
-// 「東西の地図端で分断された大陸をアプリ内で合体する」。ここは N-51 の地雷
-// （1 辺で経度 180 度以上を渡る形は保存形式が表現できない）の真上にある。
+// 「東西の地図端で分断された大陸をアプリ内で合体する」。1 辺で経度 180 度以上を渡る形は
+// 保存形式が表現できないので（N-51）、アプリが途中に点を足す。
 //
 // **異常を見つけたら記録して続け、最後に落とす**（増分 2 の作法）。観察（[観察]）は
 // そのまま残し、**[異常] が 1 行でもあれば赤くする**。保留する既知の事象は
 // KNOWN_ANOMALIES に理由つきで載せる（黙って無視しない）。
 //
 // 掃く経路（増分 3 で新しく触れるようになったもの）:
-//   ① 地図の東端と西端をまたぐ 1 辺を引こうとしたとき、止まるか・理由が出るか
-//   ② 途中に点を打てば同じ形が通るか（直し方が実際に効くか）
+//   ① 地図の東端と西端をまたぐ 1 辺を引いても、途中に点が足されて確定できるか
+//   ② 自分で途中に点を打った同じ形も通るか
 //   ③ 実データの密度で吸着が使えるか（全体表示と拡大で、どれだけ吸着に持って
 //      いかれるか／狙った頂点に付くか）
 //   ④ 共有頂点が保存して開き直しても残るか（＝ 片方を動かすともう片方も動くか）
 //   ⑤ FR-29 の断りが実データの名前で出るか
 
 import { copyFileSync, existsSync, mkdtempSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -27,12 +26,15 @@ import {
   armVertexTool,
   addInputLayerBox,
   armAddAreaTool,
-  enterEditMode,
   launchAppWithProject,
   placeVertices,
   projectStats,
   returnToViewMode,
+  type WorldPos,
+  vertexHandlePositions,
 } from '../helpers';
+import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { defaultDirectDomainName } from '../../src/domain/promotion/direct-domain';
 
 /**
  * **保留して構わない既知の [異常]**（前方一致で突き合わせる）。空なら「異常はゼロで
@@ -44,26 +46,6 @@ function unexpectedAnomalies(observations: readonly string[]): readonly string[]
   return observations
     .filter((o) => o.startsWith('[異常]'))
     .filter((o) => !KNOWN_ANOMALIES.some((known) => o.startsWith(known)));
-}
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
-
-interface HandlePos {
-  readonly lon: number;
-  readonly lat: number;
-}
-
-async function vertexHandlePositions(page: Page): Promise<HandlePos[]> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getVertexHandlePositions: () => HandlePos[] };
-    }).__E2E__;
-    return e2e === undefined ? [] : e2e.getVertexHandlePositions();
-  });
 }
 
 async function nextStep(page: Page): Promise<string> {
@@ -83,7 +65,7 @@ async function liveCamera(
 
 /** 世界座標 → 画面座標（描画と同じ式。`render/vtransform.ts` の `worldToScreen`）。 */
 function toScreen(
-  world: HandlePos,
+  world: WorldPos,
   cam: { zoom: number; centerLon: number; centerLat: number },
   box: { x: number; y: number; width: number; height: number },
 ): { x: number; y: number } {
@@ -119,7 +101,7 @@ test.describe('増分 3 の探索 — 東西の地図端で分断された大陸
       );
 
       // ---------------------------------------------------------------------
-      // ① 世界を一周する三角形。東端から西端へ閉じる辺が 180 度を超える（N-51 の地雷そのもの）
+      // ① 世界を一周する三角形。東端から西端へ閉じる辺が 180 度を超える（N-51）
       // ---------------------------------------------------------------------
       await armAddAreaTool(page);
       const b = await addInputLayerBox(page);
@@ -141,17 +123,14 @@ test.describe('増分 3 の探索 — 東西の地図端で分断された大陸
         const formCount = await page.getByTestId('add-property-form').count();
         const step = await nextStep(page);
         rec(`[観察] 確定を押したあと: 素性欄の新規の姿 ${formCount} 個 ／ 次の一手「${step}」`);
-        if (formCount > 0) {
-          rec('[異常] 1 辺で経度 180 度以上を渡る形が確定できてしまった（N-51 が効いていない）');
-        }
-        if (!step.includes('半周')) {
-          rec(`[異常] 半周以上の辺を断る理由が出ていない（次の一手は「${step}」）`);
+        if (formCount === 0) {
+          rec(`[異常] 半周以上の辺のある形を確定できない（次の一手は「${step}」）`);
         }
       } else {
         rec(`[観察] 端の頂点が置けなかった（FR-29 で断られた可能性）。次の一手「${await nextStep(page)}」`);
       }
 
-      // ② 途中に点を打てば通るか（直し方が実際に効くか）
+      // ② 自分で途中に点を打った形も通るか
       await page.getByTestId('add-cancel').click();
       await armAddAreaTool(page);
       const midWest = b.x + b.width * 0.28;
@@ -170,6 +149,7 @@ test.describe('増分 3 の探索 — 東西の地図端で分断された大陸
       rec(`[観察] 途中に点を打った版: 置けた頂点 ${placed2} 個`);
       const completeEnabled = await page.getByTestId('add-complete').isEnabled();
       rec(`[観察] 途中に点を打った版の確定ボタン: ${completeEnabled ? '押せる' : '押せない'}`);
+      if (!completeEnabled) rec('[異常] 途中に点を打った形を確定できない');
       await page.getByTestId('add-cancel').click();
 
       // ---------------------------------------------------------------------
@@ -287,15 +267,23 @@ test.describe('増分 3 の探索 — 東西の地図端で分断された大陸
                   .getByTestId('conflict-modal-root')
                   .waitFor({ state: 'detached', timeout: 10_000 })
                   .catch(() => undefined);
-              } else if (after.featureCount !== before.featureCount + 1) {
-                rec(
-                  `[異常] 吸着つきの面が増えていない（${before.featureCount} → ${after.featureCount}）`,
-                );
+              } else {
+                // バアカの中に描いた面はバアカの下位領域になり、残りの土地が直轄領になる。
+                const directDomains = await page
+                  .locator('[data-testid^="feature-list-item-"]')
+                  .filter({ hasText: defaultDirectDomainName(featureName) })
+                  .count();
+                if (after.featureCount !== before.featureCount + 1 + directDomains) {
+                  rec(
+                    `[異常] 吸着つきの面の増え方が合わない（${before.featureCount} → ${after.featureCount}、` +
+                      `うち直轄領 ${directDomains} 件）`,
+                  );
+                }
               }
               // 共有できていれば、新しい面のハンドルに **バアカ側と同じ座標**が現れる。
               if (!conflicted) {
                 await returnToViewMode(page);
-                await enterEditMode(page);
+                await armVertexTool(page);
                 await page.mouse.click(pick.s.x + 100, pick.s.y + 10);
                 await page.waitForTimeout(300);
                 const newHandles = await vertexHandlePositions(page);
@@ -306,7 +294,7 @@ test.describe('増分 3 の探索 — 東西の地図端で分断された大陸
                   `[観察] 新しい面のハンドル ${newHandles.length} 個のうち、` +
                     `バアカの頂点と同じ座標のもの: ${shared ? 'あり' : 'なし'}`,
                 );
-                if (!shared && newHandles.length > 0) {
+                if (!shared) {
                   rec('[異常] 吸着したのに、新しい面の頂点がバアカの頂点と同じ座標になっていない');
                 }
               }

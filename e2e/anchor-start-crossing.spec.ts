@@ -1,13 +1,10 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/serialize';
-import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from '../src/ui/property/messages';
 import { enterEditMode, jumpToYear, launchApp, loadProject, projectStats } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 test('FR-58: 開始年はほかの歴史の錨をまたげず、同じ年にも動かせない。間の年へは一手で動かせる', async () => {
   const b = leafTile('B', 0, 0, 10, 10);
@@ -15,9 +12,7 @@ test('FR-58: 開始年はほかの歴史の錨をまたげず、同じ年にも�
     history('B', [1000, 1500, 2500].map((year) => ({ year, features: [b.feature], vertices: b.vertices }))),
   ] };
   const [older, moving, newer] = project.histories[0]!.series.entries.map((e) => String(e.anchor.id));
-  const path = test.info().outputPath('anchor-start-crossing.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({ manifest: serialize(project), baseMapImage: new Uint8Array() }));
+  const path = writeProjectFile('anchor-start-crossing.gimoza', project);
 
   const { app, page } = await launchApp();
   page.setDefaultTimeout(5000);

@@ -24,31 +24,9 @@ import {
   returnToViewMode,
   squareCorners,
   worldBandIn,
+  vertexHandlePositions,
 } from './helpers';
-
-interface HandlePos {
-  readonly lon: number;
-  readonly lat: number;
-}
-
-/** 最後に描かれた frame の primitive 種別ごとの数（観測フック __E2E__）。 */
-async function handleCount(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getPrimitiveCounts: () => { handle: number } };
-    }).__E2E__;
-    return e2e === undefined ? -1 : e2e.getPrimitiveCounts().handle;
-  });
-}
-
-async function vertexHandlePositions(page: Page): Promise<HandlePos[]> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getVertexHandlePositions: () => HandlePos[] };
-    }).__E2E__;
-    return e2e === undefined ? [] : e2e.getVertexHandlePositions();
-  });
-}
+import { handleCount } from './map-observations';
 
 async function mapAreaRect(page: Page): Promise<{ x: number; y: number; w: number; h: number }> {
   const box = await page.getByTestId('map-area').boundingBox();

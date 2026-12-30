@@ -6,45 +6,37 @@
 // 読むと、聞かずに窓が閉じて、確認に答える前の入力が消える。年を替えて出した確認では右の欄が残る。
 // 2 つの出し方を並べて、同じ答えになることを見る。
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { UNSAVED_STRINGS } from '../src/ui/file-ops/strings';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
 
 import {
-  armAddAreaTool, enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, placeVertices,
-  projectStats, requestYear, squareCorners, worldToClient,
+  armAddAreaTool,
+  enterEditMode,
+  expectCoveredByDraftConfirm,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  placeVertices,
+  projectStats,
+  requestYear,
+  squareCorners,
+  worldToClient,
+  requestClose,
 } from './helpers';
 import { FRESH_LAUNCH } from './shared-launch';
+import { writeProjectFile } from './fixtures/project-file';
 
 function writeProject(name: string, ids: readonly string[]): string {
-  const path = test.info().outputPath(name);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({
-      ...buildEmptyProject(),
-      histories: ids.map((id, i) => {
-        const face = leafTile(id, -20 + i * 50, -20, 40, 40);
-        return history(id, [{ year: 1000, features: [face.feature], vertices: face.vertices }]);
-      }),
+  return writeProjectFile(name, {
+    histories: ids.map((id, i) => {
+      const face = leafTile(id, -20 + i * 50, -20, 40, 40);
+      return history(id, [{ year: 1000, features: [face.feature], vertices: face.vertices }]);
     }),
-    baseMapImage: new Uint8Array(),
-  }));
-  return path;
-}
-
-/** 窓を閉じる（× と同じ経路）。 */
-async function requestClose(app: ElectronApplication): Promise<void> {
-  await app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0]?.close();
   });
 }
 

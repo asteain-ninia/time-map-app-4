@@ -19,6 +19,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
 import { launchApp } from './helpers';
+import { waitForE2EHook } from './map-observations';
 
 /** The last-drawn-frame label-primitive count off the live __E2E__ render hook. */
 async function labelCount(page: Page): Promise<number> {
@@ -30,15 +31,6 @@ async function labelCount(page: Page): Promise<number> {
     ).__E2E__;
     return e2e === undefined ? -1 : e2e.getPrimitiveCounts().label;
   });
-}
-
-/** Wait for the renderer's __E2E__ observation hook to exist (map mounted). */
-async function waitForE2EHook(page: Page): Promise<void> {
-  await expect
-    .poll(async () =>
-      page.evaluate(() => typeof (window as unknown as { __E2E__?: unknown }).__E2E__),
-    )
-    .toBe('object');
 }
 
 test.describe('FR-13 — グリッド ON/OFF 切替 結線', () => {

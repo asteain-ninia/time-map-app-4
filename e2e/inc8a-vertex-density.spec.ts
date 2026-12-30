@@ -14,8 +14,7 @@
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -39,32 +38,16 @@ import {
   vertexHandlePositions,
   worldToClient,
   type WorldPos,
+  activeFeature,
 } from './helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { primitiveCounts } from './map-observations';
 
 // ---------------------------------------------------------------------------
 // 観測の小道具
 // ---------------------------------------------------------------------------
 
-async function primitiveCounts(page: Page): Promise<{ handle: number; line: number; dashedLine: number }> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getPrimitiveCounts: () => { handle: number; line: number; dashedLine: number } };
-    }).__E2E__;
-    return e2e === undefined ? { handle: 0, line: 0, dashedLine: 0 } : e2e.getPrimitiveCounts();
-  });
-}
-
 const key = (p: WorldPos): string => `${p.lon.toFixed(9)},${p.lat.toFixed(9)}`;
-
-async function activeFeatureId(page: Page): Promise<string> {
-  return ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
-}
 
 /**
  * **狙った頂点を掴めるか**を見る（V9 の本体）。照合は **頂点の id** で行う（手直し・GPT #3。
@@ -87,7 +70,7 @@ async function grabTargetedVertex(
   const at = await worldToClient(page, target);
   await page.mouse.click(at.x, at.y);
   const list = page.getByTestId('vertex-candidates');
-  const featureId = await activeFeatureId(page);
+  const featureId = await activeFeature(page);
   let expectedId: string;
   let usedList = false;
   if ((await list.count()) > 0) {
@@ -294,7 +277,7 @@ test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩
       const [x0, y0] = corners[0]!;
       const [x1] = corners[1]!;
       expect(x1 - x0).toBe(DEFAULT_FACE_HALF * 2);
-      const featureId = await activeFeatureId(page);
+      const featureId = await activeFeature(page);
       const before = await committedVertices(page, featureId);
       expect(before.size).toBe(4);
       // 上の辺の中点（動かさずに押して離す）。
@@ -338,7 +321,7 @@ test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩
  */
 async function pickFromTinySquare(page: Page, pickIndex = 0) {
   await openVertexCandidatesOnTinySquare(page);
-  const featureId = await activeFeatureId(page);
+  const featureId = await activeFeature(page);
   const row = page.getByTestId('vertex-candidates').locator('button[data-feature-id]').nth(pickIndex);
   const x = ((await row.getAttribute('data-testid')) ?? '').replace(/^vertex-candidate-/, '');
   await row.click();
@@ -423,7 +406,7 @@ test.describe('増分 8A の手直し — 一覧から選んだ頂点の優先�
     try {
       await openVertexCandidatesOnTinySquare(page);
       await page.keyboard.press('Escape');
-      const featureId = await activeFeatureId(page);
+      const featureId = await activeFeature(page);
       const before = await committedVertices(page, featureId);
       const screen = await Promise.all(
         [...before.entries()].map(async ([id, p]) => ({ id, s: await worldToClient(page, p) })),
@@ -469,7 +452,7 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
       await page.mouse.click(vx, vy); // 頂点を選ぶ
       await expect(page.getByTestId('app-active-vertex')).toHaveText(/\S/);
       const selected = ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
-      const featureId = await activeFeatureId(page);
+      const featureId = await activeFeature(page);
       const before = await committedVertices(page, featureId);
       const handlesBefore = (await vertexHandlePositions(page)).map(key).sort();
       const undoBefore = await page.getByTestId('app-can-undo').textContent();
@@ -536,7 +519,7 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
     const { app, page } = await launchApp();
     try {
       await openVertexCandidatesOnTinySquare(page);
-      const featureId = await activeFeatureId(page);
+      const featureId = await activeFeature(page);
       const before = await committedVertices(page, featureId);
       const result = page.getByTestId('statusbar-result');
       // 一覧の DOM が出てから登録（useDismissable）とグローバルなキーボード登録（useShortcuts）が
@@ -670,7 +653,7 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
             y: cy + dy,
             box: (await list.boundingBox())!,
             vertex: await vertexNow(),
-            feature: await activeFeatureId(page),
+            feature: await activeFeature(page),
             rows: await rowsNow(),
           });
         }
@@ -700,7 +683,7 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
       // A の一覧が出たまま B を押しても、素の状態から B を押したのと同じ。
       await expect(list).toHaveCount(1);
       expect(await vertexNow()).toBe(b.vertex);
-      expect(await activeFeatureId(page)).toBe(b.feature);
+      expect(await activeFeature(page)).toBe(b.feature);
       expect(await rowsNow()).toEqual(b.rows);
     });
   });

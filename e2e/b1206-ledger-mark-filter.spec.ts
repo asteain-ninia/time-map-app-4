@@ -1,17 +1,11 @@
 // B1206: 自動・手動の展開にかかわらず、絞り込み件数と一括チェックの相手は一致する。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { LEDGER_STRINGS } from '../src/ui/discovery/strings';
 import { enterEditMode, jumpToYear, launchApp, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 function fixture(): string {
-  const path = test.info().outputPath('b1206-list.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
   const children = ['a', 'b', 'c', 'x'].map((id, i) => {
     const t = leafTile(id, -60 + i * 30, 0, 14, 14, id === 'x' ? undefined : 'P');
     const name = ['青共和国', '赤共和国', '緑王国', '離れた島'][i]!;
@@ -22,8 +16,7 @@ function fixture(): string {
   const histories = [history('P', [{ year: 900, features: [
     { ...parent, attributes: { ...parent.attributes, name: '連合親' } },
   ], vertices: [] }]), ...children];
-  writeFileSync(path, buildTmap({ manifest: serialize({ ...buildEmptyProject(), histories }), baseMapImage: new Uint8Array() }));
-  return path;
+  return writeProjectFile('b1206-list.gimoza', { histories });
 }
 
 test('B1206: 一致しない文脈の行を対象にせず、手で付けた印は残す', async () => {

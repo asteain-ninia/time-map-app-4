@@ -1,24 +1,17 @@
 // B523–525: Tab/Enter のブラウザ既定動作、閲覧ロック、12件を越えたコマンドを実機で固定する。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { LEDGER_STRINGS } from '../src/ui/discovery/strings';
 import { JUMP_MAX_CANDIDATES } from '../src/ui/discovery/jump-palette';
 import { enterEditMode, jumpToYear, launchApp, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 function fixture(): string {
-  const path = test.info().outputPath('ledger.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
   const histories = ['a', 'b'].map((id, i) => {
     const t = leafTile(id, i * 15, 0, 10, 10);
     return history(id, [{ year: 1000, features: [t.feature], vertices: t.vertices }]);
   });
-  writeFileSync(path, buildTmap({ manifest: serialize({ ...buildEmptyProject(), histories }), baseMapImage: new Uint8Array() }));
-  return path;
+  return writeProjectFile('ledger.gimoza', { histories });
 }
 
 test('B523: 選択中にTabで通史へ進みEnterで一覧を切り替える', async () => {

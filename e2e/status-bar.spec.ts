@@ -8,25 +8,18 @@
 // 最後に正準ファイルのサイズと更新時刻が動いていないことを確かめる。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { COMMAND_LABEL_TEXT } from '../src/ui/shell/command-result-strings';
 import { STATUS_STRINGS } from '../src/ui/shell/strings';
 import { OVERWRITE_STRINGS, REPAIR_STRINGS } from '../src/ui/file-ops/strings';
-import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
 
-import { commitOneFace, enterEditMode, launchApp, launchAppWithProject } from './helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { commitOneFace, enterEditMode, launchApp, launchAppWithProject, renameProject } from './helpers';
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 
 test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.8 / §H.6）', () => {
   test('起動直後: 5 枠が全部あり、未保存の新規であることが読める', async () => {
@@ -294,14 +287,3 @@ test.describe('実データのコピーを開いてから上書き保存する�
   });
 });
 
-/** 設定でプロジェクト名を変える（＝未保存の変更を作る）。開いた直後は「読むだけ」なので先にロックを解除する。 */
-async function renameProject(page: Page, name: string): Promise<void> {
-  await enterEditMode(page);
-  await page.getByTestId('menu-tools').click();
-  await page.getByTestId('menu-items-tools').locator('[data-command="tools.settings"]').click();
-  await expect(page.getByTestId('settings-dialog')).toBeVisible();
-  await page.getByLabel(PROJECT_FIELD_STRINGS.projectName).fill(name);
-  await page.getByTestId('settings-save').click();
-  await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
-  await expect(page.getByTestId('app-identity-dirty')).toHaveCount(1);
-}

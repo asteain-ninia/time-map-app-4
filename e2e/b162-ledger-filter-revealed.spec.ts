@@ -19,9 +19,9 @@ import {
 } from '../src/ui/e2e/synthetic-project';
 
 import { enterEditMode, jumpToYear, launchApp, loadSyntheticNested } from './helpers';
+import { childId } from './ledger-steps';
 
 const CHILD_COUNT = 5;
-const childId = (i: number): string => `syn-nest-child-${String(i)}`;
 
 /**
  * 一覧に表示されている行の地物（`ledger-row-<id>` の id）を並べ替えて返す。最上位の並び順は歴史の錨の

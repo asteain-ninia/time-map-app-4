@@ -2,17 +2,13 @@
 // 区切りの無い長い名前が一覧からはみ出して横スクロールバーが表示されていた。幅の上限と、中身が枠に収まることを
 // 実寸で確認する。
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 
 import { launchApp, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 const NAMES = {
   短い名前: '国',
@@ -32,19 +28,12 @@ const MAX_WIDTH = 552;
 /** a と b の面を 1 枚ずつ持つファイル。`overlapping` なら重なり、開くと修復を聞かれる。 */
 function writeProject(name: string, overlapping: boolean): string {
   const tiles = [leafTile('a', 0, 0, 10, 10), leafTile('b', overlapping ? 5 : 20, 0, 10, 10)];
-  const path = test.info().outputPath('long-names.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({
-      ...buildEmptyProject(),
-      histories: tiles.map(({ feature, vertices }) => {
-        const named = { ...feature, attributes: { ...feature.attributes, name: `${name}${feature.id}` } };
-        return history(feature.id, [{ year: 0, features: [named], vertices }]);
-      }),
+  return writeProjectFile('long-names.gimoza', {
+    histories: tiles.map(({ feature, vertices }) => {
+      const named = { ...feature, attributes: { ...feature.attributes, name: `${name}${feature.id}` } };
+      return history(feature.id, [{ year: 0, features: [named], vertices }]);
     }),
-    baseMapImage: new Uint8Array(),
-  }));
-  return path;
+  });
 }
 
 async function expectFits(page: Page): Promise<void> {

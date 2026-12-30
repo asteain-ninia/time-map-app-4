@@ -23,18 +23,9 @@ import {
   jumpToYear,
   launchApp,
   projectStats,
-  type ScreenPoint,
+  rectCorners,
 } from './helpers';
-
-/** 中心 (cx, cy)・半幅 hw・半高 hh の長方形の 4 隅（左上から時計回り）。 */
-function rect(cx: number, cy: number, hw: number, hh: number): readonly ScreenPoint[] {
-  return [
-    [cx - hw, cy - hh],
-    [cx + hw, cy - hh],
-    [cx + hw, cy + hh],
-    [cx - hw, cy + hh],
-  ];
-}
+import { drawnShapes, drawnFeatureCount, type DrawnShapes } from './map-observations';
 
 /**
  * 1200 年に、横長の面 → 縦長の面 の順に描く。2 つ目の保存で重なりが見つかって止まる。
@@ -49,40 +40,19 @@ async function drawCross(
   const b = await addInputLayerBox(page);
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
-  await drawFace(page, rect(cx, cy, 150, 40), { name: names[0] });
+  await drawFace(page, rectCorners(cx, cy, 150, 40), { name: names[0] });
   // 2 つ目を描く前（＝重なる前）の形と企画の数（Ctrl+Z で戻る先）。
   const before = await drawnShapes(page);
   const statsBefore = await projectStats(page);
   await armAddAreaTool(page);
-  await drawFace(page, rect(cx, cy, 40, 140), { name: names[1], waitForSelection: false });
+  await drawFace(page, rectCorners(cx, cy, 40, 140), { name: names[1], waitForSelection: false });
   return { cx, cy, before, statsBefore };
-}
-
-/** id → 片 → 環 → [経度, 緯度]。 */
-type DrawnShapes = Record<string, number[][][][]>;
-
-/** いま地図に描いている面の形（観測口。描画と同じ解決を通る）。 */
-async function drawnShapes(page: Page): Promise<DrawnShapes> {
-  return page.evaluate(
-    () =>
-      (window as unknown as { __E2E__: { getDrawnFeatureShapes: () => DrawnShapes } }).__E2E__
-        .getDrawnFeatureShapes(),
-  );
 }
 
 /** 形の全頂点の緯度の範囲。 */
 function latRange(pieces: number[][][][]): { min: number; max: number } {
   const lats = pieces.flatMap((rings) => rings.flatMap((ring) => ring.map((c) => c[1]!)));
   return { min: Math.min(...lats), max: Math.max(...lats) };
-}
-
-/** いま地図に描かれている地物の数（観測口。描画と同じ解決を通る）。 */
-async function drawnFeatureCount(page: Page): Promise<number> {
-  return page.evaluate(
-    () =>
-      (window as unknown as { __E2E__: { getDrawnFeatureCount: () => number } }).__E2E__
-        .getDrawnFeatureCount(),
-  );
 }
 
 test.describe('増分 8E — 重なりを解消する（V13 の 7 手）', () => {
