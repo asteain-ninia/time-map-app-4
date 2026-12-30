@@ -22,7 +22,7 @@ export type LandCrop =
   | { readonly kind: 'cropped'; readonly area: WorldArea }
   | { readonly kind: 'empty' | 'failed' };
 
-/** 描いた面を、上位領域の土地と重なる所だけに切り取る。上位領域の土地が全部入っても断らない。 */
+/** 描いた面を、上位領域の土地と重なる所だけに切り取る。上位領域の土地が全部含まれても拒否しない。 */
 export function cropToParent(draft: ShapeDraft, parent: WorldArea | undefined): LandCrop | undefined {
   if (parent === undefined) return { kind: 'failed' };
   const joined = joinedFaceShape(draft);

@@ -147,8 +147,8 @@ export const shapeSchema = z
     rings: z.array(ringSchema),
   })
   .strict()
-  // 輪の id の重複を断る。穴の親を輪の id で指すので、重複すると、どの輪を指すかが決まらない。
-  // 後の処理では先の輪が黙って消えるので、ここで止める。
+  // 輪の id の重複を拒否する。穴の親を輪の id で指すので、重複すると、どの輪を指すかが決まらない。
+  // 後の処理では先の輪が通知なく消えるので、ここで止める。
   .superRefine((shape, ctx) => {
     addDuplicateIdIssues(
       shape.rings,

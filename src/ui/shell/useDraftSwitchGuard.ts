@@ -188,8 +188,8 @@ export function useDraftSwitchGuard<S>(
       setPending(null);
     }
     if (prev && !armed && (pendingRef.current !== null || draftRef.current.has)) {
-      // ツールを元へ戻してから聞く。確認が出ている間に別の切り替えが来たら、切り替え先だけを
-      // 差し替える。通すと、答える前に下書きが消える。
+      // ツールを元へ戻してから確認する。確認が出ている間に別の切り替えが来たら、切り替え先だけを
+      // 差し替える。確認を待たずに進めると、答える前に下書きが消える。
       const st = store.getState();
       const locked = st.mode === EDIT_MODE.View;
       intentRef.current = { lock: locked, tool: st.activeTool };

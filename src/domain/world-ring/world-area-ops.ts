@@ -471,8 +471,8 @@ function boundaryEdges(area: GeoMultiPolygon, along: PointsAlong, near: boolean)
 }
 
 /**
- * 辺の途中にちょうどある、相手の頂点を入れる。入れないと、斜めの辺に相手の角が接する所を、
- * 集合演算が誤差で「接していない」とする。`restoreDroppedPoints` は 1 周分しか戻さないので、
+ * 辺の途中にちょうどある相手の頂点を入れる。入れないと、斜めの辺に相手の角が接する箇所を、
+ * 集合演算が誤差によって接していないと判定する。`restoreDroppedPoints` は 1 周分しか戻さないので、
  * ここでは使えない。
  */
 function withPointsOnEdges(area: GeoMultiPolygon, along: PointsAlong): GeoMultiPolygon {

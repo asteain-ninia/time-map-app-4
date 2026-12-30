@@ -123,8 +123,8 @@ export function isClosedTool(kind: AddToolKind): boolean {
 }
 
 /**
- * 置いた頂点から、確定できる形を作る。世界を一周する輪郭は、平らな輪として測ると自己交差や
- * 面積なしと読まれるので、先に `circling-draft.ts` で確かめる。
+ * 置いた頂点から、確定できる形を作る。世界を一周する輪郭は、平面上の輪として測ると自己交差や
+ * 面積なしと判定されるため、先に `circling-draft.ts` で確かめる。
  */
 export function confirmShape(session: AddSession): ConfirmResult {
   const circling = readCircling(session);

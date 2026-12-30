@@ -303,9 +303,9 @@ function writeEditProposal(
   }
   const { index, history } = found;
 
-  // 画面の削除の計画と同じ判定を、確定するときの記録にも当てる。計画を通らない命令や、
-  // その後に記録が変わった場合でも、より新しい年の境を壊さない。面ごと消える削除は境が残らないので
-  // 見ない。
+  // 画面の削除の計画と同じ判定を、確定するときの記録にも適用する。計画を通らない命令や、その後に
+  // 記録が変わった場合でも、より新しい年の境を壊さない。面ごと消える削除は境が残らないので
+  // 対象外とする。
   if (snapshot.vertexDelete !== undefined && snapshot.deletedFeatureId === undefined) {
     const junction = findJunctionVertexDelete(root.histories, featureId, snapshot.vertexDelete.vertexIds, anchorTime, calendar);
     if (junction !== undefined) throw new JunctionVertexDeleteError(junction.vertexId, junction.at);
@@ -484,9 +484,9 @@ function writeEditProposal(
     histories = dropSharedCollinearVertices(root.histories, histories, collinear, anchorTime, calendar, (snap, owner) =>
       anchorFor(snap.features, snap.vertices, owner, anchorTime),
     );
-    // 消した頂点を、この地物のより新しい錨からも外す（`vertex-delete-carry.ts`）。隣から外した後の
-    // 記録に当てる。先に当てると、隣に残る頂点が、外した辺の途中に乗ると読まれる。形が無くなる
-    // 削除は、見ている年の錨だけを書き換える。
+    // 消した頂点を、この地物のより新しい歴史の錨からも外す（`vertex-delete-carry.ts`）。隣の
+    // 地物から外した後の記録に適用する。先に適用すると、隣の地物に残る頂点が、外した辺の
+    // 途中にあると判定されてしまう。形が無くなる削除では、表示中の年の歴史の錨だけを書き換える。
     if (snapshot.deletedFeatureId === undefined && featureBefore !== null && beforeStore !== null) {
       const { parentId } = featureBefore;
       histories = carryVertexDeleteIntoLaterAnchors(

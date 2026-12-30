@@ -37,7 +37,7 @@ export function pruneSelectionRenames(root: DomainProject): DomainProject {
     }
     for(const id of entry.anchor.snapshot.vertices.byId.keys()) if(possible.has(id))presentIds.add(id);
   }
-  // 共有解除で生まれた番号に別の来歴が無いことを確かめる。持ち主が複数のものと、日付をまたぐ記録は
+  // 共有解除で生まれた番号に別の来歴がないことを確かめる。持ち主が複数のものと、日付をまたぐ記録は
   // 残す。
   const live=unique.filter(m=>presentOwners.has(m.ownerFeatureId));
   const renameUse=new Map<VertexId,number>();

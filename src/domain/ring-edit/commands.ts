@@ -393,10 +393,9 @@ export const outerCoastlines = (shape: Shape): readonly Ring[] =>
     r.kind === RING_KIND.Territory && r.parentRingId === undefined && r.circlingSide !== undefined && !isWholeWorldOutline(r));
 
 /**
- * 世界を一周する海岸線の外側の海を消す（技術方針 §6.27）。海に面した海岸線をすべて取り除き、
- * 外周を世界全体にする。海の中の飛び地は国の土地に含まれ、飛び地と領土の穴は、新しい外周の
- * 穴として残る。一周する穴が残れば、その線が外周になる。一周する海岸線が無い面では、
- * 消す海が無いので断る。
+ * 世界を一周する海岸線の外側の海を消す（技術方針 §6.27）。海に面した海岸線をすべて取り除き、外周を
+ * 世界全体にする。海の中の飛び地は国の土地に含まれ、飛び地と領土の穴は、新しい外周の穴として残る。
+ * 一周する穴が残れば、その線が外周になる。一周する海岸線がない面では、消す海がないため拒否する。
  */
 export function deleteOuterSea(feature: LeafFeature, store: VertexStore, nextRingId: () => RingId): RingDeleteOutcome {
   const { shape } = feature;

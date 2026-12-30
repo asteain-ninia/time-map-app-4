@@ -685,7 +685,7 @@ export function endedWithParentIntervals(index: ExistenceIndex, id: FeatureId): 
 
 /**
  * 地物 `ids` が、上位領域と一緒に終わる年と戻る年。並べ替えない。自分の記録の境目ではない年に、
- * 現れたり居なくなったりする。
+ * 現れたり消えたりする。
  */
 export function endedWithParentTimes(
   histories: readonly FeatureHistory[], ids: Iterable<FeatureId>, calendar: Calendar,

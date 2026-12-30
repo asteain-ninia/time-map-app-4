@@ -402,8 +402,8 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     [state, inheritChosenByUser],
   );
 
-  // 引き継ぐ面を決める。飛び地の切り口が隣の地物を壊すかは、行き先が決まるここで調べる。
-  // 断られたら、選び直せるよう画面に残る。
+  // 引き継ぎ先の面を確定する。飛び地の切り口が隣の地物を壊さないかは、引き継ぎ先が決まるこの時点で
+  // 検証する。拒否された場合は、選び直せるよう画面を維持する。
   const confirmInheritor = useCallback(() => {
     if (state.phase !== KNIFE_PHASE.ChoosingInheritor) return;
     const { result, selectedIndex, targetId } = state;

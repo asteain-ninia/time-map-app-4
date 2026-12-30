@@ -641,8 +641,8 @@ function carveAndMaterialize(
   at: TimePoint,
   calendar: Calendar,
 ): DomainProject {
-  // 手順 2。全部覆われた年の直轄領の記録は、ここで無くなる。手順 3 がその改名を見失わず、
-  // 番号も使い回さないように、削る前の系列と番号を取っておく。
+  // 手順 2。全部覆われた年の直轄領の記録は、ここで無くなる。手順 3 でその改名を追跡でき、番号も使い
+  // 回さないように、削る前の系列と番号を保持しておく。
   const historiesBefore = root.histories;
   const idsBefore = collectRawIds(root);
   const carved = carveDirectDomains(root, parentId, childId, calendar);

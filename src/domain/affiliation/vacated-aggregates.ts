@@ -87,8 +87,8 @@ export function keepReleasedDirectDomains(
 }
 
 /**
- * 直轄領 `featureId` が指す上位領域の記録が 1 枚の面の年と、ほかの下位領域に指されたまま
- * 上位領域が終わった後の年。作り替えると、後の年は上位領域が終わった後と読まれる。
+ * 直轄領 `featureId` が指す上位領域の記録が 1 枚の面である年と、ほかの下位領域に参照されたまま
+ * 上位領域が終わった後の年。作り替えると、後者の年は上位領域が終わった後として扱われる。
  */
 function returningParentYears(index: ExistenceIndex, featureId: FeatureId): readonly TimeInterval[] {
   const { calendar } = index;

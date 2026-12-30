@@ -366,9 +366,9 @@ export function buildAffiliationProposalForTargets(
   // 下位領域を全て失った集約地物は、ここでは消さない。どの年にも存在しなくなったものは、
   // 確定の最後に消す（`dropVacatedAggregates`）。
 
-  // 形を持つ末端地物が下位領域を得たら、元の形から下位領域を引いた残りを直轄領にして、
-  // 下位領域に足す。作らないと、残りの土地が黙って消える。{@link validateHierarchy} は元の形と
-  // 比べないので、気付けない。
+  // 形を持つ末端地物が下位領域を得たら、元の形から下位領域を引いた残りを直轄領にして、下位領域に
+  // 足す。作らないと、残りの土地が気づかれないまま消える。{@link validateHierarchy} は元の形と
+  // 比べないので、これを検出できない。
   const dd = generateDirectDomains(reparented, realized.idState, options);
   if (dd.status === 'rejected') return dd.rejection;
 

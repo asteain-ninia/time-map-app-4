@@ -154,8 +154,8 @@ const outlineOf = (ring: Ring, store: VertexStore): RingOutline => ({
 });
 
 /**
- * 2 つの輪の、頂点の番号・座標・内側の極が全部同じか。座標が分からない頂点があれば、
- * 違うとみなす。
+ * 2 つの輪で、頂点の番号・座標・内側の極がすべて一致するかを判定する。座標が不明な頂点があれば、
+ * 異なるとみなす。
  */
 const sameOutline = (a: RingOutline, b: RingOutline): boolean =>
   a.circlingSide === b.circlingSide &&
@@ -190,9 +190,9 @@ const removedFrom = (ring: Ring, vertexIds: readonly VertexId[], was: ShapeAt, a
 });
 
 /**
- * 輪 `rings` のうち、T の輪 `from` と番号が違っても、同じ土地を囲むとみなす輪（ファイルの頭の
- * 決まり）。分かれた片どうしが頂点で触れていると、2 つ以上になる。T で外した頂点を引いていない
- * 輪は、削除の後には無い番号の輪だけを見る。
+ * 輪 `rings` のうち、T の輪 `from` と番号が違っても、同じ土地を囲むとみなす輪（ファイル先頭の
+ * ルールを参照）。分かれた片どうしが頂点で接していると、2 つ以上になる。T で外した頂点を
+ * 参照していない輪は、削除後に存在しない番号の輪だけを対象にする。
  */
 const ringsOnSameLand = (rings: readonly Ring[], from: RemovedFromRing, store: VertexStore): readonly RingId[] =>
   rings
@@ -211,8 +211,8 @@ interface RingOrigin {
   /** ほかの面情報が、どれかの年に引く頂点か。 */
   readonly citedByOthers: (id: VertexId) => boolean;
   /**
-   * 1 つ古い年に頂点 `id` を引いていた、T の輪 `from` か `pieces` のどれかから、ほかの面に渡した
-   * 所を除いた残りの片か（{@link leftByCession}）。
+   * 1 つ古い年に頂点 `id` を参照していた、T の輪 `from` または `pieces` のいずれかから、ほかの面に
+   * 渡した部分を除いた残りの片かを判定する（{@link leftByCession}）。
    */
   readonly leftByCession: (ringId: RingId, id: VertexId, from: RemovedFromRing, pieces: ReadonlySet<RingId>) => boolean;
 }

@@ -58,7 +58,7 @@ export function childRefsInAnchor(features: readonly Feature[], targetId: Featur
 
 /**
  * どこかの年に、`targetId` の上位領域か下位領域があるか。上位領域は、その年に集約地物の
- * 記録があるときだけ数える。記録が無い年の所属は、最上位と読まれる。
+ * 記録があるときだけ数える。記録が無い年の所属は、最上位とみなされる。
  */
 export function isReferencedInAnyYear(
   histories: readonly FeatureHistory[],

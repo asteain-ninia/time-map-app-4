@@ -68,8 +68,8 @@ function alreadyThere(feature: Feature, decision: ParentDecision | null, forest:
     case PARENT_DECISION.Existing:
       return effectiveParentId(feature, forest.byId) === decision.parentId;
     case PARENT_DECISION.None:
-      // 存在しない上位領域を指したまま最上位と読まれる地物は、ここでは除かない。確定で参照を外し、
-      // 印を付ける。
+      // 存在しない上位領域を参照したまま最上位とみなされる地物は、ここでは除かない。確定時に参照を
+      // 外し、印を付ける。
       return feature.parentId === undefined && isTopLevelByUser(feature);
     case PARENT_DECISION.Create:
       return false;

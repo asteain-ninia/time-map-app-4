@@ -1,6 +1,6 @@
-// 記録した形の、面積・内外・輪の傷を調べる。世界を一周する輪は平らな多角形にできないので、
-// `hierarchy/resolve-shape.ts` の `resolveLeafShape` は断る。ここの関数は、種類と極の側ごと読む
-// （技術方針 §6.27）。
+// 記録した形の、面積・内外・輪の不備を調べる。世界を一周する輪は平らな多角形にできないので、
+// `hierarchy/resolve-shape.ts` の `resolveLeafShape` は受け付けない。ここの関数は、種類と極の側ごと
+// 読む（技術方針 §6.27）。
 
 import type { WorldCoordinate } from '../coordinate';
 import { ringAreaKm2 } from '../geo/geodesy';

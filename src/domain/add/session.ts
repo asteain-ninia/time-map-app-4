@@ -115,8 +115,8 @@ export function placedVertex(
   touchingTerminalIds?: readonly FeatureId[] | null,
   sharedVertexCoordinate?: WorldCoordinate | null,
 ): PlacedVertex {
-  // 省略できる項目は、1 つずつ別々に付ける。まとめて分岐すると、片方だけ渡されたときに、
-  // もう片方が黙って落ちる。
+  // 省略できる項目は、1 つずつ別々に付ける。まとめて分岐すると、片方だけ渡されたときに、もう片方が
+  // 気づかれないまま欠落する。
   let out: PlacedVertex = { coordinate };
   if (sharedCandidateId != null) out = { ...out, sharedCandidateId };
   if (sharedVertexId != null) out = { ...out, sharedVertexId };

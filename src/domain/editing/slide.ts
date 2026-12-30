@@ -72,9 +72,9 @@ export interface ParentContainment {
   /** 同じ頂点を引くほかの穴・飛び地の親輪。同じ移動が全ての親領域に収まる必要がある。 */
   readonly additional?: readonly ParentContainment[];
   /**
-   * つかんだ頂点が `p` にあるときの、親の形。親の輪にも動く頂点があるときだけ渡す。
-   * {@link polygon} は動く先での形なので、壁の手前で止めた頂点をそれと比べると、親の外と読まれて
-   * 始点まで戻る。
+   * つかんだ頂点が `p` にあるときの親の形。親の輪にも動く頂点があるときだけ渡す。{@link polygon} は
+   * 移動先での形なので、壁の手前で止めた頂点をそれと比べると、親の外側と判定されて始点まで
+   * 戻ってしまう。
    */
   readonly regionWithVertexAt?: (p: WorldCoordinate) => GeoPolygon;
 }
@@ -150,8 +150,9 @@ function fromHalfCells(p: WorldCoordinate): WorldCoordinate {
 const polygonCells = new WeakMap<GeoPolygon, GeoPolygon>();
 
 /**
- * `p` が面の内側・境・外側のどれかを、目盛りの整数で決める。度の値で決めると、斜めの辺にちょうど
- * 載る頂点の多くが、内側か外側と読まれる。確定の検査も、目盛りの整数で比べる。
+ * `p` が面の内側・境界・外側のいずれかを、目盛りの整数値で判定する。度の値で判定すると、斜めの
+ * 辺にちょうど載る頂点の多くが、内側か外側と誤判定される。確定時の検査でも、目盛りの整数値で
+ * 比較する。
  */
 function locate(p: WorldCoordinate, polygon: GeoPolygon): PointLocation {
   let cells = polygonCells.get(polygon);
@@ -168,7 +169,7 @@ function sideOf(a: WorldCoordinate, b: WorldCoordinate, p: WorldCoordinate): num
 }
 
 /**
- * 目盛りの整数で交わると分かっている 2 本の交点。度の値では交わらないと読まれるとき（頂点のすぐ
+ * 目盛りの整数値で交わると分かっている 2 本の交点。度の値では交わらないと判定されるとき（頂点のすぐ
  * 脇など）は、比で求める。
  */
 function crossingPoint(p1: WorldCoordinate, p2: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): WorldCoordinate {
@@ -193,8 +194,8 @@ function crossingParameter(
   a: WorldCoordinate,
   b: WorldCoordinate,
 ): number | undefined {
-  // 目盛りの整数で決める。度の値で決めると、辺にちょうど載っている始点が、端数で向こう側と読まれ、
-  // そこから動けなくなる。
+  // 目盛りの整数値で判定する。度の値で判定すると、辺にちょうど載っている始点が、端数によって
+  // 反対側と判定され、そこから動けなくなる。
   const [s, e, p, q] = [halfCells(start), halfCells(target), halfCells(a), halfCells(b)];
   const { relation, point: touch } = segmentRelation(s, e, p, q);
   const isInteriorEndpoint = relation === SEGMENT_RELATION.Endpoint;
@@ -347,8 +348,8 @@ function slideGoal(
 }
 
 /**
- * 丸めで辺のわずかに向こう側と読まれる点 `p` を、一番近い居てよい目盛りの点へ戻す。
- * どちらから来たか分かるのは、丸めの幅の中にある辺が 1 本だけのときなので、角や細い面では
+ * 丸め誤差で辺のわずかに反対側と判定される点 `p` を、最も近い配置できる目盛りの点へ戻す。どちら
+ * 側から来たか判別できるのは、丸めの幅の中にある辺が 1 本だけのときなので、角や細い面では
  * undefined。
  */
 function returnAcross(
@@ -516,9 +517,9 @@ export interface SlideInput {
   /** 1 つ前のコマの位置。 */
   readonly start: WorldCoordinate;
   /**
-   * ドラッグの前に頂点があった位置（`start` と同じ周の経度）。あれば、これを始点にする。
-   * `start` は押した点で、頂点から数 px ずれる。押した点から測ると、隣の境に載った頂点では、
-   * 始点が隣の中と読まれて動けなくなる。
+   * ドラッグ前に頂点があった位置（`start` と同じ周の経度）。指定があれば、これを始点にする。`start`
+   * は押した点で、頂点から数 px ずれる。押した点から測ると、隣の境に載った頂点では、始点が隣の
+   * 内側と判定されて動けなくなる。
    */
   readonly origin?: WorldCoordinate;
   /** カーソルの位置。まだ制限していない、動く先。 */
@@ -607,8 +608,8 @@ function constrainWithinParent(
       break;
     }
     if (contact === undefined) {
-      // 交差が無いのに外と読まれるとき（境の線に触れるだけなど）。一番近い辺へ滑らせると、
-      // 親を横切って別の面へ飛ぶことがある。安全な所まで進むか、留まる。
+      // 交差が無いのに外側と判定されるとき（境の線に触れるだけなど）。一番近い辺へ滑らせると、親を
+      // 横切って別の面へ飛ぶことがある。安全な所まで進むか、留まる。
       const safePrefix = largestSafePrefix(pos, target, isSafe);
       if (safePrefix !== undefined && len(sub(safePrefix, pos)) > EPS) {
         collided = true;
@@ -728,8 +729,8 @@ function leavesFromRoundedStart(
 }
 
 /**
- * 記録にある頂点の位置を、ドラッグの始点にする。丸めで隣のわずかに中か、親のわずかに外と
- * 読まれるなら、来た側の点へ戻す。戻せなければ undefined。
+ * 記録にある頂点の位置を、ドラッグの始点にする。丸めで隣のわずかに内側か、親のわずかに外側と
+ * 判定されるなら、来た側の点へ戻す。戻せなければ undefined。
  */
 function recordedStart(
   origin: WorldCoordinate,
@@ -751,7 +752,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
   const { edges, candidates } = input;
   const boundaries: SlideBoundary[] = [];
   // 始点と動く先を、先に目盛りへそろえる。-5e-324 のような極端に小さい値が残ると、交差が無いのに
-  // 外と読まれ、離れた所へ飛ぶことがある。
+  // 外側と判定され、離れた所へ飛ぶことがある。
   const pressed = quantizeCoordinate(input.start);
   const startLegal = (p: WorldCoordinate): boolean => isInsideAnyCandidate(p, candidates) === undefined &&
     (input.containment === undefined || !isOutsideContainment(p, input.containment));
@@ -818,7 +819,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
     }
 
     // 当たった所まで進み、残りを滑らせる。当たった点は辺の線へ投影してある（`legEnd`）。
-    // 投影しないと、斜めの辺では計算の端数で中と読まれる。
+    // 投影しないと、斜めの辺では計算の端数で内側と判定される。
     const contactPoint = legEnd;
     const remaining = sub(target, contactPoint);
     const tangent = tangentialComponent(remaining, contact.edge.a, contact.edge.b);
@@ -971,7 +972,7 @@ const ZERO_OFFSET = { lon: 0, lat: 0 } as const;
 /**
  * 短いほうへ畳んだ移動量 `delta` を、引いた経度の量 `pulledLon` の周へ戻す。壁・面・親と
  * 比べるときは、いつもこれで測る。畳んだままだと、東へ 250 度引いた先が、西へ 110 度の位置と
- * 読まれる。
+ * 判定される。
  */
 const onPulledTurn = (delta: { readonly dLon: number; readonly dLat: number }, pulledLon: number): { lon: number; lat: number } =>
   ({ lon: delta.dLon + Math.round((pulledLon - delta.dLon) / LONGITUDE_PERIOD) * LONGITUDE_PERIOD, lat: delta.dLat });
@@ -1237,7 +1238,7 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
     s: number,
   ): { position: WorldCoordinate; delta: { dLon: number; dLat: number } } => {
     // 量でなく、つかんだ頂点の位置を目盛りへそろえる。移動量は、記録の周で求める。360 度を足した
-    // 位置との差で求めると、端数が混じって、壁にちょうど接する頂点が中と読まれる。
+    // 位置との差で求めると、端数が混じって、壁にちょうど接する頂点が内側と判定される。
     const position = quantizeCoordinate(
       createCoordinate(
         primaryFrom.lon + quantizeScalar(d.lon * s),

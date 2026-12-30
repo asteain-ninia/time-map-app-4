@@ -155,9 +155,9 @@ function draftFillPrimitives(session: AddSession, { withCursor }: DraftOutline, 
 }
 
 /**
- * 1 辺で経度 180 度以上を渡る辺を、赤く描き直す（技術方針 §6.8）。判定は、確定のときと同じ
- * {@link longEdgeStartIndexes}。見るのは、置いた頂点と、面なら閉じる辺。カーソルへの辺は
- * {@link previewPrimitives} が見る。
+ * 経度 180 度以上をまたぐ辺を赤く描き直す（技術方針 §6.8）。判定には確定時と同じ
+ * {@link longEdgeStartIndexes} を使う。対象は置いた頂点と、面の場合は閉じる辺。カーソルへの辺は
+ * {@link previewPrimitives} が判定する。
  */
 function longEdgePrimitives(
   session: AddSession,

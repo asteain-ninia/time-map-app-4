@@ -14,8 +14,9 @@ export interface WorldCoordinate {
 }
 
 /**
- * 座標の目盛り（1 度あたりの数）。`geometry/quantize.ts` の `QUANTIZE_SCALE` と同じ値で、
- * 違えば向こうが読み込みのときに例外を投げる。読み込むと循環するため、ここにも書く。
+ * 座標の目盛り（1 度あたりの数）。`geometry/quantize.ts` の `QUANTIZE_SCALE` と同じ値で、値が
+ * 異なると `geometry/quantize.ts` の読み込み時に例外を投げる。読み込むと循環参照になるため、
+ * ここにも書く。
  */
 const COORDINATE_QUANTIZE_SCALE = 1e7;
 

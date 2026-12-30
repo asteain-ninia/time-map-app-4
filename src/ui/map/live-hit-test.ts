@@ -991,7 +991,8 @@ export function verticesNearPoint(
   const drawnOwners = vertexOwnersUnderFilter(resolution, input.filter ?? DEFAULT_FILTER_STATE);
   const hitIndex = getHitIndex(resolution);
   const cands = vertexCandidates(hitIndex, worldPoint, wrap);
-  // 頂点の番号ごとに一行だけ。共有角でも、当たり判定で後から調べる選択中の地物を持ち主にする。
+  // 頂点の番号ごとに 1 件だけ入れる。共有する角でも、当たり判定で後から調べる選択中の地物を持ち
+  // 主にする。
   const out = new Map<VertexId, NearVertexCandidate>();
   const ownerKindIds = input.vertexOwnerKind === undefined ? null : featureIdsOfKind(resolution, input.vertexOwnerKind);
   const push = (vertexId: VertexId, featureId = drawnOwners.get(vertexId)): void => {

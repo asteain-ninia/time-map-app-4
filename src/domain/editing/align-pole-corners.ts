@@ -51,8 +51,8 @@ const leafIn = (snapshot: AnchorSnapshot | undefined, id: FeatureId): LeafFeatur
 };
 
 /**
- * 編集の前の同じ地物のどれかの錨に、並びも座標も同じ輪があるか。存続期間を伸ばす編集は同じ
- * 形をほかの年へ写すので、年は比べない。
+ * 編集前の同じ地物のいずれかの歴史の錨に、並びも座標も同じ輪があるか。存続期間を伸ばす編集は同じ
+ * 形をほかの年へ写すので、年は比較しない。
  */
 function untouched({ changed, feature, ring }: Pick<PoleRing, 'changed' | 'feature' | 'ring'>): boolean {
   const { vertices } = changed.entry.anchor.snapshot;

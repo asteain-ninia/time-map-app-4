@@ -1,5 +1,5 @@
 // ベクターの背景地図を、世界座標の範囲を指定してキャンバスに描く。結果は、画像の背景地図と
-// 同じように描画器へ渡せる。`Path2D` はブラウザにしか無いので、呼び出し側が作って渡す。
+// 同じように描画器へ渡せる。`Path2D` はブラウザにしかないので、呼び出し側が作って渡す。
 
 import type { EquirectangularMeta } from '../domain/basemap/preset';
 import type { VectorBaseMap } from '../domain/basemap/vector';
@@ -108,7 +108,7 @@ export function bakeVectorBaseMap(
   target.fillRect(0, 0, widthPx, heightPx);
 
   const t = vectorBakeTransform(prepared.map, rect, widthPx, heightPx);
-  // 元のデータは 1 周分しか無いので、`rect` が日付変更線をまたぐときは、周ごとにずらして塗る。
+  // 元のデータは 1 周分しかないので、`rect` が日付変更線をまたぐときは、周ごとにずらして塗る。
   // 描画器の写しは画像ごとずらすだけで、画像の中の空白は埋まらない。
   const turnPx = t.scaleX * prepared.map.viewBox.width;
   for (const turn of vectorBakeTurns(rect)) {

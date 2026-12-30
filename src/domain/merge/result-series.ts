@@ -393,10 +393,10 @@ function candidateTimes(
 }
 
 /**
- * より新しい時点 `t` で、主体の頂点の番号をそのまま使ってよいか。結果地物の形は主体の記録が
- * 変わる時点ごとに作るので、同じ番号が別の座標で現れても食い違わない。使えないのは、同じ点に別の
- * 番号の頂点が重なり、どれかがより新しい歴史の錨にも出てくるとき。1 つにまとめると、
- * 別々に動く片方だけが残る。
+ * より新しい時点 `t` で、主体の頂点の番号をそのまま使ってよいかを判定する。結果地物の形は主体の
+ * 記録が変わる時点ごとに作るため、同じ番号が別の座標で現れても食い違わない。使えないのは、同じ点に
+ * 別の番号の頂点が重なり、そのいずれかがより新しい歴史の錨にも現れるときである。1 つにまとめると、
+ * 別々に動く片方だけが残ってしまう。
  */
 export function reusableAt(histories: readonly FeatureHistory[], t: TimePoint, calendar: Calendar): VertexReuseCheck {
   const notInLater = createVertexReuseCheck(histories, t, calendar);

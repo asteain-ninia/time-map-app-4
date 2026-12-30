@@ -71,8 +71,8 @@ export function appPrefsPath(userDataDir: string): string {
 }
 
 /**
- * 読んだ文字列を設定に直す。知らない項目は捨て、足りない項目は既定値にする。手で書き換えた
- * ファイルでも、起動できるようにするため。
+ * 読んだ文字列を設定に変換する。未知の項目は破棄し、足りない項目は既定値にする。手で書き換えた
+ * ファイルでも起動できるようにするため。
  */
 export function parseAppPrefs(text: string): AppPrefs {
   let value: unknown;

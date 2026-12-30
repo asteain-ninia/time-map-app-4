@@ -30,8 +30,8 @@ export interface RepairNamer {
   /** 地物 1 つの素性。プロジェクトのどこにも居なければ名前も年も無い。 */
   readonly featureInfo: (id: FeatureId) => RepairTargetInfo;
   /**
-   * その地物の歴史に入っている、持ち主以外の地物（現れた順）。歴史が無ければ null。
-   * 持ち主の居ない歴史を、中身の名前で呼ぶために使う。
+   * その地物の歴史に入っている、持ち主以外の地物（現れた順）。歴史が無ければ null。持ち主のいない
+   * 歴史を、含まれる地物の名前で呼ぶために使う。
    */
   readonly historyMembers: (ownerId: FeatureId) => readonly FeatureId[] | null;
 }

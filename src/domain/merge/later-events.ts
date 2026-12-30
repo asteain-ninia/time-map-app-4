@@ -64,8 +64,8 @@ export type MergeLaterEvents =
   | Extract<MergeDirectDomainPlan, { readonly kind: 'refused' }>;
 
 /**
- * 主体と下位領域が、結果地物の中にあるかを記録から読む関数を作る。`memberIn` は、主体ごとの、
- * 結果地物に入っている期間。
+ * 主体と下位領域が結果地物の中にあるかを記録から読み取る関数を作る。`memberIn` は、主体ごとの
+ * 結果地物に含まれている期間。
  */
 function createResultReader(
   index: ExistenceIndex,

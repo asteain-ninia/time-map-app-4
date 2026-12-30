@@ -279,8 +279,8 @@ export interface ColorWriteSpan {
 }
 
 /**
- * {@link rewriteFeatureColorsAtTime} で書いた色が届く記録と、その期間を、地物ごとに返す。
- * 自動配色が、隣を調べるのに使う。その年に記録の無い地物は入らない。純粋。
+ * {@link rewriteFeatureColorsAtTime} で書き込んだ色が反映される記録と、その期間を地物ごとに返す。
+ * 自動配色が隣接する地物を調べるのに使う。その年に記録の無い地物は含まれない。純粋関数。
  */
 export function colorWriteSpans(
   histories: readonly FeatureHistory[],

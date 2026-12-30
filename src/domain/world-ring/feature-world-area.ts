@@ -206,8 +206,8 @@ export function resolveDrawnLeafArea(shape: Shape, store: VertexStore): Readable
 }
 
 /**
- * 面情報の、地図に描く土地。世界を一周すれば `world`、しなければ、日付変更線で切れた
- * 土地をつないだもの。末端の形は {@link resolveDrawnLeafArea} と同じ。
+ * 面情報のうち、地図に描画する領域。世界を一周する場合は `world`、しない場合は日付変更線で
+ * 分断された領域をつないだものを返す。末端の形は {@link resolveDrawnLeafArea} と同じ。
  */
 export function resolveDrawnArea(forest: Forest, store: VertexStore, featureId: FeatureId, memo?: AreaUnionMemo): DrawnArea {
   const feature = forest.byId.get(featureId);

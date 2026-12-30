@@ -31,8 +31,8 @@ const KEEP_SEARCH_STEPS = 32;
 const NO_PINS: ReadonlyMap<FeatureId, string> = new Map();
 
 /**
- * 年が変わってから隣になる面を避けるために、いまの隣を避けるのに必要な段から、何段先の派生色まで
- * 使うか。大きくすると、色の数が増え続ける。
+ * 別の年になって隣接する面と同じ色にならないよう、現在の隣接面を避けるのに必要な段から、さらに
+ * 何段先の派生色まで使うか。大きくすると、色の数が増え続ける。
  */
 const PERIOD_EXTRA_STEPS = 1;
 
@@ -139,7 +139,8 @@ export function computeColorPlan(
   };
   // もう決まった面の塗り。番号が違っても色が同じことがあるので、色で持つ。
   const chosenCanonical = new Map<FeatureId, string>();
-  // 新しい面が先に空いた色を取って、保てたはずの色を押し出さないよう、保てる面を先に決める。
+  // 新しい面が先に空いた色を取って、維持できたはずの色が使えなくならないよう、色を維持できる面を
+  // 先に決める。
   if (keepFillById.size > 0) {
     let keepIndexByFill: Map<string, number> | undefined;
     for (const id of graph.nodes) {

@@ -108,7 +108,7 @@ export type RejectReason =
   | { readonly code: 'anchorNotFound'; readonly id: AnchorId }
   /** 終わりが、自分の開始より後でない（INV-3）。 */
   | { readonly code: 'endNotAfterStart' }
-  /** 終わりが、次の錨の開始より後。次の錨の開始に切り詰めると、頼まれた年と違う値になるので断る。 */
+  /** 終わりが、次の錨の開始より後。次の錨の開始に切り詰めると、指定された年と違う値になるため拒否する。 */
   | { readonly code: 'endBeyondNextEnd' }
   /**
    * 開始を、ほかの錨の開始と同じか、それをまたいだ時点へ動かそうとした。そのまま実行すると、錨の
@@ -126,8 +126,8 @@ export type RejectReason =
    */
   | { readonly code: 'startNotBeforeEnd'; readonly runEnd: TimePoint }
   /**
-   * 時刻が暦に合わない（無い月や日など）。`normalize` は 2024 年 13 月を 2025 年
-   * 1 月と読むので、通すと別の錨と重なり、片方が消える。
+   * 時刻が暦に合わない（存在しない月や日など）。`normalize` は 2024 年 13 月を 2025 年 1 月と
+   * 解釈するため、そのまま処理すると別の錨と重なり、片方が消える。
    */
   | { readonly code: 'invalidTime'; readonly error: TimeValidationError }
   /**

@@ -167,8 +167,9 @@ function sameFeatureRecord(f: Feature, beforeStore: VertexStore, g: Feature, aft
 }
 
 /**
- * 削ると選んだ地物のほかの土地が変わらず、削る側にも元に無い土地が増えていないか。問題があれば
- * 理由、無ければ undefined。斜めの切り口は、目盛りへの丸めでわずかにはみ出すので、その分は許す。
+ * 削る対象として選んだ地物以外の土地が変わっておらず、削る側にも元にない土地が増えていないかを
+ * 判定する。問題があれば理由、無ければ undefined を返す。斜めの切り口は目盛りへの丸めでわずかにはみ
+ * 出すため、その分は許容する。
  */
 function preservesLandAt(before: DomainProject, after: DomainProject, time: TimePoint, adjusted: ReadonlySet<FeatureId>): SubtractRejection | undefined {
   const a = existingFeaturesAt(before, time), b = existingFeaturesAt(after, time);

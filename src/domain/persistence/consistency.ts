@@ -1133,8 +1133,8 @@ function detectForbiddenSharedVertices(
 }
 
 /**
- * プロジェクトの全部の検査を行う。修復の要る誤りが無ければ `ok` が真。知らせるだけのものは、
- * 真でも残ることがある。
+ * プロジェクトのすべての検査を行う。修復の要る誤りが無ければ `ok` が真。知らせるだけのものは、`ok`
+ * が真でも残ることがある。
  */
 export function checkConsistency(project: DomainProject, calendar: Calendar): ConsistencyReport {
   return runConsistency(project, calendar, true);

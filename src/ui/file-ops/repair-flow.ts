@@ -261,8 +261,8 @@ export function repairOptionText(
   inc?: Inconsistency,
   namer?: RepairNamer,
 ): string {
-  // 持ち主の居ない歴史を捨てる直し方には、中の地物の記録の件数を入れる。無いと、
-  // 空のものを片付けるように見える。
+  // 持ち主のいない歴史を削除する修復案には、中に含まれる地物の記録の件数を含める。件数がないと、空
+  // データを削除するように見えてしまうため。
   if (option.id === REPAIR_OPTION.DropOrphanHistory && inc !== undefined && namer !== undefined) {
     const members = inc.featureIds.reduce(
       (sum, id) => sum + (namer.historyMembers(id)?.length ?? 0),

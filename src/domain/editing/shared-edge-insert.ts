@@ -469,8 +469,8 @@ export function insertExactAreaVertex(
 }
 
 /**
- * 同じ辺に乗る複数の角を、まとめて入れられるか試す。形を変えない処理が断るなら、1 つずつ入れる
- * 処理に切り替える。
+ * 同じ辺に乗る複数の角を、まとめて挿入できるか試す。形を変えない処理で挿入できない場合は、1 つずつ
+ * 挿入する処理に切り替える。
  */
 export function tryInsertAreaVerticesTogether(
   histories: readonly FeatureHistory[],

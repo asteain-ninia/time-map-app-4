@@ -460,7 +460,7 @@ export function deleteRingAndReorganize(shape: Shape, targetId: RingId): Shape {
 
 /**
  * つなぎ直した後に、親の参照が壊れた輪を最上位の領土にする。元の形が壊れていて、消した輪と関係の
- * 無い所に、無い親や、輪になった親子が残っていることがある。正しい形は変えない。
+ * 無い所に、存在しない親への参照や、循環する親子関係が残っていることがある。正しい形は変えない。
  */
 function sanitizeForest(shape: Shape): Shape {
   const byId = indexById(shape);
