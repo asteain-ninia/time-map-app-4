@@ -691,15 +691,16 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   const rowCount = isHistory ? historyRows.rows.length : built.rows.length;
 
   /**
-   * **表示中の全部に印を付ける／外す**（バグ狩り #14 の観察）。母集合は「いま一覧に
-   * 出ている行」＝絞り込みの結果である（窓の中だけではない ―― 仮想化は見えている
-   * 行だけを描くが、印は絞り込みの結果すべてに掛ける）。選んでいるから残しているだけの行は結果ではないので、
-   * 相手にしない（B162）。
+   * **表示中の全部に印を付ける／外す**。絞り込み中は件数と同じ一致集合に掛ける（B162/B1206）。
+   * 道筋として残る親、手で開いた一致しない子、選択のために残る行は結果ではない。
+   * 仮想化や木の折り畳みは結果の件数を変えない。絞り込みが無ければ従来どおり一覧に出る行だけ。
    */
   // B1120: ボタンの可否と、実際に印を付け外しする母集合を一致させる。
   const visibleMarkIds = useMemo(
-    () => built.rows.filter((r) => !r.keptForSelection).map((r) => r.featureId),
-    [built.rows],
+    () => ledger.query.trim() !== ''
+      ? [...built.matchedIds]
+      : built.rows.filter((r) => !r.keptForSelection).map((r) => r.featureId),
+    [built, ledger.query],
   );
   const markAllVisible = useLatestHandler(
     (on: boolean): void => {
