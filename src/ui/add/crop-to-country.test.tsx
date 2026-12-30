@@ -1,13 +1,14 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { ADD_TOOL_KIND, parentSelection, PARENT_TOP_LEVEL } from '../../domain/add/index';
+import { ADD_TOOL_KIND, parentSelection, PARENT_TOP_LEVEL, type AddProposal } from '../../domain/add/index';
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { buildForest } from '../../domain/hierarchy/forest';
 import { asRingId, asVertexId } from '../../domain/ids';
 import { resolveFeatureWorldArea } from '../../domain/world-ring/feature-world-area';
 import { sameWorldLand, worldLandDeg2 } from '../../domain/world-ring/world-land';
+import { applyToEnd } from '../../test-support/apply-to-end';
 import { createLiveAddBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { DEFAULT_FILTER_STATE } from '../discovery/index';
@@ -36,7 +37,12 @@ function draw(root: DomainRoot, points: readonly LonLat[], parents = ['P'], pare
     }),
   });
   let n = 0;
-  const binding = createLiveAddBinding({ getRoot: () => root });
+  const binding = createLiveAddBinding({
+    getRoot: () => root,
+    nextVertexId: () => asVertexId('t' + String(++n)),
+    nextRingId: () => asRingId('tr' + String(++n)),
+  });
+  let drawn: AddProposal | undefined;
   let outcome: ProcessResult<DomainRoot> | undefined;
   let committed: AddCommittedInfo | undefined;
   const parentCandidates = parents.map((id) => ({ featureId: F(id), displayName: id }));
@@ -44,7 +50,7 @@ function draw(root: DomainRoot, points: readonly LonLat[], parents = ['P'], pare
     ...ports, parentLand: parentLand ?? ports.parentLand, parentCandidates, currentTime: time, gridSpacing: 10,
     ids: { nextFeatureId: () => F('C'), nextVertexId: () => asVertexId('c' + String(++n)) },
     nextRingId: () => asRingId('cr' + String(++n)),
-    startProcess: (proposal) => (outcome = binding.startProcess(proposal)),
+    startProcess: (proposal) => { drawn = proposal; return (outcome = binding.startProcess(proposal)); },
     onCommitted: (_, _id, info) => { committed = info; },
   }));
   act(() => result.current.start(ADD_TOOL_KIND.Face));
@@ -63,7 +69,17 @@ function draw(root: DomainRoot, points: readonly LonLat[], parents = ['P'], pare
     expect(issues(done.state)).toEqual([]);
     return { state: reopen(done.state), committed };
   };
-  return { result, choose, finish, save };
+  /** 重なりの全部で `kept` を残し、確定した記録を返す。 */
+  const keep = (kept: string) => {
+    if (outcome?.status !== PROCESS_STATUS.ConflictsPending || drawn === undefined) throw new Error(String(outcome?.status));
+    const done = applyToEnd(binding, drawn)(outcome.conflicts.map(({ id, a, b }) => ({
+      conflictId: id, priorityFeatureId: F(kept), adjustFeatureId: a.featureId === F(kept) ? b.featureId : a.featureId,
+    })));
+    if (done.status !== PROCESS_STATUS.Committed) throw new Error(done.status);
+    expect(issues(done.state)).toEqual([]);
+    return done.state;
+  };
+  return { result, choose, finish, save, keep };
 }
 
 function country(root: DomainRoot) {
@@ -177,6 +193,69 @@ describe('国の土地だけに州を描く（B743）', () => {
     expect(idAt(state, 'C', p)).toBeDefined();
     expect(idAt(state, 'C', p)).toBe(idAt(state, 'Q', p));
     expect(sameWorldLand(country(state), country(root))).toBe(true);
+  });
+
+  // 切り口の角は、斜めの境との交点を目盛りに丸めた位置にできる。
+  it.each<readonly [string, readonly LonLat[], readonly LonLat[]]>([
+    ['丸めのずれが目盛りより太く残る形',
+      [[14.1, 4.2], [20, 26.9], [-3.9, 8], [-28.6, 13.6], [-14.9, -10.1], [5.5, -32.1], [13.9, -13.1]],
+      [[17.3, 23.3], [-28.6, 13.6], [5.5, -32.1]]],
+    ['直轄領の側の交点が別の目盛りに丸められる形',
+      [[18, 5.1], [-2.4, 7.8], [-13.2, 19.4], [-6.9, -9.3], [32.2, -15.3]],
+      [[-2.4, 7.8], [21.1, 0.2], [-13.2, 19.4]]],
+    ['直轄領の輪郭が自分自身と交わっていた形',
+      [[26.5, 11.5], [19.4, 23.1], [3.8, 14.3], [3.6, 22.3], [1.9, 26.5], [-7.4, -15.7], [0.8, -11], [5.6, -15.1], [7.4, -7.6]],
+      [[26.5, 11.5], [7.4, -7.6], [1.9, 26.5], [17.2, 2.9]]],
+  ])('斜めの境を共有する隣国と重ならず、切り口の角を 1 つずつ共有する（%s）', (_, coast, points) => {
+    const root = project([oneYear(face('P', { at: coast })), oneYear(face('Q', box(-50, -50, 50, 50), [{ at: coast }]))]);
+    const tool = draw(root, points);
+    tool.choose('P');
+    const { state, committed } = tool.finish();
+    expect(committed?.cropped).toBe(true);
+    expect(sameWorldLand(country(state), country(root))).toBe(true);
+    expect(sameWorldLand(landAt(state, 'Q')!, landAt(root, 'Q')!)).toBe(true);
+    const cornersOf = (id: string): readonly LonLat[] => landAt(state, id)!.flatMap(({ outer, holes }) => [outer, ...holes])
+      .flatMap((ring) => ring.points.map(({ lon, lat }): LonLat => [lon, lat]));
+    const corners = [...new Map(cornersOf('C').map((c) => [c.join(), c])).values()];
+    corners.forEach((a, i) => corners.slice(i + 1).forEach((b) =>
+      expect(Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]))).toBeGreaterThan(1e-6)));
+    const direct = featuresAt(state, Y(1000)).find((f) => f.kind === 'leaf' && f.directDomain)!;
+    const cuts = corners.filter((c) => idAt(state, 'Q', c) !== undefined && !coast.some((p) => p.join() === c.join()));
+    expect(cuts.length).toBeGreaterThan(0);
+    for (const c of cuts) {
+      expect(idAt(state, 'Q', c)).toBe(idAt(state, 'C', c));
+      expect(idAt(state, direct.id, c)).toBe(idAt(state, 'C', c));
+    }
+  });
+
+  it('州との重なりで州を残し、切り口の角が無くなったら、隣国の記録を変えない', () => {
+    const notch: readonly LonLat[] = [[22, 40], [20, 30], [18, 40]];
+    const neighbour = face('Q', { at: notch });
+    const root = project([
+      hist('P', [{ year: 900, features: [aggOf('P')], vertices: [] }]),
+      oneYear(face('D', { at: [[0, 0], [40, 0], [40, 40], [28, 40], [28, 20], [12, 20], [12, 40], [0, 40]] }, [], [], { parent: 'P', directDomain: true })),
+      oneYear(face('S', { at: [[12, 20], [28, 20], [28, 40], ...notch, [12, 40]] }, [], [], { parent: 'P' })),
+      hist('Q', [{ year: 900, features: [neighbour.feature], vertices: neighbour.vertices }]),
+    ]);
+    const tool = draw(root, [[10, 35], [30, 35], [20, 5]], ['P', 'S']);
+    tool.choose('P');
+    expect(tool.save()?.status).toBe(PROCESS_STATUS.ConflictsPending);
+    const state = tool.keep('S');
+    const recordOf = (of: DomainRoot) => of.histories.find((h) => h.featureId === F('Q'));
+    expect(recordOf(state)).toBe(recordOf(root));
+  });
+
+  it('海岸線の頂点を飛ばして湾を埋めても、見えない細さの重なりだけを州にしない', () => {
+    const coastWith = (lat: number) => face('P', { at: [[0, 0], [40, 0], [40, 40], [30, 40], [30, 10], [20, lat], [10, 10], [10, 40], [0, 40]] });
+    const filled = box(10, 10, 30, 40).at;
+    const tool = draw(project([oneYear(coastWith(10.00001))]), filled);
+    expect(tool.result.current.defaultParentId).toBeNull();
+    tool.choose('P');
+    const { state, committed } = tool.finish();
+    expect(committed?.cropped).toBeUndefined();
+    expect(worldLandDeg2(landAt(state, 'C')!)).toBeCloseTo(600);
+    // 拡大すれば見える重なりは、国の土地に描いた分として切り取る。
+    expect(draw(project([oneYear(coastWith(10.01))]), filled).result.current.defaultParentId).toBe(F('P'));
   });
 
   it.each([

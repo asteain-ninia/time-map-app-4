@@ -6,7 +6,7 @@ import { asFeatureId, type FeatureId, type VertexId } from '../../domain/ids';
 import { snapRadiusPx } from '../../domain/editing/index';
 import { ADD_TOOL_KIND, type AddToolKind, type joinedFaceShape } from '../../domain/add/index';
 import { FEATURE_KIND, visibleFeatureName, type Feature, type FeatureKind } from '../../domain/feature';
-import { ringHasNoArea } from '../../domain/geometry/index';
+import { isSliverPolygon, ringHasNoArea, type GeoMultiPolygon } from '../../domain/geometry/index';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { buildForest } from '../../domain/hierarchy/forest';
 import { resolveFeatureWorldArea } from '../../domain/world-ring/feature-world-area';
@@ -30,6 +30,7 @@ import {
 } from '../live-lookup';
 import { liveHitTestAt } from '../map/live-hit-test';
 import type { DisplayControl, SnapSettings } from '../state/session';
+import { ZOOM_LIMIT_CEIL } from '../state/settings';
 import type { FilterState } from '../discovery/index';
 
 import type { LeafPointHit } from '../live-lookup';
@@ -110,6 +111,11 @@ function snapOwnerKindFor(tool: AddToolKind): FeatureKind | null {
       return null;
   }
 }
+
+/** 設定できる一番大きい拡大でも、画面で 1 ピクセルに満たない幅（度）。 */
+const INVISIBLE_WIDTH = 1 / ZOOM_LIMIT_CEIL;
+const isInvisiblyThin = (shape: GeoMultiPolygon): boolean =>
+  shape.every((polygon) => isSliverPolygon(polygon.map((ring) => ring.map(({ lon, lat }) => [lon, lat] as const)), INVISIBLE_WIDTH));
 
 export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
   const { readContext, readCamera } = deps;
@@ -261,7 +267,13 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     return containing.filter((id) => overlapped.has(id));
   };
 
-  /** `faces` のうち、自分か下位領域の土地が、描いた形の土地と重なるもの。線や角で接するだけの面は入れない。 */
+  /**
+   * `faces` のうち、自分か下位領域の土地が、描いた形の土地と重なるもの。線や角で接するだけの面は入れない。
+   *
+   * 海岸線の頂点を飛ばして湾を埋めると、飛ばした頂点のずれの分だけ、細い帯で国と重なる。重なりの全部がどこまで拡大しても
+   * 見えない細さなら、その国の中に描いたとは読まない（読むと、帯だけが州になり、描いた湾が消える）。描いた形そのものが
+   * それほど細いときは、目盛りより太い重なりを全部数える。
+   */
   const facesOverlapping = (
     land: TerminalGeometry,
     faces: readonly FeatureId[],
@@ -278,9 +290,10 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
       const geometry = terminalShapeOf(feature.shape, store);
       if (geometry !== undefined) shapes.push({ id: feature.id, ...geometry });
     }
+    const drawnThin = land.world === undefined && isInvisiblyThin(land.shape);
     return new Set(
       detectTerminalOverlaps(shapes, { onlyInvolving: new Set([drawnId]) })
-        .filter((pair) => pair.belowGrid !== true)
+        .filter((pair) => pair.belowGrid !== true && (drawnThin || !isInvisiblyThin(pair.overlap)))
         .flatMap((pair) => chainOf(pair.a === drawnId ? pair.b : pair.a)),
     );
   };

@@ -41,6 +41,7 @@ import type { MergeProposal } from '../domain/merge/index';
 import type { FeatureSnapshot } from '../domain/editing/index';
 import { referencedVertexIds } from '../domain/feature';
 import { applyByMovePeriod, applyEditProposal, editStayOf } from '../domain/editing/apply-proposal';
+import { withoutLostCorners } from '../domain/add/crop';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { alignPoleCorners } from '../domain/editing/align-pole-corners';
 import { applyAnchorEdit, type AnchorEditSnapshot } from '../domain/editing/apply-anchor-edit';
@@ -596,22 +597,34 @@ function assembleLiveBinding<Snapshot>(
  * adapters above bound over the live root read at process-start.
  */
 export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
+  /** 提案ごとの、切り取りの角を隣へ入れた直後の記録（{@link withoutLostCorners}）。 */
+  const cropShared = new WeakMap<EditProposal<AddSnapshot>, DomainRoot['histories']>();
   const ports: ConsistencyPorts<DomainRoot, AddSnapshot> = {
     // **面の中に下位領域を描いたら、上位領域をこの場で整える**（B39。所有者の裁定 2026-11-03「直轄領を 1 つに
     // 保つ。2 つ目以降は既存の直轄領から削って作る」）。試し当ての中で整えるので、重なりの検出・板を通った
     // 確定・取り消しの単位が、整えた後の 1 つの状態を見る（`settleParentAfterAdd` の冒頭）。
     // 追加そのもの（`applyAddProposal`）が、吸着先が後の年に動く所で新しい地物の錨を割る（B154）のは
     // 整える前に済む。整える側は、その割れた錨ごとに直轄領を作り直す。
-    applyProposal: (current, proposal) =>
-      settleJoined(
+    applyProposal: (current, proposal) => {
+      const { featureId, anchorTime, snapshot } = proposal;
+      const drawn = new Set(referencedVertexIds(snapshot.feature));
+      const applied = applyAddProposal(current, proposal, calendar);
+      // 国の土地で切り取った面の角は、国の境との交点を目盛りに丸めた位置にある。直轄領の作成と重なりの検出より前に、
+      // その境を持つ全部の面へ入れる。入れないと、丸めのずれが隣国との重なりになり、直轄領も別の位置に交点を作る。
+      const shared = snapshot.cropped === true
+        ? shareVerticesOnBorders(current, applied, drawn, anchorTime, featureId)
+        : applied;
+      cropShared.set(proposal, shared.histories);
+      return settleJoined(
         access,
         current,
-        applyAddProposal(current, proposal, calendar),
+        shared,
         proposal,
-        new Set(referencedVertexIds(proposal.snapshot.feature)),
+        drawn,
         // 直轄領を、記録する形（極に触れる角をそろえた形）から作る。
-        (added) => settleParentAfterAdd(alignPoleCorners(current, added, calendar), proposal.featureId, proposal.anchorTime, calendar),
-      ),
+        (added) => settleParentAfterAdd(alignPoleCorners(current, added, calendar), featureId, anchorTime, calendar),
+      );
+    },
     checkTime: checkTimeOver,
     // 吸着した頂点は、より新しい年に吸着先と一緒に動く。吸着先がその年に遠くにあると、描いた年には正しい輪の辺が
     // 経度の差 180 度以上になり、世界を一周する輪として解釈される。編集と同じ検証で、重なりの検出より前に
@@ -646,7 +659,10 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
       settleBeforeCommit: (current, finalState) => {
         const settled = settleParentAfterResolution(finalState, proposal.featureId, proposal.anchorTime, calendar);
         refuseUnsettledParent(current, settled, proposal.featureId, proposal.anchorTime, calendar, proposal.snapshot.vertices);
-        return connectDrawnFace(current, settled, proposal);
+        const histories = withoutLostCorners(
+          current.histories, cropShared.get(proposal) ?? [], settled.histories, proposal.featureId, proposal.anchorTime, calendar,
+        );
+        return connectDrawnFace(current, histories === settled.histories ? settled : { ...settled, histories }, proposal);
       },
     }),
   });
