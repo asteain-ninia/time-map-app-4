@@ -21,9 +21,8 @@ import { createHoleRing, type Ring } from './ring';
 const attrs = createBasicAttributes('X', 0, 1);
 const color = createColorInfo(true, '#1', '#2', '#3');
 
-// --- Criterion 1: feature exhaustiveness ------------------------------------
+// 地物の種類を、`switch` ですべて扱う。
 
-// Full switch compiles.
 export function fullFeatureSwitch(f: Feature): string {
   switch (f.kind) {
     case 'point':
@@ -39,8 +38,7 @@ export function fullFeatureSwitch(f: Feature): string {
   }
 }
 
-// Missing the 'aggregate' case: the residual type is not `never`, so passing
-// it to assertNever is an error.
+// 'aggregate' を扱わないと、`assertNever` の引数が `never` にならず、型の誤りになる。
 export function missingFeatureCase(f: Feature): string {
   switch (f.kind) {
     case 'point':
@@ -55,7 +53,7 @@ export function missingFeatureCase(f: Feature): string {
   }
 }
 
-// --- Criterion 1: ring exhaustiveness ---------------------------------------
+// 輪の種類を、`switch` ですべて扱う。
 
 export function missingRingCase(r: Ring): string {
   switch (r.kind) {
@@ -67,15 +65,14 @@ export function missingRingCase(r: Ring): string {
   }
 }
 
-// --- Criterion 2: aggregate has no shape ------------------------------------
+// 集約地物は、形を持たない。
 
 const agg: AggregateFeature = createAggregateFeature(asFeatureId('a'), attrs, color);
 
 // @ts-expect-error - AggregateFeature has no `shape` property (FR-35).
 export const aggShape = agg.shape;
 
-// Constructing an aggregate object literal with a shape is rejected: the
-// excess-property error fires on the `shape` member itself.
+// 形を付けて集約地物を書くと、`shape` の欄が型の誤りになる。
 export const aggWithShape: AggregateFeature = {
   kind: 'aggregate',
   id: asFeatureId('a'),
@@ -85,12 +82,12 @@ export const aggWithShape: AggregateFeature = {
   shape: { rings: [] },
 };
 
-// --- Criterion 7: hole ring requires a parent -------------------------------
+// 穴の輪には、親が要る。
 
 // @ts-expect-error - HoleRing.parentRingId is required; cannot omit it.
 export const parentlessHole = createHoleRing(asRingId('h'), []);
 
-// --- Branded IDs are not interchangeable with strings or each other ---------
+// id は、文字列とも、ほかの種類の id とも取り違えられない。
 
 const vid: VertexId = asVertexId('v');
 const fid: FeatureId = asFeatureId('f');

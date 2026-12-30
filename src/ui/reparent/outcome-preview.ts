@@ -1,8 +1,5 @@
-// UI layer (reparent): **所属変更の確定で変わる地物の存在と種類の予告**（B469）。
-//
-// 本番の提案・確定を試した前後の記録の差から作る。行き先が後の年に末端地物へ戻る、存在しない行き先の
-// さらに上位の集約地物も存在し始める、といった所は、操作の種類からは決まらない。
-// 下位領域を失って存在しなくなる集約地物は `carry-notice.ts` が言うので、ここでは言わない。
+// 所属変更を確定したときの、地物の存在と種類の変化の予告。確定を試した前後の記録の違いから作る。
+// 下位領域を失って存在しなくなる集約地物は、`carry-notice.ts` が言う。
 
 import { endedTogether } from '../../domain/affiliation/children-left-top-level';
 import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';
@@ -52,7 +49,7 @@ export function reparentOutcome(
   const was = existenceIndexOf(before.histories, calendar);
   const now = existenceIndexOf(after.histories, calendar);
 
-  // 移す地物から上へたどり、最初に会う既存の地物が行き先。
+  // 移す地物から上へたどり、最初に会う既存の地物が移動先。
   const created = new Set(snapshot.createdIds);
   const nextById = new Map(snapshot.nextFeatures.map((f) => [f.id, f]));
   const parentOf = (id: FeatureId): FeatureId | undefined => {
@@ -80,7 +77,7 @@ export function reparentOutcome(
       );
       if (end === null) continue;
       const continues = intervals.some((iv) => isWithin(end, iv.start, iv.end, calendar));
-      // 行き先の記録そのものが終わる年は、上位領域が終了する予告（`parentAbsenceNotice`）が言う。
+      // 移動先の記録そのものが終わる年は、`parentAbsenceNotice` が言う。
       const saidElsewhere =
         change.featureId === gaining && recordedAbsenceCauseAt(now, change.featureId, end) !== 'no-children';
       if (!continues && !saidElsewhere) {

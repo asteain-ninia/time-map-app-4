@@ -9,94 +9,56 @@ import type { PlacedName } from '../../render/name-placement';
 import type { ShownName } from '../../render/name-reselect';
 import type { MeasureLabel } from '../../render/label-extent';
 
-/**
- * A per-frame render summary for the HB3-9 `__E2E__` observation hook: the count of each
- * primitive KIND actually drawn this paint, plus a convenience `preview` count (the tool
- * overlay primitives = FR-78 仮表示 / knife / add draft) and whether any live preview is
- * present. Kept renderer-independent (plain counts), so a behavioural E2E reads it the
- * same way regardless of backend.
- */
+/** 1 フレームで描いたものの数。E2E が、描いた中身を確かめるのに使う。 */
 export interface FrameSummary {
-  /** Edit-handle primitives drawn this frame (HB3-9 vertex / edge handles). */
+  /** 編集の印（頂点・辺）。 */
   readonly handle: number;
-  /** Label primitives drawn this frame (FR-86 ラベル). 溶け替えで消えていく名前は数えない。 */
+  /** 名前。別の位置へ移る途中で、消えていくものは数えない。 */
   readonly label: number;
-  /** 面情報の名前の置き直しと溶け替えが、残っていないか（FR-86）。 */
+  /** 面情報の名前の置き直しと溶け替えが、残っていないか。 */
   readonly namesSettled: boolean;
-  /** Polygon-shape primitives drawn this frame (面情報 fills). */
+  /** 面。 */
   readonly shape: number;
-  /** Point primitives drawn this frame (点情報 markers). */
+  /** 点。 */
   readonly point: number;
-  /** Line primitives drawn this frame (線情報 polylines). */
+  /** 線。 */
   readonly line: number;
-  /**
-   * Of those, the DASHED ones (FR-82 点線アウトライン = 頂点選択コンテキスト地物). Counted
-   * separately because「線が 1 本増えた」cannot distinguish the context outline from any
-   * other polyline, and the dash IS the requirement: only a per-dash count makes a
-   * behavioural E2E of FR-82 non-vacuous. Always ≤ `line`.
-   */
+  /** 点線の線（FR-82。頂点を選んだ地物の輪郭）。`line` にも含まれる。 */
   readonly dashedLine: number;
-  /** Tool-overlay (仮表示 / preview) primitives drawn this frame (add / knife draft). */
+  /** ツールが描いている途中の図形。 */
   readonly preview: number;
-  /** True iff any live preview (tool overlay) primitive is present this frame. */
+  /** 描いている途中の図形があるか。 */
   readonly hasLivePreview: boolean;
-  /**
-   * The WORLD positions of every VERTEX edit-handle drawn this frame (HB3-4 観測フック).
-   * During a live vertex / feature drag these are the PREVIEW positions, so a behavioural
-   * E2E can assert the dragged handle follows the cursor mid-drag AND stays put after
-   * release (no jump back to the committed position). Empty when no handles are drawn.
-   */
+  /** 頂点の印の位置。ドラッグ中は、動かしている途中の位置。 */
   readonly vertexHandlePositions: readonly { readonly lon: number; readonly lat: number }[];
 }
 
-/**
- * The inputs to {@link composeFrame} for ONE frame's primitive composition. Every field
- * is REQUIRED: the host passes all of them on every paint, so there is no default to
- * drift from what the host draws.
- */
+/** 1 フレームを組み立てる材料。 */
 export interface FrameInputs {
-  /** The decoded base-map image, or null until decoded / on decode failure. */
+  /** 背景地図の画像。用意できていなければ null。 */
   readonly baseImage: CanvasImageSource | null;
-  /**
-   * The equirectangular world rectangle the base image is pasted onto (S7). For a
-   * loaded USER map the host passes the project's stored `baseMap.meta`, for the preset
-   * the full-world {@link PRESET_BASEMAP_META}. Ignored when `baseImage` is null.
-   */
+  /** 背景地図を貼る範囲。`baseImage` が null なら使わない。 */
   readonly baseMeta: EquirectangularMeta;
-  /** The committed features effective at the current time (P0-A). */
+  /** いまの年に効いている地物。 */
   readonly committed: readonly EvaluatedFeature[];
-  /** The current tool-overlay primitives (FR-78 provisional add / knife). */
+  /** ツールが描いている途中の図形。 */
   readonly overlay: readonly DrawPrimitive[];
   /**
-   * The PERSISTENT survey layer (U37 / FR-14 / FR-15): confirmed survey lines +
-   * the in-progress draft preview, composited ABOVE the committed features and
-   * UNDER the {@link editHandles} / tool {@link overlay}. This is a SEPARATE slot
-   * from the single tool overlay ON PURPOSE (仕様書 §3): knife / merge / reparent /
-   * ring / drill all share the overlay slot and overwrite each other, while the
-   * survey lines must keep drawing after survey mode is exited and while other
-   * tools draw (FR-15). Empty when there is no survey line.
+   * 測量の線。地物の上、編集の印の下に描く。`overlay` とは分ける。ほかのツールを使っている間も、
+   * 線を残すためである。
    */
   readonly survey: readonly DrawPrimitive[];
   /**
-   * **対象色の層**（`markedFeatures` の複数対象。増分 7 / 設計書 §D.5）。確定地物の
-   * **上**、測量・ハンドル・道具のオーバーレイの **下**に置く ―― 印は「まとめて直す
-   * 相手」の目印なので地物より前に出す必要があるが、いま手を動かしている道具の仮表示を
-   * 隠してはいけない。
-   *
-   * **道具のオーバーレイとは別のスロットである。** 印は道具を持っていなくても立って
-   * いるので、道具が排他で使う 1 枚に相乗りさせると、道具を降りた瞬間に消えてしまう。
+   * 一覧でチェックした地物の印。地物の上、測量の線の下に描く。`overlay` とは分ける。
+   * ツールを使っていなくても出すためである。
    */
   readonly marked: readonly DrawPrimitive[];
-  /**
-   * The edit-handle primitives for the active feature (HB3-9 / FR-87), composited
-   * ABOVE the committed features and UNDER the {@link overlay}. Empty when not editing
-   * / no active feature.
-   */
+  /** 選んだ地物の編集の印。地物の上、`overlay` の下に描く。 */
   readonly editHandles: readonly DrawPrimitive[];
-  /** The camera + viewport the grid / committed features are projected with. */
+  /** 地図の表示範囲と、画面の大きさ。 */
   readonly camera: Camera;
   readonly viewport: Viewport;
-  /** Label-visibility thresholds (FR-86). */
+  /** 名前を出すかを決める値。 */
   readonly thresholds: LabelThresholds;
   /** 面情報の名前の置き方。無ければ、同じ大きさの名前を領土リングのまん中に描く。 */
   readonly placeAreaName: ((area: EvaluatedArea, minFontDeg: number) => PlacedName | null) | null;
@@ -104,61 +66,32 @@ export interface FrameInputs {
   /** 見えている土地に合わせて選び直した名前。`placeAreaName` があるときだけ使う。 */
   readonly shownAreaNames?: (area: EvaluatedArea, whole: PlacedName) => readonly ShownName[];
   readonly nameRelocations?: NameRelocationSession;
-  /**
-   * Graticule style (FR-13 / FR-109 間隔・色・不透明度). The composition root supplies
-   * the live project setting so a panel change reflects in the draw (単一真実源, 教訓 5.29).
-   */
+  /** グリッドの見た目。 */
   readonly grid: GridStyle;
-  /**
-   * Graticule ON/OFF (FR-13 ON/OFF切替, 受け入れ基準 9). When `false` the grid layer
-   * emits NO primitives (buildGridPrimitives の enabled=false → 明示的空, 教訓 5.18).
-   * The composition root supplies the live project setting `gridVisible` so a toggle
-   * reflects in the draw on the next redraw (単一真実源, 教訓 5.35).
-   */
+  /** グリッドを出すか。 */
   readonly gridEnabled: boolean;
 }
 
-/**
- * The result of {@link composeFrameWithCount}: the back-to-front primitive array
- * PLUS the count of committed features that survived the period-aware view clip in
- * the SAME compose pass (HB-14). The count is read straight off
- * `buildFeaturePrimitivesWithVisible`, so the frame is built and the visible count
- * is known in ONE O(n) clip pass — never a second `selectVisibleFeatures` over the
- * committed set just to publish the observation hook (bughunt round-2: paintWith no
- * longer does double feature work per frame).
- */
+/** {@link composeFrameWithCount} の結果。 */
 export interface ComposedFrame {
   readonly primitives: DrawPrimitive[];
-  /** Committed features that survived this frame's view clip (HB-14 hook source). */
+  /** 表示範囲に入った地物の数。 */
   readonly visibleCount: number;
 }
 
 /**
- * Compose ONE frame's draw primitives in back-to-front order (P0-A / 教訓 §4 single
- * base source): base map → graticule → COMMITTED features → tool overlay, AND report
- * the committed-feature view-clip survivor count from the SAME pass. Pure, so the
- * layer ORDER, committed-feature inclusion, and the visible count are unit-testable
- * without a DOM / Canvas; the host below delegates to it on every paint. The
- * If supplied, the explicit name-relocation session records this frame's seats.
- * Committed features go through U19's `buildFeaturePrimitivesWithVisible`
- * (view-clip + LOD ON), so what draws — and the count published to the HB-14
- * observation hook — is exactly what U19's ONE clip pass decides (single truth
- * source, 教訓 5.29; no double O(n) feature work per frame, bughunt round-2).
+ * 1 フレームを、背景地図・グリッド・地物・印・測量の線・編集の印・ツールの図形の順に組み立てる。
+ * 表示範囲に入った地物の数も返す。
  */
 export function composeFrameWithCount(inputs: FrameInputs): ComposedFrame {
   const primitives: DrawPrimitive[] = [];
   if (inputs.baseImage !== null) {
-    // S7: draw the base image at ITS resolved meta (the loaded user map's stored meta,
-    // or the preset's full-world meta) — no longer hard-coded to the preset meta.
     primitives.push(
       buildBaseMapPrimitive(inputs.baseImage, inputs.baseMeta),
     );
   }
   primitives.push(
     ...buildGridPrimitives(
-      // FR-13 ON/OFF: driven by the live `gridVisible` project setting (a hard-coded
-      // `true` made the grid impossible to turn off). enabled=false ⇒ NO grid
-      // primitives (明示的空, 教訓 5.18).
       inputs.gridEnabled,
       inputs.grid,
       inputs.camera,
@@ -180,26 +113,14 @@ export function composeFrameWithCount(inputs: FrameInputs): ComposedFrame {
     primitives.push(...built.primitives);
     visibleCount = built.visibleCount;
   }
-  // U37 survey layer (FR-15): confirmed survey lines draw ABOVE the committed
-  // features (they are a measurement over the map content) but UNDER the edit
-  // handles and the tool overlay, so they never cover an in-progress edit/draft.
-  // 対象色（増分 7 / 設計書 §D.5）: 確定地物の上、測量の下。
   primitives.push(...inputs.marked);
   primitives.push(...inputs.survey);
-  // HB3-9: the active feature's edit handles draw ABOVE the committed features (so a
-  // handle sits on top of the shape it edits) but UNDER the tool overlay (FR-78 仮表示
-  // / knife stays on top). Empty when not editing / no active feature.
   primitives.push(...inputs.editHandles);
   primitives.push(...inputs.overlay);
   return { primitives, visibleCount };
 }
 
-/**
- * Compose ONE frame's draw primitives in back-to-front order (see
- * {@link composeFrameWithCount}). Thin wrapper returning ONLY the primitive array
- * for callers that do not need the HB-14 visible count (e.g. the pure
- * layer-order/inclusion unit tests). Pure.
- */
+/** {@link composeFrameWithCount} の、図形だけを返す版。 */
 export function composeFrame(inputs: FrameInputs): DrawPrimitive[] {
   return composeFrameWithCount(inputs).primitives;
 }

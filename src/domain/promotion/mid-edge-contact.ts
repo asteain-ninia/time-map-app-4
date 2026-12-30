@@ -1,10 +1,8 @@
-// 面情報の頂点が、別の面情報の辺の途中（その面の頂点の無い所）に乗っている形（T 字）を探す。
+// 面の頂点が、別の面の辺の途中（頂点の無い所）に乗っている所を探す。
 //
-// T 字の頂点は目盛りへ丸めた座標なので、相手の辺から目盛りの半分ほど外れる。そのため、上位領域から下位領域の
-// ぶんを引く直轄領の作り方は、目盛りより細い重なりや隙間を抱えて面積の検算が合わず、所属変更を断る（B198）。
-// 断るときに原因を言うため（`affiliation/proposal.ts` と `materialize-over-time.ts`）と、重なりのダイアログの
-// 削りが優先した面の辺に同じ頂点を入れて共有頂点にするため（`ui/consistency-resolution.ts`）に使う。辺の途中の
-// 判定は分けるの切り口と同じ 1 本（`knife/split-geometry.ts` の `liesMidEdge`。開発ガイド §5.44）。
+// 乗っている頂点は座標が丸めてあるので、相手の辺からわずかに外れる。目盛りより細い重なりや
+// 隙間ができ、直轄領の面積の検算が合わなくなる。断るときに原因を言うためと、重なりの解決で同じ
+// 頂点を相手の辺に入れるために使う。
 
 import type { WorldCoordinate } from '../coordinate';
 import { wayOfShortRingEdge } from '../editing/edge-way';
@@ -17,22 +15,20 @@ import type { Ring } from '../ring';
 import { getVertex, type VertexStore } from '../vertex';
 
 /**
- * 緯度の幅で輪や辺を事前に絞り込むときの余裕（度）。辺の途中の判定（`liesMidEdge`）の許容値
- * （`knife/split-geometry.ts` の `RING_SPOT_TOLERANCE`）より十分に広くしてある。許容値を広げた場合は、この値を
- * 下回らないように見直す。
+ * 緯度で輪や辺を先に絞り込むときの余裕（度）。辺の途中の判定の
+ * 許容値（`knife/split-geometry.ts` の `RING_SPOT_TOLERANCE`）より広く保つ。
  */
 export const LAT_MARGIN_DEG = 1e-6;
 
 /**
- * 輪 `ring`（閉じた頂点の並び）の辺のうち、`p` が途中に乗っている辺の始まりの添字。辺の i 番は `i → i+1`
- * （最後は先頭へ戻る）。`p` がその輪のどれかの頂点と同じ点にあるなら、辺の途中ではないので -1。同じ点かは、
- * 辺の途中の判定（`liesMidEdge`。経度を `p` の周へ寄せる）と同じく継ぎ目をまたいで読む（`samePointAcrossSeam`。
- * 開発ガイド §5.107）。体の無い頂点の辺は見ない。
+ * 輪 `ring` の辺のうち、`p` が途中に乗っている辺の始まりの番号。無いか、`p` が輪の頂点と同じ
+ * 点なら -1。同じ点かは、±180 度の境をまたいで比べる。座標の無い頂点の辺は見ない。
  *
- * 1〜2 点で世界を一周する輪の辺は、輪の進む向きにたどって見る。この辺へ点を入れると半周以上の辺が残ることがあるので、
- * 入れる側は割る点も足す（`editing/edge-way.ts` の `splitsAroundAdded`。技術方針 §6.27）。
+ * 1〜2 点で世界を一周する輪の辺は、輪の進む向きにたどって見る。ここへ点を入れると半周以上の辺が
+ * 残ることがあるので、入れる側は、辺を割る点も足す（`editing/edge-way.ts` の
+ * `splitsAroundAdded`）。
  *
- * `among` を渡せば、その番号の辺（小さい順）だけを見る。`p` のそばの辺を全部含むこと。
+ * `among` を渡せば、その番号の辺（小さい順）だけを見る。`p` のそばの辺を全部含めて渡すこと。
  */
 export function midEdgeIndexOnRing(
   p: WorldCoordinate,
@@ -43,8 +39,7 @@ export function midEdgeIndexOnRing(
 ): number {
   const n = ring.vertexIds.length;
   const at = (i: number): WorldCoordinate | undefined => getVertex(store, ring.vertexIds[i % n]!)?.coordinate;
-  // 緯度が離れた頂点と辺は、経度を寄せて測る前に除外する。頂点の多い輪では、ほとんどがこの判定で
-  // 除外される。
+  // 緯度が離れた頂点と辺は、先に除く。頂点の多い輪では、ほとんどがここで除かれる。
   const [south, north] = [p.lat - LAT_MARGIN_DEG, p.lat + LAT_MARGIN_DEG];
   const near: number[] = [];
   let first = n === 0 || among !== undefined ? undefined : at(0);
@@ -91,10 +86,8 @@ function contactOf(a: LeafFeature, b: LeafFeature, store: VertexStore): MidEdgeC
 }
 
 /**
- * 直轄領の作成処理が停止した段階のうち、T 字が原因になりうるもの。上位領域と下位領域の和（`resolve`）・
- * 下位領域どうしの和（`children`）・引き算・面積の検算・形の組み立てが該当し、目盛りより細い重なりによって
- * 和や差の計算が破綻する。上位領域の形そのものを解決できない段階（`original`）と半周の辺（`long-edge`）は T
- * 字が原因ではない。
+ * 直轄領を作る処理が止まった段階のうち、辺の途中に乗る頂点が原因になりうるもの。上位領域の形を
+ * 計算できない段階（`original`）と、半周以上の辺（`long-edge`）は、これが原因ではない。
  */
 export function stageMayComeFromMidEdge(stage: string): boolean {
   return (
@@ -107,17 +100,17 @@ export function stageMayComeFromMidEdge(stage: string): boolean {
   );
 }
 
-/** 輪が引く頂点の体が、どれも頂点の置き場にあるか（無ければ壊れた記録で、断る原因は T 字ではない）。 */
+/** 輪が使う頂点が、どれも `store` にあるか。 */
 function bodiesPresent(feature: LeafFeature, store: VertexStore): boolean {
   return feature.shape.rings.every((ring) => ring.vertexIds.every((id) => getVertex(store, id) !== undefined));
 }
 
 /**
- * 形を持つ末端 `parent` と、その下位領域 `childIds`（とその下の末端）のあいだの T 字を 1 つ探す。上位領域と
- * 下位領域の組を先に、下位領域どうしの組を後に、両方の向きで見る。見つからなければ undefined。
+ * 末端 `parent` とその下位領域 `childIds`（子孫も含む）の間で、辺の途中に乗る頂点を 1 つ探す。
+ * 上位領域と下位領域の組を先に見る。
  *
- * 直轄領を作れずに断るときだけ呼ぶ（地物の数の 2 乗の組を見るので、普段の確定では呼ばない）。どれかの面情報の
- * 頂点の体が欠けている（壊れた記録）なら、断る原因はそちらなので探さない。
+ * 地物の数の 2 乗の組を見るので、直轄領を作れずに断るときだけ呼ぶ。座標の無い頂点があれば、
+ * 原因はそちらなので探さない。
  */
 export function findMidEdgeContact(
   parent: LeafFeature,
