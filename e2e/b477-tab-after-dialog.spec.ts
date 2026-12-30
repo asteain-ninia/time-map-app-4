@@ -18,6 +18,7 @@ import {
   openPropertySection,
   worldToClient,
   type ScreenPoint,
+  clickWorld,
 } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
@@ -38,11 +39,6 @@ async function open(page: Page): Promise<void> {
   await jumpToYear(page, 1000);
 }
 
-async function clickWorld(page: Page, lon: number, lat: number, button: 'left' | 'right' = 'left'): Promise<void> {
-  const p = await worldToClient(page, { lon, lat });
-  await page.mouse.click(p.x, p.y, { button });
-}
-
 async function answerConflict(page: Page, how: 'apply' | 'cancel'): Promise<void> {
   const dialog = page.getByTestId('conflict-dialog');
   await expect(dialog).toBeVisible();
@@ -54,7 +50,7 @@ async function answerConflict(page: Page, how: 'apply' | 'cancel'): Promise<void
 /** 面 b を面 a の上へ引いて、重なりの解決を出す。 */
 async function dragOntoNeighbour(page: Page): Promise<void> {
   await page.getByTestId('tool-edit.select').click();
-  await clickWorld(page, 5, 5);
+  await clickWorld(page, [5, 5]);
   await expect(page.getByTestId('app-active-feature')).toHaveText('b');
   await page.getByTestId('tool-edit.move').click();
   const from = await worldToClient(page, { lon: 5, lat: 5 });
@@ -69,7 +65,7 @@ async function dragOntoNeighbour(page: Page): Promise<void> {
 async function bulkKindFromMap(page: Page, how: 'confirm' | 'cancel'): Promise<void> {
   await page.getByTestId('tool-edit.select').click();
   for (const id of ['a', 'b']) await page.getByTestId(`ledger-mark-${id}`).click();
-  await clickWorld(page, 5, 5, 'right');
+  await clickWorld(page, [5, 5], 'right');
   await page.getByTestId('context-menu').locator(`[data-item-kind="${MENU_ITEM_KIND.BulkKindLabel}"]`).click();
   await page.getByTestId('bulk-kind-input').fill('州');
   await page.getByTestId(`bulk-kind-${how}`).click();

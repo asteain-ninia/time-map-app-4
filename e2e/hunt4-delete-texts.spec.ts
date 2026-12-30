@@ -18,19 +18,13 @@ import {
   enterAddMode,
   jumpToYear,
   launchApp,
-  listedFeatureCount,
   openPropertySection,
   placeVertices,
   worldToClient,
   drag8,
 } from './helpers';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
-
-async function countListed(page: Page, name: string): Promise<number> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(name);
-  return listedFeatureCount(page);
-}
+import { countListed } from './ledger-steps';
 
 async function selectInList(page: Page, name: string, id: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();

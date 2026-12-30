@@ -3,30 +3,11 @@
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
-import { history } from '../src/domain/deletion/fixtures';
-import { createLeafFeature } from '../src/domain/feature';
-import { asFeatureId, asRingId, asVertexId } from '../src/domain/ids';
-import { createShape, createTerritoryRing, POLE_SIDE } from '../src/domain/ring';
-import { createVertex } from '../src/domain/vertex';
+import { POLE_SIDE } from '../src/domain/ring';
 import { ADD_STRINGS } from '../src/ui/add/strings';
-import { committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, returnToViewMode, worldToClient } from './helpers';
-import { writeProjectFile } from './fixtures/project-file';
-
-type LonLat = readonly [number, number];
-
-const COAST: readonly LonLat[] = [[-120, 20], [0, 30], [120, 20]];
-
-async function clickAt(page: Page, [lon, lat]: LonLat): Promise<void> {
-  const at = await worldToClient(page, { lon, lat });
-  await page.mouse.click(at.x, at.y);
-}
-
-/** 閲覧のみで `point` をクリックしたときに選ばれる国の番号。 */
-async function ownerAt(page: Page, point: LonLat): Promise<string> {
-  await clickAt(page, point);
-  return (await page.getByTestId('app-active-feature').textContent()) ?? '';
-}
+import { committedVertices, enterEditMode, jumpToYear, returnToViewMode, clickWorld } from './helpers';
+import { ownerAt, COAST, withCountry } from './world-circling-steps';
+import { saveAndReopen } from './save-reopen';
 
 /** 切り取った入り江は新しい国、残りは一周する輪郭のままの国 A、海はどちらでもない。 */
 async function expectDivided(page: Page): Promise<string> {
@@ -42,25 +23,12 @@ async function expectDivided(page: Page): Promise<string> {
 
 test('一周の国を分断線で分けると、入り江だけが新しい国になる。保存して開き直しても同じ', async () => {
   test.setTimeout(120_000);
-  const vertices = COAST.map(([lon, lat], i) => createVertex(asVertexId(`v${String(i)}`), { lon, lat }));
-  const feature = createLeafFeature(
-    asFeatureId('A'),
-    createBasicAttributes('国 A', 0, 1),
-    createColorInfo(true, '#102030', '#405060', '#708090'),
-    createShape([createTerritoryRing(asRingId('r-A'), vertices.map((v) => v.id), undefined, POLE_SIDE.North)]),
-  );
-  const histories = [history('A', [{ year: 1000, features: [feature], vertices }])];
-  const file = writeProjectFile('country.gimoza', { histories });
-
-  const { app, page } = await launchApp();
-  try {
-    expect(await loadProject(page, file)).toBe('loaded');
-    await jumpToYear(page, 1000);
+  await withCountry(COAST, POLE_SIDE.North, async (page, file) => {
     await enterEditMode(page);
     await page.getByTestId('tool-edit.knife').click();
-    await clickAt(page, [-60, 60]);
+    await clickWorld(page, [-60, 60]);
     await page.screenshot({ path: test.info().outputPath('1-target.png') });
-    for (const point of [[10, 0], [10, 65], [70, 65], [70, 0]] as const) await clickAt(page, point);
+    for (const point of [[10, 0], [10, 65], [70, 65], [70, 0]] as const) await clickWorld(page, point);
     await expect(page.getByTestId('knife-cut-count')).toHaveText('4');
     await page.getByTestId('knife-confirm-cut').click();
     await expect(page.getByTestId('knife-inheritor-dialog')).toBeVisible();
@@ -81,15 +49,8 @@ test('一周の国を分断線で分けると、入り江だけが新しい国�
     expect(shared.filter((id) => !cited.has(id))).toEqual([]);
 
     await enterEditMode(page);
-    await page.getByTestId('statusbar').click();
-    await page.keyboard.press('Control+s');
-    await page.getByTestId('overwrite-confirm').click(); // 開いたファイルへの初回の上書き。
-    await expect(page.getByTestId('statusbar-result')).toContainText('保存しました', { timeout: 30_000 });
-    expect(await loadProject(page, file)).toBe('loaded');
-    await expect(page.getByTestId('repair-dialog')).toHaveCount(0);
+    await saveAndReopen(page, file, { overwrites: true });
     await jumpToYear(page, 1000);
     expect(await expectDivided(page)).toBe(bay);
-  } finally {
-    await app.close();
-  }
+  });
 });

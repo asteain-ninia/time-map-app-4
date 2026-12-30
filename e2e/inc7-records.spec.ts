@@ -27,31 +27,17 @@ import {
   openPropertySection,
   projectStats,
 } from './helpers';
+import {
+  childId,
+  childName,
+  PARENT_ID,
+  PARENT_NAME,
+  OUTSIDER_ID,
+  OUTSIDER_NAME,
+  revealRow,
+} from './ledger-steps';
 
-const PARENT_ID = 'syn-nest-parent';
-const PARENT_NAME = '合成の連邦';
-const OUTSIDER_ID = 'syn-nest-outsider';
-const OUTSIDER_NAME = '合成の外の国';
 const CHILD_COUNT = 6;
-
-function childId(index: number): string {
-  return `syn-nest-child-${String(index)}`;
-}
-
-function childName(index: number): string {
-  return `合成州 ${String(index + 1).padStart(2, '0')}`;
-}
-
-/**
- * 一覧に 1 行を **表示する**。ツリー表示では集約地物の下位領域は折りたたまれていて DOM に
- * 存在しないため、名前で絞り込んで先祖を自動的に展開させる（増分 4 の「一致した子の先祖を自動で
- * 開く」）。
- */
-async function revealRow(page: Page, name: string, featureId: string): Promise<void> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(name);
-  await expect(page.getByTestId(`feature-list-item-${featureId}`)).toBeVisible();
-}
 
 /** 一覧タブを開いて 1 行選ぶ（素性欄がその地物に切り替わる）。 */
 async function selectInLedger(page: Page, name: string, featureId: string): Promise<void> {

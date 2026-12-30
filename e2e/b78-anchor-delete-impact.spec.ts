@@ -8,11 +8,11 @@ import {
   enterEditMode,
   jumpToYear,
   launchApp,
-  listedFeatureCount,
   loadSyntheticNested,
   openPropertySection,
   railMarkPositions,
 } from './helpers';
+import { countListed } from './ledger-steps';
 
 const FED = '第一連邦';
 const CHILD_ID = 'syn-nest-child-0';
@@ -39,12 +39,6 @@ async function loneFederation(page: Page): Promise<void> {
   await page.getByTestId('unified-list-filter').fill(CHILD_NAME);
   await page.getByTestId(`feature-list-item-${CHILD_ID}`).click();
   await expect(page.getByTestId('app-active-feature')).toHaveText(CHILD_ID);
-}
-
-async function countListed(page: Page, name: string): Promise<number> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(name);
-  return listedFeatureCount(page);
 }
 
 test.describe('B78 — 錨を消す前の板が、どの年にも存在しなくなる集約地物を言う', () => {

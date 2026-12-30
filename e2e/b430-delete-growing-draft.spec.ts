@@ -2,8 +2,14 @@ import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import {
-  committedVertices, enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, projectStats,
-  worldToClient,
+  committedVertices,
+  enterEditMode,
+  expectCoveredByDraftConfirm,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  projectStats,
+  clickWorld,
 } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
@@ -24,11 +30,7 @@ for (const mode of ['one-point', 'no-drawing', 'unheld-knife', 'unheld-select'] 
       await enterEditMode(page);
       const unheld = mode.startsWith('unheld-');
       await page.getByTestId(unheld ? 'tool-edit.select' : 'tool-edit.knife').click();
-      const click = async (lon: number, lat: number) => {
-        const p = await worldToClient(page, { lon, lat });
-        await page.mouse.click(p.x,p.y);
-      };
-      await click(0, 0);
+      await clickWorld(page, [0, 0]);
       const count = page.getByTestId('knife-point-count');
       if (unheld) {
         if (mode !== 'unheld-select') {
@@ -39,7 +41,7 @@ for (const mode of ['one-point', 'no-drawing', 'unheld-knife', 'unheld-select'] 
         }
         await expect(page.getByTestId('knife-confirm-cut')).toHaveCount(0);
       } else if (mode !== 'no-drawing') {
-        await click(-14, -10);
+        await clickWorld(page, [-14, -10]);
         await expect(count).toHaveText('1');
       } else {
         await expect(page.getByTestId('knife-confirm-cut')).toBeDisabled();

@@ -30,6 +30,7 @@ import {
   worldToClient,
 } from './helpers';
 import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { saveOverCopy } from './save-reopen';
 
 const WIDE_ID = 'area-188';
 const WIDE_NAME = 'ヴィオニア大陸付近の領域01';
@@ -45,21 +46,6 @@ const SEAM_CHILD = { west: 179.5, east: 180.5, south: -87.3, north: -86.7 };
 const SEAM_EAST = { lon: 179.8, lat: -87 };
 const SEAM_WEST = { lon: -179.8, lat: -87 };
 const directDomainName = `${WIDE_NAME} 直轄領`;
-
-/** 開いたコピーへ上書き保存する。読み込んだ先への初回の上書きは確認の板が出る（V12）。 */
-async function saveOverCopy(page: Page): Promise<void> {
-  await page.getByTestId('statusbar').click();
-  await page.keyboard.press('Control+s');
-  const overwrite = page.getByTestId('overwrite-dialog');
-  const asked = await overwrite
-    .waitFor({ state: 'visible', timeout: 5_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (asked) await page.getByTestId('overwrite-confirm').click();
-  await expect(page.getByTestId('statusbar-result')).toContainText('保存しました', {
-    timeout: 60_000,
-  });
-}
 
 interface Box {
   readonly west: number;

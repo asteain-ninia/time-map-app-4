@@ -22,7 +22,7 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 import {
   addInputLayerBox,
@@ -42,16 +42,13 @@ import {
   vertexHandlePositions,
   type ScreenPoint,
   rectCorners,
+  dragPointer,
+  worldToClient,
 } from './helpers';
 import { RING_BREAK_PHRASE_TEXT } from '../src/ui/strings';
 import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 import { drawnShapes, handleCount, type DrawnShapes } from './map-observations';
-
-/** 面を 1 つ描いて、その id を返す。 */
-async function face(page: Page, corners: readonly ScreenPoint[], name: string): Promise<string> {
-  await armAddAreaTool(page);
-  return drawFace(page, corners, { name });
-}
+import { face, closeGuideIfShown, keepFace, armRingOn, drawRingAndConfirm } from './conflict-steps';
 
 /** 編集モードで (x, y) の面を選び、道具 `tool` を構える。 */
 async function selectWithTool(
@@ -71,28 +68,6 @@ async function selectWithTool(
   await expect(page.getByTestId('app-active-feature')).toHaveText(id);
 }
 
-/** 画面の (sx, sy) から (tx, ty) へ、何度かに分けて引く（本物のドラッグ）。 */
-async function drag(page: Page, sx: number, sy: number, tx: number, ty: number): Promise<void> {
-  await page.mouse.move(sx, sy);
-  await page.mouse.down();
-  for (let i = 1; i <= 8; i += 1) {
-    await page.mouse.move(sx + ((tx - sx) * i) / 8, sy + ((ty - sy) * i) / 8);
-  }
-  await page.mouse.up();
-}
-
-/** 初回のガイドが出ていれば閉じる。 */
-async function closeGuideIfShown(page: Page): Promise<void> {
-  const guide = page.getByTestId('conflict-guide');
-  if (await guide.isVisible()) await page.getByTestId('conflict-guide-close').click();
-  await expect(guide).toHaveCount(0);
-}
-
-/** 重なりの行で、残す面を名前で選ぶ（名前は検査が描いた面のデータで、画面の文言ではない）。 */
-async function keepFace(row: Locator, name: string): Promise<void> {
-  await row.getByRole('radio', { name: new RegExp(name) }).check();
-}
-
 /** 板で止まった: 形は元のまま、状態行はドラッグの確定（「素性の変更」）も解消も言っていない。 */
 async function expectPausedUnchanged(page: Page, before: DrawnShapes): Promise<void> {
   await expect(page.getByTestId('conflict-dialog')).toBeVisible();
@@ -110,14 +85,8 @@ async function addRing(
   ty: number,
   corners: readonly ScreenPoint[],
 ): Promise<void> {
-  await enterEditMode(page);
-  await page.getByTestId('tool-edit.ring').click();
-  await expect(page.getByTestId('ring-edit-tool')).toBeVisible();
-  await page.mouse.click(tx, ty);
-  await expect(page.getByTestId('ring-edit-tool')).toHaveAttribute('data-flow', 'drafting');
-  for (const [x, y] of corners) await page.mouse.click(x, y);
-  await expect(page.getByTestId('ring-edit-vertex-count')).toHaveText(String(corners.length));
-  await page.getByTestId('ring-edit-confirm').click();
+  await armRingOn(page, tx, ty);
+  await drawRingAndConfirm(page, corners);
   await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を実行しました');
   await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
   await page.getByTestId('tool-edit.select').click();
@@ -153,7 +122,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
 
       // アルラーク国をバアカの真ん中へ運ぶ（面の移動には滑りの拘束が無い）。
       await selectWithTool(page, cx - 220, cy, arlakId, 'tool-edit.move');
-      await drag(page, cx - 220, cy, cx + 100, cy);
+      await dragPointer(page, [cx - 220, cy], [cx + 100, cy], 8);
       await expectPausedUnchanged(page, before);
 
       const row = page.getByTestId('conflict-rows').locator('li').first();
@@ -217,7 +186,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
 
       await selectWithTool(page, cx - 200, cy, capeId, 'tool-edit.vertex');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(3);
-      await drag(page, cx - 100, cy, cx + 150, cy);
+      await dragPointer(page, [cx - 100, cy], [cx + 150, cy], 8);
       await expectPausedUnchanged(page, before);
 
       const row = page.getByTestId('conflict-rows').locator('li').first();
@@ -234,7 +203,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
 
       // もう一度同じドラッグをして、島を残す → 岬が島の分だけ欠ける。島の輪郭は変わらず、岬の 2 つの
       // 切り口の角が島の辺の途中に共有頂点として入る（B198 の残り）。
-      await drag(page, cx - 100, cy, cx + 150, cy);
+      await dragPointer(page, [cx - 100, cy], [cx + 150, cy], 8);
       await expect(page.getByTestId('conflict-dialog')).toBeVisible();
       await keepFace(page.getByTestId('conflict-rows').locator('li').first(), '島');
       await page.getByTestId('conflict-apply').click();
@@ -299,7 +268,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       // A を選んで、共有している右上の頂点を真上へ引く。
       await selectWithTool(page, aCx, cy, aId, 'tool-edit.vertex');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(4);
-      await drag(page, aTopRight[0], aTopRight[1], aTopRight[0], aTopRight[1] - 110);
+      await dragPointer(page, [aTopRight[0], aTopRight[1]], [aTopRight[0], aTopRight[1] - 110], 8);
       await expectPausedUnchanged(page, before);
 
       // 止めたのは B と D の組（A は D に触れない）。
@@ -363,7 +332,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
 
       await selectWithTool(page, aCx, cy, aId, 'tool-edit.vertex');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(4);
-      await drag(page, aTopRight[0], aTopRight[1], aTopRight[0] + 20, aTopRight[1] - 90);
+      await dragPointer(page, [aTopRight[0], aTopRight[1]], [aTopRight[0] + 20, aTopRight[1] - 90], 8);
       await expectPausedUnchanged(page, before);
 
       // 溶接が及べば A と B は同じ角を引くので、この 2 面は重ならない。止めるのは B ／ D だけ。
@@ -413,7 +382,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       // 横切り、湾が島を覆う。
       await selectWithTool(page, cx + 150, cy + 110, bayId, 'tool-edit.vertex');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(8);
-      await drag(page, cx - 80, cy - 60, cx + 20, cy - 60);
+      await dragPointer(page, [cx - 80, cy - 60], [cx + 20, cy - 60], 8);
       await expectPausedUnchanged(page, before);
 
       const row = page.getByTestId('conflict-rows').locator('li').first();
@@ -459,7 +428,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
 
       await selectWithTool(page, cx - 250, cy, arlakId, 'tool-edit.vertex');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(7);
-      await drag(page, cx, cy, cx + 250, cy);
+      await dragPointer(page, [cx, cy], [cx + 250, cy], 8);
       await expectPausedUnchanged(page, before);
 
       const row = page.getByTestId('conflict-rows').locator('li').first();
@@ -521,7 +490,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       // （FR-28）。引いた先は B の右上の角から約 73px 離れていて、吸着しない。
       await selectWithTool(page, aCx, cy, aId, 'tool-edit.vertex');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(4);
-      await drag(page, aTopRight[0], aTopRight[1], aTopRight[0] + 2 * half + 70, aTopRight[1] - 20);
+      await dragPointer(page, [aTopRight[0], aTopRight[1]], [aTopRight[0] + 2 * half + 70, aTopRight[1] - 20], 8);
       await expectPausedUnchanged(page, before);
 
       // B を残す: B の交差は解決で消えないので断る。板の中で理由を言い、何も記録しない。
@@ -559,7 +528,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const undo = await page.getByTestId('app-can-undo').textContent();
 
       const [x, y] = corners[0]!;
-      await drag(page, x, y, cx + DEFAULT_FACE_HALF * 2, cy);
+      await dragPointer(page, [x, y], [cx + DEFAULT_FACE_HALF * 2, cy], 8);
 
       await expect(page.getByTestId('statusbar-result')).toContainText(RING_BREAK_PHRASE_TEXT.selfCross);
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
@@ -579,7 +548,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       await selectWithTool(page, cx - 220, cy, arlakId, 'tool-edit.vertex');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(4);
       const before = await drawnShapes(page);
-      await drag(page, cx - 300, cy - 40, cx - 280, cy - 20);
+      await dragPointer(page, [cx - 300, cy - 40], [cx - 280, cy - 20], 8);
       await expect.poll(async () => drawnShapes(page)).not.toEqual(before);
       await expect(dialog).toHaveCount(0);
       // 確定の文は何をしたかを言う（B138。以前は「素性の変更を行いました」）。
@@ -588,7 +557,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
 
       const moved = await drawnShapes(page);
       await page.getByTestId('tool-edit.move').click();
-      await drag(page, cx - 220, cy, cx - 220, cy + 120);
+      await dragPointer(page, [cx - 220, cy], [cx - 220, cy + 120], 8);
       await expect.poll(async () => drawnShapes(page)).not.toEqual(moved);
       await expect(dialog).toHaveCount(0);
       await expect(result).toContainText('地物の移動を実行しました');
@@ -607,32 +576,6 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
   });
 });
 
-/** 生きている描画の逆変換を 2 点で測って、世界→画面の式を作る。 */
-async function worldToScreen(
-  page: Page,
-): Promise<(lon: number, lat: number) => readonly [number, number]> {
-  const box = (await page.getByTestId('map-area').boundingBox())!;
-  const x0 = box.x + box.width * 0.25;
-  const x1 = box.x + box.width * 0.75;
-  const y0 = box.y + box.height * 0.25;
-  const y1 = box.y + box.height * 0.75;
-  const [p0, p1] = await page.evaluate(
-    ([a, b, c, d]) => {
-      const w = window as unknown as {
-        __E2E__: { screenToWorld: (x: number, y: number) => { lon: number; lat: number } | null };
-      };
-      return [w.__E2E__.screenToWorld(a, c), w.__E2E__.screenToWorld(b, d)];
-    },
-    [x0, x1, y0, y1] as const,
-  );
-  if (p0 === null || p1 === null) throw new Error('screenToWorld が使えない');
-  const ax = (p1.lon - p0.lon) / (x1 - x0);
-  const ay = (p1.lat - p0.lat) / (y1 - y0);
-  const bx = p0.lon - ax * x0;
-  const by = p0.lat - ay * y0;
-  return (lon, lat) => [(lon - bx) / ax, (lat - by) / ay];
-}
-
 test.describe('B98 — 実データのコピーで', () => {
   test.skip(!existsSync(canonicalPath), `実データ ${REAL_DATA_FILE} が無い`);
 
@@ -644,9 +587,8 @@ test.describe('B98 — 実データのコピーで', () => {
     const { app, page } = await launchAppWithProject(copy);
     try {
       await jumpToYear(page, 3000);
-      const toScreen = await worldToScreen(page);
       // アルラーク国（内側の点は `knife-v10-real.spec.ts` の探針の値）。
-      const [ix, iy] = toScreen(96.6, 57.37);
+      const { x: ix, y: iy } = await worldToClient(page, { lon: 96.6, lat: 57.37 });
       const report = (await leafReport(page, { names: ['アルラーク国'] })).entries[0]!;
 
       await selectWithTool(page, ix, iy, report.id, 'tool-edit.vertex');
@@ -660,23 +602,22 @@ test.describe('B98 — 実データのコピーで', () => {
       // この縮尺の全体図では吸着の半径（18.5px）の中に島の頂点があり、6px のつもりでも
       // 吸着してそこへ飛ぶ（`b102-snap-cap.spec.ts`）。ここで見たいのは吸着しないドラッグなので、
       // その頂点へ寄る。
-      const [zx, zy] = toScreen(nearest.lon, nearest.lat);
-      await page.mouse.move(zx, zy);
+      const nearestAt = await worldToClient(page, nearest);
+      await page.mouse.move(nearestAt.x, nearestAt.y);
       for (let i = 0; i < 40 && (await liveCamera(page)).zoom < 50; i += 1) {
         const beforeZoom = (await liveCamera(page)).zoom;
         await page.mouse.wheel(0, -240);
         await expect.poll(async () => (await liveCamera(page)).zoom).toBeGreaterThan(beforeZoom);
       }
       expect((await liveCamera(page)).zoom).toBeGreaterThanOrEqual(50);
-      const zoomedToScreen = await worldToScreen(page);
-      const [hx, hy] = zoomedToScreen(nearest.lon, nearest.lat);
-      const [tx, ty] = zoomedToScreen(96.6, 57.37);
+      const { x: hx, y: hy } = await worldToClient(page, nearest);
+      const { x: tx, y: ty } = await worldToClient(page, { lon: 96.6, lat: 57.37 });
       const dx = tx - hx;
       const dy = ty - hy;
       const d = Math.hypot(dx, dy);
       const before = await drawnShapes(page);
       let started = Date.now();
-      await drag(page, hx, hy, hx + (dx / d) * 6, hy + (dy / d) * 6);
+      await dragPointer(page, [hx, hy], [hx + (dx / d) * 6, hy + (dy / d) * 6], 8);
       await expect.poll(async () => drawnShapes(page)).not.toEqual(before);
       const vertexMs = Date.now() - started;
       console.log(`[B98] 実データの頂点のドラッグの確定 ${String(vertexMs)}ms`);
@@ -685,13 +626,13 @@ test.describe('B98 — 実データのコピーで', () => {
       await expect.poll(async () => drawnShapes(page)).toEqual(before);
       await page.getByTestId('map-fit-all').click();
       await expect.poll(async () => (await liveCamera(page)).zoom).toBeLessThan(50);
-      const [mx, my] = (await worldToScreen(page))(96.6, 57.37);
+      const { x: mx, y: my } = await worldToClient(page, { lon: 96.6, lat: 57.37 });
 
       // 面の移動: 隣と接している国を 10px ずらすと重なるので、板で止まる。共有頂点を引かれた隣の輪郭が
       // 交わっていても、解決のあとの形を確認するため板の前では拒否しない（B127）。
       await page.getByTestId('tool-edit.move').click();
       started = Date.now();
-      await drag(page, mx, my, mx + 10, my);
+      await dragPointer(page, [mx, my], [mx + 10, my], 8);
       await expect(page.getByTestId('conflict-dialog')).toBeVisible();
       const moveMs = Date.now() - started;
       console.log(`[B98] 実データの面の移動が板で止まるまで ${String(moveMs)}ms`);

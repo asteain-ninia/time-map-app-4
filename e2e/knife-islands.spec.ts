@@ -9,10 +9,18 @@ import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { ISLAND_PLACE } from '../src/domain/knife/islands';
 import { SPLIT_REJECT_TEXT } from '../src/domain/knife/messages';
 import { createShape } from '../src/domain/ring';
-import { enterEditMode, jumpToYear, launchApp, leafReport, loadProject, returnToViewMode, worldToClient } from './helpers';
+import {
+  enterEditMode,
+  jumpToYear,
+  launchApp,
+  leafReport,
+  loadProject,
+  returnToViewMode,
+  worldToClient,
+  type LonLat,
+  clickWorld,
+} from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
-
-type LonLat = readonly [number, number];
 
 const LANDS = [
   leafTile('main', -60, -20, 50, 50),
@@ -28,11 +36,6 @@ function writeProject(): string {
   return writeProjectFile('islands.gimoza', { histories });
 }
 
-async function clickAt(page: Page, [lon, lat]: LonLat): Promise<void> {
-  const at = await worldToClient(page, { lon, lat });
-  await page.mouse.click(at.x, at.y);
-}
-
 /** 国を読み込み、分割ツールで本土を対象に選んで `line` を描く。 */
 async function drawCut(page: Page, line: readonly LonLat[]): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -40,8 +43,8 @@ async function drawCut(page: Page, line: readonly LonLat[]): Promise<void> {
   await jumpToYear(page, 1000);
   await enterEditMode(page);
   await page.getByTestId('tool-edit.knife').click();
-  await clickAt(page, [-35, 10]);
-  for (const point of line) await clickAt(page, point);
+  await clickWorld(page, [-35, 10]);
+  for (const point of line) await clickWorld(page, point);
   await expect(page.getByTestId('knife-cut-count')).toHaveText(String(line.length));
 }
 
@@ -92,7 +95,7 @@ test('本土を通り抜けて飛び地の中で折り返す線は、確定を�
     await page.getByTestId('statusbar').click();
     await page.keyboard.press('Control+z');
     await expect(page.getByTestId('knife-cut-count')).toHaveText('2');
-    await clickAt(page, [60, 0]);
+    await clickWorld(page, [60, 0]);
     await page.getByTestId('knife-confirm-cut').click();
     await expect(page.getByTestId('knife-inheritor-dialog')).toBeVisible();
   });
@@ -121,7 +124,7 @@ test('飛び地だけを通る線では、本土は割れずに行き先の一�
     await expect.poll(inside).toEqual([true, true, true, false]);
     // 南側をクリックすると、国 A でない地物が選ばれる。
     await returnToViewMode(page);
-    await clickAt(page, [25, -10]);
+    await clickWorld(page, [25, -10]);
     await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
     await expect(page.getByTestId('app-active-feature')).not.toHaveText('A');
   });
@@ -185,7 +188,7 @@ test('閉じた線で囲んだ島だけを新しい地物に入れ、空の片�
   await withApp(async (page) => {
     const loop = [[-1, -30], [50, -30], [50, 40], [-1, 40]] as const;
     await drawCut(page, loop);
-    await clickAt(page, loop[0]);
+    await clickWorld(page, loop[0]);
     await expect(page.getByTestId('knife-cut-count')).toHaveText('4');
     await page.getByTestId('knife-confirm-cut').click();
     const dialog = page.getByTestId('knife-inheritor-dialog');
@@ -221,7 +224,7 @@ test('閉じた線に触れた大きい島は行き先を選べず、離れた�
   await withApp(async (page) => {
     const loop = [[-70, -30], [20, -30], [20, 40], [-70, 40]] as const;
     await drawCut(page, loop);
-    await clickAt(page, loop[0]);
+    await clickWorld(page, loop[0]);
     await expect(page.getByTestId('knife-cut-count')).toHaveText('4');
     await page.getByTestId('knife-confirm-cut').click();
     await expect(page.getByTestId('knife-inheritor-dialog')).toBeVisible();

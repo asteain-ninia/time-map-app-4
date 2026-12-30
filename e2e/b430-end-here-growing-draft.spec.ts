@@ -2,8 +2,15 @@ import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import {
-  committedVertices, enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, projectStats,
-  railMarkPositions, worldToClient,
+  committedVertices,
+  enterEditMode,
+  expectCoveredByDraftConfirm,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  projectStats,
+  railMarkPositions,
+  clickWorld,
 } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
@@ -23,18 +30,14 @@ for (const mode of ['short', 'approved', 'no-draft', 'future'] as const) {
       await jumpToYear(page, 1150);
       await enterEditMode(page);
       if (mode !== 'no-draft') await page.getByTestId('tool-edit.knife').click();
-      const clickMap = async (lon: number, lat: number) => {
-        const point = await worldToClient(page, { lon, lat });
-        await page.mouse.click(point.x, point.y);
-      };
-      await clickMap(0, 0);
+      await clickWorld(page, [0, 0]);
       const count = page.getByTestId('knife-point-count');
       const cut = page.getByTestId('knife-confirm-cut');
       const startedReady = mode === 'approved' || mode === 'future';
       if (mode !== 'no-draft') {
-        await clickMap(-14, -10);
+        await clickWorld(page, [-14, -10]);
         if (startedReady) {
-          await clickMap(14, 10);
+          await clickWorld(page, [14, 10]);
           await expect(count).toHaveText('2');
           await expect(cut).toBeEnabled();
         } else {

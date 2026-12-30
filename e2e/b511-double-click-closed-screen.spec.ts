@@ -38,6 +38,7 @@ import {
   worldToClient,
   type ScreenPoint,
   armToolUnselected,
+  clickWorld,
 } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
@@ -75,11 +76,6 @@ async function openProject(): Promise<void> {
   await enterEditMode(page);
 }
 
-async function tap(lon: number, lat: number): Promise<void> {
-  const p = await worldToClient(page, { lon, lat });
-  await page.mouse.click(p.x, p.y);
-}
-
 /** b をまたぐ四角を描いて［保存］し、重なりの解決の画面を出す。 */
 async function openConflictByDrawing(): Promise<void> {
   await openProject();
@@ -96,7 +92,7 @@ async function openConflictByDrawing(): Promise<void> {
 async function openConflictByMoving(): Promise<void> {
   await openProject();
   await click('tool-edit.select');
-  await tap(-25, 0);
+  await clickWorld(page, [-25, 0]);
   await expect(page.getByTestId('app-active-feature')).toHaveText('b');
   await click('tool-edit.move');
   const [from, to] = [await worldToClient(page, { lon: -25, lat: 0 }), await worldToClient(page, { lon: 5, lat: 0 })];
@@ -114,7 +110,7 @@ async function menu(name: string, command: string): Promise<void> {
 /** 確定済みの未保存の変更を 1 つ作る（一覧で b の名前を変える）。 */
 async function renameB(): Promise<void> {
   await openProject();
-  await tap(-25, 0);
+  await clickWorld(page, [-25, 0]);
   await page.getByTestId('ledger-scroller').press('F2');
   await page.getByTestId('ledger-name-input-b').fill('変えた名前');
   await page.getByTestId('ledger-name-input-b').press('Enter');

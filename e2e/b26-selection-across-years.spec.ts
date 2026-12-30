@@ -13,19 +13,10 @@ import { EDIT_PLAN_STRINGS } from '../src/ui/property/edit-plan-strings';
 import { APP_STRINGS } from '../src/ui/shell/strings';
 
 import { enterEditMode, jumpToYear, launchApp, loadSyntheticNested } from './helpers';
+import { OUTSIDER_ID, OUTSIDER_NAME, selectRow } from './ledger-steps';
 
-const OUTSIDER_ID = 'syn-nest-outsider';
-const OUTSIDER_NAME = '合成の外の国';
 const CHILD_ID = 'syn-nest-child-0';
 const CHILD_NAME = '合成州 01';
-
-async function selectRow(page: Page, name: string, featureId: string): Promise<void> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(name);
-  await page.getByTestId(`feature-list-item-${featureId}`).click();
-  await expect(page.getByTestId('app-active-feature')).toHaveText(featureId);
-  await page.getByTestId('sidebar-tab-properties').click();
-}
 
 /** 年の欄から焦点を外す（Delete や Ctrl+K を欄の文字ではなく画面の操作として押す）。 */
 async function blurField(page: Page): Promise<void> {
@@ -44,6 +35,7 @@ test.describe('B26 — 年を動かしても選択を保つ', () => {
       await enterEditMode(page);
       await jumpToYear(page, 1200);
       await selectRow(page, OUTSIDER_NAME, OUTSIDER_ID);
+      await page.getByTestId('sidebar-tab-properties').click();
 
       await jumpToYear(page, 500);
       await expect(page.getByTestId('app-active-feature')).toHaveText(OUTSIDER_ID);
@@ -90,6 +82,7 @@ test.describe('B26 — 年を動かしても選択を保つ', () => {
       await enterEditMode(page);
       await jumpToYear(page, 1200);
       await selectRow(page, CHILD_NAME, CHILD_ID);
+      await page.getByTestId('sidebar-tab-properties').click();
 
       await jumpToYear(page, 500);
       await expect(page.getByTestId('app-active-feature')).toHaveText(CHILD_ID);

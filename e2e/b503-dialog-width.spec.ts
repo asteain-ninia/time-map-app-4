@@ -8,7 +8,14 @@ import { expect, test, type Page } from '@playwright/test';
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
 import type { Feature } from '../src/domain/feature';
 
-import { answerDraftDiscardIfAsked, enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
+import {
+  answerDraftDiscardIfAsked,
+  enterEditMode,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  clickWorld,
+} from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
 const NAMES = {
@@ -44,11 +51,6 @@ function writeProject(name: string): string {
       ),
     ],
   });
-}
-
-async function clickWorld(page: Page, lon: number, lat: number): Promise<void> {
-  const p = await worldToClient(page, { lon, lat });
-  await page.mouse.click(p.x, p.y);
 }
 
 async function expectFits(page: Page, testId: string, confirmTestId?: string): Promise<void> {
@@ -94,8 +96,8 @@ for (const [label, name] of Object.entries(NAMES)) {
       await enterEditMode(page);
 
       await page.getByTestId('tool-edit.merge').click();
-      await clickWorld(page, -5, 0);
-      await clickWorld(page, 5, 0);
+      await clickWorld(page, [-5, 0]);
+      await clickWorld(page, [5, 0]);
       await expect(page.getByTestId('merge-target-count')).toHaveText('2');
       await page.getByTestId('merge-confirm').click();
       await page.getByTestId('merge-parent-existing').click();
@@ -111,9 +113,9 @@ for (const [label, name] of Object.entries(NAMES)) {
       await page.getByTestId('merge-options-cancel').click();
 
       await page.getByTestId('tool-edit.knife').click();
-      await clickWorld(page, -5, 0);
-      await clickWorld(page, -12, 5);
-      await clickWorld(page, 1, 5);
+      await clickWorld(page, [-5, 0]);
+      await clickWorld(page, [-12, 5]);
+      await clickWorld(page, [1, 5]);
       await expect(page.getByTestId('knife-cut-count')).toHaveText('2');
 
       await page.getByTestId('tool-edit.merge').click();

@@ -28,7 +28,6 @@ import {
   jumpToYear,
   launchApp,
   listedFeatureCount,
-  loadSyntheticNested,
   openPropertySection,
   projectStats,
   railLaneStats,
@@ -38,47 +37,17 @@ import {
   type LaunchedApp,
   yearToLanePx,
 } from './helpers';
-
-const PARENT_ID = 'syn-nest-parent';
-const PARENT_NAME = '合成の連邦';
-
-function childId(index: number): string {
-  return `syn-nest-child-${String(index)}`;
-}
-function childName(index: number): string {
-  return `合成州 ${String(index + 1).padStart(2, '0')}`;
-}
-
-/** 一覧で 1 行を出す（集約地物の下位領域は畳まれているので名前で絞り込む）。 */
-async function revealRow(page: Page, name: string, featureId: string): Promise<void> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(name);
-  await expect(page.getByTestId(`feature-list-item-${featureId}`)).toBeVisible();
-}
-
-async function selectRow(page: Page, name: string, featureId: string): Promise<void> {
-  await revealRow(page, name, featureId);
-  await page.getByTestId(`feature-list-item-${featureId}`).click();
-  await expect(page.getByTestId('app-active-feature')).toHaveText(featureId);
-}
-
-async function markRow(page: Page, name: string, featureId: string): Promise<void> {
-  await revealRow(page, name, featureId);
-  await page.getByTestId(`ledger-mark-${featureId}`).check();
-}
-
-/** 打鍵の持ち主が地図側になるよう、一覧の余白を押して焦点を外す。 */
-async function blurToLedger(page: Page): Promise<void> {
-  await page.getByTestId('unified-list-filter').fill('');
-  await page.getByTestId('ledger-scroller').click({ position: { x: 5, y: 5 } });
-}
-
-/** 合成の入れ子を載せて編集できる状態にし、`year` へ動かす。 */
-async function nested(page: Page, children: number, years: readonly number[], year: number): Promise<void> {
-  await loadSyntheticNested(page, children, years);
-  await enterEditMode(page);
-  await jumpToYear(page, year);
-}
+import {
+  childId,
+  childName,
+  PARENT_ID,
+  PARENT_NAME,
+  revealRow,
+  selectRow,
+  markRow,
+  blurToLedger,
+  nested,
+} from './ledger-steps';
 
 // ---------------------------------------------------------------------------
 // ① 決定 (2): 終わらせる前の影響の板

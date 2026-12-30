@@ -32,6 +32,7 @@ import {
   selectedVertexIds,
   vertexHandlePositions,
   worldToClient,
+  dragPointer,
 } from './helpers';
 import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 
@@ -45,10 +46,7 @@ async function drag(
   dx: number,
   dy: number,
 ): Promise<void> {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
-  await page.mouse.up();
+  await dragPointer(page, [from.x, from.y], [from.x + dx, from.y + dy], 6);
 }
 
 async function armMoveTool(page: Page): Promise<void> {

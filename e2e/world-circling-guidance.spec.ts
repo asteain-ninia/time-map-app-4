@@ -2,30 +2,19 @@
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
-import { history } from '../src/domain/deletion/fixtures';
-import { createLeafFeature } from '../src/domain/feature';
-import { asFeatureId, asRingId, asVertexId } from '../src/domain/ids';
 import { SPLIT_REJECT_TEXT } from '../src/domain/knife/messages';
-import { createShape, createTerritoryRing, POLE_SIDE } from '../src/domain/ring';
-import { createVertex } from '../src/domain/vertex';
+import { POLE_SIDE } from '../src/domain/ring';
 import { ADD_STRINGS } from '../src/ui/add/strings';
 import { KNIFE_STRINGS } from '../src/ui/knife/strings';
 import { RING_EDIT_STRINGS } from '../src/ui/ring-edit/strings';
-import { enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
-import { writeProjectFile } from './fixtures/project-file';
+import { enterEditMode, worldToClient, type LonLat, clickWorld } from './helpers';
+import { COAST, withCountry } from './world-circling-steps';
 
-type LonLat = readonly [number, number];
-
-const COAST: readonly LonLat[] = [[-120, 20], [0, 30], [120, 20]];
 /** 国 A の中を通って世界を一周する 3 点。 */
 const LOOP: readonly LonLat[] = [[-120, 60], [0, 60], [120, 60]];
 
 async function clickAt(page: Page, ...points: readonly LonLat[]): Promise<void> {
-  for (const [lon, lat] of points) {
-    const at = await worldToClient(page, { lon, lat });
-    await page.mouse.click(at.x, at.y);
-  }
+  for (const point of points) await clickWorld(page, point);
 }
 
 /** オプションバーの案内が `text` で、途中で切れていない。 */
@@ -38,20 +27,7 @@ async function expectWholeGuide(page: Page, text: string): Promise<void> {
 
 test('一周の国の中に描いた面は、その国が上位領域の既定になる。一周の分断線は北側と南側に分ける案内をし、一周の範囲の穴あけは、代わりの方法を言って断る', async () => {
   test.setTimeout(120_000);
-  const vertices = COAST.map(([lon, lat], i) => createVertex(asVertexId(`v${String(i)}`), { lon, lat }));
-  const feature = createLeafFeature(
-    asFeatureId('A'),
-    createBasicAttributes('国 A', 0, 1),
-    createColorInfo(true, '#102030', '#405060', '#708090'),
-    createShape([createTerritoryRing(asRingId('r-A'), vertices.map((v) => v.id), undefined, POLE_SIDE.North)]),
-  );
-  const histories = [history('A', [{ year: 1000, features: [feature], vertices }])];
-  const file = writeProjectFile('country.gimoza', { histories });
-
-  const { app, page } = await launchApp();
-  try {
-    expect(await loadProject(page, file)).toBe('loaded');
-    await jumpToYear(page, 1000);
+  await withCountry(COAST, POLE_SIDE.North, async (page) => {
     await enterEditMode(page);
     const guide = page.getByTestId('option-bar-next-step');
     /** 作成中の形を破棄する。選んだ国はそのまま残る。 */
@@ -127,7 +103,5 @@ test('一周の国の中に描いた面は、その国が上位領域の既定�
     // 国 A・州 1・直轄領。
     await expect(page.locator('[data-testid^="feature-list-item-"]')).toHaveCount(3);
     await page.screenshot({ path: test.info().outputPath('7-province.png') });
-  } finally {
-    await app.close();
-  }
+  });
 });

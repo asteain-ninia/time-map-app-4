@@ -2,8 +2,14 @@ import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import {
-  committedVertices, enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, projectStats,
-  worldToClient,
+  committedVertices,
+  enterEditMode,
+  expectCoveredByDraftConfirm,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  projectStats,
+  clickWorld,
 } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
@@ -21,15 +27,11 @@ for (const response of ['return', 'discard', 'two-points'] as const) {
       await jumpToYear(page, 1150);
       await enterEditMode(page);
       await page.getByTestId('tool-edit.knife').click();
-      const clickMap = async (lon: number, lat: number) => {
-        const point = await worldToClient(page, { lon, lat });
-        await page.mouse.click(point.x, point.y);
-      };
-      await clickMap(0, 0);
-      await clickMap(-14, -10);
+      await clickWorld(page, [0, 0]);
+      await clickWorld(page, [-14, -10]);
       const count = page.getByTestId('knife-point-count');
       const points = response === 'two-points' ? 2 : 1;
-      if (points === 2) await clickMap(14, 10);
+      if (points === 2) await clickWorld(page, [14, 10]);
       await expect(count).toHaveText(String(points));
       const selected = page.getByTestId('app-active-feature');
       await expect(selected).toHaveText('b');

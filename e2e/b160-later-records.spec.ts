@@ -19,9 +19,9 @@ import {
   leaveViewMode,
   loadProject,
   projectStats,
-  type LoadProjectOutcome,
 } from './helpers';
 import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { reopenWithoutBoards } from './save-reopen';
 
 const NOR = { id: 'agg-03', name: '正統ノル王国' };
 const DERE = { id: 'agg-02', name: 'デーレ共和国' };
@@ -120,19 +120,6 @@ async function saveWithoutPreSave(page: Page): Promise<void> {
     await page.waitForTimeout(400);
   }
   await expect(result).toContainText('保存しました');
-}
-
-/** 開き直す。**修復の板・未保存の確認が出たら失敗にする**（inc7-fix2 と同じ形）。 */
-async function reopenWithoutBoards(page: Page, path: string): Promise<LoadProjectOutcome> {
-  const loading = loadProject(page, path);
-  const boards = page.locator('[data-testid="repair-dialog"],[data-testid="unsaved-dialog"]').first();
-  const shown = boards
-    .waitFor({ state: 'visible', timeout: 30_000 })
-    .then(() => 'board' as const)
-    .catch(() => 'none' as const);
-  const first = await Promise.race([loading, shown]);
-  if (first === 'board') throw new Error(`開き直しで板が出た: ${(await boards.textContent()) ?? ''}`);
-  return first === 'none' ? loading : first;
 }
 
 /** その年の、その地物の上位領域の欄の文字（選んでいる地物が違うときだけ選び直す）。 */
