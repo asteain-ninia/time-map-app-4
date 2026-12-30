@@ -1,8 +1,8 @@
 // U33 recolor binding (FR-100 / FR-101): the store/App-INDEPENDENT wiring that
 // turns a committed structural Command<DomainRoot> into "structure + auto-recolor
 // as ONE undo unit". It adapts the concrete DomainProject root to the domain
-// recolor adapter's FeatureColorPort and derives the before/after same-layer
-// adjacency graphs from the leaves effective at the commit's anchor time. The
+// recolor adapter's FeatureColorPort and derives the before/after adjacency graphs (including the countries' constituent leaves)
+// at the commit's anchor time. The
 // App-side funnel (recordCommand) calls maybeComposeAutoRecolor; everything here
 // is pure and unit-driven (no store, no React) so it is exercised in isolation.
 //
@@ -22,6 +22,7 @@
 // the port, the palette and the two adjacency snapshots (教訓 5.6 / 5.20).
 
 import type { ColorInfo } from '../../domain/attributes';
+import { changedHistoryIds } from '../../domain/affiliation/series-intervals';
 import type { Command } from '../../domain/command/command';
 import {
   type AdjacencyTransition,
@@ -34,12 +35,14 @@ import {
   createPalette,
 } from '../../domain/coloring';
 import { buildAdjacencyFromLeaves, createLeafAdjacencyMemo } from '../../domain/coloring/adjacency-from-features';
+import { countryColorNodes, createCountryAdjacencyMemo, hasCountryRecords } from '../../domain/coloring/country-adjacency';
 import { colorPeriodNeighbors } from '../../domain/editing/color-period-neighbors';
+import { hasHistoricalCountryRecords } from '../../domain/editing/country-color-period-neighbors';
 import {
   rewriteFeatureColorAtTime,
   rewriteFeatureColorsAtTime,
 } from '../../domain/editing/recolor-at-time';
-import { FEATURE_KIND, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import { existenceIntervals } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -47,7 +50,7 @@ import { getCalendar, type Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 
-import { featuresAt, liveExistenceIndex } from '../live-lookup';
+import { existingFeaturesAt, featuresAt, liveExistenceIndex } from '../live-lookup';
 
 /** The concrete live root the recolor is wired against (== consistency-context's DomainRoot). */
 export type DomainRoot = DomainProject;
@@ -96,13 +99,19 @@ export function domainRootColorPort(
     },
     autoColorEnabledById(root: DomainRoot): ReadonlyMap<FeatureId, boolean> {
       const enabled = new Map<FeatureId, boolean>();
-      for (const feature of featuresAt(root, time)) {
-        // Only area (leaf) features are auto-color targets (FR-101).
-        if (feature.kind === FEATURE_KIND.Leaf) {
+      const features = existingFeaturesAt(root, time);
+      if (hasCountryRecords(features)) {
+        const nodes = countryColorNodes(features);
+        for (const feature of features) if (nodes.has(feature.id)) enabled.set(feature.id, feature.color.autoColorEnabled);
+      } else {
+        for (const feature of features) if (feature.kind === FEATURE_KIND.Leaf) {
           enabled.set(feature.id, feature.color.autoColorEnabled);
         }
       }
       return enabled;
+    },
+    recoloredIds(before, after) {
+      return changedHistoryIds(before.histories, after.histories);
     },
     withColor(root: DomainRoot, id: FeatureId, color: ColorInfo): DomainRoot {
       // Guard the lossless no-op identity contract: an absent feature returns the
@@ -137,7 +146,7 @@ export function domainRootColorPort(
 
 /**
  * `time` に存在する地物を id で引くマップを、ルートごとにキャッシュして返す関数を作る（純粋関数。
- * ルートは不変な値なので、同じルートには同じマップを返す）。中身は `featuresAt(root, time)` の
+ * ルートは不変な値なので、同じルートには同じマップを返す）。中身は `existingFeaturesAt(root, time)` の
  * 並びで、同じ id は先の要素を採用する（`featureByIdAt`（live-lookup）の `find` と同じ結果）。
  */
 function createFeatureByIdAt(time: TimePoint): (root: DomainRoot) => ReadonlyMap<FeatureId, Feature> {
@@ -146,26 +155,53 @@ function createFeatureByIdAt(time: TimePoint): (root: DomainRoot) => ReadonlyMap
     const known = memo.get(root);
     if (known !== undefined) return known;
     const byId = new Map<FeatureId, Feature>();
-    for (const f of featuresAt(root, time)) if (!byId.has(f.id)) byId.set(f.id, f);
+    for (const f of existingFeaturesAt(root, time)) if (!byId.has(f.id)) byId.set(f.id, f);
     memo.set(root, byId);
     return byId;
   };
 }
 
 /**
- * Whether ANY auto-color-enabled leaf is effective at `time`. The recolor
+ * Whether ANY independently colored area or country is auto-color-enabled. The recolor
  * short-circuit: an all-manual project (e.g. every one of the 722 DERLE features
  * with autoColorEnabled=false) has nothing to colour, so the adjacency graph is
  * never even built (a per-commit perf gate).
  */
-function hasAutoColorTargetAt(root: DomainRoot, time: TimePoint): boolean {
-  for (const feature of featuresAt(root, time)) {
-    if (feature.kind === FEATURE_KIND.Leaf && feature.color.autoColorEnabled) return true;
+function hasAutoColorTargetAt(features: readonly Feature[]): boolean {
+  if (hasCountryRecords(features)) {
+    const nodes = countryColorNodes(features);
+    return features.some((f) => nodes.has(f.id) && f.color.autoColorEnabled);
   }
-  return false;
+  return features.some((f) => f.kind === FEATURE_KIND.Leaf && f.color.autoColorEnabled);
 }
 
 const leafAdjacencyMemo = createLeafAdjacencyMemo();
+const countryAdjacencyMemo = createCountryAdjacencyMemo();
+
+/**
+ * 解決後の形を読む既存の口は表示の地物番号で渡される。直轄領だけの国は表示では国の番号、実記録では
+ * 直轄領の番号なので、形の読み替えだけを実記録側へ移す。名前・色・所属は実記録を使う。
+ */
+function outlinesForActual(
+  root: DomainRoot, time: TimePoint, actual: readonly Feature[],
+  outlines: (features: readonly Feature[]) => readonly Feature[],
+): readonly Feature[] {
+  const displayed = featuresAt(root, time);
+  const resolved = outlines(displayed);
+  if (displayed === resolved) return actual;
+  if (displayed === actual) return resolved;
+  const before = new Map(displayed.map((f) => [f.id, f]));
+  const after = new Map(resolved.map((f) => [f.id, f]));
+  return actual.flatMap<Feature>((f) => {
+    if (f.kind !== FEATURE_KIND.Leaf) return [f];
+    const id = !before.has(f.id) && isDirectDomainLeaf(f) && f.parentId !== undefined &&
+      before.get(f.parentId)?.kind === FEATURE_KIND.Leaf ? f.parentId : f.id;
+    if (!before.has(id)) return [f];
+    const projected = after.get(id);
+    if (projected === undefined) return [];
+    return projected.kind === FEATURE_KIND.Leaf && projected.shape !== f.shape ? [{ ...f, shape: projected.shape }] : [f];
+  });
+}
 
 /**
  * Wrap a committed structural command so its auto-recolor side-effect (FR-100 /
@@ -199,12 +235,17 @@ export function maybeComposeAutoRecolor(
   outlines: (features: readonly Feature[]) => readonly Feature[] = (features) => features,
 ): Command<DomainRoot> {
   const postRoot = command.execute(baseline).state;
-  if (!hasAutoColorTargetAt(postRoot, time)) return command;
+  const actualCurrent = existingFeaturesAt(postRoot, time);
+  if (!hasAutoColorTargetAt(actualCurrent)) return command;
 
   const calendar = getCalendar(baseline.settings.calendarId);
-  const previousFeatures = outlines(featuresAt(baseline, time));
-  const currentFeatures = outlines(featuresAt(postRoot, time));
-  const transition: AdjacencyTransition = leafAdjacencyMemo(previousFeatures, currentFeatures, buildAdjacencyFromLeaves);
+  const actualPrevious = existingFeaturesAt(baseline, time);
+  const countries = hasHistoricalCountryRecords(baseline.histories) || hasHistoricalCountryRecords(postRoot.histories);
+  const previousFeatures = countries ? outlinesForActual(baseline, time, actualPrevious, outlines) : outlines(featuresAt(baseline, time));
+  const currentFeatures = countries ? outlinesForActual(postRoot, time, actualCurrent, outlines) : outlines(featuresAt(postRoot, time));
+  const transition: AdjacencyTransition = countries
+    ? countryAdjacencyMemo(previousFeatures, currentFeatures)
+    : leafAdjacencyMemo(previousFeatures, currentFeatures, buildAdjacencyFromLeaves);
   const palettes: PaletteTransition = {
     previous: paletteFromRoot(baseline),
     current: paletteFromRoot(postRoot),

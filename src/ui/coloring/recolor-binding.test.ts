@@ -378,7 +378,7 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
     } finally { spy.mockRestore(); }
   });
 
-  it('末端の集合を変えずに所属変更して層が変わる確定でも前グラフを組まない', () => {
+  it('末端の集合を変えずに国へ所属変更しても、国の塗り分けへ切り替わる', () => {
     const a = leafFeature('A', ['s1','a2','a3'], color(true,'#000000'));
     const b = leafFeature('B', ['s1','b2','b3'], color(true,'#000000'));
     const c = withParentId(leafFeature('C', ['c1','c2','c3'], color(true,'#000000')), asFeatureId('G'));
@@ -388,10 +388,10 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
     const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
     try {
       const cmd = maybeComposeAutoRecolor(swapCommand(baseline,after),baseline,T);
-      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).not.toHaveBeenCalled();
       expect(isCompositeCommand(cmd)).toBe(true);
       const next=cmd.execute(baseline).state;
-      expect(fillOf(next,'A')).toBe(fillOf(next,'B'));
+      expect(fillOf(next,'G')).not.toBe(fillOf(next,'B'));
       expect(cmd.undo(next).state).toBe(baseline);
     } finally { spy.mockRestore(); }
   });

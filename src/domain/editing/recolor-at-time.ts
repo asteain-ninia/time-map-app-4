@@ -3,20 +3,19 @@
 //
 // 書くのは見ている年の歴史の錨だけ（`docs/技術方針.md` §6.9）。例外は、
 // 呼び手が `intoLaterAnchors` に挙げた地物（同じ確定が後の年の歴史の錨まで作った地物）で、後の年の歴史の錨のうち、
-// 見ている年の書き込む前の色と同じ色のものにも同じ色を書く。その地物が後の年に直轄領を持つなら、直轄領の色も、ほかの
-// 確定と同じ 1 本（`promotion/direct-domain-follow.ts` の `syncDirectDomainLooks`）で上位領域の色に揃える。
+// 見ている年の書き込む前の色と同じ色のものにも同じ色を書く。国の色を変えた区間では、利用者が色を直した印のない
+// 直轄領の色も揃える（B303・B587）。区間の外の色や名前を変えない。
 
 import { createAnchorSnapshot, type Anchor } from '../anchor';
 import { applyPastEdit, effectiveEnd, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import type { TimeInterval } from '../affiliation/series-intervals';
+import { intersectIntervals, insideAny, splitSeriesAtTimes, type TimeInterval } from '../affiliation/series-intervals';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId } from '../ids';
-import { pruneVertexStore, withColor, type Feature } from '../feature';
+import { FEATURE_KIND, isDirectDomainLeaf, pruneVertexStore, withColor, type Feature } from '../feature';
 import { colorInfoEqual, type ColorInfo } from '../attributes';
 import type { FeatureHistory } from '../persistence/serialize';
-import { syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 import { recordInSeriesAt } from './containing-history';
 import { anchorFor, snapshotOrEmpty } from './anchor-write';
 
@@ -71,10 +70,18 @@ export function rewriteFeatureColorsAtTime(
   intoLaterAnchors: ReadonlySet<FeatureId> = NO_FEATURES,
 ): readonly FeatureHistory[] {
   if (writes.length === 0) return histories;
+  // 同じ国へ2回書くと、1回目の色が2回目に「後の錨へ引き継ぐ色」になる。親と直轄領を両方書く場合にも
+  // 前の書き込みの結果が後の書き込みに影響する。これらは順番どおりに処理する（通常の独立した色の計画は一括）。
+  const writeIds = new Set(writes.map((w) => w.featureId));
+  if (writeIds.size !== writes.length || (writes.length > 1 && includesDirectDomainPair(histories, writeIds))) {
+    let sequential = histories;
+    for (const write of writes) sequential = rewriteFeatureColorsAtTime(sequential, [write], anchorTime, calendar, intoLaterAnchors);
+    return sequential;
+  }
   const locate = createHistoryLocator(histories, anchorTime, calendar);
   let next: FeatureHistory[] | null = null;
-  // 後の年の歴史の錨の色が変わった地物（その年の直轄領を揃える）。
-  const recoloredLater: FeatureId[] = [];
+  // 国の色が変わる区間だけを控え、直轄領へ同じ色を渡す。末端だけの保存には追加の走査を行わない。
+  const changedParents = new Map<FeatureId, ColorInfo>();
   for (const { featureId, color } of writes) {
     const index = locate(featureId);
     if (index === undefined) continue;
@@ -87,11 +94,85 @@ export function rewriteFeatureColorsAtTime(
       : undefined;
     const atTime = recolorSeriesAt(history, featureId, color, anchorTime, calendar);
     const series = recolorLaterAnchors(atTime, featureId, from, color, anchorTime, calendar);
-    if (series !== atTime) recoloredLater.push(featureId);
+    const own = recordInSeriesAt(history.series, featureId, anchorTime, calendar)?.feature;
+    if (own?.kind === FEATURE_KIND.Aggregate || (series !== atTime && series.entries.some((entry) =>
+      entry.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Aggregate)))) {
+      changedParents.set(featureId, color);
+    }
     next[index] = { featureId: history.featureId, series };
   }
   if (next === null) return histories;
-  return recoloredLater.length === 0 ? next : syncDirectDomainLooks(next, recoloredLater, histories, calendar);
+  return changedParents.size === 0 ? next :
+    followParentRecolor(histories, next, changedParents, anchorTime, calendar, intoLaterAnchors);
+}
+
+/** 同時に書く地物の中に、いずれかの歴史の錨で直轄領と上位領域の関係があるか。 */
+const directParentsMemo = new WeakMap<FeatureHistory, ReadonlySet<FeatureId>>();
+function includesDirectDomainPair(histories: readonly FeatureHistory[], ids: ReadonlySet<FeatureId>): boolean {
+  return histories.some((h) => {
+    if (!ids.has(h.featureId)) return false;
+    let parents = directParentsMemo.get(h);
+    if (parents === undefined) {
+      const made = new Set<FeatureId>();
+      for (const entry of h.series.entries) for (const f of entry.anchor.snapshot.features) {
+        if (f.id === h.featureId && isDirectDomainLeaf(f) && f.parentId !== undefined) made.add(f.parentId);
+      }
+      parents = made;
+      directParentsMemo.set(h, parents);
+    }
+    for (const parent of parents) if (ids.has(parent)) return true;
+    return false;
+  });
+}
+
+/**
+ * 親の色の今回の書き換えが届く区間だけ、利用者の色の印を持たない直轄領を揃える（B303・B587）。
+ * 改名や既存の別の年の色の修復はしない。直前の色を残す必要のある区間は、その境で歴史の錨を分ける。
+ */
+function followParentRecolor(
+  before: readonly FeatureHistory[], after: readonly FeatureHistory[], parents: ReadonlyMap<FeatureId, ColorInfo>,
+  at: TimePoint, calendar: Calendar, intoLater: ReadonlySet<FeatureId>,
+): readonly FeatureHistory[] {
+  const changed = new Map<FeatureId, readonly TimeInterval[]>();
+  for (const [id, spans] of colorWriteSpans(before, parents.keys(), at, calendar, intoLater)) {
+    const color = parents.get(id)!;
+    changed.set(id, spans.filter((span) =>
+      span.feature.kind === FEATURE_KIND.Aggregate && !colorInfoEqual(span.feature.color, color)).map((span) => span.interval));
+  }
+  let any = false;
+  const out = after.map((history) => {
+    const entries = history.series.entries;
+    const changes: { interval: TimeInterval; color: ColorInfo }[] = [];
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i]!;
+      const own = entry.anchor.snapshot.features.find((f) => f.id === history.featureId);
+      if (own === undefined || !isDirectDomainLeaf(own) || own.directDomainColorByUser === true ||
+        own.parentId === undefined) continue;
+      const color = parents.get(own.parentId);
+      const intervals = changed.get(own.parentId);
+      if (color === undefined || intervals === undefined || colorInfoEqual(own.color, color)) continue;
+      for (const interval of intersectIntervals(
+        [{ start: entry.start, end: effectiveEnd(entries, i, calendar) }], intervals, calendar,
+      )) changes.push({ interval, color });
+    }
+    if (changes.length === 0) return history;
+    const split = splitSeriesAtTimes(history.series, history.featureId,
+      changes.flatMap(({ interval }) => interval.end === null ? [interval.start] : [interval.start, interval.end]),
+      calendar, (entry) => {
+        const own = entry.anchor.snapshot.features.find((f) => f.id === history.featureId);
+        return own !== undefined && isDirectDomainLeaf(own) && own.directDomainColorByUser !== true;
+      });
+    const updated = split.entries.map((entry) => {
+      const change = changes.find(({ interval }) => insideAny(entry.start, [interval], calendar));
+      if (change === undefined) return entry;
+      const snapshot = entry.anchor.snapshot;
+      return withEntrySnapshot(entry, createAnchorSnapshot(snapshot.features.map((f) =>
+        f.id === history.featureId ? withColor(f, change.color) : f), snapshot.vertices));
+    });
+    any = true;
+    return { ...history, series: { entries: updated } };
+  });
+  return any ? out : after;
 }
 
 const NO_FEATURES: ReadonlySet<FeatureId> = new Set();

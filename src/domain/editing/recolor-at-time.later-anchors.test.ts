@@ -6,9 +6,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, type AnchorEntry } from '../anchor-series';
+import { createAnchorEntry, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo, type ColorInfo } from '../attributes';
-import { createLeafFeature, referencedVertexIds, type Feature } from '../feature';
+import { createAggregateFeature, createLeafFeature, referencedVertexIds, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
@@ -81,5 +81,46 @@ describe('色の書き込みが、後の年の歴史の錨へ色を付ける地�
     let one = base;
     for (const w of writes) one = rewriteFeatureColorAtTime(one, w.featureId, w.color, AT, calendar, later);
     expect(one).toEqual(rewriteFeatureColorsAtTime(base, writes, AT, calendar, later));
+  });
+});
+
+
+const ORANGE = auto('#ff8800');
+const GREEN = auto('#00aa00');
+function countryAndDomain(): readonly FeatureHistory[] {
+  const p = history('P', [[0, BLUE], [100, ORANGE]]);
+  const d = history('D', [[0, BLUE], [100, ORANGE]]);
+  return [
+    { ...p, series: { entries: p.series.entries.map((e) => withEntrySnapshot(e, createAnchorSnapshot([
+      createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 0), e.anchor.snapshot.features[0]!.color),
+    ], createVertexStore()))) } },
+    { ...d, series: { entries: d.series.entries.map((e) => withEntrySnapshot(e, createAnchorSnapshot(
+      e.anchor.snapshot.features.map((f) => ({ ...f, parentId: asFeatureId('P'), directDomain: true as const })),
+      e.anchor.snapshot.vertices,
+    ))) } },
+  ];
+}
+describe('B587: 国と直轄領のまとめ書きでも、書く順番による結果を揃える', () => {
+  it('同じ国を2回書くと、2回目に新たに引き継ぐ後の年の錨が直轄領にも届く', () => {
+    const root = countryAndDomain();
+    const ordered = [{ featureId: asFeatureId('P'), color: ORANGE }, { featureId: asFeatureId('P'), color: GREEN }];
+    const later = new Set([asFeatureId('P')]);
+    let sequential = root;
+    for (const w of ordered) sequential = rewriteFeatureColorAtTime(sequential, w.featureId, w.color, AT, calendar, later);
+    const batch = rewriteFeatureColorsAtTime(root, ordered, AT, calendar, later);
+    expect(fills(sequential, 'P')).toEqual(['0:#90caf9', '50:#00aa00', '100:#00aa00']);
+    expect(fills(sequential, 'D')).toEqual(['0:#90caf9', '50:#00aa00', '100:#00aa00']);
+    expect(batch).toEqual(sequential);
+  });
+
+  it.each([true, false])('親と直轄領を順番に書く (%s)', (parentFirst) => {
+    const root = countryAndDomain();
+    const p = { featureId: asFeatureId('P'), color: RED };
+    const d = { featureId: asFeatureId('D'), color: GREEN };
+    const ordered = parentFirst ? [p, d] : [d, p];
+    let sequential = root;
+    for (const w of ordered) sequential = rewriteFeatureColorAtTime(sequential, w.featureId, w.color, AT, calendar);
+    expect(fills(sequential, 'D')).toEqual(['0:#90caf9', parentFirst ? '50:#00aa00' : '50:#ff0000', '100:#ff8800']);
+    expect(rewriteFeatureColorsAtTime(root, ordered, AT, calendar)).toEqual(sequential);
   });
 });

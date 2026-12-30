@@ -64,6 +64,8 @@ export interface FeatureColorPort<S> {
    */
   withColors?(state: S, writes: readonly FeatureColorWrite[]): S;
   autoColorEnabledById(state: S): ReadonlyMap<FeatureId, boolean>;
+  /** 色の記録の書き込みに付いて行った地物も、取り消しを含む対称な通知へ加える（B587）。 */
+  recoloredIds?(before: S, after: S): readonly FeatureId[];
   /**
    * `ids` の面情報について、{@link withColor} で書き込む色が有効な期間に隣り合う面情報を返す任意の
    * 操作である（FR-101）。`range` が `'arrival'` の場合は、この確定で新しく存在するようになった
@@ -406,6 +408,9 @@ export function composeWithRecolor<S>(
   // 元に戻す／やり直すでそのルートを作り直すと、ルートをキーにした共有解除のキャッシュが失われる。
   // 検証済みの構造変更と色の結果を確定用に一度だけ保持し、コマンド履歴は同じ不変のルートに戻す。
   const painted = recolor.execute(afterStructure);
-  const forward = mergeCommandResults([structuralOutcome.result, painted.result]);
+  const followed = port.recoloredIds?.(afterStructure, painted.state) ?? [];
+  const forward = mergeCommandResults([
+    structuralOutcome.result, painted.result, createCommandResult({ survived: followed }),
+  ]);
   return createStateSwapCommand(COMPOSITE_COMMAND_KIND, label ?? structural.label, baseline, painted.state, forward);
 }
