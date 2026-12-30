@@ -32,6 +32,7 @@ import {
 
 import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { ConflictResolutionModal } from './ConflictResolutionModal';
+import { FakeContext2D } from '../../render/fake-canvas';
 import type { ApplyResolutionsWithProgress } from './useConflictResolution';
 import type { ProgressRequest } from '../shell/process-progress';
 import type { ConflictShapes } from './preview';
@@ -1119,5 +1120,99 @@ describe('断られた後の次の手（B468）', () => {
     fireEvent.click(screen.getByTestId('conflict-retry-untried'));
     expect(screen.getByTestId(`policy-${last.id}-a`)).toBeChecked();
     expect(screen.getByTestId(`policy-${many[0]!.id}-${String(many[0]!.b.featureId)}`)).toBeChecked();
+  });
+});
+
+
+describe('B1293/B1294: 下見の計算回数と実画素', () => {
+  it('別行だけの優先変更では下見を解決も描き直しもしない', () => {
+    const ctx = new FakeContext2D();
+    const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    try {
+      const shapes = vi.fn(shapesFor);
+      const pending = pendingOf([conflict('c1', FA, FB), conflict('c2', FC, FD)]);
+      render(<ConflictResolutionModal pending={pending} shapesFor={shapes} showGuide={false}
+        applyResolutionsWithProgress={vi.fn()} />);
+      const count = shapes.mock.calls.length, paints = ctx.clearRects;
+      expect(count).toBeGreaterThan(0);
+      expect(paints).toBeGreaterThan(0);
+      fireEvent.click(screen.getByTestId(`policy-c2-${String(FC)}`));
+      expect(shapes.mock.calls.length).toBe(count);
+      expect(ctx.clearRects).toBe(paints);
+      fireEvent.click(screen.getByTestId(`policy-c1-${String(FA)}`));
+      expect(ctx.clearRects).toBe(paints+1);
+      expect(shapes.mock.calls.length).toBe(count);
+      fireEvent.click(screen.getByTestId('conflict-row-select-c2'));
+      expect(shapes.mock.calls.length).toBe(count+1);
+      expect(ctx.clearRects).toBe(paints+2);
+    } finally { spy.mockRestore(); }
+  });
+
+  it('DPR は明示値を優先し、窓の倍率変更では描き直さない', () => {
+    const ctx = new FakeContext2D();
+    const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    const mockQueue: Array<Set<() => void>> = [];
+    const descriptor = Object.getOwnPropertyDescriptor(window,'matchMedia');
+    Object.defineProperty(window,'matchMedia',{configurable:true,value:()=> {
+      const queue = new Set<() => void>();
+      mockQueue.push(queue);
+      return {addEventListener: (_: string, callback: () => void) => queue.add(callback),
+        removeEventListener: (_: string, callback: () => void) => queue.delete(callback)};
+    }});
+    const ratio = Object.getOwnPropertyDescriptor(window,'devicePixelRatio');
+    try {
+      Object.defineProperty(window,'devicePixelRatio',{configurable:true,value:2});
+      const pending = pendingOf([conflict('explicit',FA,FB)]);
+      const result = render(<ConflictResolutionModal pending={pending} shapesFor={shapesFor}
+        showGuide={false} applyResolutionsWithProgress={vi.fn()} devicePixelRatio={1.5}/>);
+      const canvas = screen.getByTestId('conflict-preview-explicit') as HTMLCanvasElement;
+      expect([canvas.width,canvas.height]).toEqual([330,330]);
+      const paint=ctx.clearRects;
+      expect(mockQueue).toHaveLength(0);
+      fireEvent(window,new Event('resize'));
+      expect(ctx.clearRects).toBe(paint);
+      result.rerender(<ConflictResolutionModal pending={pending} shapesFor={shapesFor}
+        showGuide={false} applyResolutionsWithProgress={vi.fn()}/>);
+      expect([canvas.width,canvas.height]).toEqual([440,440]);
+      expect(mockQueue.at(-1)?.size).toBe(1);
+      Object.defineProperty(window,'devicePixelRatio',{configurable:true,value:1.75});
+      act(() => [...mockQueue.at(-1)!].forEach(fn=>fn()));
+      expect([canvas.width,canvas.height]).toEqual([385,385]);
+      expect(mockQueue.at(-2)?.size).toBe(0);
+      const last=mockQueue.at(-1)!;
+      result.unmount();
+      expect(last.size).toBe(0);
+    } finally {
+      if (descriptor===undefined) Reflect.deleteProperty(window,'matchMedia');
+      else Object.defineProperty(window,'matchMedia',descriptor);
+      if(ratio===undefined) Reflect.deleteProperty(window,'devicePixelRatio');
+      else Object.defineProperty(window,'devicePixelRatio',ratio);
+      spy.mockRestore();
+    }
+  });
+
+  it('通常の呼び出しでも窓の DPR を使い、移動先の画面倍率に合わせ直す', () => {
+    const old = Object.getOwnPropertyDescriptor(window,'devicePixelRatio');
+    const ctx = new FakeContext2D();
+    const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    try {
+      Object.defineProperty(window,'devicePixelRatio',{configurable:true,value:1.25});
+      renderModal([conflict('density', FA, FB)]);
+      const canvas = screen.getByTestId('conflict-preview-density') as HTMLCanvasElement;
+      expect([canvas.width,canvas.height]).toEqual([275,275]);
+      expect(canvas.style.width).toBe('220px');
+      const paint = ctx.clearRects;
+      Object.defineProperty(window,'devicePixelRatio',{configurable:true,value:2});
+      fireEvent(window,new Event('resize'));
+      expect([canvas.width,canvas.height]).toEqual([440,440]);
+      expect(canvas.style.width).toBe('220px');
+      expect(ctx.clearRects).toBe(paint+1);
+      fireEvent(window,new Event('resize'));
+      expect(ctx.clearRects).toBe(paint+1);
+    } finally {
+      if(old!==undefined)Object.defineProperty(window,'devicePixelRatio',old);
+      else Reflect.deleteProperty(window,'devicePixelRatio');
+      spy.mockRestore();
+    }
   });
 });

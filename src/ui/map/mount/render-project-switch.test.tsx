@@ -25,6 +25,10 @@ import { buildEmptyProject } from '../../file-ops/index';
 import { createSessionStore, TIME_CHANGE_SOURCE } from '../../state/store';
 
 import { createMountRender } from './render';
+import { buildCommittedFeatures } from '../committed-features';
+import { resolveFilteredDisplay } from '../filtered-display';
+import { resolveDisplayFor } from '../display-resolution-cache';
+import { DEFAULT_FILTER_STATE, setIndividualHidden } from '../../discovery/index';
 import type { MountDomainRoot, MountTransients } from './shared';
 
 const YEAR = timePointYear(1000);
@@ -100,6 +104,24 @@ it('書類を 20 回替えても、前の書類の地物が回数に比例して
     };
     await flush();
     remember();
+    // B1292: identity checks prove that the old document is removed from both LRUs
+    // at the actual project-switch boundary, even when no unrelated filters evict it.
+    // Keep these references only for checking whether the cache identity survives.
+    (() => {
+      const before = store.getState();
+      const oldRoot = before.domain;
+      const control = before.displayControl;
+      const filter = setIndividualHidden(DEFAULT_FILTER_STATE, asFeatureId('not-in-doc'), true);
+      const oldResolution = resolveDisplayFor(oldRoot, YEAR, control);
+      const oldFiltered = resolveFilteredDisplay(oldResolution, filter);
+      const oldCommitted = buildCommittedFeatures(oldRoot, YEAR, null, control, filter);
+      expect(oldFiltered).not.toBeNull();
+      expect(resolveFilteredDisplay(oldResolution, filter)).toBe(oldFiltered);
+      expect(buildCommittedFeatures(oldRoot, YEAR, null, control, filter)).toBe(oldCommitted);
+      store.getState().reflectLoadedProject(projectWithSquare('first-switch'), {});
+      expect.soft(resolveFilteredDisplay(oldResolution, filter)).not.toBe(oldFiltered);
+      expect.soft(buildCommittedFeatures(oldRoot, YEAR, null, control, filter)).not.toBe(oldCommitted);
+    })();
     for (let i = 1; i <= 20; i += 1) {
       store.getState().reflectLoadedProject(projectWithSquare(`doc-${String(i)}`), {});
       store.getState().setCurrentTime(YEAR, TIME_CHANGE_SOURCE.NumericJump);

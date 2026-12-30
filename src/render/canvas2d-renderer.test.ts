@@ -832,3 +832,35 @@ describe('constructor', () => {
     expect(() => new Canvas2DMapRenderer(badSurface)).toThrow(/2D context/);
   });
 });
+
+describe('B1291: 周回した印や太い線の端が画面に掛かるとき', () => {
+  it.each([-1,0,1])('%i 周目も点・頂点・辺・選択輪・線の幅を描く', turn => {
+    const view = {widthCss:480,heightCss:360,devicePixelRatio:1};
+    const zoom=4,camera={centerLon:360*turn,centerLat:0,zoom};
+    for (const side of [-1,1]) {
+      const left = side < 0, edge=left?0:view.widthCss;
+      const at=(outside:number, lat=0)=>({lon:side*(view.widthCss/2+outside)/zoom,lat});
+      const {r,surface}=makeRenderer(camera,view);
+      r.drawBatch({primitives:[
+        {kind:'point',at:at(4),radiusPx:5,fill:'red'},
+        {kind:'handle',at:at(6),handleKind:'vertex',radiusPx:6,fill:'red',stroke:'black',strokeWidthPx:2},
+        {kind:'handle',at:at(4),handleKind:'edge',radiusPx:4,fill:'blue',stroke:'black',strokeWidthPx:2},
+        {kind:'handle',at:at(9),handleKind:'vertex',radiusPx:5,fill:'red',stroke:'black',strokeWidthPx:2,
+          ring:{radiusPx:10,widthPx:2,stroke:'green'}},
+        {kind:'line',points:[at(2,-4),at(2,4)],widthPx:6,stroke:'orange'},
+      ]});
+      expect(surface.ctx.arcs.map(a=>[a.x,a.r])).toEqual([
+        [edge+side*4,5],[edge+side*6,6],[edge+side*9,5],[edge+side*9,10],
+      ]);
+      expect(surface.ctx.rects.map(a=>a.x)).toEqual([edge+side*4-4]);
+      expect(surface.ctx.moveTos.map(a=>a.x)).toContain(edge+side*2);
+      expect(surface.ctx.lineWidths).toContain(6);
+    }
+  });
+  it('既に画面にいる周を使い、反対側まで届かない印は余計に描かない', () => {
+    const {r,surface}=makeRenderer({centerLon:0,centerLat:0,zoom:2},{widthCss:700,heightCss:300,devicePixelRatio:1});
+    r.drawBatch({primitives:[{kind:'point',at:{lon:-174,lat:0},radiusPx:5,fill:'red'}]});
+    // 正面は x=2 にある。東の複製は x=722 なので増やさない。
+    expect(surface.ctx.arcs.map(a=>a.x)).toEqual([2]);
+  });
+});

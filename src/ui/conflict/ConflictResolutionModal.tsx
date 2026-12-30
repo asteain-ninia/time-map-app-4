@@ -21,7 +21,7 @@
 // guide-shown flag is an APP setting passed in (教訓 5.36). This component is
 // presentational over those (技術方針 2.3: business UI is React).
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { keepFocusOnBackdropPress, useKeepFocusInModal, useModalKeydown } from '../a11y/index';
 import type { FeatureId } from '../../domain/ids';
@@ -155,6 +155,10 @@ export function ConflictResolutionModal<S>(
   useKeepFocusInModal(dialogRef);
 
   const focusedConflict = conflicts.find((c) => c.id === focusedId) ?? null;
+  const focusedShapes = useMemo(
+    () => focusedConflict === null ? null : shapesFor(focusedConflict, trialState),
+    [focusedConflict, trialState, shapesFor],
+  );
 
   return (
     <div className="conflict-modal-root" data-testid="conflict-modal-root">
@@ -354,11 +358,11 @@ export function ConflictResolutionModal<S>(
 
           {/* Minimap preview for the focused conflict (FR-62 / FR-63). */}
           <section className="conflict-preview" aria-label={PREVIEW_STRINGS.ariaLabel}>
-            {focusedConflict !== null ? (
+            {focusedConflict !== null && focusedShapes !== null ? (
               <>
                 <MinimapPreview
                   conflict={focusedConflict}
-                  shapes={shapesFor(focusedConflict, trialState)}
+                  shapes={focusedShapes}
                   priorityFeatureId={drafts.get(focusedConflict.id)}
                   tags={previewTagsFor(focusedConflict, colorFor, trialState)}
                   widthPx={PREVIEW_PX}
