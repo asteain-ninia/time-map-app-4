@@ -68,7 +68,28 @@ function measured(input: readonly FeatureHistory[], pair: ReturnType<typeof wove
   try {
     const out=insertCollinearVertex(input,{a:new Set([pair.p.id]),b:new Set([pair.q.id])},[pair.middle],timePointYear(2000),CAL);
     expect([out.applied,out.leftover]).toEqual([true,LEFTOVER.None]);
-    for(const h of out.histories.slice(0,2))expect(h.series.entries.every(e=>e.anchor.snapshot.vertices.byId.has(pair.middle.id))).toBe(true);
+    for (const [side,h] of out.histories.slice(0,2).entries()) {
+      const previous = input[side]!;
+      expect(h.series.entries).toHaveLength(years.length);
+      for (const [index, entry] of h.series.entries.entries()) {
+        const old = previous.series.entries[index]!;
+        expect([entry.anchor.id,entry.start,entry.end]).toEqual([old.anchor.id,old.start,old.end]);
+        const oldFeature = old.anchor.snapshot.features[0]!;
+        const nextFeature = entry.anchor.snapshot.features[0]!;
+        if (oldFeature.kind !== 'leaf' || nextFeature.kind !== 'leaf') throw new Error('Expected two leaf faces');
+        const oldRing = oldFeature.shape.rings[0]!;
+        const ids = oldRing.vertexIds;
+        const [from,to] = side === 0 ? [pair.p.id,pair.q.id] : [pair.q.id,pair.p.id];
+        const at = ids.indexOf(from);
+        expect(ids[at+1]).toBe(to);
+        const expectedIds = [...ids.slice(0,at+1),pair.middle.id,...ids.slice(at+1)];
+        expect(nextFeature).toEqual({...oldFeature,shape:{...oldFeature.shape,rings:[{...oldRing,vertexIds:expectedIds}]}});
+        expect(entry.anchor.snapshot.vertices.byId.get(pair.middle.id)).toEqual(pair.middle);
+        expect(entry.anchor.snapshot.vertices.byId.size).toBe(old.anchor.snapshot.vertices.byId.size+1);
+        expect([...entry.anchor.snapshot.vertices.byId].filter(([id])=>id!==pair.middle.id))
+          .toEqual([...old.anchor.snapshot.vertices.byId]);
+      }
+    }
     expect(out.histories.slice(2)).toEqual(input.slice(2));
     return { rewrite:rewriteChecks.mock.calls.length, seam: tj.mock.calls.length, overlap:overlapChecks.mock.calls.length,
       nearHistories,slices,edges,edgeAccepted,points,pointAccepted,mid:mid.mock.calls.length,reads:reads.mock.calls.length,boxes:box.mock.calls.length };
@@ -107,7 +128,7 @@ describe('B1215: 4,000角×10錨の境界・調査回数',()=>{
   });
 });
 
-it('B1215: 重なりを言い切れない局面では集合演算を実際に行う', () => {
+it('B1215: 重なりを言い切れない局面では前後の重なり検査を実際に呼ぶ', () => {
   const make = (id: string, vertices: readonly Vertex[]): FeatureHistory => {
     const owner = asFeatureId(id);
     const f = createLeafFeature(owner, createBasicAttributes(id, 0, 9999), COLOR,
