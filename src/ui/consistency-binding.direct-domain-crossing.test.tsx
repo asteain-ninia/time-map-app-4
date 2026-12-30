@@ -11,6 +11,7 @@
 import { describe, expect, it } from 'vitest';
 import { aggregate } from '../domain/deletion/fixtures';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
+import { manifestToProject, serialize } from '../domain/persistence/serialize';
 
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry } from '../domain/anchor-series';
@@ -25,7 +26,7 @@ import {
 } from '../domain/consistency/index';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createIdGeneratorState } from '../domain/id-generator';
-import { createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../domain/feature';
+import { createLeafFeature, isDirectDomainLeaf, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { alignMultiPolygon } from '../domain/geo/index';
 import { buildForest } from '../domain/hierarchy/forest';
 import { resolveFeatureArea } from '../domain/hierarchy/resolve-shape';
@@ -486,6 +487,108 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
 });
 
 describe('直轄領と下位領域の境の途中に、前からある角が乗る（B729）', () => {
+  it.each([1, 2, 3])('所属変更で、別の領土が %i 頂点で一周しても三角形の辺に国の角を入れる', (count) => {
+    const child = face('C', [[8, -2], [14, -4], [12, 2]], 1600);
+    const cap = [-120, 0, 120].slice(0, count).map((lon, i) => createVertex(asVertexId(`n${String(i)}`), { lon, lat: 60 }));
+    const ring = createTerritoryRing(asRingId('cap'), cap.map((v) => v.id), undefined, 'north');
+    const root = project([
+      history('P', 1600, face('P', box(0, 10, 0, 10), 1600)),
+      history('C', 1600, {
+        feature: withLeafShape(child.feature, createShape([...child.feature.shape.rings, ring])),
+        vertices: [...child.vertices, ...cap],
+      }),
+    ]);
+    const saved = manifestToProject(serialize(reparentUnder(root, [C], P, 1700)));
+    expect(cited(saved, C, 1700)).toEqual(['c0@8,-2', 'c1@14,-4', 'c2@12,2', 'p1@10,0', ...cited(root, C, 1600).slice(-count)]);
+    const moved = at(saved, 1700).find((f) => f.id === C);
+    expect(moved?.kind === 'leaf' && moved.shape.rings[1]).toEqual(ring);
+    expect(seams(saved)).toEqual([]);
+    expect(loadIssues(saved)).toEqual([]);
+  });
+
+  it('国の角から 1 目盛り離れた下位領域は、追加を確定して開き直しても辺が曲がらない', () => {
+    const root = project([history('P', 1600, face('P', box(0, 10, 0, 10), 1600))]);
+    const child = face('C', [[8, -2.0000001], [14, -4], [12, 1.9999999]], 1700, P);
+    const result = createLiveAddBinding(access(root)).startProcess(
+      createEditProposal(C, Y(1700), { ...child, sharedCandidateIds: new Map<never, never>() }),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(result.command.undo(result.state).state).toStrictEqual(root);
+    for (const state of [result.state, manifestToProject(serialize(result.state))]) {
+      expect(areaAt(state, C, 1700)).toBeCloseTo(15.9999998, 10);
+      expect(cited(state, C, 1700)).toEqual(['c0@8,-2.0000001', 'c1@14,-4', 'c2@12,1.9999999']);
+      expect(areaAt(state, directDomainId(state), 1700)).toBe(100);
+    }
+  });
+
+  it('隣の角も同時に調べるときは、辺に乗る隣の角だけを入れ、辺から外れる国の角は入れない', () => {
+    const root = project([
+      history('P', 1600, face('P', box(0, 10, 0, 10), 1600)),
+      history('N', 1600, face('N', [[11, -3.0000001], [10, -5], [12, -5]], 1600)),
+    ]);
+    const child = face('C', [[8, -2.0000001], [14, -4.0000001], [12, 1.9999999]], 1700, P);
+    const saved = manifestToProject(serialize(add(root, child, 1700)));
+    expect(cited(saved, C, 1700)).toContain('n0@11,-3.0000001');
+    expect(cited(saved, C, 1700)).not.toContain('p1@10,0');
+    expect(areaAt(saved, C, 1700)).toBeCloseTo(16, 10);
+  });
+
+  it('隣の角が入って辺が折れ、国の角がちょうど辺に乗ったら、国の角も入れる', () => {
+    const root = project([
+      history('P', 1600, face('P', box(0, 10, 0, 10), 1600)),
+      history('N', 1600, face('N', [[12, 2], [13, 5], [11, 4]], 1600)),
+    ]);
+    const saved = manifestToProject(serialize(add(root, face('C', [[8, -2], [14, -4], [14, 3.9999999]], 1700, P), 1700)));
+    expect(cited(saved, C, 1700)).toEqual(expect.arrayContaining(['n0@12,2', 'p1@10,0']));
+    expect(areaAt(saved, C, 1700)).toBeCloseTo(23.9999999, 10);
+    expect(seams(saved)).toEqual([]);
+    expect(loadIssues(saved)).toEqual([]);
+  });
+
+  it.each([0, 1, 2])('隣がより古い年に一周する輪を持っていても、国の角はどの年にも入る（輪の始まり %i）', (turn) => {
+    const cap = [['w0', 60, 0], ['w1', 180, 0], ['w2', -60, 0]] as const;
+    const ringed = faceWithIds('N', [...cap.slice(turn), ...cap.slice(0, turn)], 900);
+    const N900 = { ...ringed, feature: withLeafShape(ringed.feature, createShape([
+      createTerritoryRing(asRingId('r-N'), ringed.vertices.map((v) => v.id), undefined, 'north')])) };
+    const merge = (owner: string, pieces: readonly (readonly [number, number | undefined, Face])[]): FeatureHistory => ({
+      featureId: asFeatureId(owner),
+      series: { entries: pieces.map(([year, end, piece]) => createAnchorEntry(
+        createAnchor(asAnchorId(`a-${owner}-${String(year)}`), { features: [piece.feature], vertices: createVertexStore(piece.vertices) }),
+        Y(year), end === undefined ? undefined : Y(end))) },
+    });
+    const root = project([
+      history('P', 1500, face('P', [[0, 0], [10, 10], [-10, 10]], 1500)),
+      merge('N', [[900, 1000, N900], [1000, 1500, faceWithIds('N', [['w2', -10, 0], ['c1', 4, 0], ['n3', 4, 5], ['n4', -10, 5]], 1000)]]),
+      merge('C', [
+        [1000, 1500, faceWithIds('C', [['c3', -10, -5], ['c4', 10, -5], ['w0', 10, 0], ['c1', 4, 0], ['w2', -10, 0]], 1000)],
+        [1500, undefined, faceWithIds('C', [['c3', -10, -5], ['c4', 10, -5], ['w0', 10, 0], ['w2', -10, 0]], 1500)],
+      ]),
+    ]);
+    const saved = manifestToProject(serialize(reparentUnder(root, [C], P, 1700)));
+    expect(cited(saved, C, 1700)).toContain('p0@0,0');
+    for (const id of [C, asFeatureId('N')]) expect(cited(saved, id, 1000)).toContain('p0@0,0');
+    expect(cited(saved, asFeatureId('N'), 900)).toContain('p0@0,0');
+    expect(seams(saved)).toEqual([]);
+    expect(loadIssues(saved)).toEqual([]);
+  });
+
+  it('国の角に接する下位領域を追加しても面積は変わらず、開き直しても角を共有する', () => {
+    const root = project([history('P', 1600, face('P', box(0, 10, 0, 10), 1600))]);
+    const child = face('C', [[8, -2], [14, -4], [12, 2]], 1700, P);
+    const result = createLiveAddBinding(access(root)).startProcess(
+      createEditProposal(C, Y(1700), { ...child, sharedCandidateIds: new Map<never, never>() }),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(result.command.undo(result.state).state).toStrictEqual(root);
+    const reopened = manifestToProject(serialize(result.state));
+    expect(areaAt(reopened, P, 1650)).toBe(100);
+    expect(areaAt(reopened, directDomainId(reopened), 1700)).toBe(100);
+    expect(areaAt(reopened, C, 1700)).toBe(16);
+    expect(cited(reopened, C, 1700)).toContain('p1@10,0');
+    expect(seams(reopened)).toEqual([]);
+    expect(loadIssues(reopened)).toEqual([]);
+  });
+
   // 国の南の境は (6,0) で折れ、C の西の辺（経度 6）がその角を通って国の中へ入る。
   const parent = face('P', [[0, 0], [6, 0], [10, 4], [10, 10], [0, 10]], 1000);
 
