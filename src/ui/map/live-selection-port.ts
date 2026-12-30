@@ -37,21 +37,24 @@ import {
   type SelectionState,
 } from '../../domain/selection';
 import type { WorldCoordinate } from '../../domain/coordinate';
+import type { FeatureId } from '../../domain/ids';
 import type { HitResult } from '../../domain/selection';
 import type { ScreenPoint } from '../../render';
 import type { PointerModifiers, SelectionPort } from './ports';
 
 /**
  * このアダプターがストアに求める最小限の境界である。現在の U22 の選択状態の読み取りと、
- * 新しい選択状態の書き込みだけを定義する。どちらもセッションストアに既存のメソッドである。
+ * 新しい選択状態の書き込み、および選択と別の対象チェックの入口を定義する。
  * ストア全体の構造に依存させず、ダミー実装で単体テストできるように部分的な型として切り出している
- * （教訓 5.34 契約越し）。このアダプターはこれら以外の方法で選択状態を変更しない。
+ * （教訓 5.34 契約越し）。対象チェックは選択の還元処理へは渡さない。
  */
 export interface SelectionStoreSeam {
   /** 現在の U22 の選択状態を取得する（`store.getState().selection`）。 */
   getSelection(): SelectionState;
   /** U22 の選択状態全体を書き戻す（`store.restoreSelection`）。 */
   restoreSelection(selection: SelectionState): void;
+  /** 選択と別の対象チェック（設計書 §D.2/D.5）。この局面で扱えば真。空白は null。 */
+  tryToggleMarkedFeature?(featureId: FeatureId | null): boolean;
 }
 
 /** 地図の描画領域内の点を世界座標へ変換する。道具の clientX/clientY を受ける ScreenToWorld とは別の口。 */
@@ -84,11 +87,12 @@ export function createLiveSelectionPort(
     readonly hit: HitResult;
     readonly at: WorldCoordinate;
     readonly shift: boolean;
+    readonly mark: boolean;
   } | null = null;
 
   return {
     start(hit: HitResult, point: ScreenPoint, modifiers: PointerModifiers): void {
-      pressed = { hit, at: screenToWorld(point), shift: modifiers.shift };
+      pressed = { hit, at: screenToWorld(point), shift: modifiers.shift, mark: modifiers.ctrl || modifiers.meta };
     },
     move(): void {
       // ドラッグ中のプレビュー更新はここでは行わない。ドラッグ編集は編集セッションのアダプターが
@@ -105,6 +109,11 @@ export function createLiveSelectionPort(
       // 押下だけなので、空白以外のドラッグでは何も選択しない。
       const isEmptyPress = press.hit.kind === HIT_KIND.Empty;
       if (wasDrag && !isEmptyPress) return;
+      // Ctrl/⌘ とクリックで対象チェックを加除する。ドラッグ・頂点・辺の操作は
+      // 今までどおりにし、印の操作では選択や右欄に触れない（B1205）。
+      if (!wasDrag && press.mark &&
+          (press.hit.kind === HIT_KIND.FeatureBody || press.hit.kind === HIT_KIND.Empty) &&
+          seam.tryToggleMarkedFeature?.(press.hit.kind === HIT_KIND.FeatureBody ? press.hit.featureId : null)) return;
       // PointerUp の `at` に渡す解放時の世界座標である。空白ドラッグによるラバーバンド選択では、
       // ドラッグの対角の座標を渡す。これによりリデューサーは origin と at が異なると判定し、
       // 矩形選択として扱う。クリック時は押下時と同じ座標を渡す。
