@@ -868,8 +868,8 @@ function heldByShortRing(histories: readonly FeatureHistory[], group: SharedEdge
 }
 
 /**
- * 2 点の一周の輪も引く辺へ、切り口を 1 つずつ入れる。1 つ目で輪が 3 点になり、もう 1
- * 本の長い辺も割る（{@link insertVertexIntoAreaEdge}）。
+ * 2 点の一周の輪も引く辺へ、切り口を 1 つずつ入れる。1 つ目で輪が 3 点になり、もう
+ * 1 本の長い辺も割る（{@link insertVertexIntoAreaEdge}）。
  */
 function insertIntoShortRings(
   histories: readonly FeatureHistory[],

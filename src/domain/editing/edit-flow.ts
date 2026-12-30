@@ -209,10 +209,10 @@ function refusalFor(
 /**
  * この移動で、保存できない長さの辺ができるか。
  *
- * 輪が渡されていれば、動かす前と後の並びを `introducedLongEdgeStartIndexes` で比べ、新しく 180
- * 度以上になった辺があれば真。確定の手続きの検査（`longEdgeViolationsIntroduced`）と同じ判定で、
- * 長さの変わらない辺は、長くても断らない。渡されていなければ、1 回の移動量が半周以上かで粗く
- * 見る。
+ * 輪が渡されていれば、動かす前と後の並びを `introducedLongEdgeStartIndexes` で比べ、新しく
+ * 180 度以上になった辺があれば真。確定の手続きの検査（`longEdgeViolationsIntroduced`）と同じ
+ * 判定で、長さの変わらない辺は、長くても断らない。渡されていなければ、1 回の移動量が半周以上かで
+ * 粗く見る。
  */
 function longEdgeAfterMove(
   session: DragSession,

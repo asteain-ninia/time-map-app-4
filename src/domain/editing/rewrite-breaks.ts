@@ -212,8 +212,8 @@ export function insertedRun(longer: readonly VertexId[], shorter: readonly Verte
 
 /**
  * 面の形が、書き換えの前後で変わらないか。輪ごとに、同じ並びか、辺の線にちょうど乗る続いた頂点が
- * 出入りしただけかを見る。`strictAddition` なら（分割の隣）、既存の頂点の座標も比べ、1
- * 点以上増えていることも求める。
+ * 出入りしただけかを見る。`strictAddition` なら（分割の隣）、既存の頂点の座標も比べ、
+ * 1 点以上増えていることも求める。
  */
 export function sameOutline(
   was: Feature, wasStore: VertexStore, now: Feature, nowStore: VertexStore,

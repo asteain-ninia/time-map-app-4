@@ -58,8 +58,8 @@ export const SNAP_MAX_WORLD_DEGREES = 7.4;
  * いまの倍率で使う吸着の半径（CSS px）。設定の値と、上限の度数を px に直した値の、小さいほう。
  *
  * 経度と緯度の倍率が同じ図法なので、画面の円は地図の上でも円になる。吸着の処理は全部これを通る
- * （頂点の移動と辺への追加は `mount/hit-test.ts`、作図は `add/snap-ports.ts`）。設定が 0
- * 以下か、倍率が分からなければ 0（吸着しない）。
+ * （頂点の移動と辺への追加は `mount/hit-test.ts`、作図は `add/snap-ports.ts`）。設定が
+ * 0 以下か、倍率が分からなければ 0（吸着しない）。
  */
 export function snapRadiusPx(distancePx: number, pxPerDegree: number): number {
   if (!(distancePx > 0) || !(pxPerDegree > 0) || !Number.isFinite(pxPerDegree)) return 0;

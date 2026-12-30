@@ -796,8 +796,8 @@ interface Rewritten {
  * 壊すものを外して入れる。どれにも入れられなければ `next` は undefined。`rewrite` は、
  * 選んだ錨へ入れた結果を返す。
  *
- * `canReduce` を渡すと、壊れる錨は外す前に、入れる頂点を減らして試す（`rewrite` の第 2
- * 引数が真になる）。同じ年に、減らせる錨と減らせない錨があれば、減らせるほうだけを先に減らす。
+ * `canReduce` を渡すと、壊れる錨は外す前に、入れる頂点を減らして試す（`rewrite` の第
+ * 2 引数が真になる）。同じ年に、減らせる錨と減らせない錨があれば、減らせるほうだけを先に減らす。
  * 減らした側まで一緒に外さないため。
  */
 function rewriteWithoutBreaks(
@@ -1112,8 +1112,8 @@ export const almostSameSpot = ({ coordinate: p }: Vertex, { coordinate: q }: Ver
 const EDGE_LAT_SLACK = 1e-6;
 
 /**
- * 辺の途中に乗る頂点 `vertex` から、隣の頂点 `neighbours` のどれかへの辺が、その辺に沿うか。1
- * 点で触れるだけなら偽。
+ * 辺の途中に乗る頂点 `vertex` から、隣の頂点 `neighbours` のどれかへの辺が、その辺に沿うか。
+ * 1 点で触れるだけなら偽。
  */
 export function runsAlongEdge(
   vertex: Vertex,
@@ -1470,8 +1470,8 @@ export function roleInRing(ring: Ring, v: VertexId, store: VertexStore): RingRol
     const a = getVertex(store, ids[(i + n - 1) % n]!)?.coordinate;
     const b = getVertex(store, ids[(i + 1) % n]!)?.coordinate;
     if (p === undefined || a === undefined || b === undefined) return 'corner';
-    // 外した後に 2 点以下になる一周の輪では、両隣を結ぶ辺が半周以上になりうるので、今の 2
-    // 本の辺の向きで決める。
+    // 外した後に 2 点以下になる一周の輪では、両隣を結ぶ辺が半周以上になりうるので、今の
+    // 2 本の辺の向きで決める。
     const steps = ring.circlingSide !== undefined && n <= 3 ? ringEdgeSteps(ids, true, store) : undefined;
     const way = steps === undefined ? undefined : wayOfStep(steps[(i + n - 1) % n]! + steps[i]!);
     if (!liesMidWay(p, a, b, way)) return 'corner';

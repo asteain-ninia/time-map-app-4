@@ -725,8 +725,8 @@ interface TrimmedTogether {
  * `rows` のうち、地物 `adjustId` を削る行のまとまり。次のときは undefined（1 行ずつ削る）。
  *
  * - その地物を削る行が 1 つだけ。
- * - 残す側のどれかが、同じ回に、その地物を削らない別の地物に削られる。途中で残す側が縮むので、1
- *   行ずつ削った結果と違う土地になることがある。
+ * - 残す側のどれかが、同じ回に、その地物を削らない別の地物に削られる。途中で残す側が縮むので、
+ *   1 行ずつ削った結果と違う土地になることがある。
  * - その地物を残す側に選んだ行が、その地物を削る行の間にある。その行の相手は、途中まで削られた
  *   形で削られる。
  */
@@ -1474,8 +1474,8 @@ function subtractTrialOk(subject:GeoMultiPolygon,clip:GeoMultiPolygon):boolean{
 interface AxisInsert { readonly along:'lon'|'lat'; readonly at:number }
 /**
  * `after` が、`before` の緯線か経線に沿う辺の途中に、ちょうどその線上の頂点を入れただけの
- * 形なら、足した頂点を返す。それ以外は undefined。斜めの辺の頂点は丸めで辺を曲げ、180
- * 度以上の辺と経度 180 度をまたぐ辺は連続した経度への変換が変わりうるので、除く。
+ * 形なら、足した頂点を返す。それ以外は undefined。斜めの辺の頂点は丸めで辺を曲げ、180 度以上の
+ * 辺と経度 180 度をまたぐ辺は連続した経度への変換が変わりうるので、除く。
  */
 function axisInserts(before:GeoMultiPolygon,after:GeoMultiPolygon):AxisInsert[]|undefined{
   const inserts:AxisInsert[]=[];

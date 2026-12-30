@@ -1,5 +1,5 @@
-// 頂点を動かしたときに、ほかの面の境で止め、辺に沿って滑らせる（教訓 §5.38）。ドラッグの 1
-// コマごとに動くので、重い集合演算は使わない。辺と面の候補は、呼び出し側が空間索引で絞って渡す。
+// 頂点を動かしたときに、ほかの面の境で止め、辺に沿って滑らせる（教訓 §5.38）。ドラッグの
+// 1 コマごとに動くので、重い集合演算は使わない。辺と面の候補は、呼び出し側が空間索引で絞って渡す。
 //
 // - 当たりは、動く先の点でなく、始点から動く先までの線分と辺の交差で見る。点だけでは、
 //   速く動かしたときに細い面や尖った角を飛び越す。
@@ -970,8 +970,8 @@ const ZERO_OFFSET = { lon: 0, lat: 0 } as const;
 
 /**
  * 短いほうへ畳んだ移動量 `delta` を、引いた経度の量 `pulledLon` の周へ戻す。壁・面・親と
- * 比べるときは、いつもこれで測る。畳んだままだと、東へ 250 度引いた先が、西へ 110
- * 度の位置と読まれる。
+ * 比べるときは、いつもこれで測る。畳んだままだと、東へ 250 度引いた先が、西へ 110 度の位置と
+ * 読まれる。
  */
 const onPulledTurn = (delta: { readonly dLon: number; readonly dLat: number }, pulledLon: number): { lon: number; lat: number } =>
   ({ lon: delta.dLon + Math.round((pulledLon - delta.dLon) / LONGITUDE_PERIOD) * LONGITUDE_PERIOD, lat: delta.dLat });
@@ -1236,8 +1236,8 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
   const trialAt = (
     s: number,
   ): { position: WorldCoordinate; delta: { dLon: number; dLat: number } } => {
-    // 量でなく、つかんだ頂点の位置を目盛りへそろえる。移動量は、記録の周で求める。360
-    // 度を足した位置との差で求めると、端数が混じって、壁にちょうど接する頂点が中と読まれる。
+    // 量でなく、つかんだ頂点の位置を目盛りへそろえる。移動量は、記録の周で求める。360 度を足した
+    // 位置との差で求めると、端数が混じって、壁にちょうど接する頂点が中と読まれる。
     const position = quantizeCoordinate(
       createCoordinate(
         primaryFrom.lon + quantizeScalar(d.lon * s),

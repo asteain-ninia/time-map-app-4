@@ -16,8 +16,8 @@ import { type DomainRoot, calendar } from './consistency-context';
 const BULK_EDIT_COMMIT_KIND = defineCommandKind('u44-bulk-edit-commit');
 
 /**
- * チェックを付けた地物へ、いま見ている年に同じ種別ラベルを付けるコマンド。何件でも 1
- * 回の取り消しで戻る。
+ * チェックを付けた地物へ、いま見ている年に同じ種別ラベルを付けるコマンド。何件でも
+ * 1 回の取り消しで戻る。
  *
  * 1 件ずつ、前の結果の根に重ねて適用する。集約地物の下位領域は親の系列に書かれるので、
  * 同じ根から別々に作ると、後の 1 件が前の 1 件を消す。

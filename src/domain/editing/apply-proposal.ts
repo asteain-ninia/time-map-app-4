@@ -330,8 +330,8 @@ function writeEditProposal(
     effectiveBefore.kind === 'present'
       ? (effectiveBefore.entry.anchor.snapshot.features.find((f) => f.id === featureId) ?? null)
       : null;
-  // 頂点の「前の座標」も、編集の前の記録から取る。同じ番号の座標はどの履歴でも同じなので、1
-  // 度でよい。
+  // 頂点の「前の座標」も、編集の前の記録から取る。同じ番号の座標はどの履歴でも同じなので、
+  // 1 度でよい。
   const beforeStore =
     effectiveBefore.kind === 'present' ? effectiveBefore.entry.anchor.snapshot.vertices : null;
   const vertexCarries = limitCarriesAcrossHistories(
@@ -630,8 +630,8 @@ function repointMovedInSnapshot(
   const repointed = features.map((f) => repointThroughRemap(f, renames));
   const cited = new Set<VertexId>();
   for (const f of repointed) for (const id of referencedVertexIds(f)) cited.add(id);
-  // 消す番号が多くても、頂点の表の写しは 1 回だけ作る。1 件ごとに作ると、頂点の数の 2
-  // 乗の時間がかかる。
+  // 消す番号が多くても、頂点の表の写しは 1 回だけ作る。1 件ごとに作ると、頂点の数の
+  // 2 乗の時間がかかる。
   let byId: Map<VertexId, Vertex> | undefined;
   for (const from of renames.keys()) {
     if (!cited.has(from) && vertices.byId.has(from)) {
