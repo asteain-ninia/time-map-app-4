@@ -65,8 +65,7 @@ describe('resolveLeafShape refuses a dangling-parent hole (bug-hunt 2 regression
     );
     const shape = createShape([outerRing, danglingHole]);
 
-    // Was: the hole was silently dropped and a single SOLID polygon (outer only)
-    // was returned. Now: unresolvable, mirroring the missing-vertex contract.
+    // 穴を黙って落として塗りつぶした形を返さず、頂点が欠けたときと同じく解決できないとする。
     expect(resolveLeafShape(shape, store)).toBeUndefined();
   });
 

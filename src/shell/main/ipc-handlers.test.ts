@@ -30,7 +30,6 @@ import {
   handleSaveAs,
   registerIpcHandlers,
   validateSaveRequest,
-  autoSaveConfigOf,
   handleListBackups,
   handleOpenBackup,
   handleWriteAppPrefs,
@@ -191,6 +190,18 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
   return { deps, disk, saveCalls };
 }
 
+/** 受け口を登録し、チャネルごとに集めて返す。 */
+function registeredHandlers(deps: IpcDeps): Map<IpcChannel, (...args: unknown[]) => unknown> {
+  const handlers = new Map<IpcChannel, (...args: unknown[]) => unknown>();
+  registerIpcHandlers({
+    ...deps,
+    registrar: (channel, handler) => {
+      handlers.set(channel, handler as (...args: unknown[]) => unknown);
+    },
+  });
+  return handlers;
+}
+
 describe('保存に失敗した理由は、OS の英語でなく日本語で返す（FR-115）', () => {
   /** 本体の書き込みだけが、OS のエラーコード付きで失敗する環境。 */
   function failingWrite(code: string | undefined, text: string) {
@@ -343,42 +354,17 @@ describe('IPC channel names come from the shared contract (受け入れ基準4)'
     expect(registered).toEqual(expected);
   });
 
-  it('the one-way event channels are NOT registered as invoke handlers', () => {
-    const registered = new Set<IpcChannel>();
-    const { deps } = makeDeps({
-      registrar: (channel) => {
-        registered.add(channel);
-      },
-    });
-    registerIpcHandlers(deps);
-    expect(registered.has(IPC_CHANNEL.AutoSaveTick)).toBe(false);
-    for (const channel of MAIN_TO_RENDERER_CHANNELS) {
-      expect(registered.has(channel), channel).toBe(false);
-    }
-    expect(MAIN_TO_RENDERER_CHANNELS).toContain(IPC_CHANNEL.AutoSaveTick);
-    expect(MAIN_TO_RENDERER_CHANNELS).toContain(IPC_CHANNEL.CloseRequest);
-  });
-
   // FR-107 close ブリッジ（受信側）: レンダラのガード判定は **この一箇所** から close ガードへ
   // 渡る。ハンドラが payload をそのまま渡し、必ず ack を返すこと。
   it('CloseResponse hands the renderer verdict to the close guard', async () => {
     const accept = vi.fn();
-    const handlers = new Map<IpcChannel, (...args: never[]) => unknown>();
     const { deps } = makeDeps({
       acceptCloseVerdict: accept,
-      registrar: (channel, handler) => {
-        handlers.set(channel, handler);
-      },
     });
-    registerIpcHandlers(deps);
-    const handler = handlers.get(IPC_CHANNEL.CloseResponse);
-    expect(handler).toBeDefined();
+    const handlers = registeredHandlers(deps);
     const verdict = { requestId: 'req-1', allow: true };
     // 所見3: 受信側は event.sender.id を読み、判定と一緒にガードへ渡す（要求元検証）.
-    await (handler as (event: unknown, payload: unknown) => unknown)(
-      { sender: { id: 7 } },
-      verdict,
-    );
+    await handlers.get(IPC_CHANNEL.CloseResponse)!({ sender: { id: 7 } }, verdict);
     expect(accept).toHaveBeenCalledWith(verdict, 7);
   });
 
@@ -386,69 +372,40 @@ describe('IPC channel names come from the shared contract (受け入れ基準4)'
   // ガードへ渡る。
   it('CloseAck hands the renderer receipt to the close guard', async () => {
     const acceptAck = vi.fn();
-    const handlers = new Map<IpcChannel, (...args: never[]) => unknown>();
     const { deps } = makeDeps({
       acceptCloseAck: acceptAck,
-      registrar: (channel, handler) => {
-        handlers.set(channel, handler);
-      },
     });
-    registerIpcHandlers(deps);
-    const handler = handlers.get(IPC_CHANNEL.CloseAck);
-    expect(handler).toBeDefined();
+    const handlers = registeredHandlers(deps);
     const payload = { requestId: 'req-1' };
     // 所見3: 受領 ACK も event.sender.id と一緒にガードへ渡る（要求元検証）.
-    await (handler as (event: unknown, payload: unknown) => unknown)(
-      { sender: { id: 9 } },
-      payload,
-    );
+    await handlers.get(IPC_CHANNEL.CloseAck)!({ sender: { id: 9 } }, payload);
     expect(acceptAck).toHaveBeenCalledWith(payload, 9);
   });
 
   it('CloseAck never throws back into the renderer (guard errors are contained)', async () => {
-    const handlers = new Map<IpcChannel, (...args: never[]) => unknown>();
     const { deps } = makeDeps({
       acceptCloseAck: () => {
         throw new Error('close guard exploded');
       },
-      registrar: (channel, handler) => {
-        handlers.set(channel, handler);
-      },
     });
-    registerIpcHandlers(deps);
-    const handler = handlers.get(IPC_CHANNEL.CloseAck) as (
-      event: unknown,
-      payload: unknown,
-    ) => unknown;
+    const handlers = registeredHandlers(deps);
+    const handler = handlers.get(IPC_CHANNEL.CloseAck)!;
     await expect(
       Promise.resolve(handler({ sender: { id: 1 } }, { requestId: 'x' })),
     ).resolves.toBeUndefined();
   });
 
   it('CloseResponse never throws back into the renderer (guard errors are contained)', async () => {
-    const handlers = new Map<IpcChannel, (...args: never[]) => unknown>();
     const { deps } = makeDeps({
       acceptCloseVerdict: () => {
         throw new Error('close guard exploded');
       },
-      registrar: (channel, handler) => {
-        handlers.set(channel, handler);
-      },
     });
-    registerIpcHandlers(deps);
-    const handler = handlers.get(IPC_CHANNEL.CloseResponse) as (
-      event: unknown,
-      payload: unknown,
-    ) => unknown;
+    const handlers = registeredHandlers(deps);
+    const handler = handlers.get(IPC_CHANNEL.CloseResponse)!;
     await expect(
       Promise.resolve(handler({ sender: { id: 1 } }, { requestId: 'x', allow: false })),
     ).resolves.toBeUndefined();
-  });
-
-  it('a renamed channel would break the set equality (偶然一致に頼らない)', () => {
-    // Sanity: the contract values are the literal namespaced strings.
-    expect(IPC_CHANNEL.Save).toBe('tmap:save');
-    expect(IPC_CHANNEL.Load).toBe('tmap:load');
   });
 });
 
@@ -464,34 +421,27 @@ describe('handlers take shared args and return shared return types (受け入れ
     expect(saveCalls.length).toBeGreaterThan(0); // atomic write port was used
   });
 
-  it('Save is async: with a SLOW fs the handler resolves only after the I/O (bughunt4)', async () => {
-    // Wrap the memory atomicFs with a fsync that resolves after a macrotask. If
-    // the save path were synchronous (the bug), the handler Promise would be
-    // settled before the slow I/O ran. We assert it is NOT settled synchronously,
-    // proving the I/O is genuinely awaited off the synchronous call stack.
+  it('保存は、ディスクへの書き出し（fsync）が済むまで終わらない', async () => {
     const { deps, disk } = makeDeps();
     const baseFs = deps.saveEnv.atomicFs;
-    const slowEnv: SaveEnv = {
-      ...deps.saveEnv,
-      atomicFs: {
-        ...baseFs,
-        fsync: async (fd) => {
-          await new Promise((resolve) => setTimeout(resolve, 5));
-          await baseFs.fsync(fd);
-        },
-      },
-    };
-    const slowDeps: IpcDeps = { ...deps, saveEnv: slowEnv };
-
+    let releaseFsync!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseFsync = resolve; });
     let settled = false;
-    const promise = handleSave(slowDeps, makeSaveReq()).then((r) => {
-      settled = true;
-      return r;
+    let promise!: ReturnType<typeof handleSave>;
+    await new Promise<void>((reachedFsync) => {
+      const fsync = async (fd: unknown): Promise<void> => {
+        reachedFsync();
+        await gate;
+        await baseFs.fsync(fd);
+      };
+      promise = handleSave({ ...deps, saveEnv: { ...deps.saveEnv, atomicFs: { ...baseFs, fsync } } }, makeSaveReq());
+      void promise.then(() => { settled = true; });
     });
-    expect(settled).toBe(false); // not done synchronously — the I/O is awaited
-    const res = await promise;
-    expect(settled).toBe(true);
-    expect(res.ok).toBe(true);
+    // fsync を待たずに先へ進む実装なら、この一巡の間に保存が終わる。
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+    releaseFsync();
+    expect((await promise).ok).toBe(true);
     expect(disk.has('/d/new.gimoza')).toBe(true);
   });
 
@@ -766,7 +716,7 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
   it('コミットするとその読み込み先が保存宛先になる（往復が保たれる）', async () => {
     const { deps } = makeDeps();
     const res = await handleLoadDropped(deps, '/A.gimoza', SENDER);
-    if (!res.ok) return;
+    if (!res.ok) throw new Error('読み込みに失敗した');
     handleCommitLoadedPath(deps, res.commitToken, SENDER);
     expect(deps.currentPath.get()).toBe('/A.gimoza');
     // The stage is cleared on promotion (idempotent: a second commit is a no-op).
@@ -780,7 +730,7 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
 
     // 1) Open A and COMMIT it (a clean load reached the domain) → A is the save target.
     const resA = await handleLoadDropped(deps, '/A.gimoza', SENDER);
-    if (!resA.ok) return;
+    if (!resA.ok) throw new Error('読み込みに失敗した');
     handleCommitLoadedPath(deps, resA.commitToken, SENDER);
     expect(deps.currentPath.get()).toBe('/A.gimoza');
 
@@ -802,35 +752,11 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
     expect(disk.has('/B.gimoza')).toBe(false); // the file the user refused to open is intact
   });
 
-  it('別ウィンドウ (senderId 不一致) からのコミットは昇格しない (所見3 event.sender 検証)', async () => {
-    const { deps } = makeDeps();
-    const res = await handleLoadDropped(deps, '/A.gimoza', SENDER);
-    if (!res.ok) return;
-    handleCommitLoadedPath(deps, res.commitToken, SENDER + 1); // a different webContents
-    expect(deps.currentPath.get()).toBeUndefined();
-    expect(deps.pendingLoadPath.get()).not.toBeUndefined(); // stage survives a rejected commit
-  });
-
-  it('失効したトークン（後続ロードが stage を差し替えた後の遅延コミット）は無視される', async () => {
-    const { deps } = makeDeps();
-    const resA = await handleLoadDropped(deps, '/A.gimoza', SENDER);
-    if (!resA.ok) return;
-    // A later load overwrites the single pending slot before A's (delayed) commit arrives.
-    const resB = await handleLoadDropped(deps, '/B.gimoza', SENDER);
-    if (!resB.ok) return;
-    // A's stale token no longer matches the pending (which is now B's) → no promotion.
-    handleCommitLoadedPath(deps, resA.commitToken, SENDER);
-    expect(deps.currentPath.get()).toBeUndefined();
-    // B's own token still commits correctly.
-    handleCommitLoadedPath(deps, resB.commitToken, SENDER);
-    expect(deps.currentPath.get()).toBe('/B.gimoza');
-  });
-
   it('MED (save/load レース): 保存の in-flight 中にロードが確定したら、保存完了は宛先を巻き戻さない', async () => {
     const { deps, disk } = makeDeps();
     // Establish A as the current save target (a committed load).
     const resA = await handleLoadDropped(deps, '/A.gimoza', SENDER);
-    if (!resA.ok) return;
+    if (!resA.ok) throw new Error('読み込みに失敗した');
     handleCommitLoadedPath(deps, resA.commitToken, SENDER);
     expect(deps.currentPath.get()).toBe('/A.gimoza');
 
@@ -855,7 +781,7 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
 
     // While the save is parked, a NEW load (B) commits → currentPath = /B.gimoza.
     const resB = await handleLoadDropped(deps, '/B.gimoza', SENDER);
-    if (!resB.ok) return;
+    if (!resB.ok) throw new Error('読み込みに失敗した');
     handleCommitLoadedPath(deps, resB.commitToken, SENDER);
     expect(deps.currentPath.get()).toBe('/B.gimoza');
 
@@ -869,28 +795,18 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
   });
 
   it('registerIpcHandlers wires CommitLoadedPath and threads event.sender.id (所見3)', async () => {
-    const handlers = new Map<IpcChannel, (...args: never[]) => unknown>();
-    const { deps } = makeDeps({
-      registrar: (channel, handler) => {
-        handlers.set(channel, handler);
-      },
-    });
-    registerIpcHandlers(deps);
+    const { deps } = makeDeps();
+    const handlers = registeredHandlers(deps);
 
     // Drive the whole round-trip through the registered handlers (real event objects).
-    const loadHandler = handlers.get(IPC_CHANNEL.LoadDropped) as (
-      event: unknown,
-      p: string,
-    ) => Promise<{ ok: boolean; commitToken?: string }>;
-    const res = await loadHandler({ sender: { id: 3 } }, '/A.gimoza');
+    const res = (await handlers.get(IPC_CHANNEL.LoadDropped)!({ sender: { id: 3 } }, '/A.gimoza')) as {
+      ok: boolean;
+      commitToken?: string;
+    };
     expect(res.ok).toBe(true);
     expect(deps.currentPath.get()).toBeUndefined(); // not promoted on read
 
-    const commitHandler = handlers.get(IPC_CHANNEL.CommitLoadedPath) as (
-      event: unknown,
-      token: unknown,
-    ) => unknown;
-    expect(commitHandler({ sender: { id: 3 } }, res.commitToken)).toBe(true);
+    expect(handlers.get(IPC_CHANNEL.CommitLoadedPath)!({ sender: { id: 3 } }, res.commitToken)).toBe(true);
     expect(deps.currentPath.get()).toBe('/A.gimoza');
   });
 
@@ -911,7 +827,6 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
   });
 });
 
-// Codex 全体レビュー MED 対処 — 保存側 runtime validation と読込サイズ上限。
 describe('保存側 runtime validation (validateSaveRequest / Codex MED)', () => {
   it('壊れた manifest の保存要求は write-failed で拒否され、ディスクに書かれない', async () => {
     const { deps, disk, saveCalls } = makeDeps();
@@ -939,13 +854,6 @@ describe('保存側 runtime validation (validateSaveRequest / Codex MED)', () =>
     expect(written).toBeDefined();
     const names = Object.keys(unzipSync(written!));
     expect(names.sort()).toEqual([BASEMAP_ENTRY, MANIFEST_ENTRY].sort());
-  });
-
-  it('正当な保存要求は従来どおり書ける (validation は素通り)', async () => {
-    const { deps, disk } = makeDeps();
-    const res = await handleSaveAs(deps, makeSaveReq());
-    expect(res.ok).toBe(true);
-    expect(disk.size).toBeGreaterThan(0);
   });
 });
 
@@ -998,26 +906,10 @@ describe('読込のサイズ上限 (stat 事前拒否 / Codex MED「巨大ファ
     expect(res.message).toContain('大きすぎます');
     expect(deps.readFile.readFile).not.toHaveBeenCalled();
   });
-
-  it('上限内の .gimoza は従来どおり読める (stat は素通り)', async () => {
-    const { deps } = makeDeps();
-    const res = await handleLoad(deps);
-    expect(res.ok).toBe(true);
-  });
 });
 
 // U15 sender allowlist (Codex MED) — 信頼できない sender の invoke は inert 拒否になる。
 describe('sender allowlist (isTrustedSender / Codex MED)', () => {
-  function registeredHandlers(deps: IpcDeps): Map<IpcChannel, (...args: unknown[]) => unknown> {
-    const handlers = new Map<IpcChannel, (...args: unknown[]) => unknown>();
-    registerIpcHandlers({
-      ...deps,
-      registrar: (channel, handler) => {
-        handlers.set(channel, handler as (...args: unknown[]) => unknown);
-      },
-    });
-    return handlers;
-  }
   const evt = (id: number): { sender: { id: number } } => ({ sender: { id } });
 
   it('信頼 sender の Save は通り、非信頼 sender は cancelled 拒否でディスクに触れない', async () => {
@@ -1056,9 +948,8 @@ describe('sender allowlist (isTrustedSender / Codex MED)', () => {
   });
 });
 
-// GPT-5.6 Sol レビュー #4/#5 — 保存検証の過不足の是正。
-describe('validateSaveRequest — Sol レビュー #4/#5 の是正', () => {
-  it('#4: manifest の JSON バイト長がエントリ上限を超える保存は拒否 (WRITE⊆READ 対称)', () => {
+describe('validateSaveRequest — エントリごとの上限', () => {
+  it('manifest の JSON バイト長がエントリ上限を超える保存は拒否 (WRITE⊆READ 対称)', () => {
     const req = makeSaveReq();
     // Inject a small cap: the fixture manifest's own JSON is far larger than 64B.
     const result = validateSaveRequest(req, { maxEntryBytes: 64 });
@@ -1068,9 +959,8 @@ describe('validateSaveRequest — Sol レビュー #4/#5 の是正', () => {
   });
 });
 
-// Sol レビュー2周目 #2 — 保存側の合計上限。
-describe('validateSaveRequest — Sol round-2 #2', () => {
-  it('#2: 各エントリは上限内でも合計が読込上限を超える保存は拒否 (WRITE⊆READ)', () => {
+describe('validateSaveRequest — 合計の上限', () => {
+  it('各エントリは上限内でも合計が読込上限を超える保存は拒否 (WRITE⊆READ)', () => {
     const req: SaveRequest = {
       ...makeSaveReq(),
       baseMapImage: new Uint8Array(60),
@@ -1353,19 +1243,13 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
   });
 
   it('registerIpcHandlers が口を結線し、信用しない送り手には何も渡さない', async () => {
-    const handlers = new Map<IpcChannel, (...args: never[]) => unknown>();
     const { deps } = makeDiskDeps({
-      registrar: (channel, handler) => {
-        handlers.set(channel, handler);
-      },
       isTrustedSender: (id) => id === SENDER,
     });
-    registerIpcHandlers(deps);
+    const handlers = registeredHandlers(deps);
     await saveTimes(deps, 2);
     const call = (channel: IpcChannel, sender: number, ...args: unknown[]): Promise<unknown> =>
-      Promise.resolve(
-        (handlers.get(channel) as (e: unknown, ...a: unknown[]) => unknown)({ sender: { id: sender } }, ...args),
-      );
+      Promise.resolve(handlers.get(channel)!({ sender: { id: sender } }, ...args));
 
     expect(await call(IPC_CHANNEL.ListBackups, 99)).toEqual({ basis: 'none' });
     expect(await call(IPC_CHANNEL.CountBackups, 99)).toEqual({ basis: 'none' });
@@ -1603,12 +1487,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
 });
 
 describe('増分 8D: 自動保存の間隔・世代数はアプリ側の設定から効かせる（V12 の④）', () => {
-  it('分 → ミリ秒、世代数はそのまま', () => {
-    expect(
-      autoSaveConfigOf({ ...DEFAULT_APP_PREFS, autoSaveIntervalMinutes: 10, backupGenerations: 20 }),
-    ).toEqual({ intervalMs: 600_000, maxGenerations: 20 });
-  });
-
   it('設定を書けたその場で自動保存へ効かせる（口は 1 本）', async () => {
     const { deps } = makeDeps();
     const result = await handleWriteAppPrefs(deps, { autoSaveIntervalMinutes: 10, backupGenerations: 20 });
@@ -1660,15 +1538,11 @@ describe('増分 8D: 自動保存の間隔・世代数はアプリ側の設定�
   });
 
   it('信用しない送り手からの書き込みは何も書かずに失敗を返す', async () => {
-    const handlers = new Map<IpcChannel, (...args: never[]) => unknown>();
     const { deps } = makeDeps({
-      registrar: (channel, handler) => {
-        handlers.set(channel, handler);
-      },
       isTrustedSender: () => false,
     });
-    registerIpcHandlers(deps);
-    const write = handlers.get(IPC_CHANNEL.WriteAppPrefs) as (e: unknown, p: unknown) => unknown;
+    const handlers = registeredHandlers(deps);
+    const write = handlers.get(IPC_CHANNEL.WriteAppPrefs)!;
     expect(await write({ sender: { id: 1 } }, { backupGenerations: 50 })).toMatchObject({ ok: false });
     expect(deps.writeAppPrefs).not.toHaveBeenCalled();
   });

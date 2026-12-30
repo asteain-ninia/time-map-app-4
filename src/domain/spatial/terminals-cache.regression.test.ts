@@ -1,14 +1,7 @@
 // REGRESSION (bug-hunt 3): spatial/terminals.ts — extractTerminalShapes must NOT
 // re-resolve every leaf's full area on each consistency check.
 //
-// The defect: extractTerminalShapes resolved EVERY terminal leaf's shape from
-// scratch (resolveFeatureArea → O(R×V) ring→vertex lookup, plus a possible union)
-// on EVERY call. The consistency orchestrator rebuilds this list on every edit
-// confirm, so at the spec's 5,000-terminal scale a single vertex move re-resolved
-// all 5,000 shapes even though only one feature changed (NFR 5.x hot-path
-// regression — no incremental update).
-//
-// Root fix: an optional TerminalShapeCache keyed by feature id. A terminal whose
+// An optional TerminalShapeCache keyed by feature id. A terminal whose
 // recorded shape AND every referenced vertex equal the cached ones is unchanged and
 // reuses its prior resolved shape object.
 //
