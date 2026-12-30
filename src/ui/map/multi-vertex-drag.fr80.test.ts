@@ -262,8 +262,7 @@ function harness(
     ringIdForVertex: () => RING_A,
     vertexSelection: () => selection,
     anchorTime: () => TIME,
-    currentState: () => root,
-    ports: binding.ports,
+    startProcessFor: () => (proposal, onFinished) => onFinished(binding.startProcess(proposal)),
     buildSnapshot: (session) => buildEditSnapshot(ctx, session),
     onReleased: (outcome) => {
       outcomes.push(outcome);
@@ -356,8 +355,7 @@ describe('ライブ経路: 選択頂点を掴むと選択セット全体が同�
     const port = createEditSessionPort<DomainProject>({
       screenToWorld: (p: ScreenPoint) => createCoordinate(p.x, p.y),
       anchorTime: () => TIME,
-      currentState: () => root,
-      ports: binding.ports,
+      startProcessFor: () => (proposal, onFinished) => onFinished(binding.startProcess(proposal)),
       buildSnapshot: (session) => buildEditSnapshot(ctx, session),
       onReleased: (outcome) => {
         if (outcome.kind !== RELEASE_OUTCOME.Processed) return;

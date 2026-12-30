@@ -87,8 +87,7 @@ function dragFace(initial: DomainProject, year: number, from: ScreenPoint, to: S
     // 画面では「地物移動」の道具で、選んでいる地物の面を掴んだときに真になる（`map/mount/hit-test.ts` の featureMoveAllowed）。
     featureMoveAllowed: () => true,
     anchorTime: () => time,
-    currentState: () => root,
-    ports: binding.ports,
+    startProcessFor: () => (proposal, onFinished) => onFinished(binding.startProcess(proposal)),
     buildSnapshot: (session) => buildEditSnapshot(ctx, session),
     onReleased: (outcome) => {
       outcomes.push(outcome.kind === RELEASE_OUTCOME.Processed ? outcome.result.status : outcome.kind);

@@ -77,7 +77,7 @@ function mountWithCamera(): {
       overlay={
         <AddToolController<S>
           store={store}
-          startProcess={() => {
+          startProcessWithProgress={() => {
             throw new Error('not used in this test');
           }}
           ids={{

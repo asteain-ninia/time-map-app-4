@@ -26,7 +26,7 @@ import {
 } from '../../domain/selection';
 import { EDIT_TOOL, type DragSession } from '../../domain/editing';
 import { buildSnapshot, type FeatureSnapshot, type ReleaseOutcome } from '../../domain/editing';
-import { PROCESS_STATUS, type ConsistencyPorts, type ProcessResult } from '../../domain/consistency';
+import { PROCESS_STATUS, startProcess, type ConsistencyPorts, type ProcessResult } from '../../domain/consistency';
 import { createCommandResult, type Command } from '../../domain/command';
 import { timePointYear } from '../../domain/time/time-point';
 import { asFeatureId, asVertexId } from '../../domain/ids';
@@ -118,8 +118,7 @@ const FEATURE = createLineFeature(
 // screen px → world: a trivial 1:1 mapping is enough; we only need a real move.
 const screenToWorld = (p: ScreenPoint): WorldCoordinate => ({ lon: p.x, lat: p.y });
 
-/** 確定の手続きの呼び方（`ports` / `runProcess`）以外の deps の上書き。 */
-type ExtraDeps = Partial<Omit<EditSessionAdapterDeps<FakeState>, 'ports' | 'runProcess'>>;
+type ExtraDeps = Partial<EditSessionAdapterDeps<FakeState>>;
 
 function setup(hit: HitResult, extra: ExtraDeps = {}) {
   const log: PortLog = { applyProposal: 0, checkTime: 0, detectSpatial: 0, makeCommand: 0 };
@@ -127,8 +126,7 @@ function setup(hit: HitResult, extra: ExtraDeps = {}) {
   const editSession = createEditSessionPort<FakeState>({
     screenToWorld,
     anchorTime: () => timePointYear(0),
-    currentState: () => ({ applied: 0 }),
-    ports: recordingPorts(log),
+    startProcessFor: () => (proposal, onFinished) => onFinished(startProcess({ applied: 0 }, proposal, recordingPorts(log))),
     buildSnapshot: () => buildSnapshot({ feature: FEATURE, vertices: [] }),
     onReleased: (o) => outcomes.push(o),
     ...extra,
@@ -311,7 +309,7 @@ describe('edit-mode feature-body drag drives a whole-feature move (受け入れ�
 describe('edit-session onPreview tracks the live drag and clears on teardown (HB3-4)', () => {
   function previewSetup(
     hit: HitResult,
-    extra: Partial<EditSessionAdapterDeps<FakeState>> = {},
+    extra: ExtraDeps = {},
   ) {
     const previews: (null | { featureId: string; lon: number; lat: number })[] = [];
     const base = setup(hit, {
@@ -539,7 +537,7 @@ describe('edit-mode drag runs the slide/snap light path through update() (受け
 describe('edit-mode edge-handle drag drives an EdgeAdd session (FR-87)', () => {
   const EDGE = edgeHit(asFeatureId('L'), asVertexId('v0'), asVertexId('v1'));
 
-  function edgeSetup(extra: Partial<EditSessionAdapterDeps<FakeState>> = {}) {
+  function edgeSetup(extra: ExtraDeps = {}) {
     let minted = 0;
     const sessions: DragSession[] = [];
     const base = setup(EDGE, {
@@ -660,7 +658,6 @@ describe('startProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', (
     const editSession = createEditSessionPort<FakeState>({
       screenToWorld,
       anchorTime: () => timePointYear(1200),
-      currentState: () => ({ applied: 0 }),
       startProcessFor: (tool) => (proposal, onFinished) => {
         asked.push(`${tool}:${proposal.featureId}`);
         proposedYears.push(proposal.anchorTime.year);
@@ -829,7 +826,6 @@ describe('startProcessFor: 計算の結果があとから届く', () => {
     const port = createEditSessionPort<FakeState>({
       screenToWorld,
       anchorTime: () => timePointYear(1200),
-      currentState: () => ({ applied: 0 }),
       startProcessFor: () => (_proposal, onFinished) => { log.push('計算'); deliver = onFinished; },
       buildSnapshot: () => buildSnapshot({ feature: FEATURE, vertices: [] }),
       onReleased: () => log.push('結果'),

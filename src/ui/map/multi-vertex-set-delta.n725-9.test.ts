@@ -199,8 +199,7 @@ function liveHarness(
     ringIdForVertex: (hit) => ringIdForLeafVertex(ctx, hit.featureId, hit.vertexId),
     vertexSelection: () => selection,
     anchorTime: () => TIME,
-    currentState: () => root,
-    ports: binding.ports,
+    startProcessFor: () => (proposal, onFinished) => onFinished(binding.startProcess(proposal)),
     buildSnapshot: (session) => buildEditSnapshot(ctx, session),
     onReleased: (outcome) => {
       if (outcome.kind !== RELEASE_OUTCOME.Processed) return;

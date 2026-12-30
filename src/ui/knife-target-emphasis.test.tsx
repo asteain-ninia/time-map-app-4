@@ -415,7 +415,7 @@ describe('W3-A ナイフ対象面強調 — 出所はツール自身のターゲ
     const callsAfterSelect = h.resolveLeafShape.mock.calls.length;
     act(() => {
       h.store.getState().updateCamera({ zoom: 12 });
-      h.store.getState().setCenterLon(3);
+      h.store.getState().updateCamera({ centerLon: 3 });
     });
     expect(h.resolveLeafShape.mock.calls.length).toBe(callsAfterSelect);
   });

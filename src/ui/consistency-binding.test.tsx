@@ -2530,7 +2530,6 @@ describe('ドラッグ中の拘束は予告で、確定の守りは重なりの�
       ringIdForVertex: (hit) => ringIdForLeafVertex(ctx, hit.featureId, hit.vertexId),
       featureMoveAllowed: () => false,
       anchorTime: () => time,
-      currentState: () => root,
       startProcessFor: () => (proposal, onFinished) => onFinished(editBinding.startProcess(proposal)),
       buildSnapshot: (session) => buildEditSnapshot(ctx, session),
       onReleased: (outcome) => {

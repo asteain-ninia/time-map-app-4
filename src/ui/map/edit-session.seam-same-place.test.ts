@@ -54,8 +54,7 @@ function dragB(initial: DomainProject, toLon: number, toLat: number, year = 1000
     vertexSelection: () => EMPTY_SELECTION,
     nextVertexId: () => asVertexId(`new-${String(year)}-${String((minted += 1))}`),
     anchorTime: () => time,
-    currentState: () => root,
-    ports: binding.ports,
+    startProcessFor: () => (proposal, onFinished) => onFinished(binding.startProcess(proposal)),
     buildSnapshot: (session) => buildEditSnapshot(ctx, session),
     onReleased: (outcome) => {
       if (outcome.kind === RELEASE_OUTCOME.NoOp) return;

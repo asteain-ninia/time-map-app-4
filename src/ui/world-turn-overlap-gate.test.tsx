@@ -167,7 +167,7 @@ describe('追加で、1 周先の自分と重なる面は確定しない（B664�
       gridSpacing: 10,
       ids: { nextFeatureId: () => asFeatureId('f1'), nextVertexId: () => asVertexId(`v${String((v += 1))}`) },
       nextRingId: () => asRingId('r1'),
-      startProcess: () => {
+      startProcessWithProgress: () => {
         throw new Error('確定の手続きまで進んではいけない');
       },
       onCommitted: () => {},
@@ -188,7 +188,7 @@ describe('追加で、1 周先の自分と重なる面は確定しない（B664�
       gridSpacing: 10,
       ids: { nextFeatureId: () => asFeatureId('f1'), nextVertexId: () => asVertexId(`v${String((v += 1))}`) },
       nextRingId: () => asRingId('r1'),
-      startProcess: () => {
+      startProcessWithProgress: () => {
         throw new Error('この検査では呼ばない');
       },
       onCommitted: () => {},

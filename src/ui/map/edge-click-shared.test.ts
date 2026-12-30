@@ -90,8 +90,7 @@ function harness(initial: DomainProject, newIds: readonly VertexId[] = [NEW]): H
     nextVertexId: () => pending.shift() ?? asVertexId('spare'),
     vertexSelection: () => EMPTY_SELECTION,
     anchorTime: () => TIME,
-    currentState: () => root,
-    ports: binding.ports,
+    startProcessFor: () => (proposal, onFinished) => onFinished(binding.startProcess(proposal)),
     buildSnapshot: (session) => buildEditSnapshot(ctx, session),
     movingRings: (session) => buildMovingRings(ctx, session),
     onReleased: (outcome) => {

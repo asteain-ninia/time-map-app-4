@@ -20,8 +20,9 @@ import {
 } from '../../domain/ids';
 import { timePointYearMonthDay } from '../../domain/time/time-point';
 
+import { finishAtOnce } from './fixtures';
 import { ADD_STRINGS } from './strings';
-import { ADD_PHASE, useAddTool, type StartAddProcess, type UseAddToolOptions } from './useAddTool';
+import { ADD_PHASE, useAddTool, type UseAddToolOptions } from './useAddTool';
 import type { AddProposal } from '../../domain/add/index';
 import type { ProgressRequest } from '../shell/process-progress';
 
@@ -63,10 +64,10 @@ function makeOptions(
   let v = 0;
   let f = 0;
   let r = 0;
-  const startProcess: StartAddProcess<S> = (proposal) => {
+  const startProcessWithProgress = finishAtOnce<S>((proposal) => {
     if (recorder) recorder.last = proposal;
     return resultFor();
-  };
+  });
   return {
     currentTime,
     gridSpacing: 10,
@@ -75,7 +76,7 @@ function makeOptions(
       nextVertexId: () => asVertexId(`v${++v}`) as VertexId,
     },
     nextRingId: () => asRingId(`r${++r}`) as RingId,
-    startProcess,
+    startProcessWithProgress,
     onCommitted,
     onConflicts,
   };

@@ -15,6 +15,7 @@ import { project, Y } from '../fixtures-vanish-shape';
 import { box, circle, face, N, oneYear } from '../fixtures-world-circling';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 
+import { finishAtOnce } from './fixtures';
 import { createAddSnapPorts } from './snap-ports';
 import { ADD_PHASE, useAddTool } from './useAddTool';
 
@@ -44,7 +45,7 @@ function drawing(faces: readonly Face[], tool: (typeof ADD_TOOL_KIND)[keyof type
     gridSpacing: 10,
     ids: { nextFeatureId: () => asFeatureId('new'), nextVertexId: () => asVertexId(`new-${String((n += 1))}`) },
     nextRingId: () => asRingId('new-r'),
-    startProcess: () => ({ status: PROCESS_STATUS.Rejected, reason: '断り' }) as never,
+    startProcessWithProgress: finishAtOnce(() => ({ status: PROCESS_STATUS.Rejected, reason: '断り' }) as never),
     onCommitted: () => undefined,
   }));
   const start = () => { act(() => result.current.start(tool)); };

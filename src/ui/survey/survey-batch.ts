@@ -140,10 +140,8 @@ export function buildSurveyPrimitives(
 /** 距離と、両端の座標。座標は度分秒と十進の両方を持つ。 */
 export interface SurveyReadout {
   /** 始点。 */
-  readonly start: WorldCoordinate;
-  /** 終点。 */
-  readonly end: WorldCoordinate;
   readonly startDisplay: CoordinateDisplay;
+  /** 終点。 */
   readonly endDisplay: CoordinateDisplay;
   /** 地図の上の直線（実線）に沿った距離（km）。 */
   readonly equirectangularKm: number;
@@ -176,8 +174,6 @@ export function currentMeasurement(
   }
   const m = measureSurveyPair(start, end, geoParams);
   return {
-    start,
-    end,
     startDisplay: formatCoordinate(start),
     endDisplay: formatCoordinate(end),
     equirectangularKm: m.equirectangularKm,

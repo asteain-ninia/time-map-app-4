@@ -13,7 +13,7 @@ it('中央の緯度が変わると、横の線と縦の線の比が変わる。�
   render(<MapViewControls store={store} registry={new CommandRegistry()} />);
   const moveTo = (centerLat: number): CSSStyleDeclaration => {
     act(() => {
-      store.getState().setCamera({ ...store.getState().camera, centerLat });
+      store.getState().updateCamera({ centerLat });
     });
     return screen.getByTestId('map-scale-bar-rule').style;
   };

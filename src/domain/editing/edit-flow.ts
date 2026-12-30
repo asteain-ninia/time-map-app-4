@@ -369,7 +369,7 @@ export function confirmRelease<S>(input: ReleaseInput<S>): ReleaseOutcome<S> {
 }
 
 /** 組んだ提案を、渡された呼び方で一気に手続きへ流す。 */
-export function runReleaseProcess<S>(
+function runReleaseProcess<S>(
   process: ReleaseProcess<S>,
   current: S,
   proposal: EditProposal<FeatureSnapshot>,

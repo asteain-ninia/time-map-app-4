@@ -160,11 +160,7 @@ export function useEndHere({
     [store, calendar, statusMessageStore],
   );
 
-  /**
-   * 地物を終わらせる前の確認。右サイドバーのボタンも右クリックも `endFeatureHere` を通るので、
-   * ここだけで出す。
-   */
-  /** 「この錨の開始年を変える」の処理。存続期間の欄を開いてフォーカスを移す。 */
+  /** 「この錨の開始年を変更」の処理。存続期間の欄を開いてフォーカスを移す。 */
   const anchorStartEditRef = useRef<AnchorStartEditStore | null>(null);
   anchorStartEditRef.current ??= new AnchorStartEditStore();
   const anchorStartEditStore = anchorStartEditRef.current;
@@ -175,7 +171,7 @@ export function useEndHere({
     },
     [focusPropertyTab, anchorStartEditStore],
   );
-  /** 「この錨を消す」の確認。押したときの対象を覚えておく。 */
+  /** 「この錨を削除」の確認。押したときの対象を覚えておく。 */
   const [pendingRailAnchorDelete, setPendingRailAnchorDelete] = useState<{
     readonly featureId: FeatureId;
     readonly entry: AnchorEntry;
@@ -201,6 +197,10 @@ export function useEndHere({
     [store, statusMessageStore],
   );
 
+  /**
+   * 地物を終わらせる前の確認。右サイドバーのボタンも右クリックも `endFeatureHere` を通るので、
+   * ここだけで出す。
+   */
   const [pendingEndHere, setPendingEndHere] = useState<EndHereHost['pendingEndHere']>(null);
 
   // ボタンを押したときに影響を調べ、確認が要るならその中身を返す。要らなければ view は null。

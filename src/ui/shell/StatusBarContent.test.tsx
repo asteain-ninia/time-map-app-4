@@ -87,7 +87,7 @@ describe('状態行の 5 枠（設計書 §C.8）', () => {
     const { store } = renderStatus();
     expect(screen.getByTestId('statusbar-scale')).toHaveTextContent('1:169,000,000');
     // 2 倍に拡大したら分母はおよそ半分。
-    act(() => store.getState().setCamera({ ...store.getState().camera, zoom: (940 / 360) * 2 }));
+    act(() => store.getState().updateCamera({ zoom: (940 / 360) * 2 }));
     expect(screen.getByTestId('statusbar-scale')).toHaveTextContent('1:84,500,000');
   });
 });

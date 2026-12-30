@@ -28,7 +28,7 @@ import {
   KIND_LABEL_TOGGLE,
   LEDGER_MODE,
 } from '../discovery/index';
-import { EMPTY_HIT, IDLE_TRANSIENT, replaceVertices } from '../../domain/selection';
+import { EMPTY_HIT, IDLE_TRANSIENT, addVertices, replaceVertices, toggleVertex } from '../../domain/selection';
 import { POINTER_PHASE, withTransient } from '../../domain/selection/state';
 // A5 の結合テストで「その mode だと地図の左クリックがどこへ行くか」まで確認するため、U40 の振り分け
 // 処理（同じ 1 本）を呼び出す。行き先を自前で書き写すと情報源が二重になる。
@@ -1198,7 +1198,7 @@ describe('受け入れ基準 5: Canvas-style subscriber receives updates', () =>
     store.subscribe((s) => frames.push({ zoom: s.camera.zoom, lon: s.centerLon }));
 
     store.getState().updateCamera({ zoom: 4 });
-    store.getState().setCenterLon(120);
+    store.getState().updateCamera({ centerLon: 120 });
 
     expect(frames).toEqual([
       { zoom: 4, lon: 0 },
@@ -1215,12 +1215,8 @@ describe('受け入れ基準 5: Canvas-style subscriber receives updates', () =>
 });
 
 // --- bughunt2 再発防止: one camera change is ONE store transition ------------
-// publishCameraHooks (App.tsx) once issued TWO separate set() calls per live
-// camera change — updateCamera({...,centerLon}) then setCenterLon(centerLon) —
-// firing the store subscription twice on the hottest path (every pan move /
-// wheel notch). updateCamera now mirrors centerLon into the top-level FR-12
-// longitude truth inside the SAME set(), so the subscription fires once and the
-// two truths can never diverge between transitions (二重真実源を作らない, 教訓 5.29).
+// `updateCamera` は `camera.centerLon` と表の `centerLon` を 1 回の書き込みで変える。分けると、
+// 地図を動かすたびに購読が 2 回走り、その間は 2 つの経度が食い違う（教訓 5.29）。
 describe('bughunt2: updateCamera mirrors centerLon in a single set()', () => {
   it('a camera change carrying centerLon fires the subscription exactly once', () => {
     const store = makeStore();
@@ -1231,7 +1227,7 @@ describe('bughunt2: updateCamera mirrors centerLon in a single set()', () => {
 
     store.getState().updateCamera({ zoom: 3, centerLon: 42, centerLat: 7 });
 
-    // ONE transition for the whole camera change (not updateCamera + setCenterLon).
+    // カメラの変更 1 回につき、書き込みは 1 回。
     expect(notifications).toBe(1);
     // Both longitude truths advanced together in that single transition.
     const s = store.getState();
@@ -1403,23 +1399,25 @@ describe('vertex selection update rules (FR-80 / FR-81)', () => {
 
   it('toggle adds then removes a vertex; emptying resolves the context away', () => {
     const store = makeStore(undefined, VERTEX_TOOL);
-    store.getState().toggleVertexSelection(f('A'), v('v1'));
+    store.getState().restoreSelection(toggleVertex(store.getState().selection, f('A'), v('v1')));
     expect([...store.getState().vertexSelection!.vertexIds]).toEqual([v('v1')]);
-    store.getState().toggleVertexSelection(f('A'), v('v1'));
+    store.getState().restoreSelection(toggleVertex(store.getState().selection, f('A'), v('v1')));
     expect(store.getState().vertexSelection).toBeNull();
   });
 
   it('add merges vertices into an existing same-owner context', () => {
     const store = makeStore(undefined, VERTEX_TOOL);
     store.getState().replaceVertexSelection(f('A'), [v('v1')]);
-    store.getState().addVerticesToSelection(f('A'), [v('v2'), v('v3')]);
+    store.getState().restoreSelection(
+      addVertices(store.getState().selection, f('A'), [v('v2'), v('v3')]),
+    );
     expect([...store.getState().vertexSelection!.vertexIds]).toEqual([v('v1'), v('v2'), v('v3')]);
   });
 
   it('switching owner starts a fresh context (FR-81: one owner)', () => {
     const store = makeStore(undefined, VERTEX_TOOL);
     store.getState().replaceVertexSelection(f('A'), [v('v1')]);
-    store.getState().toggleVertexSelection(f('B'), v('v9'));
+    store.getState().restoreSelection(toggleVertex(store.getState().selection, f('B'), v('v9')));
     const vs = store.getState().vertexSelection!;
     expect(vs.ownerFeatureId).toBe(f('B'));
     expect([...vs.vertexIds]).toEqual([v('v9')]);
@@ -1530,7 +1528,7 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     const before = store.getState();
 
     store.getState().setGlobalDepth(3);
-    store.getState().setFocusOrigin(f('B'));
+    store.getState().setDisplayFocus({ ...before.displayControl.focus, originId: f('B') });
     store.getState().setFocusDepth(5);
     store.getState().setFocusEmphasize(true);
 
@@ -1569,15 +1567,6 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     const dc = store.getState().displayControl;
     expect(dc.globalDepth).toBe(2);
     expect(dc.focus.originId).toBeNull();
-  });
-
-  it('setFocusOrigin(null) clears just the origin', () => {
-    const store = makeStore();
-    store.getState().setDisplayFocus({ originId: f('X'), depth: 4, emphasize: true });
-    store.getState().setFocusOrigin(null);
-    expect(store.getState().displayControl.focus.originId).toBeNull();
-    // depth / emphasize preserved.
-    expect(store.getState().displayControl.focus.depth).toBe(4);
   });
 
   // === 選択 heal の対称性 (root / time / control ↔ 選択, S4c で全枝完成) =======
@@ -1721,7 +1710,7 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
       (st: ReturnType<typeof storeWithVertexSelection>) =>
         st.getState().setFocusEmphasize(true),
       (st: ReturnType<typeof storeWithVertexSelection>) =>
-        st.getState().setFocusOrigin(f('Z')),
+        st.getState().setDisplayFocus({ originId: f('Z'), depth: 1, emphasize: false }),
     ]) {
       const store = storeWithVertexSelection(displayOwners({ v0: 'A' }, ['A']), 'A', ['v0']);
       apply(store);
@@ -1862,9 +1851,6 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     // Re-writing the SAME values (the slider-drag-at-same-step case) must NOT churn
     // a new object — the reference is unchanged, so the display memos / redraw stay hit.
     store.getState().setGlobalDepth(3);
-    expect(store.getState().displayControl).toBe(ref);
-
-    store.getState().setFocusOrigin(f('B'));
     expect(store.getState().displayControl).toBe(ref);
 
     store.getState().setFocusDepth(5);
@@ -2085,14 +2071,6 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '同上（頂点の選択）。',
     run: (s) => s.getState().replaceVertexSelection(A_FEATURE, [A_VERTEX]),
   },
-  toggleVertexSelection: {
-    why: '同上。',
-    run: (s) => s.getState().toggleVertexSelection(A_FEATURE, A_VERTEX),
-  },
-  addVerticesToSelection: {
-    why: '同上。',
-    run: (s) => s.getState().addVerticesToSelection(A_FEATURE, [A_VERTEX]),
-  },
   clearSelection: {
     why: '同上。',
     run: (s) => s.getState().clearSelection(),
@@ -2156,26 +2134,14 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     run: (s) => s.getState().setTimelineRange(timePointYear(0), timePointYear(9000)),
   },
   // -- 視点 -----------------------------------------------------------------
-  setCamera: {
-    why: '視点は別の軸。',
-    run: (s) => s.getState().setCamera({ centerLon: 1, centerLat: 2, zoom: 3 }),
-  },
   updateCamera: {
-    why: '同上。',
-    run: (s) => s.getState().updateCamera({ zoom: 2 }),
-  },
-  setCenterLon: {
-    why: '同上。',
-    run: (s) => s.getState().setCenterLon(10),
+    why: '視点は別の軸。',
+    run: (s) => s.getState().updateCamera({ centerLon: 1, centerLat: 2, zoom: 3 }),
   },
   // -- 表示の深さ・焦点 ------------------------------------------------------
   setGlobalDepth: {
     why: '見せ方の軸。道具と無関係。',
     run: (s) => s.getState().setGlobalDepth(2),
-  },
-  setFocusOrigin: {
-    why: '同上。',
-    run: (s) => s.getState().setFocusOrigin(A_FEATURE),
   },
   setFocusDepth: { why: '同上。', run: (s) => s.getState().setFocusDepth(1) },
   setFocusEmphasize: {
@@ -2602,8 +2568,6 @@ describe('A7: 頂点の選択が落ちるのは「掴める道具から出ると
     for (const tool of ALL_TOOLS) {
       const writes: readonly ((s: ReturnType<typeof makeStore>) => void)[] = [
         (s) => s.getState().replaceVertexSelection(f('A'), [v('v1')]),
-        (s) => s.getState().toggleVertexSelection(f('A'), v('v1')),
-        (s) => s.getState().addVerticesToSelection(f('A'), [v('v1')]),
         (s) =>
           s
             .getState()

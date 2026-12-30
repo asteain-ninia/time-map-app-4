@@ -18,6 +18,7 @@ import { F, Y, aggOf, hist, issues, project, reopen } from '../fixtures-vanish-s
 import { box, circle, face, idAt, landAt, N, oneYear, type LonLat } from '../fixtures-world-circling';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
+import { finishAtOnce } from './fixtures';
 import { createAddSnapPorts, type AddSnapPorts } from './snap-ports';
 import { ADD_STRINGS } from './strings';
 import { ADD_PHASE, useAddTool, type AddCommittedInfo } from './useAddTool';
@@ -51,7 +52,7 @@ function draw(root: DomainRoot, points: readonly LonLat[], parents = ['P'], pare
     ...ports, parentLand: parentLand ?? ports.parentLand, parentCandidates, currentTime: time, gridSpacing: 10,
     ids: { nextFeatureId: () => F('C'), nextVertexId: () => asVertexId('c' + String(++n)) },
     nextRingId: () => asRingId('cr' + String(++n)),
-    startProcess: (proposal) => { drawn = proposal; return (outcome = binding.startProcess(proposal)); },
+    startProcessWithProgress: finishAtOnce((proposal) => { drawn = proposal; return (outcome = binding.startProcess(proposal)); }),
     onCommitted: (_, _id, info) => { committed = info; },
   }));
   act(() => result.current.start(ADD_TOOL_KIND.Face));
