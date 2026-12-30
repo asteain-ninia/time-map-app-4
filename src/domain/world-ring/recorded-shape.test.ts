@@ -5,11 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { parentExisting } from '../affiliation/decision';
 import { MSG_AFFILIATION_WORLD_CIRCLING } from '../affiliation/messages';
 import { buildAffiliationProposal } from '../affiliation/proposal';
-import { createBasicAttributes, createColorInfo } from '../attributes';
 import { aggregate, history } from '../deletion/fixtures';
 import { checkDrillable, DRILL_REJECT } from '../drill/drill-geometry';
 import { deleteLeafVertex } from '../editing/edit-ops';
-import { createLeafFeature, FEATURE_KIND, withLeafShape, type LeafFeature } from '../feature';
+import { FEATURE_KIND, withLeafShape, type LeafFeature } from '../feature';
 import { createGeoParams } from '../geo/geo-params';
 import { buildForest } from '../hierarchy/forest';
 import { leafShapePieces, resolveFeatureArea, resolveLeafShape, resolveShapePieces, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
@@ -24,35 +23,16 @@ import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../
 import { isPointInSolidFill } from '../ring-edit/auto-mode';
 import { RING_ADD_MODE } from '../ring-edit/auto-mode';
 import { addRing } from '../ring-edit/commands';
-import { createHoleRing, createShape, createTerritoryRing, type PoleSide } from '../ring';
+import { createShape, type PoleSide } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore } from '../vertex';
+import { boxPoints, CIRCLE_60, face, type Face, type Points } from './fixtures';
 import { worldAreaDeg2 } from './world-ring';
 import { circlingRingFlaws, resolveWorldArea, shapeAreaKm2 } from './recorded-shape';
 import { worldOverlapDeg2 } from './world-land';
 
-type Points = readonly (readonly [number, number])[];
 const GEO = createGeoParams(40_000, 0.003);
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
-const CIRCLE_60: Points = [[0, 60], [120, 60], [-120, 60]];
-const box = (west: number, south: number, east: number, north: number): Points =>
-  [[west, south], [east, south], [east, north], [west, north]];
 
-function face(id: string, outer: Points, side?: PoleSide, hole?: { readonly points: Points; readonly side?: PoleSide }, parent?: string) {
-  const make = (prefix: string, points: Points): Vertex[] =>
-    points.map(([lon, lat], i) => createVertex(asVertexId(`${prefix}${String(i)}`), { lon, lat }));
-  const outerVertices = make(`${id}-o`, outer);
-  const holeVertices = hole === undefined ? [] : make(`${id}-h`, hole.points);
-  const rings = [
-    createTerritoryRing(asRingId(`${id}-outer`), outerVertices.map((v) => v.id), undefined, side),
-    ...(hole === undefined ? [] : [createHoleRing(asRingId(`${id}-hole`), holeVertices.map((v) => v.id), asRingId(`${id}-outer`), hole.side)]),
-  ];
-  const vertices = [...outerVertices, ...holeVertices];
-  const feature = createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 1), COLOR, createShape(rings),
-    parent === undefined ? {} : { parentId: asFeatureId(parent) });
-  return { feature, vertices, store: createVertexStore(vertices) };
-}
-type Face = ReturnType<typeof face>;
 const areaOf = ({ feature, vertices }: Face): number => {
   const byId = new Map(vertices.map((v) => [v.id, v.coordinate]));
   return shapeAreaKm2(feature.shape, (id) => byId.get(id), GEO);
@@ -87,7 +67,7 @@ describe('面積', () => {
   });
 
   it('一周と記録してあるのに一周しない輪は 0', () => {
-    expect(areaOf(face('A', box(0, 0, 10, 10), 'north'))).toBe(0);
+    expect(areaOf(face('A', boxPoints(0, 0, 10, 10), 'north'))).toBe(0);
   });
 });
 
@@ -118,7 +98,7 @@ describe('輪の傷', () => {
     for (const points of [[[30, 60]], CIRCLE_60] as Points[]) {
       expect(flaws(points)).toEqual({ zeroLength: 0, collinear: 0, crossings: 0 });
     }
-    expect(flaws(box(0, 0, 10, 10))).toBeUndefined();
+    expect(flaws(boxPoints(0, 0, 10, 10))).toBeUndefined();
   });
 
   it('自分の周の中の交差と、隣の周との交差を数える', () => {
@@ -138,22 +118,22 @@ describe('土地の重なり', () => {
   const north = face('A', CIRCLE_60, 'north');
 
   it('重なった広さを返し、接するだけなら 0', () => {
-    expect(overlap(north, face('B', box(10, 50, 20, 70)))).toBeCloseTo(100, 6);
-    expect(overlap(north, face('B', box(10, 50, 20, 60)))).toBe(0);
+    expect(overlap(north, face('B', boxPoints(10, 50, 20, 70)))).toBeCloseTo(100, 6);
+    expect(overlap(north, face('B', boxPoints(10, 50, 20, 60)))).toBe(0);
     expect(overlap(north, face('B', CIRCLE_60, 'south'))).toBe(0);
   });
 });
 
 describe('まだ計算できない所は断る', () => {
   const north = face('A', CIRCLE_60, 'north');
-  const south = face('B', box(10, 40, 20, 50));
+  const south = face('B', boxPoints(10, 40, 20, 50));
 
   it('平らな多角形へは直さず、理由を分けて返す', () => {
     expect(resolveLeafShape(north.feature.shape, north.store)).toBeUndefined();
     expect(resolveShapePieces(leafShapePieces(north.feature.shape)!, north.store)).toBeUndefined();
     expect(resolveShapePieces(leafShapePieces(south.feature.shape)!, south.store)).toHaveLength(1);
     const parent = aggregate('N');
-    const child = (f: Face) => face(String(f.feature.id), f === north ? CIRCLE_60 : box(10, 40, 20, 50), f === north ? 'north' : undefined, undefined, 'N');
+    const child = (f: Face) => face(String(f.feature.id), f === north ? CIRCLE_60 : boxPoints(10, 40, 20, 50), f === north ? 'north' : undefined, undefined, 'N');
     const children = [child(north), child(south)];
     const forest = buildForest([parent, ...children.map((c) => c.feature)]);
     for (const id of ['A', 'N']) {
@@ -163,7 +143,7 @@ describe('まだ計算できない所は断る', () => {
   });
 
   it('一周の下位領域を持つ記録を、形の壊れとは報告しない', () => {
-    const [a, b] = [face('A', CIRCLE_60, 'north', undefined, 'N'), face('B', box(10, 40, 20, 50), undefined, undefined, 'N')];
+    const [a, b] = [face('A', CIRCLE_60, 'north', undefined, 'N'), face('B', boxPoints(10, 40, 20, 50), undefined, undefined, 'N')];
     const report = checkConsistency({
       histories: [
         history('N', [{ year: 0, features: [aggregate('N')], vertices: [] }]),
@@ -180,7 +160,7 @@ describe('まだ計算できない所は断る', () => {
   });
 
   it('分割は、極へ向かう経線の決まらない輪があるときだけ断る', () => {
-    const line = { kind: KNIFE_LINE_KIND.Closed, points: box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })) };
+    const line = { kind: KNIFE_LINE_KIND.Closed, points: boxPoints(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })) };
     expect(checkSplittable(north.feature, north.store, line).status).toBe('splittable');
     const isle = face('C', [[10, 90], [20, 90], [20, -90], [10, -90]]);
     const unreadable = withLeafShape(north.feature, createShape([...north.feature.shape.rings, ...isle.feature.shape.rings]));
@@ -191,7 +171,7 @@ describe('まだ計算できない所は断る', () => {
   });
 
   it('穴あけは、極へ向かう経線の決まらない輪があるときだけ断る', () => {
-    const region = box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat }));
+    const region = boxPoints(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat }));
     expect(checkDrillable(north.feature, north.store, region).status).toBe('drillable-circling');
     const isle = face('C', [[10, 90], [20, 90], [20, -90], [10, -90]]);
     const unreadable = withLeafShape(north.feature, createShape([...north.feature.shape.rings, ...isle.feature.shape.rings]));
@@ -209,7 +189,7 @@ describe('まだ計算できない所は断る', () => {
     expect(unreadable.status === 'rejected' && unreadable.message).toBe(MSG_AFFILIATION_WORLD_CIRCLING);
     for (const [child, parent, land] of [
       [south, north, 360 * 30], [north, south, 100],
-      [face('B', box(10, 70, 20, 80)), north, 360 * 30 - 100],
+      [face('B', boxPoints(10, 70, 20, 80)), north, 360 * 30 - 100],
       [face('B', [[30, 75]], 'north'), north, 360 * 15],
     ] as const) {
       const built = affiliate(child, parent);
@@ -223,7 +203,7 @@ describe('まだ計算できない所は断る', () => {
 
 describe('輪を作り直しても、極の側を保つ', () => {
   it('頂点の削除は、一周の輪からも、同じ地物の普通の穴からもできる', () => {
-    const withLake = face('A', CIRCLE_60, 'north', { points: box(0, 70, 10, 80) });
+    const withLake = face('A', CIRCLE_60, 'north', { points: boxPoints(0, 70, 10, 80) });
     const countsAfter = (ring: string, vertex: string) => {
       const cut = deleteLeafVertex(withLake.feature, asRingId(ring), asVertexId(vertex));
       return (cut?.kind === 'feature' ? cut.feature as LeafFeature : undefined)?.shape.rings.map((r) => [r.vertexIds.length, r.circlingSide]);
@@ -246,9 +226,9 @@ describe('輪を作り直しても、極の側を保つ', () => {
 
   it('穴を追加するとき、極の側の点を一周の輪の中と読む', () => {
     const north = face('A', CIRCLE_60, 'north');
-    const added = addRing(north.feature, RING_ADD_MODE.Hole, box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })), north.store, idPorts());
+    const added = addRing(north.feature, RING_ADD_MODE.Hole, boxPoints(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })), north.store, idPorts());
     expect(added.status).toBe('ok');
-    const outside = addRing(north.feature, RING_ADD_MODE.Hole, box(0, 20, 10, 30).map(([lon, lat]) => ({ lon, lat })), north.store, idPorts());
+    const outside = addRing(north.feature, RING_ADD_MODE.Hole, boxPoints(0, 20, 10, 30).map(([lon, lat]) => ({ lon, lat })), north.store, idPorts());
     expect(outside.status).toBe('rejected');
   });
 });
@@ -257,7 +237,7 @@ describe('resolveWorldArea が、続けて読む同じ土地に同じ面を返�
   const read = (f: Face) => resolveWorldArea(f.feature.shape, f.store);
   /** 頂点の体も輪も作り直した、同じ土地。 */
   const cap = (lat: number, side: PoleSide = 'north', id = 'A') =>
-    face(id, [[0, lat], [120, lat], [-120, lat]], side, { points: box(0, 80, 10, 85) });
+    face(id, [[0, lat], [120, lat], [-120, lat]], side, { points: boxPoints(0, 80, 10, 85) });
 
   it('番号が違っても、輪の種類・並び・座標が全部同じなら同じ面を返す', () => {
     expect(read(cap(60, 'north', 'B'))).toBe(read(cap(60)));
@@ -267,8 +247,8 @@ describe('resolveWorldArea が、続けて読む同じ土地に同じ面を返�
     const base = read(cap(60));
     const others = [
       cap(60.0000001),
-      face('A', [[120, 60], [-120, 60], [0, 60]], 'north', { points: box(0, 80, 10, 85) }),
-      face('A', CIRCLE_60, 'north', { points: box(0, 80, 10, 84) }),
+      face('A', [[120, 60], [-120, 60], [0, 60]], 'north', { points: boxPoints(0, 80, 10, 85) }),
+      face('A', CIRCLE_60, 'north', { points: boxPoints(0, 80, 10, 84) }),
       face('A', CIRCLE_60, 'north'),
       face('A', CIRCLE_60, 'south'),
     ];

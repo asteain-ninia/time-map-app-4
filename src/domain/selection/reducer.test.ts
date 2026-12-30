@@ -9,14 +9,11 @@ import {
   edgeHit,
   featureBodyHit,
   vertexHit,
-  type HitResult,
 } from './contracts';
 import {
   EMPTY_RECTANGLE_RESOLVER,
-  SELECTION_EVENT,
   reduceSelection,
   type RectangleResolver,
-  type SelectionEvent,
 } from './reducer';
 import {
   EMPTY_SELECTION,
@@ -24,42 +21,26 @@ import {
   IDLE_TRANSIENT,
   withActiveFeature,
   withVertexSet,
-  type SelectionState,
 } from './state';
-import { coord, fid, vid, vidSet } from './fixtures';
-
-function down(
-  at: ReturnType<typeof coord>,
-  hit: HitResult,
-  shiftHeld = false,
-): SelectionEvent {
-  return { kind: SELECTION_EVENT.PointerDown, at, hit, shiftHeld };
-}
-
-function up(at: ReturnType<typeof coord>): SelectionEvent {
-  return { kind: SELECTION_EVENT.PointerUp, at };
-}
-
-const reduce = (s: SelectionState, e: SelectionEvent, opts = {}) =>
-  reduceSelection(s, e, opts);
+import { coord, down, fid, up, vid, vidSet } from './fixtures';
 
 // --- 受け入れ基準 1: active feature 0/1 --------------------------------------
 
 describe('active feature (FR-79)', () => {
   it('a feature-body press makes it the sole active feature', () => {
-    const next = reduce(EMPTY_SELECTION, down(coord(1, 1), featureBodyHit(fid('A'))));
+    const next = reduceSelection(EMPTY_SELECTION, down(coord(1, 1), featureBodyHit(fid('A'))));
     expect(next.activeFeature).toBe(fid('A'));
   });
 
   it('pressing a different feature replaces the active feature (still 0/1)', () => {
-    const a = reduce(EMPTY_SELECTION, down(coord(1, 1), featureBodyHit(fid('A'))));
-    const b = reduce(a, down(coord(2, 2), featureBodyHit(fid('B'))));
+    const a = reduceSelection(EMPTY_SELECTION, down(coord(1, 1), featureBodyHit(fid('A'))));
+    const b = reduceSelection(a, down(coord(2, 2), featureBodyHit(fid('B'))));
     expect(b.activeFeature).toBe(fid('B'));
   });
 
   it('selecting a feature body clears any prior vertex selection', () => {
     const withVerts = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0'));
-    const next = reduce(withVerts, down(coord(1, 1), featureBodyHit(fid('A'))));
+    const next = reduceSelection(withVerts, down(coord(1, 1), featureBodyHit(fid('A'))));
     expect(next.vertexIds.size).toBe(0);
     expect(next.vertexOwner).toBeNull();
     expect(next.activeFeature).toBe(fid('A'));
@@ -67,9 +48,9 @@ describe('active feature (FR-79)', () => {
 
   it('a click on empty space clears the active feature', () => {
     const active = withActiveFeature(EMPTY_SELECTION, fid('A'));
-    const pressed = reduce(active, down(coord(5, 5), EMPTY_HIT));
+    const pressed = reduceSelection(active, down(coord(5, 5), EMPTY_HIT));
     // not moved: release on the same point clears (FR-79).
-    const released = reduce(pressed, up(coord(5, 5)));
+    const released = reduceSelection(pressed, up(coord(5, 5)));
     expect(released.activeFeature).toBeNull();
   });
 
@@ -82,7 +63,7 @@ describe('active feature (FR-79)', () => {
       fid('A'),
       vidSet('A-v0', 'A-v1'),
     );
-    const next = reduce(start, down(coord(1, 1), edgeHit(fid('A'), vid('A-v0'), vid('A-v1'))));
+    const next = reduceSelection(start, down(coord(1, 1), edgeHit(fid('A'), vid('A-v0'), vid('A-v1'))));
     expect(next.activeFeature).toBe(fid('A'));
     expect(next.vertexIds).toEqual(vidSet('A-v0', 'A-v1'));
     expect(next.vertexOwner).toBe(start.vertexOwner);
@@ -95,14 +76,14 @@ describe('active feature (FR-79)', () => {
 describe('vertex selection set (FR-80)', () => {
   it('plain click REPLACES the set with one vertex', () => {
     const start = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0', 'A-v1'));
-    const next = reduce(start, down(coord(0, 0), vertexHit(fid('A'), vid('A-v2'))));
+    const next = reduceSelection(start, down(coord(0, 0), vertexHit(fid('A'), vid('A-v2'))));
     expect(next.vertexIds).toEqual(vidSet('A-v2'));
     expect(next.vertexOwner).toBe(fid('A'));
   });
 
   it('shift+click ADDS an unselected vertex (toggle on)', () => {
     const start = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0'));
-    const next = reduce(
+    const next = reduceSelection(
       start,
       down(coord(0, 0), vertexHit(fid('A'), vid('A-v1')), true),
     );
@@ -111,7 +92,7 @@ describe('vertex selection set (FR-80)', () => {
 
   it('shift+click REMOVES a selected vertex (toggle off)', () => {
     const start = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0', 'A-v1'));
-    const next = reduce(
+    const next = reduceSelection(
       start,
       down(coord(0, 0), vertexHit(fid('A'), vid('A-v1')), true),
     );
@@ -120,7 +101,7 @@ describe('vertex selection set (FR-80)', () => {
 
   it('toggling the last vertex off clears the owner (教訓 5.18)', () => {
     const start = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0'));
-    const next = reduce(
+    const next = reduceSelection(
       start,
       down(coord(0, 0), vertexHit(fid('A'), vid('A-v0')), true),
     );

@@ -410,9 +410,9 @@ describe('B90 性質: 経度をずらしても、輪の階層と面積は変わ�
           a.south + a.height - 1,
         ];
         const holes = a.holeCells.map((i) => boxRing(cellBox(i, 1)));
-        // 飛び地は、最初の穴の中に置ける大きさのときだけ。
+        // 飛び地は、最初の穴の中に置く（高さは最小の 8 でも置ける）。
         const enclaves =
-          a.withEnclave && a.height >= 8
+          a.withEnclave
             ? [
                 {
                   holeIndex: 0,

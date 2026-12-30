@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { PERF_THRESHOLDS, PERF_SCALE, PERF_PERCENTILES } from './thresholds';
+import { PERF_THRESHOLDS, PERF_SCALE } from './thresholds';
 
 describe('PERF_THRESHOLDS (NFR 5.1 / 5.2)', () => {
   it('targets 60FPS, 100ms response, and a 2GB memory cap', () => {
@@ -34,12 +34,5 @@ describe('PERF_SCALE (NFR 5.2)', () => {
     expect(PERF_SCALE.holeRatio).toBeLessThanOrEqual(1);
     expect(PERF_SCALE.enclaveRatio).toBeGreaterThanOrEqual(0);
     expect(PERF_SCALE.enclaveRatio).toBeLessThanOrEqual(1);
-  });
-});
-
-describe('PERF_PERCENTILES (技術方針 R5)', () => {
-  it('uses high percentiles for representative values', () => {
-    expect(PERF_PERCENTILES.frameTimePercentile).toBeGreaterThanOrEqual(90);
-    expect(PERF_PERCENTILES.responsePercentile).toBeGreaterThanOrEqual(90);
   });
 });

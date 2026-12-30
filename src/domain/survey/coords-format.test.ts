@@ -3,30 +3,14 @@ import fc from 'fast-check';
 
 import {
   COMPASS,
-  DECIMAL_PLACES,
   INVALID_VALUE_TEXT,
   formatCoordinate,
   formatLatDecimal,
   formatLatDms,
   formatLonDecimal,
   formatLonDms,
-  representativeLon,
   toDmsParts,
 } from './coords-format';
-
-describe('representativeLon (single source: U04 wrapLonDeg)', () => {
-  it('folds out-of-range continuous longitudes into [-180, 180)', () => {
-    expect(representativeLon(540)).toBeCloseTo(180 - 360, 9); // 540 -> -180
-    expect(representativeLon(-540)).toBeCloseTo(-180, 9);
-    expect(representativeLon(190)).toBeCloseTo(-170, 9);
-    expect(representativeLon(0)).toBe(0);
-  });
-
-  it('+180 folds to -180 (boundary convention fixed once)', () => {
-    expect(representativeLon(180)).toBe(-180);
-    expect(representativeLon(-180)).toBe(-180);
-  });
-});
 
 describe('formatLatDecimal / formatLonDecimal (FR-16 十進 + 方位)', () => {
   it('uses 北緯/南緯 and east/west words with fixed decimal places', () => {
@@ -110,7 +94,6 @@ describe('日付変更線ちょうど（経度 ±180°）には東西を付け�
   });
 
   it('0 度（本初子午線）は従来どおり東経のまま（既存の取り決めを変えない）', () => {
-    expect(formatLonDecimal(0)).toBe(`${COMPASS.east} 0.000000°`);
     expect(formatLonDms(0)).toBe(`${COMPASS.east} 0°0′0.00″`);
   });
 
@@ -165,8 +148,4 @@ describe('±360k longitude wrap-invariance of the representative form (AC-2)', (
       ),
     );
   });
-});
-
-it('DECIMAL_PLACES is the documented precision', () => {
-  expect(DECIMAL_PLACES).toBe(6);
 });

@@ -4,21 +4,10 @@ import { quantizeCoordinate } from '../geometry/quantize';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { asFeatureId } from '../ids';
 import { circlingRing } from '../world-ring/world-ring';
-import { detectTerminalOverlaps, type TerminalShape } from './overlap';
+import { compareWithProof as compare, rect, ring, shape } from './fixtures';
 import { worldTerminal } from './terminals';
 
-type Pt = readonly [number, number];
-const ring = (points: readonly Pt[]): GeoRing => points.map(([x, y]) => createCoordinate(x, y));
-const shape = (r: GeoRing): GeoMultiPolygon => [[r]];
-const rect = (x: number, y: number, w: number, h: number): GeoRing => ring([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
 const tilt = (r: GeoRing): GeoRing => r.map(p => createCoordinate(p.lon + p.lat / 4, p.lat + p.lon / 8));
-function compare(terminals: readonly TerminalShape[], seamTurns: readonly number[] = [0]) {
-  const stock = { count: 0 }, candidate = { count: 0 };
-  const original = detectTerminalOverlaps(terminals, { counter: stock, seamTurns });
-  const actual = detectTerminalOverlaps(terminals, { counter: candidate, seamTurns, proveDisjointBeforeKernel: true });
-  expect(actual).toEqual(original);
-  return { actual, stock: stock.count, candidate: candidate.count };
-}
 const pair = (a: GeoMultiPolygon, b: GeoMultiPolygon) => [{ id: asFeatureId('b'), shape: b }, { id: asFeatureId('a'), shape: a }];
 const left = tilt(rect(0, 0, 4, 4)), right = tilt(rect(4, 0, 4, 4));
 function coast(): readonly [GeoRing, GeoRing] {

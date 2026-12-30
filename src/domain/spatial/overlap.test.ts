@@ -12,6 +12,7 @@ import { checkMultiPolygonInvariants } from '../geometry/invariants';
 import { isSliverPolygon } from '../geometry/sliver';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../geometry/types';
 import { netLonLatArea } from '../promotion/subtract-across-seam';
+import { square } from './fixtures';
 import {
   createOverlapRecall,
   detectTerminalOverlapSteps,
@@ -26,17 +27,6 @@ import {
 
 function id(s: string): FeatureId {
   return asFeatureId(s);
-}
-
-/** Axis-aligned square as a single-piece multi-polygon (no holes). */
-function square(x: number, y: number, size: number): GeoMultiPolygon {
-  const ring: GeoRing = [
-    createCoordinate(x, y),
-    createCoordinate(x + size, y),
-    createCoordinate(x + size, y + size),
-    createCoordinate(x, y + size),
-  ];
-  return [[ring]];
 }
 
 /** Arbitrary rectangle multi-polygon from explicit corners. */
@@ -252,10 +242,9 @@ describe('criterion 3: candidate narrowing avoids O(n^2) and loses nothing', () 
     const counter: PredicateCounter = { count: 0 };
     const pairs = detectTerminalOverlaps(terminals, { ...NO_SEAM, counter });
     expect(pairs).toHaveLength(0);
-    const allPairs = (n * (n - 1)) / 2;
-    // Narrowing must keep predicate calls far below the all-pairs count.
-    expect(counter.count).toBeLessThan(allPairs);
-    expect(counter.count).toBeLessThanOrEqual(n); // O(n)-ish for a sparse layout.
+    // Narrowing must keep predicate calls far below the all-pairs count n(n-1)/2:
+    // O(n)-ish for a sparse layout.
+    expect(counter.count).toBeLessThanOrEqual(n);
   });
 
   // The indexed detector must match the naïve reference in OVERLAP GEOMETRY, not

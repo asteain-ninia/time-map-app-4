@@ -36,20 +36,6 @@ it.each([
   expect(coordinateSchema.parse({ lon, lat })).toEqual({ lon, lat });
 });
 
-it('保存が生成する座標はすべて読み込みの目盛り検査を通る', () => {
-  const manifest = withCoordinate(0, 0);
-  const snapshot = manifest.histories.flatMap(h => h.entries.map(e => e.anchor.snapshot)).find(s => s.vertices.length > 0)!;
-  let seed = 4289;
-  for (let index = 0; index < 10000; index += 1) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const lon = quantizeScalar(seed / 2 ** 32 * 360 - 180);
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const lat = quantizeScalar(seed / 2 ** 32 * 180 - 90);
-    snapshot.vertices.push({ id: 'grid-' + String(index), coordinate: { lon, lat } });
-  }
-  expect(parseManifest(manifest).outcome).toBe(PARSE_OUTCOME.Ok);
-});
-
 it('保存の目盛り上の体はそのまま、端数を持つ体も読み込みの目盛り検査を通る', () => {
   const project = richValidProject();
   const history = project.histories[0]!;

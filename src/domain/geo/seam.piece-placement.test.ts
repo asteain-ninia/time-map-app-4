@@ -18,6 +18,7 @@ import { checkSplittable, SPLIT_CHECK_STATUS } from '../knife/split-geometry';
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { buildMergeProposal, MERGE_STATUS } from '../merge/proposal';
+import { netArea } from '../promotion/fixtures';
 import { createHoleRing, createShape, createTerritoryRing, RING_KIND, type Ring } from '../ring';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { alignMultiPolygon, wrapLonDeg } from './index';
@@ -37,21 +38,6 @@ const lonRange = (ring: GeoRing): [number, number] => {
   const lons = ring.map((p) => p.lon);
   return [Math.min(...lons), Math.max(...lons)];
 };
-
-function shoelace(ring: GeoRing): number {
-  let sum = 0;
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    sum += a.lon * b.lat - b.lon * a.lat;
-  });
-  return Math.abs(sum) / 2;
-}
-
-function netArea(mp: readonly (readonly GeoRing[])[]): number {
-  let total = 0;
-  for (const poly of mp) poly.forEach((r, i) => (total += i === 0 ? shoelace(r) : -shoelace(r)));
-  return total;
-}
 
 function permutations<T>(items: readonly T[]): T[][] {
   if (items.length <= 1) return [[...items]];

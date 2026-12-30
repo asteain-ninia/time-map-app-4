@@ -7,18 +7,8 @@ import { asVertexId } from '../ids';
 import { timePointYear } from '../time/time-point';
 import { createVertex } from '../vertex';
 import { checkConsistency, checkRepairConsistency, INCONSISTENCY } from './consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
-import { isParsed, manifestToProject, parseManifest, serialize, type DomainProject } from './index';
+import { CAL, projectOf, reopen } from './fixtures';
 
-const projectOf = (histories: DomainProject['histories']): DomainProject => ({
-  histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
-  uiSettings: DEFAULT_UI_SETTINGS,
-});
-function reopen(project: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(project))));
-  if (!isParsed(parsed)) throw new Error('試験材料の読み込みに失敗しました');
-  return manifestToProject(parsed.manifest);
-}
 const name = (tile: ReturnType<typeof leafTile>, value: string) =>
   withAttributes(tile.feature, withName(tile.feature.attributes, value));
 

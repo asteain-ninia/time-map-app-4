@@ -24,11 +24,14 @@ import { createShape, createTerritoryRing, createHoleRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonthDay } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
-import type {
-  BaseMapReference,
-  DomainProject,
-  FeatureHistory,
-  ProjectSettings,
+import { isParsed, parseManifest } from './boundary';
+import {
+  manifestToProject,
+  serialize,
+  type BaseMapReference,
+  type DomainProject,
+  type FeatureHistory,
+  type ProjectSettings,
 } from './serialize';
 import { DEFAULT_UI_SETTINGS } from './default-ui-settings';
 
@@ -126,6 +129,13 @@ export const projectOf = (histories: readonly FeatureHistory[]): DomainProject =
   baseMap: DEFAULT_BASEMAP,
   uiSettings: DEFAULT_UI_SETTINGS,
 });
+
+/** 保存して読み直した書類（JSON を通す）。 */
+export function reopen(project: DomainProject): DomainProject {
+  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(project))));
+  if (!isParsed(parsed)) throw new Error('検査の材料を読み直せない');
+  return manifestToProject(parsed.manifest);
+}
 
 /** 地物の無い書類。 */
 export const emptyProject = (): DomainProject => projectOf([]);
