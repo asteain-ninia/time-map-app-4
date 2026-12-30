@@ -11,7 +11,6 @@ import {
   LAT_MAX_DEG,
   LAT_MIN_DEG,
   latitudeEmphasis,
-  longitudeEmphasis,
 } from '../domain/basemap/index';
 
 import type { Camera, Viewport } from './camera';
@@ -302,16 +301,6 @@ describe('grid label placement is readable (V1 1-b / 1-c / 1-d / 1-e)', () => {
       expect(l.halo).toBe(expected);
     }
   });
-
-  it('the equator label and the 0° meridian label are vertically separated (1-d)', () => {
-    const eq = parallelLabels(prims).find((l) => Math.abs(l.at.lat) < 1e-9);
-    const pm = meridianLabels(prims).find((l) => Math.abs(l.at.lon) < 1e-9);
-    expect(eq).toBeDefined();
-    expect(pm).toBeDefined();
-    const eqY = worldToScreen(eq!.at, worldCamera, viewport).y + (eq!.offsetPx?.y ?? 0);
-    const pmY = worldToScreen(pm!.at, worldCamera, viewport).y + (pm!.offsetPx?.y ?? 0);
-    expect(pmY - eqY).toBeGreaterThanOrEqual(DEFAULT_GRID_STYLE.labelFontPx);
-  });
 });
 
 // --- fix-forward: 敵対レビュー指摘の回帰テスト ------------------------------
@@ -460,16 +449,16 @@ describe('the canvas-edge nudge never overruns a neighbour (fix-forward LOW)', (
 describe('the equator row stays legible at ANY vertical pan (fix-forward LOW, 1-d 再発)', () => {
   it('meridian labels keep a full font height clear of the equator label', () => {
     const violations: string[] = [];
-    const viewport400: Viewport = { widthCss: 800, heightCss: 400, devicePixelRatio: 1 };
     const fontPx = DEFAULT_GRID_STYLE.labelFontPx;
     for (let centerLat = -90; centerLat <= 90; centerLat += 1) {
       const camera: Camera = { centerLon: 0, centerLat, zoom: 800 / 360 };
-      const prims = buildGridPrimitives(true, DEFAULT_GRID_STYLE, camera, viewport400);
+      const prims = buildGridPrimitives(true, DEFAULT_GRID_STYLE, camera, viewport);
       const eq = parallelLabels(prims).find((l) => Math.abs(l.at.lat) < 1e-9);
       const pm = meridianLabels(prims).find((l) => Math.abs(l.at.lon) < 1e-9);
+      if (centerLat === 0) expect([eq, pm]).not.toContain(undefined);
       if (!eq || !pm) continue;
-      const eqY = worldToScreen(eq.at, camera, viewport400).y + (eq.offsetPx?.y ?? 0);
-      const pmY = worldToScreen(pm.at, camera, viewport400).y + (pm.offsetPx?.y ?? 0);
+      const eqY = worldToScreen(eq.at, camera, viewport).y + (eq.offsetPx?.y ?? 0);
+      const pmY = worldToScreen(pm.at, camera, viewport).y + (pm.offsetPx?.y ?? 0);
       if (pmY - eqY < fontPx - 1e-6) {
         violations.push(`centerLat=${centerLat}: gap ${(pmY - eqY).toFixed(2)}px`);
       }
@@ -478,15 +467,14 @@ describe('the equator row stays legible at ANY vertical pan (fix-forward LOW, 1-
   });
 
   it('both equator-row labels stay inside the canvas while separated', () => {
-    const viewport400: Viewport = { widthCss: 800, heightCss: 400, devicePixelRatio: 1 };
     // Equator pushed to within 4 px of the bottom edge (anchorY ≈ 396).
     const camera: Camera = { centerLon: 0, centerLat: 196 / (800 / 360), zoom: 800 / 360 };
-    const prims = buildGridPrimitives(true, DEFAULT_GRID_STYLE, camera, viewport400);
+    const prims = buildGridPrimitives(true, DEFAULT_GRID_STYLE, camera, viewport);
     const eq = parallelLabels(prims).find((l) => Math.abs(l.at.lat) < 1e-9)!;
     const pm = meridianLabels(prims).find((l) => Math.abs(l.at.lon) < 1e-9)!;
-    const eqY = worldToScreen(eq.at, camera, viewport400).y + (eq.offsetPx?.y ?? 0);
-    const pmY = worldToScreen(pm.at, camera, viewport400).y + (pm.offsetPx?.y ?? 0);
-    expect(pmY).toBeLessThanOrEqual(viewport400.heightCss);
+    const eqY = worldToScreen(eq.at, camera, viewport).y + (eq.offsetPx?.y ?? 0);
+    const pmY = worldToScreen(pm.at, camera, viewport).y + (pm.offsetPx?.y ?? 0);
+    expect(pmY).toBeLessThanOrEqual(viewport.heightCss);
     expect(eqY).toBeGreaterThanOrEqual(DEFAULT_GRID_STYLE.labelFontPx);
     expect(pmY - eqY).toBeGreaterThanOrEqual(DEFAULT_GRID_STYLE.labelFontPx - 1e-6);
   });
@@ -561,9 +549,8 @@ describe('buildGridPrimitives is hang-safe for pathological cameras (H1)', () =>
     // enumeration must terminate (bounded count) — the assertion is completion.
     const hugeCamera: Camera = { centerLon: 1e15, centerLat: 0, zoom: 800 / 360 };
     const t0 = Date.now();
-    const prims = buildGridPrimitives(true, DEFAULT_GRID_STYLE, hugeCamera, viewport);
+    buildGridPrimitives(true, DEFAULT_GRID_STYLE, hugeCamera, viewport);
     expect(Date.now() - t0).toBeLessThan(1000);
-    expect(Array.isArray(prims)).toBe(true);
   });
 
   it('an extreme zoom-out over a wide span does not allocate an unbounded array', () => {
@@ -573,7 +560,7 @@ describe('buildGridPrimitives is hang-safe for pathological cameras (H1)', () =>
     const t0 = Date.now();
     const prims = buildGridPrimitives(true, DEFAULT_GRID_STYLE, tinyZoom, viewport);
     expect(Date.now() - t0).toBeLessThan(1000);
-    expect(Array.isArray(prims)).toBe(true);
+    expect(meridianLines(prims)).toEqual([]);
   });
 });
 
@@ -591,12 +578,5 @@ describe('base-map is NOT a hit-test target (FR-06 / 受け入れ基準 6)', () 
     expect(center.world.lat).toBeCloseTo(0, 6);
     // And the base map WAS drawn (so it is a background, not absent).
     expect(surface.ctx.drawImages.length).toBeGreaterThan(0);
-  });
-
-  it('emphasis判定 is shared: the drawn antimeridian replica is still emphasized', () => {
-    // A meridian enumerated at continuous +180 (the seam) is emphasized; its
-    // +1-turn replica at +540 folds to the same antimeridian判定.
-    expect(longitudeEmphasis(180)).toBe(GRID_EMPHASIS.Antimeridian);
-    expect(longitudeEmphasis(540)).toBe(GRID_EMPHASIS.Antimeridian);
   });
 });

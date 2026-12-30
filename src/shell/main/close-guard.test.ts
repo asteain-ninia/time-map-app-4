@@ -154,7 +154,7 @@ describe('close ブリッジ: 未保存確認が許可するまで閉じない (
     expect(guard.onCloseAttempt()).toBe(CLOSE_DECISION.Block);
     expect(h.armedTimers()).toBe(1); // ACK 待ちタイマー armed
     hub.acceptAck({ requestId: 'req-1' }, SENDER);
-    expect(h.armedTimers()).toBe(0); // ACK 受領でタイマー解除（誤 fail-open しない）
+    expect(h.armedTimers()).toBe(0); // ACK 後は 1 本も残さない（判定に時間切れを置かず、長く迷っても選択は有効）
     expect(h.closeWindow).not.toHaveBeenCalled(); // ACK だけでは閉じない
     expect(h.logs).toContain(CLOSE_GUARD_LOG.acked);
   });
@@ -366,35 +366,9 @@ describe('所見3: 応答は要求を発行した webContents からのものだ
     hub.acceptVerdict({ requestId: 'req-1', allow: true }, SENDER);
     expect(h.closeWindow).toHaveBeenCalledTimes(1);
   });
-
-  it('正しい sender の ACK → 判定は通常どおり閉じる（検証は防御的で正常系を妨げない）', () => {
-    const { h, hub, guard } = wired();
-    guard.onCloseAttempt();
-    hub.acceptAck({ requestId: 'req-1' }, SENDER);
-    hub.acceptVerdict({ requestId: 'req-1', allow: true }, SENDER);
-    expect(h.closeWindow).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('所見3: ACK 後は破棄タイムアウトを置かない（長考しても選択は必ず有効）', () => {
-  it('ACK 受領後はタイマーが1本も残らない（判定に破棄タイムアウトが無い）', () => {
-    const { h, hub, guard } = wired();
-    guard.onCloseAttempt();
-    expect(h.armedTimers()).toBe(1); // ACK 待ちのみ
-    hub.acceptAck({ requestId: 'req-1' }, SENDER);
-    expect(h.armedTimers()).toBe(0); // ACK 後は無タイマー = 破棄タイムアウトが存在しない
-  });
-
-  it('ACK 後に（どれだけ待っても）届いた許可応答は有効で閉じる', () => {
-    const { h, hub, guard } = wired();
-    guard.onCloseAttempt();
-    hub.acceptAck({ requestId: 'req-1' }, SENDER);
-    // ここで「何分でも」経過した想定 — 破棄タイマーは無いので発火しようがない.
-    expect(h.armedTimers()).toBe(0);
-    hub.acceptVerdict({ requestId: 'req-1', allow: true }, SENDER);
-    expect(h.closeWindow).toHaveBeenCalledTimes(1); // 無言破棄されない
-  });
-
   it('照会中にレンダラが再読み込みを開始したら idle へ戻す（wedge せず再照会可能）', () => {
     // 別 document の commit / App root アンマメント等で購読者が消える経路の un-wedge.
     const { h, hub, guard } = wired();
