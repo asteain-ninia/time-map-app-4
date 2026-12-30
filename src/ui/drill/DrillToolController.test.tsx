@@ -11,9 +11,8 @@
 //     the snapshot carries BOTH the holed original AND the new feature (2 地物 1 undo);
 //   - a DrillRejected surfaces the domain's Japanese message and does NOT confirm (教訓 5.22);
 //   - the transient draft is discarded on every exit path (Escape / tool switch) and the
-//     region overlay is pushed to the sink + cleared on discard (教訓 5.2);
-//   - the END-TO-END domain commit (through the REAL createLiveDrillBinding) creates a new
-//     feature history + keeps the holed original as ONE undo unit.
+//     region overlay is pushed to the sink + cleared on discard (教訓 5.2).
+// The commit through the REAL createLiveDrillBinding is covered by drill-binding.test.tsx.
 //
 // Runs in jsdom: the renderer transform + draw sink are faked; the WIRING under test is
 // the production component graph.
@@ -453,9 +452,8 @@ describe('DrillToolController — 元の頂点の使い回しの判定を中核�
 
 // --- 司令塔の決定 (5): 新地物の素性は **右パネルの「新規の姿」**で受ける -------------
 //
-// 設計書 §B.5 の台帳 #9 / §C.2 の 27。旧版は地図の真ん中に板（`drill-props` の中身）を
-// 出していた。同じ「新しい地物の素性を入れる」作業なのに置き場が追加の道具と 2 通り
-// あり、板は **いまくり抜いた形の真上に出る**ので穴を見ながら名前を入れられなかった。
+// 設計書 §B.5 の台帳 #9 / §C.2 の 27。地図の真ん中にダイアログを出すと、いまくり抜いた形の真上に重なり、穴を
+// 見ながら名前を入れられない。
 //
 // jsdom はレイアウトを計算しない（`getBoundingClientRect()` が常に 0）ので「覆っているか」
 // は測れない（開発ガイド §5.49）。**代わりに木の位置を見る** ―― 素性欄が道具の覆い
@@ -543,9 +541,6 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
 
 describe('DrillToolController — 断りと対象欄はオプションバーが出す (増分 5 の手直し B3)', () => {
   it('断られたら、地図に押せないボタンを出さず、帯の「次の一手」に理由と［キャンセル］が出る', () => {
-    // **旧版は「出ているのに押せないボタン」だった**（バグ狩り #13）―― 断りの板は
-    // `.drill-tool`（`pointer-events: none`）の子で、drill.css には板を押せるようにする
-    // 規則が無かった。板ごと消し、［キャンセル］は帯の確定欄へ移した。
     const h = mountDrill(rejectedResult);
     activateDrill(h.store);
     selectAndDrawRegion();
@@ -763,8 +758,7 @@ describe('DrillToolController — 集合演算が消した頂点を挿し直し�
 
 describe('DrillToolController — フォームの入力を落とさない', () => {
   it('種別ラベルを入れると新しい地物に載る', () => {
-    // 中継処理が `attributes` と `color` の 2 つだけを取り出していたため、利用者がフォームに
-    // 入力した種別ラベルが破棄されていた。追加ツールと同じく、すべてそのまま渡すように揃えた。
+    // 入力は、追加ツールと同じく、すべてそのまま渡す。
     const h = mountDrill();
     activateDrill(h.store);
     selectAndDrawRegion();
@@ -782,8 +776,7 @@ describe('DrillToolController — フォームの入力を落とさない', () =
 // --- 一時状態全経路破棄 (教訓 5.2) --------------------------------------------
 
 describe('DrillToolController — transient state discarded on every exit path', () => {
-  // **増分 5 の手直し B1 で契約が変わった**（設計書 §D.4）。旧版は「Escape 1 回で道具ごと
-  // 消える」を固定していたが、それが GPT #8 の欠陥そのものだった。いまは 1 回で 1 段。
+  // Escape は 1 回で 1 段だけ戻る（設計書 §D.4）。
   it('Escape はくり抜く形の頂点列だけを捨て、対象も道具も保つ（階段 1 段目）', () => {
     const h = mountDrill();
     activateDrill(h.store);
@@ -860,10 +853,8 @@ describe('DrillToolController — transient state discarded on every exit path',
 // する (教訓 5.2 全経路で破棄 + 単一の真実源)。
 
 describe('DrillToolController — キャンセルはツール選択も解除して再アームできる (W3-B)', () => {
-  // **増分 5 の手直し B1: 道具を降りるのは［キャンセル］ボタンだけになった。** Escape は
-  // 1 段ずつ戻る階段で、道具を降りるのは大域の階段のいちばん下（設計書 §D.4）。ここが
-  // 固定したいのは「取りやめたあと同じボタンをもう一度押せば構え直せる」ことなので、
-  // 打鍵を［キャンセル］の押下に置き換えて残す。
+  // ツールを降りるのは［キャンセル］だけで、Escape は 1 段ずつ戻る（設計書 §D.4）。ここは、取りやめたあと同じボタンを
+  // もう一度押せば構え直せることを固定する。
   it('キャンセル（［キャンセル］）で activeTool が null になり、同じツールの再選択で復活する', () => {
     const h = mountDrill();
     activateDrill(h.store);

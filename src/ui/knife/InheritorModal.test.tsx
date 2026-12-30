@@ -16,11 +16,8 @@ afterEach(() => cleanup());
 /**
  * Two simple square pieces for the preview.
  *
- * HB4-1: this fixture used to sit at lat 0〜1, i.e. touching the equator. That
- * made the (broken) `+lat` path space and the `-lat` viewBox窓 degenerately
- * adjacent, so a latitude-dependent rendering bug could never surface here. The
- * band is now closed inside the northern hemisphere (lat 30〜31) so any future
- * coordinate-space drift shows up instead of hiding at y=0.
+ * The band sits inside the northern hemisphere (lat 30〜31): near the equator the `+lat`
+ * and `-lat` spaces touch, so a latitude-dependent rendering bug would not surface.
  */
 const PIECES: readonly GeoMultiPolygon[] = [
   [
