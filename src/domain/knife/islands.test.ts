@@ -3,27 +3,21 @@ import { describe, expect, it } from 'vitest';
 
 import { createGeoParams } from '../geo/geo-params';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
-import { pointInPolygon, POINT_LOCATION } from '../geometry/index';
 import { asFeatureId } from '../ids';
-import { coord, drawn, hole, leaf, store, territory } from '../ring-edit/fixtures';
+import { coord, drawn } from '../ring-edit/fixtures';
+import { box, country, pieceAt, type Point } from './fixtures';
 import { arrangeIslands, ISLAND_PLACE, placeOf, placesFor, type IslandPlace } from './islands';
 import { createOpenKnifeLine } from './knife-line';
 import { backToDrawing, confirmCut, confirmInheritor, KNIFE_PHASE, placeCutPoint, placeIsland, selectInheritor, selectTarget, showIsland, startKnife, type KnifeState } from './session';
 import { executeSplit, largestPieceIndex, type SplitResult } from './split-geometry';
 
-type Point = readonly [number, number];
-const box = (west: number, east: number, south: number, north: number): readonly Point[] =>
-  [[west, south], [east, south], [east, north], [west, north]];
 const split = (rings: readonly (readonly Point[])[], line: readonly Point[], lake?: readonly Point[]): SplitResult => {
-  const ids = (i: number, points: readonly Point[]) => points.map((_, j) => `${i}-${j}`);
-  const all = lake === undefined ? rings : [...rings, lake];
-  const face = leaf('F', all.map((points, i) => (i < rings.length ? territory(`r${i}`, ids(i, points)) : hole(`r${i}`, ids(i, points), 'r0'))));
-  const vertices = store(...all.flatMap((points, i) => points.map(([lon, lat], j): [string, number, number] => [`${i}-${j}`, lon, lat])));
-  return executeSplit(face, vertices, createOpenKnifeLine(drawn(line)))!;
+  const { feature, vertices } = country(...rings.map((points) => ({ points })), ...(lake === undefined ? [] : [{ points: lake, holeOf: 0 }]));
+  return executeSplit(feature, vertices, createOpenKnifeLine(drawn(line)))!;
 };
 /** 点を含む片の番号。 */
 const at = (result: SplitResult, [lon, lat]: Point): number =>
-  result.pieces!.findIndex(({ area }) => area.some((poly) => pointInPolygon(coord(lon, lat), poly) === POINT_LOCATION.Inside));
+  pieceAt(result.pieces!.map(({ area }) => area), coord(lon, lat));
 const total = (result: SplitResult): number =>
   result.pieces!.flatMap(({ area }) => area).reduce((sum, [outer]) => sum + Math.abs(planarRingSignedAreaX2(outer!)) / 2, 0);
 const cutsOf = (result: SplitResult): string[] => result.edgeCuts.map(({ coordinate: { lon, lat } }) => `${lon},${lat}`).sort();

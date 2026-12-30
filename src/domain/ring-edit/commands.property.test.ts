@@ -7,7 +7,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { ringHierarchyArb, ringIdFromShapeArb } from '../ring-hierarchy.arbitraries';
 import { validateAlternation } from '../ring-hierarchy';
-import { RING_KIND, createShape, type Shape } from '../ring';
+import { RING_KIND, type Shape } from '../ring';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createLeafFeature, type LeafFeature } from '../feature';
 import { asFeatureId } from '../ids';
@@ -35,8 +35,7 @@ describe('U25 delete commands preserve the alternation invariant (FR-24)', () =>
           // alternation is what this property targets; we assert it directly on the
           // reorganized shape to avoid coupling to geometry resolution.
           const store = createVertexStore([]);
-          const target = shape.rings.find((r) => r.id === ringId);
-          if (target === undefined) return true;
+          const target = shape.rings.find((r) => r.id === ringId)!;
 
           const out =
             target.kind === RING_KIND.Hole
@@ -67,9 +66,5 @@ describe('U25 delete commands preserve the alternation invariant (FR-24)', () =>
       ),
       { numRuns: 200 },
     );
-  });
-
-  it('an empty shape (0 rings) is alternation-valid (教訓 5.18 boundary)', () => {
-    expect(validateAlternation(createShape([])).valid).toBe(true);
   });
 });

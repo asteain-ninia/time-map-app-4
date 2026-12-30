@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { createLeafFeature } from '../feature';
-import { asFeatureId, asRingId, asVertexId } from '../ids';
-import { createHoleRing, createShape, createTerritoryRing } from '../ring';
-import { createVertex, createVertexStore } from '../vertex';
+import { asVertexId } from '../ids';
+import { createVertexStore } from '../vertex';
 import { assembleSplitProposal, createInheritanceChoiceAt } from './proposal';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { worldAreaDeg2 } from '../world-ring/world-ring';
-import { ATTRS, COLOR, freshIdPorts, squareLeaf } from './fixtures';
+import { ATTRS, COLOR, country, freshIdPorts, squareLeaf, type Point } from './fixtures';
 import { createClosedKnifeLine, createOpenKnifeLine } from './knife-line';
 import {
   checkSplittable,
@@ -17,7 +15,6 @@ import {
   type SplitCheckResult,
 } from './split-geometry';
 
-type Point = readonly [number, number];
 const coords = (points: readonly Point[]): WorldCoordinate[] => points.map(([lon, lat]) => createCoordinate(lon, lat));
 
 /** 両端とも -180 度で記録した普通の輪。 */
@@ -98,22 +95,11 @@ describe('東の端と西の端が同じ位置で重なる面の分割（B665）
   });
 
   it('外周と穴が 1 点で接する面は分割できる（別々の輪が同じ座標を持つだけ）', () => {
-    const outer: readonly Point[] = [[0, 0], [20, 0], [20, 20], [0, 20], [0, 10]];
-    const hole: readonly Point[] = [[0, 10], [5, 8], [5, 12]];
-    const outerIds = outer.map((_, i) => asVertexId(`o${String(i)}`));
-    const holeIds = hole.map((_, i) => asVertexId(`h${String(i)}`));
-    const feature = createLeafFeature(
-      asFeatureId('A'), ATTRS, COLOR,
-      createShape([
-        createTerritoryRing(asRingId('outer'), outerIds),
-        createHoleRing(asRingId('hole'), holeIds, asRingId('outer')),
-      ]),
+    const { feature, vertices } = country(
+      { points: [[0, 0], [20, 0], [20, 20], [0, 20], [0, 10]] },
+      { points: [[0, 10], [5, 8], [5, 12]], holeOf: 0 },
     );
-    const store = createVertexStore([
-      ...outer.map(([lon, lat], i) => createVertex(outerIds[i]!, createCoordinate(lon, lat))),
-      ...hole.map(([lon, lat], i) => createVertex(holeIds[i]!, createCoordinate(lon, lat))),
-    ]);
-    expect(checkSplittable(feature, store, openCut([[15, -5], [15, 25]])).status).toBe(SPLIT_CHECK_STATUS.Splittable);
-    expect(checkSplittable(feature, store, openCut([[-5, 10], [25, 10]])).status).toBe(SPLIT_CHECK_STATUS.Splittable);
+    expect(checkSplittable(feature, vertices, openCut([[15, -5], [15, 25]])).status).toBe(SPLIT_CHECK_STATUS.Splittable);
+    expect(checkSplittable(feature, vertices, openCut([[-5, 10], [25, 10]])).status).toBe(SPLIT_CHECK_STATUS.Splittable);
   });
 });

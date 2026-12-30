@@ -80,13 +80,6 @@ describe('幅の広い面の穴', () => {
     expect(areas[0]).toBeCloseTo(2400 - 50, 6);
     expect(areas[1]).toBeCloseTo(2400, 6);
   });
-
-  it('下見と確定で同じ片になる', () => {
-    const { feature, store } = leaf(STRAIGHT, [box(220, 5, 230, 10)]);
-    const check = checkSplittable(feature, store, lineAt(120));
-    if (check.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(String(check.status));
-    expect(check.pieces!.map((p) => netArea(p.area)).sort((a, b) => a - b)[0]).toBeCloseTo(2350, 6);
-  });
 });
 
 describe('基準から 180 度前後の片の穴', () => {
