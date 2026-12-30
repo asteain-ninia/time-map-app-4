@@ -1,6 +1,4 @@
-// B368 の S1: 形を変えない頂点を入れる部品（`shape-neutral-vertex.ts` の `insertCollinearVertex` と `closeOverTime`）。
-// まだどの確定の経路からも
-// 呼ばない（S2 以降）ので、部品だけを材料に当てる。
+// B368 の S1: 形を変えない頂点を入れる部品（`shape-neutral-vertex.ts` の `insertCollinearVertex` と `closeOverTime`）だけを材料に当てる。
 //
 // 見るもの:
 //   - 錨を挿さない（どの履歴の錨の始まりも変わらない）。
@@ -80,6 +78,20 @@ const seamRows = (hs: readonly FeatureHistory[]): string[] =>
   detectUnsharedSeamInconsistencies(hs, CAL).map(
     (i) => `${i.detail ?? ''}:${i.featureIds.map(String).sort().join(',')}@${String((i.atTime as { year?: number } | undefined)?.year)}`,
   );
+
+/** その年の面情報どうしの重なりの組（確定の前の重なりの検出と同じ組み立て）。 */
+const overlapsAt = (hs: readonly FeatureHistory[], year: number): string[] => {
+  const features: Feature[] = [];
+  const bodies: Vertex[] = [];
+  for (const h of hs) {
+    const r = resolveAt(h.series, Y(year), CAL);
+    if (r.kind !== 'present') continue;
+    features.push(...r.entry.anchor.snapshot.features);
+    bodies.push(...r.entry.anchor.snapshot.vertices.byId.values());
+  }
+  const terminals = extractTerminalShapes(buildForest(features), createVertexStore(bodies));
+  return detectTerminalOverlaps(terminals).map((pair) => [String(pair.a), String(pair.b)].sort().join('×'));
+};
 
 // 材料: E（0..10 × 0..10）と B（10..20 × 0..10）が辺 s1(10,0)–s2(10,10) を共有する。入れる頂点 m は辺の途中 (10,5)。
 const E_V = [v('e0', 0, 0), v('s1', 10, 0), v('s2', 10, 10), v('e3', 0, 10)];
@@ -631,19 +643,6 @@ describe('B368 S1 — 斜めの辺（計画 §3.4。仮決定 42 の座標）', 
     hist('A', [{ start: 0, feature: leaf('A', A_V), vertices: A_V }, { start: 2500, feature: leaf('A', A_V, '改名後の A'), vertices: A_V }]),
     hist('B', [{ start: 0, feature: leaf('B', BD_V), vertices: BD_V }, { start: 2500, feature: leaf('B', BD_V, '改名後の B'), vertices: BD_V }]),
   ];
-  /** その年の面情報どうしの重なりの組（確定の前の重なりの検出と同じ組み立て）。 */
-  const overlapsAt = (hs: readonly FeatureHistory[], year: number): string[] => {
-    const features: Feature[] = [];
-    const bodies: Vertex[] = [];
-    for (const h of hs) {
-      const r = resolveAt(h.series, Y(year), CAL);
-      if (r.kind !== 'present') continue;
-      features.push(...r.entry.anchor.snapshot.features);
-      bodies.push(...r.entry.anchor.snapshot.vertices.byId.values());
-    }
-    const terminals = extractTerminalShapes(buildForest(features), createVertexStore(bodies));
-    return detectTerminalOverlaps(terminals).map((pair) => [String(pair.a), String(pair.b)].sort().join('×'));
-  };
   const onEdge = (lon: number, lat: number): Vertex => createVertex(asVertexId('m'), quantizeCoordinate(createCoordinate(lon, lat)));
 
   it.each([
@@ -677,15 +676,12 @@ describe('B368 S1 — 斜めの辺（計画 §3.4。仮決定 42 の座標）', 
   });
 
   it.each([
-    { lon: 15.4875, lat: 14.8125, why: NOT_APPLIED.EarlierTJunction },
-    // (14.745, 15.555) は以前は earlierOverlap と判定されていた。重なりと判定されていたのは目盛りの
-    // 上で一直線になる面積の無い細片で、B409 で集合演算の出力がそれを破棄するようになったため、
-    // 本来の T 字として判定されるようになった。どちらの場合も、この処理は何も書き込まない。
-    { lon: 14.745, lat: 15.555, why: NOT_APPLIED.EarlierTJunction },
-  ])('対照: B にだけ入れる（元の地物の錨に入らない形）と、($lon, $lat) では前の年に $why ができるので、部品は何も書かない', ({ lon, lat, why }) => {
+    { lon: 15.4875, lat: 14.8125 },
+    { lon: 14.745, lat: 15.555 },
+  ])('対照: B にだけ入れる（元の地物の錨に入らない形）と、($lon, $lat) では前の年に T 字ができるので、部品は何も書かない', ({ lon, lat }) => {
     const hs = material();
     const r = insertCollinearVertex(hs, edgeOf('p', 'q'), [onEdge(lon, lat)], Y(2000), CAL, (f) => f.id === asFeatureId('B'));
-    expect(r.notApplied).toBe(why);
+    expect(r.notApplied).toBe(NOT_APPLIED.EarlierTJunction);
     expect(r.histories).toBe(hs);
   });
 });
@@ -697,18 +693,6 @@ describe('B368 — 斜めの辺で、前の年へ入れると新しい重なり�
   const onAB = (id: string, y: number): Vertex => createVertex(asVertexId(id), quantizeCoordinate(createCoordinate(10 + (3 * y) / 7, y)));
   const P2 = onAB('p2', 2);
   const P4 = onAB('p4', 4);
-  /** その年の面情報どうしの重なりの組。 */
-  const overlapPairs = (hs: readonly FeatureHistory[], year: number): string[] => {
-    const features: Feature[] = [];
-    const bodies: Vertex[] = [];
-    for (const h of hs) {
-      const r = resolveAt(h.series, Y(year), CAL);
-      if (r.kind !== 'present') continue;
-      features.push(...r.entry.anchor.snapshot.features);
-      bodies.push(...r.entry.anchor.snapshot.vertices.byId.values());
-    }
-    return detectTerminalOverlaps(extractTerminalShapes(buildForest(features), createVertexStore(bodies))).map((p) => [String(p.a), String(p.b)].sort().join('×'));
-  };
   const cases: readonly { name: string; w: () => FeatureHistory }[] = [
     {
       name: 'V1 W は境の角を別の id（同じ座標）で持ち、0〜1000 年だけ居る',
@@ -735,7 +719,7 @@ describe('B368 — 斜めの辺で、前の年へ入れると新しい重なり�
   ];
   it.each(cases)('$name: 入れると 0 年に K×W の重なりができるので何も書かず、理由は「前の年に重なり」', ({ w }) => {
     const hs = [hist('K', [{ start: 0, feature: leaf('K', K_V), vertices: K_V }]), w()];
-    expect(overlapPairs(hs, 0)).toEqual([]);
+    expect(overlapsAt(hs, 0)).toEqual([]);
     const r = insertCollinearVertex(hs, edgeOf('a', 'b'), [P2, P4], Y(1500), CAL);
     expect(r.applied).toBe(false);
     expect(r.notApplied).toBe(NOT_APPLIED.EarlierOverlap);

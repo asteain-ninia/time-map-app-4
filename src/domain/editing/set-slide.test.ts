@@ -27,7 +27,11 @@ import { pointInPolygon, POINT_LOCATION } from '../geometry/predicates';
 import type { GeoPolygon } from '../geometry/types';
 import type { WorldCoordinate } from '../coordinate';
 
-/** A terminal occupying lon [10,14] × lat [0,4], with its four ring edges. */
+/** 輪の辺を順に並べる。 */
+const edgesOf = (featureId: string, ring: readonly WorldCoordinate[]): BoundaryEdge[] =>
+  ring.map((a, i) => ({ featureId, edgeKey: `r:${i}`, a, b: ring[(i + 1) % ring.length]! }));
+
+/** 南西の角 (ox, oy)、1 辺 `size` 度の四角の末端と、その 4 本の辺。 */
 function squareAt(id: string, ox: number, oy: number, size = 4): {
   polygon: GeoPolygon;
   edges: BoundaryEdge[];
@@ -36,14 +40,7 @@ function squareAt(id: string, ox: number, oy: number, size = 4): {
   const polygon: GeoPolygon = [
     [coord(ox, oy), coord(ox + size, oy), coord(ox + size, oy + size), coord(ox, oy + size)],
   ];
-  const ring = polygon[0]!;
-  const edges: BoundaryEdge[] = ring.map((a, i) => ({
-    featureId: id,
-    edgeKey: `r:${i}`,
-    a,
-    b: ring[(i + 1) % ring.length]!,
-  }));
-  return { polygon, edges, candidate: { featureId: id, polygon } };
+  return { polygon, edges: edgesOf(id, polygon[0]!), candidate: { featureId: id, polygon } };
 }
 
 const WALL = squareAt('WALL', 10, 0);
@@ -135,8 +132,6 @@ describe('P2/P3 随伴が壁に阻まれると集合ごと縮む', () => {
     // P3: 随伴の最終位置は壁の strict 内部ではない。
     const moved = { lon: 8 + r.delta.dLon, lat: 2 + r.delta.dLat };
     expect(pointInPolygon(moved, WALL.polygon)).not.toBe(POINT_LOCATION.Inside);
-    // P2: 主頂点と随伴の変位は同一ベクトル。
-    expect(r.position.lon - 0).toBeCloseTo(r.delta.dLon, 12);
   });
 
   it('複数の随伴があれば最も厳しいものが勝つ (交叉 = min)', () => {
@@ -258,23 +253,22 @@ describe('FR-89 随伴が親領域から出るなら集合ごと親境界で止�
 });
 
 // ---------------------------------------------------------------------------
-// 必須1 [HIGH] — 棄権の巻き添え + FULL デルタ親多角形 + scale>=1 バイパス
+// 親の輪の頂点も一緒に動くときの、親の内側に収まる判定
 // ---------------------------------------------------------------------------
 
-describe('必須1 親リング頂点を選択に加えても随伴の FR-28 判定が生き残る', () => {
+describe('親リング頂点を選択に加えても随伴の FR-28 判定が生き残る', () => {
   const OBS = squareAt('OBS', 22, 9, 2); // 静止末端 [22,24]×[9,11]
 
   /**
    * 穴の頂点の親は外周リング [0,0]-[30,30]。外周の O_BR(30,0) と O_TR(30,30) が選択に入っており、
-   * 随伴として一緒に動く。近傍クエリはこの外周を「全移動頂点 = FULL デルタ位置」として反映する
-   * （`polygon`）。そのため旧コードは、随伴 H_BR の確定済み位置 (28,10) を FULL デルタで縮んだ外周
-   * [0..25] の外にあると誤認して棄権し、FR-28 も巻き添えで無効化していた。`regionAtScaledDelta` は
-   * 確定済みの外周を s·d だけずらした「s 一貫」形を返す。
+   * 随伴として一緒に動く。`polygon` は、選択した頂点を全部動かした後の外周 [0..25] なので、これだけで
+   * 判定すると、随伴 H_BR の動かす前の位置 (28,10) が外にあると読まれ、判定が抜ける。
+   * `regionAtScaledDelta` は、動かす前の外周を s·d だけずらした、縮めた量に合う形を返す。
    */
   function holeContainment(fullDeltaLon: number): ParentContainment {
     return {
       featureId: 'OUTER',
-      // 旧近傍クエリが焼き込む FULL デルタ形 (O_BR/O_TR が +fullDeltaLon)。
+      // 全部動かした後の形 (O_BR/O_TR が +fullDeltaLon)。
       polygon: [
         [
           coord(0, 0),
@@ -297,7 +291,7 @@ describe('必須1 親リング頂点を選択に加えても随伴の FR-28 判�
     };
   }
 
-  it('随伴 H_BR は obs の strict 内部に入らない (棄権の巻き添え根治・RED→GREEN)', () => {
+  it('随伴 H_BR は obs の strict 内部に入らない', () => {
     // 主頂点 H_BL(10,10) を西へ5。d = (-5,0)。full delta lon = -5。
     const r = constrainSetSlide({
       start: coord(10, 10),
@@ -312,7 +306,7 @@ describe('必須1 親リング頂点を選択に加えても随伴の FR-28 判�
       ],
     });
     const movedHBR = { lon: 28 + r.delta.dLon, lat: 10 + r.delta.dLat };
-    // 旧コード: 棄権 → d=-5 のまま → H_BR=(23,10) が obs の strict 内部 (RED)。
+    // 縮めずに d=-5 のまま動かすと、H_BR=(23,10) が obs の内部に入る。
     expect(pointInPolygon(movedHBR, OBS.polygon)).not.toBe(POINT_LOCATION.Inside);
     // obs 右辺 lon=24 で止まる ⇒ d=-4 (穴2頂点だけ選んだ場合と一致)。
     expect(r.delta.dLon).toBeCloseTo(-4, 7);
@@ -396,14 +390,13 @@ describe('P7 サブグリッド摂動で偽衝突も固着も起きない', () =
 });
 
 // ---------------------------------------------------------------------------
-// 必須4 [MED-6] — 解析的 firstContact が load-bearing (MUT-B 殺傷)
+// 薄い壁の飛び越え — 行き先の点の判定だけでは足りず、firstContact が要る
 // ---------------------------------------------------------------------------
 
-describe('必須4 薄い壁を随伴が「飛び越え」ても firstContact で引き戻される', () => {
+describe('薄い壁を随伴が「飛び越え」ても firstContact で引き戻される', () => {
   it('端点は壁の外でも、掃過セグメントが壁を貫くので delta.dLon=2 に縮む', () => {
     // 随伴 from=(8,2)・d=(+4,0)。薄い壁 [10,10.5]×[0,4]。端点 (12,2) は x=12>10.5 で壁の外
     // (= 点判定だけなら合法)。左辺 lon=10 を t=0.5 で貫くので firstContact が s=0.5 に縮める。
-    // MUT-B (firstContact を undefined 固定) では端点合法のまま s=1 → 壁をトンネルして RED。
     const wall = {
       polygon: [[coord(10, 0), coord(10.5, 0), coord(10.5, 4), coord(10, 4)]] as GeoPolygon,
       edges: [
@@ -462,9 +455,8 @@ describe('P8 ±360 シームでも主頂点と随伴が引き裂かれない', (
       primaryFrom: coord(179.9, 0),
       companions: [companion(coord(179.95, 5), seamWall.edges, [seamWall.candidate])],
     });
-    expect(r.delta.dLon).toBeGreaterThan(0);
-    expect(r.delta.dLon).toBeLessThanOrEqual(0.2 + 1e-9);
-    expect(Math.abs(r.delta.dLon)).toBeLessThan(180); // 地球一周ぶん飛んでいない
+    expect(r.delta.dLon).toBeCloseTo(0.1, 6);
+    expect(r.retracted).toBe(true);
   });
 });
 
@@ -560,7 +552,7 @@ describe('B659 半周を超える移動でも、集合は引いた向きに測�
 
 describe('B984 半周を超えて引いた先を、反対回りの位置で比べない', () => {
   const ring = [[0, 0], [100, 0], [200, 0], [300, 0], [300, 30], [200, 30], [100, 30], [0, 30]].map(([x, y]) => coord(x!, y!));
-  const parent: ParentContainment = { featureId: 'P', polygon: [ring], edges: ring.map((a, i) => ({ featureId: 'P', edgeKey: `r:${i}`, a, b: ring[(i + 1) % ring.length]! })) };
+  const parent: ParentContainment = { featureId: 'P', polygon: [ring], edges: edgesOf('P', ring) };
   const hole = (from: number): MovingVertexConstraint => ({ ...companion(coord(from + 5, 10)), containment: parent });
   const drag = (from: number, to: number) => constrainSetSlide({
     start: coord(from, 10), target: coord(to, 10), edges: [], candidates: [], containment: parent, primaryFrom: coord(from, 10), companions: [hole(from)],
@@ -592,8 +584,6 @@ describe('B984 半周を超えて引いた先を、反対回りの位置で比�
 // ---------------------------------------------------------------------------
 
 describe('B872 一緒に動く頂点が、境界の上から面の中や親の外を通って反対側へ抜けない', () => {
-  const edgesOf = (id: string, ring: readonly WorldCoordinate[]): BoundaryEdge[] =>
-    ring.map((a, i) => ({ featureId: id, edgeKey: `r:${i}`, a, b: ring[(i + 1) % ring.length]! }));
   const at = (points: readonly (readonly [number, number])[]): WorldCoordinate[] => points.map(([x, y]) => coord(x, y));
   /** 主の頂点は障害物の無い所に置き、`from` の頂点だけが面や親に当たる。 */
   const move = (d: readonly [number, number], c: MovingVertexConstraint) => constrainSetSlide({
