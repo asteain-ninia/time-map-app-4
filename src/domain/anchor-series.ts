@@ -25,7 +25,7 @@
 import { createAnchor, type Anchor, type AnchorSnapshot } from './anchor';
 import { asAnchorId, idToString, type AnchorId, type FeatureId } from './ids';
 import type { Calendar } from './time/calendar';
-import type { TimePoint } from './time/time-point';
+import type { TimePoint, TimeValue } from './time/time-point';
 import { compare, compareNormalized, normalize, type Normalized } from './time/normalized';
 import { validate as validateTimePoint, type TimeValidationError } from './time/validate';
 
@@ -52,22 +52,30 @@ export interface AnchorEntry {
  *
  * 印を錨ではなく終わりの値に付けるのは、系列を割る・つなぐ・切る・揃える処理が、どれも「元の終わりを引き継ぐ片には
  * 終わりの値をそのまま渡し、新しくできた境には別の時刻を書く」形なので、印が元の終わりの境にだけ残るため。終わりを
- * 外せば印も無くなる。ほかの地物の始まりや終わりに使う時刻は {@link effectiveEnd} から取る（印は付いて来ない）。
+ * 外せば印も無くなる。始まり・表示中の年・ほかの地物の終わりに使う時刻は {@link endTime} か {@link effectiveEnd} から取る
+ * （印は付いて来ない。{@link TimePoint} は印を持てないので、終わりの値をそのまま渡すと型の検査で止まる）。
  */
-export type AnchorEnd = TimePoint & { readonly withChildren?: true };
+export type AnchorEnd = TimeValue & { readonly withChildren?: true };
 
 /** 終わりに、下位領域も一緒に終わる印が付いているか。 */
 export function endsWithChildren(end: AnchorEnd | null): boolean {
   return end?.withChildren === true;
 }
 
+/** 終わりの時刻だけを取り出す（下位領域も一緒に終わる印は外す）。印が無ければ同じ値を返す。 */
+export function endTime(end: AnchorEnd): TimePoint;
+export function endTime(end: AnchorEnd | null): TimePoint | null;
+export function endTime(end: AnchorEnd | null): TimePoint | null {
+  if (end === null || !('withChildren' in end)) return end as TimePoint | null;
+  const time: TimeValue & { withChildren?: true } = { ...end };
+  delete time.withChildren;
+  return time as TimePoint;
+}
+
 /** `time` に、下位領域も一緒に終わる印を付けた（`marked` が偽なら外した）終わり。変わらなければ同じ値を返す。 */
 export function endMarked(time: AnchorEnd, marked: boolean): AnchorEnd {
   if (endsWithChildren(time) === marked) return time;
-  if (marked) return { ...time, withChildren: true };
-  const plain: TimePoint & { withChildren?: true } = { ...time };
-  delete plain.withChildren;
-  return plain;
+  return marked ? { ...time, withChildren: true } : endTime(time);
 }
 
 /**
@@ -88,13 +96,12 @@ export function createAnchorEntry(
   start: TimePoint,
   end: AnchorEnd | null = null,
 ): AnchorEntry {
-  // 別の地物の終わりの値をそのまま渡されても、始まりに下位領域も終わる印を残さない。
-  return { anchor, start: endMarked(start, false), end };
+  return { anchor, start, end };
 }
 
 /** Returns a copy of the entry with a new start time (other fields preserved). */
 export function withEntryStart(entry: AnchorEntry, start: TimePoint): AnchorEntry {
-  return { anchor: entry.anchor, start: endMarked(start, false), end: entry.end };
+  return { anchor: entry.anchor, start, end: entry.end };
 }
 
 /** Returns a copy of the entry with a new end time (or `null` to clear it). */
@@ -260,7 +267,7 @@ function reject(reason: RejectReason): SeriesResult {
  * date and collide with a genuine anchor during dedup.
  */
 function rejectIfInvalidTime(
-  time: TimePoint,
+  time: AnchorEnd,
   calendar: Calendar,
 ): SeriesResult | undefined {
   const result = validateTimePoint(time, calendar);
@@ -428,7 +435,7 @@ export function normalizeSeries(
       const past = compare(end, next.start, calendar);
       if (past > 0) end = next.start;
       // 途切れずに次の錨へ続く境は地物の終わりではないので、下位領域も終わる印を残さない。
-      else if (past === 0) end = endMarked(end, false);
+      else if (past === 0) end = endTime(end);
     }
     result.push(end === entry.end ? entry : withEntryEnd(entry, end));
   }
@@ -470,7 +477,7 @@ export function effectiveEnd(
   if (entry === undefined) return null;
   const next = entries[i + 1];
   if (entry.end === null) return next?.start ?? null;
-  const end = endMarked(entry.end, false);
+  const end = endTime(entry.end);
   if (next === undefined) return end;
   return compare(end, next.start, calendar) <= 0 ? end : next.start;
 }
@@ -806,7 +813,7 @@ function editNormalSeries(
     if (present && olderEnds !== null) next[index] = withEntryEnd(older, baseTime);
     // 印のある終わりちょうどに錨ができたら、そこはもう地物の終わりではない（{@link normalizeSeries} と同じ）。
     else if (older !== undefined && olderEnds !== null && endsWithChildren(olderEnds) && compare(olderEnds, baseTime, calendar) === 0) {
-      next[index] = withEntryEnd(older, endMarked(olderEnds, false));
+      next[index] = withEntryEnd(older, endTime(olderEnds));
     }
   }
   if (next.length >= ORDER_PROOF_MIN_ENTRIES) {
@@ -872,7 +879,7 @@ export function changeStart(
     return reject({ code: 'startCrossesAnchor', side: 'newer', anchorStart: newer.start });
   }
   if (target.end !== null && compare(newStart, target.end, calendar) >= 0) {
-    return reject({ code: 'startNotBeforeEnd', runEnd: target.end });
+    return reject({ code: 'startNotBeforeEnd', runEnd: endTime(target.end) });
   }
 
   const others = series.entries.flatMap((e, i) => {

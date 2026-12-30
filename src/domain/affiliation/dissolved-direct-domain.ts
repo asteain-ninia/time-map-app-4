@@ -13,7 +13,7 @@
 // 直轄領の戻る年まで続かない（分割でできた片など）なら、直轄領と共有する角の動きは、戻る年の手前で止める（`cornerStayAt`）。
 // 純粋。
 
-import { createAnchorEntry, effectiveEnd, endMarked, endsWithChildren, hasGapAfter, normalizeSeries, resolveAt, setEnd, setEndWithChildren, withUniqueAnchorId, type AnchorEnd, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
+import { createAnchorEntry, effectiveEnd, endMarked, endsWithChildren, endTime, hasGapAfter, normalizeSeries, resolveAt, setEnd, setEndWithChildren, withUniqueAnchorId, type AnchorEnd, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { applyCarryForward, carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
 import { isDirectDomainLeaf, referencedVertexIds, type LeafFeature } from '../feature';
 import { directDomainReading, dissolvedIntervalsOf, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
@@ -242,12 +242,11 @@ export function setEndKeepingReturn(
   series: AnchorSeries,
   featureId: FeatureId,
   anchorId: AnchorId,
-  newEnd: AnchorEnd | null,
+  newEnd: TimePoint | null,
   calendar: Calendar,
 ): SeriesResult {
-  if (newEnd !== null) newEnd = endMarkedAs(series, anchorId, newEnd);
   const joined = rejoinedKept(histories, series, featureId, anchorId, newEnd, calendar);
-  const ended = setEnd(joined, anchorId, newEnd ?? joined.entries.find((e) => e.anchor.id === anchorId)?.end ?? null, calendar);
+  const ended = setEnd(joined, anchorId, newEnd !== null ? endMarkedAs(series, anchorId, newEnd) : joined.entries.find((e) => e.anchor.id === anchorId)?.end ?? null, calendar);
   if (!ended.ok || newEnd === null) return ended;
   const joinedHistories = histories.map((h) => (h.featureId === featureId ? { featureId, series: joined } : h));
   const until = endedUntil(joinedHistories, joined, featureId, anchorId, newEnd, calendar);
@@ -272,7 +271,7 @@ function rejoinedKept(
 ): AnchorSeries {
   const index = series.entries.findIndex((e) => e.anchor.id === anchorId);
   if (index < 0) return series;
-  const withEnd = (entries: readonly AnchorEntry[], end: TimePoint | null): readonly AnchorEntry[] =>
+  const withEnd = (entries: readonly AnchorEntry[], end: AnchorEnd | null): readonly AnchorEntry[] =>
     entries.map((e, i) => (i === index ? createAnchorEntry(e.anchor, e.start, end) : e));
   let { entries } = series;
   for (;;) {
@@ -315,7 +314,8 @@ function keptReturnOf(
   const domain = entry.anchor.snapshot.features.find((f) => f.id === featureId);
   if (domain === undefined || !isDirectDomainLeaf(domain) || domain.parentId === undefined) return undefined;
   const away = dissolvedIntervalsOf(existenceIndexOf(histories, calendar), domain.parentId);
-  const returns = away.some((iv) => insideAny(entry.end!, [iv], calendar) && iv.end !== null && compare(iv.end, next.start, calendar) === 0);
+  const endedAt = endTime(entry.end);
+  const returns = away.some((iv) => insideAny(endedAt, [iv], calendar) && iv.end !== null && compare(iv.end, next.start, calendar) === 0);
   return returns && contentKey(entry) === contentKey(next) ? next : undefined;
 }
 

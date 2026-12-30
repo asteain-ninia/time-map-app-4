@@ -33,7 +33,7 @@
 import { expect } from '../../test-support/fast-expect';
 import fc from 'fast-check';
 import { createAnchor, type Anchor, type AnchorSnapshot } from '../anchor';
-import { changeStart, createAnchorEntry, deleteAnchor, effectiveEnd, normalizeSeries, resolveAt, setEnd, validateSeries, withEntryEnd, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
+import { changeStart, createAnchorEntry, deleteAnchor, effectiveEnd, normalizeSeries, resolveAt, setEnd, validateSeries, withEntryEnd, endTime, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { applyPastEdit } from '../anchor-series';
 import { makeAnchor } from '../anchor-series.arbitraries';
 import { type Command, type CommandOutcome, defineCommandKind } from '../command/command';
@@ -42,7 +42,7 @@ import { canRedo, canUndo, execute, redo, undo, withLimit, type History } from '
 import { createCompositeCommand } from '../command/command';
 import { getCalendar } from '../time/calendar';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
-import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
+import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint, type TimeValue } from '../time/time-point';
 import { compare } from '../time/normalized';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -90,7 +90,7 @@ export function expectNoBadNumbers(s: AnchorSeries): void {
   }
 }
 
-export function checkTimePointFinite(t: TimePoint): void {
+export function checkTimePointFinite(t: TimeValue): void {
   expect(isFiniteNumber(t.year)).toBe(true);
   if (t.granularity === 'yearMonth' || t.granularity === 'yearMonthDay') {
     expect(isFiniteNumber(t.month)).toBe(true);
@@ -154,7 +154,7 @@ export function serializeSeries(s: AnchorSeries): SerializedSeries {
     entries: s.entries.map((e) => ({
       anchorId: e.anchor.id,
       start: e.start,
-      end: e.end,
+      end: endTime(e.end),
       features: e.anchor.snapshot.features,
       vertices: [...e.anchor.snapshot.vertices.byId.values()].map((v) => ({
         id: v.id,

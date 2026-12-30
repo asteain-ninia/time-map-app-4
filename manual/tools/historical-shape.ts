@@ -1,7 +1,7 @@
 // B434 / FR-55: より古い年の形状を検査する。共有境界を保つために後の分割などで追加された点だけは、
 // データの完全一致を求める代わりに、格子の丸め誤差の範囲で同じ辺を細分化したものだと確認する。錨・
 // 属性・既存の頂点や輪の削除・移動、および共有しない追加は認めない。録画後の検査専用。
-import { resolveAt } from '../../src/domain/anchor-series';
+import { endTime, resolveAt } from '../../src/domain/anchor-series';
 import type { WorldCoordinate } from '../../src/domain/coordinate';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../../src/domain/feature';
 import { unwrapRing } from '../../src/domain/geo/seam';
@@ -117,7 +117,7 @@ function historicalAnchors(root: DomainProject, at: TimePoint): string {
     const entries = h.series.entries.filter((e) => compare(e.start, at, cal) <= 0).map((e) => ({
       id: e.anchor.id,
       start: e.start,
-      end: e.end !== null && compare(e.end, at, cal) <= 0 ? e.end : null,
+      end: e.end !== null && compare(e.end, at, cal) <= 0 ? endTime(e.end) : null,
     }));
     return entries.length === 0 ? [] : [{ owner: h.featureId, entries }];
   }).sort((a, b) => String(a.owner).localeCompare(String(b.owner)));

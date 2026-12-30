@@ -65,7 +65,7 @@ import { validateHierarchy } from '../hierarchy/validate';
 import { createTerminalShapeCache, extractTerminalShape, extractTerminalShapes, type TerminalShapeCache } from '../spatial/terminals';
 import { detectTerminalOverlaps, type OverlapPair, type TerminalShape } from '../spatial/overlap';
 import type { GeoMultiPolygon } from '../geometry/types';
-import { endMarked, validateSeries } from '../anchor-series';
+import { endTime, validateSeries } from '../anchor-series';
 import { finishProcessSteps } from '../finish-steps';
 import { validateRingHierarchy, type RingViolation } from '../ring-hierarchy';
 import type { FeatureId, RingId, VertexId } from '../ids';
@@ -1186,8 +1186,7 @@ export function distinctAnchorTimes(
       if (!byKey.has(startKey)) byKey.set(startKey, e.start);
       if (e.end !== null) {
         const endKey = normalize(e.end, calendar) as unknown as number;
-        // 歴史の錨の始まりにも使う時刻なので、下位領域も終わる印は外す。
-        if (!byKey.has(endKey)) byKey.set(endKey, endMarked(e.end, false));
+        if (!byKey.has(endKey)) byKey.set(endKey, endTime(e.end));
       }
     }
   }

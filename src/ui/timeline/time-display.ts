@@ -19,6 +19,7 @@ import {
   isYearAligned,
   type CompleteTimePoint,
   type TimePoint,
+  type TimeValue,
 } from '../../domain/time/time-point';
 
 import { TIME_DISPLAY_TEXT } from './strings';
@@ -65,7 +66,7 @@ export function formatCompleteTimePoint(point: CompleteTimePoint): string {
  * Renders a TimePoint honoring its granularity — month/day that are NOT
  * specified are omitted (未指定は値が無い状態として握りつぶさない, 教訓 5.18).
  */
-export function formatTimePoint(point: TimePoint): string {
+export function formatTimePoint(point: TimeValue): string {
   switch (point.granularity) {
     case 'year':
       return formatYear(point.year);

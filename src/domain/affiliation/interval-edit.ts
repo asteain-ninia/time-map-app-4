@@ -37,6 +37,7 @@ import {
   type AnchorSeries,
   type RejectReason,
   type SeriesResult,
+  endTime,
 } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
 import {
@@ -417,7 +418,7 @@ function releasedByOwnEdit(
       const endedAt = effectiveEnd(before.entries, i, calendar);
       if (!endsInside || (endedAt !== null && compare(endedAt, end, calendar) === 0)) return;
       if (!present.some((iv) => iv.end !== null && compare(iv.end, gap.start, calendar) === 0)) cutShort = true;
-      intervals.push({ start: gap.start, end });
+      intervals.push({ start: gap.start, end: endTime(end) });
     });
   }
   if (cutShort) return { ok: false, reason: { code: 'endNotAfterStart' } };
@@ -672,7 +673,7 @@ function endEditsOf(was: AnchorSeries, now: AnchorSeries, featureId: FeatureId, 
       const head = now.entries.find((e) => e.anchor.id === old.anchor.id);
       if (head === undefined || compare(head.start, old.start, calendar) !== 0) return;
       if (!isSplitContinuation(old, entry, featureId)) return;
-      out.push({ start: old.start, previousEnd: old.end, end: effectiveEnd(now.entries, i, calendar), hadWrittenEnd: true, cleared: entry.end === null });
+      out.push({ start: old.start, previousEnd: endTime(old.end), end: effectiveEnd(now.entries, i, calendar), hadWrittenEnd: true, cleared: entry.end === null });
     });
   }
   return out;
