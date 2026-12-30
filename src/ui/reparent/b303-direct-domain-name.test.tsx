@@ -24,7 +24,7 @@ import {
 import { settleParentAfterAdd } from '../../domain/editing/settle-after-add';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
-import { type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import type { DomainProject, FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';

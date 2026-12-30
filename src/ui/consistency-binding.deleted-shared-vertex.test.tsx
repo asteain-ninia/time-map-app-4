@@ -13,7 +13,7 @@ import { createEditProposal, type ProcessResult } from '../domain/consistency/in
 import type { FeatureSnapshot } from '../domain/editing/edit-flow';
 import { createLeafFeature, referencedVertexIds, type Feature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
-import { type FeatureHistory } from '../domain/persistence/index';
+import type { FeatureHistory } from '../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';

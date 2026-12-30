@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withAutoColorEnabled } from '../domain/attributes';
 import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
 import { asFeatureId } from '../domain/ids';
-import { type DomainProject } from '../domain/persistence/index';
+import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear } from '../domain/time/time-point';
 import { worldAreaDeg2 } from '../domain/world-ring/world-ring';
 import { mountApp, withName, type AppBench, expectKept } from './fixtures-app-bench';

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { FEATURE_KIND } from '../domain/feature';
-import { type DomainProject } from '../domain/persistence/index';
+import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear } from '../domain/time/time-point';
 import { mountApp, type AppBench, expectKept } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
