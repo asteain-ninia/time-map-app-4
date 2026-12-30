@@ -128,17 +128,17 @@ import {
   type Land,
 } from './land';
 
-type HistoryIndex = ReadonlyMap<FeatureId, FeatureHistory>;
+export type HistoryIndex = ReadonlyMap<FeatureId, FeatureHistory>;
 
 /** 持ち主ごとの自分の系列（持ち主が同じ系列が 2 本ある壊れた記録では、`findHistoryIn` と同じく最初の 1 本）。 */
-function indexOf(histories: readonly FeatureHistory[]): HistoryIndex {
+export function indexOf(histories: readonly FeatureHistory[]): HistoryIndex {
   const index = new Map<FeatureId, FeatureHistory>();
   for (const h of histories) if (!index.has(h.featureId)) index.set(h.featureId, h);
   return index;
 }
 
 /** `t` に効いている `id` の自分の系列の錨と、その錨の `id` の記録（無ければ undefined）。 */
-function recordAt(
+export function recordAt(
   index: HistoryIndex,
   id: FeatureId,
   t: TimePoint,
@@ -246,11 +246,11 @@ function changedWithAncestors(
 }
 
 /** 土地の片（記録の形と、それを解いた土地）。 */
-interface LandPiece extends RecordedShape {
+export interface LandPiece extends RecordedShape {
   readonly land: Land;
 }
 
-function landPieceOf(feature: LeafFeature, store: VertexStore): LandPiece | undefined {
+export function landPieceOf(feature: LeafFeature, store: VertexStore): LandPiece | undefined {
   const land = landOfShape(feature.shape, store);
   return land === undefined ? undefined : { shape: feature.shape, store, land };
 }
@@ -303,7 +303,7 @@ function latestLeafBefore(
 }
 
 /** 1 つの年の区間で書く記録。 */
-type SpanPlan =
+export type SpanPlan =
   | {
       readonly kind: 'leaf';
       readonly span: TimeInterval;
@@ -472,7 +472,7 @@ function pointingAt(
 }
 
 /** 直轄領の記録が無い年に足す直轄領。 */
-interface AbsentDirectDomain {
+export interface AbsentDirectDomain {
   /** その id（上位領域がほかの年に持つ直轄領。無ければ新しく採番する）。 */
   readonly id: () => FeatureId;
   /** {@link id} を引いたか（記録を足したか）。 */
@@ -482,7 +482,7 @@ interface AbsentDirectDomain {
 }
 
 /** 記録 `histories` で上位領域 `parentId` に足す直轄領。名前・色などは、使い回す直轄領か、その年の上位領域から取る。 */
-function absentDirectDomainOf(
+export function absentDirectDomainOf(
   histories: readonly FeatureHistory[],
   parentId: FeatureId,
   mint: (prefix: string) => string,
@@ -508,7 +508,7 @@ function absentDirectDomainOf(
 }
 
 /** 記録の無い直轄領（土地を持たない）。 */
-const NO_DIRECT_DOMAIN: LandPiece = { shape: createShape([]), store: createVertexStore([]), land: EMPTY_LAND };
+export const NO_DIRECT_DOMAIN: LandPiece = { shape: createShape([]), store: createVertexStore([]), land: EMPTY_LAND };
 
 /** 上位領域 `parentId` の 1 つの片で書く記録を決める（書かないなら undefined）。 */
 function planSpan(
@@ -1024,7 +1024,7 @@ export function returnLandToParents(
 }
 
 /** `ids` のうち、記録 `index` で上位領域をいちばん多くたどれる地物（いちばん下の段。無ければ undefined）。 */
-function deepestOf(ids: readonly FeatureId[], index: ExistenceIndex): FeatureId | undefined {
+export function deepestOf(ids: readonly FeatureId[], index: ExistenceIndex): FeatureId | undefined {
   const depthOf = (id: FeatureId): number => {
     const seen = new Set<FeatureId>([id]);
     let level: FeatureId[] = [id];
@@ -1062,14 +1062,14 @@ interface Crossing {
  * 参照していた頂点は対象にしない。ほかの上位領域の形も全部書いてから入れる（後の記録が細分化を
  * 上書きしないようにする）。
  */
-function shareCrossings(histories: readonly FeatureHistory[], crossings: readonly Crossing[], calendar: Calendar): readonly FeatureHistory[] {
+export function shareCrossings(histories: readonly FeatureHistory[], crossings: readonly Crossing[], calendar: Calendar): readonly FeatureHistory[] {
   let out = histories;
   for (const { owner, ids } of crossings) out = shareDirectDomainCrossings({ histories: out }, owner, ids, calendar).histories;
   return out;
 }
 
 /** 1 つの上位領域の、前の側の 1 つの区間（記録の境で割る前）。 */
-interface FrontSpan {
+export interface FrontSpan {
   readonly parentId: FeatureId;
   readonly span: TimeInterval;
   /** この上位領域の下で、前の側の居る年が変わった下位領域。 */
@@ -1098,7 +1098,7 @@ interface FrontSpan {
  * `movedExistence` はその存在の索引。
  * `existence` は、記録 `after` の存在の索引、`existedBefore` は、編集の前の記録の存在の索引。
  */
-function rewriteFrontSpans(
+export function rewriteFrontSpans(
   after: readonly FeatureHistory[],
   afterIndex: HistoryIndex,
   fronts: ReadonlyMap<FeatureId, readonly FrontChange[]>,
