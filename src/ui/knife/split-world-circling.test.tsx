@@ -28,7 +28,7 @@ import { applyToEnd } from '../../test-support/apply-to-end';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, leafOf, project, reopen, starts, verts } from '../fixtures-vanish-shape';
 import {
-  ALONG_COAST, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, type Face, type Kinds, type LonLat, type RingSpec,
+  ALONG_COAST, bandOf, bandWithMiddles, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { beginSplit, lineOf, split, trySplit } from './fixtures-split';
@@ -224,6 +224,76 @@ describe('普通の輪の両端が重なる面の分割（B665）', () => {
       expect(kindsOf(root, 'A').flat()).toContain(S);
     }
   });
+});
+
+describe('普通の輪の両端が重なる面を、より新しい歴史の錨より前の年で分割する（B1056）', () => {
+  const at = (year: number, { feature, vertices }: Face) => ({ year, features: [feature], vertices });
+  /** 途中の年で分ける。どの年の土地も変わらず、`later` 年の面が、東西の端に別々の頂点を持ったまま残ることを確かめる。 */
+  const expectSplit = (before: DomainRoot, target: string, line: readonly LonLat[], opts: { closed: boolean; inherit: number }, later: number) => {
+    const root = reopen(split(before, target, line, { ...opts, year: 1300 }));
+    expect(issues(root)).toEqual([]);
+    const pieces = featuresAt(root, Y(1300)).filter((f) => f.kind === 'leaf').map((f) => String(f.id));
+    expect(pieces).toHaveLength(2);
+    const lands = pieces.map((id) => landAt(root, id, 1300)!);
+    expect(worldOverlapDeg2(lands[0]!, lands[1]!)).toBeCloseTo(0, 6);
+    expect(sameWorldLand(lands.flat(), landAt(before, 'A', 1300)!)).toBe(true);
+    const ids = (r: DomainRoot) => referencedVertexIds(featureByIdAt(r, Y(later), F('A'))!);
+    const places = (r: DomainRoot) => ids(r).map((id) => getVertex(verticesAt(r, Y(later)), id)!.coordinate);
+    expect(places(root)).toEqual(expect.arrayContaining(places(before)));
+    expect(new Set(ids(root)).size).toBe(ids(root).length);
+    expect(sameWorldLand(landAt(root, 'A', later)!, landAt(before, 'A', later)!)).toBe(true);
+    return root;
+  };
+  const RINGS = [
+    ['内側の輪', [[-125, -78], [-105, -78], [-105, -69], [-125, -69]]],
+    ['世界を一周する輪', [[-180, -78], [-60, -78], [60, -78], [180, -78], [180, -69], [60, -69], [-60, -69], [-180, -69]]],
+    ['幅 350 度の輪', [[-175, -78], [-55, -78], [65, -78], [175, -78], [175, -69], [65, -69], [-55, -69], [-175, -69]]],
+  ] as const;
+
+  it.each(RINGS.flatMap(([name, line]) => [0, 1].map((inherit) => [name, inherit, line] as const)))(
+    '東西の端の辺の途中にも頂点がある帯を、%sで分けられる（引き継ぐ片 %i）', (_, inherit, line) => {
+      const a = bandWithMiddles([-72], [-72]);
+      const alone = split(project([hist('A', [at(1000, a)])]), 'A', line, { closed: true, inherit, year: 1300 });
+      const root = expectSplit(project([hist('A', [at(1000, a), at(1600, a)])]), 'A', line, { closed: true, inherit }, 1600);
+      // 1600 年の歴史の錨が無いときと、同じ土地に分かれる。
+      for (const id of ['A', 'NEW1']) expect(sameWorldLand(landAt(root, id, 1300)!, landAt(alone, id, 1300)!)).toBe(true);
+    });
+
+  it.each([
+    ['東側だけ', [-72], [], 0], ['東側だけ', [-72], [], 1], ['西側だけ', [], [-80], 0], ['西側だけ', [], [-80], 1],
+    ['両側の別の緯度', [-72], [-80], 0], ['両側の別の緯度', [-72], [-80], 1],
+  ] as const)('途中の頂点が%sにある帯を、縦の線と、南北に貫く輪で分けられる（%j・%j、引き継ぐ片 %i）', (_, east, west, inherit) => {
+    const a = bandWithMiddles(east, west);
+    const before = project([hist('A', [at(1000, a), at(1600, a)])]);
+    expectSplit(before, 'A', [[-132, -50], [-127, -90]], { closed: false, inherit }, 1600);
+    expectSplit(before, 'A', box(-125, -88, -105, -60).at, { closed: true, inherit }, 1600);
+  });
+
+  it('同じ位置を 2 回通る輪で、番号を使い続ける頂点を付け替えない', () => {
+    const south = ['be -180 -86', 'b3 90 -86', 'b2 0 -86', 'b1 -90 -86', 'bw -180 -86'];
+    const north = ['tw -180 -62', 't1 -90 -62', 't2 0 -62', 't3 90 -62', 'te -180 -62'];
+    const before = project([hist('A', [
+      at(1300, bandOf(['w2 -180 -66', ...north, 'e0 -180 -66', 'e1 -180 -70', ...south, 'w0 -180 -80', 'w1 -180 -72'])),
+      at(1450, bandOf([...north, ...south, 'w1 -180 -72'])),
+      at(1600, bandOf([...north, ...south, 'w1x -180 -72'])),
+    ])]);
+    expectSplit(before, 'A', box(-180, -82, -160, -70).at, { closed: true, inherit: 1 }, 1450);
+  });
+
+  it.each([[0, [1000]], [1, [1000]], [0, [1000, 1600]], [1, [1000, 1600]]] as const)(
+    '直轄領だけの国の帯も、縦の線と閉じた線で分けられる（引き継ぐ片 %i、歴史の錨 %j）', (inherit, years) => {
+      const a = bandWithMiddles([], [-72], 'P');
+      const before = project([
+        hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]), hist('A', years.map((year) => at(year, a))),
+      ]);
+      for (const [line, closed] of [[[[-104, -50], [-104, -90]], false], [RINGS[0][1], true], [RINGS[1][1], true]] as const) {
+        const root = reopen(split(before, 'P', line, { closed, inherit, year: 1300 }));
+        expect(issues(root)).toEqual([]);
+        const lands = featuresAt(root, Y(1300)).map((f) => landAt(root, String(f.id), 1300)).filter((land) => land !== undefined);
+        expect(lands).toHaveLength(2);
+        expect(sameWorldLand(lands.flat(), landAt(before, 'P', 1300)!)).toBe(true);
+      }
+    });
 });
 
 const CAP = circle(60, N);

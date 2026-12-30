@@ -62,6 +62,18 @@ export function wayOfShortRingEdge(ring: Ring, index: number, store: VertexStore
   return step === undefined ? undefined : wayOfStep(step);
 }
 
+/** 1〜2 点の一周の輪の頂点と、半周以上の辺を半周未満に割る点の、輪の順の並び。ほかの輪と読めない輪は undefined。 */
+export function shortRingOutline(ring: Ring, store: VertexStore): readonly WorldCoordinate[] | undefined {
+  const ids = ring.vertexIds;
+  if (ring.circlingSide === undefined || ids.length > 2) return undefined;
+  const steps = ringEdgeSteps(ids, true, store);
+  return steps && ids.flatMap((id, i) => {
+    const from = getVertex(store, id)!.coordinate;
+    const { lat } = getVertex(store, ids[(i + 1) % ids.length]!)!.coordinate;
+    return [from, ...longEdgeSplitPoints(from, { lon: from.lon + steps[i]! / QUANTIZE_SCALE, lat }).map(storedCoordinate)];
+  });
+}
+
 /** 輪 `ring` の、`start` から `end` へ続く辺の進み方。その辺が無いか、読めない輪なら undefined。 */
 export function ringEdgeWay(ring: Ring, start: VertexId, end: VertexId, store: VertexStore): EdgeWay | undefined {
   const ids = ring.vertexIds;

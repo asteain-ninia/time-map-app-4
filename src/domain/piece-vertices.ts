@@ -192,7 +192,8 @@ export function pieceVertexIds(
       }
     }
     used.add(id);
-    byCoord.set(key, id);
+    // 輪が同じ位置を 2 回通るときは、先の頂点を表に残す。後の頂点は、元の番号を使えずに新しく作ったものがある。
+    if (!byCoord.has(key)) byCoord.set(key, id);
     return id;
   });
 }
@@ -267,7 +268,10 @@ export function buildWorldPieceShape(
     }
     const clipped = intersection(pool.original, operandArea(area, west, east));
     if (!isOk(clipped) || !clipped.result.length) return undefined;
-    const planar = subdivideLongEdges(restoreDroppedPoints(clipped.result, [...corners, ...pointsOf(area)]));
+    // 東西の端の辺の途中にも、両側に別々の頂点があることがある。先に、元の輪と同じ側へ戻す。片側だけに戻すと、もう片側の
+    // 頂点が同じ位置の頂点へ付け替わり、両端を持つより新しい年の輪が同じ頂点を 2 回通る。
+    const sided = restoreDroppedPoints(clipped.result, corners, { sameTurn: true });
+    const planar = subdivideLongEdges(restoreDroppedPoints(sided, [...corners, ...pointsOf(area)]));
     const built = buildPieceShape(planar, ids, pool, existing, prior);
     return shapeKeepsWorldLand(built.shape, pool.vertices, area) ? built : undefined;
   }

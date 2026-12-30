@@ -5,18 +5,21 @@
 // わずかにずれる（同じ軸の上で 2 つの写像が並ぶ）。刻み幅を選ぶ規則
 // （`chooseYearTickInterval`）は共有し、位置だけをレールの写像で出す（教訓 5.29）。
 
-import type { Calendar } from '../../domain/time/calendar';
+import { monthsPerYear, type Calendar } from '../../domain/time/calendar';
 import { denormalize, normalize } from '../../domain/time/normalized';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonth } from '../../domain/time/time-point';
 
 import {
   chooseYearTickInterval,
   formatCompleteTimePoint,
+  formatTimePoint,
   formatYear,
 } from '../timeline/time-display';
 
 import { dayToPixel } from './anchor-lane';
 import { viewSpanDays, type TimeBarView } from './timebar';
+
+export type RailTickUnit = 'year' | 'month' | 'day';
 
 /** 目盛り 1 本（年と、軸の左端からの px）。 */
 export interface RailTick {
@@ -24,8 +27,8 @@ export interface RailTick {
   readonly px: number;
   /** 画面に出す文字（年の途中まで拡大したら日付になる）。 */
   readonly label: string;
-  /** 目盛りの単位（軸の右の「単位」に出す）。年より細かく拡大したら日。 */
-  readonly unit: 'year' | 'day';
+  /** 目盛りの単位（軸の右の「単位」に出す）。年より細かく拡大したら月・日。 */
+  readonly unit: RailTickUnit;
   /** React の key（両端の目盛りは同じ年になりうるので年では足りない）。 */
   readonly key: string;
 }
@@ -51,12 +54,26 @@ export function railTicks(
     if (px < -1 || px > view.pixelLength + 1) continue;
     out.push({ year: y, px, label: formatYear(y), unit: 'year', key: `y${String(y)}` });
   }
-  // **最低 2 本は残す**（2026-09-07 の手直し）。1 年より狭くまで拡大すると年の目盛りは
-  // 0〜1 本しか立たず、**軸に数字が 1 つも無い**状態になっていた（実測）。そのときは
-  // 表示範囲の両端に日付の目盛りを立てる ―― どこを見ているかが必ず読める。
   if (out.length >= 2) return out;
+
+  // 年の目盛りが 2 本立たない範囲では、暦の月の始めを年と同じ刻み幅の規則で並べる。
+  // 月番号は負の年にも連続する値へ移し、月の位置は日数を正規化して求める（毎月同じ日数とは限らない）。
   const minPoint = denormalize(view.min, calendar);
   const maxPoint = denormalize(view.max, calendar);
+  const months = monthsPerYear(calendar);
+  const minMonth = minPoint.year * months + minPoint.month - 1 + (minPoint.day === 1 ? 0 : 1);
+  const maxMonth = maxPoint.year * months + maxPoint.month - 1;
+  const monthInterval = chooseYearTickInterval(Math.max(1, maxMonth - minMonth), targetTicks);
+  const monthTicks: RailTick[] = [];
+  for (let m = Math.ceil(minMonth / monthInterval) * monthInterval; m <= maxMonth; m += monthInterval) {
+    const year = Math.floor(m / months);
+    const point = timePointYearMonth(year, m - year * months + 1);
+    const px = dayToPixel(normalize(point, calendar) as number, view);
+    monthTicks.push({ year, px, label: formatTimePoint(point), unit: 'month', key: `m${String(m)}` });
+  }
+  if (monthTicks.length >= 2) return monthTicks;
+
+  // **最低 2 本は残す**：月の目盛りも足りなければ両端に日付を立てる（B913）。
   return [
     { year: minPoint.year, px: 0, label: formatCompleteTimePoint(minPoint), unit: 'day', key: 'edge-min' },
     {
