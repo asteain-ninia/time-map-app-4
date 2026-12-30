@@ -8,6 +8,7 @@ import type { Calendar } from '../domain/time/calendar';
 import type { DomainProject } from '../domain/persistence/index';
 import {
   featureByIdAt,
+  existingFeaturesAt,
   featuresAt,
   recordedFeaturesAt,
   verticesAt,
@@ -617,7 +618,8 @@ export function createMergeBootstrap(
   // capture (教訓 5.6). They share the SAME live-lookup rule (live-lookup.ts) the knife
   // bootstrap and the consistency binding use, so merge target selection / precondition
   // 検証 and U13 spatial detection can never disagree (二重真実源を作らない, 教訓 5.29).
-  const resolveFeatures: ResolveFeatures = () => featuresAt(getRoot(), getTime());
+  // 直轄領だけになった国も、記録どおり集約地物と直轄領として渡す。
+  const resolveFeatures: ResolveFeatures = () => existingFeaturesAt(getRoot(), getTime());
   // 記録の断面。上の断面に出ない「記録はあるが下位領域が居なくて、その年に存在しない集約地物」を、置き場の候補に出す
   // のに使う（問 2）。
   const resolveRecordedFeatures: ResolveRecordedFeatures = () => recordedFeaturesAt(getRoot(), getTime());
@@ -698,7 +700,8 @@ export function createReparentBootstrap(
   // bootstraps and the consistency binding use, so reparent target / parent selection
   // and U28 legality 検証 can never disagree with what is drawn (二重真実源を作らない,
   // 教訓 5.29). 所属変更そのものは頂点を作らない。採番は、重なりの解決で削った形の頂点とリングにだけ使う。
-  const resolveFeatures: ResolveFeatures = () => featuresAt(getRoot(), getTime());
+  // 直轄領だけになった国も、記録どおり集約地物と直轄領として渡す。
+  const resolveFeatures: ResolveFeatures = () => existingFeaturesAt(getRoot(), getTime());
   // 記録の断面。上の断面に出ない「記録はあるが下位領域が居なくて、その年に存在しない集約地物」を、行き先の候補に出す
   // のに使う（問 2）。
   const resolveRecordedFeatures: ResolveRecordedFeatures = () => recordedFeaturesAt(getRoot(), getTime());

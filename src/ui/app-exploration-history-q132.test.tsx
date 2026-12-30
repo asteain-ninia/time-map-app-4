@@ -8,7 +8,7 @@ import { checkConsistency, serialize, type DomainProject } from '../domain/persi
 import { getCalendar } from '../domain/time/calendar';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import { featuresAt, featureByIdAt } from './live-lookup';
+import { featuresAt, recordedFeaturesAt, featureByIdAt } from './live-lookup';
 import { EDIT_MODE } from './state/session';
 import type { SessionStore } from './state/store';
 import { STATUS_STRINGS } from './shell/strings';
@@ -204,6 +204,18 @@ async function chooseReparent(app:AppBench,child:readonly [number,number],parent
   await clickEnabled(app,'reparent-confirm');
   await waitFor(()=>expect(app.has('reparent-options-dialog')).toBe(true));
 }
+function checkSource(app:AppBench,p:string,records:number){
+  const time=app.store.getState().currentTime;
+  const all=recordedFeaturesAt(root(app),time);
+  expect(all).toHaveLength(records);
+  const children=all.filter(f=>f.parentId===fid(p));
+  expect(children).toHaveLength(1);
+  const d=children[0]!;
+  expect(d.directDomain).toBe(true);
+  if(d.kind!=='leaf') throw Error('direct domain');
+  expect(featureByIdAt(root(app),time,fid(p))).toMatchObject({kind:'leaf',shape:d.shape});
+  expect(count(app)).toBe(records-1);
+}
 it('reparent a child between independent subtrees: actual parent change, direct-domain fate and history',async()=>{
   const app=await open();
   const p=await add(app,'P',-60,0,30);
@@ -216,7 +228,7 @@ it('reparent a child between independent subtrees: actual parent change, direct-
   await app.click('reparent-options-confirm');
   await waitFor(()=>expect(app.has('reparent-options-dialog')).toBe(false));
   expect(app.has('conflict-modal-root')).toBe(false);
-  expect(count(app)).toBe(n+1);
+  checkSource(app,p,n+1);
   expect(features(app).filter(f=>String(f.parentId)===q&&f.directDomain)).toHaveLength(1);
   expect(featureByIdAt(root(app),app.store.getState().currentTime,fid(c))?.parentId).toBe(fid(q));
   await roundtrip(app,before,COMMAND_LABEL_TEXT.affiliation,true);
@@ -292,7 +304,7 @@ it('first outside child after split makes one additional direct domain, further 
   expect(features(app).filter(f=>String(f.parentId)===base&&f.directDomain)).toHaveLength(1);
   await roundtrip(app,nextBefore,COMMAND_LABEL_TEXT.add);
 });
-it('reparent to an already aggregate receiver preserves count if source direct domain remains',async()=>{
+it('reparent to an already aggregate receiver preserves records and displays the source as one area',async()=>{
   const app=await open();
   const p=await add(app,'P',-60,0,30);
   const q=await add(app,'Q',60,0,30);
@@ -308,7 +320,7 @@ it('reparent to an already aggregate receiver preserves count if source direct d
   await clickEnabled(app,'reparent-options-confirm');
   await waitFor(()=>expect(app.has('reparent-options-dialog')).toBe(false));
   expect(app.has('conflict-modal-root')).toBe(false);
-  expect(count(app)).toBe(n);
+  checkSource(app,p,n);
   expect(featureByIdAt(root(app),app.store.getState().currentTime,fid(c))?.parentId).toBe(fid(q));
   await roundtrip(app,before,COMMAND_LABEL_TEXT.affiliation);
 });

@@ -21,7 +21,7 @@ import { combineWorldAreas } from '../domain/world-ring/world-area-ops';
 import type { WorldArea } from '../domain/world-ring/world-ring';
 
 import { changedFeatureIdsAt } from './consistency-overlap-detector';
-import { featuresAt, verticesAt } from './live-lookup';
+import { existingFeaturesAt, verticesAt } from './live-lookup';
 import { gateViolation, RING_BREAK, type RingBreak, type RingHierarchyGateViolation } from './ring-hierarchy-gate';
 
 const circles = (feature: Feature | undefined): feature is LeafFeature =>
@@ -49,7 +49,7 @@ interface YearState {
 }
 
 function yearStateOf(root: DomainProject, time: TimePoint): YearState {
-  const features = featuresAt(root, time);
+  const features = existingFeaturesAt(root, time);
   const byId = new Map(features.map((f) => [f.id, f]));
   const childrenOf = new Map<FeatureId, Feature[]>();
   for (const f of features) {

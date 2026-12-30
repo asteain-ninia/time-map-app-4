@@ -61,7 +61,7 @@ import { editFeatureInterval } from '../domain/affiliation/interval-edit';
 import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
-import { featuresAt, verticesAt } from './live-lookup';
+import { featuresAt, recordedFeaturesAt, verticesAt } from './live-lookup';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
@@ -180,7 +180,7 @@ function kindAt(root: DomainRoot, id: FeatureId, year: number): string | undefin
 }
 /** その年の上位領域 P の下に居る地物の名前（並びは問わない）。 */
 function childrenOfAt(root: DomainRoot, parent: FeatureId, year: number): readonly string[] {
-  return at(root, year)
+  return recordedFeaturesAt(root, Y(year))
     .filter((f) => f.parentId === parent)
     .map((f) => f.attributes.name)
     .sort();
@@ -505,7 +505,7 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     const one = add(root0, face('C2', box(110, 120, 10, 20), 1600, P), 1600).state;
     // D の記録は触られない（直す前は 1600 年から P の直轄領として上書きされ、Q の下の 1600〜2000 年の記録が消えた）。
     expect(one.histories.find((h) => h.featureId === D)).toBe(dBefore);
-    expect(at(one, 1700).find((f) => f.id === D)?.parentId).toBe(Q);
+    expect(recordedFeaturesAt(one, Y(1700)).find((f) => f.id === D)?.parentId).toBe(Q);
     expect(childrenOfAt(one, Q, 1700)).toEqual(['P 直轄領']);
     // P は 1600 年から別の id の直轄領を持つ。
     expect(kindAt(one, P, 1600)).toBe(FEATURE_KIND.Aggregate);

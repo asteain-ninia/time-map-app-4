@@ -82,13 +82,17 @@ async function snap(app: AppBench): Promise<void> {
   expect(root(app).snapMarks ?? []).not.toHaveLength(0);
 }
 /** D を経度 51 で分割し、東の側を新しい地物「片」にする。 */
-async function cut(app: AppBench, year: number): Promise<void> {
+async function splitOnMap(app: AppBench, year: number): Promise<void> {
   await open(app, year, 'tool-edit.knife');
   for (const [lon, lat] of [[45, 15], [51, 45], [51, -10]] as const) await app.tap('knife-input-layer', lon, lat);
   await app.click('knife-confirm-cut');
   await waitFor(() => { expect(app.has('knife-confirm-inheritor')).toBe(true); });
   await app.click('knife-confirm-inheritor');
   await saveAs(app, '片');
+}
+
+async function cut(app: AppBench, year: number): Promise<void> {
+  await splitOnMap(app, year);
   // 1800 年からの D の記録は分割する前の形なので、片との重なりを確認する（ふつうの面でも同じ）。片を
   // 残す。
   expect(app.has('conflict-dialog')).toBe(true);
@@ -120,6 +124,33 @@ function corners(r: DomainProject, year: number): string[] {
     }).sort().join(' ')).join(' | ')}`,
   ])).sort();
 }
+
+it('最後の州が終了したら地図で国の頂点を動かし、国を分割できる（B252・B259）', async () => {
+  const base = world(true);
+  const h = leafTile('H', 0, 0, 30, 30, 'P');
+  const before = {
+    ...base,
+    histories: [
+      history('P', [{ year: 1000, features: [named(aggregate('P'), 'P')], vertices: [] }]),
+      history('H', [{ year: 1000, end: 1300, features: [named(h.feature, 'H')], vertices: h.vertices }]),
+      ...base.histories.slice(2),
+    ],
+  };
+  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, before);
+  await app.click('mode-view');
+  await open(app, 1400, 'tool-edit.vertex');
+  const country = featuresAt(root(app), Y(1400)).find(f => f.attributes.name === 'P')!;
+  act(() => { app.store.getState().setActiveFeature(country.id); });
+  await app.flush();
+  await app.drag([60, 30], [56, 20]);
+  expect(corners(root(app), 1400).find(x => x.startsWith('P '))).toContain('(56,20)');
+  expect(corners(root(app), 1200)).toEqual(corners(before, 1200));
+  await splitOnMap(app, 1500);
+  expect(corners(root(app), 1500).filter(x => /^(P|片) /.test(x))).toHaveLength(2);
+  // 同じ辺の上に切り口が加わる（FR-95）。古い年の四隅は動かない。
+  expect(corners(root(app), 1200).find(x => x.startsWith('D '))).toBe('D (30,0) (30,30) (51,0) (60,0) (60,30)');
+  expect(checkConsistency(root(app), getCalendar('gregorian')).inconsistencies).toEqual([]);
+});
 
 it.each([1750, 1200])('1800 年に吸着した後、%i 年に分割し、角を共有する面を後から描いても、描いた面との重なりを聞かれない', async (year) => {
   const seen: string[][][] = [];

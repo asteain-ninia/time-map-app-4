@@ -6,10 +6,10 @@ import { FEATURE_KIND, isDirectDomainLeaf, type LeafFeature } from '../../domain
 import { LONGITUDE_PERIOD, wholeTurnsOver } from '../../domain/geo/seam';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { buildForest } from '../../domain/hierarchy/forest';
+import { laterShapesOf } from '../../domain/hierarchy/sole-direct-domain';
 import type { FeatureId } from '../../domain/ids';
 import { createShape, createTerritoryRing, isWholeWorldOutline, RING_KIND, type Ring } from '../../domain/ring';
 import { multiPolygonBBox } from '../../domain/spatial/bbox';
-import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
 import { oppositeSide } from '../../domain/world-ring/circling-draft';
@@ -20,7 +20,7 @@ import { combineWorldAreas } from '../../domain/world-ring/world-area-ops';
 import { subtractWorldLand, worldAreaOfPlanar, worldOverlap } from '../../domain/world-ring/world-land';
 import { oneTurnRings, worldAreaDeg2, type WorldArea } from '../../domain/world-ring/world-ring';
 import { calendar, type DomainRoot } from '../consistency-context';
-import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
+import { existingFeaturesAt, featureByIdAt, verticesAt } from '../live-lookup';
 import { ANCHOR_EDIT_STRINGS } from '../property/anchor-edit-strings';
 import { comparableCycle } from '../same-records';
 import { APP_STRINGS } from '../shell/strings';
@@ -92,7 +92,7 @@ function landRemains(root: DomainRoot, ring: Ring, sea: boolean, at: { readonly 
     if (common === undefined) return true;
     if (common.length === 0) return false;
     if (nation === undefined) {
-      const forest = buildForest(featuresAt(root, year));
+      const forest = buildForest(existingFeaturesAt(root, year));
       nation = leafWorldAreas(forest, vertices, [effectiveParentId(leaf, forest.byId) ?? leaf.id]) ?? [];
     }
     // 世界を一周する海は、平面の多角形に展開すると極の側が判別できなくなるため、輪のまま重ね
@@ -129,14 +129,9 @@ export function ringEditNotInNewerText(before: DomainRoot, after: DomainRoot, fe
   const added = now.shape.rings.filter((ring) => sameRingIn(was, ring) === undefined && !isWholeWorldOutline(ring));
   const filled = landGrew(was, now, verticesAt(before, at), verticesAt(after, at));
   const removed = was.shape.rings.filter((ring) => sameRingIn(now, ring) === undefined && (!filled || bordersSea(ring)));
-  const entries = after.histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
-  const without = entries.filter((entry) => {
-    if (compare(entry.start, at, calendar) <= 0) return false;
-    const leaf = entry.anchor.snapshot.features.find((f) => f.id === featureId);
-    return leaf?.kind === FEATURE_KIND.Leaf &&
-      (added.some((ring) => sameRingIn(leaf, ring) === undefined) || removed.some((ring) =>
-        remains(after, ring, filled || ring.kind === RING_KIND.Hole, { before, time: at }, was, leaf, entry.start)));
-  });
+  const without = laterShapesOf(after.histories, featureId, at, calendar).filter(({ leaf, start }) =>
+    added.some((ring) => sameRingIn(leaf, ring) === undefined) || removed.some((ring) =>
+      remains(after, ring, filled || ring.kind === RING_KIND.Hole, { before, time: at }, was, leaf, start)));
   const first = without[0];
   return first === undefined
     ? ''
