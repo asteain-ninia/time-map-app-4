@@ -112,8 +112,8 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
     expect(screen.getByTestId('sidebar-tab-properties')).toBeInTheDocument();
   });
 
-  // 増分 5 の手直し D1（設計書 §C.1 の 4）。**鍵はアプリバーの右端の 96px 枠**にある。レールに
-  // 置いていたときは、鍵のぶんの高さで道具の領域が削られ、レールが縦にあふれていた。
+  // 編集ロックのボタンはアプリバーの右端の枠に置く（設計書 §C.1 の 4）。レールに置くと、その高さのぶんツールの
+  // 領域が削られ、レールが縦にあふれる。
   it('鍵はアプリバーの中にあり、左のレールには居ない（設計書 §C.1 の 4）', () => {
     render(<AppShell store={makeStore()} />);
     const lock = screen.getByTestId('mode-view');
@@ -180,8 +180,7 @@ describe('道具から mode を導出する（FR-75 の排他は導出で保つ 
   it('道具は 1 段で、追加の道具と編集の道具が同時に並ぶ（入れ替わらない）', () => {
     const store = makeStore(EDIT_MODE.Edit);
     render(<AppShell store={store} />);
-    // 旧版は「追加モードでは編集の道具が消える」ことを固定していた。1 段になった今は **どちらも常に
-    // 並ぶ**。これが「モードに入ってから道具を選ぶ」2 手を 1 手にした要点である。
+    // 追加の状態でも編集のツールは消えず、いつも全部並ぶ。
     for (const tool of ALL_TOOLS) {
       expect(screen.getByTestId(`tool-${tool}`)).toBeInTheDocument();
     }

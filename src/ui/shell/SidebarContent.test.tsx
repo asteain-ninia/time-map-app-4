@@ -716,9 +716,7 @@ describe('SidebarContent — A1 一覧フィルタ (検索)', () => {
     expect(screen.getByTestId('unified-list-count').textContent).toBe('1 / 2件');
   });
 
-  // **増分 4 で挙動を変えた（意図的）。** 旧版はモードを切り替えると絞り込みが消えた
-  // （モードごとに別の React state を持ち、key で作り直していた）。増分 4 は
-  // 「地物を検索」を絞り込み欄へ統合した（E-6）ので、**絞り込みは 1 本**になり、
+  // 「地物を検索」は絞り込み欄にまとめてあるので、**絞り込みは 1 本**で、
   // セッションの状態（`store.ledger.query`）が持つ。母集団を切り替えても打った語は
   // 残る ―― 同じ語で「いまの年」と「通史」を見比べるのが自然な使い方だからである。
   it('母集団を切り替えても絞り込みの語は残る（絞り込みは 1 本＝E-6）', () => {
@@ -943,12 +941,6 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
   });
 });
 
-// FR-20 perf (bughunt #6): the area resolver must not run its O(histories × anchors)
-// `featuresAt` scan TWICE per resolve, and re-renders that leave the area inputs
-// (domain / currentTime / geoParams) UNCHANGED must reuse the panel's memoized area
-// rather than re-deriving it every frame during a time scrub / playback. The fix
-// (a) computes the effective feature set ONCE inside the resolver and (b) memoizes the
-// resolver so its reference — the panel's area-memo key — is stable when its inputs are.
 describe('SidebarContent — 線情報の長さ（FR-19）', () => {
   it('選んだ線情報の長さを出し、赤道の長さ・扁平率・頂点の移動ですぐに変わる', () => {
     const ends = (lat: number) => [[0, 0], [0, lat]].map(([lon, at], i) =>
@@ -983,6 +975,8 @@ describe('SidebarContent — 線情報の長さ（FR-19）', () => {
   });
 });
 
+// FR-20: 面積の計算は、入力（domain・currentTime・geoParams）が変わらない再描画では使い回し、時間の移動や再生の
+// フレームごとにやり直さない。1 回の計算の中でも、全部の記録を調べる `featuresAt` は 1 度しか呼ばない。
 describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 perf, bughunt #6)', () => {
   it('runs featuresAt ONCE per area resolve (no double scan) on a same-interval scrub', () => {
     const a = squareLeaf('f-a', '尾張国', 0, 0, 2);

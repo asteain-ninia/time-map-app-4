@@ -136,8 +136,7 @@ describe('ToolOptionBar — 道具名（112px）', () => {
   });
 
   it('道具を持ち替えると前の道具の中身は持ち越されない（claim が空へ戻す）', () => {
-    // **増分 5 の手直し C2 でナイフは「自前の対象を持つ道具」になった**ので、
-    // ここは押し込む側の道具（頂点）で組み直す。
+    // ナイフは自前の対象を持つツールなので、押し込む側のツール（頂点）で確かめる。
     const store = makeStore({
       mode: EDIT_MODE.Edit,
       activeTool: TOOL_ID.EditVertex,
@@ -496,7 +495,7 @@ describe('ToolOptionBar — 降りたら空へ戻る（教訓 5.2）', () => {
     expect(optionBar.get().toolName).toBeNull();
     // **対象は残る**（増分 5c で `setActiveTool` の既定が反転した＝`docs/現状.md` B28）。
     // 道具を外しても「いま選んでいる地物」は変わらないので、対象欄も変わらないのが
-    // 画面と状態の一致である。旧版はここで選択ごと消えていた。
+    // 画面と状態の一致である。
     expect(optionBar.get().target).toEqual({
       stage: null,
       name: describeOptionBarTarget(AAWEN),
