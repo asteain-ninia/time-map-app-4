@@ -24,6 +24,7 @@
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, normalizeSeries, type AnchorEntry } from '../anchor-series';
+import { applyAutoColors } from '../coloring/style-permission';
 import type { WorldCoordinate } from '../coordinate';
 import {
   FEATURE_KIND,
@@ -32,7 +33,7 @@ import {
   type Feature,
 } from '../feature';
 import { alignMultiPolygon } from '../geo/index';
-import { samePointKey } from '../geo/seam';
+import { samePointAcrossSeam, samePointKey } from '../geo/seam';
 import { countLongEdgesInMultiPolygon, restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
 import { isMultiPolygonEmpty } from '../geometry/index';
 import {
@@ -44,7 +45,7 @@ import {
 } from '../hierarchy/existence';
 import { buildForest, descendantIds, type Forest } from '../hierarchy/forest';
 import { resolveFeatureArea, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
-import { asRingId, asVertexId, type FeatureId } from '../ids';
+import { asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
 import { collectLeafShapeVertices } from '../promotion/direct-domain';
@@ -60,7 +61,8 @@ import { createVertexStore, type VertexStore } from '../vertex';
 import { resolveFeatureWorldArea } from '../world-ring/feature-world-area';
 import { isCalculable } from '../world-ring/world-land';
 
-import { insideAny, intersectIntervals, splitSeriesAt, type TimeInterval } from './series-intervals';
+import { canonicalFeature } from './absorb-repeated-anchors';
+import { endsBefore, insideAny, intersectIntervals, splitSeriesAt, type TimeInterval } from './series-intervals';
 
 /** 末端地物にする区間の形を、どちら側の年から写すか。 */
 export const LEAF_PERIOD_SOURCE = {
@@ -330,4 +332,125 @@ export function makeAggregateLeafPeriod(
     histories: histories.map((h, i) => (i === index ? updated : h)),
     leafPeriod: { featureId: aggId, interval, source, shapeAt },
   };
+}
+
+/**
+ * 採番だけを除いて写した形の記録を比べる。輪の並び・親の輪・極の側・角の並び・頂点の共有・座標が全部同じでなければ、
+ * 写したままとは断定しない（経度 ±180 度の表記差は同じ点）。錨の削除の判定（`copiesFormerChildren`）とは違い、辺の途中の角を省く比較もしない。
+ */
+function exactCopiedShape(shape: Shape, store: VertexStore, built: BuiltDirectDomainShape): boolean {
+  const rings = shape.rings;
+  const expected = built.shape.rings;
+  if (rings.length !== expected.length || store.byId.size !== built.vertices.length) return false;
+  const expectedStore = createVertexStore(built.vertices);
+  const ringOrder = new Map(rings.map((r, i) => [r.id, i]));
+  const expectedOrder = new Map(expected.map((r, i) => [r.id, i]));
+  const ids = new Map<VertexId, VertexId>();
+  const used = new Set<VertexId>();
+  return rings.every((r, i) => {
+    const b = expected[i]!;
+    return r.kind === b.kind && r.circlingSide === b.circlingSide &&
+      (r.parentRingId === undefined || ringOrder.has(r.parentRingId)) &&
+      (r.parentRingId === undefined ? undefined : ringOrder.get(r.parentRingId)) ===
+      (b.parentRingId === undefined ? undefined : expectedOrder.get(b.parentRingId)) &&
+      r.vertexIds.length === b.vertexIds.length && r.vertexIds.every((id, j) => {
+        const other = b.vertexIds[j]!;
+        const known = ids.get(id);
+        if (known !== undefined) return known === other;
+        if (used.has(other)) return false;
+        const a = store.byId.get(id)?.coordinate;
+        const p = expectedStore.byId.get(other)?.coordinate;
+        if (a === undefined || p === undefined || !samePointAcrossSeam(a, p)) return false;
+        ids.set(id, other);
+        used.add(other);
+        return true;
+      });
+  }) && ids.size === store.byId.size;
+}
+
+/**
+ * B994（所有者 2026-12-30）: 終了年を消した末端地物が、国の終わりを延ばしたときの写しのままなら、下位領域を
+ * 失った集約地物の記録に戻す。印は保存しない。直前の集約地物からの切れ目のない続きと、現在の下位領域から
+ * 作り直した写しを照合する。自動配色の塗り色・選択色以外に違いがある、又は証拠がそろわないなら、解除された末端地物の記録を残す。
+ * 開始側の延長・錨の削除・通常の面の終了年の解除は扱わない。より新しい別の記録も動かさない。
+ */
+export function restoreUnchangedLeafExtension(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  featureId: FeatureId,
+  clearedAt: TimePoint,
+  calendar: Calendar,
+  pendingAttributeAt?: TimePoint,
+): readonly FeatureHistory[] {
+  const own = before.find((h) => h.featureId === featureId);
+  const updated = after.find((h) => h.featureId === featureId);
+  if (own === undefined || updated === undefined) return after;
+  const entries = own.series.entries;
+  const endIndex = entries.findIndex((e) => compare(e.start, clearedAt, calendar) === 0);
+  const last = entries[endIndex];
+  if (last === undefined || last.end === null) return after;
+  const now = updated.series.entries;
+  const cleared = now[endIndex];
+  if (cleared === undefined || cleared.anchor !== last.anchor || cleared.end !== null ||
+    now.length !== entries.length || !endsBefore(effectiveEnd(entries, endIndex, calendar), effectiveEnd(now, endIndex, calendar), calendar)) return after;
+
+  // 直前の集約地物まで、途切れずに続く末端地物をひと続きとして読む。途中に別の内容があれば一部だけ戻さない。
+  let startIndex = endIndex;
+  const selfOf = (entry: AnchorEntry): Feature | undefined => {
+    const fs = entry.anchor.snapshot.features;
+    return fs.length === 1 && fs[0]?.id === featureId ? fs[0] : undefined;
+  };
+  if (selfOf(last)?.kind !== FEATURE_KIND.Leaf) return after;
+  while (startIndex > 0) {
+    const prev = entries[startIndex - 1]!;
+    const end = effectiveEnd(entries, startIndex - 1, calendar);
+    if (end === null || compare(end, entries[startIndex]!.start, calendar) !== 0) return after;
+    if (selfOf(prev)?.kind !== FEATURE_KIND.Leaf) break;
+    startIndex -= 1;
+  }
+  const prior = entries[startIndex - 1];
+  const aggregate = prior === undefined ? undefined : selfOf(prior);
+  if (prior === undefined || aggregate?.kind !== FEATURE_KIND.Aggregate || prior.anchor.snapshot.vertices.byId.size !== 0 ||
+    now[startIndex - 1]?.anchor !== prior.anchor) return after;
+  const start = entries[startIndex]!.start;
+  // 同じ［保存］の次の操作で欄を直す年も、すでに直した写しと同じく残す（開始をずらした別の操作には及ばない）。
+  if (pendingAttributeAt !== undefined &&
+    insideAny(pendingAttributeAt, [{ start, end: effectiveEnd(now, endIndex, calendar) }], calendar)) return after;
+  const interval = { start, end: last.end };
+  const existence = existenceIndexOf(before, calendar);
+  const children = existingChildIntervals(existence, featureId);
+  if (!children.some(({ interval: child }) => child.end !== null && compare(child.end, start, calendar) === 0) ||
+    children.some(({ interval: child }) => intersectIntervals([child], [interval], calendar).length > 0)) return after;
+  const shapeAt = latestBoundaryBefore(before, start, calendar);
+  if (shapeAt === null) return after;
+  const slice = existingSliceAt(before, shapeAt, calendar);
+  const forest = buildForest(slice.features);
+  if (forest.byId.get(featureId)?.kind !== FEATURE_KIND.Aggregate) return after;
+  // そもそも延長の写しを作る条件（元の下位領域も期間内に居ない）が満たされなければ、通常の末端地物として残す。
+  if (descendantIds(forest, featureId).some((id) =>
+    intersectIntervals(existenceIntervals(existence, id), [interval], calendar).length > 0)) return after;
+  const built = childrenOutlineShape(forest, sliceVertexStore(slice), featureId, leafPeriodMint(before));
+  if (built === undefined) return after;
+
+  for (let i = startIndex; i <= endIndex; i += 1) {
+    const entry = entries[i]!;
+    const self = selfOf(entry);
+    if (self?.kind !== FEATURE_KIND.Leaf || now[i]?.anchor !== entry.anchor) return after;
+    const noShape: Shape = { rings: [] };
+    const expected = createLeafFeature(featureId, aggregate.attributes, aggregate.color, noShape, commonOptionalOf(aggregate));
+    // B994: 自動配色による塗り色・選択色の差だけは、利用者が写しを直した証拠にならない。自動配色の許可、
+    // パレット・透明度・境界色と手動で選んだ色は引き続き厳密に見る。直轄領の色の印がある記録も含めて守る。
+    const color = aggregate.color.autoColorEnabled && self.color.autoColorEnabled && self.directDomainColorByUser !== true
+      ? applyAutoColors(self.color, aggregate.color.fillColor, aggregate.color.selectedColor)
+      : self.color;
+    if (JSON.stringify(canonicalFeature({ ...self, color, shape: noShape })) !== JSON.stringify(canonicalFeature(expected)) ||
+      !exactCopiedShape(self.shape, entry.anchor.snapshot.vertices, built)) return after;
+  }
+  // 形が一致したすべての錨を、同じ欄を持つ集約地物の写しに戻す。後段の同じ中身の錨を吸収する処理に任せる。
+  const snapshot = prior.anchor.snapshot;
+  const series = normalizeSeries(now.map((entry, i) => i < startIndex || i > endIndex ? entry : {
+    ...entry,
+    anchor: createAnchor(entry.anchor.id, snapshot),
+  }), calendar);
+  return after.map((h) => h === updated ? { featureId, series } : h);
 }

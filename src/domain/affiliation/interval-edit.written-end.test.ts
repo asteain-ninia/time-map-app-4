@@ -185,12 +185,11 @@ describe('B259: 国の終了年を消しても、下位領域の居ない年を 
     expect(writeEnd(writeEnd(start, 'P', 1000, 1500), 'P', 1000, null)).toEqual(start);
   });
 
-  // 現在の挙動を固定する。原則 6 と、延ばした期間を通常の末端地物とする裁定のどちらを優先するかは、決まっていない
-  // （B994）。
-  it('年を書いて延ばした期間の終了年を消すと、末端地物が終了年なしで続く', () => {
+  // B994（所有者 2026-12-30）: 写しただけと確認できれば、終了年の解除で元の不在に戻す。
+  it('年を書いて延ばした期間に修正が無ければ、終了年を消すと国は元の不在に戻る', () => {
     const extended = writeEnd(country(undefined, [['c', 1000, 1500]]), 'P', 1000, 1800);
     expect(recordsOf(extended, 'P').at(-1)).toBe('1500→1800 leaf');
-    expect(recordsOf(writeEnd(extended, 'P', 1500, null), 'P').at(-1)).toBe('1500→ leaf');
+    expect(writeEnd(extended, 'P', 1500, null)).toEqual(country(undefined, [['c', 1000, 1500]]));
   });
 
   describe('延ばした期間の歴史の錨を削除する', () => {
@@ -226,8 +225,12 @@ describe('B259: 国の終了年を消しても、下位領域の居ない年を 
       expect(existsIn(back, 'P')).toEqual(['1000-1500']);
     });
 
-    it('延ばした期間の終了年を消して続けた形でも同じ', () => {
-      const endless = writeEnd(writeEnd(country(undefined, two), 'P', 1000, 1800), 'P', 1500, null);
+    it('以前の版で延ばした期間の終了年を消して続けた保存記録でも、錨の削除は同じ', () => {
+      const bounded = writeEnd(country(undefined, two), 'P', 1000, 1800);
+      // 旧版（B994）で作られた記録を再現する。今の終了年解除の判定を迂回するのはこの材料だけ。
+      const endless = bounded.map((h) => h.featureId !== fid('P') ? h : {
+        ...h, series: { entries: h.series.entries.map((e) => e.start.year === 1500 ? { ...e, end: null } : e) },
+      });
       expect(removed(endless, 1500)).toEqual(country(undefined, two));
     });
 

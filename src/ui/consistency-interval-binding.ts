@@ -42,6 +42,7 @@ import type {
 import {
   ANCHOR_INTERVAL_OP,
   featureWithEditValues,
+  propertyValuesEqual,
   rebasePropertyValues,
   refusesSavingTogether,
   RESTORE_PARENT_CHOICE,
@@ -240,6 +241,7 @@ export function previewAnchorIntervalForRoot(
 function editIntervalState(
   root: DomainRoot,
   intent: AnchorIntervalEditIntent,
+  pendingAttributeAt?: TimePoint,
 ):
   | {
       readonly ok: true;
@@ -284,7 +286,7 @@ function editIntervalState(
     calendar,
     // 延ばした期間を末端地物にするときの頂点・輪の採番では、吸着の書き置きが参照する頂点 id も避ける（記録には
     // 無い id のため、同じ id を別の頂点に割り振ると、書き置きがその頂点を指してしまう。B213。B74 の審査）。
-    { avoidIds: collectRawIds(root) },
+    { avoidIds: collectRawIds(root), ...(pendingAttributeAt === undefined ? {} : { pendingAttributeAt }) },
   );
   if (!edited.ok) {
     return { ok: false, reason: edited.reason ?? { code: 'anchorNotFound', id: intent.anchorId } };
@@ -642,7 +644,16 @@ export function editRecordSteps(
     let changed: readonly FeatureId[] = [step.featureId];
     let extended = false;
     if ('op' in step) {
-      const edited = editIntervalState(before, step);
+      // B994: 新しく錨を作る属性保存は終了年の解除より後になる。確定済みの欄と違う入力があれば、
+      // その年の写しは先に消さない。ほかの操作・同じ値を書き直すだけの入力には影響させない。
+      const pending = step.op === ANCHOR_INTERVAL_OP.SetEnd && step.newEnd === null
+        ? steps.slice(i + 1).find((later) => {
+          if ('op' in later || later.featureId !== step.featureId) return false;
+          const shown = featureByIdAt(root, later.editTime, later.featureId);
+          return shown !== undefined && !propertyValuesEqual(later.attributes, valuesFromFeature(shown));
+        })
+        : undefined;
+      const edited = editIntervalState(before, step, pending !== undefined && !('op' in pending) ? pending.editTime : undefined);
       if (!edited.ok) return edited;
       state = edited.finalState;
       moved.push({ before, after: edited.movedState });
