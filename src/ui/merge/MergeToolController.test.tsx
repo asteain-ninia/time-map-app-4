@@ -1,20 +1,13 @@
 // U30 — CROSS-LAYER INTEGRATION test (bughunt3: merge-no-reduction 回帰防止).
 //
-// REGRESSION CONTEXT (bughunt3): the 結合 (merge, edit.merge) toolbar tool was a DEAD
-// button — it armed (aria-pressed toggled) but performed NO action. The whole
-// src/domain/merge core (buildMergeProposal / MergeProposal / precondition / decision /
-// command) was unit-tested but UNREACHABLE: NO UI consumed it (教訓 5.7「ロジックがあっても
-// UI から呼ばれず機能しない」). Clicking two adjacent split-sibling faces left the feature
-// count unchanged (9→9). The fix wired the missing消費する ui コンシューマ —
-// {@link MergeToolController} + {@link useMergeTool} + the LIVE U13 merge binding
-// (createLiveMergeBinding) + U44's applyMergeProposal — so 結合 actually folds the
-// selected faces into one.
+// 結合の道具・束ね・確定の結線のどれかが切れると、押しても地物の数が減らない（教訓 5.7）。
+// それを UI から最後まで通して見張る。
 //
 // THIS test mounts the REAL MergeToolController over ONE session store wired to the
 // REAL createLiveMergeBinding (the production graph, no stub U13), drives the whole
 // merge flow through the actual UI, and asserts the committed project's effective
-// feature count DROPS (the exact reduction the dead button never produced). Runs in
-// jsdom: the renderer transform + featureAtPoint are faked so the test is deterministic;
+// feature count DROPS. Runs in jsdom: the renderer transform + featureAtPoint are faked so the
+// test is deterministic;
 // the WIRING + the domain pipeline under test are production code.
 
 /// <reference types="@testing-library/jest-dom" />
@@ -296,7 +289,6 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
     expect(screen.getByTestId('merge-guide').textContent).toContain('2 つ以上');
     // Confirm is disabled with fewer than 2 targets.
     expect(screen.getByTestId('merge-confirm')).toBeDisabled();
-    h.unmount();
   });
 
   it('clicking two adjacent faces then 結合を確定 → options dialog → 結合を実行 folds them into ONE (count 2→1)', () => {
@@ -318,7 +310,6 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
     // Accept the seeded defaults (親なし + inherit-first) and run → count drops.
     fireEvent.click(screen.getByTestId('merge-options-confirm'));
     expect(effectiveCount(h.store)).toBe(1);
-    h.unmount();
   });
 
   it('clicking the same face twice toggles it OUT (no merge possible with <2)', () => {
@@ -328,7 +319,6 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
     clickInput(1, 1); // remove leaf-a
     expect(screen.getByTestId('merge-target-count').textContent).toBe('0');
     expect(screen.getByTestId('merge-confirm')).toBeDisabled();
-    h.unmount();
   });
 
   it('toggled targets render a tool-specific highlight; clearing empties it (HB3-15(c))', () => {
@@ -351,7 +341,6 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
     // Untoggling one leaf drops its highlight (single truth: highlight == selection).
     clickInput(1, 1); // remove leaf-a
     expect(h.lastHighlight().filter((p) => p.kind === 'shape')).toHaveLength(1);
-    h.unmount();
   });
 
   it('leaving the merge tool discards the transient target set (教訓 5.2 全経路で破棄)', () => {
@@ -369,7 +358,6 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
       h.store.getState().setActiveTool(TOOL_ID.EditMerge);
     });
     expect(screen.getByTestId('merge-target-count').textContent).toBe('0');
-    h.unmount();
   });
 });
 
@@ -464,7 +452,6 @@ describe('MergeToolController — 存在の正本は錨で、飾りの年では�
     fireEvent.click(screen.getByTestId('merge-confirm'));
     fireEvent.click(screen.getByTestId('merge-options-confirm'));
     expect(effectiveCount(h.store)).toBe(1);
-    h.unmount();
   });
 
   it('選んだあとで時間を動かして対象の 1 つが終わっていたら、確定が押せず、その理由が案内に出る', () => {
@@ -485,7 +472,6 @@ describe('MergeToolController — 存在の正本は錨で、飾りの年では�
     moveTimeTo(h, 1050);
     expect(screen.getByTestId('merge-confirm')).not.toBeDisabled();
     expect(screen.queryByTestId('merge-message')).not.toBeInTheDocument();
-    h.unmount();
   });
 
   it('上位と下位を一緒に選んだら、確定が押せず、その理由が案内に出る', () => {
@@ -502,21 +488,15 @@ describe('MergeToolController — 存在の正本は錨で、飾りの年では�
     clickInput(3, 1);
     expect(screen.queryByTestId('merge-message')).not.toBeInTheDocument();
     expect(nextStepText()).toBe(MERGE_STRINGS.guideSelect);
-    h.unmount();
   });
 });
 
-// --- W3-AB fix-forward: キャンセル後の再アーム (knife / drill / ring-edit と対称) --------
+// --- キャンセル後に構え直せる (knife / drill / ring-edit と対称) --------
 //
-// W3-B は knife / drill を ring-edit と同じ `setActiveTool(null)` に揃えたが merge /
-// reparent は `onCancelled` フックすら持たず、cancel が `reset(Idle)` だけだった。
-// コントローラは Idle で `return null` なので、キャンセル後は **activeTool が EditMerge の
-// まま(toolbar は aria-pressed=true)でセッションだけ消える** — 同じボタンをもう一度押すと
-// ストアの press-toggle が tool→null を走らせて「何も起きない」。knife/drill で潰したのと
-// 完全に同一の dead-button バグが 2 ツールに残っていた (規約が 5 ツール中 3 でしか成立して
-// いなかった)。
+// コントローラは Idle で何も描かない。セッションだけ畳んで activeTool を EditMerge のまま残すと、同じボタンの
+// 次の押下がストアの press-toggle で解除に使われ、何も起きない。
 describe('MergeToolController — キャンセルはツール選択も解除して再アームできる (W3-AB)', () => {
-  // **増分 5 の手直し B1: 道具を降りるのは［キャンセル］ボタンだけになった。** Escape は
+  // 道具を降りるのは［キャンセル］ボタンだけである。Escape は
   // 1 回で 1 段戻る階段で、道具を降りるのは大域の階段のいちばん下（設計書 §D.4）。
   // ここが固定したいのは「取りやめたあと同じボタンをもう一度押せば構え直せる」ことである。
   it('キャンセル（［キャンセル］）で activeTool が null になり、同じツールの再選択で復活する', () => {
@@ -536,7 +516,6 @@ describe('MergeToolController — キャンセルはツール選択も解除し�
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditMerge));
     expect(screen.getByTestId('merge-tool')).toBeInTheDocument();
     expect(screen.getByTestId('merge-target-count').textContent).toBe('0');
-    h.unmount();
   });
 
   it('キャンセルボタンも同じ経路 (単一の解除経路)', () => {
@@ -546,7 +525,6 @@ describe('MergeToolController — キャンセルはツール選択も解除し�
     fireEvent.click(screen.getByTestId('merge-cancel'));
     expect(h.store.getState().activeTool).toBeNull();
     expect(screen.queryByTestId('merge-tool')).not.toBeInTheDocument();
-    h.unmount();
   });
 
   it('FR-52 ダイアログの取消 (cancelChoose) はツールを解除しない (対象選択へ戻るだけ)', () => {
@@ -560,14 +538,11 @@ describe('MergeToolController — キャンセルはツール選択も解除し�
     fireEvent.click(screen.getByTestId('merge-options-cancel'));
     expect(h.store.getState().activeTool).toBe(TOOL_ID.EditMerge);
     expect(screen.getByTestId('merge-target-count').textContent).toBe('2');
-    h.unmount();
   });
 });
 
-// bughunt-review — the e63c8b9 global-shortcut suspension MISSED the merge flow. The
-// FR-52 MergeOptionsDialog (opened at MERGE_FLOW.Choosing) is a real keyboard-owning
-// modal that handles ONLY Esc via React onKeyDown, transparent to the global window
-// keydown listener. Without the controller reporting onDrawingChange(true), a global
+// The global-shortcut suspension must cover the merge flow. The FR-52 MergeOptionsDialog (opened at MERGE_FLOW.Choosing) is a real keyboard-owning
+// modal (`useModalKeydown`), transparent to the global window keydown listener. Without the controller reporting onDrawingChange(true), a global
 // Ctrl+Z would fire EditUndo straight THROUGH the open dialog and undo the last
 // committed domain op. This block mounts the REAL production graph (AppShell wiring
 // useShortcuts + MergeToolController) over ONE store, with the host derivation
@@ -709,7 +684,6 @@ describe('MergeToolController — バグハント第11波 (#6): focus guard on t
     expect(screen.getByTestId('merge-target-count').textContent).toBe('1');
     expect(ev.defaultPrevented).toBe(false);
     input.remove();
-    h.unmount();
   });
 
   // 増分 5 の手直し B1: Escape は道具を終了せず、**対象を全部外す** ―― 結合ツールは対象の
@@ -727,7 +701,6 @@ describe('MergeToolController — バグハント第11波 (#6): focus guard on t
     expect(screen.getByTestId('merge-target-count').textContent).toBe('0');
     expect(h.store.getState().activeTool).toBe(TOOL_ID.EditMerge);
     button.remove();
-    h.unmount();
   });
 
   // 1 段目を降りたあとの Escape は、**道具が何もせず大域の階段へ譲る**。
@@ -740,7 +713,6 @@ describe('MergeToolController — バグハント第11波 (#6): focus guard on t
     });
     expect(ev.defaultPrevented).toBe(false);
     expect(h.store.getState().activeTool).toBe(TOOL_ID.EditMerge);
-    h.unmount();
   });
 });
 
@@ -762,7 +734,6 @@ describe('MergeToolController — 和が消した頂点を挿し直し、横長�
     // 論理和は上下の辺の途中の頂点を消すが、元の頂点を挿し直すので「1 本で 340 度」の辺は残らない。
     expect(effectiveCount(h.store)).toBe(1);
     expect(screen.queryByTestId('merge-message')).not.toBeInTheDocument();
-    h.unmount();
   });
 });
 
@@ -822,7 +793,6 @@ describe('MergeToolController — オプションバーの対象欄（設計書 
       stage: MERGE_STRINGS.stage(1),
       name: 'leaf-a（末端地物）',
     });
-    h.unmount();
   });
 
   it('2 件以上選ぶと、何件選んだかが分かる文になる', () => {
@@ -839,7 +809,6 @@ describe('MergeToolController — オプションバーの対象欄（設計書 
     // 外すと件数も戻る（「ほか 0 件」にはしない）。
     clickInput(5, 1); // leaf-c を外す
     expect(h.optionBar.get().target.name).toBe('leaf-a（末端地物） ほか 1 件');
-    h.unmount();
   });
 
   it('「選択を外す」で対象欄が空へ戻る', () => {
@@ -851,7 +820,6 @@ describe('MergeToolController — オプションバーの対象欄（設計書 
 
     fireEvent.click(screen.getByTestId('merge-clear'));
     expect(h.optionBar.get().target.name).toBeNull();
-    h.unmount();
   });
 
   it('道具を降りると対象欄が空へ戻る', () => {
@@ -864,7 +832,6 @@ describe('MergeToolController — オプションバーの対象欄（設計書 
       h.store.getState().setActiveTool(null);
     });
     expect(h.optionBar.get().target.name).toBeNull();
-    h.unmount();
   });
 
   it('Escape で対象を外しても対象欄が空へ戻る（道具は持ったまま）', () => {
@@ -877,7 +844,6 @@ describe('MergeToolController — オプションバーの対象欄（設計書 
     expect(h.optionBar.get().target.name).toBeNull();
     // 帯はまだこの道具のものなので、段階表示は残る（「手順 1/2」へ戻る）。
     expect(h.optionBar.get().target.stage).toBe(MERGE_STRINGS.stage(1));
-    h.unmount();
   });
 
   it('部品ごと外れても対象欄が空へ戻る（教訓 5.2 全経路で破棄）', () => {
@@ -897,6 +863,5 @@ describe('MergeToolController — オプションバーの対象欄（設計書 
     activateMerge(h.store);
     clickInput(1, 1);
     expect(h.optionBar.hasOwner()).toBe(false);
-    h.unmount();
   });
 });

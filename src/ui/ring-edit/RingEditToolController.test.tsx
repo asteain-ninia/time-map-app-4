@@ -16,8 +16,6 @@
 // Runs in jsdom: the renderer transform + draw sink are faked; the WIRING under test is
 // the production component graph.
 
-/// <reference types="@testing-library/jest-dom" />
-
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -130,11 +128,6 @@ interface Harness {
   readonly unmount: () => void;
 }
 
-/**
- * The injected confirm process. By default it returns a Processed→Committed outcome
- * (so a confirm exercises the whole COMPLETE trigger). The snapshot the hook assembled
- * is captured on `startProcess` so a test can assert what was confirmed.
- */
 /** A committed Processed outcome carrying a well-formed (unused) proposal. */
 const committedOutcome: ReleaseOutcome<S> = {
   kind: RELEASE_OUTCOME.Processed,
@@ -142,12 +135,17 @@ const committedOutcome: ReleaseOutcome<S> = {
   proposal: createEditProposal(TARGET_ID, ANCHOR, buildSnapshot({ vertices: [] })),
 };
 
-/** 確定前の検査（U24）で断られたときの結果（増分 3 の手直し 2 回目）。 */
+/** 確定前の検査（U24）で断られたときの結果。 */
 const refusedOutcome: ReleaseOutcome<S> = {
   kind: RELEASE_OUTCOME.Refused,
   reason: EDIT_REFUSAL.LongDrag,
 };
 
+/**
+ * The injected confirm process returns `outcome` (by default a Processed→Committed one, so
+ * a confirm exercises the whole COMPLETE trigger). The snapshot the hook assembled is
+ * captured on `startProcess` so a test can assert what was confirmed.
+ */
 function mountRing(
   outcome: ReleaseOutcome<S> = committedOutcome,
   describeEmptiedAfterDelete?: (featureId: typeof TARGET_ID) => readonly string[],
@@ -481,8 +479,7 @@ describe('RingEditToolController — 地図の外と、確定前の検査によ�
   });
 
   it('確定前の検査で断られたら、下書きを黙って捨てずに理由を出す', () => {
-    // これまでは `Refused` を `discard()` に落としていたので、確定を押しても
-    // **何も起きず理由も出ない**（現状分析 C1 と同じ「無反応」）状態だった。
+    // 断りを黙って捨てると、確定を押しても何も起きず、理由も出ない。
     const h = mountRing(refusedOutcome);
     activateRing(h.store);
     selectTargetFace();
@@ -499,9 +496,7 @@ describe('RingEditToolController — 地図の外と、確定前の検査によ�
 // --- 一時状態全経路破棄 (教訓 5.2) --------------------------------------------
 
 describe('RingEditToolController — transient state discarded on every exit path', () => {
-  // **増分 5 の手直し B1 で契約が変わった**（設計書 §D.4）。旧版は「Escape 1 回で道具ごと
-  // 消える」を固定していたが、それが GPT #8 の欠陥そのものだった ―― 1 回の Escape で
-  // 「手順の対象」「元からの選択」「道具」の三段がまとめて落ちていた。いまは 1 回で 1 段。
+  // Escape は 1 回で 1 段だけ戻る（設計書 §D.4）。「手順の対象」「元からの選択」「道具」をまとめて捨てない。
   it('Escape は頂点列だけをまとめて捨て、対象の面も道具も保つ（階段 1 段目）', () => {
     const h = mountRing();
     activateRing(h.store);
@@ -713,9 +708,7 @@ describe('RingEditToolController — バグハント第11波 (#3/#6): focus guar
   });
 
   it('頂点が無いときの Ctrl+Z は掴んだ面を離して面の選び直しへ戻る（2026-11-03 の所有者の裁定）', () => {
-    // B64 の取り込み（2026-11-01）で「ツール側で処理せずグローバルな取り消しへ渡す」仕様に
-    // 変えたのを戻した。解除のしかたは Escape の 2 段目と同じ（ツールは選択したまま、ツールが
-    // 昇格させた選択だけを戻す）。
+    // 解除のしかたは Escape の 2 段目と同じ（ツールは選択したまま、ツールが昇格させた選択だけを戻す）。
     const h = mountRing();
     activateRing(h.store);
     selectTargetFace();

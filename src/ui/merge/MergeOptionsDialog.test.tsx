@@ -1,12 +1,8 @@
-// U30 — FR-52 結合オプションダイアログの結線テスト (the wiring-gap this closes).
+// U30 — FR-52 結合オプションダイアログの結線テスト.
 //
-// REGRESSION CONTEXT (FR-52 wiring-gap): the domain to choose a merge result's 上位領域
-// (parent) and プロパティ inheritance source EXISTED and was unit-tested
-// (allowedMergeParentCandidates / propertyInheritCandidates / the parentExisting /
-// parentCreate / propertyNew decision variants) but was NEVER called from the UI —
-// useMergeTool hardcoded parentNone + propertyInherit(first), so the parentCreate /
-// parentExisting / propertyNew variants were structurally UNREACHABLE. This spec mounts
-// the REAL MergeToolController, drives the merge flow to the options dialog, and asserts
+// The parent and property choices (the parentExisting / parentCreate / propertyNew decision
+// variants) must be reachable from the UI, not only from the domain's unit tests.
+// This spec mounts the REAL MergeToolController, drives the merge flow to the options dialog, and asserts
 // at the useMergeTool/MergeToolController seam that:
 //   1. the dialog lists the correct parent + property candidates (the candidate functions
 //      are really called over the live features);
@@ -116,7 +112,6 @@ interface Harness {
   readonly store: StoreApi<SessionStore<DomainRoot>>;
   /** The last EditProposal handed to startProcess (the merge proposal under test). */
   readonly lastProposal: () => EditProposal<MergeProposal> | null;
-  readonly unmount: () => void;
 }
 
 /**
@@ -162,7 +157,7 @@ function mountMerge(laterNotice?: (targetIds: readonly FeatureId[]) => MergeLate
 
   // **増分 5d: 確定の列はオプションバーの確定欄に出る**ので、帯も一緒に載せる。
   const optionBar = new OptionBarStore();
-  const utils = render(
+  render(
     <>
       <OptionBar store={optionBar} />
       <MergeToolController<DomainRoot>
@@ -183,7 +178,7 @@ function mountMerge(laterNotice?: (targetIds: readonly FeatureId[]) => MergeLate
     </>,
   );
 
-  return { store, lastProposal: () => captured, unmount: utils.unmount };
+  return { store, lastProposal: () => captured };
 }
 
 function activateMerge(store: StoreApi<SessionStore<DomainRoot>>): void {
@@ -233,7 +228,6 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
     const inheritPick = screen.getByTestId('merge-property-inherit-pick') as HTMLSelectElement;
     const inheritValues = Array.from(inheritPick.options).map((o) => o.value).sort();
     expect(inheritValues).toEqual(['leaf-a', 'leaf-b']);
-    h.unmount();
   });
 
   it('既定 (親なし + 引き継ぎ先頭) のまま 結合を実行 すると最上位・先頭プロパティで結合される', () => {
@@ -248,7 +242,6 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
     expect(result.parentId).toBeUndefined();
     // propertyInherit(first = leaf-a) ⇒ the result carries leaf-a's name.
     expect(result.attributes.name).toBe('leaf-a');
-    h.unmount();
   });
 
   it('既存上位領域を選ぶと結果地物の parentId がその候補になる (parentExisting 経路)', () => {
@@ -263,7 +256,6 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
 
     const result = resultFeature(h.lastProposal()!);
     expect(result.parentId).toBe(asFeatureId('parentTop'));
-    h.unmount();
   });
 
   it('その年に存在しない集約地物も、置き場の候補の後ろに添え書き付きで並ぶ（問 2 の段 Q2-11a）', () => {
@@ -285,7 +277,6 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
     // 既定で選ばれているのは存在する地物。存在しない集約地物を選ぶまで、予告は出ない。
     expect(parentPick.value).toBe('parentTop');
     expect(screen.queryByTestId('merge-parent-absent-notice')).not.toBeInTheDocument();
-    h.unmount();
   });
 
   it('その年に存在しない集約地物を置き場に選ぶと、予告が出て、結果地物の parentId がその集約地物になる', () => {
@@ -304,7 +295,6 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
     expect(resultFeature(proposal!).parentId).toBe(asFeatureId('parentHollow'));
     // 置き場の下位領域は、結果地物だけ。
     expect(childIdsIn(proposal!.snapshot.nextFeatures, asFeatureId('parentHollow'))).toEqual([resultFeature(proposal!).id]);
-    h.unmount();
   });
 
   it('新規上位領域を作成すると結果地物の親が新規集約になる (parentCreate 経路)', () => {
@@ -325,7 +315,6 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
     const newParent = proposal.snapshot.nextFeatures.find((f) => f.id === result.parentId);
     expect(newParent?.kind).toBe('aggregate');
     expect(newParent?.attributes.name).toBe('新しい連邦');
-    h.unmount();
   });
 
   it('引き継ぎ元に 2 番目の対象を選ぶと結果プロパティがその対象になる (propertyInherit 経路)', () => {
@@ -339,7 +328,6 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
 
     const result = resultFeature(h.lastProposal()!);
     expect(result.attributes.name).toBe('leaf-b');
-    h.unmount();
   });
 
   it('新規プロパティを入力すると結果地物がその名称になる (propertyNew 経路)', () => {
@@ -354,7 +342,6 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
 
     const result = resultFeature(h.lastProposal()!);
     expect(result.attributes.name).toBe('統合領域');
-    h.unmount();
   });
 
   it('ダイアログをキャンセルすると結合せず選択状態へ戻る (targets 保持)', () => {
@@ -367,13 +354,11 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
     expect(screen.queryByTestId('merge-options-dialog')).not.toBeInTheDocument();
     expect(h.lastProposal()).toBeNull();
     expect(screen.getByTestId('merge-target-count').textContent).toBe('2');
-    h.unmount();
   });
 });
 
-// bughunt review #1: the結合オプション dialog is a `role="dialog"` modal and the a11y
-// module documents it as a trap target, but it used to inline an Esc-only onKeyDown with
-// no Tab-wrap. It now shares `useModalKeydown` like the other 5 modals. These mount the
+// The 結合オプション dialog is a `role="dialog"` modal, so it shares `useModalKeydown`
+// (Esc + Tab cycling) and focus-on-mount with the other modals. These mount the
 // dialog directly (no controller) to verify focus-on-mount + Esc + Tab cycling.
 describe('MergeOptionsDialog — 共有モーダル a11y (useModalKeydown, review #1)', () => {
   const CANDIDATES = [
@@ -721,7 +706,7 @@ describe('MergeToolController — 結合で消える地物の後の年の錨の�
       inheritedLines: targetIds.length === 2 ? ['1600年: 結合後の地物が終了します。'] : [],
       laterAnchorLines: targetIds.length === 2 ? ['「leaf-a」には、1500年からの歴史の錨があります。'] : [],
     }));
-    const { store, unmount } = mountMerge(notice);
+    const { store } = mountMerge(notice);
     openDialog(store);
     expect(notice).toHaveBeenLastCalledWith([asFeatureId('leaf-a'), asFeatureId('leaf-b')], undefined);
     expect(screen.getAllByTestId('merge-later-anchors-line').map((p) => p.textContent)).toEqual([
@@ -730,12 +715,11 @@ describe('MergeToolController — 結合で消える地物の後の年の錨の�
     expect(screen.getAllByTestId('merge-inherited-line').map((p) => p.textContent)).toEqual(['1600年: 結合後の地物が終了します。']);
     expect(screen.queryByTestId('merge-options-refusal')).toBeNull();
     expect(screen.getByTestId('merge-options-confirm')).toBeEnabled();
-    unmount();
   });
 
   it('より新しい年の形を作れない合体は、断りを板の本文に出し、［結合を実行］を押せなくする', () => {
     const refusal = '1900年の「leaf-a」と「leaf-b」を合わせた形を作成できないため、結合できません。';
-    const { store, lastProposal, unmount } = mountMerge(() => ({ refusal, inheritedLines: [], laterAnchorLines: [] }));
+    const { store, lastProposal } = mountMerge(() => ({ refusal, inheritedLines: [], laterAnchorLines: [] }));
     openDialog(store);
     expect(screen.getByRole('alert')).toBe(screen.getByTestId('merge-options-refusal'));
     expect(screen.getByRole('alert')).toHaveTextContent(refusal);
@@ -747,6 +731,5 @@ describe('MergeToolController — 結合で消える地物の後の年の錨の�
     // 選び直すことはできる。
     fireEvent.click(screen.getByTestId('merge-options-cancel'));
     expect(screen.queryByTestId('merge-options-dialog')).toBeNull();
-    unmount();
   });
 });

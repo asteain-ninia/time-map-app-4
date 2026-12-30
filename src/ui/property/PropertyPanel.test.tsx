@@ -17,9 +17,7 @@ import {
   setEnd,
 } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
-import { createGeoParams } from '../../domain/geo/geo-params';
-import { shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
+import { createCoordinate } from '../../domain/coordinate';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -39,7 +37,6 @@ import {
   asRingId,
   asVertexId,
   type FeatureId,
-  type VertexId,
 } from '../../domain/ids';
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -116,36 +113,6 @@ function featureB(): Feature {
   return createPointFeature(fB, createBasicAttributes('武田領', 1540, 1582), color, vB1);
 }
 
-// FR-20 area fixtures: a 面 (leaf) feature `L` whose single territory ring is a
-// unit square in world coordinates (0,0)-(1,1)-(1,0)... resolved through a vertex
-// lookup.
-const fL = asFeatureId('L');
-const vL1 = asVertexId('L-v1');
-const vL2 = asVertexId('L-v2');
-const vL3 = asVertexId('L-v3');
-const vL4 = asVertexId('L-v4');
-
-const LEAF_VERTICES: ReadonlyMap<VertexId, WorldCoordinate> = new Map([
-  [vL1, createCoordinate(0, 0)],
-  [vL2, createCoordinate(1, 0)],
-  [vL3, createCoordinate(1, 1)],
-  [vL4, createCoordinate(0, 1)],
-]);
-
-function resolveLeafVertex(id: VertexId): WorldCoordinate | undefined {
-  return LEAF_VERTICES.get(id);
-}
-
-function featureL(): LeafFeature {
-  const ring = createTerritoryRing(asRingId('L-r1'), [vL1, vL2, vL3, vL4]);
-  return createLeafFeature(
-    fL,
-    createBasicAttributes('尾張国', 1560, 1582),
-    color,
-    createShape([ring]),
-  );
-}
-
 function seriesFor(): AnchorSeries {
   const snap = createAnchorSnapshot([], createVertexStore([]));
   return {
@@ -177,10 +144,10 @@ function makeStore(opts?: { active?: boolean; vertices?: boolean; mode?: 'view' 
 // draft / message.
 const featureLookup: FeatureLookup = {
   featureAt: (id) =>
-    id === fA ? featureA() : id === fB ? featureB() : id === fL ? featureL() : null,
+    id === fA ? featureA() : id === fB ? featureB() : null,
 };
 const anchorLookup: AnchorSeriesLookup = {
-  anchorSeriesOf: (id) => (id === fA || id === fB || id === fL ? seriesFor() : null),
+  anchorSeriesOf: (id) => (id === fA || id === fB ? seriesFor() : null),
   existenceIndex: () => existenceIndexOfSeries(cal, [seriesFor()]),
 };
 const ownerLookup = ownerLookupFromMap(
@@ -264,14 +231,10 @@ describe('PropertyPanel — view-only mode (FR-99前段, 教訓 5.13)', () => {
   });
 
   it('N-03: 「地物を削除」も同じ編集可否の判定で無効になる（K-6 の抜け道を塞ぐ）', () => {
-    // かつてはこのボタンだけが権限チェックを通っていなかった（DeleteFeatureButton に権限の入力が
-    // 無く、PropertyPanel が onDeleteFeature を直接渡していた）。値を変更する入力がすべて disabled
-    // なのに、最も取り返しのつかない操作だけが有効な状態だった。
+    // 最も取り返しのつかない操作なので、値の入力欄と同じ編集可否の判定を通す。
     const onDeleteFeature = vi.fn();
     renderPanel(makeStore({ active: true, mode: 'view' }), undefined, { onDeleteFeature });
-    // **増分 7 の中身 5**: 削除の入口が 2 本になり、この節は「すべての年から削除」側になった
-    // （目立つ位置には「この年で終了する」が立つ）。ラベルは画面と同じ 1 本
-    // （`PROPERTY_STRINGS.deleteAllYearsLabel`）から取る（開発ガイド §5.64）。
+    // ラベルは画面と同じ `PROPERTY_STRINGS.deleteAllYearsLabel` から取る（開発ガイド §5.64）。
     const button = within(screen.getByTestId('delete-feature')).getByRole('button', {
       name: PROPERTY_STRINGS.deleteAllYearsLabel,
     });
@@ -323,9 +286,8 @@ describe('PropertyPanel — decision message persistence (教訓 5.12)', () => {
     // and別地物の選択 is explicitly such an操作. Only re-save / dismiss / 再保存成功
     // may clear it.
     //
-    // **増分 2 で 1 段増えた**（N-04）: 打ちかけの内容があるまま別の地物を選ぶと
-    // **確認が出て下書きを抱えたままになる**ので、捨てると決めてから別の地物の姿になる。
-    // どちらの段階でも判断用の文言は消えないことを見る。
+    // 保存していない入力があるまま別の地物を選ぶと、確認が出て下書きを抱えたままになる（N-04）。捨てると
+    // 決めてから別の地物の姿になる。どちらの段階でも判断用の文言は消えないことを見る。
     const store = makeStore({ active: true });
     renderPanel(store, {
       dispatchEdit: () => {
@@ -496,20 +458,17 @@ describe('PropertyPanel — detail open (FR-99後段)', () => {
 /**
  * 存続期間エディタを見るための描画。
  *
- * **増分 2 で、エディタは「選ばれている錨 1 本ぶんだけ」一覧の下に出るようになった。**
- * 錨表の行を 28px 固定にして仮想スクロールするためで、行の中に畳んだエディタを
- * 埋めると行の高さが可変になって成り立たない（設計書 §C.6 の錨表の規模）。
- * だからテストも「さわる錨を選ぶ」ところから始める——実利用の手順と同じである。
+ * エディタは、選ばれている錨 1 本ぶんだけ一覧の下に出る。錨表の行を 28px 固定にして仮想スクロールする
+ * ためで、行の中に入れると行の高さが可変になって成り立たない（設計書 §C.6 の錨表の規模）。だから検査も
+ * 「さわる錨を選ぶ」ところから始める。
  */
 function renderPanelWithInterval(
   store: ReturnType<typeof makeStore>,
   anchorIntervalDispatch: AnchorIntervalEditDispatch,
-  selectAnchor: 'a1' | 'a2' | null = 'a1',
+  selectAnchor: 'a1' | 'a2' = 'a1',
 ) {
   const view = renderPanel(store, undefined, { anchorIntervalDispatch });
-  if (selectAnchor !== null && screen.queryByTestId(`anchor-row-${selectAnchor}`) !== null) {
-    fireEvent.click(screen.getByTestId(`anchor-row-${selectAnchor}`));
-  }
+  fireEvent.click(screen.getByTestId(`anchor-row-${selectAnchor}`));
   return view;
 }
 
@@ -750,8 +709,8 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     expect(del).toBeEnabled(); // 2-anchor series: not the sole anchor.
     fireEvent.click(del);
 
-    // **増分 7 の中身 7**: 押した瞬間には消さず、影響の一覧を出してから確定する
-    // （N-05 / 設計書 §A.3。器は地物・輪郭・頂点の削除と同じ 1 つ）。
+    // 押した瞬間には消さず、影響の一覧を出してから確定する（N-05 / 設計書 §A.3。器は地物・輪郭・頂点の
+    // 削除と同じ 1 つ）。
     expect(intents).toHaveLength(0);
     expect(screen.getByTestId('anchor-delete-impact')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('anchor-delete-impact-confirm'));
@@ -806,33 +765,20 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
 // change swaps the port reference upstream). Point / line features have no area and
 // never show the row; an unwired / undefined port shows no row (honest-stub).
 describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
-  const GEO = createGeoParams(40000, 0.0034);
-
-  // The leaf fixture's resolved shape area (the value the real host would compute).
-  const LEAF_AREA = shapeAreaKm2(
-    createShape([createTerritoryRing(asRingId('L-r1'), [vL1, vL2, vL3, vL4])]),
-    resolveLeafVertex,
-    GEO,
-  );
-
-  function makeLeafStore() {
-    return createSessionStore<Record<string, never>>({
-      initialDomain: {},
-      initial: { mode: EDIT_MODE.Edit, activeFeature: fL },
-    });
-  }
+  /** 口が返す面積（km²）。パネルは返った数を表示するだけなので、何の値でもよい。 */
+  const AREA_KM2 = 12345;
 
   function renderAreaPanel(
-    store: ReturnType<typeof makeLeafStore>,
+    store: ReturnType<typeof makeStore>,
     resolveAreaKm2: (id: FeatureId) => number | undefined,
   ) {
     return renderPanel(store, undefined, { resolveAreaKm2 });
   }
 
   it('shows the 面積 row for a leaf feature with the value the port returns', () => {
-    renderAreaPanel(makeLeafStore(), () => LEAF_AREA);
+    renderAreaPanel(makeStore({ active: true }), () => AREA_KM2);
     expect(screen.getByTestId('area-row')).toBeInTheDocument();
-    expect(screen.getByTestId('area-value')).toHaveTextContent(formatAreaKm2(LEAF_AREA));
+    expect(screen.getByTestId('area-value')).toHaveTextContent(formatAreaKm2(AREA_KM2));
   });
 
   it('re-derives the 面積 when the port returns a NEW value (FR-109 / 構造編集後, 教訓 5.3)', () => {
@@ -840,11 +786,11 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
     // (the host does this on a 赤道長 change OR a structural edit — the domain
     // reference changes) MUST reflect the new value, proving the display is derived
     // from the live port, not cached against the feature object (bughunt review 穴1).
-    const store = makeLeafStore();
-    const { rerender } = renderAreaPanel(store, () => LEAF_AREA);
-    expect(screen.getByTestId('area-value')).toHaveTextContent(formatAreaKm2(LEAF_AREA));
+    const store = makeStore({ active: true });
+    const { rerender } = renderAreaPanel(store, () => AREA_KM2);
+    expect(screen.getByTestId('area-value')).toHaveTextContent(formatAreaKm2(AREA_KM2));
 
-    const bigger = LEAF_AREA * 4;
+    const bigger = AREA_KM2 * 4;
     rerender(
       <PropertyPanel
         store={store}
@@ -872,7 +818,7 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
   it('does NOT show the 面積 row when the host has not wired the area port (honest-stub)', () => {
     // No resolveAreaKm2: the feature still renders, but with no fabricated area value
     // (no dead / guessed row, 教訓 5.7).
-    renderPanel(makeLeafStore());
+    renderPanel(makeStore({ active: true }));
     expect(screen.getByTestId('basic-info')).toBeInTheDocument();
     expect(screen.queryByTestId('area-row')).not.toBeInTheDocument();
   });
@@ -1020,15 +966,9 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
   });
 });
 
-// 増分 2 の手直し A7 / GPT#8 — 飾りの開始年／終了年は **保存の対象ではない**。
-//
-// 旧: この 2 欄は type=number の入力欄で、巨大整数・負巨大・小数を受理していた
-// （bughunt 第12波 #2。READ 側 schema が load 時に manifest 全体を拒否し .gimoza が
-// 二度と開けなくなる）。handleSave に isPersistedYear のガードを置いて塞いでいた。
-// 新: **入力欄そのものを無くした。** 設計書 §C.6 の契約（保存の対象は名前・種別ラベル・
-// 見た目・詳細文書の 4 つ）に型と画面を合わせたので、「表示専用の飾り」と説明した欄を
-// 触っただけで現在年に錨が立つ、という事故ごと消えている。値は U-28 に従って
-// 折りたたみの中に読み取り専用で出す。
+// 飾りの開始年／終了年は保存の対象ではない。保存の対象は名前・種別ラベル・参照名・見た目・作業メモの 5 つ
+// （設計書 §C.6）である。入力欄にすると、触っただけで現在年に錨が立ち、ファイルを開くときの検査が
+// 受け付けない年も入ってしまう。値は U-28 に従って、折りたたみの中に読み取り専用で出す。
 describe('PropertyPanel — 飾りの開始年／終了年は読み取り専用（A7 / GPT#8）', () => {
   function renderYearPanel(dispatch: EditDispatch) {
     const store = makeStore({ active: true });
@@ -1195,13 +1135,11 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
 });
 
 // ---------------------------------------------------------------------------
-// 増分 2 — 編集時刻の一本化と、行き先の明示
+// 編集時刻の一本化と、行き先の明示（設計書 §D.3 / 裁定 §N-2 の (A)）
 // ---------------------------------------------------------------------------
 //
-// ここから下は実装計画 増分 2（設計書 §D.3 / 裁定 §N-2 の (A)）の受け入れ条件を
-// 固定する。**以前は保存が「選んでいる錨の開始年」に効いていた**ので、画面に 1200 年と
-// 出ていても 0 年の錨が黙って書き換わった。この変更は危険を裏返しにする（上書きの
-// つもりが錨を増やす）ので、裁定は「押す前に行き先を必ず見せる」ことを条件にしている。
+// 保存は、選んでいる錨の開始年ではなく、いま見ている年に効く。上書きのつもりで錨を増やすことがあるので、
+// 裁定は「押す前に行き先を必ず見せる」ことを条件にしている。
 
 /** 現在時刻を指定してストアを作る（錨を選ばずに年を動かす経路を見るため）。 */
 function storeAt(time: TimePoint) {
@@ -1693,11 +1631,11 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
   });
 });
 
-// 増分 2 の手直し A1 / A6 — 保存の「効く範囲」を押す前に見せる。
+// 保存の「効く範囲」を押す前に見せる。
 //
-// 錨は「その時点の全体の写し」なので、いま見ている年より後ろの錨は **直す前の値の写し**
-// を持っている。保存はその写しも「次にその属性が本当に変わる錨」まで引き継ぐので、
-// **どこまで効くのかを押す前に文字で出す**（設計書 §D.3 の「危険と打ち消し方」）。
+// 錨は「その時点の全体の写し」なので、いま見ている年より後ろの錨は、直す前の値の写しを持っている。保存は
+// その写しも「次にその属性が本当に変わる錨」まで引き継ぐので、どこまで効くのかを押す前に文字で出す
+// （設計書 §D.3 の「危険と打ち消し方」）。
 describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 / A6）', () => {
   const fC = asFeatureId('C');
   const vC = asVertexId('C-v');
@@ -1791,13 +1729,10 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
   });
 });
 
-// 増分 2 の手直し A4 — 打ちかけ（N-04）の状態機械。
-//
-// 旧版の穴は 3 つあった（反証 F3 / GPT#2）。
-//   (a) 確認 UI が「地物が解決できたとき」の枝の中にあり、**選択が外れる経路では出なかった**。
-//   (b) 「汚れている」を「種とも、いまの確定済みの姿とも違う」で定義していたので、
-//       移動先の確定値がたまたま打ちかけと同じだと、確認なしで意図が消えた。
-//   (c) 確認が出ているあいだ、背後の編集（存続期間・削除・保存）が止まっていなかった。
+// 保存していない入力の扱い（N-04）。次の 3 つを守る。
+//   (a) 確認は、選択が外れる経路でも出る。
+//   (b) 移動先の確定値がたまたま入力と同じでも、確認なしで意図を消さない。
+//   (c) 確認が出ているあいだは、背後の編集（存続期間・削除・保存）を止める。
 describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
   function renderWithDraft() {
     const store = makeStore({ active: true });
@@ -1820,9 +1755,8 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
   });
 
   it('(b) 移動先の確定値がたまたま打ちかけと同じでも、意図は黙って消えない', () => {
-    // 100 年で「Alpha → Beta」と入力し、移動先 200 年の確定名が **たまたま Beta** の場合。旧版は
-    // 「いまの確定済みの姿と同じ」を理由に確認を出さず、「100 年に Beta を保存する」という
-    // 意図だけが通知なく消えていた（GPT#2）。
+    // 100 年で「Alpha → Beta」と入力し、確定名がたまたま Beta の 200 年へ移る。「いまの確定済みの姿と同じ」を
+    // 理由に確認を省くと、「100 年に Beta を保存する」という意図が通知なく消える。
     const fZ = asFeatureId('Z');
     const vZ = asVertexId('Z-v');
     const alpha = createPointFeature(fZ, createBasicAttributes('Alpha', 0, 0), color, vZ);
@@ -1913,9 +1847,8 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
   });
 });
 
-// 増分 2 の手直し B3 — 「続く」行は系列そのものから出し、穴を隠さない
-// （設計 C4 / 反証 F7 / バグ狩り #7）。旧版は「錨表に出している並び」の先頭と末尾しか
-// 見ていなかったので、途中で存在しない期間があっても 1 本に見せていた。
+// 「続く」行は錨の系列そのものから出し、途中で存在しない期間があれば隠さない（設計 C4）。錨表に出している
+// 並びの先頭と末尾だけを見ると、穴があっても 1 本に見える。
 describe('PropertyPanel — 「続く」行は穴を隠さない（B3）', () => {
   const fH = asFeatureId('H');
   const vH = asVertexId('H-v');
@@ -1949,8 +1882,7 @@ describe('PropertyPanel — 「続く」行は穴を隠さない（B3）', () =>
   });
 });
 
-// バグ狩り 2026-11-08 の 1-3: 月の付いた時点で終了させた地物の右の欄が、月を落として年だけを
-// 表示していた。
+// 月の付いた時点で終わった地物の右サイドバーは、月を落とさずに表示する。
 describe('存在しない年の言い方は、月の付いた時点を月まで言う（バグ狩り 1-3）', () => {
   const tile = leafTile('a', 0, 0, 10, 10);
   const series: AnchorSeries = {

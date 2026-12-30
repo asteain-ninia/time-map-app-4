@@ -1,10 +1,8 @@
 // 実データで「分ける・結ぶで増える錨は、形（座標の並び）か顔ぶれの変わる地物の分だけ」を固定する
 // （B136。バグ狩り 2026-11-01 の 1-2 の再現そのもの）。
 //
-// 3000 年にアルラーク国を水平線で分け、3200 年にエテ合議国とテレン合議国を結ぶ（どちらも道具の
-// 組み立て → 確定と同じ道）。直す前は、分けると 3000 年の錨が 23 本増え、うち 17 本は座標の並びが
-// 同じで頂点の id だけ違う隣の地物（島 47 など）だった。結ぶと 14 本増え、うち 11 本が同じ種類の
-// 隣（集約地物のデーレ共和国の履歴にも立った）。
+// 3000 年にアルラーク国を水平線で分け、3200 年にエテ合議国とテレン合議国を結ぶ（どちらも道具の組み立て → 確定と
+// 同じ道）。座標の並びが同じで頂点の id だけが違う記録を、隣の地物に作らないことを見る。
 //
 // 実データは `derle-import/`（または `DERLE_TMAP_DIR`）にあるときだけ読む。**読むだけ**で
 // 保存はしない（正準のファイルを書き換える経路を通らない）。無ければ飛ばす。
@@ -176,8 +174,6 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
     expect(splitProposal.vertexRemap.size).toBe(0);
     const afterSplit = applySplitProposal(root, toEditProposal(splitProposal, timePointYear(3000)), calendar);
     const split = classifyNewAnchors(root, afterSplit, 3000);
-    // 直す前: idsOnly に隣の 17 地物（アルラーク付近の領域 03/10〜15、アレクリオ大山脈付近の領域
-    // 01〜05/18、アゥサンザイーン山麓付近の領域26、？？？湾の島 41/42/47）が並んだ。
     expect(split.idsOnly).toEqual([]);
     expect(split.nothing).toEqual([]);
     // 増えるのは、アルラーク国と新しい 4 つの片の計 5 本。切り口が共有辺の途中に入る隣（領域06）は、錨を
@@ -207,8 +203,6 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
       calendar,
     );
     const merge = classifyNewAnchors(afterSplit, afterMerge, 3200);
-    // 直す前: idsOnly にランパ・ラナ小帝国・トランツィ湾・(ラナラヴィエン間隙不明国)・テレン北海の島
-    // 01〜04/08 と、集約地物のデーレ共和国・ラヴィエンド・ウィル同君王国の 11 本が並んだ。
     expect(merge.idsOnly).toEqual([]);
     expect(merge.nothing).toEqual([]);
     // 増えるのは、結合した国の 1 本だけ。消える 2 国の履歴には 3200 年の歴史の錨を足さず、その年に

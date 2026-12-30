@@ -1,13 +1,14 @@
 // P0-A — the host's frame composition (CONVERGE-2): COMMITTED features must reach
 // the draw batch, UNDER the tool overlay and ABOVE the grid, and a changed
-// committed set (e.g. after a time change) must change the batch. `composeFrame`
-// is the pure core the live host delegates to on every paint, so this fixes the
-// behavior without a DOM / Canvas (host-ports itself is DOM-only by design).
+// committed set (e.g. after a time change) must change the batch. The live host paints
+// with `composeFrameWithCount`; `composeFrame` returns the same primitives without the
+// count, so this fixes the behavior without a DOM / Canvas (host-ports itself is DOM-only
+// by design).
 
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_CAMERA } from '../state/session';
-import type { Camera, Viewport } from '../../render/camera';
+import type { Camera } from '../../render/camera';
 import type { DrawPrimitive } from '../../render/map-renderer';
 import type { EvaluatedFeature, FeatureStyle } from '../../render/feature-layer';
 
@@ -19,10 +20,9 @@ import {
   selectVisibleFeatures,
 } from '../../render/feature-layer';
 
-import { frameInputs } from './fixtures';
+import { FRAME_VIEWPORT, frameInputs } from './fixtures';
 import { composeFrame, composeFrameWithCount } from './host-frame';
 
-const VIEWPORT: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
 const CAMERA: Camera = DEFAULT_CAMERA;
 
 const STYLE: FeatureStyle = { fill: '#123456', stroke: '#000', selectedColor: '#0ff' };
@@ -41,11 +41,8 @@ describe('composeFrame', () => {
       { kind: 'point', at: { lon: 0, lat: 0 }, radiusPx: 4, fill: '#f00' },
     ];
     const prims = composeFrame(frameInputs({
-      baseImage: null,
       committed: [point('pt-1', 10, 20), point('pt-2', 30, 40)],
       overlay,
-      camera: CAMERA,
-      viewport: VIEWPORT,
     }));
 
     // The committed point produced a point primitive.
@@ -70,19 +67,14 @@ describe('composeFrame', () => {
 
   it('draws no committed primitives when there are none (grid still drawn)', () => {
     const prims = composeFrame(frameInputs({
-      baseImage: null,
       committed: [],
       overlay: [],
-      camera: CAMERA,
-      viewport: VIEWPORT,
     }));
     expect(kinds(prims)).toContain('gridline');
     expect(prims.every((p) => p.kind !== 'point')).toBe(true);
   });
 
-  // 回帰: グリッド設定(間隔/色/不透明度)が地図描画に反映される (bughunt)。
-  // 以前は composeFrame が buildGridPrimitives(true, DEFAULT_GRID_STYLE, ...) と
-  // 固定値を渡しており、projectSettings の grid 設定を無視していた。
+  // グリッド設定 (間隔/色/不透明度) が地図描画に反映される。
   describe('grid style is honored (FR-13 / FR-109 即時反映 — bughunt regression)', () => {
     const gridLines = (prims: readonly DrawPrimitive[]) =>
       prims.filter(
@@ -91,19 +83,13 @@ describe('composeFrame', () => {
 
     it('a wider SPACING yields fewer graticule lines than the default', () => {
       const dense = composeFrame(frameInputs({
-        baseImage: null,
         committed: [],
         overlay: [],
-        camera: CAMERA,
-        viewport: VIEWPORT,
         grid: { ...DEFAULT_GRID_STYLE, spacing: 5 },
       }));
       const sparse = composeFrame(frameInputs({
-        baseImage: null,
         committed: [],
         overlay: [],
-        camera: CAMERA,
-        viewport: VIEWPORT,
         grid: { ...DEFAULT_GRID_STYLE, spacing: 30 },
       }));
       expect(gridLines(dense).length).toBeGreaterThan(gridLines(sparse).length);
@@ -116,11 +102,8 @@ describe('composeFrame', () => {
         opacity: 0.25,
       };
       const prims = composeFrame(frameInputs({
-        baseImage: null,
         committed: [],
         overlay: [],
-        camera: CAMERA,
-        viewport: VIEWPORT,
         grid: style,
       }));
       const expectedStroke = withOpacity(style.color, style.opacity);
@@ -145,11 +128,8 @@ describe('composeFrame', () => {
   describe('grid ON/OFF (FR-13 gridEnabled)', () => {
     it('gridEnabled=false draws NO grid primitives (no gridline, no grid label)', () => {
       const prims = composeFrame(frameInputs({
-        baseImage: null,
         committed: [],
         overlay: [],
-        camera: CAMERA,
-        viewport: VIEWPORT,
         gridEnabled: false,
       }));
       expect(prims.some((p) => p.kind === 'gridline')).toBe(false);
@@ -162,11 +142,8 @@ describe('composeFrame', () => {
         { kind: 'point', at: { lon: 0, lat: 0 }, radiusPx: 4, fill: '#f00' },
       ];
       const prims = composeFrame(frameInputs({
-        baseImage: null,
         committed: [point('pt-1', 10, 20)],
         overlay,
-        camera: CAMERA,
-        viewport: VIEWPORT,
         gridEnabled: false,
       }));
       expect(prims.some((p) => p.kind === 'gridline')).toBe(false);
@@ -178,12 +155,8 @@ describe('composeFrame', () => {
   });
 });
 
-// 回帰 (bughunt round-2): paintWith はかつて 1 フレームにつき選別(O(n) view clip)を
-// 二度走らせていた — composeFrame 内 buildFeaturePrimitives で一度、観測フック
-// onVisibleFeatureCount 用に selectVisibleFeatures をもう一度。フックは本番(App.tsx)で
-// 常時配線されるため、毎フレーム二重の地物コストを払っていた。修正後は composeFrame が
-// 同一の clip パスから可視数を返す(composeFrameWithCount.visibleCount)。本テストは
-// その単一真実源契約を固定する:
+// 可視数は、描く地物を選り分けたのと同じ選別の結果から返す (composeFrameWithCount.visibleCount)。
+// 数えるためにもう一度選別すると、毎フレーム二重の地物コストになる。次の 2 つを固定する:
 //   1. visibleCount は selectVisibleFeatures(...).length と厳密一致(ドリフトなし)。
 //   2. 画面外の確定地物は visibleCount から除外される(生の length ではなく clip 後の数)。
 describe('composeFrameWithCount visibleCount — single clip pass (bughunt round-2)', () => {
@@ -197,16 +170,14 @@ describe('composeFrameWithCount visibleCount — single clip pass (bughunt round
       point('far-1', 170, 80), // off-screen at this zoom/center
     ];
     const { visibleCount } = composeFrameWithCount(frameInputs({
-      baseImage: null,
       committed,
       overlay: [],
       camera: ZOOMED_IN,
-      viewport: VIEWPORT,
     }));
     const expected = selectVisibleFeatures(
       committed,
       ZOOMED_IN,
-      VIEWPORT,
+      FRAME_VIEWPORT,
       DEFAULT_SCREEN_SIZES,
     ).length;
     // The hook count is read off the SAME clip pass that built the primitives, so it
@@ -220,11 +191,8 @@ describe('composeFrameWithCount visibleCount — single clip pass (bughunt round
 
   it('reports 0 for an empty committed set (no spurious count)', () => {
     const { visibleCount } = composeFrameWithCount(frameInputs({
-      baseImage: null,
       committed: [],
       overlay: [],
-      camera: CAMERA,
-      viewport: VIEWPORT,
     }));
     expect(visibleCount).toBe(0);
   });
@@ -249,8 +217,6 @@ describe('composeFrame base-map meta (S7)', () => {
       baseMeta: meta,
       committed: [],
       overlay: [],
-      camera: CAMERA,
-      viewport: VIEWPORT,
     }));
     const bm = baseMapPrim(prims);
     expect(bm).toBeDefined();
@@ -265,11 +231,8 @@ describe('composeFrame base-map meta (S7)', () => {
 
   it('emits NO base-map primitive when there is no image (graticule-only fallback)', () => {
     const prims = composeFrame(frameInputs({
-      baseImage: null,
       committed: [],
       overlay: [],
-      camera: CAMERA,
-      viewport: VIEWPORT,
     }));
     expect(baseMapPrim(prims)).toBeUndefined();
   });
@@ -281,11 +244,8 @@ describe('composeFrame base-map meta (S7)', () => {
       point('c', 30, 40),
     ];
     const { visibleCount } = composeFrameWithCount(frameInputs({
-      baseImage: null,
-      committed,
+      committed, // zoom 1: whole world visible
       overlay: [],
-      camera: CAMERA, // zoom 1: whole world visible
-      viewport: VIEWPORT,
     }));
     expect(visibleCount).toBe(committed.length);
   });
@@ -330,13 +290,10 @@ describe('composeFrame survey layer (U37 / FR-15 独立スロット)', () => {
 
   it('composites survey ABOVE committed and UNDER editHandles + tool overlay', () => {
     const prims = composeFrame(frameInputs({
-      baseImage: null,
       committed: [point('pt-1', 10, 20)],
       overlay,
       editHandles,
       survey: surveyPrims,
-      camera: CAMERA,
-      viewport: VIEWPORT,
     }));
 
     const committedIdx = prims.findIndex(
@@ -359,20 +316,14 @@ describe('composeFrame survey layer (U37 / FR-15 独立スロット)', () => {
 
   it('an EMPTY survey slot draws nothing extra (教訓 5.18: empty is a true frame)', () => {
     const withEmpty = composeFrame(frameInputs({
-      baseImage: null,
       committed: [],
       overlay: [],
       survey: [],
-      camera: CAMERA,
-      viewport: VIEWPORT,
     }));
     const withLines = composeFrame(frameInputs({
-      baseImage: null,
       committed: [],
       overlay: [],
       survey: surveyPrims,
-      camera: CAMERA,
-      viewport: VIEWPORT,
     }));
     expect(withEmpty.some((p) => p.kind === 'line' && p.stroke === SURVEY_STROKE)).toBe(false);
     expect(withLines.length).toBe(withEmpty.length + surveyPrims.length);

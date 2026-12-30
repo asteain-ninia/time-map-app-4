@@ -7,18 +7,26 @@
 import { vi } from 'vitest';
 
 import { FULL_WORLD_META, PRESET_BASEMAP_ID } from '../../domain/basemap/index';
+import type { Viewport } from '../../render/camera';
 import { FakeContext2D } from '../../render/fake-canvas';
 import { DEFAULT_LABEL_THRESHOLDS } from '../../render/feature-layer';
 import { DEFAULT_GRID_STYLE } from '../../render/grid-layer';
 
 import { PRESET_BASEMAP_META } from '../map/base-map-asset';
+import { DEFAULT_CAMERA } from '../state/session';
 
 import type { CreateAddHostPortsOptions } from './host-ports';
 import type { BaseMapInput } from './host-base-map';
 import type { FrameInputs } from './host-frame';
 
-/** 検査がふつう省く、1 フレームの合成の欄（中身の無い層・既定のラベルとグリッド）。 */
+/** `frameInputs` の既定の画面の大きさ。 */
+export const FRAME_VIEWPORT: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
+
+/** 検査がふつう省く、1 フレームの合成の欄（中身の無い層・既定の画面・ラベル・グリッド）。 */
 type FrameInputDefaults =
+  | 'baseImage'
+  | 'camera'
+  | 'viewport'
   | 'baseMeta'
   | 'survey'
   | 'marked'
@@ -30,13 +38,16 @@ type FrameInputDefaults =
 
 /**
  * 1 フレームの合成（`composeFrame`）へ渡す値。描画処理は毎フレームすべての項目を渡すので、
- * 検査でもすべてをそろえて渡す。省略した項目は、層は空、背景の位置はプリセット、ラベルとグリッドは
- * 既定値、グリッドは表示とする。
+ * 検査でもすべてをそろえて渡す。省略した項目は、層は空、背景は画像なしでプリセットの位置、カメラ・画面の大きさ・
+ * ラベル・グリッドは既定値、グリッドは表示とする。
  */
 export function frameInputs(
   given: Omit<FrameInputs, FrameInputDefaults> & Partial<Pick<FrameInputs, FrameInputDefaults>>,
 ): FrameInputs {
   return {
+    baseImage: null,
+    camera: DEFAULT_CAMERA,
+    viewport: FRAME_VIEWPORT,
     baseMeta: PRESET_BASEMAP_META,
     survey: [],
     marked: [],

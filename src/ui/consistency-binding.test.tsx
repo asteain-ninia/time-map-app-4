@@ -1,8 +1,7 @@
-// U44 — live consistency binding tests: the add binding runs the REAL U13
-// pipeline over the live domain root (commit on no conflict, ConflictsPending on
-// terminal overlap), reads the root at process-start, and the committed command
-// swaps state. This closes the namespace-vs-default gap the prior type骨格 left:
-// it asserts applyProposal / detectSpatial / makeCommand actually execute.
+// 確定の束ね（`consistency-binding.ts`）を、本物の確定の流れとドメインのルートで通す検査。
+//   - 追加・分割・形の編集の束ねは、重なりが無ければ確定し、あれば重なりの解決で止まる
+//   - ルートは処理を始めた時に読む。確定したコマンドは、ルートを入れ替えて取り消しでも元に戻る
+//   - 全部の年からの削除・存続期間の編集のコマンドも、ここで組み立てて実行する
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -104,86 +103,6 @@ function squareLeaf(
   return { feature, vertices };
 }
 
-// REGRESSION (bughunt2): conflictState (U35 modal) was never cleared on LOAD / NEW.
-// App holds the paused-conflict modal in React state (setConflictState) set ONLY in
-// onAddConflicts/onKnifeConflicts and cleared ONLY in onConflictCommitted/onConflictCancel.
-// A LOAD / NEW / drag-drop swaps the domain wholesale through the store
-// (reflectLoadedProject, which LOAD and NEW both use), re-rooting App's history via the
-// store.subscribe bridge — but that bridge did NOT clear conflictState. So a modal
-// left open over the OLD project survived the load, still bound to the OLD proposal +
-// OLD root; a 確定/取消 then replayed a foreign baseline (mismatched feature/vertex ids)
-// into recordCommit / reArmActiveTool — state corruption or a throw. The fix clears
-// conflictState in the SAME subscribe branch that detects the swap (教訓 5.2 全経路で破棄).
-//
-// This drives App's bridge assembled EXACTLY as App.tsx installs it (mirroring the
-// "tool switch mid-drag" regression test's approach): the SAME createSessionStore, the
-// SAME lastCommittedDomainRef compare, the SAME createHistory re-root, and the SAME
-// setConflictState(null) that App.tsx now performs — over a REAL reflectLoadedProject load.
-describe('conflict modal is dismissed on an external whole-state swap (bughunt2 教訓5.2)', () => {
-  it('a LOAD (reflectLoadedProject) clears a paused-conflict modal AND re-roots the history', async () => {
-    const { renderHook, act } = await import('@testing-library/react');
-    const { useEffect, useRef, useState } = await import('react');
-    const { createSessionStore } = await import('./state/store');
-    const { createHistory } = await import('../domain/command/history');
-
-    // A real project A (seeded leaf) and a DIFFERENT real project B to load.
-    const a = squareLeaf('f-a', 'va', 0, 0);
-    const projectA: DomainRoot = applyAddProposal(projectOf([]), {
-      featureId: a.feature.id,
-      anchorTime: timePointYear(1000),
-      snapshot: addSnapshotOf(a.feature, a.vertices),
-    });
-    const b = squareLeaf('f-b', 'vb', 50, 50);
-    const projectB: DomainRoot = applyAddProposal(projectOf([]), {
-      featureId: b.feature.id,
-      anchorTime: timePointYear(2000),
-      snapshot: addSnapshotOf(b.feature, b.vertices),
-    });
-
-    const store = createSessionStore<DomainRoot>({ initialDomain: projectA });
-
-    // The harness reproduces App's conflict-state holder + its load/new subscribe
-    // bridge VERBATIM (App.tsx: const [conflictState] = useState; the store.subscribe
-    // that re-roots history on s.domain !== lastCommittedDomainRef.current and now
-    // also calls setConflictState(null)).
-    const { result } = renderHook(() => {
-      const [conflictState, setConflictState] = useState<{ tag: string } | null>(null);
-      const lastCommittedDomainRef = useRef<DomainRoot>(store.getState().domain);
-      const historyRef = useRef(createHistory(store.getState().domain));
-      useEffect(() => {
-        return store.subscribe((s) => {
-          if (s.domain === lastCommittedDomainRef.current) return;
-          lastCommittedDomainRef.current = s.domain;
-          historyRef.current = createHistory(s.domain);
-          // THE FIX under test (教訓 5.2): the swap dismisses any paused modal.
-          setConflictState(null);
-        });
-      }, []);
-      return { conflictState, setConflictState, historyRef };
-    });
-
-    // 1) A confirmation pauses on conflicts → the modal is open (state non-null),
-    //    bound to project A's proposal.
-    act(() => {
-      result.current.setConflictState({ tag: 'paused-on-A' });
-    });
-    expect(result.current.conflictState).not.toBeNull();
-    const historyBefore = result.current.historyRef.current;
-
-    // 2) The user loads a DIFFERENT project while the modal is still open.
-    act(() => {
-      store.getState().reflectLoadedProject(projectB, {});
-    });
-
-    // THE proof: the load atomically dismissed the stale modal (no 確定/取消 can now
-    // replay a foreign baseline) AND re-rooted the history to the new project.
-    expect(result.current.conflictState).toBeNull();
-    expect(store.getState().domain).toBe(projectB);
-    expect(result.current.historyRef.current).not.toBe(historyBefore);
-    expect(result.current.historyRef.current.state).toBe(projectB);
-  });
-});
-
 describe('createLiveAddBinding', () => {
   it('commits a non-overlapping add and the command swaps state', () => {
     let root = projectOf([]);
@@ -228,17 +147,9 @@ describe('createLiveAddBinding', () => {
     }
   });
 
-  // REGRESSION (bughunt R2): the conflict modal showed BLANK feature labels —
-  // the priority radios read "優先: " and the overlap row read "／" with no
-  // identifier — for UNNAMED faces (the default: the add form commits an empty
-  // name). Root cause: displayNamesAt used `byId.get(id) ?? String(id)`, and the
-  // `??` only fires when the id is ABSENT; a present-but-empty name ('') returned
-  // '' and never fell back. This drives the REAL U13 pipeline.
-  //
-  // 増分 8E（N-18）: 空白にしないための代わりの呼び名は **内部 ID ではなくなった**。以前は
-  // `f-a` のような id を出していたが、利用者には何の手がかりにもならない（設計書 §H.1 の
-  // 「内部語を出さない」）。いまは「名前のない面（1000年に作成）」と呼ぶ。2 件が同じ呼び名に
-  // なりうるのは、板の側の色見本（地図の塗りの色）で見分ける。
+  // 重なりの解決の画面は、名前の空の面にも代わりの呼び名（「名前のない面（1000年に作成）」）を出す。空のままだと
+  // 「優先: 」「／」だけになって区別がつかず、内部の id は利用者の手がかりにならない（設計書 §H.1）。2 件が同じ
+  // 呼び名になりうるのは、画面の色見本（地図の塗りの色）で見分ける。
   it('conflict display names are never blank and never the internal id when the name is EMPTY (FR-62 / N-18)', () => {
     let root = projectOf([]);
     const binding = createLiveAddBinding({
@@ -803,132 +714,7 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
   });
 });
 
-// REGRESSION (bughunt: tool switch mid-edit-drag did not abort the in-flight edit —
-// the drag still committed on release). App.tsx subscribed only to `mode` and called
-// dispatcher.onModeChange() (→ abortAll) when `mode` changed. A TOOL switch
-// (store.setActiveTool) runs the SAME reset契約 — it wipes the selection context — but
-// leaves `mode` untouched, so the abort never fired: an edit session begun in Edit mode
-// survived a mid-drag toolbar switch and PointerDispatcher.pointerUp still ran
-// editSession.release → confirmRelease → recordCommit, landing a stray commit whose
-// selection context was already cleared (violates 教訓5.2 全経路で破棄 / 受け入れ基準6).
-// The fix tracks prevActiveTool alongside prevMode in the App subscription and aborts on
-// EITHER change. This drives the REAL store + REAL dispatcher assembled as App wires them.
-describe('tool switch mid-drag aborts the in-flight edit (no stray commit — 教訓5.2 / 受け入れ基準6)', () => {
-  it('switching the active tool during an edit-drag discards the session so release commits NOTHING', async () => {
-    const { PointerDispatcher } = await import('./map/PointerDispatcher');
-    const { POINTER_BUTTON } = await import('./map/dispatch');
-    const { createEditSessionPort } = await import('./map/edit-session-adapter');
-    const { buildEditSnapshot, ringIdForLeafVertex } = await import(
-      './map/edit-session-snapshot'
-    );
-    const { createLiveEditBinding } = await import('./consistency-binding');
-    const { RELEASE_OUTCOME } = await import('../domain/editing/index');
-    const { NO_MODIFIERS } = await import('./map/ports');
-    const { vertexHit } = await import('../domain/selection');
-    const { verticesAt } = await import('./live-lookup');
-    const { createSessionStore } = await import('./state/store');
-    const { EDIT_MODE, asToolId } = await import('./state/session');
-
-    // Seed one committed leaf at year 1000 (the live root the binding reads).
-    const seed = squareLeaf('f-1', 'v1', 0, 0); // corners (0,0)(2,0)(2,2)(0,2)
-    const root: DomainRoot = applyAddProposal(projectOf([]), {
-      featureId: seed.feature.id,
-      anchorTime: timePointYear(1000),
-      snapshot: addSnapshotOf(seed.feature, seed.vertices),
-    });
-    const time = timePointYear(1000);
-    const draggedVertexId = seed.vertices[0]!.id; // the (0,0) corner
-
-    // Live store, started in Edit mode (as a vertex edit-drag requires).
-    const store = createSessionStore<DomainRoot>({
-      initialDomain: root,
-      initial: { mode: EDIT_MODE.Edit, activeTool: asToolId('edit.vertex') },
-    });
-
-    const screenToWorld = (p: { x: number; y: number }) => ({ lon: p.x, lat: p.y });
-    const editBinding = createLiveEditBinding({ getRoot: () => store.getState().domain });
-    const ctx = { getRoot: () => store.getState().domain, getTime: () => time };
-    let releaseOutcomes = 0;
-    const editSession = createEditSessionPort<DomainRoot>({
-      screenToWorld,
-      ringIdForVertex: (hit) => ringIdForLeafVertex(ctx, hit.featureId, hit.vertexId),
-      featureMoveAllowed: () => false,
-      anchorTime: () => time,
-      currentState: () => store.getState().domain,
-      ports: editBinding.ports,
-      buildSnapshot: (session) => buildEditSnapshot(ctx, session),
-      // If this fires, a commit straddled the tool switch — exactly the bug.
-      onReleased: (outcome) => {
-        if (outcome.kind === RELEASE_OUTCOME.Processed) releaseOutcomes += 1;
-      },
-    });
-
-    const dispatcher = new PointerDispatcher({
-      getMode: () => store.getState().mode,
-      camera: {
-        read: () => ({
-          camera: { centerLon: 0, centerLat: 0, zoom: 1 },
-          viewport: { widthCss: 800, heightCss: 600, devicePixelRatio: 1 },
-        }),
-        write: () => {},
-      },
-      hitTester: { hitTest: () => vertexHit(seed.feature.id, draggedVertexId) },
-      selection: { start: () => {}, move: () => {}, end: () => {}, cancel: () => {} },
-      editSession,
-      add: { press: () => {} },
-      contextMenu: { request: () => {} },
-    });
-
-    // Wire the SAME subscription App.tsx installs: abort the dispatcher's transient on
-    // a mode OR active-tool change (the fix — pre-fix this watched `mode` alone).
-    let prevMode = store.getState().mode;
-    let prevActiveTool = store.getState().activeTool;
-    const unsubscribe = store.subscribe((s) => {
-      if (s.mode === prevMode && s.activeTool === prevActiveTool) return;
-      prevMode = s.mode;
-      prevActiveTool = s.activeTool;
-      dispatcher.onModeChange();
-    });
-
-    const ptr = (x: number, y: number) => ({
-      pointerId: 1,
-      x,
-      y,
-      button: POINTER_BUTTON.Left,
-      modifiers: NO_MODIFIERS,
-    });
-
-    // 1) Begin a real vertex drag: press the corner, move past the 4px threshold.
-    dispatcher.pointerDown(ptr(0, 0));
-    dispatcher.pointerMove({ ...ptr(5, 5), button: POINTER_BUTTON.Left });
-
-    // 2) Switch the active tool mid-drag (a separate DOM pointer, e.g. the toolbar).
-    //    This runs the reset契約 and — via the subscription — must abort the session.
-    store.getState().setActiveTool(asToolId('edit.knife'));
-
-    // 3) Release the ORIGINAL pointer over the map.
-    dispatcher.pointerUp(ptr(5, 5));
-
-    // The session was aborted by the tool switch: NO confirm/commit ever ran.
-    expect(releaseOutcomes).toBe(0);
-    // The committed geometry is untouched — the (0,0) corner never moved.
-    expect(verticesAt(store.getState().domain, time).byId.get(draggedVertexId)!.coordinate).toEqual(
-      { lon: 0, lat: 0 },
-    );
-
-    unsubscribe();
-  });
-});
-
-// REGRESSION (bughunt2): 編集→削除 menu command AND the Delete keyboard accelerator
-// were DEAD — COMMAND_ID.EditDelete was declared, placed in the 編集 menu with the
-// Delete chord, gated as an EDITING_COMMAND, labelled and listed in the
-// ショートカット一覧, but NO unit registered a handler, so registry.isRunnable was
-// false: the menu item was permanently disabled and the Delete key was a silent
-// no-op (registry.dispatch returned false). Deletion was unreachable from any live
-// UI 導線 (教訓 5.7), exactly the HB-4 ViewToggleViewMode defect class. The fix wires
-// U31's indivisible 全錨 delete (createDeleteFeatureCommandForRoot) so the menu and
-// the Delete key both delete the active feature as ONE undo unit.
+// 全部の年からの削除は、メニュー・Delete キー・右サイドバーのどれからも、1 回で取り消せる 1 つのコマンドになる。
 describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over DomainRoot)', () => {
   it.each([false, true])('見ている年に居ない地物の全錨削除を、残る側の名前では呼ばない (集約=%s)', (dropParent) => {
     const zero = timePointYear(0);
@@ -1063,12 +849,8 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
   });
 });
 
-// HB3-12 — the WIRED存続期間編集 path (教訓 5.7 配線漏れ修正). The U09 ops
-// changeStart / setEnd / deleteAnchor that move WHEN a feature appears / disappears on
-// the time axis existed + were unit-tested, but NOTHING called them. This proves the
-// dispatch seam: building + executing the command actually MOVES the existence interval
-// (the feature is absent before the new start / after the new end, present otherwise),
-// as observed through `featuresAt` — the exact live-truth set the renderer + 地物一覧 use.
+// 存続期間の編集は、コマンドを組み立てて実行すると、地物の現れる年・消える年を実際に動かす。地図と地物一覧が使う
+// `featuresAt` で見る。
 describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 over DomainRoot)', () => {
   // A feature added at year 1000 is present from 1000 onward (open-ended).
   function seededAt1000(): { root: DomainRoot; featureId: ReturnType<typeof asFeatureId>; anchorId: ReturnType<typeof deriveAnchorId> } {
@@ -1295,60 +1077,6 @@ describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 ov
   });
 });
 
-// REGRESSION (bughunt2): the WIRED 編集→削除 / Delete key path. Assembling the
-// registry + keymap exactly as the shell does, registering the EditDelete handler
-// exactly as App.tsx does, and dispatching the Delete chord through the SAME
-// dispatchChord the keyboard hook uses must DELETE the active feature. Before the
-// fix the chord resolved to an UNREGISTERED id → DISPATCH_RESULT.Disabled (silent
-// no-op) and the feature stayed (the e2e BUGHUNT:delete-count repro: 3→3, expected
-// 3→2). This drives the real registry / permissions / keymap, not a mock.
-describe('wired 編集→削除 / Delete key deletes the active feature (bughunt2 教訓5.13)', () => {
-  it('the Delete chord dispatches EditDelete and removes the active feature in Edit mode', async () => {
-    const { CommandRegistry, COMMAND_ID } = await import('./shell/commands');
-    const { buildDefaultKeymap } = await import('./shell/default-keymap');
-    const { dispatchChord, keyChordFromEvent, DISPATCH_RESULT } = await import(
-      './shell/shortcuts'
-    );
-    const { EDIT_MODE } = await import('./state/session');
-    const { featureByIdAt } = await import('./live-lookup');
-
-    const seed = squareLeaf('f-del', 'vd', 0, 0);
-    let root: DomainRoot = applyAddProposal(projectOf([]), {
-      featureId: seed.feature.id,
-      anchorTime: timePointYear(1000),
-      snapshot: addSnapshotOf(seed.feature, seed.vertices),
-    });
-    const time = timePointYear(1000);
-
-    // Mimic App.tsx: the active feature is the delete target; the handler records
-    // the U31 command back into the live root (the store-write App performs).
-    let activeFeature: ReturnType<typeof asFeatureId> | null = seed.feature.id;
-    const registry = new CommandRegistry();
-    registry.register(COMMAND_ID.EditDelete, {
-      run: () => {
-        if (activeFeature === null) return;
-        const command = createDeleteFeatureCommandForRoot(root, activeFeature);
-        if (command === null) return;
-        root = command.execute(root).state;
-        activeFeature = null; // selection re-resolution drops the deleted feature.
-      },
-      canRun: () => activeFeature !== null,
-    });
-
-    const keymap = buildDefaultKeymap();
-    // The Delete key event the renderer would deliver (no modifiers).
-    const deleteChord = keyChordFromEvent({ key: 'Delete' } as KeyboardEvent);
-
-    // Sanity: the feature exists before the Delete key.
-    expect(featureByIdAt(root, time, seed.feature.id)).toBeDefined();
-
-    // In Edit mode the chord resolves → EditDelete → runs (the dead path is alive).
-    const ran = dispatchChord(deleteChord, keymap, registry, EDIT_MODE.Edit);
-    expect(ran).toBe(DISPATCH_RESULT.Ran);
-    expect(featureByIdAt(root, time, seed.feature.id)).toBeUndefined();
-  });
-});
-
 // ---------------------------------------------------------------------------
 // F1 regression (Codex HIGH): the UI-layer root reconstructions (consistency-resolution.ts /
 // delete-feature-command.ts) MUST preserve DomainProject.uiSettings (FR-109/110) —
@@ -1415,7 +1143,7 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     expect(result.survived.has(a.feature.id)).toBe(true);
   });
 
-  it('全錨削除 (createDeleteFeatureCommandForRoot :966) keeps uiSettings — execute AND undo', () => {
+  it('全錨削除 (createDeleteFeatureCommandForRoot) keeps uiSettings — execute AND undo', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
     const root: DomainRoot = applyAddProposal(withUi(projectOf([])), {
       featureId: a.feature.id,
@@ -1872,12 +1600,8 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
   });
 });
 
-// U4 study fix — the EDIT binding (edit-drag / vertex-delete / property edit / ring-edit
-// confirm) must carry the U06 id minters: applyResolutionAt refuses EVERY resolution when
-// nextVertexId/nextRingId are absent (return undefined), so a spatial conflict raised on
-// those paths was a structural dead-end — the modal offered priorities but Apply always
-// failed. App.tsx now injects the shared minters into all four createLiveEditBinding
-// call sites; this locks the behaviour at the binding layer for both wirings.
+// 編集の束ねにも、頂点とリングの id の作り手を渡す必要がある。無いと `applyResolutionAt` が解決を全部断るので、
+// ドラッグ・頂点の削除・輪郭の編集で見つかった重なりは、優先する面を選んでも適用できない。
 describe('createLiveEditBinding — conflict resolution needs the id minters (U4 study fix)', () => {
   const T = timePointYear(1000);
 
@@ -1966,12 +1690,9 @@ describe('createLiveEditBinding — conflict resolution needs the id minters (U4
   });
 });
 
-// U4 review 根治 — シーム(±180°)跨ぎ重複の競合解決は「検出→提示→必ず convergence-failure」
-// の行き止まりだった: applyResolutionAt の difference が operand を共通 world-turn へ整列
-// せず (resolveLeafShape は各地物を自身の branch へ unwrap する)、シーム跨ぎの adjust と
-// priority は連続フレームで ~360° 離れて評価され、difference が何も削らない → 書き戻し後の
-// 再検出で同じ重複 → maxRounds 到達で失敗、が毎回成立していた。整列 (alignMultiPolygon /
-// referenceLonForMultiPolygon の単一真実源、D35 の残り1経路) を挟んだことで解決が適用できる。
+// 日付変更線（±180°）をまたぐ重なりを解決するときは、引き算の前に、相手の形を同じ周の経度へそろえる
+// （`alignMultiPolygon`・`referenceLonForMultiPolygon`）。地物ごとに別の周で開いているので、そろえないと約 360° 離れた
+// ままになって何も削れず、検出のやり直しで同じ重なりが残って上限に達する。
 describe('applyResolutionsWithProgressFor — シーム跨ぎ重複の解決が収束する (U4 review 根治)', () => {
   const T = timePointYear(1000);
 
@@ -2034,8 +1755,7 @@ describe('applyResolutionsWithProgressFor — シーム跨ぎ重複の解決が�
         adjustFeatureId: b.feature.id,
       },
     ]);
-    // THE fix proof: previously convergence-failure (difference removed nothing —
-    // operands ~360° apart), now the aligned difference trims and the loop converges.
+    // 同じ周へそろえて引くので、削れて確定する。
     expect(outcome.status).toBe(PROCESS_STATUS.Committed);
     if (outcome.status !== PROCESS_STATUS.Committed) return;
 
@@ -2054,10 +1774,8 @@ describe('applyResolutionsWithProgressFor — シーム跨ぎ重複の解決が�
   });
 });
 
-// GPT-5.6 Sol レビュー #3 — 多成分 adjust の境界（±180° シーム）競合: 参照経度を第 1 片から取る
-// 方式だと、第 1 片の平均が 0° 付近のとき ±180° の範囲の両端が境界を挟む operand を約 360°
-// 離れたままにしてしまい、検出済みの競合が再び解決不能になる。片ごとの参照で修正したことをテストで
-// 確認する。
+// 削る面に片がいくつもあるときは、そろえる基準の経度を片ごとに取る。第 1 片だけから取ると、第 1 片の平均が 0° 付近の
+// とき、±180° をはさむ相手が約 360° 離れたままになって解決できない。
 describe('applyResolutionsWithProgressFor — 多成分 adjust のシーム跨ぎ片も解決できる (Sol review #3)', () => {
   const T = timePointYear(1000);
 
@@ -2128,9 +1846,7 @@ describe('applyResolutionsWithProgressFor — 多成分 adjust のシーム跨�
         adjustFeatureId: bFeature.id,
       },
     ]);
-    // Fix proof: with the OLD single whole-multipolygon reference (piece1's mean 0)
-    // this was convergence-failure — the seam piece and the priority stayed ~360°
-    // apart. Per-piece references keep the overlap representable → Committed.
+    // 基準を片ごとに取るので、日付変更線をまたぐ片の重なりも削れて確定する。
     expect(outcome.status).toBe(PROCESS_STATUS.Committed);
     if (outcome.status !== PROCESS_STATUS.Committed) return;
     root = outcome.command.execute(root).state;

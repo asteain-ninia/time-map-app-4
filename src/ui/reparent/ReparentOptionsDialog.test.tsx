@@ -332,7 +332,6 @@ describe('ReparentOptionsDialog — 分け残し（直轄領）の名前（G-4 /
     });
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({ directDomainNameOverride: '本国' });
-    h.unmount();
   });
 
   it('親を別の形を持つ面に選び直すと、名前の欄は空（その面の既定名称）に戻り、前に打った名前を渡さない', () => {
@@ -346,14 +345,12 @@ describe('ReparentOptionsDialog — 分け残し（直轄領）の名前（G-4 /
     expect(input).toHaveProperty('value', '');
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({});
-    h.unmount();
   });
 
   it('空欄のままなら上書きを渡さない（既定名称「<元名> 直轄領」のまま）', () => {
     const h = mount({ initialParentId: asFeatureId('lone') });
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({});
-    h.unmount();
   });
 });
 
@@ -398,7 +395,6 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
     );
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({ directDomainNameOverride: '新王領' });
-    h.unmount();
   });
 
   it('同じ名前を打っても、改名とは予告しない', () => {
@@ -610,7 +606,7 @@ describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B1
     },
   );
 
-  it('「最上位へ」「新しく作る」の枝では予告を呼ばない', () => {
+  it('「最上位へ」の枝では予告を呼ばない', () => {
     const notice = vi.fn(() => '予告');
     mount({ initialChoice: REPARENT_CHOICE.None, initialParentId: asFeatureId('agg'), parentAbsenceNotice: notice });
     expect(notice).not.toHaveBeenCalled();
@@ -736,8 +732,6 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
     fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-gone'));
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
     expect(preview).toContain(REPARENT_STRINGS.previewAbsentDestination('agg-gone', 'この年'));
-    // 置き場の記録が増えることは、確定の試しの差分で言う（B485。検査は
-    // b485-record-preview.test.tsx）。
   });
 
   it('候補として選べない存在しない集約地物は、理由の行を出して確定させない', () => {
@@ -755,9 +749,6 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
     expect(h.onConfirm).not.toHaveBeenCalled();
   });
 });
-
-// B485（置き場の記録が増えることを予告に表示する）は、固定文ではなく確定を試行した差分から表示する
-// 形になったため、検査は b485-record-preview.test.tsx にある。
 
 // B191: 上位領域がその年に存在しないとき、その下位領域は最上位として扱う。確定処理はその年に存在しない
 // 上位領域に記録を追加しないため、予告表示にも「元の上位領域」は含めない。

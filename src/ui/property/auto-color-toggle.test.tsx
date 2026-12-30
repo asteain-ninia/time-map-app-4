@@ -1,11 +1,10 @@
 /// <reference types="@testing-library/jest-dom" />
-// 増分 8E の手直し（GPT 重 3 / G-15）と再手直し（再検証 3-1）: 自動配色の切り替えを往復しても、
-// 打ち込んだ手動色・透過を失わない。
+// 自動配色の切り替えを往復しても、打ち込んだ手動色・透過を失わない（G-15）。
 //
 // 「この下書きで 1 度 OFF にしたか」の覚えは **下書きと同じ場所**（素性欄）が持つ。ここでは
 // 素性欄の代わりに、下書きと覚えを持つ小さな親を置き、**「見た目」の欄（BasicInfoForm）だけを
 // 外して付け直す**（選択を外す・居ない年へ動く →［残す］で戻る、と同じ形）。覚えを欄の中に
-// 持っていた版では、付け直したあとの ON → OFF で打った色が塗られている色に戻っていた。
+// 持つと、付け直したあとの ON → OFF で、打った色が塗られている色に戻る。
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useCallback, useState } from 'react';

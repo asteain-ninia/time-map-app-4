@@ -130,7 +130,7 @@ describe('ringHierarchyViolationsIntroduced（G-14）', () => {
   });
 });
 
-// 増分 8E の手直し（GPT 重 3）: もとから壊れていた面でも、**新しい破損** は断る。
+// もとから壊れていた面でも、**新しい破損** は断る。
 describe('ringHierarchyViolationsIntroduced — もとから壊れていた面（違反の集合で比べる）', () => {
   /**
    * 外周 [0,10]² に 3 つの穴を持つ面。
@@ -212,9 +212,8 @@ describe('ringHierarchyViolationsIntroduced — もとから壊れていた面�
   });
 });
 
-// 増分 8E の再手直し（再検証 2-1）: 「親の外へ出る」違反の 2 種類（交わる・完全に外）は同じ種類の
-// 違反として扱う。外へ出ていた穴・飛び地を戻す途中（完全に外 → はみ出す）は止めず、悪化（はみ出す
-// →完全に外）は引き続き拒否する。再検証の合成 synth2 の K1〜K4 をそのまま写した。
+// 「親の外へ出る」違反の 2 種類（交わる・完全に外）は同じ種類の違反として扱う。外へ出ていた穴・飛び地を戻す途中
+// （完全に外 → はみ出す）は止めず、悪化（はみ出す → 完全に外）は拒否する。
 describe('ringHierarchyViolationsIntroduced — 外へ出ていた穴・飛び地を戻す途中', () => {
   type RingSpec = {
     readonly kind: 't' | 'h' | 'n';

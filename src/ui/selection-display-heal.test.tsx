@@ -1,26 +1,17 @@
-// Integration 回帰 (選択 heal の対称性完成: time ↔ displayControl):
+// 選んだ頂点の持ち主が、表示の切り替えで引けないまま残らないことを見る。
 //
-// SYMPTOM (real hardware): the property panel showed「選択頂点の所有地物を特定できませ
-// ん。」(selection-display CONTEXT_KIND.Unknown, messages.ts unknownOwner). Its condition:
-// a selected vertex id cannot be resolved through the display owner-lookup
-// (display-resolution-cache `vertexOwners` — ONLY that frame's grabbable features own
-// vertices). Selection is re-validated on time changes (revalidateForTime) and undo/redo,
-// but — before this fix — NOT on DISPLAY-CONTROL changes: lowering the global depth (or
-// dropping a focus) rolled the vertex-selection owner up into an aggregate, so it stopped
-// exposing grabbable vertices and the still-selected vertices became「所有地物不明」.
+// 素性欄は、選んだ頂点の持ち主を表示の解決（`display-resolution-cache` の `vertexOwners`。いま描いていて
+// つかめる地物だけが頂点を持つ）から引く。表示の深さを下げる・注目をやめると、持ち主が上位領域へまとまって
+// つかめなくなる。選択をそのまま残すと、素性欄は「どの地物のものか特定できない」（`CONTEXT_KIND.Unknown`）と
+// 表示する。だから選択は、時点の変更や取り消しと同じように、表示の切り替えでも見直す。
 //
-// This test drives the REAL pieces end to end — the session store, the live
-// grabbability resolver backed by resolveDisplayFor, and the property panel's
-// decideDisplay — over a REAL aggregate-over-leaves project, proving:
-//   1. the raw Unknown condition (documents WHICH displayControl change triggers it), and
-//   2. the store heal now prunes the dangling selection so the panel no longer reaches
-//      Unknown on the normal path (the guidance itself is retained as a legitimate defence).
+// 本物のストア・つかめるかの判定（`resolveDisplayFor`）・素性欄の `decideDisplay` を、上位領域と末端のある
+// プロジェクトで通して、次を見る。
+//   1. 見直さないと Unknown になる条件（どの表示の切り替えで起きるか）。
+//   2. ストアが見直して、引けない選択を外すので、ふつうの操作では Unknown に届かない（文は守りとして残す）。
 //
-// SCOPE NOTE: the store's `displayControl` axis is depth N + focus M only. 種別非表示 /
-// 個別非表示 (U41 discovery filter, src/ui/discovery) are a SEPARATE mechanism that does
-// NOT feed resolveDisplayFor's `grabbable`/`owners` map (buildCommittedFeatures takes no
-// discovery filter), so they cannot produce this owner-lookup Unknown and are out of this
-// path — see the report.
+// 見る範囲: ストアの `displayControl` は深さと注目だけである。種別の非表示・個別の非表示（`src/ui/discovery`）は
+// 別の仕組みで、`resolveDisplayFor` の `grabbable`・`owners` に入らないので、この Unknown を起こさない。
 
 /// <reference types="@testing-library/jest-dom" />
 
@@ -205,17 +196,12 @@ describe('選択 heal の対称性: displayControl change → owner unresolvable
 });
 
 // =============================================================================
-// S4b — PRODUCTION wiring (FR-81 / 技術方針.md §6.3):
-// the REAL sidebar host (buildSidebarContent → PropertyPanelHost → PropertyPanel).
+// 本番の結線（FR-81 / 技術方針.md §6.3）: 本物のサイドバー（buildSidebarContent → PropertyPanelHost →
+// PropertyPanel）。
 //
-// ROOT CAUSE of the real-hardware symptom: PropertyPanelHost passed NO `ownerLookup`
-// to the panel (honest-stub), so the panel fell back to the EMPTY lookup and EVERY
-// vertex-only selection (no active feature) classified as Unknown —「選択頂点の所有
-// 地物を特定できません」— regardless of displayControl. The wiring below resolves
-// owners through resolveDisplayFor(...).owners, the SAME single truth source the
-// click hit-test grabs from (教訓 5.29), so a resolvable owner now shows that
-// feature's properties (ContextFeature, FR-81) and ONLY a truly dangling vertex
-// still reaches the (retained, defensive) Unknown guidance.
+// 持ち主は `resolveDisplayFor(...).owners` から引く。地図のクリックがつかむ相手を決めるのと同じ参照元なので
+// （教訓 5.29）、引ける頂点ならその地物の属性を表示し（FR-81）、本当に持ち主の無い頂点だけが Unknown の文に
+// なる。`ownerLookup` を渡し忘れると、頂点だけの選択が全部 Unknown になる。
 // =============================================================================
 
 describe('S4b 本番結線: PropertyPanelHost の ownerLookup (FR-81 貫通)', () => {
@@ -307,18 +293,14 @@ describe('S4b 本番結線: PropertyPanelHost の ownerLookup (FR-81 貫通)', (
 });
 
 // =============================================================================
-// S4c — 対称性完成 (Codex fix-forward): display 再検証は displayControl setter だけで
-// なく、表示解決の入力 (root, time, control) の「どれ」が変わる経路でも走る。
+// 選択の見直しは displayControl の変更だけでなく、表示の解決の入力 (root, time, control) のどれが変わる経路でも走る。
 //
-//   - [HIGH] setCurrentTime: 時刻変更で所有 leaf が集約の子に降格 (Omit 化) しても
-//     時刻存在ベース (revalidateForTime) では生存するため、display heal がなければ
-//     owners から消えた頂点選択が残り Unknown 化する。
-//   - [HIGH] applyCommandResult / applyUndoRedoResult: domain スワップで階層が変わる
-//     場合も同様 (heal は既存の time-existence 引き締めと同じく domain コミット後に
-//     LIVE root を見る)。
-//   - [MED] 共有頂点: owners の first-wins 所有者だけが Omit 化しても、頂点が別の
-//     生存所有者経由で描画・選択可能なら保持し、vertexOwner をその所有者へ書き換える
-//     (whole-owner 判定の誤 prune 修正)。
+//   - setCurrentTime: 時刻の変更で持ち主の末端が集約の子になって描かれなくなっても、存在だけを見る見直しでは
+//     残る。表示の見直しが無いと、持ち主の引けない頂点の選択が残って Unknown になる。
+//   - applyCommandResult / applyUndoRedoResult: ルートの入れ替えで階層が変わる場合も同じ。見直しは、入れ替えた
+//     後のルートを見る。
+//   - 共有頂点: 最初の持ち主だけが描かれなくなっても、頂点を別の持ち主経由で描画・選択できるなら選択を保ち、
+//     vertexOwner をその持ち主へ書き換える。
 // =============================================================================
 
 const TEST_COLOR = createColorInfo(true, '#123456', '#654321', '#0f0f0f');
